@@ -61,11 +61,17 @@ func (fakeUsers) IsDeleted(context.Context, uuid.UUID) (bool, error) { return fa
 type fakeOrders struct {
 	opened  []ordersvc.ResellerBatch
 	renewed []ordersvc.ResellerRenewals
+	openIDs []uuid.UUID // 设了就当开通结果返回
+	days    []ordersvc.ResellerDay
 }
 
 func (f *fakeOrders) OpenResellerBatch(_ context.Context, in ordersvc.ResellerBatch) (ordersvc.ResellerOpened, error) {
 	f.opened = append(f.opened, in)
-	return ordersvc.ResellerOpened{SubscriptionIDs: []uuid.UUID{uuid.New()}, UnitPrice: decimal.NewFromInt(8), Total: decimal.NewFromInt(8)}, nil
+	ids := f.openIDs
+	if ids == nil {
+		ids = []uuid.UUID{uuid.New()}
+	}
+	return ordersvc.ResellerOpened{SubscriptionIDs: ids, UnitPrice: decimal.NewFromInt(8), Total: decimal.NewFromInt(8)}, nil
 }
 
 func (f *fakeOrders) RenewResellerBatch(_ context.Context, in ordersvc.ResellerRenewals) (ordersvc.ResellerRenewed, error) {
@@ -82,8 +88,10 @@ func (f *fakeOrders) PreviewResellerDestroy(context.Context, uuid.UUID, uuid.UUI
 }
 
 type fakeSubs struct {
-	ready error
-	links map[string]uuid.UUID
+	ready    error
+	links    map[string]uuid.UUID
+	unlinked []uuid.UUID
+	linked   map[uuid.UUID]uuid.UUID
 }
 
 func (f *fakeSubs) ResellerReady(context.Context) error { return f.ready }
@@ -91,7 +99,7 @@ func (f *fakeSubs) ResellerSubscriptions(context.Context, uuid.UUID, subsvc.Rese
 	return subsvc.ResellerPage{Items: []subsvc.ResellerItem{}}, nil
 }
 func (f *fakeSubs) ResellerCountsOf(context.Context, uuid.UUID) (subsvc.ResellerCounts, error) {
-	return subsvc.ResellerCounts{Pending: 2}, nil
+	return subsvc.ResellerCounts{Pending: 2, Unlinked: f.unlinkedCount()}, nil
 }
 func (f *fakeSubs) ResellerResolveLinks(_ context.Context, _ uuid.UUID, links []string) (map[string]uuid.UUID, error) {
 	out := map[string]uuid.UUID{}

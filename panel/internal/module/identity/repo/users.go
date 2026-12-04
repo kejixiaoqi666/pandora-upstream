@@ -329,3 +329,10 @@ func (r *Repo) TotalReferrals(ctx context.Context) (int64, error) {
 	err := r.d.Conn(ctx).Raw("SELECT count(*) FROM effective_referrals").Scan(&n).Error
 	return n, err
 }
+
+// EmailsLike 列邮箱匹配 LIKE 模式（调用方负责转义，ESCAPE 是反斜杠）的账号邮箱，最多 limit 条。
+func (r *Repo) EmailsLike(ctx context.Context, pattern string, limit int) ([]string, error) {
+	out := []string{}
+	err := r.d.Conn(ctx).Raw(`SELECT email::text FROM users WHERE email LIKE ? ESCAPE '\' LIMIT ?`, pattern, limit).Scan(&out).Error
+	return out, mapErr(err)
+}

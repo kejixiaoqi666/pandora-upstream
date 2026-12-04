@@ -14,6 +14,7 @@ import (
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
+	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	"github.com/aegispanel/aegis/internal/module/reseller/repo"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
@@ -75,6 +76,9 @@ type Settings interface {
 type Users interface {
 	Emails(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
 	IsDeleted(ctx context.Context, id uuid.UUID) (bool, error)
+	// 挂靠账号：Prepare 在事务外定邮箱、算口令哈希，Insert 在事务里建账号与邀请关系
+	PrepareResellerAccounts(ctx context.Context, resellerID uuid.UUID, n int) ([]identitysvc.PreparedAccount, error)
+	InsertResellerAccounts(ctx context.Context, resellerID uuid.UUID, prepared []identitysvc.PreparedAccount) ([]identitysvc.ResellerAccount, error)
 }
 
 // Orders 是分销单的入口；*ordersvc.Service 直接满足。
@@ -83,6 +87,7 @@ type Orders interface {
 	RenewResellerBatch(ctx context.Context, in ordersvc.ResellerRenewals) (ordersvc.ResellerRenewed, error)
 	DestroyReseller(ctx context.Context, userID, subID uuid.UUID, actor ordersvc.Actor) (decimal.Decimal, error)
 	PreviewResellerDestroy(ctx context.Context, userID, subID uuid.UUID) (ordersvc.ResellerDestroyPreview, error)
+	ResellerDaily(ctx context.Context, userID uuid.UUID, since time.Time, tz string) ([]ordersvc.ResellerDay, error)
 }
 
 // Subscriptions 是分销中心要的订阅读写面；*subsvc.Service 直接满足。
@@ -94,6 +99,8 @@ type Subscriptions interface {
 	ResellerCountsOf(ctx context.Context, owner uuid.UUID) (subsvc.ResellerCounts, error)
 	ResellerResolveLinks(ctx context.Context, owner uuid.UUID, links []string) (map[string]uuid.UUID, error)
 	ResellerRotate(ctx context.Context, id, owner uuid.UUID, actor subsvc.Actor) (string, error)
+	ResellerUnlinked(ctx context.Context, owner uuid.UUID, only []uuid.UUID, limit int) ([]uuid.UUID, error)
+	ResellerLinkAccount(ctx context.Context, owner, subID, accountID uuid.UUID) (bool, error)
 }
 
 // Idempotency 是幂等认领的完成入口；*idemsvc.Service 直接满足。

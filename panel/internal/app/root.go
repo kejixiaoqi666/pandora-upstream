@@ -48,6 +48,7 @@ func Execute() int {
 	root.AddCommand(newMigrateCmd(&configPath))
 	root.AddCommand(newAdminCmd(&configPath))
 	root.AddCommand(newBackupCmd(&configPath))
+	root.AddCommand(newResellerCmd(&configPath))
 	addDevCommands(root, &configPath)
 
 	if err := root.ExecuteContext(ctx); err != nil {

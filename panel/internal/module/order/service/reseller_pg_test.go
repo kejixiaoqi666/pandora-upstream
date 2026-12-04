@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
@@ -254,6 +255,28 @@ func TestResellerDestroyRefund(t *testing.T) {
 	}
 	mustEq(t, "余额", e.balanceOf(t, ctx, user), dec("24.00").Add(refund))
 	e.assertNoDrift(t, ctx)
+
+	// 分销中心统计：开 2 份花 48，两次销毁退回的都按天算进来
+	days, err := e.svc.ResellerDaily(ctx, user, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), "Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opens, renews := 0, 0
+	spent, refunded := decimal.Zero, decimal.Zero
+	for _, d := range days {
+		opens += d.Opened
+		renews += d.Renewed
+		spent = spent.Add(d.Spent)
+		refunded = refunded.Add(d.Refunded)
+	}
+	if opens != 2 || renews != 0 {
+		t.Fatalf("统计份数: 开 %d 续 %d", opens, renews)
+	}
+	mustEq(t, "统计花费", spent, dec("48.00"))
+	mustEq(t, "统计退回", refunded, dec("24.00").Add(refund))
+	if other, err := e.svc.ResellerDaily(ctx, e.mkUser(t, ctx), time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), "UTC"); err != nil || len(other) != 0 {
+		t.Fatalf("别人的统计应为空: %+v %v", other, err)
+	}
 }
 
 // 永久且不限流量的一次性分销订阅：按比例折时时间比与流量比恒为 1，所以销毁改成激活后 7 天内全额退、到 7 天及以后不退；

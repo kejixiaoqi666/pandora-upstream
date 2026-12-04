@@ -39,6 +39,8 @@ type Service interface {
 	Destroy(ctx context.Context, id uuid.UUID, reply func(decimal.Decimal) (idemsvc.Response, error)) (decimal.Decimal, error)
 	DestroyPreview(ctx context.Context, id uuid.UUID) (ordersvc.ResellerDestroyPreview, error)
 	Rotate(ctx context.Context, id uuid.UUID) (string, error)
+	EnsureAccounts(ctx context.Context) (service.AccountsResult, error)
+	MyStats(ctx context.Context) (service.Stats, error)
 	AdminApplications(ctx context.Context, status string, limit, offset int) (service.ApplicationPage, error)
 	Approve(ctx context.Context, id uuid.UUID, in service.ApproveInput) error
 	Reject(ctx context.Context, id uuid.UUID, reason string) error
@@ -60,6 +62,9 @@ const (
 // Handler 是 reseller 模块的 HTTP 入口。
 // applyPerHour 是每个账号每小时最多提交几次分销申请（驳回后可再申请；同时只有一条待审由库约束兜底）。
 const applyPerHour = 5
+
+// accountsPerMinute 是每个账号每分钟最多点几次「补建账号」（每次最多建一批，Argon2 算口令哈希不便宜）。
+const accountsPerMinute = 6
 
 // Handler 是分销中心的路由。lim 为 nil 时不挂限流（单测用）。
 type Handler struct {
@@ -93,6 +98,8 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/reseller/apply", k.RequireAuth,
 		h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_apply", applyPerHour, time.Hour), Key: byAccount}), h.apply)
 	v1.POST("/me/reseller/brand", k.RequireAuth, h.setBrand)
+	v1.GET("/me/reseller/stats", k.RequireAuth, h.stats)
+	v1.POST("/me/reseller/accounts", k.RequireAuth, h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_accounts", accountsPerMinute, time.Minute), Key: byAccount}), h.ensureAccounts)
 	v1.GET("/me/reseller/plans-owned", k.RequireAuth, h.planChoices)
 	v1.GET("/me/reseller/subscriptions/:id/usage", k.RequireAuth, h.usageDigest)
 	v1.GET("/me/reseller/subscriptions", k.RequireAuth, h.subscriptions)
@@ -169,6 +176,8 @@ type countsDTO struct {
 	Live    int `json:"live"`
 	Expired int `json:"expired"`
 	Ended   int `json:"ended"`
+	// Unlinked 是还没建挂靠账号的份数（不含已停用的）
+	Unlinked int `json:"unlinked"`
 }
 
 type meResponse struct {
@@ -192,7 +201,7 @@ func (h *Handler) me(c *gin.Context) {
 	out := meResponse{
 		Enabled: m.Enabled, Status: m.Status, BrandName: m.BrandName, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit,
 		Balance: cc.of(m.Balance),
-		Counts:  countsDTO{Pending: m.Counts.Pending, Live: m.Counts.Live, Expired: m.Counts.Expired, Ended: m.Counts.Ended},
+		Counts:  countsDTO{Pending: m.Counts.Pending, Live: m.Counts.Live, Expired: m.Counts.Expired, Ended: m.Counts.Ended, Unlinked: m.Counts.Unlinked},
 	}
 	if m.Application != nil {
 		a := toApplicationDTO(*m.Application, false)
@@ -254,6 +263,8 @@ type itemDTO struct {
 	TrafficLimit  *int64  `json:"traffic_limit"`
 	TrafficUsed   int64   `json:"traffic_used"`
 	CreatedAt     string  `json:"created_at"`
+	// AccountEmail 是挂靠账号邮箱（口令同邮箱）；还没建为空串
+	AccountEmail string `json:"account_email"`
 }
 
 type listResponse struct {
@@ -278,7 +289,7 @@ func (h *Handler) subscriptions(c *gin.Context) {
 	for _, it := range page.Items {
 		d := itemDTO{
 			ID: it.ID.String(), Label: it.Label, PlanID: it.PlanID.String(), PlanName: it.PlanName, State: it.State,
-			Link: it.Link, TrafficLimit: it.TrafficLimit, TrafficUsed: it.TrafficUsed, CreatedAt: it.CreatedAt.UTC().Format(time.RFC3339),
+			Link: it.Link, TrafficLimit: it.TrafficLimit, TrafficUsed: it.TrafficUsed, CreatedAt: it.CreatedAt.UTC().Format(time.RFC3339), AccountEmail: it.AccountEmail,
 		}
 		// 待激活的期末是占位，不给；永久的也不给（前端写「长期有效」）
 		if it.State != "pending" && !it.Permanent {

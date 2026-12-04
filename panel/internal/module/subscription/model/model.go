@@ -39,9 +39,11 @@ type Subscription struct {
 	// Reseller 为真是分销订阅（00148）：开在分销商名下转卖给他的客户，用户端「我的套餐」、零售下单、通知都不碰它
 	Reseller bool `gorm:"column:reseller"`
 	// ActivationPending 为真是待激活：客户第一次拉取才开始算周期，在此之前期末只是占位（CHECK 只许分销且 active）
-	ActivationPending bool      `gorm:"column:activation_pending"`
-	CreatedAt         time.Time `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt         time.Time `gorm:"column:updated_at;autoUpdateTime"`
+	ActivationPending bool `gorm:"column:activation_pending"`
+	// AccountUserID 是分销订阅的挂靠账号（00213）：分销中心给每份建的普通账号，订阅仍归分销商；空 = 还没建
+	AccountUserID *uuid.UUID `gorm:"column:account_user_id;type:uuid"`
+	CreatedAt     time.Time  `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt     time.Time  `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName 固定表名。

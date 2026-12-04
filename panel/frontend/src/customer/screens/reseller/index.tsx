@@ -24,6 +24,7 @@ import {
   type ListFilter,
 } from './api'
 import { ExportSheet, type ExportSource } from './Export'
+import { AccountsBanner, AllLinksSheet, StatsPanel } from './Insights'
 import {
   BATCH_MAX,
   BRAND_MAX,
@@ -141,7 +142,7 @@ const STATE_FILTERS: readonly { value: ResellerState | ''; label: string }[] = [
 
 function Center({ me }: { me: ResellerMe }) {
   const active = me.status === 'active'
-  const [sheet, setSheet] = useState<'open' | 'links' | 'brand' | null>(null)
+  const [sheet, setSheet] = useState<'open' | 'links' | 'brand' | 'all' | null>(null)
   const [filter, setFilter] = useState<ListFilter>({ state: '', q: '', offset: 0 })
   const [search, setSearch] = useState('')
   const [sel, setSel] = useState<Selection>(NO_SELECTION)
@@ -214,6 +215,9 @@ function Center({ me }: { me: ResellerMe }) {
         </dl>
       </section>
 
+      <AccountsBanner unlinked={me.counts.unlinked} active={active} />
+      <StatsPanel />
+
       <Rows className={css.brandRows}>
         <Row icon="edit" title="品牌名" sub="客户 App 里显示的订阅名；不填就用套餐名" value={me.brand_name || '用套餐名'} onClick={() => setSheet('brand')} />
       </Rows>
@@ -222,6 +226,11 @@ function Center({ me }: { me: ResellerMe }) {
         className={css.listHead}
         aside={
           <span className={css.headActs}>
+            {listTotal > 0 && (
+              <Btn size="sm" tone="soft" onClick={() => setSheet('all')}>
+                查看全部链接
+              </Btn>
+            )}
             {listTotal > 0 && (
               <Btn size="sm" tone="soft" onClick={() => setSel(sel.all || picked > 0 ? NO_SELECTION : { all: true, excluded: new Set() })}>
                 {sel.all ? '取消全选' : picked > 0 ? '取消选择' : `全选 ${listTotal} 份`}
@@ -267,7 +276,7 @@ function Center({ me }: { me: ResellerMe }) {
             setSel(NO_SELECTION)
           }}
         >
-          <Input size="sm" aria-label="按备注或链接搜索" placeholder="备注或链接" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input size="sm" aria-label="按备注、账号或链接搜索" placeholder="备注、账号或链接" value={search} onChange={(e) => setSearch(e.target.value)} />
         </form>
       </div>
 
@@ -309,6 +318,7 @@ function Center({ me }: { me: ResellerMe }) {
       <OpenSheet open={sheet === 'open'} onClose={() => setSheet(null)} me={me} onOpened={(ids, sum) => setExporting({ kind: 'batch', ids, total: sum })} />
       <ExportSheet source={exporting} onClose={() => setExporting(null)} />
       <LinksSheet open={sheet === 'links'} onClose={() => setSheet(null)} />
+      <AllLinksSheet open={sheet === 'all'} onClose={() => setSheet(null)} filter={scope} />
       <BrandSheet open={sheet === 'brand'} onClose={() => setSheet(null)} current={me.brand_name} />
       <RenewSheet
         ids={renewIds}
@@ -323,7 +333,8 @@ function Center({ me }: { me: ResellerMe }) {
 }
 
 // ---------------------------------------------------------------------------
-// 列表一行：状态、备注或套餐、到期、流量、链接尾号与复制；展开看用量摘要；动作：续费、换链接、销毁
+// 列表一格（网格小卡）：状态、备注或套餐、到期、流量、挂靠账号（点一下复制）；动作：复制链接、用量（弹层）、续费、换链接、销毁。
+// 完整链接在「查看全部链接」弹层里看
 // ---------------------------------------------------------------------------
 function ItemRow({
   item,
@@ -341,14 +352,14 @@ function ItemRow({
   onRenew: () => void
 }) {
   const toast = useToast()
-  const [open, setOpen] = useState(false)
+  const [usage, setUsage] = useState(false)
   const [rotating, setRotating] = useState(false)
   const [destroying, setDestroying] = useState(false)
   const title = item.label || item.plan_name
-  const end = item.state === 'pending' ? '客户第一次用时开始算' : item.period_end ? `到 ${formatDate(item.period_end)}` : '永久有效'
+  const end = item.state === 'pending' ? '首次使用起算' : item.period_end ? `到 ${formatDate(item.period_end)}` : '永久有效'
 
-  async function copy() {
-    if (await copyText(item.link)) toast('链接已复制')
+  async function copy(text: string, done: string) {
+    if (await copyText(text)) toast(done)
     else toast('复制失败，请手动选中复制', 'danger')
   }
 
@@ -356,30 +367,32 @@ function ItemRow({
     <li className={css.item}>
       <div className={css.itemHead}>
         <Checkbox aria-label={`选中「${title}」`} checked={picked} onChange={() => onPick(can.renew && renewable)} />
-        <div className={css.itemMain}>
-          <div className={css.itemTitle}>
-            <Tag tone={STATE_TONE[item.state]}>{STATE_TEXT[item.state]}</Tag>
-            <b>{title}</b>
-            {item.label && <span className={css.plan}>{item.plan_name}</span>}
-          </div>
-          <Meta size="sm">
-            {end} · {trafficText(item)}
-          </Meta>
-        </div>
+        <Tag tone={STATE_TONE[item.state]}>{STATE_TEXT[item.state]}</Tag>
+        <b className={css.itemName} title={title}>
+          {title}
+        </b>
       </div>
-      {item.link && (
-        <div className={css.linkRow}>
-          <code className={css.link} title={item.link}>
-            {item.link}
-          </code>
-          <Btn size="sm" tone="soft" onClick={() => void copy()} aria-label={`复制「${title}」的链接`}>
-            复制
-          </Btn>
-        </div>
-      )}
+      <Meta size="sm" className={css.itemMeta}>
+        {item.label && <>{item.plan_name} · </>}
+        {end} · {trafficText(item)}
+      </Meta>
+      <div className={css.account}>
+        {item.account_email ? (
+          <button type="button" className={css.accountBtn} title="点一下复制账号；密码和账号一样" onClick={() => void copy(item.account_email, '账号已复制，密码和账号一样')}>
+            {item.account_email}
+          </button>
+        ) : (
+          <span className={css.noAccount}>还没有客户账号</span>
+        )}
+      </div>
       <div className={css.itemActs}>
-        <button type="button" className={css.textBtn} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? '收起用量' : '看用量'}
+        {item.link && (
+          <button type="button" className={css.textBtn} onClick={() => void copy(item.link, '链接已复制')} aria-label={`复制「${title}」的链接`}>
+            复制链接
+          </button>
+        )}
+        <button type="button" className={css.textBtn} onClick={() => setUsage(true)}>
+          用量
         </button>
         {can.renew && renewable && (
           <button type="button" className={css.textBtn} onClick={onRenew}>
@@ -397,7 +410,9 @@ function ItemRow({
           </button>
         )}
       </div>
-      {open && <Usage id={item.id} />}
+      <Sheet open={usage} onClose={() => setUsage(false)} title={`「${title}」的用量`}>
+        {usage && <Usage id={item.id} />}
+      </Sheet>
       <RotateSheet item={rotating ? item : null} onClose={() => setRotating(false)} />
       <DestroyConfirm item={destroying ? item : null} onClose={() => setDestroying(false)} />
     </li>

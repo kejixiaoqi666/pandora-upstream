@@ -94,10 +94,11 @@ export function linksText(items: readonly Pick<ResellerItem, 'link'>[]): string 
 /** 自己对账的表：备注、链接、套餐、状态、到期、已用流量、总流量、开通时间（日期按 dateText 显示） */
 export function csvRows(items: readonly ResellerItem[], dateText: (iso: string) => string): string[][] {
   return [
-    ['备注', '链接', '套餐', '状态', '到期', '已用流量', '总流量', '开通时间'],
+    ['备注', '链接', '客户账号', '套餐', '状态', '到期', '已用流量', '总流量', '开通时间'],
     ...items.map((i) => [
       i.label,
       i.link,
+      i.account_email,
       i.plan_name,
       STATE_TEXT[i.state],
       i.state === 'pending' ? '客户第一次用时开始算' : i.period_end ? dateText(i.period_end) : '永久有效',

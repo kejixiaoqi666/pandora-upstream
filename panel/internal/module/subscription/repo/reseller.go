@@ -45,7 +45,9 @@ type ResellerRow struct {
 	TrafficLimit      *int64     `gorm:"column:traffic_limit"`
 	TrafficBonus      *int64     `gorm:"column:traffic_bonus"`
 	TrafficUsed       *int64     `gorm:"column:traffic_used"`
-	Total             int        `gorm:"column:total"`
+	// AccountEmail 是挂靠账号的邮箱（00213）；还没建账号为 nil
+	AccountEmail *string `gorm:"column:account_email"`
+	Total        int     `gorm:"column:total"`
 }
 
 // resellerStateCond 是状态筛选的 SQL 条件（参数都是 now）。
@@ -94,8 +96,10 @@ func (r *Repo) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f Res
 		cond += " AND s.permanent AND NOT s.activation_pending AND s.renewal_closed_at IS NULL"
 	}
 	if f.Q != "" {
-		match := `s.label ILIKE ? ESCAPE '\'`
-		args = append(args, db.ContainsPattern(f.Q))
+		// 备注或挂靠账号邮箱包含搜索词
+		pat := db.ContainsPattern(f.Q)
+		match := `s.label ILIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM users au WHERE au.id = s.account_user_id AND au.email ILIKE ? ESCAPE '\')`
+		args = append(args, pat, pat)
 		if pred, arg := resellerIDMatch(f.Q); pred != "" {
 			match += " OR " + pred
 			args = append(args, arg)
@@ -114,14 +118,15 @@ func (r *Repo) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f Res
 	err := r.d.Conn(ctx).Raw(`
 		WITH page AS (
 		  SELECT s.id, s.label, s.plan_id, s.status, s.current_period_end AS period_end, s.permanent, s.renewal_closed_at,
-		         s.activation_pending, s.created_at, count(*) OVER () AS total
+		         s.activation_pending, s.created_at, s.account_user_id, count(*) OVER () AS total
 		    FROM subscriptions s
 		   WHERE s.user_id = ? AND s.reseller`+cond+`
 		   ORDER BY s.created_at DESC, s.id DESC
 		   LIMIT ? OFFSET ?)
-		SELECT p.*, sc.token_encrypted, sc.last_fetched_at,
+		SELECT p.*, au.email AS account_email, sc.token_encrypted, sc.last_fetched_at,
 		       q.limit_value AS traffic_limit, q.bonus_value AS traffic_bonus, q.consumed AS traffic_used
 		  FROM page p
+		  LEFT JOIN users au ON au.id = p.account_user_id
 		  LEFT JOIN subscription_credentials sc ON sc.subscription_id = p.id AND sc.status = 'active'
 		  LEFT JOIN LATERAL (
 			SELECT qb.limit_value, qb.bonus_value, qb.consumed
@@ -171,6 +176,8 @@ type ResellerCounts struct {
 	Live    int `gorm:"column:live"`
 	Expired int `gorm:"column:expired"`
 	Ended   int `gorm:"column:ended"`
+	// Unlinked 是还没建挂靠账号的份数（不数已停用的）
+	Unlinked int `gorm:"column:unlinked"`
 }
 
 // ResellerCountsByOwner 见 ResellerCounts。
@@ -180,7 +187,8 @@ func (r *Repo) ResellerCountsByOwner(ctx context.Context, owner uuid.UUID, now t
 		SELECT count(*) FILTER (WHERE activation_pending) AS pending,
 		       count(*) FILTER (WHERE status = 'active' AND NOT activation_pending AND current_period_end > ?) AS live,
 		       count(*) FILTER (WHERE renewal_closed_at IS NULL AND NOT activation_pending AND (status = 'expired' OR current_period_end <= ?)) AS expired,
-		       count(*) FILTER (WHERE renewal_closed_at IS NOT NULL) AS ended
+		       count(*) FILTER (WHERE renewal_closed_at IS NOT NULL) AS ended,
+		       count(*) FILTER (WHERE account_user_id IS NULL AND renewal_closed_at IS NULL) AS unlinked
 		  FROM subscriptions WHERE user_id = ? AND reseller`, now, now, owner).Scan(&c).Error
 	return c, mapErr(err)
 }
@@ -212,4 +220,30 @@ func (r *Repo) FindResellerIDs(ctx context.Context, q string) ([]ResellerMatch, 
 	}
 	err := r.d.Conn(ctx).Raw("SELECT s.id,s.user_id,s.plan_id,s.label FROM subscriptions s WHERE s.reseller AND "+pred+" ORDER BY s.id", arg).Scan(&out).Error
 	return out, err
+}
+
+// ResellerUnlinked 取 owner 名下还没挂靠账号、也没停用的分销订阅 id（先开的在前），最多 limit 份；
+// only 非空时只在这几份里找。
+func (r *Repo) ResellerUnlinked(ctx context.Context, owner uuid.UUID, only []uuid.UUID, limit int) ([]uuid.UUID, error) {
+	q := `SELECT id FROM subscriptions WHERE user_id = ? AND reseller AND account_user_id IS NULL AND renewal_closed_at IS NULL`
+	args := []any{owner}
+	if len(only) > 0 {
+		q += ` AND id IN ?`
+		args = append(args, only)
+	}
+	q += ` ORDER BY created_at, id LIMIT ?`
+	args = append(args, limit)
+	out := []uuid.UUID{}
+	err := r.d.Conn(ctx).Raw(q, args...).Scan(&out).Error
+	return out, mapErr(err)
+}
+
+// LinkResellerAccount 给 owner 名下一份还没挂靠的分销订阅挂上账号；已挂过或不是他的回 false。
+func (r *Repo) LinkResellerAccount(ctx context.Context, owner, subID, accountID uuid.UUID) (bool, error) {
+	res := r.d.Conn(ctx).Exec(`UPDATE subscriptions SET account_user_id = ?, updated_at = now()
+		 WHERE id = ? AND user_id = ? AND reseller AND account_user_id IS NULL`, accountID, subID, owner)
+	if res.Error != nil {
+		return false, mapErr(res.Error)
+	}
+	return res.RowsAffected == 1, nil
 }
