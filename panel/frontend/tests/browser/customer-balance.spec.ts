@@ -75,7 +75,7 @@ test('B3：换贵的', async ({ browser, world }) => {
   await step(page, 'B3', async () => {
     // 从选购页买别的套餐：有份时先问放到哪里（落点由用户选，不预选），选「把你的W9 标准换成W9 进阶」
     await nav(page, '选购')
-    await planCard(page, pro.name).getByRole('link', { name: '购买', exact: true }).click()
+    await planCard(page, pro.name).getByRole('link', { name: `购买${pro.name}`, exact: true }).click()
     await expect(page.getByRole('heading', { level: 1, name: `买${pro.name}` })).toBeVisible()
     const choices = page.getByRole('radiogroup', { name: `${pro.name}放到哪里` })
     // 落点选项要等 /v1/me/checkout/landings 回来才渲染（之前是骨架屏，h1 已经在了）。radiogroup 还没出来时
@@ -149,7 +149,7 @@ test('B6：低于最低额', async ({ browser, world }) => {
 
   await step(page, 'B6', async () => {
     await nav(page, '选购')
-    await planCard(page, mini.name).getByRole('link', { name: '购买', exact: true }).click()
+    await planCard(page, mini.name).getByRole('link', { name: `购买${mini.name}`, exact: true }).click()
     await expect(page.getByRole('heading', { level: 1, name: `买${mini.name}` })).toBeVisible()
     const sum = await seen(page, /还差 ¥0\.50。在线付款最少要付 ¥1\.00，这一单付不了/)
     await expect(page.getByRole('button', { name: '余额不够，先充值再来' })).toBeDisabled()

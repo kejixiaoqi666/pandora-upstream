@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test'
 
 const yuan = (s: string) => Math.round(Number(s) * 100)
 
-/** 选购页页头的「按时间 / 一次性」分段选择（radiogroup「套餐类型」，选中的 aria-checked） */
+/** 选购页工具栏的「按时间 / 一次性」分段选择（radiogroup「套餐类型」，选中的 aria-checked） */
 const kindTab = (page: Page, name: '按时间' | '一次性') => page.getByRole('radiogroup', { name: '套餐类型' }).getByRole('radio', { name: new RegExp(`^${name}`) })
 
 test('D：一次性新购、叠加、换成按时间的套餐', async ({ browser, world }) => {
@@ -21,7 +21,7 @@ test('D：一次性新购、叠加、换成按时间的套餐', async ({ browser
     await nav(page, '选购')
     await kindTab(page, '一次性').click()
     await expect(kindTab(page, '一次性')).toHaveAttribute('aria-checked', 'true')
-    await planCard(page, once.name).getByRole('link', { name: '购买', exact: true }).click()
+    await planCard(page, once.name).getByRole('link', { name: `购买${once.name}`, exact: true }).click()
     await expect(page.getByRole('heading', { level: 1, name: `买${once.name}` })).toBeVisible()
     const validity = await seen(page, /^今天起 30 天，到 /)
     await expect(page.getByText('要付 ¥5.00', { exact: true })).toBeVisible()
@@ -44,7 +44,7 @@ test('D：一次性新购、叠加、换成按时间的套餐', async ({ browser
     await nav(page, '选购')
     // 名下只有一次性套餐：选购页默认停在「一次性」；同款那张卡的按钮是「再买一份」
     await expect(kindTab(page, '一次性')).toHaveAttribute('aria-checked', 'true')
-    await planCard(page, once.name).getByRole('link', { name: '再买一份' }).click()
+    await planCard(page, once.name).getByRole('link', { name: `再买一份${once.name}`, exact: true }).click()
     await expect(page.getByRole('heading', { level: 1, name: `买${once.name}` })).toBeVisible()
     const choices = page.getByRole('radiogroup', { name: `${once.name}放到哪里` })
     // 落点选项要等 /v1/me/checkout/landings 回来才渲染（之前是骨架屏，h1 已经在了）。radiogroup 还没出来时

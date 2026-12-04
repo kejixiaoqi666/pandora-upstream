@@ -1,7 +1,7 @@
 import { href } from '../../../core/router'
-import type { Plan } from '../common/catalog'
+import { headlinePrice, periodMonths, periodOf, periodUnit, priceFor, sortPrices, type PeriodKey, type Plan, type Price } from '../common/catalog'
 import { nextUsageText } from '../common/card-text'
-import { headlinePrice } from '../common/PlanCard'
+import { otherPrices, periodName } from '../common/PlanCard'
 import { day, daysLeft, endAfter, type Naming } from '../common/purchase'
 import { isLive, type Subscription } from '../common/subscriptions'
 
@@ -34,7 +34,17 @@ export function renewOrder(holders: readonly Subscription[]): Subscription[] {
   return [...live, ...expired]
 }
 
-export function planCardView(plan: Plan, held: readonly Subscription[], naming: Naming, now: Date = new Date()): PlanCardView {
+/**
+ * price 是卡上显示的那一档（按时间卡随付款时长分段换，缺省是主价格）：按钮带 &price= 让确认页预选这一档，
+ * 还没有份时「今天起到…」也按它算。一次性只有一档，不带 &price=。
+ */
+export function planCardView(
+  plan: Plan,
+  held: readonly Subscription[],
+  naming: Naming,
+  now: Date = new Date(),
+  price: Price | null = headlinePrice(plan),
+): PlanCardView {
   const holders = renewOrder(held.filter((s) => s.plan_id === plan.id))
   const owner = holders[0]
 
@@ -61,14 +71,14 @@ export function planCardView(plan: Plan, held: readonly Subscription[], naming: 
   // 按钮字写动作，不带套餐名（名字已在卡片标题上，长名字会撑破按钮）
   const cta = label
 
-  const hrefOut = held.length === 0 ? href('/checkout', { new: plan.id }) : href('/checkout', { plan: plan.id })
+  const priceQuery = plan.kind === 'subscription' && price ? { price: price.id } : {}
+  const hrefOut = held.length === 0 ? href('/checkout', { new: plan.id, ...priceQuery }) : href('/checkout', { plan: plan.id, ...priceQuery })
 
   const primary = Boolean(owner) || plan.recommended
   const current = Boolean(owner)
 
   let note: string | null = null
   if (held.length === 0) {
-    const price = headlinePrice(plan)
     if (price) {
       const end = endAfter(now, price)
       if (plan.kind === 'one_time') {
@@ -77,12 +87,10 @@ export function planCardView(plan: Plan, held: readonly Subscription[], naming: 
         note = `今天起到 ${day(end!, now)}`
       }
     }
-  } else if (owner) {
-    if (label === '续费') note = '下一步选：续在原来那份上，或另开一份'
-    else if (label === '再买一份') note = '下一步选：叠加到原来那份，或另开一份'
-    else note = '原来那份不能续，会另开一份'
-  } else {
-    note = '下一步选：另开一份，或换掉现在的一份'
+  } else if (owner && label === '购买') {
+    // 原来那份不能续：确认页只剩「另开一份」一个选项会被自动跳过，所以在这里先说一声。
+    // 别的情况（续、叠加、另开、换掉）确认页的 LandingChooser 会让用户自己选，这里不重复
+    note = '原来那份不能续，会另开一份'
   }
 
   const shown: Plan =
@@ -98,3 +106,44 @@ export function planCardView(plan: Plan, held: readonly Subscription[], naming: 
 
   return { tag, label, cta, href: hrefOut, primary, note, current, shown, nextUsage }
 }
+
+// ---------------------------------------------------------------------------
+// 按时间页签的付款时长分段（12-04 展示稿）：选项取在列按时间套餐价格时长的并集，缺省月付、没有就最短的那档；
+// 每张卡的大价格换成所选时长的价，价格下的小字列其余时长。某个套餐没有所选时长时照常显示它的主价格，
+// 并写明只有哪几档可选。界面里不说「周期」（叫法守卫）。
+// ---------------------------------------------------------------------------
+
+/** 在列按时间套餐的价格时长并集，按时长从短到长 */
+export function periodChoices(plans: readonly Pick<Plan, 'kind' | 'prices'>[]): PeriodKey[] {
+  const keys = new Set<PeriodKey>()
+  for (const p of plans) if (p.kind === 'subscription') for (const pr of p.prices) keys.add(periodOf(pr))
+  return [...keys].sort((a, b) => (periodMonths(a) ?? 999) - (periodMonths(b) ?? 999))
+}
+
+/** 缺省选月付；没有月付选最短的那档；一档都没有为 null */
+export const defaultPeriod = (choices: readonly PeriodKey[]): PeriodKey | null => (choices.includes('1m') ? '1m' : (choices[0] ?? null))
+
+export interface CardPrice {
+  /** 卡上的大价格；套餐一个价都没有为 null */
+  price: Price | null
+  /** 价格后的单位：「/ 月」「/ 季」；一次性是「/ 一次」 */
+  unit: string
+  /** 价格下的小字：其余时长的价（「月付 ¥45 · 季付 ¥128」），缺所选时长时先写「只有季付、年付可选」；没有可写的为 null */
+  alt: string | null
+}
+
+/** 按所选时长取卡上的价；period 为 null（没有可选时长）时用主价格 */
+export function cardPrice(plan: Plan, period: PeriodKey | null): CardPrice {
+  if (plan.kind === 'one_time') return { price: headlinePrice(plan), unit: '/ 一次', alt: null }
+  const chosen = period ? priceFor(plan, period) : undefined
+  const price = chosen ?? headlinePrice(plan)
+  if (!price) return { price: null, unit: '', alt: null }
+  const shownKey = periodOf(price)
+  const only = period && !chosen ? `只有${[...new Set(sortPrices(plan.prices).map((p) => periodName(periodOf(p))))].join('、')}可选` : null
+  const alt = [only, otherPrices(plan, shownKey)].filter(Boolean).join(' · ')
+  return { price, unit: periodUnit(shownKey), alt: alt || null }
+}
+
+/** 卡片标题旁的角标：在用（绿字浅底）、推荐（深绿底） */
+export const cardBadge = (tag: PlanCardView['tag']): { text: string; tone: 'soft' | 'solid' } | null =>
+  tag ? { text: tag.text, tone: tag.tone === 'brand' ? 'solid' : 'soft' } : null

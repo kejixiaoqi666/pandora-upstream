@@ -1,56 +1,26 @@
-import type { ReactNode } from 'react'
-import { Eyebrow, Icon, Num, Sticker, cx } from '../../kit'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Eyebrow, Icon, Num, cx } from '../../kit'
 import { RichText } from '../../../ui'
-import {
-  gb,
-  headlinePrice,
-  periodOf,
-  periodUnit,
-  sortPrices,
-  trafficPeriodWord,
-  type Plan,
-} from './catalog'
+import { gb, headlinePrice, periodOf, periodUnit, sortPrices, trafficPeriodWord, type PeriodKey, type Plan } from './catalog'
 import css from './PlanCard.module.css'
 import { moneyShort } from './purchase'
 
-export { headlinePrice } from './catalog'
-
-const PERIOD_ALT_NAMES: Readonly<Record<string, string>> = {
+const PERIOD_NAMES: Readonly<Record<string, string>> = {
   '1m': '月付',
   '3m': '季付',
-  '6m': '半年',
+  '6m': '半年付',
   '12m': '年付',
   '24m': '两年付',
   '36m': '三年付',
 }
 
-function altPeriodName(key: string): string {
-  if (PERIOD_ALT_NAMES[key]) return PERIOD_ALT_NAMES[key]
-  return periodUnit(key).replace(/^\/\s*/, '') || key
-}
+/** 付款时长的叫法：月付、季付、半年付、年付…（选购页分段与价格下的小字）；非常规组合退回价签单位 */
+export const periodName = (key: PeriodKey): string => PERIOD_NAMES[key] ?? (periodUnit(key).replace(/^\/\s*/, '') || key)
 
-/** 其余价格档，如「季付 ¥79 · 半年 ¥149 · 年付 ¥299」 */
-export function PlanAltPrices({ plan, className }: { plan: Plan; className?: string }) {
-  if (plan.kind !== 'subscription') return null
-  const head = headlinePrice(plan)
-  if (!head) return null
-  const headKey = periodOf(head)
-  const rest = sortPrices(plan.prices).filter((p) => periodOf(p) !== headKey)
-  if (!rest.length) return null
-
-  return (
-    <div className={cx(css.alt, className)}>
-      {rest.map((p, idx) => {
-        const key = periodOf(p)
-        return (
-          <span key={key}>
-            {idx > 0 && ' · '}
-            {altPeriodName(key)} <b>{moneyShort(p.unit_amount)}</b>
-          </span>
-        )
-      })}
-    </div>
-  )
+/** 价格下的小字：除 shownKey 以外的各档，如「季付 ¥79 · 年付 ¥299」；没有别的档为 null */
+export function otherPrices(plan: Pick<Plan, 'prices'>, shownKey: PeriodKey): string | null {
+  const rest = sortPrices(plan.prices).filter((p) => periodOf(p) !== shownKey)
+  return rest.length ? rest.map((p) => `${periodName(periodOf(p))} ${moneyShort(p.unit_amount)}`).join(' · ') : null
 }
 
 export type PlanFactKey = 'traffic' | 'validity' | 'devices' | 'throttle' | 'reset'
@@ -61,135 +31,96 @@ export interface PlanFactsProps {
   className?: string
 }
 
-/** 事实列表（流量、设备、限速、重置等） */
+/** 事实列表（流量、有效期、设备、限速、重置），每条前一个对勾 */
 export function PlanFacts({ plan, skip = [], className }: PlanFactsProps) {
   const skipSet = new Set(skip)
   const items: { key: PlanFactKey; content: ReactNode }[] = []
 
-  // 1. 流量
   if (!skipSet.has('traffic')) {
-    if (plan.traffic_bytes !== null) {
-      if (plan.kind === 'one_time') {
-        items.push({
-          key: 'traffic',
-          content: (
-            <span>
-              共 <b>{gb(plan.traffic_bytes)}</b> 流量
-            </span>
-          ),
-        })
-      } else {
-        items.push({
-          key: 'traffic',
-          content: (
-            <span>
-              {trafficPeriodWord(plan)} <b>{gb(plan.traffic_bytes)}</b> 流量
-            </span>
-          ),
-        })
-      }
-    } else {
-      items.push({
-        key: 'traffic',
-        content: (
+    const word = plan.kind === 'one_time' ? '共' : trafficPeriodWord(plan)
+    items.push({
+      key: 'traffic',
+      content:
+        plan.traffic_bytes === null ? (
           <span>
             <b>不限</b>流量
           </span>
+        ) : (
+          <span>
+            {word} <b>{gb(plan.traffic_bytes)}</b> 流量
+          </span>
         ),
-      })
-    }
+    })
   }
 
-  // 2. 有效期（仅一次性套餐）
   if (!skipSet.has('validity') && plan.kind === 'one_time') {
     const head = headlinePrice(plan)
-    if (!head || head.validity_days === null) {
-      items.push({
-        key: 'validity',
-        content: (
+    items.push({
+      key: 'validity',
+      content:
+        !head || head.validity_days === null ? (
           <span>
             <b>永久</b>有效
           </span>
-        ),
-      })
-    } else {
-      items.push({
-        key: 'validity',
-        content: (
+        ) : (
           <span>
             有效 <b>{head.validity_days} 天</b>
           </span>
         ),
-      })
-    }
+    })
   }
 
-  // 3. 设备
   if (!skipSet.has('devices')) {
-    if (plan.max_devices !== null) {
-      items.push({
-        key: 'devices',
-        content: (
+    items.push({
+      key: 'devices',
+      content:
+        plan.max_devices !== null ? (
           <span>
             <b>{plan.max_devices} 台</b>设备同时用
           </span>
-        ),
-      })
-    } else {
-      items.push({
-        key: 'devices',
-        content: (
+        ) : (
           <span>
             设备数<b>不限</b>
           </span>
         ),
-      })
-    }
+    })
   }
 
-  // 4. 限速
   if (!skipSet.has('throttle')) {
-    if (plan.throttle_kbps === null) {
-      items.push({
-        key: 'throttle',
-        content: <span>不限速</span>,
-      })
-    } else {
-      items.push({
-        key: 'throttle',
-        content: (
+    items.push({
+      key: 'throttle',
+      content:
+        plan.throttle_kbps === null ? (
+          <span>不限速</span>
+        ) : (
           <span>
             限速 <b>{Number((plan.throttle_kbps / 1000).toFixed(3))} Mbps</b>
           </span>
         ),
-      })
-    }
+    })
   }
 
-  // 5. 流量重置
   if (!skipSet.has('reset') && plan.reset !== null) {
-    const periodWord = trafficPeriodWord(plan)
-    if (plan.reset.limit !== null) {
-      items.push({
-        key: 'reset',
-        content: (
+    items.push({
+      key: 'reset',
+      content:
+        plan.reset.limit !== null ? (
           <span>
-            流量重置 <b>{moneyShort(plan.reset.price)}</b> / 次，{periodWord} <b>{plan.reset.limit} 次</b>
+            流量重置 <b>{moneyShort(plan.reset.price)}</b> / 次，{trafficPeriodWord(plan)} <b>{plan.reset.limit} 次</b>
           </span>
-        ),
-      })
-    } else {
-      items.push({
-        key: 'reset',
-        content: (
+        ) : (
           <span>
             流量重置 <b>{moneyShort(plan.reset.price)}</b> / 次，<b>不限</b>次数
           </span>
         ),
-      })
-    }
+    })
   }
 
+  return <FactList items={items} className={className} />
+}
+
+/** 对勾列表（样稿 .facts）：套餐事实与独立节点的要点共用 */
+export function FactList({ items, className }: { items: readonly { key: string; content: ReactNode }[]; className?: string }) {
   return (
     <ul className={cx(css.facts, className)}>
       {items.map((item) => (
@@ -202,67 +133,142 @@ export function PlanFacts({ plan, skip = [], className }: PlanFactsProps) {
   )
 }
 
-export interface PlanCardProps {
-  plan: Plan
-  /** 眉标：站点名（样稿 .eyebrow） */
-  site: string
-  /** 右上角徽标（样稿 .badge）：soft = 白底（你在用），solid = 深绿底白字（推荐）；null 不画 */
-  badge?: { text: string; tone: 'soft' | 'solid' } | null
-  /** 正在用的这一款：换底色（样稿 .plan.pop） */
-  current?: boolean
-  /** 按钮（调用方传 kit 的 Btn，href 链接） */
-  action: ReactNode
-  /** 按钮下的小字（样稿 .next） */
-  note?: ReactNode
-  /** 事实列表下的一行小字，如「下期起每期 200G」 */
-  factsNote?: ReactNode
-}
+const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /**
- * 套餐卡（样稿 article.plan，但元素用 section）
+ * 大价格（样稿 .price）：「¥」+ 数字 + 单位。数字变了（付款时长分段换档）时旧值上移淡出、新值自下淡入，
+ * 单位从旧位置滑到新位置，宽度变化不跳；只动 transform 与 opacity，减少动效时直接换。
  */
-export function PlanCard({
-  plan,
-  site,
-  badge,
-  current = false,
-  action,
-  note,
-  factsNote,
-}: PlanCardProps) {
-  const price = headlinePrice(plan)
+export function SwapPrice({ amount, unit }: { amount: string | null; unit: string }) {
+  const numRef = useRef<HTMLSpanElement>(null)
+  const ghostRef = useRef<HTMLSpanElement>(null)
+  const unitRef = useRef<HTMLSpanElement>(null)
+  const last = useRef<{ amount: string | null; unitLeft: number } | null>(null)
+
+  useLayoutEffect(() => {
+    const num = numRef.current
+    const ghost = ghostRef.current
+    const per = unitRef.current
+    if (!num || !ghost || !per) return
+    const prev = last.current
+    const unitLeft = per.getBoundingClientRect().left
+    last.current = { amount, unitLeft }
+    if (!prev || prev.amount === amount || reducedMotion() || typeof num.animate !== 'function') return
+    const ease = 'cubic-bezier(0.22, 1, 0.36, 1)'
+    // 旧值放进幽灵层：React 不管它的子节点，只在这里写文字
+    ghost.textContent = prev.amount ?? '—'
+    ghost.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-10px)' }], { duration: 150, easing: 'ease-in', fill: 'forwards' }).onfinish = () => {
+      ghost.textContent = ''
+    }
+    num.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 0, transform: 'translateY(10px)', offset: 0.3 }, { opacity: 1, transform: 'none' }], { duration: 420, easing: ease })
+    const dx = prev.unitLeft - unitLeft
+    if (dx) per.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 420, easing: ease })
+  }, [amount])
 
   return (
-    <section className={cx(css.card, current && css.current)} id={`plan-${plan.id}`}>
-      <div className={css.head}>
-        <div className={css.top}>
-          <Eyebrow>{site}</Eyebrow>
-          {badge && <span className={cx(css.badge, badge.tone === 'solid' && css.badgeSolid)}>{badge.text}</span>}
-        </div>
-        <Sticker as="h3">{plan.name}</Sticker>
-        {plan.description && <RichText source={plan.description} className={css.desc} />}
+    <div className={css.price}>
+      <span className={css.cur}>¥</span>
+      <span className={css.amtBox}>
+        <span ref={ghostRef} className={css.ghost} aria-hidden="true" />
+        <span ref={numRef} className={css.amt}>
+          <Num>{amount ?? '—'}</Num>
+        </span>
+      </span>
+      <span ref={unitRef} className={css.per}>
+        {unit}
+      </span>
+    </div>
+  )
+}
+
+export interface OfferCardProps {
+  /** section 的 id（页面内锚点） */
+  id: string
+  title: string
+  /** 标题旁的角标：soft = 你在用（绿字浅底），solid = 推荐（深绿底白字） */
+  badge?: { text: string; tone: 'soft' | 'solid' } | null
+  /** 标题上方的眉标（「再买一份」页写站点名）；选购页不写 */
+  eyebrow?: string
+  description?: ReactNode
+  /** 大价格的数字（不带 ¥）；没有价为 null */
+  amount: string | null
+  /** 价格后的单位：「/ 月」「/ 一次」 */
+  unit: string
+  /** 价格下的一行小字：其余时长的价、有效期、清零规则 */
+  alt?: ReactNode
+  facts: ReactNode
+  /** 事实列表下的一行小字，如「下期起每期 200G」 */
+  factsNote?: ReactNode
+  /** 按钮（kit 的 Btn），撑满卡片底部、各卡对齐 */
+  action: ReactNode
+  /** 按钮下的小字 */
+  note?: ReactNode
+  /** 正在用的这一款：主题色描边、浅底 */
+  current?: boolean
+}
+
+/** 选购卡（展示稿 .card）：按时间、一次性、独立节点三种页签同一种版式 */
+export function OfferCard({ id, title, badge, eyebrow, description, amount, unit, alt, facts, factsNote, action, note, current = false }: OfferCardProps) {
+  return (
+    <section className={cx(css.card, current && css.current)} id={id}>
+      {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
+      <div className={css.nm}>
+        <h3 className={css.title}>{title}</h3>
+        {badge && <span className={cx(css.badge, badge.tone === 'solid' && css.badgeSolid)}>{badge.text}</span>}
       </div>
-      <div className={css.priceBox}>
-        {price ? (
-          <div className={css.price}>
-            <span className={css.cur}>¥</span>
-            <Num className={css.priceNum}>{moneyShort(price.unit_amount).replace(/^¥/, '')}</Num>
-            <small>{plan.kind === 'one_time' ? '一次' : periodUnit(periodOf(price))}</small>
-          </div>
-        ) : (
-          <div className={css.price}>—</div>
-        )}
-        <PlanAltPrices plan={plan} />
-      </div>
+      <div className={css.desc}>{description}</div>
+      <SwapPrice amount={amount} unit={unit} />
+      <div className={css.alt}>{alt}</div>
       <div className={css.body}>
-        <div className={css.rule} />
-        <PlanFacts plan={plan} />
+        {facts}
         {factsNote && <p className={css.factsNote}>{factsNote}</p>}
       </div>
-      <div className={css.foot}>
-        <div className={css.act}>{action}</div>
-        {note && <p className={css.next}>{note}</p>}
-      </div>
+      <div className={css.act}>{action}</div>
+      {note && <p className={css.next}>{note}</p>}
     </section>
+  )
+}
+
+export interface PlanCardProps {
+  plan: Plan
+  /** 眉标：站点名；选购页不传 */
+  site?: string
+  badge?: { text: string; tone: 'soft' | 'solid' } | null
+  current?: boolean
+  action: ReactNode
+  note?: ReactNode
+  factsNote?: ReactNode
+  /** 卡上显示的价（选购页按付款时长换档）；不给就是主价格，小字列其余时长 */
+  pricing?: { amount: number | null; unit: string; alt: ReactNode }
+  /** 事实列表里不写的项（已写在价格下小字里的，如一次性的有效期） */
+  factsSkip?: readonly PlanFactKey[]
+}
+
+/** 主价格与其余各档 */
+function defaultPricing(plan: Plan): NonNullable<PlanCardProps['pricing']> {
+  const head = headlinePrice(plan)
+  if (plan.kind === 'one_time') return { amount: head?.unit_amount ?? null, unit: '/ 一次', alt: null }
+  if (!head) return { amount: null, unit: '', alt: null }
+  return { amount: head.unit_amount, unit: periodUnit(periodOf(head)), alt: otherPrices(plan, periodOf(head)) }
+}
+
+/** 套餐卡：OfferCard 套上套餐的价格与事实（选购页、「再买一份」页） */
+export function PlanCard({ plan, site, badge, current, action, note, factsNote, pricing = defaultPricing(plan), factsSkip }: PlanCardProps) {
+  return (
+    <OfferCard
+      id={`plan-${plan.id}`}
+      title={plan.name}
+      badge={badge}
+      eyebrow={site}
+      description={plan.description ? <RichText source={plan.description} /> : null}
+      amount={pricing.amount === null ? null : moneyShort(pricing.amount).replace(/^¥/, '')}
+      unit={pricing.unit}
+      alt={pricing.alt}
+      facts={<PlanFacts plan={plan} skip={factsSkip} />}
+      factsNote={factsNote}
+      action={action}
+      note={note}
+      current={current}
+    />
   )
 }

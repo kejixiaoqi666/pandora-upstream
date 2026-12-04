@@ -1,29 +1,116 @@
-/* 选购页说明文字（样稿 .seg-cap） */
+/* ---------------------------------------------------------------------------
+ * 内容区工具栏（12-04 展示稿 .toolbar）：左边页签分段、下面一行说明；右边按时间页签的付款时长分段。
+ * 两个分段上下对齐；手机上各占一整行。
+ * ------------------------------------------------------------------------- */
+.toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.tbL {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 分段控件各占自己的内容宽；手机上拉满一行（见下方断点） */
+.seg {
+  display: inline-flex;
+}
+
+/* 页签分段下面一行说明（展示稿 .seg-cap） */
 .segCap {
-  margin: -12px 4px 0;
-  font-size: 14px;
-  color: var(--text-2);
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--text-3);
 }
 
 /* 桌面：三列套餐网格 */
 .plans {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-  margin-top: 22px;
+  gap: 16px;
 }
 
 /* ---------------------------------------------------------------------------
- * 手机：单选展开列表（PickList，样稿 .pick .pk）
+ * 加油包入口（#156，展示稿 .boost-slot）：卡片网格下方一行，手上有能加油包的订阅才显示
+ * ------------------------------------------------------------------------- */
+.boost {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+  box-shadow: 0 0 0 1px var(--border), 0 6px 14px -10px color-mix(in srgb, var(--shade) 40%, transparent);
+  transition: transform 280ms var(--motion-ease-out);
+}
+
+.boost:hover {
+  transform: translateY(-2px);
+  text-decoration: none;
+  color: inherit;
+}
+
+.boostIc {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.boostTx {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.boostTx small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.boostNew {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-tag);
+  font-size: 12px;
+  color: var(--brand);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+
+.boostP {
+  flex: none;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--brand);
+}
+
+/* ---------------------------------------------------------------------------
+ * 手机：单选展开列表（PickList，展示稿 .pick .pk）
  * ------------------------------------------------------------------------- */
 .pick {
   display: none;
 }
 
 .pk {
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--lift);
+  overflow: hidden;
 }
 
 .pk[data-open='true'] {
@@ -31,14 +118,14 @@
 }
 
 .pk[data-current='true'] {
-  background: radial-gradient(360px 200px at 0% 0%, var(--brand-soft), transparent 75%), var(--surface);
+  background: linear-gradient(180deg, var(--brand-tint), var(--surface));
 }
 
 .pkHead {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 2px 12px;
-  padding: 18px 20px;
+  padding: 16px;
   width: 100%;
   text-align: left;
   background: none;
@@ -48,15 +135,18 @@
 }
 
 .pkN {
-  font-size: 17px;
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+  font-weight: 700;
   color: var(--text);
 }
 
 .pkS {
   grid-row: 2;
-  font-size: 13.5px;
-  color: var(--text-2);
+  font-size: 13px;
+  color: var(--text-3);
 }
 
 .pkP {
@@ -70,146 +160,76 @@
 .pkP b {
   font-size: 22px;
   color: var(--text);
+  letter-spacing: -0.02em;
   margin-right: 3px;
 }
 
 .pkB {
-  padding: 0 20px 20px;
+  padding: 0 16px 16px;
 }
 
-.pkB .alt {
-  margin-top: 0;
-}
-
-.nextUsage {
-  margin: 0 0 12px;
-  font-size: 12.5px;
+.pkAlt {
+  margin: 0 0 4px;
+  font-size: 12px;
   color: var(--text-3);
 }
 
-.pkB ul {
-  list-style: none;
-  padding: 0;
-  margin: 10px 0 18px;
+.pkAct {
+  margin-top: 14px;
 }
 
-.pkB li {
-  padding: 6px 0;
-  font-size: 14.5px;
-}
-
-.pkB .act > * {
+.pkAct > * {
   width: 100%;
 }
 
-.pkB .next {
-  margin-top: 10px;
-  font-size: 12.5px;
+.pkNote {
+  margin: 10px 0 0;
+  font-size: 12px;
   color: var(--text-3);
   text-align: center;
 }
 
-/* ---------------------------------------------------------------------------
- * 一次性：行列表（OnceList，样稿 .once .on-row）
- * ------------------------------------------------------------------------- */
-.once {
-  margin-top: 22px;
-  border-radius: 22px;
-  background: var(--surface);
-  box-shadow: var(--lift);
-  overflow: hidden;
+/* 展开列表里展开后要点之间的进场上浮 ≤ 6px（展示稿 ansIn） */
+.pkB > * {
+  animation: plans-reveal 340ms var(--motion-ease-out) both;
 }
 
-.onRow {
-  display: grid;
-  grid-template-columns: 120px 1fr auto 236px;
-  align-items: center;
-  gap: 20px;
-  padding: 22px 26px;
+@keyframes plans-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
 
-.onRow + .onRow {
-  box-shadow: 0 -1px 0 var(--border);
-}
-
-.onRow[data-current='true'],
-.onRow[data-current] {
-  background: radial-gradient(420px 160px at 0% 50%, var(--brand-soft), transparent 75%);
-}
-
-.onGb {
-  display: flex;
-  align-items: baseline;
-}
-
-.gbNum {
-  font-size: 40px;
-  line-height: 1;
-}
-
-.gbUnit {
-  font-family: var(--font-ui);
-  font-size: 16px;
-  margin-left: 4px;
-}
-
-.onT {
-  min-width: 0;
-}
-
-.onName {
-  display: inline;
-  font-size: 16px;
-  font-weight: 600;
-  margin: 0;
-  color: var(--text);
-}
-
+/* 名字旁的角标（在用 / 推荐），kit Chip 的 margin-left 在这里清掉 */
 .chip {
-  margin-left: 6px;
-  vertical-align: 2px;
-}
-
-.onSub {
-  display: block;
-  margin-top: 4px;
-  font-size: 13.5px;
-  color: var(--text-2);
-}
-
-.onP {
-  display: flex;
-  align-items: baseline;
-}
-
-.pNum {
-  font-size: 26px;
-}
-
-.onA {
-  display: flex;
-  flex-direction: column;
-}
-
-.onA button,
-.onA a {
-  width: 100%;
-}
-
-.onA .next {
-  margin: 6px 0 0;
-  font-size: 12.5px;
-  color: var(--text-3);
-  text-align: center;
+  margin-left: 0;
 }
 
 /* ---------------------------------------------------------------------------
- * 手机断点（959px 以下）
+ * 手机断点（959px 以下）：卡片网格换成单选展开列表，两个分段各占一整行
  * ------------------------------------------------------------------------- */
 @media (max-width: 959px) {
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
   .segCap {
-    margin-top: -8px;
-    font-size: 13px;
+    margin-top: 8px;
+  }
+
+  /* 分段控件拉满一行（高于组件自身的 fit-content） */
+  .toolbar [role='radiogroup'] {
+    width: 100%;
+  }
+
+  /* 选项平分整行（展示稿手机上的 .seg） */
+  .toolbar [role='radio'] {
+    flex: 1;
+    padding: 0 6px;
   }
 
   .plans {
@@ -217,43 +237,16 @@
   }
 
   .pick {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin-top: 18px;
-  }
-
-  .once {
-    border-radius: 20px;
-  }
-
-  .onRow {
-    grid-template-columns: 84px 1fr auto;
-    gap: 6px 14px;
-    padding: 18px;
-  }
-
-  .gbNum {
-    font-size: 30px;
-  }
-
-  .gbUnit {
-    font-size: 13px;
-  }
-
-  .onA {
-    grid-column: 1 / -1;
-  }
-
-  .pNum {
-    font-size: 20px;
+    display: grid;
+    gap: 10px;
+    margin-top: 2px;
   }
 }
 
-/* 独立节点行的价格后缀（「/ 1 个月 起」） */
-.pPer {
-  margin-left: 4px;
-  font-size: 13px;
-  color: var(--text-2);
-  white-space: nowrap;
+@media (prefers-reduced-motion: reduce) {
+  .boost,
+  .pkB > * {
+    transition: none;
+    animation: none;
+  }
 }
