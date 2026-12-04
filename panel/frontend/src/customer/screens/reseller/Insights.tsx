@@ -4,6 +4,7 @@ import { Segmented, Skeleton, useToast } from '../../../ui'
 import { Btn, Num } from '../../kit'
 import { LoadError } from '../common/Blocks'
 import { useEnsureAccounts, useResellerStats } from './api'
+import { openedNote } from './model'
 import type { ResellerStats, StatsTotals } from './schemas'
 import css from './Reseller.module.css'
 
@@ -17,7 +18,7 @@ const PERIODS: readonly { value: Period; label: string }[] = [
   { value: 'all', label: '累计' },
 ]
 
-/** 统计卡：选时间段看卖出、销毁张数与卖出总额、实际花费；下面是近 30 天每天花费的柱子 */
+/** 统计卡：选时间段看开出、销毁张数与开通扣款、实际花费；下面是近 30 天每天花费的柱子 */
 export function StatsPanel() {
   const stats = useResellerStats(true)
   const [period, setPeriod] = useState<Period>('today')
@@ -41,16 +42,18 @@ export function StatsPanel() {
   )
 }
 
-/** 只给计数和花费：卖出几张、销毁几张、卖出总额（开 + 续的扣款）、实际花费（扣掉销毁退回）；售价和利润在分销商自己的发卡网 */
+/** 只给计数和花费：开出几张（开了就算，含还没激活和后来销毁的，12-05 分销商把「卖出」误当成卖给客户的数）、销毁几张、开通扣款（开 + 续）、实际花费（扣掉销毁退回）；售价和利润在分销商自己的发卡网 */
 function Figures({ t }: { t: StatsTotals }) {
   return (
     <dl className={css.figures}>
       <div>
-        <dt>卖出</dt>
+        <dt>开出</dt>
         <dd>
           <Num>{t.opened}</Num> 张
         </dd>
-        {t.renewed > 0 && <span className={css.figSub}>另续费 {t.renewed} 份</span>}
+        <span className={css.figSub}>
+          {openedNote(t.renewed)}
+        </span>
       </div>
       <div>
         <dt>销毁</dt>
@@ -59,11 +62,11 @@ function Figures({ t }: { t: StatsTotals }) {
         </dd>
       </div>
       <div>
-        <dt>卖出总额</dt>
+        <dt>开通扣款</dt>
         <dd>
           <Num>{formatMoney(t.spent)}</Num>
         </dd>
-        <span className={css.figSub}>开通 + 续费的扣款</span>
+        <span className={css.figSub}>开通 + 续费从余额扣的</span>
       </div>
       <div>
         <dt>实际花费</dt>
@@ -95,7 +98,7 @@ function Bars({ days }: { days: ResellerStats['days'] }) {
           <span
             key={d.date}
             className={css.bar}
-            title={`${md(d.date)}：卖出 ${d.opened} 张，续费 ${d.renewed} 份，销毁 ${d.destroyed} 张，花费 ${formatMoney(d.spent)}${d.refunded > 0 ? `，退回 ${formatMoney(d.refunded)}` : ''}`}
+            title={`${md(d.date)}：开出 ${d.opened} 张，续费 ${d.renewed} 份，销毁 ${d.destroyed} 张，花费 ${formatMoney(d.spent)}${d.refunded > 0 ? `，退回 ${formatMoney(d.refunded)}` : ''}`}
           >
             <i style={{ height: d.spent > 0 ? `${Math.max(4, (d.spent / peak) * 100)}%` : 0 }} />
           </span>

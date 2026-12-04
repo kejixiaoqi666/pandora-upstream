@@ -250,3 +250,9 @@ export function itemActions(item: Pick<ResellerItem, 'state' | 'plan_id'>, oneTi
     destroy: alive,
   }
 }
+
+/** 「开出」下面的小字：讲清开出含待激活与已销毁的，有续费再带上续费份数 */
+export function openedNote(renewed: number): string {
+  const base = '含还没激活、后来销毁的'
+  return renewed > 0 ? `${base}；另续费 ${renewed} 份` : base
+}
