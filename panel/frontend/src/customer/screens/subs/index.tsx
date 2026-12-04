@@ -57,10 +57,12 @@ function MySubs() {
           <Skeleton height={48} />
           <Skeleton height={8} />
         </Hero>
-        <SectionTitle as="h3" className={css.moreTitle}>更多</SectionTitle>
-        <Rows>
-          <Row icon="card" title="有卡？去兑换" href={href('/wallet/redeem')} />
-        </Rows>
+        <div>
+          <SectionTitle as="h3">更多</SectionTitle>
+          <Rows>
+            <Row icon="card" title="有卡？去兑换" href={href('/wallet/redeem')} />
+          </Rows>
+        </div>
         <Slot name="customer.home.aside" />
       </div>
     )
@@ -72,10 +74,12 @@ function MySubs() {
         <TopNotes />
         <Slot name="customer.subscribe.notice" />
         <LoadError error={h.subs.error} onRetry={() => void h.subs.refetch()} what="套餐" />
-        <SectionTitle as="h3" className={css.moreTitle}>更多</SectionTitle>
-        <Rows>
-          <Row icon="card" title="有卡？去兑换" href={href('/wallet/redeem')} />
-        </Rows>
+        <div>
+          <SectionTitle as="h3">更多</SectionTitle>
+          <Rows>
+            <Row icon="card" title="有卡？去兑换" href={href('/wallet/redeem')} />
+          </Rows>
+        </div>
         <Slot name="customer.home.aside" />
       </div>
     )
@@ -135,18 +139,20 @@ function MySubs() {
         </>
       )}
       <NodeGrants h={h} />
-      <SectionTitle as="h3" className={css.moreTitle}>更多</SectionTitle>
-      <Rows>
-        {h.held.length > 0 && (
-          <Row
-            icon="plus"
-            title="再买一份，分开用"
-            sub="单独的链接、单独的流量，和现在的互不影响"
-            href={href('/subs/new')}
-          />
-        )}
-        <Row icon="card" title="有卡？去兑换" href={href('/wallet/redeem')} />
-      </Rows>
+      <div>
+        <SectionTitle as="h3">更多</SectionTitle>
+        <Rows>
+          {h.held.length > 0 && (
+            <Row
+              icon="plus"
+              title="再买一份，分开用"
+              sub="单独的链接、单独的流量，和现在的互不影响"
+              href={href('/subs/new')}
+            />
+          )}
+          <Row icon="card" title="有卡？去兑换" href={href('/wallet/redeem')} />
+        </Rows>
+      </div>
       <Slot name="customer.home.aside" />
       {sheets}
     </div>

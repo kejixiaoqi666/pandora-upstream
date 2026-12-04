@@ -58,11 +58,10 @@ export function leakSources(sub: Subscription, link: SubscriptionLink | undefine
 // 主卡（样稿 .hero）
 // ---------------------------------------------------------------------------
 
-/** 眉标（样稿 .eyebrow）：有备注名时写「站点 · 套餐名」，一次性没备注写「站点 · 一次性」，否则只写站点 */
+/** 眉标（展示稿 .eyebrow）：有备注名时写「站点 · 套餐名」（标题是备注名），否则写套餐类型「站点 · 按时间 / 一次性」 */
 export function eyebrowText(site: string, sub: Pick<Subscription, 'label' | 'plan_name' | 'plan_kind'>): string {
   if (sub.label) return `${site} · ${sub.plan_name}`
-  if (sub.plan_kind === 'one_time') return `${site} · 一次性`
-  return site
+  return `${site} · ${sub.plan_kind === 'one_time' ? '一次性' : '按时间'}`
 }
 
 /** 贴纸上的名字（卡片标题，浏览器测试按它找卡片）：备注名，没有就是套餐名 */

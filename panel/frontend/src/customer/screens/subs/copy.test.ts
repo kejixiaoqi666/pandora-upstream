@@ -1,10 +1,17 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '../../../ui'
 import { makeNaming } from '../common/purchase'
 import { link, sub, GIB } from '../common/testing'
 import { Copy, type CopyActions } from './Copy'
+import { weekUsage } from './model'
+
+// 7 天用量图取按日用量接口；静态渲染里没有运行时，按「还在读」渲染骨架
+vi.mock('../common/subscriptions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../common/subscriptions')>()),
+  useSubscriptionUsage: () => ({ isPending: true, isError: false }),
+}))
 
 describe('Copy', () => {
   const noop = () => {}
@@ -276,5 +283,44 @@ describe('Copy', () => {
     expect(without).toContain('这一份的链接暂时用不了')
     expect(without).toMatch(/href="[^"]*tickets"/)
     expect(render(link('no-link', 'a1b2'))).not.toContain('这一份的链接暂时用不了')
+  })
+
+  it('10. 新版式：生效中有「流量」组、链接行带尾号与「复制链接」、标题不是贴纸；已到期没有「流量」组', () => {
+    const live = sub({ id: 'l1', reset_price: 500, reset_limit: null, resets_used: 0, ...far })
+    const render = (s: ReturnType<typeof sub>) =>
+      renderToStaticMarkup(
+        createElement(ToastProvider, null, createElement(Copy, { sub: s, naming: makeNaming([s], [link(s.id, 'a1b2')]), link: link(s.id, 'a1b2'), site: 'Pandora', actions })),
+      )
+    const html = render(live)
+    expect(html).toMatch(/<h3[^>]*>流量<\/h3>/)
+    expect(html).toContain('Pandora · 按时间')
+    expect(html).toMatch(/<code[^>]*>····a1b2<\/code>/)
+    expect(html.match(/复制链接/g)?.length).toBe(1)
+    // 重置在「流量」组里、「这一份」之前
+    expect(html.indexOf('重置本期流量')).toBeLessThan(html.indexOf('这一份'))
+    const off = render(sub({ id: 'x1', status: 'expired', current_period_end: '2020-01-01T00:00:00Z', renew_until: '2099-02-19T12:00:00Z' }))
+    expect(off).not.toMatch(/<h3[^>]*>流量<\/h3>/)
+    expect(off).toContain('复制链接')
+  })
+})
+
+describe('weekUsage', () => {
+  it('取最后 7 天，最后一天叫「今天」，其余按星期；合计、日均与柱高相对最多的一天', () => {
+    const days = ['2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'].map((date, i) => ({ date, bytes: (i + 1) * GIB }))
+    const w = weekUsage(days)!
+    expect(w.days.map((d) => d.label)).toEqual(['五', '六', '日', '一', '二', '三', '今天'])
+    expect(w.days.filter((d) => d.today).map((d) => d.date)).toEqual(['2026-12-03'])
+    expect(w.total).toBe(35 * GIB)
+    expect(w.avg).toBe(5 * GIB)
+    expect(w.days[6]!.ratio).toBe(1)
+    expect(w.avgRatio).toBeCloseTo(5 / 8)
+  })
+
+  it('本期不足 7 天只有这几天；全是 0 时柱高为 0、不除以 0；没有数据返回 null', () => {
+    const w = weekUsage([{ date: '2026-12-02', bytes: 0 }, { date: '2026-12-03', bytes: 0 }])!
+    expect(w.days).toHaveLength(2)
+    expect(w.days.map((d) => d.ratio)).toEqual([0, 0])
+    expect(w.avgRatio).toBe(0)
+    expect(weekUsage([])).toBeNull()
   })
 })

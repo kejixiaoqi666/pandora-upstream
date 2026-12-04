@@ -265,7 +265,7 @@ describe('subscriptions', () => {
   })
 
   it('主卡文字：眉标、灰字行、续费按钮带价只在那档还在卖时', () => {
-    expect(eyebrowText('Pandora', card())).toBe('Pandora')
+    expect(eyebrowText('Pandora', card())).toBe('Pandora · 按时间')
     expect(eyebrowText('Pandora', card({ label: '家里用' }))).toBe('Pandora · 专业版')
     expect(eyebrowText('Pandora', card({ plan_kind: 'one_time' }))).toBe('Pandora · 一次性')
     expect(metaLine(card({ online_devices: 2, current_period_end: '2026-11-05T12:03:00Z' }), NOW)).toMatch(/^11月5日 \d\d:03 到期 · 2 \/ 3 台设备在线$/)

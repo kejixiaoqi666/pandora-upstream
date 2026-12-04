@@ -7,12 +7,11 @@ import {
   Chip,
   Eyebrow,
   Hero,
-  Icon,
   Meta,
   Row,
   Rows,
   SectionTitle,
-  Sticker,
+  cx,
 } from '../../kit'
 import {
   changeHint,
@@ -36,6 +35,7 @@ import { copyText } from '../common/clients'
 import { isLow, type Naming } from '../common/purchase'
 import type { Subscription, SubscriptionLink } from '../common/subscriptions'
 import css from './Copy.module.css'
+import { UsageWeek } from './UsageWeek'
 
 export interface CopyActions {
   onImport: (sub: Subscription) => void
@@ -94,9 +94,9 @@ export function Copy(props: {
           pill={pillText(sub, now)}
           pillTone={expiryText(sub, now).tone === 'ok' ? 'plain' : 'bad'}
         >
-          <Eyebrow>{eyebrowText(site, sub)}</Eyebrow>
+          <Eyebrow className={css.eyebrow}>{eyebrowText(site, sub)}</Eyebrow>
           <div className={css.titleRow}>
-            <Sticker as="h2">{titleOf(sub)}</Sticker>
+            <h2 className={css.title}>{titleOf(sub)}</h2>
             {sub.is_trial && <Chip className={css.trial}>试用</Chip>}
           </div>
           {(() => {
@@ -104,9 +104,9 @@ export function Copy(props: {
             return (
               <>
                 {t.big ? (
-                  <BigNumber className={css.big} value={t.big.value} unit={t.big.unit} />
+                  <BigNumber size="lg" className={cx(css.big, isLow(sub) && css.bigLow)} value={t.big.value} unit={t.big.unit} />
                 ) : (
-                  <BigNumber className={css.big} value="不限" unit="流量" />
+                  <BigNumber size="lg" className={css.big} value="不限" unit="流量" />
                 )}
                 <Meta className={css.scope}>
                   {t.total !== null ? (
@@ -132,7 +132,7 @@ export function Copy(props: {
               </>
             )
           })()}
-          <Meta size="sm">{metaLine(sub, now)}</Meta>
+          <Meta size="sm" className={css.metaLine}>{metaLine(sub, now)}</Meta>
           {(() => {
             const next = nextUsageText(sub)
             return next ? <Meta size="sm" className={css.nextUsage}>{next}</Meta> : null
@@ -193,14 +193,9 @@ export function Copy(props: {
               </Btn>
             )}
           </div>
-          <Btn tone="soft" full className={css.copyBig} disabled={!link?.url} onClick={() => void copy()} id="btn-copy-link">
-            <Icon name="link" size={20} />
-            复制链接
-            {link?.url && <code className={css.copyTail}>····{tail}</code>}
-          </Btn>
           {!link?.url && (
             <p className={css.note} role="status">
-              这一份的链接暂时用不了，所以上面两个按钮点不了。请到<a href={href('/tickets')}>工单支持</a>告诉我们，会尽快处理。
+              这一份的链接暂时用不了，所以添加到 App、复制链接都点不了。请到<a href={href('/tickets')}>工单支持</a>告诉我们，会尽快处理。
             </p>
           )}
           {showNameNudge && (
@@ -215,9 +210,9 @@ export function Copy(props: {
       ) : (
         /* B. 已到期的那份 */
         <Hero tone="off" pill="已到期" pillTone="bad">
-          <Eyebrow>{eyebrowText(site, sub)}</Eyebrow>
+          <Eyebrow className={css.eyebrow}>{eyebrowText(site, sub)}</Eyebrow>
           <div className={css.titleRow}>
-            <Sticker as="h2">{titleOf(sub)}</Sticker>
+            <h2 className={css.title}>{titleOf(sub)}</h2>
             {sub.is_trial && <Chip className={css.trial}>试用</Chip>}
           </div>
           <div className={css.gone}>{goneText(sub, now)}</div>
@@ -264,112 +259,79 @@ export function Copy(props: {
         </Hero>
       )}
 
-      {/* 这一份操作行：大屏上（卡片容器够宽）放到主卡右边，见 Copy.module.css 的 @container */}
-      <div className={css.side}>
-        <SectionTitle as="h3" className={css.titleGap}>
-          这一份
-        </SectionTitle>
-        <Rows className={css.sideRows}>
-          {!expired ? (
-            <>
+      {/* 流量：7 天用量图 + 加油包 + 重置本期流量；已到期整组不画 */}
+      {!expired && (
+        <>
+          <SectionTitle as="h3">流量</SectionTitle>
+          <Rows>
+            <UsageWeek subscriptionId={sub.id} />
+            {boost !== null && (
               <Row
-                icon="link"
-                title="链接"
-                sub={`App 里显示为 ${sub.client_name}`}
-                value={link?.url ? <code>····{tail}</code> : '还没有链接'}
-                end={
-                  link?.url ? (
-                    <button type="button" className={css.copyBtn} onClick={() => void copy()}>
-                      复制
-                    </button>
-                  ) : undefined
-                }
+                icon="plus"
+                title={boost.title}
+                sub={boost.sub}
+                value={boost.price}
+                valueTone="num"
+                href={href('/checkout', { boost: sub.id })}
               />
-              <Row
-                icon="chart"
-                title="节点和每天用量"
-                href={href(`/subs/${sub.id}/detail`)}
-              />
-              {reset !== null &&
-                (reset.open ? (
-                  <Row
-                    icon="reset"
-                    title={reset.title}
-                    sub={reset.sub}
-                    value={reset.price}
-                    valueTone="num"
-                    href={href('/checkout', { reset: sub.id })}
-                  />
-                ) : (
-                  <Row
-                    icon="reset"
-                    title={reset.title}
-                    sub={reset.sub}
-                    value={reset.price}
-                    valueTone="num"
-                    chevron={false}
-                  />
-                ))}
-              {boost !== null && <Row icon="plus" title={boost.title} sub={boost.sub} value={boost.price} valueTone="num" href={href('/checkout', { boost: sub.id })} />}
-              {sub.changeable && (
+            )}
+            {reset !== null &&
+              (reset.open ? (
                 <Row
-                  icon="swap"
-                  title="换个套餐"
-                  sub={changeHint(sub)}
-                  href={href(`/subs/${sub.id}/change`)}
+                  icon="reset"
+                  title={reset.title}
+                  sub={reset.sub}
+                  value={reset.price}
+                  valueTone="num"
+                  href={href('/checkout', { reset: sub.id })}
                 />
-              )}
-              {!showNameNudge && (
-                <Row
-                  icon="edit"
-                  title="备注"
-                  onClick={() => actions.onRename(sub)}
-                />
-              )}
-              {link?.url && leak === null && (
-                <Row
-                  icon="renew"
-                  title="换新链接"
-                  sub="旧链接立刻失效，App 里要重新添加"
-                  onClick={() => actions.onRotate(sub)}
-                />
-              )}
-            </>
-          ) : (
-            <>
-              <Row
-                icon="link"
-                title="链接"
-                sub="续费后照旧能用，不用重新添加"
-                value={link?.url ? <code>····{tail}</code> : '还没有链接'}
-                end={
-                  link?.url ? (
-                    <button type="button" className={css.copyBtn} onClick={() => void copy()}>
-                      复制
-                    </button>
-                  ) : undefined
-                }
-              />
-              <Row
-                icon="chart"
-                title="节点和每天用量"
-                sub="能看到期前的记录"
-                href={href(`/subs/${sub.id}/detail`)}
-              />
-              {!showNameNudge && (
-                <Row
-                  icon="edit"
-                  title="备注"
-                  onClick={() => actions.onRename(sub)}
-                />
-              )}
-            </>
-          )}
-        </Rows>
-        {expired && sub.reset_price !== null && (
-          <p className={css.aside}>重置流量要在用着的套餐上办，先续费就能接着用。</p>
+              ) : (
+                <Row icon="reset" title={reset.title} sub={reset.sub} value={reset.price} valueTone="num" chevron={false} />
+              ))}
+          </Rows>
+        </>
+      )}
+
+      <SectionTitle as="h3">这一份</SectionTitle>
+      <Rows>
+        <Row
+          icon="link"
+          title="链接"
+          sub={
+            link?.url ? (
+              <>
+                <code className={css.tail}>····{tail}</code>
+                {expired ? ' · 续费后照旧能用，不用重新添加' : ` · App 里显示为 ${sub.client_name}`}
+              </>
+            ) : (
+              '还没有链接'
+            )
+          }
+          end={
+            link?.url ? (
+              <button type="button" className={css.copyBtn} onClick={() => void copy()}>
+                复制链接
+              </button>
+            ) : undefined
+          }
+        />
+        <Row
+          icon="chart"
+          title="节点"
+          sub={expired ? '能看到期前的用量记录' : '能用哪些节点、每天用了多少'}
+          href={href(`/subs/${sub.id}/detail`)}
+        />
+        {!expired && sub.changeable && (
+          <Row icon="swap" title="换个套餐" sub={changeHint(sub)} href={href(`/subs/${sub.id}/change`)} />
         )}
-      </div>
+        {!showNameNudge && <Row icon="edit" title="备注" onClick={() => actions.onRename(sub)} />}
+        {!expired && link?.url && leak === null && (
+          <Row icon="renew" title="换新链接" sub="旧链接立刻失效，App 里要重新添加" onClick={() => actions.onRotate(sub)} />
+        )}
+      </Rows>
+      {expired && sub.reset_price !== null && (
+        <p className={css.aside}>重置流量要在用着的套餐上办，先续费就能接着用。</p>
+      )}
     </article>
   )
 }
