@@ -6,7 +6,8 @@ import { day, daysLeft, endAfter, type Naming } from '../common/purchase'
 import { isLive, type Subscription } from '../common/subscriptions'
 
 // ---------------------------------------------------------------------------
-// 选购页套餐卡的按钮与小字（10-16）：落点由确认页 landings 让用户选；这里只拼 ?new= 或 ?plan=
+// 选购页套餐卡的按钮与小字（10-16）：没有份时拼 ?new=，「续费」直接拼 ?renew=<那份>&from=plans（12-04），
+// 其余由确认页 landings 让用户选落点，拼 ?plan=
 // ---------------------------------------------------------------------------
 
 export interface PlanCardView {
@@ -72,7 +73,14 @@ export function planCardView(
   const cta = label
 
   const priceQuery = plan.kind === 'subscription' && price ? { price: price.id } : {}
-  const hrefOut = held.length === 0 ? href('/checkout', { new: plan.id, ...priceQuery }) : href('/checkout', { plan: plan.id, ...priceQuery })
+  // 「续费」与我的套餐主卡的续费一样直接去续费确认页（用户 12-04 定），不先问放到哪里；
+  // from=plans 让确认页给「要给别人另买一份…？」的出路。其余有份时由确认页的落点让用户选
+  const hrefOut =
+    held.length === 0
+      ? href('/checkout', { new: plan.id, ...priceQuery })
+      : owner && label === '续费'
+        ? href('/checkout', { renew: owner.id, from: 'plans', ...priceQuery })
+        : href('/checkout', { plan: plan.id, ...priceQuery })
 
   const primary = Boolean(owner) || plan.recommended
   const current = Boolean(owner)

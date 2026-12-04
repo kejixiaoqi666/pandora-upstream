@@ -4,7 +4,7 @@ import { payReturnUrl, paySuccessText } from '../common/PayFlow'
 import { makeNaming } from '../common/purchase'
 import { rebuyQuery } from '../common/orders'
 import { balanceSplit } from '../common/quote'
-import { BASIC, GIB, ONCE, PLANS as BASE_PLANS, quote, row, split, STD, sub } from '../common/testing'
+import { BASIC, GIB, link, ONCE, PLANS as BASE_PLANS, quote, row, split, STD, sub } from '../common/testing'
 import { changeFormula, confirmCopy, payCopy, tierNote } from './copy'
 import { sameLengthTier } from '../common/quote'
 import { defaultTier, intentOf, landingChoice, landingHref, orderRequest, parseTarget, quoteRequest, sortTiers } from './model'
@@ -334,6 +334,12 @@ describe('确认页的文字', () => {
     const c = confirmCopy({ target: { kind: 'renew', subId: one.id, fromPlans: true }, sub: one, plan: STD, row: row(), naming: makeNaming([one], undefined), held: [one], now: NOW })
     expect(c.notes[0]).toMatch(/^现在剩的 8G 用到 10月\d+日，到时不累加；10月\d+日 起新的一期，每期 100G。$/)
   })
+
+  it('续费：提前续过一次后，本期流量按清零日（next_reset_at）写，不按已往后延的到期日', () => {
+    const early = sub({ usedGiB: 92, current_period_end: '2026-11-19T12:00:00Z', next_reset_at: '2026-10-19T12:00:00Z' })
+    const c = confirmCopy({ target: { kind: 'renew', subId: early.id, fromPlans: false }, sub: early, plan: STD, row: row(), naming: makeNaming([early], undefined), held: [early], now: NOW })
+    expect(c.notes[0]).toBe('现在剩的 8G 用到 10月19日，到时不累加；10月19日 起新的一期，每期 100G。')
+  })
 })
 
 describe('完成页', () => {
@@ -371,6 +377,20 @@ describe('完成页', () => {
     )
     expect(lines.title).toBe('续费好了')
     expect(lines.showNewLink).toBe(false)
+  })
+
+  it('换套餐：「发生了什么」写旧套餐名（地址里的 old=），不写换完的新名字', () => {
+    const o = { balance_applied: 0, paid_amount: 1200, payments: [], plan_name: '进阶版', subscription_period_end: '2026-11-07T12:00:00Z' } as never
+    // 换完之后订阅已是进阶版
+    const changed = sub({ id: 'a', plan_id: 'pro', plan_name: '进阶版' })
+    const other = sub({ id: 'b' })
+    const ctx = readDone(q('k=change&sub=a&old=标准版'))
+    const multi = makeNaming([changed, other], [link('a', 'w0EE'), link('b', 'k2Zq')])
+    expect(doneLines(ctx, o, changed, undefined, [changed, other], multi, null).happened[0]).toBe('「标准版 ····w0EE」已换成进阶版，用到 11月7日')
+    // 起了名的照用名字；只有一份时写「你的标准版」
+    const named = { ...changed, label: '妈妈的' }
+    expect(doneLines(ctx, o, named, undefined, [named, other], makeNaming([named, other], undefined), null).happened[0]).toMatch(/^「妈妈的」已换成进阶版/)
+    expect(doneLines(ctx, o, changed, undefined, [changed], makeNaming([changed], undefined), null).happened[0]).toMatch(/^你的标准版已换成进阶版/)
   })
 })
 

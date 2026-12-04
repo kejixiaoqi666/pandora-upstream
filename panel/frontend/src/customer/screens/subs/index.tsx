@@ -29,7 +29,7 @@ import { LinkedCard, useLinkedSubscription } from './Linked'
 //   #/subs/<id>/traffic       流量不够
 //   #/subs/<id>/change        换个套餐
 //   #/subs/<id>/rotated       换新链接之后的完成页
-//   #/subs/new                再买一份
+//   #/subs/new[?c=<一份>]     再买一份（c 是我的套餐里选中的那份，「多一台设备」的提示说它）
 // ---------------------------------------------------------------------------
 export default function Subs({ rest }: CustomerScreenProps) {
   const [first, second] = rest
@@ -150,7 +150,7 @@ function MySubs() {
               icon="plus"
               title="再买一份，分开用"
               sub="单独的链接、单独的流量，和现在的互不影响"
-              href={href('/subs/new')}
+              href={href('/subs/new', { c: multi ? selected : undefined })}
             />
           )}
           <Row icon="card" title="有卡？去兑换" href={href('/wallet/redeem')} />

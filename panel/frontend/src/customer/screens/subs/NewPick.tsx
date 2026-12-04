@@ -1,4 +1,4 @@
-import { href } from '../../../core/router'
+import { href, useHashLocation } from '../../../core/router'
 import { Empty, Skeleton } from '../../../ui'
 import { usePageHead } from '../../head'
 import { Btn } from '../../kit'
@@ -8,7 +8,8 @@ import { Callout, flowCss } from '../common/Flow'
 import { useHoldings } from '../common/holdings'
 import { PlanCard } from '../common/PlanCard'
 import { addPeriod, day, endAfter } from '../common/purchase'
-import { isLive, type Subscription } from '../common/subscriptions'
+import type { Subscription } from '../common/subscriptions'
+import { deviceTipSub } from './model'
 import css from './Pages.module.css'
 import { useSheets } from './sheets'
 
@@ -47,7 +48,7 @@ function NewPlanCard({ plan, held }: { plan: Plan; held: readonly Subscription[]
 }
 
 /**
- * 再买一份（原型 new-pick）：我的套餐底部「再买一份，分开用」进来。先说会发生什么，
+ * 再买一份（原型 new-pick）：我的套餐底部「再买一份，分开用」进来（带 ?c=<当前选中的那份>）。先说会发生什么，
  * 再提醒「只是自己多一台设备？不用再买」，下面是套餐卡「买这个」。
  */
 export function NewPick() {
@@ -55,10 +56,12 @@ export function NewPick() {
   const h = useHoldings()
   const plans = usePlans()
   const { actions, sheets } = useSheets(h)
+  const { query } = useHashLocation()
   if (h.subs.isPending || plans.isPending) return <Skeleton height={240} />
   const failed = h.subs.isError ? h.subs : plans.isError ? plans : null
   if (failed) return <LoadError error={failed.error} onRetry={() => void failed.refetch()} what="套餐" />
-  const first = h.held.find(isLive)
+  // 说的是用户在我的套餐里正看着的那份（入口带 ?c=）
+  const first = deviceTipSub(h.held, query.get('c'))
   const buyable = plans.data!.filter((p) => p.allow_new_purchase)
   return (
     <div className={css.page}>

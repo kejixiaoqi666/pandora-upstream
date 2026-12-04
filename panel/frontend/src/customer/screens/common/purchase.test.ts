@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { planTraffic, resetPriceText } from './catalog'
-import { day, endAfter, gb, heldSubs, isLow, linkTail, makeNaming, nameIdeas, nameRequired, periodLabel, profileName, resetsLeft } from './purchase'
+import { day, endAfter, gb, heldSubs, isLow, linkTail, makeNaming, nameIdeas, defaultCopyName, periodLabel, profileName, resetsLeft } from './purchase'
 import { BASIC, GIB, ONCE, STD, link, sub } from './testing'
 
 // 叫法（原型 sn / dn / who）、流量不足、候选名、重名必填
@@ -55,10 +55,15 @@ describe('流量与名字', () => {
     expect(nameIdeas([MINE, MOM], MOM)).toEqual(['妈妈的 iPad', '爸爸的手机', '工作电脑', '孩子的平板'])
   })
 
-  it('另买同款且已有那份没起名：起名必填', () => {
-    expect(nameRequired([PLAIN], 'std')).toBe(true)
-    expect(nameRequired([MINE], 'std')).toBe(false)
-    expect(nameRequired([PLAIN], 'pro')).toBe(false)
+  it('另买同款的默认名：套餐名加序号，跳过已用的名字；没有同款时不预填', () => {
+    expect(defaultCopyName([PLAIN], 'std', '标准版')).toBe('标准版 2')
+    expect(defaultCopyName([PLAIN, sub({ id: 'p2', label: '标准版 3' })], 'std', '标准版')).toBe('标准版 4')
+    expect(defaultCopyName([MINE, sub({ id: 'p3', label: '标准版 2' })], 'std', '标准版')).toBe('标准版 3')
+    expect(defaultCopyName([PLAIN], 'pro', '进阶版')).toBe('')
+    // 与 Go LabelWithSuffix 一样整体不超过 16 个字
+    const long = defaultCopyName([PLAIN], 'std', '一二三四五六七八九十一二三四五六七')
+    expect(long).toBe('一二三四五六七八九十一二三四 2')
+    expect(Array.from(long)).toHaveLength(16)
   })
 
   it('短写法与日期', () => {

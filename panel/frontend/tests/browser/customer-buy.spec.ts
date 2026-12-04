@@ -37,14 +37,14 @@ test('A：新购、另买一份、续费', async ({ browser, world }) => {
     await page.getByRole('link', { name: /再买一份，分开用/ }).click()
     await expect(page.getByRole('heading', { level: 1, name: '再买一份' })).toBeVisible()
     await planCard(page, std.name).getByRole('link', { name: '购买', exact: true }).click()
+    // 名下已有一份同款：默认「套餐名 2」，选填；清空了提交时仍用它，按钮不灰
     const name = page.getByLabel(/给它起个名字/)
-    await expect(name).not.toHaveValue('')
-    const prefilled = await name.inputValue()
+    await expect(name).toHaveValue(`${std.name} 2`)
     await name.fill('')
-    const warn = page.getByText(/不起名的话，App 里会有两个「.+」，分不清哪个是哪个/)
-    await expect(warn).toBeVisible()
-    await expect(page.getByRole('button', { name: '先给它起个名字' })).toBeDisabled()
-    return `名字预填「${prefilled}」；清空后「${await text(warn)}」，按钮灰着「先给它起个名字」`
+    const shown = page.getByText(`App 里会显示成「${std.name} 2」`)
+    await expect(shown).toBeVisible()
+    await expect(page.getByRole('button', { name: '买一份新的，付 ¥30.00' })).toBeEnabled()
+    return `名字默认「${std.name} 2」；清空后「${await text(shown)}」，按钮照常可点`
   })
 
   await step(page, 'A2b', async () => {

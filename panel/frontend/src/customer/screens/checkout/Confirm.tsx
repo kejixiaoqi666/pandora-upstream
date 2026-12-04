@@ -11,7 +11,7 @@ import { Callout } from '../common/Flow'
 import type { Holdings } from '../common/holdings'
 import { endsIntent, recallPayable, useIntentKey } from '../common/intent'
 import { orderCreatedSchema, useOrderPayable } from '../common/orders'
-import { daysLeft, gb, money, nameIdeas, nameRequired, NEW_COPY_IDEAS, periodLabel, profileName } from '../common/purchase'
+import { daysLeft, defaultCopyName, gb, money, nameIdeas, NEW_COPY_IDEAS, periodLabel, profileName } from '../common/purchase'
 import { pickMethod } from '../common/PayFlow'
 import { balanceSplit, isSubscriptionLimit, purchaseRefusal, refusalOf, sameLengthTier, useQuote, type Quote, type QuoteRow, type RefusalInfo } from '../common/quote'
 import { isLive, type Subscription } from '../common/subscriptions'
@@ -89,7 +89,12 @@ export function ConfirmForm({ target, h, plans, requested }: { target: Target; h
       ) : quote.isError ? (
         <LoadError error={quote.error} onRetry={() => void quote.refetch()} what="价格" />
       ) : quote.data.quotes.length === 0 ? (
-        <Empty bare title="暂时没有可买的时长" description="稍后再来看看，或者选别的套餐。" action={<Btn href={href('/plans')} tone="soft">去选购</Btn>} />
+        target.kind === 'boost' ? (
+          // 加油包没有可买的档位（开关关了或套餐撤了档位）：不说「时长」，回我的套餐找重置或换套餐
+          <Empty bare title="现在买不了流量加油包" description="流量不够的话，可以在卡片上重置本期流量，或换个更大的套餐。" action={<Btn href={href('/subs')} tone="soft">回我的套餐</Btn>} />
+        ) : (
+          <Empty bare title="暂时没有可买的时长" description="稍后再来看看，或者选别的套餐。" action={<Btn href={href('/plans')} tone="soft">去选购</Btn>} />
+        )
       ) : (
         <Priced
           key={coupon ?? ''}
@@ -217,8 +222,9 @@ function Priced({
   })
   const [useBalance, setUseBalance] = useState(true)
   const [methodChoice, setMethodChoice] = useState<string | null>(null)
-  const required = target.kind === 'new' && nameRequired(h.held, target.planId)
-  const [name, setName] = useState(() => (target.kind === 'new' && h.held.some((s) => s.plan_id === target.planId) ? (nameIdeas(h.held, null, NEW_COPY_IDEAS)[0] ?? '') : ''))
+  // 另买同款：名字框默认「套餐名 序号」，用户可改；清空了提交时仍用它，不拦（用户 12-04 定：App 里不出现同名、不多一步）
+  const fallbackName = target.kind === 'new' ? defaultCopyName(h.held, target.planId, plan?.name ?? '') : ''
+  const [name, setName] = useState(fallbackName)
   const [updated, setUpdated] = useState<Updated>(null)
   // 下架了的那档的时长：重新报价后按它改选同样长的在售档
   const [goneLength, setGoneLength] = useState<Pick<QuoteRow, 'interval' | 'interval_count'> | null>(null)
@@ -233,7 +239,7 @@ function Priced({
   const methodList = methods.data ?? []
   const method = pickMethod(methodList, methodChoice ?? '', split.payable)
   const pay = payCopy(quote, row, split, useBalance, copy.verb, usableMethods(methodList, split.payable).map((m) => m.label).join('、'))
-  const blocked = pay.tooSmall ? pay.button : required && !name.trim() ? '先给它起个名字' : pay.needsMethod && !method ? '暂时没有能用的付款方式' : null
+  const blocked = pay.tooSmall ? pay.button : pay.needsMethod && !method ? '暂时没有能用的付款方式' : null
   const periods = target.kind !== 'reset' && tiers.length > 1
   const boosting = target.kind === 'boost'
 
@@ -244,7 +250,7 @@ function Priced({
   async function submit() {
     if (blocked || target.kind === 'choose') return
     setRefusal(null)
-    const request = orderRequest({ target, quote, row, split, coupon, label: target.kind === 'new' ? name : undefined, newCopy: target.kind === 'new' && h.held.length > 0 })
+    const request = orderRequest({ target, quote, row, split, coupon, label: target.kind === 'new' ? name.trim() || fallbackName : undefined, newCopy: target.kind === 'new' && h.held.length > 0 })
     const intent = intentOf(request)
     const ctx = doneQuery({
       kind: target.kind,
@@ -355,7 +361,7 @@ function Priced({
             {copy.formula}
           </p>
         )}
-        {target.kind === 'new' && h.held.length > 0 && plan && <NameField required={required} name={name} onName={setName} plan={plan} h={h} />}
+        {target.kind === 'new' && h.held.length > 0 && plan && <NameField fallback={fallbackName} name={name} onName={setName} plan={plan} h={h} />}
         {copy.notes.length > 0 && (
           <ul className={css.notes}>
             {copy.notes.map((n, i) => (
@@ -391,16 +397,17 @@ function Priced({
   )
 }
 
-/** 另买一份时起名：同款时预填一个没被用过的建议名；会重名时必填，清空则按钮置灰并写明后果 */
-function NameField({ required, name, onName, plan, h }: { required: boolean; name: string; onName: (v: string) => void; plan: Plan; h: Holdings }) {
+/**
+ * 另买一份时起名，选填：同款时默认「套餐名 序号」（fallback，不预填示例人名），清空了提交时仍用它；
+ * 建议名按钮点一下替换成那个名字
+ */
+function NameField({ fallback, name, onName, plan, h }: { fallback: string; name: string; onName: (v: string) => void; plan: Plan; h: Holdings }) {
   return (
     <div className={css.name}>
       <label className={css.nameLabel} htmlFor="name-input-new">
-        给它起个名字 <small>{required ? '必填' : '选填，方便分清是谁的'}</small>
+        给它起个名字 <small>选填，方便分清是谁的</small>
       </label>
-      <Input id="name-input-new" maxLength={16} value={name} placeholder="例如：妈妈的 iPad" onChange={(e) => onName(e.target.value)} />
-      {/* 只在空着时说重名的后果（首次点击测试：已经填了名字还挂着提醒，像没生效） */}
-      {required && !name.trim() && <p className={css.tip}>不起名的话，App 里会有两个「{profileName(h.site, '', plan.name)}」，分不清哪个是哪个。</p>}
+      <Input id="name-input-new" maxLength={16} value={name} placeholder={fallback || '例如：妈妈的 iPad'} onChange={(e) => onName(e.target.value)} />
       <div className={css.ideas}>
         {nameIdeas(h.held, null, NEW_COPY_IDEAS)
           .slice(0, 3)
@@ -410,7 +417,7 @@ function NameField({ required, name, onName, plan, h }: { required: boolean; nam
             </button>
           ))}
       </div>
-      <p className={css.nameHint}>App 里会显示成「{profileName(h.site, name, plan.name)}」。名字以后随时能改。</p>
+      <p className={css.nameHint}>App 里会显示成「{profileName(h.site, name.trim() || fallback, plan.name)}」。名字以后随时能改。</p>
     </div>
   )
 }

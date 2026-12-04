@@ -112,10 +112,12 @@ export function doneLines(c: DoneContext, order: OrderDetail, sub: Subscription 
     case 'change': {
       const np = order.plan_name ?? sub?.plan_name ?? ''
       const once = plan?.kind === 'one_time'
+      // 这时 sub 已是换完的那份（plan_name 是新套餐），旧套餐名取地址里带回的 old=；起了名的照用名字
+      const was = sub && naming.multi ? (sub.label || (c.oldPlan ? `${c.oldPlan}${naming.tail(sub) ? ` ····${naming.tail(sub)}` : ''}` : '')) : ''
       return {
         title: c.revive ? `已恢复使用，换成${np}` : `已换成${np}`,
         happened: [
-          `${sub && naming.multi ? `「${naming.sn(sub)}」` : '你的套餐'}已换成${np}${c.was ? `，到期日 ${day(c.was)} → ${end}` : once ? `，${end === '永久' ? '永久有效' : `用到 ${end}`}` : `，用到 ${end}`}`,
+          `${was ? `「${was}」` : c.oldPlan ? `你的${c.oldPlan}` : '你的套餐'}已换成${np}${c.was ? `，到期日 ${day(c.was)} → ${end}` : once ? `，${end === '永久' ? '永久有效' : `用到 ${end}`}` : `，用到 ${end}`}`,
           `${plan ? planTraffic(plan) : '流量'}，从 0 开始算${sub?.device_limit != null ? `；最多 ${sub.device_limit} 台同时用` : ''}`,
           c.refund > 0 ? `${money(c.refund)} 已退到余额${balance !== null ? `，现在余额 ${money(balance)}` : ''}（在「钱包」里，可用于续费、买套餐）` : paid,
         ],

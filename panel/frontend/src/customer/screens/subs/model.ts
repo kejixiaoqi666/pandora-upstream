@@ -1,6 +1,7 @@
 import { isApiError } from '../../../core/api'
 import { failureText } from '../../../core/error-ref'
 import { gb } from '../common/catalog'
+import { isLive, type Subscription } from '../common/subscriptions'
 
 /** 换新链接超限（429「操作太频繁，请 9 分钟后再试」）→「刚换过，9 分钟后才能再换」 */
 export function rotateWaitText(error: unknown): string | null {
@@ -62,3 +63,12 @@ export function weekUsage(days: ReadonlyArray<{ date: string; bytes: number }>):
 
 /** 用量图上的数：「8.6G」「320M」，一点没用写「0」 */
 export const usageAmount = (bytes: number): string => (bytes <= 0 ? '0' : gb(bytes))
+
+/**
+ * 「再买一份」页「只是自己多一台设备？」说的是哪一份：入口带来的 ?c=（我的套餐当前选中的那份）还在用就是它，
+ * 没带、或那份已经不在用（过期的不能添加到新设备）时退回第一份在用的
+ */
+export function deviceTipSub(held: readonly Subscription[], c: string | null): Subscription | undefined {
+  const chosen = c ? held.find((s) => s.id === c) : undefined
+  return chosen && isLive(chosen) ? chosen : held.find(isLive)
+}

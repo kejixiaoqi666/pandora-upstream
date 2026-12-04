@@ -139,6 +139,9 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
     const prev = sub.current_period_end ? day(sub.current_period_end, now) : ''
     const verb = expired ? '恢复使用' : '续费'
     const planLeft = pickTrafficQuota(sub.quotas)?.remaining
+    // 本期流量到清零那天为止（next_reset_at）：提前续过一次的，到期日已往后延，本期照旧在原来那天结束（与 Traffic.tsx 同口径）
+    const resetAt = sub.next_reset_at ?? sub.current_period_end
+    const reset = resetAt ? day(resetAt, now) : ''
     return {
       title: verb,
       verb,
@@ -147,7 +150,7 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
       rows: [...(m ? [{ k: '给', v: naming.dn(sub) }] : []), { k: `${sub.plan_name} · ${tier(row)}`, v: money(row.subtotal) }, ...coupon(row), { k: '到期日', v: expired ? `今天起，到 ${end}` : `${prev} → ${end}` }],
       notes:
         !expired && planLeft !== null && planLeft !== undefined
-          ? [`现在剩的 ${gb(planLeft)} 用到 ${prev}，到时不累加；${prev} 起新的一期，${trafficOf(plan, sub)}。`]
+          ? [`现在剩的 ${gb(planLeft)} 用到 ${reset}，到时不累加；${reset} 起新的一期，${trafficOf(plan, sub)}。`]
           : [],
       alt: target.fromPlans ? { text: `要给别人另买一份${sub.plan_name}？`, href: href('/checkout', { new: sub.plan_id }) } : undefined,
     }

@@ -59,7 +59,7 @@ export function siteNameOf(subs: readonly Subscription[], fallback: string): str
 export const profileName = (site: string, label: string, planName: string) => label.trim() || `${site} · ${planName}`
 
 // ---------------------------------------------------------------------------
-// 名字：候选名排除别的份已用的（不排除自己）；同款没起名时新买的那份必须起名
+// 名字：候选名排除别的份已用的（不排除自己）；另买同款时名字框默认「套餐名 序号」
 // ---------------------------------------------------------------------------
 const NAME_IDEAS = ['我的', '妈妈的 iPad', '爸爸的手机', '工作电脑', '孩子的平板'] as const
 /** 另买一份多半是给别人的：建议名不放「我的」（首次点击测试：预填「我的」容易把家人那份起成自己的） */
@@ -70,8 +70,21 @@ export function nameIdeas(subs: readonly Subscription[], self: Subscription | nu
   return list.filter((v) => !used.has(v.toLowerCase()))
 }
 
-/** 另买一份同款时，App 里会出现两个同名（已有那份没起名、同套餐）：起名必填 */
-export const nameRequired = (held: readonly Subscription[], planId: string) => held.some((s) => s.plan_id === planId && !s.label)
+/**
+ * 另买一份同款时名字框的默认值（用户 12-04 定）：套餐名加序号，名下已有一份「进阶版」就是「进阶版 2」，
+ * 序号从同款份数 + 1 起、跳过本人已用的名字（不分大小写，与服务端撞名判断一致），App 里不会出现同名配置；
+ * 与 Go 的 LabelWithSuffix 一样整体截到 16 个字以内。名下没有同款时为空串（不预填，也不必起名）。
+ */
+export function defaultCopyName(held: readonly Subscription[], planId: string, planName: string): string {
+  const same = held.filter((s) => s.plan_id === planId).length
+  if (same === 0 || !planName.trim()) return ''
+  const used = new Set(held.filter((s) => s.label).map((s) => s.label!.toLowerCase()))
+  for (let n = same + 1; ; n++) {
+    const suffix = ` ${n}`
+    const v = Array.from(planName.trim()).slice(0, 16 - suffix.length).join('').trimEnd() + suffix
+    if (!used.has(v.toLowerCase())) return v
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 流量：原型「剩 8G / 共 100G」。订阅套餐是本期，一次性套餐是总量；送的流量算在里面

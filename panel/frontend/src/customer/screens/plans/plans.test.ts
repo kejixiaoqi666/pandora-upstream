@@ -21,19 +21,20 @@ describe('选购页套餐卡', () => {
     const v = planCardView(STD, [], makeNaming([], undefined), NOW, year)
     expect(v.href).toBe(href('/checkout', { new: 'std', price: 'std12' }))
     expect(v.note).toMatch(/^今天起到 2027年10月\d+日$/)
-    expect(planCardView(STD, [one], makeNaming([one], undefined), NOW, year).href).toBe(href('/checkout', { plan: 'std', price: 'std12' }))
+    expect(planCardView(STD, [one], makeNaming([one], undefined), NOW, year).href).toBe(href('/checkout', { renew: one.id, from: 'plans', price: 'std12' }))
+    expect(planCardView({ ...STD, id: 'pro' }, [one], makeNaming([one], undefined), NOW, year).href).toBe(href('/checkout', { plan: 'pro', price: 'std12' }))
   })
 
-  it('持有同款订阅可续：续费 + ?plan=', () => {
+  it('持有同款订阅可续：续费直接去续费确认页（?renew=<那份>&from=plans，与主卡续费一样，不先问放到哪里）', () => {
     const v = planCardView(STD, [one], makeNaming([one], undefined), NOW)
     expect(v).toMatchObject({
       label: '续费',
       cta: '续费',
-      href: href('/checkout', { plan: 'std', price: 'std1' }),
+      href: href('/checkout', { renew: one.id, from: 'plans', price: 'std1' }),
       primary: true,
       current: true,
       tag: { text: '你在用', tone: 'ok' },
-      // 续上 / 另开由确认页的落点选择问，卡上不重复
+      // 要给别人另买一份由续费确认页的出路给（from=plans），卡上不重复
       note: null,
     })
   })
