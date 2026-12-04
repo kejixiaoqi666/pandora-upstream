@@ -29,3 +29,8 @@
    - 现状：用户端订阅页（`subs/Copy.tsx`）的加油包入口只看 `sub.boosts.length`，不看发布开关 `release.billing.traffic_boost`，开关关着时点进去是「暂时没有可买的时长 / 去选购」；确认页（`checkout/Confirm.tsx`）加油包报价为空时的空状态沿用续费的「时长」文案、按钮指向 `/plans`。`common/downloads.ts` 的 `usableDownloads` 只放行 https，但 `shareMessage` 把后台填的地址原样拼进分享文字（来源是管理员，风险低）。
    - 要做：入口按开关隐藏；加油包空状态单独一句话；分享文字里的下载地址也过一遍 `usableDownloads`。
    - 出处：#156（流量加油包用户端入口）合入前审查的小建议，2026-12-04。
+
+8. **深色主题迁移 00213 的行为回归**
+   - 现状：`appearance/service/tokens_test.go` 的种子对照只解析迁移里 SET 的 JSON，不执行 WHERE 与 Down。审查时用临时 PG 实测过：旧默认值会升级，改过的内置主题与自定义主题不动，Down 能还原。但这些没有固化成用例。
+   - 要做：补一条 PG 用例，覆盖旧默认升级、改过与自定义不动、Down 还原。
+   - 出处：#162（用户端三页按展示稿落地）合入前审查的小建议，2026-12-04。
