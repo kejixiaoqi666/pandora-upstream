@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
 	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	"github.com/aegispanel/aegis/internal/module/reseller/service"
@@ -41,6 +42,10 @@ type Service interface {
 	Rotate(ctx context.Context, id uuid.UUID) (string, error)
 	EnsureAccounts(ctx context.Context) (service.AccountsResult, error)
 	MyStats(ctx context.Context) (service.Stats, error)
+	SubscriptionDetail(ctx context.Context, id uuid.UUID) (service.Detail, error)
+	AccountPasswords(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]identitysvc.ResellerAccountInfo, error)
+	SetAccountPassword(ctx context.Context, id uuid.UUID, password string) (string, error)
+	RevokeAccountSessions(ctx context.Context, id uuid.UUID) error
 	AdminApplications(ctx context.Context, status string, limit, offset int) (service.ApplicationPage, error)
 	Approve(ctx context.Context, id uuid.UUID, in service.ApproveInput) error
 	Reject(ctx context.Context, id uuid.UUID, reason string) error
@@ -102,6 +107,9 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/reseller/accounts", k.RequireAuth, h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_accounts", accountsPerMinute, time.Minute), Key: byAccount}), h.ensureAccounts)
 	v1.GET("/me/reseller/plans-owned", k.RequireAuth, h.planChoices)
 	v1.GET("/me/reseller/subscriptions/:id/usage", k.RequireAuth, h.usageDigest)
+	v1.GET("/me/reseller/subscriptions/:id/detail", k.RequireAuth, h.detail)
+	v1.POST("/me/reseller/subscriptions/:id/password", k.RequireAuth, h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_account_password", passwordPerMinute, time.Minute), Key: byAccount}), h.setPassword)
+	v1.POST("/me/reseller/subscriptions/:id/sessions/revoke", k.RequireAuth, h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_account_kick", passwordPerMinute, time.Minute), Key: byAccount}), h.revokeSessions)
 	v1.GET("/me/reseller/subscriptions", k.RequireAuth, h.subscriptions)
 	v1.POST("/me/reseller/open", k.RequireAuth, k.Idempotency(ScopeOpen), h.open)
 	v1.POST("/me/reseller/renew", k.RequireAuth, k.Idempotency(ScopeRenew), h.renew)
@@ -263,8 +271,13 @@ type itemDTO struct {
 	TrafficLimit  *int64  `json:"traffic_limit"`
 	TrafficUsed   int64   `json:"traffic_used"`
 	CreatedAt     string  `json:"created_at"`
-	// AccountEmail 是挂靠账号邮箱（口令同邮箱）；还没建为空串
-	AccountEmail string `json:"account_email"`
+	// AccountEmail 是挂靠账号邮箱；还没建为空串
+	AccountEmail string  `json:"account_email"`
+	AccountID    *string `json:"account_id"`
+	// AccountStatus 是挂靠账号状态（active、disabled、deleted）；还没建为空串
+	AccountStatus string `json:"account_status"`
+	// AccountPassword 是分销商能看的口令；客户已改密、账号已注销或还没建为 null
+	AccountPassword *string `json:"account_password"`
 }
 
 type listResponse struct {
@@ -280,12 +293,15 @@ func (h *Handler) subscriptions(c *gin.Context) {
 	}
 	page, err := h.svc.Subscriptions(c.Request.Context(), subsvc.ResellerFilter{
 		Plan: c.Query("plan_id"), Kind: c.Query("kind"), Expiry: c.Query("expiry"), Q: c.Query("q"), State: c.Query("state"), Limit: limit, Offset: offset,
+		// 不认识的排序按默认（新开的在前）；account=none 只要还没账号的；shared=1 只要疑似分享的
+		Sort: c.Query("sort"), NoAccount: c.Query("account") == "none", Shared: c.Query("shared") == "1",
 	})
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	out := listResponse{Items: make([]itemDTO, 0, len(page.Items)), Total: page.Total}
+	accIDs := make([]uuid.UUID, 0, len(page.Items))
 	for _, it := range page.Items {
 		d := itemDTO{
 			ID: it.ID.String(), Label: it.Label, PlanID: it.PlanID.String(), PlanName: it.PlanName, State: it.State,
@@ -300,7 +316,16 @@ func (h *Handler) subscriptions(c *gin.Context) {
 			s := it.LastFetchedAt.UTC().Format(time.RFC3339)
 			d.LastFetchedAt = &s
 		}
+		if it.AccountID != nil {
+			s := it.AccountID.String()
+			d.AccountID = &s
+			accIDs = append(accIDs, *it.AccountID)
+		}
 		out.Items = append(out.Items, d)
+	}
+	if err := h.accountFields(c, out.Items, accIDs); err != nil {
+		httpx.Fail(c, err)
+		return
 	}
 	httpx.OK(c, out)
 }

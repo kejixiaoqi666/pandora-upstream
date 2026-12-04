@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { formatMoney } from '../../../core/format'
-import { Checkbox, DangerConfirm, Empty, Input, Pager, Segmented, Skeleton, Tag, TextArea, useToast } from '../../../ui'
+import { Checkbox, DangerConfirm, Empty, Input, Menu, Pager, Segmented, Select, Skeleton, Tag, TextArea, useToast, type MenuEntry } from '../../../ui'
 import { BigNumber, Btn, Meta, Num, Rows, Row, SectionTitle, Sheet } from '../../kit'
 import { useResellerMe, type ResellerMe } from '../../queries'
 import { LoadError } from '../common/Blocks'
@@ -20,14 +20,17 @@ import {
   useResellerList,
   useRotate,
   useSetBrand,
-  useUsageDigest,
   type ListFilter,
+  type ListSort,
+  type QuickFilter,
 } from './api'
 import { ExportSheet, type ExportSource } from './Export'
-import { AccountsBanner, AllLinksSheet, StatsPanel } from './Insights'
+import { DetailSheet } from './Detail'
+import { AccountsBanner, StatsPanel } from './Insights'
 import {
   BATCH_MAX,
   BRAND_MAX,
+  cardText,
   STATE_TEXT,
   STATE_TONE,
   destroyConsequence,
@@ -41,14 +44,19 @@ import {
   linkTail,
   parseLinks,
   parseOpen,
+  remainText,
   resellerUnitPrice,
+  remainTone,
+  shortId,
+  trafficRatio,
   trafficText,
 } from './model'
 import type { ResellerItem, ResellerState } from './schemas'
 import css from './Reseller.module.css'
+import { loadView, saveView, type ListView } from './view-pref'
 
 // 分销中心（#/reseller）：还不是分销商时是申请；是分销商时是总览（余额、折扣、今天能开几份、各状态份数、品牌名）、
-// 批量开、按链接续费、名下分销订阅列表（勾选续费、用量摘要、换链接、先预估再销毁）。
+// 批量开、按链接续费、名下分销订阅列表（勾选续费、详情弹窗、重置链接、先预估再销毁）。
 // 入口只在后台开了分销时显示（外框按 useResellerEntry 过滤）；直接打开地址时按总览接口的状态画。
 export default function Reseller() {
   const me = useResellerMe()
@@ -140,10 +148,52 @@ const STATE_FILTERS: readonly { value: ResellerState | ''; label: string }[] = [
   { value: 'ended', label: '已停用' },
 ]
 
+const SORTS: readonly { value: ListSort; label: string }[] = [
+  { value: 'new', label: '最近开通' },
+  { value: 'expire', label: '快到期' },
+  { value: 'traffic', label: '流量多' },
+]
+
+const QUICK: readonly { value: Exclude<QuickFilter, ''>; label: string; hint: string }[] = [
+  { value: 'soon', label: '3 天内到期', hint: '使用中、3 天内到期的，提醒客户续费' },
+  { value: 'noacct', label: '还没账号', hint: '还没挂上客户账号的' },
+  { value: 'shared', label: '疑似分享', hint: '近 7 天有超过 5 个不同来源拉取订阅' },
+]
+
+/** 卡片 / 紧凑：记在本机（view-pref） */
+function useListView(): [ListView, (v: ListView) => void] {
+  const [view, setView] = useState<ListView>(loadView)
+  return [
+    view,
+    (v) => {
+      setView(v)
+      saveView(v)
+    },
+  ]
+}
+
+/** 列表头滚出屏幕上方时显示「回到顶部」（不管外面是哪个元素在滚） */
+function useScrolledPast(enabled: boolean) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [past, setPast] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!enabled || !el || typeof IntersectionObserver !== 'function') {
+      setPast(false)
+      return
+    }
+    const io = new IntersectionObserver(([e]) => setPast(e !== undefined && !e.isIntersecting && e.boundingClientRect.top < 0))
+    io.observe(el)
+    return () => io.disconnect()
+  }, [enabled])
+  return { ref, past }
+}
+
 function Center({ me }: { me: ResellerMe }) {
   const active = me.status === 'active'
-  const [sheet, setSheet] = useState<'open' | 'links' | 'brand' | 'all' | null>(null)
-  const [filter, setFilter] = useState<ListFilter>({ state: '', q: '', offset: 0 })
+  const [sheet, setSheet] = useState<'open' | 'links' | 'brand' | null>(null)
+  const [filter, setFilter] = useState<ListFilter>({ state: '', q: '', sort: 'new', quick: '', offset: 0 })
+  const [view, setView] = useListView()
   const [search, setSearch] = useState('')
   const [sel, setSel] = useState<Selection>(NO_SELECTION)
   const [renewIds, setRenewIds] = useState<string[] | null>(null)
@@ -157,19 +207,25 @@ function Center({ me }: { me: ResellerMe }) {
   const picked = pickedCount(sel, listTotal)
   // 续费只对逐份勾的、能续的；全选是给导出用的（一次续最多 200 份，跨页全选容易超）
   const pickedRenew = sel.all ? [] : [...sel.picked].filter(([, ok]) => ok).map(([id]) => id)
-  const scope = { state: filter.state, q: filter.q }
+  const scope = { state: filter.state, q: filter.q, sort: filter.sort, quick: filter.quick }
+  const narrowed = filter.state !== '' || filter.q !== '' || filter.quick !== ''
+  const top = useScrolledPast((list.data?.items.length ?? 0) > 6)
+  const change = (next: Partial<ListFilter>) => {
+    setFilter({ ...filter, ...next, offset: 0 })
+    setSel(NO_SELECTION)
+  }
   const exportPicked = (): ExportSource => (sel.all ? { kind: 'all', filter: scope, excluded: [...sel.excluded] } : { kind: 'picked', ids: [...sel.picked.keys()] })
 
   return (
     <div className={css.page}>
       {!active && (
         <p className={css.warn} role="status">
-          你的分销资格已暂停：只能查看，不能开、续、换链接、销毁。已卖出的订阅照常能用，有疑问请联系客服。
+          你的分销资格已暂停：只能查看，不能开、续、重置链接、销毁、改客户密码。已卖出的订阅照常能用，有疑问请联系客服。
         </p>
       )}
       {active && !me.enabled && (
         <p className={css.warn} role="status">
-          分销暂未开放：暂时不能开新订阅和续费，换链接、销毁照常。
+          分销暂未开放：暂时不能开新订阅和续费，重置链接、销毁照常。
         </p>
       )}
 
@@ -227,11 +283,6 @@ function Center({ me }: { me: ResellerMe }) {
         aside={
           <span className={css.headActs}>
             {listTotal > 0 && (
-              <Btn size="sm" tone="soft" onClick={() => setSheet('all')}>
-                查看全部链接
-              </Btn>
-            )}
-            {listTotal > 0 && (
               <Btn size="sm" tone="soft" onClick={() => setSel(sel.all || picked > 0 ? NO_SELECTION : { all: true, excluded: new Set() })}>
                 {sel.all ? '取消全选' : picked > 0 ? '取消选择' : `全选 ${listTotal} 份`}
               </Btn>
@@ -248,7 +299,7 @@ function Center({ me }: { me: ResellerMe }) {
             )}
             {picked === 0 && !sel.all && listTotal > 0 && (
               <Btn size="sm" tone="soft" onClick={() => setExporting({ kind: 'filter', filter: scope })}>
-                {filter.state || filter.q ? '导出当前筛选' : '导出全部'}
+                {narrowed ? '导出当前筛选' : '导出全部'}
               </Btn>
             )}
           </span>
@@ -256,28 +307,50 @@ function Center({ me }: { me: ResellerMe }) {
       >
         我卖出的订阅
       </SectionTitle>
+      <div ref={top.ref} className={css.toolsAnchor} />
       <div className={css.tools}>
-        <Segmented
-          size="sm"
-          label="状态"
-          value={filter.state}
-          onChange={(state) => {
-            setFilter({ ...filter, state, offset: 0 })
-            setSel(NO_SELECTION)
-          }}
-          options={STATE_FILTERS}
-        />
-        <form
-          className={css.search}
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault()
-            setFilter({ ...filter, q: search.trim(), offset: 0 })
-            setSel(NO_SELECTION)
-          }}
-        >
-          <Input size="sm" aria-label="按备注、账号或链接搜索" placeholder="备注、账号或链接" value={search} onChange={(e) => setSearch(e.target.value)} />
-        </form>
+        <div className={css.toolsRow}>
+          <Segmented size="sm" label="状态" value={filter.state} onChange={(state) => change({ state })} options={STATE_FILTERS} />
+          <form
+            className={css.search}
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault()
+              change({ q: search.trim() })
+            }}
+          >
+            <Input size="sm" aria-label="按备注、账号或链接搜索" placeholder="备注、账号或链接" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </form>
+        </div>
+        <div className={css.toolsRow}>
+          <div className={css.chips} role="group" aria-label="快捷筛选">
+            {QUICK.map((q) => (
+              <button
+                key={q.value}
+                type="button"
+                className={css.chip}
+                aria-pressed={filter.quick === q.value}
+                title={q.hint}
+                onClick={() => change({ quick: filter.quick === q.value ? '' : q.value })}
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
+          <div className={css.viewOpts}>
+            <Select size="sm" aria-label="排序" value={filter.sort} options={SORTS} onChange={(e) => change({ sort: e.target.value as ListSort })} />
+            <Segmented
+              size="sm"
+              label="显示方式"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'card', label: '卡片' },
+                { value: 'compact', label: '紧凑' },
+              ]}
+            />
+          </div>
+        </div>
       </div>
 
       {list.isError ? (
@@ -287,38 +360,54 @@ function Center({ me }: { me: ResellerMe }) {
       ) : list.data.items.length === 0 ? (
         <Empty
           title={total === 0 ? '还没有开过订阅' : '没有符合条件的订阅'}
-          description={total === 0 ? '点「批量开订阅」一次开好几份，链接复制给客户就能用。' : undefined}
+          description={total === 0 ? '点「批量开订阅」一次开好几份，账号密码或链接导出到发卡网就能卖。' : undefined}
         />
       ) : (
         <>
           {sel.all && (
             <div className={css.allTip} role="status">
               <Meta size="sm">
-                已全选{filter.state || filter.q ? '当前筛选的' : ''} <b>{listTotal}</b> 份（含其他页）；点掉勾选框的那几份不导出，已排除 <b>{sel.excluded.size}</b> 份。
+                已全选{narrowed ? '当前筛选的' : ''} <b>{listTotal}</b> 份（含其他页）；点掉勾选框的那几份不导出，已排除 <b>{sel.excluded.size}</b> 份。
               </Meta>
             </div>
           )}
-          <ul className={css.list}>
-            {list.data.items.map((item) => (
-              <ItemRow
-                key={item.id}
-                item={item}
-                can={active ? itemActions(item, oneTime) : { renew: false, rotate: false, destroy: false }}
-                renewable={me.enabled}
-                picked={isPicked(sel, item.id)}
-                onPick={(renewable) => setSel(togglePick(sel, item.id, renewable))}
-                onRenew={() => setRenewIds([item.id])}
-              />
-            ))}
+          <ul className={view === 'compact' ? css.compact : css.list}>
+            {list.data.items.map((item) => {
+              const Row = view === 'compact' ? CompactRow : ItemRow
+              return (
+                <Row
+                  key={item.id}
+                  item={item}
+                  can={active ? itemActions(item, oneTime) : { renew: false, rotate: false, destroy: false }}
+                  renewable={me.enabled}
+                  active={active}
+                  picked={isPicked(sel, item.id)}
+                  onPick={(renewable) => setSel(togglePick(sel, item.id, renewable))}
+                  onRenew={() => setRenewIds([item.id])}
+                />
+              )
+            })}
           </ul>
-          <Pager total={list.data.total} limit={PAGE_SIZE} offset={filter.offset} onChange={(offset) => setFilter({ ...filter, offset })} />
+          <Pager
+            total={list.data.total}
+            limit={PAGE_SIZE}
+            offset={filter.offset}
+            onChange={(offset) => {
+              setFilter({ ...filter, offset })
+              top.ref.current?.scrollIntoView({ block: 'start' })
+            }}
+          />
+          {top.past && (
+            <button type="button" className={css.toTop} onClick={() => top.ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+              回到顶部
+            </button>
+          )}
         </>
       )}
 
       <OpenSheet open={sheet === 'open'} onClose={() => setSheet(null)} me={me} onOpened={(ids, sum) => setExporting({ kind: 'batch', ids, total: sum })} />
       <ExportSheet source={exporting} onClose={() => setExporting(null)} />
       <LinksSheet open={sheet === 'links'} onClose={() => setSheet(null)} />
-      <AllLinksSheet open={sheet === 'all'} onClose={() => setSheet(null)} filter={scope} />
       <BrandSheet open={sheet === 'brand'} onClose={() => setSheet(null)} current={me.brand_name} />
       <RenewSheet
         ids={renewIds}
@@ -333,35 +422,105 @@ function Center({ me }: { me: ResellerMe }) {
 }
 
 // ---------------------------------------------------------------------------
-// 列表一格（网格小卡）：状态、备注或套餐、到期、流量、挂靠账号（点一下复制）；动作：复制链接、用量（弹层）、续费、换链接、销毁。
-// 完整链接在「查看全部链接」弹层里看
+// 列表一格：卡片（网格小卡：状态、备注、客户邮箱、ID、套餐、剩余时间、流量，底下一排动作）或紧凑行（一行一份，点开是详情弹窗，动作在弹窗底部）
+// 动作：复制（账号、密码、链接）、详情（弹窗）、续费、重置链接、销毁
 // ---------------------------------------------------------------------------
-function ItemRow({
-  item,
-  can,
-  renewable,
-  picked,
-  onPick,
-  onRenew,
-}: {
+interface RowProps {
   item: ResellerItem
   can: { renew: boolean; rotate: boolean; destroy: boolean }
   renewable: boolean
+  active: boolean
   picked: boolean
   onPick: (renewable: boolean) => void
   onRenew: () => void
-}) {
+}
+
+/** 一份订阅的动作按钮与它们的弹层；before 在打开续费、重置、销毁之前调用（紧凑行用来先关详情，免得两层弹窗叠着） */
+function useItemActions({ item, can, renewable, onRenew }: RowProps, before: () => void = () => {}) {
   const toast = useToast()
-  const [usage, setUsage] = useState(false)
   const [rotating, setRotating] = useState(false)
   const [destroying, setDestroying] = useState(false)
   const title = item.label || item.plan_name
-  const end = item.state === 'pending' ? '首次使用起算' : item.period_end ? `到 ${formatDate(item.period_end)}` : '永久有效'
+  const text = cardText(item)
 
-  async function copy(text: string, done: string) {
-    if (await copyText(text)) toast(done)
-    else toast('复制失败，请手动选中复制', 'danger')
+  async function copy() {
+    if (await copyText(text)) toast(item.account_email && !item.account_password ? '已复制账号和链接（客户已改密，没有密码）' : '已复制')
+    else toast('复制失败，请到详情里手动复制', 'danger')
   }
+
+  const buttons = (detail?: () => void) => (
+    <>
+      {text !== '' && (
+        <button type="button" className={css.textBtn} onClick={() => void copy()} aria-label={`复制「${title}」的账号、密码和链接`}>
+          复制
+        </button>
+      )}
+      {detail && (
+        <button type="button" className={css.textBtn} onClick={detail}>
+          详情
+        </button>
+      )}
+      {can.renew && renewable && (
+        <button
+          type="button"
+          className={css.textBtn}
+          onClick={() => {
+            before()
+            onRenew()
+          }}
+        >
+          续费
+        </button>
+      )}
+      {can.rotate && (
+        <button
+          type="button"
+          className={css.textBtn}
+          onClick={() => {
+            before()
+            setRotating(true)
+          }}
+        >
+          重置链接
+        </button>
+      )}
+      {can.destroy && (
+        <button
+          type="button"
+          className={`${css.textBtn} ${css.danger}`}
+          onClick={() => {
+            before()
+            setDestroying(true)
+          }}
+        >
+          销毁
+        </button>
+      )}
+    </>
+  )
+  // 紧凑行右边「⋯」菜单：同一组动作，不用先点开详情
+  const entries: MenuEntry[] = [
+    ...(text !== '' ? [{ key: 'copy', label: '复制账号、密码和链接', onSelect: () => void copy() }] : []),
+    ...(can.renew && renewable ? [{ key: 'renew', label: '续费', onSelect: onRenew }] : []),
+    ...(can.rotate ? [{ key: 'rotate', label: '重置链接', onSelect: () => setRotating(true) }] : []),
+    ...(can.destroy ? [{ key: 'destroy', label: '销毁', danger: true, onSelect: () => setDestroying(true) }] : []),
+  ]
+  const sheets = (
+    <>
+      <RotateSheet item={rotating ? item : null} onClose={() => setRotating(false)} />
+      <DestroyConfirm item={destroying ? item : null} onClose={() => setDestroying(false)} />
+    </>
+  )
+  return { buttons, entries, sheets }
+}
+
+function ItemRow(props: RowProps) {
+  const { item, can, renewable, active, picked, onPick } = props
+  const [detail, setDetail] = useState(false)
+  const { buttons, sheets } = useItemActions(props)
+  const title = item.label || item.plan_name
+  const tone = remainTone(item)
+  const ratio = trafficRatio(item)
 
   return (
     <li className={css.item}>
@@ -371,88 +530,86 @@ function ItemRow({
         <b className={css.itemName} title={title}>
           {title}
         </b>
+        <span className={css.itemId} title={`订阅 ID ${item.id}`}>
+          #{shortId(item.id)}
+        </span>
       </div>
-      <Meta size="sm" className={css.itemMeta}>
-        {item.label && <>{item.plan_name} · </>}
-        {end} · {trafficText(item)}
-      </Meta>
-      <div className={css.account}>
-        {item.account_email ? (
-          <button type="button" className={css.accountBtn} title="点一下复制账号；密码和账号一样" onClick={() => void copy(item.account_email, '账号已复制，密码和账号一样')}>
-            {item.account_email}
-          </button>
-        ) : (
-          <span className={css.noAccount}>还没有客户账号</span>
-        )}
-      </div>
-      <div className={css.itemActs}>
-        {item.link && (
-          <button type="button" className={css.textBtn} onClick={() => void copy(item.link, '链接已复制')} aria-label={`复制「${title}」的链接`}>
-            复制链接
-          </button>
-        )}
-        <button type="button" className={css.textBtn} onClick={() => setUsage(true)}>
-          用量
-        </button>
-        {can.renew && renewable && (
-          <button type="button" className={css.textBtn} onClick={onRenew}>
-            续费
-          </button>
-        )}
-        {can.rotate && (
-          <button type="button" className={css.textBtn} onClick={() => setRotating(true)}>
-            换链接
-          </button>
-        )}
-        {can.destroy && (
-          <button type="button" className={`${css.textBtn} ${css.danger}`} onClick={() => setDestroying(true)}>
-            销毁
-          </button>
-        )}
-      </div>
-      <Sheet open={usage} onClose={() => setUsage(false)} title={`「${title}」的用量`}>
-        {usage && <Usage id={item.id} />}
-      </Sheet>
-      <RotateSheet item={rotating ? item : null} onClose={() => setRotating(false)} />
-      <DestroyConfirm item={destroying ? item : null} onClose={() => setDestroying(false)} />
+      {item.account_email ? (
+        <div className={css.email} title={item.account_email}>
+          {item.account_email}
+        </div>
+      ) : (
+        <div className={css.noAccount}>还没有客户账号</div>
+      )}
+      <dl className={css.facts}>
+        <div>
+          <dt>套餐</dt>
+          <dd title={item.plan_name}>{item.plan_name}</dd>
+        </div>
+        <div>
+          <dt>剩余时间</dt>
+          <dd className={tone === 'bad' ? css.bad : tone === 'warn' ? css.soon : undefined}>{remainText(item)}</dd>
+        </div>
+        <div className={css.factWide}>
+          <dt>流量</dt>
+          <dd title={trafficText(item)}>{trafficText(item)}</dd>
+          {ratio !== null && <Meter ratio={ratio} />}
+        </div>
+      </dl>
+      <div className={css.itemActs}>{buttons(() => setDetail(true))}</div>
+      <DetailSheet item={detail ? item : null} active={active} onClose={() => setDetail(false)} />
+      {sheets}
     </li>
   )
 }
 
-function Usage({ id }: { id: string }) {
-  const usage = useUsageDigest(id)
-  if (usage.isError) return <LoadError error={usage.error} what="用量" onRetry={() => void usage.refetch()} />
-  if (usage.isPending) return <Skeleton height={60} />
-  const u = usage.data
-  const pulls = u.days.reduce((n, d) => n + d.count, 0)
+function Meter({ ratio }: { ratio: number }) {
   return (
-    <dl className={css.usage}>
-      <div>
-        <dt>在线设备</dt>
-        <dd>
-          {u.online ?? '—'} / {u.limit ?? '不限'}
-        </dd>
-      </div>
-      <div>
-        <dt>第一次用</dt>
-        <dd>{u.first_use ? formatDate(u.first_use) : '还没用过'}</dd>
-      </div>
-      <div>
-        <dt>最近更新</dt>
-        <dd>{u.last_pull ? formatDate(u.last_pull) : '—'}</dd>
-      </div>
-      <div>
-        <dt>近 30 天</dt>
-        <dd>
-          {u.days.length} 天有更新，共 {pulls} 次
-        </dd>
-      </div>
-    </dl>
+    <div className={css.meter} aria-hidden>
+      <span className={ratio >= 0.9 ? css.meterBad : undefined} style={{ width: `${Math.max(2, ratio * 100)}%` }} />
+    </div>
+  )
+}
+
+function CompactRow(props: RowProps) {
+  const { item, can, renewable, active, picked, onPick } = props
+  const [detail, setDetail] = useState(false)
+  const { buttons, entries, sheets } = useItemActions(props, () => setDetail(false))
+  const title = item.label || item.plan_name
+  const tone = remainTone(item)
+  const ratio = trafficRatio(item)
+
+  return (
+    <li className={css.crow}>
+      <Checkbox aria-label={`选中「${title}」`} checked={picked} onChange={() => onPick(can.renew && renewable)} />
+      <button type="button" className={css.rowMain} onClick={() => setDetail(true)} aria-label={`「${title}」的详情`}>
+        <span className={css.rowLine}>
+          <span className={`${css.dot} ${css[`dot_${item.state}`]}`} title={STATE_TEXT[item.state]} aria-label={STATE_TEXT[item.state]} />
+          <b className={css.rowName}>{title}</b>
+          <span className={`${css.rowRemain} ${tone === 'bad' ? css.bad : tone === 'warn' ? css.soon : ''}`}>{remainText(item)}</span>
+        </span>
+        <span className={css.rowSub}>
+          {item.account_email ? <span>{item.account_email}</span> : <span className={css.noAccount}>还没有客户账号</span>}
+          <span className={css.rowTraffic}>{trafficText(item)}</span>
+        </span>
+        {ratio !== null && <Meter ratio={ratio} />}
+      </button>
+      <Menu
+        label={`「${title}」的操作`}
+        triggerLabel={`「${title}」的操作`}
+        triggerClassName={css.rowMore}
+        trigger={<span aria-hidden>⋯</span>}
+        align="end"
+        entries={[{ key: 'detail', label: '详情', onSelect: () => setDetail(true) }, ...entries]}
+      />
+      <DetailSheet item={detail ? item : null} active={active} onClose={() => setDetail(false)} actions={<div className={css.detailActs}>{buttons()}</div>} />
+      {sheets}
+    </li>
   )
 }
 
 // ---------------------------------------------------------------------------
-// 弹层：批量开、按链接续费、续费勾选的、品牌名、换链接；销毁走长按确认
+// 弹层：批量开、按链接续费、续费勾选的、品牌名、重置链接；销毁走长按确认
 // ---------------------------------------------------------------------------
 function OpenSheet({ open, onClose, me, onOpened }: { open: boolean; onClose: () => void; me: ResellerMe; onOpened: (ids: string[], total: number) => void }) {
   const plans = usePlans()
@@ -548,7 +705,7 @@ function OpenSheet({ open, onClose, me, onOpened }: { open: boolean; onClose: ()
           error={errors.labels}
         />
         <Meta size="sm">
-          余额 <b>{formatMoney(me.balance)}</b>。开好的订阅在客户第一次用之前是「待激活」，到期日从那时起算。
+          余额 <b>{formatMoney(me.balance)}</b>。开好的订阅在客户第一次用、产生流量之前是「待激活」，到期日从那时起算。
         </Meta>
         {errors.form && (
           <p className={css.error} role="alert">
@@ -765,7 +922,7 @@ function RotateSheet({ item, onClose }: { item: ResellerItem | null; onClose: ()
         },
         onError: (e) => {
           if (endsIntent(e)) key.reset()
-          setError(e.message || '没换成，请稍后再试')
+          setError(e.message || '没重置成，请稍后再试')
         },
       },
     )
@@ -780,7 +937,7 @@ function RotateSheet({ item, onClose }: { item: ResellerItem | null; onClose: ()
     <Sheet
       open={item !== null}
       onClose={close}
-      title={fresh ? '已换新链接' : '换一个新链接？'}
+      title={fresh ? '已重置链接' : '重置这份的订阅链接？'}
       dismissible={!rotate.isPending}
       actions={
         fresh ? (
@@ -790,10 +947,10 @@ function RotateSheet({ item, onClose }: { item: ResellerItem | null; onClose: ()
         ) : (
           <>
             <Btn tone="soft" onClick={close}>
-              不换了
+              不重置
             </Btn>
             <Btn tone="danger" busy={rotate.isPending} onClick={go}>
-              换新链接
+              重置链接
             </Btn>
           </>
         )
@@ -804,7 +961,7 @@ function RotateSheet({ item, onClose }: { item: ResellerItem | null; onClose: ()
       ) : (
         item && (
           <p className={css.p}>
-            「{item.label || item.plan_name}」的旧链接（{linkTail(item.link)}）马上失效，客户要重新添加新链接。到期日和流量不变。
+            「{item.label || item.plan_name}」的旧链接（{linkTail(item.link)}）马上失效，客户要重新添加新链接。到期日、流量和客户账号都不变。
           </p>
         )
       )}

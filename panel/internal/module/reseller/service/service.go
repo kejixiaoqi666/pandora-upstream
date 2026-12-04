@@ -79,6 +79,11 @@ type Users interface {
 	// 挂靠账号：Prepare 在事务外定邮箱、算口令哈希，Insert 在事务里建账号与邀请关系
 	PrepareResellerAccounts(ctx context.Context, resellerID uuid.UUID, n int) ([]identitysvc.PreparedAccount, error)
 	InsertResellerAccounts(ctx context.Context, resellerID uuid.UUID, prepared []identitysvc.PreparedAccount) ([]identitysvc.ResellerAccount, error)
+	// 分销商管挂靠账号：看状态与口令、改口令、到期注销、老账号换随机口令
+	ResellerAccountInfos(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]identitysvc.ResellerAccountInfo, error)
+	SetResellerAccountPassword(ctx context.Context, resellerID, accountID uuid.UUID, password string) (string, error)
+	ResetDefaultResellerPassword(ctx context.Context, resellerID, accountID uuid.UUID) (bool, error)
+	PurgeResellerAccount(ctx context.Context, accountID uuid.UUID, reason string) error
 }
 
 // Orders 是分销单的入口；*ordersvc.Service 直接满足。
@@ -101,6 +106,10 @@ type Subscriptions interface {
 	ResellerRotate(ctx context.Context, id, owner uuid.UUID, actor subsvc.Actor) (string, error)
 	ResellerUnlinked(ctx context.Context, owner uuid.UUID, only []uuid.UUID, limit int) ([]uuid.UUID, error)
 	ResellerLinkAccount(ctx context.Context, owner, subID, accountID uuid.UUID) (bool, error)
+	ResellerAccountOf(ctx context.Context, owner, subID uuid.UUID) (uuid.UUID, bool, error)
+	ResellerFetchDetail(ctx context.Context, owner, subID uuid.UUID) ([]subsvc.ResellerFetch, int, error)
+	ResellerExpiredAccounts(ctx context.Context, before time.Time, limit int) ([]subsvc.ResellerExpiredRow, error)
+	ResellerCloseExpired(ctx context.Context, id, owner uuid.UUID) (bool, error)
 }
 
 // Idempotency 是幂等认领的完成入口；*idemsvc.Service 直接满足。
@@ -124,6 +133,7 @@ type Service struct {
 	subs     Subscriptions
 	balances Balances
 	idem     Idempotency
+	sessions Sessions
 	now      func() time.Time
 }
 

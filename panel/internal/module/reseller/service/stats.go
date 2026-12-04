@@ -24,6 +24,7 @@ type StatsTotals struct {
 	Renewed  int
 	Spent    decimal.Decimal
 	Refunded decimal.Decimal
+	Destroyed int
 }
 
 func (t *StatsTotals) add(d ordersvc.ResellerDay) {
@@ -31,6 +32,7 @@ func (t *StatsTotals) add(d ordersvc.ResellerDay) {
 	t.Renewed += d.Renewed
 	t.Spent = t.Spent.Add(d.Spent)
 	t.Refunded = t.Refunded.Add(d.Refunded)
+	t.Destroyed += d.Destroyed
 }
 
 func zeroTotals() StatsTotals { return StatsTotals{Spent: decimal.Zero, Refunded: decimal.Zero} }

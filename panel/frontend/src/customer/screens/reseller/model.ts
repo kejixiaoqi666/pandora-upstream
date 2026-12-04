@@ -78,38 +78,101 @@ export function trafficText(item: Pick<ResellerItem, 'traffic_limit' | 'traffic_
   return item.traffic_limit === null ? `已用 ${gb(item.traffic_used)} · 不限流量` : `已用 ${gb(item.traffic_used)} / ${gb(item.traffic_limit)}`
 }
 
-// ---------------------------------------------------------------------------
-// 导出：发卡网用的纯文本（一行一条链接）与自己对账的表格（朋友版原有，12-03 重写分销页时漏掉后补回）
-// ---------------------------------------------------------------------------
-
-/** 有链接的才算（已停用的、站点没配分销域名时 link 是空串） */
-export const usableLinks = (items: readonly Pick<ResellerItem, 'link'>[]): string[] => items.map((i) => i.link).filter((l) => l !== '')
-
-/** 一行一条链接，末尾带换行；没有能用的链接时是空串 */
-export function linksText(items: readonly Pick<ResellerItem, 'link'>[]): string {
-  const links = usableLinks(items)
-  return links.length ? `${links.join('\n')}\n` : ''
+/** 卡片上的剩余时间：待激活写「首次使用起算」；永久写「永久」；在用写剩几天（不到一天写不到 1 天）；过期写过期几天；停用写已停用 */
+export function remainText(item: Pick<ResellerItem, 'state' | 'period_end'>, now = Date.now()): string {
+  if (item.state === 'ended') return '已停用'
+  if (item.state === 'pending') return '首次使用起算'
+  if (!item.period_end) return '永久'
+  const ms = Date.parse(item.period_end) - now
+  if (ms <= 0) return `已过期 ${Math.max(1, Math.floor(-ms / 86400000))} 天`
+  const days = Math.floor(ms / 86400000)
+  return days < 1 ? '不到 1 天' : `剩 ${days} 天`
 }
 
-/** 自己对账的表：备注、链接、套餐、状态、到期、已用流量、总流量、开通时间（日期按 dateText 显示） */
+/** 订阅 id 的前 8 位（卡片上认一份用） */
+/** 卡片上的短 ID：取末 8 位（UUIDv7 前 8 位是时间戳，同一天开的都一样，分不出来）；详情与导出给完整 ID */
+export const shortId = (id: string) => id.slice(-8)
+
+/** 剩余时间的提醒色：过期红、3 天内到期黄 */
+export function remainTone(item: Pick<ResellerItem, 'state' | 'period_end'>, now = Date.now()): 'bad' | 'warn' | '' {
+  if (item.state === 'expired') return 'bad'
+  if (item.state !== 'live' || !item.period_end) return ''
+  const ms = Date.parse(item.period_end) - now
+  return ms <= 0 ? 'bad' : ms < 3 * 86400000 ? 'warn' : ''
+}
+
+/** 流量用掉的比例（0–1）；不限流量为 null */
+export function trafficRatio(item: Pick<ResellerItem, 'traffic_limit' | 'traffic_used'>): number | null {
+  if (item.traffic_limit === null || item.traffic_limit <= 0) return null
+  return Math.min(1, Math.max(0, item.traffic_used / item.traffic_limit))
+}
+
+/** 卡片「复制」的内容：账号、密码（客户改过就不给）、链接，一项一行 */
+export function cardText(item: Pick<ResellerItem, 'account_email' | 'account_password' | 'link'>): string {
+  const out: string[] = []
+  if (item.account_email) out.push(`账号：${item.account_email}`)
+  if (item.account_email && item.account_password) out.push(`密码：${item.account_password}`)
+  if (item.link) out.push(`订阅链接：${item.link}`)
+  return out.join('\n')
+}
+
+// ---------------------------------------------------------------------------
+// 导出：发卡网（独角鲸、异次元等）批量导入卡密用的 txt（一张卡一行，内容和分隔符自选），与带全部字段的 csv
+// ---------------------------------------------------------------------------
+
+export type TxtContent = 'account' | 'link' | 'both'
+export const TXT_CONTENTS: readonly { value: TxtContent; label: string }[] = [
+  { value: 'account', label: '账号+密码' },
+  { value: 'link', label: '链接' },
+  { value: 'both', label: '账号+密码+链接' },
+]
+export const TXT_SEPARATORS: readonly { value: string; label: string }[] = [
+  { value: '----', label: '----' },
+  { value: ' ', label: '空格' },
+  { value: '|', label: '|' },
+]
+
+/**
+ * 一张卡一行：要账号的必须有账号和密码（客户自己改过密码的拿不到，跳过），要链接的必须有链接（已停用的没有）。
+ * 返回文本（末尾带换行，没有一行时为空串）与跳过的份数。
+ */
+export function exportTxt(
+  items: readonly Pick<ResellerItem, 'account_email' | 'account_password' | 'link'>[],
+  content: TxtContent,
+  sep: string,
+): { text: string; lines: number; skipped: number } {
+  const rows: string[] = []
+  for (const i of items) {
+    const acct = i.account_email && i.account_password ? [i.account_email, i.account_password] : null
+    if (content !== 'link' && !acct) continue
+    if (content !== 'account' && !i.link) continue
+    rows.push((content === 'link' ? [i.link] : content === 'account' ? acct! : [...acct!, i.link]).join(sep))
+  }
+  return { text: rows.length ? `${rows.join('\n')}\n` : '', lines: rows.length, skipped: items.length - rows.length }
+}
+
+/** 全部字段的表：备注、订阅 id、客户账号、密码、链接、套餐、状态、到期、已用流量、总流量、开通时间、最近更新 */
 export function csvRows(items: readonly ResellerItem[], dateText: (iso: string) => string): string[][] {
   return [
-    ['备注', '链接', '客户账号', '套餐', '状态', '到期', '已用流量', '总流量', '开通时间'],
+    ['备注', '订阅ID', '客户账号', '密码', '链接', '套餐', '状态', '到期', '已用流量', '总流量', '开通时间', '最近更新'],
     ...items.map((i) => [
       i.label,
-      i.link,
+      i.id,
       i.account_email,
+      i.account_email ? (i.account_password ?? '客户已改密') : '',
+      i.link,
       i.plan_name,
       STATE_TEXT[i.state],
       i.state === 'pending' ? '客户第一次用时开始算' : i.period_end ? dateText(i.period_end) : '永久有效',
       gb(i.traffic_used),
       i.traffic_limit === null ? '不限' : gb(i.traffic_limit),
       dateText(i.created_at),
+      i.last_fetched_at ? dateText(i.last_fetched_at) : '',
     ]),
   ]
 }
 
-/** 文件名：分销-20261203-1430-链接.txt（本机时间） */
+/** 文件名：分销-20261203-1430-卡密.txt（本机时间） */
 export function exportName(now: Date, suffix: string): string {
   const p = (n: number) => String(n).padStart(2, '0')
   return `分销-${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}-${suffix}`
@@ -156,7 +219,7 @@ export function inOpenOrder<T extends { id: string }>(items: readonly T[], ids: 
   return [...items].sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0))
 }
 
-/** 链接末尾 8 位（列表上认链接用，不整条露出） */
+/** 链接末尾 8 位（重置链接时认旧链接用，不整条露出） */
 export const linkTail = (link: string) => (link.length > 8 ? `…${link.slice(-8)}` : link)
 
 /**

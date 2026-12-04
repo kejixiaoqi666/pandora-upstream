@@ -5,6 +5,8 @@ import { RESELLER_KEY, resellerApplicationSchema } from '../../queries'
 import {
   accountsSchema,
   destroyedSchema,
+  detailSchema,
+  passwordSchema,
   destroyPreviewSchema,
   openedSchema,
   planChoicesSchema,
@@ -12,7 +14,6 @@ import {
   resellerListSchema,
   rotatedSchema,
   statsSchema,
-  usageDigestSchema,
   type ResellerItem,
   type ResellerState,
 } from './schemas'
@@ -23,13 +24,32 @@ import {
 
 const LIST_KEY = ['customer', 'reseller', 'list'] as const
 
+/** 排序：新开的在前（缺省）、快到期的在前、本期用量多的在前 */
+export type ListSort = 'new' | 'expire' | 'traffic'
+/** 快捷筛选：3 天内到期、还没客户账号、疑似分享（近 7 天来源超过 5 个） */
+export type QuickFilter = '' | 'soon' | 'noacct' | 'shared'
+
 export interface ListFilter {
   state: ResellerState | ''
   q: string
+  sort: ListSort
+  quick: QuickFilter
   offset: number
 }
 
-export const PAGE_SIZE = 20
+export const PAGE_SIZE = 50
+
+/** 列表与导出共用的查询参数（Go reseller handler subscriptions：state、q、sort、expiry、account、shared） */
+export function listQuery(filter: Omit<ListFilter, 'offset'>): Record<string, string> {
+  const q: Record<string, string> = {}
+  if (filter.state) q.state = filter.state
+  if (filter.q) q.q = filter.q
+  if (filter.sort !== 'new') q.sort = filter.sort
+  if (filter.quick === 'soon') q.expiry = '3'
+  else if (filter.quick === 'noacct') q.account = 'none'
+  else if (filter.quick === 'shared') q.shared = '1'
+  return q
+}
 
 export function useResellerList(filter: ListFilter, enabled: boolean) {
   const api = useApi()
@@ -37,7 +57,7 @@ export function useResellerList(filter: ListFilter, enabled: boolean) {
     queryKey: [...LIST_KEY, filter],
     queryFn: ({ signal }) =>
       api.get('v1/me/reseller/subscriptions', resellerListSchema, {
-        query: { limit: PAGE_SIZE, offset: filter.offset, ...(filter.state ? { state: filter.state } : {}), ...(filter.q ? { q: filter.q } : {}) },
+        query: { limit: PAGE_SIZE, offset: filter.offset, ...listQuery(filter) },
         signal,
       }),
     enabled,
@@ -52,13 +72,13 @@ const EXPORT_PAGE = 500
 const EXPORT_PAGES = 20
 
 /**
- * 导出用：按筛选一页页取全（新开的在前）；给了 want 就只留这些 id，凑齐即停（刚开的一批都在最前面，通常一页就够）。
+ * 导出用：按筛选与排序一页页取全；给了 want 就只留这些 id，凑齐即停（刚开的一批都在最前面，通常一页就够）。
  */
 export async function fetchResellerItems(api: ApiClient, filter: Omit<ListFilter, 'offset'>, want?: ReadonlySet<string>): Promise<ResellerItem[]> {
   const out: ResellerItem[] = []
   for (let page = 0, seen = 0; page < EXPORT_PAGES; page++) {
     const got = await api.get('v1/me/reseller/subscriptions', resellerListSchema, {
-      query: { limit: EXPORT_PAGE, offset: page * EXPORT_PAGE, ...(filter.state ? { state: filter.state } : {}), ...(filter.q ? { q: filter.q } : {}) },
+      query: { limit: EXPORT_PAGE, offset: page * EXPORT_PAGE, ...listQuery(filter) },
     })
     seen += got.items.length
     out.push(...(want ? got.items.filter((i) => want.has(i.id)) : got.items))
@@ -76,12 +96,39 @@ export function usePlanChoices(enabled: boolean) {
   })
 }
 
-export function useUsageDigest(id: string | null) {
+const DETAIL_KEY = ['customer', 'reseller', 'detail'] as const
+
+/** 详情弹窗：用量、挂靠账号（口令、登录设备）、最近拉取 */
+export function useDetail(id: string | null) {
   const api = useApi()
   return useQuery({
-    queryKey: ['customer', 'reseller', 'usage', id],
-    queryFn: ({ signal }) => api.get(`v1/me/reseller/subscriptions/${encodeURIComponent(id!)}/usage`, usageDigestSchema, { signal }),
+    queryKey: [...DETAIL_KEY, id],
+    queryFn: ({ signal }) => api.get(`v1/me/reseller/subscriptions/${encodeURIComponent(id!)}/detail`, detailSchema, { signal }),
     enabled: id !== null,
+    staleTime: 0,
+  })
+}
+
+/** 给挂靠账号改口令：password 为空串 = 重新随机；同时踢掉它的登录。成功后刷新详情与列表（列表卡片要复制口令） */
+export function useSetAccountPassword() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, password }: { id: string; password: string }) => api.post(`v1/me/reseller/subscriptions/${encodeURIComponent(id)}/password`, passwordSchema, { body: { password } }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: DETAIL_KEY })
+      void client.invalidateQueries({ queryKey: LIST_KEY })
+    },
+  })
+}
+
+/** 把挂靠账号踢下线（不改口令） */
+export function useRevokeAccountSessions() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.post(`v1/me/reseller/subscriptions/${encodeURIComponent(id)}/sessions/revoke`, noContent),
+    onSettled: () => void client.invalidateQueries({ queryKey: DETAIL_KEY }),
   })
 }
 

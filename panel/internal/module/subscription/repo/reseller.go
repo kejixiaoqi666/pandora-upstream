@@ -25,9 +25,17 @@ type ResellerFilter struct {
 	Q                  string
 	TokenHash          []byte
 	State              string
-	Limit              int
-	Offset             int
+	// NoAccount 只要还没挂靠客户账号的；Shared 只要近 7 天成功拉取来源超过 ResellerSharedSources 个的（疑似分享）
+	NoAccount bool
+	Shared    bool
+	// Sort 排序：空或 "new" 新开的在前；"expire" 快到期的在前（待激活、永久排最后）；"traffic" 本期用量多的在前
+	Sort   string
+	Limit  int
+	Offset int
 }
+
+// ResellerSharedSources 是「疑似分享」的门槛：近 7 天不同来源数超过它。与详情里的近 7 天来源同一口径（成功、非运维拉取、按 ip_hash 去重）。
+const ResellerSharedSources = 5
 
 // ResellerRow 是分销中心列表的一行：订阅、当前有效凭据（密文）、本期流量窗口里最紧的一行。
 type ResellerRow struct {
@@ -45,8 +53,9 @@ type ResellerRow struct {
 	TrafficLimit      *int64     `gorm:"column:traffic_limit"`
 	TrafficBonus      *int64     `gorm:"column:traffic_bonus"`
 	TrafficUsed       *int64     `gorm:"column:traffic_used"`
-	// AccountEmail 是挂靠账号的邮箱（00213）；还没建账号为 nil
-	AccountEmail *string `gorm:"column:account_email"`
+	// AccountUserID、AccountEmail 是挂靠账号（00213）；还没建账号为 nil
+	AccountUserID *uuid.UUID `gorm:"column:account_user_id"`
+	AccountEmail  *string    `gorm:"column:account_email"`
 	Total        int     `gorm:"column:total"`
 }
 
@@ -85,11 +94,8 @@ func (r *Repo) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f Res
 		args = append(args, f.Plan)
 	}
 	switch f.Expiry {
-	case "7", "30":
-		days := 7
-		if f.Expiry == "30" {
-			days = 30
-		}
+	case "3", "7", "30":
+		days := map[string]int{"3": 3, "7": 7, "30": 30}[f.Expiry]
 		cond += " AND NOT s.permanent AND NOT s.activation_pending AND s.renewal_closed_at IS NULL AND s.status='active' AND s.current_period_end>? AND s.current_period_end<=?"
 		args = append(args, now, now.AddDate(0, 0, days))
 	case "permanent":
@@ -112,16 +118,37 @@ func (r *Repo) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f Res
 		}
 		cond += ` AND (` + match + `)`
 	}
+	if f.NoAccount {
+		cond += " AND s.account_user_id IS NULL"
+	}
+	if f.Shared {
+		cond += ` AND (SELECT count(DISTINCT f.ip_hash) FROM subscription_credentials c
+		  JOIN subscription_fetch_log f ON f.credential_id = c.id AND f.result = 'ok' AND f.fetched_at > ? AND NOT f.ops
+		 WHERE c.subscription_id = s.id) > ?`
+		args = append(args, now.AddDate(0, 0, -7), ResellerSharedSources)
+	}
 	wNow, wGrace := trafficQuotaWindow(now)
+	order := "s.created_at DESC, s.id DESC"
+	switch f.Sort {
+	case "expire":
+		order = "(s.permanent OR s.activation_pending OR s.renewal_closed_at IS NOT NULL), s.current_period_end ASC, s.id DESC"
+	case "traffic":
+		// 本期窗口里用量最大的那一行；排序表达式只在行号里出现一次（在 WHERE 之前），参数放最前
+		order = `(SELECT max(qb.consumed) FROM quota_balances qb WHERE qb.subscription_id = s.id AND ` + trafficQuotaWindowCond + `) DESC NULLS LAST, s.created_at DESC, s.id DESC`
+	}
+	if f.Sort == "traffic" {
+		args = append([]any{wNow, wGrace}, args...)
+	}
 	args = append(args, f.Limit, f.Offset, wNow, wGrace)
 	var out []ResellerRow
 	err := r.d.Conn(ctx).Raw(`
 		WITH page AS (
 		  SELECT s.id, s.label, s.plan_id, s.status, s.current_period_end AS period_end, s.permanent, s.renewal_closed_at,
-		         s.activation_pending, s.created_at, s.account_user_id, count(*) OVER () AS total
+		         s.activation_pending, s.created_at, s.account_user_id, count(*) OVER () AS total,
+		         row_number() OVER (ORDER BY `+order+`) AS ord
 		    FROM subscriptions s
 		   WHERE s.user_id = ? AND s.reseller`+cond+`
-		   ORDER BY s.created_at DESC, s.id DESC
+		   ORDER BY ord
 		   LIMIT ? OFFSET ?)
 		SELECT p.*, au.email AS account_email, sc.token_encrypted, sc.last_fetched_at,
 		       q.limit_value AS traffic_limit, q.bonus_value AS traffic_bonus, q.consumed AS traffic_used
@@ -135,7 +162,7 @@ func (r *Repo) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f Res
 			 ORDER BY (qb.limit_value IS NULL), (qb.limit_value + qb.bonus_value - qb.consumed), qb.period_end DESC NULLS LAST
 			 LIMIT 1
 		  ) q ON true
-		 ORDER BY p.created_at DESC, p.id DESC`, args...).Scan(&out).Error
+		 ORDER BY p.ord`, args...).Scan(&out).Error
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -246,4 +273,83 @@ func (r *Repo) LinkResellerAccount(ctx context.Context, owner, subID, accountID 
 		return false, mapErr(res.Error)
 	}
 	return res.RowsAffected == 1, nil
+}
+
+// LinkedOf 找挂靠账号 accountID 挂着的那一份分销订阅：订阅 id 与属主（分销商）；没有回 ok=false。
+func (r *Repo) LinkedOf(ctx context.Context, accountID uuid.UUID) (id, owner uuid.UUID, ok bool, err error) {
+	var row struct {
+		ID     uuid.UUID `gorm:"column:id"`
+		UserID uuid.UUID `gorm:"column:user_id"`
+	}
+	if err := r.d.Conn(ctx).Raw(`SELECT id, user_id FROM subscriptions WHERE account_user_id = ? AND reseller`, accountID).Scan(&row).Error; err != nil {
+		return uuid.Nil, uuid.Nil, false, mapErr(err)
+	}
+	return row.ID, row.UserID, row.ID != uuid.Nil, nil
+}
+
+// ResellerAccountOf 取 owner 名下一份分销订阅挂着的账号；不是他的、没挂回 ok=false。
+func (r *Repo) ResellerAccountOf(ctx context.Context, owner, subID uuid.UUID) (uuid.UUID, bool, error) {
+	var id *uuid.UUID
+	if err := r.d.Conn(ctx).Raw(`SELECT account_user_id FROM subscriptions WHERE id = ? AND user_id = ? AND reseller`, subID, owner).Scan(&id).Error; err != nil {
+		return uuid.Nil, false, mapErr(err)
+	}
+	if id == nil {
+		return uuid.Nil, false, nil
+	}
+	return *id, true, nil
+}
+
+// ResellerExpiredRow 是到期满宽限期、挂靠账号还没注销的一份分销订阅。
+type ResellerExpiredRow struct {
+	ID              uuid.UUID  `gorm:"column:id"`
+	Owner           uuid.UUID  `gorm:"column:user_id"`
+	AccountUserID   uuid.UUID  `gorm:"column:account_user_id"`
+	AccountEmail    string     `gorm:"column:account_email"`
+	PeriodEnd       time.Time  `gorm:"column:period_end"`
+	RenewalClosedAt *time.Time `gorm:"column:renewal_closed_at"`
+}
+
+// ResellerExpiredAccounts 取到期早于 before、挂靠账号还没注销的分销订阅（永久的、待激活的不算；销毁过的按销毁时截到的期末算），先到期的在前，最多 limit 份。
+func (r *Repo) ResellerExpiredAccounts(ctx context.Context, before time.Time, limit int) ([]ResellerExpiredRow, error) {
+	out := []ResellerExpiredRow{}
+	err := r.d.Conn(ctx).Raw(`
+		SELECT s.id, s.user_id, s.account_user_id, u.email AS account_email, s.current_period_end AS period_end, s.renewal_closed_at
+		  FROM subscriptions s
+		  JOIN users u ON u.id = s.account_user_id AND u.status <> 'deleted'
+		 WHERE s.reseller AND NOT s.permanent AND NOT s.activation_pending AND s.current_period_end < ?
+		 ORDER BY s.current_period_end, s.id
+		 LIMIT ?`, before, limit).Scan(&out).Error
+	return out, mapErr(err)
+}
+
+// ResellerFetchRow 是一份分销订阅的一次拉取（IP、UA 是密文）。
+type ResellerFetchRow struct {
+	FetchedAt time.Time `gorm:"column:fetched_at"`
+	IPEnc     []byte    `gorm:"column:ip_enc"`
+	UAEnc     []byte    `gorm:"column:ua_enc"`
+	UAFamily  string    `gorm:"column:ua_family"`
+	Result    string    `gorm:"column:result"`
+}
+
+// ResellerFetches 取 owner 名下一份分销订阅最近 limit 次拉取（不含我们自己的运维拉取），外加 since 以来成功拉取的不同来源数。
+// 拉取日志没有按订阅的索引：经这份订阅的各条凭据走 subscription_fetch_log_cred_idx。
+func (r *Repo) ResellerFetches(ctx context.Context, owner, subID uuid.UUID, limit int, since time.Time) ([]ResellerFetchRow, int, error) {
+	out := []ResellerFetchRow{}
+	err := r.d.Conn(ctx).Raw(`
+		SELECT f.fetched_at, f.ip_enc, f.ua_enc, f.ua_family, f.result
+		  FROM subscription_credentials c
+		  JOIN subscriptions s ON s.id = c.subscription_id AND s.user_id = ? AND s.reseller
+		  JOIN subscription_fetch_log f ON f.credential_id = c.id AND NOT f.ops
+		 WHERE c.subscription_id = ?
+		 ORDER BY f.fetched_at DESC, f.id DESC LIMIT ?`, owner, subID, limit).Scan(&out).Error
+	if err != nil {
+		return nil, 0, mapErr(err)
+	}
+	var n int
+	err = r.d.Conn(ctx).Raw(`
+		SELECT count(DISTINCT f.ip_hash)::int
+		  FROM subscription_credentials c
+		  JOIN subscription_fetch_log f ON f.credential_id = c.id AND f.result = 'ok' AND f.fetched_at > ? AND NOT f.ops
+		 WHERE c.subscription_id = ?`, since, subID).Scan(&n).Error
+	return out, n, mapErr(err)
 }

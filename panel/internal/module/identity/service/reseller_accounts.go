@@ -1,15 +1,19 @@
 package service
 
 // 分销挂靠账号：分销中心给每份分销订阅建一个普通用户账号，邮箱 = 分销商邮箱本地部分-六位编号@同域名
-// （编号按分销商各自递增，已被占用的跳过），口令 = 邮箱本身（用户 12-04 定），邀请人 = 分销商（referrals，channel=reseller）。
-// 分两步：Prepare 在事务外定邮箱、算口令哈希（Argon2 不占数据库连接）；Insert 在调用方的事务里建账号与邀请关系。
+// （编号按分销商各自递增，已被占用的跳过），口令随机生成（用户 12-04 第二轮定，之前是口令 = 邮箱），邀请人 = 分销商（referrals，channel=reseller）。
+// 口令明文加密存一份（reseller_account_passwords，00214）给分销商查看、导出；客户自己改密后那一行被删，分销中心显示「客户已改密」。
+// 分两步：Prepare 在事务外定邮箱、生成口令、算哈希（Argon2 不占数据库连接）；Insert 在调用方的事务里建账号与邀请关系。
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -30,10 +34,67 @@ const resellerAccountDigits = 6
 // ErrResellerAccountTaken 是准备好的邮箱在写入时已被别人注册（并发）：调用方重新 Prepare 再来一次。
 var ErrResellerAccountTaken = errs.Newf(errs.Conflict, "挂靠账号邮箱被占用，请重试")
 
-// PreparedAccount 是一个待建的挂靠账号：邮箱与口令哈希（口令 = 邮箱）。
+// PreparedAccount 是一个待建的挂靠账号：邮箱、随机口令与它的哈希（口令密文要绑账号 id，建号时再封）。
 type PreparedAccount struct {
-	Email string
-	phc   string
+	Email    string
+	phc      string
+	password string
+}
+
+// resellerPasswordAlphabet 是随机口令的字符：去掉容易看错的 0/o/1/l/i，方便客户手抄。
+const resellerPasswordAlphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+
+// resellerPasswordLen 是随机口令长度（31 个字符 × 12 位 ≈ 59 比特）。
+const resellerPasswordLen = 12
+
+// RandomResellerPassword 生成一个随机口令：小写字母与数字，保证两类都有（过得了口令策略）。
+func RandomResellerPassword() (string, error) {
+	for {
+		b := make([]byte, resellerPasswordLen)
+		max := big.NewInt(int64(len(resellerPasswordAlphabet)))
+		for i := range b {
+			n, err := rand.Int(rand.Reader, max)
+			if err != nil {
+				return "", err
+			}
+			b[i] = resellerPasswordAlphabet[n.Int64()]
+		}
+		if validatePassword(string(b), false) == nil {
+			return string(b), nil
+		}
+	}
+}
+
+// resellerPasswordAAD 是挂靠账号口令密文的附加数据：绑死账号，密文挪到别的账号上解不开。
+func resellerPasswordAAD(userID uuid.UUID) []byte {
+	return []byte("reseller-account-password:" + userID.String())
+}
+
+// sealResellerPassword 加密挂靠账号的口令。
+func (s *Service) sealResellerPassword(userID uuid.UUID, password string) ([]byte, error) {
+	sealer, err := s.keys.Sealer()
+	if err != nil {
+		return nil, errs.Wrap(errs.Internal, err)
+	}
+	enc, err := sealer.Seal([]byte(password), resellerPasswordAAD(userID))
+	if err != nil {
+		return nil, errs.Wrap(errs.Internal, err)
+	}
+	return enc, nil
+}
+
+// hashResellerPassword 在哈希闸门里算口令哈希。
+func (s *Service) hashResellerPassword(ctx context.Context, password string) (string, error) {
+	release, err := s.hasher.acquire(ctx, authn.AudiencePublic)
+	if err != nil {
+		return "", err
+	}
+	phc, err := hashPHC(password)
+	release()
+	if err != nil {
+		return "", errs.Wrap(errs.Internal, err)
+	}
+	return phc, nil
 }
 
 // ResellerAccount 是建好的挂靠账号。
@@ -97,22 +158,21 @@ func (s *Service) PrepareResellerAccounts(ctx context.Context, resellerID uuid.U
 		if !ValidEmail(email) || reservedEmail(email) {
 			return nil, errEmailInvalid()
 		}
-		release, err := s.hasher.acquire(ctx, authn.AudiencePublic)
-		if err != nil {
-			return nil, err
-		}
-		phc, err := hashPHC(email)
-		release()
+		password, err := RandomResellerPassword()
 		if err != nil {
 			return nil, errs.Wrap(errs.Internal, err)
 		}
-		out = append(out, PreparedAccount{Email: email, phc: phc})
+		phc, err := s.hashResellerPassword(ctx, password)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, PreparedAccount{Email: email, phc: phc, password: password})
 	}
 	return out, nil
 }
 
 // InsertResellerAccounts 在 ctx 的事务里（没有就自己开）建准备好的挂靠账号：普通 active 账号、邮箱视为已验证、
-// 口令 = 邮箱、邀请人 = 分销商，各写一条审计（via=reseller）。任一邮箱已被注册回 ErrResellerAccountTaken（整批回滚）。
+// 随机口令（密文另存一份给分销商看）、邀请人 = 分销商，各写一条审计（via=reseller）。任一邮箱已被注册回 ErrResellerAccountTaken（整批回滚）。
 func (s *Service) InsertResellerAccounts(ctx context.Context, resellerID uuid.UUID, prepared []PreparedAccount) ([]ResellerAccount, error) {
 	out := make([]ResellerAccount, 0, len(prepared))
 	channel := ResellerAccountChannel
@@ -133,6 +193,13 @@ func (s *Service) InsertResellerAccounts(ctx context.Context, resellerID uuid.UU
 				return err
 			}
 			if err := s.repo.UpsertPassword(ctx, u.ID, p.phc); err != nil {
+				return err
+			}
+			enc, err := s.sealResellerPassword(u.ID, p.password)
+			if err != nil {
+				return err
+			}
+			if err := s.repo.SetResellerPassword(ctx, u.ID, enc); err != nil {
 				return err
 			}
 			if err := s.repo.InsertReferral(ctx, &model.Referral{
@@ -156,4 +223,166 @@ func (s *Service) InsertResellerAccounts(ctx context.Context, resellerID uuid.UU
 		return nil, err
 	}
 	return out, nil
+}
+
+// ActionPasswordSetByReseller 是分销商在分销中心给挂靠账号改口令（自设或重新随机）。
+const ActionPasswordSetByReseller = "user.password_set_by_reseller"
+
+type systemActorKey struct{}
+
+// systemActorCtx 让 ctx 以「系统」身份调用注销、彻底删除（定时任务用：没有登录主体，审计记 system）。
+func systemActorCtx(ctx context.Context) context.Context {
+	ctx = authn.With(ctx, authn.Principal{})
+	return context.WithValue(ctx, systemActorKey{}, true)
+}
+
+// actingUser 是发起操作的用户 id；系统身份（systemActorCtx）回 uuid.Nil，没登录回 401。
+func (s *Service) actingUser(ctx context.Context) (uuid.UUID, error) {
+	if sys, _ := ctx.Value(systemActorKey{}).(bool); sys {
+		return uuid.Nil, nil
+	}
+	p, err := principal(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return p.UserID, nil
+}
+
+// ResellerAccountInfo 是分销中心看到的一个挂靠账号。
+type ResellerAccountInfo struct {
+	Status      string
+	LastLoginAt *time.Time
+	// Password 是分销商能看到的口令；客户自己改过密、或账号已注销时为空串
+	Password string
+}
+
+// ResellerAccountInfos 批量取挂靠账号的状态、最近登录与分销商能看到的口令（调用方先确认这些账号挂在他名下）。
+func (s *Service) ResellerAccountInfos(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ResellerAccountInfo, error) {
+	out := make(map[uuid.UUID]ResellerAccountInfo, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	users, err := s.repo.UsersByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	encs, err := s.repo.ResellerPasswords(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	sealer, err := s.keys.Sealer()
+	if err != nil {
+		return nil, errs.Wrap(errs.Internal, err)
+	}
+	for _, u := range users {
+		info := ResellerAccountInfo{Status: u.Status, LastLoginAt: u.LastLoginAt}
+		if enc, ok := encs[u.ID]; ok && u.Status != StatusDeleted {
+			if plain, err := sealer.Open(enc, resellerPasswordAAD(u.ID)); err == nil {
+				info.Password = string(plain)
+			}
+		}
+		out[u.ID] = info
+	}
+	return out, nil
+}
+
+// SetResellerAccountPassword 是分销中心给挂靠账号改口令：password 为空就重新随机生成；自设的按口令策略校验。
+// 换哈希、存一份密文给分销商看、踢掉这个账号的全部登录，写审计。调用方（reseller）先核对账号挂在他名下的分销订阅上。返回新口令。
+func (s *Service) SetResellerAccountPassword(ctx context.Context, resellerID, accountID uuid.UUID, password string) (string, error) {
+	if password == "" {
+		var err error
+		if password, err = RandomResellerPassword(); err != nil {
+			return "", errs.Wrap(errs.Internal, err)
+		}
+	}
+	if err := validatePassword(password, false); err != nil {
+		return "", err
+	}
+	phc, err := s.hashResellerPassword(ctx, password)
+	if err != nil {
+		return "", err
+	}
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		u, ok, err := s.repo.LockUser(ctx, accountID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errs.New(errs.NotFound)
+		}
+		if u.Status == StatusDeleted {
+			return errAccountDeleted()
+		}
+		staff, err := s.isStaff(ctx, accountID)
+		if err != nil {
+			return err
+		}
+		if staff {
+			return errs.New(errs.Forbidden)
+		}
+		// 先写口令（会顺手删掉旧密文），再存新密文
+		if err := s.repo.UpsertPassword(ctx, accountID, phc); err != nil {
+			return err
+		}
+		enc, err := s.sealResellerPassword(accountID, password)
+		if err != nil {
+			return err
+		}
+		if err := s.repo.SetResellerPassword(ctx, accountID, enc); err != nil {
+			return err
+		}
+		revoker, err := s.needRevoker()
+		if err != nil {
+			return err
+		}
+		if err := revoker.RevokeUser(ctx, accountID, ""); err != nil {
+			return err
+		}
+		return s.writeAudit(ctx, auditsvc.Event{
+			Action:       ActionPasswordSetByReseller,
+			ResourceType: ResourceUser,
+			ResourceID:   &accountID,
+			Data:         map[string]any{"reseller_id": resellerID.String(), "sessions_revoked": true},
+		})
+	})
+	if err != nil {
+		return "", err
+	}
+	return password, nil
+}
+
+// ResetDefaultResellerPassword 给 12-04 之前建的挂靠账号换随机口令：那批口令 = 邮箱，只有口令仍是邮箱、分销中心还没存口令的才换；
+// 客户自己改过的、已注销的不动（回 false）。后台命令 reseller reset-passwords 用。
+func (s *Service) ResetDefaultResellerPassword(ctx context.Context, resellerID, accountID uuid.UUID) (bool, error) {
+	encs, err := s.repo.ResellerPasswords(ctx, []uuid.UUID{accountID})
+	if err != nil {
+		return false, err
+	}
+	if _, ok := encs[accountID]; ok {
+		return false, nil
+	}
+	c, ok, err := s.repo.CredentialByID(ctx, accountID)
+	if err != nil || !ok || c.Status == StatusDeleted || c.PHC == nil {
+		return false, err
+	}
+	release, err := s.hasher.acquire(ctx, authn.AudiencePublic)
+	if err != nil {
+		return false, err
+	}
+	same, _, err := verifyPHC(c.Email, *c.PHC)
+	release()
+	if err != nil || !same {
+		return false, nil
+	}
+	if _, err := s.SetResellerAccountPassword(ctx, resellerID, accountID, ""); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// PurgeResellerAccount 以系统身份彻底删除一个挂靠账号（分销订阅到期满 30 天自动注销用），与后台「彻底删除」同一条路：
+// 注销、匿名化、清掉名下非账务数据，订单与账本保留。账号名下还有他自己的生效订阅或余额时照常拒绝（不替他作废）。
+func (s *Service) PurgeResellerAccount(ctx context.Context, accountID uuid.UUID, reason string) error {
+	_, err := s.PurgeUser(systemActorCtx(ctx), accountID, reason)
+	return err
 }

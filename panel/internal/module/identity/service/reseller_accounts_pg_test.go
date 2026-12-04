@@ -4,6 +4,10 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
 func TestResellerAccountNumber(t *testing.T) {
@@ -47,9 +51,15 @@ func TestResellerAccountsNumberingAndReferral(t *testing.T) {
 		t.Fatalf("编号: %+v", prepared)
 	}
 	for _, p := range prepared {
-		if ok, _, err := verifyPHC(p.Email, p.phc); err != nil || !ok {
-			t.Fatalf("口令应等于邮箱: %v %v", ok, err)
+		if len(p.password) != resellerPasswordLen || p.password == p.Email {
+			t.Fatalf("口令应是 %d 位随机串: %q", resellerPasswordLen, p.password)
 		}
+		if ok, _, err := verifyPHC(p.password, p.phc); err != nil || !ok {
+			t.Fatalf("哈希应对得上随机口令: %v %v", ok, err)
+		}
+	}
+	if prepared[0].password == prepared[1].password {
+		t.Fatal("两个账号口令不该一样")
 	}
 	accounts, err := e.svc.InsertResellerAccounts(ctx, reseller.ID, prepared)
 	if err != nil || len(accounts) != 2 {
@@ -73,5 +83,84 @@ func TestResellerAccountsNumberingAndReferral(t *testing.T) {
 	// 同一批再写一次：邮箱已占用，整批回 ErrResellerAccountTaken
 	if _, err := e.svc.InsertResellerAccounts(ctx, reseller.ID, prepared); !errors.Is(err, ErrResellerAccountTaken) {
 		t.Fatalf("重复写应回占用，got %v", err)
+	}
+}
+
+func TestResellerAccountPasswords(t *testing.T) {
+	e, ctx := newEnv(t)
+	reseller := e.mkUser(t, ctx, uniqEmail(t, "rs"), "Passw0rd!long")
+	prepared, err := e.svc.PrepareResellerAccounts(ctx, reseller.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := e.svc.InsertResellerAccounts(ctx, reseller.ID, prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc := accounts[0].ID
+	info := func() ResellerAccountInfo {
+		t.Helper()
+		m, err := e.svc.ResellerAccountInfos(ctx, []uuid.UUID{acc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m[acc]
+	}
+	if got := info(); got.Password != prepared[0].password || got.Status != StatusActive {
+		t.Fatalf("分销商应能看到建号时的口令: %+v", got)
+	}
+
+	// 分销商自设口令：校验口令策略、换哈希、踢登录
+	if _, err := e.svc.SetResellerAccountPassword(ctx, reseller.ID, acc, "short"); codeOf(err) != errs.ValidationFailed {
+		t.Fatalf("太短的口令应拒: %v", err)
+	}
+	calls := len(e.revoker.calls)
+	pw, err := e.svc.SetResellerAccountPassword(ctx, reseller.ID, acc, "Shop-Custom-2026")
+	if err != nil || pw != "Shop-Custom-2026" || info().Password != pw {
+		t.Fatalf("自设口令: %q %v %+v", pw, err, info())
+	}
+	if len(e.revoker.calls) != calls+1 {
+		t.Fatal("改口令应踢掉登录")
+	}
+	// 重新随机
+	pw, err = e.svc.SetResellerAccountPassword(ctx, reseller.ID, acc, "")
+	if err != nil || len(pw) != resellerPasswordLen || info().Password != pw {
+		t.Fatalf("随机口令: %q %v", pw, err)
+	}
+	// 老规则（口令 = 邮箱）以外的口令不被 reset-passwords 碰
+	if ok, err := e.svc.ResetDefaultResellerPassword(ctx, reseller.ID, acc); err != nil || ok {
+		t.Fatalf("已存口令的不该再换: %v %v", ok, err)
+	}
+
+	// 客户自己改密（任何写 user_passwords 的路径）后分销商不再握有口令
+	phc, err := hashPHC("Customer-Own-2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.repo.UpsertPassword(ctx, acc, phc); err != nil {
+		t.Fatal(err)
+	}
+	if got := info(); got.Password != "" {
+		t.Fatalf("客户改密后应显示已改密: %+v", got)
+	}
+	if ok, err := e.svc.ResetDefaultResellerPassword(ctx, reseller.ID, acc); err != nil || ok {
+		t.Fatalf("客户改过的不该被换: %v %v", ok, err)
+	}
+
+	// 老账号：口令还是邮箱 → 换成随机
+	old := e.mkUser(t, ctx, uniqEmail(t, "old"), "Passw0rd!long")
+	oldPHC, err := hashPHC(old.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.repo.UpsertPassword(ctx, old.ID, oldPHC); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := e.svc.ResetDefaultResellerPassword(ctx, reseller.ID, old.ID); err != nil || !ok {
+		t.Fatalf("口令 = 邮箱的老账号应换: %v %v", ok, err)
+	}
+	m, err := e.svc.ResellerAccountInfos(ctx, []uuid.UUID{old.ID})
+	if err != nil || len(m[old.ID].Password) != resellerPasswordLen {
+		t.Fatalf("换完应存随机口令: %+v %v", m, err)
 	}
 }
