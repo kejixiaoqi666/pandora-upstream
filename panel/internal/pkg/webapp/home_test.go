@@ -67,14 +67,17 @@ func TestRenderHomeStructure(t *testing.T) {
 	assertNoActiveContent(t, out)
 	for _, want := range []string{
 		`id="ph-home"`,
-		`<h1 id="ph-title" class="ph-title">虚构的测试站</h1>`,
-		`<p class="ph-intro">第一段</p>`,
-		`<p class="ph-intro">第二段</p>`,
+		`<h1 id="ph-title" class="ph-title ph-in">虚构的测试站</h1>`,
+		`<p class="ph-intro ph-in">第一段</p>`,
+		`<p class="ph-intro ph-in">第二段</p>`,
 		`href="#/login"`,
 		`href="#/register"`,
 		`aria-label="购买入门版"`,
+		`<details class="ph-qa" open>`,
 		`<details class="ph-qa">`,
-		`ph-plan-rec`,
+		`ph-card ph-rec`,
+		`<span class="ph-cur">¥</span><span class="ph-amt">12.00</span><span class="ph-per">/ 月</span>`,
+		`每期 100G</li>`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
@@ -87,15 +90,15 @@ func TestRenderHomeStructure(t *testing.T) {
 	noPlans := sampleHome()
 	noPlans.Plans = nil
 	outNoPlans := renderHome(sanitizeHome(noPlans))
-	if strings.Contains(outNoPlans, "ph-plans") {
-		t.Fatal("empty plans must omit ph-plans section")
+	if strings.Contains(outNoPlans, "ph-plans") || strings.Contains(outNoPlans, "看全部套餐") {
+		t.Fatal("empty plans must omit ph-plans section and its nav link")
 	}
 
 	noFAQ := sampleHome()
 	noFAQ.FAQ = nil
 	outNoFAQ := renderHome(sanitizeHome(noFAQ))
 	if strings.Contains(outNoFAQ, "ph-faq") {
-		t.Fatal("empty FAQ must omit ph-faq section")
+		t.Fatal("empty FAQ must omit ph-faq section and its nav link")
 	}
 }
 
@@ -113,7 +116,7 @@ func TestRenderHomeSignup(t *testing.T) {
 				h.Signup = SignupOpen
 				return h
 			}(),
-			contains: []string{`href="#/register"`, `aria-label="购买入门版"`},
+			contains: []string{`href="#/register"`, "注册，选个套餐", "我有账号，登录", `aria-label="购买入门版"`},
 			omits:    []string{"ph-cta-note", "登录后购买"},
 		},
 		{
@@ -134,8 +137,8 @@ func TestRenderHomeSignup(t *testing.T) {
 				Plans:    sampleHome().Plans,
 				FAQ:      sampleHome().FAQ,
 			},
-			contains: []string{"注册已关闭，已有账号请直接登录", `aria-label="登录后购买入门版"`, `href="#/login"`},
-			omits:    []string{"#/register", ">注册<"},
+			contains: []string{"注册已关闭，已有账号请直接登录", `aria-label="登录后购买入门版"`, `href="#/login"`, "登录 → 选套餐 → 添加到 App。"},
+			omits:    []string{"#/register", ">注册<", "注册，选个套餐", "注册 <span"},
 		},
 	}
 	for _, tc := range cases {

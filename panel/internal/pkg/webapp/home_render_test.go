@@ -5,13 +5,13 @@ import (
 	"testing"
 )
 
-// 首页改版（2026-11-09）的几处约定：标题、套餐折叠、覆盖地区与下载 App 的清洗。
+// 首页（展示稿定稿版）的几处约定：标题、套餐折叠与价签、覆盖地区的排序与长度条档位、下载 App 的页签与清洗、空节不出。
 
 func TestRenderHomeTitleFallsBackToSiteName(t *testing.T) {
 	h := sampleHome()
 	h.Tagline = ""
 	out := renderHome(sanitizeHome(h))
-	if !strings.Contains(out, `<h1 id="ph-title" class="ph-title">夜海加速</h1>`) {
+	if !strings.Contains(out, `<h1 id="ph-title" class="ph-title ph-in">夜海加速</h1>`) {
 		t.Fatalf("没有标语时标题应是站点名:\n%s", out)
 	}
 }
@@ -41,6 +41,10 @@ func TestRenderHomeFoldsPlansAfterThree(t *testing.T) {
 	if strings.Index(out, `aria-label="购买丁"`) > strings.Index(out, `aria-label="购买甲"`) {
 		t.Fatal("推荐套餐应排在最前")
 	}
+	// 首屏装饰卡用排在最前的那张套餐
+	if !strings.Contains(out, `<p class="ph-sc-name">丁</p>`) {
+		t.Fatalf("首屏装饰卡应是推荐套餐:\n%s", out)
+	}
 
 	h.Plans = h.Plans[:3]
 	if out := renderHome(sanitizeHome(h)); strings.Contains(out, "ph-more") {
@@ -48,30 +52,54 @@ func TestRenderHomeFoldsPlansAfterThree(t *testing.T) {
 	}
 }
 
+func TestHomePlanViewSplitsPrice(t *testing.T) {
+	cases := []struct{ price, cur, amt, per string }{
+		{"¥12.00 / 月", "¥", "12.00", "/ 月"},
+		{"¥1,088.00", "¥", "1,088.00", ""},
+		{"免费", "", "免费", ""},
+	}
+	for _, c := range cases {
+		v := homePlanViewOf(HomePlan{Price: c.price, Usage: "每期 100G · 3 台设备 · "})
+		if v.Cur != c.cur || v.Amt != c.amt || v.Per != c.per {
+			t.Fatalf("%q 拆成 %q %q %q", c.price, v.Cur, v.Amt, v.Per)
+		}
+		if len(v.Facts) != 2 || v.Facts[0] != "每期 100G" || v.Facts[1] != "3 台设备" {
+			t.Fatalf("用量拆分不对: %q", v.Facts)
+		}
+	}
+}
+
 func TestRenderHomeRegionsAndApps(t *testing.T) {
 	h := sampleHome()
 	h.Regions = []HomeRegion{
-		{Code: "hk", Name: "中国香港", Nodes: 3},
-		{Code: "JP", Name: "日本", Nodes: 2},
+		{Code: "jp", Name: "日本", Nodes: 7},
+		{Code: "HK", Name: "中国香港", Nodes: 9},
 		{Code: "X1", Name: "坏代码", Nodes: 1},
 		{Code: "US", Name: "", Nodes: 1},
 		{Code: "SG", Name: "新加坡", Nodes: 0},
+		{Code: "DE", Name: "德国", Nodes: 1},
 	}
 	h.Apps = []HomeApp{
 		{Platform: "安卓", Name: "Clash Meta", URL: "https://example.invalid/a"},
 		{Platform: "安卓", Name: "坏的", URL: "javascript:alert(1)"},
 		{Platform: "安卓", Name: "明文", URL: "http://example.invalid/b"},
 		{Platform: "Windows", Name: "Clash Verge", URL: "https://example.invalid/c"},
+		{Platform: "安卓", Name: "备选", URL: "https://example.invalid/d"},
+		{Platform: "iPhone / iPad", Name: "Shadowrocket", URL: "https://example.invalid/e"},
 	}
 	san := sanitizeHome(h)
-	if len(san.Regions) != 2 || san.Regions[0].Code != "HK" || len(san.Apps) != 2 {
+	if len(san.Regions) != 3 || san.Regions[0].Code != "JP" || len(san.Apps) != 4 {
 		t.Fatalf("清洗结果不对: %+v %+v", san.Regions, san.Apps)
 	}
 	out := renderHome(san)
 	assertNoActiveContent(t, out)
 	for _, want := range []string{
-		"覆盖 2 个地区", `<span class="ph-cc">HK</span>`, "3 个节点", "2 个地区 5 个节点", "已连接 · 中国香港",
-		`href="https://example.invalid/a"`, `rel="noopener noreferrer"`, `<h3 class="ph-h3">安卓</h3>`, `<h3 class="ph-h3">Windows</h3>`,
+		`<a href="#ph-regions">覆盖地区</a>`, `<a href="#ph-apps">下载 App</a>`,
+		"<strong>17</strong> 个节点在线 · 覆盖 3 个地区", "已连上 · 中国香港", "正在添加到 Clash Meta",
+		`<span class="ph-cc">HK</span>`, "9 个节点",
+		`href="https://example.invalid/a"`, `rel="noopener noreferrer"`,
+		`<div class="ph-seg ph-n-3">`, `data-os="ios" checked`, `data-os="android"`, `data-os="win"`,
+		"去下载 Shadowrocket", "也可以用：", `href="https://example.invalid/d"`, "回到 Clash Meta，打开开关就能用",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
@@ -80,10 +108,63 @@ func TestRenderHomeRegionsAndApps(t *testing.T) {
 	if strings.Contains(out, "javascript:") || strings.Contains(out, "http://example") {
 		t.Fatal("不合规的下载地址不应出现")
 	}
+	// 地区按节点数从多到少；页签按 iPhone、Android、Windows 的固定顺序
+	if !inOrder(out, `<span class="ph-cc">HK</span>`, `<span class="ph-cc">JP</span>`, `<span class="ph-cc">DE</span>`) {
+		t.Fatal("地区应按节点数从多到少排")
+	}
+	if !inOrder(out, `>iPhone</label>`, `>Android</label>`, `>Windows</label>`) {
+		t.Fatalf("设备页签顺序不对:\n%s", out)
+	}
+	// 长度条：9 → 满格，7/9 → 0.78 向上取整到 8 档，1/9 → 至少 1 档
+	if !inOrder(out, `<i class="ph-w-10">`, `<i class="ph-w-8">`, `<i class="ph-w-2">`) {
+		t.Fatalf("长度条档位不对:\n%s", out)
+	}
 
 	h.Regions, h.Apps = nil, nil
 	out = renderHome(sanitizeHome(h))
-	if strings.Contains(out, "ph-regions") || strings.Contains(out, "ph-apps") || strings.Contains(out, "个地区") {
-		t.Fatal("没有地区与下载时不出这两节")
+	for _, absent := range []string{"ph-regions", "ph-apps", "个地区", "ph-live", "ph-st-apps", "ph-os"} {
+		if strings.Contains(out, absent) {
+			t.Fatalf("没有地区与下载时不应出现 %q", absent)
+		}
 	}
+	if !strings.Contains(out, "正在添加到 App") {
+		t.Fatal("没有下载 App 时装饰条应写「App」")
+	}
+}
+
+func TestHomeBarStep(t *testing.T) {
+	for _, c := range []struct{ n, most, want int }{
+		{9, 9, 10}, {7, 9, 8}, {5, 9, 6}, {1, 9, 2}, {1, 100, 1}, {10, 100, 1}, {11, 100, 2}, {0, 9, 1}, {3, 0, 1},
+	} {
+		if got := homeBarStep(c.n, c.most); got != c.want {
+			t.Fatalf("homeBarStep(%d, %d) = %d, want %d", c.n, c.most, got, c.want)
+		}
+	}
+}
+
+func TestRenderHomeEmptySectionsOmitted(t *testing.T) {
+	out := renderHome(sanitizeHome(Home{SiteName: "夜海加速", Signup: SignupOpen}))
+	assertNoActiveContent(t, out)
+	for _, absent := range []string{"ph-plans", "ph-regions", "ph-apps", "ph-faq", "<ul class=\"ph-links\"><li>"} {
+		if strings.Contains(out, absent) {
+			t.Fatalf("只有站点名时不应出现 %q:\n%s", absent, out)
+		}
+	}
+	for _, want := range []string{`<h1 id="ph-title" class="ph-title ph-in">夜海加速</h1>`, "三步就能用上。", `<p class="ph-sc-name">我的套餐</p>`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func inOrder(s string, parts ...string) bool {
+	at := 0
+	for _, p := range parts {
+		i := strings.Index(s[at:], p)
+		if i < 0 {
+			return false
+		}
+		at += i + len(p)
+	}
+	return true
 }

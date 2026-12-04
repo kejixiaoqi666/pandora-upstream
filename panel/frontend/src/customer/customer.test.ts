@@ -17,7 +17,7 @@ import {
   takeInviteFromUrl,
   INVITE_STORAGE_KEY,
 } from './entry-links'
-import { hasServerHome, setHomeHidden, HOME_ATTR } from './home'
+import { hasServerHome, homeOS, setHomeHidden, HOME_ATTR } from './home'
 import { HIDDEN_TITLE_PAGES, PAGES, SIDE_GROUPS, TAB_PAGES, WIDE_PAGES, resolvePage, sideOwner, tabLabel, tabOwner } from './pages'
 import { displayName } from './queries'
 
@@ -163,6 +163,14 @@ describe('home entry', () => {
     expect(root.setAttribute).toHaveBeenCalledWith(HOME_ATTR, 'off')
     setHomeHidden(false, root)
     expect(root.removeAttribute).toHaveBeenCalledWith(HOME_ATTR)
+  })
+
+  it('guesses the download tab from the user agent (data-os in home_render.go)', () => {
+    expect(homeOS('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)')).toBe('ios')
+    expect(homeOS('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toBe('ios') // iPadOS 的桌面 UA
+    expect(homeOS('Mozilla/5.0 (Linux; Android 14; Pixel 8)')).toBe('android')
+    expect(homeOS('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('win')
+    expect(homeOS('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('mac')
   })
 })
 

@@ -69,6 +69,7 @@ func (p *customerHome) loadApps(ctx context.Context) []webapp.HomeApp {
 	return out
 }
 
+// homePlatformNames 的展示名同时用来对上首页「下载 App」页签的写死文案（webapp/home_render.go 的 homePlatforms），改名两处同改。
 var homePlatformNames = map[string]string{
 	settingssvc.DownloadPlatformIOS:     "iPhone / iPad",
 	settingssvc.DownloadPlatformAndroid: "安卓",
