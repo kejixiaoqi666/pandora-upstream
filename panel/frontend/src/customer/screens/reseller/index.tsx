@@ -209,7 +209,7 @@ function Center({ me }: { me: ResellerMe }) {
   const pickedRenew = sel.all ? [] : [...sel.picked].filter(([, ok]) => ok).map(([id]) => id)
   const scope = { state: filter.state, q: filter.q, sort: filter.sort, quick: filter.quick }
   const narrowed = filter.state !== '' || filter.q !== '' || filter.quick !== ''
-  const top = useScrolledPast((list.data?.items.length ?? 0) > 6)
+  const { ref: topRef, past: topPast } = useScrolledPast((list.data?.items.length ?? 0) > 6)
   const change = (next: Partial<ListFilter>) => {
     setFilter({ ...filter, ...next, offset: 0 })
     setSel(NO_SELECTION)
@@ -307,7 +307,7 @@ function Center({ me }: { me: ResellerMe }) {
       >
         我卖出的订阅
       </SectionTitle>
-      <div ref={top.ref} className={css.toolsAnchor} />
+      <div ref={topRef} className={css.toolsAnchor} />
       <div className={css.tools}>
         <div className={css.toolsRow}>
           <Segmented size="sm" label="状态" value={filter.state} onChange={(state) => change({ state })} options={STATE_FILTERS} />
@@ -394,11 +394,11 @@ function Center({ me }: { me: ResellerMe }) {
             offset={filter.offset}
             onChange={(offset) => {
               setFilter({ ...filter, offset })
-              top.ref.current?.scrollIntoView({ block: 'start' })
+              topRef.current?.scrollIntoView({ block: 'start' })
             }}
           />
-          {top.past && (
-            <button type="button" className={css.toTop} onClick={() => top.ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+          {topPast && (
+            <button type="button" className={css.toTop} onClick={() => topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
               回到顶部
             </button>
           )}

@@ -20,17 +20,22 @@ type AccountCloser interface {
 
 // OrderCanceller 由 order 实现：注销时在同一事务里取消该用户全部待付订单（释放库存、限购、优惠券、余额冻结，
 // 作废在途支付意图），返回取消的张数。之后到的付款回调按「迟到付款」处理（挂起后入余额），不开订阅、不计佣金。
+// CancelUserPendingBySystem 是系统身份注销（PurgeResellerAccount）用的同一件事，预留流水记 system、不要登录主体。
 type OrderCanceller interface {
 	CancelUserPending(ctx context.Context, userID uuid.UUID) (int, error)
+	CancelUserPendingBySystem(ctx context.Context, userID uuid.UUID) (int, error)
 }
 
 // CommissionVoider 由 commission 实现（app 里适配）：注销时在同一事务里作废这个人名下未打款的佣金、驳回申请中的提现（用户 2026-10-14 定；有已批准未打款的提现时回 409，不许注销）。
 // 冻结中、待复核的条目逐条作废，申请中的提现驳回后剩下的可提现佣金作废；已打款、已转余额的不动。再调一次返回全 0。
 // 锁序见 commission 的 VoidForDeletedUser：锁用户行之后、取消待付单之前调 LockForDeletion（拿佣金咨询锁）；
 // 停完订阅之后、改占位邮箱（用户行锁升到 FOR UPDATE）之前调 VoidForDeletedUser。
+// 系统身份注销（PurgeResellerAccount）在同一个位置改调 CheckForSystemDeletion：不作废、不驳回、不没收，名下有在途提现、
+// 冻结中的条目或可提现佣金就回 409，整笔注销回滚（没有管理员可记作复核人，钱的事交给人处理）。
 type CommissionVoider interface {
 	LockForDeletion(ctx context.Context, userID uuid.UUID) error
 	VoidForDeletedUser(ctx context.Context, userID uuid.UUID) (CommissionVoid, error)
+	CheckForSystemDeletion(ctx context.Context, userID uuid.UUID) error
 }
 
 // CommissionVoid 是注销时作废佣金的结果。

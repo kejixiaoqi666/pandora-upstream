@@ -45,12 +45,31 @@ func (s *Service) VoidForDeletedUser(ctx context.Context, userID uuid.UUID) (Voi
 	if err != nil {
 		return VoidResult{}, err
 	}
+	return s.voidForDeleted(ctx, userID, adminID)
+}
+
+// ErrSystemDeletionHasCommission 是系统身份注销时名下还有没出账的佣金（在途提现、冻结中或待复核的条目、可提现余额）：
+// 系统不替人驳回提现、作废或没收佣金（条目作废要记复核人，库里 commission_entries_review_shape 要求复核人与复核时间成对），整笔拒绝，交管理员处理。
+var ErrSystemDeletionHasCommission = errs.Newf(errs.Conflict, "名下还有在途提现或没出账的佣金，系统不代为处理，请管理员先处理后再删除")
+
+// CheckForSystemDeletion 是 VoidForDeletedUser 的系统身份版，不要登录主体。只有 identity 以系统身份注销（分销到期清理的
+// PurgeResellerAccount，经 app 的 commissionVoidAdapter）时调用；没有 HTTP 入口。它不作废、不驳回、不没收：名下有在途提现
+// （申请中或已批准）、冻结中的条目或可提现佣金为正就回 ErrSystemDeletionHasCommission，整笔注销回滚；都没有时只清掉条目上
+// 「等自动转余额」的标记（与 VoidForDeletedUser 同）。锁序与 VoidForDeletedUser 相同（同一段代码），不记账、不写复核人。
+func (s *Service) CheckForSystemDeletion(ctx context.Context, userID uuid.UUID) error {
+	_, err := s.voidForDeleted(ctx, userID, uuid.Nil)
+	return err
+}
+
+// voidForDeleted 是两种注销的本体；adminID 为 uuid.Nil 表示系统身份（只核对、有东西就拒绝）。
+func (s *Service) voidForDeleted(ctx context.Context, userID, adminID uuid.UUID) (VoidResult, error) {
+	bySystem := adminID == uuid.Nil
 	res := VoidResult{
 		VoidedPending:  decimal.Zero,
 		Forfeited:      decimal.Zero,
 		RejectedAmount: decimal.Zero,
 	}
-	err = s.tx.Do(ctx, func(ctx context.Context) error {
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		if err := s.repo.LockUser(ctx, userID); err != nil {
 			return err
 		}
@@ -65,6 +84,9 @@ func (s *Service) VoidForDeletedUser(ctx context.Context, userID uuid.UUID) (Voi
 			if w.Status == WithdrawalApproved {
 				return ErrApprovedWithdrawalPending
 			}
+		}
+		if bySystem && len(wds) > 0 {
+			return ErrSystemDeletionHasCommission
 		}
 		for _, w := range wds {
 			changed, err := s.repo.RejectWithdrawalForDeletedUser(ctx, w.ID, ReasonAccountDeleted, adminID, now)
@@ -81,6 +103,9 @@ func (s *Service) VoidForDeletedUser(ctx context.Context, userID uuid.UUID) (Voi
 		entries, err := s.repo.LockPendingEntriesOf(ctx, userID)
 		if err != nil {
 			return err
+		}
+		if bySystem && len(entries) > 0 {
+			return ErrSystemDeletionHasCommission
 		}
 		for _, e := range entries {
 			if err := s.voidPendingForDeleted(ctx, e, adminID); err != nil {
@@ -105,6 +130,9 @@ func (s *Service) VoidForDeletedUser(ctx context.Context, userID uuid.UUID) (Voi
 					zap.String("available", avail.StringFixed(2)))
 			}
 		} else {
+			if bySystem {
+				return ErrSystemDeletionHasCommission
+			}
 			if err := s.forfeitAvailable(ctx, userID, avail); err != nil {
 				return err
 			}

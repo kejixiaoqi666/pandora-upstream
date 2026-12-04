@@ -234,7 +234,13 @@ func (s *Service) deleteUser(ctx context.Context, userID uuid.UUID, reason strin
 		if err != nil {
 			return err
 		}
-		cancelled, err := canceller.CancelUserPending(ctx, userID)
+		bySystem := isSystemActor(ctx)
+		var cancelled int
+		if bySystem {
+			cancelled, err = canceller.CancelUserPendingBySystem(ctx, userID)
+		} else {
+			cancelled, err = canceller.CancelUserPending(ctx, userID)
+		}
 		if err != nil {
 			return err
 		}
@@ -256,7 +262,12 @@ func (s *Service) deleteUser(ctx context.Context, userID uuid.UUID, reason strin
 		// 作废名下未打款的佣金、驳回申请中的提现（经 commission；有已批准未打款的提现回 409，整笔回滚）。放在停完订阅之后：作废要锁平台收入科目，
 		// 结算是先锁库存、券、订阅再锁平台收入，同序才不互等；放在改占位邮箱之前：那时用户行还只是 FOR NO KEY UPDATE，
 		// 与结算计提插条目时外键加的 KEY SHARE 相容，拿着平台收入的结算不会反过来等这里的用户行。
-		voided, err := voider.VoidForDeletedUser(ctx, userID)
+		var voided CommissionVoid
+		if bySystem {
+			err = voider.CheckForSystemDeletion(ctx, userID)
+		} else {
+			voided, err = voider.VoidForDeletedUser(ctx, userID)
+		}
 		if err != nil {
 			return err
 		}

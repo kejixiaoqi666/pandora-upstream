@@ -71,7 +71,7 @@ func TestSweepExpiredAccounts(t *testing.T) {
 	if !slices.Equal(e.subs.closed, []uuid.UUID{a}) {
 		t.Fatalf("只该关掉没续的那份：%v", e.subs.closed)
 	}
-	// 注销前每份先记一条审计（含邮箱）
+	// 关掉的那份在注销前先记一条审计（含邮箱）；刚续上的那份不记
 	n := 0
 	for _, ev := range e.audit.events {
 		if ev.Action == ActionAccountExpired {
@@ -81,7 +81,7 @@ func TestSweepExpiredAccounts(t *testing.T) {
 			}
 		}
 	}
-	if n != 2 {
+	if n != 1 {
 		t.Fatalf("到期审计条数 %d", n)
 	}
 }

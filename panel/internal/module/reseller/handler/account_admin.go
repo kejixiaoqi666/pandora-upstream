@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -120,7 +119,7 @@ func (h *Handler) revokeSessions(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	c.Status(http.StatusNoContent)
+	httpx.NoContent(c)
 }
 
 // accountFields 给列表这一页补上挂靠账号的状态与口令。

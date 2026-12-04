@@ -71,7 +71,7 @@ func newResellerResetCmd(configPath *string) *cobra.Command {
 				if dryRun {
 					mode = "仅预览（--dry-run，没有写库）"
 				}
-				fmt.Fprintln(c.OutOrStdout(), fmt.Sprintf("%s：挂靠账号 %d 个，换了口令 %d 个，出错 %d 个", mode, rep.Checked, rep.Reset, rep.Failed))
+				fmt.Fprintf(c.OutOrStdout(), "%s：挂靠账号 %d 个，换了口令 %d 个，出错 %d 个\n", mode, rep.Checked, rep.Reset, rep.Failed)
 				if rep.Failed > 0 {
 					return &exitCodeError{code: 1, msg: "有账号换口令失败，见 worker/serve 日志"}
 				}
@@ -97,13 +97,13 @@ func newResellerSweepCmd(configPath *string) *cobra.Command {
 				}
 				out := c.OutOrStdout()
 				for _, r := range rep.Rows {
-					fmt.Fprintln(out, fmt.Sprintf("%s  分销商 %s  账号 %s  到期 %s", r.ID, r.Owner, r.AccountUserID, r.PeriodEnd.Format(time.DateOnly)))
+					fmt.Fprintf(out, "%s  分销商 %s  账号 %s  到期 %s\n", r.ID, r.Owner, r.AccountUserID, r.PeriodEnd.Format(time.DateOnly))
 				}
 				mode := "已执行"
 				if dryRun {
 					mode = "仅预览（--dry-run，没有写库）"
 				}
-				fmt.Fprintln(out, fmt.Sprintf("%s：到期满 30 天 %d 份，已关闭并注销 %d 份，出错 %d 份", mode, rep.Due, rep.Purged, rep.Failed))
+				fmt.Fprintf(out, "%s：到期满 30 天 %d 份，已关闭并注销 %d 份，出错 %d 份\n", mode, rep.Due, rep.Purged, rep.Failed)
 				if rep.Failed > 0 {
 					return &exitCodeError{code: 1, msg: "有订阅清理失败，见日志"}
 				}

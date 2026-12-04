@@ -21,8 +21,8 @@ import (
 	"github.com/aegispanel/aegis/internal/module/identity/model"
 	"github.com/aegispanel/aegis/internal/module/identity/repo"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
-	"github.com/aegispanel/aegis/internal/pkg/db"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
 )
 
 // ResellerAccountChannel 是挂靠账号邀请关系的渠道（referrals.channel）。
@@ -144,7 +144,7 @@ func (s *Service) PrepareResellerAccounts(ctx context.Context, resellerID uuid.U
 		return nil, errEmailInvalid()
 	}
 	local, domain := u.Email[:at], u.Email[at+1:]
-	taken, err := s.repo.EmailsLike(ctx, db.EscapeLike(local+"-")+"%@"+db.EscapeLike(domain), 100000)
+	taken, err := s.repo.EmailsByAffix(ctx, local+"-", "@"+domain, 100000)
 	if err != nil {
 		return nil, err
 	}
@@ -230,15 +230,24 @@ const ActionPasswordSetByReseller = "user.password_set_by_reseller"
 
 type systemActorKey struct{}
 
-// systemActorCtx 让 ctx 以「系统」身份调用注销、彻底删除（定时任务用：没有登录主体，审计记 system）。
+// systemActorCtx 让 ctx 以「系统」身份调用注销、彻底删除（只有 PurgeResellerAccount 用）：去掉登录主体与请求来源 IP
+// （与 payment 的 systemActorCtx 同一种写法），审计、账本、订阅事件都记 system；再打上本包私有的标记，注销链路据此改调
+// order、commission 的系统身份入口。标记的键是未导出类型，包外构造不出来：匿名 ctx 进 DeleteUser、PurgeUser 照样 401。
 func systemActorCtx(ctx context.Context) context.Context {
 	ctx = authn.With(ctx, authn.Principal{})
+	ctx = reqmeta.With(ctx, reqmeta.Meta{})
 	return context.WithValue(ctx, systemActorKey{}, true)
+}
+
+// isSystemActor 是 ctx 是否经 systemActorCtx 标成系统身份。
+func isSystemActor(ctx context.Context) bool {
+	sys, _ := ctx.Value(systemActorKey{}).(bool)
+	return sys
 }
 
 // actingUser 是发起操作的用户 id；系统身份（systemActorCtx）回 uuid.Nil，没登录回 401。
 func (s *Service) actingUser(ctx context.Context) (uuid.UUID, error) {
-	if sys, _ := ctx.Value(systemActorKey{}).(bool); sys {
+	if isSystemActor(ctx) {
 		return uuid.Nil, nil
 	}
 	p, err := principal(ctx)
@@ -289,19 +298,29 @@ func (s *Service) ResellerAccountInfos(ctx context.Context, ids []uuid.UUID) (ma
 // SetResellerAccountPassword 是分销中心给挂靠账号改口令：password 为空就重新随机生成；自设的按口令策略校验。
 // 换哈希、存一份密文给分销商看、踢掉这个账号的全部登录，写审计。调用方（reseller）先核对账号挂在他名下的分销订阅上。返回新口令。
 func (s *Service) SetResellerAccountPassword(ctx context.Context, resellerID, accountID uuid.UUID, password string) (string, error) {
+	password, _, err := s.setResellerAccountPassword(ctx, resellerID, accountID, password, nil)
+	return password, err
+}
+
+// setResellerAccountPassword 是 SetResellerAccountPassword 的本体。expectPHC 非空时只在「口令还是 *expectPHC、分销中心还没存口令」时才换：
+// 锁住用户行与口令行后复核，任一变了（客户在调用方读出旧口令之后自己改了密，或分销商刚给它设过口令）就什么都不写、回 changed=false。
+// 锁序：用户行（FOR NO KEY UPDATE）→ 口令行（FOR UPDATE），与原来先锁用户行、再写口令一致；客户自己改密只锁口令行（带旧值条件），
+// 抢先提交的这里复核看得到，排在后面的等这里提交后旧值对不上、回 409，不会互相盖掉。
+func (s *Service) setResellerAccountPassword(ctx context.Context, resellerID, accountID uuid.UUID, password string, expectPHC *string) (string, bool, error) {
 	if password == "" {
 		var err error
 		if password, err = RandomResellerPassword(); err != nil {
-			return "", errs.Wrap(errs.Internal, err)
+			return "", false, errs.Wrap(errs.Internal, err)
 		}
 	}
 	if err := validatePassword(password, false); err != nil {
-		return "", err
+		return "", false, err
 	}
 	phc, err := s.hashResellerPassword(ctx, password)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
+	changed := false
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		u, ok, err := s.repo.LockUser(ctx, accountID)
 		if err != nil {
@@ -319,6 +338,22 @@ func (s *Service) SetResellerAccountPassword(ctx context.Context, resellerID, ac
 		}
 		if staff {
 			return errs.New(errs.Forbidden)
+		}
+		if expectPHC != nil {
+			cur, ok, err := s.repo.LockPasswordHash(ctx, accountID)
+			if err != nil {
+				return err
+			}
+			if !ok || cur != *expectPHC {
+				return nil // 读出之后口令被改过：客户的新口令不动
+			}
+			encs, err := s.repo.ResellerPasswords(ctx, []uuid.UUID{accountID})
+			if err != nil {
+				return err
+			}
+			if _, stored := encs[accountID]; stored {
+				return nil // 已经存过分销中心的口令（不是旧规则的账号了）
+			}
 		}
 		// 先写口令（会顺手删掉旧密文），再存新密文
 		if err := s.repo.UpsertPassword(ctx, accountID, phc); err != nil {
@@ -338,6 +373,7 @@ func (s *Service) SetResellerAccountPassword(ctx context.Context, resellerID, ac
 		if err := revoker.RevokeUser(ctx, accountID, ""); err != nil {
 			return err
 		}
+		changed = true
 		return s.writeAudit(ctx, auditsvc.Event{
 			Action:       ActionPasswordSetByReseller,
 			ResourceType: ResourceUser,
@@ -346,13 +382,13 @@ func (s *Service) SetResellerAccountPassword(ctx context.Context, resellerID, ac
 		})
 	})
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return password, nil
+	return password, changed, nil
 }
 
 // ResetDefaultResellerPassword 给 12-04 之前建的挂靠账号换随机口令：那批口令 = 邮箱，只有口令仍是邮箱、分销中心还没存口令的才换；
-// 客户自己改过的、已注销的不动（回 false）。后台命令 reseller reset-passwords 用。
+// 客户自己改过的、已注销的不动（回 false）；读出旧口令之后客户才改的，写入时复核到也不动。后台命令 reseller reset-passwords 用。
 func (s *Service) ResetDefaultResellerPassword(ctx context.Context, resellerID, accountID uuid.UUID) (bool, error) {
 	encs, err := s.repo.ResellerPasswords(ctx, []uuid.UUID{accountID})
 	if err != nil {
@@ -374,14 +410,18 @@ func (s *Service) ResetDefaultResellerPassword(ctx context.Context, resellerID, 
 	if err != nil || !same {
 		return false, nil
 	}
-	if _, err := s.SetResellerAccountPassword(ctx, resellerID, accountID, ""); err != nil {
+	// 验证在事务外（Argon2 不占数据库连接）；写入时在事务里复核口令仍是刚验过的这个、分销中心还没存口令，变了就跳过
+	phc := *c.PHC
+	_, changed, err := s.setResellerAccountPassword(ctx, resellerID, accountID, "", &phc)
+	if err != nil {
 		return false, err
 	}
-	return true, nil
+	return changed, nil
 }
 
-// PurgeResellerAccount 以系统身份彻底删除一个挂靠账号（分销订阅到期满 30 天自动注销用），与后台「彻底删除」同一条路：
-// 注销、匿名化、清掉名下非账务数据，订单与账本保留。账号名下还有他自己的生效订阅或余额时照常拒绝（不替他作废）。
+// PurgeResellerAccount 以系统身份彻底删除一个挂靠账号（分销订阅到期满 30 天自动注销用，reseller 的 sweepOne 在关订阅的同一事务里调），
+// 与后台「彻底删除」同一条路：注销、匿名化、清掉名下非账务数据，订单与账本保留。账号名下还有他自己的生效订阅或余额时照常拒绝（不替他作废）；
+// 佣金不替他处理：有在途提现、冻结中的条目或可提现佣金时 409（commission 的 CheckForSystemDeletion）。审计记 system。
 func (s *Service) PurgeResellerAccount(ctx context.Context, accountID uuid.UUID, reason string) error {
 	_, err := s.PurgeUser(systemActorCtx(ctx), accountID, reason)
 	return err

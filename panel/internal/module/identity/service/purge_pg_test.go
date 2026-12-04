@@ -405,6 +405,10 @@ func (c *purgeRaceCanceller) CancelUserPending(context.Context, uuid.UUID) (int,
 	return 0, nil
 }
 
+func (c *purgeRaceCanceller) CancelUserPendingBySystem(ctx context.Context, userID uuid.UUID) (int, error) {
+	return c.CancelUserPending(ctx, userID)
+}
+
 // purgeRaceCloser 照真实的 CloseUserSubscriptions 把生效订阅停掉。
 type purgeRaceCloser struct {
 	f      *opsFakes

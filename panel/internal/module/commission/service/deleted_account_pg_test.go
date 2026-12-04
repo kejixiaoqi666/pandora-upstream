@@ -6,6 +6,7 @@ import (
 
 	"github.com/aegispanel/aegis/internal/module/commission/model"
 	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
@@ -300,5 +301,67 @@ func TestVoidForDeletedUserRefusesApprovedWithdrawal(t *testing.T) {
 	}
 	if res.RejectedWithdrawals != 0 || !res.Forfeited.Equal(dec2("4.00")) {
 		t.Fatalf("打款后注销的作废结果 %+v", res)
+	}
+}
+
+// 系统身份注销（分销到期清理）不替人处理佣金：名下没有佣金时放行；有可提现、在途提现、冻结中的条目都 409，
+// 什么都不作废、不驳回、不记账。匿名 ctx 调后台那一路照旧 401（系统入口不是「没登录也行」）。
+func TestCheckForSystemDeletion(t *testing.T) {
+	e, ctx := newEnv(t)
+	admin := newUser(t, e, ctx)
+	setConfig(t, e, ctx, admin, 10, 0, "1.00", "every_order")
+
+	clean := newUser(t, e, ctx)
+	if err := e.svc.CheckForSystemDeletion(ctx, clean); err != nil {
+		t.Fatalf("没有佣金的账号应放行：%v", err)
+	}
+	if _, err := e.svc.VoidForDeletedUser(ctx, clean); errCode(err) != errs.Unauthorized {
+		t.Fatalf("没有登录主体调后台的注销作废应 401：%v", err)
+	}
+
+	// 可提现 10.00：拒绝，可提现不动、不写作废记录
+	a, b := newUser(t, e, ctx), newUser(t, e, ctx)
+	if amt := accrueAvailable(t, e, ctx, a, b, "100.00"); !amt.Equal(dec2("10.00")) {
+		t.Fatalf("b 佣金 %s", amt)
+	}
+	if err := e.svc.CheckForSystemDeletion(ctx, a); !errors.Is(err, ErrSystemDeletionHasCommission) {
+		t.Fatalf("有可提现佣金应拒绝：%v", err)
+	}
+	// 其中 6.00 申请提现：照样拒绝，提现仍是申请中（不替他驳回）
+	wid, err := e.svc.RequestWithdrawal(userCtx(ctx, a), a, dec2("6.00"), "alipay", "alipay a@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.CheckForSystemDeletion(ctx, a); !errors.Is(err, ErrSystemDeletionHasCommission) {
+		t.Fatalf("有在途提现应拒绝：%v", err)
+	}
+	var status string
+	if err := e.row(ctx, `SELECT status FROM withdrawals WHERE id = ?`, wid).Scan(&status); err != nil || status != WithdrawalRequested {
+		t.Fatalf("提现应仍是申请中：%s %v", status, err)
+	}
+	if bal := accountBalance(t, e, ctx, a, ledgersvc.UserCommissionAvailable); !bal.Equal(dec2("10.00")) {
+		t.Fatalf("可提现不应变：%s", bal)
+	}
+	var forfeits int64
+	if err := e.row(ctx, `SELECT count(*) FROM commission_forfeitures WHERE user_id = ?`, a).Scan(&forfeits); err != nil || forfeits != 0 {
+		t.Fatalf("不该写作废记录：%d %v", forfeits, err)
+	}
+
+	// 冻结中的条目 7.00：拒绝，条目仍是冻结中
+	setConfig(t, e, ctx, admin, 10, 3, "1.00", "every_order")
+	c, d := newUser(t, e, ctx), newUser(t, e, ctx)
+	refer(e, d, c)
+	o := newPaidOrder(t, e, ctx, d, "70.00")
+	if err := e.svc.OnOrderPaid(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.CheckForSystemDeletion(ctx, c); !errors.Is(err, ErrSystemDeletionHasCommission) {
+		t.Fatalf("有冻结中的条目应拒绝：%v", err)
+	}
+	if err := e.row(ctx, `SELECT status FROM commission_entries WHERE order_id = ?`, o.OrderID).Scan(&status); err != nil || status != "pending" {
+		t.Fatalf("条目应仍冻结中：%s %v", status, err)
+	}
+	if bal := accountBalance(t, e, ctx, c, ledgersvc.UserCommissionPending); !bal.Equal(dec2("7.00")) {
+		t.Fatalf("待结不应变：%s", bal)
 	}
 }

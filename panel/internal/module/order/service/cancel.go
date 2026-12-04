@@ -142,15 +142,26 @@ func (s *Service) CancelUserPending(ctx context.Context, userID uuid.UUID) (int,
 	if err != nil {
 		return 0, err
 	}
+	return s.cancelUserPending(ctx, userID, actorFrom(p))
+}
+
+// CancelUserPendingBySystem 是 CancelUserPending 的系统身份版：预留流水的操作者记 system，不要登录主体。
+// 只有 identity 以系统身份注销（分销到期清理的 PurgeResellerAccount）时经注销链路调用；没有 HTTP 入口。
+// ctx 由调用方去掉登录主体与来源 IP，账本、审计随之记 system。锁序、释放的东西与 CancelUserPending 完全相同。
+func (s *Service) CancelUserPendingBySystem(ctx context.Context, userID uuid.UUID) (int, error) {
+	return s.cancelUserPending(ctx, userID, Actor{Kind: ActorSystem})
+}
+
+func (s *Service) cancelUserPending(ctx context.Context, userID uuid.UUID, actor Actor) (int, error) {
 	n := 0
-	err = s.tx.Do(ctx, func(ctx context.Context) error {
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		n = 0
 		orders, err := s.repo.PendingOrdersForUser(ctx, userID)
 		if err != nil {
 			return err
 		}
 		for _, o := range orders {
-			if _, err := s.releaseOrder(ctx, o, StatusCancelled, ReasonAccountDeleted, EventCancel, actorFrom(p)); err != nil {
+			if _, err := s.releaseOrder(ctx, o, StatusCancelled, ReasonAccountDeleted, EventCancel, actor); err != nil {
 				return err
 			}
 			n++

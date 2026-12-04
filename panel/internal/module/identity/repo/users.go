@@ -330,9 +330,10 @@ func (r *Repo) TotalReferrals(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-// EmailsLike 列邮箱匹配 LIKE 模式（调用方负责转义，ESCAPE 是反斜杠）的账号邮箱，最多 limit 条。
-func (r *Repo) EmailsLike(ctx context.Context, pattern string, limit int) ([]string, error) {
+// EmailsByAffix 列邮箱以 prefix 开头、以 suffix 结尾的账号邮箱（LIKE 通配符在这里转义），最多 limit 条。
+func (r *Repo) EmailsByAffix(ctx context.Context, prefix, suffix string, limit int) ([]string, error) {
 	out := []string{}
+	pattern := db.EscapeLike(prefix) + "%" + db.EscapeLike(suffix)
 	err := r.d.Conn(ctx).Raw(`SELECT email::text FROM users WHERE email LIKE ? ESCAPE '\' LIMIT ?`, pattern, limit).Scan(&out).Error
 	return out, mapErr(err)
 }

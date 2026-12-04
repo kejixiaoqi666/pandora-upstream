@@ -42,6 +42,12 @@ func (f *fakeCanceller) CancelUserPending(_ context.Context, userID uuid.UUID) (
 	return f.n, nil
 }
 
+func (f *fakeCanceller) CancelUserPendingBySystem(_ context.Context, userID uuid.UUID) (int, error) {
+	f.calls = append(f.calls, userID)
+	record(f.seq, "cancel_system")
+	return f.n, nil
+}
+
 // fakeVoider 记下调用，返回固定的作废结果（commission 的真实作废见 commission 包的 deleted_account_pg_test.go）。
 type fakeVoider struct {
 	res   CommissionVoid
@@ -60,6 +66,12 @@ func (f *fakeVoider) VoidForDeletedUser(_ context.Context, userID uuid.UUID) (Co
 	f.calls = append(f.calls, userID)
 	record(f.seq, "void")
 	return f.res, nil
+}
+
+func (f *fakeVoider) CheckForSystemDeletion(_ context.Context, userID uuid.UUID) error {
+	f.calls = append(f.calls, userID)
+	record(f.seq, "void_system")
+	return nil
 }
 
 type fakeUnbinder struct {

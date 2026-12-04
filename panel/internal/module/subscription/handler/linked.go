@@ -20,6 +20,11 @@ type linkedSubscriptionDTO struct {
 	TrafficUsed   int64   `json:"traffic_used"`
 }
 
+// linkedSubscriptionResponse 是 GET /me/linked-subscription 的响应：不是挂靠账号时 subscription 为 null。
+type linkedSubscriptionResponse struct {
+	Subscription *linkedSubscriptionDTO `json:"subscription"`
+}
+
 // myLinkedSubscription 是 GET /me/linked-subscription：不是挂靠账号回 {"subscription": null}。
 func (h *Handler) myLinkedSubscription(c *gin.Context) {
 	it, ok, err := h.svc.MyLinkedSubscription(c.Request.Context())
@@ -28,7 +33,7 @@ func (h *Handler) myLinkedSubscription(c *gin.Context) {
 		return
 	}
 	if !ok {
-		httpx.OK(c, gin.H{"subscription": nil})
+		httpx.OK(c, linkedSubscriptionResponse{})
 		return
 	}
 	out := linkedSubscriptionDTO{
@@ -43,5 +48,5 @@ func (h *Handler) myLinkedSubscription(c *gin.Context) {
 		v := it.LastFetchedAt.UTC().Format(time.RFC3339)
 		out.LastFetchedAt = &v
 	}
-	httpx.OK(c, gin.H{"subscription": out})
+	httpx.OK(c, linkedSubscriptionResponse{Subscription: &out})
 }

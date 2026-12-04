@@ -304,6 +304,11 @@ func (a commissionVoidAdapter) VoidForDeletedUser(ctx context.Context, userID uu
 	}, nil
 }
 
+// CheckForSystemDeletion 只有 identity 以系统身份注销（PurgeResellerAccount）时调。
+func (a commissionVoidAdapter) CheckForSystemDeletion(ctx context.Context, userID uuid.UUID) error {
+	return a.s.CheckForSystemDeletion(ctx, userID)
+}
+
 // ---- xb-tg：Telegram 用户命令、管理员群组提醒与在 TG 里回复工单、知识库占位变量 ----
 
 // notifySubscribeLinks 让 notify 的 /sub 经 subscription 取用户的订阅链接：与用户端「订阅链接」同一口径（MyLinks），

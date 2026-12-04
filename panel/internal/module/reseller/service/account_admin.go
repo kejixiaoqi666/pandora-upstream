@@ -153,7 +153,8 @@ type SweepReport struct {
 }
 
 // SweepExpiredAccounts 关闭到期满 30 天没续的分销订阅并注销挂靠账号（定时任务与后台命令用，以系统身份）：
-// 先记审计（邮箱、订阅、到期时间），再关订阅，再注销账号。一份出错记日志接着下一份；dryRun 只列不动。
+// 每份一个事务：关订阅、记审计（邮箱、订阅、到期时间）、注销账号，注销被拒（账号有余额、佣金等）就整份回滚，订阅照旧开着。
+// 一份出错记日志接着下一份；dryRun 只列不动。
 func (s *Service) SweepExpiredAccounts(ctx context.Context, dryRun bool) (SweepReport, error) {
 	rows, err := s.subs.ResellerExpiredAccounts(ctx, s.clock().Add(-ExpiredGrace), sweepBatch)
 	if err != nil {
@@ -175,23 +176,28 @@ func (s *Service) SweepExpiredAccounts(ctx context.Context, dryRun bool) (SweepR
 	return rep, nil
 }
 
+// sweepOne 在一个事务里关闭一份分销订阅并注销它的挂靠账号。锁序：订阅行（ResellerCloseExpired）→ 挂靠账号的用户行
+// （注销开头），之后按注销自己的锁序走；挂靠账号自己名下的订阅、订单与这份分销订阅无关（分销订阅记在分销商名下）。
+// 注销失败整个事务回滚，不留下「订阅已关、账号没注销」：下一次清理还会选到它，照样再试。
 func (s *Service) sweepOne(ctx context.Context, r subsvc.ResellerExpiredRow) error {
-	if err := s.writeAudit(ctx, ActionAccountExpired, resourceUser, r.AccountUserID, map[string]any{
-		"reseller_id":     r.Owner.String(),
-		"subscription_id": r.ID.String(),
-		"email":           r.AccountEmail,
-		"period_end":      r.PeriodEnd,
-	}); err != nil {
-		return err
-	}
-	closed, err := s.subs.ResellerCloseExpired(ctx, r.ID, r.Owner)
-	if err != nil {
-		return err
-	}
-	if !closed {
-		return nil // 刚被续上了，账号留着
-	}
-	return s.users.PurgeResellerAccount(ctx, r.AccountUserID, "分销订阅到期满 30 天未续费，自动注销")
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		closed, err := s.subs.ResellerCloseExpired(ctx, r.ID, r.Owner)
+		if err != nil {
+			return err
+		}
+		if !closed {
+			return nil // 刚被续上了，账号留着
+		}
+		if err := s.writeAudit(ctx, ActionAccountExpired, resourceUser, r.AccountUserID, map[string]any{
+			"reseller_id":     r.Owner.String(),
+			"subscription_id": r.ID.String(),
+			"email":           r.AccountEmail,
+			"period_end":      r.PeriodEnd,
+		}); err != nil {
+			return err
+		}
+		return s.users.PurgeResellerAccount(ctx, r.AccountUserID, "分销订阅到期满 30 天未续费，自动注销")
+	})
 }
 
 // ResetReport 是后台命令给老挂靠账号换随机口令的结果。
