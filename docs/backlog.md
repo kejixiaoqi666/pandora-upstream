@@ -24,3 +24,8 @@
    - 现状：`pdnd/tests/perf/gate/README.md` 安全前提一段写 target 监听「19000–19002」，`vless_vision_tls13` 吞吐场景加了 target 的 `--tls-sink`（19003，同样监听 load1 内网地址、前提相同），文档没跟上。不影响运行。
    - 要做：把端口范围改成 19000–19003。
    - 出处：#157（节点闸门补回三项）合入前审查的小建议，2026-12-04。
+
+7. **流量加油包入口的几处文案与开关**
+   - 现状：用户端订阅页（`subs/Copy.tsx`）的加油包入口只看 `sub.boosts.length`，不看发布开关 `release.billing.traffic_boost`，开关关着时点进去是「暂时没有可买的时长 / 去选购」；确认页（`checkout/Confirm.tsx`）加油包报价为空时的空状态沿用续费的「时长」文案、按钮指向 `/plans`。`common/downloads.ts` 的 `usableDownloads` 只放行 https，但 `shareMessage` 把后台填的地址原样拼进分享文字（来源是管理员，风险低）。
+   - 要做：入口按开关隐藏；加油包空状态单独一句话；分享文字里的下载地址也过一遍 `usableDownloads`。
+   - 出处：#156（流量加油包用户端入口）合入前审查的小建议，2026-12-04。
