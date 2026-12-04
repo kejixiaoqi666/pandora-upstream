@@ -76,25 +76,25 @@ func TestPaperThemeSeedMatchesFrontend(t *testing.T) {
 		}
 	}
 	seeded["light"]["--text-3"], seeded["dark"]["--text-3"] = "#636864", "#8d9790"
-	// 00213 按展示稿定稿把深色组的底、面板、线条、文字与 --lift 再调一次；取 Up 里写入的那段 JSON 叠上去
-	fix213 := readFile(t, filepath.Join("..", "..", "..", "..", "db", "migrations", "00213_theme_dark_refresh.sql"))
-	up213 := fix213[:strings.Index(fix213, "+goose Down")]
+	// 00215 按展示稿定稿把深色组的底、面板、线条、文字与 --lift 再调一次；取 Up 里写入的那段 JSON 叠上去
+	fix215 := readFile(t, filepath.Join("..", "..", "..", "..", "db", "migrations", "00215_theme_dark_refresh.sql"))
+	up215 := fix215[:strings.Index(fix215, "+goose Down")]
 	const setMark = "(tokens -> 'dark') || '"
-	from := strings.Index(up213, setMark)
+	from := strings.Index(up215, setMark)
 	if from < 0 {
-		t.Fatal("00213 的 Up 找不到写入的深色值")
+		t.Fatal("00215 的 Up 找不到写入的深色值")
 	}
 	from += len(setMark)
-	var dark213 map[string]string
-	if err := json.Unmarshal([]byte(up213[from:from+strings.Index(up213[from:], "'::jsonb")]), &dark213); err != nil {
-		t.Fatalf("00213 写入的深色值不是合法 JSON：%v", err)
+	var dark215 map[string]string
+	if err := json.Unmarshal([]byte(up215[from:from+strings.Index(up215[from:], "'::jsonb")]), &dark215); err != nil {
+		t.Fatalf("00215 写入的深色值不是合法 JSON：%v", err)
 	}
-	if len(dark213) != 10 {
-		t.Fatalf("00213 应改深色组 10 个键，解析出 %d 个", len(dark213))
+	if len(dark215) != 10 {
+		t.Fatalf("00215 应改深色组 10 个键，解析出 %d 个", len(dark215))
 	}
-	for k, v := range dark213 {
+	for k, v := range dark215 {
 		if _, ok := seeded["dark"][k]; !ok {
-			t.Fatalf("00213 改了种子里没有的键 %s", k)
+			t.Fatalf("00215 改了种子里没有的键 %s", k)
 		}
 		seeded["dark"][k] = v
 	}
