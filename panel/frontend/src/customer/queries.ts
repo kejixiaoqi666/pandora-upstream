@@ -320,6 +320,8 @@ export const resellerMeSchema = z.object({
   application: resellerApplicationSchema.nullable(),
   status: z.enum(['', 'active', 'suspended']),
   brand_name: z.string(),
+  // 老版本后端没有这一项，缺省当没填
+  telegram_url: z.string().default(''),
   discount_bp: z.number().int(),
   daily_limit: z.number().int(),
   balance: z.number().int(),

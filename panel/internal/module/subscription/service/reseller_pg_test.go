@@ -30,9 +30,11 @@ func inServing(t *testing.T, e *env, ctx context.Context, subID uuid.UUID) bool 
 	return false
 }
 
-type fakeBrands struct{ name string }
+type fakeBrands struct{ name, telegram string }
 
 func (f fakeBrands) BrandName(context.Context, uuid.UUID) (string, error) { return f.name, nil }
+
+func (f fakeBrands) TelegramURL(context.Context, uuid.UUID) (string, error) { return f.telegram, nil }
 
 func TestResellerPendingActivatesOnFirstPull(t *testing.T) {
 	de := newDeliveryEnv(t, true)

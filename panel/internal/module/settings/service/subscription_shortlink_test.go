@@ -43,6 +43,32 @@ func TestSetSubscriptionExtrasImportShortlink(t *testing.T) {
 	}
 }
 
+// 导入页 TG 群链接：缺省空（站点暂时不用），填了规整后存，不是 t.me 的回字段错，清空回空串。
+func TestSetSubscriptionExtrasImportTelegram(t *testing.T) {
+	st := &kvStore{kv: map[string]json.RawMessage{}}
+	s := newSubscriptionExtrasService(st, &auditLog{})
+	ctx := context.Background()
+	if e, err := s.SubscriptionExtras(ctx); err != nil || e.ImportTelegramURL != "" {
+		t.Fatalf("缺省应为空：%q %v", e.ImportTelegramURL, err)
+	}
+	v := " https://t.me/example_group "
+	if err := s.SetSubscriptionExtras(ctx, SubscriptionExtrasUpdate{ImportTelegramURL: &v}); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if e, _ := s.SubscriptionExtras(ctx); e.ImportTelegramURL != "https://t.me/example_group" {
+		t.Fatalf("读回 %q", e.ImportTelegramURL)
+	}
+	bad := "https://evil.example/group"
+	assertFieldValidation(t, s.SetSubscriptionExtras(ctx, SubscriptionExtrasUpdate{ImportTelegramURL: &bad}), "import_telegram_url")
+	empty := ""
+	if err := s.SetSubscriptionExtras(ctx, SubscriptionExtrasUpdate{ImportTelegramURL: &empty}); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if e, _ := s.SubscriptionExtras(ctx); e.ImportTelegramURL != "" {
+		t.Fatalf("清空后 %q", e.ImportTelegramURL)
+	}
+}
+
 func TestNormalizeImportShortlinkRejects(t *testing.T) {
 	ctx := context.Background()
 	s := newSubscriptionExtrasService(&kvStore{kv: map[string]json.RawMessage{}}, &auditLog{})

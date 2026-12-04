@@ -100,6 +100,15 @@ function ExtrasFormView({ saved }: { saved: SubscriptionExtras }) {
           {...auto.text('shortlink', 'import_shortlink_url')}
         />
       </div>
+      <div className={css.extrasField}>
+        <Input
+          label="导入页的 Telegram 群"
+          hint="填了以后，用户在浏览器打开订阅链接看到的导入页上会多一张「一键加入 TG 群」卡片。只收 https://t.me/ 开头的群链接；留空不显示。分销订阅的导入页用分销商自己填的群"
+          inputMode="url"
+          placeholder="https://t.me/"
+          {...auto.text('telegram', 'import_telegram_url')}
+        />
+      </div>
     </Card>
   )
 }

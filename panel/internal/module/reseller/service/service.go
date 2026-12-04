@@ -41,6 +41,7 @@ const (
 	ActionStatusChanged     = "reseller.status_changed"
 	ActionNoteChanged       = "reseller.note_changed"
 	ActionBrandChanged      = "reseller.brand_changed"
+	ActionTelegramChanged   = "reseller.telegram_changed"
 	ActionDiscountChanged   = "reseller.discount_changed"
 	ActionDailyLimitChanged = "reseller.daily_limit_changed"
 	resourceUser            = "user"
@@ -192,6 +193,15 @@ func (s *Service) BrandName(ctx context.Context, userID uuid.UUID) (string, erro
 		return "", err
 	}
 	return m.BrandName, nil
+}
+
+// TelegramURL 是分销商自己填的 TG 群链接（subscription 的 ResellerBrands 端口：分销导入页的「一键加入 TG 群」）；不是分销商或没填回空串。
+func (s *Service) TelegramURL(ctx context.Context, userID uuid.UUID) (string, error) {
+	m, ok, err := s.repo.Reseller(ctx, userID, false)
+	if err != nil || !ok {
+		return "", err
+	}
+	return m.TelegramURL, nil
 }
 
 // dayStart 是站点时区的今天零点（每日开通上限从这里数）；时区无效时按 UTC。

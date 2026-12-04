@@ -9,6 +9,7 @@ import { mockNow, mockDate } from '../clock.ts'
 //   GET  /v1/me/reseller                         总览 meResponse（外框只读 enabled）
 //   POST /v1/me/reseller/apply                   申请（201，applicationDTO）
 //   POST /v1/me/reseller/brand                   品牌名（204）
+//   POST /v1/me/reseller/telegram                TG 群链接（204，同 Go 的 tglink 校验）
 //   GET  /v1/me/reseller/plans-owned             名下分销订阅用过的套餐
 //   GET  /v1/me/reseller/subscriptions           列表（state / q / sort / expiry / account / shared / limit / offset）
 //   GET  /v1/me/reseller/subscriptions/:id/usage 用量摘要；…/:id/detail 详情（用量、挂靠账号、最近拉取）
@@ -77,6 +78,7 @@ interface ResellerState {
   /** '' = 还不是分销商 */
   status: '' | 'active' | 'suspended'
   brand: string
+  telegram: string
   discountBP: number
   dailyLimit: number
   openedToday: number
@@ -119,6 +121,7 @@ function seed(): ResellerState {
     enabled: true,
     status: 'active',
     brand: '',
+    telegram: '',
     discountBP: 2000,
     dailyLimit: 200,
     openedToday: 0,
@@ -287,6 +290,7 @@ export const reseller: MockModule = {
         application: r.application,
         status: r.status,
         brand_name: isReseller ? r.brand : '',
+        telegram_url: isReseller ? r.telegram : '',
         discount_bp: r.discountBP,
         daily_limit: r.dailyLimit,
         balance: isReseller ? customerState(ctx.user.userId).balance : 0,
@@ -322,6 +326,17 @@ export const reseller: MockModule = {
       if ([...brand].length > 40) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { brand_name: '品牌名最多 40 个字' })
       if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
       r.brand = brand
+      ctx.send(204)
+    },
+
+    'POST /v1/me/reseller/telegram': async (ctx) => {
+      const body = await readStrict(ctx, ['telegram_url'])
+      if (!body) return
+      const r = rs(ctx.user.userId)
+      const link = normalizeTelegram(typeof body.telegram_url === 'string' ? body.telegram_url : '')
+      if (link === null) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { telegram_url: '要填 https://t.me/ 开头的群链接，最多 200 个字符' })
+      if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
+      r.telegram = link
       ctx.send(204)
     },
 
@@ -658,4 +673,16 @@ export const reseller: MockModule = {
       ctx.send(200, { enabled: r.enabled, status: r.status })
     },
   },
+}
+
+// normalizeTelegram 同 Go 的 tglink.Normalize：空串 = 不显示；只收 https://t.me/… 或 https://telegram.me/…，不合法回 null
+function normalizeTelegram(raw: string): string | null {
+  const v = raw.trim()
+  if (v === '') return ''
+  if (v.length > 200) return null
+  const m = /^https:\/\/([^/?#@:]+)\/([A-Za-z0-9_+/-]+)$/.exec(v)
+  if (!m) return null
+  const host = m[1].toLowerCase()
+  if (host !== 't.me' && host !== 'telegram.me') return null
+  return `https://${host}/${m[2]}`
 }

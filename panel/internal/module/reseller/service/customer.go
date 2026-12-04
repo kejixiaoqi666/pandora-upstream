@@ -15,6 +15,7 @@ import (
 	"github.com/aegispanel/aegis/internal/module/reseller/repo"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/tglink"
 )
 
 // 申请与品牌名的长度（与 00147 的 CHECK 一致）。
@@ -47,12 +48,14 @@ type Me struct {
 	Enabled     bool
 	Application *ApplicationView
 	// Status 为空是还不是分销商；否则 active / suspended
-	Status     string
-	BrandName  string
-	DiscountBP int
-	DailyLimit int
-	Balance    decimal.Decimal
-	Counts     subsvc.ResellerCounts
+	Status    string
+	BrandName string
+	// TelegramURL 是分销商的 TG 群链接，空串 = 没填
+	TelegramURL string
+	DiscountBP  int
+	DailyLimit  int
+	Balance     decimal.Decimal
+	Counts      subsvc.ResellerCounts
 }
 
 func toApplicationView(a model.Application) ApplicationView {
@@ -92,6 +95,7 @@ func (s *Service) MyReseller(ctx context.Context) (Me, error) {
 	}
 	// 分销商看到的是自己生效的折扣与每天上限（专属的优先），与开、续时扣钱、限量同一个口径
 	out.Status, out.BrandName, out.DiscountBP, out.DailyLimit = m.Status, m.BrandName, discountOf(m, cfg), dailyLimitOf(m, cfg)
+	out.TelegramURL = m.TelegramURL
 	if out.Balance, err = s.balances.Balance(ctx, p.UserID); err != nil {
 		return Me{}, err
 	}
@@ -196,6 +200,34 @@ func (s *Service) SetBrand(ctx context.Context, brand string) error {
 			return err
 		}
 		return s.writeAudit(ctx, ActionBrandChanged, resourceUser, p.UserID, map[string]any{"before": m.BrandName, "after": brand})
+	})
+}
+
+// SetTelegram 是分销商改自己的 TG 群链接（他卖出的订阅的导入页上「一键加入 TG 群」；空串 = 不显示）。暂停中也能改。
+func (s *Service) SetTelegram(ctx context.Context, raw string) error {
+	p, err := principal(ctx)
+	if err != nil {
+		return err
+	}
+	link, ok := tglink.Normalize(raw)
+	if !ok {
+		return errs.Invalid(map[string]string{"telegram_url": tglink.Message})
+	}
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		m, ok, err := s.repo.Reseller(ctx, p.UserID, true)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errNotReseller
+		}
+		if m.TelegramURL == link {
+			return nil
+		}
+		if err := s.repo.UpdateReseller(ctx, p.UserID, map[string]any{"telegram_url": link}, s.clock()); err != nil {
+			return err
+		}
+		return s.writeAudit(ctx, ActionTelegramChanged, resourceUser, p.UserID, map[string]any{"before": m.TelegramURL, "after": link})
 	})
 }
 

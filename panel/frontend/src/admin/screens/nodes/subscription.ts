@@ -16,6 +16,8 @@ export const subscriptionExtrasSchema = z.object({
   fetch_limit_per_hour: z.number().int(),
   host_rewrites: z.array(hostRewriteSchema),
   import_shortlink_url: z.string(),
+  // 老版本后端没有这一项，缺省当没填
+  import_telegram_url: z.string().default(''),
 })
 export type SubscriptionExtras = z.output<typeof subscriptionExtrasSchema>
 
@@ -27,6 +29,8 @@ export interface ExtrasForm {
   fetchLimit: string
   /** 导入页「一键导入失败」提示里的短链转换网站，空为不显示 */
   shortlink: string
+  /** 导入页「一键加入 TG 群」的群链接，空为不显示 */
+  telegram: string
 }
 
 export function extrasFormFrom(s: SubscriptionExtras): ExtrasForm {
@@ -36,6 +40,7 @@ export function extrasFormFrom(s: SubscriptionExtras): ExtrasForm {
     clashFakeIP: s.clash_fake_ip,
     fetchLimit: String(s.fetch_limit_per_hour),
     shortlink: s.import_shortlink_url,
+    telegram: s.import_telegram_url,
   }
 }
 
@@ -55,6 +60,8 @@ export function extrasBody(form: ExtrasForm, saved: SubscriptionExtras): { body:
   if (form.clashFakeIP !== saved.clash_fake_ip) body.clash_fake_ip = form.clashFakeIP
   // 网址格式由后端校验（只收 https、不带 ? #），错误显示在输入框下
   if (form.shortlink.trim() !== saved.import_shortlink_url) body.import_shortlink_url = form.shortlink.trim()
+  // 群链接同样由后端校验（只收 https://t.me/…）
+  if (form.telegram.trim() !== saved.import_telegram_url) body.import_telegram_url = form.telegram.trim()
   // 不合法的不放进 body：调用方提交前先用 fetchLimitError 校验
   const limit = Number(form.fetchLimit.trim())
   if (fetchLimitError(form.fetchLimit) === null && limit !== saved.fetch_limit_per_hour) {

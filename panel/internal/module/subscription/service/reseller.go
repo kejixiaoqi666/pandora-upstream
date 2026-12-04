@@ -21,9 +21,10 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 )
 
-// ResellerBrands 给分销订阅的 App 配置名取分销商自己设的品牌名（reseller 模块实现，app 装配）。没设回空串。
+// ResellerBrands 给分销订阅取分销商自己设的品牌名（App 配置名）与 TG 群链接（导入页）（reseller 模块实现，app 装配）。没设回空串。
 type ResellerBrands interface {
 	BrandName(ctx context.Context, userID uuid.UUID) (string, error)
+	TelegramURL(ctx context.Context, userID uuid.UUID) (string, error)
 }
 
 // UseResellerBrands 只在启动装配时调用（不并发安全）。

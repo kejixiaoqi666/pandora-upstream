@@ -245,6 +245,25 @@ func TestApplyApproveFlow(t *testing.T) {
 	if b, _ := e.svc.BrandName(e.ctx, user); b != "星河加速" {
 		t.Fatalf("品牌名 %q", b)
 	}
+	// TG 群链接：规整后进 TelegramURL（分销导入页的「一键加入 TG 群」）；不是 t.me 的拒；空串清掉
+	if err := e.svc.SetTelegram(uctx, " https://T.me/+AbCd_12 "); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := e.svc.TelegramURL(e.ctx, user); u != "https://t.me/+AbCd_12" {
+		t.Fatalf("群链接 %q", u)
+	}
+	if me, _ := e.svc.MyReseller(uctx); me.TelegramURL != "https://t.me/+AbCd_12" {
+		t.Fatalf("总览里的群链接 %q", me.TelegramURL)
+	}
+	if err := e.svc.SetTelegram(uctx, "https://evil.example/group"); err == nil {
+		t.Fatal("非 t.me 链接应拒绝")
+	}
+	if err := e.svc.SetTelegram(uctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := e.svc.TelegramURL(e.ctx, user); u != "" {
+		t.Fatalf("清空后 %q", u)
+	}
 
 	// 开通：用后台设置里的折扣与每日上限、站点时区的今天零点
 	if _, err := e.svc.Open(uctx, OpenInput{PlanID: uuid.New(), PriceID: uuid.New(), Count: 3, Labels: []string{"A", " B "}}, nil); err != nil {
