@@ -21,7 +21,7 @@ test('D：一次性新购、叠加、换成按时间的套餐', async ({ browser
     await nav(page, '选购')
     await kindTab(page, '一次性').click()
     await expect(kindTab(page, '一次性')).toHaveAttribute('aria-checked', 'true')
-    await planCard(page, once.name).getByRole('link', { name: '买这个' }).click()
+    await planCard(page, once.name).getByRole('link', { name: '购买', exact: true }).click()
     await expect(page.getByRole('heading', { level: 1, name: `买${once.name}` })).toBeVisible()
     const validity = await seen(page, /^今天起 30 天，到 /)
     await expect(page.getByText('要付 ¥5.00', { exact: true })).toBeVisible()

@@ -11,7 +11,7 @@ test('C5：超时单', async ({ browser, world }) => {
 
   await step(page, 'C5', async () => {
     await nav(page, '选购')
-    await planCard(page, basic.name).getByRole('link', { name: `买${basic.name}` }).click()
+    await planCard(page, basic.name).getByRole('link', { name: '购买', exact: true }).click()
     await submit(page, page.getByRole('button', { name: `买${basic.name}，付 ¥10.00` }))
     await expect(page).toHaveURL(/#\/checkout\/pay\//)
     await expect(page.getByRole('link', { name: /在这台电脑上付款|付款页/ })).toBeVisible()
@@ -31,7 +31,7 @@ test('C5：超时单', async ({ browser, world }) => {
   await step(page, 'C5b', async () => {
     await submit(page, page.getByRole('button', { name: '取消这张单，重新下单' }))
     await expect(page).toHaveURL(/#\/plans/)
-    await planCard(page, basic.name).getByRole('link', { name: `买${basic.name}` }).click()
+    await planCard(page, basic.name).getByRole('link', { name: '购买', exact: true }).click()
     await submit(page, page.getByRole('button', { name: `买${basic.name}，付 ¥10.00` }))
     const paid = await payByCashier(page, world, '10.00')
     await expect(page.getByRole('heading', { name: '新的一份买好了' })).toBeVisible({ timeout: 20_000 })
@@ -46,24 +46,24 @@ test('C8：改名与按份换新链接', async ({ browser, world }) => {
   await grant(u, std)
   await grant(u, basic)
   const page = await openCustomer(browser, u)
-  const naming = page.getByRole('dialog', { name: '给这份起个名字' })
+  const naming = page.getByRole('dialog', { name: '备注' })
   const rotate = page.getByRole('dialog', { name: '换一个新链接？' })
 
   await step(page, 'C8', async () => {
     // 两份都没起名：切换条点到基础版，主卡上有「起个名字，好分清是谁的」+「起名字」
     await (await openCard(page, basic.name)).getByRole('button', { name: '起名字', exact: true }).click()
-    await naming.getByLabel('名字', { exact: true }).fill('妈妈的')
+    await naming.getByLabel('备注', { exact: true }).fill('妈妈的')
     await submit(page, naming.getByRole('button', { name: '保存' }))
-    const toast = await seen(page, /已改名，App 里更新一次后显示「妈妈的」/)
+    const toast = await seen(page, /已保存备注，App 里更新一次后显示「妈妈的」/)
     await expect(card(page, '妈妈的')).toBeVisible()
     await (await openCard(page, std.name)).getByRole('button', { name: '起名字', exact: true }).click()
-    await naming.getByLabel('名字', { exact: true }).fill('妈妈的')
+    await naming.getByLabel('备注', { exact: true }).fill('妈妈的')
     await submit(page, naming.getByRole('button', { name: '保存' }))
     const err = naming.getByText(`这个名字已经用在「妈妈的 · ${basic.name}」上了，换一个吧`)
     await expect(err).toBeVisible()
     const why = await text(err)
     await narrowShot(page, 'C8-taken')
-    await naming.getByLabel('名字', { exact: true }).fill('我的手机')
+    await naming.getByLabel('备注', { exact: true }).fill('我的手机')
     await submit(page, naming.getByRole('button', { name: '保存' }))
     await expect(card(page, '我的手机')).toBeVisible()
     return `给基础版起名「妈妈的」：「${toast}」；标准版也叫「妈妈的」时输入框下「${why}」；改叫「我的手机」成功`
