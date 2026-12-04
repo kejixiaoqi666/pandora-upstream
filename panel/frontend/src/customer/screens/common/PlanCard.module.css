@@ -67,6 +67,11 @@
   margin: 0;
 }
 
+/* 套餐没写描述时不留空位（否则标题和价格之间空出一大块） */
+.desc:empty {
+  display: none;
+}
+
 .price {
   display: flex;
   align-items: baseline;
@@ -172,6 +177,8 @@
   font-size: var(--fs-caption);
   color: var(--text-3);
   text-align: center;
+  /* 窄卡里只在空格处折行，日期「2027年1月4日」不被拆成两行 */
+  word-break: keep-all;
 }
 
 @media (prefers-reduced-motion: reduce) {

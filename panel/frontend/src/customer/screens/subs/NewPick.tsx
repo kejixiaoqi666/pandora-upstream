@@ -13,7 +13,7 @@ import css from './Pages.module.css'
 import { useSheets } from './sheets'
 
 /** 「买这个」的卡：同款已有时标「你已有一份」，推荐的标「多数人选这个」，按钮下写「新链接 · 今天起到 …」 */
-function NewPlanCard({ plan, held, site }: { plan: Plan; held: readonly Subscription[]; site: string }) {
+function NewPlanCard({ plan, held }: { plan: Plan; held: readonly Subscription[] }) {
   const holders = held.filter((s) => s.plan_id === plan.id)
   const price = headlinePrice(plan)
   const badge = holders.length
@@ -35,7 +35,6 @@ function NewPlanCard({ plan, held, site }: { plan: Plan; held: readonly Subscrip
   return (
     <PlanCard
       plan={plan}
-      site={site}
       badge={badge}
       action={
         <Btn href={href('/checkout', { new: plan.id })} tone={plan.recommended ? 'primary' : 'soft'} full id={`btn-new-${plan.id}`}>
@@ -81,7 +80,7 @@ export function NewPick() {
       ) : (
         <div className={css.plans}>
           {buyable.map((p) => (
-            <NewPlanCard key={p.id} plan={p} held={h.held} site={h.site} />
+            <NewPlanCard key={p.id} plan={p} held={h.held} />
           ))}
         </div>
       )}

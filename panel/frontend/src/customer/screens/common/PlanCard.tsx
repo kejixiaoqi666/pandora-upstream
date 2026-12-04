@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { Eyebrow, Icon, Num, cx } from '../../kit'
+import { Icon, Num, cx } from '../../kit'
 import { RichText } from '../../../ui'
 import { gb, headlinePrice, periodOf, periodUnit, sortPrices, trafficPeriodWord, type PeriodKey, type Plan } from './catalog'
 import css from './PlanCard.module.css'
@@ -187,8 +187,6 @@ export interface OfferCardProps {
   title: string
   /** 标题旁的角标：soft = 你在用（绿字浅底），solid = 推荐（深绿底白字） */
   badge?: { text: string; tone: 'soft' | 'solid' } | null
-  /** 标题上方的眉标（「再买一份」页写站点名）；选购页不写 */
-  eyebrow?: string
   description?: ReactNode
   /** 大价格的数字（不带 ¥）；没有价为 null */
   amount: string | null
@@ -208,10 +206,9 @@ export interface OfferCardProps {
 }
 
 /** 选购卡（展示稿 .card）：按时间、一次性、独立节点三种页签同一种版式 */
-export function OfferCard({ id, title, badge, eyebrow, description, amount, unit, alt, facts, factsNote, action, note, current = false }: OfferCardProps) {
+export function OfferCard({ id, title, badge, description, amount, unit, alt, facts, factsNote, action, note, current = false }: OfferCardProps) {
   return (
     <section className={cx(css.card, current && css.current)} id={id}>
-      {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
       <div className={css.nm}>
         <h3 className={css.title}>{title}</h3>
         {badge && <span className={cx(css.badge, badge.tone === 'solid' && css.badgeSolid)}>{badge.text}</span>}
@@ -231,8 +228,6 @@ export function OfferCard({ id, title, badge, eyebrow, description, amount, unit
 
 export interface PlanCardProps {
   plan: Plan
-  /** 眉标：站点名；选购页不传 */
-  site?: string
   badge?: { text: string; tone: 'soft' | 'solid' } | null
   current?: boolean
   action: ReactNode
@@ -253,13 +248,12 @@ function defaultPricing(plan: Plan): NonNullable<PlanCardProps['pricing']> {
 }
 
 /** 套餐卡：OfferCard 套上套餐的价格与事实（选购页、「再买一份」页） */
-export function PlanCard({ plan, site, badge, current, action, note, factsNote, pricing = defaultPricing(plan), factsSkip }: PlanCardProps) {
+export function PlanCard({ plan, badge, current, action, note, factsNote, pricing = defaultPricing(plan), factsSkip }: PlanCardProps) {
   return (
     <OfferCard
       id={`plan-${plan.id}`}
       title={plan.name}
       badge={badge}
-      eyebrow={site}
       description={plan.description ? <RichText source={plan.description} /> : null}
       amount={pricing.amount === null ? null : moneyShort(pricing.amount).replace(/^¥/, '')}
       unit={pricing.unit}
