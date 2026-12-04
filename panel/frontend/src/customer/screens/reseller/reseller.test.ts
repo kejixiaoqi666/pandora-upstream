@@ -10,6 +10,7 @@ import {
   inOpenOrder,
   isPicked,
   itemActions,
+  openedNote,
   NO_SELECTION,
   noLinksText,
   parseLinks,
@@ -208,5 +209,12 @@ describe('reseller model', () => {
     expect(trafficRatio(item({ traffic_limit: null }))).toBeNull()
     expect(trafficRatio(item({ traffic_limit: 100, traffic_used: 25 }))).toBe(0.25)
     expect(trafficRatio(item({ traffic_limit: 100, traffic_used: 300 }))).toBe(1)
+  })
+})
+
+describe('统计卡「开出」小字', () => {
+  it('讲清开出含待激活和已销毁的，有续费再带份数', () => {
+    expect(openedNote(0)).toBe('含还没激活、后来销毁的')
+    expect(openedNote(1)).toBe('含还没激活、后来销毁的；另续费 1 份')
   })
 })
