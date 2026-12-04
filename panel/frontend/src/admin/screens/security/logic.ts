@@ -237,6 +237,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['plugin.hook.delete', '删 Webhook 钩子'],
   ['plugin.hook.save', '保存 Webhook 钩子'],
   ['registration.settings_changed', '改注册设置'],
+  ['reseller.accounts_linked', '为分销订阅生成客户账号'],
   ['reseller.applied', '申请成为分销商'],
   ['reseller.approved', '通过分销申请'],
   ['reseller.brand_changed', '分销商改品牌名'],

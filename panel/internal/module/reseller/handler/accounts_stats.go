@@ -1,0 +1,70 @@
+package handler
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"github.com/aegispanel/aegis/internal/module/reseller/service"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/httpx"
+)
+
+type accountsResponse struct {
+	Created   int `json:"created"`
+	Remaining int `json:"remaining"`
+}
+
+// ensureAccounts 给自己名下还没挂靠账号的分销订阅补建账号（一次最多一批，可重复点）。
+func (h *Handler) ensureAccounts(c *gin.Context) {
+	r, err := h.svc.EnsureAccounts(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, accountsResponse{Created: r.Created, Remaining: r.Remaining})
+}
+
+type statsTotalsDTO struct {
+	Opened   int   `json:"opened"`
+	Renewed  int   `json:"renewed"`
+	Spent    int64 `json:"spent"`
+	Refunded int64 `json:"refunded"`
+}
+
+type statsDayDTO struct {
+	Date string `json:"date"`
+	statsTotalsDTO
+}
+
+type statsResponse struct {
+	Today statsTotalsDTO `json:"today"`
+	Week  statsTotalsDTO `json:"week"`
+	Month statsTotalsDTO `json:"month"`
+	All   statsTotalsDTO `json:"all"`
+	Days  []statsDayDTO  `json:"days"`
+}
+
+func (cc *cents) totals(t service.StatsTotals) statsTotalsDTO {
+	return statsTotalsDTO{Opened: t.Opened, Renewed: t.Renewed, Spent: cc.of(t.Spent), Refunded: cc.of(t.Refunded)}
+}
+
+// stats 是分销中心统计（金额单位：分）。
+func (h *Handler) stats(c *gin.Context) {
+	st, err := h.svc.MyStats(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var cc cents
+	out := statsResponse{
+		Today: cc.totals(st.Today), Week: cc.totals(st.Week), Month: cc.totals(st.Month), All: cc.totals(st.All),
+		Days: make([]statsDayDTO, 0, len(st.Days)),
+	}
+	for _, d := range st.Days {
+		out.Days = append(out.Days, statsDayDTO{Date: d.Date, statsTotalsDTO: cc.totals(d.StatsTotals)})
+	}
+	if cc.err != nil {
+		httpx.Fail(c, errs.Wrap(errs.Internal, cc.err))
+		return
+	}
+	httpx.OK(c, out)
+}

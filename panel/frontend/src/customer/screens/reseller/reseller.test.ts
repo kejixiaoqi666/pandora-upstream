@@ -34,6 +34,7 @@ const item = (over: Partial<ResellerItem>): ResellerItem => ({
   traffic_limit: 80 * G,
   traffic_used: 0,
   created_at: '2026-12-01T00:00:00Z',
+  account_email: '',
   ...over,
 })
 
@@ -95,18 +96,18 @@ describe('reseller model', () => {
     const day = (iso: string) => iso.slice(0, 10)
     const rows = csvRows(
       [
-        item({ label: 'A001', traffic_used: 3 * G }),
+        item({ label: 'A001', traffic_used: 3 * G, account_email: 'shop-000001@example.test' }),
         item({ state: 'live', period_end: '2027-01-05T00:00:00Z', traffic_limit: null }),
         item({ state: 'live', period_end: null }),
         item({ state: 'ended', link: '' }),
       ],
       day,
     )
-    expect(rows[0]).toEqual(['备注', '链接', '套餐', '状态', '到期', '已用流量', '总流量', '开通时间'])
-    expect(rows[1]).toEqual(['A001', 'https://s.example/a/1', '小杯80G', '待激活', '客户第一次用时开始算', '3G', '80G', '2026-12-01'])
-    expect(rows[2]?.slice(3, 7)).toEqual(['使用中', '2027-01-05', '0M', '不限'])
-    expect(rows[3]?.[4]).toBe('永久有效')
-    expect(rows[4]?.slice(1, 4)).toEqual(['', '小杯80G', '已停用'])
+    expect(rows[0]).toEqual(['备注', '链接', '客户账号', '套餐', '状态', '到期', '已用流量', '总流量', '开通时间'])
+    expect(rows[1]).toEqual(['A001', 'https://s.example/a/1', 'shop-000001@example.test', '小杯80G', '待激活', '客户第一次用时开始算', '3G', '80G', '2026-12-01'])
+    expect(rows[2]?.slice(4, 8)).toEqual(['使用中', '2027-01-05', '0M', '不限'])
+    expect(rows[3]?.[5]).toBe('永久有效')
+    expect(rows[4]?.slice(1, 5)).toEqual(['', '', '小杯80G', '已停用'])
   })
 
   it('文件名按本机时间补零', () => {

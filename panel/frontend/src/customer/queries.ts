@@ -323,7 +323,7 @@ export const resellerMeSchema = z.object({
   discount_bp: z.number().int(),
   daily_limit: z.number().int(),
   balance: z.number().int(),
-  counts: z.object({ pending: z.number().int(), live: z.number().int(), expired: z.number().int(), ended: z.number().int() }),
+  counts: z.object({ pending: z.number().int(), live: z.number().int(), expired: z.number().int(), ended: z.number().int(), unlinked: z.number().int().default(0) }),
 })
 export type ResellerMe = z.output<typeof resellerMeSchema>
 

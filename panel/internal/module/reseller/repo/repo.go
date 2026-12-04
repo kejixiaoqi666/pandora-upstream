@@ -171,3 +171,18 @@ func (r *Repo) Resellers(ctx context.Context, f ResellerFilter) ([]model.Reselle
 	}
 	return out, total, nil
 }
+
+// LockAccounts 在当前事务里拿本人的挂靠账号咨询锁：同一个分销商补建账号排队，编号与挂靠不打架。
+func (r *Repo) LockAccounts(ctx context.Context, userID uuid.UUID) error {
+	return mapErr(r.d.Conn(ctx).Exec(
+		"SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+		"reseller:accounts:"+userID.String(),
+	).Error)
+}
+
+// AllResellerIDs 列全部分销商的账号 id（不分状态；后台命令补建挂靠账号用）。
+func (r *Repo) AllResellerIDs(ctx context.Context) ([]uuid.UUID, error) {
+	out := []uuid.UUID{}
+	err := r.d.Conn(ctx).Raw("SELECT user_id FROM resellers ORDER BY approved_at, user_id").Scan(&out).Error
+	return out, mapErr(err)
+}

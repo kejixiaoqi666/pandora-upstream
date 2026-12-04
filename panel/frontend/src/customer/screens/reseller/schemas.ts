@@ -23,6 +23,8 @@ export const resellerItemSchema = z.object({
   traffic_limit: z.number().int().nullable(),
   traffic_used: z.number().int(),
   created_at: z.string(),
+  // 挂靠账号邮箱（登录密码同邮箱）；还没建为空串
+  account_email: z.string().default(''),
 })
 export type ResellerItem = z.output<typeof resellerItemSchema>
 
@@ -57,3 +59,18 @@ export const destroyPreviewSchema = z.object({
   window_remaining_seconds: z.number().int().nullable(),
 })
 export type DestroyPreview = z.output<typeof destroyPreviewSchema>
+
+// POST v1/me/reseller/accounts（accountsResponse）：这次建了几个挂靠账号、还剩几份没挂（一次最多一批，剩的再点一次）
+export const accountsSchema = z.object({ created: z.number().int(), remaining: z.number().int() })
+
+// GET v1/me/reseller/stats（statsResponse）：按站点时区的自然日；金额整数分。days 是近 30 天（含今天），旧的在前，没数的日子全零
+const statsTotalsSchema = z.object({ opened: z.number().int(), renewed: z.number().int(), spent: z.number().int(), refunded: z.number().int() })
+export type StatsTotals = z.output<typeof statsTotalsSchema>
+export const statsSchema = z.object({
+  today: statsTotalsSchema,
+  week: statsTotalsSchema,
+  month: statsTotalsSchema,
+  all: statsTotalsSchema,
+  days: z.array(statsTotalsSchema.extend({ date: z.string() })),
+})
+export type ResellerStats = z.output<typeof statsSchema>

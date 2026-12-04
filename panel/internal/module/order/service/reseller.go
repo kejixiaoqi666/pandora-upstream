@@ -18,6 +18,7 @@ import (
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
+	"github.com/aegispanel/aegis/internal/module/order/repo"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -402,4 +403,12 @@ func uniqueIDs(ids []uuid.UUID) []uuid.UUID {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
 	return out
+}
+
+// ResellerDay 是分销中心统计的一天（站点时区）。
+type ResellerDay = repo.ResellerDay
+
+// ResellerDaily 按站点时区 tz 的自然日汇总本人从 since 起的分销开通、续费（份数与花费）与销毁退款（只读）。
+func (s *Service) ResellerDaily(ctx context.Context, userID uuid.UUID, since time.Time, tz string) ([]ResellerDay, error) {
+	return s.repo.ResellerDaily(ctx, userID, since, tz)
 }

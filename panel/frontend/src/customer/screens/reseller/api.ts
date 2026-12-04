@@ -3,6 +3,7 @@ import { noContent, type ApiClient } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { RESELLER_KEY, resellerApplicationSchema } from '../../queries'
 import {
+  accountsSchema,
   destroyedSchema,
   destroyPreviewSchema,
   openedSchema,
@@ -10,6 +11,7 @@ import {
   renewedSchema,
   resellerListSchema,
   rotatedSchema,
+  statsSchema,
   usageDigestSchema,
   type ResellerItem,
   type ResellerState,
@@ -159,5 +161,25 @@ export function useRotate() {
     mutationFn: ({ id, key }: { id: string; key: string }) =>
       api.post(`v1/me/reseller/subscriptions/${encodeURIComponent(id)}/rotate`, rotatedSchema, { idempotencyKey: key }),
     onSettled: () => void client.invalidateQueries({ queryKey: LIST_KEY }),
+  })
+}
+
+export function useResellerStats(enabled: boolean) {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['customer', 'reseller', 'stats'],
+    queryFn: ({ signal }) => api.get('v1/me/reseller/stats', statsSchema, { signal }),
+    enabled,
+    meta: { topics: ['subscriptions.changed', 'orders.changed'] },
+  })
+}
+
+/** 给还没挂靠账号的分销订阅补建账号（一次一批，可重复点）；成功后刷新总览（未挂份数）与列表（账号邮箱） */
+export function useEnsureAccounts() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post('v1/me/reseller/accounts', accountsSchema, { body: {} }),
+    onSettled: () => void client.invalidateQueries({ queryKey: RESELLER_KEY }),
   })
 }

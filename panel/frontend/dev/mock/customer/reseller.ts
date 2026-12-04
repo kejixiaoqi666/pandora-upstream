@@ -12,6 +12,8 @@ import { customerState, gate, linkUrl, newToken, type CustomerState } from './fi
 //   GET  /v1/me/reseller/subscriptions           列表（state / q / limit / offset）
 //   GET  /v1/me/reseller/subscriptions/:id/usage 用量摘要
 //   POST /v1/me/reseller/open|renew              批量开 / 续（幂等 reseller_open / reseller_renew）
+//   GET  /v1/me/reseller/stats                   统计 statsResponse（今天、近 7 天、本月、累计 + 近 30 天每天）
+//   POST /v1/me/reseller/accounts                给没挂靠账号的分销订阅补建账号 {created, remaining}
 //   GET  …/:id/destroy-preview、POST …/:id/destroy（幂等 reseller_destroy）、POST …/:id/rotate（幂等 reseller_rotate）
 // 演示账号缺省是 active 的分销商、总开关开着；名下三份固定 id 的分销订阅各演示一种退款情形（守卫 tests/mock-customer-reseller.test.ts）。
 // 只在假后端里：POST /v1/__mock/reseller {enabled?, status?: '' | 'active' | 'suspended' | 'pending' | 'rejected'} 切开关与身份，切场景复原。
@@ -45,6 +47,8 @@ interface ResellerSub {
   trafficUsed: number
   createdAt: string
   paid: number
+  /** 挂靠账号邮箱（口令同邮箱）；'' = 还没建 */
+  account: string
   /** 固定种子的预估；新开的按「待激活原数退回」或按用量 */
   preview?: DestroyPreview
 }
@@ -68,9 +72,16 @@ interface ResellerState {
   discountBP: number
   dailyLimit: number
   openedToday: number
+  /** 下一个挂靠账号编号 */
+  nextAccount: number
+  /** 销毁退回流水（统计用） */
+  refunds: { at: string; amount: number }[]
   application: Application | null
   subs: ResellerSub[]
 }
+
+// 演示账号的挂靠账号：demo-000001@example.com 起（真后端按分销商自己的邮箱拼）
+const accountEmail = (n: number) => `demo-${String(n).padStart(6, '0')}@example.com`
 
 const STD = '6f1c2a10-0000-4000-8000-000000000001'
 const STD_MONTH = '6f1c2a10-0000-4000-8000-000000000011'
@@ -91,6 +102,7 @@ function seed(): ResellerState {
     trafficUsed: 0,
     createdAt: iso(now - 10 * DAY_MS),
     paid: 2400,
+    account: '',
     ...init,
   })
   return {
@@ -100,6 +112,8 @@ function seed(): ResellerState {
     discountBP: 2000,
     dailyLimit: 200,
     openedToday: 0,
+    nextAccount: 4,
+    refunds: [{ at: iso(now - 5 * DAY_MS), amount: 1200 }],
     application: {
       id: '0193a000-0000-7000-8000-00000000a001',
       contact: 'tg: @demo_shop',
@@ -113,19 +127,19 @@ function seed(): ResellerState {
     subs: [
       // 永久不限流量，激活第 3 天：全退，窗口还剩 4 天
       sub({
-        id: '0193a000-0000-7000-8000-00000000d001', label: 'A20261130', planId: FOREVER, priceId: FOREVER_PRICE, permanent: true,
+        id: '0193a000-0000-7000-8000-00000000d001', label: 'A20261130', planId: FOREVER, priceId: FOREVER_PRICE, permanent: true, account: accountEmail(1),
         lastFetchedAt: iso(now - 2 * 3600_000), trafficUsed: 12 * GIB, createdAt: iso(now - 3 * DAY_MS),
         preview: { rule: 'flat_window', refund: 2400, activation_pending: false, window_remaining_seconds: 4 * DAY },
       }),
       // 永久不限流量，激活已过 7 天：不退
       sub({
-        id: '0193a000-0000-7000-8000-00000000d002', label: 'A20261118', planId: FOREVER, priceId: FOREVER_PRICE, permanent: true,
+        id: '0193a000-0000-7000-8000-00000000d002', label: 'A20261118', planId: FOREVER, priceId: FOREVER_PRICE, permanent: true, account: accountEmail(2),
         lastFetchedAt: iso(now - 26 * 3600_000), trafficUsed: 88 * GIB, createdAt: iso(now - 15 * DAY_MS),
         preview: { rule: 'flat_window', refund: 0, activation_pending: false, window_remaining_seconds: 0 },
       }),
       // 30 天 200G，用掉一部分：按用量折算
       sub({
-        id: '0193a000-0000-7000-8000-00000000d003', label: '', planId: STD, priceId: STD_MONTH, periodEnd: now + 18 * DAY_MS,
+        id: '0193a000-0000-7000-8000-00000000d003', label: '', planId: STD, priceId: STD_MONTH, periodEnd: now + 18 * DAY_MS, account: accountEmail(3),
         lastFetchedAt: iso(now - 40 * 60_000), trafficUsed: 63 * GIB, createdAt: iso(now - 12 * DAY_MS),
         preview: { rule: 'prorated', refund: 1376, activation_pending: false, window_remaining_seconds: null },
       }),
@@ -170,8 +184,21 @@ function itemView(s: ResellerSub) {
     traffic_limit: plan?.trafficBytes ?? null,
     traffic_used: s.trafficUsed,
     created_at: s.createdAt,
+    account_email: s.account,
   }
 }
+
+function linkAccounts(r: ResellerState, only?: readonly string[]): number {
+  let n = 0
+  for (const s of [...r.subs].reverse()) {
+    if (s.account || s.ended || n >= BATCH_MAX || (only && !only.includes(s.id))) continue
+    s.account = accountEmail(r.nextAccount++)
+    n++
+  }
+  return n
+}
+
+const unlinkedOf = (r: ResellerState) => r.subs.filter((s) => !s.account && !s.ended).length
 
 const unitPrice = (retail: number, bp: number) => Math.trunc((retail * (10000 - Math.min(Math.max(bp, 0), 9000))) / 10000)
 
@@ -228,8 +255,9 @@ export const reseller: MockModule = {
       if (!(await gate(ctx))) return
       const r = rs(ctx.user.userId)
       const isReseller = r.status !== ''
-      const counts = { pending: 0, live: 0, expired: 0, ended: 0 }
+      const counts = { pending: 0, live: 0, expired: 0, ended: 0, unlinked: 0 }
       if (isReseller) for (const s of r.subs) counts[stateOf(s)]++
+      if (isReseller) counts.unlinked = unlinkedOf(r)
       ctx.send(200, {
         enabled: r.enabled,
         application: r.application,
@@ -292,7 +320,7 @@ export const reseller: MockModule = {
       const q = (ctx.query.get('q') ?? '').trim()
       const limit = Math.min(Math.max(Number(ctx.query.get('limit') ?? 50) || 50, 1), 500)
       const offset = Math.max(Number(ctx.query.get('offset') ?? 0) || 0, 0)
-      const hits = r.subs.filter((s) => (!state || stateOf(s) === state) && (!q || s.label.includes(q) || (!s.ended && linkUrl(s.token).endsWith(q.split('/').pop() ?? q))))
+      const hits = r.subs.filter((s) => (!state || stateOf(s) === state) && (!q || s.label.includes(q) || s.account.includes(q) || (!s.ended && linkUrl(s.token).endsWith(q.split('/').pop() ?? q))))
       ctx.send(200, { items: hits.slice(offset, offset + limit).map(itemView), total: hits.length })
     },
 
@@ -355,6 +383,7 @@ export const reseller: MockModule = {
             })
           }
           r.openedToday += count
+          linkAccounts(r, ids)
           moveBalance(state, 'balance_hold', -total, `分销开通 ${count} 份`)
           return { status: 201, body: { subscription_ids: ids, unit_price: unit, total } }
         })
@@ -427,6 +456,7 @@ export const reseller: MockModule = {
           if (s.ended) throw new Refuse(409, 'conflict', '已经终止过了')
           const refund = previewOf(s).refund
           s.ended = true
+          if (refund > 0) r.refunds.push({ at: new Date().toISOString(), amount: refund })
           if (refund > 0) moveBalance(customerState(ctx.user.userId), 'reseller_refund', refund, '分销销毁退回')
           return { status: 200, body: { refund } }
         }),
@@ -444,6 +474,40 @@ export const reseller: MockModule = {
           return { status: 200, body: { link: linkUrl(s.token) } }
         }),
       ),
+
+    'GET /v1/me/reseller/stats': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const r = rs(ctx.user.userId)
+      if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
+      const zero = () => ({ opened: 0, renewed: 0, spent: 0, refunded: 0 })
+      const today = new Date()
+      today.setHours(0, 0, 0, 0)
+      const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      const days = Array.from({ length: 30 }, (_, i) => ({ date: key(new Date(today.getTime() - (29 - i) * DAY_MS)), ...zero() }))
+      const byDay = new Map(days.map((d) => [d.date, d]))
+      const out = { today: zero(), week: zero(), month: zero(), all: zero() }
+      const add = (at: string, f: (t: ReturnType<typeof zero>) => void) => {
+        const d = new Date(at)
+        d.setHours(0, 0, 0, 0)
+        f(out.all)
+        if (d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth()) f(out.month)
+        if (today.getTime() - d.getTime() < 7 * DAY_MS) f(out.week)
+        if (d.getTime() === today.getTime()) f(out.today)
+        const row = byDay.get(key(d))
+        if (row) f(row)
+      }
+      for (const s of r.subs) add(s.createdAt, (t) => ((t.opened += 1), (t.spent += s.paid)))
+      for (const f of r.refunds) add(f.at, (t) => (t.refunded += f.amount))
+      ctx.send(200, { ...out, days })
+    },
+
+    'POST /v1/me/reseller/accounts': (ctx) =>
+      run(() => {
+        const r = rs(ctx.user.userId)
+        requireActive(r)
+        const created = linkAccounts(r)
+        return { status: 200, body: { created, remaining: unlinkedOf(r) } }
+      }).then((res) => ctx.send(res.status, res.body)),
 
     // 只在假后端里：切分销总开关与演示账号的分销身份（'pending' / 'rejected' 是「还不是分销商、申请待审 / 被驳回」）
     'POST /v1/__mock/reseller': async (ctx) => {
