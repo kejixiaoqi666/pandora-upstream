@@ -1,5 +1,6 @@
-// 工单图片的纯逻辑（用户端与后台回复框共用）：与 support 的 imagesafe / attachments.go 同口径
-//（10 MB、JPG / PNG / WebP、每条消息最多 10 张），前端先拦一道免得白传；张数的真正上限以上传回包的 remaining 与 409 为准
+// 工单图片的纯逻辑（用户端与后台回复框共用）：选进来的原图限 10 MB、JPG / PNG / WebP，每条消息最多 10 张
+//（浏览器压完再传，面板 imagesafe 只收压好的 3 MB 以内）；张数的真正上限以上传回包的 remaining 与 409 为准
+import type { Compressed } from './image-compress'
 
 export const IMAGE_MAX_BYTES = 10 << 20
 export const IMAGES_PER_MESSAGE = 10
@@ -34,4 +35,14 @@ export function clipboardImages(data: Pick<DataTransfer, 'files' | 'items'> | nu
     const f = it.getAsFile()
     return f ? [f] : []
   })
+}
+
+export type ImageUpload = Pick<Compressed, 'file' | 'thumb'>
+
+/** 上传请求体：file 是图，thumb 是缩略图（没有就不带，面板对小图拿图本身当缩略图） */
+export function imageUploadForm(img: ImageUpload): FormData {
+  const form = new FormData()
+  form.append('file', img.file)
+  if (img.thumb) form.append('thumb', img.thumb, img.thumb.type === 'image/webp' ? 'thumb.webp' : 'thumb.jpg')
+  return form
 }

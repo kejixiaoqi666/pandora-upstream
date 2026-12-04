@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ticketDetailSchema, ticketRowSchema, type TicketDetail } from './api'
-import { fitSize, pickEncoding, SHRINK_MAX_BYTES, type Encode } from '../../../ui/image-canvas'
+import { pickEncoding, type Encode } from '../../../ui/image-canvas'
+import { fitSize, SHRINK_MAX_BYTES } from '../../../ui/image-plan'
 import { systemText } from '../../../core/ticket-text'
 import { authorLabel, canClose, canWithdraw, dayLabel, listTime, lostMessage, messageText, messageTime, threadItems, ticketRoute, ticketStatus, validateTicket } from './model'
 
@@ -165,17 +166,17 @@ describe('上传前缩图', () => {
     }
     return { calls, encode }
   }
-  const MB = 1024 * 1024
 
-  it('尺寸与体积都在限内：原文件原样传，不重新编码', async () => {
-    const f = fake(1, () => 1)
-    expect(await pickEncoding({ width: 1170, height: 2532, type: 'image/png', size: 900 * 1024 }, f.encode)).toBeNull()
-    expect(f.calls).toHaveLength(0)
+  it('尺寸与体积都在限内也重新编码一次（摆正方向、去元数据），PNG 保持 PNG', async () => {
+    const f = fake(0.3, () => 0.2)
+    const out = await pickEncoding({ width: 1170, height: 2532, type: 'image/png' }, f.encode)
+    expect(out!.type).toBe('image/png')
+    expect(f.calls).toEqual([{ width: 1170, height: 2532, type: 'image/png', quality: undefined }])
   })
 
   it('体积小但尺寸超了照样缩（只看体积会漏）', async () => {
     const f = fake(0.1, () => 0.1)
-    const out = await pickEncoding({ width: 6000, height: 4000, type: 'image/jpeg', size: 1 * MB }, f.encode)
+    const out = await pickEncoding({ width: 6000, height: 4000, type: 'image/jpeg' }, f.encode)
     expect(out?.type).toBe('image/jpeg')
     expect(f.calls[0]).toMatchObject({ width: 3000, height: 2000 })
   })
@@ -183,7 +184,7 @@ describe('上传前缩图', () => {
   it('尺寸在限内但体积超了：不缩尺寸，降质量压进 1.5 MB', async () => {
     // 2000×1500 = 3 MP；q=0.9 时 0.6 B/px ≈ 1.72 MB 超，q=0.82 时 0.45 B/px ≈ 1.29 MB 过
     const f = fake(2, (q) => (q >= 0.9 ? 0.6 : 0.45))
-    const out = await pickEncoding({ width: 2000, height: 1500, type: 'image/jpeg', size: 4 * MB }, f.encode)
+    const out = await pickEncoding({ width: 2000, height: 1500, type: 'image/jpeg' }, f.encode)
     expect(out!.size).toBeLessThanOrEqual(SHRINK_MAX_BYTES)
     expect(f.calls.map((c) => [c.width, c.height, c.quality])).toEqual([
       [2000, 1500, 0.9],
@@ -192,7 +193,7 @@ describe('上传前缩图', () => {
   })
 
   it('PNG 截图先试 PNG，放得下就保持 PNG；放不下改 JPEG', async () => {
-    const shot = { width: 1290, height: 2796, type: 'image/png', size: 2.5 * MB }
+    const shot = { width: 1290, height: 2796, type: 'image/png' }
     const fits = fake(0.35, () => 0.2)
     expect((await pickEncoding(shot, fits.encode))!.type).toBe('image/png')
     const tooBig = fake(1.2, () => 0.2)
@@ -204,7 +205,7 @@ describe('上传前缩图', () => {
   it('最低质量还超就继续缩，每次尝试短边都不超过 2000，结果在限内', async () => {
     // 噪点很多的照片：q 无论多低都要 0.5 B/px，2667×2000 ≈ 2.54 MB，要再缩几轮才放得下
     const f = fake(3, () => 0.5)
-    const out = await pickEncoding({ width: 8000, height: 6000, type: 'image/jpeg', size: 20 * MB }, f.encode)
+    const out = await pickEncoding({ width: 8000, height: 6000, type: 'image/jpeg' }, f.encode)
     expect(out!.size).toBeLessThanOrEqual(SHRINK_MAX_BYTES)
     expect(Math.max(...f.calls.map((c) => Math.min(c.width, c.height)))).toBe(2000)
     expect(f.calls.at(-1)!.height).toBeLessThan(2000)
@@ -213,19 +214,16 @@ describe('上传前缩图', () => {
   it('超长截图：尺寸在限内只按体积压，不缩窄', async () => {
     // 1170×6000 的 PNG 3 MB；PNG 重编码 0.3 B/px ≈ 2 MB 超，JPEG 0.9 档 0.2 B/px ≈ 1.34 MB 过
     const f = fake(0.3, () => 0.2)
-    const out = await pickEncoding({ width: 1170, height: 6000, type: 'image/png', size: 3 * MB }, f.encode)
+    const out = await pickEncoding({ width: 1170, height: 6000, type: 'image/png' }, f.encode)
     expect(out!.type).toBe('image/jpeg')
     expect(f.calls.every((c) => c.width === 1170 && c.height === 6000)).toBe(true)
   })
 
-  it('怎么都压不进：回最小的一次（比原文件小才回），编码失败的不算', async () => {
+  it('怎么都压不进或都编码失败：回 null（不传超限的图）', async () => {
     const huge = fake(50, () => 50)
-    const src = { width: 4000, height: 3000, type: 'image/jpeg', size: 6 * MB }
+    const src = { width: 4000, height: 3000, type: 'image/jpeg' }
     expect(await pickEncoding(src, huge.encode)).toBeNull()
-    const near = fake(1, () => 0.4)
-    const out = await pickEncoding({ ...src, size: 9 * MB }, async (w, h, t, q) => (h >= 2000 ? near.encode(w, h, t, q) : null))
-    expect(out!.size).toBeGreaterThan(SHRINK_MAX_BYTES)
-    expect(out!.size).toBeLessThan(9 * MB)
+    expect(await pickEncoding(src, async () => null)).toBeNull()
   })
 })
 

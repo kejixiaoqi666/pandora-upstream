@@ -3,6 +3,7 @@ import { useCallback } from 'react'
 import { z } from 'zod'
 import { fetchImageDataUrl } from '../../../core/authImage'
 import { useApi } from '../../../shell/runtime'
+import { imageUploadForm, type ImageUpload } from '../../../ui/image-drafts'
 
 // ---------------------------------------------------------------------------
 // 枚举：后端封闭列表（库 CHECK、support.Categories；分类 11-12 起五类，迁移 00145），未知值判为不符约定
@@ -152,9 +153,8 @@ const uploadSchema = attachmentSchema.extend({ remaining: count })
 export function useUploadImage(ticketId: string) {
   const api = useApi()
   return useMutation({
-    mutationFn: (file: File) => {
-      const form = new FormData()
-      form.append('file', file)
+    mutationFn: (img: ImageUpload) => {
+      const form = imageUploadForm(img)
       return api.post(`v1/tickets/${encodeURIComponent(ticketId)}/attachments`, uploadSchema, { body: form })
     },
   })

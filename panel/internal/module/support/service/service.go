@@ -191,10 +191,6 @@ type Service struct {
 	now           func() time.Time
 	rt            *realtime.Publisher // 实时推送（realtime.go 的 UseRealtime）；nil 时不推
 	alerts        AttachmentAlerts    // 附件存储告警（attachments_sweep.go）
-	// imgSlots 是图片处理的并发闸（attachments.go）
-	imgSlots chan struct{}
-	// imgWait 是排队等并发闸的上限，缺省 decodeWait
-	imgWait time.Duration
 	// alertBytes 是字节表告警线，缺省 AttachmentAlertBytes
 	alertBytes int64
 }
@@ -212,8 +208,6 @@ func newService(r store, txm txRunner, audit auditWriter, idem idempotency, user
 		audit:      audit,
 		idem:       idem,
 		users:      users,
-		imgSlots:   make(chan struct{}, decodeSlots),
-		imgWait:    decodeWait,
 		alertBytes: AttachmentAlertBytes,
 		now:        func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}

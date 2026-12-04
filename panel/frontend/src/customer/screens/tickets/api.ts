@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { fetchImageDataUrl } from '../../../core/authImage'
 import { useApi } from '../../../shell/runtime'
+import { imageUploadForm, type ImageUpload } from '../../../ui/image-drafts'
 import { ordersPageSchema } from '../common/orders'
 
 // ---------------------------------------------------------------------------
@@ -160,9 +161,8 @@ const uploadSchema = attachmentSchema.extend({ remaining: z.number().int() })
 export function useUploadImage(ticketId: string | null) {
   const api = useApi()
   return useMutation({
-    mutationFn: async (file: File) => {
-      const form = new FormData()
-      form.append('file', file)
+    mutationFn: async (img: ImageUpload) => {
+      const form = imageUploadForm(img)
       const path = ticketId ? `v1/support/tickets/${encodeURIComponent(ticketId)}/attachments` : 'v1/support/attachments'
       return api.post(path, uploadSchema, { body: form })
     },

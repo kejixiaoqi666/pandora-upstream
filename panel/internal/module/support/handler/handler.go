@@ -24,8 +24,8 @@ type Service interface {
 	MyTickets(ctx context.Context) ([]service.Ticket, error)
 	MyTicket(ctx context.Context, id uuid.UUID) (service.TicketDetail, error)
 	UserReply(ctx context.Context, id uuid.UUID, body string, attachmentIDs []uuid.UUID, reply service.ReplyFunc) error
-	UploadAttachment(ctx context.Context, ticketID *uuid.UUID, raw []byte) (service.Upload, error)
-	AdminUploadAttachment(ctx context.Context, ticketID uuid.UUID, raw []byte) (service.Upload, error)
+	UploadAttachment(ctx context.Context, ticketID *uuid.UUID, in service.ImageUpload) (service.Upload, error)
+	AdminUploadAttachment(ctx context.Context, ticketID uuid.UUID, in service.ImageUpload) (service.Upload, error)
 	MyAttachment(ctx context.Context, ticketID, attID uuid.UUID, thumb bool) (service.AttachmentBlob, error)
 	AdminAttachment(ctx context.Context, ticketID, attID uuid.UUID, thumb bool) (service.AttachmentBlob, error)
 	UserClose(ctx context.Context, id uuid.UUID, reply service.ReplyFunc) error

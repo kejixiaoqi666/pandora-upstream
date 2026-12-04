@@ -25,7 +25,7 @@ export async function fetchImageDataUrl(
   path: string,
   opts: { query?: Record<string, string>; signal?: AbortSignal } = {},
 ): Promise<string> {
-  const res = await api.requestRaw(path, { accept: 'image/jpeg, image/png', query: opts.query, signal: opts.signal })
+  const res = await api.requestRaw(path, { accept: 'image/webp, image/jpeg, image/png', query: opts.query, signal: opts.signal })
   const type = res.headers.get('Content-Type') ?? ''
   if (!isImageType(type)) throw new ApiError({ status: res.status, code: 'invalid_response', message: '图片读取失败' })
   return blobToDataUrl(await res.blob(), type)

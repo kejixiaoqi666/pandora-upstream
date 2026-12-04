@@ -1,17 +1,17 @@
-// 工单图片压缩 worker：用 Google Squoosh 的编码器（jSquash 移植的 WebAssembly 版）。
-// 解码与摆正交给浏览器（createImageBitmap，按 EXIF 方向），缩放用 Squoosh 的 Lanczos3（预乘透明、线性光），编码用 libwebp。
+// 工单图片压缩 worker：编码用 Google Squoosh 的 libwebp（jSquash 移植的 WebAssembly 版），出 WebP 和缩略图。
+// 解码、摆正（EXIF 方向）、缩放交给浏览器原生实现（createImageBitmap + OffscreenCanvas 高质量缩放，几十毫秒）；
+// 质量一档编到底，超了按体积估算一步缩到位，通常一次编码就完（squoosh.app 也是一次编码）。
 // 在 worker 里跑：主线程不卡；入口页 CSP 不必放开 wasm-unsafe-eval（worker 脚本自己的响应不带 CSP）。
 import encodeWebp from '@jsquash/webp/encode.js'
-import initResize, { resize } from '@jsquash/resize/lib/resize/pkg/squoosh_resize.js'
-import { fitSize, MAX_INPUT_PIXELS, nextScale, ROUNDS, SHRINK_MAX_BYTES, webpQualities } from './image-plan'
+import { fitSize, MAX_INPUT_PIXELS, nextScale, ROUNDS, SHRINK_MAX_BYTES, THUMB_QUALITY, thumbSize, webpQuality } from './image-plan'
 
 export interface SquooshRequest {
   id: number
   file: Blob
 }
-export type SquooshResponse = { id: number; ok: true; data: ArrayBuffer; width: number; height: number } | { id: number; ok: false; error: string }
-
-const LANCZOS3 = 3
+export type SquooshResponse =
+  | { id: number; ok: true; data: ArrayBuffer; thumb: ArrayBuffer; width: number; height: number }
+  | { id: number; ok: false; error: string }
 
 interface WorkerScope {
   onmessage: ((e: MessageEvent<SquooshRequest>) => void) | null
@@ -19,58 +19,49 @@ interface WorkerScope {
 }
 const scope = self as unknown as WorkerScope
 
-let resizeReady: Promise<unknown> | null = null
-
-async function compress(file: Blob): Promise<{ data: ArrayBuffer; width: number; height: number }> {
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-  const w0 = bitmap.width
-  const h0 = bitmap.height
-  if (w0 * h0 > MAX_INPUT_PIXELS) {
-    bitmap.close()
-    throw new Error('too many pixels')
-  }
-  const canvas = new OffscreenCanvas(w0, h0)
+/** 把原图按 w×h 画出来取像素（浏览器高质量缩放） */
+function pixels(src: ImageBitmap, w: number, h: number): ImageData {
+  const canvas = new OffscreenCanvas(w, h)
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('no 2d context')
-  ctx.drawImage(bitmap, 0, 0)
-  bitmap.close()
-  const src = ctx.getImageData(0, 0, w0, h0)
-  canvas.width = canvas.height = 1 // 放掉画布内存，像素已在 src 里
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(src, 0, 0, w, h)
+  return ctx.getImageData(0, 0, w, h)
+}
 
-  resizeReady ??= initResize()
-  await resizeReady
-  const qualities = webpQualities(file.type === 'image/png')
-  let { width, height } = fitSize(w0, h0)
-  let best: { data: ArrayBuffer; width: number; height: number } | null = null
-  for (let round = 0; round < ROUNDS; round++) {
-    // 每轮都从原图缩，不在上一轮结果上叠加缩放
-    const img =
-      width === w0 && height === h0
-        ? src
-        : new ImageData(new Uint8ClampedArray(resize(new Uint8Array(src.data.buffer), w0, h0, width, height, LANCZOS3, true, true).buffer as ArrayBuffer), width, height)
-    let first = 0
-    for (const [i, quality] of qualities.entries()) {
-      // sharp YUV：红字、细线这类截图内容的色边更干净（Squoosh 的「Sharp RGB→YUV」）
-      const data = await encodeWebp(img, { quality, method: 4, use_sharp_yuv: 1 })
-      if (!best || data.byteLength < best.data.byteLength) best = { data, width, height }
-      if (data.byteLength <= SHRINK_MAX_BYTES) return { data, width, height }
-      if (i === 0) first = data.byteLength
-      // 高质量档就超了一倍多：降质量也救不回来，别白编，直接按体积估算缩一步
-      if (first > SHRINK_MAX_BYTES * 2) break
+async function compress(file: Blob): Promise<{ data: ArrayBuffer; thumb: ArrayBuffer; width: number; height: number }> {
+  const src = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  try {
+    if (src.width * src.height > MAX_INPUT_PIXELS) throw new Error('too many pixels')
+    const fromPng = file.type === 'image/png'
+    let quality = webpQuality(fromPng)
+    let { width, height } = fitSize(src.width, src.height)
+    let data: ArrayBuffer | null = null
+    for (let round = 0; round < ROUNDS; round++) {
+      // method 2：比默认的 4 快约四成，体积只大约 3%（实测 1170×9000 截图 3.7 s → 1.6 s）
+      // sharp YUV：截图里红字、细线的色边更干净（Squoosh 的「Sharp RGB→YUV」）；照片用不着，省时间
+      data = await encodeWebp(pixels(src, width, height), { quality, method: 2, use_sharp_yuv: fromPng ? 1 : 0 })
+      if (data.byteLength <= SHRINK_MAX_BYTES) break
+      // 体积约与像素数成正比：按这次的体积一步缩到位，质量顺手降一档
+      const k = nextScale(data.byteLength, SHRINK_MAX_BYTES)
+      width = Math.max(1, Math.round(width * k))
+      height = Math.max(1, Math.round(height * k))
+      quality = Math.max(60, quality - 6)
     }
-    // 按这轮最高质量的体积估算下一轮尺寸（体积约与像素数成正比），一步缩到位，不再每轮固定 0.8
-    const k = nextScale(first, SHRINK_MAX_BYTES)
-    width = Math.max(1, Math.round(width * k))
-    height = Math.max(1, Math.round(height * k))
+    if (!data || data.byteLength > SHRINK_MAX_BYTES) throw new Error('still too large')
+    const t = thumbSize(width, height)
+    const thumb = await encodeWebp(pixels(src, t.width, t.height), { quality: THUMB_QUALITY, method: 4 })
+    return { data, thumb, width, height }
+  } finally {
+    src.close()
   }
-  if (!best) throw new Error('encode failed')
-  return best
 }
 
 scope.onmessage = (e) => {
   const { id, file } = e.data
   compress(file).then(
-    (r) => scope.postMessage({ id, ok: true, ...r }, [r.data]),
+    (r) => scope.postMessage({ id, ok: true, ...r }, [r.data, r.thumb]),
     (err: unknown) => scope.postMessage({ id, ok: false, error: err instanceof Error ? err.message : String(err) }),
   )
 }

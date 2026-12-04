@@ -25,6 +25,7 @@ import (
 type attSvc struct {
 	fakeSvc
 	gotRaw    []byte
+	gotThumbB []byte
 	gotTicket *uuid.UUID
 	uploads   int
 	gotThumb  bool
@@ -34,16 +35,16 @@ type attSvc struct {
 	admin     bool
 }
 
-func (s *attSvc) UploadAttachment(_ context.Context, ticketID *uuid.UUID, raw []byte) (service.Upload, error) {
+func (s *attSvc) UploadAttachment(_ context.Context, ticketID *uuid.UUID, in service.ImageUpload) (service.Upload, error) {
 	s.uploads++
-	s.gotTicket, s.gotRaw = ticketID, raw
+	s.gotTicket, s.gotRaw, s.gotThumbB = ticketID, in.Data, in.Thumb
 	return service.Upload{Attachment: service.Attachment{ID: uuid.New(), Mime: imagesafe.MimeJPEG, Width: 4, Height: 3, Size: 9,
 		ThumbWidth: 4, ThumbHeight: 3}, Remaining: 9}, nil
 }
 
-func (s *attSvc) AdminUploadAttachment(_ context.Context, ticketID uuid.UUID, raw []byte) (service.Upload, error) {
+func (s *attSvc) AdminUploadAttachment(_ context.Context, ticketID uuid.UUID, in service.ImageUpload) (service.Upload, error) {
 	s.uploads++
-	s.admin, s.gotTicket, s.gotRaw = true, &ticketID, raw
+	s.admin, s.gotTicket, s.gotRaw, s.gotThumbB = true, &ticketID, in.Data, in.Thumb
 	return service.Upload{Attachment: service.Attachment{ID: uuid.New(), Mime: imagesafe.MimeJPEG, Width: 4, Height: 3, Size: 9,
 		ThumbWidth: 4, ThumbHeight: 3}, Remaining: 9}, nil
 }
@@ -85,6 +86,22 @@ func multipartBody(t *testing.T, field string, data []byte) (*bytes.Buffer, stri
 	return &b, w.FormDataContentType()
 }
 
+// multipartParts 按顺序拼几个文件部分（名字、内容成对）。
+func multipartParts(t *testing.T, parts ...string) (*bytes.Buffer, string) {
+	t.Helper()
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	for i := 0; i+1 < len(parts); i += 2 {
+		fw, err := w.CreateFormFile(parts[i], "x.webp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = fw.Write([]byte(parts[i+1]))
+	}
+	_ = w.Close()
+	return &b, w.FormDataContentType()
+}
+
 func doUpload(s Service, path string, body *bytes.Buffer, ctype string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, path, body)
 	req.Header.Set("Content-Type", ctype)
@@ -106,8 +123,15 @@ func TestUploadPassesBytesAndShape(t *testing.T) {
 
 	body, ct = multipartBody(t, "file", []byte("P"))
 	mustStatus(t, doUpload(s, "/v1/support/attachments", body, ct), http.StatusCreated)
-	if s.gotTicket != nil {
-		t.Fatal("建单前暂存不该带工单")
+	if s.gotTicket != nil || s.gotThumbB != nil {
+		t.Fatal("建单前暂存不该带工单；没传缩略图就不该有")
+	}
+
+	// 带缩略图：两部分都交给 service，同名重复的只认第一个
+	body, ct = multipartParts(t, "thumb", "SMALL", "file", "BIG", "file", "AGAIN", "thumb", "AGAIN")
+	mustStatus(t, doUpload(s, "/v1/support/attachments", body, ct), http.StatusCreated)
+	if string(s.gotRaw) != "BIG" || string(s.gotThumbB) != "SMALL" {
+		t.Fatalf("raw=%q thumb=%q", s.gotRaw, s.gotThumbB)
 	}
 }
 
@@ -144,8 +168,14 @@ func TestUploadRejectsBeforeService(t *testing.T) {
 	mustStatus(t, doUpload(s, path, body, ct), http.StatusUnprocessableEntity)
 	// 不是 multipart
 	mustStatus(t, doUpload(s, path, bytes.NewBufferString(`{"a":1}`), "application/json"), http.StatusBadRequest)
-	// 超过原文上限：413，不交给 service 解码
-	body, ct = multipartBody(t, "file", make([]byte, imagesafe.MaxInputBytes+1))
+	// 只有缩略图没有图：422
+	body, ct = multipartParts(t, "thumb", "x")
+	mustStatus(t, doUpload(s, path, body, ct), http.StatusUnprocessableEntity)
+	// 超过图的上限：413，不交给 service
+	body, ct = multipartBody(t, "file", make([]byte, imagesafe.MaxBytes+1))
+	mustStatus(t, doUpload(s, path, body, ct), http.StatusRequestEntityTooLarge)
+	// 缩略图超限：413
+	body, ct = multipartParts(t, "file", "x", "thumb", string(make([]byte, imagesafe.MaxThumbBytes+1)))
 	mustStatus(t, doUpload(s, path, body, ct), http.StatusRequestEntityTooLarge)
 	// 请求体本身超限（multipart 头之外塞满）
 	body, ct = multipartBody(t, "file", make([]byte, maxUploadBody+1))

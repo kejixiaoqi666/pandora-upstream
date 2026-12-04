@@ -1,14 +1,14 @@
 package service
 
 // 工单图片附件：用户在用户端上传，客服在后台看；已解决满 ResolvedAttachmentTTL 的工单由定时对账 SweepAttachments 删掉
-// （关单时不删，重开即取消）。图片一律经 imagesafe 解码后重新编码，只存新字节。
+// （关单时不删，重开即取消）。缩放、压缩、缩略图都在浏览器里做完；面板只经 imagesafe 按块核对、剥掉 EXIF 等附加块，
+// 不解码、不重新编码（每张几十微秒，人多或恶意狂传也压不垮面板）。
 //
 // 上限：
 //   - 每张工单「最后一条客服回复之后」这个用户最多 RoundImageLimit 张（含已上传还没发出的）；
 //     上传时先锁工单行再数，并发上传绕不过去。客服回复后重新计数，系统消息不算。
 //   - 每张工单累计 TicketImageLimit 张；建单前暂存的每人 StagedImageLimit 张。
 //   - 按账号每小时 UploadsPerHour 张（handler 的限流）。
-//   - 解码与编码同时最多 decodeSlots 张，排队超过 decodeWait 回 503：大图解码要上百 MB 内存。
 
 import (
 	"context"
@@ -44,8 +44,6 @@ const (
 	// SweepBatch 是对账任务每类一轮最多删的张数
 	SweepBatch = 500
 
-	decodeSlots = 2
-	decodeWait  = 10 * time.Second
 	// ActionAttachmentAdded 是上传附件的审计动作（只记 id、尺寸、字节数）
 	ActionAttachmentAdded = "ticket.attachment_added"
 	ResourceAttachment    = "ticket_attachment"
@@ -56,7 +54,6 @@ var (
 	ErrImageRoundLimit  = errs.Newf(errs.Conflict, fmt.Sprintf("客服回复之前最多发 %d 张图片，请等客服回复后再发", RoundImageLimit))
 	ErrImageTicketLimit = errs.Newf(errs.Conflict, fmt.Sprintf("这张工单的图片已达 %d 张上限", TicketImageLimit))
 	ErrImageStagedLimit = errs.Newf(errs.Conflict, fmt.Sprintf("提交工单最多带 %d 张图片", StagedImageLimit))
-	ErrImageBusy        = errs.Newf(errs.Unavailable, "图片处理繁忙，请稍后再试")
 	ErrAttachmentGone   = errs.Newf(errs.NotFound, "图片不存在或已删除")
 )
 
@@ -71,6 +68,8 @@ func imageErr(err error) error {
 		return errs.Invalid(map[string]string{"file": "图片尺寸太大"})
 	case errors.Is(err, imagesafe.ErrTooLarge):
 		return errs.Newf(errs.PayloadTooLarge, "图片太大，请压缩后再传")
+	case errors.Is(err, imagesafe.ErrRotated), errors.Is(err, errNoThumb):
+		return errs.Invalid(map[string]string{"file": "图片没有在浏览器里处理好，请刷新页面后重新上传"})
 	}
 	return err
 }
@@ -97,41 +96,58 @@ type Upload struct {
 	Remaining int
 }
 
-// AttachmentBlob 是下载的字节。Mime 只会是 image/jpeg 或 image/png。
+// AttachmentBlob 是下载的字节。Mime 只会是 image/jpeg、image/png 或 image/webp。
 type AttachmentBlob struct {
 	Mime string
 	Data []byte
 }
 
-// processImage 在并发闸里处理一张图。
-func (s *Service) processImage(ctx context.Context, raw []byte) (imagesafe.Result, error) {
-	timer := time.NewTimer(s.imgWait)
-	defer timer.Stop()
-	select {
-	case s.imgSlots <- struct{}{}:
-	case <-timer.C:
-		return imagesafe.Result{}, ErrImageBusy
-	case <-ctx.Done():
-		return imagesafe.Result{}, ctx.Err()
+// ImageUpload 是上传的一张图：Data 是浏览器压好的图，Thumb 是浏览器出的缩略图（旧页面不带）。
+type ImageUpload struct {
+	Data  []byte
+	Thumb []byte
+}
+
+// errNoThumb：没带缩略图而图本身又超过缩略图上限（只有旧页面或绕过前端才会这样）。
+var errNoThumb = errors.New("support: 缺缩略图")
+
+// checkedImage 是核对后的图与缩略图。
+type checkedImage struct {
+	imagesafe.Result
+	Thumb          []byte
+	ThumbW, ThumbH int
+}
+
+// checkImage 核对一张上传的图与它的缩略图。没带缩略图时图够小就拿图本身当缩略图。
+func checkImage(ctx context.Context, in ImageUpload) (checkedImage, error) {
+	img, err := imagesafe.Check(in.Data, imagesafe.Image)
+	var th imagesafe.Result
+	if err == nil {
+		switch {
+		case len(in.Thumb) > 0:
+			th, err = imagesafe.Check(in.Thumb, imagesafe.Thumb)
+		case len(img.Data) <= imagesafe.MaxThumbBytes:
+			th = img
+		default:
+			err = errNoThumb
+		}
 	}
-	defer func() { <-s.imgSlots }()
-	res, err := imagesafe.Process(raw)
 	if err != nil {
 		// 只记大小与原因，不记内容与用户给的文件名
-		plog.From(ctx).Info("ticket image rejected", zap.Int("bytes", len(raw)), zap.Error(err))
-		return imagesafe.Result{}, imageErr(err)
+		plog.From(ctx).Info("ticket image rejected", zap.Int("bytes", len(in.Data)), zap.Int("thumb_bytes", len(in.Thumb)), zap.Error(err))
+		return checkedImage{}, imageErr(err)
 	}
-	return res, nil
+	return checkedImage{Result: img, Thumb: th.Data, ThumbW: th.Width, ThumbH: th.Height}, nil
 }
 
 // UploadAttachment 用户端上传一张图片。ticketID 为 nil 是建单前暂存（建单时随 attachment_ids 挂上）。
-// 图片在事务外处理（处理要几十到几百毫秒，不持锁）；事务里锁工单行再数，超限的不落库。
-func (s *Service) UploadAttachment(ctx context.Context, ticketID *uuid.UUID, raw []byte) (Upload, error) {
+// 图片在事务外核对（不持锁）；事务里锁工单行再数，超限的不落库。
+func (s *Service) UploadAttachment(ctx context.Context, ticketID *uuid.UUID, in ImageUpload) (Upload, error) {
 	uid, err := customerUser(ctx)
 	if err != nil {
 		return Upload{}, err
 	}
-	img, err := s.processImage(ctx, raw)
+	img, err := checkImage(ctx, in)
 	if err != nil {
 		return Upload{}, err
 	}
@@ -194,12 +210,12 @@ func (s *Service) UploadAttachment(ctx context.Context, ticketID *uuid.UUID, raw
 
 // AdminUploadAttachment 后台客服在一张工单上传一张图片（随 AgentReply 的 attachment_ids 发出）。
 // 客服的图不占用户这一轮的 RoundImageLimit，只受这张工单累计 TicketImageLimit 约束。
-func (s *Service) AdminUploadAttachment(ctx context.Context, ticketID uuid.UUID, raw []byte) (Upload, error) {
+func (s *Service) AdminUploadAttachment(ctx context.Context, ticketID uuid.UUID, in ImageUpload) (Upload, error) {
 	actor, err := adminUser(ctx)
 	if err != nil {
 		return Upload{}, err
 	}
-	img, err := s.processImage(ctx, raw)
+	img, err := checkImage(ctx, in)
 	if err != nil {
 		return Upload{}, err
 	}
@@ -344,7 +360,11 @@ func (s *Service) blob(ctx context.Context, ticketID, attID uuid.UUID, owner *uu
 	if !ok {
 		return AttachmentBlob{}, ErrAttachmentGone
 	}
-	if b.Mime != imagesafe.MimeJPEG && b.Mime != imagesafe.MimePNG {
+	if thumb {
+		// 缩略图格式不入库：浏览器出的是 WebP（Canvas 兜底出 JPEG），小图拿图本身，旧数据是 JPEG，按文件头认
+		b.Mime = imagesafe.Sniff(b.Data)
+	}
+	if b.Mime != imagesafe.MimeJPEG && b.Mime != imagesafe.MimePNG && b.Mime != imagesafe.MimeWebP {
 		return AttachmentBlob{}, errs.Wrap(errs.Internal, fmt.Errorf("support: 附件格式异常 %q", b.Mime))
 	}
 	return AttachmentBlob{Mime: b.Mime, Data: b.Data}, nil

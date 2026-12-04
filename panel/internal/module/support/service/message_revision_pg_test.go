@@ -20,7 +20,7 @@ func TestPGMessageRevisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := e.svc.AdminUploadAttachment(actx, tk.ID, testJPEG(t))
+	image, err := e.svc.AdminUploadAttachment(actx, tk.ID, ImageUpload{Data: testJPEG(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

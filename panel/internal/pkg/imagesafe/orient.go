@@ -1,13 +1,10 @@
 package imagesafe
 
-// JPEG 的 EXIF 方向：手机拍的照片常把「怎么摆」写在 EXIF 里而不是转像素。重新编码会丢掉 EXIF，
-// 所以先按方向把像素摆正。只读 APP1 里 IFD0 的 0x0112 一个标签，读不懂一律当 1（不转），从不报错；
+// JPEG 的 EXIF 方向：手机拍的照片常把「怎么摆」写在 EXIF 里而不是转像素。剥掉 EXIF 后图会躺倒，
+// 所以带方向（2–8）的拒收，由浏览器摆正后再传。只读 APP1 里 IFD0 的 0x0112 一个标签，读不懂一律当 1（不转），从不报错；
 // 不引第三方 EXIF 库：那些库都不再维护，而这里只要一个整数，解析面越小越好。
 
-import (
-	"encoding/binary"
-	"image"
-)
+import "encoding/binary"
 
 // jpegOrientation 返回 EXIF 方向（1–8）；没有或读不懂回 1。
 func jpegOrientation(b []byte) int {
@@ -69,41 +66,4 @@ func tiffOrientation(t []byte) int {
 		}
 	}
 	return 1
-}
-
-// orient 按 EXIF 方向把图摆正（2–8 的含义见 EXIF 2.3 的 Orientation）。
-func orient(src image.Image, o int) image.Image {
-	if o <= 1 || o > 8 {
-		return src
-	}
-	b := src.Bounds()
-	w, h := b.Dx(), b.Dy()
-	dw, dh := w, h
-	if o >= 5 {
-		dw, dh = h, w
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
-	for y := range h {
-		for x := range w {
-			var dx, dy int
-			switch o {
-			case 2:
-				dx, dy = w-1-x, y
-			case 3:
-				dx, dy = w-1-x, h-1-y
-			case 4:
-				dx, dy = x, h-1-y
-			case 5:
-				dx, dy = y, x
-			case 6:
-				dx, dy = h-1-y, x
-			case 7:
-				dx, dy = h-1-y, w-1-x
-			case 8:
-				dx, dy = y, w-1-x
-			}
-			dst.Set(dx, dy, src.At(b.Min.X+x, b.Min.Y+y))
-		}
-	}
-	return dst
 }

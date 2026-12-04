@@ -2,12 +2,12 @@ import { useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
 import { isApiError } from '../core/api'
 import { blobToDataUrl } from '../core/authImage'
 import { compressImage, type Compressed } from './image-compress'
-import { clipboardImages, imageFileProblem, imageFiles, imageSlots } from './image-drafts'
+import { clipboardImages, imageFileProblem, imageFiles, imageSlots, type ImageUpload } from './image-drafts'
 import { formatBytes } from './image-plan'
 import css from './ImageDrafts.module.css'
 
-// 工单回复框里待发的图（用户端与后台共用）：选图 / 粘贴 / 拖入，进框即在本机压缩（Squoosh 编码器），压完排队上传
-// （回包给 id，发送时随 attachment_ids 带上）
+// 工单回复框里待发的图（用户端与后台共用）：选图 / 粘贴 / 拖入，进框即在本机压缩（Squoosh 编码器，连缩略图一起出），
+// 压完排队上传（回包给 id，发送时随 attachment_ids 带上）
 
 interface Draft {
   key: number
@@ -21,9 +21,11 @@ interface Draft {
 }
 
 const pendingStatus = (s: Draft['status']) => s === 'compressing' || s === 'uploading'
+/** 压了且确实变小才显示省了多少（本来就很小的图重新编码后可能略大） */
+const shrank = (s: Draft['shrink']) => !!s && s.via !== 'original' && s.after < s.before
 
-/** 上传一张：回服务端给的 id 与这一轮还能传几张 */
-export type UploadImage = (file: File) => Promise<{ id: string; remaining: number }>
+/** 上传一张（图与浏览器出的缩略图）：回服务端给的 id 与这一轮还能传几张 */
+export type UploadImage = (img: ImageUpload) => Promise<{ id: string; remaining: number }>
 
 /** 一个输入框里待发的图；limitHint 是张数到上限时的提示 */
 export function useImageDrafts(upload: UploadImage, limitHint = '图片张数已到上限，请等客服回复后再发') {
@@ -31,7 +33,7 @@ export function useImageDrafts(upload: UploadImage, limitHint = '图片张数已
   const [remaining, setRemaining] = useState<number | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const seq = useRef(0)
-  // 一张一张传：面板同时只解码两张，并发多了只会排队超时
+  // 一张一张传：张数上限按回包的 remaining 走，并发传会越过上限
   const queue = useRef<Promise<void>>(Promise.resolve())
 
   const patch = (key: number, p: Partial<Draft>) => setDrafts((ds) => ds.map((d) => (d.key === key ? { ...d, ...p } : d)))
@@ -64,7 +66,7 @@ export function useImageDrafts(upload: UploadImage, limitHint = '图片张数已
       // 进框就开始压（不等前面的图传完）；上传仍一张一张排队
       const compressed = compressImage(file).then((c) => {
         patch(key, { status: 'uploading', shrink: { before: c.before, after: c.after, via: c.via } })
-        return c.file
+        return c
       })
       queue.current = queue.current.then(() =>
         compressed.then(upload).then(
@@ -127,7 +129,7 @@ export function imageDropHandlers(drafts: Pick<ImageDrafts, 'add'>) {
 /** 待发图片一排：上传中、失败（带原因）、可移除 */
 export function ImageDraftStrip({ drafts }: { drafts: ImageDrafts }) {
   if (!drafts.drafts.length && !drafts.notice) return null
-  const shrunk = drafts.drafts.flatMap((d) => (d.status !== 'failed' && d.shrink && d.shrink.via !== 'original' ? [d.shrink] : []))
+  const shrunk = drafts.drafts.flatMap((d) => (d.status !== 'failed' && shrank(d.shrink) ? [d.shrink!] : []))
   const before = shrunk.reduce((n, s) => n + s.before, 0)
   const after = shrunk.reduce((n, s) => n + s.after, 0)
   return (
@@ -143,9 +145,9 @@ export function ImageDraftStrip({ drafts }: { drafts: ImageDrafts }) {
                   {d.status === 'compressing' ? '压缩中' : '上传中'}
                 </span>
               )}
-              {d.status === 'done' && d.shrink && d.shrink.via !== 'original' && (
-                <span className={css.saved} title={`${formatBytes(d.shrink.before)} → ${formatBytes(d.shrink.after)}`}>
-                  −{Math.max(1, Math.round((1 - d.shrink.after / d.shrink.before) * 100))}%
+              {d.status === 'done' && shrank(d.shrink) && (
+                <span className={css.saved} title={`${formatBytes(d.shrink!.before)} → ${formatBytes(d.shrink!.after)}`}>
+                  −{Math.max(1, Math.round((1 - d.shrink!.after / d.shrink!.before) * 100))}%
                 </span>
               )}
               {d.status === 'failed' && <span className={css.badge}>未上传</span>}

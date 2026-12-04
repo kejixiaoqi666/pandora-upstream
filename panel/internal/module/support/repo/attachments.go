@@ -90,12 +90,12 @@ type Blob struct {
 	Data []byte `gorm:"column:data"`
 }
 
-// AttachmentBlob 按工单与附件 id 取图片字节（thumb 为真取缩略图，缩略图恒为 JPEG）。
+// AttachmentBlob 按工单与附件 id 取图片字节（thumb 为真取缩略图；缩略图格式不入库，mime 留空由 service 按文件头认）。
 // owner 非 nil（用户端）时只取这个用户自己工单里的；只取已随消息发出的。不存在回 false。
 func (r *Repo) AttachmentBlob(ctx context.Context, ticketID, attID uuid.UUID, owner *uuid.UUID, thumb bool) (Blob, bool, error) {
 	col, mime := "b.data", "a.mime"
 	if thumb {
-		col, mime = "b.thumb", "'image/jpeg'"
+		col, mime = "b.thumb", "''" // 格式由 service 按文件头认
 	}
 	q := `SELECT ` + mime + ` AS mime, ` + col + ` AS data
   FROM ticket_attachments a

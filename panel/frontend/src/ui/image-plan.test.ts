@@ -1,25 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { formatBytes, nextScale, keepAsIs, KEEP_ORIGINAL_BYTES, preferCompressed, SHRINK_MAX_BYTES, webpQualities } from './image-plan'
+import { fitSize, formatBytes, nextScale, SHRINK_MAX_BYTES, THUMB_EDGE, thumbSize, webpQuality } from './image-plan'
 
 describe('image-plan', () => {
-  it('小而尺寸合规的图原样传，尺寸超限或体积大的都要压', () => {
-    expect(keepAsIs(1200, 900, KEEP_ORIGINAL_BYTES)).toBe(true)
-    expect(keepAsIs(1200, 900, KEEP_ORIGINAL_BYTES + 1)).toBe(false)
-    // 短边 3000 超过 2000：再小也要缩
-    expect(keepAsIs(4000, 3000, 200 * 1024)).toBe(false)
-    // 手机长截图：短边 1170 在限内，长边 8000 也在限内
-    expect(keepAsIs(1170, 8000, 300 * 1024)).toBe(true)
+  it('截图起步质量比照片高，都不低于 60', () => {
+    expect(webpQuality(true)).toBeGreaterThan(webpQuality(false))
+    expect(webpQuality(false)).toBeGreaterThanOrEqual(60)
   })
 
-  it('压完比原图小才用；原图超过反代门槛时压出来就用', () => {
-    expect(preferCompressed(900_000, 300_000)).toBe(true)
-    expect(preferCompressed(500_000, 600_000)).toBe(false)
-    expect(preferCompressed(SHRINK_MAX_BYTES + 10, SHRINK_MAX_BYTES + 20)).toBe(true)
+  it('缩略图长边 400，不放大，面板上限 800 以内', () => {
+    expect(thumbSize(4000, 3000)).toEqual({ width: 400, height: 300 })
+    expect(thumbSize(1170, 8000)).toEqual({ width: 59, height: 400 })
+    expect(thumbSize(200, 100)).toEqual({ width: 200, height: 100 })
+    expect(THUMB_EDGE).toBeLessThanOrEqual(800)
   })
 
-  it('截图起步质量比照片高', () => {
-    expect(webpQualities(true)[0]).toBeGreaterThan(webpQualities(false)[0]!)
-    for (const q of [...webpQualities(true), ...webpQualities(false)]) expect(q).toBeGreaterThanOrEqual(60)
+  it('尺寸上限与面板同口径：短边 2000、长边 10000', () => {
+    expect(fitSize(4000, 3000)).toEqual({ width: 2667, height: 2000 })
+    expect(fitSize(1170, 12000)).toEqual({ width: 975, height: 10000 })
   })
 
   it('字节数写成人看的', () => {

@@ -1,19 +1,21 @@
-// 工单图片进输入框就压：先走 Squoosh 编码器（worker + WebAssembly，出 WebP），
-// worker 起不来、超时或解不开时退回 Canvas（image-canvas.ts，出 JPEG/PNG）。面板收到后照旧经 imagesafe 解码、重新编码。
+// 工单图片进输入框就压：先走 Squoosh 编码器（worker + WebAssembly，出 WebP 和缩略图），
+// worker 起不来、超时或解不开时退回 Canvas（image-canvas.ts，出 JPEG/PNG 和缩略图）。
+// 面板不解码、不重编码，只核对文件头、尺寸、体积并去掉元数据，所以压缩和缩略图全在这里做完。
 import { shrinkImage } from './image-canvas'
-import { keepAsIs, preferCompressed } from './image-plan'
 import type { SquooshRequest, SquooshResponse } from './image-squoosh.worker'
 
 export interface Compressed {
   file: File
+  /** 缩略图（原图上传时没有：面板对 512 KB 以内的图拿图本身当缩略图） */
+  thumb: Blob | null
   before: number
   after: number
-  /** squoosh：WebP 编码器；canvas：浏览器兜底；original：原样（本来就小，或压了反而更大） */
+  /** squoosh：WebP 编码器；canvas：浏览器兜底；original：两条都走不通，原样上传 */
   via: 'squoosh' | 'canvas' | 'original'
 }
 
-/** 单张的超时：一张 4800 万像素的图在中端手机上约 3–6 秒；超了交给 Canvas */
-const SQUOOSH_TIMEOUT_MS = 25_000
+/** 单张的超时：正常一两秒；超了交给 Canvas */
+const SQUOOSH_TIMEOUT_MS = 20_000
 
 let worker: Worker | null = null
 let broken = false
@@ -55,13 +57,18 @@ function killWorker() {
 // 一次只交给 worker 一张：几张同时加进来时排队，超时从这张真正开始压算起
 let queue: Promise<unknown> = Promise.resolve()
 
-function viaSquoosh(file: File): Promise<Blob | null> {
+interface Encoded {
+  data: Blob
+  thumb: Blob
+}
+
+function viaSquoosh(file: File): Promise<Encoded | null> {
   const run = queue.then(() => squooshOne(file))
   queue = run.catch(() => undefined)
   return run
 }
 
-function squooshOne(file: File): Promise<Blob | null> {
+function squooshOne(file: File): Promise<Encoded | null> {
   const w = getWorker()
   if (!w) return Promise.resolve(null)
   const id = ++seq
@@ -73,39 +80,20 @@ function squooshOne(file: File): Promise<Blob | null> {
     }, SQUOOSH_TIMEOUT_MS)
     pending.set(id, (r) => {
       clearTimeout(timer)
-      resolve(r.ok ? new Blob([r.data], { type: 'image/webp' }) : null)
+      resolve(r.ok ? { data: new Blob([r.data], { type: 'image/webp' }), thumb: new Blob([r.thumb], { type: 'image/webp' }) } : null)
     })
     w.postMessage({ id, file } satisfies SquooshRequest)
   })
 }
 
-async function dimensions(file: File): Promise<{ width: number; height: number } | null> {
-  if (typeof createImageBitmap !== 'function') return null
-  try {
-    const b = await createImageBitmap(file)
-    const d = { width: b.width, height: b.height }
-    b.close()
-    return d
-  } catch {
-    return null
-  }
-}
-
 const rename = (file: File, blob: Blob, ext: string) => new File([blob], file.name.replace(/\.[^.]*$/, '') + ext, { type: blob.type })
 
-/** 压一张图；任何一步失败都不抛，最差原样返回（面板会给出「图片已损坏」之类的原因） */
+/** 压一张图并出缩略图；任何一步失败都不抛，最差原样返回（面板会给出不收的原因） */
 export async function compressImage(file: File): Promise<Compressed> {
   const before = file.size
-  const original: Compressed = { file, before, after: before, via: 'original' }
-  if (before <= 64 * 1024) return original // 小图连尺寸都不用读
-  const dim = await dimensions(file)
-  if (!dim || keepAsIs(dim.width, dim.height, before)) return original
-
   const webp = await viaSquoosh(file)
-  if (webp && preferCompressed(before, webp.size)) return { file: rename(file, webp, '.webp'), before, after: webp.size, via: 'squoosh' }
-  if (webp) return original
-
+  if (webp) return { file: rename(file, webp.data, '.webp'), thumb: webp.thumb, before, after: webp.data.size, via: 'squoosh' }
   const shrunk = await shrinkImage(file)
-  if (shrunk !== file && preferCompressed(before, shrunk.size)) return { file: shrunk, before, after: shrunk.size, via: 'canvas' }
-  return original
+  if (shrunk) return { file: shrunk.file, thumb: shrunk.thumb, before, after: shrunk.file.size, via: 'canvas' }
+  return { file, thumb: null, before, after: before, via: 'original' }
 }

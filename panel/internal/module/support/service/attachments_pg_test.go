@@ -51,7 +51,7 @@ func testPNGAlpha(t *testing.T) []byte {
 	return b.Bytes()
 }
 
-// bombPNG 只有一个声称 w×h 的 IHDR，没有像素。
+// bombPNG 只有一个声称 w×h 的 IHDR 和 IEND，没有像素。
 func bombPNG(w, h uint32) []byte {
 	ihdr := make([]byte, 13)
 	binary.BigEndian.PutUint32(ihdr, w)
@@ -63,6 +63,9 @@ func bombPNG(w, h uint32) []byte {
 	b.WriteString("IHDR")
 	b.Write(ihdr)
 	_ = binary.Write(&b, binary.BigEndian, crc32.ChecksumIEEE(append([]byte("IHDR"), ihdr...)))
+	b.Write([]byte{0, 0, 0, 0})
+	b.WriteString("IEND")
+	_ = binary.Write(&b, binary.BigEndian, crc32.ChecksumIEEE([]byte("IEND")))
 	return b.Bytes()
 }
 
@@ -93,7 +96,7 @@ func (e *env) countBlobsOf(t *testing.T, ctx context.Context, ticketID uuid.UUID
 
 func mustUpload(t *testing.T, s *Service, ctx context.Context, ticketID *uuid.UUID, raw []byte) Upload {
 	t.Helper()
-	u, err := s.UploadAttachment(ctx, ticketID, raw)
+	u, err := s.UploadAttachment(ctx, ticketID, ImageUpload{Data: raw})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +112,7 @@ func newTicket(t *testing.T, e *env, uctx context.Context) Ticket {
 	return tk
 }
 
-// 上传：重新编码、去掉夹带内容；建单与回复挂上；详情只给元数据。
+// 上传：按块核对、去掉夹带内容（不重新编码）；建单与回复挂上；详情只给元数据。
 func TestPGAttachmentUploadAttachAndShow(t *testing.T) {
 	e, ctx := newEnv(t)
 	user := e.mkUser(t, ctx, nil)
@@ -147,11 +150,12 @@ func TestPGAttachmentUploadAttachAndShow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b.Mime != imagesafe.MimeJPEG || !bytes.HasPrefix(b.Data, []byte{0xFF, 0xD8}) || bytes.Contains(b.Data, []byte("<script>")) {
-		t.Fatal("下载的字节应是重新编码过的 JPEG，不带夹带内容")
+		t.Fatal("下载的字节应是 JPEG，不带夹带内容")
 	}
+	// 没带缩略图、图又够小：缩略图就是图本身
 	th, err := e.svc.MyAttachment(uctx, tk.ID, png.ID, true)
-	if err != nil || th.Mime != imagesafe.MimeJPEG {
-		t.Fatalf("缩略图恒为 JPEG：%v %s", err, th.Mime)
+	if err != nil || th.Mime != imagesafe.MimePNG || imagesafe.Sniff(th.Data) != imagesafe.MimePNG {
+		t.Fatalf("缩略图应是图本身：%v %s", err, th.Mime)
 	}
 }
 
@@ -244,10 +248,10 @@ func TestPGAttachmentAgentImages(t *testing.T) {
 	uctx, actx := asUser(ctx, user), e.asAdmin(ctx, admin)
 	tk := newTicket(t, e, uctx)
 
-	_, err := e.svc.AdminUploadAttachment(uctx, tk.ID, testJPEG(t))
+	_, err := e.svc.AdminUploadAttachment(uctx, tk.ID, ImageUpload{Data: testJPEG(t)})
 	mustCode(t, err, errs.Forbidden)
 
-	pub, err := e.svc.AdminUploadAttachment(actx, tk.ID, testJPEG(t))
+	pub, err := e.svc.AdminUploadAttachment(actx, tk.ID, ImageUpload{Data: testJPEG(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +304,7 @@ func TestPGAttachmentAgentImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 已解决只是状态：图保留到已解决满 7 天，期间客服照样能传（随后发回复会重新打开）
-	if _, err = e.svc.AdminUploadAttachment(actx, tk.ID, testJPEG(t)); err != nil {
+	if _, err = e.svc.AdminUploadAttachment(actx, tk.ID, ImageUpload{Data: testJPEG(t)}); err != nil {
 		t.Fatalf("已解决的工单客服仍可传图：%v", err)
 	}
 	if e.countAtt(t, ctx, "ticket_id = ?", tk.ID) != attBefore+1 {
@@ -325,7 +329,7 @@ func TestPGAttachmentLimits(t *testing.T) {
 				t.Fatalf("第 %d 轮第 %d 张 remaining=%d，期望 %d", round, i, u.Remaining, want)
 			}
 		}
-		_, err := e.svc.UploadAttachment(uctx, &tk.ID, img)
+		_, err := e.svc.UploadAttachment(uctx, &tk.ID, ImageUpload{Data: img})
 		if !errors.Is(err, ErrImageRoundLimit) {
 			t.Fatalf("第 %d 轮第 11 张应拒，得 %v", round, err)
 		}
@@ -333,7 +337,7 @@ func TestPGAttachmentLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := e.svc.UploadAttachment(uctx, &tk.ID, img); !errors.Is(err, ErrImageTicketLimit) {
+	if _, err := e.svc.UploadAttachment(uctx, &tk.ID, ImageUpload{Data: img}); !errors.Is(err, ErrImageTicketLimit) {
 		t.Fatalf("累计 %d 张后应拒，得 %v", TicketImageLimit, err)
 	}
 	if n := e.countAtt(t, ctx, "ticket_id = ?", tk.ID); n != TicketImageLimit {
@@ -343,7 +347,7 @@ func TestPGAttachmentLimits(t *testing.T) {
 	for i := 0; i < StagedImageLimit; i++ {
 		mustUpload(t, e.svc, uctx, nil, img)
 	}
-	if _, err := e.svc.UploadAttachment(uctx, nil, img); !errors.Is(err, ErrImageStagedLimit) {
+	if _, err := e.svc.UploadAttachment(uctx, nil, ImageUpload{Data: img}); !errors.Is(err, ErrImageStagedLimit) {
 		t.Fatalf("暂存第 11 张应拒，得 %v", err)
 	}
 }
@@ -355,7 +359,7 @@ func TestPGAttachmentRejectsBadFiles(t *testing.T) {
 	uctx := asUser(ctx, user)
 	tk := newTicket(t, e, uctx)
 
-	// 炸弹没有像素数据：真去解码只会报「已损坏」，回「尺寸太大」说明是在读尺寸这一步拒的
+	// 炸弹没有像素数据：只读文件头就按尺寸拒
 	tooBig, badFormat := "图片尺寸太大", "只支持 JPG、PNG、WebP 图片"
 	for name, c := range map[string]struct {
 		raw  []byte
@@ -366,13 +370,13 @@ func TestPGAttachmentRejectsBadFiles(t *testing.T) {
 		"gif":        {[]byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"), badFormat},
 		"svg":        {[]byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`), badFormat},
 	} {
-		_, err := e.svc.UploadAttachment(uctx, &tk.ID, c.raw)
+		_, err := e.svc.UploadAttachment(uctx, &tk.ID, ImageUpload{Data: c.raw})
 		mustCode(t, err, errs.ValidationFailed)
 		if got := errs.As(err).Fields["file"]; got != c.want {
 			t.Fatalf("%s：file 字段 %q，期望 %q", name, got, c.want)
 		}
 	}
-	_, err := e.svc.UploadAttachment(uctx, &tk.ID, make([]byte, imagesafe.MaxInputBytes+1))
+	_, err := e.svc.UploadAttachment(uctx, &tk.ID, ImageUpload{Data: make([]byte, imagesafe.MaxBytes+1)})
 	mustCode(t, err, errs.PayloadTooLarge)
 	if n := e.countAtt(t, ctx, "user_id = ?", user); n != 0 {
 		t.Fatalf("被拒的不该落库：%d", n)
@@ -623,7 +627,7 @@ func TestPGAttachmentConcurrentRoundLimit(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, err := e.svc.UploadAttachment(asUser(ctx, user), &tk.ID, img)
+			_, err := e.svc.UploadAttachment(asUser(ctx, user), &tk.ID, ImageUpload{Data: img})
 			mu.Lock()
 			defer mu.Unlock()
 			switch {

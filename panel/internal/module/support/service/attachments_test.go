@@ -1,53 +1,68 @@
 package service
 
 import (
+	"bytes"
 	"context"
-	"errors"
 	"fmt"
+	"image"
+	"image/png"
+	"math/rand/v2"
 	"strings"
 	"testing"
-	"time"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/imagesafe"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
-// 并发闸：两个名额都占着时，排队超过 imgWait 回 503；放出一个名额后照常处理。
-func TestProcessImageGate(t *testing.T) {
-	s := &Service{imgSlots: make(chan struct{}, decodeSlots), imgWait: 30 * time.Millisecond}
-	for i := 0; i < decodeSlots; i++ {
-		s.imgSlots <- struct{}{}
+// 缩略图：带了就核对它；没带且图够小就拿图本身；没带且图太大拒收（只有旧页面或绕过前端才会这样）。
+func TestCheckImageThumb(t *testing.T) {
+	ctx := context.Background()
+	small := testJPEG(t)
+	got, err := checkImage(ctx, ImageUpload{Data: small})
+	if err != nil || !bytes.Equal(got.Thumb, got.Data) || got.ThumbW != 16 || got.ThumbH != 12 {
+		t.Fatalf("没带缩略图应拿图本身：%v %dx%d", err, got.ThumbW, got.ThumbH)
 	}
-	start := time.Now()
-	if _, err := s.processImage(context.Background(), []byte("x")); !errors.Is(err, ErrImageBusy) {
-		t.Fatalf("名额满时应回 ErrImageBusy，得 %v", err)
+	got, err = checkImage(ctx, ImageUpload{Data: small, Thumb: testPNGAlpha(t)})
+	if err != nil || got.ThumbW != 8 || got.Mime != imagesafe.MimeJPEG {
+		t.Fatalf("应用带来的缩略图：%v %+v", err, got.ThumbW)
 	}
-	if d := time.Since(start); d < 30*time.Millisecond {
-		t.Fatalf("应等满 imgWait 再放弃，只等了 %v", d)
+	if _, err := checkImage(ctx, ImageUpload{Data: small, Thumb: []byte("<svg>")}); err == nil {
+		t.Fatal("缩略图不是图应拒")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := s.processImage(ctx, []byte("x")); !errors.Is(err, context.Canceled) {
-		t.Fatalf("请求已取消应直接返回，得 %v", err)
-	}
-	<-s.imgSlots
-	if _, err := s.processImage(context.Background(), []byte("x")); errors.Is(err, ErrImageBusy) {
-		t.Fatal("放出名额后不该再回 503")
-	}
-	if len(s.imgSlots) != decodeSlots-1 {
-		t.Fatalf("处理完应归还名额，现占 %d", len(s.imgSlots))
+	_, err = checkImage(ctx, ImageUpload{Data: noisyPNG(t, 500, 500)})
+	if err == nil || errs.As(err).Fields["file"] != "图片没有在浏览器里处理好，请刷新页面后重新上传" {
+		t.Fatalf("大图没带缩略图应拒，得 %v", err)
 	}
 }
 
+// noisyPNG 画一张随机噪点图：压不动，500×500 的 PNG 约 1 MB，超过缩略图上限。
+func noisyPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	r := rand.New(rand.NewPCG(1, 2))
+	for i := range img.Pix {
+		img.Pix[i] = byte(r.Uint32())
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	if b.Len() <= imagesafe.MaxThumbBytes {
+		t.Fatalf("噪点图只有 %d 字节", b.Len())
+	}
+	return b.Bytes()
+}
+
 // 拒收日志只有字节数与原因：不带内容。
-func TestProcessImageRejectLogHasNoContent(t *testing.T) {
+func TestCheckImageRejectLogHasNoContent(t *testing.T) {
 	core, logs := observer.New(zap.DebugLevel)
 	ctx := plog.With(context.Background(), zap.New(core))
-	s := &Service{imgSlots: make(chan struct{}, decodeSlots), imgWait: time.Second}
 	raw := []byte("<svg onload=alert(1)>SECRET-CONTENT-31.2304N</svg>")
-	if _, err := s.processImage(ctx, raw); err == nil {
+	if _, err := checkImage(ctx, ImageUpload{Data: raw}); err == nil {
 		t.Fatal("应拒收")
 	}
 	if logs.Len() != 1 {
