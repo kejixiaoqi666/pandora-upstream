@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -23,6 +24,7 @@ type fakeOpsSubs struct {
 	lastFetch   FetchQuery
 	fetchCalls  int
 	userFetches []FetchRecord
+	historyArgs []any
 	sources     int
 	admin       map[uuid.UUID]AdminUserSubs
 	adminCalls  int
@@ -82,6 +84,11 @@ func (f *fakeOpsSubs) Fetches(_ context.Context, q FetchQuery) ([]FetchRecord, e
 
 func (f *fakeOpsSubs) UserFetches(_ context.Context, _ uuid.UUID) ([]FetchRecord, int, error) {
 	return f.userFetches, f.sources, nil
+}
+
+func (f *fakeOpsSubs) UserFetchHistory(_ context.Context, _ uuid.UUID, from, to time.Time, limit, offset int) ([]FetchRecord, int64, error) {
+	f.historyArgs = []any{from, to, limit, offset}
+	return f.userFetches, int64(len(f.userFetches)), nil
 }
 
 func (f *fakeOpsSubs) NodeUIDsByUser(_ context.Context, id uuid.UUID) ([]int64, error) {

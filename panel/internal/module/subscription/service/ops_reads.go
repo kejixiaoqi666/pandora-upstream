@@ -158,6 +158,24 @@ func (s *Service) UserFetches(ctx context.Context, userID uuid.UUID) ([]identity
 	return s.opsFetchRowsToRecords(rows), sources, nil
 }
 
+// UserFetchHistory 是用户详情「订阅记录」：一个用户在 [from, to) 内的拉取（倒序翻页）与总条数。
+func (s *Service) UserFetchHistory(ctx context.Context, userID uuid.UUID, from, to time.Time, limit, offset int) ([]identitysvc.FetchRecord, int64, error) {
+	if limit < 1 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	rows, total, err := s.repo.OpsUserFetchPage(ctx, userID, from, to, limit, offset)
+	if err != nil {
+		return nil, 0, subErr(err)
+	}
+	return s.opsFetchRowsToRecords(rows), total, nil
+}
+
 func (s *Service) opsFetchRowsToRecords(rows []repo.OpsFetchRow) []identitysvc.FetchRecord {
 	out := make([]identitysvc.FetchRecord, len(rows))
 	for i, r := range rows {
@@ -171,6 +189,10 @@ func (s *Service) opsFetchRowsToRecords(rows []repo.OpsFetchRow) []identitysvc.F
 			Format:    r.Format,
 			At:        r.FetchedAt,
 			Ops:       r.Ops,
+
+			NodeCount:   r.NodeCount,
+			Bytes:       r.BytesSent,
+			TokenPrefix: r.TokenPrefix,
 		}
 	}
 	return out

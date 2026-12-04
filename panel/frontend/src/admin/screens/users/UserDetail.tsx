@@ -11,6 +11,7 @@ import { GrantTrafficDialog } from './GrantTrafficDialog'
 import { LegacyOrdersTab } from './LegacyOrdersTab'
 import { ProfileTab } from './ProfileTab'
 import { NodeAccessTab } from './NodeAccessTab'
+import { SubFetchTab } from './SubFetchTab'
 import { NodeGrantsTab } from './NodeGrantsTab'
 import { ReferralTab } from './ReferralTab'
 import { RiskTab } from './RiskTab'
@@ -152,6 +153,7 @@ function Body({ d, tab, onTab, back, stacked, now }: { d: UserDetailData; tab: D
         {tab === 'risk' && <RiskTab d={d} now={now} />}
         {tab === 'grants' && <NodeGrantsTab d={d} now={now} />}
         {tab === 'access' && <NodeAccessTab d={d} now={now} />}
+        {tab === 'fetches' && <SubFetchTab d={d} now={now} />}
       </DetailPage>
       <UserDialogs d={d} dialog={dialog} onClose={() => setDialog(null)} />
       <GrantTrafficDialog user={d} subscription={grantOpen ? target ?? null : null} onClose={() => setGrantOpen(false)} onDone={() => void invalidate()} />

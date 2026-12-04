@@ -150,7 +150,7 @@ describe('changePlanCandidates', () => {
 describe('详情页签', () => {
   const values = (total: number | undefined, cur: Parameters<typeof visibleDetailTabs>[1] = 'profile') => visibleDetailTabs(total, cur).map((t) => t.value)
   it('「历史订单」只给有迁入订单的人显示，排在「订单与余额」后面', () => {
-    expect(values(2)).toEqual(['profile', 'sub', 'traffic', 'orders', 'legacy', 'referral', 'timeline', 'risk', 'grants', 'access'])
+    expect(values(2)).toEqual(['profile', 'sub', 'traffic', 'orders', 'legacy', 'referral', 'timeline', 'risk', 'grants', 'access', 'fetches'])
     expect(values(0)).not.toContain('legacy')
     expect(values(undefined)).not.toContain('legacy')
   })

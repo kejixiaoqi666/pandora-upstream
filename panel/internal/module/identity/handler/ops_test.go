@@ -43,6 +43,7 @@ type opsFake struct {
 	lastGenIn       service.GenerateInput
 	lastProfile     uuid.UUID
 	lastNodeAcc     service.NodeAccessQuery
+	lastFetchHist   service.UserFetchQuery
 	lastAccess      service.AccessLogQuery
 	lastInclRev     bool
 	lastRevKey      string

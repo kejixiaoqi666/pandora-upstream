@@ -8,7 +8,7 @@ import { auditResponse } from '../security/schemas'
 import { exactEmail, USERS_PAGE } from './model'
 import { signupSettingsSchema } from './signupSettings'
 import { bulkBanSchema, generationJobSchema, generationJobsSchema } from './opsSchemas'
-import { balanceEntriesSchema, inviteesSchema, nodeAccessSchema, profileSchema, quotaSchema, subscriptionTrafficSchema, userCommissionSchema, userDetailSchema, usersSchema } from './schemas'
+import { balanceEntriesSchema, inviteesSchema, nodeAccessSchema, profileSchema, subFetchesSchema, quotaSchema, subscriptionTrafficSchema, userCommissionSchema, userDetailSchema, usersSchema } from './schemas'
 import { TIMELINE_PAGE } from './timeline'
 import { filterParam, type UserFilterBody } from './userFilter'
 export { bulkBanSchema }
@@ -381,6 +381,21 @@ export function useUserTimeline(id: string, category: string, offset: number) {
 }
 
 export const NODE_ACCESS_PAGE = 50
+export const SUB_FETCH_PAGE = 50
+
+/** 账号的订阅拉取历史（只读，新的在前） */
+export function useSubFetches(id: string, query: { from: string; to: string; offset: number }) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...UK, 'sub-fetches', id, query],
+    queryFn: ({ signal }) =>
+      api.get(`v1/users/${encodeURIComponent(id)}/sub-fetches`, subFetchesSchema, {
+        signal,
+        query: { from: query.from, to: query.to, limit: SUB_FETCH_PAGE, offset: query.offset },
+      }),
+    placeholderData: keepPreviousData,
+  })
+}
 
 /** 账号的节点访问日汇总（只读，新的在前）；每次查询后端都会写一条审计，所以不自动重取 */
 export function useNodeAccess(id: string, query: { from: string; to: string; dst: string; offset: number }) {
