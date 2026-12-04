@@ -19,3 +19,8 @@
    - 现状：`.github/scripts/release-gate.sh` 比对 ARM64 覆盖时只比 `pdnd/`、`nodeapi/`、`proto/`（不含 .md）。`pdnd-race-shard.sh`、`pandora-native.yml` 改了以后，被认的祖先 run 跑的测试脚本可能和现在的不同；`pdnd/upgrade/keys/` 整个目录被 `go:embed`，里面的 `.md` 也不参与比对，目前无害。找 ARM64 run 时翻全部成功的 pandora-native run，很久没动节点端时会慢一些，找不到时拒绝而不是放行。
    - 要做：真碰到误放或太慢时再收紧比对范围、限定翻页。
    - 出处：发版提速（main 快进、ARM64 挪到 dev）合入前审查的小建议，2026-12-04。
+
+6. **节点闸门 README 的端口说明漏了 19003**
+   - 现状：`pdnd/tests/perf/gate/README.md` 安全前提一段写 target 监听「19000–19002」，`vless_vision_tls13` 吞吐场景加了 target 的 `--tls-sink`（19003，同样监听 load1 内网地址、前提相同），文档没跟上。不影响运行。
+   - 要做：把端口范围改成 19000–19003。
+   - 出处：#157（节点闸门补回三项）合入前审查的小建议，2026-12-04。
