@@ -19,3 +19,8 @@
    - 现状：`panel/internal/module/node/service/node_source_relay.go` 派生中转线路的 `render.Node` 时没有继承父节点的 `RealitySIDMark`，开了订阅水印后，经中转的 Reality 线路下发的仍是普通 short_id，节点日志查不回账号。不影响连通与权限。
    - 要做：派生时带上父节点的该字段，补一条渲染用例。
    - 出处：朋友水印链（#148–#152）合入前审查的小建议，2026-12-03。
+
+5. **发版绿灯闸的两处小缺口**
+   - 现状：`.github/scripts/release-gate.sh` 比对 ARM64 覆盖时只比 `pdnd/`、`nodeapi/`、`proto/`（不含 .md）。`pdnd-race-shard.sh`、`pandora-native.yml` 改了以后，被认的祖先 run 跑的测试脚本可能和现在的不同；`pdnd/upgrade/keys/` 整个目录被 `go:embed`，里面的 `.md` 也不参与比对，目前无害。找 ARM64 run 时翻全部成功的 pandora-native run，很久没动节点端时会慢一些，找不到时拒绝而不是放行。
+   - 要做：真碰到误放或太慢时再收紧比对范围、限定翻页。
+   - 出处：发版提速（main 快进、ARM64 挪到 dev）合入前审查的小建议，2026-12-04。
