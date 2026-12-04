@@ -10,12 +10,14 @@ import { MessageImages, MorePanel } from './Images'
 import { authorLabel, canClose, canWithdraw, lostMessage, messageText, messageTime, REPLY_MAX, threadItems, ticketStatus } from './model'
 import css from './Tickets.module.css'
 
-export function TicketView({ id, category }: { id: string; category: (code: string) => string }) {
+export function TicketView({ id, category, immersive }: { id: string; category: (code: string) => string; immersive: boolean }) {
   const ticket = useTicket(id)
   return (
-    <article className={css.th}>
+    // data-immersive：打开了某张工单（不是列表页顺带显示的第一张），外壳在手机上据此藏起底部导航；会话铺满整屏（微信式）
+    <article className={css.th} data-immersive={immersive || undefined}>
       <a href={href('/tickets')} className={css.back}>
-        ‹ 全部工单
+        <span aria-hidden="true">‹</span>
+        <span className={css.backText}>全部工单</span>
       </a>
       <QueryView query={ticket} rows={4} empty={null}>
         {(t) => <Thread ticket={t} category={category(t.category)} />}

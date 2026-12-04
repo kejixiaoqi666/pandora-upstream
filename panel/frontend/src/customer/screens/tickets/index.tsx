@@ -51,7 +51,7 @@ export default function Tickets({ rest }: CustomerScreenProps) {
         {route.kind === 'new' ? (
           <NewTicket orderId={route.orderId} />
         ) : selected ? (
-          <TicketView key={selected} id={selected} category={names} />
+          <TicketView key={selected} id={selected} category={names} immersive={route.kind === 'ticket'} />
         ) : tickets.isSuccess ? (
           // 宽屏且一张工单都没有：右侧直接给新建表单
           <NewTicket orderId={null} />
