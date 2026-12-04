@@ -301,10 +301,11 @@ jobs:
 
   linux-arm64-runtime:
     name: Native ARM64 race (${{ matrix.shard }})
-    # ARM64 只在要进 main 时跑：指向 main 的 PR 与手动触发（推 main 已不触发本 workflow；发版前在 main 上手动触发一次）。
-    # dev 的日常推送与指向 dev 的 PR 只跑 x64（ARM64 runner 少、排队长）
+    # ARM64 跟着 dev 的推送跑（本 workflow 的路径过滤只认节点端，只改面板的推送不跑），另有指向 main 的 PR 与手动触发。
+    # 测试都在 dev 上跑完，main 只快进到 dev 上已全绿的提交、只跑 gitleaks；release.yml 发版前核这里的结果
+    # （.github/scripts/release-gate.sh）。指向 dev 的 PR 与 feat/ui-redesign 只跑 x64（ARM64 runner 少，合进 dev 后再跑）
     if: >-
-      github.ref == 'refs/heads/main' || github.base_ref == 'main' || github.event_name == 'workflow_dispatch'
+      github.ref == 'refs/heads/dev' || github.base_ref == 'main' || github.event_name == 'workflow_dispatch'
     # GitHub documents ubuntu-24.04-arm as a public-preview ARM64 hosted VM.
     # This job is intentionally native execution, not a cross-compile check.
     runs-on: ubuntu-24.04-arm
@@ -335,12 +336,41 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: bash ../.github/scripts/pdnd-race-shard.sh "${SHARD}" "arm64-race-${SHARD}.log"
-      # vet 与真机构建只做一次，挂在最短的 kernel-1of2 片上（rest 片的 race 本身就要 3 分多钟）
+      - name: Upload ARM64 race log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pandora-native-arm64-evidence-${{ matrix.shard }}
+          path: pdnd/arm64-race-${{ matrix.shard }}.log
+          if-no-files-found: warn
+
+  # vet 与真机构建原先挂在 kernel-1of2 片上，那一片要 9 分多钟、是整个 workflow 的关键路径（12-03 量的）；
+  # 单拆一个 job 与 race 并行（不带 -race，构建缓存单独一份）。名字以「Native ARM64」开头：release-gate.sh 按这个前缀认 ARM64 job
+  linux-arm64-build:
+    name: Native ARM64 vet and binary
+    if: >-
+      github.ref == 'refs/heads/dev' || github.base_ref == 'main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        shell: bash
+        working-directory: pdnd
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: pdnd/go.mod
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          name: pdnd
+          files: |
+            pdnd/go.sum
+      - name: Confirm runner architecture
+        run: test "$(uname -m)" = aarch64
       - name: Native ARM64 vet
-        if: matrix.shard == 'kernel-1of2'
         run: go vet -mod=readonly -p 1 ./... | tee arm64-vet.log
       - name: Build and execute NativeCore binary
-        if: matrix.shard == 'kernel-1of2'
         env:
           CGO_ENABLED: "0"
           GOOS: linux
@@ -354,9 +384,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: pandora-native-arm64-evidence-${{ matrix.shard }}
+          name: pandora-native-arm64-evidence-build
           path: |
-            pdnd/arm64-race-${{ matrix.shard }}.log
             pdnd/arm64-vet.log
             pdnd/arm64-self-check.json
             pdnd/arm64-capabilities.json
