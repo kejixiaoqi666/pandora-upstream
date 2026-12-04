@@ -207,8 +207,8 @@ html[data-home='off'] #ph-home {
 /* 首屏 */
 .ph-hero {
   display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
-  gap: 56px;
+  grid-template-columns: 1fr 1fr;
+  gap: 48px;
   align-items: center;
   padding-top: 72px;
   padding-bottom: 96px;
@@ -274,6 +274,11 @@ html[data-home='off'] #ph-home {
   line-height: 1.04;
   letter-spacing: var(--ls-display);
   overflow-wrap: anywhere;
+}
+
+/* 标题末尾的句号与站点名后的圆点同色 */
+.ph-title-end {
+  color: var(--brand-mark);
 }
 
 .ph-hero .ph-tagline {
@@ -372,7 +377,9 @@ html[data-home='off'] #ph-home {
 .ph-stage {
   --T: 9s;
   position: relative;
-  height: 460px;
+  height: 600px;
+  /* 两张卡各自朝相反方向斜一点、带一点透视，叠出前后景 */
+  perspective: 1600px;
   animation: ph-up 620ms 140ms var(--ph-ease) both;
 }
 
@@ -394,14 +401,15 @@ html[data-home='off'] #ph-home {
 
 .ph-sc {
   position: absolute;
-  top: 64px;
+  top: 96px;
   right: 0;
   z-index: 2;
-  width: 316px;
-  padding: 20px;
-  border-radius: 18px;
+  width: 324px;
+  padding: 28px 26px 26px;
+  border-radius: 28px;
   background: var(--surface);
   box-shadow: var(--ph-lift-hi);
+  transform: rotateY(-6deg) rotateZ(2deg);
 }
 
 .ph-st-apps {
@@ -409,19 +417,20 @@ html[data-home='off'] #ph-home {
   top: 0;
   left: -36px;
   z-index: 1;
-  width: 236px;
-  padding: 16px;
-  /* 右半截压在「我的套餐」卡下面（卡在右缘、宽 316）：右内边距让出被压住的那段，长 App 名在露出来的地方省略号收尾 */
-  padding-right: max(16px, calc(532px - 100%));
-  border-radius: 16px;
+  width: 290px;
+  padding: 26px 20px 30px;
+  /* 右缘压在「我的套餐」卡下面（卡在右缘、宽 324）：右内边距让出被压住的那段，长 App 名在露出来的地方换行 */
+  padding-right: max(20px, calc(598px - 100%));
+  border-radius: 28px;
   background: var(--surface);
   box-shadow: var(--lift);
-  transform: rotate(-2.5deg);
+  transform: rotateY(8deg) rotateZ(-3.5deg);
 }
 
 .ph .ph-st-apps-t {
-  margin: 4px 0 10px;
-  font-size: 14px;
+  margin: 6px 0 20px;
+  color: var(--brand-ink);
+  font-size: 19px;
   font-weight: 700;
 }
 
@@ -429,18 +438,16 @@ html[data-home='off'] #ph-home {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px;
-  border-radius: 10px;
-  font-size: 13px;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 14px 10px;
+  border-radius: 16px;
+  font-size: 15px;
   font-weight: 600;
 }
 
 .ph-st-app > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ph-st-app em {
@@ -455,12 +462,24 @@ html[data-home='off'] #ph-home {
   display: grid;
   flex: none;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--surface-3);
-  color: var(--text-2);
-  font-size: 12px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+/* 每个 App 一种底色（只是装饰），都取现有色板令牌，深色主题跟着换。卡里前两个 <p> 是眉标与标题，App 行从第 3 个起 */
+.ph-st-app:nth-of-type(3n + 4) .ph-tile {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.ph-st-app:nth-of-type(3n + 5) .ph-tile {
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
 .ph-chosen::before {
@@ -478,12 +497,27 @@ html[data-home='off'] #ph-home {
   position: relative;
 }
 
+.ph-st-app > span:not(.ph-tile) {
+  flex: 1;
+}
+
 .ph-ck {
-  display: inline-block;
-  margin-left: 2px;
-  color: var(--brand);
+  /* 勾做成图标右下角的小圆标，不占名字的宽度（名字栏被前面的卡压着，很窄） */
+  position: absolute;
+  bottom: -4px;
+  left: -26px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--surface);
+  color: var(--surface);
+  font-size: 11px;
   font-style: normal;
   font-weight: 700;
+  line-height: 1;
   opacity: 0;
   transform: scale(0.6);
   animation: ph-pick-ck var(--T) var(--ph-spring) infinite;
@@ -540,9 +574,10 @@ html[data-home='off'] #ph-home {
 }
 
 .ph .ph-sc-name {
-  margin-top: 6px;
+  margin-top: 4px;
   overflow: hidden;
-  font-size: 18px;
+  color: var(--brand-ink);
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.02em;
   text-overflow: ellipsis;
@@ -553,24 +588,26 @@ html[data-home='off'] #ph-home {
   display: flex;
   align-items: baseline;
   gap: 4px;
-  margin: 14px 0 2px;
+  margin: 30px 0 10px;
 }
 
 .ph-sc-v {
-  font-size: 40px;
-  font-weight: 700;
-  letter-spacing: -0.035em;
+  color: var(--brand-ink);
+  font-size: 68px;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.04em;
   line-height: 1;
 }
 
 .ph-sc-u {
-  color: var(--text-2);
-  font-size: 15px;
-  font-weight: 600;
+  color: var(--brand-ink);
+  font-size: 24px;
+  font-weight: 700;
 }
 
 .ph .ph-sc-meta {
-  margin-bottom: 10px;
+  margin-bottom: 26px;
   overflow: hidden;
   color: var(--text-2);
   font-size: 12px;
@@ -580,7 +617,7 @@ html[data-home='off'] #ph-home {
 
 .ph-bar {
   position: relative;
-  height: 8px;
+  height: 12px;
   overflow: hidden;
   border-radius: 99px;
   background: var(--surface-3);
@@ -669,14 +706,16 @@ html[data-home='off'] #ph-home {
 }
 
 .ph .ph-sc-foot {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 22px;
 }
 
 .ph-sc-foot .ph-btn {
-  height: 36px;
-  font-size: 13px;
+  height: 44px;
+  border-radius: 14px;
+  font-size: 14px;
   pointer-events: none;
   animation: ph-tap var(--T) var(--ph-ease) infinite;
 }
@@ -703,8 +742,8 @@ html[data-home='off'] #ph-home {
 /* 状态条：反色小条（浅色下深底、深色下浅底），三段轮播 */
 .ph-st-status {
   position: absolute;
-  top: 368px;
-  left: -20px;
+  top: 402px;
+  left: 14%;
   z-index: 3;
   display: inline-grid;
   align-items: center;
@@ -1464,6 +1503,17 @@ html[data-home='off'] #ph-home {
 }
 
 /* 手机（同用户端外框的 959 断点） */
+/* 两栏但右栏不够宽（960–1199）：按桌面宽度排好整组卡片再等比缩小，免得 App 名挤成好几行。
+ * scale 是独立属性，和进场动画的 transform 叠加，不互相覆盖。 */
+@media (min-width: 960px) and (max-width: 1199px) {
+  .ph-stage {
+    width: 119%;
+    margin-left: -19%;
+    scale: 0.84;
+    transform-origin: right center;
+  }
+}
+
 @media (max-width: 959px) {
   .ph-wrap {
     padding: 0 18px;
@@ -1513,7 +1563,7 @@ html[data-home='off'] #ph-home {
   }
 
   .ph-stage {
-    height: 262px;
+    height: 318px;
     margin: 0 -4px;
   }
 
@@ -1523,6 +1573,9 @@ html[data-home='off'] #ph-home {
     left: 0;
     width: auto;
     padding: 18px;
+    border-radius: 18px;
+    /* 窄屏卡片占满一行，斜了会出边，摆正 */
+    transform: none;
   }
 
   .ph .ph-sc-days,
@@ -1531,8 +1584,16 @@ html[data-home='off'] #ph-home {
     display: none;
   }
 
+  .ph .ph-sc-big {
+    margin: 16px 0 6px;
+  }
+
+  .ph .ph-sc-meta {
+    margin-bottom: 16px;
+  }
+
   .ph-sc-v {
-    font-size: 34px;
+    font-size: 48px;
   }
 
   .ph-st-status {

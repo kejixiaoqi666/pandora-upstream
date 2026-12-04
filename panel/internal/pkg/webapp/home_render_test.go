@@ -16,6 +16,21 @@ func TestRenderHomeTitleFallsBackToSiteName(t *testing.T) {
 	}
 }
 
+func TestRenderHomeTitleEndColored(t *testing.T) {
+	for _, c := range []struct{ tagline, want string }{
+		{"安静地连上。", `>安静地连上<span class="ph-title-end">。</span></h1>`},
+		{"Stay online.", `>Stay online<span class="ph-title-end">.</span></h1>`},
+		{"中间。不拆", `>中间。不拆</h1>`},
+		{"。", `>。</h1>`},
+	} {
+		h := sampleHome()
+		h.Tagline = c.tagline
+		if out := renderHome(sanitizeHome(h)); !strings.Contains(out, c.want) {
+			t.Fatalf("标语 %q 应渲染出 %q:\n%s", c.tagline, c.want, out)
+		}
+	}
+}
+
 func TestRenderHomeFoldsPlansAfterThree(t *testing.T) {
 	h := sampleHome()
 	h.Plans = []HomePlan{

@@ -40,6 +40,7 @@ var homePlatforms = []homePlatform{
 type homeView struct {
 	SiteName  string
 	Title     string
+	TitleEnd  string // 标题末尾的句号（。．.！!）单拆出来，和站点名后的圆点同色；h1 的文字不变
 	CanSignup bool
 	Invite    bool
 	JoinHref  string // 套餐卡与「看全部套餐」去哪：能注册去注册页，否则去登录页
@@ -106,7 +107,7 @@ const homeHTML = `<div id="ph-home" class="ph">
     <section class="ph-wrap ph-hero" aria-labelledby="ph-title">
       <div class="ph-hero-text">
         {{if .Regions}}<p class="ph-live ph-in"><span class="ph-pulse" aria-hidden="true"></span><strong>{{.NodeTotal}}</strong> 个节点在线 · 覆盖 {{len .Regions}} 个地区</p>{{end}}
-        <h1 id="ph-title" class="ph-title ph-in">{{.Title}}</h1>
+        <h1 id="ph-title" class="ph-title ph-in">{{.Title}}{{if .TitleEnd}}<span class="ph-title-end">{{.TitleEnd}}</span>{{end}}</h1>
         <p class="ph-tagline ph-in">一条链接，添加到 App 就能用。</p>
         {{range .Intro}}<p class="ph-intro ph-in">{{.}}</p>{{end}}
         {{if .CanSignup}}<p class="ph-cta ph-in"><a class="ph-btn ph-btn-lg" href="#/register">注册，选个套餐 <span class="ph-arr" aria-hidden="true">→</span></a><a class="ph-btn ph-btn-lg ph-btn-soft" href="#/login">我有账号，登录</a></p>{{if .Invite}}<p class="ph-cta-note">注册需要邀请码，可向好友要</p>{{end}}{{else}}<p class="ph-cta ph-in"><a class="ph-btn ph-btn-lg" href="#/login">登录 <span class="ph-arr" aria-hidden="true">→</span></a></p><p class="ph-cta-note">注册已关闭，已有账号请直接登录</p>{{end}}
@@ -249,6 +250,7 @@ func renderHome(h Home) string {
 	if v.Title == "" {
 		v.Title = h.SiteName
 	}
+	v.Title, v.TitleEnd = splitTitleEnd(v.Title)
 	v.JoinHref = "#/login"
 	if v.CanSignup {
 		v.JoinHref = "#/register"
@@ -392,4 +394,14 @@ func homeStageOf(h Home, plans []homePlanView, regions []homeRegionView) homeSta
 func homeTile(name string) string {
 	r, _ := utf8.DecodeRuneInString(name)
 	return string(unicode.ToUpper(r))
+}
+
+// splitTitleEnd 把标题末尾的一个句号（。．.！!）拆出来单独上色；只剩句号或没有句号时原样返回。
+func splitTitleEnd(title string) (string, string) {
+	for _, end := range []string{"。", "．", ".", "！", "!"} {
+		if rest, ok := strings.CutSuffix(title, end); ok && strings.TrimSpace(rest) != "" {
+			return rest, end
+		}
+	}
+	return title, ""
 }
