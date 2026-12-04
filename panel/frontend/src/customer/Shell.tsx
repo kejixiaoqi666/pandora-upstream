@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -255,8 +256,9 @@ export function Shell() {
   const unread = useUnreadCount()
   const resellerOn = useResellerEntry()
   const [head, setHead] = useState<PageHead | null>(null)
-  const [aside, setAside] = useState<HTMLElement | null>(null)
   const steps = useRef(-1)
+  const navRef = useRef<HTMLElement>(null)
+  const indRef = useRef<HTMLSpanElement>(null)
   const { api } = useRuntime()
   const deviceReported = useRef(false)
   useRealtime(true)
@@ -293,6 +295,27 @@ export function Shell() {
   const tab = tabOwner(page)
   const meTabAlert = unread > 0 || (pending != null && pending > 0)
 
+  // 侧栏选中块：量出当前项相对 nav 的位置，只写 transform；首次放置不带过渡，之后换页从上一项滑过来。
+  // 没有当前项（确认页）时藏起来。手机上侧栏整块隐藏，量出来是 0，不影响底部标签栏。
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    const ind = indRef.current
+    if (!nav || !ind) return
+    const on = nav.querySelector<HTMLElement>('a[aria-current="page"]')
+    if (!on) {
+      ind.hidden = true
+      delete ind.dataset.ready
+      return
+    }
+    const top = on.getBoundingClientRect().top - nav.getBoundingClientRect().top
+    ind.hidden = false
+    ind.style.transform = `translateY(${top}px)`
+    if (ind.dataset.ready !== 'true') {
+      ind.getBoundingClientRect()
+      ind.dataset.ready = 'true'
+    }
+  }, [side, resellerOn, desktop])
+
   const back = () => {
     if (steps.current > 0) window.history.back()
     else navigate(head?.parent ?? pagePath(HOME_PAGE))
@@ -304,7 +327,8 @@ export function Shell() {
         <a href={href(pagePath(HOME_PAGE))} className={css.logo} aria-label="我的套餐">
           <SiteBrand size={24} />
         </a>
-        <nav className={css.nav} aria-label="主导航">
+        <nav ref={navRef} className={css.nav} aria-label="主导航">
+          <span ref={indRef} className={css.navInd} aria-hidden="true" />
           {SIDE_GROUPS.map((group, i) => (
             <div key={i} className={css.navGroup}>
               {group.filter((key) => key !== 'reseller' || resellerOn).map((key) => {
@@ -355,10 +379,9 @@ export function Shell() {
           )}
           <div className={cx(css.hRow, HIDDEN_TITLE_PAGES.has(page) && css.hRowBare)}>
             <h1 className={cx(css.title, HIDDEN_TITLE_PAGES.has(page) && css.srOnly)}>{head?.title ?? PAGES[page]}</h1>
-            <div ref={setAside} className={css.headAside} />
           </div>
           <ScreenFrame resetKey={canonical}>
-            <PageHeadProvider set={setHead} aside={aside}>
+            <PageHeadProvider set={setHead}>
               <Screen rest={rest} />
             </PageHeadProvider>
           </ScreenFrame>

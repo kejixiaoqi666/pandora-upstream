@@ -1,4 +1,5 @@
 .group {
+  position: relative;
   display: inline-flex;
   /* 放进纵向 flex 容器时不被拉伸成整行 */
   width: fit-content;
@@ -7,9 +8,30 @@
   border-radius: var(--segment-radius);
   background: var(--segment-bg);
   box-shadow: var(--segment-ring);
+  isolation: isolate;
+}
+
+/* 选中块（滑块）：量出的位置用 transform 平移，只过渡 transform（不回弹，约 300ms；紧凑 140ms） */
+.thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: var(--segment-option-radius);
+  background: var(--segment-on-bg);
+  box-shadow: var(--shadow-segment);
+  pointer-events: none;
+}
+
+.thumb[data-ready='true'] {
+  transition: transform var(--motion-dur-slow) var(--motion-ease-out);
 }
 
 .option {
+  position: relative;
+  z-index: 1;
+  display: inline-grid;
+  place-content: center;
   height: var(--segment-h);
   padding: 0 var(--segment-option-pad);
   border: 0;
@@ -21,15 +43,24 @@
   cursor: pointer;
 }
 
+/* 可见文字与始终加粗的占位叠在同一格：格宽永远按加粗算，选中变粗不改变宽度 */
+.label,
+.ghost {
+  grid-area: 1 / 1;
+}
+
+.ghost {
+  font-weight: var(--segment-on-weight);
+  visibility: hidden;
+}
+
 .option:hover {
   color: var(--text);
 }
 
 .on {
-  background: var(--segment-on-bg);
   color: var(--text);
   font-weight: var(--segment-on-weight);
-  box-shadow: var(--shadow-segment);
 }
 
 .option:focus-visible {
@@ -47,4 +78,10 @@
   height: var(--segment-h-sm);
   padding: 0 var(--segment-option-pad-sm);
   font-size: var(--segment-font-size-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb[data-ready='true'] {
+    transition: none;
+  }
 }

@@ -27,9 +27,30 @@
 }
 
 .nav {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+/* 侧栏选中块：一块白底，换页时从上一项滑到当前项（只平移，不回弹，约 320ms）。transform 由 Shell 量位置写上。 */
+.navInd {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 0;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--surface);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent),
+    0 6px 14px -10px color-mix(in srgb, var(--shade) 35%, transparent);
+  pointer-events: none;
+}
+
+.navInd[data-ready='true'] {
+  transition: transform 320ms var(--motion-ease-out);
 }
 
 .navGroup {
@@ -39,6 +60,8 @@
 }
 
 .navA {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -65,15 +88,12 @@
 .navOn {
   color: var(--text);
   font-weight: 600;
-  background: var(--surface);
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent),
-    0 6px 14px -10px color-mix(in srgb, var(--shade) 35%, transparent);
 }
 
+/* 当前项的底由滑动的选中块给，悬停时不再另加一层底 */
 .navOn:hover,
 .navOn:active {
-  background: var(--surface);
+  background: transparent;
 }
 
 .navOn svg {
@@ -286,13 +306,21 @@ button.amItem:hover,
 .col {
   max-width: 720px;
   margin: 0 auto;
-  animation: rise 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* 换页只淡入内容列，不整列上浮（侧栏、标签栏一动不动） */
+  animation: colIn 0.22s var(--motion-ease-out) both;
 }
 
 .wide {
   max-width: 1040px;
 }
 
+@keyframes colIn {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 账户菜单弹出（不是换页）保留轻微上浮 */
 @keyframes rise {
   from {
     opacity: 0;
@@ -322,10 +350,6 @@ button.amItem:hover,
 /* 只给读屏的标题（「我的」页）：标题行不占位 */
 .hRowBare {
   margin: 0;
-}
-
-.headAside:empty {
-  display: none;
 }
 
 .srOnly {
@@ -451,5 +475,9 @@ button.amItem:hover,
   .col,
   .acctMenu {
     animation: none;
+  }
+
+  .navInd[data-ready='true'] {
+    transition: none;
   }
 }
