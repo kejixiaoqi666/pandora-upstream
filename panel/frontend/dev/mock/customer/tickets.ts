@@ -117,8 +117,14 @@ function build(customer: CustomerState, userId: string): TicketFixture[] {
       order: null,
       messages: [
         msg('user', '买好了，但是不知道 iPhone 上怎么添加，App Store 里搜不到你们的 App。', ago(6 * DAY_MS)),
+        // 附件表上线前丢了图的旧消息：空正文、无附件，界面写「图片已失效」
+        msg('user', '', ago(6 * DAY_MS - 60_000)),
         msg('agent', '我们没有自己的 App，用 Shadowrocket 就行。在「我的套餐」点「添加到 App」，选 Shadowrocket 会自动打开并添加好。\n帮助中心也有一篇图文说明。', ago(6 * DAY_MS - H)),
+        // 同一人几分钟内连发：并成一组，只在组首写「客服 · 时间」
+        msg('agent', '添加好以后在 Shadowrocket 首页选一个节点，打开顶部开关即可。', ago(6 * DAY_MS - H + 2 * 60_000)),
         msg('user', '好了，可以用了，谢谢！', ago(6 * DAY_MS - 2 * H)),
+        // 迁移前的旧系统消息带英文状态码，界面换成中文
+        msg('system', '客服将工单状态改为 resolved', ago(6 * DAY_MS - 2 * H - 60_000)),
       ],
     }),
     seed({

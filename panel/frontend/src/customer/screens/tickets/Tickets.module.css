@@ -26,7 +26,11 @@
   border-radius: 20px;
   background: var(--surface);
   box-shadow: var(--lift);
-  overflow: hidden;
+  overflow: hidden auto;
+  /* 宽屏：和右侧会话卡一样高，多出来的在卡里滚 */
+  max-height: calc(100dvh - 250px);
+  min-height: 160px;
+  scrollbar-width: thin;
 }
 
 .item {
@@ -162,7 +166,8 @@
   border-radius: 24px;
   background: var(--surface);
   box-shadow: var(--lift);
-  min-height: 540px;
+  /* 宽屏：卡片撑满一屏（顶部标题与留白约 140），对话区在卡里滚，输入框始终贴底 */
+  height: max(480px, calc(100dvh - 140px));
   overflow: hidden;
 }
 
@@ -175,8 +180,9 @@
   display: flex;
   align-items: flex-start;
   gap: 16px;
-  padding: 22px 24px 18px;
+  padding: 20px 24px 16px;
   box-shadow: 0 1px 0 var(--border);
+  flex: none;
 }
 
 .headMain {
@@ -237,20 +243,76 @@
 
 .msgs {
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 4px;
   margin: 0;
-  padding: 24px;
+  padding: 20px 24px 24px;
   list-style: none;
   background: radial-gradient(color-mix(in srgb, var(--shade) 7%, transparent) 1px, transparent 1.3px) 0 0 / 16px 16px, var(--surface-2);
 }
 
+/* 一条消息：气泡按内容收缩（align-items: flex-start），最宽七成；换人时上面多留一段 */
 .m {
-  max-width: 78%;
+  max-width: 72%;
+  align-self: flex-start;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
+  animation: msgIn 0.16s ease-out;
+}
+
+.m[data-head] {
+  margin-top: 14px;
+}
+
+@keyframes msgIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m {
+    animation: none;
+  }
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 日期分隔：细线中间一个灰字 */
+.day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 2px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.day:first-child {
+  margin-top: 0;
+}
+
+.day::before,
+.day::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
 }
 
 .who {
@@ -277,14 +339,37 @@
 
 .body {
   margin: 0;
-  padding: 12px 15px;
-  border-radius: 4px 18px 18px 18px;
+  padding: 9px 14px;
+  border-radius: 18px;
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border), 0 4px 12px -8px color-mix(in srgb, var(--shade) 25%, transparent);
   font-size: 14.5px;
-  line-height: 1.65;
+  line-height: 1.6;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+/* 组首那条的气泡带一个小尖角（朝说话人那一侧） */
+.m[data-head] .body:first-of-type {
+  border-top-left-radius: 6px;
+}
+
+.body[data-withdrawn],
+.body[data-lost] {
+  background: transparent;
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--text-3);
+  font-size: 13px;
+  font-style: normal;
+}
+
+.body[data-lost] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-style: dashed;
+  box-shadow: none;
+  border: 1px dashed var(--border-strong, var(--border));
 }
 
 .m[data-mine] {
@@ -293,14 +378,26 @@
 }
 
 .m[data-mine] .body {
-  border-radius: 18px 4px 18px 18px;
   background: var(--brand-deep);
   color: var(--on-brand);
+  box-shadow: 0 6px 14px -10px color-mix(in srgb, var(--brand-deep) 70%, transparent);
+}
+
+.m[data-mine][data-head] .body:first-of-type {
+  border-top-left-radius: 18px;
+  border-top-right-radius: 6px;
+}
+
+.m[data-mine] .body[data-lost],
+.m[data-mine] .body[data-withdrawn] {
+  background: transparent;
+  color: var(--text-3);
   box-shadow: none;
 }
 
 .system {
   align-self: center;
+  margin: 12px 0 2px;
   padding: 4px 12px;
   border-radius: 99px;
   background: color-mix(in srgb, var(--surface) 80%, transparent);
@@ -311,11 +408,12 @@
 
 /* 回复框（样稿 .compose） */
 .compose {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
   align-items: flex-end;
-  padding: 14px 16px 16px;
+  padding: 12px 16px 14px;
   box-shadow: 0 -1px 0 var(--border);
   background: var(--surface);
 }
@@ -326,43 +424,57 @@
 }
 
 .input {
-  min-height: 50px;
+  min-height: 46px;
   max-height: 160px;
   resize: none;
 }
 
-/* 已关闭的结尾（样稿 .th-end）：撤回 / 自动关闭 / 关闭 */
+/* 已解决的结尾（样稿 .th-end）：一行小条，压在输入框上面 */
 .thEnd {
-  padding: 18px 24px 22px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 24px;
   box-shadow: 0 -1px 0 var(--border);
-  text-align: center;
-  font-size: 14px;
+  background: color-mix(in srgb, var(--ok-soft) 45%, var(--surface));
+  font-size: 13px;
   color: var(--text-2);
 }
 
+.thEnd[data-tone='muted'] {
+  background: var(--surface-2);
+}
+
 .thEnd b {
-  display: block;
   color: var(--text);
-  font-size: 15px;
-  margin-bottom: 4px;
+  font-weight: 600;
+  margin-right: 6px;
 }
 
 .ok {
-  width: 36px;
-  height: 36px;
-  margin: 0 auto 10px;
+  flex: none;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--ok-soft);
   color: var(--ok);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 17px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.thEnd[data-tone='muted'] .ok {
+  background: var(--bg);
+  color: var(--text-3);
 }
 
 .endLink {
   color: var(--brand);
   font-weight: 600;
+  margin-left: 2px;
 }
 
 .endLink:focus-visible {
@@ -589,8 +701,8 @@ span.full {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 50px;
-  height: 50px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
   background: var(--bg);
   color: var(--text-2);
@@ -710,27 +822,34 @@ span.full {
     outline-offset: 2px;
   }
 
+  .list {
+    max-height: none;
+    overflow: hidden;
+  }
+
+  /* 手机：整页滚，卡片按内容高；输入框贴在底栏上面 */
   .th {
-    min-height: 0;
+    height: auto;
+    overflow: visible;
     border-radius: 22px;
   }
 
+  .msgs {
+    overflow: visible;
+  }
+
   .head {
-    flex-direction: column;
-    gap: 12px;
-    padding: 18px 18px 16px;
+    gap: 10px;
+    padding: 16px 16px 14px;
   }
 
   .subject {
     font-size: 17px;
   }
 
+  /* 撤回 / 已解决：标题右侧的小按钮，不再整行 */
   .acts {
-    width: 100%;
-  }
-
-  .acts > * {
-    flex: 1;
+    align-self: flex-start;
   }
 
   .th > .error {
@@ -738,19 +857,28 @@ span.full {
   }
 
   .msgs {
-    padding: 18px 14px;
+    padding: 16px 14px 18px;
   }
 
   .m {
-    max-width: 88%;
+    max-width: 84%;
   }
 
   .compose {
-    padding: 12px;
+    position: sticky;
+    /* 底栏 fixed 在 bottom:12、高 64，回复框贴在它上沿（不留缝，免得后面的消息从缝里露出来） */
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    z-index: 2;
+    padding: 10px 12px;
+    border-radius: 0 0 22px 22px;
+    box-shadow:
+      0 -1px 0 var(--border),
+      0 -10px 18px -14px color-mix(in srgb, var(--shade) 40%, transparent);
   }
 
   .thEnd {
-    padding: 18px 14px 20px;
+    padding: 10px 14px;
+    align-items: flex-start;
   }
 
   .thWait {

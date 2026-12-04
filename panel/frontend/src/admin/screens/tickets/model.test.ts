@@ -48,7 +48,9 @@ describe('等待时长与 SLA', () => {
     expect(waitLabel({ status: 'open', last_reply_at: ago(18) }, NOW)).toEqual({ text: '等 18 分钟', late: false })
     expect(waitLabel({ status: 'open', last_reply_at: ago(184), sla_breached: true, last_message_author_kind: 'user' }, NOW)).toEqual({ text: '等 3 小时 4 分', late: true })
     expect(waitLabel({ status: 'open', last_reply_at: ago(30), sla_breached: true, last_message_author_kind: 'agent' }, NOW)).toEqual({ text: '已回复', late: true })
-    expect(waitLabel({ status: 'resolved', last_reply_at: ago(5), sla_breached: true }, NOW)).toEqual({ text: '已结束', late: false })
+    // 已解决：写结束时间，不再写「已结束」（状态标签已经写了）
+    expect(waitLabel({ status: 'resolved', last_reply_at: ago(5), sla_breached: true }, NOW)).toEqual({ text: messageTime(ago(5), NOW), late: false })
+    expect(waitLabel({ status: 'resolved', last_reply_at: ago(5), resolved_at: ago(60) }, NOW)).toEqual({ text: messageTime(ago(60), NOW), late: false })
   })
 
   it('短编号取工单号后 6 位', () => {

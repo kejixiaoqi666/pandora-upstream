@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ticketDetailSchema, ticketRowSchema, type TicketDetail } from './api'
-import { fitSize, pickEncoding, SHRINK_MAX_BYTES, type Encode } from './compress'
-import { authorLabel, canClose, canWithdraw, listTime, messageText, messageTime, ticketRoute, ticketStatus, validateTicket } from './model'
+import { fitSize, pickEncoding, SHRINK_MAX_BYTES, type Encode } from '../../../ui/image-canvas'
+import { systemText } from '../../../core/ticket-text'
+import { authorLabel, canClose, canWithdraw, dayLabel, listTime, lostMessage, messageText, messageTime, threadItems, ticketRoute, ticketStatus, validateTicket } from './model'
 
 const ROW = {
   id: 't1',
@@ -225,5 +226,68 @@ describe('上传前缩图', () => {
     const out = await pickEncoding({ ...src, size: 9 * MB }, async (w, h, t, q) => (h >= 2000 ? near.encode(w, h, t, q) : null))
     expect(out!.size).toBeGreaterThan(SHRINK_MAX_BYTES)
     expect(out!.size).toBeLessThan(9 * MB)
+  })
+})
+
+describe('会话排版', () => {
+  const now = new Date(2026, 11, 4, 12, 0)
+  const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).toISOString()
+  const m = (id: string, author_kind: 'user' | 'agent' | 'system', created_at: string, body = '内容') => ({
+    id,
+    author_kind,
+    author_name: null,
+    body,
+    created_at,
+    edited: false,
+    withdrawn: false,
+    version: 1,
+    attachments: [],
+  })
+
+  it('日期分隔：今天、昨天、今年月-日、往年带年份', () => {
+    expect(dayLabel(at(4, 9), now)).toBe('今天')
+    expect(dayLabel(at(3, 23), now)).toBe('昨天')
+    expect(dayLabel(at(1, 8), now)).toBe('12-01')
+    expect(dayLabel(new Date(2025, 0, 2).toISOString(), now)).toBe('2025-01-02')
+    expect(dayLabel('坏时间', now)).toBe('')
+  })
+
+  it('同一人 10 分钟内连发并成一组；换人、隔太久、跨天、系统消息都重新起头', () => {
+    const items = threadItems(
+      [
+        m('a', 'user', at(3, 10, 0)),
+        m('b', 'user', at(3, 10, 5)),
+        m('c', 'agent', at(3, 10, 6)),
+        m('d', 'agent', at(3, 10, 30)),
+        m('e', 'system', at(3, 10, 31), '客服将工单状态改为 resolved'),
+        m('f', 'agent', at(3, 10, 32)),
+        m('g', 'agent', at(4, 9, 0)),
+      ],
+      now,
+    )
+    expect(items.map((it) => (it.kind === 'msg' ? `${it.m.id}${it.head ? '^' : ''}` : it.kind === 'day' ? `[${it.label}]` : `(${it.m.id})`))).toEqual([
+      '[昨天]',
+      'a^',
+      'b',
+      'c^',
+      'd^',
+      '(e)',
+      'f^',
+      '[今天]',
+      'g^',
+    ])
+  })
+
+  it('图片丢了的旧消息给占位；只发图、撤回的不算', () => {
+    expect(lostMessage({ body: '', withdrawn: false, attachments: [] })).toBe(true)
+    expect(lostMessage({ body: '', withdrawn: true, attachments: [] })).toBe(false)
+    expect(lostMessage({ body: '', withdrawn: false, attachments: [{ id: 'x' }] as never })).toBe(false)
+    expect(lostMessage({ body: '文字', withdrawn: false, attachments: [] })).toBe(false)
+  })
+
+  it('旧系统消息的英文状态码换成中文，新消息原样', () => {
+    expect(systemText('客服将工单状态改为 resolved')).toBe('客服将工单状态改为「已解决」')
+    expect(systemText('客服将工单状态改为 closed：用户确认')).toBe('客服将工单状态改为「已关闭」：用户确认')
+    expect(systemText('用户已撤回此工单')).toBe('用户已撤回此工单')
   })
 })

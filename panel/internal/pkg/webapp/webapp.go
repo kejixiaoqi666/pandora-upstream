@@ -39,8 +39,8 @@ import (
 //   - 前端不用 CSS-in-JS，样式全部在构建出的 .css 文件里；React 的 style 属性走 CSSOM 赋值，不受 style-src 约束。
 //
 // 每一类放行都与 contentTypes 对应：图片走 img-src，字体走 font-src，json/txt 由脚本 fetch 走 connect-src；
-// 登记了 MIME 却不放行，产物一带上这类文件浏览器就会拒绝加载。wasm 因此不登记：编译它需要
-// script-src 'wasm-unsafe-eval'，真有需要时两处一起加。
+// 登记了 MIME 却不放行，产物一带上这类文件浏览器就会拒绝加载。例外是 .wasm：在页面里编译它需要
+// script-src 'wasm-unsafe-eval'，入口页不放开；工单图片压缩的 wasm 只在 worker 里编译（worker 脚本的响应不带 CSP）。
 const indexCSP = "default-src 'none'; script-src 'self'; " + indexCSPRest
 
 // indexCSPRest 是 script-src 之后的部分；追加来源时只改 script-src、加 frame-src，其余逐字不变。
@@ -103,6 +103,9 @@ var contentTypes = map[string]string{
 	".woff2": "font/woff2",
 	".ttf":   "font/ttf",
 	".txt":   "text/plain; charset=utf-8",
+	// 工单图片压缩的 Squoosh 编码器：只在 worker 里编译（worker 脚本的响应不带 CSP，入口页不放开 wasm-unsafe-eval），
+	// 由 fetch 取回走 connect-src 'self'；类型要对，instantiateStreaming 才不退回整份读进内存
+	".wasm": "application/wasm",
 }
 
 //------------------------------------------------------------------------------

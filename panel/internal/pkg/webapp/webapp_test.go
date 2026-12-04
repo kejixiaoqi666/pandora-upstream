@@ -18,6 +18,7 @@ func testApp() http.Handler {
 		"assets/index-abc.css":      {Data: []byte("body{}")},
 		"assets/font-abc.woff2":     {Data: []byte("wOF2")},
 		"assets/blob-abc.unknown":   {Data: []byte("x")},
+		"assets/webp_enc-abc.wasm":  {Data: []byte("\x00asm")},
 		".vite/manifest.json":       {Data: []byte("{}")},
 		"assets/.hidden.js":         {Data: []byte("x")},
 		"favicon.svg":               {Data: []byte("<svg/>")},
@@ -78,6 +79,7 @@ func TestAssetsAreImmutableWithExplicitMIME(t *testing.T) {
 		"/assets/index-abc.css":      "text/css; charset=utf-8",
 		"/assets/font-abc.woff2":     "font/woff2",
 		"/assets/blob-abc.unknown":   "application/octet-stream",
+		"/assets/webp_enc-abc.wasm":  "application/wasm",
 		"/assets/nested/chunk-a.mjs": "text/javascript; charset=utf-8",
 	}
 	for target, want := range cases {

@@ -1,12 +1,13 @@
-import { useId, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { ApiError } from '../../../core/api'
+import { systemText } from '../../../core/ticket-text'
 import { href } from '../../../core/router'
 import { ConfirmModal, ImageDraftStrip, QueryView, Tag, TextArea, imageDropHandlers, useImageDrafts, useToast } from '../../../ui'
 import { Btn, Icon } from '../../kit'
 import { endsIntent, useIntentKey } from '../common/intent'
 import { useCloseTicket, useReplyTicket, useTicket, useUploadImage, useWithdrawTicket, type TicketDetail } from './api'
 import { MessageImages, MorePanel } from './Images'
-import { authorLabel, canClose, canWithdraw, messageText, messageTime, REPLY_MAX, ticketStatus } from './model'
+import { authorLabel, canClose, canWithdraw, lostMessage, messageText, messageTime, REPLY_MAX, threadItems, ticketStatus } from './model'
 import css from './Tickets.module.css'
 
 export function TicketView({ id, category }: { id: string; category: (code: string) => string }) {
@@ -31,6 +32,13 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
   const closeKey = useIntentKey()
   const [confirm, setConfirm] = useState<'close' | 'withdraw' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const items = threadItems(ticket.messages)
+  const msgs = useRef<HTMLOListElement>(null)
+  const last = ticket.messages.at(-1)?.id
+  // 打开和来了新消息都落到最后一条（宽屏在会话卡里滚，手机滚整页）
+  useEffect(() => {
+    msgs.current?.lastElementChild?.scrollIntoView({ block: 'nearest' })
+  }, [last])
 
   async function doClose() {
     try {
@@ -86,41 +94,65 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
           {error}
         </p>
       )}
-      <ol className={css.msgs} aria-label="工单对话">
-        {ticket.messages.map((m) =>
-          m.author_kind === 'system' ? (
-            <li key={m.id} className={css.system}>
-              {m.body} · {messageTime(m.created_at)}
+      <ol ref={msgs} className={css.msgs} aria-label="工单对话">
+        {items.map((it) =>
+          it.kind === 'day' ? (
+            <li key={it.key} className={css.day} aria-hidden="true">
+              <span>{it.label}</span>
+            </li>
+          ) : it.kind === 'system' ? (
+            <li key={it.key} className={css.system}>
+              {systemText(it.m.body)} · {messageTime(it.m.created_at)}
             </li>
           ) : (
-            <li key={m.id} className={css.m} data-mine={m.author_kind === 'user' || undefined}>
-              <span className={css.who}>
-                {m.author_kind === 'agent' && <i aria-hidden="true">客</i>}
-                {authorLabel(m)} · {messageTime(m.created_at)}
-                {m.edited && !m.withdrawn && ' · 已编辑'}
-              </span>
-              {messageText(m) && <p className={css.body}>{messageText(m)}</p>}
-              {!m.withdrawn && <MessageImages ticketId={ticket.id} attachments={m.attachments} />}
+            <li key={it.key} className={css.m} data-mine={it.m.author_kind === 'user' || undefined} data-head={it.head || undefined}>
+              {it.head ? (
+                <span className={css.who}>
+                  {it.m.author_kind === 'agent' && <i aria-hidden="true">客</i>}
+                  {authorLabel(it.m)} · {messageTime(it.m.created_at)}
+                  {it.m.edited && !it.m.withdrawn && ' · 已编辑'}
+                </span>
+              ) : (
+                // 组内后续的消息不再写「谁 · 时间」，读屏仍念出来
+                <span className={css.srOnly}>
+                  {authorLabel(it.m)} · {messageTime(it.m.created_at)}
+                </span>
+              )}
+              {messageText(it.m) && (
+                <p className={css.body} data-withdrawn={it.m.withdrawn || undefined}>
+                  {messageText(it.m)}
+                </p>
+              )}
+              {lostMessage(it.m) && (
+                <p className={css.body} data-lost>
+                  <Icon name="image" size={15} />
+                  图片已失效
+                </p>
+              )}
+              {!it.m.withdrawn && <MessageImages ticketId={ticket.id} attachments={it.m.attachments} />}
             </li>
           ),
         )}
       </ol>
       {ticket.status === 'resolved' && (
-        // 已解决的工单仍可回复（回复会重新打开）；已撤回没有 ✓ 圆标
-        <div className={css.thEnd}>
-          {ticket.closed_reason === 'withdrawn' ? (
-            <b>你撤回了这张工单</b>
-          ) : ticket.closed_reason === 'auto_closed' ? (
-            <b>这张工单已自动解决</b>
-          ) : (
-            <>
-              <div className={css.ok} aria-hidden="true">
-                ✓
-              </div>
-              <b>这张工单已解决</b>
-            </>
-          )}
-          还有问题，直接在下面回复即可；也可以<a className={css.endLink} href={href('/tickets/new')}>提交新工单</a>
+        // 已解决的工单仍可回复（回复会重新打开）
+        <div className={css.thEnd} data-tone={ticket.closed_reason === 'withdrawn' ? 'muted' : 'ok'}>
+          <span className={css.ok} aria-hidden="true">
+            {ticket.closed_reason === 'withdrawn' ? '↩' : '✓'}
+          </span>
+          <span>
+            <b>
+              {ticket.closed_reason === 'withdrawn'
+                ? '你撤回了这张工单'
+                : ticket.closed_reason === 'auto_closed'
+                  ? '这张工单已自动解决'
+                  : '这张工单已解决'}
+            </b>
+            还有问题直接回复即可，或
+            <a className={css.endLink} href={href('/tickets/new')}>
+              提交新工单
+            </a>
+          </span>
         </div>
       )}
       {ticket.reply_blocked ? (

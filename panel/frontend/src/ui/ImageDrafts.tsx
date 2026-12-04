@@ -1,19 +1,26 @@
 import { useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
 import { isApiError } from '../core/api'
 import { blobToDataUrl } from '../core/authImage'
+import { compressImage, type Compressed } from './image-compress'
 import { clipboardImages, imageFileProblem, imageFiles, imageSlots } from './image-drafts'
+import { formatBytes } from './image-plan'
 import css from './ImageDrafts.module.css'
 
-// 工单回复框里待发的图（用户端与后台共用）：选图 / 粘贴 / 拖入，选中即上传（回包给 id，发送时随 attachment_ids 带上）
+// 工单回复框里待发的图（用户端与后台共用）：选图 / 粘贴 / 拖入，进框即在本机压缩（Squoosh 编码器），压完排队上传
+// （回包给 id，发送时随 attachment_ids 带上）
 
 interface Draft {
   key: number
   /** 本地预览（data: URL），读出来之前为 null */
   preview: string | null
-  status: 'uploading' | 'done' | 'failed'
+  status: 'compressing' | 'uploading' | 'done' | 'failed'
   id?: string
   error?: string
+  /** 本机压缩的结果（压完才有）：原图与上传的字节数 */
+  shrink?: Pick<Compressed, 'before' | 'after' | 'via'>
 }
+
+const pendingStatus = (s: Draft['status']) => s === 'compressing' || s === 'uploading'
 
 /** 上传一张：回服务端给的 id 与这一轮还能传几张 */
 export type UploadImage = (file: File) => Promise<{ id: string; remaining: number }>
@@ -31,7 +38,7 @@ export function useImageDrafts(upload: UploadImage, limitHint = '图片张数已
 
   function add(files: readonly File[]) {
     if (!files.length) return
-    const uploading = drafts.filter((d) => d.status === 'uploading').length
+    const uploading = drafts.filter((d) => pendingStatus(d.status)).length
     const inBox = drafts.filter((d) => d.status !== 'failed').length
     const allowed = imageSlots(inBox, remaining, uploading)
     let slots = allowed
@@ -49,13 +56,18 @@ export function useImageDrafts(upload: UploadImage, limitHint = '图片张数已
       }
       slots--
       const key = ++seq.current
-      fresh.push({ key, preview: null, status: 'uploading' })
+      fresh.push({ key, preview: null, status: 'compressing' })
       blobToDataUrl(file).then(
         (preview) => patch(key, { preview }),
         () => undefined,
       )
+      // 进框就开始压（不等前面的图传完）；上传仍一张一张排队
+      const compressed = compressImage(file).then((c) => {
+        patch(key, { status: 'uploading', shrink: { before: c.before, after: c.after, via: c.via } })
+        return c.file
+      })
       queue.current = queue.current.then(() =>
-        upload(file).then(
+        compressed.then(upload).then(
           (u) => {
             setRemaining(u.remaining)
             patch(key, { status: 'done', id: u.id })
@@ -85,7 +97,7 @@ export function useImageDrafts(upload: UploadImage, limitHint = '图片张数已
       setNotice(null)
     },
     ids: drafts.flatMap((d) => (d.status === 'done' && d.id ? [d.id] : [])),
-    busy: drafts.some((d) => d.status === 'uploading'),
+    busy: drafts.some((d) => pendingStatus(d.status)),
   }
 }
 
@@ -115,6 +127,9 @@ export function imageDropHandlers(drafts: Pick<ImageDrafts, 'add'>) {
 /** 待发图片一排：上传中、失败（带原因）、可移除 */
 export function ImageDraftStrip({ drafts }: { drafts: ImageDrafts }) {
   if (!drafts.drafts.length && !drafts.notice) return null
+  const shrunk = drafts.drafts.flatMap((d) => (d.status !== 'failed' && d.shrink && d.shrink.via !== 'original' ? [d.shrink] : []))
+  const before = shrunk.reduce((n, s) => n + s.before, 0)
+  const after = shrunk.reduce((n, s) => n + s.after, 0)
   return (
     <div className={css.strip}>
       {drafts.drafts.length > 0 && (
@@ -122,7 +137,17 @@ export function ImageDraftStrip({ drafts }: { drafts: ImageDrafts }) {
           {drafts.drafts.map((d, i) => (
             <li key={d.key} className={css.draft} data-status={d.status}>
               {d.preview ? <img src={d.preview} alt="" /> : <span className={css.ph} aria-hidden="true" />}
-              {d.status === 'uploading' && <span className={css.badge}>上传中</span>}
+              {pendingStatus(d.status) && (
+                <span className={css.busy}>
+                  <i className={css.ring} aria-hidden="true" />
+                  {d.status === 'compressing' ? '压缩中' : '上传中'}
+                </span>
+              )}
+              {d.status === 'done' && d.shrink && d.shrink.via !== 'original' && (
+                <span className={css.saved} title={`${formatBytes(d.shrink.before)} → ${formatBytes(d.shrink.after)}`}>
+                  −{Math.max(1, Math.round((1 - d.shrink.after / d.shrink.before) * 100))}%
+                </span>
+              )}
               {d.status === 'failed' && <span className={css.badge}>未上传</span>}
               <button type="button" className={css.remove} aria-label={`移除第 ${i + 1} 张图片`} onClick={() => drafts.remove(d.key)}>
                 ×
@@ -130,6 +155,11 @@ export function ImageDraftStrip({ drafts }: { drafts: ImageDrafts }) {
             </li>
           ))}
         </ul>
+      )}
+      {shrunk.length > 0 && (
+        <p className={css.sum} aria-live="polite">
+          已在本机压缩 {shrunk.length} 张：{formatBytes(before)} → <b>{formatBytes(after)}</b>
+        </p>
       )}
       {[...new Set([drafts.notice, ...drafts.drafts.map((d) => d.error)].filter(Boolean))].map((msg) => (
         <p key={msg} className={css.err} role="alert">

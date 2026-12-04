@@ -103,10 +103,13 @@ function span(seconds: number): string {
 
 /**
  * 队列行第一行右侧的等待时长（样稿「等 1 小时 30 分」）：= now − last_reply_at（契约：包含 system 消息，近似值）；
- * 最后一条公开消息是客服发的给「已回复」（在等用户），已解决的给「已结束」。late = SLA 已超时且工单没结束（第三行右侧标红「SLA 超时」）
+ * 最后一条公开消息是客服发的给「已回复」（在等用户）；已解决的写结束时间（状态标签已写「已解决」，这里不再重复一遍）。late = SLA 已超时且工单没结束（第三行右侧标红「SLA 超时」）
  */
-export function waitLabel(t: Pick<Ticket, 'status' | 'last_reply_at' | 'sla_breached' | 'last_message_author_kind'>, now: Date): { text: string; late: boolean } {
-  if (!isOpenStatus(t.status)) return { text: '已结束', late: false }
+export function waitLabel(
+  t: Pick<Ticket, 'status' | 'last_reply_at' | 'sla_breached' | 'last_message_author_kind'> & { resolved_at?: string | null },
+  now: Date,
+): { text: string; late: boolean } {
+  if (!isOpenStatus(t.status)) return { text: messageTime(t.resolved_at ?? t.last_reply_at, now), late: false }
   const late = t.sla_breached === true
   if (t.last_message_author_kind === 'agent') return { text: '已回复', late }
   const seconds = (now.getTime() - new Date(t.last_reply_at).getTime()) / 1000
@@ -172,22 +175,7 @@ export function dayLabel(at: string, now: Date): string {
   return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}-${md}`
 }
 
-/**
- * 新的系统消息已是中文（「客服将工单标为已解决：原因」）；迁移前留下的历史消息是
- * 「客服将工单状态改为 resolved：原因」，状态码是英文，把「改为 <状态码>」里的码换成当年界面上的叫法，其余原样
- */
-const LEGACY_STATUS_TEXT = {
-  open: '待处理',
-  pending_user: '等待用户',
-  pending_agent: '处理中',
-  escalated: '已升级',
-  resolved: '已解决',
-  closed: '已关闭',
-} as const
-
-export function systemText(body: string): string {
-  return body.replace(/改为 (open|pending_user|pending_agent|escalated|resolved|closed)(?=：|$)/, (_, code: keyof typeof LEGACY_STATUS_TEXT) => `改为「${LEGACY_STATUS_TEXT[code]}」`)
-}
+export { systemText } from '../../../core/ticket-text'
 
 type BubbleKind = 'user' | 'agent' | 'system'
 

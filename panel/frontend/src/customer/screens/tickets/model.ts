@@ -51,6 +51,55 @@ export function messageTime(at: string, now: Date = new Date()): string {
   return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}-${md} ${hm}`
 }
 
+// ---------------------------------------------------------------------------
+// 会话排版：按天分隔；同一人 10 分钟内连发的几条并成一组，只在组首写「谁 · 时间」
+// ---------------------------------------------------------------------------
+const GROUP_GAP_MS = 10 * 60 * 1000
+
+export type ThreadItem =
+  | { kind: 'day'; key: string; label: string }
+  | { kind: 'system'; key: string; m: TicketMessage }
+  | { kind: 'msg'; key: string; m: TicketMessage; head: boolean }
+
+/** 分隔条上的日期：今天、昨天、今年写月-日，更早带年份 */
+export function dayLabel(at: string, now: Date = new Date()): string {
+  const d = new Date(at)
+  if (Number.isNaN(d.getTime())) return ''
+  if (d.toDateString() === now.toDateString()) return '今天'
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  if (d.toDateString() === yesterday.toDateString()) return '昨天'
+  const p = (n: number) => String(n).padStart(2, '0')
+  const md = `${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}-${md}`
+}
+
+export function threadItems(messages: readonly TicketMessage[], now: Date = new Date()): ThreadItem[] {
+  const out: ThreadItem[] = []
+  let day = ''
+  let prev: TicketMessage | null = null
+  for (const m of messages) {
+    const d = new Date(m.created_at).toDateString()
+    if (d !== day) {
+      day = d
+      prev = null
+      out.push({ kind: 'day', key: `day-${m.id}`, label: dayLabel(m.created_at, now) })
+    }
+    if (m.author_kind === 'system') {
+      out.push({ kind: 'system', key: m.id, m })
+      prev = null
+      continue
+    }
+    const head =
+      !prev || prev.author_kind !== m.author_kind || new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() > GROUP_GAP_MS
+    out.push({ kind: 'msg', key: m.id, m, head })
+    prev = m
+  }
+  return out
+}
+
+/** 既没正文也没图、也不是撤回：图片在附件表上线前就丢了（11 月早期的几条），给一句占位，别留一个空头 */
+export const lostMessage = (m: Pick<TicketMessage, 'body' | 'withdrawn' | 'attachments'>) => !m.withdrawn && !m.body && m.attachments.length === 0
+
 /** 列表行右上角的时间（样稿 .ti-m time）：今天只写时分，今年写月-日，更早写年-月-日（浏览器本地时区） */
 export function listTime(at: string, now: Date = new Date()): string {
   const d = new Date(at)
