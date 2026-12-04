@@ -9,8 +9,10 @@ import { customerState, gate, linkUrl, newToken, type CustomerState } from './fi
 //   POST /v1/me/reseller/apply                   申请（201，applicationDTO）
 //   POST /v1/me/reseller/brand                   品牌名（204）
 //   GET  /v1/me/reseller/plans-owned             名下分销订阅用过的套餐
-//   GET  /v1/me/reseller/subscriptions           列表（state / q / limit / offset）
-//   GET  /v1/me/reseller/subscriptions/:id/usage 用量摘要
+//   GET  /v1/me/reseller/subscriptions           列表（state / q / sort / expiry / account / shared / limit / offset）
+//   GET  /v1/me/reseller/subscriptions/:id/usage 用量摘要；…/:id/detail 详情（用量、挂靠账号、最近拉取）
+//   POST …/:id/password 改挂靠账号口令（空 = 随机）；POST …/:id/sessions/revoke 踢下线（204）
+//   GET  /v1/me/linked-subscription              客户账号看自己挂靠的分销订阅（演示账号没有，回 null）
 //   POST /v1/me/reseller/open|renew              批量开 / 续（幂等 reseller_open / reseller_renew）
 //   GET  /v1/me/reseller/stats                   统计 statsResponse（今天、近 7 天、本月、累计 + 近 30 天每天）
 //   POST /v1/me/reseller/accounts                给没挂靠账号的分销订阅补建账号 {created, remaining}
@@ -47,8 +49,13 @@ interface ResellerSub {
   trafficUsed: number
   createdAt: string
   paid: number
-  /** 挂靠账号邮箱（口令同邮箱）；'' = 还没建 */
+  /** 挂靠账号邮箱；'' = 还没建 */
   account: string
+  /** 挂靠账号口令；null = 客户已自己改密 */
+  password: string | null
+  /** 挂靠账号的登录 */
+  sessions: { user_agent: string; created_at: string; last_seen_at: string }[]
+  destroyedAt?: string
   /** 固定种子的预估；新开的按「待激活原数退回」或按用量 */
   preview?: DestroyPreview
 }
@@ -103,6 +110,8 @@ function seed(): ResellerState {
     createdAt: iso(now - 10 * DAY_MS),
     paid: 2400,
     account: '',
+    password: null,
+    sessions: [],
     ...init,
   })
   return {
@@ -127,19 +136,20 @@ function seed(): ResellerState {
     subs: [
       // 永久不限流量，激活第 3 天：全退，窗口还剩 4 天
       sub({
-        id: '0193a000-0000-7000-8000-00000000d001', label: 'A20261130', planId: FOREVER, priceId: FOREVER_PRICE, permanent: true, account: accountEmail(1),
+        id: '0193a000-0000-7000-8000-00000000d001', label: 'A20261130', planId: FOREVER, priceId: FOREVER_PRICE, permanent: true, account: accountEmail(1), password: 'k7Rm2xQp9WtA',
+        sessions: [{ user_agent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari/604.1', created_at: iso(now - 2 * DAY_MS), last_seen_at: iso(now - 30 * 60_000) }],
         lastFetchedAt: iso(now - 2 * 3600_000), trafficUsed: 12 * GIB, createdAt: iso(now - 3 * DAY_MS),
         preview: { rule: 'flat_window', refund: 2400, activation_pending: false, window_remaining_seconds: 4 * DAY },
       }),
       // 永久不限流量，激活已过 7 天：不退
       sub({
-        id: '0193a000-0000-7000-8000-00000000d002', label: 'A20261118', planId: FOREVER, priceId: FOREVER_PRICE, permanent: true, account: accountEmail(2),
+        id: '0193a000-0000-7000-8000-00000000d002', label: 'A20261118', planId: FOREVER, priceId: FOREVER_PRICE, permanent: true, account: accountEmail(2), password: null,
         lastFetchedAt: iso(now - 26 * 3600_000), trafficUsed: 88 * GIB, createdAt: iso(now - 15 * DAY_MS),
         preview: { rule: 'flat_window', refund: 0, activation_pending: false, window_remaining_seconds: 0 },
       }),
       // 30 天 200G，用掉一部分：按用量折算
       sub({
-        id: '0193a000-0000-7000-8000-00000000d003', label: '', planId: STD, priceId: STD_MONTH, periodEnd: now + 18 * DAY_MS, account: accountEmail(3),
+        id: '0193a000-0000-7000-8000-00000000d003', label: '', planId: STD, priceId: STD_MONTH, periodEnd: now + 18 * DAY_MS, account: accountEmail(3), password: 'Hs4nV8cJe2Lb',
         lastFetchedAt: iso(now - 40 * 60_000), trafficUsed: 63 * GIB, createdAt: iso(now - 12 * DAY_MS),
         preview: { rule: 'prorated', refund: 1376, activation_pending: false, window_remaining_seconds: null },
       }),
@@ -161,6 +171,9 @@ function rs(userId: string): ResellerState {
   }
   return s
 }
+
+const PW_CHARS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const randomPassword = () => Array.from({ length: 12 }, () => PW_CHARS[Math.floor(Math.random() * PW_CHARS.length)]).join('')
 
 function stateOf(s: ResellerSub, now = Date.now()): ItemState {
   if (s.ended) return 'ended'
@@ -185,14 +198,24 @@ function itemView(s: ResellerSub) {
     traffic_used: s.trafficUsed,
     created_at: s.createdAt,
     account_email: s.account,
+    account_id: s.account ? accountId(s) : null,
+    account_status: s.account ? 'active' : '',
+    account_password: s.account ? s.password : null,
   }
 }
+
+/** 近 7 天不同来源数（假数据）：拉取过的大多 3 个，id 末位能被 5 整除的给 8 个，好看到「疑似分享」 */
+const sources7d = (s: ResellerSub) => (!s.lastFetchedAt ? 0 : parseInt(s.id.slice(-1), 16) % 5 === 0 ? 8 : 3)
+
+/** 挂靠账号的 id：由订阅 id 换个前缀（假后端里只用来展示） */
+const accountId = (s: ResellerSub) => `0193b000${s.id.slice(8)}`
 
 function linkAccounts(r: ResellerState, only?: readonly string[]): number {
   let n = 0
   for (const s of [...r.subs].reverse()) {
     if (s.account || s.ended || n >= BATCH_MAX || (only && !only.includes(s.id))) continue
     s.account = accountEmail(r.nextAccount++)
+    s.password = randomPassword()
     n++
   }
   return n
@@ -320,7 +343,31 @@ export const reseller: MockModule = {
       const q = (ctx.query.get('q') ?? '').trim()
       const limit = Math.min(Math.max(Number(ctx.query.get('limit') ?? 50) || 50, 1), 500)
       const offset = Math.max(Number(ctx.query.get('offset') ?? 0) || 0, 0)
-      const hits = r.subs.filter((s) => (!state || stateOf(s) === state) && (!q || s.label.includes(q) || s.account.includes(q) || (!s.ended && linkUrl(s.token).endsWith(q.split('/').pop() ?? q))))
+      const sort = ctx.query.get('sort') ?? ''
+      const expiry = ctx.query.get('expiry') ?? ''
+      if ((sort && !['new', 'expire', 'traffic'].includes(sort)) || (expiry && !['3', '7', '30', 'permanent'].includes(expiry))) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { filter: '筛选条件无效' })
+      }
+      const noAccount = ctx.query.get('account') === 'none'
+      const shared = ctx.query.get('shared') === '1'
+      const now = Date.now()
+      const soon = (s: ResellerSub) =>
+        expiry !== '3' && expiry !== '7' && expiry !== '30'
+          ? true
+          : stateOf(s) === 'live' && !s.permanent && s.periodEnd !== null && s.periodEnd > now && s.periodEnd <= now + Number(expiry) * 86400000
+      const hits = r.subs.filter(
+        (s) =>
+          (!state || stateOf(s) === state) &&
+          (!q || s.label.includes(q) || s.account.includes(q) || (!s.ended && linkUrl(s.token).endsWith(q.split('/').pop() ?? q))) &&
+          soon(s) &&
+          (expiry !== 'permanent' || s.permanent) &&
+          (!noAccount || !s.account) &&
+          (!shared || sources7d(s) > 5),
+      )
+      // r.subs 本来就是新开的在前；快到期：有期末的按期末升序，待激活、永久、停用的排最后；流量多：用量降序
+      const endKey = (s: ResellerSub) => (stateOf(s) === 'pending' || s.permanent || s.ended || s.periodEnd === null ? Infinity : s.periodEnd)
+      if (sort === 'expire') hits.sort((a, b) => endKey(a) - endKey(b))
+      else if (sort === 'traffic') hits.sort((a, b) => (b.trafficUsed ?? 0) - (a.trafficUsed ?? 0))
       ctx.send(200, { items: hits.slice(offset, offset + limit).map(itemView), total: hits.length })
     },
 
@@ -345,6 +392,78 @@ export const reseller: MockModule = {
         today,
         days,
       })
+    },
+
+    'GET /v1/me/reseller/subscriptions/:id/detail': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const r = rs(ctx.user.userId)
+      const s = r.subs.find((x) => x.id === ctx.params.id)
+      if (r.status === '' || !s) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      const plan = findPlan(s.planId)
+      const days = s.lastFetchedAt && !s.activationPending
+        ? Array.from({ length: 6 }, (_, i) => {
+            const d = new Date(Date.now() - (5 - i) * DAY_MS)
+            return { day: d.toISOString().slice(0, 10), count: 3 + i, first: d.toISOString(), last: d.toISOString() }
+          })
+        : []
+      const uas = ['clash-verge', 'sing-box', 'shadowrocket']
+      const fetches = s.lastFetchedAt
+        ? Array.from({ length: 8 }, (_, i) => ({
+            at: new Date(Date.parse(s.lastFetchedAt!) - i * 5 * 3600_000).toISOString(),
+            ip: `203.0.${113 + (i % 3)}.*`,
+            ua_family: uas[i % 3]!,
+            ok: i !== 5,
+          }))
+        : []
+      ctx.send(200, {
+        usage: {
+          online: s.activationPending || stateOf(s) !== 'live' ? 0 : 1,
+          limit: plan?.max_devices ?? null,
+          first_use: s.activationPending ? null : s.createdAt,
+          last_pull: s.lastFetchedAt,
+          today: new Date().toISOString().slice(0, 10),
+          days,
+        },
+        account: s.account
+          ? { id: accountId(s), email: s.account, status: 'active', last_login_at: s.sessions[0]?.created_at ?? null, password: s.password, sessions: s.sessions }
+          : null,
+        fetches,
+        sources_7d: sources7d(s),
+      })
+    },
+
+    'POST /v1/me/reseller/subscriptions/:id/password': async (ctx) => {
+      const body = await readStrict(ctx, ['password'])
+      if (!body) return
+      const res = await run(() => {
+        const r = rs(ctx.user.userId)
+        requireActive(r)
+        const s = ownSub(r, ctx.params.id)
+        if (!s.account) throw new Refuse(409, 'conflict', '这份订阅还没有客户账号')
+        const pw = typeof body.password === 'string' ? body.password.trim() : ''
+        if (pw !== '' && (pw.length < 8 || pw.length > 128)) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { password: '密码要 8–128 位' })
+        s.password = pw || randomPassword()
+        s.sessions = []
+        return { status: 200, body: { password: s.password } }
+      })
+      ctx.send(res.status, res.body)
+    },
+
+    'POST /v1/me/reseller/subscriptions/:id/sessions/revoke': async (ctx) => {
+      const res = await run(() => {
+        const r = rs(ctx.user.userId)
+        requireActive(r)
+        const s = ownSub(r, ctx.params.id)
+        if (!s.account) throw new Refuse(409, 'conflict', '这份订阅还没有客户账号')
+        s.sessions = []
+        return { status: 204 }
+      })
+      ctx.send(res.status, res.body)
+    },
+
+    'GET /v1/me/linked-subscription': async (ctx) => {
+      if (!(await gate(ctx))) return
+      ctx.send(200, { subscription: null })
     },
 
     'POST /v1/me/reseller/open': (ctx) =>
@@ -379,7 +498,7 @@ export const reseller: MockModule = {
             r.subs.unshift({
               id, label: labels[i] ?? '', planId: plan.id, priceId: price.id, periodEnd: null,
               permanent: price.billing_interval === 'one_time' && price.validity_days === null,
-              activationPending: true, ended: false, token: newToken(), lastFetchedAt: null, trafficUsed: 0, createdAt: now, paid: unit,
+              activationPending: true, ended: false, token: newToken(), lastFetchedAt: null, trafficUsed: 0, createdAt: now, paid: unit, account: '', password: null, sessions: [],
             })
           }
           r.openedToday += count
@@ -456,6 +575,7 @@ export const reseller: MockModule = {
           if (s.ended) throw new Refuse(409, 'conflict', '已经终止过了')
           const refund = previewOf(s).refund
           s.ended = true
+          s.destroyedAt = new Date().toISOString()
           if (refund > 0) r.refunds.push({ at: new Date().toISOString(), amount: refund })
           if (refund > 0) moveBalance(customerState(ctx.user.userId), 'reseller_refund', refund, '分销销毁退回')
           return { status: 200, body: { refund } }
@@ -479,7 +599,7 @@ export const reseller: MockModule = {
       if (!(await gate(ctx))) return
       const r = rs(ctx.user.userId)
       if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
-      const zero = () => ({ opened: 0, renewed: 0, spent: 0, refunded: 0 })
+      const zero = () => ({ opened: 0, renewed: 0, spent: 0, refunded: 0, destroyed: 0 })
       const today = new Date()
       today.setHours(0, 0, 0, 0)
       const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -498,6 +618,7 @@ export const reseller: MockModule = {
       }
       for (const s of r.subs) add(s.createdAt, (t) => ((t.opened += 1), (t.spent += s.paid)))
       for (const f of r.refunds) add(f.at, (t) => (t.refunded += f.amount))
+      for (const s of r.subs) if (s.destroyedAt) add(s.destroyedAt, (t) => (t.destroyed += 1))
       ctx.send(200, { ...out, days })
     },
 

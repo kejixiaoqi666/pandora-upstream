@@ -92,6 +92,9 @@ type fakeSubs struct {
 	links    map[string]uuid.UUID
 	unlinked []uuid.UUID
 	linked   map[uuid.UUID]uuid.UUID
+	expired  []subsvc.ResellerExpiredRow
+	renewed  map[uuid.UUID]bool // 到期清理时已被续上的
+	closed   []uuid.UUID
 }
 
 func (f *fakeSubs) ResellerReady(context.Context) error { return f.ready }

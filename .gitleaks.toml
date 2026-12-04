@@ -79,4 +79,9 @@ regexes = [
   # nodeapi/vectors/subscription 的 golden 与 nodes.json（原在 render/testdata）由旧实现生成，原样带着这两个值
   '''^3f1c2b4a\-5d6e\-4f70\-8a9b\-0c1d2e3f4a5b$''',
   '''^u03CTWUF4qEGT24p7bBnBU7OM0VUUrHThNjlklFEfcg$''',
+  # 分销客户账号：随机口令的字符表（identity/service/reseller_accounts.go，31 个字符，不是口令本身）
+  # 与假后端 dev/mock/customer/reseller.ts 里两个虚构的演示口令
+  '''^k7Rm2xQp9WtA$''',
+  '''^Hs4nV8cJe2Lb$''',
+  '''^abcdefghjkmnpqrstuvwxyz23456789$''',
 ]

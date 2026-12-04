@@ -94,7 +94,7 @@ func (s *Service) PurgePreview(ctx context.Context, userID uuid.UUID) (PurgeInfo
 // 原因选填（用户 2026-11-10 定，之前要抄邮箱、写 5 字原因）。
 // 已经注销的账号也能再来一遍清除（那时邮箱已是占位值，不记指纹）。
 func (s *Service) PurgeUser(ctx context.Context, userID uuid.UUID, reason string) (PurgeResult, error) {
-	p, err := principal(ctx)
+	self, err := s.actingUser(ctx)
 	if err != nil {
 		return PurgeResult{}, err
 	}
@@ -102,7 +102,7 @@ func (s *Service) PurgeUser(ctx context.Context, userID uuid.UUID, reason string
 	if !ok {
 		return PurgeResult{}, errReasonTooLong()
 	}
-	if userID == p.UserID {
+	if userID == self {
 		return PurgeResult{}, errs.Newf(errs.Conflict, "不能删除自己的账号")
 	}
 

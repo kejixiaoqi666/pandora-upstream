@@ -31,7 +31,7 @@ var coreTables = []string{
 	"order_reservations", "orders", "payment_events", "payment_intents", "payment_providers", "payments",
 	"plan_boosts", "plan_node_pools", "plan_versions", "plan_visible_groups", "plans", "plugin_hooks", "prices",
 	"purged_identities", "quota_balances", "quota_definitions", "referral_changes", "referrals",
-	"registration_sessions", "reseller_applications", "resellers", "revenue_report_adjustments",
+	"registration_sessions", "reseller_account_passwords", "reseller_applications", "resellers", "revenue_report_adjustments",
 	"route_group_members", "route_groups", "server_identities", "server_instance_nodes", "server_instances",
 	"server_upgrades", "servers", "settings", "site_slots", "site_themes", "subscription_credentials",
 	"subscription_doh_keys", "subscription_domain_group_user_groups", "subscription_domain_groups",

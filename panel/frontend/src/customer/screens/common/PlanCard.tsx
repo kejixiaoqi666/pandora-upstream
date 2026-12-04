@@ -232,7 +232,10 @@ export function PlanCard({
     <section className={cx(css.card, current && css.current)} id={`plan-${plan.id}`}>
       {badge && <span className={cx(css.badge, badge.tone === 'solid' && css.badgeSolid)}>{badge.text}</span>}
       <Eyebrow>{site}</Eyebrow>
-      <Sticker as="h3">{plan.name}</Sticker>
+      {/* 名字长（如「IEPL-Go-企业专线套餐（不可叠加流量）」）用小一号，免得 32 号字折成三四行把价格挤下去 */}
+      <Sticker as="h3" size={[...plan.name].length > 8 ? 'md' : 'lg'}>
+        {plan.name}
+      </Sticker>
       {plan.description && <p className={css.desc}>{plan.description}</p>}
       {price ? (
         <div className={css.price}>

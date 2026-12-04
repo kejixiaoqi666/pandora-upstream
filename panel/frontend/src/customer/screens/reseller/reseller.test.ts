@@ -1,23 +1,28 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ApiClient } from '../../../core/api'
-import { fetchResellerItems } from './api'
+import { fetchResellerItems, listQuery } from './api'
 import {
   csvRows,
   destroyConsequence,
   discountText,
   exportName,
+  exportTxt,
   inOpenOrder,
   isPicked,
   itemActions,
-  linksText,
   NO_SELECTION,
   noLinksText,
   parseLinks,
   parseOpen,
   pickedCount,
   refundRule,
+  remainText,
+  cardText,
   resellerUnitPrice,
   togglePick,
+  remainTone,
+  shortId,
+  trafficRatio,
 } from './model'
 import type { ResellerItem } from './schemas'
 
@@ -35,6 +40,9 @@ const item = (over: Partial<ResellerItem>): ResellerItem => ({
   traffic_used: 0,
   created_at: '2026-12-01T00:00:00Z',
   account_email: '',
+  account_id: null,
+  account_status: '',
+  account_password: null,
   ...over,
 })
 
@@ -86,38 +94,66 @@ describe('reseller model', () => {
     expect(itemActions({ state: 'pending', plan_id: 'p2' }, once)).toEqual({ renew: true, rotate: true, destroy: true })
   })
 
-  it('导出链接：一行一条、跳过没有链接的，一条都没有时是空串', () => {
-    expect(linksText([item({ link: 'https://s/1' }), item({ link: '' }), item({ link: 'https://s/2' })])).toBe('https://s/1\nhttps://s/2\n')
-    expect(linksText([item({ link: '' })])).toBe('')
-    expect(linksText([])).toBe('')
+  it('导出 txt：一张卡一行，内容与分隔符自选；缺密码或缺链接的跳过', () => {
+    const list = [
+      item({ account_email: 'a-000001@x.test', account_password: 'pw1', link: 'https://s/1' }),
+      item({ account_email: 'a-000002@x.test', account_password: null, link: 'https://s/2' }),
+      item({ account_email: 'a-000003@x.test', account_password: 'pw3', link: '' }),
+    ]
+    expect(exportTxt(list, 'account', '----')).toEqual({ text: 'a-000001@x.test----pw1\na-000003@x.test----pw3\n', lines: 2, skipped: 1 })
+    expect(exportTxt(list, 'link', '|')).toEqual({ text: 'https://s/1\nhttps://s/2\n', lines: 2, skipped: 1 })
+    expect(exportTxt(list, 'both', ' ').text).toBe('a-000001@x.test pw1 https://s/1\n')
+    expect(exportTxt([], 'both', '|')).toEqual({ text: '', lines: 0, skipped: 0 })
   })
 
-  it('导出表格：待激活写开始算、永久写永久有效、不限流量写不限', () => {
+  it('卡片复制：账号、密码（客户改过就没有）、链接各一行；剩余时间', () => {
+    expect(cardText(item({ account_email: 'a@x', account_password: 'pw', link: 'https://s/1' }))).toBe('账号：a@x\n密码：pw\n订阅链接：https://s/1')
+    expect(cardText(item({ account_email: 'a@x', account_password: null, link: '' }))).toBe('账号：a@x')
+    const now = Date.parse('2026-12-04T00:00:00Z')
+    expect(remainText(item({ state: 'pending' }), now)).toBe('首次使用起算')
+    expect(remainText(item({ state: 'live', period_end: null }), now)).toBe('永久')
+    expect(remainText(item({ state: 'live', period_end: '2026-12-22T12:00:00Z' }), now)).toBe('剩 18 天')
+    expect(remainText(item({ state: 'live', period_end: '2026-12-04T05:00:00Z' }), now)).toBe('不到 1 天')
+    expect(remainText(item({ state: 'expired', period_end: '2026-12-01T00:00:00Z' }), now)).toBe('已过期 3 天')
+    expect(remainText(item({ state: 'ended' }), now)).toBe('已停用')
+  })
+
+  it('导出表格：全部字段；待激活写开始算、永久写永久有效、不限流量写不限、改过密写客户已改密', () => {
     const day = (iso: string) => iso.slice(0, 10)
     const rows = csvRows(
       [
-        item({ label: 'A001', traffic_used: 3 * G, account_email: 'shop-000001@example.test' }),
-        item({ state: 'live', period_end: '2027-01-05T00:00:00Z', traffic_limit: null }),
+        item({ label: 'A001', traffic_used: 3 * G, account_email: 'shop-000001@example.test', account_password: 'pw1' }),
+        item({ state: 'live', period_end: '2027-01-05T00:00:00Z', traffic_limit: null, account_email: 'shop-000002@example.test' }),
         item({ state: 'live', period_end: null }),
         item({ state: 'ended', link: '' }),
       ],
       day,
     )
-    expect(rows[0]).toEqual(['备注', '链接', '客户账号', '套餐', '状态', '到期', '已用流量', '总流量', '开通时间'])
-    expect(rows[1]).toEqual(['A001', 'https://s.example/a/1', 'shop-000001@example.test', '小杯80G', '待激活', '客户第一次用时开始算', '3G', '80G', '2026-12-01'])
-    expect(rows[2]?.slice(4, 8)).toEqual(['使用中', '2027-01-05', '0M', '不限'])
-    expect(rows[3]?.[5]).toBe('永久有效')
-    expect(rows[4]?.slice(1, 5)).toEqual(['', '', '小杯80G', '已停用'])
+    expect(rows[0]).toEqual(['备注', '订阅ID', '客户账号', '密码', '链接', '套餐', '状态', '到期', '已用流量', '总流量', '开通时间', '最近更新'])
+    expect(rows[1]).toEqual(['A001', 'x', 'shop-000001@example.test', 'pw1', 'https://s.example/a/1', '小杯80G', '待激活', '客户第一次用时开始算', '3G', '80G', '2026-12-01', ''])
+    expect(rows[2]?.slice(3, 4)).toEqual(['客户已改密'])
+    expect(rows[2]?.slice(6, 10)).toEqual(['使用中', '2027-01-05', '0M', '不限'])
+    expect(rows[3]?.[7]).toBe('永久有效')
+    expect(rows[4]?.slice(2, 7)).toEqual(['', '', '', '小杯80G', '已停用'])
   })
 
   it('文件名按本机时间补零', () => {
-    expect(exportName(new Date(2026, 0, 5, 9, 7), '链接.txt')).toBe('分销-20260105-0907-链接.txt')
+    expect(exportName(new Date(2026, 0, 5, 9, 7), '卡密.txt')).toBe('分销-20260105-0907-卡密.txt')
   })
 
   it('没有链接的原因：一份都没有、全是已停用，否则是没配分销域名', () => {
     expect(noLinksText([item({ state: 'ended', link: '' })])).toContain('都已停用')
     expect(noLinksText([item({ state: 'pending', link: '' }), item({ state: 'ended', link: '' })])).toContain('分销专用的域名')
     expect(noLinksText([])).toBe('没有符合条件的订阅。')
+  })
+
+  it('列表查询参数：缺省排序不带 sort；快捷筛选对到 expiry=3 / account=none / shared=1', () => {
+    const base = { state: '' as const, q: '', sort: 'new' as const, quick: '' as const }
+    expect(listQuery(base)).toEqual({})
+    expect(listQuery({ ...base, sort: 'traffic' })).toEqual({ sort: 'traffic' })
+    expect(listQuery({ ...base, quick: 'soon' })).toEqual({ expiry: '3' })
+    expect(listQuery({ ...base, quick: 'noacct' })).toEqual({ account: 'none' })
+    expect(listQuery({ ...base, state: 'live', q: 'x', quick: 'shared', sort: 'expire' })).toEqual({ state: 'live', q: 'x', shared: '1', sort: 'expire' })
   })
 
   it('导出取数：按筛选翻页取全；按 id 取时凑齐即停', async () => {
@@ -128,13 +164,13 @@ describe('reseller model', () => {
       return { items: all.slice(off, off + Number(q.limit)), total: all.length }
     })
     const api = { get } as unknown as ApiClient
-    const got = await fetchResellerItems(api, { state: 'pending', q: 'A0' })
+    const got = await fetchResellerItems(api, { state: 'pending', q: 'A0', sort: 'expire', quick: 'shared' })
     expect(got).toHaveLength(1203)
     expect(get).toHaveBeenCalledTimes(3)
-    expect(get.mock.calls[0]?.[2]?.query).toEqual({ limit: 500, offset: 0, state: 'pending', q: 'A0' })
+    expect(get.mock.calls[0]?.[2]?.query).toEqual({ limit: 500, offset: 0, state: 'pending', q: 'A0', sort: 'expire', shared: '1' })
 
     get.mockClear()
-    const some = await fetchResellerItems(api, { state: '', q: '' }, new Set(['s2', 's0', 's9']))
+    const some = await fetchResellerItems(api, { state: '', q: '', sort: 'new', quick: '' }, new Set(['s2', 's0', 's9']))
     expect(some.map((i) => i.id)).toEqual(['s0', 's2', 's9'])
     expect(get).toHaveBeenCalledTimes(1)
     expect(get.mock.calls[0]?.[2]?.query).toEqual({ limit: 500, offset: 0 })
@@ -159,5 +195,18 @@ describe('reseller model', () => {
   it('刚开的一批按开通顺序导出（列表接口同一批内是倒序）', () => {
     const listed = [item({ id: 'c', label: 'C-3' }), item({ id: 'b', label: 'C-2' }), item({ id: 'a', label: 'C-1' })]
     expect(inOpenOrder(listed, ['a', 'b', 'c']).map((i) => i.label)).toEqual(['C-1', 'C-2', 'C-3'])
+  })
+
+  it('卡片：短 ID 取末 8 位；剩余时间提醒色；流量比例', () => {
+    expect(shortId('0193a000-0000-7000-8000-00000000d001')).toBe('0000d001')
+    const now = Date.parse('2026-12-04T00:00:00Z')
+    expect(remainTone(item({ state: 'expired' }), now)).toBe('bad')
+    expect(remainTone(item({ state: 'live', period_end: '2026-12-06T00:00:00Z' }), now)).toBe('warn')
+    expect(remainTone(item({ state: 'live', period_end: '2026-12-20T00:00:00Z' }), now)).toBe('')
+    expect(remainTone(item({ state: 'live', period_end: null }), now)).toBe('')
+    expect(remainTone(item({ state: 'pending' }), now)).toBe('')
+    expect(trafficRatio(item({ traffic_limit: null }))).toBeNull()
+    expect(trafficRatio(item({ traffic_limit: 100, traffic_used: 25 }))).toBe(0.25)
+    expect(trafficRatio(item({ traffic_limit: 100, traffic_used: 300 }))).toBe(1)
   })
 })

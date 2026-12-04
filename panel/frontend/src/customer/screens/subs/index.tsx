@@ -20,6 +20,7 @@ import { Copies } from './Copies'
 import css from './Subs.module.css'
 import { useSubDomainProbe } from './probe'
 import { Traffic } from './Traffic'
+import { LinkedCard, useLinkedSubscription } from './Linked'
 
 // ---------------------------------------------------------------------------
 // 我的套餐（原型 home）与它的子页（地址见 .agents/rules/screens-customer.md）：
@@ -45,6 +46,7 @@ function MySubs() {
   const h = useHoldings()
   const { actions, sheets } = useSheets(h)
   const { query } = useHashLocation()
+  const linked = useLinkedSubscription().data ?? null
 
   if (h.subs.isPending) {
     return (
@@ -91,7 +93,8 @@ function MySubs() {
       <Slot name="customer.home.banner" />
       <TopNotes />
       <Slot name="customer.subscribe.notice" />
-      {h.held.length === 0 ? (
+      {linked && <LinkedCard sub={linked} />}
+      {h.held.length === 0 && linked ? null : h.held.length === 0 ? (
         <Hero tone="empty">
           <Eyebrow>{h.site}</Eyebrow>
           <h2 className={css.gone}>你还没有套餐</h2>

@@ -265,6 +265,22 @@ func (s *Service) ListSessions(ctx context.Context) ([]SessionInfo, error) {
 	return out, nil
 }
 
+// SessionsOf 返回某个用户端账号的有效会话（最多 50 条，不看登录主体）。分销中心看挂靠账号的登录设备用，调用方先核对归属。
+func (s *Service) SessionsOf(ctx context.Context, userID uuid.UUID) ([]SessionInfo, error) {
+	recs, err := s.sessions.list(ctx, userID, authn.AudiencePublic, s.now())
+	if err != nil {
+		return nil, errs.Wrap(errs.Unavailable, err)
+	}
+	if len(recs) > 50 {
+		recs = recs[:50]
+	}
+	out := make([]SessionInfo, 0, len(recs))
+	for _, rec := range recs {
+		out = append(out, SessionInfo{ID: rec.ID, UserAgent: rec.UserAgent, CreatedAt: rec.CreatedAt, LastSeenAt: rec.LastSeen, ExpiresAt: rec.AbsExp})
+	}
+	return out, nil
+}
+
 // RevokeSession 用户端用户踢掉自己的一条会话（不能踢当前会话）。
 func (s *Service) RevokeSession(ctx context.Context, sid string) error {
 	p, err := principal(ctx, authn.AudiencePublic)

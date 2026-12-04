@@ -9,11 +9,16 @@ import { isLive, type Subscription } from '../common/subscriptions'
 // 选购页套餐卡的按钮与小字（10-16）：落点由确认页 landings 让用户选；这里只拼 ?new= 或 ?plan=
 // ---------------------------------------------------------------------------
 
+/** 按钮里最多放几个字的套餐名，再长就只写「购买 / 续费」 */
+const CTA_NAME_MAX = 6
+
 export interface PlanCardView {
   tag: { text: string; tone: 'brand' | 'ok' | 'neutral' } | null
   label: string
   /** 按时间卡片上的按钮字（样稿：买标准版 / 续费专业版）；一次性列表照样稿用 label */
   cta: string
+  /** 按钮的完整读法（总带套餐名）：cta 因名字太长省掉名字时给 aria-label */
+  ctaAria: string
   href: string
   primary: boolean
   note: string | null
@@ -58,7 +63,11 @@ export function planCardView(plan: Plan, held: readonly Subscription[], naming: 
         : '买这个'
     : '买这个'
 
-  const cta = label === '续费' ? `续费${plan.name}` : label === '买这个' ? `买${plan.name}` : label
+  // 按钮字带上套餐名（样稿：买标准版）；名字长了（如「IEPL-Go-企业专线套餐（不可叠加流量）」）按钮装不下，只留动词，
+  // 卡片标题本来就写着名字，读屏用 ctaAria 拿到完整的那句
+  const verb = label === '续费' ? '续费' : label === '买这个' ? '买' : null
+  const ctaAria = verb ? `${verb}${plan.name}` : label
+  const cta = verb ? ([...plan.name].length <= CTA_NAME_MAX ? ctaAria : verb === '买' ? '购买' : verb) : label
 
   const hrefOut = held.length === 0 ? href('/checkout', { new: plan.id }) : href('/checkout', { plan: plan.id })
 
@@ -95,5 +104,5 @@ export function planCardView(plan: Plan, held: readonly Subscription[], naming: 
       : plan
   const nextUsage = owner ? nextUsageText(owner) : null
 
-  return { tag, label, cta, href: hrefOut, primary, note, current, shown, nextUsage }
+  return { tag, label, cta, ctaAria, href: hrefOut, primary, note, current, shown, nextUsage }
 }

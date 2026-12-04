@@ -35,6 +35,7 @@ const linkCopiedPerMinute = 20
 type Service interface {
 	AdminFindResellerIDs(context.Context, string) ([]service.ResellerLookupItem, error)
 	MySubscriptions(ctx context.Context) (service.MySubscriptions, error)
+	MyLinkedSubscription(ctx context.Context) (service.ResellerItem, bool, error)
 	SetMyLabel(ctx context.Context, subID uuid.UUID, label *string) (service.LabelResult, error)
 	NoteLinkCopied(ctx context.Context, subID uuid.UUID) error
 	AdminExtend(ctx context.Context, subID uuid.UUID, days int, reason string) (service.AdminExtendResult, error)
@@ -157,6 +158,8 @@ func byAccount(c *gin.Context) (string, bool) {
 // RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/me/subscriptions", k.RequireAuth, h.mySubscriptions)
+	// 分销挂靠账号：只读看分销商替他开的那一份
+	v1.GET("/me/linked-subscription", k.RequireAuth, h.myLinkedSubscription)
 	// 改名不影响节点下发，按账号每分钟 10 次
 	v1.PATCH("/me/subscriptions/:id", k.RequireAuth,
 		h.limit(ratelimit.Dimension{Rule: ratelimit.PerMinute("sub_rename", renamePerMinute), Key: byAccount}),

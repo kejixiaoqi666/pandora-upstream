@@ -51,6 +51,8 @@ type ResellerItem struct {
 	CreatedAt    time.Time
 	// AccountEmail 是挂靠账号的邮箱；还没建为空串
 	AccountEmail string
+	// AccountID 是挂靠账号；还没建为 nil
+	AccountID *uuid.UUID
 }
 
 // ResellerPage 是分销中心列表的一页。
@@ -107,7 +109,8 @@ func (s *Service) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f 
 			return ResellerPage{}, errs.Invalid(map[string]string{"plan_id": "套餐编号无效"})
 		}
 	}
-	if f.Kind != "" && f.Kind != "one_time" && f.Kind != "subscription" || f.Expiry != "" && f.Expiry != "permanent" && f.Expiry != "7" && f.Expiry != "30" {
+	if f.Kind != "" && f.Kind != "one_time" && f.Kind != "subscription" || f.Expiry != "" && f.Expiry != "permanent" && f.Expiry != "3" && f.Expiry != "7" && f.Expiry != "30" ||
+		f.Sort != "" && f.Sort != "new" && f.Sort != "expire" && f.Sort != "traffic" {
 		return ResellerPage{}, errs.Invalid(map[string]string{"filter": "筛选条件无效"})
 	}
 	if f.Limit <= 0 || f.Limit > ResellerPageMax {
@@ -158,6 +161,7 @@ func (s *Service) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f 
 		if r.Label != nil {
 			it.Label = *r.Label
 		}
+		it.AccountID = r.AccountUserID
 		if r.AccountEmail != nil {
 			it.AccountEmail = *r.AccountEmail
 		}

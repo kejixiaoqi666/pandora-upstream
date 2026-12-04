@@ -84,7 +84,41 @@ func (r *Repo) UpsertPassword(ctx context.Context, userID uuid.UUID, phc string)
 		"INSERT INTO user_passwords (user_id, phc) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET phc = EXCLUDED.phc, rotated_at = now(), updated_at = now()",
 		userID, phc,
 	).Error
-	return mapErr(err)
+	if err != nil {
+		return mapErr(err)
+	}
+	return r.forgetResellerPassword(ctx, userID)
+}
+
+// forgetResellerPassword 删掉分销挂靠账号存给分销商看的口令（00214）：口令一经别处改写，分销商就不再握有它。
+// 分销中心自己改密是先 UpsertPassword 再 SetResellerPassword，顺序不能反。
+func (r *Repo) forgetResellerPassword(ctx context.Context, userID uuid.UUID) error {
+	return mapErr(r.d.Conn(ctx).Exec("DELETE FROM reseller_account_passwords WHERE user_id = ?", userID).Error)
+}
+
+// SetResellerPassword 存（或换掉）挂靠账号给分销商看的口令密文。
+func (r *Repo) SetResellerPassword(ctx context.Context, userID uuid.UUID, enc []byte) error {
+	return mapErr(r.d.Conn(ctx).Exec(`INSERT INTO reseller_account_passwords (user_id, password_enc) VALUES (?, ?)
+		ON CONFLICT (user_id) DO UPDATE SET password_enc = EXCLUDED.password_enc, updated_at = now()`, userID, enc).Error)
+}
+
+// ResellerPasswords 批量取挂靠账号的口令密文；没有（客户改过密、不是挂靠账号）的不在结果里。
+func (r *Repo) ResellerPasswords(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]byte, error) {
+	out := map[uuid.UUID][]byte{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		UserID      uuid.UUID `gorm:"column:user_id"`
+		PasswordEnc []byte    `gorm:"column:password_enc"`
+	}
+	if err := r.d.Conn(ctx).Raw(`SELECT user_id, password_enc FROM reseller_account_passwords WHERE user_id IN ?`, ids).Scan(&rows).Error; err != nil {
+		return nil, mapErr(err)
+	}
+	for _, row := range rows {
+		out[row.UserID] = row.PasswordEnc
+	}
+	return out, nil
 }
 
 // ReplacePassword 在旧哈希匹配时替换为新哈希。
@@ -96,7 +130,10 @@ func (r *Repo) ReplacePassword(ctx context.Context, userID uuid.UUID, oldPHC, ne
 	if res.Error != nil {
 		return false, mapErr(res.Error)
 	}
-	return res.RowsAffected == 1, nil
+	if res.RowsAffected != 1 {
+		return false, nil
+	}
+	return true, r.forgetResellerPassword(ctx, userID)
 }
 
 // RehashPassword 登录时静默升级哈希参数：只换 phc 与 updated_at，不动 rotated_at（口令本身没变）；旧哈希不匹配时不改。

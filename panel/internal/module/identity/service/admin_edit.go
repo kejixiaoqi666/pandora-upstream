@@ -181,7 +181,7 @@ func (s *Service) DeleteUser(ctx context.Context, userID uuid.UUID, reason strin
 // deleteUser 是 DeleteUser 的本体；beforeClose 非空时在取消完待付单之后、停订阅之前调（彻底删除在这里再核一遍持有：
 // 并发结算抢先提交的单此刻已开出订阅、转好余额，停订阅之后就看不到了），返回错误整笔回滚。
 func (s *Service) deleteUser(ctx context.Context, userID uuid.UUID, reason string, beforeClose func(ctx context.Context, userID uuid.UUID) error) (DeleteUserResult, error) {
-	p, err := principal(ctx)
+	self, err := s.actingUser(ctx)
 	if err != nil {
 		return DeleteUserResult{}, err
 	}
@@ -190,7 +190,7 @@ func (s *Service) deleteUser(ctx context.Context, userID uuid.UUID, reason strin
 	if !ok {
 		return DeleteUserResult{}, errReasonTooLong()
 	}
-	if userID == p.UserID {
+	if userID == self {
 		return DeleteUserResult{}, errs.Newf(errs.Conflict, "不能注销自己的账号")
 	}
 

@@ -50,6 +50,12 @@ describe('选购页套餐卡', () => {
     })
   })
 
+  it('套餐名太长：按钮只写动词，完整读法给 aria-label', () => {
+    const long = '企业专线套餐（不可叠加流量）'
+    const v = planCardView({ ...STD, id: 'pro', name: long }, [one], makeNaming([one], undefined), NOW)
+    expect(v).toMatchObject({ label: '买这个', cta: '购买', ctaAria: `买${long}` })
+  })
+
   it('没持有的套餐：买这个 + ?plan= + 另开或换掉', () => {
     const v = planCardView({ ...STD, id: 'pro', name: '进阶版' }, [one], makeNaming([one], undefined), NOW)
     expect(v).toMatchObject({

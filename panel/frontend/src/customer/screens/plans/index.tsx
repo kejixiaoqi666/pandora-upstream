@@ -113,6 +113,7 @@ export default function Plans() {
                       href={v.href}
                       tone={v.current ? 'hot' : v.primary ? 'primary' : 'soft'}
                       id={`btn-plan-${plan.id}`}
+                      aria-label={v.ctaAria === v.cta ? undefined : v.ctaAria}
                     >
                       {v.cta}
                     </Btn>

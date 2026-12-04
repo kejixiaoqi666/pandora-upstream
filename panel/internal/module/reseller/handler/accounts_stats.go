@@ -28,6 +28,8 @@ type statsTotalsDTO struct {
 	Renewed  int   `json:"renewed"`
 	Spent    int64 `json:"spent"`
 	Refunded int64 `json:"refunded"`
+	// Destroyed 是销毁的份数
+	Destroyed int `json:"destroyed"`
 }
 
 type statsDayDTO struct {
@@ -44,7 +46,7 @@ type statsResponse struct {
 }
 
 func (cc *cents) totals(t service.StatsTotals) statsTotalsDTO {
-	return statsTotalsDTO{Opened: t.Opened, Renewed: t.Renewed, Spent: cc.of(t.Spent), Refunded: cc.of(t.Refunded)}
+	return statsTotalsDTO{Opened: t.Opened, Renewed: t.Renewed, Spent: cc.of(t.Spent), Refunded: cc.of(t.Refunded), Destroyed: t.Destroyed}
 }
 
 // stats 是分销中心统计（金额单位：分）。

@@ -39,7 +39,10 @@ func (r *Repo) DeletePassword(ctx context.Context, userID uuid.UUID) error {
 	if err := db.Exec("DELETE FROM user_passwords WHERE user_id = ?", userID).Error; err != nil {
 		return mapErr(err)
 	}
-	return mapErr(db.Exec("DELETE FROM user_legacy_passwords WHERE user_id = ?", userID).Error)
+	if err := db.Exec("DELETE FROM user_legacy_passwords WHERE user_id = ?", userID).Error; err != nil {
+		return mapErr(err)
+	}
+	return r.forgetResellerPassword(ctx, userID)
 }
 
 // DisableOwnerInvites 把某人名下仍 active 的个人邀请码一律置 disabled，返回改了几个。

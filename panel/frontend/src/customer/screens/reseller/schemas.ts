@@ -23,8 +23,11 @@ export const resellerItemSchema = z.object({
   traffic_limit: z.number().int().nullable(),
   traffic_used: z.number().int(),
   created_at: z.string(),
-  // 挂靠账号邮箱（登录密码同邮箱）；还没建为空串
+  // 挂靠账号：邮箱（还没建为空串）、id、状态（active / suspended…）、登录口令（null = 客户已自己改密，分销商看不到）
   account_email: z.string().default(''),
+  account_id: z.string().nullable().default(null),
+  account_status: z.string().default(''),
+  account_password: z.string().nullable().default(null),
 })
 export type ResellerItem = z.output<typeof resellerItemSchema>
 
@@ -43,6 +46,26 @@ export const usageDigestSchema = z.object({
   today: z.string(),
   days: z.array(z.object({ day: z.string(), count: z.number().int(), first: z.string(), last: z.string() })),
 })
+
+// GET …/:id/detail（detailResponse）：用量、挂靠账号（口令 null = 客户已改密；sessions 是它在用户端的登录）、
+// 最近 30 次拉取（IP 打了码）、近 7 天不同来源数。还没挂账号时 account 为 null
+export const detailSchema = z.object({
+  usage: usageDigestSchema,
+  account: z
+    .object({
+      id: z.string(),
+      email: z.string(),
+      status: z.string(),
+      last_login_at: z.string().nullable(),
+      password: z.string().nullable(),
+      sessions: z.array(z.object({ user_agent: z.string(), created_at: z.string(), last_seen_at: z.string() })),
+    })
+    .nullable(),
+  fetches: z.array(z.object({ at: z.string(), ip: z.string(), ua_family: z.string(), ok: z.boolean() })),
+  sources_7d: z.number().int(),
+})
+export type ResellerDetail = z.output<typeof detailSchema>
+export const passwordSchema = z.object({ password: z.string() })
 
 // 写接口的响应
 export const openedSchema = z.object({ subscription_ids: z.array(z.string()), unit_price: z.number().int(), total: z.number().int() })
@@ -64,7 +87,8 @@ export type DestroyPreview = z.output<typeof destroyPreviewSchema>
 export const accountsSchema = z.object({ created: z.number().int(), remaining: z.number().int() })
 
 // GET v1/me/reseller/stats（statsResponse）：按站点时区的自然日；金额整数分。days 是近 30 天（含今天），旧的在前，没数的日子全零
-const statsTotalsSchema = z.object({ opened: z.number().int(), renewed: z.number().int(), spent: z.number().int(), refunded: z.number().int() })
+// destroyed 是这段时间销毁的份数
+const statsTotalsSchema = z.object({ opened: z.number().int(), renewed: z.number().int(), spent: z.number().int(), refunded: z.number().int(), destroyed: z.number().int().default(0) })
 export type StatsTotals = z.output<typeof statsTotalsSchema>
 export const statsSchema = z.object({
   today: statsTotalsSchema,

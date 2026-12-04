@@ -76,6 +76,7 @@ export function PickList({ plans, h, className }: PickListProps) {
                   href={v.href}
                   tone={v.current ? 'hot' : v.primary ? 'primary' : 'soft'}
                   id={`btn-pick-${plan.id}`}
+                  aria-label={v.ctaAria === v.cta ? undefined : v.ctaAria}
                 >
                   {v.cta}
                 </Btn>
