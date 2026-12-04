@@ -133,3 +133,24 @@ func TestRenderImportPageIconsDefined(t *testing.T) {
 		}
 	}
 }
+
+// 客户端图标：APP 里每个客户端都有官方图标（嵌入的 data: WebP），CSP 只多放行 data: 图片。
+func TestRenderImportPageAppIcons(t *testing.T) {
+	out, err := renderImportPage(service.ImportView{SiteName: "站点", Link: "https://sub.example.test/pfx/abcdefghijklmnop"}, "N")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	if !strings.Contains(s, "default-src 'none'; img-src data:;") {
+		t.Error("CSP 应只多放行 data: 图片")
+	}
+	keys := regexp.MustCompile(`(?m)^ '([a-z-]+)':\{n:`).FindAllStringSubmatch(s, -1)
+	if len(keys) < 8 {
+		t.Fatalf("APP 客户端太少：%d", len(keys))
+	}
+	for _, k := range keys {
+		if !strings.Contains(s, ".av.ic-"+k[1]+"{background:url(data:image/webp;base64,") {
+			t.Errorf("客户端 %s 没有图标", k[1])
+		}
+	}
+}
