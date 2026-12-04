@@ -22,18 +22,20 @@ const c = (group: TokenGroup, name: string, light: string, dark: string, use: st
 // 管理后台不再另有覆盖，品牌色只用在主按钮和选中态。
 // --text-3 在 D1 加深了一档（浅 #6a706b → #636864，深 #8a948d → #8d9790），
 // 在所有浅底（含 --surface-3、各 -soft）上对比度 ≥ 4.5:1；内置主题的种子由迁移 00188 跟上。
+// 12-04 深色按展示稿定稿再调一次：底更深、三层面板拉开、线条与三级文字提亮，--lift 的边线 .04 → .07；
+// 文字在各层底上的对比度都不低于改前，内置主题的种子由迁移 00213 跟上。
 // ---------------------------------------------------------------------------
 export const COLOR_TOKENS: readonly ColorToken[] = [
-  c('neutral', '--bg', '#f4f5f2', '#0e1210', '页面底色'),
-  c('neutral', '--surface', '#fff', '#161b18', '卡片、输入框、表格、菜单'),
-  c('neutral', '--surface-2', '#f6f8f6', '#1a201c', '列表行悬停、次级底'),
-  c('neutral', '--surface-3', '#eef1ee', '#202722', '分段控件底、菜单项悬停、中性标签、骨架块'),
-  c('neutral', '--border', '#e4e8e5', '#262e29', '卡片描边、分隔线'),
-  c('neutral', '--border-strong', '#d5dcd7', '#2f3832', '输入框和次按钮的描边'),
+  c('neutral', '--bg', '#f4f5f2', '#0b0f0d', '页面底色'),
+  c('neutral', '--surface', '#fff', '#171d19', '卡片、输入框、表格、菜单'),
+  c('neutral', '--surface-2', '#f6f8f6', '#1e2520', '列表行悬停、次级底'),
+  c('neutral', '--surface-3', '#eef1ee', '#262e28', '分段控件底、菜单项悬停、中性标签、骨架块'),
+  c('neutral', '--border', '#e4e8e5', '#2f3832', '卡片描边、分隔线'),
+  c('neutral', '--border-strong', '#d5dcd7', '#3b463e', '输入框和次按钮的描边'),
   c('neutral', '--border-hover', '#b9c3bc', '#46524a', '描边悬停、关闭态开关'),
-  c('neutral', '--text', '#141715', '#e7ebe7', '正文、标题、Toast 底'),
-  c('neutral', '--text-2', '#596059', '#9ba59e', '辅助说明、未选中导航'),
-  c('neutral', '--text-3', '#636864', '#8d9790', '占位符、表头、时间戳、箭头'),
+  c('neutral', '--text', '#141715', '#eef2ee', '正文、标题、Toast 底'),
+  c('neutral', '--text-2', '#596059', '#b8c2bb', '辅助说明、未选中导航'),
+  c('neutral', '--text-3', '#636864', '#97a39b', '占位符、表头、时间戳、箭头'),
 
   c('brand', '--brand', '#2c5a3f', '#5cbf83', '两端的主按钮、链接、选中态、焦点框'),
   c('brand', '--brand-hover', '#244c35', '#72cc95', '悬停和按下'),
@@ -64,7 +66,7 @@ export const COLOR_TOKENS: readonly ColorToken[] = [
   c('overlay', '--scrim', 'rgba(20,40,30,.28)', 'rgba(0,0,0,.55)', '弹窗遮罩'),
   c('overlay', '--shadow', '0 24px 48px -20px rgba(20,40,30,.5)', '0 24px 48px -20px rgba(0,0,0,.7)', '菜单、Toast、弹窗'),
   c('overlay', '--shade', '#14281e', '#000', '半透明分隔线、点阵底纹、阴影的基色（按比例混透明）'),
-  c('overlay', '--lift', '0 0 0 1px rgba(20,40,30,.035),0 30px 60px -32px rgba(20,40,30,.22),0 6px 16px -8px rgba(20,40,30,.09)', '0 0 0 1px rgba(255,255,255,.04),0 30px 60px -32px rgba(0,0,0,.7),0 6px 16px -8px rgba(0,0,0,.4)', '用户端卡片的浮起阴影'),
+  c('overlay', '--lift', '0 0 0 1px rgba(20,40,30,.035),0 30px 60px -32px rgba(20,40,30,.22),0 6px 16px -8px rgba(20,40,30,.09)', '0 0 0 1px rgba(255,255,255,.07),0 30px 60px -32px rgba(0,0,0,.7),0 6px 16px -8px rgba(0,0,0,.4)', '用户端卡片的浮起阴影'),
 
   c('supplement', '--on-danger', '#fff', '#1a0f12', '危险实心按钮上的字'),
   c('supplement', '--toast-ok', '#6fcf9b', '#1f7a4f', 'Toast 成功圆点（反色底）'),

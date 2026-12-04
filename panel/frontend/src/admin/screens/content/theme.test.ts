@@ -121,7 +121,7 @@ describe('theme form', () => {
     expect(built.body.tokens.light['--bg']).toBe('#f5f4f0')
     // 深色组跟品牌色走的令牌按新品牌色重推，其余照来源补满
     expect(built.body.tokens.dark['--brand']).toBe(darkBrandTokens('#2b6cb9')!['--brand'])
-    expect(built.body.tokens.dark['--bg']).toBe('#0e1210')
+    expect(built.body.tokens.dark['--bg']).toBe('#0b0f0d')
     expect(built.body.branding).toEqual({ tagline: '一路畅通' })
 
     // 编辑：code 用原值，create=false
@@ -187,9 +187,9 @@ describe('theme form', () => {
     expect(unchangedReq.body.tokens.dark['--brand']).toBe(darkTokensUnchanged['--brand'])
     expect(unchangedReq.body.tokens.dark['--brand']).not.toBe('#e46e52')
 
-    // 深色组里不跟品牌色走的键（如 --bg、--text）保存前后与来源补满后的值一致（--bg 仍是 #0e1210）
-    expect(changedReq.body.tokens.dark['--bg']).toBe('#0e1210')
-    expect(unchangedReq.body.tokens.dark['--bg']).toBe('#0e1210')
+    // 深色组里不跟品牌色走的键（如 --bg、--text）保存前后与来源补满后的值一致（--bg 仍是 #0b0f0d）
+    expect(changedReq.body.tokens.dark['--bg']).toBe('#0b0f0d')
+    expect(unchangedReq.body.tokens.dark['--bg']).toBe('#0b0f0d')
   })
 
   it('drops the logo from the source and empty taglines', () => {
