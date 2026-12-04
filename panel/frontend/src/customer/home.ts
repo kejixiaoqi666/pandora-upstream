@@ -37,8 +37,8 @@ export function enhanceHome(doc: Document = document, nav: Pick<Navigator, 'user
   const tab = home.querySelector<HTMLInputElement>(`input[data-os="${homeOS(nav.userAgent, nav.maxTouchPoints)}"]`)
   if (tab) tab.checked = true
   home.addEventListener('click', (e) => {
-    const a = (e.target as Element).closest?.('a[href^="#ph-"]')
-    const to = a && doc.getElementById(a.getAttribute('href')!.slice(1))
+    const id = (e.target as Element).closest?.('a[href^="#ph-"]')?.getAttribute('href')
+    const to = id && doc.getElementById(id.slice(1))
     if (!to) return
     e.preventDefault()
     to.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })

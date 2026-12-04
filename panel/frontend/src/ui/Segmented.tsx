@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { cx } from './cx'
 import css from './Segmented.module.css'
 
@@ -20,37 +20,27 @@ export function Segmented<T extends string>({ options, value, onChange, label, s
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   const groupRef = useRef<HTMLDivElement>(null)
   const thumbRef = useRef<HTMLSpanElement>(null)
-  const ready = useRef(false)
-
   const activeIndex = options.findIndex((o) => o.value === value)
 
   // 选中块（滑块）跟着选中项走：量出选中按钮的位置与大小，只用 transform 平移、尺寸直接设（不过渡宽高）。
-  // 首次放置不带过渡，免得从 0 飞过来；后面换选中项才滑。缓动与时长走 --motion-*（不回弹，减少动效自动降时长）。
-  const place = useCallback(() => {
+  // 首次放好后才打开过渡（data-ready），免得从 0 飞过来；控件变宽（字体载入、手机撑满一行）时跟着重放。
+  // 缓动与时长走 --motion-*（不回弹，减少动效自动降时长）。
+  useLayoutEffect(() => {
     const group = groupRef.current
     const thumb = thumbRef.current
-    const btn = refs.current[activeIndex]
-    if (!group || !thumb || !btn) return
-    thumb.style.width = `${btn.offsetWidth}px`
-    thumb.style.height = `${btn.offsetHeight}px`
-    thumb.style.transform = `translate(${btn.offsetLeft}px, ${btn.offsetTop}px)`
-    if (!ready.current) {
-      // 首帧放好后再打开过渡
-      thumb.getBoundingClientRect()
-      thumb.dataset.ready = 'true'
-      ready.current = true
+    if (!group || !thumb) return
+    const place = () => {
+      const btn = refs.current[activeIndex]
+      if (btn) thumb.style.cssText = `width:${btn.offsetWidth}px;height:${btn.offsetHeight}px;transform:translate(${btn.offsetLeft}px,${btn.offsetTop}px)`
     }
-  }, [activeIndex])
-
-  useLayoutEffect(place, [place, options])
-
-  useEffect(() => {
-    const group = groupRef.current
-    if (!group || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => place())
+    place()
+    thumb.getBoundingClientRect()
+    thumb.dataset.ready = 'true'
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(place)
     ro.observe(group)
     return () => ro.disconnect()
-  }, [place])
+  }, [activeIndex, options])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
