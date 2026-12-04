@@ -87,7 +87,7 @@ CI 只以 GitHub Actions 为准。
 | subscription-e2e.yml | 订阅渲染端到端矩阵（`tests/subscription-e2e/scripts/run.sh`）：面板渲染的订阅交给 sing-box 与官方 mihomo，经本地 NativeCore 实连；矩阵有 FAIL 就红 | 改了订阅渲染、协议 schema、节点配置文档、pdnd 的 kernel / internal / go.mod；怎么读矩阵见 subscription-e2e |
 | gitleaks.yml | 三个 job：用 `.gitleaks.toml` 扫全部历史；旧名守卫 `.github/scripts/legacy-names.sh`（用户端的旧名只许出现在脚本的例外清单里）；说明体检 `.github/scripts/docs-check.sh`（AGENTS.md、`.agents/rules`、`.agents/skills` 里写到的路径、`make` 目标、`npm run` 脚本、skill 名要还在，规则文件头的 globs 要匹配到文件；先跑契约用例 `docs-check_test.sh`）。两个守卫本地都是同一条命令；每个 PR 与 `dev`、`main`、`feat/ui-redesign` 的每次推送都跑，没有路径过滤 | 每次都看：gitleaks 红了就是有密钥或部署专属值进了历史，停下处理，不重跑碰运气；旧名守卫红了按输出改成 `customer` /「用户端」；说明体检红了按「文件:行」改说明（挪了、删了、改名了的东西），确实要写仓库里没有的路径（讲已删的东西、上游文件）才加进脚本的 `ALLOW` 并写原因。删、挪、改名文件和 Makefile 目标、npm 脚本后本地先跑一遍 |
 | cache-gc.yml | 每天清一次 Actions 缓存：写缓存的分支上同一前缀只留最新创建的一份，其余 ref（`main`、PR、别的分支、标签）下与不归该分支写的种类全删；用量写进 job summary，超过 8 GB 发 warning。规则与前缀的约定在文件头。只有 `.github/actions/branch-cache/writers` 里的分支写缓存（`dev` 写全套，`feat/ui-redesign` 只写 npm 与 playwright，`main` 不写），PR 与工作分支只读 | 新加缓存要走 branch-cache，键照文件头的格式起名；定时与手动触发只认 `main` 上的文件，进 `main` 之前正式清理在本地跑 `bash .github/scripts/cache-gc.sh run` |
-| release.yml | 推 `v*` 标签时先过绿灯闸（标签提交在 dev 上的 CI 全绿、节点端有改动时有覆盖它的 ARM64 race），再构建两个架构的包、出来源证明、建 Release；手动触发是演练，只出 artifact | 发版与演练，见 release |
+| release.yml | 推 `v*` 标签时先过绿灯闸（上一个已发布 Release 到标签提交之间 dev 的 CI 全绿、有覆盖它节点端代码的 ARM64 race），再构建两个架构的包、出来源证明、建 Release；手动触发是演练，只出 artifact | 发版与演练，见 release |
 
 新加不需要数据库和 root 的部署桩测试，补进 panel-deploy.yml 里两处 `tests=(...)` 清单；新加 e2e 脚本，补进 panel-newstack.yml 对应步骤的 `for s in …`。
 

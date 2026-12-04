@@ -17,7 +17,7 @@ description: pandora 发版：把 main 快进到 dev 上已全绿的提交、在
   sha=$(git rev-parse origin/dev)     # 或 dev 上更早的某个全绿提交
   gh run list --commit "$sha" --event push --json workflowName,status,conclusion,headBranch
   ```
-  不要在 `main` 上重跑 pandora-native.yml，也不用再手动触发 ARM64：`release.yml` 的绿灯闸（`.github/scripts/release-gate.sh`）会核这个提交的 CI 全绿，节点端上个标签以来有改动时还核有一次覆盖它的成功 ARM64 race（push 或手动触发，节点端代码与标签提交逐字相同）。闸不过就停在 preflight，不签名、不出包。`dev` 上那次推送的 ARM64 因故没跑（如手工取消），用 `gh workflow run pandora-native.yml --ref dev` 补一次。
+  要发的提交必须是某次 dev 推送的头（一次推了几个提交时，中间的提交没被 CI 单独测过）。不要在 `main` 上重跑 pandora-native.yml，也不用再手动触发 ARM64：`release.yml` 的绿灯闸（`.github/scripts/release-gate.sh`）会核从上一个已发布 Release 到这个提交之间 dev 的 CI（各 workflow 最近一次都绿，后来只改文档的推送盖不掉前面的红灯），以及有一次覆盖它节点端代码的成功 ARM64 race（push 或手动触发，节点端代码与标签提交逐字相同）。闸不过就停在 preflight，不签名、不出包。`dev` 上那次推送的 ARM64 因故没跑（如手工取消），用 `gh workflow run pandora-native.yml --ref dev` 补一次。
 - 改了热路径的话，改前改后已比过：`perf-compare.yml` 手动触发（基线取上一个标签，Go 基准与两套闸门的本机方式，用法见 `panel/tests/perf/gate/README.md`、`pdnd/tests/perf/gate/README.md`），在 GitHub runner 上跑，不需要测试机；没比或无定论就在给用户的发版说明里写明。多机的绝对容量与真网络下的表现没有自备机器就测不了，发版说明里照写；认证、钱、迁移、节点通道的改动审查过（pre-merge-review skill）。
 - 定版本号：三段数字。已发的版本按日期取号（`v2026.10.17`、`v2026.10.23`），同一天再发就把末段加一；预发布加连字符后缀（如 `v2026.12.1-rc.1`，会发成 prerelease）。标签必须匹配 `^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`，否则 workflow 拒绝。同一个版本号不重发（见第 6 节）。
 - 演练（可选）：`gh workflow run release.yml --ref <分支> -f version=v0.0.0-dryrun`，只构建、上传 artifact，不建 Release。改过 `release.yml`、`build-release.sh`、`get.sh` 的话先演练一次。
@@ -36,18 +36,18 @@ description: pandora 发版：把 main 快进到 dev 上已全绿的提交、在
 
 ```bash
 git fetch origin
-git merge-base --is-ancestor origin/main "$sha" && echo 能快进   # 不能快进就停下，见下
-git push origin "$sha":refs/heads/main
+git merge-base --is-ancestor origin/main "${sha:?}" && echo 能快进   # 不能快进就停下，见下
+git push origin "${sha:?}":refs/heads/main
 ```
 
-- 只快进，不做合并提交：`main` 与 `dev` 是同一个提交，`dev` 上的 CI 结果原样复用，推 `main` 只跑秒级的 gitleaks。不要再 `git merge --no-ff dev`，合并提交是 `dev` 上没跑过 CI 的新提交，绿灯闸会拒绝。
+- 只快进，不做合并提交：`main` 与 `dev` 是同一个提交，`dev` 上的 CI 结果原样复用，推 `main` 只跑秒级的 gitleaks。不要再 `git merge --no-ff dev`：合并提交是 `dev` 上没跑过 CI 的新提交。
 - 不能快进说明有人直接往 `main` 提交过：先把 `main` 合回 `dev`（在工作分支上合、推 `dev`、等 `dev` 全绿），再从新的绿提交发。规则集 `protect-main-dev` 也会拒掉非快进的推送。
-- 不用等 `main` 上的 gitleaks 跑完再打标签：绿灯闸会等它（最多 20 分钟）。
+- 推完 `main` 看到 gitleaks 的 run 出现（几秒）就可以打标签，不用等它跑完：绿灯闸会等没跑完的 run（最多 20 分钟）。
 
 ## 3. 打标签（先问用户）
 
 ```bash
-git tag -a <版本> -m "<版本>" "$sha"
+git tag -a <版本> -m "<版本>" "${sha:?}"
 git push origin <版本>
 ```
 

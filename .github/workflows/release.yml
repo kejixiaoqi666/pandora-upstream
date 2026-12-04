@@ -85,8 +85,8 @@ jobs:
             identical|behind) echo "标签提交 $GITHUB_SHA 在 $DEFAULT_BRANCH 上" ;;
             *) echo "::error::标签 $GITHUB_REF_NAME 指向的提交不在 $DEFAULT_BRANCH 上（compare: $status）；先合进 $DEFAULT_BRANCH 再打标签"; exit 1 ;;
           esac
-      # 测试都在 dev 上跑完、main 只快进到 dev 上已全绿的提交（发版 skill 第 2 节）：签名与构建之前核这个提交的 CI 全绿，
-      # 节点端有改动时还要有覆盖它的 ARM64 race。规则写在脚本文件头；不过就停在这里，不进签名环境、不出包
+      # 测试都在 dev 上跑完、main 只快进到 dev 上已全绿的提交（发版 skill 第 2 节）：签名与构建之前核上一个已发布
+      # Release 到这个提交之间 dev 的 CI 全绿，并有覆盖它节点端代码的 ARM64 race。规则写在脚本文件头；不过就停在这里，不进签名环境、不出包
       - uses: actions/checkout@v7
         if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
@@ -96,7 +96,7 @@ jobs:
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/release-gate.sh "$GITHUB_SHA" "$GITHUB_REF_NAME"
+        run: bash .github/scripts/release-gate.sh "$GITHUB_SHA"
 
   pdnd:
     name: Build and sign the node binaries
