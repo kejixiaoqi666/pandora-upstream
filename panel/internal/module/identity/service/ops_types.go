@@ -245,6 +245,23 @@ type FetchRecord struct {
 	At        time.Time
 	// Ops 为真是我们自己的运维拉取
 	Ops bool
+	// 下面三项只有用户详情「订阅记录」填：下发了几条线路、回包字节数（失败的拉取为空）、用的是哪条订阅链接（令牌前缀）
+	NodeCount   *int
+	Bytes       *int64
+	TokenPrefix string
+}
+
+// UserFetchQuery 是用户详情「订阅记录」的查询；From、To 是 UTC 日期（含两端），空的按最近 30 天。
+type UserFetchQuery struct {
+	From, To      time.Time
+	Limit, Offset int
+}
+
+// UserFetchPage 是一页订阅拉取记录（按拉取时间倒序）。
+type UserFetchPage struct {
+	Items    []FetchRecord
+	Total    int64
+	From, To time.Time
 }
 
 // AccessLogQuery 是访问明细的筛选（参数已由 handler 绑定，service 校验取值）。
@@ -388,6 +405,8 @@ type OpsSubscriptions interface {
 	Fetches(ctx context.Context, q FetchQuery) ([]FetchRecord, error)
 	// UserFetches 是画像里一个用户最近 50 次拉取，与近 7 天成功拉取的不同来源数。
 	UserFetches(ctx context.Context, userID uuid.UUID) ([]FetchRecord, int, error)
+	// UserFetchHistory 是用户详情「订阅记录」：一个用户在 [from, to) 内经他的订阅链接发生的拉取（倒序翻页）与总条数。
+	UserFetchHistory(ctx context.Context, userID uuid.UUID, from, to time.Time, limit, offset int) ([]FetchRecord, int64, error)
 	// AdminSubs 批量取用户的全部订阅（后台用户列表、详情）；每个入参用户都在结果里（没有订阅的是空列表）。
 	// 查询条数与用户数无关。
 	AdminSubs(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]AdminUserSubs, error)

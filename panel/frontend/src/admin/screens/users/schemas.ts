@@ -233,6 +233,32 @@ export const nodeAccessSchema = z.object({
 export type NodeAccessItem = z.output<typeof nodeAccessItemSchema>
 
 // ---------------------------------------------------------------------------
+// GET v1/users/{id}/sub-fetches：账号的订阅拉取历史（identity handler 的 userFetchesResponse），新的在前
+// node_count、bytes 只有成功的拉取才有；token_prefix 是这次用的订阅链接的令牌前缀
+// ---------------------------------------------------------------------------
+export const subFetchesSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  total: count,
+  items: z.array(
+    z.object({
+      ip: z.string(),
+      request_id: z.string().nullable(),
+      ua: z.string(),
+      family: z.string(),
+      result: z.string(),
+      format: z.string(),
+      at: time,
+      ops: z.boolean().optional(),
+      node_count: z.number().int().nullable(),
+      bytes: z.number().nullable(),
+      token_prefix: z.string(),
+    }),
+  ),
+})
+export type SubFetchItem = z.output<typeof subFetchesSchema>['items'][number]
+
+// ---------------------------------------------------------------------------
 // GET v1/users/{id}/invitees：名下被邀请人的一页（identity handler 的 admInviteesResponse）
 // ---------------------------------------------------------------------------
 export const inviteesSchema = z.object({

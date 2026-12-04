@@ -67,6 +67,10 @@ type OpsFetchRow struct {
 	Format    string     `gorm:"column:format"`
 	FetchedAt time.Time  `gorm:"column:fetched_at"`
 	Ops       bool       `gorm:"column:ops"`
+	// 只有 OpsUserFetchPage 填
+	NodeCount   *int   `gorm:"column:node_count"`
+	BytesSent   *int64 `gorm:"column:bytes_sent"`
+	TokenPrefix string `gorm:"column:token_prefix"`
 }
 
 // OpsUsersWithAny 返回至少有过一份订阅的用户 id（升序）。
@@ -201,6 +205,35 @@ func (r *Repo) OpsUserFetches(ctx context.Context, userID uuid.UUID, limit int) 
 		return []OpsFetchRow{}, nil
 	}
 	return out, nil
+}
+
+// OpsUserFetchPage 列某用户经凭据关联、拉取时间在 [from, to) 内的拉取日志（时间倒序翻页）与总条数。
+func (r *Repo) OpsUserFetchPage(ctx context.Context, userID uuid.UUID, from, to time.Time, limit, offset int) ([]OpsFetchRow, int64, error) {
+	var total int64
+	err := r.d.Conn(ctx).Raw(`
+		SELECT count(*)
+		  FROM subscription_fetch_log f
+		  JOIN subscription_credentials c ON c.id = f.credential_id
+		 WHERE c.user_id = ? AND f.fetched_at >= ? AND f.fetched_at < ?`, userID, from, to).Scan(&total).Error
+	if err != nil {
+		return nil, 0, mapErr(err)
+	}
+	out := []OpsFetchRow{}
+	if total == 0 || offset >= int(total) {
+		return out, total, nil
+	}
+	err = r.d.Conn(ctx).Raw(`
+		SELECT c.user_id, f.request_id, f.ip_enc, f.ua_enc, f.ua_family, f.result,
+		       COALESCE(f.format, '') AS format, f.fetched_at, f.ops,
+		       f.node_count, f.bytes_sent, COALESCE(c.token_prefix, '') AS token_prefix
+		  FROM subscription_fetch_log f
+		  JOIN subscription_credentials c ON c.id = f.credential_id
+		 WHERE c.user_id = ? AND f.fetched_at >= ? AND f.fetched_at < ?
+		 ORDER BY f.fetched_at DESC, f.id DESC LIMIT ? OFFSET ?`, userID, from, to, limit, offset).Scan(&out).Error
+	if err != nil {
+		return nil, 0, mapErr(err)
+	}
+	return out, total, nil
 }
 
 // OpsFetchSources 统计用户自 since 以来成功拉取的不同来源 IP 数。

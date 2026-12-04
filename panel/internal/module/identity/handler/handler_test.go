@@ -184,7 +184,7 @@ func TestRoutes(t *testing.T) {
 		"DELETE /v1/user-groups/:id",
 		"GET /v1/access-log", "GET /v1/access-log/export", "GET /v1/ip-clusters", "GET /v1/me/two-factor", "GET /v1/risk/overseas", "GET /v1/risk/rings",
 		"GET /v1/trace/accounts", "GET /v1/trace/actions", "GET /v1/trace/clients", "GET /v1/trace/ips", "GET /v1/trace/reveal", "GET /v1/trace/subscribers",
-		"GET /v1/user-groups", "GET /v1/users", "GET /v1/users/:id", "GET /v1/users/:id/audit-hits", "GET /v1/users/:id/invitees", "GET /v1/users/:id/node-access", "GET /v1/users/:id/profile", "GET /v1/users/:id/purge-preview",
+		"GET /v1/user-groups", "GET /v1/users", "GET /v1/users/:id", "GET /v1/users/:id/audit-hits", "GET /v1/users/:id/invitees", "GET /v1/users/:id/node-access", "GET /v1/users/:id/profile", "GET /v1/users/:id/purge-preview", "GET /v1/users/:id/sub-fetches",
 		"GET /v1/users/bulk/export", "GET /v1/users/bulk/generate/jobs",
 		"GET /v1/users/bulk/generate/jobs/:id", "GET /v1/users/bulk/generate/jobs/:id/result",
 		"POST /v1/ip-clusters/:key/disable-accounts", "POST /v1/ip-clusters/:key/review",

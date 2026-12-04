@@ -148,10 +148,10 @@ export function recentIps<T extends ProfileIpActivity>(ips: readonly T[]): T[] {
 // ===========================================================================
 // 详情页签（整页 /users/list/<id>/<页签> 与工单里的用户抽屉 ?u=<页签> 共用）
 // ===========================================================================
-export type DetailTab = 'profile' | 'sub' | 'traffic' | 'orders' | 'legacy' | 'referral' | 'timeline' | 'risk' | 'access' | 'grants'
+export type DetailTab = 'profile' | 'sub' | 'traffic' | 'orders' | 'legacy' | 'referral' | 'timeline' | 'risk' | 'access' | 'grants' | 'fetches'
 
 export function isDetailTab(v: string | null | undefined): v is DetailTab {
-  return v === 'profile' || v === 'sub' || v === 'traffic' || v === 'orders' || v === 'legacy' || v === 'referral' || v === 'timeline' || v === 'risk' || v === 'access' || v === 'grants'
+  return v === 'profile' || v === 'sub' || v === 'traffic' || v === 'orders' || v === 'legacy' || v === 'referral' || v === 'timeline' || v === 'risk' || v === 'access' || v === 'grants' || v === 'fetches'
 }
 
 const DETAIL_TABS: ReadonlyArray<{ value: DetailTab; label: string }> = [
@@ -165,6 +165,7 @@ const DETAIL_TABS: ReadonlyArray<{ value: DetailTab; label: string }> = [
   { value: 'risk', label: '风控' },
   { value: 'grants', label: '独立节点' },
   { value: 'access', label: '节点访问' },
+  { value: 'fetches', label: '订阅记录' },
 ]
 
 /** 详情页显示哪些页签：「历史订单」（迁入的旧站订单）只给有这类订单的人看——总数还没读到或为 0 都不显示，
