@@ -27,7 +27,7 @@
 .who b {
   display: flex;
   align-items: center;
-  font-size: 19px;
+  font-size: var(--fs-h3);
   font-weight: 600;
 }
 
@@ -39,7 +39,7 @@
 .who small {
   display: block;
   margin-top: 3px;
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -78,17 +78,17 @@
 
 /* 图标在标题上方，隔 8px；链接行里 Icon 由套件渲染成 svg */
 .tile svg {
-  color: var(--brand-ink);
+  color: var(--brand);
   margin-bottom: 8px;
 }
 
 .tile b {
-  font-size: 15px;
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
 .tile small {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
@@ -127,19 +127,19 @@
 
 .refText b {
   display: block;
-  font-size: 15.5px;
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
 .refText small {
   display: block;
   margin-top: 3px;
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: color-mix(in srgb, var(--on-brand) 72%, transparent);
 }
 
 .refNum {
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--on-brand);
 }
 
@@ -147,9 +147,9 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   font-weight: 600;
-  color: var(--brand-mark);
+  color: var(--on-brand);
   white-space: nowrap;
 }
 

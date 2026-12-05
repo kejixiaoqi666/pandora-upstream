@@ -58,7 +58,7 @@
 
 .invH {
   margin: 14px 0 0;
-  font-size: 22px;
+  font-size: var(--fs-h2);
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.01em;
@@ -67,14 +67,14 @@
 .invNum {
   display: block;
   margin-bottom: 6px;
-  font-size: 64px;
+  font-size: 64px; /* 展示尺寸：待换 BigNumber */
   line-height: 1;
   letter-spacing: -0.03em;
 }
 
 .invNum small {
   margin-left: 2px;
-  font-size: 30px;
+  font-size: 30px; /* 展示尺寸：待换 BigNumber */
 }
 
 /* 三步：横排可换行的胶囊（ol 去掉默认样式） */
@@ -92,14 +92,14 @@
   border-radius: 99px;
   background: color-mix(in srgb, var(--surface) 80%, transparent);
   box-shadow: 0 0 0 1px var(--border);
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
 .how b {
   margin-right: 4px;
   font-family: var(--font-ui);
-  color: var(--brand-ink);
+  color: var(--text);
 }
 
 .linkRow {
@@ -121,14 +121,14 @@
 /* 「邀请码 K7Q2M9」按钮里的码（样稿 .inv-link .btn.soft code） */
 .code {
   font-family: var(--font-ui);
-  font-size: 15px;
+  font-size: var(--fs-body);
   letter-spacing: 0.04em;
 }
 
 /* 用量说明：关注册或邀请码用满时转警示色 */
 .use {
   margin: 10px 4px 0;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
@@ -155,13 +155,13 @@
 }
 
 .stats dt {
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
 .stats dd {
   margin: 4px 0 0;
-  font-size: 24px;
+  font-size: var(--fs-h1);
 }
 
 /* ===========================================================================
@@ -179,7 +179,7 @@
 }
 
 .lbl {
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -195,13 +195,13 @@
 .note {
   grid-column: 1;
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .error {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--danger);
 }
 
@@ -235,7 +235,7 @@
 .ref {
   margin-left: 6px;
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
@@ -248,7 +248,7 @@
 }
 
 .oa small {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
@@ -277,7 +277,7 @@
 
 .txCode {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--fs-micro);
   color: var(--text-2);
   word-break: break-all;
 }
@@ -287,8 +287,8 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: 12px;
-  color: var(--brand);
+  font-size: var(--fs-caption);
+  color: var(--link);
   cursor: pointer;
   text-decoration: none;
 }
@@ -306,12 +306,12 @@
 /* 邀请记录的打码邮箱（样稿 .who-e） */
 .whoE {
   font-family: var(--font-ui);
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
 }
 
 .cap {
   margin: 10px 6px 0;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
@@ -323,8 +323,8 @@
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: var(--brand);
-  font-size: 14px;
+  color: var(--link);
+  font-size: var(--fs-body-sm);
   font-weight: 600;
   cursor: pointer;
 }
@@ -343,20 +343,20 @@
  * ========================================================================= */
 .amtShow {
   margin: 18px 0 20px;
-  font-size: 56px;
+  font-size: 56px; /* 展示尺寸：待换 BigNumber */
   line-height: 1;
   text-align: center;
 }
 
 .cur {
   margin-right: 4px;
-  font-size: 28px;
+  font-size: 28px; /* 展示尺寸：待换 BigNumber */
   vertical-align: 14px;
 }
 
 .shP {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   text-align: center;
 }
@@ -367,7 +367,7 @@
   align-items: baseline;
   justify-content: space-between;
   margin: 0 2px 8px;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
@@ -375,9 +375,9 @@
   padding: 0;
   border: 0;
   background: none;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   font-weight: 600;
-  color: var(--brand);
+  color: var(--link);
   cursor: pointer;
 }
 
@@ -388,13 +388,13 @@
 
 .faint {
   margin: 10px 2px 0;
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
 .shLbl {
   margin: 20px 2px 8px;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
@@ -411,7 +411,7 @@
   border: 0;
   border-radius: 12px;
   background: var(--bg);
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   font-weight: 600;
   cursor: pointer;
 }
@@ -429,7 +429,7 @@
 /* 只有一种提现方式时不让选 */
 .oneMethod {
   margin: 0 2px;
-  font-size: 15px;
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
@@ -447,11 +447,11 @@
   }
 
   .invH {
-    font-size: 19px;
+    font-size: var(--fs-h3);
   }
 
   .invNum {
-    font-size: 52px;
+    font-size: 52px; /* 展示尺寸：待换 BigNumber */
   }
 
   .linkRow {
@@ -476,7 +476,7 @@
   }
 
   .stats dd {
-    font-size: 19px;
+    font-size: var(--fs-h3);
   }
 
   .comm {

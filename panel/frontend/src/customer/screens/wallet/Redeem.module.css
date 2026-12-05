@@ -1,12 +1,12 @@
 .p {
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   margin: 0 0 16px;
 }
 
 .code {
   font-family: var(--font-ui);
-  font-size: 17px;
+  font-size: var(--fs-h3);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -20,7 +20,7 @@
   cursor: pointer;
   display: block;
   margin: 14px auto 0;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   text-align: center;
 }
@@ -52,29 +52,29 @@
   margin: 0;
   font-family: var(--font-ui);
   font-weight: 900;
-  font-size: 24px;
+  font-size: var(--fs-h1);
   color: var(--text);
 }
 
 .gcCode {
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
 .gcNote {
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
   margin: 2px 0 0;
 }
 
 .error {
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--danger);
   margin: 10px 2px 0;
 }
 
 .hint {
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-3);
   margin: 4px 6px;
 }

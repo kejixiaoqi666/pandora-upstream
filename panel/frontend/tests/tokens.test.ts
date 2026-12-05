@@ -192,17 +192,20 @@ describe('stylesheets stay self-contained', () => {
     'Shell.module.css',
     'AuthPage.module.css',
     'SiteBrand.module.css',
-    ...['kit', 'screens/common'].flatMap((dir) =>
+    ...['kit', 'screens/common', 'screens/plans', 'screens/checkout', 'screens/orders', 'screens/wallet', 'screens/referral', 'screens/me'].flatMap((dir) =>
       readdirSync(new URL(`${dir}/`, customerDir))
         .filter((f) => f.endsWith('.css'))
         .map((f) => `${dir}/${f}`),
     ),
   ]
   it.each(customerStyled)('customer/%s uses the type ladder and colour tokens only', (file) => {
-    const lines = readFileSync(new URL(file, customerDir), 'utf8').split('\n')
-    lines.forEach((line, i) => {
-      if (/font-size:\s*[\d.]+px/.test(line)) expect(line, `customer/${file}:${i + 1}`).toContain('展示尺寸')
-      if (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(line.replace(/\/\*.*?\*\//g, ''))) expect(line, `customer/${file}:${i + 1}`).toContain('固定色')
+    const source = readFileSync(new URL(file, customerDir), 'utf8')
+    const lines = source.split('\n')
+    // 去掉注释、保留换行，行号对得上；放行标记写在注释里，所以对原行查
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).split('\n')
+    code.forEach((line, i) => {
+      if (/font-size:\s*[\d.]+px/.test(line)) expect(lines[i], `customer/${file}:${i + 1}`).toContain('展示尺寸')
+      if (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(line)) expect(lines[i], `customer/${file}:${i + 1}`).toContain('固定色')
     })
   })
 

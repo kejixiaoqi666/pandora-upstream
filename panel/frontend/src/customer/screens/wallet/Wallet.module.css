@@ -4,7 +4,7 @@
 }
 
 .lbl {
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -14,7 +14,7 @@
 
 .amtDash {
   font-family: var(--font-ui);
-  font-size: 60px;
+  font-size: 60px; /* 展示尺寸：待换 BigNumber */
   line-height: 1;
   margin: 12px 0 8px;
   color: var(--text-3);
@@ -37,8 +37,8 @@
   margin: 14px auto 0;
   padding: 8px 16px;
   border-radius: 10px;
-  font-size: 14px;
-  color: var(--brand);
+  font-size: var(--fs-body-sm);
+  color: var(--link);
   font-weight: 600;
 }
 
@@ -65,12 +65,12 @@
 }
 
 .amtVal {
-  font-size: 56px;
+  font-size: 56px; /* 展示尺寸：待换 BigNumber */
   line-height: 1;
 }
 
 .amtCur {
-  font-size: 28px;
+  font-size: 28px; /* 展示尺寸：待换 BigNumber */
   margin-right: 4px;
   vertical-align: 14px;
 }
@@ -90,7 +90,7 @@
   height: 44px;
   line-height: 44px;
   border-radius: 12px;
-  font-size: 15px;
+  font-size: var(--fs-body);
   font-weight: 600;
   background: var(--bg);
   color: var(--text);
@@ -107,13 +107,13 @@
 }
 
 .faint {
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
   margin: 10px 2px 8px;
 }
 
 .error {
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--danger);
   margin: 4px 2px 0;
 }
@@ -128,7 +128,7 @@
   }
 
   .amtVal {
-    font-size: 48px;
+    font-size: 48px; /* 展示尺寸：待换 BigNumber */
   }
 }
 

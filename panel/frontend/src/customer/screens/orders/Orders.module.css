@@ -23,7 +23,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--warn);
 }
 
@@ -45,7 +45,7 @@
 
 .pendT {
   display: block;
-  font-size: 18px;
+  font-size: var(--fs-h3);
   font-weight: 600;
   color: var(--text);
 }
@@ -53,12 +53,12 @@
 .pendMain small {
   display: block;
   margin-top: 4px;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
 .pendAmt {
-  font-size: 30px;
+  font-size: 30px; /* 展示尺寸：待换 BigNumber */
   line-height: 1;
 }
 
@@ -72,7 +72,7 @@
 .lnk {
   all: unset;
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   padding: 8px 6px;
   margin-left: auto;
@@ -93,7 +93,7 @@
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--surface-2);
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -108,7 +108,7 @@
 }
 
 .mono {
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -134,7 +134,7 @@
 }
 
 .toolsHint {
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
@@ -142,7 +142,7 @@
   padding: 28px 16px;
   text-align: center;
   color: var(--text-3);
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
 }
 
 .sum {
@@ -184,7 +184,7 @@
 }
 
 .rt b {
-  font-size: 15px;
+  font-size: var(--fs-body);
   font-weight: 600;
   color: var(--text);
 }
@@ -192,7 +192,7 @@
 .rt small {
   display: block;
   margin-top: 3px;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
@@ -210,7 +210,7 @@
 }
 
 .oa > :first-child {
-  font-size: 15.5px;
+  font-size: var(--fs-body);
 }
 
 .chev {
@@ -243,7 +243,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
   font-weight: 600;
   padding: 12px 0 14px;
   color: var(--text);
@@ -258,7 +258,7 @@
   align-items: center;
   justify-content: center;
   font-style: normal;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   background: var(--ok-soft);
   color: var(--ok);
 }
@@ -285,18 +285,18 @@
   justify-content: space-between;
   gap: 12px;
   padding: 9px 0;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .rcLn > :last-child {
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text);
 }
 
 .rcLn code {
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--fs-caption);
   padding: 1px 6px;
   border-radius: 5px;
   background: var(--bg);
@@ -313,11 +313,11 @@
 
 .rcTot > :last-child {
   font-weight: 700;
-  font-size: 17px;
+  font-size: var(--fs-h3);
 }
 
 .rcH {
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
   margin: 16px 2px 8px;
 }
@@ -326,7 +326,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
 }
 
 .rcPay + .rcPay {
@@ -340,7 +340,7 @@
 
 .pt small {
   display: block;
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
   margin-top: 1px;
 }
@@ -362,18 +362,18 @@
   margin-top: 16px;
   padding-top: 14px;
   box-shadow: 0 -1px 0 var(--border);
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .rcFoot a {
-  color: var(--brand);
+  color: var(--link);
 }
 
 .copy {
   all: unset;
   cursor: pointer;
-  color: var(--brand);
+  color: var(--link);
   font-weight: 600;
   margin-left: 6px;
 }
@@ -400,18 +400,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--brand-deep);
+  color: var(--brand);
 }
 
 .empty b {
   display: block;
-  font-size: 19px;
+  font-size: var(--fs-h3);
   font-weight: 600;
 }
 
 .empty p {
   margin: 8px 0 22px;
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -425,14 +425,14 @@
 }
 
 .legacyCount {
-  font-size: 13px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   color: var(--text-3);
 }
 
 .legacyNote {
   margin: -4px 6px 12px;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
@@ -443,8 +443,8 @@
   margin: 14px auto 0;
   padding: 8px 16px;
   border-radius: 10px;
-  font-size: 14px;
-  color: var(--brand);
+  font-size: var(--fs-body-sm);
+  color: var(--link);
   font-weight: 600;
   box-sizing: border-box;
 }
@@ -470,11 +470,11 @@
   }
 
   .pendT {
-    font-size: 16.5px;
+    font-size: var(--fs-body);
   }
 
   .pendAmt {
-    font-size: 24px;
+    font-size: var(--fs-h1);
   }
 
   .pendActs {

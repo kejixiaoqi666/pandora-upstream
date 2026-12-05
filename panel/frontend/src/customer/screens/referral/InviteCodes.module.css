@@ -7,7 +7,7 @@
 
 .count {
   margin-right: 10px;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
@@ -16,9 +16,9 @@
   padding: 0;
   border: 0;
   background: none;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   font-weight: 600;
-  color: var(--brand);
+  color: var(--link);
   cursor: pointer;
 }
 
@@ -41,7 +41,7 @@
   min-width: 92px;
   font-family: var(--font-ui);
   font-weight: 700;
-  font-size: 17px;
+  font-size: var(--fs-h3);
   letter-spacing: 0.04em;
 }
 
@@ -51,20 +51,20 @@
 }
 
 .date {
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
 .cap {
   margin: 10px 6px 0;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
 @media (max-width: 959px) {
   .cd {
     min-width: 0;
-    font-size: 15.5px;
+    font-size: var(--fs-body);
   }
 
   .date {
