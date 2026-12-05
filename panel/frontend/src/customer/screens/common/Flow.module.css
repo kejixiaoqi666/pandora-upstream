@@ -8,10 +8,8 @@
   padding: 16px 18px;
   border: 0;
   border-radius: 16px;
-  background:
-    radial-gradient(420px 140px at 0% 0%, var(--brand-soft), transparent 80%),
-    var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--brand-line);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
   font-size: var(--fs-body);
   line-height: 1.7;
   overflow-wrap: anywhere;
@@ -20,9 +18,9 @@
 .calloutTitle {
   display: block;
   margin-bottom: 2px;
-  color: var(--brand-ink);
-  font-size: var(--fs-caption);
-  font-weight: 600;
+  color: var(--brand);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
 }
 
 .tip {
@@ -39,7 +37,7 @@
 
 .tip b {
   color: var(--text);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 .warnBox {
@@ -72,13 +70,13 @@
 
 .q {
   margin: 4px 4px 0;
-  font-size: var(--fs-h3);
-  font-weight: 600;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
 }
 
 .faint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* ---- 单选列表：结账页 .option + .dot ---- */
@@ -118,7 +116,7 @@
 
 .choice[aria-checked='true'] {
   background: var(--surface-2);
-  box-shadow: var(--lift), 0 0 0 1.5px var(--brand-line);
+  box-shadow: var(--lift), 0 0 0 1.5px var(--border);
 }
 
 .dot {
@@ -129,11 +127,11 @@
   border: 0;
   border-radius: 50%;
   background: none;
-  box-shadow: inset 0 0 0 1.5px var(--text-3);
+  box-shadow: inset 0 0 0 1.5px var(--text-2);
 }
 
 .choice[aria-checked='true'] .dot {
-  box-shadow: inset 0 0 0 5px var(--brand-deep);
+  box-shadow: inset 0 0 0 5px var(--brand);
 }
 
 .choiceText {
@@ -143,14 +141,14 @@
 
 .choiceLabel {
   font-size: var(--fs-body);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .choiceDesc {
   display: block;
   margin-top: 2px;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .badge {
@@ -159,10 +157,10 @@
   margin-left: 6px;
   padding: 2px 8px;
   border-radius: 99px;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  font-size: var(--fs-caption);
-  font-weight: 500;
+  background: var(--surface-2);
+  color: var(--brand);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   line-height: 1.4;
   vertical-align: 1px;
 }
@@ -196,15 +194,15 @@
 }
 
 .chip[aria-checked='true'] {
-  background: var(--brand-soft);
+  background: var(--surface-2);
   box-shadow: 0 0 0 1.5px var(--brand);
-  color: var(--brand-ink);
-  font-weight: 600;
+  color: var(--brand);
+  font-weight: var(--fw-semibold);
 }
 
 .chipNote {
   margin-left: 4px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-weight: var(--fw-regular);
 }
 
@@ -215,7 +213,7 @@
   background: none;
   color: var(--link);
   font-size: var(--fs-body-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   text-align: left;
   cursor: pointer;
 }

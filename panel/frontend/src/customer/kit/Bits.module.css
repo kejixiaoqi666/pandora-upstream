@@ -5,28 +5,30 @@
 
 .num {
   font-family: var(--font-ui);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   letter-spacing: -0.02em;
 }
 
 .chip {
   font-style: normal;
-  font-size: var(--fs-caption);
-  font-weight: 500;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   padding: 2px 8px;
   border-radius: 99px;
   margin-left: 6px;
   vertical-align: 2px;
 }
 
+/* 档位名胶囊不能点：不用绿；solid（推荐、更大）只靠加粗区分 */
 .soft {
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .solid {
-  background: var(--brand-deep);
-  color: var(--on-brand);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: var(--fw-semibold);
 }
 
 .avatar {
@@ -34,14 +36,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   flex: none;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+  background: var(--surface-2);
+  color: var(--brand);
 }
 
 .avatarSolid {
-  background: var(--brand-deep);
+  background: var(--brand);
   color: var(--on-brand);
 }
 
@@ -54,11 +56,11 @@
 .md {
   width: 48px;
   height: 48px;
-  font-size: var(--fs-h3);
+  font-size: var(--fs-body);
 }
 
 .lg {
   width: 52px;
   height: 52px;
-  font-size: var(--fs-h2);
+  font-size: var(--fs-body);
 }

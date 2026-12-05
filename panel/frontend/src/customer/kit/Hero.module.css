@@ -7,14 +7,12 @@
   position: relative;
   border-radius: 28px;
   padding: 32px 34px 30px;
-  background:
-    radial-gradient(640px 300px at 0% 0%, var(--brand-soft), transparent 70%),
-    linear-gradient(180deg, var(--surface-2), var(--surface));
-  box-shadow: var(--lift), 0 0 0 1.5px var(--brand-line);
+  background: var(--surface);
+  box-shadow: var(--lift);
 }
 
 .heroOff {
-  background: linear-gradient(180deg, var(--surface-3), var(--surface));
+  background: var(--surface);
   box-shadow: var(--lift), 0 0 0 1px var(--border);
 }
 
@@ -23,16 +21,14 @@
 }
 
 .heroEmpty {
-  background:
-    radial-gradient(640px 300px at 100% 0%, var(--brand-soft), transparent 70%),
-    linear-gradient(180deg, var(--surface-2), var(--surface));
+  background: var(--surface);
 }
 
 .pill {
   position: absolute;
   top: 30px;
   right: 30px;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   padding: 5px 12px;
   border-radius: 99px;
   background: var(--surface);
@@ -44,13 +40,13 @@
   background: var(--danger-soft);
   color: var(--danger);
   box-shadow: none;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 /* 档位前缀 eyebrow */
 .eyebrow {
   font-family: var(--font-ui);
-  font-size: var(--fs-h2);
+  font-size: var(--fs-body);
   color: var(--text);
   line-height: 1;
 }
@@ -60,33 +56,23 @@
   display: block;
 }
 
+/* 档位名：最少样式版只是一行加粗标题，不再是白底贴纸 */
 .sticker {
   display: inline-block;
-  background: var(--surface);
-  border-radius: 10px;
   font-family: var(--font-ui);
-  font-weight: 900;
-  line-height: 1.1;
-  letter-spacing: 0.01em;
+  font-weight: var(--fw-semibold);
+  line-height: 1.2;
   color: var(--text);
-  text-shadow:
-    0 0 1px color-mix(in srgb, var(--text) 35%, transparent),
-    0 1px 2px color-mix(in srgb, var(--text) 18%, transparent);
-  box-shadow:
-    inset 0 1px 0 var(--surface),
-    0 10px 20px -12px color-mix(in srgb, var(--shade) 45%, transparent);
 }
 
 .stickerLg {
-  font-size: 32px; /* 展示尺寸：刻度外，只在这个组件里 */
-  margin: 10px 0 0 -10px;
-  padding: 6px 12px 7px;
+  font-size: var(--fs-h1);
+  margin: 6px 0 0;
 }
 
 .stickerMd {
-  font-size: var(--fs-h2);
+  font-size: var(--fs-body);
   margin: 0;
-  padding: 4px 10px 5px;
 }
 
 /* 大数字 */
@@ -97,13 +83,13 @@
 
 .bigNumPrefix {
   font-family: var(--font-ui);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   margin-right: 4px;
 }
 
 .bigNumVal {
   font-family: var(--font-ui);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   letter-spacing: -0.02em;
   line-height: 0.9;
   color: var(--text);
@@ -111,33 +97,33 @@
 
 .bigNumUnit {
   font-family: var(--font-ui);
-  font-size: 22px; /* 展示尺寸：刻度外，只在这个组件里 */
+  font-size: var(--fs-h1);
   margin-left: 6px;
   color: var(--text);
 }
 
 .sizeXl .bigNumVal {
-  font-size: 72px; /* 展示尺寸：刻度外，只在这个组件里 */
+  font-size: 56px; /* 展示尺寸：大数字 */
 }
 
 .sizeXl .bigNumPrefix {
-  font-size: 36px; /* 展示尺寸：刻度外，只在这个组件里 */
+  font-size: var(--fs-h1);
 }
 
 .sizeLg .bigNumVal {
-  font-size: 60px; /* 展示尺寸：刻度外，只在这个组件里 */
+  font-size: 56px; /* 展示尺寸：大数字 */
 }
 
 .sizeLg .bigNumPrefix {
-  font-size: 30px; /* 展示尺寸：刻度外，只在这个组件里 */
+  font-size: var(--fs-h1);
 }
 
 .sizeMd .bigNumVal {
-  font-size: 46px; /* 展示尺寸：刻度外，只在这个组件里 */
+  font-size: 56px; /* 展示尺寸：大数字 */
 }
 
 .sizeMd .bigNumPrefix {
-  font-size: 23px; /* 展示尺寸：刻度外，只在这个组件里 */
+  font-size: var(--fs-h1);
 }
 
 /* 元信息：pretty 避免末行只剩一个字（手机上「…在\n线」） */
@@ -156,7 +142,7 @@
 
 .meta b {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 /* 进度条 */
@@ -173,14 +159,14 @@
   display: block;
   height: 100%;
   border-radius: 99px;
-  background: linear-gradient(90deg, var(--brand-deep), var(--brand-mark));
+  background: var(--brand);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--surface) 35%, transparent);
   animation: kit-bar-grow 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s both;
   transition: width 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 .barLow .barFill {
-  background: linear-gradient(90deg, var(--warn), color-mix(in srgb, var(--warn) 55%, var(--surface)));
+  background: var(--warn);
 }
 
 @keyframes kit-bar-grow {
@@ -221,7 +207,7 @@
   all: unset;
   cursor: pointer;
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--link);
   margin-left: 4px;
 }
@@ -245,13 +231,6 @@
     right: 20px;
   }
 
-  .sizeXl .bigNumVal {
-    font-size: 60px; /* 展示尺寸：刻度外，只在这个组件里 */
-  }
-
-  .sizeXl .bigNumPrefix {
-    font-size: 30px; /* 展示尺寸：刻度外，只在这个组件里 */
-  }
 
   .linkChip {
     justify-content: space-between;
@@ -266,11 +245,10 @@
 
 /* 套餐名很长（「IEPL-Plus-企业专线套餐（不可叠加流量）」）：缩小字号，别撑成四行 */
 .stickerLg.stickerLong {
-  font-size: calc(1.25rem * var(--ts-l, 1));
+  font-size: var(--fs-body);
   line-height: 1.25;
 }
 
 .stickerMd.stickerLong {
-  font-size: calc(1rem * var(--ts-l, 1));
   line-height: 1.2;
 }

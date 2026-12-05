@@ -9,12 +9,12 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   overflow-wrap: anywhere;
 }
 
 .what b {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 .devLine {
@@ -24,7 +24,7 @@
   gap: 4px 8px;
   margin: 0;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .app {
@@ -62,13 +62,13 @@
 }
 
 .appText b {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 .appText small {
   display: block;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .more summary {
@@ -86,7 +86,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
@@ -128,7 +128,7 @@
   display: inline-block;
   margin-top: 2px;
   color: var(--link);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

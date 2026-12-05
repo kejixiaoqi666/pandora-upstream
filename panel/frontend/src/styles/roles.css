@@ -71,8 +71,8 @@
   --button-font-size: var(--fs-body);
   --button-font-size-sm: var(--fs-body-sm);
   --segment-font-size: var(--fs-body-sm);
-  --segment-font-size-sm: var(--fs-caption);
-  --tag-font-size: var(--fs-caption);
+  --segment-font-size-sm: var(--fs-body-sm);
+  --tag-font-size: var(--fs-body-sm);
   /* 控件高度：主按钮与输入框 50（用户端样稿），小号 44（手指可点下限），顶栏控件 32 */
   --h-control: 50px;
   --h-control-sm: 44px;
@@ -88,10 +88,10 @@
   /* 表格行高：单行 / 双行 */
   --row-h: 56px;
   --row-h-2: 72px;
-  --label-size: var(--fs-caption);
+  --label-size: var(--fs-body-sm);
   --button-weight: var(--fw-semibold);
   --button-strong-weight: var(--fw-semibold);
-  --dialog-title-size: var(--fs-h3);
+  --dialog-title-size: var(--fs-body);
   /* 弹窗底部按钮平分整行 */
   --dialog-action-flex: 1;
   --dialog-grow: 0;
@@ -107,18 +107,18 @@
   --tag-weight: var(--fw-regular);
   --tag-dot: 0px;
 
-  /* --- 装饰：渐变主按钮、柔和投影、点阵底纹、遮罩模糊、按下下沉 --------------- */
-  --button-primary-bg: linear-gradient(180deg, var(--brand), var(--brand-deep));
-  --button-primary-hover-bg: linear-gradient(180deg, var(--brand), var(--brand-deep));
-  --button-primary-border: color-mix(in srgb, var(--brand-deep) 55%, var(--shade));
-  --button-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 22px -12px color-mix(in srgb, var(--shade) 90%, transparent);
+  /* --- 装饰（最少样式版）：纯色主按钮、次按钮柔和投影、纯底色、遮罩模糊、按下下沉 --- */
+  --button-primary-bg: var(--brand);
+  --button-primary-hover-bg: var(--brand-hover);
+  --button-primary-border: transparent;
+  --button-primary-shadow: none;
   --button-secondary-border: transparent;
   --button-secondary-shadow: 0 0 0 1px var(--border), 0 6px 14px -10px color-mix(in srgb, var(--shade) 40%, transparent);
   --button-secondary-hover-bg: var(--surface);
-  --button-hover-filter: brightness(1.1);
+  --button-hover-filter: none;
   --button-press: translateY(1px);
   --dialog-backdrop-filter: blur(3px);
-  --page-bg: radial-gradient(var(--border) 1px, transparent 1.3px) 0 0 / 16px 16px, var(--bg);
+  --page-bg: var(--bg);
 }
 
 /* ===========================================================================

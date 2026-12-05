@@ -7,8 +7,8 @@
 
 .count {
   margin-right: 10px;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 /* 「再生成一个」文字按钮（样稿 .act-l） */
@@ -17,13 +17,13 @@
   border: 0;
   background: none;
   font-size: var(--fs-body-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--link);
   cursor: pointer;
 }
 
 .actL:disabled {
-  color: var(--text-3);
+  color: var(--text-2);
   cursor: not-allowed;
 }
 
@@ -40,25 +40,25 @@
 .cd {
   min-width: 92px;
   font-family: var(--font-ui);
-  font-weight: 700;
-  font-size: var(--fs-h3);
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-body);
   letter-spacing: 0.04em;
 }
 
 /* 不再有效的行：码转灰（样稿 .row.off） */
 .off .cd {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .date {
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .cap {
   margin: 10px 6px 0;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 @media (max-width: 959px) {

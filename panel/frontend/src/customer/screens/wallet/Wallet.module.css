@@ -14,10 +14,10 @@
 
 .amtDash {
   font-family: var(--font-ui);
-  font-size: 60px; /* 展示尺寸：待换 BigNumber */
+  font-size: 56px; /* 展示尺寸：大数字 */
   line-height: 1;
   margin: 12px 0 8px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .acts {
@@ -39,7 +39,7 @@
   border-radius: 10px;
   font-size: var(--fs-body-sm);
   color: var(--link);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .more:hover {
@@ -65,12 +65,12 @@
 }
 
 .amtVal {
-  font-size: 56px; /* 展示尺寸：待换 BigNumber */
+  font-size: 56px; /* 展示尺寸：大数字 */
   line-height: 1;
 }
 
 .amtCur {
-  font-size: 28px; /* 展示尺寸：待换 BigNumber */
+  font-size: var(--fs-h1);
   margin-right: 4px;
   vertical-align: 14px;
 }
@@ -91,7 +91,7 @@
   line-height: 44px;
   border-radius: 12px;
   font-size: var(--fs-body);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   background: var(--bg);
   color: var(--text);
 }
@@ -102,13 +102,13 @@
 }
 
 .amOn {
-  background: var(--brand-deep);
+  background: var(--brand);
   color: var(--on-brand);
 }
 
 .faint {
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   margin: 10px 2px 8px;
 }
 
@@ -128,7 +128,7 @@
   }
 
   .amtVal {
-    font-size: 48px; /* 展示尺寸：待换 BigNumber */
+    font-size: 56px; /* 展示尺寸：大数字 */
   }
 }
 

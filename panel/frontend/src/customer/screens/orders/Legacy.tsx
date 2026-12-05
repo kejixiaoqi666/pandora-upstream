@@ -61,7 +61,8 @@ function LegacyLine({ order, open, onToggle }: { order: LegacyOrder; open: boole
         </span>
         <span className={css.oa}>
           <Num>{formatMoney(order.total_amount)}</Num>
-          <Tag tone={badge.tone}>{badge.label}</Tag>
+          {/* 最少样式版：已支付不上色 */}
+          <Tag tone="neutral">{badge.label}</Tag>
         </span>
         <Icon name="chev" size={18} className={css.chev} />
       </button>

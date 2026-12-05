@@ -2,9 +2,9 @@
 .slot {
   padding: 10px 14px;
   border-radius: var(--radius-lg);
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  font-size: var(--fs-caption);
+  background: var(--surface-2);
+  color: var(--brand);
+  font-size: var(--fs-body-sm);
 }
 
 .slot > * {
@@ -52,14 +52,14 @@
 }
 
 .usageRange {
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 
 .projection,
 .projectionShort {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -69,7 +69,7 @@
 
 .inlineLink {
   padding-left: 6px;
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 .usageStats {
@@ -85,21 +85,21 @@
 }
 
 .usageStats dt {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .usageStats dd {
   margin: 0;
-  font-size: var(--fs-h3);
+  font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }
 
 .usageStats dd span {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .chart {
@@ -125,7 +125,7 @@
   flex: 1;
   min-width: 0;
   border-radius: 3px 3px 1px 1px;
-  background: var(--brand-soft);
+  background: var(--surface-2);
 }
 
 .barToday {
@@ -140,8 +140,8 @@
 .axis {
   display: flex;
   justify-content: space-between;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 

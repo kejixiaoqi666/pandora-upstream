@@ -20,13 +20,13 @@
 
 .sub {
   margin: 10px 2px 0;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .sub b {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 @media (max-width: 959px) {

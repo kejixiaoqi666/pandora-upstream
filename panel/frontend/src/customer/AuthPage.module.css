@@ -34,7 +34,7 @@
 
 .noticeTag {
   flex: none;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   padding: 1px 8px;
   border-radius: 6px;
   background: var(--warn-soft);
@@ -71,8 +71,8 @@
   margin-top: auto;
   padding-top: 28px;
   text-align: center;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .form {
@@ -97,8 +97,8 @@
   font: inherit;
   cursor: pointer;
   color: var(--link);
-  font-weight: 600;
-  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-body-sm);
 }
 
 .forgot:hover {
@@ -119,8 +119,8 @@
   margin: 16px 0 0;
   padding: 11px 14px;
   border-radius: 12px;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+  background: var(--surface-2);
+  color: var(--brand);
   font-size: var(--fs-body-sm);
   line-height: 1.5;
 }
@@ -130,8 +130,8 @@
   align-items: center;
   gap: 12px;
   margin: 22px 0 14px;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .or::before,
@@ -151,7 +151,7 @@
 .altBtn.altBtn {
   height: 46px;
   font-size: var(--fs-body-sm);
-  font-weight: 500;
+  font-weight: var(--fw-regular);
   justify-content: flex-start;
   padding: 0 16px;
   gap: 12px;
@@ -163,9 +163,9 @@
 
 .altBtn.altBtn small {
   margin-left: auto;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
-  font-weight: 400;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+  font-weight: var(--fw-regular);
 }
 
 .steps {
@@ -175,8 +175,8 @@
   margin: 18px 2px 0;
   padding: 0;
   list-style: none;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .steps li {
@@ -192,25 +192,25 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--fs-micro);
-  font-weight: 600;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
   background: var(--bg);
   color: var(--text-2);
 }
 
 .stepOn {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .stepOn b {
-  background: var(--brand-deep);
+  background: var(--brand);
   color: var(--on-brand);
 }
 
 .stepDone b {
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+  background: var(--surface-2);
+  color: var(--brand);
 }
 
 .stepLine {
@@ -222,10 +222,10 @@
 }
 
 .labelNote {
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   margin-left: 4px;
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 .upper {
@@ -248,7 +248,7 @@
 
 .sentBox b {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .sentBox button {
@@ -259,7 +259,7 @@
   font: inherit;
   cursor: pointer;
   color: var(--link);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   white-space: nowrap;
 }
 
@@ -282,12 +282,12 @@
   font-family: var(--font-ui);
   font-size: var(--fs-body);
   letter-spacing: 0;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .formError {
   margin: 0;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--danger);
 }
 
@@ -326,8 +326,8 @@
 }
 
 .h {
-  font-size: var(--fs-h2);
-  font-weight: 600;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
   margin: 0;
   letter-spacing: -0.01em;
 }
@@ -341,7 +341,7 @@
 
 .p b {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .how {
@@ -370,10 +370,10 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  font-size: var(--fs-micro);
-  font-weight: 600;
+  background: var(--surface-2);
+  color: var(--brand);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -381,7 +381,7 @@
 
 .how li b {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .mailDone {
@@ -394,8 +394,8 @@
   height: 60px;
   margin: 6px auto 16px;
   border-radius: 18px;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+  background: var(--surface-2);
+  color: var(--brand);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -424,7 +424,7 @@
   cursor: pointer;
   font-size: var(--fs-body-sm);
   color: var(--link);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .linkBtn:focus-visible {

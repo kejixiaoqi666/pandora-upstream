@@ -185,8 +185,9 @@ describe('stylesheets stay self-contained', () => {
     }
   })
 
-  // 用户端规范（12-05）：字号只用 --fs-* 刻度、颜色只用令牌。已收拢的样式登记在这里，
-  // 各页面收拢完再加进来；刻度外的展示尺寸、第三方品牌色在行尾注明「展示尺寸」「固定色」才放行
+  // 用户端规范 · 最少样式版（12-05，xiaobai 确认）。允许清单与 .agents/rules/customer-kit.md「用户端规范」
+  // 及规范文档的令牌表一一对应：改样式先改文档，再改这里和令牌，最后改页面。
+  // 已收拢的样式登记在 customerStyled，各页面收拢完再加进来；第三方品牌色在行尾注「固定色」才放行
   const customerDir = new URL('../src/customer/', import.meta.url)
   const customerStyled = [
     'Shell.module.css',
@@ -198,14 +199,28 @@ describe('stylesheets stay self-contained', () => {
         .map((f) => `${dir}/${f}`),
     ),
   ]
-  it.each(customerStyled)('customer/%s uses the type ladder and colour tokens only', (file) => {
+  const CUSTOMER_FONT_SIZES = new Set(['var(--fs-h1)', 'var(--fs-body)', 'var(--fs-body-sm)', 'var(--button-font-size)', 'var(--button-font-size-sm)', 'inherit'])
+  const CUSTOMER_FONT_WEIGHTS = new Set(['var(--fw-regular)', 'var(--fw-semibold)', 'var(--button-strong-weight)', 'inherit'])
+  const CUSTOMER_FORBIDDEN = /var\(--(text-3|brand-ink|brand-deep|brand-soft|brand-tint|brand-line|ok|ok-soft|ok-line|info|info-soft|info-line|fs-display|fs-h2|fs-h3|fs-caption|fs-micro|fw-medium)\)|gradient/
+  it.each(customerStyled)('customer/%s follows the minimal style spec', (file) => {
     const source = readFileSync(new URL(file, customerDir), 'utf8')
     const lines = source.split('\n')
     // 去掉注释、保留换行，行号对得上；放行标记写在注释里，所以对原行查
     const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).split('\n')
     code.forEach((line, i) => {
-      if (/font-size:\s*[\d.]+px/.test(line)) expect(lines[i], `customer/${file}:${i + 1}`).toContain('展示尺寸')
-      if (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(line)) expect(lines[i], `customer/${file}:${i + 1}`).toContain('固定色')
+      const at = `customer/${file}:${i + 1}`
+      const size = /font-size:\s*([^;]+);/.exec(line)?.[1]?.trim()
+      // 大数字只有一档 56，行尾注「展示尺寸」
+      if (size !== undefined && !CUSTOMER_FONT_SIZES.has(size)) {
+        expect(size, at).toBe('56px')
+        expect(lines[i], at).toContain('展示尺寸')
+      }
+      const weight = /font-weight:\s*([^;]+);/.exec(line)?.[1]?.trim()
+      if (weight !== undefined) expect(CUSTOMER_FONT_WEIGHTS.has(weight), `${at} font-weight: ${weight}`).toBe(true)
+      expect(CUSTOMER_FORBIDDEN.exec(line)?.[0], at).toBeUndefined()
+      if (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(line)) expect(lines[i], at).toContain('固定色')
+      // --brand-mark 只给 Logo 圆点
+      if (line.includes('--brand-mark')) expect(file, at).toBe('SiteBrand.module.css')
     })
   })
 

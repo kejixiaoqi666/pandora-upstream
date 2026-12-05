@@ -7,7 +7,7 @@
 
 .word {
   font-family: var(--font-ui);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   letter-spacing: -0.03em;
   line-height: 1;
   white-space: nowrap;
@@ -32,6 +32,6 @@
 }
 
 .tagline {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }

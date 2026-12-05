@@ -15,7 +15,7 @@
 
 .amount {
   font-family: var(--font-ui);
-  font-size: var(--fs-display);
+  font-size: 56px; /* 展示尺寸：大数字 */
   line-height: 1;
   color: var(--text);
 }
@@ -26,8 +26,8 @@
 }
 
 .hint {
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   line-height: 1.5;
 }
 
@@ -44,7 +44,7 @@
 .inlineRetry {
   all: unset;
   cursor: pointer;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--link);
 }
 
@@ -73,9 +73,9 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--ok-soft);
-  color: var(--ok);
-  font-size: 22px; /* 展示尺寸：刻度外，只在这个组件里 */
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-h1);
 }
 
 .qr {
@@ -91,7 +91,7 @@
 
 .others summary {
   color: var(--link);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   cursor: pointer;
 }
 
@@ -112,13 +112,13 @@
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   text-decoration: none;
 }
 
 .openHere small {
-  font-size: var(--fs-caption);
-  font-weight: 400;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   color: var(--text-2);
 }
 
@@ -149,14 +149,14 @@
   flex: 1;
   min-width: 0;
   font-size: var(--fs-body);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .psWhat small {
   display: block;
   margin-top: 3px;
   font-size: var(--fs-body-sm);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   color: var(--text-2);
 }
 
@@ -171,7 +171,7 @@
 
 .pickLabel {
   margin: 6px 2px 8px;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -205,7 +205,7 @@
 }
 
 .payOn {
-  box-shadow: 0 0 0 1.5px var(--brand-line);
+  box-shadow: 0 0 0 1.5px var(--border);
   background: var(--surface-2);
 }
 
@@ -228,7 +228,7 @@
   justify-content: center;
   border-radius: 8px;
   font-size: var(--fs-body-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 /* 支付宝 / 微信品牌色，深色模式也不改 */
@@ -256,7 +256,7 @@
 .pt small {
   display: block;
   margin-top: 2px;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -265,7 +265,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--text-3);
+  box-shadow: inset 0 0 0 1.5px var(--text-2);
 }
 
 .payOn .dot {

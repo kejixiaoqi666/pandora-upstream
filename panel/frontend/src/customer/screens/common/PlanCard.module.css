@@ -17,7 +17,7 @@
 
 /* 正在用的这一款：主题色描边、浅底 */
 .current {
-  background: linear-gradient(180deg, var(--brand-tint), var(--surface) 55%);
+  background: var(--surface);
   box-shadow: var(--lift), inset 0 0 0 1.5px var(--brand);
 }
 
@@ -31,8 +31,8 @@
 
 .title {
   margin: 0;
-  font-size: var(--fs-h3);
-  font-weight: 700;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
   letter-spacing: -0.015em;
   color: var(--text);
 }
@@ -43,23 +43,23 @@
   height: 22px;
   padding: 0 8px;
   border-radius: var(--radius-tag);
-  font-size: var(--fs-caption);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   white-space: nowrap;
-  background: var(--ok-soft);
-  color: var(--ok);
-  box-shadow: inset 0 0 0 1px var(--ok-line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
+/* 「推荐」不能点：不用绿，只加粗 */
 .badgeSolid {
-  background: var(--brand);
-  color: var(--on-brand);
-  box-shadow: none;
+  color: var(--text);
+  font-weight: var(--fw-semibold);
 }
 
 .desc {
   min-height: 40px;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -80,7 +80,7 @@
 }
 
 .cur {
-  font-size: var(--fs-h3);
+  font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
 }
 
@@ -92,7 +92,7 @@
 
 .amt {
   display: inline-block;
-  font-size: var(--fs-display);
+  font-size: var(--fs-h1);
   line-height: 1.05;
   letter-spacing: -0.035em;
 }
@@ -101,8 +101,8 @@
   position: absolute;
   left: 0;
   top: 0;
-  font-size: var(--fs-display);
-  font-weight: 700;
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-semibold);
   line-height: 1.05;
   letter-spacing: -0.035em;
   white-space: nowrap;
@@ -122,8 +122,8 @@
 
 .alt {
   min-height: 18px;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .body {
@@ -158,8 +158,8 @@
 
 .factsNote {
   margin: 10px 0 0;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 /* 按钮压到卡片底部，同一行的卡按钮对齐 */
@@ -174,8 +174,8 @@
 
 .next {
   margin: 10px 0 0;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   text-align: center;
   /* 窄卡里只在空格处折行，日期「2027年1月4日」不被拆成两行 */
   word-break: keep-all;

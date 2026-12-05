@@ -1,4 +1,4 @@
-/* 用户端按钮：外观经角色令牌 --button-*（与 ui/Button 在用户端里一致），hot 的品牌三色渐变只写在这里 */
+/* 用户端按钮（最少样式版）：实心、soft 白底、danger 红色实心；hot 外观同实心。外观经角色令牌 --button-*（与 ui/Button 在用户端里一致） */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -20,13 +20,13 @@
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
-  transition: transform 0.15s ease, filter 0.2s ease;
+  transition: transform 0.15s ease, background-color 0.2s ease;
 }
 
 .btn:hover {
+  background: var(--button-primary-hover-bg);
   color: var(--on-brand);
   text-decoration: none;
-  filter: var(--button-hover-filter);
 }
 
 .btn:active:not(:disabled) {
@@ -38,16 +38,6 @@
   outline-offset: 2px;
 }
 
-.hot {
-  background: linear-gradient(90deg, var(--brand-deep) 0%, var(--brand) 45%, var(--brand-mark) 100%);
-}
-
-.hot:hover {
-  color: var(--on-brand);
-  text-decoration: none;
-  filter: var(--button-hover-filter);
-}
-
 .soft {
   background: var(--surface);
   color: var(--text);
@@ -56,24 +46,22 @@
 }
 
 .soft:hover {
+  background: var(--surface-2);
   color: var(--text);
   text-decoration: none;
-  filter: var(--button-hover-filter);
 }
 
 .danger {
   background: var(--danger);
   color: var(--on-danger);
-  border-color: color-mix(in srgb, var(--danger) 70%, var(--shade));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2), /* 固定色：按钮顶边高光，两种主题都是白 */
-    0 10px 22px -12px color-mix(in srgb, var(--danger) 80%, transparent);
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .danger:hover {
+  background: color-mix(in srgb, var(--danger) 88%, var(--shade));
   color: var(--on-danger);
   text-decoration: none;
-  filter: var(--button-hover-filter);
 }
 
 .sm {
@@ -95,7 +83,7 @@
 .btn:disabled:not(.busy),
 .btn[aria-disabled='true'] {
   background: var(--bg);
-  color: var(--text-3);
+  color: var(--text-2);
   border-color: transparent;
   box-shadow: inset 0 0 0 1px var(--border);
   cursor: not-allowed;

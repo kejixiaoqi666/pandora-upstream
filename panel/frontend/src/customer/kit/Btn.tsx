@@ -1,4 +1,4 @@
-// 用户端按钮（样稿 .btn）：primary 竖向渐变、hot 横向三色渐变、soft 白底、danger 红；给 href 渲染成链接，busy 时禁用并转圈
+// 用户端按钮（样稿 .btn）：primary 实心、hot 外观同实心（语义：每屏最主要的动作）、soft 白底、danger 红色实心；给 href 渲染成链接，busy 时禁用并转圈
 import {
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,

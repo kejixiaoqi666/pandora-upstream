@@ -12,7 +12,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22px; /* 展示尺寸：刻度外，只在这个组件里 */
+  font-size: var(--fs-h1);
   line-height: 1;
   color: var(--text-2);
   background: var(--bg);

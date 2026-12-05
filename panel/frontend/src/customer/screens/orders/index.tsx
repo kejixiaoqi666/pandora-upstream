@@ -178,7 +178,8 @@ function OrderLine({ order, open }: { order: OrderRow; open: boolean }) {
         </span>
         <span className={css.oa}>
           <Num>{formatMoney(order.total_amount)}</Num>
-          <Tag tone={badge.tone}>{badge.label}</Tag>
+          {/* 最少样式版：只有「要你处理」上色，已支付不上色 */}
+          <Tag tone={badge.tone === 'warn' ? 'warn' : 'neutral'}>{badge.label}</Tag>
         </span>
         <Icon name="chev" size={18} className={css.chev} />
       </button>

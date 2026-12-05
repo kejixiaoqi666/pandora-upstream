@@ -8,8 +8,8 @@
   gap: 14px;
   padding: 18px;
   border-radius: 22px;
-  background: radial-gradient(420px 200px at 0% 0%, var(--brand-soft), transparent 75%), var(--surface);
-  box-shadow: var(--lift), 0 0 0 1px var(--brand-line);
+  background: var(--surface);
+  box-shadow: var(--lift), 0 0 0 1px var(--border);
   color: var(--text);
   text-decoration: none;
 }
@@ -27,12 +27,12 @@
 .who b {
   display: flex;
   align-items: center;
-  font-size: var(--fs-h3);
-  font-weight: 600;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
 }
 
 .who b .chip {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   margin-left: 6px;
 }
 
@@ -47,7 +47,7 @@
 }
 
 .chev {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* 三格快捷入口 */
@@ -84,12 +84,12 @@
 
 .tile b {
   font-size: var(--fs-body);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .tile small {
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .tile .warn {
@@ -98,7 +98,7 @@
 
 .tile .hot {
   color: var(--brand);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 /* 邀请横幅 */
@@ -109,7 +109,7 @@
   margin-top: 14px;
   padding: 16px 16px 16px 18px;
   border-radius: 18px;
-  background: var(--brand-deep);
+  background: var(--brand);
   color: var(--on-brand);
   box-shadow: 0 14px 28px -18px color-mix(in srgb, var(--shade) 80%, transparent);
   text-decoration: none;
@@ -128,13 +128,13 @@
 .refText b {
   display: block;
   font-size: var(--fs-body);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .refText small {
   display: block;
   margin-top: 3px;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: color-mix(in srgb, var(--on-brand) 72%, transparent);
 }
 
@@ -148,7 +148,7 @@
   align-items: center;
   gap: 2px;
   font-size: var(--fs-body-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--on-brand);
   white-space: nowrap;
 }
@@ -165,6 +165,6 @@
 /* 补回：plan（对应 TSX 里补回的结构，默认界面也用） */
 /* 当前套餐：邮箱下面单独一行，品牌深色字 */
 .who .plan {
-  color: var(--brand-ink);
-  font-weight: 600;
+  color: var(--brand);
+  font-weight: var(--fw-semibold);
 }

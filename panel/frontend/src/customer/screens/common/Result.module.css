@@ -15,17 +15,15 @@
 .title {
   margin: 0;
   font-size: var(--fs-h1);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text);
 }
 
 .next {
   border-radius: 22px;
   padding: 20px 22px;
-  background:
-    radial-gradient(520px 220px at 0% 0%, var(--brand-soft), transparent 70%),
-    linear-gradient(180deg, var(--surface-2), var(--surface));
-  box-shadow: var(--lift), 0 0 0 1.5px var(--brand-line);
+  background: var(--surface);
+  box-shadow: var(--lift), 0 0 0 1.5px var(--border);
 }
 
 .card {
@@ -37,8 +35,8 @@
 
 .label {
   margin: 18px 0 8px;
-  font-size: var(--fs-caption);
-  font-weight: 500;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   color: var(--text-2);
 }
 
@@ -72,7 +70,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--text-3);
+  background: var(--text-2);
 }
 
 .text {
