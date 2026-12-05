@@ -8,11 +8,12 @@ const saved: SubscriptionExtras = {
   fetch_limit_per_hour: 60,
   host_rewrites: [],
   import_shortlink_url: '',
+  import_telegram_url: '',
 }
 
 describe('extrasFormFrom', () => {
   it('keeps the two switches and the fetch limit', () => {
-    expect(extrasFormFrom(saved)).toEqual({ infoNodes: false, protocolPrefix: true, clashFakeIP: false, fetchLimit: '60', shortlink: '' })
+    expect(extrasFormFrom(saved)).toEqual({ infoNodes: false, protocolPrefix: true, clashFakeIP: false, fetchLimit: '60', shortlink: '', telegram: '' })
   })
 })
 
@@ -71,7 +72,7 @@ describe('CLIENT_FORMATS', () => {
 })
 
 describe('extrasAutoBuild', () => {
-  const s: SubscriptionExtras = { info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '' }
+  const s: SubscriptionExtras = { info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '', import_telegram_url: '' }
   const f = extrasFormFrom(s)
   it('没改动给 null，只带改了的键', () => {
     expect(extrasAutoBuild(f, s)).toBeNull()
@@ -83,6 +84,12 @@ describe('extrasAutoBuild', () => {
     const withURL = { ...s, import_shortlink_url: 'https://short.example.test/' }
     expect(extrasAutoBuild(extrasFormFrom(withURL), withURL)).toBeNull()
     expect(extrasAutoBuild({ ...extrasFormFrom(withURL), shortlink: '' }, withURL)).toEqual({ body: { import_shortlink_url: '' } })
+  })
+  it('TG 群链接去首尾空白，没变不发，清空发空串', () => {
+    expect(extrasAutoBuild({ ...f, telegram: ' https://t.me/example_group ' }, s)).toEqual({ body: { import_telegram_url: 'https://t.me/example_group' } })
+    const withTG = { ...s, import_telegram_url: 'https://t.me/example_group' }
+    expect(extrasAutoBuild(extrasFormFrom(withTG), withTG)).toBeNull()
+    expect(extrasAutoBuild({ ...extrasFormFrom(withTG), telegram: '' }, withTG)).toEqual({ body: { import_telegram_url: '' } })
   })
   it('拉取上限不合法时给错误、不发请求', () => {
     expect(extrasAutoBuild({ ...f, fetchLimit: '0' }, s)).toEqual({ errors: { fetch_limit_per_hour: '每小时拉取上限要在 1 到 10000 之间' } })

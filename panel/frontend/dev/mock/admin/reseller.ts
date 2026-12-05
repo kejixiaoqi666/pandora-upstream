@@ -25,6 +25,8 @@ interface Member {
   user_id: string
   status: 'active' | 'suspended'
   brand_name: string
+  /** 分销商填的 TG 群链接，空串 = 没填 */
+  telegram_url: string
   note: string
   /** 专属折扣（万分比）；null = 跟统一折扣（同 Go 00150） */
   discount_bp: number | null
@@ -53,8 +55,8 @@ const apps: App[] = [
   { id: 'ae5e0000-0000-4000-8000-000000000005', user_id: u(9).id, contact: 'Telegram @old_shop', channel: '异次元发卡', expected_volume: '每天 20 份', status: 'approved', reject_reason: '', created_at: dayAgo(40), reviewed_at: dayAgo(39) },
 ]
 let members: Member[] = [
-  { user_id: u(5).id, status: 'active', brand_name: '星河加速', note: '月结，渠道稳定', discount_bp: 3000, daily_limit: 50, approved_at: dayAgo(19) },
-  { user_id: u(9).id, status: 'suspended', brand_name: '', note: '客户投诉多，先暂停', discount_bp: null, daily_limit: null, approved_at: dayAgo(39) },
+  { user_id: u(5).id, status: 'active', brand_name: '星河加速', telegram_url: 'https://t.me/+StarDemo', note: '月结，渠道稳定', discount_bp: 3000, daily_limit: 50, approved_at: dayAgo(19) },
+  { user_id: u(9).id, status: 'suspended', brand_name: '', telegram_url: 'https://t.me/old_shop_group', note: '客户投诉多，先暂停', discount_bp: null, daily_limit: null, approved_at: dayAgo(39) },
 ]
 const settings = { enabled: true, discount_bp: 2000, daily_limit: 200 }
 
@@ -158,7 +160,7 @@ export const reseller: MockModule = {
       const m = members.find((x) => x.user_id === a.user_id)
       // 同 Go 的 UpsertReseller：以前做过分销商的恢复成 active，折扣与上限按这次填的
       if (m) Object.assign(m, { status: 'active', approved_at: now, discount_bp: discount, daily_limit: limit })
-      else members = [{ user_id: a.user_id, status: 'active', brand_name: '', note: '', discount_bp: discount, daily_limit: limit, approved_at: now }, ...members]
+      else members = [{ user_id: a.user_id, status: 'active', brand_name: '', telegram_url: '', note: '', discount_bp: discount, daily_limit: limit, approved_at: now }, ...members]
       recordAdminAudit(ctx, { action: 'reseller.approved', resource_type: 'reseller_application', resource_id: a.id })
       ctx.send(204)
     },
@@ -193,7 +195,7 @@ export const reseller: MockModule = {
     },
     'PATCH /v1/resellers/:id': async (ctx) => {
       const body = await ctx.body()
-      if (!strictBody(ctx, body, ['status', 'note', 'discount_bp', 'daily_limit', 'confirm_above_unified'])) return
+      if (!strictBody(ctx, body, ['status', 'note', 'discount_bp', 'daily_limit', 'clear_telegram_url', 'confirm_above_unified'])) return
       if (!confirmFlagOk(ctx, body)) return
       // discount_bp：不传不改、null 改回统一折扣、整数是专属折扣（同 Go 的 updateResellerRequest）
       const hasDiscount = Object.prototype.hasOwnProperty.call(body, 'discount_bp')
@@ -213,6 +215,7 @@ export const reseller: MockModule = {
       if (hasLimit && typeof limit === 'number' && (limit < 1 || limit > DAILY_LIMIT_MAX)) {
         return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { daily_limit: `每天上限要在 1 到 ${DAILY_LIMIT_MAX} 份之间，留空跟统一上限` })
       }
+      if (body.clear_telegram_url !== undefined && typeof body.clear_telegram_url !== 'boolean') return ctx.fail(400, 'bad_request', '字段 "clear_telegram_url" 类型不正确')
       for (const k of ['status', 'note'] as const) {
         if (body[k] !== undefined && body[k] !== null && typeof body[k] !== 'string') return ctx.fail(400, 'bad_request', `字段 "${k}" 类型不正确`)
       }
@@ -244,6 +247,11 @@ export const reseller: MockModule = {
       if (note !== undefined && note !== m.note) {
         m.note = note
         recordAdminAudit(ctx, { action: 'reseller.note_changed', resource_type: 'user', resource_id: m.user_id })
+      }
+      // 后台只能清掉，不能代填（同 Go 的 ClearTelegram）
+      if (body.clear_telegram_url === true && m.telegram_url !== '') {
+        m.telegram_url = ''
+        recordAdminAudit(ctx, { action: 'reseller.telegram_changed', resource_type: 'user', resource_id: m.user_id })
       }
       ctx.send(204)
     },

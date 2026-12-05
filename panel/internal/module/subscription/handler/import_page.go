@@ -140,6 +140,11 @@ h1{font-size:20px;margin:8px 0 2px}
 .av.c0{background:#2563eb}.av.c1{background:#7c3aed}.av.c2{background:#059669}.av.c3{background:#ea580c}.av.c4{background:#db2777}.av.c5{background:#0891b2}.av.c6{background:#ca8a04}.av.c7{background:#475569}
 .tip .i{width:14px;height:14px;margin-right:4px}
 .tip a .i{margin:0 2px 0 0}
+.tg{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.tg b{display:block;font-size:14px}
+.tg small{color:var(--sub);font-size:12px}
+.av.tgc{background:#229ed9}
+.av .i{width:20px;height:20px;stroke-width:2.2}
 </style>
 </head>
 <body>
@@ -154,6 +159,7 @@ h1{font-size:20px;margin:8px 0 2px}
 <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
 <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
 <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="M10 13l4-4"/></symbol>
 </svg>
 <main>
 <h1>{{if .Label}}{{.Label}}{{else}}{{.SiteName}}{{end}}</h1>
@@ -176,6 +182,7 @@ h1{font-size:20px;margin:8px 0 2px}
 <div class="tip"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>链接等于你的账号凭据，请不要发给别人。</div>
 {{if .ShortlinkURL}}<div class="tip"><svg class="i" aria-hidden="true"><use href="#i-swap"/></svg>一键导入失败、或 App 提示链接无法识别？先点上面的「复制」，再 <a href="{{.ShortlinkURL}}" target="_blank" rel="noopener noreferrer"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg>打开短链转换</a>，把链接粘进去生成短链，用短链在 App 里添加试试。</div>{{end}}
 </section>
+{{if .TelegramURL}}<section class="card tg"><div class="meta"><span class="av tgc" aria-hidden="true"><svg class="i"><use href="#i-send"/></svg></span><div><b>加入 Telegram 群</b><small>通知、教程和答疑都在群里</small></div></div><a class="btn" id="tg" href="{{.TelegramURL}}" target="_blank" rel="noopener noreferrer"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg>一键加入</a></section>{{end}}
 </main>
 <script nonce="{{.Nonce}}">
 (function(){

@@ -13,8 +13,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
-	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
 	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
+	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	"github.com/aegispanel/aegis/internal/module/reseller/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
@@ -32,6 +32,7 @@ type Service interface {
 	MyReseller(ctx context.Context) (service.Me, error)
 	Apply(ctx context.Context, in service.ApplyInput) (service.ApplicationView, error)
 	SetBrand(ctx context.Context, brand string) error
+	SetTelegram(ctx context.Context, raw string) error
 	UsageDigest(context.Context, uuid.UUID) (subsvc.UsageDigest, error)
 	PlanChoices(context.Context) ([]subsvc.ResellerChoice, error)
 	Subscriptions(ctx context.Context, f subsvc.ResellerFilter) (subsvc.ResellerPage, error)
@@ -103,6 +104,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/reseller/apply", k.RequireAuth,
 		h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_apply", applyPerHour, time.Hour), Key: byAccount}), h.apply)
 	v1.POST("/me/reseller/brand", k.RequireAuth, h.setBrand)
+	v1.POST("/me/reseller/telegram", k.RequireAuth, h.setTelegram)
 	v1.GET("/me/reseller/stats", k.RequireAuth, h.stats)
 	v1.POST("/me/reseller/accounts", k.RequireAuth, h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_accounts", accountsPerMinute, time.Minute), Key: byAccount}), h.ensureAccounts)
 	v1.GET("/me/reseller/plans-owned", k.RequireAuth, h.planChoices)
@@ -193,6 +195,7 @@ type meResponse struct {
 	Application *applicationDTO `json:"application"`
 	Status      string          `json:"status"`
 	BrandName   string          `json:"brand_name"`
+	TelegramURL string          `json:"telegram_url"`
 	DiscountBP  int             `json:"discount_bp"`
 	DailyLimit  int             `json:"daily_limit"`
 	Balance     int64           `json:"balance"`
@@ -207,7 +210,7 @@ func (h *Handler) me(c *gin.Context) {
 	}
 	var cc cents
 	out := meResponse{
-		Enabled: m.Enabled, Status: m.Status, BrandName: m.BrandName, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit,
+		Enabled: m.Enabled, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit,
 		Balance: cc.of(m.Balance),
 		Counts:  countsDTO{Pending: m.Counts.Pending, Live: m.Counts.Live, Expired: m.Counts.Expired, Ended: m.Counts.Ended, Unlinked: m.Counts.Unlinked},
 	}
@@ -253,6 +256,23 @@ func (h *Handler) setBrand(c *gin.Context) {
 		return
 	}
 	if err := h.svc.SetBrand(c.Request.Context(), req.BrandName); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
+}
+
+type telegramRequest struct {
+	TelegramURL string `json:"telegram_url"`
+}
+
+func (h *Handler) setTelegram(c *gin.Context) {
+	var req telegramRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.svc.SetTelegram(c.Request.Context(), req.TelegramURL); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
@@ -590,7 +610,9 @@ type resellerDTO struct {
 	Email     string `json:"email"`
 	Status    string `json:"status"`
 	BrandName string `json:"brand_name"`
-	Note      string `json:"note"`
+	// TelegramURL 是分销商填的 TG 群链接，空串 = 没填
+	TelegramURL string `json:"telegram_url"`
+	Note        string `json:"note"`
 	// DiscountBP 是专属折扣（万分比）；null = 跟统一折扣
 	DiscountBP *int `json:"discount_bp"`
 	// DailyLimit 是专属每天上限（份）；null = 跟统一上限
@@ -617,7 +639,7 @@ func (h *Handler) adminResellers(c *gin.Context) {
 	out := resellersResponse{Items: make([]resellerDTO, 0, len(page.Items)), Total: page.Total}
 	for _, m := range page.Items {
 		out.Items = append(out.Items, resellerDTO{
-			UserID: m.UserID.String(), Email: m.Email, Status: m.Status, BrandName: m.BrandName, Note: m.Note, DiscountBP: m.DiscountBP,
+			UserID: m.UserID.String(), Email: m.Email, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, Note: m.Note, DiscountBP: m.DiscountBP,
 			DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt.UTC().Format(time.RFC3339),
 		})
 	}
@@ -630,6 +652,8 @@ type updateResellerRequest struct {
 	Note       *string         `json:"note"`
 	DiscountBP json.RawMessage `json:"discount_bp"`
 	DailyLimit json.RawMessage `json:"daily_limit"`
+	// ClearTelegram 为 true 是清掉分销商的 TG 群链接（后台只能清，不能代填）
+	ClearTelegram bool `json:"clear_telegram_url"`
 	// ConfirmAboveUnified 同 approveRequest
 	ConfirmAboveUnified bool `json:"confirm_above_unified"`
 }
@@ -651,7 +675,7 @@ func optionalInt(raw json.RawMessage, field, problem string) (v *int, set bool, 
 
 // update 把请求解成 service 的改动；没传的项为 nil。
 func (r updateResellerRequest) update() (service.ResellerUpdate, error) {
-	out := service.ResellerUpdate{Status: r.Status, Note: r.Note, ConfirmAboveUnified: r.ConfirmAboveUnified}
+	out := service.ResellerUpdate{Status: r.Status, Note: r.Note, ClearTelegram: r.ClearTelegram, ConfirmAboveUnified: r.ConfirmAboveUnified}
 	bp, set, err := optionalInt(r.DiscountBP, "discount_bp", "折扣要填整数（万分比）或留空跟统一折扣")
 	if err != nil {
 		return out, err

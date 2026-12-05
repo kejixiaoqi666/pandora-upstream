@@ -171,6 +171,15 @@ export function useSetBrand() {
   })
 }
 
+export function useSetTelegram() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (url: string) => api.post('v1/me/reseller/telegram', noContent, { body: { telegram_url: url } }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: RESELLER_KEY, exact: true }),
+  })
+}
+
 export function useOpen() {
   const api = useApi()
   const after = useAfterMoney()

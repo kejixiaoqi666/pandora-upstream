@@ -43,6 +43,21 @@ func TestImportDevice(t *testing.T) {
 	}
 }
 
+// 「一键加入 TG 群」：有群链接才出那张卡，链接放进 href（html/template 把 + 写成 &#43;，浏览器解码回原样）。
+func TestRenderImportPageTelegram(t *testing.T) {
+	v := service.ImportView{SiteName: "示例云", PlanName: "小杯80G", Link: "https://sub.example.test/pfx/abcdefghijklmnop", ExpireText: "2027-01-02"}
+	out, err := renderImportPage(v, "N")
+	if err != nil || strings.Contains(string(out), "加入 Telegram 群") {
+		t.Fatalf("没填群链接不应出加群卡: %v", err)
+	}
+	v.TelegramURL = "https://t.me/+AbCd_12"
+	out, _ = renderImportPage(v, "N")
+	s := string(out)
+	if !strings.Contains(s, "加入 Telegram 群") || !strings.Contains(s, `href="https://t.me/&#43;AbCd_12"`) || !strings.Contains(s, `rel="noopener noreferrer"`) {
+		t.Fatal("填了群链接应出加群卡并链到它")
+	}
+}
+
 // 页面大标题：有订阅备注显示备注，没有才显示站点名。
 func TestRenderImportPageHeading(t *testing.T) {
 	v := service.ImportView{SiteName: "示例云", PlanName: "小杯80G", Link: "https://sub.example.test/pfx/abcdefghijklmnop", Total: 1 << 30, ExpireText: "2027-01-02"}

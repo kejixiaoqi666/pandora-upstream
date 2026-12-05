@@ -26,6 +26,7 @@ export function Resellers() {
   const [offset, setOffset] = useState(0)
   const list = useResellers(filter, offset)
   const toggle = useToggleReseller()
+  const clearTg = useClearTelegram()
   const [noting, setNoting] = useState<Reseller | null>(null)
   const [pricing, setPricing] = useState<Reseller | null>(null)
   // 没设专属折扣的分销商跟统一折扣：列表与弹窗都要显示统一值
@@ -70,6 +71,7 @@ export function Resellers() {
                       {m.email || '已注销的用户'}
                     </a>
                     <span className={`${css.sub} m-only`}>品牌名：{m.brand_name || '没设（用套餐名）'}</span>
+                    {m.telegram_url && <span className={`${css.sub} ${css.main} m-only`}>TG 群：{m.telegram_url.replace(/^https:\/\//, '')}</span>}
                     <span className={`${css.sub} m-only`}>
                       折扣：{memberDiscountText(m.discount_bp, unified)}
                       {aboveUnified(m.discount_bp, unified) && '，比统一更优惠'}
@@ -79,9 +81,20 @@ export function Resellers() {
               },
               {
                 key: 'brand',
-                header: '品牌名',
+                header: '品牌名 · TG 群',
                 hideOnMobile: true,
-                render: (m) => <span className={css.clip}>{m.brand_name || <span className={css.sub}>没设（用套餐名）</span>}</span>,
+                render: (m) => (
+                  <span className={css.cell}>
+                    <span className={css.clip}>{m.brand_name || <span className={css.sub}>没设（用套餐名）</span>}</span>
+                    {m.telegram_url ? (
+                      <a className={`${css.sub} ${css.main}`} href={m.telegram_url} target="_blank" rel="noopener noreferrer" title={`${m.telegram_url}\n分销商填的群链接，客户的导入页上会出「一键加入」${m.status === 'suspended' ? '（暂停中不显示）' : ''}`}>
+                        {m.telegram_url.replace(/^https:\/\//, '')}
+                      </a>
+                    ) : (
+                      <span className={css.sub}>没填 TG 群</span>
+                    )}
+                  </span>
+                ),
               },
               {
                 key: 'discount',
@@ -115,7 +128,7 @@ export function Resellers() {
               {
                 key: 'actions',
                 header: '',
-                width: '210px',
+                width: '250px',
                 align: 'right',
                 render: (m) => (
                   <span className={css.acts}>
@@ -125,6 +138,11 @@ export function Resellers() {
                     <Button size="sm" variant="link" onClick={() => setNoting(m)}>
                       备注
                     </Button>
+                    {m.telegram_url && (
+                      <Button size="sm" variant="link" busy={clearTg.busy === m.user_id} onClick={() => void clearTg.run(m)} title="群不合适时清掉，客户的导入页随即不再显示；后台不能代填">
+                        清 TG 群
+                      </Button>
+                    )}
                     <Button size="sm" variant={m.status === 'active' ? 'danger' : 'primary'} busy={toggle.busy === m.user_id} onClick={() => void toggle.run(m, m.status === 'active' ? 'suspended' : 'active')}>
                       {m.status === 'active' ? '暂停' : '恢复'}
                     </Button>
@@ -157,6 +175,28 @@ function useToggleReseller() {
       else if (status === 'suspended')
         toast(`已暂停 ${r.email}：只能查看分销中心，已卖出的订阅照常能用`, 'ok', { action: { label: '撤销', onClick: () => void run(r, 'active', true) } })
       else toast(`已恢复 ${r.email}`)
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(null)
+      void invalidate()
+    }
+  }
+  return { busy, run }
+}
+
+/** 清掉分销商填的 TG 群链接（后台只能清，不能代填）；分销商之后可以重新填，所以不撤销、不二次确认 */
+function useClearTelegram() {
+  const api = useApi()
+  const toast = useToast()
+  const fail = useFailure()
+  const invalidate = useInvalidateReseller()
+  const [busy, setBusy] = useState<string | null>(null)
+  const run = async (r: Reseller) => {
+    setBusy(r.user_id)
+    try {
+      await api.request(`v1/resellers/${r.user_id}`, z.undefined(), { method: 'PATCH', body: { clear_telegram_url: true } })
+      toast(`已清掉 ${r.email} 的 TG 群链接，导入页不再显示加群`)
     } catch (e) {
       fail(e)
     } finally {

@@ -25,13 +25,14 @@ async function decode(ctx: MockContext, shape: Record<string, 'boolean' | 'strin
   return { ok: true, body }
 }
 
-const extras: { info_nodes: boolean; protocol_prefix: boolean; clash_fake_ip: boolean; fetch_limit_per_hour: number; host_rewrites: Json[]; import_shortlink_url: string } = {
+const extras: { info_nodes: boolean; protocol_prefix: boolean; clash_fake_ip: boolean; fetch_limit_per_hour: number; host_rewrites: Json[]; import_shortlink_url: string; import_telegram_url: string } = {
   info_nodes: false,
   protocol_prefix: false,
   clash_fake_ip: false,
   fetch_limit_per_hour: 60,
   host_rewrites: [],
   import_shortlink_url: '',
+  import_telegram_url: '',
 }
 
 // ---------------------------------------------------------------------------
@@ -156,7 +157,7 @@ export const subscriptionModule: MockModule = {
       ctx.send(200, { ...extras })
     },
     'POST /v1/settings/subscription': async (ctx) => {
-      const d = await decode(ctx, { info_nodes: 'boolean', protocol_prefix: 'boolean', clash_fake_ip: 'boolean', fetch_limit_per_hour: 'int', host_rewrites: 'array', import_shortlink_url: 'string' })
+      const d = await decode(ctx, { info_nodes: 'boolean', protocol_prefix: 'boolean', clash_fake_ip: 'boolean', fetch_limit_per_hour: 'int', host_rewrites: 'array', import_shortlink_url: 'string', import_telegram_url: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const b = d.body
       // 先校验完再改状态，4xx 时内存里的设置保持原样
@@ -173,7 +174,12 @@ export const subscriptionModule: MockModule = {
           return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { import_shortlink_url: '要填 https:// 开头的网址，不带 ? 和 #' }))
         }
       }
+      const telegram = b.import_telegram_url === undefined ? undefined : normalizeTelegram(b.import_telegram_url as string)
+      if (telegram === null) {
+        return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { import_telegram_url: '要填 https://t.me/ 开头的群链接，最多 200 个字符' }))
+      }
       if (shortlink !== undefined) extras.import_shortlink_url = shortlink
+      if (telegram !== undefined) extras.import_telegram_url = telegram
       if (b.host_rewrites !== undefined) extras.host_rewrites = b.host_rewrites as Json[]
       if (b.info_nodes !== undefined) extras.info_nodes = b.info_nodes as boolean
       if (b.protocol_prefix !== undefined) extras.protocol_prefix = b.protocol_prefix as boolean
@@ -182,4 +188,16 @@ export const subscriptionModule: MockModule = {
       ctx.send(200, { ...extras })
     },
   },
+}
+
+// normalizeTelegram 同 Go 的 tglink.Normalize：空串 = 不显示；只收 https://t.me/… 或 https://telegram.me/…，不合法回 null
+function normalizeTelegram(raw: string): string | null {
+  const v = raw.trim()
+  if (v === '') return ''
+  if (v.length > 200) return null
+  const [, rawHost, path] = /^https:\/\/([^/?#@:]+)\/([A-Za-z0-9_+/-]+)$/.exec(v) ?? []
+  if (rawHost === undefined || path === undefined) return null
+  const host = rawHost.toLowerCase()
+  if (host !== 't.me' && host !== 'telegram.me') return null
+  return `https://${host}/${path}`
 }

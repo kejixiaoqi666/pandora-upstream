@@ -20,6 +20,7 @@ import {
   useResellerList,
   useRotate,
   useSetBrand,
+  useSetTelegram,
   type ListFilter,
   type ListSort,
   type QuickFilter,
@@ -30,6 +31,7 @@ import { AccountsBanner, StatsPanel } from './Insights'
 import {
   BATCH_MAX,
   BRAND_MAX,
+  TG_MAX,
   cardText,
   STATE_TEXT,
   STATE_TONE,
@@ -191,7 +193,7 @@ function useScrolledPast(enabled: boolean) {
 
 function Center({ me }: { me: ResellerMe }) {
   const active = me.status === 'active'
-  const [sheet, setSheet] = useState<'open' | 'links' | 'brand' | null>(null)
+  const [sheet, setSheet] = useState<'open' | 'links' | 'brand' | 'tg' | null>(null)
   const [filter, setFilter] = useState<ListFilter>({ state: '', q: '', sort: 'new', quick: '', offset: 0 })
   const [view, setView] = useListView()
   const [search, setSearch] = useState('')
@@ -276,6 +278,11 @@ function Center({ me }: { me: ResellerMe }) {
 
       <Rows className={css.brandRows}>
         <Row icon="edit" title="品牌名" sub="客户 App 里显示的订阅名；不填就用套餐名" value={me.brand_name || '用套餐名'} onClick={() => setSheet('brand')} />
+        {active ? (
+          <Row icon="send" title="TG 群" sub="填了，客户用浏览器打开订阅链接会看到「一键加入 TG 群」" value={me.telegram_url ? '已填' : '不显示'} onClick={() => setSheet('tg')} />
+        ) : (
+          <Row icon="send" title="TG 群" sub="暂停期间客户看不到加群，也不能改" value={me.telegram_url ? '已填' : '不显示'} />
+        )}
       </Rows>
 
       <SectionTitle
@@ -409,6 +416,7 @@ function Center({ me }: { me: ResellerMe }) {
       <ExportSheet source={exporting} onClose={() => setExporting(null)} />
       <LinksSheet open={sheet === 'links'} onClose={() => setSheet(null)} />
       <BrandSheet open={sheet === 'brand'} onClose={() => setSheet(null)} current={me.brand_name} />
+      <TelegramSheet open={sheet === 'tg'} onClose={() => setSheet(null)} current={me.telegram_url} />
       <RenewSheet
         ids={renewIds}
         onClose={() => setRenewIds(null)}
@@ -1009,5 +1017,63 @@ function DestroyConfirm({ item, onClose }: { item: ResellerItem | null; onClose:
         }
       }}
     />
+  )
+}
+
+function TelegramSheet({ open, onClose, current }: { open: boolean; onClose: () => void; current: string }) {
+  const toast = useToast()
+  const setTelegram = useSetTelegram()
+  const [value, setValue] = useState(current)
+  const [error, setError] = useState<string | null>(null)
+  // 每次打开从当前值开始
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setValue(current)
+      setError(null)
+    }
+  }
+
+  function submit() {
+    setTelegram.mutate(value.trim(), {
+      onSuccess: () => {
+        toast(value.trim() ? 'TG 群链接已保存' : '已清空，客户不再看到加群')
+        onClose()
+      },
+      onError: (e) => setError((e as { fields?: Record<string, string> }).fields?.telegram_url ?? (e.message || '没保存成，请稍后再试')),
+    })
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="TG 群"
+      dismissible={!setTelegram.isPending}
+      actions={
+        <>
+          <Btn tone="soft" onClick={onClose}>
+            取消
+          </Btn>
+          <Btn busy={setTelegram.isPending} onClick={submit}>
+            保存
+          </Btn>
+        </>
+      }
+    >
+      <div className={css.form}>
+        <Input
+          label="群链接（可选）"
+          placeholder="https://t.me/你的群"
+          hint="填 https://t.me/ 开头的公开群或邀请链接；客户用浏览器打开订阅链接会看到「一键加入」。留空就不显示。"
+          inputMode="url"
+          value={value}
+          maxLength={TG_MAX}
+          onChange={(e) => setValue(e.target.value)}
+          error={error ?? undefined}
+        />
+      </div>
+    </Sheet>
   )
 }

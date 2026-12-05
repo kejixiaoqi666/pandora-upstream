@@ -14,6 +14,8 @@ export const LINKS_MAX = 500
 export const LABEL_MAX = 16
 /** 品牌名最多几个字（Go reseller brandMax） */
 export const BRAND_MAX = 40
+// TG_MAX 是 TG 群链接长度上限，和后端 tglink.MaxLen 一致
+export const TG_MAX = 200
 /** 折扣上限（Go settings ResellerDiscountBPMax，最多打一折） */
 const DISCOUNT_BP_MAX = 9000
 

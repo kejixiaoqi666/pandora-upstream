@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/tglink"
 )
 
 // 订阅附加设置这一组的键（信息节点、协议前缀、每小时拉取上限）。
@@ -14,11 +15,13 @@ const (
 	keySubscriptionClashFakeIP    = "subscription.clash_fake_ip"   // bool，缺省 false
 	// string，缺省空：导入页「一键导入失败」提示里给的短链转换网站（只收 https）
 	keySubscriptionImportShortlink = "subscription.import_shortlink_url"
+	// string，缺省空：导入页「一键加入 TG 群」的群链接（只收 https://t.me/…，internal/pkg/tglink）
+	keySubscriptionImportTelegram = "subscription.import_telegram_url"
 )
 
 const auditSubscriptionExtrasChanged = "subscription.settings_changed"
 
-var subscriptionExtrasKeys = []string{keySubscriptionInfoNodes, keySubscriptionProtocolPrefix, keySubscriptionClashFakeIP, keySubscriptionHostRewrites, keySubscriptionImportShortlink}
+var subscriptionExtrasKeys = []string{keySubscriptionInfoNodes, keySubscriptionProtocolPrefix, keySubscriptionClashFakeIP, keySubscriptionHostRewrites, keySubscriptionImportShortlink, keySubscriptionImportTelegram}
 
 var subscriptionExtrasLockKeys = []string{
 	keySubscriptionFetchLimit,
@@ -27,6 +30,7 @@ var subscriptionExtrasLockKeys = []string{
 	keySubscriptionClashFakeIP,
 	keySubscriptionHostRewrites,
 	keySubscriptionImportShortlink,
+	keySubscriptionImportTelegram,
 }
 
 // SubscriptionExtras 是订阅附加设置。
@@ -38,6 +42,8 @@ type SubscriptionExtras struct {
 	HostRewrites []HostRewrite
 	// ImportShortlinkURL 是导入页失败提示里的短链转换网站，空表示不显示
 	ImportShortlinkURL string
+	// ImportTelegramURL 是导入页「一键加入 TG 群」的群链接，空表示不显示（分销订阅的导入页不用它，用分销商自己填的）
+	ImportTelegramURL string
 }
 
 // SubscriptionExtrasUpdate 是部分更新：nil 字段保持原值。
@@ -50,6 +56,8 @@ type SubscriptionExtrasUpdate struct {
 	HostRewrites *[]HostRewrite
 	// ImportShortlinkURL 非 nil 时替换（空串表示清空）
 	ImportShortlinkURL *string
+	// ImportTelegramURL 非 nil 时替换（空串表示清空）
+	ImportTelegramURL *string
 }
 
 func decodeSubscriptionExtras(vals map[string]json.RawMessage) (SubscriptionExtras, error) {
@@ -76,7 +84,12 @@ func decodeSubscriptionExtras(vals map[string]json.RawMessage) (SubscriptionExtr
 	if err != nil {
 		return SubscriptionExtras{}, err
 	}
+	telegram, err := decodeOr(vals, keySubscriptionImportTelegram, "")
+	if err != nil {
+		return SubscriptionExtras{}, err
+	}
 	return SubscriptionExtras{
+		ImportTelegramURL:  telegram,
 		InfoNodes:          info,
 		ProtocolPrefix:     prefix,
 		ClashFakeIP:        fakeIP,
@@ -92,6 +105,7 @@ func subscriptionExtrasMap(e SubscriptionExtras) map[string]any {
 		keySubscriptionClashFakeIP:     e.ClashFakeIP,
 		keySubscriptionHostRewrites:    e.HostRewrites,
 		keySubscriptionImportShortlink: e.ImportShortlinkURL,
+		keySubscriptionImportTelegram:  e.ImportTelegramURL,
 	}
 }
 
@@ -125,6 +139,13 @@ func (s *Service) SetSubscriptionExtras(ctx context.Context, u SubscriptionExtra
 		var err error
 		if shortlink, err = normalizeImportShortlink(*u.ImportShortlinkURL); err != nil {
 			return err
+		}
+	}
+	var telegram string
+	if u.ImportTelegramURL != nil {
+		var ok bool
+		if telegram, ok = tglink.Normalize(*u.ImportTelegramURL); !ok {
+			return errs.Invalid(map[string]string{"import_telegram_url": tglink.Message})
 		}
 	}
 	var rewrites []HostRewrite
@@ -164,6 +185,9 @@ func (s *Service) SetSubscriptionExtras(ctx context.Context, u SubscriptionExtra
 		}
 		if u.ImportShortlinkURL != nil {
 			v.ImportShortlinkURL = shortlink
+		}
+		if u.ImportTelegramURL != nil {
+			v.ImportTelegramURL = telegram
 		}
 		newFetch := oldFetch
 		if u.FetchLimitPerHour != nil {

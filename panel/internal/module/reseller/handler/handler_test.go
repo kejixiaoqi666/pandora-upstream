@@ -19,6 +19,7 @@ import (
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	"github.com/aegispanel/aegis/internal/module/reseller/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 	"github.com/aegispanel/aegis/internal/pkg/ratelimit"
 	"github.com/aegispanel/aegis/internal/pkg/route"
@@ -217,5 +218,77 @@ func TestApproveBodyOptional(t *testing.T) {
 	}
 	if code := post(`{"discount_bp":"15"}`); code != http.StatusBadRequest {
 		t.Fatalf("类型不对应 400，got %d", code)
+	}
+}
+
+// telegramOnly 只实现改群链接：记下收到的原文，回给定的错误。
+type telegramOnly struct {
+	Service
+	got *string
+	err error
+}
+
+func (t telegramOnly) SetTelegram(_ context.Context, raw string) error {
+	*t.got = raw
+	return t.err
+}
+
+// POST /me/reseller/telegram：要登录；请求体原样交给 service（规整与校验在 service），service 的拒绝照原样回（不是分销商 / 暂停 403、链接不合法 422 带字段）；多余字段 400。
+func TestSetTelegramRoute(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	pass := func(c *gin.Context) { c.Next() }
+	kit := route.Kit{
+		RequireAuth: func(c *gin.Context) {
+			if c.GetHeader("X-Test-Anon") != "" {
+				httpx.Fail(c, errs.New(errs.Unauthorized))
+				c.Abort()
+				return
+			}
+			authn.Set(c, authn.Principal{UserID: uuid.New()})
+			c.Next()
+		},
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
+	}
+	for _, tc := range []struct {
+		name, body string
+		anon       bool
+		svcErr     error
+		want       int
+		wantRaw    string
+		wantField  string
+	}{
+		{name: "保存", body: `{"telegram_url":" https://t.me/+AbCd "}`, want: http.StatusNoContent, wantRaw: " https://t.me/+AbCd "},
+		{name: "没登录", body: `{"telegram_url":"https://t.me/x"}`, anon: true, want: http.StatusUnauthorized},
+		{name: "不是分销商或已暂停", body: `{"telegram_url":"https://t.me/x"}`, svcErr: errs.Newf(errs.Forbidden, "你的分销资格已暂停，请联系客服"), want: http.StatusForbidden, wantRaw: "https://t.me/x"},
+		{name: "链接不合法", body: `{"telegram_url":"https://evil.example/g"}`, svcErr: errs.Invalid(map[string]string{"telegram_url": "x"}), want: http.StatusUnprocessableEntity, wantRaw: "https://evil.example/g", wantField: "telegram_url"},
+		{name: "多余字段", body: `{"telegram_url":"","url":"x"}`, want: http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := "<未调用>"
+			e := gin.New()
+			e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
+			New(telegramOnly{got: &got, err: tc.svcErr}, nil).RegisterPublic(e.Group("/v1"), kit)
+			req := httptest.NewRequest(http.MethodPost, "/v1/me/reseller/telegram", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			if tc.anon {
+				req.Header.Set("X-Test-Anon", "1")
+			}
+			w := httptest.NewRecorder()
+			e.ServeHTTP(w, req)
+			if w.Code != tc.want {
+				t.Fatalf("状态 %d，期望 %d：%s", w.Code, tc.want, w.Body)
+			}
+			want := tc.wantRaw
+			if want == "" {
+				want = "<未调用>"
+			}
+			if got != want {
+				t.Fatalf("service 收到 %q，期望 %q", got, want)
+			}
+			if tc.wantField != "" && !strings.Contains(w.Body.String(), `"`+tc.wantField+`"`) {
+				t.Fatalf("错误应带字段 %s：%s", tc.wantField, w.Body)
+			}
+		})
 	}
 }
