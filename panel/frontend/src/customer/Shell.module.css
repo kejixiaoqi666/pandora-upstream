@@ -453,6 +453,11 @@ button.amItem:hover,
     outline-offset: -2px;
   }
 
+  /* 页面铺满整屏时（工单会话，微信式）不显示底部导航 */
+  .app:has([data-immersive]) .tabbar {
+    display: none;
+  }
+
   .tabOn,
   .tabOn:hover,
   .tabOn:active {

@@ -3,7 +3,6 @@ import { z } from 'zod'
 import { fetchImageDataUrl } from '../../../core/authImage'
 import { useApi } from '../../../shell/runtime'
 import { ordersPageSchema } from '../common/orders'
-import { shrinkImage } from './compress'
 
 // ---------------------------------------------------------------------------
 // 读形状（module/support 的 service.Ticket）。三个列表 Go 端都以空切片初始化，不收 null。
@@ -154,7 +153,8 @@ interface NewTicket {
 const uploadSchema = attachmentSchema.extend({ remaining: z.number().int() })
 
 /**
- * 上传一张图：ticketId 为 null 是建单前暂存，建单时随 attachment_ids 挂上。先在浏览器里缩到反代收得下的体积。
+ * 上传一张图：ticketId 为 null 是建单前暂存，建单时随 attachment_ids 挂上。
+ * 文件已由 useImageDrafts 在进框时压好（ui/image-compress）。
  * 不幂等：重复上传只是多一张没发出的图，一小时后由后台删掉
  */
 export function useUploadImage(ticketId: string | null) {
@@ -162,7 +162,7 @@ export function useUploadImage(ticketId: string | null) {
   return useMutation({
     mutationFn: async (file: File) => {
       const form = new FormData()
-      form.append('file', await shrinkImage(file))
+      form.append('file', file)
       const path = ticketId ? `v1/support/tickets/${encodeURIComponent(ticketId)}/attachments` : 'v1/support/attachments'
       return api.post(path, uploadSchema, { body: form })
     },

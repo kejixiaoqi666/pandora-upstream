@@ -133,6 +133,8 @@ export default defineConfig(({ mode, command }) => {
           }
         : {}),
     },
+    // 工单图片压缩 worker 按需动态加载 Squoosh 编码器（SIMD / 非 SIMD 两份 wasm），iife 格式不支持拆块，用 ES module worker
+    worker: { format: 'es' },
     build: {
       outDir: here(`./dist/${entry}`),
       emptyOutDir: true,

@@ -1,5 +1,6 @@
 // 工单图片的纯逻辑（用户端与后台回复框共用）：与 support 的 imagesafe / attachments.go 同口径
-//（10 MB、JPG / PNG / WebP、每条消息最多 10 张），前端先拦一道免得白传；张数的真正上限以上传回包的 remaining 与 409 为准
+//（原图 10 MB、JPG / PNG / WebP、每条消息最多 10 张），前端先拦一道免得白传；张数的真正上限以上传回包的 remaining 与 409 为准。
+// 浏览器先压小再传（ui/image-compress），面板照样解码、摆正、缩放并重新编码，只存它自己编出的字节
 
 export const IMAGE_MAX_BYTES = 10 << 20
 export const IMAGES_PER_MESSAGE = 10

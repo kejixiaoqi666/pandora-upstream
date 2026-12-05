@@ -11,12 +11,12 @@ globs:
 外观（10-16 起）按样稿 `dev/prototype/customer-v5.html` 的 `#p-ref` `#p-tickets` `#p-msgs` `#p-help` 用 `customer/kit` 拼；功能与口径照下面各条。
 
 工单：
-- 宽屏左列表（300 宽，「＋ 提交新工单」、列表卡、「帮助中心多半有答案」）右会话；手机列表与会话分两屏（`data-view`），会话与新建顶上「‹ 全部工单」只在手机显示。列表行：状态、分类、`last_reply_at`（今天时分 / 今年月-日，`listTime`）、标题、`#工单号 · N 条消息`。
+- 宽屏左列表（300 宽，「＋ 提交新工单」、列表卡、「帮助中心多半有答案」）右会话；手机列表与会话分两屏（`data-view`）；手机打开某张工单时会话铺满整屏（微信式，12-04）：顶栏「‹」加单行标题、下一行状态 · 分类 · 单号，右侧撤回 / 问题已解决，中间对话自己滚，输入框贴底，底部导航藏起（会话 `article` 带 `data-immersive`，外壳 `.app:has([data-immersive])` 藏 tabbar；列表页顺带渲染的第一张不带）。新建顶上「‹ 全部工单」只在手机显示。列表行：状态、分类、`last_reply_at`（今天时分 / 今年月-日，`listTime`）、标题、`#工单号 · N 条消息`。
 - 会话底部三选一：已关闭的结尾块（已撤回「你撤回了这张工单」、已自动关闭「这张工单已自动关闭」、其余「✓ 这张工单已关闭」，都接「还有问题的话，提交新工单」）；`reply_blocked` 的一句话；回复框（textarea：Enter 发送、Shift+Enter 换行、组字回车不算）。「客服已回复」用 brand 色标签。
 - 后台开了「须等客服回复」时以详情的 `reply_blocked` 为准换掉回复框（不在前端从消息推算）；`auto_closed` 显示「已自动关闭」。
 - 按钮可见条件：撤回要未关闭且客服没回复过（与后端一致）；「问题已解决」照设计稿要未关闭且客服回复过（后端未关闭即可关，前端更严，两个按钮互斥）；回复只要未关闭（resolved 仍可回复、会重开）；`closed` 靠 `closed_reason` 分「已撤回」与「已关闭」。
 - 新建、回复、关闭幂等（一次意图一把键）；撤回不幂等、请求体必须带 `{}`。撤回与关闭都先 ConfirmModal（关闭不可逆，设计稿没有确认框，按规则补上）。
-- 图片（12-03）：新建工单用「添加图片」（手机上系统给相册与拍照）；回复框是微信式：没内容时只有「+」，打字或加图后才出「发送」，点「+」展开一行「相册 / 拍照」（拍照只在 `(pointer: coarse)` 的触屏给，`capture="environment"`），选完、聚焦输入框、再点「+」或 Esc 收起；两处都能粘贴、拖入。选中即上传（建单前走暂存 `v1/support/attachments`，回复走 `…/tickets/:id/attachments`），发送时随 `attachment_ids` 带上；待发图与张数上限复用 `ui/ImageDrafts`。回复带图时正文可以为空，建单正文仍要 ≥ 10 字。上传前 `compress.ts` 用浏览器原生 createImageBitmap + Canvas 压图：尺寸与面板 imagesafe 同口径（短边 ≤ 2000、长边 ≤ 10000，长截图保住宽度），体积 ≤ 1.5 MB（外层反代 2 MB）；尺寸与体积都在限内的原样传；PNG 先试 PNG 再改 JPEG；不引 wasm、不放宽 CSP。消息里的图经带令牌的下载接口取回转 `data:` URL（`useTicketImage`），缩略图一排（最窄 72，长截图居中裁剪）、点开 `Sheet` 看原图。
+- 图片（12-03）：新建工单用「添加图片」（手机上系统给相册与拍照）；回复框是微信式：没内容时只有「+」，打字或加图后才出「发送」，点「+」展开一行「相册 / 拍照」（拍照只在 `(pointer: coarse)` 的触屏给，`capture="environment"`），选完、聚焦输入框、再点「+」或 Esc 收起；两处都能粘贴、拖入。选中即上传（建单前走暂存 `v1/support/attachments`，回复走 `…/tickets/:id/attachments`），发送时随 `attachment_ids` 带上；待发图与张数上限复用 `ui/ImageDrafts`。回复带图时正文可以为空，建单正文仍要 ≥ 10 字。加图即在本机压小（12-04，`ui/image-compress.ts`，客户端与后台共用），只为省上传的流量和时间：先走 `ui/image-squoosh.worker.ts`——解码、摆正 EXIF 方向、缩放用浏览器原生（createImageBitmap + OffscreenCanvas 高质量缩放），编码用 Google Squoosh 的 libwebp（jSquash 的 wasm，method 2）出 WebP：照片质量 80、截图 86 加 sharp YUV，一次编到底，超了按体积估算一步缩到位，最多编 3 次。多张排队逐张压，单张 20 s 超时就结束 worker；worker 起不来或超时退回 `ui/image-canvas.ts`（Canvas，PNG 先试 PNG 再改 JPEG），两条都不行就原样传。尺寸与面板同口径（短边 ≤ 2000、长边 ≤ 10000，长截图保住宽度），体积 ≤ 1.5 MB；压完变小才显示 −N%。上传 multipart 只带 `file`。面板不信任浏览器给的字节（12-05 用户定）：`internal/pkg/imagesafe` 照旧解码、摆正、缩放并重新编码（不透明出 JPEG、带透明出 PNG），缩略图也由面板出，只存面板自己编出的字节，用户上传的位流不落库、不下发给后台浏览器；原图上限照旧 10 MB，解码并发闸照旧。页面 CSP 不放宽：wasm 只在 worker 里编译（worker 响应不带 CSP），webapp 给 `.wasm` 回 application/wasm。消息里的图经带令牌的下载接口取回转 `data:` URL（`useTicketImage`），缩略图一排（最窄 72，长截图居中裁剪）、点开 `Sheet` 看原图。
 - 客服按 D-F-2 统一显示「客服」不显示姓名；正文按后端要求 ≥ 10 字（报错照设计稿「请填写标题」「至少写 10 个字，客服才好判断」）；页头副标题不承诺「10 分钟内首次响应」（后端 SLA 普通 12 小时）；回车发送时输入法组字的回车不算。
 
 帮助中心：
