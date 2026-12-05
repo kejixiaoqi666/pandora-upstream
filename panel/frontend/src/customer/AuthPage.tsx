@@ -95,7 +95,6 @@ export function AuthPage({
   const canReset = site.data?.password_reset === true
   const mailOn = signup.data?.mail_link_login === true || initialTab === 'mail'
   const loginNotice = appearance.data?.slots['customer.login.notice']
-  const siteName = appearance.data?.site_name?.trim() || 'Pandora'
 
   const goView = (next: View) => {
     if (next !== 'login') setDone(null)
@@ -103,14 +102,8 @@ export function AuthPage({
     setView(next)
   }
 
-  const footText =
-    mode === 'closed'
-      ? `${siteName} · 注册已关闭`
-      : mode === 'open'
-        ? `${siteName} · 注册已开放`
-        : mode === 'invite_only'
-          ? `${siteName} · 注册已开放 · 需要邀请码`
-          : siteName
+  // 页脚只说页面上看不出来的事：注册关着、注册要邀请码；开放注册时「注册」页签就在上面，不再说一遍
+  const footText = mode === 'closed' ? '注册已关闭' : mode === 'invite_only' ? '注册需要邀请码' : null
 
   return (
     <div className={css.page}>
@@ -206,7 +199,7 @@ export function AuthPage({
             </Suspense>
           )}
         </div>
-        <div className={css.foot}>{footText}</div>
+        {footText && <div className={css.foot}>{footText}</div>}
       </div>
     </div>
   )

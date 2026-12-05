@@ -5,8 +5,18 @@ globs:
 
 # 用户端视觉套件（src/customer/kit）
 
-用户端 10-16 起按样稿 `panel/frontend/dev/prototype/customer-v5.html`（森林绿，逐页过审）换外观。样稿是目标：写页面时对着样稿的 markup 与 CSS，
-能用套件的一律用套件，页面自己的 `*.module.css` 只写本页独有的布局与间距。页面只从 `src/customer/kit/index.ts` import（`'../../kit'`）。
+用户端 10-16 起按样稿 `panel/frontend/dev/prototype/customer-v5.html`（森林绿）换了外观。12-05 起样稿只当结构参考：它的字号（12.5、13.5、14.5…）与圆角不在令牌刻度上，
+数值一律以令牌为准，规则以下面「用户端规范」为准。能用套件的一律用套件，页面自己的 `*.module.css` 只写本页独有的布局与间距。页面只从 `src/customer/kit/index.ts` import（`'../../kit'`）。
+
+## 用户端规范（12-05，xiaobai 定方向）
+
+- 字号只用 `--fs-*` 八级：h1 24 页标题、h2 20、h3 18 卡片标题、body 16 列表行标题 / 按钮 / 分区标题 / 侧栏、body-sm 14 说明、caption 13 中文最小、micro 12 只放数字英文、display 36 单独一行的大金额。刻度外的值就近归位（13.5、14.5 → 14；15、15.5 → 16；≤ 12.5 的中文 → 13）。例外只有 `BigNumber` 的大数字与 `Sticker` 大号，行尾注「展示尺寸」。
+- 文字灰度三级：`--text` 正文与数字、`--text-2` 说明、`--text-3` 最弱（时间、组头、计数、箭头）。
+- 绿色三种用法：能点的文字、图标、选中态用 `--link`（= `--brand`）；浅绿底（`--brand-soft`）上的字用 `--brand-ink`；按钮与实心角标的底用按钮令牌 / `--brand-deep`。`--brand-mark` 只给 Logo 圆点与渐变亮端。`--ok` / `--warn` / `--danger` 只表示状态，说明文字不用。不写色值（第三方支付品牌色行尾注「固定色」）。
+- 按钮：`hot` 每屏最多一个；默认主按钮每张卡最多一个；次要用 `soft`；弱动作用 `--link` 色文字按钮；`danger` 只给不可撤销。一排最多两种分量。页面不自己画按钮。
+- 分层少用框：只有一组同类行（`Rows`）、每页一张主卡（`Hero`）、整块可点的卡才用白底框；分区之间靠 `--space-32` 空白加 `SectionTitle`（16、加粗、`--text`），分区里按月分组用 `GroupHeader`（13、`--text-3`）；说明文字不加底不加框；卡片里不套卡片；待支付、重要公告这类要处理的事放角落的堆叠提醒卡，页面里不加横条。
+- 同一件事一屏只说一遍；页面看得出来的事不再用文字重复。每个元素过两问：一眼能看懂吗？去掉行不行？
+- 守卫：`tests/tokens.test.ts` 的 "customer/%s uses the type ladder and colour tokens only"（外框、登录页、kit、`screens/common` 与已收拢的页面目录）；页面收拢完把目录加进 `customerStyled`。
 
 ## 什么时候用 kit、什么时候用 ui/
 
@@ -16,7 +26,7 @@ globs:
 - 按钮：页面一律用 kit 的 `Btn`（能渲染成链接，有 hot 色）。`ui/Button` 经角色令牌在用户端里与 `Btn` 同样外观，只在 ui 组件内部出现（`ConfirmModal`、`QueryView` 的重试、`Pager`）或必须用 ui 组件的地方。
 - 弹层：kit 的 `Sheet`（= `ui/Modal` + 右上角圆形 ×）。只要「确认 / 取消」两个按钮的简单确认用 `ui/ConfirmModal`。不自己造弹层，不用 `position: fixed` 的 div 冒充。
 - 分段控件（样稿 `.seg`）：`ui/Segmented`（radiogroup，方向键可用）。`size="md"` = `.seg`，`size="sm"` = `.me-theme`；角色令牌已把它变成样稿的样子。选项里要带计数（样稿订单页 `.seg em`）就把 label 写成 ReactNode。
-- 输入框、下拉、开关、复选：`ui/Input` / `TextArea` / `Select` / `Switch` / `Checkbox`，表单字段 `ui` 的 `Field` 写法照旧。用户端里输入框 50 高、圆角 14、页面底色（角色令牌）。
+- 输入框、下拉、开关、复选：`ui/Input` / `TextArea` / `Select` / `Switch` / `Checkbox`，表单字段 `ui` 的 `Field` 写法照旧。用户端里输入框 50 高、圆角 `--radius-control`（10）、页面底色（角色令牌）。
 - 底部提示：`ui/useToast`（959 以下自动抬到标签栏上方）。加载、出错、空：`ui/QueryView`、`ui/Skeleton`、`ui/Empty`。
 - 状态小标签（样稿 `.st`）：`ui/Tag`（ok / warn / danger / info / neutral / brand / brandSolid）。档位名胶囊（样稿 `.chip`）：kit 的 `Chip`。
 
@@ -31,7 +41,7 @@ globs:
 | `Eyebrow` | `.eyebrow` | 档位名上方的小字（站点名 · 档位） |
 | `Sticker({ as='div', size='lg' })` | `.tag` | 档位名白底贴纸（正文字体 900）。卡片标题要能被读屏当标题时 `as="h2"`；md 是确认页 `.ck-item .tag` 的 20px |
 | `BigNumber({ value, unit, prefix, size='xl' })` | `.num.big` + `.unit`、`.balance .amt`、`.comm .amt` | 大数字一行。xl 72（手机 60）、lg 60、md 46；`prefix` 是「¥」 |
-| `Meta({ size='md' })` | `.meta` | 卡片里的灰字说明，`<b>` 是正文色 600；sm 是 13.5px |
+| `Meta({ size='md' })` | `.meta` | 卡片里的灰字说明，`<b>` 是正文色 600；md 与 sm 12-05 起都是 14（`--fs-body-sm`），两档一样；页面收拢完再删 sm |
 | `Bar({ value, low, label })` | `.bar` `.bar.low` | 进度条，value 0–1；进场从 0 长出、尊重减少动效；给 `label` 才是 progressbar |
 | `LinkChip({ label, code, action })` | `.linkchip` | 链接尾号 + 右侧动作（传 `<button>`，自动是主题色 600 文字） |
 | `Rows` / `Row(props)` | `.rows` `.row` `.ri` `.ico` `.rt small` `.rv` `.rv.num` `.rv.plus` `chev` `.row.static` | 白底列表卡与行。`href` → 链接行、`onClick` → 按钮行、都不给 → 静态行。`icon` + `iconStyle`（square=`.ri` / round=`.ico` / roundMuted=`.ico.out`）或 `lead`（头像等）；`title`、`sub`、`value` + `valueTone`（text / num / plus 入账 / action 主题色文字）、`end`（分段控件、小按钮）、`chevron`（链接与按钮行默认有） |
@@ -83,6 +93,6 @@ key Key01 · desk Computer · phone SmartPhone01 · send Telegram · mail Mail01
 
 ## 角色令牌（ui/ 组件在用户端里的样子）
 
-`styles/roles.css` 的 `:root[data-app='customer']` 与 `design-tokens.ts` 的 `ROLE_TOKENS` 同源：控件 50 / 38 高、圆角 14、按钮 `--button-*`（渐变、描边、投影、悬停提亮、按下位移）、
+`styles/roles.css` 的 `[data-density='comfortable']` 块与 `design-tokens.ts` 的 `DENSITY_ROLE_TOKENS` 同源：控件 50 / 38 高、按钮 `--button-*`（渐变、描边、投影、悬停提亮、按下位移）、
 输入框 `--control-border-color` 与 `--control-bg`、弹窗 `--dialog-*`（圆角 26、标题 18、遮罩模糊、按钮平分）、分段 `--segment-*`、页面底 `--page-bg`。
 后台块的同名键取值让后台外观不变；改这些键要两块、`ROLE_TOKENS` 一起改（`tests/tokens.test.ts`）。

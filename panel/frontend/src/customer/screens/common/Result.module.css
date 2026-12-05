@@ -14,7 +14,7 @@
 
 .title {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--fs-h1);
   font-weight: 600;
   color: var(--text);
 }
@@ -37,7 +37,7 @@
 
 .label {
   margin: 18px 0 8px;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   color: var(--text-2);
 }
@@ -59,7 +59,7 @@
   position: relative;
   display: block;
   padding: 0 0 0 16px;
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.7;
   color: var(--text);
 }
@@ -77,15 +77,15 @@
 
 .text {
   margin: 0;
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.7;
   color: var(--text);
 }
 
 .again {
   margin: 14px 0 0;
-  font-size: 13.5px;
-  color: var(--ok);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 @media (max-width: 959px) {

@@ -4,7 +4,7 @@
   border-radius: var(--radius-lg);
   background: var(--brand-soft);
   color: var(--brand-ink);
-  font-size: 13px;
+  font-size: var(--fs-caption);
 }
 
 .slot > * {
@@ -47,7 +47,7 @@
 
 .usageName {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
 }
 
@@ -59,7 +59,7 @@
 
 .projection,
 .projectionShort {
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
@@ -91,7 +91,7 @@
 
 .usageStats dd {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--fs-h3);
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }

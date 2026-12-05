@@ -20,7 +20,7 @@
 
 .sub {
   margin: 10px 2px 0;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 

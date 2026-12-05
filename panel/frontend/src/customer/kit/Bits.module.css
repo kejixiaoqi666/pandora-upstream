@@ -11,7 +11,7 @@
 
 .chip {
   font-style: normal;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   padding: 2px 8px;
   border-radius: 99px;
@@ -48,17 +48,17 @@
 .sm {
   width: 34px;
   height: 34px;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
 }
 
 .md {
   width: 48px;
   height: 48px;
-  font-size: 19px;
+  font-size: var(--fs-h3);
 }
 
 .lg {
   width: 52px;
   height: 52px;
-  font-size: 20px;
+  font-size: var(--fs-h2);
 }

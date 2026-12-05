@@ -15,18 +15,18 @@
 
 .amount {
   font-family: var(--font-ui);
-  font-size: 44px;
+  font-size: var(--fs-display);
   line-height: 1;
   color: var(--text);
 }
 
 .note {
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .hint {
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
   line-height: 1.5;
 }
@@ -37,7 +37,7 @@
   border-radius: 12px;
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   text-align: left;
 }
 
@@ -45,7 +45,7 @@
   all: unset;
   cursor: pointer;
   font-weight: 600;
-  color: var(--brand);
+  color: var(--link);
 }
 
 .later {
@@ -54,7 +54,7 @@
   align-self: center;
   padding: 8px 12px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -75,7 +75,7 @@
   border-radius: 50%;
   background: var(--ok-soft);
   color: var(--ok);
-  font-size: 22px;
+  font-size: 22px; /* 展示尺寸：刻度外，只在这个组件里 */
 }
 
 .qr {
@@ -90,7 +90,7 @@
 }
 
 .others summary {
-  color: var(--brand);
+  color: var(--link);
   font-weight: 600;
   cursor: pointer;
 }
@@ -117,7 +117,7 @@
 }
 
 .openHere small {
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   font-weight: 400;
   color: var(--text-2);
 }
@@ -148,20 +148,20 @@
 .psWhat {
   flex: 1;
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
 .psWhat small {
   display: block;
   margin-top: 3px;
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   font-weight: 400;
   color: var(--text-2);
 }
 
 .psAmt {
-  font-size: 26px;
+  font-size: var(--fs-h1);
 }
 
 .picker {
@@ -171,7 +171,7 @@
 
 .pickLabel {
   margin: 6px 2px 8px;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
@@ -227,19 +227,19 @@
   align-items: center;
   justify-content: center;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   font-weight: 600;
 }
 
 /* 支付宝 / 微信品牌色，深色模式也不改 */
 .piAli {
-  background: #1677ff;
-  color: #fff;
+  background: #1677ff; /* 固定色：第三方支付的品牌色 */
+  color: #fff; /* 固定色：第三方支付的品牌色 */
 }
 
 .piWx {
-  background: #07c160;
-  color: #fff;
+  background: #07c160; /* 固定色：第三方支付的品牌色 */
+  color: #fff; /* 固定色：第三方支付的品牌色 */
 }
 
 .piOther {
@@ -249,14 +249,14 @@
 
 .pt {
   flex: 1;
-  font-size: 15px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
 .pt small {
   display: block;
   margin-top: 2px;
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
@@ -277,7 +277,7 @@
   padding: 14px 16px;
   border-radius: 14px;
   background: var(--bg);
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   line-height: 1.55;
 }

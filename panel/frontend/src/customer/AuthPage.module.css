@@ -28,13 +28,13 @@
   border-radius: 14px;
   background: color-mix(in srgb, var(--surface) 80%, transparent);
   box-shadow: 0 0 0 1px var(--border);
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.55;
 }
 
 .noticeTag {
   flex: none;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   padding: 1px 8px;
   border-radius: 6px;
   background: var(--warn-soft);
@@ -71,7 +71,7 @@
   margin-top: auto;
   padding-top: 28px;
   text-align: center;
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
@@ -96,9 +96,9 @@
   background: none;
   font: inherit;
   cursor: pointer;
-  color: var(--brand);
+  color: var(--link);
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--fs-caption);
 }
 
 .forgot:hover {
@@ -121,7 +121,7 @@
   border-radius: 12px;
   background: var(--brand-soft);
   color: var(--brand-ink);
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.5;
 }
 
@@ -130,7 +130,7 @@
   align-items: center;
   gap: 12px;
   margin: 22px 0 14px;
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
@@ -150,7 +150,7 @@
 
 .altBtn.altBtn {
   height: 46px;
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
   font-weight: 500;
   justify-content: flex-start;
   padding: 0 16px;
@@ -158,12 +158,12 @@
 }
 
 .altBtn.altBtn svg {
-  color: var(--brand-ink);
+  color: var(--brand);
 }
 
 .altBtn.altBtn small {
   margin-left: auto;
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
   font-weight: 400;
 }
@@ -175,7 +175,7 @@
   margin: 18px 2px 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
 }
 
@@ -192,7 +192,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11.5px;
+  font-size: var(--fs-micro);
   font-weight: 600;
   background: var(--bg);
   color: var(--text-2);
@@ -222,7 +222,7 @@
 }
 
 .labelNote {
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-3);
   margin-left: 4px;
   font-weight: 400;
@@ -238,7 +238,7 @@
   border-radius: 12px;
   background: var(--surface-2);
   box-shadow: 0 0 0 1px var(--border);
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   display: flex;
   justify-content: space-between;
@@ -258,7 +258,7 @@
   background: none;
   font: inherit;
   cursor: pointer;
-  color: var(--brand);
+  color: var(--link);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -271,7 +271,7 @@
 
 .form input.otp {
   font-family: var(--font-ui);
-  font-size: 26px;
+  font-size: var(--fs-h1);
   height: 60px;
   letter-spacing: 0.5em;
   text-align: center;
@@ -280,14 +280,14 @@
 
 .form input.otp::placeholder {
   font-family: var(--font-ui);
-  font-size: 15px;
+  font-size: var(--fs-body);
   letter-spacing: 0;
   color: var(--text-3);
 }
 
 .formError {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--danger);
 }
 
@@ -307,7 +307,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -326,14 +326,14 @@
 }
 
 .h {
-  font-size: 21px;
+  font-size: var(--fs-h2);
   font-weight: 600;
   margin: 0;
   letter-spacing: -0.01em;
 }
 
 .p {
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   line-height: 1.6;
   margin: 8px 0 0;
@@ -358,7 +358,7 @@
   display: flex;
   gap: 10px;
   padding: 0;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   line-height: 1.55;
   color: var(--text-2);
   counter-increment: au;
@@ -372,7 +372,7 @@
   border-radius: 50%;
   background: var(--brand-soft);
   color: var(--brand-ink);
-  font-size: 12px;
+  font-size: var(--fs-micro);
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -422,8 +422,8 @@
   background: none;
   font: inherit;
   cursor: pointer;
-  font-size: 14px;
-  color: var(--brand);
+  font-size: var(--fs-body-sm);
+  color: var(--link);
   font-weight: 600;
 }
 

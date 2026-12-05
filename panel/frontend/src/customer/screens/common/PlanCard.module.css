@@ -92,7 +92,7 @@
 
 .amt {
   display: inline-block;
-  font-size: 40px;
+  font-size: var(--fs-display);
   line-height: 1.05;
   letter-spacing: -0.035em;
 }
@@ -101,7 +101,7 @@
   position: absolute;
   left: 0;
   top: 0;
-  font-size: 40px;
+  font-size: var(--fs-display);
   font-weight: 700;
   line-height: 1.05;
   letter-spacing: -0.035em;

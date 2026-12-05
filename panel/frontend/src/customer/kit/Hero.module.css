@@ -32,7 +32,7 @@
   position: absolute;
   top: 30px;
   right: 30px;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   padding: 5px 12px;
   border-radius: 99px;
   background: var(--surface);
@@ -50,7 +50,7 @@
 /* 档位前缀 eyebrow */
 .eyebrow {
   font-family: var(--font-ui);
-  font-size: 20px;
+  font-size: var(--fs-h2);
   color: var(--text);
   line-height: 1;
 }
@@ -78,13 +78,13 @@
 }
 
 .stickerLg {
-  font-size: 32px;
+  font-size: 32px; /* 展示尺寸：刻度外，只在这个组件里 */
   margin: 10px 0 0 -10px;
   padding: 6px 12px 7px;
 }
 
 .stickerMd {
-  font-size: 20px;
+  font-size: var(--fs-h2);
   margin: 0;
   padding: 4px 10px 5px;
 }
@@ -111,46 +111,47 @@
 
 .bigNumUnit {
   font-family: var(--font-ui);
-  font-size: 22px;
+  font-size: 22px; /* 展示尺寸：刻度外，只在这个组件里 */
   margin-left: 6px;
   color: var(--text);
 }
 
 .sizeXl .bigNumVal {
-  font-size: 72px;
+  font-size: 72px; /* 展示尺寸：刻度外，只在这个组件里 */
 }
 
 .sizeXl .bigNumPrefix {
-  font-size: 36px;
+  font-size: 36px; /* 展示尺寸：刻度外，只在这个组件里 */
 }
 
 .sizeLg .bigNumVal {
-  font-size: 60px;
+  font-size: 60px; /* 展示尺寸：刻度外，只在这个组件里 */
 }
 
 .sizeLg .bigNumPrefix {
-  font-size: 30px;
+  font-size: 30px; /* 展示尺寸：刻度外，只在这个组件里 */
 }
 
 .sizeMd .bigNumVal {
-  font-size: 46px;
+  font-size: 46px; /* 展示尺寸：刻度外，只在这个组件里 */
 }
 
 .sizeMd .bigNumPrefix {
-  font-size: 23px;
+  font-size: 23px; /* 展示尺寸：刻度外，只在这个组件里 */
 }
 
-/* 元信息 */
+/* 元信息：pretty 避免末行只剩一个字（手机上「…在\n线」） */
 .meta {
   color: var(--text-2);
+  text-wrap: pretty;
 }
 
 .metaMd {
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
 }
 
 .metaSm {
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
 }
 
 .meta b {
@@ -205,14 +206,14 @@
   border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border);
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   white-space: nowrap;
 }
 
 .linkChip code {
   font-family: var(--font-ui);
-  font-size: 15px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
@@ -221,7 +222,7 @@
   cursor: pointer;
   font: inherit;
   font-weight: 600;
-  color: var(--brand);
+  color: var(--link);
   margin-left: 4px;
 }
 
@@ -245,11 +246,11 @@
   }
 
   .sizeXl .bigNumVal {
-    font-size: 60px;
+    font-size: 60px; /* 展示尺寸：刻度外，只在这个组件里 */
   }
 
   .sizeXl .bigNumPrefix {
-    font-size: 30px;
+    font-size: 30px; /* 展示尺寸：刻度外，只在这个组件里 */
   }
 
   .linkChip {

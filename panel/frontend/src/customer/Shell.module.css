@@ -68,7 +68,7 @@
   height: 40px;
   padding: 0 12px;
   border-radius: 11px;
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   text-decoration: none;
   transition: background 0.15s, color 0.15s;
@@ -108,7 +108,7 @@
   border-radius: 99px;
   background: var(--brand-deep);
   color: var(--on-brand);
-  font-size: 11.5px;
+  font-size: var(--fs-micro);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -154,7 +154,7 @@
 
 .who b {
   display: block;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -162,12 +162,12 @@
 }
 
 .who > span {
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
 }
 
 .who > span > span {
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text);
 }
 
@@ -200,14 +200,14 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
   font-weight: 600;
 }
 
 .amHead small {
   display: block;
   margin-top: 2px;
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -223,7 +223,7 @@
   border: 0;
   border-radius: 10px;
   background: none;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text);
   text-decoration: none;
   cursor: pointer;
@@ -247,11 +247,6 @@ button.amItem:hover,
   color: var(--text-2);
 }
 
-.amValue {
-  margin-left: auto;
-  font-size: 13.5px;
-}
-
 .amTheme {
   cursor: default;
   padding-right: 4px;
@@ -270,7 +265,7 @@ button.amItem:hover,
   background: none;
   padding: 4px 9px;
   border-radius: 8px;
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
   cursor: pointer;
 }
@@ -342,7 +337,7 @@ button.amItem:hover,
 
 .title {
   margin: 0;
-  font-size: 28px;
+  font-size: var(--fs-h1);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -368,8 +363,8 @@ button.amItem:hover,
   align-items: center;
   gap: 4px;
   margin-bottom: 10px;
-  font-size: 14px;
-  color: var(--brand);
+  font-size: var(--fs-body-sm);
+  color: var(--link);
   font-weight: 600;
 }
 
@@ -398,7 +393,7 @@ button.amItem:hover,
   }
 
   .title {
-    font-size: 24px;
+    font-size: var(--fs-h1);
   }
 
   .mTop {
@@ -438,7 +433,7 @@ button.amItem:hover,
     align-items: center;
     gap: 3px;
     width: 72px;
-    font-size: 11.5px;
+    font-size: var(--fs-caption);
     color: var(--text-3);
     text-decoration: none;
   }
@@ -461,7 +456,7 @@ button.amItem:hover,
   .tabOn,
   .tabOn:hover,
   .tabOn:active {
-    color: var(--brand-ink);
+    color: var(--brand);
     font-weight: 600;
   }
 

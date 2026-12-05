@@ -109,8 +109,6 @@ function AccountMenu({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
-  const close = useCallback(() => setOpen(false), [setOpen])
-
   useEffect(() => {
     if (!open) return
     menuRef.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus()
@@ -178,15 +176,6 @@ function AccountMenu({
             </b>
             <small>{email}</small>
           </div>
-          <a role="menuitem" tabIndex={-1} href={href('/wallet')} className={css.amItem} onClick={close}>
-            <Icon name="wallet" size={17} />
-            钱包
-            {balance && <Num className={css.amValue}>{balance}</Num>}
-          </a>
-          <a role="menuitem" tabIndex={-1} href={href('/account')} className={css.amItem} onClick={close}>
-            <Icon name="shield" size={17} />
-            账号安全
-          </a>
           <div role="group" aria-label="外观" className={cx(css.amItem, css.amTheme)}>
             <Icon name="moon" size={17} />
             外观

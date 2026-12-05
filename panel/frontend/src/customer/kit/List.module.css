@@ -96,7 +96,7 @@ button.row:disabled:active {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--brand-ink);
+  color: var(--brand);
   flex: none;
 }
 
@@ -108,7 +108,7 @@ button.row:disabled:active {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--brand-ink);
+  color: var(--brand);
   flex: none;
 }
 
@@ -140,20 +140,20 @@ button.row:disabled:active {
 .rt {
   flex: 1;
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
 .rt small {
   display: block;
-  font-size: 13px;
+  font-size: var(--fs-caption);
   color: var(--text-2);
   margin-top: 2px;
 }
 
 /* 右侧值 */
 .rv {
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -161,21 +161,21 @@ button.row:disabled:active {
 .rvNum {
   font-family: var(--font-ui);
   color: var(--text);
-  font-size: 15.5px;
+  font-size: var(--fs-body);
   white-space: nowrap;
 }
 
 .rvPlus {
   font-family: var(--font-ui);
   color: var(--brand);
-  font-size: 15.5px;
+  font-size: var(--fs-body);
   white-space: nowrap;
 }
 
 .rvAction {
-  color: var(--brand);
+  color: var(--link);
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
@@ -187,34 +187,33 @@ button.row:disabled:active {
   flex: none;
 }
 
-/* 分区标题 */
+/* 分区标题：区块之间靠上方 32 的空白分开，标题比正文重一级、比组头明显，不再另加框 */
 .hRow {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin: 34px 4px 10px;
+  margin: var(--space-32) 4px var(--space-12);
 }
 
 .sectionTitle {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  margin: 34px 4px 10px;
-  letter-spacing: 0.02em;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+  margin: var(--space-32) 4px var(--space-12);
 }
 
 .hRow .sectionTitle {
   margin: 0;
 }
 
-/* 月份分组头 */
+/* 月份分组头：分区里面的一层，比分区标题轻（灰、小一号） */
 .groupH {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font-size: 13px;
-  color: var(--text-2);
-  margin: 30px 6px 10px;
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+  margin: var(--space-20) 6px var(--space-8);
 }
 
 /* 横条提醒（Note） */
@@ -226,7 +225,7 @@ button.row:disabled:active {
   border-radius: 14px;
   background: color-mix(in srgb, var(--surface) 75%, transparent);
   box-shadow: 0 0 0 1px var(--border);
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   margin-bottom: 10px;
   color: var(--text);
   text-decoration: none;
@@ -262,7 +261,7 @@ button.note {
   border-radius: 14px;
   background: color-mix(in srgb, var(--surface) 75%, transparent);
   box-shadow: 0 0 0 1px var(--border);
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   margin-bottom: 10px;
   color: var(--text);
   cursor: pointer;
@@ -279,7 +278,7 @@ button.note:focus-visible {
 }
 
 .noteTag {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   padding: 2px 8px;
   border-radius: 6px;
   flex: none;
@@ -310,12 +309,12 @@ button.note:focus-visible {
 
 .noteText small {
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-caption);
   margin-left: 6px;
 }
 
 .noteGo {
-  color: var(--brand);
+  color: var(--link);
   font-weight: 600;
   white-space: nowrap;
   flex: none;
@@ -329,7 +328,7 @@ button.note:focus-visible {
   }
 
   .rt small {
-    font-size: 12.5px;
+    font-size: var(--fs-caption);
   }
 
   .noteText small {
