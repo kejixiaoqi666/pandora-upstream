@@ -25,7 +25,8 @@ IP-CIDR6,2607:6bc0::/32
 IP-ASN,399358
 DOMAIN-SUFFIX,withpersona.com
 DOMAIN-SUFFIX,frompersona.com
-DOMAIN,maps.googleapis.com`
+DOMAIN,maps.googleapis.com
+DOMAIN,claude.googleapis.com`
 
 // clashMetaAIRules 来自 blackmatrix7/ios_rule_script：OpenAI、Gemini。
 const clashMetaAIRules = `  - DOMAIN,browser-intake-datadoghq.com,节点选择

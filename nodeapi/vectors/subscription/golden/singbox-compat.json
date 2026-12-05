@@ -1266,7 +1266,8 @@
           "cdn.growthbook.io",
           "browser-intake-us5-datadoghq.com",
           "http-intake.logs.us5.datadoghq.com",
-          "maps.googleapis.com"
+          "maps.googleapis.com",
+          "claude.googleapis.com"
         ],
         "outbound": "Claude"
       },

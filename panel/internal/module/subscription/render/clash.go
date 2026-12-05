@@ -115,7 +115,7 @@ func renderClash(rc renderCtx, kind clashKind) ([]byte, string, int) {
 			phProxies:     proxiesVal,
 			phProxyGroups: clashMetaGroups(realNames, infoNames, exclusiveNames) + groups.yamlGroups(),
 			phDNSPolicy:   clashMetaDNSPolicy(covers, rc.coverNameservers(true)),
-			phRules:       clashMetaRules(groups.textRules(FormatClash)),
+			phRules:       clashMetaRules(groups.textRules(FormatClash), groups.clashMetaTrailingRules()),
 		})
 		return body, "text/yaml; charset=utf-8", len(realProxies)
 	}

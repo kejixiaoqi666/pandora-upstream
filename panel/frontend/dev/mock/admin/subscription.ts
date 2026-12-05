@@ -48,7 +48,7 @@ const CLAUDE_RULES = [
   'DOMAIN,anthropic.auth0.com', 'DOMAIN,anthropic-com.ghost.io', 'DOMAIN,servd-anthropic-website.b-cdn.net', 'DOMAIN,anthropic.com.cdn.cloudflare.net',
   'DOMAIN,cdn.usefathom.com', 'DOMAIN,cdn.growthbook.io', 'DOMAIN-SUFFIX,statsigapi.net', 'DOMAIN,browser-intake-us5-datadoghq.com',
   'DOMAIN,http-intake.logs.us5.datadoghq.com', 'IP-CIDR,192.0.2.0/24', 'IP-CIDR6,2001:db8::/32', 'IP-ASN,399358',
-  'DOMAIN-SUFFIX,withpersona.com', 'DOMAIN-SUFFIX,frompersona.com', 'DOMAIN,maps.googleapis.com',
+  'DOMAIN-SUFFIX,withpersona.com', 'DOMAIN-SUFFIX,frompersona.com', 'DOMAIN,maps.googleapis.com', 'DOMAIN,claude.googleapis.com',
 ]
 const ANTIGRAVITY_RULES = [
   'DOMAIN-KEYWORD,antigravity', 'DOMAIN,cloudcode-pa.googleapis.com', 'DOMAIN,daily-cloudcode-pa.googleapis.com', 'DOMAIN,aicode.googleapis.com',

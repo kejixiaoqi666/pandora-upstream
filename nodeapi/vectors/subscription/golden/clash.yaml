@@ -148,6 +148,7 @@ rules:
   - DOMAIN-SUFFIX,withpersona.com,Claude
   - DOMAIN-SUFFIX,frompersona.com,Claude
   - DOMAIN,maps.googleapis.com,Claude
+  - DOMAIN,claude.googleapis.com,Claude
   - DOMAIN-KEYWORD,antigravity,Antigravity
   - DOMAIN,cloudcode-pa.googleapis.com,Antigravity
   - DOMAIN,daily-cloudcode-pa.googleapis.com,Antigravity
@@ -842,4 +843,5 @@ rules:
   - DOMAIN-SUFFIX,zhimg.com,DIRECT
   - DOMAIN-SUFFIX,zijieapi.com,DIRECT
   - GEOIP,CN,DIRECT
+  - PROCESS-NAME-REGEX,(?i)^claude( helper.*)?$,Claude
   - MATCH,节点选择

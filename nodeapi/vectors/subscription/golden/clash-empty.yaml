@@ -84,6 +84,7 @@ rules:
   - DOMAIN-SUFFIX,withpersona.com,REJECT
   - DOMAIN-SUFFIX,frompersona.com,REJECT
   - DOMAIN,maps.googleapis.com,REJECT
+  - DOMAIN,claude.googleapis.com,REJECT
   - DOMAIN-KEYWORD,antigravity,REJECT
   - DOMAIN,cloudcode-pa.googleapis.com,REJECT
   - DOMAIN,daily-cloudcode-pa.googleapis.com,REJECT
