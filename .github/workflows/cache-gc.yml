@@ -3,7 +3,7 @@ name: Cache GC
 # 每天清一次仓库的 Actions 缓存，让 10 GB 配额里只剩读得到、用得上的那几份。实现在 .github/scripts/cache-gc.sh（契约用例 cache-gc_test.sh）。
 #
 # 谁写缓存：只有 .github/actions/branch-cache/writers 里列的分支，各写它列出的种类（go、npm、playwright）。
-# 现在是 dev 写全套、feat/ui-redesign 只写 npm 与 playwright、main 不写，理由写在 writers 里。
+# 现在是 dev 写全套、main 不写，理由写在 writers 里。
 # Go 的缓存经 go-cache 存，其余经 branch-cache 存，两者用同一个判断脚本 is-writer.sh；golangci-lint-action 按 go-cache 的 write 输出设 skip-save-cache；
 # 别的分支（含 main）、PR 与标签只读。所以正常情况下表外的 ref 下、表里的分支上不归它写的种类都不该有缓存，有的都是以前留下的。本脚本也读同一张表。
 #

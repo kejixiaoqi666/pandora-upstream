@@ -88,7 +88,7 @@ git push origin HEAD:dev                                      # 快进进 dev；
 ```
 
 - **日常单线程改动不开 PR**：本地层的检查过了就 rebase、推 `dev`，不必让 CI 在分支上再跑一遍，`dev` 上这次推送的 CI 就是结论。
-- **要先看 CI 的才开 PR**：改动大、几个线程同时碰同一块代码、或本地跑不了关键检查（要 root、真 nginx、全量 race）时，推工作分支、`gh pr create --base dev --draft --fill`（base 必须写 dev，默认分支是 main），等 PR 头提交的 CI 全绿再按上面 rebase、推 `dev`。各 workflow（release.yml 除外）的 `push` 只在 `dev` 与 `feat/ui-redesign` 上触发（推 `main` 只跑 gitleaks.yml：进 `main` 的提交都在 `dev` 上跑过），推工作分支本身不跑；PR 的 run 测的是分支合进目标分支之后的样子。
+- **要先看 CI 的才开 PR**：改动大、几个线程同时碰同一块代码、或本地跑不了关键检查（要 root、真 nginx、全量 race）时，推工作分支、`gh pr create --base dev --draft --fill`（base 必须写 dev，默认分支是 main），等 PR 头提交的 CI 全绿再按上面 rebase、推 `dev`。各 workflow（release.yml 除外）的 `push` 只在 `dev` 上触发（推 `main` 只跑 gitleaks.yml：进 `main` 的提交都在 `dev` 上跑过），推工作分支本身不跑；PR 的 run 测的是分支合进目标分支之后的样子。
 - 承重墙改动（pre-merge-review 管的那些）合之前审一轮，致命问题修完就合；修完或 rebase 后不用再审。交付说明里写一句审了哪个头、怎么处理的。
 - 迁移号在合入前最后一次 rebase 时定（new-migration skill「取号」），带迁移的 PR 一次只合一个。
 - 推进 `dev` 以后订阅并等 `dev` 上这次推送的 CI，它管几路合到一起才出现的问题。红了按 ci-triage 查，往前加提交修，不回退 `dev` 的历史。
@@ -114,15 +114,15 @@ CI 只以 GitHub Actions 为准。
 | nodeapi.yml | buf lint、格式、生成代码一致、对上一提交不破坏兼容 | 改了 `nodeapi/` |
 | go-vulncheck.yml | govulncheck 扫 panel、pdnd、`tests/subscription-e2e/tools`。**只报告、不挡合并**：结论在 job summary 与 warning 注解里 | 改了 go.mod / go.sum 后看 summary；怎么读见 deps-upgrade |
 | subscription-e2e.yml | 订阅渲染端到端矩阵（`tests/subscription-e2e/scripts/run.sh`）：面板渲染的订阅交给 sing-box 与官方 mihomo，经本地 NativeCore 实连；矩阵有 FAIL 就红 | 改了订阅渲染、协议 schema、节点配置文档、pdnd 的 kernel / internal / go.mod；怎么读矩阵见 subscription-e2e |
-| gitleaks.yml | 三个 job：用 `.gitleaks.toml` 扫全部历史；旧名守卫 `.github/scripts/legacy-names.sh`（用户端的旧名只许出现在脚本的例外清单里）；说明体检 `.github/scripts/docs-check.sh`（AGENTS.md、`.agents/rules`、`.agents/skills` 里写到的路径、`make` 目标、`npm run` 脚本、skill 名要还在，规则文件头的 globs 要匹配到文件；先跑契约用例 `docs-check_test.sh`）。两个守卫本地都是同一条命令；每个 PR 与 `dev`、`main`、`feat/ui-redesign` 的每次推送都跑，没有路径过滤 | 每次都看：gitleaks 红了就是有密钥或部署专属值进了历史，停下处理，不重跑碰运气；旧名守卫红了按输出改成 `customer` /「用户端」；说明体检红了按「文件:行」改说明（挪了、删了、改名了的东西），确实要写仓库里没有的路径（讲已删的东西、上游文件）才加进脚本的 `ALLOW` 并写原因。删、挪、改名文件和 Makefile 目标、npm 脚本后本地先跑一遍 |
-| cache-gc.yml | 每天清一次 Actions 缓存：写缓存的分支上同一前缀只留最新创建的一份，其余 ref（`main`、PR、别的分支、标签）下与不归该分支写的种类全删；用量写进 job summary，超过 8 GB 发 warning。规则与前缀的约定在文件头。只有 `.github/actions/branch-cache/writers` 里的分支写缓存（`dev` 写全套，`feat/ui-redesign` 只写 npm 与 playwright，`main` 不写），PR 与工作分支只读 | 新加缓存要走 branch-cache，键照文件头的格式起名；定时与手动触发只认 `main` 上的文件，进 `main` 之前正式清理在本地跑 `bash .github/scripts/cache-gc.sh run` |
+| gitleaks.yml | 三个 job：用 `.gitleaks.toml` 扫全部历史；旧名守卫 `.github/scripts/legacy-names.sh`（用户端的旧名只许出现在脚本的例外清单里）；说明体检 `.github/scripts/docs-check.sh`（AGENTS.md、`.agents/rules`、`.agents/skills` 里写到的路径、`make` 目标、`npm run` 脚本、skill 名要还在，规则文件头的 globs 要匹配到文件；先跑契约用例 `docs-check_test.sh`）。两个守卫本地都是同一条命令；每个 PR 与 `dev`、`main` 的每次推送都跑，没有路径过滤 | 每次都看：gitleaks 红了就是有密钥或部署专属值进了历史，停下处理，不重跑碰运气；旧名守卫红了按输出改成 `customer` /「用户端」；说明体检红了按「文件:行」改说明（挪了、删了、改名了的东西），确实要写仓库里没有的路径（讲已删的东西、上游文件）才加进脚本的 `ALLOW` 并写原因。删、挪、改名文件和 Makefile 目标、npm 脚本后本地先跑一遍 |
+| cache-gc.yml | 每天清一次 Actions 缓存：写缓存的分支上同一前缀只留最新创建的一份，其余 ref（`main`、PR、别的分支、标签）下与不归该分支写的种类全删；用量写进 job summary，超过 8 GB 发 warning。规则与前缀的约定在文件头。只有 `.github/actions/branch-cache/writers` 里的分支写缓存（`dev` 写全套，`main` 不写），PR 与工作分支只读 | 新加缓存要走 branch-cache，键照文件头的格式起名；定时与手动触发只认 `main` 上的文件，进 `main` 之前正式清理在本地跑 `bash .github/scripts/cache-gc.sh run` |
 | release.yml | 推 `v*` 标签时先过绿灯闸（上一个已发布 Release 到标签提交之间 dev 的 CI 全绿、有覆盖它节点端代码的 ARM64 race），再构建两个架构的包、出来源证明、建 Release；手动触发是演练，只出 artifact | 发版与演练，见 release |
 
 新加不需要数据库和 root 的部署桩测试，补进 panel-deploy.yml 里两处 `tests=(...)` 清单；新加 e2e 脚本，补进 panel-newstack.yml 对应步骤的 `for s in …`。
 
 路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）只触发 gitleaks.yml；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。分支规则集 `protect-main-dev` 只管 `dev`、`main` 禁止强制推送和删除，不设必需检查：只有 gitleaks.yml 每次都跑，其余都按路径过滤，被跳过的必需检查会一直挂着，既卡 PR，也卡往 `main` 的快进推送（现在不走 PR）。以后要设，得先加一个总是运行的汇总 job 当必需检查。
 
-取消旧 run：各 workflow 的 `concurrency` 让同一 PR 的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；`main`、`dev`、`feat/ui-redesign` 按提交分组，每次推送的 run 都跑完、不被下一次推送取消，所以「等 `dev` 上这次推送的结论」总等得到。被取消的 run 不算通过。
+取消旧 run：各 workflow 的 `concurrency` 让同一 PR 的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；`main`、`dev` 按提交分组，每次推送的 run 都跑完、不被下一次推送取消，所以「等 `dev` 上这次推送的结论」总等得到。被取消的 run 不算通过。
 
 ## 提交说明与 PR 描述
 

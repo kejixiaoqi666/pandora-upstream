@@ -3,14 +3,18 @@
 #   - Go：名字互为前缀的（pdnd 与 pdnd-lint、pdnd-race）、两个架构，各算各的；同名下 go.sum 或 Go 版本变了的旧份删掉
 #   - golangci：按工作目录分组，换了周期号（2968 → 2969）的旧份删掉；playwright 换了版本的旧份删掉；npm 换了锁文件哈希的删掉
 #   - 模块缓存 gomod-<OS>-<ARCH>-<模块组合>-<哈希>：组合互为前缀的（panel 与 panel_pdnd）各算各的
-#   - 同一前缀下 version 不同（缓存路径改过）也只留最新一份；同一个键前缀在不同 ref 下互不影响；写缓存的分支（branch-cache/writers，含 feat/ui-redesign）上认不出的键不动
+#   - 同一前缀下 version 不同（缓存路径改过）也只留最新一份；同一个键前缀在不同 ref 下互不影响；写缓存的分支上认不出的键不动
 #   - 不写缓存的 ref 下全删：main、PR ref、别的分支（哪怕名字以写缓存的分支开头）、标签
-#   - 写缓存的分支只留它写的种类：feat/ui-redesign 只写 npm 与 playwright，它下面的 go-*、gomod-*、golangci 删掉
+#   - 写缓存的分支只留它写的种类：用例自带的写缓存表里 feat/frontend 只写 npm 与 playwright，它下面的 go-*、gomod-*、golangci 删掉
 #   - 「最新」看创建时间，不看最近访问时间（actions/cache 按前缀恢复时取的就是最新创建的那份）
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
+
+# 用例自带写缓存表，不跟仓库里的 writers 走：dev 写全套，feat/frontend 只写 npm 与 playwright
+printf 'dev go npm playwright\nfeat/frontend npm playwright\n' > "$T/writers"
+export CACHE_GC_WRITERS_FILE="$T/writers"
 
 H40=3a907b65cd519d2ec0aeed0b40ed7673fc2b4292
 H64=44fb9f613a19906389828a47c285263c583fc772c0bf42c8be0bec59ec1dafad
@@ -43,13 +47,13 @@ cat > "$T/caches.json" <<EOF
   {"id":116,"ref":"refs/heads/dev","key":"gomod-Linux-X64-panel_pdnd-aaaaaaaaaaaaaaaa","version":"m1","sizeInBytes":1,"createdAt":"2026-11-01T00:00:00Z","lastAccessedAt":"2026-11-01T00:00:00Z"},
   {"id":117,"ref":"refs/heads/dev","key":"gomod-Linux-X64-panel_pdnd_tests.subscription-e2e.tools-aaaaaaaaaaaaaaaa","version":"m1","sizeInBytes":1,"createdAt":"2026-11-01T00:00:00Z","lastAccessedAt":"2026-11-01T00:00:00Z"},
   {"id":118,"ref":"refs/heads/dev","key":"gomod-Linux-ARM64-pdnd-aaaaaaaaaaaaaaaa","version":"m1","sizeInBytes":1,"createdAt":"2026-11-01T00:00:00Z","lastAccessedAt":"2026-11-01T00:00:00Z"},
-  {"id":119,"ref":"refs/heads/feat/ui-redesign","key":"playwright-chromium-shell-Linux-1.65.1","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
-  {"id":215,"ref":"refs/heads/feat/ui-redesign","key":"go-Linux-X64-pdnd-go1.26.11-aaaaaaaaaaaaaaaa","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
-  {"id":216,"ref":"refs/heads/feat/ui-redesign","key":"gomod-Linux-X64-pdnd-aaaaaaaaaaaaaaaa","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
-  {"id":217,"ref":"refs/heads/feat/ui-redesign","key":"golangci-lint.cache-Linux-panel-2969-${H40}","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
-  {"id":114,"ref":"refs/heads/feat/ui-redesign","key":"npm-Linux-X64-${H64B}","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
-  {"id":208,"ref":"refs/heads/feat/ui-redesign","key":"npm-Linux-X64-${H64}","version":"v1","sizeInBytes":1,"createdAt":"2026-11-01T00:00:00Z","lastAccessedAt":"2026-11-01T00:00:00Z"},
-  {"id":209,"ref":"refs/heads/feat/ui","key":"npm-Linux-X64-${H64}","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
+  {"id":119,"ref":"refs/heads/feat/frontend","key":"playwright-chromium-shell-Linux-1.65.1","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
+  {"id":215,"ref":"refs/heads/feat/frontend","key":"go-Linux-X64-pdnd-go1.26.11-aaaaaaaaaaaaaaaa","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
+  {"id":216,"ref":"refs/heads/feat/frontend","key":"gomod-Linux-X64-pdnd-aaaaaaaaaaaaaaaa","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
+  {"id":217,"ref":"refs/heads/feat/frontend","key":"golangci-lint.cache-Linux-panel-2969-${H40}","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
+  {"id":114,"ref":"refs/heads/feat/frontend","key":"npm-Linux-X64-${H64B}","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
+  {"id":208,"ref":"refs/heads/feat/frontend","key":"npm-Linux-X64-${H64}","version":"v1","sizeInBytes":1,"createdAt":"2026-11-01T00:00:00Z","lastAccessedAt":"2026-11-01T00:00:00Z"},
+  {"id":209,"ref":"refs/heads/feat/front","key":"npm-Linux-X64-${H64}","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
   {"id":210,"ref":"refs/heads/dev-old","key":"go-Linux-X64-pdnd-go1.26.11-aaaaaaaaaaaaaaaa","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"},
   {"id":211,"ref":"refs/tags/v2026.1","key":"something-else-1","version":"v1","sizeInBytes":1,"createdAt":"2026-12-01T00:00:00Z","lastAccessedAt":"2026-12-01T00:00:00Z"}
 ]

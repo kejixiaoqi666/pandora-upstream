@@ -7,6 +7,4 @@
 # 为什么是这样（12-01 定）：每个分支写满一整套约 5.5 GB，光 dev 加 main 就超过仓库 10 GB 的配额。
 #   - dev 写全套：PR 都指向 dev，读的就是它。
 #   - main 不写：一天最多推几次，发版那次冷编可以接受，发布包本来也该从干净环境出。
-#   - feat/ui-redesign 只写 npm 与 playwright：界面重做的长期集成分支，主要改前端，指向它的 PR 的 Go job 冷一点问题不大。
 dev go npm playwright
-feat/ui-redesign npm playwright

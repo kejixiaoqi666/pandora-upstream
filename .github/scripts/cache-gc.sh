@@ -14,7 +14,8 @@
 #   cache-gc.sh run [--dry-run]      拉仓库当前的缓存列表、出计划、按计划删（--dry-run 只打印），
 #                                    用量写进 $GITHUB_STEP_SUMMARY（本地没有这个变量时打到标准输出）
 set -euo pipefail
-WRITERS_FILE="$(cd "$(dirname "$0")/.." && pwd -P)/actions/branch-cache/writers"
+# CACHE_GC_WRITERS_FILE 只给契约用例换一张表用
+WRITERS_FILE="${CACHE_GC_WRITERS_FILE:-$(cd "$(dirname "$0")/.." && pwd -P)/actions/branch-cache/writers}"
 
 # 写缓存的分支 → JSON 对象 {"refs/heads/dev": ["go", "npm", "playwright"], ...}
 writers() {

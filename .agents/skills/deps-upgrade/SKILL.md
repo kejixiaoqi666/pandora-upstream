@@ -7,7 +7,7 @@ description: pandora 的依赖与工具链升级和漏洞扫描：govulncheck �
 
 本 skill 管「改哪些地方、额外跑哪些测试」；常规本地检查和推送后等哪个结论照 verify skill，CI 红了用 ci-triage 分流。
 
-背景：CI 有只报告、不挡合并的 govulncheck 扫描（`.github/workflows/go-vulncheck.yml`），改 Go 文件或 go.mod、go.sum 的 PR 与 `dev`、`main`、`feat/ui-redesign` 推送会触发，结论在 job summary 与 warning 注解里。dependabot 每周一开 Go 模块与 Actions 的升级 PR，只当提醒（第 8 节）；它不报被调用的漏洞，也有几个依赖它管不了（第 9 节）。CI 只告诉你有没有，不告诉你比升级前多了还是少了，所以升级前后都要本地扫（第 1 节），测试按第 3 节先跑基线、再比对：go 指令从 1.26.5 升到 1.26.9 那次，pdnd 的 `TestNaiveProbesServeFallback` 就因标准库行为变化变红。
+背景：CI 有只报告、不挡合并的 govulncheck 扫描（`.github/workflows/go-vulncheck.yml`），改 Go 文件或 go.mod、go.sum 的 PR 与 `dev`、`main` 推送会触发，结论在 job summary 与 warning 注解里。dependabot 每周一开 Go 模块与 Actions 的升级 PR，只当提醒（第 8 节）；它不报被调用的漏洞，也有几个依赖它管不了（第 9 节）。CI 只告诉你有没有，不告诉你比升级前多了还是少了，所以升级前后都要本地扫（第 1 节），测试按第 3 节先跑基线、再比对：go 指令从 1.26.5 升到 1.26.9 那次，pdnd 的 `TestNaiveProbesServeFallback` 就因标准库行为变化变红。
 
 ## 1. 扫漏洞
 

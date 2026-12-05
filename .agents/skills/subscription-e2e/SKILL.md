@@ -41,7 +41,7 @@ description: pandora 订阅渲染的本地端到端矩阵：把后台表单形�
 
 ### CI
 
-- `.github/workflows/subscription-e2e.yml` 在 PR 与 `dev`、`main`、`feat/ui-redesign` 的推送上、改到订阅渲染 / 协议 schema / 节点配置文档 / pdnd kernel 与 internal / pdnd go.mod / `tests/subscription-e2e/` / 该 workflow 时跑；
+- `.github/workflows/subscription-e2e.yml` 在 PR 与 `dev`、`main` 的推送上、改到订阅渲染 / 协议 schema / 节点配置文档 / pdnd kernel 与 internal / pdnd go.mod / `tests/subscription-e2e/` / 该 workflow 时跑；
 - 它下载钉版本、核对 digest 的官方 mihomo，跑 `run.sh --no-naive --work "$RUNNER_TEMP/sube2e"`，矩阵贴进 job summary，`results/`、渲染输出与每个用例的客户端配置和 mihomo 日志作为 artifact 上传；
 - mihomo 版本升级：与 `pandora-native.yml` 的 External Mihomo 一步成对改版本和下载包 SHA-256。
 - `--no-naive`：链接不了 cronet 时加（CI 的 runner 与 orb 都是）；这时 naive 行的 sing-box 两列和（含 naive 出站的）ALL 行 sing-box 列显示 `-`，明细写明「构建不带 cronet」，不算 FAIL，但也就没有 naive 的覆盖。
