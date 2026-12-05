@@ -10,6 +10,9 @@ cd "$(dirname "$0")/.."
 is_orb || exit 0 # 只给 orb 用：本机睡醒不归这里管
 
 [ -f panel/dev/.env ] || exit 0 # setup 还没跑完（或跳过了），没有数据基座可拉
+# 构建与 lint 缓存在后台补热（自己判断这个 HEAD 热过没有、有没有在跑；nice 19），不占这 10 秒，也不挡 agent 开工。
+# 进度看 ~/.cache/amp/logs/prewarm.log
+setsid nohup bash .agents/lib/prewarm.sh </dev/null >/dev/null 2>&1 &
 sudo systemctl start docker
 dev_compose_args
 (cd panel && timeout 8 sudo docker compose "${DEV_COMPOSE[@]}" up -d --quiet-pull >/dev/null 2>&1) ||

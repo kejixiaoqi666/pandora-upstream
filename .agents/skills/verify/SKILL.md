@@ -18,7 +18,7 @@ orb 里的 Go 就是 `go.mod` 的版本，与 CI 同口径。下表的 panel 命
 | 改了什么 | 本地跑 |
 |---|---|
 | panel 的 Go 代码 | 改到的文件 `gofmt -l`；改到的包 `go vet` 与 `go test`，如 `go test ./internal/module/order/...`；再跑 lint：`go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...`（含 depguard 分层）；删了调用方或新加导出函数，在仓库根跑 `bash .github/scripts/deadcode.sh panel ./cmd/pandora ./tools/...` |
-| 带 `//go:build dev` 的开发工具（`internal/app/dev_*.go`、`auth/*/dev_login.go`） | 再按标签跑一遍：`go vet -tags dev ./internal/app/ ./internal/module/auth/...`、`go test -tags dev -run TestDev ./internal/app/ ./internal/module/auth/...`、golangci 加 `--build-tags=dev`；正式构建不含它们由 `go test -run TestRelease ./internal/app/` 守（按发布参数真编两次：缓存热时 5–10 秒，缓存全冷时 orb 里实测 455 秒；`.agents/setup` 会预热这份缓存，`go test -short` 跳过它） |
+| 带 `//go:build dev` 的开发工具（`internal/app/dev_*.go`、`auth/*/dev_login.go`） | 再按标签跑一遍：`go vet -tags dev ./internal/app/ ./internal/module/auth/...`、`go test -tags dev -run TestDev ./internal/app/ ./internal/module/auth/...`、golangci 加 `--build-tags=dev`；正式构建不含它们由 `go test -run TestRelease ./internal/app/` 守（按发布参数真编两次：缓存热时 5–10 秒，缓存全冷时 orb 里实测 455 秒，orb 不预热这份缓存；`go test -short` 跳过它） |
 | 加、删、改名了 `internal/module/<模块>` 或 `internal/pkg/<包>` | `go run ./tools/depguardgen` 重新生成 `.golangci.yml`（不手改），`go run ./tools/depguardgen -check` 确认不漂移，再跑 lint |
 | 新文件或大改的 .go 文件 | `go test ./tools/refactorcheck/`（单文件 ≤800 行） |
 | 迁移 `panel/db/migrations/` | 见 new-migration skill「自证」；外加读写这些表的模块包 |
@@ -41,7 +41,7 @@ bash .agents/skills/verify/be-check.sh --rdeps            # 连直接 import 改
 - 改到的包 = 相对 `origin/dev` 合并基点的改动加没提交的改动；数据基座要在跑（同 `make test-pg` 的库与口径）。
 - 不做的：下游包的 lint（要的加 `--rdeps`）、`-race`、`-tags dev` 那一遍、全量 lint 与全量连库测试。这些推送前照上表跑一次，CI 兜底。
 - orb 2 核实测（改 order/service 一个文件）：照上表的包级写法（gofmt + vet + `make test-pg` 改到的模块 + 全量 lint）113–120 秒；`be-check.sh` 52–63 秒（大头是 order 的连库用例本身）；加 `-run` 12–46 秒，中位 22 秒。
-- 新 orb 的构建与 lint 缓存由 `.agents/setup` 预热、随项目快照带走；第一次跑仍很慢（lint 几分钟）就是快照里没带上缓存，跑一遍 `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...` 填上。
+- 新 orb 的构建与 lint 缓存（开发构建、测试包与 vet、golangci-lint、前端 tsc 与 eslint）由 `.agents/resume` 在后台预热（`.agents/lib/prewarm.sh`，nice 19，每个 HEAD 一次，2 核实测约 7 分钟），不挡开工；进度看 `~/.cache/amp/logs/prewarm.log`。开工头几分钟就要跑本地检查时，先看那里有没有「结束」：没结束就等它，同时再跑一遍 lint 只会两边抢 CPU。
 
 ### 前端快循环
 
