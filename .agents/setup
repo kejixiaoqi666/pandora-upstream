@@ -226,7 +226,7 @@ prewarm() { # prewarm <名字> <上限秒数> <命令…>：在 panel/ 下限时
   (cd panel && timeout -k 5 "$limit" "$@") >"$tmp/prewarm-$name.log" 2>&1 || rc=$?
   case $rc in
     0) echo "setup: 预热 $name $((SECONDS - s))s" ;;
-    124 | 137) echo "setup: 预热 $name 到 ${limit}s 上限停下（Go 已编的留在缓存里，下次接着编）" ;;
+    124 | 137) echo "setup: 预热 $name 到 ${limit}s 上限停下（Go 已编的包留在缓存里，下次接着编；lint、tsc、eslint 这次没写上缓存）" ;;
     *) echo "setup: 预热 $name 退出码 $rc（不影响 setup）：$(tail -1 "$tmp/prewarm-$name.log")" ;;
   esac
 }
@@ -234,6 +234,15 @@ if [ "$prewarm_secs" -gt 0 ]; then
   prewarm lint "$prewarm_lint_secs" go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./... &
   prewarm tests "$prewarm_secs" nice -n 19 sh -c "go list -test -export -deps ./... >/dev/null && go vet ./..." &
   prewarm release "$prewarm_secs" nice -n 19 sh -c "for t in '' dev; do GOFLAGS= CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -tags \"\$t\" -o /dev/null ./cmd/pandora || exit; done" &
+  # 前端快循环（verify skill「前端快循环」）的 tsc 增量与 eslint 缓存，路径与那里的命令逐字一致。
+  # 两者都是跑完才写缓存（中途停下什么也不留），所以不降优先级、上限单独给（PANDORA_PREWARM_FE_SECS，缺省 150）：
+  # 加 nice 19 时冷缓存的 golangci-lint 占满 2 核，两路 150 秒都没跑完。实测（2 核）：与冷 lint 并行 tsc 93 秒、eslint 117 秒；
+  # Go 已热、只缺前端缓存时 39 / 55 秒（整个 setup 79 秒）；全热时 6 / 3 秒（整个 setup 78 秒，由 release 那路的 75 秒上限决定）
+  if [ -x panel/frontend/node_modules/.bin/tsc ]; then
+    prewarm_fe_secs=${PANDORA_PREWARM_FE_SECS:-150}
+    prewarm fe-tsc "$prewarm_fe_secs" sh -c "cd frontend && npx --no-install tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/app.tsbuildinfo" &
+    prewarm fe-eslint "$prewarm_fe_secs" sh -c "cd frontend && npx --no-install eslint --cache --cache-location node_modules/.cache/eslint/ ." &
+  fi
   wait
 fi
 step "预热构建与 lint 缓存"
