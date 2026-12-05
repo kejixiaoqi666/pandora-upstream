@@ -39,12 +39,13 @@
   font-weight: var(--fw-semibold);
   flex: none;
   background: var(--surface-2);
-  color: var(--brand);
+  color: var(--text);
 }
 
+/* 头像不能点：solid 与普通同样子（最少样式版） */
 .avatarSolid {
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .sm {

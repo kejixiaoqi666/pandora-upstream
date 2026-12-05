@@ -3,7 +3,7 @@
   padding: 10px 14px;
   border-radius: var(--radius-lg);
   background: var(--surface-2);
-  color: var(--brand);
+  color: var(--text);
   font-size: var(--fs-body-sm);
 }
 
@@ -129,7 +129,7 @@
 }
 
 .barToday {
-  background: var(--brand);
+  background: var(--text-2);
 }
 
 .barFuture {

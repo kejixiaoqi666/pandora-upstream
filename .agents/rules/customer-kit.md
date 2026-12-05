@@ -14,16 +14,16 @@ globs:
 
 - **维护顺序：先改文档，再改令牌，最后改页面。** 任何样式变化（加一级字号、换一种颜色用法、加一种按钮）先改规范文档与本节，写清它表达什么；再改 `styles/tokens.css`、`styles/roles.css`、`styles/design-tokens.ts` 与守卫测试的允许清单；页面只引用令牌。守卫的允许清单与本节的令牌表必须一致。
 - 字号只有 3 级 + 1 个大数字：`--fs-h1` 24 页标题、档位名、大数字的「¥」与单位；`--fs-body` 16 正文、列表行、按钮、分区标题、卡片标题（加粗区分）、弹窗标题；`--fs-body-sm` 14 说明、时间、组头、标签、字段名；大数字只有 `56px` 一档（手机不缩），行尾注「展示尺寸」；新写的大数字用 `BigNumber`，钱包、邀请返利页里自写的 56 待换成 `BigNumber`。不用 `--fs-display`、`--fs-h2`、`--fs-h3`、`--fs-caption`、`--fs-micro` 与其他 px 字号（36 → 56 或 24；20、18 → 16 加粗；13、12 → 14）。
-- 字重 2 种：`--fw-regular`、`--fw-semibold`（按钮经 `--button-strong-weight`）。不写数字字重（500 → 常规；700、900 → 加粗）。
+- 字重 2 种：`--fw-regular`、`--fw-semibold`（按钮经 `--button-strong-weight`）。不写数字字重（500 → 常规；700、900 → 加粗）。`<b>` / `<strong>` 经角色令牌 `--strong-weight` 是 600，不是浏览器缺省的 700。选中的页签不靠字重区分：`--text` 加下划线、常规字重（角色令牌 `--tab-on-weight`）。
 - 文字 2 级灰：`--text` 正文与数字、`--text-2` 说明。不用 `--text-3`。
-- 绿色只有一种用法：能点的（`--brand` / `--link`，悬停 `--brand-hover`，实心按钮上的字 `--on-brand`）。不用 `--brand-ink`、`--brand-deep`、`--brand-soft`、`--brand-tint`、`--brand-line`：浅绿底换 `--surface-2`，绿线换 `--border`。`--brand-mark` 只给 `SiteBrand` 的 Logo 圆点。
+- 绿色只有一种用法：能点的，含控件的选中态与焦点圈（`--brand` / `--link`，悬停 `--brand-hover`，实心按钮上的字 `--on-brand`）。不用 `--brand-ink`、`--brand-deep`、`--brand-soft`、`--brand-tint`、`--brand-line`：浅绿底换 `--surface-2`，绿线换 `--border`。`--brand-mark` 只给 `SiteBrand` 的 Logo 圆点。不能点的一律不用绿：数据条（流量条、统计柱、`Bar`）填充 `--text-2`、底 `--surface-3`，不够用了换 `--warn`；图标块与头像（`IconDisc`、`Row` 图标、`Avatar`）用 `--text`，弱化的（已取消）用 `--text-2`；入账金额靠「+」号，用 `--text`。
 - 状态色 2 种：`--warn*`（要你处理）、`--danger*`（失败、不可撤销）。不用 `--ok*`、`--info*`；「已支付」「在用」「推荐」只写文字，`ui/Tag` 的 tone 只用 warn / danger / neutral。
 - 面与线：`--bg`、`--surface`、`--surface-2`、`--surface-3`、`--border`、`--lift`、`--shade`。不写 `gradient`、不写色值（第三方支付品牌色行尾注「固定色」）。
 - 按钮 3 种样子：实心（`primary`；`hot` 外观与实心相同，只留作「每屏最主要的动作」的语义，每屏最多一个）、白底 `soft`、`--link` 色文字按钮；`danger` 是红色实心，只给不可撤销。一排最多两种分量。页面不自己画按钮。
 - 卡片只有白卡一种：主卡（`Hero`）也是白卡，无渐变、无彩色边；档位名（`Sticker`）是加粗标题，不是贴纸。页面底是纯 `--bg`，无点阵底纹。
 - 分层少用框：只有一组同类行（`Rows`）、每页一张主卡（`Hero`）、整块可点的卡才用白底框；分区之间靠 `--space-32` 空白加 `SectionTitle`（16、加粗、`--text`），按月分组用 `GroupHeader`（14、`--text-2`）；说明文字不加底不加框；卡片里不套卡片；待支付、重要公告这类要处理的事放角落的堆叠提醒卡，页面里不加横条。
 - 同一件事一屏只说一遍；页面看得出来的事不再用文字重复。每个元素过两问：一眼能看懂吗？去掉行不行？
-- 还没收的（12-05）：`IconDisc` 的 brand / solid、`Avatar` 的字仍是绿色（不能点却用绿），下一步改成中性色。
+- 还没收的（12-05）：页面里自画的数据条与统计柱（我的套餐用量周图、分销中心柱图）由页面线程换成 `--text-2`。
 - 守卫：`tests/tokens.test.ts` 的 "customer/%s follows the minimal style spec"（外框、登录页、kit、`screens/common` 与已收拢的页面目录，登记在 `customerStyled`）；页面收拢完把目录加进去。
 
 ## 什么时候用 kit、什么时候用 ui/

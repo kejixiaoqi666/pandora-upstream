@@ -165,6 +165,6 @@
 /* 补回：plan（对应 TSX 里补回的结构，默认界面也用） */
 /* 当前套餐：邮箱下面单独一行，品牌深色字 */
 .who .plan {
-  color: var(--brand);
+  color: var(--text);
   font-weight: var(--fw-semibold);
 }

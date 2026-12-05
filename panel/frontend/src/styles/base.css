@@ -16,7 +16,7 @@ html {
 html,
 body {
   margin: 0;
-  /* 用户端是点阵底纹（样稿 v5，登录页也有），后台就是 --bg；见 roles.css 的 --page-bg */
+  /* 页面底色：见 roles.css 的 --page-bg（两种密度都是纯 --bg） */
   background: var(--page-bg);
   color: var(--text);
   font-family: var(--font-ui);
@@ -33,6 +33,12 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+/* 元素选择器、特异性低：组件的类照样能盖过它 */
+b,
+strong {
+  font-weight: var(--strong-weight);
 }
 
 a {

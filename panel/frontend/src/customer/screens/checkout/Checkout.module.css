@@ -104,7 +104,7 @@
 
 .to {
   padding-left: 14px;
-  box-shadow: inset 3px 0 0 var(--brand);
+  box-shadow: inset 3px 0 0 var(--text-2);
 }
 
 .swap > svg {

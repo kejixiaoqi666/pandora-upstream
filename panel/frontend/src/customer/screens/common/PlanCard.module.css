@@ -18,7 +18,7 @@
 /* 正在用的这一款：主题色描边、浅底 */
 .current {
   background: var(--surface);
-  box-shadow: var(--lift), inset 0 0 0 1.5px var(--brand);
+  box-shadow: var(--lift), inset 0 0 0 1.5px var(--text-2);
 }
 
 .nm {
@@ -153,7 +153,7 @@
 
 .factIcon {
   flex: none;
-  color: var(--brand);
+  color: var(--text);
 }
 
 .factsNote {

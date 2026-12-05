@@ -42,7 +42,7 @@
 
 .on {
   color: var(--text);
-  font-weight: var(--fw-medium);
+  font-weight: var(--tab-on-weight);
 }
 
 /* 选中下划线：品牌色，左右缩进 10px，压在容器下边线上 */

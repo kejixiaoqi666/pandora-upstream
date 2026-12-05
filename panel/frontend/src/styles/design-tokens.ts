@@ -264,6 +264,8 @@ export const DENSITY_ROLE_TOKENS: readonly DensityToken[] = [
   d('--segment-h', '36px', '24px', '分段选项高度'),
   d('--segment-option-pad', '18px', '10px', '分段选项水平内边距'),
   d('--segment-on-weight', 'var(--fw-semibold)', 'var(--fw-medium)', '选中项字重'),
+  d('--tab-on-weight', 'var(--fw-regular)', 'var(--fw-medium)', '选中页签字重（用户端靠下划线区分，不加粗）'),
+  d('--strong-weight', 'var(--fw-semibold)', 'bold', '<b> / <strong> 的字重（用户端 600，后台照浏览器缺省）'),
   d('--segment-h-sm', '30px', '28px', '小号分段选项高度'),
   d('--segment-option-pad-sm', '14px', '8px', '小号分段选项水平内边距'),
   d('--switch-w', '32px', '30px', '开关轨道宽（高都是 18）'),

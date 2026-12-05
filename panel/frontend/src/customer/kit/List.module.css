@@ -87,7 +87,7 @@ button.row:disabled:active {
   box-shadow: 0 -1px 0 var(--border);
 }
 
-/* 图标块 */
+/* 图标块：不能点，不用绿（最少样式版） */
 .ri {
   width: 36px;
   height: 36px;
@@ -96,7 +96,7 @@ button.row:disabled:active {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--brand);
+  color: var(--text);
   flex: none;
 }
 
@@ -108,7 +108,7 @@ button.row:disabled:active {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--brand);
+  color: var(--text);
   flex: none;
 }
 
@@ -128,11 +128,11 @@ button.row:disabled:active {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: var(--brand);
+  background: var(--surface-2);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--on-brand);
+  color: var(--text);
   flex: none;
 }
 
@@ -167,7 +167,7 @@ button.row:disabled:active {
 
 .rvPlus {
   font-family: var(--font-ui);
-  color: var(--brand);
+  color: var(--text);
   font-size: var(--fs-body);
   white-space: nowrap;
 }
@@ -296,7 +296,7 @@ button.note:focus-visible {
 
 .noteTagBrand {
   background: var(--surface-2);
-  color: var(--brand);
+  color: var(--text);
 }
 
 .noteText {

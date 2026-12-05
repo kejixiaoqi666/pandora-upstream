@@ -400,7 +400,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--brand);
+  color: var(--text);
 }
 
 .empty b {

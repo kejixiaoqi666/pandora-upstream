@@ -159,8 +159,8 @@
   display: block;
   height: 100%;
   border-radius: 99px;
-  background: var(--brand);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--surface) 35%, transparent);
+  /* 数据条不能点：不用绿（最少样式版） */
+  background: var(--text-2);
   animation: kit-bar-grow 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s both;
   transition: width 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
 }

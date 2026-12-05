@@ -99,6 +99,10 @@
   --segment-h: 36px;
   --segment-option-pad: 18px;
   --segment-on-weight: var(--fw-semibold);
+  /* 选中页签靠下划线与正文色区分，用户端不加粗（最少样式版） */
+  --tab-on-weight: var(--fw-regular);
+  /* <b> / <strong> 的加粗：用户端只有常规与加粗两种字重，加粗就是 600 */
+  --strong-weight: var(--fw-semibold);
   --segment-h-sm: 30px;
   --segment-option-pad-sm: 14px;
   --switch-w: 32px;
@@ -158,6 +162,8 @@
   --segment-h: 24px;
   --segment-option-pad: 10px;
   --segment-on-weight: var(--fw-medium);
+  --tab-on-weight: var(--fw-medium);
+  --strong-weight: bold;
   --segment-h-sm: 28px;
   --segment-option-pad-sm: 8px;
   --switch-w: 30px;

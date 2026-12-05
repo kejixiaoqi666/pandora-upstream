@@ -120,7 +120,7 @@
   padding: 11px 14px;
   border-radius: 12px;
   background: var(--surface-2);
-  color: var(--brand);
+  color: var(--text);
   font-size: var(--fs-body-sm);
   line-height: 1.5;
 }
@@ -371,7 +371,7 @@
   height: 22px;
   border-radius: 50%;
   background: var(--surface-2);
-  color: var(--brand);
+  color: var(--text);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
   display: flex;
@@ -395,7 +395,7 @@
   margin: 6px auto 16px;
   border-radius: 18px;
   background: var(--surface-2);
-  color: var(--brand);
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
