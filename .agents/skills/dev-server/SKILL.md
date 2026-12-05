@@ -61,6 +61,18 @@ curl -s "http://127.0.0.1:$(jq -r .public .amp/dev-ports.json)/__dev/preflight" 
 
 面板自己的端口（`public` / `admin`）上 `/` 只有占位页（开发构建不嵌前端产物，preflight 会报 warn），看页面用两个 vite 端口。给用户看页面发 ensure 打印的 Amp portal 地址，不发 127.0.0.1。
 
+### 调接口：devapi.sh
+
+用种子账号调真面板的 `/v1`，一条命令（读 `.amp/dev-ports.json`、登录、缓存令牌，401 自动重登；写请求自动带 `Idempotency-Key`）：
+
+```bash
+bash .agents/skills/dev-server/devapi.sh customer GET /v1/me
+bash .agents/skills/dev-server/devapi.sh admin GET '/v1/orders?limit=5'
+DEVAPI_EMAIL=reseller@example.test bash .agents/skills/dev-server/devapi.sh customer GET /v1/me
+```
+
+第一行是状态码与 `req_id`，拿去 `grep <req_id> .amp/in/dev.log` 看这次请求的服务端日志；后面是 JSON 正文。令牌缓存在 `.amp/in/devapi-<端>.token`（被 git 忽略，10 分钟内复用）。只连开发库，不要拿它碰别的环境。
+
 ## 种子数据
 
 `pandora-dev dev seed`（`panel/internal/app/dev_seed.go`）在一个事务里经各模块 service 灌：管理员、普通用户、分销商（口令都是 `pandora-dev-pass1`）；一个权限组、一台经真 Enroll 的服务器和一个在役节点；开发·标准、开发·进阶、开发·流量包（一次性）与一个草稿套餐；普通用户的生效、已过期、一次性、待付订单，余额 20 元；分销商审核通过、余额 100 元。钱都经开单、线下收款、调账进账本。灌完跑巡检应全为 0：

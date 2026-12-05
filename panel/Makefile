@@ -9,7 +9,9 @@ DEV_COMPOSE := docker compose -f dev/docker-compose.yml --env-file $(DEV_ENV)
 PANDORA := set -a && . ./$(DEV_ENV) && set +a && $(GO) run ./cmd/pandora
 PSQL := PANDORA_DEPLOY_ENV=$(DEV_ENV) $(DEPLOY)/psql.sh
 # 连库的测试（*_pg_test.go）的维护库：数据基座里单独一个库，testkit 从它为每个测试进程复制出自己的库。
-# 以超级用户连（要建库、删库）；TZ=UTC 与 CI 一致，有用例按本地时区算「一个月后」
+# 以超级用户连（要建库、删库）；TZ=UTC 与 CI 一致，有用例按本地时区算「一个月后」。
+# CGO_ENABLED=1 盖过上面导出的 0：与裸 go test / go vet / golangci-lint 的缺省同口径，共用一套构建缓存
+# （两套口径互不命中，orb 里实测首次多编 100 秒左右），也让本地 go test -race 能接着用这份缓存
 TEST_DB := pandora_test
 PKG ?= ./...
 
@@ -49,7 +51,7 @@ test-pg: ## 在开发数据基座上跑连库的测试（先 make up）：make t
 	  psql -h 127.0.0.1 -U postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '"'"'$(TEST_DB)'"'"'" | grep -q 1 || \
 	  createdb -h 127.0.0.1 -U postgres $(TEST_DB)'
 	@set -a && . ./$(DEV_ENV) && set +a && \
-	  PANDORA_TEST_DATABASE_URL="postgres://postgres:$$POSTGRES_SUPER_PASSWORD@127.0.0.1:$$POSTGRES_PORT/$(TEST_DB)?sslmode=disable" TZ=UTC \
+	  PANDORA_TEST_DATABASE_URL="postgres://postgres:$$POSTGRES_SUPER_PASSWORD@127.0.0.1:$$POSTGRES_PORT/$(TEST_DB)?sslmode=disable" TZ=UTC CGO_ENABLED=1 \
 	  $(GO) test -p 4 -count=1 $(PKG)
 
 .PHONY: migrate

@@ -201,3 +201,34 @@ awk -v blockfile="$tmp/block.md" '
 cat "$tmp/amp.md" >"$amp_md"
 # shellcheck disable=SC2088 # 步骤名里的字面路径，不是要展开的 ~
 step "~/.config/amp/AGENTS.md 的 pandora-dev 段"
+
+# 10. 预热构建与 lint 缓存（~/.cache/go-build、~/.cache/golangci-lint），随项目快照带走，新线程第一次跑本地检查
+#     就是热的（orb 2 核实测：冷时 golangci-lint 全量 225 秒、全量连库测试 576 秒，热时 2 秒、约 140 秒）。
+#     三路并行，各自 timeout 兜底：超时或失败只打一行，不让 setup 失败。lint 优先（另两路 nice 19），上限也单独放宽：
+#     golangci-lint 跑完一整遍才写缓存，中途被停什么也不留，2 核冷跑 190–270 秒，卡在 75 秒就永远填不上；所以缓存全空的
+#     那一次刷新会超过 2 分钟，之后只重分析改过的包。另两路的 Go 缓存按包落盘，超时前编完的都留下，下次刷新接着编。
+#     PANDORA_PREWARM_SECS 改另两路的上限、PANDORA_PREWARM_LINT_SECS 改 lint 的上限，前者为 0 时整步跳过。
+#     实测（2 核）：缓存全空 setup 478 秒（其中本步 270 秒，dev 构建 206 秒本来就有）；之后缓存已热、代码没变 10 秒；
+#     刷新时 order/service 改过（下游一大片要重编）114 秒。
+#     测试包用 go list -test -export 只编不链（go test -run '^$' 每次都要重链 169 个测试二进制，链接不进缓存）。
+#     口径与本地检查一致：缺省 CGO（make test-pg 也用 CGO_ENABLED=1）；发布参数那两次构建是 internal/app 的
+#     TestReleaseBinaryHasNoDevTools 的同款（CGO_ENABLED=0、-trimpath，另一套缓存键，冷时这一条要 7 分多钟）。
+prewarm_secs=${PANDORA_PREWARM_SECS:-75}
+prewarm_lint_secs=${PANDORA_PREWARM_LINT_SECS:-480}
+prewarm() { # prewarm <名字> <上限秒数> <命令…>：在 panel/ 下限时跑，输出进 $tmp/prewarm-<名字>.log
+  local name=$1 limit=$2 s=$SECONDS rc=0
+  shift 2
+  (cd panel && timeout -k 5 "$limit" "$@") >"$tmp/prewarm-$name.log" 2>&1 || rc=$?
+  case $rc in
+    0) echo "setup: 预热 $name $((SECONDS - s))s" ;;
+    124 | 137) echo "setup: 预热 $name 到 ${limit}s 上限停下（Go 已编的留在缓存里，下次接着编）" ;;
+    *) echo "setup: 预热 $name 退出码 $rc（不影响 setup）：$(tail -1 "$tmp/prewarm-$name.log")" ;;
+  esac
+}
+if [ "$prewarm_secs" -gt 0 ]; then
+  prewarm lint "$prewarm_lint_secs" go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./... &
+  prewarm tests "$prewarm_secs" nice -n 19 sh -c "go list -test -export -deps ./... >/dev/null && go vet ./..." &
+  prewarm release "$prewarm_secs" nice -n 19 sh -c "for t in '' dev; do GOFLAGS= CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -tags \"\$t\" -o /dev/null ./cmd/pandora || exit; done" &
+  wait
+fi
+step "预热构建与 lint 缓存"
