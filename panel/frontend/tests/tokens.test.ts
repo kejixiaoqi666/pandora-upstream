@@ -193,7 +193,23 @@ describe('stylesheets stay self-contained', () => {
     'Shell.module.css',
     'AuthPage.module.css',
     'SiteBrand.module.css',
-    ...['kit', 'screens/common', 'screens/plans', 'screens/checkout', 'screens/orders', 'screens/wallet', 'screens/referral', 'screens/me'].flatMap((dir) =>
+    'Notices.module.css',
+    ...[
+      'kit',
+      'screens/common',
+      'screens/subs',
+      'screens/plans',
+      'screens/checkout',
+      'screens/orders',
+      'screens/wallet',
+      'screens/referral',
+      'screens/me',
+      'screens/messages',
+      'screens/account',
+      'screens/reseller',
+      'screens/tickets',
+      'screens/help',
+    ].flatMap((dir) =>
       readdirSync(new URL(`${dir}/`, customerDir))
         .filter((f) => f.endsWith('.css'))
         .map((f) => `${dir}/${f}`),

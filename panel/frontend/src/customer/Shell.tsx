@@ -15,6 +15,7 @@ import { ScreenFrame } from '../shell/ScreenFrame'
 import { useRealtime } from '../shell/realtime'
 import { signOut, useRuntime } from '../shell/runtime'
 import { reportDevice } from './device-probe'
+import { Notices } from './Notices'
 import { PageHeadProvider, type PageHead } from './head'
 import { Avatar, Chip, Icon, Num, cx, type IconName } from './kit'
 import {
@@ -283,6 +284,8 @@ export function Shell() {
   const side = sideOwner(page)
   const tab = tabOwner(page)
   const meTabAlert = unread > 0 || (pending != null && pending > 0)
+  // 角落提醒：订单页本身列着待支付，确认页正在付，这两处不叠一份
+  const showNotices = page !== 'orders' && page !== 'checkout'
 
   // 侧栏选中块：量出当前项相对 nav 的位置，只写 transform；首次放置不带过渡，之后换页从上一项滑过来。
   // 没有当前项（确认页）时藏起来。手机上侧栏整块隐藏，量出来是 0，不影响底部标签栏。
@@ -345,13 +348,16 @@ export function Shell() {
             </div>
           ))}
         </nav>
-        <AccountMenu
-          name={name}
-          email={me.data?.email ?? ''}
-          plan={plan}
-          balance={balanceLabel}
-          path={location.path}
-        />
+        <div className={css.sideFoot}>
+          {desktop && showNotices && <Notices placement="side" />}
+          <AccountMenu
+            name={name}
+            email={me.data?.email ?? ''}
+            plan={plan}
+            balance={balanceLabel}
+            path={location.path}
+          />
+        </div>
       </aside>
 
       <main className={css.main}>
@@ -396,6 +402,7 @@ export function Shell() {
           )
         })}
       </nav>
+      {!desktop && showNotices && <Notices placement="float" />}
     </div>
   )
 }

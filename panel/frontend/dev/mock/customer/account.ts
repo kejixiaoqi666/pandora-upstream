@@ -52,6 +52,23 @@ function stateOf(userId: string): AccountState {
   return state
 }
 
+/** multi：一个账号攒下几十条会话（真站见过 60 多条，多数 UA 认不出），演示登录设备的分组与折叠 */
+function manyDevices(ago: (ms: number) => string): SessionFixture[] {
+  const UAS = [
+    '', // 认不出的（未知设备）占大头
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    '',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+    '',
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+  ]
+  return Array.from({ length: 24 }, (_, i) => {
+    const seen = (6 + i * 15) * 3_600_000
+    const hex = (i + 16).toString(16).padStart(2, '0')
+    return { id: `5e0d${hex}00-1a2b-4c3d-8e4f-0a1b2c3d4e${hex}`, user_agent: UAS[i % UAS.length]!, created_at: ago(seen + 5 * 3_600_000), last_seen_at: ago(seen) }
+  })
+}
+
 function build(): AccountState {
   const ago = (ms: number) => new Date(mockNow() - ms).toISOString()
   const s = scenario()
@@ -72,6 +89,7 @@ function build(): AccountState {
               created_at: ago(3 * DAY_MS),
               last_seen_at: ago(DAY_MS),
             },
+            ...(s === 'multi' ? manyDevices(ago) : []),
           ],
     firstSeen: new Map(),
     telegram: { enabled: s !== 'legacy', bound: s === 'multi', username: s === 'multi' ? 'zhangwei_tg' : null, pending: null },

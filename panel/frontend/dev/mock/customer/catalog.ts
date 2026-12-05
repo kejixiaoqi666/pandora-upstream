@@ -268,6 +268,8 @@ export interface PayMethod {
   provider: string
   method: string
   label: string
+  /** 渠道显示名（Go payment handler 的 provider_name，无 omitempty） */
+  provider_name: string
   httpMethod: 'GET' | 'POST'
   fee_fixed: number
   fee_percent: string
@@ -276,12 +278,12 @@ export interface PayMethod {
 }
 
 export const PAY_METHODS: readonly PayMethod[] = [
-  { provider: 'epay', method: 'alipay', label: '支付宝', httpMethod: 'GET', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
-  { provider: 'epay', method: 'wxpay', label: '微信支付', httpMethod: 'GET', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
+  { provider: 'epay', method: 'alipay', provider_name: '易支付', label: '支付宝', httpMethod: 'GET', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
+  { provider: 'epay', method: 'wxpay', provider_name: '易支付', label: '微信支付', httpMethod: 'GET', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
   // 易支付接 GMPay 这类链上 USDT 网关：「币.链」选择器，叫法照 Go payment handler 的 paymentMethodLabels；发起支付另回 display（checkout.ts）
-  { provider: 'epay', method: 'usdt.tron', label: 'USDT（TRC20）', httpMethod: 'GET', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
-  { provider: 'legacy', method: 'qqpay', label: 'QQ 钱包', httpMethod: 'POST', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
-  { provider: 'btcpay', method: '', label: 'BTCPay', httpMethod: 'GET', fee_fixed: 0, fee_percent: '1.00', min_amount: 2000 },
+  { provider: 'epay', method: 'usdt.tron', provider_name: '易支付', label: 'USDT（TRC20）', httpMethod: 'GET', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
+  { provider: 'legacy', method: 'qqpay', provider_name: '聚合收银台', label: 'QQ 钱包', httpMethod: 'POST', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
+  { provider: 'btcpay', method: '', provider_name: 'BTCPay', label: 'BTCPay', httpMethod: 'GET', fee_fixed: 0, fee_percent: '1.00', min_amount: 2000 },
 ]
 
 /** 站点最低付款额（分）：启用且接单的在线渠道里最小的 min_amount（Go payment repo.MinAcceptingAmount）。报价、建单按它判；发起支付按所选方式自己的 min_amount 判 */

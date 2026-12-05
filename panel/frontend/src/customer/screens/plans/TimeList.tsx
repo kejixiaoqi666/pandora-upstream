@@ -32,7 +32,7 @@ export function TimeList({ plans, h, period }: { plans: readonly Plan[]; h: Hold
             plan={r.v.shown}
             badge={cardBadge(r.v.tag)}
             current={r.v.current}
-            pricing={{ amount: r.cp.price?.unit_amount ?? null, unit: r.cp.unit, alt: r.cp.alt }}
+            pricing={{ amount: r.cp.price?.unit_amount ?? null, unit: r.cp.unit, alt: null }}
             factsNote={r.v.nextUsage}
             action={button(r, `btn-plan-${r.plan.id}`)}
             note={r.v.note}
@@ -51,7 +51,6 @@ export function TimeList({ plans, h, period }: { plans: readonly Plan[]; h: Hold
           current: r.v.current,
           body: (
             <>
-              {r.cp.alt && <p className={css.pkAlt}>{r.cp.alt}</p>}
               <PlanFacts plan={r.v.shown} skip={['traffic', 'devices']} />
               {r.v.nextUsage && <p className={css.pkNote}>{r.v.nextUsage}</p>}
               <div className={css.pkAct}>{button(r, `btn-pick-${r.plan.id}`)}</div>

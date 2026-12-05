@@ -4,12 +4,11 @@ import { href, useHashLocation } from '../../../core/router'
 import { Empty, QueryView } from '../../../ui'
 import { Btn, Icon } from '../../kit'
 import { parseGuideDevice, thisDevice, UPDATE_GUIDE_PARAM } from '../common/app-update'
-import { formatDate } from '../common/traffic'
 import type { CustomerScreenProps } from '../index'
 import { useHelpPage, useHelpPages, type ContentPage } from './api'
 import css from './Help.module.css'
 import { articleBlocks, helpGroups, SEARCH_MAX } from './model'
-import { UpdateGuide, UpdateGuideToc } from './UpdateGuide'
+import { StillStuck, UpdateGuide, UpdateGuideToc } from './UpdateGuide'
 
 const SEARCH_DEBOUNCE_MS = 300
 
@@ -25,8 +24,6 @@ export default function Help({ rest }: CustomerScreenProps) {
   const groups = pages.data ? helpGroups(pages.data) : []
   // 宽屏没指定文章时右列显示目录第一篇；搜索时即第一条命中
   const slug = guide ? null : (routeSlug ?? groups[0]?.items[0]?.slug ?? null)
-  // 目录一篇都没有（搜不到，或后台还没有文章）：目录卡里已经给了「提交工单」，底部那条藏起
-  const noResults = pages.data !== undefined && groups.length === 0
 
   return (
     <div className={css.hp} data-view={routeSlug || guide ? 'article' : 'list'}>
@@ -42,59 +39,40 @@ export default function Help({ rest }: CustomerScreenProps) {
             onChange={(e) => setInput(e.target.value)}
           />
         </label>
-        <UpdateGuideToc current={guide} />
-        <div className={css.toc}>
+        <nav className={css.nav} aria-label="帮助文章">
+          <UpdateGuideToc current={guide} />
           <QueryView
             query={pages}
             rows={4}
             isEmpty={(d) => helpGroups(d).length === 0}
             empty={
-              q ? (
-                <div className={css.empty}>
-                  <b>没有找到相关文章</b>
-                  换个关键词试试，或直接提交工单。
-                  <Btn size="sm" href={href('/tickets/new')}>
-                    提交工单
-                  </Btn>
-                </div>
-              ) : (
-                <div className={css.empty}>
-                  <b>暂时没有更多文章</b>
-                  遇到问题可以直接提交工单，客服会尽快回复。
-                  <Btn size="sm" href={href('/tickets/new')}>
-                    提交工单
-                  </Btn>
-                </div>
-              )
+              <div className={css.empty}>
+                <b>{q ? '没有找到相关文章' : '暂时没有文章'}</b>
+                <Btn size="sm" href={href('/tickets/new')}>
+                  提交工单
+                </Btn>
+              </div>
             }
           >
-            {() => (
-              <nav aria-label="帮助文章">
-                {groups.map((g) => (
-                  <section key={g.category} className={css.group}>
-                    <h3 className={css.groupTitle}>{g.category}</h3>
-                    <ul className={css.items}>
-                      {g.items.map((p) => (
-                        <li key={p.slug}>
-                          <a className={css.item} href={href(`/help/${p.slug}`)} aria-current={p.slug === slug ? 'page' : undefined}>
-                            {p.title}
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ))}
-              </nav>
-            )}
+            {() =>
+              groups.map((g) => (
+                <section key={g.category} className={css.group}>
+                  <h3 className={css.groupTitle}>{g.category}</h3>
+                  <ul className={css.items}>
+                    {g.items.map((p) => (
+                      <li key={p.slug}>
+                        <a className={css.item} href={href(`/help/${p.slug}`)} aria-current={p.slug === slug ? 'page' : undefined}>
+                          <span>{p.title}</span>
+                          <Icon name="chev" size={16} className={css.chev} />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))
+            }
           </QueryView>
-        </div>
-        {!noResults && (
-          <div className={css.ask}>
-            <Icon name="chat" size={18} />
-            没找到答案？直接问客服
-            <a href={href('/tickets/new')}>提交工单 ›</a>
-          </div>
-        )}
+        </nav>
       </div>
       <div className={css.main}>
         {guide ? <UpdateGuide device={guide} /> : slug && <Article slug={slug} />}
@@ -117,7 +95,7 @@ function Article({ slug }: { slug: string }) {
     return (
       <article className={css.ha}>
         {back}
-        <Empty bare title="这篇文章不存在或已下线" description="回到目录看看其他文章，或直接提交工单。" action={<NewTicketButton />} />
+        <Empty bare title="这篇文章不存在或已下线" action={<NewTicketButton />} />
       </article>
     )
   }
@@ -141,12 +119,10 @@ function NewTicketButton() {
 
 function ArticleBody({ page }: { page: ContentPage & { body: string } }) {
   const blocks = articleBlocks(page.body)
-  const meta = [page.category?.trim() || '其他', page.published_at ? `更新于 ${formatDate(page.published_at)}` : ''].filter(Boolean).join(' · ')
 
   // 外层已经是 <article>，这里只画正文；正文为空时退回 summary
   return (
     <>
-      <div className={css.meta}>{meta}</div>
       <h2 className={css.title}>{page.title}</h2>
       {blocks.length === 0 ? (
         page.summary ? (
@@ -165,11 +141,7 @@ function ArticleBody({ page }: { page: ContentPage & { body: string } }) {
           ),
         )
       )}
-      <div className={css.fb}>
-        <Btn tone="soft" size="sm" href={href('/tickets/new')}>
-          仍未解决，提交工单
-        </Btn>
-      </div>
+      <StillStuck />
     </>
   )
 }

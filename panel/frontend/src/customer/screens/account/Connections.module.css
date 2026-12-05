@@ -20,24 +20,24 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--brand-ink);
+  color: var(--text-2);
   flex: none;
 }
 
 .text {
   flex: 1;
-  font-size: 15px;
+  font-size: var(--fs-body);
 }
 
 .text small {
   display: block;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   margin-top: 2px;
 }
 
 .text b {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text);
 }
 
@@ -45,8 +45,9 @@
   all: unset;
   box-sizing: border-box;
   cursor: pointer;
-  font-size: 14px;
-  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--link);
   padding: 8px 6px;
   transition: color 0.15s;
 }
@@ -68,14 +69,14 @@
   margin-top: 16px;
   padding-top: 14px;
   box-shadow: 0 -1px 0 var(--border);
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .group a {
-  font-size: 14px;
-  color: var(--brand);
-  font-weight: 600;
+  font-size: var(--fs-body-sm);
+  color: var(--link);
+  font-weight: var(--fw-semibold);
   text-decoration: none;
 }
 
@@ -106,7 +107,7 @@
   display: flex;
   gap: 10px;
   padding: 0;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   line-height: 1.55;
   color: var(--text-2);
   counter-increment: tg-how;
@@ -119,17 +120,17 @@
   height: 22px;
   margin-top: 0;
   border-radius: 50%;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  font-size: 12px;
-  font-weight: 600;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .how li b {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text);
 }
 
@@ -177,7 +178,7 @@
 }
 
 .qrOver b {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text);
 }
 
@@ -191,7 +192,7 @@
   justify-content: center;
   gap: 9px;
   margin-top: 14px;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -203,8 +204,8 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid var(--brand-soft);
-  border-top-color: var(--brand);
+  border: 2px solid var(--surface-2);
+  border-top-color: var(--text-2);
   animation: spin 0.9s linear infinite;
   flex: none;
 }
@@ -229,7 +230,7 @@
 
 .manual summary {
   cursor: pointer;
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   list-style: none;
   text-align: center;
@@ -250,13 +251,13 @@
 
 .manual p {
   margin: 12px 2px 8px;
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .manual p b {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .manualChip.manualChip {
@@ -275,8 +276,8 @@
   height: 56px;
   margin: 10px auto 14px;
   border-radius: 50%;
-  background: var(--ok-soft);
-  color: var(--ok);
+  background: var(--surface-2);
+  color: var(--text-2);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -284,15 +285,15 @@
 
 .done > b {
   display: block;
-  font-size: 19px;
-  font-weight: 600;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
   color: var(--text);
 }
 
 .done p {
   margin: 8px auto 0;
   max-width: 360px;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
   color: var(--text-2);
 }
@@ -322,22 +323,22 @@
 
 .pf b {
   display: block;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
   color: var(--text);
 }
 
 .pf small {
   display: block;
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   margin-top: 2px;
 }
 
 .hd {
   padding: 12px 20px;
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   background: var(--surface-2);
 }
 
@@ -354,7 +355,7 @@
 
 .note {
   padding: 12px 20px 14px;
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   box-shadow: 0 -1px 0 var(--border);
   background: var(--surface-2);

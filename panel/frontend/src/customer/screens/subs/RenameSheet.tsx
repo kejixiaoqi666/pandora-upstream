@@ -103,9 +103,9 @@ function RenameForm({
         {nameIdeas(all, sub)
           .slice(0, 4)
           .map((v) => (
-            <button key={v} type="button" className={css.idea} onClick={() => setValue(v)}>
+            <Btn key={v} tone="soft" size="sm" onClick={() => setValue(v)}>
               {v}
-            </button>
+            </Btn>
           ))}
       </div>
       <p className={css.faint}>

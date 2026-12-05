@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { notificationSchema } from './api'
-import { groupByDay, messageTab, notificationIcon, noticeTime, notificationTarget } from './model'
+import { groupByDay, matchesFilter, messageTab, noticeFilters, notificationIcon, noticeTime, notificationTarget } from './model'
 
 describe('消息', () => {
   it('通知 schema：sent_at 与 read_at 可为 null', () => {
@@ -30,18 +30,39 @@ describe('通知列表的分组、时间与图标', () => {
   const now = new Date(2026, 9, 16, 15, 0)
   const at = (d: Date) => d.toISOString()
 
-  it('今天 / 更早：sent_at 为 null 归更早，空组不出现', () => {
+  it('今天 / 昨天 / 近 7 天 / 更早：按本地日历日分，sent_at 为 null 归更早，空组不出现', () => {
     const list = [
-      { id: 'a', sent_at: at(new Date(2026, 9, 16, 14, 54)) },
-      { id: 'b', sent_at: null },
-      { id: 'c', sent_at: at(new Date(2026, 9, 15, 23, 0)) },
+      { id: 'a', sent_at: at(new Date(2026, 9, 16, 0, 5)) },
+      { id: 'n', sent_at: null },
+      { id: 'y', sent_at: at(new Date(2026, 9, 15, 23, 59)) },
+      { id: 'w', sent_at: at(new Date(2026, 9, 10, 1, 0)) },
+      { id: 'o', sent_at: at(new Date(2026, 9, 9, 23, 0)) },
     ]
     expect(groupByDay(list, now).map((g) => [g.label, g.items.map((x) => x.id)])).toEqual([
       ['今天', ['a']],
-      ['更早', ['b', 'c']],
+      ['昨天', ['y']],
+      ['近 7 天', ['w']],
+      ['更早', ['n', 'o']],
     ])
     expect(groupByDay(list.slice(0, 1), now).map((g) => g.label)).toEqual(['今天'])
     expect(groupByDay([], now)).toEqual([])
+  })
+
+  it('筛选：全部、未读恒在（只有未读带数），类别按 code 前缀、只列有的', () => {
+    const n = (code: string, read: boolean) => ({ code, read_at: read ? 'x' : null })
+    const list = [n('order.paid', false), n('order.pending_created', true), n('quota.warning', true), n('subscription.expired', false), n('security.new_login', true), n('telegram.bound', true)]
+    expect(noticeFilters(list)).toEqual([
+      { value: 'all', label: '全部' },
+      { value: 'unread', label: '未读', count: 2 },
+      { value: 'order', label: '订单' },
+      { value: 'sub', label: '套餐' },
+      { value: 'security', label: '安全' },
+      { value: 'other', label: '其他' },
+    ])
+    expect(list.filter((x) => matchesFilter(x, 'sub')).map((x) => x.code)).toEqual(['quota.warning', 'subscription.expired'])
+    expect(list.filter((x) => matchesFilter(x, 'unread')).map((x) => x.code)).toEqual(['order.paid', 'subscription.expired'])
+    // 只有一类时不列类别（与「全部」一样）
+    expect(noticeFilters([n('order.paid', true)]).map((f) => f.value)).toEqual(['all', 'unread'])
   })
 
   it('相对时间：分钟、小时、天前，一周以外写月-日，跨年带年', () => {

@@ -216,110 +216,6 @@ button.row:disabled:active {
   margin: var(--space-20) 6px var(--space-8);
 }
 
-/* 横条提醒（Note） */
-.note {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 13px 16px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--surface) 75%, transparent);
-  box-shadow: 0 0 0 1px var(--border);
-  font-size: var(--fs-body-sm);
-  margin-bottom: 10px;
-  color: var(--text);
-  text-decoration: none;
-  cursor: default;
-}
-
-a.note {
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-a.note:hover {
-  background: var(--surface-2);
-  color: var(--text);
-  text-decoration: none;
-}
-
-a.note:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-button.note {
-  all: unset;
-  /* all: unset 把字体也清掉了，先继承回来，下面的 font-size 才生效 */
-  font: inherit;
-  box-sizing: border-box;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 13px 16px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--surface) 75%, transparent);
-  box-shadow: 0 0 0 1px var(--border);
-  font-size: var(--fs-body-sm);
-  margin-bottom: 10px;
-  color: var(--text);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-button.note:hover {
-  background: var(--surface-2);
-}
-
-button.note:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.noteTag {
-  font-size: var(--fs-body-sm);
-  padding: 2px 8px;
-  border-radius: 6px;
-  flex: none;
-}
-
-.noteTagWarn {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-
-.noteTagDanger {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.noteTagBrand {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.noteText {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.noteText small {
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-  margin-left: 6px;
-}
-
-.noteGo {
-  color: var(--link);
-  font-weight: var(--fw-semibold);
-  white-space: nowrap;
-  flex: none;
-}
-
 /* 窄屏覆盖（959px 以下） */
 @media (max-width: 959px) {
   .row,
@@ -329,9 +225,5 @@ button.note:focus-visible {
 
   .rt small {
     font-size: var(--fs-body-sm);
-  }
-
-  .noteText small {
-    display: none;
   }
 }

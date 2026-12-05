@@ -25,7 +25,6 @@ export function StatsPanel() {
   return (
     <section className={css.statsCard} aria-label="经营统计">
       <div className={css.statsHead}>
-        <h2 className={css.statsTitle}>经营统计</h2>
         <Segmented size="sm" label="统计时间段" value={period} onChange={setPeriod} options={PERIODS} />
       </div>
       {stats.isError ? (
@@ -47,13 +46,11 @@ function Figures({ t }: { t: StatsTotals }) {
   return (
     <dl className={css.figures}>
       <div>
-        <dt>开出</dt>
+        <dt title={openedNote(t.renewed)}>开出</dt>
         <dd>
           <Num>{t.opened}</Num> 张
         </dd>
-        <span className={css.figSub}>
-          {openedNote(t.renewed)}
-        </span>
+        {t.renewed > 0 && <span className={css.figSub}>另续 {t.renewed} 份</span>}
       </div>
       <div>
         <dt>销毁</dt>
@@ -62,18 +59,11 @@ function Figures({ t }: { t: StatsTotals }) {
         </dd>
       </div>
       <div>
-        <dt>开通扣款</dt>
-        <dd>
-          <Num>{formatMoney(t.spent)}</Num>
-        </dd>
-        <span className={css.figSub}>开通 + 续费从余额扣的</span>
-      </div>
-      <div>
-        <dt>实际花费</dt>
+        <dt title="开通 + 续费从余额扣的，减去销毁退回的">花费</dt>
         <dd>
           <Num>{formatMoney(t.spent - t.refunded)}</Num>
         </dd>
-        {t.refunded > 0 && <span className={css.figSub}>已扣掉销毁退回 {formatMoney(t.refunded)}</span>}
+        {t.refunded > 0 && <span className={css.figSub}>已减退回 {formatMoney(t.refunded)}</span>}
       </div>
     </dl>
   )
@@ -88,7 +78,7 @@ function Bars({ days }: { days: ResellerStats['days'] }) {
   return (
     <figure className={css.bars}>
       <figcaption className={css.barsCap}>
-        <span>近 30 天每天花费</span>
+        <span>近 30 天每天扣款</span>
         <span>
           合计 <b>{formatMoney(sum)}</b>
         </span>
@@ -138,8 +128,8 @@ export function AccountsBanner({ unlinked, active }: { unlinked: number; active:
 
   return (
     <div className={css.banner} role="status">
-      <p>
-        有 <b>{unlinked}</b> 份订阅还没有客户账号。一键给每份配一个（账号「你的邮箱名-编号」，密码随机，在「详情」里看、改）；订阅仍在你名下，扣款、续费、退款不变。
+      <p title="账号是「你的邮箱名-编号」，密码随机，在「详情」里看、改；订阅仍在你名下">
+        <b>{unlinked}</b> 份订阅还没有客户账号
       </p>
       {active && (
         <Btn size="sm" busy={busy} onClick={() => void run()}>

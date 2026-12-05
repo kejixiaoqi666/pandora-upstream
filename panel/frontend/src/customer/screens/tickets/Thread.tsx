@@ -7,7 +7,7 @@ import { Btn, Icon } from '../../kit'
 import { endsIntent, useIntentKey } from '../common/intent'
 import { useCloseTicket, useReplyTicket, useTicket, useUploadImage, useWithdrawTicket, type TicketDetail } from './api'
 import { MessageImages, MorePanel } from './Images'
-import { authorLabel, canClose, canWithdraw, lostMessage, messageText, messageTime, REPLY_MAX, threadItems, ticketStatus } from './model'
+import { authorLabel, canClose, canWithdraw, clockTime, lostMessage, messageText, messageTime, REPLY_MAX, threadItems, ticketStatus } from './model'
 import css from './Tickets.module.css'
 
 export function TicketView({ id, category, immersive }: { id: string; category: (code: string) => string; immersive: boolean }) {
@@ -16,7 +16,7 @@ export function TicketView({ id, category, immersive }: { id: string; category: 
     // data-immersive：打开了某张工单（不是列表页顺带显示的第一张），外壳在手机上据此藏起底部导航；会话铺满整屏（微信式）
     <article className={css.th} data-immersive={immersive || undefined}>
       <a href={href('/tickets')} className={css.back}>
-        <span aria-hidden="true">‹</span>
+        <Icon name="chev" size={24} className={css.backIcon} />
         <span className={css.backText}>全部工单</span>
       </a>
       <QueryView query={ticket} rows={4} empty={null}>
@@ -37,10 +37,23 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
   const items = threadItems(ticket.messages)
   const msgs = useRef<HTMLOListElement>(null)
   const last = ticket.messages.at(-1)?.id
-  // 打开和来了新消息都落到最后一条（宽屏在会话卡里滚，手机滚整页）
+  const atEnd = useRef(true)
+  // 打开和来了新消息都落到最后一条。只滚对话区自己：scrollIntoView 会连页面一起滚
   useEffect(() => {
-    msgs.current?.lastElementChild?.scrollIntoView({ block: 'nearest' })
+    const el = msgs.current
+    if (el) el.scrollTop = el.scrollHeight
+    atEnd.current = true
   }, [last])
+  // 对话区变矮（键盘弹起、输入框变高、加了待发图）时，原本停在底部的仍停在底部
+  useEffect(() => {
+    const el = msgs.current
+    if (!el) return
+    const ro = new ResizeObserver(() => {
+      if (atEnd.current) el.scrollTop = el.scrollHeight
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   async function doClose() {
     try {
@@ -72,7 +85,6 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
           <div className={css.headMeta}>
             <Tag tone={status.tone}>{status.label}</Tag>
             <span>{category}</span>
-            <span className={css.mono}>#{ticket.ticket_no}</span>
             {ticket.related_order && (
               <a href={href(`/orders/${ticket.related_order.id}`)}>关联订单 {ticket.related_order.order_no} ›</a>
             )}
@@ -96,7 +108,15 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
           {error}
         </p>
       )}
-      <ol ref={msgs} className={css.msgs} aria-label="工单对话">
+      <ol
+        ref={msgs}
+        className={css.msgs}
+        aria-label="工单对话"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+        }}
+      >
         {items.map((it) =>
           it.kind === 'day' ? (
             <li key={it.key} className={css.day} aria-hidden="true">
@@ -104,14 +124,15 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
             </li>
           ) : it.kind === 'system' ? (
             <li key={it.key} className={css.system}>
-              {systemText(it.m.body)} · {messageTime(it.m.created_at)}
+              {systemText(it.m.body)} · {clockTime(it.m.created_at)}
             </li>
           ) : (
             <li key={it.key} className={css.m} data-mine={it.m.author_kind === 'user' || undefined} data-head={it.head || undefined}>
               {it.head ? (
+                // 日期已在分隔线上，这里只写时分；自己的消息靠右，不再写「我」（读屏照念）
                 <span className={css.who}>
-                  {it.m.author_kind === 'agent' && <i aria-hidden="true">客</i>}
-                  {authorLabel(it.m)} · {messageTime(it.m.created_at)}
+                  {it.m.author_kind === 'user' ? <span className={css.srOnly}>{authorLabel(it.m)} · </span> : `${authorLabel(it.m)} · `}
+                  {clockTime(it.m.created_at)}
                   {it.m.edited && !it.m.withdrawn && ' · 已编辑'}
                 </span>
               ) : (
@@ -136,39 +157,18 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
           ),
         )}
       </ol>
-      {ticket.status === 'resolved' && (
-        // 已解决的工单仍可回复（回复会重新打开）
-        <div className={css.thEnd} data-tone={ticket.closed_reason === 'withdrawn' ? 'muted' : 'ok'}>
-          <span className={css.ok} aria-hidden="true">
-            {ticket.closed_reason === 'withdrawn' ? '↩' : '✓'}
-          </span>
-          <span>
-            <b>
-              {ticket.closed_reason === 'withdrawn'
-                ? '你撤回了这张工单'
-                : ticket.closed_reason === 'auto_closed'
-                  ? '这张工单已自动解决'
-                  : '这张工单已解决'}
-            </b>
-            还有问题直接回复即可，或
-            <a className={css.endLink} href={href('/tickets/new')}>
-              提交新工单
-            </a>
-          </span>
-        </div>
-      )}
       {ticket.reply_blocked ? (
         <div className={css.thWait}>
           <i aria-hidden="true" />
-          已收到你的消息，请等客服回复后再继续发送。
+          等客服回复后可继续发送
         </div>
       ) : (
-        <ReplyBox id={ticket.id} onError={setError} />
+        <ReplyBox id={ticket.id} reopen={ticket.status === 'resolved'} onError={setError} />
       )}
       <ConfirmModal
         open={confirm === 'withdraw'}
         title="撤回工单？"
-        body="客服尚未回复，撤回后工单不再处理，不计入处理记录。"
+        body="撤回后客服不再处理。"
         confirmLabel="撤回工单"
         cancelLabel="再想想"
         tone="danger"
@@ -178,7 +178,7 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
       <ConfirmModal
         open={confirm === 'close'}
         title="问题已经解决了？"
-        body="标为已解决后，之后再回复这张工单会重新打开。"
+        body="之后再回复会重新打开。"
         confirmLabel="已解决"
         cancelLabel="再想想"
         onConfirm={doClose}
@@ -188,7 +188,7 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
   )
 }
 
-function ReplyBox({ id, onError }: { id: string; onError: (message: string | null) => void }) {
+function ReplyBox({ id, reopen, onError }: { id: string; reopen: boolean; onError: (message: string | null) => void }) {
   const reply = useReplyTicket(id)
   const upload = useUploadImage(id)
   const images = useImageDrafts(upload.mutateAsync)
@@ -247,8 +247,9 @@ function ReplyBox({ id, onError }: { id: string; onError: (message: string | nul
     >
       <ImageDraftStrip drafts={images} />
       <TextArea
-        aria-label="补充信息"
-        placeholder="补充信息…"
+        aria-label="回复客服"
+        // 已解决的工单仍可回复，占位字说明回复会重新打开，不另写一句
+        placeholder={reopen ? '回复客服即重新打开…' : '回复客服…'}
         rows={1}
         fieldClassName={css.grow}
         className={css.input}

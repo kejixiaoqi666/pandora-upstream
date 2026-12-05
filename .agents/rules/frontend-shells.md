@@ -55,6 +55,7 @@ globs:
   - 侧栏底部账户按钮（头像首字、名字、余额），点开在上方弹出账户菜单（`role="menu"`）：名字 + 当前套餐 chip + 邮箱、外观「浅色 / 深色」（`menuitemradio`）、退出登录（钱包、账号安全侧栏里已有，12-05 从菜单删掉）；点外面、Esc、Tab、换页收起，方向键在项之间移动
   - 手机（≤ 959）：没有侧栏，内容列顶上只有 Logo；底部悬浮标签栏四项 `TAB_PAGES`（套餐 / 选购 / 钱包 / 我的），订单、邀请、消息、工单、帮助、账号安全都从「我的」页进，这些页上「我的」高亮（`tabOwner`）；「我的」上的小红点 = 有未读消息或待支付订单
   - 内容列 720 宽，`WIDE_PAGES` 1040；页标题 h1 在列里（`HIDDEN_TITLE_PAGES` 只给读屏）；标题行右侧插槽 `PageHeadAside`；换页整列重挂载触发 rise 进场
+  - 角落提醒（`Notices.tsx`，12-05 从我的套餐顶部挪出）：待支付单在前、critical 公告在后，叠成一摞小卡片；桌面在侧栏账户按钮上方，手机浮在标签栏上方右下角（页面底部多留 200）；订单页、确认页与沉浸页不显示。「还有 N 条」展开全部；× 收成「N 条提醒」胶囊（sessionStorage，来了新的一条自动摊开）；公告可单条关（localStorage），待支付单不能单条关
   - `#/me` 只在手机有：`resolvePage(path, { desktop })` 在 `matchMedia('(min-width: 960px)')` 为真时把它落回 `#/subs`（窗口拉宽同样跳回）；`#/overview` 已删，按未知页面落回 `#/subs`
 - 首页与登录入口（10-20）：服务端在入口页 `#root` 前给了首页片段（`home.ts` 的 `hasServerHome`，模板在 `panel/internal/pkg/webapp/home.go`）时，确定未登录（`useSession()` 为 signed-out；恢复中、暂时连不上都不露首页）、地址没有页面（`''` / `#` / `#/`）、不是邀请链接或快捷 / 邮件登录 → `#root` 不渲染、露出首页；`#/login`、`#/register`（`entry-links.ts` 的 `LOGIN_PATH`、`REGISTER_PATH`、`authTabFromPath`）进登录页对应页签（`AuthPage` 按页签做 key 重挂）；其余地址未登录照旧是登录页；退出登录（含令牌失效被清）时地址是空地址才 `navigate('/login')`，停在别的页面地址上不动（重新登录后回到原页）。显隐只经 `<html data-home="off">`（`home.ts` 的 `setHomeHidden`，`core/theme-boot.js` 首帧前先按登录标志 / hash / 邀请码打一次），样式在全局的 `home.css`。没有片段（vite dev、首页开关关着）时空地址直接是登录页
 - 外来链接不能用两段式路径（public 网关根下有订阅通配）
@@ -72,7 +73,7 @@ globs:
   - 键的白名单是 `styles/design-tokens.ts` 的 `COLOR_TOKENS`
   - 深色模式的品牌色不存主题、由浅色品牌色现算（`styles/brand-palette.ts`）
 - 外框与页面共用同一个查询键的读接口，schema 必须是全字段，各处经 `select` 取自己要的部分
-  - 涉及 `queries.ts` 的 `SUBSCRIPTIONS_KEY`、`COMMISSION_KEY`、`PENDING_ORDERS_KEY`（`v1/orders?status=pending_payment`，侧栏订单计数与我的套餐页的待支付横条共用）、`['customer','me']`、`['customer','balance']`
+  - 涉及 `queries.ts` 的 `SUBSCRIPTIONS_KEY`、`COMMISSION_KEY`、`PENDING_ORDERS_KEY`（`v1/orders?status=pending_payment`，侧栏订单计数与角落提醒 `Notices.tsx` 共用）、`['customer','me']`、`['customer','balance']`
   - 页面不要另开键，也不要收窄这些 schema
 - 多条订阅时，主订阅取 `pickPrimary`：生效订阅里 `current_period_end` 最晚的那条。账户菜单与「我的」页的套餐 chip、选购页都按它
 - 未读数没有 SSE 推送，按契约 60 秒轮询一次 `limit=1`

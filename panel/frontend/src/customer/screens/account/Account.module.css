@@ -6,33 +6,33 @@
   gap: 14px;
   padding: 20px 22px;
   border-radius: 22px;
-  background: radial-gradient(420px 160px at 0% 0%, var(--brand-soft), transparent 75%), var(--surface);
-  box-shadow: var(--lift), 0 0 0 1px var(--brand-line);
+  background: var(--surface);
+  box-shadow: var(--lift);
 }
 
 .acct b {
   display: block;
-  font-size: 17px;
-  font-weight: 600;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
 }
 
 .acct small {
   display: block;
   margin-top: 3px;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .mono {
   font-family: var(--font-ui);
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text);
 }
 
 /* 弹层通用 */
 .sheetLead {
   margin: 8px 0 16px;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -44,7 +44,7 @@
 
 .formError {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--danger);
 }
 
@@ -77,7 +77,7 @@
   gap: 12px;
   text-align: center;
   padding: 10px;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -98,11 +98,11 @@
   gap: 10px;
   background: color-mix(in srgb, var(--surface) 86%, transparent);
   backdrop-filter: blur(3px);
-  font-size: 15px;
+  font-size: var(--fs-body);
 }
 
 .qrOver b {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text);
 }
 
@@ -110,7 +110,7 @@
   width: 208px;
   margin: 14px auto 0;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -127,7 +127,7 @@
   display: block;
   height: 100%;
   border-radius: 99px;
-  background: var(--brand);
+  background: var(--text-2);
   transition: width 1s linear;
 }
 
@@ -157,7 +157,7 @@
 }
 
 .qlLink code {
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -169,15 +169,15 @@
 
 .qlWarn {
   margin: 10px 2px 0;
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 /* 两步验证弹层 */
 .tfSteps {
   margin: 0 0 16px;
   padding-left: 20px;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   line-height: 1.7;
   color: var(--text-2);
 }
@@ -196,7 +196,7 @@
   height: 148px;
   padding: 8px;
   border-radius: 16px;
-  background: #fff;
+  background: #fff; /* 固定色：二维码要白底，深色模式下验证器才扫得出 */
   box-shadow: 0 0 0 1px var(--border);
   image-rendering: pixelated;
 }
@@ -210,13 +210,13 @@
 }
 
 .tfManual small {
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .tfManual code {
   font-family: var(--font-mono);
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.5;
   overflow-wrap: anywhere;
   color: var(--text);
@@ -233,7 +233,7 @@
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--border);
   font-family: var(--font-mono);
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
@@ -260,26 +260,143 @@
   color: var(--danger);
 }
 
-.here {
-  margin-left: 8px;
+/* 分区标题右侧「下线其他设备」：文字按钮 */
+.kickAll {
+  all: unset;
+  cursor: pointer;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--link);
+  padding: 4px 2px;
 }
 
-.cap {
-  margin: 10px 6px 0;
-  font-size: 12.5px;
-  color: var(--text-3);
+.kickAll:hover {
+  color: var(--danger);
 }
 
+.kickAll[disabled] {
+  color: var(--text-2);
+  cursor: default;
+}
+
+.kickAll:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* 设备列表：每台（或每组同名）一项，项之间一条分隔线 */
+.devItem + .devItem {
+  border-top: 1px solid var(--border);
+}
+
+/* 同名多条：<details> 折叠，summary 的样子照 kit 的行 */
+.devGroup summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 20px;
+  min-height: 62px;
+  cursor: pointer;
+  list-style: none;
+  transition: background 0.15s;
+}
+
+.devGroup summary::-webkit-details-marker {
+  display: none;
+}
+
+.devGroup summary:hover {
+  background: var(--surface-2);
+}
+
+.devGroup summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.devBox {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--link);
+  flex: none;
+}
+
+.devText {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+
+.devText small {
+  display: block;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+  margin-top: 2px;
+}
+
+.devChev {
+  color: var(--text-2);
+  flex: none;
+  transform: rotate(90deg);
+  transition: transform 0.2s;
+}
+
+.devGroup[open] .devChev {
+  transform: rotate(-90deg);
+}
+
+/* 展开后的每次登录：浅底、文字与上面的设备名对齐（20 内边距 + 36 图标 + 14 间距） */
+.devKids {
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+}
+
+.devKids > button {
+  padding-left: 70px;
+  min-height: 56px;
+}
+
+.devKids > button:hover {
+  background: var(--surface-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .devChev {
+    transition: none;
+  }
+}
+
+/* 窄屏与 kit 的行同一内边距（16），图标与文字才对齐 */
+@media (max-width: 959px) {
+  .devGroup summary {
+    padding: 0 16px;
+  }
+
+  .devKids > button {
+    padding-left: 66px;
+  }
+}
+
+/* 两步验证弹层里的文字按钮（复制密钥、复制全部、改用恢复码） */
 .capLink {
   all: unset;
   cursor: pointer;
-  color: var(--brand-ink);
-  font-weight: 600;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--link);
 }
 
 .capLink:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+  border-radius: 6px;
 }
 
 /* 设备下线确认弹层 */
@@ -288,23 +405,18 @@
   align-items: center;
   gap: 14px;
   margin: 14px 0 0;
-  padding: 14px 16px;
-  border-radius: 16px;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--border);
 }
 
 .devIcon {
   width: 40px;
   height: 40px;
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--bg);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--brand-ink);
+  color: var(--text-2);
   flex: none;
-  box-shadow: 0 0 0 1px var(--border);
 }
 
 .devMeta {
@@ -314,50 +426,30 @@
 
 .devMeta b {
   display: block;
-  font-size: 15.5px;
-  font-weight: 600;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
 }
 
 .devMeta small {
   display: block;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   margin-top: 2px;
 }
 
-.devFx {
-  list-style: none;
+/* 下线不影响什么：一行，前面一个勾（说明文字不用状态色） */
+.devKeep {
   margin: 16px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.devFx li {
-  display: flex;
-  gap: 10px;
-  padding: 0;
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
   line-height: 1.55;
   color: var(--text-2);
 }
 
-.devFx li::before {
-  content: '–';
-  flex: none;
-  width: 18px;
-  height: auto;
-  margin: 0;
-  background: none;
-  color: var(--danger);
-  font-weight: 600;
-  text-align: center;
-}
-
-.devFx li.keep::before {
+.devKeep::before {
   content: '✓';
-  color: var(--ok);
+  margin-right: 8px;
+  color: var(--text-2);
+  font-weight: var(--fw-semibold);
 }
 
 /* 退出登录按钮 */
@@ -372,8 +464,7 @@
   }
 }
 
-/* 补回：moreDevices（对应 TSX 里补回的结构，默认界面也用） */
-/* 设备列表「展开其余 N 台设备 / 收起」：整行文字按钮，点击区 44 高 */
+/* 一组同名设备里「再看 N 条 / 收起」：整行文字按钮，点击区 44 高 */
 .moreDevices {
   display: block;
   width: 100%;
@@ -381,10 +472,10 @@
   margin-top: 6px;
   border: 0;
   background: transparent;
-  color: var(--brand-ink);
+  color: var(--link);
   font: inherit;
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
   cursor: pointer;
 }
 

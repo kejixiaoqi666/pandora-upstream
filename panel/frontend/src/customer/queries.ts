@@ -227,7 +227,7 @@ export function useCommissionAvailable() {
 }
 
 // ---------------------------------------------------------------------------
-// GET v1/orders?status=pending_payment：侧栏「订单」计数、我的套餐页的待支付横条与订单页的待支付卡共用。
+// GET v1/orders?status=pending_payment：侧栏「订单」计数、角落提醒（Notices.tsx）与订单页的待支付卡共用。
 // 外框与页面共用的键，schema 全字段，只在这里定义一份；screens/common/orders.ts 转出给页面用，
 // 它的 useOpenOrders 与下面 usePendingOrderCount 同键、同请求（不带 limit），只是 select 不同。
 // ---------------------------------------------------------------------------

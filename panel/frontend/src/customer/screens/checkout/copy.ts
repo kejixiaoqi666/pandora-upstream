@@ -117,16 +117,12 @@ function validityRow(row: QuoteRow, now: Date): { k: string; v: string } {
   return { k: '有效期', v: `今天起 ${row.validity_days} 天，到 ${end}` }
 }
 
-/** 「买多久」每档下面的小字：续费、新买写到哪天；换套餐写算式（¥42 − ¥24 / = 付 ¥18） */
+/** 「买多久」每档下面的小字：只有换套餐写算式（¥42 − ¥24 / = 付 ¥18），别的不写 */
 export function tierNote(target: Target, row: QuoteRow): [string, string?] {
   if (target.kind === 'change' && row.credit > 0) {
     return [`${moneyShort(row.subtotal)} − ${moneyShort(row.credit)}`, row.total > 0 ? `= 付 ${moneyShort(row.total)}` : `= 退 ${moneyShort(row.refund)}`]
   }
-  if (target.kind === 'boost') return ['只在本期有效']
-  if (row.period_end) {
-    const end = showEnd(row.period_end, new Date())
-    return [end === '永久' ? '永久' : `到 ${end}`]
-  }
+  // 到期日、「只在本期有效」账单与上面已经写了，每档不再重复（12-05 减字）
   return ['']
 }
 

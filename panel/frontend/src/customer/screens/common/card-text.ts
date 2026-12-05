@@ -190,9 +190,10 @@ export function copyTabText(sub: Subscription, now: Date = new Date()): string {
   if (isExpiredNow(sub, now)) return '已到期'
   const { left } = leftOf(sub)
   const traffic = left === null ? '不限流量' : gb(left)
-  if (sub.permanent) return `${traffic} · 永久`
+  // 「剩」一个字说清两样都是剩下的（12-05：一眼看懂）
+  if (sub.permanent) return `剩 ${traffic} · 永久`
   const d = daysLeft(sub.current_period_end, now)
-  return d === null ? `${traffic} · 长期` : `${traffic} · ${d} 天`
+  return d === null ? `剩 ${traffic} · 长期` : `剩 ${traffic} · ${d} 天`
 }
 
 // ---------------------------------------------------------------------------

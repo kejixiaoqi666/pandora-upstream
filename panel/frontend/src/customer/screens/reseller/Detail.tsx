@@ -100,7 +100,7 @@ function Body({ item, d, active }: { item: ResellerItem; d: ResellerDetail; acti
             <dd className={d.sources_7d > 5 ? css.bad : undefined}>{d.sources_7d} 个</dd>
           </div>
         </dl>
-        {d.sources_7d > 5 && <Meta size="sm">近 7 天从 {d.sources_7d} 个不同的网络更新过订阅，可能被分享了；可以「重置链接」让旧链接失效。</Meta>}
+        {d.sources_7d > 5 && <Meta size="sm">来源偏多，可能被分享了，可以「重置链接」</Meta>}
       </section>
 
       <Account item={item} account={d.account} active={active} />
@@ -108,7 +108,7 @@ function Body({ item, d, active }: { item: ResellerItem; d: ResellerDetail; acti
       <section className={css.block} aria-label="最近拉取">
         <h3 className={css.blockTitle}>最近更新订阅（最多 30 次）</h3>
         {d.fetches.length === 0 ? (
-          <Meta size="sm">还没有更新记录。</Meta>
+          <Meta size="sm">暂无</Meta>
         ) : (
           <ul className={css.rows}>
             {d.fetches.map((f, i) => (
@@ -138,7 +138,7 @@ function Account({ item, account, active }: { item: ResellerItem; account: Resel
     return (
       <section className={css.block} aria-label="客户账号">
         <h3 className={css.blockTitle}>客户账号</h3>
-        <Meta size="sm">这份还没有客户账号，回列表上方点「生成账号」。</Meta>
+        <Meta size="sm">还没有客户账号，可在列表上方「生成账号」</Meta>
       </section>
     )
   }
@@ -181,7 +181,7 @@ function Account({ item, account, active }: { item: ResellerItem; account: Resel
             </button>
           </>
         ) : (
-          <span className={css.kvVal}>客户已自己改过密码，你这里看不到；需要的话在下面重设</span>
+          <span className={css.kvVal}>客户已改密，看不到</span>
         )}
       </div>
       <div className={css.kv}>
@@ -201,12 +201,12 @@ function Account({ item, account, active }: { item: ResellerItem; account: Resel
               随机生成
             </Btn>
           </div>
-          <Meta size="sm">改密码会让这个账号在所有设备上退出登录；订阅链接不受影响。</Meta>
+          <Meta size="sm">改密码后它在所有设备上退出登录，链接不受影响</Meta>
         </>
       )}
       <h3 className={css.blockTitle}>登录设备（{account.sessions.length}）</h3>
       {account.sessions.length === 0 ? (
-        <Meta size="sm">现在没有登录中的设备。</Meta>
+        <Meta size="sm">暂无</Meta>
       ) : (
         <ul className={css.rows}>
           {account.sessions.map((s, i) => (

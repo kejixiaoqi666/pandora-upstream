@@ -25,7 +25,7 @@
 
 /* 眉标：小字（展示稿 .eyebrow），右上角是胶囊 */
 .eyebrow {
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   line-height: 1.4;
   color: var(--text-2);
   letter-spacing: 0.02em;
@@ -35,8 +35,8 @@
 /* 档位名：普通粗体标题，不用贴纸 */
 .title {
   margin: 10px 0 0;
-  font-size: 22px;
-  font-weight: 700;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
   letter-spacing: -0.02em;
   line-height: 1.25;
   color: var(--text);
@@ -62,7 +62,7 @@
 
 .note {
   margin: 14px 0 0;
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   line-height: 1.5;
 }
@@ -81,20 +81,20 @@
 .tipText {
   flex: 1;
   min-width: 0;
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
 }
 
 .tipText b {
   display: block;
-  font-size: 14.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text);
   margin-bottom: 1px;
 }
 
 .tipGo {
   color: var(--warn);
-  font-weight: 600;
-  font-size: 14px;
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
   text-decoration: none;
 }
@@ -112,7 +112,7 @@
   border-radius: 14px;
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 13.5px;
+  font-size: var(--fs-body-sm);
 }
 
 .leak span {
@@ -129,7 +129,7 @@
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border);
   color: var(--text-2);
-  font-size: 14px;
+  font-size: var(--fs-body-sm);
 }
 
 .nudge span {
@@ -153,12 +153,12 @@
 }
 
 .twoLine small {
-  font-size: 12px;
-  font-weight: 400;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   color: var(--text-2);
 }
 
-/* 「链接」行行尾的小按钮（展示稿 .row .cpy） */
+/* 「链接」行行尾的「复制链接」：弱动作，按规范是绿色文字按钮，不加底（12-05） */
 .copyBtn {
   all: unset;
   box-sizing: border-box;
@@ -170,10 +170,9 @@
   padding: 0 12px;
   border-radius: 8px;
   cursor: pointer;
-  background: var(--brand-soft);
-  color: var(--brand);
-  font-weight: 600;
-  font-size: 12px;
+  color: var(--link);
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
   transition: transform var(--motion-dur-press) var(--motion-ease-standard);
 }
@@ -189,7 +188,7 @@
 
 .tail {
   font-family: var(--font-ui);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text-2);
 }
 
@@ -201,13 +200,13 @@
 
 .gone {
   margin-top: 30px;
-  font-size: 30px;
-  font-weight: 600;
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-semibold);
   letter-spacing: -0.01em;
 }
 
 .aside {
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   margin: 12px 6px 0;
 }
@@ -224,9 +223,5 @@
 
   .tipText {
     flex-basis: 100%;
-  }
-
-  .gone {
-    font-size: 26px;
   }
 }

@@ -1,11 +1,11 @@
 // ---------------------------------------------------------------------------
 // 当前场景：单独成模块，目录（catalog.ts）与夹具（fixtures.ts）都要按它取数，放在任一边都会成环。
-//   default / empty / multi / legacy / error / slow：见 fixtures.ts 的说明
+//   default / empty / multi / crowded / legacy / error / slow：见 fixtures.ts 的说明
 //   proto-*：购买流程原型的场景，数据照原型 SCENARIOS，
 //            套餐换成原型的三档目录，首次点击测试用
 // ---------------------------------------------------------------------------
 export const PROTO_SCENARIOS = ['proto-s1', 'proto-s2', 'proto-s3', 'proto-s4', 'proto-s5a', 'proto-s5b', 'proto-s6', 'proto-s7', 'proto-s7b', 'proto-s7c', 'proto-s8', 'proto-s7d', 'proto-s9'] as const
-export const SCENARIOS = ['default', 'empty', 'multi', 'legacy', 'error', 'slow', ...PROTO_SCENARIOS] as const
+export const SCENARIOS = ['default', 'empty', 'multi', 'crowded', 'legacy', 'error', 'slow', ...PROTO_SCENARIOS] as const
 export type Scenario = (typeof SCENARIOS)[number]
 export type ProtoScenario = (typeof PROTO_SCENARIOS)[number]
 

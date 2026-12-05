@@ -19,6 +19,7 @@ export const MOCK_SITE = 'Pandora'
 //   default  一条生效订阅、一张待支付单、公告（含 critical）
 //   empty    无订阅、无订单、无公告
 //   multi    两条生效订阅（第二条旧价续费不可用）+ 流量版一次性
+//   crowded  同 multi 再多两份（共五份），独立节点十来个、多数已到期：看「东西多了」时我的套餐的排版
 //   legacy   同 default，但 Go 带 omitempty 的可缺席字段全部缺席（订单周期、支付方式、优惠码、有效期至），Telegram 站点未启用
 //   error    页面读接口一律 500
 //   slow     页面读接口延迟 2.5 秒（看骨架）
@@ -286,7 +287,7 @@ function build(s: Scenario): CustomerState {
   if (isProto(s)) return buildProto(s)
   if (s === 'empty') return { subs: [], balance: 2650, ledger: [], orders: [], announcements: [], redemptions: [], usedCodes: new Set() }
   const now = mockNow()
-  const [std, pro, , traffic] = [PLANS[0]!, PLANS[1]!, PLANS[2]!, PLANS[3]!]
+  const [std, pro, family, traffic] = [PLANS[0]!, PLANS[1]!, PLANS[2]!, PLANS[3]!]
   const subs = [
     makeSub({
       planId: pro.id,
@@ -302,7 +303,7 @@ function build(s: Scenario): CustomerState {
       resetsUsed: 0,
     }),
   ]
-  if (s === 'multi') {
+  if (s === 'multi' || s === 'crowded') {
     const second = makeSub({
       planId: std.id,
       priceId: ARCHIVED_PRICE_ID,
@@ -329,6 +330,12 @@ function build(s: Scenario): CustomerState {
         sources: 1,
         label: '备用',
       }),
+    )
+  }
+  if (s === 'crowded') {
+    subs.push(
+      makeSub({ planId: family.id, priceId: family.prices[0]!.id, status: 'active', usedGiB: 40, elapsedDays: 8, resetInDays: 22, expiresInDays: 152, online: 2, sources: 2, label: '妈妈的 iPad' }),
+      makeSub({ planId: std.id, priceId: std.prices[0]!.id, status: 'active', usedGiB: 120, elapsedDays: 15, resetInDays: 15, expiresInDays: 701, online: 1, sources: 1, label: '工作电脑' }),
     )
   }
   // 待付的续费单：续第一份（专业版）一个月

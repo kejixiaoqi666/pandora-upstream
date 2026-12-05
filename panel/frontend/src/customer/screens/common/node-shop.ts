@@ -151,10 +151,10 @@ export function grantTrafficView(g: Pick<MyNodeGrant, 'traffic' | 'state'>, time
   }
 }
 
-/** 状态标签与原因 */
-export function grantStatus(g: MyNodeGrant, timeZone?: string): { label: string; tone: 'ok' | 'warn' | 'neutral'; note: string | null } {
+/** 状态标签与原因；「在用」只写字、不用状态色（最少样式版只有 warn / danger 两种状态色） */
+export function grantStatus(g: MyNodeGrant, timeZone?: string): { label: string; tone: 'warn' | 'neutral'; note: string | null } {
   if (g.state === 'ended') return { label: '已到期', tone: 'neutral', note: null }
-  if (g.state === 'active') return { label: '在用', tone: 'ok', note: null }
+  if (g.state === 'active') return { label: '在用', tone: 'neutral', note: null }
   if (g.traffic && g.traffic.used_bytes >= g.traffic.limit_bytes) {
     return { label: '已暂停', tone: 'warn', note: `这一期的流量用完了，${formatDate(g.traffic.reset_at, timeZone)} 清零后接着用，订阅不受影响` }
   }

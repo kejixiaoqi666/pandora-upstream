@@ -3,7 +3,7 @@ import { href } from '../../../core/router'
 import { makeNaming } from '../common/purchase'
 import { BASIC, GIB, ONCE, PRO, STD, sub } from '../common/testing'
 import { listable } from '../common/catalog'
-import { cardPrice, defaultPeriod, periodChoices, planCardView, renewOrder } from './labels'
+import { cardPrice, defaultPeriod, nodeSections, periodChoices, planCardView, renewOrder, withPeriod } from './labels'
 
 const NOW = new Date('2026-10-07T12:00:00Z')
 const one = sub({ current_period_end: '2026-10-19T12:00:00Z', renew_until: '2026-11-19T12:00:00Z' })
@@ -129,21 +129,19 @@ describe('付款时长分段', () => {
     expect(defaultPeriod([])).toBeNull()
   })
 
-  it('选中年付：大价格换年付、单位 / 年，小字列其余几档、不重复年付', () => {
-    expect(cardPrice(STD, '12m')).toEqual({ price: STD.prices[2], unit: '/ 年', alt: '月付 ¥30 · 季付 ¥84' })
-    expect(cardPrice(STD, '1m').alt).toBe('季付 ¥84 · 年付 ¥300')
+  it('选中年付：大价格换年付、单位 / 年', () => {
+    expect(cardPrice(STD, '12m')).toEqual({ price: STD.prices[2], unit: '/ 年' })
+    expect(cardPrice(STD, '1m')).toEqual({ price: STD.prices[0], unit: '/ 月' })
   })
 
-  it('套餐缺所选时长：照常显示主价格，先写只有哪几档可选', () => {
-    const c = cardPrice(quarterOnly, '12m')
-    expect(c.price?.id).toBe(quarterOnly.prices[0]!.id)
-    expect(c.unit).toBe('/ 季')
-    expect(c.alt).toBe('只有季付可选')
-    expect(cardPrice({ ...STD, prices: STD.prices.filter((p) => p.id !== 'std3') }, '3m').alt).toBe('只有月付、年付可选 · 年付 ¥300')
+  it('按所选时长筛：没有这一档的套餐不列（选年付时只有季付的那款要去掉）', () => {
+    expect(withPeriod([STD, quarterOnly], '12m').map((p) => p.id)).toEqual([STD.id])
+    expect(withPeriod([STD, quarterOnly], '3m').map((p) => p.id)).toEqual([STD.id, 'q'])
+    expect(withPeriod([STD, quarterOnly], null).map((p) => p.id)).toEqual([STD.id, 'q'])
   })
 
   it('一档价都没有：不报错，价格为空', () => {
-    expect(cardPrice({ ...STD, prices: [] }, '1m')).toEqual({ price: null, unit: '', alt: null })
+    expect(cardPrice({ ...STD, prices: [] }, '1m')).toEqual({ price: null, unit: '' })
   })
 })
 
@@ -153,4 +151,24 @@ describe('选购页列哪些套餐（listable）', () => {
   it('关了新购、名下没有：不列', () => expect(listable({ ...STD, id: 'x', allow_new_purchase: false }, held)).toBe(false))
   it('关了新购、名下有且能续：列（只剩续）', () => expect(listable({ ...STD, allow_new_purchase: false }, held)).toBe(true))
   it('关了新购也关了续：名下有也不列', () => expect(listable({ ...STD, allow_new_purchase: false, allow_renewal: false }, held)).toBe(false))
+})
+
+describe('独立节点页签的分组与搜索', () => {
+  const item = (name: string, held: boolean, can_buy = true, description = '') => ({ name, description, held, can_buy })
+  const items = [item('首尔 01', false, false), item('东京专线', false, true, '适合看视频'), item('香港 IPLC', true, false), item('大阪 01', false, true, '日本原生 IP')]
+  const gifted = [{ node_name: '洛杉矶 01' }]
+
+  it('持有的进「我的」，其余能买的在前、暂停销售的沉底（不按名字排）', () => {
+    const s = nodeSections(items, gifted, '')
+    expect(s.mine.map((i) => i.name)).toEqual(['香港 IPLC'])
+    expect(s.gifted).toEqual(gifted)
+    expect(s.rest.map((i) => i.name)).toEqual(['东京专线', '大阪 01', '首尔 01'])
+  })
+
+  it('搜索按名字或说明包含、不分大小写，两组一起筛', () => {
+    expect(nodeSections(items, gifted, ' 日本 ').rest.map((i) => i.name)).toEqual(['大阪 01'])
+    const s = nodeSections(items, gifted, 'iplc')
+    expect([s.mine.length, s.gifted.length, s.rest.length]).toEqual([1, 0, 0])
+    expect(nodeSections(items, gifted, '洛杉矶').gifted).toEqual(gifted)
+  })
 })

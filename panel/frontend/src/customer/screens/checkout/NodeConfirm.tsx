@@ -208,7 +208,6 @@ function NodePriced({ item, h, quote, refetch, requested }: { item: NodeShopItem
                       onClick={() => setPriceId(r.price_id)}
                       id={`period-${r.price_id}`}
                     >
-                      <span className={css.dot} aria-hidden="true" />
                       <b>{periodLabel(r.interval, r.interval_count)}</b>
                       <small />
                       <span className={css.tierPrice}>{money(r.subtotal)}</span>

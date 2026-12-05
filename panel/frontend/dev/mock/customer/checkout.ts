@@ -108,6 +108,7 @@ export const checkout: MockModule = {
         methods: PAY_METHODS.map((m) => {
           const res: Record<string, unknown> = {
             provider: m.provider,
+            provider_name: m.provider_name,
             method: m.method,
             label: m.label,
             fee_fixed: m.fee_fixed,

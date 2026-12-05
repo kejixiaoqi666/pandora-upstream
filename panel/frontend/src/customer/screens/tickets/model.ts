@@ -40,6 +40,13 @@ export function authorLabel(m: Pick<TicketMessage, 'author_kind'>): string {
   return m.author_kind === 'user' ? '我' : m.author_kind === 'agent' ? '客服' : '系统'
 }
 
+/** 会话里气泡上方的时分：日期已由日期分隔线给出（浏览器本地时区） */
+export function clockTime(at: string): string {
+  const d = new Date(at)
+  if (Number.isNaN(d.getTime())) return at
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 /** 设计稿口径：今天只写时分，今年写月-日 时分，更早带年份（浏览器本地时区） */
 export function messageTime(at: string, now: Date = new Date()): string {
   const d = new Date(at)

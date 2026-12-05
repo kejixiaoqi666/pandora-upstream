@@ -12,7 +12,7 @@ import { mockNow } from '../clock.ts'
 //   GET /v1/me/node-shop · GET /v1/me/node-grants · POST /v1/me/node-grants/:id/bind
 //   报价 action=node（quote.ts 调 nodeQuoteRows）、建单 POST /v1/me/node-orders（node-orders.ts）、履约（billing.ts 经 setNodeFulfiller）
 // 买的节点单独计流量（00183）：每月按购买时刻 + k 个月清零（与 Go nextGrantTrafficEnd 同为「加月份、日溢出顺延」，1/31 买的第一期到 3/3）。
-// 种子只在 default（一个买的、一个后台加的）与 multi（买的那个本期已用完）里有，其余场景没有独立节点。
+// 种子只在 default（一个买的、一个后台加的）、multi（买的那个本期已用完）与 crowded（再加十个已到期的）里有，其余场景没有独立节点。
 // ---------------------------------------------------------------------------
 const DAY_MS = 86_400_000
 
@@ -70,7 +70,7 @@ export function nextTrafficEnd(anchor: number, now: number): number {
 
 function seed(state: CustomerState): NodeState {
   const s = scenario()
-  if (s !== 'default' && s !== 'multi') return { products: [], grants: [] }
+  if (s !== 'default' && s !== 'multi' && s !== 'crowded') return { products: [], grants: [] }
   const now = mockNow()
   const live = state.subs.filter(isLiveSub)
   const products: Product[] = [
@@ -99,6 +99,29 @@ function seed(state: CustomerState): NodeState {
       allow_renewal: true,
       traffic_bytes: 100 * GIB,
     },
+    // 再来几个，演示节点多时的列表与搜索；「首尔 01」暂停销售，「新加坡 CN2」不限额
+    ...(
+      [
+        ['新加坡 CN2', '回国线路稳定，晚高峰不卡', 2000, null],
+        ['大阪 01', '日本原生 IP，解锁日区流媒体', 1800, 200],
+        ['洛杉矶 CN2 GIA', '美西精品线路', 2200, 150],
+        ['台北 HiNet', '台湾家宽，适合巴哈姆特', 2800, 50],
+        ['首尔 01', '韩国原生 IP', 1600, 100],
+        ['法兰克福 01', '欧洲中转，适合跨境办公', 1200, 300],
+        ['伦敦 01', '英国原生 IP，解锁 BBC iPlayer', 1500, 100],
+      ] as const
+    ).map(([name, description, amount, gib], i): Product => {
+      const id = (n: number) => `7a1c0d2e-4444-4d00-8000-0000000001${i}${n}`
+      return {
+        id: id(0),
+        name,
+        description,
+        prices: [{ id: id(1), interval: 'month', interval_count: 1, amount }],
+        allow_new_purchase: name !== '首尔 01',
+        allow_renewal: true,
+        traffic_bytes: gib === null ? null : gib * GIB,
+      }
+    }),
   ]
   const grants: Grant[] = []
   const bound = live[0]?.id ?? null
@@ -114,6 +137,13 @@ function seed(state: CustomerState): NodeState {
     expires_at: addInterval(anchor, { billing_interval: 'month', interval_count: 1 }),
     traffic: { limit: 100 * GIB, used: s === 'multi' ? 100 * GIB : Math.round(37.4 * GIB), anchor, end: nextTrafficEnd(anchor, now) },
   })
+  if (s === 'crowded') {
+    // 东西多了的样子：十个已到期的（买过又没续），按到期从近到远
+    const names = ['东京专线', '日本家宽', '韩国双 ISP', '泰国曼谷', '新加坡 02', '台湾 HiNet', '美国西岸', '德国法兰克福', '英国伦敦', '香港 HKT']
+    names.forEach((name, i) => {
+      grants.push({ id: `7a1c0d2e-5555-4d00-8000-0000000001${String(i).padStart(2, '0')}`, product_id: products[0]!.id, node_name: name, subscription_id: bound, source: 'order', status: 'active', expires_at: now - (i + 1) * 3 * DAY_MS, traffic: null })
+    })
+  }
   if (s === 'default') {
     // 后台加的，长期有效、不限额：流量记在放它的那份订阅上
     grants.push({ id: '7a1c0d2e-5555-4d00-8000-000000000002', product_id: null, node_name: '洛杉矶 01', subscription_id: bound, source: 'admin', status: 'active', expires_at: null, traffic: null })

@@ -1,7 +1,6 @@
 import { href } from '../../../core/router'
-import { headlinePrice, periodMonths, periodOf, periodUnit, priceFor, sortPrices, type PeriodKey, type Plan, type Price } from '../common/catalog'
+import { headlinePrice, periodMonths, periodOf, periodUnit, priceFor, type PeriodKey, type Plan, type Price } from '../common/catalog'
 import { nextUsageText } from '../common/card-text'
-import { otherPrices, periodName } from '../common/PlanCard'
 import { day, daysLeft, endAfter, type Naming } from '../common/purchase'
 import { isLive, type Subscription } from '../common/subscriptions'
 
@@ -24,6 +23,25 @@ export interface PlanCardView {
   shown: Plan
   /** 下期用量与现在不同时的一行小字；没有 owner 或没有变化时为 null */
   nextUsage: string | null
+}
+
+/**
+ * 独立节点页签的两组（12-05）：「我的」= 商店里持有的 + 后台直接给的（不在商店里，没到期的）；「其余」= 没持有的，
+ * 能买的在前、暂停销售的沉底。搜索词按名字与说明包含匹配（不分大小写），两组一起筛。
+ */
+export function nodeSections<I extends { name: string; description: string; held: boolean; can_buy: boolean }, G extends { node_name: string }>(
+  items: readonly I[],
+  gifted: readonly G[],
+  query: string,
+): { mine: I[]; gifted: G[]; rest: I[] } {
+  const q = query.trim().toLowerCase()
+  const hit = (...texts: string[]) => q === '' || texts.some((t) => t.toLowerCase().includes(q))
+  const shown = items.filter((i) => hit(i.name, i.description))
+  return {
+    mine: shown.filter((i) => i.held),
+    gifted: gifted.filter((g) => hit(g.node_name)),
+    rest: shown.filter((i) => !i.held).sort((a, b) => Number(b.can_buy) - Number(a.can_buy)),
+  }
 }
 
 const endOf = (s: Subscription) => (s.current_period_end ? new Date(s.current_period_end).getTime() : Number.MAX_SAFE_INTEGER)
@@ -116,9 +134,9 @@ export function planCardView(
 }
 
 // ---------------------------------------------------------------------------
-// 按时间页签的付款时长分段（12-04 展示稿）：选项取在列按时间套餐价格时长的并集，缺省月付、没有就最短的那档；
-// 每张卡的大价格换成所选时长的价，价格下的小字列其余时长。某个套餐没有所选时长时照常显示它的主价格，
-// 并写明只有哪几档可选。界面里不说「周期」（叫法守卫）。
+// 按时间页签的付款时长分段（12-04 展示稿，12-05 改成真正的筛选）：选项取在列按时间套餐价格时长的并集，
+// 缺省月付、没有就最短的那档；只列有所选时长的套餐，卡上只写这一档的价（别的档切分段就看得到，不在卡上重复）。
+// 界面里不说「周期」（叫法守卫）。
 // ---------------------------------------------------------------------------
 
 /** 在列按时间套餐的价格时长并集，按时长从短到长 */
@@ -131,25 +149,22 @@ export function periodChoices(plans: readonly Pick<Plan, 'kind' | 'prices'>[]): 
 /** 缺省选月付；没有月付选最短的那档；一档都没有为 null */
 export const defaultPeriod = (choices: readonly PeriodKey[]): PeriodKey | null => (choices.includes('1m') ? '1m' : (choices[0] ?? null))
 
+/** 按所选时长筛选：没有这一档价的套餐不列；period 为 null（没有可选时长）时不筛 */
+export const withPeriod = (plans: readonly Plan[], period: PeriodKey | null): Plan[] => (period === null ? [...plans] : plans.filter((p) => priceFor(p, period) !== undefined))
+
 export interface CardPrice {
   /** 卡上的大价格；套餐一个价都没有为 null */
   price: Price | null
   /** 价格后的单位：「/ 月」「/ 季」；一次性是「/ 一次」 */
   unit: string
-  /** 价格下的小字：其余时长的价（「月付 ¥45 · 季付 ¥128」），缺所选时长时先写「只有季付、年付可选」；没有可写的为 null */
-  alt: string | null
 }
 
-/** 按所选时长取卡上的价；period 为 null（没有可选时长）时用主价格 */
+/** 按所选时长取卡上的价；period 为 null（没有可选时长）或套餐没有这一档时用主价格 */
 export function cardPrice(plan: Plan, period: PeriodKey | null): CardPrice {
-  if (plan.kind === 'one_time') return { price: headlinePrice(plan), unit: '/ 一次', alt: null }
-  const chosen = period ? priceFor(plan, period) : undefined
-  const price = chosen ?? headlinePrice(plan)
-  if (!price) return { price: null, unit: '', alt: null }
-  const shownKey = periodOf(price)
-  const only = period && !chosen ? `只有${[...new Set(sortPrices(plan.prices).map((p) => periodName(periodOf(p))))].join('、')}可选` : null
-  const alt = [only, otherPrices(plan, shownKey)].filter(Boolean).join(' · ')
-  return { price, unit: periodUnit(shownKey), alt: alt || null }
+  if (plan.kind === 'one_time') return { price: headlinePrice(plan), unit: '/ 一次' }
+  const price = (period ? priceFor(plan, period) : undefined) ?? headlinePrice(plan)
+  if (!price) return { price: null, unit: '' }
+  return { price, unit: periodUnit(periodOf(price)) }
 }
 
 /** 卡片标题旁的角标：在用（绿字浅底）、推荐（深绿底） */

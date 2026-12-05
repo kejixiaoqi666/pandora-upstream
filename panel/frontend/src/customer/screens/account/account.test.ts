@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../../core/api'
 import { preferenceSchema, quickLoginSchema, sessionSchema, telegramSchema } from './api'
-import { BIND_CODE_TTL_MS, PREF_ROWS, bindDeadline, deviceKind, deviceName, formatCountdown, lastSeenLabel, loginAtLabel, passwordErrors, secondsLeft, shortUserId, sortSessions, telegramDeepLink, twoFactorLead, twoFactorSub, validateNewPassword } from './model'
+import { BIND_CODE_TTL_MS, PREF_ROWS, bindDeadline, deviceKind, deviceName, formatCountdown, lastSeenLabel, loginAtLabel, passwordErrors, secondsLeft, groupDevices, shortUserId, telegramDeepLink, twoFactorLead, twoFactorSub, validateNewPassword } from './model'
 
 const UA = {
   chromeMac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36',
@@ -51,13 +51,21 @@ describe('账号安全', () => {
     expect(deviceName('')).toBe('未知设备')
   })
 
-  it('当前会话排最前，其余按最近活跃倒序', () => {
-    const list = sortSessions([
-      { id: 'a', current: false, last_seen_at: '2026-09-20T00:00:00Z' },
-      { id: 'b', current: true, last_seen_at: '2026-09-01T00:00:00Z' },
-      { id: 'c', current: false, last_seen_at: '2026-09-23T00:00:00Z' },
+  it('其他设备按设备名合并：组按最近一次活跃排，组内按活跃倒序', () => {
+    const at = (d: number) => `2026-09-${String(d).padStart(2, '0')}T00:00:00Z`
+    const groups = groupDevices([
+      { id: 'u1', user_agent: '', last_seen_at: at(10) },
+      { id: 'p1', user_agent: UA.safariPhone, last_seen_at: at(20) },
+      { id: 'u2', user_agent: 'okhttp/4.9', last_seen_at: at(23) },
+      { id: 'e1', user_agent: UA.edgeWin, last_seen_at: at(15) },
+      { id: 'p2', user_agent: UA.safariPhone, last_seen_at: at(22) },
+      { id: 'u3', user_agent: '', last_seen_at: at(1) },
     ])
-    expect(list.map((s) => s.id)).toEqual(['b', 'c', 'a'])
+    expect(groups.map((g) => [g.name, g.kind, g.sessions.map((s) => s.id)])).toEqual([
+      ['未知设备', 'desk', ['u2', 'u1', 'u3']],
+      ['Safari · iPhone', 'phone', ['p2', 'p1']],
+      ['Edge · Windows', 'desk', ['e1']],
+    ])
   })
 
   it('最近活跃文案（R114）', () => {

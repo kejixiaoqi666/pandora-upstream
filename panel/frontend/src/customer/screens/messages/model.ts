@@ -56,17 +56,57 @@ export function noticeTime(at: string, now: Date = new Date()): string {
   return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}-${md}`
 }
 
-/** 「今天 / 更早」分组（按浏览器本地日期）；sent_at 为 null 的放进「更早」；空组不出现，组内保持接口顺序 */
-export function groupByDay<T extends { sent_at: string | null }>(list: readonly T[], now: Date = new Date()): { label: '今天' | '更早'; items: T[] }[] {
-  const today: T[] = []
-  const earlier: T[] = []
+type DayLabel = '今天' | '昨天' | '近 7 天' | '更早'
+const DAY_LABELS: readonly DayLabel[] = ['今天', '昨天', '近 7 天', '更早']
+
+/** 「今天 / 昨天 / 近 7 天 / 更早」分组（按浏览器本地日期，近 7 天 = 2–6 天前）；sent_at 为 null 的放进「更早」；空组不出现，组内保持接口顺序 */
+export function groupByDay<T extends { sent_at: string | null }>(list: readonly T[], now: Date = new Date()): { label: DayLabel; items: T[] }[] {
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const today = midnight(now)
+  const buckets: T[][] = DAY_LABELS.map(() => [])
   for (const n of list) {
     const d = n.sent_at ? new Date(n.sent_at) : null
-    if (d && !Number.isNaN(d.getTime()) && d.toDateString() === now.toDateString()) today.push(n)
-    else earlier.push(n)
+    // 按日历日相差几天（用本地零点相减再四舍五入，夏令时差一小时也不错位）
+    const days = d && !Number.isNaN(d.getTime()) ? Math.round((today - midnight(d)) / 86_400_000) : Infinity
+    buckets[days <= 0 ? 0 : days === 1 ? 1 : days < 7 ? 2 : 3]!.push(n)
   }
-  const groups: { label: '今天' | '更早'; items: T[] }[] = []
-  if (today.length) groups.push({ label: '今天', items: today })
-  if (earlier.length) groups.push({ label: '更早', items: earlier })
-  return groups
+  return DAY_LABELS.flatMap((label, i) => (buckets[i]!.length ? [{ label, items: buckets[i]! }] : []))
+}
+
+// ---------------------------------------------------------------------------
+// 筛选：全部 / 未读 / 按类别（类别按 code 前缀；只列有通知的类别）
+// ---------------------------------------------------------------------------
+export type NoticeKind = 'order' | 'ticket' | 'sub' | 'security' | 'other'
+export type NoticeFilter = 'all' | 'unread' | NoticeKind
+
+const KIND_LABEL: Readonly<Record<NoticeKind, string>> = { order: '订单', ticket: '工单', sub: '套餐', security: '安全', other: '其他' }
+const KIND_ORDER: readonly NoticeKind[] = ['order', 'ticket', 'sub', 'security', 'other']
+
+export function noticeKind(code: string): NoticeKind {
+  if (code.startsWith('order.')) return 'order'
+  if (code.startsWith('ticket.')) return 'ticket'
+  if (code.startsWith('subscription.') || code.startsWith('quota.') || code.startsWith('traffic.')) return 'sub'
+  if (code.startsWith('security.')) return 'security'
+  return 'other'
+}
+
+interface NoticeLike {
+  code: string
+  read_at: string | null
+}
+
+export function matchesFilter(n: NoticeLike, f: NoticeFilter): boolean {
+  if (f === 'all') return true
+  if (f === 'unread') return !n.read_at
+  return noticeKind(n.code) === f
+}
+
+/** 筛选项：「全部」「未读」恒在，只有「未读」带数；类别只列有通知的，只有一类时不列（等于「全部」） */
+export function noticeFilters(list: readonly NoticeLike[]): { value: NoticeFilter; label: string; count?: number }[] {
+  const kinds = KIND_ORDER.filter((k) => list.some((n) => noticeKind(n.code) === k)).map((k) => ({ value: k as NoticeFilter, label: KIND_LABEL[k] }))
+  return [
+    { value: 'all', label: '全部' },
+    { value: 'unread', label: '未读', count: list.filter((n) => !n.read_at).length },
+    ...(kinds.length > 1 ? kinds : []),
+  ]
 }

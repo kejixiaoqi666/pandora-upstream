@@ -1,7 +1,7 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { isApiError } from '../../../core/api'
 import { IMAGE_ACCEPT_ATTR, type ImageDrafts } from '../../../ui'
-import { Icon, Sheet } from '../../kit'
+import { Btn, Icon, Sheet } from '../../kit'
 import { useTicketImage, type Attachment } from './api'
 import css from './Tickets.module.css'
 
@@ -40,16 +40,14 @@ function Picture({ ticketId, a, thumb }: { ticketId: string; a: Attachment; thum
   )
 }
 
-/** 隐藏的选图框与点开它的按钮。capture 时直接调后置摄像头（桌面浏览器会忽略它，所以拍照只在触屏给） */
-function FilePick({ drafts, capture, onPicked, className, children }: { drafts: ImageDrafts; capture?: boolean; onPicked?: () => void; className?: string; children: ReactNode }) {
-  const input = useRef<HTMLInputElement>(null)
+/** 隐藏的选图框；children 拿到 open 画点开它的按钮。capture 时直接调后置摄像头（桌面浏览器会忽略它，所以拍照只在触屏给） */
+function FilePick({ drafts, capture, onPicked, children }: { drafts: ImageDrafts; capture?: boolean; onPicked?: () => void; children: (open: () => void) => ReactNode }) {
+  const [input, setInput] = useState<HTMLInputElement | null>(null)
   return (
     <>
-      <button type="button" className={className} onClick={() => input.current?.click()}>
-        {children}
-      </button>
+      {children(() => input?.click())}
       <input
-        ref={input}
+        ref={setInput}
         type="file"
         // 拍照框用 image/*：部分安卓浏览器只在这个写法下直接开相机；拍出来的是 JPEG，类型照样由 useImageDrafts 把关
         accept={capture ? 'image/*' : IMAGE_ACCEPT_ATTR}
@@ -70,9 +68,13 @@ function FilePick({ drafts, capture, onPicked, className, children }: { drafts: 
 /** 新建工单：「添加图片」（手机上系统会给相册与拍照）；也可以往表单里粘贴或拖入 */
 export function ImagePick({ drafts }: { drafts: ImageDrafts }) {
   return (
-    <FilePick drafts={drafts} className={css.pick}>
-      <Icon name="image" size={18} />
-      添加图片
+    <FilePick drafts={drafts}>
+      {(open) => (
+        <Btn tone="soft" size="sm" className={css.pick} onClick={open}>
+          <Icon name="image" size={18} />
+          添加图片
+        </Btn>
+      )}
     </FilePick>
   )
 }
@@ -83,18 +85,26 @@ const touchScreen = () => typeof matchMedia === 'function' && matchMedia('(point
 export function MorePanel({ id, drafts, onClose }: { id: string; drafts: ImageDrafts; onClose: () => void }) {
   return (
     <div id={id} className={css.more}>
-      <FilePick drafts={drafts} onPicked={onClose} className={css.tile}>
-        <span className={css.tileIcon}>
-          <Icon name="image" size={24} />
-        </span>
-        相册
+      <FilePick drafts={drafts} onPicked={onClose}>
+        {(open) => (
+          <button type="button" className={css.tile} onClick={open}>
+            <span className={css.tileIcon}>
+              <Icon name="image" size={24} />
+            </span>
+            相册
+          </button>
+        )}
       </FilePick>
       {touchScreen() && (
-        <FilePick drafts={drafts} capture onPicked={onClose} className={css.tile}>
-          <span className={css.tileIcon}>
-            <Icon name="camera" size={24} />
-          </span>
-          拍照
+        <FilePick drafts={drafts} capture onPicked={onClose}>
+          {(open) => (
+            <button type="button" className={css.tile} onClick={open}>
+              <span className={css.tileIcon}>
+                <Icon name="camera" size={24} />
+              </span>
+              拍照
+            </button>
+          )}
         </FilePick>
       )}
     </div>

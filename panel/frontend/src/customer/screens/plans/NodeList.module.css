@@ -1,0 +1,201 @@
+/* ---------------------------------------------------------------------------
+ * 独立节点页签（12-05）：搜索框，「我的节点」与其余节点两组。不画卡片框：组与组靠留白和小标题分，
+ * 行与行之间一条细线；能点的行悬停时铺一层浅底。
+ * 桌面一行四格（名字与说明 | 每月流量 | 价签 | ›）；手机折成两行（名字与说明 | 价签 / 流量）。
+ * ------------------------------------------------------------------------- */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-32);
+}
+
+.search {
+  position: relative;
+  display: block;
+  max-width: 360px;
+}
+
+.searchIc {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-2);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.searchIn {
+  padding-left: 40px;
+}
+
+.none {
+  margin: 0;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.title {
+  margin-top: 0;
+  margin-bottom: var(--space-4);
+}
+
+.count {
+  margin-left: var(--space-4);
+  font-weight: var(--fw-semibold);
+  color: var(--text-2);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px 160px 18px;
+  grid-template-areas: 'main traffic price chev';
+  align-items: center;
+  column-gap: var(--space-16);
+  min-height: 64px;
+  padding: var(--space-12) var(--space-8);
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  text-decoration: none;
+  transition: background var(--motion-dur-fast) var(--motion-ease-out);
+}
+
+a.row:hover {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* 我的节点两格：名字与「用到哪天 · 流量」、续费 */
+.row[data-mine] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'main end';
+}
+
+.main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+}
+
+.sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.subTraffic {
+  display: none;
+}
+
+.traffic {
+  grid-area: traffic;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.price {
+  grid-area: price;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  white-space: nowrap;
+}
+
+.price b {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+}
+
+.price small {
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.chev {
+  grid-area: chev;
+  display: flex;
+  color: var(--text-2);
+}
+
+.end {
+  grid-area: end;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 续费：规范的「绿色文字」按钮（能点的用 --link），不用实心按钮 */
+.go {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--link);
+}
+
+.muted {
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* 暂停销售的整行淡一点 */
+.row[data-off] .name {
+  color: var(--text-2);
+}
+
+@media (max-width: 959px) {
+  .page {
+    gap: var(--space-32);
+  }
+
+  .search {
+    max-width: none;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'main price';
+    padding: var(--space-12) var(--space-4);
+  }
+
+  .chev,
+  .traffic {
+    display: none;
+  }
+
+  .subTraffic {
+    display: inline;
+  }
+}

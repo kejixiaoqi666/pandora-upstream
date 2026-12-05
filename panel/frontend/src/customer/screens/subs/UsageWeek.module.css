@@ -16,15 +16,15 @@
 
 .k {
   display: block;
-  font-size: 12px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   margin-bottom: 4px;
 }
 
 .total {
   display: block;
-  font-size: 26px;
-  font-weight: 700;
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-semibold);
   letter-spacing: -0.035em;
   line-height: 1;
   color: var(--text);
@@ -32,15 +32,15 @@
 }
 
 .total small {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
   margin-left: 2px;
   color: var(--text-2);
 }
 
 .side {
-  font-size: 12px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   padding-bottom: 2px;
   white-space: nowrap;
 }
@@ -51,12 +51,12 @@
   width: 14px;
   margin-right: 6px;
   vertical-align: middle;
-  border-top: 1px dashed var(--text-3);
+  border-top: 1px dashed var(--text-2);
 }
 
 .side b {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
   color: var(--text);
   margin-left: 4px;
 }
@@ -89,7 +89,7 @@
   left: 0;
   right: 0;
   top: calc(4px + 72px * (1 - var(--a, 0)));
-  border-top: 1px dashed color-mix(in srgb, var(--text-3) 45%, transparent);
+  border-top: 1px dashed color-mix(in srgb, var(--text-2) 45%, transparent);
   pointer-events: none;
   z-index: 1;
 }
@@ -127,7 +127,7 @@
 }
 
 .today .bar > i {
-  background: var(--brand);
+  background: var(--text);
 }
 
 @keyframes uc-grow {
@@ -142,13 +142,13 @@
 }
 
 .l {
-  font-size: 11px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .today .l {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 /* 柱顶的当天用量：悬停的那根常显；没悬停时今天那根常显 */
@@ -159,8 +159,8 @@
   margin-left: -30px;
   width: 60px;
   text-align: center;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
   color: var(--text);
   white-space: nowrap;
   opacity: 0;

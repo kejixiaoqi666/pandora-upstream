@@ -6,7 +6,7 @@ globs:
 
 # 用户端 · 我的套餐与选购（概览已并入我的套餐）
 
-- 我的套餐（`subs/index.tsx` 的 `MySubs`，样稿 v5 `#p-subs`）自上而下：`customer.home.banner` 插件位 → 顶部横条（`subs/TopNotes.tsx`：critical 公告点开看全文、待支付单带 30 秒刷新的倒计时，没有套餐也显示）→ `customer.subscribe.notice` → 空状态（三步说明 + 去选购）或各份 → 「更多」（再买一份，分开用 / 有卡？去兑换）→ `customer.home.aside`。旧概览的佣金、在线设备合计、普通公告已删（用户 10-16 定）。
+- 我的套餐（`subs/index.tsx` 的 `MySubs`，样稿 v5 `#p-subs`）自上而下：`customer.home.banner` 插件位 → `customer.subscribe.notice` → 空状态（三步说明 + 去选购）或各份 → 「更多」（再买一份，分开用 / 有卡？去兑换）→ `customer.home.aside`。旧概览的佣金、在线设备合计、普通公告已删（用户 10-16 定）。
 - 一份 = `subs/Copy.tsx` 的一个 `<article>`：主卡（Hero：眉标、贴纸名 h2、剩余流量大数字、进度条、到期与在线设备、底部「添加到 App」+ 续费 / 叠加）+「这一份」操作行（链接尾号与复制、节点和每天用量、重置本期流量、换个套餐、起名、换新链接）。文字全在 `common/card-text.ts`。多份时顶部切换条（`subs/Copies.tsx`，tablist「你的几份」，方向键可切），所有份都渲染、没选中的 `hidden`，选中记在 `?c=<一份>`；浏览器测试用 fixtures 的 `openCard` 先点 tab。卡上的按钮自带对象，后面不再问「给哪一份」；只有一份时看不到任何「哪一份」。叫法 sn / dn / who 在 `common/purchase.ts` 的 `makeNaming`（多份用备注名，没备注用「套餐名 ····链接尾号」）
 - 手上的份 = 生效中 + 过期 30 天内能救回（`isHeld`）；彻底停用的不列。
 - 两类套餐（10-16）：订阅套餐（`kind=subscription`，用户端叫「按时间」）按月 / 季 / 半年 / 年付，流量「每期」清零；一次性套餐（`kind=one_time`，叫「一次性」）一个价、总流量、有效 N 天或永久（`permanent` 为真时不写日期，写「永久有效」）。一次性不能续费（`renewable` 恒假），同款再买是「叠加」（`stackable`：总流量加上、天数顺延，`#/checkout?stack=<一份>`）；套餐归档或关了续费时不能续，卡上给「换个套餐 / 再买一份」的出路。没有流量包、没有自动续费（10-16 删）。

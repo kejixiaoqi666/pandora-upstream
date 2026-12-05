@@ -73,8 +73,7 @@ export default function Account() {
         />
       </Rows>
 
-      <SectionTitle>登录的设备</SectionTitle>
-      <DeviceList onChangePassword={() => setPwOpen(true)} />
+      <DeviceList />
 
       <SectionTitle>Telegram</SectionTitle>
       <TelegramCard />

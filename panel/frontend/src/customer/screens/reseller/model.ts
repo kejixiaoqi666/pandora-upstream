@@ -26,9 +26,10 @@ export const STATE_TEXT: Readonly<Record<ResellerState, string>> = {
   ended: '已停用',
 }
 
-export const STATE_TONE: Readonly<Record<ResellerState, 'brand' | 'ok' | 'warn' | 'neutral'>> = {
-  pending: 'brand',
-  live: 'ok',
+// 正常状态不上色（规范 · 最少样式版），只有过期要处理
+export const STATE_TONE: Readonly<Record<ResellerState, 'warn' | 'neutral'>> = {
+  pending: 'neutral',
+  live: 'neutral',
   expired: 'warn',
   ended: 'neutral',
 }

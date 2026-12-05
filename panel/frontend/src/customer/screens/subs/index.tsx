@@ -15,7 +15,6 @@ import { NewPick } from './NewPick'
 import { NodeGrants } from './NodeGrants'
 import { useSheets } from './sheets'
 import { Copy } from './Copy'
-import { TopNotes } from './TopNotes'
 import { Copies } from './Copies'
 import css from './Subs.module.css'
 import { useSubDomainProbe } from './probe'
@@ -52,7 +51,6 @@ function MySubs() {
     return (
       <div className={css.page} aria-busy="true">
         <Slot name="customer.home.banner" />
-        <TopNotes />
         <Slot name="customer.subscribe.notice" />
         <Hero tone="empty">
           <Skeleton width={120} height={26} />
@@ -73,7 +71,6 @@ function MySubs() {
     return (
       <div className={css.page}>
         <Slot name="customer.home.banner" />
-        <TopNotes />
         <Slot name="customer.subscribe.notice" />
         <LoadError error={h.subs.error} onRetry={() => void h.subs.refetch()} what="套餐" />
         <div>
@@ -95,7 +92,6 @@ function MySubs() {
   return (
     <div className={css.page}>
       <Slot name="customer.home.banner" />
-      <TopNotes />
       <Slot name="customer.subscribe.notice" />
       {linked && <LinkedCard sub={linked} />}
       {h.held.length === 0 && linked ? null : h.held.length === 0 ? (
@@ -149,7 +145,6 @@ function MySubs() {
             <Row
               icon="plus"
               title="再买一份，分开用"
-              sub="单独的链接、单独的流量，和现在的互不影响"
               href={href('/subs/new', { c: multi ? selected : undefined })}
             />
           )}

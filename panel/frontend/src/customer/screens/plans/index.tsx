@@ -10,7 +10,7 @@ import { useHoldings, type Holdings } from '../common/holdings'
 import { useNodeShop } from '../common/node-shop'
 import { periodName } from '../common/PlanCard'
 import { useSubscriptionUsage } from '../common/subscriptions'
-import { defaultPeriod, periodChoices } from './labels'
+import { defaultPeriod, periodChoices, withPeriod } from './labels'
 import { NodeList } from './NodeList'
 import { OnceList } from './OnceList'
 import css from './Plans.module.css'
@@ -30,9 +30,10 @@ const KIND_OPTIONS: readonly SegmentedOption<ListKind>[] = [
   { value: 'node', label: '独立节点' },
 ]
 
+/** 页签下一句话：只说这一类和别的不同在哪（12-05 减字） */
 const SEG_CAPS: Readonly<Record<ListKind, string>> = {
-  subscription: '每期给满流量，到下一期重新给满',
-  one_time: '付一次，流量用完为止，不会清零',
+  subscription: '流量每期重新给满',
+  one_time: '流量不清零，用完为止',
   node: '单独买一个节点，放进你的一份订阅里用；每月流量单独算，按购买日清零，用完只停这个节点',
 }
 
@@ -44,7 +45,7 @@ function defaultKind(held: Holdings['held'], kinds: ReadonlySet<ListKind>): List
   return kinds.has('subscription') || !kinds.has('one_time') ? 'subscription' : 'one_time'
 }
 
-/** 卡片下的加油包入口（#156）：手上有能买加油包的订阅才有，去确认页给那一份加（多份时取到期最晚的那份） */
+/** 卡片下的加油包入口（#156）：手上有能买加油包的订阅才有，去确认页给那一份加（多份时取到期最晚的那份）；一行字、不加框 */
 function BoostEntry({ held }: { held: Holdings['held'] }) {
   const target = pickPrimary(held.filter((s) => boostRow(s) !== null))
   const row = target ? boostRow(target) : null
@@ -55,8 +56,8 @@ function BoostEntry({ held }: { held: Holdings['held'] }) {
         <Icon name="plus" size={18} />
       </span>
       <span className={css.boostTx}>
-        <b>本期流量不够？加个流量加油包</b> <span className={css.boostNew}>新</span>
-        <small>给正在用的那份加流量，只在本期有效，链接和到期时间都不变</small>
+        <b>流量加油包</b>
+        <small>本期流量不够时加一些，只在本期有效</small>
       </span>
       <span className={css.boostP}>{row.price} ›</span>
     </a>
@@ -92,6 +93,8 @@ export default function Plans() {
   if (plans.isError) return <LoadError error={plans.error} onRetry={() => void plans.refetch()} what="套餐" />
 
   const list = shown.filter((p) => p.kind === kind)
+  // 按时间页签按所选时长筛：没有这一档的套餐不列
+  const timed = withPeriod(list, period)
   return (
     <div>
       <Slot name="customer.plans.notice" />
@@ -115,11 +118,11 @@ export default function Plans() {
       </div>
       {kind === 'node' ? (
         <NodeList items={nodes} timeZone={tz} />
-      ) : list.length === 0 ? (
+      ) : (kind === 'subscription' ? timed : list).length === 0 ? (
         <Empty title="暂时没有可买的套餐" description="新套餐上架后会出现在这里。" />
       ) : kind === 'subscription' ? (
         <>
-          <TimeList plans={list} h={h} period={period} />
+          <TimeList plans={timed} h={h} period={period} />
           <BoostEntry held={h.held} />
         </>
       ) : (

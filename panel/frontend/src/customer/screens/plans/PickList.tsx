@@ -18,7 +18,7 @@ export interface PickItem {
 }
 
 /**
- * 手机（959 以下）的单选展开列表（展示稿 .pick .pk）：按时间、一次性、独立节点三个页签共用。
+ * 手机（959 以下）的单选展开列表（展示稿 .pick .pk）：按时间、一次性两个页签共用。
  * 缺省展开在用的那款，没有就展开第一款；桌面上整块隐藏、由卡片网格代替。
  */
 export function PickList({ items, defaultOpen }: { items: readonly PickItem[]; defaultOpen: string | null }) {

@@ -57,9 +57,20 @@ export function loginAtLabel(at: string): string {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-/** 当前会话排最前，其余按最近活跃倒序（与后端同口径，R62 / R114） */
-export function sortSessions<T extends { current: boolean; last_seen_at: string }>(list: readonly T[]): T[] {
-  return [...list].sort((a, b) => Number(b.current) - Number(a.current) || b.last_seen_at.localeCompare(a.last_seen_at))
+/**
+ * 其他设备按设备名合并（真站一个账号几十条会话，多数是同一台反复登录或认不出的「未知设备」）：
+ * 组内按最近活跃倒序，组按组里最近的一次活跃倒序；图标按组里第一条（同名设备系统相同）
+ */
+export function groupDevices<T extends { user_agent: string; last_seen_at: string }>(others: readonly T[]): { name: string; kind: 'phone' | 'desk'; sessions: T[] }[] {
+  const groups = new Map<string, T[]>()
+  for (const s of [...others].sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at))) {
+    const name = deviceName(s.user_agent)
+    const list = groups.get(name)
+    if (list) list.push(s)
+    else groups.set(name, [s])
+  }
+  // Map 按插入顺序，插入时已是按最近活跃倒序
+  return [...groups].map(([name, sessions]) => ({ name, kind: deviceKind(sessions[0]!.user_agent), sessions }))
 }
 
 // ---------------------------------------------------------------------------

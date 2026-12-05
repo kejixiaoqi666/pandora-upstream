@@ -1,22 +1,35 @@
 import { type KeyboardEvent } from 'react'
 import { href, navigate } from '../../../core/router'
-import { Btn, cx, Icon, IconDisc } from '../../kit'
+import { Icon } from '../../kit'
 import { APP_UPDATE, guideApps, PROFILE_NAME_HINT, UPDATE_FALLBACK, UPDATE_GUIDE_PARAM, thisDevice, type GuideText } from '../common/app-update'
 import { DEVICE_SAY, DEVICES, type Device } from '../common/clients'
 import css from './Help.module.css'
 
-/** 目录最上面：一张卡片链到当前设备的内置「在 App 里点一次更新」 */
+/** 目录最上面：置顶一行，链到当前设备的内置「在 App 里点一次更新」；行名自带什么时候用，不另写说明 */
 export function UpdateGuideToc({ current }: { current: Device | null }) {
   const device = current ?? thisDevice()
   return (
-    <a className={css.guideCard} href={href('/help', { [UPDATE_GUIDE_PARAM]: device })} aria-current={current ? 'page' : undefined}>
-      <IconDisc name="renew" tone="solid" />
-      <span className={css.guideText}>
-        <b>在 App 里点一次更新</b>
-        <small>换了链接、节点不对时先做这个</small>
+    <a
+      className={css.guideRow}
+      href={href('/help', { [UPDATE_GUIDE_PARAM]: device })}
+      aria-current={current ? 'page' : undefined}
+    >
+      <span className={css.guideIcon}>
+        <Icon name="reset" size={18} />
       </span>
-      <Icon name="chev" size={18} className={css.guideChev} />
+      <span className={css.guideText}>节点不对？在 App 里更新</span>
+      <Icon name="chev" size={16} className={css.chev} />
     </a>
+  )
+}
+
+/** 文末退路：文章与指南同一条，一行文字链接 */
+export function StillStuck() {
+  return (
+    <p className={css.fb}>
+      仍未解决？
+      <a href={href('/tickets/new')}>提交工单 ›</a>
+    </p>
   )
 }
 
@@ -49,7 +62,6 @@ export function UpdateGuide({ device }: { device: Device }) {
       <a className={css.back} href={href('/help')}>
         ‹ 全部文章
       </a>
-      <div className={css.meta}>内置指南</div>
       <h2 className={css.title}>在 App 里点一次「更新」</h2>
       <div className={css.dev} role="radiogroup" aria-label="你的设备" onKeyDown={onDevKeyDown}>
         {DEVICES.map((d) => (
@@ -65,40 +77,42 @@ export function UpdateGuide({ device }: { device: Device }) {
           </button>
         ))}
       </div>
-      <p className={css.p}>换了套餐、改了名字或者节点有变化时，在 App 里更新一次就能看到，不用重新添加。</p>
-      <p className={css.hint}>{PROFILE_NAME_HINT}</p>
-      {guideApps(device).map((app) => {
-        const s = APP_UPDATE[app]
-        return s ? (
-          <section key={app} className={css.ga} id={`guide-${app.replace(/\s+/g, '-')}`}>
-            <h3 className={css.gaTitle}>{app}</h3>
-            <ol className={css.steps}>
-              <li>
-                <span>
-                  <GuideLine text={s.where} explained={explained} />
-                </span>
-              </li>
-              <li>
-                <span>
-                  <GuideLine text={s.tap} explained={explained} />
-                </span>
-              </li>
-              <li>
-                <span>
-                  <GuideLine text={s.ok} explained={explained} />
-                </span>
-              </li>
-            </ol>
-          </section>
-        ) : null
-      })}
-      <p className={cx(css.p, css.fallback)}>{UPDATE_FALLBACK}</p>
-      <div className={css.fb}>
-        <span>还是不行？</span>
-        <Btn tone="soft" size="sm" href={href('/tickets/new')}>
-          提交工单
-        </Btn>
+      <p className={css.hint}>
+        <Icon name="help" size={16} />
+        {PROFILE_NAME_HINT}
+      </p>
+      <div className={css.apps}>
+        {guideApps(device).map((app) => {
+          const s = APP_UPDATE[app]
+          return s ? (
+            <section key={app} id={`guide-${app.replace(/\s+/g, '-')}`}>
+              <h3 className={css.gaTitle}>{app}</h3>
+              <ol className={css.steps}>
+                <li>
+                  <span>
+                    <GuideLine text={s.where} explained={explained} />
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    <GuideLine text={s.tap} explained={explained} />
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    <GuideLine text={s.ok} explained={explained} />
+                  </span>
+                </li>
+              </ol>
+            </section>
+          ) : null
+        })}
       </div>
+      <p className={css.hint}>
+        <Icon name="reset" size={16} />
+        {UPDATE_FALLBACK}
+      </p>
+      <StillStuck />
     </article>
   )
 }

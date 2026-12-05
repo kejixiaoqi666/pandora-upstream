@@ -346,7 +346,6 @@ function Priced({
                     onClick={() => setPriceId(keyOf(r))}
                     id={`period-${keyOf(r)}`}
                   >
-                    <span className={css.dot} aria-hidden="true" />
                     <b>{boosting ? `+${gb(r.boost_bytes ?? 0)}` : periodLabel(r.interval, r.interval_count)}</b>
                     <small>{a}{b && ` ${b}`}</small>
                     <span className={css.tierPrice}>{money(r.subtotal)}</span>
@@ -405,19 +404,19 @@ function NameField({ fallback, name, onName, plan, h }: { fallback: string; name
   return (
     <div className={css.name}>
       <label className={css.nameLabel} htmlFor="name-input-new">
-        给它起个名字 <small>选填，方便分清是谁的</small>
+        给它起个名字 <small>选填</small>
       </label>
       <Input id="name-input-new" maxLength={16} value={name} placeholder={fallback || '例如：妈妈的 iPad'} onChange={(e) => onName(e.target.value)} />
       <div className={css.ideas}>
         {nameIdeas(h.held, null, NEW_COPY_IDEAS)
           .slice(0, 3)
           .map((v) => (
-            <button key={v} type="button" className={css.idea} onClick={() => onName(v)}>
+            <Btn key={v} tone="soft" size="sm" onClick={() => onName(v)}>
               {v}
-            </button>
+            </Btn>
           ))}
       </div>
-      <p className={css.nameHint}>App 里会显示成「{profileName(h.site, name.trim() || fallback, plan.name)}」。名字以后随时能改。</p>
+      <p className={css.nameHint}>App 里会显示成「{profileName(h.site, name.trim() || fallback, plan.name)}」</p>
     </div>
   )
 }

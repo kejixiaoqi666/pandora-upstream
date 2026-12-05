@@ -35,37 +35,36 @@
 }
 
 /* ---------------------------------------------------------------------------
- * 加油包入口（#156，展示稿 .boost-slot）：卡片网格下方一行，手上有能加油包的订阅才显示
+ * 加油包入口（#156，展示稿 .boost-slot）：卡片网格下方一行字，不加框（12-05 减框）；手上有能加油包的订阅才显示
  * ------------------------------------------------------------------------- */
 .boost {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-top: 18px;
-  padding: 14px 16px;
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  gap: 12px;
+  margin-top: 22px;
+  padding: 6px 4px;
   color: inherit;
   text-decoration: none;
-  box-shadow: 0 0 0 1px var(--border), 0 6px 14px -10px color-mix(in srgb, var(--shade) 40%, transparent);
-  transition: transform 280ms var(--motion-ease-out);
 }
 
 .boost:hover {
-  transform: translateY(-2px);
   text-decoration: none;
   color: inherit;
+}
+
+.boost:hover b {
+  color: var(--link);
 }
 
 .boostIc {
   flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   background: var(--surface-2);
-  color: var(--text);
+  color: var(--link);
 }
 
 .boostTx {
@@ -74,22 +73,14 @@
   font-size: var(--fs-body-sm);
 }
 
-.boostTx small {
-  display: block;
-  margin-top: 2px;
-  font-size: var(--fs-body-sm);
-  color: var(--text-2);
+.boostTx b {
+  font-weight: var(--fw-semibold);
 }
 
-.boostNew {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--radius-tag);
+.boostTx small {
+  margin-left: 8px;
   font-size: var(--fs-body-sm);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-2);
 }
 
 .boostP {
@@ -115,10 +106,6 @@
 
 .pk[data-open='true'] {
   box-shadow: var(--lift), 0 0 0 1.5px var(--border);
-}
-
-.pk[data-current='true'] {
-  background: var(--surface);
 }
 
 .pkHead {
@@ -244,7 +231,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .boost,
   .pkB > * {
     transition: none;
     animation: none;

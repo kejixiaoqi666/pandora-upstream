@@ -2,7 +2,7 @@ import { useId, useState, type KeyboardEvent } from 'react'
 import { ApiError } from '../../../core/api'
 import { href, navigate } from '../../../core/router'
 import { ImageDraftStrip, Input, Select, Skeleton, TextArea, imageDropHandlers, useImageDrafts, useToast } from '../../../ui'
-import { Btn } from '../../kit'
+import { Btn, Icon } from '../../kit'
 import { endsIntent, useIntentKey } from '../common/intent'
 import { orderTitle, useOrder } from '../common/orders'
 import { useCategories, useCreateTicket, useRecentOrders, useUploadImage } from './api'
@@ -19,7 +19,7 @@ const FALLBACK_CATEGORIES = [
   { code: 'other', name: '其他' },
 ]
 
-export function NewTicket({ orderId }: { orderId: string | null }) {
+export function NewTicket({ orderId, immersive }: { orderId: string | null; immersive: boolean }) {
   const toast = useToast()
   const categories = useCategories()
   const create = useCreateTicket()
@@ -78,13 +78,14 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
   }
 
   return (
-    <article className={css.th}>
+    // 打开了新建页（不是宽屏空列表顺带显示的表单）：与会话一样带 data-immersive，手机上外壳藏起底部导航
+    <article className={css.th} data-immersive={immersive || undefined}>
       <a href={href('/tickets')} className={css.back}>
-        ‹ 全部工单
+        <Icon name="chev" size={24} className={css.backIcon} />
+        <span className={css.backText}>全部工单</span>
       </a>
       <div className={css.nf} {...imageDropHandlers(images)}>
         <h2 className={css.nfTitle}>提交新工单</h2>
-        <p className={css.faint}>客服回复后会发消息提醒你。</p>
         <span className={css.lbl} id={catId}>
           问题分类
         </span>
@@ -115,7 +116,7 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
           <TextArea
             label="详细描述"
             rows={6}
-            placeholder="详细描述：用的是哪个 App、哪个节点、什么时候出现的…"
+            placeholder="哪个 App、哪个节点、什么时候出现的…"
             maxLength={5000}
             value={body}
             error={errors.body}
@@ -126,10 +127,7 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
           />
           <div className={css.attach}>
             <ImageDraftStrip drafts={images} />
-            <div className={css.attachRow}>
-              <ImagePick drafts={images} />
-              <span className={css.faint}>截图能帮客服更快找到问题，可粘贴或拖入，最多 10 张</span>
-            </div>
+            <ImagePick drafts={images} />
           </div>
         </div>
         {errors.form && (
@@ -138,9 +136,6 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
           </p>
         )}
         <div className={css.foot}>
-          <span className={css.faint}>
-            至少 10 个字 · {[...body.trim()].length} / 5000
-          </span>
           <Btn tone="hot" busy={create.isPending} onClick={submit}>
             提交
           </Btn>
@@ -168,7 +163,6 @@ function OrderPicker({ value, onChange, error }: { value: string; onChange: (id:
       options={options}
       value={value}
       error={error}
-      hint="账单、支付类问题关联上订单，客服能更快核对"
       onChange={(e) => onChange(e.target.value)}
     />
   )

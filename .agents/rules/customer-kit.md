@@ -56,7 +56,6 @@ globs:
 | `IconDisc({ name, tone })` | `.ico`、`.hg .ico` | 单独用的圆形图标（brand / muted / solid） |
 | `SectionTitle({ aside, as='h2' })` | `h3`、`.h-row` + `h3` | 分区小标题（「这一份」「余额记录」）；`aside` 放右侧动作 |
 | `GroupHeader({ aside })` | `.group-h` | 按月分组的组头 |
-| `Note({ tag, tagTone, sub, go, href?/onClick? })` | `.note` `.k.warn` `.k.danger` `.go` | 横条提醒（待删，见上面「页面里不加横条」）（待支付、重要公告）；手机上隐藏 sub |
 | `Chip({ tone='soft' })` | `.chip` `.chip.rec` | 档位名小胶囊（菜单头、「我的」资料卡），灰底；solid = 推荐 |
 | `Avatar({ name, size='sm', solid })` | `.avatar` `.acct .avatar` `.me-card .avatar` | 首字头像 34 / 48 / 52 |
 | `Num({ as })` | `.num` | 加粗、收紧字距的数字（正文字体）：金额、流量、尾号 |

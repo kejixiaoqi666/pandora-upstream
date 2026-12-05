@@ -30,7 +30,7 @@ function build(): NotificationFixture[] {
   if (scenario() === 'empty') return []
   const ago = (min: number) => new Date(mockNow() - min * 60_000).toISOString()
   const n = (code: string, subject: string, body: string, minutes: number, read: boolean): NotificationFixture => ({ id: randomUUID(), code, subject, body, sent_at: ago(minutes), read_at: read ? ago(minutes - 1) : null })
-  return [
+  const base = [
     n('ticket.replied', '工单有新回复', '你的工单「链接添加到 Clash Verge 失败」客服已回复，点击查看。', 6, false),
     n('order.paid', '订单支付成功', '订单 PD-23392 已支付 ¥25.00，套餐已续上。', 42, false),
     n('quota.warning', '本期流量已用 80%', '专业版本期已用 320 GB / 400 GB，距离重置还有 3 天。', 60 * 26, true),
@@ -39,6 +39,20 @@ function build(): NotificationFixture[] {
     // 没有去处的 code（页面上这条已读后不可点）
     n('subscription.expired', '套餐已到期', '标准版已到期。续费后接着用，链接不变。', 60 * 24 * 9, true),
   ]
+  if (scenario() !== 'multi') return base
+  // multi：攒了一个多月的通知（真站常见几十条），演示消息页的筛选与「再看更多」
+  const more: NotificationFixture[] = []
+  for (let i = 0; i < 36; i++) {
+    const minutes = 60 * (20 + i * 19)
+    const k = i % 6
+    if (k === 0) more.push(n('order.paid', '订单支付成功', `订单 PD-${23300 - i} 已支付 ¥25.00，套餐已续上。`, minutes, i > 2))
+    else if (k === 1) more.push(n('ticket.replied', '工单有新回复', `你的工单「节点 ${i} 连不上」客服已回复，点击查看。`, minutes, true))
+    else if (k === 2) more.push(n('quota.warning', '本期流量已用 80%', '专业版本期已用 320 GB / 400 GB。', minutes, true))
+    else if (k === 3) more.push(n('security.new_login', '新设备登录提醒', '你的账号在一台新的 Windows 设备上登录。如果不是你本人，请立即修改密码。', minutes, i > 4))
+    else if (k === 4) more.push(n('subscription.link_rotated', '订阅链接已更换', '旧链接已失效，在 App 里更新为新链接即可。', minutes, true))
+    else more.push(n('admin.broadcast', '双十二活动预告', '12 月 12 日年付套餐 8 折。', minutes, true))
+  }
+  return [...base, ...more].sort((a, b) => b.sent_at.localeCompare(a.sent_at))
 }
 
 export const messages: MockModule = {

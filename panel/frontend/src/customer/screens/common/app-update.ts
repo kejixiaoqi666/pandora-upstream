@@ -107,9 +107,9 @@ export const APP_UPDATE: Readonly<Record<string, AppUpdateSteps>> = {
 }
 
 /** 每段开头说清「你的配置名」是哪个 */
-export const PROFILE_NAME_HINT = '你的配置名就是「我的套餐」卡片上「App 里显示为」后面的那个名字。'
+export const PROFILE_NAME_HINT = '配置名就是「我的套餐」卡片上「App 里显示为」后面的名字'
 /** 每段末尾的退路：按钮找不到时重新添加一次，效果一样 */
-export const UPDATE_FALLBACK = '找不到这些按钮？在 App 里删掉这个配置，回「我的套餐」点「添加到 App」重新加一次，效果一样。'
+export const UPDATE_FALLBACK = '找不到按钮？在 App 里删掉这个配置，回「我的套餐」重新「添加到 App」，效果一样'
 
 /** 这台设备上推荐的 App，按推荐顺序（先常用的，再「其他 App」） */
 export function guideApps(device: Device): string[] {

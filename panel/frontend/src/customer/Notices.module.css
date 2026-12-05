@@ -1,0 +1,309 @@
+/* 角落里的提醒（Notices.tsx）：一摞小卡片。只有浮在页面上的卡片与展开面板有底和阴影，
+ * 卡片里面不再套标签框，类别靠第二行的颜色字说明。 */
+
+.root {
+  position: relative;
+}
+
+/* 桌面：侧栏里账户按钮上方 */
+.side {
+  margin-bottom: 12px;
+}
+
+/* 手机：底部标签栏（bottom 12 + 高 64）上方，靠右，挨着「我的」 */
+.float {
+  position: fixed;
+  right: 12px;
+  bottom: 86px;
+  z-index: 19;
+  width: min(340px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.float > * {
+  width: 100%;
+}
+
+.float > .pill {
+  width: auto;
+}
+
+/* ---- 收着的一摞 ---- */
+.deck {
+  position: relative;
+}
+
+.deckLayers {
+  padding-bottom: 10px;
+}
+
+.layer {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 5px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 6px 14px -10px color-mix(in srgb, var(--shade) 40%, transparent);
+  opacity: 0.85;
+}
+
+.layer2 {
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  opacity: 0.6;
+}
+
+.card {
+  position: relative;
+  z-index: 1;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 14px 30px -18px color-mix(in srgb, var(--shade) 55%, transparent);
+  animation: rise 0.2s var(--motion-ease-out);
+}
+
+/* 卡片主体：整块可点（待支付是链接，公告是按钮） */
+.main {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  cursor: pointer;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.main:hover,
+.main:active {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.main:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+/* × 只压在第一行右边：只给第一行让位，第二行（倒计时）用满整宽 */
+.card .what {
+  padding-right: 22px;
+}
+
+.what {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.amt {
+  flex: none;
+}
+
+/* 倒计时是要用户看全的，窄（桌面侧栏 200 宽）时换行，不截断 */
+.why {
+  font-size: var(--fs-body-sm);
+  line-height: 1.45;
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.note {
+  color: var(--text-2);
+}
+
+.more {
+  all: unset;
+  cursor: pointer;
+  display: inline-block;
+  margin-top: 8px;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--link);
+}
+
+.more:hover {
+  color: var(--brand-hover);
+}
+
+.more:focus-visible,
+.x:focus-visible,
+.textBtn:focus-visible,
+.pill:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.x {
+  all: unset;
+  cursor: pointer;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-body);
+  line-height: 1;
+  color: var(--text-2);
+}
+
+.x:hover {
+  color: var(--text);
+  background: var(--surface-3);
+}
+
+/* ---- 收成小胶囊 ---- */
+.pill {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 99px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 10px 22px -14px color-mix(in srgb, var(--shade) 55%, transparent);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+
+.pill:hover {
+  background: var(--surface-2);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dotWarn {
+  background: var(--warn);
+}
+
+/* ---- 展开：盖在这一摞上，向上长 ---- */
+.panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 24px 48px -20px color-mix(in srgb, var(--shade) 50%, transparent);
+  animation: rise 0.18s var(--motion-ease-out);
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 6px;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.textBtn {
+  all: unset;
+  cursor: pointer;
+  font-weight: var(--fw-semibold);
+  color: var(--link);
+}
+
+.textBtn:hover {
+  color: var(--brand-hover);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 行之间只靠间距和悬停底色分，不画框 */
+.row {
+  position: relative;
+  padding: 10px 8px;
+  border-radius: 12px;
+}
+
+.rowClosable {
+  padding-right: 36px;
+}
+
+/* 展开后是看全部的：标题不截断 */
+.row .title {
+  white-space: normal;
+}
+
+.row:hover {
+  background: var(--surface-3);
+}
+
+/* 读公告的弹层 */
+.eyebrow {
+  margin: 0 0 12px;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.annBody {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: var(--fs-body-sm);
+  line-height: 1.6;
+  color: var(--text);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .panel {
+    animation: none;
+  }
+}
