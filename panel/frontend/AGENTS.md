@@ -23,7 +23,7 @@
 - 只在开发期存在的东西不能进产物：showcase 的 mode 在 build 时会被拒绝，`dev/` 假后端只在 serve 时挂上。守卫：`tests/theme-boot.test.ts`
 - 死代码由 knip 钉住（`npm run lint` = eslint + knip，配置 `knip.jsonc`）：没人用的文件、导出、类型、依赖都报，只给测试用的不算没人用。新加入口（新的 vite mode、node 直接跑的脚本、被 spawn 的文件）要加进 `entry`，否则它和它引的东西全报未使用；误报写进忽略项并注明理由
 - UI 改动怎么做（命令都在 run-pandora skill「假后端」一节）：
-  - **小改**（间距、文案、样式、单个组件）：直接改代码。开假后端（`amp orb services ensure`），把 portal 地址给用户，页面热更新只要 0.1–0.2 秒。用户用 portal 页上的浮动批注按钮直接点元素提意见，意见会回到线程里。改完用 `ui-shots.sh` 截受影响的状态看一遍；改共享组件、令牌、全局样式的，再用冻结时钟（`PANDORA_MOCK_NOW`）跑改前改后的 `ui-diff.sh`，查清波及了哪些页面。
-  - **大改**（改布局、改交互流程、重做页面）：先截现状（`ui-shots.sh`），按现有令牌与组件的样子做 2–3 个可交互 HTML 原型（artifact 的 visual，或 `dev/prototype/`），附截图让用户比方向。拍板后用真实组件落地，开 portal 细调；最后走 flow-walk、ux-review（`page-check.js` 带错位检查）与前端检查（verify skill）。
+  - **小改**（间距、文案、样式、单个组件）：直接改代码。开假后端（`amp orb services ensure`），把 Amp 给的预览地址发给用户，页面热更新只要 0.1–0.2 秒。用户用预览页上的浮动批注按钮直接点元素提意见，意见会回到线程里。改完用 `ui-shots.sh` 截受影响的状态看一遍；改共享组件、令牌、全局样式的，再用冻结时钟（`PANDORA_MOCK_NOW`）跑改前改后的 `ui-diff.sh`，查清波及了哪些页面。
+  - **大改**（改布局、改交互流程、重做页面）：先截现状（`ui-shots.sh`），按现有令牌与组件的样子做 2–3 个可交互 HTML 原型（artifact 的 visual，或 `dev/prototype/`），附截图让用户比方向。拍板后用真实组件落地，开预览地址细调；最后走 flow-walk、ux-review（`page-check.js` 带错位检查）与前端检查（verify skill）。
   - 用户端首页是 Go 片段：`PANDORA_DEV_HOME=1` 的假后端就能调，不起真面板。
 - 验证：`make frontend-check` 跑 lint、typecheck、vitest 和两次构建；`make frontend-embed` 把产物同步进 `panel/web/{admin,customer}`，最后由 `panel/web/app_test.go` 对真实产物裁决
