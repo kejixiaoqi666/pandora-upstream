@@ -1,5 +1,6 @@
 import type { MockContext, MockModule } from '../types.ts'
 import { gate, scenario } from './fixtures.ts'
+import { mockNow } from '../clock.ts'
 
 interface Article {
   slug: string
@@ -79,7 +80,7 @@ const ARTICLES: readonly Article[] = [
 ]
 
 function publishedAt(a: Article): string {
-  return new Date(Date.now() - a.daysAgo * 86_400_000).toISOString()
+  return new Date(mockNow() - a.daysAgo * 86_400_000).toISOString()
 }
 
 function view(a: Article, withBody: boolean) {

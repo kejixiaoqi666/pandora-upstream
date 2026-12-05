@@ -3,6 +3,7 @@ import { stalePendingCount } from './billing-store.ts'
 import { pendingApplicationCount } from './reseller.ts'
 import { recordAdminAudit } from './security.ts'
 import { certAttentionSummary, nodeTrafficRows, offlineNodes, reportNodeCounts } from './nodes.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 确定性的伪数据：同一天得到同一组数，刷新不跳
@@ -15,7 +16,7 @@ function wave(i: number, seed: number): number {
 
 /** 距今 daysAgo 天那一天的收入拆分（分）；天序号按绝对日期取，跨请求一致 */
 function dailyRevenue(daysAgo: number) {
-  const dayIndex = Math.floor(Date.now() / DAY_MS) - daysAgo
+  const dayIndex = Math.floor(mockNow() / DAY_MS) - daysAgo
   const credit = Math.max(0, Math.round(620_000 + 380_000 * wave(dayIndex, 1)))
   const debit = dayIndex % 9 === 0 ? Math.round(credit * 0.04) : 0
   const adjustment = dayIndex % 13 === 0 ? -5_000 : 0
@@ -23,7 +24,7 @@ function dailyRevenue(daysAgo: number) {
 }
 
 function localDate(daysAgo: number): string {
-  const d = new Date(Date.now() - daysAgo * DAY_MS)
+  const d = new Date(mockNow() - daysAgo * DAY_MS)
   const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
@@ -67,10 +68,10 @@ function trafficWindow(ctx: MockContext) {
     ctx.fail(422, 'validation_failed', '参数不合法：range 仅支持 24h / 7d / 30d，limit 仅支持 5 / 10 / 20')
     return null
   }
-  let snapshot = new Date()
+  let snapshot = mockDate()
   if (snapRaw !== null) {
     const at = new Date(snapRaw)
-    const age = Date.now() - at.getTime()
+    const age = mockNow() - at.getTime()
     if (Number.isNaN(at.getTime()) || !/Z$/.test(snapRaw) || age < 0 || age > 31 * DAY_MS) {
       ctx.fail(422, 'validation_failed', 'snapshot_at 须为 31 天内的 RFC3339 UTC 时间')
       return null
@@ -119,7 +120,7 @@ const INTEGRITY_CODES = [
 
 // 巡检结果（照 report/service/integrity.go）：两台服务器长时间离线、一个在役节点长时间零流量在报，其余为 0；已确认的记 acked_at
 const INTEGRITY_FAILING: Record<string, number> = { server_offline_long: 2, node_zero_traffic: 1 }
-const integrityFailingSince = new Date(Date.now() - 2 * 86400_000).toISOString()
+const integrityFailingSince = new Date(mockNow() - 2 * 86400_000).toISOString()
 const integrityAcked = new Map<string, string>()
 
 function integrityCheck(code: string, checkedAt: string) {
@@ -134,7 +135,7 @@ function isInt(raw: string | null): boolean {
 export const dash: MockModule = {
   routes: {
     'GET /v1/dashboard/tasks': (ctx) => {
-      const checkedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+      const checkedAt = new Date(mockNow() - 10 * 60 * 1000).toISOString()
       const items = [
         { kind: 'tickets_open', count: 7, high_priority: 2, oldest_wait_seconds: 3 * 3600 + 540 },
         { kind: 'withdrawals_pending', count: 3, amount: 128_000 },
@@ -147,7 +148,7 @@ export const dash: MockModule = {
         // 数据巡检：服务器长时间离线 2 台、在役节点长时间零流量 1 个在报，其余为 0（有没确认的违例时总览待办才出第四格「数据巡检」）
         { kind: 'integrity', checks: INTEGRITY_CODES.map((code) => integrityCheck(code, checkedAt)) },
       ]
-      ctx.send(200, { as_of: new Date().toISOString(), items })
+      ctx.send(200, { as_of: mockDate().toISOString(), items })
     },
 
     // 巡检「已确认」（照 report/service/integrity_ack.go）：不认识的代号 404、没有违例 409、重复确认 / 取消没确认的不写不审计
@@ -156,7 +157,7 @@ export const dash: MockModule = {
       if (!INTEGRITY_CODES.includes(code)) return ctx.send(404, { error: { code: 'not_found', message: '不存在或已删除' } })
       if (!(INTEGRITY_FAILING[code] ?? 0)) return ctx.send(409, { error: { code: 'conflict', message: '这一项现在没有违例，不用确认' } })
       if (!integrityAcked.has(code)) {
-        integrityAcked.set(code, new Date().toISOString())
+        integrityAcked.set(code, mockDate().toISOString())
         recordAdminAudit(ctx, { action: 'integrity.acked', resource_type: 'integrity_check', resource_id: null })
       }
       ctx.send(204)
@@ -169,7 +170,7 @@ export const dash: MockModule = {
     },
 
     'GET /v1/dashboard/backlog/notifications': (ctx) => {
-      const now = Date.now()
+      const now = mockNow()
       ctx.send(200, {
         as_of: micros(new Date(now)),
         backlog_state: BACKLOG.backlog_state,
@@ -310,7 +311,7 @@ export const dash: MockModule = {
 
     // state / components 必回，8 个组件总在
     'GET /v1/system/diagnostics': (ctx) => ctx.send(200, {
-      observed_at: new Date().toISOString(),
+      observed_at: mockDate().toISOString(),
       fields: [
         { section: 'serve', key: 'go', label: 'Go 工具链', value: 'go1.26.10', unit: '', source: 'runtime.Version', state: 'ok' },
         { section: 'serve', key: 'http_active', label: '活跃 HTTP 请求（含长连接）', value: '3', unit: '个', source: 'Prometheus / pandora_http_inflight_requests', state: 'ok' },
@@ -331,7 +332,7 @@ export const dash: MockModule = {
       ctx.send(200, { tables: rows.sort((a, b) => b[1] - a[1]).map(([name, bytes]) => ({ name, bytes })) })
     },
     'GET /v1/system/status': (ctx) => {
-      const now = Date.now()
+      const now = mockNow()
       const nodeCounts = reportNodeCounts()
       const config_lagging = 0
       const nodeFabricState = nodeCounts.online < nodeCounts.total || config_lagging > 0 ? 'warn' : 'ok'
@@ -412,7 +413,7 @@ export const dash: MockModule = {
       const days = n >= 1 && n <= 90 ? n : 14
       const points = []
       for (let i = days - 1; i >= 0; i--) {
-        const idx = Math.floor(Date.now() / DAY_MS) - i
+        const idx = Math.floor(mockNow() / DAY_MS) - i
         const registered = Math.max(0, Math.round(70 + 50 * wave(idx, 5)))
         points.push({
           day: localDate(i).slice(5),

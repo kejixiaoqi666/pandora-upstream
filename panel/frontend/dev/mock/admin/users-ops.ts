@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
 import { parseUsersFilter, type MockUserFilter } from './users-filter.ts'
 import type { Group, Sub, User } from './users.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 export interface UsersStore {
   users: User[]
@@ -93,7 +94,7 @@ const JOB_STEP_MS = 60
 const RESULT_TTL_MS = DAY
 
 function jobView(j: GenerationJob) {
-  const elapsed = Date.now() - j.created
+  const elapsed = mockNow() - j.created
   const completed = Math.min(j.total, Math.floor(elapsed / JOB_STEP_MS))
   const done = completed === j.total
   const finishedAt = done ? j.created + j.total * JOB_STEP_MS : null
@@ -110,7 +111,7 @@ function jobView(j: GenerationJob) {
     group_id: j.group_id,
     reason: j.reason,
     error: null,
-    result_available: completed > 0 && (expires === null || Date.now() < expires),
+    result_available: completed > 0 && (expires === null || mockNow() < expires),
     result_expires_at: expires === null ? null : new Date(expires).toISOString(),
     created_at: new Date(j.created).toISOString(),
     started_at: completed > 0 ? new Date(j.created).toISOString() : null,
@@ -275,7 +276,7 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
             display_name: null,
             status: 'active',
             group_id: groupId || null,
-            created_at: new Date().toISOString(),
+            created_at: mockDate().toISOString(),
             last_login_at: null,
             email_verified: true,
             balance: 0,
@@ -295,7 +296,7 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
           email_domain: domain,
           group_id: groupId || null,
           reason,
-          created: Date.now(),
+          created: mockNow(),
           users: made,
         }
         generationJobs.unshift(job)
@@ -433,7 +434,7 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
             nodes: s.online_devices ? 1 + (k % Math.min(3, s.online_devices)) : 0,
             overridden: s.device_limit_override !== null,
             exceeded: limit > 0 && s.online_devices > limit + device.grace,
-            last_seen_at: s.online_devices ? new Date(Date.now() - ((k * 37) % 290) * 1000).toISOString() : null,
+            last_seen_at: s.online_devices ? new Date(mockNow() - ((k * 37) % 290) * 1000).toISOString() : null,
           }
         })
       ctx.send(200, { devices: rows, mode: device.mode, grace: device.grace, window_minutes: device.window_minutes })
@@ -499,7 +500,7 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
         if (sub.status !== 'active') return err(409, 'conflict', '只有生效中的订阅可以延长时长')
         if (!sub.current_period_end) return err(422, 'validation_failed', '这条订阅没有到期时间，不需要延长')
         const previous = sub.current_period_end
-        const end = new Date(Math.max(Date.parse(previous), Date.now()) + days * DAY).toISOString()
+        const end = new Date(Math.max(Date.parse(previous), mockNow()) + days * DAY).toISOString()
         sub.current_period_end = end
         return { status: 200, body: { subscription_id: sub.id, user_email: owner.email, days, previous_end: previous, period_end: end } }
       })

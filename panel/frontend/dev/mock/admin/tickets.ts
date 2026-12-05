@@ -13,6 +13,7 @@ import {
   seedImage,
   storeImage,
 } from '../ticket-images.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // 图片张数：一条回复最多 10 张（Go 的 RoundImageLimit），整张工单累计 50 张（TicketImageLimit）
 const ROUND_IMAGE_LIMIT = 10
@@ -61,7 +62,7 @@ interface Row {
 }
 
 const MIN = 60_000
-const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * MIN).toISOString()
+const at = (minutesAgo: number) => new Date(mockNow() - minutesAgo * MIN).toISOString()
 // support.slaHours：[首次响应, 解决] 小时
 const SLA: Record<Priority, [number, number]> = { urgent: [1, 8], high: [4, 24], normal: [12, 72], low: [24, 168] }
 const PRIORITY_ORDER: Record<Priority, number> = { urgent: 0, high: 1, normal: 2, low: 3 }
@@ -83,7 +84,7 @@ function seed(
   messages: Msg[],
   extra: Partial<Row> = {},
 ): Row {
-  const created = Date.now() - createdMinutesAgo * MIN
+  const created = mockNow() - createdMinutesAgo * MIN
   const [first, resolve] = SLA[priority]
   return {
     id: randomUUID(),
@@ -246,7 +247,7 @@ let macros = [
 // 视图：与 Go 的 json tag 一致——omitempty 的字段为空时省略，closed_reason / related_order 恒在
 // ---------------------------------------------------------------------------
 function breached(t: Row): boolean {
-  return t.first_responded_at === null && Date.parse(t.sla_first_response_due) < Date.now() && t.status === 'open'
+  return t.first_responded_at === null && Date.parse(t.sla_first_response_due) < mockNow() && t.status === 'open'
 }
 
 /** 待处理：未解决且最后一条非系统消息的作者不是客服（同 Go 的 awaiting_agent） */
@@ -322,7 +323,7 @@ export const freshTicketIds = () =>
 
 const notFound: MockResult = { status: 404, body: envelope('not_found', '工单不存在') }
 const touch = (t: Row) => {
-  t.updated_at = new Date().toISOString()
+  t.updated_at = mockDate().toISOString()
 }
 
 async function reviseMessage(ctx: MockContext, withdraw: boolean) {
@@ -419,7 +420,7 @@ export const tickets: MockModule = {
         let n = 0
         for (const t of rows) {
           if (!breached(t) || t.escalated_at) continue
-          t.escalated_at = new Date().toISOString()
+          t.escalated_at = mockDate().toISOString()
           t.priority = t.priority === 'low' ? 'normal' : t.priority === 'normal' ? 'high' : 'urgent'
           t.messages.push(msg('system', null, '首次响应超时，系统自动升级', 0))
           touch(t)
@@ -490,7 +491,7 @@ export const tickets: MockModule = {
         t.status = 'open'
         t.resolved_at = null
         t.closed_reason = null
-        t.first_responded_at ??= new Date().toISOString()
+        t.first_responded_at ??= mockDate().toISOString()
         touch(t)
         return { status: 200, body: { ok: true } }
       })
@@ -508,7 +509,7 @@ export const tickets: MockModule = {
         if ([...reason].length > 500) return { status: 422, body: envelope('validation_failed', '请求参数校验未通过', { reason: '原因不能超过 500 个字符' }) }
         const t = find(ctx)
         if (!t) return notFound
-        const now = new Date().toISOString()
+        const now = mockDate().toISOString()
         const next: Status = status === 'resolved' ? 'resolved' : 'open'
         const before = t.status
         t.status = next
@@ -553,7 +554,7 @@ async function saveMacro(ctx: MockContext, id: string | null) {
   if ([...title].length < 1 || [...title].length > 20) fields.title = '标题必须为 1 到 20 个字'
   if ([...text].length < 1 || [...text].length > 5000) fields.body = '内容必须为 1 到 5000 个字'
   if (Object.keys(fields).length) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
-  const now = new Date().toISOString()
+  const now = mockDate().toISOString()
   if (id === null) {
     const created = { id: randomUUID(), title, body: text, sort_order: sortOrder, created_at: now, updated_at: now }
     macros.push(created)

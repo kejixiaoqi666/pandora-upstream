@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { MockModule } from '../types.ts'
 import { isUuid } from './billing.ts'
 import { gate, customerState, scenario, type CustomerState } from './fixtures.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 interface NotificationFixture {
   id: string
@@ -27,7 +28,7 @@ function inbox(userId: string): NotificationFixture[] {
 
 function build(): NotificationFixture[] {
   if (scenario() === 'empty') return []
-  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  const ago = (min: number) => new Date(mockNow() - min * 60_000).toISOString()
   const n = (code: string, subject: string, body: string, minutes: number, read: boolean): NotificationFixture => ({ id: randomUUID(), code, subject, body, sent_at: ago(minutes), read_at: read ? ago(minutes - 1) : null })
   return [
     n('ticket.replied', '工单有新回复', '你的工单「链接添加到 Clash Verge 失败」客服已回复，点击查看。', 6, false),
@@ -51,14 +52,14 @@ export const messages: MockModule = {
       ctx.send(200, { notifications: pool.slice(0, limit), unread: list.filter((x) => !x.read_at).length })
     },
     'POST /v1/me/notifications/read-all': (ctx) => {
-      const now = new Date().toISOString()
+      const now = mockDate().toISOString()
       for (const x of inbox(ctx.user.userId)) x.read_at ??= now
       ctx.send(200, { ok: true })
     },
     'POST /v1/me/notifications/:id/read': (ctx) => {
       if (!isUuid(ctx.params.id)) return ctx.fail(500, 'internal_error', '服务暂时不可用')
       const hit = inbox(ctx.user.userId).find((x) => x.id === ctx.params.id)
-      if (hit) hit.read_at ??= new Date().toISOString()
+      if (hit) hit.read_at ??= mockDate().toISOString()
       ctx.send(200, { ok: true })
     },
     // 最多 20 条，置顶优先、再按发布时间倒序

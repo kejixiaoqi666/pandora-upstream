@@ -1,5 +1,6 @@
 import type { Json, MockModule } from '../types.ts'
 import { userStore } from './users.ts'
+import { mockDate } from '../clock.ts'
 
 // 按用户单独的佣金设置（与 Go 的 commission overrides 一致）：不给或给 null 的项跟全局走，再设整行覆盖。
 
@@ -72,7 +73,7 @@ export const commissionOverrides: MockModule = {
         email: user.email,
         rate_percent: rate,
         scope: scope as 'first_order' | 'every_order' | null,
-        updated_at: new Date().toISOString(),
+        updated_at: mockDate().toISOString(),
       }
       overrides.set(user.id, row)
       ctx.send(200, { override: overrideView(row) })

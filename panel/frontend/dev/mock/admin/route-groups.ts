@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
 import { canonicalTag, emptyBody, globalRouting, isBuiltin, setDanglingSource, storedRoute, validateRouting, type RoutedNode } from './nodes-infra.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 const err = (status: number, code: string, message: string, fields?: Record<string, string>): MockResult => ({ status, body: { error: { code, message, ...(fields ? { fields } : {}) } } })
 const invalid = (fields: Record<string, string>) => err(422, 'validation_failed', '请求参数校验未通过', fields)
@@ -32,9 +33,9 @@ export function routeKey(r: Json): string {
   return createHash('sha256').update(`${o.outbound_tag ?? ''}\0${JSON.stringify(canon(o.matcher ?? {}))}`).digest('hex').slice(0, 16)
 }
 
-const now = () => new Date().toISOString()
+const now = () => mockDate().toISOString()
 function group(name: string, description: string, sort_order: number, outbounds: Outbound[], routes: Json[]): RouteGroup {
-  const at = new Date(Date.now() - 86400_000 * 7).toISOString()
+  const at = new Date(mockNow() - 86400_000 * 7).toISOString()
   return { id: randomUUID(), name, description, sort_order, row_version: 1, created_at: at, updated_at: at, outbounds, routes, members: [] }
 }
 

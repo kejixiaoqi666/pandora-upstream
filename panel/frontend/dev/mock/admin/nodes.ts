@@ -33,6 +33,7 @@ import {
   xbRoutes,
   xbRow,
 } from './nodes-xb.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 工具
@@ -44,7 +45,7 @@ const reply = (ctx: MockContext, r: MockResult) => ctx.send(r.status, r.body)
 const text = (v: unknown) => (typeof v === 'string' ? v : '')
 const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : null)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const ago = (sec: number) => new Date(Date.now() - sec * 1000).toISOString()
+const ago = (sec: number) => new Date(mockNow() - sec * 1000).toISOString()
 const GB = 1024 ** 3
 const unknownField = (body: Json, allowed: readonly string[]) => Object.keys(body).find((k) => !allowed.includes(k)) ?? null
 
@@ -152,7 +153,7 @@ function node(p: Partial<Node> & Pick<Node, 'name' | 'node_type' | 'serving_stat
     ...p,
   }
 }
-const fromNow = (ms: number) => new Date(Date.now() + ms).toISOString()
+const fromNow = (ms: number) => new Date(mockNow() + ms).toISOString()
 
 const store: Node[] = [
   node(
@@ -428,7 +429,7 @@ function deliveryOf(n: Node): { delivered: boolean; note: string } {
     const srv = serverById(n.server_id)
     return { delivered: false, note: srv?.status === 'ready' ? DELIVERY_NOTES.nodeNotReady : DELIVERY_NOTES.serverNotReady }
   }
-  const fresh = Date.now() - new Date(hb).getTime() < 600_000
+  const fresh = mockNow() - new Date(hb).getTime() < 600_000
   return { delivered: true, note: fresh ? '' : DELIVERY_NOTES.stale }
 }
 
@@ -505,7 +506,7 @@ const ipIdentifier = (id: string | null): boolean => Boolean(id && (/^[0-9.]+$/.
 function certExpiring(n: Node): boolean {
   if (!n.cert || n.cert.not_after === null) return false
   const horizon = (ipIdentifier(n.cert.identifier) ? 2 : 14) * 86400_000
-  return new Date(n.cert.not_after).getTime() < Date.now() + horizon
+  return new Date(n.cert.not_after).getTime() < mockNow() + horizon
 }
 
 /** 照 Go CertAttentionNodes（指向 node/repo 的 CertAttentionBaseCond / CertFailingCond / CertExpiringCond） */
@@ -694,7 +695,7 @@ export const liveNodeIds = () => store.filter((n) => !n.deleted).map((n) => n.id
 export const storedProtocolConfig = (id: string) => structuredClone(findNode(id)?.protocol_config ?? null)
 const touch = (n: Node) => {
   n.row_version += 1
-  n.updated_at = new Date().toISOString()
+  n.updated_at = mockDate().toISOString()
 }
 const conflict = (n: Node) => err(409, 'conflict', '节点已被其他人修改，请刷新后重试', { row_version: `current=${n.row_version}` })
 
@@ -1019,7 +1020,7 @@ export const nodes: MockModule = {
       if (int(body.row_version) && body.row_version !== n.row_version) return reply(ctx, conflict(n))
       n.serving_status = 'retired'
       n.deleted = true
-      n.name = `${n.name}#deleted-${Date.now()}`
+      n.name = `${n.name}#deleted-${mockNow()}`
       ctx.send(200, { deleted: true })
     },
     // R108 / R113：一步上线，照 node/service 的 ActivateNode：幂等 node_activate；
@@ -1062,7 +1063,7 @@ export const nodes: MockModule = {
       const minutes = Number.isInteger(mParam) && mParam >= 1 && mParam <= 1440 ? mParam : 60
       const srv = serverById(n.server_id)
       if (!srv || !srv.last_heartbeat_at || !srv.probe) return ctx.send(200, { points: [], latest: null })
-      const now = Date.now()
+      const now = mockNow()
       const end = Date.parse(srv.last_heartbeat_at)
       const start = now - minutes * 60_000
       const timestamps: number[] = []
@@ -1171,7 +1172,7 @@ export function offlineNodes(limit: number): {
   const withHb = rows.map((n) => hbOf(n)).filter((t): t is string => t !== null)
   if (withHb.length > 0) {
     const earliest = withHb.reduce((min, t) => (t < min ? t : min))
-    longest = Math.floor((Date.now() - new Date(earliest).getTime()) / 1000)
+    longest = Math.floor((mockNow() - new Date(earliest).getTime()) / 1000)
   }
   return {
     count: rows.length,

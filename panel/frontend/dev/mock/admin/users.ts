@@ -10,6 +10,7 @@ import { userTimelineRoutes } from './users-timeline.ts'
 import { opsRoutes } from './users-ops.ts'
 import { subEditRoutes, subEditSteps } from './users-sub-edit.ts'
 import { adjustRoutes } from './users-adjust.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 数据：确定性生成，vite 重启即复原。前 6 个用户的 id 与仪表盘流量排行里的一致，
@@ -17,7 +18,7 @@ import { adjustRoutes } from './users-adjust.ts'
 // ---------------------------------------------------------------------------
 const DAY = 86_400_000
 const GiB = 1024 ** 3
-const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
+const iso = (msAgo: number) => new Date(mockNow() - msAgo).toISOString()
 
 type SubStatus = 'active' | 'expired'
 
@@ -139,7 +140,7 @@ const NAMES = ['zhang.wei', 'k.liu', 'wu.qing', 'm.chen', 'yao_ops', 'tomato', '
 function makeSub(i: number, j: number, state: 'live' | 'expired'): Sub {
   const [name, price, gib, devices] = PLANS[(i + j) % PLANS.length]!
   const planId = PLAN_IDS[(i + j) % PLANS.length]!
-  const start = Date.now() - ((i * 3 + j * 11) % 28) * DAY - (state === 'expired' ? 40 * DAY : 0)
+  const start = mockNow() - ((i * 3 + j * 11) % 28) * DAY - (state === 'expired' ? 40 * DAY : 0)
   const end = start + 30 * DAY
   const status: SubStatus = state === 'expired' ? 'expired' : 'active'
   const limit = gib === null ? null : gib * GiB
@@ -210,7 +211,7 @@ users[29]!.admin_note = '内部测试号'
 // ---------------------------------------------------------------------------
 // 第 2 位（…02）：专业版 + 体验版，两份都在用、不同款。开别的套餐时没有默认落点
 // 第 5 位（…05）：该邮箱曾被彻底删除后再次注册（后台详情标出）
-users[4]!.purged_before = [{ purged_user_id: randomUUID(), purged_at: new Date(Date.now() - 40 * DAY).toISOString(), reason: '用户要求删除全部数据' }]
+users[4]!.purged_before = [{ purged_user_id: randomUUID(), purged_at: new Date(mockNow() - 40 * DAY).toISOString(), reason: '用户要求删除全部数据' }]
 // 第 1、3 位（…01、…03）：开了两步验证（详情右栏「两步验证 · 已开启」与「关闭」）
 users[0]!.two_factor = true
 users[2]!.two_factor = true
@@ -221,7 +222,7 @@ if (duo.length === 2) {
 }
 // 第 3 位（…03）：加一份一次性套餐（流量畅用 500G，永久）
 const user3 = users[2]!
-const user3Start = Date.now() - 20 * DAY
+const user3Start = mockNow() - 20 * DAY
 const user3End = new Date(user3Start)
 user3End.setFullYear(user3End.getFullYear() + 100)
 user3.subs.push({
@@ -249,7 +250,7 @@ user3.subs.push({
 
 // 第 4 位（…04）：加一份一次性套餐（短期 100G，有效 30 天）
 const user4 = users[3]!
-const user4Start = Date.now() - 5 * DAY
+const user4Start = mockNow() - 5 * DAY
 const user4End = user4Start + 30 * DAY
 user4.subs.push({
   id: randomUUID(),
@@ -641,7 +642,7 @@ const users_: MockModule = {
       const sub = owner?.subs.find((s) => s.id === ctx.params.id)
       if (!owner || !sub) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
       sub.status = 'expired'
-      sub.current_period_end = new Date().toISOString()
+      sub.current_period_end = mockDate().toISOString()
       ctx.send(200, { user_email: owner.email, terminated: true })
     },
 

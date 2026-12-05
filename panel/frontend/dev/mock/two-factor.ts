@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { encodeQr } from '../../src/customer/screens/common/qr.ts'
 import type { AnonContext, MockApp, MockUser } from './types.ts'
 import { rgbPng } from './ticket-images.ts'
+import { mockNow, mockDate } from './clock.ts'
 
 // ---------------------------------------------------------------------------
 // 两步验证（TOTP）的假后端，口径照 Go identity/service/two_factor.go 与 auth/service/two_factor.go：
@@ -80,7 +81,7 @@ export function totpAt(secret: string, step: number): string {
   return String(n).padStart(6, '0')
 }
 
-export const currentStep = (now = Date.now()) => Math.floor(now / 1000 / PERIOD)
+export const currentStep = (now = mockNow()) => Math.floor(now / 1000 / PERIOD)
 
 function qrDataUrl(text: string): string {
   const m = encodeQr(text)
@@ -148,7 +149,7 @@ export function beginTwoFactor(userId: string, email: string, issuer: string) {
 }
 
 /** 在前后 SKEW 个时间片里找与 code 一致的那一片 */
-function matchStep(secret: string, code: string, now = Date.now()): number | null {
+function matchStep(secret: string, code: string, now = mockNow()): number | null {
   const cur = currentStep(now)
   for (let d = -SKEW; d <= SKEW; d++) if (totpAt(secret, cur + d) === code) return cur + d
   return null
@@ -161,7 +162,7 @@ export function enableTwoFactor(userId: string, rawCode: string): string[] | 'no
   const step = matchStep(st.secret, dropSeparators(rawCode))
   if (step === null) return 'bad'
   const codes = newRecoveryCodes()
-  st.enabledAt = new Date().toISOString()
+  st.enabledAt = mockDate().toISOString()
   st.lastStep = step
   st.recovery = new Map(codes.map((c) => [c, false]))
   return codes.map((c) => `${c.slice(0, 5)}-${c.slice(5)}`)
@@ -192,14 +193,14 @@ export function dropTwoFactor(userId: string): boolean {
 
 export function issueChallenge(userId: string, app: MockApp, amr: Challenge['amr']) {
   const token = randomUUID().replaceAll('-', '')
-  challenges.set(token, { userId, app, amr, expires: Date.now() + CHALLENGE_TTL_MS, tries: 0 })
+  challenges.set(token, { userId, app, amr, expires: mockNow() + CHALLENGE_TTL_MS, tries: 0 })
   return { two_factor_required: true as const, challenge: token, expires_in: CHALLENGE_TTL_MS / 1000 }
 }
 
 /** 取一张凭证并记一次尝试；过期、别的入口、试满 5 次都当作没有 */
 export function tryChallenge(token: string, app: MockApp): Challenge | null {
   const c = challenges.get(token)
-  if (!c || c.app !== app || c.expires < Date.now()) return null
+  if (!c || c.app !== app || c.expires < mockNow()) return null
   c.tries++
   if (c.tries > CHALLENGE_TRIES) {
     challenges.delete(token)

@@ -3,6 +3,7 @@ import { cancelOrder, fulfill, isUuid, moveBalance, orderDetail, orderRow, sweep
 import { channelIntent } from './checkout.ts'
 import { gate, customerState } from './fixtures.ts'
 import { isProto, scenario } from './scenario.ts'
+import { mockNow } from '../clock.ts'
 
 const STATUSES = new Set(['pending_payment', 'paid', 'fulfilled', 'cancelled', 'expired'])
 const COUNT_GROUPS = {
@@ -93,7 +94,7 @@ export const orders: MockModule = {
       sweepExpired(state)
       const order = isUuid(ctx.params.id) ? state.orders.find((o) => o.id === ctx.params.id) : undefined
       if (!order) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
-      const now = Date.now()
+      const now = mockNow()
       const recent = (queryLog.get(ctx.user.userId) ?? []).filter((t) => now - t < 60_000)
       if (recent.length >= 6) return ctx.fail(429, 'rate_limited', '请求过于频繁，请稍后再试')
       queryLog.set(ctx.user.userId, [...recent, now])

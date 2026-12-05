@@ -1,6 +1,7 @@
 import { PROTO_PLANS, GIB, type CatalogPlan } from './catalog.ts'
 import { makeSub, type CustomerState, type SubFixture } from './fixtures.ts'
 import type { ProtoScenario } from './scenario.ts'
+import { mockNow } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 购买流程原型（定稿后没有入库）的场景，数据照原型 SCENARIOS：
@@ -117,7 +118,7 @@ export function buildProto(s: ProtoScenario): CustomerState {
   return {
     subs,
     balance,
-    ledger: balance > 0 ? [{ kind: 'balance_topup', delta: balance, memo: '充值', at: new Date(Date.now() - DAY_MS).toISOString() }] : [],
+    ledger: balance > 0 ? [{ kind: 'balance_topup', delta: balance, memo: '充值', at: new Date(mockNow() - DAY_MS).toISOString() }] : [],
     orders: [],
     announcements: [],
     redemptions: [],

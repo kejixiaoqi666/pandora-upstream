@@ -1,3 +1,4 @@
+import { mockNow } from '../clock.ts'
 // 用户画像里的「节点防御」块（GET v1/users/:id/profile 的 defense）
 //
 // 真实后端（node/service/defense_user_view.go）按用户出现过的 IP 现算：每个来源给一条，
@@ -33,8 +34,8 @@ const MIN = 60_000
 const BANDS = ['low', 'watch', 'elevated', 'high', 'severe'] as const
 const bandOf = (score: number): string =>
   score >= 80 ? 'severe' : score >= 60 ? 'high' : score >= 40 ? 'elevated' : score >= 20 ? 'watch' : 'low'
-const at = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
-const soon = (ms: number) => new Date(Date.now() + ms).toISOString()
+const at = (msAgo: number) => new Date(mockNow() - msAgo).toISOString()
+const soon = (ms: number) => new Date(mockNow() + ms).toISOString()
 const ev = (code: string, points: number, detail: string) => ({ code, points, detail })
 
 /**

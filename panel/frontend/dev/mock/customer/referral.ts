@@ -3,6 +3,7 @@ import type { MockModule } from '../types.ts'
 import { BillingError, readStrict } from './billing.ts'
 import { gate, customerState, scenario, type CustomerState } from './fixtures.ts'
 import { personalCodeSingleUse } from './signup.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 const DAY_MS = 86_400_000
 const RATE_PERCENT = 20
@@ -72,7 +73,7 @@ function commissionState(userId: string): CommissionState {
   return state
 }
 
-const ago = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString()
+const ago = (days: number) => new Date(mockNow() - days * DAY_MS).toISOString()
 
 function build(): CommissionState {
   const s = scenario()
@@ -251,7 +252,7 @@ function earliestActiveInvite(c: CommissionState): InviteCodeFixture | null {
 function ensurePrimaryCode(c: CommissionState): InviteCodeFixture {
   if (!c.code) {
     c.code = newCode()
-    c.codeCreatedAt = new Date().toISOString()
+    c.codeCreatedAt = mockDate().toISOString()
     c.codes.push({
       code: c.code,
       status: 'active',
@@ -311,7 +312,7 @@ export const referral: MockModule = {
         invited: 0,
         visits: 0,
         max_uses: null,
-        created_at: new Date().toISOString(),
+        created_at: mockDate().toISOString(),
       }
       c.codes.push(row)
       ctx.send(200, row)
@@ -375,7 +376,7 @@ export const referral: MockModule = {
           status: 'requested',
           tx_hash: '',
           reject_reason: '',
-          requested_at: new Date().toISOString(),
+          requested_at: mockDate().toISOString(),
           completed_at: null,
         })
         return { status: 200, body: { id } }
@@ -393,7 +394,7 @@ export const referral: MockModule = {
         const c = commissionState(ctx.user.userId)
         if (amount > available(c)) return new BillingError(409, 'conflict', '可提现佣金不足。冻结期内的佣金要等解冻后才能转出，提现处理中的金额也不能再转').result()
         const txn = randomUUID()
-        const at = new Date().toISOString()
+        const at = mockDate().toISOString()
         c.transfers.unshift({ ledger_txn_id: txn, amount, created_at: at })
         const wallet = customerState(ctx.user.userId)
         wallet.balance += amount

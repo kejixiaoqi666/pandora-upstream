@@ -2,6 +2,7 @@
 // 只有审计名与次数，没有访问目标；天数 1–90，越界回 422。审计名与种子规则（nodes-infra.ts、route-groups.ts）上填的一致。
 import type { MockContext, MockModule } from '../types.ts'
 import { userStore } from './users.ts'
+import { mockNow } from '../clock.ts'
 
 const DAY_MS = 86_400_000
 const NAMES = [
@@ -37,7 +38,7 @@ export const auditRulesModule: MockModule = {
     'GET /v1/guard/audit-rules': (ctx) => {
       const days = parseDays(ctx)
       if (days === null) return
-      const today = Math.floor(Date.now() / DAY_MS)
+      const today = Math.floor(mockNow() / DAY_MS)
       const rules = NAMES.map((n, ni) => {
         const top = userStore
           .slice(0, HIT_USERS)
@@ -63,7 +64,7 @@ export const auditRulesModule: MockModule = {
       }
       const days = parseDays(ctx)
       if (days === null) return
-      const today = Math.floor(Date.now() / DAY_MS)
+      const today = Math.floor(mockNow() / DAY_MS)
       const items: Array<{ day: string; name: string; hits: number }> = []
       for (let d = 0; d < days; d++) {
         for (const [ni, n] of NAMES.entries()) {

@@ -37,7 +37,50 @@ amp orb services ensure      # 起 .amp/services.yaml 声明的 customer-mock（
   agent-browser --session admin get text body        # 页面可见文字
   ```
 
-- 改了 `dev/` 假后端或 vite 配置后 `amp orb service restart customer-mock`（或 `admin-mock`）；页面源码改动 vite 自己热更新。
+- 改了 `dev/` 假后端或 vite 配置后 `amp orb service restart customer-mock`（或 `admin-mock`）；页面源码改动 vite 自己热更新（实测 0.1–0.2 秒，不用重开页面）。
+- 怎么选「直接改 + 热更新」还是「先出原型」，见 `panel/frontend/AGENTS.md`「UI 改动怎么做」。
+- 同一入口要第二个 vite 实例（并行测试、冻结时钟的一份）时加 `--bypass-lock`：vite 8 发现同一工程已有 dev 进程就拒绝启动。
+
+### 一条命令截一组状态
+
+```bash
+bash .agents/skills/run-pandora/scripts/ui-shots.sh customer .amp/in/artifacts/shots/after /subs /plans   # 后台把 customer 换成 admin
+```
+
+- 免点登录（页面里调登录接口，浏览器会话里已登过就复用，不会每次多一台「登录的设备」），用户端 375 与 1280、后台 1280，浅色深色各一张，再拼一张 `<app>-contact.jpg` 总览图，一次 view_media 看完。
+- 页面常驻：每种宽度 × 主题只刷新一次，地址之间改 `location.hash`，等「没有 `aria-busy`、正文 400ms 不再变」就截，不用固定 sleep；动画与过渡注入样式关掉。实测 8 张约 17–20 秒、12 张约 30 秒。
+- 环境变量：`PORT`（另起的实例）、`WIDTHS`、`THEMES`、`NO_LOGIN=1`（截首页、登录页）。
+- 总览图里看着不对的，打开那一张原图再判；带文字目标的 view_media 在缩小的总览图上会误判深色卡片。
+
+### 改前改后逐像素对比
+
+改共享组件、令牌、全局样式时，用它查「波及了哪些页面」，比人眼翻截图可靠：
+
+```bash
+# 冻结时钟的假后端（一份就够；同一个 PANDORA_MOCK_NOW，改前改后才可比）
+amp orb service start fe-frozen --cwd panel/frontend --port 5191 \
+  --command 'PANDORA_MOCK_NOW=2026-12-04T06:00:00Z npm run dev:customer -- --host 0.0.0.0 --port "$PORT" --strictPort --bypass-lock'
+PORT=5191 bash .agents/skills/run-pandora/scripts/ui-shots.sh customer /tmp/shots/before /subs /plans /orders /account
+# …改样式，vite 热更新…
+PORT=5191 bash .agents/skills/run-pandora/scripts/ui-shots.sh customer /tmp/shots/after  /subs /plans /orders /account
+bash .agents/skills/run-pandora/scripts/ui-diff.sh /tmp/shots/before /tmp/shots/after 0   # 有差的列出来，差异图在 after/diff/
+```
+
+- `PANDORA_MOCK_NOW`（`dev/mock/clock.ts`）：假后端的「现在」与页面里的 `Date` 停在同一刻，倒计时、「几分钟前」、登录时间不再变。实测隔一分钟拍两遍 8 张：冻结时 8/8 逐像素相同，真实时钟 8/8 有差（0.008%–0.1%）。
+- 时间停住后，靠时间流逝才变的东西（冷却、会话过期、限频窗口、30 秒宽限）也不变，测这些时别设。
+- 灵敏度：`Table.module.css` 的单元格内边距改 1px，用户列表差 4%、套餐页 1.5%。阈值缺省 0.1%；冻结时钟下不改代码就是 0，阈值可以给 0。
+- 后台同样适用（`dev:admin` 加同一个变量）：实测 `/servers`、`/nodes/nodes`、`/users/list`、`/dash` 隔 25 秒两遍全部 0 差异；真实时钟下 `/servers` 有 0.06% 的心跳噪声。
+
+### 用户端首页（Go 片段）不起真面板
+
+```bash
+amp orb service start home-dev --cwd panel/frontend --port 5193 \
+  --command 'PANDORA_DEV_HOME=1 npm run dev:customer -- --host 0.0.0.0 --port "$PORT" --strictPort --bypass-lock'
+```
+
+- 入口页在 `#root` 前插入 Go 真模板（`panel/internal/pkg/webapp/home_render.go` 的 `renderHome`）渲染的首页片段，数据是夹具 `panel/frontend/dev/home-preview.json`（字段名照 `home.go` 的 `Home`）。经 `go test -run ^TestHomePreview$`（`home_preview_test.go`）渲染，不复刻模板。
+- 改 `home.css` 走热更新；改 `home_render.go` 或夹具，页面整页刷新并重新渲染，实测 1.5–2.3 秒（第一次编译约 14 秒）。原来要起真面板，冷启动约 8 分钟。
+- 未登录打开 `/` 看首页；已登录（会话提示在）时首页被藏起来，`localStorage.clear()` 后刷新。
 
 ## 构建 Go
 

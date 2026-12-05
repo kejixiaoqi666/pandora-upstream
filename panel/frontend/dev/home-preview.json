@@ -1,0 +1,28 @@
+{
+  "SiteName": "Pandora",
+  "Tagline": "稳定、好用的网络加速。",
+  "Signup": 1,
+  "Intro": "按时间或按流量买，买完扫一下就能用。\n\n全部线路都在后台可见，换链接、续费都在这里。",
+  "Plans": [
+    { "Name": "标准版", "Kind": "按时间", "Badge": "推荐", "Desc": "日常浏览与视频。", "Usage": "每期 200G · 3 台设备", "Price": "¥29.00 / 月", "PriceNote": "季付 ¥79.00 · 年付 ¥299.00" },
+    { "Name": "专业版", "Kind": "按时间", "Desc": "更大流量，不限速。", "Usage": "每期 500G · 5 台设备", "Price": "¥59.00 / 月", "PriceNote": "季付 ¥159.00 · 年付 ¥599.00" },
+    { "Name": "家庭版", "Kind": "按时间", "Usage": "每期 300G · 6 台设备", "Price": "¥49.00 / 月", "PriceNote": "季付 ¥139.00 · 年付 ¥499.00" },
+    { "Name": "畅游一次性", "Kind": "一次性", "Usage": "共 500G · 3 台设备", "Price": "¥50.00", "PriceNote": "有效 30 天" }
+  ],
+  "FAQ": [
+    { "Q": "怎么开始用？", "A": "注册后选一个套餐付款，回到「我的套餐」点「添加到 App」。" },
+    { "Q": "支持哪些设备？", "A": "iPhone、iPad、安卓、Windows 与 Mac。\n每个套餐写着能同时用几台。" }
+  ],
+  "Regions": [
+    { "Code": "HK", "Name": "中国香港", "Nodes": 9 },
+    { "Code": "JP", "Name": "日本", "Nodes": 7 },
+    { "Code": "SG", "Name": "新加坡", "Nodes": 4 },
+    { "Code": "US", "Name": "美国", "Nodes": 3 }
+  ],
+  "Apps": [
+    { "Platform": "iPhone / iPad", "Name": "Shadowrocket", "URL": "https://example.invalid/shadowrocket" },
+    { "Platform": "安卓", "Name": "Clash Meta", "URL": "https://example.invalid/clash-meta" },
+    { "Platform": "Windows", "Name": "Clash Verge", "URL": "https://example.invalid/clash-verge" },
+    { "Platform": "Mac", "Name": "Clash Verge", "URL": "https://example.invalid/clash-verge-mac" }
+  ]
+}

@@ -1,5 +1,6 @@
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
 import { recordAdminAudit } from './security.ts'
+import { mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 订阅伪装域名（镜像 node/handler/covers.go + service/covers.go + repo/covers.go，迁移 00084）：
@@ -80,7 +81,7 @@ export const nodeCoverHostsModule: MockModule = {
       if (covers.some((c) => c.cover_host === host && c.address !== address && family(c.address) === family(address))) {
         return reply(ctx, err(409, 'conflict', '这个伪装域名已用于同类（IPv4 或 IPv6）的别的地址'))
       }
-      const now = new Date().toISOString()
+      const now = mockDate().toISOString()
       const found = covers.find((c) => c.address === address)
       let out: Cover
       if (found) {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { MockContext, MockResult } from '../types.ts'
 import { servers } from './nodes-infra.ts'
 import { recordAdminAudit } from './security.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 误判回放与豁免（镜像 node/handler/defense_exempt.go + service/defense_exempt.go、defense_replay.go）
@@ -135,11 +136,11 @@ export interface Manual {
 }
 
 export const manual: Manual[] = [
-  { id: randomUUID(), prefix: '192.0.2.0/24', note: '自家中转（香港）', created_at: new Date(Date.now() - 20 * 86400_000).toISOString(), expires_at: null },
-  { id: randomUUID(), prefix: '198.51.100.200/32', note: '临时联调出口', created_at: new Date(Date.now() - 9 * 86400_000).toISOString(), expires_at: new Date(Date.now() - 2 * 86400_000).toISOString() },
+  { id: randomUUID(), prefix: '192.0.2.0/24', note: '自家中转（香港）', created_at: new Date(mockNow() - 20 * 86400_000).toISOString(), expires_at: null },
+  { id: randomUUID(), prefix: '198.51.100.200/32', note: '临时联调出口', created_at: new Date(mockNow() - 9 * 86400_000).toISOString(), expires_at: new Date(mockNow() - 2 * 86400_000).toISOString() },
 ]
 
-export const active = (m: Manual): boolean => m.expires_at === null || Date.parse(m.expires_at) > Date.now()
+export const active = (m: Manual): boolean => m.expires_at === null || Date.parse(m.expires_at) > mockNow()
 const row = (m: Manual) => ({ ...m, active: active(m) })
 
 export interface Own {
@@ -150,7 +151,7 @@ export interface Own {
 }
 
 /** 「自己的机器」：种子是一台还没出现在回放里的备用落地机（同 Go 按 created_at 倒序） */
-export const own: Own[] = [{ id: randomUUID(), prefix: '198.51.100.64/26', note: '自家落地机（备用）', created_at: new Date(Date.now() - 5 * 86400_000).toISOString() }]
+export const own: Own[] = [{ id: randomUUID(), prefix: '198.51.100.64/26', note: '自家落地机（备用）', created_at: new Date(mockNow() - 5 * 86400_000).toISOString() }]
 
 /** 同 Go CreateOwnSource：宽窄、公网规则同豁免，文案换成标记的说法 */
 const ownPrefixMsg = (msg: string): string => msg.replaceAll('，豁免范围太大等于关掉策略', '').replaceAll('豁免', '标记')
@@ -192,7 +193,7 @@ function seenSources(): Seen[] {
 const OBSERVED_DAYS = 12
 
 export function replay() {
-  const now = Date.now()
+  const now = mockNow()
   const manualPrefixes = manual.filter(active).map((m) => parsePrefix(m.prefix) as Prefix)
   const infra = infraAddrs().map((a) => parsePrefix(`${a}/32`) as Prefix)
   const marks = own.map((o) => ({ o, p: parsePrefix(o.prefix) as Prefix }))
@@ -259,7 +260,7 @@ async function createOwn(ctx: MockContext): Promise<MockResult> {
   const prefix = text(checked.p)
   if (own.length >= MAX_OWN) return err(409, 'conflict', '「自己的机器」标记已达上限，请先清理不用的')
   if (own.some((o) => o.prefix === prefix)) return err(422, 'validation_failed', '请求参数不合法', { prefix: '这个网段已经标记过了' })
-  const o: Own = { id: randomUUID(), prefix, note, created_at: new Date().toISOString() }
+  const o: Own = { id: randomUUID(), prefix, note, created_at: mockDate().toISOString() }
   own.unshift(o)
   recordAdminAudit(ctx, { action: 'node.defense_own.create', resource_type: 'node_defense_own_source', resource_id: o.id, reason: note })
   return { status: 201, body: o }
@@ -280,8 +281,8 @@ async function create(ctx: MockContext): Promise<MockResult> {
   if (body.expires_at !== null && body.expires_at !== undefined) {
     const t = typeof body.expires_at === 'string' ? Date.parse(body.expires_at) : NaN
     if (Number.isNaN(t)) return err(400, 'bad_request', 'expires_at 不是合法时间')
-    if (t <= Date.now()) fields.expires_at = '到期时间必须在未来'
-    else if (t > Date.now() + MAX_LIFE_MS) fields.expires_at = '到期时间最长一年；长期豁免请不填到期时间'
+    if (t <= mockNow()) fields.expires_at = '到期时间必须在未来'
+    else if (t > mockNow() + MAX_LIFE_MS) fields.expires_at = '到期时间最长一年；长期豁免请不填到期时间'
     else expires = new Date(t).toISOString()
   }
   if (Object.keys(fields).length > 0) return err(422, 'validation_failed', '请求参数不合法', fields)
@@ -289,7 +290,7 @@ async function create(ctx: MockContext): Promise<MockResult> {
   const prefix = text(checked.p)
   if (manual.filter(active).length >= MAX_MANUAL) return err(409, 'conflict', '人工豁免已达上限，请先清理不用的')
   if (manual.some((m) => m.prefix === prefix)) return err(422, 'validation_failed', '请求参数不合法', { prefix: '这个网段已经在豁免名单里' })
-  const m: Manual = { id: randomUUID(), prefix, note, created_at: new Date().toISOString(), expires_at: expires }
+  const m: Manual = { id: randomUUID(), prefix, note, created_at: mockDate().toISOString(), expires_at: expires }
   manual.unshift(m)
   recordAdminAudit(ctx, { action: 'node.defense_exemption.create', resource_type: 'node_defense_exemption', resource_id: m.id })
   return { status: 201, body: row(m) }

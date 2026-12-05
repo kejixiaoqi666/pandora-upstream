@@ -3,6 +3,7 @@ import { issueQuickLogin } from '../quick-login.ts'
 import type { MockContext, MockModule } from '../types.ts'
 import { isUuid, readStrict } from './billing.ts'
 import { gate, customerState, scenario, type CustomerState } from './fixtures.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 interface SessionFixture {
   id: string
@@ -52,7 +53,7 @@ function stateOf(userId: string): AccountState {
 }
 
 function build(): AccountState {
-  const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+  const ago = (ms: number) => new Date(mockNow() - ms).toISOString()
   const s = scenario()
   return {
     others:
@@ -98,11 +99,11 @@ function currentSession(ctx: MockContext, state: AccountState): SessionFixture {
   const token = bearer(ctx)
   let created = state.firstSeen.get(token)
   if (!created) {
-    created = new Date().toISOString()
+    created = mockDate().toISOString()
     state.firstSeen.set(token, created)
   }
   // 当前会话正在发请求，认证中间件刚刷新过它（5 分钟节流，这里取整到 5 分钟内的「现在」即可）
-  return { id: sessionIdOf(token), user_agent: String(ctx.req.headers['user-agent'] ?? ''), created_at: created, last_seen_at: new Date().toISOString() }
+  return { id: sessionIdOf(token), user_agent: String(ctx.req.headers['user-agent'] ?? ''), created_at: created, last_seen_at: mockDate().toISOString() }
 }
 
 // Go SessionInfo：country 无人写入（omitempty 缺席），last_seen_at 由认证中间件刷新（R62 / R114）
@@ -134,7 +135,7 @@ function newBindCode(): string {
 function settleTelegram(state: AccountState) {
   const p = state.telegram.pending
   if (!p) return
-  const now = Date.now()
+  const now = mockNow()
   if (now >= p.expires) state.telegram.pending = null
   else if (now - p.issued >= BIND_AFTER_MS && state.telegram.enabled) {
     state.telegram.bound = true
@@ -229,7 +230,7 @@ export const account: MockModule = {
       const t = state.telegram
       if (!t.enabled) return ctx.fail(422, 'validation_failed', '站点还没有启用 Telegram 通知')
       if (t.bound) return ctx.fail(409, 'conflict', '你已经绑定过 Telegram 了')
-      const now = Date.now()
+      const now = mockNow()
       // 再次获取时旧码作废
       t.pending = { code: newBindCode(), issued: now, expires: now + BIND_TTL_MS }
       ctx.send(200, { code: t.pending.code, bot_username: BOT, expires_at: new Date(t.pending.expires).toISOString() })

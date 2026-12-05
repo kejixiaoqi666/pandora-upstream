@@ -1,5 +1,6 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 工具
@@ -27,7 +28,7 @@ async function decode(ctx: MockContext, shape: Shape): Promise<Decoded> {
   return { ok: true, body }
 }
 const stamp = (offsetMin = 0, seconds = false) => {
-  const d = new Date(Date.now() + offsetMin * 60_000)
+  const d = new Date(mockNow() + offsetMin * 60_000)
   const p = (n: number) => String(n).padStart(2, '0')
   const s = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
   return seconds ? `${s}:${p(d.getSeconds())}` : s
@@ -169,7 +170,7 @@ function newBindCode(): string {
 function settleAdminTelegram() {
   const p = adminTelegram.pending
   if (!p) return
-  const now = Date.now()
+  const now = mockNow()
   if (now >= p.expires) adminTelegram.pending = null
   else if (now - p.issued >= BIND_AFTER_MS && telegram.enabled) {
     adminTelegram.username = 'ops_admin_tg'
@@ -297,7 +298,7 @@ const DESCRIPTION: Record<string, string> = {
 const SAMPLE: Record<string, string> = { site: '潘多拉面板', plan: '旗舰套餐', days: '3', expires_at: '2026-08-31 23:59', percent: '85', remaining: '3.2 GB', order_no: 'AO20260804-XXXXXX', subject: '无法连接节点', amount: '29.90 CNY', email: 'us***@example.com', ticket_no: 'TK20260804-ABCDEFGH', body: '节点连不上了，麻烦看一下。', traffic: '12.5 GB', balance: '88.00 CNY', subs_url: 'https://panel.example.test/#/subs', order_url: 'https://panel.example.test/#/orders' }
 const tpl = (code: string, channel: string, category: string, vars: string[], override?: { subject: string; body: string }): Tpl => {
   const d = override ?? DEFAULTS[`${code}|${channel}`]!
-  return { code, channel, category, version: override ? 3 : 1, subject: d.subject, body: d.body, vars, updated_at: new Date(Date.now() - 86_400_000 * 20).toISOString() }
+  return { code, channel, category, version: override ? 3 : 1, subject: d.subject, body: d.body, vars, updated_at: new Date(mockNow() - 86_400_000 * 20).toISOString() }
 }
 const templates: Tpl[] = [
   tpl('admin.broadcast', 'email', 'marketing', ['subject', 'body'], { subject: '{{subject}}', body: '{{body}}' }),
@@ -400,7 +401,7 @@ const hooks: MockHook[] = [
   { id: randomUUID(), code: 'hook-ops001', name: 'ops.example.test', description: '', enabled: true, events: ['order.paid', 'order.cancelled'], endpoint_url: 'https://ops.example.test/hooks/orders', secret: 'whsec_ops', timeout_ms: 5000, max_attempts: 5, deliveries: [sent('order.paid', 4, 84), sent('order.paid', 32, 91), sent('order.cancelled', 400, 77), { event: 'order.paid', status: 'queued', attempts: 0, response_code: 0, error_message: '', created_at: stamp(0, true), sent_at: '', duration_ms: null }] },
   { id: randomUUID(), code: 'hook-slack01', name: 'hooks.slack.com', description: '工单提醒', enabled: false, events: ['ticket.created'], endpoint_url: 'https://hooks.slack.com/services/T0/B0/mock', secret: '', timeout_ms: 5000, max_attempts: 3, deliveries: [] },
 ]
-const recent = (d: MockDelivery) => Date.now() - new Date(d.created_at.replace(' ', 'T')).getTime() < 7 * 86_400_000
+const recent = (d: MockDelivery) => mockNow() - new Date(d.created_at.replace(' ', 'T')).getTime() < 7 * 86_400_000
 const hookJson = (h: MockHook) => {
   const last = h.deliveries.filter((d) => d.status === 'sent').map((d) => d.sent_at).sort().pop()
   return {
@@ -512,7 +513,7 @@ export const system: MockModule = {
             subscription_id: '0198a7c0-0000-7000-8000-00000000a001',
             url: 'https://sub.example.test/0123456789ab/mock-admin-token',
             fetch_count: 12,
-            last_fetched_at: new Date(Date.now() - 3_600_000).toISOString(),
+            last_fetched_at: new Date(mockNow() - 3_600_000).toISOString(),
             distinct_sources_24h: 2,
             expired: false,
           },
@@ -535,7 +536,7 @@ export const system: MockModule = {
       settleAdminTelegram()
       if (!telegram.enabled) return reply(ctx, failed('站点未启用 Telegram 通知'))
       if (adminTelegram.username !== null) return reply(ctx, err(409, 'conflict', '已经绑定过 Telegram 了'))
-      const now = Date.now()
+      const now = mockNow()
       adminTelegram.pending = { code: newBindCode(), issued: now, expires: now + BIND_TTL_MS }
       ctx.send(200, { code: adminTelegram.pending.code, bot_username: telegram.bot_username, expires_at: new Date(adminTelegram.pending.expires).toISOString() })
     },
@@ -579,7 +580,7 @@ export const system: MockModule = {
       const def = DEFAULTS[`${str(d.body.code)}|${str(d.body.channel)}`]
       if (!def) return reply(ctx, err(404, 'not_found', '这个模板没有内置默认内容'))
       const t = find(str(d.body.code), str(d.body.channel))!
-      Object.assign(t, { subject: def.subject, body: def.body, version: t.version + 1, updated_at: new Date().toISOString() })
+      Object.assign(t, { subject: def.subject, body: def.body, version: t.version + 1, updated_at: mockDate().toISOString() })
       ctx.send(200, { template: rowJson(t) })
     },
     'POST /v1/mail/templates/test': async (ctx) => {
@@ -613,7 +614,7 @@ export const system: MockModule = {
       if (!t) return reply(ctx, err(404, 'not_found', '资源不存在或无权访问'))
       const draft = checkDraft(t, s, body)
       if (isResult(draft)) return reply(ctx, draft)
-      Object.assign(t, { subject: draft.subject, body: draft.body, version: t.version + 1, updated_at: new Date().toISOString() })
+      Object.assign(t, { subject: draft.subject, body: draft.body, version: t.version + 1, updated_at: mockDate().toISOString() })
       ctx.send(200, { template: rowJson(t), preview_subject: render(t.subject), preview_body: render(t.body) })
     },
 

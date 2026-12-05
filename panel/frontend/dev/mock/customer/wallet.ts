@@ -4,6 +4,7 @@ import { findPlan, findPrice, GIB, GIFT_CARDS, type GiftTemplate } from './catal
 import { addInterval, gate, isLiveSub, isRevivable, makeSub, customerState, subPermanent, usedBytes, type CustomerState, type SubFixture } from './fixtures.ts'
 import { ChoiceError, options, resolve, type Candidate, type Choice, type Offer, type Option } from './purchase.ts'
 import { creditOf } from './quote.ts'
+import { mockNow } from '../clock.ts'
 
 const DAY_MS = 86_400_000
 const INVALID = '卡号无效、已被使用或已过期'
@@ -21,7 +22,7 @@ function lookup(state: CustomerState, code: string): GiftTemplate {
 // 纯余额卡为 null；redeem 带 choice，在当前选项里 Match，不在里面回 422 且卡不被用掉
 // ---------------------------------------------------------------------------
 export function candidates(state: CustomerState): Candidate[] {
-  const now = Date.now()
+  const now = mockNow()
   return state.subs.map((s) => ({
     subscriptionId: s.id,
     planId: s.plan_id,
@@ -113,7 +114,7 @@ function placement(state: CustomerState, card: GiftTemplate) {
   const offer = offerOf(card)
   if (!offer) return null
   const [opts, def] = options(offer, candidates(state))
-  const now = Date.now()
+  const now = mockNow()
   const question = card.type === 'plan' ? (def ? '怎么用这张卡？' : '这张卡怎么用？') : (QUESTION[opts[0]?.kind ?? ''] ?? '用在哪一份？')
   return { question, options: opts.map((o) => placementView(state, card, o, now)), default_key: def }
 }
@@ -159,7 +160,7 @@ function grant(state: CustomerState, code: string, card: GiftTemplate, choice: C
   const prize = card.type === 'mystery' ? card.rewards.pool?.[1] : undefined
   const r = prize ?? card.rewards
   const summary: string[] = []
-  const now = Date.now()
+  const now = mockNow()
   // 加时长、重置、送流量都要落在某一份上（Go grant 的 needsSub）：一份可落的都没有就拒绝，卡不被用掉
   if ((r.expire_days || r.reset_quota || r.traffic_bytes) && !sub) throw new BillingError(422, 'validation_failed', NO_PLACEMENT)
   if (r.balance) {

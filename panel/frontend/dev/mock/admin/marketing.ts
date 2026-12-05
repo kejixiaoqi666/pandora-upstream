@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
 import { plans } from './plans-store.ts'
 import { PLAN_IDS } from './users.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 工具：错误信封（幂等表存完整响应，错误也要按信封入表）、未知字段、时间
@@ -23,7 +24,7 @@ function reply(ctx: MockContext, result: MockResult) {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString()
+const days = (n: number) => new Date(mockNow() + n * 86_400_000).toISOString()
 const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : null)
 const text = (v: unknown) => (typeof v === 'string' ? v : '')
 const page = (q: URLSearchParams, def: number, max: number) => {
@@ -475,7 +476,7 @@ export const marketing: MockModule = {
       const norm = normalizeCoupon(body, true)
       if ('status' in norm) return reply(ctx, norm)
       if (coupons.some((c) => c.code === norm.code)) return ctx.fail(409, 'conflict', '这个优惠码已经存在（可能是已删除的券），换一个')
-      const c: Coupon = { ...norm, id: randomUUID(), redeemed_count: 0, status: 'active', created_at: new Date().toISOString() }
+      const c: Coupon = { ...norm, id: randomUUID(), redeemed_count: 0, status: 'active', created_at: mockDate().toISOString() }
       coupons.unshift(c)
       ctx.send(200, { id: c.id, code: c.code })
     },
@@ -497,7 +498,7 @@ export const marketing: MockModule = {
         for (let i = 0; i < count; i++) {
           const code = prefix + randomCode(10)
           made.push(code)
-          coupons.unshift({ ...norm, code, name, id: randomUUID(), redeemed_count: 0, status: 'active', created_at: new Date().toISOString() })
+          coupons.unshift({ ...norm, code, name, id: randomUUID(), redeemed_count: 0, status: 'active', created_at: mockDate().toISOString() })
         }
         return { status: 200, body: { count, codes: made, name } }
       })
@@ -554,7 +555,7 @@ export const marketing: MockModule = {
       const rows = [...hit]
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
         .map((c) => [mask(c.code), c.status, safe(templates.find((t) => t.id === c.template_id)?.name ?? ''), c.batch_id, stamp(c.expires_at), stamp(c.created_at), safe(c.used_email ?? ''), stamp(c.used_at)].map(csvCell).join(','))
-      const now = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+      const now = mockDate().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
       ctx.sendRaw(200, {
         contentType: 'text/csv; charset=utf-8',
         text: `\uFEFF${['卡密（掩码）,状态,模板,批次,有效期,生成时间,兑换人,兑换时间', ...rows].join('\n')}\n`,
@@ -576,7 +577,7 @@ export const marketing: MockModule = {
         const b = batches.find((x) => x.id === ctx.params.id)
         if (!b) return notFound()
         if (b.exported_at) return err(409, 'conflict', '该批次已导出，完整卡码不可再次获取')
-        b.exported_at = new Date().toISOString()
+        b.exported_at = mockDate().toISOString()
         b.exported_by_email = ctx.user.email
         const name = templates.find((t) => t.id === b.template_id)?.name ?? ''
         const rows = codes.filter((c) => c.batch_id === b.id).map((c) => [c.code, c.status, c.expires_at ? c.expires_at.slice(0, 16).replace('T', ' ') : '', name].map(csvCell).join(','))
@@ -641,7 +642,7 @@ export const marketing: MockModule = {
         Object.assign(t, fields)
         return ctx.send(200, { template: templateView(t) })
       }
-      const t: Template = { id: randomUUID(), type, ...fields, created_at: new Date().toISOString() }
+      const t: Template = { id: randomUUID(), type, ...fields, created_at: mockDate().toISOString() }
       templates.push(t)
       ctx.send(200, { template: templateView(t) })
     },
@@ -659,7 +660,7 @@ export const marketing: MockModule = {
         if (text(body.expires_at)) {
           const at = new Date(text(body.expires_at))
           if (Number.isNaN(at.getTime()) || !/T.*(Z|[+-]\d\d:\d\d)$/.test(text(body.expires_at))) return invalid({ expires_at: '时间格式不正确' })
-          if (at.getTime() < Date.now()) return invalid({ expires_at: '有效期不能设在过去' })
+          if (at.getTime() < mockNow()) return invalid({ expires_at: '有效期不能设在过去' })
           expires = at.toISOString()
         }
         const t = templates.find((x) => x.id === ctx.params.id)
@@ -768,7 +769,7 @@ export const marketing: MockModule = {
       w.status = body.action === 'approve' ? 'approved' : 'rejected'
       if (body.action === 'reject') {
         w.reject_reason = reason
-        w.completed_at = new Date().toISOString()
+        w.completed_at = mockDate().toISOString()
       }
       ctx.send(200, { status: w.status })
     },
@@ -786,7 +787,7 @@ export const marketing: MockModule = {
         const usdtErr = usdtPaidErrors(w.method, ref, body.paid_usdt_amount)
         if (usdtErr) return invalid(usdtErr)
         w.status = 'paid'
-        w.completed_at = new Date().toISOString()
+        w.completed_at = mockDate().toISOString()
         w.payout_reference = ref.trim()
         const rawPaid = body.paid_usdt_amount
         w.paid_usdt_amount =

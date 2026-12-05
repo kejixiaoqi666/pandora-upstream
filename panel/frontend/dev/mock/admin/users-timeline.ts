@@ -3,6 +3,7 @@
 
 import type { MockRoute } from '../types.ts'
 import type { User } from './users.ts'
+import { mockNow } from '../clock.ts'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -77,7 +78,7 @@ export function userTimelineRoutes(deps: { users: User[] }): Record<string, Mock
         return
       }
 
-      const now = Date.now()
+      const now = mockNow()
       const all = Array.from({ length: TOTAL }, (_, i) => {
         const t = ROUND[i % ROUND.length]!
         const actorKind = t.who === 'user' ? 'user' : t.who === 'admin' ? 'admin' : 'anonymous'

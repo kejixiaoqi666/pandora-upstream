@@ -2,6 +2,7 @@ import type { MockModule } from '../types.ts'
 import { gate, MOCK_TIMEZONE, customerState, SCENARIOS, setScenario, zoneMidnight } from './fixtures.ts'
 import { PROTO_START } from './proto.ts'
 import { isProto, scenario } from './scenario.ts'
+import { mockNow } from '../clock.ts'
 
 export const overview: MockModule = {
   anonymous: {
@@ -29,7 +30,7 @@ export const overview: MockModule = {
     // 测试用：把本人所有待支付单的付款期限拨到一分钟前（不关单），走「超过付款期限」的两条 409
     'POST /v1/__mock/expire-orders': (ctx) => {
       const state = customerState(ctx.user.userId)
-      const past = new Date(Date.now() - 60_000).toISOString()
+      const past = new Date(mockNow() - 60_000).toISOString()
       let n = 0
       for (const o of state.orders) {
         if (o.status !== 'pending_payment') continue

@@ -1,6 +1,7 @@
 import type { Json, MockContext, MockModule } from '../types.ts'
 import { recordAdminAudit } from './security.ts'
 import { userStore } from './users.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 后台「分销」（镜像 reseller/handler 的 RegisterAdmin 与 settings 的 v1/settings/reseller）：
@@ -35,7 +36,7 @@ interface Member {
 const DISCOUNT_BP_MAX = 9000
 const DAILY_LIMIT_MAX = 2000
 
-const dayAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString()
+const dayAgo = (d: number) => new Date(mockNow() - d * 86_400_000).toISOString()
 const u = (i: number) => userStore[i]!
 
 // 种子：两条待审、一条已驳回、两位分销商（一位暂停）
@@ -151,7 +152,7 @@ export const reseller: MockModule = {
       if (!a) return
       // 同 Go：申请不存在、已审核过先说，再问要不要确认
       if (discount !== null && !aboveUnifiedOk(ctx, discount, body.confirm_above_unified === true)) return
-      const now = new Date().toISOString()
+      const now = mockDate().toISOString()
       a.status = 'approved'
       a.reviewed_at = now
       const m = members.find((x) => x.user_id === a.user_id)
@@ -171,7 +172,7 @@ export const reseller: MockModule = {
       if (!a) return
       a.status = 'rejected'
       a.reject_reason = reason
-      a.reviewed_at = new Date().toISOString()
+      a.reviewed_at = mockDate().toISOString()
       recordAdminAudit(ctx, { action: 'reseller.rejected', resource_type: 'reseller_application', resource_id: a.id, reason })
       ctx.send(204)
     },

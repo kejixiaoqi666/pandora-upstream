@@ -3,6 +3,7 @@
 
 import type { MockRoute } from '../types.ts'
 import type { User } from './users.ts'
+import { mockNow } from '../clock.ts'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const HOUR_MS = 3_600_000
@@ -38,7 +39,7 @@ export function trafficRoutes(deps: { users: User[] }): Record<string, MockRoute
         return
       }
       const seed = seedOf(id)
-      const now = Date.now()
+      const now = mockNow()
       const hourNow = Math.floor(now / HOUR_MS)
       const hourly = []
       for (let i = HOURS - 1; i >= 0; i--) {

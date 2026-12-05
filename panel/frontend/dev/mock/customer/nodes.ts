@@ -5,6 +5,7 @@ import { GIB, MIN_PAYMENT, type CatalogPrice } from './catalog.ts'
 import { addInterval, customerState, gate, isLiveSub, scenario, type CustomerState } from './fixtures.ts'
 import { applyBalance } from './purchase.ts'
 import type { QuoteRow } from './quote.ts'
+import { mockNow } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 独立节点（用户端）：照 Go order/handler/node_shop.go、subscription/handler/node_grants.go 与 order/service/node_order.go
@@ -70,7 +71,7 @@ export function nextTrafficEnd(anchor: number, now: number): number {
 function seed(state: CustomerState): NodeState {
   const s = scenario()
   if (s !== 'default' && s !== 'multi') return { products: [], grants: [] }
-  const now = Date.now()
+  const now = mockNow()
   const live = state.subs.filter(isLiveSub)
   const products: Product[] = [
     {
@@ -234,7 +235,7 @@ setNodeFulfiller((state, e, now) => {
 })
 
 function grantsView(state: CustomerState) {
-  const now = Date.now()
+  const now = mockNow()
   const ns = nodeState(state)
   const live = new Set(state.subs.filter(isLiveSub).map((s) => s.id))
   const held = new Set(state.subs.map((s) => s.id))
@@ -269,7 +270,7 @@ export const nodes: MockModule = {
       if (!(await gate(ctx))) return
       const state = customerState(ctx.user.userId)
       const ns = nodeState(state)
-      const now = Date.now()
+      const now = mockNow()
       const hasLive = state.subs.some(isLiveSub)
       const targets = targetsOf(state)
       const items = ns.products.flatMap((p) => {
@@ -304,7 +305,7 @@ export const nodes: MockModule = {
       const sub = body.subscription_id
       if (!isUuid(sub)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { subscription_id: '请选一份套餐' })
       const g = nodeState(state).grants.find((x) => x.id === ctx.params.id)
-      if (!g || !liveGrant(g, Date.now())) return ctx.fail(404, 'not_found', '资源不存在')
+      if (!g || !liveGrant(g, mockNow())) return ctx.fail(404, 'not_found', '资源不存在')
       if (g.subscription_id === sub) return ctx.send(200, grantsView(state))
       const msg = '这一份不能放这个节点：要选正在用的、同一个套餐的那份'
       if (!targetsOf(state).includes(sub)) return ctx.fail(422, 'validation_failed', msg, { subscription_id: msg })

@@ -1,5 +1,6 @@
 import type { MockRoute } from '../types.ts'
 import type { Sub, User } from './users.ts'
+import { mockNow } from '../clock.ts'
 
 const QUOTA_MAX_BYTES = 10 * 1024 ** 4
 const VALID_PERIODS = new Set(['total', 'cycle', 'day', 'month'])
@@ -74,7 +75,7 @@ export function subEditSteps(store: { users: User[] }): Record<SubEditStep, Mock
       const raw = typeof body.period_end === 'string' ? body.period_end : ''
       const t = Date.parse(raw)
       if (!raw || Number.isNaN(t)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { period_end: '时间格式不正确' })
-      const now = Date.now()
+      const now = mockNow()
       const max = new Date(now)
       max.setFullYear(max.getFullYear() + 10)
       if (!(t > now) || t > max.getTime()) {
@@ -214,5 +215,5 @@ export function setPlanSource(f: (id: string) => PlanBrief | null) {
 /** 续费窗口已关（过期满 30 天），同 Go 的 StateEnded */
 function renewalClosed(sub: Sub): boolean {
   if (sub.status !== 'expired' || !sub.current_period_end) return false
-  return Date.parse(sub.current_period_end) + 30 * 86_400_000 <= Date.now()
+  return Date.parse(sub.current_period_end) + 30 * 86_400_000 <= mockNow()
 }

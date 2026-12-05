@@ -3,6 +3,7 @@ import type { MockResult } from '../types.ts'
 import { addInterval } from './billing-placement.ts'
 import { currentOf, plans, trafficOf } from './plans-store.ts'
 import { seedOrders, setOrderSource, userStore, type Sub, type User } from './users.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 /** users.ts 的 Sub 与订单视图现在还带这几个旧字段（币种、流量包），那边删掉后这里一并删；用展开写进去，那边删了也不报多余属性 */
 const LEGACY_SUB_FIELDS = { currency: 'CNY' }
@@ -10,12 +11,12 @@ const LEGACY_ORDER_FIELDS = { currency: 'CNY' }
 
 const MIN = 60_000
 const DAY = 86_400_000
-const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
+const iso = (msAgo: number) => new Date(mockNow() - msAgo).toISOString()
 /** 不早于本地今天零点：渠道卡「今日成交」在凌晨启动时也有数 */
 const todayIso = (msAgo: number) => {
-  const midnight = new Date()
+  const midnight = mockDate()
   midnight.setHours(0, 0, 1, 0)
-  return new Date(Math.min(Date.now(), Math.max(midnight.getTime(), Date.now() - msAgo))).toISOString()
+  return new Date(Math.min(mockNow(), Math.max(midnight.getTime(), mockNow() - msAgo))).toISOString()
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const isUuid = (v: string | undefined): v is string => !!v && UUID.test(v)
@@ -24,7 +25,7 @@ export const invalid = (fields: Record<string, string>) => err(422, 'validation_
 export const NOT_FOUND = err(404, 'not_found', '资源不存在或无权访问')
 
 /** 本地日期 YYYY-MM-DD（假后端把本机时区当租户时区） */
-export function todayLocal(at = new Date()): string {
+export function todayLocal(at = mockDate()): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
 }
@@ -93,7 +94,7 @@ export const providerSecretMeta = new Map<string, Partial<Record<'key' | 'webhoo
 /** 记一次密钥修改：只记真改了的那项 */
 export function stampSecrets(id: string, before: { key?: string; webhook_secret?: string }, after: { key?: string; webhook_secret?: string }, by: string) {
   const meta = providerSecretMeta.get(id) ?? {}
-  const at = new Date().toISOString()
+  const at = mockDate().toISOString()
   if (after.key !== before.key) meta.key = { at, by }
   if (after.webhook_secret !== before.webhook_secret) meta.webhook_secret = { at, by }
   providerSecretMeta.set(id, meta)
@@ -399,7 +400,7 @@ const endedRenewal = add(U(17), { kind: 'renewal', total_amount: 4500, payable_a
 export const subscriptionEnded = new Set<string>([endedRenewal.id])
 
 /** 仪表盘 orders_pending_stale 的口径（契约后台-01）：pending_payment 且创建超过 thresholdMs 仍未被过期作业处理 */
-export const stalePendingCount = (thresholdMs: number, now = Date.now()) => orders.filter((o) => o.status === 'pending_payment' && now - Date.parse(o.created_at) > thresholdMs).length
+export const stalePendingCount = (thresholdMs: number, now = mockNow()) => orders.filter((o) => o.status === 'pending_payment' && now - Date.parse(o.created_at) > thresholdMs).length
 
 export const findOrder = (id: string | undefined) => (isUuid(id) ? orders.find((o) => o.id === id) : undefined)
 
@@ -640,7 +641,7 @@ export function providerView(p: Provider) {
   const pays = orders.flatMap((o) => o.payments).filter((x) => x.provider_code === p.code)
   let todayTotal = 0
   for (const x of pays) if (x.status === 'succeeded' && todayLocal(new Date(x.paid_at)) === today) todayTotal += x.amount
-  const since = Date.now() - DAY
+  const since = mockNow() - DAY
   const terminal = orders
     .flatMap((o) => o.intents)
     .filter((i) => i.provider_code === p.code && Date.parse(i.created_at) >= since && ['succeeded', 'cancelled', 'expired'].includes(i.status))
@@ -679,7 +680,7 @@ const adjSeed = (amount: number, reason: string, days: number, email: string | n
   id: randomUUID(),
   amount,
   reason,
-  effective_on: todayLocal(new Date(Date.now() - days * DAY)),
+  effective_on: todayLocal(new Date(mockNow() - days * DAY)),
   created_by: randomUUID(),
   created_by_email: email,
   created_at: iso(days * DAY),

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockModule } from '../types.ts'
 import { recordAdminAudit } from './security.ts'
 import { userStore } from './users.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 独立节点（V-84）：一期授权 + 二期商品（镜像 node/handler/grants.go、products.go 与 service/grants.go、shop.go）
@@ -80,7 +81,7 @@ const grants: Grant[] = []
 const products: Product[] = []
 let seeded = false
 
-const effective = (g: Grant, now = Date.now()) => g.status === 'active' && (g.expires_at === null || Date.parse(g.expires_at) > now)
+const effective = (g: Grant, now = mockNow()) => g.status === 'active' && (g.expires_at === null || Date.parse(g.expires_at) > now)
 const view = (g: Grant) => ({ ...g, effective: effective(g) })
 const invalid = (ctx: MockContext, fields: Record<string, string>) => ctx.fail(422, 'validation_failed', '请检查填写的内容', fields)
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -89,7 +90,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function adminBindProblem(user: (typeof userStore)[number], subId: string): string | null {
   const s = user.subs.find((x) => x.id === subId)
   if (!s) return '这一份不是这个用户的'
-  if (s.status === 'expired' && s.current_period_end !== null && Date.now() - Date.parse(s.current_period_end) > 30 * 86400_000) return '这一份已经停用，不能再绑'
+  if (s.status === 'expired' && s.current_period_end !== null && mockNow() - Date.parse(s.current_period_end) > 30 * 86400_000) return '这一份已经停用，不能再绑'
   return null
 }
 
@@ -120,7 +121,7 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
       allow_renewal: true,
       sort_order: 0,
       row_version: 1,
-      created_at: new Date(Date.now() - 5 * 86400_000).toISOString(),
+      created_at: new Date(mockNow() - 5 * 86400_000).toISOString(),
       traffic_bytes: DEFAULT_TRAFFIC,
       prices: [
         { id: randomUUID(), interval: 'month', interval_count: 1, amount: 1500, status: 'active' },
@@ -141,11 +142,11 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
       subscription_id: sub.id,
       source: 'order',
       status: 'active',
-      expires_at: new Date(Date.now() + 42 * 86400_000).toISOString(),
+      expires_at: new Date(mockNow() + 42 * 86400_000).toISOString(),
       note: '',
-      created_at: new Date(Date.now() - 18 * 86400_000).toISOString(),
+      created_at: new Date(mockNow() - 18 * 86400_000).toISOString(),
       revoked_at: null,
-      traffic: { limit_bytes: DEFAULT_TRAFFIC, used_bytes: Math.round(37.4 * GIB), reset_at: new Date(Date.now() + 12 * 86400_000).toISOString() },
+      traffic: { limit_bytes: DEFAULT_TRAFFIC, used_bytes: Math.round(37.4 * GIB), reset_at: new Date(mockNow() + 12 * 86400_000).toISOString() },
     })
   }
   const productView = (p: Product) => {
@@ -159,7 +160,7 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
       invalid(ctx, { expires_at: '到期时间写成 2026-12-31T23:59:59+08:00 这样的格式' })
       return { ok: false }
     }
-    if (t <= Date.now()) {
+    if (t <= mockNow()) {
       invalid(ctx, { expires_at: '到期时间要晚于现在' })
       return { ok: false }
     }
@@ -192,7 +193,7 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
         if (!node) errors.node_id = '请选一个节点'
         if ([...note].length > NOTE_MAX) errors.note = `备注最多 ${NOTE_MAX} 个字`
         const exp = typeof body.expires_at === 'string' && body.expires_at ? Date.parse(body.expires_at) : null
-        if (exp !== null && (Number.isNaN(exp) || exp <= Date.now())) errors.expires_at = '到期时间要晚于现在'
+        if (exp !== null && (Number.isNaN(exp) || exp <= mockNow())) errors.expires_at = '到期时间要晚于现在'
         if (user && rawSub !== null) {
           const p = adminBindProblem(user, rawSub)
           if (p) errors.subscription_id = p
@@ -212,7 +213,7 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
           status: 'active',
           expires_at: exp === null ? null : new Date(exp).toISOString(),
           note,
-          created_at: new Date().toISOString(),
+          created_at: mockDate().toISOString(),
           revoked_at: null,
           traffic: null,
         }
@@ -256,7 +257,7 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
         if (!g) return { status: 404, body: { error: { code: 'not_found', message: '资源不存在' } } }
         if (g.status !== 'active') return { status: 409, body: { error: { code: 'conflict', message: '这条授权已经收回或已到期' } } }
         g.status = 'revoked'
-        g.revoked_at = new Date().toISOString()
+        g.revoked_at = mockDate().toISOString()
         audit(ctx, 'node.grant_revoke', 'user', g.user_id)
         return { status: 200, body: { deleted: true } }
       })
@@ -295,7 +296,7 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
           allow_renewal: body.allow_renewal !== false,
           sort_order: Number(body.sort_order ?? 0) || 0,
           row_version: 1,
-          created_at: new Date().toISOString(),
+          created_at: mockDate().toISOString(),
           traffic_bytes: traffic.v,
           prices: (prices as Array<Record<string, unknown>>).map((x) => ({
             id: randomUUID(),

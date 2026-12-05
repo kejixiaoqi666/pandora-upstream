@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
 import { routeGroups } from './route-groups.ts'
+import { mockDate } from '../clock.ts'
 
 export interface XBRelay {
   id: string
@@ -138,7 +139,7 @@ export function parseRateSchedule(inSegs: Array<{ start: string; end: string; ra
 }
 
 function monthStartIso(): string {
-  const now = new Date()
+  const now = mockDate()
   return new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
 }
 
@@ -162,7 +163,7 @@ export const XB_EXCEEDED_NOTE =
   '本周期流量已达上限，已停止下发，节点端也停掉了它的入站；到重置日自动恢复，也可以在节点设置里手动重置或调高上限'
 
 function recalcExceeded(st: XBState): void {
-  const now = new Date().toISOString()
+  const now = mockDate().toISOString()
   if (st.limit_bytes !== null && st.used_bytes >= st.limit_bytes) st.exceeded_at ??= now
   else st.exceeded_at = null
 }
@@ -433,7 +434,7 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
         const mismatch = relaySniMismatch(n, sni.value)
         if (mismatch) return invalid({ sni: mismatch })
         if (n.xb.relays.length >= RELAYS_PER_NODE_MAX) return err(409, 'conflict', `每个节点最多 ${RELAYS_PER_NODE_MAX} 条中转`)
-        const now = new Date().toISOString()
+        const now = mockDate().toISOString()
         const relay: XBRelay = {
           id: randomUUID(),
           name,
@@ -494,7 +495,7 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
       if (body.enabled !== undefined) relay.enabled = body.enabled === true
       if (body.sort_order !== undefined) relay.sort_order = int(body.sort_order) ?? relay.sort_order
       relay.row_version += 1
-      relay.updated_at = new Date().toISOString()
+      relay.updated_at = mockDate().toISOString()
       ctx.send(200, relayOut(relay, n.id))
     },
 
@@ -524,7 +525,7 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
         if (!n) return notFound()
         n.xb.used_bytes = 0
         n.xb.exceeded_at = null
-        n.xb.reset_at = new Date().toISOString()
+        n.xb.reset_at = mockDate().toISOString()
         return { status: 200, body: { ok: true } }
       })
     },
@@ -642,7 +643,7 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
         if (!norm) return invalid({ public_name: '必须是域名（客户端握手外层明文里的 SNI，通常填一个与节点同证书的域名）' })
         if (n.xb.ech) n.xb.ech_retired += 1
         const config_list = randomBytes(40).toString('base64')
-        n.xb.ech = { public_name: norm, config_list, created_at: new Date().toISOString() }
+        n.xb.ech = { public_name: norm, config_list, created_at: mockDate().toISOString() }
         return {
           status: 200,
           body: {

@@ -1,5 +1,6 @@
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
 import { routeGroups, routeKey } from './route-groups.ts'
+import { mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 入口链式组（镜像 node/handler/chain.go + service/chain.go）：
@@ -79,7 +80,7 @@ export const chainGroupsModule: MockModule = {
         const protocol = body!.link_protocol === 'reality' ? 'reality' : 'ss2022'
         if (groups.some((g) => g.name === name)) return err(409, 'conflict', '链式组名称已被使用')
         if (groups.some((g) => g.entry_node_id === entry)) return err(409, 'conflict', '这个入口节点已有链式组')
-        const now = new Date().toISOString()
+        const now = mockDate().toISOString()
         const g: Group = { id: nextId('c0a1'), name, entry_node_id: entry, link_protocol: protocol, enabled: body!.enabled !== false, route_enabled: false, row_version: 1, members: [], next_code: 1, created_at: now, updated_at: now }
         groups.push(g)
         return { status: 201, body: view(g) }
@@ -108,7 +109,7 @@ export const chainGroupsModule: MockModule = {
       g.route_enabled = routeOn
       if (typeof body!.enabled === 'boolean') g.enabled = body!.enabled
       g.row_version += 1
-      g.updated_at = new Date().toISOString()
+      g.updated_at = mockDate().toISOString()
       ctx.send(200, view(g))
     },
     'DELETE /v1/chain-groups/:id': async (ctx) => {

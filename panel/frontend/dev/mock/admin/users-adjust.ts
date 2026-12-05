@@ -1,6 +1,7 @@
 import type { Json, MockContext, MockRoute } from '../types.ts'
 import type { SubEditStep } from './users-sub-edit.ts'
 import type { User } from './users.ts'
+import { mockNow } from '../clock.ts'
 
 // 后台「调整」表单 POST /v1/subscriptions/:id/adjust（Go subscription handler/admin_adjust.go、service/admin_adjust.go）：
 // 每项交给 users-sub-edit.ts 的内部步骤（换套餐、每期流量、到期、限速、设备数，4.7 起不再是单独的接口），
@@ -57,7 +58,7 @@ export function adjustRoutes(deps: { users: User[]; route: (key: string) => Mock
           field: 'used_bytes',
           exec: async () => {
             const s = subOf()
-            if (s.status === 'expired' && s.current_period_end && Date.now() - Date.parse(s.current_period_end) > 30 * 86_400_000) {
+            if (s.status === 'expired' && s.current_period_end && mockNow() - Date.parse(s.current_period_end) > 30 * 86_400_000) {
               return { ok: false, status: 409, code: 'conflict', message: '这一份已停用，不能再改' }
             }
             s.traffic_used = used

@@ -5,6 +5,7 @@ import { buildProto } from './proto.ts'
 import { profileName } from './purchase.ts'
 import { isProto, onScenarioChange, scenario, SCENARIOS, switchScenario, type Scenario } from './scenario.ts'
 import { pastOrders, seedLedger, seedRedemptions } from './seeds.ts'
+import { mockNow } from '../clock.ts'
 
 export { GIB, scenario, SCENARIOS }
 const DAY_MS = 86_400_000
@@ -192,7 +193,7 @@ function ymdInZone(t: number): string {
 }
 
 /** 设计稿的走势：周末高一截，按 total 归一，今天只算到现在的一部分 */
-export function usageDays(count: number, total: number, now = Date.now()): Array<{ date: string; bytes: number }> {
+export function usageDays(count: number, total: number, now = mockNow()): Array<{ date: string; bytes: number }> {
   const raw = Array.from({ length: count }, (_, i) => {
     const t = now - (count - 1 - i) * DAY_MS
     const wk = [0, 6].includes(new Date(t).getDay())
@@ -237,7 +238,7 @@ export function makeSub(init: {
 }): SubFixture {
   const plan = findPlan(init.planId)!
   const price = findPrice(plan, init.priceId)
-  const now = Date.now()
+  const now = mockNow()
   const periodStart = new Date(now - init.elapsedDays * DAY_MS)
   const days = usageDays(Math.max(1, init.elapsedDays), init.usedGiB * GIB, now)
   const resetDay = ymdInZone(now + init.resetInDays * DAY_MS)
@@ -284,7 +285,7 @@ export const ARCHIVED_PRICE_ID = '6f1c2a10-0000-4000-8000-0000000000aa'
 function build(s: Scenario): CustomerState {
   if (isProto(s)) return buildProto(s)
   if (s === 'empty') return { subs: [], balance: 2650, ledger: [], orders: [], announcements: [], redemptions: [], usedCodes: new Set() }
-  const now = Date.now()
+  const now = mockNow()
   const [std, pro, , traffic] = [PLANS[0]!, PLANS[1]!, PLANS[2]!, PLANS[3]!]
   const subs = [
     makeSub({
@@ -387,15 +388,15 @@ export function addInterval(from: number, p: Pick<CatalogPrice, 'billing_interva
 }
 
 export const isLiveSub = (s: Pick<SubFixture, 'status'>) => s.status === 'active'
-export const isRevivable = (s: SubFixture, now = Date.now()) => s.status === 'expired' && !s.renewalClosed && now - new Date(s.current_period_end).getTime() < 30 * DAY_MS
-export const isDead = (s: SubFixture, now = Date.now()) => !isLiveSub(s) && !isRevivable(s, now)
+export const isRevivable = (s: SubFixture, now = mockNow()) => s.status === 'expired' && !s.renewalClosed && now - new Date(s.current_period_end).getTime() < 30 * DAY_MS
+export const isDead = (s: SubFixture, now = mockNow()) => !isLiveSub(s) && !isRevivable(s, now)
 export const usedBytes = (s: SubFixture) => s.days.reduce((n, d) => n + d.bytes, 0)
 
 /** 一次性且 current_period_end 离现在超过 50 年 */
 export function subPermanent(sub: SubFixture): boolean {
   const plan = findPlan(sub.plan_id)
   if (plan?.kind !== 'one_time') return false
-  return new Date(sub.current_period_end).getTime() - Date.now() > 50 * 365 * DAY_MS
+  return new Date(sub.current_period_end).getTime() - mockNow() > 50 * 365 * DAY_MS
 }
 
 export function subPrice(sub: SubFixture): CatalogPrice & { available: boolean } {
@@ -415,7 +416,7 @@ export function subPrice(sub: SubFixture): CatalogPrice & { available: boolean }
 
 export const clientName = (sub: Pick<SubFixture, 'label' | 'plan_name'>) => profileName(MOCK_SITE, sub.label, sub.plan_name)
 
-function subscriptionState(sub: SubFixture, now = Date.now()): 'live' | 'revivable' | 'ended' {
+function subscriptionState(sub: SubFixture, now = mockNow()): 'live' | 'revivable' | 'ended' {
   if (isLiveSub(sub)) return 'live'
   if (isRevivable(sub, now)) return 'revivable'
   return 'ended'
@@ -426,7 +427,7 @@ export function subscriptionView(sub: SubFixture) {
   const consumed = usedBytes(sub)
   const plan = findPlan(sub.plan_id)
   const price = subPrice(sub)
-  const now = Date.now()
+  const now = mockNow()
   const state = subscriptionState(sub, now)
   const changeable = state === 'live' || state === 'revivable'
   const renewable = changeable && plan?.kind === 'subscription' && (plan.allowRenewal ?? false)

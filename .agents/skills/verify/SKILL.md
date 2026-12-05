@@ -25,7 +25,7 @@ orb 里的 Go 就是 `go.mod` 的版本，与 CI 同口径。下表的 panel 命
 | `nodeapi/` 的 proto | buf 检查交给 CI 的 `nodeapi.yml`（orb 里没装 buf），再 build 依赖它的 panel 与 pdnd |
 | pdnd 的 Go 代码 | 在 `pdnd/` 对改到的文件 `gofmt -l`，对改到的包 `go vet` 和 `go test`；lint：`go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...`（配置 `pdnd/.golangci.yml`，改了 linux 专属文件再加 `GOOS=linux` 跑一遍，改了带 build tag 的测试加 `--build-tags=<tag>`）；死代码：仓库根 `bash .github/scripts/deadcode.sh pdnd . ./cmd/... ./release/...` |
 | 协议名单 `nodeapi/protocols/protocols.json`、pdnd 的能力矩阵，或面板的协议 schema（`internal/module/node/protocol`） | 面板 `go test ./internal/module/node/protocol/`（`schema_test.go` 核对 schema 与名单逐项对应）；pdnd `go test ./kernel/ -run 'Capabilit'`；改了订阅渲染或字段翻译再跑 subscription-e2e |
-| 面板前端 | 在 `panel/frontend/` 跑 `npm run lint`（eslint 加 knip：没人用的文件、导出、依赖，配置 `knip.jsonc`）、`npm run typecheck`、`npm run test`（依赖变了先 `npm ci`）；`npm run check` 会再构建一遍，按需。`npm ci` 要项目 secret `HUGEICONS_NPM_TOKEN`，环境里没有它时这一行交给 CI，并在结论里写明。knip 报 `Array buffer allocation failed` 是 orb 内存小、没放开 overcommit：`sudo sysctl -w vm.overcommit_memory=1`（`.agents/setup` 已做，orb 重启后可能要再做一次） |
+| 面板前端 | 改的过程中跑下面「前端快循环」；交付前在 `panel/frontend/` 跑全量：`npm run lint`（eslint 加 knip：没人用的文件、导出、依赖，配置 `knip.jsonc`）、`npm run typecheck`、`npm run test`（依赖变了先 `npm ci`）；`npm run check` 会再构建一遍，按需；改了 `src/ui/` 或 `src/styles/` 再跑 `npm run test-storybook`（故事与无障碍检查，先停掉开着的 dev 服务，2 核 orb 上负载高会超时）。`npm ci` 要项目 secret `HUGEICONS_NPM_TOKEN`，环境里没有它时这一行交给 CI，并在结论里写明。knip 报 `Array buffer allocation failed` 是 orb 内存小、没放开 overcommit：`sudo sysctl -w vm.overcommit_memory=1`（`.agents/setup` 已做，orb 重启后可能要再做一次） |
 | 部署脚本 `panel/deploy/` | 跑对应的 `*_mock_test.sh` / `*_static_test.sh` / `*_test.sh` |
 
 ### 快循环：改一处就跑
@@ -42,6 +42,20 @@ bash .agents/skills/verify/be-check.sh --rdeps            # 连直接 import 改
 - 不做的：下游包的 lint（要的加 `--rdeps`）、`-race`、`-tags dev` 那一遍、全量 lint 与全量连库测试。这些推送前照上表跑一次，CI 兜底。
 - orb 2 核实测（改 order/service 一个文件）：照上表的包级写法（gofmt + vet + `make test-pg` 改到的模块 + 全量 lint）113–120 秒；`be-check.sh` 52–63 秒（大头是 order 的连库用例本身）；加 `-run` 12–46 秒，中位 22 秒。
 - 新 orb 的构建与 lint 缓存由 `.agents/setup` 预热、随项目快照带走；第一次跑仍很慢（lint 几分钟）就是快照里没带上缓存，跑一遍 `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...` 填上。
+
+### 前端快循环
+
+改一个页面或组件以后，在 `panel/frontend/` 只查受影响的部分（2 核 orb 实测：全量约 120 秒，下面三条合计约 15 秒）：
+
+```bash
+npx vitest related <改了的文件…> --run                        # 只跑 import 了它们的用例，2–5 秒
+npx tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/app.tsbuildinfo   # 改页面文件约 7 秒，第一次 26 秒
+npx eslint --cache --cache-location node_modules/.cache/eslint/ <改了的目录>   # 约 6 秒
+```
+
+- `npm run test` 分两段（`vite.config.ts` 的测试段）：`unit`（`src/`，不隔离）与 `mock`（`tests/`，假后端用例在文件之间共享内存状态，保持隔离）；只跑一段用 `--project unit` / `--project mock`。测试里 Hugeicons Pro 走单文件包，全量约 44 秒（原来 105–119 秒）。
+- `src/` 下新写的用例不能依赖模块级状态在文件之间复原（`unit` 不隔离）；要模块级状态的放进 `tests/`。
+- 快循环只是提速，交付前照上表跑全量，CI 照旧全量。
 
 ### 连库的测试
 

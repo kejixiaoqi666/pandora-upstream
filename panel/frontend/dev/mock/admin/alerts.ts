@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { MockContext, MockModule } from '../types.ts'
 import { invalid, NOT_FOUND } from './billing-store.ts'
 import { recordAdminAudit } from './security.ts'
+import { mockNow } from '../clock.ts'
 
 // 告警中心（照 notify/handler/alerts.go、service/alerts.go）：GET /v1/alerts、POST /v1/alerts/ack-all、POST /v1/alerts/:id/ack。
 // 确认没挂幂等（Go 路由同样不挂），重复确认照样 200、不再记审计。种子：每类来源各一条，外加一份拦截报告（带溯源），两条已确认。
@@ -21,7 +22,7 @@ interface Alert {
   acked_at: string | null
 }
 
-const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString().replace(/\.\d+Z$/, 'Z')
+const ago = (minutes: number) => new Date(mockNow() - minutes * 60_000).toISOString().replace(/\.\d+Z$/, 'Z')
 
 function seed(): Alert[] {
   const rows: (Omit<Alert, 'id' | 'trace'> & { trace?: string })[] = [

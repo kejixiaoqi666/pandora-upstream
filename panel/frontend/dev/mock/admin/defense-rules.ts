@@ -2,6 +2,7 @@ import type { MockContext, MockResult } from '../types.ts'
 import { active, infraAddrs, isPublic, manual, overlaps, parsePrefix, replay, text, type Prefix } from './defense-exempt.ts'
 import { servers } from './nodes-infra.ts'
 import { recordAdminAudit } from './security.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 拦截规则与策略（镜像 node/handler/defense_rules.go + service/defense_rules.go、defense_compile.go）
@@ -16,8 +17,8 @@ const POLICY_PREFIXES = 3409
 const MODES = ['off', 'monitor', 'enforce']
 
 const err = (status: number, code: string, message: string, fields?: Record<string, string>): MockResult => ({ status, body: { error: { code, message, ...(fields ? { fields } : {}) } } })
-const ago = (ms: number): string => new Date(Date.now() - ms).toISOString()
-const later = (ms: number): string => new Date(Date.now() + ms).toISOString()
+const ago = (ms: number): string => new Date(mockNow() - ms).toISOString()
+const later = (ms: number): string => new Date(mockNow() + ms).toISOString()
 
 type Status = 'pending' | 'active' | 'revoked' | 'expired'
 interface Ev {
@@ -68,13 +69,13 @@ const bundle = { seq: 7, issued_at: ago(4 * 60_000) }
 
 function bump(): void {
   bundle.seq += 1
-  bundle.issued_at = new Date().toISOString()
+  bundle.issued_at = mockDate().toISOString()
 }
 
 const live = (r: Rule): boolean => r.status === 'pending' || r.status === 'active'
-const view = (r: Rule): Rule => (r.status === 'active' && Date.parse(r.expires_at) <= Date.now() ? { ...r, status: 'expired' } : r)
+const view = (r: Rule): Rule => (r.status === 'active' && Date.parse(r.expires_at) <= mockNow() ? { ...r, status: 'expired' } : r)
 const sweep = (): void => {
-  for (const r of rules) if (live(r) && Date.parse(r.expires_at) <= Date.now()) r.status = 'expired'
+  for (const r of rules) if (live(r) && Date.parse(r.expires_at) <= mockNow()) r.status = 'expired'
 }
 
 /** 与 service.parseRulePrefix 同：单个 IPv4 写 /32、单个 IPv6 写 /64；IPv4 不比 /16 宽，IPv6 不比 /32 宽；只能封公网地址 */
@@ -123,7 +124,7 @@ function overview() {
   sweep()
   const b = bundleView()
   const gate = replay()
-  const now = Date.now()
+  const now = mockNow()
   const order = (r: Rule) => (r.status === 'pending' ? 0 : live(r) ? 1 : 2)
   const list = rules
     .filter((r) => live(r) || Date.parse(r.revoked_at ?? r.expires_at) >= now - 7 * DAY * 1000)
@@ -172,7 +173,7 @@ export function nodeRuleStats(i: number): { rules_seq: number; rules_active: num
 /** 总览结论层的规则计数（同 repo.DefenseRuleCounts）：待确认且没过期、生效且没过期、since 之后自动建的 */
 export function ruleCounts(sinceMs: number): { pending: number; active: number; autoSince: number } {
   sweep()
-  const now = Date.now()
+  const now = mockNow()
   const fresh = (r: Rule) => Date.parse(r.expires_at) > now
   return {
     pending: rules.filter((r) => r.status === 'pending' && fresh(r)).length,
@@ -217,7 +218,7 @@ async function create(ctx: MockContext): Promise<MockResult> {
   if (conflict) return err(422, 'validation_failed', '请求参数不合法', { prefix: `与豁免重叠，不能封：${conflict}` })
   const prefix = text(checked.p)
   if (rules.some((r) => live(r) && r.prefix === prefix && r.level === level)) return err(409, 'conflict', '这个网段已经有一条同级别的在途规则')
-  const nowIso = new Date().toISOString()
+  const nowIso = mockDate().toISOString()
   const r: Rule = {
     id: nextId++, prefix, level, reason: 1, origin: 'manual', status: 'active', note, evidence: [], strikes: 1, ttl_seconds: ttl,
     created_at: nowIso, expires_at: later(ttl * 1000), activated_at: nowIso, confirmed_at: nowIso, revoked_at: null,
@@ -239,7 +240,7 @@ async function confirm(ctx: MockContext): Promise<MockResult> {
   // 原因选填：与 Go 的 requireDefenseReason 同口径，超长在碰规则之前回 422
   const note = typeof body.note === 'string' ? body.note.trim() : ''
   if ([...note].length > NOTE_MAX) return err(422, 'validation_failed', '请求参数不合法', { note: '原因最多 200 字' })
-  if (r.status !== 'pending' || Date.parse(r.expires_at) <= Date.now()) return err(409, 'conflict', '这条提议已经处理过或已过期')
+  if (r.status !== 'pending' || Date.parse(r.expires_at) <= mockNow()) return err(409, 'conflict', '这条提议已经处理过或已过期')
   let ttl = r.ttl_seconds
   if (typeof body.ttl_seconds === 'number' && body.ttl_seconds !== 0) {
     if (body.ttl_seconds < TTL[5][0] || body.ttl_seconds > TTL[5][1]) return err(422, 'validation_failed', '请求参数不合法', { ttl: '有效期超出该级别允许的范围' })
@@ -247,7 +248,7 @@ async function confirm(ctx: MockContext): Promise<MockResult> {
   }
   const conflict = exemptionConflict(parsePrefix(r.prefix) as Prefix)
   if (conflict) return err(409, 'conflict', `该前缀现在与豁免重叠，不能封：${conflict}`)
-  const nowIso = new Date().toISOString()
+  const nowIso = mockDate().toISOString()
   Object.assign(r, { status: 'active', ttl_seconds: ttl, activated_at: nowIso, confirmed_at: nowIso, expires_at: later(ttl * 1000) })
   bump()
   recordAdminAudit(ctx, { action: 'node.defense_rule.confirm', resource_type: 'node_defense_rule', resource_id: String(r.id), reason: note })
@@ -266,7 +267,7 @@ async function revoke(ctx: MockContext): Promise<MockResult> {
   const note = typeof body.note === 'string' ? body.note.trim() : ''
   if ([...note].length > NOTE_MAX) return err(422, 'validation_failed', '请求参数不合法', { note: '原因最多 200 字' })
   r.status = 'revoked'
-  r.revoked_at = new Date().toISOString()
+  r.revoked_at = mockDate().toISOString()
   bump()
   recordAdminAudit(ctx, { action: 'node.defense_rule.revoke', resource_type: 'node_defense_rule', resource_id: String(r.id), reason: note })
   return { status: 204 }
@@ -306,7 +307,7 @@ async function putPolicy(ctx: MockContext): Promise<MockResult> {
   if (key === 'greylist') {
     const same = { key, mode: greyPolicy.mode, revision: greyPolicy.revision, note: greyPolicy.note, updated_at: greyPolicy.updated_at, intel_loaded: true, gate_ok: true, gate_reasons: [] as string[], risk_level: 0 }
     if (mode === greyPolicy.mode) return { status: 200, body: same }
-    Object.assign(greyPolicy, { mode, note, revision: greyPolicy.revision + 1, updated_at: new Date().toISOString() })
+    Object.assign(greyPolicy, { mode, note, revision: greyPolicy.revision + 1, updated_at: mockDate().toISOString() })
     bump()
     recordAdminAudit(ctx, { action: 'node.defense_policy.update', resource_type: 'node_defense_policy', resource_id: null, reason: note })
     return { status: 200, body: { ...same, mode, revision: greyPolicy.revision, note, updated_at: greyPolicy.updated_at } }
@@ -318,7 +319,7 @@ async function putPolicy(ctx: MockContext): Promise<MockResult> {
     const refused = checkEnforceAck(replay().risk_level, ack, note)
     if (refused) return refused
   }
-  Object.assign(policy, { mode, note, revision: policy.revision + 1, updated_at: new Date().toISOString() })
+  Object.assign(policy, { mode, note, revision: policy.revision + 1, updated_at: mockDate().toISOString() })
   bump()
   recordAdminAudit(ctx, { action: 'node.defense_policy.update', resource_type: 'node_defense_policy', resource_id: null, reason: note })
   return { status: 200, body: { ...out, mode, revision: policy.revision, note, updated_at: policy.updated_at } }

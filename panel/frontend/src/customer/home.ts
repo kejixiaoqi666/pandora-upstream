@@ -2,7 +2,7 @@
 // 服务端首页片段：用户端入口页由面板在 <div id="root"> 之前输出一段首页（站点名、介绍、套餐、常见问题），
 // 模板在 panel/internal/pkg/webapp/home.go，样式在 home.css。片段与 React 树是兄弟节点，React 只管它显不显：
 // <html data-home="off"> 时藏起来（core/theme-boot.js 首帧前按令牌与地址先打一次，App 挂载后按登录状态与地址再定）。
-// 本地 vite dev 与首页开关关着时没有片段，用户端照旧直接给登录页。
+// 首页开关关着时没有片段，用户端照旧直接给登录页；本地 vite dev 缺省也没有，PANDORA_DEV_HOME=1 时由 dev/home-preview.ts 插入。
 // ---------------------------------------------------------------------------
 export const HOME_ELEMENT_ID = 'ph-home'
 export const HOME_ATTR = 'data-home'

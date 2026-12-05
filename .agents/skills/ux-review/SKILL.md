@@ -31,7 +31,7 @@ description: pandora 用户端与后台的体验审查：派零上下文的模�
 
   ```bash
   amp orb service start ux-t1 --cwd panel/frontend --port 5191 \
-    --command 'npm run dev:customer -- --host 0.0.0.0 --port "$PORT" --strictPort'   # 后台实例把 dev:customer 换成 dev:admin
+    --command 'npm run dev:customer -- --host 0.0.0.0 --port "$PORT" --strictPort --bypass-lock'   # 后台实例把 dev:customer 换成 dev:admin；不加 --bypass-lock，vite 8 见到同工程已有 dev 进程就拒绝启动
   ```
 
   用完 `amp orb service stop ux-t1`。单人测就用 `amp orb services ensure` 起的 5181（用户端）与 5182（后台）。
@@ -84,7 +84,7 @@ description: pandora 用户端与后台的体验审查：派零上下文的模�
 1. **用户端 375×812 与 1280×900、后台 1280×900，各浅色深色**（用户端四种、后台两种），按页面逐个过。后台只做桌面（已定），不查 375；比 1280 更宽也可以：
    - 尺寸：`agent-browser --session <名> set viewport 375 812 2`（桌面 `1280 900 2`）。
    - 深色不跟随系统：面板只认 `<html data-theme>`。切深色 `eval "localStorage.setItem('pandora-theme', 'dark')"` 后重新 `open`，切回 `removeItem`。
-   - 每种跑一次 `scripts/page-check.js`：`agent-browser --session <名> eval "$(cat .agents/skills/ux-review/scripts/page-check.js)"`。它返回横向溢出的元素、禁用词命中（含 `aria-label`、`title`、`placeholder`、打开着的 `<dialog>`）和没有可读名字的按钮。
+   - 每种跑一次 `scripts/page-check.js`：`agent-browser --session <名> eval "$(cat .agents/skills/ux-review/scripts/page-check.js)"`。它返回横向溢出的元素、禁用词命中（含 `aria-label`、`title`、`placeholder`、打开着的 `<dialog>`）、没有可读名字的按钮，以及 `misaligned`：上下相邻、左边或右边只差 1–3px 的元素对（文字按文字本身的范围、框按边框；表格里一行行重复的合成一条，`times` 是次数）。`misaligned` 是线索不是结论：截图里放大核实，真错位按「别扭」记。实测干净的用户端页 0–1 条、后台 2–9 条；把一个标题挪 2px 能被查出来。
    - JS 错误：`agent-browser --session <名> errors`。
    - 每种各截一张图，自己看过；有问题的那张嵌进记录。
 2. **禁用词 0 次**（用户端）。词表以单测 `panel/frontend/tests/mock-customer-wording.test.ts` 的 `BANNED` 与 `BANNED_1016` 为准，`page-check.js` 顶部的 `WORDS` 与它保持一致。「升级」只许出现在兑换不同款套餐卡的选项里；「流量重置卡」是卡名，不算「重置」。

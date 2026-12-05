@@ -5,6 +5,7 @@ import { plans } from './plans-store.ts'
 import { traceRoutes } from './security-trace.ts'
 import { uaFamily } from '../../../src/admin/screens/security/ua-family.ts'
 import { setProfileSource, userStore, type User } from './users.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 工具
@@ -15,7 +16,7 @@ const err = (status: number, code: string, message: string, fields?: Record<stri
 const invalid = (fields: Record<string, string>) => err(422, 'validation_failed', '请求参数校验未通过', fields)
 const NOT_FOUND = err(404, 'not_found', '资源不存在或无权访问')
 const reply = (ctx: MockContext, r: MockResult) => ctx.send(r.status, r.body)
-const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
+const iso = (msAgo: number) => new Date(mockNow() - msAgo).toISOString()
 const runes = (s: string) => [...s].length
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -150,7 +151,7 @@ function record(row: AuditSeedInput): AuditRow {
   const hash = ip_hash !== undefined ? ip_hash : rest.source_ip
   const r: AuditRow = {
     id: randomUUID(),
-    occurred_at: at ?? new Date().toISOString(),
+    occurred_at: at ?? mockDate().toISOString(),
     actor_id,
     actor_email,
     ip_hash: hash,
@@ -165,9 +166,9 @@ function record(row: AuditSeedInput): AuditRow {
 const seedRows: AuditRow[] = []
 function seed(row: AuditSeedInput): void {
   const { at, ip_hash, actor_id, actor_email, ...rest } = row
-  const occurred_at = at ?? new Date().toISOString()
+  const occurred_at = at ?? mockDate().toISOString()
   const hash = ip_hash !== undefined ? ip_hash : rest.source_ip
-  const legacy = Date.now() - Date.parse(occurred_at) > LEGACY_MS
+  const legacy = mockNow() - Date.parse(occurred_at) > LEGACY_MS
   const r: AuditRow = {
     id: randomUUID(),
     occurred_at,
@@ -285,7 +286,7 @@ const CLUSTER_SCENES: ReadonlyArray<{ ip: string; members: number[]; lastMin: nu
       const loginTimes = [lastMs, lastMs - 3 * DAY, lastMs - 11 * DAY]
       for (let j = 0; j < loginTimes.length; j++) {
         const t = loginTimes[j]!
-        if (t < createdMs || t < Date.now() - 90 * DAY) continue
+        if (t < createdMs || t < mockNow() - 90 * DAY) continue
         const ip = j === 1 && i % 3 === 0 ? mobileIp(i) : homeIp(i)
         seed({
           ...base,
@@ -303,7 +304,7 @@ const CLUSTER_SCENES: ReadonlyArray<{ ip: string; members: number[]; lastMin: nu
         })
       }
       if (i % 5 === 2) {
-        const pwdAt = Math.min(lastMs + 20 * MIN, Date.now() - MIN)
+        const pwdAt = Math.min(lastMs + 20 * MIN, mockNow() - MIN)
         if (pwdAt > createdMs) {
           seed({
             ...base,
@@ -328,7 +329,7 @@ const CLUSTER_SCENES: ReadonlyArray<{ ip: string; members: number[]; lastMin: nu
   for (let k = 0; k < 140; k++) {
     const ago = (k * 137 + 3) * MIN
     const at = iso(ago)
-    const atMs = Date.now() - ago
+    const atMs = mockNow() - ago
     const s = STAFF[k % 4]!
     const t = userAt(k * 5 + 2)
     const staffRow = {
@@ -660,22 +661,22 @@ function recentKlLoginFailed(): boolean {
       r.resource_type === 'user' &&
       r.resource_id === kl.id
     ) {
-      return Date.now() - Date.parse(r.occurred_at) < 10 * MIN
+      return mockNow() - Date.parse(r.occurred_at) < 10 * MIN
     }
   }
   return false
 }
 
 /** 实时监控要看得到新行：每次读按流逝时间补事件，约 6 秒一条，一次最多 3 条 */
-let lastTick = Date.now()
+let lastTick = mockNow()
 function tick() {
-  const due = Math.min(3, Math.floor((Date.now() - lastTick) / 6000))
+  const due = Math.min(3, Math.floor((mockNow() - lastTick) / 6000))
   for (let i = 0; i < due; i++) {
     const n = audit.length + fetches.length
     const u = userAt(n * 7)
     const ui = indexOf(u)
     const ip = homeIp(ui)
-    const at = new Date(Date.now() - (due - 1 - i) * 1000).toISOString()
+    const at = new Date(mockNow() - (due - 1 - i) * 1000).toISOString()
     if (n % 3 === 0) {
       if (ui === 1) {
         const kl = userStore[1]!
@@ -725,7 +726,7 @@ function tick() {
       fetches.unshift({ at, request_id: null, user: u, ip, ua: uaStr, result: 'ok', format: fetchFormat(uaStr) })
     }
   }
-  if (due > 0) lastTick = Date.now()
+  if (due > 0) lastTick = mockNow()
 }
 
 /** accessCategoryRules：先命中者胜，admin 排在 payment 前面 */
@@ -862,7 +863,7 @@ function overseasReport(ctx: MockContext): MockResult {
   const window = (ctx.query.get('window') ?? '').trim() || '30d'
   const days = OVERSEAS_DAYS[window]
   if (!days) return invalid({ window: '只支持 7d、30d 或 90d' })
-  const since = new Date(Date.now() - days * DAY).toISOString()
+  const since = new Date(mockNow() - days * DAY).toISOString()
   const regs = audit.filter((r) => r.action === 'user.registered' && r.actor_kind === 'user' && r.actor_id !== null)
   const sameIp = new Map<string, Set<string>>()
   for (const r of regs) {
@@ -947,7 +948,7 @@ const DEVICE_PROBES: ReadonlyArray<{ i: number; device: string; ip: string; ago:
 
 /** 关联团伙（照 Go identity/service/rings.go）：同注册 IP、同设备同 IP 连线，并查集合并，共用出口不连 */
 function ringsReport(): MockResult {
-  const since = new Date(Date.now() - 90 * DAY).toISOString()
+  const since = new Date(mockNow() - 90 * DAY).toISOString()
   type Group = { kind: 'signup_ip' | 'device_ip'; ip: string; device: string; users: string[]; last: string }
   const groups = new Map<string, Group>()
   const sharedIps = new Set<string>()
@@ -977,7 +978,7 @@ function ringsReport(): MockResult {
     const key = 'd:' + p.device + '|' + p.ip
     const g = groups.get(key) ?? { kind: 'device_ip' as const, ip: p.ip, device: p.device, users: [], last: '' }
     if (!g.users.includes(u.id)) g.users.push(u.id)
-    const at = new Date(Date.now() - p.ago * DAY).toISOString()
+    const at = new Date(mockNow() - p.ago * DAY).toISOString()
     if (at > g.last) g.last = at
     groups.set(key, g)
   }
@@ -1092,7 +1093,7 @@ const reviews = new Map<string, Review>([
 
 /** 照 Go audit/repo Clusters：近 90 天多账号同源 IP */
 function computeClusters(): MockCluster[] {
-  const since = Date.now() - CLUSTER_WINDOW
+  const since = mockNow() - CLUSTER_WINDOW
   const byHash = new Map<string, { members: Set<string>; events: number; first: string; last: string }>()
   for (const r of audit) {
     if (!r.ip_hash || r.actor_kind !== 'user' || !r.actor_id) continue
@@ -1185,7 +1186,7 @@ async function disableAccounts(ctx: MockContext): Promise<MockResult> {
     u.status = 'suspended'
     record({ ...actor, action: 'user.status_change', resource_type: 'user', resource_id: u.id, resource_label: null, outcome: 'success', reason })
   }
-  if (done.length > 0) reviews.set(c.hash, { decision: 'disabled', decided_at: new Date().toISOString(), expires_at: null })
+  if (done.length > 0) reviews.set(c.hash, { decision: 'disabled', decided_at: mockDate().toISOString(), expires_at: null })
   record({ ...actor, action: 'risk.ip_cluster.disable', resource_type: done.length ? 'ip_cluster_review' : null, resource_id: null, resource_label: null, outcome: done.length === 0 ? 'failure' : skipped.length ? 'partial' : 'success', reason })
   return { status: 200, body: { disabled: done.length, skipped } }
 }
@@ -1208,7 +1209,7 @@ function coAccountIds(ipHash: string, sinceMs: number): Set<string> {
 }
 
 function profileOf(u: User) {
-  const sinceMs = Date.now() - CLUSTER_WINDOW
+  const sinceMs = mockNow() - CLUSTER_WINDOW
   const mine = audit.filter((r) => r.actor_id === u.id)
 
   const events = mine.slice(0, 80).map((r) => ({
@@ -1297,7 +1298,7 @@ function profileOf(u: User) {
     ...(f.ops ? { ops: true } : {}),
   }))
 
-  const weekAgo = Date.now() - 7 * DAY
+  const weekAgo = mockNow() - 7 * DAY
   const fetch_sources_7d = new Set(myFetches.filter((f) => !f.ops && Date.parse(f.at) > weekAgo).map((f) => f.ip)).size
 
   // 节点防御：真实后端按「用户出现过的 IP」去 node 侧查（不按用户查，只回 IP 上的事实）。
@@ -1409,7 +1410,7 @@ export const security: MockModule = {
         ),
       ]
       record({ actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, action: 'audit.export', resource_type: null, resource_id: null, resource_label: null, api_domain: 'admin', outcome: 'success', reason: null, auth_context: 'session', source_ip: ADMIN_IP, user_agent: BROWSER })
-      const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+      const stamp = mockDate().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
       ctx.sendRaw(200, { contentType: 'text/csv; charset=utf-8', text: `\ufeff${lines.join('\n')}\n`, headers: { 'Content-Disposition': `attachment; filename="audit-${stamp}.csv"` } })
     },
 
@@ -1424,7 +1425,7 @@ export const security: MockModule = {
 
     'GET /v1/ip-clusters': (ctx) => {
       const all = ctx.query.get('include_reviewed') === '1'
-      const now = Date.now()
+      const now = mockNow()
       const rows = computeClusters()
         .filter((c) => all || c.review?.decision !== 'normal' || (c.review.expires_at !== null && Date.parse(c.review.expires_at) <= now))
         .slice(0, 50)
@@ -1463,8 +1464,8 @@ export const security: MockModule = {
       if (runes(note) > 500) return reply(ctx, invalid({ note: '备注不能超过 500 字' }))
       const c = clusterBy(ctx.params.key!)
       if (!c) return reply(ctx, NOT_FOUND)
-      const expires = new Date(Date.now() + NORMAL_TTL).toISOString()
-      reviews.set(c.hash, { decision: 'normal', decided_at: new Date().toISOString(), expires_at: expires })
+      const expires = new Date(mockNow() + NORMAL_TTL).toISOString()
+      reviews.set(c.hash, { decision: 'normal', decided_at: mockDate().toISOString(), expires_at: expires })
       record({ actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, action: 'risk.ip_cluster.mark_normal', resource_type: 'ip_cluster_review', resource_id: null, resource_label: null, api_domain: 'admin', outcome: 'success', reason: null, auth_context: 'session', source_ip: ADMIN_IP, user_agent: BROWSER })
       ctx.send(200, { key: ctx.params.key, decision: 'normal', expires_at: expires.replace(/\.\d+Z$/, 'Z') })
     },

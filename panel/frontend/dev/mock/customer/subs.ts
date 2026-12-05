@@ -2,6 +2,7 @@ import type { MockModule } from '../types.ts'
 import { readStrict } from './billing.ts'
 import { clientName, gate, linkUrl, newToken, customerState, subscriptionView } from './fixtures.ts'
 import { normalizeLabel } from './purchase.ts'
+import { mockNow } from '../clock.ts'
 
 const MINUTE_MS = 60_000
 const DAY_MS = 86_400_000
@@ -49,7 +50,7 @@ export const subs: MockModule = {
     // 只含有可用凭据的订阅；拉取统计是凭据维度的。过期 30 天内的照常列出、标 expired（只读）
     'GET /v1/me/subscription-links': async (ctx) => {
       if (!(await gate(ctx))) return
-      const closedBefore = Date.now() - 30 * DAY_MS
+      const closedBefore = mockNow() - 30 * DAY_MS
       const links = customerState(ctx.user.userId)
         .subs.filter((s) => s.token !== null && !s.renewalClosed && (s.status !== 'expired' || new Date(s.current_period_end).getTime() > closedBefore))
         .map((s) => ({
@@ -58,7 +59,7 @@ export const subs: MockModule = {
           fetch_count: s.fetchCount,
           last_fetched_at: s.lastFetchedAt,
           distinct_sources_24h: s.sources24h,
-          expired: s.status === 'expired' || new Date(s.current_period_end).getTime() <= Date.now(),
+          expired: s.status === 'expired' || new Date(s.current_period_end).getTime() <= mockNow(),
         }))
       ctx.send(200, { links })
     },
@@ -77,7 +78,7 @@ export const subs: MockModule = {
       const state = customerState(ctx.user.userId)
       const sub = state.subs.find((s) => s.id === ctx.params.id)
       if (!sub) return ctx.fail(404, 'not_found', '资源不存在')
-      const now = Date.now()
+      const now = mockNow()
       const wait = rotateWait(
         sub.rotations,
         state.subs.flatMap((s) => s.rotations),

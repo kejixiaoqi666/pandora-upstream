@@ -1,5 +1,6 @@
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
 import { GROUPS } from './users.ts'
+import { mockNow } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 订阅域名分组（GET/PUT /v1/subscription-domains），形状、错误码与文案照
@@ -279,7 +280,7 @@ export const subscriptionDomainsModule: MockModule = {
     'GET /v1/subscription-import-stats': (ctx) => {
       const days = Number(ctx.query.get('days') ?? '7')
       if (!Number.isInteger(days) || days < 1 || days > 30) return reply(ctx, invalid({ days: '填 1 到 30' }))
-      const today = Date.now()
+      const today = mockNow()
       ctx.send(200, {
         days: Array.from({ length: days }, (_, i) => ({
           date: new Date(today - i * 86_400_000).toISOString().slice(0, 10),

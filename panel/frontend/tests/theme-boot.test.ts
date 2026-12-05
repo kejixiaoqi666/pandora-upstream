@@ -305,6 +305,22 @@ describe('vite config', () => {
     expect(names({ mode: 'customer', command: 'build' })).not.toContain('pandora-mock-api')
   })
 
+  it('renders the Go home fragment only for the customer dev server with PANDORA_DEV_HOME=1, never in a build', () => {
+    const names = (env: ConfigEnv) => (config(env).plugins ?? []).flat().map((p) => (p && typeof p === 'object' && 'name' in p ? p.name : null))
+    const saved = process.env.PANDORA_DEV_HOME
+    try {
+      delete process.env.PANDORA_DEV_HOME
+      expect(names({ mode: 'customer', command: 'serve' })).not.toContain('pandora-dev-home')
+      process.env.PANDORA_DEV_HOME = '1'
+      expect(names({ mode: 'customer', command: 'serve' })).toContain('pandora-dev-home')
+      expect(names({ mode: 'admin', command: 'serve' })).not.toContain('pandora-dev-home')
+      expect(names({ mode: 'customer', command: 'build' })).not.toContain('pandora-dev-home')
+    } finally {
+      if (saved === undefined) delete process.env.PANDORA_DEV_HOME
+      else process.env.PANDORA_DEV_HOME = saved
+    }
+  })
+
   it('forwards browser console logs only while serving, never in a build', () => {
     const names = (env: ConfigEnv) => (config(env).plugins ?? []).flat().map((p) => (p && typeof p === 'object' && 'name' in p ? p.name : null))
     for (const mode of ['admin', 'customer'] as const) {

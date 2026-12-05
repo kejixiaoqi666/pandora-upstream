@@ -4,6 +4,7 @@
 
 import type { MockRoute } from '../types.ts'
 import type { User } from './users.ts'
+import { mockNow } from '../clock.ts'
 
 export interface ReferralDeps {
   users: User[]
@@ -68,7 +69,7 @@ export function referralRoutes(deps: ReferralDeps): Record<string, MockRoute> {
     'GET /v1/users/:id/commission': (ctx) => {
       const id = ctx.params.id ?? ''
       if (!UUID_RE.test(id)) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
-      const now = Date.now()
+      const now = mockNow()
       const invitees = inviteesOf(id)
       const entries = invitees
         .flatMap((u) =>

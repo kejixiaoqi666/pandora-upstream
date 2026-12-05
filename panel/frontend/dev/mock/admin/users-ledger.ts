@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import type { MockRoute } from '../types.ts'
 import type { User } from './users.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 export interface LedgerEntry {
   id: string
@@ -27,7 +28,7 @@ export interface LedgerDeps {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function t(created: number, f: number): string {
-  return new Date(created + f * (Date.now() - created)).toISOString()
+  return new Date(created + f * (mockNow() - created)).toISOString()
 }
 
 function seed(u: User, deps: LedgerDeps): LedgerEntry[] {
@@ -74,7 +75,7 @@ export function recordAdjust(u: User, deps: LedgerDeps, amount: number, reason: 
     balance_after: u.balance + amount,
     memo: reason.trim(),
     order_id: null,
-    at: new Date().toISOString(),
+    at: mockDate().toISOString(),
   })
 }
 

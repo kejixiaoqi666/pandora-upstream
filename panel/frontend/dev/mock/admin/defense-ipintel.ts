@@ -1,4 +1,5 @@
 import type { MockContext, MockModule } from '../types.ts'
+import { mockNow } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 安全 › IP 情报（镜像 security/handler/ip_intel.go + service/ip_intel.go）
@@ -56,7 +57,7 @@ function rng(seed: number) {
 
 function seed(): Src[] {
   const r = rng(20261120)
-  const now = Date.now()
+  const now = mockNow()
   const out: Src[] = []
   for (let i = 0; i < 34; i++) {
     const v6 = i % 11 === 10
@@ -114,7 +115,7 @@ function summary(ctx: MockContext) {
   const raw = ctx.query.get('days')
   const days = raw === null || raw === '' ? 30 : Number(raw)
   if (days !== 7 && days !== 30) return err(ctx, { days: '只能是 7 或 30' })
-  const now = Date.now()
+  const now = mockNow()
   const todayKey = dayKey(now)
   const trend = Array.from({ length: days }, (_, i) => {
     const key = dayKey(now - (days - 1 - i) * DAY)
@@ -258,7 +259,7 @@ function top(ctx: MockContext) {
   const raw = ctx.query.get('days')
   const days = raw === null || raw === '' ? 30 : Number(raw)
   if (days !== 7 && days !== 30) return err(ctx, { days: '只能是 7 或 30' })
-  const now = Date.now()
+  const now = mockNow()
   const all = SOURCES.map((s) => topEntry(s, days, now))
   const byBans = all
     .filter((e) => e.bans > 0)

@@ -3,6 +3,7 @@ import type { Json, MockResult } from '../types.ts'
 import { activeNodesInPool, pools } from './nodes-infra.ts'
 import { activeSubscriptions, GROUPS, PLAN_IDS } from './users.ts'
 import { setPlanSource } from './users-sub-edit.ts'
+import { mockNow } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 工具与通用常量
@@ -10,7 +11,7 @@ import { setPlanSource } from './users-sub-edit.ts'
 const DAY = 86_400_000
 export const GiB = 1024 ** 3
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
+const iso = (msAgo: number) => new Date(mockNow() - msAgo).toISOString()
 
 export const err = (status: number, code: string, message: string, fields?: Record<string, string>): MockResult => ({
   status,

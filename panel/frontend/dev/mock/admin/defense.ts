@@ -5,6 +5,7 @@ import { pools, servers } from './nodes-infra.ts'
 import { nodeTrafficRows, poolIDsOfServer } from './nodes.ts'
 import { ipIntelFetchPaused, recordAdminAudit } from './security.ts'
 import { defenseHourlyDays } from './system.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 节点防御（镜像 node/handler/defense.go + service/defense_settings.go）
@@ -28,7 +29,7 @@ interface Settings {
 }
 
 // 与 00072 的种子行一致：总开关与 L2 强制执行，L3–L5 仅观察；00080 之前没有原因，种子为空串
-const settings: Settings = { mode: 'enforce', level2: 'enforce', level3: 'monitor', level4: 'monitor', level5: 'monitor', revision: 1, note: '', updated_at: new Date(Date.now() - 3 * 86400_000).toISOString() }
+const settings: Settings = { mode: 'enforce', level2: 'enforce', level3: 'monitor', level4: 'monitor', level5: 'monitor', revision: 1, note: '', updated_at: new Date(mockNow() - 3 * 86400_000).toISOString() }
 
 const err = (status: number, code: string, message: string, fields?: Record<string, string>): MockResult => ({ status, body: { error: { code, message, ...(fields ? { fields } : {}) } } })
 const RANK: Record<Mode, number> = { off: 0, monitor: 1, enforce: 2 }
@@ -47,7 +48,7 @@ async function putSettings(ctx: MockContext): Promise<MockResult> {
   if (Object.keys(fields).length > 0) return err(422, 'validation_failed', '防御开关取值不合法', fields)
   const next = Object.fromEntries(FIELDS.map((f) => [f, body[f] as Mode])) as Pick<Settings, (typeof FIELDS)[number]>
   if (FIELDS.every((f) => settings[f] === next[f])) return { status: 200, body: { ...settings } }
-  Object.assign(settings, next, { revision: settings.revision + 1, note, updated_at: new Date().toISOString() })
+  Object.assign(settings, next, { revision: settings.revision + 1, note, updated_at: mockDate().toISOString() })
   recordAdminAudit(ctx, { action: 'node.defense_settings.update', resource_type: 'node_defense', resource_id: null, reason: note })
   return { status: 200, body: { ...settings } }
 }
@@ -114,11 +115,11 @@ function putGroup(ctx: MockContext): MockResult | Promise<MockResult> {
     const cur = groupRows.find((g) => g.pool_id === poolId)
     if (cur && FIELDS.every((f) => cur[f] === next[f])) return { status: 200, body: groupDTO(cur) }
     if (cur) {
-      Object.assign(cur, next, { revision: cur.revision + 1, note, updated_at: new Date().toISOString() })
+      Object.assign(cur, next, { revision: cur.revision + 1, note, updated_at: mockDate().toISOString() })
       recordAdminAudit(ctx, { action: 'node.defense_group_settings.update', resource_type: 'node_defense_group', resource_id: null, reason: note })
       return { status: 200, body: groupDTO(cur) }
     }
-    const row: GroupRow = { pool_id: poolId, ...next, revision: 1, note, updated_at: new Date().toISOString() }
+    const row: GroupRow = { pool_id: poolId, ...next, revision: 1, note, updated_at: mockDate().toISOString() }
     groupRows.push(row)
     recordAdminAudit(ctx, { action: 'node.defense_group_settings.update', resource_type: 'node_defense_group', resource_id: null, reason: note })
     return { status: 200, body: groupDTO(row) }
@@ -201,7 +202,7 @@ const RISKS: Record<string, MockRisk | null> = {
 }
 
 function overview(hours: number, maxHours: number) {
-  const now = Date.now()
+  const now = mockNow()
   const top = new Date(now)
   top.setMinutes(0, 0, 0)
   const scale = Math.min(1, hours / 24)

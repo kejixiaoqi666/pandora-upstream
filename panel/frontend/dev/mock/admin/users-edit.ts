@@ -1,5 +1,6 @@
 import type { MockContext, MockRoute } from '../types.ts'
 import type { User } from './users.ts'
+import { mockDate } from '../clock.ts'
 
 /** 原因选填（11-10 起，照 identity 的 optionalReason）：缺省或空串都行，给了最多 500 字 */
 const reasonOk = (v: unknown) => v === undefined || (typeof v === 'string' && [...v.trim()].length <= 500)
@@ -128,7 +129,7 @@ export function editRoutes(store: { users: User[] }): Record<string, MockRoute> 
       if (u.status === 'deleted') return ctx.fail(409, 'conflict', '账号已注销')
       if (u.is_admin) return ctx.fail(409, 'conflict', '管理员账号不能注销，先在命令行取消管理员')
       if (!reasonOk(body.reason)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: REASON_MSG })
-      const now = new Date().toISOString()
+      const now = mockDate().toISOString()
       let n = 0
       for (const s of u.subs) {
         if (s.status === 'active') {
@@ -179,7 +180,7 @@ export function editRoutes(store: { users: User[] }): Record<string, MockRoute> 
         u.telegram = null
         u.email_verified = false
         u.status = 'deleted'
-        u.deleted_at = new Date().toISOString()
+        u.deleted_at = mockDate().toISOString()
       }
       u.subs = []
       ctx.send(200, { ok: true, short_id: u.id.slice(0, 8), counts })

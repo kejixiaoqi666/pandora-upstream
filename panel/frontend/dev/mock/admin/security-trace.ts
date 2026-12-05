@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer'
 import type { MockContext, MockResult, MockRoute } from '../types.ts'
+import { mockNow } from '../clock.ts'
 
 // 溯源总览（identity/service/trace.go）的假后端：每次读时由 security.ts 传进来的审计行与订阅拉取日志现算，
 // 口径照 trace.go / trace_merge.go 与 audit、subscription 两路的 trace_reads.go；与 Go 的不同处写在 .agents/rules/frontend-mock.md。
@@ -86,7 +87,7 @@ function parseWindow(q: URLSearchParams): { window: string; since: string; since
   const window = (q.get('window') ?? '').trim() || '24h'
   if (!TRACE_WINDOWS.has(window)) return invalid({ window: '只支持 24h、7d 或 30d' })
   const h = window === '7d' ? 7 * 24 : window === '30d' ? 30 * 24 : 24
-  const sinceMs = Date.now() - h * 3_600_000
+  const sinceMs = mockNow() - h * 3_600_000
   return { window, since: new Date(sinceMs).toISOString(), sinceMs }
 }
 
@@ -345,7 +346,7 @@ function traceAccountsOf(g: MergedIP): { accounts: number; capped: boolean } {
 
 function traceTokenFor(ip: string, adminId: string): string {
   if (!normIP(ip)) return ''
-  const sec = Math.floor(Date.now() / 1000)
+  const sec = Math.floor(mockNow() / 1000)
   return `mock-${Buffer.from(`${sec}|${adminId}|${ip}`, 'utf8').toString('base64url')}`
 }
 
@@ -362,7 +363,7 @@ export function openTraceToken(token: string, adminId: string): string | null {
     const sec = Number(secStr)
     if (!Number.isFinite(sec)) return null
     const issued = sec * 1000
-    const now = Date.now()
+    const now = mockNow()
     if (issued > now + 60_000) return null
     if (now - issued > REVEAL_TTL_MS) return null
     return ip

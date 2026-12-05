@@ -131,6 +131,11 @@ elif [ -n "${HUGEICONS_NPM_TOKEN:-}" ]; then
 else
   echo "setup: 没有 HUGEICONS_NPM_TOKEN（Amp 项目 secret），跳过 panel/frontend 的 npm ci；前端检查以 CI 为准" >&2
 fi
+# Storybook 组件测试（npm run test-storybook）的无头浏览器：版本跟着锁文件里的 playwright 走，已装时秒过（约 2 MB 下载）。
+# 没有它 orb 里那 151 条故事与无障碍检查只能等 CI
+if [ -x panel/frontend/node_modules/.bin/playwright ]; then
+  (cd panel/frontend && npx --no-install playwright install chromium-headless-shell)
+fi
 step "前端依赖"
 
 # 8. 数据基座、开发构建、迁移与种子（都可重复执行：库已到最新时 migrate 不动，种子账号已在时 seed 跳过）。

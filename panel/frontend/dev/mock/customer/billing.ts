@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { AnonContext, Json, MockResult } from '../types.ts'
 import { COUPONS, findPlan, type CatalogPlan, type CatalogPrice } from './catalog.ts'
 import { addInterval, isLiveSub, makeSub, scenario, subPermanent, type OrderEffect, type OrderFixture, type CustomerState, type SubFixture } from './fixtures.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 const ORDER_TTL_MS = 30 * 60_000
 const DAY_MS = 86_400_000
@@ -105,7 +106,7 @@ export function placeOrder(
   if (init.applied > state.balance) throw new BillingError(409, 'conflict', '余额不足')
   const waived = init.waived ?? 0
   const total = init.total - waived
-  const now = Date.now()
+  const now = mockNow()
   const order: OrderFixture = {
     id: randomUUID(),
     order_no: `PD-2609-${++orderSeq}`,
@@ -178,7 +179,7 @@ export function setNodeFulfiller(f: NodeFulfiller) {
 }
 
 export function fulfill(state: CustomerState, order: OrderFixture, via?: { provider: string; method: string }) {
-  const now = Date.now()
+  const now = mockNow()
   order.status = 'fulfilled'
   order.paid_at = new Date(now).toISOString()
   order.paid_amount = order.payable_amount
@@ -242,7 +243,7 @@ export function fulfill(state: CustomerState, order: OrderFixture, via?: { provi
 }
 
 /** 变更套餐履约：原地换套餐、凭据不变，新周期从今天起，已用流量清零；可跨类型，流量上限与到期按新套餐新价重算，送的流量与重置次数清零 */
-export function swapPlan(sub: SubFixture, plan: CatalogPlan, price: CatalogPrice, now = Date.now()) {
+export function swapPlan(sub: SubFixture, plan: CatalogPlan, price: CatalogPrice, now = mockNow()) {
   const fresh = makeSub({ planId: plan.id, priceId: price.id, status: 'active', usedGiB: 0, elapsedDays: 0, resetInDays: 30, expiresInDays: 30, online: sub.online, sources: 0 })
   Object.assign(sub, {
     plan_id: plan.id,
@@ -265,20 +266,20 @@ export function swapPlan(sub: SubFixture, plan: CatalogPlan, price: CatalogPrice
 /** 余额变动一律记流水（契约用户端-05 history 的 kind 取值） */
 export function moveBalance(state: CustomerState, kind: string, delta: number, memo: string) {
   state.balance += delta
-  state.ledger.unshift({ kind, delta, memo, at: new Date().toISOString() })
+  state.ledger.unshift({ kind, delta, memo, at: mockDate().toISOString() })
 }
 
 /** 用户取消待支付单：退回冻结的余额（契约 POST v1/orders/{id}/cancel） */
 export function cancelOrder(state: CustomerState, order: OrderFixture) {
   order.status = 'cancelled'
   order.cancel_reason = 'user_cancelled'
-  order.cancelled_at = new Date().toISOString()
+  order.cancelled_at = mockDate().toISOString()
   if (order.balance_applied > 0) moveBalance(state, 'balance_release', order.balance_applied, `订单 ${order.order_no} 取消`)
 }
 
 /** 读之前把超时的待支付单转为 expired，退回冻结的余额 */
 export function sweepExpired(state: CustomerState) {
-  const now = Date.now()
+  const now = mockNow()
   for (const o of state.orders) {
     if (o.status === 'pending_payment' && o.expires_at && new Date(o.expires_at).getTime() <= now) {
       o.status = 'expired'
@@ -297,7 +298,7 @@ export function assertNoOpenChange(state: CustomerState, subId: string) {
   if (!open) return
   // 与后端 openChangeConflict 同口径：order_pending 带那张单，过了付款期限再带 lapsed
   const word = open.kind === 'renewal' ? '续费' : open.kind === 'stack' ? '叠加' : '换套餐'
-  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= Date.now()
+  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= mockNow()
   const msg = lapsed ? `这份套餐还有一张已超过付款期限的${word}订单，取消后再操作` : `这份套餐还有一张没付款的${word}订单，继续付款或取消后再操作`
   throw new BillingError(409, 'order_pending', msg, lapsed ? { order_id: open.id, lapsed: 'true' } : { order_id: open.id })
 }
@@ -305,7 +306,7 @@ export function assertNoOpenChange(state: CustomerState, subId: string) {
 export function assertNoPendingBoost(state: CustomerState, subId: string) {
   const open = state.orders.find((o) => o.kind === 'boost' && o.status === 'pending_payment' && o.subscription_id === subId)
   if (!open) return
-  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= Date.now()
+  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= mockNow()
   const msg = lapsed ? '你有一张已超过付款期限的流量加油包订单，取消后再买' : '你有一张还没付款的流量加油包订单，继续付款或取消后再买'
   throw new BillingError(409, 'order_pending', msg, lapsed ? { order_id: open.id, lapsed: 'true' } : { order_id: open.id })
 }
@@ -313,7 +314,7 @@ export function assertNoPendingBoost(state: CustomerState, subId: string) {
 export function assertNoPendingReset(state: CustomerState, subId: string) {
   const open = state.orders.find((o) => o.kind === 'traffic_reset' && o.status === 'pending_payment' && o.subscription_id === subId)
   if (!open) return
-  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= Date.now()
+  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= mockNow()
   const msg = lapsed ? '你有一张已超过付款期限的流量重置订单，取消后再买' : '你有一张还没付款的流量重置订单，继续付款或取消后再买'
   throw new BillingError(409, 'order_pending', msg, lapsed ? { order_id: open.id, lapsed: 'true' } : { order_id: open.id })
 }

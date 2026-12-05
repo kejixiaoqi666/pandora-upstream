@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { deflateSync } from 'node:zlib'
+import { mockNow } from './clock.ts'
 
 // 工单图片的假后端公共部分（用户端、后台两个进程各有一份内存，互不相通）：
 // multipart 取 file 部分、读 PNG / JPEG 尺寸、现画演示用的 PNG、附件表与对外形状。
@@ -47,7 +48,7 @@ export function imagesWhere(pred: (a: StoredImage) => boolean): StoredImage[] {
 }
 
 export function storeImage(init: Omit<StoredImage, 'id' | 'createdAt'>): StoredImage {
-  const a: StoredImage = { ...init, id: randomUUID(), createdAt: Date.now() }
+  const a: StoredImage = { ...init, id: randomUUID(), createdAt: mockNow() }
   images.set(a.id, a)
   return a
 }

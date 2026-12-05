@@ -3,6 +3,7 @@ import { darkBrandTokens } from '../../../src/styles/brand-palette.ts'
 import { COLOR_TOKENS } from '../../../src/styles/design-tokens.ts'
 import { DEFAULT_DOWNLOADS, shareActiveTheme, shareSiteName, type MockDownloadApp } from '../appearance-share.ts'
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 工具
@@ -14,7 +15,7 @@ const conflict = (message: string) => err(409, 'conflict', message)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/
 const runes = (v: string) => [...v].length
-const at = (days: number, hours = 0) => new Date(Date.now() + days * 86_400_000 + hours * 3_600_000).toISOString()
+const at = (days: number, hours = 0) => new Date(mockNow() + days * 86_400_000 + hours * 3_600_000).toISOString()
 
 /** 请求体读成对象；非法 JSON、未知字段、类型不符分别按 httpx.DecodeJSON 回 400 */
 type Decoded = { ok: true; body: Json } | { ok: false; result: MockResult }
@@ -109,7 +110,7 @@ const anns: Ann[] = [
 
 /** 到点的定时公告转为已发布（notify 的 Service.PublishDueAnnouncements 在后端定时跑，这里在读列表时顺手做） */
 function promoteDue() {
-  const now = Date.now()
+  const now = mockNow()
   for (const a of anns) {
     if (a.status === 'scheduled' && a.publish_at && new Date(a.publish_at).getTime() <= now) {
       a.status = 'published'
@@ -179,8 +180,8 @@ async function saveAnn(ctx: MockContext, rawId: string | null): Promise<MockResu
   let status: Ann['status'] = 'draft'
   let publishedAt: string | null = null
   if (body.publish === true) {
-    const now = new Date().toISOString()
-    if (publishAt && new Date(publishAt).getTime() > Date.now()) status = 'scheduled'
+    const now = mockDate().toISOString()
+    if (publishAt && new Date(publishAt).getTime() > mockNow()) status = 'scheduled'
     else {
       status = 'published'
       publishedAt = now
@@ -192,7 +193,7 @@ async function saveAnn(ctx: MockContext, rawId: string | null): Promise<MockResu
 
   const patch = { title, body: text, severity, pinned: body.pinned === true, planIds, groupIds, status, publish_at: publishAt, expires_at: exp.value }
   if (rawId === null) {
-    const created = ann({ ...patch, published_at: publishedAt, created_at: new Date().toISOString() })
+    const created = ann({ ...patch, published_at: publishedAt, created_at: mockDate().toISOString() })
     anns.unshift(created)
     return { status: 200, body: { id: created.id, status, version: created.version } }
   }
@@ -365,8 +366,8 @@ async function publishPage(ctx: MockContext): Promise<MockResult> {
     visibility,
     status: status as ContentRow['status'],
     review_due_at: body.review_due_at ? new Date(str(body.review_due_at)).toISOString() : null,
-    published_at: status === 'published' ? new Date().toISOString() : null,
-    created_at: new Date().toISOString(),
+    published_at: status === 'published' ? mockDate().toISOString() : null,
+    created_at: mockDate().toISOString(),
     created_by: ctx.user.userId,
     created_by_name: ctx.user.displayName ?? ctx.user.email,
   }
@@ -500,7 +501,7 @@ const SLOT_CATALOG: ReadonlyArray<readonly [string, string, string]> = [
   ['customer.subscribe.notice', '我的套餐说明', '「我的套餐」页顶部，横幅下方'],
   ['customer.plans.notice', '选购页说明', '「选购套餐」页顶部，适合放退换与发票说明'],
 ]
-const stamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ')
+const stamp = () => mockDate().toISOString().slice(0, 16).replace('T', ' ')
 const savedSlots = new Map<string, { content: string; enabled: boolean; updated_at: string }>([
   ['customer.login.notice', { content: '国庆活动：全场 8 折，优惠码 AUTUMN26', enabled: true, updated_at: '2026-09-20 10:12' }],
   ['customer.subscribe.notice', { content: '订阅地址请勿分享，泄露后可在本页一键更换。', enabled: true, updated_at: '2026-09-02 18:40' }],

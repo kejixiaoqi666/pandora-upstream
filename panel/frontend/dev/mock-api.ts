@@ -14,6 +14,7 @@ import { consumeQuickLogin } from './mock/quick-login.ts'
 import { allowMailLinkSend, consumeMailLink, issueMailLink, lastMailLink } from './mock/mail-link.ts'
 import { consumeChallenge, issueChallenge, meTwoFactor, seedTwoFactor, tryChallenge, twoFactorEnabled, verifySecondFactor } from './mock/two-factor.ts'
 import { findRoute, matchPattern, type AnonContext, type Json, type MockApp, type MockContext, type MockRaw, type MockResult, type MockUser } from './mock/types.ts'
+import { mockNow } from './mock/clock.ts'
 
 // ---------------------------------------------------------------------------
 // 形状以 panel/internal/module/*/handler 的 Go 处理器为准。这里只放外壳接口与共用设施：
@@ -221,7 +222,7 @@ export function mockApi(app: MockApp): Plugin {
   }
   const bindRefresh = (res: ServerResponse, userId: string) => {
     const value = randomUUID()
-    const family: RefreshFamily = { userId, app, cur: value, prev: null, retired: new Set(), rotatedAt: Date.now() }
+    const family: RefreshFamily = { userId, app, cur: value, prev: null, retired: new Set(), rotatedAt: mockNow() }
     refreshFamilies.add(family)
     setRefreshCookie(res, app, value)
     return family
@@ -231,7 +232,7 @@ export function mockApi(app: MockApp): Plugin {
 
   const issue = (userId: string, req: IncomingMessage, family?: RefreshFamily) => {
     const token = `mock-${randomUUID()}`
-    sessions.set(token, { userId, created: Date.now(), userAgent: String(req.headers['user-agent'] ?? ''), family })
+    sessions.set(token, { userId, created: mockNow(), userAgent: String(req.headers['user-agent'] ?? ''), family })
     return token
   }
   /** 同 Go RevokeUser(uid, 当前会话)：吊销本人其余的 access 与 refresh 链，只留发这次请求的那条 */
@@ -363,12 +364,12 @@ export function mockApi(app: MockApp): Plugin {
         if (family.prev !== null) family.retired.add(family.prev)
         family.prev = family.cur
         family.cur = randomUUID()
-        family.rotatedAt = Date.now()
+        family.rotatedAt = mockNow()
         setRefreshCookie(res, app, family.cur)
         return send(res, 200, okBody(issue(refreshedUser.userId, req, family)))
       }
       // 上一枚在宽限内：照 Go 不改状态，把当前那一枚原样再发一遍（Go 用 HMAC 从上一枚重算出它，这里直接取）
-      if (which === 'prev' && Date.now() - family.rotatedAt <= REFRESH_GRACE_MS) {
+      if (which === 'prev' && mockNow() - family.rotatedAt <= REFRESH_GRACE_MS) {
         setRefreshCookie(res, app, family.cur)
         return send(res, 200, okBody(issue(refreshedUser.userId, req, family)))
       }
@@ -422,7 +423,7 @@ export function mockApi(app: MockApp): Plugin {
       return send(res, 200, {
         registration_token: token,
         verification_required: cfg.email_verification,
-        expires_at: new Date(Date.now() + 600_000).toISOString(),
+        expires_at: new Date(mockNow() + 600_000).toISOString(),
         message: '若该邮箱可用于注册，验证码已发送',
         // 同 Go 开发模式：只在要验证且真发了码时带
         ...(cfg.email_verification && !taken ? { dev_code: '123456' } : {}),
@@ -457,7 +458,7 @@ export function mockApi(app: MockApp): Plugin {
       const known = users.has(email)
       if (known) resets.set(email, { code: '123456', attempts: 0 })
       return send(res, 200, {
-        expires_at: new Date(Date.now() + 600_000).toISOString(),
+        expires_at: new Date(mockNow() + 600_000).toISOString(),
         message: '若该邮箱已注册，验证码已发送',
         ...(known ? { dev_code: '123456' } : {}),
       })
@@ -633,11 +634,27 @@ export function mockApi(app: MockApp): Plugin {
       ...base,
       params: found.params,
       user,
-      otherSessions: () =>
-        [...sessions]
-          .filter(([token, s]) => s.userId === user.userId && token !== auth.token)
-          .map(([token, s]) => ({ token, created: s.created, userAgent: s.userAgent })),
-      revokeSession: (token) => sessions.get(token)?.userId === user.userId && sessions.delete(token),
+      // 一次登录是一个会话（同 Go：refresh 轮换不新建会话）：同一条 refresh 链的多枚 access 只算一条、取最新的，
+      // 与当前请求同链的不算「其他」；否则每刷新一次页面「登录的设备」就多一台
+      otherSessions: () => {
+        const mine = sessions.get(auth.token)?.family
+        const latest = new Map<unknown, { token: string; created: number; userAgent: string }>()
+        for (const [token, s] of sessions) {
+          if (s.userId !== user.userId || token === auth.token || (mine && s.family === mine)) continue
+          const key = s.family ?? token
+          const seen = latest.get(key)
+          if (!seen || seen.created <= s.created) latest.set(key, { token, created: s.created, userAgent: s.userAgent })
+        }
+        return [...latest.values()]
+      },
+      // 吊销一个会话 = 吊销它整条 refresh 链与链上所有 access
+      revokeSession: (token) => {
+        const target = sessions.get(token)
+        if (target?.userId !== user.userId) return false
+        for (const [t, s] of sessions) if (t === token || (target.family && s.family === target.family)) sessions.delete(t)
+        if (target.family) refreshFamilies.delete(target.family)
+        return true
+      },
       idempotent: async (scope, run) => {
         const key = req.headers['idempotency-key']
         if (typeof key !== 'string' || !/^[\x21-\x7e]{1,255}$/.test(key)) return fail(res, 400, 'bad_request', '缺少或非法的 Idempotency-Key')

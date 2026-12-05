@@ -3,6 +3,7 @@
 
 import type { MockRoute } from '../types.ts'
 import type { User } from './users.ts'
+import { mockNow } from '../clock.ts'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -39,7 +40,7 @@ export function nodeAccessRoutes(deps: { users: User[] }): Record<string, MockRo
         ctx.fail(404, 'not_found', '资源不存在或无权访问')
         return
       }
-      const today = Math.floor(Date.now() / DAY_MS) * DAY_MS
+      const today = Math.floor(mockNow() / DAY_MS) * DAY_MS
       const from = parseDay(ctx.query.get('from'), today)
       const to = parseDay(ctx.query.get('to'), today)
       if (from === null || to === null) {
@@ -102,6 +103,6 @@ export function nodeAccessRoutes(deps: { users: User[] }): Record<string, MockRo
 
 /** 「显示」令牌：与 security-trace.ts 的 traceTokenFor 同格式（mock- + base64url(秒|管理员 id|IP)），让溯源的 reveal 接口认得（那边不能 import，会成环） */
 function revealToken(ip: string, adminId: string): string {
-  const sec = Math.floor(Date.now() / 1000)
+  const sec = Math.floor(mockNow() / 1000)
   return `mock-${Buffer.from(`${sec}|${adminId}|${ip}`, 'utf8').toString('base64url')}`
 }

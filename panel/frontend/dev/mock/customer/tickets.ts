@@ -3,6 +3,7 @@ import type { MockContext, MockModule } from '../types.ts'
 import { BillingError, isUuid, readStrict } from './billing.ts'
 import { gate, customerState, scenario, type CustomerState } from './fixtures.ts'
 import { attachmentView, IMAGE_MAX_BYTES, imageById, imageInfo, imagesOfMessage, imagesWhere, multipartFile, seedImage, storeImage } from '../ticket-images.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 const DAY_MS = 86_400_000
 const ZERO_TIME = '0001-01-01T00:00:00Z'
@@ -60,8 +61,8 @@ function ticketsOf(userId: string): TicketFixture[] {
   return list
 }
 
-const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
-const ticketNo = () => `TK${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomBytes(5).toString('hex').toUpperCase().slice(0, 8)}`
+const ago = (ms: number) => new Date(mockNow() - ms).toISOString()
+const ticketNo = () => `TK${mockDate().toISOString().slice(0, 10).replaceAll('-', '')}-${randomBytes(5).toString('hex').toUpperCase().slice(0, 8)}`
 const priorityOf = (category: string) => (category === 'billing' ? 'high' : 'normal')
 const msg = (author_kind: MessageFixture['author_kind'], body: string, at: string): MessageFixture => ({ id: randomUUID(), author_kind, body, created_at: at })
 
@@ -208,7 +209,7 @@ function detailView(t: TicketFixture, displayName: string | null) {
 const find = (ctx: MockContext) => (isUuid(ctx.params.id) ? ticketsOf(ctx.user.userId).find((t) => t.id === ctx.params.id) : undefined)
 const notFound = () => new BillingError(404, 'not_found', '资源不存在或无权访问').result()
 const touch = (t: TicketFixture) => {
-  t.updated_at = new Date().toISOString()
+  t.updated_at = mockDate().toISOString()
 }
 
 // ---------------------------------------------------------------------------
@@ -319,7 +320,7 @@ export const tickets: MockModule = {
           if (!o) return new BillingError(422, 'validation_failed', '请求参数校验未通过', { order_id: '订单不存在' }).result()
           order = { id: o.id, order_no: o.order_no }
         }
-        const now = new Date().toISOString()
+        const now = mockDate().toISOString()
         const t: TicketFixture = { id: randomUUID(), ticket_no: ticketNo(), subject, category, priority: priorityOf(category), status: 'open', created_at: now, updated_at: now, resolved_at: null, closed_reason: null, order, messages: [msg('user', text, now)] }
         attachTo(ids, t.id, t.messages[0]!.id)
         list.unshift(t)
@@ -341,7 +342,7 @@ export const tickets: MockModule = {
         if (!t) return notFound()
         if (replyBlocked(t)) return new BillingError(409, 'conflict', '请等客服回复后再继续发送').result()
         if (!attachable(ids, ctx.user.userId, t.id)) return attachGone()
-        const m = msg('user', text, new Date().toISOString())
+        const m = msg('user', text, mockDate().toISOString())
         attachTo(ids, t.id, m.id)
         t.messages.push(m)
         // 已解决的被追问即重开（清空解决时间与原因）
@@ -376,7 +377,7 @@ export const tickets: MockModule = {
       await ctx.idempotent('support_ticket_user_close', () => {
         const t = find(ctx)
         if (!t || t.status === 'resolved') return notFound()
-        const now = new Date().toISOString()
+        const now = mockDate().toISOString()
         t.status = 'resolved'
         t.resolved_at = now
         t.closed_reason = 'user_closed'
@@ -398,9 +399,9 @@ export const tickets: MockModule = {
       if (t.status === 'resolved') return ctx.fail(409, 'conflict', '这个工单已经解决了')
       if (t.messages.some((m) => m.author_kind === 'agent')) return ctx.fail(409, 'conflict', '客服已经回复过这个工单，不能再撤回。如果问题已解决，请直接关闭')
       t.status = 'resolved'
-      t.resolved_at = new Date().toISOString()
+      t.resolved_at = mockDate().toISOString()
       t.closed_reason = 'withdrawn'
-      t.messages.push(msg('system', '用户已撤回此工单', new Date().toISOString()))
+      t.messages.push(msg('system', '用户已撤回此工单', mockDate().toISOString()))
       touch(t)
       ctx.send(200, { withdrawn: true })
     },

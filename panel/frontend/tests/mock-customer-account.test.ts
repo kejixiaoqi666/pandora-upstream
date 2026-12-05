@@ -23,6 +23,34 @@ describe('mock api · customer account', () => {
     expect(sessions.some((s) => !s.current && s.last_seen_at > s.created_at)).toBe(true)
   })
 
+  it('一次登录只算一个会话：刷新换 access 不多出「其他设备」，吊销另一次登录连它的 refresh 链一起', async () => {
+    const rtOf = (res: Response) => /pandora_rt=([^;]*)/.exec(res.headers.get('set-cookie') ?? '')?.[1] ?? ''
+    const list = async (h: Record<string, string>) =>
+      ((await (await mockFetch(base, h, 'GET', '/v1/me/sessions')).json()) as { sessions: Array<{ id: string; current: boolean }> }).sessions
+    // 另一台设备登录，再刷新两次：access 三枚、refresh 链一条
+    const other = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.customer) })
+    let rt = rtOf(other)
+    let otherAccess = ((await other.json()) as { access_token: string }).access_token
+    const before = await list(auth)
+    for (let i = 0; i < 2; i++) {
+      const r = await fetch(`${base}/v1/auth/refresh`, { method: 'POST', headers: { Cookie: `pandora_rt=${rt}` } })
+      expect(r.status).toBe(200)
+      rt = rtOf(r)
+      otherAccess = ((await r.json()) as { access_token: string }).access_token
+    }
+    expect(await list(auth)).toHaveLength(before.length)
+    // 那台设备自己看：当前一条，旧的两枚 access 不算「其他」
+    const seenByOther = await list(bearer(otherAccess))
+    expect(seenByOther.filter((s) => s.current)).toHaveLength(1)
+    expect(seenByOther).toHaveLength(before.length)
+    // 吊销那台设备：列表少一条，它的 refresh 也不能再用
+    const target = (await list(auth)).filter((s) => !s.current).find((s) => !before.some((b) => b.id === s.id))
+    expect(target).toBeDefined()
+    expect((await mockFetch(base, auth, 'DELETE', `/v1/me/sessions/${target!.id}`)).ok).toBe(true)
+    expect(await list(auth)).toHaveLength(before.length - 1)
+    expect((await fetch(`${base}/v1/auth/refresh`, { method: 'POST', headers: { Cookie: `pandora_rt=${rt}` } })).status).toBe(401)
+  })
+
   it('Telegram：默认场景未绑定、给机器人用户名；绑定码 8 位、10 分钟后过期', async () => {
     const tg = (await (await mockFetch(base, auth, 'GET', '/v1/me/telegram')).json()) as Record<string, unknown>
     expect(tg).toMatchObject({ bound: false, enabled: true, bot_username: expect.any(String) })

@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
 import { NODE_CAPABILITIES } from './node-capabilities.ts'
 import { GROUPS, setPoolSource } from './users.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 工具
@@ -12,7 +13,7 @@ const notFound = () => err(404, 'not_found', '资源不存在或无权访问')
 const reply = (ctx: MockContext, r: MockResult) => ctx.send(r.status, r.body)
 const text = (v: unknown) => (typeof v === 'string' ? v : '')
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const ago = (sec: number) => new Date(Date.now() - sec * 1000).toISOString()
+const ago = (sec: number) => new Date(mockNow() - sec * 1000).toISOString()
 const unknownField = (body: Json, allowed: readonly string[]) => Object.keys(body).find((k) => !allowed.includes(k)) ?? null
 const tooLong = (v: string, n: number) => [...v.trim()].length > n
 /** 规则指向内置 direct / block：去空白、不分大小写（routing_admin.go 的 isBuiltinOutbound） */
@@ -59,7 +60,7 @@ const MOCK_CA_SHA256 = 'sha256:' + createHash('sha256').update('pandora-mock-nod
  * alive 判断行此刻是否还该心跳（如已退役、身份已吊销就停）。定时器 unref，不拖住测试进程退出
  */
 export function keepAlive<T extends { last_heartbeat_at: string | null }>(rows: readonly T[], alive: (row: T) => boolean = () => true): void {
-  setInterval(() => rows.forEach((r) => r.last_heartbeat_at && Date.now() - new Date(r.last_heartbeat_at).getTime() < 60_000 && alive(r) && (r.last_heartbeat_at = ago(5))), 10_000).unref()
+  setInterval(() => rows.forEach((r) => r.last_heartbeat_at && mockNow() - new Date(r.last_heartbeat_at).getTime() < 60_000 && alive(r) && (r.last_heartbeat_at = ago(5))), 10_000).unref()
 }
 
 /** nodes.ts 的节点存储里服务器与权限组逻辑要读写的字段（结构类型，nodes.ts 的 Node 满足它） */
@@ -147,7 +148,7 @@ function server(name: string, [region_code, city]: readonly [string, string], ip
     seq: 3,
     status: 'active',
     issued_at: ago(86400 * 20),
-    expires_at: new Date(Date.now() + 70 * 86400 * 1000).toISOString(),
+    expires_at: new Date(mockNow() + 70 * 86400 * 1000).toISOString(),
     revoked_at: null,
     revoked_reason: null,
     fingerprint: createHash('sha256').update(name).digest('hex'),
@@ -229,7 +230,7 @@ servers.push(
     upgradeV1: false,
     buildSerial: 0,
     identity: null,
-    tokens: [{ expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(), used: false, voided: false }],
+    tokens: [{ expires_at: new Date(mockNow() + 15 * 60 * 1000).toISOString(), used: false, voided: false }],
   }),
   // R108：刚装好、还在草稿的新服务器，上面有一个接入完成待上线的节点（nodes.ts 的「大阪 01（待上线）」）
   server('jp-osa-edge-1', ['JP', '大阪'], '203.0.113.30', {
@@ -240,7 +241,7 @@ servers.push(
       seq: 1,
       status: 'active',
       issued_at: ago(3600),
-      expires_at: new Date(Date.now() + 70 * 86400 * 1000).toISOString(),
+      expires_at: new Date(mockNow() + 70 * 86400 * 1000).toISOString(),
       revoked_at: null,
       revoked_reason: null,
       fingerprint: createHash('sha256').update('jp-osa-edge-1').digest('hex'),
@@ -251,13 +252,13 @@ servers.push(
 servers.forEach((s, i) => (s.created_at = s.updated_at = ago(86400 * (10 + i))))
 
 /** Go NodeStaleAfter：没有心跳或距今 ≥ 90 秒算超时 */
-export const heartbeatStale = (at: string | null): boolean => !at || Date.now() - new Date(at).getTime() >= 90_000
+export const heartbeatStale = (at: string | null): boolean => !at || mockNow() - new Date(at).getTime() >= 90_000
 /** 按 id 找服务器（已删除的不在数组里） */
 export const serverById = (id: string | null | undefined): MockServer | undefined => (id ? servers.find((s) => s.id === id) : undefined)
 /** Go HasActiveIdentity：身份 active 且没过期 */
 export function serverEnrolled(s: MockServer | undefined): boolean {
   if (!s?.identity || s.identity.status !== 'active') return false
-  return Date.now() < new Date(s.identity.expires_at).getTime()
+  return mockNow() < new Date(s.identity.expires_at).getTime()
 }
 /** Go ActiveIdentitySeqs：有效身份的 seq，没有为 null */
 export function activeIdentitySeq(s: MockServer | undefined): number | null {
@@ -267,12 +268,12 @@ export function activeIdentitySeq(s: MockServer | undefined): number | null {
 /** Go revokeServerIdentities：有效身份改 revoked（revoked_at=现在、revoked_reason=reason），未用且未过期的令牌全部 voided；返回是否真吊销了一张有效身份 */
 export function revokeServerIdentity(s: MockServer, reason: string): boolean {
   const id = s.identity
-  if (!id || id.status !== 'active' || Date.now() >= new Date(id.expires_at).getTime()) return false
-  const now = new Date().toISOString()
+  if (!id || id.status !== 'active' || mockNow() >= new Date(id.expires_at).getTime()) return false
+  const now = mockDate().toISOString()
   id.status = 'revoked'
   id.revoked_at = now
   id.revoked_reason = reason
-  const nowMs = Date.now()
+  const nowMs = mockNow()
   for (const t of s.tokens) {
     if (!t.used && !t.voided && new Date(t.expires_at).getTime() > nowMs) t.voided = true
   }
@@ -280,7 +281,7 @@ export function revokeServerIdentity(s: MockServer, reason: string): boolean {
 }
 /** GET v1/nodes/:id/identity 的响应体（Go NodeIdentity）：s 为 undefined（节点没绑服务器）回 { identity: null, bootstrap_tokens_pending: 0 } */
 export function identityView(s: MockServer | undefined): { identity: Json | null; bootstrap_tokens_pending: number } {
-  const nowMs = Date.now()
+  const nowMs = mockNow()
   if (!s) return { identity: null, bootstrap_tokens_pending: 0 }
   const bootstrap_tokens_pending = s.tokens.filter((t) => !t.used && !t.voided && new Date(t.expires_at).getTime() > nowMs).length
   if (!s.identity) return { identity: null, bootstrap_tokens_pending }
@@ -370,7 +371,7 @@ function instanceNodesOut(s: MockServer, nodes: readonly InfraNode[], online: bo
 function serverOut(s: MockServer, nodes: readonly InfraNode[]) {
   const mine = nodes.filter((n) => n.server_id === s.id)
   const active = mine.filter((n) => n.serving_status === 'active')
-  const heartbeat_online = s.status === 'ready' && !!s.last_heartbeat_at && Date.now() - new Date(s.last_heartbeat_at).getTime() < 90_000
+  const heartbeat_online = s.status === 'ready' && !!s.last_heartbeat_at && mockNow() - new Date(s.last_heartbeat_at).getTime() < 90_000
   const { probe } = s
   // 假后端内部字段，不吐给前端
   const rest: Partial<MockServer> = { ...s }
@@ -475,7 +476,7 @@ const serverConflict = (s: MockServer) => err(409, 'conflict', '服务器已被�
 const findServer = (id: string | undefined) => (id && UUID.test(id) ? servers.find((s) => s.id === id) : undefined)
 const touchServer = (s: MockServer) => {
   s.row_version += 1
-  s.updated_at = new Date().toISOString()
+  s.updated_at = mockDate().toISOString()
 }
 
 // ---------------------------------------------------------------------------
@@ -701,7 +702,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
         identity: null,
         tokens: [],
       })
-      s.created_at = s.updated_at = new Date().toISOString()
+      s.created_at = s.updated_at = mockDate().toISOString()
       servers.push(s)
       ctx.send(201, serverOut(s, nodes))
     },
@@ -732,24 +733,24 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
             results.push({ server_id: id, ok: false, reason: 'not_found' })
             continue
           }
-          const heartbeat_online = s.status === 'ready' && !!s.last_heartbeat_at && Date.now() - new Date(s.last_heartbeat_at).getTime() < 90_000
+          const heartbeat_online = s.status === 'ready' && !!s.last_heartbeat_at && mockNow() - new Date(s.last_heartbeat_at).getTime() < 90_000
           const block = upgradeOf(s, heartbeat_online).reason
           if (block) {
             results.push({ server_id: id, ok: false, reason: block })
             continue
           }
-          const now = new Date().toISOString()
+          const now = mockDate().toISOString()
           s.last_upgrade = { status: 'sent', target_version: UPGRADE_TARGET.version, reason_code: null, updated_at: now }
           results.push({ server_id: id, ok: true, reason: null })
           setTimeout(() => {
             if (s.last_upgrade?.status === 'sent') {
-              s.last_upgrade = { ...s.last_upgrade, status: 'staged', updated_at: new Date().toISOString() }
+              s.last_upgrade = { ...s.last_upgrade, status: 'staged', updated_at: mockDate().toISOString() }
             }
           }, 3000).unref()
           setTimeout(() => {
             const lu = s.last_upgrade
             if (lu && (lu.status === 'staged' || lu.status === 'sent')) {
-              s.last_upgrade = { ...lu, status: 'succeeded', updated_at: new Date().toISOString() }
+              s.last_upgrade = { ...lu, status: 'succeeded', updated_at: mockDate().toISOString() }
               s.binary_sha256 = UPGRADE_TARGET.sha256
               s.agent_version = UPGRADE_TARGET.version
               s.buildSerial = UPGRADE_TARGET.serial
@@ -878,7 +879,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
         for (const p of picked) {
           p.node.server_host = p.to
           p.node.row_version += 1
-          p.node.updated_at = new Date().toISOString()
+          p.node.updated_at = mockDate().toISOString()
         }
         for (const id of revokeIds) {
           if (id === s.id) revokeServerIdentity(s, '后台吊销单台机器')
@@ -902,7 +903,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
         if (x.serving_status === 'active') x.serving_status = 'retired'
         else if (x.serving_status !== 'retired') x.server_id = null
         x.row_version += 1
-        x.updated_at = new Date().toISOString()
+        x.updated_at = mockDate().toISOString()
       }
       revokeServerIdentity(s, '服务器已删除')
       servers.splice(servers.indexOf(s), 1)
@@ -929,7 +930,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
         online: !i.revoked && !heartbeatStale(i.last_heartbeat_at), last_heartbeat_at: i.last_heartbeat_at, identity_status: i.revoked ? 'revoked' : 'active',
         transport: !i.revoked && !heartbeatStale(i.last_heartbeat_at) ? 'websocket' : '',
         configured_transports: !i.revoked && !heartbeatStale(i.last_heartbeat_at) ? ['grpc', 'websocket'] : [],
-        identity_expires_at: i.revoked ? null : new Date(Date.now() + 90 * 86400 * 1000).toISOString(), created_at: i.created_at,
+        identity_expires_at: i.revoked ? null : new Date(mockNow() + 90 * 86400 * 1000).toISOString(), created_at: i.created_at,
         nodes: instanceNodesOut(s, nodes, !i.revoked && !heartbeatStale(i.last_heartbeat_at)),
         capabilities: !i.revoked && !heartbeatStale(i.last_heartbeat_at) ? capabilitiesOut(['users_delta'], false) : [],
         outbound_groups: [],
@@ -987,7 +988,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
           minutes = ttl
         }
         const token = randomBytes(32).toString('base64url')
-        const expires_at = new Date(Date.now() + minutes * 60_000).toISOString()
+        const expires_at = new Date(mockNow() + minutes * 60_000).toISOString()
         const join = body.join === true
         const mockToken: MockToken = { expires_at, used: false, voided: false, ...(join ? { join: true } : {}) }
         s.tokens.push(mockToken)
@@ -995,9 +996,9 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
         // 模拟管理员在机器上执行了安装命令（假后端特有）：真后端由节点端拿令牌来接入
         setTimeout(() => {
           if (s.status === 'retired') return
-          if (mockToken.used || mockToken.voided || Date.now() >= new Date(mockToken.expires_at).getTime()) return
+          if (mockToken.used || mockToken.voided || mockNow() >= new Date(mockToken.expires_at).getTime()) return
           mockToken.used = true
-          const now = new Date().toISOString()
+          const now = mockDate().toISOString()
           if (mockToken.join) {
             const list = (s.instances ??= [])
             list.push({ id: randomUUID(), remote_ip: `203.0.113.${(list.length % 200) + 100}`, hostname: `${s.name}-${list.length + 2}.pandora.internal`, created_at: now, last_heartbeat_at: now, revoked: false })
@@ -1009,7 +1010,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
             seq,
             status: 'active',
             issued_at: now,
-            expires_at: new Date(Date.now() + 90 * 86400 * 1000).toISOString(),
+            expires_at: new Date(mockNow() + 90 * 86400 * 1000).toISOString(),
             revoked_at: null,
             revoked_reason: null,
             fingerprint: createHash('sha256').update(s.id + seq).digest('hex'),

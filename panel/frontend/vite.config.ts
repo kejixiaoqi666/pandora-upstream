@@ -6,7 +6,9 @@ import type { Plugin } from 'vite'
 import { minifySync } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { browserLog } from './dev/browser-log.ts'
+import { homePreview } from './dev/home-preview.ts'
 import { mockApi } from './dev/mock-api.ts'
+import { FROZEN_NOW, mockClock } from './dev/mock/clock.ts'
 
 // ---------------------------------------------------------------------------
 // 一个工程两个入口，但必须分两次构建：一次多入口构建会把两个 index.html 放进
@@ -62,6 +64,20 @@ function themeBoot(): Plugin {
 }
 
 // ---------------------------------------------------------------------------
+// 单测分两段（vitest projects，npm test 一次跑完两段）：
+// - unit：src/ 下的纯函数与组件用例，互不共享状态，关掉隔离（--no-isolate 同义），同一 worker 里模块只求值一次；
+// - mock：tests/ 下多数是假后端用例，模块级的内存状态（用户、订单、会话）在文件之间会串，保持隔离。
+// 测试里把 Hugeicons Pro 的桶入口（一次 import 约 6000 个 ESM 文件）换成同包自带的单文件 dist/esm/index.min.js，
+// 导出完全相同；只影响测试，构建与 serve 照旧走桶入口（tree-shaking）。2 核 orb 上全量约 110 秒降到约 45 秒。
+// ---------------------------------------------------------------------------
+const testIconAlias = [
+  {
+    find: /^@hugeicons-pro\/core-stroke-rounded$/,
+    replacement: here('./node_modules/@hugeicons-pro/core-stroke-rounded/dist/esm/index.min.js'),
+  },
+]
+
+// ---------------------------------------------------------------------------
 // 版本号：后台登录页与侧栏的「r55」由构建时注入，发布链设 PANDORA_RELEASE，本地为 dev。
 // 开发期后端：设了 PANDORA_API（如 http://127.0.0.1:9000）就把 /v1 与开发接口 /__dev 代理过去，
 // 否则挂 dev/mock-api.ts 的假后端（只在 serve 时加入插件列表，构建产物里没有它）。
@@ -71,9 +87,13 @@ export default defineConfig(({ mode, command }) => {
   if (mode === 'test') {
     return {
       plugins: [react()],
+      resolve: { alias: testIconAlias },
       test: {
         root: here('.'),
-        include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.ts'],
+        projects: [
+          { extends: true, test: { name: 'unit', include: ['src/**/*.test.{ts,tsx}'], isolate: false } },
+          { extends: true, test: { name: 'mock', include: ['tests/**/*.test.ts'] } },
+        ],
       },
     }
   }
@@ -95,6 +115,10 @@ export default defineConfig(({ mode, command }) => {
       themeBoot(),
       ...(command === 'serve' ? [browserLog(entry)] : []),
       ...(command === 'serve' && isApp(entry) && !apiTarget ? [mockApi(entry)] : []),
+      // PANDORA_MOCK_NOW：假后端与页面的时钟停在同一刻（dev/mock/clock.ts），截图对比不被墙钟误报
+      ...(command === 'serve' && isApp(entry) && !apiTarget && FROZEN_NOW !== null ? [mockClock(FROZEN_NOW)] : []),
+      // PANDORA_DEV_HOME=1：用户端入口页带上 Go 真模板渲染的首页片段（dev/home-preview.ts），不起真面板也能调首页
+      ...(command === 'serve' && entry === 'customer' && process.env.PANDORA_DEV_HOME === '1' ? [homePreview()] : []),
     ],
     server: {
       // vite 8 在环境里有 AI_AGENT 时会把浏览器 console.error / warn 原样打进它自己的输出（不经打码）；

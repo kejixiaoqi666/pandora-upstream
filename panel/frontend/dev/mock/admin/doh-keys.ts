@@ -1,5 +1,6 @@
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
 import { recordAdminAudit } from './security.ts'
+import { mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 站点级 DoH 密钥（镜像 subscription/handler/doh_keys.go + service/doh_keys.go，迁移 00137）：
@@ -113,7 +114,7 @@ export const dohKeysModule: MockModule = {
         limit_per_hour: n.limit,
         active: true,
         note: n.note,
-        created_at: new Date().toISOString(),
+        created_at: mockDate().toISOString(),
         revoked_at: null,
         last_used_at: null,
       }
@@ -155,7 +156,7 @@ export const dohKeysModule: MockModule = {
       // 已吊销的重复调用不报错、不再记审计
       if (key.active) {
         key.active = false
-        key.revoked_at = new Date().toISOString()
+        key.revoked_at = mockDate().toISOString()
         recordAdminAudit(ctx, { action: 'subscription.doh_key_revoked', resource_type: 'subscription_doh_key', resource_id: key.id, reason: typeof body?.reason === 'string' ? body.reason.trim() : '' })
       }
       ctx.send(204)

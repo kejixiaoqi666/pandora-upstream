@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { mockNow } from './clock.ts'
 
 const MAIL_LINK_TTL_MS = 15 * 60 * 1000
 const SEND_WINDOW_MS = 15 * 60 * 1000
@@ -12,7 +13,7 @@ let lastIssued: string | null = null
 export function issueMailLink(userId: string): string {
   for (const [t, e] of tokens) if (e.userId === userId) tokens.delete(t)
   const token = randomUUID().replace(/-/g, '')
-  tokens.set(token, { userId, expires: Date.now() + MAIL_LINK_TTL_MS })
+  tokens.set(token, { userId, expires: mockNow() + MAIL_LINK_TTL_MS })
   lastIssued = token
   return token
 }
@@ -21,7 +22,7 @@ export function issueMailLink(userId: string): string {
 export function consumeMailLink(token: string): string | null {
   const entry = tokens.get(token)
   tokens.delete(token)
-  return entry && entry.expires >= Date.now() ? entry.userId : null
+  return entry && entry.expires >= mockNow() ? entry.userId : null
 }
 
 /** 最近签发的那条（只给假后端的 /__mock 路由与测试用） */
@@ -32,7 +33,7 @@ export function lastMailLink(): string | null {
 /** 按邮箱 15 分钟最多 3 次 */
 export function allowMailLinkSend(email: string): boolean {
   const key = email.trim().toLowerCase()
-  const now = Date.now()
+  const now = mockNow()
   const recent = (sendLog.get(key) ?? []).filter((t) => now - t < SEND_WINDOW_MS)
   if (recent.length >= MAX_SENDS_PER_EMAIL) {
     sendLog.set(key, recent)

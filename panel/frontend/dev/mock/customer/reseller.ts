@@ -3,6 +3,7 @@ import type { MockModule } from '../types.ts'
 import { isUuid, moveBalance, readStrict } from './billing.ts'
 import { findPlan, findPrice, GIB, PLANS } from './catalog.ts'
 import { customerState, gate, linkUrl, newToken, type CustomerState } from './fixtures.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // 分销中心（Go reseller handler 的 RegisterPublic）。形状、错误码、文案照 Go：
 //   GET  /v1/me/reseller                         总览 meResponse（外框只读 enabled）
@@ -96,7 +97,7 @@ const FOREVER = '6f1c2a10-0000-4000-8000-000000000005'
 const FOREVER_PRICE = '6f1c2a10-0000-4000-8000-000000000051'
 
 function seed(): ResellerState {
-  const now = Date.now()
+  const now = mockNow()
   const iso = (t: number) => new Date(t).toISOString()
   const sub = (init: Partial<ResellerSub> & Pick<ResellerSub, 'id' | 'planId' | 'priceId'>): ResellerSub => ({
     label: '',
@@ -175,7 +176,7 @@ function rs(userId: string): ResellerState {
 const PW_CHARS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const randomPassword = () => Array.from({ length: 12 }, () => PW_CHARS[Math.floor(Math.random() * PW_CHARS.length)]).join('')
 
-function stateOf(s: ResellerSub, now = Date.now()): ItemState {
+function stateOf(s: ResellerSub, now = mockNow()): ItemState {
   if (s.ended) return 'ended'
   if (s.activationPending) return 'pending'
   if (s.permanent || (s.periodEnd !== null && s.periodEnd > now)) return 'live'
@@ -309,7 +310,7 @@ export const reseller: MockModule = {
       if (!r.enabled) return ctx.fail(403, 'forbidden', DISABLED)
       if (r.status !== '') return ctx.fail(409, 'conflict', '你已经是分销商了')
       if (r.application?.status === 'pending') return ctx.fail(409, 'conflict', '你的申请还在审核中，请耐心等待')
-      r.application = { id: randomUUID(), contact, channel, expected_volume: volume, status: 'pending', reject_reason: '', created_at: new Date().toISOString(), reviewed_at: null }
+      r.application = { id: randomUUID(), contact, channel, expected_volume: volume, status: 'pending', reject_reason: '', created_at: mockDate().toISOString(), reviewed_at: null }
       ctx.send(201, r.application)
     },
 
@@ -350,7 +351,7 @@ export const reseller: MockModule = {
       }
       const noAccount = ctx.query.get('account') === 'none'
       const shared = ctx.query.get('shared') === '1'
-      const now = Date.now()
+      const now = mockNow()
       const soon = (s: ResellerSub) =>
         expiry !== '3' && expiry !== '7' && expiry !== '30'
           ? true
@@ -377,10 +378,10 @@ export const reseller: MockModule = {
       const s = r.subs.find((x) => x.id === ctx.params.id)
       if (r.status === '' || !s) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
       const plan = findPlan(s.planId)
-      const today = new Date().toISOString().slice(0, 10)
+      const today = mockDate().toISOString().slice(0, 10)
       const days = s.lastFetchedAt
         ? Array.from({ length: s.activationPending ? 0 : 6 }, (_, i) => {
-            const d = new Date(Date.now() - (5 - i) * DAY_MS)
+            const d = new Date(mockNow() - (5 - i) * DAY_MS)
             return { day: d.toISOString().slice(0, 10), count: 3 + i, first: d.toISOString(), last: d.toISOString() }
           })
         : []
@@ -402,7 +403,7 @@ export const reseller: MockModule = {
       const plan = findPlan(s.planId)
       const days = s.lastFetchedAt && !s.activationPending
         ? Array.from({ length: 6 }, (_, i) => {
-            const d = new Date(Date.now() - (5 - i) * DAY_MS)
+            const d = new Date(mockNow() - (5 - i) * DAY_MS)
             return { day: d.toISOString().slice(0, 10), count: 3 + i, first: d.toISOString(), last: d.toISOString() }
           })
         : []
@@ -421,7 +422,7 @@ export const reseller: MockModule = {
           limit: plan?.max_devices ?? null,
           first_use: s.activationPending ? null : s.createdAt,
           last_pull: s.lastFetchedAt,
-          today: new Date().toISOString().slice(0, 10),
+          today: mockDate().toISOString().slice(0, 10),
           days,
         },
         account: s.account
@@ -490,7 +491,7 @@ export const reseller: MockModule = {
           const unit = unitPrice(price.unit_amount, r.discountBP)
           const total = unit * count
           if (state.balance < total) throw new Refuse(409, 'conflict', '余额不够，请先充值')
-          const now = new Date().toISOString()
+          const now = mockDate().toISOString()
           const ids: string[] = []
           for (let i = 0; i < count; i++) {
             const id = randomUUID()
@@ -542,7 +543,7 @@ export const reseller: MockModule = {
             total += unitPrice(findPrice(plan, s.priceId)!.unit_amount, r.discountBP)
           }
           if (state.balance < total) throw new Refuse(409, 'conflict', '余额不够，请先充值')
-          const now = Date.now()
+          const now = mockNow()
           for (const s of subs) {
             const base = s.periodEnd !== null && s.periodEnd > now ? s.periodEnd : now
             if (!s.activationPending) s.periodEnd = base + 30 * DAY_MS
@@ -575,8 +576,8 @@ export const reseller: MockModule = {
           if (s.ended) throw new Refuse(409, 'conflict', '已经终止过了')
           const refund = previewOf(s).refund
           s.ended = true
-          s.destroyedAt = new Date().toISOString()
-          if (refund > 0) r.refunds.push({ at: new Date().toISOString(), amount: refund })
+          s.destroyedAt = mockDate().toISOString()
+          if (refund > 0) r.refunds.push({ at: mockDate().toISOString(), amount: refund })
           if (refund > 0) moveBalance(customerState(ctx.user.userId), 'reseller_refund', refund, '分销销毁退回')
           return { status: 200, body: { refund } }
         }),
@@ -600,7 +601,7 @@ export const reseller: MockModule = {
       const r = rs(ctx.user.userId)
       if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
       const zero = () => ({ opened: 0, renewed: 0, spent: 0, refunded: 0, destroyed: 0 })
-      const today = new Date()
+      const today = mockDate()
       today.setHours(0, 0, 0, 0)
       const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
       const days = Array.from({ length: 30 }, (_, i) => ({ date: key(new Date(today.getTime() - (29 - i) * DAY_MS)), ...zero() }))
@@ -644,7 +645,7 @@ export const reseller: MockModule = {
         if (st !== '' && st !== 'active' && st !== 'suspended' && st !== 'pending' && st !== 'rejected' && st !== 'none') {
           return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { status: '只能是 active / suspended / pending / rejected / none' })
         }
-        const now = new Date().toISOString()
+        const now = mockDate().toISOString()
         if (st === 'active' || st === 'suspended') r.status = st
         else {
           r.status = ''

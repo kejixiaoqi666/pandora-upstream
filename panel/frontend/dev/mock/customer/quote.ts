@@ -4,6 +4,7 @@ import { findPlan, MIN_PAYMENT, plansNow, type CatalogPlan, type CatalogPrice } 
 import { addInterval, gate, isDead, isLiveSub, isRevivable, customerState, subPermanent, usedBytes, type CustomerState, type SubFixture } from './fixtures.ts'
 import { nodeQuoteRows } from './nodes.ts'
 import { applyBalance, waiveSmallDue, type Balance } from './purchase.ts'
+import { mockNow } from '../clock.ts'
 // ---------------------------------------------------------------------------
 // 统一报价：POST /v1/me/checkout/quote 与建单接口共用。
 // total = max(0, subtotal − discount − credit)；剩余价值 credit：订阅套餐 = 本期实付 × 剩余付费时间比；
@@ -338,7 +339,7 @@ export function quoteRows(state: CustomerState, req: QuoteInput, at: number, str
 
 export const QUOTE_CHANGED = () => new BillingError(409, 'quote_changed', '金额刚变了，请再确认一次')
 
-export function quoteTime(body: Json, now = Date.now()): number {
+export function quoteTime(body: Json, now = mockNow()): number {
   if (body.as_of === undefined) return now
   const at = typeof body.as_of === 'string' ? Date.parse(body.as_of) : Number.NaN
   if (Number.isNaN(at)) throw new BillingError(422, 'validation_failed', '参数不合法', { as_of: '须为 RFC3339 时间' })
@@ -372,7 +373,7 @@ export function settle(state: CustomerState, rows: QuoteRow[], priceId: string |
 export function assertNoPendingNew(state: CustomerState, planId: string, planName: string) {
   const open = state.orders.find((o) => o.kind === 'new' && o.status === 'pending_payment' && o.effect.type === 'new' && o.effect.planId === planId)
   if (!open) return
-  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= Date.now()
+  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= mockNow()
   const msg = lapsed ? `你有一张已超过付款期限的「${planName}」订单，取消后再买` : `你有一张还没付款的「${planName}」订单，继续付款或取消后再买`
   throw new BillingError(409, 'order_pending', msg, lapsed ? { order_id: open.id, lapsed: 'true' } : { order_id: open.id })
 }
@@ -407,7 +408,7 @@ export const quote: MockModule = {
       if (!plan) return ctx.fail(404, 'not_found', '套餐不存在')
       if (!plan.allowNew) return ctx.fail(409, 'conflict', '该套餐当前不接受新购')
       const state = customerState(ctx.user.userId)
-      const at = Date.now()
+      const at = mockNow()
       const subs = landingCandidates(state, at)
       const capped = subscriptionCapRefusal(state, at)
       const options: Array<{ mode: string; subscription_id?: string; disabled_reason?: string }> = [capped ? { mode: 'new', disabled_reason: capped } : { mode: 'new' }]
@@ -428,7 +429,7 @@ export const quote: MockModule = {
       const body = await readStrict(ctx, ['action', 'node_product_id', 'subscription_id', 'plan_id', 'coupon_code', 'new_copy', 'boost_bytes'])
       if (!body) return
       const state = customerState(ctx.user.userId)
-      const at = Date.now()
+      const at = mockNow()
       try {
         const req = body as unknown as QuoteInput
         const plan = req.action === 'new' && isUuid(req.plan_id) ? findPlan(req.plan_id) : undefined

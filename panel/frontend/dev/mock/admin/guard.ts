@@ -3,6 +3,7 @@ import type { MockContext, MockModule, MockResult, MockRoute } from '../types.ts
 import { geoOf, recordAdminAudit, setGuardHitSource } from './security.ts'
 import { openTraceToken } from './security-trace.ts'
 import { userStore } from './users.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 /**
  * 把用 ctx.send / ctx.fail 写响应的路由包进 ctx.idempotent（与 Go 的 k.Idempotency 同 scope）：
@@ -69,10 +70,10 @@ const settings = {
   block_report: false,
   auto_ban_hits: 30,
   auto_ban_minutes: 60,
-  updated_at: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+  updated_at: new Date(mockNow() - 2 * 86_400_000).toISOString(),
 }
 
-const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+const ago = (ms: number) => new Date(mockNow() - ms).toISOString()
 const manual = (r: Omit<Rule, 'id' | 'expires_at' | 'source'>): Rule => ({ id: randomUUID(), ...r, expires_at: null, source: 'manual' })
 
 const rules: Rule[] = [
@@ -82,7 +83,7 @@ const rules: Rule[] = [
   manual({ kind: 'ip', action: 'allow', scope: 'all', value: '198.51.100.20', note: '公司出口', created_at: ago(3 * 86_400_000) }),
   manual({ kind: 'token', action: 'deny', scope: 'subscription', value: sha('leaked-token-example'), note: '已泄露的链接', created_at: ago(86_400_000) }),
   // 自动临时封禁的一条（照 Go 的 UpsertAutoBan：订阅范围的 IP 拦截、带到期时间、备注写次数与原因）
-  { id: randomUUID(), kind: 'ip', action: 'deny', scope: 'subscription', value: '192.0.2.88', note: '自动封禁：10 分钟内坏请求 42 次（猜订阅链接）', created_at: ago(20 * 60_000), expires_at: new Date(Date.now() + 40 * 60_000).toISOString(), source: 'auto' },
+  { id: randomUUID(), kind: 'ip', action: 'deny', scope: 'subscription', value: '192.0.2.88', note: '自动封禁：10 分钟内坏请求 42 次（猜订阅链接）', created_at: ago(20 * 60_000), expires_at: new Date(mockNow() + 40 * 60_000).toISOString(), source: 'auto' },
 ]
 
 const REASONS = ['ip_deny', 'ua_deny', 'token_deny', 'rate_ip', 'datacenter_ip', 'score_honeypot'] as const
@@ -111,7 +112,7 @@ const tokenOwner = (i: number) => (i % 7 < 4 ? userStore[i % 7] : undefined)
 const events: Event[] = Array.from({ length: 36 }, (_, i) => ({
   id: randomUUID(),
   request_id: i < 8 ? randomUUID() : null,
-  at: new Date(Date.now() - (i * 37 + 3) * 60_000).toISOString(),
+  at: new Date(mockNow() - (i * 37 + 3) * 60_000).toISOString(),
   scope: (i % 6 === 5 ? 'site' : 'subscription') as 'subscription' | 'site',
   // 每 4 条有 1 条是切拦截模式之后真拦下的（访问日志「被拦截」分段只看这些）
   verdict: (REASONS[i % REASONS.length] === 'score_honeypot' ? (i % 4 === 0 ? 'honeypot' : 'would_honeypot') : i % 4 === 0 ? 'blocked' : 'would_block') as Event['verdict'],
@@ -130,7 +131,7 @@ export const guardEventsByIP = (ip: string) => events.filter((e) => e.ip === ip)
 
 /** 首页两张排行（照 Go security/service/top_hits.go）：命中规则的都算、观察不算；账号按令牌主人合并，认不出的只计条数；各取前 10 */
 function topHits(hours: number) {
-  const since = Date.now() - hours * HOUR
+  const since = mockNow() - hours * HOUR
   const rows = events.filter((e) => e.verdict !== 'observe' && Date.parse(e.at) >= since)
   const ips = new Map<string, { hits: number; last: string }>()
   const accounts = new Map<string, { user_id: string; email: string; hits: number; last: string; tokens: Set<string> }>()
@@ -161,7 +162,7 @@ function topHits(hours: number) {
 }
 
 function overview(hours: number) {
-  const now = Date.now()
+  const now = mockNow()
   // 与后端同口径：起点 = (现在 − hours 小时) 落到整点，排到当前小时，共 hours+1 根
   const start = Math.floor((now - hours * HOUR) / HOUR) * HOUR
   const zero = () => ({ pass: 0, would_block: 0, blocked: 0, observe: 0, would_honeypot: 0, honeypot: 0, challenged: 0 })
@@ -310,7 +311,7 @@ export const guard: MockModule = {
       settings.block_report = body.block_report === true
       settings.auto_ban_hits = hits as number
       settings.auto_ban_minutes = mins as number
-      settings.updated_at = new Date().toISOString()
+      settings.updated_at = mockDate().toISOString()
       recordAdminAudit(ctx, { action: 'guard.settings.save', resource_type: 'guard_settings', resource_id: null, reason: String(body.reason).trim() })
       ctx.send(200, { ...settings })
     }),
@@ -339,7 +340,7 @@ export const guard: MockModule = {
       if (values.length === 0 || values.length > 1000) fields.values = '一次填 1 到 1000 条'
       const expMin = body.expires_minutes ?? 0
       if (typeof expMin !== 'number' || !Number.isInteger(expMin) || expMin < 0 || expMin > 525600) fields.expires_minutes = '填 0 到 525600 分钟（一年），0 表示永久'
-      const expiresAt = typeof expMin === 'number' && expMin > 0 ? new Date(Date.now() + expMin * 60_000).toISOString() : null
+      const expiresAt = typeof expMin === 'number' && expMin > 0 ? new Date(mockNow() + expMin * 60_000).toISOString() : null
       const reasonMsg = reasonProblem(body.reason)
       if (reasonMsg) fields.reason = reasonMsg
       if (Object.keys(fields).length > 0) return ctx.fail(422, 'validation_failed', '请求参数不合法', fields)
@@ -364,7 +365,7 @@ export const guard: MockModule = {
           existing++
           continue
         }
-        rules.push({ id: randomUUID(), kind: kind as Rule['kind'], action: action as Rule['action'], scope: scope as Rule['scope'], value: v, note: String(body.note ?? '').trim(), created_at: new Date().toISOString(), expires_at: expiresAt, source: 'manual' })
+        rules.push({ id: randomUUID(), kind: kind as Rule['kind'], action: action as Rule['action'], scope: scope as Rule['scope'], value: v, note: String(body.note ?? '').trim(), created_at: mockDate().toISOString(), expires_at: expiresAt, source: 'manual' })
         added++
       }
       if (valid === 0) return ctx.fail(422, 'validation_failed', '请求参数不合法', { values: '没有一条能识别：IP 写单个地址或网段，UA 至少 2 个字符，令牌写原文或 64 位哈希' })
@@ -391,8 +392,8 @@ export const guard: MockModule = {
       if (!exists) {
         // 走到这里 fields 为空，expMin 已校验过是整数；这里再收窄一次类型
         const minutes = typeof expMin === 'number' ? expMin : 0
-        const expiresAt = minutes > 0 ? new Date(Date.now() + minutes * 60_000).toISOString() : null
-        rules.push({ id: randomUUID(), kind: 'ip', action: action as Rule['action'], scope: scope as Rule['scope'], value: ip, note: String(body.note ?? '').trim(), created_at: new Date().toISOString(), expires_at: expiresAt, source: 'manual' })
+        const expiresAt = minutes > 0 ? new Date(mockNow() + minutes * 60_000).toISOString() : null
+        rules.push({ id: randomUUID(), kind: 'ip', action: action as Rule['action'], scope: scope as Rule['scope'], value: ip, note: String(body.note ?? '').trim(), created_at: mockDate().toISOString(), expires_at: expiresAt, source: 'manual' })
         recordAdminAudit(ctx, { action: 'guard.rule_add', resource_type: 'guard_rule', resource_id: null, reason: String(body.reason ?? '').trim() })
       }
       ctx.send(201, { existing: exists })
@@ -429,7 +430,7 @@ export const guard: MockModule = {
       if (userID === '') return ctx.fail(422, 'validation_failed', '请求参数不合法', { user_id: '缺少账号' })
       const reason = String(body.reason ?? '').trim()
       const added = !insiderAccounts.some((a) => a.user_id === userID)
-      if (added) insiderAccounts.unshift({ user_id: userID, email: '', reason, created_at: new Date().toISOString() })
+      if (added) insiderAccounts.unshift({ user_id: userID, email: '', reason, created_at: mockDate().toISOString() })
       if (added) recordAdminAudit(ctx, { action: 'guard.insider_account.add', resource_type: 'user', resource_id: userID, reason })
       ctx.send(201, { added })
     },
@@ -467,7 +468,7 @@ export const guard: MockModule = {
         }
         if (insiders.some((r) => r.kind === kind && r.value === value)) existing += 1
         else {
-          insiders.push({ id: randomUUID(), kind, value, label: String(e.label ?? '').trim(), note: String(body.note ?? '').trim(), created_at: new Date().toISOString() })
+          insiders.push({ id: randomUUID(), kind, value, label: String(e.label ?? '').trim(), note: String(body.note ?? '').trim(), created_at: mockDate().toISOString() })
           added += 1
         }
       }
@@ -492,7 +493,7 @@ export const guard: MockModule = {
     'GET /v1/guard/probes': (ctx) => {
       const days = Number(ctx.query.get('days') ?? '7')
       if (!Number.isInteger(days) || days < 1 || days > 30) return ctx.fail(422, 'validation_failed', '请求参数不合法', { days: '填 1 到 30' })
-      const now = Date.now()
+      const now = mockNow()
       const row = (path: string, hits: number, sources: number, classes: [string, number][], ago: number) => ({
         path,
         hits: hits * days,

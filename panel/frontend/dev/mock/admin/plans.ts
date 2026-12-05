@@ -34,6 +34,7 @@ import {
   type Price,
   type Version,
 } from './plans-store.ts'
+import { mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 辅助函数
@@ -316,7 +317,7 @@ const routes: Record<string, MockRoute> = {
       // 发布前置检查（publish: true 时失败回 422 且什么都不留）
       const willPublish = body.publish === true
       const pricesForCheck: Price[] = []
-      const nowStr = new Date().toISOString()
+      const nowStr = mockDate().toISOString()
 
       if (kind === 'subscription') {
         tiersToCreate.forEach((t) => {
@@ -529,7 +530,7 @@ const routes: Record<string, MockRoute> = {
       if (Object.keys(fields).length > 0) return invalid(fields)
 
       // 价格在副本上算：在售套餐至少留一档
-      const nowStr = new Date().toISOString()
+      const nowStr = mockDate().toISOString()
       const nextPrices = p.prices.map((x) => ({ ...x }))
       let priceChanges = 0
       if (p.kind === 'subscription') {
@@ -630,7 +631,7 @@ const routes: Record<string, MockRoute> = {
       }
       const publish = (v: Version) => {
         v.status = 'published'
-        v.published_at = new Date().toISOString()
+        v.published_at = mockDate().toISOString()
         p.current_version_id = v.id
         if (p.status === 'draft') p.status = 'active'
         p.row_version += 1

@@ -36,6 +36,7 @@ import {
 import { candidatesOf, manualDue, manualDueBelowMinimum, planOptions, placementView, prorationCredit, type Option } from './billing-placement.ts'
 import { plans } from './plans-store.ts'
 import { userStore } from './users.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 const STATUSES = ['pending_payment', 'paid', 'fulfilled', 'cancelled', 'expired']
 // 照 Go 的 order service `FilterKinds`
@@ -346,7 +347,7 @@ export const billing: MockModule = {
         if (o.status !== 'pending_payment') return err(409, 'conflict', `订单当前状态（${o.status}）不能取消`)
         if (o.state_version !== expected) return err(409, 'conflict', '订单状态已变化，请刷新后再操作')
         if (o.payments.some((p) => p.status === 'succeeded')) return err(409, 'conflict', '这张订单已有入账，不能取消')
-        const at = new Date().toISOString()
+        const at = mockDate().toISOString()
         Object.assign(o, { status: 'cancelled', cancelled_at: at, cancel_reason: reason, state_version: o.state_version + 1, updated_at: at })
         for (const i of o.intents) if (i.status === 'requires_action') Object.assign(i, { status: 'cancelled', updated_at: at })
         return { status: 200, body: { order: { ...out(), already_terminal: false }, already_terminal: false } }
@@ -375,7 +376,7 @@ export const billing: MockModule = {
       const plan = plans.find((p) => p.id === planId)
       if (!user || !plan) return ctx.send(NOT_FOUND.status, NOT_FOUND.body)
       const price = plan.prices.find((x) => x.id === priceId)
-      const now = Date.now()
+      const now = mockNow()
       const cands = candidatesOf(user, now)
       const { options, defaultKey } = planOptions(plan.id, cands, entry, isOneTime(plan, price))
       const info = price ? { interval: price.billing_interval, count: price.interval_count } : { interval: 'month', count: 1 }
@@ -421,7 +422,7 @@ export const billing: MockModule = {
         const { user, plan, price } = subject
 
         // 落点：照 preview 同一套规则重算，target 必须是其中一项
-        const now = Date.now()
+        const now = mockNow()
         const cands = candidatesOf(user, now)
         const { options } = planOptions(plan.id, cands, '', isOneTime(plan, price))
         let chosen: Option | undefined
@@ -457,7 +458,7 @@ export const billing: MockModule = {
         }
         if (settlement === 'offline' && referenceOwner(reference)) return err(409, 'conflict', '凭证号已用于其他订单')
 
-        const at = new Date().toISOString()
+        const at = mockDate().toISOString()
         const o: Order = {
           id: randomUUID(),
           order_no: nextOrderNo(),
@@ -479,7 +480,7 @@ export const billing: MockModule = {
           created_at: at,
           updated_at: at,
           paid_at: null,
-          expires_at: paysNow ? null : new Date(Date.now() + 30 * 60_000).toISOString(),
+          expires_at: paysNow ? null : new Date(mockNow() + 30 * 60_000).toISOString(),
           fulfilled_at: null,
           cancelled_at: null,
           expired_at: null,
@@ -540,7 +541,7 @@ export const billing: MockModule = {
         if (owner === o) return err(409, 'conflict', `凭证号 ${reference} 已经入过账，不能重复标记`)
         if (o.payable_amount <= 0) return err(409, 'conflict', '这张订单不需要支付')
         if (owner) return err(409, 'conflict', '凭证号已用于其他订单')
-        const at = new Date().toISOString()
+        const at = mockDate().toISOString()
         const p = paymentFor(o, 'offline', null, at, `offline:${reference}`)
         o.payments.push(p)
         // 续费 / 变更单的订阅已结束：钱照常入账、隔离进挂账，订单不动，回 409 说明去向（R117）
@@ -573,9 +574,9 @@ export const billing: MockModule = {
         const pending = o.status === 'pending_payment'
         const ref = `${last.provider_code}:${o.order_no}`
         if (o.payments.some((p) => p.provider_payment_id === ref)) return view('paid', false, true)
-        const lostCallback = Date.now() - Date.parse(o.created_at) > 60 * 60_000
+        const lostCallback = mockNow() - Date.parse(o.created_at) > 60 * 60_000
         if (!lostCallback) return view('unpaid', false, false)
-        const at = new Date().toISOString()
+        const at = mockDate().toISOString()
         if (!pending) {
           if (o.status !== 'cancelled' && o.status !== 'expired') return view('unpaid', false, false)
           const p = paymentFor(o, last.provider_code, null, at, ref)
@@ -624,7 +625,7 @@ export const billing: MockModule = {
         const reason = str(body.reason).trim()
         if (chars(reason) < 5 || chars(reason) > 500) return invalid({ reason: '请写清处理原因，5 到 500 个字' })
         if (c.status !== 'suspense') return err(409, 'conflict', '这笔挂账已经处理过了')
-        const at = new Date().toISOString()
+        const at = mockDate().toISOString()
         Object.assign(c, { status: 'applied', resolved_at: at, resolution_reason: reason })
         const u = userStore.find((x) => x.id === c.order.user_id)
         if (u) u.balance += c.amount
@@ -642,7 +643,7 @@ export const billing: MockModule = {
         const reason = str(body.reason).trim()
         if (chars(reason) < 5 || chars(reason) > 500) return invalid({ reason: '请写清处理原因，5 到 500 个字' })
         if (c.status !== 'suspense') return err(409, 'conflict', '这笔挂账已经处理过了')
-        Object.assign(c, { status: 'refunded', resolved_at: new Date().toISOString(), resolution_reason: reason })
+        Object.assign(c, { status: 'refunded', resolved_at: mockDate().toISOString(), resolution_reason: reason })
         return { status: 200, body: { ledger_txn_id: randomUUID() } }
       })
     },
@@ -869,7 +870,7 @@ export const billing: MockModule = {
           effective_on: effective || today,
           created_by: ctx.user.userId,
           created_by_email: ctx.user.email,
-          created_at: new Date().toISOString(),
+          created_at: mockDate().toISOString(),
         }
         adjustments.push(a)
         return { status: 200, body: adjustmentView(a) }
@@ -896,7 +897,7 @@ export const billing: MockModule = {
           reversal_of: original.id,
           created_by: ctx.user.userId,
           created_by_email: ctx.user.email,
-          created_at: new Date().toISOString(),
+          created_at: mockDate().toISOString(),
         }
         adjustments.push(a)
         return { status: 200, body: adjustmentView(a) }

@@ -5,6 +5,7 @@ import { findPlan, PAY_METHODS, type PayMethod } from './catalog.ts'
 import { gate, isLiveSub, isRevivable, customerState, type CustomerState } from './fixtures.ts'
 import { normalizeLabel, profileName } from './purchase.ts'
 import { assertNoPendingNew, quoteRows, quoteTime, settle } from './quote.ts'
+import { mockNow } from '../clock.ts'
 
 /** 向用户加收的手续费（分），与 Go 的 payment/service.Surcharge 同口径：应付 × 比例 / 100 + 固定，按分向上取整 */
 export function surchargeOf(amount: number, m: PayMethod): number {
@@ -279,7 +280,7 @@ export const checkout: MockModule = {
       const order = state.orders.find((o) => o.id === ctx.params.id)
       if (typeof body.provider !== 'string' || body.provider === '') return ctx.fail(422, 'validation_failed', '参数不合法', { provider: '必填' })
       if (!order) return ctx.fail(404, 'not_found', '订单不存在')
-      if (order.status === 'pending_payment' && order.expires_at && new Date(order.expires_at).getTime() <= Date.now()) return ctx.fail(409, 'order_lapsed', '这张订单已超过付款期限，请取消后重新下单')
+      if (order.status === 'pending_payment' && order.expires_at && new Date(order.expires_at).getTime() <= mockNow()) return ctx.fail(409, 'order_lapsed', '这张订单已超过付款期限，请取消后重新下单')
       sweepExpired(state)
       const channel = PAY_METHODS.find((m) => m.provider === body.provider && (body.method === undefined || m.method === body.method))
       if (!channel) return ctx.fail(404, 'not_found', '未知的支付渠道')
@@ -322,7 +323,7 @@ function onChainDisplay(cents: number) {
     amount: (cents / 100 / 7.2).toFixed(2),
     token: 'USDT',
     network: 'tron',
-    expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    expires_at: new Date(mockNow() + 10 * 60_000).toISOString(),
     expired: false,
   }
 }

@@ -4,12 +4,13 @@ import { gatewayRefs } from './gateway-history.ts'
 import { guardEventsByIP, idempotentRoute } from './guard.ts'
 import { recentAccountFetches, recordAdminAudit } from './security.ts'
 import { userStore } from './users.ts'
+import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------
 // 防御中心：行为判定、案件、溯源、配置模拟（镜像 guard/handler/behavior.go、profile.go）
 // ---------------------------------------------------------------------------
 const DAY = 86_400_000
-const iso = (ms: number) => new Date(Date.now() - ms).toISOString()
+const iso = (ms: number) => new Date(mockNow() - ms).toISOString()
 
 const users = [
   { id: randomUUID(), email: 'sharer@example.test' },
@@ -162,7 +163,7 @@ export const guardBehavior: MockModule = {
       const review = typeof body.review === 'string' ? body.review : ''
       if (!['', 'confirmed', 'false_positive'].includes(review)) return ctx.fail(422, 'validation_failed', '请求参数不合法', { review: '只能是确认违规或误报' })
       row.review = review
-      row.reviewed_at = review ? new Date().toISOString() : null
+      row.reviewed_at = review ? mockDate().toISOString() : null
       recordAdminAudit(ctx, { action: 'guard.verdict.review', resource_type: 'guard_verdict', resource_id: row.user_id })
       ctx.send(204)
     }),
@@ -179,7 +180,7 @@ export const guardBehavior: MockModule = {
       const review = typeof body.review === 'string' ? body.review : ''
       if (!['', 'confirmed', 'false_positive'].includes(review)) return ctx.fail(422, 'validation_failed', '请求参数不合法', { review: '只能是确认违规或误报' })
       row.review = review
-      row.reviewed_at = review ? new Date().toISOString() : null
+      row.reviewed_at = review ? mockDate().toISOString() : null
       recordAdminAudit(ctx, { action: 'guard.verdict.review', resource_type: 'subscription', resource_id: row.subscription_id })
       ctx.send(204)
     }),
@@ -193,7 +194,7 @@ export const guardBehavior: MockModule = {
       const userId = String(body.user_id ?? '')
       if (!users.some((u) => u.id === userId)) return notFound(ctx)
       if (cases.some((c) => c.user_id === userId && c.status === 'open')) return ctx.fail(409, 'conflict', '这个账号已经有一个处理中的案件')
-      const now = new Date().toISOString()
+      const now = mockDate().toISOString()
       const c: Case = { id: randomUUID(), user_id: userId, email: emailOf(userId), status: 'open', title: String(body.title ?? '') || '行为异常', note: String(body.note ?? ''), opened_at: now, updated_at: now, closed_at: null, revision: 1, snapshots: 0 }
       cases.push(c)
       const v = verdicts.find((x) => x.user_id === userId)
@@ -215,17 +216,17 @@ export const guardBehavior: MockModule = {
       if (typeof body.title === 'string') c.title = body.title
       if (typeof body.status === 'string') {
         c.status = body.status
-        c.closed_at = body.status === 'open' ? null : new Date().toISOString()
+        c.closed_at = body.status === 'open' ? null : mockDate().toISOString()
       }
       c.revision += 1
-      c.updated_at = new Date().toISOString()
+      c.updated_at = mockDate().toISOString()
       ctx.send(200, c)
     }),
     'POST /v1/guard/cases/:id/snapshots': idempotentRoute('guard_case_snapshot', (ctx) => {
       const c = cases.find((x) => x.id === ctx.params.id)
       if (!c) return notFound(ctx)
       const evidence = { verdict: verdicts.find((v) => v.user_id === c.user_id) ?? null, ips: 3 + snapshots.length }
-      const s: Snapshot = { id: randomUUID(), case_id: c.id, taken_at: new Date().toISOString(), sha256: sha(JSON.stringify(evidence)), intact: true, evidence }
+      const s: Snapshot = { id: randomUUID(), case_id: c.id, taken_at: mockDate().toISOString(), sha256: sha(JSON.stringify(evidence)), intact: true, evidence }
       snapshots.push(s)
       recount(c)
       ctx.send(201, s)
