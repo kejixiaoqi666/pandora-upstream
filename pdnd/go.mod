@@ -6,7 +6,7 @@ require (
 	github.com/aegispanel/nodeapi v0.0.0-00010101000000-000000000000
 	github.com/anytls/sing-anytls v0.0.13
 	github.com/daeuniverse/outbound v0.0.0-20250219135309-c607702d1c85
-	github.com/enfein/mieru/v3 v3.38.2
+	github.com/enfein/mieru/v3 v3.40.0
 	github.com/go-acme/lego/v5 v5.5.2
 	github.com/gofrs/uuid/v5 v5.5.1
 	github.com/google/uuid v1.6.0
