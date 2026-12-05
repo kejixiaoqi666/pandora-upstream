@@ -245,7 +245,8 @@ type FetchRecord struct {
 	At        time.Time
 	// Ops 为真是我们自己的运维拉取
 	Ops bool
-	// 下面三项只有用户详情「订阅记录」填：下发了几条线路、回包字节数（失败的拉取为空）、用的是哪条订阅链接（令牌前缀）
+	// 下面三项只有用户详情「订阅记录」填：下发了几条线路（只有成功的拉取有）、回包字节数（成功与过期提示有）、
+	// 用的是哪条订阅链接（令牌前缀）
 	NodeCount   *int
 	Bytes       *int64
 	TokenPrefix string
@@ -257,9 +258,25 @@ type UserFetchQuery struct {
 	Limit, Offset int
 }
 
+// UserFetchItem 是「订阅记录」的一行：来源 IP 只给打码串与「显示」令牌（明文走 TraceReveal，那里写查看明文的审计）。
+type UserFetchItem struct {
+	IPMasked    string
+	Reveal      string
+	RequestID   *string
+	UserAgent   string
+	Family      string
+	Result      string
+	Format      string
+	At          time.Time
+	Ops         bool
+	NodeCount   *int
+	Bytes       *int64
+	TokenPrefix string
+}
+
 // UserFetchPage 是一页订阅拉取记录（按拉取时间倒序）。
 type UserFetchPage struct {
-	Items    []FetchRecord
+	Items    []UserFetchItem
 	Total    int64
 	From, To time.Time
 }
@@ -455,6 +472,8 @@ type auditOps interface {
 	RecordSourceIPView(ctx context.Context, view string, userID *uuid.UUID, filter map[string]any) error
 	// RecordNodeAccessView 记录后台查询某账号的节点访问留证（audit/service/ops.go）。
 	RecordNodeAccessView(ctx context.Context, userID uuid.UUID, filter map[string]any) error
+	// RecordSubFetchView 记录后台查询某账号的订阅拉取记录（audit/service/ops.go）。
+	RecordSubFetchView(ctx context.Context, userID uuid.UUID, filter map[string]any) error
 	// 溯源总览的两个聚合读（audit/service/trace_reads.go）
 	TraceIPs(ctx context.Context, q auditsvc.TraceIPQuery) (auditsvc.TraceIPSet, error)
 	TraceUsers(ctx context.Context, q auditsvc.TraceUserQuery) ([]auditsvc.TraceUser, error)

@@ -1,31 +1,39 @@
-// 用户详情「订阅记录」页签：账号每一次拉取订阅的时间、来源、客户端与结果（风控页签只放最近 50 次）。来源 IP 默认打码。
+// 用户详情「订阅记录」页签：账号每一次拉取订阅的时间、来源、客户端与结果（风控页签只放最近 50 次）。
+// 与「节点访问」同口径：来源 IP 默认打码，「显示」走溯源同一套令牌并写审计；每次查询本身也写审计。
 import { useState } from 'react'
 import { formatBytes, formatDateTime, relativeTime } from '../../../core/format'
 import { Button, Empty, Pager, QueryView, Segmented, Table } from '../../../ui'
+import { useFailure } from '../../actions'
 import { IpLink, SectionTitle } from '../../kit'
 import { RequestNumber } from '../security/RequestNumber'
+import { useTraceReveal } from '../security/queries'
 import { fetchResultLabel } from '../security/trace'
 import { SUB_FETCH_PAGE, useSubFetches, type UserDetail } from './api'
 import css from './Detail.module.css'
-import { FETCH_RANGES, fetchRange, maskIp, type FetchRange } from './fetches'
+import { FETCH_RANGES, fetchRange, type FetchRange } from './fetches'
 import { FetchClient } from './RiskTab'
 
 export function SubFetchTab({ d, now }: { d: UserDetail; now: Date }) {
   const [days, setDays] = useState<FetchRange>('30')
   const [offset, setOffset] = useState(0)
-  const [showIp, setShowIp] = useState(false)
   const q = useSubFetches(d.id, { ...fetchRange(days, now), offset })
+
+  const reveal = useTraceReveal()
+  const fail = useFailure()
+  const [revealed, setRevealed] = useState<Record<string, string>>({})
+  const [pending, setPending] = useState<Record<string, boolean>>({})
+  const onReveal = (token: string) => {
+    if (!token || pending[token]) return
+    setPending((m) => ({ ...m, [token]: true }))
+    void reveal(token)
+      .then((x) => setRevealed((m) => ({ ...m, [token]: x.ip })))
+      .catch((e) => fail(e))
+      .finally(() => setPending((m) => ({ ...m, [token]: false })))
+  }
 
   return (
     <section>
-      <SectionTitle
-        hint="每次在客户端更新订阅都记一条 · 按 UTC 日期筛选 · 被拦截名单挡掉的请求不在这里，看「安全 › 日志」"
-        action={
-          <Button size="sm" variant="link" onClick={() => setShowIp((v) => !v)}>
-            {showIp ? '隐藏' : '显示完整 IP'}
-          </Button>
-        }
-      >
+      <SectionTitle hint="每次在客户端更新订阅都记一条 · 按 UTC 日期筛选 · 每次查询都会写入审计 · 被拦截名单挡掉的请求不在这里，看「安全 › 日志」">
         订阅记录
       </SectionTitle>
       <div className={css.accessBar}>
@@ -50,13 +58,13 @@ export function SubFetchTab({ d, now }: { d: UserDetail; now: Date }) {
           <Table
             boxed
             label="订阅记录"
-            rowKey={(r) => `${r.at}|${r.request_id ?? ''}|${r.ip}|${r.token_prefix}`}
+            rowKey={(r) => `${r.at}|${r.request_id ?? ''}|${r.reveal}|${r.token_prefix}`}
             rows={page.items}
             columns={[
               {
                 key: 'at',
                 header: '时间',
-                width: '170px',
+                width: '150px',
                 render: (r) => (
                   <>
                     <div>{formatDateTime(r.at)}</div>
@@ -69,24 +77,35 @@ export function SubFetchTab({ d, now }: { d: UserDetail; now: Date }) {
                 header: 'IP',
                 mono: true,
                 render: (r) => {
-                  if (!r.ip) return '—'
-                  return showIp ? <IpLink ip={r.ip}>{r.ip}</IpLink> : maskIp(r.ip) || '—'
+                  const shown = revealed[r.reveal]
+                  if (shown) return <IpLink ip={shown}>{shown}</IpLink>
+                  return (
+                    <>
+                      {r.ip_masked || '—'}
+                      {r.reveal && (
+                        <Button size="sm" variant="link" disabled={pending[r.reveal]} onClick={() => onReveal(r.reveal)}>
+                          显示
+                        </Button>
+                      )}
+                    </>
+                  )
                 },
               },
               { key: 'family', header: '客户端', hideOnMobile: true, render: (r) => <FetchClient family={r.family} ua={r.ua} /> },
               {
                 key: 'result',
                 header: '结果',
-                render: (r) => (
-                  <>
-                    <div className={r.result === 'ok' ? undefined : css.warn}>{fetchResultLabel(r.result)}</div>
-                    {r.node_count != null && (
-                      <div className={css.muted}>
-                        {r.node_count} 条线路{r.bytes != null ? ` · ${formatBytes(r.bytes)}` : ''}
-                      </div>
-                    )}
-                  </>
-                ),
+                // 定宽：1280 宽下右侧详情栏占掉一截，不定宽时这一列会被挤成一字一行
+                width: '128px',
+                render: (r) => {
+                  const detail = [r.node_count != null ? `${r.node_count} 条线路` : '', r.bytes != null ? formatBytes(r.bytes) : ''].filter(Boolean).join(' · ')
+                  return (
+                    <>
+                      <div className={r.result === 'ok' ? undefined : css.warn}>{fetchResultLabel(r.result)}</div>
+                      {detail && <div className={css.muted}>{detail}</div>}
+                    </>
+                  )
+                },
               },
               {
                 key: 'format',
@@ -102,7 +121,7 @@ export function SubFetchTab({ d, now }: { d: UserDetail; now: Date }) {
                   </>
                 ),
               },
-              { key: 'request', header: '请求关联', width: '132px', hideOnMobile: true, render: (r) => <RequestNumber id={r.request_id} /> },
+              { key: 'request', header: '请求关联', width: '132px', hideOnMobile: true, hideBelow: 'tight', render: (r) => <RequestNumber id={r.request_id} /> },
             ]}
             footer={
               page.total > SUB_FETCH_PAGE ? (

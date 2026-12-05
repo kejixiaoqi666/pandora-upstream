@@ -10,7 +10,6 @@ import { RequestNumber } from '../security/RequestNumber'
 import { defenseAsnText, defenseBandTone, defenseEvidenceTitle, defenseKindText, defenseKindTone, defenseLevelTone, defenseRiskText, defenseRuleText } from './defense'
 import css from './Detail.module.css'
 import { recentIps } from './detail'
-import { maskIp } from './fetches'
 import { defenseSummary, LOGIN_IPS_WARN, loginIps7d, PROFILE_RISK_VIEW } from './model'
 
 export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
@@ -296,4 +295,20 @@ export function FetchClient({ family, ua }: { family: string; ua: string }) {
       <div className={`${css.muted} ${css.uaText}`} title={ua}>{ua}</div>
     </>
   )
+}
+
+/** 与 identity/service/trace.go 的 maskIP 同口径 */
+function maskIp(ip: string): string {
+  let s = ip.trim()
+  if (!s) return ''
+  if (s.toLowerCase().startsWith('::ffff:')) s = s.slice(7)
+  if (s.includes('.') && /^\d+\.\d+\.\d+\.\d+$/.test(s)) {
+    const [a, b] = s.split('.')
+    return `${a}.${b}.*.*`
+  }
+  if (s.includes(':')) {
+    const parts = s.split(':')
+    if (parts.length >= 2) return `${parts[0]}:${parts[1]}:*`
+  }
+  return '*'
 }

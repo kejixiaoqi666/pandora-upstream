@@ -25,6 +25,7 @@ type fakeOpsSubs struct {
 	fetchCalls  int
 	userFetches []FetchRecord
 	historyArgs []any
+	historyErr  error
 	sources     int
 	admin       map[uuid.UUID]AdminUserSubs
 	adminCalls  int
@@ -88,6 +89,9 @@ func (f *fakeOpsSubs) UserFetches(_ context.Context, _ uuid.UUID) ([]FetchRecord
 
 func (f *fakeOpsSubs) UserFetchHistory(_ context.Context, _ uuid.UUID, from, to time.Time, limit, offset int) ([]FetchRecord, int64, error) {
 	f.historyArgs = []any{from, to, limit, offset}
+	if f.historyErr != nil {
+		return nil, 0, f.historyErr
+	}
 	return f.userFetches, int64(len(f.userFetches)), nil
 }
 

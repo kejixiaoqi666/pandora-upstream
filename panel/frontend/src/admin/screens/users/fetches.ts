@@ -1,4 +1,4 @@
-// 订阅拉取的纯函数：用户详情「订阅记录」页签的日期区间，与风控页签共用的 IP 打码。
+// 用户详情「订阅记录」页签的日期区间（纯函数）。
 
 /** 区间选项：天数含今天（UTC 日），后端一次最多查一年 */
 export const FETCH_RANGES = [
@@ -16,20 +16,4 @@ export function fetchRange(days: FetchRange, now: Date): { from: string; to: str
   const n = Number(days)
   const day = (t: number) => new Date(t).toISOString().slice(0, 10)
   return { from: day(now.getTime() - (n - 1) * DAY_MS), to: day(now.getTime()) }
-}
-
-/** 与 identity/service/trace.go 的 maskIP 同口径 */
-export function maskIp(ip: string): string {
-  let s = ip.trim()
-  if (!s) return ''
-  if (s.toLowerCase().startsWith('::ffff:')) s = s.slice(7)
-  if (s.includes('.') && /^\d+\.\d+\.\d+\.\d+$/.test(s)) {
-    const [a, b] = s.split('.')
-    return `${a}.${b}.*.*`
-  }
-  if (s.includes(':')) {
-    const parts = s.split(':')
-    if (parts.length >= 2) return `${parts[0]}:${parts[1]}:*`
-  }
-  return '*'
 }

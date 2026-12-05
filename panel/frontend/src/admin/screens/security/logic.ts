@@ -261,6 +261,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['security.gateway_rollback', '撤回网关历史批次'],
   ['security.node_access_viewed', '查看账号节点访问'],
   ['security.source_ip_viewed', '查看明文 IP'],
+  ['security.sub_fetches_viewed', '查看账号订阅记录'],
   ['server.create', '新建服务器'],
   ['server.cutover', '服务器换机切换'],
   ['server.delete', '删除服务器'],

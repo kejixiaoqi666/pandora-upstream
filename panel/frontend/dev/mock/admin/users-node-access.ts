@@ -102,7 +102,7 @@ export function nodeAccessRoutes(deps: { users: User[] }): Record<string, MockRo
 }
 
 /** 「显示」令牌：与 security-trace.ts 的 traceTokenFor 同格式（mock- + base64url(秒|管理员 id|IP)），让溯源的 reveal 接口认得（那边不能 import，会成环） */
-function revealToken(ip: string, adminId: string): string {
+export function revealToken(ip: string, adminId: string): string {
   const sec = Math.floor(mockNow() / 1000)
   return `mock-${Buffer.from(`${sec}|${adminId}|${ip}`, 'utf8').toString('base64url')}`
 }

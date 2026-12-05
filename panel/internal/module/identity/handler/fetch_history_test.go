@@ -19,9 +19,9 @@ func (f *opsFake) UserSubFetches(_ context.Context, id uuid.UUID, q service.User
 	rid := "req-1"
 	return service.UserFetchPage{
 		From: day, To: day, Total: 2,
-		Items: []service.FetchRecord{
-			{RequestID: &rid, IP: "203.0.113.9", UserAgent: "clash-verge/v2", Family: "clash", Result: "ok", Format: "clash-premium", At: day, NodeCount: &n, Bytes: &b, TokenPrefix: "ab12"},
-			{IP: "203.0.113.10", Family: "other", Result: "revoked", At: day, TokenPrefix: "cd34"},
+		Items: []service.UserFetchItem{
+			{RequestID: &rid, IPMasked: "203.0.*.*", Reveal: "tok", UserAgent: "clash-verge/v2", Family: "clash", Result: "ok", Format: "clash-premium", At: day, NodeCount: &n, Bytes: &b, TokenPrefix: "ab12"},
+			{IPMasked: "203.0.*.*", Reveal: "tok2", Family: "other", Result: "revoked", At: day, TokenPrefix: "cd34"},
 		},
 	}, nil
 }
@@ -45,7 +45,7 @@ func TestUserSubFetchesShapeAndQuery(t *testing.T) {
 		t.Fatalf("items %d", len(items))
 	}
 	it, _ := items[0].(map[string]any)
-	assertKeys(t, it, "at", "bytes", "family", "format", "ip", "node_count", "request_id", "result", "token_prefix", "ua")
+	assertKeys(t, it, "at", "bytes", "family", "format", "ip_masked", "node_count", "request_id", "result", "reveal", "token_prefix", "ua")
 	failed, _ := items[1].(map[string]any)
 	if failed["node_count"] != nil || failed["bytes"] != nil {
 		t.Fatalf("失败的拉取不该有线路数与字节数：%v", failed)

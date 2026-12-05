@@ -258,6 +258,16 @@ func (s *Service) RecordNodeAccessView(ctx context.Context, userID uuid.UUID, fi
 	})
 }
 
+// RecordSubFetchView 记录后台查询某账号订阅拉取记录的审计：只记账号、日期范围和返回条数，不记 IP 与客户端。
+func (s *Service) RecordSubFetchView(ctx context.Context, userID uuid.UUID, filter map[string]any) error {
+	return s.Write(ctx, Event{
+		Action:       "security.sub_fetches_viewed",
+		ResourceType: "user",
+		ResourceID:   &userID,
+		Data:         map[string]any{"filter": filter},
+	})
+}
+
 // CSVSafe 防止表格软件把单元格当公式（identity 用户导出复用）。
 func CSVSafe(str string) string {
 	return csvSafe(str)

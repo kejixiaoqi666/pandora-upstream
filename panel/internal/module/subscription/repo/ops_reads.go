@@ -67,7 +67,7 @@ type OpsFetchRow struct {
 	Format    string     `gorm:"column:format"`
 	FetchedAt time.Time  `gorm:"column:fetched_at"`
 	Ops       bool       `gorm:"column:ops"`
-	// 只有 OpsUserFetchPage 填
+	// 只有 OpsUserFetchPage 填：库里失败的拉取也记 0，这里只在有意义时给（线路数只有成功的有，字节数成功与过期提示有），其余为 NULL
 	NodeCount   *int   `gorm:"column:node_count"`
 	BytesSent   *int64 `gorm:"column:bytes_sent"`
 	TokenPrefix string `gorm:"column:token_prefix"`
@@ -225,7 +225,9 @@ func (r *Repo) OpsUserFetchPage(ctx context.Context, userID uuid.UUID, from, to 
 	err = r.d.Conn(ctx).Raw(`
 		SELECT c.user_id, f.request_id, f.ip_enc, f.ua_enc, f.ua_family, f.result,
 		       COALESCE(f.format, '') AS format, f.fetched_at, f.ops,
-		       f.node_count, f.bytes_sent, COALESCE(c.token_prefix, '') AS token_prefix
+		       CASE WHEN f.result = 'ok' THEN f.node_count END AS node_count,
+		       CASE WHEN f.result IN ('ok', 'expired') THEN f.bytes_sent END AS bytes_sent,
+		       COALESCE(c.token_prefix, '') AS token_prefix
 		  FROM subscription_fetch_log f
 		  JOIN subscription_credentials c ON c.id = f.credential_id
 		 WHERE c.user_id = ? AND f.fetched_at >= ? AND f.fetched_at < ?

@@ -18,12 +18,21 @@ type userFetchesQuery struct {
 	To   string `form:"to"`
 }
 
-// userFetchItem 是一次订阅拉取：风控画像里的那几项，加上下发线路数、回包字节数和订阅链接前缀。
+// userFetchItem 是一次订阅拉取。来源 IP 只给打码串与「显示」令牌（明文走 v1/trace/reveal）；
+// node_count 只有成功的拉取有，bytes 只有成功与过期提示有，其余为 null。
 type userFetchItem struct {
-	profileFetchResponse
-	NodeCount   *int   `json:"node_count"`
-	Bytes       *int64 `json:"bytes"`
-	TokenPrefix string `json:"token_prefix"`
+	IPMasked    string    `json:"ip_masked"`
+	Reveal      string    `json:"reveal"`
+	RequestID   *string   `json:"request_id"`
+	UA          string    `json:"ua"`
+	Family      string    `json:"family"`
+	Result      string    `json:"result"`
+	Format      string    `json:"format"`
+	At          time.Time `json:"at"`
+	Ops         bool      `json:"ops,omitempty"`
+	NodeCount   *int      `json:"node_count"`
+	Bytes       *int64    `json:"bytes"`
+	TokenPrefix string    `json:"token_prefix"`
 }
 
 // userFetchesResponse 是用户详情「订阅记录」的一页。
@@ -75,10 +84,8 @@ func userFetchesFrom(p service.UserFetchPage) userFetchesResponse {
 	}
 	for _, f := range p.Items {
 		out.Items = append(out.Items, userFetchItem{
-			profileFetchResponse: profileFetchResponse{
-				IP: f.IP, RequestID: f.RequestID, UA: f.UserAgent, Family: f.Family, Result: f.Result, Format: f.Format, At: f.At, Ops: f.Ops,
-			},
-			NodeCount: f.NodeCount, Bytes: f.Bytes, TokenPrefix: f.TokenPrefix,
+			IPMasked: f.IPMasked, Reveal: f.Reveal, RequestID: f.RequestID, UA: f.UserAgent, Family: f.Family, Result: f.Result,
+			Format: f.Format, At: f.At, Ops: f.Ops, NodeCount: f.NodeCount, Bytes: f.Bytes, TokenPrefix: f.TokenPrefix,
 		})
 	}
 	return out
