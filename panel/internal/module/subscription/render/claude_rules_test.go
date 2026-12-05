@@ -47,7 +47,8 @@ func TestClaudeTextProfiles(t *testing.T) {
 				t.Fatal("浏览器例外范围不符")
 			}
 			for _, line := range strings.Split(s, "\n") {
-				if !strings.Contains(line, "PROCESS-NAME") {
+				// Claude 自己进程的兜底由 TestClaudeProcessFallback 守着，这里只看浏览器例外。
+				if !strings.Contains(line, "PROCESS-NAME") || strings.Contains(line, claudeProcessRegex) {
 					continue
 				}
 				if !strings.Contains(line, "AND,((") || !strings.Contains(line, "(DOMAIN-SUFFIX,claude.com)") || !strings.HasSuffix(line, ",节点选择") {
@@ -176,5 +177,39 @@ func TestClaudeNodeOnlyNameUnchanged(t *testing.T) {
 		if strings.Contains(string(body), "downloads.claude.ai") || strings.Contains(string(body), "[Proxy Group]") {
 			t.Fatalf("%s: 节点订阅中混入策略", f)
 		}
+	}
+}
+
+// Claude 进程兜底只写进 Clash Meta，排在 GEOIP,CN 之后、MATCH 之前；组没有候选（只有香港落地）时不写，免得 Claude 进程的其余流量被整体拒绝。
+func TestClaudeProcessFallback(t *testing.T) {
+	const line = "  - PROCESS-NAME-REGEX,(?i)^claude( helper.*)?$,Claude\n"
+	re := regexp.MustCompile(claudeProcessRegex)
+	for name, want := range map[string]bool{"claude": true, "Claude": true, "Claude Helper": true, "Claude Helper (Renderer)": true,
+		"claude-code-helper": false, "myclaude": false, "Claude.exe": false} {
+		if re.MatchString(name) != want {
+			t.Fatalf("进程名 %q 命中=%v，应为 %v", name, !want, want)
+		}
+	}
+	render := func(f Format, country string) string {
+		n := sampleNodes()[0]
+		n.CountryCode = country
+		body, _, _ := RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: []Node{n}, ProxyUUID: fixtureUUID})
+		return string(body)
+	}
+	s := render(FormatClash, "JP")
+	at, geoip, match := strings.Index(s, line), strings.Index(s, "  - GEOIP,CN,DIRECT\n"), strings.Index(s, "  - MATCH,节点选择")
+	if strings.Count(s, line) != 1 || !(geoip < at && at < match) {
+		t.Fatalf("兜底位置不对：GEOIP %d 兜底 %d MATCH %d", geoip, at, match)
+	}
+	if strings.Contains(render(FormatClash, "HK"), "PROCESS-NAME-REGEX,(?i)^claude") {
+		t.Fatal("组没有候选时不该写进程兜底")
+	}
+	for _, f := range []Format{FormatClashPremium, FormatStash, FormatSurge, FormatSurfboard} {
+		if strings.Contains(render(f, "JP"), "(?i)^claude") {
+			t.Fatalf("%s 不该写进程兜底", f)
+		}
+	}
+	if !strings.Contains(s, "  - DOMAIN,claude.googleapis.com,Claude\n") {
+		t.Fatal("缺 claude.googleapis.com")
 	}
 }

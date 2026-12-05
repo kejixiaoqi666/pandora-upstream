@@ -92,6 +92,7 @@ var claudePresetRules = []string{
 	"DOMAIN-SUFFIX,withpersona.com",
 	"DOMAIN-SUFFIX,frompersona.com",
 	"DOMAIN,maps.googleapis.com",
+	"DOMAIN,claude.googleapis.com",
 }
 
 // antigravityPresetRules 是预置 Antigravity 组的缺省规则。

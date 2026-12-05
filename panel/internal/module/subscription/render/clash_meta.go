@@ -73,8 +73,8 @@ rules:
 // clashMetaRules 是内置分流规则，从上到下匹配：内网与几条广告域名，AI 与流媒体（上游规则，由 tools/clashrulesgen 生成，
 // 在 clash_meta_rules_data.go），苹果、微软、国内常用站点直连，最后 GEOIP,CN 直连、其余走节点选择。
 // 自己写的通用部分只用域名后缀。groupRules 是开着的分流组的规则（ruleGroupSet.textRules），排在通用 AI 规则之前；
-// 没有开着的分流组时为空串。
-func clashMetaRules(groupRules string) string {
+// 没有开着的分流组时为空串。trailingRules 是排在 GEOIP,CN 之后、MATCH 之前的兜底（ruleGroupSet.clashMetaTrailingRules），可为空串。
+func clashMetaRules(groupRules, trailingRules string) string {
 	// OpenAI 的 events.statsigapi.net 比预置 Claude 组的 statsigapi.net 更具体，提到分流组前面；
 	// 反过来 Claude 组的 anthropic.auth0.com 必须先于 OpenAI 的 auth0.com（分流组整体排在通用 AI 规则前）。
 	const events = "  - DOMAIN-SUFFIX,events.statsigapi.net,节点选择\n"
@@ -87,8 +87,15 @@ func clashMetaRules(groupRules string) string {
 	if groupRules != "" {
 		head += groupRules + "\n"
 	}
-	return head + ai + "\n" + clashMetaStreamRules + "\n" + clashMetaRulesTail
+	tail := clashMetaRulesTail
+	if trailingRules != "" {
+		tail = strings.Replace(tail, "\n"+clashMetaRulesMatch, "\n"+trailingRules+"\n"+clashMetaRulesMatch, 1)
+	}
+	return head + ai + "\n" + clashMetaStreamRules + "\n" + tail
 }
+
+// clashMetaRulesMatch 是内置规则的最后一行。
+const clashMetaRulesMatch = "  - MATCH,节点选择"
 
 const clashMetaRulesHead = `  - DOMAIN-SUFFIX,lan,DIRECT
   - DOMAIN-SUFFIX,local,DIRECT
