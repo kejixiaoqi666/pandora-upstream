@@ -200,7 +200,7 @@ cat >"$tmp/block.md" <<'MD'
 - 一键登录：浏览器打开 `http://127.0.0.1:<customer_web>/__dev/login`（用户端，缺省 user@example.test）或 `http://127.0.0.1:<admin_web>/__dev/login`（后台，缺省 admin@example.test）；换账号用 `/__dev/login/<邮箱>`，登录后去哪用 `?to=/#/...`。走真实会话，只有开发构建且 env=development 时才有。
 - 自检：`curl -s http://127.0.0.1:<public>/__dev/preflight | jq`，`ok=false` 时看 `checks[]` 里 `status=missing` 的 `fix`。接口清单：`/__dev`。
 - 日志：面板 serve、worker、vite 与浏览器控制台都追加进 `.amp/in/dev.log`，每行带 `[pandora-serve]`、`[pandora-worker]`、`[customer-web]`、`[admin-web]` 或 `[browser]`，直接 grep。
-- 构建与 lint 缓存（开发构建、Go 测试包、golangci-lint、前端 tsc 与 eslint）在 orb 开起来后由后台预热，2 核约 7 分钟，进度与「结束」看 `~/.cache/amp/logs/prewarm.log`；没结束时跑本地检查会和它抢 CPU。
+- 构建与 lint 缓存（开发构建、Go 测试包、golangci-lint、前端 tsc 与 eslint）在 orb 开起来后由后台预热，2 核约 7 分钟，进度与「结束」看 `~/.cache/amp/logs/prewarm.log`；没结束时照常跑本地检查，预热会停下让路、之后再补。
 - 数据基座在跑（docker，PG 18 + Redis）；进库、跑 PG 用例见 `.agents/skills/run-pandora`、`.agents/skills/verify`。库可以随时重建：删卷后重跑 `.agents/setup`。setup 的迁移或种子失败时（常见于迁移改号后快照里的旧开发库），orb 里会自动删卷重建一次：开发库、`make test-pg` 的维护库 `pandora_test`（同一个 PG 卷，下次 `make test-pg` 自己重建）与 Redis 一起清空，都是虚构数据。
 <!-- pandora-dev:end -->
 MD

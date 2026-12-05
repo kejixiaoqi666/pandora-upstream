@@ -102,6 +102,9 @@ version: "2"
 
 run:
   timeout: 5m
+  # orb 里 .agents/lib/prewarm.sh 在后台跑一遍 lint 预热缓存；同时手动跑时排队等它（缓存随之变热），
+  # 不按缺省直接报 parallel golangci-lint is running 退出
+  allow-serial-runners: true
 
 linters:
   default: none
