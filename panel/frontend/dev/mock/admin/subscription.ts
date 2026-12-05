@@ -174,12 +174,9 @@ export const subscriptionModule: MockModule = {
           return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { import_shortlink_url: '要填 https:// 开头的网址，不带 ? 和 #' }))
         }
       }
-      let telegram: string | null | undefined
-      if (b.import_telegram_url !== undefined) {
-        telegram = normalizeTelegram(b.import_telegram_url as string)
-        if (telegram === null) {
-          return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { import_telegram_url: '要填 https://t.me/ 开头的群链接，最多 200 个字符' }))
-        }
+      const telegram = b.import_telegram_url === undefined ? undefined : normalizeTelegram(b.import_telegram_url as string)
+      if (telegram === null) {
+        return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { import_telegram_url: '要填 https://t.me/ 开头的群链接，最多 200 个字符' }))
       }
       if (shortlink !== undefined) extras.import_shortlink_url = shortlink
       if (telegram !== undefined) extras.import_telegram_url = telegram
@@ -198,9 +195,9 @@ function normalizeTelegram(raw: string): string | null {
   const v = raw.trim()
   if (v === '') return ''
   if (v.length > 200) return null
-  const m = /^https:\/\/([^/?#@:]+)\/([A-Za-z0-9_+/-]+)$/.exec(v)
-  if (!m) return null
-  const host = m[1].toLowerCase()
+  const [, rawHost, path] = /^https:\/\/([^/?#@:]+)\/([A-Za-z0-9_+/-]+)$/.exec(v) ?? []
+  if (rawHost === undefined || path === undefined) return null
+  const host = rawHost.toLowerCase()
   if (host !== 't.me' && host !== 'telegram.me') return null
-  return `https://${host}/${m[2]}`
+  return `https://${host}/${path}`
 }

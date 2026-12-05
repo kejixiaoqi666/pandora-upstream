@@ -278,7 +278,11 @@ function Center({ me }: { me: ResellerMe }) {
 
       <Rows className={css.brandRows}>
         <Row icon="edit" title="品牌名" sub="客户 App 里显示的订阅名；不填就用套餐名" value={me.brand_name || '用套餐名'} onClick={() => setSheet('brand')} />
-        <Row icon="send" title="TG 群" sub="填了，客户的导入页会出「一键加入 TG 群」" value={me.telegram_url ? '已填' : '不显示'} onClick={() => setSheet('tg')} />
+        {active ? (
+          <Row icon="send" title="TG 群" sub="填了，客户用浏览器打开订阅链接会看到「一键加入 TG 群」" value={me.telegram_url ? '已填' : '不显示'} onClick={() => setSheet('tg')} />
+        ) : (
+          <Row icon="send" title="TG 群" sub="暂停期间客户看不到加群，也不能改" value={me.telegram_url ? '已填' : '不显示'} />
+        )}
       </Rows>
 
       <SectionTitle
@@ -1034,7 +1038,7 @@ function TelegramSheet({ open, onClose, current }: { open: boolean; onClose: () 
   function submit() {
     setTelegram.mutate(value.trim(), {
       onSuccess: () => {
-        toast(value.trim() ? 'TG 群链接已保存' : '已清空，导入页不再显示加群')
+        toast(value.trim() ? 'TG 群链接已保存' : '已清空，客户不再看到加群')
         onClose()
       },
       onError: (e) => setError((e as { fields?: Record<string, string> }).fields?.telegram_url ?? (e.message || '没保存成，请稍后再试')),
@@ -1062,7 +1066,7 @@ function TelegramSheet({ open, onClose, current }: { open: boolean; onClose: () 
         <Input
           label="群链接（可选）"
           placeholder="https://t.me/你的群"
-          hint="填 https://t.me/ 开头的公开群或邀请链接；客户打开导入页会看到「一键加入」。留空就不显示。"
+          hint="填 https://t.me/ 开头的公开群或邀请链接；客户用浏览器打开订阅链接会看到「一键加入」。留空就不显示。"
           inputMode="url"
           value={value}
           maxLength={TG_MAX}

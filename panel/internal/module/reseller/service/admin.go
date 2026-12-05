@@ -173,7 +173,9 @@ type ResellerView struct {
 	Email     string
 	Status    string
 	BrandName string
-	Note      string
+	// TelegramURL 是分销商自己填的 TG 群链接（导入页「一键加入 TG 群」），空串 = 没填
+	TelegramURL string
+	Note        string
 	// DiscountBP 是专属折扣；nil = 跟统一折扣（后台页面另读分销设置显示统一值）
 	DiscountBP *int
 	// DailyLimit 是专属每天上限；nil = 跟统一上限
@@ -212,7 +214,7 @@ func (s *Service) AdminResellers(ctx context.Context, status string, limit, offs
 	out := ResellerPage{Items: make([]ResellerView, 0, len(rows)), Total: total}
 	for _, m := range rows {
 		out.Items = append(out.Items, ResellerView{
-			UserID: m.UserID, Email: emails[m.UserID], Status: m.Status, BrandName: m.BrandName, Note: m.Note, DiscountBP: m.DiscountBP,
+			UserID: m.UserID, Email: emails[m.UserID], Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, Note: m.Note, DiscountBP: m.DiscountBP,
 			DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt,
 		})
 	}
@@ -279,11 +281,13 @@ type ResellerUpdate struct {
 	Note       *string
 	Discount   *DiscountUpdate
 	DailyLimit *DailyLimitUpdate
+	// ClearTelegram 是清掉分销商填的 TG 群链接（不合适的群，导入页随即不再显示）；后台只能清，不能代填
+	ClearTelegram bool
 	// ConfirmAboveUnified 是管理员确认了「专属折扣比统一折扣更优惠」（见 aboveUnified）
 	ConfirmAboveUnified bool
 }
 
-// AdminUpdateReseller 暂停 / 恢复分销商、改后台备注、设专属折扣与每天上限；同值不写不审计。暂停后不能再开、续、换链接、销毁，已卖出的订阅照常能用。
+// AdminUpdateReseller 暂停 / 恢复分销商、改后台备注、设专属折扣与每天上限、清掉 TG 群链接；同值不写不审计。暂停后不能再开、续、换链接、销毁，已卖出的订阅照常能用。
 // 专属折扣只影响之后的开通与续费，已付的单不动（销毁退款按当时实付算）；改成比统一折扣更优惠的要确认（aboveUnified）。
 func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in ResellerUpdate) error {
 	if _, err := adminPrincipal(ctx); err != nil {
@@ -344,6 +348,12 @@ func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in 
 		if in.DailyLimit != nil && !sameOptional(m.DailyLimit, in.DailyLimit.N) {
 			cols["daily_limit"] = in.DailyLimit.N
 			if err := s.writeAudit(ctx, ActionDailyLimitChanged, resourceUser, userID, map[string]any{"before": m.DailyLimit, "after": in.DailyLimit.N}); err != nil {
+				return err
+			}
+		}
+		if in.ClearTelegram && m.TelegramURL != "" {
+			cols["telegram_url"] = ""
+			if err := s.writeAudit(ctx, ActionTelegramChanged, resourceUser, userID, map[string]any{"before": m.TelegramURL, "after": ""}); err != nil {
 				return err
 			}
 		}

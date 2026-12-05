@@ -610,7 +610,9 @@ type resellerDTO struct {
 	Email     string `json:"email"`
 	Status    string `json:"status"`
 	BrandName string `json:"brand_name"`
-	Note      string `json:"note"`
+	// TelegramURL 是分销商填的 TG 群链接，空串 = 没填
+	TelegramURL string `json:"telegram_url"`
+	Note        string `json:"note"`
 	// DiscountBP 是专属折扣（万分比）；null = 跟统一折扣
 	DiscountBP *int `json:"discount_bp"`
 	// DailyLimit 是专属每天上限（份）；null = 跟统一上限
@@ -637,7 +639,7 @@ func (h *Handler) adminResellers(c *gin.Context) {
 	out := resellersResponse{Items: make([]resellerDTO, 0, len(page.Items)), Total: page.Total}
 	for _, m := range page.Items {
 		out.Items = append(out.Items, resellerDTO{
-			UserID: m.UserID.String(), Email: m.Email, Status: m.Status, BrandName: m.BrandName, Note: m.Note, DiscountBP: m.DiscountBP,
+			UserID: m.UserID.String(), Email: m.Email, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, Note: m.Note, DiscountBP: m.DiscountBP,
 			DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt.UTC().Format(time.RFC3339),
 		})
 	}
@@ -650,6 +652,8 @@ type updateResellerRequest struct {
 	Note       *string         `json:"note"`
 	DiscountBP json.RawMessage `json:"discount_bp"`
 	DailyLimit json.RawMessage `json:"daily_limit"`
+	// ClearTelegram 为 true 是清掉分销商的 TG 群链接（后台只能清，不能代填）
+	ClearTelegram bool `json:"clear_telegram_url"`
 	// ConfirmAboveUnified 同 approveRequest
 	ConfirmAboveUnified bool `json:"confirm_above_unified"`
 }
@@ -671,7 +675,7 @@ func optionalInt(raw json.RawMessage, field, problem string) (v *int, set bool, 
 
 // update 把请求解成 service 的改动；没传的项为 nil。
 func (r updateResellerRequest) update() (service.ResellerUpdate, error) {
-	out := service.ResellerUpdate{Status: r.Status, Note: r.Note, ConfirmAboveUnified: r.ConfirmAboveUnified}
+	out := service.ResellerUpdate{Status: r.Status, Note: r.Note, ClearTelegram: r.ClearTelegram, ConfirmAboveUnified: r.ConfirmAboveUnified}
 	bp, set, err := optionalInt(r.DiscountBP, "discount_bp", "折扣要填整数（万分比）或留空跟统一折扣")
 	if err != nil {
 		return out, err

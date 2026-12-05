@@ -195,10 +195,11 @@ func (s *Service) BrandName(ctx context.Context, userID uuid.UUID) (string, erro
 	return m.BrandName, nil
 }
 
-// TelegramURL 是分销商自己填的 TG 群链接（subscription 的 ResellerBrands 端口：分销导入页的「一键加入 TG 群」）；不是分销商或没填回空串。
+// TelegramURL 是分销商自己填的 TG 群链接（subscription 的 ResellerBrands 端口：分销导入页的「一键加入 TG 群」）；
+// 不是分销商、已暂停或没填回空串（暂停的分销商不再在公开导入页上露链接）。
 func (s *Service) TelegramURL(ctx context.Context, userID uuid.UUID) (string, error) {
 	m, ok, err := s.repo.Reseller(ctx, userID, false)
-	if err != nil || !ok {
+	if err != nil || !ok || m.Status != StatusActive {
 		return "", err
 	}
 	return m.TelegramURL, nil

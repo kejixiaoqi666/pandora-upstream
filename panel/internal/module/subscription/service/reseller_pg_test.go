@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
 )
 
@@ -38,7 +39,7 @@ func (f fakeBrands) TelegramURL(context.Context, uuid.UUID) (string, error) { re
 
 func TestResellerPendingActivatesOnFirstPull(t *testing.T) {
 	de := newDeliveryEnv(t, true)
-	de.svc.UseResellerBrands(fakeBrands{name: "星河加速"})
+	de.svc.UseResellerBrands(fakeBrands{name: "星河加速", telegram: "https://t.me/+ResellerGrp"})
 	base := de.txCtx()
 	ctx := pullCtx(base, "198.51.100.7", "clash-verge/v2.5.8")
 	user := newUser(t, de.env, ctx)
@@ -117,11 +118,21 @@ func TestResellerPendingActivatesOnFirstPull(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	de.svc.extras.snap.Store(nil)
+	// 站点也配了导入页的群链接：分销导入页只用分销商自己的，不回落站点的（不露站点）
+	de.useExtras(settingssvc.SubscriptionExtras{ImportTelegramURL: "https://t.me/site_group", ImportShortlinkURL: "https://short.example.test/"})
 	// 导入页（11-14 起分销订阅也有，不露站点）：打开不算第一次使用，仍待激活；到期写「第一次更新后开始计时」
-	if v, err := de.svc.ImportPage(ctx, ImportRequest{Prefix: testPrefix, Token: token}); err != nil || !v.Pending || v.ExpireText != resellerPendingExpireText {
+	v, err := de.svc.ImportPage(ctx, ImportRequest{Prefix: testPrefix, Token: token})
+	if err != nil || !v.Pending || v.ExpireText != resellerPendingExpireText {
 		t.Fatalf("分销订阅导入页：%+v %v", v, err)
 	}
+	if v.TelegramURL != "https://t.me/+ResellerGrp" || v.ShortlinkURL != "" {
+		t.Fatalf("分销导入页应用分销商的群链接、不带站点的短链：tg=%q shortlink=%q", v.TelegramURL, v.ShortlinkURL)
+	}
+	de.svc.UseResellerBrands(fakeBrands{name: "星河加速"})
+	if v, err := de.svc.ImportPage(ctx, ImportRequest{Prefix: testPrefix, Token: token}); err != nil || v.TelegramURL != "" {
+		t.Fatalf("分销商没填群链接时不该回落站点的：%q %v", v.TelegramURL, err)
+	}
+	de.svc.UseResellerBrands(fakeBrands{name: "星河加速", telegram: "https://t.me/+ResellerGrp"})
 	if err := de.row(ctx, `SELECT activation_pending FROM subscriptions WHERE id = ?`, sub.ID).Scan(&pending); err != nil || !pending {
 		t.Fatalf("打开导入页不该激活：pending=%v %v", pending, err)
 	}

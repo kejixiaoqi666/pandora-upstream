@@ -35,6 +35,8 @@ export const resellerSchema = z.object({
   email: z.string(),
   status: z.enum(['active', 'suspended']),
   brand_name: z.string(),
+  // 分销商填的 TG 群链接（导入页「一键加入 TG 群」）；老版本后端没有这一项，缺省当没填
+  telegram_url: z.string().default(''),
   note: z.string(),
   /** 专属折扣（万分比）；null = 跟统一折扣 */
   discount_bp: z.number().int().nullable(),

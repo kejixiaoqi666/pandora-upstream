@@ -336,6 +336,8 @@ export const reseller: MockModule = {
       const link = normalizeTelegram(typeof body.telegram_url === 'string' ? body.telegram_url : '')
       if (link === null) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { telegram_url: '要填 https://t.me/ 开头的群链接，最多 200 个字符' })
       if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
+      // 暂停中不能改（同 Go：后台可能刚清掉一条不合适的）
+      if (r.status !== 'active') return ctx.fail(403, 'forbidden', SUSPENDED)
       r.telegram = link
       ctx.send(204)
     },
@@ -680,9 +682,9 @@ function normalizeTelegram(raw: string): string | null {
   const v = raw.trim()
   if (v === '') return ''
   if (v.length > 200) return null
-  const m = /^https:\/\/([^/?#@:]+)\/([A-Za-z0-9_+/-]+)$/.exec(v)
-  if (!m) return null
-  const host = m[1].toLowerCase()
+  const [, rawHost, path] = /^https:\/\/([^/?#@:]+)\/([A-Za-z0-9_+/-]+)$/.exec(v) ?? []
+  if (rawHost === undefined || path === undefined) return null
+  const host = rawHost.toLowerCase()
   if (host !== 't.me' && host !== 'telegram.me') return null
-  return `https://${host}/${m[2]}`
+  return `https://${host}/${path}`
 }

@@ -203,7 +203,8 @@ func (s *Service) SetBrand(ctx context.Context, brand string) error {
 	})
 }
 
-// SetTelegram 是分销商改自己的 TG 群链接（他卖出的订阅的导入页上「一键加入 TG 群」；空串 = 不显示）。暂停中也能改。
+// SetTelegram 是分销商改自己的 TG 群链接（他卖出的订阅的导入页上「一键加入 TG 群」；空串 = 不显示）。
+// 暂停中不能改（403）：暂停期间导入页本来就不显示，后台也可能刚清掉一条不合适的链接，不能让他再填回去。
 func (s *Service) SetTelegram(ctx context.Context, raw string) error {
 	p, err := principal(ctx)
 	if err != nil {
@@ -220,6 +221,9 @@ func (s *Service) SetTelegram(ctx context.Context, raw string) error {
 		}
 		if !ok {
 			return errNotReseller
+		}
+		if m.Status != StatusActive {
+			return errSuspended
 		}
 		if m.TelegramURL == link {
 			return nil
