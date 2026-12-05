@@ -4,7 +4,7 @@ go 1.26.11
 
 require (
 	github.com/anytls/sing-anytls v0.0.13 // indirect
-	github.com/enfein/mieru/v3 v3.38.2 // indirect
+	github.com/enfein/mieru/v3 v3.40.0 // indirect
 	github.com/gofrs/uuid/v5 v5.5.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/refraction-networking/utls v1.8.3-0.20260301010127-aa6edf4b11af // indirect
