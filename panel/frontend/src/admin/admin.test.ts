@@ -237,7 +237,7 @@ describe('paletteGroups', () => {
     expect(flat('SMTP').map((i) => [i.module, i.tab, i.focus])).toContainEqual(['system', 'notify', 'mail'])
     expect(flat('发信').map((i) => [i.module, i.tab, i.focus])).toContainEqual(['system', 'notify', 'mail'])
     // 注册类设置按任务归到「用户 › 注册与邀请」
-    expect(flat('邮箱验证').map((i) => [i.module, i.tab, i.focus])).toContainEqual(['system', 'notify', 'registration'])
+    expect(flat('邮箱验证').map((i) => [i.module, i.tab, i.focus])).toContainEqual(['users', 'signup', 'registration'])
     expect(flat('数据保留').map((i) => [i.module, i.tab, i.focus])).toContainEqual(['system', 'retention', 'retention'])
     expect(flat('佣金比例').map((i) => [i.module, i.tab, i.focus])).toContainEqual(['payment', 'commission', 'commission'])
     // 每个设置项候选都带 focus 锚，kind 是「设置项」

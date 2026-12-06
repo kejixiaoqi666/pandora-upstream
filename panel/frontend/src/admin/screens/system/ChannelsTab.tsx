@@ -42,10 +42,9 @@ function registrationTone(mode: RegistrationMode, verify: boolean, sw: SignupSwi
 
 export function ChannelsTab() {
   const mail = useMailSettings()
-  const sw = signupSwitches(useSwitches().data)
   const telegram = useTelegramSettings()
   const extras = useTelegramExtras()
-  const [open, setOpen] = useState<'mail' | 'telegram' | 'registration' | null>(null)
+  const [open, setOpen] = useState<'mail' | 'telegram' | null>(null)
   const close = () => setOpen(null)
   const tg = telegram.data
   const tgOn = tg?.enabled ?? false
@@ -131,33 +130,9 @@ export function ChannelsTab() {
         {(saved) => <AdminAlerts saved={saved} enabled={tgOn} />}
       </QueryView>
 
-      <SectionTitle variant="group">注册与验证</SectionTitle>
-      <QueryView query={mail} rows={1} empty={null}>
-        {(saved) => (
-          <Card flush>
-            <RowList label="注册与验证">
-              <Row
-                title={
-                  <span className={css.titleRow}>
-                    注册模式与邮箱验证
-                  </span>
-                }
-                meta={registrationSummary(saved.registration_mode, saved.email_verification, sw)}
-                actions={
-                  <Button size="sm" onClick={() => setOpen('registration')}>
-                    配置
-                  </Button>
-                }
-              />
-            </RowList>
-          </Card>
-        )}
-      </QueryView>
-
       {/* 弹窗一直挂载：关掉不丢草稿，草稿状态由 onDirtyChange 回报给渠道卡 */}
       <MailDialog open={open === 'mail'} onClose={close} />
       <TelegramDialog open={open === 'telegram'} onClose={close} />
-      <RegistrationDialog open={open === 'registration'} onClose={close} />
     </div>
   )
 }
@@ -308,17 +283,21 @@ function MailForm({ saved, open, onClose }: DialogProps & { saved: MailSettings 
 }
 
 // ---------------------------------------------------------------------------
-// 注册弹窗（原注册卡）
+// 注册与验证卡（原在「通知渠道」里的弹窗，12-06 按任务挪到「用户 › 注册与邀请」页；
+// 数据仍读写 v1/settings/mail，后端不动。users/index 的 signup 页直接渲染它）
 // ---------------------------------------------------------------------------
-function RegistrationDialog({ open, onClose }: Pick<DialogProps, 'open' | 'onClose'>) {
+export function RegistrationCard() {
   const mail = useMailSettings()
   const sw = signupSwitches(useSwitches().data)
-  if (mail.data === undefined) return null
-  return <RegistrationForm saved={mail.data} sw={sw} open={open} onClose={onClose} />
+  return (
+    <QueryView query={mail} rows={2} empty={null}>
+      {(saved) => <RegistrationForm saved={saved} sw={sw} />}
+    </QueryView>
+  )
 }
 
-/** 注册模式、邮箱验证选中即存（弹窗里没有保存按钮） */
-function RegistrationForm({ saved, sw, open, onClose }: { saved: MailSettings; sw: SignupSwitches | null; open: boolean; onClose: () => void }) {
+/** 注册模式、邮箱验证选中即存（卡片里没有保存按钮） */
+function RegistrationForm({ saved, sw }: { saved: MailSettings; sw: SignupSwitches | null }) {
   const api = useApi()
   const fail = useFailure()
   const invalidate = useInvalidateSystem()
@@ -337,7 +316,7 @@ function RegistrationForm({ saved, sw, open, onClose }: { saved: MailSettings; s
   const modeStatus = auto.statusOf('mode')
   const verifyStatus = auto.statusOf('verify')
   return (
-    <Modal open={open} onClose={onClose} size={640} divided title="注册与验证" headExtra={<StatusChip label={status.label} tone={status.tone} />}>
+    <Card title="注册与验证" extra={<StatusChip label={status.label} tone={status.tone} />}>
       <p className={css.notePlain}>
         实际能否注册还受降级开关控制：「暂停新用户注册」打开时一律不能注册；「暂停邮件投递」打开时，要验证邮箱的注册会提示稍后再试，用户端也不显示找回密码与邮件登录。开关在 <a href={href('/security/protect/settings')}>安全 › 防御 › 设置</a> 的降级开关卡。改完即生效。
       </p>
@@ -361,6 +340,6 @@ function RegistrationForm({ saved, sw, open, onClose }: { saved: MailSettings; s
           </div>
         )}
       </div>
-    </Modal>
+    </Card>
   )
 }

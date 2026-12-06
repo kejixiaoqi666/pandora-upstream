@@ -5,6 +5,7 @@ import type { AdminScreenProps } from '../index'
 import { BulkTab } from './BulkTab'
 import { GroupsTab } from './GroupsTab'
 import { bulkLinkQuery, DEFAULT_SORT, isStatusFilter, parsePageSize, parseSort, USERS_PAGE } from './model'
+import { RegistrationCard } from '../system/ChannelsTab'
 import { SignupGrowth } from './SignupGrowth'
 import { SignupSecurity } from './SignupSecurity'
 import { isDetailTab, type DetailTab } from './detail'
@@ -16,10 +17,11 @@ export default function Users({ tab, rest }: AdminScreenProps) {
   const now = useNow()
   const location = useHashLocation()
   if (tab === 'groups') return <GroupsTab />
-  // 注册与邀请（11-10 从「营销」挪来）：上半是注册方式、试用与邀请，下半是注册防护（人机验证、邮箱后缀、注册 IP 限额）
+  // 注册与邀请（11-10 从「营销」挪来）：注册模式与邮箱验证（12-06 从「设置 › 通知渠道」按任务挪来，仍读写 v1/settings/mail）、注册方式与试用邀请、注册防护（人机验证、邮箱后缀、注册 IP 限额）
   if (tab === 'signup') {
     return (
       <>
+        <RegistrationCard />
         <SignupGrowth />
         <SignupSecurity />
       </>

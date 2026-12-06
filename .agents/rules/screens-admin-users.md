@@ -5,7 +5,7 @@ globs:
 
 # 后台 · 用户
 
-- 页签四个：用户列表、用户组、注册与邀请、批量运营。「注册与邀请」（11-10 从营销挪来）由 `index.tsx` 上下接 `SignupGrowth`（注册方式、试用与邀请）与 `SignupSecurity`（注册防护）；设备策略 `DevicePolicy` 是本目录导出的组件，挂在「安全 › 待处理 › 风控」下方（`security/RiskTab.tsx`）。组件头注释写着用途与 props。会员折扣、流量重置统计页与重置历史、用户级「加时长」「加流量包」已删（10-16）。
+- 页签四个：用户列表、用户组、注册与邀请、批量运营。「注册与邀请」（11-10 从营销挪来）由 `index.tsx` 自上而下接 `RegistrationCard`（注册模式与注册时验证邮箱，12-06 从「设置 › 通知渠道」挪来，组件与数据仍属 `system/ChannelsTab.tsx`，读写 `v1/settings/mail`）、`SignupGrowth`（注册方式、试用与邀请）与 `SignupSecurity`（注册防护）；设备策略 `DevicePolicy` 是本目录导出的组件，挂在「安全 › 待处理 › 风控」下方（`security/RiskTab.tsx`）。组件头注释写着用途与 props。会员折扣、流量重置统计页与重置历史、用户级「加时长」「加流量包」已删（10-16）。
 - 保留规则 2 贯穿整个模块（2026-11-30 改口径，待拍板清单第 69 项）：后台只经「复制订阅地址」这一个入口取得订阅地址（`POST /v1/subscriptions/:id/reveal`），每复制一次写一条审计 `subscription.link_revealed_by_admin`（只记原因与用户，不记地址；守卫 subscription 的 `TestAdminRevealAuditsEveryCopyAndFollowsRotation`），地址只放进剪贴板、不进任何持久 state。列表、详情、画像照旧不含令牌；「订阅与设备」页签顶部用一句 Callout 代替设计稿的「订阅地址 + 复制」；换发订阅链接的响应仍不回令牌，schema 用 `.strict()` 守住（`model.test.ts` 断言带令牌即判不符），换发后要拿新地址就再点「复制订阅地址」（同样记审计），对话框里写明这一点。换发会连节点密码一起换（2026-10-07），对话框写明旧链接和已导入的节点立即失效、用户所有设备要重新更新订阅；后台换发不限频。换发从订阅表那一行的「操作」菜单进（`RotateDialog` 的 `subscriptionId`），候选口径仍是 `rotatableSubscriptions`。
 - 明文注册 IP 只从风控画像接口取。
 - 产品取舍：重置密码是管理员直接设新密码，不要原因、不发邮件、不回显（D-B-2）；不给全局「默认同时在线设备」滑块；批量生成不带「开通套餐」（引导去人工开单）；设备只有在线台数与上限，不列逐台客户端与 IP（节点只上报 IP 哈希，D-B-8）；识别窗口只给 5 / 10 / 30 / 60 分钟（`DEVICE_WINDOWS`），下拉旁说明代价。

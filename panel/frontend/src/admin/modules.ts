@@ -299,8 +299,7 @@ const PALETTE_EXTRAS: ReadonlyArray<readonly [ModuleKey, string | null, string]>
 const PALETTE_SETTINGS: ReadonlyArray<readonly [ModuleKey, string | null, string, string, string]> = [
   ['system', 'notify', '发信（SMTP）', 'smtp 邮件 发信 发件 邮件服务器 邮件通道 smtp 服务器 发信服务器', 'mail'],
   ['system', 'notify', 'Telegram 机器人通知', 'telegram tg 机器人 群通知 bot', 'telegram'],
-  // 注册模式与邮箱验证现在在「设置 › 通知渠道」里（存在 mail 设置组）；按任务归并到「注册与邀请」是待办的 #5①，搬过去后把这条也改到 users/signup
-  ['system', 'notify', '注册模式与邮箱验证', '邮箱验证 注册验证 验证邮箱 注册时验证邮箱 开放注册 注册模式 要不要验证邮箱', 'registration'],
+  ['users', 'signup', '注册模式与邮箱验证', '邮箱验证 注册验证 验证邮箱 注册时验证邮箱 开放注册 注册模式 要不要验证邮箱', 'registration'],
   ['users', 'signup', '人机验证（验证码）', '人机验证 验证码 captcha 滑块 hcaptcha turnstile', 'captcha'],
   ['users', 'signup', '注册邮箱后缀白名单', '邮箱后缀 后缀白名单 允许的邮箱 gmail 别名 注册邮箱域名', 'email_suffix'],
   ['users', 'signup', '注册 IP 与邀请码限制', '注册 ip 限额 邀请码 邀请码上限 注册限制 ip 限制', 'signup_limit'],
