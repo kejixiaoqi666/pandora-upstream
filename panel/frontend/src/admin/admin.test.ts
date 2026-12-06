@@ -73,7 +73,7 @@ describe('resolveRoute', () => {
   it('11-10 按对象平铺：服务器、订阅下发、上线清单的旧地址改写到新模块与页签', () => {
     expect(resolveRoute('/nodes/servers')).toEqual({ module: 'servers', tab: null, rest: [], canonical: '/servers' })
     expect(resolveRoute('/nodes/servers/s1')).toEqual({ module: 'servers', tab: null, rest: ['s1'], canonical: '/servers/s1' })
-    expect(resolveRoute('/nodes/subscription').canonical).toBe('/subscription')
+    expect(resolveRoute('/nodes/subscription').canonical).toBe('/subscription/delivery')
     expect(resolveRoute('/setup').canonical).toBe('/system/setup')
     // 节点模块默认落在节点页签
     expect(resolveRoute('/nodes').canonical).toBe('/nodes/nodes')
@@ -152,7 +152,7 @@ describe('resolveRoute', () => {
   it('节点模块只剩 节点 / 权限组 / 路由；服务器与订阅下发是独立模块', () => {
     expect(MODULES.nodes.tabs!.map(([k]) => k)).toEqual(['nodes', 'pools', 'routing', 'chain'])
     expect(MODULES.servers.tabs).toBeUndefined()
-    expect(MODULES.subscription.tabs).toBeUndefined()
+    expect(MODULES.subscription.tabs!.map(([k]) => k)).toEqual(['delivery', 'templates', 'cover', 'import'])
     expect(MODULES.payment.tabs!.map(([k]) => k)).toEqual(['providers', 'commission'])
     expect(MODULES.users.tabs!.map(([k]) => k)).toEqual(['list', 'groups', 'signup', 'bulk'])
   })

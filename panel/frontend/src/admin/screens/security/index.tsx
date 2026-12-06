@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { navigate } from '../../../core/router'
-import { Segmented } from '../../../ui'
+import { navigate, useHashLocation } from '../../../core/router'
+import { Segmented, Toolbar } from '../../../ui'
 import { Fold } from '../../kit'
 import { guardBadges } from '../guard/behaviorLogic'
 import { useGuardAttention } from '../guard/behaviorQueries'
@@ -15,7 +15,7 @@ import { GeoTab } from '../guard/GeoTab'
 import { ProbesTab } from '../guard/ProbesTab'
 import { GuardSettingsTab } from '../guard/GuardSettingsTab'
 import { ListsTab } from '../guard/ListsTab'
-import { SiteTab, SubscriptionTab } from '../guard/ScopeView'
+import { ScopeView, type ScopeViewKind } from '../guard/ScopeView'
 import guardCss from '../guard/guard.module.css'
 import { ExemptTab } from '../defense/ExemptTab'
 import { OverviewTab } from '../defense/OverviewTab'
@@ -36,7 +36,28 @@ import css from './subpages.module.css'
 
 // 11-10 第五批：安全中心 4 页。待处理 = 要人处理的判定与案件；防御 = 三个范围的统计与设置；名单 = 面板与节点的名单；日志 = 两份日志。
 // 「节点」分段把节点防御总览与开关放在一页，「设置」分段把防御设置与降级开关放在一页。
-function body(tab: string, sub: string | null) {
+// 12-06：防御四个子页各自太长（订阅 2173、网站 1467、节点 3188、设置 5550px，滑不到底），照设置页的做法再分一层视图，
+// 内容一样不少，只是不再叠在一页；视图记在地址 ?view= 里，刷新、分享、返回都不丢。第一项是缺省视图。
+const VIEWS: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
+  'protect/sub': [
+    ['overview', '概况'],
+    ['events', '最近命中的请求'],
+  ],
+  'protect/site': [
+    ['overview', '概况'],
+    ['events', '最近命中的请求'],
+  ],
+  'protect/node': [
+    ['overview', '概况'],
+    ['settings', '节点防御设置'],
+  ],
+  'protect/settings': [
+    ['guard', '防御设置'],
+    ['switches', '降级开关'],
+  ],
+}
+
+function body(tab: string, sub: string | null, view: string | null) {
   if (tab === 'intel') return <IPIntelTab />
   switch (`${tab}/${sub}`) {
     case 'todo/cases':
@@ -46,21 +67,11 @@ function body(tab: string, sub: string | null) {
     case 'todo/trace':
       return <GuardTraceTab />
     case 'protect/site':
-      return <SiteTab />
+      return <ScopeView scope="site" view={view as ScopeViewKind} />
     case 'protect/node':
-      return (
-        <>
-          <OverviewTab />
-          <NodeGuardSettingsTab />
-        </>
-      )
+      return view === 'settings' ? <NodeGuardSettingsTab /> : <OverviewTab />
     case 'protect/settings':
-      return (
-        <>
-          <GuardSettingsTab />
-          <SwitchesTab />
-        </>
-      )
+      return view === 'switches' ? <SwitchesTab /> : <GuardSettingsTab />
     case 'lists/rules':
       return <RulesTab />
     case 'lists/exempt':
@@ -76,7 +87,7 @@ function body(tab: string, sub: string | null) {
     case 'logs/history':
       return <GatewayHistoryTab />
     case 'protect/sub':
-      return <SubscriptionTab />
+      return <ScopeView scope="subscription" view={view as ScopeViewKind} />
     default:
       return <BehaviorTab />
   }
@@ -140,24 +151,41 @@ export default function Security({ tab, rest }: AdminScreenProps) {
   const panes = ADVANCED_PANES[`security:${current}`] ?? []
   const fromAddress = advancedPaneOf('security', current, rest)
   const counts = guardBadges(useGuardAttention().data, useAlertCount()).subs
-  const page = body(current, sub)
+  const views = VIEWS[`${current}/${sub}`] ?? []
+  const asked = useHashLocation().query.get('view')
+  const view = views.some(([k]) => k === asked) ? asked : (views[0]?.[0] ?? null)
+  const page = body(current, sub, view)
   return (
     <div className={guardCss.stack}>
       <Workbench />
       {WITH_ATTENTION.has(current) && <AttentionBar />}
       {current === 'todo' && <HomeOverview />}
       {subs.length > 1 && sub && (
-        <Segmented
-          className={css.switch}
-          size="sm"
-          label="页内分类"
-          value={sub}
-          onChange={(next) => navigate(`/security/${current}/${next}`)}
-          options={subs.map(([value, label]) => {
-            const n = counts[`${current}/${value}`]
-            return { value, label: n ? `${label} ${n}` : label }
-          })}
-        />
+        <Toolbar
+          end={
+            views.length > 1 && view ? (
+              <Segmented
+                size="sm"
+                label="视图"
+                value={view}
+                onChange={(next) => navigate(`/security/${current}/${sub}`, { query: next === views[0]![0] ? {} : { view: next } })}
+                options={views.map(([value, label]) => ({ value, label }))}
+              />
+            ) : undefined
+          }
+        >
+          <Segmented
+            className={css.switch}
+            size="sm"
+            label="页内分类"
+            value={sub}
+            onChange={(next) => navigate(`/security/${current}/${next}`)}
+            options={subs.map(([value, label]) => {
+              const n = counts[`${current}/${value}`]
+              return { value, label: n ? `${label} ${n}` : label }
+            })}
+          />
+        </Toolbar>
       )}
       {page}
       {panes.length > 0 && <AdvancedFold key={`${current}/${fromAddress ?? ''}`} tab={current} panes={panes} fromAddress={fromAddress} />}

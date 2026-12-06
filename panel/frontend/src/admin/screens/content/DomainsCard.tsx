@@ -105,7 +105,7 @@ function DomainsBody({ node, transport, site, groups, payment }: BodyProps) {
           <dd>
             <code>{subHosts.join('、')}</code>
             <span className={css.faint}>
-              有多个分组或多个域名，到 <a href={href('/subscription')}>订阅下发</a> 里管理，可按用户组分配、调权重。
+              有多个分组或多个域名，到 <a href={href('/subscription/templates')}>订阅下发 › 模板与域名</a> 里管理，可按用户组分配、调权重。
             </span>
           </dd>
         </dl>

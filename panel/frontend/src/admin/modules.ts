@@ -91,7 +91,17 @@ export const MODULES: Readonly<Record<ModuleKey, ModuleDef>> = {
     ],
   },
   servers: { title: '服务器', group: '节点管理' },
-  subscription: { title: '订阅下发', group: '节点管理' },
+  // 12-06 按设置页的做法分页签：原来 8 张卡叠成一页 4115px（滑不到底），按要改的事分四组，卡片一张不少
+  subscription: {
+    title: '订阅下发',
+    group: '节点管理',
+    tabs: [
+      ['delivery', '下发设置'],
+      ['templates', '模板与域名'],
+      ['cover', '节点地址'],
+      ['import', '导入页'],
+    ],
+  },
   payment: {
     title: '支付',
     group: '系统管理',
@@ -287,7 +297,9 @@ const PALETTE_EXTRAS: ReadonlyArray<readonly [ModuleKey, string | null, string]>
   ['payment', 'commission', '提现审核 / 打款'],
   ['nodes', 'nodes', 'REALITY 密钥 / 吊销身份'],
   ['servers', null, '安装命令 / 安装令牌'],
-  ['subscription', null, '订阅模板 / 订阅域名'],
+  ['subscription', 'delivery', '信息节点 / 协议前缀 / 拉取上限 / 分流规则'],
+  ['subscription', 'templates', '订阅模板 / 订阅域名'],
+  ['subscription', 'cover', '伪装域名 / 替换映射 / DoH 密钥'],
   ['system', 'templates', '实发测试信'],
   ['security', 'todo', '共享 IP 聚类 / 设备策略'],
   ['security', 'logs', 'IP 访问排行 / 订阅更新排行 / 账号综合排行 / 分流规则审计'],

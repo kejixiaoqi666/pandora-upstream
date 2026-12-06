@@ -114,7 +114,7 @@ export function modeBanner(mode: GuardMode, wouldAct: number, scope: 'subscripti
     title: '现在只记录，不拦截',
     body:
       wouldAct > 0
-        ? `这段时间有 ${formatCount(wouldAct)} 次${where}请求本该被处置。先看下面的事件，确认里面没有付费用户，再到「防御设置」切到拦截。`
+        ? `这段时间有 ${formatCount(wouldAct)} 次${where}请求本该被处置。先看「最近命中的请求」，确认里面没有付费用户，再到「防御设置」切到拦截。`
         : `还没有${where}请求命中规则。加好名单或打开开关后，先观察几天再切到拦截。`,
   }
 }

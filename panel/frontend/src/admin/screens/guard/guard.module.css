@@ -15,6 +15,20 @@
   flex: 1;
 }
 
+/* 请求趋势与命中原因：宽屏并排、等高；窄屏照旧上下叠 */
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-16);
+  align-items: stretch;
+}
+
+@media (max-width: 1099px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .faint {
   color: var(--text-2);
   font-size: var(--fs-body-sm);

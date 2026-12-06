@@ -68,7 +68,7 @@ function SettingsCard({ saved }: { saved: ResellerSettings }) {
           />
           <div className={css.muted}>
             关着时用户端不显示分销中心、不收申请，已通过的分销商也不能开、续；已卖出的订阅照常能用。分销订阅只用「分销专用」订阅域名，先到{' '}
-            <a href={href('/subscription')}>订阅下发</a> 里加一个，没配之前分销商开不了订阅。
+            <a href={href('/subscription/templates')}>订阅下发 › 模板与域名</a> 里加一个，没配之前分销商开不了订阅。
           </div>
           <div className={css.fields}>
             <Input

@@ -165,7 +165,6 @@ function ShellFrame() {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setPalette((v) => !v)
-      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -241,7 +240,10 @@ function ShellFrame() {
                     return { value, label, ...(b ? { badge: <span aria-hidden="true" title={b.label}>{b.count}</span> } : {}) }
                   })}
                   value={route.tab}
-                  onChange={(tab) => go(route.module, tab)}
+                  // 已在这个页签的列表上再点它不跳：跳到规范地址会丢掉搜索词与筛选；在详情页上点仍回列表
+                  onChange={(tab) => {
+                    if (tab !== route.tab || route.rest.length > 0) go(route.module, tab)
+                  }}
                 />
               )}
               {/* 切页时内容区淡入（对比实验第 1 条、P5）：按 canonical 地址重挂，播一次 140ms 淡入；

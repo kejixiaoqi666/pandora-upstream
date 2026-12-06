@@ -68,7 +68,10 @@ export function Segmented<T extends string>({ options, value, onChange, label, s
             aria-checked={on}
             tabIndex={on ? 0 : -1}
             className={cx(css.option, on && css.on)}
-            onClick={() => onChange(o.value)}
+            // 点已选中的那一项不触发：同单选框，免得页面拿它当「换筛选」重置搜索词
+            onClick={() => {
+              if (!on) onChange(o.value)
+            }}
           >
             <span className={css.label}>{o.label}</span>
             {/* 始终按加粗宽度占位：选中变粗时控件不变宽、不推动旁边 */}

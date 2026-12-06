@@ -57,7 +57,10 @@ export function FilterTabs<T extends string>({ items, value, onChange, label, cl
             aria-checked={on}
             tabIndex={on ? 0 : -1}
             className={cx(css.tab, on && css.on)}
-            onClick={() => onChange(t.value)}
+            // 点已选中的那一项不触发：同单选框，免得页面拿它当「换筛选」重置搜索词
+            onClick={() => {
+              if (!on) onChange(t.value)
+            }}
           >
             <span>{t.label}</span>
             {t.count != null && <span className={css.count}>{t.count}</span>}

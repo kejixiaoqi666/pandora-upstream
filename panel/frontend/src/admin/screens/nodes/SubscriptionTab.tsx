@@ -18,19 +18,35 @@ import { SubscriptionDomains } from './SubscriptionDomains'
 import { SubscriptionTemplates } from './SubscriptionTemplates'
 import css from './subscription.module.css'
 
-export function SubscriptionTab() {
-  return (
-    <div className={css.stack}>
-      <ExtrasSection />
-      <RuleGroups />
-      <SubscriptionTemplates />
-      <SubscriptionDomains />
-      <ImportStats />
-      <CoverHosts />
-      <RewritesSection />
-      <DohKeys />
-    </div>
-  )
+// 四个页签（modules.ts）：下发设置 = 订阅内容长什么样；模板与域名 = 给谁什么格式、链接用哪个域名；
+// 节点地址 = 伪装域名、替换映射、DoH 密钥（都管订阅里节点地址写什么）；导入页 = 浏览器打开订阅链接时的统计
+export function SubscriptionTab({ tab }: { tab: string | null }) {
+  switch (tab) {
+    case 'templates':
+      return (
+        <div className={css.stack}>
+          <SubscriptionTemplates />
+          <SubscriptionDomains />
+        </div>
+      )
+    case 'cover':
+      return (
+        <div className={css.stack}>
+          <CoverHosts />
+          <RewritesSection />
+          <DohKeys />
+        </div>
+      )
+    case 'import':
+      return <ImportStats />
+    default:
+      return (
+        <div className={css.stack}>
+          <ExtrasSection />
+          <RuleGroups />
+        </div>
+      )
+  }
 }
 
 function ExtrasSection() {

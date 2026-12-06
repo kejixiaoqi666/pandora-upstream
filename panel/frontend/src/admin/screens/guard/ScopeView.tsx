@@ -24,16 +24,15 @@ const PAGE = 20
 
 type Scope = 'subscription' | 'site'
 
-export function SubscriptionTab() {
-  return <ScopeView scope="subscription" />
-}
-
-export function SiteTab() {
-  return <ScopeView scope="site" />
-}
+/** 防御子页的两个视图（security/index.tsx 的 VIEWS）：概况 = 统计、趋势与命中原因；events = 最近命中的请求 */
+export type ScopeViewKind = 'overview' | 'events'
 
 /** 一个范围（订阅拉取入口、网站入口）的统计、命中原因与最近命中的请求；两个范围共用，统计互不混 */
-function ScopeView({ scope }: { scope: Scope }) {
+export function ScopeView({ scope, view }: { scope: Scope; view: ScopeViewKind }) {
+  return view === 'events' ? <Events scope={scope} /> : <Overview scope={scope} />
+}
+
+function Overview({ scope }: { scope: Scope }) {
   const [hours, setHours] = useState(24)
   const overview = useGuardOverview(hours)
   return (
@@ -52,12 +51,14 @@ function ScopeView({ scope }: { scope: Scope }) {
               return <StatusBanner tone={b.tone} title={b.title} body={b.body} action={{ label: '防御设置', onClick: () => navigate('/security/protect/settings') }} />
             })()}
             <Stats s={o.scope[scope]} mode={o.mode} />
-            <Trend s={o.scope[scope]} hours={o.hours} />
-            <Reasons s={o.scope[scope]} />
+            {/* 趋势与命中原因宽屏并排（12-06）：两张都不高，叠着时把页面拉长一屏 */}
+            <div className={css.pair}>
+              <Trend s={o.scope[scope]} hours={o.hours} />
+              <Reasons s={o.scope[scope]} />
+            </div>
           </>
         )}
       </QueryView>
-      <Events scope={scope} />
     </div>
   )
 }
