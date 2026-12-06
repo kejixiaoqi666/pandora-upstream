@@ -55,7 +55,7 @@ function ReviewEntryRow({ entry: e, onDialog }: { entry: ReviewEntry; onDialog: 
     <Row
       title={
         <span className={local.titleLine}>
-          <span className={local.titleText} title={`${e.referrer_email} ← ${e.referee_email}`}>{`${e.referrer_email} ← ${e.referee_email}`}</span>
+          <span className={local.titleText}>{`${e.referrer_email} ← ${e.referee_email}`}</span>
           <Tag tone="warn" title={e.review_reason}>
             {reviewTag(e.review_source)}
           </Tag>

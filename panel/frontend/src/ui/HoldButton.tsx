@@ -9,6 +9,7 @@ import { IconCheck } from './icons'
 // 长按确认按钮：不可撤销的操作（删除、注销、吊销、作废）统一用它，可撤销的不用。
 // - 指针：按住，进度走满 HOLD_CONFIRM_MS（1.2 秒）才执行；中途松开、滑出按钮、被系统取消，进度退回 0。
 // - 键盘：聚焦后按住空格或回车同样计时，松开取消；系统的按键连发不算多次。
+// - 单击（指针按下就松开、没按满）：按钮文字换成「按住 1.2 秒确认」NUDGE_MS（2 秒），读屏也读一遍；再按下即复原。
 // - 读屏与其他辅助技术：它们发出的点击没有「按住」的过程（click 的 detail 为 0），改成两次点击：
 //   第一次按钮变成 confirmAgainLabel 并读出来，第二次才执行；10 秒内不点第二次、或焦点离开，就复原。
 // - 减少动效：系统开了「减少动态效果」时进度分四段跳，不做连续填充。
@@ -41,6 +42,9 @@ export interface HoldButtonProps {
 
 const KEYS = new Set([' ', 'Enter'])
 const ARMED_MS = 10_000
+const NUDGE_MS = 2_000
+const seconds = (HOLD_CONFIRM_MS / 1000).toLocaleString('zh-CN')
+const nudgeLabel = `按住 ${seconds} 秒确认`
 const STEPS = 4
 
 const reducedQuery = '(prefers-reduced-motion: reduce)'
@@ -69,6 +73,8 @@ export function HoldButton({
   const [phase, setPhaseState] = useState<Phase>('idle')
   const [progress, setProgress] = useState(0)
   const [announcement, setAnnouncement] = useState('')
+  const [nudge, setNudge] = useState(false)
+  const nudgeTimer = useRef(0)
   const phaseRef = useRef<Phase>('idle')
   const frame = useRef(0)
   const armedTimer = useRef(0)
@@ -87,6 +93,7 @@ export function HoldButton({
     () => () => {
       cancelAnimationFrame(frame.current)
       window.clearTimeout(armedTimer.current)
+      window.clearTimeout(nudgeTimer.current)
     },
     [],
   )
@@ -119,6 +126,8 @@ export function HoldButton({
 
   const start = () => {
     if (inert || phaseRef.current !== 'idle') return
+    window.clearTimeout(nudgeTimer.current)
+    setNudge(false)
     setPhase('holding')
     const t0 = performance.now()
     const tick = (now: number) => {
@@ -166,8 +175,17 @@ export function HoldButton({
   }
 
   const onClick = (e: MouseEvent<HTMLButtonElement>) => {
-    // 指针点击（detail ≥ 1）由按住处理；detail 为 0 是辅助技术或脚本的激活，走两次确认
-    if (e.detail !== 0 || inert || phaseRef.current === 'done') return
+    if (inert || phaseRef.current === 'done') return
+    // 指针点击（detail ≥ 1）由按住处理；没按满就松开（回到 idle）说明用户在单击，看得见地告诉他要按住
+    if (e.detail !== 0) {
+      if (phaseRef.current !== 'idle') return
+      setNudge(true)
+      setAnnouncement(nudgeLabel)
+      window.clearTimeout(nudgeTimer.current)
+      nudgeTimer.current = window.setTimeout(() => setNudge(false), NUDGE_MS)
+      return
+    }
+    // detail 为 0 是辅助技术或脚本的激活，走两次确认
     if (phaseRef.current === 'armed') {
       run()
       return
@@ -181,7 +199,6 @@ export function HoldButton({
   const raw = preview ? Math.min(1, Math.max(0, previewProgress)) : progress
   const shown = reduced ? Math.floor(raw * STEPS) / STEPS : raw
   const visualPhase: Phase = preview ? 'holding' : phase
-  const seconds = (HOLD_CONFIRM_MS / 1000).toLocaleString('zh-CN')
 
   return (
     <>
@@ -220,7 +237,7 @@ export function HoldButton({
         )}
         <span className={css.label}>
           {phase === 'done' && <IconCheck size={15} />}
-          {phase === 'armed' ? confirmAgainLabel : phase === 'done' ? doneLabel : children}
+          {phase === 'armed' ? confirmAgainLabel : phase === 'done' ? doneLabel : nudge ? nudgeLabel : children}
         </span>
       </Button>
       <span id={hintId} className={css.srOnly}>

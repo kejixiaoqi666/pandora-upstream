@@ -18,7 +18,7 @@
 
 /* 待复核行标题：邮箱 + 短标签 */
 .titleLine {
-  /* 状态标签固定在这一行右端（12-06 xiaobai：「疑似同源」跟在长短不一的邮箱后面，各行位置不一），邮箱占剩下的宽度、过长截断 */
+  /* 状态标签固定在这一行右端（12-06 xiaobai：「疑似同源」跟在长短不一的邮箱后面，各行位置不一），邮箱占剩下的宽度、过长折行 */
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -26,10 +26,9 @@
   width: 100%;
 }
 
+/* 邮箱对放不下就折行，不截断：手机上没有悬停，截掉的看不到（design-spec 第 10 节「表格外的列表行」） */
 .titleText {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* 待复核：「通过」「作废」两个按钮的宽度，只有「作废」的行也留这么宽，标签右缘各行对齐 */

@@ -24,11 +24,12 @@ const MOCK_PLAN = '6f1c2a10-0000-4000-8000-000000000001'
 const CUSTOMER_PATHS = ['/subs', '/plans', `/checkout?plan=${MOCK_PLAN}`, '/orders', '/wallet', '/referral', '/messages', '/tickets', '/help', '/account']
 const PHONE_ONLY = ['/me']
 
-/** 后台页面：与原 tests/browser/admin.spec.ts 的 S1 同一张清单 */
+/** 后台页面：原 tests/browser/admin.spec.ts 的 S1 清单，加上优惠券（12-06 复测：淡显行的文字对比度只在这页出现） */
 const ADMIN_PATHS = [
   '/dash',
   '/users/list',
   '/billing/orders',
+  '/marketing/coupons',
   '/plans',
   '/nodes/nodes',
   '/servers',

@@ -4,9 +4,11 @@
   gap: var(--space-16);
 }
 
-/* 已过期、已用完等不可切换状态的整行淡显（样稿 tr.dimrow） */
-.dimRow td {
-  opacity: 0.5;
+/* 已过期、已用完等不可切换状态的整行（含格里自己写了 --text 的码、数字）用次要文字色（样稿 tr.dimrow）。不用 opacity：
+   半透明会把文字压到 2–3:1，看不清；状态本身由行里的「已过期」「已用完」标签说 */
+.dimRow td,
+.dimRow td * {
+  color: var(--text-2);
 }
 
 .codeCell {

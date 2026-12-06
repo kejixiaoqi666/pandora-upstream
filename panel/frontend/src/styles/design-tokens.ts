@@ -81,13 +81,15 @@ export const COLOR_TOKENS: readonly ColorToken[] = [
 ]
 
 // 图表分类色（设计规范第 10 节「图表」，12-06）：只给图表里并列的分类上色，按序号取，第 6 类起与「其他」用 --border-hover。
-// 色相避开品牌绿、--warn、--danger（品红在深色下和 --danger 分不开，不用），免得读成「能点」或「出问题」；在 --surface 上对比度浅色 ≥ 4.4、深色 ≥ 6.7（图形要求 3:1）。
+// 色相避开品牌绿、--warn、--danger，免得读成「能点」或「出问题」；对 --surface 的对比度 ≥ 3（图形要求）。
+// 红绿色弱（Machado 2009 的 protan / deutan）下与彼此、与 --danger / --warn 的 CIEDE2000 色差都 ≥ 10：
+// 蓝和紫在色弱下会并成一色，所以浅色的紫取深紫、靠明度和蓝分开（守卫：tests/tokens.test.ts「chart colours」）。
 // 不进主题（不在 COLOR_TOKENS、后端 DesignTokenKeys 里）：换主题不该让图例对不上。
 export const CHART_TOKENS: readonly ColorToken[] = [
   c('supplement', '--chart-1', '#3a6ea5', '#7aa5dc', '图表第 1 类（蓝）'),
-  c('supplement', '--chart-2', '#7a5aa6', '#b39ddb', '图表第 2 类（紫）'),
+  c('supplement', '--chart-2', '#76900b', '#6f8a1a', '图表第 2 类（黄绿）'),
   c('supplement', '--chart-3', '#1f8584', '#55c0bc', '图表第 3 类（青）'),
-  c('supplement', '--chart-4', '#6e7a1f', '#bcc85c', '图表第 4 类（橄榄）'),
+  c('supplement', '--chart-4', '#3d224f', '#9161c4', '图表第 4 类（紫）'),
   c('supplement', '--chart-5', '#141715', '#eef2ee', '图表第 5 类（墨，与 --text 同值）'),
 ]
 
@@ -300,6 +302,7 @@ export const ROLE_TOKENS: readonly ScaleToken[] = [
   s('--segment-bg-sm', 'var(--bg)', '小号分段底'),
   s('--segment-ring', '0 0 0 1px var(--border-strong)', '分段控件外框描边'),
   s('--segment-on-bg', 'var(--surface)', '分段控件选中项的底'),
+  s('--filter-on-bg', 'color-mix(in srgb, var(--text) 12%, transparent)', '筛选胶囊选中项的底：半透明墨色，白卡、页面底、深色上都看得出（对背后 ≥ 1.25:1），没有外框，比分段弱一级'),
 ]
 
 export const DENSITY_ROLE_TOKENS: readonly DensityToken[] = [

@@ -1,5 +1,5 @@
 .tabs {
-  /* 筛列表的胶囊（12-06 定）：没有外框，选中项灰底黑字、不加粗。比 Segmented（切视图，带框）弱一级，
+  /* 筛列表的胶囊（12-06 定）：没有外框，选中项半透明墨色底（--filter-on-bg，任何底上都看得出）、黑字、不加粗。比 Segmented（切视图，带框）弱一级，
      叠在分段或页签下面时两排分得出层级；行高与分段外沿相同，筛选栏里与输入框、按钮对齐 */
   display: inline-flex;
   align-items: center;
@@ -34,7 +34,7 @@
 }
 
 .on {
-  background: var(--surface-3);
+  background: var(--filter-on-bg);
   color: var(--text);
   font-weight: var(--fw-regular);
 }

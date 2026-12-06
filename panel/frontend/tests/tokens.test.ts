@@ -21,6 +21,7 @@ import {
   TYPE_SCALE,
   normalizeCssValue,
 } from '../src/styles/design-tokens'
+import { colorDistance, contrastRatio, type Vision } from './color-vision'
 
 const stylesDir = new URL('../src/styles/', import.meta.url)
 const read = (name: string) => readFileSync(new URL(name, stylesDir), 'utf8')
@@ -76,6 +77,31 @@ describe('colour tokens match the design spec', () => {
     const darkKeys = [...dark.keys()].sort()
     expect(darkKeys).toEqual(themed(light))
     expect(darkKeys).toEqual(all.map((t) => t.name).sort())
+  })
+})
+
+// 图表分类色（设计规范第 10 节「图表」）：正常色觉与红绿色弱下彼此、与 --danger / --warn（IP 情报里的扫描、探测）都分得开，
+// 对 --surface 有图形要求的 3:1。色差是 CIEDE2000，色弱是 Machado 2009 严重度 1.0（tests/color-vision.ts）
+describe('chart colours stay apart for every reader', () => {
+  const VISIONS: Vision[] = ['normal', 'protan', 'deutan']
+  const MIN_DISTANCE = 10
+  const token = (name: string) => COLOR_TOKENS.find((t) => t.name === name)!
+  it.each(['light', 'dark'] as const)('%s', (mode) => {
+    const surface = token('--surface')[mode].replace(/^#fff$/, '#ffffff')
+    const others = ['--danger', '--warn'].map((n) => ({ name: n, value: token(n)[mode] }))
+    const chart = CHART_TOKENS.map((t) => ({ name: t.name, value: t[mode] }))
+    const close: string[] = []
+    for (const c of chart) {
+      const ratio = contrastRatio(c.value, surface)
+      if (ratio < 3) close.push(`${c.name} 对 --surface 只有 ${ratio.toFixed(2)}:1`)
+    }
+    for (const [i, a] of chart.entries())
+      for (const b of [...chart.slice(i + 1), ...others])
+        for (const v of VISIONS) {
+          const d = colorDistance(a.value, b.value, v)
+          if (d < MIN_DISTANCE) close.push(`${a.name} / ${b.name} 在 ${v} 下色差 ${d.toFixed(1)}`)
+        }
+    expect(close).toEqual([])
   })
 })
 

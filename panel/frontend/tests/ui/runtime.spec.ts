@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { chromium, expect, test, type Page } from '@playwright/test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +15,8 @@ import { openApp, openState, openStates, runtimeVisits, visit } from './pages.ts
 //    以及 auto 外边距算出来的剩余空间（> 32 或非整数的 margin）
 //  - font-size：在这一端的 allowedFontPx 上；font-weight：在 FONT_WEIGHTS 上。只看直接含非空白文字的元素
 //  - control-height：搜索框同一行的下拉与按钮和搜索框同高（分段、页签这类切换控件不算）
+//  - selected-state：筛选胶囊（FilterTabs）选中项对背后底色 ≥ SELECTED_MIN:1，组本身没有外框
+//  - text-contrast：文字（叠上祖先 opacity）对背后底色 ≥ 4.5:1；禁用的控件、aria-hidden 的装饰与品牌标记、透明的不查
 //  不看 svg 里的元素、零尺寸元素与 display: contents。
 //  除了每页，还查 pages.ts 的打开状态（弹窗、菜单、下拉、展开）里打开的那一块，记在 pending.json 的 open:<状态名> 下。
 //  已知还没收完的写在 pending.json（端 → 规则 → 页面或打开状态 → 违例签名），只许变短：多出来的是新违例，判红；
@@ -25,7 +27,7 @@ import { openApp, openState, openStates, runtimeVisits, visit } from './pages.ts
 
 const RULE_DOC = '.agents/rules/design-spec.md'
 const PENDING_FILE = join(dirname(fileURLToPath(import.meta.url)), 'pending.json')
-const RULES = ['spacing', 'font-size', 'font-weight', 'control-height'] as const
+const RULES = ['spacing', 'font-size', 'font-weight', 'control-height', 'selected-state', 'text-contrast'] as const
 type Rule = (typeof RULES)[number]
 /** 端 → 规则 → 页面 → 排好序的签名 */
 type Pending = Record<App, Record<Rule, Record<string, string[]>>>
@@ -35,6 +37,8 @@ const emptyApp = (): Record<Rule, Record<string, string[]>> => ({
   'font-size': {},
   'font-weight': {},
   'control-height': {},
+  'selected-state': {},
+  'text-contrast': {},
 })
 
 function readPending(): Pending {
@@ -48,7 +52,7 @@ function readPending(): Pending {
 /** 在页面里收集一页的违例签名（函数体在浏览器里跑，只能用传进去的参数）；scoped 时只查打开状态标上 data-ui-scope 的那一块 */
 function collect(page: Page, app: App, scoped = false) {
   return page.evaluate(
-    ({ app, scoped, ladder, fontPx, weights }) => {
+    ({ app, scoped, ladder, fontPx, weights, selectedMin }) => {
       const scale = new Set(ladder)
       const sizes = new Set(fontPx)
       const weightSet = new Set(weights)
@@ -81,6 +85,8 @@ function collect(page: Page, app: App, scoped = false) {
         'font-size': new Set<string>(),
         'font-weight': new Set<string>(),
         'control-height': new Set<string>(),
+        'selected-state': new Set<string>(),
+        'text-contrast': new Set<string>(),
       }
       // 后台沿用原 S1 的范围（主区与侧栏）；用户端整个应用根；打开状态只查打开的那一块（弹窗挂在 body 下，不在上面两处）
       const roots = scoped
@@ -132,11 +138,66 @@ function collect(page: Page, app: App, scoped = false) {
           }
         }
       }
+      // 筛选胶囊（ui/FilterTabs，类名 tabs 的 radiogroup）：选中项叠出来的底色对它背后的底 ≥ SELECTED_MIN:1，
+      // 组本身没有外框（比带框的 Segmented 弱一级）。颜色按 rgba / color(srgb …) 逐层往下叠
+      const rgba = (c: string): number[] => {
+        const m = (c.match(/[\d.]+/g) ?? ['0', '0', '0', '0']).map(Number)
+        return c.startsWith('color(') ? [m[0]! * 255, m[1]! * 255, m[2]! * 255, m[3] ?? 1] : [m[0]!, m[1]!, m[2]!, m[3] ?? 1]
+      }
+      const backdrop = (e: Element | null): number[] => {
+        const layers: number[][] = []
+        for (let a = e; a; a = a.parentElement) {
+          const c = rgba(getComputedStyle(a).backgroundColor)
+          if (c[3]! > 0) layers.push(c)
+          if (c[3] === 1) break
+        }
+        return layers.reverse().reduce((under, top) => [0, 1, 2].map((i) => top[i]! * top[3]! + under[i]! * (1 - top[3]!)), [255, 255, 255])
+      }
+      const luminance = (c: number[]) => {
+        const f = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!)
+      }
+      const ratio = (a: number[], b: number[]) => {
+        const [lo, hi] = [luminance(a), luminance(b)].sort((x, y) => x - y)
+        return (hi! + 0.05) / (lo! + 0.05)
+      }
+      for (const root of roots) {
+        for (const group of root?.querySelectorAll('[role="radiogroup"]') ?? []) {
+          if (local(group.className.toString().split(/\s+/)[0] ?? '') !== 'tabs') continue
+          const gs = getComputedStyle(group)
+          if (gs.boxShadow !== 'none' || parseFloat(gs.borderTopWidth) > 0) found['selected-state'].add(`${sig(group)} 有外框`)
+          const on = group.querySelector('[role="radio"][aria-checked="true"]')
+          if (!on) continue
+          const r = ratio(backdrop(on), backdrop(group.parentElement))
+          if (r < selectedMin) found['selected-state'].add(`${sig(on)} 选中对背后=${r.toFixed(2)}`)
+        }
+      }
+      // 文字对比度：直接含文字的元素，文字色叠上自己与祖先的 opacity，对背后的底 ≥ 4.5:1（WCAG AA）。
+      // 不查的（WCAG 1.4.3 本来就不要求）：禁用的控件（disabled、aria-disabled）；aria-hidden 的装饰与品牌标记
+      // （付款方式里支付宝、微信的品牌色字标）；opacity 为 0 的（悬停才出现的柱顶数字，没出现时看不见）
+      for (const root of roots) {
+        for (const e of root ? [root, ...root.querySelectorAll('*')] : []) {
+          if (e.closest('svg, [disabled], [aria-disabled="true"], [aria-hidden="true"]') || !ownText(e)) continue
+          const box = e.getBoundingClientRect()
+          if (box.width === 0 || box.height === 0) continue
+          let opacity = 1
+          for (let a: Element | null = e; a; a = a.parentElement) opacity *= parseFloat(getComputedStyle(a).opacity)
+          if (opacity === 0) continue
+          const fg = rgba(getComputedStyle(e).color)
+          const bg = backdrop(e)
+          const alpha = fg[3]! * opacity
+          const text = [0, 1, 2].map((i) => fg[i]! * alpha + bg[i]! * (1 - alpha))
+          const r = ratio(text, bg)
+          if (r < 4.5) found['text-contrast'].add(`${sig(e)} contrast=${r.toFixed(2)}`)
+        }
+      }
       return {
         spacing: [...found.spacing].sort(),
         'font-size': [...found['font-size']].sort(),
         'font-weight': [...found['font-weight']].sort(),
         'control-height': [...found['control-height']].sort(),
+        'selected-state': [...found['selected-state']].sort(),
+        'text-contrast': [...found['text-contrast']].sort(),
       }
     },
     {
@@ -145,9 +206,13 @@ function collect(page: Page, app: App, scoped = false) {
       ladder: [...SPACE_LADDER],
       fontPx: allowedFontPx(app),
       weights: [...FONT_WEIGHTS],
+      selectedMin: SELECTED_MIN,
     },
   )
 }
+
+/** 筛选胶囊选中项对背后底色的最低对比度（design-spec 第 6 节） */
+const SELECTED_MIN = 1.25
 
 const updating = process.env.UI_UPDATE_PENDING === '1'
 
@@ -217,3 +282,62 @@ for (const app of APPS) {
     expect(lines, lines.join('\n')).toEqual([])
   })
 }
+
+// 后台每页标题离面板左边一样远（design-spec 第 10 节「页与页同一左缘」，L3 在假后端上的版本）：
+// 同一宽度下逐页量 h1 文字左缘到 <main> 左边的距离，全站只能有一个值。自己起一个显示滚动条的浏览器（无头默认藏滚动条）
+test('admin：每页标题离面板左边一样远（1280 / 1440 / 1920 / 2560）', async () => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+  const visits = runtimeVisits('admin')
+  const page = await openApp(browser, 'admin', visits[0]!)
+  const bad: string[] = []
+  for (const width of [1280, 1440, 1920, 2560]) {
+    const xs = new Map<string, number>()
+    for (const v of visits) {
+      await visit(page, { path: v.path, width })
+      xs.set(
+        v.path,
+        await page.evaluate(() => {
+          const main = document.querySelector('main')!
+          const range = document.createRange()
+          range.selectNodeContents(main.querySelector('h1')!)
+          return Math.round((range.getBoundingClientRect().left - main.getBoundingClientRect().left) * 10) / 10
+        }),
+      )
+    }
+    if (new Set(xs.values()).size > 1) bad.push(`${width} 宽：${[...xs].map(([p, x]) => `${p}=${x}`).join(' ')}`)
+  }
+  await browser.close()
+  expect(bad, bad.join('\n')).toEqual([])
+})
+
+// 长按确认（design-spec 第 7 节）：单击没按满时，按钮上看得见「按住 N 秒确认」，不是只告诉读屏。两端各取一个危险弹窗
+for (const [app, state] of [
+  ['customer', 'reseller-destroy'],
+  ['admin', 'users-disable'],
+] as const) {
+  test(`${app}：长按确认按钮单击后看得见要按住`, async ({ browser }) => {
+    const s = openStates(app).find((x) => x.name === state)!
+    const width = Math.max(...s.widths)
+    const page = await openApp(browser, app, { path: s.path, width })
+    const box = await openState(page, s, width)
+    const hold = box.getByRole('button', { name: /^按住/ }).first()
+    await hold.click()
+    await expect(hold).toContainText(/按住 [\d.]+ 秒确认/)
+    await expect(hold).toBeVisible()
+  })
+}
+
+// 表格外的列表行长标题折行、不截断（design-spec 第 10 节）：手机没有悬停，截掉的看不到。
+// 佣金页待复核是「邮箱 ← 邮箱」加固定在右端的标签，12-06 复测 375 宽 4 行被截
+test('admin：列表行不截断（佣金页待复核，375 / 1280）', async ({ browser }) => {
+  const page = await openApp(browser, 'admin', { path: '/payment/commission', width: 375 })
+  for (const width of [375, 1280]) {
+    await visit(page, { path: '/payment/commission', width })
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll('main *')]
+        .filter((e) => !e.closest('table') && getComputedStyle(e).textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth + 1)
+        .map((e) => (e.textContent ?? '').trim().slice(0, 40)),
+    )
+    expect(cut, `${width} 宽被截断的列表行文字`).toEqual([])
+  }
+})
