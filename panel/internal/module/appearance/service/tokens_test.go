@@ -16,9 +16,19 @@ import (
 type designToken struct{ name, light, dark string }
 
 // frontendColorTokens 从前端 design-tokens.ts 的 COLOR_TOKENS 里逐行取出 48 个令牌。
+// 只扫 COLOR_TOKENS 这一个数组：同文件的 CHART_TOKENS（图表分类色）同样是 c(…) 行，但不进主题、不在白名单里。
 func frontendColorTokens(t *testing.T) []designToken {
 	t.Helper()
 	src := readFile(t, filepath.Join("..", "..", "..", "..", "frontend", "src", "styles", "design-tokens.ts"))
+	start := strings.Index(src, "export const COLOR_TOKENS")
+	if start < 0 {
+		t.Fatal("design-tokens.ts 里找不到 COLOR_TOKENS")
+	}
+	end := strings.Index(src[start:], "\n]")
+	if end < 0 {
+		t.Fatal("找不到 COLOR_TOKENS 数组的结尾")
+	}
+	src = src[start : start+end]
 	re := regexp.MustCompile(`(?m)^\s*c\('\w+', '(--[a-z0-9-]+)', '([^']*)', '([^']*)', '[^']*'\),`)
 	var out []designToken
 	for _, m := range re.FindAllStringSubmatch(src, -1) {
