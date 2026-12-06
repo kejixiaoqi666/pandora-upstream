@@ -43,11 +43,11 @@ globs:
   - `plans/api.ts` 的 `planOptionsKey` 给用户、内容两个模块各自查套餐目录，挂在 `PK` 下，套餐页写后一并失效
   - `users/api.ts` 的 `useUserGroups` 被套餐页（可见用户组）借用
 - 10-16 起按设计稿显示效果还原：设计稿没显示的功能前后端一起删，安全项保留（见 redesign-2026-10-16.md）。
-- 外框（样稿 admin-v4，详见 frontend-shells.md）：外框画页头——20px 标题（模块名）+ 可选计数 + 「?」帮助 + 操作插槽，下面是页签栏。「?」在标题行右侧（手机隐藏），读 `admin/page-help.ts` 的 `PAGE_HELP`，键是 `模块:页签`（没有页签的模块用模块名）。新页面或改页签时在那里补一条（`{label, sections:[{title, ordered?, items}]}`，items 是字符串或 `{term, text}`），`admin.test.ts` 核对每个键都落在真实页面上。
+- 外框（样稿 admin-v4，详见 frontend-shells.md）：外框画页头——20px 标题（模块名）+ 可选计数 + 操作插槽，下面是页签栏。页面级「?」帮助已删（12-06），说明放在控件旁或确认框里。
   - 页头按钮用 kit 的 `PageActions`（经 createPortal 放进外框插槽，手机上外框自动换到顶栏右侧；按钮可随页签变：按 `tab` 决定渲染哪些），标题后的数字用 `PageCount value={n}`。页面不要自己再画模块标题。
   - 详情页（打开某一条）用 kit 的 `DetailPage`，并在 `admin/modules.ts` 的 `DETAIL_ROUTES` 登记（`isDetailRoute(module, tab, rest)`：登记的「模块:页签」且 rest 非空才算详情；现有 `users:list`、`billing:orders`、`nodes:nodes`、`servers`、`plans`）。详情模式下外框不画页头和页签栏，返回链接、标题、操作、详情页签都由 `DetailPage` 画。没登记的路径 rest 非空也照常画页头（如路由页把 rest 当范围用）。
   - 全幅模式：`MODULES` 上的 `fullBleed: true`（只有工单）——外框不画页头和页签栏、内容区无边距不限宽，页面拿到一块 `height: 100vh`（窄屏减去 52 顶栏）的纵向 flex 容器，自己画栏头铺满。
-  - 自画页头：`ownHead: true`（只有仪表盘）——外框不画标题行，页面自己画问候语与「?」（可直接用 `admin/PageHelp.tsx` 的 `PageHelpTip` + `pageHelp('dash', null)`）。
+  - 自画页头：`ownHead: true`（只有仪表盘）——外框不画标题行，页面自己画问候语。
 - `admin/modules.ts` 的 `PENDING_TABS` 是「还没按新设计做出来」的页签，外壳给它们显示空状态；页面接好后从集合里删掉那一项。套餐模块没有页签，详情路径是 `/plans/<id>`（详情整页的页签接在后面：`/plans/<id>/<prices|pools|versions>`）。
 - 颜色：与用户端同一套令牌（D1 起后台不再另有覆盖）。品牌色 `--accent`（= `--brand`）只用在主按钮、选中态、链接与焦点，其余保持中性色；「进行中」用 `--info`；成功 / 警告 / 危险用 `--ok` / `--warn` / `--danger` 及其 `-soft` / `-line`。页面里要强调色写 `--accent`，不直接写 `--brand*`。层次：页面 `--bg`、卡片 `--surface`、悬停 `--surface-2`、选中 `--surface-3`；线 `--border` / `--border-strong` / `--border-hover`；圆角只用 `--radius-control` / `--radius-card` / `--dialog-radius`（刻度见 `frontend-ui-styles.md`）。
 - kit 组件（后台专用，`admin/kit/index.ts`，页面 `import { … } from '../../kit'`；样稿类名写在各组件注释里；index 只导出页面用到的，props 类型要用时再加，否则 knip 报未用导出）：

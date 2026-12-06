@@ -17,7 +17,7 @@ globs:
 - 审计搜索框占位 `AUDIT_SEARCH_PLACEHOLDER`（邮箱、动作代号或对象 ID）与 Go 搜索口径一致：邮箱命中操作人或「对象是这个用户」，名称搜不到，空结果的说明里写明。操作者类型只有库里的四种（`ACTOR_KINDS`：user / admin / system / anonymous），订阅拉取结果只有迁移 00017 的五种（`FETCH_RESULT`）。
 - 访问日志行本身不可点，不加悬停底色（只有账号链接可点）。术语就地解释：表头与风险标签用 `TERM_HINT` 作 `title`，表头文字套 `.term`（点线下划线）；页面说明里同名 `{ term, text }` 条目口径一致。
 - 风控是三段筛选（待处理 / 已标记正常 / 全部，带计数）：待处理取默认列表，另两段取 `include_reviewed=1` 的列表再按有效的「标记正常」过滤（`clusterViews`），两个查询同时发；「标记正常」先确认再提交；成员不显示「最近出现」（后端没有）；成员行末尾「登录记录」链到访问日志的登录分段。三段筛选右侧有「按账号看：溯源总览 › 账号综合排行 →」（`#/security/trace?view=accounts`；风控只按 IP 聚，按账号不另做，10-21）。风控列表下方挂用户块的 `DevicePolicy`，「注册防护」页签挂 `SignupSecurity`（组件归 users/，这里只接线）。
-- 降级开关页没有顶部说明与只读横幅（说明在 `PAGE_HELP`）。没有关不掉的开关：00002 种的三个核心项（auth.login / subscription.renewal / client.config_sync）没有代码读取，迁移 00064 删去并取消 essential（10-21），`GET v1/switches` 每项只有 code、enabled、reason，按 code 升序。
+- 降级开关页没有顶部说明与只读横幅。没有关不掉的开关：00002 种的三个核心项（auth.login / subscription.renewal / client.config_sync）没有代码读取，迁移 00064 删去并取消 essential（10-21），`GET v1/switches` 每项只有 code、enabled、reason，按 code 升序。
 - av4（样稿 admin-v4）：
   - 访问日志是亮底白框（不再是深色终端）：头部两行——第一行 `StatusDot`（监控中 / 已暂停 / 查看更早的记录）+ 说明 + 第一页的「暂停 / 继续」，第二行 `FilterTabs` 分段；事件行是 5 列 grid（时间、分类标签、结果、IP · 归属地（最宽 240）、账号 · 动作；时间列 104 放得下跨天的「MM-DD HH:mm:ss」），手机（≤639）分两行：时间、分类、结果、IP 一行，账号 · 动作占满第二行；页脚常显，「回到最新」第一页置灰。结果色档在 `logic.ts` 的 `accessTone`：成功绿、订阅拉取 `rate_limited` 黄、其余非成功红、无结果灰。
   - 风控每个聚类一张卡：一行头部（IP、归属地、风险标签、账号数、「标记正常」「禁用账号…」）+ 成员行（四格：邮箱链接、状态、套餐、「登录记录」；手机分两行：邮箱 + 状态 / 套餐 + 登录记录），复核结论（如「已标记为正常，MM-DD 前不再提示」）在卡片最下一行；有效标记正常的卡整张淡显。
@@ -32,6 +32,6 @@ globs:
   - 账号排行手机上只留「账号」「与他人共用 IP」两列，关联 IP 与登录次数挪到账号下一行（`m-only`；四列时账号列只剩一个字宽）。
   - 排序都是降序、由后端排（`SUB_SORTS` / `ACC_SORTS`，列 key 与 sort 值一致）；订阅排行的「地区数」只在本页内排（`sortByRegions`）。
   - schema 与 `identity/handler/trace.go` 的 DTO 逐键一致、全部必有；假后端在 `dev/mock/admin/security-trace.ts`，由审计行与拉取日志现算（与访问日志、审计页对得上，口径与不同处见 frontend-mock），校验文案与 Go 相同。
-- 「日志」页签的「高级」里有「规则审计」（`AuditRulesView.tsx`，数据层 `audit-rules.ts`，`GET v1/guard/audit-rules?days=`，今天 / 近 7 / 30 / 90 天）：每个审计名的命中次数、涉及订阅数、命中最多的订阅（后端给命中最多的 10 份订阅，逐份列出称呼（没有就写「订阅 …」加订阅号末 8 位）与主人邮箱，不按账号合并：只有前 10 份时合并出来的不是账号排行，订阅多、每份都没进前 10 的账号会整个漏掉，审查 12-01 实跑过反例；单行放不下截断、悬停看全文，邮箱链到用户详情，查不到写「已删除的账号」）。只有次数，不记访问内容，所以不写查看审计。说明在 `PAGE_HELP['security:logs/audit-rules']`。
+- 「日志」页签的「高级」里有「规则审计」（`AuditRulesView.tsx`，数据层 `audit-rules.ts`，`GET v1/guard/audit-rules?days=`，今天 / 近 7 / 30 / 90 天）：每个审计名的命中次数、涉及订阅数、命中最多的订阅（后端给命中最多的 10 份订阅，逐份列出称呼（没有就写「订阅 …」加订阅号末 8 位）与主人邮箱，不按账号合并：只有前 10 份时合并出来的不是账号排行，订阅多、每份都没进前 10 的账号会整个漏掉，审查 12-01 实跑过反例；单行放不下截断、悬停看全文，邮箱链到用户详情，查不到写「已删除的账号」）。只有次数，不记访问内容，所以不写查看审计。
 - 三个安全降级开关（`security.access_evidence`、`security.device_probe`、`security.ip_intel_fetch`，00209）的说明在 `SWITCH_META`：访问留证写清记录了什么、切换后节点自动重连一次；设备特征写明用户登录用户端后静默上报一次（用户端 `customer/device-probe.ts`，外框挂上时报）、暂停时服务端照常回 204 但不保存。
 - `node.geosite_fetch`（00206，种为开）是分流「域名分类」要的 v2fly 域名表下载，说明写清只在有规则用到时才下载、没数据时只有用到它的节点暂缓下发（同一台服务器上别的节点照常）。

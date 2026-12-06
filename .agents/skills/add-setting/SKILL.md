@@ -1,6 +1,6 @@
 ---
 name: add-setting
-description: pandora 后台加一个设置项（站点设置、开关、限制或上限、文案、密钥类配置如 SMTP 口令 / 机器人令牌 / 验证码 secret）的完整做法：先分清是设置组的键、降级开关还是部署配置，再按检查表改 settings 的 service（键名、缺省、校验、事务里写与审计、Sealer 封存）、handler 的 DTO 与路由（RequireAuth）、消费方的注入与快照失效（提交后清进程内快照）、后台页面与 page-help、假后端与各层测试，最后自证。用户或任务说「加一个后台设置」「后台能改 X」「新开关」「站点配置加一项」「把这个常量做成可配置」「加个上限 / 限制」「后台填一个密钥」时使用，即使没提 settings 二字也用；新增或改动设置组的读写、生效机制时同样适用。
+description: pandora 后台加一个设置项（站点设置、开关、限制或上限、文案、密钥类配置如 SMTP 口令 / 机器人令牌 / 验证码 secret）的完整做法：先分清是设置组的键、降级开关还是部署配置，再按检查表改 settings 的 service（键名、缺省、校验、事务里写与审计、Sealer 封存）、handler 的 DTO 与路由（RequireAuth）、消费方的注入与快照失效（提交后清进程内快照）、后台页面与就地说明、假后端与各层测试，最后自证。用户或任务说「加一个后台设置」「后台能改 X」「新开关」「站点配置加一项」「把这个常量做成可配置」「加个上限 / 限制」「后台填一个密钥」时使用，即使没提 settings 二字也用；新增或改动设置组的读写、生效机制时同样适用。
 ---
 
 # 后台加一个设置项
@@ -76,7 +76,7 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
 18. **schema**：`panel/frontend/src/admin/screens/<模块>/schemas.ts` 加 zod schema，形状照 DTO 的 json tag；密钥类只有 `has_xxx`。注释写上接口路径（`// 首页设置（GET/POST v1/settings/home）`）。
 19. **表单逻辑**放纯函数文件（`content/homeForm.ts`、`billing/model.ts` 先例）并写 vitest：上限常量注明「与后端 `<文件>` 一致」；前端校验文案、`fields` 键与后端同字同键；部分更新的组只提交改了的键，没改不发请求；数字输入存原文，清空不悄悄变成 0。
 20. **页面**：放在这项设置所属业务的页面里（购买限制在订单页头的弹窗、首页卡在「主题与插槽」），不新开「设置」大页。`useMutation` 成功后 toast + `invalidateQueries`，失败交 `useFailure` 把 `fields` 落到字段上。密钥输入框留空 = 不改，另给一个明确的「清除」动作发 `""`，已设置时显示「已设置」不显示值。
-21. **page-help**：`src/admin/page-help.ts` 对应 `模块:页签` 加一条 `{ term, text }`，写清这项管什么、缺省是什么、**多久生效**（「保存后立即生效」只在确实提交后同步失效时写；只靠 TTL 的写「约 30 秒内生效」）。`admin.test.ts` 核对键落在真实页面上。
+21. **就地说明**：设置项下面写清这项管什么、缺省是什么、**多久生效**（「保存后立即生效」只在确实提交后同步失效时写；只靠 TTL 的写「约 30 秒内生效」）。（页面级「?」帮助已删（12-06），说明放在控件旁或确认框里。）
 22. **假后端**：`panel/frontend/dev/mock/admin/<模块>.ts` 加同形状的 GET / POST，校验文案与 `fields` 键照 Go，Go 路由挂了幂等的用 `ctx.idempotent(scope, run)`；用户端能看到的值，用户端假后端（`dev/mock/customer/`）同步。`tests/mock-admin-<模块>.test.ts` 加「与后端同规则」的用例（`mock-admin-content.test.ts` 的首页一段先例）。
 23. **冒烟读表**：新 GET 加进 `tests/smoke/admin.smoke.ts`（schema 从页面模块导入，见 `frontend-smoke.md`）；写接口要在真栈上验的加进 `writes.smoke.ts`。
 

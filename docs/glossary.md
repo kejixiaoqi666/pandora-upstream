@@ -49,7 +49,6 @@
 | 样稿 | `panel/frontend/dev/prototype/`（后台 `admin-v4.html`、用户端 `customer-v5.html`） | 页面外观的依据，只在开发期存在，不进产物 |
 | 假后端 | `panel/frontend/dev/mock/`，`vite serve` 时挂上 | 照 Go 的 handler 写的内存版接口，不要数据库；不是测试替身，页面在它上面走通即按契约走通 |
 | 套件（kit） | `admin/kit/`、`customer/kit/` | 只给一个入口用的组件；两个入口共用的在 `ui/`。D3 把重复的并进 `ui/` |
-| 页面帮助（「?」） | `admin/page-help.ts` 的 `PAGE_HELP` | 后台页头右侧的说明，键是「模块:页签」。不是字段旁的就地提示 |
 | 操作三档 | — | 普通（直接执行）、可撤销（执行后给「撤销」）、不可撤销（长按确认） |
 | 长按确认、危险确认弹窗 | 待落地（D2）：`HoldButton`、`DangerConfirm` | 只给不可撤销的操作用，按住 1.2 秒。现有的 `ConfirmModal` 是点一下的普通确认，以后按三档逐个换掉 |
 | 预检 | 待落地（C2）：各对象的删除预检接口 | 删除前列出这次删除的影响和风险，弹窗只显示真有的风险 |

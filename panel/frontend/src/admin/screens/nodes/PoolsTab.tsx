@@ -16,7 +16,7 @@ import { okResponse, poolCreated, POOL_STATUSES, type Pool, type PoolStatus } fr
 
 /**
  * 权限组列表（12-06 减法：卡片改成与套餐同一种装盒表格）：名称旁只标例外（poolFlags），
- * 节点只写个数、点开再看是哪几个；删除收进「⋯」，不能删时菜单项上直接写原因。页面级说明在「?」帮助。
+ * 节点只写个数、点开再看是哪几个；删除收进「⋯」，不能删时菜单项上直接写原因。不放页面级说明。
  */
 export function PoolsTab() {
   const api = useApi()

@@ -5,7 +5,7 @@ import { itemPath, itemTone, progressText, setupGroups, STATE_LABEL } from './mo
 import { useSetupChecklist } from './queries'
 import css from './setup.module.css'
 
-// 上线清单：哪些配置还没做，点一下去对应页。无页签，不读 tab 与 rest，所以不声明参数；页头（标题与「?」）由外框画。
+// 上线清单：哪些配置还没做，点一下去对应页。无页签，不读 tab 与 rest，所以不声明参数；页头（标题）由外框画。
 export default function Setup() {
   const checklist = useSetupChecklist()
 
