@@ -25,6 +25,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -99,6 +100,9 @@ type DefenseConfig struct {
 	// （accept_proxyproto.go）。头缺失时按入口自己的地址照常服务（入口逐条规则开启 PROXY 时的过渡期），头非法关连接。
 	// 这些网段同时视为 Infrastructure。
 	ProxyProtocolFrom []netip.Prefix
+
+	// ProxyProtocolHosts 是 proxy_protocol.from 里写的主机名（DDNS 前置），定时解析后并入可信前置（defense_pphosts.go）。
+	ProxyProtocolHosts []string
 
 	// KernelFW 打开后，节点把 L4/L5 的丢弃规则与端口扫描参数写给 root 助手（defense_fw_run.go），由内核 nft 表执行。
 	// 只看本机文件（面板不能打开它）：它要求装过助手的 path 单元，缺省关。
@@ -181,6 +185,30 @@ func parsePrefixList(field string, raw []string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
+// parseTrustList 与 parsePrefixList 相同，另外接受主机名（不含通配符），主机名单独返回、由 defense_pphosts.go 定时解析。
+func parseTrustList(field string, raw []string) ([]netip.Prefix, []string, error) {
+	var addrs, hosts []string
+	for _, s := range raw {
+		if _, err := netip.ParsePrefix(s); err == nil {
+			addrs = append(addrs, s)
+		} else if _, err := netip.ParseAddr(s); err == nil {
+			addrs = append(addrs, s)
+		} else if validTrustHostname(s) {
+			hosts = append(hosts, strings.ToLower(strings.TrimSuffix(s, ".")))
+		} else {
+			return nil, nil, fmt.Errorf("defense config: %s %q 不是合法的地址、网段或主机名（不支持通配符）", field, s)
+		}
+	}
+	if len(raw) > maxNeverBlock {
+		return nil, nil, fmt.Errorf("defense config: %s 最多 %d 条", field, maxNeverBlock)
+	}
+	prefixes, err := parsePrefixList(field, addrs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return prefixes, hosts, nil
+}
+
 // prefixOf 返回 addr 落在的第一个网段。
 func prefixOf(addr netip.Addr, prefixes []netip.Prefix) (netip.Prefix, bool) {
 	a := addr.Unmap()
@@ -197,7 +225,7 @@ func (c *DefenseConfig) infrastructurePrefix(addr netip.Addr) (netip.Prefix, boo
 	if p, ok := prefixOf(addr, c.Infrastructure); ok {
 		return p, true
 	}
-	return prefixOf(addr, c.ProxyProtocolFrom)
+	return prefixOf(addr, proxyProtocolPrefixes(c))
 }
 
 // ParseDefenseConfig 解析并严格校验配置文件内容：未知字段、未知级别、越界数值一律拒绝。
@@ -261,7 +289,7 @@ func ParseDefenseConfig(data []byte) (DefenseConfig, error) {
 	if c.Infrastructure, err = parsePrefixList("infrastructure", f.Infrastructure); err != nil {
 		return DefenseConfig{}, err
 	}
-	if c.ProxyProtocolFrom, err = parsePrefixList("proxy_protocol.from", f.ProxyProtocol.From); err != nil {
+	if c.ProxyProtocolFrom, c.ProxyProtocolHosts, err = parseTrustList("proxy_protocol.from", f.ProxyProtocol.From); err != nil {
 		return DefenseConfig{}, err
 	}
 	c.KernelFW = f.KernelFW.Enabled
@@ -297,6 +325,7 @@ func WatchDefenseConfig(ctx context.Context, path string, interval time.Duration
 	var lastMod time.Time
 	var lastSize int64 = -1
 	lastErr := ""
+	var resolveHosts func([]string)
 	load := func() {
 		st, err := os.Stat(path)
 		if err != nil {
@@ -323,6 +352,7 @@ func WatchDefenseConfig(ctx context.Context, path string, interval time.Duration
 			if c, err = ParseDefenseConfig(data); err == nil {
 				lastMod, lastSize, lastErr = st.ModTime(), st.Size(), ""
 				SetDefenseConfig(c)
+				resolveHosts(c.ProxyProtocolHosts)
 				cur := CurrentDefenseConfig()
 				log.Info("防御配置已加载", "总开关", cur.Master.String(), "L2", cur.effective(LevelL2).String(), "L3", cur.effective(LevelL3).String())
 				return
@@ -334,15 +364,31 @@ func WatchDefenseConfig(ctx context.Context, path string, interval time.Duration
 			log.Warn("防御配置无效，保留上一份有效配置", "path", path, "err", err)
 		}
 	}
+	lastHostFail := ""
+	resolveHosts = func(hosts []string) {
+		failed := resolveProxyProtocolHosts(ctx, hosts)
+		if msg := strings.Join(failed, ","); msg != lastHostFail {
+			lastHostFail = msg
+			if msg != "" {
+				log.Warn("可信前置主机名解析失败，沿用上次结果", "hosts", msg)
+			}
+		}
+	}
 	load()
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	h := time.NewTicker(hostResolveInterval)
+	defer h.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 			load()
+		case <-h.C:
+			if hosts := CurrentDefenseConfig().ProxyProtocolHosts; len(hosts) > 0 || len(resolvedProxyProtocolHosts()) > 0 {
+				resolveHosts(hosts)
+			}
 		}
 	}
 }
