@@ -43,6 +43,16 @@
   left: 0;
 }
 
+/* 上下都放不下：限高（Menu 量出来写在 style 上），菜单内滚动；条目不被 flex 压扁 */
+.capped {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.capped > * {
+  flex-shrink: 0;
+}
+
 .header {
   display: flex;
   flex-direction: column;

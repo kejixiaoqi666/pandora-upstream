@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cx } from './cx'
 import css from './Menu.module.css'
+import { menuPlacement, visibleArea, type MenuPlacement } from './menuPlacement'
 
 export type MenuEntry =
   | {
@@ -52,7 +53,7 @@ export interface MenuProps {
   className?: string
   /** 菜单面板的 className，用于改宽度（后台账户菜单与侧栏同宽） */
   menuClassName?: string
-  /** bottom（默认）在触发按钮下方，top 向上弹出 */
+  /** 优先弹出的方向：bottom（默认）在触发按钮下方，top 向上；这一边放不下而另一边放得下时自动翻过去，两边都放不下时在空间大的一边限高、菜单内滚动 */
   placement?: 'bottom' | 'top'
   /** 受控打开状态；不传则自管 */
   open?: boolean
@@ -87,6 +88,20 @@ export function Menu({
   const button = useRef<HTMLButtonElement>(null)
   const items = useRef<(HTMLButtonElement | null)[]>([])
   const pendingFocus = useRef<'first' | 'last' | null>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const [place, setPlace] = useState<MenuPlacement>({ side: placement })
+
+  // 打开时与条目变了（如切到二级菜单）时量一次：先撤掉限高取自然高度，再决定朝哪边、要不要限高；在绘制前完成，不闪
+  useLayoutEffect(() => {
+    const el = menu.current
+    const trigger = button.current
+    if (!open || !el || !trigger) return
+    el.style.maxHeight = ''
+    const next = menuPlacement(trigger.getBoundingClientRect(), visibleArea(root.current ?? trigger), el.offsetHeight, placement)
+    // 限高直接写 DOM：上面为了量自然高度清掉了它，state 没变时 React 不会再写回去
+    el.style.maxHeight = next.maxHeight == null ? '' : `${next.maxHeight}px`
+    setPlace((prev) => (prev.side === next.side && prev.maxHeight === next.maxHeight ? prev : next))
+  }, [open, entries, header, placement])
 
   const focusables = () => items.current.filter((el): el is HTMLButtonElement => el != null && !el.disabled)
 
@@ -163,7 +178,14 @@ export function Menu({
         {trigger}
       </button>
       {open && (
-        <div id={menuId} role="menu" aria-label={label} className={cx(css.menu, align === 'end' ? css.end : css.start, placement === 'top' && css.top, menuClassName)} onKeyDown={onMenuKeyDown}>
+        <div
+          id={menuId}
+          ref={menu}
+          role="menu"
+          aria-label={label}
+          className={cx(css.menu, align === 'end' ? css.end : css.start, place.side === 'top' && css.top, place.maxHeight != null && css.capped, menuClassName)}
+          onKeyDown={onMenuKeyDown}
+        >
           {header != null && (
             <>
               <div className={css.header}>{header}</div>
