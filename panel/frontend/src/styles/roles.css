@@ -120,6 +120,7 @@
   --strong-weight: var(--fw-semibold);
   --segment-h-sm: 30px;
   --segment-option-pad-sm: 14px;
+  --segment-ring-sm: none;
   --switch-w: 32px;
   --tag-h: auto;
   --tag-pad: 2px 8px;
@@ -186,7 +187,8 @@
   --tab-on-weight: var(--fw-semibold);
   --strong-weight: var(--fw-semibold);
   --segment-h-sm: 28px;
-  --segment-option-pad-sm: 8px;
+  --segment-option-pad-sm: 10px; /* 后台小号分段与常规同一外观，只是更矮（12-06 同类组件一种样式） */
+  --segment-ring-sm: var(--segment-ring);
   --switch-w: 30px;
   --tag-h: 22px;
   --tag-pad: 0 8px;

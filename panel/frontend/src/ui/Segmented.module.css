@@ -79,7 +79,7 @@
 /* 小号分段（样稿 .me-theme）：换底色、去掉外框描边 */
 .sm {
   background: var(--segment-bg-sm);
-  box-shadow: none;
+  box-shadow: var(--segment-ring-sm);
 }
 
 .sm .option {
