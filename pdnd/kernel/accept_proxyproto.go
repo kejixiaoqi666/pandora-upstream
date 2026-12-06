@@ -43,7 +43,8 @@ var (
 
 // proxyProtocolTrusted 判断一条刚 accept 的连接是否来自可信前置。
 func proxyProtocolTrusted(conn net.Conn, cfg *DefenseConfig) bool {
-	if len(cfg.ProxyProtocolFrom) == 0 {
+	from := proxyProtocolPrefixes(cfg)
+	if len(from) == 0 {
 		return false
 	}
 	ta, ok := conn.RemoteAddr().(*net.TCPAddr)
@@ -54,7 +55,7 @@ func proxyProtocolTrusted(conn net.Conn, cfg *DefenseConfig) bool {
 	if !ok {
 		return false
 	}
-	_, ok = prefixOf(a.Unmap().WithZone(""), cfg.ProxyProtocolFrom)
+	_, ok = prefixOf(a.Unmap().WithZone(""), from)
 	return ok
 }
 
