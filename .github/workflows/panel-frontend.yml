@@ -108,14 +108,14 @@ jobs:
       run:
         shell: bash
         working-directory: panel/frontend
-    env:
-      UI_OUT: ${{ runner.temp }}/ui
-      UI_WORK: ${{ runner.temp }}/ui-work
     steps:
       # 要 base 提交与中间提交的说明（UI-Changed 尾注），取全历史
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # runner 上下文在 job 级 env 里不可用（写在那里整个 workflow 起不来），由这一步写进后续步骤的环境
+      - name: Report and worktree paths
+        run: printf 'UI_OUT=%s/ui\nUI_WORK=%s/ui-work\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v7
         with:
           node-version: 26
