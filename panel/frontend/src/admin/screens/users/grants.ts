@@ -64,7 +64,7 @@ export function grantState(g: Pick<Grant, 'status' | 'effective' | 'expires_at'>
   if (g.status === 'revoked') return { label: '已收回', tone: 'neutral' }
   if (g.status === 'expired' || !g.effective) return { label: '已到期', tone: 'neutral' }
   if (g.expires_at && new Date(g.expires_at).getTime() - now.getTime() < 3 * 86_400_000) return { label: '即将到期', tone: 'warn' }
-  return { label: '有效', tone: 'ok' }
+  return { label: '有效', tone: 'neutral' }
 }
 
 /** 授权的流量两行（表里节点格窄，分开写，清零只写到日，完整时间在悬停提示里）：「12.0 GB / 100 GB」（表头已写「流量」）与「2027-03-03 清零」，

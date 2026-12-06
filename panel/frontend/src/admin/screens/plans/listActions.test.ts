@@ -88,7 +88,7 @@ describe('rowFlags', () => {
     expect(flags.map((f) => [f.label, f.tone])).toEqual([
       ['没有节点', 'warn'],
       ['隐藏', 'neutral'],
-      ['推荐', 'info'],
+      ['推荐', 'neutral'],
     ])
     // 每个标签都有悬停说明，警示类写明去哪改
     expect(flags[0]!.hint).toContain('权限组')

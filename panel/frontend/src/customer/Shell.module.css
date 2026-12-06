@@ -7,16 +7,16 @@
   position: fixed;
   inset: 0 auto 0 0;
   width: 232px;
-  padding: 26px 16px 18px;
+  padding: var(--space-24) var(--space-16) var(--space-16);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   z-index: 10;
 }
 
 .logo {
   display: block;
-  padding: 0 12px 26px;
+  padding: 0 var(--space-12) var(--space-24);
   color: var(--text);
   text-decoration: none;
 }
@@ -30,7 +30,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-16);
 }
 
 /* 侧栏选中块：一块白底，换页时从上一项滑到当前项（只平移，不回弹，约 320ms）。transform 由 Shell 量位置写上。 */
@@ -56,7 +56,7 @@
 .navGroup {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .navA {
@@ -64,9 +64,9 @@
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   height: 40px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border-radius: 11px;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
@@ -104,7 +104,7 @@
   margin-left: auto;
   min-width: 20px;
   height: 20px;
-  padding: 0 6px;
+  padding: 0 var(--space-8);
   border-radius: 99px;
   background: var(--brand);
   color: var(--on-brand);
@@ -129,8 +129,8 @@
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px;
+  gap: var(--space-8);
+  padding: var(--space-12);
   border-radius: 14px;
   background: color-mix(in srgb, var(--surface) 70%, transparent);
   box-shadow: 0 0 0 1px var(--border);
@@ -184,7 +184,7 @@
   right: 0;
   bottom: calc(100% + 8px);
   z-index: 15;
-  padding: 6px;
+  padding: var(--space-8);
   border-radius: 16px;
   background: var(--surface);
   box-shadow:
@@ -194,22 +194,22 @@
 }
 
 .amHead {
-  padding: 10px 10px 12px;
-  margin-bottom: 4px;
+  padding: var(--space-8) var(--space-8) var(--space-12);
+  margin-bottom: var(--space-4);
   box-shadow: 0 1px 0 var(--border);
 }
 
 .amHead b {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
 }
 
 .amHead small {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-2);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   overflow: hidden;
@@ -219,10 +219,10 @@
 .amItem {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-8);
   width: 100%;
   height: 38px;
-  padding: 0 10px;
+  padding: 0 var(--space-8);
   border: 0;
   border-radius: 10px;
   background: none;
@@ -252,13 +252,13 @@ button.amItem:hover,
 
 .amTheme {
   cursor: default;
-  padding-right: 4px;
+  padding-right: var(--space-4);
 }
 
 .amSeg {
   margin-left: auto;
   display: inline-flex;
-  padding: 3px;
+  padding: var(--space-4);
   border-radius: 11px;
   background: var(--bg);
 }
@@ -266,7 +266,7 @@ button.amItem:hover,
 .amSegOpt {
   border: 0;
   background: none;
-  padding: 4px 9px;
+  padding: var(--space-4) var(--space-8);
   border-radius: 8px;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
@@ -287,7 +287,7 @@ button.amItem:hover,
 
 .amSep {
   height: 1px;
-  margin: 4px 6px;
+  margin: var(--space-4) var(--space-8);
   background: var(--border);
 }
 
@@ -297,8 +297,8 @@ button.amItem:hover,
 }
 
 .main {
-  margin-left: 232px;
-  padding: 40px 48px 96px;
+  margin-left: 232px; /* 几何：侧栏宽度 */
+  padding: var(--space-32);
 }
 
 .col {
@@ -334,8 +334,8 @@ button.amItem:hover,
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 16px;
-  margin: 0 0 22px;
+  gap: var(--space-16);
+  margin: 0 0 var(--space-24);
 }
 
 .title {
@@ -364,8 +364,8 @@ button.amItem:hover,
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-bottom: 10px;
+  gap: var(--space-4);
+  margin-bottom: var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--link);
   font-weight: var(--fw-semibold);
@@ -392,7 +392,8 @@ button.amItem:hover,
 
   .main {
     margin-left: 0;
-    padding: 22px 16px 110px;
+    padding: var(--space-24) var(--space-16);
+    padding-bottom: 110px; /* 几何：给底部标签栏（56 + 安全区）让位 */
   }
 
   .title {
@@ -403,7 +404,7 @@ button.amItem:hover,
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 18px;
+    margin-bottom: var(--space-16);
   }
 
   .mLogo {
@@ -434,7 +435,7 @@ button.amItem:hover,
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 3px;
+    gap: var(--space-4);
     width: 72px;
     font-size: var(--fs-body-sm);
     color: var(--text-2);
@@ -459,7 +460,7 @@ button.amItem:hover,
 
   /* 角落提醒浮在标签栏上方：页面底部多留出它的高度，最后一屏不被挡 */
   .app:has([data-notices]) .main {
-    padding-bottom: 200px;
+    padding-bottom: 200px; /* 几何：给浮在标签栏上方的角落提醒让位 */
   }
 
   .tabOn,

@@ -1,17 +1,17 @@
 .lead {
-  margin: 0 0 14px;
+  margin: 0 0 var(--space-16);
   color: var(--text-2);
   text-wrap: pretty;
 }
 
 .note {
   margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .error {
-  margin: 10px 0 0;
+  margin: var(--space-8) 0 0;
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }

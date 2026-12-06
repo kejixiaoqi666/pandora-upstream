@@ -68,7 +68,7 @@ export function ChainTab() {
                 <div className={x.ch}>
                   <b>{g.name}</b>
                   <span className={css.faint}>{g.members.length} 个落地</span>
-                  <Tag tone="info">{CHAIN_LINK_LABEL[g.link_protocol]}</Tag>
+                  <Tag tone="neutral">{CHAIN_LINK_LABEL[g.link_protocol]}</Tag>
                   {!g.enabled && <Tag tone="warn">已停用</Tag>}
                   <span className={css.spacer} />
                   <Switch aria-label={`启用链式组 ${g.name}`} checked={g.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(g)} />
@@ -371,7 +371,7 @@ function RuleChecks({ groupId, off, disabled, onChange }: { groupId: string; off
   )
 }
 
-const EXIT_TONE: Record<RouteExit['state'], 'ok' | 'danger' | 'neutral'> = { ok: 'ok', down: 'danger', pending: 'neutral', unprobed: 'neutral' }
+const EXIT_TONE: Record<RouteExit['state'], 'danger' | 'neutral'> = { ok: 'neutral', down: 'danger', pending: 'neutral', unprobed: 'neutral' }
 
 /** 解锁出口状态：故障的出口规则暂停、走落地，恢复后自动注回 */
 function RouteExits({ exits }: { exits: RouteExit[] }) {

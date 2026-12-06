@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { formatDateTime, relativeTime } from '../../../core/format'
-import { Input, Skeleton, Tag, useToast } from '../../../ui'
-import { Btn, Meta, Sheet } from '../../kit'
+import { HoldButton, Input, Skeleton, Tag, useToast } from '../../../ui'
+import { Meta, Sheet } from '../../kit'
 import { LoadError } from '../common/Blocks'
 import { copyText } from '../common/clients'
 import { formatDate } from '../common/traffic'
@@ -143,19 +143,19 @@ function Account({ item, account, active }: { item: ResellerItem; account: Resel
     )
   }
 
-  function save(pw: string) {
+  // 改密码会让客户在所有设备上退出登录（踢人下线、影响他人）：长按确认（design-spec 第 9 节）
+  async function save() {
     setError(null)
-    setPw.mutate(
-      { id: item.id, password: pw },
-      {
-        onSuccess: (r) => {
-          setCustom('')
-          setShown(true)
-          void copy(toast, r.password, pw ? '新密码' : '随机新密码')
-        },
-        onError: (e) => setError((e as { fields?: Record<string, string> }).fields?.password ?? (e.message || '没改成，请稍后再试')),
-      },
-    )
+    const pw = custom.trim()
+    try {
+      const r = await setPw.mutateAsync({ id: item.id, password: pw })
+      setCustom('')
+      setShown(true)
+      void copy(toast, r.password, pw ? '新密码' : '随机新密码')
+    } catch (e) {
+      setError((e as { fields?: Record<string, string> }).fields?.password ?? ((e as Error).message || '没改成，请稍后再试'))
+      throw e
+    }
   }
 
   return (
@@ -193,13 +193,10 @@ function Account({ item, account, active }: { item: ResellerItem; account: Resel
       {active && (
         <>
           <div className={css.pwForm}>
-            <Input size="sm" aria-label="新密码" placeholder="新密码（至少 8 位）" value={custom} maxLength={128} onChange={(e) => setCustom(e.target.value)} error={error ?? undefined} />
-            <Btn size="sm" tone="soft" busy={setPw.isPending && custom !== ''} disabled={custom.trim() === ''} onClick={() => save(custom.trim())}>
-              设为新密码
-            </Btn>
-            <Btn size="sm" tone="soft" busy={setPw.isPending && custom === ''} onClick={() => save('')}>
-              随机生成
-            </Btn>
+            <Input size="sm" aria-label="新密码" placeholder="新密码，留空随机生成" value={custom} maxLength={128} onChange={(e) => setCustom(e.target.value)} error={error ?? undefined} />
+            <HoldButton size="sm" variant="danger" confirmAgainLabel="再点一次确认改密码" doneLabel="已改密码" onConfirm={save}>
+              按住改密码
+            </HoldButton>
           </div>
           <Meta size="sm">改密码后它在所有设备上退出登录，链接不受影响</Meta>
         </>
@@ -220,19 +217,26 @@ function Account({ item, account, active }: { item: ResellerItem; account: Resel
         </ul>
       )}
       {active && account.sessions.length > 0 && (
-        <Btn
-          size="sm"
-          tone="soft"
-          busy={kick.isPending}
-          onClick={() =>
-            kick.mutate(item.id, {
-              onSuccess: () => toast('已踢下线'),
-              onError: (e) => toast(e.message || '没踢成，请稍后再试', 'danger'),
-            })
-          }
-        >
-          全部踢下线
-        </Btn>
+        // 把客户踢下线、影响他人：长按确认（design-spec 第 9 节）。已在详情弹层里，不再叠一层确认框，后果写在按钮上方
+        <>
+          <Meta size="sm">客户在所有设备上都要重新登录，链接不受影响</Meta>
+          <HoldButton
+            size="sm"
+            confirmAgainLabel="再点一次确认踢下线"
+            doneLabel="已踢下线"
+            onConfirm={async () => {
+              try {
+                await kick.mutateAsync(item.id)
+                toast('已踢下线')
+              } catch (e) {
+                toast((e instanceof Error && e.message) || '没踢成，请稍后再试', 'danger')
+                throw e
+              }
+            }}
+          >
+            按住全部踢下线
+          </HoldButton>
+        </>
       )}
     </section>
   )

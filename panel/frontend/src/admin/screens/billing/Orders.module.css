@@ -51,7 +51,7 @@
 
 /* 渠道格：渠道名一行、支付方式一行，各自省略号，不折行撑高 */
 .tone_ok {
-  color: var(--ok);
+  color: var(--text);
 }
 
 .tone_warn {
@@ -63,7 +63,7 @@
 }
 
 .tone_info {
-  color: var(--info);
+  color: var(--text);
 }
 
 .tone_neutral {

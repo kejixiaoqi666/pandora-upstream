@@ -34,7 +34,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--info);
+  color: var(--link);
   font: inherit;
   font-weight: var(--fw-regular);
   text-decoration: none;
@@ -50,9 +50,9 @@
   cursor: default;
 }
 
+/* 正常、进行中不上色（design-spec §3），与 neutral 同一外观 */
 .ok {
-  border-color: var(--ok-line);
-  background: var(--ok-soft);
+  background: var(--surface);
 }
 
 .warn {
@@ -66,8 +66,7 @@
 }
 
 .info {
-  border-color: var(--info-line);
-  background: var(--info-soft);
+  background: var(--surface);
 }
 
 .neutral {

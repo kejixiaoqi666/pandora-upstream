@@ -182,7 +182,7 @@ export function serverSync(server: DefenseServer, desired: DefenseSettings, now:
     return {
       kind: 'pending',
       label: '待应用',
-      tone: 'info',
+      tone: 'neutral',
       detail: `面板这台的开关是第 ${want.revision} 版${server.pools > 0 ? `（含 ${server.pools} 个权限组覆盖）` : ''}，节点停在第 ${server.applied_revision} 版；它在线时会很快跟上。`,
     }
   }
@@ -200,7 +200,7 @@ export function serverSync(server: DefenseServer, desired: DefenseSettings, now:
   return {
     kind: 'synced',
     label: '已同步',
-    tone: 'ok',
+    tone: 'neutral',
     detail: `节点已应用第 ${server.applied_revision} 版开关${server.pools > 0 ? `（含 ${server.pools} 个权限组覆盖）` : ''}。`,
   }
 }
@@ -218,7 +218,7 @@ export function kernelFWView(server: Pick<DefenseServer, 'kernel_fw' | 'kernel_f
   const flagged = server.kernel_fw_scan_flags > 0 ? `累计标记了 ${server.kernel_fw_scan_flags} 个端口扫描来源。` : '还没有标记过端口扫描来源。'
   switch (server.kernel_fw) {
     case 'ok':
-      return { label: '运行中', tone: 'ok', detail: `规则已应用到内核，助手在正常出检测快照。${flagged}` }
+      return { label: '运行中', tone: 'neutral', detail: `规则已应用到内核，助手在正常出检测快照。${flagged}` }
     case 'idle':
       return { label: '待命', tone: 'neutral', detail: '节点打开了内核层，但 L4、L5 在这台节点上都是关闭，没有要下发的规则。' }
     case 'off':
@@ -303,8 +303,7 @@ export const scenarioHint = (name: string): string => SCENARIO_HINT[name] ?? '�
 export function severityTone(s: AttentionSeverity): TagTone {
   if (s === 'bad') return 'danger'
   if (s === 'warn') return 'warn'
-  if (s === 'info') return 'info'
-  return 'ok'
+  return 'neutral'
 }
 
 const VERDICT_LABEL: Readonly<Record<string, string>> = {
@@ -390,7 +389,6 @@ export function levelLabel(level: number): string {
 export function levelTone(level: number): TagTone {
   if (level >= 3) return 'danger'
   if (level === 2) return 'warn'
-  if (level === 1) return 'info'
   return 'neutral'
 }
 

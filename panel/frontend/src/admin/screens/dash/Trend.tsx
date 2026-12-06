@@ -1,4 +1,4 @@
-import { useMemo, useState, useId, type KeyboardEvent, type PointerEvent } from 'react'
+import { useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { formatCount, formatMoney } from '../../../core/format'
 import { Card, Segmented, Skeleton } from '../../../ui'
 import { useRevenue, useActivity, type RevenueDays } from './api'
@@ -44,7 +44,6 @@ function DaysSegmented({ days, onDays }: { days: RevenueDays; onDays: (d: Revenu
 function RevenuePanel({ days, onDays }: { days: RevenueDays; onDays: (d: RevenueDays) => void }) {
   const q = useRevenue(days)
   const [hover, setHover] = useState<number | null>(null)
-  const gradId = useId().replace(/:/g, '')
 
   const chart = useMemo(() => (q.data ? revenueChart(q.data.points, q.data.previous_total) : null), [q.data])
   const marks = chart?.marks ?? []
@@ -129,17 +128,11 @@ function RevenuePanel({ days, onDays }: { days: RevenueDays; onDays: (d: Revenue
                 preserveAspectRatio="none"
                 aria-hidden="true"
               >
-                <defs>
-                  <linearGradient id={gradId} x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="var(--info)" stopOpacity={0.25} />
-                    <stop offset="100%" stopColor="var(--info)" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <path d={chart.area} fill={`url(#${gradId})`} />
+                <path d={chart.area} fill="var(--surface-3)" />
                 <path
                   d={chart.path}
                   fill="none"
-                  stroke="var(--info)"
+                  stroke="var(--text)"
                   strokeWidth={2}
                   vectorEffect="non-scaling-stroke"
                 />
@@ -291,7 +284,7 @@ function ActivityPanel({ days, onDays }: { days: RevenueDays; onDays: (d: Revenu
                 <path
                   d={chart.activePath}
                   fill="none"
-                  stroke="var(--text-3)"
+                  stroke="var(--text-2)"
                   strokeWidth={1.5}
                   strokeDasharray="5 4"
                   vectorEffect="non-scaling-stroke"

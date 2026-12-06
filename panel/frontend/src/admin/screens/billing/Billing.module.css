@@ -51,7 +51,7 @@
 }
 
 .link {
-  color: var(--info);
+  color: var(--link);
   text-decoration: none;
 }
 
@@ -60,7 +60,7 @@
 }
 
 .tone_ok {
-  color: var(--ok);
+  color: var(--text);
 }
 
 .tone_warn {
@@ -72,7 +72,7 @@
 }
 
 .tone_info {
-  color: var(--info);
+  color: var(--text);
 }
 
 .tone_neutral {

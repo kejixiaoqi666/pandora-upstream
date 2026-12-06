@@ -146,9 +146,9 @@
   background: var(--surface-2);
 }
 
-/* 勾选的行用品牌色淡底，与悬停区分 */
+/* 勾选的行用淡底（绿只给能点的，不用品牌色淡底） */
 .picked td {
-  background: var(--brand-tint);
+  background: var(--surface-2);
 }
 
 /* 展开的细节行：接在所属行下面，同底色、不加分隔线 */

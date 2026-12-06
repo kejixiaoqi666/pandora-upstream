@@ -96,10 +96,10 @@
   /* 按钮看不见的最小点击高度：舒适密度的控件本来就够高，不另垫 */
   --hit-min: 0px;
   /* 按钮 22 / 输入框 12 的水平内边距（实心按钮再加 2） */
-  --pad-button: 22px;
-  --pad-button-sm: 14px;
-  --pad-button-dialog: 20px;
-  --button-strong-pad-extra: 2px;
+  --pad-button: 24px;
+  --pad-button-sm: 16px;
+  --pad-button-dialog: 24px;
+  --button-strong-pad-extra: 0px;
   --pad-input: 12px;
   --pad-card: var(--space-24);
   --card-body-pad: var(--pad-card); /* 卡片内容区内边距（后台面板里只留上边） */
@@ -110,19 +110,20 @@
   --button-weight: var(--fw-semibold);
   --button-strong-weight: var(--fw-semibold);
   --dialog-title-size: var(--fs-body);
+  --stat-value-size: var(--fs-body);
   /* 弹窗底部按钮平分整行 */
   --dialog-action-flex: 1;
   --dialog-grow: 0;
   --segment-pad: 4px;
   --segment-h: 36px;
-  --segment-option-pad: 18px;
+  --segment-option-pad: 16px;
   --segment-on-weight: var(--fw-semibold);
   /* 选中页签靠下划线与正文色区分，用户端不加粗（最少样式版） */
   --tab-on-weight: var(--fw-regular);
   /* <b> / <strong> 的加粗：用户端只有常规与加粗两种字重，加粗就是 600 */
   --strong-weight: var(--fw-semibold);
   --segment-h-sm: 30px;
-  --segment-option-pad-sm: 14px;
+  --segment-option-pad-sm: 12px;
   --segment-ring-sm: none;
   --switch-w: 32px;
   --tag-h: auto;
@@ -182,6 +183,7 @@
   --button-weight: var(--fw-regular);
   --button-strong-weight: var(--fw-semibold);
   --dialog-title-size: var(--fs-h3);
+  --stat-value-size: var(--fs-h3);
   /* 弹窗底部按钮靠右、按内容宽 */
   --dialog-action-flex: 0 1 auto;
   --dialog-grow: 1;
@@ -189,7 +191,7 @@
   --segment-h: 28px; /* 加上下各 2px 外框内距 = 32，与输入框、按钮同高，筛选栏里对齐 */
   --segment-option-pad: 12px;
   --segment-on-weight: var(--fw-semibold);
-  --tab-on-weight: var(--fw-semibold);
+  --tab-on-weight: var(--fw-regular);
   --strong-weight: var(--fw-semibold);
   --segment-h-sm: 28px;
   --segment-option-pad-sm: 12px; /* 后台小号分段与常规同一外观，只是更矮（12-06 同类组件一种样式） */

@@ -1,6 +1,6 @@
 /* 插槽：服务端净化过的 HTML，样式与登录页公告条一致 */
 .slot {
-  padding: 10px 14px;
+  padding: var(--space-8) var(--space-16);
   border-radius: var(--radius-lg);
   background: var(--surface-2);
   color: var(--text);
@@ -17,9 +17,9 @@
 .usage {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-16);
   border-radius: 22px;
-  padding: 20px 22px;
+  padding: var(--space-24);
   background: var(--surface);
   box-shadow: var(--lift);
 }
@@ -36,7 +36,7 @@
   min-width: 220px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .usageTitleRow {
@@ -68,7 +68,7 @@
 }
 
 .inlineLink {
-  padding-left: 6px;
+  padding-left: var(--space-8);
   font-weight: var(--fw-regular);
 }
 
@@ -81,7 +81,7 @@
 .usageStats > div {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .usageStats dt {
@@ -105,7 +105,7 @@
 .chart {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 .bars,
@@ -113,11 +113,11 @@
   height: 120px;
   display: flex;
   align-items: flex-end;
-  gap: 3px;
+  gap: var(--space-4);
 }
 
 .barsDense {
-  gap: 1px;
+  gap: 1px; /* 几何：柱多时只留发丝缝 */
 }
 
 .bar,
@@ -147,6 +147,6 @@
 
 @media (max-width: 639px) {
   .bars {
-    gap: 2px;
+    gap: var(--space-2);
   }
 }

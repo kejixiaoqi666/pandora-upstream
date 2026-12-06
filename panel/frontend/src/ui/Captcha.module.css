@@ -8,18 +8,18 @@
 .note {
   margin: 0;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .error {
   margin: 0;
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .loadFail {
   margin: 0;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   text-align: center;
 }

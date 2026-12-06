@@ -81,7 +81,7 @@ export function codeFilterQuery(batchId: string, status: CodeStatusFilter): { ba
 export const codesReportFileName = (batchId: string) => `gift-codes-report-${batchId.slice(0, 8)}.csv`
 
 export const CODE_STATUS: Readonly<Record<string, { label: string; tone: Tone }>> = {
-  unused: { label: '可用', tone: 'ok' },
+  unused: { label: '可用', tone: 'neutral' },
   used: { label: '已兑换', tone: 'neutral' },
   disabled: { label: '已停用', tone: 'danger' },
   expired: { label: '已过期', tone: 'warn' },

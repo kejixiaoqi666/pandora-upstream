@@ -40,7 +40,7 @@ const columns: TableColumn<OverseasItem>[] = [
   },
   { key: 'same', header: '同 IP 注册', width: '96px', align: 'right', hideOnMobile: true, render: (r) => r.same_ip },
   { key: 'used', header: '已用流量', width: '112px', align: 'right', hideOnMobile: true, render: (r) => (r.traffic_used === null ? '没有订阅' : formatBytes(r.traffic_used)) },
-  { key: 'conv', header: '转正', width: '84px', render: (r) => (r.converted ? <Tag tone="ok">已转正</Tag> : <Tag tone="neutral">未用</Tag>) },
+  { key: 'conv', header: '转正', width: '84px', render: (r) => (r.converted ? <Tag tone="neutral">已转正</Tag> : <Tag tone="neutral">未用</Tag>) },
 ]
 
 /** 风控页「境外注册」视图：注册 IP 在境外的账号，只看不拦 */

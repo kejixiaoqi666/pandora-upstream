@@ -22,8 +22,8 @@
   border-radius: var(--radius-sm);
   background: var(--text);
   color: var(--bg);
-  font-size: var(--fs-caption);
-  line-height: var(--lh-body-sm);
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-body);
   font-weight: var(--fw-regular);
   white-space: normal;
   overflow-wrap: anywhere;

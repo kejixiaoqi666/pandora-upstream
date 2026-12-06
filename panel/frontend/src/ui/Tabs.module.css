@@ -64,7 +64,7 @@
 
 .badge {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
 }

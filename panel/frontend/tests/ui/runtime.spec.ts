@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FONT_WEIGHTS, SPACE_LADDER, allowedFontPx } from '../../src/styles/design-tokens.ts'
 import { APPS, type App } from './env.ts'
-import { openApp, runtimeVisits, visit } from './pages.ts'
+import { openApp, openState, openStates, runtimeVisits, visit } from './pages.ts'
 
 // ============================================================================
 //  运行时检查（两端）：读浏览器算出的样式，规则见 .agents/rules/design-spec.md，清单只从 src/styles/design-tokens.ts 取。
@@ -15,7 +15,8 @@ import { openApp, runtimeVisits, visit } from './pages.ts'
 //    以及 auto 外边距算出来的剩余空间（> 32 或非整数的 margin）
 //  - font-size：在这一端的 allowedFontPx 上；font-weight：在 FONT_WEIGHTS 上。只看直接含非空白文字的元素
 //  不看 svg 里的元素、零尺寸元素与 display: contents。
-//  已知还没收完的写在 pending.json（端 → 规则 → 页面 → 违例签名），只许变短：多出来的是新违例，判红；
+//  除了每页，还查 pages.ts 的打开状态（弹窗、菜单、下拉、展开）里打开的那一块，记在 pending.json 的 open:<状态名> 下。
+//  已知还没收完的写在 pending.json（端 → 规则 → 页面或打开状态 → 违例签名），只许变短：多出来的是新违例，判红；
 //  记着的已经不再出现也判红，提示把它删掉。UI_UPDATE_PENDING=1 时按这次的结果重写 pending.json，不判。
 //  签名 = `<标签>.<首个类名> <属性>=<值>`，CSS Modules 的类名去掉 vite 加的哈希，只留源码里的名字，免得每次改样式都变；
 //  元素自己没有类名时前面带上最近一个有类名的祖先（`button.tab span fontWeight=500`）
@@ -42,10 +43,10 @@ function readPending(): Pending {
   }
 }
 
-/** 在页面里收集一页的违例签名（函数体在浏览器里跑，只能用传进去的参数） */
-function collect(page: Page, app: App) {
+/** 在页面里收集一页的违例签名（函数体在浏览器里跑，只能用传进去的参数）；scoped 时只查打开状态标上 data-ui-scope 的那一块 */
+function collect(page: Page, app: App, scoped = false) {
   return page.evaluate(
-    ({ app, ladder, fontPx, weights }) => {
+    ({ app, scoped, ladder, fontPx, weights }) => {
       const scale = new Set(ladder)
       const sizes = new Set(fontPx)
       const weightSet = new Set(weights)
@@ -78,8 +79,12 @@ function collect(page: Page, app: App) {
         'font-size': new Set<string>(),
         'font-weight': new Set<string>(),
       }
-      // 后台沿用原 S1 的范围（主区与侧栏）；用户端整个应用根
-      const roots = app === 'admin' ? [document.getElementById('admin-panel'), document.querySelector('aside, nav')] : [document.getElementById('root')]
+      // 后台沿用原 S1 的范围（主区与侧栏）；用户端整个应用根；打开状态只查打开的那一块（弹窗挂在 body 下，不在上面两处）
+      const roots = scoped
+        ? [...document.querySelectorAll('[data-ui-scope]')]
+        : app === 'admin'
+          ? [document.getElementById('admin-panel'), document.querySelector('aside, nav')]
+          : [document.getElementById('root')]
       for (const root of roots) {
         if (!root) continue
         for (const e of [root, ...root.querySelectorAll('*')]) {
@@ -110,6 +115,7 @@ function collect(page: Page, app: App) {
     },
     {
       app,
+      scoped,
       ladder: [...SPACE_LADDER],
       fontPx: allowedFontPx(app),
       weights: [...FONT_WEIGHTS],
@@ -133,6 +139,20 @@ for (const app of APPS) {
       if (landed !== want && !landed.startsWith(`${want}/`)) broken.push(`${v.path}（${v.width} 宽）被改写成了 ${landed}`)
       const found = await collect(page, app)
       for (const rule of RULES) if (found[rule].length) now[rule][v.path] = found[rule]
+    }
+    // 打开状态：每个在它最宽的那个宽度查一次，pending.json 里的键是 open:<状态名>
+    for (const s of openStates(app)) {
+      const width = Math.max(...s.widths)
+      const key = `open:${s.name}`
+      try {
+        const target = await openState(page, s, width)
+        await target.evaluate((e) => e.setAttribute('data-ui-scope', ''))
+      } catch (e) {
+        broken.push(`${key}（${s.path} 点开，${width} 宽）没打开：${String(e).split('\n')[0]}`)
+        continue
+      }
+      const found = await collect(page, app, true)
+      for (const rule of RULES) if (found[rule].length) now[rule][key] = found[rule]
     }
     expect(broken, `页面没在假后端上打开：\n${broken.join('\n')}`).toEqual([])
 

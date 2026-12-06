@@ -129,7 +129,7 @@
   all: unset;
   cursor: pointer;
   font-size: var(--fs-body-sm);
-  color: var(--info);
+  color: var(--link);
 }
 
 .linkButton:hover {

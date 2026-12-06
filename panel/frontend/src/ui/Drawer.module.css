@@ -61,7 +61,7 @@
 
 .title {
   margin: 0;
-  font-size: var(--fs-h3);
+  font-size: var(--dialog-title-size);
   font-weight: var(--fw-semibold);
   overflow-wrap: anywhere;
 }
@@ -73,7 +73,7 @@
   gap: var(--space-8);
   margin-top: var(--space-4);
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .close {
@@ -97,7 +97,7 @@
 .body {
   flex: 1;
   min-height: 0;
-  padding: var(--space-20);
+  padding: var(--space-24);
   overflow-y: auto;
 }
 
@@ -105,7 +105,8 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-8);
-  padding: var(--space-12) var(--space-20) calc(var(--space-12) + env(safe-area-inset-bottom));
+  padding: var(--space-12) var(--space-24) var(--space-12);
+  padding-bottom: calc(var(--space-12) + env(safe-area-inset-bottom)); /* 几何：底部安全区，常规屏上就是 12 */
   border-top: 1px solid var(--border);
 }
 

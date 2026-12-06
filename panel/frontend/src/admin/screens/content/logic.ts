@@ -28,9 +28,9 @@ export function fromLocalInput(value: string, original?: string | null): string 
 // 公告 · 展示
 // ---------------------------------------------------------------------------
 export const ANN_STATUS: Record<AnnStatus, { label: string; tone: 'ok' | 'warn' | 'info' | 'neutral' }> = {
-  published: { label: '已发布', tone: 'ok' },
+  published: { label: '已发布', tone: 'neutral' },
   draft: { label: '草稿', tone: 'warn' },
-  scheduled: { label: '定时', tone: 'info' },
+  scheduled: { label: '定时', tone: 'neutral' },
   withdrawn: { label: '已撤回', tone: 'neutral' },
 }
 

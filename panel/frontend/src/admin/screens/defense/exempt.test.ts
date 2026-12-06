@@ -45,7 +45,7 @@ describe('gate wording', () => {
   it('says not started, then progress, and mirrors the server verdict', () => {
     expect(observedText(report({ observed_since: null, observed_days: 0 }))).toBe('还没开始')
     expect(observedText(report())).toBe('12 / 30 天')
-    expect(gateSummary(report({ gate_ok: true, risk_level: 1 }))).toEqual({ tone: 'ok', label: '可以启用' })
+    expect(gateSummary(report({ gate_ok: true, risk_level: 1 }))).toEqual({ tone: 'neutral', label: '可以启用' })
     expect(gateSummary(report())).toEqual({ tone: 'warn', label: '3 级 · 警告' })
     expect(gateSummary(report({ risk_level: 4 }))).toEqual({ tone: 'danger', label: '4 级 · 危险' })
   })
@@ -63,14 +63,14 @@ describe('gate wording', () => {
   it('does not alarm about sources the policy would not block', () => {
     const medium = source({ blockable: false, class: { ...source().class, confidence: 'medium' } })
     expect(sourceTag(medium)).toEqual({ tone: 'neutral', label: '不会被封' })
-    expect(sourceTag({ ...medium, exemption: 'manual' })).toEqual({ tone: 'ok', label: '已登记' })
+    expect(sourceTag({ ...medium, exemption: 'manual' })).toEqual({ tone: 'neutral', label: '已登记' })
     expect(exemptTitle(medium)).toContain('不封这类')
     expect(exemptTitle(source())).toContain('会误伤')
   })
   it('flags an unregistered source as needing attention and a registered one as fine', () => {
     expect(exemptTone('')).toBe('warn')
-    expect(exemptTone('manual')).toBe('ok')
-    expect(exemptTone('infra')).toBe('ok')
+    expect(exemptTone('manual')).toBe('neutral')
+    expect(exemptTone('infra')).toBe('neutral')
   })
 })
 

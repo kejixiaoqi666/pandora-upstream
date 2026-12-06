@@ -1,6 +1,6 @@
 .page {
   min-height: 100vh;
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   background: var(--page-bg);
 }
 
@@ -9,37 +9,38 @@
   max-width: 100%;
   margin: 0 auto;
   min-height: 100vh;
-  padding: 9vh 0 40px;
+  padding: 0 0 var(--space-32);
+  padding-top: 9vh; /* 几何：表单顶部按视口高度下移，是版面位置不是间距 */
   display: flex;
   flex-direction: column;
 }
 
 .brand {
   text-align: center;
-  margin-bottom: 26px;
+  margin-bottom: var(--space-24);
 }
 
 .notice {
   display: flex;
-  gap: 10px;
+  gap: var(--space-8);
   align-items: flex-start;
-  margin-bottom: 14px;
-  padding: 12px 14px;
+  margin-bottom: var(--space-16);
+  padding: var(--space-12) var(--space-16);
   border-radius: 14px;
   background: color-mix(in srgb, var(--surface) 80%, transparent);
   box-shadow: 0 0 0 1px var(--border);
   font-size: var(--fs-body-sm);
-  line-height: 1.55;
+  line-height: var(--lh-body);
 }
 
 .noticeTag {
   flex: none;
   font-size: var(--fs-body-sm);
-  padding: 1px 8px;
+  padding: var(--space-2) var(--space-8);
   border-radius: 6px;
   background: var(--warn-soft);
   color: var(--warn);
-  margin-top: 1px;
+  margin-top: 1px; /* 几何：标签与首行文字光学对齐 */
 }
 
 .noticeBody {
@@ -53,14 +54,14 @@
 .card {
   border-radius: 26px;
   background: var(--surface);
-  padding: 22px 26px 26px;
+  padding: var(--space-24) var(--space-24) var(--space-24);
   box-shadow: var(--lift);
 }
 
 .tabs {
   display: flex;
   width: 100%;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-4);
 }
 
 .tabs > * {
@@ -69,7 +70,7 @@
 
 .foot {
   margin-top: auto;
-  padding-top: 28px;
+  padding-top: var(--space-24);
   text-align: center;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
@@ -78,8 +79,8 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  margin-top: 18px;
+  gap: var(--space-16);
+  margin-top: var(--space-16);
 }
 
 .pwField {
@@ -112,24 +113,24 @@
 }
 
 .submit {
-  margin-top: 6px;
+  margin-top: var(--space-8);
 }
 
 .ok {
-  margin: 16px 0 0;
-  padding: 11px 14px;
+  margin: var(--space-16) 0 0;
+  padding: var(--space-12) var(--space-16);
   border-radius: 12px;
   background: var(--surface-2);
   color: var(--text);
   font-size: var(--fs-body-sm);
-  line-height: 1.5;
+  line-height: var(--lh-body);
 }
 
 .or {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 22px 0 14px;
+  gap: var(--space-12);
+  margin: var(--space-24) 0 var(--space-16);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -145,7 +146,7 @@
 .alt {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .altBtn.altBtn {
@@ -153,8 +154,8 @@
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
   justify-content: flex-start;
-  padding: 0 16px;
-  gap: 12px;
+  padding: 0 var(--space-16);
+  gap: var(--space-12);
 }
 
 .altBtn.altBtn svg {
@@ -171,8 +172,8 @@
 .steps {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 18px 2px 0;
+  gap: var(--space-8);
+  margin: var(--space-16) var(--space-2) 0;
   padding: 0;
   list-style: none;
   font-size: var(--fs-body-sm);
@@ -182,7 +183,7 @@
 .steps li {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-8);
 }
 
 .steps b {
@@ -224,7 +225,7 @@
 .labelNote {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin-left: 4px;
+  margin-left: var(--space-4);
   font-weight: var(--fw-regular);
 }
 
@@ -234,7 +235,7 @@
 
 .sentBox {
   margin: 0;
-  padding: 12px 14px;
+  padding: var(--space-12) var(--space-16);
   border-radius: 12px;
   background: var(--surface-2);
   box-shadow: 0 0 0 1px var(--border);
@@ -242,7 +243,7 @@
   color: var(--text-2);
   display: flex;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-8);
   align-items: flex-start;
 }
 
@@ -275,7 +276,7 @@
   height: 60px;
   letter-spacing: 0.5em;
   text-align: center;
-  padding: 0 0 0 0.5em;
+  padding: 0 0 0 0.5em; /* 几何：抵消字距 0.5em，让数字居中 */
 }
 
 .form input.otp::placeholder {
@@ -293,20 +294,20 @@
 
 .acts {
   display: flex;
-  gap: 10px;
-  margin-top: 6px;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
 }
 
 .back {
-  margin: 0 0 14px -4px;
-  padding: 4px;
+  margin: 0 0 var(--space-16) calc(var(--space-4) * -1);
+  padding: var(--space-4);
   border: none;
   background: none;
   font: inherit;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -335,8 +336,8 @@
 .p {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  line-height: 1.6;
-  margin: 8px 0 0;
+  line-height: var(--lh-body);
+  margin: var(--space-8) 0 0;
 }
 
 .p b {
@@ -345,21 +346,21 @@
 }
 
 .how {
-  margin: 18px 0 0;
+  margin: var(--space-16) 0 0;
   padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-8);
   counter-reset: au;
 }
 
 .how li {
   display: flex;
-  gap: 10px;
+  gap: var(--space-8);
   padding: 0;
   font-size: var(--fs-body-sm);
-  line-height: 1.55;
+  line-height: var(--lh-body);
   color: var(--text-2);
   counter-increment: au;
 }
@@ -386,13 +387,13 @@
 
 .mailDone {
   text-align: center;
-  padding-top: 8px;
+  padding-top: var(--space-8);
 }
 
 .mailIcon {
   width: 60px;
   height: 60px;
-  margin: 6px auto 16px;
+  margin: var(--space-8) auto var(--space-16);
   border-radius: 18px;
   background: var(--surface-2);
   color: var(--text);
@@ -405,14 +406,14 @@
   max-width: 320px;
   margin-left: auto;
   margin-right: auto;
-  margin-top: 10px;
+  margin-top: var(--space-8);
 }
 
 .links {
   display: flex;
   justify-content: center;
-  gap: 22px;
-  margin-top: 16px;
+  gap: var(--space-24);
+  margin-top: var(--space-16);
 }
 
 .linkBtn {
@@ -435,15 +436,15 @@
 
 @media (max-width: 959px) {
   .au {
-    padding: 36px 0 28px;
+    padding: var(--space-32) 0 var(--space-24);
   }
 
   .brand {
-    margin-bottom: 22px;
+    margin-bottom: var(--space-24);
   }
 
   .card {
-    padding: 18px 18px 22px;
+    padding: var(--space-16) var(--space-16) var(--space-24);
     border-radius: 22px;
   }
 }

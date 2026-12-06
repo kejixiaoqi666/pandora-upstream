@@ -14,7 +14,7 @@
 }
 
 .ok {
-  --dot: var(--ok);
+  --dot: var(--text-2);
 }
 
 .warn {
@@ -30,5 +30,5 @@
 }
 
 .progress {
-  --dot: var(--info);
+  --dot: var(--text-2);
 }

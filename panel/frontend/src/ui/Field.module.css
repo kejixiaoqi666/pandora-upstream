@@ -19,13 +19,13 @@
 }
 
 .status {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .hint,
 .error {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 

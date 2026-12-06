@@ -130,6 +130,7 @@ globs:
 | 佣金转入余额 | `POST v1/me/commission/transfer` | 动钱，转了不能转回 |
 | 分销：重置某份订阅的链接 | `POST v1/me/reseller/subscriptions/:id/rotate` | 那位用户的所有设备断开，影响他人 |
 | 分销：踢下线某份订阅的设备 | `POST v1/me/reseller/subscriptions/:id/sessions/revoke` | 影响他人 |
+| 分销：改客户账号的密码 | `POST v1/me/reseller/subscriptions/:id/password` | 客户在所有设备上退出登录，影响他人 |
 | 分销：销毁订阅 | `POST v1/me/reseller/subscriptions/:id/destroy` | 不可撤销、动钱（已是 `DangerConfirm` 长按） |
 
   - 点一下就行的：取消订单、撤回或关闭工单、解绑 Telegram（随时能再绑）、改密码（输旧口令就是确认）、付款与兑换卡（结算页本身就是确认，长按只会拖慢）、提现申请（要后台审核，驳回会退回）、全部已读。

@@ -7,7 +7,8 @@ import { OUT, PORTS, baseURL, type App } from './env.ts'
 //  界面守卫（两端都跑）：对假后端（vite --mode customer / admin，不要数据库）跑两件事：
 //  - runtime：运行时检查，浏览器算出的间距、字号、字重在 .agents/rules/design-spec.md 的清单上；已知没收完的在 pending.json
 //  - screens：截图对比，base 提交的服务先写一遍快照（--update-snapshots=all），head 的服务再比
-//  编排见同目录 run.sh。环境变量：
+//  两件事都覆盖每页首屏与 pages.ts 的打开状态（弹窗、菜单、下拉、展开）。
+//  编排见同目录 run.sh；不判红、只出改前改后对照图（before / after / diff 加 index.md）的是 compare.sh。环境变量：
 //    UI_ROOT          起 vite 的前端目录（缺省本目录上两级，即当前检出；截 base 时指向 base 的 worktree）
 //    UI_OUT           报告、test-results 与改动清单的目录（缺省 /tmp/pandora-ui）
 //    UI_SNAPSHOT_DIR  快照目录；不设时 screens 整个跳过
@@ -47,7 +48,8 @@ export default defineConfig({
   workers: Number(process.env.UI_WORKERS || 2),
   retries: 0,
   forbidOnly: Boolean(process.env.CI),
-  timeout: 300_000,
+  // 每端一个用例要走完全部页面与打开状态（每个状态重新载入一次），2 核机器上要几分钟
+  timeout: 900_000,
   reporter: [['list'], ['html', { outputFolder: join(out, 'html'), open: 'never' }]],
   snapshotPathTemplate: join(resolve(process.env.UI_SNAPSHOT_DIR || join(out, 'snapshots')), '{arg}{ext}'),
   expect: {

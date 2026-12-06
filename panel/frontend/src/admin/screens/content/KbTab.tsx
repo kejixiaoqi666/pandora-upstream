@@ -16,7 +16,7 @@ import { KINDS, pageArchived, type Kind } from './schemas'
 
 const LIST_PATH = '/content/kb'
 
-const STATUS_TONE = { draft: 'warn', published: 'ok', archived: 'neutral' } as const
+const STATUS_TONE = { draft: 'warn', published: 'neutral', archived: 'neutral' } as const
 
 function isKind(v: string | null): v is Kind {
   return v !== null && (KINDS as readonly string[]).includes(v)

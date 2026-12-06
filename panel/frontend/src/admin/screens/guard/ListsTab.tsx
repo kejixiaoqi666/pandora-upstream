@@ -54,7 +54,7 @@ export function ListsTab() {
   const columns: TableColumn<GuardRule>[] = [
     { key: 'value', header: '内容', render: (r) => <span className={`${css.mono} ${css.ellipsis}`} title={r.kind === 'token' ? '令牌只存哈希' : r.value}>{ruleValueText(r)}</span> },
     { key: 'kind', header: '类型', width: '150px', hideOnMobile: true, render: (r) => <span className={css.muted}>{KIND_LABEL[r.kind]}</span> },
-    { key: 'action', header: '动作', width: '72px', render: (r) => <Tag tone={r.action === 'deny' ? 'danger' : 'ok'}>{ACTION_LABEL[r.action]}</Tag> },
+    { key: 'action', header: '动作', width: '72px', render: (r) => <Tag tone={r.action === 'deny' ? 'danger' : 'neutral'}>{ACTION_LABEL[r.action]}</Tag> },
     { key: 'scope', header: '范围', width: '110px', hideOnMobile: true, render: (r) => SCOPE_LABEL[r.scope] },
     { key: 'note', header: '备注', hideOnMobile: true, render: (r) => (
       <span className={`${css.ellipsis} ${css.muted}`} title={r.note || undefined}>

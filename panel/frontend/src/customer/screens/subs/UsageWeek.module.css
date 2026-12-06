@@ -1,6 +1,6 @@
 /* 「流量」组的 7 天用量图（展示稿 .uc-*）：细柱、今天主题色、日均虚线，悬停看当天用量 */
 .week {
-  padding: 18px 20px 14px;
+  padding: var(--space-16) var(--space-24) var(--space-16);
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -11,14 +11,14 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .k {
   display: block;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-4);
 }
 
 .total {
@@ -34,14 +34,14 @@
 .total small {
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
-  margin-left: 2px;
+  margin-left: var(--space-2);
   color: var(--text-2);
 }
 
 .side {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  padding-bottom: 2px;
+  padding-bottom: var(--space-2);
   white-space: nowrap;
 }
 
@@ -49,7 +49,7 @@
   content: '';
   display: inline-block;
   width: 14px;
-  margin-right: 6px;
+  margin-right: var(--space-4);
   vertical-align: middle;
   border-top: 1px dashed var(--text-2);
 }
@@ -58,7 +58,7 @@
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
   color: var(--text);
-  margin-left: 4px;
+  margin-left: var(--space-4);
 }
 
 /* 柱区：72 高，柱顶留 4px；底部基线在 76px */
@@ -66,7 +66,7 @@
   position: relative;
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  margin-top: 18px;
+  margin-top: var(--space-16);
 }
 
 /* 本期不足 7 天：柱子靠右，今天总在最右 */
@@ -99,7 +99,7 @@
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   cursor: default;
 }
 
@@ -108,7 +108,7 @@
   width: 100%;
   max-width: 18px;
   height: 72px;
-  margin-top: 4px;
+  margin-top: var(--space-4);
   display: flex;
   align-items: flex-end;
 }
@@ -156,7 +156,7 @@
   position: absolute;
   left: 50%;
   bottom: calc(var(--h, 0) * 100% + 6px);
-  margin-left: -30px;
+  margin-left: -30px; /* 几何：60 宽的数字以柱中心居中 */
   width: 60px;
   text-align: center;
   font-size: var(--fs-body-sm);
@@ -181,7 +181,7 @@
 
 @media (max-width: 639px) {
   .week {
-    padding: 16px 16px 12px;
+    padding: var(--space-16) var(--space-16) var(--space-12);
   }
 }
 

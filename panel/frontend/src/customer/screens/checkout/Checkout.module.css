@@ -1,21 +1,21 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-16);
   min-width: 0;
 }
 
 .ck {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 380px;
-  gap: 28px;
+  gap: var(--space-24);
   align-items: start;
 }
 
 @media (max-width: 959px) {
   .ck {
     grid-template-columns: 1fr;
-    gap: 18px;
+    gap: var(--space-16);
   }
 
   .bill {
@@ -26,12 +26,12 @@
 .left {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-16);
   min-width: 0;
 }
 
 .h3 {
-  margin: 10px 4px -6px;
+  margin: var(--space-8) var(--space-4) calc(var(--space-4) * -1);
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
 }
@@ -41,14 +41,14 @@
 }
 
 .line + .line {
-  margin-top: 6px;
+  margin-top: var(--space-8);
 }
 
 .item {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 18px 20px;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-24);
   border-radius: 20px;
   background: var(--surface);
   box-shadow: var(--lift);
@@ -62,7 +62,7 @@
 
 .facts {
   display: block;
-  margin-top: 4px;
+  margin-top: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -78,8 +78,8 @@
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 14px;
-  padding: 18px 20px;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-24);
   border-radius: 20px;
   background: var(--surface);
   box-shadow: var(--lift);
@@ -92,7 +92,7 @@
 
 .swap b {
   display: block;
-  margin: 4px 0 3px;
+  margin: var(--space-4) 0 var(--space-4);
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
 }
@@ -103,7 +103,7 @@
 }
 
 .to {
-  padding-left: 14px;
+  padding-left: var(--space-16);
   box-shadow: inset 3px 0 0 var(--border);
 }
 
@@ -114,7 +114,7 @@
 .tiers {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 /* 手机上三档以内排一行；四档起两列（2×2），不出现「3 + 1」落单 */
@@ -131,8 +131,8 @@
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 12px 14px;
+  gap: var(--space-2);
+  padding: var(--space-12) var(--space-16);
   border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border);
@@ -177,7 +177,7 @@
 }
 
 .formula {
-  margin: -6px 4px 0;
+  margin: calc(var(--space-4) * -1) var(--space-4) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -192,15 +192,15 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .notes li {
   display: block;
-  padding: 0 0 0 16px;
+  padding: 0 0 0 var(--space-16);
   position: relative;
   font-size: var(--fs-body-sm);
-  line-height: 1.7;
+  line-height: var(--lh-body);
   color: var(--text-2);
 }
 
@@ -229,17 +229,17 @@
 }
 
 .tip {
-  padding: 14px 16px;
+  padding: var(--space-16);
   border-radius: 14px;
   background: var(--warn-soft);
   color: var(--warn);
   font-size: var(--fs-body-sm);
-  line-height: 1.65;
+  line-height: var(--lh-body);
 }
 
 .tip a {
   display: inline-block;
-  margin-top: 4px;
+  margin-top: var(--space-4);
   font-weight: var(--fw-semibold);
   color: var(--warn);
 }
@@ -247,7 +247,7 @@
 .name {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .nameLabel {
@@ -263,8 +263,8 @@
 .ideas {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
 }
 
 .nameHint {
@@ -288,13 +288,13 @@
   position: sticky;
   top: 40px;
   border-radius: 24px;
-  padding: 22px 22px 20px;
+  padding: var(--space-24) var(--space-24) var(--space-24);
   background: var(--surface);
   box-shadow: var(--lift);
 }
 
 .billTitle {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-8);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
   color: var(--text-2);
@@ -303,8 +303,8 @@
 .bl {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 0;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
   font-size: var(--fs-body-sm);
 }
 
@@ -332,14 +332,14 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  padding: 10px 0;
+  padding: var(--space-8) 0;
   font-size: var(--fs-body-sm);
 }
 
 .blRow {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .blRow > span:first-child {
@@ -351,7 +351,7 @@
 }
 
 .blCalc details {
-  margin-top: 6px;
+  margin-top: var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -368,12 +368,12 @@
 }
 
 .blCalc details p {
-  margin: 6px 0 0;
-  line-height: 1.65;
+  margin: var(--space-8) 0 0;
+  line-height: var(--lh-body);
 }
 
 .cpn {
-  padding: 12px 0 4px;
+  padding: var(--space-12) 0 var(--space-4);
   box-shadow: 0 -1px 0 var(--border);
 }
 
@@ -388,12 +388,12 @@
 .cpnBody {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .cpnRow {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .cpnGrow {
@@ -406,7 +406,7 @@
 }
 
 .good {
-  margin: 8px 2px 0;
+  margin: var(--space-8) var(--space-2) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -421,9 +421,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
-  padding: 12px 14px;
+  gap: var(--space-12);
+  margin-top: var(--space-12);
+  padding: var(--space-12) var(--space-16);
   border-radius: 14px;
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--border);
@@ -437,10 +437,10 @@
 }
 
 .due {
-  margin: 16px 2px 0;
+  margin: var(--space-16) var(--space-2) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .due b {
@@ -449,21 +449,21 @@
   color: var(--text);
   font-weight: var(--fw-semibold);
   vertical-align: -2px;
-  margin-left: 2px;
+  margin-left: var(--space-2);
   font-family: var(--font-ui);
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
 .dueN {
-  margin: 6px 2px 0;
+  margin: var(--space-8) var(--space-2) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .updated {
-  margin-left: 8px;
-  padding: 0 6px;
+  margin-left: var(--space-8);
+  padding: 0 var(--space-8);
   border-radius: var(--radius-tag);
   background: var(--warn-soft);
   color: var(--warn);
@@ -473,28 +473,28 @@
 }
 
 .refuse {
-  margin-top: 14px;
-  padding: 12px 14px;
+  margin-top: var(--space-16);
+  padding: var(--space-12) var(--space-16);
   border-radius: 14px;
   background: var(--danger-soft);
   color: var(--danger);
   font-size: var(--fs-body-sm);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .refuseActions {
   display: flex;
-  gap: 8px;
-  margin-top: 10px;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
 }
 
 .submitBtn {
-  margin-top: 16px;
+  margin-top: var(--space-16);
 }
 
 .walletLink {
   display: block;
-  margin-top: 12px;
+  margin-top: var(--space-12);
   text-align: center;
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
@@ -502,7 +502,7 @@
 }
 
 .again {
-  margin: 12px 2px 0;
+  margin: var(--space-12) var(--space-2) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -510,7 +510,7 @@
 /* 放到哪里 / 通用卡片 */
 .card {
   border-radius: 22px;
-  padding: 20px 22px;
+  padding: var(--space-24);
   background: var(--surface);
   box-shadow: var(--lift);
 }
@@ -520,12 +520,12 @@
 }
 
 .landQ {
-  margin: 4px 4px 14px;
+  margin: var(--space-4) var(--space-4) var(--space-16);
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
 }
 
 /* 一个都选不了时列表下面的去处按钮 */
 .landAct {
-  margin-top: 14px;
+  margin-top: var(--space-16);
 }

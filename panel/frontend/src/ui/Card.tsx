@@ -10,7 +10,7 @@ export interface CardProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
   extra?: ReactNode
   /** 底栏（样稿 .sbar）：说明文字 + 保存按钮等，内容自己排，组件给 flex 容器 */
   footer?: ReactNode
-  /** 浅底（--brand-tint 底、--brand-soft 描边） */
+  /** 浅底（--surface-2 底、--border 描边） */
   tint?: boolean
   /** 内容贴边（表格、行列表），不加内边距 */
   flush?: boolean

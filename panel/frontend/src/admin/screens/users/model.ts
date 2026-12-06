@@ -104,7 +104,7 @@ export function listParams(
 // 标签映射
 // ===========================================================================
 export const USER_STATUS_VIEW: Record<UserStatus, { label: string; tone: Tone }> = {
-  active: { label: '正常', tone: 'ok' },
+  active: { label: '正常', tone: 'neutral' },
   // 12-06 与按钮、横幅、提示同一个词（原来列表统称「已禁用」，按钮却叫「停用」「封禁」）
   suspended: { label: '已停用', tone: 'danger' },
   banned: { label: '已封禁', tone: 'danger' },
@@ -115,7 +115,7 @@ export const USER_STATUS_VIEW: Record<UserStatus, { label: string; tone: Tone }>
 }
 
 export const SUB_STATUS_VIEW: Record<SubStatus, { label: string; tone: Tone }> = {
-  active: { label: '生效中', tone: 'ok' },
+  active: { label: '生效中', tone: 'neutral' },
   expired: { label: '已过期', tone: 'danger' },
 }
 
@@ -126,8 +126,8 @@ export const SUB_STATUS_VIEW: Record<SubStatus, { label: string; tone: Tone }> =
  */
 export const ORDER_STATUS_VIEW: Record<OrderStatus, { label: string; tone: Tone }> = {
   pending_payment: { label: '待支付', tone: 'warn' },
-  paid: { label: '已支付', tone: 'ok' },
-  fulfilled: { label: '已支付', tone: 'ok' },
+  paid: { label: '已支付', tone: 'neutral' },
+  fulfilled: { label: '已支付', tone: 'neutral' },
   cancelled: { label: '已取消', tone: 'neutral' },
   expired: { label: '超时取消', tone: 'neutral' },
 }

@@ -9,7 +9,7 @@ const NOTE_MAX = 200
 
 export const APPLICATION_STATUS: Readonly<Record<Application['status'], { label: string; tone: 'warn' | 'ok' | 'neutral' }>> = {
   pending: { label: '待审核', tone: 'warn' },
-  approved: { label: '已通过', tone: 'ok' },
+  approved: { label: '已通过', tone: 'neutral' },
   rejected: { label: '已驳回', tone: 'neutral' },
 }
 

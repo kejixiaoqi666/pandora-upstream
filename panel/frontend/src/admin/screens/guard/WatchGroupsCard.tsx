@@ -39,7 +39,7 @@ export function WatchGroupsCard() {
   const columns: TableColumn<WatchGroup>[] = [
     { key: 'name', header: '观察组', render: (g) => <span className={css.ellipsis} title={g.note || undefined}>{g.name}</span> },
     { key: 'members', header: '订阅数', width: '80px', render: (g) => g.members },
-    { key: 'baits', header: '诱饵', width: '80px', render: (g) => (g.baits.length ? <Tag tone="info">{g.baits.length} 条</Tag> : <Tag tone="warn">未配</Tag>) },
+    { key: 'baits', header: '诱饵', width: '80px', render: (g) => (g.baits.length ? <Tag tone="neutral">{g.baits.length} 条</Tag> : <Tag tone="warn">未配</Tag>) },
     { key: 'note', header: '备注', hideOnMobile: true, render: (g) => <span className={`${css.ellipsis} ${css.muted}`} title={g.note || undefined}>{g.note || '—'}</span> },
     { key: 'at', header: '建组时间', width: '168px', hideOnMobile: true, render: (g) => <span className={css.time}>{formatDateTime(g.created_at)}</span> },
     {

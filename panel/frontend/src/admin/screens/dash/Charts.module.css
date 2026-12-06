@@ -31,7 +31,7 @@
 }
 
 .deltaUp {
-  color: var(--ok);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -51,7 +51,7 @@
   width: 10px;
   height: 10px;
   border-radius: 2px;
-  background: var(--info);
+  background: var(--text-2);
   flex: none;
 }
 
@@ -111,7 +111,7 @@
 }
 
 .plotArea:focus-visible {
-  outline: 2px solid var(--info);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -127,7 +127,7 @@
 .bar {
   position: absolute;
   bottom: 0;
-  background: var(--info);
+  background: var(--text-2);
   border-radius: 3px 3px 0 0;
   opacity: 0.7;
   pointer-events: none;
@@ -161,7 +161,7 @@
   height: 8px;
   margin: calc(var(--space-4) * -1) 0 0 calc(var(--space-4) * -1);
   border-radius: 50%;
-  background: var(--info);
+  background: var(--text);
   border: 2px solid var(--surface);
   box-sizing: border-box;
 }

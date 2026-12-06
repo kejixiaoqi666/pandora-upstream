@@ -13,9 +13,9 @@
   font-style: normal;
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
-  padding: 2px 8px;
+  padding: var(--space-2) var(--space-8);
   border-radius: 99px;
-  margin-left: 6px;
+  margin-left: var(--space-4);
   vertical-align: 2px;
 }
 

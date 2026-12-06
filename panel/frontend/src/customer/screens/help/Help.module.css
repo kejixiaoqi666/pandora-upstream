@@ -2,14 +2,14 @@
 .hp {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
-  gap: 24px;
+  gap: var(--space-24);
   align-items: start;
 }
 
 .side {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-12);
   position: sticky;
   top: 40px;
   min-width: 0;
@@ -39,7 +39,8 @@
   box-sizing: border-box;
   width: 100%;
   height: 46px;
-  padding: 0 14px 0 42px;
+  padding: 0 var(--space-12);
+  padding-left: 42px; /* 几何：给左侧放大镜让位 */
   border-radius: 14px;
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--border);
@@ -64,7 +65,7 @@
 .nav {
   display: flex;
   flex-direction: column;
-  padding: 8px;
+  padding: var(--space-8);
   border-radius: 20px;
   background: var(--surface);
   box-shadow: var(--lift);
@@ -74,12 +75,12 @@
 .item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-8);
   min-height: 40px;
-  padding: 8px 10px 8px 12px;
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-12);
   border-radius: 12px;
   font-size: var(--fs-body-sm);
-  line-height: 1.45;
+  line-height: var(--lh-heading);
   color: var(--text);
   text-decoration: none;
   transition: background var(--motion-dur-fast);
@@ -106,7 +107,7 @@
 }
 
 .guideRow {
-  padding-left: 8px;
+  padding-left: var(--space-8);
   font-weight: var(--fw-semibold);
 }
 
@@ -144,12 +145,12 @@
 
 /* 分组之间只靠留白分开，不画线 */
 .group {
-  margin-top: 14px;
+  margin-top: var(--space-16);
 }
 
 .groupTitle {
   margin: 0;
-  padding: 6px 12px 4px;
+  padding: var(--space-8) var(--space-12) var(--space-4);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
   color: var(--text-2);
@@ -166,8 +167,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 24px 16px 20px;
+  gap: var(--space-12);
+  padding: var(--space-24) var(--space-16) var(--space-24);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -182,13 +183,13 @@
   border-radius: 24px;
   background: var(--surface);
   box-shadow: var(--lift);
-  padding: 32px 40px 28px;
+  padding: var(--space-32);
 }
 
 .back {
   display: none;
   align-items: center;
-  margin-bottom: 14px;
+  margin-bottom: var(--space-16);
   font-size: var(--fs-body-sm);
   color: var(--link);
   font-weight: var(--fw-semibold);
@@ -207,18 +208,18 @@
 
 /* 文章标题在卡片里：16 加粗（卡片标题），比页标题（h1 24）低一级 */
 .title {
-  margin: 0 0 20px;
+  margin: 0 0 var(--space-24);
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
-  line-height: 1.5;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
 }
 
 .p {
-  margin: 0 0 14px;
+  margin: 0 0 var(--space-16);
   max-width: 640px;
   font-size: var(--fs-body);
-  line-height: 1.8;
+  line-height: var(--lh-body);
   color: var(--text);
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -226,7 +227,7 @@
 }
 
 .h3 {
-  margin: 28px 0 8px;
+  margin: var(--space-24) 0 var(--space-8);
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
   color: var(--text);
@@ -234,13 +235,13 @@
 
 /* 文末「仍未解决？提交工单 ›」：一行字，靠留白与正文分开 */
 .fb {
-  margin: 32px 0 0;
+  margin: var(--space-32) 0 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .fb a {
-  margin-left: 4px;
+  margin-left: var(--space-4);
   color: var(--link);
   font-weight: var(--fw-semibold);
   text-decoration: none;
@@ -248,7 +249,6 @@
 
 .fb a:hover {
   color: var(--link-hover);
-  text-decoration: underline;
 }
 
 .fb a:focus-visible {
@@ -260,15 +260,15 @@
 /* 指南：设备切换（radiogroup，方向键可换） */
 .dev {
   display: flex;
-  gap: 8px;
-  margin: 0 0 16px;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-16);
 }
 
 .devBtn {
   cursor: pointer;
   flex: none;
   min-height: 36px;
-  padding: 0 14px;
+  padding: 0 var(--space-16);
   border: none;
   border-radius: 10px;
   font: inherit;
@@ -302,16 +302,16 @@
 .hint {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   font-size: var(--fs-body-sm);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   color: var(--text-2);
 }
 
 .hint > svg {
   flex: none;
-  margin-top: 3px;
+  margin-top: var(--space-4);
   color: var(--text-2);
 }
 
@@ -319,12 +319,12 @@
 .apps {
   display: flex;
   flex-direction: column;
-  gap: 28px;
-  margin: 28px 0;
+  gap: var(--space-24);
+  margin: var(--space-24) 0;
 }
 
 .gaTitle {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-12);
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
   color: var(--text);
@@ -337,16 +337,16 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .steps li {
   counter-increment: s;
   display: flex;
-  gap: 12px;
+  gap: var(--space-12);
   padding: 0;
   font-size: var(--fs-body-sm);
-  line-height: 1.7;
+  line-height: var(--lh-body);
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -356,11 +356,14 @@
   flex: none;
   width: 22px;
   height: 22px;
-  margin-top: 1px;
+  margin-top: 1px; /* 几何：编号圆与首行文字光学对齐 */
   border-radius: 50%;
   background: var(--surface-2);
   color: var(--text-2);
-  font: var(--fw-semibold) var(--fs-body-sm) / 22px var(--font-ui);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+  line-height: 22px; /* 几何：与圆的高度相同，数字竖直居中 */
   text-align: center;
 }
 
@@ -372,14 +375,17 @@
 /* App 自己的按钮名、页面名（照它的中文界面原样写）：键帽，一眼看出「点这个」 */
 .kbd {
   display: inline-block;
-  margin: 0 3px;
-  padding: 0 7px;
+  margin: 0 var(--space-4);
+  padding: 0 var(--space-8);
   border-radius: 7px;
   background: var(--surface);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--shade) 16%, transparent),
     0 2px 0 color-mix(in srgb, var(--shade) 12%, transparent);
-  font: var(--fw-semibold) var(--fs-body-sm) / 22px var(--font-ui);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-body);
   color: var(--text);
   white-space: nowrap;
 }
@@ -395,12 +401,12 @@
   /* 手机上目录与文章分两屏 */
   .hp {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: var(--space-16);
   }
 
   .side {
     position: static;
-    gap: 16px;
+    gap: var(--space-16);
   }
 
   .hp[data-view='article'] .side {
@@ -413,18 +419,18 @@
 
   /* 手机上同一张目录卡，行高给足手指，行尾 › 常显（点进下一屏） */
   .nav {
-    padding: 6px;
+    padding: var(--space-8);
   }
 
   .guideRow,
   .item {
     min-height: 50px;
-    padding: 10px 12px;
+    padding: var(--space-8) var(--space-12);
     font-size: var(--fs-body);
   }
 
   .guideRow {
-    padding-left: 10px;
+    padding-left: var(--space-8);
   }
 
   .chev {
@@ -439,7 +445,7 @@
   }
 
   .ha {
-    padding: 22px 20px 22px;
+    padding: var(--space-24) var(--space-24) var(--space-24);
     border-radius: 22px;
   }
 
@@ -448,7 +454,7 @@
   }
 
   .title {
-    margin: 10px 0 16px;
+    margin: var(--space-8) 0 var(--space-16);
   }
 
   /* 四个设备都要看得见：放不下就折行，不横滑藏起 */
@@ -457,7 +463,7 @@
   }
 
   .apps {
-    gap: 24px;
-    margin: 24px 0;
+    gap: var(--space-24);
+    margin: var(--space-24) 0;
   }
 }

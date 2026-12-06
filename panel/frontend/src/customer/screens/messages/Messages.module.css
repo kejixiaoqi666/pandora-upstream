@@ -8,7 +8,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 /* 全部标为已读（样稿 .read-all） */
@@ -20,7 +20,7 @@
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
   color: var(--link);
-  padding: 6px 4px;
+  padding: var(--space-8) var(--space-4);
 }
 
 .readAll[disabled] {
@@ -38,18 +38,18 @@
  * ------------------------------------------------------------------------ */
 .filters {
   height: auto;
-  margin-top: 16px;
+  margin-top: var(--space-16);
   padding: 0;
   border: 0;
   background: none;
-  gap: 8px;
+  gap: var(--space-8);
   max-width: 100%;
 }
 
 /* 不画框：只有选中项一层浅底 */
 .filters button {
   height: 34px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border-radius: 999px;
   font-size: var(--fs-body-sm);
 }
@@ -59,8 +59,8 @@
   all: unset;
   box-sizing: border-box;
   display: block;
-  margin: 14px auto 0;
-  padding: 8px 12px;
+  margin: var(--space-16) auto 0;
+  padding: var(--space-8) var(--space-12);
   cursor: pointer;
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
@@ -84,13 +84,13 @@
 
 /* 通知卡：所有分组在一张卡里，与上面的筛选隔开 */
 .cards {
-  margin-top: 14px;
+  margin-top: var(--space-16);
 }
 
 /* 卡里的组名（今天 / 昨天 / 近 7 天 / 更早）：一行小字，与上一组用一条线隔开 */
 .day {
   margin: 0;
-  padding: 14px 20px 4px;
+  padding: var(--space-16) var(--space-24) var(--space-4);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
   color: var(--text-2);
@@ -107,9 +107,9 @@
 
 .nt {
   display: flex;
-  gap: 14px;
+  gap: var(--space-12);
   align-items: flex-start;
-  padding: 16px 20px;
+  padding: var(--space-16) var(--space-24);
   position: relative;
   transition: background 0.15s;
 }
@@ -119,10 +119,10 @@ button.nt {
   all: unset;
   box-sizing: border-box;
   display: flex;
-  gap: 14px;
+  gap: var(--space-12);
   align-items: flex-start;
   width: 100%;
-  padding: 16px 20px;
+  padding: var(--space-16) var(--space-24);
   position: relative;
   cursor: pointer;
   text-align: left;
@@ -141,7 +141,7 @@ button.nt:focus-visible {
 }
 
 .ntIco {
-  margin-top: 1px;
+  margin-top: 1px; /* 几何：图标与首行文字光学对齐 */
 }
 
 .text {
@@ -157,9 +157,9 @@ button.nt:focus-visible {
 }
 
 .text p {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
   font-size: var(--fs-body-sm);
-  line-height: 1.55;
+  line-height: var(--lh-body);
   color: var(--text-2);
   display: -webkit-box;
   -webkit-line-clamp: 1;
@@ -172,7 +172,7 @@ button.nt:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 10px;
+  gap: var(--space-8);
   flex: none;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
@@ -210,15 +210,15 @@ button.nt:focus-visible {
  * 公告（样稿 .an）：标签 + 标题 + 完整正文
  * ------------------------------------------------------------------------ */
 .anList {
-  margin: 18px 0 0;
+  margin: var(--space-16) 0 0;
   padding: 0;
   list-style: none;
 }
 
 .an {
   display: flex;
-  gap: 14px;
-  padding: 18px 20px;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-24);
 }
 
 .an + .an {
@@ -237,9 +237,9 @@ button.nt:focus-visible {
 }
 
 .anText p {
-  margin: 6px 0 0;
+  margin: var(--space-8) 0 0;
   font-size: var(--fs-body-sm);
-  line-height: 1.65;
+  line-height: var(--lh-body);
   color: var(--text-2);
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -247,8 +247,8 @@ button.nt:focus-visible {
 
 .tags {
   display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
 }
 
 .date {
@@ -261,23 +261,23 @@ button.nt:focus-visible {
 @media (max-width: 959px) {
   .nt,
   button.nt {
-    padding: 14px 16px;
-    gap: 12px;
+    padding: var(--space-16);
+    gap: var(--space-12);
   }
 
   .day {
-    padding: 12px 16px 2px;
+    padding: var(--space-12) var(--space-16) var(--space-2);
   }
 
   .an {
-    padding: 16px;
+    padding: var(--space-16);
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-8);
   }
 }
 
 /* 补回：emptyBox（对应 TSX 里补回的结构，默认界面也用） */
 /* 空状态卡：与上面的切换条隔开，不贴在一起 */
 .emptyBox {
-  margin-top: 16px;
+  margin-top: var(--space-16);
 }

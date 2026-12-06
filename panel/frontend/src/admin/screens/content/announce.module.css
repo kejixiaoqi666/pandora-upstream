@@ -30,13 +30,13 @@
   opacity: 0.5;
 }
 
-/* 级别文字颜色（设计稿 220–229：普通灰、提示 info、警告 warn、紧急 danger） */
+/* 级别文字颜色：普通灰、提示正文色、警告 warn、紧急 danger */
 .sev_info {
   color: var(--text-2);
 }
 
 .sev_notice {
-  color: var(--info);
+  color: var(--text);
 }
 
 .sev_warning {
@@ -89,13 +89,13 @@
   font-size: var(--fs-body-sm);
 }
 
-/* 冲突横幅沿用 info 色；「别人刚改过」用 warn 色 */
+/* 冲突横幅中性底；「别人刚改过」用 warn 色 */
 .banner {
   padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--info-line);
+  border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  background: var(--info-soft);
-  color: var(--info);
+  background: var(--surface-2);
+  color: var(--text);
   font-size: var(--fs-body-sm);
 }
 

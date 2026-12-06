@@ -105,7 +105,7 @@ describe('处置级别', () => {
     expect(defenseLevelTone(4)).toBe('danger')
     expect(defenseLevelTone(3)).toBe('danger')
     expect(defenseLevelTone(2)).toBe('warn')
-    expect(defenseLevelTone(1)).toBe('info')
+    expect(defenseLevelTone(1)).toBe('neutral')
     expect(defenseLevelTone(0)).toBe('neutral')
   })
 

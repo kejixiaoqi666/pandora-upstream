@@ -30,7 +30,7 @@
 }
 
 .healthOk {
-  color: var(--ok);
+  color: var(--text);
 }
 
 .healthWarn {

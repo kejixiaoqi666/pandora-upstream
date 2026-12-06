@@ -58,7 +58,7 @@ export function priceSummary(row: Pick<PlanRow, 'kind' | 'prices' | 'reset'>): {
 
 export interface RowFlag {
   label: string
-  tone: 'warn' | 'info' | 'neutral'
+  tone: 'warn' | 'neutral'
   /** 悬停说明：这是什么意思、去哪改（12-06：说明放在会产生疑问的标签上，不常驻） */
   hint: string
 }
@@ -73,7 +73,7 @@ export function rowFlags(row: Pick<PlanRow, 'status' | 'draft_version' | 'pool_i
   else if (row.draft_version !== null) out.push({ label: `v${row.draft_version} 待发布`, tone: 'warn', hint: '改过的用量还没发布，老用户仍按旧版本' })
   if (row.pool_ids.length === 0 || row.node_count === 0) out.push({ label: '没有节点', tone: 'warn', hint: '买了是空订阅：在详情「权限组」里选一个有节点的组' })
   if (row.visibility === 'hidden') out.push({ label: '隐藏', tone: 'neutral', hint: '用户端不显示：在详情「销售」里改' })
-  if (row.recommended) out.push({ label: '推荐', tone: 'info', hint: '用户端排在前面并标「推荐」' })
+  if (row.recommended) out.push({ label: '推荐', tone: 'neutral', hint: '用户端排在前面并标「推荐」' })
   return out
 }
 

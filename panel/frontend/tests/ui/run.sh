@@ -10,6 +10,7 @@
 #   UI_WORK      worktree 放哪（缺省临时目录，跑完删掉；给了就保留，已在对的提交上就直接复用）
 #   UI_PREPARE_ONLY=1  只准备 worktree 与依赖就退出（CI 在带令牌的步骤里先装好依赖）
 #   UI_ACK       额外声明的端（customer / admin），与提交尾注 UI-Changed: 合并
+# 同目录的 compare.sh 用 source 借这里的函数（下面 main 只在直接执行时跑）。
 set -euo pipefail
 
 FRONT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -22,22 +23,21 @@ resolve() { # 提交号 → 完整 sha；空、全 0 或找不到时输出空
   [[ -z $ref || $ref =~ ^0+$ ]] && return 0
   git -C "$REPO" rev-parse --verify --quiet "$ref^{commit}" || true
 }
-BASE=$(resolve "${1:-}")
-HEAD_SHA=$(resolve "${2:-}")
-[[ -n ${1:-} && ! ${1:-} =~ ^0+$ && -z $BASE ]] && echo "base「$1」不是本仓库里的提交，只跑运行时检查" >&2
 
-if [[ -n ${UI_WORK:-} ]]; then
-  WORK=$UI_WORK; mkdir -p "$WORK"
-else
-  WORK=$(mktemp -d)
-  # trap 里也是 set -e：没建的 worktree 删不掉不能顶掉脚本本来的退出码
-  cleanup() {
-    git -C "$REPO" worktree remove --force "$WORK/base" 2>/dev/null || true
-    git -C "$REPO" worktree remove --force "$WORK/head" 2>/dev/null || true
-    rm -rf "$WORK"
-  }
-  trap cleanup EXIT
-fi
+prepare_work() { # 定下 WORK（放 worktree 的目录）；临时目录在退出时连 worktree 一起删
+  if [[ -n ${UI_WORK:-} ]]; then
+    WORK=$UI_WORK; mkdir -p "$WORK"
+  else
+    WORK=$(mktemp -d)
+    trap cleanup EXIT
+  fi
+}
+
+cleanup() { # trap 里也是 set -e：没建的 worktree 删不掉不能顶掉脚本本来的退出码
+  git -C "$REPO" worktree remove --force "$WORK/base" 2>/dev/null || true
+  git -C "$REPO" worktree remove --force "$WORK/head" 2>/dev/null || true
+  rm -rf "$WORK"
+}
 
 checkout() { # checkout <名字> <sha>：在 $WORK/<名字> 准备好该提交的前端，输出它的 panel/frontend 目录
   local dir="$WORK/$1" sha=$2
@@ -58,56 +58,73 @@ checkout() { # checkout <名字> <sha>：在 $WORK/<名字> 准备好该提交�
   echo "$front"
 }
 
-[[ -n $BASE ]] && BASE_FRONT=$(checkout base "$BASE")
-[[ -n $HEAD_SHA ]] && HEAD_FRONT=$(checkout head "$HEAD_SHA")
-[[ ${UI_PREPARE_ONLY:-} == 1 ]] && exit 0
-
-rm -rf "$UI_OUT"; mkdir -p "$UI_OUT"
 pw() { (cd "$FRONT" && npx playwright test -c "$CONFIG" "$@"); }
 
-if [[ -z $BASE ]]; then
-  echo "== 运行时检查（当前检出）"
-  UI_ROOT=$FRONT pw --project=runtime
-  exit
-fi
+snapshot_base() { # snapshot_base <base 的前端目录>：base 的假后端写一遍截图快照到 $UI_OUT/snapshots
+  export UI_SNAPSHOT_DIR="$UI_OUT/snapshots"
+  UI_ROOT=$1 UI_OUT="$UI_OUT/base" pw --project=screens --update-snapshots=all --reporter=line
+}
 
-# 声明：base..head 之间任一提交说明里的 `UI-Changed: customer, admin`，再并上环境里给的
-TIP=${HEAD_SHA:-HEAD}
-TRAILERS=$(git -C "$REPO" log --format=%B "$BASE..$TIP" | sed -n 's/^UI-Changed:[[:space:]]*//Ip')
-UI_ACK=$(echo "${UI_ACK:-} $TRAILERS" | tr ',A-Z' ' a-z' | xargs)
-export UI_ACK
-echo "== base ${BASE:0:9} → head ${HEAD_SHA:-当前检出}；声明改动的端：${UI_ACK:-无}"
+main() {
+  BASE=$(resolve "${1:-}")
+  HEAD_SHA=$(resolve "${2:-}")
+  [[ -n ${1:-} && ! ${1:-} =~ ^0+$ && -z $BASE ]] && echo "base「$1」不是本仓库里的提交，只跑运行时检查" >&2
+  prepare_work
+  [[ -n $BASE ]] && BASE_FRONT=$(checkout base "$BASE")
+  [[ -n $HEAD_SHA ]] && HEAD_FRONT=$(checkout head "$HEAD_SHA")
+  [[ ${UI_PREPARE_ONLY:-} == 1 ]] && exit 0
 
-export UI_SNAPSHOT_DIR="$UI_OUT/snapshots"
-echo "== 1/2 base 写截图快照"
-UI_ROOT=$BASE_FRONT UI_OUT="$UI_OUT/base" pw --project=screens --update-snapshots=all --reporter=line
+  rm -rf "$UI_OUT"; mkdir -p "$UI_OUT"
 
-status=0
-if [[ -n $HEAD_SHA ]]; then
-  echo "== 2/2 head（${HEAD_SHA:0:9}）比截图"
-  UI_ROOT=$HEAD_FRONT pw --project=screens || status=$?
-else
-  echo "== 2/2 当前检出比截图"
-  UI_ROOT=$FRONT pw --project=screens || status=$?
-fi
+  if [[ -z $BASE ]]; then
+    echo "== 运行时检查（当前检出）"
+    UI_ROOT=$FRONT pw --project=runtime
+    exit
+  fi
 
-# 改动清单（job summary 用）
-{
-  echo "### 界面守卫：截图与 base（${BASE:0:9}）不同的页面"
-  for app in customer admin; do
-    f="$UI_OUT/changed-$app.txt"
-    if [[ ! -f $f ]]; then echo "- $app：没比完（看报告）"
-    elif [[ ! -s $f ]]; then echo "- $app：没有"
-    else
-      echo "- $app：$(wc -l <"$f") 页$([[ " $UI_ACK " == *" $app "* ]] && echo "（已由 UI-Changed 声明）")"
-      sed 's/^/  - /' "$f"
-    fi
-  done
-} | tee "$UI_OUT/summary.md"
+  # 声明：base..head 之间任一提交说明里的 `UI-Changed: customer, admin`，再并上环境里给的
+  local tip=${HEAD_SHA:-HEAD}
+  local trailers
+  trailers=$(git -C "$REPO" log --format=%B "$BASE..$tip" | sed -n 's/^UI-Changed:[[:space:]]*//Ip')
+  UI_ACK=$(echo "${UI_ACK:-} $trailers" | tr ',A-Z' ' a-z' | xargs)
+  export UI_ACK
+  echo "== base ${BASE:0:9} → head ${HEAD_SHA:-当前检出}；声明改动的端：${UI_ACK:-无}"
 
-# 运行时检查另起一套服务：和截图共用一个假后端时，多登录的一次会在「登录的设备」里多出一台，截图就不一样了
-if [[ -z $HEAD_SHA ]]; then
-  echo "== 运行时检查（当前检出）"
-  UI_ROOT=$FRONT UI_OUT="$UI_OUT/runtime" pw --project=runtime || status=$?
-fi
-exit $status
+  echo "== 1/2 base 写截图快照"
+  snapshot_base "$BASE_FRONT"
+
+  local status=0
+  if [[ -n $HEAD_SHA ]]; then
+    echo "== 2/2 head（${HEAD_SHA:0:9}）比截图"
+    UI_ROOT=$HEAD_FRONT pw --project=screens || status=$?
+  else
+    echo "== 2/2 当前检出比截图"
+    UI_ROOT=$FRONT pw --project=screens || status=$?
+  fi
+
+  # 改动清单（job summary 用）
+  {
+    echo "### 界面守卫：截图与 base（${BASE:0:9}）不同的页面与打开状态"
+    for app in customer admin; do
+      # 每端两份：pages（每页首屏）、states（打开状态）；少一份说明那个用例没走完
+      local pages="$UI_OUT/changed-$app-pages.txt" states="$UI_OUT/changed-$app-states.txt" lines
+      lines=$(cat "$pages" "$states" 2>/dev/null || true)
+      if [[ ! -f $pages || ! -f $states ]]; then echo "- $app：没比完（看报告）"
+      elif [[ -z $lines ]]; then echo "- $app：没有"
+      fi
+      if [[ -n $lines ]]; then
+        echo "- $app：$(grep -c . <<<"$lines") 处$([[ " $UI_ACK " == *" $app "* ]] && echo "（已由 UI-Changed 声明）")"
+        sed 's/^/  - /' <<<"$lines"
+      fi
+    done
+  } | tee "$UI_OUT/summary.md"
+
+  # 运行时检查另起一套服务：和截图共用一个假后端时，多登录的一次会在「登录的设备」里多出一台，截图就不一样了
+  if [[ -z $HEAD_SHA ]]; then
+    echo "== 运行时检查（当前检出）"
+    UI_ROOT=$FRONT UI_OUT="$UI_OUT/runtime" pw --project=runtime || status=$?
+  fi
+  exit $status
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi

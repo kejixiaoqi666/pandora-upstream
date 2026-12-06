@@ -78,7 +78,7 @@ export function PlacementPicker({
               <span className={css.placeText}>
                 <span id={titleId} className={css.placeTitle}>
                   {placementTitle(o, targetPlan)}
-                  {badge && <Tag tone="info">{badge}</Tag>}
+                  {badge && <Tag tone="neutral">{badge}</Tag>}
                   {entrySubscriptionId !== null && o.subscription_id === entrySubscriptionId && <Tag tone="outline">你点的这份</Tag>}
                 </span>
                 <span id={resultId} className={css.placeResult}>

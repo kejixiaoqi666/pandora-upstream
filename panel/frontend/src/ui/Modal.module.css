@@ -63,7 +63,7 @@
 
 .eyebrow {
   font-family: var(--font-mono);
-  font-size: var(--fs-micro);
+  font-size: var(--fs-body-sm);
   letter-spacing: 0.06em;
   color: var(--warn);
 }
@@ -78,7 +78,7 @@
 
 .subtitle {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .body {
@@ -156,7 +156,7 @@
 
   .foot {
     flex-wrap: wrap;
-    padding-bottom: calc(var(--space-24) + env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--space-24) + env(safe-area-inset-bottom)); /* 几何：底部安全区，常规屏上就是 24 */
   }
 
   .grow {

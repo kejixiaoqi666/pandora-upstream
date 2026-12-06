@@ -121,13 +121,13 @@ export function serverRowFlag(s: Server, now: Date = new Date()): { label: strin
     .join('\n')
   const flag = (label: string, tone: Tone) => ({ label, tone, hint })
   if (state.label !== '在线') return flag(state.label, state.tone)
-  if (upgradeLine && upgradeLine.tone !== 'ok') return flag(upgradeLine.tone === 'info' ? '升级中' : '升级没成功', upgradeLine.tone)
+  if (upgradeLine && upgradeLine.label !== '已升级') return flag(upgradeLine.label === '升级中' ? '升级中' : '升级没成功', upgradeLine.tone)
   if (blockNote) return flag('不能在线升级', 'warn')
   if (s.never_seen_node_count > 0) return flag('节点端未上报', 'warn')
   if (coverage?.label === '仅 gRPC') return flag('需补备用通道', 'warn')
-  if (coverage?.label === '备用通道接管中') return flag('备用通道接管', 'info')
+  if (coverage?.label === '备用通道接管中') return flag('备用通道接管', 'neutral')
   if (coverage?.label === '通道配置未上报') return flag('通道未上报', 'neutral')
-  if (offer && !upgradeLine) return flag('可升级', 'info')
+  if (offer && !upgradeLine) return flag('可升级', 'neutral')
   return null
 }
 
@@ -486,7 +486,7 @@ export function capacityMinimum(fields: Readonly<Record<string, string>>): numbe
 // 权限组
 // ---------------------------------------------------------------------------
 export const POOL_STATUS: Readonly<Record<PoolStatus, { label: string; tone: Tone }>> = {
-  active: { label: '启用', tone: 'ok' },
+  active: { label: '启用', tone: 'neutral' },
   draining: { label: '排空中', tone: 'warn' },
   disabled: { label: '已停用', tone: 'neutral' },
 }
@@ -607,9 +607,9 @@ export function installCommandWith(command: string, kernelDefense: boolean): str
 }
 
 export const UPGRADE_STATUS: Readonly<Record<UpgradeStatus, { label: string; tone: Tone }>> = {
-  sent: { label: '升级中', tone: 'info' },
-  staged: { label: '升级中', tone: 'info' },
-  succeeded: { label: '已升级', tone: 'ok' },
+  sent: { label: '升级中', tone: 'neutral' },
+  staged: { label: '升级中', tone: 'neutral' },
+  succeeded: { label: '已升级', tone: 'neutral' },
   failed: { label: '失败', tone: 'danger' },
   rolled_back: { label: '已装回旧版', tone: 'warn' },
   timed_out: { label: '超时', tone: 'warn' },

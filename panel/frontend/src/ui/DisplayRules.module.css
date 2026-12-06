@@ -18,7 +18,7 @@
 }
 
 .good {
-  border-top: 3px solid var(--ok);
+  border-top: 3px solid var(--border-strong);
 }
 
 .bad {
@@ -26,14 +26,14 @@
 }
 
 .verdict {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
   color: var(--text-2);
 }
 
 .why {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .rows {
@@ -71,7 +71,7 @@
 
 .inlineNote {
   color: var(--warn);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .chip {
@@ -90,7 +90,7 @@
 .slot {
   visibility: hidden;
   padding: 0 var(--space-8);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 /* 整张表格的正反例上下排，半宽放不下列 */

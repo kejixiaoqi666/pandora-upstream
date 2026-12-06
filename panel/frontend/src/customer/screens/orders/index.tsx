@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatMoney } from '../../../core/format'
 import { href, navigate, useHashLocation } from '../../../core/router'
-import { Empty, QueryView, Segmented, Skeleton, Tag } from '../../../ui'
+import { Empty, FilterTabs, QueryView, Skeleton, Tag } from '../../../ui'
 import { Btn, cx, GroupHeader, Icon, IconDisc, type IconName, Num, Rows } from '../../kit'
 import {
   groupByMonth,
@@ -78,7 +78,6 @@ function OrderList({
   const total = pages.data?.pages[0]?.total ?? 0
   const selectedLoaded = selected !== undefined && rows.some((r) => r.id === selected)
 
-  const count = (f: OrderFilter) => (!counts ? null : f === 'all' ? counts.paid + counts.closed : f === 'paid' ? counts.paid : counts.closed)
   const filters = Object.keys(FILTER_LABELS) as OrderFilter[]
   const neverOrdered = filter === 'all' && pages.isSuccess && total === 0 && (!counts || counts.open === 0)
   // 只有迁移前的订单时，空状态说的是「本站还没有新订单」（同一查询键，下面那块共用缓存）
@@ -98,27 +97,12 @@ function OrderList({
       ) : (
         <>
           <div className={css.tools}>
-            <Segmented
-              className={css.seg}
+            {/* 筛列表用 FilterTabs（规范第 6 节）；三项都不用处理，不带计数（待支付在上面单独一块） */}
+            <FilterTabs
               label="订单状态"
-              size="sm"
               value={filter}
               onChange={onFilter}
-              options={filters.map((f) => {
-                const n = count(f)
-                return {
-                  value: f,
-                  label:
-                    n === null ? (
-                      FILTER_LABELS[f]
-                    ) : (
-                      <>
-                        {FILTER_LABELS[f]}
-                        <em className={css.segCount}>{n}</em>
-                      </>
-                    ),
-                }
-              })}
+              items={filters.map((f) => ({ value: f, label: FILTER_LABELS[f] }))}
             />
             <span className={css.toolsHint}>点一笔看明细</span>
           </div>

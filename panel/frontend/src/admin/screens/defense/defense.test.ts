@@ -110,7 +110,7 @@ describe('parseEffective', () => {
 
 describe('serverSync', () => {
   it('is synced when the node applied the current revision and nothing is capped', () => {
-    expect(serverSync(server(), desired, NOW)).toMatchObject({ kind: 'synced', tone: 'ok' })
+    expect(serverSync(server(), desired, NOW)).toMatchObject({ kind: 'synced', tone: 'neutral' })
   })
   it('is pending when the node is on an older revision', () => {
     expect(serverSync(server({ applied_revision: 4 }), desired, NOW)).toMatchObject({ kind: 'pending' })
@@ -152,10 +152,10 @@ describe('kernelFWView', () => {
   const view = (kernel_fw: string, kernel_fw_scan_flags = 0) => kernelFWView({ kernel_fw, kernel_fw_scan_flags })
   const CODES = ['ok', 'idle', 'off', 'truncated', 'helper_error', 'no_helper', 'no_snapshot', '', 'unknown'] as const
 
-  it('every code has its own label, and only ok is green', () => {
+  it('every code has its own label, and only failures are coloured', () => {
     expect(new Set(CODES.map((c) => view(c).label)).size).toBe(CODES.length)
     for (const c of CODES) expect(view(c).detail.length).toBeGreaterThan(10)
-    expect(CODES.filter((c) => view(c).tone === 'ok')).toEqual(['ok'])
+    expect(view('ok').tone).toBe('neutral')
     expect(view('helper_error').tone).toBe('danger')
     expect(view('no_helper').tone).toBe('danger')
   })

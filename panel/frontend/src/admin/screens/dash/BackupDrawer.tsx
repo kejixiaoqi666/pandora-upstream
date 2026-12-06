@@ -19,13 +19,13 @@ const COLUMNS: TableColumn<BackupFile>[] = [
   { key: 'name', header: '文件', mono: true, render: (f) => f.name },
   { key: 'size', header: '大小', align: 'right', hideOnMobile: true, render: (f) => formatBytes(f.size) },
   { key: 'at', header: '时间', render: (f) => <span title={formatDateTime(f.created_at)}>{relativeTime(f.created_at)}</span> },
-  { key: 'sum', header: '校验', hideOnMobile: true, render: (f) => (f.has_checksum ? <Tag tone="ok">有</Tag> : <Tag tone="danger">缺失</Tag>) },
-  { key: 'seal', header: '封条', hideOnMobile: true, render: (f) => (f.has_seal ? <Tag tone="ok">有</Tag> : <Tag tone="danger">缺失</Tag>) },
+  { key: 'sum', header: '校验', hideOnMobile: true, render: (f) => (f.has_checksum ? <Tag tone="neutral">有</Tag> : <Tag tone="danger">缺失</Tag>) },
+  { key: 'seal', header: '封条', hideOnMobile: true, render: (f) => (f.has_seal ? <Tag tone="neutral">有</Tag> : <Tag tone="danger">缺失</Tag>) },
 ]
 
 export function BackupDrawer({ open, onClose, backup }: { open: boolean; onClose: () => void; backup: BackupStatus }) {
   const summary = backupSummary(backup)
-  const tone = summary.state === 'ok' ? 'ok' : summary.state === 'unknown' ? 'neutral' : 'warn'
+  const tone = summary.state === 'ok' || summary.state === 'unknown' ? 'neutral' : 'warn'
   return (
     <Drawer open={open} onClose={onClose} width={640} title="数据库备份" subtitle={<Tag tone={tone}>{summary.meta}</Tag>}>
       <div className={css.drawerStack}>

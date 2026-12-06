@@ -47,6 +47,6 @@
 /* 从菜单快捷方式打开时定位的那一项：底色向外铺开一圈，不改布局 */
 .focus {
   border-radius: var(--radius-sm);
-  background: var(--brand-soft);
-  box-shadow: 0 0 0 6px var(--brand-soft);
+  background: var(--surface-3);
+  box-shadow: 0 0 0 6px var(--surface-3);
 }

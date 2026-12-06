@@ -11,7 +11,7 @@ export type MenuEntry =
       /** 左侧图标（Hugeicons 16px），颜色随文字 */
       icon?: ReactNode
       onSelect: () => void
-      /** 右侧辅助信息（余额等），--text-3 等宽数字 */
+      /** 右侧辅助信息（余额等），--text-2 等宽数字 */
       hint?: ReactNode
       /** 当前页：--surface-3 底 */
       current?: boolean

@@ -3,7 +3,7 @@ import { ApiError } from '../../../core/api'
 import { failureText } from '../../../core/error-ref'
 import { formatMoney } from '../../../core/format'
 import { isUSDTMethod, payoutAccountHint, withdrawMethodLabel } from '../../../core/withdraw-methods'
-import { Input, useToast } from '../../../ui'
+import { HoldButton, Input, useToast } from '../../../ui'
 import { Btn, Num, Sheet } from '../../kit'
 import type { Commission } from '../../queries'
 import { useRequestWithdrawal, useTransferCommission } from './api'
@@ -16,7 +16,7 @@ import css from './Referral.module.css'
 // 幂等键：断网与 5xx 保留键（重试要拿回同一结果）；成功或 4xx 业务拒绝即动作结束、丢弃键
 // ---------------------------------------------------------------------------
 
-/** 转入余额：确认一次，写明转了就不能提现；失败留在弹层里报错 */
+/** 转入余额：动钱、转了不能转回，确认键长按（design-spec 第 9 节）；写明转了就不能提现；失败留在弹层里报错 */
 export function TransferSheet({ open, onClose, summary }: { open: boolean; onClose: () => void; summary: Commission['summary'] }) {
   const toast = useToast()
   const transfer = useTransferCommission()
@@ -39,6 +39,8 @@ export function TransferSheet({ open, onClose, summary }: { open: boolean; onClo
     } catch (e) {
       if (endsIntent(e)) transferKey.reset()
       setError(failureText(e, '转入失败，请稍后重试'))
+      // 抛给长按按钮：退回初始状态，可以再按
+      throw e
     }
   }
 
@@ -50,12 +52,12 @@ export function TransferSheet({ open, onClose, summary }: { open: boolean; onClo
       dismissible={!transfer.isPending}
       actions={
         <>
-          <Btn tone="soft" onClick={close}>
+          <Btn tone="soft" onClick={close} disabled={transfer.isPending}>
             再想想
           </Btn>
-          <Btn tone="hot" busy={transfer.isPending} onClick={() => void doTransfer()}>
-            转入余额
-          </Btn>
+          <HoldButton variant="primary" onConfirm={doTransfer} confirmAgainLabel="再点一次确认转入" doneLabel="已转入">
+            按住转入余额
+          </HoldButton>
         </>
       }
     >

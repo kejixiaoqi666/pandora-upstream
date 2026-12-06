@@ -7,19 +7,19 @@
 
 /* 邀请卡 → 佣金卡 18；邀请码区与记录切换上边距 34；记录列表上边距 14 */
 .commArea {
-  margin-top: 18px;
+  margin-top: var(--space-16);
 }
 
 .codeArea {
-  margin-top: 34px;
+  margin-top: var(--space-32);
 }
 
 .tools {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin: 34px 0 0;
+  gap: var(--space-12);
+  margin: var(--space-32) 0 0;
 }
 
 .tools .seg {
@@ -32,7 +32,7 @@
 
 /* 「邀请记录」的计数（样稿 .tools .seg em） */
 .cnt {
-  margin-left: 4px;
+  margin-left: var(--space-4);
   font-family: var(--font-ui);
   font-style: normal;
   font-weight: var(--fw-semibold);
@@ -40,14 +40,14 @@
 }
 
 .rec {
-  margin-top: 14px;
+  margin-top: var(--space-16);
 }
 
 /* ===========================================================================
  * 邀请卡（样稿 .inv）
  * ========================================================================= */
 .inv {
-  padding: 30px 34px 0;
+  padding: var(--space-32) var(--space-32) 0;
   border-radius: 28px;
   background: var(--surface);
   box-shadow: var(--lift), 0 0 0 1.5px var(--border);
@@ -55,23 +55,23 @@
 }
 
 .invH {
-  margin: 14px 0 0;
+  margin: var(--space-16) 0 0;
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
-  line-height: 1.35;
+  line-height: var(--lh-heading);
   letter-spacing: -0.01em;
 }
 
 .invNum {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-8);
   font-size: 56px; /* 展示尺寸：大数字 */
   line-height: 1;
   letter-spacing: -0.03em;
 }
 
 .invNum small {
-  margin-left: 2px;
+  margin-left: var(--space-2);
   font-size: var(--fs-h1);
 }
 
@@ -79,14 +79,14 @@
 .how {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 16px 0 0;
+  gap: var(--space-8);
+  margin: var(--space-16) 0 0;
   padding: 0;
   list-style: none;
 }
 
 .how li {
-  padding: 5px 10px;
+  padding: var(--space-4) var(--space-8);
   border-radius: 99px;
   background: color-mix(in srgb, var(--surface) 80%, transparent);
   box-shadow: 0 0 0 1px var(--border);
@@ -95,15 +95,15 @@
 }
 
 .how b {
-  margin-right: 4px;
+  margin-right: var(--space-4);
   font-family: var(--font-ui);
   color: var(--text);
 }
 
 .linkRow {
   display: flex;
-  gap: 10px;
-  margin-top: 24px;
+  gap: var(--space-8);
+  margin-top: var(--space-24);
 }
 
 .linkChip {
@@ -125,7 +125,7 @@
 
 /* 用量说明：关注册或邀请码用满时转警示色 */
 .use {
-  margin: 10px 4px 0;
+  margin: var(--space-8) var(--space-4) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -138,17 +138,17 @@
 .stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  margin: 26px -34px 0;
+  margin: var(--space-24) calc(var(--space-32) * -1) 0;
   background: color-mix(in srgb, var(--surface) 60%, transparent);
   box-shadow: 0 -1px 0 var(--border);
 }
 
 .stats > div {
-  padding: 16px 20px 18px 34px;
+  padding: var(--space-16) var(--space-24) var(--space-16) var(--space-32);
 }
 
 .stats > div + div {
-  padding-left: 24px;
+  padding-left: var(--space-24);
   box-shadow: -1px 0 0 var(--border);
 }
 
@@ -158,7 +158,7 @@
 }
 
 .stats dd {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
   font-size: var(--fs-h1);
 }
 
@@ -169,8 +169,8 @@
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: end;
-  gap: 6px 24px;
-  padding: 26px 30px;
+  gap: var(--space-8) var(--space-24);
+  padding: var(--space-24) var(--space-32);
   border-radius: 24px;
   background: var(--surface);
   box-shadow: var(--lift);
@@ -182,12 +182,12 @@
 }
 
 .amt {
-  margin-top: 10px;
+  margin-top: var(--space-8);
 }
 
 .meta {
   grid-column: 1;
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 
 .note {
@@ -212,7 +212,7 @@
 .acts {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-8);
   grid-column: 2;
   grid-row: 1 / span 4;
   align-self: center;
@@ -231,7 +231,7 @@
 
 /* 标题旁的订单号 / 提现方式（样稿 .rec .ref） */
 .ref {
-  margin-left: 6px;
+  margin-left: var(--space-4);
   font-family: var(--font-ui);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
@@ -242,7 +242,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 5px;
+  gap: var(--space-4);
 }
 
 .oa small {
@@ -269,8 +269,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  margin-top: 4px;
+  gap: var(--space-4) var(--space-8);
+  margin-top: var(--space-4);
 }
 
 .txCode {
@@ -292,7 +292,7 @@
 }
 
 .txAct:hover {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 .txAct:focus-visible {
@@ -308,7 +308,7 @@
 }
 
 .cap {
-  margin: 10px 6px 0;
+  margin: var(--space-8) var(--space-8) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -316,8 +316,8 @@
 /* 「显示全部 N 条」（样稿 .more） */
 .more {
   display: block;
-  margin: 14px auto 0;
-  padding: 8px 16px;
+  margin: var(--space-16) auto 0;
+  padding: var(--space-8) var(--space-16);
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -340,14 +340,14 @@
  * 弹层（转入余额 .amt-show、申请提现 .fld / .chips2）
  * ========================================================================= */
 .amtShow {
-  margin: 18px 0 20px;
+  margin: var(--space-16) 0 var(--space-24);
   font-size: 56px; /* 展示尺寸：大数字 */
   line-height: 1;
   text-align: center;
 }
 
 .cur {
-  margin-right: 4px;
+  margin-right: var(--space-4);
   font-size: var(--fs-h1);
   vertical-align: 14px;
 }
@@ -364,7 +364,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin: 0 2px 8px;
+  margin: 0 var(--space-2) var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -385,13 +385,13 @@
 }
 
 .faint {
-  margin: 10px 2px 0;
+  margin: var(--space-8) var(--space-2) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .shLbl {
-  margin: 20px 2px 8px;
+  margin: var(--space-24) var(--space-2) var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -400,12 +400,12 @@
 .methods {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .am {
   height: 40px;
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   border: 0;
   border-radius: 12px;
   background: var(--bg);
@@ -426,13 +426,13 @@
 
 /* 只有一种提现方式时不让选 */
 .oneMethod {
-  margin: 0 2px;
+  margin: 0 var(--space-2);
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
 }
 
 .submit {
-  margin-top: 20px;
+  margin-top: var(--space-24);
 }
 
 /* ===========================================================================
@@ -440,7 +440,7 @@
  * ========================================================================= */
 @media (max-width: 959px) {
   .inv {
-    padding: 24px 22px 0;
+    padding: var(--space-24) var(--space-24) 0;
     border-radius: 24px;
   }
 
@@ -462,15 +462,15 @@
   }
 
   .stats {
-    margin: 22px -22px 0;
+    margin: var(--space-24) calc(var(--space-24) * -1) 0;
   }
 
   .stats > div {
-    padding: 14px 10px 16px 22px;
+    padding: var(--space-16) var(--space-8) var(--space-16) var(--space-24);
   }
 
   .stats > div + div {
-    padding-left: 14px;
+    padding-left: var(--space-16);
   }
 
   .stats dd {
@@ -479,7 +479,7 @@
 
   .comm {
     grid-template-columns: 1fr;
-    padding: 22px;
+    padding: var(--space-24);
     border-radius: 22px;
   }
 
@@ -487,7 +487,7 @@
     flex-direction: row;
     grid-column: 1;
     grid-row: auto;
-    margin-top: 16px;
+    margin-top: var(--space-16);
   }
 
   .acts > * {

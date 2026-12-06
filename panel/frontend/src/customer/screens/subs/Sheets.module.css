@@ -11,7 +11,7 @@
 .ideas {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .faint {

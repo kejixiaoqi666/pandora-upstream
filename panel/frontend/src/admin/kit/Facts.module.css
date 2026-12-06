@@ -127,8 +127,9 @@
   flex: none;
 }
 
+/* 正常不上色：圆点同「关闭」的灰，状态靠文字 */
 .statusOk {
-  color: var(--ok);
+  color: var(--text-2);
 }
 
 .statusWarn {

@@ -294,12 +294,12 @@ interface PayLine {
 
 const INTENT_VIEW: Record<string, { label: string; tone: Tone }> = {
   requires_action: { label: '等待回调', tone: 'warn' },
-  succeeded: { label: '成功', tone: 'ok' },
+  succeeded: { label: '成功', tone: 'neutral' },
   cancelled: { label: '已关闭', tone: 'neutral' },
   expired: { label: '已关闭', tone: 'neutral' },
 }
 const PAYMENT_VIEW: Record<string, { label: string; tone: Tone }> = {
-  succeeded: { label: '成功', tone: 'ok' },
+  succeeded: { label: '成功', tone: 'neutral' },
 }
 
 export function paymentLines(h: PaymentHistory): PayLine[] {
@@ -329,7 +329,7 @@ export function paymentLines(h: PaymentHistory): PayLine[] {
       channel: payChannel(p.provider_name, p.method),
       ref: p.provider_payment_id,
       amount: p.amount,
-      ...(offline ? { label: '人工确认', tone: 'info' as Tone } : PAYMENT_VIEW[p.status]!),
+      ...(offline ? { label: '人工确认', tone: 'neutral' as Tone } : PAYMENT_VIEW[p.status]!),
       at: p.paid_at,
       surcharge: p.surcharge_amount > 0 ? p.surcharge_amount : undefined,
     })
@@ -525,7 +525,7 @@ export function lateFilterQuery(f: LateFilter): string | undefined {
 
 export const LATE_STATUS_VIEW: Record<LateStatus, { label: string; tone: Tone }> = {
   suspense: { label: '待处理', tone: 'warn' },
-  applied: { label: '已转入余额', tone: 'ok' },
+  applied: { label: '已转入余额', tone: 'neutral' },
   refunded: { label: '渠道已退款', tone: 'neutral' },
 }
 

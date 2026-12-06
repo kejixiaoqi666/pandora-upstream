@@ -35,7 +35,7 @@ export function UserSide({ d, now, onAdjustBalance }: { d: UserDetail; now: Date
           action={!deleted ? linkBtn('修改', () => setDialog('email')) : undefined}
         >
           {d.email}
-          {d.email_verified ? <Tag tone="ok">已验证</Tag> : <Tag tone="warn">未验证</Tag>}
+          {d.email_verified ? <Tag tone="neutral">已验证</Tag> : <Tag tone="warn">未验证</Tag>}
         </SideFact>
         <SideFact label="Telegram">
           {/* 用户没设 Telegram 用户名时后端给空串：不写孤零零的「@」 */}
@@ -101,7 +101,7 @@ export function UserSide({ d, now, onAdjustBalance }: { d: UserDetail; now: Date
           已设置
         </SideFact>
         <SideFact label="两步验证" action={!deleted && d.two_factor ? linkBtn('关闭', () => setDialog('twoFactor')) : undefined}>
-          {d.two_factor ? <Tag tone="ok">已开启</Tag> : <span className={css.muted}>未开启</span>}
+          {d.two_factor ? <Tag tone="neutral">已开启</Tag> : <span className={css.muted}>未开启</span>}
         </SideFact>
         <SideFact label="身份">{d.is_admin ? '管理员' : '普通用户'}</SideFact>
       </SideFacts>

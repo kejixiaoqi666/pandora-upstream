@@ -9,33 +9,33 @@
 }
 
 .amt {
-  margin: 12px 0 8px;
+  margin: var(--space-12) 0 var(--space-8);
 }
 
 .amtDash {
   font-family: var(--font-ui);
   font-size: 56px; /* 展示尺寸：大数字 */
   line-height: 1;
-  margin: 12px 0 8px;
+  margin: var(--space-12) 0 var(--space-8);
   color: var(--text-2);
 }
 
 .acts {
   display: flex;
-  gap: 12px;
-  margin-top: 26px;
+  gap: var(--space-12);
+  margin-top: var(--space-24);
 }
 
 .histTitle {
-  margin: 34px 4px 0;
+  margin: var(--space-32) var(--space-4) 0;
 }
 
 .more {
   all: unset;
   cursor: pointer;
   display: block;
-  margin: 14px auto 0;
-  padding: 8px 16px;
+  margin: var(--space-16) auto 0;
+  padding: var(--space-8) var(--space-16);
   border-radius: 10px;
   font-size: var(--fs-body-sm);
   color: var(--link);
@@ -60,7 +60,7 @@
 
 .amtShow {
   text-align: center;
-  margin: 6px 0 20px;
+  margin: var(--space-8) 0 var(--space-24);
   color: var(--text);
 }
 
@@ -71,15 +71,15 @@
 
 .amtCur {
   font-size: var(--fs-h1);
-  margin-right: 4px;
+  margin-right: var(--space-4);
   vertical-align: 14px;
 }
 
 .amts {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
 }
 
 .am {
@@ -88,7 +88,9 @@
   cursor: pointer;
   text-align: center;
   height: 44px;
-  line-height: 44px;
+  display: grid;
+  place-items: center;
+  line-height: 1;
   border-radius: 12px;
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
@@ -109,17 +111,17 @@
 .faint {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin: 10px 2px 8px;
+  margin: var(--space-8) var(--space-2) var(--space-8);
 }
 
 .error {
   font-size: var(--fs-body-sm);
   color: var(--danger);
-  margin: 4px 2px 0;
+  margin: var(--space-4) var(--space-2) 0;
 }
 
 .topup > :last-child {
-  margin-top: 20px;
+  margin-top: var(--space-24);
 }
 
 @media (max-width: 639px) {

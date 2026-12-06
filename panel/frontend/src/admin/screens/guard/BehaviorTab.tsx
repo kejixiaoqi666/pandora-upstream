@@ -47,7 +47,7 @@ export function BehaviorTab() {
       header: '复核',
       width: '110px',
       hideOnMobile: true,
-      render: (v) => (v.review ? <Tag tone={v.review === 'confirmed' ? 'danger' : 'ok'}>{v.review === 'confirmed' ? '已确认' : '误报'}</Tag> : <span className={css.muted}>待处理</span>),
+      render: (v) => (v.review ? <Tag tone={v.review === 'confirmed' ? 'danger' : 'neutral'}>{v.review === 'confirmed' ? '已确认' : '误报'}</Tag> : <span className={css.muted}>待处理</span>),
     },
     { key: 'at', header: '更新', width: '168px', hideOnMobile: true, render: (v) => <span className={css.time}>{formatDateTime(v.updated_at)}</span> },
   ]
@@ -131,7 +131,7 @@ function ResellerSubs({ filter }: { filter: Filter }) {
       header: '复核',
       width: '110px',
       hideOnMobile: true,
-      render: (v) => (v.review ? <Tag tone={v.review === 'confirmed' ? 'danger' : 'ok'}>{v.review === 'confirmed' ? '已确认' : '误报'}</Tag> : <span className={css.muted}>待处理</span>),
+      render: (v) => (v.review ? <Tag tone={v.review === 'confirmed' ? 'danger' : 'neutral'}>{v.review === 'confirmed' ? '已确认' : '误报'}</Tag> : <span className={css.muted}>待处理</span>),
     },
     {
       key: 'act',

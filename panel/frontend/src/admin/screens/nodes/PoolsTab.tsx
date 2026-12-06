@@ -78,7 +78,7 @@ export function PoolsTab() {
                             {f.label}
                           </Tag>
                         ))}
-                        {groups && <Tag tone="info">{groups}</Tag>}
+                        {groups && <Tag tone="neutral">{groups}</Tag>}
                         {/* 手机上「节点」列收起（固定宽的列会把名称挤成 0 宽），个数挪到名字后面，照样能点开 */}
                         <span className="m-only-inline" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                           <button type="button" className={x.moreChip} aria-expanded={open.has(p.id)} disabled={p.members.length === 0} onClick={() => toggle(p.id)}>

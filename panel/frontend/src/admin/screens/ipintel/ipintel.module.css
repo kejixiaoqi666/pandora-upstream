@@ -35,37 +35,37 @@
   --c: var(--warn);
 }
 [data-cat='auth'] {
-  --c: var(--info);
+  --c: var(--text);
 }
 [data-cat='datacenter'] {
-  --c: var(--brand);
+  --c: var(--border-strong);
 }
 [data-cat='persistent'] {
   --c: var(--text-2);
 }
 [data-cat='manual'] {
-  --c: var(--ok);
+  --c: var(--border);
 }
 [data-cat='other'] {
   --c: var(--border-hover);
 }
 [data-cat='policy'] {
-  --c: var(--brand-line);
+  --c: var(--text-2);
 }
 [data-cat='scanner'] {
   --c: var(--danger);
 }
 [data-cat='tor'] {
-  --c: var(--info);
+  --c: var(--text);
 }
 [data-cat='isp'] {
   --c: var(--text-2);
 }
 [data-cat='mobile'] {
-  --c: var(--brand);
+  --c: var(--border-hover);
 }
 [data-cat='education'] {
-  --c: var(--ok);
+  --c: var(--border);
 }
 [data-cat='private'] {
   --c: var(--border-strong);
@@ -209,8 +209,8 @@ button.barRow:hover {
 }
 
 button.barRow[aria-pressed='true'] {
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+  background: var(--surface-3);
+  color: var(--text);
 }
 
 .barName {
@@ -317,8 +317,8 @@ button.barRow[aria-pressed='true'] {
 }
 
 .kindRow[aria-pressed='true'] {
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+  background: var(--surface-3);
+  color: var(--text);
 }
 
 .kindNum {
@@ -343,10 +343,10 @@ button.barRow[aria-pressed='true'] {
   gap: var(--space-8);
   height: 24px;
   padding: 0 var(--space-8);
-  border: 1px solid var(--brand-line);
+  border: 1px solid var(--border);
   border-radius: var(--radius-pill);
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+  background: var(--surface-2);
+  color: var(--text);
   font: inherit;
   font-size: var(--fs-body-sm);
   cursor: pointer;

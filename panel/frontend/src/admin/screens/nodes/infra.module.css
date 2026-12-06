@@ -69,7 +69,7 @@
 }
 
 .installCopied {
-  color: var(--ok);
+  color: var(--text);
 }
 
 .installHint {
@@ -256,12 +256,12 @@
   border-color: var(--border-hover);
 }
 
-/* 权限组卡「展开其余 N 个 / 收起」：蓝字按钮，与 chip 同高 */
+/* 权限组卡「展开其余 N 个 / 收起」：文字按钮，与 chip 同高 */
 .moreChip {
   padding: var(--space-4) var(--space-4);
   border: 0;
   background: transparent;
-  color: var(--info);
+  color: var(--link);
   font: inherit;
   font-size: var(--fs-body-sm);
   cursor: pointer;

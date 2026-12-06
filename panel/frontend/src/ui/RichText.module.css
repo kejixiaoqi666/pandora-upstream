@@ -1,7 +1,7 @@
 .root {
   color: var(--text-2);
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-body);
 }
 
 .para {
@@ -11,7 +11,7 @@
 .heading {
   margin: var(--space-12) 0 var(--space-4);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .list {
@@ -22,7 +22,7 @@
 
 .list li {
   position: relative;
-  padding-left: 20px;
+  padding-left: 20px; /* 几何：给行首的 ✓ 让位 */
   margin: var(--space-4) 0;
 }
 
@@ -30,11 +30,11 @@
   content: '✓';
   position: absolute;
   left: 0;
-  color: var(--ok);
-  font-weight: 700;
+  color: var(--text-2);
+  font-weight: var(--fw-semibold);
 }
 
 .root strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--strong-weight);
 }

@@ -78,7 +78,7 @@
 }
 
 .meta a {
-  color: var(--info);
+  color: var(--link);
   text-decoration: none;
 }
 
@@ -217,7 +217,7 @@
 }
 
 .msgAgent .bb {
-  background: var(--info-soft);
+  background: var(--surface-3);
   color: var(--text);
 }
 

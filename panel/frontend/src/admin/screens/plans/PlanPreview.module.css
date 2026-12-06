@@ -30,8 +30,8 @@
 .tag {
   padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-tag);
-  background: var(--info-soft);
-  color: var(--info);
+  background: var(--surface-3);
+  color: var(--text);
   font-size: var(--fs-body-sm);
 }
 
@@ -78,5 +78,5 @@
 .facts li::before {
   content: '✓';
   margin-right: var(--space-8);
-  color: var(--ok);
+  color: var(--text-2);
 }

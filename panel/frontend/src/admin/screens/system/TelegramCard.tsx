@@ -111,7 +111,7 @@ function TelegramDialogForm({
       size={640}
       divided
       title="Telegram"
-      headExtra={<Tag tone={status.tone === 'muted' ? 'neutral' : status.tone}>{status.label}</Tag>}
+      headExtra={<Tag tone={status.tone === 'warn' ? 'warn' : 'neutral'}>{status.label}</Tag>}
       footerStart={
         <>
           <Input

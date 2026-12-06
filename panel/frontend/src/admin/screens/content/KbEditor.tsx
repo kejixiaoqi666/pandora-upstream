@@ -20,7 +20,7 @@ interface Props {
   onClose: () => void
 }
 
-const STATUS_TONE = { draft: 'warn', published: 'ok', archived: 'neutral' } as const
+const STATUS_TONE = { draft: 'warn', published: 'neutral', archived: 'neutral' } as const
 
 const same = (a: KbForm, b: KbForm) => JSON.stringify(a) === JSON.stringify(b)
 

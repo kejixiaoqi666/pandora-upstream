@@ -69,7 +69,7 @@ function SettingsEditor({ saved }: { saved: DefenseSettings }) {
 
   return (
     <div className={css.stack}>
-      <Card title="防御档位" subtitle={`第 ${saved.revision} 版 · 更新于 ${formatDateTime(saved.updated_at)}`} extra={<Tag tone={form.mode === 'enforce' ? 'ok' : form.mode === 'monitor' ? 'info' : 'neutral'}>{MODE_LABEL[form.mode]}</Tag>}>
+      <Card title="防御档位" subtitle={`第 ${saved.revision} 版 · 更新于 ${formatDateTime(saved.updated_at)}`} extra={<Tag tone="neutral">{MODE_LABEL[form.mode]}</Tag>}>
         <div className={css.presetBox}>
           <Segmented label="防御档位" options={presetOptions} value={preset?.key ?? 'custom'} onChange={pickPreset} />
           <div className={css.rowDesc}>{preset ? preset.summary : `自定义：${effectiveLine(form)}。`}</div>
@@ -201,7 +201,7 @@ function GroupOverrides({ saved }: { saved: DefenseSettings }) {
                 <div className={css.rowMain}>
                   <div className={css.rowHead}>
                     <span className={css.rowTitle}>{g.pool_name}</span>
-                    <Tag tone={modeTone(g.mode)}>{MODE_LABEL[g.mode]}</Tag>
+                    <Tag tone="neutral">{MODE_LABEL[g.mode]}</Tag>
                     {g.disabled && <Tag tone="warn">池已停用</Tag>}
                     <span className={css.noteQuiet}>第 {g.revision} 版</span>
                   </div>
@@ -238,7 +238,6 @@ function GroupOverrides({ saved }: { saved: DefenseSettings }) {
   )
 }
 
-const modeTone = (m: DefenseMode) => (m === 'enforce' ? 'ok' : m === 'monitor' ? 'info' : 'neutral')
 
 interface GroupDialogProps {
   /** 缺省表示新建 */

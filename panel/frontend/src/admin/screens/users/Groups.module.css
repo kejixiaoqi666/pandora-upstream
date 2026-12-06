@@ -45,15 +45,15 @@
   white-space: nowrap;
 }
 
-/* 「查看成员」（样稿 .link-b）：蓝字 13px，后台悬停本就不加下划线 */
+/* 「查看成员」（样稿 .link-b）：链接色小字，后台悬停本就不加下划线 */
 .viewLink {
-  color: var(--info);
+  color: var(--link);
   font-size: var(--fs-body-sm);
   text-decoration: none;
 }
 
 .viewLink:hover {
-  color: var(--info);
+  color: var(--link-hover);
 }
 
 /* 「停用 / 启用」「删除」（样稿 .link-d）：灰字悬停变红；多套一层类压过 ui Button ghost 的悬停提色 */

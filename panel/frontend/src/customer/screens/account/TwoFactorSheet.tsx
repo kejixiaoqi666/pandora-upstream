@@ -4,7 +4,7 @@ import { saveFile } from '../../../core/download'
 import { failureText } from '../../../core/error-ref'
 import { codeProblem, normalizeCode } from '../../../core/second-factor'
 import { groupSecret, recoveryCodesFilename, recoveryCodesText, type TwoFactorSetup } from '../../../core/two-factor'
-import { Input, PasswordInput, useToast } from '../../../ui'
+import { HoldButton, Input, PasswordInput, useToast } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
 import { useAppearance, useCustomerMe } from '../../queries'
 import { copyText } from '../common/clients'
@@ -249,23 +249,25 @@ function ConfirmStep({
     setErrors({ form: failureText(err, what) })
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault()
+  // 关闭（降低账号安全）与重新生成（旧恢复码全部作废）都是高风险，确认键长按（design-spec 第 9 节）。
+  // 按满后先查输入：没填好就抛出，按钮退回初始状态、错误落在输入框；接口失败同样抛出
+  async function confirm() {
     const local = { password: password ? undefined : '请输入当前密码', code: codeProblem(code, recovery) ?? undefined }
     setErrors(local)
-    if (local.password || local.code) return
+    if (local.password || local.code) throw new Error('invalid')
     const body = { password, code: normalizeCode(code) }
-    if (isRegen) {
-      regenerate.mutate(body, { onSuccess: (out) => onRegenerated(out.recovery_codes), onError: fail })
-      return
+    try {
+      if (isRegen) {
+        onRegenerated((await regenerate.mutateAsync(body)).recovery_codes)
+        return
+      }
+      await disable.mutateAsync(body)
+    } catch (err) {
+      fail(err)
+      throw err
     }
-    disable.mutate(body, {
-      onSuccess: () => {
-        toast('两步验证已关闭')
-        onClose()
-      },
-      onError: fail,
-    })
+    toast('两步验证已关闭')
+    onClose()
   }
 
   return (
@@ -279,9 +281,15 @@ function ConfirmStep({
           <Btn tone="soft" onClick={onBack} disabled={busy}>
             返回
           </Btn>
-          <Btn tone={isRegen ? 'primary' : 'danger'} type="submit" form="tf-confirm" busy={busy}>
-            {isRegen ? '生成新的恢复码' : '关闭两步验证'}
-          </Btn>
+          {isRegen ? (
+            <HoldButton onConfirm={confirm} confirmAgainLabel="再点一次确认重新生成" doneLabel="已生成">
+              按住重新生成
+            </HoldButton>
+          ) : (
+            <HoldButton onConfirm={confirm} confirmAgainLabel="再点一次确认关闭" doneLabel="已关闭">
+              按住关闭两步验证
+            </HoldButton>
+          )}
         </>
       }
     >
@@ -289,7 +297,8 @@ function ConfirmStep({
         {isRegen ? '生成新的 10 个恢复码，旧的（含没用过的）全部作废，已登录的设备不受影响。' : '关闭后登录只要密码。'}
         先确认是你本人：输入当前密码和一个动态码。
       </p>
-      <form id="tf-confirm" className={css.form} onSubmit={submit} noValidate>
+      {/* 没有提交按钮：在输入框里按回车不执行，执行只经下面的长按 */}
+      <form id="tf-confirm" className={css.form} onSubmit={(e) => e.preventDefault()} noValidate>
         {/* 给密码管理器认账号用，不显示 */}
         <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
         <PasswordInput

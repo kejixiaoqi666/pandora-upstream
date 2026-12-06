@@ -63,9 +63,9 @@ export function withdrawalState(status: string): { label: string; tone: Tone; ca
     case 'requested':
       return { label: '待审核', tone: 'warn', canReview: true, canPay: false }
     case 'approved':
-      return { label: '待打款', tone: 'info', canReview: false, canPay: true }
+      return { label: '待打款', tone: 'neutral', canReview: false, canPay: true }
     case 'paid':
-      return { label: '已打款', tone: 'ok', canReview: false, canPay: false }
+      return { label: '已打款', tone: 'neutral', canReview: false, canPay: false }
     case 'rejected':
       return { label: '已驳回', tone: 'neutral', canReview: false, canPay: false }
     default:

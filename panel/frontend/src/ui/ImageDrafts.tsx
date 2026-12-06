@@ -4,6 +4,7 @@ import { blobToDataUrl } from '../core/authImage'
 import { compressImage, type Compressed } from './image-compress'
 import { clipboardImages, imageFileProblem, imageFiles, imageSlots } from './image-drafts'
 import { formatBytes } from './image-plan'
+import { IconClose } from './icons'
 import css from './ImageDrafts.module.css'
 
 // 工单回复框里待发的图（用户端与后台共用）：选图 / 粘贴 / 拖入，进框即在本机压小（Squoosh 编码器），
@@ -152,7 +153,7 @@ export function ImageDraftStrip({ drafts }: { drafts: ImageDrafts }) {
               )}
               {d.status === 'failed' && <span className={css.badge}>未上传</span>}
               <button type="button" className={css.remove} aria-label={`移除第 ${i + 1} 张图片`} onClick={() => drafts.remove(d.key)}>
-                ×
+                <IconClose size={14} />
               </button>
             </li>
           ))}
