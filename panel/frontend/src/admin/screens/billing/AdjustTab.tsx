@@ -58,7 +58,7 @@ export function AdjustTab() {
         const v = adjustmentView(a)
         if (v.state === 'open') {
           return (
-            <Button variant="link" size="xs" onClick={() => setReversing(a)}>
+            <Button variant="text" size="xs" onClick={() => setReversing(a)}>
               冲销
             </Button>
           )

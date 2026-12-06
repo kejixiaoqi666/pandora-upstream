@@ -149,13 +149,13 @@ function ProviderTable({
               下移
             </button>
             {isEditableProvider(p) && p.has_credentials && (
-              <Button variant="link" size="xs" onClick={() => onTest(p)}>
+              <Button variant="text" size="xs" onClick={() => onTest(p)}>
                 测试连通
               </Button>
             )}
             <Switch aria-label={`${p.display_name} 收新单`} checked={mode === 'on'} onChange={(e) => onToggle(e.target.checked ? 'on' : 'paused', p)} />
             {isEditableProvider(p) && (
-              <Button variant="link" size="xs" onClick={() => onEdit(p)}>
+              <Button variant="text" size="xs" onClick={() => onEdit(p)}>
                 编辑
               </Button>
             )}

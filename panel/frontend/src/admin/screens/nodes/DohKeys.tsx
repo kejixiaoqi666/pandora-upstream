@@ -214,10 +214,10 @@ function DohKeysView({ list }: { list: DohKeyList }) {
             render: (row) =>
               row.active ? (
                 <span className={css.rowActs}>
-                  <Button size="sm" variant="link" onClick={() => setEditing(row)}>
+                  <Button size="sm" variant="text" onClick={() => setEditing(row)}>
                     编辑
                   </Button>
-                  <Button size="sm" variant="link" onClick={() => setRevoking(row)}>
+                  <Button size="sm" variant="text" onClick={() => setRevoking(row)}>
                     吊销
                   </Button>
                 </span>

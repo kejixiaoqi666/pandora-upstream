@@ -421,7 +421,7 @@ function AddServer({ open, onClose, onCreated }: { open: boolean; onClose: () =>
       eyebrow="建成草稿，接着签发安装令牌"
       actions={
         <>
-          <Button size="dialog" variant="ghost" onClick={onClose}>
+          <Button size="dialog" variant="text" onClick={onClose}>
             取消
           </Button>
           <Button size="dialog" variant="primary" busy={create.isPending} onClick={submit}>

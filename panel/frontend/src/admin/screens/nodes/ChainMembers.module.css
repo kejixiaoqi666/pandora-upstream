@@ -14,8 +14,8 @@
 
 .head {
   height: 32px;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   border-bottom: 1px solid var(--border);
 }
 
@@ -52,8 +52,8 @@
   border: 0;
   border-radius: var(--radius-tag);
   background: transparent;
-  color: var(--text-3);
-  font-size: 16px;
+  color: var(--text-2);
+  font-size: var(--fs-h3);
   line-height: 1;
   cursor: grab;
 }
@@ -81,15 +81,15 @@
 
 .sub {
   display: block;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .off .name {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .actions {
@@ -100,8 +100,8 @@
 
 .empty {
   padding: 12px var(--space-16);
-  color: var(--text-3);
-  font-size: 13px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 节点列表里的折叠行：占整行宽，点一下展开成员 */
@@ -122,7 +122,7 @@
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   text-align: left;
   cursor: pointer;
 }

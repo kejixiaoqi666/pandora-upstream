@@ -39,5 +39,5 @@ export function StandaloneSale({ node }: { node: SaleNode }) {
       setBusy(false)
     }
   }
-  return <Button size="xs" variant="link" busy={busy} disabled={node.serving_status === 'retired'} aria-label={`${node.name} ${node.allow_standalone_sale ? '关闭' : '允许'}独立售卖`} onClick={() => void toggle()}>{node.allow_standalone_sale ? '独立售卖已开' : '允许独立售卖'}</Button>
+  return <Button size="xs" variant="text" busy={busy} disabled={node.serving_status === 'retired'} aria-label={`${node.name} ${node.allow_standalone_sale ? '关闭' : '允许'}独立售卖`} onClick={() => void toggle()}>{node.allow_standalone_sale ? '独立售卖已开' : '允许独立售卖'}</Button>
 }

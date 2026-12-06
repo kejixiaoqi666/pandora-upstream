@@ -106,10 +106,10 @@ export function MacroManager({ open, onClose, macros }: { open: boolean; onClose
                   <div className={css.macroTitle}>{m.title}</div>
                   <div className={css.macroBody}>{m.body}</div>
                 </div>
-                <Button size="xs" variant="ghost" onClick={() => setEditing(m)}>
+                <Button size="xs" variant="text" onClick={() => setEditing(m)}>
                   修改
                 </Button>
-                <Button size="xs" variant="ghost" className={css.macroActionDanger} onClick={() => setRemoving(m)}>
+                <Button size="xs" variant="text" className={css.macroActionDanger} onClick={() => setRemoving(m)}>
                   删除
                 </Button>
               </li>

@@ -155,7 +155,7 @@ function CoverHostsView({ list }: { list: CoverHost[] }) {
             header: '',
             align: 'right',
             render: (r) => (
-              <Button size="sm" variant="link" disabled={busy} onClick={() => void removeNow(r)}>
+              <Button size="sm" variant="text" disabled={busy} onClick={() => void removeNow(r)}>
                 移除
               </Button>
             ),

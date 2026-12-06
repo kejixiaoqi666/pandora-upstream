@@ -190,7 +190,7 @@ export function AnnounceTab({ rest }: { rest: string[] }) {
                   title="公告"
                   onClose={close}
                   headExtra={
-                    <Button variant="ghost" size="sm" aria-label="关闭" onClick={close}>
+                    <Button variant="text" size="sm" aria-label="关闭" onClick={close}>
                       <IconClose />
                     </Button>
                   }

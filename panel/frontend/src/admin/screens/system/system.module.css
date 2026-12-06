@@ -22,8 +22,8 @@
 }
 
 .faint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .mono {
@@ -33,13 +33,13 @@
 .label {
   margin-bottom: 6px;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .error {
   margin-top: 4px;
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 /* ---- 状态色（圆点与文字） ---- */
@@ -52,12 +52,12 @@
 }
 
 .muted {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .inlineCheck {
   margin-top: 6px;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .chip {
@@ -67,7 +67,7 @@
   background: transparent;
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   cursor: pointer;
 }
 

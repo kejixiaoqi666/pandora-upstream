@@ -9,7 +9,7 @@
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
 }
 
 /* 管理员提醒：样稿 .swr */
@@ -41,22 +41,22 @@
 
 .swrLabel {
   display: block;
-  font-size: 13.5px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
 }
 
 .swrDesc {
   display: block;
   margin-top: 2px;
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .warnText {
   display: block;
   margin-top: 8px;
   color: var(--warn);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 /* ---- 弹窗内 ---- */
@@ -68,20 +68,19 @@
 
 .dirtyNote {
   color: var(--warn);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
 .notePlain {
   margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
 .notePlain a {
   color: inherit;
-  text-decoration: underline;
 }
 
 .regRow {
@@ -94,6 +93,6 @@
 .regLabel {
   flex: none;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }

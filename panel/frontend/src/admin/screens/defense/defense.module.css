@@ -17,14 +17,14 @@
 }
 
 .faint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .empty {
   margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 趋势与场景并排：场景表最窄 560px（Table 的最小宽度），放不下就上下叠 */
@@ -53,8 +53,8 @@
   display: flex;
   justify-content: space-between;
   margin-top: var(--space-8);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .barCell {
@@ -127,19 +127,19 @@
 
 .rowTitle {
   color: var(--text);
-  font-size: 13.5px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
 }
 
 .rowDesc {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
 .rowNote {
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
@@ -154,8 +154,8 @@
   list-style: none;
   margin-left: -18px;
   margin-top: 6px;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
@@ -168,21 +168,21 @@
 }
 
 .netAsn {
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 /* 卡片底栏里的数据集状态：正常是灰字，需要人看一眼时用警示色 */
 .noteQuiet {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
 .noteWarn {
   color: var(--warn);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
@@ -210,7 +210,7 @@
 .ackError {
   margin-top: 4px;
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 /* 窄屏隐藏「网络」列后，把类别标签挂在来源地址下面 */
@@ -229,7 +229,7 @@
   margin: 0;
   padding-left: 18px;
   color: var(--warn);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   line-height: 1.7;
 }
 
@@ -256,7 +256,7 @@
 
 .fieldLabel {
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .nowrap {
@@ -331,8 +331,8 @@
   cursor: pointer;
   padding: var(--space-12) var(--space-16);
   color: var(--text-2);
-  font-size: 13px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
 }
 
 .advanced > :not(summary) {
@@ -349,7 +349,7 @@
   border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .attention {
@@ -362,8 +362,8 @@
 .attentionTitle {
   margin: 0 0 8px;
   color: var(--text);
-  font-size: 14px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
 }
 
 .attentionList {
@@ -378,7 +378,7 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
@@ -428,37 +428,37 @@
 
 .roleLabel {
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .roleValue {
   color: var(--text);
-  font-size: 24px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
 }
 
 .role .roleValue {
   color: var(--text-2);
-  font-size: 20px;
+  font-size: var(--fs-h2);
 }
 
 .roleUnit {
-  color: var(--text-3);
-  font-size: 13px;
-  font-weight: 400;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
 }
 
 .roleEvents {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
 }
 
 .roleNote {
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
@@ -476,7 +476,7 @@
 
 .verdictText {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
@@ -488,7 +488,7 @@
 
 .reason {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
@@ -506,6 +506,6 @@
 
 .scenarioName {
   color: var(--text);
-  font-size: 13px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
 }

@@ -8,22 +8,22 @@
 .progress {
   margin: 0;
   color: var(--text-2);
-  font-size: 13.5px;
+  font-size: var(--fs-body);
 }
 
 .quiet {
   padding: var(--space-16);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .go {
   color: var(--info);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   text-decoration: none;
   white-space: nowrap;
 }
 
 .go:hover {
-  text-decoration: underline;
+  color: var(--link-hover);
 }

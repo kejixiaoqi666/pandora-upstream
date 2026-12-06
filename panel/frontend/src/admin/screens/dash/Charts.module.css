@@ -6,7 +6,7 @@
   gap: 16px;
   min-height: 32px;
   padding: 16px 18px 0;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -22,7 +22,7 @@
 }
 
 .summaryBold {
-  font-size: 20px;
+  font-size: var(--fs-h2);
   font-weight: var(--fw-semibold);
   color: var(--text);
   letter-spacing: -0.02em;
@@ -58,7 +58,7 @@
 .legendDash {
   width: 10px;
   height: 0;
-  border-top: 2px dashed var(--text-3);
+  border-top: 2px dashed var(--text-2);
   flex: none;
 }
 
@@ -93,8 +93,8 @@
 .tickLabel {
   width: 46px;
   flex: none;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
   text-align: left;
   transform: translateY(-50%);
@@ -174,7 +174,7 @@
   height: 6px;
   margin: -3px 0 0 -3px;
   border-radius: 50%;
-  background: var(--text-3);
+  background: var(--text-2);
   border: 2px solid var(--surface);
   box-sizing: border-box;
 }
@@ -187,8 +187,8 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 11px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   box-shadow: var(--popover-shadow);
@@ -201,8 +201,8 @@
   margin-top: 8px;
   padding-left: 46px;
   padding-right: 0;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
 }
 

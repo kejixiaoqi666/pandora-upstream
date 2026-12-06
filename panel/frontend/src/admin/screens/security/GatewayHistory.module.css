@@ -19,5 +19,5 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }

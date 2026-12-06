@@ -6,7 +6,7 @@
   align-items: center;
   height: 32px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 /* 视觉隐藏仅给屏幕阅读器读取 */
@@ -24,8 +24,8 @@
 
 /* 行内健康字样：400 字重 12.5px */
 .health {
-  font-weight: 400;
-  font-size: 12.5px;
+  font-weight: var(--fw-regular);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
@@ -38,7 +38,7 @@
 }
 
 .healthMuted {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .url {
@@ -46,15 +46,15 @@
   overflow: hidden;
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .events {
   display: block;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 右侧操作列 */
@@ -69,7 +69,7 @@
 .linkBtn {
   all: unset;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--info);
 }
 
@@ -87,7 +87,7 @@
 .linkDanger {
   all: unset;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -131,9 +131,9 @@
   height: 38px;
   padding: 0 8px;
   border-bottom: 1px solid var(--border-strong);
-  color: var(--text-3);
-  font-size: 12.5px;
-  font-weight: 500;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   text-align: left;
 }
 
@@ -142,7 +142,7 @@
   padding: 0 8px;
   border-bottom: 1px solid var(--border);
   background: transparent !important;
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
@@ -181,13 +181,13 @@
 }
 
 .toneMuted {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .delivEmpty {
   padding: 12px 8px;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* ---- 新建弹窗：订阅事件小按钮（保留给 HookDialogs.tsx 使用） ---- */
@@ -203,7 +203,7 @@
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   cursor: pointer;
 }
 
@@ -235,7 +235,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 14px;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 /* ---- 密钥块：深底等宽（保留给 HookDialogs.tsx 使用） ---- */
@@ -245,7 +245,7 @@
   background: var(--text);
   color: var(--on-ink);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   overflow-wrap: anywhere;
   user-select: all;
 }

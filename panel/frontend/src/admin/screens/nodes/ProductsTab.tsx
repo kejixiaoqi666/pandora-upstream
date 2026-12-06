@@ -109,10 +109,10 @@ export function ProductsTab({ planId }: { planId?: string }) {
                 render: (r) =>
                   r.status === 'active' ? (
                     <>
-                      <Button size="sm" variant="link" onClick={() => setEditing(r)}>
+                      <Button size="sm" variant="text" onClick={() => setEditing(r)}>
                         编辑
                       </Button>
-                      <Button size="sm" variant="link" onClick={() => setArchiving(r)}>
+                      <Button size="sm" variant="text" onClick={() => setArchiving(r)}>
                         下架
                       </Button>
                     </>

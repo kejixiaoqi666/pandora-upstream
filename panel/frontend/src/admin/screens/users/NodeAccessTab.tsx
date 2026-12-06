@@ -96,7 +96,7 @@ export function NodeAccessTab({ d, now }: { d: UserDetail; now: Date }) {
                         <>
                           {shown ?? accessSourceText(r)}
                           {r.reveal && !shown && (
-                            <Button size="sm" variant="link" disabled={pending[r.reveal]} onClick={() => onReveal(r.reveal)}>
+                            <Button size="sm" variant="text" disabled={pending[r.reveal]} onClick={() => onReveal(r.reveal)}>
                               显示
                             </Button>
                           )}

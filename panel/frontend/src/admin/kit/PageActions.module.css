@@ -1,6 +1,7 @@
 /* 页头计数：样稿 .ph .cnt */
 .count {
-  font: 13px var(--font-mono);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   padding: 1px 8px;
   border: 1px solid var(--border-strong);

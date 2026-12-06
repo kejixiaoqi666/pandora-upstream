@@ -158,7 +158,7 @@ export function UserList({
         end={
           <>
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             disabled={bulkLinkQuery(state) === null}
             title={bulkLinkQuery(state) === null ? '批量运营不含已注销的账号' : '把当前筛选带到批量运营页，对这些人导出、群发或封禁'}
@@ -205,7 +205,7 @@ export function UserList({
           onChange={(e) => onChange({ group: e.target.value, offset: 0 })}
         />
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           aria-expanded={panelOpen}
           aria-controls="users-advanced-filter"
@@ -327,7 +327,8 @@ function columns(now: Date, run: (u: UserRow, key: RowActionKey) => void): Table
       key: 'traffic',
       hideOnMobile: true,
       header: '本期流量',
-      width: '150px',
+      // 等宽数字 13 号放「1000 GB / 1000 GB」要 168（12-06 后台最小字号 13 后从 150 调宽）
+      width: '168px',
       render: (u) => {
         const s = u.current_subscription
         if (!s) return <span className={listCss.muted}>—</span>

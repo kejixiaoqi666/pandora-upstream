@@ -115,14 +115,14 @@ export function ChainMemberList({ group: g, nodeById, onRemove }: ListProps) {
             <span>{m.link_port ? `:${m.link_port}` : '未开通'}</span>
             <Switch aria-label={`启用落地 ${m.code}`} checked={m.enabled} disabled={busy} onChange={(e) => patch.mutate({ m, enabled: e.target.checked })} />
             <span className={s.actions}>
-              <Button size="xs" variant="ghost" disabled={busy || i === 0} aria-label={`上移落地 ${m.code}`} onClick={() => commit(moveMember(ids, i, -1))}>
+              <Button size="xs" variant="text" disabled={busy || i === 0} aria-label={`上移落地 ${m.code}`} onClick={() => commit(moveMember(ids, i, -1))}>
                 ↑
               </Button>
-              <Button size="xs" variant="ghost" disabled={busy || i === ids.length - 1} aria-label={`下移落地 ${m.code}`} onClick={() => commit(moveMember(ids, i, 1))}>
+              <Button size="xs" variant="text" disabled={busy || i === ids.length - 1} aria-label={`下移落地 ${m.code}`} onClick={() => commit(moveMember(ids, i, 1))}>
                 ↓
               </Button>
               {onRemove && (
-                <Button size="xs" variant="link" disabled={busy} onClick={() => onRemove(m)}>
+                <Button size="xs" variant="text" disabled={busy} onClick={() => onRemove(m)}>
                   移除
                 </Button>
               )}

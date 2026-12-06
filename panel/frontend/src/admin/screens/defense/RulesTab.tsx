@@ -87,7 +87,7 @@ function PolicyCard({ v, onEdit }: { v: RulesOverview; onEdit: () => void }) {
       extra={
         <>
           <Tag tone={p.mode === 'enforce' ? 'ok' : p.mode === 'monitor' ? 'info' : 'neutral'}>{nodeModeLabel(p.mode)}</Tag>
-          <Button size="sm" variant="outline" onClick={onEdit}>
+          <Button size="sm" variant="secondary" onClick={onEdit}>
             修改
           </Button>
         </>
@@ -139,7 +139,7 @@ function GreylistCard({ g, onEdit }: { g: Greylist; onEdit: () => void }) {
       extra={
         <>
           <Tag tone={g.mode === 'enforce' ? 'ok' : g.mode === 'monitor' ? 'info' : 'neutral'}>{nodeModeLabel(g.mode)}</Tag>
-          <Button size="sm" variant="outline" onClick={onEdit}>
+          <Button size="sm" variant="secondary" onClick={onEdit}>
             修改
           </Button>
         </>
@@ -184,7 +184,7 @@ function PendingCard({ rows, onConfirm, onRevoke, onRejectAll }: { rows: Defense
           <Button size="sm" variant="primary" onClick={() => onConfirm(r)}>
             确认
           </Button>{' '}
-          <Button size="sm" variant="outline" onClick={() => onRevoke(r)}>
+          <Button size="sm" variant="secondary" onClick={() => onRevoke(r)}>
             驳回
           </Button>
         </>
@@ -196,7 +196,7 @@ function PendingCard({ rows, onConfirm, onRevoke, onRejectAll }: { rows: Defense
         <>
           <Tag tone="warn">{rows.length} 条</Tag>{' '}
           {rows.length > 1 && (
-            <Button size="sm" variant="outline" onClick={onRejectAll}>
+            <Button size="sm" variant="secondary" onClick={onRejectAll}>
               全部驳回
             </Button>
           )}
@@ -245,7 +245,7 @@ function RuleCard({ rows, onAdd, onRevoke }: { rows: DefenseRule[]; onAdd: () =>
       align: 'right',
       render: (r) =>
         r.status === 'active' ? (
-          <Button size="sm" variant="outline" onClick={() => onRevoke(r)}>
+          <Button size="sm" variant="secondary" onClick={() => onRevoke(r)}>
             撤销
           </Button>
         ) : null,

@@ -216,7 +216,7 @@ function DomainsFlatView({ saved, userGroups }: { saved: DomainConfig; userGroup
             header: '',
             align: 'right',
             render: (row) => (
-              <Button size="sm" variant="link" disabled={disabled} onClick={() => remove(row.groupId, row.baseUrl)}>
+              <Button size="sm" variant="text" disabled={disabled} onClick={() => remove(row.groupId, row.baseUrl)}>
                 移除
               </Button>
             ),

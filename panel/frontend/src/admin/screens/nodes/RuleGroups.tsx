@@ -77,7 +77,7 @@ function RuleGroupsForm({ saved }: { saved: RuleGroup[] }) {
           </Button>
           {errors.rule_groups && <span className={css.error}>{errors.rule_groups}</span>}
           <span className={css.spacer} />
-          <Button size="sm" variant="ghost" disabled={!dirty || busy} onClick={() => { setDrafts(saved.map(draftFrom)); setErrors({}) }}>
+          <Button size="sm" variant="text" disabled={!dirty || busy} onClick={() => { setDrafts(saved.map(draftFrom)); setErrors({}) }}>
             还原
           </Button>
           <Button size="sm" variant="primary" disabled={!dirty} busy={busy} onClick={submit}>
@@ -126,7 +126,7 @@ function RuleGroupsForm({ saved }: { saved: RuleGroup[] }) {
                   disabled={busy}
                   onChange={(e) => update(d.key, { enabled: e.target.checked })}
                 />
-                <Button size="sm" variant="link" disabled={busy} onClick={() => remove(d.key)}>
+                <Button size="sm" variant="text" disabled={busy} onClick={() => remove(d.key)}>
                   删除
                 </Button>
               </div>

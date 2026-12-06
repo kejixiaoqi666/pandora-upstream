@@ -282,7 +282,7 @@ function NodeServerBinding({
             }}
           />
           <div className={x.editModalActions}>
-            <Button size="dialog" variant="ghost" disabled={bind.isPending} onClick={() => setBindOpen(false)}>
+            <Button size="dialog" variant="text" disabled={bind.isPending} onClick={() => setBindOpen(false)}>
               取消
             </Button>
             <Button size="dialog" variant="primary" busy={bind.isPending} onClick={submitBind}>

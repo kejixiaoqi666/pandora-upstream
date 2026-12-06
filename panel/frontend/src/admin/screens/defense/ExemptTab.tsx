@@ -191,15 +191,15 @@ function ReplayTable({
       align: 'right',
       render: (s) =>
         s.own_id !== null ? (
-          <Button size="sm" variant="outline" onClick={() => onUnmark(s)}>
+          <Button size="sm" variant="secondary" onClick={() => onUnmark(s)}>
             取消标记
           </Button>
         ) : s.exemption === 'manual' || s.exemption === 'infra' ? null : (
           <span className={css.acts}>
-            <Button size="sm" variant="outline" onClick={() => onExempt(s.source)}>
+            <Button size="sm" variant="secondary" onClick={() => onExempt(s.source)}>
               豁免
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => onMark(s.source)} title="只是标记、不是豁免：照样会封">
+            <Button size="sm" variant="text" onClick={() => onMark(s.source)} title="只是标记、不是豁免：照样会封">
               自己的机器
             </Button>
           </span>
@@ -241,7 +241,7 @@ function ExemptionCard({
       header: '',
       align: 'right',
       render: (e) => (
-        <Button size="sm" variant="outline" onClick={() => onRemove(e)}>
+        <Button size="sm" variant="secondary" onClick={() => onRemove(e)}>
           删除
         </Button>
       ),
@@ -266,7 +266,7 @@ function ExemptionCard({
       header: '',
       align: 'right',
       render: (o) => (
-        <Button size="sm" variant="outline" onClick={() => onUnmark(o)}>
+        <Button size="sm" variant="secondary" onClick={() => onUnmark(o)}>
           取消标记
         </Button>
       ),
@@ -291,7 +291,7 @@ function ExemptionCard({
         title="自己的机器"
         subtitle="只是标记、不是豁免：封国内机房照样会封；回放里不再算“还没登记”"
         extra={
-          <Button size="sm" variant="outline" onClick={onMark}>
+          <Button size="sm" variant="secondary" onClick={onMark}>
             新增标记
           </Button>
         }

@@ -75,7 +75,8 @@
 
 .escKbd {
   flex: none;
-  font: 11px var(--font-mono);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm);
   min-width: 20px;
   height: 20px;
   padding: 0 5px;

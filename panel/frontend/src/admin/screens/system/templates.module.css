@@ -4,7 +4,7 @@
 .name {
   display: block;
   overflow: hidden;
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -12,23 +12,23 @@
 .code {
   display: block;
   overflow: hidden;
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 /* 状态列：默认是 --text-3 灰字，警告状态（如未保存）用 --warn */
 .statusDefault {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
 .statusWarn {
   color: var(--warn);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 

@@ -16,8 +16,8 @@
 }
 
 .faint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .muted {
@@ -26,13 +26,13 @@
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 /* 表格里的时间列：等宽、不换行（2026-11-09 第 2 批：150 宽时日期与时刻拆成两行） */
 .time {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
@@ -45,8 +45,8 @@
 }
 
 .footText {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 趋势柱：每小时一根，下半截是命中的部分 */
@@ -87,16 +87,16 @@
   display: flex;
   justify-content: space-between;
   padding: 0 var(--space-16) var(--space-12);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .legend {
   display: flex;
   gap: var(--space-16);
   padding: 0 var(--space-16) var(--space-12);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .dot {
@@ -151,7 +151,7 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
-  font-size: 18px;
+  font-size: var(--fs-h2);
   line-height: 1;
   cursor: pointer;
 }
@@ -223,7 +223,7 @@
 }
 
 .link:hover {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 .hitList {
@@ -243,12 +243,12 @@
   border: 1px solid var(--warn-line);
   border-radius: var(--radius-md);
   background: var(--warn-soft);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 /* 名单页里第二块（内鬼名单）的小标题 */
 .sectionTitle {
   margin: 12px 0 0;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--fs-h3);
+  font-weight: var(--fw-semibold);
 }

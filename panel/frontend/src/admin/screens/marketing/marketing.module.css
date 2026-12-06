@@ -51,8 +51,8 @@
 }
 
 .faint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .bar {
@@ -97,12 +97,12 @@
 .groupLabel {
   margin-bottom: 6px;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .error {
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 @media (max-width: 640px) {

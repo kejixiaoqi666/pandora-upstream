@@ -28,7 +28,7 @@
 
 .nameText {
   overflow: hidden;
-  font-weight: 500;
+  font-weight: var(--fw-regular);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -37,8 +37,8 @@
 .subText {
   display: block;
   overflow: hidden;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -111,8 +111,8 @@
 
 .sectionNote {
   margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 额度小节顶部的「流量清零方式」：标签、分段单选、一句说明 */
@@ -124,7 +124,7 @@
 }
 
 .resetKindLabel {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
 }
 
@@ -190,8 +190,8 @@
 }
 
 .typeCardDesc {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   line-height: 1.5;
 }
 
@@ -204,8 +204,8 @@
 }
 
 .switchMeta {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 线路开关行 */
@@ -219,9 +219,9 @@
 
 .poolMeta {
   flex: none;
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 /* 表单错误（线路下的 alert、正文最后的汇总） */
@@ -239,18 +239,18 @@
   background: transparent;
   color: var(--info);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   cursor: pointer;
 }
 
 .hiddenHint:hover {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 /* 列表价格列「· 共 N 档」：接在主价格后面的灰字 */
 .moreText {
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 吃满格宽的一行省略号（权限组列） */
@@ -279,7 +279,7 @@
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   line-height: 1;
   cursor: pointer;
 }
@@ -303,7 +303,7 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
-  font-size: 18px;
+  font-size: var(--fs-h2);
   line-height: 1;
   cursor: pointer;
 }

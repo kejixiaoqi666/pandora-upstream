@@ -125,7 +125,7 @@ export function ServerInstances({ server: s }: { server: Pick<Server, 'id' | 'na
                   value={<StatusDot tone={state.tone}>{state.label}</StatusDot>}
                   actions={
                     i.identity_status === 'active' ? (
-                      <Button size="sm" variant="ghost" disabled={revoke.isPending} onClick={() => setRevoking(i)}>
+                      <Button size="sm" variant="text" disabled={revoke.isPending} onClick={() => setRevoking(i)}>
                         吊销
                       </Button>
                     ) : undefined
@@ -135,7 +135,7 @@ export function ServerInstances({ server: s }: { server: Pick<Server, 'id' | 'na
             })}
           </RowList>
           {revokedCount > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => setShowRevoked(!showRevoked)}>
+            <Button size="sm" variant="text" onClick={() => setShowRevoked(!showRevoked)}>
               {showRevoked ? '收起已吊销的机器' : `已吊销 ${revokedCount} 台（点开查看）`}
             </Button>
           )}

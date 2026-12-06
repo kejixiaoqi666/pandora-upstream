@@ -132,14 +132,14 @@ export function Resellers() {
                 align: 'right',
                 render: (m) => (
                   <span className={css.acts}>
-                    <Button size="sm" variant="link" onClick={() => setPricing(m)}>
+                    <Button size="sm" variant="text" onClick={() => setPricing(m)}>
                       折扣
                     </Button>
-                    <Button size="sm" variant="link" onClick={() => setNoting(m)}>
+                    <Button size="sm" variant="text" onClick={() => setNoting(m)}>
                       备注
                     </Button>
                     {m.telegram_url && (
-                      <Button size="sm" variant="link" busy={clearTg.busy === m.user_id} onClick={() => void clearTg.run(m)} title="群不合适时清掉，客户的导入页随即不再显示；后台不能代填">
+                      <Button size="sm" variant="text" busy={clearTg.busy === m.user_id} onClick={() => void clearTg.run(m)} title="群不合适时清掉，客户的导入页随即不再显示；后台不能代填">
                         清 TG 群
                       </Button>
                     )}
@@ -349,7 +349,7 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
             {(text.trim() !== '' || limitText.trim() !== '') && (
               <Button
                 size="dialog"
-                variant="link"
+                variant="text"
                 onClick={() => {
                   setText('')
                   setLimitText('')

@@ -39,7 +39,7 @@
   padding: 0 4px 0 10px;
   border-radius: var(--radius-control);
   background: var(--surface-3);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .panel {
@@ -63,8 +63,8 @@
   height: 36px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .line {
@@ -106,14 +106,14 @@
 }
 
 .nameCell:hover:not(:disabled) .nameText > :first-child {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 .nameText {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 .cc {
@@ -127,8 +127,8 @@
   border-radius: 4px;
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
 }
 
 .ellipsis {
@@ -151,8 +151,8 @@
 }
 
 .faint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .load {
@@ -210,7 +210,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--text-3);
+  background: var(--text-2);
 }
 
 .dot_ok {
@@ -227,13 +227,13 @@
 
 .dot_neutral,
 .dot_info {
-  background: var(--text-3);
+  background: var(--text-2);
 }
 
 .more {
   padding: var(--space-8) var(--space-16);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .breakAll {
@@ -287,7 +287,7 @@
 
 .error {
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .errorBox {
@@ -296,7 +296,7 @@
   border-radius: var(--radius-md);
   background: var(--danger-tint);
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .formActions {
@@ -329,8 +329,8 @@
   border-bottom: 1px solid var(--border);
   border-radius: 0;
   background: transparent;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .ruleHead .rTools {
@@ -361,7 +361,7 @@
 .rNote {
   grid-area: note;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
 }
 
 .rTools {
@@ -440,8 +440,8 @@
 }
 
 .relayCount {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   font-family: var(--font-mono);
   user-select: none;
 }
@@ -451,7 +451,7 @@
 }
 
 .trafficFaint {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .trafficWarn {
@@ -497,8 +497,8 @@
 
 .fieldHint {
   margin-top: 4px;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 
@@ -514,7 +514,7 @@
   flex-wrap: wrap;
   gap: var(--space-8) var(--space-16);
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .cutoverNodes {
@@ -571,6 +571,6 @@
   margin: var(--space-8) 0 0;
   padding-left: var(--space-16);
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   overflow-wrap: anywhere;
 }

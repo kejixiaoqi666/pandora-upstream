@@ -394,7 +394,7 @@ export function NodesTab() {
             </Button>
           )}
           {sorting && (
-            <Button size="sm" variant="ghost" onClick={() => setSorting(null)} disabled={saveOrder.isPending}>
+            <Button size="sm" variant="text" onClick={() => setSorting(null)} disabled={saveOrder.isPending}>
               取消
             </Button>
           )}
@@ -610,12 +610,12 @@ const NodeLine = memo(function NodeLine({ node: n, run, now, index, picked, sort
         {sorting ? (
           <>
             <span className={s.switchCell}>
-              <Button size="xs" variant="ghost" aria-label={`${n.name} 上移`} disabled={first} onClick={() => onMove(index, -1)}>
+              <Button size="xs" variant="text" aria-label={`${n.name} 上移`} disabled={first} onClick={() => onMove(index, -1)}>
                 ↑
               </Button>
             </span>
             <span className={s.statusCell}>
-              <Button size="xs" variant="ghost" aria-label={`${n.name} 下移`} disabled={last} onClick={() => onMove(index, 1)}>
+              <Button size="xs" variant="text" aria-label={`${n.name} 下移`} disabled={last} onClick={() => onMove(index, 1)}>
                 ↓
               </Button>
             </span>

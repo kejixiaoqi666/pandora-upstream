@@ -203,7 +203,7 @@ export function KbTab({ rest }: { rest: string[] }) {
                   title="文章"
                   onClose={close}
                   headExtra={
-                    <Button variant="ghost" size="sm" aria-label="关闭" onClick={close}>
+                    <Button variant="text" size="sm" aria-label="关闭" onClick={close}>
                       <IconClose />
                     </Button>
                   }
@@ -233,7 +233,7 @@ function KbArticleModal({ article, categories, onClose }: { article: Article; ca
       title="编辑文章"
       onClose={onClose}
       headExtra={
-        <Button variant="ghost" size="sm" aria-label="关闭" onClick={onClose}>
+        <Button variant="text" size="sm" aria-label="关闭" onClick={onClose}>
           <IconClose />
         </Button>
       }

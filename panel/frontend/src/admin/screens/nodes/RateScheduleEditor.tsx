@@ -69,7 +69,7 @@ export function RateScheduleEditor({
               </div>
               <Button
                 size="sm"
-                variant="ghost"
+                variant="text"
                 aria-label={`删除第 ${num} 段`}
                 disabled={disabled}
                 onClick={() => removeRow(i)}

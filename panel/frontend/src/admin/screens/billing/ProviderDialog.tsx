@@ -107,7 +107,7 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
       actions={
         <>
           {editing && (
-            <Button size="dialog" variant="ghost" busy={testing} disabled={busy} onClick={() => void test()}>
+            <Button size="dialog" variant="text" busy={testing} disabled={busy} onClick={() => void test()}>
               测试连通
             </Button>
           )}

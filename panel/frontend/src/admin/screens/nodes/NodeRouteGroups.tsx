@@ -57,7 +57,7 @@ export function NodeGroupMembership({ nodeId, rowVersion, current }: { nodeId: s
               <Button size="sm" disabled={sameIds(picked, initial)} busy={save.isPending} onClick={() => (setError(null), save.mutate())}>
                 保存所属组
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => navigate('/nodes/routing')}>
+              <Button size="sm" variant="text" onClick={() => navigate('/nodes/routing')}>
                 管理路由组
               </Button>
             </div>

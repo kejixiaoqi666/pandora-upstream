@@ -221,7 +221,7 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
               <SectionTitle
                 hint={`近 7 天 ${p.fetch_sources_7d} 个来源 · 最近 ${p.fetches.length} 次`}
                 action={
-                  <Button size="sm" variant="link" onClick={() => setShowFetchIp((v) => !v)}>
+                  <Button size="sm" variant="text" onClick={() => setShowFetchIp((v) => !v)}>
                     {showFetchIp ? '隐藏' : '显示完整 IP'}
                   </Button>
                 }
@@ -274,7 +274,7 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
             </section>
 
             {!shared && (
-              <Callout action={<Button size="sm" variant="link" onClick={() => navigate('/security/todo/risk')}>去风控</Button>}>
+              <Callout action={<Button size="sm" variant="text" onClick={() => navigate('/security/todo/risk')}>去风控</Button>}>
                 这个用户的出口 IP 没有和其他账号共用。共用情况在「安全 › 待处理 › 风控」里按 IP 汇总。
               </Callout>
             )}

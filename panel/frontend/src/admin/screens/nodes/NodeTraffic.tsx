@@ -266,7 +266,7 @@ export function NodeTraffic({ node, baseRate }: { node: NodeRow; baseRate: numbe
           <Button
             size="sm"
             type="button"
-            variant="ghost"
+            variant="text"
             disabled={retired}
             onClick={() => setResetModalOpen(true)}
           >

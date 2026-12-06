@@ -62,7 +62,7 @@ export function ProfileTab({ d, now, onViewOrders }: { d: UserDetail; now: Date;
       </section>
 
       <section>
-        <SectionTitle action={d.recent_orders.length > 0 ? <Button size="xs" variant="link" onClick={onViewOrders}>查看全部</Button> : undefined}>
+        <SectionTitle action={d.recent_orders.length > 0 ? <Button size="xs" variant="text" onClick={onViewOrders}>查看全部</Button> : undefined}>
           最近订单
         </SectionTitle>
         <Table

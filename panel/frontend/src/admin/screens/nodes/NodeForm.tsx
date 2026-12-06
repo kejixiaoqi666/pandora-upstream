@@ -218,7 +218,7 @@ function ParamRows({
                   </Button>
                 )}
                 {!creating && keepSecrets && clearableSecret(f) && onToggleClear && (
-                  <Button size="xs" variant="ghost" disabled={disabled || Boolean(value)} onClick={() => onToggleClear(f.path)}>
+                  <Button size="xs" variant="text" disabled={disabled || Boolean(value)} onClick={() => onToggleClear(f.path)}>
                     {clearing ? '撤回清空' : '清空'}
                   </Button>
                 )}

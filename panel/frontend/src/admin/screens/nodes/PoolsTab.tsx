@@ -181,7 +181,7 @@ function PoolModal({ pool, onClose }: { pool: Pool | null; onClose: () => void }
       title={pool ? '编辑权限组' : '新建权限组'}
       actions={
         <>
-          <Button size="dialog" variant="ghost" onClick={onClose}>
+          <Button size="dialog" variant="text" onClick={onClose}>
             取消
           </Button>
           <Button size="dialog" variant="primary" busy={save.isPending} onClick={submit}>

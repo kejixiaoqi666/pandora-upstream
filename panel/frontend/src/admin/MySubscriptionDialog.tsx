@@ -37,7 +37,7 @@ function MySubscriptionBody({ onClose }: { onClose: () => void }) {
       title="我的订阅"
       onClose={onClose}
       actions={
-        <Button size="dialog" variant="ghost" onClick={onClose}>
+        <Button size="dialog" variant="text" onClick={onClose}>
           关闭
         </Button>
       }

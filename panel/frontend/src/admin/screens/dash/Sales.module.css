@@ -51,7 +51,7 @@
 }
 
 .upgrade {
-  background: var(--text-3);
+  background: var(--text-2);
 }
 
 .legend {
@@ -61,7 +61,7 @@
   margin: 0;
   padding: 0 16px 14px;
   list-style: none;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .legend li {
@@ -78,8 +78,8 @@
 }
 
 .faint {
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .expiring {
@@ -100,25 +100,25 @@
 }
 
 .expLabel {
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .expCount {
-  font-size: 24px;
-  font-weight: 600;
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }
 
 .expCount small {
   margin-left: 4px;
-  color: var(--text-3);
-  font-size: 13px;
-  font-weight: 400;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
 }
 
 .expEst {
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -127,8 +127,8 @@
   margin: 0;
   padding: 12px 18px 14px;
   border-top: 1px solid var(--border);
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 

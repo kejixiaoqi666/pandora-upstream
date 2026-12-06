@@ -336,7 +336,7 @@ const goodColumns: TableColumn<ServerRow>[] = [
     render: (r) => (
       <span className={css.chip}>
         {r.status === 'off' ? <Button size="xs">新建节点</Button> : <span className={css.slot} aria-hidden="true">新建节点</span>}
-        <Button size="xs" variant="link">详情</Button>
+        <Button size="xs" variant="text">详情</Button>
       </span>
     ),
   },
@@ -355,7 +355,7 @@ const badColumns: TableColumn<ServerRow>[] = [
   },
   { key: 'region', header: '地区', render: (r) => (r.region === 'MY' ? 'Malaysia Kuala Lumpur' : r.region ?? '') },
   { key: 'ver', header: '版本', render: (r) => `v${r.version} · 经 gRPC` },
-  { key: 'op', header: '操作', render: (r) => (r.status === 'off' ? <Button size="xs">新建节点</Button> : <Button size="xs" variant="link">详情</Button>) },
+  { key: 'op', header: '操作', render: (r) => (r.status === 'off' ? <Button size="xs">新建节点</Button> : <Button size="xs" variant="text">详情</Button>) },
 ]
 
 export const 行高与操作列: Story = {

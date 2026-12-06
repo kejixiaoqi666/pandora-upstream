@@ -54,10 +54,10 @@ export function RouteGroupPanel({ group }: { group: RouteGroup }) {
   /** 发布行右侧的组操作：改名与删组都在这里 */
   const actions = (
     <>
-      <Button size="sm" variant="ghost" onClick={() => (setDeleteError(null), setRenaming(true))}>
+      <Button size="sm" variant="text" onClick={() => (setDeleteError(null), setRenaming(true))}>
         改名
       </Button>
-      <Button size="sm" variant="ghost" busy={remove.isPending} onClick={() => (setDeleteError(null), setRemoving(true))}>
+      <Button size="sm" variant="text" busy={remove.isPending} onClick={() => (setDeleteError(null), setRemoving(true))}>
         删除路由组
       </Button>
     </>
@@ -194,7 +194,7 @@ export function GroupFormModal({ group, onClose, onSaved }: { group?: RouteGroup
       subtitle={group ? undefined : '路由组里的规则只作用于加入它的节点；在节点详情「路由」里把节点加进来。'}
       actions={
         <>
-          <Button size="dialog" variant="ghost" onClick={onClose}>
+          <Button size="dialog" variant="text" onClick={onClose}>
             取消
           </Button>
           <Button size="dialog" variant="primary" busy={save.isPending} onClick={submit}>

@@ -4,7 +4,7 @@
   align-items: center;
   gap: var(--space-8);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 /* ---- 安装弹窗 ---- */
@@ -27,7 +27,7 @@
   height: 20px;
   border: 1px solid var(--text);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
 }
 
@@ -40,7 +40,7 @@
 }
 
 .installStepTitle {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 .installBox {
@@ -56,7 +56,7 @@
   background: var(--surface-2);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -69,7 +69,7 @@
   border-left: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
   cursor: pointer;
 }
 
@@ -82,8 +82,8 @@
 }
 
 .installHint {
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .installAction {
@@ -92,7 +92,7 @@
 
 .installFooterNotice {
   color: var(--warn);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
 }
 
 /* ---- 服务器编辑弹窗 ---- */
@@ -134,14 +134,14 @@
 }
 
 .ch b {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 /* 卡片副标题（样稿 .cs）：紧跟头部，往上收一点 */
 .cs {
   margin-top: -8px;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 占用条（样稿 .meters / .meter）：三行「标签｜进度条｜百分比」 */
@@ -155,8 +155,8 @@
   grid-template-columns: 34px minmax(0, 1fr) 36px;
   align-items: center;
   gap: 8px;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -177,8 +177,8 @@
   justify-content: space-between;
   row-gap: 4px;
   min-width: 0;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -240,16 +240,16 @@
 /* 提示行（样稿 .note）：警告色小字 */
 .note {
   color: var(--warn);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
 }
 
 /* 节点行首的国家代码（样稿 .nn .cc） */
 .cc {
   flex: none;
   width: 18px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-body-sm);
 }
 
 /* 卡片底栏（样稿 .cf）：上边线，压到卡片底部 */
@@ -261,21 +261,21 @@
   margin-top: auto;
   padding-top: 12px;
   border-top: 1px solid var(--border);
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 「绑定套餐」一行（样稿 .kv2） */
 .kv2 {
   display: flex;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .kv2 > span:first-child {
   flex: none;
   width: 56px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* 权限组成员 chip（点开节点详情） */
@@ -284,7 +284,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .chipButton {
@@ -304,12 +304,12 @@
   background: transparent;
   color: var(--info);
   font: inherit;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   cursor: pointer;
 }
 
 .moreChip:hover {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 @media (max-width: 639px) {
@@ -356,8 +356,8 @@
   padding-top: 0;
   padding-bottom: 0;
   height: 36px;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .sline:hover {
@@ -405,12 +405,12 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
   cursor: pointer;
 }
 
 .snameBtn:hover .snameText {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 .snameText {
@@ -422,8 +422,8 @@
   flex-basis: 100%;
   min-width: 0;
   overflow: hidden;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -434,14 +434,14 @@
   min-width: 0;
   overflow: hidden;
   color: var(--warn);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .sload {
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
 }
 
 .snodes {
@@ -450,7 +450,7 @@
   align-items: flex-start;
   gap: 4px;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
 }
 
 .nodeChip {
@@ -459,7 +459,7 @@
 
 .sbeat {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
@@ -484,7 +484,7 @@
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   line-height: 1;
   cursor: pointer;
 }
@@ -509,7 +509,7 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
-  font-size: 18px;
+  font-size: var(--fs-h2);
   line-height: 1;
   cursor: pointer;
 }
@@ -522,7 +522,7 @@
 .sfoot {
   padding: 12px var(--space-16);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 /* 窄屏：表头撤掉，一台一块——名称与操作一行，下面是负载与节点，心跳不单列 */
@@ -578,7 +578,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -599,5 +599,5 @@
 
 .fieldError {
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }

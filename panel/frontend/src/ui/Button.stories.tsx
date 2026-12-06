@@ -8,7 +8,7 @@ const meta = {
   component: Button,
   args: { children: '复制订阅地址', onClick: fn() },
   argTypes: {
-    variant: { control: 'inline-radio', options: ['primary', 'outline', 'secondary', 'ghost', 'danger', 'link'] },
+    variant: { control: 'inline-radio', options: ['primary', 'secondary', 'text', 'danger'] },
     size: { control: 'inline-radio', options: ['md', 'sm', 'xs', 'dialog'] },
   },
 } satisfies Meta<typeof Button>
@@ -18,10 +18,8 @@ type Story = StoryObj<typeof meta>
 
 export const 默认: Story = {}
 export const 主按钮: Story = { args: { variant: 'primary', children: '立即续费' } }
-export const 描边: Story = { args: { variant: 'outline', children: '立即续费' } }
-export const 弱操作: Story = { args: { variant: 'ghost', children: '稍后支付' } }
+export const 文字按钮: Story = { args: { variant: 'text', children: '查看详情' } }
 export const 危险: Story = { args: { variant: 'danger', children: '吊销身份' } }
-export const 链接: Story = { args: { variant: 'link', children: '查看详情' } }
 export const 带图标: Story = { args: { variant: 'primary', icon: Add01Icon, children: '新建节点' } }
 export const 禁用: Story = { args: { variant: 'primary', disabled: true, children: '不可用' } }
 export const 加载中: Story = { args: { variant: 'primary', busy: true, children: '发布中' } }

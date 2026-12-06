@@ -125,7 +125,7 @@ export function HostRewrites({ list }: { list: HostRewrite[] }) {
               onChange={(e) => toggleFormat(c.value, e.target.checked)}
             />
           ))}
-          <Button size="sm" variant="link" disabled={busy} onClick={() => setFormats([...NO_DOH_FORMATS])}>
+          <Button size="sm" variant="text" disabled={busy} onClick={() => setFormats([...NO_DOH_FORMATS])}>
             选中不支持 DoH 的
           </Button>
         </div>
@@ -167,7 +167,7 @@ export function HostRewrites({ list }: { list: HostRewrite[] }) {
             header: '',
             align: 'right',
             render: (r) => (
-              <Button size="sm" variant="link" disabled={busy} onClick={() => void removeNow(list.indexOf(r))}>
+              <Button size="sm" variant="text" disabled={busy} onClick={() => void removeNow(list.indexOf(r))}>
                 移除
               </Button>
             ),

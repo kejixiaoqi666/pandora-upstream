@@ -91,7 +91,7 @@ export function NodeCopyDialog({ node, open, onClose }: { node: NodeRow; open: b
             }}
           />
           <div className={x.editModalActions}>
-            <Button size="dialog" variant="ghost" disabled={copy.isPending} onClick={close}>
+            <Button size="dialog" variant="text" disabled={copy.isPending} onClick={close}>
               取消
             </Button>
             <Button size="dialog" variant="primary" busy={copy.isPending} onClick={submit}>

@@ -41,7 +41,7 @@ export function CreateHookModal({ open, events, existing, onClose, onCreated }: 
       subtitle="事件发生时，面板向插件端点投递签名的 JSON"
       actions={
         <>
-          <Button size="dialog" variant="ghost" onClick={onClose} disabled={busy}>
+          <Button size="dialog" variant="text" onClick={onClose} disabled={busy}>
             取消
           </Button>
           <Button size="dialog" variant="primary" busy={busy} onClick={submit}>
@@ -113,7 +113,7 @@ export function HookModal({ hook, events, onClose, onSaved }: { hook: Hook; even
       eyebrow={hook.code}
       actions={
         <>
-          <Button size="dialog" variant="ghost" onClick={onClose}>
+          <Button size="dialog" variant="text" onClick={onClose}>
             取消
           </Button>
           <Button size="dialog" variant="primary" busy={busy} onClick={submit}>

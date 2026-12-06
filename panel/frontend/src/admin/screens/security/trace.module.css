@@ -1,15 +1,15 @@
 .note {
   margin: 0;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
 .sub {
   margin-left: var(--space-8);
   color: var(--text-2);
-  font-size: var(--fs-caption);
-  font-weight: normal;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
 }
 
 .regions {
@@ -20,7 +20,7 @@
 
 .regionsTitle {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .regionRow {
@@ -38,7 +38,7 @@
 .regionMeta {
   flex: none;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
@@ -61,7 +61,7 @@
 
 .muted {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .toolbarNote {

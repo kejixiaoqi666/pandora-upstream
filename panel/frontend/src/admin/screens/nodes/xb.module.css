@@ -23,15 +23,15 @@
 }
 
 .sep {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   user-select: none;
 }
 
 .errorText {
   margin-top: 6px;
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .section {
@@ -54,7 +54,7 @@
 
 .sectionDesc {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .limitRow {
@@ -71,7 +71,7 @@
   flex-direction: column;
   gap: 6px;
   margin-top: 4px;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -109,8 +109,8 @@
 }
 
 .exceededHint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   margin-top: 4px;
 }
 
@@ -150,7 +150,7 @@
 
 .cardDesc {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   margin-bottom: 16px;
   line-height: 1.5;
 }
@@ -179,19 +179,19 @@
 }
 
 .relayName {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
   font-size: var(--fs-body);
 }
 
 .relayAddr {
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .relayExtra {
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .relayControls {
@@ -222,7 +222,7 @@
 
 .pemArea {
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   resize: vertical;
 }
 
@@ -243,8 +243,8 @@
 }
 
 .faint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .echInfoRow {
@@ -254,7 +254,7 @@
 }
 
 .echInfoLabel {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 

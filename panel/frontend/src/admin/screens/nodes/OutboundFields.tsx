@@ -123,7 +123,7 @@ export function OutboundFields({
       {kind === null && <div className={css.note}>节点端不支持这种出站，保存会被拒绝。请删除这一条，或改成上面的类型。</div>}
       {structured ? (
         <div className={css.json}>
-          <Button size="xs" variant="ghost" onClick={() => setJsonOpen(!jsonOpen)} aria-expanded={jsonOpen}>
+          <Button size="xs" variant="text" onClick={() => setJsonOpen(!jsonOpen)} aria-expanded={jsonOpen}>
             {jsonOpen ? '收起高级设置（JSON）' : '高级设置（JSON）'}
           </Button>
           {jsonOpen && <TextArea label="settings（JSON）" mono rows={5} value={row.settings} disabled={disabled} onChange={(e) => onChange({ settings: e.target.value })} />}

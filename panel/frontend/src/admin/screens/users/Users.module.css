@@ -3,8 +3,8 @@
  * ========================================================================= */
 
 .small {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .muted {
@@ -92,6 +92,6 @@
 
 .fieldLabel {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 

@@ -16,8 +16,8 @@
   gap: 12px;
   height: 34px;
   padding: 0 16px;
-  font-size: 12px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   border-bottom: 1px solid var(--border);
   grid-template-columns: minmax(0, 1fr) 76px 52px;
 }
@@ -46,7 +46,7 @@
   gap: 12px;
   height: 40px;
   padding: 0 16px;
-  font-size: 13.5px;
+  font-size: var(--fs-body);
   color: var(--text);
   text-decoration: none;
   border-bottom: 1px solid var(--border);
@@ -93,7 +93,7 @@
 
 /* 流量数值格（样稿 .mv：13px、右对齐、等宽数字） */
 .metricVal {
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
@@ -101,8 +101,8 @@
 
 /* 占比格（样稿 .pc：12.5px、--text-3、右对齐、等宽数字） */
 .percentVal {
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
@@ -124,8 +124,8 @@
 
 /* 卡片页脚左侧文字（13px --text-3、等宽数字） */
 .footText {
-  font-size: 13px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 

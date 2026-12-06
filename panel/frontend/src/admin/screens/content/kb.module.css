@@ -22,16 +22,16 @@
 
 .titleMain {
   overflow: hidden;
-  font-weight: 500;
+  font-weight: var(--fw-regular);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .titleSlug {
   overflow: hidden;
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -46,7 +46,7 @@
 .ver {
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
 }
 
 /* ---- 弹窗 ---- */
@@ -61,8 +61,8 @@
 .headMeta {
   flex: 1;
   min-width: 0;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
 }
 
@@ -72,7 +72,7 @@
   border-radius: var(--radius-control);
   background: var(--info-soft);
   color: var(--info);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .bannerWarn {
@@ -100,7 +100,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--fs-h2);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.01em;
 }
@@ -112,8 +112,8 @@
 
 .hint {
   margin: 0;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   line-height: 1.7;
   text-wrap: pretty;
 }
@@ -133,7 +133,7 @@
 
 .fieldLabel {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
 }
 
 .slugInput {
@@ -164,7 +164,7 @@
   border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--text);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .picker:hover {
@@ -210,20 +210,20 @@
 
 .historyTag {
   padding: 1px 6px;
-  font-size: 11px;
+  font-size: var(--fs-body-sm);
 }
 
 .historyMeta {
   flex: 1;
   min-width: 0;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .historyEmpty {
   padding: 14px 0;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 手机上标题与标识折行，不把表撑出屏宽 */
@@ -242,7 +242,7 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
-  font-size: 18px;
+  font-size: var(--fs-h2);
   line-height: 1;
   cursor: pointer;
 }

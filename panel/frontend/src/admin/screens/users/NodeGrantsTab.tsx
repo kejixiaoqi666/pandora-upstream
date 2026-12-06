@@ -129,10 +129,10 @@ export function NodeGrantsTab({ d, now }: { d: UserDetail; now: Date }) {
                 render: (r) =>
                   r.effective && !deleted ? (
                     <span className={css.cellActs}>
-                      <Button size="sm" variant="link" onClick={() => setMoving(r)}>
+                      <Button size="sm" variant="text" onClick={() => setMoving(r)}>
                         换一份放
                       </Button>
-                      <Button size="sm" variant="link" onClick={() => setRevoking(r)}>
+                      <Button size="sm" variant="text" onClick={() => setRevoking(r)}>
                         收回
                       </Button>
                     </span>

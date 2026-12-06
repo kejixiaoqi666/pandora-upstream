@@ -31,7 +31,7 @@ const columns: TableColumn<NodeRow>[] = [
   { key: 'ip', header: '地址', width: '150px', mono: true, render: (r) => r.ip, hideOnMobile: true },
   { key: 'used', header: '本期流量', width: '110px', align: 'right', render: (r) => <Bytes value={r.used} />, sortable: true },
   { key: 'status', header: '状态', width: '100px', render: (r) => <Status tone={r.status}>{TEXT[r.status]}</Status> },
-  { key: 'op', header: '操作', width: '80px', align: 'right', render: () => <Button variant="link" size="xs">详情</Button> },
+  { key: 'op', header: '操作', width: '80px', align: 'right', render: () => <Button variant="text" size="xs">详情</Button> },
 ]
 
 const meta = {

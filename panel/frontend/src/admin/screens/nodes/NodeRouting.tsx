@@ -115,7 +115,7 @@ function OutboundRows({ rows, errors, disabled, onChange, emptyHint }: { rows: O
         <div key={i} className={css.outboundRow}>
           <OutboundFields row={o} disabled={disabled} error={errors[i]} onChange={(patch) => update(i, patch)} />
           {!disabled && (
-            <Button size="xs" variant="ghost" aria-label={`删除出站 ${o.tag || i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+            <Button size="xs" variant="text" aria-label={`删除出站 ${o.tag || i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
               <IconClose />
             </Button>
           )}
@@ -205,13 +205,13 @@ export function RuleRows({
           <Input aria-label={`第 ${i + 1} 条审计名`} size="sm" fieldClassName={css.rAudit} value={r.audit} disabled={disabled} placeholder="不审计" maxLength={MAX_AUDIT_NAME} onChange={(e) => update(i, { audit: e.target.value })} />
           <span className={`${css.rNote} ${css.faint} ${css.ellipsis}`} title={r.note || undefined}>{r.note || '—'}</span>
           <span className={`${css.ruleTools} ${css.rTools}`}>
-            <Button size="xs" variant="ghost" aria-label={`第 ${i + 1} 条上移`} disabled={disabled || i === 0} onClick={() => move(i, -1)}>
+            <Button size="xs" variant="text" aria-label={`第 ${i + 1} 条上移`} disabled={disabled || i === 0} onClick={() => move(i, -1)}>
               ↑
             </Button>
-            <Button size="xs" variant="ghost" aria-label={`第 ${i + 1} 条下移`} disabled={disabled || i === rows.length - 1} onClick={() => move(i, 1)}>
+            <Button size="xs" variant="text" aria-label={`第 ${i + 1} 条下移`} disabled={disabled || i === rows.length - 1} onClick={() => move(i, 1)}>
               ↓
             </Button>
-            <Button size="xs" variant="ghost" aria-label={`删除第 ${i + 1} 条`} disabled={disabled} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+            <Button size="xs" variant="text" aria-label={`删除第 ${i + 1} 条`} disabled={disabled} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
               <IconClose />
             </Button>
           </span>

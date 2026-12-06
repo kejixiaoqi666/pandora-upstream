@@ -134,7 +134,7 @@ export function ScopeRoutingEditor({
                   <span className={css.address}>{addressOf(o)}</span>
                   <Button
                     size="xs"
-                    variant="ghost"
+                    variant="text"
                     disabled={busy}
                     className={referred ? css.referred : undefined}
                     aria-label={`删除出站 ${o.tag}`}
@@ -152,7 +152,7 @@ export function ScopeRoutingEditor({
               <OutboundFields row={draft} disabled={busy} error={draftError ?? undefined} onChange={(patch) => (setDraft({ ...draft, ...patch }), setDraftError(null))} />
               <div className={css.addActions}>
                 <Button size="sm" onClick={addOutbound}>添加</Button>
-                <Button size="sm" variant="ghost" onClick={() => (setAdding(false), setDraftError(null))}>取消</Button>
+                <Button size="sm" variant="text" onClick={() => (setAdding(false), setDraftError(null))}>取消</Button>
               </div>
             </div>
           )}

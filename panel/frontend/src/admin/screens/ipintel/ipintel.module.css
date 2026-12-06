@@ -17,14 +17,14 @@
 }
 
 .faint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .note {
   margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 原因与来源类型的配色：图形与图例共用 --c */
@@ -59,7 +59,7 @@
   --c: var(--info);
 }
 [data-cat='isp'] {
-  --c: var(--text-3);
+  --c: var(--text-2);
 }
 [data-cat='mobile'] {
   --c: var(--brand);
@@ -148,8 +148,8 @@
   display: flex;
   justify-content: space-between;
   margin-top: var(--space-4);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .legend {
@@ -157,7 +157,7 @@
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-12);
   margin-top: var(--space-8);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -218,7 +218,7 @@ button.barRow[aria-pressed='true'] {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .barTrack {
@@ -237,7 +237,7 @@ button.barRow[aria-pressed='true'] {
 .barNum {
   text-align: right;
   font-variant-numeric: tabular-nums;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -279,14 +279,14 @@ button.barRow[aria-pressed='true'] {
 }
 
 .donutNum {
-  font-size: 7px;
-  font-weight: 600;
+  font-size: 7px; /* SVG 坐标：环形图 viewBox 里的字号，不是屏幕像素 */
+  font-weight: var(--fw-semibold);
   fill: var(--text);
 }
 
 .donutSub {
-  font-size: 3px;
-  fill: var(--text-3);
+  font-size: 3px; /* SVG 坐标：同上 */
+  fill: var(--text-2);
 }
 
 .kinds {
@@ -307,7 +307,7 @@ button.barRow[aria-pressed='true'] {
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -348,7 +348,7 @@ button.barRow[aria-pressed='true'] {
   background: var(--brand-soft);
   color: var(--brand-ink);
   font: inherit;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   cursor: pointer;
 }
 
@@ -361,7 +361,7 @@ button.barRow[aria-pressed='true'] {
 
 .ip {
   font-family: var(--font-mono);
-  font-weight: 500;
+  font-weight: var(--fw-regular);
 }
 
 .owner {
@@ -370,15 +370,15 @@ button.barRow[aria-pressed='true'] {
   align-items: center;
   gap: 6px;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .from {
   padding: 0 6px;
   border-radius: var(--radius-tag);
   background: var(--surface-3);
-  color: var(--text-3);
-  font-size: 11px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .acts {
@@ -390,8 +390,8 @@ button.barRow[aria-pressed='true'] {
 .sub2 {
   display: block;
   margin-top: 2px;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .spark {
@@ -405,8 +405,8 @@ button.barRow[aria-pressed='true'] {
 }
 
 .sparkNone {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .foot {
@@ -414,8 +414,8 @@ button.barRow[aria-pressed='true'] {
   align-items: center;
   gap: var(--space-8);
   width: 100%;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 柔和感：更松的间距、更细的条、悬停与筛选的缓动 */
@@ -510,7 +510,7 @@ button.barRow[aria-pressed='true'] {
 }
 
 .rankNo {
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -539,20 +539,20 @@ button.barRow[aria-pressed='true'] {
 
 .sectionTitle {
   margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  font-weight: 600;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
 }
 
 .kv {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
   gap: var(--space-8);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .k {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .v {

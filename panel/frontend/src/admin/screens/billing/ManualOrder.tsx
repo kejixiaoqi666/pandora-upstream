@@ -284,7 +284,7 @@ function UserPicker({
         <span className={css.fieldLabel}>用户</span>
         <div className={css.picked}>
           <span className={`${css.ellipsis} ${css.spacer}`}>{value.email}</span>
-          <Button size="xs" variant="ghost" onClick={() => onChange(null)}>
+          <Button size="xs" variant="text" onClick={() => onChange(null)}>
             更换
           </Button>
         </div>

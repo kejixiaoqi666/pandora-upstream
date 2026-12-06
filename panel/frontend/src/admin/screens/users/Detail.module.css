@@ -5,7 +5,7 @@
 /* 等宽 / 数字：订单号、IP、短 ID、金额 */
 .mono {
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .amt {
@@ -14,12 +14,12 @@
 
 /* 灰字 / 警示 */
 .muted {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* 完整 User-Agent：长串折行，不撑开表格 */
 .uaText {
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
   max-width: 420px;
   overflow-wrap: anywhere;
 }
@@ -50,7 +50,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
   overflow-wrap: anywhere;
 }
 
@@ -60,8 +60,8 @@
 
 .planMeta {
   margin-top: 2px;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 流量细条（样稿 .traf / .bar）：底 --surface-3，填充墨色，接近上限转警示色 */
@@ -99,7 +99,7 @@
 
 .planEmpty {
   margin: 0;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* 订单号 + 人工标签 */
@@ -149,8 +149,8 @@
 }
 
 .netAsn {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   overflow-wrap: anywhere;
 }
 
@@ -164,7 +164,7 @@
 }
 
 .evidenceDown {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .defenseHead {
@@ -195,7 +195,7 @@
 }
 
 .dim {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* 页头「更多操作」菜单按钮：与 size=sm 的次要按钮同高同样式 */
@@ -206,8 +206,8 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   cursor: pointer;
 }
 
@@ -236,8 +236,8 @@
 
 .tlSub {
   display: block;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .gapList {

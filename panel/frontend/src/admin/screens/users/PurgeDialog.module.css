@@ -8,15 +8,15 @@
 
 .listTitle {
   margin: 0 0 var(--space-4);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
 }
 
 .list {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -34,14 +34,14 @@
 }
 
 .empty {
-  font-size: 13px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .blocker {
   margin: 0 0 var(--space-8);
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 @media (max-width: 639px) {

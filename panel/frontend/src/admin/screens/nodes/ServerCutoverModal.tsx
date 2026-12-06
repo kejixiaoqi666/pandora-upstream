@@ -131,7 +131,7 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
             : '切换后请立即用真实客户端验收。验收前不要吊销旧机器；失败时重新打开本向导，把地址切回旧值。'}
         </div>
         <div className={css.formActions}>
-          <Button size="dialog" variant="ghost" disabled={cutover.isPending} onClick={onClose}>取消</Button>
+          <Button size="dialog" variant="text" disabled={cutover.isPending} onClick={onClose}>取消</Button>
           <Button size="dialog" variant="primary" busy={cutover.isPending} onClick={submit}>切换地址</Button>
         </div>
       </div>

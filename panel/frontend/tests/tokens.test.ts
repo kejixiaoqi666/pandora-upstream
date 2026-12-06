@@ -242,8 +242,8 @@ describe('stylesheets stay self-contained', () => {
   })
 
   // 管理端规范（12-06 定稿，.agents/rules/screens-admin.md「管理端规范」）：外框、kit、页面的 CSS
-  // 字号只用四档令牌、字重只用 400 / 600、灰只用两级。外框与 kit 一处都不许违反；页面里改前写死的值
-  // 先按「只减不增」挡住新增（ADMIN_PAGE_DEBT），页面收拢完把它清成 0，从此同样一处都不许。
+  // 字号只用四档令牌、字重只用 400 / 600、灰只用两级、不画实线下划线，一处都不许违反。
+  // SVG 里 viewBox 坐标系的字号不是屏幕像素，行尾注「SVG 坐标」才放行。
   const adminDir = new URL('../src/admin/', import.meta.url)
   const adminCss = (dir: string): string[] =>
     readdirSync(new URL(dir, adminDir), { withFileTypes: true }).flatMap((e) =>
@@ -257,34 +257,27 @@ describe('stylesheets stay self-contained', () => {
   /** 一份 CSS 里违反管理端规范的地方（行号 + 原因） */
   const adminViolations = (file: string): string[] => {
     const source = readFileSync(new URL(file, adminDir), 'utf8')
+    const lines = source.split('\n')
     const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).split('\n')
     const out: string[] = []
     code.forEach((line, i) => {
       const at = `admin/${file}:${i + 1}`
       const size = /font-size:\s*([^;]+);/.exec(line)?.[1]?.trim()
-      if (size !== undefined && !ADMIN_FONT_SIZES.has(size)) out.push(`${at} font-size: ${size}`)
+      if (size !== undefined && !ADMIN_FONT_SIZES.has(size) && !lines[i]!.includes('SVG 坐标')) out.push(`${at} font-size: ${size}`)
       const weight = /font-weight:\s*([^;]+);/.exec(line)?.[1]?.trim()
       if (weight !== undefined && !ADMIN_FONT_WEIGHTS.has(weight)) out.push(`${at} font-weight: ${weight}`)
       const bad = ADMIN_FORBIDDEN.exec(line)?.[0]
       if (bad) out.push(`${at} ${bad}`)
       if (SOLID_UNDERLINE.test(line)) out.push(`${at} underline`)
+      // font 简写里的字号同样算（如 font: 11px var(--font-mono)），只许 inherit 这类不带长度的写法
+      const short = /\bfont:\s*([^;]+);/.exec(line)?.[1]?.trim()
+      if (short !== undefined && /\d(px|rem|em)\b/.test(short)) out.push(`${at} font: ${short}`)
     })
     return out
   }
   const adminFiles = adminCss('')
-  const adminFrame = adminFiles.filter((f) => !f.startsWith('screens/'))
-  const adminPages = adminFiles.filter((f) => f.startsWith('screens/'))
-  // 改前（dev 5f0a3ae73）页面 CSS 里违反规范的处数；只许变小
-  const ADMIN_PAGE_DEBT = 1078
-
-  it.each(adminFrame)('admin/%s follows the admin style spec', (file) => {
+  it.each(adminFiles)('admin/%s follows the admin style spec', (file) => {
     expect(adminViolations(file)).toEqual([])
-  })
-
-  it('admin page CSS only pays down style debt', () => {
-    expect(adminPages.length).toBeGreaterThan(50)
-    const found = adminPages.flatMap(adminViolations)
-    expect(found.length, found.slice(0, 20).join('\n')).toBeLessThanOrEqual(ADMIN_PAGE_DEBT)
   })
 
   // 两端共用的组件与样式（ui、shell、styles）同样不画实线下划线；用户端页面按 customer-kit.md 另管

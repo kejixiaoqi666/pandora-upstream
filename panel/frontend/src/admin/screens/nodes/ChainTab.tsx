@@ -221,7 +221,7 @@ function CreateModal({ nodes, entryIds, onClose }: { nodes: NodeRow[]; entryIds:
       title="新建链式组"
       actions={
         <>
-          <Button size="dialog" variant="ghost" onClick={onClose}>
+          <Button size="dialog" variant="text" onClick={onClose}>
             取消
           </Button>
           <Button size="dialog" variant="primary" busy={save.isPending} onClick={submit}>
@@ -306,7 +306,7 @@ function EditModal({ group: g, onClose }: { group: ChainGroup; onClose: () => vo
       title="编辑链式组"
       actions={
         <>
-          <Button size="dialog" variant="ghost" onClick={onClose}>
+          <Button size="dialog" variant="text" onClick={onClose}>
             取消
           </Button>
           <Button size="dialog" variant="primary" busy={save.isPending} onClick={submit}>

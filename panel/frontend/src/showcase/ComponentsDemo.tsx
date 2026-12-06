@@ -69,7 +69,7 @@ export function ComponentsDemo() {
       width: '80px',
       align: 'right',
       render: () => (
-        <Button variant="link" size="xs">
+        <Button variant="text" size="xs">
           详情
         </Button>
       ),
@@ -80,9 +80,9 @@ export function ComponentsDemo() {
     <div className={css.demo}>
       <Row label="按钮">
         <Button variant="primary">立即续费</Button>
-        <Button variant="outline">立即续费 · 描边</Button>
+        <Button variant="secondary">立即续费 · 描边</Button>
         <Button>复制订阅地址</Button>
-        <Button variant="ghost">稍后支付</Button>
+        <Button variant="text">稍后支付</Button>
         <Button variant="danger">吊销身份</Button>
         <Button variant="primary" disabled>
           不可用
@@ -90,7 +90,7 @@ export function ComponentsDemo() {
         <Button variant="primary" busy>
           发布中
         </Button>
-        <Button variant="link">查看详情</Button>
+        <Button variant="text">查看详情</Button>
       </Row>
       <Row label="按钮尺寸">
         <Button variant="primary">md · --h-control</Button>

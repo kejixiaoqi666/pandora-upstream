@@ -6,15 +6,15 @@
 
 .hint {
   margin: 8px 0 0;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   line-height: 1.5;
 }
 
 .error {
   margin: 4px 0 0;
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.5;
 }
 
@@ -27,14 +27,14 @@
 
 .faqTitle {
   margin: 8px 0 0;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
 }
 
 .faqCount {
   margin: 8px 0 0;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .faqList {

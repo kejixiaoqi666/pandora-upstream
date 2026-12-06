@@ -62,7 +62,7 @@ export function TraceTab() {
             {win === '30d' && ' · 拉取日志只保留 31 天，最早一天可能不全'}
           </p>
         )}
-        <Button size="sm" variant="outline" disabled={busy} onClick={refresh}>
+        <Button size="sm" variant="secondary" disabled={busy} onClick={refresh}>
           {busy ? '刷新中…' : '刷新'}
         </Button>
       </div>
@@ -151,7 +151,7 @@ function ActionRanking({ win }: { win: TraceWindow }) {
         <>
           {revealed[r.token] ?? r.ip_masked}
           {r.token && !revealed[r.token] && (
-            <Button size="sm" variant="link" onClick={() => onReveal(r.token)}>
+            <Button size="sm" variant="text" onClick={() => onReveal(r.token)}>
               显示
             </Button>
           )}
@@ -228,7 +228,7 @@ function ActionRanking({ win }: { win: TraceWindow }) {
 /** IP 行上的「加入名单」；加过的显示「已在名单」（本页状态，刷新后以名单页为准） */
 function ListButton({ listed, onClick }: { listed: boolean | undefined; onClick: () => void }) {
   return (
-    <Button size="sm" variant="link" onClick={onClick} title={listed ? '这次已加入过，可以再加别的动作或范围' : undefined}>
+    <Button size="sm" variant="text" onClick={onClick} title={listed ? '这次已加入过，可以再加别的动作或范围' : undefined}>
       {listed ? '已在名单' : '加入名单'}
     </Button>
   )
@@ -317,7 +317,7 @@ function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) {
           <>
             {shown}
             {canReveal && (
-              <Button size="sm" variant="link" disabled={pending[token]} onClick={() => onReveal(token)}>
+              <Button size="sm" variant="text" disabled={pending[token]} onClick={() => onReveal(token)}>
                 显示
               </Button>
             )}
@@ -356,7 +356,7 @@ function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) {
         if (r.users.length === 0) return accountsText(r)
         return (
           <div>
-            <Button size="sm" variant="link" onClick={() => setOpen((m) => ({ ...m, [r.token]: !m[r.token] }))}>
+            <Button size="sm" variant="text" onClick={() => setOpen((m) => ({ ...m, [r.token]: !m[r.token] }))}>
               {accountsText(r)}
             </Button>
             {expanded && (

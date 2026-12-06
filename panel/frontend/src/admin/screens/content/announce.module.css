@@ -14,7 +14,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 .annTitleText {
@@ -32,7 +32,7 @@
 
 /* 级别文字颜色（设计稿 220–229：普通灰、提示 info、警告 warn、紧急 danger） */
 .sev_info {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .sev_notice {
@@ -50,7 +50,7 @@
 /* 时间列：次要色、右对齐（对齐由 Table 列的 align 管，这里只管字） */
 .when {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
@@ -74,8 +74,8 @@
 }
 
 .headMeta {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
 }
 
@@ -86,7 +86,7 @@
   border-top: 1px solid var(--border-strong);
   border-bottom: 1px solid var(--border-strong);
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 /* 冲突横幅沿用 info 色；「别人刚改过」用 warn 色 */
@@ -96,7 +96,7 @@
   border-radius: var(--radius-control);
   background: var(--info-soft);
   color: var(--info);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .bannerWarn {
@@ -125,7 +125,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--fs-h2);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.01em;
 }
@@ -151,7 +151,7 @@
 
 .fieldLabel {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 /* datetime-local 输入照设计稿只有下边线 */
@@ -183,7 +183,7 @@
   border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--text);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .picker:hover {
@@ -204,8 +204,8 @@
 
 /* 底部左提示 / 错误文字 */
 .footerHint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 撤回按钮：次按钮样式、文字危险色 */
@@ -221,7 +221,7 @@
 
 .error {
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .menuTrigger {
@@ -231,7 +231,7 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
-  font-size: 18px;
+  font-size: var(--fs-h2);
   line-height: 1;
   cursor: pointer;
 }

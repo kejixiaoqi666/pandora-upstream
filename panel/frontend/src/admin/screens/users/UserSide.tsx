@@ -23,7 +23,7 @@ export function UserSide({ d, now, onAdjustBalance }: { d: UserDetail; now: Date
   const ipWarn = ipCount !== null && ipCount >= LOGIN_IPS_WARN
 
   const linkBtn = (label: string, onClick: () => void) => (
-    <Button size="xs" variant="link" onClick={onClick}>{label}</Button>
+    <Button size="xs" variant="text" onClick={onClick}>{label}</Button>
   )
 
   return (

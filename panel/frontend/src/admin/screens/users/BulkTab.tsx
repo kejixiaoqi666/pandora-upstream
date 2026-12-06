@@ -138,7 +138,7 @@ function FilterSection({ now, query }: { now: Date; query: URLSearchParams }) {
                 fieldClassName={listCss.filterSelect}
                 onChange={(e) => patchAdvanced(expiryPreset(e.target.value as BulkExpiry, now))}
               />
-              <Button variant="outline" size="sm" aria-expanded={panelOpen} aria-controls="bulk-advanced-filter" onClick={() => setPanelOpen((v) => !v)}>
+              <Button variant="secondary" size="sm" aria-expanded={panelOpen} aria-controls="bulk-advanced-filter" onClick={() => setPanelOpen((v) => !v)}>
                 更多筛选
                 <CountBadge count={chips.length} aria-label={`已选 ${chips.length} 项`} />
               </Button>
@@ -537,12 +537,12 @@ function JobProgress({ job, onDownload, onClose }: { job: GenerationJob; onDownl
       )}
       <div className={ops.genActions}>
         {job.result_available && (
-          <Button size="xs" variant="link" onClick={() => onDownload(job)}>
+          <Button size="xs" variant="text" onClick={() => onDownload(job)}>
             下载结果
           </Button>
         )}
         {jobFinished(job) && (
-          <Button size="xs" variant="ghost" onClick={onClose}>
+          <Button size="xs" variant="text" onClick={onClose}>
             关闭
           </Button>
         )}
@@ -604,7 +604,7 @@ function GenerationRecordsTable({
       width: '72px',
       render: (j) =>
         j.result_available ? (
-          <Button size="xs" variant="link" onClick={() => onDownload(j)}>
+          <Button size="xs" variant="text" onClick={() => onDownload(j)}>
             下载
           </Button>
         ) : null,

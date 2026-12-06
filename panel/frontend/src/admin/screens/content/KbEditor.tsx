@@ -103,7 +103,7 @@ export function KbEditor({ article, page, kind, categories, takenSlugs, onClose 
         </span>
       }
       headExtra={
-        <Button variant="ghost" size="sm" aria-label="关闭" onClick={onClose} disabled={busy}>
+        <Button variant="text" size="sm" aria-label="关闭" onClick={onClose} disabled={busy}>
           <IconClose />
         </Button>
       }

@@ -30,8 +30,8 @@
 
 .sectionHint {
   margin: var(--space-4) 0 0;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 出站行：标签 | 类型 | 地址 | 操作 */
@@ -61,15 +61,15 @@
 .type {
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .address {
   overflow: hidden;
   min-width: 0;
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -80,8 +80,8 @@
 }
 
 .builtinText {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 就地添加出站的表单 */
@@ -110,8 +110,8 @@
 }
 
 .dirtyNote {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .spacer {

@@ -60,9 +60,10 @@
 }
 
 .find kbd {
-  font: 11px var(--font-mono);
-  min-width: 20px;
-  height: 20px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm);
+  min-width: 22px;
+  height: 22px;
   padding: 0 5px;
   display: inline-grid;
   place-items: center;

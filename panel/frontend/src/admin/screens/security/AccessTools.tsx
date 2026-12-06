@@ -33,7 +33,7 @@ export function AccessExportButton({ filter }: { filter: AccessFilter }) {
     }
   }
   return (
-    <Button size="sm" variant="outline" busy={busy} onClick={() => void run()} title="按当前分段与筛选导出 CSV，最多 5000 条；导出会记进审计">
+    <Button size="sm" variant="secondary" busy={busy} onClick={() => void run()} title="按当前分段与筛选导出 CSV，最多 5000 条；导出会记进审计">
       导出
     </Button>
   )

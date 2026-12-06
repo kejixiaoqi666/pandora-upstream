@@ -214,7 +214,7 @@ function ServerDetailEdit({
         onChange={setForm}
       />
       <div className={x.editModalActions}>
-        <Button size="dialog" variant="ghost" disabled={save.isPending} onClick={onCancel}>
+        <Button size="dialog" variant="text" disabled={save.isPending} onClick={onCancel}>
           取消
         </Button>
         <Button size="dialog" variant="primary" busy={save.isPending} onClick={submit}>

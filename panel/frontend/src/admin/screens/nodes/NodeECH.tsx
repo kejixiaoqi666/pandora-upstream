@@ -92,7 +92,7 @@ export function NodeECH({ node }: { node: NodeRow }) {
                     <div className={css.btnRow}>
                       <Button
                         size="sm"
-                        variant="ghost"
+                        variant="text"
                         disabled={retired}
                         onClick={() => setDisableConfirmOpen(true)}
                       >
@@ -161,7 +161,7 @@ export function NodeECH({ node }: { node: NodeRow }) {
               <div className={css.echPemBox}>
                 <div className={css.echPemHead}>
                   <span className={css.echInfoLabel}>ECH 配置 (PEM)</span>
-                  <Button size="xs" variant="ghost" onClick={() => copyPem(ech.config_pem)}>
+                  <Button size="xs" variant="text" onClick={() => copyPem(ech.config_pem)}>
                     复制配置
                   </Button>
                 </div>
@@ -185,7 +185,7 @@ export function NodeECH({ node }: { node: NodeRow }) {
                 </Button>
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant="text"
                   disabled={retired}
                   onClick={() => setDisableConfirmOpen(true)}
                 >

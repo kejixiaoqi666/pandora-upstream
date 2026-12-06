@@ -53,8 +53,8 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--text-3);
-  font-size: 14px;
+  color: var(--text-2);
+  font-size: var(--fs-body);
   line-height: 1;
   cursor: pointer;
 }

@@ -19,6 +19,6 @@
 
 /* 待复核行的第三行：订单号、时间、冻结说明 */
 .subLine {
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }

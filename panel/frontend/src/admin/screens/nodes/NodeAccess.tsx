@@ -376,7 +376,7 @@ function NodeRelaysSection({ node }: { node: NodeRow }) {
                   />
                   <Button
                     size="xs"
-                    variant="ghost"
+                    variant="text"
                     disabled={retired}
                     onClick={() => openEditModal(r)}
                   >
@@ -384,7 +384,7 @@ function NodeRelaysSection({ node }: { node: NodeRow }) {
                   </Button>
                   <Button
                     size="xs"
-                    variant="ghost"
+                    variant="text"
                     disabled={retired}
                     onClick={() => setDeletingRelay(r)}
                   >
@@ -404,7 +404,7 @@ function NodeRelaysSection({ node }: { node: NodeRow }) {
         onClose={closeModal}
         actions={
           <>
-            <Button size="dialog" variant="ghost" onClick={closeModal}>
+            <Button size="dialog" variant="text" onClick={closeModal}>
               取消
             </Button>
             <Button

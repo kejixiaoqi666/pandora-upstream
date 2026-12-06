@@ -18,15 +18,15 @@
 
 /* 作用范围列：组名后面的灰字（「· 仅 用户组 VIP」） */
 .scopeHint {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* 手机上作用范围列收起，挪到域名下面一行 */
 .scopeSub {
   margin-top: 2px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
 }
 
 /* 添加行下方、表格上方的错误提示 */

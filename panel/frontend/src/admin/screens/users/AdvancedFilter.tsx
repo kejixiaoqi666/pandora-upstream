@@ -162,7 +162,7 @@ export function AdvancedFilterPanel({ adv, onPatch, onClear }: { adv: AdvState; 
         <DraftInput label="已用占上限不少于（%）" type="number" value={adv.up ?? ''} placeholder="如 80" normalize={text('up')} onCommit={(v) => onPatch({ up: v })} />
       </div>
       <div className={css.foot}>
-        <Button variant="ghost" size="sm" onClick={onClear} disabled={Object.keys(adv).length === 0}>
+        <Button variant="text" size="sm" onClick={onClear} disabled={Object.keys(adv).length === 0}>
           清除高级筛选
         </Button>
       </div>
@@ -183,7 +183,7 @@ export function AdvancedChips({ chips, onRemove, onClear }: { chips: AdvChip[]; 
           </button>
         </Tag>
       ))}
-      <Button variant="link" size="sm" onClick={onClear}>
+      <Button variant="text" size="sm" onClick={onClear}>
         清除全部
       </Button>
     </div>

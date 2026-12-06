@@ -7,14 +7,14 @@
 }
 .buttons { display: flex; gap: 8px; align-self: end; }
 .results { margin-block-start: 16px; border-top: 1px solid var(--border); }
-.results code { font-family: var(--font-mono); font-size: var(--fs-caption); overflow-wrap: anywhere; user-select: all; }
+.results code { font-family: var(--font-mono); font-size: var(--fs-body-sm); overflow-wrap: anywhere; user-select: all; }
 .ref { color: var(--text-2); margin-block: 14px; overflow-wrap: anywhere; }
 .sources { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 24px; }
 .sources section { min-width: 0; }
 .sources h3 { margin: 0; font-size: var(--fs-body); }
-.sources h3 small { font-weight: 400; color: var(--text-2); }
+.sources h3 small { font-weight: var(--fw-regular); color: var(--text-2); }
 .sources article { border-top: 1px solid var(--border); padding-block: 12px; margin-top: 8px; overflow-wrap: anywhere; }
-.sources article > div, .sources section > p, .note { font-size: var(--fs-caption); color: var(--text-2); }
+.sources article > div, .sources section > p, .note { font-size: var(--fs-body-sm); color: var(--text-2); }
 .sources dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; }
 .sources dt { color: var(--text-2); }
 .sources dd { margin: 0; min-width: 0; }

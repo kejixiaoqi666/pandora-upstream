@@ -7,12 +7,12 @@
 }
 
 .small {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .muted {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .mono {
@@ -24,7 +24,7 @@
 }
 
 .strong {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .ellipsis {
@@ -75,7 +75,7 @@
 }
 
 .tone_neutral {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .chip {
@@ -87,7 +87,7 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .chipClose {
@@ -124,9 +124,9 @@
 /* 手机上补在格里的副行（配全局 m-only） */
 .mSub {
   margin-top: 2px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
 }
 
 
@@ -155,7 +155,7 @@
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   line-height: 1;
   cursor: pointer;
 }

@@ -39,12 +39,12 @@
 
 .tileLabel {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .tileValue {
-  font-size: 22px;
-  font-weight: 600;
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }
 
@@ -69,14 +69,14 @@
   align-items: baseline;
   gap: var(--space-8);
   margin: 0 0 var(--space-8);
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
 }
 
 .more {
   margin-left: auto;
-  font-size: var(--fs-caption);
-  font-weight: 400;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   color: var(--link);
 }
 
@@ -97,7 +97,7 @@
     'bar bar';
   column-gap: var(--space-8);
   row-gap: 3px;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .name {
@@ -113,7 +113,7 @@ a.name {
 }
 
 a.name:hover {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 .mono {
@@ -121,7 +121,7 @@ a.name:hover {
 }
 
 .geo {
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: inherit;
 }
 
@@ -148,12 +148,12 @@ a.name:hover {
 
 .empty {
   margin: 0;
-  color: var(--text-3);
-  font-size: 13px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .foot {
   margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }

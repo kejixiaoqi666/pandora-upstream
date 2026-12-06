@@ -106,7 +106,7 @@ export function AnnounceEditor({ data, original, prefill, onCopy, onClose }: Pro
         </span>
       }
       headExtra={
-        <Button variant="ghost" size="sm" aria-label="关闭" onClick={onClose}>
+        <Button variant="text" size="sm" aria-label="关闭" onClick={onClose}>
           <IconClose />
         </Button>
       }

@@ -7,7 +7,7 @@
 }
 
 .name {
-  font-weight: 500;
+  font-weight: var(--fw-regular);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -16,8 +16,8 @@
 .id {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -31,20 +31,20 @@
 }
 
 .small {
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .muted {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .trafficText {
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
@@ -102,7 +102,7 @@
   align-items: center;
   gap: var(--space-8);
   width: 100%;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
@@ -123,8 +123,8 @@
 /* 用户名下的后台备注：一行，超出省略 */
 .note {
   min-width: 0;
-  font-size: 12px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -140,7 +140,7 @@
 
 /* 注册时间：日期时间一行不换 */
 .when {
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -191,7 +191,7 @@
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   line-height: 1;
   cursor: pointer;
 }
@@ -216,7 +216,7 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
-  font-size: 18px;
+  font-size: var(--fs-h2);
   line-height: 1;
   cursor: pointer;
 }

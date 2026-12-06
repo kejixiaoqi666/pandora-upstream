@@ -17,7 +17,7 @@
 
 .subMono {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
 }
 
 /* 概览：四格指标 */
@@ -40,12 +40,12 @@
 
 .kpiLabel {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
 }
 
 .kpiValue {
   margin-top: 2px;
-  font-size: 18px;
+  font-size: var(--fs-h2);
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }
@@ -68,14 +68,14 @@
 
 .chartTitle {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
 }
 
 .chartCur {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -86,7 +86,7 @@
 }
 
 .chartCurLabel {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .chartCurVal {
@@ -110,8 +110,8 @@
   position: absolute;
   right: 0;
   transform: translateY(-50%);
-  color: var(--text-3);
-  font-size: 11px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -171,8 +171,8 @@
 .xLabels {
   position: relative;
   height: 16px;
-  color: var(--text-3);
-  font-size: 11px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -191,8 +191,8 @@
 }
 
 .faint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 /* 分区与键值 */
@@ -212,7 +212,7 @@
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
 }
 
 .breakAll {
@@ -233,9 +233,9 @@
   width: 22px;
   margin-right: 8px;
   vertical-align: 3px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
   text-align: center;
 }
@@ -251,9 +251,9 @@
 /* 曲线标题里的小字（峰值等） */
 .chartSub {
   margin-left: 8px;
-  color: var(--text-3);
-  font-size: 12px;
-  font-weight: 400;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
 }
 
 /* 四格指标套框（样稿 .nmet）；覆盖 .kpis 的上/下边线 */
@@ -287,14 +287,14 @@
 
 .bindingTitle {
   display: block;
-  font-size: 13.5px;
-  font-weight: 500;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
 }
 
 .bindingDescription {
   display: block;
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
   margin-top: 2px;
 }
 
@@ -303,7 +303,7 @@
 .hintLine {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
   line-height: 1.5;
-  color: var(--text-3);
+  color: var(--text-2);
 }

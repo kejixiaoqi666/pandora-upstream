@@ -19,20 +19,20 @@
 
 .date {
   margin-bottom: 4px;
-  font-size: 13px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .helloTitle {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--fs-h1);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.025em;
 }
 
 @media (max-width: 639px) {
   .helloTitle {
-    font-size: 21px;
+    font-size: var(--fs-h2);
   }
 }
 
@@ -83,15 +83,15 @@
 }
 
 .k {
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .n {
   margin: 12px 0 8px;
   font-family: var(--font-mono);
-  font-size: 30px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-regular);
   line-height: 1;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -102,9 +102,9 @@
 }
 
 .m {
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.45;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .go {
@@ -113,8 +113,8 @@
   gap: 4px;
   margin-top: auto;
   padding-top: 12px;
-  font-size: 13px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   color: var(--text);
 }
 
@@ -175,14 +175,14 @@
 }
 
 .qaTitle {
-  font-size: 14px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
 }
 
 .qaHint {
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.45;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* 今天 */
@@ -201,33 +201,33 @@
 }
 
 .l {
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .v {
   margin-top: 6px;
-  font-size: 24px;
+  font-size: var(--fs-h1);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
 .v small {
-  font-size: 15px;
-  font-weight: var(--fw-medium);
-  color: var(--text-3);
+  font-size: var(--fs-h3);
+  font-weight: var(--fw-regular);
+  color: var(--text-2);
 }
 
 .d {
   margin-top: 2px;
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .d b {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
   color: var(--text-2);
 }
 
@@ -305,7 +305,7 @@
 
   .n {
     margin: 8px 0 4px;
-    font-size: 24px;
+    font-size: var(--fs-h1);
   }
 }
 
@@ -315,7 +315,7 @@
   }
 
   .v {
-    font-size: 19px;
+    font-size: var(--fs-h2);
   }
 }
 
@@ -329,7 +329,7 @@
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   cursor: pointer;
   white-space: nowrap;

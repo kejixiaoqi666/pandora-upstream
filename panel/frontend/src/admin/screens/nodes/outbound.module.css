@@ -23,12 +23,12 @@
 
 .note {
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .error {
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 @media (max-width: 639px) {

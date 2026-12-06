@@ -4,8 +4,8 @@
 }
 
 .label {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
 }
 
 .list {
@@ -16,12 +16,12 @@
 
 .hint {
   margin: 0;
-  font-size: 12px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .error {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
   color: var(--danger);
 }

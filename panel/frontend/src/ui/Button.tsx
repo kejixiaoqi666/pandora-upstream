@@ -12,10 +12,7 @@ import css from './Button.module.css'
 // size 对应角色令牌的三档高度：md = --h-control，sm = --h-control-sm，xs = --h-control-xs；
 // dialog 是弹窗底部按钮（用户端 50、后台 32），由 Modal / Drawer 的操作区使用。
 // ---------------------------------------------------------------------------
-export type ButtonVariant = 'primary' | 'secondary' | 'text' | 'danger' | LegacyVariant
-/** 过渡用：页面改名前的旧 variant，按新外观画；页面改完即删 */
-type LegacyVariant = 'ghost' | 'link' | 'outline'
-const LEGACY: Record<LegacyVariant, ButtonVariant> = { ghost: 'text', link: 'text', outline: 'secondary' }
+export type ButtonVariant = 'primary' | 'secondary' | 'text' | 'danger'
 export type ButtonSize = 'md' | 'sm' | 'xs' | 'dialog'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -39,7 +36,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
-      className={cx(css.button, css[variant in LEGACY ? LEGACY[variant as LegacyVariant] : variant], css[size], block && css.block, busy && css.busy, className)}
+      className={cx(css.button, css[variant], css[size], block && css.block, busy && css.busy, className)}
       {...rest}
     >
       {busy && <span className={css.spinner} aria-hidden="true" />}

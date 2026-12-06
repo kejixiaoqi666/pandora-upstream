@@ -32,7 +32,7 @@
   border: 0;
   background: transparent;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -47,23 +47,23 @@
 }
 
 .strong {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 .faint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .traceLink {
   color: var(--info);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   text-decoration: none;
   white-space: nowrap;
 }
 
 .traceLink:hover {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 .nowrap {
@@ -80,7 +80,7 @@
 .time {
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -88,7 +88,7 @@
 .correlation {
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
@@ -115,8 +115,8 @@
 .chevron {
   width: 7px;
   height: 7px;
-  border-right: 1.5px solid var(--text-3);
-  border-bottom: 1.5px solid var(--text-3);
+  border-right: 1.5px solid var(--text-2);
+  border-bottom: 1.5px solid var(--text-2);
   transform: rotate(-45deg);
   transition: transform 0.15s;
 }
@@ -134,8 +134,8 @@ tr[aria-expanded='true'] .chevron {
 
 .auditDetailMeta {
   margin: 0;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   overflow-wrap: anywhere;
 }
 
@@ -143,7 +143,7 @@ tr[aria-expanded='true'] .chevron {
   display: grid;
   gap: 4px;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .auditDetailList > div {
@@ -164,11 +164,11 @@ tr[aria-expanded='true'] .chevron {
 
 .auditDetailSame,
 .auditDetailSame dt {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .auditBefore {
-  color: var(--text-3);
+  color: var(--text-2);
   text-decoration: line-through;
 }
 
@@ -191,8 +191,8 @@ tr[aria-expanded='true'] .chevron {
 
 .auditWhoSub {
   display: block;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .cellObject {
@@ -201,7 +201,7 @@ tr[aria-expanded='true'] .chevron {
 }
 
 .cellAction {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
@@ -230,8 +230,8 @@ tr[aria-expanded='true'] .chevron {
 
 .note {
   margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   line-height: 1.6;
 }
 
@@ -239,12 +239,12 @@ tr[aria-expanded='true'] .chevron {
   margin-bottom: 6px;
   padding: 0;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .error {
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .pickList {
@@ -280,8 +280,8 @@ tr[aria-expanded='true'] .chevron {
 }
 
 .boxHeadSub {
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 @media (max-width: 639px) {
@@ -298,7 +298,7 @@ tr[aria-expanded='true'] .chevron {
 
 .logs {
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .logRow {
@@ -337,7 +337,7 @@ tr[aria-expanded='true'] .chevron {
 .logTime {
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -360,7 +360,7 @@ tr[aria-expanded='true'] .chevron {
 }
 
 .toneNone {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .logIp {
@@ -370,12 +370,12 @@ tr[aria-expanded='true'] .chevron {
   white-space: nowrap;
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
 }
 
 .logGeo {
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-ui);
 }
 
@@ -396,7 +396,7 @@ tr[aria-expanded='true'] .chevron {
 }
 
 .logAction {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .logCorrelation {
@@ -422,14 +422,14 @@ tr[aria-expanded='true'] .chevron {
 }
 
 .logLink:hover {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 .logCode {
   margin-left: 6px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-body-sm);
 }
 
 .empty {
@@ -444,7 +444,7 @@ tr[aria-expanded='true'] .chevron {
   padding: 0 16px;
   border-top: 1px solid var(--border);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 /* ---- 降级开关（样稿 .swt / .sst）----------------------------------------- */
@@ -469,7 +469,7 @@ tr[aria-expanded='true'] .chevron {
   min-width: 0;
   display: grid;
   gap: 3px;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .swtTitle {
@@ -480,33 +480,33 @@ tr[aria-expanded='true'] .chevron {
 }
 
 .swtName {
-  font-size: 13.5px;
-  font-weight: 500;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
   color: var(--text);
   white-space: nowrap;
 }
 
 .swtCode {
   font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
+  color: var(--text-2);
 }
 
 .swtDesc {
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   line-height: 1.6;
 }
 
 .swtImp {
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   color: var(--warn);
   line-height: 1.6;
 }
 
 .swtWhy {
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   color: var(--danger);
   line-height: 1.6;
 }
@@ -516,7 +516,7 @@ tr[aria-expanded='true'] .chevron {
   flex-shrink: 0;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -539,7 +539,7 @@ tr[aria-expanded='true'] .chevron {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .alertAcked {
@@ -556,21 +556,21 @@ tr[aria-expanded='true'] .chevron {
 .alertTitle {
   flex: 1;
   min-width: 0;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
   color: var(--text);
 }
 
 .alertTime,
 .alertDone {
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
 .alertMeta {
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .alertBody,
@@ -588,7 +588,7 @@ tr[aria-expanded='true'] .chevron {
   display: flex;
   justify-content: flex-end;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 /* ---- 工作台抽屉 ---------------------------------------------------------- */
@@ -602,7 +602,7 @@ tr[aria-expanded='true'] .chevron {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13.5px;
+  font-size: var(--fs-body);
 }
 
 .wbList {
@@ -619,7 +619,7 @@ tr[aria-expanded='true'] .chevron {
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .wbRow {
@@ -630,7 +630,7 @@ tr[aria-expanded='true'] .chevron {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .wbRow:hover {
@@ -638,16 +638,16 @@ tr[aria-expanded='true'] .chevron {
 }
 
 .wbNum {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--warn);
 }
 
 .wbZero {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .wbMore {
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 /* 访问日志工具（11-10 第 3 批）：常用筛选条、勾选 IP、加名单弹窗 */
@@ -665,7 +665,7 @@ tr[aria-expanded='true'] .chevron {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--text);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 
@@ -706,14 +706,14 @@ tr[aria-expanded='true'] .chevron {
   margin: 0;
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
   word-break: break-all;
 }
 
 .fieldError {
   margin: 0;
   color: var(--danger);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .formRow {
@@ -725,5 +725,5 @@ tr[aria-expanded='true'] .chevron {
 /* 境外注册名单的 IP 列 */
 .mono {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
 }

@@ -6,8 +6,8 @@
 }
 
 .planVer {
-  color: var(--text-3);
-  font-weight: 400;
+  color: var(--text-2);
+  font-weight: var(--fw-regular);
 }
 
 /* 注册试用发的那一份（P13）：标在名字与版本后面 */
@@ -20,7 +20,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
 }
 
 /* 「操作」菜单的触发按钮：照次按钮的小号外观 */
@@ -30,8 +30,8 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
 }
 
 .menuTrigger:hover {
@@ -39,7 +39,7 @@
 }
 
 .dim {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .num {
@@ -60,7 +60,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   font-family: var(--font-mono);
 }
 
@@ -80,14 +80,14 @@
 }
 
 .balanceLabel {
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .balanceAmount {
   font-family: var(--font-mono);
-  font-size: 20px;
-  font-weight: 500;
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-regular);
   color: var(--text);
 }
 
@@ -135,13 +135,13 @@
 .allOrdersLink {
   display: inline-block;
   margin-top: 12px;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--info);
   text-decoration: none;
 }
 
 .allOrdersLink:hover {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 /* 余额流水：入账绿色、出账照常；原因列可换行 */
