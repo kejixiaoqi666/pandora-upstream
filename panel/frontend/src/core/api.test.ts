@@ -489,6 +489,13 @@ describe('access token refresh on 401', () => {
     expect(env.calls[0]!.credentials).toBe('same-origin')
   })
 
+  // 开发构建经 Amp 预览打开：portal 的登录 cookie 要随普通请求带上，否则被 302 到 Amp 登录、页面掉回登录
+  it('sameOriginCookies sends same-origin credentials on normal calls too', async () => {
+    const env = setup([json(200, { ok: true })], { sameOriginCookies: true })
+    await env.client.get('v1/me', ok)
+    expect(env.calls[0]!.credentials).toBe('same-origin')
+  })
+
   it('auth: false does not trigger refresh on 401', async () => {
     const env = setup([envelope(401, 'unauthorized')])
     await rejection(env.client.post('v1/auth/login', ok, { auth: false, body: { email: 'a@b.c', password: 'x' } }))

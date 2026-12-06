@@ -305,6 +305,11 @@ export interface ApiClientOptions {
    * 只在拿到锁之后取，取到一次以后返回 null；它的响应照原样解析、写内存令牌。
    */
   bootRefresh?: () => Promise<Response> | null
+  /**
+   * 每个请求都带同源 cookie（缺省只有 withCookies 的接口带）。只给开发构建：经 Amp 预览（portal）打开时，
+   * portal 靠它自己的登录 cookie 放行每个请求，不带就被 302 到 Amp 登录页、页面掉回登录。正式构建不开。
+   */
+  sameOriginCookies?: boolean
 }
 
 export interface ApiClient {
@@ -475,7 +480,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       headers.set('Content-Type', 'application/json')
       body = JSON.stringify(opts.body)
     }
-    const credentials = opts.withCookies ? 'same-origin' : 'omit'
+    const credentials = opts.withCookies || options.sameOriginCookies ? 'same-origin' : 'omit'
     const res = await doFetch(url, { method, headers, body, signal: opts.signal, credentials, cache: 'no-store' })
     return { res, token }
   }
