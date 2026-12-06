@@ -43,7 +43,7 @@ export function DomainsCard() {
     queryFn: ({ signal }) => api.get('v1/payment-settings', paymentBaseSchema, { signal }),
   })
   return (
-    <Card title="域名分工" subtitle="每类域名只做自己的事，用错域名的请求一律 404">
+    <Card data-focus="domains" title="域名分工" subtitle="每类域名只做自己的事，用错域名的请求一律 404">
       <QueryView query={domains} rows={4} empty={null}>
         {(d) => (
           <DomainsBody

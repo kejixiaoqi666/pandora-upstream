@@ -28,13 +28,13 @@ export function RowList({ children, label, className }: RowListProps) {
 export interface RowProps {
   /** 最左：StatusDot、图标或头像 */
   lead?: ReactNode
-  /** 主文案（第一行，13.5 / 500） */
+  /** 主文案（第一行，正文 14） */
   title: ReactNode
-  /** 第二行灰字（12.5、--text-3） */
+  /** 第二行灰字（次要 13、--text-2） */
   meta?: ReactNode
   /** 第三行（标签、补充说明） */
   extra?: ReactNode
-  /** 右侧金额或主数字（样稿 .ra：14 / 500，右对齐，最小宽 80） */
+  /** 右侧金额或主数字（正文 14，右对齐，最小宽 80） */
   value?: ReactNode
   /** 最右的操作（链接按钮、小按钮） */
   actions?: ReactNode
@@ -42,10 +42,12 @@ export interface RowProps {
   onClick?: () => void
   /** 竖向对齐，默认 center；多行说明较长时用 start */
   align?: 'center' | 'start'
+  /** 深链锚：带 ?focus=<锚> 进页时外框滚到这一行并描边（admin/focusParam.ts） */
+  focus?: string
 }
 
 /** 对应样稿 .rw */
-export function Row({ lead, title, meta, extra, value, actions, onClick, align }: RowProps) {
+export function Row({ lead, title, meta, extra, value, actions, onClick, align, focus }: RowProps) {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // 只认外层自己收到的按键，行内按钮等交互元素照常工作
     if (e.target !== e.currentTarget) return
@@ -57,6 +59,7 @@ export function Row({ lead, title, meta, extra, value, actions, onClick, align }
   return (
     <div
       role="listitem"
+      data-focus={focus}
       className={cx(css.row, align === 'start' && css.start, onClick && css.clickable)}
       tabIndex={onClick ? 0 : undefined}
       onClick={onClick}

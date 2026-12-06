@@ -91,7 +91,7 @@ export function CommissionSettings({ overview }: { overview: CommissionOverview 
 
   return (
     <div>
-      <form id="commission-settings-form" onSubmit={submit} noValidate>
+      <form id="commission-settings-form" data-focus="commission" onSubmit={submit} noValidate>
         <Card title="返佣规则" footer={cardFooter} flush>
           {/* 段 1：返佣规则内容 */}
           <div className={local.cbody}>

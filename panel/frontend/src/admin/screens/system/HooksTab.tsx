@@ -44,7 +44,7 @@ export function HooksTab() {
       </PageActions>
       <QueryView query={hooks} rows={4} empty={null}>
         {({ hooks: list, events }) => (
-          <div className={shared.stack}>
+          <div className={shared.stack} data-focus="hooks">
             <div className={css.tsum}>
               {list.length} 个钩子 · 启用 {list.filter((h) => h.enabled).length}
             </div>

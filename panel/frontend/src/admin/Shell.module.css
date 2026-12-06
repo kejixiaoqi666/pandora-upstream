@@ -142,3 +142,27 @@
     opacity: 1;
   }
 }
+
+/* 深链定位（?focus=，focusParam.ts）：落到的那一块描一圈聚焦环色，约 1.6 秒淡出；不改布局。
+ * 滚动对齐时离视口边留 24px，描边不贴边 */
+.screen :global([data-focus]) {
+  scroll-margin: 24px;
+}
+
+.screen :global([data-focus-hit]) {
+  border-radius: var(--radius-card);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+  animation: focus-hit 1.6s var(--motion-ease-out) forwards;
+}
+
+@keyframes focus-hit {
+  0%,
+  60% {
+    outline-color: var(--focus-ring);
+  }
+
+  100% {
+    outline-color: transparent;
+  }
+}

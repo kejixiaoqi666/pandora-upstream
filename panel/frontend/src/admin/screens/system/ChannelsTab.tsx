@@ -69,6 +69,7 @@ export function ChannelsTab() {
                   meta="显示在用户端和后台的铃铛里，无需配置"
                 />
                 <Row
+                  focus="mail"
                   title={
                     <span className={css.titleRow}>
                       邮件 <Tag tone={configured ? 'ok' : 'neutral'}>{configured ? '已配置' : '未配置'}</Tag>
@@ -90,6 +91,7 @@ export function ChannelsTab() {
                   }
                 />
                 <Row
+                  focus="telegram"
                   title={
                     <span className={css.titleRow}>
                       Telegram <Tag tone={tgTag.tone}>{tgTag.label}</Tag>
@@ -316,7 +318,7 @@ function RegistrationForm({ saved, sw }: { saved: MailSettings; sw: SignupSwitch
   const modeStatus = auto.statusOf('mode')
   const verifyStatus = auto.statusOf('verify')
   return (
-    <Card title="注册与验证" extra={<StatusChip label={status.label} tone={status.tone} />}>
+    <Card data-focus="registration" title="注册与验证" extra={<StatusChip label={status.label} tone={status.tone} />}>
       <p className={css.notePlain}>
         实际能否注册还受降级开关控制：「暂停新用户注册」打开时一律不能注册；「暂停邮件投递」打开时，要验证邮箱的注册会提示稍后再试，用户端也不显示找回密码与邮件登录。开关在 <a href={href('/security/protect/settings')}>安全 › 防御 › 设置</a> 的降级开关卡。改完即生效。
       </p>

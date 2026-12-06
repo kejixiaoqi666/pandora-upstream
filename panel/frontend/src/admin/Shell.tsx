@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { navigate, parseHash, useHashLocation } from '../core/router'
+import { useFocusParam } from './focusParam'
 import { installSnapshot } from '../core/snapshot'
 import { ScreenFrame } from '../shell/ScreenFrame'
 import { useRealtime } from '../shell/realtime'
@@ -70,6 +71,7 @@ function ShellFrame() {
   // 断开时外框顶部出一条提示（RealtimeNotice），免得页面不再自己刷新却看上去像「没变化」
   const realtime = useRealtime(true)
   const location = useHashLocation()
+  useFocusParam(location)
   const site = useAdminSiteName()
   const route = resolveRoute(location.path)
   const def = MODULES[route.module]
@@ -259,7 +261,7 @@ function ShellFrame() {
         <CommandPalette
           open={palette}
           onClose={() => setPalette(false)}
-          onPick={(item) => navigate(modulePath(item.module, item.tab), item.focus ? { query: { focus: item.focus } } : undefined)}
+          onPick={(item) => navigate(`${modulePath(item.module, item.tab)}${item.rest ? `/${item.rest}` : ''}`, item.focus ? { query: { focus: item.focus } } : undefined)}
         />
         <ChangePasswordDialog open={password} onClose={() => setPassword(false)} />
         <TelegramBindDialog open={telegram} onClose={() => setTelegram(false)} />

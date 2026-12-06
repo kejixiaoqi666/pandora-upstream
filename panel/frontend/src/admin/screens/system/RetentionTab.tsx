@@ -55,7 +55,7 @@ function RetentionCard({ saved }: { saved: Retention }) {
   }
 
   return (
-    <div className={sys.stack}>
+    <div className={sys.stack} data-focus="retention">
       <Card
         title="各类数据留多久"
         subtitle="每天凌晨分批清理；账本、订单、支付不在这里，不会删"

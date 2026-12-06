@@ -132,6 +132,7 @@ function SignupSettingsForm({ saved, section }: { saved: SignupSettings; section
         </SectionTitle>
         <Card flush>
           <SettingRow
+            focus="captcha"
             icon={Robot01Icon}
             title="开启人机验证"
             description="关闭时注册、找回密码、邮件登录、口令登录都不做验证"
@@ -218,6 +219,7 @@ function SignupSettingsForm({ saved, section }: { saved: SignupSettings; section
         <SectionTitle variant="group">注册限制</SectionTitle>
         <Card flush>
           <SettingRow
+            focus="email_suffix"
             icon={Mail01Icon}
             title="邮箱后缀白名单"
             description="只允许这些后缀的邮箱注册；关闭时不限"
@@ -249,6 +251,7 @@ function SignupSettingsForm({ saved, section }: { saved: SignupSettings; section
             {...auto.row('gmail_alias_block')}
           />
           <SettingRow
+            focus="signup_limit"
             icon={Globe02Icon}
             title="注册 IP 限额"
             description="同一个 IP 短时间内注册太多次就拒绝"

@@ -12,7 +12,7 @@ export function SiteTab() {
   const [open, setOpen] = useState(false)
   return (
     <div className={css.stack}>
-      <Card title="站点设置">
+      <Card data-focus="site" title="站点设置">
         <SiteCard />
       </Card>
 

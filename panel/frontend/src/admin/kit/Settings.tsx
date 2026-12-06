@@ -16,6 +16,8 @@ export interface SettingRowProps {
   tone?: 'default' | 'danger'
   /** 打开后在行下方展开的配置（样稿 .rv）；关着时不渲染 */
   children?: ReactNode
+  /** 深链锚：带 ?focus=<锚> 进页时外框滚到这一行并描边（admin/focusParam.ts） */
+  focus?: string
 }
 
 /** 对应样稿 .srow + .rv */
@@ -28,11 +30,12 @@ export function SettingRow({
   disabled,
   tone = 'default',
   children,
+  focus,
 }: SettingRowProps) {
   const titleId = useId()
 
   return (
-    <div className={css.item}>
+    <div className={css.item} data-focus={focus}>
       <div className={css.row}>
         {icon != null && (
           <span className={css.icon}>

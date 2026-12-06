@@ -21,6 +21,7 @@ export function ThemeTab() {
   return (
     <div className={css.stack}>
       <Card
+        data-focus="theme"
         flush
         title="主题"
         subtitle="用户端同一时间只用一套，明暗两组随用户切换"

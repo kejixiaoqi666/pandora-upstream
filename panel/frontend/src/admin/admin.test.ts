@@ -1,10 +1,12 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../core/api'
 import { classifyFailure, conflictText, handleFailure } from './actions'
 import { createIntentKey } from '../core/intent'
 import { passwordStrength } from './ChangePasswordDialog'
-import { ADVANCED_PANES, advancedPaneOf, hasOwnHead, helpPaneOf, isDetailRoute, isFullBleed, MODULES, modulePath, NAV_FOOT, NAV_GROUPS, paletteGroups, resolveRoute, SUBPAGES, subPageOf } from './modules'
+import { ADVANCED_PANES, advancedPaneOf, hasOwnHead, helpPaneOf, isDetailRoute, isFullBleed, MODULES, modulePath, NAV_FOOT, NAV_GROUPS, PALETTE_SETTINGS, paletteGroups, resolveRoute, SUBPAGES, subPageOf } from './modules'
 import { PAGE_HELP, PAGE_SUBTITLE, pageHelp, pageSubtitle } from './page-help'
 import { documentSiteName } from './site-name'
 import { invalidateWithTasks, navBadges, offlineNodeNames, tabBadges, TASKS_QUERY_KEY, taskCount, tasksSchema } from './tasks'
@@ -228,6 +230,20 @@ describe('paletteGroups', () => {
     expect(flat('安装令牌').map((i) => [i.module, i.tab])).toEqual([['servers', null]])
     expect(flat('设备策略').map((i) => [i.module, i.tab])).toEqual([['security', 'todo']])
     expect(paletteGroups('完全不存在')).toEqual([])
+  })
+
+  it('每个设置项的定位锚都在页面里有对应的 data-focus 块（?focus= 深链，外框 focusParam.ts）', () => {
+    // 锚落在页面元素的 data-focus，或 kit 的 Row / SettingRow 的 focus 属性上；锚改名或块被删时这里报红
+    const screens = new URL('./screens/', import.meta.url).pathname
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((n) => {
+        const p = join(dir, n)
+        return statSync(p).isDirectory() ? walk(p) : n.endsWith('.tsx') && !n.endsWith('.test.tsx') ? [readFileSync(p, 'utf8')] : []
+      })
+    const source = walk(screens).join('\n')
+    const anchors = PALETTE_SETTINGS.map(([, , , , focus]) => focus)
+    expect(anchors.length).toBeGreaterThanOrEqual(12)
+    expect(anchors.filter((a) => !new RegExp(`\\b(data-)?focus="${a}"`).test(source))).toEqual([])
   })
 
   it('能搜到设置项并带上定位锚（对比实验第 5 条、P2）', () => {
