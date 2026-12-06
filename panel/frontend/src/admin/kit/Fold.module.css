@@ -17,15 +17,15 @@
 }
 
 .title {
-  font-size: 14px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
   color: var(--text);
 }
 
 .hint {
   min-width: 0;
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .body {

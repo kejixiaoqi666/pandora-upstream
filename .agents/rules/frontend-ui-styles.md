@@ -9,10 +9,11 @@ globs:
 
 - 设计规范的唯一依据是 `src/styles/design-tokens.ts`（用户端样稿 `dev/prototype/customer-v5.html`、后台样稿 `dev/prototype/admin-v4.html` 落成的令牌）：颜色、字号、间距、圆角、控件高度都先落成令牌，组件（CSS Modules）只引用令牌，不写色值
 - 一套设计规范、两种密度（D1，11-30）：`<html data-density>` 由 `core/theme-boot.js` 首帧前按入口写，用户端 `comfortable`、管理后台 `compact`。密度只管尺寸和疏密，颜色、字体、圆角、图标两端相同
-  - `styles/tokens.css`：字号（`--fs-*`，一条刻度 11 12 13 14 15 16 18 20 24 36；舒适 正文 16 / 次要 14 / 中文最小 13 / 纯数字英文最小 12，紧凑 14 / 13 / 12 / 11）、正文行高 `--lh-body`（1.6 / 1.5）、动效时长与幅度在两个 `[data-density='…']` 块里；`--fs-display`、`--fs-h1`、间距、圆角、缓动、`--motion-dur-hold` 在 `:root`。值与 `design-tokens.ts` 的 `TYPE_SCALE`、`BODY_LEADING`、`MOTION_TOKENS`、`MOTION_EASE`、`RADIUS_SCALE` 同源
+  - `styles/tokens.css`：字号（`--fs-*`，一条刻度 11 12 13 14 15 16 18 20 24 36；舒适 正文 16 / 次要 14 / 中文最小 13 / 纯数字英文最小 12；紧凑 12-06 起页标题 20、区块标题 16、正文 14，次要、中文最小、纯数字英文最小都是 13，即后台最小 13）、正文行高 `--lh-body`（1.6 / 1.5）、动效时长与幅度在两个 `[data-density='…']` 块里；`--fs-display`、`--fs-h1`、间距、圆角、缓动、`--motion-dur-hold` 在 `:root`。值与 `design-tokens.ts` 的 `TYPE_SCALE`、`BODY_LEADING`、`MOTION_TOKENS`、`MOTION_EASE`、`RADIUS_SCALE` 同源
   - `styles/roles.css`：角色令牌分共用块 `:root`（`ROLE_TOKENS`：颜色怎么用、字体、圆角、边框）和两个密度块（`DENSITY_ROLE_TOKENS`：控件高度、内边距、表格行高 `--row-h` / `--row-h-2`、字号映射、装饰开关）。两个密度块的键必须相同；守卫 `tests/tokens.test.ts`（还核对 roles.css 里没有 `data-app`、密度块不覆盖颜色与圆角）与 Storybook「设计规范/令牌核对」（浏览器算出的值）
   - 密度选择器不带 `:root`（`[data-density='compact']`），页面里一块区域也能单独换密度；引用字号的角色令牌（`--body-size`、`--button-font-size` 等）因此写在密度块里，var() 在声明处求值
-  - 字号只用 `--fs-*`，不写刻度外的值（13.5、12.5 这类）。页面里写死的 px 字号由 D3 的 lint 收
+  - 字号只用 `--fs-*`，不写刻度外的值（13.5、12.5 这类）。后台的外框、kit、页面不写 px 字号（`tests/tokens.test.ts` 的 `adminStyled`），用户端见 customer-kit.md
+  - 悬停不加下划线（两端，12-06）：`--link-hover-decoration: none`，组件与页面 CSS 不写 `text-decoration: underline`（守卫同上，全站扫）。`Button` 四个 variant：`primary`、`secondary`、`text`、`danger`（紧凑密度下 danger 是次按钮外观的红字，角色令牌 `--button-danger-*`）
   - 圆角一条刻度：tag 6、sm 8、md 10、lg 12、xl 16、pill 999；组件只用 `--radius-control`（md）、`--radius-card`（lg）、`--dialog-radius`（xl）
   - 动效：时长与缓动只用 `--motion-*`（press 80、fast 140、base 220 / 140、slow 300 / 140、spring 550 / 140；紧凑全部 ≤ 150ms、没有回弹）；弹簧 `--motion-ease-spring` 是 Motion Plus `generate_css_easing` 生成的 `linear()`（perceptual 0.3s、bounce 0.25）。`prefers-reduced-motion: reduce` 在 tokens.css 里把位移、缩放、回弹归零、时长降到 120ms（`REDUCED_MOTION`），组件不各自判断。长按确认时长 `HOLD_CONFIRM_MS`（1200）在 `design-tokens.ts`，CSS 是 `--motion-dur-hold`
   - 组件里不写入口或密度分支。确实要入口选择器时用 `:root[data-app='…']`，现有一处：`Toast.module.css` 的用户端窄屏上移

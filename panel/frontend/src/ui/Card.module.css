@@ -37,7 +37,7 @@
   margin: 0;
   flex: none;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
 }
 
@@ -47,8 +47,8 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 12.5px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .spacer {
@@ -83,6 +83,6 @@
   min-height: 48px;
   padding: 8px 16px;
   border-top: 1px solid var(--border);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }

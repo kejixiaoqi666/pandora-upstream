@@ -45,7 +45,7 @@
 }
 
 .brandName {
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
   color: var(--text);
 }
@@ -67,7 +67,7 @@
 
 .title {
   margin: 0;
-  font-size: 28px;
+  font-size: var(--fs-h1);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.015em;
   color: var(--text);
@@ -75,7 +75,7 @@
 
 .subtitle {
   margin: 8px 0 0;
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.6;
   color: var(--text-2);
 }
@@ -94,8 +94,8 @@
 }
 
 .label {
-  font-size: 13px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   color: var(--text-2);
 }
 
@@ -112,7 +112,7 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-body);
   outline: none;
   transition:
     border-color 0.15s,
@@ -157,7 +157,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   cursor: pointer;
   transition: color 0.15s;
 }
@@ -173,13 +173,13 @@
 
 .errorText {
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.4;
 }
 
 .formError {
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.4;
 }
 
@@ -194,7 +194,7 @@
   border: 0;
   background: var(--text);
   color: var(--on-ink);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
   cursor: pointer;
   opacity: 1;
@@ -240,7 +240,7 @@
 /* --- 两步验证第二步（SecondFactorStep.tsx） -------------------------------- */
 .codeInput {
   font-variant-numeric: tabular-nums;
-  font-size: 16px;
+  font-size: var(--fs-h3);
   letter-spacing: 0.12em;
 }
 
@@ -256,16 +256,14 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--text-2);
+  color: var(--link);
   font: inherit;
-  font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  font-size: var(--fs-body-sm);
   cursor: pointer;
 }
 
 .linkBtn:hover {
-  color: var(--text);
+  color: var(--link-hover);
 }
 
 .linkBtn:focus-visible {
@@ -375,8 +373,8 @@
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-2);
-  font-size: 12px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
   white-space: nowrap;
   box-shadow: 0 2px 6px color-mix(in srgb, var(--text) 6%, transparent);
   animation: float 5.5s ease-in-out infinite;
@@ -422,8 +420,8 @@
 .asideText {
   margin: 0;
   max-width: 440px;
-  font-size: 17px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-h3);
+  font-weight: var(--fw-regular);
   line-height: 1.6;
   color: var(--text);
 }

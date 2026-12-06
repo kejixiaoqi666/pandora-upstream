@@ -21,7 +21,7 @@
   margin: 0;
   max-width: 40ch;
   color: var(--text-2);
-  font-size: 13.5px;
+  font-size: var(--fs-body);
   line-height: 1.7;
 }
 

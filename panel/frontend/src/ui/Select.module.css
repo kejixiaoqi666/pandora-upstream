@@ -7,7 +7,7 @@
 }
 
 .trigger[aria-expanded='true'] {
-  border-color: var(--text-3);
+  border-color: var(--text-2);
 }
 
 .text {
@@ -19,12 +19,12 @@
 }
 
 .placeholder {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .chevron {
   flex: none;
-  color: var(--text-3);
+  color: var(--text-2);
   transition: transform 0.15s ease;
 }
 
@@ -107,11 +107,11 @@
 
 .selected {
   background: var(--surface-2);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-semibold);
 }
 
 .disabled {
-  color: var(--text-3);
+  color: var(--text-2);
   cursor: not-allowed;
 }
 

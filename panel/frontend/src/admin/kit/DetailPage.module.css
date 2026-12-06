@@ -8,7 +8,7 @@
   padding: 0 8px 0 4px;
   margin: -4px 0 10px -4px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
   text-decoration: none;
 }
@@ -36,8 +36,8 @@
 
 .title {
   margin: 0;
-  font-size: 22px;
-  font-weight: 600;
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-semibold);
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
@@ -48,8 +48,8 @@
   flex-wrap: wrap;
   gap: 6px 12px;
   margin-top: 4px;
-  font-size: 13px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }
 
 .actions {
@@ -107,7 +107,7 @@
 
 @media (max-width: 639px) {
   .title {
-    font-size: 18px;
+    font-size: var(--fs-h2);
   }
 
   .actions {

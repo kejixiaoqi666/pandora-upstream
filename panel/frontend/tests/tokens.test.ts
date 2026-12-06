@@ -103,8 +103,9 @@ describe('scale tokens match the design spec', () => {
       for (const d of DENSITIES) if (/^\d/.test(r[d])) expect(TYPE_LADDER, `${d} ${r.name}`).toContain(r[d])
     }
     const size = (name: string, d: (typeof DENSITIES)[number]) => TYPE_SCALE.find((t) => t.name === name)![d]
-    // 正文：后台 14、用户端 16；中文最小 12 / 13；纯数字英文最小 11 / 12
-    expect([size('body', 'compact'), size('caption', 'compact'), size('micro', 'compact')]).toEqual(['14px', '12px', '11px'])
+    // 正文：后台 14、用户端 16；后台最小 13（管理端规范 12-06，xiaobai「字号太小」），用户端中文最小 13、纯数字英文最小 12
+    expect([size('body', 'compact'), size('caption', 'compact'), size('micro', 'compact')]).toEqual(['14px', '13px', '13px'])
+    expect([size('h2', 'compact'), size('h3', 'compact'), size('body-sm', 'compact')]).toEqual(['20px', '16px', '13px'])
     expect([size('body', 'comfortable'), size('caption', 'comfortable'), size('micro', 'comfortable')]).toEqual(['16px', '13px', '12px'])
   })
 
@@ -238,6 +239,68 @@ describe('stylesheets stay self-contained', () => {
       // --brand-mark 只给 Logo 圆点
       if (line.includes('--brand-mark')) expect(file, at).toBe('SiteBrand.module.css')
     })
+  })
+
+  // 管理端规范（12-06 定稿，.agents/rules/screens-admin.md「管理端规范」）：外框、kit、页面的 CSS
+  // 字号只用四档令牌、字重只用 400 / 600、灰只用两级。外框与 kit 一处都不许违反；页面里改前写死的值
+  // 先按「只减不增」挡住新增（ADMIN_PAGE_DEBT），页面收拢完把它清成 0，从此同样一处都不许。
+  const adminDir = new URL('../src/admin/', import.meta.url)
+  const adminCss = (dir: string): string[] =>
+    readdirSync(new URL(dir, adminDir), { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? adminCss(`${dir}${e.name}/`) : e.name.endsWith('.css') ? [`${dir}${e.name}`] : [],
+    )
+  const ADMIN_FONT_SIZES = new Set(['var(--fs-h1)', 'var(--fs-h2)', 'var(--fs-h3)', 'var(--fs-body)', 'var(--fs-body-sm)', 'inherit'])
+  const ADMIN_FONT_WEIGHTS = new Set(['var(--fw-regular)', 'var(--fw-semibold)', 'inherit'])
+  const ADMIN_FORBIDDEN = /var\(--(text-3|fw-medium|fs-caption|fs-micro)\)/
+  // 悬停只变色、不加下划线（12-06）：不写实线下划线；虚线下划线只给「悬停有说明」的提示
+  const SOLID_UNDERLINE = /text-decoration:\s*underline(?!\s+dotted)/
+  /** 一份 CSS 里违反管理端规范的地方（行号 + 原因） */
+  const adminViolations = (file: string): string[] => {
+    const source = readFileSync(new URL(file, adminDir), 'utf8')
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).split('\n')
+    const out: string[] = []
+    code.forEach((line, i) => {
+      const at = `admin/${file}:${i + 1}`
+      const size = /font-size:\s*([^;]+);/.exec(line)?.[1]?.trim()
+      if (size !== undefined && !ADMIN_FONT_SIZES.has(size)) out.push(`${at} font-size: ${size}`)
+      const weight = /font-weight:\s*([^;]+);/.exec(line)?.[1]?.trim()
+      if (weight !== undefined && !ADMIN_FONT_WEIGHTS.has(weight)) out.push(`${at} font-weight: ${weight}`)
+      const bad = ADMIN_FORBIDDEN.exec(line)?.[0]
+      if (bad) out.push(`${at} ${bad}`)
+      if (SOLID_UNDERLINE.test(line)) out.push(`${at} underline`)
+    })
+    return out
+  }
+  const adminFiles = adminCss('')
+  const adminFrame = adminFiles.filter((f) => !f.startsWith('screens/'))
+  const adminPages = adminFiles.filter((f) => f.startsWith('screens/'))
+  // 改前（dev 5f0a3ae73）页面 CSS 里违反规范的处数；只许变小
+  const ADMIN_PAGE_DEBT = 1078
+
+  it.each(adminFrame)('admin/%s follows the admin style spec', (file) => {
+    expect(adminViolations(file)).toEqual([])
+  })
+
+  it('admin page CSS only pays down style debt', () => {
+    expect(adminPages.length).toBeGreaterThan(50)
+    const found = adminPages.flatMap(adminViolations)
+    expect(found.length, found.slice(0, 20).join('\n')).toBeLessThanOrEqual(ADMIN_PAGE_DEBT)
+  })
+
+  // 两端共用的组件与样式（ui、shell、styles）同样不画实线下划线；用户端页面按 customer-kit.md 另管
+  const commonCss = ['ui/', 'shell/', 'styles/'].flatMap((dir) =>
+    readdirSync(new URL(`../src/${dir}`, import.meta.url))
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => `../src/${dir}${f}`),
+  )
+  it('shared stylesheets draw no solid underline and links do not underline on hover', () => {
+    const hits = commonCss.filter((f) =>
+      readFileSync(new URL(f, import.meta.url), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .match(SOLID_UNDERLINE),
+    )
+    expect(hits).toEqual([])
+    expect(read('roles.css')).toMatch(/--link-hover-decoration: none;/)
   })
 
   it('every @font-face source is a bundled file', () => {

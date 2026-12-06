@@ -44,12 +44,12 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   cursor: pointer;
 }
 
 .action:hover {
-  text-decoration: underline;
+  opacity: 0.8;
 }
 
 .action:focus-visible {

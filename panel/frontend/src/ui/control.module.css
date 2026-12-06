@@ -16,7 +16,7 @@
 }
 
 .control::placeholder {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .control:hover:not(:disabled) {
@@ -80,6 +80,6 @@
   right: var(--pad-input);
   top: 50%;
   transform: translateY(-50%);
-  color: var(--text-3);
+  color: var(--text-2);
   pointer-events: none;
 }

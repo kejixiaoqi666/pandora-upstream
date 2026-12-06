@@ -42,7 +42,7 @@
   transform: translateY(-50%);
 }
 
-.link::before {
+.text::before {
   content: none;
 }
 
@@ -99,16 +99,6 @@
   background: var(--button-primary-hover-bg);
 }
 
-.outline {
-  border-color: var(--accent);
-  color: var(--accent);
-  font-weight: var(--fw-medium);
-}
-
-.outline:not(:disabled):hover {
-  background: var(--focus-halo);
-}
-
 .secondary {
   border-color: var(--button-secondary-border);
   box-shadow: var(--button-secondary-shadow);
@@ -117,15 +107,6 @@
 
 .secondary:not(:disabled):hover {
   background: var(--button-secondary-hover-bg);
-}
-
-.ghost {
-  --pad: calc(var(--pad-button) - 4px);
-  color: var(--text-2);
-}
-
-.ghost:not(:disabled):hover {
-  color: var(--text);
 }
 
 .danger {
@@ -138,18 +119,17 @@
   background: var(--button-danger-hover-bg);
 }
 
-.link {
+/* 文字按钮：强调色文字、无框；悬停只加浅底，不加下划线（12-06 管理端规范）。
+ * 高度随内容（行内、段落里都能放），左右留 6px 让浅底不贴字 */
+.text {
   height: auto;
-  padding: 0;
-  border: 0;
+  padding: 2px 6px;
   color: var(--link);
   font-size: inherit;
-  text-decoration: var(--link-decoration);
-  text-decoration-color: var(--link-underline);
-  text-underline-offset: 3px;
 }
 
-.link:not(:disabled):hover {
+.text:not(:disabled):hover {
+  background: var(--surface-2);
   color: var(--link-hover);
 }
 

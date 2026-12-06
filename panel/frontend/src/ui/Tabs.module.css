@@ -30,7 +30,7 @@
   border: 0;
   background: transparent;
   color: var(--text-2);
-  font-size: 14px;
+  font-size: var(--fs-body);
   white-space: nowrap;
   cursor: pointer;
   flex: none;
@@ -63,7 +63,7 @@
 }
 
 .badge {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-caption);
   font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;

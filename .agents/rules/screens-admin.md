@@ -6,6 +6,17 @@ globs:
 
 # 后台页面通用约定
 
+## 管理端规范（12-06 定稿，规范文档「管理端 UI 规范」第 3、4、8、11 节）
+
+与用户端「最少样式版」同一套原则和令牌，只在密度上不同（`compact`）。改样式先改规范文档，再改令牌和公共组件，最后改页面；守卫在 `tests/tokens.test.ts` 的 `adminStyled`（外框、kit、页面的 CSS）与 `tests/admin-style.test.ts`（页面 TSX）。
+
+- 字号四档，最小 13：页标题 `--fs-h2` 20、区块与弹窗标题 `--fs-h3` 16、正文 `--fs-body` 14、次要 `--fs-body-sm` 13；仪表盘大数字 `--fs-h1` 24。紧凑密度下 `--fs-caption`、`--fs-micro` 也是 13，页面不用这两个名字。CSS 不写 `font-size: <数字>px`，TSX 不写行内 `fontSize`。
+- 字重只用 `--fw-regular`（400）与 `--fw-semibold`（600）；不写 500、`bold`、`--fw-medium`。
+- 文字两级灰：页面不用 `--text-3`，次要文字用 `--text-2`。
+- 悬停只变颜色或底色，不加下划线（全站，`--link-hover-decoration: none`，CSS 里不写 `text-decoration: underline`）。
+- 按钮 `variant` 只有 `primary`（每页最多一个）、`secondary`（缺省）、`text`（行内与段落里的操作，绿字、悬停浅底）、`danger`（后台是次按钮外观的红字，用户端实心红）。不再有 `outline`、`ghost`、`link`。
+- 深链定位：带 `?focus=<锚>` 进页时外框（`focusParam.ts`）找 `data-focus="<锚>"` 的那一块，滚到中间、描边约 1.6 秒、聚焦里面第一个控件。`modules.ts` 的 `PALETTE_SETTINGS` 每个锚都要在该模块页面里有 `data-focus`（`admin.test.ts` 核对）。
+
 - 页面只改自己模块目录。`admin/screens/index.ts` 的 `SCREENS` 登记表：新建模块在这里登记，其余情况不动；后台权限只分有和没有，页面不按权限隐藏入口或按钮，新模块只在 `admin/modules.ts` 的 `MODULES` 登记（见 frontend-shells.md）。
 - 页面内接口回 404 统一显示「不存在或已删除」（`ui/QueryView`），不提权限。
 - 高风险操作一律长按确认（12-06 xiaobai 定：「所有高风险操作，都加上长按确认」，没有例外）。高风险 = 命中任一条：不可撤销、影响他人或大范围、删数据、踢人下线、动钱。
@@ -60,6 +71,6 @@ globs:
   - `Button` 可给 `icon`（文字前 15px 图标，样稿「新建」的加号、详情页头操作的图标）
   - `Table`：列可设 `sortable`，配 `sort` / `onSortChange`；另有 `footer`、`stickyHeader`、`boxed`（装进带框盒子，样稿 `.box` 里的表）、`rowClassName(row)`；列可设 `hideOnMobile`（≤639 整列隐藏，对应样稿 `.h-m`；有列收起的表在手机上撤掉 560 最小宽），手机上一律只留两三列、不靠横向滚动；收起列里要紧的信息补在留下的格里，用全局类 `m-only`（另起一行）/ `m-only-inline`（接在同一行），定义在 `styles/base.css`，对应样稿 `.m-only`，只在 ≤639 出现，不在模块 CSS 里各写一份；分页放进表尾用 `<Pager inline>`
   - `Card({ title?, subtitle?, extra?, footer?, tint?, flush? })`：头 48 高带底线、`footer` 是带顶线的底栏（说明 + 保存按钮）；表格、行列表放进去用 `flush`
-  - `Button` 的 `variant="danger"` 在后台是红字红框；图标按钮用 `IconButton({ label, icon, size?: 'md'|'sm'|'xs' })`（`label` 同时是 aria-label 与 title）
+  - `Button` 的 `variant="danger"` 在后台是次按钮外观的红字（白底细边）；图标按钮用 `IconButton({ label, icon, size?: 'md'|'sm'|'xs' })`（`label` 同时是 aria-label 与 title）
   - `Switch` 另有 `tone="danger"`（打开是红色，危险开关用）；`Checkbox`、`Tabs`、`Segmented`、`Tag`、`StatStrip` 的外观已按样稿，页面不要再覆盖它们的颜色与尺寸
 - 金额只有人民币：`formatMoney(minor)` 只收一个参数；带币种的两参写法是过渡用的 `@deprecated` 重载，改到哪个模块就去掉哪里的第二个参数，全部改完删重载。

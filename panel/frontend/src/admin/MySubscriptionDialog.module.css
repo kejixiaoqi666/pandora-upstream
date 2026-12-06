@@ -5,7 +5,7 @@
 
 .note {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
@@ -28,11 +28,11 @@
   border-radius: var(--radius-sm, 7px);
   background: var(--surface-2);
   font-family: var(--font-mono, monospace);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
   word-break: break-all;
 }
 
 .meta {
-  font-size: 12px;
-  color: var(--text-3);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
 }

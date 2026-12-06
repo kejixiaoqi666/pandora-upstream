@@ -23,7 +23,7 @@
   left: 10px;
   top: 50%;
   transform: translateY(-50%);
-  color: var(--text-3);
+  color: var(--text-2);
   pointer-events: none;
   display: flex;
   align-items: center;
@@ -40,7 +40,7 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--fs-body);
   outline: none;
 }
 
@@ -49,11 +49,11 @@
 }
 
 .input:focus {
-  border-color: var(--text-3);
+  border-color: var(--text-2);
 }
 
 .input::placeholder {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 @media (max-width: 639px) {

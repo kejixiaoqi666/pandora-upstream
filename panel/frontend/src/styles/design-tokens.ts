@@ -93,7 +93,7 @@ export const DENSITIES: readonly Density[] = ['comfortable', 'compact']
 
 // ---------------------------------------------------------------------------
 // 字号：一条刻度 11 12 13 14 15 16 18 20 24 36，两种密度各取其中几级（规划第 9 节字号表，D1 定稿）。
-// 令牌名两端相同，值在 <html data-density> 上取：舒适（用户端）16 / 14 / 13 / 12，紧凑（管理后台）14 / 13 / 12 / 11。
+// 令牌名两端相同，值在 <html data-density> 上取：舒适（用户端）16 / 14 / 13 / 12，紧凑（管理后台）14 / 13 / 13 / 13（12-06 管理端规范：后台最小 13）。
 // display 与 h1 两种密度相同，写在 tokens.css 的 :root；其余写在两个密度块里。
 // ---------------------------------------------------------------------------
 interface TypeToken {
@@ -109,12 +109,12 @@ interface TypeToken {
 export const TYPE_SCALE: readonly TypeToken[] = [
   { name: 'display', comfortable: '36px', compact: '36px', weight: 600, tracking: '-0.025em', sample: '设计规范', use: '仅营销与空状态' },
   { name: 'h1', comfortable: '24px', compact: '24px', weight: 600, tracking: '-0.015em', sample: '我的订阅', use: '用户端页面标题；后台待办大数字' },
-  { name: 'h2', comfortable: '20px', compact: '18px', weight: 600, tracking: '-0.01em', sample: '订阅地址', use: '区块标题；后台页标题' },
-  { name: 'h3', comfortable: '18px', compact: '15px', weight: 600, tracking: '0', sample: '标准版 · 月付', use: '卡片标题；用户端弹窗标题' },
+  { name: 'h2', comfortable: '20px', compact: '20px', weight: 600, tracking: '-0.01em', sample: '订阅地址', use: '区块标题；后台页标题' },
+  { name: 'h3', comfortable: '18px', compact: '16px', weight: 600, tracking: '0', sample: '标准版 · 月付', use: '卡片标题；用户端弹窗标题' },
   { name: 'body', comfortable: '16px', compact: '14px', weight: 400, tracking: '0', sample: '在已登录的设备上打开快捷登录生成链接。', use: '正文：表格单元格、表单、按钮、侧栏导航' },
   { name: 'body-sm', comfortable: '14px', compact: '13px', weight: 400, tracking: '0', sample: '用户端会立即隐藏这条公告。', use: '次要文字：说明、表头、时间、字段标签（后台）' },
-  { name: 'caption', comfortable: '13px', compact: '12px', weight: 400, tracking: '0', sample: '到期 2026-10-31 · 剩余 38 天', use: '中文最小字号：只给标签和角标' },
-  { name: 'micro', comfortable: '12px', compact: '11px', weight: 500, tracking: '0', sample: '3 · VLESS · ADMIN', use: '只有数字和英文时的最小字号：快捷键、请求号、协议名' },
+  { name: 'caption', comfortable: '13px', compact: '13px', weight: 400, tracking: '0', sample: '到期 2026-10-31 · 剩余 38 天', use: '中文最小字号：只给标签和角标' },
+  { name: 'micro', comfortable: '12px', compact: '13px', weight: 400, tracking: '0', sample: '3 · VLESS · ADMIN', use: '只有数字和英文时的最小字号：快捷键、请求号、协议名' },
 ]
 
 /** 正文行高（--lh-body）：舒适 1.6，紧凑 1.5 */
@@ -207,7 +207,7 @@ export const ROLE_TOKENS: readonly ScaleToken[] = [
   s('--link-hover', 'var(--brand-ink)', '链接悬停'),
   s('--link-decoration', 'none', '链接下划线'),
   s('--link-underline', 'transparent', '下划线颜色'),
-  s('--link-hover-decoration', 'underline', '链接悬停时的下划线'),
+  s('--link-hover-decoration', 'none', '链接悬停不加下划线，只变色（12-06，两端）'),
   s('--font-ui', 'var(--font-sans)', '正文字体：两端都是 Geist 加系统中文字体'),
   s('--radius-control', 'var(--radius-md)', '按钮、输入框圆角'),
   s('--radius-card', 'var(--radius-lg)', '卡片圆角'),
@@ -222,10 +222,6 @@ export const ROLE_TOKENS: readonly ScaleToken[] = [
   s('--popover-shadow', 'var(--shadow)', '浮层阴影'),
   s('--label-color', 'var(--text-2)', '表单字段标签颜色'),
   s('--label-weight', 'var(--fw-regular)', '表单字段标签字重'),
-  s('--button-danger-bg', 'var(--danger)', '危险按钮底'),
-  s('--button-danger-color', 'var(--on-danger)', '危险按钮字色'),
-  s('--button-danger-border', 'transparent', '危险按钮边框'),
-  s('--button-danger-hover-bg', 'color-mix(in srgb, var(--danger) 86%, var(--shade))', '危险按钮悬停底（压深一档）'),
   s('--switch-knob-on', '#fff', '开关选中时的圆钮'),
   s('--switch-on', 'var(--accent)', '开关打开时的轨道色'),
   s('--segment-bg', 'var(--bg)', '分段控件底'),
@@ -241,8 +237,9 @@ export const DENSITY_ROLE_TOKENS: readonly DensityToken[] = [
   d('--button-font-size', 'var(--fs-body)', 'var(--fs-body)', '按钮字号 16 / 14'),
   d('--button-font-size-sm', 'var(--fs-body-sm)', 'var(--fs-body-sm)', '小号按钮字号 14 / 13'),
   d('--segment-font-size', 'var(--fs-body-sm)', 'var(--fs-body-sm)', '分段选项字号 14 / 13'),
-  d('--segment-font-size-sm', 'var(--fs-body-sm)', 'var(--fs-caption)', '小号分段选项字号 14 / 12'),
-  d('--tag-font-size', 'var(--fs-body-sm)', 'var(--fs-caption)', '标签字号 14 / 12'),
+  d('--segment-font-size-sm', 'var(--fs-body-sm)', 'var(--fs-body-sm)', '小号分段选项字号 14 / 12'),
+  d('--menu-font-size', 'var(--fs-body-sm)', 'var(--fs-body)', '菜单条目字号：两端都是 14'),
+  d('--tag-font-size', 'var(--fs-body-sm)', 'var(--fs-body-sm)', '标签字号 14 / 12'),
   d('--h-control', '50px', '32px', '主按钮与输入框高度'),
   d('--h-control-sm', '44px', '28px', '小号控件：用户端手指可点下限 / 后台工具栏与表格内'),
   d('--h-control-xs', '32px', '24px', '用户端顶栏控件 / 后台紧凑按钮'),
@@ -255,23 +252,23 @@ export const DENSITY_ROLE_TOKENS: readonly DensityToken[] = [
   d('--row-h', '56px', '40px', '表格单行的行高'),
   d('--row-h-2', '72px', '56px', '表格双行的行高'),
   d('--label-size', 'var(--fs-body-sm)', 'var(--fs-body-sm)', '表单字段标签字号 14 / 13'),
-  d('--button-weight', 'var(--fw-semibold)', 'var(--fw-medium)', '按钮字重'),
-  d('--button-strong-weight', 'var(--fw-semibold)', 'var(--fw-medium)', '实心按钮字重'),
-  d('--dialog-title-size', 'var(--fs-body)', '16px', '弹窗标题字号 16 / 16'),
+  d('--button-weight', 'var(--fw-semibold)', 'var(--fw-regular)', '按钮字重（后台次按钮 400）'),
+  d('--button-strong-weight', 'var(--fw-semibold)', 'var(--fw-semibold)', '实心按钮字重'),
+  d('--dialog-title-size', 'var(--fs-body)', 'var(--fs-h3)', '弹窗标题字号 16 / 16'),
   d('--dialog-action-flex', '1', '0 1 auto', '弹窗底部按钮：舒适平分整行，紧凑按内容宽'),
   d('--dialog-grow', '0', '1', '弹窗底部左右之间的弹性空白'),
   d('--segment-pad', '4px', '2px', '分段控件外框内边距'),
   d('--segment-h', '36px', '24px', '分段选项高度'),
   d('--segment-option-pad', '18px', '10px', '分段选项水平内边距'),
-  d('--segment-on-weight', 'var(--fw-semibold)', 'var(--fw-medium)', '选中项字重'),
-  d('--tab-on-weight', 'var(--fw-regular)', 'var(--fw-medium)', '选中页签字重（用户端靠下划线区分，不加粗）'),
-  d('--strong-weight', 'var(--fw-semibold)', 'bold', '<b> / <strong> 的字重（用户端 600，后台照浏览器缺省）'),
+  d('--segment-on-weight', 'var(--fw-semibold)', 'var(--fw-semibold)', '选中项字重'),
+  d('--tab-on-weight', 'var(--fw-regular)', 'var(--fw-semibold)', '选中页签字重（用户端靠下划线区分，不加粗）'),
+  d('--strong-weight', 'var(--fw-semibold)', 'var(--fw-semibold)', '<b> / <strong> 的字重：两端都是 600'),
   d('--segment-h-sm', '30px', '28px', '小号分段选项高度'),
   d('--segment-option-pad-sm', '14px', '8px', '小号分段选项水平内边距'),
   d('--switch-w', '32px', '30px', '开关轨道宽（高都是 18）'),
   d('--tag-h', 'auto', '22px', '标签高度'),
   d('--tag-pad', '2px 8px', '0 8px', '标签内边距'),
-  d('--tag-weight', 'var(--fw-regular)', 'var(--fw-medium)', '标签字重'),
+  d('--tag-weight', 'var(--fw-regular)', 'var(--fw-regular)', '标签字重'),
   d('--tag-dot', '0px', '6px', '状态标签前的圆点直径（舒适不画）'),
   // 装饰：舒适开、紧凑关
   d('--button-primary-bg', 'var(--brand)', 'var(--accent)', '主按钮底'),
@@ -285,6 +282,11 @@ export const DENSITY_ROLE_TOKENS: readonly DensityToken[] = [
   d('--button-press', 'translateY(1px)', 'none', '按下位移'),
   d('--dialog-backdrop-filter', 'blur(3px)', 'none', '弹窗遮罩模糊'),
   d('--page-bg', 'var(--bg)', 'var(--bg)', '页面底：两种密度都是纯底色'),
+  // 危险按钮：用户端实心红；后台是次按钮外观的红字（12-06 管理端规范：不再有红色实心，删除本来就走长按）
+  d('--button-danger-bg', 'var(--danger)', 'var(--surface)', '危险按钮底'),
+  d('--button-danger-color', 'var(--on-danger)', 'var(--danger)', '危险按钮字色'),
+  d('--button-danger-border', 'transparent', 'var(--border-strong)', '危险按钮边框'),
+  d('--button-danger-hover-bg', 'color-mix(in srgb, var(--danger) 86%, var(--shade))', 'var(--danger-tint)', '危险按钮悬停底'),
 ]
 
 /** 比较 CSS 值时忽略空白、大小写与小数点前的 0：rgba(20, 20, 24, 0.4) ≡ rgba(20,20,24,.4)。 */

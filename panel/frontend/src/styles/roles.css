@@ -22,7 +22,7 @@
   --link-hover: var(--brand-ink);
   --link-decoration: none;
   --link-underline: transparent;
-  --link-hover-decoration: underline;
+  --link-hover-decoration: none; /* 悬停只变色，不加下划线（12-06） */
 
   --font-ui: var(--font-sans);
 
@@ -46,10 +46,6 @@
   --label-weight: var(--fw-regular);
 
   /* 危险按钮红底白字，悬停压深一档 */
-  --button-danger-bg: var(--danger);
-  --button-danger-color: var(--on-danger);
-  --button-danger-border: transparent;
-  --button-danger-hover-bg: color-mix(in srgb, var(--danger) 86%, var(--shade));
 
   /* 开关、分段控件、标签 */
   --switch-knob-on: #fff;
@@ -73,6 +69,7 @@
   --segment-font-size: var(--fs-body-sm);
   --segment-font-size-sm: var(--fs-body-sm);
   --tag-font-size: var(--fs-body-sm);
+  --menu-font-size: var(--fs-body-sm);
   /* 控件高度：主按钮与输入框 50（用户端样稿），小号 44（手指可点下限），顶栏控件 32 */
   --h-control: 50px;
   --h-control-sm: 44px;
@@ -123,6 +120,10 @@
   --button-press: translateY(1px);
   --dialog-backdrop-filter: blur(3px);
   --page-bg: var(--bg);
+  --button-danger-bg: var(--danger);
+  --button-danger-color: var(--on-danger);
+  --button-danger-border: transparent;
+  --button-danger-hover-bg: color-mix(in srgb, var(--danger) 86%, var(--shade));
 }
 
 /* ===========================================================================
@@ -136,8 +137,9 @@
   --button-font-size: var(--fs-body);
   --button-font-size-sm: var(--fs-body-sm);
   --segment-font-size: var(--fs-body-sm);
-  --segment-font-size-sm: var(--fs-caption);
-  --tag-font-size: var(--fs-caption);
+  --segment-font-size-sm: var(--fs-body-sm);
+  --tag-font-size: var(--fs-body-sm);
+  --menu-font-size: var(--fs-body);
   /* 控件高度：默认 32，工具栏与表格内 28，紧凑按钮 24 */
   --h-control: 32px;
   --h-control-sm: 28px;
@@ -152,24 +154,24 @@
   --row-h: 40px;
   --row-h-2: 56px;
   --label-size: var(--fs-body-sm);
-  --button-weight: var(--fw-medium);
-  --button-strong-weight: var(--fw-medium);
-  --dialog-title-size: 16px;
+  --button-weight: var(--fw-regular);
+  --button-strong-weight: var(--fw-semibold);
+  --dialog-title-size: var(--fs-h3);
   /* 弹窗底部按钮靠右、按内容宽 */
   --dialog-action-flex: 0 1 auto;
   --dialog-grow: 1;
   --segment-pad: 2px;
   --segment-h: 24px;
   --segment-option-pad: 10px;
-  --segment-on-weight: var(--fw-medium);
-  --tab-on-weight: var(--fw-medium);
-  --strong-weight: bold;
+  --segment-on-weight: var(--fw-semibold);
+  --tab-on-weight: var(--fw-semibold);
+  --strong-weight: var(--fw-semibold);
   --segment-h-sm: 28px;
   --segment-option-pad-sm: 8px;
   --switch-w: 30px;
   --tag-h: 22px;
   --tag-pad: 0 8px;
-  --tag-weight: var(--fw-medium);
+  --tag-weight: var(--fw-regular);
   --tag-dot: 6px;
 
   /* --- 装饰关掉：实心主按钮、描边次按钮、纯色底 ------------------------------ */
@@ -184,6 +186,11 @@
   --button-press: none;
   --dialog-backdrop-filter: none;
   --page-bg: var(--bg);
+  /* 危险按钮：次按钮外观的红字（管理端规范 12-06，不再有红色实心） */
+  --button-danger-bg: var(--surface);
+  --button-danger-color: var(--danger);
+  --button-danger-border: var(--border-strong);
+  --button-danger-hover-bg: var(--danger-tint);
 }
 
 /* 紧凑密度在触屏设备（手机、平板）上：按钮外观不变，看不见的点击区垫到 44 高（ui/Button.module.css 的 ::before） */

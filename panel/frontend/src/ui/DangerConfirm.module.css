@@ -33,7 +33,7 @@
 
 .riskTitle {
   color: var(--warn);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-semibold);
 }
 
 .riskDetail {

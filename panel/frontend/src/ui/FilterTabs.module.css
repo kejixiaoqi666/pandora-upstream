@@ -24,7 +24,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
   cursor: pointer;
   flex: none;
@@ -38,7 +38,7 @@
 .on {
   background: var(--brand-soft);
   color: var(--brand-ink);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-semibold);
 }
 
 .tab:focus-visible {
@@ -47,8 +47,8 @@
 }
 
 .count {
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
 }

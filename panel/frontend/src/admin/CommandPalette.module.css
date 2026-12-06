@@ -55,7 +55,7 @@
 
 .searchIcon {
   flex: none;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .input {
@@ -64,13 +64,13 @@
   height: 100%;
   border: 0;
   background: transparent;
-  font-size: 15px;
+  font-size: var(--fs-h3);
   outline: none;
   color: var(--text);
 }
 
 .input::placeholder {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .escKbd {
@@ -96,8 +96,8 @@
 
 .groupLabel {
   padding: 10px 16px 4px;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .item {
@@ -113,7 +113,7 @@
   border-radius: 7px;
   background: transparent;
   color: var(--text-2);
-  font-size: 13.5px;
+  font-size: var(--fs-body);
   text-align: left;
   cursor: pointer;
 }
@@ -128,7 +128,7 @@
   padding: 1px 0;
   background: var(--surface-3);
   color: var(--text-2);
-  font-size: var(--fs-micro);
+  font-size: var(--fs-body-sm);
   text-align: center;
   border-radius: 4px;
 }
@@ -140,7 +140,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 .mono {
@@ -150,8 +150,8 @@
 .sub {
   margin-left: auto;
   overflow: hidden;
-  color: var(--text-3);
-  font-size: 12.5px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -159,20 +159,20 @@
 .enter {
   flex: none;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-body-sm);
 }
 
 .empty {
   padding: 40px 16px;
-  color: var(--text-3);
+  color: var(--text-2);
   text-align: center;
 }
 
 /* 有结果但实体搜索还在跑时，列表末尾的一行小字 */
 .searching {
   padding: 8px 16px;
-  color: var(--text-3);
-  font-size: var(--fs-micro);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .footer {
@@ -182,8 +182,8 @@
   padding: 10px 16px;
   margin-top: 6px;
   border-top: 1px solid var(--border);
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
 

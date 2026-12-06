@@ -54,13 +54,13 @@
 
 .sub {
   margin: 2px 0 0;
-  font-size: 13.5px;
+  font-size: var(--fs-body);
   color: var(--text-2);
 }
 
 .title {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--fs-h2);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.02em;
 }

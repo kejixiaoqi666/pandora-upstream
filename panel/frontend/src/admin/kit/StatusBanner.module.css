@@ -10,7 +10,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 .text {
@@ -22,7 +22,7 @@
 }
 
 .text strong {
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .text span {
@@ -36,13 +36,13 @@
   background: none;
   color: var(--info);
   font: inherit;
-  font-weight: 500;
+  font-weight: var(--fw-regular);
   text-decoration: none;
   cursor: pointer;
 }
 
 .action:hover:not(:disabled) {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 .action:disabled {

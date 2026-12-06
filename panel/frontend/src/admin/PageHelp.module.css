@@ -41,7 +41,7 @@
   color: var(--text-2);
   box-shadow: var(--popover-shadow);
   border: 1px solid var(--popover-border);
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   line-height: 1.65;
   z-index: 70;
   pointer-events: none;
@@ -59,8 +59,8 @@
 
 .sectionTitle {
   color: var(--text);
-  font-weight: var(--fw-medium);
-  font-size: 13px;
+  font-weight: var(--fw-regular);
+  font-size: var(--fs-body-sm);
   margin-bottom: 8px;
 }
 
@@ -88,7 +88,7 @@
 
 .term {
   color: var(--text);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
 }
 
 @media (max-width: 639px) {

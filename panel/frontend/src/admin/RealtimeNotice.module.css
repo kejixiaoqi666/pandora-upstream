@@ -10,7 +10,7 @@
   background: var(--warn-soft);
   border-bottom: 1px solid var(--warn-line);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   line-height: 1.5;
 }
 

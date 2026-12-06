@@ -4,17 +4,18 @@ import { cx } from './cx'
 import css from './Button.module.css'
 
 // ---------------------------------------------------------------------------
-// variant 按规范「按钮」一行：
-//   primary   实心强调色（用户端朱砂、后台墨色），每个视图最多一个
-//   outline   强调色描边，用户端需要第二个强调时用
-//   secondary 白底描边，最常见的次按钮
-//   ghost     无底无框的弱操作（「稍后支付」）
-//   danger 危险操作（用户端实心红；后台红描边白底，悬停浅红，见角色令牌 --button-danger-*）
-//   link      文字链接样式的按钮（后台「查看详情」）
+// variant（12-06 管理端规范第 4 节：三种外观 + 危险）：
+//   primary   实心强调色，每个视图最多一个（新建、保存）
+//   secondary 白底细边，最常见的次按钮（缺省）
+//   text      文字按钮：强调色文字、无框，悬停浅底、不加下划线；表格行内与段落里的操作
+//   danger    危险操作：用户端实心红；后台是次按钮外观的红字（角色令牌 --button-danger-*）
 // size 对应角色令牌的三档高度：md = --h-control，sm = --h-control-sm，xs = --h-control-xs；
-// dialog 是弹窗底部按钮（用户端 36、后台 32），由 Modal / Drawer 的操作区使用。
+// dialog 是弹窗底部按钮（用户端 50、后台 32），由 Modal / Drawer 的操作区使用。
 // ---------------------------------------------------------------------------
-export type ButtonVariant = 'primary' | 'outline' | 'secondary' | 'ghost' | 'danger' | 'link'
+export type ButtonVariant = 'primary' | 'secondary' | 'text' | 'danger' | LegacyVariant
+/** 过渡用：页面改名前的旧 variant，按新外观画；页面改完即删 */
+type LegacyVariant = 'ghost' | 'link' | 'outline'
+const LEGACY: Record<LegacyVariant, ButtonVariant> = { ghost: 'text', link: 'text', outline: 'secondary' }
 export type ButtonSize = 'md' | 'sm' | 'xs' | 'dialog'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -38,7 +39,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
-      className={cx(css.button, css[variant], css[size], block && css.block, busy && css.busy, className)}
+      className={cx(css.button, css[variant in LEGACY ? LEGACY[variant as LegacyVariant] : variant], css[size], block && css.block, busy && css.busy, className)}
       {...rest}
     >
       {busy && <span className={css.spinner} aria-hidden="true" />}

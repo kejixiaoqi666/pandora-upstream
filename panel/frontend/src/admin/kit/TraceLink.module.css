@@ -8,6 +8,4 @@
 .link:hover,
 .link:focus-visible {
   color: var(--link);
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }

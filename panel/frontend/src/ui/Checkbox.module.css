@@ -43,7 +43,7 @@
 }
 
 .input:hover:not(:disabled) {
-  border-color: var(--text-3);
+  border-color: var(--text-2);
 }
 
 .input:checked,
