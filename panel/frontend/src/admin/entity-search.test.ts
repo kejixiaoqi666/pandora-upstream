@@ -7,9 +7,11 @@ import {
   normalizeEntityQuery,
   ORDER_STATUS_TEXT,
   orderItems,
+  planItems,
   traceItems,
   userItems,
 } from './entity-search'
+import { KIND_LABELS } from './screens/plans/model'
 import { ORDER_STATUS_VIEW } from './screens/users/model'
 
 // 数据全是虚构值（example.test），只测纯函数
@@ -157,6 +159,24 @@ describe('entityGroups', () => {
 
   it('全空返回空数组', () => {
     expect(entityGroups({})).toEqual([])
+  })
+
+  it('套餐组排在订单之后、节点之前', () => {
+    const p = planItems([{ id: 'p-1', code: 'pro', name: '专业版', kind: 'subscription', status: 'active' }])
+    expect(entityGroups({ nodes: n, plans: p, orders: o }).map((g) => g.label)).toEqual(['订单', '套餐', '节点'])
+  })
+})
+
+describe('planItems', () => {
+  it('按名称显示，副标题是代码、类型、状态，打开那一个套餐', () => {
+    const [item] = planItems([{ id: 'a/b', code: 'trial', name: '体验版', kind: 'one_time', status: 'draft' }])
+    expect(item).toMatchObject({ kind: '套餐', title: '体验版', module: 'plans', path: '/plans/a%2Fb' })
+    expect(item?.sub).toBe(`trial · ${KIND_LABELS.one_time} · 草稿`)
+  })
+
+  it('最多 4 条', () => {
+    const rows = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, code: `c${i}`, name: `n${i}`, kind: 'subscription', status: 'active' }))
+    expect(planItems(rows)).toHaveLength(4)
   })
 })
 

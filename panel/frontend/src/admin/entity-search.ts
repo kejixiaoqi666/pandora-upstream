@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// ⌘K 实体搜索（10-16）：有查询时并行查 v1/users、v1/orders、v1/nodes 的列表
+// ⌘K 实体搜索（10-16）：有查询时并行查 v1/users、v1/orders、v1/nodes 的列表（12-06 加 v1/plans，按名称或代码）
 // 接口（订单与节点收 q，用户收 filter JSON 里的 q），各取前 4 条，给 CommandPalette 追加「用户 / 订单 / 节点」三组；
 // 11-10 起再并行查防御中心的 v1/guard/search（IP、用户 ID、令牌哈希前缀），追加「溯源」一组，选中打开画像抽屉。
 //
@@ -60,6 +60,11 @@ export const entityOrdersSchema = z.object({
       total_amount: z.number().int(),
     }),
   ),
+})
+
+/** v1/plans 不分页、收 q（名称或代码模糊匹配），这里只取前 ENTITY_LIMIT 条 */
+export const entityPlansSchema = z.object({
+  plans: z.array(z.object({ id: z.string(), code: z.string(), name: z.string(), kind: z.string(), status: z.string() })),
 })
 
 /** 后端列表 nil 切片回 null，归一成 []（与各模块 schemas 同一口径） */
@@ -126,6 +131,11 @@ type EntityTraceHit = z.output<typeof entityTraceSchema>['hits'][number]
 type EntityUser = z.output<typeof entityUsersSchema>['users'][number]
 type EntityOrder = z.output<typeof entityOrdersSchema>['orders'][number]
 type EntityNode = z.output<typeof entityNodesSchema>['nodes'][number]
+type EntityPlan = z.output<typeof entityPlansSchema>['plans'][number]
+
+/** 与 plans/model.ts 的类型与状态标签一致 */
+const PLAN_KIND_TEXT: Record<string, string> = { subscription: '订阅套餐', one_time: '一次性套餐' }
+const PLAN_STATUS_TEXT: Record<string, string> = { draft: '草稿', active: '已发布' }
 
 // ---------------------------------------------------------------------------
 // 纯函数：行 → 候选。都先截到前 4 条，标题一律 mono、路径里的 id 编码。
@@ -185,6 +195,18 @@ export function nodeItems(rows: EntityNode[]): EntityItem[] {
   }))
 }
 
+export function planItems(rows: EntityPlan[]): EntityItem[] {
+  return rows.slice(0, ENTITY_LIMIT).map((row) => ({
+    key: `p:${row.id}`,
+    kind: '套餐',
+    title: row.name,
+    sub: [row.code, PLAN_KIND_TEXT[row.kind] ?? row.kind, PLAN_STATUS_TEXT[row.status] ?? row.status].join(' · '),
+    module: 'plans' as const,
+    tab: null,
+    path: `/plans/${encodeURIComponent(row.id)}`,
+  }))
+}
+
 /** 溯源命中 → 打开安全 › 待处理 › 溯源的画像抽屉（地址带 ip / account / q，TraceTab 读它） */
 export function traceItems(rows: EntityTraceHit[]): EntityItem[] {
   return rows.slice(0, ENTITY_LIMIT).map((row) => {
@@ -202,16 +224,18 @@ export function traceItems(rows: EntityTraceHit[]): EntityItem[] {
   })
 }
 
-/** 四组按 用户、订单、节点、溯源 顺序排，没条目的组（含 undefined / 出错的组）跳过 */
+/** 五组按 用户、订单、套餐、节点、溯源 顺序排，没条目的组（含 undefined / 出错的组）跳过 */
 export function entityGroups(results: {
   users?: EntityItem[]
   orders?: EntityItem[]
+  plans?: EntityItem[]
   nodes?: EntityItem[]
   trace?: EntityItem[]
 }): PaletteGroup[] {
   const groups: PaletteGroup[] = []
   if (results.users?.length) groups.push({ label: '用户', items: results.users })
   if (results.orders?.length) groups.push({ label: '订单', items: results.orders })
+  if (results.plans?.length) groups.push({ label: '套餐', items: results.plans })
   if (results.nodes?.length) groups.push({ label: '节点', items: results.nodes })
   if (results.trace?.length) groups.push({ label: '溯源', items: results.trace })
   return groups
@@ -244,7 +268,7 @@ export function useEntitySearch(
   const term = useDebounced(want, ENTITY_DEBOUNCE_MS)
   const active = enabled && term !== ''
 
-  const [usersRes, ordersRes, nodesRes, traceRes] = useQueries({
+  const [usersRes, ordersRes, nodesRes, traceRes, plansRes] = useQueries({
     queries: [
       {
         queryKey: ['admin', 'palette', 'users', term],
@@ -278,6 +302,13 @@ export function useEntitySearch(
         retry: false,
         staleTime: 30_000,
       },
+      {
+        queryKey: ['admin', 'palette', 'plans', term],
+        queryFn: ({ signal }: { signal: AbortSignal }) => api.get('v1/plans', entityPlansSchema, { signal, query: { q: term } }),
+        enabled: active,
+        retry: false,
+        staleTime: 30_000,
+      },
     ],
   })
 
@@ -286,6 +317,7 @@ export function useEntitySearch(
         // 出错的组传 undefined（静默不显示）；还没拿到数据的组也是 undefined
         users: usersRes.isError || !usersRes.data ? undefined : userItems(usersRes.data.users),
         orders: ordersRes.isError || !ordersRes.data ? undefined : orderItems(ordersRes.data.orders),
+        plans: plansRes.isError || !plansRes.data ? undefined : planItems(plansRes.data.plans),
         nodes: nodesRes.isError || !nodesRes.data ? undefined : nodeItems(nodesRes.data.nodes),
         trace: traceRes.isError || !traceRes.data ? undefined : traceItems(traceRes.data.hits),
       })
@@ -295,7 +327,7 @@ export function useEntitySearch(
   const pending =
     enabled &&
     want !== '' &&
-    (want !== term || [usersRes, ordersRes, nodesRes, traceRes].some((r) => r.isFetching && !r.data))
+    (want !== term || [usersRes, ordersRes, plansRes, nodesRes, traceRes].some((r) => r.isFetching && !r.data))
 
   return { groups, pending }
 }

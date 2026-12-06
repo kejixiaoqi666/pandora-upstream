@@ -179,7 +179,7 @@ export function CommandPalette({
             <span>↵ 打开</span>
             <span>esc 关闭</span>
             <span className={css.footerSpacer} />
-            <span className={css.shortcutHint}>{PALETTE_SHORTCUT} 随时唤起</span>
+            <span className={css.shortcutHint}>{PALETTE_SHORTCUT} 随时唤起 · / 聚焦本页搜索</span>
           </div>
         </div>
       )}

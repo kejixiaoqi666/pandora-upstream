@@ -58,6 +58,12 @@ function useMedia(query: string): boolean {
 }
 
 /** 后台的危险确认框一律长按（ui/Modal 的 HoldDangerConfirms，12-06 定）；用户端不包 */
+
+/** 键盘焦点在可输入的地方（输入框、文本域、下拉、可编辑区）时，单键快捷键让路 */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
+}
 export function Shell() {
   return (
     <HoldDangerConfirms value={true}>
@@ -165,6 +171,17 @@ function ShellFrame() {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setPalette((v) => !v)
+        return
+      }
+      // 「/」：聚焦本页第一个看得见的搜索框；本页没有就打开 ⌘K。正在输入、开着弹窗时不抢
+      if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !isTyping(event.target) && !document.querySelector('dialog[open], [role="dialog"]')) {
+        event.preventDefault()
+        const box = [...document.querySelectorAll<HTMLInputElement>('main input[type="search"]')].find((el) => el.offsetParent !== null && !el.disabled)
+        if (box) {
+          box.focus()
+          box.select()
+        } else setPalette(true)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
