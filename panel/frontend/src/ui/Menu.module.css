@@ -171,6 +171,16 @@
   min-width: 0;
 }
 
+/* 选项行：标签不缩、不折行（原来被分段挤成一字一行），分段靠右 */
+.choice .label {
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
+
+.choice .seg {
+  flex-shrink: 0;
+}
+
 .hint {
   color: var(--text-2);
   font-size: var(--fs-caption);

@@ -43,19 +43,24 @@ describe('界面大小', () => {
     expect(autoScale(2560, Number.NaN)).toBe(1.2)
   })
 
-  it('手选的档位直接用，不看屏幕', () => {
-    expect(resolveScale('1', 3840, 1)).toBe(1)
-    expect(resolveScale('1.5', 1366, 1)).toBe(1.5)
-    expect(resolveScale('2', 1366, 1)).toBe(2)
-    expect(resolveScale('auto', 2560, 1)).toBe(1.2)
+  it('标准按屏幕自动定倍数；大在标准上再放大 1.25（取 0.05 的整数倍）', () => {
+    expect(resolveScale('standard', 1366, 1)).toBe(1)
+    expect(resolveScale('standard', 2560, 1)).toBe(1.2)
+    expect(resolveScale('large', 1366, 1)).toBe(1.25)
+    // 2K 屏：1.2 × 1.25 = 1.5；4K：1.5 × 1.25 = 1.875 → 1.9
+    expect(resolveScale('large', 2560, 1)).toBe(1.5)
+    expect(resolveScale('large', 3840, 1)).toBe(1.9)
   })
 
-  it('偏好只认固定的几个值，别的一律回到自动', () => {
+  it('只有标准和大两档；六档时代的旧值：放大过的归大，自动与 1× 归标准；别的一律标准', () => {
+    expect(SCALE_CHOICES.map((c) => c.label)).toEqual(['标准', '大'])
     for (const c of SCALE_CHOICES) expect(parseScalePref(c.value)).toBe(c.value)
-    expect(parseScalePref(null)).toBe('auto')
-    expect(parseScalePref('')).toBe('auto')
-    expect(parseScalePref('9')).toBe('auto')
-    expect(parseScalePref('<script>')).toBe('auto')
+    for (const old of ['1.25', '1.5', '1.75', '2']) expect(parseScalePref(old)).toBe('large')
+    for (const old of ['auto', '1']) expect(parseScalePref(old)).toBe('standard')
+    expect(parseScalePref(null)).toBe('standard')
+    expect(parseScalePref('')).toBe('standard')
+    expect(parseScalePref('9')).toBe('standard')
+    expect(parseScalePref('<script>')).toBe('standard')
   })
 
   it('侧栏在大屏（物理宽 ≥ 1800）上比主内容多放大 1.15，笔记本小屏不放大', () => {

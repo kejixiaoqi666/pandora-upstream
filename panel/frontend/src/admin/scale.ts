@@ -5,24 +5,31 @@ import { useSyncExternalStore } from 'react'
 // 用 CSS zoom 整体缩放（字、间距、侧栏一起变），并把缩放系数写到 --ui-zoom：
 // zoom 会把 100vh 一并放大，所以全部 vh 写成 calc(100vh / var(--ui-zoom, 1)) 补回来。
 // 缩放只在后台外框挂上期间生效（Shell 挂载时调 useApplyUiScale），登录页与用户端不受影响。
-// 偏好存 localStorage，取值只有下面五个固定字符串，不含任何秘密。
+// 偏好存 localStorage，取值只有下面两个固定字符串，不含任何秘密。
+//
+// 只有两档（xiaobai 12-06 定，原来 自动/标准/大/特大/超大/最大 六档）：
+// - 标准：按屏幕自动定倍数（普通屏 1×，2K、4K 且系统没放大时自动放大，见 autoScale）；
+// - 大：在标准的基础上再放大 LARGE_FACTOR，给嫌字小的人（当初加这个设置的原因）。
 // ---------------------------------------------------------------------------
-export type ScalePref = 'auto' | '1' | '1.25' | '1.5' | '1.75' | '2'
+export type ScalePref = 'standard' | 'large'
 
 export const SCALE_STORAGE_KEY = 'pandora-admin-scale'
 
 export const SCALE_CHOICES: ReadonlyArray<{ value: ScalePref; label: string }> = [
-  { value: 'auto', label: '自动' },
-  { value: '1', label: '标准' },
-  { value: '1.25', label: '大' },
-  { value: '1.5', label: '特大' },
-  { value: '1.75', label: '超大' },
-  { value: '2', label: '最大' },
+  { value: 'standard', label: '标准' },
+  { value: 'large', label: '大' },
 ]
 
-/** 任何不认识的值（缺失、旧值、被篡改）都按自动。 */
+/** 「大」比「标准」多放大的倍数：13px 正文 → 约 16px */
+export const LARGE_FACTOR = 1.25
+
+/** 六档时代存下的旧值：放大过（1.25 及以上）的人归「大」，自动与 1× 归「标准」 */
+const LEGACY_LARGE = new Set(['1.25', '1.5', '1.75', '2'])
+
+/** 任何不认识的值（缺失、被篡改）都按标准；六档时代的旧值按上面归档。 */
 export function parseScalePref(value: string | null | undefined): ScalePref {
-  return SCALE_CHOICES.some((c) => c.value === value) ? (value as ScalePref) : 'auto'
+  if (value === 'large' || (value != null && LEGACY_LARGE.has(value))) return 'large'
+  return 'standard'
 }
 
 /**
@@ -58,7 +65,9 @@ export function sidebarBoost(width: number, height: number, dpr: number): number
 }
 
 export function resolveScale(pref: ScalePref, width: number, dpr: number): number {
-  return pref === 'auto' ? autoScale(width, dpr) : Number(pref)
+  const base = autoScale(width, dpr)
+  // 取 0.05 的整数倍，同 autoScale 的理由
+  return pref === 'large' ? Math.round(base * LARGE_FACTOR * 20) / 20 : base
 }
 
 const listeners = new Set<() => void>()
@@ -69,7 +78,7 @@ function read(): ScalePref {
   try {
     current = parseScalePref(window.localStorage.getItem(SCALE_STORAGE_KEY))
   } catch {
-    current = 'auto'
+    current = 'standard'
   }
   return current
 }
@@ -79,7 +88,7 @@ export function setScalePref(pref: ScalePref): void {
   try {
     window.localStorage.setItem(SCALE_STORAGE_KEY, pref)
   } catch {
-    // 存不进去也照样生效，只是刷新后回到自动
+    // 存不进去也照样生效，只是刷新后回到标准
   }
   listeners.forEach((notify) => notify())
 }
@@ -90,7 +99,7 @@ function subscribe(notify: () => void): () => void {
 }
 
 export function useScalePref(): ScalePref {
-  return useSyncExternalStore(subscribe, read, () => 'auto')
+  return useSyncExternalStore(subscribe, read, () => 'standard')
 }
 
 /**
