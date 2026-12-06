@@ -58,6 +58,12 @@ describe('form controls', () => {
     expect(out).toMatch(/id="coupon-message"[^>]*role="alert"/)
   })
 
+  it('Input suffix shows the unit inside the field and reads it with the input', () => {
+    const out = renderToStaticMarkup(<Input label="每小时上限" id="cap" suffix="次" />)
+    expect(out).toContain('aria-describedby="cap-unit"')
+    expect(out).toMatch(/<span id="cap-unit"[^>]*>次<\/span>/)
+  })
+
   it('Input without hint or error has no dangling aria-describedby', () => {
     expect(html(<Input label="邮箱" />)).not.toContain('aria-describedby')
   })

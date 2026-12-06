@@ -83,3 +83,25 @@
   color: var(--text-2);
   pointer-events: none;
 }
+
+/* 单位后缀（Input suffix）：叠在框内右侧，不挡点击 */
+.affix {
+  --unit-len: 2; /* 缺省两个字，Input 按单位字数在行内改写 */
+  position: relative;
+  display: block;
+}
+
+.affix .control {
+  padding-right: calc(var(--pad-input) * 2 + var(--unit-len) * 1em);
+}
+
+.unit {
+  position: absolute;
+  top: 50%;
+  right: var(--pad-input);
+  transform: translateY(-50%);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  white-space: nowrap;
+  pointer-events: none;
+}
