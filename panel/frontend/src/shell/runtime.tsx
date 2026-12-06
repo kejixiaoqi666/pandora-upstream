@@ -46,7 +46,7 @@ export function createAppRuntime(
     bootRefresh: takeBootRefresh,
     // 被边缘防护拦下的响应：让入口挂的弹窗提示「刷新页面完成验证」
     onIntercepted: (error) => interception.report(error),
-    // 开发构建经 Amp 预览打开时要带上 portal 的登录 cookie（见选项说明）；正式构建是 false，照旧 omit
+    // 开发构建经 Amp 预览打开时要带上预览的登录 cookie（见选项说明）；正式构建是 false，照旧 omit
     sameOriginCookies: import.meta.env.DEV,
   })
   // 先挂清缓存，再建会话状态：令牌被清时缓存先清掉，界面再跟着换页
