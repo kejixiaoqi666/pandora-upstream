@@ -219,13 +219,11 @@ describe('state', () => {
   })
 
   it('draws the region once per row', () => {
-    expect(regionLead('东京 03', 'JP')).toBe('full')
-    expect(regionLead('香港 01 · 原生', 'HK')).toBe('flag')
+    expect(regionLead('东京 03')).toBe('flag')
+    expect(regionLead('香港 01 · 原生')).toBe('flag')
     // 真站的命名：前缀 + 国旗 emoji + 地区名
-    expect(regionLead('独立 | 🇯🇵日本家宽', 'JP')).toBe('flag')
-    expect(regionLead('🇸🇬 新加坡 T1', 'SG')).toBe('none')
-    // 名称里是别的地区名不算（香港机房的「东京线路」照样画香港）
-    expect(regionLead('东京线路', 'HK')).toBe('full')
+    expect(regionLead('独立 | 🇯🇵日本家宽')).toBe('flag')
+    expect(regionLead('🇸🇬 新加坡 T1')).toBe('none')
   })
 
   it('points the row menu at what the ops tab still does', () => {

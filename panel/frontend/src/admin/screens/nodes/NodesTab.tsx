@@ -1,11 +1,11 @@
 import { ArrowUpDownIcon, PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useMutation } from '@tanstack/react-query'
 import { Fragment, memo, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { formatBytes } from '../../../core/format'
-import { href, navigate, parseHash, useHashLocation } from '../../../core/router'
+import { formatBytes, formatRegion } from '../../../core/format'
+import { navigate, parseHash, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { BulkAction, BulkBar, EmptyArt, PageActions, useNow } from '../../kit'
-import { Button, Checkbox, ConfirmModal, Empty, Flag, Menu, Pager, QueryView, Region, SearchField, Segmented, Switch, useToast } from '../../../ui'
+import { Button, Checkbox, ConfirmModal, Empty, Flag, Menu, Pager, QueryView, SearchField, Segmented, Switch, useToast } from '../../../ui'
 import {
   activationHint,
   addressLabel,
@@ -577,12 +577,20 @@ const NodeLine = memo(function NodeLine({ node: n, run, now, index, picked, sort
   const serving = nodeState(n).filter === 'online'
   const pools = n.pools.map((p) => p.name).join('、')
   const toggleState = rowToggle(n)
-  const lead = regionLead(n.name, n.region_code)
+  const lead = regionLead(n.name)
+  const regionTip = [formatRegion(n.region_code), n.city?.trim()].filter(Boolean).join(' · ')
   // 每段各自不断开（服务器名里的「-」不当断点），段与段之间的「 · 」处才折行
   const sub = [protocolLabel(n.node_type), n.server_name, n.allow_standalone_sale ? '独立售卖' : null].filter((x): x is string => !!x)
   const traffic = !serving && n.traffic_bytes_24h === 0 ? '—' : formatBytes(n.traffic_bytes_24h)
   const trafficTitle = n.traffic.limit_bytes !== null ? `本周期用量 ${trafficUsageLabel(n.traffic)}` : undefined
   const mobileSummary = [serving ? `在线 ${online.value} 人` : null, online.note, traffic === '—' ? null : traffic].filter(Boolean).join(' · ')
+
+  // 状态格不再另起一行「看服务器 →」（12-06）：去处理的入口排在「⋯」里「打开详情」的下一项；删除红字
+  const fix = status?.action ?? null
+  const rowMenu = nodeRowEntries(n).flatMap((e) => [
+    { kind: 'item' as const, key: e.key, label: e.label, danger: e.key === 'delete', disabled: e.reason !== null, hint: e.reason ?? undefined, onSelect: () => onAction(n.id, e.key) },
+    ...(e.key === 'detail' && fix ? [{ kind: 'item' as const, key: 'fix', label: fix.label, onSelect: () => navigate(fix.path, { query: fix.query }) }] : []),
+  ])
 
   // 整行可点开详情（原来行末的「详情」去掉了）；点到勾选框、开关、菜单、链接时不跳
   const openRow = (e: MouseEvent<HTMLDivElement>) => {
@@ -594,10 +602,13 @@ const NodeLine = memo(function NodeLine({ node: n, run, now, index, picked, sort
     <div className={`${s.grid} ${s.line} ${sorting ? '' : s.clickable} ${picked ? s.picked : ''} ${n.serving_status === 'retired' ? s.retired : ''}`} onClick={openRow}>
       <span>{!sorting && <Checkbox small aria-label={`选择 ${n.name}`} checked={picked} onChange={(e) => onPick(n.id, e.target.checked)} />}</span>
       <button type="button" className={s.nameCell} onClick={() => onOpen(n.id)} disabled={sorting} title={addressLabel(n)}>
-        {/* 名称里已经写了地区（国旗或「香港」）就只画旗，免得一行说三遍 */}
+        {/* 行首只画旗（12-06：不带「JP 日本」），地区与城市在旗的悬停里；名称以国旗 emoji 开头的不再画 */}
         <span className={s.nameRow}>
-          {lead === 'flag' && <Flag code={n.region_code} />}
-          {lead === 'full' && <Region code={n.region_code} city={n.city} className={s.region} />}
+          {lead === 'flag' && (
+            <span className={s.flag} title={regionTip} role="img" aria-label={regionTip}>
+              <Flag code={n.region_code} />
+            </span>
+          )}
           <span className={s.nameLine}>{n.name}</span>
         </span>
         <span className={s.sub}>
@@ -613,10 +624,10 @@ const NodeLine = memo(function NodeLine({ node: n, run, now, index, picked, sort
       <span className={`${css.muted} ${css.ellipsis} ${s.colHideMobile}`} title={pools || undefined}>
         {pools || '—'}
       </span>
-      <span className={`${css.mono} ${css.right} ${s.colHideMobile} ${online.value === '—' || online.value === '0' ? s.idle : ''}`} title={online.note ?? devices ?? undefined}>
+      <span className={`${s.num} ${css.right} ${s.colHideMobile} ${online.value === '—' || online.value === '0' ? s.idle : ''}`} title={online.note ?? devices ?? undefined}>
         {online.value}
       </span>
-      <span className={`${css.mono} ${css.right} ${s.colHideMobile} ${traffic === '—' ? s.idle : ''}`} title={trafficTitle}>
+      <span className={`${s.num} ${css.right} ${s.colHideMobile} ${traffic === '—' ? s.idle : ''}`} title={trafficTitle}>
         {traffic}
       </span>
       <span className={s.stateCell}>
@@ -656,7 +667,7 @@ const NodeLine = memo(function NodeLine({ node: n, run, now, index, picked, sort
                 trigger={<span aria-hidden="true">⋯</span>}
                 align="end"
                 placement={flipUp ? 'top' : 'bottom'}
-                entries={nodeRowEntries(n).map((e) => ({ kind: 'item' as const, key: e.key, label: e.label, disabled: e.reason !== null, hint: e.reason ?? undefined, onSelect: () => onAction(n.id, e.key) }))}
+                entries={rowMenu}
               />
             </span>
           </>
@@ -666,20 +677,12 @@ const NodeLine = memo(function NodeLine({ node: n, run, now, index, picked, sort
   )
 }, sameLineProps)
 
-/** 状态一格：圆点 + 一句话（有问题时是问题本身）+ 下一步链接；悬停看完整说明 */
+/** 状态一格：圆点 + 一句话（有问题时是问题本身），只占一行；悬停看完整说明，去处理的入口在行尾「⋯」 */
 function StatusView({ status }: { status: LineStatus }) {
-  const { action } = status
   return (
     <span className={s.status} title={status.detail || undefined}>
-      <span className={css.state}>
-        <span className={`${css.dot} ${css[`dot_${status.tone}`]}`} aria-hidden="true" />
-        <span className={status.tone === 'ok' || status.tone === 'neutral' ? undefined : s[`diag_${status.tone}`]}>{status.text}</span>
-      </span>
-      {action && (
-        <a className={s.diagAction} href={href(action.path, action.query)}>
-          {action.label} →
-        </a>
-      )}
+      <span className={`${css.dot} ${css[`dot_${status.tone}`]}`} aria-hidden="true" />
+      <span className={status.tone === 'ok' || status.tone === 'neutral' ? s.statusText : `${s.statusText} ${s[`diag_${status.tone}`]}`}>{status.text}</span>
     </span>
   )
 }

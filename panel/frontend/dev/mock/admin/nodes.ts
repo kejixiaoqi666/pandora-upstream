@@ -301,14 +301,14 @@ const store: Node[] = [
     },
     1,
   ),
-  node({ name: '新加坡 03（草稿）', node_type: 'anytls', serving_status: 'draft', country_code: 'SG', protocol_config: {} }, 2),
+  node({ name: '新加坡 03', node_type: 'anytls', serving_status: 'draft', country_code: 'SG', protocol_config: {} }, 2),
   node({ name: '台北 01', node_type: 'vmess', serving_status: 'retired', country_code: 'TW', protocol_config: { network: 'ws', tls: 0 } }, 5),
   // R105：在役但没划进权限组，不服务任何用户
-  node({ name: '香港 03（未入池）', node_type: 'shadowsocks', serving_status: 'active', country_code: 'HK', server_port: 8389, pool_ids: [], protocol_config: { cipher: 'aes-256-gcm' } }, 0),
+  node({ name: '香港 03', node_type: 'shadowsocks', serving_status: 'active', country_code: 'HK', server_port: 8389, pool_ids: [], protocol_config: { cipher: 'aes-256-gcm' } }, 0),
   // R108：新服务器（大阪，草稿）上刚接入完的草稿节点，等「上线」一步推到 active
-  node({ name: '大阪 01（待上线）', node_type: 'shadowsocks', serving_status: 'draft', country_code: 'JP', server_port: 8388, pool_ids: [pools[1]!.id], protocol_config: { cipher: 'aes-256-gcm' } }, 7),
+  node({ name: '大阪 01', node_type: 'shadowsocks', serving_status: 'draft', country_code: 'JP', server_port: 8388, pool_ids: [pools[1]!.id], protocol_config: { cipher: 'aes-256-gcm' } }, 7),
   // R113：同一台新服务器上、划进还没绑套餐的新池的节点——首次搭建的常态，上线成功但带 warnings
-  node({ name: '大阪 02（新池待上线）', node_type: 'shadowsocks', serving_status: 'draft', country_code: 'JP', server_port: 8389, pool_ids: [pools[4]!.id], protocol_config: { cipher: 'aes-256-gcm' } }, 7),
+  node({ name: '大阪 02', node_type: 'shadowsocks', serving_status: 'draft', country_code: 'JP', server_port: 8389, pool_ids: [pools[4]!.id], protocol_config: { cipher: 'aes-256-gcm' } }, 7),
   node(
     {
       name: '法兰克福 01 · ECH',

@@ -522,7 +522,7 @@ describe('mock api · admin nodes · phase 4 step 3 (R104 R105 R106 R107 R108)',
   })
 
   it('R105: an active node without a pool is not delivered and says so', async () => {
-    const row = (await list()).find((n) => n.name === '香港 03（未入池）')!
+    const row = (await list()).find((n) => n.name === '香港 03')!
     expect(row).toMatchObject({ pools: [], delivered_to_users: false, delivery_note: '未划入权限组，不服务任何用户' })
   })
 
@@ -554,7 +554,7 @@ describe('mock api · admin nodes · phase 4 step 3 (R104 R105 R106 R107 R108)',
   })
 
   it('R108/R113: activate takes a draft node to active, readies its server, replays, and refuses others with 409', async () => {
-    const n = (await list()).find((x) => x.name === '大阪 01（待上线）')!
+    const n = (await list()).find((x) => x.name === '大阪 01')!
     expect(n.serving_status).toBe('draft')
     const res = await call('POST', `/v1/nodes/${n.id}/activate`, { row_version: n.row_version }, 'act-1')
     expect(res.status).toBe(200)
@@ -570,7 +570,7 @@ describe('mock api · admin nodes · phase 4 step 3 (R104 R105 R106 R107 R108)',
     const warned = adminNodeSchema.parse(await (await call('POST', `/v1/nodes/${noPool.id}/activate`, { row_version: noPool.row_version }, 'act-5')).json())
     expect(warned.warnings).toEqual(['未划入权限组，不服务任何用户'])
     // 首次搭建：池还没绑套餐，上线成功并带提示
-    const fresh = (await list()).find((x) => x.name === '大阪 02（新池待上线）')!
+    const fresh = (await list()).find((x) => x.name === '大阪 02')!
     const unbound = adminNodeSchema.parse(await (await call('POST', `/v1/nodes/${fresh.id}/activate`, { row_version: fresh.row_version }, 'act-8')).json())
     expect(unbound).toMatchObject({ serving_status: 'active', warnings: ['所在权限组没有绑定任何套餐，暂时不服务任何用户'] })
     // 版本号非法先回 422（httpx.Invalid）
@@ -609,7 +609,7 @@ describe('mock api · admin nodes · phase 4 step 3 (R104 R105 R106 R107 R108)',
 
   it('W2: delivery notes follow the subscription rule, and a serving node cannot drop its pool', async () => {
     // R108 的用例已把大阪 02 推上线：在役、有心跳、服务器已就绪，但池没绑任何套餐
-    const unbound = (await list()).find((x) => x.name === '大阪 02（新池待上线）')!
+    const unbound = (await list()).find((x) => x.name === '大阪 02')!
     // 照 Go nodeDeliveryVerdict 的 poolUnbound 说明（与上线时的 warnings 是两句话）
     expect(unbound).toMatchObject({ serving_status: 'active', delivered_to_users: false, delivery_note: '所在权限组没有绑定任何套餐，不会出现在任何用户的订阅里' })
     const serving = (await list()).find((x) => x.name === '香港 01 · 原生')!
@@ -617,7 +617,7 @@ describe('mock api · admin nodes · phase 4 step 3 (R104 R105 R106 R107 R108)',
     expect(refused.status).toBe(422)
     expect(await refused.json()).toMatchObject({ error: { fields: { pool_ids: expect.stringContaining('在役节点必须属于至少一个权限组') } } })
     // 草稿可以无池
-    const draft = (await list()).find((x) => x.name === '新加坡 03（草稿）')!
+    const draft = (await list()).find((x) => x.name === '新加坡 03')!
     const cleared = await call('PATCH', `/v1/nodes/${draft.id}`, { row_version: draft.row_version, pool_ids: [] })
     expect(cleared.status).toBe(200)
     const after = adminNodeSchema.parse(await cleared.json())

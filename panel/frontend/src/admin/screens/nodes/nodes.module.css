@@ -311,108 +311,43 @@
   gap: var(--space-8);
 }
 
-.ruleRow {
-  display: grid;
-  grid-template-areas:
-    'no kind value out audit note tools'
-    '. err err err err err err';
-  grid-template-columns: 20px 120px minmax(0, 1fr) 160px 110px minmax(0, 120px) auto;
-  gap: var(--space-4) var(--space-8);
-  align-items: center;
-  padding: var(--space-8) var(--space-8);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-}
-
-.ruleHead {
-  padding: 0 var(--space-8) var(--space-8);
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-}
-
-.ruleHead .rTools {
-  justify-self: end;
-  text-align: right;
-}
-
-.rNo {
-  grid-area: no;
-}
-
-.rKind {
-  grid-area: kind;
-}
-
-.rValue {
-  grid-area: value;
-}
-
-.rOut {
-  grid-area: out;
-}
-
-.rAudit {
-  grid-area: audit;
-}
-
-.rNote {
-  grid-area: note;
-  min-width: 0;
-  font-size: var(--fs-body-sm);
-}
-
-.rTools {
-  grid-area: tools;
-}
-
-.rErr {
-  grid-area: err;
-}
-
-/* 旧匹配类型（端口、网络等）：只读显示，原样保存 */
-.rLegacy {
-  grid-row: 1;
-  grid-column: kind-start / value-end;
+/* 规则表的「内容」格：输入框下面可能跟一行错误 */
+.ruleCell {
   display: flex;
-  gap: var(--space-8);
+  flex-direction: column;
+  gap: var(--space-4);
   min-width: 0;
-  color: var(--text-2);
+  padding: var(--space-4) 0;
 }
 
-.sectionHeadEnd {
-  margin-left: auto;
+.num {
+  font-variant-numeric: tabular-nums;
 }
 
 .ruleTools {
   display: inline-flex;
+  align-items: center;
 }
 
-/* 手机：一条规则叠成三行（序号 + 匹配类型 + 工具 / 匹配值 / 出站），表头不显示 */
-@media (max-width: 639px) {
-  .ruleRow {
-    grid-template-areas:
-      'no kind tools'
-      '. value value'
-      '. out out'
-      '. audit audit'
-      '. err err';
-    grid-template-columns: 20px minmax(0, 1fr) auto;
-  }
+.ruleMenu {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-h3);
+  line-height: 1;
+  cursor: pointer;
+}
 
-  .ruleHead {
-    display: none;
-  }
+.ruleMenu:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
 
-  .rNote {
-    display: none;
-  }
-
-  .rLegacy {
-    grid-column: kind-start / kind-end;
-  }
+.sectionHeadEnd {
+  margin-left: auto;
 }
 
 .outboundRow {

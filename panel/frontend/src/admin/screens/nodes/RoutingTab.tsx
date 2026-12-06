@@ -22,11 +22,12 @@ export function RoutingTab({ rest }: { rest: readonly string[] }) {
   const scope = current ? current.id : GLOBAL
   const items = [
     { value: GLOBAL, label: '全局' },
-    ...(groups.data ?? []).map((g) => ({ value: g.id, label: `${g.name} · ${g.members.length}` })),
+    // 成员数走 FilterTabs 的计数（与别的筛选页签同一种写法），不再拼进名字
+    ...(groups.data ?? []).map((g) => ({ value: g.id, label: g.name, count: g.members.length })),
   ]
 
   return (
-    <div className={css.stack}>
+    <div className={css.stackLg}>
       <PageActions>
         <Button variant="primary" icon={PlusSignIcon} onClick={() => setCreating(true)}>
           新建路由组
@@ -101,7 +102,6 @@ function GlobalEditor({ data }: { data: GlobalRouting }) {
       <ScopeRoutingEditor
         outbounds={data.outbounds}
         routes={data.routes}
-        ruleHint="自上而下匹配，命中即停；节点私有规则与所在路由组的规则排在这些规则之前，它们的兜底规则会遮住全部全局规则"
         emptyHint="没有全局规则。加的规则会下发到全部节点。"
         busy={publish.isPending}
         formError={formError}

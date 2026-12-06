@@ -2,7 +2,7 @@ import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useMutation } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, Checkbox, ConfirmModal, Empty, Input, Modal, QueryView, Select, Switch, Tag, useToast } from '../../../ui'
+import { Button, Checkbox, ConfirmModal, Empty, Input, Menu, Modal, QueryView, Select, Switch, Tag, useToast } from '../../../ui'
 import { EmptyArt, PageActions } from '../../kit'
 import { formatDateTime } from '../../../core/format'
 import { CHAIN_LINK_LABEL, CHAIN_LINK_PROTOCOLS, ROUTE_EXIT_LABEL, type RouteExit, chainGroupSchema, memberRoutePatch, routeSummary, memberLabel, parseFactor, chainMemberSchema, type ChainGroup, type ChainLinkProtocol, type ChainMember } from './chain'
@@ -60,15 +60,11 @@ export function ChainTab() {
           新建链式组
         </Button>
       </PageActions>
-      <div className={x.bar}>
-        <span>{groups.data ? `${groups.data.length} 个链式组 · 入口一个端口，带多个落地` : '链式组'}</span>
-      </div>
-
-      <QueryView query={groups} rows={3} isEmpty={(d) => d.length === 0} empty={<Empty icon={<EmptyArt module="nodes" />} title="还没有链式组" description="选一个入口节点建组，再加落地节点：订阅里每个落地一条线路，共用入口的一个端口。" />}>
+      <QueryView query={groups} rows={3} isEmpty={(d) => d.length === 0} empty={<Empty bare icon={<EmptyArt module="nodes" />} title="还没有链式组" description="选一个入口节点建组，再加落地节点：订阅里每个落地一条线路，共用入口的一个端口。" />}>
         {(list) => (
           <div className={css.stack}>
             {list.map((g) => (
-              <section key={g.id} className={x.card} aria-label={`链式组 ${g.name}`}>
+              <section key={g.id} className={x.chainGroup} aria-label={`链式组 ${g.name}`}>
                 <div className={x.ch}>
                   <b>{g.name}</b>
                   <span className={css.faint}>{g.members.length} 个落地</span>
@@ -76,21 +72,23 @@ export function ChainTab() {
                   {!g.enabled && <Tag tone="warn">已停用</Tag>}
                   <span className={css.spacer} />
                   <Switch aria-label={`启用链式组 ${g.name}`} checked={g.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(g)} />
+                  <Button size="sm" variant="text" onClick={() => setEditing(g)}>
+                    编辑
+                  </Button>
+                  <Menu
+                    label={`${g.name} 的操作`}
+                    triggerLabel={`${g.name} 的操作`}
+                    triggerClassName={x.menuBtn}
+                    trigger={<span aria-hidden="true">⋯</span>}
+                    align="end"
+                    entries={[{ key: 'delete', label: '删除', danger: true, disabled: remove.isPending, onSelect: () => setRemoving(g) }]}
+                  />
                 </div>
                 <div className={x.cs}>入口：{nodeById.get(g.entry_node_id)?.name ?? '（入口节点已删除）'}</div>
-                {g.route_enabled && <div className={x.cs}>路由：{routeSummary(g.members, (id) => routeGroupName.get(id)) || '没有启用的落地'} · 各落地命中规则的流量走所选路由组的出站</div>}
+                {g.route_enabled && <div className={x.cs}>路由：{routeSummary(g.members, (id) => routeGroupName.get(id)) || '没有启用的落地'}</div>}
                 {g.route_note && <div className={x.note}>{g.route_note}</div>}
                 {g.route_exits.length > 0 && <RouteExits exits={g.route_exits} />}
                 <Members group={g} nodeById={nodeById} allNodes={nodes.data?.nodes ?? []} entryIds={new Set(list.map((o) => o.entry_node_id))} />
-                <div className={x.cf}>
-                  <span className={css.spacer} />
-                  <Button size="sm" variant="secondary" onClick={() => setEditing(g)}>
-                    编辑
-                  </Button>
-                  <Button size="sm" variant="secondary" disabled={remove.isPending} onClick={() => setRemoving(g)}>
-                    删除
-                  </Button>
-                </div>
               </section>
             ))}
           </div>

@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, Empty, IconClose, Input, QueryView, Select, useToast } from '../../../ui'
+import { Button, Empty, IconClose, Input, Menu, QueryView, Select, Table, useToast } from '../../../ui'
 import { MATCH_KINDS, MATCH_PLACEHOLDERS, MAX_AUDIT_NAME, insertRule, newRule, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, sourceLabel, type MatchKind, type OutboundRow, type RuleRow } from './logic'
 import { EffectivePreview, NodeGroupMembership } from './NodeRouteGroups'
 import css from './nodes.module.css'
@@ -171,53 +171,94 @@ export function RuleRows({
     ;[next[i], next[j]] = [next[j]!, next[i]!]
     onChange(next)
   }
+  const last = rows.length - 1
   return (
     <div className={css.rules}>
-      {rows.length === 0 && <Empty bare title="没有规则" description={emptyHint} />}
-      {rows.length > 0 && (
-        <div className={`${css.ruleRow} ${css.ruleHead}`} aria-hidden="true">
-          <span className={css.rNo}>#</span>
-          <span className={css.rKind}>匹配类型</span>
-          <span className={css.rValue}>内容</span>
-          <span className={css.rOut}>出站</span>
-          <span className={css.rAudit} title="填了节点就按订阅统计命中这条规则的次数，不记访问内容；在「安全 › 日志 › 规则审计」里看">
-            审计名
-          </span>
-          <span className={css.rNote}>备注</span>
-          <span className={`${css.ruleTools} ${css.rTools}`}>顺序</span>
-        </div>
+      {rows.length === 0 ? (
+        <Empty bare title="没有规则" description={emptyHint} />
+      ) : (
+        // 12-06：与全站表格同一套（ui/Table），行内控件用 ui 的 sm 尺寸；删除收进行尾「⋯」
+        <Table<{ r: RuleRow; i: number }>
+          label="规则"
+          overflowVisible
+          rowKey={({ i }) => i}
+          rows={rows.map((r, i) => ({ r, i }))}
+          columns={[
+            { key: 'no', header: '#', width: '36px', render: ({ i }) => <span className={`${css.num} ${css.faint}`}>{i + 1}</span> },
+            {
+              key: 'kind',
+              header: '匹配类型',
+              width: '112px',
+              render: ({ r, i }) =>
+                r.legacy ? (
+                  <span className={css.faint} title="旧匹配类型，只读显示，保存时原样保留">{r.legacy.label}</span>
+                ) : (
+                  <Select aria-label="匹配类型" size="sm" value={r.kind} disabled={disabled} onChange={(e) => update(i, { kind: e.target.value as MatchKind, value: e.target.value === 'fallback' ? '' : r.value })} options={MATCH_KINDS.map(([value, label]) => ({ value, label }))} />
+                ),
+            },
+            {
+              key: 'value',
+              header: '内容',
+              render: ({ r, i }) => (
+                <div className={css.ruleCell}>
+                  {r.legacy ? (
+                    <span className={`${css.mono} ${css.breakAll}`}>{r.legacy.value}</span>
+                  ) : (
+                    <Input aria-label="匹配值" size="sm" mono value={r.value} disabled={disabled || r.kind === 'fallback'} placeholder={r.kind === 'fallback' ? '全部流量' : (MATCH_PLACEHOLDERS[r.kind] ?? '多个用逗号分隔')} onChange={(e) => update(i, { value: e.target.value })} />
+                  )}
+                  {errors[i] && <span className={css.error}>{errors[i]}</span>}
+                </div>
+              ),
+            },
+            {
+              key: 'out',
+              header: '出站',
+              width: '150px',
+              render: ({ r, i }) => <Select aria-label="出站" size="sm" placeholder="选择出站" value={r.outbound} disabled={disabled} onChange={(e) => update(i, { outbound: e.target.value })} options={outbounds.map(([value, label]) => ({ value, label }))} />,
+            },
+            {
+              key: 'audit',
+              header: <span title="填了节点就按订阅统计命中这条规则的次数，在「安全 › 日志 › 规则审计」里看">审计名</span>,
+              width: '96px',
+              hideOnMobile: true,
+              render: ({ r, i }) => <Input aria-label={`第 ${i + 1} 条审计名`} size="sm" value={r.audit} disabled={disabled} placeholder="不审计" maxLength={MAX_AUDIT_NAME} onChange={(e) => update(i, { audit: e.target.value })} />,
+            },
+            {
+              key: 'note',
+              header: '备注',
+              width: '96px',
+              hideOnMobile: true,
+              hideBelow: 'tight',
+              render: ({ r }) => <span className={`${css.faint} ${css.ellipsis}`} title={r.note || undefined}>{r.note || '—'}</span>,
+            },
+            {
+              key: 'tools',
+              header: '顺序',
+              width: '96px',
+              align: 'right',
+              render: ({ i }) => (
+                <span className={css.ruleTools}>
+                  <Button size="xs" variant="text" aria-label={`第 ${i + 1} 条上移`} disabled={disabled || i === 0} onClick={() => move(i, -1)}>
+                    ↑
+                  </Button>
+                  <Button size="xs" variant="text" aria-label={`第 ${i + 1} 条下移`} disabled={disabled || i === last} onClick={() => move(i, 1)}>
+                    ↓
+                  </Button>
+                  <Menu
+                    label={`第 ${i + 1} 条规则的操作`}
+                    triggerLabel={`第 ${i + 1} 条规则的操作`}
+                    triggerClassName={css.ruleMenu}
+                    trigger={<span aria-hidden="true">⋯</span>}
+                    align="end"
+                    placement={rows.length > 4 && i >= rows.length - 2 ? 'top' : 'bottom'}
+                    entries={[{ key: 'delete', label: '删除', danger: true, disabled, onSelect: () => onChange(rows.filter((_, j) => j !== i)) }]}
+                  />
+                </span>
+              ),
+            },
+          ]}
+        />
       )}
-      {rows.map((r, i) => (
-        <div key={i} className={css.ruleRow}>
-          <span className={`${css.mono} ${css.faint} ${css.rNo}`}>{i + 1}</span>
-          {r.legacy ? (
-            <span className={css.rLegacy} title="旧匹配类型，只读显示，保存时原样保留">
-              <span>{r.legacy.label}</span>
-              <span className={`${css.mono} ${css.breakAll}`}>{r.legacy.value}</span>
-            </span>
-          ) : (
-            <>
-              <Select aria-label="匹配类型" size="sm" fieldClassName={css.rKind} value={r.kind} disabled={disabled} onChange={(e) => update(i, { kind: e.target.value as MatchKind, value: e.target.value === 'fallback' ? '' : r.value })} options={MATCH_KINDS.map(([value, label]) => ({ value, label }))} />
-              <Input aria-label="匹配值" size="sm" mono fieldClassName={css.rValue} value={r.value} disabled={disabled || r.kind === 'fallback'} placeholder={r.kind === 'fallback' ? '全部流量' : (MATCH_PLACEHOLDERS[r.kind] ?? '多个用逗号分隔')} onChange={(e) => update(i, { value: e.target.value })} />
-            </>
-          )}
-          <Select aria-label="出站" size="sm" fieldClassName={css.rOut} placeholder="选择出站" value={r.outbound} disabled={disabled} onChange={(e) => update(i, { outbound: e.target.value })} options={outbounds.map(([value, label]) => ({ value, label }))} />
-          <Input aria-label={`第 ${i + 1} 条审计名`} size="sm" fieldClassName={css.rAudit} value={r.audit} disabled={disabled} placeholder="不审计" maxLength={MAX_AUDIT_NAME} onChange={(e) => update(i, { audit: e.target.value })} />
-          <span className={`${css.rNote} ${css.faint} ${css.ellipsis}`} title={r.note || undefined}>{r.note || '—'}</span>
-          <span className={`${css.ruleTools} ${css.rTools}`}>
-            <Button size="xs" variant="text" aria-label={`第 ${i + 1} 条上移`} disabled={disabled || i === 0} onClick={() => move(i, -1)}>
-              ↑
-            </Button>
-            <Button size="xs" variant="text" aria-label={`第 ${i + 1} 条下移`} disabled={disabled || i === rows.length - 1} onClick={() => move(i, 1)}>
-              ↓
-            </Button>
-            <Button size="xs" variant="text" aria-label={`删除第 ${i + 1} 条`} disabled={disabled} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
-              <IconClose />
-            </Button>
-          </span>
-          {errors[i] && <span className={`${css.error} ${css.rErr}`}>{errors[i]}</span>}
-        </div>
-      ))}
       {inlineAdd && !disabled && (
         <div>
           <AddRuleButton rows={rows} disabled={disabled} onChange={onChange} />

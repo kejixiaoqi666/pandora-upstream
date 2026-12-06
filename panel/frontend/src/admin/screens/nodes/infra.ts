@@ -97,6 +97,40 @@ export function serverTransportCoverage(s: Server): { label: string; hint: strin
   return { label: '仅 gRPC', hint: '需要补备用通道配置；当前在线不代表故障时能切换' }
 }
 
+/**
+ * 服务器列表一行的唯一标签（12-06：行里警告最多一个短标签，≤ 8 字；完整解释在悬停与详情）。
+ * 按要紧程度取第一个：状态（离线、未接入、已退役）→ 最近一次升级没成功或进行中 → 不能在线升级 → 节点端从未上报
+ * → 只有 gRPC 一条控制通道 → 备用通道接管中 → 通道配置未上报 → 可升级。悬停文字是这台全部提示的原句（按同一顺序）。
+ * 都没有返回 null（在线、正常的行不挂标签）
+ */
+export function serverRowFlag(s: Server, now: Date = new Date()): { label: string; tone: Tone; hint: string } | null {
+  const state = serverStateView(s, now)
+  const coverage = serverTransportCoverage(s)
+  const upgradeLine = lastUpgradeLine(s, now)
+  const blockNote = upgradeBlockNote(s)
+  const offer = upgradeOffer(s)
+  const hint = [
+    serverNextStep(s, now),
+    ...serverNotes(s, now),
+    upgradeLine ? upgradeLine.text : null,
+    blockNote,
+    coverage && coverage.label !== '备用通道已配置' ? `${coverage.label}：${coverage.hint}` : null,
+    offer,
+  ]
+    .filter((x): x is string => !!x)
+    .join('\n')
+  const flag = (label: string, tone: Tone) => ({ label, tone, hint })
+  if (state.label !== '在线') return flag(state.label, state.tone)
+  if (upgradeLine && upgradeLine.tone !== 'ok') return flag(upgradeLine.tone === 'info' ? '升级中' : '升级没成功', upgradeLine.tone)
+  if (blockNote) return flag('不能在线升级', 'warn')
+  if (s.never_seen_node_count > 0) return flag('节点端未上报', 'warn')
+  if (coverage?.label === '仅 gRPC') return flag('需补备用通道', 'warn')
+  if (coverage?.label === '备用通道接管中') return flag('备用通道接管', 'info')
+  if (coverage?.label === '通道配置未上报') return flag('通道未上报', 'neutral')
+  if (offer && !upgradeLine) return flag('可升级', 'info')
+  return null
+}
+
 export const SERVER_FILTERS: ReadonlyArray<{ value: ServerFilter; label: string }> = [
   { value: 'all', label: '全部' },
   { value: 'online', label: '在线' },
@@ -123,6 +157,16 @@ export function serverMatchesFilter(s: Pick<Server, 'status' | 'enrolled' | 'hea
     case 'retired':
       return s.status === 'retired'
   }
+}
+
+/** 筛选页签上的计数（12-06 从顶部统计格挪进来）：「全部」不含已退役，与「全部」列表同口径 */
+export function serverFilterCounts(list: readonly Server[], now: Date = new Date()): Record<ServerFilter, number> {
+  const out: Record<ServerFilter, number> = { all: 0, online: 0, offline: 0, unenrolled: 0, retired: 0 }
+  for (const s of list) {
+    if (s.status !== 'retired') out.all++
+    for (const f of ['online', 'offline', 'unenrolled', 'retired'] as const) if (serverMatchesFilter(s, f, now)) out[f]++
+  }
+  return out
 }
 
 /** 搜索词（不分大小写、空白分词都要命中）搜名称、地区、IP、主机名、备注；「全部」不带搜索词时藏掉已退役的（与节点列表同口径，要看去「已退役」） */
@@ -321,26 +365,6 @@ export function serverMeters(s: Pick<Server, 'cpu_bp' | 'mem_used_mb' | 'mem_tot
   ].map(([label, percent]) => ({ label: label as string, percent: percent as number | null, level: percent === null ? 'normal' : meterLevel(percent as number) }))
 }
 
-/** 列表顶上的统计卡（照 Xboard）：总数不含已退役；离线 = 服务中但心跳断了；高负载 = CPU 红档（> 85%，与占用条同口径）；节点数 = 各台在役节点之和 */
-export interface ServerStats {
-  total: number
-  online: number
-  offline: number
-  highLoad: number
-  servingNodes: number
-}
-
-export function serverStats(list: readonly Pick<Server, 'status' | 'heartbeat_online' | 'cpu_bp' | 'serving_node_count'>[]): ServerStats {
-  const live = list.filter((s) => s.status !== 'retired')
-  return {
-    total: live.length,
-    online: live.filter((s) => s.status === 'ready' && s.heartbeat_online).length,
-    offline: live.filter((s) => s.status === 'ready' && !s.heartbeat_online).length,
-    highLoad: live.filter((s) => s.cpu_bp !== null && meterLevel(Math.min(100, Math.round(s.cpu_bp / 100))) === 'hot').length,
-    servingNodes: live.reduce((sum, s) => sum + s.serving_node_count, 0),
-  }
-}
-
 /** 卡片节点标签：GET v1/nodes 按 server_id 分组（契约：不逐台调 /servers/{id}/nodes），已退役的不列 */
 export function nodesByServer(nodes: readonly NodeRow[]): Map<string, string[]> {
   const out = new Map<string, string[]>()
@@ -478,7 +502,7 @@ export function poolFlags(p: Pick<Pool, 'plan_names' | 'active_nodes' | 'status'
   const out: Array<{ label: string; tone: Tone; hint: string }> = []
   if (p.status !== 'active') out.push({ ...POOL_STATUS[p.status], hint: '不能再绑进新套餐，已有绑定照常下发' })
   if (p.plan_names.length > 0 && p.active_nodes === 0) out.push({ label: '没有节点', tone: 'warn', hint: '绑定的套餐用户拿不到线路：在节点详情「设置 › 访问」里把节点归入这个组' })
-  if (p.plan_names.length === 0) out.push({ label: '没绑套餐', tone: 'neutral', hint: '套餐用户暂时用不到：在套餐详情「权限组」里选上它；独立售卖的节点不受影响' })
+  // 没绑套餐不挂标签：「绑定套餐」列的「—」已经说了（12-06）
   return out
 }
 

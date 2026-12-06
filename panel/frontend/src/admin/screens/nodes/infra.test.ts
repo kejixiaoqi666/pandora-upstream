@@ -48,7 +48,8 @@ import {
   filterServers,
   parseServerFilter,
   serverMatchesFilter,
-  serverStats,
+  serverFilterCounts,
+  serverRowFlag,
   serverCoverageCounts,
   serverCoverageMatches,
   serverTransportCoverage,
@@ -412,11 +413,11 @@ describe('pools', () => {
     expect(poolGroupsLabel({ allowed_user_groups: [{ id: 'g1', name: '内测' }, { id: 'g2', name: 'VIP' }] })).toBe('仅限 内测、VIP')
   })
 
-  it('名称旁只标例外：绑了套餐没在役节点、没绑套餐、非启用', () => {
+  it('名称旁只标例外：绑了套餐没在役节点、非启用（没绑套餐由「—」说）', () => {
     const labels = (o: Partial<Pool>) => poolFlags({ ...pool, ...o }).map((f) => f.label)
     expect(labels({ plan_names: ['月付100G'], active_nodes: 2 })).toEqual([])
     expect(labels({ plan_names: ['月付100G'], active_nodes: 0 })).toEqual(['没有节点'])
-    expect(labels({ plan_names: [], active_nodes: 3 })).toEqual(['没绑套餐'])
+    expect(labels({ plan_names: [], active_nodes: 3 })).toEqual([])
     expect(labels({ status: 'draining', plan_names: ['a'], active_nodes: 1 })).toEqual(['排空中'])
   })
 
@@ -625,19 +626,31 @@ describe('安装命令的内核层防御开关', () => {
   })
 })
 
-describe('服务器统计卡', () => {
-  it('总数不含已退役；离线只算服务中心跳断的；高负载是 CPU 红档；节点数是在役之和', () => {
-    const stats = serverStats([
-      server({ status: 'ready', heartbeat_online: true, cpu_bp: 9000, serving_node_count: 3 }),
-      server({ status: 'ready', heartbeat_online: false, cpu_bp: 8500, serving_node_count: 2 }),
-      server({ status: 'draft', heartbeat_online: false, cpu_bp: null, serving_node_count: 0 }),
-      server({ status: 'draining', heartbeat_online: true, cpu_bp: 1000, serving_node_count: 1 }),
-      server({ status: 'retired', heartbeat_online: false, cpu_bp: 9900, serving_node_count: 7 }),
-    ])
-    expect(stats).toEqual({ total: 4, online: 1, offline: 1, highLoad: 1, servingNodes: 6 })
+describe('服务器筛选计数与行标签', () => {
+  const now = new Date('2026-12-06T12:00:00Z')
+  it('计数与筛选同口径；全部不含已退役', () => {
+    const counts = serverFilterCounts(
+      [
+        server({ status: 'ready', heartbeat_online: true }),
+        server({ status: 'ready', heartbeat_online: false }),
+        server({ status: 'draft', enrolled: false, heartbeat_online: false }),
+        server({ status: 'retired', heartbeat_online: false }),
+      ],
+      now,
+    )
+    expect(counts).toEqual({ all: 3, online: 1, offline: 1, unenrolled: 1, retired: 1 })
   })
-  it('没有服务器时全是 0', () => {
-    expect(serverStats([])).toEqual({ total: 0, online: 0, offline: 0, highLoad: 0, servingNodes: 0 })
+  it('一行只挂一个短标签，原句都在悬停里', () => {
+    const offline = serverRowFlag(server({ status: 'ready', heartbeat_online: false, last_heartbeat_at: '2026-12-06T11:40:00Z' }), now)!
+    expect(offline.label).toBe('离线')
+    expect(offline.hint).toContain('可能已断开')
+    const grpcOnly = serverRowFlag(server({ status: 'ready', heartbeat_online: true, never_seen_node_count: 0, transport: 'grpc', configured_transports: ['grpc'] }), now)!
+    expect(grpcOnly.label).toBe('需补备用通道')
+    expect(grpcOnly.hint).toContain('当前在线不代表故障时能切换')
+    const blocked = serverRowFlag(server({ status: 'ready', heartbeat_online: true, never_seen_node_count: 0, transport: 'grpc', configured_transports: ['grpc'], upgrade: { available: false, target_version: null, reason: 'signature_missing' } }), now)!
+    expect(blocked.label).toBe('不能在线升级')
+    expect(blocked.hint).toContain('仅 gRPC')
+    for (const f of [offline, grpcOnly, blocked]) expect(f.label.length).toBeLessThanOrEqual(8)
   })
 })
 

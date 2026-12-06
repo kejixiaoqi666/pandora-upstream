@@ -31,6 +31,7 @@ import {
   serverMeters,
   serverNodeLines,
   serverSubtitle,
+  serverTransportCoverage,
   upgradeBlockNote,
   upgradeOffer,
   validateServerForm,
@@ -72,7 +73,7 @@ export function Meters({ meters, compact = false }: { meters: readonly Meter[]; 
               style={{ width: `${m.percent ?? 0}%` }}
             />
           </span>
-          <span className={css.mono}>{m.percent === null ? '—' : `${m.percent}%`}</span>
+          <span>{m.percent === null ? '—' : `${m.percent}%`}</span>
         </div>
       ))}
     </div>
@@ -278,6 +279,8 @@ function ServerDetailBody({
   const offer = upgradeOffer(s)
   const blockNote = upgradeBlockNote(s)
   const lastUp = lastUpgradeDetail(s)
+  // 列表行只挂短标签（12-06），通道覆盖的原句在这里
+  const coverage = serverTransportCoverage(s)
 
   return (
     <>
@@ -350,6 +353,12 @@ function ServerDetailBody({
               {offer ? <div className={css.faint}>{offer}</div> : null}
               {blockNote ? <div className={css.faint}>{blockNote}</div> : null}
             </SideFact>
+            {coverage ? (
+              <SideFact label="控制通道">
+                <div>{coverage.label}</div>
+                <div className={css.faint}>{coverage.hint}</div>
+              </SideFact>
+            ) : null}
             <SideFact label="最近一次升级">
               {lastUp === null ? (
                 '还没有在线升级过'
@@ -367,7 +376,7 @@ function ServerDetailBody({
             {s.os_name ? <SideFact label="系统">{s.os_name}</SideFact> : null}
             {s.architecture ? <SideFact label="架构">{s.architecture}</SideFact> : null}
             <SideFact label="在役 / 容量">
-              <span className={css.mono}>{`${s.serving_node_count} / ${s.capacity_nodes}`}</span>
+              <span className={x.snodeCount}>{`${s.serving_node_count} / ${s.capacity_nodes}`}</span>
             </SideFact>
             <SideFact label="备注">{s.notes || '—'}</SideFact>
           </SideFacts>

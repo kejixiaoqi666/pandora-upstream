@@ -1,12 +1,3 @@
-.bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-}
-
 /* ---- 安装弹窗 ---- */
 .installSteps {
   display: flex;
@@ -103,23 +94,18 @@
   margin-top: var(--space-16);
 }
 
-/* ---- 服务器与权限组卡片（样稿 .cards / .card） ---- */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: var(--space-16);
-}
-
-.card {
+/* 链式组（12-06）：面板里不画卡片框，一组一段，组与组之间一条 1px 线 */
+.chainGroup {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  gap: var(--space-8);
   min-width: 0;
-  padding: var(--space-16);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  padding: var(--space-16) var(--row-pad-inline);
+  border-bottom: 1px solid var(--border);
 }
+
+/* ---- 卡片头与副行（链式组沿用） ---- */
+
 
 .cardRetired {
   opacity: 0.7;
@@ -221,22 +207,6 @@
   gap: var(--space-8);
 }
 
-/* 服务器列表里的节点 chip 一行放下（2026-11-09 第 1 批）：放不下的 chip 收窄带省略号，「+N」不收 */
-.snodes .chips {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-4);
-  max-width: 100%;
-}
-
-.snodes .chips > * {
-  max-width: 100%;
-  height: auto;
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 /* 提示行（样稿 .note）：警告色小字 */
 .note {
   color: var(--warn);
@@ -253,17 +223,6 @@
 }
 
 /* 卡片底栏（样稿 .cf）：上边线，压到卡片底部 */
-.cf {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-  margin-top: auto;
-  padding-top: var(--space-12);
-  border-top: 1px solid var(--border);
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-}
 
 /* 「绑定套餐」一行（样稿 .kv2） */
 .kv2 {
@@ -312,55 +271,55 @@
   color: var(--link-hover);
 }
 
-@media (max-width: 639px) {
-  .cards {
-    grid-template-columns: 1fr;
-  }
-}
 
-/* ---- 服务器列表（一行一台，照 Xboard 的服务器管理：名称 / 负载 / 节点数 / 最后心跳 / 操作） ---- */
+/* ---- 服务器列表（一行一台：名称 / 负载 / 节点 / 心跳 / 操作；12-06 压到两行以内，提示收成一个短标签） ---- */
 .sfilters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
+  /* 服务器页没有页签栏：与页标题拉开一段（同节点页页签到筛选的距离） */
+  margin-top: var(--space-16);
 }
 
-/* 升级与通道覆盖筛选并进同一行，宽屏靠右，放不下自动换行 */
-.sfCoverage {
-  min-width: 0;
-  max-width: 100%;
-  margin-left: auto;
+/* 筛选页签上的计数：正文字体、等宽数字 */
+.sfCount {
+  margin-left: var(--space-4);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
-/* 不设 overflow：行末「⋯」菜单是绝对定位的弹层，容器一裁就被切掉 */
+/* 面板里不画外框；不设 overflow：行末「⋯」菜单是绝对定位的弹层，容器一裁就被切掉 */
 .stbl {
   min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
 }
 
 .srow {
   display: grid;
-  /* 勾选 | 服务器 | 负载 | 节点 | 心跳 | 操作。操作列按最宽的一行定：「安装令牌」或「新建节点」+ 详情 + ⋯ 约 158px；
-     原来给 220px，多出的 60px 是空白，却把服务器列挤到最小值，地区、版本与告警提示被省略号截断 */
-  grid-template-columns: 28px minmax(220px, 1.7fr) minmax(210px, 1.2fr) minmax(170px, 1fr) 76px 160px;
+  /* 服务器 | 负载 | 节点 | 心跳 | 操作；有能升级的服务器时最前面多一列勾选（.withPick） */
+  grid-template-columns: minmax(200px, 1.3fr) minmax(200px, 1.2fr) minmax(160px, 1fr) 76px 120px;
   gap: var(--space-12);
   align-items: center;
-  /* 没有提示行的短行也不低于这个高度，行高不再参差；有告警的行按内容撑高 */
-  min-height: 88px;
-  padding: var(--space-12) var(--space-16);
+  min-height: var(--row-h-2);
+  padding: var(--space-8) var(--row-pad-inline);
   border-bottom: 1px solid var(--border);
+}
+
+.withPick .srow {
+  grid-template-columns: 28px minmax(200px, 1.3fr) minmax(200px, 1.2fr) minmax(160px, 1fr) 76px 120px;
 }
 
 .shead {
   min-height: 0;
   padding-top: 0;
   padding-bottom: 0;
-  height: 36px;
+  height: 38px;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
+}
+
+.sline {
+  cursor: pointer;
 }
 
 .sline:hover {
@@ -374,29 +333,20 @@
 
 .spick {
   display: inline-flex;
-  opacity: 0;
 }
 
-/* 勾选框平时藏着，悬停、键盘聚焦或已勾选时出现，左缘不再参差 */
-.sline:hover .spick,
-.sline:focus-within .spick,
-.spicked .spick {
-  opacity: 1;
-}
-
-/* 触屏没有悬停：勾选框一直显示，否则手机上没法勾选 */
-@media (hover: none) {
-  .spick {
-    opacity: 1;
-  }
-}
-
-/* 名称格：第一行 状态点 + 名称 + 标签，下面是「地区 · IP · agent」与提示行 */
+/* 名称格：第一行 状态点 + 名称 + 至多一个短标签，第二行 旗 + IP */
 .sname {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.snameRow {
+  display: flex;
   align-items: center;
-  gap: var(--space-4) var(--space-8);
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -420,23 +370,18 @@
   overflow-wrap: anywhere;
 }
 
-/* 名称下的副行（地区 · IP · agent 版本）与提示行：放不下就折行显示全文（12-06）。
-   原来一行省略、悬停看全文：字号升到 13 后 1280 宽下 11 处被截，告警里「怎么修」那半句看不到，触屏也悬停不了。
-   代价是带长提示的行变高；提示本来就只在有问题的行出现，正常的行高度不变。 */
 .ssub {
-  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
   min-width: 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  overflow-wrap: anywhere;
 }
 
-.snote {
-  flex-basis: 100%;
-  min-width: 0;
-  color: var(--warn);
-  font-size: var(--fs-body-sm);
-  overflow-wrap: anywhere;
+.sflag {
+  display: inline-flex;
+  flex: none;
 }
 
 .sload {
@@ -444,17 +389,26 @@
   font-size: var(--fs-body-sm);
 }
 
+/* 节点：「在役 / 容量」加节点名，一行放下，放不下省略、悬停看全部 */
 .snodes {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-4);
+  align-items: baseline;
+  gap: var(--space-8);
   min-width: 0;
   font-size: var(--fs-body-sm);
 }
 
-.nodeChip {
-  max-width: 100%;
+.snodeCount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.snodeNames {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sbeat {
@@ -463,41 +417,11 @@
   white-space: nowrap;
 }
 
-.sbeatBad {
-  color: var(--danger);
-}
-
 .sact {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-8);
-}
-
-/* 行末「详情」文字动作（同节点列表，手机隐藏） */
-.rowLink {
-  flex: none;
-  height: 28px;
-  padding: 0 var(--space-8);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-body-sm);
-  line-height: 1;
-  cursor: pointer;
-}
-
-.rowLink:hover {
-  background: var(--surface-3);
-  color: var(--text);
-}
-
-@media (max-width: 639px) {
-  .rowLink {
-    display: none;
-  }
 }
 
 /* 行末「⋯」菜单的触发按钮（同节点列表） */
@@ -519,25 +443,28 @@
   color: var(--text);
 }
 
-.sfoot {
-  padding: var(--space-12) var(--space-16);
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-}
-
 /* 窄屏：表头撤掉，一台一块——名称与操作一行，下面是负载与节点，心跳不单列 */
 @media (max-width: 959px) {
   .shead {
     display: none;
   }
 
-  .srow {
+  .srow,
+  .withPick .srow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'name act'
+      'load load'
+      'nodes nodes';
+    row-gap: var(--space-8);
+  }
+
+  .withPick .srow {
     grid-template-columns: 28px minmax(0, 1fr) auto;
     grid-template-areas:
       'pick name act'
       '. load load'
       '. nodes nodes';
-    row-gap: var(--space-8);
   }
 
   .spick {
@@ -600,4 +527,23 @@
 .fieldError {
   color: var(--danger);
   font-size: var(--fs-body-sm);
+}
+
+/* 权限组「节点」列：个数右对齐、等宽数字，点一下展开 */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.countBtn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.countBtn:hover {
+  color: var(--link-hover);
 }

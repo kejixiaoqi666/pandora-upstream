@@ -1,6 +1,6 @@
 import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState, type ReactNode } from 'react'
-import { Button, useToast } from '../../../ui'
+import { Button, Menu, Table, useToast } from '../../../ui'
 import { outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, rulesUsing, type OutboundRow, type RuleRow } from './logic'
 import { AddRuleButton, RuleRows } from './NodeRouting'
 import { OutboundFields } from './OutboundFields'
@@ -15,13 +15,21 @@ export interface RoutingPayload {
   routes: ReturnType<typeof rowsToRoutes>['routes']
 }
 
+/** 出站表的一行：内置的 direct / block 没有 index，不能删 */
+interface OutboundItem {
+  key: string
+  tag: string
+  type: string
+  address: string
+  index: number | null
+}
+
 const emptyDraft = (): OutboundRow => ({ tag: '', type: 'socks', settings: '{}' })
 
 export function ScopeRoutingEditor({
   outbounds: initialOutbounds,
   routes: initialRoutes,
   references = [],
-  ruleHint,
   emptyHint,
   busy,
   formError,
@@ -33,7 +41,6 @@ export function ScopeRoutingEditor({
   routes: readonly Route[]
   /** 其他范围可以引用的出站（[tag, 显示名]），如路由组规则可以指向全局出站 */
   references?: ReadonlyArray<readonly [string, string]>
-  ruleHint: ReactNode
   emptyHint: string
   busy: boolean
   formError: string | null
@@ -107,64 +114,75 @@ export function ScopeRoutingEditor({
       <section className={css.section} aria-label="出站">
         <div className={css.sectionHead}>
           <h3 className={css.sectionTitle}>出站</h3>
+          <span className={css.spacer} />
           <Button size="sm" icon={PlusSignIcon} disabled={busy} onClick={() => (setDraft(emptyDraft()), setDraftError(null), setAdding(true))}>
             添加出站
           </Button>
         </div>
-        <div className={css.rows}>
-          <div className={css.row}>
-            <span className={css.tag} title="direct">direct</span>
-            <span className={css.type}>直连</span>
-            <span className={css.address}>—</span>
-            <span className={css.builtinText}>内置</span>
-          </div>
-          <div className={css.row}>
-            <span className={css.tag} title="block">block</span>
-            <span className={css.type}>拦截</span>
-            <span className={css.address}>—</span>
-            <span className={css.builtinText}>内置</span>
-          </div>
-          {outbounds.map((o, i) => {
-            const referred = rulesUsing(rules, o.tag.trim()) > 0
-            return (
-              <div key={i}>
-                <div className={css.row}>
+        <Table<OutboundItem>
+          label="出站"
+          overflowVisible
+          rowKey={(o) => o.key}
+          rows={[
+            { key: 'direct', tag: 'direct', type: '直连', address: '—', index: null },
+            { key: 'block', tag: 'block', type: '拦截', address: '—', index: null },
+            ...outbounds.map((o, i): OutboundItem => ({ key: `o${i}`, tag: o.tag, type: outboundKindLabel(o.type, o.settings), address: addressOf(o), index: i })),
+          ]}
+          columns={[
+            {
+              key: 'tag',
+              header: '标签',
+              width: '180px',
+              render: (o) => (
+                <>
                   <span className={css.tag} title={o.tag}>{o.tag}</span>
-                  <span className={css.type}>{outboundKindLabel(o.type, o.settings)}</span>
-                  <span className={css.address}>{addressOf(o)}</span>
-                  <Button
-                    size="xs"
-                    variant="text"
-                    disabled={busy}
-                    className={referred ? css.referred : undefined}
-                    aria-label={`删除出站 ${o.tag}`}
-                    onClick={() => removeOutbound(i)}
-                  >
-                    删除
-                  </Button>
-                </div>
-                {outErrors[i] && <div className={n.errorBox}>{outErrors[i]}</div>}
-              </div>
-            )
-          })}
-          {adding && (
-            <div className={css.addForm}>
-              <OutboundFields row={draft} disabled={busy} error={draftError ?? undefined} onChange={(patch) => (setDraft({ ...draft, ...patch }), setDraftError(null))} />
-              <div className={css.addActions}>
-                <Button size="sm" onClick={addOutbound}>添加</Button>
-                <Button size="sm" variant="text" onClick={() => (setAdding(false), setDraftError(null))}>取消</Button>
-              </div>
+                  {o.index !== null && outErrors[o.index] && <div className={n.error}>{outErrors[o.index]}</div>}
+                </>
+              ),
+            },
+            { key: 'type', header: '类型', width: '120px', render: (o) => o.type },
+            { key: 'address', header: '地址', render: (o) => <span className={css.address}>{o.address}</span> },
+            {
+              key: 'op',
+              header: '',
+              width: '64px',
+              align: 'right',
+              render: (o) => {
+                if (o.index === null) return <span className={css.builtinText}>内置</span>
+                const i = o.index
+                const used = rulesUsing(rules, o.tag.trim())
+                return (
+                  <Menu
+                    label={`出站 ${o.tag} 的操作`}
+                    triggerLabel={`出站 ${o.tag} 的操作`}
+                    triggerClassName={css.menuTrigger}
+                    trigger={<span aria-hidden="true">⋯</span>}
+                    align="end"
+                    entries={[{ key: 'delete', label: '删除', danger: used === 0, disabled: busy || used > 0, hint: used > 0 ? `还有 ${used} 条规则指向它` : undefined, onSelect: () => removeOutbound(i) }]}
+                  />
+                )
+              },
+            },
+          ]}
+        />
+        {adding && (
+          <div className={css.addForm}>
+            <OutboundFields row={draft} disabled={busy} error={draftError ?? undefined} onChange={(patch) => (setDraft({ ...draft, ...patch }), setDraftError(null))} />
+            <div className={css.addActions}>
+              <Button size="sm" onClick={addOutbound}>添加</Button>
+              <Button size="sm" variant="text" onClick={() => (setAdding(false), setDraftError(null))}>取消</Button>
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </section>
 
       <section className={css.section} aria-label="规则">
         <div className={css.sectionHead}>
           <h3 className={css.sectionTitle}>规则</h3>
+          <span className={css.sectionHint}>自上而下，命中即停</span>
+          <span className={css.spacer} />
           <AddRuleButton rows={rules} disabled={busy} onChange={setRules} />
         </div>
-        <p className={css.sectionHint}>{ruleHint}</p>
         <RuleRows rows={rules} errors={ruleErrors} outbounds={tags} disabled={busy} onChange={setRules} emptyHint={emptyHint} inlineAdd={false} />
       </section>
 

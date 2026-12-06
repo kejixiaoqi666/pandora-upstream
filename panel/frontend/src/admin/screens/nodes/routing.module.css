@@ -3,68 +3,44 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  /* 段与段之间只靠间距分开（12-06：不再画粗分隔线） */
+  gap: var(--space-24);
   min-width: 0;
 }
 
-/* 段：上边一条粗线分隔，直角 */
 .section {
-  padding: var(--space-12) 0 0;
-  border-top: 1px solid var(--text);
+  min-width: 0;
 }
 
 .sectionHead {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-8);
   padding-bottom: var(--space-8);
-  border-bottom: 1px solid var(--border);
 }
 
 .sectionTitle {
   margin: 0;
-  font-size: var(--fs-body);
+  font-size: var(--fs-h3);
   font-weight: var(--fw-semibold);
 }
 
 .sectionHint {
-  margin: var(--space-4) 0 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
 
-/* 出站行：标签 | 类型 | 地址 | 操作 */
-.rows {
-  display: flex;
-  flex-direction: column;
-}
-
-.row {
-  display: grid;
-  grid-template-columns: 160px 110px minmax(0, 1fr) auto;
-  gap: var(--space-8);
-  align-items: center;
-  padding: var(--space-8) 0;
-  border-bottom: 1px solid var(--border);
-}
-
+/* 出站标签：正文字体；地址是 host:port，机器标识，用等宽 */
 .tag {
+  display: block;
   overflow: hidden;
   min-width: 0;
-  font-family: var(--font-mono);
-  font-weight: var(--fw-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.type {
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-body-sm);
 }
 
 .address {
+  display: block;
   overflow: hidden;
   min-width: 0;
   color: var(--text-2);
@@ -72,16 +48,29 @@
   font-size: var(--fs-body-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* 仍被规则引用的出站：删除按钮降一点不透明度做视觉提示（按钮仍可点，点了 toast 拦下） */
-.referred {
-  opacity: 0.55;
 }
 
 .builtinText {
   color: var(--text-2);
   font-size: var(--fs-body-sm);
+}
+
+/* 行末「⋯」（同节点列表） */
+.menuTrigger {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-h2);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.menuTrigger:hover {
+  background: var(--surface-3);
+  color: var(--text);
 }
 
 /* 就地添加出站的表单 */
@@ -116,19 +105,4 @@
 
 .spacer {
   flex: 1;
-}
-
-/* 窄屏：出站行折成两列换行，不横向溢出 */
-@media (max-width: 639px) {
-  .row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .type {
-    grid-column: 1;
-  }
-
-  .address {
-    grid-column: 1 / -1;
-  }
 }

@@ -120,7 +120,6 @@ function GroupEditor({ group, data, actions }: { group: RouteGroup; data: GroupR
         outbounds={data.outbounds}
         routes={data.routes}
         references={referenceOutbounds([{ label: '全局', tags: (global.data?.outbounds ?? []).map((o) => o.tag) }])}
-        ruleHint="组内规则排在全局规则之前，只作用于这个组里的节点"
         emptyHint="这个组还没有规则。"
         busy={publish.isPending}
         formError={formError}

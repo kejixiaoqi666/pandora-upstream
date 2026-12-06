@@ -80,7 +80,7 @@ describe('mock api · admin nodes xb', () => {
     expect(stale.status).toBe(409)
     const del = await call('DELETE', `/v1/node-relays/${relay.id}`, { row_version: relay.row_version })
     expect(del.status).toBe(200)
-    const draft = (await list()).find((n) => n.name === '新加坡 03（草稿）')!
+    const draft = (await list()).find((n) => n.name === '新加坡 03')!
     let count = (await (await call('GET', `/v1/nodes/${draft.id}/relays`)).json() as { relays: unknown[] }).relays.length
     while (count < 20) {
       const r = await call(

@@ -232,7 +232,7 @@ servers.push(
     identity: null,
     tokens: [{ expires_at: new Date(mockNow() + 15 * 60 * 1000).toISOString(), used: false, voided: false }],
   }),
-  // R108：刚装好、还在草稿的新服务器，上面有一个接入完成待上线的节点（nodes.ts 的「大阪 01（待上线）」）
+  // R108：刚装好、还在草稿的新服务器，上面有一个接入完成待上线的节点（nodes.ts 的「大阪 01」）
   server('jp-osa-edge-1', ['JP', '大阪'], '203.0.113.30', {
     status: 'draft',
     agent_version: 'core r53',

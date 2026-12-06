@@ -95,15 +95,17 @@ export function PoolsTab() {
               {
                 key: 'nodes',
                 header: '节点',
-                width: '200px',
+                width: '96px',
+                align: 'right',
                 hideOnMobile: true,
+                // 个数右对齐、等宽数字（12-06）；点数字展开是哪几个
                 render: (p) =>
                   p.members.length === 0 ? (
-                    <span className={css.faint}>0 个</span>
+                    <span className={`${css.faint} ${x.num}`}>0</span>
                   ) : (
                     <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                      <button type="button" className={pl.rowLink} aria-expanded={open.has(p.id)} onClick={() => toggle(p.id)}>
-                        {open.has(p.id) ? `收起 ${p.nodes} 个` : `${p.nodes} 个`}
+                      <button type="button" className={x.countBtn} aria-expanded={open.has(p.id)} aria-label={open.has(p.id) ? `收起 ${p.nodes} 个节点` : `展开 ${p.nodes} 个节点`} onClick={() => toggle(p.id)}>
+                        {p.nodes}
                       </button>
                     </span>
                   ),
@@ -112,8 +114,9 @@ export function PoolsTab() {
                 key: 'plans',
                 header: '绑定套餐',
                 hideOnMobile: true,
+                // 没绑套餐只在这里写「—」，名称旁不再挂「没绑套餐」标签（12-06：同一件事说一次）；悬停给下一步
                 render: (p) => (
-                  <span className={pl.ellipsisBlock} title={planNamesLabel(p)}>
+                  <span className={pl.ellipsisBlock} title={p.plan_names.length ? planNamesLabel(p) : '套餐用户暂时用不到：在套餐详情「权限组」里选上它'}>
                     {planNamesLabel(p)}
                   </span>
                 ),

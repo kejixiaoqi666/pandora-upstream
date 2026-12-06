@@ -108,14 +108,11 @@ export function serverSearchTerm(query: string, rows: readonly Pick<NodeRow, 'co
 }
 
 /**
- * 列表行首画多少地区：名称以国旗 emoji 开头的什么都不画（emoji 就在同一位置）；名称里写了国旗或中文地区名的只画旗，
- * 各行的旗仍对齐、地区不说第二遍；其余照显示规范画完整的「旗 + JP 日本」
+ * 列表行首画不画旗：名称以国旗 emoji 开头的不画（emoji 就在同一位置），其余只画旗（12-06：国旗只画旗，
+ * 不带「JP 日本」，地区与城市在旗的悬停里）
  */
-export function regionLead(name: string, code: string | null): 'none' | 'flag' | 'full' {
-  if (/^[\u{1F1E6}-\u{1F1FF}]{2}/u.test(name)) return 'none'
-  if (/[\u{1F1E6}-\u{1F1FF}]{2}/u.test(name)) return 'flag'
-  const r = regionLabel(code)
-  return r !== null && name.includes(r.name) ? 'flag' : 'full'
+export function regionLead(name: string): 'none' | 'flag' {
+  return /^[\u{1F1E6}-\u{1F1FF}]{2}/u.test(name) ? 'none' : 'flag'
 }
 
 /**

@@ -1,18 +1,17 @@
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { type MouseEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { formatCount } from '../../../core/format'
-import { Button, Checkbox, ConfirmModal, Empty, Menu, Modal, QueryView, Region, SearchField, Segmented, StatStrip, Tag, useToast, type StatItem } from '../../../ui'
-import { BulkAction, BulkBar, EmptyArt, PageActions, StatusDot, useNow } from '../../kit'
+import { formatRegion } from '../../../core/format'
+import { Button, Checkbox, ConfirmModal, Empty, Flag, Menu, Modal, QueryView, SearchField, Segmented, Tag, useToast } from '../../../ui'
+import { BulkAction, BulkBar, cx, EmptyArt, PageActions, StatusDot, useNow } from '../../kit'
 import {
   meterEmptyText,
   createServerBody,
   deleteServerNotice,
   emptyServerForm,
   filterServers,
-  lastUpgradeLine,
   nodesByServer,
   parseServerFilter,
   pruneUpgradePicks,
@@ -22,23 +21,17 @@ import {
   UPGRADE_BATCH_MAX,
   upgradePickFull,
   quickToggle,
-  serverStateView,
   serverMeters,
-  serverNotes,
-  serverNextStep,
   serverCoverageCounts,
   serverCoverageMatches,
-  serverTransportCoverage,
-  serverStats,
-  serverSubtitle,
-  upgradeBlockNote,
+  serverFilterCounts,
+  serverPublicIp,
+  serverRowFlag,
   upgradeConfirmBody,
-  upgradeOffer,
   upgradeSelectable,
   upgradeTarget,
   validateServerForm,
   type ServerFilter,
-  type ServerStats,
 } from './infra'
 import { InstallModal } from './InstallModal'
 import x from './infra.module.css'
@@ -49,15 +42,8 @@ import { serverSchema, type Server } from './schemas'
 import { Meters, serverStatusTone, ServerFields } from './ServerDetailPage'
 import { useDeleteServer, useIssueServerToken, useSetServerStatus, useUpgradeServers, type InstallSecret } from './serverActions'
 
-function serverStatItems(st: ServerStats): StatItem[] {
-  return [
-    { label: '服务器总数', value: formatCount(st.total) },
-    { label: '在线', value: formatCount(st.online) },
-    { label: '离线 / 失联', value: formatCount(st.offline) },
-    { label: '高负载', value: formatCount(st.highLoad) },
-    { label: '在役节点', value: formatCount(st.servingNodes) },
-  ]
-}
+/** 状态与覆盖合成一组筛选（12-06）：覆盖项的值带前缀，地址里照旧分 f 与 coverage 两个键 */
+type FilterValue = ServerFilter | `c:${Exclude<ServerCoverageFilter, 'all'>}`
 
 /** 搜索框停手多久再写回地址 */
 const SEARCH_DEBOUNCE_MS = 300
@@ -100,8 +86,9 @@ export function ServersTab() {
     setQuery(urlQuery)
   }
   const rows = useMemo(() => filterServers(list, filter, query).filter((s) => serverCoverageMatches(s, coverage)), [list, filter, query, coverage])
-  const retiredCount = useMemo(() => list.filter((s) => s.status === 'retired').length, [list])
-  const online = useMemo(() => list.filter((s) => s.status === 'ready' && s.heartbeat_online).length, [list])
+  const counts = useMemo(() => serverFilterCounts(list, now), [list, now])
+  // 勾选列只在有能升级的服务器时出现，免得名称左边常年空一块
+  const pickable = target !== null
 
   const setParams = useCallback(
     (patch: { f?: ServerFilter; q?: string; coverage?: ServerCoverageFilter }) => {
@@ -133,7 +120,6 @@ export function ServersTab() {
           添加服务器
         </Button>
       </PageActions>
-      <StatStrip label="服务器统计" count={5} items={servers.data ? serverStatItems(serverStats(list)) : undefined} />
       {target && live.size > 0 ? (
         <BulkBar count={live.size} onClear={() => setPicked(new Set())}>
           <BulkAction busy={upgrade.isPending} onClick={() => setConfirmUpgrade(true)}>
@@ -144,24 +130,20 @@ export function ServersTab() {
       ) : (
         <div className={x.sfilters}>
           <SearchField aria-label="搜索服务器" placeholder="名称、地区、IP 或备注" value={query} width={280} onChange={(e) => setQuery(e.target.value)} />
-          <Segmented<ServerFilter>
-            label="按状态筛选"
+          <Segmented<FilterValue>
+            label="按状态与升级筛选"
             size="sm"
-            value={filter}
-            onChange={(v) => setParams({ f: v })}
-            options={SERVER_FILTERS.map((f) => ({ ...f }))}
+            value={coverage !== 'all' ? `c:${coverage}` : filter}
+            onChange={(v) => (v.startsWith('c:') ? setParams({ f: 'all', coverage: v.slice(2) as ServerCoverageFilter }) : setParams({ f: v as ServerFilter, coverage: 'all' }))}
+            options={[
+              ...SERVER_FILTERS.map((f) => ({ value: f.value as FilterValue, label: <FilterLabel label={f.label} count={servers.data ? counts[f.value] : 0} /> })),
+              // 升级与通道覆盖只列有的项（选中的照留），计数同上
+              ...SERVER_COVERAGE_FILTERS.filter((f): f is { value: Exclude<ServerCoverageFilter, 'all'>; label: string } => f.value !== 'all' && (coverageCounts[f.value] > 0 || coverage === f.value)).map((f) => ({
+                value: `c:${f.value}` as FilterValue,
+                label: <FilterLabel label={f.label} count={coverageCounts[f.value]} />,
+              })),
+            ]}
           />
-          {servers.data && (
-            <div className={x.sfCoverage}>
-              <Segmented<ServerCoverageFilter>
-                label="按升级与通道覆盖筛选"
-                size="sm"
-                value={coverage}
-                onChange={(v) => setParams({ coverage: v })}
-                options={SERVER_COVERAGE_FILTERS.map((f) => ({ ...f, label: f.value === 'all' ? `全部 ${list.length - retiredCount}` : `${f.label} ${coverageCounts[f.value as Exclude<ServerCoverageFilter, 'all'>]}` }))}
-              />
-            </div>
-          )}
         </div>
       )}
 
@@ -169,12 +151,12 @@ export function ServersTab() {
         query={servers}
         rows={4}
         isEmpty={(d) => d.length === 0}
-        empty={<Empty icon={<EmptyArt module="servers" />} title="还没有服务器" description="添加一台服务器，拿到安装命令后在机器上执行即可接入。" />}
+        empty={<Empty bare icon={<EmptyArt module="servers" />} title="还没有服务器" description="添加一台服务器，拿到安装命令后在机器上执行即可接入。" />}
       >
         {() => (
-          <div className={x.stbl}>
+          <div className={cx(x.stbl, pickable && x.withPick)}>
             <div className={`${x.srow} ${x.shead}`} aria-hidden="true">
-              <span />
+              {pickable && <span />}
               <span>服务器</span>
               <span>负载</span>
               <span>节点</span>
@@ -192,6 +174,7 @@ export function ServersTab() {
                     server={s}
                     nodes={tags.get(s.id) ?? []}
                     now={now}
+                    pickable={pickable}
                     picked={live.has(s.id)}
                     pickFull={upgradePickFull(live, s.id)}
                     onPick={canPick ? (on) => setPick(s.id, on) : undefined}
@@ -204,10 +187,6 @@ export function ServersTab() {
                 )
               })
             )}
-            <div className={x.sfoot}>
-              {rows.length === list.length ? `共 ${list.length} 台服务器` : `显示 ${rows.length} / 共 ${list.length} 台服务器`}
-              {retiredCount > 0 ? `（含已退役 ${retiredCount} 台，顶部统计不含）` : ''} · {online} 台在线
-            </div>
           </div>
         )}
       </QueryView>
@@ -248,11 +227,25 @@ export function ServersTab() {
   )
 }
 
-/** 一行一台服务器：勾选 / 名称与说明 / 占用 / 节点 / 心跳 / 操作（一个最该做的按钮 + 「⋯」菜单） */
+/** 筛选页签的文字 + 计数（正文字体、等宽数字；0 不写） */
+function FilterLabel({ label, count }: { label: string; count: number }) {
+  return (
+    <>
+      {label}
+      {count > 0 && <span className={x.sfCount}>{count}</span>}
+    </>
+  )
+}
+
+/**
+ * 一行一台服务器（12-06 减法）：勾选 / 名称（状态点 + 名称 + 最多一个短标签，下一行旗 + IP）/ 占用 / 节点（一行）/ 心跳 / 操作。
+ * agent 版本、控制通道与各条提示的原句不再画在行里：短标签悬停看全文，详情页右栏与横幅里都有；整行点开详情
+ */
 function ServerRow({
   server: s,
   nodes,
   now,
+  pickable,
   picked,
   pickFull,
   onPick,
@@ -265,6 +258,8 @@ function ServerRow({
   server: Server
   nodes: readonly string[]
   now: Date
+  /** 列表有没有勾选列（有能升级的服务器才有） */
+  pickable: boolean
   picked: boolean
   /** 已勾满一次的上限，这行没勾的不能再勾 */
   pickFull: boolean
@@ -276,81 +271,69 @@ function ServerRow({
   onRemove: () => void
 }) {
   const toggle = quickToggle(s.status)
-  const status = serverStateView(s, now)
   const meters = serverMeters(s)
   const allMetersNull = meters.every((m) => m.percent === null)
-  const nextStep = serverNextStep(s, now)
-  const blockNote = upgradeBlockNote(s)
-  const noteLines = [...serverNotes(s, now), ...(blockNote ? [blockNote] : [])]
-  const offer = upgradeOffer(s)
-  const upgradeLine = lastUpgradeLine(s, now)
+  const flag = serverRowFlag(s, now)
   const needsToken = s.status === 'draft' && !s.enrolled
-  const coverage = serverTransportCoverage(s)
   const canCreateNode = s.status === 'draft' && s.enrolled
-  const beatBad = s.status === 'ready' && !s.heartbeat_online
+  const ip = serverPublicIp(s)
+  const regionTip = [formatRegion(s.region_code), s.city?.trim()].filter(Boolean).join(' · ')
   const goNewNode = () => navigate('/nodes/nodes', { query: { new: s.id } })
+  // 整行点开详情；点到勾选框、按钮、菜单不跳
+  const openRow = (e: MouseEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement).closest('button, a, input, label, [role="menu"]')) return
+    onOpen()
+  }
   return (
-    <section className={`${x.srow} ${x.sline} ${picked ? x.spicked : ''} ${s.status === 'retired' ? x.cardRetired : ''}`} aria-label={`服务器 ${s.name}`}>
-      <span className={x.spick}>
-        {onPick ? (
-          <Checkbox
-            small
-            aria-label={`选择 ${s.name} 升级`}
-            checked={picked}
-            disabled={pickFull}
-            title={pickFull ? `一次最多升级 ${UPGRADE_BATCH_MAX} 台，先升完这批` : undefined}
-            onChange={(e) => onPick(e.target.checked)}
-          />
-        ) : null}
-      </span>
+    <section className={`${x.srow} ${x.sline} ${picked ? x.spicked : ''} ${s.status === 'retired' ? x.cardRetired : ''}`} aria-label={`服务器 ${s.name}`} onClick={openRow}>
+      {pickable && (
+        <span className={x.spick}>
+          {onPick ? (
+            <Checkbox
+              small
+              aria-label={`选择 ${s.name} 升级`}
+              checked={picked}
+              disabled={pickFull}
+              title={pickFull ? `一次最多升级 ${UPGRADE_BATCH_MAX} 台，先升完这批` : undefined}
+              onChange={(e) => onPick(e.target.checked)}
+            />
+          ) : null}
+        </span>
+      )}
 
       <div className={x.sname}>
-        <button type="button" className={x.snameBtn} aria-label={`${s.name} 详情`} onClick={onOpen}>
-          <StatusDot tone={serverStatusTone(s)}>
-            <span className={`${css.mono} ${x.snameText}`}>{s.name}</span>
-          </StatusDot>
-        </button>
-        {status.label !== '在线' && <Tag tone={status.tone}>{status.label}</Tag>}
-        {offer && !upgradeLine ? <Tag tone="info" title={offer}>可升级</Tag> : null}
-        {coverage && coverage.label !== '备用通道已配置' ? <Tag tone={coverage.label === '仅 gRPC' ? 'warn' : coverage.label === '备用通道接管中' ? 'info' : 'neutral'} title={coverage.hint}>{coverage.label}</Tag> : null}
-        <div className={x.ssub} title={serverSubtitle(s)}>
-          <Region code={s.region_code} city={s.city} /> · {serverSubtitle(s)}
+        <div className={x.snameRow}>
+          <button type="button" className={x.snameBtn} aria-label={`${s.name} 详情`} onClick={onOpen}>
+            <StatusDot tone={serverStatusTone(s)}>
+              <span className={`${css.mono} ${x.snameText}`}>{s.name}</span>
+            </StatusDot>
+          </button>
+          {flag && (
+            <Tag tone={flag.tone} title={flag.hint || undefined}>
+              {flag.label}
+            </Tag>
+          )}
         </div>
-        {nextStep ? <div className={x.snote} title={nextStep}>{nextStep}</div> : null}
-        {coverage && coverage.label !== '备用通道已配置' ? <div className={x.snote} title={coverage.hint}>{coverage.hint}</div> : null}
-        {noteLines.map((n) => (
-          <div key={n} className={x.snote} title={n}>
-            {n}
-          </div>
-        ))}
-        {upgradeLine ? (
-          <div className={x.snote} title={`${upgradeLine.label} ${upgradeLine.text}`}>
-            <Tag tone={upgradeLine.tone}>{upgradeLine.label}</Tag> {upgradeLine.text}
-          </div>
-        ) : null}
+        <div className={x.ssub}>
+          {s.region_code && (
+            <span className={x.sflag} title={regionTip} role="img" aria-label={regionTip}>
+              <Flag code={s.region_code} />
+            </span>
+          )}
+          <span className={css.mono}>{ip || '—'}</span>
+        </div>
       </div>
 
-      <div className={x.sload}>{allMetersNull ? <span className={css.faint}>{meterEmptyText(s)}</span> : <Meters meters={meters} compact />}</div>
+      <div className={x.sload}>{allMetersNull ? <span className={css.faint} title={meterEmptyText(s)}>—</span> : <Meters meters={meters} compact />}</div>
 
-      <div className={x.snodes}>
-        <span className={css.mono} title="在役：已上线在服务的节点数；容量：这台最多能挂几个节点（草稿、已停用的也占）">
-          在役 {s.serving_node_count} / 容量 {s.capacity_nodes}
+      <div className={x.snodes} title={nodes.length > 0 ? nodes.join('\n') : undefined}>
+        <span className={x.snodeCount} title="在役 / 容量：已上线在服务的节点数 / 这台最多能挂几个节点（草稿、已停用的也占）">
+          {s.serving_node_count} / {s.capacity_nodes}
         </span>
-        {nodes.length > 0 ? (
-          <div className={x.chips} title={nodes.join('、')}>
-            {nodes.slice(0, 2).map((n) => (
-              <Tag key={n} className={x.nodeChip}>
-                {n}
-              </Tag>
-            ))}
-            {nodes.length > 2 && <Tag>+{nodes.length - 2}</Tag>}
-          </div>
-        ) : (
-          <span className={css.faint}>没有在役节点</span>
-        )}
+        <span className={x.snodeNames}>{nodes.length > 0 ? nodes.join('、') : '—'}</span>
       </div>
 
-      <div className={`${x.sbeat} ${beatBad ? x.sbeatBad : ''}`} title={s.last_heartbeat_at ?? undefined}>
+      <div className={x.sbeat} title={s.last_heartbeat_at ?? undefined}>
         {s.enrolled || s.last_heartbeat_at ? heartbeatLabel(s.last_heartbeat_at, now) : '—'}
       </div>
 
@@ -365,10 +348,6 @@ function ServerRow({
             新建节点
           </Button>
         )}
-        {/* 「详情」直接露在行末（2026-11-10 第 3 批），菜单里不再重复它 */}
-        <button type="button" className={x.rowLink} onClick={onOpen}>
-          详情
-        </button>
         <Menu
           label={`${s.name} 的操作`}
           triggerLabel={`${s.name} 的操作`}
@@ -376,6 +355,7 @@ function ServerRow({
           trigger={<span aria-hidden="true">⋯</span>}
           align="end"
           entries={[
+            { key: 'detail', label: '打开详情', onSelect: onOpen },
             ...(s.status !== 'retired' && !needsToken ? [{ key: 'token', label: '安装令牌', disabled: busy, onSelect: onToken }] : []),
             ...(canCreateNode ? [] : s.status === 'ready' ? [{ key: 'node', label: '新建节点', onSelect: goNewNode }] : []),
             ...(toggle ? [{ key: 'toggle', label: toggle.label, disabled: busy, onSelect: () => onToggle(toggle) }] : []),

@@ -28,7 +28,7 @@
   gap: 1px; /* 几何：发丝线 / 视觉隐藏 */
   overflow: hidden;
   border: 0;
-  border-top: 1px solid var(--text);
+  border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: var(--border);
 }
@@ -256,18 +256,15 @@
   font-weight: var(--fw-regular);
 }
 
-/* 四格指标套框（样稿 .nmet）；覆盖 .kpis 的上/下边线 */
+/* 四格指标（12-06：面板里不再套框，只留格间发丝线与上下 1px 线） */
 .kpisBoxed {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: 0;
 }
 
-/* 曲线块套框（样稿 .bw），与指标块间距 12px */
+/* 曲线块（12-06：不套框），与指标块拉开一段 */
 .chartBoxed {
-  margin-top: var(--space-12);
-  padding: var(--space-12) var(--space-12) var(--space-8);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  margin-top: var(--space-24);
+  padding: 0 var(--row-pad-inline) var(--space-8);
 }
 
 /* 所在服务器（身份与操作，布局照 DangerRow） */
