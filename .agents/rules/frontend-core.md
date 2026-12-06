@@ -33,6 +33,8 @@ globs:
   - 跨标签页广播（BroadcastChannel）与登录标志只是提示：同源脚本能伪造广播、占锁，所以收到 signed-in 也要自己 refresh 拿令牌，不能据此认定已登录
   - 口令校验接口（`passwordCheck`）也先刷新再重放：重放仍 401 才是口令错，交给表单，不登出
   - 会 Set-Cookie 或凭 cookie 的接口带 `withCookies`（same-origin）：登录（后台、用户端）、快捷登录、邮件链接登录、refresh、logout；其余请求 `credentials: 'omit'`。omit 模式下浏览器连响应里的 Set-Cookie 也丢掉，登录不带 cookie 等于 15 分钟后必掉线（10-20 修，守卫 `customer/login-cookies.test.ts`）；logout 同时 `auth: false`，只凭 cookie 吊销，access 过期也能登出
+    - 开发构建例外：Amp 预览外面还有一层 Amp 登录，靠预览自己的 cookie 放行每个请求，omit 的请求会被 302 到 Amp 登录、页面掉回登录页（12-06）。所以 `shell/runtime.tsx` 给 `createApiClient` 传 `sameOriginCookies: import.meta.env.DEV`，开发构建每个请求都带同源 cookie；正式构建是 false，照旧 omit，不要改成恒为 true。守卫：`api.test.ts` 的 "sameOriginCookies sends same-origin credentials on normal calls too"
+    - orb 的 hosts 把本线程的预览域名指回本机，绕过了 Amp 登录，orb 里用浏览器或 curl 都测不出这类问题。验证预览能不能用时走公开链接：用 Amp CLI 的 `login-url` 子命令给预览地址拿一次性登录链接，浏览器用 `--host-resolver-rules` 把预览域名解析到公网地址（`dig +short @1.1.1.1 <域名>`），再登录、刷新一遍
   - 守卫：`api.test.ts` 的 "access token refresh on 401"
 - 幂等键约定（契约 1.5）只有 `core/intent.ts` 这一份，后台的 `admin/actions.ts` 与用户端的 `screens/common/intent.ts` 都是原样转出
   - 一次用户意图一把键，按意图的 JSON 指纹决定：双击、断网或 5xx 后重试都复用同一把键
