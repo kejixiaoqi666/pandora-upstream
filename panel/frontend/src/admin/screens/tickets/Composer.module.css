@@ -233,6 +233,8 @@
 /* 底栏（样稿 .cbar） */
 .bar {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end; /* 窄栏（如「大」档）放不下时按钮换到下一行、靠右，不被裁掉 */
   align-items: center;
   gap: var(--space-8);
   padding: 0 var(--space-8) var(--space-8) var(--space-12);

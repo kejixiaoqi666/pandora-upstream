@@ -17,7 +17,7 @@
   margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--border);
+  border: 1px solid var(--panel-edge);
   border-radius: var(--panel-radius);
   background: var(--panel-bg);
   box-shadow: var(--panel-shadow);
@@ -52,8 +52,9 @@
 }
 
 .bleedCol {
+  /* 全幅页（工单等）始终等于面板高度，不设最小高度：窗口矮或开「大」档时也只在对话、属性栏里各自滚，
+   * 页头、对话框、右侧属性栏固定不动（xiaobai 12-06：「这两个固定下来」） */
   height: calc(100vh / var(--ui-zoom, 1) - 2 * var(--panel-gap) - 2px);
-  min-height: 560px;
   display: flex;
   flex-direction: column;
 }

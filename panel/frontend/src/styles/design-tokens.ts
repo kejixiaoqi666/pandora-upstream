@@ -216,6 +216,7 @@ export const ROLE_TOKENS: readonly ScaleToken[] = [
   s('--panel-radius', 'var(--radius-xl)', '后台右侧内容面板的圆角'),
   s('--panel-gap', 'var(--space-8)', '内容面板与窗口边、侧栏的间距'),
   s('--panel-bg', 'var(--surface)', '内容面板底色'),
+  s('--panel-edge', 'var(--border-strong)', '内容面板外边：深色下面板与底色只差一档亮度，用 --border 看不出圆角'),
   s('--panel-shadow', '0 1px 3px color-mix(in srgb, var(--shade) 6%, transparent)', '内容面板的淡阴影'),
   s('--card-border', 'var(--border)', '卡片边框色（后台面板里透明）'),
   s('--card-shadow', '0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent)', '卡片阴影（后台面板里无）'),
