@@ -56,6 +56,10 @@ function useMedia(query: string): boolean {
 
 /** 后台的危险确认框一律长按（ui/Modal 的 HoldDangerConfirms，12-06 定）；用户端不包 */
 
+/** 右侧内容面板：页面在它里面滚动（12-06 圆角面板），换页复位与「从详情返回」都滚它 */
+const PANEL_ID = 'admin-panel'
+const panelEl = () => document.getElementById(PANEL_ID)
+
 /** 键盘焦点在可输入的地方（输入框、文本域、下拉、可编辑区）时，单键快捷键让路 */
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -105,7 +109,7 @@ function ShellFrame() {
   const [prevPath, setPrevPath] = useState(location.path)
   if (location.path !== prevPath) {
     // 此刻 DOM 还是旧页面，滚动位置就是离开前的；记下来给「从详情返回」用
-    savedScroll.set(prevPath, window.scrollY)
+    savedScroll.set(prevPath, panelEl()?.scrollTop ?? 0)
     setPrevPath(location.path)
     setDrawer(false)
   }
@@ -121,14 +125,15 @@ function ShellFrame() {
     fromPath.current = location.path
     const target = from.startsWith(`${location.path}/`) ? savedScroll.get(location.path) : undefined
     if (!target) {
-      window.scrollTo(0, 0)
+      panelEl()?.scrollTo(0, 0)
       return
     }
     let frames = 0
     let raf = 0
     const restore = () => {
-      window.scrollTo(0, target)
-      if (Math.abs(window.scrollY - target) > 2 && ++frames < 30) raf = requestAnimationFrame(restore)
+      const el = panelEl()
+      el?.scrollTo(0, target)
+      if (el && Math.abs(el.scrollTop - target) > 2 && ++frames < 30) raf = requestAnimationFrame(restore)
     }
     restore()
     return () => cancelAnimationFrame(raf)
@@ -223,7 +228,7 @@ function ShellFrame() {
           onBindTelegram={() => setTelegram(true)}
         />
         {navOpen && <div className={css.scrim} onClick={() => setDrawer(false)} aria-hidden="true" />}
-        <div className={css.main}>
+        <div id={PANEL_ID} className={css.main}>
           <Topbar title={def.title} navOpen={navOpen} onOpenNav={() => setDrawer(true)} actionsRef={setTopActions} />
           <RealtimeNotice status={realtime} />
           <main className={cx(css.page, bleed && css.bleed)}>

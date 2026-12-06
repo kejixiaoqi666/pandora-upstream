@@ -39,6 +39,7 @@
 /* 要处理 */
 .todo {
   display: grid;
+  gap: var(--space-24);
 }
 
 .todo1 {
@@ -72,29 +73,14 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 148px;
-  padding: var(--space-16) var(--space-16) var(--space-12);
-  border-right: 1px solid var(--border);
+  min-height: 120px;
+  /* 12-06：格与格只靠间距分开（.todo 的 gap），不画竖线、不画红色顶边；紧急的只把数字标红 */
   color: var(--text);
   text-decoration: none;
 }
 
-.tc:last-child {
-  border-right: 0;
-}
-
-.tc:hover {
-  background: var(--surface-2);
-}
-
-.tcHot::before {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 2px;
-  background: var(--danger);
-  content: '';
+.tc:hover .go {
+  color: var(--link-hover);
 }
 
 .k {
@@ -103,8 +89,7 @@
 }
 
 .n {
-  margin: var(--space-12) 0 var(--space-8);
-  font-family: var(--font-mono);
+  margin: var(--space-8) 0 var(--space-8);
   font-size: var(--fs-h1);
   font-weight: var(--fw-regular);
   line-height: 1;
@@ -149,16 +134,12 @@
 /* 今天 */
 .kpis {
   display: grid;
+  gap: var(--space-24);
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .kp {
-  padding: var(--space-16) var(--space-16);
-  border-right: 1px solid var(--border);
-}
-
-.kp:last-child {
-  border-right: 0;
+  min-width: 0;
 }
 
 .l {
@@ -221,13 +202,10 @@
 
   .tc {
     min-height: 0;
-    padding: var(--space-12);
   }
 
   .tc:nth-child(1) {
     grid-column: 1 / -1;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
   }
 
   .n {
@@ -237,10 +215,6 @@
 }
 
 @media (max-width: 639px) {
-  .kp {
-    padding: var(--space-12) var(--space-12);
-  }
-
   .v {
     font-size: var(--fs-h2);
   }

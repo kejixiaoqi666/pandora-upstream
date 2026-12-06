@@ -30,6 +30,23 @@
   --radius-control: var(--radius-md);
   --radius-card: var(--radius-lg);
   --dialog-radius: var(--radius-xl);
+
+  /* 后台右侧内容面板与「面板里不再画框」（12-06）：缺省值是原样（用户端不变），后台外框 .main 里改写 */
+  --panel-radius: var(--radius-xl);
+  --panel-gap: var(--space-8);
+  --panel-bg: var(--surface);
+  --panel-shadow: 0 1px 3px color-mix(in srgb, var(--shade) 6%, transparent);
+  --card-border: var(--border);
+  --card-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent);
+  --card-head-pad: var(--space-16);
+  --card-head-h: 48px;
+  --card-head-rule: 1px;
+  --card-title-size: var(--fs-body);
+  --table-box-border: var(--border);
+  --table-edge-pad: 14px;
+  --tab-pad-inline: 10px;
+  --tab-gap: var(--space-4);
+  --row-pad-inline: var(--space-16);
   --segment-radius: var(--radius-md);
   --segment-option-radius: var(--radius-sm);
 
@@ -82,6 +99,7 @@
   --pad-button-sm: 14px;
   --pad-input: 12px;
   --pad-card: var(--space-24);
+  --card-body-pad: var(--pad-card); /* 卡片内容区内边距（后台面板里只留上边） */
   /* 表格行高：单行 / 双行 */
   --row-h: 56px;
   --row-h-2: 72px;
@@ -151,6 +169,7 @@
   --pad-button-sm: 10px;
   --pad-input: 10px;
   --pad-card: var(--space-16);
+  --card-body-pad: var(--pad-card); /* 卡片内容区内边距（后台面板里只留上边） */
   --row-h: 40px;
   --row-h-2: 56px;
   --label-size: var(--fs-body-sm);
@@ -161,7 +180,7 @@
   --dialog-action-flex: 0 1 auto;
   --dialog-grow: 1;
   --segment-pad: 2px;
-  --segment-h: 24px;
+  --segment-h: 28px; /* 加上下各 2px 外框内距 = 32，与输入框、按钮同高，筛选栏里对齐 */
   --segment-option-pad: 10px;
   --segment-on-weight: var(--fw-semibold);
   --tab-on-weight: var(--fw-semibold);

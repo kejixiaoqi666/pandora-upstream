@@ -6,7 +6,8 @@
   display: flex;
   align-items: flex-start;
   gap: var(--space-12);
-  padding: var(--space-16);
+  /* 左右边距随外层：面板里的卡片不画框时为 0，行首文字与卡片标题对齐（--row-pad-inline） */
+  padding: var(--space-16) var(--row-pad-inline);
 }
 
 .icon {
@@ -44,7 +45,7 @@
 }
 
 .reveal {
-  padding: 0 var(--space-16) var(--space-16) 62px; /* 几何：与开关右侧的标题文字对齐 */
+  padding: 0 var(--row-pad-inline) var(--space-16) calc(var(--row-pad-inline) + 46px); /* 几何：与开关右侧的标题文字对齐 */
 }
 
 .cards {
@@ -119,7 +120,7 @@
 
 @media (max-width: 639px) {
   .reveal {
-    padding-left: var(--space-16);
+    padding-left: var(--row-pad-inline);
   }
 
   .cards {

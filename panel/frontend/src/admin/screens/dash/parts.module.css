@@ -16,7 +16,8 @@
 
 .sectionTitle {
   margin: 0;
-  font-size: var(--fs-h3);
+  /* 区块标题比卡片标签大两级（12-06 层级拉开）：页标题 24 / 区块 20 / 标签 13 */
+  font-size: var(--fs-h2);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.01em;
 }

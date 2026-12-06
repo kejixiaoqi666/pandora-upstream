@@ -5,7 +5,7 @@
 
 .boxed {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--table-box-border);
   border-radius: var(--radius-card);
   overflow: hidden;
 }
@@ -47,6 +47,17 @@
   white-space: nowrap;
   text-align: left;
   background: var(--surface);
+}
+
+/* 首末列贴边：后台面板里表格不画外框，首列文字与页标题对齐（--table-edge-pad） */
+.table th:first-child,
+.table td:first-child {
+  padding-left: var(--table-edge-pad);
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: var(--table-edge-pad);
 }
 
 /* 样稿 v5：行高 44，一屏约 20 行 */

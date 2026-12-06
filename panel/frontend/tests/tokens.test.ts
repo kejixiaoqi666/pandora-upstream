@@ -259,7 +259,7 @@ describe('stylesheets stay self-contained', () => {
   const ADMIN_SPACES = new Set(['0', 'auto', 'inherit', ...[2, 4, 8, 12, 16, 24, 32].map((n) => `var(--space-${n})`)])
   const ADMIN_LINE_HEIGHTS = new Set(['1', 'normal', 'inherit', 'var(--lh-body)', 'var(--lh-heading)'])
   const SPACING_PROP = /(?<![-\w])(padding(?:-[a-z-]+)?|margin(?:-[a-z-]+)?|gap|row-gap|column-gap|line-height)\s*:\s*([^;]+);/g
-  const ROLE_SPACE = /var\(--(pad-[\w-]+|row-h[\w-]*|gutter|segment-[\w-]+|tag-[\w-]+|page-[\w-]+|panel-[\w-]+)\)/g
+  const ROLE_SPACE = /var\(--(pad-[\w-]+|row-h[\w-]*|row-pad-[\w-]+|card-[\w-]+|table-[\w-]+|tab-[\w-]+|gutter|segment-[\w-]+|tag-[\w-]+|page-[\w-]+|panel-[\w-]+)\)/g
   const offScale = (prop: string, value: string): boolean => {
     const v = value.replace(/\s*!important$/, '').trim()
     if (prop === 'line-height') return !ADMIN_LINE_HEIGHTS.has(v)

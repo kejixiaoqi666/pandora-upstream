@@ -1,12 +1,13 @@
 .tabs {
+  /* 12-06：与 Segmented 同一种外观（同一组 --segment-* 令牌），全站切换类控件只有一种样式；只包住内容 */
   display: inline-flex;
   align-items: center;
   box-sizing: border-box;
-  height: var(--h-control);
-  padding: var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--bg);
+  width: fit-content;
+  padding: var(--segment-pad);
+  border-radius: var(--segment-radius);
+  background: var(--segment-bg);
+  box-shadow: var(--segment-ring);
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -17,14 +18,14 @@
 .tab {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 100%;
-  padding: 0 10px;
+  gap: var(--space-4);
+  height: var(--segment-h);
+  padding: 0 var(--segment-option-pad);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--segment-option-radius);
   background: transparent;
   color: var(--text-2);
-  font-size: var(--fs-body-sm);
+  font-size: var(--segment-font-size);
   white-space: nowrap;
   cursor: pointer;
   flex: none;
@@ -34,11 +35,11 @@
   color: var(--text);
 }
 
-/* 选中的筛选：品牌色淡底 + 深品牌色字（样稿 v5，与侧栏当前项同一语义） */
 .on {
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  font-weight: var(--fw-semibold);
+  background: var(--segment-on-bg);
+  box-shadow: var(--shadow-segment);
+  color: var(--text);
+  font-weight: var(--segment-on-weight);
 }
 
 .tab:focus-visible {

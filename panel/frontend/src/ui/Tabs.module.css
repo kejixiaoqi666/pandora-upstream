@@ -1,6 +1,6 @@
 .tabs {
   display: flex;
-  gap: var(--space-4);
+  gap: var(--tab-gap);
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
   scrollbar-width: none;
@@ -26,7 +26,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: var(--space-8) 10px var(--space-12);
+  padding: var(--space-8) var(--tab-pad-inline) var(--space-12);
   border: 0;
   background: transparent;
   color: var(--text-2);
@@ -49,8 +49,8 @@
 .on::after {
   content: '';
   position: absolute;
-  left: 10px;
-  right: 10px;
+  left: var(--tab-pad-inline);
+  right: var(--tab-pad-inline);
   bottom: -1px;
   height: 2px;
   border-radius: 2px 2px 0 0;

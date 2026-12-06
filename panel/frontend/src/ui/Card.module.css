@@ -2,15 +2,19 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--card-border);
   border-radius: var(--radius-card);
   /* 不裁切溢出：卡片里的菜单、提示要能伸出卡片 */
   background: var(--surface);
   /* 样稿 v5：一层细线阴影把卡片从冷灰页面底上托起 */
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent);
+  box-shadow: var(--card-shadow);
 }
 
+/* 淡底卡片靠底色成块，后台面板里也保留自己的内边距 */
 .tint {
+  --card-head-pad: var(--space-16);
+  --card-head-h: 48px;
+  --card-body-pad: var(--pad-card);
   border-color: var(--brand-soft);
   background: var(--brand-tint);
 }
@@ -19,9 +23,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 48px;
-  padding: 0 var(--space-16);
-  border-bottom: 1px solid var(--border);
+  min-height: var(--card-head-h);
+  padding: 0 var(--card-head-pad);
+  border-bottom: var(--card-head-rule) solid var(--border);
   flex: none;
 }
 
@@ -37,7 +41,7 @@
   margin: 0;
   flex: none;
   white-space: nowrap;
-  font-size: var(--fs-body);
+  font-size: var(--card-title-size);
   font-weight: var(--fw-semibold);
 }
 
@@ -68,7 +72,7 @@
   flex-direction: column;
   gap: var(--space-12);
   min-width: 0;
-  padding: var(--pad-card);
+  padding: var(--card-body-pad);
 }
 
 .flush .body {
@@ -81,7 +85,7 @@
   align-items: center;
   gap: 10px;
   min-height: 48px;
-  padding: var(--space-8) var(--space-16);
+  padding: var(--space-8) var(--card-head-pad);
   border-top: 1px solid var(--border);
   font-size: var(--fs-body-sm);
   color: var(--text-2);

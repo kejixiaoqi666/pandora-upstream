@@ -1,14 +1,38 @@
 .frame {
   display: grid;
   grid-template-columns: calc(232px * var(--side-zoom, 1)) minmax(0, 1fr);
-  min-height: calc(100vh / var(--ui-zoom, 1));
+  height: calc(100vh / var(--ui-zoom, 1));
+  overflow: hidden;
   background: var(--bg);
 }
 
+/* 右侧内容面板（12-06，参照 ampcode）：侧栏直接放在页面底色上，内容是一整块圆角面板，
+ * 四周与窗口、侧栏留 --panel-gap，一条淡边加极淡阴影，页面在面板里滚动。
+ * 面板本身就是一层容器，所以面板里的卡片、表格不再画框（下面的 --card-* / --table-* 角色令牌），
+ * 靠间距和区块标题分层；左缘统一：页标题、页签文字、筛选栏、卡片标题、表格首列文字对在同一条线上。 */
 .main {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--panel-bg);
+  box-shadow: var(--panel-shadow);
+  --card-border: transparent;
+  --card-shadow: none;
+  --card-head-pad: 0;
+  --card-head-h: 32px;
+  --card-head-rule: 0;
+  --card-body-pad: var(--space-12) 0 0;
+  --card-title-size: var(--fs-h3);
+  --table-box-border: transparent;
+  --table-edge-pad: 0;
+  --row-pad-inline: 0;
+  --tab-pad-inline: 0;
+  --tab-gap: var(--space-24);
 }
 
 .page {
@@ -28,7 +52,7 @@
 }
 
 .bleedCol {
-  height: calc(100vh / var(--ui-zoom, 1));
+  height: calc(100vh / var(--ui-zoom, 1) - 2 * var(--panel-gap) - 2px);
   min-height: 560px;
   display: flex;
   flex-direction: column;
@@ -54,7 +78,7 @@
 
 .title {
   margin: 0;
-  font-size: var(--fs-h2);
+  font-size: var(--fs-h1);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.02em;
 }
@@ -89,6 +113,14 @@
 @media (max-width: 959px) {
   .frame {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 窄屏：面板铺满，不留边、不圆角 */
+  .main {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 
   .scrim {
@@ -126,6 +158,14 @@
    时长用紧凑密度的 fast（140ms）、出现缓动；减少动态效果时 base.css 的全局规则把它降到 0.01ms。 */
 .screen {
   animation: screenIn var(--motion-dur-fast) var(--motion-ease-out);
+}
+
+/* 全幅页（工单）：淡入层要撑满列高，里面的对话与右栏才能各自滚动、页头与「处理」栏固定不动 */
+.bleedCol > .screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 @keyframes screenIn {
