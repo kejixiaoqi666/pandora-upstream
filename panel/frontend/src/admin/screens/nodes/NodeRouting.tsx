@@ -173,7 +173,7 @@ export function RuleRows({
   }
   const last = rows.length - 1
   return (
-    <div className={css.rules}>
+    <div className={`${css.rules} ${css.mobileScroll} ${css.ruleTable}`}>
       {rows.length === 0 ? (
         <Empty bare title="没有规则" description={emptyHint} />
       ) : (
@@ -220,7 +220,7 @@ export function RuleRows({
               key: 'audit',
               header: <span title="填了节点就按订阅统计命中这条规则的次数，在「安全 › 日志 › 规则审计」里看">审计名</span>,
               width: '96px',
-              hideOnMobile: true,
+              // 手机上也显示：是可编辑的值，藏起来就既看不到已填的、也改不了（12-06 定）
               render: ({ r, i }) => <Input aria-label={`第 ${i + 1} 条审计名`} size="sm" value={r.audit} disabled={disabled} placeholder="不审计" maxLength={MAX_AUDIT_NAME} onChange={(e) => update(i, { audit: e.target.value })} />,
             },
             {

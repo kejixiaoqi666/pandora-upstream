@@ -311,6 +311,18 @@
   gap: var(--space-8);
 }
 
+/* 路由页的规则表、出站表在手机上放不下（原来规则的「内容」框只剩 26px、出站表把整块面板撑得横向滚）：
+   在各自的区域里横向滑动，表格留够宽度；行尾「⋯」菜单按可视区自己翻转（ui/menuPlacement） */
+@media (max-width: 639px) {
+  .mobileScroll {
+    overflow-x: auto;
+  }
+
+  .ruleTable table {
+    min-width: 760px; /* 几何：两个下拉的固有宽度 + 内容框约 150 */
+  }
+}
+
 /* 规则表的「内容」格：输入框下面可能跟一行错误 */
 .ruleCell {
   display: flex;
