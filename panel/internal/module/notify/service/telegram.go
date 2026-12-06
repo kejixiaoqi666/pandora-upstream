@@ -226,12 +226,9 @@ func (s *Service) bindCodeHash(code string) []byte {
 }
 
 func (s *Service) handleBindMessage(ctx context.Context, text string, chatID int64, username string) string {
-	code, promptOnly := parseBindCodeInput(text)
-	if promptOnly {
-		return tgDefaultStart
-	}
+	code := parseBindCodeInput(text)
 	if code == "" {
-		return tgDefaultStart
+		return tgNotACode
 	}
 
 	// 码不对、重复绑定这类结果用哨兵错误让事务回滚，提示文字记在 reply 里，事务结束后再回给用户
@@ -324,25 +321,23 @@ type tgChatJoinRequest struct {
 	From *tgWebhookUser `json:"from"`
 }
 
-func parseBindCodeInput(text string) (code string, promptOnly bool) {
+// parseBindCodeInput 从「/start CODE」或直接发来的文字里取出绑定码（转大写）；不是绑定码的样子回空串。
+// 码只用 bindCodeAlphabet（没有 0、1、I、L、O）。
+func parseBindCodeInput(text string) string {
 	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "/start") {
-		rest := strings.TrimSpace(strings.TrimPrefix(text, "/start"))
-		if rest == "" {
-			return "", true
-		}
+	if rest, ok := strings.CutPrefix(text, "/start"); ok {
 		text = rest
 	}
 	text = strings.ToUpper(strings.TrimSpace(text))
 	if len(text) != 8 {
-		return "", false
+		return ""
 	}
 	for _, r := range text {
 		if !strings.ContainsRune(bindCodeAlphabet, r) {
-			return "", false
+			return ""
 		}
 	}
-	return text, false
+	return text
 }
 
 func newBindCode() (string, error) {

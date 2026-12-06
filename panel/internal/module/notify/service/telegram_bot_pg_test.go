@@ -34,14 +34,39 @@ func TestBotPrivateCommands(t *testing.T) {
 		t.Fatalf("unbound /traffic want %q, got %q", tgNotBound, txt)
 	}
 
-	// 2. 绑定账号
+	// 已绑定与否决定 /start 和普通文字的回复（12-06 线上：绑好后再发 /start 又要绑定码，发用户 ID 也只回同一句）
+	say := func(text string) string {
+		t.Helper()
+		tg.sent = nil
+		if err := e.svc.HandleTelegramUpdate(e.ctx, "whsec", tgbWebhookBody("", chatID, "private", text)); err != nil {
+			t.Fatal(err)
+		}
+		return tgbLastSentText(t, tg)
+	}
+	// 用户 ID 前 8 位（十六进制，含 0、1）与用户名都不是绑定码
+	for text, want := range map[string]string{"/start": tgDefaultStart, "01a1d7ff": tgNotACode, "@someone": tgNotACode} {
+		if got := say(text); got != want {
+			t.Fatalf("unbound %q want %q, got %q", text, want, got)
+		}
+	}
+
+	// 2. 绑定账号（码用小写发也认）
 	bc, err := e.svc.IssueBindCode(e.ctx, uid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bindBody := tgbWebhookBody("", chatID, "private", bc.Code)
-	if err := e.svc.HandleTelegramUpdate(e.ctx, "whsec", bindBody); err != nil {
-		t.Fatal(err)
+	if got := say(strings.ToLower(bc.Code)); got != tgBindOK {
+		t.Fatalf("bind want %q, got %q", tgBindOK, got)
+	}
+
+	// 2b. 绑好后：/start、随手发的文字都回「已经绑定」，不再要绑定码；像绑定码的仍走绑定（撞上已绑定）
+	for _, text := range []string{"/start", "01a1d7ff", "@someone"} {
+		if got := say(text); got != boundText(e.st.tgx) {
+			t.Fatalf("bound %q want %q, got %q", text, boundText(e.st.tgx), got)
+		}
+	}
+	if got := say("ABCD2345"); got != tgBindInvalid {
+		t.Fatalf("bound code-shaped text want %q, got %q", tgBindInvalid, got)
 	}
 
 	// 3. 绑定后发 /traffic，装配 fakeSummaries
@@ -441,8 +466,8 @@ func TestBotAdminReplyPrivateChat(t *testing.T) {
 	if len(fakeR.replies) != 1 {
 		t.Fatalf("对不上工单不该回复工单：%d", len(fakeR.replies))
 	}
-	if txt := tgbLastSentText(t, tg); txt != tgDefaultStart {
-		t.Fatalf("对不上工单应按私聊回 %q，实际 %q", tgDefaultStart, txt)
+	if txt := tgbLastSentText(t, tg); txt != boundText(e.st.tgx) {
+		t.Fatalf("对不上工单应按私聊回 %q，实际 %q", boundText(e.st.tgx), txt)
 	}
 
 	// 每一步之后私聊里应正好多一条回话，且是 want
@@ -469,7 +494,7 @@ func TestBotAdminReplyPrivateChat(t *testing.T) {
 	if len(fakeR.replies) != 1 {
 		t.Fatalf("命令不该进工单：%d", len(fakeR.replies))
 	}
-	expectOneReply("命令", tgDefaultStart)
+	expectOneReply("命令", boundText(e.st.tgx))
 
 	// 6. 回复工单失败 → 私聊里说明原因，不掉进绑定码
 	fakeR.err = errs.Newf(errs.Conflict, "工单已关闭")
@@ -543,7 +568,7 @@ func TestBotAdminReplyPrivateChatNotAdmin(t *testing.T) {
 	if err := e.svc.HandleTelegramUpdate(e.ctx, "whsec", privateReply(9203, 999, "随便说一句")); err != nil {
 		t.Fatal(err)
 	}
-	if txt := tgbLastSentText(t, tg); txt != tgDefaultStart {
-		t.Fatalf("expected %q, got %q", tgDefaultStart, txt)
+	if txt := tgbLastSentText(t, tg); txt != boundText(e.st.tgx) {
+		t.Fatalf("expected %q, got %q", boundText(e.st.tgx), txt)
 	}
 }

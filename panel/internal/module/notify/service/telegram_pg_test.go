@@ -346,7 +346,7 @@ func TestHandleTelegramUpdateBind(t *testing.T) {
 	// 乱码
 	tg.sent = nil
 	_ = e.svc.HandleTelegramUpdate(e.ctx, "whsec", tgbWebhookBody("", 3, "private", "!!!!!!!!"))
-	if txt := tgbLastSentText(t, tg); !strings.Contains(txt, "8 位绑定码") {
+	if txt := tgbLastSentText(t, tg); txt != tgNotACode {
 		t.Fatalf("reply %q", txt)
 	}
 

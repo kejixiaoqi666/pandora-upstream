@@ -18,8 +18,12 @@ import (
 // 回复文案。
 const (
 	// 会话规范：每条回复以一个表意图标开头，一件事一句话；多行时按「图标 标签：值」逐行列出，块之间空一行
-	tgDefaultStart  = "👋 你好！请发送面板上显示的 8 位绑定码。" // /start 没配欢迎文案时
-	tgNotBound      = "🔑 还没有绑定账号\n\n请在用户端「账号」页获取 8 位绑定码，发给我即可绑定。"
+	tgDefaultStart = "👋 你好！请发送面板上显示的 8 位绑定码。" // /start 没配欢迎文案时
+	tgNotBound     = "🔑 还没有绑定账号\n\n请在用户端「账号安全」页获取 8 位绑定码，发给我即可绑定。"
+	// 没绑定、发来的又不是绑定码的样子（比如用户 ID、用户名）：说清楚不是，再说去哪拿
+	tgNotACode = "🤔 这不是绑定码\n\n绑定码在用户端「账号安全 › Telegram › 绑定」里获取，8 位字母和数字，10 分钟内有效。"
+	// 已绑定的人再发 /start 或随手发的文字：告诉他已经绑好了，不再要绑定码
+	tgAlreadyBound  = "✅ 这个 Telegram 已经绑定了账号，提醒会发到这里，不用再发绑定码。"
 	tgSubDisabled   = "🚫 这个命令没有开启。"
 	tgNoLiveSub     = "📭 你还没有生效中的订阅。"
 	tgUnbound       = "🔓 已解除绑定，以后不会再在这里收到通知。"
@@ -68,17 +72,26 @@ func startText(ex settingssvc.TelegramExtras) string {
 	return tgDefaultStart
 }
 
-// helpText 是认不得的命令的回复：列出可用命令（/traffic、/unbind，开了 /sub 时加上），并提示可以直接发绑定码。
-func helpText(ex settingssvc.TelegramExtras) string {
+// commandsText 列出可用命令（/traffic、/unbind，开了 /sub 时加上）。
+func commandsText(ex settingssvc.TelegramExtras) string {
 	var sb strings.Builder
 	sb.WriteString("🤖 可用命令\n\n")
 	sb.WriteString("📊 /traffic - 查看订阅与用量\n")
 	if ex.SubCommand {
 		sb.WriteString("🔗 /sub - 获取订阅链接\n")
 	}
-	sb.WriteString("🔓 /unbind - 解除绑定\n\n")
-	sb.WriteString("🔑 也可以直接向我发送 8 位绑定码绑定账号。")
+	sb.WriteString("🔓 /unbind - 解除绑定")
 	return sb.String()
+}
+
+// helpText 是认不得的命令的回复：可用命令，并提示可以直接发绑定码。
+func helpText(ex settingssvc.TelegramExtras) string {
+	return commandsText(ex) + "\n\n🔑 也可以直接向我发送 8 位绑定码绑定账号。"
+}
+
+// boundText 是已绑定的人发 /start 或普通文字时的回复：已经绑好了，加可用命令。
+func boundText(ex settingssvc.TelegramExtras) string {
+	return tgAlreadyBound + "\n\n" + commandsText(ex)
 }
 
 // formatTrafficReply 把生效中的订阅逐条列出：
@@ -132,18 +145,19 @@ func formatTrafficReply(subs []subsvc.Summary, loc *time.Location) string {
 
 // handlePrivateMessage 处理私聊：
 //
-//	start：arg 为空 → startText；arg 非空 → 走现有绑定（s.handleBindMessage(ctx, "/start "+arg, chatID, username)）
+//	start：arg 非空 → 走绑定（s.handleBindMessage(ctx, "/start "+arg, chatID, username)，深链打开就是这条）；
+//	       arg 为空 → 已绑定回 boundText，没绑定回 startText
 //	traffic → s.trafficReply；sub → s.subReply；unbind → s.unbindReply
-//	不是命令（cmd 为空）→ 现有绑定流程 s.handleBindMessage(ctx, text, chatID, username)
+//	不是命令（cmd 为空）：像绑定码（parseBindCodeInput 认得）→ 走绑定；不像 → 已绑定回 boundText，没绑定回 tgNotACode
 //	其他命令 → helpText
 func (s *Service) handlePrivateMessage(ctx context.Context, ex settingssvc.TelegramExtras, chatID int64, username, text string) string {
 	cmd, arg := parseBotCommand(text)
 	switch cmd {
 	case "start":
-		if arg == "" {
-			return startText(ex)
+		if arg != "" {
+			return s.handleBindMessage(ctx, "/start "+arg, chatID, username)
 		}
-		return s.handleBindMessage(ctx, "/start "+arg, chatID, username)
+		return s.unboundOr(ctx, ex, chatID, startText(ex))
 	case "traffic":
 		return s.trafficReply(ctx, chatID)
 	case "sub":
@@ -151,10 +165,27 @@ func (s *Service) handlePrivateMessage(ctx context.Context, ex settingssvc.Teleg
 	case "unbind":
 		return s.unbindReply(ctx, chatID)
 	case "":
-		return s.handleBindMessage(ctx, text, chatID, username)
+		if parseBindCodeInput(text) != "" {
+			return s.handleBindMessage(ctx, text, chatID, username)
+		}
+		return s.unboundOr(ctx, ex, chatID, tgNotACode)
 	default:
 		return helpText(ex)
 	}
+}
+
+// unboundOr：这个 chat 已绑定回 boundText，没绑定回 reply；读库失败记 Warn 回 tgTryLater。
+// 已绑定的人不该再被要绑定码（发了也只会撞上「已经绑定过了」）。
+func (s *Service) unboundOr(ctx context.Context, ex settingssvc.TelegramExtras, chatID int64, reply string) string {
+	_, ok, err := s.store.BindingByChatID(ctx, chatID)
+	if err != nil {
+		plog.From(ctx).Warn("notify: 查询 Telegram 绑定失败", zap.Error(err))
+		return tgTryLater
+	}
+	if ok {
+		return boundText(ex)
+	}
+	return reply
 }
 
 // accountActive 报告绑定的账号此刻是否 active：停用、封禁的不给用量与订阅链接，也不批准入群（与用户端一致）。
