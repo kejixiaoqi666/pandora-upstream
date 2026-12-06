@@ -5,33 +5,33 @@
 
 /* 「会发生什么」：Card tint 的配色 */
 .callout {
-  padding: 16px 18px;
+  padding: var(--space-16);
   border: 0;
   border-radius: 16px;
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--border);
   font-size: var(--fs-body);
-  line-height: 1.7;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
 }
 
 .calloutTitle {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: var(--space-2);
   color: var(--text);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
 }
 
 .tip {
-  padding: 14px 16px;
+  padding: var(--space-16);
   border: 0;
   border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.65;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
 }
 
@@ -41,21 +41,21 @@
 }
 
 .warnBox {
-  padding: 14px 16px;
+  padding: var(--space-16);
   border-radius: 14px;
   background: var(--warn-soft);
   color: var(--warn);
   font-size: var(--fs-body-sm);
-  line-height: 1.65;
+  line-height: var(--lh-body);
 }
 
 .errorBox {
-  padding: 14px 16px;
+  padding: var(--space-16);
   border-radius: 14px;
   background: var(--danger-soft);
   color: var(--danger);
   font-size: var(--fs-body-sm);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .lead {
@@ -69,7 +69,7 @@
 }
 
 .q {
-  margin: 4px 4px 0;
+  margin: var(--space-4) var(--space-4) 0;
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
 }
@@ -82,15 +82,15 @@
 /* ---- 单选列表：结账页 .option + .dot ---- */
 .choices {
   display: grid;
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .choice {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--space-12);
   width: 100%;
-  padding: 18px;
+  padding: var(--space-16);
   border: 0;
   border-radius: 18px;
   background: var(--surface);
@@ -123,7 +123,7 @@
   flex: none;
   width: 18px;
   height: 18px;
-  margin-top: 2px;
+  margin-top: var(--space-2);
   border: 0;
   border-radius: 50%;
   background: none;
@@ -146,7 +146,7 @@
 
 .choiceDesc {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-2);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -154,14 +154,14 @@
 .badge {
   display: inline-block;
   font-style: normal;
-  margin-left: 6px;
-  padding: 2px 8px;
+  margin-left: var(--space-4);
+  padding: var(--space-2) var(--space-8);
   border-radius: 99px;
   background: var(--surface-2);
   color: var(--text);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
-  line-height: 1.4;
+  line-height: var(--lh-heading);
   vertical-align: 1px;
 }
 
@@ -170,7 +170,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .chip {
@@ -178,7 +178,7 @@
   align-items: center;
   max-width: 100%;
   min-height: 34px;
-  padding: 7px 12px;
+  padding: var(--space-8) var(--space-12);
   border: 0;
   border-radius: 10px;
   background: var(--surface);
@@ -201,7 +201,7 @@
 }
 
 .chipNote {
-  margin-left: 4px;
+  margin-left: var(--space-4);
   color: var(--text-2);
   font-weight: var(--fw-regular);
 }
@@ -220,7 +220,6 @@
 
 .textButton:hover {
   color: var(--link-hover);
-  text-decoration: underline;
 }
 
 .altButton {
@@ -228,6 +227,3 @@
   text-align: center;
 }
 
-.altButton:hover {
-  text-decoration: underline;
-}

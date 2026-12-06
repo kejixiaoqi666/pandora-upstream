@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupCreateBody, groupFormErrors, groupFormFrom, groupPatchBody, referenceOutbounds, renameOutbound, rulesUsing, sameIds, sourceLabel, sourceTone } from './logic'
+import { groupCreateBody, groupFormErrors, groupFormFrom, groupPatchBody, referenceOutbounds, renameOutbound, rulesUsing, sameIds, sourceLabel } from './logic'
 import { outboundAddress } from './routing'
 import { effectiveRoutingSchema, nodeRoutingSchema, routeGroupsResponse } from './schemas'
 
@@ -57,7 +57,6 @@ describe('route group references and sources', () => {
     expect(sourceLabel({ scope: 'node' })).toBe('本节点')
     expect(sourceLabel({ scope: 'global' })).toBe('全局')
     expect(sourceLabel({ scope: 'group', group_id: G.id, group_name: '香港' })).toBe('路由组 · 香港')
-    expect([sourceTone({ scope: 'node' }), sourceTone({ scope: 'group' }), sourceTone({ scope: 'global' })]).toEqual(['info', 'ok', 'neutral'])
   })
 })
 

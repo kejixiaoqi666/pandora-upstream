@@ -44,7 +44,7 @@ export function PlanDetailPage({
         <>
           {/* 已发布是常态不写（12-06 减法），只标草稿 */}
           {plan.status === 'draft' && <Tag tone={PLAN_STATUS_VIEW.draft.tone}>{PLAN_STATUS_VIEW.draft.label}</Tag>}
-          {plan.recommended && <Tag tone="info">推荐</Tag>}
+          {plan.recommended && <Tag tone="neutral">推荐</Tag>}
           <span>{planSubtitle(plan)}</span>
         </>
       }

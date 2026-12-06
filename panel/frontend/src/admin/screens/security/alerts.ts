@@ -41,7 +41,7 @@ export const ALERT_SOURCE_LABEL: Record<AlertSource, string> = {
 }
 
 export const ALERT_SEVERITY_LABEL: Record<AlertSeverity, string> = { info: '提示', warn: '警告', critical: '严重' }
-export const ALERT_SEVERITY_TONE: Record<AlertSeverity, 'info' | 'warn' | 'danger'> = { info: 'info', warn: 'warn', critical: 'danger' }
+export const ALERT_SEVERITY_TONE: Record<AlertSeverity, 'neutral' | 'warn' | 'danger'> = { info: 'neutral', warn: 'warn', critical: 'danger' }
 
 /** 地址上的筛选：只认 all，其余（含没给）都是待处理 */
 export function alertStateFromQuery(q: URLSearchParams): AlertState {

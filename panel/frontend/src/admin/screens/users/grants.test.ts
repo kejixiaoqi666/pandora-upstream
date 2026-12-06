@@ -12,7 +12,7 @@ function g(over: Partial<Grant>): Grant {
 }
 
 describe('grantState', () => {
-  it('长期有效', () => expect(grantState(g({}), NOW)).toEqual({ label: '有效', tone: 'ok' }))
+  it('长期有效', () => expect(grantState(g({}), NOW)).toEqual({ label: '有效', tone: 'neutral' }))
   it('3 天内到期提示即将到期', () => expect(grantState(g({ expires_at: '2026-11-07T00:00:00Z' }), NOW).label).toBe('即将到期'))
   it('远期到期仍是有效', () => expect(grantState(g({ expires_at: '2027-01-01T00:00:00Z' }), NOW).label).toBe('有效'))
   it('已收回', () => expect(grantState(g({ status: 'revoked', effective: false }), NOW).label).toBe('已收回'))

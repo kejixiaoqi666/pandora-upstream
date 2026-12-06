@@ -1113,7 +1113,6 @@ export function referenceOutbounds(scopes: ReadonlyArray<{ label: string; tags: 
 
 /** 生效预览里每条出站 / 规则的来源文字 */
 export const sourceLabel = (s: RoutingSource) => (s.scope === 'node' ? '本节点' : s.scope === 'global' ? '全局' : `路由组 · ${s.group_name ?? ''}`)
-export const sourceTone = (s: RoutingSource): Tone => (s.scope === 'node' ? 'info' : s.scope === 'group' ? 'ok' : 'neutral')
 
 // ---------------------------------------------------------------------------
 // 带宽：近 24 小时按整点分桶，每桶取 (rx+tx)×8/1e6 的均值（Mbps）

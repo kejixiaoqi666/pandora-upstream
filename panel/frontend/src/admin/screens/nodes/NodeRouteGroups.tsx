@@ -4,7 +4,7 @@ import { isApiError } from '../../../core/api'
 import { navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, Checkbox, QueryView, Tag, useToast } from '../../../ui'
-import { ruleSummary, sameIds, sourceLabel, sourceTone } from './logic'
+import { ruleSummary, sameIds, sourceLabel } from './logic'
 import x from './infra.module.css'
 import css from './nodes.module.css'
 import { useEffectiveRouting, useFailure, useInvalidateNodes, useRouteGroups } from './queries'
@@ -89,8 +89,8 @@ export function EffectivePreview({ nodeId }: { nodeId: string }) {
                     <span className={`${css.mono} ${css.faint}`}>{i + 1}</span>
                     <span className={x.builtinName}>{ruleSummary(routeToRule(r.matcher, r.outbound))}</span>
                     <span className={css.mono}>→ {r.outbound}</span>
-                    {r.audit ? <Tag tone="info">审计 {r.audit}</Tag> : null}
-                    <Tag tone={sourceTone(r.source)}>{sourceLabel(r.source)}</Tag>
+                    {r.audit ? <Tag tone="neutral">审计 {r.audit}</Tag> : null}
+                    <Tag tone="neutral">{sourceLabel(r.source)}</Tag>
                   </div>
                 ))}
               </div>
@@ -101,7 +101,7 @@ export function EffectivePreview({ nodeId }: { nodeId: string }) {
                   <div key={o.tag} className={x.builtin}>
                     <span className={`${x.builtinName} ${css.mono}`}>{o.tag}</span>
                     <span className={`${css.mono} ${css.faint}`}>{o.type}</span>
-                    <Tag tone={sourceTone(o.source)}>{sourceLabel(o.source)}</Tag>
+                    <Tag tone="neutral">{sourceLabel(o.source)}</Tag>
                   </div>
                 ))}
               </div>

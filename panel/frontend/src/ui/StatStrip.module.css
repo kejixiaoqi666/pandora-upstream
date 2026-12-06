@@ -12,12 +12,12 @@
 
 .label {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .value {
   margin-top: var(--space-4);
-  font-size: var(--fs-h3);
+  font-size: var(--stat-value-size);
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }

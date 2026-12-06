@@ -126,10 +126,10 @@
   text-decoration: none;
 }
 
-/* 当前项：品牌色淡底 + 深品牌色字，图标用品牌色（样稿 v5） */
+/* 当前项：中性底 + 正文色字，图标用品牌色（选中态） */
 .na[aria-current='page'] {
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+  background: var(--surface-3);
+  color: var(--text);
   font-weight: var(--fw-regular);
 }
 

@@ -203,7 +203,7 @@ function DohKeysView({ list }: { list: DohKeyList }) {
           {
             key: 'status',
             header: '状态',
-            render: (row) => <Tag tone={row.active ? 'ok' : 'neutral'}>{row.active ? '使用中' : '已吊销'}</Tag>,
+            render: (row) => <Tag tone="neutral">{row.active ? '使用中' : '已吊销'}</Tag>,
           },
           {
             key: 'actions',

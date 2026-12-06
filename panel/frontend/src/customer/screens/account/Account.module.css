@@ -3,8 +3,8 @@
 .acct {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 20px 22px;
+  gap: var(--space-12);
+  padding: var(--space-24);
   border-radius: 22px;
   background: var(--surface);
   box-shadow: var(--lift);
@@ -18,7 +18,7 @@
 
 .acct small {
   display: block;
-  margin-top: 3px;
+  margin-top: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -31,7 +31,7 @@
 
 /* 弹层通用 */
 .sheetLead {
-  margin: 8px 0 16px;
+  margin: var(--space-8) 0 var(--space-16);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -39,7 +39,7 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-12);
 }
 
 .formError {
@@ -54,7 +54,7 @@
   width: 208px;
   height: 208px;
   margin: 0 auto;
-  padding: 14px;
+  padding: var(--space-16);
   border-radius: 20px;
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border), 0 14px 30px -18px color-mix(in srgb, var(--shade) 45%, transparent);
@@ -74,9 +74,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: var(--space-12);
   text-align: center;
-  padding: 10px;
+  padding: var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -95,7 +95,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-8);
   background: color-mix(in srgb, var(--surface) 86%, transparent);
   backdrop-filter: blur(3px);
   font-size: var(--fs-body);
@@ -108,7 +108,7 @@
 
 .qlTime {
   width: 208px;
-  margin: 14px auto 0;
+  margin: var(--space-16) auto 0;
   text-align: center;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
@@ -117,7 +117,7 @@
 .qlTrack {
   display: block;
   height: 4px;
-  margin-top: 8px;
+  margin-top: var(--space-8);
   border-radius: 99px;
   background: var(--bg);
   overflow: hidden;
@@ -150,7 +150,7 @@
 }
 
 .qlLink.qlLink {
-  margin-top: 18px;
+  margin-top: var(--space-16);
   height: 48px;
   background: var(--surface-2);
   justify-content: space-between;
@@ -168,25 +168,25 @@
 }
 
 .qlWarn {
-  margin: 10px 2px 0;
+  margin: var(--space-8) var(--space-2) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 /* 两步验证弹层 */
 .tfSteps {
-  margin: 0 0 16px;
-  padding-left: 20px;
+  margin: 0 0 var(--space-16);
+  padding-left: var(--space-24);
   font-size: var(--fs-body-sm);
-  line-height: 1.7;
+  line-height: var(--lh-body);
   color: var(--text-2);
 }
 
 .tfQrRow {
   display: flex;
   align-items: center;
-  gap: 18px;
-  margin-bottom: 18px;
+  gap: var(--space-16);
+  margin-bottom: var(--space-16);
 }
 
 /* 二维码固定白底：深色模式下验证器照样扫得出 */
@@ -194,7 +194,7 @@
   flex: none;
   width: 148px;
   height: 148px;
-  padding: 8px;
+  padding: var(--space-8);
   border-radius: 16px;
   background: #fff; /* 固定色：二维码要白底，深色模式下验证器才扫得出 */
   box-shadow: 0 0 0 1px var(--border);
@@ -205,7 +205,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -217,7 +217,7 @@
 .tfManual code {
   font-family: var(--font-mono);
   font-size: var(--fs-body-sm);
-  line-height: 1.5;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
   color: var(--text);
 }
@@ -225,9 +225,9 @@
 .tfCodes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 16px;
-  margin: 0 0 12px;
-  padding: 14px 18px;
+  gap: var(--space-8) var(--space-16);
+  margin: 0 0 var(--space-12);
+  padding: var(--space-16);
   list-style: none;
   border-radius: 16px;
   background: var(--surface-2);
@@ -267,7 +267,7 @@
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
   color: var(--link);
-  padding: 4px 2px;
+  padding: var(--space-4) var(--space-2);
 }
 
 .kickAll:hover {
@@ -294,8 +294,8 @@
 .devGroup summary {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 20px;
+  gap: var(--space-12);
+  padding: 0 var(--space-24);
   min-height: 62px;
   cursor: pointer;
   list-style: none;
@@ -338,7 +338,7 @@
   display: block;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin-top: 2px;
+  margin-top: var(--space-2);
 }
 
 .devChev {
@@ -352,14 +352,14 @@
   transform: rotate(-90deg);
 }
 
-/* 展开后的每次登录：浅底、文字与上面的设备名对齐（20 内边距 + 36 图标 + 14 间距） */
+/* 展开后的每次登录：浅底、文字与上面的设备名对齐（行内边距 + 36 图标 + 12 间距） */
 .devKids {
   background: var(--surface-2);
   border-top: 1px solid var(--border);
 }
 
 .devKids > button {
-  padding-left: 70px;
+  padding-left: calc(var(--space-24) + 36px + var(--space-12)); /* 几何：与设备名文字对齐 */
   min-height: 56px;
 }
 
@@ -376,11 +376,11 @@
 /* 窄屏与 kit 的行同一内边距（16），图标与文字才对齐 */
 @media (max-width: 959px) {
   .devGroup summary {
-    padding: 0 16px;
+    padding: 0 var(--space-16);
   }
 
   .devKids > button {
-    padding-left: 66px;
+    padding-left: calc(var(--space-16) + 36px + var(--space-12)); /* 几何：与设备名文字对齐 */
   }
 }
 
@@ -403,8 +403,8 @@
 .devId {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin: 14px 0 0;
+  gap: var(--space-12);
+  margin: var(--space-16) 0 0;
 }
 
 .devIcon {
@@ -434,33 +434,33 @@
   display: block;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin-top: 2px;
+  margin-top: var(--space-2);
 }
 
 /* 下线不影响什么：一行，前面一个勾（说明文字不用状态色） */
 .devKeep {
-  margin: 16px 0 0;
+  margin: var(--space-16) 0 0;
   font-size: var(--fs-body-sm);
-  line-height: 1.55;
+  line-height: var(--lh-body);
   color: var(--text-2);
 }
 
 .devKeep::before {
   content: '✓';
-  margin-right: 8px;
+  margin-right: var(--space-8);
   color: var(--text-2);
   font-weight: var(--fw-semibold);
 }
 
 /* 退出登录按钮 */
 .logout.logout {
-  margin-top: 30px;
+  margin-top: var(--space-32);
   color: var(--danger);
 }
 
 @media (max-width: 959px) {
   .acct {
-    padding: 18px;
+    padding: var(--space-16);
   }
 }
 
@@ -469,7 +469,7 @@
   display: block;
   width: 100%;
   min-height: 44px;
-  margin-top: 6px;
+  margin-top: var(--space-8);
   border: 0;
   background: transparent;
   color: var(--link);

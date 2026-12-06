@@ -5,7 +5,7 @@ import { BODY_LEADING, TYPE_SCALE } from './design-tokens'
 
 # 字号
 
-一条刻度：11 12 13 14 15 16 18 20 24 36。令牌名两端相同（`--fs-<名>`），值随 `<html data-density>` 取：舒适（用户端）正文 16、次要 14、中文最小 13；紧凑（管理后台）正文 14、次要 13、中文最小 12。页面里不写死字号，一律用令牌。
+令牌名两端相同（`--fs-<名>`），值随 `<html data-density>` 取：舒适是用户端，紧凑是管理后台。每端页面用哪几档见 `.agents/rules/design-spec.md` 第 2 节（「用在哪」一列与它同源）。
 
 <table>
   <thead>
@@ -29,8 +29,6 @@ import { BODY_LEADING, TYPE_SCALE } from './design-tokens'
 ## 字体
 
 - 正文：两端都是 Geist 加系统中文字体（PingFang SC → 冬青黑 → Noto Sans SC → 微软雅黑），令牌 `--font-sans`，角色令牌 `--font-ui`。
-- 等宽：Geist Mono，令牌 `--font-mono`。只给要逐字核对的内容：订单号、邀请码、订阅地址、IP、域名、ID、命令行。
-- 数字列用等宽数字（`font-variant-numeric: tabular-nums`），`Money`、`Bytes`、`Percent` 已经带上。
-- 中文最小字号是 `caption`（舒适 13、紧凑 12），只给标签和角标；`micro`（舒适 12、紧凑 11）只给数字和英文。
+- 等宽：Geist Mono，令牌 `--font-mono`。用在哪见 `design-spec.md` 第 2 节。
 
 <Typeset fontSizes={TYPE_SCALE.map((t) => `var(--fs-${t.name})`)} fontWeight={400} sampleText="订阅 38 天后到期 · 已用 148 GB / 200 GB" fontFamily="var(--font-sans)" />

@@ -82,7 +82,7 @@ function PolicyCard({ v, onEdit }: { v: RulesOverview; onEdit: () => void }) {
       subtitle="按 ASN 展开成网段下发"
       extra={
         <>
-          <Tag tone={p.mode === 'enforce' ? 'ok' : p.mode === 'monitor' ? 'info' : 'neutral'}>{nodeModeLabel(p.mode)}</Tag>
+          <Tag tone="neutral">{nodeModeLabel(p.mode)}</Tag>
           <Button size="sm" variant="secondary" onClick={onEdit}>
             修改
           </Button>
@@ -134,7 +134,7 @@ function GreylistCard({ g, onEdit }: { g: Greylist; onEdit: () => void }) {
       subtitle="只把未认证来源降到 L2 / L3，不丢连接"
       extra={
         <>
-          <Tag tone={g.mode === 'enforce' ? 'ok' : g.mode === 'monitor' ? 'info' : 'neutral'}>{nodeModeLabel(g.mode)}</Tag>
+          <Tag tone="neutral">{nodeModeLabel(g.mode)}</Tag>
           <Button size="sm" variant="secondary" onClick={onEdit}>
             修改
           </Button>

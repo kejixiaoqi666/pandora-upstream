@@ -1,12 +1,14 @@
 .button {
   --h: var(--h-control);
-  --pad: var(--pad-button);
+  --pad-base: var(--pad-button);
+  /* 实际的水平内边距：尺寸类改 --pad-base，实心与危险按钮在上面加 --button-strong-pad-extra */
+  --pad-x: var(--pad-base);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-8);
   height: var(--h);
-  padding: 0 var(--pad);
+  padding: 0 var(--pad-x);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
@@ -66,25 +68,25 @@
 
 .sm {
   --h: var(--h-control-sm);
-  --pad: var(--pad-button-sm);
+  --pad-base: var(--pad-button-sm);
   font-size: var(--button-font-size-sm);
 }
 
 .xs {
   --h: var(--h-control-xs);
-  --pad: calc(var(--pad-button) - 4px);
+  --pad-base: calc(var(--pad-button) - 4px);
   font-size: var(--button-font-size-sm);
 }
 
 .dialog {
   --h: var(--h-dialog-action);
-  --pad: var(--pad-button-dialog);
+  --pad-base: var(--pad-button-dialog);
 }
 
 /* --- 变体 ---------------------------------------------------------------- */
 .primary,
 .danger {
-  padding: 0 calc(var(--pad) + var(--button-strong-pad-extra));
+  --pad-x: calc(var(--pad-base) + var(--button-strong-pad-extra));
   font-weight: var(--button-strong-weight);
 }
 

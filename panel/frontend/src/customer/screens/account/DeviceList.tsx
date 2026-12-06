@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { isApiError } from '../../../core/api'
-import { QueryView, useToast } from '../../../ui'
+import { HoldButton, QueryView, useToast } from '../../../ui'
 import { Btn, Icon, Row, Rows, SectionTitle, Sheet } from '../../kit'
 import css from './Account.module.css'
 import { useRevokeOtherSessions, useRevokeSession, useSessions, type Session } from './api'
@@ -12,14 +12,13 @@ const KIDS_SHOWN = 5
 
 /**
  * 登录的设备：这台置顶；其他设备按设备名合并成一行（同名多条时折叠，点开看每次登录），
- * 「下线其他设备」放在分区标题右侧
+ * 「下线其他设备」放在分区标题右侧。下线一台、下线其他都是把人踢下线，确认键长按（design-spec 第 9 节）
  */
 export function DeviceList() {
   const sessions = useSessions()
-  const toast = useToast()
-  const revokeOthers = useRevokeOtherSessions()
   const [target, setTarget] = useState<Session | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [othersOpen, setOthersOpen] = useState(false)
   const hasOthers = (sessions.data ?? []).some((s) => !s.current)
 
   function askRevoke(s: Session) {
@@ -32,17 +31,7 @@ export function DeviceList() {
       <SectionTitle
         aside={
           hasOthers && (
-            <button
-              type="button"
-              className={css.kickAll}
-              disabled={revokeOthers.isPending}
-              onClick={() =>
-                revokeOthers.mutate(undefined, {
-                  onSuccess: (r) => toast(r.revoked > 0 ? `其他 ${r.revoked} 台设备已下线` : '没有别的设备登录着'),
-                  onError: (e) => toast(e.message || '操作失败，请稍后重试', 'danger'),
-                })
-              }
-            >
+            <button type="button" className={css.kickAll} onClick={() => setOthersOpen(true)}>
               下线其他设备
             </button>
           )
@@ -90,6 +79,7 @@ export function DeviceList() {
         session={target}
         onClose={() => setConfirmOpen(false)}
       />
+      <RevokeOthersSheet open={othersOpen} onClose={() => setOthersOpen(false)} />
     </>
   )
 }
@@ -153,22 +143,20 @@ function RevokeConfirmSheet({
     ? `${lastSeenLabel(session.last_seen_at)} · 登录于 ${loginAtLabel(session.created_at)}`
     : ''
 
-  function go() {
+  // 长按按满才执行：成功或失败都关掉弹层、用提示条说结果
+  async function go() {
     if (!session) return
-    revoke.mutate(session.id, {
-      onSuccess: () => {
-        onClose()
-        toast(`已将 ${name} 下线`)
-      },
-      onError: (e) => {
-        onClose()
-        if (isApiError(e, 'not_found')) {
-          toast('这个会话已经下线')
-        } else {
-          toast(failureText(e, '操作失败，请稍后重试'), 'danger')
-        }
-      },
-    })
+    try {
+      await revoke.mutateAsync(session.id)
+      toast(`已将 ${name} 下线`)
+    } catch (e) {
+      if (isApiError(e, 'not_found')) {
+        toast('这个会话已经下线')
+      } else {
+        toast(failureText(e, '操作失败，请稍后重试'), 'danger')
+      }
+    }
+    onClose()
   }
 
   return (
@@ -176,14 +164,15 @@ function RevokeConfirmSheet({
       open={open}
       onClose={onClose}
       title="让这台设备下线？"
+      dismissible={!revoke.isPending}
       actions={
         <>
-          <Btn tone="soft" onClick={onClose}>
+          <Btn tone="soft" onClick={onClose} disabled={revoke.isPending}>
             取消
           </Btn>
-          <Btn tone="danger" busy={revoke.isPending} onClick={go}>
-            下线
-          </Btn>
+          <HoldButton onConfirm={go} confirmAgainLabel="再点一次确认下线" doneLabel="已下线">
+            按住下线
+          </HoldButton>
         </>
       }
     >
@@ -198,6 +187,44 @@ function RevokeConfirmSheet({
       </div>
 
       {/* 下线就是要重新登录，标题已经说了；这里只说不受影响的那件事 */}
+      <p className={css.devKeep}>已添加到 App 里的套餐照常能用</p>
+    </Sheet>
+  )
+}
+
+/** 下线其他所有设备：这台以外的登录全部失效，确认键长按 */
+function RevokeOthersSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const toast = useToast()
+  const revokeOthers = useRevokeOtherSessions()
+
+  async function go() {
+    try {
+      const r = await revokeOthers.mutateAsync()
+      toast(r.revoked > 0 ? `其他 ${r.revoked} 台设备已下线` : '没有别的设备登录着')
+    } catch (e) {
+      toast(failureText(e, '操作失败，请稍后重试'), 'danger')
+    }
+    onClose()
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="让其他设备都下线？"
+      dismissible={!revokeOthers.isPending}
+      actions={
+        <>
+          <Btn tone="soft" onClick={onClose} disabled={revokeOthers.isPending}>
+            取消
+          </Btn>
+          <HoldButton onConfirm={go} confirmAgainLabel="再点一次确认下线其他设备" doneLabel="已下线">
+            按住下线其他设备
+          </HoldButton>
+        </>
+      }
+    >
+      <p className={css.sheetLead}>其他设备都要重新登录，这台不受影响。</p>
       <p className={css.devKeep}>已添加到 App 里的套餐照常能用</p>
     </Sheet>
   )

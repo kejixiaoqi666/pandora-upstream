@@ -100,7 +100,7 @@
   display: inline-block;
   margin-top: var(--space-12);
   font-size: var(--fs-body-sm);
-  color: var(--info);
+  color: var(--link);
   text-decoration: none;
 }
 
@@ -108,9 +108,9 @@
   color: var(--link-hover);
 }
 
-/* 余额流水：入账绿色、出账照常；原因列可换行 */
+/* 余额流水：入账出账都用正文色，靠「+」「−」区分；原因列可换行 */
 .deltaIn {
-  color: var(--ok);
+  color: var(--text);
 }
 
 .entryNote {

@@ -6,7 +6,7 @@
 .hero {
   position: relative;
   border-radius: 28px;
-  padding: 32px 34px 30px;
+  padding: var(--space-32) var(--space-32) var(--space-32);
   background: var(--surface);
   box-shadow: var(--lift);
 }
@@ -29,7 +29,7 @@
   top: 30px;
   right: 30px;
   font-size: var(--fs-body-sm);
-  padding: 5px 12px;
+  padding: var(--space-4) var(--space-12);
   border-radius: 99px;
   background: var(--surface);
   box-shadow: 0 4px 10px -6px color-mix(in srgb, var(--shade) 35%, transparent);
@@ -61,13 +61,13 @@
   display: inline-block;
   font-family: var(--font-ui);
   font-weight: var(--fw-semibold);
-  line-height: 1.2;
+  line-height: var(--lh-heading);
   color: var(--text);
 }
 
 .stickerLg {
   font-size: var(--fs-h1);
-  margin: 6px 0 0;
+  margin: var(--space-8) 0 0;
 }
 
 .stickerMd {
@@ -84,21 +84,21 @@
 .bigNumPrefix {
   font-family: var(--font-ui);
   font-weight: var(--fw-semibold);
-  margin-right: 4px;
+  margin-right: var(--space-4);
 }
 
 .bigNumVal {
   font-family: var(--font-ui);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.02em;
-  line-height: 0.9;
+  line-height: 1;
   color: var(--text);
 }
 
 .bigNumUnit {
   font-family: var(--font-ui);
   font-size: var(--fs-h1);
-  margin-left: 6px;
+  margin-left: var(--space-4);
   color: var(--text);
 }
 
@@ -152,7 +152,7 @@
   background: var(--surface-3);
   box-shadow: inset 0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent);
   overflow: hidden;
-  margin: 20px 0 12px;
+  margin: var(--space-24) 0 var(--space-12);
 }
 
 .barFill {
@@ -186,9 +186,9 @@
 .linkChip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   height: 50px;
-  padding: 0 14px;
+  padding: 0 var(--space-16);
   border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border);
@@ -209,7 +209,7 @@
   font: inherit;
   font-weight: var(--fw-semibold);
   color: var(--link);
-  margin-left: 4px;
+  margin-left: var(--space-4);
 }
 
 /* all: unset 清掉了全局的焦点框，补回来 */
@@ -222,7 +222,7 @@
 /* 窄屏覆盖（959px 以下） */
 @media (max-width: 959px) {
   .hero {
-    padding: 26px 22px 24px;
+    padding: var(--space-24) var(--space-24) var(--space-24);
     border-radius: 24px;
   }
 
@@ -240,15 +240,15 @@
 /* 补回：stickerLong、withPill（对应 TSX 里补回的结构，默认界面也用） */
 /* 右上有角标（「N 天后到期」）时给它让出位置：长套餐名折行时不压在角标下面（11-09 真站手机） */
 .withPill .eyebrow {
-  padding-right: 110px;
+  padding-right: 110px; /* 几何：给右上角标让位 */
 }
 
 /* 套餐名很长（「IEPL-Plus-企业专线套餐（不可叠加流量）」）：缩小字号，别撑成四行 */
 .stickerLg.stickerLong {
   font-size: var(--fs-body);
-  line-height: 1.25;
+  line-height: var(--lh-heading);
 }
 
 .stickerMd.stickerLong {
-  line-height: 1.2;
+  line-height: var(--lh-heading);
 }

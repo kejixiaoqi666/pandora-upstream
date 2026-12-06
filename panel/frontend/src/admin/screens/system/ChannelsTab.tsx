@@ -48,7 +48,7 @@ export function ChannelsTab() {
   const close = () => setOpen(null)
   const tg = telegram.data
   const tgOn = tg?.enabled ?? false
-  const tgTag = !tg || !tg.has_token ? { label: '未配置', tone: 'neutral' as const } : tg.enabled ? { label: '已启用', tone: 'ok' as const } : { label: '已停用', tone: 'warn' as const }
+  const tgTag = !tg || !tg.has_token ? { label: '未配置', tone: 'neutral' as const } : tg.enabled ? { label: '已启用', tone: 'neutral' as const } : { label: '已停用', tone: 'warn' as const }
 
   return (
     <div>
@@ -63,7 +63,7 @@ export function ChannelsTab() {
                 <Row
                   title={
                     <span className={css.titleRow}>
-                      站内信 <Tag tone="ok">始终开启</Tag>
+                      站内信 <Tag tone="neutral">始终开启</Tag>
                     </span>
                   }
                   meta="显示在用户端和后台的铃铛里，无需配置"
@@ -72,7 +72,7 @@ export function ChannelsTab() {
                   focus="mail"
                   title={
                     <span className={css.titleRow}>
-                      邮件 <Tag tone={configured ? 'ok' : 'neutral'}>{configured ? '已配置' : '未配置'}</Tag>
+                      邮件 <Tag tone="neutral">{configured ? '已配置' : '未配置'}</Tag>
                     </span>
                   }
                   meta={

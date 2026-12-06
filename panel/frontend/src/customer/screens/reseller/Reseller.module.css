@@ -39,14 +39,14 @@
 
 .card,
 .over {
-  padding: 20px 24px;
+  padding: var(--space-24);
   border-radius: 24px;
   background: var(--surface);
   box-shadow: var(--lift);
 }
 
 .h {
-  margin: 12px 0 8px;
+  margin: var(--space-12) 0 var(--space-8);
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
 }
@@ -54,12 +54,12 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  margin-top: 18px;
+  gap: var(--space-12);
+  margin-top: var(--space-16);
 }
 
 .submit {
-  margin-top: 20px;
+  margin-top: var(--space-24);
 }
 
 .p {
@@ -68,8 +68,8 @@
 }
 
 .warn {
-  margin: 0 0 16px;
-  padding: 12px 16px;
+  margin: 0 0 var(--space-16);
+  padding: var(--space-12) var(--space-16);
   border-radius: 14px;
   background: var(--warn-soft);
   color: var(--warn);
@@ -77,11 +77,11 @@
 }
 
 .card .warn {
-  margin: 14px 0 0;
+  margin: var(--space-16) 0 0;
 }
 
 .error {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   color: var(--danger);
   font-size: var(--fs-body-sm);
 }
@@ -92,7 +92,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px 24px;
+  gap: var(--space-16) var(--space-24);
 }
 
 .overMain {
@@ -107,8 +107,8 @@
 .balance {
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  margin-top: 4px;
+  gap: var(--space-12);
+  margin-top: var(--space-4);
 }
 
 .topup {
@@ -119,34 +119,34 @@
 }
 
 .topup:hover {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 .terms {
-  margin-top: 6px;
+  margin-top: var(--space-8);
 }
 
 .acts {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 150px;
 }
 
 /* 我卖出的订阅 / 统计 / 设置：下划线标签，和下面的状态筛选分开层级 */
 .tabs {
-  margin-top: 20px;
+  margin-top: var(--space-24);
 }
 
 .tabNum {
-  margin-left: 2px;
+  margin-left: var(--space-2);
   font-style: normal;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
 
 .settings {
-  margin-top: 14px;
+  margin-top: var(--space-16);
 }
 
 /* 工具条（状态、搜索、快捷筛选、排序、显示方式）：滚动时吸在顶上，翻得再深也能改筛选 */
@@ -160,9 +160,9 @@
   z-index: 3;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 6px 0 10px;
-  padding: 10px 0;
+  gap: var(--space-8);
+  margin: var(--space-8) 0 var(--space-8);
+  padding: var(--space-8) 0;
   background: var(--bg);
 }
 
@@ -171,18 +171,18 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 10px;
+  gap: var(--space-8) var(--space-8);
 }
 
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 .chip {
   min-height: 30px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
@@ -202,7 +202,7 @@
 .viewOpts {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   margin-left: auto;
 }
 
@@ -235,9 +235,9 @@
 .textMenu {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   height: var(--h-control-sm);
-  padding: 0 6px;
+  padding: 0 var(--space-8);
   border: 0;
   border-radius: 10px;
   background: none;
@@ -259,7 +259,7 @@
   flex: none;
   width: 32px;
   height: 28px;
-  margin-right: -6px;
+  margin-right: calc(var(--space-4) * -1);
   border: 0;
   border-radius: 10px;
   background: none;
@@ -279,7 +279,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
+  gap: var(--space-8) var(--space-8);
   min-height: var(--h-control-sm);
 }
 
@@ -308,13 +308,13 @@
 
 .selActs {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
   margin-left: auto;
 }
 
 /* 紧凑列表：一行一份，点开是详情 */
 .compact {
-  margin: 0 0 14px;
+  margin: 0 0 var(--space-16);
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -326,8 +326,8 @@
 .crow {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding-left: 12px;
+  gap: var(--space-8);
+  padding-left: var(--space-12);
 }
 
 .crow + .crow {
@@ -338,9 +338,9 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--space-4);
   min-width: 0;
-  padding: 10px 0;
+  padding: var(--space-8) 0;
   border: 0;
   background: none;
   color: inherit;
@@ -356,7 +356,7 @@
   flex: none;
   width: 44px;
   height: 44px;
-  margin-right: 4px;
+  margin-right: var(--space-4);
   border: 0;
   border-radius: 12px;
   background: none;
@@ -378,7 +378,7 @@
 .rowSub {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -416,7 +416,7 @@
 }
 
 .rowMain .meter {
-  margin-top: 3px;
+  margin-top: var(--space-4);
 }
 
 .dot {
@@ -434,7 +434,7 @@
 .detailActs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 18px;
+  gap: var(--space-8) var(--space-16);
 }
 
 /* 回到顶部：kit 的白底小按钮，这里只管浮在哪 */
@@ -462,8 +462,8 @@
 .list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 12px;
-  margin: 0 0 14px;
+  gap: var(--space-12);
+  margin: 0 0 var(--space-16);
   padding: 0;
   list-style: none;
 }
@@ -472,7 +472,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 14px 16px 6px;
+  padding: var(--space-16) var(--space-16) var(--space-8);
   border-radius: 18px;
   background: var(--surface);
   box-shadow: var(--lift);
@@ -481,7 +481,7 @@
 .itemHead {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -507,7 +507,7 @@
 
 /* 卡片：客户账号一行，套餐 · 剩余一行，流量条一行 */
 .email {
-  margin-top: 8px;
+  margin-top: var(--space-8);
   font-family: var(--font-mono);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
@@ -517,7 +517,7 @@
 }
 
 .noAccount {
-  margin-top: 8px;
+  margin-top: var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -525,8 +525,8 @@
 .facts {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  margin-top: 10px;
+  gap: var(--space-12);
+  margin-top: var(--space-8);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
 }
@@ -545,8 +545,8 @@
 .traffic {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 8px;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -566,7 +566,7 @@
 
 .meter {
   height: 4px;
-  margin-top: 6px;
+  margin-top: var(--space-8);
   overflow: hidden;
   border-radius: 99px;
   background: var(--border);
@@ -591,7 +591,7 @@
   display: block;
   flex: 1;
   min-width: 0;
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   border-radius: 10px;
   background: var(--surface-2);
   font-size: var(--fs-body-sm);
@@ -604,14 +604,14 @@
 .detail {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--space-24);
   min-width: 0;
 }
 
 .block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -624,7 +624,7 @@
 .kv {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-8);
   min-width: 0;
   min-height: 28px;
   font-size: var(--fs-body-sm);
@@ -655,7 +655,7 @@
 .pwForm {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
   align-items: flex-start;
 }
 
@@ -681,8 +681,8 @@
 
 .rows > li {
   display: flex;
-  gap: 10px;
-  padding: 6px 2px;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-2);
   min-width: 0;
 }
 
@@ -708,7 +708,7 @@
 
 .figSub {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-2);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -716,20 +716,20 @@
 .exportOpts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: var(--space-8) var(--space-16);
 }
 
 .exportOpt {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .exportPreview {
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--space-8) var(--space-12);
   border-radius: 10px;
   background: var(--surface-2);
   font-family: var(--font-mono);
@@ -740,9 +740,9 @@
 
 .itemActs {
   display: flex;
-  gap: 20px;
+  gap: var(--space-16);
   margin-top: auto;
-  padding-top: 4px;
+  padding-top: var(--space-4);
 }
 
 /* 卡片底栏：文字按钮，点击区够高（手机好按） */
@@ -768,7 +768,7 @@
 .usage {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  gap: var(--space-12);
   margin: 0;
 }
 
@@ -778,7 +778,7 @@
 }
 
 .usage dd {
-  margin: 2px 0 0;
+  margin: var(--space-2) 0 0;
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
 }
@@ -787,14 +787,14 @@
 .choices {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .choice {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
   border-radius: 14px;
   background: var(--surface-2);
   cursor: pointer;
@@ -812,7 +812,7 @@
 .price {
   margin-left: auto;
   display: flex;
-  gap: 6px;
+  gap: var(--space-8);
   align-items: baseline;
 }
 
@@ -824,7 +824,7 @@
 @media (max-width: 959px) {
   .card,
   .over {
-    padding: 18px 16px;
+    padding: var(--space-16);
   }
 }
 
@@ -869,16 +869,16 @@
 /* 导出弹层的两个存文件按钮并排 */
 .exportBtns {
   display: flex;
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 /* 补建账号提示条 */
 .banner {
   display: flex;
   align-items: center;
-  gap: 12px 16px;
-  margin-top: 14px;
-  padding: 8px 8px 8px 14px;
+  gap: var(--space-12) var(--space-16);
+  margin-top: var(--space-16);
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
   border-radius: 14px;
   background: var(--surface-2);
 }
@@ -892,8 +892,8 @@
 
 /* 经营统计卡 */
 .statsCard {
-  margin-top: 14px;
-  padding: 18px 22px;
+  margin-top: var(--space-16);
+  padding: var(--space-16) var(--space-24);
   border-radius: 24px;
   background: var(--surface);
   box-shadow: var(--lift);
@@ -904,14 +904,14 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .figures {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin: 12px 0 0;
+  gap: var(--space-8);
+  margin: var(--space-12) 0 0;
 }
 
 .figures > div {
@@ -924,14 +924,14 @@
 }
 
 .figures dd {
-  margin: 2px 0 0;
+  margin: var(--space-2) 0 0;
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
   white-space: nowrap;
 }
 
 .bars {
-  margin: 16px 0 0;
+  margin: var(--space-16) 0 0;
 }
 
 .barsCap {
@@ -944,9 +944,9 @@
 .barsPlot {
   display: flex;
   align-items: flex-end;
-  gap: 3px;
+  gap: var(--space-4);
   height: 52px;
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 
 .bar {
@@ -968,7 +968,7 @@
 .barsAxis {
   display: flex;
   justify-content: space-between;
-  margin-top: 4px;
+  margin-top: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -976,10 +976,10 @@
 /* 经营统计卡、补建账号提示条的窄屏版：要写在它们的基础规则后面，否则同优先级被基础规则盖掉 */
 @media (max-width: 959px) {
   .figures {
-    gap: 8px;
+    gap: var(--space-8);
   }
 
   .statsCard {
-    padding: 16px;
+    padding: var(--space-16);
   }
 }

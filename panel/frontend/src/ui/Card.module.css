@@ -15,8 +15,8 @@
   --card-head-pad: var(--space-16);
   --card-head-h: 48px;
   --card-body-pad: var(--pad-card);
-  border-color: var(--brand-soft);
-  background: var(--brand-tint);
+  border-color: var(--border);
+  background: var(--surface-2);
 }
 
 .head {

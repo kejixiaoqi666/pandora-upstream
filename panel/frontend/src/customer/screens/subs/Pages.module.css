@@ -4,7 +4,7 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-16);
   min-width: 0;
 }
 
@@ -16,7 +16,7 @@
 
 .card {
   border-radius: 22px;
-  padding: 20px 22px;
+  padding: var(--space-24);
   background: var(--surface);
   box-shadow: var(--lift);
 }
@@ -25,10 +25,10 @@
 .now {
   margin: 0;
   border-radius: 16px;
-  padding: 16px 18px;
+  padding: var(--space-16);
   background: var(--surface-2);
   font-size: var(--fs-body);
-  line-height: 1.7;
+  line-height: var(--lh-body);
 }
 
 .now b {
@@ -39,14 +39,14 @@
 .opts {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .opt {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 18px 20px;
+  gap: var(--space-16);
+  padding: var(--space-16) var(--space-24);
   border-radius: 18px;
   background: var(--surface);
   box-shadow: var(--lift);
@@ -57,13 +57,13 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
 }
 
 .optName {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   flex-wrap: wrap;
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
@@ -100,14 +100,14 @@
 .plans {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
+  gap: var(--space-24);
 }
 
 /* 节点与每天用量两块 */
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  gap: 18px;
+  gap: var(--space-16);
   align-items: start;
 }
 
@@ -121,9 +121,9 @@
 .node {
   display: grid;
   grid-template-columns: 1fr auto auto;
-  gap: 12px;
+  gap: var(--space-12);
   align-items: center;
-  padding: 12px 0;
+  padding: var(--space-12) 0;
   border-top: 1px solid var(--border);
 }
 
@@ -150,8 +150,8 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 12px;
-  margin-bottom: 8px;
+  gap: var(--space-12);
+  margin-bottom: var(--space-8);
 }
 
 .cardHead h2 {
@@ -169,13 +169,13 @@
 .nodeLoad {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 6px 0 2px;
+  gap: var(--space-8);
+  padding: var(--space-8) 0 var(--space-2);
 }
 
 @media (max-width: 959px) {
   .card {
-    padding: 18px;
+    padding: var(--space-16);
     border-radius: 20px;
   }
 

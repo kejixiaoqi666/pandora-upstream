@@ -1,5 +1,18 @@
+import type { Locator, Page } from '@playwright/test'
 import { expireOrderSql, grant, newUser, sql } from './api.ts'
 import { backToSubs, card, expect, happened, openCard, nav, narrowShot, openCustomer, payByCashier, planCard, seen, step, tailOf, test, text, submit } from './fixtures.ts'
+
+/**
+ * 长按确认（ui/HoldButton，design-spec 第 9 节）：按住直到这次写请求的响应回来再松开。
+ * 与 fixtures 的 submit 同一口径，只认按下之后发出的第一个写请求
+ */
+async function hold(page: Page, target: Locator): Promise<void> {
+  const done = page.waitForResponse((r) => r.request().method() !== 'GET' && /\/v1\//.test(r.url()), { timeout: 20_000 })
+  await target.hover()
+  await page.mouse.down()
+  await done
+  await page.mouse.up()
+}
 
 // ============================================================================
 //  用户端 C5（超时单）与 C8（改名、按份换新链接、完成页的 App 更新说明）
@@ -74,7 +87,7 @@ test('C8：改名与按份换新链接', async ({ browser, world }) => {
     // 「这一份」里的操作行：名字以「换新链接」开头，后面是小字说明
     await card(page, '我的手机').getByRole('button', { name: /^换新链接/ }).click()
     const warn = await text(rotate.getByText('会发生什么', { exact: true }).locator('xpath=..'))
-    await submit(page, rotate.getByRole('button', { name: '换新链接' }))
+    await hold(page, rotate.getByRole('button', { name: '按住换新链接' }))
     await expect(page.getByRole('heading', { name: '已换新链接' })).toBeVisible()
     // 链接列表换好后重新拉取：等新链接的尾号出来再读
     await expect(page.getByRole('main').getByText(/^····\S{4}$/).first(), '换了新链接，尾号要变').not.toHaveText(`····${before}`)
@@ -83,14 +96,14 @@ test('C8：改名与按份换新链接', async ({ browser, world }) => {
     await narrowShot(page, 'C8b-rotated')
     await backToSubs(page)
     await (await openCard(page, '我的手机')).getByRole('button', { name: /^换新链接/ }).click()
-    await submit(page, rotate.getByRole('button', { name: '换新链接' }))
+    await hold(page, rotate.getByRole('button', { name: '按住换新链接' }))
     const wait = rotate.getByRole('button', { name: /^刚换过，\d+ 分钟后才能再换$/ })
     await expect(wait).toBeDisabled()
     const waitText = await text(wait)
     await rotate.getByRole('button', { name: '不换了' }).click()
     const momBefore = await tailOf(await openCard(page, '妈妈的'))
     await card(page, '妈妈的').getByRole('button', { name: /^换新链接/ }).click()
-    await submit(page, rotate.getByRole('button', { name: '换新链接' }))
+    await hold(page, rotate.getByRole('button', { name: '按住换新链接' }))
     await expect(page.getByRole('heading', { name: '已换新链接' })).toBeVisible()
     await expect(page.getByRole('main').getByText(/^····\S{4}$/).first()).not.toHaveText(`····${momBefore}`)
     const momAfter = await tailOf(page.getByRole('main'))

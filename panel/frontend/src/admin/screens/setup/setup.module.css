@@ -18,7 +18,7 @@
 }
 
 .go {
-  color: var(--info);
+  color: var(--link);
   font-size: var(--fs-body-sm);
   text-decoration: none;
   white-space: nowrap;

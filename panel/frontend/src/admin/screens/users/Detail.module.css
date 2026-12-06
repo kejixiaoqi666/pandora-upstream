@@ -33,7 +33,7 @@
 }
 
 .link {
-  color: var(--info);
+  color: var(--link);
   text-decoration: var(--link-decoration);
   text-decoration-color: var(--link-underline);
   text-underline-offset: 3px;

@@ -10,7 +10,7 @@
 
 .label {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .risks {
@@ -38,12 +38,12 @@
 
 .riskDetail {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .checking {
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body-sm);
 }
 
 .error {
@@ -59,6 +59,6 @@
   display: block;
   margin-top: var(--space-2);
   font-family: var(--font-mono);
-  font-size: var(--fs-micro);
+  font-size: var(--fs-body-sm);
   color: var(--text-2);
 }

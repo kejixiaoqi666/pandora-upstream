@@ -63,7 +63,7 @@
 }
 
 .link {
-  color: var(--info);
+  color: var(--link);
   text-decoration: none;
 }
 
@@ -131,7 +131,7 @@
 }
 
 .sla_ok {
-  color: var(--ok);
+  color: var(--text);
   white-space: nowrap;
 }
 

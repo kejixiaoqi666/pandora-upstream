@@ -13,7 +13,7 @@ import css from './guard.module.css'
 
 const PAGE = 30
 type Filter = 'open' | 'all'
-const STATUS_TONE: Record<string, 'warn' | 'danger' | 'ok' | 'neutral'> = { open: 'warn', confirmed: 'danger', false_positive: 'ok', closed: 'neutral' }
+const STATUS_TONE: Record<string, 'warn' | 'danger' | 'neutral'> = { open: 'warn', confirmed: 'danger', false_positive: 'neutral', closed: 'neutral' }
 
 /** 案件：把一个可疑账号的证据存档（每份快照带 SHA-256，事后不能改），对比前后变化，在这里停用或恢复账号 */
 export function CasesTab() {

@@ -58,7 +58,7 @@
   /* 多行框两个入口都是四边框 */
   border-width: 1px;
   padding: var(--space-8) var(--pad-input);
-  line-height: var(--body-leading);
+  line-height: var(--lh-body);
   resize: vertical;
 }
 
@@ -71,7 +71,7 @@
 
 .select {
   appearance: none;
-  padding-right: calc(var(--pad-input) + 20px);
+  padding-right: calc(var(--pad-input) + 20px); /* 几何：给右侧折线箭头让位 */
   cursor: pointer;
 }
 
@@ -92,7 +92,7 @@
 }
 
 .affix .control {
-  padding-right: calc(var(--pad-input) * 2 + var(--unit-len) * 1em);
+  padding-right: calc(var(--pad-input) * 2 + var(--unit-len) * 1em); /* 几何：给框内单位后缀让位 */
 }
 
 .unit {

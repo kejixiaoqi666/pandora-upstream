@@ -14,8 +14,8 @@
 .row {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 20px;
+  gap: var(--space-12);
+  padding: 0 var(--space-24);
   min-height: 62px;
   cursor: pointer;
   transition: background 0.15s;
@@ -42,9 +42,9 @@ button.row {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-12);
   width: 100%;
-  padding: 0 20px;
+  padding: 0 var(--space-24);
   min-height: 62px;
   cursor: pointer;
   transition: background 0.15s;
@@ -148,7 +148,7 @@ button.row:disabled:active {
   display: block;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin-top: 2px;
+  margin-top: var(--space-2);
 }
 
 /* 右侧值 */
@@ -192,14 +192,14 @@ button.row:disabled:active {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin: var(--space-32) 4px var(--space-12);
+  margin: var(--space-32) var(--space-4) var(--space-12);
 }
 
 .sectionTitle {
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
   color: var(--text);
-  margin: var(--space-32) 4px var(--space-12);
+  margin: var(--space-32) var(--space-4) var(--space-12);
 }
 
 .hRow .sectionTitle {
@@ -213,14 +213,14 @@ button.row:disabled:active {
   align-items: baseline;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin: var(--space-20) 6px var(--space-8);
+  margin: var(--space-24) var(--space-8) var(--space-8);
 }
 
 /* 窄屏覆盖（959px 以下） */
 @media (max-width: 959px) {
   .row,
   button.row {
-    padding: 0 16px;
+    padding: 0 var(--space-16);
   }
 
   .rt small {

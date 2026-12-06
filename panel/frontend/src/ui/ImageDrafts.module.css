@@ -152,8 +152,6 @@
   border-radius: 50%;
   background: color-mix(in srgb, var(--shade) 60%, transparent);
   color: var(--on-brand);
-  font-size: var(--fs-h3);
-  line-height: 1;
   cursor: pointer;
 }
 

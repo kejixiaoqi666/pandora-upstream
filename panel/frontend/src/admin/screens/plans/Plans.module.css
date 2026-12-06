@@ -239,7 +239,7 @@
   padding: var(--space-4) 0;
   border: 0;
   background: transparent;
-  color: var(--info);
+  color: var(--link);
   font: inherit;
   font-size: var(--fs-body-sm);
   cursor: pointer;

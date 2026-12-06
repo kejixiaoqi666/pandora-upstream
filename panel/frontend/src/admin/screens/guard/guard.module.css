@@ -231,7 +231,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--info);
+  color: var(--link);
   font: inherit;
   cursor: pointer;
   text-align: left;

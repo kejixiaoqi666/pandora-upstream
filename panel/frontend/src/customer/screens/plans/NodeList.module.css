@@ -26,7 +26,7 @@
 }
 
 .searchIn {
-  padding-left: 40px;
+  padding-left: 40px; /* 几何：给左侧放大镜让位 */
 }
 
 .none {

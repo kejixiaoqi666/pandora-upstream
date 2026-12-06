@@ -15,7 +15,7 @@ export const EXEMPT_LABEL: Readonly<Record<ExemptionKind, string>> = {
 
 export function exemptTone(kind: ExemptionKind): TagTone {
   if (kind === '') return 'warn'
-  return 'ok'
+  return 'neutral'
 }
 
 /** 把握中、低的来源不在「封国内机房」的封禁范围里（Go service/defense_compile.go 的 policyBlocks） */
@@ -40,7 +40,7 @@ export function observedText(r: ReplayReport): string {
 
 /** 手动开启「封国内机房」的风险等级（Go service/defense_risk.go 同口径）：1 可以启用、3 警告、4 危险（2 级「注意」随 7 天自动豁免一起取消，数值不重排） */
 export const RISK_VIEW: Readonly<Record<number, { tone: TagTone; label: string; body: string }>> = {
-  1: { tone: 'ok', label: '可以启用', body: '观察已满 30 天，会被封的国内云厂商来源都已处理，可以直接切到“强制执行”。' },
+  1: { tone: 'neutral', label: '可以启用', body: '观察已满 30 天，会被封的国内云厂商来源都已处理，可以直接切到“强制执行”。' },
   3: {
     tone: 'warn',
     label: '警告',

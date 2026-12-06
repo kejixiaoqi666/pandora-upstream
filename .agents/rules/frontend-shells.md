@@ -30,7 +30,7 @@ globs:
   - 侧栏收起成图标栏的功能与 `pandora-admin-sidebar` 存储键已删，不再恢复
   - 侧栏底部的工单提醒卡已删（12-06）：它和「工单」徽标、仪表盘「要处理」说的是同一件事，又只在仪表盘、工单以外的页面出现（看起来时有时无），窗口矮时还把「设置」「安全」挤出视野。待回复工单只看「工单」徽标与仪表盘，不再加回
   - 窄于 960（`useMedia('(max-width: 959px)')`）：主区顶上一条 52 高的手机顶栏（`Topbar.tsx`：汉堡「打开导航」+ 页名 + 操作插槽），侧栏变成 272 宽的抽屉：遮罩、Esc、换页、点遮罩关闭，收着时 `inert`
-  - 页头由外框画（`Shell.tsx`）：20px 模块名 + 计数插槽 + 弹性空白 + 操作插槽；下面是页签栏（ui `Tabs`）。内容列最宽 1120、页边距 28 / 32 / 72（手机 24 / 16）
+  - 页头由外框画（`Shell.tsx`）：页标题（模块名，`--fs-h1`）+ 计数插槽 + 弹性空白 + 操作插槽；下面是页签栏（ui `Tabs`）。内容列最宽 1120、页边距 28 / 32 / 72（手机 24 / 16）
   - 插槽：外框把计数格与操作格的元素经 `kit/PageActions` 的 `PageActionsProvider` 交下去，页面用 `PageActions` / `PageCount` 经 createPortal 放进来（照用户端 `PageHeadAside` 的做法）。手机（≤ 639，`useMedia('(max-width: 639px)')`）页头标题行整行隐藏，操作格换成顶栏右侧那格（`Topbar` 的 `actionsRef`），按钮压到 30 高
   - 三种外框模式（`modules.ts`）：详情 `isDetailRoute(module, tab, rest)`（`DETAIL_ROUTES` 登记的「模块:页签」且 rest 非空；不能写成「任何 rest 非空」，路由页把 rest 当范围用）——不画页头与页签栏；全幅 `fullBleed`（工单）——不画页头与页签栏、内容区无边距，给页面一块 `100vh`（窄屏减 52）的纵向 flex 容器；自画页头 `ownHead`（仪表盘）——不画标题行
   - 模块图标与外框图标在 `nav-icons.ts`（Hugeicons Pro），新模块要同时登记图标

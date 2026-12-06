@@ -22,7 +22,7 @@
   flex: 1;
 }
 
-/* 类型占比条：三段并排，颜色用墨色、蓝、灰三档，不引入新色相 */
+/* 类型占比条：几段并排，颜色用墨色与几档灰，不引入新色相 */
 .stack {
   display: flex;
   gap: var(--space-2);
@@ -43,7 +43,7 @@
 }
 
 .renewal {
-  background: var(--info);
+  background: var(--text-2);
 }
 
 .boost {
@@ -51,7 +51,7 @@
 }
 
 .upgrade {
-  background: var(--text-2);
+  background: var(--border-hover);
 }
 
 .legend {

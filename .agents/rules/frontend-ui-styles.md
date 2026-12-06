@@ -7,21 +7,18 @@ globs:
 
 # 面板前端：组件库与设计令牌
 
-- 设计规范的唯一依据是 `src/styles/design-tokens.ts`（用户端样稿 `dev/prototype/customer-v5.html`、后台样稿 `dev/prototype/admin-v4.html` 落成的令牌）：颜色、字号、间距、圆角、控件高度都先落成令牌，组件（CSS Modules）只引用令牌，不写色值
+- 样式规则只在 `design-spec.md`（两端共用一份）；数值只在令牌：`src/styles/design-tokens.ts` 与 `tokens.css`、`roles.css`。本文件只讲令牌和 ui 组件的写法。组件（CSS Modules）只引用令牌，不写色值
 - 一套设计规范、两种密度（D1，11-30）：`<html data-density>` 由 `core/theme-boot.js` 首帧前按入口写，用户端 `comfortable`、管理后台 `compact`。密度只管尺寸和疏密，颜色、字体、圆角、图标两端相同
-  - `styles/tokens.css`：字号（`--fs-*`，一条刻度 11 12 13 14 15 16 18 20 24 36；舒适 正文 16 / 次要 14 / 中文最小 13 / 纯数字英文最小 12；紧凑 12-06 起页标题 20、区块标题 16、正文 14，次要、中文最小、纯数字英文最小都是 13，即后台最小 13）、正文行高 `--lh-body`（1.6 / 1.5）、动效时长与幅度在两个 `[data-density='…']` 块里；`--fs-display`、`--fs-h1`、间距、圆角、缓动、`--motion-dur-hold` 在 `:root`。值与 `design-tokens.ts` 的 `TYPE_SCALE`、`BODY_LEADING`、`MOTION_TOKENS`、`MOTION_EASE`、`RADIUS_SCALE` 同源
+  - `styles/tokens.css`：字号（`--fs-*`，值看 `TYPE_SCALE`；每端用哪几档见 `design-spec.md` 第 2 节）、正文行高 `--lh-body`（1.6 / 1.5）、动效时长与幅度在两个 `[data-density='…']` 块里；`--fs-display`、`--fs-h1`、间距、圆角、缓动、`--motion-dur-hold` 在 `:root`。值与 `design-tokens.ts` 的 `TYPE_SCALE`、`BODY_LEADING`、`MOTION_TOKENS`、`MOTION_EASE`、`RADIUS_SCALE` 同源
   - `styles/roles.css`：角色令牌分共用块 `:root`（`ROLE_TOKENS`：颜色怎么用、字体、圆角、边框）和两个密度块（`DENSITY_ROLE_TOKENS`：控件高度、内边距、表格行高 `--row-h` / `--row-h-2`、字号映射、装饰开关）。两个密度块的键必须相同；守卫 `tests/tokens.test.ts`（还核对 roles.css 里没有 `data-app`、密度块不覆盖颜色与圆角）与 Storybook「设计规范/令牌核对」（浏览器算出的值）
   - 密度选择器不带 `:root`（`[data-density='compact']`），页面里一块区域也能单独换密度；引用字号的角色令牌（`--body-size`、`--button-font-size` 等）因此写在密度块里，var() 在声明处求值
-  - 字号只用 `--fs-*`，不写刻度外的值（13.5、12.5 这类）。后台的外框、kit、页面不写 px 字号（`tests/tokens.test.ts` 的 `adminStyled`），用户端见 customer-kit.md
-  - 悬停不加下划线（两端，12-06）：`--link-hover-decoration: none`，组件与页面 CSS 不写 `text-decoration: underline`（守卫同上，全站扫）。`Button` 四个 variant：`primary`、`secondary`、`text`、`danger`（紧凑密度下 danger 是次按钮外观的红字，角色令牌 `--button-danger-*`）
   - 圆角一条刻度：tag 6、sm 8、md 10、lg 12、xl 16、pill 999；组件只用 `--radius-control`（md）、`--radius-card`（lg）、`--dialog-radius`（xl）
   - 动效：时长与缓动只用 `--motion-*`（press 80、fast 140、base 220 / 140、slow 300 / 140、spring 550 / 140；紧凑全部 ≤ 150ms、没有回弹）；弹簧 `--motion-ease-spring` 是 Motion Plus `generate_css_easing` 生成的 `linear()`（perceptual 0.3s、bounce 0.25）。`prefers-reduced-motion: reduce` 在 tokens.css 里把位移、缩放、回弹归零、时长降到 120ms（`REDUCED_MOTION`），组件不各自判断。长按确认时长 `HOLD_CONFIRM_MS`（1200）在 `design-tokens.ts`，CSS 是 `--motion-dur-hold`
   - 组件里不写入口或密度分支。确实要入口选择器时用 `:root[data-app='…']`，现有一处：`Toast.module.css` 的用户端窄屏上移
   - 用户端也在用的组件（Skeleton、Toast、Empty、QueryView、Input、Tag、Segmented、ConfirmModal、Switch、Select、Modal、Button、CountBadge）只经角色令牌改外观
-- 颜色两端同一套：后台不再另有颜色覆盖（D1 删了 `html[data-app='admin']` 的 37 键与 `ADMIN_OVERRIDES` / `ADMIN_RADIUS`）。品牌色两端都是森林绿 `--brand`，后台只在主按钮、选中态、链接与焦点用它；文字色在所有浅底（含 `--surface-3`、各 `-soft`）上 ≥ 4.5:1，Storybook 的无障碍检查不给任何 story 关对比度一条
-- 间距按**运行时**算（12-06）：浏览器算出的 padding / margin / gap 只落在 {0,2,4,8,12,16,24,32}，组件默认值、`calc` 与令牌叠出来的值也算。源码守卫拦不住这些，后台由 `tests/browser/admin.spec.ts` 的 S1 在 CI 里逐页读 `getComputedStyle` 判；放行的只有几何尺寸（搜索框图标位 30、单位后缀右内距、图表横轴、读屏元素、1px 发丝 gap、auto 外边距）。偏移量写成密度角色令牌（如 `--button-strong-pad-extra`、`--pad-button-dialog`），后台取刻度上的值，用户端保持原样
-- `Table` 单元格上下各 8、左右 12：单行仍是 44 高，主行加副行的两行格不贴分隔线；行尾「⋯」一律 `--h-control-xs`（24：24 + 上下 8 + 1px 分隔线仍在 44 里），不撑高单行
-- 叠放的切换控件下一级比上一级弱（12-06）：页签 `Tabs`（下划线）→ 子页导航 `Tabs variant="section"`（同字号 14、无下划线、选中加粗）→ 筛列表 `FilterTabs`（无外框的胶囊，选中浅品牌底）。`Segmented` 切视图，带框；分段下面的筛选用 `FilterTabs`，不再叠一排带框分段
+- 颜色两端同一套：后台不再另有颜色覆盖（D1 删了 `html[data-app='admin']` 的 37 键与 `ADMIN_OVERRIDES` / `ADMIN_RADIUS`），怎么用见 `design-spec.md` 第 3 节；文字色在所有浅底（含 `--surface-3`、各 `-soft`）上 ≥ 4.5:1，Storybook 的无障碍检查不给任何 story 关对比度一条
+- 间距刻度、叠放的切换控件、表格密度这些规则在 `design-spec.md`；`Table` 单元格上下 `--space-8`、左右 `--space-12`，行尾「⋯」用 `--h-control-xs`，不撑高单行
+- 改共用组件（`ui/`、`shell/`、`styles/`）会同时改两端：要么用密度角色令牌让另一端不变，要么在提交说明里写 `UI-Changed: customer` / `UI-Changed: admin`，CI 的 `ui-guard` 两端截图比对，变了没写就红（`panel/frontend/tests/ui/`）
 - `ui/*.module.css` 只能引用全局令牌或本文件声明的局部变量。守卫：`tests/tokens.test.ts` 的 "ui/%s only references declared custom properties"
 - 样式一律用 CSS Modules；React 的 `style` 属性只用于真正动态的尺寸（列宽、抽屉宽度、骨架尺寸）
 - 弹层用浏览器原生能力，不自己造

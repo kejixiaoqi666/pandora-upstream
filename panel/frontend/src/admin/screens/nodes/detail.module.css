@@ -82,7 +82,7 @@
 .chartCurLine {
   width: 14px;
   height: 2px;
-  background: var(--info);
+  background: var(--text-2);
 }
 
 .chartCurLabel {
@@ -241,7 +241,7 @@
 }
 
 .okText {
-  color: var(--ok);
+  color: var(--text);
 }
 
 .warnText {

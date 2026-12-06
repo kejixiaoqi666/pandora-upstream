@@ -19,7 +19,7 @@ export function InsidersCard() {
   const list = useGuardInsiders({ ...(kind ? { kind } : {}), ...(q.trim() ? { q: q.trim() } : {}), limit: PAGE, offset })
   const columns: TableColumn<GuardInsider>[] = [
     { key: 'value', header: '内容', render: (r) => <span className={`${css.mono} ${css.ellipsis}`} title={r.value}>{r.value}</span> },
-    { key: 'kind', header: '类型', width: '72px', render: (r) => <Tag tone={r.kind === 'email' ? 'info' : 'neutral'}>{r.kind === 'email' ? '邮箱' : 'IP'}</Tag> },
+    { key: 'kind', header: '类型', width: '72px', render: (r) => <Tag tone="neutral">{r.kind === 'email' ? '邮箱' : 'IP'}</Tag> },
     { key: 'label', header: '来源标签', width: '150px', hideOnMobile: true, render: (r) => <span className={css.muted}>{r.label || '—'}</span> },
     { key: 'note', header: '备注', hideOnMobile: true, render: (r) => <span className={`${css.ellipsis} ${css.muted}`} title={r.note || undefined}>{r.note || '—'}</span> },
     { key: 'at', header: '记录时间', width: '168px', hideOnMobile: true, render: (r) => <span className={css.time}>{formatDateTime(r.created_at)}</span> },

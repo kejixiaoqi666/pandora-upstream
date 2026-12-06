@@ -1,7 +1,7 @@
 .p {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-16);
 }
 
 .code {
@@ -12,14 +12,14 @@
 }
 
 .go {
-  margin-top: 16px;
+  margin-top: var(--space-16);
 }
 
 .link {
   all: unset;
   cursor: pointer;
   display: block;
-  margin: 14px auto 0;
+  margin: var(--space-16) auto 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   text-align: center;
@@ -38,9 +38,9 @@
 .gc {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 0 0 16px;
-  padding: 18px 20px;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-16);
+  padding: var(--space-16) var(--space-24);
   border-radius: 18px;
   background: var(--surface-2);
   box-shadow: 0 0 0 1px var(--border);
@@ -62,25 +62,25 @@
 .gcNote {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin: 2px 0 0;
+  margin: var(--space-2) 0 0;
 }
 
 .error {
   font-size: var(--fs-body-sm);
   color: var(--danger);
-  margin: 10px 2px 0;
+  margin: var(--space-8) var(--space-2) 0;
 }
 
 .hint {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin: 4px 6px;
+  margin: var(--space-4) var(--space-8);
 }
 
 .history {
-  margin-top: 34px;
+  margin-top: var(--space-32);
 }
 
 .historyTitle {
-  margin: 0 4px 10px;
+  margin: 0 var(--space-4) var(--space-8);
 }

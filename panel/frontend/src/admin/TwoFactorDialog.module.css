@@ -37,7 +37,7 @@
   height: 160px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: #fff; /* 固定色：二维码要白底才扫得出 */
   image-rendering: pixelated;
 }
 

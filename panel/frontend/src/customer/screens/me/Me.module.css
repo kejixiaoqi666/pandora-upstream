@@ -5,8 +5,8 @@
 .card {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 18px;
+  gap: var(--space-12);
+  padding: var(--space-16);
   border-radius: 22px;
   background: var(--surface);
   box-shadow: var(--lift), 0 0 0 1px var(--border);
@@ -33,12 +33,12 @@
 
 .who b .chip {
   font-weight: var(--fw-semibold);
-  margin-left: 6px;
+  margin-left: var(--space-4);
 }
 
 .who small {
   display: block;
-  margin-top: 3px;
+  margin-top: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   overflow: hidden;
@@ -54,16 +54,16 @@
 .tiles {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 14px;
+  gap: var(--space-8);
+  margin-top: var(--space-16);
 }
 
 .tile {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
-  padding: 14px 14px 13px;
+  gap: var(--space-2);
+  padding: var(--space-16) var(--space-16) var(--space-12);
   border-radius: 18px;
   background: var(--surface);
   box-shadow: var(--lift);
@@ -79,7 +79,7 @@
 /* 图标在标题上方，隔 8px；链接行里 Icon 由套件渲染成 svg */
 .tile svg {
   color: var(--brand);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
 }
 
 .tile b {
@@ -105,9 +105,9 @@
 .ref {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 14px;
-  padding: 16px 16px 16px 18px;
+  gap: var(--space-12);
+  margin-top: var(--space-16);
+  padding: var(--space-16) var(--space-16) var(--space-16) var(--space-16);
   border-radius: 18px;
   background: var(--brand);
   color: var(--on-brand);
@@ -133,7 +133,7 @@
 
 .refText small {
   display: block;
-  margin-top: 3px;
+  margin-top: var(--space-4);
   font-size: var(--fs-body-sm);
   color: color-mix(in srgb, var(--on-brand) 72%, transparent);
 }
@@ -146,7 +146,7 @@
 .refGo {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-2);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
   color: var(--on-brand);
@@ -155,11 +155,11 @@
 
 /* 分组行与退出登录 */
 .rows {
-  margin-top: 14px;
+  margin-top: var(--space-16);
 }
 
 .out {
-  margin-top: 22px;
+  margin-top: var(--space-24);
 }
 
 /* 补回：plan（对应 TSX 里补回的结构，默认界面也用） */

@@ -3,13 +3,13 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-16);
 }
 
 .head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .title {
@@ -21,20 +21,20 @@
 
 .next {
   border-radius: 22px;
-  padding: 20px 22px;
+  padding: var(--space-24);
   background: var(--surface);
   box-shadow: var(--lift), 0 0 0 1.5px var(--border);
 }
 
 .card {
   border-radius: 22px;
-  padding: 20px 22px;
+  padding: var(--space-24);
   background: var(--surface);
   box-shadow: var(--lift);
 }
 
 .label {
-  margin: 18px 0 8px;
+  margin: var(--space-16) 0 var(--space-8);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
   color: var(--text-2);
@@ -50,15 +50,15 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 .list li {
   position: relative;
   display: block;
-  padding: 0 0 0 16px;
+  padding: 0 0 0 var(--space-16);
   font-size: var(--fs-body-sm);
-  line-height: 1.7;
+  line-height: var(--lh-body);
   color: var(--text);
 }
 
@@ -76,12 +76,12 @@
 .text {
   margin: 0;
   font-size: var(--fs-body-sm);
-  line-height: 1.7;
+  line-height: var(--lh-body);
   color: var(--text);
 }
 
 .again {
-  margin: 14px 0 0;
+  margin: var(--space-16) 0 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -89,7 +89,7 @@
 @media (max-width: 959px) {
   .next,
   .card {
-    padding: 18px 18px;
+    padding: var(--space-16);
     border-radius: 20px;
   }
 }

@@ -88,7 +88,7 @@ function AttentionPanel({ a }: { a: DefenseAttention }) {
   if (a.items.length === 0) {
     return (
       <div className={css.calm} role="status">
-        <Tag tone="ok">正常</Tag>
+        <Tag tone="neutral">正常</Tag>
         <span>{calmLine(a)}</span>
       </div>
     )

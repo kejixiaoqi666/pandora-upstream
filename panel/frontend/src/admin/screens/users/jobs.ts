@@ -4,8 +4,8 @@ import type { GenerationJob } from './opsSchemas'
 
 export const JOB_STATUS_VIEW: Record<GenerationJob['status'], { label: string; tone: 'neutral' | 'info' | 'ok' | 'danger' }> = {
   queued: { label: '排队中', tone: 'neutral' },
-  running: { label: '生成中', tone: 'info' },
-  succeeded: { label: '已完成', tone: 'ok' },
+  running: { label: '生成中', tone: 'neutral' },
+  succeeded: { label: '已完成', tone: 'neutral' },
   failed: { label: '已停止', tone: 'danger' },
 }
 

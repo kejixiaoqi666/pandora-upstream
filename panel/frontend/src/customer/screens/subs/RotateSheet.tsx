@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { failureText } from '../../../core/error-ref'
 import { navigate } from '../../../core/router'
+import { HoldButton } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
 import { Callout, flowCss } from '../common/Flow'
 import type { Naming } from '../common/purchase'
@@ -11,6 +12,7 @@ import css from './Sheets.module.css'
 /**
  * 弹层「换一个新链接？」（原型 sheetRotate）：只换这一份，别的份不受影响；按份限频，
  * 超限（429）时按钮置灰写剩下的冷却时间。换好后去完成页，把新链接与「添加到 App」放在最上面。
+ * 旧链接马上失效、不可撤销，确认键长按（design-spec 第 9 节）。
  */
 export function RotateSheet({ sub, held, naming, onClose }: { sub: Subscription | null; held: readonly Subscription[]; naming: Naming; onClose: () => void }) {
   // Sheet 一直挂着（开关只改 open），关掉时原生 dialog 才会把焦点还给点开它的按钮；
@@ -22,15 +24,13 @@ export function RotateSheet({ sub, held, naming, onClose }: { sub: Subscription 
   const wait = rotate.isError ? rotateWaitText(rotate.error) : null
   const failed = rotate.isError && !wait ? failureText(rotate.error, '没换成，请稍后再试') : null
 
-  function go() {
+  // 长按按满才执行；失败时抛出，按钮退回初始状态（错误写在弹层里）
+  async function go() {
     if (!sub) return
     const oldTail = naming.tail(sub)
-    rotate.mutate(sub.id, {
-      onSuccess: () => {
-        onClose()
-        navigate(`/subs/${sub.id}/rotated`, { query: { old: oldTail } })
-      },
-    })
+    await rotate.mutateAsync(sub.id)
+    onClose()
+    navigate(`/subs/${sub.id}/rotated`, { query: { old: oldTail } })
   }
 
   return (
@@ -44,9 +44,16 @@ export function RotateSheet({ sub, held, naming, onClose }: { sub: Subscription 
           <Btn tone="soft" onClick={onClose}>
             不换了
           </Btn>
-          <Btn tone="danger" busy={rotate.isPending} disabled={wait !== null} onClick={go} id="btn-rotate-go">
-            {wait ?? '换新链接'}
-          </Btn>
+          {/* 冷却中只给置灰的按钮写剩下的时间（长按键不折行，放不下这句） */}
+          {wait !== null ? (
+            <Btn tone="danger" disabled>
+              {wait}
+            </Btn>
+          ) : (
+            <HoldButton onConfirm={go} confirmAgainLabel="再点一次确认换新链接" doneLabel="已换新链接">
+              按住换新链接
+            </HoldButton>
+          )}
         </>
       }
     >

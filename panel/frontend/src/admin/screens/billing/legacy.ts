@@ -10,7 +10,7 @@ export type LegacyRow = z.output<typeof legacyRowSchema>
 
 export const LEGACY_KINDS: Readonly<Record<LegacyRow['kind'], string>> = { new: '新购', renewal: '续费', upgrade: '变更套餐', reset_traffic: '流量重置' }
 export const LEGACY_STATUSES: Readonly<Record<LegacyRow['status'], { label: string; tone: 'ok' | 'neutral' }>> = {
-  completed: { label: '已完成', tone: 'ok' },
+  completed: { label: '已完成', tone: 'neutral' },
   offset: { label: '已折抵', tone: 'neutral' },
   cancelled: { label: '已取消', tone: 'neutral' },
 }

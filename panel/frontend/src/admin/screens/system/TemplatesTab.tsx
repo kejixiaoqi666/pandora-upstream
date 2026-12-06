@@ -57,7 +57,7 @@ export function TemplatesTab() {
                   align: 'right',
                   render: (r) => {
                     if (r.status.label === '已自定义') {
-                      return <Tag tone="info">已自定义</Tag>
+                      return <Tag tone="neutral">已自定义</Tag>
                     }
                     if (r.status.tone === 'warn') {
                       return <span className={css.statusWarn}>{r.status.label}</span>

@@ -6,7 +6,7 @@
 }
 
 .count {
-  margin-right: 10px;
+  margin-right: var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -56,7 +56,7 @@
 }
 
 .cap {
-  margin: 10px 6px 0;
+  margin: var(--space-8) var(--space-8) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }

@@ -1,0 +1,79 @@
+{
+  "customer": {
+    "spacing": {
+      "/subs": [
+        "div.eyebrow paddingRight=110",
+        "span.dot marginLeft=6",
+        "span.v marginLeft=30"
+      ],
+      "/plans": [
+        "span.dot marginLeft=6"
+      ],
+      "/checkout?plan=6f1c2a10-0000-4000-8000-000000000001": [
+        "span.dot marginLeft=6"
+      ],
+      "/orders": [
+        "span.dot marginLeft=6"
+      ],
+      "/wallet": [
+        "span.dot marginLeft=6"
+      ],
+      "/referral": [
+        "span.dot marginLeft=6"
+      ],
+      "/messages": [
+        "span.dot marginLeft=6",
+        "span.ico marginTop=1"
+      ],
+      "/tickets": [
+        "span.dot marginLeft=6"
+      ],
+      "/help": [
+        "label.search input paddingLeft=42",
+        "span.dot marginLeft=6"
+      ],
+      "/account": [
+        "span.dot marginLeft=6"
+      ],
+      "/me": [
+        "main.main paddingBottom=200",
+        "span.dot marginLeft=6"
+      ],
+      "open:account-menu": [
+        "span.amSeg marginLeft=15"
+      ],
+      "open:orders-open": [
+        "div.rc paddingLeft=66"
+      ]
+    },
+    "font-size": {
+      "/me": [
+        "span.word fontSize=22"
+      ]
+    },
+    "font-weight": {}
+  },
+  "admin": {
+    "spacing": {
+      "open:palette": [
+        "dialog.overlay paddingTop=126",
+        "input.input paddingBottom=1",
+        "input.input paddingTop=1"
+      ],
+      "open:dash-drawer": [
+        "button.close paddingBottom=1",
+        "button.close paddingLeft=6",
+        "button.close paddingRight=6",
+        "button.close paddingTop=1",
+        "p.mono marginBottom=13",
+        "p.mono marginTop=13"
+      ]
+    },
+    "font-size": {
+      "open:dash-drawer": [
+        "small.diagnosticSource fontSize=11.6667"
+      ]
+    },
+    "font-weight": {}
+  }
+}

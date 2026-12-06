@@ -214,7 +214,7 @@
 }
 
 .dot_ok {
-  background: var(--ok);
+  background: var(--text-2);
 }
 
 .dot_danger {

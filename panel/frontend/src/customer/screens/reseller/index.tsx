@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { formatMoney } from '../../../core/format'
-import { Checkbox, DangerConfirm, Empty, Input, Menu, Pager, Segmented, Skeleton, Tabs, Tag, TextArea, useToast, type MenuEntry } from '../../../ui'
+import { Checkbox, DangerConfirm, Empty, FilterTabs, HoldButton, Input, Menu, Pager, Skeleton, Tabs, Tag, TextArea, useToast, type FilterTabItem, type MenuEntry } from '../../../ui'
 import { BigNumber, Btn, Icon, Meta, Num, Rows, Row, Sheet } from '../../kit'
 import { useResellerMe, type ResellerMe } from '../../queries'
 import { LoadError } from '../common/Blocks'
@@ -290,22 +290,13 @@ function SubsTab({ me, total, onExport }: { me: ResellerMe; total: number; onExp
     setSel(NO_SELECTION)
   }
   const exportPicked = (): ExportSource => (sel.all ? { kind: 'all', filter: scope, excluded: [...sel.excluded] } : { kind: 'picked', ids: [...sel.picked.keys()] })
-  const states: readonly { value: ResellerState | ''; label: ReactNode }[] = [
-    {
-      value: '',
-      label: (
-        <>
-          全部 <em className={css.tabNum}>{total}</em>
-        </>
-      ),
-    },
+  // 筛列表用 FilterTabs（规范第 6 节）；只给要处理的「已过期」带份数，其余不放总数
+  const states: readonly FilterTabItem<ResellerState | ''>[] = [
+    { value: '', label: '全部' },
     ...(['live', 'pending', 'expired', 'ended'] as const).map((s) => ({
       value: s,
-      label: (
-        <>
-          {STATE_TEXT[s]} <em className={css.tabNum}>{me.counts[s]}</em>
-        </>
-      ),
+      label: STATE_TEXT[s],
+      count: s === 'expired' && me.counts.expired > 0 ? me.counts.expired : undefined,
     })),
   ]
 
@@ -343,7 +334,7 @@ function SubsTab({ me, total, onExport }: { me: ResellerMe; total: number; onExp
           <>
             <div className={css.toolsRow}>
               <div className={css.scrollX}>
-                <Segmented size="sm" label="状态" value={filter.state} onChange={(state) => change({ state })} options={states} />
+                <FilterTabs label="状态" value={filter.state} onChange={(state) => change({ state })} items={states} />
               </div>
               <form
                 className={css.search}
@@ -944,21 +935,19 @@ function RotateSheet({ item, onClose }: { item: ResellerItem | null; onClose: ()
     onClose()
   }
 
-  function go() {
+  // 那位客户的所有设备断开、影响他人，确认键长按（design-spec 第 9 节）；失败抛出，按钮退回初始状态
+  async function go() {
     if (!item) return
-    rotate.mutate(
-      { id: item.id, key: key.keyFor(item.id) },
-      {
-        onSuccess: (r) => {
-          key.reset()
-          setFresh(r.link)
-        },
-        onError: (e) => {
-          if (endsIntent(e)) key.reset()
-          setError(e.message || '没重置成，请稍后再试')
-        },
-      },
-    )
+    setError(null)
+    try {
+      const r = await rotate.mutateAsync({ id: item.id, key: key.keyFor(item.id) })
+      key.reset()
+      setFresh(r.link)
+    } catch (e) {
+      if (endsIntent(e)) key.reset()
+      setError((e instanceof Error && e.message) || '没重置成，请稍后再试')
+      throw e
+    }
   }
 
   async function copy() {
@@ -979,12 +968,12 @@ function RotateSheet({ item, onClose }: { item: ResellerItem | null; onClose: ()
           </Btn>
         ) : (
           <>
-            <Btn tone="soft" onClick={close}>
+            <Btn tone="soft" onClick={close} disabled={rotate.isPending}>
               不重置
             </Btn>
-            <Btn tone="danger" busy={rotate.isPending} onClick={go}>
-              重置链接
-            </Btn>
+            <HoldButton onConfirm={go} confirmAgainLabel="再点一次确认重置链接" doneLabel="已重置">
+              按住重置链接
+            </HoldButton>
           </>
         )
       }

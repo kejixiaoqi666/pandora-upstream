@@ -95,3 +95,79 @@ jobs:
         run: |
           npx playwright install --with-deps --only-shell chromium
           npm run test-storybook
+
+  # 界面守卫（两端，假后端，冻结时钟）：拦「改了共用组件，另一端也跟着变了却没人发现」。
+  # 运行时检查：间距、字号、字重在 .agents/rules/design-spec.md 的清单上（已知没收完的在 tests/ui/pending.json，只许变短）；
+  # 截图对比：base 提交的页面先截一遍，再和这次的比。有意改的端在提交说明里写 `UI-Changed: customer` / `admin`，
+  # 不同照样记进报告与 summary，只是不判红。编排都在 panel/frontend/tests/ui/run.sh
+  ui-guard:
+    name: Panel UI guard (runtime styles and screenshots, both apps)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: panel/frontend
+    env:
+      UI_OUT: ${{ runner.temp }}/ui
+      UI_WORK: ${{ runner.temp }}/ui-work
+    steps:
+      # 要 base 提交与中间提交的说明（UI-Changed 尾注），取全历史
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+          registry-url: https://npm.collectui.pro/
+          scope: '@hugeicons-pro'
+      - uses: ./.github/actions/branch-cache
+        with:
+          kind: npm
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('panel/frontend/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-${{ runner.arch }}-
+      # PR 比目标分支的 base，推送比推送前的提交；新分支的 before 是全 0，run.sh 当作没有 base（只跑运行时检查）
+      - name: Pick base commit
+        id: base
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: echo "sha=${PR_BASE:-$PUSH_BEFORE}" >> "$GITHUB_OUTPUT"
+      # 令牌只在装依赖的步骤：当前检出 npm ci；base 的锁文件不同时它的 worktree 也在这一步装
+      - name: Install locked dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          npm ci
+          UI_PREPARE_ONLY=1 tests/ui/run.sh "$BASE_SHA"
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/branch-cache
+        with:
+          kind: playwright
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: UI guard
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          tests/ui/run.sh "$BASE_SHA"
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f "$UI_OUT/summary.md" ]; then cat "$UI_OUT/summary.md"; else echo "### 界面守卫：没有 base，只跑了运行时检查"; fi >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-guard
+          path: |
+            ${{ runner.temp }}/ui/html
+            ${{ runner.temp }}/ui/test-results
+            ${{ runner.temp }}/ui/summary.md
+          retention-days: 7

@@ -22,13 +22,13 @@
   max-width: 40ch;
   color: var(--text-2);
   font-size: var(--fs-body);
-  line-height: 1.7;
+  line-height: var(--lh-body);
 }
 
 .ray {
   margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
 }
 
 .ray code {

@@ -6,8 +6,8 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 22px;
+  gap: var(--space-16);
+  margin-bottom: var(--space-24);
 }
 
 .tbL {
@@ -22,7 +22,7 @@
 
 /* 页签分段下面一行说明（展示稿 .seg-cap） */
 .segCap {
-  margin: 10px 0 0;
+  margin: var(--space-8) 0 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -31,7 +31,7 @@
 .plans {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 /* ---------------------------------------------------------------------------
@@ -40,9 +40,9 @@
 .boost {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 22px;
-  padding: 6px 4px;
+  gap: var(--space-12);
+  margin-top: var(--space-24);
+  padding: var(--space-8) var(--space-4);
   color: inherit;
   text-decoration: none;
 }
@@ -78,7 +78,7 @@
 }
 
 .boostTx small {
-  margin-left: 8px;
+  margin-left: var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -111,8 +111,8 @@
 .pkHead {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 2px 12px;
-  padding: 16px;
+  gap: var(--space-2) var(--space-12);
+  padding: var(--space-16);
   width: 100%;
   text-align: left;
   background: none;
@@ -124,7 +124,7 @@
 .pkN {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
   color: var(--text);
@@ -148,21 +148,21 @@
   font-size: var(--fs-body);
   color: var(--text);
   letter-spacing: -0.02em;
-  margin-right: 3px;
+  margin-right: var(--space-4);
 }
 
 .pkB {
-  padding: 0 16px 16px;
+  padding: 0 var(--space-16) var(--space-16);
 }
 
 .pkAlt {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
 
 .pkAct {
-  margin-top: 14px;
+  margin-top: var(--space-16);
 }
 
 .pkAct > * {
@@ -170,7 +170,7 @@
 }
 
 .pkNote {
-  margin: 10px 0 0;
+  margin: var(--space-8) 0 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   text-align: center;
@@ -200,12 +200,12 @@
   .toolbar {
     flex-direction: column;
     align-items: stretch;
-    gap: 12px;
-    margin-bottom: 16px;
+    gap: var(--space-12);
+    margin-bottom: var(--space-16);
   }
 
   .segCap {
-    margin-top: 8px;
+    margin-top: var(--space-8);
   }
 
   /* 分段控件拉满一行（高于组件自身的 fit-content） */
@@ -216,7 +216,7 @@
   /* 选项平分整行（展示稿手机上的 .seg） */
   .toolbar [role='radio'] {
     flex: 1;
-    padding: 0 6px;
+    padding: 0 var(--space-8);
   }
 
   .plans {
@@ -225,8 +225,8 @@
 
   .pick {
     display: grid;
-    gap: 10px;
-    margin-top: 2px;
+    gap: var(--space-8);
+    margin-top: var(--space-2);
   }
 }
 

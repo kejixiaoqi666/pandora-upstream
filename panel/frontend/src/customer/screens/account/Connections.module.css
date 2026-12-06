@@ -3,13 +3,13 @@
   border-radius: 20px;
   background: var(--surface);
   box-shadow: var(--lift);
-  padding: 18px 20px 20px;
+  padding: var(--space-16) var(--space-24) var(--space-24);
 }
 
 .head {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-12);
 }
 
 .ri {
@@ -33,7 +33,7 @@
   display: block;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin-top: 2px;
+  margin-top: var(--space-2);
 }
 
 .text b {
@@ -48,7 +48,7 @@
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-semibold);
   color: var(--link);
-  padding: 8px 6px;
+  padding: var(--space-8);
   transition: color 0.15s;
 }
 
@@ -64,10 +64,10 @@
 .group {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-8);
   flex-wrap: wrap;
-  margin-top: 16px;
-  padding-top: 14px;
+  margin-top: var(--space-16);
+  padding-top: var(--space-16);
   box-shadow: 0 -1px 0 var(--border);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
@@ -81,16 +81,16 @@
 }
 
 .group a:hover {
-  text-decoration: underline;
+  color: var(--link-hover);
 }
 
 /* Telegram 绑定弹层 */
 .flow {
   display: grid;
   grid-template-columns: 1fr 168px;
-  gap: 22px;
+  gap: var(--space-24);
   align-items: center;
-  margin-top: 14px;
+  margin-top: var(--space-16);
 }
 
 .how {
@@ -99,16 +99,16 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-8);
   counter-reset: tg-how;
 }
 
 .how li {
   display: flex;
-  gap: 10px;
+  gap: var(--space-8);
   padding: 0;
   font-size: var(--fs-body-sm);
-  line-height: 1.55;
+  line-height: var(--lh-body);
   color: var(--text-2);
   counter-increment: tg-how;
 }
@@ -141,7 +141,7 @@
 .qrBox {
   width: 168px;
   height: 168px;
-  padding: 12px;
+  padding: var(--space-12);
   border-radius: 18px;
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border), 0 14px 30px -18px color-mix(in srgb, var(--shade) 45%, transparent);
@@ -174,7 +174,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .qrOver b {
@@ -183,15 +183,15 @@
 }
 
 .mainBtn {
-  margin-top: 18px;
+  margin-top: var(--space-16);
 }
 
 .wait {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  margin-top: 14px;
+  gap: var(--space-8);
+  margin-top: var(--space-16);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -223,8 +223,8 @@
 }
 
 .manual {
-  margin-top: 16px;
-  padding-top: 14px;
+  margin-top: var(--space-16);
+  padding-top: var(--space-16);
   box-shadow: 0 -1px 0 var(--border);
 }
 
@@ -250,7 +250,7 @@
 }
 
 .manual p {
-  margin: 12px 2px 8px;
+  margin: var(--space-12) var(--space-2) var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -268,13 +268,13 @@
 
 .done {
   text-align: center;
-  padding: 6px 0 0;
+  padding: var(--space-8) 0 0;
 }
 
 .doneIcon {
   width: 56px;
   height: 56px;
-  margin: 10px auto 14px;
+  margin: var(--space-8) auto var(--space-16);
   border-radius: 50%;
   background: var(--surface-2);
   color: var(--text-2);
@@ -291,15 +291,15 @@
 }
 
 .done p {
-  margin: 8px auto 0;
+  margin: var(--space-8) auto 0;
   max-width: 360px;
   font-size: var(--fs-body-sm);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   color: var(--text-2);
 }
 
 .doneBtn {
-  margin-top: 18px;
+  margin-top: var(--space-16);
 }
 
 /* 通知方式 */
@@ -314,7 +314,7 @@
   display: grid;
   grid-template-columns: 1fr 76px 76px;
   align-items: center;
-  padding: 14px 20px;
+  padding: var(--space-16) var(--space-24);
 }
 
 .pf + .pf {
@@ -332,11 +332,11 @@
   display: block;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin-top: 2px;
+  margin-top: var(--space-2);
 }
 
 .hd {
-  padding: 12px 20px;
+  padding: var(--space-12) var(--space-24);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   background: var(--surface-2);
@@ -354,7 +354,7 @@
 }
 
 .note {
-  padding: 12px 20px 14px;
+  padding: var(--space-12) var(--space-24) var(--space-16);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   box-shadow: 0 -1px 0 var(--border);
@@ -363,7 +363,7 @@
 
 @media (max-width: 959px) {
   .card {
-    padding: 16px;
+    padding: var(--space-16);
   }
 
   .flow {
@@ -384,10 +384,10 @@
 
   .pf {
     grid-template-columns: 1fr 52px 76px;
-    padding: 14px 16px;
+    padding: var(--space-16);
   }
 
   .hd {
-    padding: 11px 16px;
+    padding: var(--space-12) var(--space-16);
   }
 }

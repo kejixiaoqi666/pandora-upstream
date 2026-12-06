@@ -69,7 +69,7 @@ describe('系统状态', () => {
     expect(view.rows.map((r) => r.key)).toEqual(['postgres', 'backup'])
     expect(view.rows[0]).toMatchObject({ key: 'postgres', tone: 'ok', why: '正常', metric: '3 ms · 23/200 连接' })
     expect(view.rows[1]).toMatchObject({ key: 'backup', tone: 'ok', why: '正常', metric: '5 小时前', action: { kind: 'backup' } })
-    expect(view).toMatchObject({ label: '全部正常', tone: 'ok', attention: 0 })
+    expect(view).toMatchObject({ label: '全部正常', tone: 'neutral', attention: 0 })
   })
 
   it('attention / label / tone / action / why / metric：node_fabric、mail、backup 三项 warn', () => {
@@ -125,7 +125,7 @@ describe('系统状态', () => {
     expect(view.rows).toHaveLength(8)
     expect(view.attention).toBe(0)
     expect(view.label).toBe('全部正常')
-    expect(view.tone).toBe('ok')
+    expect(view.tone).toBe('neutral')
     expect(view.rows.every((r) => r.why === '正常')).toBe(true)
     expect(view.rows.map((r) => r.key).at(-1)).toBe('backup')
   })

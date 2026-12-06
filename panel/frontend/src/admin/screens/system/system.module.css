@@ -42,9 +42,9 @@
   font-size: var(--fs-body-sm);
 }
 
-/* ---- 状态色（圆点与文字） ---- */
+/* ---- 状态色（圆点与文字）：正常不上色 ---- */
 .ok {
-  color: var(--ok);
+  color: var(--text);
 }
 
 .warn {

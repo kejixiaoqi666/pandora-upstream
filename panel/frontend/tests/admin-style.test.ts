@@ -4,8 +4,8 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 // ---------------------------------------------------------------------------
-// 管理端规范（12-06 定稿，.agents/rules/screens-admin.md「管理端规范」）在页面 TSX 上的守卫；
-// CSS 的那一半在 tests/tokens.test.ts 的 adminStyled，按钮只有四个 variant 由 ButtonVariant 类型钉住。
+// 设计规范（.agents/rules/design-spec.md）在后台页面 TSX 上的守卫；
+// CSS 的那一半在 tests/tokens.test.ts 的 "follows the design spec"，按钮只有四个 variant 由 ButtonVariant 类型钉住。
 // 行内样式不写字号、字重：只能走 CSS 里的令牌，免得绕过 CSS 守卫。
 // ---------------------------------------------------------------------------
 
@@ -25,7 +25,7 @@ describe('admin pages follow the admin style spec', () => {
     expect(hits).toEqual([])
   })
 
-  // 同一种东西全站一种样式（12-06，screens-admin.md「同一种东西全站一种样式」）
+  // 同一种东西一种样式（design-spec.md 第 6 节）
   it('delete, disable, remove and revoke buttons always use the danger style', () => {
     const DANGER = /^(删除|停用|移除|吊销)…?$/
     const hits = walk(ADMIN).flatMap((p) => {

@@ -66,7 +66,6 @@ export function defenseLevelTone(level: number): TagTone {
   if (level >= 4) return 'danger'
   if (level === 3) return 'danger'
   if (level === 2) return 'warn'
-  if (level === 1) return 'info'
   return 'neutral'
 }
 

@@ -486,8 +486,8 @@ describe('在线升级', () => {
 
   it('UPGRADE_STATUS covers every status', () => {
     for (const st of UPGRADE_STATUSES) expect(UPGRADE_STATUS[st].label).toBeTruthy()
-    expect(UPGRADE_STATUS.sent).toEqual({ label: '升级中', tone: 'info' })
-    expect(UPGRADE_STATUS.staged).toEqual({ label: '升级中', tone: 'info' })
+    expect(UPGRADE_STATUS.sent).toEqual({ label: '升级中', tone: 'neutral' })
+    expect(UPGRADE_STATUS.staged).toEqual({ label: '升级中', tone: 'neutral' })
   })
 
   it('upgradeOffer and upgradeBlockNote', () => {
@@ -548,8 +548,8 @@ describe('在线升级', () => {
     const okRecent = {
       last_upgrade: { status: 'succeeded' as const, target_version: 'v2026.10.21', reason_code: null, updated_at: '2026-10-21T11:00:00Z' },
     }
-    expect(lastUpgradeLine(okRecent, now)).toEqual({ label: '已升级', tone: 'ok', text: '已升级到 v2026.10.21' })
-    expect(lastUpgradeDetail(okOld)).toEqual({ label: '已升级', tone: 'ok', text: '已升级到 v2026.10.21' })
+    expect(lastUpgradeLine(okRecent, now)).toEqual({ label: '已升级', tone: 'neutral', text: '已升级到 v2026.10.21' })
+    expect(lastUpgradeDetail(okOld)).toEqual({ label: '已升级', tone: 'neutral', text: '已升级到 v2026.10.21' })
     const timed = {
       last_upgrade: { status: 'timed_out' as const, target_version: 'v2026.10.21', reason_code: null, updated_at: '2026-10-21T11:00:00Z' },
     }
@@ -557,7 +557,7 @@ describe('在线升级', () => {
     const staged = {
       last_upgrade: { status: 'staged' as const, target_version: 'v2026.10.21', reason_code: null, updated_at: '2026-10-21T11:00:00Z' },
     }
-    expect(lastUpgradeLine(staged, now)).toEqual({ label: '升级中', tone: 'info', text: '正在升级到 v2026.10.21' })
+    expect(lastUpgradeLine(staged, now)).toEqual({ label: '升级中', tone: 'neutral', text: '正在升级到 v2026.10.21' })
   })
 
   it('upgradeConfirmBody', () => {

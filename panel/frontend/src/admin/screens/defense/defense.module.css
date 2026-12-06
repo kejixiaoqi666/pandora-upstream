@@ -248,7 +248,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--info);
+  color: var(--link);
   font: inherit;
   cursor: pointer;
   text-align: left;
@@ -274,7 +274,7 @@
 }
 
 .evidenceDown {
-  color: var(--ok);
+  color: var(--text-2);
 }
 
 @media (min-width: 640px) {
@@ -366,7 +366,7 @@
 
 .attentionLink {
   flex-shrink: 0;
-  color: var(--info);
+  color: var(--link);
   white-space: nowrap;
 }
 

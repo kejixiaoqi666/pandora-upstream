@@ -108,7 +108,7 @@ function ThemeRow({
           <span>{t.name}</span>
           <span className={css.themeCode}>{t.code}</span>
           {t.is_builtin && <Tag tone="neutral">内置</Tag>}
-          {t.is_active && <Tag tone="ok">使用中</Tag>}
+          {t.is_active && <Tag tone="neutral">使用中</Tag>}
         </span>
       }
       meta={meta}

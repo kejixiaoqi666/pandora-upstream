@@ -36,5 +36,6 @@
   // knip 的 vite / vitest 插件加载它必然失败；入口已在上面按 mode 列全，这两个插件关掉
   "vite": false,
   "vitest": false,
-  "playwright": { "config": ["tests/browser/playwright.config.ts"] }
+  // tests/ui/ 的界面守卫（两端，假后端）：*.spec.ts 由插件从它自己的配置里读，run.sh 由 CI 直接跑
+  "playwright": { "config": ["tests/browser/playwright.config.ts", "tests/ui/playwright.config.ts"] }
 }

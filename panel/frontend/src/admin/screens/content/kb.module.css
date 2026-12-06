@@ -68,10 +68,10 @@
 
 .banner {
   padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--info-line);
+  border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  background: var(--info-soft);
-  color: var(--info);
+  background: var(--surface-2);
+  color: var(--text);
   font-size: var(--fs-body-sm);
 }
 

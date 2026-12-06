@@ -15,7 +15,7 @@ export const DESCRIPTION_HINT = '每行一条特性，行首写 “- ” 会显�
 // ===========================================================================
 export const PLAN_STATUS_VIEW: Record<PlanStatus, { label: string; tone: Tone }> = {
   draft: { label: '草稿', tone: 'warn' },
-  active: { label: '已发布', tone: 'ok' },
+  active: { label: '已发布', tone: 'neutral' },
 }
 
 export const KIND_LABELS: Record<PlanKind, string> = {

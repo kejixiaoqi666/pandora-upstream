@@ -80,7 +80,7 @@
 
 .link {
   overflow: hidden;
-  color: var(--info);
+  color: var(--link);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -118,13 +118,13 @@
   border-top: 1px solid var(--border);
 }
 
-/* 卡内「展开其余 N 个账号」与列表下「再显示 N 个」：蓝字按钮（2026-11-09 第 2 批） */
+/* 卡内「展开其余 N 个账号」与列表下「再显示 N 个」：文字按钮（2026-11-09 第 2 批） */
 .moreLink,
 .moreBtn {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--info);
+  color: var(--link);
   font: inherit;
   font-size: var(--fs-body-sm);
   cursor: pointer;
