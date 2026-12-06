@@ -84,11 +84,6 @@
   color: var(--text);
 }
 
-.help {
-  display: inline-flex;
-  align-items: center;
-}
-
 /* 搜索框行（样稿 .tks） */
 .search {
   padding: 0 12px;
@@ -273,7 +268,7 @@
     display: none;
   }
 
-  /* 栏头的 h1、计数、PageHelpTip 隐藏，「⋯」挪到搜索框右侧 */
+  /* 栏头的 h1、计数隐藏，「⋯」挪到搜索框右侧 */
   .queue {
     position: relative;
     border-right: 0;
@@ -289,8 +284,7 @@
   }
 
   .head h1,
-  .count,
-  .help {
+  .count {
     display: none;
   }
 

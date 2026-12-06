@@ -232,7 +232,7 @@ function PoolModal({ pool, onClose }: { pool: Pool | null; onClose: () => void }
           {pool ? (
             <Input label="标识" mono value={form.code} disabled readOnly />
           ) : (
-            <Input label="标识（可选）" mono value={form.code} error={errors.code} disabled={save.isPending} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="留空由名称生成" />
+            <Input label="标识（可选）" mono value={form.code} error={errors.code} disabled={save.isPending} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="留空由名称生成" hint="建好后不能改" />
           )}
           <Input label="备注（可选）" value={form.region} disabled={save.isPending} onChange={(e) => setForm({ ...form, region: e.target.value })} placeholder="如 APAC" />
           {pool && <Select label="状态" value={form.status} disabled={save.isPending} onChange={(e) => setForm({ ...form, status: e.target.value as PoolStatus })} options={POOL_STATUSES.map((v) => ({ value: v, label: POOL_STATUS[v].label }))} />}
@@ -259,7 +259,7 @@ function PoolGroups({ picked, disabled, error, onChange }: { picked: readonly st
   const shown = assignableGroups(groups.data ?? [], [...initial, ...picked])
   return (
     <fieldset className={`${css.stack} ${x.fieldset}`}>
-      <legend className={css.faint}>仅限用户组（不选 = 不限定）</legend>
+      <legend className={css.faint}>仅限用户组（不选 = 不限定；选了后，未分组的用户用不了）</legend>
       {groups.isPending ? (
         <span className={css.faint}>正在读取用户组…</span>
       ) : groups.isError ? (

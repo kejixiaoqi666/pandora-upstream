@@ -141,7 +141,7 @@ function DomainsFlatView({ saved, userGroups }: { saved: DomainConfig; userGroup
   }
 
   return (
-    <Card title="订阅域名" subtitle="用户的订阅链接用这些域名" flush>
+    <Card title="订阅域名" subtitle="新域名先登记 PANDORA_SUB_DOMAINS 并配证书，否则打不开" flush>
       <div className={css.addRow}>
         <Input
           aria-label="新域名"

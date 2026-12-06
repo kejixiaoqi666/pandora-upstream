@@ -69,6 +69,7 @@ export function TemplateModal({
       divided
       dismissible={!save.isPending}
       title="新建礼品卡模板"
+      subtitle="建好后不能改，只能暂停或恢复兑换"
       actions={
         <>
           <Button size="dialog" onClick={onClose} disabled={save.isPending}>

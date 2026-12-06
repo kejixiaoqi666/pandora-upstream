@@ -215,7 +215,7 @@ function PoolField({ planId, picked, onPick }: { planId: string; picked: string[
   const poolsQuery = usePlanPools(planId)
   return (
     <section className={css.stack}>
-      <SectionTitle>权限组</SectionTitle>
+      <SectionTitle hint="保存即生效，老用户的线路也跟着换">权限组</SectionTitle>
       <QueryView query={poolsQuery} rows={2} empty={null} isEmpty={() => false}>
         {(pools) => {
           const warning = poolBindingWarning(pools, picked)

@@ -91,7 +91,7 @@ function DomainsBody({ node, transport, site, groups, payment }: BodyProps) {
       {sub && groups && sub.editable && (
         <DomainEditor
           label="订阅域名"
-          hint="订阅链接与一键导入页用它。留空沿用官网域名；按用户组分配、多个域名、调权重到「订阅下发」。"
+          hint="订阅链接与一键导入页用它。留空沿用官网域名；新域名先登记 PANDORA_SUB_DOMAINS 并配证书。按用户组分配、多个域名到「订阅下发」。"
           saved={sub.baseUrl}
           placeholder={siteUrl || 'https://sub.example.com'}
           save={(v) => api.put('v1/subscription-domains', subscriptionHostsSchema, { body: subscriptionSaveBody(groups, v) })}

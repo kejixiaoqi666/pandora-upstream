@@ -1,7 +1,5 @@
 import { navigate, useHashLocation } from '../../../core/router'
 import { Fold } from '../../kit'
-import { PageHelpTip } from '../../PageHelp'
-import { pageHelp } from '../../page-help'
 import { useAdminMe } from '../../me'
 import { useNodeTraffic, useOverview } from './api'
 import { MySubButton } from './MySubButton'
@@ -25,7 +23,6 @@ export default function Dash() {
   const loc = useHashLocation()
   const more = loc.query.get('more') === '1'
   const g = greeting(new Date(), me.data)
-  const help = pageHelp('dash', null)
 
   return (
     <div className={css.page}>
@@ -36,7 +33,6 @@ export default function Dash() {
         </div>
         <span className={css.spacer} />
         <MySubButton />
-        {help && <PageHelpTip help={help} />}
       </div>
       <SetupHint />
       <Tasks />

@@ -9,8 +9,6 @@ import { Button, Empty, Menu, SearchField, Skeleton, Tabs, Tag, useToast } from 
 import { useFailure, useIntentKey } from '../../actions'
 import { EmptyArt, useNow } from '../../kit'
 import { taskCount, useDashboardTasks } from '../../tasks'
-import { pageHelp } from '../../page-help'
-import { PageHelpTip } from '../../PageHelp'
 import { escalatedSchema, useInvalidateTickets, useTicketQueue, type QueueParams, type Ticket } from './api'
 import { CATEGORY_LABELS, FILTERS, PRIORITY_LABELS, shortNo, statusView, waitLabel, type QueueFilter } from './model'
 import css from './Tickets.module.css'
@@ -57,8 +55,6 @@ export function Queue({
     onError: (e) => fail(e, { intent }),
   })
 
-  const help = pageHelp('tickets', null)
-
   return (
     <aside className={css.queue} aria-label="工单列表">
       <div className={css.head}>
@@ -96,11 +92,6 @@ export function Queue({
             },
           ]}
         />
-        {help && (
-          <span className={css.help}>
-            <PageHelpTip help={help} align="start" />
-          </span>
-        )}
       </div>
 
       <div className={css.search}>

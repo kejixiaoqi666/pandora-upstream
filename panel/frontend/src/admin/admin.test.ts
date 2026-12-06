@@ -6,8 +6,7 @@ import { ApiError } from '../core/api'
 import { classifyFailure, conflictText, handleFailure } from './actions'
 import { createIntentKey } from '../core/intent'
 import { passwordStrength } from './ChangePasswordDialog'
-import { ADVANCED_PANES, advancedPaneOf, hasOwnHead, helpPaneOf, isDetailRoute, isFullBleed, MODULES, modulePath, NAV_FOOT, NAV_GROUPS, PALETTE_SETTINGS, paletteGroups, resolveRoute, SUBPAGES, subPageOf } from './modules'
-import { PAGE_HELP, PAGE_SUBTITLE, pageHelp, pageSubtitle } from './page-help'
+import { ADVANCED_PANES, advancedPaneOf, hasOwnHead, isDetailRoute, isFullBleed, MODULES, modulePath, NAV_FOOT, NAV_GROUPS, PALETTE_SETTINGS, paletteGroups, resolveRoute, SUBPAGES, subPageOf } from './modules'
 import { documentSiteName } from './site-name'
 import { invalidateWithTasks, navBadges, offlineNodeNames, tabBadges, TASKS_QUERY_KEY, taskCount, tasksSchema } from './tasks'
 
@@ -116,7 +115,7 @@ describe('resolveRoute', () => {
     ]) {
       const route = resolveRoute(target)
       expect(route.module, target).toBe('security')
-      const pane = helpPaneOf(route.module, route.tab, route.rest)
+      const pane = advancedPaneOf(route.module, route.tab, route.rest) ?? subPageOf(route.module, route.tab, route.rest)
       expect(pane, target).toBe(route.rest[0])
       const inSubs = SUBPAGES[`security:${route.tab}`]!.some(([k]) => k === pane)
       const inAdvanced = (ADVANCED_PANES[`security:${route.tab}`] ?? []).some(([k]) => k === pane)
@@ -136,11 +135,10 @@ describe('resolveRoute', () => {
     }
     expect(subPageOf('security', 'todo', [])).toBe('behavior')
     expect(subPageOf('security', 'todo', ['nope'])).toBe('behavior')
-    // 地址指向高级面时分段仍是默认子页，帮助取高级面
+    // 地址指向高级面时分段仍是默认子页
     expect(subPageOf('security', 'logs', ['ranking'])).toBe('access')
     expect(advancedPaneOf('security', 'logs', ['ranking'])).toBe('ranking')
     expect(advancedPaneOf('security', 'logs', ['audit'])).toBeNull()
-    expect(helpPaneOf('security', 'logs', ['ranking'])).toBe('ranking')
     expect(subPageOf('users', 'list', [])).toBeNull()
   })
 
@@ -272,44 +270,6 @@ describe('paletteGroups', () => {
     expect(resolveRoute('/plans/packs')).toMatchObject({ module: 'plans', tab: null, rest: ['packs'] })
     expect(flat('流量包')).toEqual([])
     expect(flat('挂账')).toEqual([])
-  })
-})
-
-describe('PAGE_HELP', () => {
-  it('only registers pages that exist', () => {
-    for (const key of Object.keys(PAGE_HELP)) {
-      const [module = '', path = ''] = key.split(':')
-      const route = resolveRoute(path ? `/${module}/${path}` : `/${module}`)
-      expect(route.canonical, key).toBe(path ? `/${module}/${path}` : `/${module}`)
-      expect(pageHelp(route.module, route.tab, helpPaneOf(route.module, route.tab, route.rest)), key).toBe(PAGE_HELP[key])
-    }
-  })
-
-  it('carries the four node sections and the generic entries from the design', () => {
-    expect(pageHelp('nodes', 'nodes')?.sections.map((s) => s.title)).toEqual(['新建节点 · 6 步', '已隐藏 vs 已下线'])
-    expect(pageHelp('servers', null)?.label).toBe('服务器页怎么用')
-    expect(pageHelp('nodes', 'pools')?.label).toBe('权限组怎么用')
-    expect(pageHelp('nodes', 'routing')?.label).toBe('路由怎么用')
-    expect(pageHelp('system', 'setup')?.label).toBe('上线清单怎么用')
-    expect(pageHelp('users', 'list')).toBeUndefined()
-    expect(JSON.stringify(PAGE_HELP)).not.toMatch(/专属价|挂账|门户|节点与服务器|订单与收款|安全中心/)
-  })
-
-  it('副标题：每个有页头的页面一句，键都落在真实页面上，一行以内', () => {
-    for (const [key, text] of Object.entries(PAGE_SUBTITLE)) {
-      const [module = '', tab = ''] = key.split(':')
-      const route = resolveRoute(tab ? `/${module}/${tab}` : `/${module}`)
-      expect(route.canonical, key).toBe(tab ? `/${module}/${tab}` : `/${module}`)
-      expect(pageSubtitle(route.module, route.tab), key).toBe(text)
-      expect(text.length, key).toBeLessThanOrEqual(32)
-      expect(text).not.toMatch(/\n/)
-    }
-    // 外框画页头的页签（仪表盘自画、工单全幅、详情页除外）都有副标题
-    for (const [key, def] of Object.entries(MODULES)) {
-      if (key === 'dash' || key === 'tickets') continue
-      const pages = def.tabs ? def.tabs.map(([tab]) => `${key}:${tab}`) : [key]
-      for (const page of pages) expect(PAGE_SUBTITLE[page], page).toBeDefined()
-    }
   })
 })
 

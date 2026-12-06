@@ -257,11 +257,6 @@ export function advancedPaneOf(module: ModuleKey, tab: string | null, rest: read
   return panes?.find(([k]) => k === rest[0])?.[0] ?? null
 }
 
-/** 给帮助「?」用的当前面：高级面优先，其次分段子页 */
-export function helpPaneOf(module: ModuleKey, tab: string | null, rest: readonly string[]): string | null {
-  return advancedPaneOf(module, tab, rest) ?? subPageOf(module, tab, rest)
-}
-
 /**
  * 已登记、但页面还没接上的页签（「模块:页签」）：外框直接画空状态，不交给模块页面分发。
  * 各模块块接好页面后从这里删掉自己那一项。

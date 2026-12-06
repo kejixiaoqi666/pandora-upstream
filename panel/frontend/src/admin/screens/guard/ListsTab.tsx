@@ -178,7 +178,7 @@ function AddModal({ onClose }: { onClose: () => void }) {
       >
         <div className={css.formRow}>
           <Select label="类型" options={toOptions(RULE_KINDS, KIND_LABEL)} value={form.kind} onChange={(e) => set({ kind: e.target.value as RuleKind })} />
-          <Select label="动作" options={toOptions(RULE_ACTIONS, ACTION_LABEL)} value={form.action} onChange={(e) => set({ action: e.target.value as RuleAction })} />
+          <Select label="动作" options={toOptions(RULE_ACTIONS, ACTION_LABEL)} value={form.action} onChange={(e) => set({ action: e.target.value as RuleAction })} hint="放行优先：命中即放行，不再看拦截和限流" />
           <Select label="范围" options={toOptions(RULE_SCOPES, SCOPE_LABEL)} value={form.scope} onChange={(e) => set({ scope: e.target.value as RuleScope })} />
         </div>
         <TextArea label="内容" rows={7} value={form.values} onChange={(e) => set({ values: e.target.value })} hint={hint} error={errors.values} />
