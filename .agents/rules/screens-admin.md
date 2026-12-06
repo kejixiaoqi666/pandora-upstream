@@ -8,7 +8,10 @@ globs:
 
 - 页面只改自己模块目录。`admin/screens/index.ts` 的 `SCREENS` 登记表：新建模块在这里登记，其余情况不动；后台权限只分有和没有，页面不按权限隐藏入口或按钮，新模块只在 `admin/modules.ts` 的 `MODULES` 登记（见 frontend-shells.md）。
 - 页面内接口回 404 统一显示「不存在或已删除」（`ui/QueryView`），不提权限。
-- 不可撤销的操作（删除、彻底删除、终止这类撤不回的）统一用 `ui` 的 `DangerConfirm`，底部的 `HoldButton` 按满 `HOLD_CONFIRM_MS`（1200 毫秒，`styles/design-tokens.ts`）才执行，不另做输入名称、二次弹窗之类的确认。后台没有重认证（操作前再输一次口令），不加回来。
+- 高风险操作一律长按确认（12-06 xiaobai 定：「所有高风险操作，都加上长按确认」，没有例外）。高风险 = 命中任一条：不可撤销、影响他人或大范围、删数据、踢人下线、动钱。
+  - 做法：危险确认框 `ConfirmModal tone="danger"` 在后台由外框（`Shell.tsx` 包的 `HoldDangerConfirms`）自动换成 `HoldButton`，确认键写「按住<动作>」，按满 `HOLD_CONFIRM_MS`（1200 毫秒，`styles/design-tokens.ts`）才执行；要列影响、填原因的用 `DangerConfirm`。用户端不包，危险确认照旧点一下。不另做输入名称、二次弹窗之类的确认；后台没有重认证（操作前再输一次口令），不加回来。
+  - 不是高风险的（可随时改回、只影响自己、只读导出）用普通确认或直接执行，不用长按：放弃未保存的修改、工单升级、通过分销申请、保存设置都不长按。
+  - 清单与守卫：`panel/frontend/tests/high-risk-confirm.test.ts` 的 `HIGH_RISK`（每项写接口、确认所在文件、确认文字）与 `NOT_HIGH_RISK`（每条写理由）。后台源码里看起来危险的写接口（DELETE，或路径带删除、吊销、停用、重置、动钱等字样）不登记就红；高风险项的确认不是长按就红；长按用在清单外也红。加新的写操作时先按上面五条判定，再登记。
 - 选中项、筛选、搜索、分页、抽屉标签都放在地址上（`rest` 路径段 + 查询串），刷新、分享、前进后退要落在同一处；改地址用 `core/router` 的 `navigate` / `href`，筛选类回写用 `replace`。
 - 「打开某一条」的地址被外框引用，改路径时同步改外框：`/users/list/<用户id>`、`/billing/orders/<订单id>`、`/nodes/nodes/<节点id>`、`/security/todo/trace?…`（⌘K 实体搜索，`admin/entity-search.ts`）
 - 模块内分层沿用：schemas（zod）→ queries / api（查询键前缀，写后按前缀整体失效）→ logic / model（纯函数，配单测）→ 组件；新逻辑放进纯函数层并补测试，组件只负责摆放。

@@ -59,13 +59,20 @@ describe('界面大小', () => {
   })
 
   it('侧栏在大屏（物理宽 ≥ 1800）上比主内容多放大 1.15，笔记本小屏不放大', () => {
-    expect(sidebarBoost(1366, 1)).toBe(1)
-    expect(sidebarBoost(1536, 1)).toBe(1)
-    expect(sidebarBoost(1920, 1)).toBe(1.15)
-    expect(sidebarBoost(2560, 1.5)).toBe(1.15)
+    expect(sidebarBoost(1366, 1000, 1)).toBe(1)
+    expect(sidebarBoost(1536, 1000, 1)).toBe(1)
+    expect(sidebarBoost(1920, 1000, 1)).toBe(1.15)
+    expect(sidebarBoost(2560, 1000, 1.5)).toBe(1.15)
     // 1080p 笔记本设 125%：CSS 宽 1536、物理 1920，也算大屏
-    expect(sidebarBoost(1536, 1.25)).toBe(1.15)
-    expect(sidebarBoost(2560, 0)).toBe(1.15)
+    expect(sidebarBoost(1536, 1000, 1.25)).toBe(1.15)
+    expect(sidebarBoost(2560, 1000, 0)).toBe(1.15)
+  })
+
+  it('窗口不够高时侧栏不放大：放大后导航放不下，「设置」「安全」会被挤出视野', () => {
+    // Retina 笔记本 1280 宽、浏览器里 800 高：物理宽 2560 够，高度不够
+    expect(sidebarBoost(1280, 800, 2)).toBe(1)
+    expect(sidebarBoost(1280, 959, 2)).toBe(1)
+    expect(sidebarBoost(1280, 960, 2)).toBe(1.15)
   })
 
   it('applyScale 写 zoom、--ui-zoom 与 --side-zoom，等于 1 的都清掉', () => {

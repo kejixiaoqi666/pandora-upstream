@@ -1,8 +1,10 @@
-import { useId, useState, type ReactNode } from 'react'
+import { createContext, useContext, useId, useState, type ReactNode } from 'react'
 import { Button } from './Button'
+import { HoldButton } from './HoldButton'
 import { cx } from './cx'
 import css from './Modal.module.css'
 import { useModalDialog } from './useModalDialog'
+import { focusFirstError } from './focusError'
 
 /** 弹窗宽度档位（设计稿）：sm=400、md=560、lg=720 是旧名字，等价于对应数字 */
 export type ModalWidth = 400 | 440 | 480 | 520 | 560 | 640 | 680 | 720 | 760
@@ -84,7 +86,9 @@ export function Modal({
           </div>
           {children != null && <div className={cx(css.body, bodyClassName)}>{children}</div>}
           {(actions != null || footerStart != null) && (
-            <div className={css.foot}>
+            // 点底部操作后，若表单里出现了出错字段（前端校验或后端 422），滚到并聚焦第一个（对比实验第 2 条、P1）。
+            // 取消、成功（弹窗已关）时没有出错字段，落空即无操作；范围限这个弹窗。
+            <div className={css.foot} onClickCapture={() => focusFirstError(ref.current ?? undefined)}>
               {footerStart}
               <span className={css.grow} />
               {actions}
@@ -95,6 +99,12 @@ export function Modal({
     </dialog>
   )
 }
+
+// 后台的高风险操作（不可撤销、影响他人或大范围、删数据、踢人下线、动钱）一律长按确认（12-06 定）：
+// 后台外框包一层 HoldDangerConfirms，危险确认框的确认键就换成长按，页面不用逐个改。
+// 用户端不包，危险确认照旧点一下。
+const HoldDangerContext = createContext(false)
+export const HoldDangerConfirms = HoldDangerContext.Provider
 
 export interface ConfirmModalProps {
   open: boolean
@@ -112,6 +122,7 @@ export interface ConfirmModalProps {
 
 export function ConfirmModal({ open, title, body, confirmLabel, cancelLabel = '取消', tone = 'primary', onConfirm, onCancel }: ConfirmModalProps) {
   const [busy, setBusy] = useState(false)
+  const hold = useContext(HoldDangerContext) && tone === 'danger'
   const confirm = async () => {
     setBusy(true)
     try {
@@ -131,13 +142,24 @@ export function ConfirmModal({ open, title, body, confirmLabel, cancelLabel = '�
           <Button size="dialog" onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </Button>
-          <Button size="dialog" variant={tone} busy={busy} onClick={confirm}>
-            {confirmLabel}
-          </Button>
+          {hold ? (
+            <HoldButton size="dialog" variant="danger" onConfirm={confirm} confirmAgainLabel={`再点一次确认${holdVerb(confirmLabel)}`}>
+              {`按住${holdVerb(confirmLabel)}`}
+            </HoldButton>
+          ) : (
+            <Button size="dialog" variant={tone} busy={busy} onClick={confirm}>
+              {confirmLabel}
+            </Button>
+          )}
         </>
       }
     >
       {body}
     </Modal>
   )
+}
+
+/** 「确认停用」→「停用」：长按键写成「按住停用」，不写「按住确认停用」 */
+function holdVerb(label: string): string {
+  return label.replace(/^确认/, '')
 }

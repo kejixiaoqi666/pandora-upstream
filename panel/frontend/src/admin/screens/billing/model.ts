@@ -17,8 +17,13 @@ const REFERENCE_MAX = 128
 // ===========================================================================
 
 /** 状态分段 → 后端多值 status（R63） */
+// 侧栏「订单」徽标与仪表盘「超时未支付订单」数的是下单超过 STALE_ORDER_SECONDS 还没付的单（Go StaleOrderAfter）；
+// 「超时未支付」这一档就是它们点进来落到的筛选：待支付 + created_at 早于 now − 阈值，数目与徽标相等（问题清单第 13 条）。
+export const STALE_ORDER_SECONDS = 1800
+
 export const ORDER_FILTERS = [
   ['all', '全部', ''],
+  ['stale', '超时未支付', 'pending_payment'],
   ['pending', '待支付', 'pending_payment'],
   ['paid', '已支付', 'paid,fulfilled'],
   ['cancelled', '已取消', 'cancelled,expired'],
@@ -31,6 +36,11 @@ export function isOrderFilter(v: string | null): v is OrderFilter {
 
 export function filterStatuses(f: OrderFilter): string | undefined {
   return ORDER_FILTERS.find(([k]) => k === f)?.[2] || undefined
+}
+
+/** 「超时未支付」筛选要带的 created_at 上界（ISO）：now − 阈值；其余筛选不带 */
+export function filterCreatedBefore(f: OrderFilter, now: Date): string | undefined {
+  return f === 'stale' ? new Date(now.getTime() - STALE_ORDER_SECONDS * 1000).toISOString() : undefined
 }
 
 /** 类型下拉：「全部类型」不带参数；值就是后端的订单种类 */

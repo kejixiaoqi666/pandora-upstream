@@ -1,4 +1,5 @@
 import { HugeiconsIcon } from '@hugeicons/react'
+import { useEffect, useRef, useState } from 'react'
 import { href } from '../core/router'
 import { setTheme, useTheme } from '../core/theme'
 import { parseScalePref, resolveScale, SCALE_CHOICES, setScalePref, useScalePref } from './scale'
@@ -23,7 +24,7 @@ import { useAdminSiteName, useCustomerUrl } from './site'
 import { guardBadges } from './screens/guard/behaviorLogic'
 import { useGuardAttention } from './screens/guard/behaviorQueries'
 import { useAlertCount } from './screens/security/alertsQueries'
-import { formatWait, navBadges, ticketAlert, useDashboardTasks, type NavBadge } from './tasks'
+import { navBadges, useDashboardTasks, type NavBadge } from './tasks'
 import css from './Sidebar.module.css'
 
 export interface SidebarProps {
@@ -50,10 +51,26 @@ export function Sidebar(p: SidebarProps) {
   const name = me?.display_name || '管理员'
   const email = me?.email ?? ''
 
+  // 窗口矮时导航区要滚动：下面还有项时底部渐隐，让人看得出没到底（macOS 的滚动条不滚就不显示，靠它看不出来）
+  const navRef = useRef<HTMLElement>(null)
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    const nav = navRef.current
+    if (!nav) return
+    const check = () => setMore(nav.scrollTop + nav.clientHeight < nav.scrollHeight - 1)
+    check()
+    nav.addEventListener('scroll', check, { passive: true })
+    const ro = new ResizeObserver(check)
+    ro.observe(nav)
+    return () => {
+      nav.removeEventListener('scroll', check)
+      ro.disconnect()
+    }
+  }, [])
+
   const { data } = useDashboardTasks()
   const guardNav = guardBadges(useGuardAttention().data, useAlertCount()).nav
   const badges: Partial<Record<ModuleKey, NavBadge>> = { ...navBadges(data?.items), ...(guardNav ? { security: guardNav } : {}) }
-  const alert = ticketAlert(data?.items)
 
   const icon = (el: typeof PASSWORD_ICON) => (
     <HugeiconsIcon icon={el} size={16} strokeWidth={1.6} aria-hidden="true" />
@@ -67,7 +84,7 @@ export function Sidebar(p: SidebarProps) {
         <HugeiconsIcon icon={NAV_ICONS[key]} size={16} strokeWidth={1.6} aria-hidden="true" />
         <span>{MODULES[key].title}</span>
         {badge != null && (
-          // 数字不进链接的无障碍名称：浏览器用例按「工单」等精确名找导航链接；数量在仪表盘待办与提醒卡里读得到。
+          // 数字不进链接的无障碍名称：浏览器用例按「工单」等精确名找导航链接；数量在仪表盘待办里读得到。
           // 悬停提示写清数的是什么（如「超时未支付订单 2 个」），免得和页内别的「待处理」对错口径
           <span className={cx(css.ct, badge.hot && css.hot)} aria-hidden="true" title={badge.label}>
             {badge.count > 99 ? '99+' : badge.count}
@@ -94,7 +111,7 @@ export function Sidebar(p: SidebarProps) {
         <kbd>{PALETTE_SHORTCUT}</kbd>
       </button>
 
-      <nav aria-label="主导航" className={css.nav}>
+      <nav aria-label="主导航" ref={navRef} className={cx(css.nav, more && css.more)}>
         {NAV_GROUPS.map(([title, keys]) => (
           <div key={title ?? '_'}>
             {title != null && <p className={css.grp}>{title}</p>}
@@ -104,16 +121,6 @@ export function Sidebar(p: SidebarProps) {
         {/* 底部单列：安全。日常不用看，所以不在分组里，只在有待处理时亮徽标 */}
         <div className={css.navFoot}>{NAV_FOOT.map(navItem)}</div>
       </nav>
-
-      {alert != null && current !== 'dash' && current !== 'tickets' && (
-        <a href={href(modulePath('tickets'), { f: 'todo' })} className={css.alert}>
-          <b>
-            <i aria-hidden="true" />
-            {alert.count} 个工单没回复
-          </b>
-          {alert.oldestWaitSeconds != null && <span>最久的等了 {formatWait(alert.oldestWaitSeconds)}</span>}
-        </a>
-      )}
 
       <div className={css.foot}>
         <Menu

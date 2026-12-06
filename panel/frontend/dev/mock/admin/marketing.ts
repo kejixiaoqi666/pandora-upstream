@@ -449,6 +449,12 @@ const withdrawals: Withdrawal[] = [
   withdrawal('usdt.payee@example.test', 88000, 'approved', '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed', 0.8, { method: 'usdt_erc20' }),
 ]
 
+/** 仪表盘待办的提现项（同 Go commission 的 PendingWithdrawalSums）：status = requested 的笔数与合计金额（分） */
+export function pendingWithdrawalSums(): { count: number; amount: number } {
+  const waiting = withdrawals.filter((w) => w.status === 'requested')
+  return { count: waiting.length, amount: waiting.reduce((sum, w) => sum + w.amount, 0) }
+}
+
 // ---------------------------------------------------------------------------
 // 路由
 // ---------------------------------------------------------------------------

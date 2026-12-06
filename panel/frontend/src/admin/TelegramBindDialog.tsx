@@ -108,7 +108,6 @@ function TelegramBindForm({ onClose }: { onClose: () => void }) {
                   title="解绑 Telegram？"
                   body="解绑后在管理员群组里回复提醒将不再生效，之后可以重新绑定。"
                   confirmLabel="解绑"
-                  tone="danger"
                   onCancel={() => setAsking(false)}
                   onConfirm={async () => {
                     try {

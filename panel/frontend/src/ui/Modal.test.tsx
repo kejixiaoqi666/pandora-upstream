@@ -2,7 +2,7 @@ import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Button } from './Button'
-import { Modal } from './Modal'
+import { ConfirmModal, HoldDangerConfirms, Modal } from './Modal'
 
 const html = (node: ReactElement) => renderToStaticMarkup(node)
 const noop = () => {}
@@ -53,5 +53,20 @@ describe('Modal', () => {
   it('tall applies tall class to panel', () => {
     const out = html(<Modal open onClose={noop} title="详情" tall />)
     expect(out).toMatch(/class="[^"]*tall[^"]*"/)
+  })
+
+  it('后台包了 HoldDangerConfirms：危险确认改成长按，普通确认不变；用户端不包，照旧点一下', () => {
+    const danger = <ConfirmModal open title="删除套餐？" body="删除后不能恢复。" confirmLabel="删除套餐" tone="danger" onConfirm={noop} onCancel={noop} />
+    const plain = <ConfirmModal open title="发布路由？" body="发到全部节点。" confirmLabel="发布" onConfirm={noop} onCancel={noop} />
+    const admin = html(<HoldDangerConfirms value={true}>{danger}{plain}</HoldDangerConfirms>)
+    expect(admin).toContain('按住删除套餐')
+    expect(admin).not.toMatch(/>删除套餐</)
+    expect(admin).toMatch(/>发布</)
+    expect(admin).not.toContain('按住发布')
+    const customer = html(danger)
+    expect(customer).not.toContain('按住')
+    expect(customer).toContain('删除套餐')
+    // 「确认停用」写成「按住停用」，不是「按住确认停用」
+    expect(html(<HoldDangerConfirms value={true}><ConfirmModal open title="停用 ECH？" body="x" confirmLabel="确认停用" tone="danger" onConfirm={noop} onCancel={noop} /></HoldDangerConfirms>)).toContain('按住停用')
   })
 })

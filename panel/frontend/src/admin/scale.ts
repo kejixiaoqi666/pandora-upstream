@@ -29,7 +29,8 @@ export function parseScalePref(value: string | null | undefined): ScalePref {
  * 自动档（主内容）：按屏幕的物理像素（CSS 宽度 × 系统缩放比例）定「总放大倍数」，再扣掉系统已经放大的部分。
  * 2K（2560×1440）总放大 1.2，4K（3840×2160）1.5；1K 及以下、笔记本屏保持 1（用户 11-03 要主内容停在 1 倍，
  * 详细数据放大了就太大）。4K 屏系统缩放 100% → 页面放大 1.5；125% → 1.2；150%（最常见）及以上 → 不再放大。
- * 侧栏另算：大屏（物理宽 ≥ 1800）上再多放大 SIDEBAR_BOOST，侧栏的字才不会比主内容小一截。
+ * 侧栏另算：大屏（物理宽 ≥ 1800）上再多放大 SIDEBAR_BOOST，侧栏的字才不会比主内容小一截；
+ * 窗口不够高（主内容放大后的 CSS 高度 < SIDEBAR_BOOST_MIN_HEIGHT）时不放大，免得导航放不下、「设置」「安全」被挤出视野。
  */
 export const TOTAL_SCALE_TIERS: ReadonlyArray<readonly [minPhysicalWidth: number, total: number]> = [
   [3600, 1.5],
@@ -38,6 +39,8 @@ export const TOTAL_SCALE_TIERS: ReadonlyArray<readonly [minPhysicalWidth: number
 
 export const SIDEBAR_BOOST = 1.15
 const SIDEBAR_BOOST_MIN_WIDTH = 1800
+/** 侧栏整列（站点名、搜索、14 个导航项、账户区）约 820 高，放大 1.15 后要约 950 才放得下 */
+const SIDEBAR_BOOST_MIN_HEIGHT = 960
 
 export function autoScale(width: number, dpr: number): number {
   const ratio = dpr > 0 ? dpr : 1
@@ -48,10 +51,10 @@ export function autoScale(width: number, dpr: number): number {
   return zoom < 1.04 ? 1 : Math.round(zoom * 20) / 20
 }
 
-/** 侧栏比主内容多放大的倍数：物理宽度 ≥ 1800 的大屏是 SIDEBAR_BOOST，其余 1。 */
-export function sidebarBoost(width: number, dpr: number): number {
+/** 侧栏比主内容多放大的倍数：物理宽度 ≥ 1800 且窗口够高（height 是主内容放大后的 CSS 高度）时是 SIDEBAR_BOOST，其余 1。 */
+export function sidebarBoost(width: number, height: number, dpr: number): number {
   const ratio = dpr > 0 ? dpr : 1
-  return width * ratio >= SIDEBAR_BOOST_MIN_WIDTH ? SIDEBAR_BOOST : 1
+  return width * ratio >= SIDEBAR_BOOST_MIN_WIDTH && height >= SIDEBAR_BOOST_MIN_HEIGHT ? SIDEBAR_BOOST : 1
 }
 
 export function resolveScale(pref: ScalePref, width: number, dpr: number): number {

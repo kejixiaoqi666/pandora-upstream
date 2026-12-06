@@ -131,7 +131,8 @@ describe('todoBoard', () => {
     expect(board.cards[1]).toMatchObject({ meta: '合计 ¥1,280.00' })
     expect(board.cards[2]).toMatchObject({
       meta: '超过 30 分钟没到账，可能是支付平台的到账通知没送到',
-      target: { module: 'billing', tab: 'orders', query: { s: 'pending' } },
+      // 落到「超时未支付」筛选，数目与这张卡相等（第 13 条）；不再是含刚下单的「待支付」
+      target: { module: 'billing', tab: 'orders', query: { s: 'stale' } },
     })
   })
 

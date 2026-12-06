@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useApi } from '../../../shell/runtime'
+import { invalidateWithTasks } from '../../tasks'
 import {
   batchesResponse,
   codesResponse,
@@ -134,10 +135,10 @@ export function useReviewEntries() {
   })
 }
 
-/** 写成功后整个营销前缀失效：券 / 卡 / 提现之间有交叉的统计，逐个挑键容易漏 */
+/** 写成功后整个营销前缀失效：券 / 卡 / 提现之间有交叉的统计，逐个挑键容易漏；提现审核还会改侧栏「支付」徽标，待办一起失效 */
 export function useInvalidateMarketing() {
   const client = useQueryClient()
-  return useCallback(() => client.invalidateQueries({ queryKey: MK }), [client])
+  return useCallback(() => invalidateWithTasks(client, MK), [client])
 }
 
 export function useCommissionOverrides() {

@@ -1,6 +1,8 @@
 import type { MockContext, MockModule } from '../types.ts'
 import { stalePendingCount } from './billing-store.ts'
+import { pendingWithdrawalSums } from './marketing.ts'
 import { pendingApplicationCount } from './reseller.ts'
+import { openTicketStats } from './tickets.ts'
 import { recordAdminAudit } from './security.ts'
 import { certAttentionSummary, nodeTrafficRows, offlineNodes, reportNodeCounts } from './nodes.ts'
 import { mockNow, mockDate } from '../clock.ts'
@@ -137,8 +139,9 @@ export const dash: MockModule = {
     'GET /v1/dashboard/tasks': (ctx) => {
       const checkedAt = new Date(mockNow() - 10 * 60 * 1000).toISOString()
       const items = [
-        { kind: 'tickets_open', count: 7, high_priority: 2, oldest_wait_seconds: 3 * 3600 + 540 },
-        { kind: 'withdrawals_pending', count: 3, amount: 128_000 },
+        // 与工单页、提现页同一份数据现算，处理完一张、审核完一笔，数字跟着变（不写死）
+        { kind: 'tickets_open', ...openTicketStats(mockNow()) },
+        { kind: 'withdrawals_pending', ...pendingWithdrawalSums() },
         { kind: 'reseller_applications', count: pendingApplicationCount() },
         { kind: 'nodes_offline', ...offlineNodes(3) },
         { kind: 'node_certs', ...certAttentionSummary(3) },

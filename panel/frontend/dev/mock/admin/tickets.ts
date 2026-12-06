@@ -310,6 +310,21 @@ function envelope(code: string, message: string, fields?: Record<string, string>
   return { error: { code, message, ...(fields ? { fields } : {}) } }
 }
 
+/**
+ * 仪表盘待办的工单项（同 Go support 的 OpenTicketStats）：待客服处理的张数、其中 high / urgent 的张数、
+ * 最久等了多少秒（从用户最后一次发言算，没发言过从建单算）。与工单页「待处理」筛选同一个 awaitingAgent，数字对得上
+ */
+export function openTicketStats(now: number): { count: number; high_priority: number; oldest_wait_seconds: number | null } {
+  const open = rows.filter(awaitingAgent)
+  const since = (t: Row) => Date.parse([...t.messages].reverse().find((m) => m.author_kind === 'user')?.created_at ?? t.created_at)
+  const oldest = open.length ? Math.min(...open.map(since)) : null
+  return {
+    count: open.length,
+    high_priority: open.filter((t) => t.priority === 'high' || t.priority === 'urgent').length,
+    oldest_wait_seconds: oldest === null ? null : Math.max(0, Math.floor((now - oldest) / 1000)),
+  }
+}
+
 /** 全部工单 id（实时事件模拟取真实行用，见 events.ts） */
 export const ticketIds = () => rows.map((r) => r.id)
 

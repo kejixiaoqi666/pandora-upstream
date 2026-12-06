@@ -4,7 +4,7 @@ import { installSnapshot } from '../core/snapshot'
 import { ScreenFrame } from '../shell/ScreenFrame'
 import { useRealtime } from '../shell/realtime'
 import { signOut, useRuntime } from '../shell/runtime'
-import { Empty, Tabs } from '../ui'
+import { Empty, HoldDangerConfirms, Tabs } from '../ui'
 import { ChangePasswordDialog } from './ChangePasswordDialog'
 import { MySubscriptionDialog } from './MySubscriptionDialog'
 import { CommandPalette } from './CommandPalette'
@@ -56,7 +56,16 @@ function useMedia(query: string): boolean {
   return matches
 }
 
+/** 后台的危险确认框一律长按（ui/Modal 的 HoldDangerConfirms，12-06 定）；用户端不包 */
 export function Shell() {
+  return (
+    <HoldDangerConfirms value={true}>
+      <ShellFrame />
+    </HoldDangerConfirms>
+  )
+}
+
+function ShellFrame() {
   // 后台的实时推送只用来让页面数据自己刷新（查询的 meta.topics 声明关心哪些事件）；没有单独的「动态」面板。
   // 断开时外框顶部出一条提示（RealtimeNotice），免得页面不再自己刷新却看上去像「没变化」
   const realtime = useRealtime(true)
@@ -165,11 +174,10 @@ export function Shell() {
   // 大屏整体放大：偏好或窗口变了重算，外框卸载（退出登录）时还原
   const scalePref = useScalePref()
   useEffect(() => {
-    const apply = () =>
-      applyScale(
-        resolveScale(scalePref, window.innerWidth, window.devicePixelRatio),
-        sidebarBoost(window.innerWidth, window.devicePixelRatio),
-      )
+    const apply = () => {
+      const scale = resolveScale(scalePref, window.innerWidth, window.devicePixelRatio)
+      applyScale(scale, sidebarBoost(window.innerWidth, window.innerHeight / scale, window.devicePixelRatio))
+    }
     apply()
     window.addEventListener('resize', apply)
     return () => {
@@ -234,17 +242,25 @@ export function Shell() {
                   onChange={(tab) => go(route.module, tab)}
                 />
               )}
-              {pending ? (
-                <Empty title="这一页正在按新设计重做" description="暂时还不能用，做好后会出现在这里。" />
-              ) : (
-                <ScreenFrame resetKey={route.canonical}>
-                  <Screen tab={route.tab} rest={route.rest} />
-                </ScreenFrame>
-              )}
+              {/* 切页时内容区淡入（对比实验第 1 条、P5）：按 canonical 地址重挂，播一次 140ms 淡入；
+                  不动标题与页签，不拖慢切换（内容立刻可点，只是 opacity 过渡）；减少动态效果时由 base.css 归零 */}
+              <div key={route.canonical} className={css.screen}>
+                {pending ? (
+                  <Empty title="这一页正在按新设计重做" description="暂时还不能用，做好后会出现在这里。" />
+                ) : (
+                  <ScreenFrame resetKey={route.canonical}>
+                    <Screen tab={route.tab} rest={route.rest} />
+                  </ScreenFrame>
+                )}
+              </div>
             </div>
           </main>
         </div>
-        <CommandPalette open={palette} onClose={() => setPalette(false)} onPick={(item) => go(item.module, item.tab)} />
+        <CommandPalette
+          open={palette}
+          onClose={() => setPalette(false)}
+          onPick={(item) => navigate(modulePath(item.module, item.tab), item.focus ? { query: { focus: item.focus } } : undefined)}
+        />
         <ChangePasswordDialog open={password} onClose={() => setPassword(false)} />
         <TelegramBindDialog open={telegram} onClose={() => setTelegram(false)} />
         <TwoFactorDialog open={twoFactor} onClose={() => setTwoFactor(false)} />

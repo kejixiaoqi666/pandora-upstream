@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { z } from 'zod'
 import { seedFor } from '../core/snapshot'
 import { useApi } from '../shell/runtime'
@@ -45,6 +45,14 @@ export const tasksSchema = z.object({ as_of: z.string(), items: z.array(taskItem
 export type TaskItem = z.output<typeof taskItemSchema>
 
 export const TASKS_QUERY_KEY = ['admin', 'dashboard', 'tasks'] as const
+
+/**
+ * 写成功后失效本模块的查询，连同待办（侧栏徽标、页签计数、仪表盘「要处理」）一起。
+ * 提现审核、分销申请这两类待办没有实时事件，只靠 60 秒轮询；不在写后顺手失效，处理完了数字还要等一分钟才变。
+ */
+export function invalidateWithTasks(client: QueryClient, key: QueryKey): Promise<void> {
+  return Promise.all([client.invalidateQueries({ queryKey: key }), client.invalidateQueries({ queryKey: TASKS_QUERY_KEY })]).then(() => undefined)
+}
 
 export function useDashboardTasks() {
   const api = useApi()
@@ -129,19 +137,4 @@ export function tabBadges(items: readonly TaskItem[] | undefined): Record<string
 export function offlineNodeNames(items: readonly TaskItem[] | undefined): string[] {
   const item = items?.find((i): i is Extract<TaskItem, { kind: 'nodes_offline' }> => i.kind === 'nodes_offline')
   return item ? item.sample.map((n) => n.name) : []
-}
-
-/** 侧栏底部工单提醒卡：tickets_open 的数量与最久等待秒数；数量为 0（或条目缺席）时返回 null */
-export function ticketAlert(items: readonly TaskItem[] | undefined): { count: number; oldestWaitSeconds: number | null } | null {
-  const item = items?.find((i): i is Extract<TaskItem, { kind: 'tickets_open' }> => i.kind === 'tickets_open')
-  if (!item || item.count === 0) return null
-  return { count: item.count, oldestWaitSeconds: item.oldest_wait_seconds }
-}
-
-/** 等待时长的中文：< 60 秒「不到 1 分钟」，< 1 小时「N 分钟」，< 1 天「N 小时」，否则「N 天」（都向下取整） */
-export function formatWait(seconds: number): string {
-  if (seconds < 60) return '不到 1 分钟'
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分钟`
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} 小时`
-  return `${Math.floor(seconds / 86400)} 天`
 }

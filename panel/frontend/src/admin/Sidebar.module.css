@@ -78,7 +78,12 @@
   flex-direction: column;
   overflow-y: auto;
   padding: 0 10px 10px;
-  scrollbar-width: none;
+  /* 窗口矮时导航要滚动：留细滚动条；下面还有项时另加 .more 底部渐隐（原来 none，「设置」「安全」被裁掉也看不出） */
+  scrollbar-width: thin;
+}
+
+.more {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
 }
 
 /* 底部单列（安全）：推到导航区最下面，与分组隔一条线 */
@@ -94,19 +99,21 @@
   font-weight: var(--fw-medium);
   letter-spacing: 0.02em;
   color: var(--text-3);
-  padding: 16px 8px 4px;
+  padding: 12px 8px 4px;
 }
 
 .na {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 36px;
+  height: 34px;
   padding: 0 10px;
   border-radius: var(--radius-sm);
   color: var(--text-2);
   font-size: 14px;
   text-decoration: none;
+  /* 选中态、悬停的底色与字色过渡（对比实验第 1 条）：切页时高亮平滑移动，不是硬跳 */
+  transition: background-color var(--motion-dur-fast) var(--motion-ease-out), color var(--motion-dur-fast) var(--motion-ease-out);
 }
 
 .na svg {
@@ -155,41 +162,6 @@
 .hot {
   background: var(--danger);
   color: var(--on-danger);
-}
-
-.alert {
-  display: block;
-  margin: 8px 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--danger-line);
-  background: var(--danger-soft);
-  font-size: 13.5px;
-  color: var(--text-2);
-  text-decoration: none;
-}
-
-.alert:hover {
-  border-color: var(--danger);
-  color: var(--text-2);
-  text-decoration: none;
-}
-
-.alert b {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  color: var(--text);
-  margin-bottom: 2px;
-  font-weight: var(--fw-medium);
-}
-
-.alert b i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--danger);
 }
 
 .foot {

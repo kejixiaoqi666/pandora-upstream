@@ -34,6 +34,8 @@ import {
   emptyProviderForm,
   feeLabel,
   filterStatuses,
+  filterCreatedBefore,
+  STALE_ORDER_SECONDS,
   isEditableProvider,
   isOrderFilter,
   lateFilterOf,
@@ -98,6 +100,19 @@ describe('orders', () => {
     expect(isOrderFilter('paid')).toBe(true)
     expect(isOrderFilter('refunded')).toBe(false)
     expect(isOrderFilter(null)).toBe(false)
+  })
+
+  it('「超时未支付」筛选（第 13 条）：待支付 + created_at 早于 now − 阈值，与侧栏徽标口径一致', () => {
+    // 这一档存在、算作合法筛选；是待支付的一种，带 created_at 上界
+    expect(isOrderFilter('stale')).toBe(true)
+    expect(filterStatuses('stale')).toBe('pending_payment')
+    const now = new Date('2026-12-06T12:00:00.000Z')
+    // now − 1800 秒：下单早于这一刻的待支付单才算超时（与 Go StaleOrderAfter、侧栏徽标同口径）
+    expect(filterCreatedBefore('stale', now)).toBe(new Date(now.getTime() - STALE_ORDER_SECONDS * 1000).toISOString())
+    expect(filterCreatedBefore('stale', now)).toBe('2026-12-06T11:30:00.000Z')
+    // 别的筛选不带上界，照旧列全部待支付（含刚下单的）
+    expect(filterCreatedBefore('pending', now)).toBeUndefined()
+    expect(filterCreatedBefore('all', now)).toBeUndefined()
   })
 
   it('falls back from the provider to balance, manual or a dash', () => {

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { z } from 'zod'
 import { useApi } from '../../../shell/runtime'
+import { invalidateWithTasks } from '../../tasks'
 
 export { useFailure } from '../../actions'
 
@@ -90,8 +91,8 @@ export function useResellerSettings() {
   })
 }
 
-/** 写后整组失效（申请、分销商、设置都在 RK 下） */
+/** 写后整组失效（申请、分销商、设置都在 RK 下）；审核申请会改侧栏「分销」徽标，待办一起失效 */
 export function useInvalidateReseller() {
   const qc = useQueryClient()
-  return useCallback(() => qc.invalidateQueries({ queryKey: RK }), [qc])
+  return useCallback(() => invalidateWithTasks(qc, RK), [qc])
 }

@@ -271,7 +271,7 @@ export function todoBoard(items: readonly TaskItem[] | undefined, asOf?: string)
       count: stale?.count ?? 0,
       meta: staleOrderMeta(stale),
       action: '去核对',
-      target: { module: 'billing', tab: 'orders', query: { s: 'pending' } },
+      target: { module: 'billing', tab: 'orders', query: { s: 'stale' } },
       hot: false,
     },
   ]

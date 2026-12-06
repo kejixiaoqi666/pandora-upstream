@@ -3,7 +3,7 @@ import { useCallback } from 'react'
 import { isApiError } from '../core/api'
 import { failureText } from '../core/error-ref'
 import { endsIntent, type IntentKey } from '../core/intent'
-import { useToast } from '../ui'
+import { focusFirstError, useToast } from '../ui'
 
 // ---------------------------------------------------------------------------
 // 幂等键：实现收在 core/intent.ts（两个入口共用一份），这里原样转出，
@@ -30,7 +30,12 @@ export function conflictText(message: string): string {
 }
 
 export function classifyFailure(error: unknown, canMarkFields: boolean): FailureAction {
-  if (isApiError(error) && canMarkFields && Object.keys(error.fields).length > 0) return { kind: 'fields', fields: { ...error.fields } }
+  if (isApiError(error) && Object.keys(error.fields).length > 0) {
+    if (canMarkFields) return { kind: 'fields', fields: { ...error.fields } }
+    // 没有表单可标时，原因还在 fields 里（422 的 message 只是统一的「请求参数校验未通过」）：提示第一条原因，不丢掉
+    const [first, ...rest] = Object.values(error.fields).filter((v) => v.trim() !== '')
+    if (first !== undefined) return { kind: 'toast', message: rest.length > 0 ? `${first}（另有 ${rest.length} 处要改）` : first }
+  }
   if (isApiError(error, 'conflict') && error.status === 409) return { kind: 'toast', message: conflictText(error.message), reload: true }
   return { kind: 'toast', message: failureText(error, '操作失败，请稍后重试') }
 }
@@ -66,7 +71,12 @@ export function useFailure(): Fail {
   const client = useQueryClient()
   // 冲突时把本入口全部查询标旧（后台有自己的 QueryClient）：正在显示的立刻重取，别的下次打开再取
   return useCallback<Fail>(
-    (error, handle) => handleFailure(error, handle, (message) => toast(message, 'danger'), () => void client.invalidateQueries()),
+    (error, handle) => {
+      const handled = handleFailure(error, handle, (message) => toast(message, 'danger'), () => void client.invalidateQueries())
+      // handled 为真 = 已把字段错误标到表单（classifyFailure 的 'fields' 分支）：滚到并聚焦第一个出错字段
+      if (handled) focusFirstError()
+      return handled
+    },
     [toast, client],
   )
 }

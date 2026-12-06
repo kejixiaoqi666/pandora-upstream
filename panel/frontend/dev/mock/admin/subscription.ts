@@ -178,6 +178,18 @@ export const subscriptionModule: MockModule = {
       if (telegram === null) {
         return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { import_telegram_url: '要填 https://t.me/ 开头的群链接，最多 200 个字符' }))
       }
+      // 同 Go settings 的 validateHostRewrites：同一个地址在同一种客户端上只能有一条启用的替换
+      if (b.host_rewrites !== undefined) {
+        const used = new Set<string>()
+        for (const r of b.host_rewrites as { find?: unknown; formats?: unknown; enabled?: unknown }[]) {
+          if (r.enabled !== true || !Array.isArray(r.formats)) continue
+          for (const f of new Set(r.formats)) {
+            const key = `${String(r.find)}|${String(f)}`
+            if (used.has(key)) return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { host_rewrites: `同一个地址在同一种客户端上只能有一条启用的替换：${String(r.find)}` }))
+            used.add(key)
+          }
+        }
+      }
       if (shortlink !== undefined) extras.import_shortlink_url = shortlink
       if (telegram !== undefined) extras.import_telegram_url = telegram
       if (b.host_rewrites !== undefined) extras.host_rewrites = b.host_rewrites as Json[]

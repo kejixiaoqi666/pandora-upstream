@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../core/api'
 import { classifyFailure, conflictText, handleFailure } from './actions'
@@ -6,7 +7,7 @@ import { passwordStrength } from './ChangePasswordDialog'
 import { ADVANCED_PANES, advancedPaneOf, hasOwnHead, helpPaneOf, isDetailRoute, isFullBleed, MODULES, modulePath, NAV_FOOT, NAV_GROUPS, paletteGroups, resolveRoute, SUBPAGES, subPageOf } from './modules'
 import { PAGE_HELP, PAGE_SUBTITLE, pageHelp, pageSubtitle } from './page-help'
 import { documentSiteName } from './site-name'
-import { formatWait, navBadges, offlineNodeNames, tabBadges, taskCount, tasksSchema, ticketAlert } from './tasks'
+import { invalidateWithTasks, navBadges, offlineNodeNames, tabBadges, TASKS_QUERY_KEY, taskCount, tasksSchema } from './tasks'
 
 describe('documentSiteName', () => {
   it('reads the server-written application-name meta and falls back to Pandora', () => {
@@ -229,6 +230,20 @@ describe('paletteGroups', () => {
     expect(paletteGroups('完全不存在')).toEqual([])
   })
 
+  it('能搜到设置项并带上定位锚（对比实验第 5 条、P2）', () => {
+    // 改前基线：这几个词一条都搜不到；现在落在「设置项」组，带 module/tab/focus
+    const smtp = paletteGroups('SMTP')
+    expect(smtp.map((g) => g.label)).toContain('设置项')
+    expect(flat('SMTP').map((i) => [i.module, i.tab, i.focus])).toContainEqual(['system', 'notify', 'mail'])
+    expect(flat('发信').map((i) => [i.module, i.tab, i.focus])).toContainEqual(['system', 'notify', 'mail'])
+    // 注册类设置按任务归到「用户 › 注册与邀请」
+    expect(flat('邮箱验证').map((i) => [i.module, i.tab, i.focus])).toContainEqual(['system', 'notify', 'registration'])
+    expect(flat('数据保留').map((i) => [i.module, i.tab, i.focus])).toContainEqual(['system', 'retention', 'retention'])
+    expect(flat('佣金比例').map((i) => [i.module, i.tab, i.focus])).toContainEqual(['payment', 'commission', 'commission'])
+    // 每个设置项候选都带 focus 锚，kind 是「设置项」
+    expect(flat('SMTP').filter((i) => i.kind === '设置项').every((i) => typeof i.focus === 'string' && i.focus.length > 0)).toBe(true)
+  })
+
   it('reaches every module and tab (the admin console has no per-page permissions)', () => {
     for (const [key, def] of Object.entries(MODULES)) {
       const pages: Array<readonly [string | null, string]> = def.tabs ? def.tabs.map(([tab, title]) => [tab, `${def.title} › ${title}`] as const) : [[null, def.title]]
@@ -412,25 +427,15 @@ describe('dashboard/tasks', () => {
     expect(offlineNodeNames(undefined)).toEqual([])
   })
 
-  it('ticketAlert：无工单为 null，有工单带最久等待', () => {
-    const zero = tasksSchema.parse({
-      as_of: '2026-09-24T08:00:00Z',
-      items: [{ kind: 'tickets_open', count: 0, high_priority: 0, oldest_wait_seconds: null }],
-    }).items
-    expect(ticketAlert(zero)).toBe(null)
-    expect(ticketAlert(undefined)).toBe(null)
-    const items = tasksSchema.parse({
-      as_of: '2026-09-24T08:00:00Z',
-      items: [{ kind: 'tickets_open', count: 7, high_priority: 0, oldest_wait_seconds: 10800 }],
-    }).items
-    expect(ticketAlert(items)).toEqual({ count: 7, oldestWaitSeconds: 10800 })
-  })
-
-  it('formatWait 向下取整', () => {
-    expect(formatWait(30)).toBe('不到 1 分钟')
-    expect(formatWait(125)).toBe('2 分钟')
-    expect(formatWait(10800)).toBe('3 小时')
-    expect(formatWait(200000)).toBe('2 天')
+  it('invalidateWithTasks：模块写成功后待办（侧栏徽标）一起标旧，别的模块不动', async () => {
+    const client = new QueryClient()
+    client.setQueryData(TASKS_QUERY_KEY, { as_of: 'x', items: [] })
+    client.setQueryData(['admin', 'marketing', 'withdrawals'], [])
+    client.setQueryData(['admin', 'users'], [])
+    await invalidateWithTasks(client, ['admin', 'marketing'])
+    expect(client.getQueryState(TASKS_QUERY_KEY)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(['admin', 'marketing', 'withdrawals'])?.isInvalidated).toBe(true)
+    expect(client.getQueryState(['admin', 'users'])?.isInvalidated).toBe(false)
   })
 })
 
@@ -439,7 +444,11 @@ describe('actions', () => {
     const invalid = new ApiError({ status: 422, code: 'validation_failed', message: '请求参数校验未通过', fields: { body: '内容需在 1–5000 字之间' } })
     const conflict = new ApiError({ status: 409, code: 'conflict', message: '已被他人修改' })
     expect(classifyFailure(invalid, true)).toEqual({ kind: 'fields', fields: { body: '内容需在 1–5000 字之间' } })
-    expect(classifyFailure(invalid, false)).toEqual({ kind: 'toast', message: '请求参数校验未通过' })
+    // 没有表单可标：提示里带后端给的原因，不只剩「请求参数校验未通过」
+    expect(classifyFailure(invalid, false)).toEqual({ kind: 'toast', message: '内容需在 1–5000 字之间' })
+    const two = new ApiError({ status: 422, code: 'validation_failed', message: '请求参数校验未通过', fields: { from: '同一个地址在同一种客户端上只能有一条启用的替换', to: '地址格式不对' } })
+    expect(classifyFailure(two, false)).toEqual({ kind: 'toast', message: '同一个地址在同一种客户端上只能有一条启用的替换（另有 1 处要改）' })
+    expect(classifyFailure(new ApiError({ status: 422, code: 'validation_failed', message: '请求参数校验未通过' }), false)).toEqual({ kind: 'toast', message: '请求参数校验未通过' })
     expect(classifyFailure(conflict, true)).toEqual({ kind: 'toast', message: '已被他人修改，已载入最新，请再操作一次', reload: true })
     // 业务冲突（不是 conflict 码）照旧原话、不重取
     const pending = new ApiError({ status: 409, code: 'order_pending', message: '已有一张待支付的订单' })
@@ -486,6 +495,7 @@ describe('actions', () => {
     expect(handleFailure(failure(422, 'validation_failed', { name: '重复' }), (f) => (marked = f), toast)).toBe(true)
     expect(marked).toEqual({ name: '重复' })
     expect(handleFailure(failure(422, 'validation_failed', { name: '重复' }), undefined, toast)).toBe(false)
-    expect(toasts).toEqual(['失败 0', '失败 503', '失败 409，已载入最新，请再操作一次', '失败 422'])
+    // 没有表单可标的 422：提示里是字段原因，不是统一的校验失败话术
+    expect(toasts).toEqual(['失败 0', '失败 503', '失败 409，已载入最新，请再操作一次', '重复'])
   })
 })

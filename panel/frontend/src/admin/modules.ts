@@ -293,6 +293,25 @@ const PALETTE_EXTRAS: ReadonlyArray<readonly [ModuleKey, string | null, string]>
   ['security', 'logs', 'IP 访问排行 / 订阅更新排行 / 账号综合排行 / 分流规则审计'],
 ]
 
+// ⌘K 的「设置项」候选：[模块, 页签, 显示名, 搜索别名, 跳过去要高亮的锚]。
+// 选中后跳到那一页并带 ?focus=<锚>，页面据此滚到并高亮那一项（页面侧另做）。
+// 对比实验测的 6 个设置项全在这里能搜到；注册类设置按任务归到「用户 › 注册与邀请」。
+const PALETTE_SETTINGS: ReadonlyArray<readonly [ModuleKey, string | null, string, string, string]> = [
+  ['system', 'notify', '发信（SMTP）', 'smtp 邮件 发信 发件 邮件服务器 邮件通道 smtp 服务器 发信服务器', 'mail'],
+  ['system', 'notify', 'Telegram 机器人通知', 'telegram tg 机器人 群通知 bot', 'telegram'],
+  // 注册模式与邮箱验证现在在「设置 › 通知渠道」里（存在 mail 设置组）；按任务归并到「注册与邀请」是待办的 #5①，搬过去后把这条也改到 users/signup
+  ['system', 'notify', '注册模式与邮箱验证', '邮箱验证 注册验证 验证邮箱 注册时验证邮箱 开放注册 注册模式 要不要验证邮箱', 'registration'],
+  ['users', 'signup', '人机验证（验证码）', '人机验证 验证码 captcha 滑块 hcaptcha turnstile', 'captcha'],
+  ['users', 'signup', '注册邮箱后缀白名单', '邮箱后缀 后缀白名单 允许的邮箱 gmail 别名 注册邮箱域名', 'email_suffix'],
+  ['users', 'signup', '注册 IP 与邀请码限制', '注册 ip 限额 邀请码 邀请码上限 注册限制 ip 限制', 'signup_limit'],
+  ['payment', 'commission', '佣金比例与提现方式', '佣金 佣金比例 分销比例 提现方式 返利比例', 'commission'],
+  ['subscription', null, '订阅域名与模板', '订阅域名 订阅地址 订阅模板 订阅下发 host 域名', 'domains'],
+  ['system', 'retention', '数据保留期', '数据保留 日志保留 保留期 清理周期 保留天数', 'retention'],
+  ['system', 'site', '站点名与时区', '站点名 站点名称 时区 首页 下载页 品牌名', 'site'],
+  ['system', 'theme', '主题与品牌色', '主题 外观 品牌色 配色 插槽', 'theme'],
+  ['system', 'hooks', 'Webhook 回调', 'webhook 回调 钩子 插件钩子 事件推送', 'hooks'],
+]
+
 const isModule = (value: string): value is ModuleKey => Object.hasOwn(MODULES, value)
 
 interface AdminRoute {
@@ -369,6 +388,8 @@ export interface PaletteItem {
   mono?: boolean
   module: ModuleKey
   tab: string | null
+  /** 设置项候选：跳到页后要定位并高亮的那一项的锚（页面读 ?focus= 处理） */
+  focus?: string
 }
 
 export interface PaletteGroup {
@@ -405,5 +426,18 @@ export function paletteGroups(query: string): PaletteGroup[] {
     pages.push({ key: `x:${sub}`, kind: '页面', title: tabTitle ? `${def.title} › ${tabTitle}` : def.title, sub, module, tab })
   })
   const hits = pages.filter((item) => `${item.title} ${item.sub}`.toLowerCase().includes(q)).slice(0, PAGE_LIMIT)
-  return hits.length ? [{ label: '页面', items: hits }] : []
+
+  // 设置项：按显示名或别名匹配，跳过去带上 focus 锚（对比实验第 5 条：⌘K 要能搜设置项并定位）
+  const settings: PaletteItem[] = PALETTE_SETTINGS.filter(([, , title, aliases]) => `${title} ${aliases}`.toLowerCase().includes(q)).map(
+    ([module, tab, title, , focus]) => {
+      const def = MODULES[module]
+      const tabTitle = tab ? def.tabs?.find(([k]) => k === tab)?.[1] : null
+      return { key: `s:${focus}`, kind: '设置项', title, sub: tabTitle ? `${def.title} › ${tabTitle}` : def.title, module, tab, focus }
+    },
+  ).slice(0, PAGE_LIMIT)
+
+  const groups: PaletteGroup[] = []
+  if (hits.length) groups.push({ label: '页面', items: hits })
+  if (settings.length) groups.push({ label: '设置项', items: settings })
+  return groups
 }

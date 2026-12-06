@@ -21,6 +21,8 @@ interface OrdersParams {
   sort?: string
   dir?: string
   user_id?: string
+  /** created_at 上界（ISO），「超时未支付」筛选用 */
+  to?: string
   offset: number
 }
 

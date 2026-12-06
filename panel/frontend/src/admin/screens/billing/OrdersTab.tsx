@@ -17,6 +17,7 @@ import {
   channelLines,
   DEFAULT_ORDER_SORT,
   filterStatuses,
+  filterCreatedBefore,
   isOrderFilter,
   isOrderKindFilter,
   nextOrderSort,
@@ -99,6 +100,7 @@ export function OrdersTab({ rest, now, tab }: { rest: string[]; now: Date; tab: 
   return (
     <OrdersList
       state={state}
+      now={now}
       manualFor={manualFor}
       entrySubscription={entrySubscription}
       manualOpen={manualOpen}
@@ -108,11 +110,13 @@ export function OrdersTab({ rest, now, tab }: { rest: string[]; now: Date; tab: 
 
 function OrdersList({
   state,
+  now,
   manualFor,
   entrySubscription,
   manualOpen,
 }: {
   state: ListState
+  now: Date
   manualFor: string | null
   entrySubscription: string | null
   manualOpen: boolean
@@ -123,7 +127,7 @@ function OrdersList({
     [state.tab, state.filter, state.kind, state.sort.key, state.sort.dir, state.q, state.offset, state.userId],
   )
 
-  const orders = useOrders({ q: state.q.trim() || undefined, status: filterStatuses(state.filter), kind: state.kind === 'all' ? undefined : state.kind, sort: state.sort.key, dir: state.sort.dir, user_id: state.userId || undefined, offset: state.offset })
+  const orders = useOrders({ q: state.q.trim() || undefined, status: filterStatuses(state.filter), kind: state.kind === 'all' ? undefined : state.kind, sort: state.sort.key, dir: state.sort.dir, user_id: state.userId || undefined, to: filterCreatedBefore(state.filter, now), offset: state.offset })
   const total = orders.data?.total ?? 0
   const nodesTab = state.tab === 'nodes'
   const filtered = state.q !== '' || state.filter !== 'all' || (!nodesTab && state.kind !== 'all') || state.userId !== ''

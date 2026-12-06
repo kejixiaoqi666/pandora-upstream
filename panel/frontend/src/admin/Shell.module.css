@@ -128,3 +128,17 @@
   }
 }
 
+/* 切页淡入（对比实验第 1 条）：只过渡 opacity，内容立刻可点、不位移，所以不拖慢切换到稳定的用时。
+   时长用紧凑密度的 fast（140ms）、出现缓动；减少动态效果时 base.css 的全局规则把它降到 0.01ms。 */
+.screen {
+  animation: screenIn var(--motion-dur-fast) var(--motion-ease-out);
+}
+
+@keyframes screenIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

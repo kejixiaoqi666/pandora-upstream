@@ -222,10 +222,15 @@ function referenceOwner(ref: string): Order | undefined {
   return orders.find((o) => o.payments.some((p) => p.provider_payment_id === `offline:${ref}`))
 }
 
+// 同 Go 的 parseDay：日期（to 取次日零点），或完整的 RFC3339 时间（原样，侧栏「超时未支付」用）
 const day = (v: string | null, end: boolean) => {
-  if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null
-  const t = Date.parse(`${v}T00:00:00Z`)
-  return Number.isFinite(t) ? t + (end ? 86_400_000 : 0) : null
+  if (!v) return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    const t = Date.parse(`${v}T00:00:00Z`)
+    return Number.isFinite(t) ? t + (end ? 86_400_000 : 0) : null
+  }
+  const t = /^\d{4}-\d{2}-\d{2}T/.test(v) ? Date.parse(v) : Number.NaN
+  return Number.isFinite(t) ? t : null
 }
 
 /** 人工开单与落点预览共用：用户、套餐、价格都要存在且在售（假后端的近似，真实错误形状以后端为准） */
