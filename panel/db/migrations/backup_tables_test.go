@@ -21,7 +21,7 @@ var coreTables = []string{
 	"guard_insider_account_events", "guard_insiders", "guard_rules", "guard_settings", "guard_sub_verdicts",
 	"guard_verdicts", "guard_watch_group_baits", "guard_watch_groups", "guard_watch_member_events", "idempotency_keys", "integrity_checks", "invite_codes", "ip_cluster_reviews",
 	"ip_intel_status", "late_payment_cases", "ledger_accounts", "ledger_entries", "ledger_transactions",
-	"legacy_orders", "node_ca", "node_cover_hosts", "node_defense_bundle", "node_defense_exemptions",
+	"legacy_orders", "node_ca", "node_cover_hosts", "node_defense_bundle", "node_defense_exemption_hosts", "node_defense_exemptions",
 	"node_defense_group_settings", "node_defense_observation", "node_defense_own_sources",
 	"node_defense_policies", "node_defense_rules", "node_defense_settings", "node_defense_signing_key",
 	"node_defense_status", "node_ech_keys", "node_grants", "node_outbounds", "node_pool_members",

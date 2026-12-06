@@ -30,8 +30,10 @@ type fakeSvc struct {
 	alertRet  service.DefenseAlertResult
 	alertErr  error
 
-	dailyRuns int
-	dailyErr  error
+	dailyRuns   int
+	dailyErr    error
+	resolveRuns int
+	resolveErr  error
 
 	purges   int
 	purgeErr error
@@ -45,6 +47,11 @@ func (f *fakeSvc) PurgeRetention(_ context.Context) error {
 func (f *fakeSvc) RollupDefenseDaily(_ context.Context) (int64, error) {
 	f.dailyRuns++
 	return 3, f.dailyErr
+}
+
+func (f *fakeSvc) ResolveExemptionHosts(_ context.Context) (service.ExemptionHostResolveResult, error) {
+	f.resolveRuns++
+	return service.ExemptionHostResolveResult{Hosts: 1, Changed: 1}, f.resolveErr
 }
 
 func (f *fakeSvc) EvaluateDefenseAlerts(_ context.Context) (service.DefenseAlertResult, error) {
@@ -82,7 +89,7 @@ func optsOf(p []asynq.Option) (queue string, retry int, unique, timeout time.Dur
 // 五个任务都在，类型名与迁入前相同（已在队列与调度里，不能改）。
 func TestPeriodicTypes(t *testing.T) {
 	ps := New(&fakeSvc{}).Periodic()
-	want := []string{"node:defense_publish", "node:defense_decide", "node:crowdsec_sync", "node:defense_alerts", "node:defense_daily", "retention:security"}
+	want := []string{"node:defense_publish", "node:defense_decide", "node:crowdsec_sync", "node:defense_alerts", "node:defense_daily", "retention:security", "node:defense_exempt_resolve"}
 	if len(ps) != len(want) {
 		t.Fatalf("periodic: got %d want %d", len(ps), len(want))
 	}
@@ -249,5 +256,21 @@ func TestCrowdSecSyncScheduleAndWrapsError(t *testing.T) {
 	err := New(&fakeSvc{crowdsecErr: sentinel}).crowdsecSync(context.Background(), asynq.NewTask(TypeCrowdSecSync, nil))
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("errors.Is: %v", err)
+	}
+}
+
+func TestDefenseExemptResolveTask(t *testing.T) {
+	fp := &fakeSvc{}
+	if err := New(fp).defenseExemptResolve(context.Background(), asynq.NewTask(TypeDefenseExemptResolve, nil)); err != nil || fp.resolveRuns != 1 {
+		t.Fatalf("resolve: err=%v runs=%d", err, fp.resolveRuns)
+	}
+	sentinel := errors.New("db down")
+	if err := New(&fakeSvc{resolveErr: sentinel}).defenseExemptResolve(context.Background(), asynq.NewTask(TypeDefenseExemptResolve, nil)); !errors.Is(err, sentinel) {
+		t.Fatalf("resolve error not wrapped: %v", err)
+	}
+	mux := asynq.NewServeMux()
+	New(fp).Register(mux)
+	if _, pattern := mux.Handler(asynq.NewTask(TypeDefenseExemptResolve, nil)); pattern != TypeDefenseExemptResolve {
+		t.Fatalf("resolve handler not registered: %q", pattern)
 	}
 }

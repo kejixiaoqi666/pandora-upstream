@@ -4,6 +4,7 @@ package repo
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -110,4 +111,73 @@ func (r *Repo) DeleteExemption(ctx context.Context, id uuid.UUID) (ExemptionRow,
 		return ExemptionRow{}, false, err
 	}
 	return out[0], true, nil
+}
+
+// 按域名的人工豁免（迁移 00219_node_defense_exemption_hosts.sql）。
+
+// ExemptionHostRow 是一条按域名的人工豁免。AddrList 是最近一次成功解析的地址（逗号分隔的文本，用 Addrs 取切片）。
+type ExemptionHostRow struct {
+	ID           uuid.UUID  `gorm:"column:id"`
+	Hostname     string     `gorm:"column:hostname"`
+	Note         string     `gorm:"column:note"`
+	CreatedBy    *uuid.UUID `gorm:"column:created_by"`
+	CreatedAt    time.Time  `gorm:"column:created_at"`
+	ExpiresAt    *time.Time `gorm:"column:expires_at"`
+	AddrList     string     `gorm:"column:addr_list"`
+	ResolvedAt   *time.Time `gorm:"column:resolved_at"`
+	ResolveError string     `gorm:"column:resolve_error"`
+}
+
+// Addrs 返回最近一次成功解析的地址。
+func (h ExemptionHostRow) Addrs() []string {
+	if h.AddrList == "" {
+		return nil
+	}
+	return strings.Split(h.AddrList, ",")
+}
+
+const exemptionHostCols = `id, hostname, note, created_by, created_at, expires_at,
+	coalesce(array_to_string(array(SELECT host(a) FROM unnest(addrs) a ORDER BY a), ','), '') AS addr_list,
+	resolved_at, resolve_error`
+
+// ListExemptionHosts 列出按域名的人工豁免（含已到期的，由调用方判断），新的在前。
+func (r *Repo) ListExemptionHosts(ctx context.Context) ([]ExemptionHostRow, error) {
+	var out []ExemptionHostRow
+	err := r.d.Conn(ctx).Raw(`SELECT ` + exemptionHostCols + ` FROM node_defense_exemption_hosts ORDER BY created_at DESC, id`).
+		Scan(&out).Error
+	return out, err
+}
+
+// InsertExemptionHost 新增一条按域名的豁免；同名已有时返回 inserted=false（不覆盖）。
+func (r *Repo) InsertExemptionHost(ctx context.Context, in ExemptionHostRow) (inserted bool, err error) {
+	res := r.d.Conn(ctx).Exec(`
+		INSERT INTO node_defense_exemption_hosts (id, hostname, note, created_by, created_at, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (hostname) DO NOTHING`,
+		in.ID, in.Hostname, in.Note, in.CreatedBy, in.CreatedAt, in.ExpiresAt)
+	return res.RowsAffected == 1, res.Error
+}
+
+// DeleteExemptionHost 删一条按域名的豁免，返回被删的那一行；不存在返回 ok=false。
+func (r *Repo) DeleteExemptionHost(ctx context.Context, id uuid.UUID) (ExemptionHostRow, bool, error) {
+	var out []ExemptionHostRow
+	err := r.d.Conn(ctx).Raw(`DELETE FROM node_defense_exemption_hosts WHERE id = ? RETURNING `+exemptionHostCols, id).
+		Scan(&out).Error
+	if err != nil || len(out) == 0 {
+		return ExemptionHostRow{}, false, err
+	}
+	return out[0], true, nil
+}
+
+// SetExemptionHostResolved 记一次成功解析：地址集整体替换，清空错误。addrs 是规整过的地址文本。
+func (r *Repo) SetExemptionHostResolved(ctx context.Context, id uuid.UUID, addrs []string, at time.Time) error {
+	return r.d.Conn(ctx).Exec(`
+		UPDATE node_defense_exemption_hosts
+		   SET addrs = ARRAY(SELECT x::inet FROM unnest(string_to_array(?, ',')) x WHERE x <> ''),
+		       resolved_at = ?, resolve_error = ''
+		 WHERE id = ?`, strings.Join(addrs, ","), at, id).Error
+}
+
+// SetExemptionHostError 记一次解析失败：地址集保持上一次的结果。
+func (r *Repo) SetExemptionHostError(ctx context.Context, id uuid.UUID, reason string) error {
+	return r.d.Conn(ctx).Exec(`UPDATE node_defense_exemption_hosts SET resolve_error = ? WHERE id = ?`, reason, id).Error
 }

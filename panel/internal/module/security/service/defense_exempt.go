@@ -75,6 +75,8 @@ type ExemptionOverview struct {
 	Infra []string
 	// Own 是「自己的机器」标记（不是豁免，见 defense_own.go）。
 	Own []OwnSource
+	// Hosts 是按域名的人工豁免（含已到期的），见 defense_exempt_host.go。
+	Hosts []ExemptionHost
 }
 
 // sourcePrefix 把来源地址规整成豁免比对用的前缀：IPv4 是 /32，IPv6 是 /64（与设备键同口径）。
@@ -90,9 +92,10 @@ func sourcePrefix(a netip.Addr) netip.Prefix {
 type exemptionSet struct {
 	manual []Exemption
 	infra  []netip.Prefix
+	hosts  []hostExemption
 }
 
-// match 返回第一条与前缀重叠的豁免。优先级：infra、manual。
+// match 返回第一条与前缀重叠的豁免。优先级：infra、manual（先网段，后域名）。
 func (e exemptionSet) match(p netip.Prefix) (ExemptionSource, string, bool) {
 	for _, i := range e.infra {
 		if i.Overlaps(p) {
@@ -102,6 +105,11 @@ func (e exemptionSet) match(p netip.Prefix) (ExemptionSource, string, bool) {
 	for _, m := range e.manual {
 		if m.Prefix.Overlaps(p) {
 			return ExemptManual, m.Prefix.String(), true
+		}
+	}
+	for _, h := range e.hosts {
+		if h.prefix.Overlaps(p) {
+			return ExemptManual, "域名 " + h.host + "（" + h.prefix.Addr().String() + "）", true
 		}
 	}
 	return "", "", false
@@ -130,6 +138,19 @@ func (s *Service) loadExemptions(ctx context.Context, now time.Time) (exemptionS
 	for _, r := range rows {
 		if ex, ok := exemptionFromRow(r, now); ok && ex.Active {
 			set.manual = append(set.manual, ex)
+		}
+	}
+	hosts, err := s.repo.ListExemptionHosts(ctx)
+	if err != nil {
+		return set, err
+	}
+	for _, r := range hosts {
+		h := exemptionHostFromRow(r, now)
+		if !h.Active {
+			continue
+		}
+		for _, a := range h.Addrs {
+			set.hosts = append(set.hosts, hostExemption{host: h.Hostname, prefix: sourcePrefix(a)})
 		}
 	}
 	addrs, err := s.nodes.DefenseInfraAddrs(ctx)
@@ -179,6 +200,9 @@ func (s *Service) ExemptionOverview(ctx context.Context) (ExemptionOverview, err
 	}
 	sort.Strings(out.Infra)
 	if out.Own, err = s.listOwnSources(ctx); err != nil {
+		return out, err
+	}
+	if out.Hosts, err = s.listExemptionHosts(ctx, now); err != nil {
 		return out, err
 	}
 	return out, nil
@@ -267,15 +291,9 @@ func (s *Service) CreateExemption(ctx context.Context, in DefenseExemptionInput)
 	row := repo.ExemptionRow{ID: uuid.New(), Prefix: p.String(), Note: note, CreatedBy: by, CreatedAt: now, ExpiresAt: exp}
 	var out Exemption
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
-		rows, err := s.repo.ListExemptions(ctx)
+		active, err := s.activeExemptionCount(ctx, now)
 		if err != nil {
 			return err
-		}
-		active := 0
-		for _, r := range rows {
-			if r.ExpiresAt == nil || r.ExpiresAt.After(now) {
-				active++
-			}
 		}
 		if active >= DefenseExemptionMax {
 			return errs.Newf(errs.Conflict, "人工豁免已达上限，请先清理不用的")
@@ -303,7 +321,7 @@ func (s *Service) CreateExemption(ctx context.Context, in DefenseExemptionInput)
 	return out, nil
 }
 
-// DeleteExemption 删一条人工豁免并写审计；不存在返回 404。note 是删的原因，必填并进审计。
+// DeleteExemption 删一条人工豁免（网段或域名，按 id 先查网段表再查域名表）并写审计；不存在返回 404。note 是删的原因，必填并进审计。
 func (s *Service) DeleteExemption(ctx context.Context, id uuid.UUID, note string) error {
 	reason, err := requireDefenseReason("撤销豁免", note)
 	if err != nil {
@@ -315,7 +333,14 @@ func (s *Service) DeleteExemption(ctx context.Context, id uuid.UUID, note string
 			return err
 		}
 		if !ok {
-			return errs.New(errs.NotFound)
+			hit, err := s.deleteExemptionHost(ctx, id, reason)
+			if err != nil {
+				return err
+			}
+			if !hit {
+				return errs.New(errs.NotFound)
+			}
+			return nil
 		}
 		return s.audit.Write(ctx, auditsvc.Event{
 			Action: ActionDefenseExemptionDelete, ResourceType: "node_defense_exemption", ResourceID: &id,

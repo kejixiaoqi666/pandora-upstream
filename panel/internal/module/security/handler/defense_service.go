@@ -19,6 +19,7 @@ type DefenseService interface {
 	DomesticDatacenterReplay(ctx context.Context) (service.ReplayReport, error)
 	ExemptionOverview(ctx context.Context) (service.ExemptionOverview, error)
 	CreateExemption(ctx context.Context, in service.DefenseExemptionInput) (service.Exemption, error)
+	CreateExemptionHost(ctx context.Context, in service.DefenseExemptionInput) (service.ExemptionHost, error)
 	DeleteExemption(ctx context.Context, id uuid.UUID, note string) error
 	CreateOwnSource(ctx context.Context, prefix, note string) (service.OwnSource, error)
 	DeleteOwnSource(ctx context.Context, id uuid.UUID, note string) error

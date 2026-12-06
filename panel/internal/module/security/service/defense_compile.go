@@ -54,10 +54,13 @@ type compileInputs struct {
 }
 
 func (e exemptionSet) prefixes() []netip.Prefix {
-	out := make([]netip.Prefix, 0, len(e.infra)+len(e.manual))
+	out := make([]netip.Prefix, 0, len(e.infra)+len(e.manual)+len(e.hosts))
 	out = append(out, e.infra...)
 	for _, m := range e.manual {
 		out = append(out, m.Prefix)
+	}
+	for _, h := range e.hosts {
+		out = append(out, h.prefix)
 	}
 	return out
 }

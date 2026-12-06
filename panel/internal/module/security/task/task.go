@@ -34,6 +34,9 @@ const TypeDefenseDaily = "node:defense_daily"
 // TypeRetention 是站点风控的保留期清理任务类型（B1 起从 serve 的后台循环挪来：走 asynq 才有 jobs 的积压告警）。
 const TypeRetention = "retention:security"
 
+// TypeDefenseExemptResolve 是按域名豁免的解析任务类型：解析登记的域名，把地址落库给规则编译与决策用。
+const TypeDefenseExemptResolve = "node:defense_exempt_resolve"
+
 // Service 是任务要的 security service 方法。
 type Service interface {
 	// PublishDefenseRules：编译并（需要时）签发规则包。签名密钥不可用、读豁免失败都返回错误，旧包不动。
@@ -48,6 +51,8 @@ type Service interface {
 	RollupDefenseDaily(ctx context.Context) (int64, error)
 	// PurgeRetention：清保留期之外的风控事件、汇总、网关历史、登录来源与到期名单。
 	PurgeRetention(ctx context.Context) error
+	// ResolveExemptionHosts：解析全部有效的域名豁免；单个域名失败记在行上、保留旧地址。
+	ResolveExemptionHosts(ctx context.Context) (service.ExemptionHostResolveResult, error)
 }
 
 var _ Service = (*service.Service)(nil)
@@ -66,9 +71,11 @@ func (m *Module) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(TypeDefenseAlerts, m.defenseAlerts)
 	mux.HandleFunc(TypeDefenseDaily, m.defenseDaily)
 	mux.HandleFunc(TypeRetention, m.retention)
+	mux.HandleFunc(TypeDefenseExemptResolve, m.defenseExemptResolve)
 }
 
-// Periodic 声明规则包签发（每分钟）、决策引擎（每 5 分钟）、CrowdSec 同步与告警评估（每分钟）、按天汇总与保留期清理（每小时）。
+// Periodic 声明规则包签发（每分钟）、决策引擎（每 5 分钟）、CrowdSec 同步与告警评估（每分钟）、按天汇总与保留期清理（每小时）、
+// 域名豁免解析（每 5 分钟）。
 func (m *Module) Periodic() []jobs.Periodic {
 	return []jobs.Periodic{
 		{
@@ -132,7 +139,29 @@ func (m *Module) Periodic() []jobs.Periodic {
 				asynq.Unique(50 * time.Minute),
 			},
 		},
+		{
+			Cronspec: "@every 5m",
+			Type:     TypeDefenseExemptResolve,
+			Opts: []asynq.Option{
+				asynq.Queue("low"),
+				asynq.MaxRetry(0),
+				asynq.Timeout(2 * time.Minute),
+				asynq.Unique(4 * time.Minute),
+			},
+		},
 	}
+}
+
+// defenseExemptResolve 解析域名豁免；有变化或失败时记一条日志（失败的原因在后台豁免页上）。
+func (m *Module) defenseExemptResolve(ctx context.Context, _ *asynq.Task) error {
+	res, err := m.svc.ResolveExemptionHosts(ctx)
+	if err != nil {
+		return fmt.Errorf("域名豁免解析: %w", err)
+	}
+	if res.Changed > 0 || res.Failed > 0 {
+		plog.From(ctx).Info("defense exempt hosts resolved", zap.Int("hosts", res.Hosts), zap.Int("changed", res.Changed), zap.Int("failed", res.Failed))
+	}
+	return nil
 }
 
 // defensePublish 编译并签发规则包；签发了新包才记一条信息日志，出错包装返回（MaxRetry 0，下一分钟再来）。

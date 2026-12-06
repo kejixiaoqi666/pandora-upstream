@@ -117,6 +117,29 @@ type exemptionsResponse struct {
 	Infra  []string       `json:"infra"`
 	// Own 是「自己的机器」标记（不是豁免）。
 	Own []ownSourceDTO `json:"own"`
+	// Hosts 是按域名的人工豁免（含已到期的）：addrs 是最近一次成功解析的地址，解析失败时 resolve_error 有原因、addrs 保持上一次。
+	Hosts []exemptionHostDTO `json:"hosts"`
+}
+
+type exemptionHostDTO struct {
+	ID           string     `json:"id"`
+	Hostname     string     `json:"hostname"`
+	Note         string     `json:"note"`
+	CreatedAt    time.Time  `json:"created_at"`
+	ExpiresAt    *time.Time `json:"expires_at"`
+	Active       bool       `json:"active"`
+	Addrs        []string   `json:"addrs"`
+	ResolvedAt   *time.Time `json:"resolved_at"`
+	ResolveError string     `json:"resolve_error"`
+}
+
+func exemptionHostFrom(e service.ExemptionHost) exemptionHostDTO {
+	addrs := make([]string, 0, len(e.Addrs))
+	for _, a := range e.Addrs {
+		addrs = append(addrs, a.String())
+	}
+	return exemptionHostDTO{ID: e.ID.String(), Hostname: e.Hostname, Note: e.Note, CreatedAt: e.CreatedAt.UTC(), ExpiresAt: utcPtr(e.ExpiresAt),
+		Active: e.Active, Addrs: addrs, ResolvedAt: utcPtr(e.ResolvedAt), ResolveError: e.ResolveError}
 }
 
 type ownSourceDTO struct {
@@ -147,10 +170,15 @@ func (h *Handler) defenseExemptions(c *gin.Context) {
 	for _, e := range v.Manual {
 		out.Manual = append(out.Manual, exemptionFrom(e))
 	}
+	out.Hosts = make([]exemptionHostDTO, 0, len(v.Hosts))
+	for _, e := range v.Hosts {
+		out.Hosts = append(out.Hosts, exemptionHostFrom(e))
+	}
 	httpx.OK(c, out)
 }
 
-// exemptionRequest 是 POST 的请求体；多余字段 422。
+// exemptionRequest 是 POST 的请求体；多余字段 422。prefix 写网段、单个地址或域名：写域名时登记成按域名的豁免，
+// 响应是 exemptionHostDTO（有 hostname 字段），否则是 exemptionDTO。
 type exemptionRequest struct {
 	Prefix    string     `json:"prefix"`
 	Note      string     `json:"note"`
@@ -163,7 +191,17 @@ func (h *Handler) createDefenseExemption(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	e, err := h.svc.CreateExemption(c.Request.Context(), service.DefenseExemptionInput{Prefix: req.Prefix, Note: req.Note, ExpiresAt: req.ExpiresAt})
+	in := service.DefenseExemptionInput{Prefix: req.Prefix, Note: req.Note, ExpiresAt: req.ExpiresAt}
+	if service.LooksLikeExemptionHost(req.Prefix) {
+		e, err := h.svc.CreateExemptionHost(c.Request.Context(), in)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		httpx.Created(c, exemptionHostFrom(e))
+		return
+	}
+	e, err := h.svc.CreateExemption(c.Request.Context(), in)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
