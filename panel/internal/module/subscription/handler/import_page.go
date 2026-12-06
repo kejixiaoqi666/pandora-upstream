@@ -175,6 +175,7 @@ h1{font-size:20px;margin:8px 0 2px}
 <h2><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>2. 选一个 App，一键导入</h2>
 <div id="apps"></div>
 <div class="tip" id="store"></div>
+<div class="warn" id="miss" role="status" hidden></div>
 </section>
 <section class="card">
 <h2><svg class="i" aria-hidden="true"><use href="#i-link"/></svg>或者复制订阅链接，手动添加</h2>
@@ -191,10 +192,10 @@ var enc=encodeURIComponent;
 var APP={
  'clash-verge':{n:'Clash Verge',note:'最常用',go:function(u,m){return 'clash://install-config?url='+enc(u)+'&name='+enc(m)}},
  'clash-meta-android':{n:'Clash Meta for Android',note:'最常用',go:function(u,m){return 'clash://install-config?url='+enc(u)+'&name='+enc(m)}},
- 'clash-mi':{n:'Clash Mi',note:'各平台通用',go:function(u,m,k){return (k==='ios'?'clashmi':'clash')+'://install-config?url='+enc(u)+'&name='+enc(m)}},
- 'shadowrocket':{n:'Shadowrocket',note:'小火箭，最常用',go:function(u,m){return 'shadowrocket://add/sub://'+btoa(u)+'?remark='+enc(m)}},
- 'stash':{n:'Stash',note:'界面简单',go:function(u,m){return 'stash://install-config?url='+enc(u)+'&name='+enc(m)}},
- 'nextin':{n:'星拓 Nextin',note:'',go:function(u){return 'nextin://install-config?url='+enc(u)}},
+ 'clash-mi':{n:'Clash Mi',note:'各平台通用',as:'6744321968',go:function(u,m,k){return (k==='ios'?'clashmi':'clash')+'://install-config?url='+enc(u)+'&name='+enc(m)}},
+ 'shadowrocket':{n:'Shadowrocket',note:'小火箭，最常用',as:'932747118',go:function(u,m){return 'shadowrocket://add/sub://'+btoa(u)+'?remark='+enc(m)}},
+ 'stash':{n:'Stash',note:'界面简单',as:'1596063349',go:function(u,m){return 'stash://install-config?url='+enc(u)+'&name='+enc(m)}},
+ 'nextin':{n:'星拓 Nextin',note:'',as:'6754002454',go:function(u){return 'nextin://install-config?url='+enc(u)}},
  'hiddify':{n:'Hiddify',note:'一键连接',go:function(u,m){return 'hiddify://import/'+u+'#'+enc(m)}},
  'sing-box':{n:'sing-box',note:'',go:function(u,m){return 'sing-box://import-remote-profile?url='+enc(u)+'#'+enc(m)}}
 };
@@ -215,7 +216,20 @@ function copy(){var i=document.getElementById('url');i.select();
  var done=function(){var t=document.getElementById('copyt'),u=document.getElementById('copyi');t.textContent='已复制';u.setAttribute('href','#i-check');setTimeout(function(){t.textContent='复制';u.setAttribute('href','#i-copy')},1500);send('copy')};
  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(link).then(done,function(){document.execCommand('copy');done()})}
  else{try{document.execCommand('copy')}catch(e){}done()}}
+// 自定义协议没有 App 认领时：iOS Safari 弹「网址无效」，其他浏览器什么都不发生。
+// 页面在 2 秒内没有切到后台（App 没被拉起），就在列表下面说清楚没装、去哪装。
+var timer=0;
+function unwatch(){if(timer){clearTimeout(timer);timer=0}}
+window.addEventListener('pagehide',unwatch); // 不听 blur：iOS 弹「网址无效」时也会 blur，会把提示吞掉
+document.addEventListener('visibilitychange',function(){if(document.hidden)unwatch()});
+function watch(a,k){unwatch();var box=document.getElementById('miss');box.hidden=true;
+ timer=setTimeout(function(){timer=0;if(document.hidden)return;box.textContent='';
+  box.appendChild(document.createTextNode('没打开 '+a.n+'？多半是这台设备还没装。'));
+  if(k==='ios'&&a.as){var l=document.createElement('a');l.href='https://apps.apple.com/app/id'+a.as;l.target='_blank';l.rel='noopener noreferrer';l.textContent='去 App Store 下载 '+a.n;box.appendChild(l);box.appendChild(document.createTextNode('，'))}
+  box.appendChild(document.createTextNode('装好后回到这页再点一次「一键导入」；或者复制下面的链接手动添加。'));
+  box.hidden=false},2000)}
 function show(k){
+ unwatch();document.getElementById('miss').hidden=true;
  var d=DEV.filter(function(x){return x.k===k})[0],tabs=document.getElementById('devices'),box=document.getElementById('apps');
  tabs.textContent='';box.textContent='';
  DEV.forEach(function(x){var b=document.createElement('button');b.type='button';b.appendChild(ic(x.ic));b.appendChild(document.createTextNode(x.n));b.setAttribute('aria-pressed',x.k===k);b.onclick=function(){show(x.k)};tabs.appendChild(b)});
@@ -224,9 +238,9 @@ function show(k){
   var t=document.createElement('div'),b=document.createElement('b');b.textContent=a.n;t.appendChild(b);mt.appendChild(t);
   var nt=(d.notes&&d.notes[s])||a.note;
   if(nt){var m=document.createElement('small');m.textContent=nt;t.appendChild(m)}
-  var go=document.createElement('a');go.className='btn';go.appendChild(ic('down'));go.appendChild(document.createTextNode('一键导入'));go.href=a.go(link,name,k);go.onclick=function(){send('open:'+s)};
+  var go=document.createElement('a');go.className='btn';go.appendChild(ic('down'));go.appendChild(document.createTextNode('一键导入'));go.href=a.go(link,name,k);go.onclick=function(){send('open:'+s);watch(a,k)};
   r.appendChild(mt);r.appendChild(go);box.appendChild(r)});
- document.getElementById('store').textContent=d.store+' 点「一键导入」没反应，说明还没装，装好后再点；或者用下面的链接手动添加。';
+ document.getElementById('store').textContent=d.store+' 点「一键导入」没反应、或提示网址无效，说明还没装这个 App，装好后再点；或者用下面的链接手动添加。';
 }
 var pb=document.getElementById("pct");if(pb)pb.style.width=pb.dataset.pct+"%";
 document.getElementById("copy").onclick=copy;
