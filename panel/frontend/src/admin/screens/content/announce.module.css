@@ -225,8 +225,8 @@
 }
 
 .menuTrigger {
-  width: 32px;
-  height: 32px;
+  width: var(--h-control-xs);
+  height: var(--h-control-xs);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;

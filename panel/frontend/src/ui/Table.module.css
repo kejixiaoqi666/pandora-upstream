@@ -39,7 +39,7 @@
 
 .table th {
   height: 38px;
-  padding: 0 14px;
+  padding: 0 var(--space-12);
   border-bottom: 1px solid var(--border);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
@@ -60,10 +60,11 @@
   padding-right: var(--table-edge-pad);
 }
 
-/* 样稿 v5：行高 44，一屏约 20 行 */
+/* 样稿 v5：行高 44，一屏约 20 行。上下留 8：单行字仍是 44 高；
+   主行 + 副行的两行格（约 43）不再贴着分隔线，行高随内容长到约 60（xiaobai 12-06「有点挤」） */
 .table td {
   height: 44px;
-  padding: 0 14px;
+  padding: var(--space-8) var(--space-12);
   border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: middle;
@@ -208,9 +209,12 @@
   }
 
   /* 屏宽有限：单元格留白收窄，卡码、邮箱这类没有断点的长串任意处折行 */
-  .fitMobile th,
-  .fitMobile td {
+  .fitMobile th {
     padding: 0 var(--space-12);
+  }
+
+  .fitMobile td {
+    padding: var(--space-8) var(--space-12);
   }
 
   .fitMobile td {

@@ -78,13 +78,13 @@
 
 .dialog {
   --h: var(--h-dialog-action);
-  --pad: calc(var(--pad-button) - 2px);
+  --pad: var(--pad-button-dialog);
 }
 
 /* --- 变体 ---------------------------------------------------------------- */
 .primary,
 .danger {
-  padding: 0 calc(var(--pad) + var(--space-2));
+  padding: 0 calc(var(--pad) + var(--button-strong-pad-extra));
   font-weight: var(--button-strong-weight);
 }
 
@@ -120,10 +120,10 @@
 }
 
 /* 文字按钮：强调色文字、无框；悬停只加浅底，不加下划线（12-06 管理端规范）。
- * 高度随内容（行内、段落里都能放），左右留 6px 让浅底不贴字 */
+ * 高度随内容（行内、段落里都能放），左右留 4px 让浅底不贴字 */
 .text {
   height: auto;
-  padding: var(--space-2) 6px;
+  padding: var(--space-2) var(--space-4);
   color: var(--link);
   font-size: inherit;
 }

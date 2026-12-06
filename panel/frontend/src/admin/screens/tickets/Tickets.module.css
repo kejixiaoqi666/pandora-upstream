@@ -86,13 +86,13 @@
 
 /* 搜索框行（样稿 .tks） */
 .search {
-  padding: 0 var(--space-12);
+  padding: 0 var(--space-16);
   flex: none;
 }
 
 /* 筛选页签（样稿 .tkf） */
 .filters {
-  padding: var(--space-8) var(--space-8) 0;
+  padding: var(--space-8) var(--space-16) 0;
   border-bottom: 1px solid var(--border);
   flex: none;
 }
@@ -109,7 +109,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  padding: var(--space-12);
+  padding: var(--space-12) var(--space-16);
 }
 
 .rows {
@@ -121,7 +121,8 @@
 /* 列表单行（样稿 .tki） */
 .row {
   display: block;
-  padding: var(--space-12) var(--space-12);
+  /* 左右与栏头、搜索框、筛选同为 16，几块左缘对在一条线上 */
+  padding: var(--space-12) var(--space-16);
   border-bottom: 1px solid var(--border);
   cursor: pointer;
   position: relative;

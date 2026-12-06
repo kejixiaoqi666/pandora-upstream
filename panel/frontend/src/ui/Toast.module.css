@@ -24,7 +24,7 @@
 .toast {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-8);
   padding: 11px 18px;
   border-radius: var(--radius-lg);
   background: var(--text);

@@ -157,6 +157,53 @@ test('C4：后台线下已收款', async ({ browser, world }) => {
 })
 
 // ============================================================================
+//  S1：运行时间距在刻度上（12-06）。源码守卫（tests/tokens.test.ts）只看写下来的值，拦不住组件默认值、
+//  calc 与令牌叠出来的值；这里读浏览器算出的 padding / margin / gap，不在 {0,2,4,8,12,16,24,32} 上就红。
+//  放行的只有几何尺寸：搜索框给放大镜留的 30、单位后缀按字数算出的右内距、仪表盘横轴与纵轴刻度对齐、
+//  读屏专用元素的 -1px、用 1px gap 画的发丝分隔线（图表柱段），以及 auto 外边距算出来的剩余空间（> 32 或非整数的 margin）。
+// ============================================================================
+test('S1：后台运行时的间距都在刻度上', async ({ browser }) => {
+  const page = await openAdmin(browser)
+  const off: string[] = []
+  for (const path of ['/#/dash', '/#/users/list', '/#/billing/orders', '/#/plans', '/#/nodes/nodes', '/#/servers', '/#/subscription', '/#/payment/providers', '/#/system/site', '/#/security/todo', '/#/tickets']) {
+    await page.goto(path)
+    await expect(page.locator('main h1, main [role=log], main ul').first()).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    const found = await page.evaluate(() => {
+      const scale = new Set([0, 2, 4, 8, 12, 16, 24, 32])
+      const props = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'rowGap', 'columnGap'] as const
+      const geometric = (e: Element, p: string, n: number) =>
+        (e.matches('input') && p === 'paddingLeft' && n === 30) ||
+        (e.matches('input') && p === 'paddingRight' && e.parentElement?.querySelector('[id$="-unit"]') != null) ||
+        (/(^|\s)_axis_/.test(e.className.toString()) && p === 'paddingLeft') ||
+        (/srOnly/.test(e.className.toString()) && p.startsWith('margin')) ||
+        ((p === 'rowGap' || p === 'columnGap') && n === 1)
+      const out: string[] = []
+      for (const root of [document.getElementById('admin-panel'), document.querySelector('aside, nav')]) {
+        if (!root) continue
+        for (const e of [root, ...root.querySelectorAll('*')]) {
+          if (e.closest('svg')) continue
+          const box = e.getBoundingClientRect()
+          if (box.width === 0 && box.height === 0) continue
+          const cs = getComputedStyle(e)
+          if (cs.display === 'contents') continue
+          for (const p of props) {
+            const n = Math.abs(parseFloat(cs[p]))
+            if (!Number.isFinite(n) || scale.has(n)) continue
+            if (p.startsWith('margin') && (n > 32 || n % 1 !== 0)) continue
+            if (geometric(e, p, n)) continue
+            out.push(`${e.tagName.toLowerCase()}.${e.className.toString().split(' ')[0]} ${p}=${n}`)
+          }
+        }
+      }
+      return [...new Set(out)]
+    })
+    off.push(...found.map((f) => `${path} ${f}`))
+  }
+  expect(off, off.slice(0, 20).join('\n')).toEqual([])
+})
+
+// ============================================================================
 //  L1：左缘一条线（12-06，screens-admin.md「左缘一条线」）。页标题、页签文字、筛选栏、表格首列文字
 //  左缘相差不超过 2px；只看文字本身的位置，不看外框
 // ============================================================================

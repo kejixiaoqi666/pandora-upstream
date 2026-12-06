@@ -16,10 +16,16 @@ export interface TabsProps<T extends string> {
   label: string
   /** 对应面板 id 的前缀；给了则每个 tab 带 aria-controls=`${idPrefix}-${value}` */
   idPrefix?: string
+  /**
+   * line：页签栏（带底线与选中下划线），切换一整块内容；
+   * section：区块标题式（12-06）——选中项按区块标题字号加粗、其余灰字，没有底线。
+   * 用在页签下面再分子页的导航上，和下面那排筛选（Segmented / FilterTabs）拉开层级，不会看成同一层
+   */
+  variant?: 'line' | 'section'
   className?: string
 }
 
-export function Tabs<T extends string>({ items, value, onChange, label, idPrefix, className }: TabsProps<T>) {
+export function Tabs<T extends string>({ items, value, onChange, label, idPrefix, variant = 'line', className }: TabsProps<T>) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   const [fadeLeft, setFadeLeft] = useState(false)
@@ -78,7 +84,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, idPrefix
       ref={scrollRef}
       role="tablist"
       aria-label={label}
-      className={cx(css.tabs, className)}
+      className={cx(css.tabs, variant === 'section' && css.section, className)}
       data-fade-left={fadeLeft ? '' : undefined}
       data-fade-right={fadeRight ? '' : undefined}
       onKeyDown={onKeyDown}

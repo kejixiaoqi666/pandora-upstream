@@ -291,8 +291,8 @@
 
 /* 覆盖行行尾「⋯」菜单的触发按钮 */
 .rowMenu {
-  width: 32px; /* 几何 */
-  height: 32px; /* 几何 */
+  width: var(--h-control-xs);
+  height: var(--h-control-xs);
   flex-shrink: 0;
   border: 0;
   border-radius: var(--radius-control);

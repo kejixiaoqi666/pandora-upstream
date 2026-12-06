@@ -64,7 +64,7 @@
 
 .outline {
   border: 1px solid var(--border-strong);
-  padding: 1px 7px;
+  padding: 0 var(--space-8);
   font-family: var(--font-mono);
 }
 
@@ -73,7 +73,7 @@
   place-items: center;
   min-width: 18px;
   height: 18px;
-  padding: 0 5px;
+  padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--brand);
   color: var(--on-brand);

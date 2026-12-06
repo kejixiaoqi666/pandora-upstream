@@ -274,7 +274,7 @@
 }
 
 .rowLink {
-  height: 28px;
+  height: var(--h-control-xs);
   padding: 0 var(--space-8);
   border: 0;
   border-radius: var(--radius-sm);
@@ -299,8 +299,8 @@
 }
 
 .menuTrigger {
-  width: 32px;
-  height: 32px;
+  width: var(--h-control-xs);
+  height: var(--h-control-xs);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;

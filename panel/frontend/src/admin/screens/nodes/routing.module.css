@@ -57,8 +57,8 @@
 
 /* 行末「⋯」（同节点列表） */
 .menuTrigger {
-  width: 28px;
-  height: 28px;
+  width: var(--h-control-xs);
+  height: var(--h-control-xs);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;

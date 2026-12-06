@@ -1,5 +1,6 @@
 /* 回复框根（样稿 .cmp） */
 .composer {
+  container-type: inline-size;
   margin: var(--space-8) var(--space-16) var(--space-16);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -332,6 +333,14 @@
   }
 
   .macros > button.macro:nth-of-type(n + 3) {
+    display: none;
+  }
+}
+
+/* 回复框窄（属性栏开着、或「大」档）时只留「快捷回复 · 全部 N · 管理」一行：chip 换成三行会把对话区挤没，
+   快捷回复都还在「全部 N」浮层里 */
+@container (max-width: 420px) {
+  .macro {
     display: none;
   }
 }

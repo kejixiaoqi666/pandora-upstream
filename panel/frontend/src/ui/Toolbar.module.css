@@ -34,7 +34,7 @@
   width: 100%;
   min-width: 0;
   height: var(--h-control);
-  padding: 0 10px 0 30px;
+  padding: 0 var(--space-12) 0 30px; /* 左 30 几何：给放大镜图标留位 */
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);

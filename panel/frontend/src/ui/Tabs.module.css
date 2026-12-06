@@ -25,7 +25,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-4);
   padding: var(--space-8) var(--tab-pad-inline) var(--space-12);
   border: 0;
   background: transparent;
@@ -67,4 +67,28 @@
   font-size: var(--fs-caption);
   font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
+}
+
+/* 区块标题式：子页导航。选中项就是这一区的标题，其余是同级的灰字入口 */
+.section {
+  gap: var(--space-16);
+  border-bottom: 0;
+}
+
+.section .tab {
+  padding: 0;
+  font-size: var(--fs-h2);
+  line-height: var(--lh-heading);
+}
+
+.section .on {
+  font-weight: var(--fw-semibold);
+}
+
+.section .on::after {
+  content: none;
+}
+
+.section .badge {
+  font-size: var(--fs-body);
 }

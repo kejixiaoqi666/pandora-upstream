@@ -200,7 +200,7 @@
 
 /* 页头「更多操作」菜单按钮：与 size=sm 的次要按钮同高同样式 */
 .moreTrigger {
-  height: 30px;
+  height: var(--h-control-sm);
   padding: 0 var(--space-12);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);

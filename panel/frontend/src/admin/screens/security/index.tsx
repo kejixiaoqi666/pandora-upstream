@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { navigate, useHashLocation } from '../../../core/router'
-import { Segmented, Toolbar } from '../../../ui'
+import { Segmented, Tabs, Toolbar } from '../../../ui'
 import { Fold } from '../../kit'
 import { guardBadges } from '../guard/behaviorLogic'
 import { useGuardAttention } from '../guard/behaviorQueries'
@@ -174,15 +174,14 @@ export default function Security({ tab, rest }: AdminScreenProps) {
             ) : undefined
           }
         >
-          <Segmented
-            className={css.switch}
-            size="sm"
+          <Tabs
+            variant="section"
             label="页内分类"
             value={sub}
             onChange={(next) => navigate(`/security/${current}/${next}`)}
-            options={subs.map(([value, label]) => {
+            items={subs.map(([value, label]) => {
               const n = counts[`${current}/${value}`]
-              return { value, label: n ? `${label} ${n}` : label }
+              return { value, label, badge: n || undefined }
             })}
           />
         </Toolbar>

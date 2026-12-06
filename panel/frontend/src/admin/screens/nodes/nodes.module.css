@@ -342,8 +342,8 @@
 }
 
 .ruleMenu {
-  width: 24px;
-  height: 24px;
+  width: var(--h-control-xs);
+  height: var(--h-control-xs);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
