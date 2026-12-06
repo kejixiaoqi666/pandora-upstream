@@ -50,34 +50,6 @@
   color: var(--text-2);
 }
 
-.linkBtn {
-  all: unset;
-  cursor: pointer;
-  font-size: var(--fs-body-sm);
-  color: var(--info);
-}
-
-.linkBtn:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  border-radius: var(--radius-sm);
-}
-
-.linkDanger {
-  all: unset;
-  cursor: pointer;
-  font-size: var(--fs-body-sm);
-  color: var(--text-2);
-}
-
-.linkDanger:hover {
-  color: var(--danger);
-}
-
-.linkDanger:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  border-radius: var(--radius-sm);
-}
-
 /* ---- 前端插槽 ---- */
 .slots {
   display: flex;

@@ -115,22 +115,22 @@ function ThemeRow({
       actions={
         <>
           {!t.is_active && (
-            <button type="button" className={css.linkBtn} onClick={onActivate}>
+            <Button size="sm" variant="text" onClick={onActivate}>
               激活
-            </button>
+            </Button>
           )}
-          <button type="button" className={css.linkBtn} onClick={onCopy}>
+          <Button size="sm" variant="text" onClick={onCopy}>
             复制
-          </button>
+          </Button>
           {!t.is_builtin && (
-            <button type="button" className={css.linkBtn} onClick={onEdit}>
+            <Button size="sm" variant="text" onClick={onEdit}>
               编辑
-            </button>
+            </Button>
           )}
           {!t.is_builtin && !t.is_active && (
-            <button type="button" className={css.linkDanger} onClick={onDelete}>
+            <Button size="sm" variant="danger" onClick={onDelete}>
               删除
-            </button>
+            </Button>
           )}
         </>
       }

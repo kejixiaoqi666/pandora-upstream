@@ -131,18 +131,18 @@ function HookRowItem({ hook: h, events, removing, onEdit, onRemove }: { hook: Ho
         actions={
           <span className={css.actions}>
             <Switch aria-label={`启用钩子 ${h.name}`} checked={h.enabled} disabled={toggle.isPending} onChange={(e) => flip(e.target.checked)} />
-            <button type="button" className={css.linkBtn} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            <Button size="sm" variant="text" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
               {open ? '收起记录' : '投递记录'}
-            </button>
-            <button type="button" className={css.linkBtn} disabled={test.isPending} aria-busy={test.isPending} onClick={() => test.mutate(h.code)}>
+            </Button>
+            <Button size="sm" variant="text" disabled={test.isPending} aria-busy={test.isPending} onClick={() => test.mutate(h.code)}>
               {test.isPending ? '发送中…' : '发送测试'}
-            </button>
-            <button type="button" className={css.linkBtn} onClick={onEdit}>
+            </Button>
+            <Button size="sm" variant="text" onClick={onEdit}>
               编辑
-            </button>
-            <button type="button" className={css.linkDanger} disabled={removing} onClick={onRemove}>
+            </Button>
+            <Button size="sm" variant="danger" disabled={removing} onClick={onRemove}>
               删除
-            </button>
+            </Button>
           </span>
         }
       />

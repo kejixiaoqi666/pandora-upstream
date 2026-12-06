@@ -65,46 +65,6 @@
   white-space: nowrap;
 }
 
-/* 蓝色文字按钮（样稿 .link-b：all: unset，13px --info） */
-.linkBtn {
-  all: unset;
-  cursor: pointer;
-  font-size: var(--fs-body-sm);
-  color: var(--info);
-}
-
-.linkBtn:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.linkBtn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* 灰字悬停红按钮（样稿 .link-d：all: unset，13px --text-2，hover --danger） */
-.linkDanger {
-  all: unset;
-  cursor: pointer;
-  font-size: var(--fs-body-sm);
-  color: var(--text-2);
-}
-
-.linkDanger:hover {
-  color: var(--danger);
-}
-
-.linkDanger:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.linkDanger:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 /* 手机上行内操作照样都在（12-06：原来隐藏编辑、删除，手机上就没有入口了），放不下时换行 */
 @media (max-width: 639px) {
   .actions {

@@ -157,7 +157,7 @@
   --button-font-size: var(--fs-body);
   --button-font-size-sm: var(--fs-body-sm);
   --segment-font-size: var(--fs-body-sm);
-  --segment-font-size-sm: var(--fs-body-sm);
+  --segment-font-size-sm: var(--fs-body);
   --tag-font-size: var(--fs-body-sm);
   --menu-font-size: var(--fs-body);
   /* 控件高度：默认 32，工具栏与表格内 28，紧凑按钮 24 */

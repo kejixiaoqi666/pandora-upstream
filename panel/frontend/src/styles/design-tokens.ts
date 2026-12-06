@@ -254,7 +254,7 @@ export const DENSITY_ROLE_TOKENS: readonly DensityToken[] = [
   d('--button-font-size', 'var(--fs-body)', 'var(--fs-body)', '按钮字号 16 / 14'),
   d('--button-font-size-sm', 'var(--fs-body-sm)', 'var(--fs-body-sm)', '小号按钮字号 14 / 13'),
   d('--segment-font-size', 'var(--fs-body-sm)', 'var(--fs-body-sm)', '分段选项字号 14 / 13'),
-  d('--segment-font-size-sm', 'var(--fs-body-sm)', 'var(--fs-body-sm)', '小号分段选项字号 14 / 12'),
+  d('--segment-font-size-sm', 'var(--fs-body-sm)', 'var(--fs-body)', '小号分段选项字号：用户端 14；后台与常规分段同为 14，只矮一档'),
   d('--menu-font-size', 'var(--fs-body-sm)', 'var(--fs-body)', '菜单条目字号：两端都是 14'),
   d('--tag-font-size', 'var(--fs-body-sm)', 'var(--fs-body-sm)', '标签字号 14 / 12'),
   d('--h-control', '50px', '32px', '主按钮与输入框高度'),
