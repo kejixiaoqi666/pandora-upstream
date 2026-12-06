@@ -43,6 +43,11 @@ var (
 
 // proxyProtocolTrusted 判断一条刚 accept 的连接是否来自可信前置。
 func proxyProtocolTrusted(conn net.Conn, cfg *DefenseConfig) bool {
+	// 分层监听（REALITY：内层收裸 TCP、握手后外层再过一遍 accept 循环）里，内层已经处理过 PROXY 头的连接
+	// 不能再处理一次：没带头时来源仍是前置地址，外层会再包一层 proxyConn，REALITY 会话就取不到了。
+	if alreadyProxyProcessed(conn) {
+		return false
+	}
 	from := proxyProtocolPrefixes(cfg)
 	if len(from) == 0 {
 		return false
@@ -124,4 +129,19 @@ func (c *proxyConn) TransparentConn() net.Conn {
 		return nil
 	}
 	return c.Conn
+}
+
+// alreadyProxyProcessed 沿 NetConn() 往下找，任何一层是 proxyConn 就说明这条连接已经读过（或确认没有）PROXY 头。
+func alreadyProxyProcessed(conn net.Conn) bool {
+	for i := 0; conn != nil && i < 8; i++ {
+		if _, ok := conn.(*proxyConn); ok {
+			return true
+		}
+		nc, ok := conn.(interface{ NetConn() net.Conn })
+		if !ok {
+			return false
+		}
+		conn = nc.NetConn()
+	}
+	return false
 }
