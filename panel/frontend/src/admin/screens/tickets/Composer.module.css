@@ -1,6 +1,6 @@
 /* 回复框根（样稿 .cmp） */
 .composer {
-  margin: 8px 16px 16px;
+  margin: var(--space-8) var(--space-16) var(--space-16);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--surface);
@@ -15,8 +15,8 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 10px 0;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-8) 0;
   /* 不裁切：「全部 N」浮层从这一行向上弹出；放不下时换行，chip 不缩（改前缩成「线…」「重…」只剩一个字） */
   min-width: 0;
   color: var(--text-2);
@@ -43,7 +43,7 @@
   align-items: center;
   max-width: 160px;
   height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--space-8);
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
@@ -59,7 +59,7 @@
 /* 文字 chip 用块级才能省略号截断 */
 .macro {
   display: block;
-  line-height: 22px;
+  line-height: var(--lh-body);
 }
 
 .macro:hover,
@@ -75,7 +75,7 @@
 
 .macroAll {
   flex: none;
-  gap: 4px;
+  gap: var(--space-4);
   max-width: none;
 }
 
@@ -114,7 +114,7 @@
   width: 100%;
   min-width: 0;
   height: 28px;
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   border: 0;
   border-bottom: 1px solid var(--border);
   background: transparent;
@@ -133,8 +133,8 @@
   display: flex;
   width: 100%;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px 12px;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-12);
   border: 0;
   border-bottom: 1px solid var(--border);
   background: transparent;
@@ -161,7 +161,7 @@
 }
 
 .macroAllEmpty {
-  padding: 20px 12px;
+  padding: var(--space-16) var(--space-12);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
   text-align: center;
@@ -171,7 +171,7 @@
   all: unset;
   flex: none;
   height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--space-8);
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -199,13 +199,13 @@
   width: 100%;
   min-height: 64px;
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--space-8) var(--space-12);
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
   font-size: var(--fs-body);
-  line-height: 1.55;
+  line-height: var(--lh-body);
   resize: vertical;
   outline: none;
 }
@@ -216,14 +216,14 @@
 
 .error {
   margin: 0;
-  padding: 0 12px 6px;
+  padding: 0 var(--space-12) var(--space-8);
   color: var(--danger);
   font-size: var(--fs-body-sm);
 }
 
 /* 待发的图（ui 的 ImageDraftStrip）；没有图时整块不占位 */
 .images {
-  padding: 0 12px 8px;
+  padding: 0 var(--space-12) var(--space-8);
 }
 
 .images:empty {
@@ -234,8 +234,8 @@
 .bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 8px 8px 12px;
+  gap: var(--space-8);
+  padding: 0 var(--space-8) var(--space-8) var(--space-12);
 }
 
 /* 「图片」按钮：与快捷回复 chip 同一套描边小按钮 */
@@ -245,9 +245,9 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   height: 28px;
-  padding: 0 8px;
+  padding: 0 var(--space-8);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   color: var(--text-2);
@@ -291,7 +291,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  padding: 10px 0;
+  padding: var(--space-8) 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -326,7 +326,7 @@
 
 @media (max-width: 639px) {
   .composer {
-    margin: 8px 10px 10px;
+    margin: var(--space-8) var(--space-8) var(--space-8);
   }
 
   .macros > button.macro:nth-of-type(n + 3) {

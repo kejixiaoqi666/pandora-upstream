@@ -13,9 +13,9 @@
 .headerRow {
   display: grid;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   height: 34px;
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   border-bottom: 1px solid var(--border);
@@ -43,9 +43,9 @@
 .rowLink {
   display: grid;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   height: 40px;
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   font-size: var(--fs-body);
   color: var(--text);
   text-decoration: none;
@@ -70,8 +70,8 @@
   align-items: center;
   min-width: 0;
   height: 28px;
-  margin-left: -8px;
-  padding: 0 8px;
+  margin-left: calc(var(--space-8) * -1);
+  padding: 0 var(--space-8);
 }
 
 /* 绝对定位的灰色进度条（--surface-3 底、圆角 5px） */
@@ -138,6 +138,6 @@
   .headerRow,
   .rowLink {
     grid-template-columns: minmax(0, 1fr) 68px 46px;
-    padding: 0 14px;
+    padding: 0 var(--space-12);
   }
 }

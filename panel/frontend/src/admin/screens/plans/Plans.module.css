@@ -8,14 +8,14 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 /* 单元格两行布局：主行 + 灰色小字 */
 .cellName {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -80,7 +80,7 @@
 .formStack {
   display: flex;
   flex-direction: column;
-  gap: var(--space-20);
+  gap: var(--space-16);
 }
 
 /* 两列网格（窄屏一列） */
@@ -194,7 +194,7 @@
 .typeCardDesc {
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.5;
+  line-height: var(--lh-body);
 }
 
 /* 开关行：开关 + 右侧小字 */
@@ -236,7 +236,7 @@
 /* 列表下方「另有 N 个停售且没人用的套餐」：文字按钮 */
 .hiddenHint {
   align-self: flex-start;
-  padding: 4px 0;
+  padding: var(--space-4) 0;
   border: 0;
   background: transparent;
   color: var(--info);
@@ -269,13 +269,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: var(--space-2);
   white-space: nowrap;
 }
 
 .rowLink {
   height: 28px;
-  padding: 0 7px;
+  padding: 0 var(--space-8);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -320,7 +320,7 @@
 .swap {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
   animation: plans-swap var(--motion-dur-fast) var(--motion-ease-out);
 }
 

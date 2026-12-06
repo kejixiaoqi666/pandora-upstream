@@ -52,7 +52,7 @@
 .installCode {
   flex: 1;
   min-width: 0;
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-8);
   background: var(--surface-2);
   color: var(--text);
   font-family: var(--font-mono);
@@ -64,7 +64,7 @@
 .installCopyBtn {
   flex: none;
   min-width: 76px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 0;
   border-left: 1px solid var(--border-strong);
   background: var(--surface);
@@ -87,7 +87,7 @@
 }
 
 .installAction {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 
 .installFooterNotice {
@@ -107,15 +107,15 @@
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 .card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
   min-width: 0;
-  padding: 16px;
+  padding: var(--space-16);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -129,7 +129,7 @@
 .ch {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -139,7 +139,7 @@
 
 /* 卡片副标题（样稿 .cs）：紧跟头部，往上收一点 */
 .cs {
-  margin-top: -8px;
+  margin-top: calc(var(--space-8) * -1);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -147,14 +147,14 @@
 /* 占用条（样稿 .meters / .meter）：三行「标签｜进度条｜百分比」 */
 .meters {
   display: grid;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 .meter {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) 36px;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
@@ -168,14 +168,14 @@
 .metersCompact {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .meterCompact {
   display: grid;
   grid-template-columns: auto auto;
   justify-content: space-between;
-  row-gap: 4px;
+  row-gap: var(--space-4);
   min-width: 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
@@ -218,14 +218,14 @@
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 /* 服务器列表里的节点 chip 一行放下（2026-11-09 第 1 批）：放不下的 chip 收窄带省略号，「+N」不收 */
 .snodes .chips {
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--space-4);
   max-width: 100%;
 }
 
@@ -257,9 +257,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   margin-top: auto;
-  padding-top: 12px;
+  padding-top: var(--space-12);
   border-top: 1px solid var(--border);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
@@ -268,7 +268,7 @@
 /* 「绑定套餐」一行（样稿 .kv2） */
 .kv2 {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
   font-size: var(--fs-body-sm);
 }
 
@@ -280,7 +280,7 @@
 
 /* 权限组成员 chip（点开节点详情） */
 .memberChip {
-  padding: 5px 10px;
+  padding: var(--space-4) var(--space-8);
   border: 1px solid var(--border);
   border-radius: 6px;
   font-family: var(--font-mono);
@@ -299,7 +299,7 @@
 
 /* 权限组卡「展开其余 N 个 / 收起」：蓝字按钮，与 chip 同高 */
 .moreChip {
-  padding: 5px 4px;
+  padding: var(--space-4) var(--space-4);
   border: 0;
   background: transparent;
   color: var(--info);
@@ -323,7 +323,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 /* 升级与通道覆盖筛选并进同一行，宽屏靠右，放不下自动换行 */
@@ -346,11 +346,11 @@
   /* 勾选 | 服务器 | 负载 | 节点 | 心跳 | 操作。操作列按最宽的一行定：「安装令牌」或「新建节点」+ 详情 + ⋯ 约 158px；
      原来给 220px，多出的 60px 是空白，却把服务器列挤到最小值，地区、版本与告警提示被省略号截断 */
   grid-template-columns: 28px minmax(220px, 1.7fr) minmax(210px, 1.2fr) minmax(170px, 1fr) 76px 160px;
-  gap: 12px;
+  gap: var(--space-12);
   align-items: center;
   /* 没有提示行的短行也不低于这个高度，行高不再参差；有告警的行按内容撑高 */
   min-height: 88px;
-  padding: 12px var(--space-16);
+  padding: var(--space-12) var(--space-16);
   border-bottom: 1px solid var(--border);
 }
 
@@ -396,7 +396,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--space-4) var(--space-8);
   min-width: 0;
 }
 
@@ -448,7 +448,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--space-4);
   min-width: 0;
   font-size: var(--fs-body-sm);
 }
@@ -471,14 +471,14 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 /* 行末「详情」文字动作（同节点列表，手机隐藏） */
 .rowLink {
   flex: none;
   height: 28px;
-  padding: 0 7px;
+  padding: 0 var(--space-8);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -520,7 +520,7 @@
 }
 
 .sfoot {
-  padding: 12px var(--space-16);
+  padding: var(--space-12) var(--space-16);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -537,7 +537,7 @@
       'pick name act'
       '. load load'
       '. nodes nodes';
-    row-gap: 8px;
+    row-gap: var(--space-8);
   }
 
   .spick {
@@ -569,8 +569,8 @@
 .builtin {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 0;
+  gap: var(--space-8);
+  padding: var(--space-8) 0;
   border-bottom: 1px solid var(--border);
 }
 

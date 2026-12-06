@@ -2,14 +2,14 @@
 .scheduleList {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
 }
 
 .scheduleRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .timeInput {
@@ -29,7 +29,7 @@
 }
 
 .errorText {
-  margin-top: 6px;
+  margin-top: var(--space-8);
   color: var(--danger);
   font-size: var(--fs-body-sm);
 }
@@ -37,8 +37,8 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 16px 0;
+  gap: var(--space-8);
+  padding: var(--space-16) 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -59,7 +59,7 @@
 
 .limitRow {
   display: flex;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .limitField {
@@ -69,8 +69,8 @@
 .usageRow {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 4px;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -105,76 +105,76 @@
 }
 
 .exceededBox {
-  margin-top: 6px;
+  margin-top: var(--space-8);
 }
 
 .exceededHint {
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  margin-top: 4px;
+  margin-top: var(--space-4);
 }
 
 .modalNotice {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
   color: var(--text);
   font-size: var(--fs-body);
-  line-height: 1.5;
+  line-height: var(--lh-body);
 }
 
 .actionRow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
 }
 
 .formFooter {
   display: flex;
   justify-content: flex-end;
-  padding-top: 16px;
+  padding-top: var(--space-16);
 }
 
 /* NodeAccess 样式 */
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 .cardTitleRow {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-12);
 }
 
 .cardDesc {
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  margin-bottom: 16px;
-  line-height: 1.5;
+  margin-bottom: var(--space-16);
+  line-height: var(--lh-body);
 }
 
 .relayList {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .relayItem {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 12px;
+  padding: var(--space-8) var(--space-12);
   background: var(--surface-2);
   border-radius: var(--radius-sm);
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .relayMain {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -197,21 +197,21 @@
 .relayControls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   flex-shrink: 0;
 }
 
 .checkboxAlign {
   display: flex;
   align-items: flex-end;
-  padding-bottom: 8px;
+  padding-bottom: var(--space-8);
 }
 
 .echPemBox {
-  margin-top: 8px;
+  margin-top: var(--space-8);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .echPemHead {
@@ -229,13 +229,13 @@
 .modalForm {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .formGrid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .mono {
@@ -250,7 +250,7 @@
 .echInfoRow {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
 }
 
 .echInfoLabel {
@@ -259,11 +259,11 @@
 }
 
 .warnTagRow {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 
 .btnRow {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 
 @media (max-width: 639px) {

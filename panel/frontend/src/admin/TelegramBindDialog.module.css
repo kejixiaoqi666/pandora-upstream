@@ -1,21 +1,21 @@
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .muted {
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-body);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .codeBox {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px;
+  gap: var(--space-8);
+  padding: var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--surface-2);
@@ -35,14 +35,14 @@
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
   align-items: center;
 }
 
 .linkButton {
   display: inline-flex;
   align-items: center;
-  padding: 6px 12px;
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   color: var(--text);

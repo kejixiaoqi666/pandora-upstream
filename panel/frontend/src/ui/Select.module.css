@@ -1,7 +1,7 @@
 .trigger {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   text-align: left;
   cursor: pointer;
 }
@@ -37,8 +37,8 @@
   z-index: 301;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 4px;
+  gap: 1px; /* 几何：发丝线 / 视觉隐藏 */
+  padding: var(--space-4);
   overflow-y: auto;
   /* 列表滚到头时滚轮不传给外层（弹窗内容一滚，列表就收起，再点原位置会落到遮罩上关掉弹窗） */
   overscroll-behavior: contain;
@@ -79,9 +79,9 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--space-8);
   border: 0;
   border-radius: 0;
   background: transparent;

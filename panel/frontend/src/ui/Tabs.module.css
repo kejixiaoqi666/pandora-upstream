@@ -1,6 +1,6 @@
 .tabs {
   display: flex;
-  gap: 4px;
+  gap: var(--space-4);
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
   scrollbar-width: none;
@@ -26,7 +26,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px 12px;
+  padding: var(--space-8) 10px var(--space-12);
   border: 0;
   background: transparent;
   color: var(--text-2);

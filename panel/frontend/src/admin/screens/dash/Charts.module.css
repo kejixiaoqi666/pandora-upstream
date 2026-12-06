@@ -3,9 +3,9 @@
 .summaryBar {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-16);
   min-height: 32px;
-  padding: 16px 18px 0;
+  padding: var(--space-16) var(--space-16) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -18,7 +18,7 @@
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: var(--space-4) var(--space-8);
 }
 
 .summaryBold {
@@ -43,7 +43,7 @@
 .legend {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   white-space: nowrap;
 }
 
@@ -63,11 +63,11 @@
 }
 
 .chartWrap {
-  padding: 8px 18px 16px 10px;
+  padding: var(--space-8) var(--space-16) var(--space-16) var(--space-8);
 }
 
 .loading {
-  padding: 16px 18px;
+  padding: var(--space-16) var(--space-16);
 }
 
 .plotBlock {
@@ -159,7 +159,7 @@
   top: 0;
   width: 8px;
   height: 8px;
-  margin: -4px 0 0 -4px;
+  margin: calc(var(--space-4) * -1) 0 0 calc(var(--space-4) * -1);
   border-radius: 50%;
   background: var(--info);
   border: 2px solid var(--surface);
@@ -172,7 +172,7 @@
   top: 0;
   width: 6px;
   height: 6px;
-  margin: -3px 0 0 -3px;
+  margin: calc(var(--space-4) * -1) 0 0 calc(var(--space-4) * -1);
   border-radius: 50%;
   background: var(--text-2);
   border: 2px solid var(--surface);
@@ -183,7 +183,7 @@
   position: absolute;
   bottom: 10px;
   left: 0;
-  padding: 4px 8px;
+  padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
@@ -198,8 +198,8 @@
 .axis {
   display: flex;
   justify-content: space-between;
-  margin-top: 8px;
-  padding-left: 46px;
+  margin-top: var(--space-8);
+  padding-left: 46px; /* 几何：与纵轴刻度宽度对齐 */
   padding-right: 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
@@ -216,7 +216,7 @@
   width: 1px;
   height: 1px;
   padding: 0;
-  margin: -1px;
+  margin: -1px; /* 几何：发丝线 / 视觉隐藏 */
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
@@ -226,8 +226,8 @@
 @media (max-width: 639px) {
   .summaryBar {
     flex-wrap: wrap;
-    row-gap: 8px;
-    padding: 14px 14px 0;
+    row-gap: var(--space-8);
+    padding: var(--space-12) var(--space-12) 0;
   }
 
   .barSpacer {
@@ -236,12 +236,12 @@
   }
 
   .chartWrap {
-    padding-left: 14px;
-    padding-right: 14px;
+    padding-left: var(--space-12);
+    padding-right: var(--space-12);
   }
 
   .loading {
-    padding: 14px;
+    padding: var(--space-12);
   }
 
   .plotBlock {

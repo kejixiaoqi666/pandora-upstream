@@ -31,13 +31,13 @@
 }
 
 .label {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-8);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
 
 .error {
-  margin-top: 4px;
+  margin-top: var(--space-4);
   color: var(--danger);
   font-size: var(--fs-body-sm);
 }
@@ -56,13 +56,13 @@
 }
 
 .inlineCheck {
-  margin-top: 6px;
+  margin-top: var(--space-8);
   font-size: var(--fs-body-sm);
 }
 
 .chip {
   height: 22px;
-  padding: 0 8px;
+  padding: 0 var(--space-8);
   border: 1px solid var(--border-strong);
   background: transparent;
   color: var(--text-2);
@@ -84,7 +84,7 @@
 
 /* 弹窗里的小节标题（设计稿：加粗，下有一条正文色细线） */
 .sectionHead {
-  padding-bottom: 6px;
+  padding-bottom: var(--space-8);
   border-bottom: 1px solid var(--text);
   font-weight: var(--fw-semibold);
 }

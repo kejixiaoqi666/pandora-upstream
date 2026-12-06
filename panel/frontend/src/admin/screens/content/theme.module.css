@@ -4,14 +4,14 @@
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 /* ---- 站点设置 ---- */
 .siteRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space-12);
   /* 时区下有一行提示，顶端对齐才让两个输入框齐平 */
   align-items: start;
 }
@@ -19,14 +19,14 @@
 .siteSeo {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .hint {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.5;
+  line-height: var(--lh-body);
 }
 
 /* ---- 主题行（lead 色块条） ---- */
@@ -47,7 +47,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .themeCode {
@@ -94,8 +94,8 @@
 .slot {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
-  gap: 16px;
-  padding: 14px 16px;
+  gap: var(--space-16);
+  padding: var(--space-12) var(--space-16);
   border-bottom: 1px solid var(--border);
 }
 
@@ -116,7 +116,7 @@
 }
 
 .slotKey {
-  margin: 2px 0 8px;
+  margin: var(--space-2) 0 var(--space-8);
   font-family: var(--font-mono);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
@@ -130,7 +130,7 @@
 .slotArea {
   min-width: 0;
   font-size: var(--fs-body-sm);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 @media (max-width: 639px) {
@@ -140,7 +140,7 @@
 
   .slots .slot {
     grid-template-columns: 1fr;
-    gap: 8px;
+    gap: var(--space-8);
   }
 }
 
@@ -148,14 +148,14 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-top: 14px;
+  gap: var(--space-12);
+  padding-top: var(--space-12);
   border-top: 1px solid var(--text);
 }
 
@@ -171,14 +171,14 @@
 }
 
 .form .sectionTitle {
-  padding-bottom: 6px;
+  padding-bottom: var(--space-8);
   border-bottom: 1px solid var(--text);
 }
 
 .colorRow {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .chip {
@@ -226,7 +226,7 @@ label.chip {
 .facts dd {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -235,12 +235,12 @@ label.chip {
 .faint {
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 @media (max-width: 639px) {
   .facts {
     grid-template-columns: 1fr;
-    gap: 2px;
+    gap: var(--space-2);
   }
 }

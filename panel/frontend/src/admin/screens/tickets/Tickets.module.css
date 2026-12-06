@@ -29,9 +29,9 @@
 .head {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-2);
   height: 52px;
-  padding: 0 8px 0 16px;
+  padding: 0 var(--space-8) 0 var(--space-16);
   flex: none;
 }
 
@@ -44,7 +44,7 @@
 }
 
 .count {
-  margin-left: 8px;
+  margin-left: var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   font-family: var(--font-mono);
@@ -52,8 +52,8 @@
 }
 
 .todoJump {
-  margin-left: 8px;
-  padding: 0 6px;
+  margin-left: var(--space-8);
+  padding: 0 var(--space-8);
   height: 22px;
   border: 0;
   border-radius: var(--radius-tag);
@@ -86,13 +86,13 @@
 
 /* 搜索框行（样稿 .tks） */
 .search {
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   flex: none;
 }
 
 /* 筛选页签（样稿 .tkf） */
 .filters {
-  padding: 8px 8px 0;
+  padding: var(--space-8) var(--space-8) 0;
   border-bottom: 1px solid var(--border);
   flex: none;
 }
@@ -108,8 +108,8 @@
 .skeleton {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--space-8);
+  padding: var(--space-12);
 }
 
 .rows {
@@ -121,7 +121,7 @@
 /* 列表单行（样稿 .tki） */
 .row {
   display: block;
-  padding: 12px 14px;
+  padding: var(--space-12) var(--space-12);
   border-bottom: 1px solid var(--border);
   cursor: pointer;
   position: relative;
@@ -156,7 +156,7 @@
 .r1 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   font-size: var(--fs-body);
 }
 
@@ -182,7 +182,7 @@
 
 /* 第二行：邮箱 · 分类（· 指派人） */
 .r2 {
-  margin: 3px 0 0 16px;
+  margin: var(--space-4) 0 0 var(--space-16);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   overflow: hidden;
@@ -194,8 +194,8 @@
 .r3 {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 7px 0 0 16px;
+  gap: var(--space-8);
+  margin: var(--space-8) 0 0 var(--space-16);
   font-size: var(--fs-body-sm);
 }
 
@@ -239,7 +239,7 @@
 .more {
   display: flex;
   justify-content: center;
-  padding: 12px;
+  padding: var(--space-12);
 }
 
 /* ===========================================================================
@@ -289,7 +289,7 @@
   }
 
   .search {
-    padding: 8px 52px 0 12px;
+    padding: var(--space-8) 52px 0 var(--space-12); /* 几何：右侧给「⋯」按钮留位 */
   }
 }
 

@@ -254,6 +254,21 @@ describe('stylesheets stay self-contained', () => {
   const ADMIN_FORBIDDEN = /var\(--(text-3|fw-medium|fs-caption|fs-micro)\)/
   // 悬停只变色、不加下划线（12-06）：不写实线下划线；虚线下划线只给「悬停有说明」的提示
   const SOLID_UNDERLINE = /text-decoration:\s*underline(?!\s+dotted)/
+  // 间距与行高（12-06）：padding / margin / gap 只用 --space-{2,4,8,12,16,24,32} 与角色令牌（--pad-*、--row-h* 等），
+  // 行高只用 1、--lh-body、--lh-heading；不是间距的几何值（图标让位、发丝线、视觉隐藏）行尾注「几何」才放行。
+  const ADMIN_SPACES = new Set(['0', 'auto', 'inherit', ...[2, 4, 8, 12, 16, 24, 32].map((n) => `var(--space-${n})`)])
+  const ADMIN_LINE_HEIGHTS = new Set(['1', 'normal', 'inherit', 'var(--lh-body)', 'var(--lh-heading)'])
+  const SPACING_PROP = /(?<![-\w])(padding(?:-[a-z-]+)?|margin(?:-[a-z-]+)?|gap|row-gap|column-gap|line-height)\s*:\s*([^;]+);/g
+  const ROLE_SPACE = /var\(--(pad-[\w-]+|row-h[\w-]*|gutter|segment-[\w-]+|tag-[\w-]+|page-[\w-]+|panel-[\w-]+)\)/g
+  const offScale = (prop: string, value: string): boolean => {
+    const v = value.replace(/\s*!important$/, '').trim()
+    if (prop === 'line-height') return !ADMIN_LINE_HEIGHTS.has(v)
+    const parts = v
+      .replace(ROLE_SPACE, '0')
+      .replace(/calc\(var\(--space-\d+\) \* -1\)/g, (c) => c.slice(5, c.indexOf(')') + 1))
+      .split(/\s+/)
+    return parts.some((p) => !ADMIN_SPACES.has(p) && !p.endsWith('%'))
+  }
   /** 一份 CSS 里违反管理端规范的地方（行号 + 原因） */
   const adminViolations = (file: string): string[] => {
     const source = readFileSync(new URL(file, adminDir), 'utf8')
@@ -272,6 +287,9 @@ describe('stylesheets stay self-contained', () => {
       // font 简写里的字号同样算（如 font: 11px var(--font-mono)），只许 inherit 这类不带长度的写法
       const short = /\bfont:\s*([^;]+);/.exec(line)?.[1]?.trim()
       if (short !== undefined && /\d(px|rem|em)\b/.test(short)) out.push(`${at} font: ${short}`)
+      if (!lines[i]!.includes('几何')) {
+        for (const m of line.matchAll(SPACING_PROP)) if (offScale(m[1]!, m[2]!)) out.push(`${at} ${m[1]}: ${m[2]!.trim()}`)
+      }
     })
     return out
   }

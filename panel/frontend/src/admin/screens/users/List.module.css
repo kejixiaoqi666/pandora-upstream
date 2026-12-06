@@ -1,7 +1,7 @@
 .whoText {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
   overflow: hidden;
 }
@@ -10,7 +10,7 @@
 .nameLine {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
   white-space: nowrap;
 }
@@ -34,7 +34,7 @@
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -141,7 +141,7 @@
 
 /* 套餐列：当前订阅是注册试用发的（P13） */
 .trial {
-  margin-left: 6px;
+  margin-left: var(--space-8);
 }
 
 /* 行末：「停用 / 启用」文字动作 + 「⋯」菜单，靠右排一行 */
@@ -149,13 +149,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: var(--space-2);
   white-space: nowrap;
 }
 
 .rowLink {
   height: 28px;
-  padding: 0 7px;
+  padding: 0 var(--space-8);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;

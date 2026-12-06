@@ -37,8 +37,8 @@
 .fact {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 12px;
-  padding: 10px 0;
+  gap: var(--space-2) var(--space-12);
+  padding: var(--space-8) 0;
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-body);
 }
@@ -73,7 +73,7 @@
 .kvRow {
   display: grid;
   grid-template-columns: var(--kv-label) minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: var(--space-8);
   align-items: center;
   min-height: 36px;
   font-size: var(--fs-body);
@@ -106,14 +106,14 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 0 16px;
+  padding: 0 var(--space-16);
 }
 
 /* 状态点：样稿 .st */
 .status {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-8);
   font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
@@ -151,14 +151,14 @@
 .sectionBlock {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 10px;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-8);
   font-size: var(--fs-body);
   font-weight: var(--fw-regular);
 }
 
 .sectionGroup {
-  margin: 24px 0 10px;
+  margin: var(--space-24) 0 var(--space-8);
   font-size: var(--fs-body);
   font-weight: var(--fw-regular);
   display: flex;
@@ -181,7 +181,7 @@
   font-weight: var(--fw-regular);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin-left: 6px;
+  margin-left: var(--space-8);
 }
 
 .sectionAction {

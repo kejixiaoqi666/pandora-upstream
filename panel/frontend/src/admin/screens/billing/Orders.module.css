@@ -3,7 +3,7 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .small {
@@ -45,7 +45,7 @@
 .oneLine {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   white-space: nowrap;
 }
 
@@ -73,9 +73,9 @@
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   height: var(--h-control-sm);
-  padding: 0 4px 0 10px;
+  padding: 0 var(--space-4) 0 var(--space-8);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface-2);
@@ -115,7 +115,7 @@
 
 /* 手机上补在格里的副行（配全局 m-only） */
 .mSub {
-  margin-top: 2px;
+  margin-top: var(--space-2);
   color: var(--text-2);
   font-family: var(--font-sans);
   font-size: var(--fs-body-sm);
@@ -125,7 +125,7 @@
 .noCell {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   min-width: 0;
   white-space: nowrap;
 }
@@ -135,13 +135,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: var(--space-2);
   white-space: nowrap;
 }
 
 .rowLink {
   height: 28px;
-  padding: 0 7px;
+  padding: 0 var(--space-8);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -165,5 +165,5 @@
 .inlineRow {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }

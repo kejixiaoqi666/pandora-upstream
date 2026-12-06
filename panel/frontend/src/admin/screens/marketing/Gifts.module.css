@@ -3,14 +3,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   min-height: 32px;
 }
 
 .rightMeta {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 /* 样稿 .face 模板面额块 */
@@ -26,14 +26,14 @@
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
-  line-height: 1.2;
+  line-height: var(--lh-heading);
 }
 
 .faceKind {
   display: block;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  line-height: 1.3;
+  line-height: var(--lh-heading);
 }
 
 /* 批次表当前选中行高亮：样稿 tbody tr.cur td { background: var(--active); } */
@@ -91,7 +91,7 @@
 .formSection {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .secTitle {
@@ -103,7 +103,7 @@
 .fieldGroup {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 .fieldLabel {
@@ -114,13 +114,13 @@
 .radioGroup {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: var(--space-12);
 }
 
 .radioOption {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   height: 28px;
   padding: 0;
   border: 0;
@@ -152,32 +152,32 @@
 .formGrid4 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 10px 14px;
+  gap: var(--space-8) var(--space-12);
   align-items: start;
 }
 
 .condSwitches {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px 24px;
+  gap: var(--space-16) var(--space-24);
 }
 
 .prizeRow {
   display: grid;
   grid-template-columns: minmax(0, 1.8fr) 60px repeat(3, minmax(0, 1fr)) auto;
-  gap: 8px;
+  gap: var(--space-8);
   align-items: end;
 }
 
 .removeBtn {
-  margin-bottom: 2px;
+  margin-bottom: var(--space-2);
 }
 
 .sampleGrid {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
   background: var(--surface-2);
 }
 

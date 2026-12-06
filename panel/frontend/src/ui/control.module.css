@@ -57,7 +57,7 @@
   min-height: calc(var(--h-control) * 2.4);
   /* 多行框两个入口都是四边框 */
   border-width: 1px;
-  padding: 8px max(var(--pad-input), 10px);
+  padding: var(--space-8) max(var(--pad-input), 10px);
   line-height: var(--body-leading);
   resize: vertical;
 }

@@ -15,7 +15,7 @@
   position: absolute;
   width: 1px;
   height: 1px;
-  margin: -1px;
+  margin: -1px; /* 几何：发丝线 / 视觉隐藏 */
   padding: 0;
   overflow: hidden;
   clip-path: inset(50%);

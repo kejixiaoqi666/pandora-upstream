@@ -23,20 +23,20 @@
 .cellStack {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .cellActs {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--space-4);
   white-space: nowrap;
 }
 
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -52,7 +52,7 @@
 
 .pips {
   display: flex;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .pip {
@@ -87,7 +87,7 @@
 .dialogField {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .fieldLabel {

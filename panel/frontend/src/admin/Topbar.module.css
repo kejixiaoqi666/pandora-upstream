@@ -9,9 +9,9 @@
     z-index: 10;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-8);
     height: 52px;
-    padding: 0 10px;
+    padding: 0 var(--space-8);
     background: var(--hdr);
     backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--border);
@@ -31,12 +31,12 @@
 .actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .actions :is(button, a) {
   height: 30px;
-  padding: 0 10px;
+  padding: 0 var(--space-8);
   font-size: var(--fs-body-sm);
 }
 

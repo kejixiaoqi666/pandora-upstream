@@ -10,7 +10,7 @@
 .hello {
   display: flex;
   align-items: flex-end;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .spacer {
@@ -18,7 +18,7 @@
 }
 
 .date {
-  margin-bottom: 4px;
+  margin-bottom: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -63,7 +63,7 @@
 
 .todoNone {
   margin: 0;
-  padding: 16px 18px;
+  padding: var(--space-16) var(--space-16);
   font-size: var(--fs-body);
   color: var(--text-2);
 }
@@ -73,7 +73,7 @@
   display: flex;
   flex-direction: column;
   min-height: 148px;
-  padding: 16px 18px 14px;
+  padding: var(--space-16) var(--space-16) var(--space-12);
   border-right: 1px solid var(--border);
   color: var(--text);
   text-decoration: none;
@@ -103,7 +103,7 @@
 }
 
 .n {
-  margin: 12px 0 8px;
+  margin: var(--space-12) 0 var(--space-8);
   font-family: var(--font-mono);
   font-size: var(--fs-h1);
   font-weight: var(--fw-regular);
@@ -118,16 +118,16 @@
 
 .m {
   font-size: var(--fs-body-sm);
-  line-height: 1.45;
+  line-height: var(--lh-body);
   color: var(--text-2);
 }
 
 .go {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   margin-top: auto;
-  padding-top: 12px;
+  padding-top: var(--space-12);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
   color: var(--text);
@@ -143,7 +143,7 @@
 
 /* 「更多数据」折叠：与分节同样的上间距 */
 .more {
-  margin-top: 40px;
+  margin-top: var(--space-32);
 }
 
 /* 今天 */
@@ -153,7 +153,7 @@
 }
 
 .kp {
-  padding: 16px 18px;
+  padding: var(--space-16) var(--space-16);
   border-right: 1px solid var(--border);
 }
 
@@ -167,7 +167,7 @@
 }
 
 .v {
-  margin-top: 6px;
+  margin-top: var(--space-8);
   font-size: var(--fs-h1);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.02em;
@@ -181,7 +181,7 @@
 }
 
 .d {
-  margin-top: 2px;
+  margin-top: var(--space-2);
   font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
@@ -221,7 +221,7 @@
 
   .tc {
     min-height: 0;
-    padding: 14px;
+    padding: var(--space-12);
   }
 
   .tc:nth-child(1) {
@@ -231,14 +231,14 @@
   }
 
   .n {
-    margin: 8px 0 4px;
+    margin: var(--space-8) 0 var(--space-4);
     font-size: var(--fs-h1);
   }
 }
 
 @media (max-width: 639px) {
   .kp {
-    padding: 12px 14px;
+    padding: var(--space-12) var(--space-12);
   }
 
   .v {
@@ -250,7 +250,7 @@
 .extraBtn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   margin: 0;
   padding: 0;
   border: 0;

@@ -15,7 +15,7 @@
   width: 1px;
   height: 1px;
   padding: 0;
-  margin: -1px;
+  margin: -1px; /* 几何：发丝线 / 视觉隐藏 */
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
@@ -61,7 +61,7 @@
 .actions {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   white-space: nowrap;
 }
 
@@ -117,7 +117,7 @@
 .dl {
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
-  padding: 0 16px 0 37px;
+  padding: 0 var(--space-16) 0 37px; /* 几何：与复选框后的文字对齐 */
 }
 
 .dl:last-child {
@@ -131,7 +131,7 @@
 
 .delivTable th {
   height: 38px;
-  padding: 0 8px;
+  padding: 0 var(--space-8);
   border-bottom: 1px solid var(--border-strong);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
@@ -141,7 +141,7 @@
 
 .delivTable td {
   height: 38px;
-  padding: 0 8px;
+  padding: 0 var(--space-8);
   border-bottom: 1px solid var(--border);
   background: transparent !important;
   font-size: var(--fs-body-sm);
@@ -187,7 +187,7 @@
 }
 
 .delivEmpty {
-  padding: 12px 8px;
+  padding: var(--space-12) var(--space-8);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -196,12 +196,12 @@
 .eventChips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .chip {
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--space-8);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-2);
@@ -227,7 +227,7 @@
 
 /* ---- 编辑弹窗：三个小节标题（保留给 HookDialogs.tsx 使用） ---- */
 .section {
-  padding-bottom: 6px;
+  padding-bottom: var(--space-8);
   border-bottom: 1px solid var(--text);
   font-weight: var(--fw-semibold);
 }
@@ -236,14 +236,14 @@
 .eventSwitches {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 14px;
+  gap: var(--space-8) var(--space-12);
   font-size: var(--fs-body-sm);
 }
 
 /* ---- 密钥块：深底等宽（保留给 HookDialogs.tsx 使用） ---- */
 .secret {
   display: block;
-  padding: 12px 14px;
+  padding: var(--space-12) var(--space-12);
   background: var(--text);
   color: var(--on-ink);
   font-family: var(--font-mono);

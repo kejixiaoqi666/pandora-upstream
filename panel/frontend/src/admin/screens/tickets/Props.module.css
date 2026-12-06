@@ -3,14 +3,14 @@
   flex-direction: column;
   border-left: 1px solid var(--border);
   overflow-y: auto;
-  padding: 4px 0 16px;
+  padding: var(--space-4) 0 var(--space-16);
   background: var(--surface);
   min-width: 0;
 }
 
 .props h4 {
   margin: 0;
-  padding: 14px 16px 6px;
+  padding: var(--space-12) var(--space-16) var(--space-8);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
   color: var(--text-2);
@@ -20,9 +20,9 @@
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: 34px;
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   font-size: var(--fs-body-sm);
 }
 
@@ -33,7 +33,7 @@
 .fieldBox {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
   min-width: 0;
   width: 100%;
 }
@@ -41,13 +41,13 @@
 .closedReason {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  line-height: 1.4;
+  line-height: var(--lh-body);
 }
 
 .v {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -96,7 +96,7 @@
 }
 
 .sla {
-  margin: 2px 16px 0;
+  margin: var(--space-2) var(--space-16) 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -105,9 +105,9 @@
 .slaRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   height: 34px;
-  padding: 0 10px;
+  padding: 0 var(--space-8);
   font-size: var(--fs-body-sm);
 }
 
@@ -141,17 +141,17 @@
 }
 
 .escalate {
-  margin: 14px 16px 0;
+  margin: var(--space-12) var(--space-16) 0;
   width: calc(100% - 32px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 .hint {
-  margin: 6px 16px 0;
+  margin: var(--space-8) var(--space-16) 0;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  line-height: 1.5;
+  line-height: var(--lh-body);
 }

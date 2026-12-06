@@ -38,7 +38,7 @@
 .action {
   flex: none;
   margin-left: 6px;
-  padding: 2px 0 2px 12px;
+  padding: var(--space-2) 0 var(--space-2) var(--space-12);
   border: 0;
   border-left: 1px solid color-mix(in srgb, var(--bg) 35%, transparent);
   background: transparent;

@@ -16,7 +16,7 @@
 .titleCell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -54,7 +54,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -67,7 +67,7 @@
 }
 
 .banner {
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--info-line);
   border-radius: var(--radius-control);
   background: var(--info-soft);
@@ -94,7 +94,7 @@
 
 .titleInput {
   height: 44px;
-  padding: 0 2px;
+  padding: 0 var(--space-2);
   border: 0;
   border-bottom: 1px solid var(--border-strong);
   border-radius: 0;
@@ -114,20 +114,20 @@
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.7;
+  line-height: var(--lh-body);
   text-wrap: pretty;
 }
 
 .fieldGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 14px 20px;
+  gap: var(--space-12) var(--space-16);
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -138,7 +138,7 @@
 
 .slugInput {
   height: 30px;
-  padding: 0 2px;
+  padding: 0 var(--space-2);
   border: 0;
   border-bottom: 1px solid var(--border-strong);
   border-radius: 0;
@@ -155,11 +155,11 @@
 .picker {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   width: 100%;
   max-width: none;
   height: 30px;
-  padding: 0 10px;
+  padding: 0 var(--space-8);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -188,7 +188,7 @@
 }
 
 .historyHead {
-  padding-bottom: 6px;
+  padding-bottom: var(--space-8);
   border-bottom: 1px solid var(--text);
   font-weight: var(--fw-semibold);
 }
@@ -196,8 +196,8 @@
 .historyRow {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 0;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -209,7 +209,7 @@
 }
 
 .historyTag {
-  padding: 1px 6px;
+  padding: var(--space-2) var(--space-8);
   font-size: var(--fs-body-sm);
 }
 
@@ -221,7 +221,7 @@
 }
 
 .historyEmpty {
-  padding: 14px 0;
+  padding: var(--space-12) 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }

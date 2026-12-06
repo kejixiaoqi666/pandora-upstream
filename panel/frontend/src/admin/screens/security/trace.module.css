@@ -2,7 +2,7 @@
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .sub {
@@ -46,8 +46,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
-  margin-top: 4px;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
   text-align: left;
 }
 

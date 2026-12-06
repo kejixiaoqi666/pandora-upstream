@@ -109,7 +109,7 @@
 .auditOutcome {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .chevron {
@@ -127,8 +127,8 @@ tr[aria-expanded='true'] .chevron {
 
 .auditDetail {
   display: grid;
-  gap: 10px;
-  padding: 2px 4px 6px;
+  gap: var(--space-8);
+  padding: var(--space-2) var(--space-4) var(--space-8);
   white-space: normal;
 }
 
@@ -141,7 +141,7 @@ tr[aria-expanded='true'] .chevron {
 
 .auditDetailList {
   display: grid;
-  gap: 4px;
+  gap: var(--space-4);
   margin: 0;
   font-size: var(--fs-body-sm);
 }
@@ -149,7 +149,7 @@ tr[aria-expanded='true'] .chevron {
 .auditDetailList > div {
   display: grid;
   grid-template-columns: minmax(96px, 160px) minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .auditDetailList dt {
@@ -219,7 +219,7 @@ tr[aria-expanded='true'] .chevron {
 .lead {
   margin: 0;
   color: var(--text-2);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .pair {
@@ -232,11 +232,11 @@ tr[aria-expanded='true'] .chevron {
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .label {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-8);
   padding: 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
@@ -250,7 +250,7 @@ tr[aria-expanded='true'] .chevron {
 .pickList {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-8);
   max-height: 240px;
   margin: 0;
   padding: 0;
@@ -272,9 +272,9 @@ tr[aria-expanded='true'] .chevron {
 .boxHead {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-8);
   height: 48px;
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   border-bottom: 1px solid var(--border);
   flex: none;
 }
@@ -292,7 +292,7 @@ tr[aria-expanded='true'] .chevron {
 
 .boxFilter {
   height: auto;
-  padding: 10px 16px;
+  padding: var(--space-8) var(--space-16);
   border-bottom: 1px solid var(--border);
 }
 
@@ -306,9 +306,9 @@ tr[aria-expanded='true'] .chevron {
   /* 时间列放得下跨天的「MM-DD HH:mm:ss」（等宽 12px 约 101px）；当天只有 HH:mm:ss */
   grid-template-columns: 104px 64px 72px minmax(0, 220px) minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   min-height: 38px;
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
@@ -321,16 +321,16 @@ tr[aria-expanded='true'] .chevron {
 @media (max-width: 639px) {
   .logRow {
     grid-template-columns: auto auto auto minmax(0, 1fr);
-    row-gap: 2px;
+    row-gap: var(--space-2);
     height: auto;
-    padding: 8px 16px;
+    padding: var(--space-8) var(--space-16);
   }
 
   .logRow .logAccount {
     grid-column: 1 / -1;
     flex-direction: column;
     align-items: flex-start;
-    gap: 2px;
+    gap: var(--space-2);
   }
 }
 
@@ -344,7 +344,7 @@ tr[aria-expanded='true'] .chevron {
 .logCat {
   justify-self: start;
   display: inline-flex;
-  gap: 4px;
+  gap: var(--space-4);
 }
 
 .toneOk {
@@ -382,7 +382,7 @@ tr[aria-expanded='true'] .chevron {
 .logAccount {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
   color: var(--text);
 }
@@ -407,7 +407,7 @@ tr[aria-expanded='true'] .chevron {
 .logAccount:has(details[open]) {
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .term {
@@ -426,22 +426,22 @@ tr[aria-expanded='true'] .chevron {
 }
 
 .logCode {
-  margin-left: 6px;
+  margin-left: var(--space-8);
   color: var(--text-2);
   font-family: var(--font-mono);
   font-size: var(--fs-body-sm);
 }
 
 .empty {
-  padding: 32px 16px;
+  padding: var(--space-32) var(--space-16);
 }
 
 .boxFoot {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   height: 48px;
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   border-top: 1px solid var(--border);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
@@ -451,8 +451,8 @@ tr[aria-expanded='true'] .chevron {
 .swt {
   display: flex;
   align-items: flex-start;
-  gap: 16px;
-  padding: 16px;
+  gap: var(--space-16);
+  padding: var(--space-16);
   border-bottom: 1px solid var(--border);
 }
 
@@ -468,7 +468,7 @@ tr[aria-expanded='true'] .chevron {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 3px;
+  gap: var(--space-4);
   font-size: var(--fs-body-sm);
 }
 
@@ -476,7 +476,7 @@ tr[aria-expanded='true'] .chevron {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .swtName {
@@ -496,26 +496,26 @@ tr[aria-expanded='true'] .chevron {
 .swtDesc {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .swtImp {
   font-size: var(--fs-body-sm);
   color: var(--warn);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .swtWhy {
   font-size: var(--fs-body-sm);
   color: var(--danger);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .sst {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   white-space: nowrap;
@@ -529,13 +529,13 @@ tr[aria-expanded='true'] .chevron {
 /* ---- 告警中心 ------------------------------------------------------------ */
 .alertList {
   display: grid;
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .alert {
   display: grid;
-  gap: 4px;
-  padding: 14px 16px;
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-16);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -550,7 +550,7 @@ tr[aria-expanded='true'] .chevron {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
+  gap: var(--space-8) var(--space-8);
 }
 
 .alertTitle {
@@ -576,7 +576,7 @@ tr[aria-expanded='true'] .chevron {
 .alertBody,
 .alertAdvice {
   margin: 0;
-  line-height: 1.6;
+  line-height: var(--lh-body);
   color: var(--text-2);
 }
 
@@ -594,20 +594,20 @@ tr[aria-expanded='true'] .chevron {
 /* ---- 工作台抽屉 ---------------------------------------------------------- */
 .wbSection {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .wbHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-8);
   font-size: var(--fs-body);
 }
 
 .wbList {
   display: grid;
-  gap: 6px;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -615,8 +615,8 @@ tr[aria-expanded='true'] .chevron {
 
 .wbAlert {
   display: grid;
-  gap: 2px;
-  padding: 10px 12px;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   font-size: var(--fs-body-sm);
@@ -626,7 +626,7 @@ tr[aria-expanded='true'] .chevron {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 9px 12px;
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   color: var(--text);
@@ -655,12 +655,12 @@ tr[aria-expanded='true'] .chevron {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .presetChip {
   height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--space-8);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: var(--surface);
@@ -681,7 +681,7 @@ tr[aria-expanded='true'] .chevron {
 
 .presetList {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -690,13 +690,13 @@ tr[aria-expanded='true'] .chevron {
 .presetList li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
 .logPick {
   display: inline-flex;
-  margin-right: 8px;
+  margin-right: var(--space-8);
   vertical-align: middle;
 }
 
@@ -719,7 +719,7 @@ tr[aria-expanded='true'] .chevron {
 .formRow {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 /* 境外注册名单的 IP 列 */

@@ -12,21 +12,21 @@
 
 /* 注册试用发的那一份（P13）：标在名字与版本后面 */
 .trial {
-  margin-left: 6px;
+  margin-left: var(--space-8);
 }
 
 /* 流量与设备并排，窄屏换行 */
 .subFacts {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: var(--space-4) var(--space-16);
   font-size: var(--fs-body-sm);
 }
 
 /* 「操作」菜单的触发按钮：照次按钮的小号外观 */
 .menuTrigger {
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--space-8);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -59,7 +59,7 @@
 .oid {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   font-size: var(--fs-body-sm);
   font-family: var(--font-mono);
 }
@@ -69,14 +69,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-16);
   flex-wrap: wrap;
 }
 
 .balanceBlock {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
 }
 
 .balanceLabel {
@@ -94,12 +94,12 @@
 .topActions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .allOrdersLink {
   display: inline-block;
-  margin-top: 12px;
+  margin-top: var(--space-12);
   font-size: var(--fs-body-sm);
   color: var(--info);
   text-decoration: none;

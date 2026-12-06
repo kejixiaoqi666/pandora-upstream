@@ -3,26 +3,26 @@
   grid-template-columns: minmax(0, 30rem) auto;
   align-items: start;
   justify-content: start;
-  gap: 12px;
+  gap: var(--space-12);
 }
-.buttons { display: flex; gap: 8px; align-self: end; }
-.results { margin-block-start: 16px; border-top: 1px solid var(--border); }
+.buttons { display: flex; gap: var(--space-8); align-self: end; }
+.results { margin-block-start: var(--space-16); border-top: 1px solid var(--border); }
 .results code { font-family: var(--font-mono); font-size: var(--fs-body-sm); overflow-wrap: anywhere; user-select: all; }
-.ref { color: var(--text-2); margin-block: 14px; overflow-wrap: anywhere; }
-.sources { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 24px; }
+.ref { color: var(--text-2); margin-block: var(--space-12); overflow-wrap: anywhere; }
+.sources { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: var(--space-24); }
 .sources section { min-width: 0; }
 .sources h3 { margin: 0; font-size: var(--fs-body); }
 .sources h3 small { font-weight: var(--fw-regular); color: var(--text-2); }
-.sources article { border-top: 1px solid var(--border); padding-block: 12px; margin-top: 8px; overflow-wrap: anywhere; }
+.sources article { border-top: 1px solid var(--border); padding-block: var(--space-12); margin-top: var(--space-8); overflow-wrap: anywhere; }
 .sources article > div, .sources section > p, .note { font-size: var(--fs-body-sm); color: var(--text-2); }
-.sources dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; }
+.sources dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-4) var(--space-8); margin: var(--space-8) 0 0; }
 .sources dt { color: var(--text-2); }
 .sources dd { margin: 0; min-width: 0; }
-.note { margin: 12px 0 0; }
+.note { margin: var(--space-12) 0 0; }
 @media (max-width: 639px) {
   .form, .sources { grid-template-columns: minmax(0, 1fr); }
   .form { justify-content: stretch; }
-  .buttons { gap: 12px; }
+  .buttons { gap: var(--space-12); }
   .buttons button, .form input { min-height: 44px; }
-  .sources { gap: 16px; }
+  .sources { gap: var(--space-16); }
 }

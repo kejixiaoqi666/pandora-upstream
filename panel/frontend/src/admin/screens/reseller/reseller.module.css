@@ -1,11 +1,11 @@
 .stack {
   display: grid;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 .cell {
   display: grid;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -35,26 +35,26 @@
 .acts {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   justify-content: flex-end;
 }
 
 .nameLine {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
 /* 查订阅编号：筛选条右侧，结果接在下面 */
 .lookup {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   justify-items: end;
 }
 
 .menuTrigger {
-  padding: 0 6px;
+  padding: 0 var(--space-8);
   color: var(--text-2);
   font-size: var(--fs-h3);
   line-height: 1;
@@ -63,7 +63,7 @@
 /* 专属折扣比统一更优惠时的确认提示 */
 .confirm {
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--warn-line);
   border-radius: var(--radius-control);
   background: var(--warn-soft);
@@ -71,27 +71,27 @@
 }
 
 .empty {
-  padding: 24px 0;
+  padding: var(--space-24) 0;
   color: var(--text-2);
   text-align: center;
 }
 
 .form {
   display: grid;
-  gap: 16px;
-  padding: 16px;
+  gap: var(--space-16);
+  padding: var(--space-16);
 }
 
 .fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .footer {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .footer > :first-child {

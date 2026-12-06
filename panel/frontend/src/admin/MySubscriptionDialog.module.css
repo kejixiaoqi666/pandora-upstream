@@ -1,6 +1,6 @@
 .body {
   display: grid;
-  gap: 14px;
+  gap: var(--space-12);
 }
 
 .note {
@@ -11,19 +11,19 @@
 
 .item {
   display: grid;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 .row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .url {
   flex: 1;
   min-width: 0;
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-8);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm, 7px);
   background: var(--surface-2);

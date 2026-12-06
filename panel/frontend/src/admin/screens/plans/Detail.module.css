@@ -52,7 +52,7 @@
 .toggles {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-12) var(--space-20);
+  gap: var(--space-12) var(--space-16);
 }
 
 .fieldset {

@@ -9,7 +9,7 @@
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -121,7 +121,7 @@
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   gap: var(--space-12);
-  padding: 6px 0;
+  padding: var(--space-8) 0;
 }
 
 .metaRow + .metaRow {

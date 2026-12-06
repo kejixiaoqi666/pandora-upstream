@@ -2,8 +2,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: var(--space-8);
+  margin-bottom: var(--space-12);
 }
 
 .filters .spacer {
@@ -11,7 +11,7 @@
 }
 
 .count {
-  margin-left: 4px;
+  margin-left: var(--space-4);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
@@ -24,7 +24,7 @@
 /* 「完成排序」和「取消」是一对，窄屏折行时也不拆开 */
 .sortActions {
   display: inline-flex;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .dimmed {
@@ -35,9 +35,9 @@
 .chipf {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   height: 32px;
-  padding: 0 10px;
+  padding: 0 var(--space-8);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);
   font-size: var(--fs-body-sm);
@@ -75,7 +75,7 @@
   /* 勾选 | 节点（名称 + 协议 · 服务器）| 权限组 | 在线 | 24h 流量 | 显示 | 状态（含诊断）| 菜单。
      12-06 起服务器并进名称下一行、诊断并进状态，「详情」由整行点击代替 */
   grid-template-columns: 28px minmax(240px, 2fr) minmax(90px, 1fr) 64px 96px 56px minmax(150px, 1.3fr) 32px;
-  gap: 12px;
+  gap: var(--space-12);
   align-items: center;
   min-width: 860px;
   padding: 0 var(--space-16);
@@ -128,7 +128,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
   padding: 0;
   border: 0;
@@ -151,7 +151,7 @@
 .nameRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
   max-width: 100%;
 }
@@ -197,7 +197,7 @@
 .menuCell {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   min-width: 0;
   white-space: nowrap;
 }
@@ -240,7 +240,7 @@
 .status {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
   font-size: var(--fs-body-sm);
 }
@@ -264,7 +264,7 @@
 .tfoot {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   height: 48px;
   padding: 0 var(--space-16);
   font-size: var(--fs-body-sm);
@@ -297,7 +297,7 @@
 
   .nameRow > :not(.nameLine) {
     display: inline-flex;
-    margin-right: 6px;
+    margin-right: var(--space-8);
     vertical-align: -1px;
   }
 
@@ -318,7 +318,7 @@
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 4px;
+    gap: var(--space-4);
   }
 
   .statusCell {

@@ -74,7 +74,7 @@
 .formGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px var(--space-12);
+  gap: var(--space-8) var(--space-12);
   align-items: start;
 }
 
@@ -95,7 +95,7 @@
 }
 
 .groupLabel {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-8);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }

@@ -6,8 +6,8 @@
 .row {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
   border-bottom: 1px solid var(--border);
 }
 
@@ -27,7 +27,7 @@
   display: grid;
   /* 单列且可收窄：里面不折行带省略号的文字才会截断，而不是把整行撑宽 */
   grid-template-columns: minmax(0, 1fr);
-  gap: 3px;
+  gap: var(--space-4);
   flex: 1;
   min-width: 0;
   font-size: var(--fs-body-sm);
@@ -59,7 +59,7 @@
 .actions {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   white-space: nowrap;
 }
 
@@ -80,10 +80,10 @@
 .bulk {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   height: 44px;
-  padding: 0 8px 0 14px;
-  margin-bottom: 12px;
+  padding: 0 var(--space-8) 0 var(--space-12);
+  margin-bottom: var(--space-12);
   border-radius: var(--radius-md);
   background: var(--accent);
   color: var(--on-accent);
@@ -96,7 +96,7 @@
 
 .action {
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--space-8);
   border: 1px solid color-mix(in srgb, var(--on-accent) 25%, transparent);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -147,9 +147,9 @@
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 20px;
-  padding: 10px 10px 10px 16px;
+  gap: var(--space-8);
+  margin-top: var(--space-16);
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -165,7 +165,7 @@
 @media (max-width: 639px) {
   .row {
     flex-wrap: wrap;
-    row-gap: 8px;
+    row-gap: var(--space-8);
   }
 
   .main {

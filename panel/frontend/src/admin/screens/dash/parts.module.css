@@ -4,14 +4,14 @@
 
 /* 分节：标题在卡片外（样稿 .blk / .sh） */
 .section {
-  margin-top: 40px;
+  margin-top: var(--space-32);
 }
 
 .sectionHead {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: var(--space-8);
+  margin-bottom: var(--space-12);
 }
 
 .sectionTitle {
@@ -34,7 +34,7 @@
 .link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   text-decoration: none;
@@ -51,9 +51,9 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-8);
   min-height: 200px;
-  padding: 24px 18px;
+  padding: var(--space-24) var(--space-16);
 }
 
 .emptyTitle {
@@ -76,7 +76,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
-  padding: 14px 18px;
+  padding: var(--space-12) var(--space-16);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -84,12 +84,12 @@
 .skeletonStack {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px 18px;
+  gap: var(--space-8);
+  padding: var(--space-16) var(--space-16);
 }
 
 @media (max-width: 639px) {
   .section {
-    margin-top: 32px;
+    margin-top: var(--space-32);
   }
 }

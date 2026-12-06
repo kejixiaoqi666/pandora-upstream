@@ -4,7 +4,7 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .spacer {
@@ -33,7 +33,7 @@
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -109,7 +109,7 @@
 .grid2 {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .fieldLabel {
@@ -122,7 +122,7 @@
   align-items: center;
   gap: var(--space-8);
   min-height: var(--h-control);
-  padding: 0 4px 0 var(--pad-input);
+  padding: 0 var(--space-4) 0 var(--pad-input);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface-2);
@@ -133,7 +133,7 @@
   flex-direction: column;
   max-height: 208px;
   margin: 0;
-  padding: 4px;
+  padding: var(--space-4);
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -145,7 +145,7 @@
   justify-content: space-between;
   gap: var(--space-8);
   width: 100%;
-  padding: 6px 8px;
+  padding: var(--space-8) var(--space-8);
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -162,7 +162,7 @@
 }
 
 .pickEmpty {
-  padding: 6px 8px;
+  padding: var(--space-8) var(--space-8);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -179,8 +179,8 @@
 .placeItem {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px var(--space-12);
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -207,7 +207,7 @@
 
 .placeRadio {
   flex: none;
-  margin: 3px 0 0;
+  margin: var(--space-4) 0 0;
   accent-color: var(--accent);
 }
 
@@ -220,7 +220,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -228,7 +228,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   overflow-wrap: anywhere;
 }
 
@@ -254,7 +254,7 @@
 .tsum {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   height: 32px;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
@@ -267,7 +267,7 @@
 
 .sub2 {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-2);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -276,7 +276,7 @@
 .callbackBody {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
   overflow-wrap: anywhere;
 }
 
@@ -287,7 +287,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .providerName b {
@@ -295,12 +295,12 @@
 }
 
 .providerLines {
-  margin-top: 4px;
+  margin-top: var(--space-4);
   /* 回调地址是一长串没有断点的网址，任意处折行，不把表撑出屏宽 */
   overflow-wrap: anywhere;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .providerLines > * {
@@ -308,7 +308,7 @@
 }
 
 .menuTrigger {
-  padding: 0 6px;
+  padding: 0 var(--space-8);
   color: var(--text-2);
   font-size: var(--fs-h3);
   line-height: 1;
@@ -319,7 +319,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 /* ===========================================================================
@@ -330,8 +330,8 @@
 .adjForm {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 16px;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
 }
@@ -379,7 +379,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  padding: 10px var(--space-12);
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--warn-line);
   border-radius: var(--radius-sm);
   background: var(--warn-soft);

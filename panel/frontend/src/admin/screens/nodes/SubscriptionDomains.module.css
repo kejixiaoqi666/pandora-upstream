@@ -23,7 +23,7 @@
 
 /* 手机上作用范围列收起，挪到域名下面一行 */
 .scopeSub {
-  margin-top: 2px;
+  margin-top: var(--space-2);
   color: var(--text-2);
   font-family: var(--font-sans);
   font-size: var(--fs-body-sm);

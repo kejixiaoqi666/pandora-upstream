@@ -12,7 +12,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 24px;
+  padding: var(--space-24);
 }
 
 .subMono {
@@ -25,7 +25,7 @@
 .kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px;
+  gap: 1px; /* 几何：发丝线 / 视觉隐藏 */
   overflow: hidden;
   border: 0;
   border-top: 1px solid var(--text);
@@ -34,7 +34,7 @@
 }
 
 .kpi {
-  padding: 12px 14px;
+  padding: var(--space-12) var(--space-12);
   background: var(--surface);
 }
 
@@ -44,7 +44,7 @@
 }
 
 .kpiValue {
-  margin-top: 2px;
+  margin-top: var(--space-2);
   font-size: var(--fs-h2);
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
@@ -55,15 +55,15 @@
 .chartBlock {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: var(--space-20);
+  gap: var(--space-8);
+  margin-top: var(--space-16);
 }
 
 .chartHead {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .chartTitle {
@@ -74,7 +74,7 @@
 .chartCur {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   font-size: var(--fs-body-sm);
   font-variant-numeric: tabular-nums;
 }
@@ -98,8 +98,8 @@
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
   grid-template-rows: 150px auto;
-  column-gap: 8px;
-  row-gap: 6px;
+  column-gap: var(--space-8);
+  row-gap: var(--space-8);
 }
 
 .yAxis {
@@ -200,13 +200,13 @@
 .stack {
   display: flex;
   flex-direction: column;
-  gap: var(--space-20);
+  gap: var(--space-16);
 }
 
 .infoVal {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -231,7 +231,7 @@
 .pageCc {
   display: inline-block;
   width: 22px;
-  margin-right: 8px;
+  margin-right: var(--space-8);
   vertical-align: 3px;
   color: var(--text-2);
   font-family: var(--font-mono);
@@ -250,7 +250,7 @@
 
 /* 曲线标题里的小字（峰值等） */
 .chartSub {
-  margin-left: 8px;
+  margin-left: var(--space-8);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
   font-weight: var(--fw-regular);
@@ -264,8 +264,8 @@
 
 /* 曲线块套框（样稿 .bw），与指标块间距 12px */
 .chartBoxed {
-  margin-top: 12px;
-  padding: 12px 14px 10px;
+  margin-top: var(--space-12);
+  padding: var(--space-12) var(--space-12) var(--space-8);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
@@ -274,8 +274,8 @@
 .bindingRow {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px;
+  gap: var(--space-12);
+  padding: var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
@@ -295,15 +295,15 @@
   display: block;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin-top: 2px;
+  margin-top: var(--space-2);
 }
 
 /* 协议参数摘要里每一项下面的大白话说明 */
 
 .hintLine {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.5;
+  line-height: var(--lh-body);
   color: var(--text-2);
 }

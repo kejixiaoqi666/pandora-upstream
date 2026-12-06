@@ -29,11 +29,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
-  padding: 18px;
+  padding: var(--space-16);
 }
 
 .head {
-  padding: 14px 20px 12px;
+  padding: var(--space-12) var(--space-16) var(--space-12);
   border-bottom: 1px solid var(--border);
   min-height: 52px;
   box-sizing: border-box;
@@ -42,8 +42,8 @@
 .back {
   display: none;
   align-items: center;
-  gap: 4px;
-  margin: 0 0 8px -4px;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-8) calc(var(--space-4) * -1);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   text-decoration: none;
@@ -56,7 +56,7 @@
 .titleRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .head h2 {
@@ -68,12 +68,12 @@
 }
 
 .meta {
-  margin-top: 4px;
+  margin-top: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 14px;
+  gap: var(--space-2) var(--space-12);
   align-items: center;
 }
 
@@ -94,7 +94,7 @@
 .fullLink {
   flex: none;
   align-self: center;
-  margin-right: 4px;
+  margin-right: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--link);
   text-decoration: none;
@@ -108,8 +108,8 @@
 .ctl {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
   align-items: center;
 }
 
@@ -118,7 +118,7 @@
   color: var(--text-2);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 /* 下拉本身宽 100%，放在行内标签里给个最小宽 */
@@ -128,26 +128,26 @@
 
 /* 关闭工单对话框的说明（Controls.tsx 的 CloseDialog） */
 .dialogText {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-12);
   font-size: var(--fs-body-sm);
-  line-height: 1.5;
+  line-height: var(--lh-body);
   color: var(--text-2);
 }
 
 .thr {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 20px 8px;
+  padding: var(--space-16) var(--space-16) var(--space-8);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-12);
 }
 
 .day {
   align-self: center;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  padding: 2px 8px;
+  padding: var(--space-2) var(--space-8);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: var(--surface);
@@ -158,12 +158,12 @@
   text-align: center;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  line-height: 1.5;
+  line-height: var(--lh-body);
 }
 
 .msg {
   display: flex;
-  gap: 10px;
+  gap: var(--space-8);
   max-width: 78%;
   align-self: flex-start;
 }
@@ -172,10 +172,10 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--space-4) var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-4);
 }
 
 .msgWho b {
@@ -188,10 +188,10 @@
 }
 
 .bb {
-  padding: 9px 12px;
+  padding: var(--space-8) var(--space-12);
   border-radius: var(--radius-md);
   font-size: var(--fs-body);
-  line-height: 1.55;
+  line-height: var(--lh-body);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -223,7 +223,7 @@
 
 @media (max-width: 639px) {
   .head {
-    padding: 10px 16px 12px;
+    padding: var(--space-8) var(--space-16) var(--space-12);
   }
 
   .back {
@@ -231,7 +231,7 @@
   }
 
   .thr {
-    padding: 16px 16px 8px;
+    padding: var(--space-16) var(--space-16) var(--space-8);
   }
 
   .msg {

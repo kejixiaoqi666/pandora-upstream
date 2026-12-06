@@ -20,7 +20,7 @@
   align-items: center;
   gap: 10px;
   min-height: 48px;
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   border-bottom: 1px solid var(--border);
   flex: none;
 }
@@ -29,7 +29,7 @@
 @media (max-width: 639px) {
   .head {
     flex-wrap: wrap;
-    padding-block: 8px;
+    padding-block: var(--space-8);
   }
 }
 
@@ -81,7 +81,7 @@
   align-items: center;
   gap: 10px;
   min-height: 48px;
-  padding: 8px 16px;
+  padding: var(--space-8) var(--space-16);
   border-top: 1px solid var(--border);
   font-size: var(--fs-body-sm);
   color: var(--text-2);

@@ -121,6 +121,7 @@ export const TYPE_SCALE: readonly TypeToken[] = [
 export const BODY_LEADING: Readonly<Record<Density, string>> = { comfortable: '1.6', compact: '1.5' }
 
 export const SPACE_SCALE: readonly ScaleToken[] = [
+  s('--space-2', '2px', '控件内的细缝：分段外框与选项、标签上下'),
   s('--space-4', '4px', '图标与文字'),
   s('--space-8', '8px', '按钮组、标签组'),
   s('--space-12', '12px', '表单字段之间'),

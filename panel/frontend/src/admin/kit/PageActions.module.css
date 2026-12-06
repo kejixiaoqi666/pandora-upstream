@@ -3,7 +3,7 @@
   font-family: var(--font-mono);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  padding: 1px 8px;
+  padding: var(--space-2) var(--space-8);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-pill);
   align-self: center;

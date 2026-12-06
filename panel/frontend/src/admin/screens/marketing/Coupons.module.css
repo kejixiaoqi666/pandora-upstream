@@ -1,7 +1,7 @@
 .container {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 /* 已过期、已用完等不可切换状态的整行淡显（样稿 tr.dimrow） */
@@ -53,14 +53,14 @@
 
 
 .empty {
-  padding: 40px 0;
+  padding: var(--space-32) 0;
   color: var(--text-2);
   text-align: center;
 }
 
 .section {
-  margin-top: 10px;
-  padding-bottom: 4px;
+  margin-top: var(--space-8);
+  padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--border);
   font-weight: var(--fw-semibold);
   font-size: var(--fs-body-sm);
@@ -74,9 +74,9 @@
 .summaryRow {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  margin-top: -6px;
-  padding: 7px 0;
+  gap: var(--space-12);
+  margin-top: calc(var(--space-8) * -1);
+  padding: var(--space-8) 0;
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-body-sm);
 }
@@ -103,7 +103,7 @@
 }
 
 .logNote {
-  padding: 12px 0;
+  padding: var(--space-12) 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -126,16 +126,16 @@
 .plansGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px 12px;
+  gap: var(--space-8) var(--space-12);
 }
 
 .sample {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
   max-height: 180px;
   overflow: auto;
-  padding: 10px 12px;
+  padding: var(--space-8) var(--space-12);
   background: var(--surface-3);
   font-family: var(--font-mono);
   font-size: var(--fs-body-sm);
@@ -144,7 +144,7 @@
 .fieldCol {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 /* 行末：「详情」文字动作 + 「⋯」菜单，靠右排一行（同用户列表） */
@@ -152,13 +152,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: var(--space-2);
   white-space: nowrap;
 }
 
 .rowLink {
   height: 28px;
-  padding: 0 7px;
+  padding: 0 var(--space-8);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;

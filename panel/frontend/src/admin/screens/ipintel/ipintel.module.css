@@ -115,7 +115,7 @@
 .cols {
   display: flex;
   align-items: stretch;
-  gap: 3px;
+  gap: var(--space-4);
   height: 196px;
   border-bottom: 1px solid var(--border);
 }
@@ -127,7 +127,7 @@
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-start;
-  gap: 1px;
+  gap: 1px; /* 几何：发丝线 / 视觉隐藏 */
   overflow: hidden;
   border-radius: 4px 4px 1px 1px;
   transition: opacity 0.18s ease;
@@ -164,7 +164,7 @@
 .key {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 .dot {
@@ -191,7 +191,7 @@
   align-items: center;
   gap: var(--space-8);
   width: 100%;
-  padding: 2px 4px;
+  padding: var(--space-2) var(--space-4);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -216,7 +216,7 @@ button.barRow[aria-pressed='true'] {
 .barName {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   min-width: 0;
   font-size: var(--fs-body-sm);
 }
@@ -292,7 +292,7 @@ button.barRow[aria-pressed='true'] {
 .kinds {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
   flex: 1;
   min-width: 140px;
 }
@@ -300,8 +300,8 @@ button.barRow[aria-pressed='true'] {
 .kindRow {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 6px;
+  gap: var(--space-8);
+  padding: var(--space-2) var(--space-8);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -340,9 +340,9 @@ button.barRow[aria-pressed='true'] {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--space-8);
   border: 1px solid var(--brand-line);
   border-radius: var(--radius-pill);
   background: var(--brand-soft);
@@ -355,7 +355,7 @@ button.barRow[aria-pressed='true'] {
 .cellSrc {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -368,13 +368,13 @@ button.barRow[aria-pressed='true'] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
 
 .from {
-  padding: 0 6px;
+  padding: 0 var(--space-8);
   border-radius: var(--radius-tag);
   background: var(--surface-3);
   color: var(--text-2);
@@ -384,12 +384,12 @@ button.barRow[aria-pressed='true'] {
 .acts {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-4);
 }
 
 .sub2 {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-2);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -438,7 +438,7 @@ button.barRow[aria-pressed='true'] {
 
 .barRow,
 .kindRow {
-  padding: 6px 8px;
+  padding: var(--space-8) var(--space-8);
   transition: background-color 0.15s ease;
 }
 
@@ -458,21 +458,21 @@ button.barRow[aria-pressed='true'] {
 
 .chip {
   height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--space-8);
   transition: background-color 0.15s ease;
 }
 
 .cellSrc {
-  gap: 4px;
-  padding: 6px 0;
+  gap: var(--space-4);
+  padding: var(--space-8) 0;
 }
 
 .acts {
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 .sub2 {
-  margin-top: 4px;
+  margin-top: var(--space-4);
 }
 
 /* 排行：序号、来源、条、数字；整行可点 */
@@ -494,7 +494,7 @@ button.barRow[aria-pressed='true'] {
   align-items: center;
   gap: var(--space-12);
   width: 100%;
-  padding: 8px;
+  padding: var(--space-8);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -559,7 +559,7 @@ button.barRow[aria-pressed='true'] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-8);
   min-width: 0;
   overflow-wrap: anywhere;
 }

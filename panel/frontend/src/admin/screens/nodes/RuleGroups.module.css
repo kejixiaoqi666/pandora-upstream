@@ -36,7 +36,7 @@
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .lead {
@@ -44,7 +44,7 @@
   padding: var(--space-12) var(--space-16);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   border-bottom: 1px solid var(--border);
 }
 

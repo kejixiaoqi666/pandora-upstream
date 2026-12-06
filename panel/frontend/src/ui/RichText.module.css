@@ -9,7 +9,7 @@
 }
 
 .heading {
-  margin: 10px 0 4px;
+  margin: 10px 0 var(--space-4);
   color: var(--text);
   font-weight: 600;
 }

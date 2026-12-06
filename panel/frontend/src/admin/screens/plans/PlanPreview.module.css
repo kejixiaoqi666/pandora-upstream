@@ -3,8 +3,8 @@
 .card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px;
+  gap: var(--space-8);
+  padding: var(--space-16);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -13,7 +13,7 @@
 .head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .title {
@@ -28,7 +28,7 @@
 }
 
 .tag {
-  padding: 1px 8px;
+  padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-tag);
   background: var(--info-soft);
   color: var(--info);
@@ -39,7 +39,7 @@
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.5;
+  line-height: var(--lh-body);
 }
 
 .headline {
@@ -51,11 +51,11 @@
 .cycles {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 6px;
+  gap: var(--space-4) var(--space-8);
 }
 
 .cycle {
-  padding: 1px 8px;
+  padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-tag);
   background: var(--surface-3);
   color: var(--text-2);
@@ -66,9 +66,9 @@
 .facts {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
   margin: 0;
-  padding: 10px 0 0;
+  padding: var(--space-8) 0 0;
   border-top: 1px solid var(--border);
   list-style: none;
   color: var(--text-2);
@@ -77,6 +77,6 @@
 
 .facts li::before {
   content: '✓';
-  margin-right: 8px;
+  margin-right: var(--space-8);
   color: var(--ok);
 }

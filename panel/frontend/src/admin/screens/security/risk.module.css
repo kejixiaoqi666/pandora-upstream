@@ -2,7 +2,7 @@
 
 .clus {
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
   min-width: 0;
 }
 
@@ -20,9 +20,9 @@
 .clh {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--space-8);
   align-items: center;
-  padding: 12px 16px;
+  padding: var(--space-12) var(--space-16);
   border-bottom: 1px solid var(--border);
 }
 
@@ -51,10 +51,10 @@
 .mem {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 72px 120px auto;
-  gap: 12px;
+  gap: var(--space-12);
   align-items: center;
   min-height: 38px;
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   font-size: var(--fs-body-sm);
   border-bottom: 1px solid var(--border);
 }
@@ -63,8 +63,8 @@
 @media (max-width: 639px) {
   .mem {
     grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 2px;
-    padding: 8px 16px;
+    row-gap: var(--space-2);
+    padding: var(--space-8) var(--space-16);
   }
 }
 
@@ -102,7 +102,7 @@
 }
 
 .more {
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   height: 38px;
   display: flex;
   align-items: center;
@@ -112,7 +112,7 @@
 }
 
 .note2 {
-  padding: 10px 16px;
+  padding: var(--space-8) var(--space-16);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   border-top: 1px solid var(--border);
@@ -132,7 +132,7 @@
 
 .moreBtn {
   justify-self: center;
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
   font-size: var(--fs-body-sm);
 }
 
@@ -147,5 +147,5 @@
 
 /* 列表下方挂设备策略 */
 .deviceGap {
-  margin-top: 28px;
+  margin-top: var(--space-24);
 }

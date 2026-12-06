@@ -5,13 +5,13 @@
   z-index: 15;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 32px;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-32);
   background: var(--warn-soft);
   border-bottom: 1px solid var(--warn-line);
   color: var(--text);
   font-size: var(--fs-body-sm);
-  line-height: 1.5;
+  line-height: var(--lh-body);
 }
 
 .dot {
@@ -30,6 +30,6 @@
 @media (max-width: 959px) {
   .bar {
     top: 52px;
-    padding: 8px 16px;
+    padding: var(--space-8) var(--space-16);
   }
 }

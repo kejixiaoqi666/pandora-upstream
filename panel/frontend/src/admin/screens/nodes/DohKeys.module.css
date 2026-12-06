@@ -33,7 +33,7 @@
 /* 列表里密钥名称下的灰字（备注、手机上收起的列） */
 .sub {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-2);
   color: var(--text-2);
   font-family: var(--font-sans);
   font-size: var(--fs-body-sm);

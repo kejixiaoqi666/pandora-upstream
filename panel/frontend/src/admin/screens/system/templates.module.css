@@ -36,16 +36,16 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-12);
 }
 
 /* 「预览」小节标题行：右侧灰字，下有正文色细线 */
 .previewHead {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding-top: 8px;
-  padding-bottom: 6px;
+  gap: var(--space-8);
+  padding-top: var(--space-8);
+  padding-bottom: var(--space-8);
   border-bottom: 1px solid var(--text);
 }
 
@@ -56,18 +56,18 @@
 
 /* 预览块：浅底，主题加粗一行 + 正文 pre-wrap */
 .previewBody {
-  padding: 16px 18px;
+  padding: var(--space-16) var(--space-16);
   background: var(--surface-2);
 }
 
 .previewSubject {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
   font-weight: var(--fw-semibold);
 }
 
 .previewText {
   color: var(--text-2);
-  line-height: 1.7;
+  line-height: var(--lh-body);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

@@ -41,7 +41,7 @@
 
 /* --- 资料页：当前套餐卡（样稿 .plan） ------------------------------------- */
 .plan {
-  padding: 14px;
+  padding: var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
@@ -59,7 +59,7 @@
 }
 
 .planMeta {
-  margin-top: 2px;
+  margin-top: var(--space-2);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -67,7 +67,7 @@
 /* 流量细条（样稿 .traf / .bar）：底 --surface-3，填充墨色，接近上限转警示色 */
 .traf {
   min-width: 140px;
-  margin-top: 12px;
+  margin-top: var(--space-12);
 }
 
 .traf .mono {
@@ -76,7 +76,7 @@
 
 .bar {
   height: 3px;
-  margin-top: 6px;
+  margin-top: var(--space-8);
   overflow: hidden;
   border-radius: 2px;
   background: var(--surface-3);
@@ -122,7 +122,7 @@
 .sharedList {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
   overflow-wrap: anywhere;
 }
 
@@ -132,7 +132,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px var(--space-8);
+  gap: var(--space-4) var(--space-8);
   min-width: 0;
 }
 
@@ -157,10 +157,10 @@
 /* 证据：一行一条，降分的用灰绿，别和加分抢注意力 */
 .evidence {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--space-16);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
 }
 
 .evidenceDown {
@@ -172,7 +172,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
-  margin-bottom: 10px;
+  margin-bottom: var(--space-8);
 }
 
 /* 「5 分钟」不该断成两行：时间短，但断行后读起来像两列 */
@@ -184,7 +184,7 @@
   .mobileTags {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px var(--space-8);
+    gap: var(--space-4) var(--space-8);
     flex-basis: 100%;
   }
 }
@@ -201,7 +201,7 @@
 /* 页头「更多操作」菜单按钮：与 size=sm 的次要按钮同高同样式 */
 .moreTrigger {
   height: 30px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -220,8 +220,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--space-12);
+  margin-bottom: var(--space-12);
 }
 
 /* 操作记录：一格两行，主行是做了什么，小字是对象与原因 */
@@ -241,6 +241,6 @@
 }
 
 .gapList {
-  margin: 4px 0 0;
-  padding-left: 18px;
+  margin: var(--space-4) 0 0;
+  padding-left: var(--space-16);
 }

@@ -7,8 +7,8 @@
 .head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  padding: 14px 18px;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
   cursor: pointer;
 }
 
@@ -31,8 +31,8 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 0 16px 16px;
+  gap: var(--space-16);
+  padding: 0 var(--space-16) var(--space-16);
   border-top: 1px solid var(--border);
-  padding-top: 16px;
+  padding-top: var(--space-16);
 }

@@ -84,7 +84,7 @@
 /* --- 变体 ---------------------------------------------------------------- */
 .primary,
 .danger {
-  padding: 0 calc(var(--pad) + 2px);
+  padding: 0 calc(var(--pad) + var(--space-2));
   font-weight: var(--button-strong-weight);
 }
 
@@ -123,7 +123,7 @@
  * 高度随内容（行内、段落里都能放），左右留 6px 让浅底不贴字 */
 .text {
   height: auto;
-  padding: 2px 6px;
+  padding: var(--space-2) 6px;
   color: var(--link);
   font-size: inherit;
 }

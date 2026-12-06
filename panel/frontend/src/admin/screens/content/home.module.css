@@ -1,38 +1,38 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .hint {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  line-height: 1.5;
+  line-height: var(--lh-body);
 }
 
 .error {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
   color: var(--danger);
   font-size: var(--fs-body-sm);
-  line-height: 1.5;
+  line-height: var(--lh-body);
 }
 
 .faqHead {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .faqTitle {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
 }
 
 .faqCount {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -40,7 +40,7 @@
 .faqList {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -50,20 +50,20 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  padding: 12px;
+  gap: var(--space-8);
+  padding: var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
 
 .faqTools {
   display: flex;
-  gap: 4px;
+  gap: var(--space-4);
   justify-content: flex-end;
 }
 
 .actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
 }
 

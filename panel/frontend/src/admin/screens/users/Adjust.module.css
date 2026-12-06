@@ -17,7 +17,7 @@
 
 .diff th,
 .diff td {
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-8);
   border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: top;

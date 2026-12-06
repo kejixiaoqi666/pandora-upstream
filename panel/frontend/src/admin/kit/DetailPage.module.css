@@ -3,10 +3,10 @@
 .back {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   height: 28px;
-  padding: 0 8px 0 4px;
-  margin: -4px 0 10px -4px;
+  padding: 0 var(--space-8) 0 var(--space-4);
+  margin: calc(var(--space-4) * -1) 0 var(--space-8) calc(var(--space-4) * -1);
   border-radius: 6px;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
@@ -22,7 +22,7 @@
 .head {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-12);
   flex-wrap: wrap;
 }
 
@@ -46,8 +46,8 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 12px;
-  margin-top: 4px;
+  gap: var(--space-8) var(--space-12);
+  margin-top: var(--space-4);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
 }
@@ -55,27 +55,27 @@
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
   margin-left: auto;
 }
 
 .nav {
-  margin: 20px 0 24px;
+  margin: var(--space-16) 0 var(--space-24);
 }
 
 .contentNoTabs {
-  margin-top: 24px;
+  margin-top: var(--space-24);
 }
 
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 40px;
+  gap: var(--space-32);
   align-items: start;
 }
 
 .main > * + * {
-  margin-top: 28px;
+  margin-top: var(--space-24);
 }
 
 .side {
@@ -86,7 +86,7 @@
 /* 抽屉里：不看视口，一律单栏、右栏不吸顶 */
 .stacked {
   grid-template-columns: minmax(0, 1fr);
-  gap: 28px;
+  gap: var(--space-24);
 }
 
 .stacked > .side {
@@ -97,7 +97,7 @@
   .grid {
     /* minmax(0, …)：单栏时不让表格这类宽内容把栏撑出视口 */
     grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
+    gap: var(--space-24);
   }
 
   .side {

@@ -1,6 +1,6 @@
 .picker {
   display: grid;
-  gap: 6px;
+  gap: var(--space-8);
 }
 
 .label {
@@ -11,7 +11,7 @@
 .list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 18px;
+  gap: var(--space-8) var(--space-16);
 }
 
 .hint {

@@ -7,7 +7,7 @@
 .row {
   display: grid;
   grid-template-columns: 28px 48px minmax(160px, 1fr) 64px 72px 56px auto;
-  gap: 8px;
+  gap: var(--space-8);
   align-items: center;
   padding: 0 var(--space-16);
 }
@@ -95,11 +95,11 @@
 .actions {
   display: inline-flex;
   justify-content: flex-end;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .empty {
-  padding: 12px var(--space-16);
+  padding: var(--space-12) var(--space-16);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -114,10 +114,10 @@
 .foldBar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   width: 100%;
   min-height: 36px;
-  padding: 0 var(--space-16) 0 52px;
+  padding: 0 var(--space-16) 0 52px; /* 几何：与上一行序号后的文字对齐 */
   border: 0;
   background: transparent;
   color: var(--text-2);
@@ -142,5 +142,5 @@
 }
 
 .foldBody {
-  padding: 0 0 4px 28px;
+  padding: 0 0 var(--space-4) var(--space-24);
 }

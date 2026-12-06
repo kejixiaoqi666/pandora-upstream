@@ -67,7 +67,7 @@
 .bars {
   display: flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: var(--space-2);
   height: 160px;
   padding: var(--space-16);
 }
@@ -117,7 +117,7 @@
   display: inline-block;
   width: 8px;
   height: 8px;
-  margin-right: 6px;
+  margin-right: var(--space-8);
   border-radius: 2px;
   background: var(--border-strong);
 }
@@ -131,7 +131,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
-  padding: 10px var(--space-16);
+  padding: var(--space-8) var(--space-16);
   border-top: 1px solid var(--border);
 }
 
@@ -187,7 +187,7 @@
   grid-template-columns: minmax(120px, 220px) 1fr 56px 90px;
   align-items: center;
   gap: var(--space-12);
-  padding: 10px var(--space-16);
+  padding: var(--space-8) var(--space-16);
   border-top: 1px solid var(--border);
 }
 
@@ -242,8 +242,8 @@
 
 .hitList {
   display: grid;
-  gap: 8px;
-  margin: 12px 0 0;
+  gap: var(--space-8);
+  margin: var(--space-12) 0 0;
   padding: 0;
   list-style: none;
 }
@@ -251,9 +251,9 @@
 .attention {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
   align-items: center;
-  padding: 10px 14px;
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--warn-line);
   border-radius: var(--radius-md);
   background: var(--warn-soft);
@@ -262,7 +262,7 @@
 
 /* 名单页里第二块（内鬼名单）的小标题 */
 .sectionTitle {
-  margin: 12px 0 0;
+  margin: var(--space-12) 0 0;
   font-size: var(--fs-h3);
   font-weight: var(--fw-semibold);
 }
