@@ -1,6 +1,6 @@
 import { formatBytes, formatMoney } from '../../../core/format'
 import type { OnlineDevice, OrderRow, OrderStatus, ProfileIpActivity, ProfileRisk, Quota, SubscriptionRow, SubStatus, UserGroup, UserRow, UserStatus, UsersParams } from './api'
-import { advBody, advQuery, parseAdv, type AdvKey, type AdvState, type UserFilterBody } from './userFilter'
+import { advBody, parseAdv, type AdvKey, type AdvState, type UserFilterBody } from './userFilter'
 
 export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral'
 
@@ -258,16 +258,43 @@ export function expiryView(periodEnd: string | null, now: Date): { text: string;
   return { text: `${days} 天后到期`, tone: days <= 7 ? 'warn' : 'neutral' }
 }
 
+/**
+ * 用量警告的唯一标准（流量、设备同一条，12-06 xiaobai 定）：用到上限的 80% 起标黄，用满（≥ 100%）标红。
+ * limit ≤ 0 视为已满（上限为 0 还在用）。
+ */
+export function usageTone(used: number, limit: number): Tone {
+  if (limit <= 0 || used >= limit) return 'danger'
+  return used * 5 >= limit * 4 ? 'warn' : 'neutral'
+}
+
 export function trafficView(limit: number | null, consumed: number): { text: string; percent: number; tone: Tone } {
   if (limit === null) return { text: `${formatBytes(consumed)} / 不限`, percent: 0, tone: 'neutral' }
   const percent = limit > 0 ? Math.min(100, Math.round((consumed / limit) * 100)) : 100
-  return { text: `${formatBytes(consumed)} / ${formatBytes(limit)}`, percent, tone: percent >= 90 ? 'danger' : percent >= 70 ? 'warn' : 'neutral' }
+  return { text: `${formatBytes(consumed)} / ${formatBytes(limit)}`, percent, tone: usageTone(consumed, limit) }
 }
 
-/** 设备列：online / limit，limit 为 0 表示不限（契约） */
+/** 设备列：online / limit，limit 为 0 表示不限（契约）；警告按 usageTone */
 export function deviceView(online: number, limit: number): { text: string; tone: Tone } {
   if (limit === 0) return { text: `${online}/不限`, tone: 'neutral' }
-  return { text: `${online}/${limit}`, tone: online > limit ? 'danger' : online === limit ? 'warn' : 'neutral' }
+  return { text: `${online}/${limit}`, tone: usageTone(online, limit) }
+}
+
+/**
+ * 「最近登录」一种写法（12-06）：不到 1 分钟写「刚刚」，1 小时内「N 分钟前」，1 天内「N 小时前」，
+ * 7 天内「N 天前」；满 7 天写日期「MM-DD」，不是今年的写「YYYY-MM-DD」。时刻在未来（时钟偏差）按「刚刚」。
+ */
+export function lastSeenText(at: string, now: Date): string {
+  const then = new Date(at)
+  const minutes = Math.floor(Math.max(0, now.getTime() - then.getTime()) / 60_000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 小时前`
+  const ds = Math.floor(hours / 24)
+  if (ds < 7) return `${ds} 天前`
+  const p = (n: number) => String(n).padStart(2, '0')
+  const md = `${p(then.getMonth() + 1)}-${p(then.getDate())}`
+  return then.getFullYear() === now.getFullYear() ? md : `${then.getFullYear()}-${md}`
 }
 
 /** 抽屉里的设备上限显示值：覆盖 ?? 套餐规定 ?? 不限；0 同样是不限 */
@@ -439,12 +466,6 @@ export function bulkFormFromQuery(query: URLSearchParams): BulkForm {
     group: query.get('g') ?? '',
     adv: parseAdv(query),
   }
-}
-
-/** 列表当前筛选 → 批量运营页的地址查询串；筛选里有「已注销」时没有对应的批量运营，返回 null */
-export function bulkLinkQuery(s: { filter: StatusFilter; group: string; q: string; adv: AdvState }): Record<string, string | undefined> | null {
-  if (s.filter === 'deleted') return null
-  return { f: s.filter === 'all' ? undefined : s.filter, g: s.group || undefined, q: s.q.trim() || undefined, ...advQuery(s.adv) }
 }
 
 /** 本地时区的 YYYY-MM-DD */

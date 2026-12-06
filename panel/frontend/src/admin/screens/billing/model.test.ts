@@ -75,7 +75,8 @@ import {
   providerRowEntries,
   queriedView,
   providerNote,
-  providerTags,
+  providerTag,
+  commonMinAmount,
   rateLabel,
   reasonProblem,
   referenceProblem,
@@ -463,26 +464,33 @@ describe('late payments, providers and adjustments', () => {
     expect(todayLabel(581200)).toBe('¥5,812.00')
     expect(rateLabel(0.9724)).toBe('97.2%')
     expect(rateLabel(null)).toBe('—')
-    expect(providerNote(provider({ accepting_new: false, has_credentials: false }), now)).toEqual({ text: '最低付款 ¥1.00 · 尚无回调', tone: 'neutral' })
-    expect(providerNote(provider({ last_callback_at: '2026-09-24T11:50:00Z' }), now)).toEqual({ text: '最低付款 ¥1.00 · 最近回调 10 分钟前', tone: 'neutral' })
-    expect(providerNote(provider({ min_amount: 0, last_callback_at: '2026-09-24T11:50:00Z' }), now).text).toBe('最近回调 10 分钟前')
+    const kind = '易支付'
+    const methods = ' · 支付宝 / 微信支付'
+    expect(providerNote(provider({ accepting_new: false, has_credentials: false }), now)).toEqual({ text: `${kind}${methods} · 最低付款 ¥1.00 · 尚无回调`, tone: 'neutral' })
+    expect(providerNote(provider({ last_callback_at: '2026-09-24T11:50:00Z' }), now)).toEqual({ text: `${kind}${methods} · 最低付款 ¥1.00 · 最近回调 10 分钟前`, tone: 'neutral' })
+    // 最低付款等于各渠道的常见值时不写
+    expect(providerNote(provider({ last_callback_at: '2026-09-24T11:50:00Z' }), now, 100).text).toBe(`${kind}${methods} · 最近回调 10 分钟前`)
+    expect(providerNote(provider({ min_amount: 0, last_callback_at: '2026-09-24T11:50:00Z' }), now).text).toBe(`${kind}${methods} · 最近回调 10 分钟前`)
     expect(providerNote(provider({ enabled: false }), now).tone).toBe('danger')
-    expect(providerNote(provider({ enabled: false }), now).text.startsWith('回调也不处理')).toBe(true)
-    expect(providerNote(provider({ code: 'offline' }), now).text).toContain('结账页不显示')
+    expect(providerNote(provider({ enabled: false }), now).text).toContain('回调也不处理')
+    expect(providerNote(provider({ code: 'offline' }), now).text).toBe('内置')
+  })
+
+  it('最低付款的常见值：至少两个渠道相同、出现最多的那个；线下收款不算', () => {
+    expect(commonMinAmount([provider({ min_amount: 100 }), provider({ min_amount: 100 }), provider({ min_amount: 500 })])).toBe(100)
+    expect(commonMinAmount([provider({ min_amount: 100 }), provider({ min_amount: 500 })])).toBeNull()
+    expect(commonMinAmount([provider({ min_amount: 100 }), provider({ code: 'offline', min_amount: 100 })])).toBeNull()
+    expect(commonMinAmount([])).toBeNull()
   })
 
   it('builds provider status tags for the channel table', () => {
-    // 常态不标：收新单中的渠道一个标签都没有
-    expect(providerTags(provider({}))).toEqual([])
-    expect(providerTags(provider({ accepting_new: false, has_credentials: false }))).toEqual([
-      { label: '已停止新单', tone: 'warn' },
-      { label: '未配置凭据', tone: 'warn' },
-    ])
-    expect(providerTags(provider({ enabled: false }))).toEqual([{ label: '已完全停用', tone: 'danger' }])
-    expect(providerTags(provider({ adapter: 'btcpay', has_webhook_secret: false }))).toEqual([
-      { label: '未配置 Webhook 密钥', tone: 'warn' },
-    ])
-    expect(providerTags(provider({ code: 'offline' }))).toEqual([])
+    // 常态不标；停止收新单看开关，不另标；最多一个标签，取最要紧的
+    expect(providerTag(provider({}))).toBeNull()
+    expect(providerTag(provider({ accepting_new: false }))).toBeNull()
+    expect(providerTag(provider({ accepting_new: false, has_credentials: false }))).toEqual({ label: '未配置凭据', tone: 'warn' })
+    expect(providerTag(provider({ enabled: false, has_credentials: false }))).toEqual({ label: '已完全停用', tone: 'danger' })
+    expect(providerTag(provider({ adapter: 'btcpay', has_webhook_secret: false }))).toEqual({ label: '缺 Webhook 密钥', tone: 'warn' })
+    expect(providerTag(provider({ code: 'offline' }))).toBeNull()
   })
 
   it('lists every row action in the ⋯ menu and says why the unavailable ones cannot run', () => {

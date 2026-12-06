@@ -105,7 +105,6 @@ export function ExtendDialog({
       <Input
         label="延长天数"
         inputMode="numeric"
-        mono
         value={days}
         onChange={(e) => {
           setDays(e.target.value)

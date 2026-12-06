@@ -4,7 +4,7 @@ import { href, navigate, useHashLocation } from '../../../core/router'
 import type { AdminScreenProps } from '../index'
 import { BulkTab } from './BulkTab'
 import { GroupsTab } from './GroupsTab'
-import { bulkLinkQuery, DEFAULT_SORT, isStatusFilter, parsePageSize, parseSort, USERS_PAGE } from './model'
+import { DEFAULT_SORT, isStatusFilter, parsePageSize, parseSort, USERS_PAGE } from './model'
 import { RegistrationCard } from '../system/ChannelsTab'
 import { SignupGrowth } from './SignupGrowth'
 import { SignupSecurity } from './SignupSecurity'
@@ -90,10 +90,6 @@ function ListTab({ rest, now }: { rest: string[]; now: Date }) {
       state={state}
       onChange={onChange}
       openUser={(id, t) => navigate(path(id, t), { query: query(state) })}
-      openBulk={() => {
-        const q = bulkLinkQuery(state)
-        if (q) navigate('/users/bulk', { query: q })
-      }}
       now={now}
     />
   )

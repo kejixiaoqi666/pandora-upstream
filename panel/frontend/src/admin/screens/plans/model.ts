@@ -579,7 +579,8 @@ export function editFieldKey(serverKey: string): string {
 export function savedToast(sent: { publish: boolean; update_existing: boolean }, synced: number): string {
   if (sent.publish) return '已保存并上架'
   if (sent.update_existing) return synced > 0 ? `已保存，${formatCount(synced)} 份老用户订阅已换成新用量` : '已保存，没有需要更新的老用户'
-  return '已保存'
+  // 页面上不再写「改价只影响之后的购买」，保存后在这里说一次
+  return '已保存，只影响之后的购买'
 }
 
 // --- 新建：POST v1/plans ---

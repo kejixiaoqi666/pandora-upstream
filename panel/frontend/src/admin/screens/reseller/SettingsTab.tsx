@@ -30,7 +30,7 @@ function SettingsCard({ saved }: { saved: ResellerSettings }) {
   const save = useMutation({
     mutationFn: (body: ResellerSettings) => api.post('v1/settings/reseller', resellerSettingsSchema, { body }),
     onSuccess: () => {
-      toast('分销设置已保存')
+      toast('已保存，只影响之后的开通与续费')
       void invalidate()
     },
     onError: (e) => fail(e, setErrors),
@@ -49,11 +49,10 @@ function SettingsCard({ saved }: { saved: ResellerSettings }) {
     <form onSubmit={submit} noValidate>
       <Card
         title="分销设置"
-        subtitle="分销价 = 套餐零售价 × 折扣；没设专属折扣的分销商按这里的统一折扣，分销订阅不能用优惠券"
         flush
         footer={
           <div className={css.footer}>
-            <span>只影响之后开通和续费的价格，已开的订阅不变</span>
+            <span />
             <Button type="submit" variant="primary" size="sm" busy={save.isPending} disabled={!dirty}>
               保存设置
             </Button>
@@ -67,27 +66,25 @@ function SettingsCard({ saved }: { saved: ResellerSettings }) {
             onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
           />
           <div className={css.muted}>
-            关着时用户端不显示分销中心、不收申请，已通过的分销商也不能开、续；已卖出的订阅照常能用。分销订阅只用「分销专用」订阅域名，先到{' '}
-            <a href={href('/subscription/templates')}>订阅下发 › 模板与域名</a> 里加一个，没配之前分销商开不了订阅。
+            分销订阅要用「分销专用」订阅域名（<a href={href('/subscription/templates')}>去添加</a>）
           </div>
           <div className={css.fields}>
             <Input
-              label="统一折扣（%）"
-              mono
+              label="统一折扣"
+              suffix="%"
               inputMode="decimal"
               value={form.discount}
               onChange={(e) => setForm({ ...form, discount: e.target.value })}
               error={errors.discount_bp}
-              hint={`优惠 ${form.discount || 0}%，即零售价${discountText(pct)}；最多 90%`}
+              hint={`即零售价${discountText(pct)}`}
             />
             <Input
-              label="每人每天最多新开（份）"
-              mono
+              label="每人每天最多新开"
+              suffix="份"
               inputMode="numeric"
               value={form.dailyLimit}
               onChange={(e) => setForm({ ...form, dailyLimit: e.target.value })}
               error={errors.daily_limit}
-              hint="按站点时区算一天，只算新开，续费不算；1–2000"
             />
           </div>
         </div>

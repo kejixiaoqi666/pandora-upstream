@@ -47,7 +47,7 @@
   margin-left: var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-variant-numeric: tabular-nums;
 }
 
@@ -181,33 +181,28 @@
 }
 
 /* 第二行：邮箱 · 分类（· 指派人） */
+/* 第二行：用户 · 分类 ·（状态）· 短工单号，右边最多一个标记 */
 .r2 {
-  margin: var(--space-4) 0 0 var(--space-16);
-  font-size: var(--fs-body-sm);
-  color: var(--text-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 第三行：状态标签 + 已升级 + 短工单号 + SLA 超时 */
-.r3 {
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  margin: var(--space-8) 0 0 var(--space-16);
+  margin: var(--space-4) 0 0 var(--space-16);
   font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.r2Text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mono {
   font-family: var(--font-mono);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-}
-
-.late {
-  color: var(--danger);
-  white-space: nowrap;
 }
 
 /* 优先级圆点（样稿 .pd） */

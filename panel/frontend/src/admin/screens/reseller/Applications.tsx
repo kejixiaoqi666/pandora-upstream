@@ -7,7 +7,7 @@ import { Button, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, TextAre
 import { PageCount } from '../../kit'
 import { formatDateTime } from '../marketing/logic'
 import { PAGE, useApplications, useFailure, useInvalidateReseller, useResellerSettings, type Application } from './api'
-import { APPLICATION_STATUS, DAILY_LIMIT_MAX, aboveUnified, aboveUnifiedText, approveBody, discountText, parseFilter, rejectReasonProblem, unifiedFromConflict, type ApproveBody } from './logic'
+import { APPLICATION_STATUS, aboveUnified, aboveUnifiedText, approveBody, discountText, parseFilter, rejectReasonProblem, unifiedFromConflict, type ApproveBody } from './logic'
 import css from './reseller.module.css'
 
 const STATUSES = ['pending', 'approved', 'rejected'] as const
@@ -46,7 +46,6 @@ export function Applications() {
         {(data) => (
           <Table<Application>
             label="分销申请"
-            boxed
             fixedLayout
             rows={data.items}
             rowKey={(a) => a.id}
@@ -55,16 +54,18 @@ export function Applications() {
               {
                 key: 'user',
                 header: '申请人',
+                width: '300px',
+                // 12-06：两列都是「主文字一行 + 灰字一行」，行高一致、首行对齐；不写「联系方式：」「预计：」前缀
                 render: (a) => (
                   <span className={css.cell}>
                     <a className={css.main} href={href(`/users/list/${a.user_id}`)} title={a.email}>
                       {a.email || '已注销的用户'}
                     </a>
-                    <span className={css.sub}>联系方式：{a.contact}</span>
+                    <span className={css.sub}>{a.contact}</span>
                     <span className={`${css.sub} m-only`}>{formatDateTime(a.created_at)}</span>
                     {/* 手机上销售渠道列收起，接在这里（改前 375 宽这一列只剩 7 px，「预计」被挤成 11 行） */}
                     {a.channel && <span className={`${css.sub} m-only`}>{a.channel}</span>}
-                    {a.expected_volume && <span className={`${css.sub} m-only`}>预计：{a.expected_volume}</span>}
+                    {a.expected_volume && <span className={`${css.sub} m-only`}>{a.expected_volume}</span>}
                     {/* 手机上状态列收起：待审核的行有「通过 / 驳回」按钮，不必再写；已处理的写在这里 */}
                     {a.status !== 'pending' && <span className={`${css.sub} m-only`}>{APPLICATION_STATUS[a.status].label}</span>}
                   </span>
@@ -74,15 +75,25 @@ export function Applications() {
                 key: 'channel',
                 header: '销售渠道 · 预计销量',
                 hideOnMobile: true,
-                render: (a) => (
-                  <span className={css.cell}>
-                    <span className={css.clip} title={a.channel}>
-                      {a.channel || '没填销售渠道'}
+                render: (a) => {
+                  const sub = [a.expected_volume, a.status === 'rejected' && a.reject_reason ? `驳回：${a.reject_reason}` : ''].filter(Boolean).join(' · ')
+                  return (
+                    <span className={css.cell}>
+                      {a.channel ? (
+                        <span className={css.clip} title={a.channel}>
+                          {a.channel}
+                        </span>
+                      ) : (
+                        <span className={css.muted}>—</span>
+                      )}
+                      {sub && (
+                        <span className={`${css.sub} ${css.clip}`} title={sub}>
+                          {sub}
+                        </span>
+                      )}
                     </span>
-                    {a.expected_volume && <span className={css.sub}>预计：{a.expected_volume}</span>}
-                    {a.status === 'rejected' && a.reject_reason && <span className={css.sub}>驳回原因：{a.reject_reason}</span>}
-                  </span>
-                ),
+                  )
+                },
               },
               { key: 'at', header: '提交时间', width: '120px', hideOnMobile: true, render: (a) => formatDateTime(a.created_at) },
               {
@@ -110,7 +121,7 @@ export function Applications() {
                   ) : null,
               },
             ]}
-            footer={data.total > PAGE ? <Pager inline total={data.total} limit={PAGE} offset={offset} onChange={setOffset} /> : <span>共 {data.total} 条</span>}
+            footer={data.total > PAGE ? <Pager inline total={data.total} limit={PAGE} offset={offset} onChange={setOffset} /> : undefined}
           />
         )}
       </QueryView>
@@ -197,9 +208,9 @@ function ApproveDialog({ application, onClose }: { application: Application | nu
     >
       {application && (
         <form id="reseller-approve" className={css.stack} onSubmit={submit} noValidate>
-          <div className={css.muted}>通过后对方可以用余额批量开订阅、续费、销毁退款。下面两项留空跟统一设置，以后也能在「分销商」里改。</div>
           <Input
-            label="专属折扣（%，选填）"
+            label="专属折扣（选填）"
+            suffix="%"
             inputMode="decimal"
             value={discount}
             onChange={(e) => {
@@ -210,10 +221,11 @@ function ApproveDialog({ application, onClose }: { application: Application | nu
             placeholder={`留空跟${unifiedDiscount}`}
             error={errors.discount_bp}
             data-autofocus=""
-            hint={`0 到 90；0 = 按零售价${unified ? `；比${unifiedDiscount}更优惠的要确认` : ''}`}
+            hint="0 表示按零售价"
           />
           <Input
-            label="每天最多新开（份，选填）"
+            label="每天最多新开（选填）"
+            suffix="份"
             inputMode="numeric"
             value={dailyLimit}
             onChange={(e) => {
@@ -222,7 +234,6 @@ function ApproveDialog({ application, onClose }: { application: Application | nu
             }}
             placeholder={`留空跟${unifiedLimit}`}
             error={errors.daily_limit}
-            hint={`1 到 ${DAILY_LIMIT_MAX} 份`}
           />
           {confirming !== null && ownBp !== null && (
             <p className={css.confirm} role="alert">
@@ -292,7 +303,7 @@ function RejectDialog({ application, onClose }: { application: Application | nul
             onChange={(e) => setReason(e.target.value)}
             error={error}
             data-autofocus=""
-            hint="对方在分销中心看得到，最多 200 字"
+            hint="对方看得到"
           />
         </form>
       )}

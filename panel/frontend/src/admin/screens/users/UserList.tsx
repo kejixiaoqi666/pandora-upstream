@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { isApiError } from '../../../core/api'
-import { formatDateTime, formatMoney, relativeTime } from '../../../core/format'
+import { formatDateTime, formatMoney } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { BulkAction, BulkBar, EmptyArt, PageCount, StatusDot } from '../../kit'
 import {
@@ -12,7 +12,6 @@ import {
   QueryView,
   Select,
   Table,
-  Tag,
   Toolbar,
   type TableColumn,
 } from '../../../ui'
@@ -20,10 +19,10 @@ import { useInvalidateUsers, usePlanOptions, useUserGroups, useUsers, type UserR
 import type { DetailTab } from './detail'
 import { dotTone, listStatusView } from './detail'
 import {
-  bulkLinkQuery,
   deviceView,
   groupOptionLabel,
   isStatusFilter,
+  lastSeenText,
   listParams,
   shortId,
   sortFromOption,
@@ -64,14 +63,11 @@ export function UserList({
   state,
   onChange,
   openUser,
-  openBulk,
   now,
 }: {
   state: ListState
   onChange: (next: Partial<ListState>) => void
   openUser: (id: string, tab?: DetailTab) => void
-  /** 把当前筛选带到「批量运营」页（导出、群发、封禁） */
-  openBulk: () => void
   now: Date
 }) {
   const users = useUsers(listParams(state.filter, state.group, state.q, state.adv, state.offset, state.limit, state.sort))
@@ -155,16 +151,6 @@ export function UserList({
       ) : (
       <Toolbar
         end={
-          <>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={bulkLinkQuery(state) === null}
-            title={bulkLinkQuery(state) === null ? '批量运营不含已注销的账号' : '把当前筛选带到批量运营页，对这些人导出、群发或封禁'}
-            onClick={openBulk}
-          >
-            批量运营
-          </Button>
           <Select
             size="sm"
             aria-label="排序"
@@ -176,7 +162,6 @@ export function UserList({
               if (next) onChange({ sort: next, offset: 0 })
             }}
           />
-          </>
         }
       >
         <div className={listCss.search}>
@@ -280,6 +265,12 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
               {v.label !== '正常' && (
                 <StatusDot tone={dotTone(v.tone)}>{v.label}</StatusDot>
               )}
+              {/* 12-06：用户组不再单占一列（大多数人在默认组，整列是空的），分了组的接在邮箱后，弱化文字 */}
+              {u.group_name && (
+                <span className={listCss.note} title={`用户组：${u.group_name}`}>
+                  {u.group_name}
+                </span>
+              )}
               {u.admin_note && u.admin_note.trim() !== '' && (
                 <span className={listCss.note} title={u.admin_note}>
                   {u.admin_note}
@@ -301,20 +292,16 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
       hideOnMobile: true,
       header: '套餐',
       width: '200px',
-      // 套餐名与到期并成一行（原来两行），到期是灰字
+      // 套餐名与到期并成一行（原来两行），「试用」与到期同是灰字，不加框
       render: (u) => {
         const s = u.current_subscription
         if (!s) return <span className={listCss.muted}>无套餐</span>
         const exp = subExpiryView(s, now)
+        const rest = `${s.is_trial ? '试用 · ' : ''}${exp.text}`
         return (
-          <span className={listCss.oneLine} title={`${s.plan_name} · ${exp.text}`}>
+          <span className={listCss.oneLine} title={`${s.plan_name} · ${rest}`}>
             {s.plan_name}
-            {s.is_trial && (
-              <Tag tone="outline" className={listCss.trial}>
-                试用
-              </Tag>
-            )}
-            <span className={listCss.muted}> · {exp.text}</span>
+            <span className={listCss.muted}> · {rest}</span>
           </span>
         )
       },
@@ -339,8 +326,7 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
       header: '余额',
       width: '88px',
       align: 'right',
-      mono: true,
-      render: (u) => <span className={u.balance === 0 ? listCss.muted : undefined}>{formatMoney(u.balance)}</span>,
+      render: (u) => <span className={`num ${u.balance === 0 ? listCss.muted : ''}`}>{formatMoney(u.balance)}</span>,
     },
     {
       key: 'devices',
@@ -349,22 +335,13 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
       header: '设备',
       width: '64px',
       align: 'right',
-      mono: true,
       render: (u) => {
         const s = u.current_subscription
         if (!s) return <span className={listCss.muted}>—</span>
         const d = deviceView(s.online_devices, s.device_limit)
-        const toneClass = d.tone === 'danger' ? listCss.toneDanger : d.tone === 'warn' ? listCss.toneWarn : undefined
-        return <span className={toneClass}>{d.text}</span>
+        const toneClass = d.tone === 'danger' ? listCss.toneDanger : d.tone === 'warn' ? listCss.toneWarn : ''
+        return <span className={`num ${toneClass}`}>{d.text}</span>
       },
-    },
-    {
-      key: 'group',
-      hideOnMobile: true,
-      header: '用户组',
-      width: '84px',
-      // 默认组不写（每行都是「默认」等于没说），只写分了组的
-      render: (u) => (u.group_name ? <span className={listCss.oneLine} title={u.group_name}>{u.group_name}</span> : null),
     },
     {
       key: 'invite',
@@ -389,19 +366,19 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
       key: 'seen',
       hideOnMobile: true,
       header: '最近登录',
-      width: '88px',
+      width: '96px',
       align: 'right',
-      // 注册时间挪进悬停提示（原来是第二行）
+      // 注册时间挪进悬停提示（原来是第二行）；写法见 model.ts 的 lastSeenText
       render: (u) => (
-        <span className={listCss.muted} title={`注册于 ${formatDateTime(u.created_at)}`}>
-          {u.last_login_at ? relativeTime(u.last_login_at, now) : '从未登录'}
+        <span className={`${listCss.muted} ${listCss.oneLine}`} title={`注册于 ${formatDateTime(u.created_at)}`}>
+          {u.last_login_at ? lastSeenText(u.last_login_at, now) : '从未登录'}
         </span>
       ),
     },
     {
       key: 'actions',
       header: '',
-      width: '84px',
+      width: '48px',
       align: 'right',
       render: (u) => <RowActs user={u} run={run} />,
     },
@@ -409,20 +386,13 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
 }
 
 /**
- * 行末（2026-11-10 第三批）：「停用 / 启用」文字动作 + 「⋯」菜单；点它们不进详情（点击与按键都拦在这一格里）。
- * 停用先弹长按确认，启用点了就做、Toast 带「撤销」；已注销只剩菜单。12-06 删了「详情」：点整行就是进详情，菜单里也有「查看与编辑」。
+ * 行末只有「⋯」菜单；点它不进详情（点击与按键都拦在这一格里）。12-06 xiaobai：停用 / 启用不常驻在行上，收进菜单一级
+ * （停用、封禁红字，先弹长按确认；启用点了就做、Toast 带「撤销」）。点整行就是进详情，菜单里也有「查看与编辑」。
  */
 function RowActs({ user, run }: { user: UserRow; run: (u: UserRow, key: RowActionKey) => void }) {
   const label = userLabel(user)
-  const toggle: { key: RowActionKey; label: string } | null =
-    user.status === 'active' ? { key: 'disable', label: '停用' } : user.status === 'suspended' || user.status === 'banned' ? { key: 'enable', label: '启用' } : null
   return (
     <span className={listCss.rowActs} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-      {toggle && (
-        <button type="button" className={listCss.rowLink} aria-label={`${toggle.label} ${label}`} onClick={() => run(user, toggle.key)}>
-          {toggle.label}
-        </button>
-      )}
       <ActionMenu
         label={`${label}的操作`}
         triggerLabel={`${label}的操作`}

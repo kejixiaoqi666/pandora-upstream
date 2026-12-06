@@ -78,7 +78,6 @@ function TicketSettingsForm({ onClose }: { onClose: () => void }) {
           />
           <Input
             label="每人同时打开的工单上限"
-            hint="用户同时未解决的工单最多几张，到了上限要先处理完旧的才能再提交；1 到 50，缺省 5"
             inputMode="numeric"
             value={String(form.max_open_tickets)}
             error={errors.max_open_tickets}

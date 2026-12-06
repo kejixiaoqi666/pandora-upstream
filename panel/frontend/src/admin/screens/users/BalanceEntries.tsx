@@ -51,10 +51,9 @@ export function BalanceEntries({ d }: { d: UserDetail }) {
                 header: '金额',
                 width: '100px',
                 align: 'right',
-                mono: true,
                 render: (e) => {
                   const v = balanceDeltaView(e.delta)
-                  return <span className={v.out ? undefined : css.deltaIn}>{v.text}</span>
+                  return <span className={v.out ? 'num' : `num ${css.deltaIn}`}>{v.text}</span>
                 },
               },
               {
@@ -62,9 +61,8 @@ export function BalanceEntries({ d }: { d: UserDetail }) {
                 header: '变动后余额',
                 width: '110px',
                 align: 'right',
-                mono: true,
                 hideOnMobile: true,
-                render: (e) => formatMoney(e.balance_after),
+                render: (e) => <span className="num">{formatMoney(e.balance_after)}</span>,
               },
               {
                 key: 'note',
@@ -100,9 +98,7 @@ export function BalanceEntries({ d }: { d: UserDetail }) {
             footer={
               page.total > BALANCE_ENTRIES_PAGE ? (
                 <Pager inline total={page.total} limit={BALANCE_ENTRIES_PAGE} offset={offset} onChange={setOffset} />
-              ) : (
-                <span>共 {page.total} 笔</span>
-              )
+              ) : undefined
             }
           />
         )}

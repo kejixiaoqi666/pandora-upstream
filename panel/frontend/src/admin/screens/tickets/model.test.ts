@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { queueSchema } from './api'
-import { CLOSED_REASON_LABELS, dayLabel, isFilter, messageTime, messageView, queueParams, replyToast, shortNo, slaLines, STATUS_OPTIONS, statusView, systemText, waitLabel } from './model'
+import { CLOSED_REASON_LABELS, dayLabel, isFilter, messageTime, messageView, queueParams, replyToast, rowFlag, rowShowsStatus, shortNo, slaLines, STATUS_OPTIONS, statusView, systemText, waitLabel } from './model'
 
 const NOW = new Date('2026-09-24T12:00:00')
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -165,5 +165,20 @@ describe('replyToast', () => {
       const named = names.filter((n) => text.includes(n))
       expect(named.length).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('队列行', () => {
+  it('状态只在「全部」或搜索时写（其余页签已经说了）', () => {
+    expect(rowShowsStatus('all', '')).toBe(true)
+    expect(rowShowsStatus('active', '  ')).toBe(false)
+    expect(rowShowsStatus('resolved', '')).toBe(false)
+    expect(rowShowsStatus('todo', '退款')).toBe(true)
+  })
+
+  it('最多一个标记：SLA 超时优先于已升级', () => {
+    expect(rowFlag(true, true)).toEqual({ label: 'SLA 超时', tone: 'danger' })
+    expect(rowFlag(false, true)).toEqual({ label: '已升级', tone: 'warn' })
+    expect(rowFlag(false, false)).toBeNull()
   })
 })

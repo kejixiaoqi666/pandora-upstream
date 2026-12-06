@@ -115,14 +115,13 @@ export function PlanEditForm({ plan }: { plan: PlanDetail }) {
       <section className={css.stack}>
         {sub ? (
           <>
-            <SectionTitle hint="留空 = 这个周期不卖；改价只影响之后的购买">价格</SectionTitle>
+            <SectionTitle hint="留空表示这个周期不卖">价格</SectionTitle>
             <div className={css.grid3}>
               {TIERS.map((t) => (
                 <Input
                   key={t.key}
-                  mono
                   inputMode="decimal"
-                  label={`${t.label}（元）`}
+                  label={t.label} suffix="元"
                   placeholder="不卖"
                   value={form.tiers[t.key]}
                   onChange={(e) => set({ tiers: { ...form.tiers, [t.key]: e.target.value } })}
@@ -134,34 +133,34 @@ export function PlanEditForm({ plan }: { plan: PlanDetail }) {
           </>
         ) : (
           <>
-            <SectionTitle hint="只影响之后的购买，已买的按原有效期">价格与有效期</SectionTitle>
+            <SectionTitle>价格与有效期</SectionTitle>
             <div className={css.grid2}>
-              <Input mono inputMode="decimal" label="价格（元）" value={form.once.amount} onChange={(e) => set({ once: { ...form.once, amount: e.target.value } })} error={errors.unit_amount} />
-              <Input mono inputMode="numeric" label="有效期（天）" placeholder="留空为永久" value={form.once.days} onChange={(e) => set({ once: { ...form.once, days: e.target.value } })} error={errors.validity_days} />
+              <Input inputMode="decimal" label="价格" suffix="元" value={form.once.amount} onChange={(e) => set({ once: { ...form.once, amount: e.target.value } })} error={errors.unit_amount} />
+              <Input inputMode="numeric" label="有效期" suffix="天" placeholder="留空为永久" value={form.once.days} onChange={(e) => set({ once: { ...form.once, days: e.target.value } })} error={errors.validity_days} />
             </div>
           </>
         )}
       </section>
 
       <section className={css.stack}>
-        <SectionTitle hint={sub ? '新购马上用新用量；老用户默认下个周期切换' : '新购马上用新用量；已买的不受影响'}>用量</SectionTitle>
+        <SectionTitle hint={sub ? '老用户默认下个周期切换' : undefined}>用量</SectionTitle>
         <div className={css.grid2}>
-          <Input mono inputMode="numeric" label={`${trafficFieldLabel(base.kind, base.traffic_reset)}（GB）`} placeholder="留空为不限" value={form.usage.gb} onChange={(e) => set({ usage: { ...form.usage, gb: e.target.value } })} error={errors.traffic_bytes} />
-          <Input mono inputMode="numeric" label="同时在线设备上限" placeholder="留空为不限" value={form.usage.devices} onChange={(e) => set({ usage: { ...form.usage, devices: e.target.value } })} error={errors.max_devices} />
-          <Input mono inputMode="numeric" label="同时连接数上限" hint="每台节点上同时打开的连接，TCP 与 UDP 合计；超出的新连接被拒，已连上的不断" placeholder="留空为不限" value={form.usage.conns} onChange={(e) => set({ usage: { ...form.usage, conns: e.target.value } })} error={errors.max_conns} />
-          <Input mono inputMode="numeric" label="限速（Mbps）" placeholder="留空为不限速" value={form.usage.mbps} onChange={(e) => set({ usage: { ...form.usage, mbps: e.target.value } })} error={errors.throttle_kbps} />
+          <Input inputMode="numeric" label={trafficFieldLabel(base.kind, base.traffic_reset)} suffix="GB" placeholder="留空为不限" value={form.usage.gb} onChange={(e) => set({ usage: { ...form.usage, gb: e.target.value } })} error={errors.traffic_bytes} />
+          <Input inputMode="numeric" label="同时在线设备上限" placeholder="留空为不限" value={form.usage.devices} onChange={(e) => set({ usage: { ...form.usage, devices: e.target.value } })} error={errors.max_devices} />
+          <Input inputMode="numeric" label="同时连接数上限" placeholder="留空为不限" value={form.usage.conns} onChange={(e) => set({ usage: { ...form.usage, conns: e.target.value } })} error={errors.max_conns} />
+          <Input inputMode="numeric" label="限速" suffix="Mbps" placeholder="留空为不限速" value={form.usage.mbps} onChange={(e) => set({ usage: { ...form.usage, mbps: e.target.value } })} error={errors.throttle_kbps} />
         </div>
       </section>
 
       <PoolField planId={base.id} picked={form.poolIds} onPick={(ids) => set({ poolIds: ids })} />
 
       <section className={css.stack}>
-        <SectionTitle hint="用户付费把已用流量清零，上限和到期时间不变">流量重置</SectionTitle>
+        <SectionTitle>流量重置</SectionTitle>
         <Switch label="允许用户付费重置流量" checked={form.reset.on} onChange={(e) => set({ reset: { ...form.reset, on: e.target.checked } })} />
         {form.reset.on && (
           <div className={css.grid2}>
-            <Input mono inputMode="decimal" label="每次价格（元）" value={form.reset.price} onChange={(e) => set({ reset: { ...form.reset, price: e.target.value } })} error={errors['reset.price']} />
-            <Input mono inputMode="numeric" label={resetLimitLabel(base.kind, base.traffic_reset)} placeholder="留空为不限" value={form.reset.limit} onChange={(e) => set({ reset: { ...form.reset, limit: e.target.value } })} error={errors['reset.limit']} />
+            <Input inputMode="decimal" label="每次价格" suffix="元" value={form.reset.price} onChange={(e) => set({ reset: { ...form.reset, price: e.target.value } })} error={errors['reset.price']} />
+            <Input inputMode="numeric" label={resetLimitLabel(base.kind, base.traffic_reset)} placeholder="留空为不限" value={form.reset.limit} onChange={(e) => set({ reset: { ...form.reset, limit: e.target.value } })} error={errors['reset.limit']} />
           </div>
         )}
       </section>
@@ -169,7 +168,7 @@ export function PlanEditForm({ plan }: { plan: PlanDetail }) {
       {sub && <BoostField rows={form.boosts} errors={errors} onChange={(rows) => set({ boosts: rows })} />}
 
       <section className={css.stack}>
-        <SectionTitle hint="只想暂停售卖，关掉「允许新购」或改成隐藏；已有订阅不受影响">销售</SectionTitle>
+        <SectionTitle>销售</SectionTitle>
         <Select label="可见范围" options={VISIBILITY_OPTIONS} value={form.sales.visibility} onChange={(e) => set({ sales: { ...form.sales, visibility: e.target.value as Visibility } })} />
         {form.sales.visibility === 'group' && (
           <GroupPicker picked={form.sales.groupIds} onChange={(ids) => set({ sales: { ...form.sales, groupIds: ids } })} error={errors.visible_group_ids} />
@@ -251,8 +250,8 @@ function BoostField({ rows, errors, onChange }: { rows: BoostRowForm[]; errors: 
       {rows.length === 0 && <p className={css.mutedSmall}>还没有档位，用户看不到加油包。</p>}
       {rows.map((r, i) => (
         <div key={i} className={css.boostRow}>
-          <Input mono inputMode="numeric" label={`第 ${i + 1} 档流量（GB）`} value={r.gb} onChange={(e) => setRow(i, { gb: e.target.value })} error={errors[`boosts.${i}.traffic_bytes`]} />
-          <Input mono inputMode="decimal" label="价格（元）" value={r.price} onChange={(e) => setRow(i, { price: e.target.value })} error={errors[`boosts.${i}.price`]} />
+          <Input inputMode="numeric" label={`第 ${i + 1} 档流量`} suffix="GB" value={r.gb} onChange={(e) => setRow(i, { gb: e.target.value })} error={errors[`boosts.${i}.traffic_bytes`]} />
+          <Input inputMode="decimal" label="价格" suffix="元" value={r.price} onChange={(e) => setRow(i, { price: e.target.value })} error={errors[`boosts.${i}.price`]} />
           <Button size="sm" aria-label={`删除第 ${i + 1} 档`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
             删除
           </Button>

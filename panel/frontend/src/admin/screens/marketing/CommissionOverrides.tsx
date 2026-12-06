@@ -83,7 +83,6 @@ export function CommissionOverrides() {
   return (
     <Card
       title="单独佣金设置"
-      subtitle="给个别推荐人单独的比例或范围"
       flush
       className={local.overridesCard}
     >
@@ -101,7 +100,6 @@ export function CommissionOverrides() {
           <Input
             aria-label="佣金比例（%，留空跟全局）"
             placeholder="佣金比例（%，留空跟全局）"
-            mono
             inputMode="numeric"
             size="sm"
             value={form.rate}

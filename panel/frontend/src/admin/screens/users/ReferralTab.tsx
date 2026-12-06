@@ -75,9 +75,7 @@ function InviteesSection({ d }: { d: UserDetail }) {
             footer={
               page.total > INVITEES_PAGE ? (
                 <Pager inline total={page.total} limit={INVITEES_PAGE} offset={offset} onChange={setOffset} />
-              ) : (
-                <span>共 {page.total} 位</span>
-              )
+              ) : undefined
             }
           />
         )}
@@ -115,10 +113,9 @@ function EntriesSection({ entries, now }: { entries: ReadonlyArray<CommissionEnt
             },
             { key: 'from', header: '来源', hideOnMobile: true, render: (e) => e.from || <span className={css.dim}>—</span> },
             { key: 'level', header: '级别', width: '130px', hideOnMobile: true, render: (e) => <span className={css.nowrap}>{levelLabel(e.level, e.share_percent)}</span> },
-            { key: 'amount', header: '佣金', width: '90px', align: 'right', mono: true, render: (e) => <span className={css.nowrap}>{formatMoney(e.amount)}</span> },
+            { key: 'amount', header: '佣金', width: '90px', align: 'right', render: (e) => <span className={`${css.nowrap} num`}>{formatMoney(e.amount)}</span> },
             { key: 'state', header: '状态', width: '120px', render: (e) => <span className={css.nowrap}>{entryStateLabel(e, now)}</span> },
           ]}
-          footer={<span>共 {entries.length} 条</span>}
         />
       )}
     </section>
@@ -152,7 +149,7 @@ function PayoutsSection({ c }: { c: UserCommission }) {
                 </>
               ),
             },
-            { key: 'amount', header: '金额', width: '100px', align: 'right', mono: true, render: (r) => <span className={css.nowrap}>{formatMoney(r.amount)}</span> },
+            { key: 'amount', header: '金额', width: '100px', align: 'right', render: (r) => <span className={`${css.nowrap} num`}>{formatMoney(r.amount)}</span> },
             { key: 'state', header: '状态', width: '150px', render: (r) => <span className={css.nowrap}>{r.state}</span> },
           ]}
         />

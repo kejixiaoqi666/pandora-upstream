@@ -72,7 +72,7 @@ function TrafficBody({ subId, used }: { subId: string; used: number | null }) {
                 rowKey={(r) => r.key}
                 empty={<Empty bare title="这段时间没有经节点的流量" description="换另一种统计方式，或等用户用起来再看。" />}
                 columns={[
-                  { key: 'when', header: view === 'day' ? '日期' : '时间', width: '140px', render: (r) => <span className={css.mono}>{r.label}</span> },
+                  { key: 'when', header: view === 'day' ? '日期' : '时间', width: '140px', render: (r) => <span className="num">{r.label}</span> },
                   { key: 'bar', header: '扣量占比', hideOnMobile: true, render: (r) => <div className={bar.bar}><span style={{ width: `${r.percent}%` }} /></div> },
                   { key: 'down', header: '下载', align: 'right', width: '110px', render: (r) => <span className={bar.num}>{formatBytes(r.download)}</span> },
                   { key: 'up', header: '上传', align: 'right', width: '110px', hideOnMobile: true, render: (r) => <span className={bar.num}>{formatBytes(r.upload)}</span> },

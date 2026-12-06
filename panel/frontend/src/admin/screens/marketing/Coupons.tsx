@@ -208,7 +208,7 @@ export function Coupons({ rest }: { rest: string[] }) {
                   render: (c) => <CouponMenu coupon={c} run={runRow} />,
                 },
               ]}
-              footer={data.total > PAGE ? <Pager inline total={data.total} limit={PAGE} offset={offset} onChange={setOffset} /> : <span>共 {data.total} 张</span>}
+              footer={data.total > PAGE ? <Pager inline total={data.total} limit={PAGE} offset={offset} onChange={setOffset} /> : undefined}
             />
           )
         }}

@@ -51,8 +51,7 @@
 }
 
 .trafficText {
-  font-family: var(--font-mono);
-  font-size: var(--fs-body-sm);
+  font-variant-numeric: tabular-nums;
   color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
@@ -121,9 +120,7 @@
 }
 
 .search {
-  flex: 1;
-  min-width: 220px;
-  max-width: 380px;
+  flex: none;
 }
 
 .filterSelect {
@@ -138,44 +135,13 @@
   }
 }
 
-
-/* 套餐列：当前订阅是注册试用发的（P13） */
-.trial {
-  margin-left: var(--space-8);
-}
-
-/* 行末：「停用 / 启用」文字动作 + 「⋯」菜单，靠右排一行 */
+/* 行末「⋯」菜单，靠右 */
 .rowActs {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
   white-space: nowrap;
-}
-
-.rowLink {
-  height: 28px;
-  padding: 0 var(--space-8);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-body-sm);
-  line-height: 1;
-  cursor: pointer;
-}
-
-.rowLink:hover {
-  background: var(--surface-3);
-  color: var(--text);
-}
-
-/* 手机只留「⋯」，文字动作都在菜单里 */
-@media (max-width: 639px) {
-  .rowLink {
-    display: none;
-  }
 }
 
 /* 行末「⋯」菜单按钮 */

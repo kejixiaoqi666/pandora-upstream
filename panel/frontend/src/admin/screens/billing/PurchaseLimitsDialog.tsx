@@ -66,7 +66,7 @@ function PurchaseLimitsForm({ onClose }: { onClose: () => void }) {
         <div className={billingCss.dialogBody}>
           <Input
             label="每人同时未支付的订单最多几笔"
-            hint="到了上限用户要先付款或等旧单过期才能再下单；已过付款期限的单不算。0 表示不限"
+            hint="0 表示不限"
             inputMode="numeric"
             value={form.max_unpaid_orders}
             error={errors.max_unpaid_orders}
@@ -78,7 +78,7 @@ function PurchaseLimitsForm({ onClose }: { onClose: () => void }) {
           />
           <Input
             label="每人最多几份订阅"
-            hint="生效中的、过期但还能续回的订阅，加上还没付款的新开订单；只在新开一份时检查，续费、叠加、换套餐、流量重置不受影响。0 表示不限"
+            hint="0 表示不限"
             inputMode="numeric"
             value={form.max_subscriptions}
             error={errors.max_subscriptions}

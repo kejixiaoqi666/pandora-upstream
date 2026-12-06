@@ -8,7 +8,7 @@ import { planDeletedSchema, planOrderSchema, planResponseSchema, useInvalidatePl
 import { CreateModal } from './CreateModal'
 import { usePlanWrite } from './write'
 import { useCatalogFailure } from './failure'
-import { canMove, copyForm, flippedSalesBody, movedOrder, priceSummary, rowFlags, rowMenu, switchView, type RowMenuKey, type SwitchKey } from './listActions'
+import { canMove, copyForm, flippedSalesBody, movedOrder, primaryFlag, priceSummary, rowFlags, rowMenu, switchView, type RowMenuKey, type SwitchKey } from './listActions'
 import {
   filterPlans,
   hiddenRetiredCount,
@@ -294,11 +294,14 @@ function PlanTable({
         <span className={css.cellName}>
           <span className={css.nameRow}>
             <span className={css.nameText}>{r.name}</span>
-            {rowFlags(r).map((f) => (
-              <Tag key={f.label} tone={f.tone} title={f.hint}>
-                {f.label}
-              </Tag>
-            ))}
+            {(() => {
+              const f = primaryFlag(rowFlags(r))
+              return f ? (
+                <Tag tone={f.tone} title={f.hint}>
+                  {f.label}
+                </Tag>
+              ) : null
+            })()}
           </span>
           {/* 手机上价格列收起，主价挪到这里 */}
           <span className={`${css.subText} m-only`}>{priceSummary(r).main}</span>

@@ -43,7 +43,6 @@
 }
 
 .num {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -85,7 +84,7 @@
 }
 
 .balanceAmount {
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-h2);
   font-weight: var(--fw-regular);
   color: var(--text);

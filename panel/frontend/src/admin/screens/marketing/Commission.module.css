@@ -16,12 +16,10 @@
   border-top: 1px solid var(--border);
 }
 
-.warnText {
-  color: var(--warn);
-}
-
-/* 待复核行的第三行：订单号、时间、冻结日期 */
-.subLine {
-  font-size: var(--fs-body-sm);
-  color: var(--text-2);
+/* 待复核行标题：邮箱 + 短标签 */
+.titleLine {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
 }

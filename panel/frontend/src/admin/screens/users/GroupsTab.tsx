@@ -122,7 +122,7 @@ export function GroupsTab() {
         </span>
       ),
     },
-    { key: 'users', header: '成员', width: '72px', align: 'right', mono: true, render: (g) => formatCount(g.users) },
+    { key: 'users', header: '成员', width: '72px', align: 'right', render: (g) => <span className="num">{formatCount(g.users)}</span> },
     {
       key: 'pools',
       hideOnMobile: true,

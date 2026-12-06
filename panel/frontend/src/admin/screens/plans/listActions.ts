@@ -77,6 +77,13 @@ export function rowFlags(row: Pick<PlanRow, 'status' | 'draft_version' | 'pool_i
   return out
 }
 
+/** 名称旁只画一个标签（12-06 列表行规则）：取最要紧的第一个，其余连同说明放进悬停提示；没有例外返回 null */
+export function primaryFlag(flags: readonly RowFlag[]): RowFlag | null {
+  const [first] = flags
+  if (!first) return null
+  return { ...first, hint: flags.map((f) => `${f.label}：${f.hint}`).join('\n') }
+}
+
 export type SwitchKey = 'new' | 'renewal'
 
 export interface SwitchView {

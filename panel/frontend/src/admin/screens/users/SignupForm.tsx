@@ -200,7 +200,6 @@ function SignupSettingsForm({ saved, section }: { saved: SignupSettings; section
               {form.captcha_provider === 'recaptcha_v3' && (
                 <Input
                   label="分数阈值"
-                  mono
                   inputMode="decimal"
                   hint="0–1，低于这个分数拒绝；0.5 是 Google 建议的起点"
                   className={styles.inputThreshold}
@@ -261,7 +260,6 @@ function SignupSettingsForm({ saved, section }: { saved: SignupSettings; section
               同一 IP 每
               <Input
                 aria-label="分钟"
-                mono
                 inputMode="numeric"
                 className={styles.inputMinutes}
                 {...auto.text('ip_limit_window_minutes')}
@@ -270,7 +268,6 @@ function SignupSettingsForm({ saved, section }: { saved: SignupSettings; section
               分钟内最多注册
               <Input
                 aria-label="次数"
-                mono
                 inputMode="numeric"
                 className={styles.inputCount}
                 {...auto.text('ip_limit_count')}
@@ -296,8 +293,7 @@ function SignupSettingsForm({ saved, section }: { saved: SignupSettings; section
             {...auto.pick('trial_plan_id')}
           />
           <Input
-            label="试用时长（小时）"
-            mono
+            label="试用时长" suffix="小时"
             inputMode="numeric"
             {...auto.text('trial_hours')}
           />
@@ -311,7 +307,6 @@ function SignupSettingsForm({ saved, section }: { saved: SignupSettings; section
         <div className={styles.growthBody}>
           <Input
             label="每人最多同时持有的邀请码"
-            mono
             inputMode="numeric"
             className={styles.inputInviteMax}
             {...auto.text('invite_max_codes')}

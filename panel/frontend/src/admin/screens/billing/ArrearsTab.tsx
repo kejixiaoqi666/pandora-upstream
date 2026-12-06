@@ -74,7 +74,7 @@ export function ArrearsTab({ now }: { now: Date }) {
         </span>
       ),
     },
-    { key: 'amount', header: '金额', width: '110px', align: 'right', mono: true, hideOnMobile: true, render: (c) => formatMoney(c.amount) },
+    { key: 'amount', header: '金额', width: '110px', align: 'right', hideOnMobile: true, render: (c) => <span className="num">{formatMoney(c.amount)}</span> },
     {
       key: 'age',
       header: '账龄',

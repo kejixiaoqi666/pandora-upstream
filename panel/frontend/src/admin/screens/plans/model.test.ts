@@ -584,7 +584,7 @@ describe('editFieldKey / savedToast', () => {
     expect(savedToast({ publish: true, update_existing: false }, 0)).toBe('已保存并上架')
     expect(savedToast({ publish: false, update_existing: true }, 3)).toBe('已保存，3 份老用户订阅已换成新用量')
     expect(savedToast({ publish: false, update_existing: true }, 0)).toBe('已保存，没有需要更新的老用户')
-    expect(savedToast({ publish: false, update_existing: false }, 0)).toBe('已保存')
+    expect(savedToast({ publish: false, update_existing: false }, 0)).toBe('已保存，只影响之后的购买')
   })
 })
 

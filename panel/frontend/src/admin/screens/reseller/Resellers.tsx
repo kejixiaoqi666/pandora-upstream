@@ -6,7 +6,7 @@ import { useApi } from '../../../shell/runtime'
 import { Button, FilterTabs, Input, Menu, Modal, Pager, QueryView, SearchField, Table, Tag, TextArea, Toolbar, useToast } from '../../../ui'
 import { formatDateTime } from '../marketing/logic'
 import { PAGE, useFailure, useInvalidateReseller, useResellerSettings, useResellers, type Reseller, type ResellerSettings } from './api'
-import { DAILY_LIMIT_MAX, aboveUnified, aboveUnifiedText, bpToPercent, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, resellerRowEntries, ownDiscountBody, parseFilter, unifiedFromConflict } from './logic'
+import { aboveUnified, aboveUnifiedText, bpToPercent, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, resellerRowEntries, ownDiscountBody, parseFilter, unifiedFromConflict } from './logic'
 import css from './reseller.module.css'
 
 const matches = z.array(z.object({id:z.string(),owner:z.string(),plan:z.string(),label:z.string()}))
@@ -57,7 +57,6 @@ export function Resellers() {
         {(data) => (
           <Table<Reseller>
             label="分销商"
-            boxed
             fixedLayout
             rows={data.items}
             rowKey={(m) => m.user_id}
@@ -90,13 +89,13 @@ export function Resellers() {
                 hideOnMobile: true,
                 render: (m) => (
                   <span className={css.cell}>
-                    <span className={css.clip}>{m.brand_name || <span className={css.sub}>没设（用套餐名）</span>}</span>
+                    <span className={css.clip} title={m.brand_name ? undefined : '没设，客户看到的是套餐名'}>{m.brand_name || <span className={css.muted}>—</span>}</span>
                     {m.telegram_url ? (
                       <a className={`${css.sub} ${css.main}`} href={m.telegram_url} target="_blank" rel="noopener noreferrer" title={`${m.telegram_url}\n分销商填的群链接，客户的导入页上会出「一键加入」${m.status === 'suspended' ? '（暂停中不显示）' : ''}`}>
                         {m.telegram_url.replace(/^https:\/\//, '')}
                       </a>
                     ) : (
-                      <span className={css.sub}>没填 TG 群</span>
+                      <span className={css.sub}>—</span>
                     )}
                   </span>
                 ),
@@ -108,11 +107,13 @@ export function Resellers() {
                 hideOnMobile: true,
                 render: (m) => (
                   <span className={css.cell}>
-                    <span className={m.discount_bp === null ? css.sub : css.main}>{memberDiscountText(m.discount_bp, unified)}</span>
-                    {aboveUnified(m.discount_bp, unified) && (
-                      <Tag tone="warn" title="专属折扣比统一折扣更优惠，开通与续费照专属折扣算；只是提示，方便查看">
-                        比统一更优惠
-                      </Tag>
+                    {/* 比统一更优惠的不另起一行标签，折扣字标黄、悬停说明（每格两行，与左右列对齐） */}
+                    {aboveUnified(m.discount_bp, unified) ? (
+                      <span className={css.warnText} title="比统一折扣更优惠，开通与续费照专属折扣算">
+                        {memberDiscountText(m.discount_bp, unified)}
+                      </span>
+                    ) : (
+                      <span className={m.discount_bp === null ? css.muted : css.main}>{memberDiscountText(m.discount_bp, unified)}</span>
                     )}
                     <span className={css.sub}>{memberDailyLimitText(m.daily_limit, unifiedSettings?.daily_limit)}</span>
                   </span>
@@ -162,7 +163,7 @@ export function Resellers() {
                 ),
               },
             ]}
-            footer={data.total > PAGE ? <Pager inline total={data.total} limit={PAGE} offset={offset} onChange={setOffset} /> : <span>共 {data.total} 位</span>}
+            footer={data.total > PAGE ? <Pager inline total={data.total} limit={PAGE} offset={offset} onChange={setOffset} /> : undefined}
           />
         )}
       </QueryView>
@@ -269,7 +270,7 @@ function NoteDialog({ reseller, onClose }: { reseller: Reseller | null; onClose:
           onChange={(e) => setNote(e.target.value)}
           error={error}
           data-autofocus=""
-          hint="最多 200 字，如渠道、结算方式"
+          hint="如渠道、结算方式"
         />
       </form>
     </Modal>
@@ -294,7 +295,7 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
     mutationFn: (body: { discount_bp: number | null; daily_limit: number | null; confirm_above_unified?: true }) =>
       api.request(`v1/resellers/${reseller!.user_id}`, z.undefined(), { method: 'PATCH', body }),
     onSuccess: () => {
-      toast('已保存折扣与每天上限')
+      toast('已保存，只影响之后的开通与续费')
       void invalidate()
       onClose()
     },
@@ -384,7 +385,8 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
     >
       <form id="reseller-discount" className={css.stack} onSubmit={submit} noValidate>
         <Input
-          label="专属折扣（%）"
+          label="专属折扣"
+          suffix="%"
           inputMode="decimal"
           value={text}
           onChange={(e) => {
@@ -398,7 +400,8 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
           hint={hint}
         />
         <Input
-          label="每天最多新开（份）"
+          label="每天最多新开"
+          suffix="份"
           inputMode="numeric"
           value={limitText}
           onChange={(e) => {
@@ -407,14 +410,12 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
           }}
           placeholder={`留空跟${unifiedLimit}`}
           error={limitError}
-          hint={`1 到 ${DAILY_LIMIT_MAX} 份；留空跟统一上限`}
         />
         {confirming !== null && ownBp !== null && (
           <p className={css.confirm} role="alert">
             {aboveUnifiedText(ownBp, confirming)}。开通与续费照专属折扣算，点下面的按钮确认保存。
           </p>
         )}
-        <p className={css.sub}>只影响这位分销商之后的开通与续费；已经卖出去的订阅不动，销毁退款仍按当时实付算。</p>
       </form>
     </Modal>
   )

@@ -1,7 +1,7 @@
 // 用户详情「操作记录」页签：这个人做过什么，以及别人（管理员、系统）对这个账号做过什么，按时间倒序。
 // 数据是审计日志里与该账号有关的事件；订阅拉取与节点访问另有页签，不在这里。点一行展开详情。
 import { useState } from 'react'
-import { formatCount, formatDateTime } from '../../../core/format'
+import { formatDateTime } from '../../../core/format'
 import { Empty, Pager, QueryView, Segmented, Table, Tag, type TableColumn } from '../../../ui'
 import { IpLink, SectionTitle } from '../../kit'
 import { AuditDetailView } from '../security/AuditTab'
@@ -78,9 +78,7 @@ export function TimelineTab({ d }: { d: UserDetail }) {
             footer={
               page.total > TIMELINE_PAGE ? (
                 <Pager inline total={page.total} limit={TIMELINE_PAGE} offset={offset} onChange={setOffset} />
-              ) : (
-                <span>共 {formatCount(page.total)} 条</span>
-              )
+              ) : undefined
             }
           />
         )}

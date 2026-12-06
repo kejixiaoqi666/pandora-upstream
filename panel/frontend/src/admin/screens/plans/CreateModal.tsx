@@ -148,10 +148,9 @@ function CreateBody({ initialKind, initial, onClose, onCreated }: { initialKind:
           )}
           <div className={css.grid2}>
             <Input
-              label={`${trafficFieldLabel(form.kind, form.trafficReset)}（GB）`}
+              label={`${trafficFieldLabel(form.kind, form.trafficReset)}`} suffix="GB"
               placeholder="留空为不限"
               inputMode="numeric"
-              mono
               value={form.gb}
               error={errors.traffic_bytes}
               onChange={(e) => set({ gb: e.target.value })}
@@ -160,7 +159,6 @@ function CreateBody({ initialKind, initial, onClose, onCreated }: { initialKind:
               label="设备上限"
               placeholder="留空为不限"
               inputMode="numeric"
-              mono
               value={form.devices}
               error={errors.max_devices}
               onChange={(e) => set({ devices: e.target.value })}
@@ -169,7 +167,6 @@ function CreateBody({ initialKind, initial, onClose, onCreated }: { initialKind:
               label="同时连接数上限"
               placeholder="留空为不限"
               inputMode="numeric"
-              mono
               value={form.conns}
               error={errors.max_conns}
               onChange={(e) => set({ conns: e.target.value })}
@@ -186,9 +183,8 @@ function CreateBody({ initialKind, initial, onClose, onCreated }: { initialKind:
           {form.resetOn && (
             <div className={css.grid2}>
               <Input
-                label="每次价格（元）"
+                label="每次价格" suffix="元"
                 inputMode="decimal"
-                mono
                 value={form.resetPrice}
                 error={errors['reset.price']}
                 onChange={(e) => set({ resetPrice: e.target.value })}
@@ -197,7 +193,6 @@ function CreateBody({ initialKind, initial, onClose, onCreated }: { initialKind:
                 label={resetLimitLabel(form.kind, form.trafficReset)}
                 placeholder="留空为不限"
                 inputMode="numeric"
-                mono
                 value={form.resetLimit}
                 error={errors['reset.limit']}
                 onChange={(e) => set({ resetLimit: e.target.value })}
@@ -280,10 +275,9 @@ function TierSection({ form, errors, setTier }: { form: CreateForm; errors: Fiel
         {TIERS.map((tier) => (
           <Input
             key={tier.key}
-            label={`${tier.label}（元）`}
+            label={`${tier.label}`} suffix="元"
             placeholder="不售卖"
             inputMode="decimal"
-            mono
             value={form.tiers[tier.key]}
             hint={tierHint(form.tiers[tier.key], tier.key, form.tiers['month:1']!) || undefined}
             error={errors[`tier.${tier.key}`]}
@@ -301,18 +295,16 @@ function OnceSection({ form, errors, set }: { form: CreateForm; errors: Fields; 
       <h3 className={css.sectionTitle}>价格与有效期</h3>
       <div className={css.grid2}>
         <Input
-          label="价格（元）"
+          label="价格" suffix="元"
           inputMode="decimal"
-          mono
           value={form.amount}
           error={errors.unit_amount}
           onChange={(e) => set({ amount: e.target.value })}
         />
         <Input
-          label="有效期（天）"
+          label="有效期" suffix="天"
           placeholder="留空为永久"
           inputMode="numeric"
-          mono
           value={form.days}
           error={errors.validity_days}
           onChange={(e) => set({ days: e.target.value })}

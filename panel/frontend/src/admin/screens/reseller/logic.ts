@@ -3,7 +3,7 @@ import type { Application, Reseller, ResellerSettings } from './api'
 
 // 校验口径与 settings/service/reseller.go 同字：折扣 0–9000 万分比（最多打一折），每日上限 1–2000 份。
 export const DISCOUNT_BP_MAX = 9000
-export const DAILY_LIMIT_MAX = 2000
+const DAILY_LIMIT_MAX = 2000
 const REJECT_MAX = 200
 const NOTE_MAX = 200
 

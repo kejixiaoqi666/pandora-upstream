@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanDetail, PlanRow, PriceRow } from './api'
-import { canMove, copyForm, flippedSalesBody, movedOrder, priceSummary, rowFlags, rowMenu, switchView } from './listActions'
+import { canMove, copyForm, flippedSalesBody, movedOrder, primaryFlag, priceSummary, rowFlags, rowMenu, switchView } from './listActions'
 
 const GiB = 1024 ** 3
 
@@ -94,6 +94,15 @@ describe('rowFlags', () => {
     expect(flags[0]!.hint).toContain('权限组')
     expect(flags[1]!.hint).toContain('销售')
     expect(labels({ visibility: 'group' })).toEqual([])
+  })
+})
+
+describe('primaryFlag', () => {
+  it('只留第一个标签，其余写进悬停提示', () => {
+    const f = primaryFlag(rowFlags(row({ status: 'draft', node_count: 0 })))
+    expect(f?.label).toBe('草稿')
+    expect(f?.hint).toContain('没有节点：')
+    expect(primaryFlag([])).toBeNull()
   })
 })
 

@@ -620,16 +620,29 @@ function ago(at: string, now: Date): string {
 }
 
 /** 渠道名后的标签：收单状态 + 缺的配置；offline 没有标签 */
-export function providerTags(p: Provider): Array<{ label: string; tone: Tone }> {
-  if (isOffline(p)) return []
-  const tags: Array<{ label: string; tone: Tone }> = []
-  const mode = providerMode(p)
-  // 常态（收新单中）不标，只标例外：开关本身已经看得出开着
-  if (mode === 'paused') tags.push({ label: '已停止新单', tone: 'warn' })
-  else if (mode === 'off') tags.push({ label: '已完全停用', tone: 'danger' })
-  if (!p.has_credentials) tags.push({ label: '未配置凭据', tone: 'warn' })
-  if ((p.adapter === 'btcpay' || p.adapter === 'coinbase') && !p.has_webhook_secret) tags.push({ label: '未配置 Webhook 密钥', tone: 'warn' })
-  return tags
+/**
+ * 渠道行的状态标签，最多一个（12-06 列表行每件事只说一次）：常态不标；「停止收新单」开关已经看得出，不再标。
+ * 按要紧程度取第一个：完全停用 > 未配置凭据 > 未配置 Webhook 密钥。
+ */
+export function providerTag(p: Provider): { label: string; tone: Tone } | null {
+  if (isOffline(p)) return null
+  if (providerMode(p) === 'off') return { label: '已完全停用', tone: 'danger' }
+  if (!p.has_credentials) return { label: '未配置凭据', tone: 'warn' }
+  if ((p.adapter === 'btcpay' || p.adapter === 'coinbase') && !p.has_webhook_secret) return { label: '缺 Webhook 密钥', tone: 'warn' }
+  return null
+}
+
+/**
+ * 各渠道都一样的最低付款不逐行写（12-06）：出现最多、且至少两个渠道相同的那个值算「常见值」，只写和它不同的。
+ * 线下收款不参与；没有出现两次以上的值时返回 null（每行照写）。
+ */
+export function commonMinAmount(rows: readonly Pick<Provider, 'code' | 'min_amount'>[]): number | null {
+  const counts = new Map<number, number>()
+  for (const r of rows) if (!isOffline(r)) counts.set(r.min_amount, (counts.get(r.min_amount) ?? 0) + 1)
+  let best: number | null = null
+  let bestN = 1
+  for (const [v, n] of counts) if (n > bestN) [best, bestN] = [v, n]
+  return best
 }
 
 /** 密钥输入框下的说明：「已设置 · 末 4 位 1234 · 11-30 08:00 由 a@example.com 修改」；没设返回 undefined */
@@ -648,12 +661,17 @@ export function providerTestText(r: ProviderTest): { text: string; tone: Tone } 
   return { text: `没连通：${r.reason || '原因未知'}（${r.latency_ms} ms）${said}`, tone: 'danger' }
 }
 
-export function providerNote(p: Provider, now: Date): { text: string; tone: Tone } {
-  if (isOffline(p)) return { text: '线下收款与「标记已支付」记在这里，结账页不显示', tone: 'neutral' }
+/** 渠道行第二行：类型、支付方式、（与常见值不同的）最低付款、手续费、最近回调；线下收款只写类型 */
+export function providerNote(p: Provider, now: Date, commonMin: number | null = null): { text: string; tone: Tone } {
+  if (isOffline(p)) return { text: providerKind(p), tone: 'neutral' }
   const mode = providerMode(p)
-  const parts: string[] = []
+  const parts: string[] = [providerKind(p)]
   if (mode === 'off') parts.push('回调也不处理')
-  if (p.min_amount > 0) parts.push(`最低付款 ${formatMoney(p.min_amount)}`)
+  if (p.adapter === 'epay') {
+    const methods = effectiveMethods(p)
+    if (methods.length > 0) parts.push(methods.map(methodLabel).join(' / '))
+  }
+  if (p.min_amount > 0 && p.min_amount !== commonMin) parts.push(`最低付款 ${formatMoney(p.min_amount)}`)
   const fee = feeLabel(p)
   if (fee) parts.push(fee)
   parts.push(p.last_callback_at ? `最近回调 ${ago(p.last_callback_at, now)}` : '尚无回调')
@@ -988,8 +1006,7 @@ export function providerBody(f: ProviderForm, mode: 'create' | 'edit') {
 
 /** 最低付款额输入框下的说明：留空的含义随新建 / 编辑不同 */
 export function minAmountHint(mode: 'create' | 'edit'): string {
-  const blank = mode === 'edit' ? '留空表示不改' : `留空按默认 ¥${minAmountText(MIN_AMOUNT_DEFAULT)}`
-  return `应付低于它时不能在线付：用户只能用余额付，后台待支付单要改用赠送或线下已收款。${blank}`
+  return mode === 'edit' ? '留空表示不改' : `留空按默认 ¥${minAmountText(MIN_AMOUNT_DEFAULT)}`
 }
 
 // ===========================================================================

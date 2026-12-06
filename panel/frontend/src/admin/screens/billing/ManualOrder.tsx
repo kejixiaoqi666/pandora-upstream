@@ -134,7 +134,6 @@ function ManualForm({ userId, entrySubscriptionId, onClose }: { userId: string |
       onClose={() => onClose()}
       dismissible={!busy}
       title="人工开单"
-      subtitle="替用户下单：待支付、线下已收款或赠送"
       actions={
         <>
           <Button size="dialog" onClick={() => onClose()} disabled={busy}>

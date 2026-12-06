@@ -1,19 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { banSkippedText, hasAnyFilter } from './BulkBanForm'
-import { filterParam, parseAdv } from './userFilter'
+import { filterParam } from './userFilter'
 import { jobFilename, jobFinished, jobPercent, jobResultView } from './jobs'
 import { bulkPreviewSchema, devicesSchema, generationJobSchema, resetDoneSchema, trafficGrantedSchema, userGroupsSchema, type OnlineDevice } from './api'
 import {
   assignableGroups,
   bulkFilter,
   bulkFormFromQuery,
-  bulkLinkQuery,
   devicePolicyBody,
   exclusivePoolsLabel,
   exactEmail,
   expiryOf,
   expiryPreset,
-  listFilter,
   generateProblems,
   GROUP_DISABLE_NOTICE,
   groupBlocker,
@@ -110,26 +108,9 @@ describe('批量筛选', () => {
     expect(bulkFilter({ ...empty, status: 'disabled' })).toEqual({ status: ['suspended', 'banned'] })
   })
 
-  it('从列表带过来：同一个筛选在两边圈出的条件逐字相同（已注销除外）', () => {
-    const adv = { hr: '1', bn: '10.5', ef: '2026-11-07', et: '2026-11-13', nt: '' }
-    for (const filter of ['all', 'active', 'disabled', 'expired'] as const) {
-      for (const group of ['', 'none', 'g1']) {
-        for (const q of ['', ' a@b ']) {
-          const link = bulkLinkQuery({ filter, group, q, adv })
-          expect(link).not.toBeNull()
-          const params = new URLSearchParams()
-          for (const [k, v] of Object.entries(link ?? {})) if (v !== undefined) params.set(k, v)
-          expect(bulkFilter(bulkFormFromQuery(params)), JSON.stringify({ filter, group, q })).toEqual(listFilter(filter, group, q, parseAdv(params)))
-        }
-      }
-    }
-  })
-
-  it('已注销没有批量运营；地址里不认识的状态、不合法的高级筛选值当没写', () => {
-    expect(bulkLinkQuery({ filter: 'deleted', group: '', q: '', adv: {} })).toBeNull()
+  it('地址里不认识的状态、不合法的高级筛选值当没写', () => {
     expect(bulkFormFromQuery(new URLSearchParams('f=deleted&hr=9&bn=abc'))).toEqual({ q: '', status: '', group: '', adv: {} })
     expect(bulkFormFromQuery(new URLSearchParams('f=all'))).toEqual({ q: '', status: '', group: '', adv: {} })
-    expect(bulkLinkQuery({ filter: 'all', group: '', q: '  ', adv: {} })).toMatchObject({ f: undefined, g: undefined, q: undefined })
   })
 
   it('导出的 filter 参数没有条件时不带', () => {

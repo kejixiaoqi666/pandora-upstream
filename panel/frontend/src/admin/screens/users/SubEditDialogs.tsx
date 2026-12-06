@@ -74,7 +74,6 @@ export function QuotaLimitDialog({
           <Input
             label="新上限（GiB，留空为不限）"
             inputMode="decimal"
-            mono
             value={limitGiB}
             onChange={(e) => {
               setDraftGiB(e.target.value)

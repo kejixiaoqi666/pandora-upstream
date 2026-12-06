@@ -78,7 +78,7 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
         toast(r.credentials_changed ? `${form.display_name.trim()} 已保存，凭据已更新` : `${form.display_name.trim()} 已保存`)
       } else {
         const r = await api.post('v1/payment-providers', providerWrittenSchema, { body, idempotencyKey: intent.keyFor(body) })
-        toast(`渠道 ${r.code} 已创建，核对无误后在卡片上打开「收新单」`)
+        toast(`渠道 ${r.code} 已创建，默认不收新单，核对无误后在列表里打开`)
       }
       intent.reset()
       onClose()
@@ -103,7 +103,6 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
       onClose={onClose}
       dismissible={!busy}
       title={editing ? `编辑 ${editing.display_name}` : `新建${adapterLabel(form.adapter)}渠道`}
-      subtitle={editing ? '商户号与密钥按现值显示，改完保存即生效' : '保存后默认不收新单，确认无误再打开'}
       actions={
         <>
           {editing && (
@@ -134,7 +133,7 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
             label="渠道编码"
             mono
             placeholder="如 epay2"
-            hint={editing ? '建后不可改' : '回调地址里用它，建后不可改'}
+            hint="建后不可改"
             value={form.code}
             onChange={(e) => set('code', e.target.value)}
             error={errors.code}
@@ -156,7 +155,7 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
           label="通知域名"
           mono
           placeholder="https://pay-cb.example.com"
-          hint="可不填，沿用「回调地址」卡里的全局前缀。渠道把付款结果通知到这个域名；要在渠道后台加白的域名就填这里，只写 https://域名，不带路径"
+          hint="留空沿用全局回调前缀"
           value={form.notify_domain}
           onChange={(e) => set('notify_domain', e.target.value)}
           error={errors.notify_domain}
@@ -172,7 +171,7 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
               mono
               autoComplete="off"
               placeholder="alipay, wxpay"
-              hint="发给支付网关的 type，多个用逗号分隔，结账页按这个顺序列出。如 alipay、wxpay、qqpay；接 GMPay 填 usdt.binance, usdt.polygon"
+              hint="逗号分隔，如 alipay, wxpay"
               value={form.methods_text}
               onChange={(e) => {
                 setForm((f) => setMethodsText(f, e.target.value))
@@ -232,10 +231,9 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
         {form.adapter === 'coinpayments' && <CoinPaymentsNote />}
         <FeeFields form={form} errors={errors} set={set} />
         <Input
-          label="最低付款额（元）"
+          label="最低付款额"
+          suffix="元"
           inputMode="decimal"
-          mono
-          placeholder={editing ? '留空表示不改' : '留空按 1.00'}
           hint={minAmountHint(mode)}
           value={form.min_amount}
           onChange={(e) => set('min_amount', e.target.value)}

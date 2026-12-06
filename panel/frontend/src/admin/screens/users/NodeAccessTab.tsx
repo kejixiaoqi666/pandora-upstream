@@ -127,9 +127,7 @@ export function NodeAccessTab({ d, now }: { d: UserDetail; now: Date }) {
                 footer={
                   page.total > NODE_ACCESS_PAGE ? (
                     <Pager inline total={page.total} limit={NODE_ACCESS_PAGE} offset={offset} onChange={setOffset} />
-                  ) : (
-                    <span>共 {page.total} 条</span>
-                  )
+                  ) : undefined
                 }
               />
             </>

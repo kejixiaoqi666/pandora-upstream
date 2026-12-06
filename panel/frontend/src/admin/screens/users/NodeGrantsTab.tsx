@@ -139,7 +139,6 @@ export function NodeGrantsTab({ d, now }: { d: UserDetail; now: Date }) {
                   ) : null,
               },
             ]}
-            footer={<span>共 {page.grants.length} 条</span>}
           />
         )}
       </QueryView>

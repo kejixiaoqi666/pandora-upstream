@@ -31,7 +31,7 @@ function CallbackBaseForm({ saved }: { saved: { notify_base_url: string; effecti
   const save = useMutation({
     mutationFn: () => api.put('v1/payment-settings', paymentSettingsSchema, { body: { notify_base_url: value.trim() } }),
     onSuccess: () => {
-      toast('回调地址已保存')
+      toast('已保存。BTCPay 商店里的 Webhook 地址要同步改，旧地址先别下线')
       void invalidate()
     },
     onError: (e) => fail(e, setErrors),
@@ -40,12 +40,9 @@ function CallbackBaseForm({ saved }: { saved: { notify_base_url: string; effecti
   return (
     <Card
       title="回调地址"
-      subtitle="支付渠道把结果通知到这里"
       footer={
         <>
-          <span className={css.small}>
-            改了以后新发起的支付用新地址；之前发起、还没回调的支付仍回调到原来的地址，原地址在这段时间要继续能访问（没到账的由主动查单补记）。BTCPay 的 Webhook 地址要到 BTCPay 商店里同步改。
-          </span>
+          <span className={css.spacer} />
           <Button size="sm" disabled={!dirty} busy={save.isPending} onClick={() => save.mutate()}>
             保存
           </Button>
@@ -62,7 +59,7 @@ function CallbackBaseForm({ saved }: { saved: { notify_base_url: string; effecti
           label="回调地址前缀"
           mono
           placeholder={saved.public_base_url}
-          hint={`留空用站点地址 ${saved.public_base_url}。只收 https，不带查询串；单独的域名要自己解析到面板并配好证书。`}
+          hint="留空用站点地址"
           value={value}
           onChange={(e) => {
             setValue(e.target.value)

@@ -6,7 +6,7 @@ import { EmptyArt, PageActions } from '../../kit'
 import { useFailure } from '../../actions'
 import { toggledSchema, useInvalidateBilling, useProviders, useTestProvider, type Provider } from './api'
 import css from './Billing.module.css'
-import { effectiveMethods, isEditableProvider, isOffline, methodLabel, providerKind, providerMode, providerNote, providerRowEntries, providerTags, providerTestText, rateLabel, todayLabel, moveCode, toggleBody, type ProviderMode, type ProviderRowKey } from './model'
+import { commonMinAmount, isEditableProvider, isOffline, providerMode, providerNote, providerRowEntries, providerTag, providerTestText, rateLabel, todayLabel, moveCode, toggleBody, type ProviderMode, type ProviderRowKey } from './model'
 import { CallbackBaseCard } from './CallbackBaseCard'
 import { ProviderDialog } from './ProviderDialog'
 
@@ -76,25 +76,23 @@ function ProviderTable({
     else if (key === 'copyUrl') onCopyUrl(p)
     else onToggle('off', p)
   }
+  const commonMin = commonMinAmount(rows)
   const columns: TableColumn<Provider>[] = [
     {
       key: 'name',
       header: '渠道',
+      // 12-06：每行两行——名称（+ 最多一个标签）/ 类型 · 支付方式 · 不同于其他渠道的最低付款 · 最近回调
       render: (p) => {
-        const note = providerNote(p, now)
-        const methods = p.adapter === 'epay' ? effectiveMethods(p) : []
+        const note = providerNote(p, now, commonMin)
+        const tag = providerTag(p)
         return (
           <span className={css.stack}>
             <span className={css.providerName}>
-              <b>{p.display_name}</b>
-              <span className={css.muted}>{providerKind(p)}</span>
-              {providerTags(p).map((t) => (
-                <Tag key={t.label} tone={t.tone}>{t.label}</Tag>
-              ))}
+              <b title={isOffline(p) ? '线下收款与「标记已支付」记在这里，结账页不显示' : undefined}>{p.display_name}</b>
+              {tag && <Tag tone={tag.tone}>{tag.label}</Tag>}
             </span>
             <div className={css.providerLines}>
               <span className={note.tone === 'danger' ? css.tone_danger : undefined}>{note.text}</span>
-              {methods.length > 0 && <span>支付方式：{methods.map(methodLabel).join(' / ')}</span>}
               <span className="m-only">
                 今日成交 {todayLabel(p.today)} · 成功率 {rateLabel(p.success_rate_24h)}
               </span>
@@ -103,7 +101,7 @@ function ProviderTable({
         )
       },
     },
-    { key: 'today', header: '今日成交', width: '110px', align: 'right', mono: true, hideOnMobile: true, render: (p) => todayLabel(p.today) },
+    { key: 'today', header: '今日成交', width: '110px', align: 'right', hideOnMobile: true, render: (p) => <span className="num">{todayLabel(p.today)}</span> },
     {
       key: 'rate',
       header: (
@@ -111,9 +109,8 @@ function ProviderTable({
       ),
       width: '90px',
       align: 'right',
-      mono: true,
       hideOnMobile: true,
-      render: (p) => rateLabel(p.success_rate_24h),
+      render: (p) => <span className="num">{rateLabel(p.success_rate_24h)}</span>,
     },
     {
       key: 'act',
@@ -145,7 +142,7 @@ function ProviderTable({
     },
   ]
   // 整行点击打开编辑；系统内置的 offline 渠道只读，不响应
-  return <Table label="支付渠道列表" columns={columns} rows={rows} rowKey={(p) => p.id} boxed onRowClick={(p) => isEditableProvider(p) && onEdit(p)} />
+  return <Table label="支付渠道列表" columns={columns} rows={rows} rowKey={(p) => p.id} onRowClick={(p) => isEditableProvider(p) && onEdit(p)} />
 }
 
 /** ⋯ 里「复制回调地址」：回调地址原来每行常驻一行长网址，只有去渠道后台填的那一刻才要用 */

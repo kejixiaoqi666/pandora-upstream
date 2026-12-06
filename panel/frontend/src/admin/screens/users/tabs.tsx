@@ -278,8 +278,7 @@ export function OrdersTab({
               header: '金额',
               width: '96px',
               align: 'right',
-              mono: true,
-              render: (o) => formatMoney(o.paid_amount || o.payable_amount),
+              render: (o) => <span className="num">{formatMoney(o.paid_amount || o.payable_amount)}</span>,
             },
             {
               key: 'status',

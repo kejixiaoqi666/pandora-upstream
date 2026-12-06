@@ -56,7 +56,7 @@
 }
 
 .steps {
-  padding: var(--space-4) var(--space-16) var(--space-16);
+  padding: var(--space-4) var(--row-pad-inline) var(--space-16);
 }
 
 .stp {
@@ -84,7 +84,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-body-sm);
   background: var(--surface-3);
   color: var(--text-2);
@@ -111,7 +111,6 @@
 
 .num {
   font-variant-numeric: tabular-nums;
-  font-family: var(--font-mono);
 }
 
 .fieldGrid {
@@ -146,12 +145,6 @@
   margin-top: var(--space-8);
 }
 
-.hitPreviewFoot {
-  margin: var(--space-8) 0 0;
-  font-size: var(--fs-body-sm);
-  color: var(--text-2);
-}
-
 .dim {
   color: var(--text-2);
 }
@@ -161,7 +154,6 @@
   margin-top: var(--space-2);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  font-family: var(--font-mono);
 }
 
 .opGrid {
@@ -263,12 +255,6 @@
   color: var(--text);
 }
 
-.mailVarHint {
-  margin: 0;
-  font-size: var(--fs-body-sm);
-  color: var(--text-2);
-}
-
 .toneWarn {
   color: var(--warn);
 }
@@ -279,11 +265,6 @@
   align-items: center;
   gap: var(--space-8);
   margin-top: var(--space-4);
-}
-
-.submitHint {
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
 }
 
 .prog {
@@ -331,7 +312,7 @@
   display: flex;
   align-items: baseline;
   gap: var(--space-8);
-  padding: var(--space-12) var(--space-16);
+  padding: var(--space-12) var(--row-pad-inline);
   border-top: 1px solid var(--border);
 }
 

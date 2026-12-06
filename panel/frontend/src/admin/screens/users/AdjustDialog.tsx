@@ -179,7 +179,6 @@ export function AdjustDialog({
               label="流量（GiB）"
               fieldClassName={mark('traffic')}
               inputMode="decimal"
-              mono
               value={form.trafficGiB}
               disabled={!hasQuota || form.trafficMode !== 'limit'}
               onChange={(e) => set('trafficGiB', e.target.value, 'traffic')}
@@ -188,7 +187,6 @@ export function AdjustDialog({
             <Input
               label={oneTime ? '已用流量（GiB）' : '本期已用（GiB）'}
               inputMode="decimal"
-              mono
               value={form.usedGiB}
               disabled={!hasQuota}
               onChange={(e) => set('usedGiB', e.target.value, 'used_bytes')}
@@ -214,10 +212,9 @@ export function AdjustDialog({
               onChange={(e) => set('speedMode', e.target.value as AdjustMode, 'throttle_kbps')}
             />
             <Input
-              label="限速（Mbps）"
+              label="限速" suffix="Mbps"
               fieldClassName={mark('throttle_kbps')}
               inputMode="decimal"
-              mono
               value={form.speedMbps}
               disabled={form.speedMode !== 'limit'}
               onChange={(e) => set('speedMbps', e.target.value, 'throttle_kbps')}
@@ -235,7 +232,6 @@ export function AdjustDialog({
               label="同时在线设备（台）"
               fieldClassName={mark('device_limit')}
               inputMode="numeric"
-              mono
               value={form.devices}
               disabled={form.devicesMode !== 'limit'}
               onChange={(e) => set('devices', e.target.value, 'device_limit')}

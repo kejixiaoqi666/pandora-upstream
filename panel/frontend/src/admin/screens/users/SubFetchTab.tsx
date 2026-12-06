@@ -126,9 +126,7 @@ export function SubFetchTab({ d, now }: { d: UserDetail; now: Date }) {
             footer={
               page.total > SUB_FETCH_PAGE ? (
                 <Pager inline total={page.total} limit={SUB_FETCH_PAGE} offset={offset} onChange={setOffset} />
-              ) : (
-                <span>共 {page.total} 次</span>
-              )
+              ) : undefined
             }
           />
         )}

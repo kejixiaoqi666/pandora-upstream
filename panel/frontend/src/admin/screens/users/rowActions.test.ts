@@ -84,15 +84,15 @@ describe('splitActions', () => {
       expect([...primary, ...more].map((x) => x.key).sort()).toEqual(all.map((x) => x.key).sort())
     }
     const { primary, more } = splitActions(rowActions(row('active')))
-    expect(primary.map((x) => x.key)).toEqual(['detail', 'balance', 'reveal', 'rotate', 'resetTraffic', 'password', 'ban'])
-    expect(primary.filter((x) => x.separator).map((x) => x.key)).toEqual(['balance', 'ban'])
-    expect(more.map((x) => x.key)).toEqual(['email', 'note', 'referrer', 'mail', 'order', 'orders', 'traffic', 'disable', 'insider', 'delete', 'purge'])
+    expect(primary.map((x) => x.key)).toEqual(['detail', 'balance', 'reveal', 'rotate', 'resetTraffic', 'password', 'disable'])
+    expect(primary.filter((x) => x.separator).map((x) => x.key)).toEqual(['balance', 'disable'])
+    expect(primary.find((x) => x.key === 'disable')?.danger).toBe(true)
+    expect(more.map((x) => x.key)).toEqual(['email', 'note', 'referrer', 'mail', 'order', 'orders', 'traffic', 'ban', 'insider', 'delete', 'purge'])
   })
 
-  it('停用或封禁的账号：一级没有处置项（行内有「启用」），「启用」在「更多」里', () => {
-    const { primary, more } = splitActions(rowActions(row('suspended')))
-    expect(primary.map((x) => x.key)).not.toContain('enable')
-    expect(more.map((x) => x.key)).toContain('enable')
+  it('停用或封禁的账号：「启用」在一级（行上不再常驻启停按钮）', () => {
+    const { primary } = splitActions(rowActions(row('suspended')))
+    expect(primary.map((x) => x.key)).toContain('enable')
   })
 })
 

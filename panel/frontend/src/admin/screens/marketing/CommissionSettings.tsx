@@ -97,16 +97,14 @@ export function CommissionSettings({ overview }: { overview: CommissionOverview 
           <div className={local.cbody}>
             <div className={local.fg}>
               <Input
-                label="返佣比例（%）"
-                mono
+                label="返佣比例" suffix="%"
                 inputMode="numeric"
                 value={form.rate}
                 onChange={(e) => setForm({ ...form, rate: e.target.value })}
                 error={errors.rate_percent}
               />
               <Input
-                label="结算冻结期（天）"
-                mono
+                label="结算冻结期" suffix="天"
                 inputMode="numeric"
                 value={form.freezeDays}
                 onChange={(e) => setForm({ ...form, freezeDays: e.target.value })}
@@ -138,8 +136,7 @@ export function CommissionSettings({ overview }: { overview: CommissionOverview 
           <div className={form.distributionOn ? local.cbody : local.cbodyOff}>
             <div className={local.fg}>
               <Input
-                label="第一级（%）"
-                mono
+                label="第一级" suffix="%"
                 inputMode="numeric"
                 value={form.l1}
                 onChange={(e) => setForm({ ...form, l1: e.target.value })}
@@ -147,8 +144,7 @@ export function CommissionSettings({ overview }: { overview: CommissionOverview 
                 disabled={!form.distributionOn}
               />
               <Input
-                label="第二级（%）"
-                mono
+                label="第二级" suffix="%"
                 inputMode="numeric"
                 value={form.l2}
                 onChange={(e) => setForm({ ...form, l2: e.target.value })}
@@ -156,8 +152,7 @@ export function CommissionSettings({ overview }: { overview: CommissionOverview 
                 disabled={!form.distributionOn}
               />
               <Input
-                label="第三级（%）"
-                mono
+                label="第三级" suffix="%"
                 inputMode="numeric"
                 value={form.l3}
                 onChange={(e) => setForm({ ...form, l3: e.target.value })}
@@ -182,7 +177,6 @@ export function CommissionSettings({ overview }: { overview: CommissionOverview 
             <div className={local.fgSingle}>
               <Input
                 label="最低提现（¥）"
-                mono
                 inputMode="decimal"
                 value={form.minWithdraw}
                 onChange={(e) => setForm({ ...form, minWithdraw: e.target.value })}

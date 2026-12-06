@@ -130,7 +130,7 @@
   white-space: nowrap;
 }
 
-/* 待支付行末的直接动作（2026-11-10 后台 UI 第 3 批）：文字按钮，点了弹各自的确认框，不进详情 */
+/* 待支付行末的「⋯」 */
 .rowActs {
   display: inline-flex;
   align-items: center;
@@ -139,26 +139,12 @@
   white-space: nowrap;
 }
 
-.rowLink {
-  height: 28px;
+/* 行末「⋯」菜单按钮（与支付渠道、分销商同样式） */
+.menuTrigger {
   padding: 0 var(--space-8);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
   color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-body-sm);
+  font-size: var(--fs-h3);
   line-height: 1;
-  cursor: pointer;
-}
-
-.rowLink:hover {
-  background: var(--surface-3);
-  color: var(--text);
-}
-
-.rowLinkDanger:hover {
-  color: var(--danger);
 }
 
 /* 订单详情「订单号」一行：号码与复制按钮并排 */

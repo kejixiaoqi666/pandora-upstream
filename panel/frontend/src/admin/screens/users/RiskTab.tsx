@@ -204,7 +204,7 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
                         <span className={css.muted}>未封禁</span>
                       ),
                   },
-                  { key: 'events', header: '事件', align: 'right', mono: true, hideOnMobile: true, render: (r) => formatCount(r.events) },
+                  { key: 'events', header: '事件', align: 'right', hideOnMobile: true, render: (r) => <span className="num">{formatCount(r.events)}</span> },
                   {
                     key: 'last',
                     header: '最近',

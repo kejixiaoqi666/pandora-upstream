@@ -287,6 +287,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  /* 有标签和没标签的行一样高 */
+  min-height: var(--space-24);
   gap: var(--space-8);
 }
 

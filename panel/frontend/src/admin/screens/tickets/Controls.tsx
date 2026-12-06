@@ -145,7 +145,7 @@ function CloseDialog({
           setError(null)
         }}
         error={error ?? (tooLong ? `最多 ${REASON_MAX} 字` : undefined)}
-        hint="会写进对话里的系统记录，用户可见。"
+        hint="用户可见"
       />
     </Modal>
   )

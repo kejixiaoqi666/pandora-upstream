@@ -9,6 +9,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
+  /* 套餐没有页签栏：筛选条与页标题之间留出与有页签的页面相同的距离 */
+  padding-top: var(--space-16);
 }
 
 /* 单元格两行布局：主行 + 灰色小字 */
@@ -53,9 +55,9 @@
   }
 }
 
-/* 等宽数字（价格、有效订阅数） */
+/* 数字（价格、有效订阅数）：正文字体、等宽数字 */
 .monoText {
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -222,7 +224,7 @@
 .poolMeta {
   flex: none;
   color: var(--text-2);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-body-sm);
 }
 

@@ -258,8 +258,7 @@ function Batches({ selected }: { selected: string | null }) {
       key: 'count',
       header: '数量',
       align: 'right',
-      mono: true,
-      render: (b) => b.count.toLocaleString('zh-CN'),
+      render: (b) => <span className="num">{b.count.toLocaleString('zh-CN')}</span>,
     },
     {
       key: 'export',
@@ -298,7 +297,7 @@ function Batches({ selected }: { selected: string | null }) {
   ]
 
   const batchFooter =
-    total > BATCH_PAGE ? <Pager inline total={total} limit={BATCH_PAGE} offset={offset} onChange={setOffset} /> : <span>共 {total} 批</span>
+    total > BATCH_PAGE ? <Pager inline total={total} limit={BATCH_PAGE} offset={offset} onChange={setOffset} /> : undefined
 
   return (
     <div className={css.stack}>
@@ -390,7 +389,7 @@ function BatchCodes({ batch }: { batch: Batch }) {
   const scope = `批次 ${batchLabel(batch)}${status ? ` · ${CODE_STATUS[status]!.label}` : ''}${codes.data?.total !== undefined ? ` · 共 ${codes.data.total.toLocaleString('zh-CN')} 张` : ''}`
 
   const codeFooter =
-    total > CODE_PAGE ? <Pager inline total={total} limit={CODE_PAGE} offset={offset} onChange={(o) => { setOffset(o); setPicked(new Set()) }} /> : <span>共 {total} 张</span>
+    total > CODE_PAGE ? <Pager inline total={total} limit={CODE_PAGE} offset={offset} onChange={(o) => { setOffset(o); setPicked(new Set()) }} /> : undefined
 
   const codeColumns: readonly TableColumn<GiftCode>[] = [
     {
@@ -521,7 +520,6 @@ function Usages({ templateId }: { templateId: string }) {
     {
       key: 'time',
       header: '时间',
-      mono: true,
       hideOnMobile: true,
       render: (u) => <span className={css.muted}>{formatDateTime(u.redeemed_at)}</span>,
     },

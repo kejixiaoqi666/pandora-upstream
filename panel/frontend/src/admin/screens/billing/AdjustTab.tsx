@@ -37,7 +37,7 @@ export function AdjustTab() {
       header: '生效日',
       hideOnMobile: true,
       width: '110px',
-      render: (a) => <span className={`${css.mono} ${css.muted}`}>{a.effective_on}</span>,
+      render: (a) => <span className={`${css.muted} num`}>{a.effective_on}</span>,
     },
     {
       key: 'amount',
@@ -71,7 +71,6 @@ export function AdjustTab() {
   return (
     <Card
       title="收入调整"
-      subtitle="只追加，不改原账；冲销会生成一条反向记录"
       extra={
         <Button size="sm" icon={PlusSignIcon} aria-expanded={formOpen} onClick={() => setFormOpen((v) => !v)}>
           登记调整
@@ -145,7 +144,7 @@ function AdjustFormRow({ onClose }: { onClose: () => void }) {
   const cents = parseYuan(form.amount) ?? 0
   return (
     <div className={css.adjForm}>
-      <Input size="sm" fieldClassName={css.adjAmount} mono aria-label="调整金额（元）" placeholder="金额，可为负" inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} error={errors.amount} autoFocus />
+      <Input size="sm" fieldClassName={css.adjAmount} aria-label="调整金额" suffix="元" placeholder="金额，可为负" inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} error={errors.amount} autoFocus />
       <Input size="sm" fieldClassName={css.adjReason} aria-label="调整原因" placeholder="原因（必填，写入审计）" value={form.reason} onChange={(e) => set('reason', e.target.value)} error={errors.reason} />
       <Input size="sm" fieldClassName={css.adjDate} type="date" aria-label="生效日（默认今天）" title="生效日，留空为今天" max={today} value={form.effectiveOn} onChange={(e) => set('effectiveOn', e.target.value)} error={errors.effective_on} />
       <Button size="sm" onClick={onClose}>

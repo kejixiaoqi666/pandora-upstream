@@ -65,6 +65,21 @@ export function statusView(status: TicketStatus) {
   return STATUS_VIEW[status]
 }
 
+/**
+ * 队列行上要不要写状态（12-06 每件事只说一次）：「未解决 / 待处理 / 超时」都是未解决的，「已解决」页签只有已解决的，
+ * 页签已经说了；只有「全部」和搜索（搜索跨全部状态）时才写。
+ */
+export function rowShowsStatus(filter: QueueFilter, q: string): boolean {
+  return filter === 'all' || q.trim() !== ''
+}
+
+/** 队列行上最多一个标记：SLA 超时优先，其次已升级；都没有返回 null */
+export function rowFlag(late: boolean, escalated: boolean): { label: string; tone: 'danger' | 'warn' } | null {
+  if (late) return { label: 'SLA 超时', tone: 'danger' }
+  if (escalated) return { label: '已升级', tone: 'warn' }
+  return null
+}
+
 /** 「状态」下拉：两个状态都能直接设（已解决会先问说明；标回未解决即重新打开） */
 export function STATUS_OPTIONS() {
   return (Object.keys(STATUS_VIEW) as TicketStatus[]).map((value) => ({ value, label: STATUS_VIEW[value].label }))

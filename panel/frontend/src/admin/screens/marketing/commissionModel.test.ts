@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approveReasonError, commissionStats, freezeLabel, freezeShort, voidReasonError, withdrawalState } from './commissionModel'
+import { approveReasonError, commissionStats, freezeLabel, freezeShort, reviewTag, voidReasonError, withdrawalState } from './commissionModel'
 import { entryReviewResponse, overviewSchema, reviewEntriesResponse, type CommissionOverview } from './schemas'
 
 describe('commission', () => {
@@ -115,5 +115,14 @@ describe('commission', () => {
         expect(freezeShort({ frozen_until: '2026-12-31T12:00:00Z', review_source: src }, before)).toBeNull()
       }
     })
+  })
+})
+
+describe('reviewTag', () => {
+  it('每种复核来源一个不超过 8 字的短标签', () => {
+    for (const src of ['same_source', 'source_check', 'underfunded', 'account_deleted', 'order_refunded', 'other'] as const) {
+      expect([...reviewTag(src)].length).toBeLessThanOrEqual(8)
+    }
+    expect(reviewTag('order_refunded')).toBe('订单已退款')
   })
 })

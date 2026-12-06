@@ -10,7 +10,7 @@ import { useFailure, useIntentKey } from '../../actions'
 import { EmptyArt, useNow } from '../../kit'
 import { taskCount, useDashboardTasks } from '../../tasks'
 import { escalatedSchema, useInvalidateTickets, useTicketQueue, type QueueParams, type Ticket } from './api'
-import { CATEGORY_LABELS, FILTERS, PRIORITY_LABELS, shortNo, statusView, waitLabel, type QueueFilter } from './model'
+import { CATEGORY_LABELS, FILTERS, PRIORITY_LABELS, rowFlag, rowShowsStatus, shortNo, statusView, waitLabel, type QueueFilter } from './model'
 import css from './Tickets.module.css'
 
 export function Queue({
@@ -136,7 +136,7 @@ export function Queue({
             <ul className={css.rows} aria-label={`工单列表，共 ${total} 条`}>
               {tickets.map((t) => (
                 <li key={t.id}>
-                  <Row t={t} on={t.id === selected} now={now} link={{ f: filter === 'active' ? undefined : filter, q: query }} />
+                  <Row t={t} on={t.id === selected} now={now} showStatus={rowShowsStatus(filter, query)} link={{ f: filter === 'active' ? undefined : filter, q: query }} />
                 </li>
               ))}
             </ul>
@@ -179,9 +179,11 @@ function SearchBox({ value, onChange }: { value: string; onChange: (q: string) =
   )
 }
 
-function Row({ t, on, now, link }: { t: Ticket; on: boolean; now: Date; link: { f?: string; q: string } }) {
+// 12-06：每行两行——优先级点 + 标题 + 等待时长 / 用户 · 分类 ·（全部或搜索时的状态）· 短工单号 + 最多一个标记
+function Row({ t, on, now, showStatus, link }: { t: Ticket; on: boolean; now: Date; showStatus: boolean; link: { f?: string; q: string } }) {
   const st = statusView(t.status)
   const wait = waitLabel(t, now)
+  const flag = rowFlag(wait.late, !!t.escalated_at)
   // R60：最后一条人发的公开消息（不算系统消息）是用户发的 = 等客服看，加粗（代替已读表）；已解决、已关闭的不算
   const unread = t.last_message_author_kind === 'user' && t.status === 'open'
   const rowClasses = [css.row, on && css.rowOn, unread && css.rowUnread].filter(Boolean).join(' ')
@@ -199,16 +201,14 @@ function Row({ t, on, now, link }: { t: Ticket; on: boolean; now: Date; link: { 
         <span className={css.tm}>{wait.text}</span>
       </div>
       <div className={css.r2}>
-        {t.user_email ?? '—'} · {CATEGORY_LABELS[t.category]}
-      </div>
-      <div className={css.r3}>
-        <Tag tone={st.tone}>{st.label}</Tag>
-        {t.escalated_at && <Tag tone="warn">已升级</Tag>}
-        <span className={css.mono} title={t.ticket_no}>
-          {shortNo(t.ticket_no)}
+        <span className={css.r2Text}>
+          {t.user_email ?? '—'} · {CATEGORY_LABELS[t.category]}
+          {showStatus && ` · ${st.label}`} ·{' '}
+          <span className={css.mono} title={t.ticket_no}>
+            {shortNo(t.ticket_no)}
+          </span>
         </span>
-        <span className={css.sp} />
-        {wait.late && <span className={css.late}>SLA 超时</span>}
+        {flag && <Tag tone={flag.tone}>{flag.label}</Tag>}
       </div>
     </a>
   )

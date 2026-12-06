@@ -479,7 +479,6 @@ function PayDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | null; onC
           {isUSDTMethod(method) && (
             <Input
               label="实付 USDT 数量（可选，仅记录）"
-              mono
               inputMode="decimal"
               value={usdt}
               onChange={(e) => setUsdt(e.target.value)}

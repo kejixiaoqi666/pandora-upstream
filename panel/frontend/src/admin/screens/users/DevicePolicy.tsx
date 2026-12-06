@@ -104,7 +104,6 @@ function PolicyForm({ mode: savedMode, grace: savedGrace, window: savedWindow }:
       <div className={signupCss.dpTwoCols}>
         <Input
           label="宽容值（0–5）"
-          mono
           inputMode="numeric"
           {...auto.text('grace')}
           disabled={auto.isBusy('grace') || !strict}
@@ -157,16 +156,15 @@ function HotList({ rows, now }: { rows: OnlineDevice[]; now: Date }) {
       header: '在线 / 上限',
       width: '120px',
       align: 'right',
-      mono: true,
       render: (d) => (
-        <>
+        <span className="num">
           <span className={signupCss.dpDots} aria-hidden="true">
             {pips(d.online, d.limit).map((p, i) => (
               <span key={i} className={pipClass(p, d.exceeded)} />
             ))}
           </span>
           {formatCount(d.online)} / {formatCount(d.limit)}
-        </>
+        </span>
       ),
     },
     {

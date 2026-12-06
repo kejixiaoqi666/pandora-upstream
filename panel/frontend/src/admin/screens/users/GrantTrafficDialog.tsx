@@ -80,9 +80,8 @@ export function GrantTrafficDialog({
         </p>
       )}
       <Input
-        label="流量（GB）"
+        label="流量" suffix="GB"
         inputMode="numeric"
-        mono
         value={gb}
         onChange={(e) => {
           setGb(e.target.value)

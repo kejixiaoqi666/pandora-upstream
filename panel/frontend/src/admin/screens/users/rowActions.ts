@@ -86,8 +86,8 @@ export function rowActions(u: ActionSubject): RowAction[] {
     ...(disabled
       ? [{ key: 'enable', label: '启用账号', reason: gone, separator: true } as const]
       : [
-          { key: 'disable', label: '停用账号', reason: gone ?? (u.status === 'active' ? null : '只有正常的账号才能停用'), separator: true } as const,
-          { key: 'ban', label: '封禁账号', reason: gone ?? (u.status === 'active' ? null : '只有正常的账号才能封禁') } as const,
+          { key: 'disable', label: '停用账号', reason: gone ?? (u.status === 'active' ? null : '只有正常的账号才能停用'), danger: true, separator: true } as const,
+          { key: 'ban', label: '封禁账号', reason: gone ?? (u.status === 'active' ? null : '只有正常的账号才能封禁'), danger: true } as const,
         ]),
     { key: 'insider', label: '内鬼组…', reason: gone, danger: true },
     { key: 'delete', label: '注销账号', reason: gone, danger: true },
@@ -98,18 +98,16 @@ export function rowActions(u: ActionSubject): RowAction[] {
 /**
  * 菜单分两级（12-06 xiaobai 定「⋯」一级不超过 8 项，不常用的收进「更多」）：一级按组排，组间画分隔线。
  * 依据：对比实验的高频任务「找到用户并改余额」；客服常做的「用户连不上」三件（复制、重置订阅链接，重置流量）与重置密码；
- * 处置只留封禁（停用、启用行内已有按钮）。资料修改、TA 的订单 / 流量在详情右栏和页签里都有，注销、彻底删除、内鬼组不常用又危险。
+ * 处置放启用 / 停用（12-06 xiaobai：停用不常驻在行上，收进这里，红字；封禁效果与停用一样，进「更多」）。资料修改、TA 的订单 / 流量在详情右栏和页签里都有，注销、彻底删除、内鬼组不常用又危险。
  */
-const PRIMARY_GROUPS: readonly (readonly RowActionKey[])[] = [['detail'], ['balance', 'reveal', 'rotate', 'resetTraffic', 'password'], ['ban']]
+const PRIMARY_GROUPS: readonly (readonly RowActionKey[])[] = [['detail'], ['balance', 'reveal', 'rotate', 'resetTraffic', 'password'], ['enable', 'disable']]
 const PRIMARY_KEYS: ReadonlySet<RowActionKey> = new Set(PRIMARY_GROUPS.flat())
 
 export function splitActions(actions: readonly RowAction[]): { primary: RowAction[]; more: RowAction[] } {
   const byKey = new Map(actions.map((a) => [a.key, a]))
+  // 分隔线画在每组里第一个在场的项上（处置组「启用 / 停用」按账号状态只出现一个）
   const primary = PRIMARY_GROUPS.flatMap((group, i) =>
-    group.flatMap((key, j) => {
-      const a = byKey.get(key)
-      return a ? [{ ...a, separator: i > 0 && j === 0 }] : []
-    }),
+    group.flatMap((key) => byKey.get(key) ?? []).map((a, j) => ({ ...a, separator: i > 0 && j === 0 })),
   )
   return { primary, more: actions.filter((a) => !PRIMARY_KEYS.has(a.key)) }
 }

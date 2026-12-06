@@ -400,9 +400,8 @@ export function BalanceDialog({ user, open, onClose, onDone }: { user: UserDetai
         />
       )}
       <Input
-        label="金额（元）"
+        label="金额" suffix="元"
         inputMode="decimal"
-        mono
         value={amount}
         onChange={(e) => {
           setAmount(e.target.value)

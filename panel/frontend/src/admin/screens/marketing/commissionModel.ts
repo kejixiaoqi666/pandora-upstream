@@ -33,6 +33,20 @@ export function freezeLabel(entry: Pick<ReviewEntry, 'frozen_until' | 'review_so
   return `冻结至 ${formatDateTime(entry.frozen_until)}`
 }
 
+const REVIEW_TAG: Readonly<Record<ReviewEntry['review_source'], string>> = {
+  same_source: '疑似同源',
+  source_check: '同源检查失败',
+  underfunded: '科目余额不足',
+  account_deleted: '账号已注销',
+  order_refunded: '订单已退款',
+  other: '待复核',
+}
+
+/** 复核行上的短标签（≤ 8 字，12-06 列表行规则）；后端给的完整原因放悬停提示 */
+export function reviewTag(source: ReviewEntry['review_source']): string {
+  return REVIEW_TAG[source]
+}
+
 /**
  * 复核行上的冻结小字：只说冻结到什么时候。注销、退款、余额不足这几类的处理办法第二行的复核原因已经说了，
  * 完整说明在「通过」「作废」确认框里（freezeLabel），行上不再重复，返回 null。

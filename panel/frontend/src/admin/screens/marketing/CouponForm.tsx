@@ -36,7 +36,6 @@ export function CouponFormModal({
       divided
       dismissible={!submitting}
       title={open === 'batch' ? '批量生成优惠券' : '新建优惠券'}
-      subtitle={open === 'batch' ? '一次生成一批随机码，生成后下载 CSV' : undefined}
       actions={
         open !== null ? (
           <>
@@ -160,7 +159,6 @@ function CouponFormInner({
               />
               <Input
                 label="数量（1–500）"
-                mono
                 inputMode="numeric"
                 value={form.count}
                 onChange={(e) => set('count', e.target.value)}
@@ -207,7 +205,6 @@ function CouponFormInner({
         <div className={css.formGrid}>
           <Input
             label={form.kind === 'percent' ? '折扣（%）' : '立减金额（¥）'}
-            mono
             inputMode="decimal"
             value={form.value}
             onChange={(e) => set('value', e.target.value)}
@@ -216,7 +213,6 @@ function CouponFormInner({
           {form.kind === 'percent' && (
             <Input
               label="封顶优惠（¥，可选）"
-              mono
               inputMode="decimal"
               value={form.maxDiscount}
               onChange={(e) => set('maxDiscount', e.target.value)}
@@ -230,7 +226,6 @@ function CouponFormInner({
         <div className={css.formGrid}>
           <Input
             label="每码可用次数"
-            mono
             inputMode="numeric"
             value={form.maxRedemptions}
             onChange={(e) => set('maxRedemptions', e.target.value)}
@@ -239,7 +234,6 @@ function CouponFormInner({
           />
           <Input
             label="每人限用"
-            mono
             inputMode="numeric"
             value={form.perUser}
             onChange={(e) => set('perUser', e.target.value)}
@@ -248,7 +242,6 @@ function CouponFormInner({
         </div>
         <Input
           label="门槛金额（可选）"
-          mono
           inputMode="decimal"
           value={form.minOrder}
           onChange={(e) => set('minOrder', e.target.value)}

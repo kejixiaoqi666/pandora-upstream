@@ -104,7 +104,7 @@ export function GenerateModal({ template, onClose, onGenerated }: { template: Gi
     >
       <form id="gift-generate" className={css.stack} onSubmit={submit} noValidate>
         <div className={css.muted}>生成后只显示前 4 张作样例，完整卡码只能一次性导出。</div>
-        <Input label="数量（1–5000）" mono inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} error={errors.count} data-autofocus="" />
+        <Input label="数量（1–5000）" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} error={errors.count} data-autofocus="" />
         <Input label="前缀（可选）" mono maxLength={8} value={form.prefix} onChange={(e) => setForm({ ...form, prefix: e.target.value.toUpperCase() })} error={errors.prefix} placeholder="大写字母和数字，最多 8 位" />
         <Input label="有效期至（可选）" type="datetime-local" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} error={errors.expires_at} hint="留空则长期有效" />
       </form>

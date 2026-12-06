@@ -79,10 +79,10 @@ export function UserSide({ d, now, onAdjustBalance }: { d: UserDetail; now: Date
           )}
         </SideFact>
         <SideFact label="余额" action={!deleted ? linkBtn('调整', onAdjustBalance) : undefined}>
-          <span className={css.mono}>{formatMoney(d.balance)}</span>
+          <span className="num">{formatMoney(d.balance)}</span>
         </SideFact>
         <SideFact label="注册时间">
-          <span className={css.mono}>{formatDateTime(d.created_at).slice(0, 10)}</span>
+          <span className="num">{formatDateTime(d.created_at).slice(0, 10)}</span>
         </SideFact>
         <SideFact
           label="邀请人"

@@ -101,7 +101,7 @@ function FilterSection({ now, query }: { now: Date; query: URLSearchParams }) {
   }
 
   return (
-    <Card title="批量操作用户" subtitle="先筛选，确认名单，再执行">
+    <Card title="批量操作用户">
       <div className={ops.steps}>
         <div className={ops.stp}>
           <span className={ops.stepBadge} aria-hidden="true">1</span>
@@ -168,17 +168,11 @@ function FilterSection({ now, query }: { now: Date; query: URLSearchParams }) {
                 {(d) => (
                   <>
                     <Table
-                      boxed
                       label="命中用户预览"
                       columns={previewColumns(now)}
                       rows={d.sample_rows}
                       rowKey={(u) => u.email}
                     />
-                    {d.total > d.sample_rows.length && (
-                      <p className={ops.hitPreviewFoot}>
-                        仅展示最近注册的 {formatCount(d.sample_rows.length)} 位，操作会作用于全部 {formatCount(d.total)} 位
-                      </p>
-                    )}
                   </>
                 )}
               </QueryView>
@@ -349,11 +343,10 @@ function MailForm({ filter, total, onSent }: { filter: UserFilterBody; total: nu
       />
       <div className={ops.mailVars}>
         <span>可用变量</span>
-        <code className={ops.mailVar}>$email</code>
-        <code className={ops.mailVar}>$plan</code>
-        <code className={ops.mailVar}>$expire</code>
+        <code className={ops.mailVar} title="邮箱">$email</code>
+        <code className={ops.mailVar} title="当前套餐名，没有订阅时为空">$plan</code>
+        <code className={ops.mailVar} title="到期日 YYYY-MM-DD，没有订阅时为空">$expire</code>
       </div>
-      <p className={ops.mailVarHint}>$plan 是当前套餐名，$expire 是到期日（YYYY-MM-DD），没有订阅时为空</p>
       <div className={ops.mailActions}>
         {tooMany && <span className={ops.toneWarn}>一次最多群发 {formatCount(MAIL_MAX)} 人，请缩小范围分批发送</span>}
         <Button size="sm" variant="primary" disabled={!n || tooMany} onClick={check}>
@@ -445,7 +438,7 @@ function GenerateSection() {
   const emailHint = `${form.prefix.trim().toLowerCase() || '前缀'}-8 位随机@${form.domain.trim().toLowerCase() || '后缀'}`
 
   return (
-    <Fold title="批量生成用户" hint="账号不带套餐，需要时再人工开单；有任务在跑时自动展开" open={open || forcedOpen} onToggle={(next) => !forcedOpen && setOpen(next)}>
+    <Fold title="批量生成用户" hint="账号不带套餐" open={open || forcedOpen} onToggle={(next) => !forcedOpen && setOpen(next)}>
     <Card>
       <div className={ops.steps}>
         <div className={ops.stp}>
@@ -453,7 +446,7 @@ function GenerateSection() {
           <div className={ops.stepBody}>
             <b className={ops.stepTitle}>生成多少、什么邮箱</b>
             <div className={ops.fieldGrid}>
-              <Input label="数量" mono inputMode="numeric" value={form.count} error={errors.count} onChange={(e) => set('count', e.target.value)} />
+              <Input label="数量" inputMode="numeric" value={form.count} error={errors.count} onChange={(e) => set('count', e.target.value)} />
               <Input label="邮箱前缀" mono placeholder="dealer" value={form.prefix} error={errors.prefix} onChange={(e) => set('prefix', e.target.value)} />
               <Input label="邮箱后缀" mono placeholder="example.com" value={form.domain} error={errors.domain} onChange={(e) => set('domain', e.target.value)} />
             </div>
@@ -477,10 +470,9 @@ function GenerateSection() {
                 onChange={(e) => set('group', e.target.value)}
               />
               <div className={ops.reasonSpan}>
-                <Input label="生成原因（选填）" value={form.reason} error={errors.reason} placeholder="选填，写入审计" onChange={(e) => set('reason', e.target.value)} />
+                <Input label="生成原因（选填）" value={form.reason} error={errors.reason} onChange={(e) => set('reason', e.target.value)} />
               </div>
             </div>
-            <span className={ops.blockHint}>写进审计日志，最多 500 个字</span>
           </div>
         </div>
 
@@ -497,7 +489,6 @@ function GenerateSection() {
                 <Button type="submit" variant="primary" busy={busy}>
                   开始生成
                 </Button>
-                <span className={ops.submitHint}>在后台生成，不影响用户登录</span>
               </div>
             </form>
             {job.data && <JobProgress job={job.data} onDownload={(j) => void download(j)} onClose={() => setJobId(null)} />}
@@ -588,7 +579,7 @@ function GenerationRecordsTable({
         </span>
       ),
     },
-    { key: 'total', header: '数量', align: 'right', mono: true, render: (j) => formatCount(j.total) },
+    { key: 'total', header: '数量', align: 'right', render: (j) => <span className="num">{formatCount(j.total)}</span> },
     { key: 'group', hideOnMobile: true, header: '用户组', render: (j) => <span className={ops.dim}>{groupNameFor(groups, j.group_id)}</span> },
     {
       key: 'result',

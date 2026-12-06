@@ -2,7 +2,7 @@ import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useCallback, useEffect, useState } from 'react'
 import { formatDateTime, formatMoney } from '../../../core/format'
 import { href, navigate, useHashLocation, type RouteQuery } from '../../../core/router'
-import { Button, Empty, FilterTabs, IconClose, Pager, QueryView, SearchField, Select, Table, Tag, Toolbar, type TableColumn } from '../../../ui'
+import { Button, Empty, FilterTabs, IconClose, Menu, Pager, QueryView, SearchField, Select, Table, Tag, Toolbar, type TableColumn } from '../../../ui'
 import { AccountLink, CopyButton, EmptyArt, PageActions } from '../../kit'
 import { ORDERS_PAGE, useOrders, type OrderRow } from './api'
 import { LegacyOrdersList } from './LegacyOrdersList'
@@ -214,9 +214,7 @@ function OrdersList({
                 ? (
                     <>
                       <span className={css.footerText}>
-                        {total > ORDERS_PAGE
-                          ? '点一行查看详情'
-                          : `共 ${total.toLocaleString('en-US')} 条 · 点一行查看详情`}
+                        共 {total.toLocaleString('en-US')} 条
                       </span>
                       <Pager
                         inline
@@ -250,7 +248,7 @@ function OrdersList({
 // 用户与套餐两列分剩下的宽度、超出写省略号悬停看全文；「人工」标签挪到类型格，订单号格只放号码与复制。
 // 12-06：原来定宽列合计 1058px，比 1280 宽屏幕的内容区（约 984px）还宽，用户、套餐两列被挤成一个字、右侧一列被裁掉。
 // 做减法收窄：周期并进套餐格，渠道并成一行、≤1339 宽时收起（详情里有），创建时间去掉年份（悬停看全），订单号省略（复制照样是全号）。
-// 行末一列直接动作（2026-11-10 第 3 批）：待支付单给「标记已支付」「取消」，点了弹确认框、不进详情
+// 行末「⋯」（12-06 xiaobai：高风险操作不常驻在行上）：待支付单的「标记已支付」「取消订单」（红字）收进菜单，点了弹长按确认、不进详情
 export function orderColumns(onAct: (id: string, action: OrderRowAction) => void, planHeader: string): TableColumn<OrderRow>[] {
   return [
     {
@@ -317,11 +315,10 @@ export function orderColumns(onAct: (id: string, action: OrderRowAction) => void
       header: '金额',
       width: '96px',
       align: 'right',
-      mono: true,
       sortable: true,
       render: (o) => (
         <>
-          <span className={css.oneLine}>{formatMoney(o.total_amount)}</span>
+          <span className={`${css.oneLine} num`}>{formatMoney(o.total_amount)}</span>
           <small className={`${css.mSub} m-only`}>
             <Tag tone={ORDER_STATUS_VIEW[o.status].tone}>{ORDER_STATUS_VIEW[o.status].label}</Tag>
           </small>
@@ -372,8 +369,8 @@ export function orderColumns(onAct: (id: string, action: OrderRowAction) => void
     },
     {
       key: 'acts',
-      header: '操作',
-      width: '150px',
+      header: '',
+      width: '48px',
       align: 'right',
       hideOnMobile: true,
       render: (o) => {
@@ -381,18 +378,19 @@ export function orderColumns(onAct: (id: string, action: OrderRowAction) => void
         const cancellable = canCancel(o)
         if (!markable && !cancellable) return null
         return (
-          // 按钮自己拦住点击，不会同时打开详情
+          // 菜单自己拦住点击，不会同时打开详情
           <span className={css.rowActs} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-            {markable && (
-              <button type="button" className={css.rowLink} onClick={() => onAct(o.id, 'mark_paid')}>
-                标记已支付
-              </button>
-            )}
-            {cancellable && (
-              <button type="button" className={`${css.rowLink} ${css.rowLinkDanger}`} onClick={() => onAct(o.id, 'cancel')}>
-                取消
-              </button>
-            )}
+            <Menu
+              label={`${o.order_no} 的操作`}
+              triggerLabel={`${o.order_no} 的操作`}
+              triggerClassName={css.menuTrigger}
+              trigger={<span aria-hidden="true">⋯</span>}
+              align="end"
+              entries={[
+                ...(markable ? [{ kind: 'item' as const, key: 'mark_paid', label: '标记已支付', onSelect: () => onAct(o.id, 'mark_paid') }] : []),
+                ...(cancellable ? [{ kind: 'item' as const, key: 'cancel', label: '取消订单', danger: true, onSelect: () => onAct(o.id, 'cancel') }] : []),
+              ]}
+            />
           </span>
         )
       },

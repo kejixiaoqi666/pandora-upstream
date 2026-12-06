@@ -119,9 +119,9 @@ export function TemplateModal({
           {form.type === 'general' && (
             <div className={css.stack}>
               <div className={local.formGrid4}>
-                <Input label="余额（元）" mono inputMode="decimal" value={form.balance} onChange={(e) => set('balance', e.target.value)} placeholder="0" />
-                <Input label="流量（GB）" mono inputMode="decimal" value={form.trafficGb} onChange={(e) => set('trafficGb', e.target.value)} placeholder="0" />
-                <Input label="延长到期（天）" mono inputMode="numeric" value={form.days} onChange={(e) => set('days', e.target.value)} placeholder="0" />
+                <Input label="余额" suffix="元" inputMode="decimal" value={form.balance} onChange={(e) => set('balance', e.target.value)} placeholder="0" />
+                <Input label="流量" suffix="GB" inputMode="decimal" value={form.trafficGb} onChange={(e) => set('trafficGb', e.target.value)} placeholder="0" />
+                <Input label="延长到期" suffix="天" inputMode="numeric" value={form.days} onChange={(e) => set('days', e.target.value)} placeholder="0" />
               </div>
               <Switch label="重置本期流量" checked={form.resetQuota} onChange={(e) => set('resetQuota', e.target.checked)} />
             </div>
@@ -170,10 +170,10 @@ export function TemplateModal({
               {form.pool.map((p, i) => (
                 <div key={i} className={local.prizeRow}>
                   <Input label={`奖品 ${i + 1}`} value={p.label} onChange={(e) => setPrize(i, { label: e.target.value })} placeholder="奖品名称" />
-                  <Input label="权重" mono inputMode="numeric" value={p.weight} onChange={(e) => setPrize(i, { weight: e.target.value })} />
-                  <Input label="余额 ¥" mono inputMode="decimal" value={p.balance} onChange={(e) => setPrize(i, { balance: e.target.value })} />
-                  <Input label="流量 GB" mono inputMode="decimal" value={p.trafficGb} onChange={(e) => setPrize(i, { trafficGb: e.target.value })} />
-                  <Input label="天数" mono inputMode="numeric" value={p.days} onChange={(e) => setPrize(i, { days: e.target.value })} />
+                  <Input label="权重" inputMode="numeric" value={p.weight} onChange={(e) => setPrize(i, { weight: e.target.value })} />
+                  <Input label="余额" suffix="元" inputMode="decimal" value={p.balance} onChange={(e) => setPrize(i, { balance: e.target.value })} />
+                  <Input label="流量" suffix="GB" inputMode="decimal" value={p.trafficGb} onChange={(e) => setPrize(i, { trafficGb: e.target.value })} />
+                  <Input label="天数" inputMode="numeric" value={p.days} onChange={(e) => setPrize(i, { days: e.target.value })} />
                   <Button
                     size="xs"
                     variant="text"
@@ -204,7 +204,7 @@ export function TemplateModal({
             <Switch label="仅付费用户" checked={form.paidUserOnly} onChange={(e) => set('paidUserOnly', e.target.checked)} />
           </div>
           {errors.conditions && <div className={css.error}>{errors.conditions}</div>}
-          <Input label="每人限兑次数" mono inputMode="numeric" value={form.maxUsePerUser} onChange={(e) => set('maxUsePerUser', e.target.value)} placeholder="不限" error={errors.limits} />
+          <Input label="每人限兑次数" inputMode="numeric" value={form.maxUsePerUser} onChange={(e) => set('maxUsePerUser', e.target.value)} placeholder="不限" error={errors.limits} />
         </section>
       </form>
     </Modal>

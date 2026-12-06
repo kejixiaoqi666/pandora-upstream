@@ -21,15 +21,11 @@
   overflow-wrap: anywhere;
 }
 
-/* 销售渠道可能是几段话：保留换行，最多三行，悬停看全文 */
+/* 销售渠道可能是几段话：列表里只留一行，悬停看全文 */
 .clip {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
   overflow: hidden;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .acts {
@@ -79,7 +75,7 @@
 .form {
   display: grid;
   gap: var(--space-16);
-  padding: var(--space-16);
+  padding: var(--space-16) var(--row-pad-inline);
 }
 
 .fields {
@@ -89,6 +85,7 @@
 }
 
 .footer {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: var(--space-12);
@@ -103,4 +100,8 @@
 .muted {
   color: var(--text-2);
   font-size: var(--fs-body);
+}
+
+.warnText {
+  color: var(--warn);
 }

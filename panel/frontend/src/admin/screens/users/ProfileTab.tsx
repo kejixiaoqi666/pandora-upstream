@@ -45,7 +45,7 @@ export function ProfileTab({ d, now, onViewOrders }: { d: UserDetail; now: Date;
               <div className={css.planMeta}>{planMetaLine(s, now)}</div>
               {quota && traf && (
                 <div className={css.traf}>
-                  <span className={css.mono}>{traf.text}</span>
+                  <span className="num">{traf.text}</span>
                   <div className={css.bar}>
                     <i
                       className={traf.tone === 'warn' ? css.barWarn : traf.tone === 'danger' ? css.barDanger : undefined}
@@ -94,8 +94,7 @@ export function ProfileTab({ d, now, onViewOrders }: { d: UserDetail; now: Date;
               key: 'amt',
               header: '金额',
               align: 'right',
-              mono: true,
-              render: (o) => <span className={css.amt}>{formatMoney(o.paid_amount || o.payable_amount)}</span>,
+              render: (o) => <span className={`${css.amt} num`}>{formatMoney(o.paid_amount || o.payable_amount)}</span>,
             },
             {
               key: 'at',

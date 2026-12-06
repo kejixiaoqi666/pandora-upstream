@@ -60,10 +60,9 @@ export function LegacyOrdersTab({ d }: { d: UserDetail }) {
                 header: '金额',
                 width: '128px',
                 align: 'right',
-                mono: true,
                 render: (o) => (
                   <>
-                    <div className={css.line}>{formatMoney(o.total_amount)}</div>
+                    <div className={`${css.line} num`}>{formatMoney(o.total_amount)}</div>
                     {legacyAmountNotes(o).map((n) => (
                       <div key={n} className={css.sub}>{n}</div>
                     ))}

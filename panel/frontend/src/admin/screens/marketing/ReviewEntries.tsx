@@ -2,10 +2,10 @@ import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Empty, Modal, QueryView, TextArea, useToast } from '../../../ui'
+import { Button, Card, Empty, Modal, QueryView, Tag, TextArea, useToast } from '../../../ui'
 import { Row, RowList } from '../../kit'
 import local from './Commission.module.css'
-import { approveReasonError, freezeLabel, freezeShort, voidReasonError } from './commissionModel'
+import { approveReasonError, freezeLabel, freezeShort, reviewTag, voidReasonError } from './commissionModel'
 import { formatDateTime, type FieldErrors } from './logic'
 import css from './marketing.module.css'
 import { useFailure, useInvalidateMarketing, useReviewEntries } from './queries'
@@ -50,19 +50,18 @@ export function ReviewEntries() {
 
 function ReviewEntryRow({ entry: e, onDialog }: { entry: ReviewEntry; onDialog: (d: Dialog) => void }) {
   const freeze = freezeShort(e, new Date())
-  const metaContent = <span className={local.warnText}>{e.review_reason}</span>
-  const extraContent = (
-    <small className={local.subLine}>
-      订单 {e.order_no} · {formatDateTime(e.created_at)}
-      {freeze && ` · ${freeze}`}
-    </small>
-  )
-
+  // 12-06：两行——推荐人 ← 购买人 + 一个短标签（完整原因悬停看）/ 订单 · 时间 · 冻结
   return (
     <Row
-      title={`${e.referrer_email} ← ${e.referee_email}`}
-      meta={metaContent}
-      extra={extraContent}
+      title={
+        <span className={local.titleLine}>
+          {`${e.referrer_email} ← ${e.referee_email}`}
+          <Tag tone="warn" title={e.review_reason}>
+            {reviewTag(e.review_source)}
+          </Tag>
+        </span>
+      }
+      meta={`订单 ${e.order_no} · ${formatDateTime(e.created_at)}${freeze ? ` · ${freeze}` : ''}`}
       value={formatMoney(e.amount)}
       actions={
         <>
