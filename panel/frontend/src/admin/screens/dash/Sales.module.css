@@ -22,7 +22,7 @@
   flex: 1;
 }
 
-/* 类型占比条：几段并排，颜色用墨色与几档灰，不引入新色相 */
+/* 类型占比条：几段并排，每类一种图表分类色（设计规范第 10 节「图表」） */
 .stack {
   display: flex;
   gap: var(--space-2);
@@ -39,19 +39,19 @@
 }
 
 .new {
-  background: var(--text);
+  background: var(--chart-1);
 }
 
 .renewal {
-  background: var(--text-2);
+  background: var(--chart-2);
 }
 
 .boost {
-  background: var(--warn);
+  background: var(--chart-3);
 }
 
 .upgrade {
-  background: var(--border-hover);
+  background: var(--chart-4);
 }
 
 .legend {

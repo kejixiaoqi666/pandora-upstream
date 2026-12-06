@@ -250,7 +250,8 @@ function ShellFrame() {
                   className={css.tabs}
                   label={def.title}
                   items={tabs.map(([value, label]) => {
-                    const b = tabCounts[`${route.module}:${value}`]
+                    // 当前页签不带数：侧栏徽标和页里的筛选（如「离线 N」）已经说了，每件事只说一次（设计规范第 6 节）
+                    const b = value === route.tab ? undefined : tabCounts[`${route.module}:${value}`]
                     return { value, label, ...(b ? { badge: <span aria-hidden="true" title={b.label}>{b.count}</span> } : {}) }
                   })}
                   value={route.tab}

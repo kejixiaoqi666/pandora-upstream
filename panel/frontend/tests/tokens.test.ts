@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   BODY_LEADING,
+  CHART_TOKENS,
   COLOR_TOKENS,
   DENSITIES,
   DENSITY_ROLE_TOKENS,
@@ -64,16 +65,17 @@ function mediaBlock(css: string, query: string, selector: string): Declarations 
 const TYPE_LADDER = ['11px', '12px', '13px', '14px', '15px', '16px', '18px', '20px', '24px', '36px']
 
 describe('colour tokens match the design spec', () => {
-  it.each(COLOR_TOKENS.map((t) => [t.name, t] as const))('%s', (name, token) => {
+  it.each([...COLOR_TOKENS, ...CHART_TOKENS].map((t) => [t.name, t] as const))('%s', (name, token) => {
     expect(normalizeCssValue(light.get(name) ?? 'missing')).toBe(normalizeCssValue(token.light))
     expect(normalizeCssValue(dark.get(name) ?? 'missing')).toBe(normalizeCssValue(token.dark))
   })
 
   it('declares exactly the same colour keys in light and dark', () => {
-    const themed = (d: Declarations) => [...d.keys()].filter((k) => COLOR_TOKENS.some((t) => t.name === k)).sort()
+    const all = [...COLOR_TOKENS, ...CHART_TOKENS]
+    const themed = (d: Declarations) => [...d.keys()].filter((k) => all.some((t) => t.name === k)).sort()
     const darkKeys = [...dark.keys()].sort()
     expect(darkKeys).toEqual(themed(light))
-    expect(darkKeys).toEqual(COLOR_TOKENS.map((t) => t.name).sort())
+    expect(darkKeys).toEqual(all.map((t) => t.name).sort())
   })
 })
 
@@ -225,6 +227,9 @@ describe('stylesheets stay self-contained', () => {
   // 颜色：两端都不用的令牌与渐变（mask-image 的渐变是遮罩，不是颜色，放行）；字号、字重由允许清单管
   const FORBIDDEN = new RegExp(`var\\((${FORBIDDEN_COLORS.join('|')})\\)|(?<!mask-image:.*)gradient`)
 
+  // 图表分类色（--chart-*）只在这几份图表样式里用（设计规范第 10 节「图表」）；加图表时登记在这里
+  const CHART_FILES = new Set(['admin/screens/dash/Charts.module.css', 'admin/screens/dash/Sales.module.css', 'admin/screens/ipintel/ipintel.module.css'])
+
   interface Area {
     sizes: Set<string>
     weights: Set<string>
@@ -260,6 +265,7 @@ describe('stylesheets stay self-contained', () => {
       if (bad) add('color', `${at} ${bad}`)
       if (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(line) && !/mask-image/.test(line) && !raw.includes('固定色')) add('color', `${at} 色值`)
       if (line.includes('--brand-mark') && !file.endsWith('SiteBrand.module.css') && !file.startsWith('shell/')) add('color', `${at} --brand-mark 只给 Logo`)
+      if (line.includes('--chart-') && !CHART_FILES.has(file)) add('color', `${at} 分类色只给图表（CHART_FILES）`)
       if (SOLID_UNDERLINE.test(line)) add('underline', at)
       if (!raw.includes('几何')) for (const m of line.matchAll(SPACING_PROP)) if (offScale(m[1]!, m[2]!)) add('spacing', `${at} ${m[1]}: ${m[2]!.trim()}`)
     })

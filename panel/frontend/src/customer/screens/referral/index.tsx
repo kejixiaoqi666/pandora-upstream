@@ -44,14 +44,8 @@ export default function Referral() {
           className={css.seg}
           options={[
             { value: 'rec', label: '佣金记录' },
-            {
-              value: 'who',
-              label: (
-                <>
-                  邀请记录{summary && <em className={css.cnt}>{summary.invitees}</em>}
-                </>
-              ),
-            },
+            // 不带总数：邀请人数在上面的统计里已经写了（设计规范第 6 节）
+            { value: 'who', label: '邀请记录' },
           ]}
         />
       </div>

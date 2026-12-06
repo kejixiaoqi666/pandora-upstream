@@ -287,7 +287,7 @@ function ActivityPanel({ days }: { days: RevenueDays }) {
                 <path
                   d={chart.activePath}
                   fill="none"
-                  stroke="var(--text-2)"
+                  stroke="var(--chart-2)"
                   strokeWidth={1.5}
                   strokeDasharray="5 4"
                   vectorEffect="non-scaling-stroke"

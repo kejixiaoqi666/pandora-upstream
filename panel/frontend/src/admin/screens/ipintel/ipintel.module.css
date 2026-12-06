@@ -27,7 +27,8 @@
   font-size: var(--fs-body-sm);
 }
 
-/* 原因与来源类型的配色：图形与图例共用 --c */
+/* 原因与来源类型的配色：图形与图例共用 --c。扫描、探测是要处理的（--danger、--warn），
+   其余并列分类用图表分类色（设计规范第 10 节「图表」），其他、未知、内网用灰 */
 [data-cat='scan'] {
   --c: var(--danger);
 }
@@ -35,16 +36,16 @@
   --c: var(--warn);
 }
 [data-cat='auth'] {
-  --c: var(--text);
+  --c: var(--chart-1);
 }
 [data-cat='datacenter'] {
-  --c: var(--border-strong);
+  --c: var(--chart-2);
 }
 [data-cat='persistent'] {
-  --c: var(--text-2);
+  --c: var(--chart-3);
 }
 [data-cat='manual'] {
-  --c: var(--border);
+  --c: var(--chart-5);
 }
 [data-cat='other'] {
   --c: var(--border-hover);
@@ -56,16 +57,16 @@
   --c: var(--danger);
 }
 [data-cat='tor'] {
-  --c: var(--text);
+  --c: var(--chart-1);
 }
 [data-cat='isp'] {
-  --c: var(--text-2);
+  --c: var(--chart-3);
 }
 [data-cat='mobile'] {
-  --c: var(--border-hover);
+  --c: var(--chart-4);
 }
 [data-cat='education'] {
-  --c: var(--border);
+  --c: var(--chart-5);
 }
 [data-cat='private'] {
   --c: var(--border-strong);
@@ -74,7 +75,7 @@
   --c: var(--border-hover);
 }
 [data-cat='bar'] {
-  --c: var(--brand);
+  --c: var(--text-2);
 }
 
 /* 六列网格：第一行趋势、排行各占三列；第二行原因、时长、来源网络各占两列（窄一点的屏幕上来源网络独占一行） */

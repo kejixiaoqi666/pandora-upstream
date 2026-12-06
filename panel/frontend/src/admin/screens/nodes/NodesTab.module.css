@@ -10,12 +10,6 @@
   flex: 1;
 }
 
-.count {
-  margin-left: var(--space-4);
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-
 .sortHint {
   font-size: var(--fs-body-sm);
   color: var(--text-2);

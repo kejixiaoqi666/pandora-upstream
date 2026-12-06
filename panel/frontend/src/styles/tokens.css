@@ -62,6 +62,13 @@
   --sidebar-text-2: #9a988f;
   --sidebar-text-3: #8a8880;
   --sidebar-brand: #e46e52;
+
+  /* --- 图表分类色（不进主题，值与 design-tokens.ts 的 CHART_TOKENS 一致）--- */
+  --chart-1: #3a6ea5;
+  --chart-2: #7a5aa6;
+  --chart-3: #1f8584;
+  --chart-4: #6e7a1f;
+  --chart-5: #141715;
 }
 
 /* ===========================================================================
@@ -123,6 +130,12 @@
   --sidebar-text-2: #9a988f;
   --sidebar-text-3: #8a8880;
   --sidebar-brand: #e46e52;
+
+  --chart-1: #7aa5dc;
+  --chart-2: #b39ddb;
+  --chart-3: #55c0bc;
+  --chart-4: #bcc85c;
+  --chart-5: #eef2ee;
 }
 
 /* ===========================================================================

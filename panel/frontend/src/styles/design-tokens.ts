@@ -80,6 +80,17 @@ export const COLOR_TOKENS: readonly ColorToken[] = [
   c('supplement', '--sidebar-brand', '#e46e52', '#e46e52', '侧栏 Logo 点与当前菜单圆点'),
 ]
 
+// 图表分类色（设计规范第 10 节「图表」，12-06）：只给图表里并列的分类上色，按序号取，第 6 类起与「其他」用 --border-hover。
+// 色相避开品牌绿、--warn、--danger（品红在深色下和 --danger 分不开，不用），免得读成「能点」或「出问题」；在 --surface 上对比度浅色 ≥ 4.4、深色 ≥ 6.7（图形要求 3:1）。
+// 不进主题（不在 COLOR_TOKENS、后端 DesignTokenKeys 里）：换主题不该让图例对不上。
+export const CHART_TOKENS: readonly ColorToken[] = [
+  c('supplement', '--chart-1', '#3a6ea5', '#7aa5dc', '图表第 1 类（蓝）'),
+  c('supplement', '--chart-2', '#7a5aa6', '#b39ddb', '图表第 2 类（紫）'),
+  c('supplement', '--chart-3', '#1f8584', '#55c0bc', '图表第 3 类（青）'),
+  c('supplement', '--chart-4', '#6e7a1f', '#bcc85c', '图表第 4 类（橄榄）'),
+  c('supplement', '--chart-5', '#141715', '#eef2ee', '图表第 5 类（墨，与 --text 同值）'),
+]
+
 interface ScaleToken {
   name: string
   value: string

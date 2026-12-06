@@ -26,18 +26,6 @@
   flex: none;
 }
 
-.tools .seg [aria-checked='true'] .cnt {
-  color: var(--text-2);
-}
-
-/* 「邀请记录」的计数（样稿 .tools .seg em） */
-.cnt {
-  margin-left: var(--space-4);
-  font-family: var(--font-ui);
-  font-style: normal;
-  font-weight: var(--fw-semibold);
-  color: var(--text-2);
-}
 
 .rec {
   margin-top: var(--space-16);

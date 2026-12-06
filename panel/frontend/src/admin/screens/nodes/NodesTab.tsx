@@ -5,7 +5,7 @@ import { formatBytes, formatRegion } from '../../../core/format'
 import { navigate, parseHash, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { BulkAction, BulkBar, EmptyArt, PageActions, useNow } from '../../kit'
-import { Button, Checkbox, ConfirmModal, Empty, Flag, Menu, Pager, QueryView, SearchField, Segmented, Switch, useToast } from '../../../ui'
+import { Button, Checkbox, ConfirmModal, Empty, Flag, Menu, FilterTabs, Pager, QueryView, SearchField, Switch, useToast } from '../../../ui'
 import {
   activationHint,
   addressLabel,
@@ -348,23 +348,12 @@ export function NodesTab() {
               setOffset(0)
             }}
           />
-          <Segmented<NodeFilter>
+          <FilterTabs<NodeFilter>
             label="按状态筛选"
-            size="sm"
             value={filter}
             onChange={(v) => setParams({ f: v })}
-            options={FILTERS.map((f) => ({
-              value: f.value,
-              // 超过一页走服务端时本地只取到一部分，不显示计数，免得数不对
-              label: serverMode ? (
-                f.label
-              ) : (
-                <>
-                  {f.label}
-                  {counts[f.value] > 0 && <span className={s.count}>{counts[f.value]}</span>}
-                </>
-              ),
-            }))}
+            // 只给要处理的「离线」带数（设计规范第 6 节：不放总数）；超过一页走服务端时本地只取到一部分，不显示计数，免得数不对
+            items={FILTERS.map((f) => ({ value: f.value, label: f.label, ...(f.value === 'offline' && !serverMode && counts.offline > 0 ? { count: counts.offline } : {}) }))}
             className={sorting ? s.dimmed : undefined}
           />
           {filter === 'cert' && (
