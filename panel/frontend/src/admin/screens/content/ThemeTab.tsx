@@ -24,7 +24,6 @@ export function ThemeTab() {
         data-focus="theme"
         flush
         title="主题"
-        subtitle="用户端同一时间只用一套，明暗两组随用户切换"
         extra={
           <Button size="sm" icon={Add01Icon} onClick={() => setEditing({ kind: 'create', from: null })}>
             新建
@@ -52,7 +51,7 @@ export function ThemeTab() {
       <Card
         flush
         title="前端插槽"
-        subtitle="在用户端固定位置插入文本或 HTML；失焦自动保存，脚本、样式与事件属性会被过滤，类名只保留 slot- 开头的，图片只能用站内地址或 data:image"
+        subtitle="在用户端固定位置插入文本或 HTML"
       >
         <QueryView
           query={slots}

@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Input, QueryView, Table, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, Input, Menu, QueryView, Table, useToast } from '../../../ui'
 import { checkCoverForm, coverHostDeletedSchema, coverHostListSchema, coverHostSchema, existingCover, type CoverHost } from './coverForm'
 import { SUB_KEY, useFailure, useInvalidateSubscription } from './subscriptionQueries'
 import css from './CoverHosts.module.css'
+import subCss from './subscription.module.css'
 
 /** 订阅里用伪装域名代替入口 IP：真实地址只由订阅链接下的私有 DoH 解析（后端 node_cover_hosts） */
 export function CoverHosts() {
@@ -93,13 +94,13 @@ function CoverHostsView({ list }: { list: CoverHost[] }) {
   }
 
   return (
-    <Card title="伪装域名" subtitle="订阅里写域名，真实地址由私有 DoH 解析" flush>
+    <Card title="伪装域名" subtitle="只对 Clash Meta 与 sing-box 生效" flush>
       <div className={css.addRow}>
         <Input
           aria-label="入口地址"
           mono
           size="sm"
-          placeholder="入口 IP 或域名，如 203.0.113.10、2001:db8::10、entry.example.com"
+          placeholder="入口 IP 或域名"
           value={address}
           disabled={busy}
           error={errors.address}
@@ -114,7 +115,7 @@ function CoverHostsView({ list }: { list: CoverHost[] }) {
           aria-label="伪装域名"
           mono
           size="sm"
-          placeholder="伪装域名，如 cdn.example.com"
+          placeholder="cdn.example.com"
           value={cover}
           disabled={busy}
           error={errors.cover_host}
@@ -129,10 +130,6 @@ function CoverHostsView({ list }: { list: CoverHost[] }) {
           保存
         </Button>
       </div>
-      <p className={css.note}>
-        同一个入口地址上的节点和中转线路共用一个伪装域名，端口各自不同。同一个伪装域名可以再挂一个 IPv6 地址（IPv4 与 IPv6 各一个），私有 DoH 对 A 查询回 IPv4、对 AAAA 查询回 IPv6。入口地址也可以写域名（自家 DDNS，节点的服务器地址要写同一个域名）：DoH 回答时现解析，入口 IP 变了最迟约一秒后就答新地址，客户端按 30 秒缓存。只对 Clash Meta 和 sing-box（内核 1.12 及以上的官方客户端）生效，其它客户端的订阅仍写真实地址；
-        同一个地址再保存就是改写。改写或移除后，已经拉取过订阅的客户端要更新订阅才能继续连接。
-      </p>
       <Table
         label="伪装域名"
         rows={list}
@@ -156,9 +153,13 @@ function CoverHostsView({ list }: { list: CoverHost[] }) {
             header: '',
             align: 'right',
             render: (r) => (
-              <Button size="sm" variant="text" disabled={busy} onClick={() => setRemoving(r)}>
-                移除
-              </Button>
+              <Menu
+                label={`${r.address} 的操作`}
+                triggerLabel={`${r.address} 的操作`}
+                triggerClassName={subCss.rowMenu}
+                trigger={<span aria-hidden="true">⋯</span>}
+                entries={[{ key: 'remove', label: '移除', danger: true, disabled: busy, onSelect: () => setRemoving(r) }]}
+              />
             ),
           },
         ]}

@@ -67,7 +67,7 @@ function RuleGroupsForm({ saved }: { saved: RuleGroup[] }) {
   return (
     <Card
       title="分流规则"
-      subtitle="命中规则的连接走组里的节点"
+      subtitle="只对 Clash 系、sing-box、Surge、Surfboard 生效"
       flush
       aria-label="分流规则"
       footer={
@@ -86,10 +86,6 @@ function RuleGroupsForm({ saved }: { saved: RuleGroup[] }) {
         </div>
       }
     >
-      <p className={css.lead}>
-        每组在订阅里是一个手选的策略组，规则命中的连接走它。关着的组在任何订阅里都不出现。规则一行一条，写成「类型,值」，类型可用 {RULE_TYPES.join('、')}
-        （IP-ASN 只写进 Clash Meta 与 Surge）。组里一个可用节点都没有时，规则改为拒绝。只对 Clash 系、sing-box、Surge、Surfboard 生效。
-      </p>
       {drafts.length === 0 && <p className={css.empty}>没有分流组，订阅里不带分流规则。</p>}
       {drafts.map((d, i) => {
         const note = presetNote(d.preset)
@@ -107,8 +103,8 @@ function RuleGroupsForm({ saved }: { saved: RuleGroup[] }) {
                 onChange={(e) => update(d.key, { name: e.target.value })}
               />
               <Input
-                label="不进这组的落地国家"
-                hint="两位国家代码，逗号分隔；留空表示全部节点"
+                label="排除的落地国家"
+                placeholder="JP,US"
                 size="sm"
                 mono
                 value={d.countries}
@@ -137,7 +133,7 @@ function RuleGroupsForm({ saved }: { saved: RuleGroup[] }) {
               rows={6}
               value={d.rules}
               disabled={busy}
-              placeholder={'DOMAIN-SUFFIX,example.com\nIP-CIDR,198.51.100.0/24'}
+              placeholder={`DOMAIN-SUFFIX,example.com\nIP-CIDR,198.51.100.0/24\n可用类型：${RULE_TYPES.join(' ')}`}
               error={field(i, 'rules')}
               onChange={(e) => update(d.key, { rules: e.target.value })}
             />

@@ -12,7 +12,7 @@
 }
 
 .quiet {
-  padding: var(--space-16);
+  padding: var(--space-16) var(--row-pad-inline);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }

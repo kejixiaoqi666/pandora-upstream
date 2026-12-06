@@ -800,7 +800,7 @@ export function withDisabled(clusters: readonly Cluster[], key: string, requeste
 interface SwitchMeta {
   title: string
   desc: string
-  /** 连带影响，显示在说明下方 */
+  /** 打开（暂停）时的风险，一句 ≤ 25 字，只在确认框里出现 */
   note?: string
   /** 缺行时的实际效果：R58 的四个新开关缺行视为开启（true），auth.registration 缺行即关闭（false） */
   whenMissing: boolean
@@ -808,44 +808,24 @@ interface SwitchMeta {
 
 /** 按显示顺序。D-A-3 已决（5.A.2、R102）：设计稿的「订阅下发使用缓存」不做；三个没有代码读取的开关（ops.bulk_export / ops.reports / node.autoscale）后端从种子删除，字典也不再收；三个核心项（auth.login / subscription.renewal / client.config_sync）没有代码读取，迁移 00064 删去，essential 一并取消 */
 export const SWITCH_META: Readonly<Record<string, SwitchMeta>> = {
-  'auth.registration': { title: '暂停新用户注册', desc: '注册页不可用，邀请链接同样失效。', note: '实际能否注册还取决于「通知与插件 · 注册与验证」里的注册模式。', whenMissing: false },
-  'billing.checkout': { title: '暂停下单与支付', desc: '新购、续费、变更套餐、充值与发起支付一律拒绝；已发起支付的回调照常处理。', whenMissing: true },
-  'marketing.giftcard.redeem': { title: '暂停礼品卡兑换', desc: '用户端兑换礼品卡一律拒绝，发现卡码泄露时使用。', whenMissing: true },
-  'admin.writes': { title: '管理端只读模式', desc: '除降级开关、登录、修改自己的密码外，后台所有写操作都会被拒绝。', whenMissing: true },
-  'notify.email': { title: '暂停邮件投递', desc: '邮件留在队列里不发送，恢复后按序投递。', note: '暂停期间：要验证邮箱的注册、找回密码、邮件登录的第 1 步直接提示稍后再试，用户端也不显示找回密码与邮件登录入口；暂停前已发出的找回验证码照常可用。', whenMissing: true },
-  'notify.defense_telegram': { title: '防御告警发 Telegram', desc: '关掉后，节点防御与订阅防御的告警只进后台告警中心，不再发管理员群组；已排进群的不撤回。', whenMissing: true },
-  'release.security.insider_group': { title: '暂停内鬼组假订阅', desc: '开着时，内鬼组账号照旧拿真订阅，也不能再加入内鬼组；关掉才对组内账号下发假线路。上线验收后再关。', whenMissing: true },
-  'release.security.watch_groups': { title: '暂停观察组诱饵', desc: '开着时，观察组里的订阅照旧拿真地址，也不能再入组或均分；关掉才给组内订阅下发本组诱饵。放回与升内鬼组不受影响。', whenMissing: true },
-  'release.subscription.legacy_link': { title: '停用旧版订阅地址', desc: '开着时，旧版（Xboard）订阅地址 /api/v1/client/subscribe?token= 与不存在的路径一样回 404；关掉后旧链接照常能拉。', note: '从 Xboard 迁入的站点升级时已自动保持可用；新装的站点缺省停用。旧地址能拉时，令牌在链接的查询串里，沿途的访问日志（CDN、反向代理）可能记下它；停用后，手里还是旧链接的用户全部拉不到订阅。', whenMissing: true },
+  'auth.registration': { title: '暂停新用户注册', desc: '注册页与邀请链接都不可用', whenMissing: false },
+  'billing.checkout': { title: '暂停下单与支付', desc: '新购、续费、充值与发起支付一律拒绝', whenMissing: true },
+  'marketing.giftcard.redeem': { title: '暂停礼品卡兑换', desc: '用户端兑换一律拒绝，卡码泄露时用', whenMissing: true },
+  'admin.writes': { title: '管理端只读模式', desc: '后台写操作一律拒绝，降级开关除外', whenMissing: true },
+  'notify.email': { title: '暂停邮件投递', desc: '邮件留在队列，恢复后按序投递', note: '注册、找回密码与邮件登录将暂不可用', whenMissing: true },
+  'notify.defense_telegram': { title: '防御告警发 Telegram', desc: '关掉后告警只进后台告警中心', whenMissing: true },
+  'release.security.insider_group': { title: '暂停内鬼组假订阅', desc: '开着时内鬼组账号照旧拿真订阅', whenMissing: true },
+  'release.security.watch_groups': { title: '暂停观察组诱饵', desc: '开着时观察组订阅照旧拿真地址', whenMissing: true },
+  'release.subscription.legacy_link': { title: '停用旧版订阅地址', desc: '旧版 Xboard 订阅地址一律回 404', note: '还在用旧链接的用户将拉不到订阅', whenMissing: true },
   // 下面三个由迁移 00209 按库里是否在用来种：新装和没用过的种成暂停，升级前已在用的保持原样
-  'security.access_evidence': {
-    title: '暂停访问留证',
-    desc: '面板不再接收、保存节点上报的访问记录；已经存下的照常能查，到保留期自动清理。',
-    note: '访问留证记的是：哪个账号、从哪个来源 IP、在什么时候、连了哪个目标域名或 IP 的哪个端口。新装时这一项是暂停的，要留证再关掉。切换后连着的节点会自动重连一次，马上按新设置收或不收，不影响用户上网。',
-    whenMissing: true,
-  },
-  'security.device_probe': {
-    title: '暂停设备特征上报',
-    desc: '用户端上报的设备特征（系统平台、屏幕尺寸、CPU 核数、时区）不再接收；已有的数据照常用于找同设备的账号。',
-    note: '新装时这一项是暂停的，要收设备特征再关掉。用户登录用户端后会静默上报一次，用户看不到提示；暂停时收到的上报不保存。',
-    whenMissing: true,
-  },
-  'security.ip_intel_fetch': {
-    title: '暂停下载外部 IP 情报',
-    desc: '面板不再去公网下载 ASN 表、Tor 出口名单与云厂商地址段；已经下载的数据照常参与判断。CrowdSec 名单与自定义灰名单不归这一项管。',
-    note: '新装时这一项是暂停的，要下载再关掉。',
-    whenMissing: true,
-  },
-  'node.geosite_fetch': {
-    title: '暂停下载域名分类数据',
-    desc: '面板不再去 GitHub 下载 v2fly 域名表（路由条件「域名分类」用它）；已经下载的照常用。',
-    note: '缺省开着下载，但只在有启用的路由规则用到「域名分类」时才下载，有数据后每 6 小时比一次有没有新版。还没下载过时，只有用了域名分类的节点暂缓下发新配置（照旧跑现有配置），同一台服务器上别的节点照常下发；节点列表里显示「暂缓下发」和卡在哪。',
-    whenMissing: true,
-  },
+  'security.access_evidence': { title: '暂停访问留证', desc: '不再接收节点上报的访问记录', note: '在线节点会重连一次，之后不再留证', whenMissing: true },
+  'security.device_probe': { title: '暂停设备特征上报', desc: '不再接收用户端上报的设备特征', whenMissing: true },
+  'security.ip_intel_fetch': { title: '暂停下载外部 IP 情报', desc: '不再从公网下载 ASN、Tor 与云厂商名单', whenMissing: true },
+  'node.geosite_fetch': { title: '暂停下载域名分类数据', desc: '不再从 GitHub 下载 v2fly 域名表', note: '用「域名分类」的节点可能暂缓下发', whenMissing: true },
   // 三个售卖入口的发布开关（迁移 00210）：升级时库里已经在用的种成不暂停，新装和没用过的种成暂停
-  'release.billing.node_shop': { title: '暂停用户端购买独立节点', desc: '开着时，用户端的独立节点商品列表为空，报价与下单一律拒绝；已买下的节点授权照常可用，到期前不能续费。', note: '新装缺省开着。要卖独立节点时关掉；后台的节点商品照常可以建和改。', whenMissing: true },
-  'release.billing.traffic_boost': { title: '暂停用户端购买流量加油包', desc: '开着时，用户端拿不到加油包报价，也不能下单；已买的加油包流量照常可用。', note: '新装缺省开着。要卖加油包时关掉；套餐里的加油包档位照常可以配。', whenMissing: true },
-  'release.billing.onchain': { title: '暂停链上 USDT 支付方式', desc: '开着时，易支付渠道里以 usdt 开头的支付方式不出现在用户端，也不能用它发起支付；已发起的支付回调照常入账。', note: '新装缺省开着。要收链上 USDT 时关掉；Coinbase 等别的渠道不受它管。', whenMissing: true },
+  'release.billing.node_shop': { title: '暂停用户端购买独立节点', desc: '用户端不能购买与续费独立节点', whenMissing: true },
+  'release.billing.traffic_boost': { title: '暂停用户端购买流量加油包', desc: '用户端不能购买流量加油包', whenMissing: true },
+  'release.billing.onchain': { title: '暂停链上 USDT 支付方式', desc: '用户端不显示 usdt 开头的支付方式', whenMissing: true },
 }
 
 type SwitchKind = 'toggle' | 'missing'
@@ -870,7 +850,7 @@ const metaOrder = (code: string) => {
 export function switchViews(rows: readonly SwitchRow[]): SwitchView[] {
   const views: SwitchView[] = rows.map((r) => {
     const meta = SWITCH_META[r.code]
-    const base = { code: r.code, title: meta?.title ?? r.code, desc: meta?.desc ?? '前端字典里还没有这个开关的说明；打开「已开启」即关闭这项功能（后端 enabled=false）。', note: meta?.note, reason: r.reason }
+    const base = { code: r.code, title: meta?.title ?? r.code, desc: meta?.desc ?? '暂无说明', note: meta?.note, reason: r.reason }
     return { ...base, kind: 'toggle', degraded: !r.enabled, status: r.enabled ? '关闭' : '已开启' }
   })
   const present = new Set(rows.map((r) => r.code))
@@ -881,7 +861,7 @@ export function switchViews(rows: readonly SwitchRow[]): SwitchView[] {
       code,
       title: meta.title,
       desc: meta.desc,
-      note: `这个租户没有这一行，${degraded ? '按已暂停处理' : '按未暂停处理'}，也不能在这里切换。`,
+      note: meta.note,
       kind: 'missing',
       degraded,
       reason: null,

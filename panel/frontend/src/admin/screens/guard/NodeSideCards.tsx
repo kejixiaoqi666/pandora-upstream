@@ -14,7 +14,7 @@ type NodeUsage = NonNullable<AccountProfile['node']>
 export function NodeIPCard({ node, onOpen }: { node: NodeIP; onOpen: (t: ProfileTarget) => void }) {
   const d = node.defense
   return (
-    <Card title="节点侧" subtitle="节点防御层的记录；账号由设备键反查（近 30 天）" flush={node.holders.length > 0 && !d}>
+    <Card title="节点侧" subtitle="近 30 天" flush={node.holders.length > 0 && !d}>
       {d && (
         <KvList boxed>
           <KvRow label="探测事件（近 30 天）">{d.events} 条{d.last_seen ? `，最近 ${formatDateTime(d.last_seen)}` : ''}</KvRow>
@@ -42,7 +42,7 @@ export function NodeUsageCards({ node, onOpen }: { node: NodeUsage; onOpen: (t: 
   return (
     <>
       {node.flagged.length > 0 && (
-        <Card title="被节点防御层记过的来源" subtitle="这个账号拉订阅用过的地址，在节点上有探测记录或被封" flush>
+        <Card title="被节点防御层记过的来源" flush>
           <Table<NodeUsage['flagged'][number]>
             label="被记过的来源"
             rows={node.flagged}
@@ -56,7 +56,7 @@ export function NodeUsageCards({ node, onOpen }: { node: NodeUsage; onOpen: (t: 
           />
         </Card>
       )}
-      <Card title="节点使用" subtitle="近 31 天。来源地址数 = 当天在节点上出现的不同地址（手机换网也会增加）" flush>
+      <Card title="节点使用" subtitle="近 31 天" flush>
         <Table<NodeUsage['days'][number]>
           label="每日节点使用"
           rows={[...node.days].reverse()}
@@ -90,7 +90,7 @@ export function NodeUsageCards({ node, onOpen }: { node: NodeUsage; onOpen: (t: 
 /** 账号画像的登录与注册来源：只有归类结果（运营商、国家、网络性质），没有 IP */
 export function LoginSourcesCard({ logins }: { logins: AccountProfile['logins'] }) {
   return (
-    <Card title="登录与注册来源" subtitle="登录或注册成功时按离线库归类后记下，不存 IP；只有功能上线之后的登录才有记录" flush>
+    <Card title="登录与注册来源" subtitle="不存 IP" flush>
       <Table<AccountProfile['logins'][number]>
         label="登录与注册来源"
         rows={logins}

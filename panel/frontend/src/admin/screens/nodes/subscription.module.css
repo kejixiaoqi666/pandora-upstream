@@ -15,10 +15,28 @@
 
 /* 附加设置卡里开关行下面的数字输入（每小时拉取上限）：与 SettingRow 同样的留白与分隔线 */
 .extrasField {
-  padding: var(--space-16);
+  padding: var(--space-16) var(--row-pad-inline);
   border-top: 1px solid var(--border);
 }
 
+
+/* 行尾「⋯」菜单的触发按钮（伪装域名、替换映射、订阅域名、DoH 密钥、分流组） */
+.rowMenu {
+  width: 32px; /* 几何 */
+  height: 32px; /* 几何 */
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-h3);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rowMenu:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
 
 /* 模板表客户端列：名称 + （fallback 行的）「默认」标签 */
 .clients {

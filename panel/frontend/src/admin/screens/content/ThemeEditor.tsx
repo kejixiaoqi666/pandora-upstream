@@ -15,7 +15,7 @@ export function ThemeEditor({ target, onClose }: { target: ThemeTarget | null; o
   const title = !target ? '' : creating ? '新建主题' : `编辑「${target.theme.name}」`
   const subtitle =
     target?.kind === 'edit' && target.theme.is_active
-      ? '这是正在使用的主题：保存后用户端刷新页面即生效'
+      ? '正在使用，保存后用户端刷新即生效'
       : copySource
         ? `基于「${copySource.name}」复制`
         : undefined
@@ -111,7 +111,6 @@ function EditorBody({ formId, target, onBusy, onClose }: { formId: string; targe
         {THEME_COLORS.map(([key, token, label]) => (
           <ColorRow key={key} colorKey={key} token={token} label={label} value={form.colors[key]} error={errors[`tokens.light.${token}`]} onChange={(v) => set('colors', { ...form.colors, [key]: v })} />
         ))}
-        <p className={css.hint}>深色模式的品牌色按这里的品牌色自动推出，保存时一并更新；其余深色颜色沿用来源主题。</p>
       </div>
     </form>
   )

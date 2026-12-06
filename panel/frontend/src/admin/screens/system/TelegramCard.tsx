@@ -154,14 +154,14 @@ function TelegramDialogForm({
           mono
           inputMode="numeric"
           placeholder="如 -1002231180042"
-          hint="测试消息的默认目标；收款、工单提醒也发到这个群"
+          hint="测试、收款与工单提醒发到这里"
           {...main.text('chatId', 'admin_chat_id')}
           onBlur={commitMain}
         />
         <Input label="Bot 用户名" mono placeholder="@pandora_notify_bot" {...main.text('username', 'bot_username')} onBlur={commitMain} />
         <div className={`${css.span2} ${css.sectionHead}`}>管理员群组话题</div>
         <div className={`${css.span2} ${css.faint}`}>
-          管理员群组开了「话题」时，按类别发到各自的话题；留空发到群主线。话题 id 是话题链接 t.me/c/…/<b>数字</b> 最后一段；话题被删时自动改发群主线。
+          话题 id 是话题链接 t.me/c/…/<b>数字</b> 的最后一段
         </div>
         {TOPIC_FIELDS.map((t) => (
           <Input key={t.key} label={t.label} mono inputMode="numeric" placeholder="留空 = 群主线" hint={t.hint} {...extras.text(t.form, t.key)} />
@@ -169,29 +169,29 @@ function TelegramDialogForm({
         <div className={`${css.span2} ${css.sectionHead}`}>机器人与群组</div>
         <div className={css.span2}>
           <Switch label="/sub 命令：在 Telegram 里发订阅链接" {...extras.toggle('subCommand')} />
-          <div className={css.faint}>订阅链接等同于账号凭据，私聊里发出后谁拿到都能用；缺省关闭</div>
+          <div className={css.faint}>私聊里发出的订阅链接谁拿到都能用</div>
         </div>
         <div className={css.span2}>
           <TextArea
             label="/start 欢迎文案"
             placeholder="留空使用内置欢迎语"
-            hint="用户直接发 /start（不带绑定码）时回复这段；最多 1000 字"
+            hint="不带绑定码发 /start 时回复"
             rows={3}
             {...extras.text('startMessage', 'start_message')}
           />
         </div>
         <div className={css.span2}>
           <Switch label="入群审核" {...extras.toggle('joinReview')} />
-          <div className={css.faint}>用户申请加入下面的用户群时，已绑定账号、账号未停用且有有效订阅的自动通过，否则拒绝。群要开启「申请加入」，bot 要是群管理员并有邀请成员权限</div>
+          <div className={css.faint}>有效订阅的绑定账号自动通过；bot 需是群管理员</div>
         </div>
         <Input label="用户群 Chat ID" mono inputMode="numeric" placeholder="如 -1001234567890" {...extras.text('userGroupChatId', 'user_group_chat_id')} />
         <Input
           label="讨论群链接"
           placeholder="https://t.me/…"
-          hint="填了以后用户端「账号 → Telegram」显示这个入口"
+          hint="显示在用户端「账号 → Telegram」"
           {...extras.text('discussLink', 'discuss_link')}
         />
-        {dirty && <div className={`${css.span2} ${css.warn}`}>还有没保存下去的内容（保存中，或校验没通过）；发送测试用的是已保存的配置。</div>}
+        {dirty && <div className={`${css.span2} ${css.warn}`}>有未保存的内容，发送测试用的是已保存的配置</div>}
       </div>
     </Modal>
   )

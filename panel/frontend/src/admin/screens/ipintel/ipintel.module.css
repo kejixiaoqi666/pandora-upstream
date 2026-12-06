@@ -333,7 +333,7 @@ button.barRow[aria-pressed='true'] {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
-  padding: var(--space-12);
+  padding: var(--space-12) var(--row-pad-inline);
   border-bottom: 1px solid var(--border);
 }
 
@@ -453,7 +453,7 @@ button.barRow[aria-pressed='true'] {
 }
 
 .filters {
-  padding: var(--space-16);
+  padding: var(--space-16) var(--row-pad-inline);
 }
 
 .chip {

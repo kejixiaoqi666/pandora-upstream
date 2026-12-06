@@ -26,7 +26,7 @@ export function HomeOverview() {
   return (
     <Card
       title="防御概况"
-      subtitle={hours === 24 ? '最近 24 小时，订阅与网站入口合计' : '最近 7 天，订阅与网站入口合计'}
+      subtitle={hours === 24 ? '最近 24 小时' : '最近 7 天'}
       extra={<Segmented size="sm" label="统计窗口" options={WINDOWS} value={String(hours)} onChange={(v) => setHours(Number(v))} />}
     >
       <QueryView query={overview} rows={3} isEmpty={() => false} empty={null}>

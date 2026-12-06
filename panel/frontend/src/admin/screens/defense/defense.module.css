@@ -82,7 +82,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--space-16);
-  padding: var(--space-16);
+  padding: var(--space-16) var(--row-pad-inline);
   border-bottom: 1px solid var(--border);
 }
 
@@ -104,20 +104,6 @@
   gap: var(--space-4);
 }
 
-/* 覆盖行的操作按钮：窄屏时排在说明下面，不挤在一行 */
-.rowActions {
-  display: flex;
-  gap: var(--space-8);
-  flex-shrink: 0;
-}
-
-@media (max-width: 639px) {
-  .rowActions {
-    width: 100%;
-    justify-content: flex-end;
-  }
-}
-
 .rowHead {
   display: flex;
   flex-wrap: wrap;
@@ -132,12 +118,6 @@
 }
 
 .rowDesc {
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-  line-height: var(--lh-body);
-}
-
-.rowNote {
   color: var(--text-2);
   font-size: var(--fs-body-sm);
   line-height: var(--lh-body);
@@ -309,6 +289,25 @@
   gap: var(--space-4);
 }
 
+/* 覆盖行行尾「⋯」菜单的触发按钮 */
+.rowMenu {
+  width: 32px; /* 几何 */
+  height: 32px; /* 几何 */
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-h3);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rowMenu:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 /* 档位卡：选择条 + 一句话说明 */
 .presetBox {
   display: grid;
@@ -316,38 +315,11 @@
   justify-items: start;
 }
 
-/* 高级区：原生 details 折叠，默认收起 */
-.advanced {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
-.advanced[open] {
-  padding-bottom: var(--space-12);
-}
-
-.advancedHead {
-  cursor: pointer;
-  padding: var(--space-12) var(--space-16);
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-  font-weight: var(--fw-regular);
-}
-
-.advanced > :not(summary) {
-  margin: 0 var(--space-12);
-}
-
 /* 总览顶部：没事时一行绿色结论；有事时逐条列出，严重的在前 */
 .calm {
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  padding: var(--space-12) var(--space-16);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -416,14 +388,6 @@
   display: grid;
   gap: var(--space-4);
   align-content: start;
-  padding: var(--space-12) var(--space-16);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
-.roleMain {
-  border-color: var(--border-strong);
 }
 
 .roleLabel {

@@ -58,11 +58,11 @@ function RetentionCard({ saved }: { saved: Retention }) {
     <div className={sys.stack} data-focus="retention">
       <Card
         title="各类数据留多久"
-        subtitle="每天凌晨分批清理；账本、订单、支付不在这里，不会删"
+        subtitle="账本、订单与支付不会删"
         flush
         footer={
           <div className={css.footer}>
-            <span className={css.faint}>{dirty ? '有没保存的改动' : '保存后下一次清理就按新的天数'}</span>
+            <span className={css.faint}>{dirty ? '有没保存的改动' : ''}</span>
             <span>
               {dirty && (
                 <Button
@@ -100,7 +100,7 @@ function RetentionCard({ saved }: { saved: Retention }) {
                   inputMode="numeric"
                   aria-label={`${retentionLabel(it.field)}留多少天`}
                   value={form.days[it.field] ?? ''}
-                  hint={`${it.min}–${it.max} 天，缺省 ${it.default}`}
+                  suffix="天"
                   error={errors[`days.${it.field}`]}
                   disabled={save.isPending}
                   onChange={(e) => {
@@ -116,7 +116,7 @@ function RetentionCard({ saved }: { saved: Retention }) {
       <Card title="备份">
         <SettingRow
           title="每周一份全量备份"
-          description="每天的备份只带核心数据（账号、订阅、订单、账本、设置、审计、工单等），流量曲线、访问留证、拉取日志、风控与防御统计只带表结构。打开后每周再在本机留一份整库备份（最新 2 份，不传异地），和上面的天数一起保存。"
+          description="每周在本机多留一份整库备份"
           checked={form.weekly}
           disabled={save.isPending}
           onChange={(v) => setForm({ ...form, weekly: v })}

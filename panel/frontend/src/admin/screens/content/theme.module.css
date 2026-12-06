@@ -22,13 +22,6 @@
   gap: var(--space-12);
 }
 
-.hint {
-  margin: var(--space-8) 0 0;
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-  line-height: var(--lh-body);
-}
-
 /* ---- 主题行（lead 色块条） ---- */
 .sws {
   display: flex;
@@ -95,7 +88,7 @@
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
   gap: var(--space-16);
-  padding: var(--space-12) var(--space-16);
+  padding: var(--space-12) var(--row-pad-inline);
   border-bottom: 1px solid var(--border);
 }
 

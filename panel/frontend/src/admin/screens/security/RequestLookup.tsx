@@ -47,7 +47,6 @@ function Results({ data }: { data: RequestLookupResult }) {
         </article>)}
       </section>
     </div>
-    <p className={css.note}>两侧各列原记录，不逐条配对。订阅属主不一定是使用者；网关放行、服务端生成都不能证明客户端已收到。</p>
   </div>
 }
 

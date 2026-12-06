@@ -90,7 +90,7 @@ export function DownloadsCard() {
   const pending = save.isPending
 
   return (
-    <Card title="客户端下载" subtitle="用户端「添加到 App」里按系统给的官方下载入口；只收 https 网页地址，一条都不填就不显示下载入口">
+    <Card title="客户端下载" subtitle="显示在用户端「添加到 App」里">
       {settings.isPending && <Skeleton height={32} />}
       {settings.isError && (
         <QueryView query={settings} empty={null}>

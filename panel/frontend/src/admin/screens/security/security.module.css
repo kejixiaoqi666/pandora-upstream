@@ -263,10 +263,6 @@ tr[aria-expanded='true'] .chevron {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
 }
 
 .boxHead {
@@ -274,7 +270,7 @@ tr[aria-expanded='true'] .chevron {
   align-items: center;
   gap: var(--space-8);
   height: 48px;
-  padding: 0 var(--space-16);
+  padding: 0 var(--row-pad-inline);
   border-bottom: 1px solid var(--border);
   flex: none;
 }
@@ -292,7 +288,7 @@ tr[aria-expanded='true'] .chevron {
 
 .boxFilter {
   height: auto;
-  padding: var(--space-8) var(--space-16);
+  padding: var(--space-8) var(--row-pad-inline);
   border-bottom: 1px solid var(--border);
 }
 
@@ -308,7 +304,7 @@ tr[aria-expanded='true'] .chevron {
   align-items: center;
   gap: var(--space-12);
   min-height: 38px;
-  padding: 0 var(--space-16);
+  padding: 0 var(--row-pad-inline);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
@@ -323,7 +319,7 @@ tr[aria-expanded='true'] .chevron {
     grid-template-columns: auto auto auto minmax(0, 1fr);
     row-gap: var(--space-2);
     height: auto;
-    padding: var(--space-8) var(--space-16);
+    padding: var(--space-8) var(--row-pad-inline);
   }
 
   .logRow .logAccount {
@@ -433,7 +429,7 @@ tr[aria-expanded='true'] .chevron {
 }
 
 .empty {
-  padding: var(--space-32) var(--space-16);
+  padding: var(--space-32) var(--row-pad-inline);
 }
 
 .boxFoot {
@@ -441,7 +437,7 @@ tr[aria-expanded='true'] .chevron {
   align-items: center;
   gap: var(--space-8);
   height: 48px;
-  padding: 0 var(--space-16);
+  padding: 0 var(--row-pad-inline);
   border-top: 1px solid var(--border);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
@@ -450,18 +446,14 @@ tr[aria-expanded='true'] .chevron {
 /* ---- 降级开关（样稿 .swt / .sst）----------------------------------------- */
 .swt {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-16);
-  padding: var(--space-16);
+  padding: var(--space-12) var(--row-pad-inline);
   border-bottom: 1px solid var(--border);
 }
 
 .swt:last-child {
   border-bottom: 0;
-}
-
-.swtPaused {
-  background: var(--danger-soft);
 }
 
 .swtMain {
@@ -486,28 +478,9 @@ tr[aria-expanded='true'] .chevron {
   white-space: nowrap;
 }
 
-.swtCode {
-  font-family: var(--font-mono);
-  font-size: var(--fs-body-sm);
-  font-weight: var(--fw-regular);
-  color: var(--text-2);
-}
-
 .swtDesc {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-  line-height: var(--lh-body);
-}
-
-.swtImp {
-  font-size: var(--fs-body-sm);
-  color: var(--warn);
-  line-height: var(--lh-body);
-}
-
-.swtWhy {
-  font-size: var(--fs-body-sm);
-  color: var(--danger);
   line-height: var(--lh-body);
 }
 
@@ -529,16 +502,13 @@ tr[aria-expanded='true'] .chevron {
 /* ---- 告警中心 ------------------------------------------------------------ */
 .alertList {
   display: grid;
-  gap: var(--space-8);
 }
 
 .alert {
   display: grid;
   gap: var(--space-4);
-  padding: var(--space-12) var(--space-16);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  padding: var(--space-12) var(--row-pad-inline);
+  border-bottom: 1px solid var(--border);
   font-size: var(--fs-body-sm);
 }
 

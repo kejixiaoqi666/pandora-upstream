@@ -38,7 +38,6 @@ export function CreateHookModal({ open, events, existing, onClose, onCreated }: 
       size={560}
       dismissible={!busy}
       title="新建钩子"
-      subtitle="事件发生时，面板向插件端点投递签名的 JSON"
       actions={
         <>
           <Button size="dialog" variant="text" onClick={onClose} disabled={busy}>
@@ -92,7 +91,7 @@ export function HookModal({ hook, events, onClose, onSaved }: { hook: Hook; even
   const [form, setForm] = useState<HookForm>(() => hookFormFrom(hook))
   const [errors, setErrors] = useState<Record<string, string>>({})
   const save = useSaveHook((r) => {
-    toast('钩子已保存')
+    toast(form.secret.trim() ? '钩子已保存；插件那边要同步换成新密钥' : '钩子已保存')
     onSaved(r)
   }, setErrors)
   const edit = (patch: Partial<HookForm>) => setForm((f) => ({ ...f, ...patch }))
@@ -127,8 +126,8 @@ export function HookModal({ hook, events, onClose, onSaved }: { hook: Hook; even
         <Input label="名称" value={form.name} error={errors.name} disabled={busy} onChange={(e) => edit({ name: e.target.value })} />
         <Input label="说明（可选）" value={form.description} disabled={busy} onChange={(e) => edit({ description: e.target.value })} />
         <Input label="端点 URL" fieldClassName={shared.span2} mono value={form.endpoint} error={errors.endpoint_url} disabled={busy} onChange={(e) => edit({ endpoint: e.target.value })} />
-        <Input label="超时（毫秒）" mono inputMode="numeric" value={form.timeoutMs} error={errors.timeout_ms} hint="500–30000" disabled={busy} onChange={(e) => edit({ timeoutMs: e.target.value })} />
-        <Input label="最多尝试次数" mono inputMode="numeric" value={form.maxAttempts} error={errors.max_attempts} hint="1–10，失败后退避重试" disabled={busy} onChange={(e) => edit({ maxAttempts: e.target.value })} />
+        <Input label="超时" suffix="毫秒" inputMode="numeric" value={form.timeoutMs} error={errors.timeout_ms} disabled={busy} onChange={(e) => edit({ timeoutMs: e.target.value })} />
+        <Input label="最多尝试" suffix="次" inputMode="numeric" value={form.maxAttempts} error={errors.max_attempts} disabled={busy} onChange={(e) => edit({ maxAttempts: e.target.value })} />
 
         <div className={`${shared.span2} ${css.section}`}>订阅事件</div>
         <div className={shared.span2}>
@@ -160,7 +159,6 @@ export function HookModal({ hook, events, onClose, onSaved }: { hook: Hook; even
           mono
           value={form.secret}
           placeholder={hook.has_secret ? '已设置，留空不修改' : '未设置'}
-          hint="填写后立即替换，插件那边要同步改成新密钥"
           disabled={busy}
           onChange={(e) => edit({ secret: e.target.value })}
         />
@@ -200,7 +198,7 @@ export function SecretModal({ secret, onClose }: { secret: { secret: string; hin
       }
     >
       <div className={shared.stack}>
-        <p className={shared.faint}>{secret?.hint || '签名密钥只显示这一次，请立刻填进插件那边的配置'}。面板用它对每次投递签名，插件据此验签；库里只存密文，关掉后谁都读不回来。</p>
+        <p className={shared.faint}>{secret?.hint || '签名密钥只显示这一次，请立刻填进插件那边的配置'}。</p>
         <code className={css.secret}>{secret?.secret}</code>
       </div>
     </Modal>

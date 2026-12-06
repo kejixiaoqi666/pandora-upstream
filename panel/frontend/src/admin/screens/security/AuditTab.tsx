@@ -312,13 +312,13 @@ function ExportModal({ open, filter, total, onClose }: { open: boolean; filter: 
       <div className={css.form}>
         <p className={css.lead}>
           {conditions.length ? `按当前筛选（${conditions.join('，')}）导出` : '导出全部审计记录'}
-          {total !== null && `，列表里共 ${formatCount(total)} 条`}。起止日期可以不填，结束日期含当天。
+          {total !== null && `，列表里共 ${formatCount(total)} 条`}。
         </p>
         <div className={css.pair}>
           <Input label="开始日期" type="date" value={from} error={errors.from} disabled={busy} onChange={(e) => setFrom(e.target.value)} />
           <Input label="结束日期" type="date" value={to} error={errors.to} disabled={busy} onChange={(e) => setTo(e.target.value)} />
         </div>
-        <p className={css.note}>文件含明文来源 IP；一次最多 5 万行，超过请缩小时间范围。导出本身也会记一条审计。</p>
+        <p className={css.note}>文件含明文来源 IP，注意保管</p>
       </div>
     </Modal>
   )

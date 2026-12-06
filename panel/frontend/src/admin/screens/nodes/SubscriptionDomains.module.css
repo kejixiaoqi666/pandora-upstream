@@ -6,7 +6,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
-  padding: var(--space-12) var(--space-16);
+  padding: var(--space-12) var(--row-pad-inline);
   border-bottom: 1px solid var(--border);
 }
 
@@ -31,7 +31,7 @@
 
 /* 添加行下方、表格上方的错误提示 */
 .alertWrap {
-  padding: var(--space-12) var(--space-16) 0;
+  padding: var(--space-12) var(--row-pad-inline) 0;
 }
 
 @media (max-width: 639px) {

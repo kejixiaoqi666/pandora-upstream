@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Checkbox, Input, Switch, Table, useToast } from '../../../ui'
+import { Button, Card, Checkbox, Input, Menu, Switch, Table, useToast } from '../../../ui'
 import {
   NO_DOH_FORMATS,
   REWRITE_CLIENTS,
@@ -12,6 +12,7 @@ import {
 } from './subscription'
 import { useFailure, useInvalidateSubscription } from './subscriptionQueries'
 import css from './HostRewrites.module.css'
+import subCss from './subscription.module.css'
 
 /** 节点地址替换映射：像查找替换，在选中的客户端的订阅里把某个节点地址换成另一个地址 */
 export function HostRewrites({ list }: { list: HostRewrite[] }) {
@@ -83,7 +84,7 @@ export function HostRewrites({ list }: { list: HostRewrite[] }) {
   }
 
   return (
-    <Card title="替换映射" subtitle="像查找替换：把节点地址换成另一个地址" flush>
+    <Card title="替换映射" flush>
       <div className={css.addBox}>
         <div className={css.addRow}>
           <Input
@@ -130,11 +131,6 @@ export function HostRewrites({ list }: { list: HostRewrite[] }) {
           </Button>
         </div>
       </div>
-      <p className={css.note}>
-        只换节点的服务器地址，规则、分组和 SNI 不动；地址不区分大小写，一次精确匹配、不连环替换。
-        同一个地址在同一种客户端上只能有一条启用的替换。已经用伪装域名的客户端（Clash Meta、Stash、Loon、sing-box）若也选中，替换优先，不再走伪装域名。
-        只有 AAAA 记录的域名，没有 IPv6 的客户端网络连不上。保存后客户端要更新订阅才会生效。
-      </p>
       <Table
         label="替换映射"
         rows={list}
@@ -167,9 +163,13 @@ export function HostRewrites({ list }: { list: HostRewrite[] }) {
             header: '',
             align: 'right',
             render: (r) => (
-              <Button size="sm" variant="text" disabled={busy} onClick={() => void removeNow(list.indexOf(r))}>
-                移除
-              </Button>
+              <Menu
+                label={`${r.find} 的操作`}
+                triggerLabel={`${r.find} 的操作`}
+                triggerClassName={subCss.rowMenu}
+                trigger={<span aria-hidden="true">⋯</span>}
+                entries={[{ key: 'remove', label: '移除', danger: true, disabled: busy, onSelect: () => void removeNow(list.indexOf(r)) }]}
+              />
             ),
           },
         ]}

@@ -37,27 +37,13 @@ export interface LevelDef {
   code: 'L2' | 'L3' | 'L4' | 'L5'
   name: string
   desc: string
-  /** 这一级怎么被触发的补充说明（L4/L5 只执行面板下发的规则，节点自己不判） */
-  note?: string
 }
 
 export const LEVELS: readonly LevelDef[] = [
-  { key: 'level2', code: 'L2', name: 'L2 降级', desc: '给可疑来源的握手限速、拒绝回落转发；不断开连接，真用户偶发误伤也只是慢一点。' },
-  { key: 'level3', code: 'L3', name: 'L3 拖延', desc: '把高分来源拖进慢速应答，耗掉扫描器的时间和连接；有每来源与全局上限。' },
-  {
-    key: 'level4',
-    code: 'L4',
-    name: 'L4 临时封禁',
-    desc: '在连接入口丢弃来源，数分钟到数小时后自动解除。',
-    note: '只执行「拦截规则」里的 L4 规则（决策引擎自动生成或手工添加）；开了内核层的节点还会在防火墙层丢包。',
-  },
-  {
-    key: 'level5',
-    code: 'L5',
-    name: 'L5 长期封禁',
-    desc: '确认的恶意来源封禁，最长 30 天，必须能被人工解除。',
-    note: '只执行人工确认过的 L5 规则；决策引擎只会提议，不会自动生成。',
-  },
+  { key: 'level2', code: 'L2', name: 'L2 降级', desc: '给可疑来源限速，不断开连接' },
+  { key: 'level3', code: 'L3', name: 'L3 拖延', desc: '把高分来源拖进慢速应答' },
+  { key: 'level4', code: 'L4', name: 'L4 临时封禁', desc: '按拦截规则丢弃来源，到期自动解除' },
+  { key: 'level5', code: 'L5', name: 'L5 长期封禁', desc: '只执行人工确认的封禁规则' },
 ]
 
 export interface SettingsForm {
@@ -91,15 +77,15 @@ export interface PresetDef {
 const allLevels = (mode: DefenseMode): SettingsForm => ({ mode, level2: mode, level3: mode, level4: mode, level5: mode })
 
 export const PRESETS: readonly PresetDef[] = [
-  { key: 'monitor', label: '观察', summary: '只记账，不动任何连接；“如果执行会怎样”的计数照常统计。', form: allLevels('monitor') },
+  { key: 'monitor', label: '观察', summary: '只记账，不动任何连接', form: allLevels('monitor') },
   {
     key: 'standard',
     label: '标准（推荐）',
-    summary: '自动给可疑来源降级限速、拖进慢速应答；封禁只记账，不真丢连接。',
+    summary: '自动降级与拖延，封禁只记账',
     form: { mode: 'enforce', level2: 'enforce', level3: 'enforce', level4: 'monitor', level5: 'monitor' },
   },
-  { key: 'strict', label: '严格', summary: '在标准的基础上，按「拦截规则」里的规则真正丢弃来源（含人工确认的长期封禁）。', form: allLevels('enforce') },
-  { key: 'off', label: '关闭', summary: '应急用：节点只收集信息，不做任何处置。', form: allLevels('off') },
+  { key: 'strict', label: '严格', summary: '在标准之上按拦截规则真正封禁', form: allLevels('enforce') },
+  { key: 'off', label: '关闭', summary: '应急用：只收集信息，不做处置', form: allLevels('off') },
 ]
 
 /** 当前表单正好等于哪个预设；都不等于返回 null（页面显示“自定义”） */

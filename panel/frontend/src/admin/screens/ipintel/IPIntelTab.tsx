@@ -88,12 +88,12 @@ export function IPIntelTab() {
               <DurationCard s={s} />
               <KindCard s={s} active={kind} onPick={pickKind} />
             </div>
-            {s.truncated && <p className={css.note}>规则太多，趋势与分布只读了最近的一部分，数字会偏少。</p>}
+            {s.truncated && <p className={css.note}>规则太多，只读了最近的一部分</p>}
           </>
         )}
       </QueryView>
       <div ref={archiveRef}>
-      <Card flush title="IP 档案" subtitle="每个被封过的来源一行；点一行看详情，再从详情进溯源画像">
+      <Card flush title="IP 档案">
         <div className={css.filters}>
           <FilterTabs
             label="按状态筛选"
@@ -151,7 +151,7 @@ function TrendCard({ s }: { s: IPSummary }) {
   const { bars, max } = trendBars(s.trend)
   const used = new Set(IP_CATS.filter((c) => s.trend.some((d) => d.by_cat[c] > 0)))
   return (
-    <Card title="每天新增封禁" subtitle={`按原因叠加，最高 ${max} 个`}>
+    <Card title="每天新增封禁" subtitle={`最高 ${max} 个`}>
       {s.trend.every((d) => d.total === 0) ? (
         <p className={css.note}>这个窗口里没有新的封禁。</p>
       ) : (
@@ -187,7 +187,7 @@ function ReasonCard({ s, active, onPick }: { s: IPSummary; active: string; onPic
   const total = s.categories.reduce((n, c) => n + c.n, 0)
   const rows = s.categories.filter((c) => c.n > 0)
   return (
-    <Card title="为什么被封" subtitle={`窗口内新建的 ${formatCount(total)} 条规则；点一行筛选下面的档案`}>
+    <Card title="为什么被封" subtitle={`${formatCount(total)} 条规则`}>
       {rows.length === 0 && s.policy.prefixes === 0 ? (
         <p className={css.note}>这个窗口里没有新的封禁。</p>
       ) : (
@@ -231,7 +231,7 @@ function DurationCard({ s }: { s: IPSummary }) {
   const total = s.durations.reduce((n, d) => n + d.n, 0)
   const max = Math.max(1, ...s.durations.map((d) => d.n))
   return (
-    <Card title="设定封多久" subtitle="按规则设定的有效期，只算已生效的">
+    <Card title="设定封多久">
       {total === 0 ? (
         <p className={css.note}>这个窗口里没有生效过的封禁。</p>
       ) : (
@@ -255,7 +255,7 @@ function KindCard({ s, active, onPick }: { s: IPSummary; active: string; onPick:
   const total = s.kinds.reduce((n, k) => n + k.n, 0)
   const arcs = donutArcs(s.kinds)
   return (
-    <Card title="来源是什么网络" subtitle="档案里的来源按网络性质分；点一块筛选">
+    <Card title="来源是什么网络">
       {total === 0 ? (
         <p className={css.note}>还没有被封过的来源。</p>
       ) : (

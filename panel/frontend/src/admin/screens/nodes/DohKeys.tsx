@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Input, Modal, QueryView, Table, Tag, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, Input, Menu, Modal, QueryView, Table, Tag, useToast } from '../../../ui'
 import { CopyButton } from '../../kit'
 import {
   checkDohKeyForm,
@@ -12,7 +12,6 @@ import {
   dohKeySchema,
   hintText,
   lastUsedText,
-  NOTE_MAX,
   type DohKey,
   type DohKeyBody,
   type DohKeyCreated,
@@ -21,6 +20,7 @@ import {
 import { SUB_KEY, useFailure, useInvalidateSubscription } from './subscriptionQueries'
 import nodesCss from './nodes.module.css'
 import css from './DohKeys.module.css'
+import subCss from './subscription.module.css'
 
 /** 订阅下发页的「DoH 密钥」卡：站点级密钥，借给别的机场或自用，各自限额、可随时吊销 */
 export function DohKeys() {
@@ -110,7 +110,7 @@ function DohKeysView({ list }: { list: DohKeyList }) {
   }
 
   return (
-    <Card title="DoH 密钥" subtitle="站点级：自用或借给别的机场，只能解析伪装域名，各自限额、可随时吊销" flush>
+    <Card title="DoH 密钥" subtitle="只解析伪装域名，可借给别的机场" flush>
       <div className={css.addRow}>
         <Input
           aria-label="密钥名称"
@@ -140,10 +140,9 @@ function DohKeysView({ list }: { list: DohKeyList }) {
         />
         <Input
           aria-label="每小时查询上限"
-          mono
           size="sm"
           inputMode="numeric"
-          placeholder={`每小时上限，缺省 ${list.limit.default}`}
+          placeholder={`每小时上限 ${list.limit.default}`}
           value={limit}
           disabled={create.isPending}
           error={errors.limit_per_hour}
@@ -192,7 +191,6 @@ function DohKeysView({ list }: { list: DohKeyList }) {
           {
             key: 'limit',
             header: '每小时上限',
-            mono: true,
             hideOnMobile: true,
             render: (row) => row.limit_per_hour,
           },
@@ -213,14 +211,16 @@ function DohKeysView({ list }: { list: DohKeyList }) {
             align: 'right',
             render: (row) =>
               row.active ? (
-                <span className={css.rowActs}>
-                  <Button size="sm" variant="text" onClick={() => setEditing(row)}>
-                    编辑
-                  </Button>
-                  <Button size="sm" variant="text" onClick={() => setRevoking(row)}>
-                    吊销
-                  </Button>
-                </span>
+                <Menu
+                  label={`${row.label}的操作`}
+                  triggerLabel={`${row.label}的操作`}
+                  triggerClassName={subCss.rowMenu}
+                  trigger={<span aria-hidden="true">⋯</span>}
+                  entries={[
+                    { key: 'edit', label: '编辑', onSelect: () => setEditing(row) },
+                    { key: 'revoke', label: '吊销', danger: true, onSelect: () => setRevoking(row) },
+                  ]}
+                />
               ) : null,
           },
         ]}
@@ -230,7 +230,7 @@ function DohKeysView({ list }: { list: DohKeyList }) {
       <ConfirmModal
         open={revoking !== null}
         title={revoking ? `吊销「${revoking.label}」？` : ''}
-        body="吊销后立即生效：用这把密钥的客户端下一次 DNS 查询就解析失败，节点域名连不上；不能恢复，要再用只能新建一把。"
+        body="用它的客户端立即解析失败，不能恢复。"
         confirmLabel="吊销"
         tone="danger"
         onConfirm={confirmRevoke}
@@ -254,10 +254,10 @@ function RevealModal({ created, onClose }: { created: DohKeyCreated | null; onCl
       {created && (
         <div className={css.reveal}>
           <p className={css.once} role="alert">
-            这是唯一一次看到完整密钥和链接的机会，关闭后无法再查看，只能吊销后新建。
+            只显示这一次，关闭后无法再查看。
           </p>
           {created.url === '' ? (
-            <p className={css.muted}>还没有配置 DoH 对外地址（subscription.doh_base_url），链接要自己用下面的密钥拼：对外地址/订阅前缀/密钥/dns-query。</p>
+            <p className={css.muted}>未配置 DoH 对外地址（subscription.doh_base_url），链接需自行拼接。</p>
           ) : (
             <RevealValue label="DoH 链接" value={created.url} />
           )}
@@ -351,16 +351,14 @@ function EditModal({ target, max, onClose }: { target: DohKey | null; max: numbe
       <div className={css.editForm}>
         <Input
           label="每小时查询上限"
-          mono
           inputMode="numeric"
-          hint={`1–${max} 的整数；超过后这把密钥当小时回 429`}
+          suffix="次"
           value={limit}
           error={errors.limit_per_hour}
           onChange={(e) => setLimit(e.target.value)}
         />
         <Input
-          label="备注"
-          hint={`选填，最多 ${NOTE_MAX} 字`}
+          label="备注（选填）"
           value={note}
           error={errors.note}
           onChange={(e) => setNote(e.target.value)}

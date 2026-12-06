@@ -4,7 +4,6 @@ import { noContent } from '../../../core/api'
 import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Drawer, FilterTabs, Pager, QueryView, Select, Table, Tag, TextArea, useToast, type TableColumn } from '../../../ui'
-import { Callout } from '../../kit'
 import { useCaseDetail, useCaseDiff, useCases } from './behaviorQueries'
 import { caseSchema, snapshotSchema, type GuardCase } from './behaviorSchemas'
 import { CASE_STATUS, diffValue, evidenceText } from './behaviorLogic'
@@ -39,7 +38,6 @@ export function CasesTab() {
   ]
   return (
     <div className={css.stack}>
-      <Callout>案件从「行为判定」或溯源里的账号画像立案。快照一旦存下就不能改，两份快照可以对比前后差别；停用账号是真停用（会吊销会话）。</Callout>
       <FilterTabs<Filter>
         label="按状态筛选"
         value={filter}
@@ -170,7 +168,7 @@ function CaseBody({ d, onProfile }: { d: NonNullable<ReturnType<typeof useCaseDe
           <TextArea label="备注" rows={4} value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
       </Card>
-      <Card title="证据快照" subtitle="每份都带 SHA-256，存下后不可改" extra={<Button size="sm" busy={snap.isPending} onClick={() => snap.mutate()}>存一份快照</Button>} flush>
+      <Card title="证据快照" subtitle="存下后不可改" extra={<Button size="sm" busy={snap.isPending} onClick={() => snap.mutate()}>存一份快照</Button>} flush>
         <Table<(typeof d.snapshots)[number]>
           label="快照"
           rows={d.snapshots}

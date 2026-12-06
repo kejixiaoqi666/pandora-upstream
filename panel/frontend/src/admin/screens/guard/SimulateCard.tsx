@@ -29,7 +29,7 @@ export function SimulateCard({ form }: { form: SettingsForm }) {
   return (
     <Card
       title="配置模拟"
-      subtitle="按上面表单里的数（不用先保存）重放最近的订阅拉取，只看结果、不改任何东西"
+      subtitle="用表单里未保存的数重放最近的拉取"
       extra={<Segmented label="重放天数" size="sm" options={DAYS} value={days} onChange={setDays} />}
       footer={
         <Button variant="primary" busy={run.isPending} disabled={invalid} onClick={() => run.mutate()}>
@@ -38,7 +38,6 @@ export function SimulateCard({ form }: { form: SettingsForm }) {
       }
     >
       <div className={css.settingBlock}>
-        <p className={css.faint}>每分钟上限按日志时间在内存里数，和线上的限流略有出入；令牌名单不参与重放。结果是估计，用来比较松紧，不是精确数字。</p>
         {invalid && <p className={css.faint}>表单里有填错的地方，先改好才能模拟。</p>}
         {r && (
           <>

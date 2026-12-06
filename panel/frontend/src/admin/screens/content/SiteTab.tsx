@@ -15,7 +15,7 @@ export function SiteTab() {
 
       <DomainsCard />
 
-      <Fold title="用户端首页与客户端下载" hint="配好一次基本不再动，需要时点开" open={open} onToggle={setOpen}>
+      <Fold title="用户端首页与客户端下载" open={open} onToggle={setOpen}>
         <HomeCard />
         <DownloadsCard />
       </Fold>

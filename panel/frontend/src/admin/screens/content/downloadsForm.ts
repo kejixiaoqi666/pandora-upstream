@@ -85,4 +85,4 @@ export function validateDownloads(apps: readonly DownloadApp[]): Record<string, 
 }
 
 /** 名字常填 App 的叫法，给用户端按名字对上推荐的 App 用（clients.ts 的 CLIENTS）；这里只给输入框的提示 */
-export const DOWNLOAD_NAME_HINT = '填 App 的名字，如 Shadowrocket、Clash Verge；和用户端推荐列表里的名字一致时，下载按钮会出现在那一行'
+export const DOWNLOAD_NAME_HINT = '名称与用户端推荐的 App 名一致才显示'

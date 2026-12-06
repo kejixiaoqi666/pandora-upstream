@@ -67,7 +67,7 @@ export function WatchGroupsCard() {
   const close = () => setDialog(null)
   return (
     <div className={css.stack}>
-      {list.data && !enabled && <p className={css.faint}>观察组暂停中：不下发诱饵、不能入组。到「防御 → 设置」的降级开关里关掉「暂停观察组诱饵」。</p>}
+      {list.data && !enabled && <p className={css.faint}>观察组暂停中：到降级开关里关掉「暂停观察组诱饵」</p>}
       <Toolbar
         end={
           <>
@@ -143,7 +143,7 @@ function CreateModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal open onClose={onClose} title="新建观察组" size={480} actions={<DialogActions onClose={onClose} busy={save.isPending} label="建组" onSubmit={() => save.mutate()} />}>
       <form className={css.form} onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
-        <Input label="名称" value={name} onChange={(e) => setName(e.target.value)} error={errors.name} hint="最多 40 个字，开着的组不能重名" />
+        <Input label="名称" value={name} onChange={(e) => setName(e.target.value)} error={errors.name} />
         <Input label="备注（选填）" value={note} onChange={(e) => setNote(e.target.value)} error={errors.note} />
       </form>
     </Modal>
@@ -187,9 +187,9 @@ function BaitsModal({ group, onClose }: { group: WatchGroup; onClose: () => void
           value={text}
           onChange={(e) => { setText(e.target.value); setError(undefined) }}
           error={error}
-          hint="真地址是线路里现在的地址（域名或 IP）；诱饵指向同一台机器的另一个 IP。每组用不同的诱饵，哪个被封就是哪组"
+          hint="指向同一台机器的另一个 IP"
         />
-        <p className={css.faint}>清空后保存＝本组不再换地址。诱饵地址不写进审计。</p>
+        <p className={css.faint}>清空后保存即不再换地址</p>
       </form>
     </Modal>
   )
@@ -226,7 +226,7 @@ function AddModal({ group, onClose }: { group: WatchGroup; onClose: () => void }
   return (
     <Modal open onClose={onClose} title={`把订阅加入 ${group.name}`} size={480} actions={<DialogActions onClose={onClose} busy={save.isPending} label="加入" onSubmit={submit} />}>
       <form className={css.form} onSubmit={(e) => { e.preventDefault(); submit() }}>
-        <TextArea label="订阅号" rows={4} value={text} onChange={(e) => setText(e.target.value)} error={errors.subscriptions} hint="订阅列表里的编号，空格、逗号或换行分隔；在别的观察组的会换过来" />
+        <TextArea label="订阅号" rows={4} value={text} onChange={(e) => setText(e.target.value)} error={errors.subscriptions} hint="空格、逗号或换行分隔" />
         <Input label="原因（选填，写进审计）" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
       </form>
     </Modal>
@@ -292,7 +292,7 @@ function WindowModal({ groups, onClose }: { groups: WatchGroup[]; onClose: () =>
       open
       onClose={onClose}
       title="按时间窗查人"
-      subtitle="换域名之后到再次被墙之间成功拉过订阅的订阅"
+      subtitle="换域名后到再被墙之间拉过的订阅"
       size="lg"
       divided
       actions={<DialogActions onClose={onClose} busy={split.isPending} label="随机均分成新组" onSubmit={runSplit} />}
@@ -317,10 +317,10 @@ function WindowModal({ groups, onClose }: { groups: WatchGroup[]; onClose: () =>
         )}
         <div className={css.formRow}>
           <Input label="分成几组" type="number" min={1} max={10} value={n} onChange={(e) => setN(e.target.value)} error={errors.groups} />
-          <Input label="名称前缀" value={prefix} onChange={(e) => setPrefix(e.target.value)} error={errors.name} hint="新组名为「前缀-1」「前缀-2」…" />
+          <Input label="名称前缀" value={prefix} onChange={(e) => setPrefix(e.target.value)} error={errors.name} />
         </div>
         <Input label="原因（选填，写进审计）" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
-        <p className={css.faint}>随机打乱后均分，已在别的观察组的一起换过来。组数多些，查完更好拆。</p>
+        <p className={css.faint}>随机打乱后均分</p>
       </form>
     </Modal>
   )
@@ -396,7 +396,7 @@ function MembersModal({ group, onClose }: { group: WatchGroup; onClose: () => vo
     >
       <div className={css.form}>
         <Input label="原因（选填，写进审计）" value={reason} onChange={(e) => setReason(e.target.value)} />
-        <p className={css.faint}>放回＝确认正常，移出观察组。升内鬼组按账号：他全部订阅换成假线路并换节点身份；分销订阅不能整号升。</p>
+        <p className={css.faint}>升内鬼组会把该账号全部订阅换成假线路</p>
         <Card flush>
           <QueryView query={list} rows={4} isEmpty={(d) => d.members.length === 0} empty={<p className={css.reasonRow}><span className={css.muted}>这组没有订阅。</span></p>}>
             {(d) => <Table<WatchMember> label="观察组成员" columns={cols} rows={d.members} rowKey={(m) => m.subscription_id} footer={<span className={css.footText}>共 {d.members.length} 份</span>} />}

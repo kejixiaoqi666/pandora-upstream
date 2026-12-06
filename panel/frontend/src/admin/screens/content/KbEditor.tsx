@@ -144,8 +144,7 @@ export function KbEditor({ article, page, kind, categories, takenSlugs, onClose 
       <Input aria-label="文章标题" className={css.titleInput} value={form.title} placeholder="文章标题" error={errors.title} disabled={busy} onChange={(e) => edit({ title: e.target.value })} />
       <TextArea aria-label="文章正文" mono rows={9} value={form.body} placeholder="正文，支持 Markdown，至少 10 个字" error={errors.body} disabled={busy} onChange={(e) => edit({ body: e.target.value })} />
       <p className={css.hint}>
-        可用变量：{'{{siteName}}'} 站点名、{'{{siteUrl}}'} 面板地址、{'{{subscribeUrl}}'} 订阅链接（另有 {'{{urlEncodeSubscribeUrl}}'}、{'{{safeBase64SubscribeUrl}}'}），用户端按每个用户替换。把只给有效订阅用户看的内容写在 {'<!--access start-->'} 与{' '}
-        {'<!--access end-->'} 之间，没有有效订阅的用户看到的是一句提示。
+        变量：{'{{siteName}}'}、{'{{siteUrl}}'}、{'{{subscribeUrl}}'}；只给有效订阅看的写在 {'<!--access start-->'} 与 {'<!--access end-->'} 之间
       </p>
 
       <div className={css.fieldGrid}>

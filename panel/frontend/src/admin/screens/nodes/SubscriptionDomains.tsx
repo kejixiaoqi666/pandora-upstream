@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Input, QueryView, Select, Table, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, Input, Menu, QueryView, Select, Table, useToast } from '../../../ui'
 import {
   addDomainBody,
   defaultScopeValue,
@@ -21,6 +21,7 @@ import {
 import { SUB_KEY, useFailure, useInvalidateSubscription } from './subscriptionQueries'
 import nodesCss from './nodes.module.css'
 import css from './SubscriptionDomains.module.css'
+import subCss from './subscription.module.css'
 
 export function SubscriptionDomains() {
   const api = useApi()
@@ -95,7 +96,7 @@ function DomainsFlatView({ saved, userGroups }: { saved: DomainConfig; userGroup
     setAlert(undefined)
     save.mutate(out.body, {
       onSuccess: () => {
-        toast(`已添加 ${out.host}，立即生效，之后新生成的订阅链接会用到它`)
+        toast(`已添加 ${out.host}；还要登记到 PANDORA_SUB_DOMAINS 并配证书`)
         setInput('')
       },
       onError: onSaveError,
@@ -141,7 +142,7 @@ function DomainsFlatView({ saved, userGroups }: { saved: DomainConfig; userGroup
   }
 
   return (
-    <Card title="订阅域名" subtitle="新域名先登记 PANDORA_SUB_DOMAINS 并配证书，否则打不开" flush>
+    <Card title="订阅域名" flush>
       <div className={css.addRow}>
         <Input
           aria-label="新域名"
@@ -216,9 +217,13 @@ function DomainsFlatView({ saved, userGroups }: { saved: DomainConfig; userGroup
             header: '',
             align: 'right',
             render: (row) => (
-              <Button size="sm" variant="text" disabled={disabled} onClick={() => remove(row.groupId, row.baseUrl)}>
-                移除
-              </Button>
+              <Menu
+                label={`${row.host} 的操作`}
+                triggerLabel={`${row.host} 的操作`}
+                triggerClassName={subCss.rowMenu}
+                trigger={<span aria-hidden="true">⋯</span>}
+                entries={[{ key: 'remove', label: '移除', danger: true, disabled, onSelect: () => remove(row.groupId, row.baseUrl) }]}
+              />
             ),
           },
         ]}
@@ -229,10 +234,10 @@ function DomainsFlatView({ saved, userGroups }: { saved: DomainConfig; userGroup
         body={
           pendingRemove
             ? pendingRemove.isReseller
-              ? `这是分销专用组「${pendingRemove.groupName}」里最后一个域名，移除后这个组一起删掉；分销中心在再配一个分销专用域名之前不能开新订阅，列表里也不显示链接。`
+              ? `组「${pendingRemove.groupName}」随之删除，分销中心暂不能开新订阅。`
               : pendingRemove.isDefault
-              ? `这是缺省组「${pendingRemove.groupName}」里最后一个域名，移除后这个组一起删掉，作用范围「${pendingRemove.scope}」的用户改用面板对外地址。`
-              : `这是「${pendingRemove.groupName}」组里最后一个域名，移除后这个组一起删掉，作用范围「${pendingRemove.scope}」的用户改用缺省组的域名；没有缺省组时用面板对外地址。`
+              ? `组「${pendingRemove.groupName}」随之删除，「${pendingRemove.scope}」改用面板地址。`
+              : `组「${pendingRemove.groupName}」随之删除，「${pendingRemove.scope}」改用缺省组域名。`
             : null
         }
         confirmLabel="移除"

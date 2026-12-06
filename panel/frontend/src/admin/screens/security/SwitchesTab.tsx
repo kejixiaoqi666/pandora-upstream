@@ -13,7 +13,7 @@ export function SwitchesTab() {
 
   return (
     <div className={css.stack}>
-      <QueryView query={switches} rows={6} isEmpty={(rows) => rows.length === 0} empty={<Empty title="没有降级开关" description="这个租户还没有初始化开关；新开关缺行时按「未暂停」处理。" />}>
+      <QueryView query={switches} rows={6} isEmpty={(rows) => rows.length === 0} empty={<Empty title="没有降级开关" />}>
         {(rows) => {
           const views = switchViews(rows)
           return (
@@ -34,16 +34,17 @@ function SwitchLine({ view: v, onToggle }: { view: SwitchView; onToggle: () => v
   const toggleable = v.kind === 'toggle'
   const paused = v.degraded && v.kind === 'toggle'
   return (
-    <div className={paused ? `${css.swt} ${css.swtPaused}` : css.swt}>
+    <div className={css.swt}>
       <div className={css.swtMain}>
         <div className={css.swtTitle}>
           <span className={css.swtName}>{v.title}</span>
-          <span className={css.swtCode}>{v.code}</span>
-          {v.kind === 'missing' && <Tag tone="neutral">缺行</Tag>}
+          {v.kind === 'missing' && (
+            <span title={`库里没有这一行，按${v.degraded ? '已暂停' : '未暂停'}处理，不能切换`}>
+              <Tag tone="neutral">缺行</Tag>
+            </span>
+          )}
         </div>
-        <div className={css.swtDesc}>{v.desc}</div>
-        {v.note && <div className={css.swtImp}>{v.note}</div>}
-        {v.degraded && v.reason && <div className={css.swtWhy}>原因：{v.reason}</div>}
+        <div className={css.swtDesc}>{v.degraded && v.reason ? `原因：${v.reason}` : v.desc}</div>
       </div>
       <span className={paused ? `${css.sst} ${css.sstPaused}` : css.sst}>
         <span>{v.status}</span>
@@ -112,8 +113,7 @@ function ToggleModal({ view: v, onClose }: { view: SwitchView; onClose: () => vo
       }
     >
       <div className={css.form}>
-        <p className={css.lead}>{degrade ? v.desc : '恢复后这项功能立即可用。'}</p>
-        {degrade && v.note && <p className={css.swtImp}>{v.note}</p>}
+        {degrade && v.note && <p className={css.lead}>{v.note}</p>}
         <TextArea
           label={degrade ? '原因（必填）' : '原因（可选）'}
           rows={2}
@@ -123,7 +123,6 @@ function ToggleModal({ view: v, onClose }: { view: SwitchView; onClose: () => vo
           disabled={save.isPending}
           onChange={(e) => setReason(e.target.value)}
         />
-        <p className={css.note}>切换会写入审计，并广播给在线管理员。</p>
       </div>
     </Modal>
   )

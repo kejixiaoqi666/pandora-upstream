@@ -6,7 +6,7 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-8);
-  padding: var(--space-12) var(--space-16);
+  padding: var(--space-12) var(--row-pad-inline);
   border-bottom: 1px solid var(--border);
 }
 
@@ -27,7 +27,7 @@
 
 /* 新建行下方、表格上方的错误提示 */
 .alertWrap {
-  padding: var(--space-12) var(--space-16) 0;
+  padding: var(--space-12) var(--row-pad-inline) 0;
 }
 
 /* 列表里密钥名称下的灰字（备注、手机上收起的列） */
@@ -41,12 +41,6 @@
 
 .muted {
   color: var(--text-2);
-}
-
-.rowActs {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
 }
 
 /* 一次性明文弹窗：每个值一块，值在上、复制按钮在右 */

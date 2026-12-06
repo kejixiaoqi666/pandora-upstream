@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { noContent } from '../../../core/api'
-import { Button, Card, ConfirmModal, HoldButton, Input, Modal, QueryView, Segmented, Select, Tag, useToast } from '../../../ui'
-import { Callout, SaveBar } from '../../kit'
-import { buildGroupBody, buildGroupDelete, buildSettingsBody, changeLines, effectiveLine, effectiveMode, formOf, groupSummary, LEVELS, MODE_LABEL, MODE_OPTIONS, NOTE_MAX, presetOf, PRESETS, sameForm, weakens, type LevelDef, type PresetKey, type SettingsForm } from './logic'
+import { Button, Card, ConfirmModal, HoldButton, Input, Menu, Modal, QueryView, Segmented, Select, Tag, useToast } from '../../../ui'
+import { Fold, SaveBar } from '../../kit'
+import { buildGroupBody, buildGroupDelete, buildSettingsBody, changeLines, effectiveLine, effectiveMode, formOf, groupSummary, LEVELS, MODE_LABEL, MODE_OPTIONS, presetOf, PRESETS, sameForm, weakens, type LevelDef, type PresetKey, type SettingsForm } from './logic'
 import { useDefenseGroups, useDefenseSettings, useFailure, useIntentKey, useInvalidateDefense } from './queries'
 import { groupSchema, settingsResponse, type DefenseGroup, type DefenseMode, type DefenseSettings } from './schemas'
 import { formatDateTime } from '../../../core/format'
@@ -36,6 +36,7 @@ function SettingsEditor({ saved }: { saved: DefenseSettings }) {
   const preset = presetOf(form)
   // 当前不是任何预设时默认把分级开关展开，免得“自定义”的内容藏起来
   const [advancedOpen, setAdvancedOpen] = useState(presetOf(base) === null)
+  const [groupsOpen, setGroupsOpen] = useState(false)
   const presetOptions: { value: PresetKey | 'custom'; label: string }[] = PRESETS.map((p) => ({ value: p.key, label: p.label }))
   if (preset === null) presetOptions.push({ value: 'custom', label: '自定义' })
   const pickPreset = (key: PresetKey | 'custom') => {
@@ -68,10 +69,6 @@ function SettingsEditor({ saved }: { saved: DefenseSettings }) {
 
   return (
     <div className={css.stack}>
-      <Callout>
-        开关由面板保存并下发给在线节点；节点本地 defense.json 里把总开关设为「关闭」时永远优先，面板无法覆盖。多个面板共用一个节点时，节点取各面板中最保守的那一档。
-      </Callout>
-
       <Card title="防御档位" subtitle={`第 ${saved.revision} 版 · 更新于 ${formatDateTime(saved.updated_at)}`} extra={<Tag tone={form.mode === 'enforce' ? 'ok' : form.mode === 'monitor' ? 'info' : 'neutral'}>{MODE_LABEL[form.mode]}</Tag>}>
         <div className={css.presetBox}>
           <Segmented label="防御档位" options={presetOptions} value={preset?.key ?? 'custom'} onChange={pickPreset} />
@@ -80,39 +77,32 @@ function SettingsEditor({ saved }: { saved: DefenseSettings }) {
         </div>
       </Card>
 
-      <details className={css.advanced} open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
-        <summary className={css.advancedHead}>高级：总开关与分级开关</summary>
+      <Fold title="高级：总开关与分级开关" open={advancedOpen} onToggle={setAdvancedOpen}>
         <div className={css.stack}>
-      <Card
-        flush
-        title="总开关"
-        subtitle={`第 ${saved.revision} 版 · 更新于 ${formatDateTime(saved.updated_at)}`}
-        extra={<Tag tone={form.mode === 'enforce' ? 'ok' : form.mode === 'monitor' ? 'info' : 'neutral'}>{MODE_LABEL[form.mode]}</Tag>}
-      >
+      <Card flush title="总开关">
         <div className={css.row}>
           <div className={css.rowMain}>
             <div className={css.rowTitle}>节点防御引擎</div>
-            <div className={css.rowDesc}>各级的上限：关闭 = 节点只管收集，不做任何处置；仅观察 = 各级只记账（会写“如果执行会怎样”的计数），不动连接；强制执行 = 各级按自己的档位运行。</div>
+            <div className={css.rowDesc}>各级档位的上限</div>
           </div>
           <Segmented label="总开关" options={MODE_OPTIONS} value={form.mode} onChange={(v) => set('mode', v)} />
         </div>
       </Card>
 
-      <Card title="分级处置" subtitle="实际生效取该级与总开关里较低的一档" flush>
+      <Card title="分级处置" flush>
         {LEVELS.map((l) => (
           <LevelRow key={l.key} level={l} value={form[l.key]} effective={effectiveMode(form, l.key)} onChange={(v) => set(l.key, v)} />
         ))}
       </Card>
         </div>
-      </details>
+      </Fold>
 
-      <Card title="修改原因" subtitle="改动会下发给全部节点；写了原因会进审计，也显示在本页">
+      <Card title="修改原因">
         <Input
-          label="原因"
+          label="原因（选填）"
           placeholder="例：压测前临时把 L3 降到仅观察，压完恢复"
           value={note}
           error={errors.note}
-          hint={`选填，最多 ${NOTE_MAX} 字`}
           onChange={(e) => {
             setNote(e.target.value)
             setErrors((x) => ({ ...x, note: '' }))
@@ -149,7 +139,7 @@ function SettingsEditor({ saved }: { saved: DefenseSettings }) {
               <li key={l}>{l}</li>
             ))}
             <li className={css.changesNote}>原因：{note.trim()}</li>
-            <li className={css.changesNote}>{weaker ? '调低后，对应的处置会在节点上立即减弱。' : '在线节点会很快应用；离线节点上线后补发。'}保存会写入审计（含原因）。</li>
+            <li className={css.changesNote}>{weaker ? '节点上的处置会立即减弱。' : '下发给全部节点，离线的上线后补发。'}</li>
           </ul>
         }
         confirmLabel="保存并下发"
@@ -157,10 +147,9 @@ function SettingsEditor({ saved }: { saved: DefenseSettings }) {
         onConfirm={submit}
       />
 
-      <details className={css.advanced}>
-        <summary className={css.advancedHead}>高级：按权限组覆盖</summary>
+      <Fold title="高级：按权限组覆盖" open={groupsOpen} onToggle={setGroupsOpen}>
         <GroupOverrides saved={saved} />
-      </details>
+      </Fold>
     </div>
   )
 }
@@ -197,7 +186,6 @@ function GroupOverrides({ saved }: { saved: DefenseSettings }) {
   return (
     <Card
       title="按权限组覆盖"
-      subtitle="一个池可以单独设档；同一台服务器挂着多个池时，每一级取最保守的那一档。没写覆盖的池跟随上面的全局开关。池的设置不能比全局更严：全局是仅观察时，池里设成强制也不会生效。"
       extra={
         <Button size="sm" variant="secondary" onClick={() => setEditing('new')}>
           新增覆盖
@@ -205,7 +193,7 @@ function GroupOverrides({ saved }: { saved: DefenseSettings }) {
       }
       flush
     >
-      <QueryView query={groups} rows={2} isEmpty={(d) => d.length === 0} empty={<div className={css.noteQuiet}>还没有权限组覆盖：所有节点都按上面的全局开关运行。</div>}>
+      <QueryView query={groups} rows={2} isEmpty={(d) => d.length === 0} empty={<div className={css.noteQuiet}>没有覆盖，全部按全局开关运行。</div>}>
         {(list) => (
           <>
             {list.map((g) => (
@@ -220,14 +208,16 @@ function GroupOverrides({ saved }: { saved: DefenseSettings }) {
                   <div className={css.rowDesc}>{groupSummary(g, saved)}</div>
                   {g.note !== '' && <div className={css.noteQuiet}>原因：{g.note}</div>}
                 </div>
-                <div className={css.rowActions}>
-                  <Button size="sm" variant="secondary" disabled={g.disabled} onClick={() => setEditing(g)}>
-                    修改
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={() => setRemoving(g)}>
-                    撤销
-                  </Button>
-                </div>
+                <Menu
+                  label={`${g.pool_name}的操作`}
+                  triggerLabel={`${g.pool_name}的操作`}
+                  triggerClassName={css.rowMenu}
+                  trigger={<span aria-hidden="true">⋯</span>}
+                  entries={[
+                    { key: 'edit', label: '修改', disabled: g.disabled, onSelect: () => setEditing(g) },
+                    { key: 'remove', label: '撤销覆盖', danger: true, onSelect: () => setRemoving(g) },
+                  ]}
+                />
               </div>
             ))}
           </>
@@ -300,7 +290,6 @@ function GroupDialog({ group, base, pools, taken, onClose }: GroupDialogProps) {
       onClose={onClose}
       eyebrow="敏感操作"
       title={group ? `修改「${group.pool_name}」的覆盖` : '新增权限组覆盖'}
-      subtitle="覆盖只作用于这个池里的节点；改动进审计，原因选填"
       size={560}
       dismissible={!busy}
       actions={
@@ -328,7 +317,6 @@ function GroupDialog({ group, base, pools, taken, onClose }: GroupDialogProps) {
             }}
           />
         )}
-        <div className={css.noteQuiet}>不写覆盖的级别跟随全局；这里设的档位与全局取较低的一档生效。</div>
         <div className={css.field}>
           <span className={css.fieldLabel}>总开关</span>
           <Segmented label="总开关" options={MODE_OPTIONS} value={form.mode} onChange={(v) => setForm((f) => ({ ...f, mode: v }))} />
@@ -340,11 +328,10 @@ function GroupDialog({ group, base, pools, taken, onClose }: GroupDialogProps) {
           </div>
         ))}
         <Input
-          label="原因"
+          label="原因（选填）"
           placeholder="为什么给这个池单独设档"
           value={note}
           error={errors.note}
-          hint={`选填，最多 ${NOTE_MAX} 字`}
           onChange={(e) => {
             setNote(e.target.value)
             setErrors((x) => ({ ...x, note: '' }))
@@ -389,11 +376,10 @@ function GroupRemoveDialog({ group, onCancel, onConfirm }: { group: DefenseGroup
     >
       <div className={css.form}>
         <Input
-          label="原因"
+          label="原因（选填）"
           placeholder="为什么撤掉"
           value={note}
           error={error}
-          hint={`选填，最多 ${NOTE_MAX} 字`}
           onChange={(e) => {
             setNote(e.target.value)
             setError('')
@@ -414,7 +400,6 @@ function LevelRow({ level, value, effective, onChange }: { level: LevelDef; valu
           {capped && <Tag tone="warn">受总开关限制，实际{MODE_LABEL[effective]}</Tag>}
         </div>
         <div className={css.rowDesc}>{level.desc}</div>
-        {level.note && <div className={css.rowNote}>{level.note}</div>}
       </div>
       <Segmented label={level.name} options={MODE_OPTIONS} value={value} onChange={onChange} />
     </div>

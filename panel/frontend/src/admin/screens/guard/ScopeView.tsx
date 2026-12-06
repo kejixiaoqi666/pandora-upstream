@@ -39,8 +39,6 @@ function Overview({ scope }: { scope: Scope }) {
     <div className={css.stack}>
       <div className={css.toolbar}>
         <Segmented label="统计窗口" options={WINDOWS} value={String(hours)} onChange={(v) => setHours(Number(v))} />
-        <span className={css.spacer} />
-        <span className={css.faint}>{scope === 'subscription' ? '订阅拉取与私有 DoH 都算在这里' : '登录、注册、找回密码、邮件登录、后台登录这些公开入口'}</span>
       </div>
       <QueryView query={overview} rows={5} isEmpty={() => false} empty={null}>
         {(o) => (
@@ -79,7 +77,7 @@ function Trend({ s, hours }: { s: ScopeStats; hours: number }) {
   const bars = trendBars(s)
   if (bars.length === 0 || hitCount(s.totals) + s.totals.pass + s.totals.observe === 0) return null
   return (
-    <Card flush title="请求趋势" subtitle={`最近 ${hours} 小时，每根柱一小时；柱下半截的橙色是命中规则的请求`}>
+    <Card flush title="请求趋势" subtitle={`最近 ${hours} 小时`}>
       <div className={css.bars} role="img" aria-label={`最近 ${hours} 小时的订阅请求数`}>
         {bars.map((b) => (
           <span key={b.hour} className={css.barCell} title={`${formatDateTime(b.hour)} · 共 ${b.total} 次，命中 ${b.hit} 次`}>
@@ -110,7 +108,7 @@ function Trend({ s, hours }: { s: ScopeStats; hours: number }) {
 function Reasons({ s }: { s: ScopeStats }) {
   const rows = reasonRows(s)
   return (
-    <Card flush title="为什么命中" subtitle="被拦或本应被拦的请求，按原因分">
+    <Card flush title="为什么命中">
       {rows.length === 0 ? (
         <p className={css.reasonRow}>
           <span className={css.muted}>这段时间没有请求命中规则。</span>
@@ -203,7 +201,7 @@ function Events({ scope }: { scope: Scope }) {
     <Card
       flush
       title="最近命中的请求"
-      subtitle="近 30 天的防御样本；同一分钟内重复命中只保留首条，放行不逐条记录"
+      subtitle="近 30 天"
       extra={
         <Select
           size="sm"

@@ -6,7 +6,7 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-8);
-  padding: var(--space-12) var(--space-16);
+  padding: var(--space-12) var(--row-pad-inline);
   border-bottom: 1px solid var(--border);
 }
 
@@ -21,15 +21,6 @@
   min-width: 0;
 }
 
-/* 添加行下面、表格上面的说明 */
-.note {
-  margin: 0;
-  padding: var(--space-8) var(--space-16) var(--space-12);
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-  line-height: var(--lh-body);
-  border-bottom: 1px solid var(--border);
-}
 
 /* 伪装域名列：很长的域名在窄屏上折行，不撑出横向滚动 */
 .cover {

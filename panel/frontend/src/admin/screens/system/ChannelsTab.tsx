@@ -144,8 +144,8 @@ export function ChannelsTab() {
 // ---------------------------------------------------------------------------
 const ALERT_ROWS: { key: AdminAlert; label: string; desc: string }[] = [
   { key: 'admin_paid_notify', label: '新订单已支付', desc: '用户付款成功后推送订单号与金额' },
-  { key: 'admin_ticket_notify', label: '工单提醒', desc: '新工单与用户回复都推送；已绑定 Telegram 的管理员直接回复提醒消息即可回复工单' },
-  { key: 'admin_daily_report', label: '每日日报', desc: '每天站点时间 9 点后推送昨日收入、新购续费、新注册、工单与节点在线，并与前一天对比' },
+  { key: 'admin_ticket_notify', label: '工单提醒', desc: '新工单与用户回复都推送' },
+  { key: 'admin_daily_report', label: '每日日报', desc: '每天 9 点后推送昨日经营概况' },
 ]
 
 function AdminAlerts({ saved, enabled }: { saved: TelegramExtras; enabled: boolean }) {
@@ -178,7 +178,7 @@ function AdminAlerts({ saved, enabled }: { saved: TelegramExtras; enabled: boole
           ))}
         </div>
       </Card>
-      {!enabled && <span className={css.warnText}>Telegram 未启用，先在上面配好并启用才能打开这些提醒。</span>}
+      {!enabled && <span className={css.warnText}>先在上面启用 Telegram</span>}
     </>
   )
 }
@@ -278,7 +278,7 @@ function MailForm({ saved, open, onClose }: DialogProps & { saved: MailSettings 
           {...auto.text('sender', 'from_address')}
           error={errors.from_address ?? errors.from_name}
         />
-        {auto.dirty && <p className={`${sys.span2} ${css.dirtyNote}`}>还有没保存下去的内容（保存中，或校验没通过）；发送测试用的是已保存的配置。</p>}
+        {auto.dirty && <p className={`${sys.span2} ${css.dirtyNote}`}>有未保存的内容，发送测试用的是已保存的配置</p>}
       </div>
     </Modal>
   )
@@ -319,9 +319,11 @@ function RegistrationForm({ saved, sw }: { saved: MailSettings; sw: SignupSwitch
   const verifyStatus = auto.statusOf('verify')
   return (
     <Card data-focus="registration" title="注册与验证" extra={<StatusChip label={status.label} tone={status.tone} />}>
-      <p className={css.notePlain}>
-        实际能否注册还受降级开关控制：「暂停新用户注册」打开时一律不能注册；「暂停邮件投递」打开时，要验证邮箱的注册会提示稍后再试，用户端也不显示找回密码与邮件登录。开关在 <a href={href('/security/protect/settings', { view: 'switches' })}>安全 › 防御 › 设置 › 降级开关</a>。改完即生效。
-      </p>
+      {(sw?.registrationPaused || sw?.mailPaused) && (
+        <p className={css.notePlain}>
+          注册正受 <a href={href('/security/protect/settings', { view: 'switches' })}>降级开关</a> 限制
+        </p>
+      )}
       <div className={css.regRow}>
         <span className={css.regLabel}>注册模式{modeStatus ? ` · ${modeStatus}` : ''}</span>
         <Segmented

@@ -17,7 +17,7 @@ export function TopCard({ days, onSearch }: { days: 7 | 30; onSearch: (ip: strin
   return (
     <Card
       title="最常被拦的来源"
-      subtitle={`近 ${days} 天，各取前 10；点一行看它的档案或溯源`}
+      subtitle={`近 ${days} 天`}
       extra={<Segmented label="排行口径" options={METRIC_OPTIONS} value={metric} onChange={(v) => setMetric(v === 'events' ? 'events' : 'bans')} />}
     >
       <QueryView query={top} rows={5} isEmpty={(d) => d.by_bans.length === 0 && d.by_events.length === 0} empty={<p className={css.note}>这个窗口里还没有被封或被拦的来源。</p>}>

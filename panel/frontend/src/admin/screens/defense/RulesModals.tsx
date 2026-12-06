@@ -5,7 +5,6 @@ import { Button, Checkbox, HoldButton, Input, Modal, Select, Tag, useToast } fro
 import { useFailure, useIntentKey, useInvalidateDefense } from './queries'
 import {
   LEVEL_LABEL,
-  NOTE_MAX,
   POLICY_MODES,
   buildPolicyBody,
   buildRuleBody,
@@ -71,7 +70,6 @@ export function RuleModal({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       eyebrow="敏感操作"
       title="新增规则"
-      subtitle="规则到期自动失效；与豁免重叠的地址不能封"
       size={480}
       dismissible={!busy}
       actions={
@@ -92,12 +90,11 @@ export function RuleModal({ onClose }: { onClose: () => void }) {
           mono
           value={form.prefix}
           error={errors.prefix}
-          hint="IPv4 最宽 /16，IPv6 最宽 /32；单个 IPv6 地址按 /64 处理；整段机房请用策略"
           onChange={(e) => set('prefix', e.target.value)}
         />
         <Select label="级别" options={LEVEL_OPTIONS} value={String(form.level)} onChange={(e) => setLevel(e.target.value)} />
         <Select label="有效期" options={ttlOptions(form.level)} value={form.ttl} error={errors.ttl} onChange={(e) => set('ttl', e.target.value)} />
-        <Input label="原因" placeholder="为什么封这个来源" value={form.note} error={errors.note} hint={`选填，最多 ${NOTE_MAX} 字；会进审计`} onChange={(e) => set('note', e.target.value)} />
+        <Input label="原因（选填）" placeholder="为什么封这个来源" value={form.note} error={errors.note} onChange={(e) => set('note', e.target.value)} />
         <button type="submit" hidden />
       </form>
     </Modal>
@@ -164,7 +161,6 @@ export function ConfirmRuleModal({ rule, onClose }: { rule: DefenseRule; onClose
           placeholder="为什么确认长期封禁"
           value={note}
           error={error}
-          hint={`选填，最多 ${NOTE_MAX} 字`}
           onChange={(e) => {
             setNote(e.target.value)
             setError('')
@@ -228,11 +224,10 @@ export function RevokeRuleModal({ rule, onClose }: { rule: DefenseRule; onClose:
           {pending ? '驳回后不会生效；该来源再次达到阈值时系统会重新提议。' : '撤销后下一版规则包里不再有它，节点收到后立即放行。'}
         </div>
         <Input
-          label="原因"
+          label="原因（选填）"
           placeholder={pending ? '为什么驳回' : '为什么撤销'}
           value={note}
           error={error}
-          hint={`选填，最多 ${NOTE_MAX} 字；会进审计`}
           onChange={(e) => {
             setNote(e.target.value)
             setError('')
@@ -296,11 +291,10 @@ export function RejectAllModal({ rules, onClose }: { rules: DefenseRule[]; onClo
       <div className={css.form}>
         <div className={css.rowDesc}>驳回后都不会生效；这些来源再次达到阈值时系统会重新提议。想封哪几个，请先逐条「确认」，再来驳回其余的。</div>
         <Input
-          label="原因"
+          label="原因（选填）"
           placeholder="为什么驳回"
           value={note}
           error={error}
-          hint={`选填，最多 ${NOTE_MAX} 字；会进审计`}
           onChange={(e) => {
             setNote(e.target.value)
             setError('')
@@ -368,7 +362,6 @@ function PolicyDialog({ title, mode, gate, greylist, onClose }: PolicyDialogProp
       onClose={onClose}
       eyebrow="敏感操作"
       title={title}
-      subtitle={gated && risk !== undefined && risk >= 3 ? '改动进审计，必须写原因' : '改动进审计，原因选填'}
       size={520}
       dismissible={!busy}
       actions={
@@ -427,15 +420,14 @@ function PolicyDialog({ title, mode, gate, greylist, onClose }: PolicyDialogProp
         )}
         {greylist && (
           <div className={css.noteQuiet}>
-            灰名单只会把未认证的来源降到 L2 / L3，不会丢弃连接。开启前请先把所有节点升级到支持灰名单的版本：旧版节点不认识这类规则，会拒收整个规则包。建议先开“仅观察”，看“本来会降级”的次数合理再强制执行。
+            旧版节点会拒收整个规则包，先把节点升级
           </div>
         )}
         <Input
-          label="原因"
+          label={gated && risk !== undefined && risk >= 3 ? '原因（必填）' : '原因（选填）'}
           placeholder="为什么改"
           value={form.note}
           error={errors.note}
-          hint={gated && risk !== undefined && risk >= 3 ? `必填，最多 ${NOTE_MAX} 字；会进审计` : `选填，最多 ${NOTE_MAX} 字`}
           onChange={(e) => {
             setForm((f) => ({ ...f, note: e.target.value }))
             setErrors((x) => ({ ...x, note: '' }))

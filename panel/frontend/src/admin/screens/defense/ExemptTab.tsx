@@ -2,11 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { formatCount, formatDateTime, relativeTime } from '../../../core/format'
 import { Button, Card, HoldButton, Input, Modal, QueryView, Select, StatStrip, Table, Tag, useToast, type TableColumn } from '../../../ui'
-import { Callout } from '../../kit'
 import { ProfileDrawer, type ProfileTarget } from '../guard/ProfileDrawer'
 import {
   EXPIRY_OPTIONS,
-  NOTE_MAX,
   buildExemptionBody,
   buildOwnBody,
   buildWriteReason,
@@ -40,9 +38,6 @@ export function ExemptTab() {
   const [profile, setProfile] = useState<ProfileTarget | null>(null)
   return (
     <div className={css.stack}>
-      <Callout>
-        “封国内机房”开启前先看这里：已通过认证的真用户如果来自机房网段（公司出口、云桌面、合作机房），封这个网段就会误伤他们。门禁没过也能手动开，但要按风险等级确认。豁免永远优先于自动生成的封禁规则；“自己的机器”只是标记、不是豁免，照样会被封，防别人借我们的机器干坏事。
-      </Callout>
       <QueryView query={replay} rows={5} isEmpty={() => false} empty={null}>
         {(r) => (
           <ReplayCard
@@ -103,7 +98,7 @@ function ReplayCard({
       <Card
         flush
         title="封国内机房的开启风险"
-        subtitle="最近 30 天认证成功过、却落在国内机房网段里的来源"
+        subtitle="最近 30 天认证过、却在国内机房网段的来源"
         extra={<Tag tone={gate.tone}>{gate.label}</Tag>}
         footer={
           <div className={css.riskFoot}>
@@ -170,7 +165,7 @@ function ReplayTable({
         </span>
       ),
     },
-    { key: 'hits', header: '认证次数', align: 'right', mono: true, hideOnMobile: true, render: (s) => formatCount(s.hits) },
+    { key: 'hits', header: '认证次数', align: 'right', hideOnMobile: true, render: (s) => <span className="num">{formatCount(s.hits)}</span> },
     { key: 'last', header: '最近', render: (s) => <span title={relativeTime(s.last_seen)}>{formatDateTime(s.last_seen)}</span> },
     {
       key: 'state',
@@ -277,7 +272,7 @@ function ExemptionCard({
       <Card
         flush
         title="人工豁免"
-        subtitle="自家中转、探针、合作机房的出口；可设到期时间"
+        subtitle="自家中转、探针、合作机房的出口"
         extra={
           <Button size="sm" variant="primary" onClick={onAdd}>
             新增豁免
@@ -289,7 +284,7 @@ function ExemptionCard({
       <Card
         flush
         title="自己的机器"
-        subtitle="只是标记、不是豁免：封国内机房照样会封；回放里不再算“还没登记”"
+        subtitle="只是标记，封国内机房照样会封"
         extra={
           <Button size="sm" variant="secondary" onClick={onMark}>
             新增标记
@@ -298,7 +293,7 @@ function ExemptionCard({
       >
         <Table columns={ownColumns} rows={l.own} rowKey={(o) => o.id} label="自己的机器" empty="还没有标记自己的机器" />
       </Card>
-      <Card title="自家服务器" subtitle="从服务器表自动推出，不需要登记；永远不会被封">
+      <Card title="自家服务器" subtitle="从服务器表自动推出，永远不封">
         {l.infra.length === 0 ? (
           <p className={css.empty}>服务器表里还没有公网地址。</p>
         ) : (
@@ -353,7 +348,7 @@ function AddModal({ initialPrefix, onClose }: { initialPrefix: string; onClose: 
       onClose={onClose}
       eyebrow="敏感操作"
       title="新增豁免"
-      subtitle="命中的来源永远不会被自动封禁或处置"
+      subtitle="命中的来源永远不会被自动封禁"
       size={480}
       dismissible={!busy}
       actions={
@@ -374,10 +369,9 @@ function AddModal({ initialPrefix, onClose }: { initialPrefix: string; onClose: 
           mono
           value={form.prefix}
           error={errors.prefix}
-          hint="IPv4 最宽 /16，IPv6 最宽 /48；单个地址可直接写"
           onChange={(e) => set('prefix', e.target.value)}
         />
-        <Input label="备注" placeholder="谁的出口、为什么豁免" value={form.note} error={errors.note} hint={`最多 ${NOTE_MAX} 字`} onChange={(e) => set('note', e.target.value)} />
+        <Input label="备注" placeholder="谁的出口、为什么豁免" value={form.note} error={errors.note} onChange={(e) => set('note', e.target.value)} />
         <Select label="有效期" options={EXPIRY_OPTIONS} value={form.days} onChange={(e) => set('days', e.target.value)} />
         <button type="submit" hidden />
       </form>
@@ -423,7 +417,7 @@ function OwnModal({ initialPrefix, onClose }: { initialPrefix: string; onClose: 
       onClose={onClose}
       eyebrow="改动进审计"
       title="标成自己的机器"
-      subtitle="只是标记、不是豁免：封国内机房照样会封它"
+      subtitle="只是标记，封国内机房照样会封"
       size={480}
       dismissible={!busy}
       actions={
@@ -444,10 +438,9 @@ function OwnModal({ initialPrefix, onClose }: { initialPrefix: string; onClose: 
           mono
           value={form.prefix}
           error={errors.prefix}
-          hint="IPv4 最宽 /16，IPv6 最宽 /48；单个地址可直接写"
           onChange={(e) => set('prefix', e.target.value)}
         />
-        <Input label="备注" placeholder="哪台机器、做什么用" value={form.note} error={errors.note} hint={`选填，最多 ${NOTE_MAX} 字`} onChange={(e) => set('note', e.target.value)} />
+        <Input label="备注（选填）" placeholder="哪台机器、做什么用" value={form.note} error={errors.note} onChange={(e) => set('note', e.target.value)} />
         <button type="submit" hidden />
       </form>
     </Modal>
@@ -522,11 +515,10 @@ function RemoveModal({ target, onClose }: { target: Removal; onClose: () => void
       <div className={css.form}>
         <div className={css.rowDesc}>{text.desc}</div>
         <Input
-          label="原因"
+          label="原因（选填）"
           placeholder={target?.kind === 'own' ? '为什么取消' : '为什么删除'}
           value={note}
           error={error}
-          hint={`选填，最多 ${NOTE_MAX} 字；会进审计`}
           onChange={(e) => {
             setNote(e.target.value)
             setError('')

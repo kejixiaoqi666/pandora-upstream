@@ -5,20 +5,20 @@ import type { Retention, RetentionItem, TableSizes } from './schemas'
  * 后端多出一项时页面照样显示（名字退回字段名），system.test 核对这里的键与假后端的项一致。
  */
 export const RETENTION_LABELS: Record<string, { label: string; hint: string }> = {
-  traffic_reports_days: { label: '流量上报留档', hint: '每台服务器每分钟一行，3 天后原文已清空，只用来防重复入账和看上报质量；有问题的上报另留满 31 天。节点断开超过 48 小时，最后一份没确认的上报不再重发，那段流量不计' },
-  user_traffic_hourly_days: { label: '订阅在各节点的流量 · 按小时', hint: '更早的并成每天一行；流量排行在这之前只精确到天' },
-  user_traffic_daily_days: { label: '订阅在各节点的流量 · 按天', hint: '更早的只剩每个订阅每天的总量和每个节点每小时的总量' },
-  traffic_rollup_days: { label: '流量汇总', hint: '节点每小时、每个订阅每天、链式成员每小时的用量' },
-  fetch_log_days: { label: '订阅拉取日志', hint: '每次拉订阅的来源与结果，溯源总览读它' },
-  access_days: { label: '访问留证', hint: '节点上报的连接记录，开着访问留证才有' },
+  traffic_reports_days: { label: '流量上报留档', hint: '防重复入账与看上报质量' },
+  user_traffic_hourly_days: { label: '订阅在各节点的流量 · 按小时', hint: '更早的并成每天一行' },
+  user_traffic_daily_days: { label: '订阅在各节点的流量 · 按天', hint: '更早的只剩总量' },
+  traffic_rollup_days: { label: '流量汇总', hint: '节点、订阅与链式成员的用量' },
+  fetch_log_days: { label: '订阅拉取日志', hint: '每次拉订阅的来源与结果' },
+  access_days: { label: '访问留证', hint: '节点上报的连接记录' },
   profile_days: { label: '设备与来源画像、在线来源', hint: '每个订阅每天用过的设备与来源' },
   guard_events_days: { label: '风控事件', hint: '拦截与探测的明细' },
-  defense_hourly_days: { label: '节点防御 · 按小时', hint: '来源画像与回放按 30 天读，不能少于 30 天' },
-  guard_rollup_days: { label: '风控与防御汇总', hint: '每小时、每天的汇总与导入的网关历史' },
-  delivery_days: { label: '通知与投递记录', hint: '邮件与 Telegram 投递、站内信、Webhook 投递' },
-  metrics_days: { label: '机器指标', hint: '服务器的 CPU、内存、流量曲线；1 天以后降采样' },
+  defense_hourly_days: { label: '节点防御 · 按小时', hint: '来源画像与回放读它' },
+  guard_rollup_days: { label: '风控与防御汇总', hint: '汇总与导入的网关历史' },
+  delivery_days: { label: '通知与投递记录', hint: '邮件、Telegram、站内信与 Webhook' },
+  metrics_days: { label: '机器指标', hint: '服务器的 CPU、内存与流量曲线' },
   audit_days: { label: '审计日志', hint: '登录、登出之外的全部审计' },
-  audit_session_days: { label: '审计 · 登录与登出', hint: '占审计的大头，单独留得短一些' },
+  audit_session_days: { label: '审计 · 登录与登出', hint: '占审计的大头' },
 }
 
 export const retentionLabel = (field: string) => RETENTION_LABELS[field]?.label ?? field

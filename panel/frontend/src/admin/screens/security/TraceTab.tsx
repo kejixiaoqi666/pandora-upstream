@@ -114,7 +114,6 @@ function ClientRanking({ win }: { win: TraceWindow }) {
           <Table boxed label="按客户端" rows={d.families} rowKey={(r) => r.key} columns={cols(clientFamilyLabel, d.families, '客户端')} />
           <Table boxed label="按返回结果" rows={d.results} rowKey={(r) => r.key} columns={cols(fetchResultLabel, d.results, '返回结果')} />
           <Table boxed label="按订阅类型" rows={d.kinds} rowKey={(r) => r.key} columns={cols(subKindLabel, d.kinds, '订阅类型')} />
-          <p className={css.note}>客户端按订阅请求的 UA 归类；「链接无效」是没认出令牌的请求（只抽样记录），账号数不含它，也不属于分销或零售。</p>
         </>
       )}
     </QueryView>
@@ -216,8 +215,8 @@ function ActionRanking({ win }: { win: TraceWindow }) {
             />
           )}
           <p className={css.note}>
-            只算用户自己的操作（不含管理员与运维）；登录只计成功，登录失败单列；最多列出 200 个 IP；支付按订单号回挂下单时的来源 IP，不用支付商回调的地址。
-            {d.unmatched_payments > 0 && `另有 ${d.unmatched_payments.toLocaleString('zh-CN')} 笔成功支付挂不上下单来源（后台或分销代开的订单），无真实来源，不在上表。`}
+            最多列出 200 个 IP
+            {d.unmatched_payments > 0 && `；另有 ${d.unmatched_payments.toLocaleString('zh-CN')} 笔支付挂不上下单来源`}
           </p>
         </>
       )}
@@ -412,7 +411,7 @@ function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) {
               }}
             />
           )}
-          <p className={css.note}>最多列出 100 个 IP；IP 默认打码，点「显示」查看完整地址并写入审计；「加入名单」不需要先显示，明文只在服务端用。</p>
+          <p className={css.note}>最多列出 100 个 IP</p>
         </>
       )}
     </QueryView>
@@ -503,7 +502,7 @@ function SubscriberRanking({ win }: { win: TraceWindow }) {
               onSortChange={onSortChange}
               columns={columns}
             />
-            <p className={css.note}>最多列出 100 个账号；「地区数」只在本页内排序。</p>
+            <p className={css.note}>最多列出 100 个账号</p>
           </>
         )
       }}
@@ -602,7 +601,7 @@ function AccountRanking({ win }: { win: TraceWindow }) {
             onSortChange={onSortChange}
             columns={columns}
           />
-          <p className={css.note}>关联 IP = 行为 IP 与拉取 IP 合并去重；最多列出 100 个账号。</p>
+          <p className={css.note}>最多列出 100 个账号</p>
         </>
       )}
     </QueryView>

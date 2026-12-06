@@ -25,7 +25,7 @@ export function GeoTab() {
       <QueryView query={q} rows={5} isEmpty={(d) => d.ips === 0} empty={<Callout>这段时间还没有订阅拉取记录。</Callout>}>
         {(d) => (
           <>
-            {d.truncated && <Callout>来源 IP 太多，只分析了拉取次数最多的前 5000 个，占比略有偏差。</Callout>}
+            {d.truncated && <Callout>只分析了拉取最多的前 5000 个 IP</Callout>}
             <StatStrip
               label="来源概况"
               count={3}
@@ -35,9 +35,9 @@ export function GeoTab() {
                 { label: '机房与云厂商占比', value: pctText(shareRows(d.kinds, d.fetches, NETWORK_KIND_LABEL), 'datacenter') },
               ]}
             />
-            <Share title="来源网络的性质" subtitle="住宅宽带与手机网络是真用户，机房多是脚本或代理" rows={shareRows(d.kinds, d.fetches, NETWORK_KIND_LABEL)} />
+            <Share title="来源网络的性质" rows={shareRows(d.kinds, d.fetches, NETWORK_KIND_LABEL)} />
             <Share title="大陆与境外" subtitle="港澳台算境外" rows={shareRows(d.regions, d.fetches, REGION_LABEL)} />
-            <Share title="头部运营商（AS）" subtitle="拉取次数最多的 10 个" rows={shareRows(d.top_asns, d.fetches)} />
+            <Share title="头部运营商（AS）" rows={shareRows(d.top_asns, d.fetches)} />
             <Share title="头部国家与地区" subtitle="按 ASN 登记国家" rows={shareRows(d.countries, d.fetches)} />
           </>
         )}
@@ -51,7 +51,7 @@ function pctText(rows: ShareRow[], key: string): string {
   return r ? `${r.pct}%` : '0%'
 }
 
-function Share({ title, subtitle, rows }: { title: string; subtitle: string; rows: ShareRow[] }) {
+function Share({ title, subtitle, rows }: { title: string; subtitle?: string; rows: ShareRow[] }) {
   return (
     <Card flush title={title} subtitle={subtitle}>
       {rows.length === 0 ? (

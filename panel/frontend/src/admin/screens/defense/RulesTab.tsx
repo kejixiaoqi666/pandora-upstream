@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { formatCount, formatDateTime, relativeTime } from '../../../core/format'
 import { Button, Card, QueryView, StatStrip, Table, Tag, type TableColumn } from '../../../ui'
-import { Callout } from '../../kit'
 import { gateSummary } from './exempt'
 import { nodeModeLabel } from './logic'
 import { useRules } from './queries'
@@ -35,9 +34,6 @@ export function RulesTab() {
   const close = () => setDialog(null)
   return (
     <div className={css.stack}>
-      <Callout>
-        面板决定封谁，节点只执行。规则分三类：针对单个来源的 L4 / L5 规则、由 ASN 数据展开的“国内机房”策略，以及只降级不封禁的“外部情报灰名单”。每条规则都有原因和有效期；与豁免重叠的前缀永远不会下发。L4 / L5 规则到了节点，还要看节点上对应档位是不是“强制执行”，否则只记账。
-      </Callout>
       <QueryView query={rules} rows={6} isEmpty={() => false} empty={null}>
         {(v) => <RulesBody v={v} onDialog={setDialog} />}
       </QueryView>
@@ -83,7 +79,7 @@ function PolicyCard({ v, onEdit }: { v: RulesOverview; onEdit: () => void }) {
   return (
     <Card
       title="国内机房策略"
-      subtitle="把国内机房 / 云的 ASN 展开成网段下发；自家服务器、人工豁免、最近认证成功过的来源会被切出去"
+      subtitle="按 ASN 展开成网段下发"
       extra={
         <>
           <Tag tone={p.mode === 'enforce' ? 'ok' : p.mode === 'monitor' ? 'info' : 'neutral'}>{nodeModeLabel(p.mode)}</Tag>
@@ -129,13 +125,13 @@ function GreylistCard({ g, onEdit }: { g: Greylist; onEdit: () => void }) {
         )
       },
     },
-    { key: 'rows', header: 'IPv4 / IPv6 段', align: 'right', mono: true, hideOnMobile: true, render: (l) => `${formatCount(l.rows4)} / ${formatCount(l.rows6)}` },
+    { key: 'rows', header: 'IPv4 / IPv6 段', align: 'right', hideOnMobile: true, render: (l) => <span className="num">{`${formatCount(l.rows4)} / ${formatCount(l.rows6)}`}</span> },
     { key: 'ok', header: '最近成功', hideOnMobile: true, render: (l) => (l.last_success_at ? <span title={relativeTime(l.last_success_at)}>{formatDateTime(l.last_success_at)}</span> : '—') },
   ]
   return (
     <Card
       title="外部情报灰名单"
-      subtitle="公开扫描器 / 滥用名单和 CrowdSec 的决定：只把未认证来源降到 L2 / L3，从不丢弃连接；自家服务器、人工豁免和认证成功过的来源不受影响"
+      subtitle="只把未认证来源降到 L2 / L3，不丢连接"
       extra={
         <>
           <Tag tone={g.mode === 'enforce' ? 'ok' : g.mode === 'monitor' ? 'info' : 'neutral'}>{nodeModeLabel(g.mode)}</Tag>
@@ -173,7 +169,7 @@ function PendingCard({ rows, onConfirm, onRevoke, onRejectAll }: { rows: Defense
       ),
     },
     { key: 'why', header: '依据', hideOnMobile: true, render: (r) => evidenceBrief(r) || '—' },
-    { key: 'strikes', header: '被封次数', align: 'right', mono: true, hideOnMobile: true, render: (r) => formatCount(r.strikes) },
+    { key: 'strikes', header: '被封次数', align: 'right', hideOnMobile: true, render: (r) => <span className="num">{formatCount(r.strikes)}</span> },
     { key: 'ttl', header: '提议有效期', render: (r) => ttlText(r.ttl_seconds) },
     {
       key: 'act',
@@ -192,7 +188,7 @@ function PendingCard({ rows, onConfirm, onRevoke, onRejectAll }: { rows: Defense
     },
   ]
   return (
-    <Card flush title="待确认的 L5 提议" subtitle="反复被封的来源，系统只提议、不自动长期封禁；确认后才下发" extra={
+    <Card flush title="待确认的 L5 提议" subtitle="确认后才下发" extra={
         <>
           <Tag tone="warn">{rows.length} 条</Tag>{' '}
           {rows.length > 1 && (
@@ -255,7 +251,6 @@ function RuleCard({ rows, onAdd, onRevoke }: { rows: DefenseRule[]; onAdd: () =>
     <Card
       flush
       title="规则"
-      subtitle="生效中的，以及最近 7 天撤销或到期的"
       extra={
         <Button size="sm" variant="primary" onClick={onAdd}>
           新增规则
@@ -283,10 +278,10 @@ function NodesCard({ nodes, bundle }: { nodes: RulesNode[]; bundle: RulesBundle 
         )
       },
     },
-    { key: 'seq', header: '节点版本', align: 'right', mono: true, hideOnMobile: true, render: (n) => (n.rules_seq === 0 ? '—' : `第 ${n.rules_seq} 版`) },
-    { key: 'active', header: '有效规则', align: 'right', mono: true, hideOnMobile: true, render: (n) => formatCount(n.rules_active) },
-    { key: 'drops', header: '已丢弃 / 本来会丢', align: 'right', mono: true, hideOnMobile: true, render: (n) => `${formatCount(n.rule_drops)} / ${formatCount(n.would_rule_drop)}` },
-    { key: 'grey', header: '灰名单 降级 / 本来会降级', align: 'right', mono: true, hideOnMobile: true, render: (n) => greyCountText(n) },
+    { key: 'seq', header: '节点版本', align: 'right', hideOnMobile: true, render: (n) => <span className="num">{(n.rules_seq === 0 ? '—' : `第 ${n.rules_seq} 版`)}</span> },
+    { key: 'active', header: '有效规则', align: 'right', hideOnMobile: true, render: (n) => <span className="num">{formatCount(n.rules_active)}</span> },
+    { key: 'drops', header: '已丢弃 / 本来会丢', align: 'right', hideOnMobile: true, render: (n) => <span className="num">{`${formatCount(n.rule_drops)} / ${formatCount(n.would_rule_drop)}`}</span> },
+    { key: 'grey', header: '灰名单 降级 / 本来会降级', align: 'right', hideOnMobile: true, render: (n) => <span className="num">{greyCountText(n)}</span> },
     {
       key: 'rejected',
       header: '拒收',
@@ -296,7 +291,7 @@ function NodesCard({ nodes, bundle }: { nodes: RulesNode[]; bundle: RulesBundle 
     { key: 'last', header: '最近上报', render: (n) => <span title={relativeTime(n.reported_at)}>{formatDateTime(n.reported_at)}</span> },
   ]
   return (
-    <Card flush title="节点上的规则" subtitle="每台节点最近一次上报的规则状态">
+    <Card flush title="节点上的规则">
       <Table columns={columns} rows={nodes} rowKey={(n) => n.server_id} label="节点规则同步" empty="还没有节点上报过防御状态" />
     </Card>
   )

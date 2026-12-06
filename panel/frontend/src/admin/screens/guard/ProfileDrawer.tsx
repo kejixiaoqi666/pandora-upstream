@@ -58,7 +58,7 @@ function IPBody({ p, onOpen }: { p: IPProfile; onOpen: (t: ProfileTarget) => voi
         <KvRow label="首次 / 最近">{p.first ? formatDateTime(p.first) : '—'} / {p.last ? formatDateTime(p.last) : '—'}</KvRow>
         <KvRow label="名单">{p.listed || '不在名单里'}</KvRow>
       </KvList>
-      <Card title="拉取记录关联的账号" subtitle="账号是订阅属主，不一定是使用者；点邮箱看该账号的来源" flush>
+      <Card title="拉取记录关联的账号" subtitle="账号是订阅属主，不一定是使用者" flush>
         <Table<IPProfile['accounts'][number]>
           label="来源上的账号"
           rows={p.accounts}
@@ -176,9 +176,9 @@ function AccountBody({ p, onOpen }: { p: AccountProfile; onOpen: (t: ProfileTarg
       )}
       <Card title="AI 画像" extra={<Tag>待接入</Tag>}>
         {/* 用户 11-10 定：先留位置，接不接外部模型以后再定；接入时只传脱敏汇总，判定是固定结构，只作参考不自动处置 */}
-        <p className={css.faint}>还没有接入。接入后会把这个账号的脱敏汇总（拉取次数、来源网络类型、设备数，不含 IP、邮箱与订阅链接）交给模型，按固定格式给出判断，只作参考、不自动处置。</p>
+        <p className={css.faint}>还没有接入。</p>
       </Card>
-      <Card title="来源 IP" subtitle="点 IP 看它还被谁用过" flush>
+      <Card title="来源 IP" flush>
         <Table<AccountProfile['ips'][number]>
           label="账号的来源"
           rows={p.ips}
@@ -194,7 +194,7 @@ function AccountBody({ p, onOpen }: { p: AccountProfile; onOpen: (t: ProfileTarg
       {p.node && <NodeUsageCards node={p.node} onOpen={onOpen} />}
       {p.gateway_history.length > 0 && <GatewayHistoryCard rows={p.gateway_history} onOpen={onOpen} />}
       {p.logins.length > 0 && <LoginSourcesCard logins={p.logins} />}
-      <Card title="最近订阅拉取" subtitle="最多 30 条；记录的是服务端结果，不代表客户端已收到" flush>
+      <Card title="最近订阅拉取" flush>
         <Table label="账号最近订阅拉取" rows={p.recent} rowKey={(r) => `${r.at}-${r.ip}-${r.request_id ?? ''}`} columns={[
           { key: 'at', header: '时间', width: '140px', hideOnMobile: true, render: (r) => <span className={css.mono}>{formatDateTime(r.at)}</span> },
           { key: 'ip', header: '来源 IP', render: (r) => <><span className={css.mono}><IpLink ip={r.ip} /></span><small className="m-only">{formatDateTime(r.at)}</small></> },

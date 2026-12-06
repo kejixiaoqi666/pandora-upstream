@@ -72,7 +72,7 @@ function OverviewBody({ o, settings }: { o: DefenseOverview; settings: DefenseSe
       <ServerCard o={o} settings={settings} />
       <SourceCard o={o} />
       <InboundCard rows={o.inbounds} />
-      <Fold title="事件趋势与场景分布" hint={`最近 ${o.window_hours} 小时共 ${formatCount(o.totals.events)} 次，含基础设施与认证过的来源`} open={trendOpen} onToggle={setTrendOpen}>
+      <Fold title="事件趋势与场景分布" hint={`最近 ${o.window_hours} 小时共 ${formatCount(o.totals.events)} 次`} open={trendOpen} onToggle={setTrendOpen}>
         <div className={css.pair}>
           <Card title="每小时事件">{o.totals.events === 0 ? <p className={css.empty}>这个窗口里节点没有报告探测事件。</p> : <Trend o={o} />}</Card>
           <Card title="场景分布" flush>
@@ -121,11 +121,11 @@ function Roles({ o }: { o: DefenseOverview }) {
       label: '陌生来源',
       sources: t.stranger_sources,
       events: t.stranger_events,
-      note: t.stranger_sources === 0 ? '没有需要盯的来源' : `被节点升到 L2 以上的 ${formatCount(t.level2_sources + t.level3_sources)} 个；排行只看这一类`,
+      note: t.stranger_sources === 0 ? '没有需要盯的来源' : `升到 L2 以上的 ${formatCount(t.level2_sources + t.level3_sources)} 个`,
       strong: true,
     },
-    { key: 'auth', label: '认证过的来源', sources: t.authenticated_sources, events: t.authenticated_events, note: '窗口内在节点上认证成功过，多半是真用户，不进排行、不处置', strong: false },
-    { key: 'infra', label: '基础设施', sources: t.infrastructure_sources, events: t.infrastructure_events, note: '节点配置的入口、中转、探针网段，背后是别人的客户端，不算疑点', strong: false },
+    { key: 'auth', label: '认证过的来源', sources: t.authenticated_sources, events: t.authenticated_events, note: '多半是真用户，不处置', strong: false },
+    { key: 'infra', label: '基础设施', sources: t.infrastructure_sources, events: t.infrastructure_events, note: '入口、中转与探针网段，不算疑点', strong: false },
   ]
   return (
     <div className={css.roles} role="group" aria-label="来源分三类">
@@ -196,7 +196,7 @@ function ServerCard({ o, settings }: { o: DefenseOverview; settings: DefenseSett
   return (
     <Card
       title="节点结论"
-      subtitle={o.servers.length === 0 ? undefined : notOk === 0 ? `${o.servers.length} 台都正常` : `${notOk} 台要看 · 共 ${o.servers.length} 台；点一行看计数器`}
+      subtitle={o.servers.length === 0 ? undefined : notOk === 0 ? `${o.servers.length} 台都正常` : `${notOk} 台要看 · 共 ${o.servers.length} 台`}
       flush
     >
       <Table columns={columns} rows={o.servers} rowKey={(r) => r.server_id} label="节点结论" empty="还没有节点上报防御数据" onRowClick={setPicked} />
@@ -286,13 +286,13 @@ function SourceCard({ o }: { o: DefenseOverview }) {
         )
       },
     },
-    { key: 'events', header: '事件', align: 'right', mono: true, hideOnMobile: true, render: (r) => formatCount(r.events) },
+    { key: 'events', header: '事件', align: 'right', hideOnMobile: true, render: (r) => <span className="num">{formatCount(r.events)}</span> },
     { key: 'last', header: '最近', hideOnMobile: true, render: (r) => <span className={css.nowrapWide}><span title={relativeTime(r.last_seen, now)}>{formatDateTime(r.last_seen)}</span></span> },
   ]
   return (
     <Card
       title="陌生来源排行"
-      subtitle="按风险分；认证过的来源与基础设施不在此列。点一行看评分依据"
+      subtitle="按风险分"
       flush
       footer={
         notes.length > 0 && (
@@ -350,7 +350,6 @@ function SourceDetail({ source, onClose }: { source: DefenseSource | null; onClo
             </div>
           ))}
         </div>
-        <p className={css.faint}>评分满分 100，只有到「极高」决策引擎才自动临时封禁；要手工封去「规则」页。</p>
       </div>
     </Modal>
   )
@@ -359,7 +358,7 @@ function SourceDetail({ source, onClose }: { source: DefenseSource | null; onClo
 function InboundCard({ rows }: { rows: DefenseInbound[] }) {
   const columns: TableColumn<DefenseInbound>[] = [
     { key: 'node', header: '节点', render: (r) => (r.node_name ? r.node_name : <span className={css.faint}>{inboundName(r)}</span>) },
-    { key: 'events', header: '事件', align: 'right', mono: true, render: (r) => formatCount(r.events) },
+    { key: 'events', header: '事件', align: 'right', render: (r) => <span className="num">{formatCount(r.events)}</span> },
     {
       key: 'sources',
       header: '陌生 / 全部来源',
@@ -367,7 +366,7 @@ function InboundCard({ rows }: { rows: DefenseInbound[] }) {
       mono: true,
       render: (r) => `${formatCount(r.strangers)} / ${formatCount(r.sources)}`,
     },
-    { key: 'servers', header: '服务器', align: 'right', mono: true, hideOnMobile: true, render: (r) => r.servers },
+    { key: 'servers', header: '服务器', align: 'right', hideOnMobile: true, render: (r) => <span className="num">{r.servers}</span> },
     {
       key: 'top',
       header: '主要场景',
@@ -376,7 +375,7 @@ function InboundCard({ rows }: { rows: DefenseInbound[] }) {
     },
   ]
   return (
-    <Card title="哪个节点被探得最多" subtitle="按事件数；只算带入站标签的事件（握手前就断开的看不出是哪个节点）" flush>
+    <Card title="哪个节点被探得最多" subtitle="按事件数" flush>
       <Table columns={columns} rows={rows} rowKey={(r) => r.inbound} label="按节点" empty="窗口内没有带入站标签的事件" />
     </Card>
   )
@@ -404,8 +403,8 @@ function Trend({ o }: { o: DefenseOverview }) {
 
 const scenarioColumns: TableColumn<DefenseScenario>[] = [
   { key: 'name', header: '场景', render: (r) => <span title={scenarioHint(r.name)}>{scenarioLabel(r.name)}</span> },
-  { key: 'events', header: '事件', align: 'right', mono: true, render: (r) => formatCount(r.events) },
-  { key: 'sources', header: '来源', align: 'right', hideOnMobile: true, mono: true, render: (r) => formatCount(r.sources) },
+  { key: 'events', header: '事件', align: 'right', render: (r) => <span className="num">{formatCount(r.events)}</span> },
+  { key: 'sources', header: '来源', align: 'right', hideOnMobile: true, render: (r) => <span className="num">{formatCount(r.sources)}</span> },
 ]
 
 function ScenarioTable({ rows }: { rows: DefenseScenario[] }) {

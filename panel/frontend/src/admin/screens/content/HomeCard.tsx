@@ -103,7 +103,7 @@ export function HomeCard() {
   const pending = save.isPending
 
   return (
-    <Card title="首页" subtitle="未登录的访客打开用户端根地址时看到的内容；套餐与价格取自套餐页">
+    <Card title="首页">
       {home.isPending && <Skeleton height={32} />}
       {home.isError && (
         <QueryView query={home} empty={null}>
@@ -116,12 +116,8 @@ export function HomeCard() {
             label={auto.statusOf('enabled') ? `在用户端根地址显示首页 · ${auto.statusOf('enabled')}` : '在用户端根地址显示首页'}
             {...auto.toggle('enabled')}
           />
-          <p className={css.hint}>
-            关掉后打开用户端根地址直接是登录页；搜索引擎收录另由上面的「允许搜索引擎收录」决定。
-          </p>
           <TextArea
             label="介绍"
-            hint="纯文本，换行分段；最多 500 字。留空只显示站点名与标语"
             rows={4}
             maxLength={500}
             {...auto.text('intro')}

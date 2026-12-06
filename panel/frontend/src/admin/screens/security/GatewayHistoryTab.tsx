@@ -84,7 +84,7 @@ function HistoryList({ query, go }: { query: URLSearchParams; go: (changes: Reco
             { label: '无账号的记录', value: d.summary.anonymous },
             { label: '关联账号（去重）', value: d.summary.accounts },
           ]} />
-          {d.total === 0 ? <Callout>没有符合条件的网关历史。</Callout> : <Card className={detailCss.history} title="网关历史" subtitle="网关放行不代表订阅已生成或客户端已收到" flush>
+          {d.total === 0 ? <Callout>没有符合条件的网关历史。</Callout> : <Card className={detailCss.history} title="网关历史" flush>
             <Table<GatewayHistoryRow> label="网关历史记录" fixedLayout columns={columns} rows={d.rows} rowKey={(r) => r.source_id}
               onRowClick={(r) => setExpanded(expanded === r.source_id ? null : r.source_id)}
               expanded={{

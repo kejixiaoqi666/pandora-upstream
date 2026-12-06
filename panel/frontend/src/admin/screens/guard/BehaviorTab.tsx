@@ -83,7 +83,7 @@ export function BehaviorTab() {
       </Card>
       <ResellerSubs filter={filter} />
       {/* 规则一览是参考资料，默认折起；Fold 折起时内容仍挂载，所以只在展开时渲染表 */}
-      <Fold title="规则一览" hint={rules.data ? `${rules.data.rules.length} 条规则，按家族分组；强信号单独就能让账号进入关注` : undefined} open={rulesOpen} onToggle={setRulesOpen}>
+      <Fold title="规则一览" hint={rules.data ? `${rules.data.rules.length} 条规则` : undefined} open={rulesOpen} onToggle={setRulesOpen}>
         {rulesOpen && (
           <QueryView query={rules} rows={4} isEmpty={(d) => d.rules.length === 0} empty={null}>
             {(d) => <RuleTable rows={d.rules} />}
@@ -149,7 +149,7 @@ function ResellerSubs({ filter }: { filter: Filter }) {
   // 没有分销订阅时整张卡不画；加载中、出错照旧显示
   if (list.data && list.data.verdicts.length === 0 && offset === 0) return null
   return (
-    <Card title="分销订阅" subtitle="分销商卖出的每份订阅单独判定，不并进分销商账号" flush>
+    <Card title="分销订阅" subtitle="每份订阅单独判定" flush>
       <QueryView query={list} rows={3} isEmpty={(d) => d.verdicts.length === 0} empty={<p className={css.reasonRow}><span className={css.muted}>没有符合条件的分销订阅。</span></p>}>
         {(d) => (
           <Table<SubVerdict>

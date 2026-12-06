@@ -43,10 +43,10 @@ export function ProbesTab() {
                 { label: '最多的工具', value: d.classes[0] ? `${d.classes[0].name}（${countText(d.classes[0].n)}）` : '—' },
               ]}
             />
-            <Card flush title="被撞得最多的路径" subtitle="最多列前 100 条，按次数从多到少">
+            <Card flush title="被撞得最多的路径">
               <Table<GuardProbePath> label="探测路径" columns={columns} rows={d.paths} rowKey={(r) => r.path} footer={<span className={css.footText}>共 {d.paths.length} 条</span>} />
             </Card>
-            <Card flush title="客户端类别" subtitle="按用户代理归类；browser 是普通浏览器，empty 是没带用户代理">
+            <Card flush title="客户端类别">
               {d.classes.map((c) => (
                 <div key={c.name} className={css.shareRow}>
                   <span className={css.shareLabel}>{c.name}</span>

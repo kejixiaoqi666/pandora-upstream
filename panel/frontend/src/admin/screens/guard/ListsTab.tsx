@@ -178,15 +178,14 @@ function AddModal({ onClose }: { onClose: () => void }) {
       >
         <div className={css.formRow}>
           <Select label="类型" options={toOptions(RULE_KINDS, KIND_LABEL)} value={form.kind} onChange={(e) => set({ kind: e.target.value as RuleKind })} />
-          <Select label="动作" options={toOptions(RULE_ACTIONS, ACTION_LABEL)} value={form.action} onChange={(e) => set({ action: e.target.value as RuleAction })} hint="放行优先：命中即放行，不再看拦截和限流" />
+          <Select label="动作" options={toOptions(RULE_ACTIONS, ACTION_LABEL)} value={form.action} onChange={(e) => set({ action: e.target.value as RuleAction })} hint="放行优先于拦截与限流" />
           <Select label="范围" options={toOptions(RULE_SCOPES, SCOPE_LABEL)} value={form.scope} onChange={(e) => set({ scope: e.target.value as RuleScope })} />
         </div>
         <TextArea label="内容" rows={7} value={form.values} onChange={(e) => set({ values: e.target.value })} hint={hint} error={errors.values} />
-        <Select label="有效期" options={EXPIRY_OPTIONS} value={form.expires} onChange={(e) => set({ expires: e.target.value })} hint="到期后自动失效，每小时清理一次" error={errors.expires_minutes} />
-        <Input label="备注（选填）" value={form.note} onChange={(e) => set({ note: e.target.value })} error={errors.note} hint="写明为什么加，以后好回头看" />
-        <Input label="修改原因（选填，写进审计）" value={form.reason} onChange={(e) => set({ reason: e.target.value })} error={errors.reason} hint="审计里会记下这次加了哪些值和你写的原因" />
-        <p className={css.faint}>网段不能太宽（IPv4 不比 /16 宽，IPv6 不比 /32 宽）；拦截规则也不能包含你当前的来源地址，免得把自己拦在外面。</p>
-        {form.action === 'deny' && <p className={css.faint}>监控模式下命中拦截名单的请求只记录、不拦；到「防御设置」切到拦截才会真正挡住。</p>}
+        <Select label="有效期" options={EXPIRY_OPTIONS} value={form.expires} onChange={(e) => set({ expires: e.target.value })} error={errors.expires_minutes} />
+        <Input label="备注（选填）" value={form.note} onChange={(e) => set({ note: e.target.value })} error={errors.note} />
+        <Input label="修改原因（选填）" value={form.reason} onChange={(e) => set({ reason: e.target.value })} error={errors.reason} />
+        {form.action === 'deny' && <p className={css.faint}>只记录模式下不拦，到「防御设置」切到拦截才生效</p>}
       </form>
     </Modal>
   )

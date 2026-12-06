@@ -55,18 +55,17 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
       <Card data-focus="site" title="站点设置">
         <div className={css.siteRow}>
           <Input label="站点名" maxLength={40} {...auto.text('name')} />
-          <Select label="时区" hint="改了只影响之后的数据，已记下的按日用量不重算" options={timezoneOptions(saved.timezone)} {...auto.pick('timezone')} />
+          <Select label="时区" hint="只影响之后的数据" options={timezoneOptions(saved.timezone)} {...auto.pick('timezone')} />
         </div>
       </Card>
-      <Fold title="搜索收录" hint="搜索关键词、站点描述、是否允许搜索引擎收录" open={seoOpen || seoError} onToggle={(next) => !seoError && setSeoOpen(next)}>
+      <Fold title="搜索收录" hint="关键词、描述、是否收录" open={seoOpen || seoError} onToggle={(next) => !seoError && setSeoOpen(next)}>
         <div className={css.siteSeo}>
-          <Input label="搜索关键词" hint="英文逗号分隔；留空不写。最多 200 字" maxLength={200} {...auto.text('seo_keywords')} />
-          <TextArea label="站点描述" hint="搜索结果与分享卡片里的简介；留空用主题标语。最多 160 字" rows={2} maxLength={160} {...auto.text('seo_description')} />
+          <Input label="搜索关键词" placeholder="用英文逗号分隔" maxLength={200} {...auto.text('seo_keywords')} />
+          <TextArea label="站点描述" hint="搜索结果里的简介" rows={2} maxLength={160} {...auto.text('seo_description')} />
           <Switch
             label={indexingStatus ? `允许搜索引擎收录用户端首页 · ${indexingStatus}` : '允许搜索引擎收录用户端首页'}
             {...auto.toggle('allow_indexing')}
           />
-          <p className={css.hint}>开了也只放行首页，后台与订阅链接始终不收录。</p>
         </div>
       </Fold>
     </>

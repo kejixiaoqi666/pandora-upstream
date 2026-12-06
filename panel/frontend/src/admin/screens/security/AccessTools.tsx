@@ -108,7 +108,7 @@ function SavePresetDialog({ filter, onClose }: { filter: AccessFilter; onClose: 
           if (e.key === 'Enter') submit()
         }}
         error={error}
-        hint={replacing ? '同名的预设会被覆盖' : '只存在这台浏览器里，最多 10 个'}
+        hint={replacing ? '同名的预设会被覆盖' : '只存在这台浏览器里'}
       />
     </Modal>
   )

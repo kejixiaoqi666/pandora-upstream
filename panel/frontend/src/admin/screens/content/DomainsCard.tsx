@@ -42,7 +42,7 @@ export function DomainsCard() {
     queryFn: ({ signal }) => api.get('v1/payment-settings', paymentBaseSchema, { signal }),
   })
   return (
-    <Card data-focus="domains" title="域名分工" subtitle="每类域名只做自己的事，用错域名的请求一律 404">
+    <Card data-focus="domains" title="域名分工">
       <QueryView query={domains} rows={4} empty={null}>
         {(d) => (
           <DomainsBody
@@ -79,7 +79,7 @@ function DomainsBody({ node, transport, site, groups, payment }: BodyProps) {
       {site && (
         <DomainEditor
           label="官网域名"
-          hint={`用户端、后台、邮件链接与付款后的回跳用它。留空用安装时的地址${site.fallback ? ` ${site.fallback}` : ''}；保存前会检查新地址能不能打开本面板。`}
+          hint="用户端、后台与邮件链接用它"
           saved={site.stored}
           placeholder={site.fallback || 'https://www.example.com'}
           save={(v) => api.post('v1/settings/site', siteSettingsSchema, { body: { url: v } })}
@@ -91,11 +91,11 @@ function DomainsBody({ node, transport, site, groups, payment }: BodyProps) {
       {sub && groups && sub.editable && (
         <DomainEditor
           label="订阅域名"
-          hint="订阅链接与一键导入页用它。留空沿用官网域名；新域名先登记 PANDORA_SUB_DOMAINS 并配证书。按用户组分配、多个域名到「订阅下发」。"
+          hint="订阅链接与导入页用它"
           saved={sub.baseUrl}
           placeholder={siteUrl || 'https://sub.example.com'}
           save={(v) => api.put('v1/subscription-domains', subscriptionHostsSchema, { body: subscriptionSaveBody(groups, v) })}
-          done={(v) => (v ? `订阅域名已改为 ${hostOf(v)}` : '订阅域名已清掉，订阅链接沿用官网域名')}
+          done={(v) => (v ? `订阅域名已改为 ${hostOf(v)}；还要登记到 PANDORA_SUB_DOMAINS 并配证书` : '订阅域名已清掉，订阅链接沿用官网域名')}
           after={refresh}
         />
       )}
@@ -105,7 +105,7 @@ function DomainsBody({ node, transport, site, groups, payment }: BodyProps) {
           <dd>
             <code>{subHosts.join('、')}</code>
             <span className={css.faint}>
-              有多个分组或多个域名，到 <a href={href('/subscription/templates')}>订阅下发 › 模板与域名</a> 里管理，可按用户组分配、调权重。
+              到 <a href={href('/subscription/templates')}>订阅下发 › 模板与域名</a> 管理
             </span>
           </dd>
         </dl>
@@ -113,7 +113,7 @@ function DomainsBody({ node, transport, site, groups, payment }: BodyProps) {
 
       <DomainEditor
         label="通信域名"
-        hint={`节点一键安装命令里的下载地址用它。留空用安装时的地址${node.fallback ? ` ${node.fallback}` : ''}。已装好的节点不受影响。`}
+        hint="节点安装命令的下载地址用它"
         saved={node.stored}
         placeholder={node.fallback || 'https://node.example.com'}
         save={(v) => api.post('v1/settings/domains', domainsSchema, { body: { node_url: v } })}
@@ -126,11 +126,11 @@ function DomainsBody({ node, transport, site, groups, payment }: BodyProps) {
       {payment && (
         <DomainEditor
           label="支付域名"
-          hint="支付渠道的异步通知打到这里，付款后的回跳仍回官网域名。留空用官网域名。改了以后只有新发起的支付用新地址，之前发起还没回调的仍回原地址，原地址这段时间要继续能访问；渠道后台（如 BTCPay 的 Webhook）登记的地址要同步改。"
+          hint="支付渠道的异步通知打到这里"
           saved={payment.stored}
           placeholder={siteUrl || 'https://pay.example.com'}
           save={(v) => api.put('v1/payment-settings', paymentBaseSchema, { body: { notify_base_url: v } })}
-          done={(v) => (v ? `支付域名已改为 ${hostOf(v)}` : '支付域名已清掉，回调沿用官网域名')}
+          done={(v) => (v ? `支付域名已改为 ${hostOf(v)}；渠道后台登记的回调地址要同步改，原地址先别停` : '支付域名已清掉，回调沿用官网域名；渠道后台登记的地址要同步改')}
           after={refresh}
         />
       )}
@@ -162,7 +162,7 @@ function TransportPicker({ order, after }: { order: NodeTransport[]; after: () =
   return (
     <Select
       label="节点主用通道"
-      hint={`不通时依次换到：${fallback}。各节点下一次重连时生效，在途的连接不打断。`}
+      hint={`不通时换到 ${fallback}`}
       options={NODE_TRANSPORTS.map((t) => ({ value: t.value, label: `${t.label} — ${t.hint}` }))}
       value={primary}
       error={error}
