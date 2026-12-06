@@ -328,6 +328,8 @@
 
 /* 升级与通道覆盖筛选并进同一行，宽屏靠右，放不下自动换行 */
 .sfCoverage {
+  min-width: 0;
+  max-width: 100%;
   margin-left: auto;
 }
 
@@ -341,8 +343,9 @@
 
 .srow {
   display: grid;
-  /* 勾选 | 服务器 | 负载 | 节点 | 心跳 | 操作 */
-  grid-template-columns: 28px minmax(220px, 1.7fr) minmax(210px, 1.2fr) minmax(170px, 1fr) 76px 220px;
+  /* 勾选 | 服务器 | 负载 | 节点 | 心跳 | 操作。操作列按最宽的一行定：「安装令牌」或「新建节点」+ 详情 + ⋯ 约 158px；
+     原来给 220px，多出的 60px 是空白，却把服务器列挤到最小值，地区、版本与告警提示被省略号截断 */
+  grid-template-columns: 28px minmax(220px, 1.7fr) minmax(210px, 1.2fr) minmax(170px, 1fr) 76px 160px;
   gap: 12px;
   align-items: center;
   /* 没有提示行的短行也不低于这个高度，行高不再参差；有告警的行按内容撑高 */
@@ -417,26 +420,23 @@
   overflow-wrap: anywhere;
 }
 
-/* 名称下的副行（地区 · IP · agent 版本）：一行省略、悬停看全文（11-09 真站核对：长地区名折成两行） */
+/* 名称下的副行（地区 · IP · agent 版本）与提示行：放不下就折行显示全文（12-06）。
+   原来一行省略、悬停看全文：字号升到 13 后 1280 宽下 11 处被截，告警里「怎么修」那半句看不到，触屏也悬停不了。
+   代价是带长提示的行变高；提示本来就只在有问题的行出现，正常的行高度不变。 */
 .ssub {
   flex-basis: 100%;
   min-width: 0;
-  overflow: hidden;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
-/* 名称格下的提示行：一行省略，悬停看全文（2026-11-09 第 2 批：长提示把一行撑到三四行高） */
 .snote {
   flex-basis: 100%;
   min-width: 0;
-  overflow: hidden;
   color: var(--warn);
   font-size: var(--fs-body-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .sload {

@@ -4,6 +4,9 @@
   /* 放进纵向 flex 容器时不被拉伸成整行 */
   width: fit-content;
   max-width: 100%;
+  /* 窄屏放不下时在分段内横向滑动，不把整页撑出横向滚动条（12-06：服务器页 375 宽被「覆盖」分段撑到 392px） */
+  overflow-x: auto;
+  scrollbar-width: none;
   padding: var(--segment-pad);
   border-radius: var(--segment-radius);
   background: var(--segment-bg);
@@ -63,9 +66,14 @@
   font-weight: var(--segment-on-weight);
 }
 
+.group::-webkit-scrollbar {
+  display: none;
+}
+
+/* 焦点环画在格内：分段可横向滑动后，画在格外会被紧凑密度 2px 的内边距裁掉 */
 .option:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 /* 小号分段（样稿 .me-theme）：换底色、去掉外框描边 */
