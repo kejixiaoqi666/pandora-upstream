@@ -152,7 +152,6 @@ export function UserList({
       <Toolbar
         end={
           <Select
-            size="sm"
             aria-label="排序"
             options={SORT_OPTIONS}
             value={sortOption(state.sort)}
@@ -168,7 +167,6 @@ export function UserList({
           <SearchBox value={state.q} onChange={(q) => onChange({ q, offset: 0 })} />
         </div>
         <Select
-          size="sm"
           aria-label="账号状态"
           emptyOption="全部状态"
           options={statusSelectOptions}
@@ -180,7 +178,6 @@ export function UserList({
           }}
         />
         <Select
-          size="sm"
           aria-label="用户组"
           emptyOption="全部用户组"
           options={groupOptions}
@@ -190,7 +187,6 @@ export function UserList({
         />
         <Button
           variant="secondary"
-          size="sm"
           aria-expanded={panelOpen}
           aria-controls="users-advanced-filter"
           onClick={() => setPanelOpen((v) => !v)}

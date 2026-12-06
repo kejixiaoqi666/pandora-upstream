@@ -14,6 +14,7 @@ import { openApp, openState, openStates, runtimeVisits, visit } from './pages.ts
 //    算出的右内距、仪表盘横轴与纵轴刻度对齐、读屏专用元素的 -1px、用 1px gap 画的发丝分隔线（图表柱段），
 //    以及 auto 外边距算出来的剩余空间（> 32 或非整数的 margin）
 //  - font-size：在这一端的 allowedFontPx 上；font-weight：在 FONT_WEIGHTS 上。只看直接含非空白文字的元素
+//  - control-height：搜索框同一行的下拉与按钮和搜索框同高（分段、页签这类切换控件不算）
 //  不看 svg 里的元素、零尺寸元素与 display: contents。
 //  除了每页，还查 pages.ts 的打开状态（弹窗、菜单、下拉、展开）里打开的那一块，记在 pending.json 的 open:<状态名> 下。
 //  已知还没收完的写在 pending.json（端 → 规则 → 页面或打开状态 → 违例签名），只许变短：多出来的是新违例，判红；
@@ -24,7 +25,7 @@ import { openApp, openState, openStates, runtimeVisits, visit } from './pages.ts
 
 const RULE_DOC = '.agents/rules/design-spec.md'
 const PENDING_FILE = join(dirname(fileURLToPath(import.meta.url)), 'pending.json')
-const RULES = ['spacing', 'font-size', 'font-weight'] as const
+const RULES = ['spacing', 'font-size', 'font-weight', 'control-height'] as const
 type Rule = (typeof RULES)[number]
 /** 端 → 规则 → 页面 → 排好序的签名 */
 type Pending = Record<App, Record<Rule, Record<string, string[]>>>
@@ -33,6 +34,7 @@ const emptyApp = (): Record<Rule, Record<string, string[]>> => ({
   spacing: {},
   'font-size': {},
   'font-weight': {},
+  'control-height': {},
 })
 
 function readPending(): Pending {
@@ -78,6 +80,7 @@ function collect(page: Page, app: App, scoped = false) {
         spacing: new Set<string>(),
         'font-size': new Set<string>(),
         'font-weight': new Set<string>(),
+        'control-height': new Set<string>(),
       }
       // 后台沿用原 S1 的范围（主区与侧栏）；用户端整个应用根；打开状态只查打开的那一块（弹窗挂在 body 下，不在上面两处）
       const roots = scoped
@@ -107,10 +110,33 @@ function collect(page: Page, app: App, scoped = false) {
           if (!weightSet.has(weight)) found['font-weight'].add(`${sig(e)} fontWeight=${weight}`)
         }
       }
+      // 搜索框所在那一行（往上找到第一个还装着别的控件的祖先）：下拉、按钮和搜索框同高（design-spec 第 6 节）
+      for (const root of roots) {
+        for (const input of root?.querySelectorAll('input[type="search"]') ?? []) {
+          const ib = input.getBoundingClientRect()
+          if (!ib.height) continue
+          for (let a = input.parentElement; a && a !== root; a = a.parentElement) {
+            const row = [...a.querySelectorAll('button, select, [role="combobox"]')].filter((c) => {
+              const b = c.getBoundingClientRect()
+              return c !== input && b.height > 0 && b.top < ib.bottom && b.bottom > ib.top && !c.closest('[role="radiogroup"], [role="tablist"]')
+            })
+            if (row.length === 0) {
+              if (a.getBoundingClientRect().height > ib.height * 3) break
+              continue
+            }
+            for (const c of row) {
+              const h = c.getBoundingClientRect().height
+              if (Math.abs(h - ib.height) > 0.5) found['control-height'].add(`${sig(c)} height=${Math.round(h)} search=${Math.round(ib.height)}`)
+            }
+            break
+          }
+        }
+      }
       return {
         spacing: [...found.spacing].sort(),
         'font-size': [...found['font-size']].sort(),
         'font-weight': [...found['font-weight']].sort(),
+        'control-height': [...found['control-height']].sort(),
       }
     },
     {

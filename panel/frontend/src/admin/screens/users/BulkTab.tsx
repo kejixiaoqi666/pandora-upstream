@@ -112,7 +112,6 @@ function FilterSection({ now, query }: { now: Date; query: URLSearchParams }) {
                 <SearchBox value={form.q} onChange={(q) => set({ q })} />
               </div>
               <Select
-                size="sm"
                 aria-label="账号状态"
                 emptyOption="全部状态"
                 options={BULK_STATUS.map(([value, label]) => ({ value, label }))}
@@ -121,7 +120,6 @@ function FilterSection({ now, query }: { now: Date; query: URLSearchParams }) {
                 onChange={(e) => set({ status: e.target.value as BulkStatus })}
               />
               <Select
-                size="sm"
                 aria-label="用户组"
                 emptyOption="全部用户组"
                 options={groupOptions}
@@ -130,7 +128,6 @@ function FilterSection({ now, query }: { now: Date; query: URLSearchParams }) {
                 onChange={(e) => set({ group: e.target.value })}
               />
               <Select
-                size="sm"
                 aria-label="到期时间"
                 emptyOption="到期不限"
                 options={BULK_EXPIRY.map(([value, label]) => ({ value, label }))}
@@ -138,7 +135,7 @@ function FilterSection({ now, query }: { now: Date; query: URLSearchParams }) {
                 fieldClassName={listCss.filterSelect}
                 onChange={(e) => patchAdvanced(expiryPreset(e.target.value as BulkExpiry, now))}
               />
-              <Button variant="secondary" size="sm" aria-expanded={panelOpen} aria-controls="bulk-advanced-filter" onClick={() => setPanelOpen((v) => !v)}>
+              <Button variant="secondary" aria-expanded={panelOpen} aria-controls="bulk-advanced-filter" onClick={() => setPanelOpen((v) => !v)}>
                 更多筛选
                 <CountBadge count={chips.length} aria-label={`已选 ${chips.length} 项`} />
               </Button>

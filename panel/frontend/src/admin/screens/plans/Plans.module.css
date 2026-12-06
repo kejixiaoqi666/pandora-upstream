@@ -315,19 +315,12 @@
   color: var(--text);
 }
 
-/* 切类型页签时只换下面这块（12-06）：筛选条不动，表体用一档 fast 淡入，不位移；
- * 「减少动态效果」时令牌层把时长降下来，这里不另判 */
+/* 切类型页签时只换下面这块（12-06）：筛选条不动，表体直接换上，不淡入、不位移
+ *（设计规范第 10 节：后台动效只留状态反馈） */
 .swap {
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
-  animation: plans-swap var(--motion-dur-fast) var(--motion-ease-out);
-}
-
-@keyframes plans-swap {
-  from {
-    opacity: 0;
-  }
 }
 
 /* 套餐详情「独立节点商品」页签：只剩一个靠右的「上架节点商品」（标题与页签同名、长说明进「?」帮助，12-06 删） */

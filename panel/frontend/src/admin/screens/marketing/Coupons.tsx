@@ -204,7 +204,8 @@ export function Coupons({ rest }: { rest: string[] }) {
                 {
                   key: 'actions',
                   header: '',
-                  width: '96px',
+                  // 最窄只放「⋯」；宽屏多一个「详情」时按内容撑开
+                  width: '48px',
                   align: 'right',
                   render: (c) => <CouponMenu coupon={c} run={runRow} />,
                 },

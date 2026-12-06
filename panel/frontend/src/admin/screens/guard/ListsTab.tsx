@@ -91,9 +91,9 @@ export function ListsTab() {
         }
       >
         <SearchField aria-label="搜索名单" placeholder="内容或备注" value={q} onChange={(e) => { setQ(e.target.value); reset() }} />
-        <Select size="sm" aria-label="按类型筛选" emptyOption="全部类型" options={toOptions(RULE_KINDS, KIND_LABEL)} value={kind} onChange={(e) => { setKind(e.target.value as RuleKind | ''); reset() }} />
-        <Select size="sm" aria-label="按动作筛选" emptyOption="全部动作" options={toOptions(RULE_ACTIONS, ACTION_LABEL)} value={action} onChange={(e) => { setAction(e.target.value as RuleAction | ''); reset() }} />
-        <Select size="sm" aria-label="按范围筛选" emptyOption="全部范围" options={toOptions(RULE_SCOPES, SCOPE_LABEL)} value={scope} onChange={(e) => { setScope(e.target.value as RuleScope | ''); reset() }} />
+        <Select aria-label="按类型筛选" emptyOption="全部类型" options={toOptions(RULE_KINDS, KIND_LABEL)} value={kind} onChange={(e) => { setKind(e.target.value as RuleKind | ''); reset() }} />
+        <Select aria-label="按动作筛选" emptyOption="全部动作" options={toOptions(RULE_ACTIONS, ACTION_LABEL)} value={action} onChange={(e) => { setAction(e.target.value as RuleAction | ''); reset() }} />
+        <Select aria-label="按范围筛选" emptyOption="全部范围" options={toOptions(RULE_SCOPES, SCOPE_LABEL)} value={scope} onChange={(e) => { setScope(e.target.value as RuleScope | ''); reset() }} />
       </Toolbar>
       <Card flush>
         <QueryView query={list} rows={6} isEmpty={(d) => d.rules.length === 0} empty={<p className={css.reasonRow}><span className={css.muted}>{q || kind || action || scope ? '没有符合条件的名单。' : '还没有名单。点右上角「添加名单」，一次可以贴很多行。'}</span></p>}>

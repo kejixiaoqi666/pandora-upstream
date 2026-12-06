@@ -399,7 +399,6 @@ export function NodesTab() {
           <span className={s.sortActions}>
             {filter !== 'retired' && (
               <Button
-                size="sm"
                 icon={sorting ? undefined : ArrowUpDownIcon}
                 title={sorting ? undefined : '调整用户订阅里节点的先后顺序'}
                 onClick={toggleSort}
@@ -410,7 +409,7 @@ export function NodesTab() {
               </Button>
             )}
             {sorting && (
-              <Button size="sm" variant="text" onClick={() => setSorting(null)} disabled={saveOrder.isPending}>
+              <Button variant="text" onClick={() => setSorting(null)} disabled={saveOrder.isPending}>
                 取消
               </Button>
             )}

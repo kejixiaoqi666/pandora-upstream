@@ -31,7 +31,7 @@ export function InsidersCard() {
       </h3>
       <Toolbar>
         <SearchField aria-label="搜索内鬼名单" placeholder="邮箱、IP 或标签" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0) }} />
-        <Select size="sm" aria-label="按类型筛选内鬼名单" emptyOption="全部类型" options={KIND_OPTIONS} value={kind} onChange={(e) => { setKind(e.target.value); setOffset(0) }} />
+        <Select aria-label="按类型筛选内鬼名单" emptyOption="全部类型" options={KIND_OPTIONS} value={kind} onChange={(e) => { setKind(e.target.value); setOffset(0) }} />
       </Toolbar>
       <Card flush>
         <QueryView query={list} rows={4} isEmpty={(d) => d.insiders.length === 0} empty={<p className={css.reasonRow}><span className={css.muted}>{q || kind ? '没有符合条件的记录。' : '还没有记录。'}</span></p>}>

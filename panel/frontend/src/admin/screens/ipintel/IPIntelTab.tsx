@@ -119,7 +119,7 @@ export function IPIntelTab() {
             value={q}
             onChange={(e) => filter(() => setQ(e.target.value))}
           />
-          <Select size="sm" aria-label="排序" options={SORT_OPTIONS} value={sort} onChange={(e) => filter(() => setSort(e.target.value as SortKey))} />
+          <Select aria-label="排序" options={SORT_OPTIONS} value={sort} onChange={(e) => filter(() => setSort(e.target.value as SortKey))} />
         </div>
         <QueryView query={sources} rows={6} isEmpty={(d) => d.sources.length === 0} empty={<p className={css.note}>{emptyText(status, category, kind, q)}</p>}>
           {(d) => <Archive d={d} offset={offset} onOffset={setOffset} />}

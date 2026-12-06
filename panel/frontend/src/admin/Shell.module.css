@@ -44,7 +44,8 @@
 .page {
   flex: 1;
   min-width: 0;
-  padding: var(--space-24) var(--space-32) var(--space-32);
+  /* 右边少 8：面板常驻的滚动条占位（10）已经在右边，24 + 10 和左边的 32 看起来一样宽，内容列不因占位变窄 */
+  padding: var(--space-24) var(--space-24) var(--space-32) var(--space-32);
 }
 
 .col {

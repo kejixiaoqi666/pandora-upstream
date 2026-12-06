@@ -163,7 +163,6 @@ function OrdersList({
         />
         {!nodesTab && (
           <Select
-            size="sm"
             aria-label="订单类型"
             options={ORDER_KIND_FILTERS.map(([value, label]) => ({ value, label }))}
             value={state.kind}

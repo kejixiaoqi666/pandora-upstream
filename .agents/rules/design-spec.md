@@ -84,6 +84,7 @@ globs:
 - 分段下面的筛选用 `FilterTabs`，不再叠一排带框分段。筛列表不用 `Segmented`。
 - 页签、筛选项上只放需要处理的数（未读、离线、待审核），不放总数：一个光秃秃的总数看不出在数什么。当前页签不带数：同一个数侧栏和页里的筛选已经说了。
 - 切页签时搜索框和其他筛选保留；筛选、页签、选中项都写进地址。
+- 搜索框同一行的下拉和按钮与搜索框同高（`--h-control`，不传 `size="sm"`）。守卫：`tests/ui/` 运行时检查的 `control-height`。
 
 **表格与列表**：后台多列数据只用 `ui/Table`；用户端没有表格，同类行用 `customer/kit` 的 `Rows`。列表行每件事只说一次：名称不带状态后缀，状态格一行、最多一个短标签。空值只写「—」（`docs/style/display.md`）。用户端的 `Row`（图标 + 标题 + 说明 + 右侧值）上下内边距 `--space-12`、标题与说明间距 `--space-4`，标题行高 `--lh-heading`、说明行高 `--lh-body`；说明在 375 宽下一行放得下（约 10 个字），放不下就缩短，补充的话挪进点开后的弹层（12-06 xiaobai：说明贴着行的上下边）。
 
@@ -173,6 +174,6 @@ globs:
 | `tests/admin-style.test.ts` | 后台 TSX：不写行内字号字重、删除类按钮 `danger`、空值「—」、表格只用 `ui/Table`、面板左缘归零 | 后台 |
 | `tests/admin-copy.test.ts`、`tests/high-risk-confirm.test.ts` | 第 10 节的设置说明上限与长按登记 | 后台 |
 | `tests/browser/admin.spec.ts` | 后台布局：左缘 L1/L3、短列不折行 W1、输入框+按钮 L4（浏览器里量） | 后台 |
-| `tests/ui/`（CI 的 `ui-guard`） | 浏览器里算出的间距、字号、字重（运行时检查）；改前改后两端逐页截图对比 | 两端 |
+| `tests/ui/`（CI 的 `ui-guard`） | 浏览器里算出的间距、字号、字重、搜索行控件同高（运行时检查）；改前改后两端逐页截图对比 | 两端 |
 
 - 还没对齐的地方登记在守卫的待改清单里（源码 `tests/style-pending.json`，运行时 `tests/ui/pending.json`），清单只许变少：改好一处删一条，新增违例直接红。
