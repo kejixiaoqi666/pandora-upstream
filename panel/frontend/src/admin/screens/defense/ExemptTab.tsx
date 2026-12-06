@@ -22,7 +22,7 @@ import {
 } from './exempt'
 import { asnLine, classTitle, confidenceText } from './logic'
 import { useExemptions, useFailure, useIntentKey, useInvalidateDefense, useReplay } from './queries'
-import { exemptionSchema, ownSourceSchema, type Exemption, type ExemptionList, type OwnSource, type ReplayReport, type ReplaySource } from './schemas'
+import { exemptionCreatedSchema, ownSourceSchema, type Exemption, type ExemptionHost, type ExemptionList, type OwnSource, type ReplayReport, type ReplaySource } from './schemas'
 import { noContent } from '../../../core/api'
 import css from './defense.module.css'
 
@@ -60,6 +60,7 @@ export function ExemptTab() {
             l={l}
             onAdd={() => setAdding({ kind: 'exempt', prefix: '' })}
             onRemove={(e) => setRemoving({ kind: 'exempt', id: e.id, label: e.prefix })}
+            onRemoveHost={(h) => setRemoving({ kind: 'exempt', id: h.id, label: h.hostname })}
             onMark={() => setAdding({ kind: 'own', prefix: '' })}
             onUnmark={(o) => setRemoving({ kind: 'own', id: o.id, label: o.prefix })}
           />
@@ -213,12 +214,14 @@ function ExemptionCard({
   l,
   onAdd,
   onRemove,
+  onRemoveHost,
   onMark,
   onUnmark,
 }: {
   l: ExemptionList
   onAdd: () => void
   onRemove: (e: Exemption) => void
+  onRemoveHost: (h: ExemptionHost) => void
   onMark: () => void
   onUnmark: (o: OwnSource) => void
 }) {
@@ -242,6 +245,46 @@ function ExemptionCard({
       align: 'right',
       render: (e) => (
         <Button size="sm" variant="outline" onClick={() => onRemove(e)}>
+          删除
+        </Button>
+      ),
+    },
+  ]
+  const hostColumns: TableColumn<ExemptionHost>[] = [
+    {
+      key: 'host',
+      header: '域名',
+      mono: true,
+      render: (h) => (
+        <>
+          <span className={css.nowrap}>{h.hostname}</span>
+          {h.note && <span className={css.mobileKind}>{h.note}</span>}
+        </>
+      ),
+    },
+    {
+      key: 'addrs',
+      header: '当前地址',
+      mono: true,
+      render: (h) => (
+        <>
+          <span className={css.nowrap}>{h.addrs.length > 0 ? h.addrs.join('、') : '还没解析到'}</span>
+          {h.resolve_error ? (
+            <span className={css.mobileKind}>最近一次解析失败：{h.resolve_error}（沿用上面的地址）</span>
+          ) : (
+            h.resolved_at && <span className={css.mobileKind}>{relativeTime(h.resolved_at)}解析</span>
+          )}
+        </>
+      ),
+    },
+    { key: 'note', header: '备注', hideOnMobile: true, render: (h) => h.note || '—' },
+    { key: 'exp', header: '有效期', render: (h) => <span className={h.active ? undefined : css.faint}>{expiryText(h, formatDateTime)}</span> },
+    {
+      key: 'act',
+      header: '',
+      align: 'right',
+      render: (h) => (
+        <Button size="sm" variant="outline" onClick={() => onRemoveHost(h)}>
           删除
         </Button>
       ),
@@ -286,6 +329,11 @@ function ExemptionCard({
       >
         <Table columns={columns} rows={l.manual} rowKey={(e) => e.id} label="人工豁免" empty="还没有人工豁免" />
       </Card>
+      {l.hosts.length > 0 && (
+        <Card flush title="按域名豁免" subtitle="动态 IP 的自家入口：每 5 分钟解析一次，地址变了自动跟上；解析失败时沿用上一次的地址">
+          <Table columns={hostColumns} rows={l.hosts} rowKey={(h) => h.id} label="按域名豁免" empty="还没有按域名的豁免" />
+        </Card>
+      )}
       <Card
         flush
         title="自己的机器"
@@ -335,7 +383,7 @@ function AddModal({ initialPrefix, onClose }: { initialPrefix: string; onClose: 
     if (!built.ok) return setErrors(built.errors)
     setBusy(true)
     try {
-      await api.post('v1/node-defense/exemptions', exemptionSchema, { body: built.body, idempotencyKey: intent.keyFor(built.body) })
+      await api.post('v1/node-defense/exemptions', exemptionCreatedSchema, { body: built.body, idempotencyKey: intent.keyFor(built.body) })
       intent.reset()
       toast('已登记豁免')
       onClose()
@@ -369,12 +417,12 @@ function AddModal({ initialPrefix, onClose }: { initialPrefix: string; onClose: 
     >
       <form onSubmit={(e) => void submit(e)} noValidate className={css.form}>
         <Input
-          label="网段或地址"
-          placeholder="203.0.113.0/24"
+          label="网段、地址或域名"
+          placeholder="203.0.113.0/24 或 entry.example.com"
           mono
           value={form.prefix}
           error={errors.prefix}
-          hint="IPv4 最宽 /16，IPv6 最宽 /48；单个地址可直接写"
+          hint="IPv4 最宽 /16，IPv6 最宽 /48；动态 IP 的自家入口写域名，按解析出的地址豁免、换 IP 自动跟上"
           onChange={(e) => set('prefix', e.target.value)}
         />
         <Input label="备注" placeholder="谁的出口、为什么豁免" value={form.note} error={errors.note} hint={`最多 ${NOTE_MAX} 字`} onChange={(e) => set('note', e.target.value)} />

@@ -92,7 +92,7 @@ export type BuiltBody = { ok: true; body: ExemptionBody } | { ok: false; errors:
 export function buildExemptionBody(form: ExemptionForm, now: Date): BuiltBody {
   const errors: Record<string, string> = {}
   const prefix = form.prefix.trim()
-  if (prefix === '') errors.prefix = '必填：网段（如 203.0.113.0/24）或单个地址'
+  if (prefix === '') errors.prefix = '必填：网段（如 203.0.113.0/24）、单个地址或域名'
   const note = form.note.trim()
   if ([...note].length > NOTE_MAX) errors.note = `备注最多 ${NOTE_MAX} 字`
   if (Object.keys(errors).length > 0) return { ok: false, errors }
@@ -118,7 +118,7 @@ export function buildOwnBody(form: Pick<ExemptionForm, 'prefix' | 'note'>): { ok
 }
 
 /** 到期时间那一列：长期有效 / 某时到期 / 某时已到期 */
-export function expiryText(e: Exemption, format: (iso: string) => string): string {
+export function expiryText(e: Pick<Exemption, 'expires_at' | 'active'>, format: (iso: string) => string): string {
   if (e.expires_at === null) return '长期有效'
   return e.active ? `${format(e.expires_at)} 到期` : `${format(e.expires_at)} 已到期`
 }

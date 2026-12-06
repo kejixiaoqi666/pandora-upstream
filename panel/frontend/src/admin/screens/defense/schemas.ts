@@ -282,6 +282,25 @@ export const exemptionSchema = z.object({
 })
 export type Exemption = z.output<typeof exemptionSchema>
 
+/** 按域名的豁免（security/handler/defense_exempt.go：exemptionHostDTO）：后台每 5 分钟解析一次 */
+export const exemptionHostSchema = z.object({
+  id: z.string(),
+  hostname: z.string(),
+  note: z.string(),
+  created_at: z.string(),
+  expires_at: z.string().nullable(),
+  active: z.boolean(),
+  /** 最近一次成功解析的地址；解析失败时保持上一次 */
+  addrs: z.array(z.string()),
+  resolved_at: z.string().nullable(),
+  /** 最近一次解析失败的原因，成功后为空 */
+  resolve_error: z.string(),
+})
+export type ExemptionHost = z.output<typeof exemptionHostSchema>
+
+/** POST 新增豁免的响应：写网段/地址回 exemption，写域名回 exemptionHost */
+export const exemptionCreatedSchema = z.union([exemptionHostSchema, exemptionSchema])
+
 export const ownSourceSchema = z.object({
   id: z.string(),
   prefix: z.string(),
@@ -296,6 +315,8 @@ export const exemptionsResponse = z.object({
   infra: z.array(z.string()),
   /** 「自己的机器」标记（不是豁免） */
   own: z.array(ownSourceSchema),
+  /** 按域名的豁免（旧版后端没有这个字段） */
+  hosts: z.array(exemptionHostSchema).default([]),
 })
 export type ExemptionList = z.output<typeof exemptionsResponse>
 

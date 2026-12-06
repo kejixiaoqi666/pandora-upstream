@@ -151,6 +151,33 @@ export interface Own {
 }
 
 /** 「自己的机器」：种子是一台还没出现在回放里的备用落地机（同 Go 按 created_at 倒序） */
+/** 按域名的豁免（00219）：假后端不真解析，登记时按域名稳定地编一个文档段地址 */
+export interface Host {
+  id: string
+  hostname: string
+  note: string
+  created_at: string
+  expires_at: string | null
+  addrs: string[]
+  resolved_at: string | null
+  resolve_error: string
+}
+export const hosts: Host[] = [
+  {
+    id: randomUUID(),
+    hostname: 'entry-sg.example.com',
+    note: '自家新加坡入口（动态 IP）',
+    created_at: new Date(mockNow() - 2 * 86400_000).toISOString(),
+    expires_at: null,
+    addrs: ['203.0.113.45'],
+    resolved_at: new Date(mockNow() - 3 * 60_000).toISOString(),
+    resolve_error: '',
+  },
+]
+const HOST_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/
+const looksLikeHost = (v: string) => !v.includes('/') && !v.includes(':') && /[a-z]/i.test(v)
+const hostRow = (h: Host) => ({ ...h, active: h.expires_at === null || Date.parse(h.expires_at) > mockNow() })
+
 export const own: Own[] = [{ id: randomUUID(), prefix: '198.51.100.64/26', note: '自家落地机（备用）', created_at: new Date(mockNow() - 5 * 86400_000).toISOString() }]
 
 /** 同 Go CreateOwnSource：宽窄、公网规则同豁免，文案换成标记的说法 */
@@ -285,6 +312,20 @@ async function create(ctx: MockContext): Promise<MockResult> {
     else if (t > mockNow() + MAX_LIFE_MS) fields.expires_at = '到期时间最长一年；长期豁免请不填到期时间'
     else expires = new Date(t).toISOString()
   }
+  const raw = typeof body.prefix === 'string' ? body.prefix.trim() : ''
+  if (looksLikeHost(raw)) {
+    delete fields.prefix
+    const hostname = raw.toLowerCase().replace(/\.$/, '')
+    if (!HOST_RE.test(hostname)) fields.prefix = '不是合法的域名'
+    if (Object.keys(fields).length > 0) return err(422, 'validation_failed', '请求参数不合法', fields)
+    if (manual.filter(active).length + hosts.length >= MAX_MANUAL) return err(409, 'conflict', '人工豁免已达上限，请先清理不用的')
+    if (hosts.some((h) => h.hostname === hostname)) return err(422, 'validation_failed', '请求参数不合法', { prefix: '这个域名已经在豁免名单里' })
+    const n = [...hostname].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 250, 7) + 1
+    const h: Host = { id: randomUUID(), hostname, note, created_at: new Date(mockNow()).toISOString(), expires_at: expires, addrs: [`198.51.100.${n}`], resolved_at: new Date(mockNow()).toISOString(), resolve_error: '' }
+    hosts.unshift(h)
+    recordAdminAudit(ctx, { action: 'node.defense_exemption.create', resource_type: 'node_defense_exemption_host', resource_id: h.id })
+    return { status: 201, body: hostRow(h) }
+  }
   if (Object.keys(fields).length > 0) return err(422, 'validation_failed', '请求参数不合法', fields)
   if ('msg' in checked) return err(422, 'validation_failed', '请求参数不合法', fields)
   const prefix = text(checked.p)
@@ -299,7 +340,7 @@ async function create(ctx: MockContext): Promise<MockResult> {
 export const defenseExemptRoutes = {
   'GET /v1/node-defense/replay': (ctx: MockContext) => ctx.send(200, replay()),
   'GET /v1/node-defense/exemptions': (ctx: MockContext) =>
-    ctx.send(200, { manual: manual.map(row), infra: infraAddrs().map((a) => (a.includes(':') ? text(parsePrefix(`${a}/64`) as Prefix) : a)), own }),
+    ctx.send(200, { manual: manual.map(row), infra: infraAddrs().map((a) => (a.includes(':') ? text(parsePrefix(`${a}/64`) as Prefix) : a)), own, hosts: hosts.map(hostRow) }),
   'POST /v1/node-defense/own-sources': async (ctx: MockContext) => {
     await ctx.idempotent('node_defense_own_create', () => createOwn(ctx))
   },
@@ -323,13 +364,19 @@ export const defenseExemptRoutes = {
   'DELETE /v1/node-defense/exemptions/:id': async (ctx: MockContext) => {
     await ctx.idempotent('node_defense_exemption_delete', async () => {
       const i = manual.findIndex((m) => m.id === ctx.params.id)
-      if (i < 0) return err(404, 'not_found', '资源不存在或无权访问')
+      const hi = hosts.findIndex((h) => h.id === ctx.params.id)
+      if (i < 0 && hi < 0) return err(404, 'not_found', '资源不存在或无权访问')
       // 删也要原因；没有请求体等于没写原因
       const body = (await ctx.body()) ?? {}
       const unknown = Object.keys(body).find((k) => k !== 'note')
       if (unknown) return err(400, 'bad_request', `未知字段 ${unknown}`)
       const note = typeof body.note === 'string' ? body.note.trim() : ''
       if ([...note].length > NOTE_MAX) return err(422, 'validation_failed', '请求参数不合法', { note: '原因最多 200 字' })
+      if (i < 0) {
+        const [goneHost] = hosts.splice(hi, 1)
+        recordAdminAudit(ctx, { action: 'node.defense_exemption.delete', resource_type: 'node_defense_exemption_host', resource_id: goneHost!.id, reason: note })
+        return { status: 204 }
+      }
       const [gone] = manual.splice(i, 1)
       recordAdminAudit(ctx, { action: 'node.defense_exemption.delete', resource_type: 'node_defense_exemption', resource_id: gone!.id, reason: note })
       return { status: 204 }

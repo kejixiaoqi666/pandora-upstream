@@ -114,3 +114,30 @@ describe('expiryText', () => {
     expect(expiryText({ ...base, expires_at: '2026-10-02T00:00:00Z', active: false }, fmt)).toBe('2026-10-02 已到期')
   })
 })
+
+describe('按域名豁免', () => {
+  it('旧版后端没有 hosts 字段时按空列表解析', async () => {
+    const { exemptionsResponse } = await import('./schemas')
+    const l = exemptionsResponse.parse({ manual: [], infra: [], own: [] })
+    expect(l.hosts).toEqual([])
+  })
+  it('新增的响应既可以是网段也可以是域名', async () => {
+    const { exemptionCreatedSchema } = await import('./schemas')
+    const host = exemptionCreatedSchema.parse({
+      id: 'h1', hostname: 'entry.example.com', note: '', created_at: '2026-12-06T00:00:00Z', expires_at: null, active: true,
+      addrs: ['203.0.113.9'], resolved_at: '2026-12-06T00:00:00Z', resolve_error: '',
+    })
+    expect('hostname' in host && host.hostname).toBe('entry.example.com')
+    const net = exemptionCreatedSchema.parse({ id: 'e1', prefix: '203.0.113.0/24', note: '', created_at: '2026-12-06T00:00:00Z', expires_at: null, active: true })
+    expect('prefix' in net && net.prefix).toBe('203.0.113.0/24')
+  })
+  it('写域名也能提交，只拦空串', () => {
+    const ok = buildExemptionBody({ ...emptyExemptionForm, prefix: ' entry.example.com ' }, NOW)
+    expect(ok.ok && ok.body.prefix).toBe('entry.example.com')
+    const empty = buildExemptionBody({ ...emptyExemptionForm, prefix: '  ' }, NOW)
+    expect(!empty.ok && empty.errors.prefix).toContain('域名')
+  })
+  it('到期文案对域名豁免同样适用', () => {
+    expect(expiryText({ expires_at: null, active: true }, (s) => s)).toBe('长期有效')
+  })
+})
