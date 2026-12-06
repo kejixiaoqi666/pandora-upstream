@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
 import { Button } from './Button'
-import { ConfirmModal, Modal } from './Modal'
+import { ConfirmModal } from './ConfirmModal'
+import { Modal } from './Modal'
 
 const meta = {
   title: '基础组件/Modal 弹窗',

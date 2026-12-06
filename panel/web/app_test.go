@@ -27,8 +27,11 @@ var (
 // 两边 JS 的大头都是 react-dom、zod、query-core 这层底座。超了先看是不是有模块被静态 import 进了登录路径。
 // 2026-12-04 用户端 JS 440000 → 441000：登录页的分段控件加了滑块定位（+745 字节）、首页片段的渐进增强
 // （按设备预选下载页签、锚点只滚动不改地址，+576 字节），查过没有新模块进登录路径；实测 440670。
+// 2026-12-06 后台 JS 400000 → 401000：弹窗点底部操作时聚焦第一个出错字段（ui/focusError.ts，+475 字节，
+// 登录页的验证码弹窗也用 Modal）。同一轮的长按确认一度把 HoldButton 与令牌表带进首屏（+8KB），已把 ConfirmModal
+// 拆到 ui/ConfirmModal.tsx 挡在登录路径外；拆之前基线实测 399950，拆后 400111。
 var firstScreenBudget = map[string]struct{ js, css int64 }{
-	"admin":    {js: 400_000, css: 40_000},
+	"admin":    {js: 401_000, css: 40_000},
 	"customer": {js: 441_000, css: 135_000},
 }
 

@@ -2,7 +2,8 @@ import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Button } from './Button'
-import { ConfirmModal, HoldDangerConfirms, Modal } from './Modal'
+import { ConfirmModal, HoldDangerConfirms } from './ConfirmModal'
+import { Modal } from './Modal'
 
 const html = (node: ReactElement) => renderToStaticMarkup(node)
 const noop = () => {}

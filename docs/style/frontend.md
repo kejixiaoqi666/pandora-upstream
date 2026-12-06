@@ -153,7 +153,7 @@
 
 **原因框。** 确认弹窗里的原因是可以不填的（规划第 1 节第 5 条的默认：后台写操作的原因改成选填），审计照记操作人和对象。
 
-**现状。** 现在不分档：`ui/Modal.tsx` 的 `ConfirmModal`（`tone` 只有 `primary` / `danger`）在 34 个页面文件里用着，危险和不危险的都是点一下；后台详情页的危险操作行是 `admin/kit` 的 `DangerRow`。D2 的组件落地后，各 U 批逐个把 `ConfirmModal` 归到三档里。
+**现状。** 现在不分档：`ui/ConfirmModal.tsx` 的 `ConfirmModal`（`tone` 只有 `primary` / `danger`）在 34 个页面文件里用着，危险和不危险的都是点一下；后台详情页的危险操作行是 `admin/kit` 的 `DangerRow`。D2 的组件落地后，各 U 批逐个把 `ConfirmModal` 归到三档里。
 
 **弹窗和抽屉（待落地，D3、IA1，规划「操作流畅度的规则」）。**
 
