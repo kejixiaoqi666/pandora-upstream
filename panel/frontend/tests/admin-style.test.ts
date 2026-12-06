@@ -58,4 +58,15 @@ describe('admin pages follow the admin style spec', () => {
     const hits = walk(ADMIN).flatMap((p) => (/<table\b/.test(readFileSync(p, 'utf8')) && !ALLOWED.has(relative(ADMIN, p)) ? [relative(ADMIN, p)] : []))
     expect(hits).toEqual([])
   })
+
+  // 左缘一条线（12-06）：外框的内容面板把页签、表格首列、卡片、行式列表的左右内边距都归零，
+  // 页标题、页签文字、卡片标题、表格首列、设置行首字才对在同一条线上。浏览器里的实测在 tests/browser/admin.spec.ts「L1」
+  it('the content panel zeroes every inline edge so text lines up with the page title', () => {
+    const shell = readFileSync(join(ADMIN, 'Shell.module.css'), 'utf8')
+    const main = /\.main \{([^}]*)\}/.exec(shell)?.[1] ?? ''
+    for (const token of ['--tab-pad-inline', '--table-edge-pad', '--card-head-pad', '--row-pad-inline']) {
+      expect(main, token).toMatch(new RegExp(`${token}: 0;`))
+    }
+  })
 })
+

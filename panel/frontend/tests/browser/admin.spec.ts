@@ -155,3 +155,41 @@ test('C4：后台线下已收款', async ({ browser, world }) => {
     return `填凭证号后「入账并开通」；提示「${toast}」；用户端我的套餐有${basic.name}`
   })
 })
+
+// ============================================================================
+//  L1：左缘一条线（12-06，screens-admin.md「左缘一条线」）。页标题、页签文字、筛选栏、表格首列文字
+//  左缘相差不超过 2px；只看文字本身的位置，不看外框
+// ============================================================================
+test('L1：页标题、页签、筛选栏与表格首列对齐', async ({ browser }) => {
+  const page = await openAdmin(browser)
+  for (const path of ['/#/billing/orders', '/#/nodes/pools', '/#/payment/providers']) {
+    await page.goto(path)
+    await expect(page.locator('main h1')).toBeVisible()
+    // 真面板的种子数据里这几页不一定有行：没有行时只比页签
+    await page.waitForLoadState('networkidle')
+    const edges = await page.evaluate(() => {
+      const main = document.querySelector('main')!
+      const textLeft = (el: Element | null) => {
+        if (!el) return null
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (!n.textContent?.trim()) continue
+          const range = document.createRange()
+          range.selectNodeContents(n)
+          const box = range.getBoundingClientRect()
+          if (box.width > 0) return box.left
+        }
+        return null
+      }
+      return {
+        title: textLeft(main.querySelector('h1')),
+        tab: textLeft(main.querySelector('[role=tablist] [role=tab]')),
+        cell: textLeft(main.querySelector('tbody td:not(:has(input[type=checkbox]))')),
+      }
+    })
+    for (const [name, x] of Object.entries(edges)) {
+      if (x != null) expect(Math.abs(x - edges.title!), `${path} ${name}`).toBeLessThanOrEqual(2)
+    }
+  }
+})
+

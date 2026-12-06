@@ -177,7 +177,7 @@
   gap: var(--space-8);
   /* 表尾一行放得下时就是 48 高；手机上跳页、条数选择会换行，高度跟着内容长，不压住表格行 */
   min-height: 48px;
-  padding: var(--space-4) 14px;
+  padding: var(--space-4) var(--table-edge-pad);
   border-top: 1px solid var(--border);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
