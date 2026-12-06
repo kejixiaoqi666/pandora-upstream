@@ -41,7 +41,7 @@ globs:
 - 字重两种：`--fw-regular`、`--fw-semibold`；`<b>` / `<strong>` 经 `--strong-weight` 是 semibold。不写 500、700、`bold`、`--fw-medium`。
 - 文字两级灰：`--text`（正文与数字）、`--text-2`（说明）。不用 `--text-3`。
 - 绿只给能点的东西：主按钮、链接、文字按钮、控件的选中态与焦点圈（`--accent` / `--brand`、`--link`、`--brand-hover`、`--on-brand`、`--focus-ring`）。浅绿底换 `--surface-2` / `--surface-3`，绿线换 `--border`；`--brand-mark` 只给 Logo 圆点。数据条、图标块、头像不用绿。
-- 状态色两种：`--warn*`（要你处理）、`--danger*`（失败、离线、不可撤销）。正常、成功、进行中只写文字，不上色。`FORBIDDEN_COLORS` 列出两端都不用的令牌（`--text-3`、`--brand-ink` 等浅绿深绿、`--ok*`、`--info*`）。
+- 状态色两种：`--warn*`（要你处理）、`--danger*`（失败、离线、不可撤销）。正常、成功、进行中只写文字，不上色。后台同样适用（12-06 定：仪表盘和列表里只有出问题的地方上色，扫一眼就能找到要处理的；「在线」「已支付」「进行中」照样有文字，状态不靠颜色）。`FORBIDDEN_COLORS` 列出两端都不用的令牌（`--text-3`、`--brand-ink` 等浅绿深绿、`--ok*`、`--info*`）。
 - 面与线：`--bg`、`--surface`、`--surface-2`、`--surface-3`、`--border`（分隔只用 1px `--border`）。不写渐变、不写色值；第三方品牌色行尾注「固定色」。
 - 悬停只变颜色或底色，不加下划线（`--link-hover-decoration: none`）。
 
@@ -118,7 +118,22 @@ globs:
 - **危险按钮是红色实心**。理由：用户端的危险操作少，每个都单独在弹层里，手机上要一眼看出后果。
 - **按钮都是 semibold，弹窗按钮平分整行**（`--button-weight`、`--dialog-action-flex`）。理由：按钮少而大，手指点；后台见第 10 节。
 - **框**：只有一组同类行（`Rows`）、每页一张主卡（`Hero`）、整块可点的卡才用白底框。要处理的事放角落的堆叠提醒卡（`customer/Notices.tsx`）。理由：页面底就是背景，没有后台那块内容面板，白卡就是那一层容器。
-- **确认**：危险确认框（`ConfirmModal tone="danger"`）点一下确认；`DangerConfirm` 按住（现在只有分销中心的销毁）。哪些用户端操作算第 7 节的高风险还没定，定之前照现状。
+- **确认**：xiaobai 的规则「所有高风险操作都加上长按确认」两端都适用。用户端按第 7 节判定，下面这些长按（确认框写「按住<动作>」），其余点一下（12-06 定）：
+
+| 操作 | 接口 | 为什么算高风险 |
+| --- | --- | --- |
+| 重置订阅链接 | `POST v1/me/subscriptions/:id/rotate` | 旧链接立即失效，所有设备断开，不可撤销 |
+| 移除一台登录设备 | `DELETE v1/me/sessions/:id` | 把那台设备踢下线 |
+| 退出其他所有设备 | `POST v1/me/sessions/revoke-others` | 同上，范围更大 |
+| 关闭两步验证 | `POST v1/me/two-factor/disable` | 降低账号安全 |
+| 重新生成恢复码 | `POST v1/me/two-factor/recovery-codes` | 旧恢复码全部作废，不可撤销 |
+| 佣金转入余额 | `POST v1/me/commission/transfer` | 动钱，转了不能转回 |
+| 分销：重置某份订阅的链接 | `POST v1/me/reseller/subscriptions/:id/rotate` | 那位用户的所有设备断开，影响他人 |
+| 分销：踢下线某份订阅的设备 | `POST v1/me/reseller/subscriptions/:id/sessions/revoke` | 影响他人 |
+| 分销：销毁订阅 | `POST v1/me/reseller/subscriptions/:id/destroy` | 不可撤销、动钱（已是 `DangerConfirm` 长按） |
+
+  - 点一下就行的：取消订单、撤回或关闭工单、解绑 Telegram（随时能再绑）、改密码（输旧口令就是确认）、付款与兑换卡（结算页本身就是确认，长按只会拖慢）、提现申请（要后台审核，驳回会退回）、全部已读。
+  - 用户端危险确认框不经外框自动换长按：上面每一项在自己的确认里用 `ui/HoldButton` 或 `DangerConfirm`，新加写操作时按第 7 节判定后补进这张表。
 - **动效**：密度令牌全开（进场、回弹），减少动态效果时在令牌层降级。理由：用户端访问频率低，动效帮人看清变化。
 - 空状态可以配插图。
 
