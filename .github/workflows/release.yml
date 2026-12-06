@@ -110,6 +110,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # 节点端的发版序号取主线上最近一次改动节点端的提交时间（build-release.sh），浅克隆算不出
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
@@ -166,6 +168,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # 同 pdnd job：节点端的发版序号要完整历史，两边算出同一个值，清单才逐字节相同
+          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           name: pdnd-manifest-${{ needs.preflight.outputs.version }}

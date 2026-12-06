@@ -248,3 +248,10 @@
     height: 200px;
   }
 }
+
+/* 区块标题行右侧并排的两个切换（指标、区间）：同一尺寸，组内间距 */
+.switches {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}

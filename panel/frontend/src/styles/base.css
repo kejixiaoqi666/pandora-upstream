@@ -87,6 +87,21 @@ a:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* 「输入框 + 按钮」一组（12-06，链式组「加入落地节点」）：底边对齐、同高（按钮用默认尺寸 = --h-control）、
+   组内间距 8；输入框吃掉剩下的宽度。守卫：浏览器用例 L4 */
+.field-action {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-8);
+  /* 宽屏上不拉满整行：按钮紧跟在一个读得过来的输入框后面 */
+  max-width: 560px;
+}
+
+.field-action > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
 /* 只在手机（≤639）出现：列表收起列后，把要紧信息补在留下的格里（样稿 .m-only）。
    m-only 在手机上另起一行，m-only-inline 接在同一行；:root 抬高优先级，压过模块类里的 display */
 :root .m-only,

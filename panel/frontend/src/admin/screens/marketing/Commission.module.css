@@ -18,8 +18,21 @@
 
 /* 待复核行标题：邮箱 + 短标签 */
 .titleLine {
-  display: inline-flex;
+  /* 状态标签固定在这一行右端（12-06 xiaobai：「疑似同源」跟在长短不一的邮箱后面，各行位置不一），邮箱占剩下的宽度、过长截断 */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  flex-wrap: wrap;
   gap: var(--space-8);
+  width: 100%;
+}
+
+.titleText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 待复核：「通过」「作废」两个按钮的宽度，只有「作废」的行也留这么宽，标签右缘各行对齐 */
+.reviewList {
+  --row-actions-min: 120px;
 }

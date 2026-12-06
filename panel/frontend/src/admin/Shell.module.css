@@ -16,6 +16,8 @@
   flex-direction: column;
   margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   overflow-y: auto;
+  /* 滚动条一直留位（后台的细滚动条占 10px）：列表变短或加载中没有滚动条时，居中的内容列不左右挪 */
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   border: 1px solid var(--panel-edge);
   border-radius: var(--panel-radius);
@@ -33,6 +35,10 @@
   --row-pad-inline: 0;
   --tab-pad-inline: 0;
   --tab-gap: var(--space-24);
+  /* 内容列（12-06，xiaobai「每个页面对于左侧边的间距不一样」）：每一页同一个最大宽度、同一种居中，
+   * 窄屏保持 1120；屏越宽内容越宽，最多 1680（按放大前的宽度算，所以除以 --ui-zoom）。
+   * 守卫：浏览器用例「每一页标题离面板左边一样远」 */
+  --col-max: clamp(1120px, calc(72vw / var(--ui-zoom, 1)), 1680px);
 }
 
 .page {
@@ -42,16 +48,19 @@
 }
 
 .col {
-  /* 窄屏保持 1120；屏越宽内容越宽，最多 1680（按放大前的宽度算，所以除以 --ui-zoom） */
-  max-width: clamp(1120px, calc(72vw / var(--ui-zoom, 1)), 1680px);
+  max-width: var(--col-max);
   margin: 0 auto;
 }
 
 .bleed {
-  padding: 0;
+  /* 全幅页（工单工作台）上下贴边，左右和普通页用同一个居中列：栏头自带 16 内边距，
+   * 所以外框留 16（普通页 32）、列多放 16×2，栏头标题正好落在普通页标题那条线上 */
+  padding: 0 var(--space-16);
 }
 
 .bleedCol {
+  max-width: calc(var(--col-max) + 2 * var(--space-16));
+  margin: 0 auto;
   /* 全幅页（工单等）始终等于面板高度，不设最小高度：窗口矮或开「大」档时也只在对话、属性栏里各自滚，
    * 页头、对话框、右侧属性栏固定不动（xiaobai 12-06：「这两个固定下来」） */
   height: calc(100vh / var(--ui-zoom, 1) - 2 * var(--panel-gap) - 2px);

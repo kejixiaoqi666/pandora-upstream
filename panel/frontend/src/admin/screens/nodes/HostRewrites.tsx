@@ -149,7 +149,7 @@ export function HostRewrites({ list }: { list: HostRewrite[] }) {
               </span>
             ),
           },
-          { key: 'clients', header: '适用客户端', render: (r) => r.formats.map(rewriteClientLabel).join('、') },
+          { key: 'clients', header: '适用客户端', fill: true, render: (r) => r.formats.map(rewriteClientLabel).join('、') },
           {
             key: 'enabled',
             header: '启用',

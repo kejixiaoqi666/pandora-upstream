@@ -70,6 +70,11 @@ describe('coupons', () => {
       short: '至 11-01',
       full: '2026-10-01 → 2026-11-01',
     })
+    // 已过结束时间：不写一个分不清年份的「至 10-08」，直接说已过期（悬停 full 看日期）
+    expect(couponPeriodLabel({ valid_from: '2026-09-01T12:00:00Z', valid_until: '2026-10-08T12:00:00Z' }, now).short).toBe('已过期')
+    // 跨年的写全年份；今年的仍是 MM-DD
+    expect(couponPeriodLabel({ valid_from: null, valid_until: '2027-01-05T12:00:00Z' }, now).short).toBe('至 2027-01-05')
+    expect(couponPeriodLabel({ valid_from: '2027-02-01T12:00:00Z', valid_until: '2027-03-01T12:00:00Z' }, now).short).toBe('2027-02-01 起 · 至 2027-03-01')
   })
 
   it('maps plan scope to names, falling back to a count without the catalog', () => {

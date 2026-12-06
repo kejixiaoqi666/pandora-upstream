@@ -19,7 +19,7 @@ export function ThemeTab() {
   const [deleting, setDeleting] = useState<Theme | null>(null)
 
   return (
-    <div className={css.stack}>
+    <div className={css.sections}>
       <Card
         data-focus="theme"
         flush

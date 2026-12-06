@@ -155,6 +155,9 @@ export interface RevenueChart {
   total: number
   delta: number | null
   deltaText: string
+  /** 前一区间的合计；基数太小（≤ 0，或不到这一区间的 1/10）时不算百分比（12-06：+24988.1% 看不出什么），改为直接给出这个金额 */
+  previous: number
+  baseTooSmall: boolean
   up: boolean
   ticks: { topPct: number; label: string }[]
   path: string
@@ -169,7 +172,8 @@ export function revenueChart(points: readonly RevenuePoint[], previousTotal: num
   const empty = points.every(
     (p) => p.displayed_net === 0 && p.actual_credit === 0 && p.actual_debit === 0 && p.adjustment === 0,
   )
-  const delta = percentChange(total, previousTotal)
+  const baseTooSmall = previousTotal <= 0 || total > previousTotal * 10
+  const delta = baseTooSmall ? null : percentChange(total, previousTotal)
   const deltaText = delta === null ? '' : formatPercent(delta)
   const up = delta === null || delta >= 0
 
@@ -210,6 +214,8 @@ export function revenueChart(points: readonly RevenuePoint[], previousTotal: num
     total,
     delta,
     deltaText,
+    previous: previousTotal,
+    baseTooSmall,
     up,
     ticks,
     path,

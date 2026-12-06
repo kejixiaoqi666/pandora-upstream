@@ -29,11 +29,6 @@
   white-space: nowrap;
 }
 
-/* 优惠文案允许换行（立减 + 封顶等可能不止一段） */
-.offCell {
-  white-space: normal;
-}
-
 .cellDim {
   color: var(--text-2);
 }

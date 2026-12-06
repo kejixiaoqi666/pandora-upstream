@@ -139,8 +139,11 @@
 }
 
 .segOption {
+  /* 每个选项至少两个字宽、文字居中：同一菜单里几组切换（「浅色 / 深色」「标准 / 大」）一样宽、左右边缘都对齐（12-06 xiaobai） */
+  min-width: calc(2em + 2 * var(--space-8));
   height: 24px;
   padding: 0 var(--space-8);
+  text-align: center;
   border: 0;
   border-radius: 6px;
   background: transparent;

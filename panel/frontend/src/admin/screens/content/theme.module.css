@@ -7,6 +7,13 @@
   gap: var(--space-16);
 }
 
+/* 页签最外层：组与组之间 32（规范：组内紧、组间 24–32）；卡片不画框，只靠这段留白分组 */
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-32);
+}
+
 /* ---- 站点设置 ---- */
 .siteRow {
   display: grid;
@@ -14,6 +21,12 @@
   gap: var(--space-12);
   /* 时区下有一行提示，顶端对齐才让两个输入框齐平 */
   align-items: start;
+}
+
+.siteGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
 }
 
 .siteSeo {

@@ -37,6 +37,28 @@
   width: 38px;
 }
 
+/* 有长文本列（列的 fill）的表：短值列不折行、按内容定宽（width: 1% 让自动布局把它收到内容宽），
+   fill 列吃掉剩下的宽度（max-width: 0 让它不按整串撑宽），里面一行截断加省略号。
+   手机上不套：那里短值列多半收起，挪到首列副行的那一串要能折行 */
+.fillText {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .hasFill td {
+    width: 1%;
+    white-space: nowrap;
+  }
+
+  .hasFill td.fill {
+    width: 100%;
+    max-width: 0;
+  }
+}
+
 .table th {
   height: 38px;
   padding: 0 var(--space-12);

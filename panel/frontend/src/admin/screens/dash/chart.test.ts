@@ -189,6 +189,20 @@ describe('revenueChart', () => {
     expect(chart.deltaText).toBe('')
   })
 
+  it('前一区间基数太小（不到 1/10）时不算百分比，给出前一区间的金额', () => {
+    // 生产上见过「较前 30 天 +24988.1%」：前 30 天只有几块钱
+    const tiny = revenueChart([p('2026-10-16', 1849996)], 7400)
+    expect(tiny.baseTooSmall).toBe(true)
+    expect(tiny.deltaText).toBe('')
+    expect(tiny.previous).toBe(7400)
+    // 正好 10 倍还算（+900.0%），超过才不算
+    const edge = revenueChart([p('2026-10-16', 100000)], 10000)
+    expect(edge.baseTooSmall).toBe(false)
+    expect(edge.deltaText).toBe('+900.0%')
+    // 前一区间是负数（退款多于收入）时也不算
+    expect(revenueChart([p('2026-10-16', 5000)], -200).deltaText).toBe('')
+  })
+
   it('正常数据：total、delta、ticks、marks、axis、area', () => {
     const points = [
       p('2026-10-14', 10000),

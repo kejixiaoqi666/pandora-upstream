@@ -55,27 +55,29 @@
 /* 订阅导入页统计卡（ImportStats.tsx） */
 .importLead {
   margin: 0;
-  padding: var(--space-12) var(--space-16);
+  /* 左右用 --row-pad-inline（面板里 0）：和页标题、页签对在一条线上，不写死 16（12-06 xiaobai） */
+  padding: var(--space-12) var(--row-pad-inline);
   color: var(--text-2);
   line-height: var(--lh-body);
 }
 
+/* 两张占比列表：组与组之间松（32），组内名称与数值紧挨（12-06：原来 space-between 把数值推到 220+ 宽的列尾） */
 .importShares {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--space-16);
-  padding: 0 var(--space-16) var(--space-12);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16) var(--space-32);
+  padding: 0 var(--row-pad-inline) var(--space-12);
 }
 
 .importList {
-  margin: var(--space-4) 0 0;
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: var(--space-4) var(--space-16);
+  margin: var(--space-8) 0 0;
   padding: 0;
   list-style: none;
 }
 
 .importList li {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-8);
-  padding: var(--space-4) 0;
+  display: contents;
 }

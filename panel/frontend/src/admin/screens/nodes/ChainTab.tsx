@@ -150,13 +150,12 @@ function Members({ group: g, nodeById, allNodes, entryIds }: { group: ChainGroup
   return (
     <>
       <ChainMemberList group={g} nodeById={nodeById} onRemove={setRemoving} />
-      <div className={css.grid2}>
+      {/* 下拉框与「加入」底边对齐、同高、紧贴（全局 .field-action） */}
+      <div className="field-action">
         <Select label="加入落地节点" value={pick} disabled={add.isPending} onChange={(e) => setPick(e.target.value)} options={[{ value: '', label: candidates.length ? '选择节点…' : '没有可加入的节点' }, ...candidates.map((n) => ({ value: n.id, label: n.name }))]} />
-        <div>
-          <Button size="sm" variant="secondary" busy={add.isPending} disabled={!pick} onClick={() => add.mutate(pick)}>
-            加入
-          </Button>
-        </div>
+        <Button variant="secondary" busy={add.isPending} disabled={!pick} onClick={() => add.mutate(pick)}>
+          加入
+        </Button>
       </div>
       <ConfirmModal
         open={removing !== null}

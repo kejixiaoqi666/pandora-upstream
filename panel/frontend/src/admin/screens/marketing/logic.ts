@@ -82,14 +82,21 @@ export function usage(c: Pick<Coupon, 'redeemed_count' | 'max_redemptions'>): { 
   return { label: `${c.redeemed_count} / ${c.max_redemptions}`, ratio }
 }
 
-/** 有效期标签：short 用于列表列，full 用于 title 与详情 */
+/** 列表里的短日期：今年的写 MM-DD，别的年份写全（光看「10-21」分不清是哪一年、过没过期） */
+function shortDate(iso: string, now: Date): string {
+  const full = formatDate(iso)
+  return new Date(iso).getFullYear() === now.getFullYear() ? full.slice(5) : full
+}
+
+/** 有效期标签：short 用于列表列，full 用于 title 与详情；已过结束时间的直接写「已过期」 */
 export function couponPeriodLabel(
   c: Pick<Coupon, 'valid_from' | 'valid_until'>,
   now: Date,
 ): { short: string; full: string } {
   const fromFuture = c.valid_from ? new Date(c.valid_from).getTime() > now.getTime() : false
-  const prefix = fromFuture && c.valid_from ? `${formatDate(c.valid_from).slice(5)} 起 · ` : ''
-  const suffix = c.valid_until ? `至 ${formatDate(c.valid_until).slice(5)}` : '长期'
+  const expired = c.valid_until ? new Date(c.valid_until).getTime() <= now.getTime() : false
+  const prefix = fromFuture && c.valid_from ? `${shortDate(c.valid_from, now)} 起 · ` : ''
+  const suffix = c.valid_until ? (expired ? '已过期' : `至 ${shortDate(c.valid_until, now)}`) : '长期'
   const short = `${prefix}${suffix}`
   const fromFull = c.valid_from ? formatDate(c.valid_from) : '创建即生效'
   const untilFull = c.valid_until ? formatDate(c.valid_until) : '长期'
