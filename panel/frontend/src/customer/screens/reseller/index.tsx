@@ -249,7 +249,7 @@ function Center({ me }: { me: ResellerMe }) {
           <Rows className={css.settings}>
             <Row icon="edit" title="品牌名" sub="客户 App 里显示的订阅名" value={me.brand_name || '用套餐名'} onClick={() => setSheet('brand')} />
             {active ? (
-              <Row icon="send" title="TG 群" sub="客户打开订阅链接时可一键加群" value={me.telegram_url ? '已填' : '不显示'} onClick={() => setSheet('tg')} />
+              <Row icon="send" title="TG 群" sub="客户点订阅页的「一键加入」进群，不用绑机器人" value={me.telegram_url ? '已填' : '不显示'} onClick={() => setSheet('tg')} />
             ) : (
               <Row icon="send" title="TG 群" sub="暂停期间不显示，也不能改" value={me.telegram_url ? '已填' : '不显示'} />
             )}
@@ -1091,7 +1091,7 @@ function TelegramSheet({ open, onClose, current }: { open: boolean; onClose: () 
         <Input
           label="群链接"
           placeholder="https://t.me/你的群"
-          hint="https://t.me/ 开头，留空就不显示"
+          hint="留空就不显示"
           inputMode="url"
           value={value}
           maxLength={TG_MAX}
