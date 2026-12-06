@@ -5,7 +5,7 @@ import { navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { formatRegion } from '../../../core/format'
 import { Button, Checkbox, ConfirmModal, Empty, Flag, Menu, Modal, QueryView, SearchField, Segmented, Tag, useToast } from '../../../ui'
-import { BulkAction, BulkBar, cx, EmptyArt, PageActions, StatusDot, useNow } from '../../kit'
+import { BulkAction, BulkBar, cx, EmptyArt, PageActions, StatusBanner, StatusDot, useNow } from '../../kit'
 import {
   meterEmptyText,
   createServerBody,
@@ -27,6 +27,7 @@ import {
   serverFilterCounts,
   serverPublicIp,
   serverRowFlag,
+  upgradeUnpickableWhy,
   upgradeConfirmBody,
   upgradeSelectable,
   upgradeTarget,
@@ -60,7 +61,8 @@ export function ServersTab() {
   const [install, setInstall] = useState<InstallSecret | null>(null)
   const [removing, setRemoving] = useState<Server | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
-  const [confirmUpgrade, setConfirmUpgrade] = useState(false)
+  // 升级哪些：勾选的（批量栏）或全部能升级的（页顶「一键升级」）
+  const [confirmUpgrade, setConfirmUpgrade] = useState<'picked' | 'all' | null>(null)
   const token = useIssueServerToken(setInstall)
   const status = useSetServerStatus()
   const upgrade = useUpgradeServers(() => setPicked(new Set()))
@@ -70,7 +72,9 @@ export function ServersTab() {
   const list = useMemo(() => servers.data ?? [], [servers.data])
   const target = useMemo(() => upgradeTarget(list), [list])
   const live = useMemo(() => pruneUpgradePicks(picked, list), [picked, list])
-  const chosen = useMemo(() => list.filter((s) => live.has(s.id)), [list, live])
+  const picks = useMemo(() => list.filter((s) => live.has(s.id)), [list, live])
+  const upgradable = useMemo(() => list.filter(upgradeSelectable), [list])
+  const chosen = confirmUpgrade === 'all' ? upgradable.slice(0, UPGRADE_BATCH_MAX) : picks
 
   // 筛选与搜索都在地址里；搜索框是本地文字，停手再回写（每个键都 replace 地址会让受控输入框跳光标）
   const filter = parseServerFilter(location.query.get('f'))
@@ -120,9 +124,18 @@ export function ServersTab() {
           添加服务器
         </Button>
       </PageActions>
+      {/* 能升级的只在这里说一次（12-06：行里不再逐行挂「可升级」）；没有能升级的就不出现 */}
+      {target && upgradable.length > 0 && live.size === 0 && (
+        <StatusBanner
+          tone="neutral"
+          title={`${upgradable.length} 台可升级到 ${target}`}
+          body={upgradable.length > UPGRADE_BATCH_MAX ? `一次最多升级 ${UPGRADE_BATCH_MAX} 台，其余的下次再升` : undefined}
+          action={{ label: '一键升级', disabled: upgrade.isPending, onClick: () => setConfirmUpgrade('all') }}
+        />
+      )}
       {target && live.size > 0 ? (
         <BulkBar count={live.size} onClear={() => setPicked(new Set())}>
-          <BulkAction busy={upgrade.isPending} onClick={() => setConfirmUpgrade(true)}>
+          <BulkAction busy={upgrade.isPending} onClick={() => setConfirmUpgrade('picked')}>
             升级到 {target}（{live.size} 台）
           </BulkAction>
           {live.size >= UPGRADE_BATCH_MAX && <span>一次最多 {UPGRADE_BATCH_MAX} 台</span>}
@@ -213,15 +226,17 @@ export function ServersTab() {
         onCancel={() => setRemoving(null)}
       />
       <ConfirmModal
-        open={confirmUpgrade && chosen.length > 0 && !!target}
+        open={confirmUpgrade !== null && chosen.length > 0 && !!target}
         title={`升级 ${chosen.length} 台服务器到 ${target ?? ''}？`}
         body={target ? upgradeConfirmBody(chosen.length, target) : ''}
         confirmLabel="开始升级"
+        // 会重启这些服务器上的全部节点：高风险，后台的危险确认是长按
+        tone="danger"
         onConfirm={() => {
-          setConfirmUpgrade(false)
+          setConfirmUpgrade(null)
           upgrade.mutate(chosen)
         }}
-        onCancel={() => setConfirmUpgrade(false)}
+        onCancel={() => setConfirmUpgrade(null)}
       />
     </div>
   )
@@ -288,16 +303,15 @@ function ServerRow({
     <section className={`${x.srow} ${x.sline} ${picked ? x.spicked : ''} ${s.status === 'retired' ? x.cardRetired : ''}`} aria-label={`服务器 ${s.name}`} onClick={openRow}>
       {pickable && (
         <span className={x.spick}>
-          {onPick ? (
-            <Checkbox
-              small
-              aria-label={`选择 ${s.name} 升级`}
-              checked={picked}
-              disabled={pickFull}
-              title={pickFull ? `一次最多升级 ${UPGRADE_BATCH_MAX} 台，先升完这批` : undefined}
-              onChange={(e) => onPick(e.target.checked)}
-            />
-          ) : null}
+          {/* 勾不了的行也留一个灰掉的勾选框（12-06 xiaobai：一列时有时无），悬停说原因 */}
+          <Checkbox
+            small
+            aria-label={`选择 ${s.name} 升级`}
+            checked={picked}
+            disabled={!onPick || pickFull}
+            title={!onPick ? upgradeUnpickableWhy(s) : pickFull ? `一次最多升级 ${UPGRADE_BATCH_MAX} 台，先升完这批` : undefined}
+            onChange={(e) => onPick?.(e.target.checked)}
+          />
         </span>
       )}
 

@@ -260,13 +260,14 @@ function ShellFrame() {
                   }}
                 />
               )}
-              {/* 切页时内容区淡入（对比实验第 1 条、P5）：按 canonical 地址重挂，播一次 140ms 淡入；
-                  不动标题与页签，不拖慢切换（内容立刻可点，只是 opacity 过渡）；减少动态效果时由 base.css 归零 */}
-              <div key={route.canonical} className={css.screen}>
+              {/* 换模块或页签时内容区淡入（对比实验第 1 条、P5）：播一次 140ms 淡入，不动标题与页签，不拖慢切换；
+                  减少动态效果时由 base.css 归零。页签里的子页、详情等只换 rest 时不淡入：整块从透明开始会闪一下空白
+                  （xiaobai 12-06 录屏：安全 › 待处理点「案件」），内容仍按 canonical 地址重挂 */}
+              <div key={`${route.module}/${route.tab ?? ''}`} className={css.screen}>
                 {pending ? (
                   <Empty title="这一页正在按新设计重做" description="暂时还不能用，做好后会出现在这里。" />
                 ) : (
-                  <ScreenFrame resetKey={route.canonical}>
+                  <ScreenFrame key={route.canonical} resetKey={route.canonical}>
                     <Screen tab={route.tab} rest={route.rest} />
                   </ScreenFrame>
                 )}

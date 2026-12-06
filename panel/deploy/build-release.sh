@@ -28,9 +28,18 @@ OUT="${1:-$ROOT/dist}"
 # 没有 v* 标签时 --always 回落到短提交号。
 VERSION="${PANDORA_VERSION:-$(git -C "$ROOT" describe --tags --match 'v*' --always --dirty 2>/dev/null || echo dev)}"
 
+# 节点端的发版序号只跟节点端的代码走（12-06 定）：取主线（--first-parent）上最近一次改动 pdnd/ 或 nodeapi/
+# 的提交时间，不算节点端的测试与文档。面板发版时节点端没改，序号就和上一版相同，后台不会把所有服务器都标成「可升级」；
+# 节点端改了，序号变新，照常提示。走主线是为了合并进来的旧提交也按合并的时间算，序号不会倒退。
+# 浅克隆里看不到上一次改动（git 会把最早那个提交当成改了所有文件），算出来的序号不对，直接拒绝。
+NODE_SERIAL_PATHS=(pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md')
 BUILD_SERIAL="${PANDORA_BUILD_SERIAL:-}"
-if [ -z "$BUILD_SERIAL" ]; then
-  BUILD_SERIAL="$(git -C "$ROOT" log -1 --format=%ct HEAD 2>/dev/null || true)"
+if [ -z "$BUILD_SERIAL" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+  if [ "$(git -C "$ROOT" rev-parse --is-shallow-repository)" = true ]; then
+    echo "浅克隆算不出节点端的发版序号：先 git fetch --unshallow，或设 PANDORA_BUILD_SERIAL" >&2
+    exit 1
+  fi
+  BUILD_SERIAL="$(git -C "$ROOT/.." log -1 --first-parent --format=%ct HEAD -- "${NODE_SERIAL_PATHS[@]}")"
 fi
 if [ -z "$BUILD_SERIAL" ]; then
   BUILD_SERIAL=0

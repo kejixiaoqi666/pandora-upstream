@@ -41,7 +41,7 @@ function DaysSegmented({ days, onDays }: { days: RevenueDays; onDays: (d: Revenu
   )
 }
 
-function RevenuePanel({ days, onDays }: { days: RevenueDays; onDays: (d: RevenueDays) => void }) {
+function RevenuePanel({ days }: { days: RevenueDays }) {
   const q = useRevenue(days)
   const [hover, setHover] = useState<number | null>(null)
 
@@ -79,16 +79,20 @@ function RevenuePanel({ days, onDays }: { days: RevenueDays; onDays: (d: Revenue
           <div className={css.summarySum}>
             <span>近 {days} 天净收入</span>
             <b className={css.summaryBold}>{formatMoney(chart.total)}</b>
-            {chart.deltaText !== '' && (
+            {chart.deltaText !== '' ? (
               <span>
                 较前 {days} 天{' '}
                 <span className={chart.up ? css.deltaUp : css.deltaDown}>{chart.deltaText}</span>
               </span>
+            ) : (
+              chart.baseTooSmall && (
+                <span>
+                  前 {days} 天 {formatMoney(chart.previous)}
+                </span>
+              )
             )}
           </div>
         )}
-        <span className={css.barSpacer} />
-        <DaysSegmented days={days} onDays={onDays} />
       </div>
 
       {q.isError && !chart ? (
@@ -177,7 +181,7 @@ function RevenuePanel({ days, onDays }: { days: RevenueDays; onDays: (d: Revenue
   )
 }
 
-function ActivityPanel({ days, onDays }: { days: RevenueDays; onDays: (d: RevenueDays) => void }) {
+function ActivityPanel({ days }: { days: RevenueDays }) {
   const q = useActivity(days)
   const [hover, setHover] = useState<number | null>(null)
 
@@ -229,7 +233,6 @@ function ActivityPanel({ days, onDays }: { days: RevenueDays; onDays: (d: Revenu
             </span>
           </>
         )}
-        <DaysSegmented days={days} onDays={onDays} />
       </div>
 
       {q.isError && !chart ? (
@@ -336,20 +339,24 @@ export function Trend() {
       id="dash-trend"
       title="趋势"
       extra={
-        <Segmented
-          size="sm"
-          label="趋势指标"
-          options={[
-            { value: 'rev', label: '收入' },
-            { value: 'reg', label: '注册与日活' },
-          ]}
-          value={metric}
-          onChange={setMetric}
-        />
+        // 两个切换同一尺寸、并排放在区块标题行右侧（12-06 xiaobai：原来区间切换在卡片里，右缘差 17px，看不出是同一层级）
+        <span className={css.switches}>
+          <Segmented
+            size="sm"
+            label="趋势指标"
+            options={[
+              { value: 'rev', label: '收入' },
+              { value: 'reg', label: '注册与日活' },
+            ]}
+            value={metric}
+            onChange={setMetric}
+          />
+          <DaysSegmented days={days} onDays={setDays} />
+        </span>
       }
     >
       <Card flush>
-        {metric === 'rev' ? <RevenuePanel days={days} onDays={setDays} /> : <ActivityPanel days={days} onDays={setDays} />}
+        {metric === 'rev' ? <RevenuePanel days={days} /> : <ActivityPanel days={days} />}
       </Card>
     </Section>
   )

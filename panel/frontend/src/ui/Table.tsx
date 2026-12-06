@@ -1,4 +1,4 @@
-import { Fragment, type Key, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, type Key, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { InboxIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { Checkbox } from './Checkbox'
@@ -35,6 +35,11 @@ export interface TableColumn<T> {
    * narrow 在视口 ≤1699 时整列隐藏，tight 在 ≤1339 时整列隐藏（先让 narrow 的列，再让 tight 的列）
    */
   hideBelow?: 'tight' | 'narrow'
+  /**
+   * 长文本列（如「适用套餐」）：吃掉剩下的宽度，超出一行截断加省略号，被截断时悬停看全文（12-06）。
+   * 表里有 fill 列时，别的列（数字、日期、状态、比例这类短值）不折行、按内容定宽，不再被长文本挤成两行
+   */
+  fill?: boolean
 }
 
 export interface TableProps<T> {
@@ -76,6 +81,12 @@ export interface TableProps<T> {
   }
 }
 
+/** fill 列被截断时，悬停用原生提示显示全文；没截断不出提示 */
+function showFullWhenCut(e: MouseEvent<HTMLElement>) {
+  const el = e.currentTarget
+  el.title = el.scrollWidth > el.clientWidth ? (el.textContent ?? '') : ''
+}
+
 export function Table<T>({
   columns,
   rows,
@@ -110,7 +121,7 @@ export function Table<T>({
   return (
     <div className={cn(css.root, boxed && css.boxed, overflowVisible && css.visible, footer != null && css.hasFooter)}>
       <div className={cn(css.scroll, overflowVisible && css.visible)}>
-        <table className={cn(css.table, columns.some((c) => c.hideOnMobile) && css.fitMobile, fixedLayout && css.fixedLayout)} aria-label={label} aria-busy={loading || undefined}>
+        <table className={cn(css.table, columns.some((c) => c.hideOnMobile) && css.fitMobile, fixedLayout && css.fixedLayout, columns.some((c) => c.fill) && css.hasFill)} aria-label={label} aria-busy={loading || undefined}>
           <colgroup>
             {selection && <col className={css.pickCol} />}
             {columns.map((c) => (
@@ -217,8 +228,14 @@ export function Table<T>({
                         </td>
                       )}
                       {columns.map((c) => (
-                        <td key={c.key} className={cn(c.align === 'right' && css.right, c.mono && 'mono', c.hideOnMobile && css.hideMobile, c.hideBelow && css[c.hideBelow === 'tight' ? 'hideTight' : 'hideNarrow'])}>
-                          {c.render(row)}
+                        <td key={c.key} className={cn(c.align === 'right' && css.right, c.mono && 'mono', c.hideOnMobile && css.hideMobile, c.hideBelow && css[c.hideBelow === 'tight' ? 'hideTight' : 'hideNarrow'], c.fill && css.fill)}>
+                          {c.fill ? (
+                            <span className={css.fillText} onMouseEnter={showFullWhenCut}>
+                              {c.render(row)}
+                            </span>
+                          ) : (
+                            c.render(row)
+                          )}
                         </td>
                       ))}
                     </tr>

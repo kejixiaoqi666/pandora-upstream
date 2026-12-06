@@ -10,7 +10,7 @@ import css from './theme.module.css'
 export function SiteTab() {
   const [open, setOpen] = useState(false)
   return (
-    <div className={css.stack}>
+    <div className={css.sections}>
       <SiteCard />
 
       <DomainsCard />

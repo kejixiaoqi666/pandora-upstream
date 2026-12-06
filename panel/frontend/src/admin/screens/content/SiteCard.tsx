@@ -9,7 +9,7 @@ import { siteSettingsSchema } from './schemas'
 import { seoConfigured, siteBody, siteFormFrom, type SiteBody } from './siteForm'
 import css from './theme.module.css'
 
-/** 站点设置：名称、时区在卡里；搜索收录（SEO，配一次基本不动）收进卡下的折叠组。都改完即存 */
+/** 站点设置：名称、时区，下面接搜索收录（SEO，配一次基本不动）的折叠组，同属站点一组、组内间距。都改完即存 */
 export function SiteCard() {
   const site = useSiteSettings()
   if (site.isPending)
@@ -51,23 +51,23 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
   const seoError = SEO_KEYS.some((k) => auto.errors[k])
 
   return (
-    <>
-      <Card data-focus="site" title="站点设置">
+    <Card data-focus="site" title="站点设置">
+      <div className={css.siteGroup}>
         <div className={css.siteRow}>
           <Input label="站点名" maxLength={40} {...auto.text('name')} />
           <Select label="时区" hint="只影响之后的数据" options={timezoneOptions(saved.timezone)} {...auto.pick('timezone')} />
         </div>
-      </Card>
-      <Fold title="搜索收录" hint="关键词、描述、是否收录" open={seoOpen || seoError} onToggle={(next) => !seoError && setSeoOpen(next)}>
-        <div className={css.siteSeo}>
-          <Input label="搜索关键词" placeholder="用英文逗号分隔" maxLength={200} {...auto.text('seo_keywords')} />
-          <TextArea label="站点描述" hint="搜索结果里的简介" rows={2} maxLength={160} {...auto.text('seo_description')} />
-          <Switch
-            label={indexingStatus ? `允许搜索引擎收录用户端首页 · ${indexingStatus}` : '允许搜索引擎收录用户端首页'}
-            {...auto.toggle('allow_indexing')}
-          />
-        </div>
-      </Fold>
-    </>
+        <Fold title="搜索收录" hint="关键词、描述、是否收录" open={seoOpen || seoError} onToggle={(next) => !seoError && setSeoOpen(next)}>
+          <div className={css.siteSeo}>
+            <Input label="搜索关键词" placeholder="用英文逗号分隔" maxLength={200} {...auto.text('seo_keywords')} />
+            <TextArea label="站点描述" hint="搜索结果里的简介" rows={2} maxLength={160} {...auto.text('seo_description')} />
+            <Switch
+              label={indexingStatus ? `允许搜索引擎收录用户端首页 · ${indexingStatus}` : '允许搜索引擎收录用户端首页'}
+              {...auto.toggle('allow_indexing')}
+            />
+          </div>
+        </Fold>
+      </div>
+    </Card>
   )
 }

@@ -316,6 +316,53 @@ if run_build "${GEOIP_ENV[@]}" PANDORA_BUILD_SERIAL=abc; then
   fail 'non-numeric BUILD_SERIAL was accepted'
 fi
 
+# --- 8c. 不设 PANDORA_BUILD_SERIAL：序号是主线上最近一次改动节点端代码的提交时间 ---
+# 面板发版时节点端没变，序号不变（后台就不会把所有服务器标成「可升级」）；节点端改了，序号变新。
+serial_now() {
+  run_build PANDORA_PDND_ONLY=1 PANDORA_BUILD_SERIAL= || { cat "$T/stderr" >&2; fail "pdnd-only build failed ($1)"; }
+  sed -n 's/.*"serial": \([0-9]*\),.*/\1/p' "$T/out/pdnd-dist/pdnd-manifest.json"
+}
+commit_at() { # <提交时间> <说明> <要改的文件…>
+  local at="$1" msg="$2"; shift 2
+  local f
+  for f in "$@"; do mkdir -p "$(dirname "$T/tree/$f")"; printf '%s\n' "$msg" >>"$T/tree/$f"; done
+  git -C "$T/tree" add -A
+  GIT_AUTHOR_DATE="@$at +0000" GIT_COMMITTER_DATE="@$at +0000" git -C "$T/tree" -c user.name=t -c user.email=t@example.test commit -qm "$msg"
+}
+expect_serial() { # <期望> <情形>
+  local got
+  got="$(serial_now "$2")"
+  [ "$got" = "$1" ] || fail "serial for '$2': want $1, got $got"
+}
+git -C "$T/tree" init -q -b main
+commit_at 1792000000 'first' pdnd/main.go nodeapi/api.go panel/main.go
+expect_serial 1792000000 'first build'
+commit_at 1792100000 'panel only' panel/main.go panel/deploy/notes.txt
+expect_serial 1792000000 'panel changed, node unchanged'
+commit_at 1792200000 'node tests and docs only' pdnd/kernel/x_test.go pdnd/tests/perf/a.txt pdnd/README.md
+expect_serial 1792000000 'node tests and docs changed'
+commit_at 1792300000 'node code' pdnd/kernel/x.go
+expect_serial 1792300000 'node code changed'
+commit_at 1792400000 'nodeapi' nodeapi/api.go
+expect_serial 1792400000 'nodeapi changed'
+# 旁支上更早的节点端改动合进主线：按合并的时间算，序号不倒退
+git -C "$T/tree" checkout -qb side HEAD~1
+commit_at 1792350000 'old side change' pdnd/kernel/y.go
+git -C "$T/tree" checkout -q main
+GIT_COMMITTER_DATE='@1792500000 +0000' git -C "$T/tree" -c user.name=t -c user.email=t@example.test merge -q --no-ff -m 'merge side' side
+expect_serial 1792500000 'older side branch merged later'
+# 浅克隆算不出来：拒绝，而不是悄悄用最新提交的时间
+rm -rf "$T/shallow"
+git clone -q --depth 1 "file://$T/tree" "$T/shallow"
+mkdir -p "$T/shallow/panel/deploy"
+cp "$T/tree/panel/deploy/build-release.sh" "$T/shallow/panel/deploy/"
+if env PATH="$T/stub:$PATH" PANDORA_VERSION=toolchain-test PANDORA_PDND_ONLY=1 PANDORA_BUILD_SERIAL= \
+  bash "$T/shallow/panel/deploy/build-release.sh" "$T/out-shallow" >"$T/stdout" 2>"$T/stderr"; then
+  fail 'a shallow clone was accepted'
+fi
+grep -q '浅克隆' "$T/stderr" || fail "shallow clone message missing: $(cat "$T/stderr")"
+rm -rf "$T/tree/.git" "$T/shallow"
+
 # --- 7a. DB-IP 钉的月份早于构建月的上一个月：拒绝出包；正好是上一个月照常出 ---
 next2="$(date -u -d "$DBIP_MONTH-01 +2 month" +%Y-%m)"
 next1="$(date -u -d "$DBIP_MONTH-01 +1 month" +%Y-%m)"

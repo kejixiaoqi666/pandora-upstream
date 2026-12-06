@@ -652,6 +652,17 @@ describe('服务器筛选计数与行标签', () => {
     expect(blocked.hint).toContain('仅 gRPC')
     for (const f of [offline, grpcOnly, blocked]) expect(f.label.length).toBeLessThanOrEqual(8)
   })
+  // 12-06：「可升级」不挂在行里；节点端没变时（序号不比这台新）也不算要处理的问题，行里什么都不挂
+  it('能升级、或节点端没变的在线服务器，行里不挂标签', () => {
+    const healthy = { status: 'ready' as const, heartbeat_online: true, never_seen_node_count: 0, transport: 'grpc' as const, configured_transports: ['grpc', 'ws'] }
+    const offered = server({ ...healthy, upgrade: { available: true, target_version: 'v2026.12.14', reason: null } })
+    expect(serverRowFlag(offered, now)).toBeNull()
+    expect(serverCoverageCounts([offered]).upgrade).toBe(1)
+    const unchanged = server({ ...healthy, upgrade: { available: false, target_version: 'v2026.12.14', reason: 'serial_not_newer' } })
+    expect(serverRowFlag(unchanged, now)).toBeNull()
+    expect(upgradeBlockNote(unchanged)).toBeNull()
+    expect(serverCoverageCounts([unchanged]).upgrade).toBe(0)
+  })
 })
 
 describe('服务器列表筛选与搜索', () => {

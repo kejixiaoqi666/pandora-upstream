@@ -28,7 +28,7 @@ export function ImportStats() {
           return (
             <>
               <p className={css.importLead}>
-                用户用浏览器打开订阅链接，看到的是一键导入页（选设备、选 App、点一下就加进去）。共打开 <b>{formatCount(views)}</b> 次，其中点了导入或复制的占 <b>{actionRateText(s.days)}</b>。
+                浏览器打开订阅链接 <b>{formatCount(views)}</b> 次，其中 <b>{actionRateText(s.days)}</b> 点了导入或复制。
               </p>
               <div className={css.importShares}>
                 <Shares title="设备" rows={shareRows(s.days, (d) => d.views, IMPORT_DEVICE_LABEL)} />

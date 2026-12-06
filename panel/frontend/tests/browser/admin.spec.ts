@@ -1,6 +1,6 @@
 import { grant, newUser, subscriptionsOf, type User } from './api.ts'
 import { card, expect, go, narrowShot, openAdmin, openCustomer, payByCashier, seen, step, test, text, submit } from './fixtures.ts'
-import type { Locator, Page } from '@playwright/test'
+import { chromium, type Locator, type Page } from '@playwright/test'
 
 // ============================================================================
 //  后台（C1–C4 与赠送）：人工开单弹窗。入口是用户抽屉「为其开单」跳的约定地址
@@ -162,7 +162,8 @@ test('C4：后台线下已收款', async ({ browser, world }) => {
 // ============================================================================
 test('L1：页标题、页签、筛选栏与表格首列对齐', async ({ browser }) => {
   const page = await openAdmin(browser)
-  for (const path of ['/#/billing/orders', '/#/nodes/pools', '/#/payment/providers']) {
+  // 订阅下发 › 导入页（12-06）：说明与两张占比列表原来写死 16 内边距，比标题靠右 16；这里连同段落一起比
+  for (const path of ['/#/billing/orders', '/#/nodes/pools', '/#/payment/providers', '/#/subscription/import']) {
     await page.goto(path)
     await expect(page.locator('main h1')).toBeVisible()
     // 真面板的种子数据里这几页不一定有行：没有行时只比页签
@@ -185,6 +186,7 @@ test('L1：页标题、页签、筛选栏与表格首列对齐', async ({ browse
         title: textLeft(main.querySelector('h1')),
         tab: textLeft(main.querySelector('[role=tablist] [role=tab]')),
         cell: textLeft(main.querySelector('tbody td:not(:has(input[type=checkbox]))')),
+        para: textLeft(main.querySelector('section p, [role=tabpanel] p, h1 ~ * p')),
       }
     })
     for (const [name, x] of Object.entries(edges)) {
@@ -193,3 +195,121 @@ test('L1：页标题、页签、筛选栏与表格首列对齐', async ({ browse
   }
 })
 
+
+// ============================================================================
+//  L3：每一页标题离面板左边一样远（12-06，xiaobai「每个页面对于左侧边的间距不一样」）。
+//  同一窗口宽度下逐页量页标题文字左缘到 <main> 左边的距离，全站只能有一个值；换几个常见宽度各量一遍。
+//  无头 Chromium 默认藏滚动条，量不出「有滚动条的页往左偏半条滚动条」，所以这里自己起一个显示滚动条的浏览器；
+//  高 1300 让一部分页面不满一屏、没有滚动条，两种页同台比较
+// ============================================================================
+test('L3：每一页标题离面板左边一样远', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', '只在 Chromium 上能显示滚动条')
+  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+  const page = await openAdmin(browser)
+  const paths = ['/#/dash', '/#/users/list', '/#/tickets', '/#/plans', '/#/billing/orders', '/#/marketing/coupons', '/#/reseller/applications', '/#/nodes/nodes', '/#/servers', '/#/subscription', '/#/payment/providers', '/#/content/announce', '/#/system/site', '/#/security/todo']
+  const bad: string[] = []
+  const sizes: Array<[number, number]> = [[1280, 900], [1440, 900], [1920, 1300], [2560, 1440]]
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    const xs = new Map<string, number>()
+    for (const path of paths) {
+      await page.goto(path)
+      await expect(page.locator('main h1')).toBeVisible()
+      await page.waitForLoadState('networkidle')
+      xs.set(
+        path,
+        await page.evaluate(() => {
+          const main = document.querySelector('main')!
+          const range = document.createRange()
+          range.selectNodeContents(main.querySelector('h1')!)
+          return Math.round((range.getBoundingClientRect().left - main.getBoundingClientRect().left) * 10) / 10
+        }),
+      )
+    }
+    const values = [...new Set(xs.values())]
+    if (values.length > 1) bad.push(`${width}×${height}: ${[...xs].map(([p, x]) => `${p}=${x}`).join(' ')}`)
+  }
+  await browser.close()
+  expect(bad, bad.join('\n')).toEqual([])
+})
+
+// ============================================================================
+//  W1：短值单元格不折行（12-06，xiaobai：优惠券「0 / 不限」「至 10-21」「20% 折扣」被长长的「适用套餐」挤成两行）。
+//  逐页扫表格里 ≤14 字的文字片段（数字、日期、状态、比例），在 1280 宽下不能折成两行；长文本列（列的 fill）不算。
+//  种子里不一定有长套餐名，优惠券页先把接口回的适用套餐换成一长串，再看短值列
+// ============================================================================
+test('W1：表格里的短值不折行', async ({ browser }) => {
+  const page = await openAdmin(browser)
+  await page.route(/\/v1\/plans(\?.*)?$/, async (route) => {
+    const res = await route.fetch()
+    const body = await res.json()
+    const tpl = body.plans[0]
+    if (tpl) body.plans = Array.from({ length: 6 }, (_, i) => ({ ...tpl, id: `00000000-0000-4000-8000-00000000000${i}`, name: `不限时${(i + 1) * 150}G-企业专线套餐（不可叠加流量）` }))
+    await route.fulfill({ response: res, json: body })
+  })
+  await page.route(/\/v1\/coupons(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const res = await route.fetch()
+    const body = await res.json()
+    body.coupons = body.coupons.map((c: Record<string, unknown>) => ({ ...c, max_redemptions: null, applicable_plan_ids: Array.from({ length: 6 }, (_, i) => `00000000-0000-4000-8000-00000000000${i}`) }))
+    await route.fulfill({ response: res, json: body })
+  })
+  const bad: string[] = []
+  for (const path of ['/#/marketing/coupons', '/#/users/list', '/#/billing/orders', '/#/plans', '/#/nodes/nodes', '/#/nodes/pools', '/#/payment/providers', '/#/reseller/applications', '/#/content/announce', '/#/security/todo/behavior']) {
+    await page.goto(path)
+    await expect(page.locator('main h1')).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    const found = await page.evaluate(() => {
+      const out: string[] = []
+      for (const td of document.querySelectorAll('main tbody td')) {
+        if (td.querySelector(':scope > span[class*="fillText"]')) continue
+        const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT)
+        for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+          const s = t.textContent?.trim() ?? ''
+          if (!s || s.length > 14) continue
+          const range = document.createRange()
+          range.selectNodeContents(t)
+          const lines = new Set([...range.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top))).size
+          if (lines > 1) out.push(`「${s}」折成 ${lines} 行`)
+        }
+      }
+      return [...new Set(out)]
+    })
+    bad.push(...found.map((f) => `${path} ${f}`))
+  }
+  expect(bad, bad.slice(0, 20).join('\n')).toEqual([])
+})
+
+// ============================================================================
+//  L4：「输入框 + 按钮」一组底边对齐、同高、紧贴（12-06，链式组「加入落地节点」原来按钮矮 4px、高出 31px）。
+//  逐页找 .field-action，比较里面输入控件与按钮的下缘、高度、间距。种子里不一定有链式组，链式组页先注入一个
+// ============================================================================
+test('L4：输入框与按钮一组底边对齐、同高', async ({ browser }) => {
+  const page = await openAdmin(browser)
+  await page.route(/\/v1\/chain-groups(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const now = new Date().toISOString()
+    const member = (code: number, i: number) => ({ id: `m${code}`, code, landing_node_id: 'x', link_node_id: null, link_port: null, name: null, traffic_rate_factor: 1, enabled: true, sort_order: i, route_group_id: null, route_rules_off: [], row_version: 1 })
+    await route.fulfill({ json: { groups: [{ id: 'g1', name: '入口', entry_node_id: 'x', link_protocol: 'ss2022', enabled: true, route_enabled: false, route_note: '', route_exits: [], row_version: 1, members: [6, 7].map(member), created_at: now, updated_at: now }] } })
+  })
+  const bad: string[] = []
+  let seen = 0
+  for (const path of ['/#/nodes/chain']) {
+    await page.goto(path)
+    await page.reload()
+    await expect(page.locator('main .field-action').first()).toBeVisible()
+    const groups = await page.evaluate(() =>
+      [...document.querySelectorAll('main .field-action')].map((g) => {
+        const control = g.querySelector('input, select, button[role=combobox], [role=combobox], textarea')!.getBoundingClientRect()
+        const button = [...g.querySelectorAll('button')].filter((b) => b.getAttribute('role') !== 'combobox').pop()!.getBoundingClientRect()
+        return { bottom: button.bottom - control.bottom, height: button.height - control.height, gap: button.left - control.right }
+      }),
+    )
+    seen += groups.length
+    groups.forEach((g, i) => {
+      if (Math.abs(g.bottom) > 1 || Math.abs(g.height) > 1 || g.gap > 9) bad.push(`${path} 第 ${i + 1} 组：下缘差 ${g.bottom}，高度差 ${g.height}，间距 ${g.gap}`)
+    })
+  }
+  expect(seen).toBeGreaterThan(0)
+  expect(bad, bad.join('\n')).toEqual([])
+})

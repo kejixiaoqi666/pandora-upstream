@@ -100,8 +100,9 @@ export function serverTransportCoverage(s: Server): { label: string; hint: strin
 /**
  * 服务器列表一行的唯一标签（12-06：行里警告最多一个短标签，≤ 8 字；完整解释在悬停与详情）。
  * 按要紧程度取第一个：状态（离线、未接入、已退役）→ 最近一次升级没成功或进行中 → 不能在线升级 → 节点端从未上报
- * → 只有 gRPC 一条控制通道 → 备用通道接管中 → 通道配置未上报 → 可升级。悬停文字是这台全部提示的原句（按同一顺序）。
- * 都没有返回 null（在线、正常的行不挂标签）
+ * → 只有 gRPC 一条控制通道 → 备用通道接管中 → 通道配置未上报。悬停文字是这台全部提示的原句（按同一顺序）。
+ * 都没有返回 null（在线、正常的行不挂标签）。「可升级」不挂在行里（12-06：发版后几乎每行都是，等于没提示），
+ * 由筛选里的「可升级 N」与页顶的一条提示管。
  */
 export function serverRowFlag(s: Server, now: Date = new Date()): { label: string; tone: Tone; hint: string } | null {
   const state = serverStateView(s, now)
@@ -127,7 +128,6 @@ export function serverRowFlag(s: Server, now: Date = new Date()): { label: strin
   if (coverage?.label === '仅 gRPC') return flag('需补备用通道', 'warn')
   if (coverage?.label === '备用通道接管中') return flag('备用通道接管', 'neutral')
   if (coverage?.label === '通道配置未上报') return flag('通道未上报', 'neutral')
-  if (offer && !upgradeLine) return flag('可升级', 'neutral')
   return null
 }
 
@@ -620,7 +620,9 @@ export function upgradeOffer(s: Pick<Server, 'upgrade'>): string | null {
   return null
 }
 
-const UPGRADE_BLOCK_SILENT = new Set(['not_ready', 'not_connected', 'up_to_date', 'in_progress'])
+// serial_not_newer：节点端的发版序号只跟节点端代码走（build-release.sh），面板发版而节点端没改时最新的服务器落在这里，
+// 意思同 up_to_date（二进制里写了版本号，摘要每版都不同），不是要处理的问题
+const UPGRADE_BLOCK_SILENT = new Set(['not_ready', 'not_connected', 'up_to_date', 'serial_not_newer', 'in_progress'])
 
 export function upgradeBlockNote(s: Pick<Server, 'upgrade'>): string | null {
   const { available, reason } = s.upgrade
@@ -637,6 +639,13 @@ export function upgradeTarget(list: readonly Pick<Server, 'upgrade'>[]): string 
 
 export function upgradeSelectable(s: Pick<Server, 'upgrade'>): boolean {
   return s.upgrade.available
+}
+
+/** 勾不了的行为什么勾不了（勾选框禁用时悬停显示）：节点端没变与已是最新都说「已是最新」 */
+export function upgradeUnpickableWhy(s: Pick<Server, 'upgrade'>): string {
+  const { reason } = s.upgrade
+  if (reason === 'up_to_date' || reason === 'serial_not_newer') return '已是最新版本'
+  return `不能在线升级：${upgradeReasonText(reason)}`
 }
 
 /** 一次批量升级最多几台：与 Go 的 UpgradeBatchMax 同值，超过后端整批拒绝 */

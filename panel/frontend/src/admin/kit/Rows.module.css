@@ -59,8 +59,11 @@
 .actions {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-12);
   white-space: nowrap;
+  /* 同一列表里有的行少一个按钮时，列表给出操作区的最小宽度，标题右端的状态标签各行对齐（12-06） */
+  min-width: var(--row-actions-min, 0);
 }
 
 .clickable {

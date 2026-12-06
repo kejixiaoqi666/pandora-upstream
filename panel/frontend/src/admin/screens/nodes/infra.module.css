@@ -342,15 +342,19 @@
 }
 
 .snameRow {
-  display: flex;
+  /* 名字占剩下的宽度，状态标签固定在这一格的右端（12-06 xiaobai：同一种标记位置不能跟着名字长短走），各行对齐 */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
 }
 
 .snameBtn {
+  justify-self: start;
   min-width: 0;
   max-width: 100%;
+  text-align: left;
   padding: 0;
   border: 0;
   background: transparent;

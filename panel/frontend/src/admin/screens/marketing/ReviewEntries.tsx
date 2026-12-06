@@ -27,7 +27,7 @@ export function ReviewEntries() {
       >
         {(rows) => (
           <Card flush>
-            <RowList label="待复核佣金">
+            <RowList label="待复核佣金" className={local.reviewList}>
               {rows.map((e) => (
                 <ReviewEntryRow key={e.id} entry={e} onDialog={setDialog} />
               ))}
@@ -55,7 +55,7 @@ function ReviewEntryRow({ entry: e, onDialog }: { entry: ReviewEntry; onDialog: 
     <Row
       title={
         <span className={local.titleLine}>
-          {`${e.referrer_email} ← ${e.referee_email}`}
+          <span className={local.titleText} title={`${e.referrer_email} ← ${e.referee_email}`}>{`${e.referrer_email} ← ${e.referee_email}`}</span>
           <Tag tone="warn" title={e.review_reason}>
             {reviewTag(e.review_source)}
           </Tag>

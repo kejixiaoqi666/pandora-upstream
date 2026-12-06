@@ -49,7 +49,7 @@ globs:
   - `BulkBar({ count, onClear, children })` + `BulkAction({ onClick, disabled?, busy?, children })`：勾选后出现的墨色批量条，`count` 为 0 不渲染
   - `SaveBar({ dirty, onSave, onReset, busy?, message?, hint?, saveLabel?, resetLabel? })`：有未保存改动时吸底的保存条（现在只有防御中心的设置页在用）
   - `useAutoSave({ saved, build, send, fail })`：简单设置「改完即存」（逻辑在 `kit/autosave.ts`，有单测）：文本框失焦或 Enter 存、Esc 还原，开关与下拉选中即存；返回 `form`、`errors`、`dirty`、`isBusy(key)` 与给控件铺属性的 `text` / `toggle` / `row` / `pick` / `commit`。每次只提交改过的键，请求串行；422 带 fields 的标到字段下、保留输入，其余失败回滚并经 `fail` 提示。用在站点、首页、通知渠道、Telegram、佣金、订阅域名、注册设置、设备策略这些设置卡上（没有保存按钮）；域名、密钥、涉钱的设置仍用保存按钮
-  - `Fold({ title, hint?, open, onToggle, children })`：「高级」折叠组，受控；折起时内容仍挂载（草稿不丢），有已配置内容或校验错误时页面自己展开
+  - `Fold({ title, hint?, open, onToggle, children })`：「高级」折叠组，受控；折起时内容仍挂载（草稿不丢），有已配置内容或校验错误时页面自己展开。不画框，算分组不算框（设计规范 §10）
   - `StatusBanner({ tone, title, body?, action? })`：详情页顶部的状态横幅，一句话说现状、右边给下一步
   - `IpLink({ ip })` / `AccountLink({ id?, email? })`：IP 与账号邮箱一律用它们显示，点一下跳「安全 › 溯源」（`#/security/todo/trace?ip=` / `?account=`，只有邮箱时 `?q=`）；掩码、回环、占位不链
   - `EmptyArt({ module })`：首屏空状态的插图（侧栏同一枚模块图标），交给 ui `Empty` 的 `icon`；筛选不中、读取失败不用

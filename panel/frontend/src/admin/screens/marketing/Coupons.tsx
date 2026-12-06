@@ -178,11 +178,12 @@ export function Coupons({ rest }: { rest: string[] }) {
                     )
                   },
                 },
-                { key: 'discount', header: '优惠', hideOnMobile: true, render: (c) => <span className={local.offCell}>{discountLabel(c)}</span> },
+                { key: 'discount', header: '优惠', hideOnMobile: true, render: (c) => discountLabel(c) },
                 {
                   key: 'plans',
                   header: '适用套餐',
                   hideOnMobile: true,
+                  fill: true,
                   render: (c) => <span className={local.cellDim}>{planScopeLabel(c.applicable_plan_ids, plans)}</span>,
                 },
                 { key: 'usage', header: '使用', align: 'right', hideOnMobile: true, render: (c) => <span className={local.numCell}>{usage(c).label}</span> },
