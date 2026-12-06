@@ -16,7 +16,7 @@ describe('mock api · admin dashboard tasks', () => {
   afterAll(() => close(server))
 
   const get = async (path: string) => (await fetch(`${base}${path}`, { headers: auth })).json()
-  const task = async (kind: string) => ((await get('/v1/dashboard/tasks')) as { items: { kind: string }[] }).items.find((i) => i.kind === kind) as Record<string, number | null>
+  const task = async (kind: string) => ((await get('/v1/dashboard/tasks')) as { items: (Record<string, number | null> & { kind: string })[] }).items.find((i) => i.kind === kind)!
 
   it('工单项 = 工单页「待处理」的张数，最久等待取自那批工单', async () => {
     const list = (await get('/v1/tickets?awaiting_agent=1&limit=100')) as { total: number }
