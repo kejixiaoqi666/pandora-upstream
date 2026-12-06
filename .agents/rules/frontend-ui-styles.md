@@ -21,7 +21,7 @@ globs:
 - 颜色两端同一套：后台不再另有颜色覆盖（D1 删了 `html[data-app='admin']` 的 37 键与 `ADMIN_OVERRIDES` / `ADMIN_RADIUS`）。品牌色两端都是森林绿 `--brand`，后台只在主按钮、选中态、链接与焦点用它；文字色在所有浅底（含 `--surface-3`、各 `-soft`）上 ≥ 4.5:1，Storybook 的无障碍检查不给任何 story 关对比度一条
 - 间距按**运行时**算（12-06）：浏览器算出的 padding / margin / gap 只落在 {0,2,4,8,12,16,24,32}，组件默认值、`calc` 与令牌叠出来的值也算。源码守卫拦不住这些，后台由 `tests/browser/admin.spec.ts` 的 S1 在 CI 里逐页读 `getComputedStyle` 判；放行的只有几何尺寸（搜索框图标位 30、单位后缀右内距、图表横轴、读屏元素、1px 发丝 gap、auto 外边距）。偏移量写成密度角色令牌（如 `--button-strong-pad-extra`、`--pad-button-dialog`），后台取刻度上的值，用户端保持原样
 - `Table` 单元格上下各 8、左右 12：单行仍是 44 高，主行加副行的两行格不贴分隔线；行尾「⋯」一律 `--h-control-xs`（24：24 + 上下 8 + 1px 分隔线仍在 44 里），不撑高单行
-- `Tabs` 的 `variant="section"`：页签下面再分子页时用（区块标题字号、选中加粗、无底线），和下面那排筛选（Segmented / FilterTabs）拉开层级
+- 叠放的切换控件下一级比上一级弱（12-06）：页签 `Tabs`（下划线）→ 子页导航 `Tabs variant="section"`（同字号 14、无下划线、选中加粗）→ 筛列表 `FilterTabs`（无外框的胶囊，选中浅品牌底）。`Segmented` 切视图，带框；分段下面的筛选用 `FilterTabs`，不再叠一排带框分段
 - `ui/*.module.css` 只能引用全局令牌或本文件声明的局部变量。守卫：`tests/tokens.test.ts` 的 "ui/%s only references declared custom properties"
 - 样式一律用 CSS Modules；React 的 `style` 属性只用于真正动态的尺寸（列宽、抽屉宽度、骨架尺寸）
 - 弹层用浏览器原生能力，不自己造

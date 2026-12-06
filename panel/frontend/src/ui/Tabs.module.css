@@ -69,7 +69,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 区块标题式：子页导航。选中项就是这一区的标题，其余是同级的灰字入口 */
+/* 子页导航（页签下面一级）：字号同页签、没有下划线，比上一级弱；选中加粗，其余灰字 */
 .section {
   gap: var(--space-16);
   border-bottom: 0;
@@ -77,8 +77,7 @@
 
 .section .tab {
   padding: 0;
-  font-size: var(--fs-h2);
-  line-height: var(--lh-heading);
+  font-size: var(--fs-body);
 }
 
 .section .on {
@@ -87,8 +86,4 @@
 
 .section .on::after {
   content: none;
-}
-
-.section .badge {
-  font-size: var(--fs-body);
 }

@@ -1,13 +1,11 @@
 .tabs {
-  /* 12-06：与 Segmented 同一种外观（同一组 --segment-* 令牌），全站切换类控件只有一种样式；只包住内容 */
+  /* 筛列表的胶囊（12-06 定）：没有外框，选中项浅品牌底。比 Segmented（切视图，带框）弱一级，
+     叠在分段或页签下面时两排分得出层级；行高与分段外沿相同，筛选栏里与输入框、按钮对齐 */
   display: inline-flex;
   align-items: center;
+  gap: var(--space-4);
   box-sizing: border-box;
   width: fit-content;
-  padding: var(--segment-pad);
-  border-radius: var(--segment-radius);
-  background: var(--segment-bg);
-  box-shadow: var(--segment-ring);
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -19,10 +17,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  height: var(--segment-h);
+  height: calc(var(--segment-h) + 2 * var(--segment-pad));
   padding: 0 var(--segment-option-pad);
   border: 0;
-  border-radius: var(--segment-option-radius);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-2);
   font-size: var(--segment-font-size);
@@ -36,10 +34,9 @@
 }
 
 .on {
-  background: var(--segment-on-bg);
-  box-shadow: var(--shadow-segment);
-  color: var(--text);
-  font-weight: var(--segment-on-weight);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: var(--fw-medium);
 }
 
 .tab:focus-visible {

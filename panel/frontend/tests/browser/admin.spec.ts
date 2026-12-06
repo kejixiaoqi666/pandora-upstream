@@ -158,14 +158,14 @@ test('C4：后台线下已收款', async ({ browser, world }) => {
 
 // ============================================================================
 //  S1：运行时间距在刻度上（12-06）。源码守卫（tests/tokens.test.ts）只看写下来的值，拦不住组件默认值、
-//  calc 与令牌叠出来的值；这里读浏览器算出的 padding / margin / gap，不在 {0,2,4,8,12,16,24,32} 上就红。
+//  calc 与令牌叠出来的值、元素自带的浏览器默认边距（<p> 的 14px）；这里读浏览器算出的 padding / margin / gap，不在 {0,2,4,8,12,16,24,32} 上就红。
 //  放行的只有几何尺寸：搜索框给放大镜留的 30、单位后缀按字数算出的右内距、仪表盘横轴与纵轴刻度对齐、
 //  读屏专用元素的 -1px、用 1px gap 画的发丝分隔线（图表柱段），以及 auto 外边距算出来的剩余空间（> 32 或非整数的 margin）。
 // ============================================================================
 test('S1：后台运行时的间距都在刻度上', async ({ browser }) => {
   const page = await openAdmin(browser)
   const off: string[] = []
-  for (const path of ['/#/dash', '/#/users/list', '/#/billing/orders', '/#/plans', '/#/nodes/nodes', '/#/servers', '/#/subscription', '/#/payment/providers', '/#/system/site', '/#/security/todo', '/#/tickets']) {
+  for (const path of ['/#/dash', '/#/users/list', '/#/billing/orders', '/#/plans', '/#/nodes/nodes', '/#/servers', '/#/subscription', '/#/payment/providers', '/#/system/site', '/#/security/todo', '/#/security/todo/behavior', '/#/security/todo/cases', '/#/security/protect/sub', '/#/security/protect/site', '/#/security/protect/node', '/#/tickets']) {
     await page.goto(path)
     await expect(page.locator('main h1, main [role=log], main ul').first()).toBeVisible()
     await page.waitForLoadState('networkidle')

@@ -18,8 +18,8 @@ export interface TabsProps<T extends string> {
   idPrefix?: string
   /**
    * line：页签栏（带底线与选中下划线），切换一整块内容；
-   * section：区块标题式（12-06）——选中项按区块标题字号加粗、其余灰字，没有底线。
-   * 用在页签下面再分子页的导航上，和下面那排筛选（Segmented / FilterTabs）拉开层级，不会看成同一层
+   * section：子页导航（12-06）——字号同页签、没有底线与下划线，选中加粗、其余灰字，比上一级页签弱。
+   * 用在页签下面再分子页的导航上；下面那排筛选是 FilterTabs 胶囊，再弱一级
    */
   variant?: 'line' | 'section'
   className?: string
