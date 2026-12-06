@@ -122,7 +122,7 @@ function RuleGroupsForm({ saved }: { saved: RuleGroup[] }) {
                   disabled={busy}
                   onChange={(e) => update(d.key, { enabled: e.target.checked })}
                 />
-                <Button size="sm" variant="text" disabled={busy} onClick={() => remove(d.key)}>
+                <Button size="sm" variant="danger" disabled={busy} onClick={() => remove(d.key)}>
                   删除
                 </Button>
               </div>

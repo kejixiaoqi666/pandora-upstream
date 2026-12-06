@@ -63,6 +63,8 @@
   align-items: flex-start;
   gap: var(--space-8);
   min-height: 32px;
+  /* 页头与下面的页签或内容统一隔 16（没有页签栏的页面也一样，页面不自己补） */
+  margin-bottom: var(--space-16);
 }
 
 .titleBlock {
@@ -103,7 +105,7 @@
 }
 
 .tabs {
-  margin: var(--space-16) 0 var(--space-16);
+  margin: 0 0 var(--space-16);
 }
 
 .scrim {

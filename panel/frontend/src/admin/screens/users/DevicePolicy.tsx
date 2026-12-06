@@ -107,21 +107,13 @@ function PolicyForm({ mode: savedMode, grace: savedGrace, window: savedWindow }:
           inputMode="numeric"
           {...auto.text('grace')}
           disabled={auto.isBusy('grace') || !strict}
-          hint={
-            strict
-              ? '在线设备超过「上限 + 宽容值」才算超限、停止下发。比如上限 3、宽容值 1，同时在线第 5 台才停；用来容忍换网络时旧连接还没断的那一会儿。'
-              : '只对「超限停止下发」生效；「拒绝新设备」由节点按上限直接拒，不看宽容值。'
-          }
+          hint={strict ? '超过上限加宽容值才停止下发' : '只对「超限停止下发」生效'}
         />
         <Select
           label="设备识别窗口"
           options={DEVICE_WINDOWS.map((m) => ({ value: String(m), label: `${m} 分钟` }))}
           {...auto.pick('window')}
-          hint={
-            strict
-              ? '多少分钟内出现过的不同来源 IP，算作同时在线的不同设备。窗口越长，换了网络的旧 IP 被多算得越久；超限停止下发的订阅，大约要一个窗口后才恢复。'
-              : '多少分钟内出现过的不同来源 IP，算作同时在线的不同设备。窗口越长，换了网络的旧 IP 被多算得越久。'
-          }
+          hint="这段时间内的不同 IP 各算一台"
         />
       </div>
     </Card>

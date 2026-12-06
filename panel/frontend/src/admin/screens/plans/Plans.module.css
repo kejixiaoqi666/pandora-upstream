@@ -9,8 +9,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
-  /* 套餐没有页签栏：筛选条与页标题之间留出与有页签的页面相同的距离 */
-  padding-top: var(--space-16);
 }
 
 /* 单元格两行布局：主行 + 灰色小字 */

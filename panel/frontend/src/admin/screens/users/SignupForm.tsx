@@ -178,7 +178,7 @@ function SignupSettingsForm({ saved, section }: { saved: SignupSettings; section
                   label="服务端密钥"
                   type="password"
                   autoComplete="off"
-                  hint="secret，只能写入，保存后不再显示；离开输入框就会保存"
+                  hint="保存后不再显示"
                   {...captchaText('captcha_secret')}
                   placeholder={saved.has_captcha_secret ? '已保存，留空不改' : '未设置'}
                   disabled={auto.isBusy('captcha_secret') || form.clear_secret}
@@ -201,7 +201,7 @@ function SignupSettingsForm({ saved, section }: { saved: SignupSettings; section
                 <Input
                   label="分数阈值"
                   inputMode="decimal"
-                  hint="0–1，低于这个分数拒绝；0.5 是 Google 建议的起点"
+                  hint="低于这个分数拒绝，建议 0.5"
                   className={styles.inputThreshold}
                   {...captchaText('recaptcha_v3_threshold')}
                 />
@@ -246,7 +246,7 @@ function SignupSettingsForm({ saved, section }: { saved: SignupSettings; section
           <SettingRow
             icon={MailRemove01Icon}
             title="禁止 Gmail 别名"
-            description="拦掉 gmail.com、googlemail.com 里带「.」或「+」的地址，例如 k.liu+1@gmail.com"
+            description="拦掉 Gmail 地址里带「.」或「+」的变体"
             {...auto.row('gmail_alias_block')}
           />
           <SettingRow

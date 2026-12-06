@@ -132,7 +132,7 @@ export function MailDialog({ user, open, onClose }: { user: UserDetail; open: bo
         rows={6}
         value={body}
         error={errors.body}
-        hint="不做变量替换；即使用户关了营销邮件也会收到，发出后无法撤回，审计记一条"
+        hint="关了营销邮件也会收到；发出无法撤回"
         onChange={(e) => {
           setBody(e.target.value)
           setErrors({})

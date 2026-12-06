@@ -125,7 +125,7 @@ export function ServerInstances({ server: s }: { server: Pick<Server, 'id' | 'na
                   value={<StatusDot tone={state.tone}>{state.label}</StatusDot>}
                   actions={
                     i.identity_status === 'active' ? (
-                      <Button size="sm" variant="text" disabled={revoke.isPending} onClick={() => setRevoking(i)}>
+                      <Button size="sm" variant="danger" disabled={revoke.isPending} onClick={() => setRevoking(i)}>
                         吊销
                       </Button>
                     ) : undefined

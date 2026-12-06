@@ -162,12 +162,12 @@ export function GroupsTab() {
                 启用
               </Button>
             ) : (
-              <Button variant="text" size="xs" className={gcss.dangerHover} title={GROUP_DISABLE_NOTICE} busy={statusBusy === g.id} onClick={() => void setStatus(g, true)}>
+              <Button variant="danger" size="xs" className={gcss.dangerHover} title={GROUP_DISABLE_NOTICE} busy={statusBusy === g.id} onClick={() => void setStatus(g, true)}>
                 停用
               </Button>
             )}
             <Button
-              variant="text"
+              variant="danger"
               size="xs"
               className={gcss.dangerHover}
               disabled={blocker !== null}

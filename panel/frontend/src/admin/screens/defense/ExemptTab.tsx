@@ -236,7 +236,7 @@ function ExemptionCard({
       header: '',
       align: 'right',
       render: (e) => (
-        <Button size="sm" variant="secondary" onClick={() => onRemove(e)}>
+        <Button size="sm" variant="danger" onClick={() => onRemove(e)}>
           删除
         </Button>
       ),

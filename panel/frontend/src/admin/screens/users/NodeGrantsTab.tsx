@@ -212,7 +212,7 @@ function AddGrantDialog({ d, open, grants, now, onClose }: { d: UserDetail; open
         }}
         options={[{ value: '', label: '自动：他正在用、到期最晚的那份' }, ...d.subscriptions.map((s) => ({ value: s.id, label: subLabel(s) }))]}
         error={errors.subscription_id || undefined}
-        hint="自动时他一份能用的都没有就先不放，节点暂停，等他买了再放"
+        hint="自动：没有可用订阅时先暂停"
       />
       <Input
         label="到期日"

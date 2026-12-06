@@ -122,7 +122,7 @@ export function ChainMemberList({ group: g, nodeById, onRemove }: ListProps) {
                 ↓
               </Button>
               {onRemove && (
-                <Button size="xs" variant="text" disabled={busy} onClick={() => onRemove(m)}>
+                <Button size="xs" variant="danger" disabled={busy} onClick={() => onRemove(m)}>
                   移除
                 </Button>
               )}

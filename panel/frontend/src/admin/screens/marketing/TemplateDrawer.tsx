@@ -176,7 +176,7 @@ export function TemplateModal({
                   <Input label="天数" inputMode="numeric" value={p.days} onChange={(e) => setPrize(i, { days: e.target.value })} />
                   <Button
                     size="xs"
-                    variant="text"
+                    variant="danger"
                     className={local.removeBtn}
                     aria-label={`删除奖品 ${i + 1}`}
                     disabled={form.pool.length <= 2}

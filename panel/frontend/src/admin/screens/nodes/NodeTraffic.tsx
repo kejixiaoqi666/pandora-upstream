@@ -224,7 +224,7 @@ export function NodeTraffic({ node, baseRate }: { node: NodeRow; baseRate: numbe
           <div className={css.limitField}>
             <Input
               label="每月重置日"
-              hint="1–31，按站点时区零点；短月取月末。设或改重置日不清零已用，到下一个重置日才清零"
+              hint="改了不清零已用，下个重置日生效"
               value={resetDayText}
               placeholder="不自动重置"
               disabled={retired}

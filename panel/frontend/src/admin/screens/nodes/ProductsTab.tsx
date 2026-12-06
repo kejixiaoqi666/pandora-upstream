@@ -236,7 +236,7 @@ function ProductModal({ planId, product, products, onClose }: { planId?: string;
             : '不挂套餐：持有任一生效套餐（一次性也算）的用户都能买，套餐过期或流量用完，商品到期前仍能用。只卖给某个套餐的用户，到该套餐详情里上架。'}
         </p>
       )}
-      <Input label="商品名称" value={form.name} maxLength={PRODUCT_NAME_MAX} onChange={(e) => set({ name: e.target.value }, 'name')} error={errors.name || undefined} hint="用户在用户端看到的名字，不要写节点内部的名称或地址" />
+      <Input label="商品名称" value={form.name} maxLength={PRODUCT_NAME_MAX} onChange={(e) => set({ name: e.target.value }, 'name')} error={errors.name || undefined} hint="用户看到的名字，别写内部地址" />
       <TextArea label="说明" rows={3} value={form.description} maxLength={PRODUCT_DESC_MAX} onChange={(e) => set({ description: e.target.value }, 'description')} error={errors.description || undefined} hint="选填，例如适合什么用途" />
       {TIERS.map((t) => (
         <Input
@@ -260,7 +260,7 @@ function ProductModal({ planId, product, products, onClose }: { planId?: string;
         value={form.trafficGb}
         onChange={(e) => set({ trafficGb: e.target.value }, 'traffic_bytes')}
         error={errors.traffic_bytes || undefined}
-        hint={creating ? '按购买日每月清零，用完只停这个节点；填 0 表示不限' : '填 0 表示不限。改了以后新买和续费按新值，已买的本月不变'}
+        hint={creating ? '按购买日每月清零；0 为不限' : '0 为不限；已买的本月不变'}
       />
       <Input label="排序" inputMode="numeric" mono value={form.sortOrder} onChange={(e) => set({ sortOrder: e.target.value }, 'sort_order')} error={errors.sort_order || undefined} hint="数字小的排前面" />
     </ActionModal>

@@ -252,7 +252,7 @@ function BoostField({ rows, errors, onChange }: { rows: BoostRowForm[]; errors: 
         <div key={i} className={css.boostRow}>
           <Input inputMode="numeric" label={`第 ${i + 1} 档流量`} suffix="GB" value={r.gb} onChange={(e) => setRow(i, { gb: e.target.value })} error={errors[`boosts.${i}.traffic_bytes`]} />
           <Input inputMode="decimal" label="价格" suffix="元" value={r.price} onChange={(e) => setRow(i, { price: e.target.value })} error={errors[`boosts.${i}.price`]} />
-          <Button size="sm" aria-label={`删除第 ${i + 1} 档`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+          <Button variant="danger" size="sm" aria-label={`删除第 ${i + 1} 档`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
             删除
           </Button>
         </div>

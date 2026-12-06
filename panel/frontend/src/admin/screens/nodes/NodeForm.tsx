@@ -544,7 +544,7 @@ export function NodeCreateWizard({
               </div>
               <Input
                 label="地址"
-                hint="用户的 App 连这个地址：这台服务器的公网 IP，或解析到它的域名；选了服务器会先填上它的 IP，上线前要填"
+                hint="用户 App 连的公网 IP 或域名"
                 placeholder="hk3.example.com"
                 mono
                 value={basic.host}

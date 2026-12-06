@@ -384,7 +384,7 @@ function NodeRelaysSection({ node }: { node: NodeRow }) {
                   </Button>
                   <Button
                     size="xs"
-                    variant="text"
+                    variant="danger"
                     disabled={retired}
                     onClick={() => setDeletingRelay(r)}
                   >

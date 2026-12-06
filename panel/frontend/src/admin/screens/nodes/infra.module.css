@@ -278,8 +278,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
-  /* 服务器页没有页签栏：与页标题拉开一段（同节点页页签到筛选的距离） */
-  margin-top: var(--space-16);
 }
 
 /* 筛选页签上的计数：正文字体、等宽数字 */
