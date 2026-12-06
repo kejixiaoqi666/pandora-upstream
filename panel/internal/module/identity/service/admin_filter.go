@@ -29,6 +29,19 @@ func (s *Service) userListQuery(ctx context.Context, f UserFilter) (repo.UserLis
 		q.Pattern = repo.LikePattern(query)
 		if id, err := uuid.Parse(query); err == nil {
 			q.ExactID = &id
+		} else if maybeSubToken(query) {
+			// 用户来求助时常只发订阅链接：贴令牌或整条链接也能找到主人（subscription 只按令牌哈希精确匹配）
+			subs, err := s.needSubs()
+			if err != nil {
+				return repo.UserListQuery{}, err
+			}
+			owner, ok, err := subs.UserIDBySubToken(ctx, query)
+			if err != nil {
+				return repo.UserListQuery{}, err
+			}
+			if ok {
+				q.TokenOwnerID = &owner
+			}
 		}
 	}
 	for _, st := range f.Statuses {
@@ -211,6 +224,19 @@ func cleanFilterText(raw, key string, fields map[string]string) (string, bool) {
 		return "", false
 	}
 	return text, true
+}
+
+// subTokenMinLen 与 subscription 的 minTokenLen 同值：更短的不可能是令牌，不去查。
+const subTokenMinLen = 16
+
+// maybeSubToken 判断搜索词可能是订阅令牌或订阅链接（不含 @ 与空白、够长、不是 UUID），
+// 是的才去 subscription 反查；审计摘要也按它隐去搜索词，令牌不落进审计。
+func maybeSubToken(q string) bool {
+	if len(q) < subTokenMinLen || strings.ContainsAny(q, "@ \t") {
+		return false
+	}
+	_, err := uuid.Parse(q)
+	return err != nil
 }
 
 // validDomain 判断是不是只含小写字母、数字、点、短横线的域名片段。

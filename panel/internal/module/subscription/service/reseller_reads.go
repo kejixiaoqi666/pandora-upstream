@@ -247,6 +247,10 @@ func tokenFromLink(raw string) string {
 	if u, err := url.Parse(s); err == nil && u.Scheme != "" {
 		s = u.Path
 	}
+	// 不带协议头的链接 url.Parse 不剥查询串与片段，这里手动切掉
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		s = s[:i]
+	}
 	s = strings.TrimRight(s, "/")
 	if i := strings.LastIndexByte(s, '/'); i >= 0 {
 		s = s[i+1:]

@@ -432,6 +432,9 @@ type OpsSubscriptions interface {
 	// PurgeHoldings 是 AdminSubs 不含、但挡着彻底删除的持有：他名下还在生效的分销订阅（卖给客户的）份数，
 	// 与还有效的付费节点授权（有购买单的）条数。
 	PurgeHoldings(ctx context.Context, userID uuid.UUID) (PurgeHoldings, error)
+	// UserIDBySubToken 按搜索框里贴的订阅令牌或整条订阅链接找订阅主人（含已换掉的旧链接）：
+	// 只按令牌哈希精确匹配，前缀、错一位都找不到；认不出的回 false。令牌不进日志与错误。
+	UserIDBySubToken(ctx context.Context, q string) (uuid.UUID, bool, error)
 }
 
 // PurgeHoldings 见 OpsSubscriptions.PurgeHoldings。

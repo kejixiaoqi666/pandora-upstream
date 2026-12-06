@@ -43,6 +43,9 @@ func (s *Service) bulkQuery(ctx context.Context, f UserFilter) (repo.UserListQue
 	return s.userListQuery(ctx, f)
 }
 
+// redactedQuery 是审计摘要里代替疑似订阅令牌的搜索词。
+const redactedQuery = "[可能是订阅令牌，已隐去]"
+
 // userFilterDigest 是审计用的圈人条件摘要：只列设了的条件，文字去掉首尾空白；空表示没有任何条件。
 func userFilterDigest(f UserFilter) map[string]any {
 	d := map[string]any{}
@@ -61,7 +64,12 @@ func userFilterDigest(f UserFilter) map[string]any {
 			d[key] = v.UTC().Format(time.RFC3339)
 		}
 	}
-	text("q", f.Query)
+	// 搜索词可能是订阅令牌或链接时不记原文（令牌是凭据，审计里只记它被隐去了）
+	if q := strings.TrimSpace(f.Query); maybeSubToken(q) {
+		d["q"] = redactedQuery
+	} else {
+		text("q", q)
+	}
 	if len(f.Statuses) > 0 {
 		d["status"] = f.Statuses
 	}

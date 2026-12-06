@@ -36,12 +36,20 @@ type fakeOpsSubs struct {
 	lastTraffic TrafficFilter
 	trafficUsed map[uuid.UUID]int64
 	holdings    map[uuid.UUID]PurgeHoldings
+	tokenOwners map[string]uuid.UUID
+	tokenCalls  []string
 }
 
 var _ OpsSubscriptions = (*fakeOpsSubs)(nil)
 
 func (f *fakeOpsSubs) PurgeHoldings(_ context.Context, id uuid.UUID) (PurgeHoldings, error) {
 	return f.holdings[id], nil
+}
+
+func (f *fakeOpsSubs) UserIDBySubToken(_ context.Context, q string) (uuid.UUID, bool, error) {
+	f.tokenCalls = append(f.tokenCalls, q)
+	id, ok := f.tokenOwners[q]
+	return id, ok, nil
 }
 
 func (f *fakeOpsSubs) UserIDsBySubFilter(_ context.Context, sf SubFilter) ([]uuid.UUID, bool, error) {

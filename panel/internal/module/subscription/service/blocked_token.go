@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/hex"
 	"time"
 
@@ -80,6 +82,28 @@ func (s *Service) TokenOwners(ctx context.Context, hexes []string) (map[string]u
 		out[hex.EncodeToString([]byte(k))] = id
 	}
 	return out, nil
+}
+
+// UserIDBySubToken 实现 identity 的 OpsSubscriptions：后台用户搜索里贴订阅令牌或整条链接时找订阅主人。
+// 令牌取法与分销中心搜索同口径（tokenFromLink：去域名、路径前缀、扩展名与查询串）；短于 minTokenLen 的不查库。
+// 只按 SHA-256 在 token_hash 唯一索引上等值查（与 TokenOwners 同一条 SQL，含已吊销的旧链接）：
+// 哈希不保留令牌的前缀关系，前缀与差一位的令牌查不到；耗时只看查没查到（存在与否本来就是要回的结果），与令牌前缀无关。
+func (s *Service) UserIDBySubToken(ctx context.Context, q string) (uuid.UUID, bool, error) {
+	token := tokenFromLink(q)
+	if len(token) < minTokenLen {
+		return uuid.Nil, false, nil
+	}
+	sum := sha256.Sum256([]byte(token))
+	rows, err := s.repo.TokenOwners(ctx, [][]byte{sum[:]})
+	if err != nil {
+		return uuid.Nil, false, subErr(err)
+	}
+	for h, id := range rows {
+		if hmac.Equal([]byte(h), sum[:]) {
+			return id, true, nil
+		}
+	}
+	return uuid.Nil, false, nil
 }
 
 // tokenHashesMax 是按用户取令牌哈希最多回几个（访问日志按账号筛被拦记录用；一个人通常只有几条凭据）。

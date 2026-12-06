@@ -231,3 +231,54 @@ func TestAdminRotateNotifierError(t *testing.T) {
 		t.Fatalf("通知失败应回滚: %v", err)
 	}
 }
+
+// TestUserIDBySubTokenPG：后台用户搜索按订阅令牌找主人，只认完整令牌（裸令牌、整条链接都行），
+// 前缀、只差一位都找不到；换掉的旧链接仍认得出是谁的。
+func TestUserIDBySubTokenPG(t *testing.T) {
+	de, ctx, user, sub := rotateSetup(t)
+	other := newUser(t, de.env, ctx)
+	planID, versionID := newPlan(t, de.env, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(10 * gib)})
+	otherSub := provision(t, de.env, ctx, other, planID, versionID, "")
+
+	token := de.tokenOf(t, ctx, sub.ID)
+	link := testBaseURL + "/" + testPrefix + "/" + token
+	last := "A"
+	if strings.HasSuffix(token, "A") {
+		last = "B"
+	}
+	for _, c := range []struct {
+		name, q string
+		want    uuid.UUID
+	}{
+		{"裸令牌", token, user},
+		{"整条链接", link, user},
+		{"链接带扩展名与查询串", link + ".yaml?flag=clash", user},
+		{"前后空白", "  " + link + "\n", user},
+		{"不带协议头、带查询串", "sub.example.test/" + testPrefix + "/" + token + ".yaml?flag=clash#x", user},
+		{"别人的令牌", de.tokenOf(t, ctx, otherSub.ID), other},
+		{"前 16 位", token[:16], uuid.Nil},
+		{"只差最后一位的前缀", token[:len(token)-1], uuid.Nil},
+		{"改了最后一位", token[:len(token)-1] + last, uuid.Nil},
+		{"多一位", token + "x", uuid.Nil},
+		{"太短", token[:15], uuid.Nil},
+	} {
+		got, ok, err := de.svc.UserIDBySubToken(ctx, c.q)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if ok != (c.want != uuid.Nil) || got != c.want {
+			t.Errorf("%s: 得到 %v %v，要 %v", c.name, got, ok, c.want)
+		}
+	}
+
+	// 换链接之后：旧令牌照样认得出主人（用户拿旧链接来问），新令牌也是
+	operator := newUser(t, de.env, ctx)
+	if _, err := de.svc.AdminRotate(adminCtx(ctx, operator), sub.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{token, de.tokenOf(t, ctx, sub.ID)} {
+		if got, ok, err := de.svc.UserIDBySubToken(ctx, q); err != nil || !ok || got != user {
+			t.Fatalf("换链接后: %v %v %v", got, ok, err)
+		}
+	}
+}

@@ -15,15 +15,17 @@ import (
 
 // UserListQuery 是后台用户列表的筛选；零值不筛。
 type UserListQuery struct {
-	Pattern    string      // 非空时：email::text ILIKE Pattern ESCAPE '\' OR coalesce(display_name,'') ILIKE Pattern ESCAPE '\'
-	ExactID    *uuid.UUID  // 非空时与 Pattern 的条件 OR 在一起：OR u.id = ExactID
-	Statuses   []string    // 非空时 u.status IN ?
-	GroupID    *uuid.UUID  // 非空时 u.user_group_id = ?
-	NoGroup    bool        // true 时 u.user_group_id IS NULL
-	SubFilter  bool        // true 时按订阅条件圈人（见 applySubIDs）
-	SubIDs     []uuid.UUID // subscription 按订阅条件给出的用户 id
-	SubExclude bool        // true 时排除 SubIDs，false 时只保留 SubIDs
-	Identity   IdentityCond
+	Pattern string     // 非空时：email::text ILIKE Pattern ESCAPE '\' OR coalesce(display_name,'') ILIKE Pattern ESCAPE '\'
+	ExactID *uuid.UUID // 非空时与 Pattern 的条件 OR 在一起：OR u.id = ExactID
+	// TokenOwnerID 是搜索词作为订阅令牌认出的主人，与 Pattern 的条件 OR 在一起
+	TokenOwnerID *uuid.UUID
+	Statuses     []string    // 非空时 u.status IN ?
+	GroupID      *uuid.UUID  // 非空时 u.user_group_id = ?
+	NoGroup      bool        // true 时 u.user_group_id IS NULL
+	SubFilter    bool        // true 时按订阅条件圈人（见 applySubIDs）
+	SubIDs       []uuid.UUID // subscription 按订阅条件给出的用户 id
+	SubExclude   bool        // true 时排除 SubIDs，false 时只保留 SubIDs
+	Identity     IdentityCond
 	// Sets 是别的模块按各自条件圈出的用户 id 集合（余额、领过试用…），每个都要满足
 	Sets []IDSet
 	// SortKey 是 ListUsers 的排序键（SortCreated 缺省、SortLastLogin）；别的键由 service 取到别模块的数据后自己排
@@ -299,9 +301,11 @@ func applyUserListWhere(tx *gorm.DB, q UserListQuery) *gorm.DB {
 		pat := q.Pattern
 		cond := "(u.email::text ILIKE ? ESCAPE '\\' OR coalesce(u.display_name, '') ILIKE ? ESCAPE '\\')"
 		args := []any{pat, pat}
-		if q.ExactID != nil {
-			cond = "(" + cond + " OR u.id = ?)"
-			args = append(args, *q.ExactID)
+		for _, id := range []*uuid.UUID{q.ExactID, q.TokenOwnerID} {
+			if id != nil {
+				cond = "(" + cond + " OR u.id = ?)"
+				args = append(args, *id)
+			}
 		}
 		tx = tx.Where(cond, args...)
 	} else if q.ExactID != nil {
