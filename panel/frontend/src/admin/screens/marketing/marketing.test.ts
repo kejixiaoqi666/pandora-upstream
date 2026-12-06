@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GB, basisPointsToPercent, buildCouponRequest, couponBatchLabel, couponPeriodLabel, couponState, discountLabel, emptyCouponForm, formatGB, minorToYuan, parseCount, percentToBasisPoints, planScopeLabel, usage, yuanToMinor, unshownCouponErrors } from './logic'
+import { GB, basisPointsToPercent, buildCouponRequest, couponBatchLabel, couponPeriodLabel, couponState, couponUnusable, discountLabel, emptyCouponForm, formatGB, minorToYuan, parseCount, percentToBasisPoints, planScopeLabel, usage, yuanToMinor, unshownCouponErrors } from './logic'
 import { couponSchema, type Plan } from './schemas'
 
 const PLANS: Plan[] = [
@@ -91,6 +91,19 @@ describe('coupons', () => {
     expect(couponState('exhausted').tag).toEqual({ label: '已用完', tone: 'neutral' })
     expect(couponBatchLabel({ code: 'KOLA7Q2', name: 'KOL 渠道' })).toBe('KOL 渠道')
     expect(couponBatchLabel({ code: 'AUTUMN26', name: 'AUTUMN26' })).toBe('')
+  })
+
+  // 真后端的 status 只有 active / paused：过期、用完要从日期和次数看出来，才会淡显（与后端列表沉底同一口径）
+  it('treats past-end and used-up coupons as unusable even while still active', () => {
+    const now = new Date('2026-12-04T06:00:00Z')
+    const base = { status: 'active', valid_until: null, max_redemptions: null, redeemed_count: 0 }
+    expect(couponUnusable(base, now)).toBe(false)
+    expect(couponUnusable({ ...base, valid_until: '2026-12-04T06:00:00Z' }, now)).toBe(true)
+    expect(couponUnusable({ ...base, valid_until: '2026-12-04T06:00:01Z' }, now)).toBe(false)
+    expect(couponUnusable({ ...base, max_redemptions: 100, redeemed_count: 100 }, now)).toBe(true)
+    expect(couponUnusable({ ...base, max_redemptions: 100, redeemed_count: 99 }, now)).toBe(false)
+    expect(couponUnusable({ ...base, status: 'paused' }, now)).toBe(false)
+    expect(couponUnusable({ ...base, status: 'exhausted' }, now)).toBe(true)
   })
 
   it('builds a single-coupon body with contract units and optional fields only when filled', () => {

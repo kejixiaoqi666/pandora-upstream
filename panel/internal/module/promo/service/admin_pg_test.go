@@ -488,3 +488,36 @@ func assertSQLFails(t *testing.T, e *env, ctx context.Context, sql string, args 
 	}
 	execSQL(t, e, ctx, "ROLLBACK TO SAVEPOINT sp")
 }
+
+// 列表把已过期、已用完的券排到最后（12-06 xiaobai：不可用的行在「全部」里沉底），各自按创建时间从新到旧
+func TestListPutsUnusableLast(t *testing.T) {
+	e := newEnv(t)
+	ctx := e.txCtx()
+	actx := adminCtx(ctx, newUser(t, e, ctx))
+
+	prefix := randCode("ORD")
+	ids := map[string]uuid.UUID{}
+	for _, name := range []string{"OK", "EXPIRED", "USEDUP"} {
+		id, _, err := e.svc.CreateCoupon(actx, prefix+name, fixedSpec("1.00"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = id
+	}
+	// 还能用的那张最旧：只按创建时间排它会在最后
+	execSQL(t, e, ctx, `UPDATE coupons SET created_at = now() - interval '3 day' WHERE id = ?`, ids["OK"])
+	execSQL(t, e, ctx, `UPDATE coupons SET created_at = now() - interval '1 day', valid_until = now() - interval '1 hour' WHERE id = ?`, ids["EXPIRED"])
+	execSQL(t, e, ctx, `UPDATE coupons SET created_at = now() - interval '2 day', max_redemptions = 1, redeemed_count = 1 WHERE id = ?`, ids["USEDUP"])
+
+	rows, _, err := e.svc.ListCoupons(ctx, ListFilter{Query: prefix}, 25, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(rows))
+	for i, r := range rows {
+		got[i] = strings.TrimPrefix(r.Code, prefix)
+	}
+	if want := []string{"OK", "EXPIRED", "USEDUP"}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("顺序 %v，期望 %v", got, want)
+	}
+}

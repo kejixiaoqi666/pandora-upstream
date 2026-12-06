@@ -17,6 +17,7 @@ import {
   couponBatchLabel,
   couponPeriodLabel,
   couponState,
+  couponUnusable,
   discountLabel,
   formatDateTime,
   planScopeLabel,
@@ -154,7 +155,7 @@ export function Coupons({ rest }: { rest: string[] }) {
               rowKey={(c) => c.id}
               onRowClick={(c) => openDetail(c.id)}
               selection={{ selected: picked, onChange: (next) => setPicked(next as Set<string>) }}
-              rowClassName={(c) => (couponState(c.status).switchable ? undefined : local.dimRow)}
+              rowClassName={(c) => (couponUnusable(c, new Date()) ? local.dimRow : undefined)}
               empty={
                 <div className={local.empty}>
                   {mode === 'all' ? '还没有优惠券' : mode === 'active' ? '没有启用中的优惠券' : '没有已停用的优惠券'}

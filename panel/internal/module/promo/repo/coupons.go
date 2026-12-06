@@ -263,7 +263,12 @@ func couponListWhere(q CouponListQuery) (clause string, args []any) {
 	return strings.Join(parts, " AND "), args
 }
 
-// ListCoupons 分页列出券及每券 discounted_total。
+// couponUnusable 是「这张券已经不能用了」：过了结束时间，或总次数用完。列表把它们排到最后（false 在前），
+// 跨页也成立；前端按同一口径淡显这些行（logic.ts 的 couponUnusable）。券表行数少，不为这个排序建索引
+const couponUnusable = `((c.valid_until IS NOT NULL AND c.valid_until <= now()) OR
+		(c.max_redemptions IS NOT NULL AND c.redeemed_count >= c.max_redemptions))`
+
+// ListCoupons 分页列出券及每券 discounted_total：还能用的在前，各自按创建时间从新到旧。
 func (r *Repo) ListCoupons(ctx context.Context, q CouponListQuery, limit, offset int) ([]CouponListRow, int64, error) {
 	where, args := couponListWhere(q)
 	conn := r.d.Conn(ctx)
@@ -278,7 +283,7 @@ func (r *Repo) ListCoupons(ctx context.Context, q CouponListQuery, limit, offset
 	listArgs = append(listArgs, limit, offset)
 	listSQL := `SELECT c.*, COALESCE((SELECT sum(rd.discount_amount) FROM coupon_redemptions rd
 		WHERE rd.coupon_id = c.id AND rd.status <> 'released'), 0) AS discounted_total
-		FROM coupons c WHERE ` + where + ` ORDER BY c.created_at DESC, c.code LIMIT ? OFFSET ?`
+		FROM coupons c WHERE ` + where + ` ORDER BY ` + couponUnusable + `, c.created_at DESC, c.code LIMIT ? OFFSET ?`
 
 	var rows []CouponListRow
 	if err := conn.Raw(listSQL, listArgs...).Scan(&rows).Error; err != nil {

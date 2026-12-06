@@ -110,6 +110,16 @@ export function planScopeLabel(ids: readonly string[], plans: readonly Plan[] | 
   return ids.map((id) => plans.find((p) => p.id === id)?.name ?? '已删除的套餐').join('、')
 }
 
+/**
+ * 已经不能用的券：过了结束时间，或总次数用完（与后端列表排序同一口径，repo/coupons.go 的 couponUnusable）。
+ * 真后端的 status 只有 active / paused，过期、用完要从日期和次数看；假后端另有 expired / exhausted 两个状态
+ */
+export function couponUnusable(c: Pick<Coupon, 'status' | 'valid_until' | 'max_redemptions' | 'redeemed_count'>, now: Date): boolean {
+  if (!couponState(c.status).switchable) return true
+  if (c.valid_until && new Date(c.valid_until).getTime() <= now.getTime()) return true
+  return c.max_redemptions != null && c.redeemed_count >= c.max_redemptions
+}
+
 /** 只有 active / paused 能切换；expired、exhausted 在「全部」里显示成标签（契约：设计缺，待补·前端） */
 export function couponState(status: string): { switchable: boolean; on: boolean; tag: { label: string; tone: Tone } | null } {
   if (status === 'active') return { switchable: true, on: true, tag: null }

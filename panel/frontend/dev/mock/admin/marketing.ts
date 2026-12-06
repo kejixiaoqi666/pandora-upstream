@@ -458,6 +458,13 @@ export function pendingWithdrawalSums(): { count: number; amount: number } {
 // ---------------------------------------------------------------------------
 // 路由
 // ---------------------------------------------------------------------------
+/** 已经不能用的券（照 Go repo/coupons.go 的 couponUnusable）：过了结束时间或总次数用完；种子另有 expired / exhausted 两个状态 */
+const couponUnusable = (c: Coupon) =>
+  c.status === 'expired' ||
+  c.status === 'exhausted' ||
+  (c.valid_until != null && new Date(c.valid_until).getTime() <= mockNow()) ||
+  (c.max_redemptions != null && c.redeemed_count >= c.max_redemptions)
+
 export const marketing: MockModule = {
   routes: {
     // --- 优惠券 -----------------------------------------------------------
@@ -467,7 +474,8 @@ export const marketing: MockModule = {
       const { limit, offset } = page(ctx.query, 25, 200)
       const hit = coupons
         .filter((c) => (!q || c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)) && (!status || c.status === status))
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        // 与真后端同序：还能用的在前（repo/coupons.go 的 couponUnusable），各自按创建时间从新到旧
+        .sort((a, b) => Number(couponUnusable(a)) - Number(couponUnusable(b)) || b.created_at.localeCompare(a.created_at))
       ctx.send(200, { coupons: hit.slice(offset, offset + limit).map((c) => ({ ...c, discounted_total: c.redeemed_count * 1200 })), total: hit.length })
     },
     'GET /v1/coupons/:id/redemptions': (ctx) => {
