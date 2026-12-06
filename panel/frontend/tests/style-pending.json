@@ -1,0 +1,319 @@
+{
+  "customer/AuthPage.module.css": {
+    "spacing": 49
+  },
+  "customer/Notices.module.css": {
+    "spacing": 16
+  },
+  "customer/Shell.module.css": {
+    "spacing": 31
+  },
+  "customer/SiteBrand.module.css": {
+    "spacing": 4
+  },
+  "customer/kit/Bits.module.css": {
+    "spacing": 2
+  },
+  "customer/kit/Btn.module.css": {
+    "spacing": 3
+  },
+  "customer/kit/Hero.module.css": {
+    "spacing": 15
+  },
+  "customer/kit/List.module.css": {
+    "spacing": 9
+  },
+  "customer/screens/account/Account.module.css": {
+    "spacing": 40
+  },
+  "customer/screens/account/Connections.module.css": {
+    "spacing": 32,
+    "underline": 1
+  },
+  "customer/screens/checkout/Checkout.module.css": {
+    "spacing": 59
+  },
+  "customer/screens/checkout/Pay.module.css": {
+    "spacing": 2
+  },
+  "customer/screens/common/Flow.module.css": {
+    "spacing": 21,
+    "underline": 2
+  },
+  "customer/screens/common/ImportSheet.module.css": {
+    "spacing": 8,
+    "underline": 1
+  },
+  "customer/screens/common/LinkBox.module.css": {
+    "spacing": 3
+  },
+  "customer/screens/common/PayFlow.module.css": {
+    "spacing": 20
+  },
+  "customer/screens/common/PlanCard.module.css": {
+    "spacing": 16
+  },
+  "customer/screens/common/Result.module.css": {
+    "spacing": 11
+  },
+  "customer/screens/common/common.module.css": {
+    "spacing": 10
+  },
+  "customer/screens/help/Help.module.css": {
+    "font-size": 2,
+    "spacing": 45,
+    "underline": 1
+  },
+  "customer/screens/me/Me.module.css": {
+    "spacing": 16
+  },
+  "customer/screens/messages/Messages.module.css": {
+    "spacing": 30
+  },
+  "customer/screens/orders/Orders.module.css": {
+    "spacing": 49
+  },
+  "customer/screens/plans/NodeList.module.css": {
+    "spacing": 1
+  },
+  "customer/screens/plans/Plans.module.css": {
+    "spacing": 22
+  },
+  "customer/screens/referral/InviteCodes.module.css": {
+    "spacing": 2
+  },
+  "customer/screens/referral/Referral.module.css": {
+    "spacing": 49,
+    "underline": 1
+  },
+  "customer/screens/reseller/Reseller.module.css": {
+    "spacing": 85,
+    "underline": 1
+  },
+  "customer/screens/subs/Copy.module.css": {
+    "spacing": 28,
+    "underline": 1
+  },
+  "customer/screens/subs/NodeGrants.module.css": {
+    "spacing": 14
+  },
+  "customer/screens/subs/Pages.module.css": {
+    "spacing": 18
+  },
+  "customer/screens/subs/Sheets.module.css": {
+    "spacing": 1
+  },
+  "customer/screens/subs/Subs.module.css": {
+    "spacing": 14
+  },
+  "customer/screens/subs/UsageWeek.module.css": {
+    "spacing": 12
+  },
+  "customer/screens/tickets/Tickets.module.css": {
+    "spacing": 55
+  },
+  "customer/screens/wallet/Redeem.module.css": {
+    "spacing": 11
+  },
+  "customer/screens/wallet/Wallet.module.css": {
+    "spacing": 15
+  },
+  "admin/ChangePasswordDialog.module.css": {
+    "color": 1
+  },
+  "admin/Sidebar.module.css": {
+    "color": 2
+  },
+  "admin/TwoFactorDialog.module.css": {
+    "color": 1
+  },
+  "admin/kit/Facts.module.css": {
+    "color": 1
+  },
+  "admin/kit/StatusBanner.module.css": {
+    "color": 5
+  },
+  "admin/screens/billing/Billing.module.css": {
+    "color": 3
+  },
+  "admin/screens/billing/Orders.module.css": {
+    "color": 2
+  },
+  "admin/screens/content/announce.module.css": {
+    "color": 4
+  },
+  "admin/screens/content/kb.module.css": {
+    "color": 3
+  },
+  "admin/screens/dash/Charts.module.css": {
+    "color": 5
+  },
+  "admin/screens/dash/Sales.module.css": {
+    "color": 1
+  },
+  "admin/screens/defense/defense.module.css": {
+    "color": 3
+  },
+  "admin/screens/guard/guard.module.css": {
+    "color": 1
+  },
+  "admin/screens/ipintel/ipintel.module.css": {
+    "color": 12
+  },
+  "admin/screens/marketing/CommissionSettings.module.css": {
+    "color": 1
+  },
+  "admin/screens/marketing/Gifts.module.css": {
+    "color": 1
+  },
+  "admin/screens/nodes/NodesTab.module.css": {
+    "color": 1
+  },
+  "admin/screens/nodes/detail.module.css": {
+    "color": 2
+  },
+  "admin/screens/nodes/infra.module.css": {
+    "color": 2
+  },
+  "admin/screens/nodes/nodes.module.css": {
+    "color": 1
+  },
+  "admin/screens/plans/PlanPreview.module.css": {
+    "color": 3
+  },
+  "admin/screens/plans/Plans.module.css": {
+    "color": 1
+  },
+  "admin/screens/security/risk.module.css": {
+    "color": 2
+  },
+  "admin/screens/security/security.module.css": {
+    "color": 2
+  },
+  "admin/screens/setup/setup.module.css": {
+    "color": 1
+  },
+  "admin/screens/system/hooks.module.css": {
+    "color": 1
+  },
+  "admin/screens/system/system.module.css": {
+    "color": 1
+  },
+  "admin/screens/tickets/Detail.module.css": {
+    "color": 2
+  },
+  "admin/screens/tickets/Props.module.css": {
+    "color": 2
+  },
+  "admin/screens/users/Adjust.module.css": {
+    "color": 2
+  },
+  "admin/screens/users/Detail.module.css": {
+    "color": 1
+  },
+  "admin/screens/users/Groups.module.css": {
+    "color": 2
+  },
+  "admin/screens/users/Ops.module.css": {
+    "color": 1
+  },
+  "admin/screens/users/Signup.module.css": {
+    "color": 1
+  },
+  "admin/screens/users/Subs.module.css": {
+    "color": 2
+  },
+  "ui/Button.module.css": {
+    "spacing": 2
+  },
+  "ui/Captcha.module.css": {
+    "font-size": 3
+  },
+  "ui/Card.module.css": {
+    "color": 2
+  },
+  "ui/DangerConfirm.module.css": {
+    "font-size": 4
+  },
+  "ui/DisplayRules.module.css": {
+    "color": 1,
+    "font-size": 4
+  },
+  "ui/Drawer.module.css": {
+    "font-size": 2,
+    "spacing": 2
+  },
+  "ui/Field.module.css": {
+    "font-size": 2
+  },
+  "ui/FilterTabs.module.css": {
+    "color": 2,
+    "font-weight": 1
+  },
+  "ui/Hint.module.css": {
+    "font-size": 1,
+    "spacing": 1
+  },
+  "ui/ImageDrafts.module.css": {
+    "font-size": 1
+  },
+  "ui/Menu.module.css": {
+    "color": 1,
+    "font-size": 1
+  },
+  "ui/Modal.module.css": {
+    "font-size": 2,
+    "spacing": 1
+  },
+  "ui/Pager.module.css": {
+    "font-size": 1
+  },
+  "ui/PasswordInput.module.css": {
+    "spacing": 1
+  },
+  "ui/RichText.module.css": {
+    "color": 1,
+    "font-size": 1,
+    "font-weight": 3,
+    "spacing": 2
+  },
+  "ui/StatStrip.module.css": {
+    "font-size": 2
+  },
+  "ui/Status.module.css": {
+    "color": 2
+  },
+  "ui/Switch.module.css": {
+    "color": 2
+  },
+  "ui/Table.module.css": {
+    "color": 1
+  },
+  "ui/Tabs.module.css": {
+    "font-size": 1
+  },
+  "ui/Tag.module.css": {
+    "color": 6,
+    "font-size": 1,
+    "spacing": 2
+  },
+  "ui/Toast.module.css": {
+    "spacing": 2
+  },
+  "ui/control.module.css": {
+    "spacing": 3
+  },
+  "shell/ChallengeDialog.module.css": {
+    "color": 1,
+    "font-size": 2,
+    "spacing": 2
+  },
+  "shell/InterceptedDialog.module.css": {
+    "color": 1,
+    "font-size": 1,
+    "spacing": 1
+  },
+  "shell/ShellLoader.module.css": {
+    "spacing": 1
+  }
+}

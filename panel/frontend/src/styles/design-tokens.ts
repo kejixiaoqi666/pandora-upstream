@@ -108,13 +108,13 @@ interface TypeToken {
 
 export const TYPE_SCALE: readonly TypeToken[] = [
   { name: 'display', comfortable: '36px', compact: '36px', weight: 600, tracking: '-0.025em', sample: '设计规范', use: '仅营销与空状态' },
-  { name: 'h1', comfortable: '24px', compact: '24px', weight: 600, tracking: '-0.015em', sample: '我的订阅', use: '用户端页面标题；后台待办大数字' },
-  { name: 'h2', comfortable: '20px', compact: '20px', weight: 600, tracking: '-0.01em', sample: '订阅地址', use: '区块标题；后台页标题' },
-  { name: 'h3', comfortable: '18px', compact: '16px', weight: 600, tracking: '0', sample: '标准版 · 月付', use: '卡片标题；用户端弹窗标题' },
-  { name: 'body', comfortable: '16px', compact: '14px', weight: 400, tracking: '0', sample: '在已登录的设备上打开快捷登录生成链接。', use: '正文：表格单元格、表单、按钮、侧栏导航' },
-  { name: 'body-sm', comfortable: '14px', compact: '13px', weight: 400, tracking: '0', sample: '用户端会立即隐藏这条公告。', use: '次要文字：说明、表头、时间、字段标签（后台）' },
-  { name: 'caption', comfortable: '13px', compact: '13px', weight: 400, tracking: '0', sample: '到期 2026-10-31 · 剩余 38 天', use: '中文最小字号：只给标签和角标' },
-  { name: 'micro', comfortable: '12px', compact: '13px', weight: 400, tracking: '0', sample: '3 · VLESS · ADMIN', use: '只有数字和英文时的最小字号：快捷键、请求号、协议名' },
+  { name: 'h1', comfortable: '24px', compact: '24px', weight: 600, tracking: '-0.015em', sample: '我的订阅', use: '页标题（两端）；用户端档位名与大数字的「¥」、单位；后台仪表盘大数字' },
+  { name: 'h2', comfortable: '20px', compact: '20px', weight: 600, tracking: '-0.01em', sample: '订阅地址', use: '后台区块标题（用户端不用）' },
+  { name: 'h3', comfortable: '18px', compact: '16px', weight: 600, tracking: '0', sample: '标准版 · 月付', use: '后台卡片与弹窗标题（用户端不用）' },
+  { name: 'body', comfortable: '16px', compact: '14px', weight: 400, tracking: '0', sample: '在已登录的设备上打开快捷登录生成链接。', use: '正文：列表行、表格、表单、按钮、导航；用户端的分区与卡片标题（加粗）' },
+  { name: 'body-sm', comfortable: '14px', compact: '13px', weight: 400, tracking: '0', sample: '用户端会立即隐藏这条公告。', use: '次要文字：说明、表头、时间、字段名、标签' },
+  { name: 'caption', comfortable: '13px', compact: '13px', weight: 400, tracking: '0', sample: '到期 2026-10-31 · 剩余 38 天', use: '页面不用（两端）：ui 组件里还没换成 --fs-body-sm 的遗留' },
+  { name: 'micro', comfortable: '12px', compact: '13px', weight: 400, tracking: '0', sample: '3 · VLESS · ADMIN', use: '页面不用（两端）：ui 组件里还没换成 --fs-body-sm 的遗留' },
 ]
 
 /** 正文行高（--lh-body）：舒适 1.6，紧凑 1.5 */
@@ -126,10 +126,54 @@ export const SPACE_SCALE: readonly ScaleToken[] = [
   s('--space-8', '8px', '按钮组、标签组'),
   s('--space-12', '12px', '表单字段之间'),
   s('--space-16', '16px', '卡片之间、列表行左右、紧凑密度的卡片内边距'),
-  s('--space-20', '20px', '标题与内容'),
+  s('--space-20', '20px', '不在刻度上：只剩 ui/Drawer 与 customer/kit/List 在用，换掉后删'),
   s('--space-24', '24px', '卡片内分组之间、舒适密度的卡片内边距'),
   s('--space-32', '32px', '页面顶部'),
-  s('--space-64', '64px', '页面底部'),
+  s('--space-64', '64px', '不在刻度上：没人用，待删'),
+]
+
+// ---------------------------------------------------------------------------
+// 两端共用的样式规则的清单（.agents/rules/design-spec.md）。守卫只从这里取：源码守卫 tests/tokens.test.ts、
+// 运行时守卫 tests/ui/（两端都跑）。改规则先改 design-spec.md，再改这里，最后改页面。
+// ---------------------------------------------------------------------------
+export type App = 'customer' | 'admin'
+export const APP_DENSITY: Readonly<Record<App, Density>> = { customer: 'comfortable', admin: 'compact' }
+
+/** 间距刻度（两端）：浏览器算出的 padding / margin / gap 只落在这些 px 上 */
+export const SPACE_LADDER: readonly number[] = [0, 2, 4, 8, 12, 16, 24, 32]
+
+/** 字重只有两种（两端）：--fw-regular、--fw-semibold */
+export const FONT_WEIGHTS: readonly number[] = [400, 600]
+
+/** 每端页面能用的字号令牌（TYPE_SCALE 的名字）。用户端另有一档展示数字 DISPLAY_NUMBER_PX */
+export const APP_FONT_SIZES: Readonly<Record<App, readonly string[]>> = {
+  customer: ['h1', 'body', 'body-sm'],
+  admin: ['h1', 'h2', 'h3', 'body', 'body-sm'],
+}
+/** 用户端大数字（余额、流量）唯一的展示尺寸，只经 customer/kit 的 BigNumber */
+export const DISPLAY_NUMBER_PX = 56
+
+/** 这一端浏览器里能出现的字号（px） */
+export function allowedFontPx(app: App): number[] {
+  const d = APP_DENSITY[app]
+  const px = APP_FONT_SIZES[app].map((n) => parseFloat(TYPE_SCALE.find((t) => t.name === n)![d]))
+  return [...new Set(app === 'customer' ? [...px, DISPLAY_NUMBER_PX] : px)].sort((a, b) => a - b)
+}
+
+/** 两端页面与共用组件都不用的颜色令牌：第三级灰、浅绿与深绿（绿只给能点的）、ok / info 两种状态色 */
+export const FORBIDDEN_COLORS: readonly string[] = [
+  '--text-3',
+  '--brand-ink',
+  '--brand-deep',
+  '--brand-soft',
+  '--brand-tint',
+  '--brand-line',
+  '--ok',
+  '--ok-soft',
+  '--ok-line',
+  '--info',
+  '--info-soft',
+  '--info-line',
 ]
 
 // 圆角：一条刻度，两端相同（D1 定）。组件只用角色令牌 --radius-control（md）、--radius-card（lg）、--dialog-radius（xl）

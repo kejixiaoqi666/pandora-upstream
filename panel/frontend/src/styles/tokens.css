@@ -136,14 +136,14 @@
 
   /* --- 字体：两端同一套，Geist 加系统中文字体（PingFang SC → 冬青黑 → Noto Sans SC → 微软雅黑） --- */
   --font-sans: 'Geist', 'Pandora Flags', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
-  /* Mono 只给要逐字核对的内容：订单号、邀请码、订阅地址、IP、节点名、命令行 */
+  /* Mono 只给机器标识（.agents/rules/design-spec.md 第 2 节） */
   --font-mono: 'Geist Mono', 'Pandora Flags', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
   /* --- 字号：一条刻度 11 12 13 14 15 16 18 20 24 36，两种密度各取其中几级（见下面的密度块）--- */
   --fs-display: 36px; /* 仅营销与空状态 */
-  --fs-h1: 24px; /* 用户端页面标题、后台待办大数字 */
-  --fs-h2: 20px; /* 用户端区块标题、后台页标题（12-06 起两种密度相同） */
-  --fs-caption: 13px; /* 中文最小字号：标签、角标（后台最小也是 13，页面用 --fs-body-sm） */
+  --fs-h1: 24px; /* 页标题（两端）；每端用哪几档见 .agents/rules/design-spec.md */
+  --fs-h2: 20px; /* 后台区块标题；用户端不用 */
+  --fs-caption: 13px; /* 页面不用（两端）：ui 组件里的遗留，换成 --fs-body-sm 后删 */
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
@@ -227,7 +227,7 @@
 }
 
 [data-density='compact'] {
-  /* 管理端规范（12-06）：四档 20 / 16 / 14 / 13，最小 13（xiaobai「字号太小」，改前 57% 的字小于 14） */
+  /* 后台最小 13（xiaobai 12-06「字号太小」）；用哪几档见 .agents/rules/design-spec.md */
   --fs-h3: 16px; /* 区块标题、卡片标题、弹窗标题 */
   --fs-body: 14px; /* 正文：表格单元格、表单、按钮、侧栏导航 */
   --fs-body-sm: 13px; /* 次要文字：说明、表头、时间、标签、角标 */

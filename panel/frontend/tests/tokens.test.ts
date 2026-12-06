@@ -1,10 +1,15 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   BODY_LEADING,
   COLOR_TOKENS,
   DENSITIES,
   DENSITY_ROLE_TOKENS,
+  DISPLAY_NUMBER_PX,
+  FONT_WEIGHTS,
+  FORBIDDEN_COLORS,
+  APP_FONT_SIZES,
+  SPACE_LADDER,
   HOLD_CONFIRM_MS,
   MOTION_EASE,
   MOTION_TOKENS,
@@ -186,131 +191,112 @@ describe('stylesheets stay self-contained', () => {
     }
   })
 
-  // 用户端规范 · 最少样式版（12-05，xiaobai 确认）。允许清单与 .agents/rules/customer-kit.md「用户端规范」
-  // 及规范文档的令牌表一一对应：改样式先改文档，再改这里和令牌，最后改页面。
-  // 已收拢的样式登记在 customerStyled，各页面收拢完再加进来；第三方品牌色在行尾注「固定色」才放行
-  const customerDir = new URL('../src/customer/', import.meta.url)
-  const customerStyled = [
-    'Shell.module.css',
-    'AuthPage.module.css',
-    'SiteBrand.module.css',
-    'Notices.module.css',
-    ...[
-      'kit',
-      'screens/common',
-      'screens/subs',
-      'screens/plans',
-      'screens/checkout',
-      'screens/orders',
-      'screens/wallet',
-      'screens/referral',
-      'screens/me',
-      'screens/messages',
-      'screens/account',
-      'screens/reseller',
-      'screens/tickets',
-      'screens/help',
-    ].flatMap((dir) =>
-      readdirSync(new URL(`${dir}/`, customerDir))
-        .filter((f) => f.endsWith('.css'))
-        .map((f) => `${dir}/${f}`),
-    ),
-  ]
-  const CUSTOMER_FONT_SIZES = new Set(['var(--fs-h1)', 'var(--fs-body)', 'var(--fs-body-sm)', 'var(--button-font-size)', 'var(--button-font-size-sm)', 'inherit'])
-  const CUSTOMER_FONT_WEIGHTS = new Set(['var(--fw-regular)', 'var(--fw-semibold)', 'var(--button-strong-weight)', 'inherit'])
-  const CUSTOMER_FORBIDDEN = /var\(--(text-3|brand-ink|brand-deep|brand-soft|brand-tint|brand-line|ok|ok-soft|ok-line|info|info-soft|info-line|fs-display|fs-h2|fs-h3|fs-caption|fs-micro|fw-medium)\)|gradient/
-  it.each(customerStyled)('customer/%s follows the minimal style spec', (file) => {
-    const source = readFileSync(new URL(file, customerDir), 'utf8')
-    const lines = source.split('\n')
-    // 去掉注释、保留换行，行号对得上；放行标记写在注释里，所以对原行查
-    const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).split('\n')
-    code.forEach((line, i) => {
-      const at = `customer/${file}:${i + 1}`
-      const size = /font-size:\s*([^;]+);/.exec(line)?.[1]?.trim()
-      // 大数字只有一档 56，行尾注「展示尺寸」
-      if (size !== undefined && !CUSTOMER_FONT_SIZES.has(size)) {
-        expect(size, at).toBe('56px')
-        expect(lines[i], at).toContain('展示尺寸')
-      }
-      const weight = /font-weight:\s*([^;]+);/.exec(line)?.[1]?.trim()
-      if (weight !== undefined) expect(CUSTOMER_FONT_WEIGHTS.has(weight), `${at} font-weight: ${weight}`).toBe(true)
-      expect(CUSTOMER_FORBIDDEN.exec(line)?.[0], at).toBeUndefined()
-      if (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(line)) expect(lines[i], at).toContain('固定色')
-      // --brand-mark 只给 Logo 圆点
-      if (line.includes('--brand-mark')) expect(file, at).toBe('SiteBrand.module.css')
-    })
-  })
-
-  // 管理端规范（12-06 定稿，.agents/rules/screens-admin.md「管理端规范」）：外框、kit、页面的 CSS
-  // 字号只用四档令牌、字重只用 400 / 600、灰只用两级、不画实线下划线，一处都不许违反。
-  // SVG 里 viewBox 坐标系的字号不是屏幕像素，行尾注「SVG 坐标」才放行。
-  const adminDir = new URL('../src/admin/', import.meta.url)
-  const adminCss = (dir: string): string[] =>
-    readdirSync(new URL(dir, adminDir), { withFileTypes: true }).flatMap((e) =>
-      e.isDirectory() ? adminCss(`${dir}${e.name}/`) : e.name.endsWith('.css') ? [`${dir}${e.name}`] : [],
+  // 设计规范（.agents/rules/design-spec.md，两端一份）在 CSS 上的守卫：用户端、后台、两端共用的 ui / shell 三块，
+  // 清单都从 design-tokens.ts 取（APP_FONT_SIZES、FONT_WEIGHTS、SPACE_LADDER、FORBIDDEN_COLORS），不在这里另写数值。
+  // 还没改好的地方按「文件 → 规则 → 处数」登记在 tests/style-pending.json：处数只许变少（多了是新违例，少了要把登记改小），
+  // STYLE_UPDATE_PENDING=1 按当前代码重写这份登记（只在改好了一批、要把数字改小时用，提交时看 diff 确认只减不增）。
+  const srcDir = new URL('../src/', import.meta.url)
+  const cssUnder = (dir: string): string[] =>
+    readdirSync(new URL(dir, srcDir), { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? cssUnder(`${dir}${e.name}/`) : e.name.endsWith('.css') ? [`${dir}${e.name}`] : [],
     )
-  const ADMIN_FONT_SIZES = new Set(['var(--fs-h1)', 'var(--fs-h2)', 'var(--fs-h3)', 'var(--fs-body)', 'var(--fs-body-sm)', 'inherit'])
-  const ADMIN_FONT_WEIGHTS = new Set(['var(--fw-regular)', 'var(--fw-semibold)', 'inherit'])
-  const ADMIN_FORBIDDEN = /var\(--(text-3|fw-medium|fs-caption|fs-micro)\)/
-  // 悬停只变色、不加下划线（12-06）：不写实线下划线；虚线下划线只给「悬停有说明」的提示
-  const SOLID_UNDERLINE = /text-decoration:\s*underline(?!\s+dotted)/
-  // 间距与行高（12-06）：padding / margin / gap 只用 --space-{2,4,8,12,16,24,32} 与角色令牌（--pad-*、--row-h* 等），
-  // 行高只用 1、--lh-body、--lh-heading；不是间距的几何值（图标让位、发丝线、视觉隐藏）行尾注「几何」才放行。
-  const ADMIN_SPACES = new Set(['0', 'auto', 'inherit', ...[2, 4, 8, 12, 16, 24, 32].map((n) => `var(--space-${n})`)])
-  const ADMIN_LINE_HEIGHTS = new Set(['1', 'normal', 'inherit', 'var(--lh-body)', 'var(--lh-heading)'])
+  const fsVar = (names: readonly string[]) => names.map((n) => `var(--fs-${n})`)
+  // 角色令牌里的字号、字重（按钮、分段、菜单、标签等），两种密度各自取值，组件只经它们改字号字重
+  const roleVars = (re: RegExp) => [...ROLE_TOKENS, ...DENSITY_ROLE_TOKENS].filter((t) => re.test(t.name)).map((t) => `var(${t.name})`)
+  const ROLE_SIZES = roleVars(/-size(-sm)?$/)
+  const ROLE_WEIGHTS = roleVars(/-weight$/)
+  const WEIGHTS = ['var(--fw-regular)', 'var(--fw-semibold)', 'inherit']
+  expect(FONT_WEIGHTS).toEqual([400, 600])
+  const SPACES = new Set(['0', 'auto', 'inherit', ...SPACE_LADDER.filter((n) => n > 0).map((n) => `var(--space-${n})`)])
+  const LINE_HEIGHTS = new Set(['1', 'normal', 'inherit', 'var(--lh-body)', 'var(--lh-heading)'])
   const SPACING_PROP = /(?<![-\w])(padding(?:-[a-z-]+)?|margin(?:-[a-z-]+)?|gap|row-gap|column-gap|line-height)\s*:\s*([^;]+);/g
   const ROLE_SPACE = /var\(--(pad-[\w-]+|row-h[\w-]*|row-pad-[\w-]+|card-[\w-]+|table-[\w-]+|tab-[\w-]+|gutter|segment-[\w-]+|tag-[\w-]+|page-[\w-]+|panel-[\w-]+)\)/g
   const offScale = (prop: string, value: string): boolean => {
     const v = value.replace(/\s*!important$/, '').trim()
-    if (prop === 'line-height') return !ADMIN_LINE_HEIGHTS.has(v)
+    if (prop === 'line-height') return !LINE_HEIGHTS.has(v)
     const parts = v
       .replace(ROLE_SPACE, '0')
       .replace(/calc\(var\(--space-\d+\) \* -1\)/g, (c) => c.slice(5, c.indexOf(')') + 1))
       .split(/\s+/)
-    return parts.some((p) => !ADMIN_SPACES.has(p) && !p.endsWith('%'))
+    return parts.some((x) => !SPACES.has(x) && !x.endsWith('%'))
   }
-  /** 一份 CSS 里违反管理端规范的地方（行号 + 原因） */
-  const adminViolations = (file: string): string[] => {
-    const source = readFileSync(new URL(file, adminDir), 'utf8')
+  // 悬停只变色、不加下划线：不写实线下划线；虚线下划线只给「悬停有说明」的提示
+  const SOLID_UNDERLINE = /text-decoration:\s*underline(?!\s+dotted)/
+  // 颜色：两端都不用的令牌与渐变（mask-image 的渐变是遮罩，不是颜色，放行）；字号、字重由允许清单管
+  const FORBIDDEN = new RegExp(`var\\((${FORBIDDEN_COLORS.join('|')})\\)|(?<!mask-image:.*)gradient`)
+
+  interface Area {
+    sizes: Set<string>
+    weights: Set<string>
+  }
+  const AREAS: Record<'customer' | 'admin' | 'shared', Area> = {
+    // 用户端：三档字号 + 展示数字（行尾注「展示尺寸」）
+    customer: { sizes: new Set([...fsVar(APP_FONT_SIZES.customer), ...ROLE_SIZES, 'inherit']), weights: new Set([...WEIGHTS, ...ROLE_WEIGHTS]) },
+    admin: { sizes: new Set([...fsVar(APP_FONT_SIZES.admin), ...ROLE_SIZES, 'inherit']), weights: new Set([...WEIGHTS, ...ROLE_WEIGHTS]) },
+    // 两端共用的组件：只用两端都有的字号档（交集），两端不同的经密度角色令牌
+    shared: {
+      sizes: new Set([...fsVar(APP_FONT_SIZES.customer.filter((n) => APP_FONT_SIZES.admin.includes(n))), ...ROLE_SIZES, 'inherit']),
+      weights: new Set([...WEIGHTS, ...ROLE_WEIGHTS]),
+    },
+  }
+  /** 一份 CSS 按规则分类的违例（行号 + 原因） */
+  const violations = (file: string, area: Area): Record<string, string[]> => {
+    const source = readFileSync(new URL(file, srcDir), 'utf8')
     const lines = source.split('\n')
+    // 去掉注释、保留换行，行号对得上；放行标记写在注释里，所以对原行查
     const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).split('\n')
-    const out: string[] = []
+    const out: Record<string, string[]> = {}
+    const add = (rule: string, msg: string) => (out[rule] ??= []).push(msg)
     code.forEach((line, i) => {
-      const at = `admin/${file}:${i + 1}`
+      const at = `${file}:${i + 1}`
+      const raw = lines[i]!
       const size = /font-size:\s*([^;]+);/.exec(line)?.[1]?.trim()
-      if (size !== undefined && !ADMIN_FONT_SIZES.has(size) && !lines[i]!.includes('SVG 坐标')) out.push(`${at} font-size: ${size}`)
-      const weight = /font-weight:\s*([^;]+);/.exec(line)?.[1]?.trim()
-      if (weight !== undefined && !ADMIN_FONT_WEIGHTS.has(weight)) out.push(`${at} font-weight: ${weight}`)
-      const bad = ADMIN_FORBIDDEN.exec(line)?.[0]
-      if (bad) out.push(`${at} ${bad}`)
-      if (SOLID_UNDERLINE.test(line)) out.push(`${at} underline`)
-      // font 简写里的字号同样算（如 font: 11px var(--font-mono)），只许 inherit 这类不带长度的写法
+      if (size !== undefined && !area.sizes.has(size) && !(size === `${DISPLAY_NUMBER_PX}px` && raw.includes('展示尺寸')) && !raw.includes('SVG 坐标')) add('font-size', `${at} ${size}`)
       const short = /\bfont:\s*([^;]+);/.exec(line)?.[1]?.trim()
-      if (short !== undefined && /\d(px|rem|em)\b/.test(short)) out.push(`${at} font: ${short}`)
-      if (!lines[i]!.includes('几何')) {
-        for (const m of line.matchAll(SPACING_PROP)) if (offScale(m[1]!, m[2]!)) out.push(`${at} ${m[1]}: ${m[2]!.trim()}`)
-      }
+      if (short !== undefined && /\d(px|rem|em)\b/.test(short)) add('font-size', `${at} font: ${short}`)
+      const weight = /font-weight:\s*([^;]+);/.exec(line)?.[1]?.trim()
+      if (weight !== undefined && !area.weights.has(weight)) add('font-weight', `${at} ${weight}`)
+      const bad = FORBIDDEN.exec(line)?.[0]
+      if (bad) add('color', `${at} ${bad}`)
+      if (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(line) && !/mask-image/.test(line) && !raw.includes('固定色')) add('color', `${at} 色值`)
+      if (line.includes('--brand-mark') && !file.endsWith('SiteBrand.module.css') && !file.startsWith('shell/')) add('color', `${at} --brand-mark 只给 Logo`)
+      if (SOLID_UNDERLINE.test(line)) add('underline', at)
+      if (!raw.includes('几何')) for (const m of line.matchAll(SPACING_PROP)) if (offScale(m[1]!, m[2]!)) add('spacing', `${at} ${m[1]}: ${m[2]!.trim()}`)
     })
     return out
   }
-  const adminFiles = adminCss('')
-  it.each(adminFiles)('admin/%s follows the admin style spec', (file) => {
-    expect(adminViolations(file)).toEqual([])
+  // 用户端首页片段（home.css）是服务端输出的营销页，不在用户端页面的规则里
+  const specFiles: [string, Area][] = [
+    ...cssUnder('customer/').filter((f) => !f.endsWith('/home.css')).map((f): [string, Area] => [f, AREAS.customer]),
+    ...cssUnder('admin/').map((f): [string, Area] => [f, AREAS.admin]),
+    ...[...cssUnder('ui/'), ...cssUnder('shell/')].map((f): [string, Area] => [f, AREAS.shared]),
+  ]
+  const pendingUrl = new URL('style-pending.json', import.meta.url)
+  const pending: Record<string, Record<string, number>> = JSON.parse(readFileSync(pendingUrl, 'utf8'))
+  if (process.env.STYLE_UPDATE_PENDING === '1') {
+    const now: Record<string, Record<string, number>> = {}
+    for (const [f, area] of specFiles) {
+      const v = violations(f, area)
+      if (Object.keys(v).length) now[f] = Object.fromEntries(Object.entries(v).sort().map(([k, list]) => [k, list.length]))
+    }
+    writeFileSync(pendingUrl, `${JSON.stringify(now, null, 2)}\n`)
+  }
+  it.each(specFiles.map(([f]) => f))('%s follows the design spec', (file) => {
+    const v = violations(file, specFiles.find(([f]) => f === file)![1])
+    const known = pending[file] ?? {}
+    for (const rule of new Set([...Object.keys(v), ...Object.keys(known)])) {
+      const n = v[rule]?.length ?? 0
+      const k = known[rule] ?? 0
+      // 多了：新违例，按 design-spec.md 改掉；少了：改好了，把 tests/style-pending.json 里这一项改小或删掉
+      expect(n, `${file} ${rule}（style-pending.json 登记 ${k} 处）\n${(v[rule] ?? []).join('\n')}`).toBe(k)
+    }
+  })
+  it('style-pending.json only names specFiles that exist', () => {
+    const names = new Set(specFiles.map(([f]) => f))
+    expect(Object.keys(pending).filter((f) => !names.has(f))).toEqual([])
   })
 
-  // 两端共用的组件与样式（ui、shell、styles）同样不画实线下划线；用户端页面按 customer-kit.md 另管
-  const commonCss = ['ui/', 'shell/', 'styles/'].flatMap((dir) =>
-    readdirSync(new URL(`../src/${dir}`, import.meta.url))
-      .filter((f) => f.endsWith('.css'))
-      .map((f) => `../src/${dir}${f}`),
-  )
-  it('shared stylesheets draw no solid underline and links do not underline on hover', () => {
-    const hits = commonCss.filter((f) =>
-      readFileSync(new URL(f, import.meta.url), 'utf8')
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .match(SOLID_UNDERLINE),
-    )
-    expect(hits).toEqual([])
+  it('links do not underline on hover', () => {
     expect(read('roles.css')).toMatch(/--link-hover-decoration: none;/)
   })
 
