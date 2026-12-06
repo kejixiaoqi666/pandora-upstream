@@ -1,11 +1,11 @@
 import { ArrowLeft01Icon, ArrowUp01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { errorRef } from '../../../core/error-ref'
 import { Button, Empty, Skeleton, Tag } from '../../../ui'
 import { Avatar } from '../../kit'
-import { useInvalidateTickets, useTicketDetail, type TicketDetail } from './api'
+import { useInvalidateTickets, useTicketDetail, type Message, type TicketDetail } from './api'
 import { AttachmentView } from './AttachmentView'
 import { MessageActions } from './MessageActions'
 import { Composer } from './Composer'
@@ -172,42 +172,71 @@ function Messages({ t, now }: { t: TicketDetail; now: Date }) {
       {t.messages.map((m, idx) => {
         const prev = t.messages[idx - 1]
         const showDay = !prev || dayLabel(prev.created_at, now) !== dayLabel(m.created_at, now)
-        const v = messageView(m, t.user_email, now)
-
-        if (v.kind === 'system') {
-          return (
-            <Fragment key={m.id}>
-              {showDay && <span className={css.day}>{dayLabel(m.created_at, now)}</span>}
-              <div className={css.sys}>
-                {systemText(m.body)} · {v.at}
-              </div>
-            </Fragment>
-          )
-        }
-
-        const msgKindClass = v.kind === 'user' ? css.msgUser : css.msgAgent
-
-        return (
-          <Fragment key={m.id}>
-            {showDay && <span className={css.day}>{dayLabel(m.created_at, now)}</span>}
-            <div className={`${css.msg} ${msgKindClass}`}>
-              <Avatar text={v.who.toUpperCase()} size="sm" />
-              <div className={css.msgBody}>
-                <div className={css.msgWho}>
-                  <span className={css.msgIdentity}><b>{v.who}</b> · {v.at}</span>
-                  {m.edited && !m.withdrawn && <span>已编辑</span>}
-                  <MessageActions ticketId={t.id} message={m} />
-                </div>
-                {m.withdrawn ? <div className={css.bb}>客服已撤回这条消息</div> : <>
-                  {m.body && <div className={css.bb}>{m.body}</div>}
-                  <AttachmentView ticketId={t.id} attachments={m.attachments} />
-                </>}
-              </div>
-            </div>
-          </Fragment>
-        )
+        return <MessageBubble key={m.id} m={m} userEmail={t.user_email} ticketId={t.id} now={now} showDay={showDay} />
       })}
       <div ref={end} />
     </div>
   )
 }
+
+/**
+ * 单条消息气泡。用 memo 按内容（id + version + 撤回 / 编辑 + 是否显示日期 + now）比对：
+ * 回复后详情重拉回来，react-query 会给每条消息换一个新对象，内容没变的消息不必重渲染。
+ * 不 memo 时整段对话每次重拉都重建所有气泡（头像、操作菜单、附件），对话越长越慢
+ * （av4 改版后单条更重，长对话上尤为明显，是「回复变慢」的来源）；memo 后只有新消息重渲染，和对话长度无关。
+ */
+const MessageBubble = memo(
+  function MessageBubble({ m, userEmail, ticketId, now, showDay }: { m: Message; userEmail: string; ticketId: string; now: Date; showDay: boolean }) {
+    const v = messageView(m, userEmail, now)
+    const day = showDay ? <span className={css.day}>{dayLabel(m.created_at, now)}</span> : null
+
+    if (v.kind === 'system') {
+      return (
+        <>
+          {day}
+          <div className={css.sys}>
+            {systemText(m.body)} · {v.at}
+          </div>
+        </>
+      )
+    }
+
+    const msgKindClass = v.kind === 'user' ? css.msgUser : css.msgAgent
+    return (
+      <>
+        {day}
+        <div className={`${css.msg} ${msgKindClass}`}>
+          <Avatar text={v.who.toUpperCase()} size="sm" />
+          <div className={css.msgBody}>
+            <div className={css.msgWho}>
+              <span className={css.msgIdentity}>
+                <b>{v.who}</b> · {v.at}
+              </span>
+              {m.edited && !m.withdrawn && <span>已编辑</span>}
+              <MessageActions ticketId={ticketId} message={m} />
+            </div>
+            {m.withdrawn ? (
+              <div className={css.bb}>客服已撤回这条消息</div>
+            ) : (
+              <>
+                {m.body && <div className={css.bb}>{m.body}</div>}
+                <AttachmentView ticketId={ticketId} attachments={m.attachments} />
+              </>
+            )}
+          </div>
+        </div>
+      </>
+    )
+  },
+  // react-query 每次重拉换新对象，所以按内容比对而不是对象引用：同一条消息（id、版本、撤回 / 编辑都没变）
+  // 且 now、是否显示日期、用户邮箱、工单未变时跳过重渲染。now 每分钟才变一次，变时所有气泡一起刷新相对时间。
+  (a, b) =>
+    a.m.id === b.m.id &&
+    a.m.version === b.m.version &&
+    a.m.withdrawn === b.m.withdrawn &&
+    a.m.edited === b.m.edited &&
+    a.showDay === b.showDay &&
+    a.now === b.now &&
+    a.userEmail === b.userEmail &&
+    a.ticketId === b.ticketId,
+)
