@@ -137,6 +137,8 @@ const CUSTOMER_STATES: OpenState[] = [
   },
   { name: 'tickets-order-select', path: '/tickets', widths: BOTH, steps: [press('link', /提交新工单/), press('combobox', '关联订单（可选）')], shows: listbox },
   // 行尾「⋯」：卡片视图（宽屏缺省）叫「的更多操作」，紧凑视图（手机缺省）叫「的操作」
+  // 设置页签是一组图标 + 标题 + 说明 + 右侧值的列表行（kit 的 Row），说明会折行
+  { name: 'reseller-settings', path: '/reseller', widths: BOTH, steps: [press('tab', '设置')], shows: (p) => p.getByRole('tabpanel'), inline: true },
   { name: 'reseller-menu', path: '/reseller', widths: BOTH, steps: [toTop('button', RESELLER_ROW), enter('button', RESELLER_ROW)], shows: menu(RESELLER_ROW) },
   {
     name: 'reseller-destroy',
