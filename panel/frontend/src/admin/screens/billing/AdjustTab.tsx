@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Empty, Input, Modal, QueryView, Table, TextArea, useToast, type TableColumn } from '../../../ui'
+import { Button, Card, ConfirmModal, Empty, HoldButton, Input, Modal, QueryView, Table, TextArea, useToast, type TableColumn } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { parseYuan } from '../users/model'
 import { adjustmentSchema, useAdjustments, useInvalidateBilling, type Adjustment } from './api'
@@ -159,6 +159,7 @@ function AdjustFormRow({ onClose }: { onClose: () => void }) {
         title="登记收入调整"
         body={`${cents > 0 ? '+' : '−'}${formatMoney(Math.abs(cents))} · ${form.reason.trim()}，生效日 ${form.effectiveOn || '今天'}。登记后不能修改，只能冲销。`}
         confirmLabel="登记"
+        tone="danger"
         onCancel={() => setConfirming(false)}
         onConfirm={submit}
       />
@@ -207,9 +208,10 @@ function ReverseDialog({ a, onClose }: { a: Adjustment; onClose: () => void }) {
           <Button size="dialog" onClick={onClose} disabled={busy}>
             取消
           </Button>
-          <Button size="dialog" variant="danger" busy={busy} onClick={() => void submit()}>
-            冲销
-          </Button>
+          {/* 撤不回：长按确认（xiaobai 12-06 定） */}
+          <HoldButton size="dialog" variant="danger" busy={busy} onConfirm={() => submit()}>
+            按住冲销
+          </HoldButton>
         </>
       }
     >

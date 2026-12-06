@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { siteBody, type SiteForm } from './siteForm'
+import { seoConfigured, siteBody, type SiteForm } from './siteForm'
 
 const saved: SiteForm = { name: '示例站', timezone: 'Asia/Shanghai', seo_keywords: '', seo_description: '', allow_indexing: false, url: '' }
 
@@ -20,5 +20,14 @@ describe('siteBody', () => {
     expect(siteBody({ ...saved, name: 'a'.repeat(41) }, saved)).toEqual({ errors: { name: '站点名最多 40 个字' } })
     expect(siteBody({ ...saved, seo_description: 'a\nb' }, saved)).toEqual({ errors: { seo_description: '站点描述不能包含换行或控制字符' } })
     expect(siteBody({ ...saved, seo_keywords: 'a'.repeat(201) }, saved)).toEqual({ errors: { seo_keywords: '关键词最多 200 个字' } })
+  })
+})
+
+describe('seoConfigured', () => {
+  it('关键词、描述任一非空或收录开着就算配过', () => {
+    expect(seoConfigured(saved)).toBe(false)
+    expect(seoConfigured({ ...saved, seo_keywords: 'vpn' })).toBe(true)
+    expect(seoConfigured({ ...saved, seo_description: '简介' })).toBe(true)
+    expect(seoConfigured({ ...saved, allow_indexing: true })).toBe(true)
   })
 })

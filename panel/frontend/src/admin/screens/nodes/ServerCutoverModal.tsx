@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, Checkbox, Input, Modal, QueryView, Select, TextArea } from '../../../ui'
+import { Button, Checkbox, HoldButton, Input, Modal, QueryView, Select, TextArea } from '../../../ui'
 import { missingCapabilities } from './infra'
 import css from './nodes.module.css'
 import { useServerInstances } from './queries'
@@ -132,7 +132,7 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
         </div>
         <div className={css.formActions}>
           <Button size="dialog" variant="text" disabled={cutover.isPending} onClick={onClose}>取消</Button>
-          <Button size="dialog" variant="primary" busy={cutover.isPending} onClick={submit}>切换地址</Button>
+          <HoldButton size="dialog" variant="primary" busy={cutover.isPending} onConfirm={submit}>按住切换地址</HoldButton>
         </div>
       </div>
     </Modal>

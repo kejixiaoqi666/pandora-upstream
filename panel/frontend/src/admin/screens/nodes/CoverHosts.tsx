@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Input, QueryView, Table, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, Input, QueryView, Table, useToast } from '../../../ui'
 import { checkCoverForm, coverHostDeletedSchema, coverHostListSchema, coverHostSchema, existingCover, type CoverHost } from './coverForm'
 import { SUB_KEY, useFailure, useInvalidateSubscription } from './subscriptionQueries'
 import css from './CoverHosts.module.css'
@@ -28,6 +28,7 @@ function CoverHostsView({ list }: { list: CoverHost[] }) {
   const [address, setAddress] = useState('')
   const [cover, setCover] = useState('')
   const [errors, setErrors] = useState<{ address?: string; cover_host?: string }>({})
+  const [removing, setRemoving] = useState<CoverHost | null>(null)
 
   const save = useMutation({
     mutationFn: (v: { address: string; coverHost: string }) =>
@@ -64,7 +65,7 @@ function CoverHostsView({ list }: { list: CoverHost[] }) {
     )
   }
 
-  // 移除不再确认（第 3 批轻量化）：直接生效，toast 带「撤销」= 用原值再保存一次；改写或移除都要客户端更新订阅才跟上
+  // 移除会让订阅里这个地址改回写真实 IP，影响所有用户，先长按确认（12-06 定）；toast 仍带「撤销」= 用原值再保存一次
   const removeNow = async (target: CoverHost) => {
     try {
       await remove.mutateAsync(target)
@@ -155,12 +156,24 @@ function CoverHostsView({ list }: { list: CoverHost[] }) {
             header: '',
             align: 'right',
             render: (r) => (
-              <Button size="sm" variant="text" disabled={busy} onClick={() => void removeNow(r)}>
+              <Button size="sm" variant="text" disabled={busy} onClick={() => setRemoving(r)}>
                 移除
               </Button>
             ),
           },
         ]}
+      />
+      <ConfirmModal
+        open={removing !== null}
+        tone="danger"
+        title={`移除 ${removing?.address ?? ''} 的伪装域名？`}
+        body="订阅里这个地址改回写真实地址，用户更新订阅后就能看到入口 IP。"
+        confirmLabel="移除"
+        onConfirm={async () => {
+          if (removing) await removeNow(removing)
+          setRemoving(null)
+        }}
+        onCancel={() => setRemoving(null)}
       />
     </Card>
   )

@@ -21,6 +21,8 @@
 
 .nameRow {
   display: flex;
+  flex-wrap: wrap; /* 名字不被标签挤成省略号：放不下时标签换到下一行（12-06） */
+  row-gap: var(--space-4);
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
@@ -311,4 +313,25 @@
 .menuTrigger:hover {
   background: var(--surface-3);
   color: var(--text);
+}
+
+/* 切类型页签时只换下面这块（12-06）：筛选条不动，表体用一档 fast 淡入，不位移；
+ * 「减少动态效果」时令牌层把时长降下来，这里不另判 */
+.swap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: plans-swap var(--motion-dur-fast) var(--motion-ease-out);
+}
+
+@keyframes plans-swap {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 套餐详情「独立节点商品」页签：只剩一个靠右的「上架节点商品」（标题与页签同名、长说明进「?」帮助，12-06 删） */
+.createRow {
+  display: flex;
+  justify-content: flex-end;
 }

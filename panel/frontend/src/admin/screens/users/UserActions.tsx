@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { failureText } from '../../../core/error-ref'
 import { useApi } from '../../../shell/runtime'
-import { Segmented, Select, useToast } from '../../../ui'
+import { HoldButton, Segmented, Select, useToast } from '../../../ui'
 import { useFailure } from '../../actions'
 import { okSchema, statusSetSchema, userDeletedSchema, useUser, useUserGroups, type UserRow } from './api'
 import { ActionModal } from './dialogs'
@@ -29,7 +29,7 @@ export function RowActionHost({ target, onClose }: { target: RowTarget | null; o
 // ---------------------------------------------------------------------------
 // 批量：对列表里勾选的人逐个调现有的单用户接口（并发 3），做完汇总成功、跳过、失败。
 // 不另开后端批量接口：每一次仍走原来的审计与校验；后端拒绝的（自己、最后一个管理员、有未打款提现）计入失败并写原因。
-// 11-10 起不填原因、不输确认词：一个确认框就做（停用可选停用 / 封禁，调组选组）。
+// 11-10 起不填原因、不输确认词：一个确认框就做（停用可选停用 / 封禁，调组选组）；停用与注销按住确认（12-06）。
 // ---------------------------------------------------------------------------
 export function BulkDialog({
   kind,
@@ -105,6 +105,13 @@ export function BulkDialog({
       busy={busy}
       confirm={kind === 'disable' ? (target === 'banned' ? '封禁' : '停用') : BULK_LABEL[kind]}
       tone={kind === 'enable' || kind === 'group' ? 'primary' : 'danger'}
+      holdButton={
+        kind === 'disable' || kind === 'delete' ? (
+          <HoldButton busy={busy} disabled={n === 0} onConfirm={() => void submit()}>
+            {`按住${kind === 'disable' ? (target === 'banned' ? '封禁' : '停用') : '注销'}`}
+          </HoldButton>
+        ) : undefined
+      }
       disabled={n === 0 || (kind === 'group' && groups.isPending)}
       onCancel={close}
       onConfirm={() => void submit()}

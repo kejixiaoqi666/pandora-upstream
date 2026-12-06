@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanDetail, PlanRow, PriceRow } from './api'
-import { canMove, copyForm, flippedSalesBody, lineLabel, movedOrder, pendingNote, priceSummary, rowMenu, switchView } from './listActions'
+import { canMove, copyForm, flippedSalesBody, movedOrder, priceSummary, rowFlags, rowMenu, switchView } from './listActions'
 
 const GiB = 1024 ** 3
 
@@ -53,7 +53,7 @@ const detail = (over: Partial<PlanDetail> = {}): PlanDetail => ({
 })
 
 describe('priceSummary', () => {
-  it('订阅套餐：主价取最短周期，后面「共 N 档」，重置包另起一行，悬停是全部价格', () => {
+  it('订阅套餐：主价取最短周期，后面「共 N 档」，重置包只在悬停里', () => {
     const r = row({
       prices: [
         price({ id: 'y', billing_interval: 'year', interval_count: 1, unit_amount: 25000 }),
@@ -62,43 +62,38 @@ describe('priceSummary', () => {
         price({ id: 'old', interval_count: 6, status: 'archived' }),
       ],
     })
-    expect(priceSummary(r)).toEqual({ main: '月付 ¥25.00', more: '共 3 档', reset: '重置包 ¥10.00', all: '月付 ¥25.00　季付 ¥70.00　年付 ¥250.00　重置包 ¥10.00' })
+    expect(priceSummary(r)).toEqual({ main: '月付 ¥25.00', more: '共 3 档', all: '月付 ¥25.00　季付 ¥70.00　年付 ¥250.00　重置包 ¥10.00' })
   })
 
   it('一次性套餐写「一次性」；没定价写「未定价」且不带重置包', () => {
-    expect(priceSummary(row({ kind: 'one_time', prices: [price({ billing_interval: 'one_time', unit_amount: 19900, validity_days: 365 })], reset: null }))).toEqual({ main: '一次性 ¥199.00', more: null, reset: null, all: '一次性 ¥199.00' })
-    expect(priceSummary(row({ prices: [] }))).toEqual({ main: '未定价', more: null, reset: null, all: '未定价' })
+    expect(priceSummary(row({ kind: 'one_time', prices: [price({ billing_interval: 'one_time', unit_amount: 19900, validity_days: 365 })], reset: null }))).toEqual({ main: '一次性 ¥199.00', more: null, all: '一次性 ¥199.00' })
+    expect(priceSummary(row({ prices: [] }))).toEqual({ main: '未定价', more: null, all: '未定价' })
   })
 })
 
-describe('lineLabel', () => {
-  const names = new Map([
-    ['a', '香港优化'],
-    ['b', '日本直连'],
-  ])
-  it('池名写成「低级 + 企业」时按成员去重列出，超过 4 个写「等 N 项」；其余写池名', () => {
-    expect(lineLabel(row({ pool_ids: ['a'] }), names).text).toBe('香港优化')
-    expect(lineLabel(row({ pool_ids: ['a', 'b'] }), names).text).toBe('全部权限组')
-    expect(lineLabel(row({ pool_ids: ['a'] }), new Map([...names, ['b', '日本直连']])).text).toBe('香港优化')
-
-    expect(lineLabel(row({ pool_ids: ['a', 'b', 'c'] }), names).text).toBe('香港优化、日本直连')
+describe('rowFlags', () => {
+  const labels = (over: Partial<PlanRow>) => rowFlags(row(over)).map((f) => f.label)
+  it('正常在售、绑了有节点的权限组：一个标签都不写', () => {
+    expect(labels({})).toEqual([])
   })
-  it('权限组名超过四个时只列前四个并写总数', () => {
-    const many = new Map([
-      ['p1', '低级'],
-      ['p2', '企业'],
-      ['p3', '高级'],
-      ['p4', '软路由'],
-      ['p5', '救济'],
-      ['p6', '试用'],
+  it('草稿与「有改动待发布」只写一个；没绑权限组或组里没节点写「没有节点」', () => {
+    expect(labels({ status: 'draft', draft_version: 1 })).toEqual(['草稿'])
+    expect(labels({ status: 'draft', draft_version: null })).toEqual(['草稿'])
+    expect(labels({ draft_version: 3 })).toEqual(['v3 待发布'])
+    expect(labels({ pool_ids: [] })).toEqual(['没有节点'])
+    expect(labels({ node_count: 0 })).toEqual(['没有节点'])
+  })
+  it('隐藏与推荐；警示排在前面', () => {
+    const flags = rowFlags(row({ visibility: 'hidden', recommended: true, node_count: 0 }))
+    expect(flags.map((f) => [f.label, f.tone])).toEqual([
+      ['没有节点', 'warn'],
+      ['隐藏', 'neutral'],
+      ['推荐', 'info'],
     ])
-    expect(lineLabel(row({ pool_ids: ['p1', 'p2'] }), many).text).toBe('低级、企业')
-    expect(lineLabel(row({ pool_ids: ['p1', 'p2', 'p3', 'p4', 'p5'] }), many).text).toBe('低级、企业、高级、软路由 等 5 项')
-  })
-  it('池名没取到时退回个数；没绑权限组与没有可服务节点标警示，没有权限组一律警示', () => {
-    expect(lineLabel(row({ pool_ids: ['x', 'y'] }), names).text).toBe('2 个权限组')
-    expect(lineLabel(row({ pool_ids: [] }), names)).toEqual({ text: '未绑定', warn: true })
-    expect(lineLabel(row({ pool_ids: ['a'], node_count: 0 }), names).warn).toBe(true)
+    // 每个标签都有悬停说明，警示类写明去哪改
+    expect(flags[0]!.hint).toContain('权限组')
+    expect(flags[1]!.hint).toContain('销售')
+    expect(labels({ visibility: 'group' })).toEqual([])
   })
 })
 
@@ -107,9 +102,9 @@ describe('switchView', () => {
     expect(switchView(row({ allow_new_purchase: false }), 'new')).toEqual({ checked: false, disabled: false, reason: null })
     expect(switchView(row(), 'renewal')).toEqual({ checked: true, disabled: false, reason: null })
   })
-  it('一次性套餐的续费、还没发布的灰着并说原因', () => {
-    expect(switchView(row({ kind: 'one_time' }), 'renewal')).toMatchObject({ checked: false, disabled: true, reason: '一次性套餐不能续费' })
-    expect(switchView(row({ kind: 'one_time' }), 'new').disabled).toBe(false)
+  it('一次性套餐没有续费开关；还没发布的灰着并说原因', () => {
+    expect(switchView(row({ kind: 'one_time' }), 'renewal')).toBeNull()
+    expect(switchView(row({ kind: 'one_time' }), 'new')?.disabled).toBe(false)
     expect(switchView(row({ status: 'draft' }), 'new')).toMatchObject({ disabled: true })
   })
 })
@@ -133,12 +128,7 @@ describe('flippedSalesBody', () => {
   })
 })
 
-describe('pendingNote 与 rowMenu', () => {
-  it('有草稿给一句话：已上架写「有改动待发布」，还没上架写「还没上架」', () => {
-    expect(pendingNote({ status: 'active', draft_version: 3 })).toBe('有改动待发布 v3')
-    expect(pendingNote({ status: 'draft', draft_version: 1 })).toBe('还没上架，v1 待发布')
-    expect(pendingNote({ status: 'active', draft_version: null })).toBeNull()
-  })
+describe('rowMenu', () => {
   it('菜单五项，没有归档，最后是删除', () => {
     expect(rowMenu().map((m) => m.key)).toEqual(['edit', 'copy', 'delete'])
   })

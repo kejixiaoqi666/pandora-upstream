@@ -106,7 +106,7 @@ describe('批量筛选', () => {
     expect(expiryPreset('7', new Date(2026, 11, 28)).et).toBe('2027-01-03')
   })
 
-  it('列表的「已禁用」在批量运营里是「停用或封禁」两个状态', () => {
+  it('列表的「停用或封禁」在批量运营里是「停用或封禁」两个状态', () => {
     expect(bulkFilter({ ...empty, status: 'disabled' })).toEqual({ status: ['suspended', 'banned'] })
   })
 
@@ -259,8 +259,21 @@ describe('schema', () => {
     expect(devicesSchema.safeParse({ devices: [row], mode: 'strict', grace: 1 }).success).toBe(false)
   })
 
+  it('命中名单里永久的订阅写「永久有效」，不按远期哨兵算天数', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { previewColumns } = await import('./BulkTab')
+    const now = new Date('2026-12-05T10:44:00Z')
+    const exp = previewColumns(now).find((c) => c.key === 'exp')!
+    const cell = (u: { current_period_end: string | null; permanent: boolean }) =>
+      renderToStaticMarkup(exp.render({ email: 'a@b.c', plan_name: '永久版', ...u }))
+    const forever = cell({ current_period_end: '2126-11-10T00:00:00Z', permanent: true })
+    expect(forever).toContain('永久有效')
+    expect(forever).not.toMatch(/天后到期/)
+    expect(cell({ current_period_end: '2026-12-15T10:44:00Z', permanent: false })).toContain('10 天后到期')
+  })
+
   it('批量预览要 sample_rows；生成结果是邮箱 + 口令数组', () => {
-    expect(bulkPreviewSchema.safeParse({ total: 1, samples: ['a@b.c'], sample_rows: [{ email: 'a@b.c', plan_name: null, current_period_end: null }] }).success).toBe(true)
+    expect(bulkPreviewSchema.safeParse({ total: 1, samples: ['a@b.c'], sample_rows: [{ email: 'a@b.c', plan_name: null, current_period_end: null, permanent: false }] }).success).toBe(true)
     expect(bulkPreviewSchema.safeParse({ total: 1, samples: ['a@b.c'] }).success).toBe(false)
     const job = {
       id: 'j1', actor_id: 'a1', status: 'running', total: 3, completed: 1, failed: 0, email_prefix: 'dealer', email_domain: 'example.com',

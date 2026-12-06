@@ -7,7 +7,6 @@ import {
   Button,
   CountBadge,
   Empty,
-  Menu,
   offsetAfterLimitChange,
   Pager,
   QueryView,
@@ -43,7 +42,7 @@ import { AdvancedChips, AdvancedFilterPanel } from './AdvancedFilter'
 import { SearchBox } from './SearchBox'
 import { useSetStatus } from './statusAction'
 import { BulkDialog, RowActionHost, type RowTarget } from './UserActions'
-import { actionEntries } from './UserMore'
+import { ActionMenu } from './UserMore'
 import { advChips, patchAdv, type AdvKey, type AdvState } from './userFilter'
 import listCss from './List.module.css'
 
@@ -98,7 +97,7 @@ export function UserList({
   }
   const pickedRows = useMemo(() => (users.data?.users ?? []).filter((u) => picked.has(u.id)), [users.data, picked])
 
-  const setStatus = useSetStatus()
+  const { setStatus, confirm: statusConfirm } = useSetStatus()
   const runRowAction = (u: UserRow, key: RowActionKey) => {
     switch (key) {
       case 'detail':
@@ -247,7 +246,7 @@ export function UserList({
               overflowVisible
               fixedLayout
               selection={{ selected: picked, onChange: (next) => setPicked(next as Set<string>) }}
-              columns={columns(now, runRowAction)}
+              columns={userColumns(now, runRowAction)}
               rows={d.users}
               rowKey={(u) => u.id}
               onRowClick={(u) => openUser(u.id)}
@@ -257,69 +256,66 @@ export function UserList({
         </QueryView>
       )}
       <RowActionHost target={rowTarget} onClose={() => setRowTarget(null)} />
+      {statusConfirm}
       <BulkDialog kind={bulk} rows={pickedRows} onClose={() => setBulk(null)} onDone={() => { setPicked(new Set()); void invalidate() }} />
     </>
   )
 }
 
-const BULK_BAR_LABEL: Readonly<Record<BulkKind, string>> = { disable: '禁用', enable: '启用', group: '调整用户组', delete: '注销' }
+const BULK_BAR_LABEL: Readonly<Record<BulkKind, string>> = { disable: '停用', enable: '启用', group: '调整用户组', delete: '注销' }
 
-function columns(now: Date, run: (u: UserRow, key: RowActionKey) => void): TableColumn<UserRow>[] {
+export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => void): TableColumn<UserRow>[] {
   return [
     {
       key: 'user',
       header: '用户',
-      // 每格最多两行（2026-11-09 后台 UI 第 1 批）：邮箱一行；短 ID 与后台备注并在第二行，备注省略、悬停看全文；不再画首字头像
-      render: (u) => (
-        <div className={listCss.whoText}>
-          <span className={listCss.name} title={userLabel(u)}>{userLabel(u)}</span>
-          <span className={listCss.idLine}>
-            <span className={listCss.id}>{shortId(u.id)}</span>
-            {u.admin_note && u.admin_note.trim() !== '' && (
-              <span className={listCss.note} title={u.admin_note}>
-                · 备注：{u.admin_note}
-              </span>
-            )}
-          </span>
-          {/* 手机上套餐列隐藏，套餐与到期并进这一格（样稿 m-only） */}
-          <span className={`${listCss.small} m-only`}>
-            {u.current_subscription
-              ? `${u.current_subscription.plan_name}${u.current_subscription.is_trial ? '（试用）' : ''} · ${subExpiryView(u.current_subscription, now).text}`
-              : '无套餐'}
-          </span>
-        </div>
-      ),
-    },
-    {
-      key: 'status',
-      header: '状态',
-      width: '80px',
+      // 12-06 做减法：每格一行。邮箱后只在账号不是「正常」时接状态（停用、封禁、已过期、待验证），
+      // 「正常」不再每行写一遍（原来单独一列）；短 ID 挪进悬停提示（按 ID 搜照样能搜到，详情页头有 ID 与复制）
       render: (u) => {
         const v = listStatusView(u)
-        return <StatusDot tone={dotTone(v.tone)}>{v.label}</StatusDot>
+        return (
+          <div className={listCss.whoText}>
+            <span className={listCss.nameLine} title={`${userLabel(u)} · ID ${shortId(u.id)}`}>
+              <span className={listCss.name}>{userLabel(u)}</span>
+              {v.label !== '正常' && (
+                <StatusDot tone={dotTone(v.tone)}>{v.label}</StatusDot>
+              )}
+              {u.admin_note && u.admin_note.trim() !== '' && (
+                <span className={listCss.note} title={u.admin_note}>
+                  {u.admin_note}
+                </span>
+              )}
+            </span>
+            {/* 手机上套餐列隐藏，套餐与到期并进这一格（样稿 m-only） */}
+            <span className={`${listCss.small} m-only`}>
+              {u.current_subscription
+                ? `${u.current_subscription.plan_name}${u.current_subscription.is_trial ? '（试用）' : ''} · ${subExpiryView(u.current_subscription, now).text}`
+                : '无套餐'}
+            </span>
+          </div>
+        )
       },
     },
     {
       key: 'plan',
       hideOnMobile: true,
       header: '套餐',
-      width: '150px',
+      width: '200px',
+      // 套餐名与到期并成一行（原来两行），到期是灰字
       render: (u) => {
         const s = u.current_subscription
         if (!s) return <span className={listCss.muted}>无套餐</span>
         const exp = subExpiryView(s, now)
         return (
-          <div className={listCss.stack}>
-            <span className={listCss.oneLine} title={s.plan_name}>
-              {s.plan_name}
-              {s.is_trial && (
-                <Tag tone="outline" className={listCss.trial}>
-                  试用
-                </Tag>
-              )}
-            </span>
-            <span className={listCss.small}>{exp.text}</span>
-          </div>
+          <span className={listCss.oneLine} title={`${s.plan_name} · ${exp.text}`}>
+            {s.plan_name}
+            {s.is_trial && (
+              <Tag tone="outline" className={listCss.trial}>
+                试用
+              </Tag>
+            )}
+            <span className={listCss.muted}> · {exp.text}</span>
+          </span>
         )
       },
     },
@@ -327,22 +323,14 @@ function columns(now: Date, run: (u: UserRow, key: RowActionKey) => void): Table
       key: 'traffic',
       hideOnMobile: true,
       header: '本期流量',
-      // 等宽数字 13 号放「1000 GB / 1000 GB」要 168（12-06 后台最小字号 13 后从 150 调宽）
-      width: '168px',
+      width: '136px',
+      // 只留文字，快用完的标黄 / 标红（原来文字下面还有一条进度条，行高翻倍）
       render: (u) => {
         const s = u.current_subscription
         if (!s) return <span className={listCss.muted}>—</span>
         const t = trafficView(s.traffic.limit, s.traffic.consumed)
-        const fillClass =
-          t.tone === 'danger' || t.tone === 'warn' ? listCss.fillWarn : listCss.fill
-        return (
-          <div className={listCss.stack}>
-            <span className={listCss.trafficText}>{t.text}</span>
-            <span className={listCss.track} aria-hidden="true">
-              <span className={fillClass} style={{ width: `${t.percent}%` }} />
-            </span>
-          </div>
-        )
+        const toneClass = t.tone === 'danger' ? listCss.toneDanger : t.tone === 'warn' ? listCss.toneWarn : undefined
+        return <span className={`${listCss.trafficText} ${toneClass ?? ''}`} title={`已用 ${t.percent}%`}>{t.text}</span>
       },
     },
     {
@@ -352,14 +340,14 @@ function columns(now: Date, run: (u: UserRow, key: RowActionKey) => void): Table
       width: '88px',
       align: 'right',
       mono: true,
-      render: (u) => formatMoney(u.balance),
+      render: (u) => <span className={u.balance === 0 ? listCss.muted : undefined}>{formatMoney(u.balance)}</span>,
     },
     {
       key: 'devices',
       hideOnMobile: true,
       hideBelow: 'tight',
       header: '设备',
-      width: '72px',
+      width: '64px',
       align: 'right',
       mono: true,
       render: (u) => {
@@ -375,7 +363,8 @@ function columns(now: Date, run: (u: UserRow, key: RowActionKey) => void): Table
       hideOnMobile: true,
       header: '用户组',
       width: '84px',
-      render: (u) => <span className={listCss.muted}>{u.group_name || '默认'}</span>,
+      // 默认组不写（每行都是「默认」等于没说），只写分了组的
+      render: (u) => (u.group_name ? <span className={listCss.oneLine} title={u.group_name}>{u.group_name}</span> : null),
     },
     {
       key: 'invite',
@@ -399,23 +388,20 @@ function columns(now: Date, run: (u: UserRow, key: RowActionKey) => void): Table
     {
       key: 'seen',
       hideOnMobile: true,
-      header: '登录 / 注册',
-      width: '132px',
+      header: '最近登录',
+      width: '88px',
       align: 'right',
-      // 注册时间并在第二行：两项都是时间，合成一列免得表格在笔记本宽度撑出页宽
+      // 注册时间挪进悬停提示（原来是第二行）
       render: (u) => (
-        <div className={listCss.stack}>
-          <span className={listCss.muted}>{u.last_login_at ? relativeTime(u.last_login_at, now) : '从未登录'}</span>
-          <span className={listCss.when} title="注册时间">
-            {formatDateTime(u.created_at)}
-          </span>
-        </div>
+        <span className={listCss.muted} title={`注册于 ${formatDateTime(u.created_at)}`}>
+          {u.last_login_at ? relativeTime(u.last_login_at, now) : '从未登录'}
+        </span>
       ),
     },
     {
       key: 'actions',
       header: '',
-      width: '140px',
+      width: '84px',
       align: 'right',
       render: (u) => <RowActs user={u} run={run} />,
     },
@@ -423,8 +409,8 @@ function columns(now: Date, run: (u: UserRow, key: RowActionKey) => void): Table
 }
 
 /**
- * 行末（2026-11-10 第三批）：「详情」「停用 / 启用」两个文字动作 + 「⋯」菜单；
- * 点它们不进详情（点击与按键都拦在这一格里）。停用 / 启用点了就做，Toast 带「撤销」；已注销只剩菜单。
+ * 行末（2026-11-10 第三批）：「停用 / 启用」文字动作 + 「⋯」菜单；点它们不进详情（点击与按键都拦在这一格里）。
+ * 停用先弹长按确认，启用点了就做、Toast 带「撤销」；已注销只剩菜单。12-06 删了「详情」：点整行就是进详情，菜单里也有「查看与编辑」。
  */
 function RowActs({ user, run }: { user: UserRow; run: (u: UserRow, key: RowActionKey) => void }) {
   const label = userLabel(user)
@@ -432,21 +418,19 @@ function RowActs({ user, run }: { user: UserRow; run: (u: UserRow, key: RowActio
     user.status === 'active' ? { key: 'disable', label: '停用' } : user.status === 'suspended' || user.status === 'banned' ? { key: 'enable', label: '启用' } : null
   return (
     <span className={listCss.rowActs} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-      <button type="button" className={listCss.rowLink} onClick={() => run(user, 'detail')}>
-        详情
-      </button>
       {toggle && (
         <button type="button" className={listCss.rowLink} aria-label={`${toggle.label} ${label}`} onClick={() => run(user, toggle.key)}>
           {toggle.label}
         </button>
       )}
-      <Menu
+      <ActionMenu
         label={`${label}的操作`}
         triggerLabel={`${label}的操作`}
         triggerClassName={listCss.menuTrigger}
         trigger={<span aria-hidden="true">⋯</span>}
         align="end"
-        entries={actionEntries(rowActions({ status: user.status, hasSub: user.current_subscription !== null }), (a) => run(user, a.key))}
+        actions={rowActions({ status: user.status, hasSub: user.current_subscription !== null })}
+        run={(key) => run(user, key)}
       />
     </span>
   )

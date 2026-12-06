@@ -101,6 +101,7 @@ func (s *Service) CurrentSubs(ctx context.Context, userIDs []uuid.UUID) (map[uui
 		out[r.UserID] = identitysvc.CurrentSub{
 			PlanName:  name,
 			PeriodEnd: r.PeriodEnd,
+			Permanent: r.Permanent,
 			Live:      r.Live,
 			LiveCount: r.LiveCount,
 		}

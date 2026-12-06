@@ -307,7 +307,14 @@
   display: block;
 }
 
-/* 操作格：收新单开关 + 编辑 + 停用，靠右排 */
+.menuTrigger {
+  padding: 0 6px;
+  color: var(--text-2);
+  font-size: var(--fs-h3);
+  line-height: 1;
+}
+
+/* 操作格：收新单开关 + 编辑 + ⋯，靠右排 */
 .rowActions {
   display: flex;
   align-items: center;

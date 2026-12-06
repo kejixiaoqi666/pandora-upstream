@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { noContent } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, Checkbox, Input, Modal, Select, Tag, useToast } from '../../../ui'
+import { Button, Checkbox, HoldButton, Input, Modal, Select, Tag, useToast } from '../../../ui'
 import { useFailure, useIntentKey, useInvalidateDefense } from './queries'
 import {
   LEVEL_LABEL,
@@ -186,9 +186,13 @@ export function RevokeRuleModal({ rule, onClose }: { rule: DefenseRule; onClose:
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const pending = rule.status === 'pending'
+  // 长按按满后执行；不通过校验或失败就抛出，让长按键复原
   const revoke = async () => {
     const built = buildWriteReason(note)
-    if (!built.ok) return setError(built.error)
+    if (!built.ok) {
+      setError(built.error)
+      throw new Error(built.error)
+    }
     const body = { note: built.note }
     try {
       await api.delete(`v1/node-defense/rules/${rule.id}`, noContent, { body, idempotencyKey: intent.keyFor({ id: rule.id, ...body }) })
@@ -197,6 +201,7 @@ export function RevokeRuleModal({ rule, onClose }: { rule: DefenseRule; onClose:
       onClose()
     } catch (e) {
       fail(e, { intent })
+      throw e
     } finally {
       void invalidate()
     }
@@ -214,9 +219,7 @@ export function RevokeRuleModal({ rule, onClose }: { rule: DefenseRule; onClose:
           <Button size="dialog" onClick={onClose}>
             取消
           </Button>
-          <Button size="dialog" variant="danger" onClick={() => void revoke()}>
-            {pending ? '驳回' : '撤销'}
-          </Button>
+          <HoldButton onConfirm={revoke}>{pending ? '按住驳回' : '按住撤销'}</HoldButton>
         </>
       }
     >

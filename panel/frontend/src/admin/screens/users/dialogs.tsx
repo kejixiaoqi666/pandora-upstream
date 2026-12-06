@@ -1,23 +1,27 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactElement, type ReactNode } from 'react'
 import { isApiError } from '../../../core/api'
 import { formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Input, Modal, Segmented, Select, useToast } from '../../../ui'
+import { Button, HoldButton, Input, Modal, Segmented, Select, useToast } from '../../../ui'
 import { endsIntent, useFailure, useIntentKey } from '../../actions'
 import { balanceSchema, passwordResetSchema, revealedSchema, rotatedSchema, terminatedSchema, type UserDetail } from './api'
 import { balanceCents, passwordProblem, REASON_MIN, rotatableSubscriptions, subLabel, type BalanceDirection } from './model'
-import subsCss from './Subs.module.css'
 import css from './Users.module.css'
 
 const reasonShort = (r: string) => [...r.trim()].length < REASON_MIN
 
-/** 对话框的通用骨架：进行中不可关、按钮用动词 */
+/**
+ * 对话框的通用骨架：进行中不可关、按钮用动词。
+ * 高风险（撤销不回来、踢人下线、动钱，清单见 tests/high-risk-confirm.test.ts）的确认键用 holdButton 传一个 HoldButton，写「按住××」。
+ * 提交方自己接错误、不往外抛，长按按满后会停在「完成」；这里按 busy 换一个新的，失败后复原成能再按。
+ */
 export function ActionModal({
   open,
   title,
   busy,
   confirm,
   tone = 'primary',
+  holdButton,
   disabled = false,
   onCancel,
   onConfirm,
@@ -28,6 +32,7 @@ export function ActionModal({
   busy: boolean
   confirm: string
   tone?: 'primary' | 'danger'
+  holdButton?: ReactElement
   disabled?: boolean
   onCancel: () => void
   onConfirm: () => void
@@ -44,9 +49,13 @@ export function ActionModal({
           <Button size="dialog" onClick={onCancel} disabled={busy}>
             取消
           </Button>
-          <Button size="dialog" variant={tone} busy={busy} disabled={disabled} onClick={onConfirm}>
-            {confirm}
-          </Button>
+          {holdButton ? (
+            <Fragment key={String(busy)}>{holdButton}</Fragment>
+          ) : (
+            <Button size="dialog" variant={tone} busy={busy} disabled={disabled} onClick={onConfirm}>
+              {confirm}
+            </Button>
+          )}
         </>
       }
     >
@@ -91,7 +100,30 @@ export function ResetPasswordDialog({ user, open, onClose }: { user: UserDetail;
   }
 
   return (
-    <ActionModal open={open} title="重置密码" busy={busy} confirm="设为新密码" onCancel={close} onConfirm={() => void submit()}>
+    <ActionModal
+      open={open}
+      title="重置密码"
+      busy={busy}
+      confirm="设为新密码"
+      // 重置会踢掉他的全部会话：长按；密码不合格时先在框里报错、长按键复原
+      holdButton={
+        <HoldButton
+          busy={busy}
+          onConfirm={async () => {
+            const problem = passwordProblem(password)
+            if (problem) {
+              setErrors({ password: problem })
+              throw new Error(problem)
+            }
+            await submit()
+          }}
+        >
+          按住设为新密码
+        </HoldButton>
+      }
+      onCancel={close}
+      onConfirm={() => void submit()}
+    >
       <p className={css.dialogText}>为 {user.email} 设一个新密码。生效后该用户的全部会话立即失效；新密码不会再显示，请通过安全渠道告诉用户。</p>
       <Input
         label="新密码"
@@ -159,7 +191,7 @@ export function RotateDialog({
   }
 
   return (
-    <ActionModal open={open} title="更换订阅地址？" busy={busy} confirm="更换" tone="danger" disabled={!subId} onCancel={close} onConfirm={() => void submit()}>
+    <ActionModal open={open} title="更换订阅地址？" busy={busy} confirm="更换" tone="danger" disabled={!subId} holdButton={<HoldButton busy={busy} disabled={!subId} onConfirm={() => void submit()}>按住更换</HoldButton>} onCancel={close} onConfirm={() => void submit()}>
       <p className={css.dialogText}>换发后旧链接和用户已导入的节点立即失效（节点密码一起换），用户所有设备都要到用户端重新复制地址、在客户端重新更新一次订阅。系统会通知用户。换发后要拿新地址，在这一行的「操作」里点「复制订阅地址」，每次复制都会写进审计。这次换发也会写进审计。</p>
       {choices.length > 1 && (
         <Select label="订阅" options={choices.map((s) => ({ value: s.id, label: subLabel(s) }))} value={subId} onChange={(e) => setPicked(e.target.value)} />
@@ -208,7 +240,7 @@ export function TerminateDialog({
   }
 
   return (
-    <ActionModal open={open} title="终止这份订阅？" busy={busy} confirm="终止" tone="danger" disabled={!sub} onCancel={onClose} onConfirm={() => void submit()}>
+    <ActionModal open={open} title="终止这份订阅？" busy={busy} confirm="终止" tone="danger" disabled={!sub} holdButton={<HoldButton busy={busy} disabled={!sub} onConfirm={() => void submit()}>按住终止</HoldButton>} onCancel={onClose} onConfirm={() => void submit()}>
       <p className={css.dialogText}>终止后这份订阅立即到期，续费窗口关闭（之后只能重新购买），订阅链接全部失效，节点连接随之断开。用户账号、订单和账本记录都保留，不会退款。这次操作会写进审计。</p>
       {sub && <p className={css.dialogText}>订阅：{subLabel(sub)}</p>}
     </ActionModal>
@@ -283,7 +315,13 @@ export function RevealDialog({
 // ---------------------------------------------------------------------------
 // 人工调账：POST v1/users/{id}/balance（幂等 admin_user_balance_adjust）
 // ---------------------------------------------------------------------------
-export function BalanceForm({ user, onClose, onDone }: { user: UserDetail; onClose: () => void; onDone: () => void }) {
+/**
+ * 调整余额（12-06 对比实验：原来是「订单与余额」页签里的行内表单 + 第二个确认框，要先进详情，6 次点击、3 次跳页）：
+ * 用户列表行菜单、详情页头、右栏、「订单与余额」都打开这一个弹窗；填写、看到「余额 A → B」、长按确认都在这里。
+ * 「增加 / 扣减」+ 正金额（balanceCents），原因必填、用户能看到（原样进钱包「人工调整」流水，用户 10-21 定不拆字段）；
+ * 已注销的只许扣减（后端 ledger 同样拦）。动钱属高风险：长按确认（12-06 xiaobai）。
+ */
+export function BalanceDialog({ user, open, onClose, onDone }: { user: UserDetail; open: boolean; onClose: () => void; onDone: () => void }) {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
@@ -294,43 +332,61 @@ export function BalanceForm({ user, onClose, onDone }: { user: UserDetail; onClo
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [confirming, setConfirming] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
+  const cents = balanceCents(direction, amount)
 
-  const check = () => {
-    const cents = balanceCents(direction, amount)
+  const close = () => {
+    setAmount('')
+    setReason('')
+    setErrors({})
+    onClose()
+  }
+  // 长按按满后才校验与提交；不通过或失败就抛出，长按键复原成能再按
+  const submit = async () => {
     const local: Record<string, string> = {}
     if (cents === null) local.amount = '请填写大于 0 的金额，最多两位小数'
     if (reasonShort(reason)) local.reason = `原因至少 ${REASON_MIN} 个字`
-    if (Object.keys(local).length) return setErrors(local)
-    setConfirming(cents)
-  }
-  const submit = async () => {
-    if (confirming === null) return
-    const body = { amount: confirming, reason: reason.trim() }
+    if (cents === null || Object.keys(local).length) {
+      setErrors(local)
+      throw new Error('invalid')
+    }
+    const body = { amount: cents, reason: reason.trim() }
     setBusy(true)
     try {
       const r = await api.post(`v1/users/${encodeURIComponent(user.id)}/balance`, balanceSchema, { body, idempotencyKey: intent.keyFor([user.id, body]) })
       intent.reset()
       toast(`余额已调整为 ${formatMoney(r.balance)}`)
-      setConfirming(null)
       onDone()
-      onClose()
+      close()
     } catch (e) {
       if (endsIntent(e)) intent.reset()
-      setConfirming(null)
       // 金额为 0 的 422 没有 fields；409 余额不足扣减
       if (isApiError(e, 'validation_failed') && Object.keys(e.fields).length === 0) setErrors({ amount: e.message })
       else fail(e, setErrors)
+      throw e
     } finally {
       setBusy(false)
     }
   }
 
+  const minus = direction === 'minus'
   return (
-    <div className={subsCss.balanceForm}>
+    <ActionModal
+      open={open}
+      title={`调整 ${user.email} 的余额`}
+      busy={busy}
+      confirm="调整"
+      tone={minus ? 'danger' : 'primary'}
+      holdButton={
+        <HoldButton busy={busy} variant={minus ? 'danger' : 'primary'} onConfirm={submit}>
+          {minus ? '按住扣减' : '按住增加'}
+        </HoldButton>
+      }
+      onCancel={close}
+      onConfirm={() => void submit().catch(() => {})}
+    >
       {deductOnly ? (
-        <span className={subsCss.balanceFormNote}>账号已注销，只能扣减</span>
+        <p className={css.dialogText}>账号已注销，只能扣减。</p>
       ) : (
         <Segmented
           size="sm"
@@ -344,8 +400,7 @@ export function BalanceForm({ user, onClose, onDone }: { user: UserDetail; onClo
         />
       )}
       <Input
-        aria-label="调整金额（元）"
-        placeholder="金额（元）"
+        label="金额（元）"
         inputMode="decimal"
         mono
         value={amount}
@@ -358,8 +413,7 @@ export function BalanceForm({ user, onClose, onDone }: { user: UserDetail; onClo
       />
       {/* 原因原样显示在用户钱包的「人工调整」流水里（用户 10-21 定：不拆字段，标签写明） */}
       <Input
-        aria-label="原因（用户能看到）"
-        placeholder="原因（用户能看到）"
+        label="原因（用户能看到）"
         value={reason}
         onChange={(e) => {
           setReason(e.target.value)
@@ -367,28 +421,9 @@ export function BalanceForm({ user, onClose, onDone }: { user: UserDetail; onClo
         }}
         error={errors.reason || undefined}
       />
-      <div className={subsCss.balanceFormActions}>
-        <Button size="sm" onClick={onClose}>
-          取消
-        </Button>
-        <Button size="sm" variant="primary" onClick={check}>
-          确认
-        </Button>
-      </div>
-      <ActionModal
-        open={confirming !== null}
-        title="调整余额"
-        busy={busy}
-        confirm="确认调整"
-        tone={confirming !== null && confirming < 0 ? 'danger' : 'primary'}
-        onCancel={() => setConfirming(null)}
-        onConfirm={() => void submit()}
-      >
-        <p className={css.dialogText}>
-          {confirming !== null && confirming < 0 ? '扣减' : '增加'} {formatMoney(Math.abs(confirming ?? 0))}，余额 {formatMoney(user.balance)} → {formatMoney(user.balance + (confirming ?? 0))}。
-        </p>
-        <p className={css.dialogText}>原因：{reason.trim()}</p>
-      </ActionModal>
-    </div>
+      <p className={css.dialogText}>
+        余额 {formatMoney(user.balance)} → <b>{formatMoney(user.balance + (cents ?? 0))}</b>
+      </p>
+    </ActionModal>
   )
 }

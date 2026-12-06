@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approveReasonError, commissionStats, freezeLabel, voidReasonError, withdrawalState } from './commissionModel'
+import { approveReasonError, commissionStats, freezeLabel, freezeShort, voidReasonError, withdrawalState } from './commissionModel'
 import { entryReviewResponse, overviewSchema, reviewEntriesResponse, type CommissionOverview } from './schemas'
 
 describe('commission', () => {
@@ -103,6 +103,17 @@ describe('commission', () => {
       expect(freezeLabel({ frozen_until: '2025-06-01T00:00:00Z', review_source: 'account_deleted' }, after)).toContain('只能作废')
       // 订单已退款：同样只能作废、不说会解冻
       expect(freezeLabel({ frozen_until: '2025-06-01T00:00:00Z', review_source: 'order_refunded' }, after)).toContain('只能作废')
+    })
+
+    it('keeps the row line to the freeze date and leaves the explanation to the dialogs', () => {
+      const before = new Date('2026-12-01T00:00:00Z')
+      const after = new Date('2027-01-01T00:00:00Z')
+      expect(freezeShort({ frozen_until: '2026-12-31T12:00:00Z', review_source: 'same_source' }, before)).toMatch(/^冻结至 /)
+      expect(freezeShort({ frozen_until: '2026-12-31T12:00:00Z', review_source: 'same_source' }, after)).toBe('冻结期已过')
+      // 处理办法已写在复核原因里的几类：行上不再说第二遍
+      for (const src of ['account_deleted', 'order_refunded', 'underfunded'] as const) {
+        expect(freezeShort({ frozen_until: '2026-12-31T12:00:00Z', review_source: src }, before)).toBeNull()
+      }
     })
   })
 })

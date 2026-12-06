@@ -1,4 +1,4 @@
-import { formatCount, formatRegion, relativeTime } from '../../../core/format'
+import { formatCount, formatRegion, regionLabel, relativeTime } from '../../../core/format'
 import { proxySettingsError } from './outboundProxy'
 import type { MetricPoint, NodeDetail, NodeRow, ProtocolSchema, Route, RoutingSource, ServerStatus, ServingStatus } from './schemas'
 
@@ -84,9 +84,38 @@ export function filterNodes(rows: readonly NodeRow[], filter: NodeFilter, query:
     }
     if (tag && !n.tags.includes(tag)) return false
     if (!q) return true
-    const hay = [n.name, n.display_name, n.server_name, n.country_code, n.node_type, n.server_host, String(n.node_no)].filter(Boolean).join(' ').toLowerCase()
+    // 地区也按中文名搜：名称不带地区的节点（「东京 03」）搜「日本」也要找得到
+    const hay = [n.name, n.display_name, n.server_name, n.country_code, regionLabel(n.country_code)?.name, n.node_type, n.server_host, String(n.node_no)]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
     return hay.includes(q)
   })
+}
+
+/**
+ * 交给服务端的搜索词：服务端只认地区代码（concat_ws 里是 country_code），整词是某个已有地区的中文名时换成代码，
+ * 其余原样。地区名从已取到的节点里认，不另维护一张表
+ */
+export function serverSearchTerm(query: string, rows: readonly Pick<NodeRow, 'country_code'>[]): string {
+  const q = query.trim()
+  if (!q) return q
+  for (const n of rows) {
+    const r = regionLabel(n.country_code)
+    if (r && r.name === q) return r.code
+  }
+  return q
+}
+
+/**
+ * 列表行首画多少地区：名称以国旗 emoji 开头的什么都不画（emoji 就在同一位置）；名称里写了国旗或中文地区名的只画旗，
+ * 各行的旗仍对齐、地区不说第二遍；其余照显示规范画完整的「旗 + JP 日本」
+ */
+export function regionLead(name: string, code: string | null): 'none' | 'flag' | 'full' {
+  if (/^[\u{1F1E6}-\u{1F1FF}]{2}/u.test(name)) return 'none'
+  if (/[\u{1F1E6}-\u{1F1FF}]{2}/u.test(name)) return 'flag'
+  const r = regionLabel(code)
+  return r !== null && name.includes(r.name) ? 'flag' : 'full'
 }
 
 /**
@@ -215,6 +244,49 @@ export const canActivate = (n: Pick<NodeRow, 'serving_status'>) => n.serving_sta
 /** 下拉「暂不绑定」的说明：新建向导的服务器下拉与提示同一句 */
 export const UNBOUND_HINT = '暂不绑定：节点先作为配置存着，不占端口、不下发；要上线时在详情「身份与操作」里绑定服务器'
 
+/**
+ * 「吊销身份」的影响范围文案。接入身份挂在服务器上（Go `RevokeNodeIdentity` → `revokeServerIdentities`）：
+ * 吊销的是整台服务器的身份，并作废它的待用安装令牌，这台上的所有节点一起断开。文案写明服务器名和受影响的节点
+ * （列表没取到时不猜数字）
+ */
+export interface RevokeScope {
+  title: string
+  description: string
+  confirmTitle: string
+  confirmBody: string
+  doneToast: string
+}
+
+type ScopeNode = Pick<NodeRow, 'id' | 'name' | 'server_id' | 'serving_status' | 'online_users'>
+
+/** 吊销身份的文案：接入身份挂在服务器上，吊销一个节点的身份就是吊销整台服务器（Go RevokeNodeIdentity → revokeServerIdentities），同机节点一起断开 */
+export function revokeScope(node: Pick<NodeRow, 'id' | 'name' | 'server_id' | 'server_name'>, all: readonly ScopeNode[] | undefined): RevokeScope {
+  const server = `「${node.server_name ?? '所在服务器'}」`
+  const peers = all?.filter((n) => n.server_id === node.server_id && n.serving_status !== 'retired')
+  const others = peers?.filter((n) => n.id !== node.id) ?? []
+  const names = others
+    .slice(0, 3)
+    .map((n) => `「${n.name}」`)
+    .join('、')
+  const who = !peers
+    ? '这台服务器上的所有节点'
+    : others.length === 0
+      ? `这台服务器上的 1 个节点（只有「${node.name}」）`
+      : `这台服务器上的 ${peers.length} 个节点（「${node.name}」和${names}${others.length > 3 ? ` 等 ${others.length} 个` : ''}）`
+  const count = peers ? ` ${peers.length} 个节点` : '所有节点'
+  const online = (peers ?? []).reduce((sum, n) => sum + (n.serving_status === 'active' ? n.online_users : 0), 0)
+  return {
+    title: '吊销服务器身份',
+    description: `接入身份属于服务器${server}，不是这一个节点：吊销后这台上的${count}一起停服，要在服务器上重新安装才能恢复。用于机器被入侵或转让。`,
+    confirmTitle: `吊销服务器${server}的接入身份？`,
+    confirmBody:
+      `会影响${who}：一起被拒绝接入，心跳停止后显示离线；这台服务器的待用安装令牌一并作废。` +
+      (online > 0 ? `这些节点上现在有 ${formatCount(online)} 人在线，会立刻断开。` : '') +
+      '各节点的配置和显示状态不变；要恢复，到「服务器」页重新签发安装令牌、在机器上重新执行安装命令。',
+    doneToast: `已吊销服务器${server}的接入身份，上面的${count}心跳停止后会显示离线`,
+  }
+}
+
 /** 上线按钮置灰的原因：没绑服务器时返回提示，能上线（就状态而言）时返回 null */
 export function activateBlock(n: Pick<NodeRow, 'server_id'>): string | null {
   return n.server_id == null ? '先在「身份与操作」里绑定服务器再显示' : null
@@ -339,6 +411,17 @@ export const canTransition = (from: ServingStatus, to: ServingStatus) => EDGES[f
 export function batchPlan(rows: readonly NodeRow[], to: 'active' | 'disabled'): { items: Array<{ id: string; row_version: number }>; skipped: number } {
   const ok = rows.filter((n) => n.serving_status !== to && canTransition(n.serving_status, to) && (to !== 'active' || n.server_id != null))
   return { items: ok.map((n) => ({ id: n.id, row_version: n.row_version })), skipped: rows.length - ok.length }
+}
+
+/** 批量显示 / 隐藏的确认文字：实际会变的个数、跳过的个数，隐藏时写明正在用的人会断开 */
+export function batchConfirmBody(rows: readonly NodeRow[], to: 'active' | 'disabled'): string {
+  const plan = batchPlan(rows, to)
+  const changing = new Set(plan.items.map((i) => i.id))
+  if (changing.size === 0) return `选中的节点当前状态都不能${to === 'active' ? '显示' : '隐藏'}，不会有变化。`
+  const skipped = plan.skipped ? `另外 ${plan.skipped} 个当前状态不能${to === 'active' ? '显示或没绑服务器' : '隐藏'}，会跳过。` : ''
+  if (to === 'active') return `${changing.size} 个节点会下发给有权限的用户，用户更新订阅后就能用到。${skipped}`
+  const online = rows.reduce((sum, n) => sum + (changing.has(n.id) && n.serving_status === 'active' ? n.online_users : 0), 0)
+  return `${changing.size} 个节点会从用户订阅里消失。${online > 0 ? `上面现在有 ${formatCount(online)} 人在线，会断开。` : ''}${skipped}`
 }
 
 // ---------------------------------------------------------------------------
@@ -1124,17 +1207,15 @@ export function parseNodeFilter(raw: string | null): NodeFilter {
   return 'all'
 }
 
-/** 列表页脚「共 N 个 · M 个在线」：N 不含已退役，M 是 nodeState 为在线的 */
-export function nodeCounts(rows: readonly Pick<NodeRow, 'serving_status' | 'stale'>[]): { total: number; online: number } {
-  let total = 0
-  let online = 0
+/** 筛选页签上的计数（12-06 从页脚挪上来，数字就在要点的那个页签上）：「全部」不含已下线，其余按 nodeState 分 */
+export function nodeCounts(rows: readonly Pick<NodeRow, 'serving_status' | 'stale'>[]): Record<Exclude<NodeFilter, 'cert'>, number> {
+  const counts = { all: 0, online: 0, offline: 0, disabled: 0, retired: 0 }
   for (const n of rows) {
-    const state = nodeState(n)
-    if (state.filter === 'retired') continue
-    total += 1
-    if (state.filter === 'online') online += 1
+    const f = nodeState(n).filter
+    counts[f] += 1
+    if (f !== 'retired') counts.all += 1
   }
-  return { total, online }
+  return counts
 }
 
 /** 详情「协议参数」只读摘要的一行 */
@@ -1208,9 +1289,9 @@ export function rowToggle(n: Pick<NodeRow, 'serving_status' | 'server_id'>): Row
 }
 
 // ---------------------------------------------------------------------------
-// 列表行末「⋯」菜单：只放跳转与复制（启停有行内开关，上线、绑定、退役在详情页有检查与确认）
+// 列表行末「⋯」菜单：打开详情、复制、独立售卖与跳到「身份与操作」（启停有行内开关，绑定与删除在详情页有检查与确认）
 // ---------------------------------------------------------------------------
-export type NodeRowKey = 'detail' | 'copy' | 'sale' | 'ops'
+export type NodeRowKey = 'detail' | 'copy' | 'sale' | 'ops' | 'delete'
 
 export interface NodeRowEntry {
   key: NodeRowKey
@@ -1224,6 +1305,7 @@ export function nodeRowEntries(n: Pick<NodeRow, 'node_type' | 'serving_status' |
     { key: 'detail', label: '打开详情', reason: null },
     { key: 'copy', label: '复制节点', reason: copyBlock(n) },
     { key: 'sale', label: n.allow_standalone_sale ? '关闭独立售卖' : '允许独立售卖', reason: n.serving_status === 'retired' ? '已下线的节点不能改' : null },
-    { key: 'ops', label: '身份与操作（绑定、退役）', reason: null },
+    { key: 'ops', label: '身份与绑定', reason: null },
+    { key: 'delete', label: '删除…', reason: null },
   ]
 }

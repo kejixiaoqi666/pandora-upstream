@@ -89,6 +89,30 @@ export function diagnose(n: DiagnoseInput, run: RunState | null, cert: CertBadge
 }
 
 /**
+ * 列表「状态」一格：状态与诊断合成一句（12-06 起不再分两列，「离线」旁再写「心跳超时」是同一件事说两遍）。
+ * 隐藏的节点回 null：行内开关已经说了「没显示」，这一格留空；下线的写「已下线」；
+ * 在役的有问题就说问题（离线照旧叫「离线」，与筛选同名），没问题写「在线」
+ */
+export interface LineStatus {
+  tone: Extract<Tone, 'ok' | 'danger' | 'warn' | 'info' | 'neutral'>
+  text: string
+  detail: string
+  action: DiagnosisAction | null
+}
+
+export function lineStatus(n: DiagnoseInput, run: RunState | null, cert: CertBadge | null): LineStatus | null {
+  if (n.serving_status === 'retired') return { tone: 'neutral', text: '已下线', detail: '', action: null }
+  if (n.serving_status !== 'active') {
+    // 没绑服务器的隐藏节点开关是灰的：原因与去处直接写出来，不要让人悬停去猜
+    if (!n.server_id) return { tone: 'neutral', text: '未绑定服务器', detail: '先绑定服务器，才能显示给用户', action: { label: '去绑定', path: `/nodes/nodes/${n.id}/ops`, query: { bind: '1' } } }
+    return null
+  }
+  const d = diagnose(n, run, cert)
+  if (!d) return { tone: 'ok', text: '在线', detail: '', action: null }
+  return { tone: d.tone, text: n.stale ? '离线' : d.text, detail: d.detail || d.text, action: d.action }
+}
+
+/**
  * 节点详情页顶部的状态横幅：用大白话说「现在怎么样、该做什么」。
  * 有问题就是诊断的那一条（说明取完整句子），没问题按状态说一句，管理员不用先读右栏一堆字段。
  */

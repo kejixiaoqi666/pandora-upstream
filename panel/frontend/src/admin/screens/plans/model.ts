@@ -1,4 +1,4 @@
-import { formatBytes, formatCount, formatMoney } from '../../../core/format'
+import { formatBytes, formatCount } from '../../../core/format'
 import type { PlanDetail, PlanKind, PlanRow, PlanStatus, PriceRow, TrafficReset, VersionRow, Visibility } from './schemas'
 
 export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral'
@@ -218,43 +218,15 @@ export function activePrices(prices: readonly PriceRow[]): PriceRow[] {
 }
 
 /** 列表卡片的全部文案 */
-export function planListView(row: PlanRow): {
-  kind: string
-  price: string
-  priceSub: string
-  quota: string
-  quotaSub: string
-  lines: string
-  linesWarn: boolean
-  subs: string
-} {
-  const live = activePrices(row.prices)
-  let price = '未定价'
-  let priceSub = ''
-  if (row.kind === 'subscription') {
-    const first = live[0]
-    if (first) {
-      const tier = TIERS.find((t) => t.interval === first.billing_interval && t.count === first.interval_count)
-      price = `${formatMoney(first.unit_amount)} / ${tier?.short ?? periodLabel(first.billing_interval, first.interval_count)}`
-      priceSub = live.length > 1 ? `另有 ${live.length - 1} 个周期` : ''
-    }
-  } else {
-    const once = live.find((p) => p.billing_interval === 'one_time')
-    if (once) {
-      price = formatMoney(once.unit_amount)
-      priceSub = once.validity_days === null ? '一次性 · 永久有效' : `一次性 · 有效 ${once.validity_days} 天`
-    }
-  }
+/** 列表「额度」一格：流量（订阅按周期或每月、一次性是总量）与设备数，写成一行；「有效订阅」列的数字 */
+export function planListView(row: PlanRow): { quota: string; devices: string; subs: string } {
   const quota =
     row.traffic_bytes === null
       ? '不限流量'
       : row.kind === 'subscription'
         ? `${formatBytes(row.traffic_bytes)} / ${trafficSuffix(row.traffic_reset)}`
         : `${formatBytes(row.traffic_bytes)} 总量`
-  const quotaSub = `${row.max_devices === null ? '设备不限' : `${row.max_devices} 台设备`}${row.reset ? ' · 可重置' : ''}`
-  const lines = row.pool_ids.length === 0 ? '未绑定' : `${row.pool_ids.length} 个权限组`
-  const linesWarn = row.pool_ids.length === 0 || row.node_count === 0
-  return { kind: KIND_LABELS[row.kind], price, priceSub, quota, quotaSub, lines, linesWarn, subs: formatCount(row.active_subscriptions) }
+  return { quota, devices: row.max_devices === null ? '设备不限' : `${row.max_devices} 台`, subs: formatCount(row.active_subscriptions) }
 }
 
 // ===========================================================================
@@ -280,23 +252,21 @@ export function draftVersion(p: PlanDetail): VersionRow | undefined {
   return p.versions.find((v) => v.status === 'draft')
 }
 
-/** 详情页顶部横幅：只说明现状，没有按钮（改都在下面的表单里）。还没上架 → 分组问题 → 在售状态 */
-export function planBanner(p: PlanDetail): { tone: 'ok' | 'warn' | 'info'; title: string; body: string } {
+/**
+ * 详情页顶部横幅：只在要人处理或「上架了但没对外卖」时出现（12-06 减法：一切正常时不画，
+ * 有效订阅数已在标题下、开关状态在表单「销售」里，横幅再说一遍是重复）。还没上架 → 分组问题 → 没对外卖
+ */
+export function planBanner(p: PlanDetail): { tone: 'warn' | 'info'; title: string; body: string } | null {
   if (p.status === 'draft') return { tone: 'warn', title: '还没上架', body: '改好后勾「保存后上架」再保存，套餐才开始售卖。' }
   if (p.pool_ids.length === 0) return { tone: 'warn', title: '还没有绑定权限组', body: '买了这个套餐的用户会拿到一份空订阅，在下面「权限组」里选一个。' }
   if (p.node_count === 0) return { tone: 'warn', title: '权限组里没有可下发的节点', body: '这个套餐的订阅里将是 0 个节点。' }
-  const parts = [`${formatCount(p.active_subscriptions)} 个有效订阅`, p.visibility === 'hidden' ? '用户端不显示' : '用户端显示', p.allow_new_purchase ? '新购开放' : '新购已关闭']
-  if (p.kind === 'subscription') parts.push(p.allow_renewal ? '续费开放' : '续费已关闭')
-  const selling = p.allow_new_purchase && p.visibility !== 'hidden'
-  return { tone: p.allow_new_purchase ? 'ok' : 'info', title: selling ? '在售中' : '已上架，未对外售卖', body: parts.join(' · ') }
+  if (p.allow_new_purchase && p.visibility !== 'hidden') return null
+  return { tone: 'info', title: '已上架，未对外售卖', body: p.visibility === 'hidden' ? '用户端不显示，在下面「销售」里改。' : '新购已关闭，在下面「销售」里改。' }
 }
 
-/** 右栏「基本资料」：表单里改不了的事实 */
+/** 右栏：表单里改不了的事实（类型已写在标题下，不再列） */
 export function basicFacts(p: PlanDetail): Array<{ k: string; v: string; mono?: boolean; hint?: string }> {
-  const out: Array<{ k: string; v: string; mono?: boolean; hint?: string }> = [
-    { k: '代码', v: p.code, mono: true },
-    { k: '类型', v: KIND_LABELS[p.kind], hint: p.kind === 'subscription' ? '按时间算' : '按流量算，用完即止' },
-  ]
+  const out: Array<{ k: string; v: string; mono?: boolean; hint?: string }> = [{ k: '代码', v: p.code, mono: true }]
   if (p.kind === 'subscription') out.push({ k: '流量清零', v: TRAFFIC_RESET_OPTIONS.find((o) => o.value === p.traffic_reset)?.label ?? p.traffic_reset, hint: '建好后不能改' })
   out.push({ k: '当前版本', v: p.version === null ? '未上架' : `v${p.version}`, mono: p.version !== null })
   return out

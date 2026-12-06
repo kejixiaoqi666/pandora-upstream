@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { formatBytes } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Input, useToast } from '../../../ui'
+import { HoldButton, Input, useToast } from '../../../ui'
 import { endsIntent, useFailure, useIntentKey } from '../../actions'
 import { okSchema, resetDoneSchema, useInvalidateUsers, type SubscriptionRow } from './api'
 import { ActionModal } from './dialogs'
@@ -151,6 +151,7 @@ export function ResetTrafficDialog({
       busy={busy}
       confirm="重置"
       tone="danger"
+      holdButton={<HoldButton busy={busy} disabled={!subscription} onConfirm={() => void submit()}>按住重置</HoldButton>}
       disabled={!subscription}
       onCancel={close}
       onConfirm={() => void submit()}

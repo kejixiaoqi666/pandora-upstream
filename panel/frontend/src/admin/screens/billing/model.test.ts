@@ -72,7 +72,7 @@ import {
   providerKind,
   providerMode,
   providerProblems,
-  providerStats,
+  providerRowEntries,
   queriedView,
   providerNote,
   providerTags,
@@ -468,41 +468,39 @@ describe('late payments, providers and adjustments', () => {
     expect(providerNote(provider({ min_amount: 0, last_callback_at: '2026-09-24T11:50:00Z' }), now).text).toBe('最近回调 10 分钟前')
     expect(providerNote(provider({ enabled: false }), now).tone).toBe('danger')
     expect(providerNote(provider({ enabled: false }), now).text.startsWith('回调也不处理')).toBe(true)
-    expect(providerNote(provider({ code: 'offline' }), now).text).toContain('系统内置')
+    expect(providerNote(provider({ code: 'offline' }), now).text).toContain('结账页不显示')
   })
 
   it('builds provider status tags for the channel table', () => {
-    expect(providerTags(provider({}))).toEqual([{ label: '收新单中', tone: 'ok' }])
+    // 常态不标：收新单中的渠道一个标签都没有
+    expect(providerTags(provider({}))).toEqual([])
     expect(providerTags(provider({ accepting_new: false, has_credentials: false }))).toEqual([
       { label: '已停止新单', tone: 'warn' },
       { label: '未配置凭据', tone: 'warn' },
     ])
     expect(providerTags(provider({ enabled: false }))).toEqual([{ label: '已完全停用', tone: 'danger' }])
     expect(providerTags(provider({ adapter: 'btcpay', has_webhook_secret: false }))).toEqual([
-      { label: '收新单中', tone: 'ok' },
       { label: '未配置 Webhook 密钥', tone: 'warn' },
     ])
     expect(providerTags(provider({ code: 'offline' }))).toEqual([])
   })
 
-  it('aggregates provider stats excluding offline', () => {
-    const rows = [
-      provider({}),
-      provider({ code: 'epay2', accepting_new: false }),
-      provider({ code: 'offline' }),
-      provider({ code: 'epay3', has_credentials: false }),
-    ]
-    expect(providerStats(rows)).toEqual([
-      { n: 3, label: '个在线渠道', tone: 'neutral' },
-      { n: 2, label: '个收新单中', tone: 'ok' },
-      { n: 1, label: '个已停用或暂停', tone: 'neutral' },
-      { n: 1, label: '个未配置凭据', tone: 'warn' },
+  it('lists every row action in the ⋯ menu and says why the unavailable ones cannot run', () => {
+    const rows = [provider({ id: 'a', code: 'epay' }), provider({ id: 'b', code: 'epay2', has_credentials: false, notify_url: '' }), provider({ id: 'c', code: 'offline' })]
+    const first = providerRowEntries(rows[0]!, rows)
+    expect(first.map((e) => [e.key, e.reason])).toEqual([
+      ['up', '已在最前'],
+      ['down', null],
+      ['test', null],
+      ['copyUrl', null],
+      ['off', null],
     ])
-    expect(providerStats([provider({}), provider({ code: 'offline' })])).toEqual([
-      { n: 1, label: '个在线渠道', tone: 'neutral' },
-      { n: 1, label: '个收新单中', tone: 'ok' },
-      { n: 0, label: '个已停用或暂停', tone: 'neutral' },
-    ])
+    const second = providerRowEntries(rows[1]!, rows.slice(0, 2))
+    expect(second.find((e) => e.key === 'down')?.reason).toBe('已在最后')
+    expect(second.find((e) => e.key === 'test')?.reason).toBe('还没配置凭据')
+    expect(second.find((e) => e.key === 'copyUrl')?.reason).toBe('还没有回调地址')
+    expect(providerRowEntries(provider({ enabled: false }), rows).find((e) => e.key === 'off')?.reason).toBe('已经停用')
+    expect(providerRowEntries(rows[2]!, rows)).toEqual([])
   })
 
   it('labels provider kind', () => {

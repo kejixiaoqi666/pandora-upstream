@@ -50,14 +50,6 @@
 }
 
 /* 渠道格：渠道名一行、支付方式一行，各自省略号，不折行撑高 */
-.channelCell {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  line-height: 1.35;
-}
-
 .tone_ok {
   color: var(--ok);
 }

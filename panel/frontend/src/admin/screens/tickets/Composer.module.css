@@ -14,9 +14,10 @@
 .macros {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 8px 10px 0;
-  /* 不裁切：「全部 N」浮层从这一行向上弹出；放不下时 chip 自己缩短省略 */
+  /* 不裁切：「全部 N」浮层从这一行向上弹出；放不下时换行，chip 不缩（改前缩成「线…」「重…」只剩一个字） */
   min-width: 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
@@ -38,8 +39,7 @@
   all: unset;
   box-sizing: border-box;
   display: inline-flex;
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
   align-items: center;
   max-width: 160px;
   height: 24px;

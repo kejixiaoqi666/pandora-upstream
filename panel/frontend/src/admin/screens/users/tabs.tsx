@@ -7,7 +7,7 @@ import { subActions, type SubActionKey } from './detail'
 import { ADJUST_SHORTCUTS, isAdjustShortcut, type AdjustKey } from './adjust'
 import { AdjustDialog } from './AdjustDialog'
 import { BalanceEntries } from './BalanceEntries'
-import { BalanceForm, RevealDialog, RotateDialog, TerminateDialog } from './dialogs'
+import { RevealDialog, RotateDialog, TerminateDialog } from './dialogs'
 import { ExtendDialog } from './ExtendDialog'
 import { GrantTrafficDialog } from './GrantTrafficDialog'
 import { useInvalidateUsers, type SubscriptionRow, type UserDetail } from './api'
@@ -212,15 +212,13 @@ export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
 export function OrdersTab({
   d,
   now,
-  balanceOpen,
   onBalanceOpen,
 }: {
   d: UserDetail
   now: Date
-  balanceOpen: boolean
-  onBalanceOpen: (open: boolean) => void
+  /** 打开调整余额弹窗（挂在详情页上，与页头、行菜单同一个） */
+  onBalanceOpen: () => void
 }) {
-  const invalidate = useInvalidateUsers()
   const notDeleted = d.status !== 'deleted'
 
   return (
@@ -234,7 +232,7 @@ export function OrdersTab({
           {/* 已注销的账号只留「调整余额」（只能扣减）：彻底删除前要把余额清零 */}
           {(notDeleted || d.balance > 0) && (
             <div className={css.topActions}>
-              <Button size="sm" aria-expanded={balanceOpen} onClick={() => onBalanceOpen(!balanceOpen)}>
+              <Button size="sm" onClick={onBalanceOpen}>
                 调整余额
               </Button>
               {notDeleted && (
@@ -245,9 +243,6 @@ export function OrdersTab({
             </div>
           )}
         </div>
-        {balanceOpen && (notDeleted || d.balance > 0) && (
-          <BalanceForm user={d} onClose={() => onBalanceOpen(false)} onDone={() => void invalidate()} />
-        )}
       </section>
 
       {/* 按用户 id 作 key：换用户时翻页回到第一页 */}

@@ -34,8 +34,30 @@
 
 .acts {
   display: inline-flex;
+  align-items: center;
   gap: 8px;
   justify-content: flex-end;
+}
+
+.nameLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 查订阅编号：筛选条右侧，结果接在下面 */
+.lookup {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+}
+
+.menuTrigger {
+  padding: 0 6px;
+  color: var(--text-2);
+  font-size: var(--fs-h3);
+  line-height: 1;
 }
 
 /* 专属折扣比统一更优惠时的确认提示 */

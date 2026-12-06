@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { Button, Input, Modal, Segmented, Switch } from '../../../ui'
-import { COUPON_BATCH_MAX, buildCouponRequest, emptyCouponForm, type CouponForm as Form, type FieldErrors } from './logic'
+import { COUPON_BATCH_MAX, buildCouponRequest, emptyCouponForm, unshownCouponErrors, type CouponForm as Form, type FieldErrors } from './logic'
 import local from './Coupons.module.css'
 import css from './marketing.module.css'
 import { useFailure, useIntentKey, useInvalidateMarketing } from './queries'
@@ -133,6 +133,11 @@ function CouponFormInner({
   return (
     <>
       <form id={formId} className={css.stack} onSubmit={onSubmit} noValidate>
+        {unshownCouponErrors(errors).map((msg) => (
+          <div key={msg} role="alert" className={local.formError}>
+            {msg}
+          </div>
+        ))}
         <div className={local.section}>券码</div>
         {batch ? (
           <>
@@ -285,6 +290,12 @@ function CouponFormInner({
               />
             ))}
             {activePlans.length === 0 && <span className={local.faint}>还没有在售套餐。</span>}
+          </div>
+        )}
+        {/* 后端拒绝套餐（有套餐已不存在、超过 200 个）时原因落在勾选区下面；改前没有位置显示，点「创建」毫无反应 */}
+        {errors.applicable_plan_ids && (
+          <div role="alert" className={local.formError}>
+            {errors.applicable_plan_ids}
           </div>
         )}
       </form>

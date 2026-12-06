@@ -170,15 +170,15 @@ export function Coupons({ rest }: { rest: string[] }) {
                       <span className={local.codeCell}>
                         <span className={local.codeMain}>{c.code}</span>
                         {batchLabel && <span className={local.codeSub}>{batchLabel}</span>}
-                        {/* 手机上隐藏了使用与有效期两列，挪到这里一行 */}
+                        {/* 手机上隐藏了优惠、使用与有效期三列，挪到这里一行（改前优惠列在 375 宽只剩 18 px，被挤成 4 行） */}
                         <span className={`${local.codeSub} m-only`}>
-                          {usage(c).label} · {couponPeriodLabel(c, new Date()).short}
+                          {discountLabel(c)} · {usage(c).label} · {couponPeriodLabel(c, new Date()).short}
                         </span>
                       </span>
                     )
                   },
                 },
-                { key: 'discount', header: '优惠', render: (c) => <span className={local.offCell}>{discountLabel(c)}</span> },
+                { key: 'discount', header: '优惠', hideOnMobile: true, render: (c) => <span className={local.offCell}>{discountLabel(c)}</span> },
                 {
                   key: 'plans',
                   header: '适用套餐',

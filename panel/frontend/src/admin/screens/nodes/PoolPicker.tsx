@@ -32,7 +32,7 @@ export function PoolPicker({
 }) {
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id])
   return (
-    <div className={css.picker} role="group" aria-label={label}>
+    <div className={css.picker} role="group" aria-label={label} data-invalid={error ? '' : undefined}>
       <div className={css.label}>{label}</div>
       {pools.length === 0 ? (
         <p className={css.hint}>{emptyText}</p>

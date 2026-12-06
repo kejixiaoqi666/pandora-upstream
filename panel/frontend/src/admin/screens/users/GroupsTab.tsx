@@ -154,22 +154,22 @@ export function GroupsTab() {
             <a className={gcss.viewLink} href={href('/users/list', { g: g.id })}>
               查看成员
             </a>
-            <Button variant="text" size="xs" className={gcss.hideMobile} onClick={() => openEdit(g)}>
+            <Button variant="text" size="xs" onClick={() => openEdit(g)}>
               编辑
             </Button>
             {g.status === 'disabled' ? (
-              <Button variant="text" size="xs" className={`${gcss.dangerHover} ${gcss.hideMobile}`} busy={statusBusy === g.id} onClick={() => void setStatus(g, false)}>
+              <Button variant="text" size="xs" className={gcss.dangerHover} busy={statusBusy === g.id} onClick={() => void setStatus(g, false)}>
                 启用
               </Button>
             ) : (
-              <Button variant="text" size="xs" className={`${gcss.dangerHover} ${gcss.hideMobile}`} title={GROUP_DISABLE_NOTICE} busy={statusBusy === g.id} onClick={() => void setStatus(g, true)}>
+              <Button variant="text" size="xs" className={gcss.dangerHover} title={GROUP_DISABLE_NOTICE} busy={statusBusy === g.id} onClick={() => void setStatus(g, true)}>
                 停用
               </Button>
             )}
             <Button
               variant="text"
               size="xs"
-              className={`${gcss.dangerHover} ${gcss.hideMobile}`}
+              className={gcss.dangerHover}
               disabled={blocker !== null}
               title={blocker ?? undefined}
               onClick={() => setDeleting(g)}

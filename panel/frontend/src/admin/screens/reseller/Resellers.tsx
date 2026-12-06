@@ -3,10 +3,10 @@ import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, FilterTabs, HoldButton, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
+import { Button, FilterTabs, Input, Menu, Modal, Pager, QueryView, SearchField, Table, Tag, TextArea, Toolbar, useToast } from '../../../ui'
 import { formatDateTime } from '../marketing/logic'
 import { PAGE, useFailure, useInvalidateReseller, useResellerSettings, useResellers, type Reseller, type ResellerSettings } from './api'
-import { DAILY_LIMIT_MAX, RESELLER_STATUS, aboveUnified, aboveUnifiedText, bpToPercent, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, unifiedFromConflict } from './logic'
+import { DAILY_LIMIT_MAX, aboveUnified, aboveUnifiedText, bpToPercent, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, resellerRowEntries, ownDiscountBody, parseFilter, unifiedFromConflict } from './logic'
 import css from './reseller.module.css'
 
 const matches = z.array(z.object({id:z.string(),owner:z.string(),plan:z.string(),label:z.string()}))
@@ -14,7 +14,8 @@ function NumberLookup(){
   const api=useApi(), [raw,setRaw]=useState(''); const q=raw.trim().toLowerCase();
   const valid=/^(?:[a-f0-9]{8}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(q)
   const query=useQuery({queryKey:['admin','reseller','lookup',q],enabled:valid,queryFn:({signal})=>api.get('v1/reseller/subscription-lookup',matches,{signal,query:{q}})})
-  return <section><Input label="查分销订阅编号" placeholder="输入完整编号或末 8 位" value={raw} onChange={e=>setRaw(e.target.value)}/>{q && !valid && <p>请输入 8 位十六进制尾号或完整编号。</p>}{valid && <QueryView query={query} isEmpty={rows=>rows.length===0} empty={<p>没有匹配的分销订阅</p>}>{rows=><ul>{rows.map(r=><li key={r.id}>{r.plan} · {r.label||'无备注'} · <code>{r.id}</code> · <a href={href('/users/list/'+r.owner)}>查看所属分销商</a></li>)}</ul>}</QueryView>}</section>
+  // 排查工具，偶尔才用：放在筛选条右侧，不再整宽占住首屏
+  return <section className={css.lookup}><SearchField width={240} aria-label="查分销订阅编号" placeholder="查订阅编号（末 8 位）" value={raw} onChange={e=>setRaw(e.target.value)}/>{q && !valid && <p>请输入 8 位十六进制尾号或完整编号。</p>}{valid && <QueryView query={query} isEmpty={rows=>rows.length===0} empty={<p>没有匹配的分销订阅</p>}>{rows=><ul>{rows.map(r=><li key={r.id}>{r.plan} · {r.label||'无备注'} · <code>{r.id}</code> · <a href={href('/users/list/'+r.owner)}>查看所属分销商</a></li>)}</ul>}</QueryView>}</section>
 }
 
 const STATUSES = ['active', 'suspended'] as const
@@ -40,8 +41,8 @@ export function Resellers() {
 
   return (
     <div className={css.stack}>
-      <NumberLookup />
-      <FilterTabs<Filter>
+      <Toolbar end={<NumberLookup />}>
+        <FilterTabs<Filter>
         label="按状态筛选"
         value={filter}
         onChange={pick}
@@ -51,6 +52,7 @@ export function Resellers() {
           { value: 'suspended', label: '已暂停' },
         ]}
       />
+      </Toolbar>
       <QueryView query={list} empty={null}>
         {(data) => (
           <Table<Reseller>
@@ -64,12 +66,15 @@ export function Resellers() {
               {
                 key: 'user',
                 header: '分销商',
-                width: '22%',
                 render: (m) => (
                   <span className={css.cell}>
-                    <a className={css.main} href={href(`/users/list/${m.user_id}`)} title="打开用户详情：余额、订单、调整余额都在那里">
-                      {m.email || '已注销的用户'}
-                    </a>
+                    <span className={css.nameLine}>
+                      <a className={css.main} href={href(`/users/list/${m.user_id}`)} title={`${formatDateTime(m.approved_at)} 通过 · 点开看余额、订单、调整余额`}>
+                        {m.email || '已注销的用户'}
+                      </a>
+                      {/* 常态不标，只标例外 */}
+                      {m.status === 'suspended' && <Tag tone="warn">已暂停</Tag>}
+                    </span>
                     <span className={`${css.sub} m-only`}>品牌名：{m.brand_name || '没设（用套餐名）'}</span>
                     {m.telegram_url && <span className={`${css.sub} ${css.main} m-only`}>TG 群：{m.telegram_url.replace(/^https:\/\//, '')}</span>}
                     <span className={`${css.sub} m-only`}>
@@ -123,29 +128,36 @@ export function Resellers() {
                   </span>
                 ),
               },
-              { key: 'at', header: '通过时间', width: '120px', hideOnMobile: true, render: (m) => formatDateTime(m.approved_at) },
-              { key: 'status', header: '状态', width: '84px', render: (m) => <Tag tone={RESELLER_STATUS[m.status].tone}>{RESELLER_STATUS[m.status].label}</Tag> },
               {
                 key: 'actions',
                 header: '',
-                width: '250px',
+                width: '96px',
                 align: 'right',
                 render: (m) => (
                   <span className={css.acts}>
                     <Button size="sm" variant="text" onClick={() => setPricing(m)}>
                       折扣
                     </Button>
-                    <Button size="sm" variant="text" onClick={() => setNoting(m)}>
-                      备注
-                    </Button>
-                    {m.telegram_url && (
-                      <Button size="sm" variant="text" busy={clearTg.busy === m.user_id} onClick={() => void clearTg.run(m)} title="群不合适时清掉，客户的导入页随即不再显示；后台不能代填">
-                        清 TG 群
-                      </Button>
-                    )}
-                    <Button size="sm" variant={m.status === 'active' ? 'danger' : 'primary'} busy={toggle.busy === m.user_id} onClick={() => void toggle.run(m, m.status === 'active' ? 'suspended' : 'active')}>
-                      {m.status === 'active' ? '暂停' : '恢复'}
-                    </Button>
+                    <Menu
+                      label={`${m.email} 的操作`}
+                      triggerLabel={`${m.email} 的操作`}
+                      triggerClassName={css.menuTrigger}
+                      trigger={<span aria-hidden="true">⋯</span>}
+                      align="end"
+                      entries={resellerRowEntries(m).map((e) => ({
+                        kind: 'item' as const,
+                        key: e.key,
+                        label: e.label,
+                        danger: e.danger,
+                        disabled: e.reason !== null || toggle.busy === m.user_id || clearTg.busy === m.user_id,
+                        hint: e.reason ?? undefined,
+                        onSelect: () => {
+                          if (e.key === 'note') setNoting(m)
+                          else if (e.key === 'clearTg') void clearTg.run(m)
+                          else void toggle.run(m, m.status === 'active' ? 'suspended' : 'active')
+                        },
+                      }))}
+                    />
                   </span>
                 ),
               },
@@ -265,7 +277,7 @@ function NoteDialog({ reseller, onClose }: { reseller: Reseller | null; onClose:
 }
 
 // 专属折扣与每天上限：留空 = 跟统一值；只影响之后的开通与续费，已卖出的不动。动钱，填完点保存。
-// 专属折扣比统一折扣更优惠时要长按确认（用户 12-01 定）；后端没收到确认回 409，带当时的统一折扣，同样进确认。
+// 专属折扣比统一折扣更优惠时要再确认一次（用户 12-01 定）；后端没收到确认回 409，带当时的统一折扣，同样进确认。
 function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | null; unified: ResellerSettings | undefined; onClose: () => void }) {
   const api = useApi()
   const toast = useToast()
@@ -340,9 +352,10 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
             <Button size="dialog" onClick={() => setConfirming(null)} disabled={save.isPending}>
               返回修改
             </Button>
-            <HoldButton size="dialog" variant="primary" confirmAgainLabel="再点一次确认保存" doneLabel="已保存" onConfirm={() => confirm()}>
-              按住确认保存
-            </HoldButton>
+            {/* 改专属折扣不算高风险（随时改回），普通确认（xiaobai 12-06 定的长按清单） */}
+            <Button size="dialog" variant="primary" busy={save.isPending} onClick={() => void confirm()}>
+              确认保存
+            </Button>
           </>
         ) : (
           <>
@@ -398,7 +411,7 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
         />
         {confirming !== null && ownBp !== null && (
           <p className={css.confirm} role="alert">
-            {aboveUnifiedText(ownBp, confirming)}。开通与续费照专属折扣算，按住下面的按钮确认保存。
+            {aboveUnifiedText(ownBp, confirming)}。开通与续费照专属折扣算，点下面的按钮确认保存。
           </p>
         )}
         <p className={css.sub}>只影响这位分销商之后的开通与续费；已经卖出去的订阅不动，销毁退款仍按当时实付算。</p>

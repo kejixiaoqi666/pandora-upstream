@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Empty, Input, QueryView, Select, Table, Tag, TextArea, useToast } from '../../../ui'
+import { Button, Empty, HoldButton, Input, QueryView, Select, Table, Tag, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { Callout, SectionTitle } from '../../kit'
 import { useNodes } from '../nodes/queries'
@@ -309,7 +309,7 @@ function RevokeGrantDialog({ grant, onClose }: { grant: Grant | null; onClose: (
     }
   }
   return (
-    <ActionModal open={grant !== null} title="收回独立节点" busy={busy} confirm="确认收回" tone="danger" onCancel={onClose} onConfirm={() => void submit()}>
+    <ActionModal open={grant !== null} title="收回独立节点" busy={busy} confirm="收回" tone="danger" holdButton={<HoldButton busy={busy} onConfirm={() => void submit()}>按住收回</HoldButton>} onCancel={onClose} onConfirm={() => void submit()}>
       <p className={css.dialogText}>
         收回后「{grant?.node_name}」立刻从 {grant?.user_email} 的订阅里消失，也不再放行他连接。需要的话可以重新授权。
       </p>

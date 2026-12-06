@@ -6,18 +6,26 @@
   overflow: hidden;
 }
 
-.name {
-  font-weight: var(--fw-regular);
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* 用户格一行：邮箱 + 非正常时的状态 + 备注，邮箱优先占宽、其余省略 */
+.nameLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   white-space: nowrap;
 }
 
-.id {
+.nameLine > :not(.name) {
   flex: none;
-  font-family: var(--font-mono);
-  font-size: var(--fs-body-sm);
-  color: var(--text-2);
+}
+
+.nameLine > .note {
+  flex: 0 1 auto;
+}
+
+.name {
+  min-width: 0;
+  font-weight: var(--fw-regular);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -58,37 +66,6 @@
   white-space: nowrap;
 }
 
-/* 用户格第二行：短 ID · 备注 */
-.idLine {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.track {
-  display: block;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--surface-3);
-  overflow: hidden;
-  margin-top: 4px;
-}
-
-.fill {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--text-2);
-}
-
-.fillWarn {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--warn);
-}
-
 .toneWarn {
   color: var(--warn);
 }
@@ -120,7 +97,7 @@
   }
 }
 
-/* 用户名下的后台备注：一行，超出省略 */
+/* 邮箱后的后台备注：超出省略 */
 .note {
   min-width: 0;
   font-size: var(--fs-body-sm);
@@ -135,13 +112,6 @@
   color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 注册时间：日期时间一行不换 */
-.when {
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -174,7 +144,7 @@
   margin-left: 6px;
 }
 
-/* 行末：「详情」「停用 / 启用」文字动作 + 「⋯」菜单，靠右排一行 */
+/* 行末：「停用 / 启用」文字动作 + 「⋯」菜单，靠右排一行 */
 .rowActs {
   display: inline-flex;
   align-items: center;

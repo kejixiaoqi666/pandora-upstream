@@ -13,6 +13,7 @@ export type RowActionKey =
   | 'referrer'
   | 'password'
   | 'mail'
+  | 'balance'
   | 'order'
   | 'reveal'
   | 'rotate'
@@ -27,9 +28,9 @@ export type RowActionKey =
   | 'insider'
 
 /** 要弹对话框的几项（对话框由 UserMore.tsx 的 UserDialogs 统一挂载）；启停直接做（statusAction.ts）；其余是跳转 */
-export type DialogAction = Extract<RowActionKey, 'email' | 'note' | 'referrer' | 'password' | 'mail' | 'reveal' | 'rotate' | 'resetTraffic' | 'delete' | 'purge' | 'insider'>
+export type DialogAction = Extract<RowActionKey, 'email' | 'note' | 'referrer' | 'password' | 'mail' | 'balance' | 'reveal' | 'rotate' | 'resetTraffic' | 'delete' | 'purge' | 'insider'>
 
-const DIALOG_ACTIONS: ReadonlySet<RowActionKey> = new Set<DialogAction>(['email', 'note', 'referrer', 'password', 'mail', 'reveal', 'rotate', 'resetTraffic', 'delete', 'purge', 'insider'])
+const DIALOG_ACTIONS: ReadonlySet<RowActionKey> = new Set<DialogAction>(['email', 'note', 'referrer', 'password', 'mail', 'balance', 'reveal', 'rotate', 'resetTraffic', 'delete', 'purge', 'insider'])
 
 export function isDialogAction(key: RowActionKey): key is DialogAction {
   return DIALOG_ACTIONS.has(key)
@@ -74,7 +75,9 @@ export function rowActions(u: ActionSubject): RowAction[] {
     { key: 'referrer', label: '修改邀请人', reason: gone },
     { key: 'password', label: '重置登录密码', reason: gone },
     { key: 'mail', label: '发邮件', reason: gone },
-    { key: 'order', label: '分配订单', reason: gone, separator: true },
+    // 12-06 对比实验：调余额不用先进详情（改前 6 次点击、3 次跳页），一个弹窗里填写并长按确认
+    { key: 'balance', label: '调整余额', reason: gone, separator: true },
+    { key: 'order', label: '分配订单', reason: gone },
     { key: 'reveal', label: '复制订阅链接', reason: noSub },
     { key: 'rotate', label: '重置订阅链接', reason: noSub },
     { key: 'resetTraffic', label: '重置流量', reason: noSub },
@@ -92,10 +95,29 @@ export function rowActions(u: ActionSubject): RowAction[] {
   ]
 }
 
+/**
+ * 菜单分两级（12-06 xiaobai 定「⋯」一级不超过 8 项，不常用的收进「更多」）：一级按组排，组间画分隔线。
+ * 依据：对比实验的高频任务「找到用户并改余额」；客服常做的「用户连不上」三件（复制、重置订阅链接，重置流量）与重置密码；
+ * 处置只留封禁（停用、启用行内已有按钮）。资料修改、TA 的订单 / 流量在详情右栏和页签里都有，注销、彻底删除、内鬼组不常用又危险。
+ */
+const PRIMARY_GROUPS: readonly (readonly RowActionKey[])[] = [['detail'], ['balance', 'reveal', 'rotate', 'resetTraffic', 'password'], ['ban']]
+const PRIMARY_KEYS: ReadonlySet<RowActionKey> = new Set(PRIMARY_GROUPS.flat())
+
+export function splitActions(actions: readonly RowAction[]): { primary: RowAction[]; more: RowAction[] } {
+  const byKey = new Map(actions.map((a) => [a.key, a]))
+  const primary = PRIMARY_GROUPS.flatMap((group, i) =>
+    group.flatMap((key, j) => {
+      const a = byKey.get(key)
+      return a ? [{ ...a, separator: i > 0 && j === 0 }] : []
+    }),
+  )
+  return { primary, more: actions.filter((a) => !PRIMARY_KEYS.has(a.key)) }
+}
+
 export type BulkKind = 'disable' | 'enable' | 'group' | 'delete'
 
 export const BULK_LABEL: Readonly<Record<BulkKind, string>> = {
-  disable: '禁用',
+  disable: '停用',
   enable: '启用',
   group: '调整用户组',
   delete: '注销',
@@ -109,7 +131,7 @@ export interface BulkPlan<T> {
 }
 
 /**
- * 批量时谁能做：禁用只给正常的；启用只给已停用或封禁的；注销只给没注销的；调整用户组给没注销的。
+ * 批量时谁能做：停用只给正常的；启用只给已停用或封禁的；注销只给没注销的；调整用户组给没注销的。
  * 管理员账号、最后一个管理员这类只有后端知道，做的时候由后端拒绝、计入失败。
  */
 export function bulkPlan<T extends { status: UserStatus }>(rows: readonly T[], kind: BulkKind): BulkPlan<T> {

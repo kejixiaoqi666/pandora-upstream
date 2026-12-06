@@ -2,7 +2,7 @@ import { CalendarAdd01Icon, ChartHistogramIcon, Wallet01Icon } from '@hugeicons-
 import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
-import { Button, Menu, QueryView, Tag } from '../../../ui'
+import { Button, QueryView, Tag } from '../../../ui'
 import { Avatar, Callout, CopyButton, DetailPage, StatusBanner, StatusDot } from '../../kit'
 import { useInvalidateUsers, useUser, useUserLegacyOrders, type UserDetail as UserDetailData } from './api'
 import css from './Detail.module.css'
@@ -23,7 +23,7 @@ import { UserSide } from './UserSide'
 import { userBanner } from './userBanner'
 import { isDialogAction, isStatusAction, STATUS_ACTIONS, type DialogAction, type RowActionKey } from './rowActions'
 import { useSetStatus } from './statusAction'
-import { UserDialogs, userMenuEntries } from './UserMore'
+import { ActionMenu, UserDialogs, userMenuActions } from './UserMore'
 
 type DetailProps = {
   id: string
@@ -52,11 +52,10 @@ export function UserDetail({ id, tab, onTab, backHref, stacked, now }: DetailPro
 }
 
 function Body({ d, tab, onTab, back, stacked, now }: { d: UserDetailData; tab: DetailTab; onTab: (t: DetailTab) => void; back?: { href: string; label: string }; stacked?: boolean; now: Date }) {
-  const [balanceOpen, setBalanceOpen] = useState(false)
   const [grantOpen, setGrantOpen] = useState(false)
   const [dialog, setDialog] = useState<DialogAction | null>(null)
   const invalidate = useInvalidateUsers()
-  const setStatus = useSetStatus()
+  const { setStatus, confirm: statusConfirm } = useSetStatus()
   // 第一页同时用来判断这个人有没有迁入的旧站订单（页签里翻到第一页时不再多发请求）
   const legacy = useUserLegacyOrders(d.id, 0)
   const deleted = d.status === 'deleted'
@@ -74,12 +73,10 @@ function Body({ d, tab, onTab, back, stacked, now }: { d: UserDetailData; tab: D
     navigate('/billing/orders', { query: { new: d.id } })
   }
 
-  const adjustBalance = () => {
-    setBalanceOpen(true)
-    onTab('orders')
-  }
+  // 页头、右栏、「订单与余额」与「更多操作」都打开同一个调整余额弹窗，不切页签
+  const adjustBalance = () => setDialog('balance')
 
-  // 「更多操作」选了哪一项：停用 / 封禁 / 启用直接做，要弹对话框的挂对话框，其余是跳转（订单、流量与设备就是本页的页签）
+  // 「更多操作」选了哪一项：停用 / 封禁先长按确认、启用直接做，要弹对话框的挂对话框，其余是跳转（订单、流量与设备就是本页的页签）
   const runMenu = (key: RowActionKey) => {
     if (isStatusAction(key)) return void setStatus(d, STATUS_ACTIONS[key])
     if (isDialogAction(key)) return setDialog(key)
@@ -118,12 +115,13 @@ function Body({ d, tab, onTab, back, stacked, now }: { d: UserDetailData; tab: D
                 <Button size="sm" icon={Wallet01Icon} onClick={adjustBalance}>
                   调整余额
                 </Button>
-                <Menu
+                <ActionMenu
                   label="更多操作"
                   trigger={<>更多操作 ▾</>}
                   triggerClassName={css.moreTrigger}
                   align="end"
-                  entries={userMenuEntries(d, runMenu)}
+                  actions={userMenuActions(d)}
+                  run={runMenu}
                 />
               </>
             )
@@ -146,7 +144,7 @@ function Body({ d, tab, onTab, back, stacked, now }: { d: UserDetailData; tab: D
         {tab === 'profile' && <ProfileTab d={d} now={now} onViewOrders={() => onTab('orders')} />}
         {tab === 'sub' && <SubscriptionsTab d={d} now={now} />}
         {tab === 'traffic' && <TrafficTab d={d} />}
-        {tab === 'orders' && <OrdersTab d={d} now={now} balanceOpen={balanceOpen} onBalanceOpen={setBalanceOpen} />}
+        {tab === 'orders' && <OrdersTab d={d} now={now} onBalanceOpen={adjustBalance} />}
         {tab === 'legacy' && <LegacyOrdersTab d={d} />}
         {tab === 'referral' && <ReferralTab d={d} now={now} />}
         {tab === 'timeline' && <TimelineTab d={d} />}
@@ -156,6 +154,7 @@ function Body({ d, tab, onTab, back, stacked, now }: { d: UserDetailData; tab: D
         {tab === 'fetches' && <SubFetchTab d={d} now={now} />}
       </DetailPage>
       <UserDialogs d={d} dialog={dialog} onClose={() => setDialog(null)} />
+      {statusConfirm}
       <GrantTrafficDialog user={d} subscription={grantOpen ? target ?? null : null} onClose={() => setGrantOpen(false)} onDone={() => void invalidate()} />
     </>
   )

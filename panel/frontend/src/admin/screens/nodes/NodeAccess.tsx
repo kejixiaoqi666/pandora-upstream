@@ -517,6 +517,7 @@ function NodeRelaysSection({ node }: { node: NodeRow }) {
       <ConfirmModal
         open={deletingRelay !== null}
         title={`删除中转「${deletingRelay?.name}」？`}
+        tone="danger"
         body="删除后订阅里立即去掉这条中转。"
         confirmLabel="删除"
         onConfirm={() => {

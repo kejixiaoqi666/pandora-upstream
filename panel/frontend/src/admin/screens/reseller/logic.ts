@@ -13,11 +13,6 @@ export const APPLICATION_STATUS: Readonly<Record<Application['status'], { label:
   rejected: { label: '已驳回', tone: 'neutral' },
 }
 
-export const RESELLER_STATUS: Readonly<Record<Reseller['status'], { label: string; tone: 'ok' | 'danger' }>> = {
-  active: { label: '正常', tone: 'ok' },
-  suspended: { label: '已暂停', tone: 'danger' },
-}
-
 /** 万分比 → 编辑框里的百分数文字（2000 → "20"，1250 → "12.5"） */
 export function bpToPercent(bp: number): string {
   return String(bp / 100)
@@ -148,6 +143,20 @@ export function noteProblem(note: string): string | undefined {
 }
 
 /** 地址里的筛选值：认不出的回空串（= 全部） */
+export type ResellerRowKey = 'note' | 'clearTg' | 'toggle'
+
+/**
+ * 分销商行末「⋯」：备注、清 TG 群、暂停 / 恢复（暂停可在提示条里撤销，所以不弹确认）。行上只露「折扣」（最常改的那一项）。
+ * 不能做的项照样列出，右侧写原因（不藏进悬停提示）。
+ */
+export function resellerRowEntries(m: Pick<Reseller, 'status' | 'telegram_url' | 'note'>): Array<{ key: ResellerRowKey; label: string; reason: string | null; danger?: true }> {
+  return [
+    { key: 'note', label: m.note ? '改备注' : '写备注', reason: null },
+    { key: 'clearTg', label: '清掉 TG 群', reason: m.telegram_url ? null : '没填 TG 群' },
+    m.status === 'active' ? { key: 'toggle', label: '暂停', reason: null, danger: true } : { key: 'toggle', label: '恢复', reason: null },
+  ]
+}
+
 export function parseFilter<T extends string>(raw: string | null, allowed: readonly T[]): T | '' {
   return raw !== null && (allowed as readonly string[]).includes(raw) ? (raw as T) : ''
 }

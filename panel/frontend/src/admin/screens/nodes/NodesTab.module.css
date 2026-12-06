@@ -10,13 +10,26 @@
   flex: 1;
 }
 
+.count {
+  margin-left: 4px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.sortHint {
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+/* 「完成排序」和「取消」是一对，窄屏折行时也不拆开 */
+.sortActions {
+  display: inline-flex;
+  gap: 8px;
+}
+
 .dimmed {
   opacity: 0.5;
   pointer-events: none;
-}
-
-.hideNarrow {
-  display: inline-flex;
 }
 
 .chipf {
@@ -59,11 +72,12 @@
 
 .grid {
   display: grid;
-  /* 勾选 | 节点 | 服务器 | 权限组 | 在线 | 24h 流量 | 诊断 | 启用 | 状态 | 详情 + 菜单（没有负载列，CPU 过高由「诊断」说） */
-  grid-template-columns: 28px minmax(220px, 2fr) minmax(84px, 0.8fr) minmax(100px, 0.9fr) 76px 120px minmax(110px, 0.9fr) 44px 112px 84px;
-  gap: 8px;
+  /* 勾选 | 节点（名称 + 协议 · 服务器）| 权限组 | 在线 | 24h 流量 | 显示 | 状态（含诊断）| 菜单。
+     12-06 起服务器并进名称下一行、诊断并进状态，「详情」由整行点击代替 */
+  grid-template-columns: 28px minmax(240px, 2fr) minmax(90px, 1fr) 64px 96px 56px minmax(150px, 1.3fr) 32px;
+  gap: 12px;
   align-items: center;
-  min-width: 960px;
+  min-width: 860px;
   padding: 0 var(--space-16);
 }
 
@@ -75,10 +89,10 @@
 }
 
 .line {
-  min-height: 60px;
+  min-height: 56px;
   border-bottom: 1px solid var(--border);
   content-visibility: auto;
-  contain-intrinsic-block-size: auto 60px;
+  contain-intrinsic-block-size: auto 56px;
 }
 
 /* content-visibility: auto 自带绘制裁剪与独立层叠，行内「⋯」菜单会被本行底边裁掉、还被下一行盖住；菜单打开时这一行放开 */
@@ -106,10 +120,15 @@
   opacity: 0.55;
 }
 
+.clickable {
+  cursor: pointer;
+}
+
 .nameCell {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: 2px;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -124,15 +143,9 @@
   cursor: default;
 }
 
-.nameCell:hover:not(:disabled) .nameLine {
+.clickable:hover .nameLine,
+.nameCell:focus-visible .nameLine {
   color: var(--link-hover);
-}
-
-.nameBlock {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 3px;
 }
 
 .nameRow {
@@ -140,6 +153,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .nameLine {
@@ -158,83 +172,24 @@
   color: var(--text-2);
 }
 
-.addrRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 34px;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-body-sm);
-  color: var(--text-2);
-}
-
-.nsubAddr {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-/* 名称后面的标签：一行，放不下的从右边截掉（全文在「+N」与详情里） */
-.tagsInline {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.tagsInline:empty {
-  display: none;
-}
-
-.tagsInline > * {
-  flex: none;
-}
-
 .mobileSummary {
   display: none;
-  margin-left: 26px;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   white-space: normal;
 }
 
-/* 在线人数：数字用正文大小的主色（是这一页最要紧的读数），没人在线或没数据时退成灰色 */
-.onlineCell {
-  font-variant-numeric: tabular-nums;
-}
-
-.onlineValue {
-  font-size: var(--fs-h3);
-  font-weight: var(--fw-semibold);
-  color: var(--text);
-}
-
-.onlineIdle {
-  font-size: var(--fs-h3);
-  color: var(--text-2);
-}
-
-.trafficLine {
-  display: block;
-  white-space: nowrap;
-}
-
-.trafficFaint {
-  font-size: var(--fs-body-sm);
-  color: var(--text-2);
-}
-
-.trafficWarn {
-  color: var(--warn);
-}
-
 /* 状态区（启用开关 | 状态 | 菜单）：桌面是三个独立的网格列，手机上叠成一列 */
 .stateCell {
   display: contents;
+}
+
+.switchCell {
+  justify-content: center;
+}
+
+.switchHead {
+  text-align: center;
 }
 
 .switchCell,
@@ -251,42 +206,6 @@
   justify-content: flex-end;
 }
 
-.poolCell {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.proto {
-  flex: none;
-  padding: 0 5px;
-  border-radius: var(--radius-tag);
-  background: var(--surface-3);
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-  line-height: 18px;
-}
-
-.diagCell {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-  min-width: 0;
-  font-size: var(--fs-body-sm);
-  line-height: 1.4;
-}
-
-.diagText {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: var(--fw-regular);
-}
-
 .diag_danger {
   color: var(--danger);
 }
@@ -299,29 +218,47 @@
   color: var(--info);
 }
 
+/* 名称下一行：协议 · 服务器（· 独立售卖），纯文字不加框 */
+.subPart {
+  white-space: nowrap;
+}
+
+.sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+/* 没有数的格（—、0）退成灰色，有数的照常 */
+.idle {
+  color: var(--text-2);
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--fs-body-sm);
+}
+
+.status > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .diagAction {
+  font-size: var(--fs-body-sm);
   color: var(--info);
   text-decoration: none;
 }
 
 .diagAction:hover {
   color: var(--link-hover);
-}
-
-.mobileDiag {
-  display: none;
-  margin-top: 2px;
-  font-size: var(--fs-body-sm);
-  font-weight: var(--fw-regular);
-}
-
-.relayCount {
-  flex: none;
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-  font-family: var(--font-mono);
-  white-space: nowrap;
-  user-select: none;
 }
 
 .tfoot {
@@ -340,10 +277,6 @@
 }
 
 @media (max-width: 639px) {
-  .hideNarrow {
-    display: none !important;
-  }
-
   .grid {
     grid-template-columns: 28px minmax(0, 1fr) minmax(100px, auto);
     min-width: 0;
@@ -353,16 +286,32 @@
     display: none !important;
   }
 
-  .proto {
-    display: none;
-  }
-
   .mobileSummary {
     display: block;
   }
 
-  .mobileDiag {
+  /* 手机上名称放不下时折行，不截断：名字是找节点的唯一依据 */
+  .nameRow {
     display: block;
+  }
+
+  .nameRow > :not(.nameLine) {
+    display: inline-flex;
+    margin-right: 6px;
+    vertical-align: -1px;
+  }
+
+  .nameLine {
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  /* 第二行「协议 · 服务器」在手机上也折行，不裁掉服务器名（找节点时要看它在哪台机器）；只在空格处断，一个词放不下才拆 */
+  .sub {
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: break-word;
   }
 
   .stateCell {
@@ -377,36 +326,20 @@
     justify-content: flex-end;
   }
 
+  /* 手机上状态一句话最多占 7 个字宽、可以折行，名称不被长的问题文案挤掉 */
+  .status {
+    max-width: 7.5em;
+    align-items: flex-end;
+    text-align: right;
+  }
+
+  .status > * {
+    white-space: normal;
+  }
+
   .head > span:last-child,
   .line > span:last-child {
     text-align: right;
-  }
-}
-
-
-/* 行末「详情」文字动作（2026-11-10 后台 UI 第 3 批），手机只留「⋯」 */
-.rowLink {
-  flex: none;
-  height: 28px;
-  padding: 0 7px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-body-sm);
-  line-height: 1;
-  cursor: pointer;
-}
-
-.rowLink:hover {
-  background: var(--surface-3);
-  color: var(--text);
-}
-
-@media (max-width: 639px) {
-  .rowLink {
-    display: none;
   }
 }
 

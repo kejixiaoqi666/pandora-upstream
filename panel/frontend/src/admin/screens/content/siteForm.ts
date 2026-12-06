@@ -24,6 +24,11 @@ export function siteFormFrom(s: SiteSettings): SiteForm {
   }
 }
 
+/** 搜索收录三项有没有配过（关键词或描述非空、或收录开着）：配过的折叠组默认展开 */
+export function seoConfigured(f: SiteForm): boolean {
+  return f.seo_keywords !== '' || f.seo_description !== '' || f.allow_indexing
+}
+
 // 与 Go 的 unicode.IsControl 同口径（C0、DEL、C1）
 // eslint-disable-next-line no-control-regex
 const SEO_CONTROL = /[\u0000-\u001f\u007f-\u009f]/

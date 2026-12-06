@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../../core/api'
-import { aboveUnified, aboveUnifiedText, approveBody, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, settingsBody, settingsToForm, unifiedFromConflict } from './logic'
+import { aboveUnified, aboveUnifiedText, approveBody, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, resellerRowEntries, settingsBody, settingsToForm, unifiedFromConflict } from './logic'
 
 describe('分销设置表单', () => {
   it('万分比与百分数互转；折扣说法', () => {
@@ -99,5 +99,23 @@ describe('通过申请时的条件', () => {
     expect(memberDailyLimitText(50, 200)).toBe('每天 50 份（专属）')
     expect(memberDailyLimitText(null, 200)).toBe('每天 200 份（统一）')
     expect(memberDailyLimitText(null, undefined)).toBe('跟统一上限')
+  })
+})
+
+describe('resellerRowEntries', () => {
+  it('keeps every action in the menu and says why the unavailable ones cannot run', () => {
+    expect(resellerRowEntries({ status: 'active', telegram_url: '', note: '' }).map((e) => [e.label, e.reason])).toEqual([
+      ['写备注', null],
+      ['清掉 TG 群', '没填 TG 群'],
+      ['暂停', null],
+    ])
+    const suspended = resellerRowEntries({ status: 'suspended', telegram_url: 'https://t.me/x', note: '月结' })
+    expect(suspended.map((e) => [e.label, e.reason])).toEqual([
+      ['改备注', null],
+      ['清掉 TG 群', null],
+      ['恢复', null],
+    ])
+    expect(resellerRowEntries({ status: 'active', telegram_url: '', note: '' })[2]?.danger).toBe(true)
+    expect(suspended[2]?.danger).toBeUndefined()
   })
 })

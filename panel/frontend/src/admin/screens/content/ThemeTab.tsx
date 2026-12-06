@@ -124,12 +124,12 @@ function ThemeRow({
             复制
           </button>
           {!t.is_builtin && (
-            <button type="button" className={`${css.linkBtn} ${css.hideM}`} onClick={onEdit}>
+            <button type="button" className={css.linkBtn} onClick={onEdit}>
               编辑
             </button>
           )}
           {!t.is_builtin && !t.is_active && (
-            <button type="button" className={`${css.linkDanger} ${css.hideM}`} onClick={onDelete}>
+            <button type="button" className={css.linkDanger} onClick={onDelete}>
               删除
             </button>
           )}

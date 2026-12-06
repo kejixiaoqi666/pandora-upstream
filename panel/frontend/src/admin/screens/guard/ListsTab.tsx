@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query'
 import { formatDateTime } from '../../../core/format'
 import { noContent } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Input, Menu, Modal, Pager, QueryView, SearchField, Select, Table, Tag, TextArea, Toolbar, useToast, type TableColumn } from '../../../ui'
+import { Button, Card, HoldButton, Input, Menu, Modal, Pager, QueryView, SearchField, Select, Table, Tag, TextArea, Toolbar, useToast, type TableColumn } from '../../../ui'
 import { useFailure, useGuardRules, useIntentKey, useInvalidateGuard } from './queries'
 import { useNow } from '../../kit'
 import {
@@ -173,10 +173,8 @@ function AddModal({ onClose }: { onClose: () => void }) {
     >
       <form
         className={css.form}
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
+        // 回车不提交：删除只能长按确认
+        onSubmit={(e) => e.preventDefault()}
       >
         <div className={css.formRow}>
           <Select label="类型" options={toOptions(RULE_KINDS, KIND_LABEL)} value={form.kind} onChange={(e) => set({ kind: e.target.value as RuleKind })} />
@@ -223,10 +221,12 @@ function RemoveConfirm({ target, onClose }: { target: GuardRule | null; onClose:
     setError(undefined)
     onClose()
   }
-  const submit = () => {
+  // 删名单立即放行或拦下一类来源：长按确认；不通过校验或失败就抛出，让长按键复原
+  const submit = async () => {
     const problem = reasonProblem(reason)
     setError(problem)
-    if (!problem && target) remove.mutate(target.id)
+    if (problem || !target) throw new Error(problem ?? 'no target')
+    await remove.mutateAsync(target.id)
   }
   return (
     <Modal
@@ -239,9 +239,9 @@ function RemoveConfirm({ target, onClose }: { target: GuardRule | null; onClose:
           <Button size="dialog" onClick={close} disabled={remove.isPending}>
             取消
           </Button>
-          <Button size="dialog" variant="danger" busy={remove.isPending} onClick={submit}>
-            删除
-          </Button>
+          <HoldButton busy={remove.isPending} onConfirm={submit}>
+            按住删除
+          </HoldButton>
         </>
       }
     >

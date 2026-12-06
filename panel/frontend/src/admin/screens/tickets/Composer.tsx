@@ -6,7 +6,7 @@ import { SUBMIT_SHORTCUT } from '../../shortcut'
 import { okSchema, useInvalidateTickets, useMacros, useUploadImage, type Macro, type TicketDetail } from './api'
 import css from './Composer.module.css'
 import { MacroManager } from './MacroManager'
-import { MESSAGE_MAX } from './model'
+import { MESSAGE_MAX, replyToast } from './model'
 
 type Mode = 'reply' | 'resolve'
 
@@ -67,7 +67,7 @@ export function Composer({ ticket }: { ticket: TicketDetail }) {
       setReplied(null)
       setBody('')
       images.clear()
-      toast(mode === 'resolve' ? '已回复并解决' : '已回复，状态改为等待用户')
+      toast(replyToast(mode))
     } catch (e) {
       // 422 的 body 键标在输入框；其它错误 Toast。第一步已成功时说清楚只差解决。
       // 失败的是哪一步就交哪一把键：回复已送达时失败的只可能是标记解决

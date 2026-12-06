@@ -27,7 +27,7 @@ describe('状态圆点与列表状态', () => {
     expect(listStatusView({ status: 'active', current_subscription: cs('expired') })).toEqual({ label: '已过期', tone: 'warn' })
     expect(listStatusView({ status: 'active', current_subscription: cs('active') })).toEqual({ label: '正常', tone: 'ok' })
     expect(listStatusView({ status: 'active', current_subscription: null })).toEqual({ label: '正常', tone: 'ok' })
-    expect(listStatusView({ status: 'banned', current_subscription: cs('expired') }).label).toBe('已禁用')
+    expect(listStatusView({ status: 'banned', current_subscription: cs('expired') }).label).toBe('已封禁')
   })
 })
 

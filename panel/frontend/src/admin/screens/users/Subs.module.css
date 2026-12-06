@@ -97,41 +97,6 @@
   gap: 8px;
 }
 
-/* BalanceForm：方向分段 + 金额 + 原因 + 取消/确认；窄屏换行 */
-.balanceForm {
-  margin-top: 16px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  border-radius: var(--radius-md);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-/* 已注销账号只能扣减时代替方向分段的一句说明，与分段控件同高 */
-.balanceFormNote {
-  align-self: center;
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-}
-
-.balanceFormActions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
-@media (max-width: 639px) {
-  .balanceFormActions {
-    width: 100%;
-    margin-left: 0;
-    justify-content: flex-end;
-  }
-}
-
 .allOrdersLink {
   display: inline-block;
   margin-top: 12px;

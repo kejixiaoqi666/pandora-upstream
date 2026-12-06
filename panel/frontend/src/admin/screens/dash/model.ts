@@ -75,29 +75,6 @@ export function greeting(now: Date, me: Pick<AdminMe, 'display_name'> | undefine
 }
 
 // ===========================================================================
-// 「常用操作」：管理员最常做的几件事，一步直达所在页（只负责导航，不替页面打开弹窗）
-// ===========================================================================
-
-export interface QuickAction {
-  key: string
-  title: string
-  /** 到了那一页能做什么，一句话 */
-  hint: string
-  target: Target
-}
-
-export const QUICK_ACTIONS: readonly QuickAction[] = [
-  { key: 'users', title: '找用户', hint: '重置密码、调整余额、换发订阅链接', target: { module: 'users', tab: 'list' } },
-  { key: 'orders', title: '查订单', hint: '人工开单、标记已支付、取消', target: { module: 'billing', tab: 'orders' } },
-  { key: 'plans', title: '套餐', hint: '新建套餐、改价格与线路', target: { module: 'plans', tab: null } },
-  { key: 'announce', title: '发公告', hint: '公告与知识库文章', target: { module: 'content', tab: 'announce' } },
-  { key: 'coupons', title: '优惠券', hint: '建券、礼品卡、注册试用', target: { module: 'marketing', tab: 'coupons' } },
-  { key: 'servers', title: '加服务器', hint: '签发安装令牌，装好后自动回填', target: { module: 'servers', tab: null } },
-  { key: 'nodes', title: '节点', hint: '新建节点、看在线与诊断', target: { module: 'nodes', tab: 'nodes' } },
-  { key: 'security', title: '安全', hint: '行为判定、名单、日志与降级开关', target: { module: 'security', tab: 'protect' } },
-]
-
-// ===========================================================================
 // 「要处理」
 // ===========================================================================
 
@@ -115,6 +92,8 @@ export interface TodoCard {
 
 export interface TodoBoard {
   cards: TodoCard[]
+  /** 要画出来的格：数字不为 0 的（0 的格「0 / 没有… / 去…」三处说同一件事） */
+  shown: TodoCard[]
   summary: string
 }
 
@@ -308,7 +287,8 @@ export function todoBoard(items: readonly TaskItem[] | undefined, asOf?: string)
     })
   }
 
-  return { cards, summary: todoSummary(cards) }
+  // 12-06：卡片上只画数字不为 0 的格；全是 0 时一句「都处理完了」
+  return { cards, shown: cards.filter((c) => c.count > 0), summary: todoSummary(cards) }
 }
 
 // ===========================================================================

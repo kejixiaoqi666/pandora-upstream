@@ -60,7 +60,7 @@ func (f *opsFake) PreviewBulk(_ context.Context, fl service.UserFilter) (service
 	return service.BulkPreview{
 		Total: 2,
 		Samples: []service.BulkSample{
-			{Email: "with-plan@example.test", PlanName: &plan, PeriodEnd: &end},
+			{Email: "with-plan@example.test", PlanName: &plan, PeriodEnd: &end, Permanent: true},
 			{Email: "no-plan@example.test", PlanName: nil, PeriodEnd: nil},
 		},
 	}, nil
@@ -283,8 +283,12 @@ func TestOpsBulkPreviewShape(t *testing.T) {
 		t.Fatalf("samples %v", samples)
 	}
 	rows, _ := got["sample_rows"].([]any)
+	// permanent 为真时页面写「永久有效」，不按远期哨兵算天数
+	if row0, _ := rows[0].(map[string]any); row0["permanent"] != true {
+		t.Fatalf("row0 permanent %v", row0)
+	}
 	row1, _ := rows[1].(map[string]any)
-	if row1["plan_name"] != nil || row1["current_period_end"] != nil {
+	if row1["plan_name"] != nil || row1["current_period_end"] != nil || row1["permanent"] != false {
 		t.Fatalf("row1 nulls %v", row1)
 	}
 	for _, k := range []string{"plan_name", "current_period_end"} {

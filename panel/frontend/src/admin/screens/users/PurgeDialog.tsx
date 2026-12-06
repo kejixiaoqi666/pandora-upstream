@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { useToast } from '../../../ui'
+import { HoldButton, useToast } from '../../../ui'
 import { useFailure } from '../../actions'
 import { userPurgedSchema, useUserPurgePreview, type UserDetail } from './api'
 import { ActionModal } from './dialogs'
@@ -59,7 +59,7 @@ export function PurgeDialog({ user, open, onClose, onDone }: { user: UserDetail;
   }
 
   return (
-    <ActionModal open={open} title={`彻底删除 ${user.email}？`} busy={busy} confirm="彻底删除" tone="danger" disabled={!canDelete} onCancel={onClose} onConfirm={() => void submit()}>
+    <ActionModal open={open} title={`彻底删除 ${user.email}？`} busy={busy} confirm="彻底删除" tone="danger" disabled={!canDelete} holdButton={<HoldButton busy={busy} disabled={!canDelete} onConfirm={() => void submit()}>按住彻底删除</HoldButton>} onCancel={onClose} onConfirm={() => void submit()}>
       <p className={users.dialogText}>
         先按「注销」处理（停订阅、作废未打款佣金、吊销登录、邮箱换成占位），再把下面左边这些数据从库里<strong>物理清掉</strong>；右边这些账务记录保留，但已不再指向任何个人信息。同一个邮箱日后再注册，后台会标出「曾被彻底删除」。<strong>不可撤销。</strong>
       </p>

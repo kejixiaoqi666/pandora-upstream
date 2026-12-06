@@ -43,7 +43,7 @@ const days = (n: number) => new Date(NOW.getTime() + n * 86_400_000).toISOString
 const GiB = 1024 ** 3
 
 describe('状态分段 → 后端 query', () => {
-  it('正常 / 已禁用走账号状态，已过期走订阅态；未分组传 none', () => {
+  it('正常 / 停用或封禁走账号状态，已过期走订阅态；未分组传 none', () => {
     expect(listParams('all', '', '', {}, 0)).toEqual({ filter: {}, offset: 0 })
     expect(listParams('active', '', ' a@b ', {}, 25)).toEqual({ filter: { q: 'a@b', status: ['active'] }, offset: 25 })
     expect(listParams('disabled', 'none', '', {}, 0)).toEqual({ filter: { group_id: 'none', status: ['suspended', 'banned'] }, offset: 0 })

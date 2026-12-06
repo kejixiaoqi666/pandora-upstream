@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bannerOf, diagnose, noteHead, type BannerInput, type DiagnoseInput } from './diagnose'
+import { bannerOf, diagnose, lineStatus, noteHead, type BannerInput, type DiagnoseInput } from './diagnose'
 import type { CertBadge, RunState } from './runtime'
 
 const healthy: DiagnoseInput = {
@@ -114,5 +114,27 @@ describe('bannerOf', () => {
     expect(b.body).toContain('显示节点')
     const u = bannerOf({ ...full, serving_status: 'draft', server_id: null }, null, null)
     expect(u).toMatchObject({ title: '已隐藏，还没绑服务器', action: { path: '/nodes/nodes/n1/ops', query: { bind: '1' } } })
+  })
+})
+
+describe('lineStatus', () => {
+  it('says each thing once: online, the problem instead of online, nothing for hidden', () => {
+    expect(lineStatus(healthy, null, null)).toMatchObject({ tone: 'ok', text: '在线', action: null })
+    // 隐藏的节点开关已经说了，这一格不再写「已隐藏」
+    expect(lineStatus({ ...healthy, serving_status: 'disabled' }, null, null)).toBeNull()
+    expect(lineStatus({ ...healthy, serving_status: 'draft' }, null, null)).toBeNull()
+    // 没绑服务器、开关灰着的：写出原因和去处
+    expect(lineStatus({ ...healthy, serving_status: 'draft', server_id: null }, null, null)).toMatchObject({
+      text: '未绑定服务器',
+      action: { label: '去绑定', path: '/nodes/nodes/n1/ops', query: { bind: '1' } },
+    })
+    expect(lineStatus({ ...healthy, serving_status: 'retired' }, null, null)).toMatchObject({ text: '已下线' })
+    // 离线不再「离线」旁边又写「心跳超时」：照筛选叫离线，原因进悬停，下一步保留
+    const stale = lineStatus({ ...healthy, stale: true }, null, null)
+    expect(stale).toMatchObject({ tone: 'danger', text: '离线', action: { label: '看服务器', path: '/servers/s1' } })
+    expect(stale?.detail).toContain('失联')
+    // 别的问题直接替掉「在线」
+    expect(lineStatus({ ...healthy, pools: [] }, null, null)).toMatchObject({ tone: 'warn', text: '未划入权限组' })
+    expect(lineStatus(healthy, null, cert('warn', '10 天内到期'))).toMatchObject({ tone: 'warn', text: '10 天内到期' })
   })
 })

@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { formatMoney } from '../../../core/format'
 import { navigate, useHashLocation } from '../../../core/router'
 import {
@@ -9,8 +9,10 @@ import {
   withdrawMethodLabel,
 } from '../../../core/withdraw-methods'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Empty, FilterTabs, Input, Modal, QueryView, StatStrip, Tag, TextArea, useToast } from '../../../ui'
-import { Row, RowList } from '../../kit'
+import { Button, Card, Checkbox, ConfirmModal, Empty, FilterTabs, HoldButton, Input, Modal, QueryView, StatStrip, Tag, TextArea, useToast } from '../../../ui'
+import { BatchRunModal } from '../../BatchRunModal'
+import { createBatchKeys, sumMinor } from '../../batch'
+import { BulkAction, BulkBar, Row, RowList } from '../../kit'
 import local from './Commission.module.css'
 import { CommissionSettings } from './CommissionSettings'
 import { commissionStats, withdrawalState } from './commissionModel'
@@ -83,18 +85,39 @@ type Dialog =
 
 function Withdrawals() {
   const loc = useHashLocation()
+  const api = useApi()
+  const toast = useToast()
+  const invalidate = useInvalidateMarketing()
   const rawStatus = loc.query.get('status')
   const filter: WithdrawalFilter =
     rawStatus === 'done' || rawStatus === 'all' ? rawStatus : 'open'
 
   const list = useWithdrawals(filter)
   const [dialog, setDialog] = useState<Dialog>(null)
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  // 批量：approve 作用于勾中的「待审核」，pay 作用于勾中的「待打款」
+  const [batch, setBatch] = useState<'approve' | 'pay' | null>(null)
+  const [payRef, setPayRef] = useState('')
+  // 标记打款有幂等 scope：按提现 id 记一把键，本次会话里断网重试、「重试失败的」都用同一把，后端回放不重复出账
+  const payKeys = useMemo(() => createBatchKeys(), [])
+
+  const pickedRows = (list.data ?? []).filter((w) => picked.has(w.id))
+  const approvePicked = pickedRows.filter((w) => withdrawalState(w.status).canReview)
+  const payPicked = pickedRows.filter((w) => withdrawalState(w.status).canPay)
 
   const onFilterChange = (nextFilter: WithdrawalFilter) => {
+    setPicked(new Set())
     navigate('/payment/commission/withdraw', {
       query: nextFilter === 'open' ? undefined : { status: nextFilter },
       replace: true,
     })
+  }
+
+  const toggle = (id: string) => {
+    const next = new Set(picked)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setPicked(next)
   }
 
   const emptyTitle =
@@ -103,6 +126,13 @@ function Withdrawals() {
       : filter === 'done'
         ? '还没有处理完的提现'
         : '还没有提现申请'
+
+  // 批量结束：失败的留在勾选里，方便「重试失败的」；成功的从选择里去掉
+  const afterBatch = (result: { processed: boolean; failedIds: string[] }) => {
+    if (result.processed) setPicked(new Set(result.failedIds))
+    setBatch(null)
+    setPayRef('')
+  }
 
   return (
     <div>
@@ -118,26 +148,115 @@ function Withdrawals() {
           ]}
         />
       </div>
+
+      <BulkBar count={picked.size} onClear={() => setPicked(new Set())}>
+        <BulkAction onClick={() => setBatch('approve')} disabled={approvePicked.length === 0}>
+          批量通过{approvePicked.length > 0 ? ` ${approvePicked.length}` : ''}
+        </BulkAction>
+        <BulkAction onClick={() => setBatch('pay')} disabled={payPicked.length === 0}>
+          批量记录打款{payPicked.length > 0 ? ` ${payPicked.length}` : ''}
+        </BulkAction>
+      </BulkBar>
+
       <QueryView query={list} empty={<Empty bare title={emptyTitle} />}>
-        {(rows) => (
-          <Card flush>
-            <RowList label="提现申请">
-              {rows.map((w) => (
-                <WithdrawalItemRow key={w.id} withdrawal={w} onDialog={setDialog} />
-              ))}
-            </RowList>
-          </Card>
-        )}
+        {(rows) => {
+          const processable = rows.filter((w) => withdrawalState(w.status).canReview || withdrawalState(w.status).canPay)
+          const pickedCount = processable.filter((w) => picked.has(w.id)).length
+          const allPicked = processable.length > 0 && pickedCount === processable.length
+          return (
+            <>
+              {processable.length > 0 && (
+                <div className={local.selectAllRow}>
+                  <Checkbox
+                    small
+                    label={`全选可处理的 ${processable.length} 条`}
+                    checked={allPicked}
+                    indeterminate={pickedCount > 0 && !allPicked}
+                    onChange={() => setPicked(allPicked ? new Set() : new Set(processable.map((w) => w.id)))}
+                  />
+                </div>
+              )}
+              <Card flush>
+                <RowList label="提现申请">
+                  {rows.map((w) => (
+                    <WithdrawalItemRow
+                      key={w.id}
+                      withdrawal={w}
+                      onDialog={setDialog}
+                      checked={picked.has(w.id)}
+                      onToggle={() => toggle(w.id)}
+                    />
+                  ))}
+                </RowList>
+              </Card>
+            </>
+          )
+        }}
       </QueryView>
       <ApproveDialog withdrawal={dialog?.kind === 'approve' ? dialog.withdrawal : null} onClose={() => setDialog(null)} />
       <RejectDialog withdrawal={dialog?.kind === 'reject' ? dialog.withdrawal : null} onClose={() => setDialog(null)} />
       <PayDialog withdrawal={dialog?.kind === 'pay' ? dialog.withdrawal : null} onClose={() => setDialog(null)} />
+
+      {batch === 'approve' && (
+        <BatchRunModal<Withdrawal>
+          title="批量通过提现"
+          verb="通过"
+          rows={approvePicked}
+          summary={`通过后进入「待打款」。本次 ${approvePicked.length} 笔，合计 ${formatMoney(sumMinor(approvePicked.map((w) => w.amount)))}。`}
+          batch={{
+            id: (w) => w.id,
+            label: (w) => w.email,
+            run: async (w) => {
+              await api.post(`v1/withdrawals/${w.id}/review`, reviewResponse, { body: { action: 'approve' } })
+            },
+          }}
+          onSettled={() => void invalidate()}
+          onClose={afterBatch}
+        />
+      )}
+
+      {batch === 'pay' && (
+        <BatchRunModal<Withdrawal>
+          title="批量记录打款"
+          verb="记录打款"
+          rows={payPicked}
+          canConfirm={payRef.trim().length > 0}
+          summary={`这批共用一个转账流水号（如一次银行批量代付的回单号）。本次 ${payPicked.length} 笔，合计 ${formatMoney(sumMinor(payPicked.map((w) => w.amount)))}，记录后从账本扣出、不能撤销。`}
+          batch={{
+            id: (w) => w.id,
+            label: (w) => w.email,
+            run: async (w) => {
+              const body = { payout_reference: payRef.trim() }
+              await api.post(`v1/withdrawals/${w.id}/paid`, paidResponse, { body, idempotencyKey: payKeys.keyFor(w.id) })
+              payKeys.clear(w.id)
+            },
+          }}
+          onSettled={() => {
+            toast('已记录打款')
+            void invalidate()
+          }}
+          onClose={afterBatch}
+        >
+          <Input label="转账流水号（这批共用）" mono value={payRef} onChange={(e) => setPayRef(e.target.value)} data-autofocus="" />
+        </BatchRunModal>
+      )}
     </div>
   )
 }
 
-function WithdrawalItemRow({ withdrawal: w, onDialog }: { withdrawal: Withdrawal; onDialog: (d: Dialog) => void }) {
+function WithdrawalItemRow({
+  withdrawal: w,
+  onDialog,
+  checked,
+  onToggle,
+}: {
+  withdrawal: Withdrawal
+  onDialog: (d: Dialog) => void
+  checked: boolean
+  onToggle: () => void
+}) {
   const state = withdrawalState(w.status)
+  const selectable = state.canReview || state.canPay
 
   const metaText = `${formatDateTime(w.requested_at)} · ${withdrawMethodLabel(w.method)} · ${w.payout_detail || '未填收款信息'}${
     w.status === 'rejected' && w.reject_reason ? ` · 驳回理由：${w.reject_reason === 'account_deleted' ? '账号已注销' : w.reject_reason}` : ''
@@ -147,6 +266,7 @@ function WithdrawalItemRow({ withdrawal: w, onDialog }: { withdrawal: Withdrawal
 
   return (
     <Row
+      lead={selectable ? <Checkbox small aria-label={`选择 ${w.email}`} checked={checked} onChange={onToggle} /> : undefined}
       title={w.email}
       meta={metaText}
       value={<span title={`累计获得 ${formatMoney(w.earned_total)}`}>{formatMoney(w.amount)}</span>}
@@ -158,7 +278,7 @@ function WithdrawalItemRow({ withdrawal: w, onDialog }: { withdrawal: Withdrawal
               <Button size="sm" onClick={() => onDialog({ kind: 'approve', withdrawal: w })}>
                 通过
               </Button>
-              <Button size="sm" variant="danger" onClick={() => onDialog({ kind: 'reject', withdrawal: w })}>
+              <Button size="sm" onClick={() => onDialog({ kind: 'reject', withdrawal: w })}>
                 驳回
               </Button>
             </>
@@ -204,6 +324,7 @@ function ApproveDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | null;
       title="通过这笔提现？"
       body={bodyText}
       confirmLabel="通过"
+      tone="danger"
       cancelLabel="取消"
       onConfirm={onConfirm}
       onCancel={onClose}
@@ -251,9 +372,10 @@ function RejectDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | null; 
           <Button size="dialog" onClick={close} disabled={reject.isPending}>
             取消
           </Button>
-          <Button size="dialog" variant="danger" type="submit" form="withdrawal-reject" busy={reject.isPending}>
-            驳回
-          </Button>
+          {/* 撤不回：长按确认（xiaobai 12-06 定）。表单校验照旧走 submit */}
+          <HoldButton size="dialog" variant="danger" busy={reject.isPending} onConfirm={() => (document.getElementById('withdrawal-reject') as HTMLFormElement | null)?.requestSubmit()}>
+            按住驳回
+          </HoldButton>
         </>
       }
     >
@@ -333,9 +455,10 @@ function PayDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | null; onC
           <Button size="dialog" onClick={close} disabled={pay.isPending}>
             取消
           </Button>
-          <Button size="dialog" variant="primary" type="submit" form="withdrawal-pay" busy={pay.isPending}>
-            记录打款
-          </Button>
+          {/* 动钱、撤不回：长按确认（xiaobai 12-06 定）。表单校验照旧走 submit */}
+          <HoldButton size="dialog" variant="primary" busy={pay.isPending} onConfirm={() => (document.getElementById('withdrawal-pay') as HTMLFormElement | null)?.requestSubmit()}>
+            按住记录打款
+          </HoldButton>
         </>
       }
     >

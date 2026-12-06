@@ -12,14 +12,14 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
-  align-items: flex-end;
+  /* 时区下有一行提示，顶端对齐才让两个输入框齐平 */
+  align-items: start;
 }
 
 .siteSeo {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 12px;
 }
 
 .hint {
@@ -136,10 +136,6 @@
 @media (max-width: 639px) {
   .siteRow {
     grid-template-columns: 1fr;
-  }
-
-  .hideM {
-    display: none;
   }
 
   .slots .slot {

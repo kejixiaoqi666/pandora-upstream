@@ -188,7 +188,7 @@ function sources(ctx: MockContext) {
   for (const s of SOURCES) {
     if (kind && s.kind !== kind) continue
     if (category && s.category !== category) continue
-    if (needle && ![s.prefix, s.owner, s.asName, s.asn ? String(s.asn) : ''].some((v) => v.toLowerCase().includes(needle))) continue
+    if (needle && ![s.prefix, s.owner, s.asName, s.asn ? `as${s.asn}` : ''].some((v) => v.toLowerCase().includes(needle))) continue
     counts.all++
     if (s.status === 'live') counts.live++
     else if (s.status === 'pending') counts.pending++

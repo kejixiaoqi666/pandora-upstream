@@ -585,17 +585,22 @@ export function todayLabel(today: number): string {
 }
 
 /** 渠道列表上方的统计（不含系统内置的 offline） */
-export function providerStats(rows: readonly Provider[]): Array<{ n: number; label: string; tone: 'neutral' | 'ok' | 'warn' }> {
-  const online = rows.filter((p) => !isOffline(p))
-  const on = online.filter((p) => providerMode(p) === 'on').length
-  const noCreds = online.filter((p) => !p.has_credentials).length
-  const stats: Array<{ n: number; label: string; tone: 'neutral' | 'ok' | 'warn' }> = [
-    { n: online.length, label: '个在线渠道', tone: 'neutral' },
-    { n: on, label: '个收新单中', tone: 'ok' },
-    { n: online.length - on, label: '个已停用或暂停', tone: 'neutral' },
+export type ProviderRowKey = 'up' | 'down' | 'test' | 'copyUrl' | 'off'
+
+/**
+ * 行末「⋯」菜单：排序、测试连通、复制回调地址、完全停用。不能做的项照样列出，右侧直接写原因（不藏进悬停提示）。
+ * 系统内置的线下收款没有菜单（返回空）。
+ */
+export function providerRowEntries(p: Provider, rows: readonly Pick<Provider, 'id'>[]): Array<{ key: ProviderRowKey; label: string; reason: string | null; danger?: true }> {
+  if (isOffline(p)) return []
+  const mode = providerMode(p)
+  return [
+    { key: 'up', label: '上移', reason: rows[0]?.id === p.id ? '已在最前' : null },
+    { key: 'down', label: '下移', reason: rows[rows.length - 1]?.id === p.id ? '已在最后' : null },
+    { key: 'test', label: '测试连通', reason: !isEditableProvider(p) ? '这类渠道不支持' : p.has_credentials ? null : '还没配置凭据' },
+    { key: 'copyUrl', label: '复制回调地址', reason: p.notify_url ? null : '还没有回调地址' },
+    { key: 'off', label: '完全停用…', reason: mode === 'off' ? '已经停用' : null, danger: true },
   ]
-  if (noCreds > 0) stats.push({ n: noCreds, label: '个未配置凭据', tone: 'warn' })
-  return stats
 }
 
 /** 类型标签：offline 是「内置」，其余按 adapterLabel */
@@ -619,9 +624,9 @@ export function providerTags(p: Provider): Array<{ label: string; tone: Tone }> 
   if (isOffline(p)) return []
   const tags: Array<{ label: string; tone: Tone }> = []
   const mode = providerMode(p)
-  if (mode === 'on') tags.push({ label: '收新单中', tone: 'ok' })
-  else if (mode === 'paused') tags.push({ label: '已停止新单', tone: 'warn' })
-  else tags.push({ label: '已完全停用', tone: 'danger' })
+  // 常态（收新单中）不标，只标例外：开关本身已经看得出开着
+  if (mode === 'paused') tags.push({ label: '已停止新单', tone: 'warn' })
+  else if (mode === 'off') tags.push({ label: '已完全停用', tone: 'danger' })
   if (!p.has_credentials) tags.push({ label: '未配置凭据', tone: 'warn' })
   if ((p.adapter === 'btcpay' || p.adapter === 'coinbase') && !p.has_webhook_secret) tags.push({ label: '未配置 Webhook 密钥', tone: 'warn' })
   return tags
@@ -644,7 +649,7 @@ export function providerTestText(r: ProviderTest): { text: string; tone: Tone } 
 }
 
 export function providerNote(p: Provider, now: Date): { text: string; tone: Tone } {
-  if (isOffline(p)) return { text: '系统内置：人工开单「线下已收款」与「标记已支付」的入账都记在这里，结账页不显示', tone: 'neutral' }
+  if (isOffline(p)) return { text: '线下收款与「标记已支付」记在这里，结账页不显示', tone: 'neutral' }
   const mode = providerMode(p)
   const parts: string[] = []
   if (mode === 'off') parts.push('回调也不处理')

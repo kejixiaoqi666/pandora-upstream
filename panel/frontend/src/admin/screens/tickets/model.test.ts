@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { queueSchema } from './api'
-import { CLOSED_REASON_LABELS, dayLabel, isFilter, messageTime, messageView, queueParams, shortNo, slaLines, STATUS_OPTIONS, statusView, systemText, waitLabel } from './model'
+import { CLOSED_REASON_LABELS, dayLabel, isFilter, messageTime, messageView, queueParams, replyToast, shortNo, slaLines, STATUS_OPTIONS, statusView, systemText, waitLabel } from './model'
 
 const NOW = new Date('2026-09-24T12:00:00')
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -151,6 +151,19 @@ describe('schema', () => {
       const missing: Record<string, unknown> = { ...row }
       delete missing[key]
       expect(queueSchema.safeParse({ tickets: [missing], total: 1 }).success, key).toBe(false)
+    }
+  })
+})
+
+describe('replyToast', () => {
+  it('only names statuses a ticket can have', () => {
+    const names = STATUS_OPTIONS().map((o) => o.label)
+    for (const mode of ['reply', 'resolve'] as const) {
+      const text = replyToast(mode)
+      expect(text).not.toContain('等待用户')
+      // 提到状态时只用状态下拉里有的词
+      const named = names.filter((n) => text.includes(n))
+      expect(named.length).toBeGreaterThan(0)
     }
   })
 })

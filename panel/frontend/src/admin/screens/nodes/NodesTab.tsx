@@ -1,14 +1,15 @@
 import { ArrowUpDownIcon, PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useMutation } from '@tanstack/react-query'
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatBytes } from '../../../core/format'
 import { href, navigate, parseHash, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { BulkAction, BulkBar, EmptyArt, PageActions, useNow } from '../../kit'
-import { Button, Checkbox, Empty, Menu, Pager, QueryView, Region, SearchField, Segmented, Switch, Tag, useToast } from '../../../ui'
+import { Button, Checkbox, ConfirmModal, Empty, Flag, Menu, Pager, QueryView, Region, SearchField, Segmented, Switch, useToast } from '../../../ui'
 import {
   activationHint,
   addressLabel,
+  batchConfirmBody,
   batchPlan,
   filterNodes,
   moveItem,
@@ -21,27 +22,30 @@ import {
   orderItems,
   parseNodeFilter,
   protocolLabel,
+  regionLead,
   rowToggle,
   sameNodeLine,
+  serverSearchTerm,
   tagOptions,
   type NodeFilter,
   type NodeLineData,
 } from './logic'
-import { diagnose, type Diagnosis } from './diagnose'
+import { lineStatus, type LineStatus } from './diagnose'
 import { nodeCreatedToast } from './infra'
 import { runState, certBadge, sameRunState, type RunState } from './runtime'
 import { useToggleStandaloneSale } from './StandaloneSale'
 import { NodeBatchEdit } from './NodeBatchEdit'
 import { NodeCopyDialog } from './NodeCopy'
 import { NodeCreateWizard } from './NodeForm'
+import { NodeDeleteConfirm } from './NodeOps'
 import css from './nodes.module.css'
 import s from './NodesTab.module.css'
 import { ChainFold } from './ChainMembers'
 import { fetchNodeRow, NODE_PAGE, useChainGroups, useFailure, useIntentKey, useInvalidateNodes, useNodePage, useNodes } from './queries'
 import { adminNodeSchema, batchStatusResponse, okUpdated, type NodeRow } from './schemas'
-import { NODE_BATCH_EDIT_MAX, trafficPercent, trafficUsageLabel } from './xb'
+import { NODE_BATCH_EDIT_MAX, trafficUsageLabel } from './xb'
 
-const FILTERS: ReadonlyArray<{ value: NodeFilter; label: string }> = [
+const FILTERS: ReadonlyArray<{ value: Exclude<NodeFilter, 'cert'>; label: string }> = [
   { value: 'all', label: '全部' },
   { value: 'online', label: '在线' },
   { value: 'offline', label: '离线' },
@@ -108,6 +112,7 @@ export function NodesTab() {
   const [creating, setCreating] = useState(false)
   const [createKey, setCreateKey] = useState(0)
   const [batchEditing, setBatchEditing] = useState(false)
+  const [batchConfirm, setBatchConfirm] = useState<'active' | 'disabled' | null>(null)
 
   const list = useNodes()
   const chains = useChainGroups()
@@ -117,7 +122,7 @@ export function NodesTab() {
   const landingIds = useMemo(() => new Set((chains.data ?? []).flatMap((g) => g.members.map((m) => m.landing_node_id))), [chains.data])
   const nodeById = useMemo(() => new Map((list.data?.nodes ?? []).map((n) => [n.id, n])), [list.data?.nodes])
   const serverMode = !!list.data && list.data.total > list.data.nodes.length
-  const serverQuery = useDebounced(query.trim(), SEARCH_DEBOUNCE_MS)
+  const serverQuery = useDebounced(serverSearchTerm(query, list.data?.nodes ?? []), SEARCH_DEBOUNCE_MS)
   const page = useNodePage({ state: filter, q: serverQuery, tag, offset }, serverMode)
   const source = serverMode ? page : list
   const loaded = source.data?.nodes
@@ -274,6 +279,7 @@ export function NodesTab() {
   )
 
   const [copyTarget, setCopyTarget] = useState<NodeRow | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<NodeRow | null>(null)
   const onRowAction = useCallback(
     (id: string, key: NodeRowKey) => {
       if (key === 'detail') return openNode(id)
@@ -283,16 +289,17 @@ export function NodesTab() {
         if (node) void toggleSaleRef.current(node)
         return
       }
+      if (key === 'delete') return setDeleteTarget(node ?? null)
       setCopyTarget(node ?? null)
     },
-    [openNode],
+    [openNode, setCopyTarget, setDeleteTarget],
   )
 
   const moveNode = useCallback((index: number, d: -1 | 1) => setSorting((prev) => (prev ? moveItem(prev, index, d) : prev)), [])
 
   const allPicked = rows.length > 0 && rows.every((n) => picked.has(n.id))
   const overBatchLimit = pickedRows.length > NODE_BATCH_EDIT_MAX
-  const showFooter = !source.isLoading && !source.isError && source.data != null
+  const showFooter = serverMode && !source.isLoading && !source.isError && source.data != null
 
   const openBatchEdit = () => {
     if (overBatchLimit) {
@@ -320,10 +327,10 @@ export function NodesTab() {
 
       {picked.size > 0 && !sorting ? (
         <BulkBar count={picked.size} onClear={() => setPicked(new Set())}>
-          <BulkAction busy={batch.isPending && batch.variables === 'active'} onClick={() => batch.mutate('active')}>
+          <BulkAction busy={batch.isPending && batch.variables === 'active'} onClick={() => setBatchConfirm('active')}>
             显示
           </BulkAction>
-          <BulkAction busy={batch.isPending && batch.variables === 'disabled'} onClick={() => batch.mutate('disabled')}>
+          <BulkAction busy={batch.isPending && batch.variables === 'disabled'} onClick={() => setBatchConfirm('disabled')}>
             隐藏
           </BulkAction>
           <BulkAction onClick={openBatchEdit}>批量修改</BulkAction>
@@ -332,7 +339,7 @@ export function NodesTab() {
         <div className={s.filters}>
           <SearchField
             aria-label="搜索节点"
-            placeholder="节点名、地区、服务器或协议"
+            placeholder="名称、地区、服务器或地址"
             value={query}
             disabled={!!sorting}
             width={280}
@@ -346,7 +353,18 @@ export function NodesTab() {
             size="sm"
             value={filter}
             onChange={(v) => setParams({ f: v })}
-            options={FILTERS.map((f) => ({ ...f }))}
+            options={FILTERS.map((f) => ({
+              value: f.value,
+              // 超过一页走服务端时本地只取到一部分，不显示计数，免得数不对
+              label: serverMode ? (
+                f.label
+              ) : (
+                <>
+                  {f.label}
+                  {counts[f.value] > 0 && <span className={s.count}>{counts[f.value]}</span>}
+                </>
+              ),
+            }))}
             className={sorting ? s.dimmed : undefined}
           />
           {filter === 'cert' && (
@@ -388,16 +406,26 @@ export function NodesTab() {
             </button>
           )}
           <span className={s.spacer} />
-          {filter !== 'retired' && (
-            <Button size="sm" icon={sorting ? undefined : ArrowUpDownIcon} className={s.hideNarrow} onClick={toggleSort} busy={saveOrder.isPending} variant={sorting ? 'primary' : 'secondary'}>
-              {sorting ? '完成排序' : '调整排序'}
-            </Button>
-          )}
-          {sorting && (
-            <Button size="sm" variant="text" onClick={() => setSorting(null)} disabled={saveOrder.isPending}>
-              取消
-            </Button>
-          )}
+          {sorting && <span className={s.sortHint}>用户订阅里按这个顺序排</span>}
+          <span className={s.sortActions}>
+            {filter !== 'retired' && (
+              <Button
+                size="sm"
+                icon={sorting ? undefined : ArrowUpDownIcon}
+                title={sorting ? undefined : '调整用户订阅里节点的先后顺序'}
+                onClick={toggleSort}
+                busy={saveOrder.isPending}
+                variant={sorting ? 'primary' : 'secondary'}
+              >
+                {sorting ? '完成排序' : '调整排序'}
+              </Button>
+            )}
+            {sorting && (
+              <Button size="sm" variant="text" onClick={() => setSorting(null)} disabled={saveOrder.isPending}>
+                取消
+              </Button>
+            )}
+          </span>
         </div>
       )}
 
@@ -415,13 +443,11 @@ export function NodesTab() {
             )}
           </span>
           <span>节点</span>
-          <span className={s.colHideMobile}>服务器</span>
           <span className={s.colHideMobile}>权限组</span>
           <span className={`${css.right} ${s.colHideMobile}`}>在线</span>
           <span className={`${css.right} ${s.colHideMobile}`}>24h 流量</span>
-          <span className={s.colHideMobile}>诊断</span>
           <span className={s.stateCell}>
-            <span className={s.colHideMobile}>显示</span>
+            <span className={`${s.colHideMobile} ${s.switchHead}`}>显示</span>
             <span>状态</span>
             <span className={s.colHideMobile} />
           </span>
@@ -467,7 +493,7 @@ export function NodesTab() {
         </QueryView>
         {showFooter && (
           <div className={s.tfoot}>
-            {serverMode && !sorting && page.data ? (
+            {!sorting && page.data && (
               <>
                 <span>共 {page.data.total} 个匹配 · 筛选与搜索在服务端进行</span>
                 <span className={s.spacer} />
@@ -482,13 +508,24 @@ export function NodesTab() {
                   }}
                 />
               </>
-            ) : (
-              <span>共 {counts.total} 个节点 · {counts.online} 个在线</span>
             )}
           </div>
         )}
       </div>
 
+      <ConfirmModal
+        open={batchConfirm !== null}
+        tone="danger"
+        title={batchConfirm === 'active' ? `显示 ${picked.size} 个节点？` : `隐藏 ${picked.size} 个节点？`}
+        body={batchConfirm ? batchConfirmBody(pickedRows, batchConfirm) : ''}
+        confirmLabel={batchConfirm === 'active' ? '显示' : '隐藏'}
+        onConfirm={async () => {
+          if (batchConfirm) await batch.mutateAsync(batchConfirm).catch(() => undefined)
+          setBatchConfirm(null)
+        }}
+        onCancel={() => setBatchConfirm(null)}
+      />
+      <NodeDeleteConfirm node={deleteTarget} onClose={() => setDeleteTarget(null)} />
       <NodeBatchEdit rows={pickedRows} open={batchEditing} onClose={() => setBatchEditing(false)} onDone={() => setPicked(new Set())} />
       <NodeCreateWizard
         key={`${createKey}-${preselect ?? ''}`}
@@ -531,81 +568,57 @@ interface NodeLineProps {
 }
 
 const NodeLine = memo(function NodeLine({ node: n, run, now, index, picked, sorting, onPick, onOpen, onMove, onToggle, onAction, toggling, first, last, flipUp }: NodeLineProps) {
-  const state = nodeState(n)
-  const diag = diagnose(n, run, certBadge(n.cert, now))
-  const tagList = n.tags
-  const visibleTags = tagList.slice(0, 3)
-  const extraTagCount = tagList.length - 3
-  const allTagsTitle = tagList.join('、')
-  const showPeriodTraffic = n.traffic.limit_bytes !== null
-  const percent = trafficPercent(n.traffic)
-  const isTrafficWarn = percent !== null && percent >= 90
+  // 12-06 做减法：一行只回答「这是哪个节点、谁能用、有没有人在用、要不要管」。
+  // 标签、ECH、地址、中转数、设备数、本周期用量不再画在行里：标签用上面的标签筛选找、在详情「设置」里看；
+  // 地址照样能搜、在详情页头；设备数与本周期用量在对应数字的悬停里
+  const status = lineStatus(n, run, certBadge(n.cert, now))
   const online = onlineUsersView(n)
   const devices = onlineDevicesLabel(n)
-  const poolNames = n.pools.map((p) => p.name)
+  const serving = nodeState(n).filter === 'online'
+  const pools = n.pools.map((p) => p.name).join('、')
   const toggleState = rowToggle(n)
-  const mobileSummary = `${protocolLabel(n.node_type)}${state.filter === 'online' ? ` · 在线 ${online.value} 人` : ''}${online.note ? ` · ${online.note}` : ''} · ${formatBytes(n.traffic_bytes_24h)}`
+  const lead = regionLead(n.name, n.region_code)
+  // 每段各自不断开（服务器名里的「-」不当断点），段与段之间的「 · 」处才折行
+  const sub = [protocolLabel(n.node_type), n.server_name, n.allow_standalone_sale ? '独立售卖' : null].filter((x): x is string => !!x)
+  const traffic = !serving && n.traffic_bytes_24h === 0 ? '—' : formatBytes(n.traffic_bytes_24h)
+  const trafficTitle = n.traffic.limit_bytes !== null ? `本周期用量 ${trafficUsageLabel(n.traffic)}` : undefined
+  const mobileSummary = [serving ? `在线 ${online.value} 人` : null, online.note, traffic === '—' ? null : traffic].filter(Boolean).join(' · ')
+
+  // 整行可点开详情（原来行末的「详情」去掉了）；点到勾选框、开关、菜单、链接时不跳
+  const openRow = (e: MouseEvent<HTMLDivElement>) => {
+    if (sorting || (e.target as HTMLElement).closest('button, a, input, label, [role="menu"]')) return
+    onOpen(n.id)
+  }
 
   return (
-    <div className={`${s.grid} ${s.line} ${picked ? s.picked : ''} ${n.serving_status === 'retired' ? s.retired : ''}`}>
+    <div className={`${s.grid} ${s.line} ${sorting ? '' : s.clickable} ${picked ? s.picked : ''} ${n.serving_status === 'retired' ? s.retired : ''}`} onClick={openRow}>
       <span>{!sorting && <Checkbox small aria-label={`选择 ${n.name}`} checked={picked} onChange={(e) => onPick(n.id, e.target.checked)} />}</span>
-      <button type="button" className={s.nameCell} onClick={() => onOpen(n.id)} disabled={sorting}>
-        {/* 两行（2026-11-09 后台 UI 第 1 批）：地区 + 名称 + 标签一行，协议 + 地址 + 中转一行。
-            地区按显示规范用 ui 的 Region（旗 + HK 香港，城市在悬停里）；名称已以国旗开头时不再画：
-            Windows 不画国旗 emoji，会显示成「HK」两个字母，与地区重复 */}
-        <div className={s.nameBlock}>
-          <div className={s.nameRow}>
-            {startsWithFlag(n.name) ? null : <Region code={n.region_code} city={n.city} className={s.region} />}
-            <span className={s.nameLine} title={n.name}>{n.name}</span>
-            <span className={s.tagsInline}>
-              {visibleTags.map((t) => (
-                <Tag key={t} tone="neutral">
-                  {t}
-                </Tag>
-              ))}
-              {extraTagCount > 0 && (
-                <Tag tone="neutral" title={allTagsTitle}>
-                  +{extraTagCount}
-                </Tag>
-              )}
-              {n.ech_enabled && <Tag tone="neutral">ECH</Tag>}
-              {n.allow_standalone_sale && <Tag tone="info" title="这个节点允许不绑套餐、单独售卖；在「⋯」菜单里关闭">独立售卖</Tag>}
-            </span>
-          </div>
-          <div className={s.addrRow}>
-            <span className={s.proto}>{protocolLabel(n.node_type)}</span>
-            <span className={s.nsubAddr} title={addressLabel(n)}>{addressLabel(n)}</span>
-            {n.relay_count > 0 && <span className={s.relayCount}>+{n.relay_count} 中转</span>}
-          </div>
-          <div className={s.mobileSummary}>{mobileSummary}</div>
-          {diag && <div className={`${s.mobileDiag} ${s[`diag_${diag.tone}`]}`}>{diag.text}</div>}
-        </div>
+      <button type="button" className={s.nameCell} onClick={() => onOpen(n.id)} disabled={sorting} title={addressLabel(n)}>
+        {/* 名称里已经写了地区（国旗或「香港」）就只画旗，免得一行说三遍 */}
+        <span className={s.nameRow}>
+          {lead === 'flag' && <Flag code={n.region_code} />}
+          {lead === 'full' && <Region code={n.region_code} city={n.city} className={s.region} />}
+          <span className={s.nameLine}>{n.name}</span>
+        </span>
+        <span className={s.sub}>
+          {sub.map((part, i) => (
+            <Fragment key={i}>
+              {i > 0 && ' · '}
+              <span className={s.subPart}>{part}</span>
+            </Fragment>
+          ))}
+        </span>
+        {mobileSummary && <span className={s.mobileSummary}>{mobileSummary}</span>}
       </button>
-      <span className={`${css.muted} ${css.ellipsis} ${s.colHideMobile}`}>{n.server_name ?? '未绑定'}</span>
-      <span className={`${s.poolCell} ${s.colHideMobile}`} title={poolNames.join('、')}>
-        {poolNames.length === 0 && <span className={css.muted}>—</span>}
-        {poolNames.slice(0, 2).map((name) => (
-          <Tag key={name} tone="neutral">
-            {name}
-          </Tag>
-        ))}
-        {poolNames.length > 2 && <Tag tone="neutral">+{poolNames.length - 2}</Tag>}
+      <span className={`${css.muted} ${css.ellipsis} ${s.colHideMobile}`} title={pools || undefined}>
+        {pools || '—'}
       </span>
-      <span className={`${css.mono} ${css.right} ${s.onlineCell} ${s.colHideMobile}`} title={online.note ?? devices ?? '窗口内见过的用户数'}>
-        <span className={online.value === '—' || online.value === '0' ? s.onlineIdle : s.onlineValue}>{online.value}</span>
-        {(online.note ?? devices) && (
-          <span className={`${s.trafficLine} ${s.trafficFaint}`}>{online.note ?? devices}</span>
-        )}
+      <span className={`${css.mono} ${css.right} ${s.colHideMobile} ${online.value === '—' || online.value === '0' ? s.idle : ''}`} title={online.note ?? devices ?? undefined}>
+        {online.value}
       </span>
-      <span className={`${css.mono} ${css.right} ${s.colHideMobile}`}>
-        <span className={s.trafficLine}>{formatBytes(n.traffic_bytes_24h)}</span>
-        {showPeriodTraffic && (
-          <span className={`${s.trafficLine} ${s.trafficFaint} ${isTrafficWarn ? s.trafficWarn : ''}`} title="本周期用量 / 上限">
-            {trafficUsageLabel(n.traffic)}
-          </span>
-        )}
+      <span className={`${css.mono} ${css.right} ${s.colHideMobile} ${traffic === '—' ? s.idle : ''}`} title={trafficTitle}>
+        {traffic}
       </span>
-      <span className={`${s.diagCell} ${s.colHideMobile}`}>{diag && <DiagnosisView diag={diag} />}</span>
       <span className={s.stateCell}>
         {sorting ? (
           <>
@@ -634,18 +647,8 @@ const NodeLine = memo(function NodeLine({ node: n, run, now, index, picked, sort
                 />
               )}
             </span>
-            <span className={s.statusCell}>
-              <span className={css.state}>
-                <span className={`${css.dot} ${css[`dot_${state.tone}`]}`} aria-hidden="true" />
-                {state.label}
-              </span>
-              {state.note && <Tag tone={state.note === '排空中' ? 'warn' : 'neutral'}>{state.note}</Tag>}
-            </span>
+            <span className={s.statusCell}>{status && <StatusView status={status} />}</span>
             <span className={s.menuCell}>
-              {/* 「详情」直接露在行末（2026-11-10 第 3 批），菜单里不再重复它 */}
-              <button type="button" className={s.rowLink} onClick={() => onOpen(n.id)}>
-                详情
-              </button>
               <Menu
                 label={`${n.name} 的操作`}
                 triggerLabel={`${n.name} 的操作`}
@@ -653,9 +656,7 @@ const NodeLine = memo(function NodeLine({ node: n, run, now, index, picked, sort
                 trigger={<span aria-hidden="true">⋯</span>}
                 align="end"
                 placement={flipUp ? 'top' : 'bottom'}
-                entries={nodeRowEntries(n)
-                  .filter((e) => e.key !== 'detail')
-                  .map((e) => ({ kind: 'item' as const, key: e.key, label: e.label, disabled: e.reason !== null, hint: e.reason ?? undefined, onSelect: () => onAction(n.id, e.key) }))}
+                entries={nodeRowEntries(n).map((e) => ({ kind: 'item' as const, key: e.key, label: e.label, disabled: e.reason !== null, hint: e.reason ?? undefined, onSelect: () => onAction(n.id, e.key) }))}
               />
             </span>
           </>
@@ -665,25 +666,21 @@ const NodeLine = memo(function NodeLine({ node: n, run, now, index, picked, sort
   )
 }, sameLineProps)
 
-/** 名称以国旗 emoji（两个区域指示符）开头 */
-function startsWithFlag(name: string): boolean {
-  return /^[\u{1F1E6}-\u{1F1FF}]{2}/u.test(name)
-}
-
-/** 诊断列：一句话 + 下一步链接；悬停看完整说明 */
-function DiagnosisView({ diag }: { diag: Diagnosis }) {
-  const { action } = diag
+/** 状态一格：圆点 + 一句话（有问题时是问题本身）+ 下一步链接；悬停看完整说明 */
+function StatusView({ status }: { status: LineStatus }) {
+  const { action } = status
   return (
-    <>
-      <span className={`${s.diagText} ${s[`diag_${diag.tone}`]}`} title={diag.detail || diag.text}>
-        {diag.text}
+    <span className={s.status} title={status.detail || undefined}>
+      <span className={css.state}>
+        <span className={`${css.dot} ${css[`dot_${status.tone}`]}`} aria-hidden="true" />
+        <span className={status.tone === 'ok' || status.tone === 'neutral' ? undefined : s[`diag_${status.tone}`]}>{status.text}</span>
       </span>
       {action && (
         <a className={s.diagAction} href={href(action.path, action.query)}>
           {action.label} →
         </a>
       )}
-    </>
+    </span>
   )
 }
 

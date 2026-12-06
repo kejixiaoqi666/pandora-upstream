@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createProductBody, emptyProductForm, patchProductBody, productFormErrors, productFormFrom, productPriceChips, productState, sellableNodes, trafficText, type Product } from './products'
+import { createProductBody, emptyProductForm, filterProducts, patchProductBody, productFormErrors, productFormFrom, productPriceChips, productState, sellableNodes, trafficText, type Product } from './products'
 
 function product(over: Partial<Product> = {}): Product {
   return {
@@ -76,10 +76,29 @@ describe('productPriceChips / productState', () => {
   it('在售档按月季半年年的顺序', () => expect(productPriceChips(product())).toEqual(['月付 ¥10.00', '季付 ¥27.00']))
   it('没有在售档写未定价', () => expect(productPriceChips({ prices: [] })).toEqual(['未定价']))
   it('状态', () => {
-    expect(productState(product()).label).toBe('在售')
-    expect(productState(product({ status: 'archived' })).label).toBe('已下架')
-    expect(productState(product({ node_live: false })).label).toBe('节点不可售')
-    expect(productState(product({ allow_new_purchase: false })).label).toBe('暂停新购')
+    // 正常在售不写标签，只标例外
+    expect(productState(product())).toBeNull()
+    expect(productState(product({ status: 'archived' }))?.label).toBe('已下架')
+    expect(productState(product({ node_live: false }))?.label).toBe('节点不可售')
+    expect(productState(product({ allow_new_purchase: false }))?.label).toBe('暂停新购')
+    expect(productState(product({ allow_renewal: false }))?.label).toBe('暂停续费')
+    expect(productState(product({ allow_new_purchase: false, allow_renewal: false }))?.label).toBe('停售')
+  })
+})
+
+describe('filterProducts', () => {
+  const list = [product({ id: 'a', name: '日本专线', node_name: '东京 01' }), product({ id: 'b', name: 'HK IPLC', node_name: '香港 02', status: 'archived' })]
+  const ids = (f: { q: string; status: string }) => filterProducts(list, f).map((p) => p.id)
+  it('「在用」藏掉已下架的，「全部」都留', () => {
+    expect(ids({ q: '', status: 'inuse' })).toEqual(['a'])
+    // 从套餐筛选带过来的 draft / active 也按「在用」算，不会筛成空表
+    expect(ids({ q: '', status: 'draft' })).toEqual(['a'])
+    expect(ids({ q: '', status: 'all' })).toEqual(['a', 'b'])
+  })
+  it('搜商品名与节点名，不分大小写', () => {
+    expect(ids({ q: '东京', status: 'all' })).toEqual(['a'])
+    expect(ids({ q: 'iplc', status: 'all' })).toEqual(['b'])
+    expect(ids({ q: '  ', status: 'all' })).toEqual(['a', 'b'])
   })
 })
 

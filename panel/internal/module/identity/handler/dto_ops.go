@@ -117,6 +117,8 @@ type bulkSampleRow struct {
 	Email            string     `json:"email"`
 	PlanName         *string    `json:"plan_name"`
 	CurrentPeriodEnd *time.Time `json:"current_period_end"`
+	// Permanent 为真时 current_period_end 是远期哨兵，页面写「永久有效」
+	Permanent bool `json:"permanent"`
 }
 
 // generationJobResponse 是单个批量生成任务的进度。
@@ -153,6 +155,7 @@ func previewFrom(p service.BulkPreview) bulkPreviewResponse {
 			Email:            sm.Email,
 			PlanName:         sm.PlanName,
 			CurrentPeriodEnd: sm.PeriodEnd,
+			Permanent:        sm.Permanent,
 		})
 	}
 	return bulkPreviewResponse{Total: p.Total, Samples: samples, SampleRows: rows}

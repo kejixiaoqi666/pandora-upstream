@@ -30,11 +30,11 @@ import {
   EXPORT_MAX,
   expiryOf,
   expiryPreset,
-  expiryView,
   generateForcedOpen,
   generateProblems,
   groupOptionLabel,
   MAIL_MAX,
+  subExpiryView,
   type BulkExpiry,
   type BulkForm,
   type BulkStatus,
@@ -236,7 +236,8 @@ function FilterSection({ now, query }: { now: Date; query: URLSearchParams }) {
   )
 }
 
-function previewColumns(now: Date): TableColumn<{ email: string; plan_name: string | null; current_period_end: string | null }>[] {
+/** 命中名单预览的列；永久的写「永久有效」（期末是远期哨兵，按天数算会写成「36504 天后到期」） */
+export function previewColumns(now: Date): TableColumn<{ email: string; plan_name: string | null; current_period_end: string | null; permanent: boolean }>[] {
   return [
     { key: 'email', header: '邮箱', render: (u) => u.email },
     { key: 'plan', header: '套餐', hideOnMobile: true, render: (u) => <span className={ops.dim}>{u.plan_name ?? '无订阅'}</span> },
@@ -245,7 +246,7 @@ function previewColumns(now: Date): TableColumn<{ email: string; plan_name: stri
       header: '到期',
       align: 'right',
       render: (u) => (
-        <span className={`${ops.dim} ${ops.num}`}>{u.current_period_end ? expiryView(u.current_period_end, now).text : '—'}</span>
+        <span className={`${ops.dim} ${ops.num}`}>{u.current_period_end ? subExpiryView(u, now).text : '—'}</span>
       ),
     },
   ]
@@ -364,6 +365,7 @@ function MailForm({ filter, total, onSent }: { filter: UserFilterBody; total: nu
         title={`群发给 ${formatCount(n)} 位用户？`}
         body="邮件进入投递队列，发出后无法撤回；关闭了营销邮件的用户会被跳过。投递积压可在仪表盘查看。"
         confirmLabel="发送"
+        tone="danger"
         onConfirm={send}
         onCancel={() => setConfirming(false)}
       />

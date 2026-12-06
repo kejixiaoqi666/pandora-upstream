@@ -201,7 +201,7 @@ function OrdersList({
         {(d) => (
           <Table
             label={nodesTab ? '独立节点订单列表' : '订单列表'}
-            columns={columns((id, action) => setRowAct({ id, action }), nodesTab ? '节点商品' : '套餐')}
+            columns={orderColumns((id, action) => setRowAct({ id, action }), nodesTab ? '节点商品' : '套餐')}
             sort={{ key: state.sort.key, dir: state.sort.dir }}
             onSortChange={(key) => change({ sort: nextOrderSort(state.sort, key as OrderSort['key']), offset: 0 })}
             rows={d.orders}
@@ -248,13 +248,15 @@ function OrdersList({
 
 // 列宽按「一行一条、不折行」排（2026-11-09 后台 UI 第 1 批）：表用 fixedLayout，定宽列放得下最长的值，
 // 用户与套餐两列分剩下的宽度、超出写省略号悬停看全文；「人工」标签挪到类型格，订单号格只放号码与复制。
+// 12-06：原来定宽列合计 1058px，比 1280 宽屏幕的内容区（约 984px）还宽，用户、套餐两列被挤成一个字、右侧一列被裁掉。
+// 做减法收窄：周期并进套餐格，渠道并成一行、≤1339 宽时收起（详情里有），创建时间去掉年份（悬停看全），订单号省略（复制照样是全号）。
 // 行末一列直接动作（2026-11-10 第 3 批）：待支付单给「标记已支付」「取消」，点了弹确认框、不进详情
-function columns(onAct: (id: string, action: OrderRowAction) => void, planHeader: string): TableColumn<OrderRow>[] {
+export function orderColumns(onAct: (id: string, action: OrderRowAction) => void, planHeader: string): TableColumn<OrderRow>[] {
   return [
     {
       key: 'no',
       header: '订单号',
-      width: '236px',
+      width: '180px',
       mono: true,
       render: (o) => (
         <>
@@ -286,7 +288,7 @@ function columns(onAct: (id: string, action: OrderRowAction) => void, planHeader
     {
       key: 'kind',
       header: '类型',
-      width: '120px',
+      width: '96px',
       hideOnMobile: true,
       render: (o) => (
         <span className={css.oneLine}>
@@ -299,23 +301,21 @@ function columns(onAct: (id: string, action: OrderRowAction) => void, planHeader
       key: 'plan',
       header: planHeader,
       hideOnMobile: true,
-      render: (o) => (
-        <span className={`${css.ellipsisBlock} ${o.plan_name ? '' : css.muted}`} title={orderPlanText(o)}>
-          {orderPlanText(o)}
-        </span>
-      ),
-    },
-    {
-      key: 'cycle',
-      header: '周期',
-      width: '72px',
-      hideOnMobile: true,
-      render: (o) => <span className={`${css.oneLine} ${css.muted}`}>{orderCycle(o) || '—'}</span>,
+      render: (o) => {
+        const cycle = orderCycle(o)
+        const text = cycle ? `${orderPlanText(o)} · ${cycle}` : orderPlanText(o)
+        return (
+          <span className={`${css.ellipsisBlock} ${o.plan_name ? '' : css.muted}`} title={text}>
+            {orderPlanText(o)}
+            {cycle && <span className={css.muted}> · {cycle}</span>}
+          </span>
+        )
+      },
     },
     {
       key: 'amount',
       header: '金额',
-      width: '104px',
+      width: '96px',
       align: 'right',
       mono: true,
       sortable: true,
@@ -331,14 +331,15 @@ function columns(onAct: (id: string, action: OrderRowAction) => void, planHeader
     {
       key: 'channel',
       header: '渠道',
-      width: '150px',
+      width: '128px',
       hideOnMobile: true,
+      hideBelow: 'tight',
       render: (o) => {
         const { name, sub } = channelLines(o)
+        const text = sub ? `${name} · ${sub}` : name
         return (
-          <span className={css.channelCell} title={sub ? `${name} · ${sub}` : name}>
-            <span className={`${css.ellipsis} ${css.muted}`}>{name}</span>
-            {sub && <span className={`${css.ellipsis} ${css.small}`}>{sub}</span>}
+          <span className={`${css.ellipsisBlock} ${css.muted}`} title={text}>
+            {text}
           </span>
         )
       },
@@ -346,7 +347,7 @@ function columns(onAct: (id: string, action: OrderRowAction) => void, planHeader
     {
       key: 'status',
       header: '状态',
-      width: '88px',
+      width: '84px',
       hideOnMobile: true,
       render: (o) => {
         const v = ORDER_STATUS_VIEW[o.status]
@@ -360,16 +361,19 @@ function columns(onAct: (id: string, action: OrderRowAction) => void, planHeader
     {
       key: 'created',
       header: '创建时间',
-      width: '132px',
+      width: '104px',
       align: 'right',
       hideOnMobile: true,
       sortable: true,
-      render: (o) => <span className={`${css.oneLine} ${css.small}`}>{formatDateTime(o.created_at)}</span>,
+      render: (o) => {
+        const full = formatDateTime(o.created_at)
+        return <span className={`${css.oneLine} ${css.small}`} title={full}>{full.slice(5)}</span>
+      },
     },
     {
       key: 'acts',
       header: '操作',
-      width: '156px',
+      width: '150px',
       align: 'right',
       hideOnMobile: true,
       render: (o) => {

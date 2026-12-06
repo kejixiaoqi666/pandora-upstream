@@ -53,6 +53,7 @@ func (s *Service) PreviewBulk(ctx context.Context, f UserFilter) (BulkPreview, e
 			sm.PlanName = &pn
 			pe := cs.PeriodEnd
 			sm.PeriodEnd = &pe
+			sm.Permanent = cs.Permanent
 		}
 		samples = append(samples, sm)
 	}

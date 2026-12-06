@@ -33,6 +33,16 @@ export function freezeLabel(entry: Pick<ReviewEntry, 'frozen_until' | 'review_so
   return `冻结至 ${formatDateTime(entry.frozen_until)}`
 }
 
+/**
+ * 复核行上的冻结小字：只说冻结到什么时候。注销、退款、余额不足这几类的处理办法第二行的复核原因已经说了，
+ * 完整说明在「通过」「作废」确认框里（freezeLabel），行上不再重复，返回 null。
+ */
+export function freezeShort(entry: Pick<ReviewEntry, 'frozen_until' | 'review_source'>, now: Date): string | null {
+  if (entry.review_source === 'account_deleted' || entry.review_source === 'order_refunded' || entry.review_source === 'underfunded') return null
+  if (new Date(entry.frozen_until).getTime() <= now.getTime()) return '冻结期已过'
+  return `冻结至 ${formatDateTime(entry.frozen_until)}`
+}
+
 /** 状态映射（契约 GET v1/withdrawals）；打款只对 approved 开放 */
 export function withdrawalState(status: string): { label: string; tone: Tone; canReview: boolean; canPay: boolean } {
   switch (status) {

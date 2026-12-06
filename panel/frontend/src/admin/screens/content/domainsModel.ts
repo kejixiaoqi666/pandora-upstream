@@ -90,25 +90,6 @@ export function subscriptionHosts(groups: { domains: { base_url: string }[] }[])
   return out
 }
 
-export interface DomainRoles {
-  site: string
-  subscription: string[]
-  node: string
-  payment: string
-  /** 四类是不是同一个域名：是的话分工没有区别 */
-  same: boolean
-}
-
-/** 四类域名的汇总；subscription 为空时订阅沿用官网域名；payUrl 为空时支付回调沿用官网域名 */
-export function domainRoles(siteUrl: string, subHosts: readonly string[], nodeUrl: string, payUrl = ''): DomainRoles {
-  const site = hostOf(siteUrl)
-  const node = hostOf(nodeUrl)
-  const payment = hostOf(payUrl) || site
-  const subscription = subHosts.length > 0 ? [...subHosts] : site ? [site] : []
-  const same = subscription.every((h) => h === site) && node === site && payment === site
-  return { site, subscription, node, payment, same }
-}
-
 /** 域名输入的本地校验（通信、官网、支付三个输入框共用），口径同后端（只收 https 的 scheme://host[:port]，开发环境后端也收 http）；空串合法（恢复安装时的地址） */
 export function nodeUrlProblem(raw: string): string | undefined {
   const v = raw.trim()

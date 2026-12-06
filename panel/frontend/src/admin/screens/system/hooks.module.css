@@ -105,9 +105,11 @@
   cursor: not-allowed;
 }
 
+/* 手机上行内操作照样都在（12-06：原来隐藏编辑、删除，手机上就没有入口了），放不下时换行 */
 @media (max-width: 639px) {
-  .hideM {
-    display: none !important;
+  .actions {
+    flex-wrap: wrap;
+    white-space: normal;
   }
 }
 

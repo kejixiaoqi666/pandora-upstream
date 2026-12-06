@@ -137,10 +137,10 @@ function HookRowItem({ hook: h, events, removing, onEdit, onRemove }: { hook: Ho
             <button type="button" className={css.linkBtn} disabled={test.isPending} aria-busy={test.isPending} onClick={() => test.mutate(h.code)}>
               {test.isPending ? '发送中…' : '发送测试'}
             </button>
-            <button type="button" className={`${css.linkBtn} ${css.hideM}`} onClick={onEdit}>
+            <button type="button" className={css.linkBtn} onClick={onEdit}>
               编辑
             </button>
-            <button type="button" className={`${css.linkDanger} ${css.hideM}`} disabled={removing} onClick={onRemove}>
+            <button type="button" className={css.linkDanger} disabled={removing} onClick={onRemove}>
               删除
             </button>
           </span>

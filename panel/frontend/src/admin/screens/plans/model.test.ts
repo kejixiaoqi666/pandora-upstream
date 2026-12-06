@@ -270,52 +270,14 @@ describe('activePrices', () => {
 })
 
 describe('planListView', () => {
-  it('shows the first tier plus a hint for multi-tier subscription', () => {
-    const v = planListView(planRow({ prices: [price({ id: 'm1' }), price({ id: 'm3', interval_count: 3, unit_amount: 7000 })] }))
-    expect(v.kind).toBe('订阅套餐')
-    expect(v.price).toBe('¥25.00 / 月')
-    expect(v.priceSub).toBe('另有 1 个周期')
-    expect(v.quota).toBe('10.0 GB / 周期')
-    expect(v.quotaSub).toBe('3 台设备')
-    expect(v.lines).toBe('1 个权限组')
-    expect(v.linesWarn).toBe(false)
-    expect(v.subs).toBe('12')
-  })
-
-  it('shows one-time price with validity', () => {
-    const forever = planListView(
-      planRow({ kind: 'one_time', prices: [price({ id: 'o', billing_interval: 'one_time', unit_amount: 5000 })] }),
-    )
-    expect(forever.price).toBe('¥50.00')
-    expect(forever.priceSub).toBe('一次性 · 永久有效')
-    expect(forever.quota).toBe('10.0 GB 总量')
-    const days = planListView(
-      planRow({ kind: 'one_time', prices: [price({ id: 'o', billing_interval: 'one_time', unit_amount: 5000, validity_days: 30 })] }),
-    )
-    expect(days.priceSub).toBe('一次性 · 有效 30 天')
-  })
-
-  it('falls back to 未定价 and 不限流量', () => {
-    const v = planListView(planRow({ prices: [], traffic_bytes: null, max_devices: null }))
-    expect(v.price).toBe('未定价')
-    expect(v.priceSub).toBe('')
-    expect(v.quota).toBe('不限流量')
-    expect(v.quotaSub).toBe('设备不限')
-  })
-
-  it('marks plans that sell traffic resets', () => {
-    expect(planListView(planRow({ reset: { price: 1000, limit: 2 } })).quotaSub).toBe('3 台设备 · 可重置')
-  })
-
-  it('writes the quota per cycle or per month by traffic_reset', () => {
-    expect(planListView(planRow()).quota).toBe('10.0 GB / 周期')
+  it('额度一格：流量按周期 / 每月 / 总量写，设备数接在后面', () => {
+    expect(planListView(planRow())).toEqual({ quota: '10.0 GB / 周期', devices: '3 台', subs: '12' })
     expect(planListView(planRow({ traffic_reset: 'month' })).quota).toBe('10.0 GB / 月')
     expect(planListView(planRow({ kind: 'one_time' })).quota).toBe('10.0 GB 总量')
   })
 
-  it('warns when nothing is bound or no node is deliverable', () => {
-    expect(planListView(planRow({ pool_ids: [] })).linesWarn).toBe(true)
-    expect(planListView(planRow({ node_count: 0 })).linesWarn).toBe(true)
+  it('不限流量、设备不限', () => {
+    expect(planListView(planRow({ traffic_bytes: null, max_devices: null }))).toMatchObject({ quota: '不限流量', devices: '设备不限' })
   })
 })
 
@@ -341,19 +303,17 @@ describe('detail shell', () => {
 })
 
 describe('basicFacts', () => {
-  it('订阅套餐：代码、类型、流量清零（建好后不能改）、当前版本', () => {
+  it('订阅套餐：代码、流量清零（建好后不能改）、当前版本；类型已在标题下，不再列', () => {
     expect(basicFacts(planDetail())).toEqual([
       { k: '代码', v: 'standard', mono: true },
-      { k: '类型', v: '订阅套餐', hint: '按时间算' },
       { k: '流量清零', v: '随计费周期', hint: '建好后不能改' },
       { k: '当前版本', v: 'v1', mono: true },
     ])
-    expect(basicFacts(planDetail({ traffic_reset: 'month' }))[2]).toEqual({ k: '流量清零', v: '每月重置', hint: '建好后不能改' })
+    expect(basicFacts(planDetail({ traffic_reset: 'month' }))[1]).toEqual({ k: '流量清零', v: '每月重置', hint: '建好后不能改' })
   })
   it('一次性套餐没有流量清零；没上架写未上架', () => {
     expect(basicFacts(planDetail({ kind: 'one_time', status: 'draft', version: null }))).toEqual([
       { k: '代码', v: 'standard', mono: true },
-      { k: '类型', v: '一次性套餐', hint: '按流量算，用完即止' },
       { k: '当前版本', v: '未上架', mono: false },
     ])
   })
@@ -794,9 +754,9 @@ describe('autoCode', () => {
 })
 
 describe('planBanner', () => {
-  it('在售中：写有效订阅数、新购与续费状态', () => {
-    expect(planBanner(planDetail({ active_subscriptions: 13 }))).toEqual({ tone: 'ok', title: '在售中', body: '13 个有效订阅 · 用户端显示 · 新购开放 · 续费开放' })
-    expect(planBanner(planDetail({ kind: 'one_time', active_subscriptions: 4 })).body).toBe('4 个有效订阅 · 用户端显示 · 新购开放')
+  it('一切正常（在售、用户端显示、有节点）不画横幅', () => {
+    expect(planBanner(planDetail({ active_subscriptions: 13 }))).toBeNull()
+    expect(planBanner(planDetail({ kind: 'one_time', allow_renewal: false }))).toBeNull()
   })
 
   it('还没上架排最前，提示勾「保存后上架」', () => {
@@ -805,7 +765,8 @@ describe('planBanner', () => {
 
   it('没权限组或没节点：黄色；新购关了只是提醒', () => {
     expect(planBanner(planDetail({ pool_ids: [] }))).toMatchObject({ tone: 'warn', title: '还没有绑定权限组' })
-    expect(planBanner(planDetail({ node_count: 0 })).title).toBe('权限组里没有可下发的节点')
+    expect(planBanner(planDetail({ node_count: 0 }))?.title).toBe('权限组里没有可下发的节点')
     expect(planBanner(planDetail({ allow_new_purchase: false }))).toMatchObject({ tone: 'info', title: '已上架，未对外售卖', body: expect.stringContaining('新购已关闭') })
+    expect(planBanner(planDetail({ visibility: 'hidden' }))).toMatchObject({ tone: 'info', body: expect.stringContaining('用户端不显示') })
   })
 })

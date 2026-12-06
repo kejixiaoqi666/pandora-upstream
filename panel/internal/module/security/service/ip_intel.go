@@ -531,8 +531,9 @@ func ipIntelStatusMatch(b ipIntelSrc, status string) bool {
 }
 
 func ipIntelMatch(b ipIntelSrc, q string) bool {
+	// AS 号按页面上的写法「as13335」比，照着抄进来的、只写数字的都能命中
 	return strings.Contains(strings.ToLower(b.row.Prefix), q) || strings.Contains(strings.ToLower(b.owner), q) ||
-		strings.Contains(strings.ToLower(b.net.ASName), q) || (b.net.ASN != 0 && strings.Contains(strconv.FormatUint(uint64(b.net.ASN), 10), q))
+		strings.Contains(strings.ToLower(b.net.ASName), q) || (b.net.ASN != 0 && strings.Contains("as"+strconv.FormatUint(uint64(b.net.ASN), 10), q))
 }
 
 func utcTimePtr(t *time.Time) *time.Time {

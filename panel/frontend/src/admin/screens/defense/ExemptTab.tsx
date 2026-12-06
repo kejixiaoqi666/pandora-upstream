@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { formatCount, formatDateTime, relativeTime } from '../../../core/format'
-import { Button, Card, Input, Modal, QueryView, Select, StatStrip, Table, Tag, useToast, type TableColumn } from '../../../ui'
+import { Button, Card, HoldButton, Input, Modal, QueryView, Select, StatStrip, Table, Tag, useToast, type TableColumn } from '../../../ui'
 import { Callout } from '../../kit'
 import { ProfileDrawer, type ProfileTarget } from '../guard/ProfileDrawer'
 import {
@@ -483,7 +483,10 @@ function RemoveModal({ target, onClose }: { target: Removal; onClose: () => void
   const remove = async () => {
     if (!target) return
     const built = buildWriteReason(note)
-    if (!built.ok) return setError(built.error)
+    if (!built.ok) {
+      setError(built.error)
+      throw new Error(built.error)
+    }
     const body = { note: built.note }
     try {
       await api.delete(`${text.path}/${target.id}`, noContent, { body, idempotencyKey: intent.keyFor({ kind: target.kind, id: target.id, ...body }) })
@@ -493,6 +496,8 @@ function RemoveModal({ target, onClose }: { target: Removal; onClose: () => void
       onClose()
     } catch (e) {
       fail(e, { intent })
+      // 让长按键复原，能再按
+      throw e
     } finally {
       void invalidate()
     }
@@ -510,9 +515,7 @@ function RemoveModal({ target, onClose }: { target: Removal; onClose: () => void
           <Button size="dialog" onClick={onClose}>
             取消
           </Button>
-          <Button size="dialog" variant="danger" onClick={() => void remove()}>
-            {text.action}
-          </Button>
+          <HoldButton onConfirm={remove}>{`按住${text.action}`}</HoldButton>
         </>
       }
     >

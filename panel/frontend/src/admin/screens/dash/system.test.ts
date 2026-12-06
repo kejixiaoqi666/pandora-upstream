@@ -292,3 +292,11 @@ describe('geo_db 行', () => {
     expect(systemView(none).rows.find((r) => r.key === 'geo_db')).toMatchObject({ metric: '—' })
   })
 })
+
+describe('系统状态缺省只列要关注的项（12-06 减法）', () => {
+  it('全部正常时 shown 为空，rows 仍是全部', () => {
+    const view = systemView(STATUS_BASE)
+    expect(view.shown).toEqual([])
+    expect(view.rows.length).toBeGreaterThan(0)
+  })
+})

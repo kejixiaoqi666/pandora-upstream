@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, Input, Modal, Select, Switch, TextArea, useToast } from '../../../ui'
+import { Button, ConfirmModal, focusFirstError, Input, Modal, Select, Switch, TextArea, useToast } from '../../../ui'
 import {
   BASIC_STEP_KEYS,
   PROTOCOL_ORDER,
@@ -270,6 +270,7 @@ export function NodeCreateWizard({
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [confirmClose, setConfirmClose] = useState(false)
   const userTouched = useRef(false)
+  const formRef = useRef<HTMLDivElement>(null)
   const portManual = useRef(false)
   const realityAutoDone = useRef(false)
 
@@ -388,6 +389,7 @@ export function NodeCreateWizard({
         const { byField, rest } = mapProtocolErrors(fields, error.fields)
         const all = { ...rest, ...byField }
         setErrors(all)
+        focusFirstError(formRef.current ?? undefined)
         if (Object.keys(rest).some((k) => !BASIC_STEP_KEYS.includes(k as (typeof BASIC_STEP_KEYS)[number]))) toast(error.message, 'danger')
         return
       }
@@ -415,9 +417,11 @@ export function NodeCreateWizard({
     const all = { ...basicErrors, ...protoErrors }
     if (Object.keys(all).length) {
       setErrors(all)
+      focusFirstError(formRef.current ?? undefined)
       return
     }
-    save.mutate({ ...createBody(basic, config), activate })
+    // 没绑服务器的节点保存后一律是隐藏，开关也就不提供（对比实验 P6）
+    save.mutate({ ...createBody(basic, config), activate: activate && !!basic.serverId })
   }
 
   const disabled = save.isPending
@@ -440,7 +444,13 @@ export function NodeCreateWizard({
       className={css.wizardPanel}
       bodyClassName={css.wizardBody}
       title="新建节点"
-      footerStart={<Switch label="保存后立即显示" checked={activate} disabled={disabled} onChange={(e) => setActivate(e.target.checked)} />}
+      footerStart={
+        basic.serverId ? (
+          <Switch label="保存后立即显示" checked={activate} disabled={disabled} onChange={(e) => setActivate(e.target.checked)} />
+        ) : (
+          <span className={css.faint}>绑定服务器后才能显示</span>
+        )
+      }
       actions={
         <>
           <Button size="dialog" onClick={requestClose} disabled={disabled}>
@@ -452,7 +462,7 @@ export function NodeCreateWizard({
         </>
       }
     >
-      <div className={css.stepContent}>
+      <div className={css.stepContent} ref={formRef}>
         <div className={css.formSection}>
           <div className={css.stepHead}>
             <div className={css.stepTitle}>协议</div>
@@ -608,7 +618,6 @@ export function NodeCreateWizard({
         title="放弃这个节点？"
         body="已填的内容不会保存。"
         confirmLabel="放弃"
-        tone="danger"
         onConfirm={() => {
           setConfirmClose(false)
           onClose()

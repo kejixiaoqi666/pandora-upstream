@@ -1,0 +1,81 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.summary {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+
+.progressText {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand);
+  transition: width var(--motion-dur-fast) var(--motion-ease-out);
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.resultOk {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+
+.resultBad {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-body);
+}
+
+.failed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.failed li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.failed b {
+  color: var(--text);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.failed span {
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}

@@ -286,7 +286,7 @@ describe('PAGE_HELP', () => {
   })
 
   it('carries the four node sections and the generic entries from the design', () => {
-    expect(pageHelp('nodes', 'nodes')?.sections.map((s) => s.title)).toEqual(['新建节点 · 6 步', '已停用 vs 已退役'])
+    expect(pageHelp('nodes', 'nodes')?.sections.map((s) => s.title)).toEqual(['新建节点 · 6 步', '已隐藏 vs 已下线'])
     expect(pageHelp('servers', null)?.label).toBe('服务器页怎么用')
     expect(pageHelp('nodes', 'pools')?.label).toBe('权限组怎么用')
     expect(pageHelp('nodes', 'routing')?.label).toBe('路由怎么用')

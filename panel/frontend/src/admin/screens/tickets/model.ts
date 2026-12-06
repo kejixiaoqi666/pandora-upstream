@@ -3,6 +3,14 @@ import type { Message, QueueParams, Ticket, TicketCategory, TicketDetail, Ticket
 /** 回复与备注的长度上限（后端 trim 后 1–5000 字） */
 export const MESSAGE_MAX = 5000
 
+/**
+ * 回复后的提示。工单只有「未解决 / 已解决」两种状态（STATUS_OPTIONS）：只回复不改状态，
+ * 改前写「状态改为等待用户」，说的是系统里没有的状态。
+ */
+export function replyToast(mode: 'reply' | 'resolve'): string {
+  return mode === 'resolve' ? '已回复，工单已解决' : '已回复，工单仍是未解决'
+}
+
 // ===========================================================================
 // 分段筛选 → 后端 query（契约后台-02 GET v1/tickets 的映射）
 // ===========================================================================

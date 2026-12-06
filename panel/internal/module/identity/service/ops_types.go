@@ -50,6 +50,8 @@ func (f SubFilter) Empty() bool {
 type CurrentSub struct {
 	PlanName  string
 	PeriodEnd time.Time
+	// Permanent 是订阅上的永久标记：期末是远期哨兵，页面不写天数
+	Permanent bool
 	// Live 是当前订阅是否生效
 	Live bool
 	// LiveCount 是名下生效订阅的份数
@@ -67,6 +69,7 @@ type BulkSample struct {
 	Email     string
 	PlanName  *string
 	PeriodEnd *time.Time
+	Permanent bool
 }
 
 // ExportRow 是导出 CSV 的一行。

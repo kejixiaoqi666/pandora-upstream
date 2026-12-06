@@ -13,7 +13,7 @@ export function AttentionBar() {
   if (data.would_ban > 0) items.push({ text: `建议封禁 ${data.would_ban} 个账号`, to: '/security/todo/behavior' })
   if (data.watch > 0) items.push({ text: `关注 ${data.watch} 个账号`, to: '/security/todo/behavior' })
   if (data.open_cases > 0) items.push({ text: `处理中案件 ${data.open_cases} 个`, to: '/security/todo/cases' })
-  if (data.challenged_24h > 0) items.push({ text: `24 小时内要求验证 ${data.challenged_24h} 次`, to: '/security/protect/sub' })
+  // 「24 小时内要求验证」不是待办，且与防御概况的「要求先验证」重复，不放在这里
   if (items.length === 0) return null
   return (
     <div className={css.attention} role="status">

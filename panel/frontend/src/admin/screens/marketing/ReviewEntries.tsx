@@ -5,7 +5,7 @@ import { useApi } from '../../../shell/runtime'
 import { Button, Card, Empty, Modal, QueryView, TextArea, useToast } from '../../../ui'
 import { Row, RowList } from '../../kit'
 import local from './Commission.module.css'
-import { approveReasonError, freezeLabel, voidReasonError } from './commissionModel'
+import { approveReasonError, freezeLabel, freezeShort, voidReasonError } from './commissionModel'
 import { formatDateTime, type FieldErrors } from './logic'
 import css from './marketing.module.css'
 import { useFailure, useInvalidateMarketing, useReviewEntries } from './queries'
@@ -49,21 +49,12 @@ export function ReviewEntries() {
 }
 
 function ReviewEntryRow({ entry: e, onDialog }: { entry: ReviewEntry; onDialog: (d: Dialog) => void }) {
-  const isUnderfunded = e.review_source === 'underfunded'
-  const freezeText = freezeLabel(e, new Date())
-
-  const metaContent = (
-    <span className={local.warnText}>{e.review_reason}</span>
-  )
-
+  const freeze = freezeShort(e, new Date())
+  const metaContent = <span className={local.warnText}>{e.review_reason}</span>
   const extraContent = (
     <small className={local.subLine}>
-      订单 {e.order_no} · {formatDateTime(e.created_at)} ·{' '}
-      {isUnderfunded ? (
-        <span className={local.dangerText}>{freezeText}</span>
-      ) : (
-        <span>{freezeText}</span>
-      )}
+      订单 {e.order_no} · {formatDateTime(e.created_at)}
+      {freeze && ` · ${freeze}`}
     </small>
   )
 
@@ -80,7 +71,8 @@ function ReviewEntryRow({ entry: e, onDialog }: { entry: ReviewEntry; onDialog: 
               通过
             </Button>
           )}
-          <Button size="sm" variant="danger" onClick={() => onDialog({ kind: 'void', entry: e })}>
+          {/* 作废的后果在确认框里说；行上和「通过」同一种按钮，不再比「通过」更抢眼 */}
+          <Button size="sm" onClick={() => onDialog({ kind: 'void', entry: e })}>
             作废
           </Button>
         </>

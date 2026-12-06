@@ -201,6 +201,7 @@ export function NodeECH({ node }: { node: NodeRow }) {
       <ConfirmModal
         open={rotateConfirmOpen}
         title="轮换 ECH 密钥？"
+        tone="danger"
         body="旧钥再下发 7 天，期间拿旧订阅的客户端仍能连上。"
         confirmLabel="确认轮换"
         onConfirm={() =>

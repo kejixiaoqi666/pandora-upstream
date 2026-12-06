@@ -4,7 +4,6 @@ import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, Input, QueryView, Select, useToast } from '../../../ui'
 import {
-  domainRoles,
   domainsSchema,
   hostOf,
   NODE_TRANSPORTS,
@@ -73,21 +72,14 @@ function DomainsBody({ node, transport, site, groups, payment }: BodyProps) {
   const refresh = () => qc.invalidateQueries({ queryKey: ['admin'] })
   const siteUrl = site ? site.stored || site.fallback : ''
   const subHosts = subscriptionHosts(groups ?? [])
-  const roles = domainRoles(siteUrl, subHosts, node.stored || node.fallback, payment?.stored ?? '')
   const sub = groups ? simpleSubscription(groups) : null
 
   return (
     <div className={css.stack}>
-      <div className={css.hint}>
-        官网域名只开放用户端和后台，订阅域名只开放订阅链接与导入页，通信域名只开放节点一键安装的下载，支付域名只收支付渠道的回调。
-        {roles.same ? '现在四类用的是同一个域名，所以没有区别；分开以后，用错域名的请求直接 404。' : '四类域名已经分开，用错域名的请求直接 404。'}
-        改的是线上设置，新域名要先解析到本机并配好证书再填。
-      </div>
-
       {site && (
         <DomainEditor
           label="官网域名"
-          hint={`用户端、后台、邮件里的链接、付完款的回跳地址。留空用安装时的地址${site.fallback ? ` ${site.fallback}` : ''}。保存前会检查新地址能不能打开本面板。`}
+          hint={`用户端、后台、邮件链接与付款后的回跳用它。留空用安装时的地址${site.fallback ? ` ${site.fallback}` : ''}；保存前会检查新地址能不能打开本面板。`}
           saved={site.stored}
           placeholder={site.fallback || 'https://www.example.com'}
           save={(v) => api.post('v1/settings/site', siteSettingsSchema, { body: { url: v } })}
@@ -99,7 +91,7 @@ function DomainsBody({ node, transport, site, groups, payment }: BodyProps) {
       {sub && groups && sub.editable && (
         <DomainEditor
           label="订阅域名"
-          hint="订阅链接与一键导入页用它。留空就沿用官网域名。要按用户组分配、放多个域名或调权重，到「订阅下发」。"
+          hint="订阅链接与一键导入页用它。留空沿用官网域名；按用户组分配、多个域名、调权重到「订阅下发」。"
           saved={sub.baseUrl}
           placeholder={siteUrl || 'https://sub.example.com'}
           save={(v) => api.put('v1/subscription-domains', subscriptionHostsSchema, { body: subscriptionSaveBody(groups, v) })}
@@ -121,7 +113,7 @@ function DomainsBody({ node, transport, site, groups, payment }: BodyProps) {
 
       <DomainEditor
         label="通信域名"
-        hint={`节点一键安装命令里的下载地址用它，安装脚本只在它上面开放；节点连面板的 gRPC 地址不跟它走，所以它可以走 CDN 代理。留空就用安装时的地址${node.fallback ? ` ${node.fallback}` : ''}。已装好的节点不受影响。`}
+        hint={`节点一键安装命令里的下载地址用它。留空用安装时的地址${node.fallback ? ` ${node.fallback}` : ''}。已装好的节点不受影响。`}
         saved={node.stored}
         placeholder={node.fallback || 'https://node.example.com'}
         save={(v) => api.post('v1/settings/domains', domainsSchema, { body: { node_url: v } })}
@@ -134,7 +126,7 @@ function DomainsBody({ node, transport, site, groups, payment }: BodyProps) {
       {payment && (
         <DomainEditor
           label="支付域名"
-          hint="支付渠道的异步通知打到这里，只开放回调路径，用户付款后的回跳仍回官网域名。留空就用官网域名。改了以后新发起的支付用新地址，之前发起还没回调的支付仍回调到原地址，原地址这段时间要继续能访问；渠道后台（如 BTCPay 的 Webhook）里登记的地址要同步改。"
+          hint="支付渠道的异步通知打到这里，付款后的回跳仍回官网域名。留空用官网域名。改了以后只有新发起的支付用新地址，之前发起还没回调的仍回原地址，原地址这段时间要继续能访问；渠道后台（如 BTCPay 的 Webhook）登记的地址要同步改。"
           saved={payment.stored}
           placeholder={siteUrl || 'https://pay.example.com'}
           save={(v) => api.put('v1/payment-settings', paymentBaseSchema, { body: { notify_base_url: v } })}
@@ -170,7 +162,7 @@ function TransportPicker({ order, after }: { order: NodeTransport[]; after: () =
   return (
     <Select
       label="节点主用通道"
-      hint={`节点连面板先走这条，不通时依次换到：${fallback}。三条通道互备，面板侧都在监听；改了以后各节点下一次建流时生效。WebSocket 可以经 CDN 代理（CDN 只见密文，鉴权在内层）。`}
+      hint={`不通时依次换到：${fallback}。各节点下一次重连时生效，在途的连接不打断。`}
       options={NODE_TRANSPORTS.map((t) => ({ value: t.value, label: `${t.label} — ${t.hint}` }))}
       value={primary}
       error={error}

@@ -43,6 +43,7 @@ type OpsCurrentRow struct {
 	UserID    uuid.UUID `gorm:"column:user_id"`
 	PlanID    uuid.UUID `gorm:"column:plan_id"`
 	PeriodEnd time.Time `gorm:"column:period_end"`
+	Permanent bool      `gorm:"column:permanent"`
 	Live      bool      `gorm:"column:live"`
 	LiveCount int       `gorm:"column:live_count"`
 }
@@ -133,7 +134,7 @@ func (r *Repo) OpsCurrentByUsers(ctx context.Context, userIDs []uuid.UUID, now t
 	}
 	var out []OpsCurrentRow
 	err := r.d.Conn(ctx).Raw(`
-		SELECT DISTINCT ON (s.user_id) s.user_id, s.plan_id, s.current_period_end AS period_end, (`+liveCond+`) AS live,
+		SELECT DISTINCT ON (s.user_id) s.user_id, s.plan_id, s.current_period_end AS period_end, s.permanent, (`+liveCond+`) AS live,
 		       (count(*) FILTER (WHERE `+liveCond+`) OVER (PARTITION BY s.user_id))::int AS live_count
 		  FROM subscriptions s
 		 WHERE s.user_id = ANY(CAST(? AS uuid[]))

@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, Checkbox, ConfirmModal, Empty, FilterTabs, Modal, QueryView, Segmented, Tag, TextArea, useToast } from '../../../ui'
+import { Button, Checkbox, ConfirmModal, Empty, FilterTabs, HoldButton, Modal, QueryView, Segmented, Tag, TextArea, useToast } from '../../../ui'
 import { IpLink } from '../../kit'
 import { OverseasView } from './OverseasView'
 import { RingsView } from './RingsView'
@@ -267,11 +267,13 @@ function DisableModal({ cluster: c, onClose }: { cluster: Cluster; onClose: () =
     onError: (e) => fail(e, { fields: setErrors, intent }),
   })
 
-  const submit = () => {
+  // 长按按满后才校验与提交；不通过或失败就抛出，让长按按钮复原成能再按（错误由表单或 onError 显示）
+  const submit = async () => {
     const ids = candidates.filter((u) => picked.has(u.id)).map((u) => u.id)
     const errs = validateDisable(ids, reason)
     setErrors(errs)
-    if (Object.keys(errs).length === 0) run.mutate({ user_ids: ids, reason: reason.trim() })
+    if (Object.keys(errs).length > 0) throw new Error('invalid')
+    await run.mutateAsync({ user_ids: ids, reason: reason.trim() })
   }
   const toggle = (id: string, on: boolean) => {
     const next = new Set(picked)
@@ -292,9 +294,10 @@ function DisableModal({ cluster: c, onClose }: { cluster: Cluster; onClose: () =
           <Button size="dialog" disabled={run.isPending} onClick={onClose}>
             取消
           </Button>
-          <Button size="dialog" variant="danger" busy={run.isPending} disabled={picked.size === 0} onClick={submit}>
-            禁用账号
-          </Button>
+          {/* 禁用一批账号会把他们踢下线、断开节点，撤销不回来：长按确认（2026-12-06 xiaobai） */}
+          <HoldButton busy={run.isPending} disabled={picked.size === 0} onConfirm={submit}>
+            按住禁用账号
+          </HoldButton>
         </>
       }
     >

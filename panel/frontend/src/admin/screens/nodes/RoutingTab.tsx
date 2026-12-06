@@ -111,6 +111,7 @@ function GlobalEditor({ data }: { data: GlobalRouting }) {
       <ConfirmModal
         open={confirming !== null}
         title="发布路由到全部节点？"
+        tone="danger"
         body={`${(confirming?.routes as unknown[] | undefined)?.length ?? 0} 条规则会下发到 ${data.online_nodes} 个在线节点；离线节点上线后拉到同一份。`}
         confirmLabel="发布"
         onConfirm={() => {

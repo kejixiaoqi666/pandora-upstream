@@ -471,23 +471,28 @@ export const POOL_STATUS: Readonly<Record<PoolStatus, { label: string; tone: Ton
 export const planNamesLabel = (p: Pick<Pool, 'plan_names'>) => (p.plan_names.length ? p.plan_names.join('、') : '—')
 
 /**
- * 权限组卡片「绑定套餐」一行下面的提示（没有就 null）：
- * 绑了套餐但组里没有在役节点 → 套餐用户拿不到线路（警告）；没绑套餐 → 套餐用户暂时用不到这个组，独立售卖的节点不受影响（说明）。
+ * 权限组名称旁的标签（12-06 减法：卡片改成表格行，每张卡下的整句提示删掉，只标例外）：
+ * 绑了套餐但组里没有在役节点 → 「没有节点」（套餐用户拿不到线路）；没绑套餐 → 「没绑套餐」（暂不服务套餐用户）；非启用状态照写。
  */
-export function poolPlanNote(p: Pick<Pool, 'plan_names' | 'active_nodes'>): { tone: 'warn' | 'info'; text: string } | null {
-  if (p.plan_names.length > 0 && p.active_nodes === 0) return { tone: 'warn', text: '组里没有在役节点，绑定的套餐用户拿不到线路' }
-  if (p.plan_names.length === 0) return { tone: 'info', text: '没有绑定套餐，套餐用户暂时用不到；独立售卖的节点按授权单独服务' }
-  return null
+export function poolFlags(p: Pick<Pool, 'plan_names' | 'active_nodes' | 'status'>): Array<{ label: string; tone: Tone; hint: string }> {
+  const out: Array<{ label: string; tone: Tone; hint: string }> = []
+  if (p.status !== 'active') out.push({ ...POOL_STATUS[p.status], hint: '不能再绑进新套餐，已有绑定照常下发' })
+  if (p.plan_names.length > 0 && p.active_nodes === 0) out.push({ label: '没有节点', tone: 'warn', hint: '绑定的套餐用户拿不到线路：在节点详情「设置 › 访问」里把节点归入这个组' })
+  if (p.plan_names.length === 0) out.push({ label: '没绑套餐', tone: 'neutral', hint: '套餐用户暂时用不到：在套餐详情「权限组」里选上它；独立售卖的节点不受影响' })
+  return out
 }
 
 /** 设计稿显示「仅限 A、B」；没有限定为 null */
 export const poolGroupsLabel = (p: Pick<Pool, 'allowed_user_groups'>) => (p.allowed_user_groups.length ? `仅限 ${p.allowed_user_groups.map((g) => g.name).join('、')}` : null)
 
 
-/** 契约：nodes > 0 或 plans > 0 时删除按钮直接禁用并说明；模板、发布记录、未用令牌这三种只有后端知道，靠 409 的消息 */
+/**
+ * 契约：nodes > 0 或 plans > 0 时删除直接禁用，原因写在菜单项上（12-06：原来只在 title 里，看不到）；
+ * 模板、发布记录、未用令牌这三种只有后端知道，靠 409 的消息。归档套餐不挡，删池时一起解绑（帮助里写）
+ */
 export function poolDeleteBlock(p: Pick<Pool, 'nodes' | 'plans'>): string | null {
-  if (p.nodes > 0) return `池里还有 ${p.nodes} 个节点，先把它们改到别的池`
-  if (p.plans > 0) return `还有 ${p.plans} 个在售或草稿套餐绑定了它，先在套餐里解绑（已归档的不挡，删池时一起解绑）`
+  if (p.nodes > 0) return `还有 ${p.nodes} 个节点`
+  if (p.plans > 0) return `绑着 ${p.plans} 个套餐`
   return null
 }
 

@@ -103,7 +103,6 @@ export function NodeProtocol({ node, detail }: { node: NodeRow; detail: QueryLik
                 title="放弃未保存的修改？"
                 body="关掉后这次填的内容不会保存。"
                 confirmLabel="放弃修改"
-                tone="danger"
                 onConfirm={() => {
                   setConfirmClose(false)
                   setDirty(false)

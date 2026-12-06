@@ -47,35 +47,35 @@ export function priceChips(row: Pick<PlanRow, 'kind' | 'prices' | 'reset'>): str
 }
 
 /**
- * 价格列的两行摘要（2026-11-09 后台 UI 第 1 批：每档一枚标签会堆到 4 行，行高忽高忽低）：
- * 第一行最短周期的价格（一次性就是那一个价）+「共 N 档」，第二行重置包；全部价格放进悬停提示。
+ * 价格列一行（12-06 减法：重置包那一行删掉，平时不看，详情与悬停里有）：
+ * 最短周期的价格（一次性就是那一个价）+「共 N 档」；全部价格连同重置包放进悬停提示。
  */
-export function priceSummary(row: Pick<PlanRow, 'kind' | 'prices' | 'reset'>): { main: string; more: string | null; reset: string | null; all: string } {
+export function priceSummary(row: Pick<PlanRow, 'kind' | 'prices' | 'reset'>): { main: string; more: string | null; all: string } {
   const chips = priceChips(row)
-  const resetChip = row.reset && chips[0] !== '未定价' ? chips[chips.length - 1]! : null
-  const tiers = resetChip ? chips.slice(0, -1) : chips
-  return {
-    main: tiers[0]!,
-    more: tiers.length > 1 ? `共 ${tiers.length} 档` : null,
-    reset: resetChip,
-    all: chips.join('　'),
-  }
+  const tiers = row.reset && chips[0] !== '未定价' ? chips.slice(0, -1) : chips
+  return { main: tiers[0]!, more: tiers.length > 1 ? `共 ${tiers.length} 档` : null, all: chips.join('　') }
 }
 
-/** 权限组列：写权限组名字（最多两个，多的写「等 N 个」）；没绑写「未绑定」并标警示；names 里查不到的是已停用的池 */
-export function lineLabel(
-  row: Pick<PlanRow, 'pool_ids' | 'node_count'>,
-  names: ReadonlyMap<string, string>,
-): { text: string; warn: boolean } {
-  if (row.pool_ids.length === 0) return { text: '未绑定', warn: true }
-  // 绑着全部（未停用的）权限组：写「全部权限组」，不把名字一个个列出来
-  if (names.size > 0 && row.pool_ids.length === names.size && row.pool_ids.every((id) => names.has(id))) return { text: '全部权限组', warn: row.node_count === 0 }
-  const known = row.pool_ids.map((id) => names.get(id)).filter((n): n is string => n !== undefined)
-  const text = known.length === 0 ? `${row.pool_ids.length} 个权限组` : known.length > LINE_SHOWN ? `${known.slice(0, LINE_SHOWN).join('、')} 等 ${known.length} 项` : known.join('、')
-  return { text, warn: row.node_count === 0 }
+export interface RowFlag {
+  label: string
+  tone: 'warn' | 'info' | 'neutral'
+  /** 悬停说明：这是什么意思、去哪改（12-06：说明放在会产生疑问的标签上，不常驻） */
+  hint: string
 }
 
-const LINE_SHOWN = 4
+/**
+ * 名称旁的标签（12-06 减法：删掉「状态」「权限组」两列，正常状态不写，只把例外标出来）：
+ * 草稿 / 有改动待发布、没有可下发的节点（没绑权限组或组里没节点，买了是空订阅）、用户端隐藏、推荐。
+ */
+export function rowFlags(row: Pick<PlanRow, 'status' | 'draft_version' | 'pool_ids' | 'node_count' | 'visibility' | 'recommended'>): RowFlag[] {
+  const out: RowFlag[] = []
+  if (row.status === 'draft') out.push({ label: '草稿', tone: 'warn', hint: '还没上架：在详情里勾「保存后上架」再保存' })
+  else if (row.draft_version !== null) out.push({ label: `v${row.draft_version} 待发布`, tone: 'warn', hint: '改过的用量还没发布，老用户仍按旧版本' })
+  if (row.pool_ids.length === 0 || row.node_count === 0) out.push({ label: '没有节点', tone: 'warn', hint: '买了是空订阅：在详情「权限组」里选一个有节点的组' })
+  if (row.visibility === 'hidden') out.push({ label: '隐藏', tone: 'neutral', hint: '用户端不显示：在详情「销售」里改' })
+  if (row.recommended) out.push({ label: '推荐', tone: 'info', hint: '用户端排在前面并标「推荐」' })
+  return out
+}
 
 export type SwitchKey = 'new' | 'renewal'
 
@@ -86,10 +86,10 @@ export interface SwitchView {
   reason: string | null
 }
 
-/** 行内「新购」「续费」开关：还没发布、一次性套餐的续费灰着并说原因 */
-export function switchView(row: Pick<PlanRow, 'status' | 'kind' | 'allow_new_purchase' | 'allow_renewal'>, key: SwitchKey): SwitchView {
+/** 行内「新购」「续费」开关：一次性套餐没有续费（不画开关，为 null）；还没发布的灰着并说原因 */
+export function switchView(row: Pick<PlanRow, 'status' | 'kind' | 'allow_new_purchase' | 'allow_renewal'>, key: SwitchKey): SwitchView | null {
   const checked = key === 'new' ? row.allow_new_purchase : row.allow_renewal
-  if (key === 'renewal' && row.kind === 'one_time') return { checked: false, disabled: true, reason: '一次性套餐不能续费' }
+  if (key === 'renewal' && row.kind === 'one_time') return null
   if (row.status === 'draft') return { checked, disabled: true, reason: '还没发布：发布后才会上架，再来开' }
   return { checked, disabled: false, reason: null }
 }
@@ -103,12 +103,6 @@ export function flippedSalesBody(detail: PlanDetail, key: SwitchKey) {
   if (key === 'new') form.allowNew = !form.allowNew
   else form.allowRenewal = !form.allowRenewal
   return salesBody(form, detail.kind, detail.row_version)
-}
-
-/** 待发布提示：有未发布的草稿版本时给一句话，没有为 null */
-export function pendingNote(row: Pick<PlanRow, 'status' | 'draft_version'>): string | null {
-  if (row.draft_version === null) return null
-  return row.status === 'draft' ? `还没上架，v${row.draft_version} 待发布` : `有改动待发布 v${row.draft_version}`
 }
 
 export type RowMenuKey = 'edit' | 'copy' | 'delete'

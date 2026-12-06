@@ -1,29 +1,14 @@
 /* ===========================================================================
  * 仪表盘「系统状态」卡与备份抽屉（Ops.module.css，样稿 admin-v4 #p-dash .two .box）
- * 结构：标题 48 / 表头 34 / 8 行每行 40 / 页脚；两卡等高靠 ui Card 内容区 flex: 1，不再写最小高度
+ * 结构：要关注的行每行 40 / 页脚（12-06 起缺省只列要关注的项，没有表头）
  * ========================================================================= */
 
-.body {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-
-/* 表头行（样稿 .lh.sv-g） */
-.headerRow {
-  display: grid;
-  align-items: center;
-  gap: 12px;
-  height: 34px;
-  padding: 0 16px;
-  font-size: var(--fs-body-sm);
+/* 全部正常时的一句话（缺省只列要关注的项） */
+.allOk {
+  margin: 0;
+  padding: 12px 16px;
+  font-size: var(--fs-body);
   color: var(--text-2);
-  border-bottom: 1px solid var(--border);
-  grid-template-columns: 136px minmax(0, 1fr) auto;
-}
-
-.alignRight {
-  text-align: right;
 }
 
 /* 列表容器 */
@@ -130,15 +115,6 @@
 
 /* 窄屏 ≤639px */
 @media (max-width: 639px) {
-  .headerRow {
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding: 0 14px;
-  }
-
-  .headerRow span:nth-child(2) {
-    display: none;
-  }
-
   .row {
     grid-template-columns: minmax(0, 1fr) auto;
     row-gap: 2px;

@@ -4,6 +4,13 @@
   padding: 0 0 10px;
 }
 
+/* 列表上方的「全选可处理的」一行 */
+.selectAllRow {
+  display: flex;
+  align-items: center;
+  padding: 0 4px 8px;
+}
+
 .more {
   padding: 12px 16px;
   border-top: 1px solid var(--border);
@@ -13,11 +20,7 @@
   color: var(--warn);
 }
 
-.dangerText {
-  color: var(--danger);
-}
-
-/* 待复核行的第三行：订单号、时间、冻结说明 */
+/* 待复核行的第三行：订单号、时间、冻结日期 */
 .subLine {
   font-size: var(--fs-body-sm);
   color: var(--text-2);

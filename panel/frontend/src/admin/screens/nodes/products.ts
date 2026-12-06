@@ -171,12 +171,23 @@ export interface ProductState {
   tone: 'ok' | 'warn' | 'neutral'
 }
 
-/** 商品状态：已下架 / 节点已退役（不卖） / 在售（新购、续费开关写在旁边） */
-export function productState(p: Pick<Product, 'status' | 'node_live' | 'allow_new_purchase'>): ProductState {
+/** 商品名旁的状态标签（12-06 减法：正常在售不写，只标例外，与套餐列表同一口径）：已下架 / 节点不可售 / 停售 / 暂停新购 / 暂停续费 */
+export function productState(p: Pick<Product, 'status' | 'node_live' | 'allow_new_purchase' | 'allow_renewal'>): ProductState | null {
   if (p.status === 'archived') return { label: '已下架', tone: 'neutral' }
   if (!p.node_live) return { label: '节点不可售', tone: 'warn' }
+  if (!p.allow_new_purchase && !p.allow_renewal) return { label: '停售', tone: 'warn' }
   if (!p.allow_new_purchase) return { label: '暂停新购', tone: 'warn' }
-  return { label: '在售', tone: 'ok' }
+  if (!p.allow_renewal) return { label: '暂停续费', tone: 'warn' }
+  return null
+}
+
+/**
+ * 套餐列表「独立节点」页签的搜索与状态筛选（与套餐共用一条筛选条，12-06）：
+ * q 搜商品名与节点名（不分大小写）；status 只认 all，其余一律按「在用」只留没下架的。
+ */
+export function filterProducts<P extends Pick<Product, 'name' | 'node_name' | 'status'>>(list: readonly P[], f: { q: string; status: string }): P[] {
+  const q = f.q.trim().toLowerCase()
+  return list.filter((p) => (f.status === 'all' || p.status !== 'archived') && (!q || p.name.toLowerCase().includes(q) || p.node_name.toLowerCase().includes(q)))
 }
 
 /** 同一范围（同一套餐，或都不挂套餐）里已有在售商品的节点不再给选；下架的不占。与库里两条部分唯一索引同口径（迁移 00114） */

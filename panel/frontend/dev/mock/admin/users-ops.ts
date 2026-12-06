@@ -209,7 +209,7 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
         samples: sample.map((u) => u.email),
         sample_rows: sample.map((u) => {
           const cs = store.current(u)
-          return { email: u.email, plan_name: cs?.plan_name ?? null, current_period_end: cs?.current_period_end ?? null }
+          return { email: u.email, plan_name: cs?.plan_name ?? null, current_period_end: cs?.current_period_end ?? null, permanent: cs?.permanent ?? false }
         }),
       })
     },

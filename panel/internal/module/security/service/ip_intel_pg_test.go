@@ -269,3 +269,21 @@ func TestIPIntelCategoryPure(t *testing.T) {
 		}
 	}
 }
+
+// 页面把 AS 号写成「AS13335」，照着抄进搜索框要能搜到（问题清单第 15 条）；只写数字、写一半照样能搜
+func TestIPIntelMatchASNPure(t *testing.T) {
+	b := ipIntelSrc{net: NetInfo{ASN: 13335, ASName: "Cloudflare"}}
+	for _, q := range []string{"as13335", "13335", "as133", "cloudflare"} {
+		if !ipIntelMatch(b, q) {
+			t.Errorf("搜 %q 应命中 AS13335", q)
+		}
+	}
+	for _, q := range []string{"as13336", "as3335x"} {
+		if ipIntelMatch(b, q) {
+			t.Errorf("搜 %q 不该命中 AS13335", q)
+		}
+	}
+	if ipIntelMatch(ipIntelSrc{}, "as") {
+		t.Error("没有 AS 号的来源不该被「as」命中")
+	}
+}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GB, basisPointsToPercent, buildCouponRequest, couponBatchLabel, couponPeriodLabel, couponState, discountLabel, emptyCouponForm, formatGB, minorToYuan, parseCount, percentToBasisPoints, planScopeLabel, usage, yuanToMinor } from './logic'
+import { GB, basisPointsToPercent, buildCouponRequest, couponBatchLabel, couponPeriodLabel, couponState, discountLabel, emptyCouponForm, formatGB, minorToYuan, parseCount, percentToBasisPoints, planScopeLabel, usage, yuanToMinor, unshownCouponErrors } from './logic'
 import { couponSchema, type Plan } from './schemas'
 
 const PLANS: Plan[] = [
@@ -152,5 +152,13 @@ describe('coupons', () => {
       discounted_total: 0,
     })
     expect(row.applicable_plan_ids).toEqual([])
+  })
+})
+
+describe('unshownCouponErrors', () => {
+  it('surfaces server field errors that have no input on the coupon form', () => {
+    // 有输入框的（含适用套餐的勾选区）就地显示，不重复列出
+    expect(unshownCouponErrors({ code: '已存在', applicable_plan_ids: '有套餐不存在' })).toEqual([])
+    expect(unshownCouponErrors({ user_group_id: '用户组不存在', name: '必填' })).toEqual(['用户组不存在'])
   })
 })

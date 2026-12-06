@@ -150,6 +150,19 @@ export const emptyCouponForm = (batch: boolean): CouponForm => ({
 export type FieldErrors = Record<string, string>
 export type Built<T> = { ok: true; body: T } | { ok: false; errors: FieldErrors }
 
+/** 券表单上有输入框、能就地标红的字段（错误键与后端 fields 同名）；不在这里的键没有位置显示 */
+const COUPON_SHOWN_FIELDS = ['name', 'prefix', 'count', 'code', 'discount_value', 'max_discount', 'max_redemptions', 'max_redemptions_per_user', 'min_order_amount', 'valid_from', 'valid_until', 'applicable_plan_ids'] as const
+
+/**
+ * 后端回了表单上没有输入框的字段错误（如 user_group_id）：原来被表单收下却哪里都不显示，点「创建」像没反应。
+ * 这些原因在表单顶部逐条列出。
+ */
+export function unshownCouponErrors(errors: FieldErrors): string[] {
+  return Object.entries(errors)
+    .filter(([k]) => !(COUPON_SHOWN_FIELDS as readonly string[]).includes(k))
+    .map(([, v]) => v)
+}
+
 /** 批量生成前端上限 500（设计），后端 1000 */
 export const COUPON_BATCH_MAX = 500
 

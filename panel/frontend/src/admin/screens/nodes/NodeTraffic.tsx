@@ -314,6 +314,7 @@ export function NodeTraffic({ node, baseRate }: { node: NodeRow; baseRate: numbe
           </div>
         }
         confirmLabel="确认重置"
+        tone="danger"
         onConfirm={() =>
           resetMutation.mutateAsync({ reason: resetReason.trim() }).then(
             () => undefined,

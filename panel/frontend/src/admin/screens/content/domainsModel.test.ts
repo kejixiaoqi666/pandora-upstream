@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { domainRoles, hostOf, nodeUrlProblem, simpleSubscription, subscriptionHosts, subscriptionSaveBody, type SubscriptionGroups } from './domainsModel'
+import { hostOf, nodeUrlProblem, simpleSubscription, subscriptionHosts, subscriptionSaveBody, type SubscriptionGroups } from './domainsModel'
 
 describe('域名分工', () => {
   it('取主机名：去协议、端口、路径，转小写', () => {
@@ -15,18 +15,6 @@ describe('域名分工', () => {
     ]
     expect(subscriptionHosts(groups)).toEqual(['sub-a.example.com', 'sub-b.example.com'])
     expect(subscriptionHosts([])).toEqual([])
-  })
-
-  it('三类是同一个域名时分工没有区别；订阅没登记就沿用官网域名', () => {
-    const same = domainRoles('https://www.example.com', [], 'https://www.example.com')
-    expect(same).toMatchObject({ site: 'www.example.com', subscription: ['www.example.com'], node: 'www.example.com', same: true })
-    expect(domainRoles('https://www.example.com', ['sub.example.com'], 'https://www.example.com').same).toBe(false)
-    expect(domainRoles('https://www.example.com', [], 'https://node.example.com').same).toBe(false)
-  })
-
-  it('支付域名没设沿用官网域名；四类里任何一类不同就算分开', () => {
-    expect(domainRoles('https://www.example.com', [], 'https://www.example.com', '').payment).toBe('www.example.com')
-    expect(domainRoles('https://www.example.com', [], 'https://www.example.com', 'https://pay.example.com')).toMatchObject({ payment: 'pay.example.com', same: false })
   })
 
   it('订阅域名：没有分组或只有一个域名能直接改，多分组多域名不能；保存时只换域名、其余字段原样带回', () => {

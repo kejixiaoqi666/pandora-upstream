@@ -118,6 +118,11 @@
   font-size: var(--fs-body-sm);
 }
 
+.formError {
+  color: var(--danger);
+  font-size: var(--fs-body-sm);
+}
+
 .plansGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -167,6 +172,13 @@
 .rowLink:hover {
   background: var(--surface-3);
   color: var(--text);
+}
+
+/* 手机上优惠、使用、有效期并进优惠码下面一行：这一行可以折行，不再把表撑出屏宽、把「⋯」挤到屏外 */
+@media (max-width: 639px) {
+  .codeSub {
+    white-space: normal;
+  }
 }
 
 /* 手机只留「⋯」，点整行进详情 */

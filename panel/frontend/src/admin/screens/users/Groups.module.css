@@ -139,9 +139,12 @@
   color: var(--text);
 }
 
-/* 手机上隐藏的行内操作（样稿 .hide-m） */
+/* 手机上行内操作照样都在（12-06：原来照样稿隐藏编辑、停用、删除，手机上就没有入口了），排成两行两列、靠右 */
 @media (max-width: 639px) {
-  .rowActions .hideMobile {
-    display: none;
+  .rowActions {
+    display: inline-grid;
+    grid-template-columns: auto auto;
+    justify-items: end;
+    row-gap: var(--space-4);
   }
 }

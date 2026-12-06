@@ -17,6 +17,7 @@ import {
   freePort,
   serverPickOptions,
   portHint,
+  revokeScope,
   usedPorts,
   UNBOUND_HINT,
   validateBind,
@@ -302,34 +303,20 @@ export function NodeOps({ node }: { node: NodeRow }) {
   const fail = useFailure()
   const invalidate = useInvalidateNodes()
   const unbindIntent = useIntentKey()
-  const removeIntent = useIntentKey()
   const [confirm, setConfirm] = useState<Pending>(null)
   const retired = node.serving_status === 'retired'
+  // 吊销的是整台服务器的身份：文案按列表里同一台服务器上的节点写明影响范围
+  const allNodes = useNodes()
+  const scope = revokeScope(node, allNodes.data?.nodes)
+  const onlineNow = node.serving_status === 'active' && node.online_users > 0 ? `现在有 ${node.online_users} 人在线，会立刻断开。` : ''
 
   const revoke = useMutation({
     mutationFn: () => api.post(`v1/nodes/${node.id}/revoke-identity`, okResponse),
     onSuccess: () => {
-      toast('节点身份已吊销，心跳停止后会显示离线')
+      toast(scope.doneToast)
       void invalidate()
     },
     onError: (e) => fail(e),
-  })
-
-  // 删除照 Xboard 一步到位（用户 2026-11-28 定）：在役的也能直接删，后端在同一事务里先退役再软删
-  const remove = useMutation({
-    mutationFn: () => {
-      const body = { row_version: node.row_version }
-      return api.delete(`v1/nodes/${node.id}`, deletedResponse, { body, idempotencyKey: removeIntent.keyFor(body) })
-    },
-    onSuccess: () => {
-      toast(`已删除「${node.name}」：不再下发，历史流量与审计保留`)
-      void invalidate()
-      navigate('/nodes/nodes')
-    },
-    onError: (e) => {
-      fail(e)
-      void invalidate()
-    },
   })
 
   const unbind = useMutation({
@@ -358,9 +345,9 @@ export function NodeOps({ node }: { node: NodeRow }) {
           {/* 接入身份是服务器级的，没绑服务器就没有可吊销的（后端也回 409） */}
           {node.server_id != null && (
             <DangerRow
-              title="吊销身份"
-              description="节点端立刻停服，要在服务器上重新安装才能恢复。用于机器被入侵或转让。"
-              actionLabel="吊销身份"
+              title={scope.title}
+              description={scope.description}
+              actionLabel={scope.title}
               busy={revoke.isPending}
               onAction={() => setConfirm('revoke')}
             />
@@ -371,15 +358,14 @@ export function NodeOps({ node }: { node: NodeRow }) {
         title="删除节点"
         description="从列表移除；正在显示的会立刻从订阅消失。历史流量与审计保留，删除后不能恢复。"
         actionLabel="删除"
-        busy={remove.isPending}
         onAction={() => setConfirm('delete')}
       />
 
       <ConfirmModal
         open={confirm === 'revoke'}
-        title={`吊销「${node.name}」的身份？`}
-        body="节点会被拒绝接入，要到「服务器」页重新签发安装令牌、在机器上重新执行安装命令才能恢复。服务状态不变，心跳停止后显示为离线。"
-        confirmLabel="吊销身份"
+        title={scope.confirmTitle}
+        body={scope.confirmBody}
+        confirmLabel="吊销服务器身份"
         tone="danger"
         onConfirm={() => {
           setConfirm(null)
@@ -387,23 +373,12 @@ export function NodeOps({ node }: { node: NodeRow }) {
         }}
         onCancel={() => setConfirm(null)}
       />
-      <ConfirmModal
-        open={confirm === 'delete'}
-        title={`删除「${node.name}」？`}
-        body={node.serving_status === 'active' ? '节点正在服务：删除后立即从用户订阅里消失，节点端停止这条线路。历史流量与审计保留，不能恢复。' : '删除后从节点列表移除，不能恢复；历史流量与审计保留。'}
-        confirmLabel="删除"
-        tone="danger"
-        onConfirm={() => {
-          setConfirm(null)
-          remove.mutate()
-        }}
-        onCancel={() => setConfirm(null)}
-      />
+      <NodeDeleteConfirm node={confirm === 'delete' ? node : null} onClose={() => setConfirm(null)} onDeleted={() => navigate('/nodes/nodes')} />
       <ConfirmModal
         open={confirm === 'unbind'}
         tone="danger"
         title={`解绑「${node.name}」的服务器？`}
-        body="解绑后这台服务器不再运行这个节点，端口随之释放；协议配置、权限组与路由都保留，之后可以再绑定到任意服务器。"
+        body={`解绑后节点随即隐藏、从用户订阅里消失，这台服务器不再运行它，端口随之释放。${onlineNow}协议配置、权限组与路由都保留，之后可以再绑定到任意服务器。`}
         confirmLabel="解绑"
         onConfirm={() => {
           setConfirm(null)
@@ -412,5 +387,52 @@ export function NodeOps({ node }: { node: NodeRow }) {
         onCancel={() => setConfirm(null)}
       />
     </div>
+  )
+}
+
+/**
+ * 删除节点的确认框：详情「身份与操作」和列表行「⋯」共用（对比实验 P4：Xboard 行菜单直接删，3 次点击）。
+ * 删除照 Xboard 一步到位（用户 2026-11-28 定）：在役的也能直接删，后端在同一事务里先退役再软删
+ */
+export function NodeDeleteConfirm({ node, onClose, onDeleted }: { node: NodeRow | null; onClose: () => void; onDeleted?: () => void }) {
+  const api = useApi()
+  const toast = useToast()
+  const fail = useFailure()
+  const invalidate = useInvalidateNodes()
+  const intent = useIntentKey()
+  const remove = useMutation({
+    mutationFn: (n: NodeRow) => {
+      const body = { row_version: n.row_version }
+      return api.delete(`v1/nodes/${n.id}`, deletedResponse, { body, idempotencyKey: intent.keyFor([n.id, body]) }).then(() => n)
+    },
+    onSuccess: (n) => {
+      intent.reset()
+      toast(`已删除「${n.name}」：不再下发，历史流量与审计保留`)
+      void invalidate()
+      onDeleted?.()
+    },
+    onError: (e) => {
+      fail(e, { intent })
+      void invalidate()
+    },
+  })
+  const onlineNow = node && node.serving_status === 'active' && node.online_users > 0 ? `现在有 ${node.online_users} 人在线，会立刻断开。` : ''
+  return (
+    <ConfirmModal
+      open={node !== null}
+      title={`删除「${node?.name ?? ''}」？`}
+      body={
+        node?.serving_status === 'active'
+          ? `节点正在服务：删除后立即从用户订阅里消失，节点端停止这条线路。${onlineNow}历史流量与审计保留，不能恢复。只是暂时不用的话，关掉列表里的「显示」开关就行。`
+          : '删除后从节点列表移除，不能恢复；历史流量与审计保留。'
+      }
+      confirmLabel="删除"
+      tone="danger"
+      onConfirm={async () => {
+        if (node) await remove.mutateAsync(node).catch(() => undefined)
+        onClose()
+      }}
+      onCancel={onClose}
+    />
   )
 }

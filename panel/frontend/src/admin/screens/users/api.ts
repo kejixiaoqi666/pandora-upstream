@@ -114,7 +114,7 @@ export const userPurgedSchema = z.object({ ok: z.literal(true), short_id: z.stri
 export const bulkPreviewSchema = z.object({
   total: count,
   samples: z.array(z.string()),
-  sample_rows: z.array(z.object({ email: z.string(), plan_name: z.string().nullable(), current_period_end: time.nullable() })),
+  sample_rows: z.array(z.object({ email: z.string(), plan_name: z.string().nullable(), current_period_end: time.nullable(), permanent: z.boolean() })),
 })
 // 批量生成任务与加流量的 schema 在 opsSchemas.ts（不依赖 React，假后端测试也引用）
 export { generationJobSchema, trafficGrantedSchema, type GenerationJob } from './opsSchemas'
@@ -349,6 +349,8 @@ export function useInvalidateUsers() {
         client.invalidateQueries({ queryKey: [...UK, 'list'] }),
         client.invalidateQueries({ queryKey: [...UK, 'detail'] }),
         client.invalidateQueries({ queryKey: [...UK, 'balance-entries'] }),
+        // 时间线（操作记录）跟着一起刷新：调余额、停用之后切回去就是新的（原来要等 2 分钟）
+        client.invalidateQueries({ queryKey: [...UK, 'timeline'] }),
         client.invalidateQueries({ queryKey: [...UK, 'devices'] }),
         client.invalidateQueries({ queryKey: [...UK, 'bulk'] }),
         withGroups ? client.invalidateQueries({ queryKey: [...UK, 'groups'] }) : undefined,

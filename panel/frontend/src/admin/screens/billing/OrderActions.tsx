@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, Input, Modal, TextArea, useToast } from '../../../ui'
+import { Button, ConfirmModal, HoldButton, Input, Modal, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { useInvalidateUsers } from '../users/api'
 import { cancelledSchema, markedPaidSchema, useInvalidateBilling, useOrder, type OrderDetail } from './api'
@@ -74,9 +74,10 @@ export function CancelDialog({ o, open, onClose }: { o: OrderDetail; open: boole
           <Button size="dialog" onClick={onClose} disabled={busy}>
             不取消
           </Button>
-          <Button size="dialog" variant="danger" busy={busy} onClick={() => void submit()}>
-            取消订单
-          </Button>
+          {/* 撤不回：长按确认（xiaobai 12-06 定） */}
+          <HoldButton size="dialog" variant="danger" busy={busy} onConfirm={() => submit()}>
+            按住取消订单
+          </HoldButton>
         </>
       }
     >
@@ -203,6 +204,7 @@ export function MarkPaidDialogs({ o, open, onClose }: { o: OrderDetail; open: bo
         title="标记为已支付？"
         body={markPaidConfirm(o, reference)}
         confirmLabel="标记已支付"
+        tone="danger"
         onCancel={() => setStep('form')}
         onConfirm={submit}
       />

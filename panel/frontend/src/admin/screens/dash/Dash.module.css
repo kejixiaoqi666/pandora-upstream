@@ -41,6 +41,14 @@
   display: grid;
 }
 
+.todo1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.todo2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .todo3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -51,6 +59,13 @@
 
 .todo5 {
   grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.todoNone {
+  margin: 0;
+  padding: 16px 18px;
+  font-size: var(--fs-body);
+  color: var(--text-2);
 }
 
 .tc {
@@ -126,63 +141,9 @@
   transform: translateX(2px);
 }
 
-/* 常用操作：4 列 × 2 行，格间一条细线 */
-.quick {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.qa {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 16px 18px;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  color: var(--text);
-  text-decoration: none;
-}
-
-.qa:nth-child(4n) {
-  border-right: 0;
-}
-
-.qa:nth-last-child(-n + 4) {
-  border-bottom: 0;
-}
-
-.qa:hover {
-  background: var(--surface-2);
-}
-
-.qaIcon {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  color: var(--text-2);
-}
-
-.qaText {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.qaTitle {
-  font-size: var(--fs-body);
-  font-weight: var(--fw-regular);
-}
-
-.qaHint {
-  font-size: var(--fs-body-sm);
-  line-height: 1.45;
-  color: var(--text-2);
+/* 「更多数据」折叠：与分节同样的上间距 */
+.more {
+  margin-top: 40px;
 }
 
 /* 今天 */
@@ -231,14 +192,6 @@
   color: var(--text-2);
 }
 
-/* 节点与系统 */
-.two {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  align-items: stretch;
-}
-
 @media (max-width: 959px) {
   .kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -256,32 +209,6 @@
 
   .kp:nth-child(5) {
     grid-column: 1 / -1;
-  }
-
-  .two {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 959px) {
-  .quick {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .qa:nth-child(4n) {
-    border-right: 1px solid var(--border);
-  }
-
-  .qa:nth-child(2n) {
-    border-right: 0;
-  }
-
-  .qa:nth-last-child(-n + 4) {
-    border-bottom: 1px solid var(--border);
-  }
-
-  .qa:nth-last-child(-n + 2) {
-    border-bottom: 0;
   }
 }
 

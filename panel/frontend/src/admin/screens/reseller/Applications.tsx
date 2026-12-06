@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, FilterTabs, HoldButton, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
+import { Button, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
 import { PageCount } from '../../kit'
 import { formatDateTime } from '../marketing/logic'
 import { PAGE, useApplications, useFailure, useInvalidateReseller, useResellerSettings, type Application } from './api'
@@ -55,7 +55,6 @@ export function Applications() {
               {
                 key: 'user',
                 header: '申请人',
-                width: '26%',
                 render: (a) => (
                   <span className={css.cell}>
                     <a className={css.main} href={href(`/users/list/${a.user_id}`)} title={a.email}>
@@ -63,12 +62,18 @@ export function Applications() {
                     </a>
                     <span className={css.sub}>联系方式：{a.contact}</span>
                     <span className={`${css.sub} m-only`}>{formatDateTime(a.created_at)}</span>
+                    {/* 手机上销售渠道列收起，接在这里（改前 375 宽这一列只剩 7 px，「预计」被挤成 11 行） */}
+                    {a.channel && <span className={`${css.sub} m-only`}>{a.channel}</span>}
+                    {a.expected_volume && <span className={`${css.sub} m-only`}>预计：{a.expected_volume}</span>}
+                    {/* 手机上状态列收起：待审核的行有「通过 / 驳回」按钮，不必再写；已处理的写在这里 */}
+                    {a.status !== 'pending' && <span className={`${css.sub} m-only`}>{APPLICATION_STATUS[a.status].label}</span>}
                   </span>
                 ),
               },
               {
                 key: 'channel',
                 header: '销售渠道 · 预计销量',
+                hideOnMobile: true,
                 render: (a) => (
                   <span className={css.cell}>
                     <span className={css.clip} title={a.channel}>
@@ -84,6 +89,7 @@ export function Applications() {
                 key: 'status',
                 header: '状态',
                 width: '84px',
+                hideOnMobile: true,
                 render: (a) => <Tag tone={APPLICATION_STATUS[a.status].tone}>{APPLICATION_STATUS[a.status].label}</Tag>,
               },
               {
@@ -114,7 +120,7 @@ export function Applications() {
   )
 }
 
-// 通过时可以一并定专属折扣与每天上限（留空跟统一值）；专属折扣比统一折扣更优惠时要长按确认（用户 12-01 定），
+// 通过时可以一并定专属折扣与每天上限（留空跟统一值）；专属折扣比统一折扣更优惠时要再确认一次（用户 12-01 定），
 // 后端没收到确认回 409、带当时的统一折扣，同样进确认
 function ApproveDialog({ application, onClose }: { application: Application | null; onClose: () => void }) {
   const api = useApi()
@@ -172,9 +178,10 @@ function ApproveDialog({ application, onClose }: { application: Application | nu
             <Button size="dialog" onClick={() => setConfirming(null)} disabled={approve.isPending}>
               返回修改
             </Button>
-            <HoldButton size="dialog" variant="primary" confirmAgainLabel="再点一次确认通过" doneLabel="已通过" onConfirm={() => confirm()}>
-              按住确认通过
-            </HoldButton>
+            {/* 通过分销申请不算高风险（可以再停用），普通确认（xiaobai 12-06 定的长按清单） */}
+            <Button size="dialog" variant="primary" busy={approve.isPending} onClick={() => void confirm()}>
+              确认通过
+            </Button>
           </>
         ) : (
           <>
@@ -219,7 +226,7 @@ function ApproveDialog({ application, onClose }: { application: Application | nu
           />
           {confirming !== null && ownBp !== null && (
             <p className={css.confirm} role="alert">
-              {aboveUnifiedText(ownBp, confirming)}。开通与续费照专属折扣算，按住下面的按钮确认通过。
+              {aboveUnifiedText(ownBp, confirming)}。开通与续费照专属折扣算，点下面的按钮确认通过。
             </p>
           )}
         </form>

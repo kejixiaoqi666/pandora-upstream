@@ -3,16 +3,21 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, Checkbox, ConfirmModal, Empty, Input, Modal, QueryView, Select, Tag, useToast } from '../../../ui'
+import { Button, Checkbox, ConfirmModal, Empty, Input, Menu, Modal, QueryView, Select, Table, Tag, useToast } from '../../../ui'
 import { EmptyArt, PageActions } from '../../kit'
 import { UK, useUserGroups } from '../users/api'
 import { assignableGroups, groupOptionLabel } from '../users/model'
-import { createPoolBody, emptyPoolForm, patchPoolBody, planNamesLabel, POOL_STATUS, poolDeleteBlock, poolFormFrom, poolGroupsLabel, poolPlanNote, type PoolForm } from './infra'
+import { createPoolBody, emptyPoolForm, patchPoolBody, planNamesLabel, POOL_STATUS, poolDeleteBlock, poolFlags, poolFormFrom, poolGroupsLabel, type PoolForm } from './infra'
+import pl from '../plans/Plans.module.css'
 import x from './infra.module.css'
 import css from './nodes.module.css'
 import { useFailure, useInvalidateNodes, usePools } from './queries'
 import { okResponse, poolCreated, POOL_STATUSES, type Pool, type PoolStatus } from './schemas'
 
+/**
+ * 权限组列表（12-06 减法：卡片改成与套餐同一种装盒表格）：名称旁只标例外（poolFlags），
+ * 节点只写个数、点开再看是哪几个；删除收进「⋯」，不能删时菜单项上直接写原因。页面级说明在「?」帮助。
+ */
 export function PoolsTab() {
   const api = useApi()
   const toast = useToast()
@@ -21,18 +26,24 @@ export function PoolsTab() {
   const pools = usePools()
   const [editing, setEditing] = useState<Pool | 'new' | null>(null)
   const [removing, setRemoving] = useState<Pool | null>(null)
-
-  const remove = useMutation({
-    mutationFn: (p: Pool) => api.delete(`v1/node-pools/${p.id}`, okResponse).then(() => p),
-    onSuccess: (p) => {
-      toast(`权限组「${p.name}」已删除`)
-      void invalidate()
-    },
-    onError: (error) => {
-      fail(error)
-      void invalidate()
-    },
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  const toggle = (id: string) => setOpen((cur) => {
+    const next = new Set(cur)
+    if (!next.delete(id)) next.add(id)
+    return next
   })
+
+  const remove = async (p: Pool) => {
+    try {
+      await api.delete(`v1/node-pools/${p.id}`, okResponse)
+      toast(`权限组「${p.name}」已删除`)
+    } catch (e) {
+      fail(e)
+    } finally {
+      setRemoving(null)
+      void invalidate()
+    }
+  }
 
   return (
     <div className={css.stack}>
@@ -41,101 +52,126 @@ export function PoolsTab() {
           新建权限组
         </Button>
       </PageActions>
-      <div className={x.bar}>
-        <span>{pools.data ? `${pools.data.length} 个权限组 · 节点归入池，套餐绑定池` : '权限组'}</span>
-      </div>
 
-      <QueryView query={pools} rows={4} isEmpty={(d) => d.length === 0} empty={<Empty icon={<EmptyArt module="nodes" />} title="还没有权限组" description="新建一个权限组，再在节点里选它、在套餐里绑定它。" />}>
+      <QueryView query={pools} rows={4} isEmpty={(d) => d.length === 0} empty={<Empty bare icon={<EmptyArt module="nodes" />} title="还没有权限组" description="新建一个权限组，再在节点里选它、在套餐里绑定它" />}>
         {(list) => (
-          <div className={x.cards}>
-            {list.map((p) => {
-              const block = poolDeleteBlock(p)
-              const groups = poolGroupsLabel(p)
-              const note = poolPlanNote(p)
-              return (
-                <section key={p.id} className={x.card} aria-label={`权限组 ${p.name}`}>
-                  <div className={x.ch}>
-                    <b>{p.name}</b>
-                    <span className={css.faint}>{p.nodes} 个节点</span>
-                    {p.status !== 'active' && <Tag tone={POOL_STATUS[p.status].tone}>{POOL_STATUS[p.status].label}</Tag>}
-                  </div>
-                  <div className={x.cs}>
-                    <span className={css.mono}>{p.code}</span>
-                    {p.region ? ` · ${p.region}` : ''}
-                  </div>
-                  <PoolMembers pool={p} />
-                  <div className={x.kv2}>
-                    <span>绑定套餐</span>
-                    <span>
-                      {planNamesLabel(p)}
-                      {groups && (
-                        <>
-                          {' '}
-                          <Tag tone="info">{groups}</Tag>
-                        </>
-                      )}
+          <Table
+            boxed
+            overflowVisible
+            fixedLayout
+            label="权限组"
+            rowKey={(p) => p.id}
+            rows={list}
+            onRowClick={(p) => setEditing(p)}
+            columns={[
+              {
+                key: 'name',
+                header: '名称',
+                render: (p) => {
+                  const groups = poolGroupsLabel(p)
+                  return (
+                    <span className={pl.cellName}>
+                      <span className={pl.nameRow}>
+                        <span className={pl.nameText}>{p.name}</span>
+                        {poolFlags(p).map((f) => (
+                          <Tag key={f.label} tone={f.tone} title={f.hint}>
+                            {f.label}
+                          </Tag>
+                        ))}
+                        {groups && <Tag tone="info">{groups}</Tag>}
+                        {/* 手机上「节点」列收起（固定宽的列会把名称挤成 0 宽），个数挪到名字后面，照样能点开 */}
+                        <span className="m-only-inline" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                          <button type="button" className={x.moreChip} aria-expanded={open.has(p.id)} disabled={p.members.length === 0} onClick={() => toggle(p.id)}>
+                            {p.nodes} 个节点
+                          </button>
+                        </span>
+                      </span>
+                      {/* 展开的节点放在名称格里（不用表格的展开行：手机上收起的列会让跨列算错、把表挤窄） */}
+                      {open.has(p.id) && <PoolMembers pool={p} />}
                     </span>
-                  </div>
-                  {note && <div className={note.tone === 'warn' ? x.note : css.faint}>{note.text}</div>}
-                  <div className={x.cf}>
-                    <span className={css.spacer} />
-                    <Button size="sm" variant="secondary" onClick={() => setEditing(p)}>
-                      编辑
-                    </Button>
-                    <Button size="sm" variant="secondary" disabled={block !== null || remove.isPending} title={block ?? undefined} onClick={() => setRemoving(p)}>
-                      删除
-                    </Button>
-                  </div>
-                </section>
-              )
-            })}
-          </div>
+                  )
+                },
+              },
+              {
+                key: 'nodes',
+                header: '节点',
+                width: '200px',
+                hideOnMobile: true,
+                render: (p) =>
+                  p.members.length === 0 ? (
+                    <span className={css.faint}>0 个</span>
+                  ) : (
+                    <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                      <button type="button" className={pl.rowLink} aria-expanded={open.has(p.id)} onClick={() => toggle(p.id)}>
+                        {open.has(p.id) ? `收起 ${p.nodes} 个` : `${p.nodes} 个`}
+                      </button>
+                    </span>
+                  ),
+              },
+              {
+                key: 'plans',
+                header: '绑定套餐',
+                hideOnMobile: true,
+                render: (p) => (
+                  <span className={pl.ellipsisBlock} title={planNamesLabel(p)}>
+                    {planNamesLabel(p)}
+                  </span>
+                ),
+              },
+              {
+                key: 'op',
+                header: '',
+                width: '96px',
+                align: 'right',
+                render: (p) => {
+                  const block = poolDeleteBlock(p)
+                  return (
+                    <span className={pl.rowActs} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                      <button type="button" className={pl.rowLink} onClick={() => setEditing(p)}>
+                        编辑
+                      </button>
+                      <Menu
+                        label={`${p.name}的操作`}
+                        triggerLabel={`${p.name}的操作`}
+                        triggerClassName={pl.menuTrigger}
+                        trigger={<span aria-hidden="true">⋯</span>}
+                        align="end"
+                        entries={[{ kind: 'item', key: 'delete', label: '删除…', hint: block ?? undefined, danger: block === null, disabled: block !== null, onSelect: () => setRemoving(p) }]}
+                      />
+                    </span>
+                  )
+                },
+              },
+            ]}
+          />
         )}
       </QueryView>
 
       {editing !== null && <PoolModal pool={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {/* 不可撤销：长按确认（xiaobai 12-06 定） */}
+      {/* 后台外框把 tone="danger" 的确认键换成长按「按住删除权限组」（ui/Modal 的 HoldDangerConfirms） */}
       <ConfirmModal
         open={removing !== null}
         title={`删除权限组「${removing?.name ?? ''}」？`}
-        body="删除后不能恢复。"
+        body="删除后不能恢复。已归档套餐上的绑定一起解除；节点、套餐都不受影响。"
         confirmLabel="删除权限组"
         tone="danger"
-        onConfirm={() => {
-          if (removing) remove.mutate(removing)
-          setRemoving(null)
-        }}
+        onConfirm={() => (removing ? remove(removing) : undefined)}
         onCancel={() => setRemoving(null)}
       />
     </div>
   )
 }
 
-/** 卡片里先列前 MEMBERS_SHOWN 个节点，多的收起（2026-11-09 第 2 批：一组 100 多个节点全铺开，整页四千多像素） */
-const MEMBERS_SHOWN = 12
-
+/** 展开的节点：点一个进节点详情（点芯片不触发整行的「编辑」） */
 function PoolMembers({ pool: p }: { pool: Pool }) {
-  const [open, setOpen] = useState(false)
-  if (p.members.length === 0) {
-    return (
-      <div className={x.chips}>
-        <span className={css.faint}>没有节点。在节点详情「设置 › 访问」里把权限组选成它。</span>
-      </div>
-    )
-  }
-  const hidden = p.members.length - MEMBERS_SHOWN
-  const shown = open || hidden <= 0 ? p.members : p.members.slice(0, MEMBERS_SHOWN)
   return (
-    <div className={x.chips}>
-      {shown.map((m) => (
+    <div className={x.chips} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      {p.members.map((m) => (
         <button key={m.id} type="button" className={`${x.memberChip} ${x.chipButton}`} onClick={() => navigate(`/nodes/nodes/${m.id}`)} aria-label={`打开节点 ${m.name}`}>
           {m.name}
         </button>
       ))}
-      {hidden > 0 && (
-        <button type="button" className={x.moreChip} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? '收起' : `展开其余 ${hidden} 个`}
-        </button>
-      )}
     </div>
   )
 }

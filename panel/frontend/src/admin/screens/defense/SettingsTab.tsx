@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { noContent } from '../../../core/api'
-import { Button, Card, ConfirmModal, Input, Modal, QueryView, Segmented, Select, Tag, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, HoldButton, Input, Modal, QueryView, Segmented, Select, Tag, useToast } from '../../../ui'
 import { Callout, SaveBar } from '../../kit'
 import { buildGroupBody, buildGroupDelete, buildSettingsBody, changeLines, effectiveLine, effectiveMode, formOf, groupSummary, LEVELS, MODE_LABEL, MODE_OPTIONS, NOTE_MAX, presetOf, PRESETS, sameForm, weakens, type LevelDef, type PresetKey, type SettingsForm } from './logic'
 import { useDefenseGroups, useDefenseSettings, useFailure, useIntentKey, useInvalidateDefense } from './queries'
@@ -372,17 +372,18 @@ function GroupRemoveDialog({ group, onCancel, onConfirm }: { group: DefenseGroup
           <Button size="dialog" onClick={onCancel}>
             取消
           </Button>
-          <Button
-            size="dialog"
-            variant="danger"
-            onClick={() => {
+          <HoldButton
+            onConfirm={() => {
               const built = buildGroupDelete(note)
-              if (!built.ok) return setError(built.errors.note ?? '')
+              if (!built.ok) {
+                setError(built.errors.note ?? '')
+                throw new Error(built.errors.note ?? 'invalid')
+              }
               onConfirm(note)
             }}
           >
-            撤掉覆盖
-          </Button>
+            按住撤掉覆盖
+          </HoldButton>
         </>
       }
     >

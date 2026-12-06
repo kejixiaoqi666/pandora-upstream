@@ -10,11 +10,9 @@ import {
   reportingChecks,
   kpiTiles,
   percentChange,
-  QUICK_ACTIONS,
   targetPath,
   todoBoard,
 } from './model'
-import { resolveRoute } from '../../modules'
 
 const REVENUE_ROW = {
   today: 1,
@@ -69,20 +67,6 @@ describe('格式化', () => {
     expect(formatDuration(26 * 60)).toBe('26 分钟')
     expect(formatDuration(3 * 3600 + 540)).toBe('3 小时')
     expect(formatDuration(50 * 3600)).toBe('2 天')
-  })
-})
-
-describe('QUICK_ACTIONS', () => {
-  it('每个入口的地址本身就是规范地址（不靠旧地址改写），key 不重复', () => {
-    expect(new Set(QUICK_ACTIONS.map((a) => a.key)).size).toBe(QUICK_ACTIONS.length)
-    for (const action of QUICK_ACTIONS) {
-      const path = targetPath(action.target)
-      expect(resolveRoute(path).canonical, action.key).toBe(path)
-    }
-  })
-
-  it('8 个入口，凑满 4 列两行', () => {
-    expect(QUICK_ACTIONS).toHaveLength(8)
   })
 })
 
@@ -290,6 +274,8 @@ describe('todoBoard', () => {
       { kind: 'node_certs', count: 0, failing: 0, expiring: 0, sample: [] },
     ]
     expect(todoBoard(zero).cards.map((c) => c.key)).toEqual(['tickets_open', 'withdrawals_pending', 'orders_pending_stale'])
+    // 12-06 减法：数字为 0 的格不画，全是 0 时一格都不画（页面写一句「都处理完了」）
+    expect(todoBoard(zero).shown).toEqual([])
 
     const certs: TaskItem = {
       kind: 'node_certs',

@@ -17,7 +17,7 @@ describe('行内启用开关', () => {
 })
 
 describe('行末菜单', () => {
-  it('四项：详情、复制、独立售卖、身份与操作；没配协议的草稿复制灰着并写原因，退役节点不能改售卖', async () => {
+  it('五项：详情、复制、独立售卖、身份与绑定、删除；没配协议的草稿复制灰着并写原因，退役节点不能改售卖', async () => {
     const { nodeRowEntries } = await import('./logic')
     const base = { node_type: 'vless', serving_status: 'active', allow_standalone_sale: false } as const
     expect(nodeRowEntries(base).map((e) => [e.key, e.reason])).toEqual([
@@ -25,6 +25,7 @@ describe('行末菜单', () => {
       ['copy', null],
       ['sale', null],
       ['ops', null],
+      ['delete', null],
     ])
     expect(nodeRowEntries({ ...base, node_type: '' }).find((e) => e.key === 'copy')?.reason).toContain('协议')
     expect(nodeRowEntries(base).find((e) => e.key === 'sale')?.label).toBe('允许独立售卖')

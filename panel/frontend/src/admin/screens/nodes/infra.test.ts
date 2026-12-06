@@ -16,7 +16,7 @@ import {
   poolFormFrom,
   poolGroupsChanged,
   poolGroupsLabel,
-  poolPlanNote,
+  poolFlags,
   quickToggle,
   serverStateView,
   serverFormFrom,
@@ -56,7 +56,7 @@ import {
   groupHealthLines,
   missingCapabilities,
 } from './infra'
-import { nodeRowSchema, poolsResponse, serverSchema, serversResponse, UPGRADE_STATUSES, type NodeRow, type Server } from './schemas'
+import { nodeRowSchema, poolsResponse, serverSchema, serversResponse, UPGRADE_STATUSES, type NodeRow, type Pool, type Server } from './schemas'
 
 describe('instanceNodesLabel', () => {
   const zero = { expected: 0, running: 0, degraded: 0, down: 0, config_current: 0, config_lagging: 0, config_failed: 0 }
@@ -400,8 +400,9 @@ describe('pools', () => {
 
   it('blocks deletion while nodes or plans hang on it', () => {
     expect(poolDeleteBlock(pool)).toBeNull()
-    expect(poolDeleteBlock({ ...pool, nodes: 2 })).toBe('池里还有 2 个节点，先把它们改到别的池')
-    expect(poolDeleteBlock({ ...pool, plans: 1 })).toBe('还有 1 个在售或草稿套餐绑定了它，先在套餐里解绑（已归档的不挡，删池时一起解绑）')
+    expect(poolDeleteBlock({ ...pool, nodes: 2 })).toBe('还有 2 个节点')
+    expect(poolDeleteBlock({ ...pool, plans: 1 })).toBe('绑着 1 个套餐')
+    expect(poolDeleteBlock({ ...pool, nodes: 2, plans: 1 })).toBe('还有 2 个节点')
   })
 
   it('labels bound plans and the R104 user-group restriction', () => {
@@ -411,10 +412,12 @@ describe('pools', () => {
     expect(poolGroupsLabel({ allowed_user_groups: [{ id: 'g1', name: '内测' }, { id: 'g2', name: 'VIP' }] })).toBe('仅限 内测、VIP')
   })
 
-  it('notes pools whose plans get no live nodes, or that bind no plan', () => {
-    expect(poolPlanNote({ plan_names: ['月付100G'], active_nodes: 0 })?.tone).toBe('warn')
-    expect(poolPlanNote({ plan_names: [], active_nodes: 3 })?.tone).toBe('info')
-    expect(poolPlanNote({ plan_names: ['月付100G'], active_nodes: 2 })).toBeNull()
+  it('名称旁只标例外：绑了套餐没在役节点、没绑套餐、非启用', () => {
+    const labels = (o: Partial<Pool>) => poolFlags({ ...pool, ...o }).map((f) => f.label)
+    expect(labels({ plan_names: ['月付100G'], active_nodes: 2 })).toEqual([])
+    expect(labels({ plan_names: ['月付100G'], active_nodes: 0 })).toEqual(['没有节点'])
+    expect(labels({ plan_names: [], active_nodes: 3 })).toEqual(['没绑套餐'])
+    expect(labels({ status: 'draining', plan_names: ['a'], active_nodes: 1 })).toEqual(['排空中'])
   })
 
   it('R104: sends allowed_user_group_ids only when the list changes', () => {

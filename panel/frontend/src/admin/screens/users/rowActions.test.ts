@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { UserStatus } from './schemas'
-import { BULK_LABEL, bulkPlan, isDialogAction, isStatusAction, outcomeSummary, rowActions, runBulk, STATUS_ACTIONS } from './rowActions'
+import { BULK_LABEL, bulkPlan, isDialogAction, isStatusAction, outcomeSummary, rowActions, runBulk, splitActions, STATUS_ACTIONS } from './rowActions'
 
 const row = (status: UserStatus, hasSub = true) => ({ status, hasSub })
 
@@ -14,6 +14,7 @@ describe('rowActions', () => {
       'referrer',
       'password',
       'mail',
+      'balance',
       'order',
       'reveal',
       'rotate',
@@ -37,7 +38,7 @@ describe('rowActions', () => {
 
   it('分隔线：查看 / 资料 / 订阅与订单 / 流量 / 账号处置 五组', () => {
     const a = rowActions(row('active'))
-    expect(a.filter((x) => x.separator).map((x) => x.key)).toEqual(['email', 'order', 'orders', 'disable'])
+    expect(a.filter((x) => x.separator).map((x) => x.key)).toEqual(['email', 'balance', 'orders', 'disable'])
   })
 
   it('停用或封禁的账号：「停用」「封禁」换成「启用」', () => {
@@ -64,7 +65,7 @@ describe('rowActions', () => {
 
   it('要弹对话框的、点了就做的、只是跳转的分得清', () => {
     const active = rowActions(row('active'))
-    expect(active.filter((x) => isDialogAction(x.key)).map((x) => x.key)).toEqual(['email', 'note', 'referrer', 'password', 'mail', 'reveal', 'rotate', 'resetTraffic', 'insider', 'delete', 'purge'])
+    expect(active.filter((x) => isDialogAction(x.key)).map((x) => x.key)).toEqual(['email', 'note', 'referrer', 'password', 'mail', 'balance', 'reveal', 'rotate', 'resetTraffic', 'insider', 'delete', 'purge'])
     expect(active.filter((x) => isStatusAction(x.key)).map((x) => x.key)).toEqual(['disable', 'ban'])
     expect(STATUS_ACTIONS).toEqual({ disable: 'suspended', ban: 'banned', enable: 'active' })
     for (const nav of ['detail', 'order', 'orders', 'traffic'] as const) {
@@ -74,9 +75,30 @@ describe('rowActions', () => {
   })
 })
 
+describe('splitActions', () => {
+  it('一级连「更多」不超过 8 项：常用的按组排，其余一项不少地进「更多」', () => {
+    for (const status of ['active', 'suspended', 'banned', 'deleted', 'pending'] as const) {
+      const all = rowActions(row(status))
+      const { primary, more } = splitActions(all)
+      expect(primary.length + 1).toBeLessThanOrEqual(8)
+      expect([...primary, ...more].map((x) => x.key).sort()).toEqual(all.map((x) => x.key).sort())
+    }
+    const { primary, more } = splitActions(rowActions(row('active')))
+    expect(primary.map((x) => x.key)).toEqual(['detail', 'balance', 'reveal', 'rotate', 'resetTraffic', 'password', 'ban'])
+    expect(primary.filter((x) => x.separator).map((x) => x.key)).toEqual(['balance', 'ban'])
+    expect(more.map((x) => x.key)).toEqual(['email', 'note', 'referrer', 'mail', 'order', 'orders', 'traffic', 'disable', 'insider', 'delete', 'purge'])
+  })
+
+  it('停用或封禁的账号：一级没有处置项（行内有「启用」），「启用」在「更多」里', () => {
+    const { primary, more } = splitActions(rowActions(row('suspended')))
+    expect(primary.map((x) => x.key)).not.toContain('enable')
+    expect(more.map((x) => x.key)).toContain('enable')
+  })
+})
+
 describe('bulkPlan', () => {
   const rows: Array<{ status: UserStatus }> = [{ status: 'active' }, { status: 'suspended' }, { status: 'banned' }, { status: 'deleted' }, { status: 'pending' }]
-  it('禁用只给正常的，启用只给停用或封禁的，注销与调组给没注销的', () => {
+  it('停用只给正常的，启用只给停用或封禁的，注销与调组给没注销的', () => {
     expect(bulkPlan(rows, 'disable').todo).toHaveLength(1)
     expect(bulkPlan(rows, 'enable').todo).toHaveLength(2)
     expect(bulkPlan(rows, 'delete').todo).toHaveLength(4)
@@ -84,7 +106,7 @@ describe('bulkPlan', () => {
     expect(bulkPlan(rows, 'disable').skipped).toHaveLength(4)
   })
   it('四种批量都有叫法', () => {
-    expect(Object.values(BULK_LABEL)).toEqual(['禁用', '启用', '调整用户组', '注销'])
+    expect(Object.values(BULK_LABEL)).toEqual(['停用', '启用', '调整用户组', '注销'])
   })
 })
 
@@ -115,7 +137,7 @@ describe('runBulk 与汇总', () => {
   })
 
   it('汇总一句话：成功、跳过、失败（只列前两条原因）', () => {
-    expect(outcomeSummary('disable', { done: 3, failed: [] }, 0)).toEqual({ text: '禁用成功 3 个', tone: 'ok' })
+    expect(outcomeSummary('disable', { done: 3, failed: [] }, 0)).toEqual({ text: '停用成功 3 个', tone: 'ok' })
     const s = outcomeSummary(
       'delete',
       { done: 1, failed: [{ label: 'a', message: '有未打款提现' }, { label: 'b', message: 'x' }, { label: 'c', message: 'y' }] },

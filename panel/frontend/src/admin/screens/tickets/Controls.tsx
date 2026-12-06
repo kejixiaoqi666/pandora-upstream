@@ -62,7 +62,7 @@ export function useTicketControls(t: TicketDetail): TicketControls {
         // D-B-6 已决（5.A.2）方案 A：只记升级与优先级，不发通知，文案不承诺「通知二线值班」
         body="工单会标上「已升级」，优先级至少提到「高」，并在对话里留一条系统记录。目前不会自动通知任何人。"
         confirmLabel="升级"
-        tone="danger"
+        tone="primary"
         onCancel={() => setEscalating(false)}
         onConfirm={() =>
           setStatus.mutateAsync({ status: 'escalated' }).then(

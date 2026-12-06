@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Empty, Modal, QueryView, Switch, Tag, TextArea, useToast } from '../../../ui'
+import { Button, Card, Empty, HoldButton, Modal, QueryView, Switch, Tag, TextArea, useToast } from '../../../ui'
 import { switchBody, switchViews, validateSwitchReason, type SwitchView } from './logic'
 import { useFailure, useInvalidateSecurity, useSwitches } from './queries'
 import { switchSaved } from './schemas'
@@ -79,10 +79,12 @@ function ToggleModal({ view: v, onClose }: { view: SwitchView; onClose: () => vo
     onError: (e) => fail(e),
   })
 
-  const submit = () => {
+  // 降级（关掉注册、登录、下单等）影响所有人：长按确认；不通过校验或失败就抛出，让长按键复原。恢复照旧点一下
+  const submit = async () => {
     const err = validateSwitchReason(degrade, reason)
     setError(err)
-    if (!err) save.mutate(switchBody(degrade, reason))
+    if (err) throw new Error(err)
+    await save.mutateAsync(switchBody(degrade, reason))
   }
 
   return (
@@ -97,9 +99,15 @@ function ToggleModal({ view: v, onClose }: { view: SwitchView; onClose: () => vo
           <Button size="dialog" disabled={save.isPending} onClick={onClose}>
             取消
           </Button>
-          <Button size="dialog" variant={degrade ? 'danger' : 'primary'} busy={save.isPending} onClick={submit}>
-            {degrade ? '开启' : '关闭'}
-          </Button>
+          {degrade ? (
+            <HoldButton busy={save.isPending} onConfirm={submit}>
+              按住开启
+            </HoldButton>
+          ) : (
+            <Button size="dialog" variant="primary" busy={save.isPending} onClick={() => void submit().catch(() => {})}>
+              关闭
+            </Button>
+          )}
         </>
       }
     >

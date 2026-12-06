@@ -43,6 +43,7 @@ export interface SystemRow {
 }
 
 export interface SystemView {
+  shown: SystemRow[] // 缺省只列要关注的行（12-06）；正常的点「显示正常的 N 项」再列
   rows: SystemRow[] // 8 行；attention 的在前，其余在后；两组内部保持 components 的顺序，backup 行放在各自组的最后
   attention: number // attention 行数
   label: string // attention > 0 ? `${attention} 项需要关注` : '全部正常'
@@ -244,6 +245,7 @@ export function systemView(status: SystemStatus, offlineNames: readonly string[]
 
   return {
     rows,
+    shown: rows.filter((r) => r.attention),
     attention: attentionCount,
     label,
     tone,

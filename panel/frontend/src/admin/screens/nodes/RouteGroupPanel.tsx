@@ -131,6 +131,7 @@ function GroupEditor({ group, data, actions }: { group: RouteGroup; data: GroupR
       <ConfirmModal
         open={confirming !== null}
         title="发布路由到组内节点？"
+        tone="danger"
         body={`${(confirming?.routes as unknown[] | undefined)?.length ?? 0} 条规则会下发到组内 ${group.members.length} 个节点；离线节点上线后拉到同一份。`}
         confirmLabel="发布"
         onConfirm={() => {

@@ -13,7 +13,7 @@ export const REASON_MIN = 5
 export const STATUS_FILTERS = [
   ['all', '全部'],
   ['active', '正常'],
-  ['disabled', '已禁用'],
+  ['disabled', '停用或封禁'],
   ['expired', '已过期'],
   ['deleted', '已注销'],
 ] as const
@@ -105,9 +105,9 @@ export function listParams(
 // ===========================================================================
 export const USER_STATUS_VIEW: Record<UserStatus, { label: string; tone: Tone }> = {
   active: { label: '正常', tone: 'ok' },
-  suspended: { label: '已禁用', tone: 'danger' },
-  // 设计只有「已禁用」；封禁在详情另标
-  banned: { label: '已禁用', tone: 'danger' },
+  // 12-06 与按钮、横幅、提示同一个词（原来列表统称「已禁用」，按钮却叫「停用」「封禁」）
+  suspended: { label: '已停用', tone: 'danger' },
+  banned: { label: '已封禁', tone: 'danger' },
   pending: { label: '待验证', tone: 'neutral' },
   deletion_scheduled: { label: '注销中', tone: 'neutral' },
   anonymized: { label: '已匿名', tone: 'neutral' },
@@ -390,7 +390,7 @@ export const GROUP_DELETE_NOTICE = '删除后无法恢复。这个组已经没�
 
 // ===========================================================================
 // 批量运营：筛选与用户列表是同一套（filter JSON，条件在面板里），这里管工具栏的几项
-// 「已禁用」（停用 + 封禁）在批量运营里也有一项，让列表的「已禁用」能原样带过来；另外停用与封禁各一项；「已过期」是订阅态；批量运营不圈已注销，没有「已注销」
+// 「停用或封禁」在批量运营里也有一项，让列表的同名筛选能原样带过来；另外停用与封禁各一项；「已过期」是订阅态；批量运营不圈已注销，没有「已注销」
 // ===========================================================================
 // 「全部」是 Select 的 emptyOption（空串），不在表里
 export const BULK_STATUS = [

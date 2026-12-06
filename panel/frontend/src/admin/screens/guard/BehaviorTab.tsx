@@ -4,7 +4,7 @@ import { noContent } from '../../../core/api'
 import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, FilterTabs, Pager, QueryView, Table, Tag, useToast, type TableColumn } from '../../../ui'
-import { Callout } from '../../kit'
+import { Fold } from '../../kit'
 import { useBehaviorRules, useSubVerdicts, useVerdicts } from './behaviorQueries'
 import { VERDICT_NAME } from './behaviorLogic'
 import type { RuleDef, SubVerdict, Verdict } from './behaviorSchemas'
@@ -12,7 +12,7 @@ import { useFailure, useIntentKey, useInvalidateGuard } from './queries'
 import { ProfileDrawer, type ProfileTarget } from './ProfileDrawer'
 import css from './guard.module.css'
 
-const PAGE = 30
+const PAGE = 20
 type Filter = 'pending' | 'would_ban' | 'watch' | 'all'
 
 /** 行为判定：每个账号的订阅使用方式过一遍规则，分够了就标「关注」或「建议封禁」；这里只标记，处置在案件里做 */
@@ -27,6 +27,7 @@ export function BehaviorTab() {
     offset,
   })
   const rules = useBehaviorRules()
+  const [rulesOpen, setRulesOpen] = useState(false)
 
   const columns: TableColumn<Verdict>[] = [
     {
@@ -53,7 +54,6 @@ export function BehaviorTab() {
 
   return (
     <div className={css.stack}>
-      <Callout>行为判定只标记、不自动封号：点账号看证据，确认违规或标为误报，需要进一步处理就立案。标为误报的账号 30 天内不再出现在「待处理」里。</Callout>
       <FilterTabs<Filter>
         label="按状态筛选"
         value={filter}
@@ -82,11 +82,14 @@ export function BehaviorTab() {
         </QueryView>
       </Card>
       <ResellerSubs filter={filter} />
-      <Card title="规则一览" subtitle="按家族分组；强信号单独就能让账号进入关注" flush>
-        <QueryView query={rules} rows={4} isEmpty={(d) => d.rules.length === 0} empty={null}>
-          {(d) => <RuleTable rows={d.rules} />}
-        </QueryView>
-      </Card>
+      {/* 规则一览是参考资料，默认折起；Fold 折起时内容仍挂载，所以只在展开时渲染表 */}
+      <Fold title="规则一览" hint={rules.data ? `${rules.data.rules.length} 条规则，按家族分组；强信号单独就能让账号进入关注` : undefined} open={rulesOpen} onToggle={setRulesOpen}>
+        {rulesOpen && (
+          <QueryView query={rules} rows={4} isEmpty={(d) => d.rules.length === 0} empty={null}>
+            {(d) => <RuleTable rows={d.rules} />}
+          </QueryView>
+        )}
+      </Fold>
       <ProfileDrawer start={target} onClose={() => setTarget(null)} />
     </div>
   )
@@ -143,6 +146,8 @@ function ResellerSubs({ filter }: { filter: Filter }) {
     },
     { key: 'at', header: '更新', width: '168px', hideOnMobile: true, render: (v) => <span className={css.time}>{formatDateTime(v.updated_at)}</span> },
   ]
+  // 没有分销订阅时整张卡不画；加载中、出错照旧显示
+  if (list.data && list.data.verdicts.length === 0 && offset === 0) return null
   return (
     <Card title="分销订阅" subtitle="分销商卖出的每份订阅单独判定，不并进分销商账号" flush>
       <QueryView query={list} rows={3} isEmpty={(d) => d.verdicts.length === 0} empty={<p className={css.reasonRow}><span className={css.muted}>没有符合条件的分销订阅。</span></p>}>

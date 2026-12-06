@@ -1,12 +1,12 @@
 import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, Empty, QueryView, Switch, Table, Tag, Toolbar, useToast, type TableColumn } from '../../../ui'
+import { Button, ConfirmModal, Empty, Menu, QueryView, Switch, Table, Tag, useToast, type TableColumn } from '../../../ui'
 import { EmptyArt, PageActions } from '../../kit'
 import { useFailure } from '../../actions'
 import { toggledSchema, useInvalidateBilling, useProviders, useTestProvider, type Provider } from './api'
 import css from './Billing.module.css'
-import { effectiveMethods, isEditableProvider, isOffline, methodLabel, providerKind, providerMode, providerNote, providerStats, providerTags, providerTestText, rateLabel, todayLabel, moveCode, toggleBody, type ProviderMode } from './model'
+import { effectiveMethods, isEditableProvider, isOffline, methodLabel, providerKind, providerMode, providerNote, providerRowEntries, providerTags, providerTestText, rateLabel, todayLabel, moveCode, toggleBody, type ProviderMode, type ProviderRowKey } from './model'
 import { CallbackBaseCard } from './CallbackBaseCard'
 import { ProviderDialog } from './ProviderDialog'
 
@@ -19,6 +19,7 @@ export function ProvidersTab({ now }: { now: Date }) {
   const providers = useProviders()
   const move = useMoveProvider()
   const test = useTestRow()
+  const copyUrl = useCopyUrl()
   const [pending, setPending] = useState<Pending | null>(null)
   // null = 关；'new' = 新建；Provider = 编辑这一条
   const [form, setForm] = useState<Provider | 'new' | null>(null)
@@ -30,23 +31,6 @@ export function ProvidersTab({ now }: { now: Date }) {
           新建渠道
         </Button>
       </PageActions>
-      {/* 顶部统计由前端从列表算（不含系统内置的 offline）；数据没回来时不显示 */}
-      <Toolbar>
-        {providers.data && (
-          <span className={css.tsum}>
-            {providerStats(providers.data).map((s, i) => (
-              <span key={s.label}>
-                {i > 0 && ' · '}
-                {s.tone === 'warn' ? (
-                  <span className={css.tone_warn}>{`${s.n} ${s.label}`}</span>
-                ) : (
-                  `${s.n} ${s.label}`
-                )}
-              </span>
-            ))}
-          </span>
-        )}
-      </Toolbar>
       <QueryView query={providers} isEmpty={(d) => d.length === 0} empty={<Empty icon={<EmptyArt module="payment" />} title="还没有支付渠道" description="点「新建渠道」接入易支付、BTCPay Server 或 CoinPayments。" />}>
         {(rows) => (
           <ProviderTable
@@ -56,6 +40,7 @@ export function ProvidersTab({ now }: { now: Date }) {
             onEdit={setForm}
             onMove={(p, dir) => void move(rows, p, dir)}
             onTest={(p) => void test(p)}
+            onCopyUrl={(p) => void copyUrl(p)}
           />
         )}
       </QueryView>
@@ -74,6 +59,7 @@ function ProviderTable({
   onEdit,
   onMove,
   onTest,
+  onCopyUrl,
 }: {
   rows: Provider[]
   now: Date
@@ -81,21 +67,27 @@ function ProviderTable({
   onEdit: (p: Provider) => void
   onMove: (p: Provider, dir: -1 | 1) => void
   onTest: (p: Provider) => void
+  onCopyUrl: (p: Provider) => void
 }) {
+  const run = (p: Provider, key: ProviderRowKey) => {
+    if (key === 'up') onMove(p, -1)
+    else if (key === 'down') onMove(p, 1)
+    else if (key === 'test') onTest(p)
+    else if (key === 'copyUrl') onCopyUrl(p)
+    else onToggle('off', p)
+  }
   const columns: TableColumn<Provider>[] = [
     {
       key: 'name',
       header: '渠道',
       render: (p) => {
-        const offline = isOffline(p)
         const note = providerNote(p, now)
         const methods = p.adapter === 'epay' ? effectiveMethods(p) : []
         return (
           <span className={css.stack}>
             <span className={css.providerName}>
               <b>{p.display_name}</b>
-              <span className={`${css.mono} ${css.muted}`}>{p.code}</span>
-              <Tag tone="neutral">{providerKind(p)}</Tag>
+              <span className={css.muted}>{providerKind(p)}</span>
               {providerTags(p).map((t) => (
                 <Tag key={t.label} tone={t.tone}>{t.label}</Tag>
               ))}
@@ -103,11 +95,6 @@ function ProviderTable({
             <div className={css.providerLines}>
               <span className={note.tone === 'danger' ? css.tone_danger : undefined}>{note.text}</span>
               {methods.length > 0 && <span>支付方式：{methods.map(methodLabel).join(' / ')}</span>}
-              {!offline && p.notify_url && (
-                <span>
-                  回调地址：<span className={css.mono}>{p.notify_url}</span>
-                </span>
-              )}
               <span className="m-only">
                 今日成交 {todayLabel(p.today)} · 成功率 {rateLabel(p.success_rate_24h)}
               </span>
@@ -130,40 +117,28 @@ function ProviderTable({
     },
     {
       key: 'act',
-      header: '收新单 · 操作',
-      width: '320px',
+      header: '收新单',
+      width: '180px',
       align: 'right',
       render: (p) => {
-        const offline = isOffline(p)
-        const mode = providerMode(p)
-        if (offline) {
-          return <span className={css.muted}>内置，不能改</span>
-        }
+        if (isOffline(p)) return null
         return (
           // 行内控件不触发整行的「打开编辑」
-          <span className={css.rowActions} onClick={(e) => e.stopPropagation()}>
-            <button type="button" className={css.textAction} aria-label={`${p.display_name} 上移`} disabled={rows[0]?.id === p.id} onClick={() => onMove(p, -1)}>
-              上移
-            </button>
-            <button type="button" className={css.textAction} aria-label={`${p.display_name} 下移`} disabled={rows[rows.length - 1]?.id === p.id} onClick={() => onMove(p, 1)}>
-              下移
-            </button>
-            {isEditableProvider(p) && p.has_credentials && (
-              <Button variant="text" size="xs" onClick={() => onTest(p)}>
-                测试连通
-              </Button>
-            )}
-            <Switch aria-label={`${p.display_name} 收新单`} checked={mode === 'on'} onChange={(e) => onToggle(e.target.checked ? 'on' : 'paused', p)} />
+          <span className={css.rowActions} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <Switch aria-label={`${p.display_name} 收新单`} checked={providerMode(p) === 'on'} onChange={(e) => onToggle(e.target.checked ? 'on' : 'paused', p)} />
             {isEditableProvider(p) && (
               <Button variant="text" size="xs" onClick={() => onEdit(p)}>
                 编辑
               </Button>
             )}
-            {mode !== 'off' && (
-              <button type="button" className={css.textAction} onClick={() => onToggle('off', p)}>
-                停用
-              </button>
-            )}
+            <Menu
+              label={`${p.display_name} 的操作`}
+              triggerLabel={`${p.display_name} 的操作`}
+              triggerClassName={css.menuTrigger}
+              trigger={<span aria-hidden="true">⋯</span>}
+              align="end"
+              entries={providerRowEntries(p, rows).map((e) => ({ kind: 'item' as const, key: e.key, label: e.label, danger: e.danger, disabled: e.reason !== null, hint: e.reason ?? undefined, onSelect: () => run(p, e.key) }))}
+            />
           </span>
         )
       },
@@ -171,6 +146,19 @@ function ProviderTable({
   ]
   // 整行点击打开编辑；系统内置的 offline 渠道只读，不响应
   return <Table label="支付渠道列表" columns={columns} rows={rows} rowKey={(p) => p.id} boxed onRowClick={(p) => isEditableProvider(p) && onEdit(p)} />
+}
+
+/** ⋯ 里「复制回调地址」：回调地址原来每行常驻一行长网址，只有去渠道后台填的那一刻才要用 */
+function useCopyUrl() {
+  const toast = useToast()
+  return async (p: Provider) => {
+    try {
+      await navigator.clipboard.writeText(p.notify_url)
+      toast(`已复制 ${p.display_name} 的回调地址`)
+    } catch {
+      toast(`复制失败，回调地址：${p.notify_url}`, 'danger')
+    }
+  }
 }
 
 /** 行上「测试连通」：用已保存的配置测一次，结果用提示条说 */

@@ -34,7 +34,6 @@ export function PlanDetailPage({
     )
   }
 
-  const statusView = PLAN_STATUS_VIEW[plan.status]
   const banner = planBanner(plan)
 
   return (
@@ -43,7 +42,8 @@ export function PlanDetailPage({
       title={plan.name}
       meta={
         <>
-          <Tag tone={statusView.tone}>{statusView.label}</Tag>
+          {/* 已发布是常态不写（12-06 减法），只标草稿 */}
+          {plan.status === 'draft' && <Tag tone={PLAN_STATUS_VIEW.draft.tone}>{PLAN_STATUS_VIEW.draft.label}</Tag>}
           {plan.recommended && <Tag tone="info">推荐</Tag>}
           <span>{planSubtitle(plan)}</span>
         </>
@@ -53,7 +53,6 @@ export function PlanDetailPage({
         <div className={css.stack}>
           <SectionTitle>用户端预览</SectionTitle>
           <PlanPreview data={previewFromPlan(plan)} />
-          <SectionTitle>基本资料</SectionTitle>
           <SideFacts label="基本资料">
             {basicFacts(plan).map((f) => (
               <SideFact key={f.k} label={f.k}>
@@ -65,7 +64,7 @@ export function PlanDetailPage({
         </div>
       }
     >
-      <StatusBanner tone={banner.tone} title={banner.title} body={banner.body} />
+      {banner && <StatusBanner tone={banner.tone} title={banner.title} body={banner.body} />}
       {tab === 'overview' && <PlanEditForm key={plan.id} plan={plan} />}
       {tab === 'nodes' && <ProductsTab planId={plan.id} />}
     </DetailPage>

@@ -85,7 +85,7 @@ export const HIGH_RISK: Risk[] = [
   { op: '移除订阅域名', call: 'put v1/subscription-domains', confirmIn: ['screens/nodes/SubscriptionDomains.tsx'], label: '移除' },
   { op: '归档知识库文章', call: 'post v1/content-pages/:x/archive', confirmIn: ['screens/content/KbTab.tsx', 'screens/content/KbEditor.tsx'], label: '归档' },
   // 踢人下线、影响他人
-  { op: '停用 / 封禁用户', call: 'post v1/users/:x/status', confirmIn: ['screens/users/UserActions.tsx', 'screens/users/UserList.tsx'] },
+  { op: '停用 / 封禁用户', call: 'post v1/users/:x/status', confirmIn: ['screens/users/UserActions.tsx', 'screens/users/statusAction.tsx'] },
   { op: '批量封禁', call: 'post v1/users/bulk/ban', confirmIn: ['screens/users/BulkBanForm.tsx'], label: '封禁' },
   { op: '风控案件停用账号', call: 'post v1/guard/cases/:x/suspend', confirmIn: ['screens/guard/CasesTab.tsx'], label: '停用' },
   { op: '共享 IP 聚类停用账号', call: 'post v1/ip-clusters/:x/disable-accounts', confirmIn: ['screens/security/RiskTab.tsx'] },
@@ -94,9 +94,10 @@ export const HIGH_RISK: Risk[] = [
   { op: '换发订阅链接', call: 'post v1/subscriptions/:x/rotate', confirmIn: ['screens/users/dialogs.tsx'] },
   { op: '终止订阅', call: 'post v1/subscriptions/:x/terminate', confirmIn: ['screens/users/dialogs.tsx'] },
   { op: '收回独立节点授权', call: 'delete v1/node-grants/:x', confirmIn: ['screens/users/NodeGrantsTab.tsx'] },
-  { op: '吊销节点身份（整台服务器）', call: 'post v1/nodes/:x/revoke-identity', confirmIn: ['screens/nodes/NodeOps.tsx'], label: '吊销身份' },
+  { op: '吊销节点身份（整台服务器）', call: 'post v1/nodes/:x/revoke-identity', confirmIn: ['screens/nodes/NodeOps.tsx'], label: '吊销服务器身份' },
   { op: '解绑节点的服务器', call: 'post v1/nodes/:x/unbind', confirmIn: ['screens/nodes/NodeOps.tsx'], label: '解绑' },
   { op: '吊销机器', call: 'post v1/servers/:x/instances/:x/revoke', confirmIn: ['screens/nodes/ServerInstances.tsx'], label: '吊销' },
+  { op: '停用 / 退役服务器', call: 'post v1/servers/:x/status', confirmIn: ['screens/nodes/ServersTab.tsx', 'screens/nodes/ServerDetailPage.tsx'] },
   { op: '切换服务器机器', call: 'post v1/servers/:x/cutover', confirmIn: ['screens/nodes/ServerCutoverModal.tsx'] },
   { op: '吊销 DoH 密钥', call: 'post v1/doh-keys/:x/revoke', confirmIn: ['screens/nodes/DohKeys.tsx'], label: '吊销' },
   { op: '停用 ECH', call: 'delete v1/nodes/:x/ech', confirmIn: ['screens/nodes/NodeECH.tsx'], label: '确认停用' },
@@ -125,6 +126,9 @@ export const HIGH_RISK: Risk[] = [
   { op: '处理待处理到账（入余额 / 补单）', call: 'post v1/late-payments/:x/:x', confirmIn: ['screens/billing/ArrearsTab.tsx'] },
   { op: '一次性导出礼品卡码', call: 'raw v1/gift-cards/batches/:x/export', confirmIn: ['screens/marketing/Gifts.tsx'], label: '导出 CSV' },
   { op: '下架独立节点商品', call: 'post v1/node-products/:x/archive', confirmIn: ['screens/nodes/ProductsTab.tsx'] },
+  // 批量处理动钱操作（审核提现、提现打款、待处理到账）共用的长按确认组件：逐条调上面各项的单条接口，
+  // 确认在这里长按一次处理整批。调用点（call）在各页面文件里，已分别登记在上面；这条只登记它是合法的长按所在。
+  { op: '批量处理（提现、待处理到账）共用确认组件', confirmIn: ['BatchRunModal.tsx'] },
 ]
 
 /** 路径看起来危险、但判定不算高风险的写调用：每条写理由，改判时挪进 HIGH_RISK */
@@ -150,53 +154,14 @@ export const NOT_HIGH_RISK: Record<string, string> = {
   'raw v1/audit/export': '同上',
   'raw v1/users/bulk/export': '同上',
   'put v1/nodes/:x/routing': '单个节点的路由，保存前有差异预览，可以改回',
-  'post v1/servers/:x/status': '只剩「恢复服务」（维护中 → 正常）一种用法，不停机不踢人；退役、维护入口已删（infra.ts 的 quickToggle）',
 }
 
 /** 还没接入长按的高风险项（页面线程正在改）。只许变少，合并进 dev 前必须为空 */
 const PENDING = new Set<string>([
-  '删除中转',
-  '删除伪装域名',
-  '删除风控名单规则',
-  '删除防御规则',
-  '删除防御分组',
-  '删除防御豁免',
-  '注销账号',
-  '彻底删除用户',
-  '停用 / 封禁用户',
-  '共享 IP 聚类停用账号',
-  '重置用户密码',
-  '重置用户两步验证',
-  '换发订阅链接',
-  '终止订阅',
-  '收回独立节点授权',
-  '切换服务器机器',
-  '轮换 ECH 密钥',
-  '批量上线 / 下线节点',
-  '降级开关（关注册、登录等）',
-  '发布路由到全部节点',
-  '发布路由到组内节点',
-  '群发邮件',
-  '重置节点用量',
-  '重置订阅流量',
-  '调整余额',
-  '标记订单已支付',
-  '取消订单',
-  '审核提现（通过 / 驳回）',
-  '提现标记已打款',
-  '登记收入调整',
-  '冲销收入调整',
-  '处理待处理到账（入余额 / 补单）',
-  '一次性导出礼品卡码',
-  '下架独立节点商品',
 ])
 
 /** 用了长按、但不是高风险的文件（第 17 条：长按用在了不危险的地方）。只许变少，合并前必须为空 */
 const OVERUSE_PENDING = new Set<string>([
-  'screens/reseller/Applications.tsx',
-  'screens/reseller/Resellers.tsx',
-  'screens/nodes/NodeProtocol.tsx',
-  'screens/tickets/Controls.tsx',
 ])
 
 /** 文件里的长按：危险确认框、DangerConfirm、HoldButton 的源码片段 */

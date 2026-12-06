@@ -3,6 +3,7 @@ import { formatDateTime } from '../../../core/format'
 import { href } from '../../../core/router'
 import { Button, Drawer, QueryView, Tag, useToast } from '../../../ui'
 import { PageActions } from '../../kit'
+import { guardBadges } from '../guard/behaviorLogic'
 import { useGuardAttention } from '../guard/behaviorQueries'
 import { ALERT_SEVERITY_LABEL, ALERT_SEVERITY_TONE, alertMeta } from './alerts'
 import { useAckAlert, useAckAllAlerts, useAlertCount, useAlerts } from './alertsQueries'
@@ -18,9 +19,8 @@ const PREVIEW = 5
  */
 export function Workbench() {
   const [open, setOpen] = useState(false)
-  const alerts = useAlertCount() ?? 0
-  const att = useGuardAttention().data
-  const todo = alerts + (att ? att.watch + att.would_ban + att.open_cases : 0)
+  // 与侧栏「安全」徽标同一个数（guardBadges：建议封禁 + 处理中案件 + 待确认告警）；关注中的账号不计入，抽屉里单独列着
+  const todo = guardBadges(useGuardAttention().data, useAlertCount()).nav?.count ?? 0
   return (
     <>
       <PageActions>
@@ -43,7 +43,7 @@ function WorkbenchBody({ onLeave }: { onLeave: () => void }) {
   const rows: Array<{ label: string; n: number; to: string }> = att
     ? [
         { label: '建议封禁的账号', n: att.would_ban, to: '/security/todo/behavior' },
-        { label: '关注中的账号', n: att.watch, to: '/security/todo/behavior' },
+        { label: '关注中的账号（不计入待办数）', n: att.watch, to: '/security/todo/behavior' },
         { label: '处理中的案件', n: att.open_cases, to: '/security/todo/cases' },
         { label: '24 小时内要求验证', n: att.challenged_24h, to: '/security/protect/sub' },
         { label: '24 小时内本应拦截（只记录模式）', n: att.would_block_24h, to: '/security/protect/sub' },
