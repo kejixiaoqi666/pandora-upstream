@@ -22,11 +22,26 @@ const clashMetaForeignDoH = `["https://1.1.1.1/dns-query#节点选择", "https:/
 
 // fake-ip 不接管的域名：局域网、时间同步、各系统的联网检测（返回假地址会让系统判成没网）、STUN（P2P 打洞要真地址），
 // 以及拿到假地址容易出错的国内长连接 App：B 站 MCDN、美团系、腾讯系（微信、QQ）。
+// 12-07 补：路由器管理页、游戏机联机与探测、对时、STUN、国内音乐版权、PCDN、网银控件、本地登录（参考配置的豁免表）。
 const clashMetaFakeIPFilter = `["*.lan", "*.local", "time.*.com", "time.*.gov", "time.*.edu.cn", "ntp.*.com", "+.pool.ntp.org", ` +
-	`"+.msftconnecttest.com", "+.msftncsi.com", "captive.apple.com", "connectivitycheck.gstatic.com", "connectivitycheck.android.com", ` +
-	`"+.stun.*.*", "+.stun.*.*.*", "*.mcdn.bilivideo.cn", ` +
-	`"+.meituan.com", "+.meituan.net", "+.dianping.com", "+.sankuai.com", ` +
-	`"+.qq.com", "+.wechat.com", "+.weixin.com", "+.gtimg.com", "+.qpic.cn", "+.tencent.com", "+.qcloud.com", "+.myqcloud.com"]`
+	`"+.msftconnecttest.com", "+.msftncsi.com", "captive.apple.com", "connectivitycheck.gstatic.com", ` +
+	`"connectivitycheck.android.com", "+.stun.*.*", "+.stun.*.*.*", "*.mcdn.bilivideo.cn", "+.meituan.com", ` +
+	`"+.meituan.net", "+.dianping.com", "+.sankuai.com", "+.qq.com", "+.wechat.com", "+.weixin.com", ` +
+	`"+.gtimg.com", "+.qpic.cn", "+.tencent.com", "+.qcloud.com", "+.myqcloud.com", "+.lan", "+.local", ` +
+	`"+.localdomain", "+.internal", "+.example", "+.invalid", "+.localhost", "+.test", "+.home.arpa", ` +
+	`"+.plex.direct", "router.asus.com", "+.hiwifi.com", "+.miwifi.com", "+.mywifi.com", "+.tplogin.cn", ` +
+	`"+.falogin.cn", "+.peiluyou.com", "+.tendawifi.com", "+.mercurywifi.com.cn", "+.phicomm.me", ` +
+	`"+.ess.apple.com", "+.push.apple.com", "connect.rom.miui.com", "connectivitycheck.platform.hicloud.com", ` +
+	`"+.srv.nintendo.net", "+.stun.playstation.net", "xbox.*.microsoft.com", "+.xboxlive.com", ` +
+	`"+.battlenet.com.cn", "+.wotgame.cn", "+.wggames.cn", "+.wowsgame.cn", "+.wargaming.net", "time.*.apple.com", ` +
+	`"time-ios.apple.com", "time1.*.com", "time2.*.com", "time3.*.com", "time4.*.com", "time5.*.com", ` +
+	`"time6.*.com", "time7.*.com", "ntp1.*.com", "ntp2.*.com", "ntp3.*.com", "ntp4.*.com", "ntp5.*.com", ` +
+	`"ntp6.*.com", "ntp7.*.com", "*.time.edu.cn", "*.ntp.org.cn", "time1.cloud.tencent.com", "ntp.aliyun.com", ` +
+	`"stun.*.*", "stun.*.*.*", "+.stun.*.*.*.*", "lens.l.google.com", "localhost.ptlogin2.qq.com", ` +
+	`"localhost.sec.qq.com", "localhost.work.weixin.qq.com", "+.music.163.com", "+.126.net", "musicapi.taihe.com", ` +
+	`"music.taihe.com", "songsearch.kugou.com", "trackercdn.kugou.com", "+.xycdn.com", "+.onethingpcs.com", ` +
+	`"+.mcdn.bilivideo.cn", "+.pcdn.bilivideo.cn", "+.szbdyd.com", "+.media.dssott.com", "+.cmbchina.com", ` +
+	`"+.cmbimg.com", "+.95516.com"]`
 
 // clashMetaFakeIPDNSCore 在 init 里拼好：国内直连域名（与规则里的 DIRECT 域名后缀同一份）走国内 DoH，其余走境外 DoH。
 var clashMetaFakeIPDNSCore = buildFakeIPDNSCore()
@@ -45,7 +60,9 @@ func buildFakeIPDNSCore() string {
 	for _, d := range clashMetaDirectSuffixes() {
 		b.WriteString("    \"+." + d + "\": " + clashMetaDoH + "\n")
 	}
-	b.WriteString("  proxy-server-nameserver: " + clashMetaDoH)
+	b.WriteString("  proxy-server-nameserver: " + clashMetaDoH + "\n")
+	// 直连出口的真实解析走国内 DoH：不在 nameserver-policy 里的国内站点直连时也拿到国内 CDN 地址（12-07）。
+	b.WriteString("  direct-nameserver: " + clashMetaDoH)
 	return b.String()
 }
 

@@ -7,16 +7,18 @@ unified-delay: true
 tcp-concurrent: true
 profile:
   store-selected: true
+  store-fake-ip: true
 
 sniffer:
   enable: true
   force-dns-mapping: true
-  parse-pure-ip: false
+  parse-pure-ip: true
   override-destination: true
   sniff:
     TLS: {ports: [443, 8443], override-destination: true}
     HTTP: {ports: [80, 8080-8880], override-destination: true}
     QUIC: {ports: [443]}
+  skip-dst-address: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4, '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8']
   skip-domain: ['Mijia Cloud', dlg.io.mi.com, '+.meituan.com', '+.meituan.net', '+.dianping.com', '+.sankuai.com']
 
 dns:
@@ -97,6 +99,7 @@ proxy-groups:
   - {name: 自动选择, type: url-test, url: 'https://www.gstatic.com/generate_204', expected-status: 204, interval: 600, tolerance: 300, lazy: true, timeout: 5000, proxies: ["ss-aes128", "ss-chacha", "ss2022-aes128", "ss2022-aes256", "hy2-obfs", "hy2-plain", "tuic", "anytls", "anytls-utls-fallback", "socks", "socks-udp", "socks-tls", "http", "http-tls", "mieru-tcp", "mieru-udp", "shadowtls", "trojan-tls-tcp", "trojan-tls-ws", "trojan-tls-grpc", "trojan-tls-httpupgrade", "trojan-tls-fallback", "trojan-reality", "trojan-reality-fallback", "vless-reality-vision", "vless-reality-multi", "vless-reality-grpc", "vless-reality-xhttp", "vless-ws", "vless-ws-nohost", "vless-httpupgrade", "vless-grpc", "vmess-ws", "vmess-tcp", "vmess-grpc", "vmess-httpupgrade", "vless-tls-h2", "vless-reality-h2", "vmess-tls-h2", "vless-tcp-plain", "trojan-legacy-cert", "香港 · 2", "香港 · 3", "自动选择 · 1", "节点 · 1", "东京 · 1", "东京 · 2", "首尔 · 1", "首尔 · 2", "旧", "香港 · 1", "direct · 1", "DIRECT · 1", "REJECT · 1", "block · 1", "节点选择 · 1", "节点 · 2", "shadowtls · shadowtls", "hk-01", "hk-02"]}
   - {name: 故障转移, type: fallback, url: 'https://www.gstatic.com/generate_204', expected-status: 204, interval: 300, lazy: true, timeout: 5000, proxies: ["ss-aes128", "ss-chacha", "ss2022-aes128", "ss2022-aes256", "hy2-obfs", "hy2-plain", "tuic", "anytls", "anytls-utls-fallback", "socks", "socks-udp", "socks-tls", "http", "http-tls", "mieru-tcp", "mieru-udp", "shadowtls", "trojan-tls-tcp", "trojan-tls-ws", "trojan-tls-grpc", "trojan-tls-httpupgrade", "trojan-tls-fallback", "trojan-reality", "trojan-reality-fallback", "vless-reality-vision", "vless-reality-multi", "vless-reality-grpc", "vless-reality-xhttp", "vless-ws", "vless-ws-nohost", "vless-httpupgrade", "vless-grpc", "vmess-ws", "vmess-tcp", "vmess-grpc", "vmess-httpupgrade", "vless-tls-h2", "vless-reality-h2", "vmess-tls-h2", "vless-tcp-plain", "trojan-legacy-cert", "香港 · 2", "香港 · 3", "自动选择 · 1", "节点 · 1", "东京 · 1", "东京 · 2", "首尔 · 1", "首尔 · 2", "旧", "香港 · 1", "direct · 1", "DIRECT · 1", "REJECT · 1", "block · 1", "节点选择 · 1", "节点 · 2", "shadowtls · shadowtls", "hk-01", "hk-02"]}
   - {name: 流媒体, type: select, proxies: [节点选择, "ss-aes128", "ss-chacha", "ss2022-aes128", "ss2022-aes256", "hy2-obfs", "hy2-plain", "tuic", "anytls", "anytls-utls-fallback", "socks", "socks-udp", "socks-tls", "http", "http-tls", "mieru-tcp", "mieru-udp", "shadowtls", "trojan-tls-tcp", "trojan-tls-ws", "trojan-tls-grpc", "trojan-tls-httpupgrade", "trojan-tls-fallback", "trojan-reality", "trojan-reality-fallback", "vless-reality-vision", "vless-reality-multi", "vless-reality-grpc", "vless-reality-xhttp", "vless-ws", "vless-ws-nohost", "vless-httpupgrade", "vless-grpc", "vmess-ws", "vmess-tcp", "vmess-grpc", "vmess-httpupgrade", "vless-tls-h2", "vless-reality-h2", "vmess-tls-h2", "vless-tcp-plain", "trojan-legacy-cert", "香港 · 2", "香港 · 3", "自动选择 · 1", "节点 · 1", "东京 · 1", "东京 · 2", "首尔 · 1", "首尔 · 2", "旧", "香港 · 1", "direct · 1", "DIRECT · 1", "REJECT · 1", "block · 1", "节点选择 · 1", "节点 · 2", "shadowtls · shadowtls", "hk-01", "hk-02"]}
+  - {name: 游戏苹果微软下载, type: select, proxies: [DIRECT, 节点选择]}
   - {name: Claude, type: select, proxies: ["ss-aes128", "ss-chacha", "ss2022-aes128", "ss2022-aes256", "hy2-obfs", "hy2-plain", "tuic", "anytls", "anytls-utls-fallback", "socks", "socks-udp", "socks-tls", "http", "http-tls", "mieru-tcp", "mieru-udp", "shadowtls", "trojan-tls-tcp", "trojan-tls-ws", "trojan-tls-grpc", "trojan-tls-httpupgrade", "trojan-tls-fallback", "trojan-reality", "trojan-reality-fallback", "vless-reality-vision", "vless-reality-multi", "vless-reality-grpc", "vless-reality-xhttp", "vless-ws", "vless-ws-nohost", "vless-httpupgrade", "vless-grpc", "vmess-ws", "vmess-tcp", "vmess-grpc", "vmess-httpupgrade", "vless-tls-h2", "vless-reality-h2", "vmess-tls-h2", "vless-tcp-plain", "trojan-legacy-cert", "香港 · 2", "香港 · 3", "自动选择 · 1", "节点 · 1", "东京 · 1", "东京 · 2", "首尔 · 1", "首尔 · 2", "旧", "香港 · 1", "direct · 1", "DIRECT · 1", "REJECT · 1", "block · 1", "节点选择 · 1", "节点 · 2", "shadowtls · shadowtls", "hk-01", "hk-02"]}
   - {name: Antigravity, type: select, proxies: ["ss-aes128", "ss-chacha", "ss2022-aes128", "ss2022-aes256", "hy2-obfs", "hy2-plain", "tuic", "anytls", "anytls-utls-fallback", "socks", "socks-udp", "socks-tls", "http", "http-tls", "mieru-tcp", "mieru-udp", "shadowtls", "trojan-tls-tcp", "trojan-tls-ws", "trojan-tls-grpc", "trojan-tls-httpupgrade", "trojan-tls-fallback", "trojan-reality", "trojan-reality-fallback", "vless-reality-vision", "vless-reality-multi", "vless-reality-grpc", "vless-reality-xhttp", "vless-ws", "vless-ws-nohost", "vless-httpupgrade", "vless-grpc", "vmess-ws", "vmess-tcp", "vmess-grpc", "vmess-httpupgrade", "vless-tls-h2", "vless-reality-h2", "vmess-tls-h2", "vless-tcp-plain", "trojan-legacy-cert", "香港 · 2", "香港 · 3", "自动选择 · 1", "节点 · 1", "东京 · 1", "东京 · 2", "首尔 · 1", "首尔 · 2", "旧", "香港 · 1", "direct · 1", "DIRECT · 1", "REJECT · 1", "block · 1", "节点选择 · 1", "节点 · 2", "shadowtls · shadowtls", "hk-01", "hk-02"]}
 
@@ -728,6 +731,101 @@ rules:
   - DOMAIN-KEYWORD,spotify,流媒体
   - IP-CIDR,104.154.127.126/32,流媒体,no-resolve
   - IP-CIDR,35.186.224.47/32,流媒体,no-resolve
+  - DOMAIN-SUFFIX,cm.steampowered.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,steamcontent.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,steamserver.net,游戏苹果微软下载
+  - DOMAIN,client-download.steampowered.com,游戏苹果微软下载
+  - DOMAIN,content-origin.steampowered.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,cs.steampowered.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,hsar.steampowered.com.edgesuite.net,游戏苹果微软下载
+  - DOMAIN,steamcdn-a.akamaihd.net,游戏苹果微软下载
+  - DOMAIN,steampipe.akamaized.net,游戏苹果微软下载
+  - DOMAIN,steampipe-kr.akamaized.net,游戏苹果微软下载
+  - DOMAIN,steampipe-partner.akamaized.net,游戏苹果微软下载
+  - DOMAIN,f3b7q2p3.ssl.hwcdn.net,游戏苹果微软下载
+  - DOMAIN,a4e8s8k3.map2.ssl.hwcdn.net,游戏苹果微软下载
+  - DOMAIN,steam.apac.qtlglb.com,游戏苹果微软下载
+  - DOMAIN,steam.naeu.qtlglb.com,游戏苹果微软下载
+  - DOMAIN,steam.eca.qtlglb.com,游戏苹果微软下载
+  - DOMAIN,steam.ru.qtlglb.com,游戏苹果微软下载
+  - DOMAIN,edge.steam-dns.top.comcast.net,游戏苹果微软下载
+  - DOMAIN,edge.steam-dns-2.top.comcast.net,游戏苹果微软下载
+  - DOMAIN-SUFFIX,bscstorage.net,游戏苹果微软下载
+  - DOMAIN-SUFFIX,trpcdn.net,游戏苹果微软下载
+  - DOMAIN-SUFFIX,eccdnx.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,pinyuncloud.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,clngaa.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,ksyna.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,pphimalayanrt.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,queniujq.cn,游戏苹果微软下载
+  - DOMAIN-SUFFIX,8686c.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,wmsjsteam.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,steamchina.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,wmsj.cn,游戏苹果微软下载
+  - DOMAIN-SUFFIX,tnkjmec.com,游戏苹果微软下载
+  - DOMAIN,epicgames-download1.akamaized.net,游戏苹果微软下载
+  - DOMAIN,epicgames-download1-1251447533.file.myqcloud.com,游戏苹果微软下载
+  - DOMAIN,download.epicgames.com,游戏苹果微软下载
+  - DOMAIN,download2.epicgames.com,游戏苹果微软下载
+  - DOMAIN,download3.epicgames.com,游戏苹果微软下载
+  - DOMAIN,download4.epicgames.com,游戏苹果微软下载
+  - DOMAIN,fastly-download.epicgames.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,epicgamescdn.com,游戏苹果微软下载
+  - DOMAIN,blzddist1-a.akamaihd.net,游戏苹果微软下载
+  - DOMAIN,blzddist2-a.akamaihd.net,游戏苹果微软下载
+  - DOMAIN,blzddist3-a.akamaihd.net,游戏苹果微软下载
+  - DOMAIN,blzddistkr1-a.akamaihd.net,游戏苹果微软下载
+  - DOMAIN,level3.blizzard.com,游戏苹果微软下载
+  - DOMAIN,cdn.blizzard.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,battlenet.com.cn,游戏苹果微软下载
+  - DOMAIN-SUFFIX,blzstatic.cn,游戏苹果微软下载
+  - DOMAIN,origin-a.akamaihd.net,游戏苹果微软下载
+  - DOMAIN,ssl-lvlt.cdn.ea.com,游戏苹果微软下载
+  - DOMAIN,lvlt.cdn.ea.com,游戏苹果微软下载
+  - DOMAIN,gog-cdn-fastly.gog.com,游戏苹果微软下载
+  - DOMAIN,uplaypc-s-ubisoft.cdn.ubi.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,riotcdn.net,游戏苹果微软下载
+  - DOMAIN,assets1.xboxlive.com,游戏苹果微软下载
+  - DOMAIN,assets2.xboxlive.com,游戏苹果微软下载
+  - DOMAIN,xvcf1.xboxlive.com,游戏苹果微软下载
+  - DOMAIN,xvcf2.xboxlive.com,游戏苹果微软下载
+  - DOMAIN,d1.xboxlive.com,游戏苹果微软下载
+  - DOMAIN,d2.xboxlive.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,dlassets.xboxlive.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,dlassets2.xboxlive.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,nsatc.net,游戏苹果微软下载
+  - DOMAIN-SUFFIX,dl.playstation.net,游戏苹果微软下载
+  - DOMAIN-SUFFIX,update.playstation.net,游戏苹果微软下载
+  - DOMAIN-SUFFIX,atum.hac.lp1.d4c.nintendo.net,游戏苹果微软下载
+  - DOMAIN-SUFFIX,ctest.cdn.nintendo.net,游戏苹果微软下载
+  - DOMAIN-SUFFIX,windowsupdate.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,delivery.mp.microsoft.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,update.microsoft.com,游戏苹果微软下载
+  - DOMAIN,download.microsoft.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,msftconnecttest.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,msftncsi.com,游戏苹果微软下载
+  - DOMAIN,swcdn.apple.com,游戏苹果微软下载
+  - DOMAIN,swdist.apple.com,游戏苹果微软下载
+  - DOMAIN,swscan.apple.com,游戏苹果微软下载
+  - DOMAIN,appldnld.apple.com,游戏苹果微软下载
+  - DOMAIN,updates-http.cdn-apple.com,游戏苹果微软下载
+  - DOMAIN,updates.cdn-apple.com,游戏苹果微软下载
+  - DOMAIN,osxapps.itunes.apple.com,游戏苹果微软下载
+  - DOMAIN,iosapps.itunes.apple.com,游戏苹果微软下载
+  - DOMAIN-SUFFIX,steamcommunity.com,节点选择
+  - DOMAIN,steamcommunity-a.akamaihd.net,节点选择
+  - DOMAIN-SUFFIX,steamusercontent.com,节点选择
+  - DOMAIN,steamusercontent-a.akamaihd.net,节点选择
+  - DOMAIN,steamuserimages-a.akamaihd.net,节点选择
+  - DOMAIN-SUFFIX,steampowered.com,节点选择
+  - DOMAIN,steamstore-a.akamaihd.net,节点选择
+  - DOMAIN-SUFFIX,steamstatic.com,节点选择
+  - DOMAIN,steambroadcast.akamaized.net,节点选择
+  - DOMAIN,steamvideo-a.akamaihd.net,节点选择
+  - DOMAIN-SUFFIX,steam-chat.com,节点选择
+  - DOMAIN-SUFFIX,steam-api.com,节点选择
+  - DOMAIN-SUFFIX,steamgames.com,节点选择
+  - DOMAIN-SUFFIX,s.team,节点选择
   - DOMAIN-SUFFIX,apple.com,DIRECT
   - DOMAIN-SUFFIX,icloud.com,DIRECT
   - DOMAIN-SUFFIX,icloud-content.com,DIRECT

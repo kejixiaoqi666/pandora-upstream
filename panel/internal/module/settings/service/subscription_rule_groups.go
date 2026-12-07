@@ -51,7 +51,7 @@ var SubscriptionRuleTypes = []string{"DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD"
 // 与 subscription/render 的 ReservedGroupNames 一致（subscription/service 的测试对照）。
 var SubscriptionRuleGroupReservedNames = []string{
 	"direct", "block", "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL",
-	"节点选择", "自动选择", "故障转移", "流媒体", "专属协议",
+	"节点选择", "自动选择", "故障转移", "流媒体", "专属协议", "游戏苹果微软下载",
 }
 
 // SubscriptionRuleGroup 是一个分流组。

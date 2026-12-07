@@ -20,7 +20,8 @@ func clashMetaFakeIPBody(t *testing.T, fakeIP bool, format Format) string {
 func TestClashMetaFakeIPOnlySwapsDNSCore(t *testing.T) {
 	a := clashMetaFakeIPBody(t, false, FormatClash)
 	b := clashMetaFakeIPBody(t, true, FormatClash)
-	if !strings.Contains(a, "enhanced-mode: redir-host") || strings.Contains(a, "fake-ip") {
+	// profile 的 store-fake-ip 两个模板共用（redir-host 下不起作用），其余 fake-ip 字样只在 B。
+	if !strings.Contains(a, "enhanced-mode: redir-host") || strings.Contains(strings.ReplaceAll(a, "store-fake-ip: true", ""), "fake-ip") {
 		t.Fatal("模板 A 应是 redir-host 且不含 fake-ip")
 	}
 	for _, want := range []string{
@@ -29,7 +30,9 @@ func TestClashMetaFakeIPOnlySwapsDNSCore(t *testing.T) {
 		"fake-ip-filter:",
 		`"+.stun.*.*", "+.stun.*.*.*", "*.mcdn.bilivideo.cn"`,
 		`"+.meituan.com", "+.meituan.net", "+.dianping.com", "+.sankuai.com"`,
-		`"+.qq.com", "+.wechat.com", "+.weixin.com", "+.gtimg.com", "+.qpic.cn", "+.tencent.com", "+.qcloud.com", "+.myqcloud.com"]`,
+		`"+.qq.com", "+.wechat.com", "+.weixin.com", "+.gtimg.com", "+.qpic.cn", "+.tencent.com", "+.qcloud.com", "+.myqcloud.com", `,
+		`"+.tplogin.cn"`, `"+.stun.playstation.net"`, `"+.cmbchina.com"`, `"+.95516.com"`, `"localhost.ptlogin2.qq.com"`,
+		`direct-nameserver: ["https://223.5.5.5/dns-query#DIRECT", "https://doh.pub/dns-query#DIRECT"]`,
 		`"+.sankuai.com": ["https://223.5.5.5/dns-query#DIRECT"`,
 		`nameserver: ["https://1.1.1.1/dns-query#节点选择", "https://8.8.8.8/dns-query#节点选择"]`,
 		"nameserver-policy:",

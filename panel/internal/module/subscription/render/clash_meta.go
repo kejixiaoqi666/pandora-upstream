@@ -44,16 +44,18 @@ unified-delay: true
 tcp-concurrent: true
 profile:
   store-selected: true
+  store-fake-ip: true
 
 sniffer:
   enable: true
   force-dns-mapping: true
-  parse-pure-ip: false
+  parse-pure-ip: true
   override-destination: true
   sniff:
     TLS: {ports: [443, 8443], override-destination: true}
     HTTP: {ports: [80, 8080-8880], override-destination: true}
     QUIC: {ports: [443]}
+  skip-dst-address: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4, '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8']
   skip-domain: ['Mijia Cloud', dlg.io.mi.com, '+.meituan.com', '+.meituan.net', '+.dianping.com', '+.sankuai.com']
 
 dns:
@@ -91,7 +93,7 @@ func clashMetaRules(groupRules, trailingRules string) string {
 	if trailingRules != "" {
 		tail = strings.Replace(tail, "\n"+clashMetaRulesMatch, "\n"+trailingRules+"\n"+clashMetaRulesMatch, 1)
 	}
-	return head + ai + "\n" + clashMetaStreamRules + "\n" + tail
+	return head + ai + "\n" + clashMetaStreamRules + "\n" + clashMetaGameRules + "\n" + tail
 }
 
 // clashMetaRulesMatch 是内置规则的最后一行。
@@ -273,7 +275,7 @@ const probeGstatic = "url: 'https://www.gstatic.com/generate_204', expected-stat
 func clashMetaGroups(realNames, infoNames, exclusiveNames []string) string {
 	if len(realNames) == 0 {
 		return "  - {name: 节点选择, type: select, proxies: [DIRECT]}\n" +
-			"  - {name: 流媒体, type: select, proxies: [节点选择]}"
+			"  - {name: 流媒体, type: select, proxies: [节点选择]}\n" + clashMetaGameGroupLine
 	}
 	nodes := joinQuoted(realNames)
 	selectNames := nodes
@@ -292,5 +294,5 @@ func clashMetaGroups(realNames, infoNames, exclusiveNames []string) string {
 	return "  - {name: 节点选择, type: select, proxies: [自动选择, 故障转移, " + exclusiveRef + selectNames + ", DIRECT]}\n" +
 		"  - {name: 自动选择, type: url-test, " + probeGstatic + ", interval: 600, tolerance: 300, lazy: true, timeout: 5000, proxies: [" + autoNodes + "]}\n" +
 		"  - {name: 故障转移, type: fallback, " + probeGstatic + ", interval: 300, lazy: true, timeout: 5000, proxies: [" + autoNodes + "]}\n" +
-		"  - {name: 流媒体, type: select, proxies: [节点选择, " + nodes + "]}" + exclusiveGroup
+		"  - {name: 流媒体, type: select, proxies: [节点选择, " + nodes + "]}\n" + clashMetaGameGroupLine + exclusiveGroup
 }

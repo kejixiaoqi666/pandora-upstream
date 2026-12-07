@@ -38,7 +38,7 @@ const (
 // （不分大小写）。settings 保存时按同一张表校验（subscription_rule_groups.go），两边由 subscription/service 的测试对照。
 var ReservedGroupNames = []string{
 	"direct", "block", "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL",
-	"节点选择", "自动选择", "故障转移", "流媒体", "专属协议",
+	"节点选择", "自动选择", "故障转移", "流媒体", "专属协议", "游戏苹果微软下载",
 }
 
 func isReservedGroupName(name string) bool {
