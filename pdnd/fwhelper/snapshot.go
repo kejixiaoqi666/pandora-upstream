@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"os"
 	"time"
 )
 
@@ -42,7 +41,7 @@ func (h *Helper) exportSnapshot(ctx context.Context, now time.Time) {
 		return
 	}
 	if !exists {
-		_ = os.Remove(h.ScannersFile)
+		_ = removeFileSafe(h.ScannersFile)
 		return
 	}
 	snap, err := h.Runner.Snapshot(ctx)
