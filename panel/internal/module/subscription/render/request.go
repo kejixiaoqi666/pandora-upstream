@@ -404,9 +404,22 @@ func (rc renderCtx) splitInfo() (info, real []Node) {
 func fillTemplate(tmpl string, vals map[string]string) []byte {
 	keys := make([]string, 0, len(vals))
 	size := len(tmpl)
+	var seen [256]bool
+	var firstBuf [16]byte
+	firsts := firstBuf[:0]
 	for k, v := range vals {
+		if k == "" {
+			continue
+		}
 		keys = append(keys, k)
 		size += len(v)
+		if !seen[k[0]] {
+			seen[k[0]] = true
+			firsts = append(firsts, k[0])
+		}
+	}
+	if len(keys) == 0 {
+		return []byte(tmpl)
 	}
 	sort.Slice(keys, func(i, j int) bool {
 		if len(keys[i]) != len(keys[j]) {
@@ -414,16 +427,18 @@ func fillTemplate(tmpl string, vals map[string]string) []byte {
 		}
 		return keys[i] < keys[j]
 	})
-	var firsts strings.Builder
-	for _, k := range keys {
-		if k != "" && !strings.Contains(firsts.String(), k[:1]) {
-			firsts.WriteString(k[:1])
-		}
-	}
+	firstStr := string(firsts)
+	singleFirst := len(firsts) == 1
+	firstByte := firsts[0]
 	out := make([]byte, 0, size)
 	for i := 0; i < len(tmpl); {
-		// 先整段跳到下一个可能是占位开头的字节
-		j := strings.IndexAny(tmpl[i:], firsts.String())
+		// 先整段跳到下一个可能是占位开头的字节；单起始字节走 SIMD IndexByte
+		var j int
+		if singleFirst {
+			j = strings.IndexByte(tmpl[i:], firstByte)
+		} else {
+			j = strings.IndexAny(tmpl[i:], firstStr)
+		}
 		if j < 0 {
 			out = append(out, tmpl[i:]...)
 			break
@@ -432,7 +447,7 @@ func fillTemplate(tmpl string, vals map[string]string) []byte {
 		i += j
 		matched := false
 		for _, k := range keys {
-			if k != "" && strings.HasPrefix(tmpl[i:], k) {
+			if strings.HasPrefix(tmpl[i:], k) {
 				out = append(out, vals[k]...)
 				i += len(k)
 				matched = true

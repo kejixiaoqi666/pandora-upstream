@@ -91,6 +91,8 @@ func renderClash(rc renderCtx, kind clashKind) ([]byte, string, int) {
 
 	// 直接写进一个缓冲：每条节点单独拼成字符串再连接，200 个节点的订阅每次拉取要多分配几百 KB
 	var w yamlWriter
+	w.b.Grow(len(realProxies)*280 + len(infoProxies)*96 + 16)
+	w.k = make([]string, 0, 24)
 	if len(realProxies) == 0 {
 		w.b.WriteString("proxies: []")
 	} else {
@@ -458,10 +460,11 @@ func inlineYAML(m map[string]any) string {
 	return w.b.String()
 }
 
-// yamlWriter 把行内 YAML 直接写进一个缓冲；q 是加引号用的暂存，免得每个字符串单独分配。
+// yamlWriter 把行内 YAML 直接写进一个缓冲；q 是加引号用的暂存，k 是键排序暂存，免得每个节点单独分配。
 type yamlWriter struct {
 	b strings.Builder
 	q []byte
+	k []string
 }
 
 func (w *yamlWriter) quote(s string) {
@@ -470,17 +473,20 @@ func (w *yamlWriter) quote(s string) {
 }
 
 func (w *yamlWriter) inline(m map[string]any) {
-	keys := make([]string, 0, len(m))
+	base := len(w.k)
 	for k := range m {
-		keys = append(keys, k)
+		w.k = append(w.k, k)
 	}
+	keys := w.k[base:]
 	// name / type / server / port 放前面，读起来更像人写的配置；其余按键名排
-	slices.SortFunc(keys, func(a, b string) int {
-		if c := cmp.Compare(yamlKeyRank(a), yamlKeyRank(b)); c != 0 {
-			return c
-		}
-		return strings.Compare(a, b)
-	})
+	if len(keys) > 1 {
+		slices.SortFunc(keys, func(a, b string) int {
+			if c := cmp.Compare(yamlKeyRank(a), yamlKeyRank(b)); c != 0 {
+				return c
+			}
+			return strings.Compare(a, b)
+		})
+	}
 
 	w.b.WriteByte('{')
 	for i, k := range keys {
@@ -496,6 +502,7 @@ func (w *yamlWriter) inline(m map[string]any) {
 		w.value(m[k])
 	}
 	w.b.WriteByte('}')
+	w.k = w.k[:base]
 }
 
 // yamlPlainKey 报告键能否不加引号（headers 里的 Host 等都是普通标识符）。
@@ -552,6 +559,7 @@ func (w *yamlWriter) value(v any) {
 // joinQuoted 把名字逐个加引号、用 ", " 连起来（策略组的 proxies 列表）。
 func joinQuoted(items []string) string {
 	var w yamlWriter
+	w.b.Grow(len(items) * 24)
 	for i, s := range items {
 		if i > 0 {
 			w.b.WriteString(", ")

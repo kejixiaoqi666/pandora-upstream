@@ -281,11 +281,11 @@ func clashMetaGroups(realNames, infoNames, exclusiveNames []string) string {
 		selectNames = joinQuoted(infoNames) + ", " + nodes
 	}
 	autoNodes := nodes
-	if general := slices.DeleteFunc(slices.Clone(realNames), func(n string) bool { return slices.Contains(exclusiveNames, n) }); len(general) > 0 {
-		autoNodes = joinQuoted(general)
-	}
 	exclusiveRef, exclusiveGroup := "", ""
 	if len(exclusiveNames) > 0 {
+		if general := slices.DeleteFunc(slices.Clone(realNames), func(n string) bool { return slices.Contains(exclusiveNames, n) }); len(general) > 0 {
+			autoNodes = joinQuoted(general)
+		}
 		exclusiveRef = "专属协议, "
 		exclusiveGroup = "\n  - {name: 专属协议, type: select, proxies: [" + joinQuoted(exclusiveNames) + "]}"
 	}
