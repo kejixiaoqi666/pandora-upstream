@@ -473,11 +473,11 @@ func (m *Manager) doIssue(ctx context.Context, id string, e *entry, st *store, g
 		return
 	}
 
+	m.mu.Lock()
 	var previous *x509.Certificate
 	if e.cert != nil {
 		previous = e.cert.leaf
 	}
-	m.mu.Lock()
 	dns := cloneDNS(e.dns)
 	m.mu.Unlock()
 
@@ -490,6 +490,13 @@ func (m *Manager) doIssue(ctx context.Context, id string, e *entry, st *store, g
 		return
 	}
 
+	m.mu.Lock()
+	if m.gen != gen || m.entries[id] == nil {
+		m.mu.Unlock()
+		return
+	}
+	m.mu.Unlock()
+
 	sc, err := st.saveCert(id, certPEM, keyPEM, certMeta{
 		Identifier: id,
 		Profile:    profileFor(id),
@@ -499,14 +506,15 @@ func (m *Manager) doIssue(ctx context.Context, id string, e *entry, st *store, g
 		return
 	}
 
-	renewed := e.cert != nil
+	renewed := previous != nil
 	now := m.now()
 
 	m.mu.Lock()
-	if m.gen != gen || m.entries[id] == nil {
+	purged := m.gen != gen
+	if purged || m.entries[id] == nil {
 		m.mu.Unlock()
 		// 下单期间被 Purge 了（节点被删）：刚写的证书也不留
-		if m.gen != gen {
+		if purged {
 			_ = st.remove(id)
 		}
 		return
