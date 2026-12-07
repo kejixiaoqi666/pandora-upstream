@@ -3,9 +3,9 @@ import { useMutation } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, Checkbox, ConfirmModal, Empty, Input, Menu, Modal, QueryView, Select, Switch, Tag, useToast } from '../../../ui'
-import { EmptyArt, PageActions } from '../../kit'
+import { EmptyArt, PageActions, StatusDot } from '../../kit'
 import { formatDateTime } from '../../../core/format'
-import { CHAIN_LINK_LABEL, CHAIN_LINK_PROTOCOLS, ROUTE_EXIT_LABEL, type RouteExit, chainGroupSchema, memberRoutePatch, routeSummary, memberLabel, parseFactor, chainMemberSchema, type ChainGroup, type ChainLinkProtocol, type ChainMember } from './chain'
+import { CHAIN_LINK_LABEL, CHAIN_LINK_PROTOCOLS, ROUTE_EXIT_LABEL, type RouteExit, chainGroupSchema, memberRoutePatch, memberLabel, parseFactor, chainMemberSchema, type ChainGroup, type ChainLinkProtocol, type ChainMember } from './chain'
 import { ChainMemberList } from './ChainMembers'
 import x from './infra.module.css'
 import css from './nodes.module.css'
@@ -29,9 +29,6 @@ export function ChainTab() {
   const invalidate = useInvalidateNodes()
 
   const nodeById = useMemo(() => new Map((nodes.data?.nodes ?? []).map((n) => [n.id, n])), [nodes.data])
-  const routeGroups = useRouteGroups()
-  const routeGroupName = useMemo(() => new Map((routeGroups.data ?? []).map((r) => [r.id, r.name])), [routeGroups.data])
-
   const remove = useMutation({
     mutationFn: (g: ChainGroup) => api.delete(`v1/chain-groups/${g.id}`, deletedResponse, { body: { row_version: g.row_version } }).then(() => g),
     onSuccess: (g) => {
@@ -67,8 +64,9 @@ export function ChainTab() {
               <section key={g.id} className={x.chainGroup} aria-label={`链式组 ${g.name}`}>
                 <div className={x.ch}>
                   <b>{g.name}</b>
-                  <span className={css.faint}>{g.members.length} 个落地</span>
-                  <Tag tone="neutral">{CHAIN_LINK_LABEL[g.link_protocol]}</Tag>
+                  <span className={css.faint}>
+                    {g.members.length} 个落地 · {CHAIN_LINK_LABEL[g.link_protocol]}
+                  </span>
                   {!g.enabled && <Tag tone="warn">已停用</Tag>}
                   <span className={css.spacer} />
                   <Switch aria-label={`启用链式组 ${g.name}`} checked={g.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(g)} />
@@ -85,7 +83,6 @@ export function ChainTab() {
                   />
                 </div>
                 <div className={x.cs}>入口：{nodeById.get(g.entry_node_id)?.name ?? '（入口节点已删除）'}</div>
-                {g.route_enabled && <div className={x.cs}>路由：{routeSummary(g.members, (id) => routeGroupName.get(id)) || '没有启用的落地'}</div>}
                 {g.route_note && <div className={x.note}>{g.route_note}</div>}
                 {g.route_exits.length > 0 && <RouteExits exits={g.route_exits} />}
                 <Members group={g} nodeById={nodeById} allNodes={nodes.data?.nodes ?? []} entryIds={new Set(list.map((o) => o.entry_node_id))} />
@@ -370,20 +367,23 @@ function RuleChecks({ groupId, off, disabled, onChange }: { groupId: string; off
   )
 }
 
-const EXIT_TONE: Record<RouteExit['state'], 'danger' | 'neutral'> = { ok: 'neutral', down: 'danger', pending: 'neutral', unprobed: 'neutral' }
-
-/** 解锁出口状态：故障的出口规则暂停、走落地，恢复后自动注回 */
+/** 解锁出口状态：故障的出口规则暂停、走落地，恢复后自动注回；组开着路由时才有 */
 function RouteExits({ exits }: { exits: RouteExit[] }) {
   const down = exits.filter((e) => e.state === 'down')
   return (
     <div className={x.cs}>
       解锁出口：
-      {exits.map((e) => (
+      {/* 正常的只写名字；有状况的带状态点与状态字（design-spec 第 3 节：只有出问题的地方上色），不用跟在名字后面的标签 */}
+      {exits.map((e, i) => (
         <span key={e.tag} title={e.error || undefined}>
-          {' '}
-          <Tag tone={EXIT_TONE[e.state]}>
-            {e.tag} {ROUTE_EXIT_LABEL[e.state]}
-          </Tag>
+          {i > 0 && '、'}
+          {e.state === 'ok' ? (
+            e.tag
+          ) : (
+            <StatusDot tone={e.state === 'down' ? 'bad' : 'off'}>
+              {e.tag} {ROUTE_EXIT_LABEL[e.state]}
+            </StatusDot>
+          )}
         </span>
       ))}
       {down.length > 0 && (

@@ -18,6 +18,7 @@ import { DETAIL_ENTRIES, IMPORT_SCENES, IMPORT_WIDTHS, NARROW, everyPage, openAp
 //  - control-height：搜索框同一行的下拉与按钮和搜索框同高（分段、页签这类切换控件不算）
 //  - selected-state：筛选胶囊（FilterTabs）选中项对背后底色 ≥ SELECTED_MIN:1，组本身没有外框
 //  - text-contrast：文字（叠上祖先 opacity）对背后底色 ≥ 4.5:1；禁用的控件、aria-hidden 的装饰与品牌标记、透明的不查
+//  - column-align：手搭的表头（grid / flex 的一行短词）每一格与下面各数据行同序号那一格左缘、右缘或中线对齐（<table> 不查）
 //  不看 svg 里的元素、零尺寸元素与 display: contents。
 //  除了每页，还查 pages.ts 的打开状态（弹窗、菜单、下拉、展开）里打开的那一块，记在 pending.json 的 open:<状态名> 下。
 //  已知还没收完的写在 pending.json（端 → 规则 → 页面或打开状态 → 违例签名），只许变短：多出来的是新违例，判红；
@@ -28,7 +29,7 @@ import { DETAIL_ENTRIES, IMPORT_SCENES, IMPORT_WIDTHS, NARROW, everyPage, openAp
 
 const RULE_DOC = '.agents/rules/design-spec.md'
 const PENDING_FILE = join(dirname(fileURLToPath(import.meta.url)), 'pending.json')
-const RULES = ['spacing', 'font-size', 'font-weight', 'control-height', 'selected-state', 'text-contrast'] as const
+const RULES = ['spacing', 'font-size', 'font-weight', 'control-height', 'selected-state', 'text-contrast', 'column-align'] as const
 type Rule = (typeof RULES)[number]
 /** 端 → 规则 → 页面 → 排好序的签名 */
 type Pending = Record<App, Record<Rule, Record<string, string[]>>>
@@ -40,6 +41,7 @@ const emptyApp = (): Record<Rule, Record<string, string[]>> => ({
   'control-height': {},
   'selected-state': {},
   'text-contrast': {},
+  'column-align': {},
 })
 
 function readPending(): Pending {
@@ -88,6 +90,7 @@ function collect(page: Page, app: App, scoped = false) {
         'control-height': new Set<string>(),
         'selected-state': new Set<string>(),
         'text-contrast': new Set<string>(),
+        'column-align': new Set<string>(),
       }
       // 后台沿用原 S1 的范围（主区与侧栏）；用户端整个应用根；打开状态只查打开的那一块（弹窗挂在 body 下，不在上面两处）
       const roots = scoped
@@ -192,6 +195,44 @@ function collect(page: Page, app: App, scoped = false) {
           if (r < 4.5) found['text-contrast'].add(`${sig(e)} contrast=${r.toFixed(2)}`)
         }
       }
+      // 表头与数据列对齐：手搭的「表头 + 数据行」（各行各自一个 grid / flex），表头第 i 格与下面每行第 i 格左缘、右缘或中线对上（±1px）。
+      // 表头 = 至少 3 格、自己和里面都没有可操作的东西、每格是不超过 8 个字的短词（至少 2 格有字）；数据行 = 后面布局相同
+      // （display 一样、子元素个数一样）的兄弟，不到 2 行时取紧跟着的那个容器里的子元素；至少 2 行、至少一行不像表头
+      // （有控件或长文字），免得卡片头、成组的按钮被当成表头。<table> 由浏览器对齐，不查。
+      // 12-07：链式组成员表的末列 auto 在表头里是空的、在行里是操作，表头「倍率 / 链路 / 启用」整体错开一列
+      const interactive = 'button, a[href], input, select, textarea, [role="switch"], [role="checkbox"], [role="button"], [tabindex]'
+      const kids = (e: Element) => [...e.children].filter((c) => getComputedStyle(c).display !== 'none')
+      const words = (e: Element) => (e.textContent ?? '').replace(/\s+/g, '')
+      const headerLike = (e: Element) => {
+        const cells = kids(e)
+        return cells.length >= 3 && !e.matches(interactive) && !e.querySelector(interactive) && cells.every((c) => words(c).length <= 8) && cells.filter((c) => words(c) !== '').length >= 2
+      }
+      for (const root of roots) {
+        for (const head of root?.querySelectorAll('*') ?? []) {
+          if (head.closest('table, svg') || !/^(grid|flex|inline-grid|inline-flex)$/.test(getComputedStyle(head).display) || !headerLike(head)) continue
+          const n = kids(head).length
+          const display = getComputedStyle(head).display
+          const sameShape = (r: Element) => kids(r).length === n && getComputedStyle(r).display === display
+          let rows = [...(head.parentElement?.children ?? [])].slice([...head.parentElement!.children].indexOf(head) + 1).filter(sameShape)
+          if (rows.length < 2 && head.nextElementSibling) rows = kids(head.nextElementSibling).filter(sameShape)
+          if (rows.length < 2 || rows.every(headerLike)) continue
+          kids(head).forEach((cell, i) => {
+            const label = words(cell)
+            if (!label) return
+            const hb = cell.getBoundingClientRect()
+            for (const r of rows) {
+              const rb = kids(r)[i]!.getBoundingClientRect()
+              if (rb.width === 0) continue
+              const dx = Math.round(rb.left - hb.left)
+              const dc = (rb.left + rb.right - hb.left - hb.right) / 2
+              if (Math.abs(dx) > 1 && Math.abs(rb.right - hb.right) > 1 && Math.abs(dc) > 1) {
+                found['column-align'].add(`${sig(head)} 「${label}」与数据列错开 ${dx}px`)
+                break
+              }
+            }
+          })
+        }
+      }
       return {
         spacing: [...found.spacing].sort(),
         'font-size': [...found['font-size']].sort(),
@@ -199,6 +240,7 @@ function collect(page: Page, app: App, scoped = false) {
         'control-height': [...found['control-height']].sort(),
         'selected-state': [...found['selected-state']].sort(),
         'text-contrast': [...found['text-contrast']].sort(),
+        'column-align': [...found['column-align']].sort(),
       }
     },
     {

@@ -1,21 +1,23 @@
 import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, Switch } from '../../../ui'
+import { Menu, Switch } from '../../../ui'
 import { chainGroupSchema, chainMemberSchema, memberLabel, moveMember, moveTo, orderMembers, type ChainGroup, type ChainMember } from './chain'
 import s from './ChainMembers.module.css'
-import { useFailure, useInvalidateNodes } from './queries'
+import x from './infra.module.css'
+import { useFailure, useInvalidateNodes, useRouteGroups } from './queries'
 import type { NodeRow } from './schemas'
 
 interface ListProps {
   group: ChainGroup
   nodeById: ReadonlyMap<string, NodeRow>
-  /** 给了就在每行末尾显示「移除」；节点列表里的折叠行不给 */
+  /** 给了就在每行的操作菜单里加「移除」；节点列表里的折叠行不给 */
   onRemove?: (m: ChainMember) => void
 }
 
 /**
- * 链式组成员列表：拖动左边的手柄排序，开关启用 / 停用，↑↓ 给键盘用。
+ * 链式组成员列表：拖动左边的手柄排序，开关启用 / 停用，行尾菜单里的上移 / 下移给键盘用。
+ * 组开着路由时多一列「路由」（各落地所选的路由组，没选的写「—」，即全走落地）。
  * 排序与启停都直接存（`PUT v1/chain-groups/:id/order`、`PATCH v1/chain-members/:id`），存完整体失效刷新；
  * 拖完到刷新回来之间先按新顺序显示（pending），失败就回原样。
  */
@@ -26,6 +28,8 @@ export function ChainMemberList({ group: g, nodeById, onRemove }: ListProps) {
   const [pending, setPending] = useState<string[] | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
+  const routeGroups = useRouteGroups()
+  const routeName = useMemo(() => new Map((routeGroups.data ?? []).map((r) => [r.id, r.name])), [routeGroups.data])
 
   const patch = useMutation({
     mutationFn: ({ m, enabled }: { m: ChainMember; enabled: boolean }) => api.request(`v1/chain-members/${m.id}`, chainMemberSchema, { method: 'PATCH', body: { row_version: m.row_version, enabled } }),
@@ -62,13 +66,15 @@ export function ChainMemberList({ group: g, nodeById, onRemove }: ListProps) {
   }
 
   return (
-    <div className={s.list} role="list" aria-label={`链式组 ${g.name} 的落地`}>
+    <div className={`${s.list} ${g.route_enabled ? s.routed : ''}`} role="list" aria-label={`链式组 ${g.name} 的落地`}>
+      {/* 表头与各行是同一张网格的子网格（subgrid），列宽按整列最宽的内容定，表头与数据列永远对齐 */}
       <div className={s.head} aria-hidden="true">
         <span />
         <span>编号</span>
         <span>线路名</span>
+        {g.route_enabled && <span>路由</span>}
         <span>倍率</span>
-        <span>链路</span>
+        <span>链路端口</span>
         <span>启用</span>
         <span />
       </div>
@@ -106,27 +112,28 @@ export function ChainMemberList({ group: g, nodeById, onRemove }: ListProps) {
             <button type="button" className={s.handle} disabled={busy} aria-label={`拖动调整落地 ${m.code} 的顺序`} title="按住拖动排序" tabIndex={-1}>
               ⠿
             </button>
-            <span>{m.code}</span>
+            <span className={s.num}>{m.code}</span>
             <span className={s.name} title={label}>
               {label}
               {landing && landing !== label && <span className={s.sub}>落地：{landing}</span>}
             </span>
-            <span>×{m.traffic_rate_factor}</span>
-            <span>{m.link_port ? `:${m.link_port}` : '未开通'}</span>
+            {g.route_enabled && <span>{(m.route_group_id && routeName.get(m.route_group_id)) || '—'}</span>}
+            <span className={s.num}>×{m.traffic_rate_factor}</span>
+            <span className={s.num}>{m.link_port ?? '未开通'}</span>
             <Switch aria-label={`启用落地 ${m.code}`} checked={m.enabled} disabled={busy} onChange={(e) => patch.mutate({ m, enabled: e.target.checked })} />
-            <span className={s.actions}>
-              <Button size="xs" variant="text" disabled={busy || i === 0} aria-label={`上移落地 ${m.code}`} onClick={() => commit(moveMember(ids, i, -1))}>
-                ↑
-              </Button>
-              <Button size="xs" variant="text" disabled={busy || i === ids.length - 1} aria-label={`下移落地 ${m.code}`} onClick={() => commit(moveMember(ids, i, 1))}>
-                ↓
-              </Button>
-              {onRemove && (
-                <Button size="xs" variant="danger" disabled={busy} onClick={() => onRemove(m)}>
-                  移除
-                </Button>
-              )}
-            </span>
+            {/* 键盘排序与移除收进行尾菜单（design-spec 第 10 节：危险按钮不平铺在行上）；鼠标拖左边的手柄 */}
+            <Menu
+              label={`落地 ${m.code} 的操作`}
+              triggerLabel={`落地 ${m.code} 的操作`}
+              triggerClassName={x.menuBtn}
+              trigger={<span aria-hidden="true">⋯</span>}
+              align="end"
+              entries={[
+                { key: 'up', label: '上移', disabled: busy || i === 0, onSelect: () => commit(moveMember(ids, i, -1)) },
+                { key: 'down', label: '下移', disabled: busy || i === ids.length - 1, onSelect: () => commit(moveMember(ids, i, 1)) },
+                ...(onRemove ? [{ key: 'remove', label: '移除', danger: true, disabled: busy, onSelect: () => onRemove(m) }] : []),
+              ]}
+            />
           </div>
         )
       })}
@@ -141,8 +148,8 @@ export function ChainFold({ group, nodeById }: { group: ChainGroup; nodeById: Re
   return (
     <div className={s.fold}>
       <button type="button" className={s.foldBar} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <span className={`${s.caret} ${open ? s.caretOpen : ''}`} aria-hidden="true">
-          ▸
+        <span className={s.caretBox} aria-hidden="true">
+          <span className={`${s.caret} ${open ? s.caretOpen : ''}`}>▸</span>
         </span>
         <span>
           链式组「{group.name}」· {group.members.length} 个落地，启用 {on} 个{group.enabled ? '' : '（整组已停用）'}

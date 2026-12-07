@@ -1,13 +1,14 @@
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
 import { routeGroups, routeKey } from './route-groups.ts'
-import { mockDate } from '../clock.ts'
+import { mockDate, mockNow } from '../clock.ts'
+import { seedNodeId } from './nodes.ts'
 
 // ---------------------------------------------------------------------------
 // 入口链式组（镜像 node/handler/chain.go + service/chain.go）：
 // GET|POST /v1/chain-groups、GET|PATCH|DELETE /v1/chain-groups/:id、POST /v1/chain-groups/:id/members、
 // PUT /v1/chain-groups/:id/order、PATCH|DELETE /v1/chain-members/:id、PUT /v1/servers/:id/role。
 // 创建组与加成员带幂等 scope（chain_group_create / chain_member_add）；成员编号 code 在组内只增不回收，
-// 链路（link_node_id / link_port）开通前为 null。种子为空：入口与落地要引用节点，由页面里现建。
+// 链路（link_node_id / link_port）开通前为 null。种子一个组（seedGroup），入口与落地按名字引用 nodes.ts 的种子节点。
 // ---------------------------------------------------------------------------
 
 const err = (status: number, code: string, message: string, fields?: Record<string, string>): MockResult => ({ status, body: { error: { code, message, ...(fields ? { fields } : {}) } } })
@@ -41,17 +42,67 @@ interface Group {
   next_code: number
   created_at: string
   updated_at: string
+  /** 只有种子带：假后端不算配置文档，别的组恒空 */
+  route_exits?: Json[]
 }
 
-const groups: Group[] = []
 let seq = 0
 const nextId = (p: string) => `${p}-0000-4000-8000-${String(++seq).padStart(12, '0')}`
 
+/**
+ * 种子：入口「香港 01 · 原生」带 5 个落地（nodes.ts 末尾的「… · 落地」；编号 5 已移除，演示编号不回收），开着路由；
+ * 演示自定义线路名与沿用落地名、倍率不同、停用且链路还没开通的一个、一个解锁出口故障
+ */
+function seedGroup(): Group {
+  const at = new Date(mockNow() - 86400_000 * 5).toISOString()
+  const [hk, jp] = routeGroups
+  const member = (code: number, landing: string, name: string | null, factor: number, port: number | null, route: string | null, enabled = true): Member => ({
+    id: nextId('c0b2'),
+    code,
+    landing_node_id: seedNodeId(landing),
+    link_node_id: port === null ? null : nextId('c0c3'),
+    link_port: port,
+    name,
+    traffic_rate_factor: factor,
+    enabled,
+    sort_order: 0,
+    route_group_id: route,
+    route_rules_off: [],
+    row_version: 2,
+  })
+  const members = [
+    member(1, '香港 05 · 落地', '高级 | 香港极速 01', 1, 30101, hk!.id),
+    member(2, '洛杉矶 05 · 落地', '高级 | 美国极速 01', 1.5, 30102, hk!.id),
+    member(3, '东京 05 · 落地', '高级 | 日本极速 01', 1, 30103, jp!.id),
+    member(4, '新加坡 05 · 落地', null, 2, 30104, null),
+    member(6, '台北 05 · 落地', '高级 | 台湾极速 01', 1, null, null, false),
+  ].map((m, i) => ({ ...m, sort_order: i }))
+  return {
+    id: nextId('c0a1'),
+    name: '极速链式',
+    entry_node_id: seedNodeId('香港 01 · 原生'),
+    link_protocol: 'ss2022',
+    enabled: true,
+    route_enabled: true,
+    row_version: 3,
+    members,
+    next_code: 7,
+    created_at: at,
+    updated_at: at,
+    route_exits: [
+      { tag: 'HK-UNLOCK', state: 'ok', since: at, error: '' },
+      { tag: 'JP-RELAY', state: 'down', since: new Date(mockNow() - 3600_000 * 2).toISOString(), error: 'dial tcp: i/o timeout' },
+    ],
+  }
+}
+
+const groups: Group[] = [seedGroup()]
+
 const view = (g: Group): Json => {
-  const { next_code: _n, ...rest } = g
+  const { next_code: _n, route_exits: exits, ...rest } = g
   void _n
-  // 假后端不算配置文档，route_note 恒空、route_exits 恒空
-  return { ...rest, route_note: '', route_exits: [], members: [...g.members].sort((a, b) => a.sort_order - b.sort_order || a.code - b.code).map(memberView) } as unknown as Json
+  // 假后端不算配置文档，route_note 恒空；出口状态只有种子带，开关开着才回（同 Go）
+  return { ...rest, route_note: '', route_exits: g.route_enabled ? (exits ?? []) : [], members: [...g.members].sort((a, b) => a.sort_order - b.sort_order || a.code - b.code).map(memberView) } as unknown as Json
 }
 
 // 路由组被删后照 Go 的 ON DELETE SET NULL 显示为没选

@@ -76,20 +76,6 @@ export function memberRoutePatch(m: Pick<ChainMember, 'route_group_id' | 'route_
   return { route_rules_off: keys }
 }
 
-/** 组卡片上的路由摘要：启用落地按所选路由组计数（按首次出现的顺序），没选的另计；名字取不到写「（已删除）」 */
-export function routeSummary(members: readonly ChainMember[], groupName: (id: string) => string | undefined): string {
-  const counts = new Map<string, number>()
-  let none = 0
-  for (const m of members) {
-    if (!m.enabled) continue
-    if (m.route_group_id) counts.set(m.route_group_id, (counts.get(m.route_group_id) ?? 0) + 1)
-    else none++
-  }
-  const parts = [...counts].map(([id, n]) => `${groupName(id) ?? '（已删除）'} ${n}`)
-  if (none > 0) parts.push(`未选 ${none}（全走落地）`)
-  return parts.join(' · ')
-}
-
 /** 倍率输入：正数，最多两位小数；返回 null 表示不合法 */
 export function parseFactor(raw: string): number | null {
   const t = raw.trim()

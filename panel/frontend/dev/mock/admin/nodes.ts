@@ -336,6 +336,10 @@ const store: Node[] = [
   ),
   // 没绑服务器的草稿：节点先作为配置存着（不占端口、不下发），详情「身份与操作」里绑定后才能上线
   node({ name: '伦敦 01', node_type: 'trojan', serving_status: 'draft', server_id: null, country_code: 'GB', protocol_config: { network: 'tcp', tls: 1, cert_mode: 'acme' } }),
+  // 链式组种子（chain-groups.ts 的 seedGroup）的落地：单独几个，免得把上面的演示折进链式组；不划权限组、只放在心跳正常的服务器上
+  ...([['香港 05 · 落地', 'HK', 0], ['洛杉矶 05 · 落地', 'US', 3], ['东京 05 · 落地', 'JP', 1], ['新加坡 05 · 落地', 'SG', 0], ['台北 05 · 落地', 'TW', 1]] as const).map(([name, country_code, server]) =>
+    node({ name, node_type: 'shadowsocks', serving_status: 'active', country_code, server_port: 8390, pool_ids: [], protocol_config: { cipher: 'aes-256-gcm' } }, server),
+  ),
 ]
 store[0]!.routing = { outbounds: [], routes: [{ priority: 10, matcher: { domain_suffix: ['openai.com'] }, outbound_tag: 'US-LAX-01', enabled: true, note: '', audit: '' }] }
 
@@ -692,6 +696,7 @@ const findNode = (id: string | undefined) => store.find((n) => n.id === id && !n
 /** 只给 tests/mock-admin-nodes.test.ts 核对 R106 / R107 的补回：接口永远抹掉敏感键，测试只能从库里看 */
 /** 没删除的节点 id（实时事件模拟取真实行用，见 events.ts） */
 export const liveNodeIds = () => store.filter((n) => !n.deleted).map((n) => n.id)
+export const seedNodeId = (name: string) => store.find((n) => n.name === name)!.id // 别的模块的种子按名字引用节点（id 每次起服务随机）
 export const storedProtocolConfig = (id: string) => structuredClone(findNode(id)?.protocol_config ?? null)
 const touch = (n: Node) => {
   n.row_version += 1
@@ -1213,10 +1218,5 @@ export function nodeTrafficRows(): Array<{ node_id: string; name: string; displa
   return store
     .filter((n) => !n.deleted && n.traffic_bytes_24h > 0)
     .sort((a, b) => b.traffic_bytes_24h - a.traffic_bytes_24h)
-    .map((n) => ({
-      node_id: n.id,
-      name: n.name,
-      display_name: n.display_name,
-      bytes_24h: n.traffic_bytes_24h,
-    }))
+    .map((n) => ({ node_id: n.id, name: n.name, display_name: n.display_name, bytes_24h: n.traffic_bytes_24h }))
 }

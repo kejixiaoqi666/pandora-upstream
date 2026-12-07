@@ -1,15 +1,25 @@
+/*
+ * 整张表一个网格，表头与各行都是它的子网格（subgrid）：列宽按整列最宽的内容定，表头与数据列一定对齐。
+ * 各行各自一个网格时，末列 auto 在表头里是空的（宽 0）、在行里是操作，线路名那列表头比行里宽，后面的列整体错开一列。
+ * 列：手柄、编号、线路名（吃掉剩余宽度）、[路由]、倍率、链路端口、启用、操作菜单
+ */
 .list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto auto minmax(160px, 1fr) repeat(4, auto);
+  column-gap: var(--space-16);
+}
+
+.routed {
+  grid-template-columns: auto auto minmax(160px, 1fr) repeat(5, auto);
 }
 
 .head,
 .row {
   display: grid;
-  grid-template-columns: 28px 48px minmax(160px, 1fr) 64px 72px 56px auto;
-  gap: var(--space-8);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  padding: 0 var(--space-16);
+  padding: 0 var(--row-pad-inline); /* 后台面板里是 0：首列与组名同一左缘（design-spec 第 10 节） */
 }
 
 .head {
@@ -92,14 +102,15 @@
   color: var(--text-2);
 }
 
-.actions {
-  display: inline-flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
+/* 数字列（编号、倍率、端口）等宽数字，上下行的位数对齐 */
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .empty {
-  padding: var(--space-12) var(--space-16);
+  grid-column: 1 / -1;
+  padding: var(--space-12) var(--row-pad-inline);
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
@@ -117,7 +128,7 @@
   gap: var(--space-8);
   width: 100%;
   min-height: 36px;
-  padding: 0 var(--space-16) 0 52px; /* 几何：与上一行序号后的文字对齐 */
+  padding: 0 var(--space-16) 0 0;
   border: 0;
   background: transparent;
   color: var(--text-2);
@@ -129,6 +140,13 @@
 
 .foldBar:hover {
   color: var(--text);
+}
+
+/* 箭头靠右放在定宽的格里，后面的文字与上一行的节点名对齐（宽度是几何，不是间距） */
+.caretBox {
+  flex: none;
+  width: 64px; /* 几何 */
+  text-align: right;
 }
 
 .caret {

@@ -187,6 +187,6 @@ globs:
 | `tests/admin-style.test.ts` | 后台 TSX：不写行内字号字重、删除类按钮 `danger`、空值「—」、表格只用 `ui/Table`、面板左缘归零 | 后台 |
 | `tests/admin-copy.test.ts`、`tests/high-risk-confirm.test.ts` | 第 10 节的设置说明上限与长按登记 | 后台 |
 | `tests/browser/admin.spec.ts` | 后台布局：左缘 L1/L3、短列不折行 W1、输入框+按钮 L4（浏览器里量） | 后台 |
-| `tests/ui/`（CI 的 `ui-guard`） | 浏览器里算出的间距、字号、字重、搜索行控件同高、筛选选中对比（`selected-state`）、文字对比 ≥ 4.5:1（`text-contrast`，叠上祖先 opacity；禁用控件、aria-hidden 的品牌标记、透明的不查）（运行时检查）；长按单击提示、列表行不截断、工单列表标题不截断、用户端列表行高、深色筛选选中、后台标题同一左缘、⌘K 弹窗只有底边平滑收放、标签位置固定（全站）（专项）；改前改后两端逐页截图对比 | 两端，用户端含订阅导入页 |
+| `tests/ui/`（CI 的 `ui-guard`） | 浏览器里算出的间距、字号、字重、搜索行控件同高、筛选选中对比（`selected-state`）、文字对比 ≥ 4.5:1（`text-contrast`，叠上祖先 opacity；禁用控件、aria-hidden 的品牌标记、透明的不查）、手搭表头与数据列对齐（`column-align`，表头每格与各行同序号的格左缘、右缘或中线对上；`<table>` 不查）（运行时检查）；长按单击提示、列表行不截断、工单列表标题不截断、用户端列表行高、深色筛选选中、后台标题同一左缘、⌘K 弹窗只有底边平滑收放、标签位置固定（全站）（专项）；改前改后两端逐页截图对比 | 两端，用户端含订阅导入页 |
 
 - 还没对齐的地方登记在守卫的待改清单里（源码 `tests/style-pending.json`，运行时 `tests/ui/pending.json`），清单只许变少：改好一处删一条，新增违例直接红。

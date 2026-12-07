@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { chainGroupSchema, chainGroupsResponse, chainMemberSchema, memberRoutePatch, routeSummary } from '../src/admin/screens/nodes/chain'
+import { chainGroupSchema, chainGroupsResponse, chainMemberSchema, memberRoutePatch } from '../src/admin/screens/nodes/chain'
 import { groupRoutingSchema, routeGroupsResponse } from '../src/admin/screens/nodes/schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
@@ -105,7 +105,7 @@ describe('mock api · admin chain groups', () => {
     expect(p2.route_rules_off).toEqual([])
   })
 
-  it('builds the smallest member route patch and the card summary', () => {
+  it('builds the smallest member route patch', () => {
     const none: string[] = []
     expect(memberRoutePatch({ route_group_id: 'a', route_rules_off: none }, 'a')).toEqual({})
     expect(memberRoutePatch({ route_group_id: 'a', route_rules_off: ['k1'] }, '')).toEqual({ route_group_id: null })
@@ -114,8 +114,5 @@ describe('mock api · admin chain groups', () => {
     expect(memberRoutePatch({ route_group_id: 'a', route_rules_off: ['k2', 'k1'] }, 'a', ['k1', 'k2', 'k1'])).toEqual({})
     expect(memberRoutePatch({ route_group_id: 'a', route_rules_off: ['k1'] }, 'a', [])).toEqual({ route_rules_off: [] })
     expect(memberRoutePatch({ route_group_id: 'a', route_rules_off: none }, 'b', ['k9'])).toEqual({ route_group_id: 'b', route_rules_off: ['k9'] })
-    const mk = (id: string, rg: string | null, enabled = true) => chainMemberSchema.parse({ id, code: 1, landing_node_id: id, link_node_id: null, link_port: null, name: null, traffic_rate_factor: 1, enabled, sort_order: 0, route_group_id: rg, route_rules_off: [], row_version: 1 })
-    const names: Record<string, string> = { hk: '香港', jp: '日本' }
-    expect(routeSummary([mk('1', 'hk'), mk('2', 'jp'), mk('3', 'hk'), mk('4', null), mk('5', 'jp', false), mk('6', 'gone')], (id) => names[id])).toBe('香港 2 · 日本 1 · （已删除） 1 · 未选 1（全走落地）')
   })
 })
