@@ -1,4 +1,4 @@
-import { chromium, expect, test, type Page } from '@playwright/test'
+import { chromium, expect, test as base, type Browser, type Page } from '@playwright/test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,6 +26,26 @@ import { DETAIL_ENTRIES, IMPORT_SCENES, IMPORT_WIDTHS, NARROW, everyPage, openAp
 //  签名 = `<标签>.<首个类名> <属性>=<值>`，CSS Modules 的类名去掉 vite 加的哈希，只留源码里的名字，免得每次改样式都变；
 //  元素自己没有类名时前面带上最近一个有类名的祖先（`button.tab span fontWeight=500`）
 // ============================================================================
+
+const test = base.extend<{ closeContexts: void; scrollbars: Browser }>({
+  // 每条用例在共用浏览器里开的上下文（openApp 每次新开一个、登录、停在应用里），用例结束时由夹具关掉，失败、超时也关。
+  // 这个文件的用例在同一个 worker 里依次跑，不关的话前面每一条的应用都还开着（轮询、实时事件流照跑），越往后内存越紧：
+  // 3.8G、没有 swap 的 orb 上跑到佣金页、工单页那几条时导航 30 秒超时或进程被 OOM 杀掉（12-07）
+  closeContexts: [
+    async ({ browser }, use) => {
+      await use()
+      await Promise.all(browser.contexts().map((c) => c.close()))
+    },
+    { auto: true },
+  ],
+  // 无头 Chromium 缺省藏滚动条，量不出「有滚动条的页往左偏」；要量的用例用这个显示滚动条的浏览器，用完（含失败）由夹具关掉
+  // eslint-disable-next-line no-empty-pattern
+  scrollbars: async ({}, use) => {
+    const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+    await use(browser)
+    await browser.close()
+  },
+})
 
 const RULE_DOC = '.agents/rules/design-spec.md'
 const PENDING_FILE = join(dirname(fileURLToPath(import.meta.url)), 'pending.json')
@@ -328,8 +348,7 @@ for (const app of APPS) {
 
 // 后台每页标题离面板左边一样远（design-spec 第 10 节「页与页同一左缘」，L3 在假后端上的版本）：
 // 同一宽度下逐页量 h1 文字左缘到 <main> 左边的距离，全站只能有一个值。自己起一个显示滚动条的浏览器（无头默认藏滚动条）
-test('admin：每页标题离面板左边一样远（1280 / 1440 / 1920 / 2560）', async () => {
-  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+test('admin：每页标题离面板左边一样远（1280 / 1440 / 1920 / 2560）', async ({ scrollbars: browser }) => {
   const visits = runtimeVisits('admin')
   const page = await openApp(browser, 'admin', visits[0]!)
   const bad: string[] = []
@@ -349,7 +368,6 @@ test('admin：每页标题离面板左边一样远（1280 / 1440 / 1920 / 2560�
     }
     if (new Set(xs.values()).size > 1) bad.push(`${width} 宽：${[...xs].map(([p, x]) => `${p}=${x}`).join(' ')}`)
   }
-  await browser.close()
   expect(bad, bad.join('\n')).toEqual([])
 })
 
@@ -580,8 +598,7 @@ test('admin：列表行不截断（佣金页待复核，375 / 1280）', async ({
 
 // 工单列表的标题放不下就折到第二行，不截断（design-spec 第 10 节「表格列宽」）。12-06 第七轮复测：「大」档下
 // 标题只能一行，余量 0 的标题等待时长多一个字就被截掉。显示滚动条（列表自己的滚动条要占宽），≤ 40 字的标题都要显示全
-test('admin：工单列表标题不截断（「大」档 1440、标准 1280、375）', async () => {
-  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+test('admin：工单列表标题不截断（「大」档 1440、标准 1280、375）', async ({ scrollbars: browser }) => {
   const page = await openApp(browser, 'admin', { path: '/tickets', width: 1280 })
   const cut: string[] = []
   for (const [scale, width] of [['large', 1440], ['standard', 1280], ['standard', 375]] as const) {
@@ -597,7 +614,6 @@ test('admin：工单列表标题不截断（「大」档 1440、标准 1280、37
     expect(titles.length + (await page.locator('aside[aria-label="工单列表"] a b').count()), `${scale} ${width} 宽工单列表没有行`).toBeGreaterThan(0)
     cut.push(...titles.map((t) => `${scale} ${width} 宽：${t}`))
   }
-  await browser.close()
   expect(cut, '被截断的工单标题').toEqual([])
 })
 
