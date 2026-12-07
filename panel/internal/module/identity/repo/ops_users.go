@@ -77,6 +77,7 @@ func uuidArray(ids []uuid.UUID) string {
 		return "{}"
 	}
 	var b strings.Builder
+	b.Grow(2 + 37*len(ids))
 	b.WriteByte('{')
 	for i, id := range ids {
 		if i > 0 {
