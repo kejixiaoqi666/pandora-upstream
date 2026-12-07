@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -153,7 +154,10 @@ func (s *Service) unbindTelegram(ctx context.Context, userID uuid.UUID, actor *u
 	})
 }
 
-// HandleTelegramUpdate 处理 bot webhook 推来的一条更新：校验 secret，处理群工单回复、入群审核与私聊消息。
+// tgWebhookUpdateEvent 是 Telegram webhook update_id 去重键（tg-update:<update_id>）在 notification_events 里的标签。
+const tgWebhookUpdateEvent = "telegram.webhook_update"
+
+// HandleTelegramUpdate 处理 bot webhook 推来的一条更新：校验 secret、按 update_id 去重防重放，处理群工单回复、入群审核与私聊消息。
 func (s *Service) HandleTelegramUpdate(ctx context.Context, secret string, body []byte) error {
 	cfg, err := s.settings.Telegram(ctx)
 	if err != nil {
@@ -167,6 +171,17 @@ func (s *Service) HandleTelegramUpdate(ctx context.Context, secret string, body 
 	var upd tgWebhookUpdate
 	if err := json.Unmarshal(body, &upd); err != nil {
 		return nil
+	}
+	if upd.UpdateID > 0 {
+		ins, err := s.store.InsertEvent(ctx, &model.Event{
+			DedupeKey:    fmt.Sprintf("tg-update:%d", upd.UpdateID),
+			TemplateCode: tgWebhookUpdateEvent,
+		})
+		if err != nil {
+			plog.From(ctx).Warn("notify: 记录 Telegram update_id 去重键失败", zap.Int64("update_id", upd.UpdateID), zap.Error(err))
+		} else if !ins {
+			return nil
+		}
 	}
 
 	ex, err := s.settings.TelegramExtras(ctx)
@@ -288,6 +303,7 @@ func (s *Service) handleBindMessage(ctx context.Context, text string, chatID int
 }
 
 type tgWebhookUpdate struct {
+	UpdateID        int64              `json:"update_id"`
 	Message         *tgWebhookMessage  `json:"message"`
 	ChatJoinRequest *tgChatJoinRequest `json:"chat_join_request"`
 }
