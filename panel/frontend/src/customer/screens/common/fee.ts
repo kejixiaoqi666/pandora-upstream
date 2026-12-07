@@ -58,10 +58,11 @@ export function minLine(m: Pick<PaymentMethod, 'min_amount'>): string {
 }
 
 /**
- * 用链上 USDT 付款时的提醒：从交易所（如币安）提币，交易所会另外收提现手续费，
- * 转出的数量不够，收款网关就认不出这笔付款。别的付款方式没有这一条（返回 null）。
+ * 用链上 USDT 付款时的提醒（付款面板金额下面）：从交易所（如币安）提币，交易所另收提现手续费，
+ * 默认从转出数量里扣，到账少了收款网关就认不出这笔付款。USDT 数量在网关收银台上，所以说「收银台上的」。
+ * 别的付款方式没有这一条（返回 null）。
  */
 export function usdtTransferNote(m: Pick<PaymentMethod, 'method'>): string | null {
   if (!m.method.startsWith('usdt')) return null
-  return '从币安等交易所转账时，交易所会另外收提现手续费，金额以币安提现页显示的为准：请在提现页把「到账数量」填成付款页上显示的数量，别让手续费从里面扣；到账少一点点，系统就认不出这笔付款。'
+  return '交易所提币手续费另付：到账数量要和收银台一致，少了就认不出这笔付款。'
 }

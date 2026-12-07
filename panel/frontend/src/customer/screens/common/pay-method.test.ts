@@ -1,6 +1,9 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { createAppRuntime, RuntimeProvider } from '../../../shell/runtime'
 import { belowMethodMinimum, methodGroups, usableMethods, type PaymentMethod } from './catalog'
-import { pickMethod } from './PayFlow'
+import { PayPanel, pickMethod } from './PayFlow'
 
 // 付不了这笔钱的方式不能被选成缺省（align-pay 审查必修）
 function method(over: Partial<PaymentMethod> = {}): PaymentMethod {
@@ -68,5 +71,26 @@ describe('methodGroups：先选渠道，再选渠道下的类型', () => {
 
   it('渠道没有显示名时退回方式名', () => {
     expect(methodGroups([method({ provider_name: '', label: '支付宝' })])[0]?.name).toBe('支付宝')
+  })
+})
+
+describe('PayPanel：链上 USDT 的转账手续费提醒', () => {
+  // 静态渲染只出第一帧：effect 不跑，不发请求
+  const panel = (m: PaymentMethod) =>
+    renderToStaticMarkup(
+      createElement(RuntimeProvider, {
+        runtime: createAppRuntime('customer', { restoreSession: false }),
+        children: createElement(PayPanel, { orderId: 'o1', amount: 2000, method: m, returnUrl: 'https://example.test/', onPaid: () => {} }),
+      }),
+    )
+
+  it('选 USDT 付时，一打开付款面板就写明到账数量要填够、提现手续费另付', () => {
+    const html = panel(method({ method: 'usdt.tron', label: 'USDT（TRC20）' }))
+    expect(html).toContain('到账数量')
+    expect(html).toContain('手续费另付')
+  })
+
+  it('支付宝等别的方式没有这条', () => {
+    expect(panel(method())).not.toContain('到账数量')
   })
 })

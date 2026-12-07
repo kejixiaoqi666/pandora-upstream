@@ -10,7 +10,7 @@ import { Skeleton, useToast } from '../../../ui'
 import { Btn, cx, Icon, Num, Sheet } from '../../kit'
 import { methodKey, usePaymentMethods, belowMethodMinimum, usableMethods, type PaymentMethod } from './catalog'
 import { detectDevice } from './clients'
-import { feeLine, minLine, surchargeNote } from './fee'
+import { feeLine, minLine, surchargeNote, usdtTransferNote } from './fee'
 import { queryFailure, queryOutcome, useQueryOrderPayment, type QueryOutcome } from './order-query'
 import css from './PayFlow.module.css'
 import { archivedRefundText, isPlanArchivedRefund, orderTitle, PAID_STATUSES, rebuyQuery, useCancelOrder, useOrder, type OrderDetail } from './orders'
@@ -510,7 +510,7 @@ export function PayPanel({ orderId, amount, method, returnUrl, onPaid, onUnpayab
         <Num>{formatMoney(finalAmount)}</Num>
       </div>
       {note && <div className={css.hint}>{note}</div>}
-      {onChain && <div className={css.hint}>按人民币计价，实际 USDT 数量以收银台为准</div>}
+      {onChain && <><div className={css.hint}>按人民币计价，实际 USDT 数量以收银台为准</div><p className={css.caution}>{usdtTransferNote(method)}</p></>}
       {inProgressWaiting ? (
         <div className={css.hint}>正在发起支付，请稍候…</div>
       ) : error ? (

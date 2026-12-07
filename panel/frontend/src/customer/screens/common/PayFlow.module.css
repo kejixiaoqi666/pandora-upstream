@@ -31,6 +31,14 @@
   line-height: var(--lh-body);
 }
 
+/* 要照做的一句（链上 USDT 的到账数量）：同小字号，用正文色，和灰色说明分开 */
+.caution {
+  margin: 0;
+  font-size: var(--fs-body-sm);
+  color: var(--text);
+  line-height: var(--lh-body);
+}
+
 .error {
   width: 100%;
   padding: var(--space-8) var(--space-12);
