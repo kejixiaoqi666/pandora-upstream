@@ -1,0 +1,227 @@
+/* 工单详情：头部、消息流与回复框（从 Tickets.module.css 拆出） */
+.headMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.subject {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-heading);
+}
+
+.headMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-8);
+  margin-top: var(--space-8);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.headMeta a {
+  color: var(--link);
+}
+
+.headMeta a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.acts {
+  display: flex;
+  gap: var(--space-8);
+  flex: none;
+}
+
+.msgs {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-24) var(--space-24) var(--space-24);
+  list-style: none;
+  background: var(--surface);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 日期分隔：细线中间一个灰字 */
+.day {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  margin: var(--space-16) 0 var(--space-2);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.day:first-child {
+  margin-top: 0;
+}
+
+.day::before,
+.day::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+/* 系统消息：居中一行灰字，不加框 */
+.system {
+  align-self: center;
+  margin: var(--space-12) 0 var(--space-2);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+  text-align: center;
+}
+
+/* 回复框（样稿 .compose） */
+.compose {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: flex-end;
+  padding: var(--space-12) var(--space-16) var(--space-16);
+  box-shadow: 0 -1px 0 var(--border);
+  background: var(--surface);
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.input {
+  min-height: 46px;
+  max-height: 160px;
+  resize: none;
+}
+
+/* 须等客服回复的一句话（样稿 .th-wait） */
+.thWait {
+  padding: var(--space-16) var(--space-24) var(--space-16);
+  box-shadow: 0 -1px 0 var(--border);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.thWait i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+  flex: none;
+}
+
+/* 回复框的「+」：与输入框等高的圆钮，展开时转成 × */
+.plus {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.plus:hover,
+.plus[data-open] {
+  color: var(--link);
+}
+
+.plus[data-open] {
+  transform: rotate(45deg);
+}
+
+.plus:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plus {
+    transition: none;
+  }
+}
+@media (max-width: 959px) {
+
+  .subject {
+    font-size: var(--fs-body);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* 标题下一行小字：状态、分类、单号，放不下就截掉 */
+  .headMeta {
+    flex-wrap: nowrap;
+    margin-top: var(--space-4);
+    font-size: var(--fs-body-sm);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  /* 状态标签收紧内边距 */
+  .headMeta > :first-child {
+    padding: 0 var(--space-8);
+  }
+
+  .acts {
+    align-self: center;
+  }
+
+  .msgs {
+    padding: var(--space-16) var(--space-12) var(--space-16);
+  }
+
+  .compose {
+    padding: var(--space-8) var(--space-8) calc(var(--space-8) + env(safe-area-inset-bottom, 0px)); /* 几何：底部加安全区 */
+  }
+
+  .input {
+    min-height: 42px;
+  }
+
+  .plus {
+    width: 42px;
+    height: 42px;
+  }
+
+  .thWait {
+    padding: var(--space-16) var(--space-16) calc(var(--space-16) + env(safe-area-inset-bottom, 0px)); /* 几何：底部加安全区 */
+  }
+}

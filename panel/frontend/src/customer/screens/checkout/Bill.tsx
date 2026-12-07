@@ -8,7 +8,7 @@ import { money } from '../common/purchase'
 import { useCancelOrder } from '../common/orders'
 import type { QuoteRow, RefusalInfo } from '../common/quote'
 import type { ConfirmCopy, Note, PayCopy } from './copy'
-import css from './Checkout.module.css'
+import billCss from './Bill.module.css'
 
 // ---------------------------------------------------------------------------
 // 确认页右栏账单卡（样稿 .bill）
@@ -60,14 +60,14 @@ export function Bill({
   const method = pickMethod(methods.data, methodChoice ?? '', amount)
 
   return (
-    <aside className={css.bill} aria-label="账单">
-      <h2 className={css.billTitle}>账单</h2>
+    <aside className={billCss.bill} aria-label="账单">
+      <h2 className={billCss.billTitle}>账单</h2>
       {copy.rows.map((r, i) =>
         r.calc ? (
-          <div key={i} className={css.blCalc}>
-            <div className={css.blRow}>
+          <div key={i} className={billCss.blCalc}>
+            <div className={billCss.blRow}>
               <span>{r.k}</span>
-              <span className={r.ok ? css.blOkVal : undefined}>{r.v}</span>
+              <span className={r.ok ? billCss.blOkVal : undefined}>{r.v}</span>
             </div>
             <details>
               <summary>怎么算的</summary>
@@ -75,15 +75,15 @@ export function Bill({
             </details>
           </div>
         ) : (
-          <div key={i} className={css.bl}>
+          <div key={i} className={billCss.bl}>
             <span>{r.k}</span>
-            <span className={r.ok ? css.blOkVal : undefined}>{r.v}</span>
+            <span className={r.ok ? billCss.blOkVal : undefined}>{r.v}</span>
           </div>
         ),
       )}
-      {coupon !== null && <div className={css.cpn}>{coupon}</div>}
+      {coupon !== null && <div className={billCss.cpn}>{coupon}</div>}
       {pay.balanceLine && (
-        <div className={css.bal} id="balance-row">
+        <div className={billCss.bal} id="balance-row">
           <span>
             {pay.balanceLine.strong && <b>{pay.balanceLine.strong}</b>}
             {pay.balanceLine.text}
@@ -97,16 +97,16 @@ export function Bill({
           />
         </div>
       )}
-      <p className={css.due} id="pay-summary">
+      <p className={billCss.due} id="pay-summary">
         {pay.sum.text}
         {pay.sum.strong && <b>{pay.sum.strong}</b>}
         {pay.sum.after}
-        {updated && <span className={css.updated}>{updated === 'price' ? '原价格已调整' : '已更新'}</span>}
+        {updated && <span className={billCss.updated}>{updated === 'price' ? '原价格已调整' : '已更新'}</span>}
       </p>
-      {updated === 'amount' && <p className={css.dueN}>金额刚变了，已按最新的算好，再点一次就行。</p>}
-      {updated === 'price' && <p className={css.dueN}>你选的那档价格已经调整，已换成现在的价格，看一眼再点一次就行。</p>}
+      {updated === 'amount' && <p className={billCss.dueN}>金额刚变了，已按最新的算好，再点一次就行。</p>}
+      {updated === 'price' && <p className={billCss.dueN}>你选的那档价格已经调整，已换成现在的价格，看一眼再点一次就行。</p>}
       {pay.keptNote && (
-        <p className={css.dueN} id="min-pay-note">
+        <p className={billCss.dueN} id="min-pay-note">
           {pay.keptNote}
         </p>
       )}
@@ -120,22 +120,22 @@ export function Bill({
             amount={amount}
           />
           {method && method.fee !== undefined && method.fee > 0 && method.total !== undefined && (
-            <p className={css.dueN}>
+            <p className={billCss.dueN}>
               选{method.label}另付手续费 {money(method.fee)}，合计 {money(method.total)}；用余额付不收手续费。
             </p>
           )}
         </>
       )}
       {refusal && <Refusal refusal={refusal} onCleared={onRefusalCleared} />}
-      <Btn tone="hot" full className={css.submitBtn} busy={busy} disabled={blocked !== null} onClick={onSubmit} id="btn-submit">
+      <Btn tone="hot" full className={billCss.submitBtn} busy={busy} disabled={blocked !== null} onClick={onSubmit} id="btn-submit">
         {blocked ?? pay.button}
       </Btn>
       {pay.tooSmall && (
-        <a className={css.walletLink} href={href('/wallet')}>
+        <a className={billCss.walletLink} href={href('/wallet')}>
           去钱包充值（充 ¥1 就够），充完回来再点 →
         </a>
       )}
-      {copy.change && <p className={css.again}>↺ {copy.change}</p>}
+      {copy.change && <p className={billCss.again}>↺ {copy.change}</p>}
     </aside>
   )
 }
@@ -163,15 +163,15 @@ export function CouponBox({
 }) {
   if (!open && !applied) {
     return (
-      <button type="button" className={css.cpnToggle} onClick={onOpen}>
+      <button type="button" className={billCss.cpnToggle} onClick={onOpen}>
         有优惠码？
       </button>
     )
   }
   const row = rows[0]
   return (
-    <div className={css.cpnBody}>
-      <div className={css.cpnRow}>
+    <div className={billCss.cpnBody}>
+      <div className={billCss.cpnRow}>
         <Input
           mono
           aria-label="优惠码"
@@ -179,8 +179,8 @@ export function CouponBox({
           value={input}
           onChange={(e) => onInput(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && onApply(input.trim().toUpperCase())}
-          fieldClassName={css.cpnGrow}
-          className={css.upper}
+          fieldClassName={billCss.cpnGrow}
+          className={billCss.upper}
         />
         {applied ? (
           <Btn
@@ -198,7 +198,7 @@ export function CouponBox({
           </Btn>
         )}
       </div>
-      {applied && row && (row.coupon_error ? <p className={css.bad}>{row.coupon_error}</p> : row.discount > 0 ? <p className={css.good}>已用优惠码 {applied}，省 {money(row.discount)}</p> : null)}
+      {applied && row && (row.coupon_error ? <p className={billCss.bad}>{row.coupon_error}</p> : row.discount > 0 ? <p className={billCss.good}>已用优惠码 {applied}，省 {money(row.discount)}</p> : null)}
     </div>
   )
 }
@@ -216,10 +216,10 @@ export function Refusal({ refusal, onCleared }: { refusal: RefusalInfo; onCleare
   const cancel = useCancelOrder()
   const lapsed = refusal.lapsed
   return (
-    <div className={css.refuse} role="alert">
+    <div className={billCss.refuse} role="alert">
       {refusal.text}
       {refusal.kind === 'order_pending' && refusal.orderId && (
-        <div className={css.refuseActions}>
+        <div className={billCss.refuseActions}>
           <Btn
             tone="soft"
             size="sm"

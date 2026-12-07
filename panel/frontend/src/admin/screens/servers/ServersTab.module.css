@@ -1,0 +1,197 @@
+/* 服务器列表：筛选与表格行（从 nodes/infra.module.css 拆出） */
+/* ---- 卡片头与副行（链式组沿用） ---- */
+
+
+.cardRetired {
+  opacity: 0.7;
+}
+
+
+/* ---- 服务器列表（一行一台：名称 / 负载 / 节点 / 心跳 / 操作；12-06 压到两行以内，提示收成一个短标签） ---- */
+.sfilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* 筛选页签上的计数：正文字体、等宽数字 */
+.sfCount {
+  margin-left: var(--space-4);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 面板里不画外框；不设 overflow：行末「⋯」菜单是绝对定位的弹层，容器一裁就被切掉 */
+.stbl {
+  min-width: 0;
+}
+
+.srow {
+  display: grid;
+  /* 服务器 | 负载 | 节点 | 心跳 | 操作；有能升级的服务器时最前面多一列勾选（.withPick） */
+  grid-template-columns: minmax(200px, 1.3fr) minmax(200px, 1.2fr) minmax(160px, 1fr) 76px 120px;
+  gap: var(--space-12);
+  align-items: center;
+  min-height: var(--row-h-2);
+  padding: var(--space-8) var(--row-pad-inline);
+  border-bottom: 1px solid var(--border);
+}
+
+.withPick .srow {
+  grid-template-columns: 28px minmax(200px, 1.3fr) minmax(200px, 1.2fr) minmax(160px, 1fr) 76px 120px;
+}
+
+.shead {
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  height: 38px;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.sline {
+  cursor: pointer;
+}
+
+.sline:hover {
+  background: var(--surface-2);
+}
+
+.spicked,
+.sline.spicked:hover {
+  background: var(--surface-3);
+}
+
+.spick {
+  display: inline-flex;
+}
+
+/* 名称格：第一行 状态点 + 名称 + 至多一个短标签，第二行 旗 + IP */
+.sname {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.snameBtn {
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--fw-regular);
+  cursor: pointer;
+}
+
+.snameBtn:hover .snameText {
+  color: var(--link-hover);
+}
+
+.snameText {
+  overflow-wrap: anywhere;
+}
+
+.ssub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.sflag {
+  display: inline-flex;
+  flex: none;
+}
+
+.sload {
+  min-width: 0;
+  font-size: var(--fs-body-sm);
+}
+
+/* 节点：「在役 / 容量」加节点名，一行放下，放不下省略、悬停看全部 */
+.snodes {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+  font-size: var(--fs-body-sm);
+}
+
+.snodeNames {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sbeat {
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  white-space: nowrap;
+}
+
+.sact {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+
+/* 窄屏：表头撤掉，一台一块——名称与操作一行，下面是负载与节点，心跳不单列 */
+@media (max-width: 959px) {
+  .shead {
+    display: none;
+  }
+
+  .srow,
+  .withPick .srow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'name act'
+      'load load'
+      'nodes nodes';
+    row-gap: var(--space-8);
+  }
+
+  .withPick .srow {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'pick name act'
+      '. load load'
+      '. nodes nodes';
+  }
+
+  .spick {
+    grid-area: pick;
+  }
+
+  .sname {
+    grid-area: name;
+  }
+
+  .sload {
+    grid-area: load;
+  }
+
+  .snodes {
+    grid-area: nodes;
+  }
+
+  .sact {
+    grid-area: act;
+  }
+
+  .sbeat {
+    display: none;
+  }
+}

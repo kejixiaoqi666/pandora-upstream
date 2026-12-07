@@ -4,6 +4,7 @@ import { IMAGE_ACCEPT_ATTR, type ImageDrafts } from '../../../ui'
 import { Btn, Icon, Sheet } from '../../kit'
 import { useTicketImage, type Attachment } from './queries'
 import css from './Tickets.module.css'
+import imagesCss from './Images.module.css'
 
 // 消息里的图片：缩略图一排，点开在弹层里看原图。字节经带令牌的下载接口取回再转 data: URL（CSP 只放 img-src 'self' data:）
 
@@ -15,13 +16,13 @@ export function MessageImages({ ticketId, attachments }: { ticketId: string; att
       <ul className={css.pics} aria-label={`${attachments.length} 张图片`}>
         {attachments.map((a, i) => (
           <li key={a.id}>
-            <button type="button" className={css.picBtn} aria-label={`查看第 ${i + 1} 张图片`} onClick={() => setOpen(a)}>
+            <button type="button" className={imagesCss.picBtn} aria-label={`查看第 ${i + 1} 张图片`} onClick={() => setOpen(a)}>
               <Picture ticketId={ticketId} a={a} thumb />
             </button>
           </li>
         ))}
       </ul>
-      <Sheet open={open !== null} onClose={() => setOpen(null)} title="查看图片" size={760} bodyClassName={css.viewer}>
+      <Sheet open={open !== null} onClose={() => setOpen(null)} title="查看图片" size={760} bodyClassName={imagesCss.viewer}>
         {open && <Picture ticketId={ticketId} a={open} thumb={false} />}
       </Sheet>
     </>
@@ -31,7 +32,7 @@ export function MessageImages({ ticketId, attachments }: { ticketId: string; att
 function Picture({ ticketId, a, thumb }: { ticketId: string; a: Attachment; thumb: boolean }) {
   const img = useTicketImage(ticketId, a.id, thumb)
   const [w, h] = thumb ? [a.thumb_width, a.thumb_height] : [a.width, a.height]
-  const cls = thumb ? css.pic : css.full
+  const cls = thumb ? imagesCss.pic : imagesCss.full
   if (img.data) return <img className={cls} src={img.data} width={w} height={h} alt={thumb ? '' : '工单图片'} />
   return (
     <span className={cls} data-state={img.isError ? 'error' : 'loading'} style={{ aspectRatio: `${w} / ${h}` }}>
@@ -70,7 +71,7 @@ export function ImagePick({ drafts }: { drafts: ImageDrafts }) {
   return (
     <FilePick drafts={drafts}>
       {(open) => (
-        <Btn tone="soft" size="sm" className={css.pick} onClick={open}>
+        <Btn tone="soft" size="sm" className={imagesCss.pick} onClick={open}>
           <Icon name="image" size={18} />
           添加图片
         </Btn>
@@ -87,8 +88,8 @@ export function MorePanel({ id, drafts, onClose }: { id: string; drafts: ImageDr
     <div id={id} className={css.more}>
       <FilePick drafts={drafts} onPicked={onClose}>
         {(open) => (
-          <button type="button" className={css.tile} onClick={open}>
-            <span className={css.tileIcon}>
+          <button type="button" className={imagesCss.tile} onClick={open}>
+            <span className={imagesCss.tileIcon}>
               <Icon name="image" size={24} />
             </span>
             相册
@@ -98,8 +99,8 @@ export function MorePanel({ id, drafts, onClose }: { id: string; drafts: ImageDr
       {touchScreen() && (
         <FilePick drafts={drafts} capture onPicked={onClose}>
           {(open) => (
-            <button type="button" className={css.tile} onClick={open}>
-              <span className={css.tileIcon}>
+            <button type="button" className={imagesCss.tile} onClick={open}>
+              <span className={imagesCss.tileIcon}>
                 <Icon name="camera" size={24} />
               </span>
               拍照

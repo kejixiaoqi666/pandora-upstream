@@ -1,0 +1,194 @@
+/* IP 情报页：工具条、图表、筛选与列表脚（从 ipintel.module.css 拆出） */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.faint {
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+/* 六列网格：第一行趋势、排行各占三列；第二行原因、时长、来源网络各占两列（窄一点的屏幕上来源网络独占一行） */
+.charts {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-12);
+  align-items: stretch;
+}
+
+.charts > :nth-child(1),
+.charts > :nth-child(2) {
+  grid-column: span 3;
+}
+
+.charts > :nth-child(n + 3) {
+  grid-column: span 2;
+}
+
+@media (max-width: 1199px) {
+  .charts > :nth-child(3),
+  .charts > :nth-child(4) {
+    grid-column: span 3;
+  }
+
+  .charts > :nth-child(5) {
+    grid-column: span 6;
+  }
+}
+
+@media (max-width: 959px) {
+  .charts > :nth-child(n) {
+    grid-column: span 6;
+  }
+}
+
+.seg {
+  display: block;
+  background: var(--c);
+  opacity: 0.88;
+  min-height: 2px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-12);
+  margin-top: var(--space-8);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--c);
+  flex: none;
+}
+
+/* 薄条列表：原因占比与时长分布；整行可点 */
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.barName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  font-size: var(--fs-body-sm);
+}
+
+.sep {
+  margin: var(--space-4) 0;
+  border: 0;
+  border-top: 1px dashed var(--border);
+}
+
+/* 来源类型：环 + 图例 */
+.donutWrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  flex-wrap: wrap;
+}
+
+.donut {
+  width: 132px;
+  height: 196px;
+  flex: none;
+}
+
+.donutRing {
+  fill: none;
+  stroke: var(--surface-3);
+  stroke-width: 6;
+}
+
+.donutNum {
+  font-size: 7px; /* SVG 坐标：环形图 viewBox 里的字号，不是屏幕像素 */
+  font-weight: var(--fw-semibold);
+  fill: var(--text);
+}
+
+.donutSub {
+  font-size: 3px; /* SVG 坐标：同上 */
+  fill: var(--text-2);
+}
+
+.kinds {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1;
+  min-width: 140px;
+}
+
+.kindNum {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+/* 档案表上方：页签 + 搜索 + 排序 + 已选的图表过滤 */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--row-pad-inline);
+  border-bottom: 1px solid var(--border);
+}
+
+.spark {
+  display: block;
+  width: 96px;
+  height: 22px;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+/* 柔和感：更松的间距、更细的条、悬停与筛选的缓动 */
+.stack {
+  gap: var(--space-16);
+}
+
+.charts {
+  gap: var(--space-16);
+}
+
+.filters {
+  padding: var(--space-16) var(--row-pad-inline);
+}

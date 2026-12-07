@@ -33,6 +33,7 @@ import { IP_CATS, type IPSource, type IPSummary } from './schemas'
 import { SourceDrawer } from './SourceDrawer'
 import { TopCard } from './TopCard'
 import css from './ipintel.module.css'
+import tabCss from './IPIntelTab.module.css'
 
 const PAGE = 20
 const DAY_OPTIONS = [
@@ -71,17 +72,17 @@ export function IPIntelTab() {
   }
 
   return (
-    <div className={css.stack}>
-      <div className={css.toolbar}>
+    <div className={tabCss.stack}>
+      <div className={tabCss.toolbar}>
         <Segmented label="统计窗口" options={DAY_OPTIONS} value={String(days)} onChange={(v) => setDays(v === '7' ? 7 : 30)} />
-        <span className={css.spacer} />
-        {summary.data && <span className={css.faint}>更新于 {formatDateTime(summary.data.generated_at)}</span>}
+        <span className={tabCss.spacer} />
+        {summary.data && <span className={tabCss.faint}>更新于 {formatDateTime(summary.data.generated_at)}</span>}
       </div>
       <QueryView query={summary} rows={4} isEmpty={() => false} empty={null}>
         {(s) => (
           <>
             <StatStrip label="IP 情报关键数" items={cardItems(s)} count={6} />
-            <div className={css.charts}>
+            <div className={tabCss.charts}>
               <TrendCard s={s} />
               <TopCard days={days} onSearch={searchArchive} />
               <ReasonCard s={s} active={category} onPick={pickCategory} />
@@ -94,14 +95,14 @@ export function IPIntelTab() {
       </QueryView>
       <div ref={archiveRef}>
       <Card flush title="IP 档案">
-        <div className={css.filters}>
+        <div className={tabCss.filters}>
           <FilterTabs
             label="按状态筛选"
             value={status}
             onChange={(v) => filter(() => setStatus(v))}
             items={STATUS_FILTERS.map((value) => ({ value, label: STATUS_FILTER_LABEL[value], count: sources.data?.counts[value === 'ended' ? 'ended' : value] }))}
           />
-          <span className={css.spacer} />
+          <span className={tabCss.spacer} />
           {category && (
             <button type="button" className={css.chip} onClick={() => pickCategory(category)} aria-label={`取消原因筛选：${CAT_LABEL[category] ?? category}`}>
               原因：{CAT_LABEL[category] ?? category} ×
@@ -160,7 +161,7 @@ function TrendCard({ s }: { s: IPSummary }) {
             {bars.map((b) => (
               <div key={b.day} className={css.col} title={`${b.day} 共 ${b.total}`}>
                 {b.segs.map((seg) => (
-                  <span key={seg.cat} className={css.seg} data-cat={seg.cat} data-h={seg.h} title={`${b.day} ${CAT_LABEL[seg.cat]} ${seg.n}`} ref={(el) => el?.style.setProperty('height', `${seg.h * 100}%`)} />
+                  <span key={seg.cat} className={tabCss.seg} data-cat={seg.cat} data-h={seg.h} title={`${b.day} ${CAT_LABEL[seg.cat]} ${seg.n}`} ref={(el) => el?.style.setProperty('height', `${seg.h * 100}%`)} />
                 ))}
               </div>
             ))}
@@ -169,10 +170,10 @@ function TrendCard({ s }: { s: IPSummary }) {
             <span>{shortDay(bars[0]!.day)}</span>
             <span>{shortDay(bars[bars.length - 1]!.day)}</span>
           </div>
-          <div className={css.legend}>
+          <div className={tabCss.legend}>
             {IP_CATS.filter((c) => used.has(c)).map((c) => (
-              <span key={c} className={css.key} data-cat={c}>
-                <span className={css.dot} />
+              <span key={c} className={tabCss.key} data-cat={c}>
+                <span className={tabCss.dot} />
                 {CAT_LABEL[c]}
               </span>
             ))}
@@ -191,12 +192,12 @@ function ReasonCard({ s, active, onPick }: { s: IPSummary; active: string; onPic
       {rows.length === 0 && s.policy.prefixes === 0 ? (
         <p className={css.note}>这个窗口里没有新的封禁。</p>
       ) : (
-        <ul className={css.bars}>
+        <ul className={tabCss.bars}>
           {rows.map((c) => (
             <li key={c.key}>
               <button type="button" className={css.barRow} data-cat={c.key} aria-pressed={active === c.key} onClick={() => onPick(c.key)}>
-                <span className={css.barName}>
-                  <span className={css.dot} />
+                <span className={tabCss.barName}>
+                  <span className={tabCss.dot} />
                   {CAT_LABEL[c.key] ?? c.key}
                 </span>
                 <span className={css.barTrack}>
@@ -212,13 +213,13 @@ function ReasonCard({ s, active, onPick }: { s: IPSummary; active: string; onPic
       )}
       {s.policy.prefixes > 0 && (
         <>
-          <hr className={css.sep} />
+          <hr className={tabCss.sep} />
           <div className={css.barRow} data-cat="policy">
-            <span className={css.barName}>
-              <span className={css.dot} />
+            <span className={tabCss.barName}>
+              <span className={tabCss.dot} />
               国内机房策略
             </span>
-            <span className={css.faint}>{s.policy.mode === 'enforce' ? '强制执行中' : s.policy.mode === 'monitor' ? '只观察' : '已关闭'}，不计入上面的个数</span>
+            <span className={tabCss.faint}>{s.policy.mode === 'enforce' ? '强制执行中' : s.policy.mode === 'monitor' ? '只观察' : '已关闭'}，不计入上面的个数</span>
             <span className={css.barNum}>{formatCount(s.policy.prefixes)} 个网段</span>
           </div>
         </>
@@ -235,10 +236,10 @@ function DurationCard({ s }: { s: IPSummary }) {
       {total === 0 ? (
         <p className={css.note}>这个窗口里没有生效过的封禁。</p>
       ) : (
-        <ul className={css.bars}>
+        <ul className={tabCss.bars}>
           {s.durations.map((d) => (
             <li key={d.key} className={css.barRow} data-cat="bar">
-              <span className={css.barName}>{DUR_LABEL[d.key] ?? d.key}</span>
+              <span className={tabCss.barName}>{DUR_LABEL[d.key] ?? d.key}</span>
               <span className={css.barTrack}>
                 <span className={css.barFill} style={{ width: `${(d.n / max) * 100}%`, display: 'block' }} />
               </span>
@@ -259,9 +260,9 @@ function KindCard({ s, active, onPick }: { s: IPSummary; active: string; onPick:
       {total === 0 ? (
         <p className={css.note}>还没有被封过的来源。</p>
       ) : (
-        <div className={css.donutWrap}>
-          <svg className={css.donut} viewBox="0 0 42 42" role="img" aria-label="来源网络性质占比">
-            <circle className={css.donutRing} cx="21" cy="21" r="15.9155" />
+        <div className={tabCss.donutWrap}>
+          <svg className={tabCss.donut} viewBox="0 0 42 42" role="img" aria-label="来源网络性质占比">
+            <circle className={tabCss.donutRing} cx="21" cy="21" r="15.9155" />
             {arcs.map((a) => (
               <circle
                 key={a.key}
@@ -278,21 +279,21 @@ function KindCard({ s, active, onPick }: { s: IPSummary; active: string; onPick:
                 <title>{`${KIND_LABEL[a.key as keyof typeof KIND_LABEL] ?? a.key} ${a.n}`}</title>
               </circle>
             ))}
-            <text className={css.donutNum} x="21" y="22" textAnchor="middle">
+            <text className={tabCss.donutNum} x="21" y="22" textAnchor="middle">
               {formatCount(total)}
             </text>
-            <text className={css.donutSub} x="21" y="27" textAnchor="middle">
+            <text className={tabCss.donutSub} x="21" y="27" textAnchor="middle">
               个来源
             </text>
           </svg>
-          <div className={css.kinds}>
+          <div className={tabCss.kinds}>
             {s.kinds
               .filter((k) => k.n > 0)
               .map((k) => (
                 <button key={k.key} type="button" className={css.kindRow} data-cat={k.key} aria-pressed={active === k.key} onClick={() => onPick(k.key)}>
-                  <span className={css.dot} />
+                  <span className={tabCss.dot} />
                   {KIND_LABEL[k.key as keyof typeof KIND_LABEL] ?? k.key}
-                  <span className={css.kindNum}>
+                  <span className={tabCss.kindNum}>
                     {formatCount(k.n)} · {share(k.n, total)}%
                   </span>
                 </button>
@@ -310,7 +311,7 @@ function Spark({ daily }: { daily: readonly number[] }) {
   const w = 96 / daily.length
   const total = daily.reduce((a, b) => a + b, 0)
   return (
-    <svg className={css.spark} viewBox="0 0 96 22" preserveAspectRatio="none" role="img" aria-label={`近 30 天共 ${total} 次`}>
+    <svg className={tabCss.spark} viewBox="0 0 96 22" preserveAspectRatio="none" role="img" aria-label={`近 30 天共 ${total} 次`}>
       {hs.map((h, i) => (
         <rect key={i} className={css.sparkBar} x={i * w} y={22 - Math.max(h > 0 ? 2 : 0, h * 22)} width={Math.max(1, w - 0.8)} height={Math.max(h > 0 ? 2 : 0, h * 22)}>
           <title>{`${daily[i]} 次`}</title>
@@ -343,8 +344,8 @@ function columns(): TableColumn<IPSource>[] {
       hideBelow: 'tight',
       render: (s) => (
         <>
-          <span data-cat={s.category} className={css.key}>
-            <span className={css.dot} />
+          <span data-cat={s.category} className={tabCss.key}>
+            <span className={tabCss.dot} />
             {CAT_LABEL[s.category] ?? s.category}
           </span>
           <span className={css.sub2}>
@@ -416,7 +417,7 @@ function Archive({ d, offset, onOffset }: { d: { total: number; truncated: boole
       rowKey={(s) => s.prefix}
       onRowClick={setPicked}
       footer={
-        <span className={css.foot}>
+        <span className={tabCss.foot}>
           {d.total > PAGE ? <Pager inline total={d.total} limit={PAGE} offset={offset} onChange={onOffset} /> : <span>共 {d.total} 个来源</span>}
           {d.truncated && <span>来源太多，只列最近被封的 5000 个</span>}
           <a href={href('/security/todo/trace')}>去溯源</a>

@@ -1,0 +1,176 @@
+/* 访问日志页的列表、筛选与行（从 security.module.css 拆出） */
+/* ---- 访问日志：亮底白框事件流 -------------------------------------------- */
+.box {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.boxHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 48px;
+  padding: 0 var(--row-pad-inline);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.boxHeadSub {
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+@media (max-width: 639px) {
+  .boxHeadSub {
+    display: none;
+  }
+}
+
+.boxFilter {
+  height: auto;
+  padding: var(--space-8) var(--row-pad-inline);
+  border-bottom: 1px solid var(--border);
+}
+
+.logs {
+  min-width: 0;
+  font-size: var(--fs-body-sm);
+}
+
+.logRow {
+  display: grid;
+  /* 时间列放得下跨天的「MM-DD HH:mm:ss」（等宽 12px 约 101px）；当天只有 HH:mm:ss */
+  grid-template-columns: 104px 64px 72px minmax(0, 220px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-12);
+  min-height: 38px;
+  padding: 0 var(--row-pad-inline);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.logRow:last-child {
+  border-bottom: 0;
+}
+
+/* 手机：五列挤不下（账号列被压成 0、IP 被裁），分两行——时间、分类、结果、IP / 账号 · 动作占满一行 */
+@media (max-width: 639px) {
+  .logRow {
+    grid-template-columns: auto auto auto minmax(0, 1fr);
+    row-gap: var(--space-2);
+    height: auto;
+    padding: var(--space-8) var(--row-pad-inline);
+  }
+
+  .logRow .logAccount {
+    grid-column: 1 / -1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+}
+
+.logTime {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.logCat {
+  justify-self: start;
+  display: inline-flex;
+  gap: var(--space-4);
+}
+
+.toneOk {
+  color: var(--text);
+}
+
+.toneWarn {
+  color: var(--warn);
+}
+
+.toneBad {
+  color: var(--danger);
+}
+
+.toneNone {
+  color: var(--text-2);
+}
+
+.logIp {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.logGeo {
+  color: var(--text-2);
+  font-family: var(--font-ui);
+}
+
+.logAccount {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+  color: var(--text);
+}
+
+.logAccountText {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logAction {
+  color: var(--text-2);
+}
+
+.logCorrelation {
+  flex: none;
+  max-width: 100%;
+}
+
+.logAccount:has(details[open]) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.logCode {
+  margin-left: var(--space-8);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm);
+}
+
+.empty {
+  padding: var(--space-32) var(--row-pad-inline);
+}
+
+.boxFoot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 48px;
+  padding: 0 var(--row-pad-inline);
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.logPick {
+  display: inline-flex;
+  margin-right: var(--space-8);
+  vertical-align: middle;
+}

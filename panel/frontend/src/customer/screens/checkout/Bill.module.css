@@ -1,0 +1,231 @@
+/* 确认页账单：明细、优惠码、余额与应付、拒绝说明（从 Checkout.module.css 拆出） */
+@media (max-width: 959px) {
+
+  .bill {
+    position: static;
+  }
+}
+
+/* 右栏账单卡 */
+.bill {
+  position: sticky;
+  top: 40px;
+  border-radius: 24px;
+  padding: var(--space-24) var(--space-24) var(--space-24);
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.billTitle {
+  margin: 0 0 var(--space-8);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
+  color: var(--text-2);
+}
+
+.bl {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+  font-size: var(--fs-body-sm);
+}
+
+.bl + .bl,
+.blCalc + .bl,
+.bl + .blCalc,
+.blCalc + .blCalc {
+  box-shadow: 0 -1px 0 var(--border);
+}
+
+.bl > span:first-child {
+  color: var(--text-2);
+}
+
+.bl > span:last-child {
+  text-align: right;
+}
+
+.blOkVal {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+
+.blCalc {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: var(--space-8) 0;
+  font-size: var(--fs-body-sm);
+}
+
+.blRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+.blRow > span:first-child {
+  color: var(--text-2);
+}
+
+.blRow > span:last-child {
+  text-align: right;
+}
+
+.blCalc details {
+  margin-top: var(--space-8);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.blCalc summary {
+  cursor: pointer;
+  color: var(--link);
+  font-weight: var(--fw-semibold);
+  list-style: none;
+}
+
+.blCalc summary::-webkit-details-marker {
+  display: none;
+}
+
+.blCalc details p {
+  margin: var(--space-8) 0 0;
+  line-height: var(--lh-body);
+}
+
+.cpn {
+  padding: var(--space-12) 0 var(--space-4);
+  box-shadow: 0 -1px 0 var(--border);
+}
+
+.cpnToggle {
+  all: unset;
+  cursor: pointer;
+  font-size: var(--fs-body-sm);
+  color: var(--link);
+  font-weight: var(--fw-semibold);
+}
+
+.cpnBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.cpnRow {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.cpnGrow {
+  flex: 1;
+  min-width: 0;
+}
+
+.upper input {
+  text-transform: uppercase;
+}
+
+.good {
+  margin: var(--space-8) var(--space-2) 0;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.bad {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-body-sm);
+}
+
+.bal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  margin-top: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-radius: 14px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.bal b {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+
+.due {
+  margin: var(--space-16) var(--space-2) 0;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+  line-height: var(--lh-body);
+}
+
+.due b {
+  display: inline-block;
+  font-size: var(--fs-h1);
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+  vertical-align: -2px;
+  margin-left: var(--space-2);
+  font-family: var(--font-ui);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dueN {
+  margin: var(--space-8) var(--space-2) 0;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.updated {
+  margin-left: var(--space-8);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-tag);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-body-sm);
+  vertical-align: 3px;
+  white-space: nowrap;
+}
+
+.refuse {
+  margin-top: var(--space-16);
+  padding: var(--space-12) var(--space-16);
+  border-radius: 14px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-body);
+}
+
+.refuseActions {
+  display: flex;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+}
+
+.submitBtn {
+  margin-top: var(--space-16);
+}
+
+.walletLink {
+  display: block;
+  margin-top: var(--space-12);
+  text-align: center;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--link);
+}
+
+.again {
+  margin: var(--space-12) var(--space-2) 0;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}

@@ -9,6 +9,7 @@ import { useCloseTicket, useReplyTicket, useTicket, useUploadImage, useWithdrawT
 import { MessageImages, MorePanel } from './Images'
 import { authorLabel, canClose, canWithdraw, clockTime, lostMessage, messageText, messageTime, REPLY_MAX, threadItems, ticketStatus } from './logic'
 import css from './Tickets.module.css'
+import threadCss from './Thread.module.css'
 
 export function TicketView({ id, category, immersive }: { id: string; category: (code: string) => string; immersive: boolean }) {
   const ticket = useTicket(id)
@@ -80,9 +81,9 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
   return (
     <>
       <header className={css.head}>
-        <div className={css.headMain}>
-          <h2 className={css.subject}>{ticket.subject}</h2>
-          <div className={css.headMeta}>
+        <div className={threadCss.headMain}>
+          <h2 className={threadCss.subject}>{ticket.subject}</h2>
+          <div className={threadCss.headMeta}>
             <Tag tone={status.tone}>{status.label}</Tag>
             <span>{category}</span>
             {ticket.related_order && (
@@ -90,7 +91,7 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
             )}
           </div>
         </div>
-        <div className={css.acts}>
+        <div className={threadCss.acts}>
           {canWithdraw(ticket) && (
             <Btn tone="soft" size="sm" onClick={() => setConfirm('withdraw')}>
               撤回
@@ -110,7 +111,7 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
       )}
       <ol
         ref={msgs}
-        className={css.msgs}
+        className={threadCss.msgs}
         aria-label="工单对话"
         onScroll={(e) => {
           const el = e.currentTarget
@@ -119,25 +120,25 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
       >
         {items.map((it) =>
           it.kind === 'day' ? (
-            <li key={it.key} className={css.day} aria-hidden="true">
+            <li key={it.key} className={threadCss.day} aria-hidden="true">
               <span>{it.label}</span>
             </li>
           ) : it.kind === 'system' ? (
-            <li key={it.key} className={css.system}>
+            <li key={it.key} className={threadCss.system}>
               {systemText(it.m.body)} · {clockTime(it.m.created_at)}
             </li>
           ) : (
             <li key={it.key} className={css.m} data-mine={it.m.author_kind === 'user' || undefined} data-head={it.head || undefined}>
               {it.head ? (
                 // 日期已在分隔线上，这里只写时分；自己的消息靠右，不再写「我」（读屏照念）
-                <span className={css.who}>
-                  {it.m.author_kind === 'user' ? <span className={css.srOnly}>{authorLabel(it.m)} · </span> : `${authorLabel(it.m)} · `}
+                <span className={threadCss.who}>
+                  {it.m.author_kind === 'user' ? <span className={threadCss.srOnly}>{authorLabel(it.m)} · </span> : `${authorLabel(it.m)} · `}
                   {clockTime(it.m.created_at)}
                   {it.m.edited && !it.m.withdrawn && ' · 已编辑'}
                 </span>
               ) : (
                 // 组内后续的消息不再写「谁 · 时间」，读屏仍念出来
-                <span className={css.srOnly}>
+                <span className={threadCss.srOnly}>
                   {authorLabel(it.m)} · {messageTime(it.m.created_at)}
                 </span>
               )}
@@ -158,7 +159,7 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
         )}
       </ol>
       {ticket.reply_blocked ? (
-        <div className={css.thWait}>
+        <div className={threadCss.thWait}>
           <i aria-hidden="true" />
           等客服回复后可继续发送
         </div>
@@ -238,7 +239,7 @@ function ReplyBox({ id, reopen, onError }: { id: string; reopen: boolean; onErro
 
   return (
     <div
-      className={css.compose}
+      className={threadCss.compose}
       {...imageDropHandlers(images)}
       // Esc 收起「+」展开的一行（焦点在「+」或面板里都算）
       onKeyDown={(e) => {
@@ -251,8 +252,8 @@ function ReplyBox({ id, reopen, onError }: { id: string; reopen: boolean; onErro
         // 已解决的工单仍可回复，占位字说明回复会重新打开，不另写一句
         placeholder={reopen ? '回复客服即重新打开…' : '回复客服…'}
         rows={1}
-        fieldClassName={css.grow}
-        className={css.input}
+        fieldClassName={threadCss.grow}
+        className={threadCss.input}
         value={text}
         error={fieldError ?? undefined}
         onChange={(e) => {
@@ -264,7 +265,7 @@ function ReplyBox({ id, reopen, onError }: { id: string; reopen: boolean; onErro
       />
       <button
         type="button"
-        className={css.plus}
+        className={threadCss.plus}
         aria-label="发图片"
         aria-expanded={more}
         aria-controls={moreId}

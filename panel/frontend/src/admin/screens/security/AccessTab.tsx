@@ -29,8 +29,9 @@ import { RequestNumber } from './RequestNumber'
 import { useAccessLog } from './queries'
 import type { AccessItem } from './schemas'
 import css from './security.module.css'
+import accessCss from './AccessTab.module.css'
 
-const TONE_CLASS: Record<AccessTone, string | undefined> = { ok: css.toneOk, warn: css.toneWarn, bad: css.toneBad, none: css.toneNone }
+const TONE_CLASS: Record<AccessTone, string | undefined> = { ok: accessCss.toneOk, warn: accessCss.toneWarn, bad: accessCss.toneBad, none: accessCss.toneNone }
 
 const VIEW_ITEMS = ACCESS_VIEWS.map(([value, label]) => ({ value, label }))
 
@@ -118,10 +119,10 @@ export function AccessTab() {
         </p>
       )}
 
-      <section className={css.box} aria-label="安全事件实时监控">
-        <header className={css.boxHead}>
+      <section className={accessCss.box} aria-label="安全事件实时监控">
+        <header className={accessCss.boxHead}>
           {tailing ? <StatusDot tone="ok">实时监控</StatusDot> : <StatusDot tone="off">{offset > 0 ? '查看更早的记录' : '已暂停'}</StatusDot>}
-          <span className={css.boxHeadSub}>登录 / 注册 / 订阅拉取 / 管理动作 · 每 5 秒刷新</span>
+          <span className={accessCss.boxHeadSub}>登录 / 注册 / 订阅拉取 / 管理动作 · 每 5 秒刷新</span>
           <span className={css.spacer} />
           {offset === 0 && (
             <Button size="sm" onClick={() => setPaused((v) => !v)}>
@@ -129,7 +130,7 @@ export function AccessTab() {
             </Button>
           )}
         </header>
-        <div className={css.boxFilter}>
+        <div className={accessCss.boxFilter}>
           <FilterTabs label="事件分段" items={VIEW_ITEMS} value={filter.view} onChange={pick} />
         </div>
         <QueryView
@@ -139,21 +140,21 @@ export function AccessTab() {
           empty={
             <Empty
               bare
-              className={css.empty}
+              className={accessCss.empty}
               title={offset > 0 ? '没有更早的记录了' : '没有符合条件的安全事件'}
               description={offset > 0 ? '回到最新继续监控。' : '换个分段或清空筛选再看。'}
             />
           }
         >
           {(items) => (
-            <div role="table" aria-label="安全事件" className={css.logs}>
+            <div role="table" aria-label="安全事件" className={accessCss.logs}>
               {items.map((item, i) => (
                 <AccessRow key={accessKey(item, i)} item={item} picked={item.ip ? picked.has(item.ip) : false} onPick={togglePick} />
               ))}
             </div>
           )}
         </QueryView>
-        <footer className={css.boxFoot}>
+        <footer className={accessCss.boxFoot}>
           <span>第 {offset / ACCESS_PAGE + 1} 页</span>
           <span className={css.spacer} />
           <Button size="sm" disabled={offset === 0} onClick={() => go(filter, 0)}>
@@ -175,11 +176,11 @@ function AccessRow({ item, picked, onPick }: { item: AccessItem; picked: boolean
   const ipCell = accessIpText(item)
 
   return (
-    <div role="row" className={css.logRow} title={accessTooltip(item)}>
-      <span role="cell" className={css.logTime}>
+    <div role="row" className={accessCss.logRow} title={accessTooltip(item)}>
+      <span role="cell" className={accessCss.logTime}>
         {clockTime(item.occurred_at)}
       </span>
-      <span role="cell" className={css.logCat}>
+      <span role="cell" className={accessCss.logCat}>
         <Tag tone="neutral">{CATEGORY_LABEL[item.category]}</Tag>
         {item.ops && (
           <Tag tone="neutral" title="我们自己的运维请求：防御不计、溯源与风控统计不算它">
@@ -190,19 +191,19 @@ function AccessRow({ item, picked, onPick }: { item: AccessItem; picked: boolean
       <span role="cell" className={TONE_CLASS[accessTone(item)]}>
         {accessOutcomeLabel(item)}
       </span>
-      <span role="cell" className={css.logIp} title={ipCell.title}>
-        {item.ip && <Checkbox small className={css.logPick} aria-label={`勾选 ${item.ip}`} checked={picked} onChange={() => onPick(item.ip!)} />}
+      <span role="cell" className={accessCss.logIp} title={ipCell.title}>
+        {item.ip && <Checkbox small className={accessCss.logPick} aria-label={`勾选 ${item.ip}`} checked={picked} onChange={() => onPick(item.ip!)} />}
         <IpLink ip={item.ip}>{ipCell.ip}</IpLink>
-        {ipCell.geo && <span className={css.logGeo}> · {ipCell.geo}</span>}
+        {ipCell.geo && <span className={accessCss.logGeo}> · {ipCell.geo}</span>}
       </span>
-      <div role="cell" className={css.logAccount}>
-        <span className={css.logAccountText}>
-          {acc.prefix && <span className={css.logAction}>{acc.prefix}</span>}
+      <div role="cell" className={accessCss.logAccount}>
+        <span className={accessCss.logAccountText}>
+          {acc.prefix && <span className={accessCss.logAction}>{acc.prefix}</span>}
           {acc.userId ? <a className={css.logLink} href={href(`/users/list/${encodeURIComponent(acc.userId)}`)}>{acc.label}</a> : acc.label}
-          {actionText && <span className={css.logAction}> · {actionText}{actionText !== item.action && <span className={css.logCode}>{item.action}</span>}</span>}
-          {item.reason && <span className={css.logAction}>{` · ${guardReasonLabel(item.reason)}`}</span>}
+          {actionText && <span className={accessCss.logAction}> · {actionText}{actionText !== item.action && <span className={accessCss.logCode}>{item.action}</span>}</span>}
+          {item.reason && <span className={accessCss.logAction}>{` · ${guardReasonLabel(item.reason)}`}</span>}
         </span>
-        <div className={css.logCorrelation}><RequestNumber id={item.request_id} /></div>
+        <div className={accessCss.logCorrelation}><RequestNumber id={item.request_id} /></div>
       </div>
     </div>
   )

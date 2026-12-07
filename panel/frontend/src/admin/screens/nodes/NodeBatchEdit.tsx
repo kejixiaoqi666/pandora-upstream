@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, Checkbox, Input, Modal, Segmented, useToast } from '../../../ui'
 import { batchEditBody } from './logic'
-import css from './nodes.module.css'
+import batchCss from './NodeBatchEdit.module.css'
 import { PoolPicker } from './PoolPicker'
 import { useFailure, useIntentKey, useInvalidateNodes, usePools, useRouteGroups } from './queries'
 import { RateScheduleEditor } from './RateScheduleEditor'
@@ -216,10 +216,10 @@ export function NodeBatchEdit({
         </>
       }
     >
-      <div className={css.batchForm}>
+      <div className={batchCss.batchForm}>
         {/* 权限组 */}
-        <div className={css.batchItem}>
-          <div className={css.batchCheck}>
+        <div className={batchCss.batchItem}>
+          <div className={batchCss.batchCheck}>
             <Checkbox
               label="权限组"
               checked={editPool}
@@ -227,7 +227,7 @@ export function NodeBatchEdit({
               onChange={(e) => setEditPool(e.target.checked)}
             />
           </div>
-          <div className={css.batchField}>
+          <div className={batchCss.batchField}>
             <PoolPicker
               pools={pools.data ?? []}
               value={poolIds}
@@ -239,8 +239,8 @@ export function NodeBatchEdit({
         </div>
 
         {/* 基础倍率 */}
-        <div className={css.batchItem}>
-          <div className={css.batchCheck}>
+        <div className={batchCss.batchItem}>
+          <div className={batchCss.batchCheck}>
             <Checkbox
               label="基础倍率"
               checked={editRate}
@@ -248,7 +248,7 @@ export function NodeBatchEdit({
               onChange={(e) => setEditRate(e.target.checked)}
             />
           </div>
-          <div className={css.batchField}>
+          <div className={batchCss.batchField}>
             <Input
               type="number"
               step="0.01"
@@ -268,8 +268,8 @@ export function NodeBatchEdit({
         </div>
 
         {/* 标签 */}
-        <div className={css.batchItem}>
-          <div className={css.batchCheck}>
+        <div className={batchCss.batchItem}>
+          <div className={batchCss.batchCheck}>
             <Checkbox
               label="标签（整体替换）"
               checked={editTags}
@@ -277,7 +277,7 @@ export function NodeBatchEdit({
               onChange={(e) => setEditTags(e.target.checked)}
             />
           </div>
-          <div className={css.batchField}>
+          <div className={batchCss.batchField}>
             <Input
               value={tagsText}
               aria-label="标签"
@@ -294,8 +294,8 @@ export function NodeBatchEdit({
         </div>
 
         {/* 流量上限 */}
-        <div className={css.batchItem}>
-          <div className={css.batchCheck}>
+        <div className={batchCss.batchItem}>
+          <div className={batchCss.batchCheck}>
             <Checkbox
               label="流量上限（GiB）"
               checked={editLimit}
@@ -303,7 +303,7 @@ export function NodeBatchEdit({
               onChange={(e) => setEditLimit(e.target.checked)}
             />
           </div>
-          <div className={css.batchField}>
+          <div className={batchCss.batchField}>
             <Input
               value={limitGiB}
               aria-label="流量上限（GiB）"
@@ -320,8 +320,8 @@ export function NodeBatchEdit({
         </div>
 
         {/* 每月重置日 */}
-        <div className={css.batchItem}>
-          <div className={css.batchCheck}>
+        <div className={batchCss.batchItem}>
+          <div className={batchCss.batchCheck}>
             <Checkbox
               label="每月重置日"
               checked={editResetDay}
@@ -329,7 +329,7 @@ export function NodeBatchEdit({
               onChange={(e) => setEditResetDay(e.target.checked)}
             />
           </div>
-          <div className={css.batchField}>
+          <div className={batchCss.batchField}>
             <Input
               value={resetDay}
               aria-label="每月重置日"
@@ -346,8 +346,8 @@ export function NodeBatchEdit({
         </div>
 
         {/* 时段倍率 */}
-        <div className={css.batchItem}>
-          <div className={css.batchCheck}>
+        <div className={batchCss.batchItem}>
+          <div className={batchCss.batchCheck}>
             <Checkbox
               label="时段倍率（整体替换）"
               checked={editSchedule}
@@ -355,7 +355,7 @@ export function NodeBatchEdit({
               onChange={(e) => setEditSchedule(e.target.checked)}
             />
           </div>
-          <div className={css.batchField}>
+          <div className={batchCss.batchField}>
             <RateScheduleEditor
               drafts={scheduleDrafts}
               onChange={(next) => {
@@ -365,13 +365,13 @@ export function NodeBatchEdit({
               disabled={!editSchedule || mutateBatch.isPending}
               error={editSchedule ? scheduleErr : undefined}
             />
-            <div className={css.fieldHint}>空表 = 清空时段</div>
+            <div className={batchCss.fieldHint}>空表 = 清空时段</div>
           </div>
         </div>
 
         {/* 路由组：只加入或移出所选的组，节点原有的其他组不动 */}
-        <div className={css.batchItem}>
-          <div className={css.batchCheck}>
+        <div className={batchCss.batchItem}>
+          <div className={batchCss.batchCheck}>
             <Checkbox
               label="路由组"
               checked={editRouteGroups}
@@ -379,7 +379,7 @@ export function NodeBatchEdit({
               onChange={(e) => setEditRouteGroups(e.target.checked)}
             />
           </div>
-          <div className={css.batchField}>
+          <div className={batchCss.batchField}>
             <Segmented
               label="路由组操作"
               size="sm"
@@ -407,11 +407,11 @@ export function NodeBatchEdit({
         </div>
 
         {/* 原因 */}
-        <div className={css.batchItem}>
-          <div className={css.batchCheck}>
-            <span className={css.optionalLabel}>变更原因（选填）</span>
+        <div className={batchCss.batchItem}>
+          <div className={batchCss.batchCheck}>
+            <span className={batchCss.optionalLabel}>变更原因（选填）</span>
           </div>
-          <div className={css.batchField}>
+          <div className={batchCss.batchField}>
             <Input
               maxLength={500}
               value={reason}

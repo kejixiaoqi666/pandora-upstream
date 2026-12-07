@@ -1,0 +1,43 @@
+/* 节点批量修改表单（从 nodes.module.css 拆出） */
+/* 批量修改弹窗 */
+.batchForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-8) 0;
+}
+
+.batchItem {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: var(--space-16);
+  align-items: start;
+  padding-bottom: var(--space-12);
+  border-bottom: 1px solid var(--border);
+}
+
+.batchItem:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.batchCheck {
+  display: flex;
+  align-items: center;
+  min-height: var(--h-control);
+}
+
+.batchField {
+  min-width: 0;
+}
+
+.optionalLabel {
+  color: var(--text-2);
+  font-size: var(--fs-body);
+}
+
+.fieldHint {
+  margin-top: var(--space-4);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}

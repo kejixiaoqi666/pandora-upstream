@@ -1,0 +1,49 @@
+/* 服务器切换弹窗（从 nodes/nodes.module.css 拆出） */
+/* 换机向导：逐节点核对旧新地址，手机上地址改为单列 */
+.cutoverForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.cutoverTargetFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.cutoverNodes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.cutoverNode {
+  padding: var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.cutoverHosts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+  margin-top: var(--space-8);
+}
+
+.cutoverWarning {
+  padding: var(--space-12);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
+  color: var(--text-2);
+}
+
+@media (max-width: 639px) {
+  .cutoverHosts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

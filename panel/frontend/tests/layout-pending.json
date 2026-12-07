@@ -1,12 +1,5 @@
 {
-  "lines": {
-    "src/admin/screens/ipintel/ipintel.module.css": 584,
-    "src/admin/screens/nodes/infra.module.css": 542,
-    "src/admin/screens/nodes/nodes.module.css": 523,
-    "src/admin/screens/security/security.module.css": 692,
-    "src/customer/screens/checkout/Checkout.module.css": 531,
-    "src/customer/screens/tickets/Tickets.module.css": 793
-  },
+  "lines": {},
   "names": [],
   "common": [
     "src/customer/screens/common/testing.ts"

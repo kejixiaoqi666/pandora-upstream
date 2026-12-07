@@ -66,147 +66,11 @@
   color: var(--link-hover);
 }
 
-.nowrap {
-  white-space: nowrap;
-}
-
 .ellipsis {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.time {
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-body-sm);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.correlation {
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-body-sm);
-  white-space: nowrap;
-}
-
-/* ---- 审计日志表格 -------------------------------------------------------- */
-.auditTableHost {
-  min-width: 0;
-}
-
-/* 桌面八列定宽，窄于 880 时表格内横向滚动 */
-@media (min-width: 640px) {
-  .auditTableHost table {
-    table-layout: fixed;
-    min-width: 880px;
-  }
-}
-
-/* 结果标签后的展开箭头：展开时转向下 */
-.auditOutcome {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-}
-
-.chevron {
-  width: 7px;
-  height: 7px;
-  border-right: 1.5px solid var(--text-2);
-  border-bottom: 1.5px solid var(--text-2);
-  transform: rotate(-45deg);
-  transition: transform 0.15s;
-}
-
-tr[aria-expanded='true'] .chevron {
-  transform: rotate(45deg);
-}
-
-.auditDetail {
-  display: grid;
-  gap: var(--space-8);
-  padding: var(--space-2) var(--space-4) var(--space-8);
-  white-space: normal;
-}
-
-.auditDetailMeta {
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-  overflow-wrap: anywhere;
-}
-
-.auditDetailList {
-  display: grid;
-  gap: var(--space-4);
-  margin: 0;
-  font-size: var(--fs-body-sm);
-}
-
-.auditDetailList > div {
-  display: grid;
-  grid-template-columns: minmax(96px, 160px) minmax(0, 1fr);
-  gap: var(--space-12);
-}
-
-.auditDetailList dt {
-  color: var(--text-2);
-  overflow-wrap: anywhere;
-}
-
-.auditDetailList dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.auditDetailSame,
-.auditDetailSame dt {
-  color: var(--text-2);
-}
-
-.auditBefore {
-  color: var(--text-2);
-  text-decoration: line-through;
-}
-
-/* 手机上只剩操作人与结果两列：按内容排，操作人占满剩余宽度
-   （列宽是 Table 写在 col 上的行内样式，只能用 !important 盖掉） */
-@media (max-width: 639px) {
-  .auditTableHost col {
-    width: auto !important;
-  }
-}
-
-.auditWho {
-  display: block;
-  max-width: 220px;
-}
-
-.auditWhoMain {
-  display: block;
-}
-
-.auditWhoSub {
-  display: block;
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-}
-
-.cellObject {
-  display: block;
-  color: var(--text-2);
-}
-
-.cellAction {
-  font-size: var(--fs-body-sm);
-  white-space: nowrap;
-}
-
-.authMuted {
-  color: var(--text-2);
 }
 
 /* ---- 弹窗表单 ------------------------------------------------------------ */
@@ -220,12 +84,6 @@ tr[aria-expanded='true'] .chevron {
   margin: 0;
   color: var(--text-2);
   line-height: var(--lh-body);
-}
-
-.pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-12);
 }
 
 .note {
@@ -258,154 +116,6 @@ tr[aria-expanded='true'] .chevron {
   border: 0;
 }
 
-/* ---- 访问日志：亮底白框事件流 -------------------------------------------- */
-.box {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.boxHead {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  height: 48px;
-  padding: 0 var(--row-pad-inline);
-  border-bottom: 1px solid var(--border);
-  flex: none;
-}
-
-.boxHeadSub {
-  font-size: var(--fs-body-sm);
-  color: var(--text-2);
-}
-
-@media (max-width: 639px) {
-  .boxHeadSub {
-    display: none;
-  }
-}
-
-.boxFilter {
-  height: auto;
-  padding: var(--space-8) var(--row-pad-inline);
-  border-bottom: 1px solid var(--border);
-}
-
-.logs {
-  min-width: 0;
-  font-size: var(--fs-body-sm);
-}
-
-.logRow {
-  display: grid;
-  /* 时间列放得下跨天的「MM-DD HH:mm:ss」（等宽 12px 约 101px）；当天只有 HH:mm:ss */
-  grid-template-columns: 104px 64px 72px minmax(0, 220px) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-12);
-  min-height: 38px;
-  padding: 0 var(--row-pad-inline);
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-}
-
-.logRow:last-child {
-  border-bottom: 0;
-}
-
-/* 手机：五列挤不下（账号列被压成 0、IP 被裁），分两行——时间、分类、结果、IP / 账号 · 动作占满一行 */
-@media (max-width: 639px) {
-  .logRow {
-    grid-template-columns: auto auto auto minmax(0, 1fr);
-    row-gap: var(--space-2);
-    height: auto;
-    padding: var(--space-8) var(--row-pad-inline);
-  }
-
-  .logRow .logAccount {
-    grid-column: 1 / -1;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-2);
-  }
-}
-
-.logTime {
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-body-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.logCat {
-  justify-self: start;
-  display: inline-flex;
-  gap: var(--space-4);
-}
-
-.toneOk {
-  color: var(--text);
-}
-
-.toneWarn {
-  color: var(--warn);
-}
-
-.toneBad {
-  color: var(--danger);
-}
-
-.toneNone {
-  color: var(--text-2);
-}
-
-.logIp {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-body-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.logGeo {
-  color: var(--text-2);
-  font-family: var(--font-ui);
-}
-
-.logAccount {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-8);
-  min-width: 0;
-  color: var(--text);
-}
-
-.logAccountText {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.logAction {
-  color: var(--text-2);
-}
-
-.logCorrelation {
-  flex: none;
-  max-width: 100%;
-}
-
-.logAccount:has(details[open]) {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
 .term {
   text-decoration: underline dotted;
   text-underline-offset: 3px;
@@ -419,28 +129,6 @@ tr[aria-expanded='true'] .chevron {
 
 .logLink:hover {
   color: var(--link-hover);
-}
-
-.logCode {
-  margin-left: var(--space-8);
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-body-sm);
-}
-
-.empty {
-  padding: var(--space-32) var(--row-pad-inline);
-}
-
-.boxFoot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  height: 48px;
-  padding: 0 var(--row-pad-inline);
-  border-top: 1px solid var(--border);
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
 }
 
 /* ---- 降级开关（样稿 .swt / .sst）----------------------------------------- */
@@ -490,7 +178,6 @@ tr[aria-expanded='true'] .chevron {
 .sstPaused {
   color: var(--danger);
 }
-
 
 /* ---- 告警中心 ------------------------------------------------------------ */
 .alertList {
@@ -655,12 +342,6 @@ tr[aria-expanded='true'] .chevron {
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
-}
-
-.logPick {
-  display: inline-flex;
-  margin-right: var(--space-8);
-  vertical-align: middle;
 }
 
 .ipPreview {

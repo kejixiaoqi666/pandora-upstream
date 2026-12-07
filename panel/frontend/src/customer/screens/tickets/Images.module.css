@@ -1,0 +1,114 @@
+/* 工单图片：缩略图、大图查看与选图（从 Tickets.module.css 拆出） */
+.picBtn {
+  all: unset;
+  display: block;
+  border-radius: 14px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.picBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.pic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 112px;
+  /* 最窄 72：长截图不细成一条，多出的部分居中裁掉（object-fit: cover），点开看全图 */
+  min-width: 72px;
+  max-width: 220px;
+  object-fit: cover;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+span.pic {
+  min-width: 84px;
+}
+
+.viewer {
+  display: flex;
+  justify-content: center;
+}
+
+/* 原图等比缩进框：长截图按高度限制，宽度跟着等比缩 */
+.full {
+  display: block;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  max-height: 72vh;
+  object-fit: contain;
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+span.full {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 200px;
+}
+
+.pic[data-state='loading'],
+.full[data-state='loading'] {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pic[data-state='loading'],
+  .full[data-state='loading'] {
+    animation: none;
+  }
+}
+
+/* 新建表单的「添加图片」用 kit 的白底小按钮，不撑满整行 */
+.pick {
+  align-self: flex-start;
+}
+
+.tile {
+  all: unset;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.tileIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.tile:hover .tileIcon {
+  color: var(--link);
+}
+
+.tile:focus-visible .tileIcon {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (max-width: 959px) {
+
+  .pic {
+    height: 96px;
+    max-width: 180px;
+  }
+}

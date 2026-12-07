@@ -31,6 +31,7 @@ import { useAudit, useFailure, useInvalidateSecurity } from './queries'
 import { requestCorrelation } from './request-correlation'
 import { ACTOR_KINDS, OUTCOMES, type ActorKind, type AuditEvent, type Outcome } from './schemas'
 import css from './security.module.css'
+import auditCss from './AuditTab.module.css'
 
 const columns: TableColumn<AuditEvent>[] = [
   {
@@ -39,7 +40,7 @@ const columns: TableColumn<AuditEvent>[] = [
     width: '128px',
     hideOnMobile: true,
     render: (e) => (
-      <span className={css.time} title={formatDateTime(e.occurred_at)}>
+      <span className={auditCss.time} title={formatDateTime(e.occurred_at)}>
         {clockTime(e.occurred_at)}
       </span>
     ),
@@ -51,15 +52,15 @@ const columns: TableColumn<AuditEvent>[] = [
     render: (e) => {
       const correlation = requestCorrelation(e.request_id)
       return (
-        <span className={css.auditWho} title={`${ACTOR_LABEL[e.actor_kind]}${e.actor_email ? ` · ${e.actor_email}` : ''}`}>
-          <span className={`${css.ellipsis} ${css.auditWhoMain}`}>{actorLabel(e)}</span>
-          <span className={css.auditWhoSub}>{ACTOR_LABEL[e.actor_kind]}</span>
+        <span className={auditCss.auditWho} title={`${ACTOR_LABEL[e.actor_kind]}${e.actor_email ? ` · ${e.actor_email}` : ''}`}>
+          <span className={`${css.ellipsis} ${auditCss.auditWhoMain}`}>{actorLabel(e)}</span>
+          <span className={auditCss.auditWhoSub}>{ACTOR_LABEL[e.actor_kind]}</span>
           {/* 手机上隐藏了时间、动作与对象几列，挪到这里：动作 · 时间一行，对象一行 */}
-          <span className={`${css.auditWhoSub} m-only`}>
+          <span className={`${auditCss.auditWhoSub} m-only`}>
             <span>{actionLabel(e.action)}</span> · {clockTime(e.occurred_at)}
           </span>
-          {objectLabel(e) !== '—' && <span className={`${css.auditWhoSub} m-only`}>{objectLabel(e)}</span>}
-          <span className={`${css.auditWhoSub} m-only`} title={correlation.title}>{correlation.short}</span>
+          {objectLabel(e) !== '—' && <span className={`${auditCss.auditWhoSub} m-only`}>{objectLabel(e)}</span>}
+          <span className={`${auditCss.auditWhoSub} m-only`} title={correlation.title}>{correlation.short}</span>
         </span>
       )
     },
@@ -71,9 +72,9 @@ const columns: TableColumn<AuditEvent>[] = [
     render: (e) => {
       const label = actionLabel(e.action)
       return (
-        <span className={css.auditWho} title={`${label}（${e.action}）`}>
-          <span className={`${css.ellipsis} ${css.auditWhoMain} ${css.cellAction}`}>{label}</span>
-          {label !== e.action && <span className={`${css.auditWhoSub} mono`}>{e.action}</span>}
+        <span className={auditCss.auditWho} title={`${label}（${e.action}）`}>
+          <span className={`${css.ellipsis} ${auditCss.auditWhoMain} ${auditCss.cellAction}`}>{label}</span>
+          {label !== e.action && <span className={`${auditCss.auditWhoSub} mono`}>{e.action}</span>}
         </span>
       )
     },
@@ -85,9 +86,9 @@ const columns: TableColumn<AuditEvent>[] = [
     render: (e) => {
       const reason = reasonLabel(e.reason)
       return (
-        <span className={css.auditWho} title={e.resource_id ?? undefined}>
-          <span className={`${css.ellipsis} ${css.auditWhoMain} ${css.cellObject}`}>{objectLabel(e)}</span>
-          {reason && <span className={css.auditWhoSub}>原因：{reason}</span>}
+        <span className={auditCss.auditWho} title={e.resource_id ?? undefined}>
+          <span className={`${css.ellipsis} ${auditCss.auditWhoMain} ${auditCss.cellObject}`}>{objectLabel(e)}</span>
+          {reason && <span className={auditCss.auditWhoSub}>原因：{reason}</span>}
         </span>
       )
     },
@@ -98,7 +99,7 @@ const columns: TableColumn<AuditEvent>[] = [
     width: '120px',
     hideOnMobile: true,
     mono: true,
-    render: (e) => <span className={css.time}><IpLink ip={e.source_ip} /></span>,
+    render: (e) => <span className={auditCss.time}><IpLink ip={e.source_ip} /></span>,
   },
   {
     key: 'request',
@@ -107,7 +108,7 @@ const columns: TableColumn<AuditEvent>[] = [
     hideOnMobile: true,
     render: (e) => {
       const correlation = requestCorrelation(e.request_id)
-      return <span className={css.correlation} title={correlation.title}>{correlation.short}</span>
+      return <span className={auditCss.correlation} title={correlation.title}>{correlation.short}</span>
     },
   },
   {
@@ -117,7 +118,7 @@ const columns: TableColumn<AuditEvent>[] = [
     hideOnMobile: true,
     render: (e) => {
       const a = authLabel(e.auth_context)
-      return <span className={`${css.nowrap} ${a.strong ? css.strong : css.authMuted}`}>{a.label}</span>
+      return <span className={`${auditCss.nowrap} ${a.strong ? css.strong : auditCss.authMuted}`}>{a.label}</span>
     },
   },
   {
@@ -126,9 +127,9 @@ const columns: TableColumn<AuditEvent>[] = [
     width: '90px',
     align: 'right',
     render: (e) => (
-      <span className={css.auditOutcome}>
+      <span className={auditCss.auditOutcome}>
         <Tag tone={OUTCOME_TONE[e.outcome]}>{OUTCOME_LABEL[e.outcome]}</Tag>
-        <span className={css.chevron} aria-hidden="true" />
+        <span className={auditCss.chevron} aria-hidden="true" />
       </span>
     ),
   },
@@ -145,17 +146,17 @@ export function AuditDetailView({ e }: { e: AuditEvent }) {
     return <span className={l.raw ? 'mono' : undefined}>{l.text}</span>
   }
   return (
-    <div className={css.auditDetail}>
-      <p className={css.auditDetailMeta}>{meta.join(' · ')}</p>
+    <div className={auditCss.auditDetail}>
+      <p className={auditCss.auditDetailMeta}>{meta.join(' · ')}</p>
       {changes.length > 0 && (
-        <dl className={css.auditDetailList} aria-label="改前 → 改后">
+        <dl className={auditCss.auditDetailList} aria-label="改前 → 改后">
           {changes.map((c) => (
-            <div key={c.key} className={c.changed ? undefined : css.auditDetailSame}>
+            <div key={c.key} className={c.changed ? undefined : auditCss.auditDetailSame}>
               <dt>{label(c.key)}</dt>
               <dd>
                 {c.changed ? (
                   <>
-                    <span className={css.auditBefore}>{c.before}</span> → <span>{c.after}</span>
+                    <span className={auditCss.auditBefore}>{c.before}</span> → <span>{c.after}</span>
                   </>
                 ) : (
                   <>{c.after}（没变）</>
@@ -166,7 +167,7 @@ export function AuditDetailView({ e }: { e: AuditEvent }) {
         </dl>
       )}
       {facts.length > 0 && (
-        <dl className={css.auditDetailList}>
+        <dl className={auditCss.auditDetailList}>
           {facts.map((f) => (
             <div key={f.key}>
               <dt>{label(f.key)}</dt>
@@ -175,7 +176,7 @@ export function AuditDetailView({ e }: { e: AuditEvent }) {
           ))}
         </dl>
       )}
-      {changes.length === 0 && facts.length === 0 && <p className={css.auditDetailMeta}>这条记录没有更多细节。</p>}
+      {changes.length === 0 && facts.length === 0 && <p className={auditCss.auditDetailMeta}>这条记录没有更多细节。</p>}
     </div>
   )
 }
@@ -218,7 +219,7 @@ export function AuditTab() {
         <Select size="sm" aria-label="结果" emptyOption="全部结果" value={filter.outcome} options={OUTCOMES.map((o) => ({ value: o, label: OUTCOME_LABEL[o] }))} onChange={(e) => patch({ outcome: e.target.value as Outcome | '' })} />
       </div>
 
-      <div className={css.auditTableHost}>
+      <div className={auditCss.auditTableHost}>
         <QueryView
           query={audit}
           rows={8}
@@ -314,7 +315,7 @@ function ExportModal({ open, filter, total, onClose }: { open: boolean; filter: 
           {conditions.length ? `按当前筛选（${conditions.join('，')}）导出` : '导出全部审计记录'}
           {total !== null && `，列表里共 ${formatCount(total)} 条`}。
         </p>
-        <div className={css.pair}>
+        <div className={auditCss.pair}>
           <Input label="开始日期" type="date" value={from} error={errors.from} disabled={busy} onChange={(e) => setFrom(e.target.value)} />
           <Input label="结束日期" type="date" value={to} error={errors.to} disabled={busy} onChange={(e) => setTo(e.target.value)} />
         </div>

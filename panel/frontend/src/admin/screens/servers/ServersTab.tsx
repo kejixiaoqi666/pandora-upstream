@@ -36,6 +36,7 @@ import {
 } from './upgrade'
 import { InstallModal } from './InstallModal'
 import x from '../nodes/infra.module.css'
+import serversCss from './ServersTab.module.css'
 import { heartbeatLabel } from '../nodes/logic'
 import css from '../nodes/nodes.module.css'
 import { useFailure, useInvalidateNodes, useNodes, useServers } from '../nodes/queries'
@@ -141,7 +142,7 @@ export function ServersTab() {
           {live.size >= UPGRADE_BATCH_MAX && <span>一次最多 {UPGRADE_BATCH_MAX} 台</span>}
         </BulkBar>
       ) : (
-        <div className={x.sfilters}>
+        <div className={serversCss.sfilters}>
           <SearchField aria-label="搜索服务器" placeholder="名称、地区、IP 或备注" value={query} width={280} onChange={setQuery} />
           <Segmented<FilterValue>
             label="按状态与升级筛选"
@@ -167,8 +168,8 @@ export function ServersTab() {
         empty={<Empty bare icon={<EmptyArt module="servers" />} title="还没有服务器" description="添加一台服务器，拿到安装命令后在机器上执行即可接入。" />}
       >
         {() => (
-          <div className={cx(x.stbl, pickable && x.withPick)}>
-            <div className={`${x.srow} ${x.shead}`} aria-hidden="true">
+          <div className={cx(serversCss.stbl, pickable && serversCss.withPick)}>
+            <div className={`${serversCss.srow} ${serversCss.shead}`} aria-hidden="true">
               {pickable && <span />}
               <span>服务器</span>
               <span>负载</span>
@@ -247,7 +248,7 @@ function FilterLabel({ label, count }: { label: string; count: number }) {
   return (
     <>
       {label}
-      {count > 0 && <span className={x.sfCount}>{count}</span>}
+      {count > 0 && <span className={serversCss.sfCount}>{count}</span>}
     </>
   )
 }
@@ -300,9 +301,9 @@ function ServerRow({
     onOpen()
   }
   return (
-    <section className={`${x.srow} ${x.sline} ${picked ? x.spicked : ''} ${s.status === 'retired' ? x.cardRetired : ''}`} aria-label={`服务器 ${s.name}`} onClick={openRow}>
+    <section className={`${serversCss.srow} ${serversCss.sline} ${picked ? serversCss.spicked : ''} ${s.status === 'retired' ? serversCss.cardRetired : ''}`} aria-label={`服务器 ${s.name}`} onClick={openRow}>
       {pickable && (
-        <span className={x.spick}>
+        <span className={serversCss.spick}>
           {/* 勾不了的行也留一个灰掉的勾选框（12-06 xiaobai：一列时有时无），悬停说原因 */}
           <Checkbox
             small
@@ -315,12 +316,12 @@ function ServerRow({
         </span>
       )}
 
-      <div className={x.sname}>
+      <div className={serversCss.sname}>
         {/* 名字占剩下的宽度，状态标签固定在这一格的右端（12-06 xiaobai：同一种标记位置不能跟着名字长短走），各行对齐 */}
         <div className="tag-end">
-          <button type="button" className={x.snameBtn} aria-label={`${s.name} 详情`} onClick={onOpen}>
+          <button type="button" className={serversCss.snameBtn} aria-label={`${s.name} 详情`} onClick={onOpen}>
             <StatusDot tone={serverStatusTone(s)}>
-              <span className={`${css.mono} ${x.snameText}`}>{s.name}</span>
+              <span className={`${css.mono} ${serversCss.snameText}`}>{s.name}</span>
             </StatusDot>
           </button>
           <span>
@@ -331,9 +332,9 @@ function ServerRow({
             )}
           </span>
         </div>
-        <div className={x.ssub}>
+        <div className={serversCss.ssub}>
           {s.region_code && (
-            <span className={x.sflag} title={regionTip} role="img" aria-label={regionTip}>
+            <span className={serversCss.sflag} title={regionTip} role="img" aria-label={regionTip}>
               <Flag code={s.region_code} />
             </span>
           )}
@@ -341,20 +342,20 @@ function ServerRow({
         </div>
       </div>
 
-      <div className={x.sload}>{allMetersNull ? <span className={css.faint} title={meterEmptyText(s)}>—</span> : <Meters meters={meters} compact />}</div>
+      <div className={serversCss.sload}>{allMetersNull ? <span className={css.faint} title={meterEmptyText(s)}>—</span> : <Meters meters={meters} compact />}</div>
 
-      <div className={x.snodes} title={nodes.length > 0 ? nodes.join('\n') : undefined}>
+      <div className={serversCss.snodes} title={nodes.length > 0 ? nodes.join('\n') : undefined}>
         <span className={x.snodeCount} title="在役 / 容量：已上线在服务的节点数 / 这台最多能挂几个节点（草稿、已停用的也占）">
           {s.serving_node_count} / {s.capacity_nodes}
         </span>
-        <span className={x.snodeNames}>{nodes.length > 0 ? nodes.join('、') : '—'}</span>
+        <span className={serversCss.snodeNames}>{nodes.length > 0 ? nodes.join('、') : '—'}</span>
       </div>
 
-      <div className={x.sbeat} title={s.last_heartbeat_at ?? undefined}>
+      <div className={serversCss.sbeat} title={s.last_heartbeat_at ?? undefined}>
         {s.enrolled || s.last_heartbeat_at ? heartbeatLabel(s.last_heartbeat_at, now) : '—'}
       </div>
 
-      <div className={x.sact}>
+      <div className={serversCss.sact}>
         {needsToken && (
           <Button size="sm" variant="primary" disabled={busy} onClick={onToken}>
             安装令牌

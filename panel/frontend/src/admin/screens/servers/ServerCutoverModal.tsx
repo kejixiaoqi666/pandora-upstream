@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Button, Checkbox, HoldButton, Input, Modal, QueryView, Select, TextArea } from '../../../ui'
 import { missingCapabilities } from './logic'
 import css from '../nodes/nodes.module.css'
+import cutoverCss from './ServerCutoverModal.module.css'
 import { useServerInstances } from '../nodes/queries'
 import {
   cutoverDraftErrors, cutoverMachineName, cutoverNodeDrafts, cutoverRequestNodes, cutoverRevokeCandidates,
@@ -57,7 +58,7 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
 
   return (
     <Modal open onClose={onClose} size="lg" title={`更换机器 · ${server.name}`} dismissible={!cutover.isPending}>
-      <div className={css.cutoverForm}>
+      <div className={cutoverCss.cutoverForm}>
         <div className={css.faint}>先让新旧机器并行。这里一次切换所选节点的对外地址；提交只表示地址已切换，不表示真实客户端已经验收。</div>
         <QueryView query={instances} rows={2} isEmpty={(list) => list.length === 0} empty={<div className={css.error}>还没有机器接入，请先点“加一台机器”。</div>}>
           {() => (
@@ -72,7 +73,7 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
                 onChange={(e) => chooseTarget(e.target.value)}
               />
               {target ? (
-                <div className={css.cutoverTargetFacts}>
+                <div className={cutoverCss.cutoverTargetFacts}>
                   <span>配置 {target.nodes.config_current}/{target.nodes.expected}</span>
                   <span>运行 {target.nodes.running}/{target.nodes.expected}</span>
                   <span>{missingCapabilities(target)?.length ? `缺 ${missingCapabilities(target)!.length} 项可选能力，提交时按所选节点复核` : '能力清单无已知缺项'}</span>
@@ -87,16 +88,16 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
           <div className={css.faint}>默认选择在役节点；停用节点可按需勾选。新地址可改成真实入口域名，不必等于机器上报 IP。</div>
         </div>
         {errors.nodes ? <div className={css.error}>{errors.nodes}</div> : null}
-        <div className={css.cutoverNodes}>
+        <div className={cutoverCss.cutoverNodes}>
           {drafts.map((n, index) => (
-            <div key={n.id} className={css.cutoverNode}>
+            <div key={n.id} className={cutoverCss.cutoverNode}>
               <Checkbox
                 checked={n.selected}
                 disabled={cutover.isPending}
                 label={n.name}
                 onChange={(e) => setDrafts((old) => old.map((x, j) => j === index ? { ...x, selected: e.target.checked } : x))}
               />
-              <div className={css.cutoverHosts}>
+              <div className={cutoverCss.cutoverHosts}>
                 <Input label="当前地址" mono value={n.from_host} disabled />
                 <Input
                   label="新地址"
@@ -126,7 +127,7 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
           </div>
         ) : null}
         <TextArea label="原因（选填）" rows={2} value={reason} disabled={cutover.isPending} hint="最多 500 个字符，写入审计记录。" onChange={(e) => setReason(e.target.value)} />
-        <div className={css.cutoverWarning}>
+        <div className={cutoverCss.cutoverWarning}>
           {revokeIds.length > 0
             ? '切换后请立即用真实客户端验收。勾选的旧机器会立即断开，验收失败时不能再把地址切回它。'
             : '切换后请立即用真实客户端验收。验收前不要吊销旧机器；失败时重新打开本向导，把地址切回旧值。'}

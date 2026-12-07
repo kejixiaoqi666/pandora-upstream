@@ -1,0 +1,142 @@
+/* 审计日志页的表格与展开详情（从 security.module.css 拆出） */
+.nowrap {
+  white-space: nowrap;
+}
+
+.time {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.correlation {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm);
+  white-space: nowrap;
+}
+
+/* ---- 审计日志表格 -------------------------------------------------------- */
+.auditTableHost {
+  min-width: 0;
+}
+
+/* 桌面八列定宽，窄于 880 时表格内横向滚动 */
+@media (min-width: 640px) {
+  .auditTableHost table {
+    table-layout: fixed;
+    min-width: 880px;
+  }
+}
+
+/* 结果标签后的展开箭头：展开时转向下 */
+.auditOutcome {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.chevron {
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--text-2);
+  border-bottom: 1.5px solid var(--text-2);
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+
+tr[aria-expanded='true'] .chevron {
+  transform: rotate(45deg);
+}
+
+.auditDetail {
+  display: grid;
+  gap: var(--space-8);
+  padding: var(--space-2) var(--space-4) var(--space-8);
+  white-space: normal;
+}
+
+.auditDetailMeta {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  overflow-wrap: anywhere;
+}
+
+.auditDetailList {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  font-size: var(--fs-body-sm);
+}
+
+.auditDetailList > div {
+  display: grid;
+  grid-template-columns: minmax(96px, 160px) minmax(0, 1fr);
+  gap: var(--space-12);
+}
+
+.auditDetailList dt {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.auditDetailList dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.auditDetailSame,
+.auditDetailSame dt {
+  color: var(--text-2);
+}
+
+.auditBefore {
+  color: var(--text-2);
+  text-decoration: line-through;
+}
+
+/* 手机上只剩操作人与结果两列：按内容排，操作人占满剩余宽度
+   （列宽是 Table 写在 col 上的行内样式，只能用 !important 盖掉） */
+@media (max-width: 639px) {
+  .auditTableHost col {
+    width: auto !important;
+  }
+}
+
+.auditWho {
+  display: block;
+  max-width: 220px;
+}
+
+.auditWhoMain {
+  display: block;
+}
+
+.auditWhoSub {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.cellObject {
+  display: block;
+  color: var(--text-2);
+}
+
+.cellAction {
+  font-size: var(--fs-body-sm);
+  white-space: nowrap;
+}
+
+.authMuted {
+  color: var(--text-2);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-12);
+}
