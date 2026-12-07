@@ -95,6 +95,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 - 全仓库用 LF，只有 `*.ps1` 用 CRLF（`.gitattributes`）。
 - 只删注释或只改名、不改行为的全仓批量提交，登记在 `.git-blame-ignore-revs`。
 - 单个 .go 文件不超过 800 行（含测试）。豁免只有 fork 来的 `pdnd/internal/reality/**`、`pdnd/internal/realityquic/**`（保持上游的文件划分以便合上游）。守卫是 panel 的 `tools/refactorcheck/linelimit_test.go` 与 pdnd 的 `linelimit_test.go`；超限按主题拆分，不加豁免，改豁免表要用户授权。
+- 前端（`panel/frontend`）`src/` 下单个 ts、tsx、css 不超过 500 行，测试、story 与 `dev/` 不超过 800 行（生成的 `dev/mock/admin/node-schemas.ts` 除外）；文件名组件大驼峰、hook `useX`、其余小写短横线。守卫是 `panel/frontend/tests/layout.test.ts`，已经超的登记在 `panel/frontend/tests/layout-pending.json`，只许变少；超限按主题拆分。
 
 ## 红线：仓库公开
 

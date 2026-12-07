@@ -11,7 +11,7 @@ globs:
 - 依赖方向是 core → ui → shell → admin / customer，不许反向
   - core 不 import 组件
   - ui 里只有 `QueryView` 依赖 `core/api` 的 `isApiError`
-  - 没有守卫测试，靠约定维持
+  - 守卫：`eslint.config.js` 的 `no-restricted-imports`（两端互不 import、页面只经 `kit/index.ts` 引套件也在那里）
 - core 不持有单例：`TokenStore`、`ApiClient`、`QueryClient` 由各入口经 `shell/runtime.tsx` 的 `createAppRuntime` 各建一份
   - 两个网关的令牌互不通用
 - 访问令牌只在内存（`core/token.ts` 的 `TokenStore`，10-20 起）：两个入口同源（后台只是一个反代前缀），用户端上任何一处 XSS（插槽、人机验证第三方脚本）都能读 localStorage，令牌不许写进任何存储

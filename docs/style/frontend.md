@@ -27,6 +27,8 @@
 
 **页面模块内部怎么分。** schemas（zod）→ queries / api（查询键前缀）→ logic / model（纯函数，配单测）→ 组件；新逻辑放进纯函数层并补测试，组件只负责摆放。出处：`.agents/rules/screens-admin.md`「模块内分层」；例：`admin/screens/nodes/logic.ts`、`customer/screens/subs/model.ts`。
 
+**一个文件一件事，大了就拆。** `src/` 下的 ts、tsx、css 不超过 500 行，测试、story 与 `dev/` 不超过 800 行。判断标准是能用一句话说清这个文件管什么：页面或页签加它独有的小组件放一个文件，弹窗多于两个就单独成文件，纯函数按主题分文件（同目录已有 `defense/exempt.ts`、`defense/rules.ts` 这样的先例），不是凡纯函数都进 `logic.ts`。拆的时候只搬不改：整块原样剪切，只改 import，同一个提交里不顺手改名或改逻辑，测试跟着按同样的主题拆、断言不动。两处以上要用的提到共用层（无组件的进 `core/`，两端组件进 `ui/`，单端组件进各自的 `kit/`，用户端多页面进 `screens/common/`），只有一处用的放回那一处。守卫：`panel/frontend/tests/layout.test.ts`（行数、命名、`common/` 的摆放，已超的登记在 `tests/layout-pending.json` 只许变少）与 `eslint.config.js` 的 `no-restricted-imports`（依赖方向、页面只经 `kit/index.ts` 引套件）。
+
 **待落地。**
 
 - 页面区块（页头和操作区、筛选条加表格加分页、详情页骨架、表单分区和保存条、空状态、危险操作行）做成共用区块，story 跟着区块放（D2、D3）。区块放哪个目录由 D2 定。
@@ -67,8 +69,9 @@
 | CSS Modules 类名 | 小驼峰 | `ui/Table.tsx` 里的 `css.sortButtonRight`、`css.hideMobile` |
 | 全局类 | 只在 `styles/base.css`：`mono`、`num`、`m-only`、`m-only-inline`；用户端首页片段的类统一 `ph-` 前缀 | `styles/base.css`；`panel/frontend/AGENTS.md`（首页片段） |
 | hook | `use` 开头，文件名同 hook 名 | `ui/usePasswordReveal.ts`、`admin/kit/useNow.ts` |
-| 页面模块的纯函数层 | `logic.ts` 或 `model.ts` | `admin/screens/nodes/logic.ts`、`admin/screens/users/model.ts` |
-| 单测 | 小写短横线，`<名字>.test.ts(x)`，和被测文件放一起；跨模块、核对假后端的放 `tests/` | `ui/select-logic.test.ts`、`tests/mock-admin-nodes.test.ts`。现有的 `ui/Modal.test.tsx` 是例外，不必改 |
+| 其余 `.ts` 文件 | 小写短横线 | `core/error-ref.ts`、`admin/screens/security/access-presets.ts`；现有的小驼峰（如 `behaviorLogic.ts`）登记在 `tests/layout-pending.json`，**待落地（整理第 3 批）** 统一改名 |
+| 页面模块的纯函数层 | `logic.ts` 或 `model.ts`；**待落地（整理第 3 批）**：两端统一成数据层 `queries.ts`、纯函数层 `logic.ts`，在此之前新文件照所在目录现有的叫法 | `admin/screens/nodes/logic.ts`、`admin/screens/users/model.ts` |
+| 单测 | 和被测文件同名，`<名字>.test.ts(x)`，和被测文件放一起；跨模块、核对假后端的放 `tests/`，小写短横线 | `ui/select-logic.test.ts`、`ui/Modal.test.tsx`、`tests/mock-admin-nodes.test.ts` |
 | 浏览器用例 | `tests/browser/<场景>.spec.ts` | `tests/browser/customer-buy.spec.ts` |
 | story | `<组件>.stories.tsx`，和组件放一起 | **待落地（D2）** |
 | 查询键 | 数组，第一段是入口（`'admin'` / `'customer'`），第二段是模块 | `['admin', 'palette', 'users', term]`（`admin/entity-search.ts`） |

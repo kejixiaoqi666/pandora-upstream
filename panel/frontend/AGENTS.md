@@ -23,6 +23,9 @@
 - 订阅导入页（`src/customer/import/`）是例外的第三个构建（`vite build --mode import`，只构建、开发期在用户端 vite 的 `/import/import.html?s=<场景>` 看，夹具 `dev/import-page.ts`）：它在订阅域名上下发、引不到 `/assets/`，所以脚本、样式内联（带 `__NONCE__` 占位，面板按请求换成 nonce）、图标内联成 data:，入口 CSP 那几条不适用；只直接引组件文件（`ui/Segmented`、`kit/Btn` 等），`ui/index.ts` 会连带出 worker 文件让构建失败。界面守卫（`tests/ui/`）的截图对比与运行时检查都带着它，场景在 `tests/ui/pages.ts` 的 `IMPORT_SCENES`
 - 只在开发期存在的东西不能进产物：showcase 的 mode 在 build 时会被拒绝，`dev/` 假后端只在 serve 时挂上。守卫：`tests/theme-boot.test.ts`
 - 死代码由 knip 钉住（`npm run lint` = eslint + knip，配置 `knip.jsonc`）：没人用的文件、导出、类型、依赖都报，只给测试用的不算没人用。新加入口（新的 vite mode、node 直接跑的脚本、被 spawn 的文件）要加进 `entry`，否则它和它引的东西全报未使用；误报写进忽略项并注明理由
+- 文件大小、命名、摆放与依赖方向由机器守（规矩见 `docs/style/frontend.md` 第 1、3 节）：
+  - `tests/layout.test.ts`：`src/` 的 ts、tsx、css 不超过 500 行，测试、story 与 `dev/` 不超过 800 行；文件名组件大驼峰、hook `useX`、其余小写短横线；`customer/screens/common/` 里的文件至少两个页面在用。已经不合的登记在 `tests/layout-pending.json`，只许变少：改好了要把登记删掉，改完一批用 `LAYOUT_UPDATE_PENDING=1 npx vitest run tests/layout.test.ts` 重写
+  - `eslint.config.js` 的 `no-restricted-imports`：core → ui → shell → 两端，两端互不 import，页面只经 `kit/index.ts` 引套件（测试与 story 不管）
 - UI 改动怎么做（命令都在 run-pandora skill「假后端」一节）：
   - **小改**（间距、文案、样式、单个组件）：直接改代码。开假后端（`amp orb services ensure`），把 Amp 给的预览地址发给用户，页面热更新只要 0.1–0.2 秒。用户用预览页上的浮动批注按钮直接点元素提意见，意见会回到线程里。改完用 `ui-shots.sh` 截受影响的状态看一遍；改共享组件、令牌、全局样式的，再用冻结时钟（`PANDORA_MOCK_NOW`）跑改前改后的 `ui-diff.sh`，查清波及了哪些页面。
   - **大改**（改布局、改交互流程、重做页面）：先截现状（`ui-shots.sh`），按现有令牌与组件的样子做 2–3 个可交互 HTML 原型（artifact 的 visual，或 `dev/prototype/`），附截图让用户比方向。拍板后用真实组件落地，开预览地址细调；最后走 flow-walk、ux-review（`page-check.js` 带错位检查）与前端检查（verify skill）。
