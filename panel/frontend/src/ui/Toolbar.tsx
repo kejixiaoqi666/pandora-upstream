@@ -1,8 +1,9 @@
-import { forwardRef, useEffect, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Search01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { cx } from './cx'
 import css from './Toolbar.module.css'
+import { useTypedText } from './useTypedText'
 
 export interface ToolbarProps {
   children: ReactNode
@@ -34,30 +35,12 @@ export interface SearchFieldProps
   width?: number | string
 }
 
-/**
- * 框里显示的字由组件自己持有，不等 value 回来：value 常常绕一圈地址（hashchange 是异步的），
- * 直接拿它当受控值，React 会在每次输入后把框改回旧值，中文输入法拼到一半的字就被打断了（12-07 套餐页）
- */
+/** 打字、停手再报、输入法拼字的处理都在 useTypedText */
 export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function SearchField(
   { 'aria-label': ariaLabel, value, onChange, delay = 0, width = 320, className, ...rest },
   ref,
 ) {
-  const [text, setText] = useState(value)
-  const [synced, setSynced] = useState(value)
-  const [composing, setComposing] = useState(false)
-  if (value !== synced) {
-    setSynced(value)
-    setText(value)
-  }
-  useEffect(() => {
-    if (composing || text === value) return
-    if (delay <= 0) {
-      onChange(text)
-      return
-    }
-    const timer = setTimeout(() => onChange(text), delay)
-    return () => clearTimeout(timer)
-  }, [text, value, composing, delay, onChange])
+  const typed = useTypedText(value, onChange, delay)
   return (
     <label className={css.search} style={{ width }}>
       <span className={css.icon}>
@@ -69,14 +52,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
         aria-label={ariaLabel}
         className={cx(css.input, className)}
         {...rest}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onCompositionStart={() => setComposing(true)}
-        onCompositionEnd={(e) => {
-          // 各浏览器 compositionend 与选字那次 input 的先后不一，按框里的最终值补一次
-          setText(e.currentTarget.value)
-          setComposing(false)
-        }}
+        {...typed}
       />
     </label>
   )

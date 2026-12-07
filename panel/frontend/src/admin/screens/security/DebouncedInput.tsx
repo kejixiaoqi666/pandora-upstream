@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
-import { Input } from '../../../ui'
+import { Input, useTypedText } from '../../../ui'
 
-/** 筛选输入框：停手 300ms 后回写地址；地址被外部改了（前进后退、从别的页面带筛选跳进来）跟着地址走 */
+/**
+ * 筛选输入框：停手 300ms 后回写地址；地址被外部改了（前进后退、从别的页面带筛选跳进来）跟着地址走；
+ * 输入法拼字期间不回写，选完字才算（与 SearchField 同一份 useTypedText）
+ */
 export function DebouncedInput({
   value,
   onChange,
@@ -17,16 +19,6 @@ export function DebouncedInput({
   mono?: boolean
   fieldClassName?: string
 }) {
-  const [text, setText] = useState(value)
-  const [synced, setSynced] = useState(value)
-  if (value !== synced) {
-    setSynced(value)
-    setText(value)
-  }
-  useEffect(() => {
-    if (text === value) return
-    const timer = setTimeout(() => onChange(text), 300)
-    return () => clearTimeout(timer)
-  }, [text, value, onChange])
-  return <Input size="sm" mono={mono} aria-label={ariaLabel} fieldClassName={fieldClassName} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} />
+  const typed = useTypedText(value, onChange, 300)
+  return <Input size="sm" mono={mono} aria-label={ariaLabel} fieldClassName={fieldClassName} placeholder={placeholder} {...typed} />
 }
