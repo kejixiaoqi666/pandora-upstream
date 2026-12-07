@@ -126,8 +126,8 @@ export interface ApiClient {
   openStream(path: string, signal?: AbortSignal): Promise<Response>
   /**
    * 凭 refresh cookie 换一枚新的 access（开机恢复登录、其它标签页登录后本页跟上时由 runtime 调）：
-   * 成功写进 TokenStore 并返回 true；被拒（429 以外的 4xx：cookie 无效、过期或被吊销）返回 false、不动令牌；
-   * 429、5xx 与断网抛 ApiError（断网是 network_error），调用方按「暂时连不上」处理。与 401 后的刷新共用同一次单飞与跨标签页锁。
+   * 成功写进 TokenStore 并返回 true；被拒（409 与 429 以外的 4xx：cookie 无效、过期或被吊销）返回 false、不动令牌；
+   * 409、429、5xx 与断网抛 ApiError（断网是 network_error），调用方按「暂时连不上」处理。与 401 后的刷新共用同一次单飞与跨标签页锁。
    */
   refreshSession(): Promise<boolean>
 }
@@ -224,9 +224,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return true
     }
     // 4xx（cookie 无效或被吊销、来源检查不过、没有这个接口）都是刷新被拒；
-    // 429（面板或 nginx 限速，同一出口 IP 后面人多时会碰到）与 5xx 是暂时故障，抛给调用方、不清令牌
+    // 409（并发刷新 CAS 竞争）、429（面板或 nginx 限速）与 5xx 是暂时故障，抛给调用方、不清令牌
     const error = await readError(res)
-    if (error.status === 429) throw error
+    if (error.status === 409 || error.status === 429) throw error
     if (error.status >= 400 && error.status < 500) return false
     throw error
   }
