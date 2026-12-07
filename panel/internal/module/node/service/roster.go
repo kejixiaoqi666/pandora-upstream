@@ -123,15 +123,19 @@ func (s *Service) poolRosters(ctx context.Context, pools []uuid.UUID, withEntrie
 		return nil, nil, err
 	}
 	userIDs := make([]uuid.UUID, 0, len(subs))
-	versionIDs := make([]uuid.UUID, 0)
+	seenUsers := make(map[uuid.UUID]struct{}, len(subs))
+	versionIDs := make([]uuid.UUID, 0, 16)
+	seenVersions := make(map[uuid.UUID]struct{}, 16)
 	for _, sub := range subs {
-		userIDs = append(userIDs, sub.UserID)
-		versionIDs = append(versionIDs, sub.PlanVersionID)
+		if _, ok := seenUsers[sub.UserID]; !ok {
+			seenUsers[sub.UserID] = struct{}{}
+			userIDs = append(userIDs, sub.UserID)
+		}
+		if _, ok := seenVersions[sub.PlanVersionID]; !ok {
+			seenVersions[sub.PlanVersionID] = struct{}{}
+			versionIDs = append(versionIDs, sub.PlanVersionID)
+		}
 	}
-	slices.SortFunc(userIDs, compareUUID)
-	userIDs = slices.Compact(userIDs)
-	slices.SortFunc(versionIDs, compareUUID)
-	versionIDs = slices.Compact(versionIDs)
 
 	groups, err := s.users.ActiveUserGroups(ctx, userIDs)
 	if err != nil {
@@ -160,8 +164,11 @@ func (s *Service) poolRosters(ctx context.Context, pools []uuid.UUID, withEntrie
 		wanted[p] = true
 	}
 	users := make(map[uuid.UUID][]RosterUser, len(pools))
-	// entries 是每份可服务订阅（账号 active、没被 strict 排除）的名单项，按订阅 id，独立节点授权并名单时用
-	entries := make(map[uuid.UUID]RosterUser)
+	// entries 是每份可服务订阅（账号 active、没被 strict 排除）的名单项，按订阅 id，仅在存在独立节点授权时才构建
+	var entries map[uuid.UUID]RosterUser
+	if withEntries {
+		entries = make(map[uuid.UUID]RosterUser, len(subs))
+	}
 	// subs 已按 NodeUID 升序，追加后每个池的名单天然有序
 	for _, sub := range subs {
 		if excluded[sub.ID] {
@@ -174,7 +181,9 @@ func (s *Service) poolRosters(ctx context.Context, pools []uuid.UUID, withEntrie
 		if sub.Admin {
 			// 管理员的订阅进每一个池：不看套餐绑池、池的用户组限定，也不套用套餐版本的限速、设备数与连接数上限（只认订阅上的设备数覆盖）
 			u := RosterUser{UID: sub.NodeUID, UUID: sub.ProxyUUID, DeviceLimit: adminDeviceLimit(sub.DeviceLimit)}
-			entries[sub.ID] = u
+			if withEntries {
+				entries[sub.ID] = u
+			}
 			for _, p := range pools {
 				users[p] = append(users[p], u)
 			}
@@ -194,7 +203,9 @@ func (s *Service) poolRosters(ctx context.Context, pools []uuid.UUID, withEntrie
 			// 连接数上限只来自套餐版本（没有订阅级覆盖），管理员订阅不套（同限速）
 			u.ConnLimit = clampUint32(*v.MaxConns)
 		}
-		entries[sub.ID] = u
+		if withEntries {
+			entries[sub.ID] = u
+		}
 		if sub.GrantOnly {
 			// 订阅已过期、只因独立节点授权在名单里：只并进授权节点（withGrantedUsers），不进套餐绑的池
 			continue
@@ -210,8 +221,10 @@ func (s *Service) poolRosters(ctx context.Context, pools []uuid.UUID, withEntrie
 		if list == nil {
 			list = []RosterUser{}
 		}
-		// rosterVersion 发现无序会先排序；这里保持名单本身也有序（契约：按 UID 升序）
-		slices.SortFunc(list, compareRosterUser)
+		// subs 按 NodeUID 升序，通常已经有序；仅在无序时重排
+		if !slices.IsSortedFunc(list, compareRosterUser) {
+			slices.SortFunc(list, compareRosterUser)
+		}
 		out[p] = poolRoster{users: list, version: rosterVersion(list)}
 	}
 	return out, entries, nil
