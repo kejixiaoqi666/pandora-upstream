@@ -3,18 +3,99 @@ package render
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
+	"fmt"
 	"math"
 	"slices"
-	"strconv"
 	"unsafe"
 )
 
-const configDigestVersion = "pandora-render-cfg-v1"
+const configDigestVersion = "pandora-render-cfg-v2"
 
-// ConfigDigest 对一次订阅渲染的配置决定因子算确定性 SHA-256 摘要，用于 HTTP 弱 ETag。
+// builtinAssetsDigest 在包初始化时对全部内置模板与规则常量算固定摘要：
+// 即使在无注入版本号且 vcs.revision 缺失的构建环境下改动内置规则或模板，ETag 仍会变化。
+var builtinAssetsDigest = computeBuiltinAssetsDigest()
+
+func computeBuiltinAssetsDigest() [32]byte {
+	h := sha256.New()
+	var num [8]byte
+	addStr := func(s string) {
+		binary.LittleEndian.PutUint64(num[:], uint64(len(s)))
+		_, _ = h.Write(num[:])
+		if len(s) > 0 {
+			_, _ = h.Write([]byte(s))
+		}
+	}
+	addStrs := func(xs []string) {
+		binary.LittleEndian.PutUint64(num[:], uint64(len(xs)))
+		_, _ = h.Write(num[:])
+		for _, s := range xs {
+			addStr(s)
+		}
+	}
+
+	addStr(configDigestVersion)
+	for _, s := range []string{
+		defaultClashTemplate,
+		defaultClashMetaTemplate,
+		clashMetaDNSCore,
+		clashMetaDoH,
+		clashMetaFakeIPDNSCore,
+		clashMetaDefaultNameserver,
+		clashMetaForeignDoH,
+		clashMetaFakeIPFilter,
+		clashMetaRulesHead,
+		clashMetaRulesTail,
+		clashMetaRulesMatch,
+		claudeRuleData,
+		clashMetaAIRules,
+		clashMetaStreamRules,
+		probeGstatic,
+		coverLogLevelLine,
+		defaultSurgeTemplate,
+		defaultLoonTemplate,
+		defaultSurfboardTemplate,
+		antigravityGroup,
+		antigravityDomainRegex,
+		claudeProcessRegex,
+		DefaultSingboxGeositeURLPrefix,
+		DefaultSingboxGeoIPURLPrefix,
+		singboxTunTag,
+		singboxDNSRemoteTag,
+		singboxDNSDirectTag,
+		singboxDNSRemoteServer,
+		singboxDNSDirectServer,
+		singboxRuleSetHTTPClient,
+		infoMethod,
+		expiredPlaceholderHost,
+	} {
+		addStr(s)
+	}
+	addStrs(antigravitySingboxFieldOrder)
+	addStrs(claudeProcessPatterns)
+	addStrs(ReservedGroupNames)
+	addStrs(singboxFieldOrder)
+
+	if b, err := json.Marshal(protocolPrefixes); err == nil {
+		addStr(string(b))
+	}
+	if b, err := json.Marshal(typeAliases); err == nil {
+		addStr(string(b))
+	}
+	if b, err := json.Marshal(clashClientParams); err == nil {
+		addStr(string(b))
+	}
+
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return sum
+}
+
+// ConfigDigest 对一次订阅渲染的配置决定因子、构建版本（buildTag）与内置规则模板算确定性 SHA-256 摘要，用于 HTTP 弱 ETag。
 // 有意排除随流量与时间变化的 InfoLines（以及非 Shadowrocket / SIP008 格式的 Status），
-// 使流量消耗不破坏客户端 304 缓存，同时避免为了计算 ETag 重新完整渲染整份订阅。
-func ConfigDigest(r Request, wmMark string) [32]byte {
+// 使流量消耗不破坏客户端 304 缓存，同时避免为了计算 ETag 重新完整渲染整份订阅；
+// 并通过 buildTag 与 builtinAssetsDigest 保证服务发版改动渲染代码或内置规则时客户端不会卡在旧配置 304。
+func ConfigDigest(r Request, wmMark, buildTag string) [32]byte {
 	h := sha256.New()
 	var num [8]byte
 	writeU64 := func(v uint64) {
@@ -56,21 +137,26 @@ func ConfigDigest(r Request, wmMark string) [32]byte {
 		}
 	}
 
-	writeStr(configDigestVersion)
+	_, _ = h.Write(builtinAssetsDigest[:])
+	writeStr(buildTag)
 	writeStr(string(r.Format))
 	writeStr(r.ProxyUUID)
 	if r.Format == FormatSingbox {
-		// 仅 sing-box 模板方言与特征开关看 UA
+		// 仅 sing-box 模板方言与特征开关看 UA 与 Options.Singbox
 		writeStr(r.UA)
+		writeStr(r.Options.Singbox.GeositeURLPrefix)
+		writeStr(r.Options.Singbox.GeoIPURLPrefix)
+		writeBool(r.Options.Singbox.BlockAds)
 	}
-	writeStr(r.Options.Singbox.GeositeURLPrefix)
-	writeStr(r.Options.Singbox.GeoIPURLPrefix)
-	writeBool(r.Options.Singbox.BlockAds)
 	writeStrSlice(r.Types)
 	writeStrSlice(r.Keywords)
 	writeBool(r.ProtocolPrefix)
-	writeBool(r.ClashFakeIP)
-	writeStr(r.SubscribeURL)
+	if r.Format == FormatClash {
+		writeBool(r.ClashFakeIP)
+	}
+	if r.Format == FormatSurge || r.Format == FormatSurfboard {
+		writeStr(r.SubscribeURL)
+	}
 	writeSortedMapStr(r.Covers)
 	writeStr(r.DoHURL)
 	writeSortedMapStr(r.HostRewrites)
@@ -84,10 +170,17 @@ func ConfigDigest(r Request, wmMark string) [32]byte {
 		writeU64(uint64(r.Status.Upload))
 		writeU64(uint64(r.Status.Download))
 		writeU64(uint64(r.Status.Total))
-		if !r.Status.Expire.IsZero() {
-			writeU64(uint64(r.Status.Expire.UnixNano()))
-		} else {
-			writeU64(0)
+		if r.Format == FormatShadowrocket {
+			if !r.Status.Expire.IsZero() {
+				writeU64(uint64(r.Status.Expire.UnixNano()))
+			} else {
+				writeU64(0)
+			}
+			locName := "UTC"
+			if r.Status.Loc != nil {
+				locName = r.Status.Loc.String()
+			}
+			writeStr(locName)
 		}
 	}
 
@@ -99,7 +192,6 @@ func ConfigDigest(r Request, wmMark string) [32]byte {
 		writeStr(g.Preset)
 	}
 
-	var keyScratch []string
 	var hashAny func(v any)
 	hashAny = func(v any) {
 		switch x := v.(type) {
@@ -120,9 +212,15 @@ func ConfigDigest(r Request, wmMark string) [32]byte {
 		case float64:
 			_, _ = h.Write([]byte{'f'})
 			writeU64(math.Float64bits(x))
+		case json.Number:
+			_, _ = h.Write([]byte{'N'})
+			writeStr(string(x))
 		case []string:
 			_, _ = h.Write([]byte{'S'})
 			writeStrSlice(x)
+		case map[string]string:
+			_, _ = h.Write([]byte{'M'})
+			writeSortedMapStr(x)
 		case []any:
 			_, _ = h.Write([]byte{'a'})
 			writeU64(uint64(len(x)))
@@ -133,22 +231,25 @@ func ConfigDigest(r Request, wmMark string) [32]byte {
 			_, _ = h.Write([]byte{'m'})
 			writeU64(uint64(len(x)))
 			if len(x) > 0 {
-				ks := keyScratch[:0]
+				ks := make([]string, 0, len(x))
 				for k := range x {
 					ks = append(ks, k)
 				}
 				slices.Sort(ks)
-				keyScratch = ks
-				// 递归内层不能复用同一底层切片
-				local := slices.Clone(ks)
-				for _, k := range local {
+				for _, k := range ks {
 					writeStr(k)
 					hashAny(x[k])
 				}
 			}
 		default:
 			_, _ = h.Write([]byte{'?'})
-			writeStr(strconv.Itoa(len(r.Nodes)))
+			writeStr(fmt.Sprintf("%T", v))
+			if b, err := json.Marshal(v); err == nil {
+				writeU64(uint64(len(b)))
+				_, _ = h.Write(b)
+			} else {
+				writeStr(fmt.Sprintf("%#v", v))
+			}
 		}
 	}
 

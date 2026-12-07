@@ -63,3 +63,13 @@ func buildRevision(injected string, settings []debug.BuildSetting) (rev, source 
 	}
 	return "未记录（构建未注入提交号）", "发版脚本注入或 Go build info", false
 }
+
+// appBuildTag 返回供订阅 ETag 使用的构建版本标识：发版版本号 + 提交号（优先发版注入，回落到 vcs.revision）。
+func appBuildTag() string {
+	var settings []debug.BuildSetting
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		settings = bi.Settings
+	}
+	rev, _, _ := buildRevision(buildCommit, settings)
+	return buildVersion + "@" + rev
+}

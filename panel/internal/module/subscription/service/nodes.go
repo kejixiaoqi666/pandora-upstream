@@ -76,6 +76,8 @@ type Delivery struct {
 	DoHLimitPerHour int
 	// Extras 是订阅附加设置（信息节点、协议前缀）的读取面；nil 时全部按缺省（关）
 	Extras ExtrasSettings
+	// BuildTag 是当前服务构建版本标识（发版版本 + 提交），用于使订阅 ETag 在发版后自动失效
+	BuildTag string
 }
 
 // UseDelivery 只在启动装配时调用（不并发安全）。没装配时拉取、链接列表、换链接回 ErrDeliveryUnavailable。

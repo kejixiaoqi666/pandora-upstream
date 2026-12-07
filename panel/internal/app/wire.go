@@ -356,6 +356,7 @@ func buildServices(r *runtime) (*services, error) {
 			GeoIPURLPrefix:   cfg.Subscription.Singbox.GeoIPURLPrefix,
 			BlockAds:         cfg.Subscription.Singbox.BlockAds,
 		}},
+		BuildTag: appBuildTag(),
 	})
 	// 订阅域名分数（有效权重 = 基础权重 × 分数）放 Redis，多进程共享；Redis 不可用时按基础权重
 	subSvc.UseDomainScores(r.redis)
