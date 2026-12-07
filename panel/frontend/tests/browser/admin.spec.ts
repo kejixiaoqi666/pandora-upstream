@@ -1,6 +1,6 @@
 import { grant, newUser, subscriptionsOf, type User } from './api.ts'
-import { card, expect, go, narrowShot, openAdmin, openCustomer, payByCashier, seen, step, test, text, submit } from './fixtures.ts'
-import { chromium, type Locator, type Page } from '@playwright/test'
+import { card, expect, go, narrowShot, openAdmin, openCustomer, payByCashier, ready, seen, step, test, text, submit } from './fixtures.ts'
+import type { Locator, Page } from '@playwright/test'
 
 // ============================================================================
 //  后台（C1–C4 与赠送）：人工开单弹窗。入口是用户抽屉「为其开单」跳的约定地址
@@ -167,7 +167,7 @@ test('L1：页标题、页签、筛选栏与表格首列对齐', async ({ browse
     await page.goto(path)
     await expect(page.locator('main h1')).toBeVisible()
     // 真面板的种子数据里这几页不一定有行：没有行时只比页签
-    await page.waitForLoadState('networkidle')
+    await ready(page)
     const edges = await page.evaluate(() => {
       const main = document.querySelector('main')!
       const textLeft = (el: Element | null) => {
@@ -202,10 +202,9 @@ test('L1：页标题、页签、筛选栏与表格首列对齐', async ({ browse
 //  无头 Chromium 默认藏滚动条，量不出「有滚动条的页往左偏半条滚动条」，所以这里自己起一个显示滚动条的浏览器；
 //  高 1300 让一部分页面不满一屏、没有滚动条，两种页同台比较
 // ============================================================================
-test('L3：每一页标题离面板左边一样远', async ({ browserName }) => {
+test('L3：每一页标题离面板左边一样远', async ({ browserName, scrollbars }) => {
   test.skip(browserName !== 'chromium', '只在 Chromium 上能显示滚动条')
-  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
-  const page = await openAdmin(browser)
+  const page = await openAdmin(scrollbars)
   const paths = ['/#/dash', '/#/users/list', '/#/tickets', '/#/plans', '/#/billing/orders', '/#/marketing/coupons', '/#/reseller/applications', '/#/nodes/nodes', '/#/servers', '/#/subscription', '/#/payment/providers', '/#/content/announce', '/#/system/site', '/#/security/todo']
   const bad: string[] = []
   const sizes: Array<[number, number]> = [[1280, 900], [1440, 900], [1920, 1300], [2560, 1440]]
@@ -215,7 +214,7 @@ test('L3：每一页标题离面板左边一样远', async ({ browserName }) => 
     for (const path of paths) {
       await page.goto(path)
       await expect(page.locator('main h1')).toBeVisible()
-      await page.waitForLoadState('networkidle')
+      await ready(page)
       xs.set(
         path,
         await page.evaluate(() => {
@@ -229,7 +228,6 @@ test('L3：每一页标题离面板左边一样远', async ({ browserName }) => 
     const values = [...new Set(xs.values())]
     if (values.length > 1) bad.push(`${width}×${height}: ${[...xs].map(([p, x]) => `${p}=${x}`).join(' ')}`)
   }
-  await browser.close()
   expect(bad, bad.join('\n')).toEqual([])
 })
 
@@ -258,7 +256,7 @@ test('W1：表格里的短值不折行', async ({ browser }) => {
   for (const path of ['/#/marketing/coupons', '/#/users/list', '/#/billing/orders', '/#/plans', '/#/nodes/nodes', '/#/nodes/pools', '/#/payment/providers', '/#/reseller/applications', '/#/content/announce', '/#/security/todo/behavior']) {
     await page.goto(path)
     await expect(page.locator('main h1')).toBeVisible()
-    await page.waitForLoadState('networkidle')
+    await ready(page)
     const found = await page.evaluate(() => {
       const out: string[] = []
       for (const td of document.querySelectorAll('main tbody td')) {

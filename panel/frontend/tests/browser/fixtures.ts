@@ -1,4 +1,4 @@
-import { test as base, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { test as base, chromium, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { epayNotify, freshIp, type User } from './api.ts'
@@ -12,23 +12,82 @@ import { loadWorld, type World } from './seed.ts'
 
 export { expect }
 
-export const test = base.extend<object, { world: World }>({
+export const test = base.extend<{ closeContexts: void; scrollbars: Browser }, { world: World }>({
   // Playwright 的夹具约定：第一个参数必须是解构写法，这个夹具不依赖别的夹具
   // eslint-disable-next-line no-empty-pattern
   world: [async ({}, use) => use(loadWorld()), { scope: 'worker' }],
+  // 用例经 openCustomer / openAdmin 在共用浏览器里开的上下文，用例结束时由夹具关掉，失败、超时也关；
+  // 不关的话每条用例的应用都留在这个 worker 的浏览器里接着轮询、连着事件流
+  closeContexts: [
+    async ({ browser }, use) => {
+      await use()
+      await Promise.all(browser.contexts().map((c) => c.close()))
+    },
+    { auto: true },
+  ],
+  // 无头 Chromium 缺省藏滚动条；要量「有滚动条的页往左偏」的用例用这个显示滚动条的浏览器，用完（含失败）由夹具关掉
+  // eslint-disable-next-line no-empty-pattern
+  scrollbars: async ({}, use) => {
+    const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+    await use(browser)
+    await browser.close()
+  },
 })
 
 const WIDE = { width: 1280, height: 900 }
 const NARROW = { width: 375, height: 812 }
 
 async function newContext(browser: Browser, baseURL: string): Promise<BrowserContext> {
-  return browser.newContext({
+  const context = await browser.newContext({
     baseURL,
     viewport: WIDE,
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
     extraHTTPHeaders: { 'X-Real-IP': freshIp() },
   })
+  watchTraffic(context)
+  return context
+}
+
+/**
+ * 每个上下文在途的请求数与最近一次网络动静，给 ready() 用。登录后的实时事件流（GET v1/events）是 fetch 建的长连接，一直不结束，不算。
+ * 不用 Playwright 的 networkidle：它把这条流算作在途请求，流连上以后永远等不到；而 hash 跳页不换文档，
+ * 登录页上已经触发过的 networkidle 留着，之后的等待又什么都没等（12-07，L1、L3 偶发卡满 20 秒）
+ */
+const traffic = new WeakMap<BrowserContext, { inflight: number; at: number }>()
+function watchTraffic(context: BrowserContext): void {
+  const state = { inflight: 0, at: Date.now() }
+  traffic.set(context, state)
+  const stream = (url: string) => /\/v1\/events(\?|$)/.test(url)
+  context.on('request', (r) => {
+    if (stream(r.url())) return
+    state.inflight++
+    state.at = Date.now()
+  })
+  const done = (r: { url(): string }) => {
+    if (stream(r.url())) return
+    state.inflight = Math.max(0, state.inflight - 1)
+    state.at = Date.now()
+  }
+  context.on('requestfinished', done)
+  context.on('requestfailed', done)
+}
+
+/**
+ * 跳页后等页面就绪，再量版面：main 里没有加载中的标记（表格、统计条加载时带 aria-busy），且这一页发的请求都回来了
+ * （没有在途请求、500ms 内没有新请求）。只等某个定位器不够：量的是整页（有没有滚动条、有没有行），有的页没有行、
+ * 加载中也不是处处带 aria-busy；只等某个接口也不够：每页的接口不同，hash 跳回看过的页时 React Query 有缓存、不一定再发请求
+ */
+export async function ready(page: Page): Promise<void> {
+  await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0)
+  const state = traffic.get(page.context())!
+  await expect
+    .poll(() => state.inflight === 0 && Date.now() - state.at >= 500, {
+      message: `${page.url()} 的请求 15 秒内没停下来（在途 ${state.inflight}）`,
+      timeout: 15_000,
+      intervals: [100],
+    })
+    .toBe(true)
 }
 
 /** 用户端：打开登录页（`/` 在首页开着时是首页），填邮箱与口令，落到「我的套餐」 */
