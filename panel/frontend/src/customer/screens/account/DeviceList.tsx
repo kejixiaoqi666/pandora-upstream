@@ -2,7 +2,8 @@ import { useRef, useState, type ReactNode } from 'react'
 import { isApiError } from '../../../core/api'
 import { AnimatePresence, HoldButton, QueryView, useExitAnimation, useToast } from '../../../ui'
 import { Btn, Icon, Row, Rows, SectionTitle, Sheet } from '../../kit'
-import css from './Account.module.css'
+import acct from './Account.module.css'
+import css from './DeviceList.module.css'
 import { useRevokeOtherSessions, useRevokeSession, useSessions, type Session } from './api'
 import { deviceKind, deviceName, groupDevices, lastSeenLabel, loginAtLabel } from './model'
 import { failureText } from '../../../core/error-ref'
@@ -238,7 +239,7 @@ function RevokeOthersSheet({ open, onClose }: { open: boolean; onClose: () => vo
         </>
       }
     >
-      <p className={css.sheetLead}>其他设备都要重新登录，这台不受影响。</p>
+      <p className={acct.sheetLead}>其他设备都要重新登录，这台不受影响。</p>
       <p className={css.devKeep}>已添加到 App 里的套餐照常能用</p>
     </Sheet>
   )
