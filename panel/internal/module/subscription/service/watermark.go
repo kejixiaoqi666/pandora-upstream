@@ -23,12 +23,21 @@ func markFor(h Hasher, credID uuid.UUID) string {
 	return render.MarkFromDigest(h.HMAC(crypto.InfoHMACSubWatermark, credID[:]))
 }
 
+// watermarkMark 返回启用了正文水印时的凭据标记，空串表示这次不下发水印。
+func (s *Service) watermarkMark(d *Delivery, f render.Format, credID uuid.UUID) string {
+	if s.wm == nil || !s.wm.WatermarkOn() || !render.WatermarkFormat(f) {
+		return ""
+	}
+	return markFor(d.Hasher, credID)
+}
+
 // applyWatermark 在开关打开时把标记写进正文；不支持的格式原样返回。
 func (s *Service) applyWatermark(d *Delivery, body []byte, f render.Format, credID uuid.UUID) []byte {
-	if s.wm == nil || !s.wm.WatermarkOn() || !render.WatermarkFormat(f) {
+	mark := s.watermarkMark(d, f, credID)
+	if mark == "" {
 		return body
 	}
-	return render.Watermark(body, f, markFor(d.Hasher, credID))
+	return render.Watermark(body, f, mark)
 }
 
 // sniMarkFor 是一份凭据的专属 SNI 短码：与水印同为凭据 id 的 HMAC，但用独立的 info，两者互相推不出。
