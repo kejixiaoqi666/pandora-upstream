@@ -81,7 +81,6 @@ func TestScalePerfHotspots(t *testing.T) {
 	t.Setenv("PANDORA_AUTH_ADMIN_JWT_SECRET", strings.Repeat("b", 32))
 
 	cfg := testConfig(t)
-	cfg.Database.URL = cfg.Database.URL // keep secret loaded by testConfig? Reset URLs:
 	r := &runtime{cfg: cfg, log: zap.NewNop(), db: gdb, redis: rdb}
 	svc, err := buildServices(r)
 	if err != nil {
