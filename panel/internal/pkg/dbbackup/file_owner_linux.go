@@ -52,7 +52,7 @@ func requireSecureResolvedParent(parent string) error {
 }
 
 func validateCheckpointHookPath(path string) error {
-	if filepath.Clean(filepath.Dir(path)) != checkpointHookRoot {
+	if !isCleanAbs(path) || filepath.Dir(path) != checkpointHookRoot {
 		return errors.New("独立检查点复制 Hook 必须位于固定受保护目录")
 	}
 	return nil

@@ -20,7 +20,7 @@ import (
 var checkpointHookRoot = "/opt/pandora/checkpoint-sink"
 
 func ReplicateTrustedCheckpoint(ctx context.Context, hookPath, checkpointPath string) error {
-	if filepath.Clean(filepath.Dir(hookPath)) != checkpointHookRoot {
+	if !isCleanAbs(hookPath) || filepath.Dir(hookPath) != checkpointHookRoot {
 		return errors.New("独立检查点复制 Hook 必须位于固定受保护目录")
 	}
 	hook, info, err := openSecureRegular(hookPath, 16<<20, true)

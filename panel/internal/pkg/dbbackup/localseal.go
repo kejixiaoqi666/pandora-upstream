@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -147,7 +146,7 @@ func SealLocalBackup(archive, checksum, identityPath, recipient string) (string,
 
 // VerifyLocalSeal 核本地备份：归档与校验文件对得上，封条是 <归档>.seal、格式对、HMAC 与这台安装的私钥算出来的一致
 func VerifyLocalSeal(archive, checksum, sealPath, identityPath string) error {
-	if filepath.Clean(sealPath) != filepath.Clean(archive+".seal") {
+	if !isCleanAbs(archive) || !isCleanAbs(sealPath) || sealPath != archive+".seal" {
 		return errors.New("封条路径必须是 <归档>.seal")
 	}
 	pair, err := VerifyLocalPair(archive, checksum)
