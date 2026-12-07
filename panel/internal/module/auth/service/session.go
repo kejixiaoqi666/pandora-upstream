@@ -151,7 +151,7 @@ func (s *Service) Refresh(ctx context.Context, audience, raw string) (Tokens, er
 		}
 		return tok, nil
 	}
-	return Tokens{}, errSessionInvalid
+	return Tokens{}, errs.Newf(errs.Conflict, "登录状态正在刷新，请稍后重试")
 }
 
 // refreshReused 处理 refresh 重放：吊销会话并写 anonymous 的 session.refresh_reuse 审计，返回 401。
