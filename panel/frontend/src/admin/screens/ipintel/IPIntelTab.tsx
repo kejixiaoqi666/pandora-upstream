@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { agoText, formatCount, formatDateTime, relativeTime } from '../../../core/format'
 import { href } from '../../../core/router'
 import { Card, FilterTabs, Pager, QueryView, SearchField, Segmented, Select, StatStrip, Table, Tag, type StatItem, type TableColumn } from '../../../ui'
-import { KIND_LABEL, kindTone, scenarioLabel } from '../defense/logic'
+import { KIND_LABEL, kindTone } from '../defense/sources'
+import { scenarioLabel } from '../defense/overview'
 import { useIPSources, useIPSummary } from './queries'
 import {
   actionText,

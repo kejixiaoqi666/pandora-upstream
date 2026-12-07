@@ -1,6 +1,7 @@
 import type { TagTone } from '../../../ui'
 import { formatCount } from '../../../core/format'
-import { MODE_LABEL, STALE_MS } from './logic'
+import { MODE_LABEL } from './logic'
+import { STALE_MS } from './sync'
 import type { DefenseMode, DefensePolicy, DefenseRule, GreyList, Greylist, RiskEvidence, RuleStatus, RulesBundle, RulesNode } from './schemas'
 
 // ---------------------------------------------------------------------------

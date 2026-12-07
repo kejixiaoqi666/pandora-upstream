@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { formatCount, formatDateTime, relativeTime } from '../../../core/format'
 import { Button, Card, QueryView, StatStrip, Table, Tag, type TableColumn } from '../../../ui'
 import { gateSummary } from './exempt'
-import { nodeModeLabel } from './logic'
+import { nodeModeLabel } from './overview'
 import { useRules } from './queries'
 import { ConfirmRuleModal, GreylistModal, PolicyModal, RejectAllModal, RevokeRuleModal, RuleModal } from './RulesModals'
 import {

@@ -18,7 +18,7 @@ import {
   sourceTag,
   type ExemptionForm,
 } from './exempt'
-import { asnLine, classTitle, confidenceText } from './logic'
+import { asnLine, classTitle, confidenceText } from './sources'
 import { useExemptions, useFailure, useIntentKey, useInvalidateDefense, useReplay } from './queries'
 import { exemptionSchema, ownSourceSchema, type Exemption, type ExemptionList, type OwnSource, type ReplayReport, type ReplaySource } from './schemas'
 import { noContent } from '../../../core/api'

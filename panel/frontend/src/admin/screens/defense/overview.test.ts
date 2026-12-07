@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calmLine, clampWindow, dispositionOf, inboundName, remainText, scenarioHint, scenarioLabel, severityTone, sourceReason, verdictLabel, windowOptions, ATTENTION_PATH } from './logic'
+import { calmLine, clampWindow, dispositionOf, inboundName, remainText, scenarioHint, scenarioLabel, severityTone, sourceReason, verdictLabel, windowOptions, ATTENTION_PATH, barSpanHours, hourBars, levelLabel } from './overview'
 import type { DefenseAttention, SourceRisk } from './schemas'
 
 const NOW = new Date('2026-11-09T12:00:00Z')
@@ -102,5 +102,49 @@ describe('统计窗口跟着小时统计的保留期', () => {
     expect(clampWindow(2160, 1000)).toBe(720)
     expect(clampWindow(168, 720)).toBe(168)
     expect(clampWindow(2160, 2160)).toBe(2160)
+  })
+})
+
+describe('hourBars', () => {
+  const END = '2026-10-30T12:20:00Z' // 当前整点 12:00，最后一根含它
+  const h = (iso: string, events: number) => ({ hour: iso, events, sources: 1 })
+
+  it('fills quiet hours with zero so the axis is even, ending at the current hour', () => {
+    const bars = hourBars([h('2026-10-30T12:00:00Z', 200), h('2026-10-30T10:00:00Z', 100), h('2026-10-30T09:00:00Z', 1)], 24, END)
+    expect(bars).toHaveLength(24)
+    expect(bars[23]).toMatchObject({ start: '2026-10-30T12:00:00.000Z', span: 1, events: 200, pct: 100 })
+    expect(bars[22]!.events).toBe(0)
+    expect(bars[21]).toMatchObject({ events: 100, pct: 50 })
+    expect(bars[20]).toMatchObject({ events: 1, pct: 4 })
+    expect(bars[0]!.start).toBe('2026-10-29T13:00:00.000Z')
+  })
+  it('ignores rows outside the window and handles an empty window', () => {
+    const bars = hourBars([h('2026-10-28T00:00:00Z', 999), h('2026-10-30T13:00:00Z', 999)], 24, END)
+    expect(bars.every((b) => b.events === 0 && b.pct === 0)).toBe(true)
+    expect(hourBars([], 24, END)).toHaveLength(24)
+  })
+  it('groups hours into wider bars for long windows', () => {
+    expect(barSpanHours(24)).toBe(1)
+    expect(barSpanHours(72)).toBe(1)
+    expect(barSpanHours(168)).toBe(6)
+    expect(barSpanHours(720)).toBe(24)
+    const week = hourBars([h('2026-10-30T12:00:00Z', 5), h('2026-10-30T07:00:00Z', 7)], 168, END)
+    expect(week).toHaveLength(28)
+    // 最后一根是 07:00–12:00（含 12:00 这个小时），两行都落在里面
+    expect(week[27]).toMatchObject({ span: 6, events: 12 })
+    const month = hourBars([h('2026-10-30T12:00:00Z', 5), h('2026-10-29T13:00:00Z', 7)], 720, END)
+    expect(month).toHaveLength(30)
+    expect(month[29]!.events).toBe(12)
+  })
+})
+
+describe('labels', () => {
+  it('falls back to the raw name for scenarios the panel does not know yet', () => {
+    expect(scenarioLabel('reality_reject')).toBe('Reality 校验失败')
+    expect(scenarioLabel('syn_scan')).toBe('端口扫描（内核）')
+    expect(scenarioLabel('scanner_fp')).toBe('扫描工具指纹')
+    expect(scenarioLabel('scenario_42')).toBe('scenario_42')
+    expect(levelLabel(2)).toBe('L2 降级')
+    expect(levelLabel(7)).toBe('L7')
   })
 })

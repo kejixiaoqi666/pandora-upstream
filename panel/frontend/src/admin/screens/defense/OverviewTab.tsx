@@ -3,37 +3,10 @@ import { formatCount, formatDateTime, relativeTime } from '../../../core/format'
 import { href } from '../../../core/router'
 import { Card, Modal, QueryView, Segmented, Table, Tag, type TableColumn } from '../../../ui'
 import { Fold, KvList, KvRow, useNow } from '../../kit'
-import {
-  asnLine,
-  ATTENTION_PATH,
-  calmLine,
-  clampWindow,
-  classTitle,
-  dispositionOf,
-  evidenceLine,
-  hourBars,
-  inboundName,
-  intelNote,
-  kernelFWView,
-  kindText,
-  kindTone,
-  LEVELS,
-  listsNote,
-  MODE_LABEL,
-  nodeModeLabel,
-  parseEffective,
-  riskText,
-  riskTone,
-  scenarioHint,
-  scenarioLabel,
-  serverSync,
-  severityTone,
-  sortedEvidence,
-  sourceReason,
-  verdictLabel,
-  MIN_WINDOW_CAP_HOURS,
-  windowOptions,
-} from './logic'
+import { asnLine, classTitle, evidenceLine, intelNote, kindText, kindTone, listsNote, riskText, riskTone, sortedEvidence } from './sources'
+import { ATTENTION_PATH, calmLine, clampWindow, dispositionOf, hourBars, inboundName, nodeModeLabel, scenarioHint, scenarioLabel, severityTone, sourceReason, verdictLabel, MIN_WINDOW_CAP_HOURS, windowOptions } from './overview'
+import { kernelFWView, parseEffective, serverSync } from './sync'
+import { LEVELS, MODE_LABEL } from './logic'
 import { useDefenseSettings, useOverview } from './queries'
 import type { DefenseAttention, DefenseInbound, DefenseOverview, DefenseScenario, DefenseServer, DefenseSettings, DefenseSource } from './schemas'
 import css from './defense.module.css'
