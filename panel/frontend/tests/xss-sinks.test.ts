@@ -84,8 +84,9 @@ describe('XSS · 令牌不能从页面里被读走', () => {
   const all = files(SRC)
 
   it('localStorage 只用于登录标志、主题与最近操作时间', () => {
-    const allowed = new Set(['core/snapshot-clear.ts', 'core/snapshot.ts', 'core/token.ts', 'core/theme.ts', 'admin/idle.ts', 'admin/scale.ts', 'admin/screens/security/access-presets.ts','customer/appearance.ts', 'customer/Notices.tsx', 'customer/screens/subs/probe.ts', 'customer/screens/reseller/view-pref.ts', 'ui/usePasswordReveal.ts'])
-    const hits = all.filter((p) => /\blocalStorage\b/.test(read(p))).map(rel)
+    const allowed = new Set(['core/snapshot-clear.ts', 'core/snapshot.ts', 'core/storage.ts', 'core/token.ts', 'core/theme.ts', 'admin/idle.ts', 'admin/scale.ts', 'admin/screens/security/access-presets.ts','customer/appearance.ts', 'customer/Notices.tsx', 'customer/screens/subs/probe.ts', 'customer/screens/reseller/view-pref.ts', 'ui/usePasswordReveal.ts'])
+    // core/storage.ts 的 browserStorage() 就是 localStorage，经它读写的文件同样要登记
+    const hits = all.filter((p) => /\b(localStorage|browserStorage)\b/.test(read(p))).map(rel)
     expect(hits.sort()).toEqual([...allowed].sort())
   })
 

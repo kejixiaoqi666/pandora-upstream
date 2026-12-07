@@ -2,7 +2,7 @@ import { Copy01Icon, Tick02Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, useToast } from '../../ui'
-import { cx } from './cx'
+import { cx } from '../../ui/cx'
 import css from './Notes.module.css'
 
 export interface CalloutProps {

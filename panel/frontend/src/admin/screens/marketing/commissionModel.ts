@@ -1,5 +1,5 @@
 import { formatMoney } from '../../../core/format'
-import { formatDateTime, type Tone } from './logic'
+import { formatShortDateTime, type Tone } from './logic'
 import type { CommissionOverview, ReviewEntry } from './schemas'
 
 // ---------------------------------------------------------------------------
@@ -30,7 +30,7 @@ export function freezeLabel(entry: Pick<ReviewEntry, 'frozen_until' | 'review_so
   if (entry.review_source === 'order_refunded') return '这单已退回买家余额：只能作废，作废后冲回平台收入'
   if (entry.review_source === 'underfunded') return '待结科目余额不足：通过后解冻仍会失败，作废也冲不回，请先核对账本'
   if (new Date(entry.frozen_until).getTime() <= now.getTime()) return '冻结期已过，通过后下一轮自动解冻'
-  return `冻结至 ${formatDateTime(entry.frozen_until)}`
+  return `冻结至 ${formatShortDateTime(entry.frozen_until)}`
 }
 
 const REVIEW_TAG: Readonly<Record<ReviewEntry['review_source'], string>> = {
@@ -54,7 +54,7 @@ export function reviewTag(source: ReviewEntry['review_source']): string {
 export function freezeShort(entry: Pick<ReviewEntry, 'frozen_until' | 'review_source'>, now: Date): string | null {
   if (entry.review_source === 'account_deleted' || entry.review_source === 'order_refunded' || entry.review_source === 'underfunded') return null
   if (new Date(entry.frozen_until).getTime() <= now.getTime()) return '冻结期已过'
-  return `冻结至 ${formatDateTime(entry.frozen_until)}`
+  return `冻结至 ${formatShortDateTime(entry.frozen_until)}`
 }
 
 /** 状态映射（契约 GET v1/withdrawals）；打款只对 approved 开放 */

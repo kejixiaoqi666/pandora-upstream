@@ -1,7 +1,7 @@
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { Switch } from '../../ui'
-import { cx } from './cx'
+import { cx } from '../../ui/cx'
 import css from './Settings.module.css'
 
 export interface SettingRowProps {

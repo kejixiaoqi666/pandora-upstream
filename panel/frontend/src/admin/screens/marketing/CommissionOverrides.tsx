@@ -9,7 +9,7 @@ import {
   type OverrideForm,
 } from './levelsModel'
 import local from './CommissionSettings.module.css'
-import { formatDateTime, type FieldErrors } from './logic'
+import { formatShortDateTime, type FieldErrors } from './logic'
 import { useCommissionOverrides, useFailure, useInvalidateMarketing } from './queries'
 import {
   okResponse,
@@ -150,7 +150,7 @@ export function CommissionOverrides() {
               <Row
                 key={o.user_id}
                 title={o.email}
-                meta={`${overrideSummary(o)} · ${formatDateTime(o.updated_at)}`}
+                meta={`${overrideSummary(o)} · ${formatShortDateTime(o.updated_at)}`}
                 actions={
                   <>
                     <button

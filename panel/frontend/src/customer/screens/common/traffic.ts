@@ -1,4 +1,4 @@
-import { formatBytes } from '../../../core/format'
+import { formatBytes, localDate } from '../../../core/format'
 
 const DAY_MS = 86_400_000
 
@@ -32,7 +32,7 @@ export function formatDate(at: string | Date, timeZone?: string): string {
       // 落到本地时区
     }
   }
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  return localDate(d)
 }
 
 /** 日期 MM-DD，时区口径同 formatDate */

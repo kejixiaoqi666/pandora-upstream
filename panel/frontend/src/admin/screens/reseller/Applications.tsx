@@ -5,7 +5,7 @@ import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
 import { PageCount } from '../../kit'
-import { formatDateTime } from '../marketing/logic'
+import { formatShortDateTime } from '../marketing/logic'
 import { PAGE, useApplications, useFailure, useInvalidateReseller, useResellerSettings, type Application } from './api'
 import { APPLICATION_STATUS, aboveUnified, aboveUnifiedText, approveBody, discountText, parseFilter, rejectReasonProblem, unifiedFromConflict, type ApproveBody } from './logic'
 import css from './reseller.module.css'
@@ -62,7 +62,7 @@ export function Applications() {
                       {a.email || '已注销的用户'}
                     </a>
                     <span className={css.sub}>{a.contact}</span>
-                    <span className={`${css.sub} m-only`}>{formatDateTime(a.created_at)}</span>
+                    <span className={`${css.sub} m-only`}>{formatShortDateTime(a.created_at)}</span>
                     {/* 手机上销售渠道列收起，接在这里（改前 375 宽这一列只剩 7 px，「预计」被挤成 11 行） */}
                     {a.channel && <span className={`${css.sub} m-only`}>{a.channel}</span>}
                     {a.expected_volume && <span className={`${css.sub} m-only`}>{a.expected_volume}</span>}
@@ -95,7 +95,7 @@ export function Applications() {
                   )
                 },
               },
-              { key: 'at', header: '提交时间', width: '120px', hideOnMobile: true, render: (a) => formatDateTime(a.created_at) },
+              { key: 'at', header: '提交时间', width: '120px', hideOnMobile: true, render: (a) => formatShortDateTime(a.created_at) },
               {
                 key: 'status',
                 header: '状态',

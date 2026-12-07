@@ -1,3 +1,5 @@
+import { browserStorage } from '../core/storage'
+
 // ---------------------------------------------------------------------------
 // 后台空闲登出：2 小时没有任何操作就退出登录（产品规则：后台会话空闲 2 小时失效）。
 // 服务端按会话 last_seen 判空闲，但后台页面有定时轮询（仪表盘、任务），开着的标签页
@@ -34,14 +36,6 @@ interface IdleWatchOptions {
   every?: (fn: () => void, ms: number) => () => void
 }
 
-function defaultStorage(): StorageLike | null {
-  try {
-    return window.localStorage
-  } catch {
-    return null
-  }
-}
-
 function defaultEvery(fn: () => void, ms: number): () => void {
   const timer = setInterval(fn, ms)
   return () => clearInterval(timer)
@@ -50,7 +44,7 @@ function defaultEvery(fn: () => void, ms: number): () => void {
 /** 开始计空闲，返回停止函数；超时后调一次 onIdle 并自行停止。 */
 export function startIdleWatch(options: IdleWatchOptions): () => void {
   const now = options.now ?? Date.now
-  const storage = options.storage === undefined ? defaultStorage() : options.storage
+  const storage = options.storage === undefined ? browserStorage() : options.storage
   const target = options.target === undefined ? (typeof window === 'undefined' ? null : window) : options.target
   const every = options.every ?? defaultEvery
 

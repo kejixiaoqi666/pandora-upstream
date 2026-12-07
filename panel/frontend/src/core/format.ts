@@ -30,6 +30,8 @@ export function formatCount(n: number): string {
 // 要求 BigInt 安全：不先转 number，全程整数运算再拼小数，四舍五入。
 // ---------------------------------------------------------------------------
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'] as const
+/** 1 GiB 的字节数（界面写 GB，1024 进制） */
+export const GIB = 1024 ** 3
 
 export function formatBytes(value: string | number | bigint): string {
   let n = BigInt(value)
@@ -64,6 +66,17 @@ export function relativeTime(at: Date | string, now: Date = new Date()): string 
   const mm = String(then.getMonth() + 1).padStart(2, '0')
   const dd = String(then.getDate()).padStart(2, '0')
   return `${mm}-${dd}`
+}
+
+/** relativeTime 的「N 分钟 / N 小时」补「前」，「刚刚」与日期（MM-DD）原样 */
+export function agoText(rel: string): string {
+  return /(分钟|小时)$/.test(rel) ? `${rel}前` : rel
+}
+
+/** 浏览器本地时区的 YYYY-MM-DD */
+export function localDate(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
 // ---------------------------------------------------------------------------

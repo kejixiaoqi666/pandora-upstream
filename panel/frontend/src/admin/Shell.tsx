@@ -5,7 +5,7 @@ import { installSnapshot } from '../core/snapshot'
 import { ScreenFrame } from '../shell/ScreenFrame'
 import { useRealtime } from '../shell/realtime'
 import { signOut, useRuntime } from '../shell/runtime'
-import { Empty, HoldDangerConfirms, Tabs } from '../ui'
+import { HoldDangerConfirms, Tabs } from '../ui'
 import { ChangePasswordDialog } from './ChangePasswordDialog'
 import { MySubscriptionDialog } from './MySubscriptionDialog'
 import { CommandPalette } from './CommandPalette'
@@ -15,7 +15,6 @@ import {
   hasOwnHead,
   isDetailRoute,
   isFullBleed,
-  isPendingTab,
   MODULES,
   modulePath,
   resolveRoute,
@@ -206,7 +205,6 @@ function ShellFrame() {
     }
   }, [scalePref])
   const tabCounts = { ...tabBadges(useDashboardTasks().data?.items), ...guardBadges(useGuardAttention().data, useAlertCount()).tabs }
-  const pending = isPendingTab(route.module, route.tab)
 
   const detail = isDetailRoute(route.module, route.tab, route.rest)
   const bleed = isFullBleed(route.module)
@@ -265,13 +263,9 @@ function ShellFrame() {
                   减少动态效果时由 base.css 归零。页签里的子页、详情等只换 rest 时不淡入：整块从透明开始会闪一下空白
                   （xiaobai 12-06 录屏：安全 › 待处理点「案件」），内容仍按 canonical 地址重挂 */}
               <div key={`${route.module}/${route.tab ?? ''}`} className={css.screen}>
-                {pending ? (
-                  <Empty title="这一页正在按新设计重做" description="暂时还不能用，做好后会出现在这里。" />
-                ) : (
-                  <ScreenFrame key={route.canonical} resetKey={route.canonical}>
-                    <Screen tab={route.tab} rest={route.rest} />
-                  </ScreenFrame>
-                )}
+                <ScreenFrame key={route.canonical} resetKey={route.canonical}>
+                  <Screen tab={route.tab} rest={route.rest} />
+                </ScreenFrame>
               </div>
             </div>
           </main>

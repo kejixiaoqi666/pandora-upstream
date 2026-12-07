@@ -3,7 +3,7 @@ import { useApi } from '../../../shell/runtime'
 import { Button, Input, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { trafficGrantedSchema, type SubscriptionRow, type UserDetail } from './api'
-import { ActionModal } from './dialogs'
+import { ActionModal } from '../../kit'
 import { GRANT_GB_PRESETS, parseGrantGB, planKind, subName } from './model'
 import css from './Users.module.css'
 

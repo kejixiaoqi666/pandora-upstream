@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
-import { formatBytes, formatMoney } from '../../../core/format'
+import { formatBytes, formatMoney, GIB } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { parseAmount, TIERS, yuanText, type TierKey } from '../plans/model'
 
@@ -40,7 +40,6 @@ export const productListSchema = z.object({ products: z.array(productSchema) })
 export const PRODUCT_NAME_MAX = 120
 export const PRODUCT_DESC_MAX = 1000
 
-const GIB = 1024 ** 3
 /** 新建商品缺省每月 100 GB（用户 2026-12-02 定「100G的」），与后端 DefaultNodeTraffic 同口径 */
 export const DEFAULT_TRAFFIC_GB = 100
 /** 每月流量上限 100 TB，与后端 nodeTrafficMax 同口径 */

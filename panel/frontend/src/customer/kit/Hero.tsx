@@ -1,5 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react'
-import { cx } from './cx'
+import { cx } from '../../ui/cx'
 import css from './Hero.module.css'
 
 export interface HeroProps extends Pick<HTMLAttributes<HTMLElement>, 'aria-label' | 'aria-labelledby' | 'id'> {

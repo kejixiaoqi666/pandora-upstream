@@ -1,4 +1,4 @@
-import { formatMoney } from '../../../core/format'
+import { formatMoney, GIB as GB, localDate } from '../../../core/format'
 import type { Coupon, Plan } from './schemas'
 
 // ---------------------------------------------------------------------------
@@ -37,7 +37,7 @@ export function parseCount(input: string): number | null {
   return /^\d+$/.test(s) ? Number(s) : Number.NaN
 }
 
-export const GB = 1024 ** 3
+export { GB }
 
 /** 字节到「100 GB」：整 GB 不带小数，其余保留一位 */
 export function formatGB(bytes: number): string {
@@ -55,16 +55,15 @@ export function localInputToIso(value: string): string {
 export const pad = (n: number) => String(n).padStart(2, '0')
 /** 本地日期 YYYY-MM-DD */
 export function formatDate(iso: string): string {
-  const t = new Date(iso)
-  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`
+  return localDate(new Date(iso))
 }
 /** 本地 MM-DD HH:mm（列表里的时间，设计稿口径） */
-export function formatDateTime(iso: string): string {
+export function formatShortDateTime(iso: string): string {
   const t = new Date(iso)
   return `${pad(t.getMonth() + 1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}`
 }
 
-export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral'
+export type Tone = import('../../../ui').StatusTagTone
 
 // ---------------------------------------------------------------------------
 // 优惠券

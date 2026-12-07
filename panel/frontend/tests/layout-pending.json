@@ -9,7 +9,7 @@
     "dev/mock/admin/security-trace.ts": 869,
     "dev/mock/admin/security.ts": 1485,
     "src/admin/screens/billing/model.test.ts": 850,
-    "src/admin/screens/billing/model.ts": 1118,
+    "src/admin/screens/billing/model.ts": 1111,
     "src/admin/screens/defense/ExemptTab.tsx": 530,
     "src/admin/screens/defense/logic.ts": 624,
     "src/admin/screens/ipintel/ipintel.module.css": 584,
@@ -28,7 +28,7 @@
     "src/admin/screens/security/logic.ts": 893,
     "src/admin/screens/security/security.module.css": 699,
     "src/admin/screens/users/BulkTab.tsx": 603,
-    "src/admin/screens/users/model.ts": 694,
+    "src/admin/screens/users/model.ts": 687,
     "src/core/api.ts": 575,
     "src/customer/AuthPage.tsx": 711,
     "src/customer/home.css": 1707,
@@ -124,7 +124,6 @@
   "common": [
     "src/customer/screens/common/UsageCard.tsx",
     "src/customer/screens/common/landings.ts",
-    "src/customer/screens/common/testing.ts",
-    "src/customer/screens/common/useDebounced.ts"
+    "src/customer/screens/common/testing.ts"
   ]
 }

@@ -1,8 +1,8 @@
-import { formatBytes, formatMoney } from '../../../core/format'
+import { formatBytes, formatMoney, GIB, localDate } from '../../../core/format'
 import type { OnlineDevice, OrderRow, OrderStatus, ProfileIpActivity, ProfileRisk, Quota, SubscriptionRow, SubStatus, UserGroup, UserRow, UserStatus, UsersParams } from './api'
 import { advBody, parseAdv, type AdvKey, type AdvState, type UserFilterBody } from './userFilter'
 
-export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral'
+export type Tone = import('../../../ui').StatusTagTone
 
 /** 调整余额的原因至少 5 个字（用户能看到，是对账依据；后端 fields.reason）。其余后台操作的原因 11-10 起选填，只限上限 REASON_MAX */
 export const REASON_MIN = 5
@@ -461,17 +461,11 @@ export function bulkFormFromQuery(query: URLSearchParams): BulkForm {
   }
 }
 
-/** 本地时区的 YYYY-MM-DD */
-export function ymd(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-}
-
 /** 「N 天内到期」预设 → 高级筛选的到期起止（含当天）：从今天起算 N 天，今天算第一天；选「不限」清掉两端 */
 export function expiryPreset(preset: BulkExpiry, today: Date): Partial<Record<AdvKey, string | undefined>> {
   if (!preset) return { ef: undefined, et: undefined }
   const last = new Date(today.getFullYear(), today.getMonth(), today.getDate() + Number(preset) - 1)
-  return { ef: ymd(today), et: ymd(last) }
+  return { ef: localDate(today), et: localDate(last) }
 }
 
 /** 当前到期起止恰好是某个预设时返回它，否则是空（不限或自定义，自定义的在条目里看得到） */
@@ -650,7 +644,6 @@ export function balanceCents(direction: BalanceDirection, input: string): number
 // ===========================================================================
 // 加流量：POST v1/subscriptions/{id}/traffic-pack（路径沿用旧名），按 GB 填、提交字节
 // ===========================================================================
-const GIB = 1024 ** 3
 
 /** 一次最多 10240 GB（后端上限 10 TiB，fields.bytes） */
 export const GRANT_GB_MAX = 10240

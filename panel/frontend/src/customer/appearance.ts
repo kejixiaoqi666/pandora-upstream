@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { browserStorage } from '../core/storage'
 import { useTheme, type Theme } from '../core/theme'
 import { darkBrandTokens } from '../styles/brand-palette'
 import { COLOR_TOKENS } from '../styles/design-tokens'
@@ -52,14 +53,6 @@ interface StorageLike {
   removeItem(key: string): void
 }
 
-function defaultStorage(): StorageLike | null {
-  try {
-    return window.localStorage
-  } catch {
-    return null
-  }
-}
-
 /** 要缓存的值：两套明暗颜色；默认主题（没有可写的颜色）返回 null，表示清掉缓存。 */
 export function themeCacheValue(appearance: Appearance | undefined): string | null {
   const light = Object.fromEntries(pickThemeTokens(appearance, 'light'))
@@ -68,7 +61,7 @@ export function themeCacheValue(appearance: Appearance | undefined): string | nu
   return JSON.stringify({ v: 1, light, dark })
 }
 
-export function writeThemeCache(appearance: Appearance | undefined, storage: StorageLike | null = defaultStorage()): void {
+export function writeThemeCache(appearance: Appearance | undefined, storage: StorageLike | null = browserStorage()): void {
   const value = themeCacheValue(appearance)
   try {
     if (value === null) storage?.removeItem(APPEARANCE_CACHE_KEY)
@@ -79,7 +72,7 @@ export function writeThemeCache(appearance: Appearance | undefined, storage: Sto
 }
 
 /** 读缓存里某一档的颜色，只留白名单里的键（与首帧前 theme-boot 写上去的一致）。 */
-export function readThemeCache(theme: Theme, storage: StorageLike | null = defaultStorage()): Array<[string, string]> {
+export function readThemeCache(theme: Theme, storage: StorageLike | null = browserStorage()): Array<[string, string]> {
   try {
     const cached: unknown = JSON.parse(storage?.getItem(APPEARANCE_CACHE_KEY) ?? 'null')
     if (!cached || typeof cached !== 'object' || (cached as { v?: unknown }).v !== 1) return []

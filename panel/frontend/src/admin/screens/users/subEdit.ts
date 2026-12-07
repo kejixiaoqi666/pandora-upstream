@@ -1,4 +1,6 @@
-export const GiB = 1024 ** 3
+import { GIB as GiB } from '../../../core/format'
+
+export { GiB }
 export const QUOTA_MAX_BYTES = 10 * 1024 ** 4
 
 const PERIOD_END_MSG = '到期时间须晚于现在，且不超过 10 年'

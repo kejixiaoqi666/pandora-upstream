@@ -258,14 +258,6 @@ export function advancedPaneOf(module: ModuleKey, tab: string | null, rest: read
 }
 
 /**
- * 已登记、但页面还没接上的页签（「模块:页签」）：外框直接画空状态，不交给模块页面分发。
- * 各模块块接好页面后从这里删掉自己那一项。
- */
-export const PENDING_TABS: ReadonlySet<string> = new Set()
-
-export const isPendingTab = (module: ModuleKey, tab: string | null): boolean => tab != null && PENDING_TABS.has(`${module}:${tab}`)
-
-/**
  * 「打开某一条」的详情页登记：键是「模块:页签」，没有页签的模块用模块名。
  * rest 非空即详情。只登记这几处——别的页签把 rest 当筛选范围用（如路由页的 rest 是路由组），不能写成「任何 rest 非空」。
  */

@@ -1,11 +1,11 @@
-import { formatBytes, formatCount } from '../../../core/format'
+import { formatBytes, formatCount, GIB as GiB } from '../../../core/format'
 import type { PlanDetail, PlanKind, PlanRow, PlanStatus, PriceRow, TrafficReset, VersionRow, Visibility } from './schemas'
 
-export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral'
+export type Tone = import('../../../ui').StatusTagTone
 export type Fields = Record<string, string>
 
 /** 契约：GB = 字节 ÷ 1024³（与后端一致） */
-export const GiB = 1024 ** 3
+export { GiB }
 
 /** 套餐说明的写法（对照 Xboard 的套餐内容）：用户端与预览用 `ui/richTextParse.ts` 排版 */
 export const DESCRIPTION_HINT = '每行一条特性，行首写 “- ” 会显示成带对勾的列表；“## ”开头是小标题，**文字** 加粗；最多 2000 字'

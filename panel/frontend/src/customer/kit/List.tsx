@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { cx } from './cx'
+import { cx } from '../../ui/cx'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
 import css from './List.module.css'

@@ -1,0 +1,6 @@
+/* 弹窗正文：字段、说明一列排开 */
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}

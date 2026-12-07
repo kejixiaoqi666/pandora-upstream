@@ -1,4 +1,4 @@
-import { formatDateTime, formatMoney, relativeTime, trimPercent } from '../../../core/format'
+import { agoText, formatDateTime, formatMoney, localDate, relativeTime, trimPercent } from '../../../core/format'
 import { periodLabel } from '../plans/model'
 import type { PlanRow } from '../plans/schemas'
 import { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat, parseYuan, REASON_MIN, type Tone } from '../users/model'
@@ -239,7 +239,7 @@ export function orderTimeFacts(o: OrderDetail, now: Date): SideFactView[] {
 
 /** 详情页头副行：来源 · 多久前，如「用户端下单 · 4 分钟前」「人工开单 · 10-15」 */
 export function orderMeta(o: Pick<OrderDetail, 'manual_reason' | 'created_at'>, now: Date): string {
-  return `${o.manual_reason === null ? '用户端下单' : '人工开单'} · ${ago(o.created_at, now)}`
+  return `${o.manual_reason === null ? '用户端下单' : '人工开单'} · ${agoText(relativeTime(o.created_at, now))}`
 }
 
 /** 支付截止的剩余时间：「还剩 26 分钟」「还剩 1 小时 5 分钟」「还剩 2 小时」；已过为「已过截止时间」 */
@@ -613,12 +613,6 @@ export function rateLabel(rate: number | null): string {
   return rate === null ? '—' : `${(rate * 100).toFixed(1)}%`
 }
 
-/** relativeTime 给「N 分钟 / N 小时」时补「前」，「刚刚」与日期原样 */
-function ago(at: string, now: Date): string {
-  const rel = relativeTime(at, now)
-  return /^\d+ (分钟|小时)$/.test(rel) ? `${rel}前` : rel
-}
-
 /** 渠道名后的标签：收单状态 + 缺的配置；offline 没有标签 */
 /**
  * 渠道行的状态标签，最多一个（12-06 列表行每件事只说一次）：常态不标；「停止收新单」开关已经看得出，不再标。
@@ -674,7 +668,7 @@ export function providerNote(p: Provider, now: Date, commonMin: number | null = 
   if (p.min_amount > 0 && p.min_amount !== commonMin) parts.push(`最低付款 ${formatMoney(p.min_amount)}`)
   const fee = feeLabel(p)
   if (fee) parts.push(fee)
-  parts.push(p.last_callback_at ? `最近回调 ${ago(p.last_callback_at, now)}` : '尚无回调')
+  parts.push(p.last_callback_at ? `最近回调 ${agoText(relativeTime(p.last_callback_at, now))}` : '尚无回调')
   const tone: Tone = mode === 'off' ? 'danger' : 'neutral'
   return { text: parts.join(' · '), tone }
 }
@@ -1024,8 +1018,7 @@ export const emptyAdjust = (): AdjustForm => ({ amount: '', reason: '', effectiv
 
 /** 本地日期 YYYY-MM-DD：生效日输入框的上限（租户今天由后端最终判定） */
 export function todayLocal(now: Date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  return localDate(now)
 }
 
 export function adjustProblems(f: AdjustForm, today: string): Fields {

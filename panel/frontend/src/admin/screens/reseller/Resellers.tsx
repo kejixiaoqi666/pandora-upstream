@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, FilterTabs, Input, Menu, Modal, Pager, QueryView, SearchField, Table, Tag, TextArea, Toolbar, useToast } from '../../../ui'
-import { formatDateTime } from '../marketing/logic'
+import { formatShortDateTime } from '../marketing/logic'
 import { PAGE, useFailure, useInvalidateReseller, useResellerSettings, useResellers, type Reseller, type ResellerSettings } from './api'
 import { aboveUnified, aboveUnifiedText, bpToPercent, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, resellerRowEntries, ownDiscountBody, parseFilter, unifiedFromConflict } from './logic'
 import css from './reseller.module.css'
@@ -69,7 +69,7 @@ export function Resellers() {
                   <span className={css.cell}>
                     {/* 常态不标，只标例外；标签固定在这一格右端，各行对齐 */}
                     <span className="tag-end">
-                      <a className={css.main} href={href(`/users/list/${m.user_id}`)} title={`${formatDateTime(m.approved_at)} 通过 · 点开看余额、订单、调整余额`}>
+                      <a className={css.main} href={href(`/users/list/${m.user_id}`)} title={`${formatShortDateTime(m.approved_at)} 通过 · 点开看余额、订单、调整余额`}>
                         {m.email || '已注销的用户'}
                       </a>
                       <span>{m.status === 'suspended' && <Tag tone="warn">已暂停</Tag>}</span>

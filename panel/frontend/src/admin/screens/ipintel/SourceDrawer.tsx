@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
-import { formatCount, formatDateTime, relativeTime } from '../../../core/format'
+import { agoText, formatCount, formatDateTime, relativeTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { Button, Drawer, Tag } from '../../../ui'
 import { KIND_LABEL, kindTone, scenarioLabel } from '../defense/logic'
-import { agoText, CAT_LABEL, formatSpan, ORIGIN_LABEL, OWNER_FROM_LABEL, sparkHeights, STATUS_LABEL, statusTone, traceQuery } from './logic'
+import { CAT_LABEL, formatSpan, ORIGIN_LABEL, OWNER_FROM_LABEL, sparkHeights, STATUS_LABEL, statusTone, traceQuery } from './logic'
 import type { IPSource } from './schemas'
 import css from './ipintel.module.css'
 

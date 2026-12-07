@@ -10,7 +10,7 @@ import { Callout, SectionTitle } from '../../kit'
 import { useNodes } from '../nodes/queries'
 import type { UserDetail } from './api'
 import { subLabel, subName } from './model'
-import { ActionModal } from './dialogs'
+import { ActionModal } from '../../kit'
 import { expiryFromDate, GRANT_NOTE_MAX, grantableNodes, grantFormErrors, grantRevokedSchema, grantSchema, grantState, grantTrafficLines, sortGrants, useInvalidateGrants, useUserGrants, type Grant } from './grants'
 import css from './Users.module.css'
 

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { formatMoney } from '../../../core/format'
+import { useNow } from '../../../core/useNow'
 import { ConfirmModal, Tag, useToast } from '../../../ui'
 import { Btn, cx, GroupHeader, Num } from '../../kit'
 import { LoadError } from '../common/Blocks'
@@ -16,15 +17,6 @@ import {
 import css from './Orders.module.css'
 import { failureText } from '../../../core/error-ref'
 
-/** 每 30 秒刷新一次「现在」，让待支付倒计时重算 */
-function useNow(ms: number): Date {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), ms)
-    return () => clearInterval(id)
-  }, [ms])
-  return now
-}
 
 /** 取消确认写明退回什么：用过的优惠码、冻结的余额各自写；都没有就说没有扣钱 */
 export function cancelBody(
@@ -91,6 +83,7 @@ export function PendingOrders({ onPay }: { onPay: (s: PayState) => void }) {
   const open = useOpenOrders()
   const cancel = useCancelOrder()
   const toast = useToast()
+  // 每 30 秒刷新一次「现在」，让待支付倒计时重算
   const now = useNow(30_000)
   const [confirming, setConfirming] = useState<OrderRow | null>(null)
   const [outcomes, setOutcomes] = useState<Record<string, QueryOutcome>>({})

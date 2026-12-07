@@ -6,7 +6,7 @@ import { Button, Card, Empty, Modal, QueryView, Tag, TextArea, useToast } from '
 import { Row, RowList } from '../../kit'
 import local from './Commission.module.css'
 import { approveReasonError, freezeLabel, freezeShort, reviewTag, voidReasonError } from './commissionModel'
-import { formatDateTime, type FieldErrors } from './logic'
+import { formatShortDateTime, type FieldErrors } from './logic'
 import css from './marketing.module.css'
 import { useFailure, useInvalidateMarketing, useReviewEntries } from './queries'
 import { entryReviewResponse, type ReviewEntry } from './schemas'
@@ -62,7 +62,7 @@ function ReviewEntryRow({ entry: e, onDialog }: { entry: ReviewEntry; onDialog: 
           </Tag>
         </span>
       }
-      meta={`订单 ${e.order_no} · ${formatDateTime(e.created_at)}${freeze ? ` · ${freeze}` : ''}`}
+      meta={`订单 ${e.order_no} · ${formatShortDateTime(e.created_at)}${freeze ? ` · ${freeze}` : ''}`}
       value={formatMoney(e.amount)}
       actions={
         <>

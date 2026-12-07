@@ -1,6 +1,7 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import type { ZodType } from 'zod'
 import { onSnapshotClear, SNAPSHOT_KEY } from './snapshot-clear'
+import { browserStorage } from './storage'
 
 // ---------------------------------------------------------------------------
 // 后台首屏数据快照：把声明了 meta.persist 的查询结果存一份到 localStorage，
@@ -26,19 +27,11 @@ interface Item {
 let memory: Map<string, Item> | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
 
-function store(): Storage | null {
-  try {
-    return window.localStorage
-  } catch {
-    return null
-  }
-}
-
 function load(now: number): Map<string, Item> {
   if (memory) return memory
   memory = new Map()
   try {
-    const parsed: unknown = JSON.parse(store()?.getItem(SNAPSHOT_KEY) ?? 'null')
+    const parsed: unknown = JSON.parse(browserStorage()?.getItem(SNAPSHOT_KEY) ?? 'null')
     if (parsed && typeof parsed === 'object' && (parsed as { v?: unknown }).v === VERSION && Array.isArray((parsed as { items?: unknown }).items)) {
       for (const raw of (parsed as { items: unknown[] }).items) {
         const it = raw as Partial<Item> | null
@@ -74,7 +67,7 @@ function flush(queryClient: QueryClient): void {
   const text = JSON.stringify({ v: VERSION, items: [...map.values()] })
   if (text.length > MAX_CHARS) return
   try {
-    store()?.setItem(SNAPSHOT_KEY, text)
+    browserStorage()?.setItem(SNAPSHOT_KEY, text)
   } catch {
     // 配额满或存储被禁：不存就是了
   }

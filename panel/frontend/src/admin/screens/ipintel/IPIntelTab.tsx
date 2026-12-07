@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react'
-import { formatCount, formatDateTime, relativeTime } from '../../../core/format'
+import { agoText, formatCount, formatDateTime, relativeTime } from '../../../core/format'
 import { href } from '../../../core/router'
 import { Card, FilterTabs, Pager, QueryView, SearchField, Segmented, Select, StatStrip, Table, Tag, type StatItem, type TableColumn } from '../../../ui'
 import { KIND_LABEL, kindTone, scenarioLabel } from '../defense/logic'
 import { useIPSources, useIPSummary } from './queries'
 import {
   actionText,
-  agoText,
   banSpanText,
   CAT_LABEL,
   deltaText,

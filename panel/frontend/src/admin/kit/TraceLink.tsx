@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react'
 import { href } from '../../core/router'
-import { cx } from './cx'
+import { cx } from '../../ui/cx'
 import css from './TraceLink.module.css'
 
 // 后台里凡是出现 IP 或账号邮箱的地方都用这两个组件：点一下跳到「安全 › 溯源」。

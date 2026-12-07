@@ -1,6 +1,7 @@
 // 后台页面专用组件套件（样稿 dev/prototype/admin-v4.html）。页面只从这里 import（'../../kit'）。
 // 接口与用法见 .agents/rules/screens-admin.md「kit 组件」。只导出页面用到的；props 类型页面要用时再加。
-export { cx } from './cx'
+export { ActionModal } from './ActionModal'
+export { cx } from '../../ui/cx'
 export { DetailPage } from './DetailPage'
 export { EmptyArt } from './EmptyArt'
 export { Avatar, KvList, KvRow, SectionTitle, SideFact, SideFacts, StatusDot, type StatusTone } from './Facts'
@@ -12,4 +13,4 @@ export { PageActions, PageActionsProvider, PageCount } from './PageActions'
 export { StatusBanner } from './StatusBanner'
 export { AccountLink, IpLink } from './TraceLink'
 export { useAutoSave } from './useAutoSave'
-export { useNow } from './useNow'
+export { useNow } from '../../core/useNow'

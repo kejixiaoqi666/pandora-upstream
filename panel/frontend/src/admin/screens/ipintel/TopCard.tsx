@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { formatCount, relativeTime } from '../../../core/format'
+import { agoText, formatCount, relativeTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { Card, QueryView, Segmented, Tag } from '../../../ui'
 import { KIND_LABEL, kindTone } from '../defense/logic'
 import { useIPTop } from './queries'
-import { agoText, OWNER_FROM_LABEL, TOP_METRIC_LABEL, TOP_METRICS, topBarWidths, topDetailText, topOpensArchive, topValue, traceQuery, type TopMetric } from './logic'
+import { OWNER_FROM_LABEL, TOP_METRIC_LABEL, TOP_METRICS, topBarWidths, topDetailText, topOpensArchive, topValue, traceQuery, type TopMetric } from './logic'
 import type { IPTop, IPTopEntry } from './schemas'
 import css from './ipintel.module.css'
 

@@ -1,4 +1,4 @@
-import { formatBytes } from '../../../core/format'
+import { formatBytes, GIB } from '../../../core/format'
 import type { NodeTraffic, RateRange } from './schemas'
 
 // 节点补齐 Xboard（迁移 00045）的纯逻辑：标签、流量上限与重置日、时段倍率。
@@ -11,7 +11,6 @@ export const NODE_RESET_DAY_MAX = 31
 export const NODE_BATCH_EDIT_MAX = 100
 export const RELAYS_PER_NODE_MAX = 20
 
-const GIB = 1024 ** 3
 
 /** 标签输入框的文本拆成标签：逗号（中英文）、顿号、换行分隔，去掉首尾空白与空项 */
 export function splitTags(text: string): string[] {

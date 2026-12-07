@@ -5,6 +5,8 @@ import css from './Tag.module.css'
 // ok 在线/已支付；warn 待处理/维护中；danger 离线/失败；info 处理中；
 // neutral 已关闭/草稿；brand 当前套餐；brandSolid 推荐；outline 协议名等等宽文本
 export type TagTone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral' | 'brand' | 'brandSolid' | 'outline'
+/** 状态标签用的五种（不含品牌色与描边） */
+export type StatusTagTone = Extract<TagTone, 'ok' | 'warn' | 'danger' | 'info' | 'neutral'>
 
 export interface TagProps extends HTMLAttributes<HTMLSpanElement> {
   tone?: TagTone

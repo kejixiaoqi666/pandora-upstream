@@ -4,7 +4,7 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
 } from 'react'
-import { cx } from './cx'
+import { cx } from '../../ui/cx'
 import css from './Btn.module.css'
 
 export type BtnTone = 'primary' | 'hot' | 'soft' | 'danger'

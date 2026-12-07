@@ -122,7 +122,7 @@
 
 - 现有函数：`formatDateTime`（`core/format.ts`，浏览器本地时区，「2026-09-24 08:30」）和 `relativeTime`。`relativeTime` 现在的口径来自 10-16 设计稿：写「N 分钟」「N 小时」，不带「前」，超过一天就给「MM-DD」，和上面的规则不同。**待落地（D2）**：按规则改它，并做 `Time` 组件，输出 `<time datetime="…">`，悬停显示带时区的完整时间。改之前先查调用方，实时动态等地方是照设计稿写的。
 - 列表里的有效期、截止日（12-06，优惠券「至 10-21」分不清年份）：今年的写 MM-DD，别的年份写全年份；已过结束时间的直接写「已过期」，悬停看完整日期（`couponPeriodLabel`）。
-- 相对时间要随时间走：后台用 `admin/kit/useNow.ts` 的 `useNow`，不在渲染里调 `Date.now()`。
+- 相对时间要随时间走：两端都用 `core/useNow.ts` 的 `useNow`（后台页面经 kit 转出），不在渲染里调 `Date.now()`。
 - 用户端的日期按用量接口回的切日时区显示（`customer/screens/common/traffic.ts` 的 `formatDate`），和用量柱同一口径（`.agents/rules/screens-customer.md`「日期显示」）。
 
 ## 金额

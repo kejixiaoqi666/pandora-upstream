@@ -27,11 +27,6 @@ export function statusTone(s: IPSource['status']): TagTone {
   return s === 'live' ? 'danger' : s === 'pending' ? 'warn' : 'neutral'
 }
 
-/** 「2 分钟」→「2 分钟前」；「刚刚」与日期（06-12）原样 */
-export function agoText(rel: string): string {
-  return /(分钟|小时)$/.test(rel) ? `${rel}前` : rel
-}
-
 export const ORIGIN_LABEL: Readonly<Record<string, string>> = { manual: '管理员手工', auto: '系统自动' }
 
 export const OWNER_FROM_LABEL: Readonly<Record<string, string>> = { qqwry: '纯真', fallback: '补漏' }

@@ -2,7 +2,7 @@ import { formatCount, formatRegion, regionLabel, relativeTime } from '../../../c
 import { proxySettingsError } from './outboundProxy'
 import type { MetricPoint, NodeDetail, NodeRow, ProtocolSchema, Route, RoutingSource, ServerStatus, ServingStatus } from './schemas'
 
-export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral'
+export type Tone = import('../../../ui').StatusTagTone
 
 // ---------------------------------------------------------------------------
 // 状态：界面只有「在线 / 离线 / 已隐藏 / 已退役」（用户 2026-11-28 定草稿与已停用都叫隐藏），后端是 serving_status + stale

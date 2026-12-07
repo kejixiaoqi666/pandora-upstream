@@ -1,7 +1,7 @@
 import { ArrowRight01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
-import { relativeTime } from '../../../core/format'
+import { agoText, relativeTime } from '../../../core/format'
 import { Card, Tag } from '../../../ui'
 import { StatusDot } from '../../kit'
 import { offlineNodeNames, useDashboardTasks } from '../../tasks'
@@ -21,9 +21,7 @@ export function SystemStatus() {
   const tasks = useDashboardTasks()
   const view = q.data ? systemView(q.data, offlineNodeNames(tasks.data?.items)) : null
 
-  // relativeTime：刚刚 / N 分钟 / N 小时 / MM-DD；只有前两种后面补「前」
-  const updatedRaw = q.dataUpdatedAt ? relativeTime(new Date(q.dataUpdatedAt)) : ''
-  const updatedText = /(分钟|小时)$/.test(updatedRaw) ? `${updatedRaw}前` : updatedRaw
+  const updatedText = q.dataUpdatedAt ? agoText(relativeTime(new Date(q.dataUpdatedAt))) : ''
 
   const rows = view ? (showAll ? view.rows : view.shown) : []
   const healthy = view ? view.rows.length - view.attention : 0

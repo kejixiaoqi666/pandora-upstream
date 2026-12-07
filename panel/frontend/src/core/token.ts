@@ -1,3 +1,5 @@
+import { browserStorage } from './storage'
+
 // ---------------------------------------------------------------------------
 // 访问令牌只保存在内存中（闭包变量）：
 // 后台与用户端同源（后台只是反代前缀），若存在 localStorage 中，用户端任何一处 XSS 都能读走后台令牌。
@@ -59,15 +61,6 @@ interface TokenStoreOptions {
   events?: EventTargetLike | null
 }
 
-function defaultStorage(): StorageLike | null {
-  if (typeof window === 'undefined') return null
-  try {
-    return window.localStorage
-  } catch {
-    return null
-  }
-}
-
 function defaultChannel(app: AppName): ChannelLike | null {
   if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
     return null
@@ -81,7 +74,7 @@ function defaultChannel(app: AppName): ChannelLike | null {
 
 export function createTokenStore(app: AppName, options: TokenStoreOptions = {}): TokenStore {
   const hintKey = sessionHintKey(app)
-  const storage = options.storage === undefined ? defaultStorage() : options.storage
+  const storage = options.storage === undefined ? browserStorage() : options.storage
   const channel = options.channel === undefined ? defaultChannel(app) : options.channel
   const events = options.events === undefined ? (typeof window === 'undefined' ? null : window) : options.events
 

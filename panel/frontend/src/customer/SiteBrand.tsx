@@ -1,4 +1,4 @@
-import { cx } from './kit/cx'
+import { cx } from '../ui/cx'
 import { customerBranding } from './appearance'
 import { useAppearance } from './queries'
 import css from './SiteBrand.module.css'

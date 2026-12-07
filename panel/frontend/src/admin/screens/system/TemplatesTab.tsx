@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useDebounced } from '../../../core/useDebounced'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, Empty, FilterTabs, Input, Modal, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
 import { CHANNEL_LABEL, insertVariable, templateKey, templateMeta, templateName, validateTemplate, type Draft } from './logic'
@@ -88,15 +89,6 @@ export function TemplatesTab() {
   )
 }
 
-/** 值稳定 delay 毫秒后才更新，给预览请求防抖 */
-function useDebounced<T>(value: T, delay: number): T {
-  const [out, setOut] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setOut(value), delay)
-    return () => clearTimeout(timer)
-  }, [value, delay])
-  return out
-}
 
 function TemplateEditor({ template: t, draft, onDraft, onClose }: { template: Template; draft: Draft | undefined; onDraft: (d: Draft | null) => void; onClose: () => void }) {
   const api = useApi()

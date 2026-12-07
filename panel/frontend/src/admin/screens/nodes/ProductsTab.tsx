@@ -11,7 +11,7 @@ import { EmptyArt, PageActions } from '../../kit'
 import { usePlans } from '../plans/api'
 import { TIERS } from '../plans/model'
 import p from '../plans/Plans.module.css'
-import { ActionModal } from '../users/dialogs'
+import { ActionModal } from '../../kit'
 import css from './nodes.module.css'
 import {
   createProductBody,

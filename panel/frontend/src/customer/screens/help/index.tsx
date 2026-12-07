@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { href, useHashLocation } from '../../../core/router'
+import { useDebounced } from '../../../core/useDebounced'
 import { Empty, QueryView } from '../../../ui'
 import { Btn, Icon } from '../../kit'
 import { parseGuideDevice, thisDevice, UPDATE_GUIDE_PARAM } from '../common/app-update'
@@ -144,13 +145,4 @@ function ArticleBody({ page }: { page: ContentPage & { body: string } }) {
       <StillStuck />
     </>
   )
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), ms)
-    return () => clearTimeout(timer)
-  }, [value, ms])
-  return settled
 }

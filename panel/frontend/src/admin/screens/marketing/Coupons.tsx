@@ -19,7 +19,7 @@ import {
   couponState,
   couponUnusable,
   discountLabel,
-  formatDateTime,
+  formatShortDateTime,
   planScopeLabel,
   usage,
 } from './logic'
@@ -379,7 +379,7 @@ function CouponDetailModal({
                   <span className={r.reverted ? local.reverted : undefined}>−{formatMoney(r.discount)}</span>
                   {r.reverted && ' 已回滚'}
                   {' · '}
-                  {formatDateTime(r.at)}
+                  {formatShortDateTime(r.at)}
                 </span>
               </div>
             ))

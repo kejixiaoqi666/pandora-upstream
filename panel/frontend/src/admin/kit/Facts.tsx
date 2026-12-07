@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { cx } from './cx'
+import { cx } from '../../ui/cx'
 import css from './Facts.module.css'
 
 export interface AvatarProps {

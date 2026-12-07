@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { HoldButton } from '../../../ui'
 import { UK, useInvalidateUsers } from './api'
-import { ActionModal } from './dialogs'
+import { ActionModal } from '../../kit'
 import { statusConfirmView } from './statusAction'
 
 // 2026-12-06 xiaobai「高风险操作都加上长按确认」：停用、封禁、注销这类撤销不回来的，按钮是「按住××」，单击不生效。

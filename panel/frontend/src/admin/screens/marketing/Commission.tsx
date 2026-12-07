@@ -16,7 +16,7 @@ import { BulkAction, BulkBar, Row, RowList } from '../../kit'
 import local from './Commission.module.css'
 import { CommissionSettings } from './CommissionSettings'
 import { commissionStats, withdrawalState } from './commissionModel'
-import { formatDateTime, type FieldErrors } from './logic'
+import { formatShortDateTime, type FieldErrors } from './logic'
 import css from './marketing.module.css'
 import { ReviewEntries } from './ReviewEntries'
 import { useCommissionOverview, useFailure, useIntentKey, useInvalidateMarketing, useWithdrawals, type WithdrawalFilter } from './queries'
@@ -258,7 +258,7 @@ function WithdrawalItemRow({
   const state = withdrawalState(w.status)
   const selectable = state.canReview || state.canPay
 
-  const metaText = `${formatDateTime(w.requested_at)} · ${withdrawMethodLabel(w.method)} · ${w.payout_detail || '未填收款信息'}${
+  const metaText = `${formatShortDateTime(w.requested_at)} · ${withdrawMethodLabel(w.method)} · ${w.payout_detail || '未填收款信息'}${
     w.status === 'rejected' && w.reject_reason ? ` · 驳回理由：${w.reject_reason === 'account_deleted' ? '账号已注销' : w.reject_reason}` : ''
   }${w.status === 'paid' && w.payout_reference ? ` · 流水号 ${w.payout_reference}` : ''}${
     w.status === 'paid' && w.paid_usdt_amount ? ` · 实付 ${w.paid_usdt_amount} USDT` : ''

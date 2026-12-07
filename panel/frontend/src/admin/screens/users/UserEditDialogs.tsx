@@ -4,7 +4,7 @@ import { useApi } from '../../../shell/runtime'
 import { HoldButton, Input, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { emailSetSchema, insiderJoinedSchema, insiderRemovedSchema, okSchema, userDeletedSchema, userMailSchema, useFindUserByEmail, useInsiderMembership, type UserDetail } from './api'
-import { ActionModal } from './dialogs'
+import { ActionModal } from '../../kit'
 import css from './Users.module.css'
 
 // 改邮箱、改邀请人、注销的原因 11-10 起选填且不再在界面上填（后端 ≤500 字，审计照写）；请求体不带 reason。

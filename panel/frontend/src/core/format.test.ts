@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBytes, formatCount, formatDateTime, formatMoney, relativeTime, trimPercent } from './format'
+import { agoText, formatBytes, formatCount, formatDateTime, formatMoney, relativeTime, trimPercent } from './format'
 
 describe('formatMoney', () => {
   it('formats minor units with grouping, sign and currency symbol', () => {
@@ -19,6 +19,12 @@ describe('relativeTime', () => {
     expect(relativeTime(new Date('2026-09-24T09:00:00'), now)).toBe('3 小时')
     expect(relativeTime(new Date('2026-09-20T09:00:00'), now)).toBe('09-20')
     expect(relativeTime(new Date('2026-09-24T12:00:05'), now)).toBe('刚刚')
+  })
+  it('agoText adds 前 to minutes and hours only', () => {
+    expect(agoText(relativeTime(new Date('2026-09-24T11:58:00'), now))).toBe('2 分钟前')
+    expect(agoText(relativeTime(new Date('2026-09-24T09:00:00'), now))).toBe('3 小时前')
+    expect(agoText(relativeTime(new Date('2026-09-24T11:59:30'), now))).toBe('刚刚')
+    expect(agoText(relativeTime(new Date('2026-09-20T09:00:00'), now))).toBe('09-20')
   })
 })
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { localDate } from '../../../core/format'
 import { banSkippedText, hasAnyFilter } from './BulkBanForm'
 import { filterParam } from './userFilter'
 import { jobFilename, jobFinished, jobPercent, jobResultView } from './jobs'
@@ -26,7 +27,6 @@ import {
   subName,
   subLabel,
   type GenerateForm,
-  ymd,
 } from './model'
 
 describe('用户组', () => {
@@ -92,7 +92,7 @@ describe('批量筛选', () => {
 
   it('「N 天内到期」预设落成到期起止（含当天），能认回来，改了日期就不再算预设', () => {
     const today = new Date(2026, 10, 7, 15, 30)
-    expect(ymd(today)).toBe('2026-11-07')
+    expect(localDate(today)).toBe('2026-11-07')
     expect(expiryPreset('7', today)).toEqual({ ef: '2026-11-07', et: '2026-11-13' })
     expect(expiryPreset('30', today)).toEqual({ ef: '2026-11-07', et: '2026-12-06' })
     expect(expiryPreset('', today)).toEqual({ ef: undefined, et: undefined })

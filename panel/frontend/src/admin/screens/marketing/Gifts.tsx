@@ -25,7 +25,7 @@ import {
   templateStatusBody,
   type CodeStatusFilter,
 } from './giftModel'
-import { formatDateTime } from './logic'
+import { formatShortDateTime } from './logic'
 import css from './marketing.module.css'
 import { useFailure, useGiftBatches, useGiftCodes, useGiftStats, useGiftTemplates, useGiftUsages, useInvalidateMarketing, usePlanCatalog } from './queries'
 import { templateSaved, toggleResponse, type Batch, type CodesGenerated, type GiftCode, type GiftStats, type GiftTemplate, type Plan, type Usage } from './schemas'
@@ -233,7 +233,7 @@ function Batches({ selected }: { selected: string | null }) {
         <div>
           <span className={css.mono}>{batchLabel(b)}</span>
           <span className={local.subLine}>
-            {formatDateTime(b.created_at)}
+            {formatShortDateTime(b.created_at)}
             {b.created_by_email ? ` · ${b.created_by_email}` : ''}
           </span>
         </div>
@@ -512,7 +512,7 @@ function Usages({ templateId }: { templateId: string }) {
       key: 'time',
       header: '时间',
       hideOnMobile: true,
-      render: (u) => <span className={css.muted}>{formatDateTime(u.redeemed_at)}</span>,
+      render: (u) => <span className={css.muted}>{formatShortDateTime(u.redeemed_at)}</span>,
     },
     {
       key: 'code',
