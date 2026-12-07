@@ -8,6 +8,7 @@ package domainrole
 
 import (
 	"net"
+	"net/netip"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -76,7 +77,7 @@ type Hosts struct {
 	Site, Subscription, Node, Payment map[string]struct{}
 }
 
-// HostOf 取一个 URL 或 Host 头里的主机名：小写、去端口、去末尾的点；取不出来返回空。
+// HostOf 取一个 URL 或 Host 头里的主机名：小写、去端口、IPv6/IPv4-mapped 规整、去末尾的点；取不出来返回空。
 func HostOf(v string) string {
 	v = strings.TrimSpace(v)
 	if i := strings.Index(v, "://"); i >= 0 {
@@ -89,7 +90,46 @@ func HostOf(v string) string {
 		v = h
 	}
 	v = strings.Trim(v, "[]")
-	return strings.TrimSuffix(strings.ToLower(v), ".")
+	if ip, err := netip.ParseAddr(v); err == nil {
+		return ip.WithZone("").Unmap().String()
+	}
+	return strings.TrimRight(strings.ToLower(v), ".")
+}
+
+func (h *Hosts) configured() bool {
+	return len(h.Site) > 0 || len(h.Subscription) > 0 || len(h.Node) > 0 || len(h.Payment) > 0
+}
+
+// isMalformedHost 检查请求 Host 是否带逗号、空白、连续点、或非 IPv6 的残留冒号等异常形态，防止借畸形 Host 跌落到“不在任何角色”而被放行。
+func isMalformedHost(raw string) bool {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return false
+	}
+	if strings.ContainsAny(v, ", \t\r\n") || strings.Contains(v, "..") {
+		return true
+	}
+	host := v
+	if h, _, err := net.SplitHostPort(v); err == nil {
+		host = h
+	}
+	if strings.HasPrefix(host, "[") || strings.HasSuffix(host, "]") {
+		if !strings.HasPrefix(host, "[") || !strings.HasSuffix(host, "]") {
+			return true
+		}
+		inner := host[1 : len(host)-1]
+		if _, err := netip.ParseAddr(inner); err != nil {
+			return true
+		}
+		return false
+	}
+	if strings.Contains(host, ":") {
+		// 裸 IPv6 合法；非 IPv6 却含冒号（如 foo:443:80）判为畸形
+		if _, err := netip.ParseAddr(host); err != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // Set 把若干 URL 或主机名收成集合。
@@ -117,6 +157,9 @@ func (h *Hosts) of(r Role) map[string]struct{} {
 
 // Allow 判断这个主机能不能用来请求 r 这一类。
 func (h *Hosts) Allow(r Role, host string) bool {
+	if h.configured() && isMalformedHost(host) {
+		return false
+	}
 	host = HostOf(host)
 	if host == "" {
 		return true
@@ -150,10 +193,12 @@ func Middleware(source func(c *gin.Context) *Hosts, deny gin.HandlerFunc) gin.Ha
 			return
 		}
 		h := source(c)
-		if h != nil && !h.Allow(Classify(path), c.Request.Host) {
-			c.Abort()
-			deny(c)
-			return
+		if h != nil {
+			if (h.configured() && len(c.Request.Header.Values("Host")) > 1) || !h.Allow(Classify(path), c.Request.Host) {
+				c.Abort()
+				deny(c)
+				return
+			}
 		}
 		c.Next()
 	}
