@@ -67,16 +67,15 @@ func TestRenderHomeStructure(t *testing.T) {
 	assertNoActiveContent(t, out)
 	for _, want := range []string{
 		`id="ph-home"`,
-		`<h1 id="ph-title" class="ph-title ph-in">虚构的测试站</h1>`,
-		`<p class="ph-intro ph-in">第一段</p>`,
-		`<p class="ph-intro ph-in">第二段</p>`,
+		`>虚构的测试站</h1>`,
+		`>一条链接，添加到 App 就能用。第一段第二段</p>`,
 		`href="#/login"`,
 		`href="#/register"`,
 		`aria-label="购买入门版"`,
-		`<details class="ph-qa" open>`,
-		`<details class="ph-qa">`,
-		`ph-card ph-rec`,
-		`<span class="ph-cur">¥</span><span class="ph-amt">12.00</span><span class="ph-per">/ 月</span>`,
+		`<details class="ph-qa group" open>`,
+		`<details class="ph-qa group">`,
+		`ph-rec`,
+		`>¥</span>`, `>12.00</span>`, `>/ 月</span>`,
 		`每期 100G</li>`,
 	} {
 		if !strings.Contains(out, want) {

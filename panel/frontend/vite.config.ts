@@ -7,6 +7,7 @@ import { minifySync } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { browserLog } from './dev/browser-log.ts'
 import { homePreview } from './dev/home-preview.ts'
+import tailwindcss from '@tailwindcss/vite'
 import { mockApi } from './dev/mock-api.ts'
 import { FROZEN_NOW, mockClock } from './dev/mock/clock.ts'
 
@@ -119,6 +120,8 @@ export default defineConfig(({ mode, command }) => {
     publicDir: false,
     plugins: [
       react(),
+      // 用户端首页片段的样式（src/customer/home.css）用 Tailwind v4，扫描 Go 模板里的类名生成；别的 CSS 不含 tailwind 指令，原样通过
+      ...(entry === 'customer' ? [tailwindcss()] : []),
       themeBoot(),
       ...(command === 'serve' ? [browserLog(entry)] : []),
       ...(command === 'serve' && isApp(entry) && !apiTarget ? [mockApi(entry)] : []),

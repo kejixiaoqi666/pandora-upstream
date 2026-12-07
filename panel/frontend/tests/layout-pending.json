@@ -31,7 +31,6 @@
     "src/admin/screens/users/model.ts": 687,
     "src/core/api.ts": 575,
     "src/customer/AuthPage.tsx": 711,
-    "src/customer/home.css": 1707,
     "src/customer/screens/checkout/Checkout.module.css": 531,
     "src/customer/screens/common/PayFlow.tsx": 729,
     "src/customer/screens/reseller/Reseller.module.css": 985,

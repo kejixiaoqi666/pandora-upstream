@@ -11,15 +11,15 @@ func TestRenderHomeTitleFallsBackToSiteName(t *testing.T) {
 	h := sampleHome()
 	h.Tagline = ""
 	out := renderHome(sanitizeHome(h))
-	if !strings.Contains(out, `<h1 id="ph-title" class="ph-title ph-in">夜海加速</h1>`) {
+	if !strings.Contains(out, `>夜海加速</h1>`) {
 		t.Fatalf("没有标语时标题应是站点名:\n%s", out)
 	}
 }
 
 func TestRenderHomeTitleEndColored(t *testing.T) {
 	for _, c := range []struct{ tagline, want string }{
-		{"安静地连上。", `>安静地连上<span class="ph-title-end">。</span></h1>`},
-		{"Stay online.", `>Stay online<span class="ph-title-end">.</span></h1>`},
+		{"安静地连上。", `>安静地连上<span class="ph-title-end text-brand">。</span></h1>`},
+		{"Stay online.", `>Stay online<span class="ph-title-end text-brand">.</span></h1>`},
 		{"中间。不拆", `>中间。不拆</h1>`},
 		{"。", `>。</h1>`},
 	} {
@@ -42,7 +42,7 @@ func TestRenderHomeFoldsPlansAfterThree(t *testing.T) {
 	}
 	out := renderHome(sanitizeHome(h))
 	assertNoActiveContent(t, out)
-	more := strings.Index(out, `<details class="ph-more">`)
+	more := strings.Index(out, `<details class="ph-more`)
 	if more < 0 || !strings.Contains(out, "查看全部 5 个套餐") {
 		t.Fatalf("超过 3 个套餐应折叠其余:\n%s", out)
 	}
@@ -56,9 +56,9 @@ func TestRenderHomeFoldsPlansAfterThree(t *testing.T) {
 	if strings.Index(out, `aria-label="购买丁"`) > strings.Index(out, `aria-label="购买甲"`) {
 		t.Fatal("推荐套餐应排在最前")
 	}
-	// 首屏装饰卡用排在最前的那张套餐
-	if !strings.Contains(out, `<p class="ph-sc-name">丁</p>`) {
-		t.Fatalf("首屏装饰卡应是推荐套餐:\n%s", out)
+	// 首屏产品卡与价格面板都用排在最前的那张套餐
+	if textIn(out, "ph-pc-name") != "丁" || !strings.HasPrefix(textIn(out, "ph-offer-k"), "丁 · ") {
+		t.Fatalf("首屏产品卡与价格面板应是推荐套餐:\n%s", out)
 	}
 
 	h.Plans = h.Plans[:3]
@@ -109,11 +109,11 @@ func TestRenderHomeRegionsAndApps(t *testing.T) {
 	out := renderHome(san)
 	assertNoActiveContent(t, out)
 	for _, want := range []string{
-		`<a href="#ph-regions">覆盖地区</a>`, `<a href="#ph-apps">下载 App</a>`,
-		"<strong>17</strong> 个节点在线 · 覆盖 3 个地区", "已连上 · 中国香港", "正在添加到 Clash Meta",
-		`<span class="ph-cc">HK</span>`, "9 个节点",
+		`href="#ph-regions">覆盖地区</a>`, `href="#ph-apps">下载 App</a>`,
+		">17</strong> 个节点在线 · 覆盖 3 个地区", `Clash Meta <span class="text-muted-foreground">· 安卓</span>`,
+		`>HK</span>`, "9 个节点",
 		`href="https://example.invalid/a"`, `rel="noopener noreferrer"`,
-		`<div class="ph-seg ph-n-3">`, `data-os="ios" checked`, `data-os="android"`, `data-os="win"`,
+		`data-tabs="3"`, `data-os="ios" checked`, `data-os="android"`, `data-os="win"`,
 		"去下载 Shadowrocket", "也可以用：", `href="https://example.invalid/d"`, "回到 Clash Meta，打开开关就能用",
 	} {
 		if !strings.Contains(out, want) {
@@ -124,26 +124,23 @@ func TestRenderHomeRegionsAndApps(t *testing.T) {
 		t.Fatal("不合规的下载地址不应出现")
 	}
 	// 地区按节点数从多到少；页签按 iPhone、Android、Windows 的固定顺序
-	if !inOrder(out, `<span class="ph-cc">HK</span>`, `<span class="ph-cc">JP</span>`, `<span class="ph-cc">DE</span>`) {
+	if !inOrder(out, `>HK</span>`, `>JP</span>`, `>DE</span>`) {
 		t.Fatal("地区应按节点数从多到少排")
 	}
 	if !inOrder(out, `>iPhone</label>`, `>Android</label>`, `>Windows</label>`) {
 		t.Fatalf("设备页签顺序不对:\n%s", out)
 	}
 	// 长度条：9 → 满格，7/9 → 0.78 向上取整到 8 档，1/9 → 至少 1 档
-	if !inOrder(out, `<i class="ph-w-10">`, `<i class="ph-w-8">`, `<i class="ph-w-2">`) {
+	if !inOrder(out, `ph-w-10"></span>`, `ph-w-8"></span>`, `ph-w-2"></span>`) {
 		t.Fatalf("长度条档位不对:\n%s", out)
 	}
 
 	h.Regions, h.Apps = nil, nil
 	out = renderHome(sanitizeHome(h))
-	for _, absent := range []string{"ph-regions", "ph-apps", "个地区", "ph-live", "ph-st-apps", "ph-os"} {
+	for _, absent := range []string{"ph-regions", "ph-apps", "个地区", "ph-live", "ph-pc-apps", "ph-os"} {
 		if strings.Contains(out, absent) {
 			t.Fatalf("没有地区与下载时不应出现 %q", absent)
 		}
-	}
-	if !strings.Contains(out, "正在添加到 App") {
-		t.Fatal("没有下载 App 时装饰条应写「App」")
 	}
 }
 
@@ -160,16 +157,36 @@ func TestHomeBarStep(t *testing.T) {
 func TestRenderHomeEmptySectionsOmitted(t *testing.T) {
 	out := renderHome(sanitizeHome(Home{SiteName: "夜海加速", Signup: SignupOpen}))
 	assertNoActiveContent(t, out)
-	for _, absent := range []string{"ph-plans", "ph-regions", "ph-apps", "ph-faq", "<ul class=\"ph-links\"><li>"} {
+	for _, absent := range []string{"ph-plans", "ph-regions", "ph-apps", "ph-faq", "ph-offer", `href="#ph-`} {
 		if strings.Contains(out, absent) {
 			t.Fatalf("只有站点名时不应出现 %q:\n%s", absent, out)
 		}
 	}
-	for _, want := range []string{`<h1 id="ph-title" class="ph-title ph-in">夜海加速</h1>`, "三步就能用上。", `<p class="ph-sc-name">我的套餐</p>`} {
+	if textIn(out, "ph-pc-name") != "我的套餐" {
+		t.Fatal("没有套餐时首屏产品卡应写「我的套餐」")
+	}
+	for _, want := range []string{`>夜海加速</h1>`, "三步就能用上。"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
 	}
+}
+
+// textIn 返回第一个带 cls 钩子类的元素开标签后面、下一个标签之前的文字。
+func textIn(s, cls string) string {
+	i := strings.Index(s, cls)
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(s[i:], ">")
+	if j < 0 {
+		return ""
+	}
+	rest := s[i+j+1:]
+	if k := strings.Index(rest, "<"); k >= 0 {
+		return rest[:k]
+	}
+	return rest
 }
 
 func inOrder(s string, parts ...string) bool {
