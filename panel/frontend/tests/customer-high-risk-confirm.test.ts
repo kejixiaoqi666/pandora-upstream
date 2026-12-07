@@ -61,10 +61,10 @@ const HIGH_RISK: Risk[] = [
   { op: '关闭两步验证', call: 'post v1/me/two-factor/disable', confirmIn: 'screens/account/TwoFactorSheet.tsx', label: '按住关闭两步验证' },
   { op: '重新生成恢复码', call: 'post v1/me/two-factor/recovery-codes', confirmIn: 'screens/account/TwoFactorSheet.tsx', label: '按住重新生成' },
   { op: '佣金转入余额', call: 'post v1/me/commission/transfer', confirmIn: 'screens/referral/UseSheets.tsx', label: '按住转入余额' },
-  { op: '分销：重置某份订阅的链接', call: 'post v1/me/reseller/subscriptions/:x/rotate', confirmIn: 'screens/reseller/index.tsx', label: '按住重置链接' },
+  { op: '分销：重置某份订阅的链接', call: 'post v1/me/reseller/subscriptions/:x/rotate', confirmIn: 'screens/reseller/ItemSheets.tsx', label: '按住重置链接' },
   { op: '分销：踢下线某份订阅的设备', call: 'post v1/me/reseller/subscriptions/:x/sessions/revoke', confirmIn: 'screens/reseller/Detail.tsx', label: '按住全部踢下线' },
   { op: '分销：改客户账号的密码', call: 'post v1/me/reseller/subscriptions/:x/password', confirmIn: 'screens/reseller/Detail.tsx', label: '按住改密码' },
-  { op: '分销：销毁订阅', call: 'post v1/me/reseller/subscriptions/:x/destroy', confirmIn: 'screens/reseller/index.tsx', label: '按住销毁' },
+  { op: '分销：销毁订阅', call: 'post v1/me/reseller/subscriptions/:x/destroy', confirmIn: 'screens/reseller/ItemSheets.tsx', label: '按住销毁' },
 ]
 
 /** 路径看起来危险、但判定不算高风险的写调用（第 9 节「点一下就行的」）：每条写理由，改判时挪进 HIGH_RISK 并接长按 */

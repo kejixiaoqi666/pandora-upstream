@@ -95,7 +95,7 @@ describe('各模块写操作的响应能被页面 schema 解析', () => {
     expect(r.applied).toEqual(['device_limit'])
   })
 
-  writeCase('marketing/Gifts.tsx CodeRow', 'v1/gift-cards/codes/{id}/toggle', '营销：停用再恢复一张礼品卡码', async () => {
+  writeCase('marketing/GiftCodes.tsx CodeActionCell', 'v1/gift-cards/codes/{id}/toggle', '营销：停用再恢复一张礼品卡码', async () => {
     const api = pageClient('admin')
     const batches = await api.get('v1/gift-cards/batches', batchesResponse, { query: { limit: 50, offset: 0 } })
     const codes = await api.get('v1/gift-cards/codes', codesResponse, { query: { batch_id: batches.items[0]!.id, limit: 50, offset: 0 } })
