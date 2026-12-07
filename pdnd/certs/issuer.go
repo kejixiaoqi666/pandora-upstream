@@ -179,11 +179,20 @@ func lockHTTP01Challenge() func() {
 }
 
 func checkChallengePort(port int) error {
-	ln, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(port)))
+	p := strconv.Itoa(port)
+	ln, err := net.Listen("tcp", net.JoinHostPort("", p))
 	if err != nil {
 		return &issueError{code: ReasonChallengePortBusy, err: err}
 	}
 	_ = ln.Close()
+	// macOS/BSD 上监听 "::port" (tcp6) 不会与 "127.0.0.1:port" (tcp4) 互斥；再试探 IPv4 以免漏检占口。
+	if port > 0 {
+		ln4, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", p))
+		if err != nil {
+			return &issueError{code: ReasonChallengePortBusy, err: err}
+		}
+		_ = ln4.Close()
+	}
 	return nil
 }
 
