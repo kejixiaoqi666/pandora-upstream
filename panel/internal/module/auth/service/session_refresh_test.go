@@ -1,10 +1,14 @@
 package service
 
 import (
+	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/aegispanel/aegis/internal/pkg/authn"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/redis/go-redis/v9"
 )
 
 func countAudit(h *testHarness, action string) int {
@@ -134,5 +138,86 @@ func TestRefreshEmptySeedNeverAuthentic(t *testing.T) {
 	}
 	if n := countAudit(h, "session.refresh_reuse") + countAudit(h, "user.logout"); n != 0 {
 		t.Fatalf("不应写审计: %d", n)
+	}
+}
+
+// 多次并发 CAS 冲突（如连续两次轮换恰好卡在 readRefresh 与 rotate 之间）不应返回 401 Unauthorized 把合法 cookie 清掉。
+type rotateConflictHook struct {
+	rdb       *redis.Client
+	sessKey   string
+	h0        string
+	h1        string
+	h2        string
+	nowUnix   int64
+	conflicts int
+	seenEval  int
+}
+
+func (h *rotateConflictHook) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (h *rotateConflictHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "evalsha" && h.seenEval < h.conflicts {
+			h.seenEval++
+			// 每次在 rotate EVALSHA 前把 rt_cur/rt_prev 往前推一代，触发 CAS conflict 且保持第 0 代在宽限期/重算路径
+			cur, prev := h.h1, h.h0
+			if h.seenEval >= 2 {
+				cur, prev = h.h2, h.h1
+			}
+			if err := h.rdb.HSet(ctx, h.sessKey,
+				"rt_cur", cur,
+				"rt_prev", prev,
+				"rt_rotated_at", strconv.FormatInt(h.nowUnix, 10),
+			).Err(); err != nil {
+				return err
+			}
+		}
+		return next(ctx, cmd)
+	}
+}
+func (h *rotateConflictHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func TestRefreshRotateConflictDoesNotReturn401(t *testing.T) {
+	h := newTestService(t)
+	ctx := testCtx("203.0.113.7")
+	h.Users.addUser("race-conflict@example.com", "pass", UserStatusActive)
+	tok0, err := h.S.Login(ctx, authn.AudiencePublic, "race-conflict@example.com", "pass")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	sid, _, _, ok := parseRefresh(tok0.Refresh)
+	if !ok {
+		t.Fatal("parse refresh")
+	}
+	st0, _, err := h.S.sessions.readRefresh(ctx, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h0 := hashSecret(h.S.refreshSecret(sid, st0.RTSeed, 0))
+	h1 := hashSecret(h.S.refreshSecret(sid, st0.RTSeed, 1))
+	h2 := hashSecret(h.S.refreshSecret(sid, st0.RTSeed, 2))
+	// 用 hook 在 round=0 与 round=1 触发 rotateConflict，验证最终回 Conflict (409) 且会话未被误吊销、cookie 不会被清
+	h.RDB.AddHook(&rotateConflictHook{
+		rdb:       redis.NewClient(&redis.Options{Addr: h.Redis.Addr()}),
+		sessKey:   sessKey(sid),
+		h0:        h0,
+		h1:        h1,
+		h2:        h2,
+		nowUnix:   h.Clock.Now().Unix(),
+		conflicts: 2,
+	})
+	_, err = h.S.Refresh(ctx, authn.AudiencePublic, tok0.Refresh)
+	if err == nil {
+		return
+	}
+	if errors.Is(err, errSessionInvalid) || errs.As(err).Code == errs.Unauthorized {
+		t.Fatalf("连续 CAS 冲突 (rotateConflict) 不应返回 Unauthorized (handler 会清空合法用户的 refresh cookie): %v", err)
+	}
+	if errs.As(err).Code != errs.Conflict {
+		t.Fatalf("连续 CAS 冲突期望 Conflict，实际得 %v", err)
+	}
+	if _, err := h.S.Refresh(ctx, authn.AudiencePublic, formatRefresh(sid, 2, h.S.refreshSecret(sid, st0.RTSeed, 2))); err != nil {
+		t.Fatalf("合法第 2 代会话不应被误吊销: %v", err)
 	}
 }
