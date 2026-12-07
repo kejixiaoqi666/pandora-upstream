@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanDetail, PlanRow, PriceRow } from './queries'
-import { canMove, copyForm, flippedSalesBody, movedOrder, primaryFlag, priceSummary, rowFlags, rowMenu, switchView, filterPlans, hiddenRetiredCount, sortPlans, isKindFilter, isStatusFilter, kindCounts, planListView } from './list-actions'
+import {
+  canMove,
+  copyForm,
+  flippedSalesBody,
+  movedOrder,
+  primaryFlag,
+  priceSummary,
+  rowFlags,
+  rowMenu,
+  switchView,
+  filterPlans,
+  hiddenRetiredCount,
+  sortPlans,
+  isKindFilter,
+  isStatusFilter,
+  kindCounts,
+  planListView,
+} from './list-actions'
 import { planRow } from './testing'
 
 const GiB = 1024 ** 3

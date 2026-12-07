@@ -4,7 +4,15 @@ import { useApi } from '../../../shell/runtime'
 import { useToast } from '../../../ui'
 import { upgradeResultToast } from './upgrade'
 import { useFailure, useIntentKey, useInvalidateNodes } from '../nodes/queries'
-import { bootstrapTokenResponse, serverCutoverResponse, serverDeleted, serverSchema, serverUpgradeResponse, type Server, type ServerStatus } from './schemas'
+import {
+  bootstrapTokenResponse,
+  serverCutoverResponse,
+  serverDeleted,
+  serverSchema,
+  serverUpgradeResponse,
+  type Server,
+  type ServerStatus,
+} from './schemas'
 import { okResponse } from '../nodes/schemas'
 
 export interface InstallSecret {

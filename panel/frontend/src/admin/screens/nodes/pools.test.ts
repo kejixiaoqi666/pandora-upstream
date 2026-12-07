@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { createPoolBody, emptyPoolForm, patchPoolBody, planNamesLabel, poolDeleteBlock, poolFormFrom, poolGroupsChanged, poolGroupsLabel, poolFlags } from './pools'
+import {
+  createPoolBody,
+  emptyPoolForm,
+  patchPoolBody,
+  planNamesLabel,
+  poolDeleteBlock,
+  poolFormFrom,
+  poolGroupsChanged,
+  poolGroupsLabel,
+  poolFlags,
+} from './pools'
 import { poolsResponse, type Pool } from './schemas'
 
 describe('pools', () => {

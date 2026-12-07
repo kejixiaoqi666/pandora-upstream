@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { evidenceLine, riskText, riskTone, sortedEvidence, asnLine, classTitle, evidenceText, intelNote, kindText, kindTone, listsNote } from './sources'
+import {
+  evidenceLine,
+  riskText,
+  riskTone,
+  sortedEvidence,
+  asnLine,
+  classTitle,
+  evidenceText,
+  intelNote,
+  kindText,
+  kindTone,
+  listsNote,
+} from './sources'
 import type { DefenseIntel, DefenseList, SourceClass, SourceRisk } from './schemas'
 import { NOW, ago } from './testing'
 

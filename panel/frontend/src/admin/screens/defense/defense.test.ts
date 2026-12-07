@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { buildGroupBody, buildGroupDelete, buildSettingsBody, changeLines, effectiveLine, presetOf, PRESETS, effectiveMode, formOf, NOTE_MAX, weakens, groupSummary, type SettingsForm } from './logic'
+import {
+  buildGroupBody,
+  buildGroupDelete,
+  buildSettingsBody,
+  changeLines,
+  effectiveLine,
+  presetOf,
+  PRESETS,
+  effectiveMode,
+  formOf,
+  NOTE_MAX,
+  weakens,
+  groupSummary,
+  type SettingsForm,
+} from './logic'
 import { ago, desired } from './testing'
 
 describe('effectiveMode', () => {

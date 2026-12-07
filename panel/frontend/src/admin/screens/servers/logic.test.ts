@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { deleteServerNotice, meterLevel, nextServerStatuses, nodesByServer, quickToggle, serverStateView, serverMeters, serverNodeLines, serverNotes, serverLink, serverNextStep, serverPublicIp, serverSubtitle, wizardServerHint, meterEmptyText, filterServers, parseServerFilter, serverMatchesFilter, serverFilterCounts, serverRowFlag, serverCoverageCounts, serverCoverageMatches, serverTransportCoverage, instanceNodesLabel, missingCapabilities } from './logic'
+import {
+  deleteServerNotice,
+  meterLevel,
+  nextServerStatuses,
+  nodesByServer,
+  quickToggle,
+  serverStateView,
+  serverMeters,
+  serverNodeLines,
+  serverNotes,
+  serverLink,
+  serverNextStep,
+  serverPublicIp,
+  serverSubtitle,
+  wizardServerHint,
+  meterEmptyText,
+  filterServers,
+  parseServerFilter,
+  serverMatchesFilter,
+  serverFilterCounts,
+  serverRowFlag,
+  serverCoverageCounts,
+  serverCoverageMatches,
+  serverTransportCoverage,
+  instanceNodesLabel,
+  missingCapabilities,
+} from './logic'
 import { nodeCreatedToast } from '../nodes/logic'
 import { upgradeBlockNote } from './upgrade'
 import { poolsResponse } from '../nodes/schemas'

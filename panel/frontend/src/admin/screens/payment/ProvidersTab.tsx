@@ -7,7 +7,20 @@ import { EmptyArt, PageActions } from '../../kit'
 import { useFailure } from '../../actions'
 import { toggledSchema, useInvalidateBilling, useProviders, useTestProvider, type Provider } from '../billing/queries'
 import css from '../billing/Billing.module.css'
-import { commonMinAmount, providerMode, providerNote, providerRowEntries, providerTag, providerTestText, rateLabel, todayLabel, moveCode, toggleBody, type ProviderMode, type ProviderRowKey } from './providers'
+import {
+  commonMinAmount,
+  providerMode,
+  providerNote,
+  providerRowEntries,
+  providerTag,
+  providerTestText,
+  rateLabel,
+  todayLabel,
+  moveCode,
+  toggleBody,
+  type ProviderMode,
+  type ProviderRowKey,
+} from './providers'
 import { isEditableProvider } from './provider-form'
 import { isOffline } from '../billing/logic'
 import { CallbackBaseCard } from './CallbackBaseCard'

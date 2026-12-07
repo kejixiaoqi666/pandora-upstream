@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { activateBlock } from './logic'
-import { activationHint, bindBlock, bindBody, serverAcceptsNodes, validateBind, freePort, portHint, serverPickOptions, usedPorts } from './bind'
+import {
+  activationHint,
+  bindBlock,
+  bindBody,
+  serverAcceptsNodes,
+  validateBind,
+  freePort,
+  portHint,
+  serverPickOptions,
+  usedPorts,
+} from './bind'
 import { basicFromRow, createBody, emptyBasic, patchBody, BASIC_STEP_KEYS, validateBasic, NO_POOL_HINT } from './basic-form'
 import { row } from './testing'
 

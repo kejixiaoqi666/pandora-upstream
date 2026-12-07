@@ -8,7 +8,14 @@ import { groupFormErrors, groupFormFrom, groupPatchBody, referenceOutbounds, typ
 import { ScopeRoutingEditor, type RoutingPayload } from './ScopeRouting'
 import n from './nodes.module.css'
 import { endsIntent, useFailure, useGlobalRouting, useGroupRouting, useIntentKey, useInvalidateNodes } from './queries'
-import { groupRoutingSaved, routeGroupDeleted, routeGroupSchema, routeGroupUpdated, type GroupRouting, type RouteGroup } from './routing-schemas'
+import {
+  groupRoutingSaved,
+  routeGroupDeleted,
+  routeGroupSchema,
+  routeGroupUpdated,
+  type GroupRouting,
+  type RouteGroup,
+} from './routing-schemas'
 
 /** 写失败的共同处理：行版本冲突刷新、其余 409 / 422 原文交给调用方就地显示 */
 function useGroupFailure(setError: (m: string | null) => void) {

@@ -4,7 +4,22 @@ import { href } from '../../../core/router'
 import { Card, Modal, QueryView, Segmented, Table, Tag, type TableColumn } from '../../../ui'
 import { Fold, KvList, KvRow, useNow } from '../../kit'
 import { asnLine, classTitle, evidenceLine, intelNote, kindText, kindTone, listsNote, riskText, riskTone, sortedEvidence } from './sources'
-import { ATTENTION_PATH, calmLine, clampWindow, dispositionOf, hourBars, inboundName, nodeModeLabel, scenarioHint, scenarioLabel, severityTone, sourceReason, verdictLabel, MIN_WINDOW_CAP_HOURS, windowOptions } from './overview'
+import {
+  ATTENTION_PATH,
+  calmLine,
+  clampWindow,
+  dispositionOf,
+  hourBars,
+  inboundName,
+  nodeModeLabel,
+  scenarioHint,
+  scenarioLabel,
+  severityTone,
+  sourceReason,
+  verdictLabel,
+  MIN_WINDOW_CAP_HOURS,
+  windowOptions,
+} from './overview'
 import { kernelFWView, parseEffective, serverSync } from './sync'
 import { LEVELS, MODE_LABEL } from './logic'
 import { useDefenseSettings, useOverview } from './queries'

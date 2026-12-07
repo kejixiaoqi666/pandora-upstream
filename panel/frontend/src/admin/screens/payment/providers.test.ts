@@ -1,7 +1,38 @@
 import { describe, expect, it } from 'vitest'
 import { formatDateTime } from '../../../core/format'
-import { providerTestText, secretLine, moveCode, providerKind, providerMode, providerRowEntries, providerNote, providerTag, commonMinAmount, rateLabel, todayLabel, toggleBody } from './providers'
-import { adapterLabel, effectiveMethods, credentialLabels, emptyProviderForm, feeLabel, isEditableProvider, minAmountHint, minAmountText, parseFeeFixed, parseFeePercent, parseMinAmount, providerBody, providerFormFrom, providerProblems, isMethodCode, parseMethods, setMethodsText } from './provider-form'
+import {
+  providerTestText,
+  secretLine,
+  moveCode,
+  providerKind,
+  providerMode,
+  providerRowEntries,
+  providerNote,
+  providerTag,
+  commonMinAmount,
+  rateLabel,
+  todayLabel,
+  toggleBody,
+} from './providers'
+import {
+  adapterLabel,
+  effectiveMethods,
+  credentialLabels,
+  emptyProviderForm,
+  feeLabel,
+  isEditableProvider,
+  minAmountHint,
+  minAmountText,
+  parseFeeFixed,
+  parseFeePercent,
+  parseMinAmount,
+  providerBody,
+  providerFormFrom,
+  providerProblems,
+  isMethodCode,
+  parseMethods,
+  setMethodsText,
+} from './provider-form'
 import type { Provider } from '../billing/schemas'
 
 describe('late payments, providers and adjustments', () => {

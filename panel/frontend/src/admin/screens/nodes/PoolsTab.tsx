@@ -7,7 +7,18 @@ import { Button, Checkbox, ConfirmModal, Empty, Input, Menu, Modal, QueryView, S
 import { EmptyArt, PageActions } from '../../kit'
 import { UK, useUserGroups } from '../users/queries'
 import { assignableGroups, groupOptionLabel } from '../users/groups'
-import { createPoolBody, emptyPoolForm, patchPoolBody, planNamesLabel, POOL_STATUS, poolDeleteBlock, poolFlags, poolFormFrom, poolGroupsLabel, type PoolForm } from './pools'
+import {
+  createPoolBody,
+  emptyPoolForm,
+  patchPoolBody,
+  planNamesLabel,
+  POOL_STATUS,
+  poolDeleteBlock,
+  poolFlags,
+  poolFormFrom,
+  poolGroupsLabel,
+  type PoolForm,
+} from './pools'
 import pl from '../plans/Plans.module.css'
 import x from './infra.module.css'
 import css from './nodes.module.css'

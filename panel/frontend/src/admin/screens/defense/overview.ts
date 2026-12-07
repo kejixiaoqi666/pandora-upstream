@@ -2,7 +2,16 @@
 
 import { formatDateTime } from '../../../core/format'
 import type { TagTone } from '../../../ui'
-import { DEFENSE_MODES, type AttentionSeverity, type DefenseAttention, type DefenseHour, type DefenseInbound, type DefenseMode, type DefenseSource, type SourceRisk } from './schemas'
+import {
+  DEFENSE_MODES,
+  type AttentionSeverity,
+  type DefenseAttention,
+  type DefenseHour,
+  type DefenseInbound,
+  type DefenseMode,
+  type DefenseSource,
+  type SourceRisk,
+} from './schemas'
 import { MODE_LABEL } from './logic'
 import { sortedEvidence } from './sources'
 

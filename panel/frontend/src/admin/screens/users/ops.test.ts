@@ -4,7 +4,16 @@ import { banSkippedText, hasAnyFilter } from './BulkBanForm'
 import { filterParam } from './user-filter'
 import { jobFilename, jobFinished, jobPercent, jobResultView } from './jobs'
 import { bulkPreviewSchema, devicesSchema, generationJobSchema, resetDoneSchema, trafficGrantedSchema, userGroupsSchema, type OnlineDevice } from './queries'
-import { assignableGroups, devicePolicyBody, exclusivePoolsLabel, GROUP_DISABLE_NOTICE, groupBlocker, GROUP_DELETE_NOTICE, groupOptionLabel, groupRefs } from './groups'
+import {
+  assignableGroups,
+  devicePolicyBody,
+  exclusivePoolsLabel,
+  GROUP_DISABLE_NOTICE,
+  groupBlocker,
+  GROUP_DELETE_NOTICE,
+  groupOptionLabel,
+  groupRefs,
+} from './groups'
 import { bulkFilter, bulkFormFromQuery, expiryOf, expiryPreset, generateProblems, type GenerateForm } from './bulk'
 import { exactEmail, isOrderTarget, nearLimit, optionalReasonProblem, pips, subName, subLabel } from './logic'
 import { parseGrantGB } from './extend'

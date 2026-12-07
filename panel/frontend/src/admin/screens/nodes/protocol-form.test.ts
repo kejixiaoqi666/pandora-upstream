@@ -1,7 +1,29 @@
 import { describe, expect, it } from 'vitest'
 import { protocolLabel } from './logic'
 import { protocolChanged } from './basic-form'
-import { editableProtocols, isSelectable, mapProtocolErrors, protocolFields, protocolNotices, VLESS_PLAINTEXT_TCP_NOTICE, protocolSummary, enumOptions, fieldVisible, visibleFields, protocolDefaults, type ProtocolField, realityEnabled, configUsesReality, realityKeypairToast, withRealityKeypair, VISION_FLOW, withProtocolDefaults, clearableSecret, toFormValues, toProtocolConfig } from './protocol-form'
+import {
+  editableProtocols,
+  isSelectable,
+  mapProtocolErrors,
+  protocolFields,
+  protocolNotices,
+  VLESS_PLAINTEXT_TCP_NOTICE,
+  protocolSummary,
+  enumOptions,
+  fieldVisible,
+  visibleFields,
+  protocolDefaults,
+  type ProtocolField,
+  realityEnabled,
+  configUsesReality,
+  realityKeypairToast,
+  withRealityKeypair,
+  VISION_FLOW,
+  withProtocolDefaults,
+  clearableSecret,
+  toFormValues,
+  toProtocolConfig,
+} from './protocol-form'
 import { nodeRowSchema } from './schemas'
 import { SCHEMAS, miniSchema, row, schemaOf } from './testing'
 

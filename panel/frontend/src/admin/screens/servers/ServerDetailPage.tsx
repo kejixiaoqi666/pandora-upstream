@@ -19,7 +19,17 @@ import {
   type StatusTone,
   StatusBanner,
 } from '../../kit'
-import { meterEmptyText, quickToggle, serverStateView, deleteServerNotice, serverMeters, serverNodeLines, serverSubtitle, serverTransportCoverage, type Meter } from './logic'
+import {
+  meterEmptyText,
+  quickToggle,
+  serverStateView,
+  deleteServerNotice,
+  serverMeters,
+  serverNodeLines,
+  serverSubtitle,
+  serverTransportCoverage,
+  type Meter,
+} from './logic'
 import { capacityMinimum, patchServerBody, serverFormFrom, validateServerForm, type ServerForm } from './server-form'
 import { lastUpgradeDetail, upgradeBlockNote, upgradeOffer } from './upgrade'
 import x from '../nodes/infra.module.css'

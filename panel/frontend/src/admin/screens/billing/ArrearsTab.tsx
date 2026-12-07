@@ -11,7 +11,16 @@ import { BulkAction, BulkBar } from '../../kit'
 import { useInvalidateUsers } from '../users/queries'
 import { LATE_PAGE, lateAppliedSchema, useInvalidateBilling, useLatePayments, type LateCase } from './queries'
 import css from './Billing.module.css'
-import { ageDays, lateFilterOf, lateFilterQuery, LATE_FILTERS, LATE_STATUS_VIEW, lateKindLabel, lateReason, type LateFilter } from './arrears'
+import {
+  ageDays,
+  lateFilterOf,
+  lateFilterQuery,
+  LATE_FILTERS,
+  LATE_STATUS_VIEW,
+  lateKindLabel,
+  lateReason,
+  type LateFilter,
+} from './arrears'
 import { reasonProblem } from './logic'
 
 type LateAction = 'apply' | 'refund'

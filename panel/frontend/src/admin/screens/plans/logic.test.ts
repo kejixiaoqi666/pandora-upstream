@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { DETAIL_TABS, GiB, KIND_LABELS, TIERS, activePrices, activeTierPrice, basicFacts, bytesToGb, draftVersion, formatTraffic, isDetailTab, kbpsToMbps, planBanner, parseAmount, parseOptionalInt, periodLabel, planSubtitle, poolBindingWarning, throttleLabel, tierHint, tierOf, pickPool } from './logic'
+import {
+  DETAIL_TABS,
+  GiB,
+  KIND_LABELS,
+  TIERS,
+  activePrices,
+  activeTierPrice,
+  basicFacts,
+  bytesToGb,
+  draftVersion,
+  formatTraffic,
+  isDetailTab,
+  kbpsToMbps,
+  planBanner,
+  parseAmount,
+  parseOptionalInt,
+  periodLabel,
+  planSubtitle,
+  poolBindingWarning,
+  throttleLabel,
+  tierHint,
+  tierOf,
+  pickPool,
+} from './logic'
 import { STATUS_FILTER_OPTIONS } from './list-actions'
 import { planDetail, price, version } from './testing'
 

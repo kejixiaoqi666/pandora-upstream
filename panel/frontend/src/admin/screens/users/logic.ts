@@ -1,5 +1,15 @@
 import { formatBytes, formatMoney } from '../../../core/format'
-import type { OnlineDevice, ProfileIpActivity, ProfileRisk, Quota, SubscriptionRow, SubStatus, UserRow, UserStatus, UsersParams } from './queries'
+import type {
+  OnlineDevice,
+  ProfileIpActivity,
+  ProfileRisk,
+  Quota,
+  SubscriptionRow,
+  SubStatus,
+  UserRow,
+  UserStatus,
+  UsersParams,
+} from './queries'
 import { advBody, type AdvState, type UserFilterBody } from './user-filter'
 
 export type Tone = import('../../../ui').StatusTagTone

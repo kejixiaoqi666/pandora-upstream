@@ -4,7 +4,19 @@ import { Button, Checkbox, Input, Modal, Select, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { providerWrittenSchema, useInvalidateBilling, useTestProvider, type Provider } from '../billing/queries'
 import css from '../billing/Billing.module.css'
-import { PROVIDER_ADAPTERS, adapterLabel, credentialLabels, emptyProviderForm, minAmountHint, providerBody, providerFormFrom, providerProblems, switchAdapter, setMethodsText, type ProviderForm } from './provider-form'
+import {
+  PROVIDER_ADAPTERS,
+  adapterLabel,
+  credentialLabels,
+  emptyProviderForm,
+  minAmountHint,
+  providerBody,
+  providerFormFrom,
+  providerProblems,
+  switchAdapter,
+  setMethodsText,
+  type ProviderForm,
+} from './provider-form'
 import { methodLabel } from '../billing/logic'
 import { providerTestText, secretLine } from './providers'
 import { BTCPayNote, CoinbaseNote, CoinPaymentsNote, FeeFields } from './ProviderFields'

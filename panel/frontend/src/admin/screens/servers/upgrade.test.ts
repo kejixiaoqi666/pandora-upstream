@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { upgradeBlockNote, upgradeConfirmBody, upgradeOffer, upgradeReasonText, upgradeResultToast, upgradeTarget, lastUpgradeDetail, lastUpgradeLine, pruneUpgradePicks, UPGRADE_BATCH_MAX, upgradePickFull, UPGRADE_REASON_TEXT, UPGRADE_STATUS, installCommandWith, groupHealthLines } from './upgrade'
+import {
+  upgradeBlockNote,
+  upgradeConfirmBody,
+  upgradeOffer,
+  upgradeReasonText,
+  upgradeResultToast,
+  upgradeTarget,
+  lastUpgradeDetail,
+  lastUpgradeLine,
+  pruneUpgradePicks,
+  UPGRADE_BATCH_MAX,
+  upgradePickFull,
+  UPGRADE_REASON_TEXT,
+  UPGRADE_STATUS,
+  installCommandWith,
+  groupHealthLines,
+} from './upgrade'
 import { serverSchema, UPGRADE_STATUSES } from './schemas'
 import { server } from './testing'
 

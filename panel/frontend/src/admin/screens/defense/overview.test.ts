@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { calmLine, clampWindow, dispositionOf, inboundName, remainText, scenarioHint, scenarioLabel, severityTone, sourceReason, verdictLabel, windowOptions, ATTENTION_PATH, barSpanHours, hourBars, levelLabel } from './overview'
+import {
+  calmLine,
+  clampWindow,
+  dispositionOf,
+  inboundName,
+  remainText,
+  scenarioHint,
+  scenarioLabel,
+  severityTone,
+  sourceReason,
+  verdictLabel,
+  windowOptions,
+  ATTENTION_PATH,
+  barSpanHours,
+  hourBars,
+  levelLabel,
+} from './overview'
 import type { DefenseAttention, SourceRisk } from './schemas'
 
 const NOW = new Date('2026-11-09T12:00:00Z')

@@ -8,7 +8,17 @@ import { PlanPreview } from './PlanPreview'
 import { previewFromForm } from './preview-model'
 import { codeHint } from './plan-code'
 import { createBody, createFieldKey, createProblems, createdToast, emptyCreate, type CreateForm } from './form'
-import { resetLimitLabel, tierHint, TIERS, pickPool, TRAFFIC_RESET_OPTIONS, trafficFieldLabel, type Fields, type TierKey, DESCRIPTION_HINT } from './logic'
+import {
+  resetLimitLabel,
+  tierHint,
+  TIERS,
+  pickPool,
+  TRAFFIC_RESET_OPTIONS,
+  trafficFieldLabel,
+  type Fields,
+  type TierKey,
+  DESCRIPTION_HINT,
+} from './logic'
 import css from './Plans.module.css'
 
 export function CreateModal(props: {
