@@ -187,6 +187,12 @@ func (s *Service) recordPaymentTx(ctx context.Context, in recordInput, hook reco
 
 	if in.EventType != "payment.succeeded" {
 		if in.EventType == "payment.refunded" {
+			if pr != "" {
+				// 与同流水号的 payment.succeeded 串行：并发或乱序到达时避免双方互相错过
+				if err := s.repo.LockPaymentKey(ctx, in.Provider.ID, pr); err != nil {
+					return RecordResult{}, err
+				}
+			}
 			closed, err := s.closeLateOnRefundEvent(ctx, in, evID)
 			if err != nil {
 				return RecordResult{}, err
@@ -283,6 +289,49 @@ func (s *Service) recordPaymentTx(ctx context.Context, in recordInput, hook reco
 			return RecordResult{}, err
 		}
 		return RecordResult{AlreadyHandled: true, PaymentID: existing.ID}, nil
+	}
+
+	// 乱序防重：若同流水号此前已收到验签通过的 payment.refunded，拦截滞后到达的 payment.succeeded，避免先退款后开通权益
+	refundSeen, err := s.repo.HasVerifiedEventType(ctx, in.Provider.ID, pr, "payment.refunded")
+	if err != nil {
+		return RecordResult{}, err
+	}
+	if refundSeen {
+		msg := "同流水此前已收到退款通知，已拦截滞后付款成功回调"
+		if _, err := s.repo.FinishEvent(ctx, evID, eventIgnored, &msg); err != nil {
+			return RecordResult{}, err
+		}
+		log.Warn("同流水此前已收到退款通知，拦截滞后付款成功回调（未开通权益）",
+			zap.String("provider", in.Provider.Code),
+			zap.String("out_trade_no", strings.TrimSpace(in.OutTradeNo)),
+			zap.String("order_id", orderID.String()),
+			zap.String("payment_ref", pr),
+		)
+		oid := orderID
+		if err := s.audit.Write(systemActorCtx(ctx), auditsvc.Event{
+			Action:       "payment.succeeded_after_refund",
+			ResourceType: "order",
+			ResourceID:   &oid,
+			Data: map[string]any{
+				"provider":     in.Provider.Code,
+				"out_trade_no": strings.TrimSpace(in.OutTradeNo),
+				"payment_ref":  pr,
+				"amount":       in.Amount.StringFixed(2),
+			},
+		}); err != nil {
+			return RecordResult{}, err
+		}
+		if s.alerts != nil {
+			if err := s.alerts.RaisePaymentAlert(ctx, Alert{
+				Key:    "payment_succeeded_after_refund:" + evID.String(),
+				Title:  "拦截到已退款流水的滞后付款成功回调",
+				Detail: "渠道 " + in.Provider.Code + " 订单 " + orderNo + "（流水 " + pr + "）此前已收到退款通知，滞后到达的付款成功回调已被拦截、未开通订阅。",
+				Advice: "到渠道后台核对这笔订单最终状态，确认是否已退款无需放行。",
+			}); err != nil {
+				return RecordResult{}, err
+			}
+		}
+		return RecordResult{AlreadyHandled: true}, nil
 	}
 
 	method := normalizeMethod(in.Method)
