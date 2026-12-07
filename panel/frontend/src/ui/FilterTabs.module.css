@@ -39,6 +39,11 @@
   font-weight: var(--fw-regular);
 }
 
+/* 选中项里的计数和选中文字同色：灰字叠在加深的选中底上不到 4.5:1 */
+.on .count {
+  color: var(--text);
+}
+
 .tab:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
