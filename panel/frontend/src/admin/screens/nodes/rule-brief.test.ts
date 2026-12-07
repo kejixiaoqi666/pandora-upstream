@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ruleBrief, ruleSummary } from './logic'
+import { ruleBrief, ruleSummary } from './routing'
 import type { Route } from './schemas'
 
 const route = (matcher: Record<string, unknown>, extra: Partial<Route> = {}) =>

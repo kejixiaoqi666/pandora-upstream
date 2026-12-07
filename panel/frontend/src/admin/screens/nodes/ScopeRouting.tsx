@@ -1,15 +1,7 @@
 import { PlusSignIcon } from "@hugeicons-pro/core-stroke-rounded";
 import { useState, type ReactNode } from "react";
 import { Button, Menu, Table, useToast } from "../../../ui";
-import {
-  outboundToRow,
-  routeToRow,
-  rowsToOutbounds,
-  rowsToRoutes,
-  rulesUsing,
-  type OutboundRow,
-  type RuleRow,
-} from "./logic";
+import { outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, rulesUsing, type OutboundRow, type RuleRow } from './routing'
 import { AddRuleButton, RuleRows } from "./NodeRouting";
 import { OutboundFields } from "./OutboundFields";
 import {

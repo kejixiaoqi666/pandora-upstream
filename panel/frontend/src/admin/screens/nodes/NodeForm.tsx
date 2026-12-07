@@ -3,44 +3,10 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, focusFirstError, Input, Modal, Select, Switch, TextArea, useToast } from '../../../ui'
-import {
-  BASIC_STEP_KEYS,
-  PROTOCOL_ORDER,
-  REALITY_KEYS,
-  REGIONS,
-  basicFromRow,
-  clearableSecret,
-  clearedSecrets,
-  createBody,
-  emptyBasic,
-  freePort,
-  enumOptions,
-  editableProtocols,
-  isSelectable,
-  mapProtocolErrors,
-  patchBody,
-  protocolChanged,
-  protocolDefaults,
-  protocolFields,
-  protocolKind,
-  protocolLabel,
-  protocolNotices,
-  realityEnabled,
-  realityKeypairToast,
-  serverPickOptions,
-  portHint,
-  usedPorts,
-  toFormValues,
-  toProtocolConfig,
-  UNBOUND_HINT,
-  validateBasic,
-  visibleFields,
-  withProtocolDefaults,
-  withRealityKeypair,
-  type BasicForm,
-  type FormValues,
-  type ProtocolField,
-} from './logic'
+import { BASIC_STEP_KEYS, basicFromRow, clearedSecrets, createBody, emptyBasic, patchBody, protocolChanged, validateBasic, type BasicForm } from './basic-form'
+import { PROTOCOL_ORDER, REGIONS, protocolKind, protocolLabel, UNBOUND_HINT } from './logic'
+import { REALITY_KEYS, clearableSecret, enumOptions, editableProtocols, isSelectable, mapProtocolErrors, protocolDefaults, protocolFields, protocolNotices, realityEnabled, realityKeypairToast, toFormValues, toProtocolConfig, visibleFields, withProtocolDefaults, withRealityKeypair, type FormValues, type ProtocolField } from './protocol-form'
+import { freePort, serverPickOptions, portHint, usedPorts } from './bind'
 import { serverPublicIp, wizardServerHint } from './infra'
 import css from './form.module.css'
 import { PoolPicker } from './PoolPicker'

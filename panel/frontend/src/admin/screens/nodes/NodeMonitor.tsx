@@ -3,15 +3,8 @@ import { formatBytes, formatCount } from '../../../core/format'
 import { QueryView } from '../../../ui'
 import { useNow } from '../../kit'
 import css from './detail.module.css'
-import {
-  bandwidthAxis,
-  bandwidthBuckets,
-  bandwidthPeak,
-  bandwidthPeakLabel,
-  bucketRangeLabel,
-  heartbeatLabel,
-  onlineUsersView,
-} from './logic'
+import { bandwidthAxis, bandwidthBuckets, bandwidthPeak, bandwidthPeakLabel, bucketRangeLabel } from './bandwidth'
+import { heartbeatLabel, onlineUsersView } from './logic'
 import { useNodeMetrics } from './queries'
 import type { NodeRow } from './schemas'
 

@@ -14,7 +14,8 @@ import {
   Switch,
   useToast,
 } from '../../../ui'
-import { NO_POOL_HINT, sameIds } from './logic'
+import { NO_POOL_HINT } from './basic-form'
+import { sameIds } from './routing'
 import { PoolPicker } from './PoolPicker'
 import { useFailure, useIntentKey, useInvalidateNodes, usePools } from './queries'
 import { adminNodeSchema, deletedResponse, relaySchema, type NodeRow, type Relay } from './schemas'

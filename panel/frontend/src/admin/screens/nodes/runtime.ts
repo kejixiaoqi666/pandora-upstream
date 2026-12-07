@@ -1,5 +1,6 @@
 import type { NodeCert, NodeRow } from './schemas'
-import type { SummaryRow, Tone } from './logic'
+import type { SummaryRow } from './protocol-form'
+import type { Tone } from './logic'
 
 // ---------------------------------------------------------------------------
 // 节点的真实运行状态：pdnd 上报的运行原因 + 生效回执，后端读模型见

@@ -8,20 +8,8 @@ import { Button, ConfirmModal, Input, Modal, Region, Select, useToast } from '..
 import { Callout, DangerRow } from '../../kit'
 import css from './detail.module.css'
 import x from './infra.module.css'
-import {
-  activateBlock,
-  activationHint,
-  bindBlock,
-  bindBody,
-  canActivate,
-  freePort,
-  serverPickOptions,
-  portHint,
-  revokeScope,
-  usedPorts,
-  UNBOUND_HINT,
-  validateBind,
-} from './logic'
+import { activateBlock, canActivate, revokeScope, UNBOUND_HINT } from './logic'
+import { activationHint, bindBlock, bindBody, freePort, serverPickOptions, portHint, usedPorts, validateBind } from './bind'
 import { endsIntent, fetchNodeRow, useFailure, useIntentKey, useInvalidateNodes, useNodes, usePools, useServers } from './queries'
 import { adminNodeSchema, batchStatusResponse, deletedResponse, okResponse, type NodeRow } from './schemas'
 

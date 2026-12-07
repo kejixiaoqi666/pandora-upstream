@@ -9,7 +9,7 @@ import { CHAIN_LINK_LABEL, CHAIN_LINK_PROTOCOLS, ROUTE_EXIT_LABEL, type RouteExi
 import { ChainMemberList } from './ChainMembers'
 import x from './infra.module.css'
 import css from './nodes.module.css'
-import { ruleBrief } from './logic'
+import { ruleBrief } from './routing'
 import { useChainGroups, useFailure, useGroupRouting, useIntentKey, useInvalidateNodes, useNodes, useRouteGroups } from './queries'
 import { deletedResponse, okResponse, type NodeRow } from './schemas'
 

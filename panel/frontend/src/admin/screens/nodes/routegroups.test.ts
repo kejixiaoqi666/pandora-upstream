@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupCreateBody, groupFormErrors, groupFormFrom, groupPatchBody, referenceOutbounds, renameOutbound, rulesUsing, sameIds, sourceLabel } from './logic'
+import { groupCreateBody, groupFormErrors, groupFormFrom, groupPatchBody, referenceOutbounds, renameOutbound, rulesUsing, sameIds, sourceLabel } from './routing'
 import { outboundAddress } from './routing'
 import { effectiveRoutingSchema, nodeRoutingSchema, routeGroupsResponse } from './schemas'
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button, Checkbox, Input, PasswordInput, Select, TextArea } from '../../../ui'
-import type { OutboundRow } from './logic'
+import type { OutboundRow } from './routing'
 import css from './outbound.module.css'
 import { GROUP_STRATEGIES, PROXY_KINDS, SEND_THROUGH, applyProxyForm, groupMembersOf, parseProxyLink, parseSettings, proxyFormFrom, proxyFormUsable, proxyKindOf, sendThroughProblem, splitGroupMembers, switchProxyKind, withSendThrough, type ProxyForm, type ProxyKind } from './outbound-proxy'
 
