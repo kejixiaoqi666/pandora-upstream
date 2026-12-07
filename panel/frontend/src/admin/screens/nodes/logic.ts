@@ -410,3 +410,13 @@ export function nodeRowEntries(n: Pick<NodeRow, 'node_type' | 'serving_status' |
     { key: 'delete', label: '删除…', reason: null },
   ]
 }
+
+/** 新建前缀：后端「已保存但没能显示」的提示开头（nodes_serve.go 的 nodeSavedHiddenPrefix，两边逐字相同） */
+export const NODE_SAVED_HIDDEN_PREFIX = '已保存为隐藏，暂未上线：'
+
+/** 新建节点成功的提示；没能显示时后端提示已经单独弹过，这里返回 null 不重复 */
+export function nodeCreatedToast(saved: { serving_status: string; warnings?: readonly string[] | null }): string | null {
+  if (saved.serving_status === 'active') return '节点已保存并显示，用户更新订阅后就能用到'
+  if (saved.warnings?.some((w) => w.startsWith(NODE_SAVED_HIDDEN_PREFIX))) return null
+  return '节点已保存为隐藏：要显示时在列表打开开关'
+}

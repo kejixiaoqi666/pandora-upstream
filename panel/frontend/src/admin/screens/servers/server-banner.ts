@@ -1,6 +1,6 @@
 import { heartbeatLabel } from '../nodes/logic'
 import type { Server } from '../nodes/schemas'
-import { serverLink } from '../nodes/infra'
+import { serverLink } from './logic'
 
 /**
  * 服务器详情页顶部横幅：把「接入没接入、心跳断没断、在役几个、是不是在维护」合成一句话加下一步。

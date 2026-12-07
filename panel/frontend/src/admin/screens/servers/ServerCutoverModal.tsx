@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Button, Checkbox, HoldButton, Input, Modal, QueryView, Select, TextArea } from '../../../ui'
-import { missingCapabilities } from '../nodes/infra'
+import { missingCapabilities } from './logic'
 import css from '../nodes/nodes.module.css'
 import { useServerInstances } from '../nodes/queries'
 import {

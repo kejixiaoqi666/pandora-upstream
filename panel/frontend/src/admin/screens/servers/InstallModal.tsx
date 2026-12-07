@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { Button, Checkbox, Modal, useToast } from '../../../ui'
-import { installCommandWith } from '../nodes/infra'
+import { installCommandWith } from './upgrade'
 import x from '../nodes/infra.module.css'
 import type { InstallSecret } from './server-actions'
 

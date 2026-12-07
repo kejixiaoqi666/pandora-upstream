@@ -19,25 +19,9 @@ import {
   type StatusTone,
   StatusBanner,
 } from '../../kit'
-import {
-  meterEmptyText,
-  quickToggle,
-  serverStateView,
-  capacityMinimum,
-  deleteServerNotice,
-  patchServerBody,
-  lastUpgradeDetail,
-  serverFormFrom,
-  serverMeters,
-  serverNodeLines,
-  serverSubtitle,
-  serverTransportCoverage,
-  upgradeBlockNote,
-  upgradeOffer,
-  validateServerForm,
-  type Meter,
-  type ServerForm,
-} from '../nodes/infra'
+import { meterEmptyText, quickToggle, serverStateView, deleteServerNotice, serverMeters, serverNodeLines, serverSubtitle, serverTransportCoverage, type Meter } from './logic'
+import { capacityMinimum, patchServerBody, serverFormFrom, validateServerForm, type ServerForm } from './server-form'
+import { lastUpgradeDetail, upgradeBlockNote, upgradeOffer } from './upgrade'
 import x from '../nodes/infra.module.css'
 import { InstallModal } from './InstallModal'
 import { serverBanner } from './server-banner'

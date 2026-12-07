@@ -10,7 +10,7 @@ import { Button, Checkbox, ConfirmModal, Empty, Flag, Menu, FilterTabs, Pager, Q
 import { activationHint } from './bind'
 import { addressLabel, batchConfirmBody, batchPlan, filterNodes, moveItem, nodeCounts, nodeState, nodeRowEntries, type NodeRowKey, onlineDevicesLabel, onlineUsersView, orderItems, parseNodeFilter, protocolLabel, regionLead, rowToggle, sameNodeLine, serverSearchTerm, tagOptions, type NodeFilter, type NodeLineData } from './logic'
 import { lineStatus, type LineStatus } from './diagnose'
-import { nodeCreatedToast } from './infra'
+import { nodeCreatedToast } from './logic'
 import { runState, certBadge, sameRunState, type RunState } from './runtime'
 import { useToggleStandaloneSale } from './StandaloneSale'
 import { NodeBatchEdit } from './NodeBatchEdit'

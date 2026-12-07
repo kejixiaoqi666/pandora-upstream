@@ -6,34 +6,9 @@ import { useApi } from '../../../shell/runtime'
 import { formatRegion } from '../../../core/format'
 import { Button, Checkbox, ConfirmModal, Empty, Flag, Menu, Modal, QueryView, SearchField, Segmented, Tag, useToast } from '../../../ui'
 import { BulkAction, BulkBar, cx, EmptyArt, PageActions, StatusBanner, StatusDot, useNow } from '../../kit'
-import {
-  meterEmptyText,
-  createServerBody,
-  deleteServerNotice,
-  emptyServerForm,
-  filterServers,
-  nodesByServer,
-  parseServerFilter,
-  pruneUpgradePicks,
-  SERVER_FILTERS,
-  SERVER_COVERAGE_FILTERS,
-  type ServerCoverageFilter,
-  UPGRADE_BATCH_MAX,
-  upgradePickFull,
-  quickToggle,
-  serverMeters,
-  serverCoverageCounts,
-  serverCoverageMatches,
-  serverFilterCounts,
-  serverPublicIp,
-  serverRowFlag,
-  upgradeUnpickableWhy,
-  upgradeConfirmBody,
-  upgradeSelectable,
-  upgradeTarget,
-  validateServerForm,
-  type ServerFilter,
-} from '../nodes/infra'
+import { meterEmptyText, deleteServerNotice, filterServers, nodesByServer, parseServerFilter, SERVER_FILTERS, SERVER_COVERAGE_FILTERS, type ServerCoverageFilter, quickToggle, serverMeters, serverCoverageCounts, serverCoverageMatches, serverFilterCounts, serverPublicIp, serverRowFlag, type ServerFilter } from './logic'
+import { createServerBody, emptyServerForm, validateServerForm } from './server-form'
+import { pruneUpgradePicks, UPGRADE_BATCH_MAX, upgradePickFull, upgradeUnpickableWhy, upgradeConfirmBody, upgradeSelectable, upgradeTarget } from './upgrade'
 import { InstallModal } from './InstallModal'
 import x from '../nodes/infra.module.css'
 import { heartbeatLabel } from '../nodes/logic'

@@ -7,7 +7,7 @@ import { BASIC_STEP_KEYS, basicFromRow, clearedSecrets, createBody, emptyBasic, 
 import { PROTOCOL_ORDER, REGIONS, protocolKind, protocolLabel, UNBOUND_HINT } from './logic'
 import { REALITY_KEYS, clearableSecret, enumOptions, editableProtocols, isSelectable, mapProtocolErrors, protocolDefaults, protocolFields, protocolNotices, realityEnabled, realityKeypairToast, toFormValues, toProtocolConfig, visibleFields, withProtocolDefaults, withRealityKeypair, type FormValues, type ProtocolField } from './protocol-form'
 import { freePort, serverPickOptions, portHint, usedPorts } from './bind'
-import { serverPublicIp, wizardServerHint } from './infra'
+import { serverPublicIp, wizardServerHint } from '../servers/logic'
 import css from './form.module.css'
 import { PoolPicker } from './PoolPicker'
 import { endsIntent, useFailure, useIntentKey, useInvalidateNodes, useNodes, usePools, useProtocolSchemas, useServers } from './queries'
