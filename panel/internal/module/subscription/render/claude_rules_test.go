@@ -198,7 +198,7 @@ func TestClaudeProcessFallback(t *testing.T) {
 	}
 	s := render(FormatClash, "JP")
 	at, geoip, match := strings.Index(s, line), strings.Index(s, "  - GEOIP,CN,DIRECT\n"), strings.Index(s, "  - MATCH,节点选择")
-	if strings.Count(s, line) != 1 || !(geoip < at && at < match) {
+	if strings.Count(s, line) != 1 || geoip >= at || at >= match {
 		t.Fatalf("兜底位置不对：GEOIP %d 兜底 %d MATCH %d", geoip, at, match)
 	}
 	if strings.Contains(render(FormatClash, "HK"), "PROCESS-NAME-REGEX,(?i)^claude") {
