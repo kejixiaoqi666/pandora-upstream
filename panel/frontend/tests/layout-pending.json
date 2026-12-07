@@ -1,16 +1,9 @@
 {
   "lines": {
-    "src/admin/screens/defense/ExemptTab.tsx": 530,
     "src/admin/screens/ipintel/ipintel.module.css": 584,
-    "src/admin/screens/marketing/Gifts.tsx": 555,
-    "src/admin/screens/nodes/NodeAccess.tsx": 537,
-    "src/admin/screens/nodes/NodesTab.tsx": 688,
     "src/admin/screens/nodes/infra.module.css": 542,
     "src/admin/screens/nodes/nodes.module.css": 523,
-    "src/admin/screens/security/TraceTab.tsx": 608,
     "src/admin/screens/security/security.module.css": 692,
-    "src/admin/screens/users/BulkTab.tsx": 602,
-    "src/customer/AuthPage.tsx": 709,
     "src/customer/screens/checkout/Checkout.module.css": 531,
     "src/customer/screens/tickets/Tickets.module.css": 793
   },

@@ -420,3 +420,23 @@ export function nodeCreatedToast(saved: { serving_status: string; warnings?: rea
   if (saved.warnings?.some((w) => w.startsWith(NODE_SAVED_HIDDEN_PREFIX))) return null
   return '节点已保存为隐藏：要显示时在列表打开开关'
 }
+
+export const FILTERS: ReadonlyArray<{ value: Exclude<NodeFilter, 'cert'>; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'online', label: '在线' },
+  { value: 'offline', label: '离线' },
+  { value: 'disabled', label: '已隐藏' },
+  { value: 'retired', label: '已下线' },
+]
+
+/** 服务端搜索的防抖：节点超过一页、搜索交给服务端时，停手 300 毫秒再发请求 */
+export const SEARCH_DEBOUNCE_MS = 300
+
+/** 筛选 / 搜索 / 标签写回地址，默认项省略查询键 */
+export function listQueryParams(f: NodeFilter, q: string, tag: string) {
+  return {
+    f: f === 'all' ? null : f,
+    q: q || null,
+    tag: tag || null,
+  }
+}
