@@ -1,3 +1,4 @@
+import { copyText } from '../../../core/clipboard'
 import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
@@ -150,12 +151,8 @@ function ProviderTable({
 function useCopyUrl() {
   const toast = useToast()
   return async (p: Provider) => {
-    try {
-      await navigator.clipboard.writeText(p.notify_url)
-      toast(`已复制 ${p.display_name} 的回调地址`)
-    } catch {
-      toast(`复制失败，回调地址：${p.notify_url}`, 'danger')
-    }
+    if (await copyText(p.notify_url)) toast(`已复制 ${p.display_name} 的回调地址`)
+    else toast(`复制失败，回调地址：${p.notify_url}`, 'danger')
   }
 }
 

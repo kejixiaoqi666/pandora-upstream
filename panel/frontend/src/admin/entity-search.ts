@@ -14,9 +14,9 @@
 //   那边改了这边要跟着改。
 // ---------------------------------------------------------------------------
 import { useQueries } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import { formatMoney } from '../core/format'
+import { useDebounced } from '../core/useDebounced'
 import { useApi } from '../shell/runtime'
 import type { PaletteGroup, PaletteItem } from './modules'
 
@@ -246,19 +246,8 @@ export function normalizeEntityQuery(q: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// hook：防抖 + 三个并行查询。
-// useDebounced 照 customer/screens/common/useDebounced.ts 抄一份私有的——
-// 用户端与后台不互相 import。
+// hook：防抖（core/useDebounced）+ 三个并行查询。
 // ---------------------------------------------------------------------------
-function useDebounced<T>(value: T, ms: number): T {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), ms)
-    return () => clearTimeout(timer)
-  }, [value, ms])
-  return settled
-}
-
 export function useEntitySearch(
   query: string,
   enabled: boolean,

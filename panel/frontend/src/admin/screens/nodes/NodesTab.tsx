@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { Fragment, memo, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatBytes, formatRegion } from '../../../core/format'
 import { navigate, parseHash, useHashLocation } from '../../../core/router'
+import { useDebounced } from '../../../core/useDebounced'
 import { useApi } from '../../../shell/runtime'
 import { BulkAction, BulkBar, EmptyArt, PageActions, useNow } from '../../kit'
 import { Button, Checkbox, ConfirmModal, Empty, Flag, Menu, FilterTabs, Pager, QueryView, SearchField, Switch, useToast } from '../../../ui'
@@ -55,15 +56,6 @@ const FILTERS: ReadonlyArray<{ value: Exclude<NodeFilter, 'cert'>; label: string
 
 /** 服务端搜索的防抖：节点超过一页、搜索交给服务端时，停手 300 毫秒再发请求 */
 const SEARCH_DEBOUNCE_MS = 300
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(value), ms)
-    return () => window.clearTimeout(timer)
-  }, [value, ms])
-  return settled
-}
 
 /** 筛选 / 搜索 / 标签写回地址，默认项省略查询键 */
 function listQueryParams(f: NodeFilter, q: string, tag: string) {

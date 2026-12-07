@@ -1,3 +1,4 @@
+import { copyText } from '../../../core/clipboard'
 import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { formatMoney } from '../../../core/format'
@@ -227,11 +228,10 @@ export function RevealDialog({
     setBusy(true)
     try {
       const r = await api.post(`v1/subscriptions/${encodeURIComponent(subscriptionId)}/reveal`, revealedSchema, { body: {} })
-      try {
-        await navigator.clipboard.writeText(r.url)
+      if (await copyText(r.url)) {
         toast(`已复制 ${r.user_email} 的订阅地址，这次查看已写入审计`)
         close()
-      } catch {
+      } else {
         setManualUrl(r.url)
         toast('浏览器不让自动复制，请在对话框里手动复制', 'danger')
       }

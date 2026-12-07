@@ -31,7 +31,7 @@ import {
   boostRow,
   titleOf,
 } from '../common/card-text'
-import { copyText } from '../common/clients'
+import { copyText } from '../../../core/clipboard'
 import { isLow, type Naming } from '../common/purchase'
 import type { Subscription, SubscriptionLink } from '../common/subscriptions'
 import css from './Copy.module.css'

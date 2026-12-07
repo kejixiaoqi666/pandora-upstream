@@ -1,3 +1,4 @@
+import { copyText } from '../../core/clipboard'
 import { Copy01Icon, Tick02Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -68,18 +69,17 @@ export function CopyButton({ value, label, className }: CopyButtonProps) {
   }, [])
 
   const onClick = async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      toast('已复制')
-      setCopied(true)
-      if (timerRef.current != null) clearTimeout(timerRef.current)
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null
-        setCopied(false)
-      }, 1500)
-    } catch {
+    if (!(await copyText(value))) {
       toast('复制失败，请手动选择复制', 'danger')
+      return
     }
+    toast('已复制')
+    setCopied(true)
+    if (timerRef.current != null) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null
+      setCopied(false)
+    }, 1500)
   }
 
   return (

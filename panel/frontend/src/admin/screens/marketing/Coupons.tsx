@@ -1,3 +1,4 @@
+import { copyText } from '../../../core/clipboard'
 import { useMutation } from '@tanstack/react-query'
 import { Add01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
@@ -99,12 +100,8 @@ export function Coupons({ rest }: { rest: string[] }) {
   }
 
   const copyCodes = async (rows: readonly Coupon[]) => {
-    try {
-      await navigator.clipboard.writeText(couponCodesText(rows))
-      toast(`已复制 ${rows.length} 个优惠码`)
-    } catch {
-      toast('复制失败，请手动选择复制', 'danger')
-    }
+    if (await copyText(couponCodesText(rows))) toast(`已复制 ${rows.length} 个优惠码`)
+    else toast('复制失败，请手动选择复制', 'danger')
   }
 
   const runRow = (c: Coupon, key: CouponRowKey) => {

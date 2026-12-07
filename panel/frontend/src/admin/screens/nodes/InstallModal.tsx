@@ -1,3 +1,4 @@
+import { copyText } from '../../../core/clipboard'
 import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
@@ -14,13 +15,11 @@ export function InstallModal({ secret, onClose }: { secret: InstallSecret; onClo
   const command = installCommandWith(secret.command, kernelDefense)
 
   const copy = () =>
-    navigator.clipboard.writeText(command).then(
-      () => {
-        setCopied(true)
-        toast('安装命令已复制')
-      },
-      () => toast('浏览器不允许写剪贴板，请手动选中复制', 'danger'),
-    )
+    void copyText(command).then((ok) => {
+      if (!ok) return toast('浏览器不允许写剪贴板，请手动选中复制', 'danger')
+      setCopied(true)
+      toast('安装命令已复制')
+    })
 
   return (
     <Modal

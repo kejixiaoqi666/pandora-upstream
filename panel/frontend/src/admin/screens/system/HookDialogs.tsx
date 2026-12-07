@@ -1,3 +1,4 @@
+import { copyText } from '../../../core/clipboard'
 import { useState } from 'react'
 import { Button, Input, Modal, Switch, useToast } from '../../../ui'
 import { useSaveHook } from './hookActions'
@@ -174,10 +175,7 @@ export function HookModal({ hook, events, onClose, onSaved }: { hook: Hook; even
 export function SecretModal({ secret, onClose }: { secret: { secret: string; hint: string } | null; onClose: () => void }) {
   const toast = useToast()
   const copy = () =>
-    navigator.clipboard.writeText(secret?.secret ?? '').then(
-      () => toast('签名密钥已复制'),
-      () => toast('复制失败，请手动选中复制', 'danger'),
-    )
+    void copyText(secret?.secret ?? '').then((ok) => (ok ? toast('签名密钥已复制') : toast('复制失败，请手动选中复制', 'danger')))
   return (
     <Modal
       open={secret !== null}

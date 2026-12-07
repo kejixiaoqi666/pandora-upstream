@@ -1,7 +1,7 @@
 import { Btn, Rows, Row, SectionTitle } from '../../kit'
 import { Empty, Skeleton, Tag, useToast } from '../../../ui'
 import { LoadError } from '../common/Blocks'
-import { copyText } from '../common/clients'
+import { copyText } from '../../../core/clipboard'
 import { shortDate } from '../common/traffic'
 import { useCreateInviteCode, useInvite } from './api'
 import { activeCodeCount, canCreateCode, codeStatusLabel, inviteLink } from './model'

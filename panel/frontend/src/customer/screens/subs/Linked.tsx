@@ -4,7 +4,7 @@ import { useToast } from '../../../ui'
 import { useApi } from '../../../shell/runtime'
 import { Btn, Eyebrow, Hero, Meta } from '../../kit'
 import { gb } from '../common/catalog'
-import { copyText } from '../common/clients'
+import { copyText } from '../../../core/clipboard'
 import { formatDate } from '../common/traffic'
 import css from './Subs.module.css'
 

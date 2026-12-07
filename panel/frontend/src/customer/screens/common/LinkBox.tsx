@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useToast } from '../../../ui'
 import { Btn, LinkChip } from '../../kit'
-import { copyText } from './clients'
+import { copyText } from '../../../core/clipboard'
 import css from './LinkBox.module.css'
 import type { Naming } from './purchase'
 import { useReportLinkCopied, type Subscription } from './subscriptions'

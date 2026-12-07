@@ -1,3 +1,4 @@
+import { copyText } from '../../../core/clipboard'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
@@ -64,10 +65,7 @@ export function NodeECH({ node }: { node: NodeRow }) {
   })
 
   const copyPem = (pem: string) => {
-    navigator.clipboard
-      .writeText(pem)
-      .then(() => toast('ECH 配置已复制到剪贴板'))
-      .catch(() => toast('复制失败，请手动选中文本复制', 'danger'))
+    void copyText(pem).then((ok) => (ok ? toast('ECH 配置已复制到剪贴板') : toast('复制失败，请手动选中文本复制', 'danger')))
   }
 
   const currentPublicName = echQuery.data?.public_name ?? ''

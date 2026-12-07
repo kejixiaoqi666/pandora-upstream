@@ -5,7 +5,7 @@ import { BigNumber, Btn, Eyebrow, LinkChip, Meta, Num, Row, Rows, cx } from '../
 import { useSiteName } from '../../appearance'
 import { useCommission, useSiteConfig, type Commission } from '../../queries'
 import { LoadError } from '../common/Blocks'
-import { copyText } from '../common/clients'
+import { copyText } from '../../../core/clipboard'
 import { shortDate } from '../common/traffic'
 import { InviteCodesCard } from './InviteCodes'
 import { useInvite } from './api'
