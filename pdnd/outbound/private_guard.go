@@ -34,14 +34,16 @@ func BlockPrivateDestinations() bool { return blockPrivateDestinations.Load() }
 // ErrPrivateDestination 是目标落在私网段、被默认策略拒绝。
 var ErrPrivateDestination = errors.New("目标是回环、内网或保留地址，默认拒绝")
 
-// privatePrefixes 与 v2fly geoip:private 同一份清单。
+// privatePrefixes 包含 v2fly geoip:private 网段以及与 core/publicdial.go、panel/safehttp 一致的 IPv6 过渡/站点本地网段
+// （NAT64、6to4、Teredo、IPv4 兼容地址、站点本地），防止借 IPv6 映射/隧道地址绕过私网拦截。
 var privatePrefixes = func() []netip.Prefix {
 	var out []netip.Prefix
 	for _, s := range []string{
 		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
 		"172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16",
 		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
-		"::/127", "fc00::/7", "fe80::/10", "ff00::/8",
+		"::/96", "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16",
+		"fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
 	} {
 		out = append(out, netip.MustParsePrefix(s))
 	}
