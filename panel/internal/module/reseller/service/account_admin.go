@@ -166,12 +166,15 @@ func (s *Service) SweepExpiredAccounts(ctx context.Context, dryRun bool) (SweepR
 	}
 	log := plog.From(ctx)
 	for _, r := range rows {
-		if err := s.sweepOne(ctx, r); err != nil {
+		purged, err := s.sweepOne(ctx, r)
+		if err != nil {
 			rep.Failed++
 			log.Warn("分销到期清理失败", zap.String("subscription_id", r.ID.String()), zap.String("account_id", r.AccountUserID.String()), zap.Error(err))
 			continue
 		}
-		rep.Purged++
+		if purged {
+			rep.Purged++
+		}
 	}
 	return rep, nil
 }
@@ -179,14 +182,23 @@ func (s *Service) SweepExpiredAccounts(ctx context.Context, dryRun bool) (SweepR
 // sweepOne 在一个事务里关闭一份分销订阅并注销它的挂靠账号。锁序：订阅行（ResellerCloseExpired）→ 挂靠账号的用户行
 // （注销开头），之后按注销自己的锁序走；挂靠账号自己名下的订阅、订单与这份分销订阅无关（分销订阅记在分销商名下）。
 // 注销失败整个事务回滚，不留下「订阅已关、账号没注销」：下一次清理还会选到它，照样再试。
-func (s *Service) sweepOne(ctx context.Context, r subsvc.ResellerExpiredRow) error {
-	return s.tx.Do(ctx, func(ctx context.Context) error {
+// 订阅刚被续上、或并发 worker 已注销该账号时返回 purged=false，不重复写审计。
+func (s *Service) sweepOne(ctx context.Context, r subsvc.ResellerExpiredRow) (bool, error) {
+	var purged bool
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		closed, err := s.subs.ResellerCloseExpired(ctx, r.ID, r.Owner)
 		if err != nil {
 			return err
 		}
 		if !closed {
 			return nil // 刚被续上了，账号留着
+		}
+		ok, err := s.users.PurgeResellerAccount(ctx, r.AccountUserID, "分销订阅到期满 30 天未续费，自动注销")
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return nil // 已被并发清理注销
 		}
 		if err := s.writeAudit(ctx, ActionAccountExpired, resourceUser, r.AccountUserID, map[string]any{
 			"reseller_id":     r.Owner.String(),
@@ -196,8 +208,10 @@ func (s *Service) sweepOne(ctx context.Context, r subsvc.ResellerExpiredRow) err
 		}); err != nil {
 			return err
 		}
-		return s.users.PurgeResellerAccount(ctx, r.AccountUserID, "分销订阅到期满 30 天未续费，自动注销")
+		purged = true
+		return nil
 	})
+	return purged, err
 }
 
 // ResetReport 是后台命令给老挂靠账号换随机口令的结果。

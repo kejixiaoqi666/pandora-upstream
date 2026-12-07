@@ -46,7 +46,9 @@ func (f *fakeSettings) Site(context.Context) (settingssvc.Site, error) {
 	return settingssvc.Site{Timezone: "Asia/Shanghai"}, nil
 }
 
-type fakeUsers struct{}
+type fakeUsers struct {
+	alreadyPurged map[uuid.UUID]bool
+}
 
 func (fakeUsers) Emails(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
 	out := map[uuid.UUID]string{}
@@ -130,6 +132,7 @@ func (fakeIdem) Complete(context.Context, *idemsvc.Claim, idemsvc.Response) erro
 type env struct {
 	svc      *Service
 	settings *fakeSettings
+	users    *fakeUsers
 	orders   *fakeOrders
 	subs     *fakeSubs
 	audit    *fakeAudit
@@ -143,13 +146,14 @@ func newEnv(t *testing.T) *env {
 	ctx := testkit.TxCtx(t, d)
 	e := &env{
 		settings: &fakeSettings{cfg: settingssvc.ResellerSettings{Enabled: true, DiscountBP: 2000, DailyLimit: 200}},
+		users:    &fakeUsers{},
 		orders:   &fakeOrders{},
 		subs:     &fakeSubs{links: map[string]uuid.UUID{}},
 		audit:    &fakeAudit{},
 		ctx:      ctx,
 	}
 	e.svc = New(repo.New(d), tx.NewManager(d), e.audit, Deps{
-		Settings: e.settings, Users: fakeUsers{}, Orders: e.orders, Subs: e.subs, Balances: fakeBalances{}, Idem: fakeIdem{},
+		Settings: e.settings, Users: e.users, Orders: e.orders, Subs: e.subs, Balances: fakeBalances{}, Idem: fakeIdem{},
 	})
 	e.newUser = func() uuid.UUID {
 		b := make([]byte, 8)

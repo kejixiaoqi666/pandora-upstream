@@ -422,7 +422,22 @@ func (s *Service) ResetDefaultResellerPassword(ctx context.Context, resellerID, 
 // PurgeResellerAccount 以系统身份彻底删除一个挂靠账号（分销订阅到期满 30 天自动注销用，reseller 的 sweepOne 在关订阅的同一事务里调），
 // 与后台「彻底删除」同一条路：注销、匿名化、清掉名下非账务数据，订单与账本保留。账号名下还有他自己的生效订阅或余额时照常拒绝（不替他作废）；
 // 佣金不替他处理：有在途提现、冻结中的条目或可提现佣金时 409（commission 的 CheckForSystemDeletion）。审计记 system。
-func (s *Service) PurgeResellerAccount(ctx context.Context, accountID uuid.UUID, reason string) error {
-	_, err := s.PurgeUser(systemActorCtx(ctx), accountID, reason)
-	return err
+// 若并发清理已先一步注销掉该账号（或账号已不存在），锁行复核后跳过并回 purged=false，避免重复写审计和重复计入清理数。
+func (s *Service) PurgeResellerAccount(ctx context.Context, accountID uuid.UUID, reason string) (bool, error) {
+	var purged bool
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		u, ok, err := s.repo.LockUser(ctx, accountID)
+		if err != nil {
+			return err
+		}
+		if !ok || u.Status == StatusDeleted {
+			return nil
+		}
+		if _, err := s.PurgeUser(systemActorCtx(ctx), accountID, reason); err != nil {
+			return err
+		}
+		purged = true
+		return nil
+	})
+	return purged, err
 }

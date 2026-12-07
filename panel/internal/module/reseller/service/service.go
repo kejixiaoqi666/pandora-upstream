@@ -84,7 +84,7 @@ type Users interface {
 	ResellerAccountInfos(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]identitysvc.ResellerAccountInfo, error)
 	SetResellerAccountPassword(ctx context.Context, resellerID, accountID uuid.UUID, password string) (string, error)
 	ResetDefaultResellerPassword(ctx context.Context, resellerID, accountID uuid.UUID) (bool, error)
-	PurgeResellerAccount(ctx context.Context, accountID uuid.UUID, reason string) error
+	PurgeResellerAccount(ctx context.Context, accountID uuid.UUID, reason string) (bool, error)
 }
 
 // Orders 是分销单的入口；*ordersvc.Service 直接满足。
