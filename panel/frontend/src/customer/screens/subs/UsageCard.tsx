@@ -1,10 +1,10 @@
 import { formatBytes } from '../../../core/format'
 import { href } from '../../../core/router'
 import { Empty, Skeleton } from '../../../ui'
-import { LoadError } from './Blocks'
-import css from './common.module.css'
-import { useSubscriptionUsage } from './subscriptions'
-import { buildUsageBars, bytesParts, projectUsage, type TrafficSummary } from './traffic'
+import { LoadError } from '../common/Blocks'
+import { useSubscriptionUsage } from '../common/subscriptions'
+import { buildUsageBars, bytesParts, projectUsage, type TrafficSummary } from '../common/traffic'
+import css from './UsageCard.module.css'
 
 interface UsageCardProps {
   subscriptionId: string

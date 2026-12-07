@@ -3,7 +3,7 @@ import { appearanceSchema, balanceSchema, commissionSchema, meSchema, notificati
 import { preferencesSchema, sessionSchema, telegramSchema } from '../../src/customer/screens/account/api'
 import { listSchema as announcementListSchema } from '../../src/customer/screens/common/announcements'
 import { paymentMethodSchema, plansSchema } from '../../src/customer/screens/common/catalog'
-import { landingsSchema } from '../../src/customer/screens/common/landings'
+import { landingsSchema } from '../../src/customer/screens/checkout/landings'
 import { orderDetailSchema, ordersPageSchema } from '../../src/customer/screens/common/orders'
 import { linksSchema, nodesSchema, usageReportSchema } from '../../src/customer/screens/common/subscriptions'
 import { contentDetailSchema, contentPageSchema } from '../../src/customer/screens/help/api'
@@ -45,8 +45,8 @@ const rows: Row[] = [
   // ---- 套餐与下单 ----
   { at: 'common/catalog.ts', seed: '后台 POST plans（订阅套餐两档价 + 一次性套餐）', path: 'v1/plans', schema: plansSchema },
   // 落点：订阅套餐那份挂着待付的续费单（不列），一次性套餐那份可叠加
-  { at: 'common/landings.ts', seed: '订阅套餐一份（挂着待付续费单）', path: 'v1/me/checkout/landings', query: { plan_id: s.plan_id }, schema: landingsSchema },
-  { at: 'common/landings.ts', seed: '用户端用余额新购并叠加一次性套餐', path: 'v1/me/checkout/landings', query: { plan_id: s.one_time_plan_id }, schema: landingsSchema },
+  { at: 'checkout/landings.ts', seed: '订阅套餐一份（挂着待付续费单）', path: 'v1/me/checkout/landings', query: { plan_id: s.plan_id }, schema: landingsSchema },
+  { at: 'checkout/landings.ts', seed: '用户端用余额新购并叠加一次性套餐', path: 'v1/me/checkout/landings', query: { plan_id: s.one_time_plan_id }, schema: landingsSchema },
   { at: 'common/catalog.ts', seed: '后台建的 smokepay 易支付渠道', path: 'v1/payment-methods', schema: z.object({ methods: z.array(paymentMethodSchema) }) },
 
   // ---- 订阅 ----

@@ -1,6 +1,6 @@
 import { href } from '../../../core/router'
 import type { Plan } from '../common/catalog'
-import type { Landing } from '../common/landings'
+import type { Landing } from './landings'
 import { createPlacedOrder } from '../common/intent'
 import { isHeld } from '../common/purchase'
 import { expectation, type BalanceSplit, type Quote, type QuoteRequest, type QuoteRow } from '../common/quote'

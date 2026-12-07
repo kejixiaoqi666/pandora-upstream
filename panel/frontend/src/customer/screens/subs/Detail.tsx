@@ -7,7 +7,7 @@ import { LoadError } from '../common/Blocks'
 import { protocolLabel, rateLabel } from '../common/clients'
 import { useHoldings } from '../common/holdings'
 import { usePlanTraffic, useSubscriptionNodes, type Subscription } from '../common/subscriptions'
-import { UsageCard } from '../common/UsageCard'
+import { UsageCard } from './UsageCard'
 import css from './Pages.module.css'
 
 /** 节点与每天用量（原型没画）：从卡片「节点和每天用量 ›」进来 */
