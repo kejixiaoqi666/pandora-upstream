@@ -5,6 +5,7 @@ import { guardEventsByIP, idempotentRoute } from './guard.ts'
 import { recentAccountFetches, recordAdminAudit } from './security.ts'
 import { userStore } from './users.ts'
 import { mockNow, mockDate } from '../clock.ts'
+import { seedId } from '../ids.ts'
 
 // ---------------------------------------------------------------------------
 // 防御中心：行为判定、案件、溯源、配置模拟（镜像 guard/handler/behavior.go、profile.go）
@@ -12,11 +13,7 @@ import { mockNow, mockDate } from '../clock.ts'
 const DAY = 86_400_000
 const iso = (ms: number) => new Date(mockNow() - ms).toISOString()
 
-const users = [
-  { id: randomUUID(), email: 'sharer@example.test' },
-  { id: randomUUID(), email: 'reseller@example.test' },
-  { id: randomUUID(), email: 'normal@example.test' },
-]
+const users = ['sharer@example.test', 'reseller@example.test', 'normal@example.test'].map((email) => ({ id: seedId(`guard-behavior:user:${email}`), email }))
 
 interface Hit {
   code: string
@@ -82,7 +79,7 @@ interface SubVerdict extends Omit<Verdict, 'user_id' | 'email' | 'open_case'> {
 }
 const subVerdicts: SubVerdict[] = [
   {
-    subscription_id: randomUUID(),
+    subscription_id: seedId('guard-behavior:sub:reseller'),
     owner_user_id: users[1]!.id,
     owner_email: users[1]!.email,
     verdict: 'watch',

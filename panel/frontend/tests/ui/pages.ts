@@ -425,21 +425,18 @@ function waitCalm(page: Page, timeout: number) {
 
 /**
  * 假后端每次启动都随机生成的字样换成定值，免得 base 与 head 两次起服务就截出不同：订阅链接尾号（「····a3f9」，令牌随机）、
- * 用户 ID（title 是完整的 UUID）、后台按 UUID 前 8 位显示的短号（「订阅 5fd2bce8」）、工单号（TK<日期>-<随机>）。
+ * 工单号（TK<日期>-<随机>）。按 UUID 截出来的短号（「订阅 5fd2bce8」、账号页的用户 ID）不在这里擦：种子 id 在假后端里
+ * 按名字固定（dev/mock/ids.ts 的 seedId），截出来的短号每次都一样、照样参与比对；新页面显示了随机 id 的短号会每次都红，去源头固定。
  * 只改文字节点，不动元素，版面照旧。页面开始时装一个 MutationObserver，React 重渲染改回去时在下一帧前再换掉
  */
 function scrubRandom(): void {
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
   const fix = (n: Text) => {
     let s = n.data
       .replace(/(····)[A-Za-z0-9_-]{4}/g, '$1xxxx')
       .replace(/\bTK(\d{8})-[0-9A-F]{8}\b/g, 'TK$1-XXXXXXXX')
-      .replace(/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8}\b/g, 'xxxxxxxx')
     // JSX 写成「····{尾号}」时尾号是紧跟着的另一个文字节点
     const prev = n.previousSibling
     if (prev?.nodeType === Node.TEXT_NODE && (prev as Text).data.endsWith('····')) s = s.replace(/^[A-Za-z0-9_-]{4}/, 'xxxx')
-    const owner = n.parentElement
-    if (owner && owner.childNodes.length === 1 && uuid.test(owner.getAttribute('title') ?? '')) s = 'xxxxxxxx'
     if (s !== n.data) n.data = s
   }
   const sweep = () => {

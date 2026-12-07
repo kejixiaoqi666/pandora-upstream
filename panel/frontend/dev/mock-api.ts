@@ -16,6 +16,7 @@ import { allowMailLinkSend, consumeMailLink, issueMailLink, lastMailLink } from 
 import { consumeChallenge, issueChallenge, meTwoFactor, seedTwoFactor, tryChallenge, twoFactorEnabled, verifySecondFactor } from './mock/two-factor.ts'
 import { findRoute, matchPattern, type AnonContext, type Json, type MockApp, type MockContext, type MockRaw, type MockResult, type MockUser } from './mock/types.ts'
 import { mockNow } from './mock/clock.ts'
+import { seedId } from './mock/ids.ts'
 
 // ---------------------------------------------------------------------------
 // 形状以 panel/internal/module/*/handler 的 Go 处理器为准。这里只放外壳接口与共用设施：
@@ -182,10 +183,10 @@ function captchaFieldError(body: Json): Record<string, string> | null {
 }
 
 function initialUsers(app: MockApp): MockUser[] {
-  const tf = { email: MOCK_TWO_FACTOR_ACCOUNT.email, password: MOCK_TWO_FACTOR_ACCOUNT.password, userId: randomUUID(), displayName: '周宁' }
+  const tf = { email: MOCK_TWO_FACTOR_ACCOUNT.email, password: MOCK_TWO_FACTOR_ACCOUNT.password, userId: seedId(`user:${MOCK_TWO_FACTOR_ACCOUNT.email}`), displayName: '周宁' }
   seedTwoFactor(tf.userId, MOCK_TWO_FACTOR_ACCOUNT.secret)
-  if (app === 'customer') return [{ ...MOCK_ACCOUNTS.customer, userId: randomUUID(), displayName: '张伟' }, tf]
-  return [{ ...MOCK_ACCOUNTS.admin, userId: randomUUID(), displayName: '林舟' }, tf]
+  if (app === 'customer') return [{ ...MOCK_ACCOUNTS.customer, userId: seedId(`user:${MOCK_ACCOUNTS.customer.email}`), displayName: '张伟' }, tf]
+  return [{ ...MOCK_ACCOUNTS.admin, userId: seedId(`user:${MOCK_ACCOUNTS.admin.email}`), displayName: '林舟' }, tf]
 }
 
 export function mockApi(app: MockApp): Plugin {
