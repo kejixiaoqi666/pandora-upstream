@@ -414,8 +414,8 @@ func TestPublicRoutesAndIDORDeepHunt(t *testing.T) {
 	assertDenied := func(name, method, path, body string) {
 		t.Helper()
 		st, resp := s.api(s.pub, tokB, method, path, body)
-		if st == http.StatusOK || st == http.StatusCreated || st == http.StatusNoContent {
-			t.Fatalf("越权成功! [%s] %s %s -> %d %s", name, method, path, st, resp)
+		if st < http.StatusBadRequest || st >= http.StatusInternalServerError {
+			t.Fatalf("越权或异常状态! [%s] %s %s -> %d (要求 4xx) %s", name, method, path, st, resp)
 		}
 		if strings.Contains(resp, emailA) || strings.Contains(resp, "A私密工单") || strings.Contains(resp, rsubALink) {
 			t.Fatalf("响应泄漏 A 的敏感信息! [%s] %s %s -> %d %s", name, method, path, st, resp)
@@ -473,8 +473,10 @@ func TestPublicRoutesAndIDORDeepHunt(t *testing.T) {
 	assertDenied("POST close ticket A", http.MethodPost, "/v1/support/tickets/"+ticketA+"/close", `{}`)
 	assertDenied("POST withdraw ticket A", http.MethodPost, "/v1/support/tickets/"+ticketA+"/withdraw", `{}`)
 	assertDenied("GET attachment A of ticket A", http.MethodGet, "/v1/support/tickets/"+ticketA+"/attachments/"+attA, "")
-	if st, _ := s.uploadFile(s.pub, tokB, "/v1/support/tickets/"+ticketA+"/attachments", pngBytes(t)); st == http.StatusCreated || st == http.StatusOK {
-		t.Fatalf("B 越权向 A 的工单传图成功: %d", st)
+	if st, resp := s.uploadFile(s.pub, tokB, "/v1/support/tickets/"+ticketA+"/attachments", pngBytes(t)); st < http.StatusBadRequest || st >= http.StatusInternalServerError {
+		t.Fatalf("B 越权向 A 的工单传图应回 4xx，实际 %d: %s", st, resp)
+	} else {
+		t.Logf("PASS_DENY %-42s -> %d", "POST upload attachment to ticket A", st)
 	}
 	assertDenied("POST create ticket hijacking order A", http.MethodPost, "/v1/support/tickets",
 		fmt.Sprintf(`{"subject":"越权偷查A订单","category":"billing","body":"这是一个足够十个字的正文内容用来触发权限检查","order_id":"%s"}`, orderA))
