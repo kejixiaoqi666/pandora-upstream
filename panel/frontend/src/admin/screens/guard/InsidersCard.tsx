@@ -30,7 +30,7 @@ export function InsidersCard() {
         内鬼名单{list.data ? <span className={css.muted}>（邮箱 {list.data.emails} · IP {list.data.ips}）</span> : null}
       </h3>
       <Toolbar>
-        <SearchField aria-label="搜索内鬼名单" placeholder="邮箱、IP 或标签" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0) }} />
+        <SearchField aria-label="搜索内鬼名单" placeholder="邮箱、IP 或标签" value={q} onChange={(next) => { setQ(next); setOffset(0) }} />
         <Select aria-label="按类型筛选内鬼名单" emptyOption="全部类型" options={KIND_OPTIONS} value={kind} onChange={(e) => { setKind(e.target.value); setOffset(0) }} />
       </Toolbar>
       <Card flush>

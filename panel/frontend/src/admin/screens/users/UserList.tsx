@@ -10,6 +10,7 @@ import {
   offsetAfterLimitChange,
   Pager,
   QueryView,
+  SearchField,
   Select,
   Table,
   Toolbar,
@@ -38,7 +39,6 @@ import {
 } from './model'
 import { bulkPlan, isDialogAction, isStatusAction, rowActions, STATUS_ACTIONS, type BulkKind, type RowActionKey } from './rowActions'
 import { AdvancedChips, AdvancedFilterPanel } from './AdvancedFilter'
-import { SearchBox } from './SearchBox'
 import { useSetStatus } from './statusAction'
 import { BulkDialog, RowActionHost, type RowTarget } from './UserActions'
 import { ActionMenu } from './UserMore'
@@ -164,7 +164,7 @@ export function UserList({
         }
       >
         <div className={listCss.search}>
-          <SearchBox value={state.q} onChange={(q) => onChange({ q, offset: 0 })} />
+          <SearchField aria-label="搜索用户" placeholder="邮箱、用户 ID 或订阅令牌" width={240} delay={300} value={state.q} onChange={(q) => onChange({ q, offset: 0 })} />
         </div>
         <Select
           aria-label="账号状态"

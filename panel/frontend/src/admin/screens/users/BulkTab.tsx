@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { filenameFromDisposition, saveFile } from '../../../core/download'
 import { formatCount, formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, CountBadge, Empty, Input, QueryView, Select, Table, Tag, TextArea, Toolbar, useToast, type TableColumn } from '../../../ui'
+import { Button, Card, ConfirmModal, CountBadge, Empty, Input, QueryView, SearchField, Select, Table, Tag, TextArea, Toolbar, useToast, type TableColumn } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { Fold } from '../../kit'
 import {
@@ -42,7 +42,6 @@ import {
 } from './model'
 import listCss from './List.module.css'
 import ops from './Ops.module.css'
-import { SearchBox } from './SearchBox'
 import { advChips, filterParam, patchAdv, type AdvKey, type UserFilterBody } from './userFilter'
 
 type BulkOp = 'csv' | 'mail' | 'ban' | null
@@ -109,7 +108,7 @@ function FilterSection({ now, query }: { now: Date; query: URLSearchParams }) {
             <b className={ops.stepTitle}>筛选用户</b>
             <Toolbar>
               <div className={listCss.search}>
-                <SearchBox value={form.q} onChange={(q) => set({ q })} />
+                <SearchField aria-label="搜索用户" placeholder="邮箱、用户 ID 或订阅令牌" width={240} delay={300} value={form.q} onChange={(q) => set({ q })} />
               </div>
               <Select
                 aria-label="账号状态"

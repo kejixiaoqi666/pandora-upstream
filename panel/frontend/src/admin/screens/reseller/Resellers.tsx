@@ -15,7 +15,7 @@ function NumberLookup(){
   const valid=/^(?:[a-f0-9]{8}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(q)
   const query=useQuery({queryKey:['admin','reseller','lookup',q],enabled:valid,queryFn:({signal})=>api.get('v1/reseller/subscription-lookup',matches,{signal,query:{q}})})
   // 排查工具，偶尔才用：放在筛选条右侧，不再整宽占住首屏
-  return <section className={css.lookup}><SearchField width={240} aria-label="查分销订阅编号" placeholder="查订阅编号（末 8 位）" value={raw} onChange={e=>setRaw(e.target.value)}/>{q && !valid && <p>请输入 8 位十六进制尾号或完整编号。</p>}{valid && <QueryView query={query} isEmpty={rows=>rows.length===0} empty={<p>没有匹配的分销订阅</p>}>{rows=><ul>{rows.map(r=><li key={r.id}>{r.plan} · {r.label||'无备注'} · <code>{r.id}</code> · <a href={href('/users/list/'+r.owner)}>查看所属分销商</a></li>)}</ul>}</QueryView>}</section>
+  return <section className={css.lookup}><SearchField width={240} aria-label="查分销订阅编号" placeholder="查订阅编号（末 8 位）" value={raw} onChange={setRaw}/>{q && !valid && <p>请输入 8 位十六进制尾号或完整编号。</p>}{valid && <QueryView query={query} isEmpty={rows=>rows.length===0} empty={<p>没有匹配的分销订阅</p>}>{rows=><ul>{rows.map(r=><li key={r.id}>{r.plan} · {r.label||'无备注'} · <code>{r.id}</code> · <a href={href('/users/list/'+r.owner)}>查看所属分销商</a></li>)}</ul>}</QueryView>}</section>
 }
 
 const STATUSES = ['active', 'suspended'] as const

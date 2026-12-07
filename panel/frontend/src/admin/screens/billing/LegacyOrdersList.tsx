@@ -47,8 +47,8 @@ export function LegacyOrdersList({ back }: { back: RouteQuery }) {
           aria-label="搜索迁移前订单"
           placeholder="订单号或用户邮箱"
           value={q}
-          onChange={(e) => {
-            setQ(e.target.value)
+          onChange={(next) => {
+            setQ(next)
             setOffset(0)
           }}
         />

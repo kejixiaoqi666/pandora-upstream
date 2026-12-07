@@ -54,7 +54,7 @@ export function NodeAccessTab({ d, now }: { d: UserDetail; now: Date }) {
             setOffset(0)
           }}
         />
-        <SearchField aria-label="按目标搜索" placeholder="目标域名或地址（包含匹配）" value={dstText} onChange={(e) => setDstText(e.target.value)} />
+        <SearchField aria-label="按目标搜索" placeholder="目标域名或地址（包含匹配）" value={dstText} onChange={setDstText} />
       </div>
       <QueryView
         query={q}

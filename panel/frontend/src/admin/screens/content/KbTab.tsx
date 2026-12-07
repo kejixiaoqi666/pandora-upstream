@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Add01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { newIdempotencyKey } from '../../../core/api'
 import { failureText } from '../../../core/error-ref'
@@ -118,7 +118,7 @@ export function KbTab({ rest }: { rest: string[] }) {
                 </BulkBar>
               ) : null}
               <Toolbar>
-                <SearchBox value={q} onChange={(text) => setList({ q: text })} />
+                <SearchField aria-label="搜索文章" placeholder="标题或标识" width={240} delay={300} value={q} onChange={(text) => setList({ q: text })} />
                 <FilterTabs
                   label="按类型筛选"
                   value={kind}
@@ -243,22 +243,6 @@ function KbArticleModal({ article, categories, onClose }: { article: Article; ca
       </QueryView>
     </Modal>
   )
-}
-
-/** 搜索框：输入 300ms 后才回写地址 */
-function SearchBox({ value, onChange }: { value: string; onChange: (q: string) => void }) {
-  const [text, setText] = useState(value)
-  const [synced, setSynced] = useState(value)
-  if (value !== synced) {
-    setSynced(value)
-    setText(value)
-  }
-  useEffect(() => {
-    if (text === value) return
-    const timer = setTimeout(() => onChange(text), 300)
-    return () => clearTimeout(timer)
-  }, [text, value, onChange])
-  return <SearchField value={text} onChange={(e) => setText(e.target.value)} placeholder="标题或标识" aria-label="搜索文章" width={240} />
 }
 
 /** 行末「⋯」：点它不进详情（点击与按键都拦在这一格里） */

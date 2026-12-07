@@ -90,7 +90,7 @@ export function PlanList(props: {
         />
       }
     >
-      <SearchField aria-label={nodes ? '搜索节点商品' : '搜索套餐'} placeholder={nodes ? '名称或节点' : '名称或代码'} value={state.q} onChange={(e) => onChange({ q: e.target.value })} />
+      <SearchField aria-label={nodes ? '搜索节点商品' : '搜索套餐'} placeholder={nodes ? '名称或节点' : '名称或代码'} value={state.q} onChange={(q) => onChange({ q })} />
       <FilterTabs<ListKind>
         label="按类型筛选"
         value={state.kind}

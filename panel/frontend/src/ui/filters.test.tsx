@@ -51,7 +51,7 @@ describe('Toolbar and SearchField', () => {
   })
 
   it('SearchField renders type="search" and aria-label', () => {
-    const out = html(<SearchField aria-label="搜索套餐" placeholder="名称或代码" />)
+    const out = html(<SearchField aria-label="搜索套餐" placeholder="名称或代码" value="" onChange={noop} />)
     expect(out).toContain('type="search"')
     expect(out).toContain('aria-label="搜索套餐"')
     expect(out).toContain('placeholder="名称或代码"')

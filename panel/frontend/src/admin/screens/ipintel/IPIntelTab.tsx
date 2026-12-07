@@ -117,7 +117,7 @@ export function IPIntelTab() {
             placeholder="搜 IP、单位名、AS"
             width={240}
             value={q}
-            onChange={(e) => filter(() => setQ(e.target.value))}
+            onChange={(next) => filter(() => setQ(next))}
           />
           <Select aria-label="排序" options={SORT_OPTIONS} value={sort} onChange={(e) => filter(() => setSort(e.target.value as SortKey))} />
         </div>

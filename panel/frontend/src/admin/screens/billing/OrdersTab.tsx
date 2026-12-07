@@ -1,5 +1,5 @@
 import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { formatDateTime, formatMoney } from '../../../core/format'
 import { href, navigate, useHashLocation, type RouteQuery } from '../../../core/router'
 import { Button, Empty, FilterTabs, IconClose, Menu, Pager, QueryView, SearchField, Select, Table, Tag, Toolbar, type TableColumn } from '../../../ui'
@@ -154,7 +154,7 @@ function OrdersList({
         </PageActions>
       )}
       <Toolbar>
-        <DebouncedSearch value={state.q} onChange={(q) => change({ q, offset: 0 })} />
+        <SearchField aria-label="搜索订单" placeholder="订单号或用户邮箱" delay={300} value={state.q} onChange={(q) => change({ q, offset: 0 })} />
         <FilterTabs
           label="订单状态"
           items={ORDER_FILTERS.map(([value, label]) => ({ value, label }))}
@@ -397,25 +397,3 @@ export function orderColumns(onAct: (id: string, action: OrderRowAction) => void
   ]
 }
 
-/** 搜索框：输入 300ms 后才回写地址；地址被外部改了（前进后退）跟着地址走 */
-function DebouncedSearch({ value, onChange }: { value: string; onChange: (q: string) => void }) {
-  const [text, setText] = useState(value)
-  const [synced, setSynced] = useState(value)
-  if (value !== synced) {
-    setSynced(value)
-    setText(value)
-  }
-  useEffect(() => {
-    if (text === value) return
-    const timer = setTimeout(() => onChange(text), 300)
-    return () => clearTimeout(timer)
-  }, [text, value, onChange])
-  return (
-    <SearchField
-      aria-label="搜索订单"
-      placeholder="订单号或用户邮箱"
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-    />
-  )
-}

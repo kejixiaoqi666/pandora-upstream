@@ -142,7 +142,7 @@ export function ServersTab() {
         </BulkBar>
       ) : (
         <div className={x.sfilters}>
-          <SearchField aria-label="搜索服务器" placeholder="名称、地区、IP 或备注" value={query} width={280} onChange={(e) => setQuery(e.target.value)} />
+          <SearchField aria-label="搜索服务器" placeholder="名称、地区、IP 或备注" value={query} width={280} onChange={setQuery} />
           <Segmented<FilterValue>
             label="按状态与升级筛选"
             size="sm"

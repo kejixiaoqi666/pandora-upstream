@@ -1,5 +1,4 @@
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
 import { Clock01Icon, MoreHorizontalIcon, Settings01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { errorRef } from '../../../core/error-ref'
@@ -95,7 +94,8 @@ export function Queue({
       </div>
 
       <div className={css.search}>
-        <SearchBox value={query} onChange={onSearch} />
+        {/* 后端 ILIKE，停手 300ms 再回写地址，别每个字都打一次 */}
+        <SearchField aria-label="搜索工单" placeholder="标题、用户、编号或内容" width="100%" delay={300} value={query} onChange={onSearch} />
       </div>
 
       <Tabs
@@ -151,31 +151,6 @@ export function Queue({
         )}
       </div>
     </aside>
-  )
-}
-
-/** 搜索框：输入 300ms 后才回写地址（后端 ILIKE，别每个字都打一次） */
-function SearchBox({ value, onChange }: { value: string; onChange: (q: string) => void }) {
-  const [text, setText] = useState(value)
-  const [synced, setSynced] = useState(value)
-  if (value !== synced) {
-    // 地址被外部改了（切筛选、前进后退）：跟着地址走
-    setSynced(value)
-    setText(value)
-  }
-  useEffect(() => {
-    if (text === value) return
-    const timer = setTimeout(() => onChange(text), 300)
-    return () => clearTimeout(timer)
-  }, [text, value, onChange])
-  return (
-    <SearchField
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      placeholder="标题、用户、编号或内容"
-      aria-label="搜索工单"
-      width="100%"
-    />
   )
 }
 

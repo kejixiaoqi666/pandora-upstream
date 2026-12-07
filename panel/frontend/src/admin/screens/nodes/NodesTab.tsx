@@ -92,7 +92,7 @@ export function NodesTab() {
   const preselect = location.query.get('new')
   const urlQuery = location.query.get('q') ?? ''
   const tag = location.query.get('tag') ?? ''
-  // 搜索框是本地文字，停手 300 毫秒再回写地址（照工单页的 SearchBox）：每个键都 replace 地址会让受控输入框跳光标
+  // 搜索框是本地文字，停手 300 毫秒再回写地址（框里的字由 ui 的 SearchField 自己持有，输入法拼字期间不回报）：每个键都 replace 地址会让受控输入框跳光标
   const [query, setQuery] = useState(urlQuery)
   const [syncedQuery, setSyncedQuery] = useState(urlQuery)
   if (urlQuery !== syncedQuery) {
@@ -343,8 +343,8 @@ export function NodesTab() {
             value={query}
             disabled={!!sorting}
             width={280}
-            onChange={(e) => {
-              setQuery(e.target.value)
+            onChange={(q) => {
+              setQuery(q)
               setOffset(0)
             }}
           />
