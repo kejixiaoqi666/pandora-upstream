@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { MockContext, MockResult } from '../types.ts'
-import { servers } from './nodes-infra.ts'
-import { recordAdminAudit } from './security.ts'
+import { servers } from './nodes-infra-servers.ts'
+import { recordAdminAudit } from './security-audit.ts'
 import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------

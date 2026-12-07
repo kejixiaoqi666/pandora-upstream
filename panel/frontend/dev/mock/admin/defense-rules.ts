@@ -1,7 +1,7 @@
 import type { MockContext, MockResult } from '../types.ts'
 import { active, infraAddrs, isPublic, manual, overlaps, parsePrefix, replay, text, type Prefix } from './defense-exempt.ts'
-import { servers } from './nodes-infra.ts'
-import { recordAdminAudit } from './security.ts'
+import { servers } from './nodes-infra-servers.ts'
+import { recordAdminAudit } from './security-audit.ts'
 import { mockNow, mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------

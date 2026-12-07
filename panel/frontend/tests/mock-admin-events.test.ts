@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { orders } from '../dev/mock/admin/billing-store'
 import { pickAdminEvent } from '../dev/mock/admin/events'
-import { liveNodeIds } from '../dev/mock/admin/nodes'
+import { liveNodeIds } from '../dev/mock/admin/nodes-rules'
 import { plans } from '../dev/mock/admin/plans-store'
 import { freshTicketIds, ticketIds } from '../dev/mock/admin/tickets'
 import { userStore } from '../dev/mock/admin/users'

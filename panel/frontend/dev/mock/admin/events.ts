@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { orders } from './billing-store.ts'
-import { liveNodeIds } from './nodes.ts'
+import { liveNodeIds } from './nodes-rules.ts'
 import { plans } from './plans-store.ts'
 import { freshTicketIds, ticketIds } from './tickets.ts'
 import { userStore } from './users.ts'

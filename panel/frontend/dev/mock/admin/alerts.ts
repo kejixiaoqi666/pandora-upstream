@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { MockContext, MockModule } from '../types.ts'
 import { invalid, NOT_FOUND } from './billing-store.ts'
-import { recordAdminAudit } from './security.ts'
+import { recordAdminAudit } from './security-audit.ts'
 import { mockNow } from '../clock.ts'
 
 // 告警中心（照 notify/handler/alerts.go、service/alerts.go）：GET /v1/alerts、POST /v1/alerts/ack-all、POST /v1/alerts/:id/ack。

@@ -1,5 +1,5 @@
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
-import { recordAdminAudit } from './security.ts'
+import { recordAdminAudit } from './security-audit.ts'
 import { mockDate } from '../clock.ts'
 
 // ---------------------------------------------------------------------------

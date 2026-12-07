@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
-import { canonicalTag, emptyBody, globalRouting, isBuiltin, setDanglingSource, storedRoute, validateRouting, type RoutedNode } from './nodes-infra.ts'
+import { canonicalTag, emptyBody, isBuiltin, storedRoute, type RoutedNode } from './nodes-infra-shared.ts'
+import { globalRouting, setDanglingSource, validateRouting } from './nodes-infra.ts'
 import { mockNow, mockDate } from '../clock.ts'
 
 const err = (status: number, code: string, message: string, fields?: Record<string, string>): MockResult => ({ status, body: { error: { code, message, ...(fields ? { fields } : {}) } } })

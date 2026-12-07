@@ -1,9 +1,9 @@
 import type { MockContext, MockModule } from '../types.ts'
 import { stalePendingCount } from './billing-store.ts'
-import { pendingWithdrawalSums } from './marketing.ts'
+import { pendingWithdrawalSums } from './marketing-commission.ts'
 import { pendingApplicationCount } from './reseller.ts'
 import { openTicketStats } from './tickets.ts'
-import { recordAdminAudit } from './security.ts'
+import { recordAdminAudit } from './security-audit.ts'
 import { certAttentionSummary, nodeTrafficRows, offlineNodes, reportNodeCounts } from './nodes.ts'
 import { mockNow, mockDate } from '../clock.ts'
 

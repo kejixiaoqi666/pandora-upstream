@@ -1,6 +1,6 @@
 import type { MockModule } from '../types.ts'
 import { userStore } from './users.ts'
-import { fetchesForRequest, recentAccountFetches } from './security.ts'
+import { fetchesForRequest, recentAccountFetches } from './security-access.ts'
 
 const batch = '10000000-0000-4000-8000-000000000081'
 const legacyRows = ['request', 'alert', 'case', 'snapshot', 'case_event', 'verdict', 'rule_hit', 'token_history', 'daily'].map((kind, i) => ({

@@ -1,13 +1,5 @@
 {
   "lines": {
-    "dev/mock/admin/billing.ts": 912,
-    "dev/mock/admin/content.ts": 924,
-    "dev/mock/admin/marketing.ts": 885,
-    "dev/mock/admin/nodes-infra.ts": 1111,
-    "dev/mock/admin/nodes.ts": 1222,
-    "dev/mock/admin/plans-store.ts": 822,
-    "dev/mock/admin/security-trace.ts": 869,
-    "dev/mock/admin/security.ts": 1485,
     "src/admin/screens/defense/ExemptTab.tsx": 530,
     "src/admin/screens/ipintel/ipintel.module.css": 584,
     "src/admin/screens/marketing/Gifts.tsx": 555,

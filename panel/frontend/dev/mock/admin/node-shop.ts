@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockModule } from '../types.ts'
-import { recordAdminAudit } from './security.ts'
+import { recordAdminAudit } from './security-audit.ts'
 import { userStore } from './users.ts'
 import { mockNow, mockDate } from '../clock.ts'
 

@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { deliverableNodesInPool } from '../dev/mock/admin/nodes'
+import { deliverableNodesInPool } from '../dev/mock/admin/nodes-rules'
 import {
   planPoolsSchema,
   planResponseSchema,

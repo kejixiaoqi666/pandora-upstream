@@ -695,3 +695,7 @@ export function adjustmentView(a: Adjustment) {
   const { reversal_of, ...rest } = a
   return { ...rest, ...(reversal_of ? { reversal_of } : {}), reversed: adjustments.some((x) => x.reversal_of === a.id) }
 }
+
+export const chars = (v: unknown) => (typeof v === 'string' ? [...v.trim()].length : 0)
+
+export const str = (v: unknown) => (typeof v === 'string' ? v : '')

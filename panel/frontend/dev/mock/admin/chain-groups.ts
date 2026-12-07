@@ -1,7 +1,7 @@
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
 import { routeGroups, routeKey } from './route-groups.ts'
 import { mockDate, mockNow } from '../clock.ts'
-import { seedNodeId } from './nodes.ts'
+import { seedNodeId } from './nodes-rules.ts'
 
 // ---------------------------------------------------------------------------
 // 入口链式组（镜像 node/handler/chain.go + service/chain.go）：
