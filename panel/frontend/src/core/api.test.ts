@@ -431,6 +431,15 @@ describe('access token refresh on 401', () => {
     expect(onUnauthorized).not.toHaveBeenCalled()
   })
 
+  it('refresh 409 keeps the token and throws conflict', async () => {
+    const onUnauthorized = vi.fn()
+    const env = setup([envelope(401, 'unauthorized'), envelope(409, 'conflict')], { onUnauthorized })
+    const error = await rejection(env.client.get('v1/me', ok))
+    expect(error.code).toBe('conflict')
+    expect(env.tokens.get()).toBe('tok-1')
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
   it('skips refresh when this page already swapped the token while waiting for the lock', async () => {
     const tokens = createTokenStore('admin', { storage: null, events: null })
     tokens.set('tok-1')
@@ -522,7 +531,11 @@ describe('refreshSession', () => {
     expect(tokens.get()).toBeNull()
   })
 
-  it('throws rate_limited on 429 and service_unavailable on 503', async () => {
+  it('throws conflict on 409, rate_limited on 429 and service_unavailable on 503', async () => {
+    const env409 = setup([envelope(409, 'conflict')], {}, null)
+    const err409 = await rejection(env409.client.refreshSession())
+    expect(err409.code).toBe('conflict')
+
     const env429 = setup([envelope(429, 'rate_limited')], {}, null)
     const err429 = await rejection(env429.client.refreshSession())
     expect(err429.code).toBe('rate_limited')
