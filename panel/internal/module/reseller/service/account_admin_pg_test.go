@@ -30,7 +30,12 @@ func (fakeUsers) SetResellerAccountPassword(_ context.Context, _, _ uuid.UUID, p
 func (fakeUsers) ResetDefaultResellerPassword(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
 	return true, nil
 }
-func (fakeUsers) PurgeResellerAccount(context.Context, uuid.UUID, string) error { return nil }
+func (f fakeUsers) PurgeResellerAccount(_ context.Context, id uuid.UUID, _ string) (bool, error) {
+	if f.alreadyPurged[id] {
+		return false, nil
+	}
+	return true, nil
+}
 
 func (f *fakeSubs) ResellerAccountOf(_ context.Context, _ uuid.UUID, subID uuid.UUID) (uuid.UUID, bool, error) {
 	id, ok := f.linked[subID]
@@ -53,25 +58,28 @@ func (f *fakeSubs) ResellerCloseExpired(_ context.Context, id, _ uuid.UUID) (boo
 func TestSweepExpiredAccounts(t *testing.T) {
 	e := newEnv(t)
 	owner := uuid.New()
-	a, b := uuid.New(), uuid.New()
+	a, b, c := uuid.New(), uuid.New(), uuid.New()
+	alreadyPurgedAcc := uuid.New()
 	e.subs.expired = []subsvc.ResellerExpiredRow{
 		{ID: a, Owner: owner, AccountUserID: uuid.New(), AccountEmail: "x-000001@example.test"},
 		{ID: b, Owner: owner, AccountUserID: uuid.New(), AccountEmail: "x-000002@example.test"},
+		{ID: c, Owner: owner, AccountUserID: alreadyPurgedAcc, AccountEmail: "x-000003@example.test"},
 	}
 	e.subs.renewed = map[uuid.UUID]bool{b: true}
+	e.users.alreadyPurged = map[uuid.UUID]bool{alreadyPurgedAcc: true}
 
 	rep, err := e.svc.SweepExpiredAccounts(e.ctx, true)
-	if err != nil || rep.Due != 2 || rep.Purged != 0 || len(e.subs.closed) != 0 || len(e.audit.actions) != 0 {
+	if err != nil || rep.Due != 3 || rep.Purged != 0 || len(e.subs.closed) != 0 || len(e.audit.actions) != 0 {
 		t.Fatalf("dry-run 不该动：%+v %v closed=%v audit=%v", rep, err, e.subs.closed, e.audit.actions)
 	}
 	rep, err = e.svc.SweepExpiredAccounts(e.ctx, false)
-	if err != nil || rep.Purged != 2 || rep.Failed != 0 {
+	if err != nil || rep.Purged != 1 || rep.Failed != 0 {
 		t.Fatalf("清理结果 %+v %v", rep, err)
 	}
-	if !slices.Equal(e.subs.closed, []uuid.UUID{a}) {
-		t.Fatalf("只该关掉没续的那份：%v", e.subs.closed)
+	if !slices.Equal(e.subs.closed, []uuid.UUID{a, c}) {
+		t.Fatalf("只该关掉没续的那两份：%v", e.subs.closed)
 	}
-	// 关掉的那份在注销前先记一条审计（含邮箱）；刚续上的那份不记
+	// 真正注销的那份记一条审计（含邮箱）；刚续上的与并发已注销的都不记
 	n := 0
 	for _, ev := range e.audit.events {
 		if ev.Action == ActionAccountExpired {
