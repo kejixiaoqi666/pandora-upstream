@@ -264,3 +264,29 @@ func TestHostOf(t *testing.T) {
 		t.Fatal("hostOf mismatch")
 	}
 }
+
+func TestCheckDialAddrAndValidateEndpointBlockZonedIPv6(t *testing.T) {
+	zonedDial := []string{
+		"[::%lo0]:443",
+		"[fe80::1%en0]:443",
+		"[64:ff9b::7f00:1%lo0]:443",
+		"[::ffff:127.0.0.1%lo0]:443",
+		"[2002:7f00:1::1%lo0]:443",
+	}
+	for _, addr := range zonedDial {
+		if err := checkDialAddr(addr); err == nil {
+			t.Errorf("checkDialAddr(%q) unexpectedly allowed zoned non-public address", addr)
+		}
+	}
+	zonedURLs := []string{
+		"https://[::%25lo0]/hook",
+		"https://[fe80::1%25en0]/hook",
+		"https://[64:ff9b::127.0.0.1%25lo0]/hook",
+	}
+	ctx := context.Background()
+	for _, raw := range zonedURLs {
+		if err := validateEndpoint(ctx, raw, false); err == nil {
+			t.Errorf("validateEndpoint(%q) unexpectedly allowed zoned non-public address", raw)
+		}
+	}
+}

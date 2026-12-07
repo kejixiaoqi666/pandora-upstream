@@ -20,22 +20,8 @@ import (
 	"go.uber.org/zap"
 
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
+	"github.com/aegispanel/aegis/internal/pkg/safehttp"
 )
-
-// blockedPrefixes 是 netip 判断函数之外还要拦的网段。
-var blockedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64 熟知前缀，内嵌 IPv4
-	netip.MustParsePrefix("64:ff9b:1::/48"), // 本地 NAT64
-	netip.MustParsePrefix("::/96"),          // 已废弃的 IPv4 兼容地址，内嵌 IPv4
-	netip.MustParsePrefix("2002::/16"),      // 6to4，内嵌 IPv4
-	netip.MustParsePrefix("2001::/32"),      // Teredo，内嵌（取反的）IPv4
-	netip.MustParsePrefix("fec0::/10"),      // 已废弃的站点本地地址
-}
 
 // blockedAddrError 是拨号或保存时拦下非公网地址的错误。Error() 不带地址：错误文案会进投递记录与接口响应，
 // 地址只经 addr 字段进日志（errors.As 取出）。
@@ -44,15 +30,9 @@ type blockedAddrError struct{ addr string }
 func (e *blockedAddrError) Error() string { return "拒绝连接非公网地址" }
 
 func checkIP(ip netip.Addr) error {
-	ip = ip.Unmap()
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-		return &blockedAddrError{addr: ip.String()}
-	}
-	for _, p := range blockedPrefixes {
-		if p.Contains(ip) {
-			return &blockedAddrError{addr: ip.String()}
-		}
+	// 带 IPv6 zone 的地址（如 ::%lo0）直接拒绝；其余委托给 safehttp.IsPublicAddr（统一去掉 zone 并 Unmap）
+	if ip.Zone() != "" || !safehttp.IsPublicAddr(ip) {
+		return &blockedAddrError{addr: ip.WithZone("").Unmap().String()}
 	}
 	return nil
 }
