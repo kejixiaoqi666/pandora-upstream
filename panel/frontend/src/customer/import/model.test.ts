@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { appLink } from '../screens/common/clients'
-import { appKey, appsFor, expiryText, linkTail, missHint, readData, usageRatio, usageText } from './model'
+import { appLink, CLIENTS, type Device } from '../screens/common/clients'
+import { appKey, expiryText, linkTail, missHint, readData, usageRatio, usageText } from './model'
+
+const allApps = (d: Device) => [...CLIENTS[d].top, ...CLIENTS[d].rest]
 
 describe('订阅导入页', () => {
   it('读服务端数据：页面上会变成链接的地址只收 http(s)', () => {
@@ -27,9 +29,9 @@ describe('订阅导入页', () => {
 
   it('统计代号与 Go 的 ImportApps 对得上，各设备推荐的第一个都能直接添加', () => {
     const goApps = ['clash-verge', 'clash-meta-android', 'clash-mi', 'shadowrocket', 'stash', 'nextin', 'hiddify', 'sing-box']
-    const keys = (['ios', 'android', 'mac', 'windows'] as const).flatMap((d) => appsFor(d).map((a) => appKey(a.name)))
+    const keys = (['ios', 'android', 'mac', 'windows'] as const).flatMap((d) => allApps(d).map((a) => appKey(a.name)))
     expect([...new Set(keys.filter(Boolean))].sort()).toEqual([...goApps].sort())
-    for (const d of ['ios', 'android', 'mac', 'windows'] as const) expect(appLink(appsFor(d)[0]!.name, 'https://s.example.test/a/b', 'n', d)).not.toBeNull()
+    for (const d of ['ios', 'android', 'mac', 'windows'] as const) expect(appLink(allApps(d)[0]!.name, 'https://s.example.test/a/b', 'n', d)).not.toBeNull()
   })
 
   it('链接只露最后 4 位', () => {

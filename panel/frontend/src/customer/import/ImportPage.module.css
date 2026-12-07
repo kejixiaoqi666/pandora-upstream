@@ -1,4 +1,4 @@
-/* 订阅导入页：单列，宽度同用户端弹层的窄列；分区之间 32，靠标题与间距分层，只有用量卡与两组行是白卡 */
+/* 订阅导入页：单列，宽度同用户端弹层的窄列；用量不加框，靠间距分层，只有 App 行与链接行是白卡 */
 .page {
   max-width: 560px;
   margin: 0 auto;
@@ -13,39 +13,47 @@
   overflow-wrap: anywhere;
 }
 
-.hero {
+.status {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-8);
+  margin: 0 var(--space-4);
 }
 
-/* kit 的 Bar 自带上下外边距（24 / 12），这张卡里用 gap 排，收成组内间距 */
-.hero > [role='progressbar'] {
-  margin: var(--space-8) 0;
-}
-
-.plan {
+/* kit 的 Bar 自带上下外边距（24 / 12），这里用 gap 排 */
+.status > [role='progressbar'] {
   margin: 0;
-  font-weight: var(--fw-semibold);
 }
 
-.expired {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-12);
-  margin-top: var(--space-8);
+/* 续费、加群：紧跟状态，一屏内看得到 */
+.action {
+  margin-top: var(--space-16);
 }
 
 .warn {
-  margin: 0;
   color: var(--warn);
-  font-size: var(--fs-body-sm);
 }
 
 .devices {
   margin: 0 0 var(--space-12);
+}
+
+.more {
+  margin: var(--space-8) 0 var(--space-16);
+}
+
+.more summary {
+  padding: var(--space-8) var(--space-4);
+  color: var(--link);
+  cursor: pointer;
+}
+
+.more summary:hover {
+  color: var(--link-hover);
+}
+
+.more[open] summary {
+  margin-bottom: var(--space-8);
 }
 
 .icon,
@@ -70,7 +78,13 @@
   font-size: var(--fs-body-sm);
 }
 
-.note:empty {
+.hint {
+  margin: 0 var(--space-4) var(--space-16);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.hint:empty {
   display: none;
 }
 
@@ -91,6 +105,15 @@
 
 .mono {
   font-family: var(--font-mono);
+}
+
+@media (max-width: 959px) {
+  .more summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    box-sizing: border-box;
+  }
 }
 
 @media (max-width: 639px) {

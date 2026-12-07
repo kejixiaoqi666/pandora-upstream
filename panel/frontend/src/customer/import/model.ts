@@ -1,4 +1,4 @@
-import { appStoreUrl, CLIENTS, type ClientApp, type Device } from '../screens/common/clients'
+import { appStoreUrl, type Device } from '../screens/common/clients'
 import { compactBytes as bytes } from '../screens/common/traffic'
 
 // ---------------------------------------------------------------------------
@@ -67,9 +67,6 @@ export const usageRatio = (d: Pick<ImportData, 'used' | 'total'>): number | null
 /** 到期一行：日期写「… 到期」，长期有效、待激活的说法原样写 */
 export const expiryText = (d: Pick<ImportData, 'expire_text' | 'pending'>) =>
   d.pending || !/^\d{4}-\d{2}-\d{2}$/.test(d.expire_text) ? d.expire_text : `${d.expire_text} 到期`
-
-/** 这台设备上列的 App：推荐的在前，其余接在后面 */
-export const appsFor = (device: Device): readonly ClientApp[] => [...CLIENTS[device].top, ...CLIENTS[device].rest]
 
 // 统计里认的 App 代号（Go service.ImportApps）与有官方图标的 App（icons/<代号>.webp）
 const APP_KEYS: Readonly<Record<string, string>> = {
