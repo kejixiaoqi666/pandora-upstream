@@ -5,18 +5,18 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { isApiError } from '../../src/core/api'
 import { toggledSchema } from '../../src/admin/screens/billing/schemas'
-import { toggleBody } from '../../src/admin/screens/billing/model'
+import { toggleBody } from '../../src/admin/screens/billing/logic'
 import { codesResponse, batchesResponse, toggleResponse } from '../../src/admin/screens/marketing/schemas'
 import { orderItems } from '../../src/admin/screens/nodes/logic'
 import { nodesResponse, okUpdated } from '../../src/admin/screens/nodes/schemas'
-import { editBody, editForm, salesBody, salesForm } from '../../src/admin/screens/plans/model'
+import { editBody, editForm, salesBody, salesForm } from '../../src/admin/screens/plans/logic'
 import { planOrderSchema, planResponseSchema, planSaveResponseSchema, plansSchema } from '../../src/admin/screens/plans/schemas'
 import { switchesResponse, switchSaved } from '../../src/admin/screens/security/schemas'
 import { templatesResponse, templateSaved } from '../../src/admin/screens/system/schemas'
-import { okSchema as ticketOk, ticketDetailSchema } from '../../src/admin/screens/tickets/api'
-import { adjustedSchema } from '../../src/admin/screens/users/api'
+import { okSchema as ticketOk, ticketDetailSchema } from '../../src/admin/screens/tickets/queries'
+import { adjustedSchema } from '../../src/admin/screens/users/queries'
 import { linksSchema } from '../../src/customer/screens/common/subscriptions'
-import { NOTIFICATION_LIMIT, notificationSchema } from '../../src/customer/screens/messages/api'
+import { NOTIFICATION_LIMIT, notificationSchema } from '../../src/customer/screens/messages/queries'
 import { lastHeaders, pageClient, record, state } from './harness'
 
 const s = state.seed
@@ -150,7 +150,7 @@ describe('各模块写操作的响应能被页面 schema 解析', () => {
     await pageClient('admin').post(`v1/payment-providers/${encodeURIComponent(s.provider_code)}/toggle`, toggledSchema, { body: toggleBody('on') })
   })
 
-  writeCase('customer tickets/api.ts useReplyTicket', 'v1/support/tickets/{id}/reply', '用户端：回复自己的工单', async () => {
+  writeCase('customer tickets/queries.ts useReplyTicket', 'v1/support/tickets/{id}/reply', '用户端：回复自己的工单', async () => {
     await pageClient('customer').post(`v1/support/tickets/${s.ticket_id}/reply`, z.object({ ok: z.literal(true) }), {
       body: { body: '冒烟：用户端补充一句' },
       idempotencyKey: randomUUID(),
@@ -187,7 +187,7 @@ const REPLY_NOTICE_WAIT_MS = 6 * 60_000
 const REPLY_NOTICE_POLL_MS = 15_000
 
 describe('工单回复与站内通知', () => {
-  writeCase('messages/api.ts useNotifications', 'v1/me/notifications', '后台回复工单后用户端通知里出现 ticket.replied，正文带工单标题', async () => {
+  writeCase('messages/queries.ts useNotifications', 'v1/me/notifications', '后台回复工单后用户端通知里出现 ticket.replied，正文带工单标题', async () => {
     const title = (await pageClient('admin').get(`v1/tickets/${s.ticket_id}`, ticketDetailSchema)).subject
     const customer = pageClient('customer')
     const listSchema = z.object({ notifications: z.array(notificationSchema), unread: z.number().int() })

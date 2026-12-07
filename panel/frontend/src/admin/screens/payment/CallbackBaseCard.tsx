@@ -4,7 +4,7 @@ import { useApi } from '../../../shell/runtime'
 import { Button, Card, Input, QueryView, useToast } from '../../../ui'
 import { KvList, KvRow } from '../../kit'
 import { useFailure } from '../../actions'
-import { paymentSettingsSchema, useInvalidateBilling, usePaymentSettings } from '../billing/api'
+import { paymentSettingsSchema, useInvalidateBilling, usePaymentSettings } from '../billing/queries'
 import css from '../billing/Billing.module.css'
 
 /** 支付回调地址前缀（payment.notify_base_url）：留空用站点地址，生产只收 https */

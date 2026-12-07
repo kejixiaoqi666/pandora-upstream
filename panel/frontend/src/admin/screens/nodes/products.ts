@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { formatBytes, formatMoney, GIB } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { parseAmount, TIERS, yuanText, type TierKey } from '../plans/model'
+import { parseAmount, TIERS, yuanText, type TierKey } from '../plans/logic'
 
 // ---------------------------------------------------------------------------
 // 独立节点商品（后台）：一个商品 = 一个节点，用户在用户端买了加进自己的订阅线路。

@@ -8,9 +8,9 @@ import { useApi } from '../../../shell/runtime'
 import { Button, QueryView, Skeleton, Tag, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { Callout, CopyButton, DetailPage, KvList, KvRow, Row, RowList, SectionTitle } from '../../kit'
-import { useInvalidateUsers } from '../users/api'
+import { useInvalidateUsers } from '../users/queries'
 import { CancelDialog, MarkPaidDialogs } from './OrderActions'
-import { orderQueriedSchema, useInvalidateBilling, useOrder, useOrderPayments, type OrderDetail } from './api'
+import { orderQueriedSchema, useInvalidateBilling, useOrder, useOrderPayments, type OrderDetail } from './queries'
 import css from './Orders.module.css'
 import {
   canCancel,
@@ -22,7 +22,7 @@ import {
   orderTimeFacts,
   paymentLines,
   queriedView,
-} from './model'
+} from './logic'
 import { ORDER_STATUS_VIEW } from './order-view'
 
 /** 订单详情（样稿 .dpage[data-dfor="orders"]）：整页 /billing/orders/<id>；工单里点关联订单时放进抽屉，不给 back */

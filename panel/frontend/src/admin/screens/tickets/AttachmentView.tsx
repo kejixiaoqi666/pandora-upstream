@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { Modal } from '../../../ui'
-import { useTicketImage, type Attachment } from './api'
+import { useTicketImage, type Attachment } from './queries'
 import css from './AttachmentView.module.css'
 
 // 消息里的图片：缩略图一排，点开在对话框里看原图。字节经带令牌的下载接口取回再转 data: URL（CSP 只放 img-src 'self' data:）

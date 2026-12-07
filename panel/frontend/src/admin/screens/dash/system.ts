@@ -1,6 +1,6 @@
 import { formatCount } from '../../../core/format'
-import type { BackupStatus, ComponentState, SystemComponent, SystemStatus } from './api'
-import type { Target } from './model'
+import type { BackupStatus, ComponentState, SystemComponent, SystemStatus } from './queries'
+import type { Target } from './logic'
 
 // 仪表盘「系统状态」卡与备份抽屉的纯函数：组件状态 → 行（圆点、说明、指标、去处）。
 

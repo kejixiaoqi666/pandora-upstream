@@ -5,9 +5,9 @@ import { Button, Empty, Pager, QueryView, SearchField, Segmented, Table } from '
 import { useFailure } from '../../actions'
 import { Callout, SectionTitle } from '../../kit'
 import { useTraceReveal } from '../security/queries'
-import { NODE_ACCESS_PAGE, useNodeAccess, useUserAuditHits, type UserDetail } from './api'
+import { NODE_ACCESS_PAGE, useNodeAccess, useUserAuditHits, type UserDetail } from './queries'
 import css from './Detail.module.css'
-import { ACCESS_RANGES, accessRange, activeText, accessSourceText, accessTarget, gapLines, type AccessRange } from './nodeAccess'
+import { ACCESS_RANGES, accessRange, activeText, accessSourceText, accessTarget, gapLines, type AccessRange } from './node-access'
 
 export function NodeAccessTab({ d, now }: { d: UserDetail; now: Date }) {
   const [days, setDays] = useState<AccessRange>('7')

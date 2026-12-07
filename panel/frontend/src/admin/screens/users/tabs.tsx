@@ -10,7 +10,7 @@ import { BalanceEntries } from './BalanceEntries'
 import { RevealDialog, RotateDialog, TerminateDialog } from './dialogs'
 import { ExtendDialog } from './ExtendDialog'
 import { GrantTrafficDialog } from './GrantTrafficDialog'
-import { useInvalidateUsers, type SubscriptionRow, type UserDetail } from './api'
+import { useInvalidateUsers, type SubscriptionRow, type UserDetail } from './queries'
 import {
   currentSubscription,
   deviceLimitLabel,
@@ -21,7 +21,7 @@ import {
   subName,
   trafficQuota,
   trafficView,
-} from './model'
+} from './logic'
 import { ORDER_STATUS_VIEW, orderWhat } from '../billing/order-view'
 import { QuotaLimitDialog, ResetTrafficDialog } from './SubEditDialogs'
 import css from './Subs.module.css'

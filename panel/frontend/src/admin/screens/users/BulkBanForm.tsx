@@ -3,10 +3,10 @@ import { formatCount } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { bulkBanSchema, useInvalidateUsers } from './api'
-import { optionalReasonProblem } from './model'
+import { bulkBanSchema, useInvalidateUsers } from './queries'
+import { optionalReasonProblem } from './logic'
 import ops from './Ops.module.css'
-import type { UserFilterBody } from './userFilter'
+import type { UserFilterBody } from './user-filter'
 import css from './Users.module.css'
 
 const SKIPPED_LABELS: Record<string, string> = {

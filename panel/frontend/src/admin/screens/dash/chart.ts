@@ -1,6 +1,6 @@
 import { formatCount, formatMoney } from '../../../core/format'
-import type { ActivityPoint, RevenuePoint } from './api'
-import { formatPercent, percentChange } from './model'
+import type { ActivityPoint, RevenuePoint } from './queries'
+import { formatPercent, percentChange } from './logic'
 
 export const REVENUE_VIEW = { width: 600, height: 240 } as const
 export const ACTIVITY_VIEW = { width: 600, height: 240 } as const

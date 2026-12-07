@@ -2,10 +2,10 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, Input, Modal, Segmented, Select, Switch, TextArea, useToast } from '../../../ui'
 import { useIntentKey } from '../../actions'
-import { planResponseSchema, useApplyPlan, usePlans, usePoolOptions, type PlanKind } from './api'
+import { planResponseSchema, useApplyPlan, usePlans, usePoolOptions, type PlanKind } from './queries'
 import { useCatalogFailure } from './failure'
 import { PlanPreview } from './PlanPreview'
-import { previewFromForm } from './previewModel'
+import { previewFromForm } from './preview-model'
 import {
   codeHint,
   createBody,
@@ -23,7 +23,7 @@ import {
   type Fields,
   type TierKey,
   DESCRIPTION_HINT,
-} from './model'
+} from './logic'
 import css from './Plans.module.css'
 
 export function CreateModal(props: {

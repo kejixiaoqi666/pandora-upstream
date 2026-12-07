@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { applicationsSchema, resellerSettingsSchema, resellersSchema } from '../src/admin/screens/reseller/api'
+import { applicationsSchema, resellerSettingsSchema, resellersSchema } from '../src/admin/screens/reseller/queries'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin reseller', () => {

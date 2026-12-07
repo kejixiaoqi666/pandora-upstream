@@ -5,9 +5,9 @@ import { ImageDraftStrip, Input, Select, Skeleton, TextArea, imageDropHandlers, 
 import { Btn, Icon } from '../../kit'
 import { endsIntent, useIntentKey } from '../common/intent'
 import { orderTitle, useOrder } from '../common/orders'
-import { useCategories, useCreateTicket, useRecentOrders, useUploadImage } from './api'
+import { useCategories, useCreateTicket, useRecentOrders, useUploadImage } from './queries'
 import { ImagePick } from './Images'
-import { validateTicket, type TicketErrors } from './model'
+import { validateTicket, type TicketErrors } from './logic'
 import css from './Tickets.module.css'
 
 /** 分类接口没回来时的选项，与后端 `support/service/rules.go` 的五类同序 */

@@ -14,7 +14,7 @@ import { feeLine, minLine, surchargeNote, usdtTransferNote } from './fee'
 import { queryFailure, queryOutcome, useQueryOrderPayment, type QueryOutcome } from './order-query'
 import css from './PayFlow.module.css'
 import { archivedRefundText, isPlanArchivedRefund, orderTitle, PAID_STATUSES, rebuyQuery, useCancelOrder, useOrder, type OrderDetail } from './orders'
-import { afterOrderCheck, payFailureAction, PAY_IN_PROGRESS_MAX_RETRIES } from './payRetry'
+import { afterOrderCheck, payFailureAction, PAY_IN_PROGRESS_MAX_RETRIES } from './pay-retry'
 import { QrCode } from './qr'
 import { formatDate } from './traffic'
 

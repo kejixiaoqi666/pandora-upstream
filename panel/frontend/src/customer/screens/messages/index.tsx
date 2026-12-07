@@ -4,9 +4,9 @@ import { Empty, FilterTabs, QueryView, Segmented, Tag, useToast } from '../../..
 import { IconDisc, Rows } from '../../kit'
 import { SEVERITY_LABEL, useAnnouncements } from '../common/announcements'
 import { shortDate } from '../common/traffic'
-import { useMarkAllRead, useMarkRead, useNotifications, type Notification } from './api'
+import { useMarkAllRead, useMarkRead, useNotifications, type Notification } from './queries'
 import css from './Messages.module.css'
-import { groupByDay, matchesFilter, messageTab, noticeFilters, notificationIcon, notificationTarget, noticeTime, type MessageTab, type NoticeFilter } from './model'
+import { groupByDay, matchesFilter, messageTab, noticeFilters, notificationIcon, notificationTarget, noticeTime, type MessageTab, type NoticeFilter } from './logic'
 import { failureText } from '../../../core/error-ref'
 
 export default function Messages() {

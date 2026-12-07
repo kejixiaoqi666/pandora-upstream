@@ -8,8 +8,8 @@ import { methodKey, usableMethods, usePaymentMethods } from '../common/catalog'
 import { endsIntent, recallPayable, useIntentKey, usePlacedOrder } from '../common/intent'
 import { useOrderPayable } from '../common/orders'
 import { PaymentModal, PayMethodPicker, pickMethod, type PayState } from '../common/PayFlow'
-import { useTopup } from './api'
-import { parseTopupAmount, TOPUP_PRESETS } from './model'
+import { useTopup } from './queries'
+import { parseTopupAmount, TOPUP_PRESETS } from './logic'
 import css from './Wallet.module.css'
 
 const FEE_QUOTE_DEBOUNCE_MS = 300

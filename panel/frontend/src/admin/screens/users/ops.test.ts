@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { localDate } from '../../../core/format'
 import { banSkippedText, hasAnyFilter } from './BulkBanForm'
-import { filterParam } from './userFilter'
+import { filterParam } from './user-filter'
 import { jobFilename, jobFinished, jobPercent, jobResultView } from './jobs'
-import { bulkPreviewSchema, devicesSchema, generationJobSchema, resetDoneSchema, trafficGrantedSchema, userGroupsSchema, type OnlineDevice } from './api'
+import { bulkPreviewSchema, devicesSchema, generationJobSchema, resetDoneSchema, trafficGrantedSchema, userGroupsSchema, type OnlineDevice } from './queries'
 import {
   assignableGroups,
   bulkFilter,
@@ -27,7 +27,7 @@ import {
   subName,
   subLabel,
   type GenerateForm,
-} from './model'
+} from './logic'
 
 describe('用户组', () => {
   const g = { status: 'active' as const, users: 0, plans: 0, coupons: 0, exclusive_pools: [] as Array<{ id: string; name: string }> }

@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { Menu, type MenuEntry, type MenuProps } from '../../../ui'
-import { useInvalidateUsers, type UserDetail } from './api'
+import { useInvalidateUsers, type UserDetail } from './queries'
 import { BalanceDialog, RevealDialog, ResetPasswordDialog, RotateDialog } from './dialogs'
-import { currentSubscription } from './model'
-import { isStatusAction, rowActions, splitActions, type DialogAction, type RowAction, type RowActionKey } from './rowActions'
+import { currentSubscription } from './logic'
+import { isStatusAction, rowActions, splitActions, type DialogAction, type RowAction, type RowActionKey } from './row-actions'
 import { ResetTrafficDialog } from './SubEditDialogs'
 import { PurgeDialog } from './PurgeDialog'
 import { DeleteDialog, EmailDialog, InsiderDialog, MailDialog, NoteDialog, ReferrerDialog } from './UserEditDialogs'
 
 // ---------------------------------------------------------------------------
-// 账号级操作的菜单与对话框：用户列表的行菜单与详情页「更多操作」用同一份清单（rowActions.ts），
+// 账号级操作的菜单与对话框：用户列表的行菜单与详情页「更多操作」用同一份清单（row-actions.ts），
 // 菜单项由 actionEntries 生成，选中要弹对话框的由 UserDialogs 统一挂载（行菜单取到详情后也交给它）；
-// 停用 / 封禁 / 启用走 statusAction.tsx 的 useSetStatus（停用、封禁自带长按确认框）。
+// 停用 / 封禁 / 启用走 status-action.tsx 的 useSetStatus（停用、封禁自带长按确认框）。
 // ---------------------------------------------------------------------------
 
 /** 清单 → 菜单项：灰着的写原因，分隔线不出现在最前面 */

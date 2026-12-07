@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../../core/api'
 import { sub } from '../common/testing'
-import { deviceTipSub, renameError, rotateWaitText } from './model'
+import { deviceTipSub, renameError, rotateWaitText } from './logic'
 
 describe('我的套餐 · 弹层', () => {
   it('换新链接超限：按份限频的剩余冷却写成「刚换过，N 分钟后才能再换」', () => {

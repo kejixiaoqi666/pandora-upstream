@@ -20,7 +20,7 @@ import type { Subscription } from '../common/subscriptions'
 import { Bill, NoteLine, Refusal, type Updated } from './Bill'
 import css from './Checkout.module.css'
 import { payCopy } from './copy'
-import { intentOf, placedOrders } from './model'
+import { intentOf, placedOrders } from './logic'
 import { nodeConfirmCopy } from './node-copy'
 import { doneQuery } from './result-copy'
 

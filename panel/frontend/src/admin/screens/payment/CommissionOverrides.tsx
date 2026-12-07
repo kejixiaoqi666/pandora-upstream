@@ -7,7 +7,7 @@ import {
   buildOverrideBody,
   overrideSummary,
   type OverrideForm,
-} from './levelsModel'
+} from './levels-model'
 import local from './CommissionSettings.module.css'
 import { formatShortDateTime, type FieldErrors } from '../marketing/logic'
 import { useCommissionOverrides, useFailure, useInvalidateMarketing } from '../marketing/queries'

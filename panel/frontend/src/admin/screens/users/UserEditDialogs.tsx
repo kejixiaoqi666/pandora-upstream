@@ -3,7 +3,7 @@ import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { HoldButton, Input, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { emailSetSchema, insiderJoinedSchema, insiderRemovedSchema, okSchema, userDeletedSchema, userMailSchema, useFindUserByEmail, useInsiderMembership, type UserDetail } from './api'
+import { emailSetSchema, insiderJoinedSchema, insiderRemovedSchema, okSchema, userDeletedSchema, userMailSchema, useFindUserByEmail, useInsiderMembership, type UserDetail } from './queries'
 import { ActionModal } from '../../kit'
 import css from './Users.module.css'
 

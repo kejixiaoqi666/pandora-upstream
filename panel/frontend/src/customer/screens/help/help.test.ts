@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { contentDetailSchema, contentPageSchema } from './api'
-import { articleBlocks, helpGroups } from './model'
+import { contentDetailSchema, contentPageSchema } from './queries'
+import { articleBlocks, helpGroups } from './logic'
 
 const page = (slug: string, kind: string, category?: string) => ({ slug, kind, category })
 

@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { dohKeyCreatedSchema, dohKeyListSchema, dohKeySchema } from '../src/admin/screens/subscription/dohKeyModel'
+import { dohKeyCreatedSchema, dohKeyListSchema, dohKeySchema } from '../src/admin/screens/subscription/doh-key-model'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin site-level DoH keys', () => {

@@ -16,7 +16,7 @@ import {
   subscriptionSaveBody,
   transportOrderWithPrimary,
   type SubscriptionGroups,
-} from './domainsModel'
+} from './domains-model'
 import { useFailure, useSiteSettings } from './queries'
 import { siteSettingsSchema } from './schemas'
 import css from './theme.module.css'

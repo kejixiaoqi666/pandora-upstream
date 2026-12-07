@@ -102,7 +102,7 @@
 **怎么写。**
 
 - **待落地（D2）**：`formatPercent`、`Percent` 组件。现在 `core/format.ts` 里没有通用的百分比函数。
-- 管理员配置的费率不是占比，按配置的精度原样显示：`trimPercent` 把后端两位小数的串去掉多余的 0（「2.50」→「2.5」），用在支付手续费上（`admin/screens/billing/model.ts`、`customer/screens/common/fee.ts`）。取整规则不套到费率上，否则 2.5% 的手续费会显示成 3%。
+- 管理员配置的费率不是占比，按配置的精度原样显示：`trimPercent` 把后端两位小数的串去掉多余的 0（「2.50」→「2.5」），用在支付手续费上（`admin/screens/billing/logic.ts`、`customer/screens/common/fee.ts`）。取整规则不套到费率上，否则 2.5% 的手续费会显示成 3%。
 
 ## 容量、流量
 

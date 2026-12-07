@@ -3,9 +3,9 @@ import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, Input, Select, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { extendedSchema, type UserDetail } from './api'
+import { extendedSchema, type UserDetail } from './queries'
 import { ActionModal } from '../../kit'
-import { EXTEND_DAYS_MAX, EXTEND_PRESETS, expiredDays, extendableSubscriptions, extendedEnd, isRescue, parseExtendDays, subLabel } from './model'
+import { EXTEND_DAYS_MAX, EXTEND_PRESETS, expiredDays, extendableSubscriptions, extendedEnd, isRescue, parseExtendDays, subLabel } from './logic'
 import css from './Users.module.css'
 
 // ---------------------------------------------------------------------------

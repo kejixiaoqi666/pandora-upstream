@@ -1,4 +1,4 @@
-import type { GenerationJob } from './opsSchemas'
+import type { GenerationJob } from './ops-schemas'
 
 // 批量生成任务（identity/model UserGenerationJob、service GenerationJob）的展示口径
 

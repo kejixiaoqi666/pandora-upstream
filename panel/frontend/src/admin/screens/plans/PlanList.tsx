@@ -4,11 +4,11 @@ import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, Empty, FilterTabs, Menu, QueryView, SearchField, Select, Switch, Table, Tag, Toolbar, useToast, type TableColumn } from '../../../ui'
 import { EmptyArt, PageActions } from '../../kit'
 import { useIntentKey } from '../../actions'
-import { planDeletedSchema, planOrderSchema, planResponseSchema, useInvalidatePlans, usePlans, type PlanDetail, type PlanKind, type PlanRow } from './api'
+import { planDeletedSchema, planOrderSchema, planResponseSchema, useInvalidatePlans, usePlans, type PlanDetail, type PlanKind, type PlanRow } from './queries'
 import { CreateModal } from './CreateModal'
 import { usePlanWrite } from './write'
 import { useCatalogFailure } from './failure'
-import { canMove, copyForm, flippedSalesBody, movedOrder, primaryFlag, priceSummary, rowFlags, rowMenu, switchView, type RowMenuKey, type SwitchKey } from './listActions'
+import { canMove, copyForm, flippedSalesBody, movedOrder, primaryFlag, priceSummary, rowFlags, rowMenu, switchView, type RowMenuKey, type SwitchKey } from './list-actions'
 import {
   filterPlans,
   hiddenRetiredCount,
@@ -22,7 +22,7 @@ import {
   type DetailTab,
   type KindFilter,
   type StatusFilter,
-} from './model'
+} from './logic'
 import { filterProducts, useProducts } from '../nodes/products'
 import { ProductsTab } from '../nodes/ProductsTab'
 import css from './Plans.module.css'

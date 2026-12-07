@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Button, Checkbox, Input, QueryView, Select, Switch, TextArea, useToast } from '../../../ui'
 import { Callout, SectionTitle } from '../../kit'
-import { useUserGroups } from '../users/api'
-import { assignableGroups, groupOptionLabel } from '../users/model'
-import { usePlanPools, VISIBILITIES, type PlanDetail, type Visibility } from './api'
+import { useUserGroups } from '../users/queries'
+import { assignableGroups, groupOptionLabel } from '../users/logic'
+import { usePlanPools, VISIBILITIES, type PlanDetail, type Visibility } from './queries'
 import css from './Detail.module.css'
 import {
   canSyncExisting,
@@ -25,7 +25,7 @@ import {
   type BoostRowForm,
   type EditForm,
   type Fields,
-} from './model'
+} from './logic'
 import { useSavePlan } from './write'
 
 const VISIBILITY_OPTIONS = VISIBILITIES.map((v) => ({ value: v, label: VISIBILITY_LABELS[v] }))

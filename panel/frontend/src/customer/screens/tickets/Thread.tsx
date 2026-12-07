@@ -5,9 +5,9 @@ import { href } from '../../../core/router'
 import { ConfirmModal, ImageDraftStrip, QueryView, Tag, TextArea, imageDropHandlers, useImageDrafts, useToast } from '../../../ui'
 import { Btn, Icon } from '../../kit'
 import { endsIntent, useIntentKey } from '../common/intent'
-import { useCloseTicket, useReplyTicket, useTicket, useUploadImage, useWithdrawTicket, type TicketDetail } from './api'
+import { useCloseTicket, useReplyTicket, useTicket, useUploadImage, useWithdrawTicket, type TicketDetail } from './queries'
 import { MessageImages, MorePanel } from './Images'
-import { authorLabel, canClose, canWithdraw, clockTime, lostMessage, messageText, messageTime, REPLY_MAX, threadItems, ticketStatus } from './model'
+import { authorLabel, canClose, canWithdraw, clockTime, lostMessage, messageText, messageTime, REPLY_MAX, threadItems, ticketStatus } from './logic'
 import css from './Tickets.module.css'
 
 export function TicketView({ id, category, immersive }: { id: string; category: (code: string) => string; immersive: boolean }) {

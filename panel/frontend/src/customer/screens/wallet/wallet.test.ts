@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { groupByMonth, ORDER_FILTERS, orderDetailSchema, orderReceipt, orderResult, statusBadge, type OrderDetail } from '../common/orders'
-import { giftCardSchema, redeemResultSchema, type GiftCard } from './api'
-import { giftFace, giftKind, giftNote, ledgerByMonth, ledgerLabel, ledgerView, normalizeGiftCode, parseTopupAmount, redemptionGain } from './model'
+import { giftCardSchema, redeemResultSchema, type GiftCard } from './queries'
+import { giftFace, giftKind, giftNote, ledgerByMonth, ledgerLabel, ledgerView, normalizeGiftCode, parseTopupAmount, redemptionGain } from './logic'
 
 const GIB = 1024 ** 3
 

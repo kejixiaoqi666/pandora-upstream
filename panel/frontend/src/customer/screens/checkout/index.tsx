@@ -10,12 +10,12 @@ import css from './Checkout.module.css'
 import { ConfirmForm } from './Confirm'
 import { Done } from './Done'
 import { LandingChooser } from './Landing'
-import { parseTarget, type Problem as ProblemKind } from './model'
+import { parseTarget, type Problem as ProblemKind } from './logic'
 import { NodeConfirm } from './NodeConfirm'
 import { Pay } from './Pay'
 
 // ---------------------------------------------------------------------------
-// 确认（#/checkout?…，地址见 model.ts）、付款（#/checkout/pay/<订单>）、完成（#/checkout/done/<订单>）
+// 确认（#/checkout?…，地址见 logic.ts）、付款（#/checkout/pay/<订单>）、完成（#/checkout/done/<订单>）
 // ---------------------------------------------------------------------------
 export default function Checkout({ rest }: CustomerScreenProps) {
   const [step, orderId] = rest

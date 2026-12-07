@@ -6,7 +6,7 @@ import { Btn, Sheet } from '../../kit'
 import { Callout, flowCss } from '../common/Flow'
 import type { Naming } from '../common/purchase'
 import { useRotateLink, type Subscription } from '../common/subscriptions'
-import { rotateWaitText } from './model'
+import { rotateWaitText } from './logic'
 import css from './Sheets.module.css'
 
 /**

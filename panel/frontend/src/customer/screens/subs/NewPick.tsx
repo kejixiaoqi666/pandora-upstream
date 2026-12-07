@@ -9,7 +9,7 @@ import { useHoldings } from '../common/holdings'
 import { PlanCard } from '../common/PlanCard'
 import { addPeriod, day, endAfter } from '../common/purchase'
 import type { Subscription } from '../common/subscriptions'
-import { deviceTipSub } from './model'
+import { deviceTipSub } from './logic'
 import css from './Pages.module.css'
 import { useSheets } from './sheets'
 

@@ -5,7 +5,7 @@ import { noContent } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, Checkbox, Input, Menu, Modal, QueryView, Table, Tag, TextArea, Toolbar, useToast, type TableColumn } from '../../../ui'
 import { GK, useFailure, useIntentKey, useInvalidateGuard } from './queries'
-import { baitsText, joinResultText, localToRFC3339, parseBaits, parseUIDs } from './watchLogic'
+import { baitsText, joinResultText, localToRFC3339, parseBaits, parseUIDs } from './watch-logic'
 import {
   watchGroupSchema,
   watchGroupsResponse,
@@ -18,7 +18,7 @@ import {
   type WatchCandidate,
   type WatchGroup,
   type WatchMember,
-} from './watchSchemas'
+} from './watch-schemas'
 import css from './guard.module.css'
 
 type Dialog = { kind: 'create' } | { kind: 'window' } | { kind: 'baits' | 'add' | 'members' | 'close'; group: WatchGroup } | null

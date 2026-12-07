@@ -5,8 +5,8 @@ import { useApi } from '../../../shell/runtime'
 import { RadioCards, SectionTitle, useAutoSave } from '../../kit'
 import { Card, Empty, Input, QueryView, Select, Table, Tag, type TableColumn } from '../../../ui'
 import { useFailure } from '../../actions'
-import { DEVICE_WINDOWS, okSchema, useDevices, useInvalidateUsers, type DeviceMode, type DeviceWindow, type OnlineDevice } from './api'
-import { devicePolicyAutoBuild, nearLimit, pips, type DevicePolicyForm } from './model'
+import { DEVICE_WINDOWS, okSchema, useDevices, useInvalidateUsers, type DeviceMode, type DeviceWindow, type OnlineDevice } from './queries'
+import { devicePolicyAutoBuild, nearLimit, pips, type DevicePolicyForm } from './logic'
 import signupCss from './Signup.module.css'
 
 // 设计稿的「拒绝新设备 / 踢下最早的设备」按后端两种判定改写（契约后台-03 GET v1/devices）

@@ -2,7 +2,7 @@ import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { usersSchema } from '../src/admin/screens/users/schemas'
-import type { UserFilterBody } from '../src/admin/screens/users/userFilter'
+import type { UserFilterBody } from '../src/admin/screens/users/user-filter'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 // 照 Go ListUsers（11-12）：不选状态时列表不含已注销；选「已注销」、按 id 精确查照常能看到。

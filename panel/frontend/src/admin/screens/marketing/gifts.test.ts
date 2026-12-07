@@ -14,7 +14,7 @@ import {
   redeemRate,
   templateFace,
   templateStatusBody,
-} from './giftModel'
+} from './gift-model'
 import { templatesResponse, type GiftTemplate, type Plan } from './schemas'
 
 const PLANS: Plan[] = [

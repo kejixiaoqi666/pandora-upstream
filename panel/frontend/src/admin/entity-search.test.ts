@@ -11,7 +11,7 @@ import {
   traceItems,
   userItems,
 } from './entity-search'
-import { KIND_LABELS } from './screens/plans/model'
+import { KIND_LABELS } from './screens/plans/logic'
 import { ORDER_STATUS_VIEW } from './screens/billing/order-view'
 
 // 数据全是虚构值（example.test），只测纯函数

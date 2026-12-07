@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseSpeedKbps, parseTrafficGiB } from './overrides'
-import { GiB } from './subEdit'
+import { GiB } from './sub-edit'
 
 describe('长期覆盖的输入', () => {
   it('每期流量输入：GiB 转字节，越界或乱写报错', () => {

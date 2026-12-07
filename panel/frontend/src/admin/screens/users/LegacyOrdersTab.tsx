@@ -5,7 +5,7 @@ import { formatDateTime, formatMoney } from '../../../core/format'
 import { Empty, Pager, QueryView, Table, Tag } from '../../../ui'
 import { SectionTitle } from '../../kit'
 import { LEGACY_KINDS, LEGACY_STATUSES, legacyAmountNotes, legacyPlanLine, type LegacyRow } from '../billing/legacy'
-import { LEGACY_ORDERS_PAGE, useUserLegacyOrders, type UserDetail } from './api'
+import { LEGACY_ORDERS_PAGE, useUserLegacyOrders, type UserDetail } from './queries'
 import css from './Legacy.module.css'
 
 const status = (o: LegacyRow) => <Tag tone={LEGACY_STATUSES[o.status].tone}>{LEGACY_STATUSES[o.status].label}</Tag>

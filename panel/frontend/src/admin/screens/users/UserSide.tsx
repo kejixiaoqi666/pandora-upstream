@@ -5,11 +5,11 @@ import { useApi } from '../../../shell/runtime'
 import { Button, Select, Tag, useToast } from '../../../ui'
 import { useFailure } from '../../actions'
 import { SectionTitle, SideFact, SideFacts } from '../../kit'
-import { okSchema, useInvalidateUsers, useUserGroups, useUserProfile, type UserDetail } from './api'
+import { okSchema, useInvalidateUsers, useUserGroups, useUserProfile, type UserDetail } from './queries'
 import css from './Detail.module.css'
 import { ResetPasswordDialog } from './dialogs'
 import { EmailDialog, NoteDialog, ReferrerDialog, TwoFactorResetDialog } from './UserEditDialogs'
-import { assignableGroups, groupOptionLabel, LOGIN_IPS_WARN, loginIps7d } from './model'
+import { assignableGroups, groupOptionLabel, LOGIN_IPS_WARN, loginIps7d } from './logic'
 
 type Dialog = 'email' | 'note' | 'referrer' | 'password' | 'twoFactor' | null
 

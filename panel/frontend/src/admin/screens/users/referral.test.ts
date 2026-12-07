@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { UserCommission } from './api'
+import type { UserCommission } from './queries'
 import { commissionStats, entryStateLabel, levelLabel, termsLabel, withdrawalLabel } from './referral'
 
 const NOW = new Date('2026-11-07T12:00:00Z')

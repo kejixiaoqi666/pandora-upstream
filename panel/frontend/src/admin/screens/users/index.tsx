@@ -4,14 +4,14 @@ import { href, navigate, useHashLocation } from '../../../core/router'
 import type { AdminScreenProps } from '../index'
 import { BulkTab } from './BulkTab'
 import { GroupsTab } from './GroupsTab'
-import { DEFAULT_SORT, isStatusFilter, parsePageSize, parseSort, USERS_PAGE } from './model'
+import { DEFAULT_SORT, isStatusFilter, parsePageSize, parseSort, USERS_PAGE } from './logic'
 import { RegistrationCard } from '../system/ChannelsTab'
 import { SignupGrowth } from './SignupGrowth'
 import { SignupSecurity } from './SignupSecurity'
 import { isDetailTab, type DetailTab } from './detail'
 import { UserDetail } from './UserDetail'
 import { UserList, type ListState } from './UserList'
-import { advQuery, parseAdv } from './userFilter'
+import { advQuery, parseAdv } from './user-filter'
 
 export default function Users({ tab, rest }: AdminScreenProps) {
   const now = useNow()

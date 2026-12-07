@@ -1,6 +1,6 @@
 import type { TagTone } from '../../../ui'
-import type { ProfileDefenseSource } from './api'
-import { DEFENSE_BAND_LABEL } from './model'
+import type { ProfileDefenseSource } from './queries'
+import { DEFENSE_BAND_LABEL } from './logic'
 
 // 用户详情「节点防御」区块的展示口径：纯函数，组件只负责摆放。
 // 归类与档位的名字、颜色与节点防御模块（screens/defense）同一套说法，运维在两处看到的是同一个词；

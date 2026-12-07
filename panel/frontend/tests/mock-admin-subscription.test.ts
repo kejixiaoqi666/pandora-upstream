@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { ruleGroupsResponseSchema } from '../src/admin/screens/subscription/ruleGroups'
+import { ruleGroupsResponseSchema } from '../src/admin/screens/subscription/rule-groups'
 import { subscriptionExtrasSchema } from '../src/admin/screens/subscription/subscription'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 

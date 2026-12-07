@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { errorRef } from '../../../core/error-ref'
 import { href } from '../../../core/router'
 import { Button, Skeleton } from '../../../ui'
-import { type Target, targetPath } from './model'
+import { type Target, targetPath } from './logic'
 import css from './parts.module.css'
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button, Checkbox, Input, PasswordInput, Select, TextArea } from '../../../ui'
 import type { OutboundRow } from './logic'
 import css from './outbound.module.css'
-import { GROUP_STRATEGIES, PROXY_KINDS, SEND_THROUGH, applyProxyForm, groupMembersOf, parseProxyLink, parseSettings, proxyFormFrom, proxyFormUsable, proxyKindOf, sendThroughProblem, splitGroupMembers, switchProxyKind, withSendThrough, type ProxyForm, type ProxyKind } from './outboundProxy'
+import { GROUP_STRATEGIES, PROXY_KINDS, SEND_THROUGH, applyProxyForm, groupMembersOf, parseProxyLink, parseSettings, proxyFormFrom, proxyFormUsable, proxyKindOf, sendThroughProblem, splitGroupMembers, switchProxyKind, withSendThrough, type ProxyForm, type ProxyKind } from './outbound-proxy'
 
 /**
  * 出站的填写区：标签 + 种类（SOCKS5 / HTTP / HTTPS / Shadowsocks / 直连 / 出站组）+ 服务器、端口、用户名、密码，

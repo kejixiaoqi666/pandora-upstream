@@ -16,7 +16,7 @@ import {
   Toolbar,
   type TableColumn,
 } from '../../../ui'
-import { useInvalidateUsers, usePlanOptions, useUserGroups, useUsers, type UserRow } from './api'
+import { useInvalidateUsers, usePlanOptions, useUserGroups, useUsers, type UserRow } from './queries'
 import type { DetailTab } from './detail'
 import { dotTone, listStatusView } from './detail'
 import {
@@ -36,13 +36,13 @@ import {
   USERS_PAGE_SIZES,
   type StatusFilter,
   type UserSort,
-} from './model'
-import { bulkPlan, isDialogAction, isStatusAction, rowActions, STATUS_ACTIONS, type BulkKind, type RowActionKey } from './rowActions'
+} from './logic'
+import { bulkPlan, isDialogAction, isStatusAction, rowActions, STATUS_ACTIONS, type BulkKind, type RowActionKey } from './row-actions'
 import { AdvancedChips, AdvancedFilterPanel } from './AdvancedFilter'
-import { useSetStatus } from './statusAction'
+import { useSetStatus } from './status-action'
 import { BulkDialog, RowActionHost, type RowTarget } from './UserActions'
 import { ActionMenu } from './UserMore'
-import { advChips, patchAdv, type AdvKey, type AdvState } from './userFilter'
+import { advChips, patchAdv, type AdvKey, type AdvState } from './user-filter'
 import listCss from './List.module.css'
 
 export interface ListState {
@@ -52,7 +52,7 @@ export interface ListState {
   offset: number
   /** 每页条数，取值见 USERS_PAGE_SIZES */
   limit: number
-  /** 高级筛选（身份、订阅与余额条件），键见 userFilter.ts */
+  /** 高级筛选（身份、订阅与余额条件），键见 user-filter.ts */
   adv: AdvState
   sort: UserSort
 }
@@ -364,7 +364,7 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
       header: '最近登录',
       width: '96px',
       align: 'right',
-      // 注册时间挪进悬停提示（原来是第二行）；写法见 model.ts 的 lastSeenText
+      // 注册时间挪进悬停提示（原来是第二行）；写法见 logic.ts 的 lastSeenText
       render: (u) => (
         <span className={`${listCss.muted} ${listCss.oneLine}`} title={`注册于 ${formatDateTime(u.created_at)}`}>
           {u.last_login_at ? lastSeenText(u.last_login_at, now) : '从未登录'}

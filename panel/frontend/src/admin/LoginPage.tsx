@@ -14,7 +14,7 @@ import { documentSiteName } from '../core/site-name'
 
 const loginSchema = loginResultSchema(loginTokenSchema)
 // 两步验证的第二步只在账号开了两步验证时才用到：拿到凭证再下载，不进登录页主包
-const SecondFactorStep = lazy(() => import('./SecondFactorStep'))
+const SecondFactorForm = lazy(() => import('./SecondFactorForm'))
 
 const loginConfigSchema = z.object({ captcha: captchaConfigSchema })
 
@@ -123,7 +123,7 @@ export function LoginPage() {
           <div className={css.formWrap}>
             {challenge ? (
               <Suspense fallback={null}>
-                <SecondFactorStep
+                <SecondFactorForm
                   challenge={challenge}
                   onBack={(message) => {
                     setChallenge(null)

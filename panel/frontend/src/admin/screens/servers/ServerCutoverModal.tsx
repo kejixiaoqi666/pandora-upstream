@@ -6,9 +6,9 @@ import { useServerInstances } from '../nodes/queries'
 import {
   cutoverDraftErrors, cutoverMachineName, cutoverNodeDrafts, cutoverRequestNodes, cutoverRevokeCandidates,
   cutoverRevokeIds, cutoverTargetBlock, cutoverTargetLabel,
-} from './serverCutover'
+} from './server-cutover'
 import type { NodeRow, Server } from '../nodes/schemas'
-import { useCutoverServer } from './serverActions'
+import { useCutoverServer } from './server-actions'
 
 export function ServerCutoverModal({ server, nodes, onClose }: {
   server: Server

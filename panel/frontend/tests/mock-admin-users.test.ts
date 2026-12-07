@@ -2,7 +2,7 @@ import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { resetDoneSchema, userDetailSchema, usersSchema } from '../src/admin/screens/users/schemas'
-import { generationJobSchema, generationJobsSchema, trafficGrantedSchema } from '../src/admin/screens/users/opsSchemas'
+import { generationJobSchema, generationJobsSchema, trafficGrantedSchema } from '../src/admin/screens/users/ops-schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin users ops', () => {
@@ -255,7 +255,7 @@ describe('mock api · admin users ops', () => {
   })
 
   it('R103: the device window is one of 5 / 10 / 30 / 60 minutes, left alone when omitted', async () => {
-    // 窗口的封闭取值由页面 schema 在 users/ops.test.ts 守着（users/api.ts 连着 React，节点侧 tsconfig 引不进来）
+    // 窗口的封闭取值由页面 schema 在 users/ops.test.ts 守着（users/queries.ts 连着 React，节点侧 tsconfig 引不进来）
     const win = async () => ((await (await get('/v1/devices')).json()) as { window_minutes: number }).window_minutes
     expect(await win()).toBe(5)
     expect((await send('POST', '/v1/settings/device-limit', { mode: 'loose', window_minutes: 15 })).status).toBe(422)

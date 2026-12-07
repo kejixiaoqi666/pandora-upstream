@@ -8,8 +8,8 @@ import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, Empty, Input, Modal, QueryView, Table, Tag, TextArea, useToast, type TableColumn } from '../../../ui'
 import { useFailure } from '../../actions'
 import { PageActions } from '../../kit'
-import { groupSavedSchema, okSchema, useInvalidateUsers, useUserGroups, type UserGroup } from './api'
-import { EXCLUSIVE_NONE_HINT, GROUP_DISABLE_NOTICE, GROUP_DELETE_NOTICE, exclusivePoolsLabel, groupBlocker, groupRefs } from './model'
+import { groupSavedSchema, okSchema, useInvalidateUsers, useUserGroups, type UserGroup } from './queries'
+import { EXCLUSIVE_NONE_HINT, GROUP_DISABLE_NOTICE, GROUP_DELETE_NOTICE, exclusivePoolsLabel, groupBlocker, groupRefs } from './logic'
 import gcss from './Groups.module.css'
 
 interface EditDraft {
@@ -134,7 +134,7 @@ export function GroupsTab() {
         </span>
       ),
     },
-    // groupRefs 空时返回 '—'（model.ts），那时写「未被引用」
+    // groupRefs 空时返回 '—'（logic.ts），那时写「未被引用」
     {
       key: 'refs',
       hideOnMobile: true,

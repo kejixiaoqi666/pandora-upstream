@@ -1,8 +1,8 @@
 import { ArrowUp01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { Button } from '../../../ui'
-import type { TicketDetail } from './api'
+import type { TicketDetail } from './queries'
 import type { TicketControls } from './Controls'
-import { CATEGORY_LABELS, CLOSED_REASON_LABELS, PRIORITY_LABELS, messageTime, slaLines } from './model'
+import { CATEGORY_LABELS, CLOSED_REASON_LABELS, PRIORITY_LABELS, messageTime, slaLines } from './logic'
 import { useNow } from '../../kit'
 import css from './Props.module.css'
 

@@ -1,7 +1,7 @@
 import { copyText } from '../../../core/clipboard'
 import { useState } from 'react'
 import { Button, Input, Modal, Switch, useToast } from '../../../ui'
-import { useSaveHook } from './hookActions'
+import { useSaveHook } from './hook-actions'
 import { hookBody, hookFormFrom, hostOf, newHookCode, validateHook, type HookForm } from './logic'
 import type { Hook, HookEvent } from './schemas'
 import css from './hooks.module.css'

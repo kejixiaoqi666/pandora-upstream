@@ -25,7 +25,7 @@
 
 **为什么。** core 不碰组件、不持有单例，两个入口才能各建一份互不相通的令牌和查询缓存（`shell/runtime.tsx` 的 `createAppRuntime`），后台的令牌不会被用户端页面拿到。ui 不知道自己在哪个入口，两个入口的差别全部走令牌（第 4 节），组件只写一份。
 
-**页面模块内部怎么分。** schemas（zod）→ queries / api（查询键前缀）→ logic / model（纯函数，配单测）→ 组件；新逻辑放进纯函数层并补测试，组件只负责摆放。出处：`.agents/rules/screens-admin.md`「模块内分层」；例：`admin/screens/nodes/logic.ts`、`customer/screens/subs/model.ts`。
+**页面模块内部怎么分。** schemas（zod）→ queries / api（查询键前缀）→ logic / model（纯函数，配单测）→ 组件；新逻辑放进纯函数层并补测试，组件只负责摆放。出处：`.agents/rules/screens-admin.md`「模块内分层」；例：`admin/screens/nodes/logic.ts`、`customer/screens/subs/logic.ts`。
 
 **一个文件一件事，大了就拆。** `src/` 下的 ts、tsx、css 不超过 500 行，测试、story 与 `dev/` 不超过 800 行。判断标准是能用一句话说清这个文件管什么：页面或页签加它独有的小组件放一个文件，弹窗多于两个就单独成文件，纯函数按主题分文件（同目录已有 `defense/exempt.ts`、`defense/rules.ts` 这样的先例），不是凡纯函数都进 `logic.ts`。拆的时候只搬不改：整块原样剪切，只改 import，同一个提交里不顺手改名或改逻辑，测试跟着按同样的主题拆、断言不动。两处以上要用的提到共用层（无组件的进 `core/`，两端组件进 `ui/`，单端组件进各自的 `kit/`，用户端多页面进 `screens/common/`），只有一处用的放回那一处。守卫：`panel/frontend/tests/layout.test.ts`（行数、命名、`common/` 的摆放，已超的登记在 `tests/layout-pending.json` 只许变少）与 `eslint.config.js` 的 `no-restricted-imports`（依赖方向、页面只经 `kit/index.ts` 引套件）。
 
@@ -69,8 +69,8 @@
 | CSS Modules 类名 | 小驼峰 | `ui/Table.tsx` 里的 `css.sortButtonRight`、`css.hideMobile` |
 | 全局类 | 只在 `styles/base.css`：`mono`、`num`、`m-only`、`m-only-inline`；用户端首页片段用 Tailwind 工具类，自写的类统一 `ph-` 前缀，两者都只准在首页里 | `styles/base.css`；`panel/frontend/AGENTS.md`（首页片段） |
 | hook | `use` 开头，文件名同 hook 名 | `ui/usePasswordReveal.ts`、`core/useNow.ts` |
-| 其余 `.ts` 文件 | 小写短横线 | `core/error-ref.ts`、`admin/screens/security/access-presets.ts`；现有的小驼峰（如 `behaviorLogic.ts`）登记在 `tests/layout-pending.json`，**待落地（整理第 3 批）** 统一改名 |
-| 页面模块的纯函数层 | `logic.ts` 或 `model.ts`；**待落地（整理第 3 批）**：两端统一成数据层 `queries.ts`、纯函数层 `logic.ts`，在此之前新文件照所在目录现有的叫法 | `admin/screens/nodes/logic.ts`、`admin/screens/users/model.ts` |
+| 其余 `.ts` 文件 | 小写短横线 | `core/error-ref.ts`、`admin/screens/security/access-presets.ts`；整理第 3 批（12-07）已把小驼峰统一改成短横线（如 `guard/behavior-logic.ts`），`tests/layout.test.ts` 守着 |
+| 页面模块的纯函数层 | 两端统一：数据层（zod 之外的查询 hook、查询键）叫 `queries.ts`，纯函数层叫 `logic.ts`（整理第 3 批 12-07 落地，旧的 `api.ts`、`model.ts` 已全部改名） | `admin/screens/nodes/logic.ts`、`admin/screens/users/logic.ts` |
 | 单测 | 和被测文件同名，`<名字>.test.ts(x)`，和被测文件放一起；跨模块、核对假后端的放 `tests/`，小写短横线 | `ui/select-logic.test.ts`、`ui/Modal.test.tsx`、`tests/mock-admin-nodes.test.ts` |
 | 浏览器用例 | `tests/browser/<场景>.spec.ts` | `tests/browser/customer-buy.spec.ts` |
 | story | `<组件>.stories.tsx`，和组件放一起 | **待落地（D2）** |

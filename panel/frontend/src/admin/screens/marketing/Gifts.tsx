@@ -7,7 +7,7 @@ import { navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Empty, FilterTabs, Pager, QueryView, Select, StatStrip, Table, Tag, type TableColumn, useToast } from '../../../ui'
 import { BulkAction, BulkBar, EmptyArt, PageActions, Row, RowList } from '../../kit'
-import { runBulk } from '../users/rowActions'
+import { runBulk } from '../users/row-actions'
 import { GenerateModal, OneTimeModal, useBatchExport, useCodesReport } from './GenerateCodes'
 import { TemplateModal } from './TemplateDrawer'
 import local from './Gifts.module.css'
@@ -24,7 +24,7 @@ import {
   templateFace,
   templateStatusBody,
   type CodeStatusFilter,
-} from './giftModel'
+} from './gift-model'
 import { formatShortDateTime } from './logic'
 import css from './marketing.module.css'
 import { useFailure, useGiftBatches, useGiftCodes, useGiftStats, useGiftTemplates, useGiftUsages, useInvalidateMarketing, usePlanCatalog } from './queries'

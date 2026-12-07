@@ -8,10 +8,10 @@ import { useFailure, useIntentKey } from '../../actions'
 import { BatchRunModal } from '../../BatchRunModal'
 import { createBatchKeys, sumMinor } from '../../batch'
 import { BulkAction, BulkBar } from '../../kit'
-import { useInvalidateUsers } from '../users/api'
-import { LATE_PAGE, lateAppliedSchema, useInvalidateBilling, useLatePayments, type LateCase } from './api'
+import { useInvalidateUsers } from '../users/queries'
+import { LATE_PAGE, lateAppliedSchema, useInvalidateBilling, useLatePayments, type LateCase } from './queries'
 import css from './Billing.module.css'
-import { ageDays, lateFilterOf, lateFilterQuery, LATE_FILTERS, LATE_STATUS_VIEW, lateKindLabel, lateReason, reasonProblem, type LateFilter } from './model'
+import { ageDays, lateFilterOf, lateFilterQuery, LATE_FILTERS, LATE_STATUS_VIEW, lateKindLabel, lateReason, reasonProblem, type LateFilter } from './logic'
 
 type LateAction = 'apply' | 'refund'
 

@@ -8,7 +8,7 @@ import {
   type ExtrasForm,
   type SubscriptionExtras,
 } from './subscription'
-import { useFailure, useInvalidateSubscription, useSubscriptionExtras } from './subscriptionQueries'
+import { useFailure, useInvalidateSubscription, useSubscriptionExtras } from './subscription-queries'
 import { CoverHosts } from './CoverHosts'
 import { DohKeys } from './DohKeys'
 import { HostRewrites } from './HostRewrites'

@@ -40,7 +40,7 @@ describe('mock api · admin nodes', () => {
     const all = await list()
     const active = all.filter((n) => n.serving_status === 'active')
     const online = active.filter((n) => !n.stale)
-    // dash/api.ts 带 React 运行时，node 侧的 tsconfig 编不了，这里按形状直接读
+    // dash/queries.ts 带 React 运行时，node 侧的 tsconfig 编不了，这里按形状直接读
     const ov = (await (await call('GET', '/v1/overview')).json()) as { nodes: { total: number; online: number; online_users: number } }
     expect(ov.nodes).toEqual({ total: active.length, online: online.length, online_users: online.reduce((sum, n) => sum + n.online_users, 0) })
     const sys = (await (await call('GET', '/v1/system/status')).json()) as { components: Array<{ key: string; state: string; metrics: Record<string, number>; message?: string }> }

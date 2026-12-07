@@ -4,9 +4,9 @@ import { formatDateTime, formatMoney } from '../../../core/format'
 import { href } from '../../../core/router'
 import { Empty, Pager, QueryView, Table } from '../../../ui'
 import { SectionTitle } from '../../kit'
-import { BALANCE_ENTRIES_PAGE, useBalanceEntries, type UserDetail } from './api'
+import { BALANCE_ENTRIES_PAGE, useBalanceEntries, type UserDetail } from './queries'
 import { balanceEntryNote } from './ledger'
-import { balanceDeltaView, balanceKindLabel } from './model'
+import { balanceDeltaView, balanceKindLabel } from './logic'
 import css from './Subs.module.css'
 
 export function BalanceEntries({ d }: { d: UserDetail }) {

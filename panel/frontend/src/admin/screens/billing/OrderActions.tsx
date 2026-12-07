@@ -4,10 +4,10 @@ import { formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, HoldButton, Input, Modal, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { useInvalidateUsers } from '../users/api'
-import { cancelledSchema, markedPaidSchema, useInvalidateBilling, useOrder, type OrderDetail } from './api'
+import { useInvalidateUsers } from '../users/queries'
+import { cancelledSchema, markedPaidSchema, useInvalidateBilling, useOrder, type OrderDetail } from './queries'
 import css from './Orders.module.css'
-import { canCancel, canMarkPaid, cancelReasonProblem, markPaidConfirm, markPaidToast, reasonProblem, referenceProblem } from './model'
+import { canCancel, canMarkPaid, cancelReasonProblem, markPaidConfirm, markPaidToast, reasonProblem, referenceProblem } from './logic'
 
 export type OrderRowAction = 'cancel' | 'mark_paid'
 

@@ -8,8 +8,8 @@ import { Button, Empty, Menu, SearchField, Skeleton, Tabs, Tag, useToast } from 
 import { useFailure, useIntentKey } from '../../actions'
 import { EmptyArt, useNow } from '../../kit'
 import { taskCount, useDashboardTasks } from '../../tasks'
-import { escalatedSchema, useInvalidateTickets, useTicketQueue, type QueueParams, type Ticket } from './api'
-import { CATEGORY_LABELS, FILTERS, PRIORITY_LABELS, rowFlag, rowShowsStatus, shortNo, statusView, waitLabel, type QueueFilter } from './model'
+import { escalatedSchema, useInvalidateTickets, useTicketQueue, type QueueParams, type Ticket } from './queries'
+import { CATEGORY_LABELS, FILTERS, PRIORITY_LABELS, rowFlag, rowShowsStatus, shortNo, statusView, waitLabel, type QueueFilter } from './logic'
 import css from './Tickets.module.css'
 
 export function Queue({

@@ -27,7 +27,7 @@ func importPageCSP(nonce string) string {
 		"'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }
 
-// importPageData 是写进页面的数据；键名与前端 customer/import/model.ts 的 ImportData 一致。
+// importPageData 是写进页面的数据；键名与前端 customer/import/logic.ts 的 ImportData 一致。
 type importPageData struct {
 	Title        string `json:"title"`
 	Plan         string `json:"plan"`

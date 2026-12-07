@@ -4,7 +4,7 @@ import { formatDateTime, formatMoney } from '../../../core/format'
 import { href, navigate, useHashLocation, type RouteQuery } from '../../../core/router'
 import { Button, Empty, FilterTabs, IconClose, Menu, Pager, QueryView, SearchField, Select, Table, Tag, Toolbar, type TableColumn } from '../../../ui'
 import { AccountLink, CopyButton, EmptyArt, PageActions } from '../../kit'
-import { ORDERS_PAGE, useOrders, type OrderRow } from './api'
+import { ORDERS_PAGE, useOrders, type OrderRow } from './queries'
 import { LegacyOrdersList } from './LegacyOrdersList'
 import { ManualOrder } from './ManualOrder'
 import { OrderRowDialogs, type OrderRowAction } from './OrderActions'
@@ -28,7 +28,7 @@ import {
   type OrderFilter,
   type OrderKindFilter,
   type OrderSort,
-} from './model'
+} from './logic'
 import { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat } from './order-view'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

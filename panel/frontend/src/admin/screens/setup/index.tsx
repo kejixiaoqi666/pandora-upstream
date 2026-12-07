@@ -1,7 +1,7 @@
 import { href } from '../../../core/router'
 import { Card, QueryView, Tag } from '../../../ui'
 import { Row, RowList, SectionTitle, StatusDot } from '../../kit'
-import { itemPath, itemTone, progressText, setupGroups, STATE_LABEL } from './model'
+import { itemPath, itemTone, progressText, setupGroups, STATE_LABEL } from './logic'
 import { useSetupChecklist } from './queries'
 import css from './setup.module.css'
 

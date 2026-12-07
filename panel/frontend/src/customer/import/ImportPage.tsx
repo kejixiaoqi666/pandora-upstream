@@ -7,7 +7,7 @@ import { Row, Rows, SectionTitle } from '../kit/List'
 import { copyText } from '../../core/clipboard'
 import { appLink, CLIENTS, type ClientApp, DEVICES, type Device } from '../screens/common/clients'
 import css from './ImportPage.module.css'
-import { appKey, expiryText, isPhone, linkTail, missHint, usageRatio, usageText, type ImportData } from './model'
+import { appKey, expiryText, isPhone, linkTail, missHint, usageRatio, usageText, type ImportData } from './logic'
 
 // ---------------------------------------------------------------------------
 // 订阅导入页，一屏看完：套餐与用量（不加框）→ 加群 → 选设备、推荐 App 一键添加 → 其他 App 收起 → 复制链接。

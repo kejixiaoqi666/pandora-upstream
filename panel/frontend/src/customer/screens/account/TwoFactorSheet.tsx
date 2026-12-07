@@ -10,8 +10,8 @@ import { useSiteName } from '../../appearance'
 import { useCustomerMe } from '../../queries'
 import { copyText } from '../../../core/clipboard'
 import css from './Account.module.css'
-import { useBeginTwoFactor, useDisableTwoFactor, useEnableTwoFactor, useRegenerateRecoveryCodes, useTwoFactor } from './api'
-import { twoFactorLead } from './model'
+import { useBeginTwoFactor, useDisableTwoFactor, useEnableTwoFactor, useRegenerateRecoveryCodes, useTwoFactor } from './queries'
+import { twoFactorLead } from './logic'
 
 type Step =
   | { kind: 'intro' }

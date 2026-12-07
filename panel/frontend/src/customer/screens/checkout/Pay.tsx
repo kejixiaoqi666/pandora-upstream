@@ -7,7 +7,7 @@ import { LoadError } from '../common/Blocks'
 import { usePaymentMethods } from '../common/catalog'
 import { isPayable, PAID_STATUSES, useCancelOrder, useOrder } from '../common/orders'
 import { PayPanel, pickMethod, SwitchToBalance } from '../common/PayFlow'
-import { placedOrders } from './model'
+import { placedOrders } from './logic'
 import css from './Pay.module.css'
 
 /** 收银台付完回跳到完成页（相对入口页解析，用户端在子路径下也成立） */

@@ -17,8 +17,8 @@ import {
   type DomainConfig,
   type DomainGroupBody,
   type UserGroupOptions,
-} from './domainGroups'
-import { SUB_KEY, useFailure, useInvalidateSubscription } from './subscriptionQueries'
+} from './domain-groups'
+import { SUB_KEY, useFailure, useInvalidateSubscription } from './subscription-queries'
 import nodesCss from '../nodes/nodes.module.css'
 import css from './SubscriptionDomains.module.css'
 import subCss from './subscription.module.css'

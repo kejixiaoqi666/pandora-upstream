@@ -1,7 +1,7 @@
 import { href } from '../../../core/router'
 import { Callout } from '../../kit'
 import { modulePath } from '../../modules'
-import { requiredLeft } from '../setup/model'
+import { requiredLeft } from '../setup/logic'
 import { useSetupChecklist } from '../setup/queries'
 
 // 仪表盘顶部的一行提示：清单里还有没做完的必做 / 建议项时出现，指向「上线清单」；读不到或都做完了就不画。

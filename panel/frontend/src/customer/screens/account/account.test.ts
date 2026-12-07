@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../../core/api'
-import { preferenceSchema, quickLoginSchema, sessionSchema, telegramSchema } from './api'
-import { BIND_CODE_TTL_MS, PREF_ROWS, bindDeadline, deviceKind, deviceName, formatCountdown, lastSeenLabel, loginAtLabel, passwordErrors, secondsLeft, groupDevices, shortUserId, telegramDeepLink, twoFactorLead, twoFactorSub } from './model'
+import { preferenceSchema, quickLoginSchema, sessionSchema, telegramSchema } from './queries'
+import { BIND_CODE_TTL_MS, PREF_ROWS, bindDeadline, deviceKind, deviceName, formatCountdown, lastSeenLabel, loginAtLabel, passwordErrors, secondsLeft, groupDevices, shortUserId, telegramDeepLink, twoFactorLead, twoFactorSub } from './logic'
 
 const UA = {
   chromeMac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36',

@@ -10,7 +10,7 @@
 // - 每组最多 ENTITY_LIMIT 条，搜索词截到 ENTITY_QUERY_MAX（后端 users 的 q 上限
 //   200、nodes 120，这里统一收紧到 100）。
 // - 不 import admin/screens/**：外框（⌘K 在 Shell）不能把模块页面拉进主包，
-//   所以这里写一份最小 schema 与状态文案；口径与各模块的 model.ts 一致，
+//   所以这里写一份最小 schema 与状态文案；口径与各模块的 logic.ts 一致，
 //   那边改了这边要跟着改。
 // ---------------------------------------------------------------------------
 import { useQueries } from '@tanstack/react-query'
@@ -85,7 +85,7 @@ export const entityNodesSchema = z.object({
 })
 
 // ---------------------------------------------------------------------------
-// 状态文案：与 users/model.ts、nodes/logic.ts 的标签一致，不认得的值原样显示
+// 状态文案：与 users/logic.ts、nodes/logic.ts 的标签一致，不认得的值原样显示
 // ---------------------------------------------------------------------------
 const USER_STATUS_TEXT: Record<string, string> = {
   pending: '待验证',
@@ -133,7 +133,7 @@ type EntityOrder = z.output<typeof entityOrdersSchema>['orders'][number]
 type EntityNode = z.output<typeof entityNodesSchema>['nodes'][number]
 type EntityPlan = z.output<typeof entityPlansSchema>['plans'][number]
 
-/** 与 plans/model.ts 的类型与状态标签一致 */
+/** 与 plans/logic.ts 的类型与状态标签一致 */
 const PLAN_KIND_TEXT: Record<string, string> = { subscription: '订阅套餐', one_time: '一次性套餐' }
 const PLAN_STATUS_TEXT: Record<string, string> = { draft: '草稿', active: '已发布' }
 

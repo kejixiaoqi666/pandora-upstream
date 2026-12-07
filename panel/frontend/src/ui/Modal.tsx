@@ -2,7 +2,7 @@ import { useId, type ReactNode } from 'react'
 import { cx } from './cx'
 import css from './Modal.module.css'
 import { useModalDialog } from './useModalDialog'
-import { focusFirstError } from './focusError'
+import { focusFirstError } from './focus-error'
 import { AnimatePresence, useExitAnimation } from './presence'
 
 /** 弹窗宽度档位（设计稿）：sm=400、md=560、lg=720 是旧名字，等价于对应数字 */

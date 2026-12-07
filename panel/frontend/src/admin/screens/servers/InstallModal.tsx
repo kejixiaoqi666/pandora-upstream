@@ -5,7 +5,7 @@ import { navigate } from '../../../core/router'
 import { Button, Checkbox, Modal, useToast } from '../../../ui'
 import { installCommandWith } from '../nodes/infra'
 import x from '../nodes/infra.module.css'
-import type { InstallSecret } from './serverActions'
+import type { InstallSecret } from './server-actions'
 
 /** 安装 agent 弹窗：一条安装命令（含一次性令牌，脚本不再另要令牌）；关掉就再也看不到 */
 export function InstallModal({ secret, onClose }: { secret: InstallSecret; onClose: () => void }) {

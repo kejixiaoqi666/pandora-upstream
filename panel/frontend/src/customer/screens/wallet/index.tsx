@@ -6,7 +6,7 @@ import { Btn, BigNumber, GroupHeader, Hero, Meta, Row, Rows, SectionTitle } from
 import { useBalance } from '../../queries'
 import type { CustomerScreenProps } from '../index'
 import { GiftHistory, RedeemResult, RedeemSheet, type RedeemDone } from './Redeem'
-import { ledgerByMonth, ledgerView } from './model'
+import { ledgerByMonth, ledgerView } from './logic'
 import { TopupSheet } from './Topup'
 import css from './Wallet.module.css'
 

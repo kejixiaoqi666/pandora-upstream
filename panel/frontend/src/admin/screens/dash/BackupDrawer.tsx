@@ -1,6 +1,6 @@
 import { formatBytes, formatDateTime, relativeTime } from '../../../core/format'
 import { Drawer, Empty, Table, Tag, type TableColumn } from '../../../ui'
-import type { BackupFile, BackupStatus } from './api'
+import type { BackupFile, BackupStatus } from './queries'
 import css from './Ops.module.css'
 import { backupSummary } from './system'
 

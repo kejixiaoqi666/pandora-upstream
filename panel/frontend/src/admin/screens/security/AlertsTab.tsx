@@ -3,7 +3,7 @@ import { href, navigate, useHashLocation } from '../../../core/router'
 import { Button, Empty, FilterTabs, Pager, QueryView, Tag, useToast } from '../../../ui'
 import { EmptyArt, PageActions } from '../../kit'
 import { ALERT_SEVERITY_LABEL, ALERT_SEVERITY_TONE, alertMeta, alertStateFromQuery, alertTraceQuery, groupAlerts, type AlertGroup, type AlertState } from './alerts'
-import { useAckAlertGroup, useAckAllAlerts, useAlerts } from './alertsQueries'
+import { useAckAlertGroup, useAckAllAlerts, useAlerts } from './alerts-queries'
 import { useFailure } from './queries'
 import css from './security.module.css'
 

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { isApiError } from '../../../core/api'
 import { IMAGE_ACCEPT_ATTR, type ImageDrafts } from '../../../ui'
 import { Btn, Icon, Sheet } from '../../kit'
-import { useTicketImage, type Attachment } from './api'
+import { useTicketImage, type Attachment } from './queries'
 import css from './Tickets.module.css'
 
 // 消息里的图片：缩略图一排，点开在弹层里看原图。字节经带令牌的下载接口取回再转 data: URL（CSP 只放 img-src 'self' data:）

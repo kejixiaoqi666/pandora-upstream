@@ -1,8 +1,8 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { Card } from '../../../ui'
-import type { Overview } from './api'
+import type { Overview } from './queries'
 import css from './Dash.module.css'
-import { asOfText, kpiTiles } from './model'
+import { asOfText, kpiTiles } from './logic'
 import { ArrowLink, CardError, PanelSkeleton, Section } from './parts'
 
 export function Kpis({ overview }: { overview: UseQueryResult<Overview> }) {

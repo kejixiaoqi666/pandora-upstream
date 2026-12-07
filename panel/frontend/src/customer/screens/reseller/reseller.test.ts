@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ApiClient } from '../../../core/api'
-import { fetchResellerItems, listQuery } from './api'
+import { fetchResellerItems, listQuery } from './queries'
 import {
   csvRows,
   destroyConsequence,
@@ -24,7 +24,7 @@ import {
   remainTone,
   shortId,
   trafficRatio,
-} from './model'
+} from './logic'
 import type { ResellerItem } from './schemas'
 
 const G = 1024 ** 3

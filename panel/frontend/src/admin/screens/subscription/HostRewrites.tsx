@@ -10,7 +10,7 @@ import {
   subscriptionExtrasSchema,
   type HostRewrite,
 } from './subscription'
-import { useFailure, useInvalidateSubscription } from './subscriptionQueries'
+import { useFailure, useInvalidateSubscription } from './subscription-queries'
 import css from './HostRewrites.module.css'
 import subCss from './subscription.module.css'
 

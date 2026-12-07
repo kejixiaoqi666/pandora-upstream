@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { planOptionsKey } from '../plans/api'
+import { planOptionsKey } from '../plans/queries'
 import type { Kind } from './schemas'
 import { announcementsResponse, pageResponse, pagesResponse, planCatalogResponse, slotsResponse, themesResponse } from './schemas'
 

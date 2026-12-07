@@ -21,9 +21,9 @@ import {
 } from './nav-icons'
 import { PALETTE_SHORTCUT } from './shortcut'
 import { useAdminSiteName, useCustomerUrl } from './site'
-import { guardBadges } from './screens/guard/behaviorLogic'
-import { useGuardAttention } from './screens/guard/behaviorQueries'
-import { useAlertCount } from './screens/security/alertsQueries'
+import { guardBadges } from './screens/guard/behavior-logic'
+import { useGuardAttention } from './screens/guard/behavior-queries'
+import { useAlertCount } from './screens/security/alerts-queries'
 import { navBadges, useDashboardTasks, type NavBadge } from './tasks'
 import css from './Sidebar.module.css'
 

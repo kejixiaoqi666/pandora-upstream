@@ -1,5 +1,5 @@
 import { formatCount, formatRegion, regionLabel, relativeTime } from '../../../core/format'
-import { proxySettingsError } from './outboundProxy'
+import { proxySettingsError } from './outbound-proxy'
 import type { MetricPoint, NodeDetail, NodeRow, ProtocolSchema, Route, RoutingSource, ServerStatus, ServingStatus } from './schemas'
 
 export type Tone = import('../../../ui').StatusTagTone

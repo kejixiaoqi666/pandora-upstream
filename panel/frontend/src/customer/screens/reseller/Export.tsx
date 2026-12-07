@@ -8,8 +8,8 @@ import { Btn, Meta, Sheet } from '../../kit'
 import { LoadError } from '../common/Blocks'
 import { copyText } from '../../../core/clipboard'
 import { formatDate } from '../common/traffic'
-import { fetchResellerItems, type ListFilter } from './api'
-import { csvRows, exportName, exportTxt, inOpenOrder, noLinksText, TXT_CONTENTS, TXT_SEPARATORS, type TxtContent } from './model'
+import { fetchResellerItems, type ListFilter } from './queries'
+import { csvRows, exportName, exportTxt, inOpenOrder, noLinksText, TXT_CONTENTS, TXT_SEPARATORS, type TxtContent } from './logic'
 import css from './Reseller.module.css'
 
 /** 导出哪些：刚开的一批（带扣款合计）、列表当前的筛选、逐份勾选的几份、全选当前筛选再排除几份 */

@@ -1,8 +1,8 @@
 import { formatBytes } from '../../../core/format'
-import { isPermanent, planKind, trafficQuota } from './model'
+import { isPermanent, planKind, trafficQuota } from './logic'
 import { parseSpeedKbps, parseTrafficGiB } from './overrides'
 import type { SubscriptionRow } from './schemas'
-import { GiB, isoToLocalInput, localToRFC3339, periodEndProblem } from './subEdit'
+import { GiB, isoToLocalInput, localToRFC3339, periodEndProblem } from './sub-edit'
 
 // 后台「调整」表单（POST v1/subscriptions/{id}/adjust，Go subscription service/admin_adjust.go）：一屏改多项，
 // 只提交改了的项，提交前逐项列出改前 → 改后。字段键与后端 422 的 fields 键一致。

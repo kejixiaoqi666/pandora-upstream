@@ -4,8 +4,8 @@ import { AnimatePresence, HoldButton, QueryView, useExitAnimation, useToast } fr
 import { Btn, Icon, Row, Rows, SectionTitle, Sheet } from '../../kit'
 import acct from './Account.module.css'
 import css from './DeviceList.module.css'
-import { useRevokeOtherSessions, useRevokeSession, useSessions, type Session } from './api'
-import { deviceKind, deviceName, groupDevices, lastSeenLabel, loginAtLabel } from './model'
+import { useRevokeOtherSessions, useRevokeSession, useSessions, type Session } from './queries'
+import { deviceKind, deviceName, groupDevices, lastSeenLabel, loginAtLabel } from './logic'
 import { failureText } from '../../../core/error-ref'
 
 /** 一组同名设备展开后先列几条，其余再点：11-09 真站一个账号 60 多条会话，多数是「未知设备」 */

@@ -16,7 +16,7 @@ import {
   SEND_THROUGH,
   groupMembersOf,
   outboundKindLabel,
-} from "./outboundProxy";
+} from "./outbound-proxy";
 import css from "./routing.module.css";
 import n from "./nodes.module.css";
 import type { Outbound, Route } from "./schemas";

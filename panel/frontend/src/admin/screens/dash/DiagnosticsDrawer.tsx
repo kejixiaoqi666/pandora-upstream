@@ -3,7 +3,7 @@ import { useApi } from '../../../shell/runtime'
 import { Button, Drawer, QueryView } from '../../../ui'
 import { CopyButton } from '../../kit'
 import css from './Ops.module.css'
-import { diagnosticsSchema } from './api'
+import { diagnosticsSchema } from './queries'
 
 const SECTIONS = { serve: 'serve 进程', worker: 'worker 与任务', node: '节点' } as const
 

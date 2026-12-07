@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { makeNaming } from '../common/purchase'
 import { sub } from '../common/testing'
-import { giftCardSchema, type GiftCard, type PlacementOption } from './api'
-import { placementBlocked, redeemViews, selectedView, simpleRedeem } from './model'
+import { giftCardSchema, type GiftCard, type PlacementOption } from './queries'
+import { placementBlocked, redeemViews, selectedView, simpleRedeem } from './logic'
 
 // 兑换卡（原型 S5a / S5b、redeemOptions）：选项与默认值来自服务端，这里只验写字与「没默认就置灰」
 const card = (over: Partial<GiftCard>): GiftCard =>

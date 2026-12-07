@@ -8,7 +8,7 @@ import { LoadError } from '../common/Blocks'
 import { copyText } from '../../../core/clipboard'
 import { shortDate } from '../common/traffic'
 import { InviteCodesCard } from './InviteCodes'
-import { useInvite } from './api'
+import { useInvite } from './queries'
 import {
   commissionRecords,
   headlineParts,
@@ -19,7 +19,7 @@ import {
   withdrawClosedHere,
   withdrawClosedHint,
   yuanText,
-} from './model'
+} from './logic'
 import { TransferSheet, WithdrawSheet } from './UseSheets'
 import css from './Referral.module.css'
 

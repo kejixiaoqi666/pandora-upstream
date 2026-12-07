@@ -6,10 +6,10 @@ import { Skeleton, useToast } from '../../../ui'
 import { Btn, Icon, LinkChip, Sheet, cx } from '../../kit'
 import { copyText } from '../../../core/clipboard'
 import { QrCode } from '../common/qr'
-import { bindCodeSchema, useBindCode, useTelegram } from './api'
+import { bindCodeSchema, useBindCode, useTelegram } from './queries'
 import { useNow } from './clock'
 import css from './Connections.module.css'
-import { bindDeadline, formatCountdown, secondsLeft, telegramDeepLink } from './model'
+import { bindDeadline, formatCountdown, secondsLeft, telegramDeepLink } from './logic'
 
 type BindCode = z.output<typeof bindCodeSchema>
 

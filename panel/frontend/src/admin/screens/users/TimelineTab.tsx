@@ -7,7 +7,7 @@ import { IpLink, SectionTitle } from '../../kit'
 import { AuditDetailView } from '../security/AuditTab'
 import { OUTCOME_LABEL, OUTCOME_TONE } from '../security/logic'
 import type { AuditEvent } from '../security/schemas'
-import { useUserTimeline, type UserDetail } from './api'
+import { useUserTimeline, type UserDetail } from './queries'
 import css from './Detail.module.css'
 import { TIMELINE_CATEGORIES, TIMELINE_PAGE, timelineNote, timelineTitle, timelineWho, type TimelineCategory } from './timeline'
 

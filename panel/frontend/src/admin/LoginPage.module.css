@@ -237,7 +237,7 @@
   animation: spin 0.7s linear infinite;
 }
 
-/* --- 两步验证第二步（SecondFactorStep.tsx） -------------------------------- */
+/* --- 两步验证第二步（SecondFactorForm.tsx） -------------------------------- */
 .codeInput {
   font-variant-numeric: tabular-nums;
   font-size: var(--fs-h3);

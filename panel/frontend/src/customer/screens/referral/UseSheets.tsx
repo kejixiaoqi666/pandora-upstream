@@ -6,9 +6,9 @@ import { isUSDTMethod, payoutAccountHint, withdrawMethodLabel } from '../../../c
 import { HoldButton, Input, useToast } from '../../../ui'
 import { Btn, Num, Sheet } from '../../kit'
 import type { Commission } from '../../queries'
-import { useRequestWithdrawal, useTransferCommission } from './api'
+import { useRequestWithdrawal, useTransferCommission } from './queries'
 import { endsIntent, useIntentKey } from '../common/intent'
-import { parseWithdrawAmount, payoutError, withdrawBlock, yuanText } from './model'
+import { parseWithdrawAmount, payoutError, withdrawBlock, yuanText } from './logic'
 import css from './Referral.module.css'
 
 // ---------------------------------------------------------------------------

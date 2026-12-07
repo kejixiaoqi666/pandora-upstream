@@ -230,7 +230,7 @@ describe('paletteGroups', () => {
     expect(paletteGroups('完全不存在')).toEqual([])
   })
 
-  it('每个设置项的定位锚都在页面里有对应的 data-focus 块（?focus= 深链，外框 focusParam.ts）', () => {
+  it('每个设置项的定位锚都在页面里有对应的 data-focus 块（?focus= 深链，外框 focus-param.ts）', () => {
     // 锚落在页面元素的 data-focus，或 kit 的 Row / SettingRow 的 focus 属性上；锚改名或块被删时这里报红
     const screens = new URL('./screens/', import.meta.url).pathname
     const walk = (dir: string): string[] =>

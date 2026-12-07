@@ -3,7 +3,7 @@ import { Skeleton } from '../../../ui'
 import { LoadError } from '../common/Blocks'
 import { gbParts } from '../common/catalog'
 import { useSubscriptionUsage } from '../common/subscriptions'
-import { usageAmount, weekUsage } from './model'
+import { usageAmount, weekUsage } from './logic'
 import css from './UsageWeek.module.css'
 
 /**

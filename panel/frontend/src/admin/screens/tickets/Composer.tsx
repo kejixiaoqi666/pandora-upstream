@@ -3,10 +3,10 @@ import { useApi } from '../../../shell/runtime'
 import { Button, IMAGE_ACCEPT_ATTR, ImageDraftStrip, imageDropHandlers, useImageDrafts, useToast, type ImageDrafts } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { SUBMIT_SHORTCUT } from '../../shortcut'
-import { okSchema, useInvalidateTickets, useMacros, useUploadImage, type Macro, type TicketDetail } from './api'
+import { okSchema, useInvalidateTickets, useMacros, useUploadImage, type Macro, type TicketDetail } from './queries'
 import css from './Composer.module.css'
 import { MacroManager } from './MacroManager'
-import { MESSAGE_MAX, replyToast } from './model'
+import { MESSAGE_MAX, replyToast } from './logic'
 
 type Mode = 'reply' | 'resolve'
 

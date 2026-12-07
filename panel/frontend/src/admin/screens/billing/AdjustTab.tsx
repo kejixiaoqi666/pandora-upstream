@@ -5,10 +5,10 @@ import { formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Empty, HoldButton, Input, Modal, QueryView, Table, TextArea, useToast, type TableColumn } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { parseYuan } from '../users/model'
-import { adjustmentSchema, useAdjustments, useInvalidateBilling, type Adjustment } from './api'
+import { parseYuan } from '../users/logic'
+import { adjustmentSchema, useAdjustments, useInvalidateBilling, type Adjustment } from './queries'
 import css from './Billing.module.css'
-import { adjustBody, adjustmentView, adjustProblems, emptyAdjust, reasonProblem, reverseReason, todayLocal, type AdjustForm } from './model'
+import { adjustBody, adjustmentView, adjustProblems, emptyAdjust, reasonProblem, reverseReason, todayLocal, type AdjustForm } from './logic'
 
 export function AdjustTab() {
   const list = useAdjustments()

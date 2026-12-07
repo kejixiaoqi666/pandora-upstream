@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { domainsSchema } from '../src/admin/screens/content/domainsModel'
+import { domainsSchema } from '../src/admin/screens/content/domains-model'
 import { announcementsResponse, annSaved, downloadsSettingsSchema, homeSettingsSchema, pageArchived, pageResponse, pageSaved, pagesResponse, siteSettingsSchema, slotSaved, slotsResponse, themesResponse } from '../src/admin/screens/content/schemas'
 import { darkBrandTokens } from '../src/styles/brand-palette'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { PLAN_IDS, userStore } from '../dev/mock/admin/users'
 import { userDetailSchema, usersSchema } from '../src/admin/screens/users/schemas'
-import type { UserFilterBody } from '../src/admin/screens/users/userFilter'
+import type { UserFilterBody } from '../src/admin/screens/users/user-filter'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 // 假后端的 GET /v1/users：订阅与余额类条件、排序。键名、边界与 422 文案照 Go 的 admin_filter.go / admin_sort.go

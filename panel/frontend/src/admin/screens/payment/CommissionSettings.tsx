@@ -11,7 +11,7 @@ import {
   levelsSum,
   settingsToForm,
   type SettingsForm,
-} from './levelsModel'
+} from './levels-model'
 import local from './CommissionSettings.module.css'
 import type { FieldErrors } from '../marketing/logic'
 import css from '../marketing/marketing.module.css'

@@ -4,10 +4,10 @@ import { formatBytes } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { HoldButton, Input, useToast } from '../../../ui'
 import { endsIntent, useFailure, useIntentKey } from '../../actions'
-import { okSchema, resetDoneSchema, useInvalidateUsers, type SubscriptionRow } from './api'
+import { okSchema, resetDoneSchema, useInvalidateUsers, type SubscriptionRow } from './queries'
 import { ActionModal } from '../../kit'
-import { subName, trafficQuota } from './model'
-import { GiB, parseLimitGiB } from './subEdit'
+import { subName, trafficQuota } from './logic'
+import { GiB, parseLimitGiB } from './sub-edit'
 import css from './Users.module.css'
 
 // 改上限、重置流量的原因 11-10 起选填且不再在界面上填（后端 ≤500 字，审计照写）；请求体不带 reason / note。

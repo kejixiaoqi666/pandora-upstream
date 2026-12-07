@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ActivityPoint, RevenuePoint } from './api'
+import type { ActivityPoint, RevenuePoint } from './queries'
 import {
   ACTIVITY_VIEW,
   activityChart,

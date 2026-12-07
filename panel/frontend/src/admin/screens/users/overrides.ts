@@ -1,4 +1,4 @@
-import { GiB, QUOTA_MAX_BYTES } from './subEdit'
+import { GiB, QUOTA_MAX_BYTES } from './sub-edit'
 
 // 一份订阅的长期覆盖（每期流量、限速，Go 迁移 00135、subscription service/overrides.go）在后台「调整」表单里的输入口径
 

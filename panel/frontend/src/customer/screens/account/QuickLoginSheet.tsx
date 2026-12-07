@@ -6,9 +6,9 @@ import { Btn, LinkChip, Sheet, cx } from '../../kit'
 import { copyText } from '../../../core/clipboard'
 import { QrCode } from '../common/qr'
 import css from './Account.module.css'
-import { useIssueQuickLogin } from './api'
+import { useIssueQuickLogin } from './queries'
 import { useNow } from './clock'
-import { formatCountdown, secondsLeft } from './model'
+import { formatCountdown, secondsLeft } from './logic'
 
 export interface QuickLogin {
   link: { url: string; deadline: number; total: number } | null

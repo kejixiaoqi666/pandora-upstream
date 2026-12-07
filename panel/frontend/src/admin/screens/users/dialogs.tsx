@@ -7,8 +7,8 @@ import { useApi } from '../../../shell/runtime'
 import { HoldButton, Input, Segmented, Select, useToast } from '../../../ui'
 import { endsIntent, useFailure, useIntentKey } from '../../actions'
 import { ActionModal } from '../../kit'
-import { balanceSchema, passwordResetSchema, revealedSchema, rotatedSchema, terminatedSchema, type UserDetail } from './api'
-import { balanceCents, REASON_MIN, rotatableSubscriptions, subLabel, type BalanceDirection } from './model'
+import { balanceSchema, passwordResetSchema, revealedSchema, rotatedSchema, terminatedSchema, type UserDetail } from './queries'
+import { balanceCents, REASON_MIN, rotatableSubscriptions, subLabel, type BalanceDirection } from './logic'
 import css from './Users.module.css'
 
 const reasonShort = (r: string) => [...r.trim()].length < REASON_MIN

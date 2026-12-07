@@ -312,7 +312,7 @@
 }
 
 /* 路由页的规则表、出站表在手机上放不下（原来规则的「内容」框只剩 26px、出站表把整块面板撑得横向滚）：
-   在各自的区域里横向滑动，表格留够宽度；行尾「⋯」菜单按可视区自己翻转（ui/menuPlacement） */
+   在各自的区域里横向滑动，表格留够宽度；行尾「⋯」菜单按可视区自己翻转（ui/menu-placement） */
 @media (max-width: 639px) {
   .mobileScroll {
     overflow-x: auto;

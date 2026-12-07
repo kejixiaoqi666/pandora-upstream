@@ -16,8 +16,8 @@ import {
   type DohKeyBody,
   type DohKeyCreated,
   type DohKeyList,
-} from './dohKeyModel'
-import { SUB_KEY, useFailure, useInvalidateSubscription } from './subscriptionQueries'
+} from './doh-key-model'
+import { SUB_KEY, useFailure, useInvalidateSubscription } from './subscription-queries'
 import nodesCss from '../nodes/nodes.module.css'
 import css from './DohKeys.module.css'
 import subCss from './subscription.module.css'

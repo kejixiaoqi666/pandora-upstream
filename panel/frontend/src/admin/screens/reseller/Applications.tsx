@@ -6,7 +6,7 @@ import { useApi } from '../../../shell/runtime'
 import { Button, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
 import { PageCount } from '../../kit'
 import { formatShortDateTime } from '../marketing/logic'
-import { PAGE, useApplications, useFailure, useInvalidateReseller, useResellerSettings, type Application } from './api'
+import { PAGE, useApplications, useFailure, useInvalidateReseller, useResellerSettings, type Application } from './queries'
 import { APPLICATION_STATUS, aboveUnified, aboveUnifiedText, approveBody, discountText, parseFilter, rejectReasonProblem, unifiedFromConflict, type ApproveBody } from './logic'
 import css from './reseller.module.css'
 

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { formatCount } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Card, QueryView, Select, Table } from '../../../ui'
-import { actionRateText, dayTotals, IMPORT_APP_LABEL, IMPORT_DEVICE_LABEL, importStatsSchema, shareRows, type ShareRow } from './importStatsModel'
+import { actionRateText, dayTotals, IMPORT_APP_LABEL, IMPORT_DEVICE_LABEL, importStatsSchema, shareRows, type ShareRow } from './import-stats-model'
 import css from './subscription.module.css'
 
 const RANGES = [

@@ -5,7 +5,7 @@ import '../../styles/roles.css'
 import '../../styles/base.css'
 import { detectDevice } from '../screens/common/clients'
 import { ImportPage } from './ImportPage'
-import { readData } from './model'
+import { readData } from './logic'
 
 // 订阅导入页的入口（vite --mode import 构建成一个自带脚本与样式的 import.html，见 vite.config.ts）。
 // 订阅域名上 nginx 只放行拉取路径，所以页面不能引任何外部文件：字体用系统字体，图标内联。

@@ -1,16 +1,16 @@
 import { z } from 'zod'
 import { appearanceSchema, balanceSchema, commissionSchema, meSchema, notificationsSchema, resellerMeSchema, siteConfigSchema, subscriptionsSchema } from '../../src/customer/queries'
-import { preferencesSchema, sessionSchema, telegramSchema } from '../../src/customer/screens/account/api'
+import { preferencesSchema, sessionSchema, telegramSchema } from '../../src/customer/screens/account/queries'
 import { listSchema as announcementListSchema } from '../../src/customer/screens/common/announcements'
 import { paymentMethodSchema, plansSchema } from '../../src/customer/screens/common/catalog'
 import { landingsSchema } from '../../src/customer/screens/checkout/landings'
 import { orderDetailSchema, ordersPageSchema } from '../../src/customer/screens/common/orders'
 import { linksSchema, nodesSchema, usageReportSchema } from '../../src/customer/screens/common/subscriptions'
-import { contentDetailSchema, contentPageSchema } from '../../src/customer/screens/help/api'
-import { NOTIFICATION_LIMIT, notificationSchema } from '../../src/customer/screens/messages/api'
-import { inviteSchema } from '../../src/customer/screens/referral/api'
-import { ticketDetailSchema, ticketRowSchema } from '../../src/customer/screens/tickets/api'
-import { redemptionSchema } from '../../src/customer/screens/wallet/api'
+import { contentDetailSchema, contentPageSchema } from '../../src/customer/screens/help/queries'
+import { NOTIFICATION_LIMIT, notificationSchema } from '../../src/customer/screens/messages/queries'
+import { inviteSchema } from '../../src/customer/screens/referral/queries'
+import { ticketDetailSchema, ticketRowSchema } from '../../src/customer/screens/tickets/queries'
+import { redemptionSchema } from '../../src/customer/screens/wallet/queries'
 import { runTable, state, type Row } from './harness'
 
 const s = state.seed
@@ -62,27 +62,27 @@ const rows: Row[] = [
   { at: 'common/orders.ts', path: 'v1/orders', query: { status: 'paid,fulfilled,cancelled,expired', limit: 6, offset: 0 }, schema: ordersPageSchema },
 
   // ---- 工单 ----
-  { at: 'tickets/api.ts', path: 'v1/support/categories', schema: z.object({ categories: z.array(z.object({ code: z.string(), name: z.string() })) }) },
-  { at: 'tickets/api.ts', path: 'v1/support/tickets', schema: z.object({ tickets: z.array(ticketRowSchema) }) },
-  { at: 'tickets/api.ts', path: `v1/support/tickets/${s.ticket_id}`, schema: ticketDetailSchema },
-  { at: 'tickets/api.ts', path: 'v1/orders', query: { limit: 20 }, schema: ordersPageSchema },
+  { at: 'tickets/queries.ts', path: 'v1/support/categories', schema: z.object({ categories: z.array(z.object({ code: z.string(), name: z.string() })) }) },
+  { at: 'tickets/queries.ts', path: 'v1/support/tickets', schema: z.object({ tickets: z.array(ticketRowSchema) }) },
+  { at: 'tickets/queries.ts', path: `v1/support/tickets/${s.ticket_id}`, schema: ticketDetailSchema },
+  { at: 'tickets/queries.ts', path: 'v1/orders', query: { limit: 20 }, schema: ordersPageSchema },
 
   // ---- 消息、推荐、钱包、账号、帮助 ----
   {
-    at: 'messages/api.ts', seed: '开通事务写入、worker 派发的支付通知',
+    at: 'messages/queries.ts', seed: '开通事务写入、worker 派发的支付通知',
     path: 'v1/me/notifications',
     query: { limit: NOTIFICATION_LIMIT },
     schema: z.object({ notifications: z.array(notificationSchema), unread: z.number().int() }),
     waitFor: notifications,
   },
   { at: 'common/announcements.ts', path: 'v1/me/announcements', schema: announcementListSchema },
-  { at: 'referral/api.ts', seed: '邀请码注册第二个用户', path: 'v1/me/invite', schema: inviteSchema },
-  { at: 'wallet/api.ts', seed: '用户端 POST gift-cards/redeem', path: 'v1/me/gift-cards', schema: z.object({ redemptions: z.array(redemptionSchema) }) },
-  { at: 'account/api.ts', seed: '用户端登录', path: 'v1/me/sessions', schema: z.object({ sessions: z.array(sessionSchema) }) },
-  { at: 'account/api.ts', path: 'v1/me/telegram', schema: telegramSchema },
-  { at: 'account/api.ts', path: 'v1/me/notification-preferences', schema: preferencesSchema },
-  { at: 'help/api.ts', path: 'v1/content/pages', schema: z.object({ pages: z.array(contentPageSchema) }) },
-  { at: 'help/api.ts', path: `v1/content/pages/${s.page_slug}`, schema: contentDetailSchema },
+  { at: 'referral/queries.ts', seed: '邀请码注册第二个用户', path: 'v1/me/invite', schema: inviteSchema },
+  { at: 'wallet/queries.ts', seed: '用户端 POST gift-cards/redeem', path: 'v1/me/gift-cards', schema: z.object({ redemptions: z.array(redemptionSchema) }) },
+  { at: 'account/queries.ts', seed: '用户端登录', path: 'v1/me/sessions', schema: z.object({ sessions: z.array(sessionSchema) }) },
+  { at: 'account/queries.ts', path: 'v1/me/telegram', schema: telegramSchema },
+  { at: 'account/queries.ts', path: 'v1/me/notification-preferences', schema: preferencesSchema },
+  { at: 'help/queries.ts', path: 'v1/content/pages', schema: z.object({ pages: z.array(contentPageSchema) }) },
+  { at: 'help/queries.ts', path: `v1/content/pages/${s.page_slug}`, schema: contentDetailSchema },
 
   // ---- 事件流 ----
   { at: 'shell/runtime.tsx', path: 'v1/events', kind: 'sse' },

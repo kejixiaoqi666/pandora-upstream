@@ -40,7 +40,7 @@ import {
 } from '../nodes/infra'
 import x from '../nodes/infra.module.css'
 import { InstallModal } from './InstallModal'
-import { serverBanner } from './serverBanner'
+import { serverBanner } from './server-banner'
 import { ServerCutoverModal } from './ServerCutoverModal'
 import { ServerInstances } from './ServerInstances'
 import { ServerPeerLoss } from './ServerPeerLoss'
@@ -48,7 +48,7 @@ import { addressLabel, heartbeatLabel, nodeState, protocolLabel, type Tone } fro
 import css from '../nodes/nodes.module.css'
 import { useFailure, useInvalidateNodes, useNodes, useServers } from '../nodes/queries'
 import { serverSchema, type NodeRow, type Server } from '../nodes/schemas'
-import { useDeleteServer, useIssueServerToken, useSetServerStatus, type InstallSecret } from './serverActions'
+import { useDeleteServer, useIssueServerToken, useSetServerStatus, type InstallSecret } from './server-actions'
 
 // ---------------------------------------------------------------------------
 // 占用条：CPU、内存、磁盘（样稿 .meters / .meter 三行）

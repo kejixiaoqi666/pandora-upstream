@@ -6,7 +6,7 @@ globs:
 # 后台 · 设置
 
 - 邮件设置的 SMTP 六字段每次整体覆盖：「注册与验证」卡保存时必须带「已保存」的 SMTP 字段（不是 SMTP 卡里没保存的输入），密码不带。
-- Webhook 钩子行上「发送测试」（`hookActions.ts` 的 `useTestHook`）：`POST v1/plugin-hooks/:code/test` 发一条 `panel.test` 事件，不进投递记录、写一条审计；停用的钩子也能测。结果用提示条说对方的 HTTP 状态与用时，失败交 `useFailure`（safehttp 的错误不带解析后的地址）。
+- Webhook 钩子行上「发送测试」（`hook-actions.ts` 的 `useTestHook`）：`POST v1/plugin-hooks/:code/test` 发一条 `panel.test` 事件，不进投递记录、写一条审计；停用的钩子也能测。结果用提示条说对方的 HTTP 状态与用时，失败交 `useFailure`（safehttp 的错误不带解析后的地址）。
 - Webhook 钩子按 code upsert、省略的字段写成零值：新建时生成避开现有 code 的 code（撞上会静默覆盖），编辑与启停都从现有行回填全字段（`logic.ts` 的请求体构建）。
 - 钩子超时（500–30000 毫秒）与重试次数（1–10）后端只有 DB CHECK，越界变 500，前端先拦。
 - 三个测试发送用的都是已保存的配置：渠道卡有未保存修改时禁用测试按钮。

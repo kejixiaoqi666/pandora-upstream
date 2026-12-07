@@ -23,7 +23,7 @@ import {
   type GiftCard,
   type PlacementOption,
   type RedeemResult,
-} from './api'
+} from './queries'
 import {
   giftFace,
   giftKind,
@@ -34,7 +34,7 @@ import {
   redemptionGain,
   selectedView,
   simpleRedeem,
-} from './model'
+} from './logic'
 import css from './Redeem.module.css'
 
 /**

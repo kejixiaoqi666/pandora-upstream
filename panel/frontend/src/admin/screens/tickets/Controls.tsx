@@ -3,9 +3,9 @@ import { useState, type ReactNode } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, Modal, Select, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { okSchema, useInvalidateTickets, type StatusAction, type TicketDetail, type TicketStatus } from './api'
+import { okSchema, useInvalidateTickets, type StatusAction, type TicketDetail, type TicketStatus } from './queries'
 import css from './Detail.module.css'
-import { STATUS_OPTIONS } from './model'
+import { STATUS_OPTIONS } from './logic'
 
 export interface TicketControls {
   /** 状态下拉：<Select size="sm" aria-label="状态" options={STATUS_OPTIONS(t.status)} value={t.status} …/> */

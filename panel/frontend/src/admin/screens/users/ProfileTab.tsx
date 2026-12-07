@@ -2,7 +2,7 @@ import { formatDateTime, formatMoney } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { Button, Empty, StatStrip, Table, Tag } from '../../../ui'
 import { SectionTitle } from '../../kit'
-import type { UserDetail } from './api'
+import type { UserDetail } from './queries'
 import css from './Detail.module.css'
 import { planMetaLine } from './detail'
 import {
@@ -11,7 +11,7 @@ import {
   subName,
   trafficQuota,
   trafficView,
-} from './model'
+} from './logic'
 import { ORDER_STATUS_VIEW, orderWhat } from '../billing/order-view'
 
 export function ProfileTab({ d, now, onViewOrders }: { d: UserDetail; now: Date; onViewOrders: () => void }) {

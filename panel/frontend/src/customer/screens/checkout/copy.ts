@@ -5,7 +5,7 @@ import type { BalanceSplit, Quote, QuoteRow } from '../common/quote'
 import { isLive, type Subscription } from '../common/subscriptions'
 import { pickTrafficQuota } from '../common/traffic'
 import { expiryText, titleOf } from '../common/card-text'
-import type { Target } from './model'
+import type { Target } from './logic'
 
 // ---------------------------------------------------------------------------
 // 确认页的文字（原型 order() 与 scrConfirm），只拼字，金额全取报价行。

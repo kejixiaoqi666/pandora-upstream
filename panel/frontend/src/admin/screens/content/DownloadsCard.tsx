@@ -10,8 +10,8 @@ import {
   downloadsChange,
   validateDownloads,
   type DownloadDraft,
-} from './downloadsForm'
-import { moveFaq } from './homeForm'
+} from './downloads-form'
+import { moveFaq } from './home-form'
 import { useFailure, useInvalidateContent } from './queries'
 import { downloadsSettingsSchema, type DownloadsSettings } from './schemas'
 import css from './downloads.module.css'

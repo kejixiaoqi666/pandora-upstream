@@ -4,9 +4,9 @@ import { errorRef } from '../../../core/error-ref'
 import { useApi } from '../../../shell/runtime'
 import { Button, Input, Modal, Select, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { usePlans } from '../plans/api'
-import { useInvalidateUsers, useUser } from '../users/api'
-import { manualCreatedSchema, useInvalidateBilling, useManualPreview, useUserPick } from './api'
+import { usePlans } from '../plans/queries'
+import { useInvalidateUsers, useUser } from '../users/queries'
+import { manualCreatedSchema, useInvalidateBilling, useManualPreview, useUserPick } from './queries'
 import css from './Billing.module.css'
 import {
   belowMinimumText,
@@ -20,7 +20,7 @@ import {
   SETTLEMENTS,
   type ManualForm,
   type Settlement,
-} from './model'
+} from './logic'
 import { choiceOf, previewFailure, priceNote, selectedKey, submitGate } from './placement'
 import { PlacementError, PlacementPicker } from './PlacementPicker'
 

@@ -42,7 +42,7 @@ export interface RowProps {
   onClick?: () => void
   /** 竖向对齐，默认 center；多行说明较长时用 start */
   align?: 'center' | 'start'
-  /** 深链锚：带 ?focus=<锚> 进页时外框滚到这一行并描边（admin/focusParam.ts） */
+  /** 深链锚：带 ?focus=<锚> 进页时外框滚到这一行并描边（admin/focus-param.ts） */
   focus?: string
 }
 

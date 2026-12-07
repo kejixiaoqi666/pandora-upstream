@@ -293,7 +293,7 @@ const PALETTE_EXTRAS: ReadonlyArray<readonly [ModuleKey, string | null, string]>
 ]
 
 // ⌘K 的「设置项」候选：[模块, 页签, 显示名, 搜索别名, 跳过去要高亮的锚, 页签之后的路径段（可选）]。
-// 选中后跳到那一页并带 ?focus=<锚>，外框（focusParam.ts）滚到页面里 data-focus=<锚> 的那一块并描边。
+// 选中后跳到那一页并带 ?focus=<锚>，外框（focus-param.ts）滚到页面里 data-focus=<锚> 的那一块并描边。
 // 对比实验测的 6 个设置项全在这里能搜到；注册类设置按任务归到「用户 › 注册与邀请」。
 export const PALETTE_SETTINGS: ReadonlyArray<readonly [ModuleKey, string | null, string, string, string, string?]> = [
   ['system', 'notify', '发信（SMTP）', 'smtp 邮件 发信 发件 邮件服务器 邮件通道 smtp 服务器 发信服务器', 'mail'],
@@ -386,7 +386,7 @@ export interface PaletteItem {
   mono?: boolean
   module: ModuleKey
   tab: string | null
-  /** 设置项候选：跳到页后要定位并高亮的那一项的锚（外框 focusParam.ts 处理 ?focus=） */
+  /** 设置项候选：跳到页后要定位并高亮的那一项的锚（外框 focus-param.ts 处理 ?focus=） */
   focus?: string
   /** 页签之后的路径段（如佣金页的「规则设置」是 /payment/commission/settings） */
   rest?: string

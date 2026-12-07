@@ -17,7 +17,7 @@ import {
   usePlanOptions,
   useUserGroups,
   type GenerationJob,
-} from './api'
+} from './queries'
 import { AdvancedChips, AdvancedFilterPanel } from './AdvancedFilter'
 import { BulkBanForm } from './BulkBanForm'
 import { JOB_STATUS_VIEW, jobFilename, jobFinished, jobPercent, jobResultView } from './jobs'
@@ -39,10 +39,10 @@ import {
   type BulkForm,
   type BulkStatus,
   type GenerateForm,
-} from './model'
+} from './logic'
 import listCss from './List.module.css'
 import ops from './Ops.module.css'
-import { advChips, filterParam, patchAdv, type AdvKey, type UserFilterBody } from './userFilter'
+import { advChips, filterParam, patchAdv, type AdvKey, type UserFilterBody } from './user-filter'
 
 type BulkOp = 'csv' | 'mail' | 'ban' | null
 

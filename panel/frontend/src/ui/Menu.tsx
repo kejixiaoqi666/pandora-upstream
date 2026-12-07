@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cx } from './cx'
 import css from './Menu.module.css'
-import { menuPlacement, visibleArea, type MenuPlacement } from './menuPlacement'
+import { menuPlacement, visibleArea, type MenuPlacement } from './menu-placement'
 
 export type MenuEntry =
   | {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ProfileDefenseSource } from './api'
+import type { ProfileDefenseSource } from './queries'
 import {
   defenseAsnText,
   defenseBandTone,
@@ -12,7 +12,7 @@ import {
   defenseRuleText,
   defenseUntilText,
 } from './defense'
-import { defenseSummary, DEFENSE_BAND_LABEL } from './model'
+import { defenseSummary, DEFENSE_BAND_LABEL } from './logic'
 
 const NOW = new Date('2026-11-01T12:00:00Z')
 const inMinutes = (n: number) => new Date(NOW.getTime() + n * 60_000).toISOString()

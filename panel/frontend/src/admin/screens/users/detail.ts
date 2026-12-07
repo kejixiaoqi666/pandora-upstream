@@ -1,4 +1,4 @@
-import type { ProfileIpActivity, SubscriptionRow, UserRow } from './api'
+import type { ProfileIpActivity, SubscriptionRow, UserRow } from './queries'
 import {
   currentSubscription,
   extendableSubscriptions,
@@ -11,7 +11,7 @@ import {
   trafficQuota,
   USER_STATUS_VIEW,
   type Tone,
-} from './model'
+} from './logic'
 
 // 用户列表与用户详情页（样稿 admin-v4 #p-users）的展示口径：纯函数，组件只负责摆放
 

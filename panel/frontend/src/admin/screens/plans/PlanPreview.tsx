@@ -1,5 +1,5 @@
 import { RichText } from '../../../ui'
-import type { PlanPreviewData } from './previewModel'
+import type { PlanPreviewData } from './preview-model'
 import css from './PlanPreview.module.css'
 
 /** 用户端卡片的文字版预览：名称、说明、一句话价格、各周期价格、额度与权限组 */

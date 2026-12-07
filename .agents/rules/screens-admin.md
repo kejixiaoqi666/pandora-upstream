@@ -10,7 +10,7 @@ globs:
 
 字号、字重、颜色、间距、框、左缘对齐、按钮与切换类怎么用、确认方式（高风险长按）、设置说明的字数：只看 `design-spec.md`（两端共用一份，12-06 合并；后台独有的在它第 10 节）。本文件只讲后台页面的结构、数据与 kit 组件。
 
-- 深链定位：带 `?focus=<锚>` 进页时外框（`focusParam.ts`）找 `data-focus="<锚>"` 的那一块，滚到中间、描边约 1.6 秒、聚焦里面第一个控件。`modules.ts` 的 `PALETTE_SETTINGS` 每个锚都要在该模块页面里有 `data-focus`（`admin.test.ts` 核对）。
+- 深链定位：带 `?focus=<锚>` 进页时外框（`focus-param.ts`）找 `data-focus="<锚>"` 的那一块，滚到中间、描边约 1.6 秒、聚焦里面第一个控件。`modules.ts` 的 `PALETTE_SETTINGS` 每个锚都要在该模块页面里有 `data-focus`（`admin.test.ts` 核对）。
 
 - 页面只改自己模块目录。`admin/screens/index.ts` 的 `SCREENS` 登记表：新建模块在这里登记，其余情况不动；后台权限只分有和没有，页面不按权限隐藏入口或按钮，新模块只在 `admin/modules.ts` 的 `MODULES` 登记（见 frontend-shells.md）。
 - 页面内接口回 404 统一显示「不存在或已删除」（`ui/QueryView`），不提权限。
@@ -19,14 +19,14 @@ globs:
 - 「打开某一条」的地址被外框引用，改路径时同步改外框：`/users/list/<用户id>`、`/billing/orders/<订单id>`、`/nodes/nodes/<节点id>`、`/security/todo/trace?…`（⌘K 实体搜索，`admin/entity-search.ts`）
 - 模块内分层沿用：schemas（zod）→ queries / api（查询键前缀，写后按前缀整体失效）→ logic / model（纯函数，配单测）→ 组件；新逻辑放进纯函数层并补测试，组件只负责摆放。
 - zod schema 按 Go 实际编码写严：无 omitempty 的字段必填，指针字段 nullable，omitempty 字段 optional，nil 切片 nullable 后归一成 `[]`；后端恒回的字段不要为它写降级分支，也不要为了「兼容」放宽 schema。
-- 各模块的 schema（`schemas.ts` / `api.ts`）同时被 `panel/frontend/tests/mock-admin-<模块>.test.ts`（核对 dev 假后端）与 `tests/smoke/`（对真实网关冒烟）引用，改 schema 要连这两处一起跑、一起改。
+- 各模块的 schema（`schemas.ts` / `queries.ts`）同时被 `panel/frontend/tests/mock-admin-<模块>.test.ts`（核对 dev 假后端）与 `tests/smoke/`（对真实网关冒烟）引用，改 schema 要连这两处一起跑、一起改。
 - 写失败一律走 `admin/actions.ts` 的 `useFailure`，带幂等键的写把 `intent` 一并交进去；自己先处理某些 4xx（如 409 标到表单）的分支，在 catch 开头用 `endsIntent` 定键的去留。后台没有再输一次口令的步骤，页面不要加。
 - 幂等键一次用户意图一把（`useIntentKey().keyFor(指纹)`），改了请求体自然换新键；没挂幂等中间件的接口不带键。
 - 跨模块共用的东西改之前先看引用方：
-  - `billing/schemas.ts` 的订单列表行也是用户详情「最近订单」的形状（`users/api.ts` 从这里取）
-  - 订单的叫法（`ORDER_STATUS_VIEW`、`orderWhat`、`orderCycle`、`orderKindLabel`）在 `billing/order-view.ts`，用户详情的订单表也用它；`users/model.ts` 的 `parseYuan` 与 `plans/model.ts` 的周期文案被订单页复用
-  - `plans/api.ts` 的 `planOptionsKey` 给用户、内容两个模块各自查套餐目录，挂在 `PK` 下，套餐页写后一并失效
-  - `users/api.ts` 的 `useUserGroups` 被套餐页（可见用户组）借用
+  - `billing/schemas.ts` 的订单列表行也是用户详情「最近订单」的形状（`users/queries.ts` 从这里取）
+  - 订单的叫法（`ORDER_STATUS_VIEW`、`orderWhat`、`orderCycle`、`orderKindLabel`）在 `billing/order-view.ts`，用户详情的订单表也用它；`users/logic.ts` 的 `parseYuan` 与 `plans/logic.ts` 的周期文案被订单页复用
+  - `plans/queries.ts` 的 `planOptionsKey` 给用户、内容两个模块各自查套餐目录，挂在 `PK` 下，套餐页写后一并失效
+  - `users/queries.ts` 的 `useUserGroups` 被套餐页（可见用户组）借用
 - 10-16 起按设计稿显示效果还原：设计稿没显示的功能前后端一起删，安全项保留（见 redesign-2026-10-16.md）。
 - 外框（样稿 admin-v4，详见 frontend-shells.md）：外框画页头——页标题（模块名）+ 可选计数 + 操作插槽，下面是页签栏。页面级「?」帮助已删（12-06），说明放在控件旁或确认框里。
   - 页头按钮用 kit 的 `PageActions`（经 createPortal 放进外框插槽，手机上外框自动换到顶栏右侧；按钮可随页签变：按 `tab` 决定渲染哪些），标题后的数字用 `PageCount value={n}`。页面不要自己再画模块标题。

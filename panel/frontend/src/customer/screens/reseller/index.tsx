@@ -24,7 +24,7 @@ import {
   type ListFilter,
   type ListSort,
   type QuickFilter,
-} from './api'
+} from './queries'
 import { ExportSheet, type ExportSource } from './Export'
 import { DetailSheet } from './Detail'
 import { AccountsBanner, StatsPanel } from './Insights'
@@ -52,7 +52,7 @@ import {
   shortId,
   trafficRatio,
   trafficText,
-} from './model'
+} from './logic'
 import type { ResellerItem, ResellerState } from './schemas'
 import css from './Reseller.module.css'
 import { loadView, saveView, type ListView } from './view-pref'

@@ -6,7 +6,7 @@ import type { SiteSettings } from '../../site'
 import { timezoneOptions } from './logic'
 import { useFailure, useInvalidateContent, useSiteSettings } from './queries'
 import { siteSettingsSchema } from './schemas'
-import { seoConfigured, siteBody, siteFormFrom, type SiteBody } from './siteForm'
+import { seoConfigured, siteBody, siteFormFrom, type SiteBody } from './site-form'
 import css from './theme.module.css'
 
 /** 站点设置：名称、时区，下面接搜索收录（SEO，配一次基本不动）的折叠组，同属站点一组、组内间距。都改完即存 */

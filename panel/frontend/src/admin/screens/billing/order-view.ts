@@ -1,7 +1,7 @@
 import type { StatusTagTone } from '../../../ui'
 import type { OrderRow, OrderStatus } from './schemas'
 
-// 订单的叫法（状态、种类、周期、「买了什么」）：订单页与用户详情的订单表共用。12-07 从 users/model.ts 收回订单模块
+// 订单的叫法（状态、种类、周期、「买了什么」）：订单页与用户详情的订单表共用。12-07 从 users/logic.ts 收回订单模块
 
 /**
  * 库里 5 个状态 → 与用户端同一套叫法（用户端把超时未付归进「已取消」、结果写「超时未支付，已自动取消」，

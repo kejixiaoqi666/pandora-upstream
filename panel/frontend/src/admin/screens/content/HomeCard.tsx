@@ -10,7 +10,7 @@ import {
   moveFaq,
   validateHome,
   type FaqDraft,
-} from './homeForm'
+} from './home-form'
 import { useFailure, useInvalidateContent } from './queries'
 import { homeSettingsSchema, type HomeSettings } from './schemas'
 import css from './home.module.css'

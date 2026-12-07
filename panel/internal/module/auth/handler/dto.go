@@ -13,7 +13,7 @@ type quickLoginRequest struct {
 	Token string `json:"token" binding:"required,max=128"`
 }
 
-// 响应 DTO：字段名照前端 schema（core/api.ts、admin/LoginPage.tsx、admin/me.ts、customer/screens/account/api.ts）。
+// 响应 DTO：字段名照前端 schema（core/api.ts、admin/LoginPage.tsx、admin/me.ts、customer/screens/account/queries.ts）。
 
 type tokenResponse struct {
 	AccessToken string `json:"access_token"`

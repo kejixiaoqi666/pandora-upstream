@@ -1,6 +1,6 @@
 import { href } from '../../../core/router'
-import { useAlertCount } from '../security/alertsQueries'
-import { useGuardAttention } from './behaviorQueries'
+import { useAlertCount } from '../security/alerts-queries'
+import { useGuardAttention } from './behavior-queries'
 import css from './guard.module.css'
 
 /** 防御页顶上的待处理条：有账号等着复核、有案件没结就提醒，点进去处理；没有就不画 */

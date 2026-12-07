@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, Modal, TextArea } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { okSchema, useInvalidateTickets, type Message } from './api'
+import { okSchema, useInvalidateTickets, type Message } from './queries'
 
 export function MessageActions({ ticketId, message }: { ticketId: string; message: Message }) {
   const api = useApi()

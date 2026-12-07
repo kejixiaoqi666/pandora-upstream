@@ -3,7 +3,7 @@ import { setupSchema } from '../../src/admin/screens/setup/schemas'
 import { tasksSchema } from '../../src/admin/tasks'
 import { adjustmentsSchema, latePaymentsSchema, orderResponseSchema, ordersSchema, paymentHistorySchema, providersSchema } from '../../src/admin/screens/billing/schemas'
 import { announcementsResponse, pageResponse, pagesResponse, planCatalogResponse, siteSettingsSchema, slotsResponse, themesResponse } from '../../src/admin/screens/content/schemas'
-import { diagnosticsSchema, activitySchema, backlogSchema, nodeTrafficSchema, overviewSchema, revenueSchema, systemStatusSchema, userTrafficSchema } from '../../src/admin/screens/dash/api'
+import { diagnosticsSchema, activitySchema, backlogSchema, nodeTrafficSchema, overviewSchema, revenueSchema, systemStatusSchema, userTrafficSchema } from '../../src/admin/screens/dash/queries'
 import {
   batchesResponse,
   codesResponse,
@@ -28,13 +28,13 @@ import {
   serverSchema,
   serversResponse,
 } from '../../src/admin/screens/nodes/schemas'
-import { ruleGroupsResponseSchema } from '../../src/admin/screens/subscription/ruleGroups'
+import { ruleGroupsResponseSchema } from '../../src/admin/screens/subscription/rule-groups'
 import { planPoolsSchema, planResponseSchema, plansSchema, poolOptionsSchema } from '../../src/admin/screens/plans/schemas'
 import { accessResponse, auditResponse, clustersResponse, switchesResponse } from '../../src/admin/screens/security/schemas'
 import { traceAccountsResponse, traceIPsResponse, traceSubscribersResponse } from '../../src/admin/screens/security/trace'
 import { deliveriesResponse, hooksResponse, mailSettingsSchema, retentionSchema, tableSizesSchema, telegramExtrasSchema, telegramSettingsSchema, templatesResponse as mailTemplatesResponse } from '../../src/admin/screens/system/schemas'
-import { macrosSchema, queueSchema, ticketDetailSchema } from '../../src/admin/screens/tickets/api'
-import { devicesSchema, planOptionsSchema, profileSchema, userDetailSchema, userGroupsSchema, usersSchema } from '../../src/admin/screens/users/api'
+import { macrosSchema, queueSchema, ticketDetailSchema } from '../../src/admin/screens/tickets/queries'
+import { devicesSchema, planOptionsSchema, profileSchema, userDetailSchema, userGroupsSchema, usersSchema } from '../../src/admin/screens/users/queries'
 import { rawGet, runTable, state, type Row } from './harness'
 
 const s = state.seed
@@ -51,30 +51,30 @@ const rows: Row[] = [
   { at: 'admin/tasks.ts', path: 'v1/dashboard/tasks', schema: tasksSchema },
 
   // ---- 仪表盘 ----
-  { at: 'dash/api.ts', seed: '开通事务写入、worker 派发的支付通知', path: 'v1/dashboard/backlog/notifications', schema: backlogSchema },
-  { at: 'dash/api.ts', path: 'v1/overview', schema: overviewSchema },
-  { at: 'dash/api.ts', path: 'v1/revenue/timeseries', query: { days: 30 }, schema: revenueSchema },
-  { at: 'dash/api.ts', seed: 'nodesim 经会话上报流量', path: 'v1/dashboard/traffic/nodes', query: { range: '24h', limit: 10 }, schema: nodeTrafficSchema },
-  { at: 'dash/api.ts', seed: 'nodesim 经会话上报流量', path: 'v1/dashboard/traffic/users', query: { range: '24h', limit: 10 }, schema: userTrafficSchema },
-  { at: 'dash/api.ts', path: 'v1/system/status', schema: systemStatusSchema },
-  { at: 'dash/api.ts', path: 'v1/system/diagnostics', schema: diagnosticsSchema },
+  { at: 'dash/queries.ts', seed: '开通事务写入、worker 派发的支付通知', path: 'v1/dashboard/backlog/notifications', schema: backlogSchema },
+  { at: 'dash/queries.ts', path: 'v1/overview', schema: overviewSchema },
+  { at: 'dash/queries.ts', path: 'v1/revenue/timeseries', query: { days: 30 }, schema: revenueSchema },
+  { at: 'dash/queries.ts', seed: 'nodesim 经会话上报流量', path: 'v1/dashboard/traffic/nodes', query: { range: '24h', limit: 10 }, schema: nodeTrafficSchema },
+  { at: 'dash/queries.ts', seed: 'nodesim 经会话上报流量', path: 'v1/dashboard/traffic/users', query: { range: '24h', limit: 10 }, schema: userTrafficSchema },
+  { at: 'dash/queries.ts', path: 'v1/system/status', schema: systemStatusSchema },
+  { at: 'dash/queries.ts', path: 'v1/system/diagnostics', schema: diagnosticsSchema },
   { at: 'setup/queries.ts', path: 'v1/dashboard/setup', schema: setupSchema },
-  { at: 'dash/api.ts', path: 'v1/stats/timeseries', query: { days: 14 }, schema: activitySchema },
+  { at: 'dash/queries.ts', path: 'v1/stats/timeseries', query: { days: 14 }, schema: activitySchema },
 
   // ---- 工单 ----
-  { at: 'tickets/api.ts', seed: '用户端 POST support/tickets', path: 'v1/tickets', query: { status: 'open', limit: 25, offset: 0 }, schema: queueSchema },
-  { at: 'tickets/api.ts', path: `v1/tickets/${s.ticket_id}`, schema: ticketDetailSchema },
-  { at: 'tickets/api.ts', seed: '后台 POST ticket-macros', path: 'v1/ticket-macros', schema: macrosSchema },
+  { at: 'tickets/queries.ts', seed: '用户端 POST support/tickets', path: 'v1/tickets', query: { status: 'open', limit: 25, offset: 0 }, schema: queueSchema },
+  { at: 'tickets/queries.ts', path: `v1/tickets/${s.ticket_id}`, schema: ticketDetailSchema },
+  { at: 'tickets/queries.ts', seed: '后台 POST ticket-macros', path: 'v1/ticket-macros', schema: macrosSchema },
 
   // ---- 用户 ----
-  { at: 'users/api.ts', seed: '用户端注册两人 + 管理员', path: 'v1/users', query: { limit: 25, offset: 0 }, schema: usersSchema },
-  { at: 'users/api.ts', path: `v1/users/${s.customer.user_id}`, schema: userDetailSchema },
-  { at: 'users/api.ts', seed: '后台 POST user-groups', path: 'v1/user-groups', schema: userGroupsSchema },
-  { at: 'users/api.ts', path: `v1/users/${s.customer.user_id}/profile`, schema: profileSchema },
-  { at: 'users/api.ts', path: 'v1/users', query: { filter: JSON.stringify({ q: s.customer.email }), limit: 100, offset: 0 }, schema: usersSchema },
-  { at: 'users/api.ts', path: 'v1/users', query: { filter: JSON.stringify({ email_verified: false, never_logged_in: true, has_note: false }), limit: 25, offset: 0 }, schema: usersSchema },
-  { at: 'users/api.ts', path: 'v1/plans', schema: planOptionsSchema },
-  { at: 'users/api.ts', seed: '易支付回调开出订阅；nodesim 上报在线 IP', path: 'v1/devices', schema: devicesSchema },
+  { at: 'users/queries.ts', seed: '用户端注册两人 + 管理员', path: 'v1/users', query: { limit: 25, offset: 0 }, schema: usersSchema },
+  { at: 'users/queries.ts', path: `v1/users/${s.customer.user_id}`, schema: userDetailSchema },
+  { at: 'users/queries.ts', seed: '后台 POST user-groups', path: 'v1/user-groups', schema: userGroupsSchema },
+  { at: 'users/queries.ts', path: `v1/users/${s.customer.user_id}/profile`, schema: profileSchema },
+  { at: 'users/queries.ts', path: 'v1/users', query: { filter: JSON.stringify({ q: s.customer.email }), limit: 100, offset: 0 }, schema: usersSchema },
+  { at: 'users/queries.ts', path: 'v1/users', query: { filter: JSON.stringify({ email_verified: false, never_logged_in: true, has_note: false }), limit: 25, offset: 0 }, schema: usersSchema },
+  { at: 'users/queries.ts', path: 'v1/plans', schema: planOptionsSchema },
+  { at: 'users/queries.ts', seed: '易支付回调开出订阅；nodesim 上报在线 IP', path: 'v1/devices', schema: devicesSchema },
 
   // ---- 营销 ----
   { at: 'marketing/queries.ts', path: 'v1/plans', schema: marketingPlansResponse },
@@ -114,11 +114,11 @@ const rows: Row[] = [
   { at: 'content/queries.ts', path: 'v1/settings/site', schema: siteSettingsSchema },
 
   // ---- 套餐 ----
-  { at: 'plans/api.ts', seed: '后台 POST plans', path: 'v1/plans', schema: plansSchema },
-  { at: 'plans/api.ts', path: `v1/plans/${s.plan_id}`, schema: planResponseSchema },
-  { at: 'plans/api.ts', seed: '后台 POST plans（kind=one_time）', path: `v1/plans/${s.one_time_plan_id}`, schema: planResponseSchema },
-  { at: 'plans/api.ts', path: `v1/plans/${s.plan_id}/pools`, schema: planPoolsSchema },
-  { at: 'plans/api.ts', path: 'v1/node-pools', schema: poolOptionsSchema },
+  { at: 'plans/queries.ts', seed: '后台 POST plans', path: 'v1/plans', schema: plansSchema },
+  { at: 'plans/queries.ts', path: `v1/plans/${s.plan_id}`, schema: planResponseSchema },
+  { at: 'plans/queries.ts', seed: '后台 POST plans（kind=one_time）', path: `v1/plans/${s.one_time_plan_id}`, schema: planResponseSchema },
+  { at: 'plans/queries.ts', path: `v1/plans/${s.plan_id}/pools`, schema: planPoolsSchema },
+  { at: 'plans/queries.ts', path: 'v1/node-pools', schema: poolOptionsSchema },
 
   // ---- 系统 ----
   { at: 'system/queries.ts', path: 'v1/settings/mail', schema: mailSettingsSchema },
@@ -150,14 +150,14 @@ const rows: Row[] = [
   { at: 'security/queries.ts', seed: '登录审计与订阅拉取日志', path: 'v1/trace/accounts', query: { window: '7d' }, schema: traceAccountsResponse },
 
   // ---- 财务 ----
-  { at: 'billing/api.ts', seed: '用户端下单三张', path: 'v1/orders', query: { limit: 25, offset: 0 }, schema: ordersSchema },
-  { at: 'billing/api.ts', path: `v1/orders/${s.order_id}`, schema: orderResponseSchema },
-  { at: 'billing/api.ts', seed: '易支付回调两笔', path: `v1/orders/${s.order_id}/payments`, schema: paymentHistorySchema },
-  { at: 'billing/api.ts', path: 'v1/users', query: { filter: JSON.stringify({ q: 'smoke' }), limit: 8, offset: 0 }, schema: usersSchema },
-  { at: 'billing/api.ts', seed: '对已付订单再送一笔易支付回调（挂账）', path: 'v1/late-payments', query: { limit: 25, offset: 0 }, schema: latePaymentsSchema },
+  { at: 'billing/queries.ts', seed: '用户端下单三张', path: 'v1/orders', query: { limit: 25, offset: 0 }, schema: ordersSchema },
+  { at: 'billing/queries.ts', path: `v1/orders/${s.order_id}`, schema: orderResponseSchema },
+  { at: 'billing/queries.ts', seed: '易支付回调两笔', path: `v1/orders/${s.order_id}/payments`, schema: paymentHistorySchema },
+  { at: 'billing/queries.ts', path: 'v1/users', query: { filter: JSON.stringify({ q: 'smoke' }), limit: 8, offset: 0 }, schema: usersSchema },
+  { at: 'billing/queries.ts', seed: '对已付订单再送一笔易支付回调（挂账）', path: 'v1/late-payments', query: { limit: 25, offset: 0 }, schema: latePaymentsSchema },
   // 每个渠道带最低付款额 min_amount（分，非负整数；易支付没配时是 100），购买模型统一 2.6；页面 schema 已收这一项
-  { at: 'billing/api.ts', seed: '迁移种子 offline + 后台建的 smokepay', path: 'v1/payment-providers', schema: providersSchema },
-  { at: 'billing/api.ts', seed: '后台 POST revenue/adjustments', path: 'v1/revenue/adjustments', schema: adjustmentsSchema },
+  { at: 'billing/queries.ts', seed: '迁移种子 offline + 后台建的 smokepay', path: 'v1/payment-providers', schema: providersSchema },
+  { at: 'billing/queries.ts', seed: '后台 POST revenue/adjustments', path: 'v1/revenue/adjustments', schema: adjustmentsSchema },
 
   // ---- 非 JSON：两个 CSV 导出与事件流，只验状态与内容类型 ----
   { at: 'security/AuditTab.tsx', path: 'v1/audit/export', query: { from: '2026-01-01', to: '2099-12-31' }, kind: 'raw' },

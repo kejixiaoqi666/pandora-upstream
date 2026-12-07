@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { ticketDetailSchema, ticketRowSchema, type TicketDetail } from './api'
+import { ticketDetailSchema, ticketRowSchema, type TicketDetail } from './queries'
 import { pickEncoding, type Encode } from '../../../ui/image-canvas'
 import { fitSize, SHRINK_MAX_BYTES } from '../../../ui/image-plan'
 import { systemText } from '../../../core/ticket-text'
-import { authorLabel, canClose, canWithdraw, dayLabel, listTime, lostMessage, messageText, messageTime, threadItems, ticketRoute, ticketStatus, validateTicket } from './model'
+import { authorLabel, canClose, canWithdraw, dayLabel, listTime, lostMessage, messageText, messageTime, threadItems, ticketRoute, ticketStatus, validateTicket } from './logic'
 
 const ROW = {
   id: 't1',

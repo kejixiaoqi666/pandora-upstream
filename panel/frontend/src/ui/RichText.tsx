@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { parseRichText, type RichInline } from './richTextParse'
+import { parseRichText, type RichInline } from './rich-text-parse'
 import css from './RichText.module.css'
 
 function Inline({ parts }: { parts: RichInline[] }) {

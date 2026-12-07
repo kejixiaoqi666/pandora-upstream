@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, Checkbox, Input, Modal, Select, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { providerWrittenSchema, useInvalidateBilling, useTestProvider, type Provider } from '../billing/api'
+import { providerWrittenSchema, useInvalidateBilling, useTestProvider, type Provider } from '../billing/queries'
 import css from '../billing/Billing.module.css'
 import {
   PROVIDER_ADAPTERS,
@@ -19,7 +19,7 @@ import {
   switchAdapter,
   setMethodsText,
   type ProviderForm,
-} from '../billing/model'
+} from '../billing/logic'
 import { BTCPayNote, CoinbaseNote, CoinPaymentsNote, FeeFields } from './ProviderFields'
 
 /** 新建（editing 为空）或编辑在线渠道。每次打开都是一张新表单，也是一次新的写意图 */

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { providersSchema, providerWrittenSchema } from '../../src/admin/screens/billing/schemas'
-import { emptyProviderForm, providerBody, providerFormFrom } from '../../src/admin/screens/billing/model'
+import { emptyProviderForm, providerBody, providerFormFrom } from '../../src/admin/screens/billing/logic'
 import { pageClient, record } from './harness'
 
 // ============================================================================

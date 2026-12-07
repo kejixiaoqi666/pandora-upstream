@@ -7,7 +7,7 @@ import { balanceSplit } from '../common/quote'
 import { BASIC, GIB, link, ONCE, PLANS as BASE_PLANS, quote, row, split, STD, sub } from '../common/testing'
 import { changeFormula, confirmCopy, payCopy, tierNote } from './copy'
 import { sameLengthTier } from '../common/quote'
-import { defaultTier, intentOf, landingChoice, landingHref, orderRequest, parseTarget, quoteRequest, sortTiers } from './model'
+import { defaultTier, intentOf, landingChoice, landingHref, orderRequest, parseTarget, quoteRequest, sortTiers } from './logic'
 import { doneLines, doneQuery, doneSub, paidText, readDone } from './result-copy'
 
 const price = (id: string, unit_amount: number, billing_interval: Price['billing_interval'], interval_count = 1, validity_days: number | null = null): Price => ({

@@ -1,12 +1,12 @@
 import { ProductsTab } from '../nodes/ProductsTab'
 import { QueryView, Tag } from '../../../ui'
 import { DetailPage, SectionTitle, SideFact, SideFacts, StatusBanner } from '../../kit'
-import { usePlan } from './api'
+import { usePlan } from './queries'
 import css from './Detail.module.css'
 import { PlanEditForm } from './PlanEditForm'
 import { PlanPreview } from './PlanPreview'
-import { previewFromPlan } from './previewModel'
-import { basicFacts, DETAIL_TABS, planBanner, PLAN_STATUS_VIEW, planSubtitle, type DetailTab } from './model'
+import { previewFromPlan } from './preview-model'
+import { basicFacts, DETAIL_TABS, planBanner, PLAN_STATUS_VIEW, planSubtitle, type DetailTab } from './logic'
 
 /** 套餐详情整页（样稿 .dpage）：地址 /plans/<id>[/nodes]，返回链接与页签由外层的 index.tsx 给 */
 export function PlanDetailPage({

@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, Input, QueryView, Switch, useToast } from '../../../ui'
-import { resellerSettingsSchema, useFailure, useInvalidateReseller, useResellerSettings, type ResellerSettings } from './api'
+import { resellerSettingsSchema, useFailure, useInvalidateReseller, useResellerSettings, type ResellerSettings } from './queries'
 import { discountText, settingsBody, settingsToForm, type SettingsForm } from './logic'
 import css from './reseller.module.css'
 

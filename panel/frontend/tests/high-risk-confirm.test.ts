@@ -85,7 +85,7 @@ export const HIGH_RISK: Risk[] = [
   { op: '移除订阅域名', call: 'put v1/subscription-domains', confirmIn: ['screens/subscription/SubscriptionDomains.tsx'], label: '移除' },
   { op: '归档知识库文章', call: 'post v1/content-pages/:x/archive', confirmIn: ['screens/content/KbTab.tsx', 'screens/content/KbEditor.tsx'], label: '归档' },
   // 踢人下线、影响他人
-  { op: '停用 / 封禁用户', call: 'post v1/users/:x/status', confirmIn: ['screens/users/UserActions.tsx', 'screens/users/statusAction.tsx'] },
+  { op: '停用 / 封禁用户', call: 'post v1/users/:x/status', confirmIn: ['screens/users/UserActions.tsx', 'screens/users/status-action.tsx'] },
   { op: '批量封禁', call: 'post v1/users/bulk/ban', confirmIn: ['screens/users/BulkBanForm.tsx'], label: '封禁' },
   { op: '风控案件停用账号', call: 'post v1/guard/cases/:x/suspend', confirmIn: ['screens/guard/CasesTab.tsx'], label: '停用' },
   { op: '共享 IP 聚类停用账号', call: 'post v1/ip-clusters/:x/disable-accounts', confirmIn: ['screens/security/RiskTab.tsx'] },

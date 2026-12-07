@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { adjustDiff, initialAdjustForm, type AdjustForm } from './adjust'
 import type { SubscriptionRow } from './schemas'
-import { GiB } from './subEdit'
+import { GiB } from './sub-edit'
 
 const NOW = new Date('2026-11-10T00:00:00Z')
 const iso = (days: number) => new Date(NOW.getTime() + days * 86_400_000).toISOString()

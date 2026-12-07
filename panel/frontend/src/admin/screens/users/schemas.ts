@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { orderRowSchema } from '../billing/schemas'
 
-// 用户列表行、用户详情与重置流量回执的 schema：只依赖 zod 与 billing/schemas（同样是纯 zod），页面与假后端测试（node 侧）共用；api.ts 原样转出
+// 用户列表行、用户详情与重置流量回执的 schema：只依赖 zod 与 billing/schemas（同样是纯 zod），页面与假后端测试（node 侧）共用；queries.ts 原样转出
 
 // ---------------------------------------------------------------------------
 // 封闭枚举（迁移里的 CHECK）：未知值判为不符约定

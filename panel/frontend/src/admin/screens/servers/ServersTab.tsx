@@ -41,7 +41,7 @@ import css from '../nodes/nodes.module.css'
 import { useFailure, useInvalidateNodes, useNodes, useServers } from '../nodes/queries'
 import { serverSchema, type Server } from '../nodes/schemas'
 import { Meters, serverStatusTone, ServerFields } from './ServerDetailPage'
-import { useDeleteServer, useIssueServerToken, useSetServerStatus, useUpgradeServers, type InstallSecret } from './serverActions'
+import { useDeleteServer, useIssueServerToken, useSetServerStatus, useUpgradeServers, type InstallSecret } from './server-actions'
 
 /** 状态与覆盖合成一组筛选（12-06）：覆盖项的值带前缀，地址里照旧分 f 与 coverage 两个键 */
 type FilterValue = ServerFilter | `c:${Exclude<ServerCoverageFilter, 'all'>}`

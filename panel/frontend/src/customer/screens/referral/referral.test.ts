@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { commissionSchema, type Commission } from '../../queries'
-import { inviteSchema } from './api'
+import { inviteSchema } from './queries'
 import {
   activeCodeCount,
   canCreateCode,
@@ -18,7 +18,7 @@ import {
   withdrawClosedHere,
   withdrawClosedHint,
   yuanText,
-} from './model'
+} from './logic'
 
 const SUMMARY = {
   pending: 1180,

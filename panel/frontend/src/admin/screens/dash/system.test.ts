@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { systemStatusSchema, type SystemStatus } from './api'
+import { systemStatusSchema, type SystemStatus } from './queries'
 import { backupSummary, formatLatency, systemView } from './system'
 
 const STATUS_BASE: SystemStatus = {

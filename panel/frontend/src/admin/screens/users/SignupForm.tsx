@@ -10,7 +10,7 @@ import { useApi } from '../../../shell/runtime'
 import { Card, Checkbox, Input, QueryView, Select, Switch } from '../../../ui'
 import { RadioCards, SectionTitle, SettingRow, useAutoSave } from '../../kit'
 import { useFailure } from '../../actions'
-import { UK, usePlanOptions, useSignupSettings } from './api'
+import { UK, usePlanOptions, useSignupSettings } from './queries'
 import styles from './Signup.module.css'
 import {
   CAPTCHA_KEYS,
@@ -23,7 +23,7 @@ import {
   signupSettingsSchema,
   type SignupForm,
   type SignupSettings,
-} from './signupSettings'
+} from './signup-settings'
 
 export type SignupSection = 'growth' | 'security'
 

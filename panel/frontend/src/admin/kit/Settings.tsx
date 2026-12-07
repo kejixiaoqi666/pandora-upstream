@@ -16,7 +16,7 @@ export interface SettingRowProps {
   tone?: 'default' | 'danger'
   /** 打开后在行下方展开的配置（样稿 .rv）；关着时不渲染 */
   children?: ReactNode
-  /** 深链锚：带 ?focus=<锚> 进页时外框滚到这一行并描边（admin/focusParam.ts） */
+  /** 深链锚：带 ?focus=<锚> 进页时外框滚到这一行并描边（admin/focus-param.ts） */
   focus?: string
 }
 

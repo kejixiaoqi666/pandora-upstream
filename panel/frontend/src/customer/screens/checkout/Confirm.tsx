@@ -19,7 +19,7 @@ import { Bill, CouponBox, NoteLine, Refusal, type Updated } from './Bill'
 import css from './Checkout.module.css'
 import { confirmCopy, payCopy, tierNote, type ConfirmItem, type Note } from './copy'
 import { doneQuery } from './result-copy'
-import { defaultTier, intentOf, orderRequest, placedOrders, quoteRequest, sortTiers, type Target } from './model'
+import { defaultTier, intentOf, orderRequest, placedOrders, quoteRequest, sortTiers, type Target } from './logic'
 
 /** 加油包的档按流量从小到大排 */
 const sortBoost = (rows: readonly QuoteRow[]) => [...rows].sort((a, b) => (a.boost_bytes ?? 0) - (b.boost_bytes ?? 0))

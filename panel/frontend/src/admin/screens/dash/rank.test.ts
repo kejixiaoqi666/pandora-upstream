@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nodeTrafficSchema, userTrafficSchema } from './api'
+import { nodeTrafficSchema, userTrafficSchema } from './queries'
 import { RANK_SHOWN, rankView } from './rank'
 
 const GiB = 1024n ** 3n

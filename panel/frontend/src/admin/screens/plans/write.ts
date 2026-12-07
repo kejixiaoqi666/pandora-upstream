@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import type { z } from 'zod'
 import { useApi } from '../../../shell/runtime'
 import { useIntentKey } from '../../actions'
-import { planResponseSchema, planSaveResponseSchema, useApplyPlan, useInvalidatePlans, type PlanDetail } from './api'
+import { planResponseSchema, planSaveResponseSchema, useApplyPlan, useInvalidatePlans, type PlanDetail } from './queries'
 import { useCatalogFailure } from './failure'
 
 type Fields = Record<string, string>

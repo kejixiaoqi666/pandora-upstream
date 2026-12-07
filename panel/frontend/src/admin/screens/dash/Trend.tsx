@@ -1,7 +1,7 @@
 import { useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { formatCount, formatMoney } from '../../../core/format'
 import { Card, Segmented, Skeleton } from '../../../ui'
-import { useRevenue, useActivity, type RevenueDays } from './api'
+import { useRevenue, useActivity, type RevenueDays } from './queries'
 import {
   activityChart,
   barHoverIndex,

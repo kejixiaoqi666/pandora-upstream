@@ -5,7 +5,7 @@ import { ToastProvider } from '../../../ui'
 import { makeNaming } from '../common/purchase'
 import { link, sub, GIB } from '../common/testing'
 import { Copy, type CopyActions } from './Copy'
-import { weekUsage } from './model'
+import { weekUsage } from './logic'
 
 // 7 天用量图取按日用量接口；静态渲染里没有运行时，按「还在读」渲染骨架
 vi.mock('../common/subscriptions', async (importOriginal) => ({

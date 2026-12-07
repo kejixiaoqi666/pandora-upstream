@@ -6,7 +6,7 @@ import { Card } from '../../../ui'
 import { useDashboardTasks, type TaskItem } from '../../tasks'
 import css from './Dash.module.css'
 import { IntegrityDrawer } from './IntegrityDrawer'
-import { reportingChecks, todoBoard } from './model'
+import { reportingChecks, todoBoard } from './logic'
 import { CardError, PanelSkeleton, Section, targetHref } from './parts'
 
 export function Tasks() {

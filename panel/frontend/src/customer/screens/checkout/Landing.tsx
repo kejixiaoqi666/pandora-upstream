@@ -11,7 +11,7 @@ import type { Holdings } from '../common/holdings'
 import { useLandings, type Landing } from './landings'
 import { isLive } from '../common/subscriptions'
 import css from './Checkout.module.css'
-import { landingChoice, landingHref } from './model'
+import { landingChoice, landingHref } from './logic'
 
 /** 买这个套餐前选「放到哪里」：不预选；只有一个可选项且没有置灰项时自动跳转；新开一份到了每人份数上限时置灰写原因 */
 export function LandingChooser({ planId, plan, h, price }: { planId: string; plan: Plan; h: Holdings; price: string | null }) {

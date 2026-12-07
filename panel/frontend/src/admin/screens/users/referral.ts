@@ -1,7 +1,7 @@
 // 用户详情「邀请与佣金」页签的纯函数：条目状态、级别、佣金口径的说法
 import { formatDateTime, formatMoney } from '../../../core/format'
-import { withdrawalState } from '../payment/commissionModel'
-import type { CommissionEntry, UserCommission } from './api'
+import { withdrawalState } from '../payment/commission-model'
+import type { CommissionEntry, UserCommission } from './queries'
 
 /** 佣金条目现在的状态：冻结中写到哪天，待复核、已解冻、已作废各一句 */
 export function entryStateLabel(e: Pick<CommissionEntry, 'status' | 'under_review' | 'frozen_until'>, now: Date): string {

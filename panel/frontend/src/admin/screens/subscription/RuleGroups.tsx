@@ -14,8 +14,8 @@ import {
   ruleGroupsResponseSchema,
   type RuleGroup,
   type RuleGroupDraft,
-} from './ruleGroups'
-import { SUB_KEY, useFailure, useInvalidateSubscription } from './subscriptionQueries'
+} from './rule-groups'
+import { SUB_KEY, useFailure, useInvalidateSubscription } from './subscription-queries'
 import css from './RuleGroups.module.css'
 
 const PATH = 'v1/settings/subscription/rule-groups'

@@ -2,7 +2,7 @@ import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { usersSchema } from '../src/admin/screens/users/schemas'
-import type { UserFilterBody } from '../src/admin/screens/users/userFilter'
+import type { UserFilterBody } from '../src/admin/screens/users/user-filter'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 // 假后端的 GET /v1/users filter：键名、取值范围、422 的 fields 键与文案照 Go 的 users_filter.go / admin_filter.go

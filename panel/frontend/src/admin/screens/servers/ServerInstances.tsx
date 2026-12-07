@@ -8,7 +8,7 @@ import { heartbeatLabel } from '../nodes/logic'
 import css from '../nodes/nodes.module.css'
 import { useServerInstances } from '../nodes/queries'
 import type { Server, ServerInstance } from '../nodes/schemas'
-import { useIssueServerToken, useRevokeInstance, type InstallSecret } from './serverActions'
+import { useIssueServerToken, useRevokeInstance, type InstallSecret } from './server-actions'
 
 /** 一台机器的显示名：主机名优先，没有就用接入地址 */
 const instanceLabel = (i: ServerInstance): string => i.hostname || i.remote_ip || (i.main ? '主机器' : '新机器')

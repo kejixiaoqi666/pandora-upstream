@@ -1,6 +1,6 @@
 import { formatBytes } from '../../../core/format'
-import type { Target } from './model'
-import type { NodeTraffic, UserTraffic } from './api'
+import type { Target } from './logic'
+import type { NodeTraffic, UserTraffic } from './queries'
 
 export interface RankRow {
   key: string        // node_id / user_id

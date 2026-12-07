@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, Checkbox, Input, Select, Tag } from '../../../ui'
-import { usePlanOptions } from './api'
-import { cleanAdv, isYmd, type AdvChip, type AdvKey, type AdvState } from './userFilter'
+import { usePlanOptions } from './queries'
+import { cleanAdv, isYmd, type AdvChip, type AdvKey, type AdvState } from './user-filter'
 import css from './AdvancedFilter.module.css'
 
 type Patch = Partial<Record<AdvKey, string | undefined>>

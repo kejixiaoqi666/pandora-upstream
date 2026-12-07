@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { notificationSchema } from './api'
-import { groupByDay, matchesFilter, messageTab, noticeFilters, notificationIcon, noticeTime, notificationTarget } from './model'
+import { notificationSchema } from './queries'
+import { groupByDay, matchesFilter, messageTab, noticeFilters, notificationIcon, noticeTime, notificationTarget } from './logic'
 
 describe('消息', () => {
   it('通知 schema：sent_at 与 read_at 可为 null', () => {

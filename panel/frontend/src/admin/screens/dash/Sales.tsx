@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Card, Segmented } from '../../../ui'
-import { useSales, type RevenueDays } from './api'
+import { useSales, type RevenueDays } from './queries'
 import { CardEmpty, CardError, PanelSkeleton, Section } from './parts'
 import rank from './Rank.module.css'
-import { salesView } from './salesModel'
+import { salesView } from './sales-model'
 import css from './Sales.module.css'
 
 const DAY_OPTIONS = [

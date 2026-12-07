@@ -246,7 +246,7 @@ export type TraceReveal = z.output<typeof traceRevealResponse>
 // 文案与排序（纯函数）
 // ---------------------------------------------------------------------------
 
-/** 账号显示名：已注销显示「已注销 #<id 前 8 位>」，否则邮箱（与 users/model.ts 的 userLabel 同口径） */
+/** 账号显示名：已注销显示「已注销 #<id 前 8 位>」，否则邮箱（与 users/logic.ts 的 userLabel 同口径） */
 export function traceUserLabel(u: { id: string; email: string; status: string }): string {
   return u.status === 'deleted' ? `已注销 #${u.id.slice(0, 8)}` : u.email
 }

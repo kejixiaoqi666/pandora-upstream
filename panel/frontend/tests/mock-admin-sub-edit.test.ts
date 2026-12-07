@@ -101,7 +101,7 @@ describe('mock api · admin subscription quota and adjust', () => {
     for (const u of list.users) {
       const detail = userDetailSchema.parse(await (await get(`/v1/users/${u.id}`)).json())
       for (const s of detail.subscriptions.filter((x) => x.status === 'active')) {
-        // 同 detail.ts 的 changePlanCandidates（它 import 带 React 的 api.ts，node 侧用例不引）
+        // 同 detail.ts 的 changePlanCandidates（它 import 带 React 的 queries.ts，node 侧用例不引）
         const from = plans.find((p) => p.id === s.plan_id)
         const to = plans.find((p) => from && p.status === 'active' && p.id !== from.id && p.kind === from.kind && p.traffic_reset === from.traffic_reset)
         if (to) hit = { userId: u.id, sub: s, to }

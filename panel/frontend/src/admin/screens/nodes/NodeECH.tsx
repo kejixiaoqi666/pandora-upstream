@@ -6,7 +6,7 @@ import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Input, QueryView, Tag, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey, useInvalidateNodes } from './queries'
 import { echSchema, okResponse, type NodeECH as NodeECHState, type NodeRow } from './schemas'
-import { useNodeECH } from './xbQueries'
+import { useNodeECH } from './xb-queries'
 import css from './xb.module.css'
 
 export function NodeECH({ node }: { node: NodeRow }) {

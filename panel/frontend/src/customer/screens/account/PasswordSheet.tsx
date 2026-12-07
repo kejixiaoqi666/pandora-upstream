@@ -3,9 +3,9 @@ import { PasswordInput, useToast } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
 import { useCustomerMe } from '../../queries'
 import css from './Account.module.css'
-import { useChangePassword } from './api'
+import { useChangePassword } from './queries'
 import { passwordProblem } from '../../../core/password'
-import { passwordErrors, type PasswordErrors } from './model'
+import { passwordErrors, type PasswordErrors } from './logic'
 
 export function PasswordSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast()

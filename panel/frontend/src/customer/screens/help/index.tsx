@@ -6,9 +6,9 @@ import { Empty, QueryView } from '../../../ui'
 import { Btn, Icon } from '../../kit'
 import { parseGuideDevice, thisDevice, UPDATE_GUIDE_PARAM } from '../common/app-update'
 import type { CustomerScreenProps } from '../index'
-import { useHelpPage, useHelpPages, type ContentPage } from './api'
+import { useHelpPage, useHelpPages, type ContentPage } from './queries'
 import css from './Help.module.css'
-import { articleBlocks, helpGroups, SEARCH_MAX } from './model'
+import { articleBlocks, helpGroups, SEARCH_MAX } from './logic'
 import { StillStuck, UpdateGuide, UpdateGuideToc } from './UpdateGuide'
 
 const SEARCH_DEBOUNCE_MS = 300
