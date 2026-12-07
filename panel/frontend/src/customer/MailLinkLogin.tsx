@@ -155,12 +155,12 @@ export function MailLinkLoginForm({
         </Btn>
       </form>
       <div className={css.links}>
-        <button type="button" className={css.linkBtn} onClick={changeEmail}>
+        <Btn tone="text" size="sm" onClick={changeEmail}>
           换个邮箱
-        </button>
-        <button type="button" className={css.linkBtn} onClick={onBack}>
+        </Btn>
+        <Btn tone="text" size="sm" onClick={onBack}>
           返回登录
-        </button>
+        </Btn>
       </div>
     </div>
   )

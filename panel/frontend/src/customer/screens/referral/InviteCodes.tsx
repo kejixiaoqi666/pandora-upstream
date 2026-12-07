@@ -40,9 +40,9 @@ export function InviteCodesCard() {
         <span className={css.count}>
           有效 {active}/{maxCodes}
         </span>
-        <button type="button" className={css.actL} disabled={!canCreate || create.isPending} onClick={onCreate}>
+        <Btn tone="text" size="sm" disabled={!canCreate || create.isPending} onClick={onCreate}>
           再生成一个
-        </button>
+        </Btn>
       </span>
     )
 

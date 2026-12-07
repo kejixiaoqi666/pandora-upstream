@@ -86,25 +86,9 @@
   color: var(--text-2);
 }
 
+/* 「改用恢复码」文字按钮：在竖排表单里只包住文字 */
 .link {
   align-self: flex-start;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--link);
-  font: inherit;
-  font-size: var(--fs-body-sm);
-  cursor: pointer;
-}
-
-.link:hover {
-  color: var(--link-hover);
-}
-
-.link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 @media (max-width: 639px) {

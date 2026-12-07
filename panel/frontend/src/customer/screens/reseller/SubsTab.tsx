@@ -305,19 +305,19 @@ function useItemActions({ item, can, renewable, onRenew }: RowProps, before: () 
   const buttons = (detail?: () => void) => (
     <>
       {text !== '' && (
-        <button type="button" className={css.textBtn} onClick={() => void copy()} aria-label={`复制「${title}」的账号、密码和链接`}>
+        <Btn tone="text" size="sm" onClick={() => void copy()} aria-label={`复制「${title}」的账号、密码和链接`}>
           复制
-        </button>
+        </Btn>
       )}
       {canRenew && (
-        <button type="button" className={css.textBtn} onClick={renew}>
+        <Btn tone="text" size="sm" onClick={renew}>
           续费
-        </button>
+        </Btn>
       )}
       {detail && (
-        <button type="button" className={css.textBtn} onClick={detail}>
+        <Btn tone="text" size="sm" onClick={detail}>
           详情
-        </button>
+        </Btn>
       )}
     </>
   )

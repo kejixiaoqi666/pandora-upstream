@@ -215,9 +215,9 @@ export function PlanList(props: {
               onMove={(row, dir) => void move(row, dir, shown(rows))}
             />
             {hiddenRetiredCount(rows, state.status) > 0 && (
-              <button type="button" className={css.hiddenHint} onClick={() => onChange({ status: 'all' })}>
+              <Button variant="text" className={css.hiddenHint} onClick={() => onChange({ status: 'all' })}>
                 另有 {hiddenRetiredCount(rows, state.status)} 个停售且没人用的套餐，点这里看全部
-              </button>
+              </Button>
             )}
           </>
         )}

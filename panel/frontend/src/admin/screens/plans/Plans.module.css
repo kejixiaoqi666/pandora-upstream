@@ -226,19 +226,9 @@
 }
 
 /* 列表下方「另有 N 个停售且没人用的套餐」：文字按钮 */
+/* 「还有 N 个已隐藏」文字按钮：在竖排容器里只包住文字 */
 .hiddenHint {
   align-self: flex-start;
-  padding: var(--space-4) 0;
-  border: 0;
-  background: transparent;
-  color: var(--link);
-  font: inherit;
-  font-size: var(--fs-body-sm);
-  cursor: pointer;
-}
-
-.hiddenHint:hover {
-  color: var(--link-hover);
 }
 
 /* 列表价格列「· 共 N 档」：接在主价格后面的灰字 */

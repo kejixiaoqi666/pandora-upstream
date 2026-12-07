@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
 import { href } from '../../../core/router'
-import { Empty, QueryView, StatStrip, Tag } from '../../../ui'
+import { Button, Empty, QueryView, StatStrip, Tag } from '../../../ui'
 import { IpLink } from '../../kit'
 import { USER_STATUS_LABEL } from './clusters'
 import { useRings } from './queries'
@@ -37,9 +37,9 @@ export function RingsView() {
               <RingCard key={ring.members[0]?.user_id ?? ring.last_seen} ring={ring} />
             ))}
             {r.rings.length > limit && (
-              <button type="button" className={css.moreBtn} onClick={() => setLimit(limit + RINGS_PAGE)}>
+              <Button variant="text" className={css.moreBtn} onClick={() => setLimit(limit + RINGS_PAGE)}>
                 再显示 {Math.min(RINGS_PAGE, r.rings.length - limit)} 伙（还有 {r.rings.length - limit} 伙）
-              </button>
+              </Button>
             )}
             {r.total > r.rings.length && <p className={sec.faint}>只列出人数最多的 {r.rings.length} 伙，共 {r.total} 伙。</p>}
             {r.capped && <p className={sec.faint}>注册记录或设备特征太多，只看了最新的那些。</p>}
@@ -83,9 +83,9 @@ function RingCard({ ring }: { ring: Ring }) {
       ))}
       {(hidden > 0 || open) && ring.members.length > MEMBERS_SHOWN && (
         <div className={css.more}>
-          <button type="button" className={css.moreLink} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Button variant="text" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? '收起' : `展开其余 ${ring.members.length - MEMBERS_SHOWN} 个账号`}
-          </button>
+          </Button>
         </div>
       )}
       {ring.size > ring.members.length && <div className={css.more}>只列出 {ring.members.length} 个，这伙共 {ring.size} 个账号</div>}

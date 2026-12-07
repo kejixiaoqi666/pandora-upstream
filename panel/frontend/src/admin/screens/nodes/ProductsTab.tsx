@@ -64,9 +64,9 @@ export function ProductsTab({ planId, filter, onShowAll }: { planId?: string; fi
             <>
               {rows.length === 0 ? <Empty bare title="没有匹配的商品" description="换个筛选条件，或点「新建」" /> : <ProductTable rows={rows} showScope={!planId} onEdit={setEditing} onArchive={setArchiving} />}
               {hidden > 0 && onShowAll && (
-                <button type="button" className={p.hiddenHint} onClick={onShowAll}>
+                <Button variant="text" className={p.hiddenHint} onClick={onShowAll}>
                   另有 {hidden} 个已下架的商品，点这里看全部
-                </button>
+                </Button>
               )}
             </>
           )

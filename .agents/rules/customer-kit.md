@@ -32,7 +32,7 @@ globs:
 |---|---|---|
 | `Icon({ name, size=20, className, label })` | `svg.i` | Hugeicons 描边 1.7。`name` 是下面的语义名；没有 `label` 时 aria-hidden，有则 `role="img"` |
 | `ICONS`、`type IconName` | `#i-*` | 语义名 → Hugeicons 组件的表（`kit/icons.ts`） |
-| `Btn({ tone='primary', size='md', grow, full, href?, busy?, … })` | `.btn` `.hot` `.soft` `.danger` `.sm` `.grow` `.full` | tone：primary 实心（默认）、hot 外观同实心（语义：每屏最主要的一个动作，如「添加到 App」「充值」）、soft 白底、danger 红色实心。给 `href` 渲染 `<a>`，否则 `<button type="button">`；`busy` 时禁用并转圈。高度 md `--h-control`、sm `--h-control-sm` |
+| `Btn({ tone='primary', size='md', grow, full, href?, busy?, … })` | `.btn` `.hot` `.soft` `.danger` `.sm` `.grow` `.full` | tone：primary 实心（默认）、hot 外观同实心（语义：每屏最主要的一个动作，如「添加到 App」「充值」）、soft 白底、danger 红色实心、text 行内文字按钮（主题色字、无底，悬停浅底；`size="sm"` 是小号字，与 `ui/Button` 的 text 同一外观）。给 `href` 渲染 `<a>`，否则 `<button type="button">`；`busy` 时禁用并转圈。高度 md `--h-control`、sm `--h-control-sm` |
 | `Hero({ tone='live', pill, pillTone, as, … })` | `.hero` `.hero.off` `.hero.empty` `.pill` `.pill.bad` `.balance` | 主卡（白卡，无渐变无彩边）：我的套餐每份一张（`as="article"`，浏览器测试按 article 找卡片）、钱包余额卡同款。off = 已到期，empty = 没有套餐。**不带外边距**，页面给 |
 | `Eyebrow` | `.eyebrow` | 档位名上方的小字（站点名 · 档位） |
 | `Sticker({ as='div', size='lg' })` | `.tag` | 档位名，加粗标题：lg 24（`--fs-h1`）、md 16（`--fs-body`）。要能被读屏当标题时 `as="h2"` |

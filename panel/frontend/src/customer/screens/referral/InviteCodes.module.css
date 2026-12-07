@@ -11,27 +11,6 @@
   color: var(--text-2);
 }
 
-/* 「再生成一个」文字按钮（样稿 .act-l） */
-.actL {
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: var(--fs-body-sm);
-  font-weight: var(--fw-semibold);
-  color: var(--link);
-  cursor: pointer;
-}
-
-.actL:disabled {
-  color: var(--text-2);
-  cursor: not-allowed;
-}
-
-.actL:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
 .codes {
   cursor: default;
 }

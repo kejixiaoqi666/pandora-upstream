@@ -268,27 +268,6 @@
   word-break: break-all;
 }
 
-.txAct {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--fs-body-sm);
-  color: var(--link);
-  cursor: pointer;
-  text-decoration: none;
-}
-
-.txAct:hover {
-  color: var(--link-hover);
-}
-
-.txAct:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-  border-radius: 2px;
-}
-
 /* 邀请记录的打码邮箱（样稿 .who-e） */
 .whoE {
   font-family: var(--font-ui);
@@ -355,21 +334,6 @@
   margin: 0 var(--space-2) var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
-}
-
-.all {
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: var(--fs-body-sm);
-  font-weight: var(--fw-semibold);
-  color: var(--link);
-  cursor: pointer;
-}
-
-.all:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
 }
 
 .faint {

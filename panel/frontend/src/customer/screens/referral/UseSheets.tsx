@@ -146,9 +146,9 @@ export function WithdrawSheet({ open, onClose, summary }: { open: boolean; onClo
     <Sheet open={open} onClose={onClose} title="申请提现" dismissible={!withdraw.isPending}>
       <div className={css.fldHead}>
         <label htmlFor={amountId}>金额（元）</label>
-        <button type="button" className={css.all} onClick={() => setAmount(yuanText(summary.available).replaceAll(',', ''))}>
+        <Btn tone="text" size="sm" onClick={() => setAmount(yuanText(summary.available).replaceAll(',', ''))}>
           全部 {formatMoney(summary.available)}
-        </button>
+        </Btn>
       </div>
       <Input
         id={amountId}

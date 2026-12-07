@@ -234,13 +234,13 @@ function RecordsList() {
                     {r.meta}
                     <span className={css.tx}>
                       交易哈希 <code className={css.txCode} title={txHash}>{shortHash(txHash)}</code>
-                      <button type="button" className={css.txAct} aria-label="复制交易哈希" onClick={() => void copyHash(txHash, r.txUrl)}>
+                      <Btn tone="text" size="sm" aria-label="复制交易哈希" onClick={() => void copyHash(txHash, r.txUrl)}>
                         复制
-                      </button>
+                      </Btn>
                       {r.txUrl && (
-                        <a className={css.txAct} href={r.txUrl} target="_blank" rel="noopener noreferrer" aria-label="在区块浏览器查看（新窗口打开）">
+                        <Btn tone="text" size="sm" href={r.txUrl} target="_blank" rel="noopener noreferrer" aria-label="在区块浏览器查看（新窗口打开）">
                           在区块浏览器查看
-                        </a>
+                        </Btn>
                       )}
                     </span>
                   </>

@@ -115,9 +115,9 @@ function ClusterLens() {
                 <ClusterCard key={c.key} cluster={c} onMark={() => setMarking(c)} onDisable={() => setDisabling(c)} />
               ))}
               {list.length > limit && (
-                <button type="button" className={css.moreBtn} onClick={() => setLimit(limit + CLUSTERS_PAGE)}>
+                <Button variant="text" className={css.moreBtn} onClick={() => setLimit(limit + CLUSTERS_PAGE)}>
                   再显示 {Math.min(CLUSTERS_PAGE, list.length - limit)} 个（还有 {list.length - limit} 个）
-                </button>
+                </Button>
               )}
             </div>
           )
@@ -234,9 +234,9 @@ function ClusterCard({ cluster: c, onMark, onDisable }: { cluster: Cluster; onMa
       ))}
       {c.users.length > MEMBERS_SHOWN && (
         <div className={css.more}>
-          <button type="button" className={css.moreLink} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Button variant="text" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? '收起' : `展开其余 ${c.users.length - MEMBERS_SHOWN} 个账号`}
-          </button>
+          </Button>
         </div>
       )}
       {c.users.length < c.accounts && <div className={css.more}>另有 {c.accounts - c.users.length} 个账号已不存在</div>}

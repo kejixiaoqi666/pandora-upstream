@@ -1,4 +1,4 @@
-// 用户端按钮（样稿 .btn）：primary 实心、hot 外观同实心（语义：每屏最主要的动作）、soft 白底、danger 红色实心；给 href 渲染成链接，busy 时禁用并转圈
+// 用户端按钮（样稿 .btn）：primary 实心、hot 外观同实心（语义：每屏最主要的动作）、soft 白底、danger 红色实心、text 行内文字按钮；给 href 渲染成链接，busy 时禁用并转圈
 import {
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
@@ -7,7 +7,7 @@ import {
 import { cx } from '../../ui/cx'
 import css from './Btn.module.css'
 
-export type BtnTone = 'primary' | 'hot' | 'soft' | 'danger'
+export type BtnTone = 'primary' | 'hot' | 'soft' | 'danger' | 'text'
 
 interface BtnBase {
   tone?: BtnTone

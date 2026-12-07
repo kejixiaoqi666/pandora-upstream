@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { formatDateTime, relativeTime } from '../../../core/format'
 import { HoldButton, Input, Skeleton, Tag, useToast } from '../../../ui'
-import { Meta, Sheet } from '../../kit'
+import { Btn, Meta, Sheet } from '../../kit'
 import { LoadError } from '../common/Blocks'
 import { copyText } from '../../../core/clipboard'
 import { formatDate } from '../common/traffic'
@@ -69,9 +69,9 @@ function Body({ item, d, active }: { item: ResellerItem; d: ResellerDetail; acti
           <div className={css.kv}>
             <span>链接</span>
             <span className={`${css.kvVal} ${css.mono}`}>{item.link}</span>
-            <button type="button" className={css.textBtn} onClick={() => void copy(toast, item.link, '链接')}>
+            <Btn tone="text" size="sm" onClick={() => void copy(toast, item.link, '链接')}>
               复制
-            </button>
+            </Btn>
           </div>
         )}
       </section>
@@ -164,21 +164,21 @@ function Account({ item, account, active }: { item: ResellerItem; account: Resel
       <div className={css.kv}>
         <span>账号</span>
         <span className={`${css.kvVal} ${css.mono}`}>{account.email}</span>
-        <button type="button" className={css.textBtn} onClick={() => void copy(toast, account.email, '账号')}>
+        <Btn tone="text" size="sm" onClick={() => void copy(toast, account.email, '账号')}>
           复制
-        </button>
+        </Btn>
       </div>
       <div className={css.kv}>
         <span>密码</span>
         {account.password ? (
           <>
             <span className={`${css.kvVal} ${css.mono}`}>{shown ? account.password : '••••••••••••'}</span>
-            <button type="button" className={css.textBtn} onClick={() => setShown(!shown)}>
+            <Btn tone="text" size="sm" onClick={() => setShown(!shown)}>
               {shown ? '隐藏' : '显示'}
-            </button>
-            <button type="button" className={css.textBtn} onClick={() => void copy(toast, account.password!, '密码')}>
+            </Btn>
+            <Btn tone="text" size="sm" onClick={() => void copy(toast, account.password!, '密码')}>
               复制
-            </button>
+            </Btn>
           </>
         ) : (
           <span className={css.kvVal}>客户已改密，看不到</span>

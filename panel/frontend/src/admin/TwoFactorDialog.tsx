@@ -341,8 +341,8 @@ function DisableStep({
           onChange={(e) => setCode(e.target.value)}
           error={errors.code}
         />
-        <button
-          type="button"
+        <Button
+          variant="text"
           className={css.link}
           onClick={() => {
             setRecovery((r) => !r)
@@ -351,7 +351,7 @@ function DisableStep({
           }}
         >
           {recovery ? '用验证器上的动态码' : '验证器不在身边？用恢复码'}
-        </button>
+        </Button>
         <button type="submit" hidden />
       </form>
     </Modal>

@@ -88,9 +88,9 @@ export default function SecondFactorForm({ challenge, onBack }: { challenge: Sec
         </Btn>
       </form>
       <div className={css.links}>
-        <button type="button" className={css.linkBtn} onClick={switchMode}>
+        <Btn tone="text" size="sm" onClick={switchMode}>
           {recovery ? '用验证器上的动态码' : '验证器不在身边？用恢复码'}
-        </button>
+        </Btn>
       </div>
     </>
   )
