@@ -54,7 +54,7 @@ func RoutedFrom(ctx context.Context, host string) *Routed {
 
 // routedHost 与 route.Engine 比域名时同一个规范化。
 func routedHost(host string) string {
-	return strings.ToLower(strings.TrimSuffix(host, "."))
+	return strings.ToLower(strings.TrimRight(host, "."))
 }
 
 // routedResolver 是建上游时带着分流解析结果的 UDP 租约交出的解析：这条会话之后发往同一个名字的包，一直用分流时
