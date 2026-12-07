@@ -40,8 +40,8 @@ func LoadWebDAVRuntimeConfig(ctx context.Context, configPath string) (WebDAVRunt
 }
 
 func loadWebDAVRuntimeConfig(ctx context.Context, resolver Resolver, configPath string) (WebDAVRuntimeConfig, error) {
-	if !filepath.IsAbs(configPath) {
-		return WebDAVRuntimeConfig{}, errors.New("WebDAV 配置路径必须是绝对路径")
+	if !isCleanAbs(configPath) {
+		return WebDAVRuntimeConfig{}, errors.New("WebDAV 配置路径必须是规范的绝对路径")
 	}
 	raw, err := readPrivateFile(configPath, 64<<10)
 	if err != nil {
@@ -56,9 +56,9 @@ func loadWebDAVRuntimeConfig(ctx context.Context, resolver Resolver, configPath 
 	if err := ensureJSONEOF(dec); err != nil {
 		return WebDAVRuntimeConfig{}, err
 	}
-	if !filepath.IsAbs(cfg.ManifestSigningKeyFile) || !filepath.IsAbs(cfg.ManifestCheckpointFile) ||
-		!filepath.IsAbs(cfg.CheckpointReplicationHook) {
-		return WebDAVRuntimeConfig{}, errors.New("备份清单签名密钥、检查点和独立复制 Hook 必须使用绝对路径")
+	if !isCleanAbs(cfg.ManifestSigningKeyFile) || !isCleanAbs(cfg.ManifestCheckpointFile) ||
+		!isCleanAbs(cfg.CheckpointReplicationHook) {
+		return WebDAVRuntimeConfig{}, errors.New("备份清单签名密钥、检查点和独立复制 Hook 必须使用规范的绝对路径")
 	}
 	if err := validateCheckpointHookPath(cfg.CheckpointReplicationHook); err != nil {
 		return WebDAVRuntimeConfig{}, err
@@ -69,8 +69,8 @@ func loadWebDAVRuntimeConfig(ctx context.Context, resolver Resolver, configPath 
 	}
 	password := ""
 	if cfg.PasswordFile != "" {
-		if !filepath.IsAbs(cfg.PasswordFile) {
-			return WebDAVRuntimeConfig{}, errors.New("WebDAV 密码文件必须是绝对路径")
+		if !isCleanAbs(cfg.PasswordFile) {
+			return WebDAVRuntimeConfig{}, errors.New("WebDAV 密码文件必须是规范的绝对路径")
 		}
 		secret, err := readPrivateFile(cfg.PasswordFile, 4<<10)
 		if err != nil {
@@ -149,7 +149,7 @@ type LocalPair struct {
 }
 
 func VerifyLocalPair(archive, checksum string) (LocalPair, error) {
-	if !filepath.IsAbs(archive) || !filepath.IsAbs(checksum) || filepath.Dir(archive) != filepath.Dir(checksum) ||
+	if !isCleanAbs(archive) || !isCleanAbs(checksum) || filepath.Dir(archive) != filepath.Dir(checksum) ||
 		checksum != archive+".sha256" || !backupObjectName.MatchString(filepath.Base(archive)) ||
 		!backupObjectName.MatchString(filepath.Base(checksum)) {
 		return LocalPair{}, errors.New("备份文件对不符合固定路径契约")
@@ -236,9 +236,15 @@ func openSecureRegular(name string, maxSize int64, requireNonEmpty bool) (*os.Fi
 	return f, opened, nil
 }
 
+// isCleanAbs 要求路径是规范的绝对路径（不含 .、..、冗余斜杠或尾斜杠），
+// 防止 filepath.Dir 的词法清洗与操作系统沿中间符号链接解析 .. 的结果不一致而越出受保护目录。
+func isCleanAbs(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path
+}
+
 func validateSecureParent(name string) (string, error) {
-	if !filepath.IsAbs(name) {
-		return "", errors.New("私密文件路径必须是绝对路径")
+	if !isCleanAbs(name) {
+		return "", errors.New("私密文件路径必须是规范的绝对路径")
 	}
 	parent := filepath.Clean(filepath.Dir(name))
 	parentInfo, err := os.Stat(parent)
