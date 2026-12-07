@@ -72,7 +72,7 @@
   --segment-bg-sm: var(--bg);
   --segment-ring: 0 0 0 1px var(--border-strong);
   --segment-on-bg: var(--surface);
-  --filter-on-bg: color-mix(in srgb, var(--text) 12%, transparent);
+  --filter-on-bg: color-mix(in srgb, var(--text) 16%, transparent);
 }
 
 /* ===========================================================================

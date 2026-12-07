@@ -15,8 +15,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-12);
-  /* 上下 12：说明折成两行时文字不贴行的上下边；单行仍由 min-height 定高 */
-  padding: var(--space-12) var(--space-24);
+  /* 上下 8 + 最小高 62：单行与「标题 + 一行说明」都是 62（文字块居中，离上下边约 10），
+     说明折成两行时离上下边仍有 8，不贴边（设计规范第 6 节「表格与列表」） */
+  padding: var(--space-8) var(--space-24);
   min-height: 62px;
   cursor: pointer;
   transition: background 0.15s;
@@ -45,7 +46,7 @@ button.row {
   align-items: center;
   gap: var(--space-12);
   width: 100%;
-  padding: var(--space-12) var(--space-24);
+  padding: var(--space-8) var(--space-24);
   min-height: 62px;
   cursor: pointer;
   transition: background 0.15s;
@@ -149,7 +150,8 @@ button.row:disabled:active {
 .rt small {
   display: block;
   font-size: var(--fs-body-sm);
-  line-height: var(--lh-body);
+  /* 和标题同一档行高：说明是一两行的标注，不是正文段落，--lh-body 会把两行说明撑高约 8 */
+  line-height: var(--lh-heading);
   color: var(--text-2);
   margin-top: var(--space-4);
 }
@@ -223,7 +225,7 @@ button.row:disabled:active {
 @media (max-width: 959px) {
   .row,
   button.row {
-    padding: var(--space-12) var(--space-16);
+    padding: var(--space-8) var(--space-16);
   }
 
   .rt small {

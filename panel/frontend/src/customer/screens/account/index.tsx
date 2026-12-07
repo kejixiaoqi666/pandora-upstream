@@ -51,14 +51,14 @@ export default function Account() {
         <Row
           icon="key"
           title="密码"
-          sub="改密码后，其他设备会全部下线"
+          sub="改后其他设备都会下线"
           value="修改"
           onClick={() => setPwOpen(true)}
         />
         <Row
           icon="link"
           title="在新设备上登录"
-          sub="扫码或打开一次性链接，不用输密码"
+          sub="扫码登录，不用输密码"
           onClick={() => {
             setQlOpen(true)
             quick.generate()

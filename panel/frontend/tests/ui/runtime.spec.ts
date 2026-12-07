@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FONT_WEIGHTS, SPACE_LADDER, allowedFontPx } from '../../src/styles/design-tokens.ts'
 import { APPS, type App } from './env.ts'
-import { openApp, openState, openStates, runtimeVisits, visit } from './pages.ts'
+import { NARROW, openApp, openState, openStates, runtimeVisits, visit } from './pages.ts'
 
 // ============================================================================
 //  运行时检查（两端）：读浏览器算出的样式，规则见 .agents/rules/design-spec.md，清单只从 src/styles/design-tokens.ts 取。
@@ -211,8 +211,8 @@ function collect(page: Page, app: App, scoped = false) {
   )
 }
 
-/** 筛选胶囊选中项对背后底色的最低对比度（design-spec 第 6 节） */
-const SELECTED_MIN = 1.25
+/** 筛选胶囊选中项对背后底色的最低对比度（design-spec 第 6 节；12-06 第七轮复测：深色 1.33 一眼看不出选中） */
+const SELECTED_MIN = 1.35
 
 const updating = process.env.UI_UPDATE_PENDING === '1'
 
@@ -340,4 +340,115 @@ test('admin：列表行不截断（佣金页待复核，375 / 1280）', async ({
     )
     expect(cut, `${width} 宽被截断的列表行文字`).toEqual([])
   }
+})
+
+// 工单列表的标题放不下就折到第二行，不截断（design-spec 第 10 节「表格列宽」）。12-06 第七轮复测：「大」档下
+// 标题只能一行，余量 0 的标题等待时长多一个字就被截掉。显示滚动条（列表自己的滚动条要占宽），≤ 40 字的标题都要显示全
+test('admin：工单列表标题不截断（「大」档 1440、标准 1280、375）', async () => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+  const page = await openApp(browser, 'admin', { path: '/tickets', width: 1280 })
+  const cut: string[] = []
+  for (const [scale, width] of [['large', 1440], ['standard', 1280], ['standard', 375]] as const) {
+    await page.evaluate((s) => localStorage.setItem('pandora-admin-scale', s), scale)
+    await page.setViewportSize({ width, height: 900 })
+    await page.reload()
+    await visit(page, { path: '/tickets', width })
+    const titles = await page.evaluate(() =>
+      [...document.querySelectorAll('aside[aria-label="工单列表"] a b')]
+        .filter((b) => [...(b.textContent ?? '')].length <= 40 && (b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1))
+        .map((b) => b.textContent ?? ''),
+    )
+    expect(titles.length + (await page.locator('aside[aria-label="工单列表"] a b').count()), `${scale} ${width} 宽工单列表没有行`).toBeGreaterThan(0)
+    cut.push(...titles.map((t) => `${scale} ${width} 宽：${t}`))
+  }
+  await browser.close()
+  expect(cut, '被截断的工单标题').toEqual([])
+})
+
+// 用户端列表行（kit Row）不挤也不浪费高度（design-spec 第 6 节「表格与列表」）：文字块离行的上下边 ≥ 8（12-06 xiaobai
+// 「说明贴着行的上下边」），标题与说明各一行的行不高于 62（第七轮复测：62 → 71，手机首屏少 1–2 行）。
+// 分销中心 › 设置是 xiaobai 指的那两行，账号安全、钱包有一行与两行说明
+test('customer：列表行不挤也不浪费高度（375）', async ({ browser }) => {
+  const page = await openApp(browser, 'customer', { path: '/account', width: NARROW })
+  const bad: string[] = []
+  for (const path of ['/reseller', '/account', '/wallet']) {
+    await visit(page, { path, width: NARROW })
+    if (path === '/reseller') {
+      await page.getByRole('tab', { name: '设置' }).click()
+      await expect(page.getByRole('button', { name: /^品牌名/ })).toBeVisible()
+    }
+    const rows = await page.evaluate(() => {
+      const local = (c: string) => c.replace(/^_(.+?)_[a-z0-9]{5,}(?:_\d+)?$/i, '$1')
+      const has = (e: Element, name: string) => e.className.toString().split(/\s+/).some((c) => local(c) === name)
+      return [...document.querySelectorAll('#root *')]
+        .filter((e) => has(e, 'row') && e.parentElement && has(e.parentElement, 'rows'))
+        .flatMap((r) => {
+          const rt = [...r.children].find((c) => has(c, 'rt'))
+          const small = rt?.querySelector('small')
+          if (!rt || !small) return []
+          const lines = (e: Element) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))
+          const rb = r.getBoundingClientRect()
+          const tb = rt.getBoundingClientRect()
+          return [{ text: (rt.textContent ?? '').slice(0, 20), h: rb.height, top: tb.top - rb.top, bottom: rb.bottom - tb.bottom, oneLine: lines(small) === 1 && tb.height - small.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(rt).lineHeight) }]
+        })
+    })
+    if (rows.length === 0) bad.push(`${path} 没找到带说明的列表行`)
+    for (const r of rows) {
+      if (r.top < 7.5 || r.bottom < 7.5) bad.push(`${path}「${r.text}」文字离上下边 ${r.top.toFixed(1)} / ${r.bottom.toFixed(1)}（要 ≥ 8）`)
+      if (r.oneLine && r.h > 62.5) bad.push(`${path}「${r.text}」标题与说明各一行，行高 ${r.h.toFixed(1)}（要 ≤ 62）`)
+    }
+  }
+  expect(bad, bad.join('\n')).toEqual([])
+})
+
+// 筛选胶囊（FilterTabs）浅色、深色下选中都看得出，且比上面带框的分段弱一级（design-spec 第 6 节「切换类」）。
+// 上面那条运行时检查只跑浅色；第七轮复测深色消息页「全部」选中对背后只有 1.33:1
+test('customer：筛选选中浅色、深色都看得出，比分段弱一级（消息页）', async ({ browser }) => {
+  const page = await openApp(browser, 'customer', { path: '/messages', width: NARROW })
+  const bad: string[] = []
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => localStorage.setItem('pandora-theme', t), theme)
+    await page.reload()
+    await visit(page, { path: '/messages', width: NARROW })
+    const r = await page.evaluate(() => {
+      const rgba = (c: string): number[] => {
+        const m = (c.match(/[\d.]+/g) ?? ['0', '0', '0', '0']).map(Number)
+        return c.startsWith('color(') ? [m[0]! * 255, m[1]! * 255, m[2]! * 255, m[3] ?? 1] : [m[0]!, m[1]!, m[2]!, m[3] ?? 1]
+      }
+      const backdrop = (e: Element | null): number[] => {
+        const layers: number[][] = []
+        for (let a = e; a; a = a.parentElement) {
+          const c = rgba(getComputedStyle(a).backgroundColor)
+          if (c[3]! > 0) layers.push(c)
+          if (c[3] === 1) break
+        }
+        return layers.reverse().reduce((u, t) => [0, 1, 2].map((i) => t[i]! * t[3]! + u[i]! * (1 - t[3]!)), [255, 255, 255])
+      }
+      const lum = (c: number[]) => {
+        const f = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!)
+      }
+      const framed = (e: Element) => getComputedStyle(e).boxShadow !== 'none' || parseFloat(getComputedStyle(e).borderTopWidth) > 0
+      const groups = [...document.querySelectorAll('[role="radiogroup"]')]
+      const filter = groups.find((g) => g.querySelector('[role="radio"]')?.textContent?.trim() === '全部')
+      const segment = groups.find((g) => g !== filter && g.textContent?.includes('公告'))
+      const on = filter?.querySelector('[role="radio"][aria-checked="true"]')
+      if (!filter || !segment || !on) return null
+      const [lo, hi] = [lum(backdrop(on)), lum(backdrop(filter.parentElement))].sort((a, b) => a - b)
+      return {
+        ratio: (hi! + 0.05) / (lo! + 0.05),
+        filterFramed: framed(filter),
+        segmentFramed: framed(segment),
+        onWeight: parseFloat(getComputedStyle(on).fontWeight),
+        segmentWeight: parseFloat(getComputedStyle(segment.querySelector('[role="radio"][aria-checked="true"]')!).fontWeight),
+      }
+    })
+    if (!r) {
+      bad.push(`${theme}：没找到「通知 / 公告」分段或「全部 / 未读」筛选`)
+      continue
+    }
+    if (r.ratio < SELECTED_MIN) bad.push(`${theme}：「全部」选中对背后 ${r.ratio.toFixed(2)}:1（要 ≥ ${SELECTED_MIN}）`)
+    if (r.filterFramed || !r.segmentFramed || r.onWeight >= r.segmentWeight) bad.push(`${theme}：筛选没比分段弱一级（筛选有框 ${r.filterFramed}、分段有框 ${r.segmentFramed}、字重 ${r.onWeight} / ${r.segmentWeight}）`)
+  }
+  expect(bad, bad.join('\n')).toEqual([])
 })

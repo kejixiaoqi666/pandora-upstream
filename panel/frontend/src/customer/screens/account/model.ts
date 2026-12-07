@@ -160,7 +160,8 @@ export const RECOVERY_LOW = 3
 
 /** 账号安全「两步验证」行的副行 */
 export function twoFactorSub(s: { enabled: boolean; recovery_codes: number }): string {
-  if (!s.enabled) return '没开启。开启后登录还要输入手机上的动态码'
+  // 375 宽一行放得下（设计规范第 6 节）；动态码从哪来、恢复码怎么用写在开启弹层里
+  if (!s.enabled) return '没开启 · 登录多输动态码'
   if (s.recovery_codes === 0) return '已开启 · 恢复码已用完，建议重新生成'
   return `已开启 · 还剩 ${s.recovery_codes} 个恢复码${s.recovery_codes < RECOVERY_LOW ? '，建议重新生成' : ''}`
 }

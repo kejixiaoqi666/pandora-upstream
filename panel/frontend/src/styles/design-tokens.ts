@@ -302,7 +302,7 @@ export const ROLE_TOKENS: readonly ScaleToken[] = [
   s('--segment-bg-sm', 'var(--bg)', '小号分段底'),
   s('--segment-ring', '0 0 0 1px var(--border-strong)', '分段控件外框描边'),
   s('--segment-on-bg', 'var(--surface)', '分段控件选中项的底'),
-  s('--filter-on-bg', 'color-mix(in srgb, var(--text) 12%, transparent)', '筛选胶囊选中项的底：半透明墨色，白卡、页面底、深色上都看得出（对背后 ≥ 1.25:1），没有外框，比分段弱一级'),
+  s('--filter-on-bg', 'color-mix(in srgb, var(--text) 16%, transparent)', '筛选胶囊选中项的底：半透明墨色，白卡、页面底、深色上都看得出（浅色、深色对背后都 ≥ 1.35:1），没有外框，比分段弱一级'),
 ]
 
 export const DENSITY_ROLE_TOKENS: readonly DensityToken[] = [
