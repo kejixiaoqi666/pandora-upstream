@@ -283,7 +283,7 @@ func TestWorkerTasksDeepHuntCommissionAndOrderRaces(t *testing.T) {
 					t.Fatalf("round %d expired/cancelled order has %d active subs", round, subs)
 				}
 				// 余额应为退回的 5.00，或迟到付款自动转余额后 9.00，或迟到付款自动重买（subs=1, bal=0）
-				if !(bal.Equal(decimal.NewFromInt(5)) || bal.Equal(decimal.NewFromInt(9)) || (subs == 1 && bal.IsZero())) {
+				if !bal.Equal(decimal.NewFromInt(5)) && !bal.Equal(decimal.NewFromInt(9)) && (subs != 1 || !bal.IsZero()) {
 					t.Fatalf("round %d unexpected final balance=%s subs=%d status=%s", round, bal.StringFixed(2), subs, status)
 				}
 			default:

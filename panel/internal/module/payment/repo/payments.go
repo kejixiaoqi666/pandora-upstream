@@ -2,8 +2,6 @@ package repo
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -67,7 +65,7 @@ func (r *Repo) PaymentByProviderRef(ctx context.Context, providerID uuid.UUID, p
 
 // HasVerifiedEventType 报告同一渠道同一流水号是否已有验签通过的指定事件类型（排除 ref_mismatch 证据行）。
 func (r *Repo) HasVerifiedEventType(ctx context.Context, providerID uuid.UUID, providerPaymentID, eventType string) (bool, error) {
-	var one int
+	var hits []int
 	err := r.d.Conn(ctx).Raw(
 		`SELECT 1 FROM payment_events
 		 WHERE provider_id = ? AND provider_payment_id = ?
@@ -75,14 +73,11 @@ func (r *Repo) HasVerifiedEventType(ctx context.Context, providerID uuid.UUID, p
 		   AND provider_event_id NOT LIKE 'ref_mismatch:%'
 		 LIMIT 1`,
 		providerID, providerPaymentID, eventType,
-	).Row().Scan(&one)
+	).Scan(&hits).Error
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
 		return false, err
 	}
-	return true, nil
+	return len(hits) > 0, nil
 }
 
 // InsertPayment 插一行；撞唯一键返回 ErrDuplicate。写前 money.Check(Amount)、money.Check(FeeAmount)、money.Check(SurchargeAmount)。
