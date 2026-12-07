@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { createAppRuntime, RuntimeProvider } from '../../../shell/runtime'
 import { belowMethodMinimum, methodGroups, usableMethods, type PaymentMethod } from './catalog'
-import { PayPanel, pickMethod } from './PayFlow'
+import { PayPanel } from './PayPanel'
+import { pickMethod } from './PayMethodPicker'
 
 // 付不了这笔钱的方式不能被选成缺省（align-pay 审查必修）
 function method(over: Partial<PaymentMethod> = {}): PaymentMethod {
