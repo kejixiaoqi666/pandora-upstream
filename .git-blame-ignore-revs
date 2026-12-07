@@ -33,3 +33,7 @@ e0d31c766496e45f4e935dc3254307305a48ea2a
 55976e3e79867cc6a6c4f670c15ffd770c940b11
 f26b6321968416938620a9af00ed80ec70eee5c8
 3e8478ac0e92e420b66f3d74513748ebf2e3f1fa
+
+# 前端整理第 3 批：页面数据层 api.ts → queries.ts、纯函数层 model.ts → logic.ts，小驼峰文件名改短横线（只改名，不改行为）。
+# 合进 dev 用快进或普通推送保留这个提交；变基后哈希要跟着换。
+10f4d8820ff68daec16cc50f81d3584220b3e814
