@@ -456,11 +456,21 @@ func twoNodeServer(t *testing.T, e *env, ctx context.Context, f nodeSaleFixture)
 // 删服务器的重试就会先锁住服务器与两个节点、整笔成功，下一轮等不到它卡在节点上。所以交接时另用 gate 占住 id
 // 较小的节点（删服务器按 id 升序锁节点，先到它），删服务器的重试拿到服务器锁后卡在 gate 上，next 先拿到大的那个，再放开 gate。
 // 每一步都按阻塞方的后端进程号核对，不只看语句片段。
+// setLongDeadlockTimeout 在超级用户测试库会话上把持锁方的 deadlock_timeout 拉长到 5s（非超级用户安全跳过），
+// 确保双边同时等锁成环时总是 DeleteServer（默认 1s）先跑死锁检测成为牺牲方，而不是受定时器抖动影响反过来杀掉持锁方。
+func setLongDeadlockTimeout(t *testing.T, execFn func(string) error) {
+	t.Helper()
+	if err := execFn(`DO $$ BEGIN IF current_setting('is_superuser') = 'on' THEN EXECUTE 'SET LOCAL deadlock_timeout = ''5s'''; END IF; END $$`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func deleteServerAsVictim(t *testing.T, e *env, ctx context.Context, ns *nodesvc.Service, f nodeSaleFixture, rounds int) (uuid.UUID, error) {
 	t.Helper()
 	server, rv, lo, hi := twoNodeServer(t, e, ctx, f)
 	pg := testkit.DB(t)
 	hold := pg.Conn(context.Background()).Begin()
+	setLongDeadlockTimeout(t, func(s string) error { return hold.Exec(s).Error })
 	holdPID := backendPID(t, hold.Raw(`SELECT pg_backend_pid()`).Row())
 	if err := hold.Exec(`SELECT id FROM nodes WHERE id = ? FOR UPDATE /* c2f-hold-node */`, hi).Error; err != nil {
 		t.Fatal(err)
@@ -469,6 +479,8 @@ func deleteServerAsVictim(t *testing.T, e *env, ctx context.Context, ns *nodesvc
 	go func() { deleted <- ns.DeleteServer(ctx, server, rv) }()
 	for r := 1; ; r++ {
 		waitBlockedBy(t, e, ctx, "FOR NO KEY UPDATE", holdPID)
+		// 即使是非超级用户库没有 5s deadlock_timeout，也让删服务器先入队 150ms 再由持锁方成环，避免两个 1s 定时器近距离竞争。
+		time.Sleep(150 * time.Millisecond)
 		if err := hold.Exec(`SELECT id FROM servers WHERE id = ? FOR UPDATE /* c2f-hold-server */`, server).Error; err != nil {
 			hold.Rollback()
 			t.Fatalf("第 %d 轮持锁的事务成了死锁的牺牲方（应是删服务器）：%v", r, err)
@@ -483,6 +495,7 @@ func deleteServerAsVictim(t *testing.T, e *env, ctx context.Context, ns *nodesvc
 			t.Fatal(err)
 		}
 		next := pg.Conn(context.Background()).Begin()
+		setLongDeadlockTimeout(t, func(s string) error { return next.Exec(s).Error })
 		nextPID := backendPID(t, next.Raw(`SELECT pg_backend_pid()`).Row())
 		nextErr := make(chan error, 1)
 		go func() {
