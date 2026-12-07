@@ -31,9 +31,12 @@ var (
 // 2026-12-06 后台 JS 400000 → 401000：弹窗点底部操作时聚焦第一个出错字段（ui/focusError.ts，+475 字节，
 // 登录页的验证码弹窗也用 Modal）。同一轮的长按确认一度把 HoldButton 与令牌表带进首屏（+8KB），已把 ConfirmModal
 // 拆到 ui/ConfirmModal.tsx 挡在登录路径外；拆之前基线实测 399950，拆后 400111。
+// 2026-12-07 后台 JS 401000 → 410000、用户端 441000 → 451000：引入 motion 的 AnimatePresence / usePresence
+// 做退出动效（ui/presence.ts，Modal 与 Toast 都在首屏路径上；两端各 +9.5KB raw、+3.2KB br），xiaobai 看过录屏与
+// 体积数字后同意。后台退出时长为 0、不播动画，但 Modal 两端共用，不为后台分一份。实测：后台 409696，用户端 450469。
 var firstScreenBudget = map[string]struct{ js, css int64 }{
-	"admin":    {js: 401_000, css: 40_000},
-	"customer": {js: 441_000, css: 135_000},
+	"admin":    {js: 410_000, css: 40_000},
+	"customer": {js: 451_000, css: 135_000},
 }
 
 func TestEmbeddedAppsHaveEntryForTheirDomain(t *testing.T) {
