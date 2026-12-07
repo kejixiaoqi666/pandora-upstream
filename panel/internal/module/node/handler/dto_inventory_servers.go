@@ -1,6 +1,6 @@
 package handler
 
-// 服务器后台接口的请求与响应 DTO（JSON 形状对齐前端 screens/nodes/schemas.ts）。
+// 服务器后台接口的请求与响应 DTO（JSON 形状对齐前端 screens/servers/schemas.ts）。
 
 import (
 	"time"

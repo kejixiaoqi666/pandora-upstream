@@ -15,7 +15,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
-// 审计动作与对象类型（前端 security/logic.ts 的 ACTION_NAMES 同步）。
+// 审计动作与对象类型（前端 security/audit-actions.ts 的 ACTION_NAMES 同步）。
 const (
 	ActionIntegrityAck     = "integrity.acked"
 	ActionIntegrityUnack   = "integrity.unacked"

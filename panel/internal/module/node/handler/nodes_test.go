@@ -206,7 +206,7 @@ func TestInventoryUnknownFieldRejected(t *testing.T) {
 	}
 }
 
-// 前端会发的请求体（logic.ts、infra.ts、NodeOps.tsx）都能绑定，走到 service 的校验。
+// 前端会发的请求体（basic-form.ts、bind.ts、pools.ts、servers/server-form.ts、NodeOps.tsx）都能绑定，走到 service 的校验。
 func TestInventoryFrontendBodiesBind(t *testing.T) {
 	e := newInventoryEngine()
 	id := uuid.NewString()

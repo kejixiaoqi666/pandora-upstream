@@ -47,7 +47,7 @@ const (
 	RuleStatusExpired = "expired"
 )
 
-// 审计动作（前端 security/logic.ts 的 ACTION_NAMES 要有同名项）。
+// 审计动作（前端 security/audit-actions.ts 的 ACTION_NAMES 要有同名项）。
 const (
 	ActionDefenseRuleCreate  = "node.defense_rule.create"
 	ActionDefenseRuleConfirm = "node.defense_rule.confirm"

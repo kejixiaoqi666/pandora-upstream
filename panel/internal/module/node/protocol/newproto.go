@@ -22,7 +22,7 @@ const flessMaxListeners = 3
 const frawMaxCandidates = 16
 
 // statusExperimental 标在自研的三个协议（hy3、fless、fraw）上：线格式与认证还没过独立审查。
-// 面板照常保存、校验、下发这类节点；后台新建节点的协议列表缺省只列 stable（前端 nodes/logic.ts 的 isSelectable），所以缺省不显示。
+// 面板照常保存、校验、下发这类节点；后台新建节点的协议列表缺省只列 stable（前端 nodes/protocol-form.ts 的 isSelectable），所以缺省不显示。
 const statusExperimental = "experimental"
 
 // newProtocolSchemas 由 hysteria2 的 schema 派生 hy3，另加 fless、fraw。

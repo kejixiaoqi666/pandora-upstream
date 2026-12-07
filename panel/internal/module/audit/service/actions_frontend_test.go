@@ -16,7 +16,7 @@ var frontendOnlyActions = []string{"guard.site", "guard.subscription", "node.ret
 
 // TestAuditActionsMatchFrontend 是审计动作的前后端对照守卫：
 // 静态扫描 Go 源码（actions_scan_test.go）收集所有写进 audit Event.Action 的代号，
-// 与前端 panel/frontend/src/admin/screens/security/logic.ts 的 ACTION_NAMES 表双向比对。
+// 与前端 panel/frontend/src/admin/screens/security/audit-actions.ts 的 ACTION_NAMES 表双向比对。
 // 后端新增、改名、删除审计动作时，必须同步修改前端表；前端多出的代号只允许是访问日志伪动作并登记在 frontendOnlyActions。
 func TestAuditActionsMatchFrontend(t *testing.T) {
 	panelDir, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
@@ -46,7 +46,7 @@ func TestAuditActionsMatchFrontend(t *testing.T) {
 		t.Fatalf("只扫出 %d 个审计动作，扫描器坏了", len(actions))
 	}
 
-	logicPath := filepath.Join(panelDir, "frontend", "src", "admin", "screens", "security", "logic.ts")
+	logicPath := filepath.Join(panelDir, "frontend", "src", "admin", "screens", "security", "audit-actions.ts")
 	tsRaw, err := os.ReadFile(logicPath)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestAuditActionsMatchFrontend(t *testing.T) {
 	blockRe := regexp.MustCompile(`(?s)export const ACTION_NAMES: ReadonlyArray<readonly \[string, string\]> = \[\n(.*?)\n\]`)
 	matches := blockRe.FindStringSubmatch(tsSrc)
 	if len(matches) < 2 {
-		t.Fatal("logic.ts 里找不到 ACTION_NAMES（格式变了就改这里的解析）")
+		t.Fatal("audit-actions.ts 里找不到 ACTION_NAMES（格式变了就改这里的解析）")
 	}
 
 	entryRe := regexp.MustCompile(`(?m)^\s*\['([^']+)',`)
@@ -88,7 +88,7 @@ func TestAuditActionsMatchFrontend(t *testing.T) {
 			}
 			lines = append(lines, fmt.Sprintf("  %s  (%s)", act, firstPos))
 		}
-		t.Errorf("Go 写了这些审计动作，前端 ACTION_NAMES 没有中文名（在 panel/frontend/src/admin/screens/security/logic.ts 按代号排序加一行）：\n%s", strings.Join(lines, "\n"))
+		t.Errorf("Go 写了这些审计动作，前端 ACTION_NAMES 没有中文名（在 panel/frontend/src/admin/screens/security/audit-actions.ts 按代号排序加一行）：\n%s", strings.Join(lines, "\n"))
 	}
 
 	// 2. 前端有、Go 没有、且不在 frontendOnlyActions

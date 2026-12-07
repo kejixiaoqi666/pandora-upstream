@@ -25,7 +25,7 @@ const (
 	DefenseModeEnforce = "enforce"
 )
 
-// ActionDefenseSettingsUpdate 是修改防御开关的审计动作（前端 security/logic.ts 的 ACTION_NAMES 要有同名项）。
+// ActionDefenseSettingsUpdate 是修改防御开关的审计动作（前端 security/audit-actions.ts 的 ACTION_NAMES 要有同名项）。
 const ActionDefenseSettingsUpdate = "node.defense_settings.update"
 
 // DefenseSettings 是防御开关。Note 是最近一次修改的原因。
@@ -159,7 +159,7 @@ type DefenseGroupInput struct {
 	Note   string
 }
 
-// ActionDefenseGroupSettingsUpdate / Delete 是池覆盖的审计动作（前端 security/logic.ts 的 ACTION_NAMES 要有同名项）。
+// ActionDefenseGroupSettingsUpdate / Delete 是池覆盖的审计动作（前端 security/audit-actions.ts 的 ACTION_NAMES 要有同名项）。
 const (
 	ActionDefenseGroupSettingsUpdate = "node.defense_group_settings.update"
 	ActionDefenseGroupSettingsDelete = "node.defense_group_settings.delete"

@@ -29,7 +29,7 @@ const (
 	UpgradeTimedOut   = "timed_out"
 )
 
-// 面板侧「不能在线升级」的原因码（后台按码出中文文案，表在前端 nodes/infra.ts）。
+// 面板侧「不能在线升级」的原因码（后台按码出中文文案，表在前端 servers/upgrade.ts）。
 // 发布包级的四个（manifest_missing、signature_missing、manifest_invalid、binary_mismatch）也是 PdndTarget.Reason 的取值；
 // manifest_invalid、serial_not_newer 与节点回报的同名码意思相同。not_connected 也写进任务的 reason_code（下发时会话已断）。
 const (
