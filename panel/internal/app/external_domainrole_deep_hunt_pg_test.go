@@ -252,8 +252,17 @@ func TestExternalIntegrationsAndGuardSpoofingDeepHunt(t *testing.T) {
 		parts := strings.Split(strings.TrimRight(rawLink, "/"), "/")
 		prefix, victimTok := parts[len(parts)-2], parts[len(parts)-1]
 
-		// 开启防御拦截模式与自动封禁（auto_ban_hits=5）
-		s.exec(`UPDATE guard_settings SET mode = 'enforce', auto_ban = true, auto_ban_hits = 5, auto_ban_minutes = 60 WHERE id = 1`)
+		// 开启防御拦截模式与自动封禁（auto_ban_hits=5）；前置用例 TRUNCATE users CASCADE 会清空 guard_settings，故用 UPSERT 保底并在收尾恢复
+		s.exec(`INSERT INTO guard_settings (id, mode, auto_ban, auto_ban_hits, auto_ban_minutes)
+			VALUES (1, 'enforce', true, 5, 60)
+			ON CONFLICT (id) DO UPDATE
+			SET mode = EXCLUDED.mode, auto_ban = EXCLUDED.auto_ban, auto_ban_hits = EXCLUDED.auto_ban_hits, auto_ban_minutes = EXCLUDED.auto_ban_minutes`)
+		t.Cleanup(func() {
+			s.exec(`INSERT INTO guard_settings (id, mode, auto_ban)
+				VALUES (1, 'monitor', false)
+				ON CONFLICT (id) DO UPDATE SET mode = 'monitor', auto_ban = false`)
+			_ = s.svc.security.Reload(context.Background())
+		})
 		if err := s.svc.security.Reload(context.Background()); err != nil {
 			t.Fatalf("reload security: %v", err)
 		}
