@@ -21,25 +21,9 @@ import {
 import { AdvancedChips, AdvancedFilterPanel } from './AdvancedFilter'
 import { BulkBanForm } from './BulkBanForm'
 import { JOB_STATUS_VIEW, jobFilename, jobFinished, jobPercent, jobResultView } from './jobs'
-import {
-  assignableGroups,
-  BULK_EXPIRY,
-  BULK_STATUS,
-  bulkFilter,
-  bulkFormFromQuery,
-  EXPORT_MAX,
-  expiryOf,
-  expiryPreset,
-  generateForcedOpen,
-  generateProblems,
-  groupOptionLabel,
-  MAIL_MAX,
-  subExpiryView,
-  type BulkExpiry,
-  type BulkForm,
-  type BulkStatus,
-  type GenerateForm,
-} from './logic'
+import { assignableGroups, groupOptionLabel } from './groups'
+import { BULK_EXPIRY, BULK_STATUS, bulkFilter, bulkFormFromQuery, EXPORT_MAX, expiryOf, expiryPreset, generateForcedOpen, generateProblems, MAIL_MAX, type BulkExpiry, type BulkForm, type BulkStatus, type GenerateForm } from './bulk'
+import { subExpiryView } from './logic'
 import listCss from './List.module.css'
 import ops from './Ops.module.css'
 import { advChips, filterParam, patchAdv, type AdvKey, type UserFilterBody } from './user-filter'

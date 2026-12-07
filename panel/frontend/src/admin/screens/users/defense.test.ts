@@ -12,7 +12,7 @@ import {
   defenseRuleText,
   defenseUntilText,
 } from './defense'
-import { defenseSummary, DEFENSE_BAND_LABEL } from './logic'
+import { defenseSummary, DEFENSE_BAND_LABEL } from './defense'
 
 const NOW = new Date('2026-11-01T12:00:00Z')
 const inMinutes = (n: number) => new Date(NOW.getTime() + n * 60_000).toISOString()

@@ -2,40 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { ledgerLabel } from '../../../customer/screens/wallet/logic'
 import { extendedSchema, revealedSchema, rotatedSchema, userDetailSchema, usersSchema } from './queries'
 import { balanceEntryNote } from './ledger'
-import {
-  generateForcedOpen,
-  BALANCE_KINDS,
-  balanceCents,
-  balanceDeltaView,
-  balanceKindLabel,
-  currentSubscription,
-  deviceLimitLabel,
-  deviceView,
-  expiryView,
-  extendableSubscriptions,
-  extendedEnd,
-  expiredDays,
-  initial,
-  isPermanent,
-  lastSeenText,
-  isRescue,
-  listParams,
-  parseSort,
-  sortFromOption,
-  SORT_OPTIONS,
-  parsePageSize,
-  loginIps7d,
-  parseExtendDays,
-  parseYuan,
-  planKind,
-  rotatableSubscriptions,
-  shortId,
-  subExpiryView,
-  trafficView,
-  usageTone,
-  userLabel,
-  devicePolicyAutoBuild,
-} from './logic'
+import { generateForcedOpen } from './bulk'
+import { BALANCE_KINDS, balanceCents, balanceDeltaView, balanceKindLabel, currentSubscription, deviceLimitLabel, deviceView, expiryView, extendableSubscriptions, expiredDays, initial, isPermanent, lastSeenText, listParams, parseSort, sortFromOption, SORT_OPTIONS, parsePageSize, loginIps7d, parseYuan, planKind, rotatableSubscriptions, shortId, subExpiryView, trafficView, usageTone, userLabel } from './logic'
+import { extendedEnd, isRescue, parseExtendDays } from './extend'
+import { devicePolicyAutoBuild } from './groups'
 
 const NOW = new Date('2026-09-24T12:00:00Z')
 const days = (n: number) => new Date(NOW.getTime() + n * 86_400_000).toISOString()

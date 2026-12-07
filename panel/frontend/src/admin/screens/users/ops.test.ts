@@ -4,30 +4,10 @@ import { banSkippedText, hasAnyFilter } from './BulkBanForm'
 import { filterParam } from './user-filter'
 import { jobFilename, jobFinished, jobPercent, jobResultView } from './jobs'
 import { bulkPreviewSchema, devicesSchema, generationJobSchema, resetDoneSchema, trafficGrantedSchema, userGroupsSchema, type OnlineDevice } from './queries'
-import {
-  assignableGroups,
-  bulkFilter,
-  bulkFormFromQuery,
-  devicePolicyBody,
-  exclusivePoolsLabel,
-  exactEmail,
-  expiryOf,
-  expiryPreset,
-  generateProblems,
-  GROUP_DISABLE_NOTICE,
-  groupBlocker,
-  GROUP_DELETE_NOTICE,
-  groupOptionLabel,
-  groupRefs,
-  isOrderTarget,
-  nearLimit,
-  optionalReasonProblem,
-  parseGrantGB,
-  pips,
-  subName,
-  subLabel,
-  type GenerateForm,
-} from './logic'
+import { assignableGroups, devicePolicyBody, exclusivePoolsLabel, GROUP_DISABLE_NOTICE, groupBlocker, GROUP_DELETE_NOTICE, groupOptionLabel, groupRefs } from './groups'
+import { bulkFilter, bulkFormFromQuery, expiryOf, expiryPreset, generateProblems, type GenerateForm } from './bulk'
+import { exactEmail, isOrderTarget, nearLimit, optionalReasonProblem, pips, subName, subLabel } from './logic'
+import { parseGrantGB } from './extend'
 
 describe('用户组', () => {
   const g = { status: 'active' as const, users: 0, plans: 0, coupons: 0, exclusive_pools: [] as Array<{ id: string; name: string }> }

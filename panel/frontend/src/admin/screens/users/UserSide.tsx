@@ -9,7 +9,8 @@ import { okSchema, useInvalidateUsers, useUserGroups, useUserProfile, type UserD
 import css from './Detail.module.css'
 import { ResetPasswordDialog } from './dialogs'
 import { EmailDialog, NoteDialog, ReferrerDialog, TwoFactorResetDialog } from './UserEditDialogs'
-import { assignableGroups, groupOptionLabel, LOGIN_IPS_WARN, loginIps7d } from './logic'
+import { assignableGroups, groupOptionLabel } from './groups'
+import { LOGIN_IPS_WARN, loginIps7d } from './logic'
 
 type Dialog = 'email' | 'note' | 'referrer' | 'password' | 'twoFactor' | null
 

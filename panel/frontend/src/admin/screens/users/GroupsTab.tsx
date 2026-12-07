@@ -9,7 +9,7 @@ import { Button, ConfirmModal, Empty, Input, Modal, QueryView, Table, Tag, TextA
 import { useFailure } from '../../actions'
 import { PageActions } from '../../kit'
 import { groupSavedSchema, okSchema, useInvalidateUsers, useUserGroups, type UserGroup } from './queries'
-import { EXCLUSIVE_NONE_HINT, GROUP_DISABLE_NOTICE, GROUP_DELETE_NOTICE, exclusivePoolsLabel, groupBlocker, groupRefs } from './logic'
+import { EXCLUSIVE_NONE_HINT, GROUP_DISABLE_NOTICE, GROUP_DELETE_NOTICE, exclusivePoolsLabel, groupBlocker, groupRefs } from './groups'
 import gcss from './Groups.module.css'
 
 interface EditDraft {

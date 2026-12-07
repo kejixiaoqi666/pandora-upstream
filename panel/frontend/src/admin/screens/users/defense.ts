@@ -1,6 +1,5 @@
 import type { TagTone } from '../../../ui'
 import type { ProfileDefenseSource } from './queries'
-import { DEFENSE_BAND_LABEL } from './logic'
 
 // 用户详情「节点防御」区块的展示口径：纯函数，组件只负责摆放。
 // 归类与档位的名字、颜色与节点防御模块（screens/defense）同一套说法，运维在两处看到的是同一个词；
@@ -97,4 +96,25 @@ export function defenseEvidenceTitle(s: Pick<ProfileDefenseSource, 'evidence'>):
       return `${sign} ${e.detail}`
     })
     .join('｜')
+}
+
+// ===========================================================================
+// 防御视图（GET v1/users/{id}/profile 的 defense 块，node 侧按 IP 现算）
+// 档位名与风险色统一用节点防御模块的口径，免得两处各写一套
+// ===========================================================================
+export const DEFENSE_BAND_LABEL: Readonly<Record<string, string>> = {
+  low: '低',
+  watch: '留意',
+  elevated: '偏高',
+  high: '高',
+  severe: '极高',
+  '': '无数据',
+}
+
+/** 一句话结论：给不看细节的人也说得清现在是什么状况 */
+export function defenseSummary(d: { sources: readonly unknown[]; blocked: number; worst: string }): string {
+  if (d.sources.length === 0) return '这些 IP 在节点上没有防御记录。'
+  const band = DEFENSE_BAND_LABEL[d.worst] ?? DEFENSE_BAND_LABEL['']
+  const blocked = d.blocked > 0 ? `${d.blocked} 个来源当前被封` : '没有被封的来源'
+  return `最高风险 ${band} · ${blocked}`
 }

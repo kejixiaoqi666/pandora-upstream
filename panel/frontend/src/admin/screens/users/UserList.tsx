@@ -19,24 +19,8 @@ import {
 import { useInvalidateUsers, usePlanOptions, useUserGroups, useUsers, type UserRow } from './queries'
 import type { DetailTab } from './detail'
 import { dotTone, listStatusView } from './detail'
-import {
-  deviceView,
-  groupOptionLabel,
-  isStatusFilter,
-  lastSeenText,
-  listParams,
-  shortId,
-  sortFromOption,
-  SORT_OPTIONS,
-  sortOption,
-  STATUS_FILTERS,
-  subExpiryView,
-  trafficView,
-  userLabel,
-  USERS_PAGE_SIZES,
-  type StatusFilter,
-  type UserSort,
-} from './logic'
+import { deviceView, isStatusFilter, lastSeenText, listParams, shortId, sortFromOption, SORT_OPTIONS, sortOption, STATUS_FILTERS, subExpiryView, trafficView, userLabel, USERS_PAGE_SIZES, type StatusFilter, type UserSort } from './logic'
+import { groupOptionLabel } from './groups'
 import { bulkPlan, isDialogAction, isStatusAction, rowActions, STATUS_ACTIONS, type BulkKind, type RowActionKey } from './row-actions'
 import { AdvancedChips, AdvancedFilterPanel } from './AdvancedFilter'
 import { useSetStatus } from './status-action'

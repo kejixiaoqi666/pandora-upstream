@@ -4,7 +4,8 @@ import { Button, Input, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { trafficGrantedSchema, type SubscriptionRow, type UserDetail } from './queries'
 import { ActionModal } from '../../kit'
-import { GRANT_GB_PRESETS, parseGrantGB, planKind, subName } from './logic'
+import { GRANT_GB_PRESETS, parseGrantGB } from './extend'
+import { planKind, subName } from './logic'
 import css from './Users.module.css'
 
 // 加流量：POST v1/subscriptions/{id}/traffic-pack（幂等）。原因 11-10 起选填且不再在界面上填，请求体只有 bytes。

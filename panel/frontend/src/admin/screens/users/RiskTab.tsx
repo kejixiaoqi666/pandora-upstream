@@ -10,7 +10,8 @@ import { RequestNumber } from '../security/RequestNumber'
 import { defenseAsnText, defenseBandTone, defenseEvidenceTitle, defenseKindText, defenseKindTone, defenseLevelTone, defenseRiskText, defenseRuleText } from './defense'
 import css from './Detail.module.css'
 import { recentIps } from './detail'
-import { defenseSummary, LOGIN_IPS_WARN, loginIps7d, PROFILE_RISK_VIEW } from './logic'
+import { defenseSummary } from './defense'
+import { LOGIN_IPS_WARN, loginIps7d, PROFILE_RISK_VIEW } from './logic'
 
 export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
   const q = useUserProfile(d.id)
