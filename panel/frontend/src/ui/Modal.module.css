@@ -133,6 +133,29 @@
   }
 }
 
+/* 关闭：面板与遮罩一起淡出、面板沿进场的方向退回（ui/presence.ts 打 data-exit，播完才卸载）。
+ * 时长 --motion-dur-exit：后台与减少动态效果时为 0，等于直接关 */
+.overlay[data-exit] .panel {
+  animation: fall var(--motion-dur-exit) var(--motion-ease-in) forwards;
+}
+
+.overlay[data-exit]::backdrop {
+  animation: fade var(--motion-dur-exit) var(--motion-ease-in) forwards;
+}
+
+@keyframes fall {
+  to {
+    opacity: 0;
+    transform: translateY(var(--motion-shift));
+  }
+}
+
+@keyframes fade {
+  to {
+    opacity: 0;
+  }
+}
+
 /* --- < 640：底部抽屉，按钮通栏 ------------------------------------------ */
 @media (max-width: 639px) {
   .overlay {
@@ -163,12 +186,23 @@
     display: none;
   }
 
+  .overlay[data-exit] .panel {
+    animation-name: slide-down;
+  }
+
   .foot > button {
     flex: 1;
   }
 
   @keyframes slide-up {
     from {
+      transform: translateY(24px);
+      opacity: 0;
+    }
+  }
+
+  @keyframes slide-down {
+    to {
       transform: translateY(24px);
       opacity: 0;
     }

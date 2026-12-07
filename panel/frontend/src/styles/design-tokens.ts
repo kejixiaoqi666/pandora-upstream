@@ -200,7 +200,7 @@ export const RADIUS_SCALE: readonly ScaleToken[] = [
 ]
 
 // ---------------------------------------------------------------------------
-// 动效：时长与缓动只用这些令牌（规划第 9 节「过渡动画和微反馈」）。只动 transform 与 opacity。
+// 动效：时长与缓动只用这些令牌（规划第 9 节「过渡动画和微反馈」）。只动 transform 与 opacity（唯一例外：列表行移除时收起 height，见 design-spec 第 9 节「退出动效」）。
 // 缓动两种密度相同；时长与幅度随密度：舒适全开，紧凑只留状态反馈、≤ 150ms、没有回弹。
 // 系统开了「减少动态效果」时 tokens.css 的 @media 块把它们降成 REDUCED_MOTION 的值。
 // 弹簧曲线由 Motion Plus 的 generate_css_easing（spring，perceptual 0.3s，bounce 0.25）生成，
@@ -234,6 +234,7 @@ export const MOTION_TOKENS: readonly DensityToken[] = [
   d('--motion-dur-base', '220ms', '140ms', '提示条、列表增删、成功失败的状态变化'),
   d('--motion-dur-slow', '300ms', '140ms', '弹窗、抽屉、页面切换（页面切换只用户端）'),
   d('--motion-dur-spring', '550ms', '140ms', '配 --motion-ease-spring 用的总时长（含回弹）'),
+  d('--motion-dur-exit', '180ms', '0ms', '弹层收起、列表行移除（Motion 的 AnimatePresence 等它播完再卸载）；后台不播'),
   d('--motion-ease-spring', SPRING_CURVE, 'cubic-bezier(0.22, 1, 0.36, 1)', '按下回弹、开关滑块；紧凑没有回弹'),
   d('--motion-shift', '8px', '4px', '进场位移'),
   d('--motion-scale-press', '0.97', '1', '按下缩放；紧凑不缩放'),
@@ -246,6 +247,7 @@ export const REDUCED_MOTION: Readonly<Record<string, string>> = {
   '--motion-dur-base': '120ms',
   '--motion-dur-slow': '120ms',
   '--motion-dur-spring': '120ms',
+  '--motion-dur-exit': '0ms',
   '--motion-ease-spring': 'cubic-bezier(0.2, 0, 0, 1)',
   '--motion-shift': '0px',
   '--motion-scale-press': '1',

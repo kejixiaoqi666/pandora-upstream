@@ -13,7 +13,7 @@ globs:
   - `styles/roles.css`：角色令牌分共用块 `:root`（`ROLE_TOKENS`：颜色怎么用、字体、圆角、边框）和两个密度块（`DENSITY_ROLE_TOKENS`：控件高度、内边距、表格行高 `--row-h` / `--row-h-2`、字号映射、装饰开关）。两个密度块的键必须相同；守卫 `tests/tokens.test.ts`（还核对 roles.css 里没有 `data-app`、密度块不覆盖颜色与圆角）与 Storybook「设计规范/令牌核对」（浏览器算出的值）
   - 密度选择器不带 `:root`（`[data-density='compact']`），页面里一块区域也能单独换密度；引用字号的角色令牌（`--body-size`、`--button-font-size` 等）因此写在密度块里，var() 在声明处求值
   - 圆角一条刻度：tag 6、sm 8、md 10、lg 12、xl 16、pill 999；组件只用 `--radius-control`（md）、`--radius-card`（lg）、`--dialog-radius`（xl）
-  - 动效：时长与缓动只用 `--motion-*`（press 80、fast 140、base 220 / 140、slow 300 / 140、spring 550 / 140；紧凑全部 ≤ 150ms、没有回弹）；弹簧 `--motion-ease-spring` 是 Motion Plus `generate_css_easing` 生成的 `linear()`（perceptual 0.3s、bounce 0.25）。`prefers-reduced-motion: reduce` 在 tokens.css 里把位移、缩放、回弹归零、时长降到 120ms（`REDUCED_MOTION`），组件不各自判断。长按确认时长 `HOLD_CONFIRM_MS`（1200）在 `design-tokens.ts`，CSS 是 `--motion-dur-hold`
+  - 动效：时长与缓动只用 `--motion-*`（press 80、fast 140、base 220 / 140、slow 300 / 140、spring 550 / 140、exit 180 / 0；紧凑全部 ≤ 150ms、没有回弹、不播退出）；弹簧 `--motion-ease-spring` 是 Motion Plus `generate_css_easing` 生成的 `linear()`（perceptual 0.3s、bounce 0.25）。`prefers-reduced-motion: reduce` 在 tokens.css 里把位移、缩放、回弹归零、时长降到 120ms（`REDUCED_MOTION`），组件不各自判断。长按确认时长 `HOLD_CONFIRM_MS`（1200）在 `design-tokens.ts`，CSS 是 `--motion-dur-hold`
   - 组件里不写入口或密度分支。确实要入口选择器时用 `:root[data-app='…']`，现有一处：`Toast.module.css` 的用户端窄屏上移
   - 用户端也在用的组件（Skeleton、Toast、Empty、QueryView、Input、Tag、Segmented、ConfirmModal、Switch、Select、Modal、Button、CountBadge）只经角色令牌改外观
 - 颜色两端同一套：后台不再另有颜色覆盖（D1 删了 `html[data-app='admin']` 的 37 键与 `ADMIN_OVERRIDES` / `ADMIN_RADIUS`），怎么用见 `design-spec.md` 第 3 节；文字色在所有浅底（含 `--surface-3`、各 `-soft`）上 ≥ 4.5:1，Storybook 的无障碍检查不给任何 story 关对比度一条

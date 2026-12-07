@@ -290,6 +290,23 @@
   border-top: 1px solid var(--border);
 }
 
+/* 下线后这一行淡出并收起高度（ui/presence.ts 记下 --exit-h），下面的行顺着补上，不是一下跳上来。
+ * 等确认弹层退完（延迟一个 --motion-dur-exit）再收：同时播时这一行被弹层盖着，看不到少了哪一台 */
+.devItem[data-exit] {
+  overflow: hidden;
+  animation: dev-out var(--motion-dur-exit) var(--motion-ease-in) var(--motion-dur-exit) both;
+}
+
+@keyframes dev-out {
+  from {
+    height: var(--exit-h);
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
 /* 同名多条：<details> 折叠，summary 的样子照 kit 的行 */
 .devGroup summary {
   display: flex;

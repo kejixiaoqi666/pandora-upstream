@@ -255,8 +255,8 @@ describe('overlays', () => {
         当前设备需要重新登录
       </Modal>,
     )
-    expect(out).toContain('<dialog')
-    expect(out).not.toContain('退出登录？')
+    // 关着时整个 <dialog> 都不渲染（AnimatePresence 卸载它，退出动画播完才卸）
+    expect(out).toBe('')
   })
 
   it('Modal labels the dialog with its title', () => {

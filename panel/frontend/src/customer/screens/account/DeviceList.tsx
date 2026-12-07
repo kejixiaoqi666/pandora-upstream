@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { isApiError } from '../../../core/api'
-import { HoldButton, QueryView, useToast } from '../../../ui'
+import { AnimatePresence, HoldButton, QueryView, useExitAnimation, useToast } from '../../../ui'
 import { Btn, Icon, Row, Rows, SectionTitle, Sheet } from '../../kit'
 import css from './Account.module.css'
 import { useRevokeOtherSessions, useRevokeSession, useSessions, type Session } from './api'
@@ -52,23 +52,26 @@ export function DeviceList() {
                   <Row icon={deviceKind(current.user_agent) === 'phone' ? 'phone' : 'desk'} title={deviceName(current.user_agent)} sub="这台设备" />
                 </div>
               )}
-              {groups.map((g) => (
-                <div key={g.name} className={css.devItem}>
-                  {g.sessions.length === 1 ? (
-                    <Row
-                      icon={g.kind}
-                      title={g.name}
-                      sub={lastSeenLabel(g.sessions[0]!.last_seen_at)}
-                      value={<span className={css.kick}>下线</span>}
-                      chevron={false}
-                      className={css.devRow}
-                      onClick={() => askRevoke(g.sessions[0]!)}
-                    />
-                  ) : (
-                    <DeviceGroup name={g.name} kind={g.kind} sessions={g.sessions} onRevoke={askRevoke} />
-                  )}
-                </div>
-              ))}
+              {/* 下线的那台不是凭空消失：先淡出、收起高度，下面的行跟着补上来（看得出少了哪一台） */}
+              <AnimatePresence initial={false}>
+                {groups.map((g) => (
+                  <DevItem key={g.name}>
+                    {g.sessions.length === 1 ? (
+                      <Row
+                        icon={g.kind}
+                        title={g.name}
+                        sub={lastSeenLabel(g.sessions[0]!.last_seen_at)}
+                        value={<span className={css.kick}>下线</span>}
+                        chevron={false}
+                        className={css.devRow}
+                        onClick={() => askRevoke(g.sessions[0]!)}
+                      />
+                    ) : (
+                      <DeviceGroup name={g.name} kind={g.kind} sessions={g.sessions} onRevoke={askRevoke} />
+                    )}
+                  </DevItem>
+                ))}
+              </AnimatePresence>
             </Rows>
           )
         }}
@@ -84,8 +87,29 @@ export function DeviceList() {
   )
 }
 
+/** 设备列表的一行：被移除时先播退出（--motion-dur-exit），再卸载 */
+function DevItem({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useExitAnimation(ref)
+  return (
+    <div ref={ref} className={css.devItem}>
+      {children}
+    </div>
+  )
+}
+
 /** 同名的多条登录：折叠成一行（名字、次数、最近活跃），展开后每条一行可单独下线 */
-function DeviceGroup({ name, kind, sessions, onRevoke }: { name: string; kind: 'phone' | 'desk'; sessions: Session[]; onRevoke: (s: Session) => void }) {
+function DeviceGroup({
+  name,
+  kind,
+  sessions,
+  onRevoke,
+}: {
+  name: string
+  kind: 'phone' | 'desk'
+  sessions: Session[]
+  onRevoke: (s: Session) => void
+}) {
   const [all, setAll] = useState(false)
   const hidden = sessions.length - KIDS_SHOWN
   const shown = all || hidden <= 0 ? sessions : sessions.slice(0, KIDS_SHOWN)
@@ -125,23 +149,13 @@ function DeviceGroup({ name, kind, sessions, onRevoke }: { name: string; kind: '
   )
 }
 
-function RevokeConfirmSheet({
-  open,
-  session,
-  onClose,
-}: {
-  open: boolean
-  session: Session | null
-  onClose: () => void
-}) {
+function RevokeConfirmSheet({ open, session, onClose }: { open: boolean; session: Session | null; onClose: () => void }) {
   const toast = useToast()
   const revoke = useRevokeSession()
 
   const name = session ? deviceName(session.user_agent) : ''
   const icon = session && deviceKind(session.user_agent) === 'phone' ? 'phone' : 'desk'
-  const sub = session
-    ? `${lastSeenLabel(session.last_seen_at)} · 登录于 ${loginAtLabel(session.created_at)}`
-    : ''
+  const sub = session ? `${lastSeenLabel(session.last_seen_at)} · 登录于 ${loginAtLabel(session.created_at)}` : ''
 
   // 长按按满才执行：成功或失败都关掉弹层、用提示条说结果
   async function go() {

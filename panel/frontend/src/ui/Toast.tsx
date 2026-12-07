@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence, useExitAnimation } from './presence'
 import css from './Toast.module.css'
 
 export type ToastTone = 'ok' | 'danger'
@@ -51,10 +52,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const el = host.current
     if (!el || typeof el.showPopover !== 'function') return
-    if (items.length === 0) {
-      if (el.matches(':popover-open')) el.hidePopover()
-      return
-    }
+    // 最后一条收起时等它的退出动画播完再收容器（见下面 AnimatePresence 的 onExitComplete）
+    if (items.length === 0) return
     if (el.matches(':popover-open')) el.hidePopover()
     el.showPopover()
   }, [items])
@@ -70,26 +69,43 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div ref={host} popover="manual" className={css.host} role="status" aria-live="polite">
-        {items.map((t) => (
-          <div key={t.id} className={css.toast}>
-            <span className={t.tone === 'ok' ? css.dotOk : css.dotDanger} aria-hidden="true" />
-            <span>{t.message}</span>
-            {t.action && (
-              <button
-                type="button"
-                className={css.action}
-                onClick={() => {
-                  dismiss(t.id)
-                  t.action?.onClick()
-                }}
-              >
-                {t.action.label}
-              </button>
-            )}
-          </div>
-        ))}
+        {/* 到时收起时先淡出（--motion-dur-exit），不是一下没了 */}
+        <AnimatePresence
+          initial={false}
+          onExitComplete={() => {
+            const el = host.current
+            if (el && el.childElementCount === 0 && typeof el.hidePopover === 'function' && el.matches(':popover-open')) el.hidePopover()
+          }}
+        >
+          {items.map((t) => (
+            <ToastView key={t.id} item={t} onDismiss={dismiss} />
+          ))}
+        </AnimatePresence>
       </div>
     </ToastContext.Provider>
+  )
+}
+
+function ToastView({ item: t, onDismiss }: { item: ToastItem; onDismiss: (id: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useExitAnimation(ref)
+  return (
+    <div ref={ref} className={css.toast}>
+      <span className={t.tone === 'ok' ? css.dotOk : css.dotDanger} aria-hidden="true" />
+      <span>{t.message}</span>
+      {t.action && (
+        <button
+          type="button"
+          className={css.action}
+          onClick={() => {
+            onDismiss(t.id)
+            t.action?.onClick()
+          }}
+        >
+          {t.action.label}
+        </button>
+      )}
+    </div>
   )
 }
 

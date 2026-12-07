@@ -78,6 +78,17 @@
   }
 }
 
+.toast[data-exit] {
+  animation: sink var(--motion-dur-exit) var(--motion-ease-in) forwards;
+}
+
+@keyframes sink {
+  to {
+    opacity: 0;
+    transform: translateY(var(--motion-shift));
+  }
+}
+
 /* 用户端 959 以下有悬浮底部标签栏（64 高、离底 12），提示条抬到它上面（样稿 .toast） */
 @media (max-width: 959px) {
   :root[data-app='customer'] .host {

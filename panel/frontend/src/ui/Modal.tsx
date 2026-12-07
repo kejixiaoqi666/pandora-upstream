@@ -3,6 +3,7 @@ import { cx } from './cx'
 import css from './Modal.module.css'
 import { useModalDialog } from './useModalDialog'
 import { focusFirstError } from './focusError'
+import { AnimatePresence, useExitAnimation } from './presence'
 
 /** 弹窗宽度档位（设计稿）：sm=400、md=560、lg=720 是旧名字，等价于对应数字 */
 export type ModalWidth = 400 | 440 | 480 | 520 | 560 | 640 | 680 | 720 | 760
@@ -42,8 +43,15 @@ function resolveWidth(size: ModalProps['size']): number {
   return 400
 }
 
-export function Modal({
-  open,
+/**
+ * 关闭时先播退出动画（--motion-dur-exit：用户端 180ms，后台与减少动态效果时为 0），
+ * 播完才卸载、关掉 <dialog>；退出期间内容保持关之前的样子、不能再点
+ */
+export function Modal(props: ModalProps) {
+  return <AnimatePresence>{props.open && <ModalDialog {...props} />}</AnimatePresence>
+}
+
+function ModalDialog({
   onClose,
   title,
   eyebrow,
@@ -59,41 +67,41 @@ export function Modal({
   bodyClassName,
   children,
 }: ModalProps) {
-  const { ref, onCancel, onClick } = useModalDialog(open, onClose, dismissible)
+  // 挂着就是开着：关闭由 AnimatePresence 卸载它，useModalDialog 卸载时关掉 <dialog>
+  const { ref, onCancel, onClick } = useModalDialog(true, onClose, dismissible)
+  useExitAnimation(ref)
   const titleId = useId()
   const px = `${resolveWidth(size)}px`
 
   return (
     <dialog ref={ref} className={css.overlay} aria-labelledby={titleId} onCancel={onCancel} onClick={onClick}>
-      {open && (
-        <div
-          data-dialog-panel=""
-          tabIndex={-1}
-          className={cx(css.panel, tall && css.tall, divided && css.divided, className)}
-          style={{ width: px }}
-        >
-          <div className={css.head}>
-            {eyebrow != null && <div className={css.eyebrow}>{eyebrow}</div>}
-            <div className={css.titleRow}>
-              <h2 id={titleId} className={css.title}>
-                {title}
-              </h2>
-              {headExtra}
-            </div>
-            {subtitle != null && <div className={css.subtitle}>{subtitle}</div>}
+      <div
+        data-dialog-panel=""
+        tabIndex={-1}
+        className={cx(css.panel, tall && css.tall, divided && css.divided, className)}
+        style={{ width: px }}
+      >
+        <div className={css.head}>
+          {eyebrow != null && <div className={css.eyebrow}>{eyebrow}</div>}
+          <div className={css.titleRow}>
+            <h2 id={titleId} className={css.title}>
+              {title}
+            </h2>
+            {headExtra}
           </div>
-          {children != null && <div className={cx(css.body, bodyClassName)}>{children}</div>}
-          {(actions != null || footerStart != null) && (
-            // 点底部操作后，若表单里出现了出错字段（前端校验或后端 422），滚到并聚焦第一个（对比实验第 2 条、P1）。
-            // 取消、成功（弹窗已关）时没有出错字段，落空即无操作；范围限这个弹窗。
-            <div className={css.foot} onClickCapture={() => focusFirstError(ref.current ?? undefined)}>
-              {footerStart}
-              <span className={css.grow} />
-              {actions}
-            </div>
-          )}
+          {subtitle != null && <div className={css.subtitle}>{subtitle}</div>}
         </div>
-      )}
+        {children != null && <div className={cx(css.body, bodyClassName)}>{children}</div>}
+        {(actions != null || footerStart != null) && (
+          // 点底部操作后，若表单里出现了出错字段（前端校验或后端 422），滚到并聚焦第一个（对比实验第 2 条、P1）。
+          // 取消、成功（弹窗已关）时没有出错字段，落空即无操作；范围限这个弹窗。
+          <div className={css.foot} onClickCapture={() => focusFirstError(ref.current ?? undefined)}>
+            {footerStart}
+            <span className={css.grow} />
+            {actions}
+          </div>
+        )}
+      </div>
     </dialog>
   )
 }

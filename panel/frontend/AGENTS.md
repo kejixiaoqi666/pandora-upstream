@@ -15,7 +15,7 @@
   - Vite 的 `base` 保持 `'./'`
   - 请求路径只写 `v1/...`，不写 `/v1` 或绝对 URL；`resolveApiUrl` 会拒绝不合规的写法
   - 页面地址只用 hash 路由。用户端根下还有订阅通配 `/:prefix/:token`（`panel/internal/module/subscription/handler/handler.go` 的 `RegisterRoot`），任何两段式路径都会撞上
-- 依赖：运行时依赖只有 react、react-dom、@tanstack/react-query、zod，加图标库 Hugeicons Pro（`@hugeicons/react` 与 `@hugeicons-pro/core-stroke-rounded`，构建时把用到的图标打进产物，运行时不外取），再加工单图片压缩的 `@jsquash/webp`（Google Squoosh 的 libwebp 编码器，wasm 随包自带、只在 worker 里用，12-05 用户同意；它带进的 `wasm-feature-detect` 一并算在内），不引入任何 UI 组件库
+- 依赖：运行时依赖只有 react、react-dom、@tanstack/react-query、zod，加图标库 Hugeicons Pro（`@hugeicons/react` 与 `@hugeicons-pro/core-stroke-rounded`，构建时把用到的图标打进产物，运行时不外取），再加工单图片压缩的 `@jsquash/webp`（Google Squoosh 的 libwebp 编码器，wasm 随包自带、只在 worker 里用，12-05 用户同意；它带进的 `wasm-feature-detect` 一并算在内），再加 `motion`（只用 `AnimatePresence` / `usePresence` 做退出动画，经 `ui/presence.ts`；12-07 xiaobai 提出引入，用法见 `design-spec.md` 第 9 节「退出动效」；它带进的 `framer-motion`、`motion-dom`、`motion-utils` 一并算在内），不引入任何 UI 组件库
   - Pro 包走私有源 `npm.collectui.pro`，令牌叫 `HUGEICONS_NPM_TOKEN`：CI 与发版是仓库密钥，只在装依赖那一步经 `NODE_AUTH_TOKEN` 传入；Amp 的 orb 里是同名的项目 secret，`.agents/setup` 在 `~/.npmrc` 里写变量引用（令牌本身不落盘）。令牌失效只会让装依赖失败，已发的包不受影响
   - `package.json` 里版本全部精确锁定，不写 `^` 或 `~`
   - 装依赖只走 `npm ci`（`panel/Makefile` 的 `frontend-check` / `frontend-embed`）
