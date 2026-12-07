@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { isApiError } from '../core/api'
+import { passwordProblem } from '../core/password'
 import { failureText } from '../core/error-ref'
 import { useRuntime } from '../shell/runtime'
 import { Button, Modal, PasswordInput, useToast } from '../ui'
@@ -13,12 +14,6 @@ export function passwordStrength(value: string): number {
   return Math.min(4, Math.floor(value.length / 4))
 }
 
-// 前端先按契约拦：后台新密码至少 12 位、同时含字母和数字（后端 identity 同样按 12 位校验，这里先拦只为少一次往返）
-function validateNew(value: string): string | null {
-  if (value.length < 12) return '新密码至少 12 位'
-  if (!/[a-z]/i.test(value) || !/\d/.test(value)) return '新密码必须同时包含字母和数字'
-  return null
-}
 
 export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return open ? <ChangePasswordForm onClose={onClose} /> : null
@@ -35,7 +30,7 @@ function ChangePasswordForm({ onClose }: { onClose: () => void }) {
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault()
-    const nextError = validateNew(next)
+    const nextError = passwordProblem(next, true)
     if (!current || nextError) {
       setErrors({ current: current ? undefined : '请输入当前密码', next: nextError ?? undefined })
       return

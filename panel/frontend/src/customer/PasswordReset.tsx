@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { isApiError } from '../core/api'
+import { passwordProblem } from '../core/password'
 import { useRuntime } from '../shell/runtime'
 import { Input } from '../ui/Input'
 import { PasswordInput } from '../ui/PasswordInput'
@@ -26,12 +27,6 @@ const completeSchema = z.object({ ok: z.literal(true) })
 
 const message = failureText
 
-/** 与注册同一套本地预检：至少 8 位、同时有字母和数字（后端仍是最终裁判） */
-function resetPasswordProblem(value: string): string | null {
-  if (value.length < 8) return '密码至少 8 位'
-  if (!/[a-z]/i.test(value) || !/\d/.test(value)) return '密码必须同时包含字母和数字'
-  return null
-}
 
 export function PasswordResetForm({ onDone, onCancel }: { onDone: (email: string) => void; onCancel: () => void }) {
   const { api } = useRuntime()
@@ -85,7 +80,7 @@ export function PasswordResetForm({ onDone, onCancel }: { onDone: (email: string
     event.preventDefault()
     const next: typeof errors = {}
     if (!/^\d{6}$/.test(code)) next.code = '验证码为 6 位数字'
-    const problem = resetPasswordProblem(password)
+    const problem = passwordProblem(password)
     if (problem) next.password = problem
     if (next.code || next.password) return setErrors(next)
     setBusy(true)

@@ -343,13 +343,6 @@ export function parseYuan(input: string): number | null {
   return negative ? -cents : cents
 }
 
-/** 与 identity/service validatePassword 同一策略的前端预检；返回问题描述或 null */
-export function passwordProblem(p: string): string | null {
-  if ([...p].length < 8) return '密码至少需要 8 个字符'
-  if (new TextEncoder().encode(p).length > 256) return '密码过长'
-  if (!/\p{L}/u.test(p) || !/\p{Nd}/u.test(p)) return '密码必须同时包含字母和数字'
-  return null
-}
 
 // ===========================================================================
 // 用户组：删除前的拦截与「被引用」列（后端 409 的情况，按同样的先后顺序）

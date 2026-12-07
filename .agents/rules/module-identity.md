@@ -24,6 +24,7 @@ globs:
 ## 口令与 Argon2id
 - Argon2id 走 `passwordHasher` 的两道并发闸（public、admin 各一），排不上回 503；一律在事务外算好再开事务（`panel/internal/module/identity/service/password.go`）。参数内嵌在 PHC 串里，调强后随登录静默重算。
 - 口令策略只有长度与「同时含字母和数字」，不加大写、符号组合规则。管理员（`StaffGuard.IsStaff`）至少 12 位：看账号不看入口，从用户端改密也一样（`validatePassword`）。
+- 前端的口令预检只有 `panel/frontend/src/core/password.ts` 一份（注册、找回、用户端改密、后台设密码、管理员改自己的密码与假后端都用它），与 `validatePassword` 对同一张用例表 `panel/frontend/src/core/password-cases.json` 跑测试（Go 的 `TestValidatePasswordMatchesFrontendCases`、前端 `core/password.test.ts`）；改规则两边与表一起改。12-07 之前注册页、找回页只认英文字母和半角数字，拦下过后端接受的口令。
 - 改密：15 分钟错 5 次后一律 429；成功后用户端保留当前会话、吊销其余，后台连当前会话一起吊销（`ChangePassword`）。
 - 开启两步验证（`EnableTwoFactor`）在同一事务里吊销本人其余会话、保留当前会话（协调线程 11-30 定，与用户端改密同口径）：开启前被人拿到的会话不能长期绕开第二步。守卫 `two_factor_pg_test.go` 的 `TestPGTwoFactorEnableAndVerify`。
 - 重新生成恢复码 `POST /v1/me/two-factor/recovery-codes`（`{password, code}`，两端都有，进后台只读放行表）：口令与改密共用失败计数，`code` 收一次动态码或一个剩余的恢复码，在事务里核对后经 `repo.ReplaceRecoveryCodes` 整批换成 10 个新码（开启时也用它），回新码明文。**不吊销任何会话**：能答出口令和第二因素的就是本人，旧码随整批替换作废即可。审计 `user.two_factor_recovery_regenerated`（`left_before`、`recovery_codes` 条数，不带码）。剩余个数照旧由 `GET /me/two-factor` 的 `recovery_codes` 给，前端剩不到 3 个标黄。守卫 `TestPGTwoFactorRegenerate*`。

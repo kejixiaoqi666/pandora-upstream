@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
+import { passwordProblem } from '../src/core/password.ts'
 import { shareAppearance } from './mock/admin/content.ts'
 import { ADMIN_MODULES } from './mock/admin/index.ts'
 import { readSharedSiteName, readSharedTheme } from './mock/appearance-share.ts'
@@ -436,8 +437,8 @@ export function mockApi(app: MockApp): Plugin {
       if (!reg) return fail(res, 403, 'forbidden', '注册已过期，请重新获取验证码')
       if (reg.code !== null && reg.code !== str(body.code)) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { code: '验证码错误或已失效，请重新获取' })
       const password = str(body.password)
-      if (password.length < 8) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: '密码至少需要 8 个字符' })
-      if (!/[a-z]/i.test(password) || !/\d/.test(password)) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: '密码必须同时包含字母和数字' })
+      const passwordRule = passwordProblem(password)
+      if (passwordRule) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: passwordRule })
       // 同 Go CompleteRegistration：邮箱已有账号回过期，不透露邮箱注册了没有
       if (users.has(reg.email)) return fail(res, 403, 'forbidden', '注册已过期，请重新获取验证码')
       registrations.delete(str(body.registration_token))
@@ -470,8 +471,8 @@ export function mockApi(app: MockApp): Plugin {
       const invalid = () => fail(res, 422, 'validation_failed', '请求参数校验未通过', { code: '验证码错误或已失效，请重新获取' })
       if (!/^\d{6}$/.test(str(body.code))) return invalid()
       const password = str(body.new_password)
-      if (password.length < 8) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: '密码至少需要 8 个字符' })
-      if (!/[a-z]/i.test(password) || !/\d/.test(password)) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: '密码必须同时包含字母和数字' })
+      const passwordRule = passwordProblem(password)
+      if (passwordRule) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: passwordRule })
       const pending = resets.get(email)
       const user = users.get(email)
       if (!pending || !user || pending.attempts >= 5) return invalid()
@@ -607,7 +608,8 @@ export function mockApi(app: MockApp): Plugin {
         if (!oldPw || !newPw) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { old_password: '当前密码必填', new_password: '新密码必填' })
         if (oldPw !== user.password) return fail(res, 401, 'unauthorized', '当前密码不正确')
         if (newPw === oldPw) return fail(res, 400, 'bad_request', '新密码不能与当前密码相同')
-        if (newPw.length < 12) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: '密码至少需要 12 个字符' })
+        const passwordRule = passwordProblem(newPw, true)
+        if (passwordRule) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: passwordRule })
         user.password = newPw
         for (const [token, s] of sessions) if (s.userId === user.userId) sessions.delete(token)
         dropFamiliesOf(user.userId)

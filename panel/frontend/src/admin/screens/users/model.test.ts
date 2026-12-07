@@ -29,7 +29,6 @@ import {
   orderWhat,
   parseExtendDays,
   parseYuan,
-  passwordProblem,
   planKind,
   rotatableSubscriptions,
   shortId,
@@ -225,14 +224,6 @@ describe('订单与输入', () => {
     expect(parseYuan('0')).toBeNull()
     expect(parseYuan('1.234')).toBeNull()
     expect(parseYuan('abc')).toBeNull()
-  })
-
-  it('密码策略与后端一致：8 位、字母 + 数字、≤ 256 字节', () => {
-    expect(passwordProblem('abc123')).toBe('密码至少需要 8 个字符')
-    expect(passwordProblem('abcdefgh')).toBe('密码必须同时包含字母和数字')
-    expect(passwordProblem('密码密码密码1234')).toBeNull()
-    expect(passwordProblem(`a1${'x'.repeat(300)}`)).toBe('密码过长')
-    expect(passwordProblem('pandora2026')).toBeNull()
   })
 })
 

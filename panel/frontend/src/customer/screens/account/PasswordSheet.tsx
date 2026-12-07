@@ -4,7 +4,8 @@ import { Btn, Sheet } from '../../kit'
 import { useCustomerMe } from '../../queries'
 import css from './Account.module.css'
 import { useChangePassword } from './api'
-import { passwordErrors, validateNewPassword, type PasswordErrors } from './model'
+import { passwordProblem } from '../../../core/password'
+import { passwordErrors, type PasswordErrors } from './model'
 
 export function PasswordSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast()
@@ -25,7 +26,7 @@ export function PasswordSheet({ open, onClose }: { open: boolean; onClose: () =>
     event.preventDefault()
     const local: PasswordErrors = {}
     if (!oldPw) local.old = '请输入当前密码'
-    const rule = validateNewPassword(newPw)
+    const rule = passwordProblem(newPw)
     if (rule) local.next = rule
     else if (newPw === oldPw) local.next = '新密码不能与当前密码相同'
     setErrors(local)

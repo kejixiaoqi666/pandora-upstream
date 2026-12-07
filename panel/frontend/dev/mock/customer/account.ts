@@ -1,4 +1,5 @@
 import { createHash, randomInt } from 'node:crypto'
+import { passwordProblem } from '../../../src/core/password.ts'
 import { issueQuickLogin } from '../quick-login.ts'
 import type { MockContext, MockModule } from '../types.ts'
 import { isUuid, readStrict } from './billing.ts'
@@ -136,13 +137,6 @@ function sessionView(s: SessionFixture, current: boolean) {
   }
 }
 
-/** 与 crypto.ValidatePassword 同序 */
-function passwordRule(pw: string): string | null {
-  if ([...pw].length < 8) return '密码至少需要 8 个字符'
-  if (Buffer.byteLength(pw) > 256) return '密码过长'
-  if (!/\p{L}/u.test(pw) || !/\p{Nd}/u.test(pw)) return '密码必须同时包含字母和数字'
-  return null
-}
 
 function newBindCode(): string {
   const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
@@ -226,7 +220,7 @@ export const account: MockModule = {
       if (!oldPw || !newPw) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { old_password: '必填', new_password: '必填' })
       if (oldPw !== ctx.user.password) return ctx.fail(401, 'unauthorized', '当前密码不正确')
       if (newPw === oldPw) return ctx.fail(400, 'bad_request', '新密码不能与当前密码相同')
-      const rule = passwordRule(newPw)
+      const rule = passwordProblem(newPw)
       if (rule) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { password: rule })
       ctx.user.password = newPw
       stateOf(ctx.user.userId).others = []

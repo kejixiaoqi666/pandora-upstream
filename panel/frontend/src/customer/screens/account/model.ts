@@ -76,13 +76,6 @@ export function groupDevices<T extends { user_agent: string; last_seen_at: strin
 // ---------------------------------------------------------------------------
 // 改密码（契约用户端-10 POST v1/me/password）
 // ---------------------------------------------------------------------------
-/** 与后端 crypto.ValidatePassword 同一套规则与先后：≥ 8 字符、≤ 256 字节、同时含字母和数字（unicode.IsLetter / IsDigit）；通过返回 null */
-export function validateNewPassword(pw: string): string | null {
-  if ([...pw].length < 8) return '密码至少需要 8 个字符'
-  if (new TextEncoder().encode(pw).length > 256) return '密码过长'
-  if (!/\p{L}/u.test(pw) || !/\p{Nd}/u.test(pw)) return '密码必须同时包含字母和数字'
-  return null
-}
 
 export interface PasswordErrors {
   old?: string

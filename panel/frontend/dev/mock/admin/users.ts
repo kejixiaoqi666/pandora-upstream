@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { passwordProblem } from '../../../src/core/password.ts'
 import type { MockContext, MockModule } from '../types.ts'
 import { editRoutes } from './users-edit.ts'
 import { matchesIdentity, matchesSubMoney, matchesTrafficPaid, parseUserSort, parseUsersFilter, sortUsers, type MockUserFilter } from './users-filter.ts'
@@ -492,13 +493,6 @@ const reasonOk = (v: unknown) => typeof v === 'string' && [...v.trim()].length >
 /** 选填原因（11-10 起）：缺省或空串都行，给了就限字数 */
 const optionalReasonOk = (v: unknown, max: number) => v === undefined || (typeof v === 'string' && [...v.trim()].length <= max)
 const findUser = (ctx: MockContext) => users.find((u) => u.id === ctx.params.id)
-
-function passwordProblem(p: string): string | null {
-  if ([...p].length < 8) return '密码至少需要 8 个字符'
-  if (Buffer.byteLength(p) > 256) return '密码过长'
-  if (!/\p{L}/u.test(p) || !/\p{Nd}/u.test(p)) return '密码必须同时包含字母和数字'
-  return null
-}
 
 /** 套餐列表的「有效订阅」（plans-store.ts 用）：与 catalog/service ListPlans 同口径，status 为 active */
 export function activeSubscriptions(planId: string): number {

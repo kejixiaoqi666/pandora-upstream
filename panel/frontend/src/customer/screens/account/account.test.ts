@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../../core/api'
 import { preferenceSchema, quickLoginSchema, sessionSchema, telegramSchema } from './api'
-import { BIND_CODE_TTL_MS, PREF_ROWS, bindDeadline, deviceKind, deviceName, formatCountdown, lastSeenLabel, loginAtLabel, passwordErrors, secondsLeft, groupDevices, shortUserId, telegramDeepLink, twoFactorLead, twoFactorSub, validateNewPassword } from './model'
+import { BIND_CODE_TTL_MS, PREF_ROWS, bindDeadline, deviceKind, deviceName, formatCountdown, lastSeenLabel, loginAtLabel, passwordErrors, secondsLeft, groupDevices, shortUserId, telegramDeepLink, twoFactorLead, twoFactorSub } from './model'
 
 const UA = {
   chromeMac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36',
@@ -74,15 +74,6 @@ describe('账号安全', () => {
     expect(lastSeenLabel('2026-09-25T11:40:00Z', now)).toBe('20 分钟前活跃')
     expect(lastSeenLabel('2026-09-25T09:00:00Z', now)).toBe('3 小时前活跃')
     expect(lastSeenLabel('2026-09-20T09:00:00Z', now)).toMatch(/^\d{2}-\d{2} 活跃$/)
-  })
-
-  it('新密码：长度、字节上限、字母与数字，与后端同序', () => {
-    expect(validateNewPassword('abc123')).toBe('密码至少需要 8 个字符')
-    expect(validateNewPassword('abcdefgh')).toBe('密码必须同时包含字母和数字')
-    expect(validateNewPassword('12345678')).toBe('密码必须同时包含字母和数字')
-    expect(validateNewPassword('密码安全很重要12')).toBeNull()
-    expect(validateNewPassword(`${'密'.repeat(86)}1`)).toBe('密码过长')
-    expect(validateNewPassword('pandora-2026')).toBeNull()
   })
 
   it('改密错误落位：401 落当前密码、400 与 fields.password 落新密码、其余落表单', () => {

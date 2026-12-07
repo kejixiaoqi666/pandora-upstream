@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react'
 import { z } from 'zod'
 import { isApiError, type ApiClient } from '../core/api'
+import { passwordProblem } from '../core/password'
 import { isChallenge, loginResultSchema, type SecondFactorChallenge } from '../core/second-factor'
 import type { TokenStore } from '../core/token'
 import { useRuntime } from '../shell/runtime'
@@ -57,12 +58,6 @@ async function loginWithPassword(api: ApiClient, tokens: TokenStore, email: stri
 interface LoginNotice {
   email: string
   text: string
-}
-
-function passwordProblem(value: string): string | null {
-  if (value.length < 8) return '密码至少 8 位'
-  if (!/[a-z]/i.test(value) || !/\d/.test(value)) return '密码必须同时包含字母和数字'
-  return null
 }
 
 export function AuthPage({
