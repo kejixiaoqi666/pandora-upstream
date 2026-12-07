@@ -6,24 +6,9 @@ import { planResponseSchema, useApplyPlan, usePlans, usePoolOptions, type PlanKi
 import { useCatalogFailure } from './failure'
 import { PlanPreview } from './PlanPreview'
 import { previewFromForm } from './preview-model'
-import {
-  codeHint,
-  createBody,
-  createFieldKey,
-  createProblems,
-  createdToast,
-  emptyCreate,
-  resetLimitLabel,
-  tierHint,
-  TIERS,
-  pickPool,
-  TRAFFIC_RESET_OPTIONS,
-  trafficFieldLabel,
-  type CreateForm,
-  type Fields,
-  type TierKey,
-  DESCRIPTION_HINT,
-} from './logic'
+import { codeHint } from './plan-code'
+import { createBody, createFieldKey, createProblems, createdToast, emptyCreate, type CreateForm } from './form'
+import { resetLimitLabel, tierHint, TIERS, pickPool, TRAFFIC_RESET_OPTIONS, trafficFieldLabel, type Fields, type TierKey, DESCRIPTION_HINT } from './logic'
 import css from './Plans.module.css'
 
 export function CreateModal(props: {

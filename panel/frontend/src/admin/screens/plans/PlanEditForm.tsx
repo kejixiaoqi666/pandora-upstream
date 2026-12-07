@@ -5,27 +5,8 @@ import { useUserGroups } from '../users/queries'
 import { assignableGroups, groupOptionLabel } from '../users/logic'
 import { usePlanPools, VISIBILITIES, type PlanDetail, type Visibility } from './queries'
 import css from './Detail.module.css'
-import {
-  canSyncExisting,
-  DESCRIPTION_HINT,
-  editBody,
-  editDirty,
-  editFieldKey,
-  editForm,
-  editProblems,
-  MAX_BOOST_TIERS,
-  pickPool,
-  poolBindingWarning,
-  resetLimitLabel,
-  savedToast,
-  TIERS,
-  tierHint,
-  trafficFieldLabel,
-  VISIBILITY_LABELS,
-  type BoostRowForm,
-  type EditForm,
-  type Fields,
-} from './logic'
+import { canSyncExisting, editBody, editDirty, editFieldKey, editForm, editProblems, MAX_BOOST_TIERS, savedToast, type BoostRowForm, type EditForm } from './form'
+import { DESCRIPTION_HINT, pickPool, poolBindingWarning, resetLimitLabel, TIERS, tierHint, trafficFieldLabel, VISIBILITY_LABELS, type Fields } from './logic'
 import { useSavePlan } from './write'
 
 const VISIBILITY_OPTIONS = VISIBILITIES.map((v) => ({ value: v, label: VISIBILITY_LABELS[v] }))

@@ -1,21 +1,12 @@
-import { formatMoney } from '../../../core/format'
+import { formatMoney, formatBytes, formatCount } from '../../../core/format'
 import type { PlanDetail, PlanRow } from './queries'
-import {
-  activePrices,
-  bytesToGb,
-  emptyCreate,
-  periodLabel,
-  salesBody,
-  salesForm,
-  strOrNull,
-  tierOf,
-  yuanText,
-  type CreateForm,
-  type TierKey,
-} from './logic'
+import { activePrices, bytesToGb, periodLabel, strOrNull, tierOf, yuanText, type TierKey, trafficSuffix } from './logic'
+import { emptyCreate, salesBody, salesForm, type CreateForm } from './form'
+import type { PlanKind, PlanStatus } from './schemas'
 
 // ---------------------------------------------------------------------------
-// 套餐列表的行内操作：价格标签、权限组名、新购 / 续费开关、待发布提示、行菜单、复制成新套餐。
+// 套餐列表的行内操作：价格标签、权限组名、新购 / 续费开关、待发布提示、行菜单、复制成新套餐；
+// 文件末尾是列表的筛选、排序、计数与额度一格（12-07 从 logic.ts 并进来，只搬不改）。
 // 全是纯函数，配单测；调接口与弹窗在 PlanList.tsx。
 // ---------------------------------------------------------------------------
 
@@ -178,4 +169,82 @@ export function canMove(rows: readonly PlanRow[], id: string, dir: 'up' | 'down'
   const at = rows.findIndex((r) => r.id === id)
   const neighbor = rows[dir === 'up' ? at - 1 : at + 1]
   return at >= 0 && neighbor !== undefined && (neighbor.visibility === 'hidden') === (rows[at]!.visibility === 'hidden')
+}
+
+// ===========================================================================
+// 列表
+// ===========================================================================
+export type KindFilter = 'all' | PlanKind
+
+/** inuse（缺省）= 草稿、还能新购、或还有有效订阅的；把停售且没人用的旧套餐藏起来（2026-11-09 后台 UI 第 1 批） */
+export type StatusFilter = 'inuse' | 'all' | PlanStatus
+
+export function isKindFilter(v: string | null): v is KindFilter {
+  return v === 'all' || v === 'subscription' || v === 'one_time'
+}
+
+export function isStatusFilter(v: string | null): v is StatusFilter {
+  return v === 'inuse' || v === 'all' || v === 'draft' || v === 'active'
+}
+
+/** 在用：还没上架的草稿、开着新购的、或还有人在用的 */
+function isInUse(r: Pick<PlanRow, 'status' | 'allow_new_purchase' | 'active_subscriptions'>): boolean {
+  return r.status === 'draft' || r.allow_new_purchase || r.active_subscriptions > 0
+}
+
+function statusMatches(r: PlanRow, status: StatusFilter): boolean {
+  if (status === 'all') return true
+  if (status === 'inuse') return isInUse(r)
+  return r.status === status
+}
+
+/** 状态筛选：在用、全部、已发布、草稿；类型与搜索词叠加 */
+export function filterPlans(rows: readonly PlanRow[], f: { kind: KindFilter; status: StatusFilter; q: string }): PlanRow[] {
+  const q = f.q.trim().toLowerCase()
+  return rows.filter((r) => {
+    if (f.kind !== 'all' && r.kind !== f.kind) return false
+    if (!statusMatches(r, f.status)) return false
+    if (q && !r.name.toLowerCase().includes(q) && !r.code.toLowerCase().includes(q)) return false
+    return true
+  })
+}
+
+/** 套餐列表排序：后端已经按正式排序号返回；只把用户端隐藏的套餐整体挪到最后，保持每组原有顺序。 */
+export function sortPlans(rows: readonly PlanRow[]): PlanRow[] {
+  return rows.filter((r) => r.visibility !== 'hidden').concat(rows.filter((r) => r.visibility === 'hidden'))
+}
+
+/** 类型页签计数：只按状态筛，不看搜索词（与设计稿一致） */
+export function kindCounts(rows: readonly PlanRow[], status: StatusFilter): Record<KindFilter, number> {
+  const out: Record<KindFilter, number> = { all: 0, subscription: 0, one_time: 0 }
+  for (const r of rows) {
+    if (!statusMatches(r, status)) continue
+    out.all++
+    out[r.kind]++
+  }
+  return out
+}
+
+/** 「在用」筛选藏掉了几个（停售且没人用的）；别的筛选不提示 */
+export function hiddenRetiredCount(rows: readonly PlanRow[], status: StatusFilter): number {
+  return status === 'inuse' ? rows.filter((r) => !isInUse(r)).length : 0
+}
+
+export const STATUS_FILTER_OPTIONS = [
+  { value: 'inuse', label: '在用' },
+  { value: 'all', label: '全部' },
+  { value: 'active', label: '已发布' },
+  { value: 'draft', label: '草稿' },
+] as const
+
+/** 列表卡片的全部文案 */
+/** 列表「额度」一格：流量（订阅按周期或每月、一次性是总量）与设备数，写成一行；「有效订阅」列的数字 */
+export function planListView(row: PlanRow): { quota: string; devices: string; subs: string } {
+  const quota =
+    row.traffic_bytes === null
+      ? '不限流量'
+      : row.kind === 'subscription'
+        ? `${formatBytes(row.traffic_bytes)} / ${trafficSuffix(row.traffic_reset)}`
+        : `${formatBytes(row.traffic_bytes)} 总量`
+  return { quota, devices: row.max_devices === null ? '设备不限' : `${row.max_devices} 台`, subs: formatCount(row.active_subscriptions) }
 }

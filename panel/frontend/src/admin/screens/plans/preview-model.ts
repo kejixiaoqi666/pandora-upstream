@@ -1,7 +1,9 @@
 import { formatMoney } from '../../../core/format'
 import type { PlanDetail, PlanRow, PriceRow } from './queries'
 import { priceChips } from './list-actions'
-import { parseAmount, parseOptionalInt, planListView, TIERS, type CreateForm } from './logic'
+import { parseAmount, parseOptionalInt, TIERS } from './logic'
+import { planListView } from './list-actions'
+import type { CreateForm } from './form'
 
 // ---------------------------------------------------------------------------
 // 用户端卡片预览：新建时边填边看、详情页右栏看现状。写套餐的人最想知道的是「用户会看到什么」。

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanDetail, PriceRow } from './queries'
-import { emptyCreate } from './logic'
+import { emptyCreate } from './form'
 import { previewFromForm, previewFromPlan } from './preview-model'
 
 const GiB = 1024 ** 3

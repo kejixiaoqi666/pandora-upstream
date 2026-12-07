@@ -1,7 +1,8 @@
 import { useCallback } from 'react'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import type { AdminScreenProps } from '../index'
-import { isDetailTab, isStatusFilter, type DetailTab } from './logic'
+import { isDetailTab, type DetailTab } from './logic'
+import { isStatusFilter } from './list-actions'
 import { PlanDetailPage } from './PlanDetail'
 import { isListKind, PlanList, type ListState } from './PlanList'
 

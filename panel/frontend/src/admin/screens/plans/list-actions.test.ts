@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanDetail, PlanRow, PriceRow } from './queries'
-import { canMove, copyForm, flippedSalesBody, movedOrder, primaryFlag, priceSummary, rowFlags, rowMenu, switchView } from './list-actions'
+import { canMove, copyForm, flippedSalesBody, movedOrder, primaryFlag, priceSummary, rowFlags, rowMenu, switchView, filterPlans, hiddenRetiredCount, sortPlans, isKindFilter, isStatusFilter, kindCounts, planListView } from './list-actions'
+import { planRow } from './testing'
 
 const GiB = 1024 ** 3
 
@@ -226,5 +227,76 @@ describe('canMove', () => {
   })
   it('不在表里不能动', () => {
     expect(canMove(rows, 'x', 'up')).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 列表
+// ---------------------------------------------------------------------------
+describe('list filters', () => {
+  it('narrows filter values', () => {
+    expect(isKindFilter('one_time')).toBe(true)
+    expect(isKindFilter('nope')).toBe(false)
+    expect(isStatusFilter('draft')).toBe(true)
+    expect(isStatusFilter(null)).toBe(false)
+  })
+
+  it('filters by kind, status and query', () => {
+    const rows = [
+      planRow({ id: 'a', name: '标准 Standard', kind: 'subscription', status: 'active' }),
+      planRow({ id: 'b', code: 'once-30', kind: 'one_time', status: 'draft' }),
+    ]
+    expect(filterPlans(rows, { kind: 'all', status: 'all', q: '' })).toHaveLength(2)
+    expect(filterPlans(rows, { kind: 'one_time', status: 'all', q: '' }).map((r) => r.id)).toEqual(['b'])
+    expect(filterPlans(rows, { kind: 'all', status: 'active', q: '' }).map((r) => r.id)).toEqual(['a'])
+    expect(filterPlans(rows, { kind: 'all', status: 'all', q: 'standard' }).map((r) => r.id)).toEqual(['a'])
+    expect(filterPlans(rows, { kind: 'all', status: 'all', q: 'ONCE' }).map((r) => r.id)).toEqual(['b'])
+  })
+
+  it('moves hidden plans to the end as one group', () => {
+    const rows = [
+      planRow({ id: 'hidden-a', visibility: 'hidden' }),
+      planRow({ id: 'visible-a', visibility: 'public' }),
+      planRow({ id: 'hidden-b', visibility: 'hidden' }),
+      planRow({ id: 'visible-b', visibility: 'authenticated' }),
+    ]
+    expect(sortPlans(rows).map((r) => r.id)).toEqual(['visible-a', 'visible-b', 'hidden-a', 'hidden-b'])
+  })
+
+
+  it('counts kinds by status only', () => {
+    const rows = [
+      planRow({ id: 'a', kind: 'subscription', status: 'active' }),
+      planRow({ id: 'b', kind: 'subscription', status: 'draft' }),
+      planRow({ id: 'c', kind: 'one_time', status: 'active' }),
+    ]
+    expect(kindCounts(rows, 'active')).toEqual({ all: 2, subscription: 1, one_time: 1 })
+    expect(kindCounts(rows, 'all')).toEqual({ all: 3, subscription: 2, one_time: 1 })
+  })
+
+  it('「在用」藏掉停售且没人用的：草稿、开着新购、有有效订阅任一即算在用', () => {
+    const rows = [
+      planRow({ id: 'sell', allow_new_purchase: true, active_subscriptions: 0 }),
+      planRow({ id: 'users', allow_new_purchase: false, active_subscriptions: 2 }),
+      planRow({ id: 'draft', status: 'draft', allow_new_purchase: false, active_subscriptions: 0 }),
+      planRow({ id: 'dead', kind: 'one_time', allow_new_purchase: false, active_subscriptions: 0 }),
+    ]
+    expect(isStatusFilter('inuse')).toBe(true)
+    expect(filterPlans(rows, { kind: 'all', status: 'inuse', q: '' }).map((r) => r.id)).toEqual(['sell', 'users', 'draft'])
+    expect(kindCounts(rows, 'inuse')).toEqual({ all: 3, subscription: 3, one_time: 0 })
+    expect(hiddenRetiredCount(rows, 'inuse')).toBe(1)
+    expect(hiddenRetiredCount(rows, 'all')).toBe(0)
+  })
+})
+
+describe('planListView', () => {
+  it('额度一格：流量按周期 / 每月 / 总量写，设备数接在后面', () => {
+    expect(planListView(planRow())).toEqual({ quota: '10.0 GB / 周期', devices: '3 台', subs: '12' })
+    expect(planListView(planRow({ traffic_reset: 'month' })).quota).toBe('10.0 GB / 月')
+    expect(planListView(planRow({ kind: 'one_time' })).quota).toBe('10.0 GB 总量')
+  })
+
+  it('不限流量、设备不限', () => {
+    expect(planListView(planRow({ traffic_bytes: null, max_devices: null }))).toMatchObject({ quota: '不限流量', devices: '设备不限' })
   })
 })
