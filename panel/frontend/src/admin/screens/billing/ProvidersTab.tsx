@@ -87,9 +87,10 @@ function ProviderTable({
         const tag = providerTag(p)
         return (
           <span className={css.stack}>
-            <span className={css.providerName}>
+            {/* 标签固定在名称格右端，各行对齐 */}
+            <span className={`tag-end ${css.providerName}`}>
               <b title={isOffline(p) ? '线下收款与「标记已支付」记在这里，结账页不显示' : undefined}>{p.display_name}</b>
-              {tag && <Tag tone={tag.tone}>{tag.label}</Tag>}
+              <span>{tag && <Tag tone={tag.tone}>{tag.label}</Tag>}</span>
             </span>
             <div className={css.providerLines}>
               <span className={note.tone === 'danger' ? css.tone_danger : undefined}>{note.text}</span>

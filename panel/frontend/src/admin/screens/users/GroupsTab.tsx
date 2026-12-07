@@ -110,9 +110,9 @@ export function GroupsTab() {
       header: '用户组',
       render: (g) => (
         <span className={gcss.stack}>
-          <span className={gcss.groupName}>
-            {g.name}
-            {g.status === 'disabled' ? <> <Tag tone="neutral">已停用</Tag></> : null}
+          <span className={`tag-end ${gcss.groupName}`}>
+            <span>{g.name}</span>
+            <span>{g.status === 'disabled' ? <Tag tone="neutral">已停用</Tag> : null}</span>
           </span>
           {/* 有描述写「描述 · 」，没有只写标识（样稿 td .sub2 + .mono） */}
           <span className={gcss.sub}>

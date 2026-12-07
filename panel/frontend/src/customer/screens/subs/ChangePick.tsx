@@ -101,14 +101,12 @@ function Option({ sub, row, plan, current }: { sub: Subscription; row: QuoteRow;
   return (
     <div className={css.opt}>
       <div className={css.optText}>
-        <span className={css.optName}>
-          {plan.name}
-          <Chip>{KIND_NAME[plan.kind]}</Chip>
-          {tag === 'bigger' && <Chip tone="solid">更大</Chip>}
-          {tag === 'cheaper' && <Chip>更便宜</Chip>}
-        </span>
+        <span className={css.optName}>{plan.name}</span>
+        {/* 角标在第二行行首：固定位置，不跟着长短不一的套餐名走；类型是这一档是什么，写成文字 */}
         <span className={css.optFacts}>
-          {planTraffic(plan)} · {devicesText(plan.max_devices)} · {priceNote}
+          {tag === 'bigger' && <Chip tone="solid" className={css.optChip}>更大</Chip>}
+          {tag === 'cheaper' && <Chip className={css.optChip}>更便宜</Chip>}
+          {KIND_NAME[plan.kind]} · {planTraffic(plan)} · {devicesText(plan.max_devices)} · {priceNote}
         </span>
         <span className={css.optResult}>
           {changeResult(row)}

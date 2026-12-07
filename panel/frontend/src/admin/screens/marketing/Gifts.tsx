@@ -180,26 +180,17 @@ function TemplateRowItem({
           <small className={local.faceKind}>{face.kind}</small>
         </div>
       }
+      // 卡种是这张卡是什么，不是例外，写在第二行；标签只标例外（暂停、价格下架），固定在标题行右端、各行对齐
       title={
-        <>
+        <span className="tag-end">
           <span>{t.name}</span>
-          {' '}
-          <Tag tone="neutral">{TEMPLATE_TYPE_LABEL[t.type]}</Tag>
-          {isPaused && (
-            <>
-              {' '}
-              <Tag tone="warn">暂停兑换</Tag>
-            </>
-          )}
-          {t.price_archived && (
-            <>
-              {' '}
-              <Tag tone="danger">价格已下架</Tag>
-            </>
-          )}
-        </>
+          <span>
+            {isPaused && <Tag tone="warn">暂停兑换</Tag>}
+            {t.price_archived && <Tag tone="danger">价格已下架</Tag>}
+          </span>
+        </span>
       }
-      meta={`兑换后 ${face.after} · 已发 ${t.code_total.toLocaleString('zh-CN')} 张 · 已兑 ${t.code_used.toLocaleString('zh-CN')}`}
+      meta={`${TEMPLATE_TYPE_LABEL[t.type]} · 兑换后 ${face.after} · 已发 ${t.code_total.toLocaleString('zh-CN')} 张 · 已兑 ${t.code_used.toLocaleString('zh-CN')}`}
       actions={
         <>
           <Button size="sm" onClick={onGen}>

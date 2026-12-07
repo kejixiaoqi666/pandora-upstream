@@ -464,13 +464,6 @@ tr[aria-expanded='true'] .chevron {
   font-size: var(--fs-body-sm);
 }
 
-.swtTitle {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
-
 .swtName {
   font-size: var(--fs-body);
   font-weight: var(--fw-regular);

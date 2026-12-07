@@ -71,19 +71,24 @@ export function PoolsTab() {
                   const groups = poolGroupsLabel(p)
                   return (
                     <span className={pl.cellName}>
-                      <span className={pl.nameRow}>
-                        <span className={pl.nameText}>{p.name}</span>
-                        {poolFlags(p).map((f) => (
-                          <Tag key={f.label} tone={f.tone} title={f.hint}>
-                            {f.label}
-                          </Tag>
-                        ))}
-                        {groups && <Tag tone="neutral">{groups}</Tag>}
-                        {/* 手机上「节点」列收起（固定宽的列会把名称挤成 0 宽），个数挪到名字后面，照样能点开 */}
-                        <span className="m-only-inline" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                          <button type="button" className={x.moreChip} aria-expanded={open.has(p.id)} disabled={p.members.length === 0} onClick={() => toggle(p.id)}>
-                            {p.nodes} 个节点
-                          </button>
+                      {/* 标签固定在这一格右端，各行对齐 */}
+                      <span className="tag-end">
+                        <span className={pl.nameText} title={p.name}>
+                          {p.name}
+                        </span>
+                        <span>
+                          {poolFlags(p).map((f) => (
+                            <Tag key={f.label} tone={f.tone} title={f.hint}>
+                              {f.label}
+                            </Tag>
+                          ))}
+                          {groups && <Tag tone="neutral">{groups}</Tag>}
+                          {/* 手机上「节点」列收起（固定宽的列会把名称挤成 0 宽），个数挪到这里，照样能点开 */}
+                          <span className="m-only-inline" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                            <button type="button" className={x.moreChip} aria-expanded={open.has(p.id)} disabled={p.members.length === 0} onClick={() => toggle(p.id)}>
+                              {p.nodes} 个节点
+                            </button>
+                          </span>
                         </span>
                       </span>
                       {/* 展开的节点放在名称格里（不用表格的展开行：手机上收起的列会让跨列算错、把表挤窄） */}

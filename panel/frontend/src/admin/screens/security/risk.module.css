@@ -47,6 +47,30 @@
   min-width: 0;
 }
 
+/* 风控卡头的三格（RiskTab）：卡头本身仍是 flex（关联账号环在用），这三格占满一行 */
+.clhMain {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.clhTags {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* 给「标记正常」「禁用账号…」两个按钮的宽度：只有一个按钮的卡片，标签右缘照样和别的卡对齐 */
+.clhActs {
+  display: inline-flex;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  min-width: 180px;
+}
+
 /* 成员行四格：邮箱、状态、套餐、「登录记录」 */
 .mem {
   display: grid;

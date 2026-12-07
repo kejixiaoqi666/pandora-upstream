@@ -199,11 +199,13 @@ function GroupOverrides({ saved }: { saved: DefenseSettings }) {
             {list.map((g) => (
               <div key={g.pool_id} className={css.row}>
                 <div className={css.rowMain}>
-                  <div className={css.rowHead}>
+                  <div className="tag-end">
                     <span className={css.rowTitle}>{g.pool_name}</span>
-                    <Tag tone="neutral">{MODE_LABEL[g.mode]}</Tag>
-                    {g.disabled && <Tag tone="warn">池已停用</Tag>}
-                    <span className={css.noteQuiet}>第 {g.revision} 版</span>
+                    <span>
+                      <Tag tone="neutral">{MODE_LABEL[g.mode]}</Tag>
+                      {g.disabled && <Tag tone="warn">池已停用</Tag>}
+                      <span className={css.noteQuiet}>第 {g.revision} 版</span>
+                    </span>
                   </div>
                   <div className={css.rowDesc}>{groupSummary(g, saved)}</div>
                   {g.note !== '' && <div className={css.noteQuiet}>原因：{g.note}</div>}
@@ -394,9 +396,9 @@ function LevelRow({ level, value, effective, onChange }: { level: LevelDef; valu
   return (
     <div className={css.row}>
       <div className={css.rowMain}>
-        <div className={css.rowHead}>
+        <div className="tag-end">
           <span className={css.rowTitle}>{level.name}</span>
-          {capped && <Tag tone="warn">受总开关限制，实际{MODE_LABEL[effective]}</Tag>}
+          <span>{capped && <Tag tone="warn">受总开关限制，实际{MODE_LABEL[effective]}</Tag>}</span>
         </div>
         <div className={css.rowDesc}>{level.desc}</div>
       </div>

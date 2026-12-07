@@ -19,15 +19,7 @@
   min-width: 0;
 }
 
-.nameRow {
-  display: flex;
-  flex-wrap: wrap; /* 名字不被标签挤成省略号：放不下时标签换到下一行（12-06） */
-  row-gap: var(--space-4);
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
-
+/* 名字在名称格里一行放不下就省略、悬停看全文（design-spec 第 10 节「表格列宽」）；标签由全局类 tag-end 固定在格右端 */
 .nameText {
   overflow: hidden;
   font-weight: var(--fw-regular);

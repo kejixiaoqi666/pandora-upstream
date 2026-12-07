@@ -104,13 +104,6 @@
   gap: var(--space-4);
 }
 
-.rowHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
-
 .rowTitle {
   color: var(--text);
   font-size: var(--fs-body);

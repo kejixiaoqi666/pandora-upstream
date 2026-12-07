@@ -167,10 +167,10 @@ function ActionRanking({ win }: { win: TraceWindow }) {
       render: (r) => {
         const label = networkLabel(r.network_kind)
         return (
-          <>
-            {r.geo || '—'}
-            {label ? <> <Tag tone={r.network_kind === 'datacenter' ? 'warn' : 'neutral'}>{label}</Tag></> : null}
-          </>
+          <span className="tag-end">
+            <span>{r.geo || '—'}</span>
+            <span>{label ? <Tag tone={r.network_kind === 'datacenter' ? 'warn' : 'neutral'}>{label}</Tag> : null}</span>
+          </span>
         )
       },
     },
@@ -332,11 +332,10 @@ function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) {
       render: (r) => {
         const label = networkLabel(r.network_kind)
         return (
-          <>
-            {r.geo || '—'}
-            {label ? ' ' : null}
-            {label ? <Tag tone={r.network_kind === 'datacenter' ? 'warn' : 'neutral'}>{label}</Tag> : null}
-          </>
+          <span className="tag-end">
+            <span>{r.geo || '—'}</span>
+            <span>{label ? <Tag tone={r.network_kind === 'datacenter' ? 'warn' : 'neutral'}>{label}</Tag> : null}</span>
+          </span>
         )
       },
     },

@@ -316,17 +316,20 @@ function ServerRow({
       )}
 
       <div className={x.sname}>
-        <div className={x.snameRow}>
+        {/* 名字占剩下的宽度，状态标签固定在这一格的右端（12-06 xiaobai：同一种标记位置不能跟着名字长短走），各行对齐 */}
+        <div className="tag-end">
           <button type="button" className={x.snameBtn} aria-label={`${s.name} 详情`} onClick={onOpen}>
             <StatusDot tone={serverStatusTone(s)}>
               <span className={`${css.mono} ${x.snameText}`}>{s.name}</span>
             </StatusDot>
           </button>
-          {flag && (
-            <Tag tone={flag.tone} title={flag.hint || undefined}>
-              {flag.label}
-            </Tag>
-          )}
+          <span>
+            {flag && (
+              <Tag tone={flag.tone} title={flag.hint || undefined}>
+                {flag.label}
+              </Tag>
+            )}
+          </span>
         </div>
         <div className={x.ssub}>
           {s.region_code && (

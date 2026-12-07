@@ -49,10 +49,12 @@ export function NodeGrants({ h }: { h: Holdings }) {
               <li key={g.id} className={css.item} aria-label={g.node_name}>
                 <div className={css.head}>
                   <h4 className={css.name}>{g.node_name}</h4>
-                  <Tag tone={st.tone}>{st.label}</Tag>
                   <GrantActions g={g} onBind={() => setBinding(g)} />
                 </div>
-                <p className={css.facts}>{facts}</p>
+                {/* 状态标签在第二行行首：固定位置，不跟着长短不一的节点名走（12-06 xiaobai） */}
+                <p className={css.facts}>
+                  <Tag tone={st.tone}>{st.label}</Tag> {facts}
+                </p>
                 {t && (
                   <div className={css.traffic}>
                     <p className={css.used}>

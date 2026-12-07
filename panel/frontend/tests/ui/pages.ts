@@ -1,5 +1,7 @@
 import type { Browser, Locator, Page } from '@playwright/test'
 import { MOCK_ACCOUNTS } from '../../dev/mock-api.ts'
+import { ADVANCED_PANES, MODULES, SUBPAGES, type ModuleKey } from '../../src/admin/modules.ts'
+import { PAGES, type PageKey } from '../../src/customer/pages.ts'
 import { baseURL, type App } from './env.ts'
 
 // ============================================================================
@@ -49,6 +51,37 @@ const ADMIN_PATHS = [
 export function runtimeVisits(app: App): Visit[] {
   if (app === 'admin') return ADMIN_PATHS.map((path) => ({ path, width: WIDE }))
   return [...CUSTOMER_PATHS.map((path) => ({ path, width: WIDE })), ...PHONE_ONLY.map((path) => ({ path, width: NARROW }))]
+}
+
+/**
+ * 全站每一页（列表里的标签对齐用，比上面的清单全）：后台按模块登记表（modules.ts）展开每个页签、分段子页与「高级」面，
+ * 用户端按页面登记表（pages.ts）走 375 与 1280 两个宽度。新页面登记了就自动在内，不用再往这里加
+ */
+export function everyPage(app: App): Visit[] {
+  if (app === 'customer') {
+    const paths = (Object.keys(PAGES) as PageKey[]).filter((k) => k !== 'me').map((k) => (k === 'checkout' ? `/checkout?plan=${MOCK_PLAN}` : `/${k}`))
+    return [NARROW, WIDE].flatMap((width) => [...paths, ...(width === NARROW ? ['/me'] : [])].map((path) => ({ path, width })))
+  }
+  const paths = (Object.keys(MODULES) as ModuleKey[]).flatMap((m) => {
+    const tabs = MODULES[m].tabs
+    if (!tabs) return [`/${m}`]
+    return tabs.flatMap(([t]) => {
+      const subs = [...(SUBPAGES[`${m}:${t}`] ?? []), ...(ADVANCED_PANES[`${m}:${t}`] ?? [])].map(([s]) => `/${m}/${t}/${s}`)
+      return subs.length ? subs : [`/${m}/${t}`]
+    })
+  })
+  // 地址里带筛选才出来的列表：套餐页的「独立节点」页签
+  return [...paths, '/plans?kind=nodes'].map((path) => ({ path, width: WIDE }))
+}
+
+/** 后台的详情页：列表地址 → 点哪个进第一条（详情地址里的 id 随假后端种子走，不写死） */
+export const DETAIL_ENTRIES: Readonly<Record<string, string>> = {
+  '/users/list': 'main tbody tr',
+  '/billing/orders': 'main tbody tr',
+  '/billing/nodes': 'main tbody tr',
+  '/plans': 'main tbody tr',
+  '/nodes/nodes': 'main [class*="_nameCell_"]',
+  '/servers': 'main [class*="_snameBtn_"]',
 }
 
 /** 截图对比：用户端 375 与 1280 各一遍，后台 1280；同一宽度的页面挨着截，宽度只切一次 */

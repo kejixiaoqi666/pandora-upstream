@@ -35,13 +35,6 @@
   justify-content: flex-end;
 }
 
-.nameLine {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
-
 /* 查订阅编号：筛选条右侧，结果接在下面 */
 .lookup {
   display: grid;

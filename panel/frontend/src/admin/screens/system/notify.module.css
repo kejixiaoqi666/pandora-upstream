@@ -1,12 +1,5 @@
 /* 通知渠道页（tab=notify）：行列表标题、管理员提醒开关行、弹窗内表单 */
 
-.titleRow {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
-
 .mono {
   font-family: var(--font-mono);
   font-size: var(--fs-body-sm);

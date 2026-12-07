@@ -102,6 +102,23 @@ a:hover {
   min-width: 0;
 }
 
+/* 「文字 + 状态标签」一行（12-06 xiaobai：同一类标签放在固定位置，不跟着名字长短走）：两个子元素，
+   文字吃掉剩下的宽度（表格里照列的截断规则，列表行里折行），标签（一个，或包在一个 span 里的一组）固定在右端，各行右缘对齐。
+   守卫：tests/ui/runtime.spec.ts「列表里同一处的标签各行对齐」 */
+.tag-end {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.tag-end > :last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
 /* 只在手机（≤639）出现：列表收起列后，把要紧信息补在留下的格里（样稿 .m-only）。
    m-only 在手机上另起一行，m-only-inline 接在同一行；:root 抬高优先级，压过模块类里的 display */
 :root .m-only,

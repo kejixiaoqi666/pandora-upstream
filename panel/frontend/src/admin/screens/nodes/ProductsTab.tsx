@@ -97,9 +97,11 @@ function ProductTable({ rows, showScope, onEdit, onArchive }: { rows: readonly P
             const s = productState(r)
             return (
               <span className={p.cellName}>
-                <span className={p.nameRow}>
-                  <span className={p.nameText}>{r.name}</span>
-                  {s && <Tag tone={s.tone}>{s.label}</Tag>}
+                <span className="tag-end">
+                  <span className={p.nameText} title={r.name}>
+                    {r.name}
+                  </span>
+                  <span>{s && <Tag tone={s.tone}>{s.label}</Tag>}</span>
                 </span>
                 {/* 手机上价格列收起，主价挪到这里（同套餐表） */}
                 <span className={`${p.subText} m-only`}>{productPriceChips(r)[0]}</span>

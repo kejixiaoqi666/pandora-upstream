@@ -284,12 +284,8 @@
  * 支付渠道
  * ========================================================================= */
 .providerName {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  /* 有标签和没标签的行一样高 */
+  /* 有标签和没标签的行一样高；布局由全局类 tag-end 管 */
   min-height: var(--space-24);
-  gap: var(--space-8);
 }
 
 .providerName b {

@@ -62,7 +62,7 @@ export function ChannelsTab() {
               <RowList label="发送渠道">
                 <Row
                   title={
-                    <span className={css.titleRow}>
+                    <span className="tag-end">
                       站内信 <Tag tone="neutral">始终开启</Tag>
                     </span>
                   }
@@ -71,7 +71,7 @@ export function ChannelsTab() {
                 <Row
                   focus="mail"
                   title={
-                    <span className={css.titleRow}>
+                    <span className="tag-end">
                       邮件 <Tag tone="neutral">{configured ? '已配置' : '未配置'}</Tag>
                     </span>
                   }
@@ -93,7 +93,7 @@ export function ChannelsTab() {
                 <Row
                   focus="telegram"
                   title={
-                    <span className={css.titleRow}>
+                    <span className="tag-end">
                       Telegram <Tag tone={tgTag.tone}>{tgTag.label}</Tag>
                     </span>
                   }

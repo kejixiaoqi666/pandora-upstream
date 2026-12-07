@@ -31,15 +31,16 @@ export function PickList({ items, defaultOpen }: { items: readonly PickItem[]; d
         return (
           <div key={it.id} className={css.pk} data-open={open ? 'true' : undefined} data-current={it.current ? 'true' : undefined}>
             <button type="button" className={css.pkHead} aria-expanded={open} aria-controls={`pk-${it.id}`} onClick={() => setOpenId(open ? null : it.id)}>
-              <span className={css.pkN}>
-                {it.title}
+              <span className={css.pkN}>{it.title}</span>
+              {/* 角标在第二行行首：固定位置，不跟着长短不一的套餐名走 */}
+              <span className={css.pkS}>
                 {it.badge && (
                   <Chip tone={it.badge.tone} className={css.chip}>
                     {it.badge.text}
                   </Chip>
                 )}
+                {it.short}
               </span>
-              <span className={css.pkS}>{it.short}</span>
               <span className={css.pkP}>
                 <Num as="b">{it.amount}</Num> {it.unit}
               </span>

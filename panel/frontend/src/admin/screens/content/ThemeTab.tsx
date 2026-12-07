@@ -104,11 +104,15 @@ function ThemeRow({
         </span>
       }
       title={
-        <span className={css.themeTitleWrap}>
-          <span>{t.name}</span>
-          <span className={css.themeCode}>{t.code}</span>
-          {t.is_builtin && <Tag tone="neutral">内置</Tag>}
-          {t.is_active && <Tag tone="neutral">使用中</Tag>}
+        <span className="tag-end">
+          <span className={css.themeName}>
+            {t.name}
+            <span className={css.themeCode}>{t.code}</span>
+          </span>
+          <span>
+            {t.is_builtin && <Tag tone="neutral">内置</Tag>}
+            {t.is_active && <Tag tone="neutral">使用中</Tag>}
+          </span>
         </span>
       }
       meta={meta}

@@ -377,7 +377,10 @@ function columns(): TableColumn<IPSource>[] {
       width: '130px',
       render: (s) => (
         <>
-          {s.bans} 次{s.max_strikes >= 2 && <Tag tone="warn">累犯 {s.max_strikes}</Tag>}
+          <span className="tag-end">
+            <span>{s.bans} 次</span>
+            <span>{s.max_strikes >= 2 && <Tag tone="warn">累犯 {s.max_strikes}</Tag>}</span>
+          </span>
           <span className={css.sub2}>{banSpanText(s)}</span>
         </>
       ),

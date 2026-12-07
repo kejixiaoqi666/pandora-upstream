@@ -49,10 +49,11 @@
   height: 28px;
 }
 
-.themeTitleWrap {
+/* 名称与代码；标签由全局类 tag-end 固定在标题行右端 */
+.themeName {
   display: inline-flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-8);
 }
 

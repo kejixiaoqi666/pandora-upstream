@@ -57,8 +57,9 @@ function RingCard({ ring }: { ring: Ring }) {
   return (
     <article className={css.cl}>
       <div className={css.clh}>
-        <span className={css.accCount}>{ring.size} 个账号</span>
+        {/* 标签放在卡头最前：位置固定，不跟着账号数的位数走 */}
         <Tag tone={ring.size >= 5 ? 'danger' : ring.size >= 3 ? 'warn' : 'neutral'}>{linkSummary(ring.links)}</Tag>
+        <span className={css.accCount}>{ring.size} 个账号</span>
         <span className={css.sp} />
         <span className={css.geo}>最近 {formatDateTime(ring.last_seen)}</span>
       </div>

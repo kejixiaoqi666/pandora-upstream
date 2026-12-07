@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FONT_WEIGHTS, SPACE_LADDER, allowedFontPx } from '../../src/styles/design-tokens.ts'
 import { APPS, baseURL, type App } from './env.ts'
-import { NARROW, openApp, openState, openStates, runtimeVisits, visit } from './pages.ts'
+import { DETAIL_ENTRIES, NARROW, everyPage, openApp, openState, openStates, runtimeVisits, visit } from './pages.ts'
 
 // ============================================================================
 //  运行时检查（两端）：读浏览器算出的样式，规则见 .agents/rules/design-spec.md，清单只从 src/styles/design-tokens.ts 取。
@@ -377,6 +377,131 @@ test('admin：⌘K 搜索弹窗输入前后只有底边平滑收放', async ({ b
   expect(frames.length, '量到的帧数').toBeGreaterThan(60)
   expect(bad, bad.slice(0, 20).join('\n')).toEqual([])
 })
+
+// 列表里同一处的标签各行对齐（design-spec 第 6 节「标签」）：同一类状态标签放在固定位置，不跟在长短不一的文字后面。
+// 列表 = 一组上下错开、同标签同类名的兄弟（表格行、列表行、卡片）；同一处 = 从行到标签的那串元素一样（表格再加列号）。
+// 不算列表的：各管一块的卡片（ui/Card，页面分区）与 <dl> 里的各项（每行是不同的字段，不是同一类记录）。
+// 每行把这一处的标签当一组，量组的左缘离行左边、右缘离行右边：左距各行不同、右距也各行不同，就是跟着前面的文字在走；
+// 只有一行带标签时，看它是不是紧跟在按字宽排的文字后面（下面的 follows）。
+// 标签 = ui/Tag（类名 tag）与 kit 的 Chip、badge、pill 一类不能点的 span；切换控件（页签、单选组）里的不算。
+// 查全站：后台每个页签、分段子页、「高级」面与几种详情页，用户端每页 375 / 1280，再加 pages.ts 的打开状态（弹窗、抽屉）
+function misalignedTags(page: Page, scoped = false) {
+  return page.evaluate((scoped) => {
+    const local = (c: string) => c.replace(/^_(.+?)_[a-z0-9]{5,}(?:_\d+)?$/i, '$1')
+    const first = (e: Element) => local(e.className.toString().trim().split(/\s+/)[0] ?? '')
+    const step = (e: Element) => `${e.tagName.toLowerCase()}${first(e) ? `.${first(e)}` : ''}${e instanceof HTMLTableCellElement ? `:${e.cellIndex}` : ''}`
+    const visible = (e: Element) => {
+      const b = e.getBoundingClientRect()
+      return b.width > 0 && b.height > 0
+    }
+    const tags = [...document.querySelectorAll(scoped ? '[data-ui-scope] span' : 'span')].filter(
+      (e) => /^(tag|chip|badge|pill)$/.test(first(e)) && !e.hasAttribute('role') && !e.closest('[role="tablist"], [role="radiogroup"], [role="toolbar"]') && visible(e),
+    )
+    // 键：列表容器 + 行里到标签的路径 → 每行这一处的标签。行要上下错开：并排的兄弟（表格的格、一行里的几段）不算行，接着往上找
+    const groups = new Map<Element, Map<string, Map<Element, Element[]>>>()
+    for (const tag of tags) {
+      const path: string[] = []
+      for (let a = tag.parentElement; a?.parentElement && a !== document.body; a = a.parentElement) {
+        const kin = [...a.parentElement.children].filter((s) => s.tagName === a!.tagName && first(s) === first(a!) && visible(s))
+        if (new Set(kin.map((s) => Math.round(s.getBoundingClientRect().top))).size >= 2) {
+          if (first(a) === 'card' || a.parentElement.tagName === 'DL') break
+          const slots = groups.get(a.parentElement) ?? new Map<string, Map<Element, Element[]>>()
+          groups.set(a.parentElement, slots)
+          const key = path.reverse().join(' ')
+          const rows = slots.get(key) ?? new Map<Element, Element[]>()
+          slots.set(key, rows)
+          rows.set(a, [...(rows.get(a) ?? []), tag])
+          break
+        }
+        path.push(step(a))
+      }
+    }
+    // 只有一行带标签时比不出各行差多少，就看它是不是紧跟在文字后面：前一个兄弟是文字（文本节点，或宽度就是字宽的元素），
+    // 同一行、相隔 ≤ 16。文字在 grid 的一格里（如 tag-end 的 1fr）时位置由格定，不算跟着字走
+    const isTag = (e: Element) => /^(tag|chip|badge|pill)$/.test(first(e))
+    const follows = (tag: Element) => {
+      let prev = tag.previousSibling
+      while (prev && prev.nodeType === Node.TEXT_NODE && !prev.textContent!.trim()) prev = prev.previousSibling
+      if (!prev || !tag.parentElement || getComputedStyle(tag.parentElement).display.includes('grid')) return false
+      const range = document.createRange()
+      if (prev.nodeType === Node.TEXT_NODE) range.selectNode(prev)
+      else if (prev instanceof Element && !isTag(prev) && prev.textContent!.trim()) {
+        range.selectNodeContents(prev)
+        const cs = getComputedStyle(prev)
+        const inner = prev.getBoundingClientRect().width - ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((n, k) => n + parseFloat(cs[k as 'paddingLeft']), 0)
+        if (inner - range.getBoundingClientRect().width > 1) return false
+      } else return false
+      const last = [...range.getClientRects()].pop()
+      const t = tag.getBoundingClientRect()
+      return last != null && last.top < t.bottom && last.bottom > t.top && t.left - last.right >= -1 && t.left - last.right <= 16
+    }
+    const bad: string[] = []
+    for (const [list, slots] of groups) {
+      for (const [key, rows] of slots) {
+        const after = [...rows.values()].filter((ts) => follows(ts[0]!))
+        if (after.length) {
+          bad.push(`${step(list)} > ${step([...rows.keys()][0]!)} ${key}（紧跟在文字后面：${after.map((ts) => (ts[0]!.textContent ?? '').trim()).slice(0, 4).join(' / ')}）`)
+          continue
+        }
+        if (rows.size < 2) continue
+        const lefts = new Set<number>()
+        const rights = new Set<number>()
+        for (const [row, ts] of rows) {
+          const r = row.getBoundingClientRect()
+          const boxes = ts.map((t) => t.getBoundingClientRect())
+          lefts.add(Math.round(Math.min(...boxes.map((b) => b.left)) - r.left))
+          rights.add(Math.round(r.right - Math.max(...boxes.map((b) => b.right))))
+        }
+        if (lefts.size > 1 && rights.size > 1) {
+          const texts = [...rows.values()].map((ts) => ts.map((t) => (t.textContent ?? '').trim()).join('+')).slice(0, 4)
+          bad.push(`${step(list)} > ${step([...rows.keys()][0]!)} ${key}（${rows.size} 行，左距 ${lefts.size} 种、右距 ${rights.size} 种：${texts.join(' / ')}）`)
+        }
+      }
+    }
+    return bad
+  }, scoped)
+}
+
+for (const app of APPS) {
+  test(`${app}：列表里同一处的标签各行对齐（全站）`, async ({ browser }) => {
+    const visits = everyPage(app)
+    const page = await openApp(browser, app, visits[0]!)
+    const bad: string[] = []
+    const check = async (where: string, scoped = false) => {
+      for (const b of await misalignedTags(page, scoped)) bad.push(`${where}：${b}`)
+    }
+    // 打开状态先查：逐页走过以后假后端的列表顺序与筛选会变（如用户列表），状态里点的那一行就找不到了
+    for (const s of openStates(app)) {
+      for (const width of s.widths) {
+        try {
+          const target = await openState(page, s, width)
+          await target.evaluate((e) => e.setAttribute('data-ui-scope', ''))
+        } catch (e) {
+          bad.push(`open:${s.name}（${width} 宽）没打开：${String(e).split('\n')[0]}`)
+          continue
+        }
+        await check(`open:${s.name}（${width} 宽）`, true)
+      }
+    }
+    for (const v of visits) {
+      if (!(await visit(page, v))) bad.push(`${v.path}（${v.width} 宽）15 秒内没就绪`)
+      await check(`${v.path}（${v.width} 宽）`)
+      // 详情页：点列表第一行进去
+      const entry = app === 'admin' ? DETAIL_ENTRIES[v.path] : undefined
+      if (entry) {
+        try {
+          await page.locator(entry).first().click({ timeout: 5000 })
+        } catch {
+          bad.push(`${v.path} 找不到可点的第一行`)
+          continue
+        }
+        if (!(await visit(page, { path: await page.evaluate(() => location.hash.slice(1)), width: v.width }))) bad.push(`${v.path} 的详情页 15 秒内没就绪`)
+        await check(`${v.path} 的第一行详情`)
+      }
+    }
+    expect(bad, `同一处的标签各行位置不一（${RULE_DOC} 第 6 节「标签」：放在固定位置，单独一列或固定在格右端）：\n${bad.join('\n')}`).toEqual([])
+  })
+}
 
 // 长按确认（design-spec 第 7 节）：单击没按满时，按钮上看得见「按住 N 秒确认」，不是只告诉读屏。两端各取一个危险弹窗
 for (const [app, state] of [

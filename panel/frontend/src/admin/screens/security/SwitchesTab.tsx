@@ -36,13 +36,11 @@ function SwitchLine({ view: v, onToggle }: { view: SwitchView; onToggle: () => v
   return (
     <div className={css.swt}>
       <div className={css.swtMain}>
-        <div className={css.swtTitle}>
+        <div className="tag-end">
           <span className={css.swtName}>{v.title}</span>
-          {v.kind === 'missing' && (
-            <span title={`库里没有这一行，按${v.degraded ? '已暂停' : '未暂停'}处理，不能切换`}>
-              <Tag tone="neutral">缺行</Tag>
-            </span>
-          )}
+          <span title={v.kind === 'missing' ? `库里没有这一行，按${v.degraded ? '已暂停' : '未暂停'}处理，不能切换` : undefined}>
+            {v.kind === 'missing' && <Tag tone="neutral">缺行</Tag>}
+          </span>
         </div>
         <div className={css.swtDesc}>{v.degraded && v.reason ? `原因：${v.reason}` : v.desc}</div>
       </div>

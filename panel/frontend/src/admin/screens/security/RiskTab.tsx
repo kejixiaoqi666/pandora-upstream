@@ -192,27 +192,33 @@ function ClusterCard({ cluster: c, onMark, onDisable }: { cluster: Cluster; onMa
 
   return (
     <article className={`${css.cl} ${marked ? css.done : ''}`}>
+      {/* 三格：IP · 归属 · 账号数 | 标签 | 操作。标签不跟在长短不一的归属地后面，各卡右缘对齐（12-06 xiaobai） */}
       <div className={css.clh}>
-        <span className={css.ip}>{c.ip ? <IpLink ip={c.ip} /> : 'IP 无法解密'}</span>
-        <span className={css.geo}>{clusterPlace(c)}</span>
-        <Tag tone={RISK_TONE[c.risk]} title={TERM_HINT.clusterRisk}>{RISK_LABEL[c.risk]}</Tag>
-        <span className={css.accCount}>{c.accounts} 个账号</span>
-        {c.shared_egress ? (
-          <Tag tone="neutral" title={TERM_HINT.sharedEgress}>共用出口 · 注册 {c.registered} 个</Tag>
-        ) : (
-          c.registered >= 3 && <Tag tone="warn" title={TERM_HINT.batchRegistration}>同 IP 注册 {c.registered} 个</Tag>
-        )}
-        <span className={css.sp} />
-        {canMark && (
-          <Button size="sm" onClick={onMark}>
-            标记正常
-          </Button>
-        )}
-        {candidates.length > 0 && (
-          <Button size="sm" variant="danger" onClick={onDisable}>
-            禁用账号…
-          </Button>
-        )}
+        <span className={css.clhMain}>
+          <span className={css.ip}>{c.ip ? <IpLink ip={c.ip} /> : 'IP 无法解密'}</span>
+          <span className={css.geo}>{clusterPlace(c)}</span>
+          <span className={css.accCount}>{c.accounts} 个账号</span>
+        </span>
+        <span className={css.clhTags}>
+          <Tag tone={RISK_TONE[c.risk]} title={TERM_HINT.clusterRisk}>{RISK_LABEL[c.risk]}</Tag>
+          {c.shared_egress ? (
+            <Tag tone="neutral" title={TERM_HINT.sharedEgress}>共用出口 · 注册 {c.registered} 个</Tag>
+          ) : (
+            c.registered >= 3 && <Tag tone="warn" title={TERM_HINT.batchRegistration}>同 IP 注册 {c.registered} 个</Tag>
+          )}
+        </span>
+        <span className={css.clhActs}>
+          {canMark && (
+            <Button size="sm" onClick={onMark}>
+              标记正常
+            </Button>
+          )}
+          {candidates.length > 0 && (
+            <Button size="sm" variant="danger" onClick={onDisable}>
+              禁用账号…
+            </Button>
+          )}
+        </span>
       </div>
       {(open ? c.users : c.users.slice(0, MEMBERS_SHOWN)).map((u) => (
         <div key={u.id} className={css.mem}>

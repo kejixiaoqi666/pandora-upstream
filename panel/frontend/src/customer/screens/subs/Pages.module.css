@@ -61,10 +61,6 @@
 }
 
 .optName {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  flex-wrap: wrap;
   font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
 }
@@ -72,6 +68,11 @@
 .optFacts {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
+}
+
+/* 第二行行首的角标（更大 / 更便宜）：kit Chip 的左外边距挪到右边 */
+.optChip {
+  margin: 0 var(--space-8) 0 0;
 }
 
 .optResult {

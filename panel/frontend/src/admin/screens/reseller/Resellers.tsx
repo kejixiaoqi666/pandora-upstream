@@ -67,12 +67,12 @@ export function Resellers() {
                 header: '分销商',
                 render: (m) => (
                   <span className={css.cell}>
-                    <span className={css.nameLine}>
+                    {/* 常态不标，只标例外；标签固定在这一格右端，各行对齐 */}
+                    <span className="tag-end">
                       <a className={css.main} href={href(`/users/list/${m.user_id}`)} title={`${formatDateTime(m.approved_at)} 通过 · 点开看余额、订单、调整余额`}>
                         {m.email || '已注销的用户'}
                       </a>
-                      {/* 常态不标，只标例外 */}
-                      {m.status === 'suspended' && <Tag tone="warn">已暂停</Tag>}
+                      <span>{m.status === 'suspended' && <Tag tone="warn">已暂停</Tag>}</span>
                     </span>
                     <span className={`${css.sub} m-only`}>品牌名：{m.brand_name || '没设（用套餐名）'}</span>
                     {m.telegram_url && <span className={`${css.sub} ${css.main} m-only`}>TG 群：{m.telegram_url.replace(/^https:\/\//, '')}</span>}

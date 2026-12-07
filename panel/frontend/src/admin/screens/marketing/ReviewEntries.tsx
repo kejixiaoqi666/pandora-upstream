@@ -27,7 +27,7 @@ export function ReviewEntries() {
       >
         {(rows) => (
           <Card flush>
-            <RowList label="待复核佣金" className={local.reviewList}>
+            <RowList label="待复核佣金">
               {rows.map((e) => (
                 <ReviewEntryRow key={e.id} entry={e} onDialog={setDialog} />
               ))}
@@ -54,8 +54,9 @@ function ReviewEntryRow({ entry: e, onDialog }: { entry: ReviewEntry; onDialog: 
   return (
     <Row
       title={
-        <span className={local.titleLine}>
-          <span className={local.titleText}>{`${e.referrer_email} ← ${e.referee_email}`}</span>
+        // 标签固定在这一行右端（12-06 xiaobai：「疑似同源」跟在长短不一的邮箱后面，各行位置不一）；邮箱过长折行，不截断
+        <span className="tag-end">
+          <span>{`${e.referrer_email} ← ${e.referee_email}`}</span>
           <Tag tone="warn" title={e.review_reason}>
             {reviewTag(e.review_source)}
           </Tag>

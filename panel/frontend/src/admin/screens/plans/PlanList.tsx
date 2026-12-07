@@ -285,23 +285,28 @@ function PlanTable({
     )
   }
 
-  // 12-06 减法：删「状态」「权限组」两列与名称、价格、额度的第二行；正常状态不写，例外标在名称旁（rowFlags）
+  // 12-06 减法：删「状态」「权限组」两列与名称、价格、额度的第二行；正常状态不写，例外标在名称格右端（rowFlags）
   const columns: TableColumn<PlanRow>[] = [
     {
       key: 'name',
       header: '名称',
       render: (r) => (
         <span className={css.cellName}>
-          <span className={css.nameRow}>
-            <span className={css.nameText}>{r.name}</span>
-            {(() => {
-              const f = primaryFlag(rowFlags(r))
-              return f ? (
-                <Tag tone={f.tone} title={f.hint}>
-                  {f.label}
-                </Tag>
-              ) : null
-            })()}
+          {/* 标签固定在这一格右端，各行对齐（12-06 xiaobai：不跟在长短不一的名字后面） */}
+          <span className="tag-end">
+            <span className={css.nameText} title={r.name}>
+              {r.name}
+            </span>
+            <span>
+              {(() => {
+                const f = primaryFlag(rowFlags(r))
+                return f ? (
+                  <Tag tone={f.tone} title={f.hint}>
+                    {f.label}
+                  </Tag>
+                ) : null
+              })()}
+            </span>
           </span>
           {/* 手机上价格列收起，主价挪到这里 */}
           <span className={`${css.subText} m-only`}>{priceSummary(r).main}</span>
