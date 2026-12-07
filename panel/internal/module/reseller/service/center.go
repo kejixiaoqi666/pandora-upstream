@@ -38,6 +38,21 @@ func (s *Service) requireActive(ctx context.Context) (authn.Principal, model.Res
 	return p, m, nil
 }
 
+// lockActive 在事务内加行锁重读分销商状态，与 AdminUpdateReseller（FOR UPDATE）串行化，防 TOCTOU。
+func (s *Service) lockActive(ctx context.Context, userID uuid.UUID) (model.Reseller, error) {
+	m, ok, err := s.repo.Reseller(ctx, userID, true)
+	if err != nil {
+		return model.Reseller{}, err
+	}
+	if !ok {
+		return model.Reseller{}, errNotReseller
+	}
+	if m.Status != StatusActive {
+		return model.Reseller{}, errSuspended
+	}
+	return m, nil
+}
+
 // discountOf 是这位分销商生效的折扣（万分比）：设了专属折扣就用它（比统一折扣更优惠也照样生效，用户 12-01 改第 71 项），
 // 没设用后台统一折扣。
 func discountOf(m model.Reseller, cfg settingssvc.ResellerSettings) int {
@@ -111,7 +126,7 @@ func (s *Service) withReply(ctx context.Context, fn func(ctx context.Context) er
 // Open 批量开分销订阅：总开关开着、分销专用域名配好了、余额够、没超每日上限才开，整批一个事务。
 // reply 是幂等重放用的响应（handler 给，与首发同一个转换）。
 func (s *Service) Open(ctx context.Context, in OpenInput, reply func(Opened) (idemsvc.Response, error)) (Opened, error) {
-	p, m, err := s.requireActive(ctx)
+	p, _, err := s.requireActive(ctx)
 	if err != nil {
 		return Opened{}, err
 	}
@@ -141,9 +156,20 @@ func (s *Service) Open(ctx context.Context, in OpenInput, reply func(Opened) (id
 	}
 	var out Opened
 	err = s.withReply(ctx, func(ctx context.Context) error {
+		locked, err := s.lockActive(ctx, p.UserID)
+		if err != nil {
+			return err
+		}
+		cfg, err := s.settings.ResellerSettings(ctx)
+		if err != nil {
+			return err
+		}
+		if !cfg.Enabled {
+			return errDisabled
+		}
 		got, err := s.orders.OpenResellerBatch(ctx, ordersvc.ResellerBatch{
 			UserID: p.UserID, PlanID: in.PlanID, PriceID: in.PriceID, Labels: labels,
-			DiscountBP: discountOf(m, cfg), DailyLimit: dailyLimitOf(m, cfg), DayStart: start, Actor: orderActor(p),
+			DiscountBP: discountOf(locked, cfg), DailyLimit: dailyLimitOf(locked, cfg), DayStart: start, Actor: orderActor(p),
 		})
 		out = Opened{SubscriptionIDs: got.SubscriptionIDs, UnitPrice: got.UnitPrice, Total: got.Total}
 		return err
@@ -179,7 +205,7 @@ type Renewed struct {
 
 // Renew 批量续分销订阅。链接里有认不出的（不是自己的分销订阅、已换过链接、已销毁）整批拒绝并列出前几条，不扣钱。
 func (s *Service) Renew(ctx context.Context, in RenewInput, reply func(Renewed) (idemsvc.Response, error)) (Renewed, error) {
-	p, m, err := s.requireActive(ctx)
+	p, _, err := s.requireActive(ctx)
 	if err != nil {
 		return Renewed{}, err
 	}
@@ -217,8 +243,19 @@ func (s *Service) Renew(ctx context.Context, in RenewInput, reply func(Renewed) 
 	}
 	var out Renewed
 	err = s.withReply(ctx, func(ctx context.Context) error {
+		locked, err := s.lockActive(ctx, p.UserID)
+		if err != nil {
+			return err
+		}
+		cfg, err := s.settings.ResellerSettings(ctx)
+		if err != nil {
+			return err
+		}
+		if !cfg.Enabled {
+			return errDisabled
+		}
 		got, err := s.orders.RenewResellerBatch(ctx, ordersvc.ResellerRenewals{
-			UserID: p.UserID, SubscriptionIDs: ids, PriceID: in.PriceID, DiscountBP: discountOf(m, cfg), Actor: orderActor(p),
+			UserID: p.UserID, SubscriptionIDs: ids, PriceID: in.PriceID, DiscountBP: discountOf(locked, cfg), Actor: orderActor(p),
 		})
 		out = Renewed{Count: got.Count, Total: got.Total}
 		return err
@@ -254,6 +291,9 @@ func (s *Service) Destroy(ctx context.Context, subID uuid.UUID, reply func(decim
 	}
 	var refund decimal.Decimal
 	err = s.withReply(ctx, func(ctx context.Context) error {
+		if _, err := s.lockActive(ctx, p.UserID); err != nil {
+			return err
+		}
 		var err error
 		refund, err = s.orders.DestroyReseller(ctx, p.UserID, subID, orderActor(p))
 		return err
