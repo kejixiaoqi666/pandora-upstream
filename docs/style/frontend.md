@@ -48,7 +48,7 @@
 - 组件里的纯逻辑（键盘导航、定位、拆分规整）拆到同目录的 `<名字>-logic.ts` 或同名小写文件里，配单测，组件只管摆放和事件。例：`ui/select-logic.ts`（`Select` 的方向键、首字母、定位）、`ui/pager-logic.ts`、`admin/kit/autosave.ts`（`useAutoSave` 的控制器）。
 - 能用浏览器原生元素就用：弹窗、抽屉基于 `<dialog>.showModal()`，按钮是 `<button>`，提示条容器是 popover。出处：`.agents/rules/frontend-ui-styles.md`「弹层用浏览器原生能力」。
 - 渲染里不读时钟。相对时间、到期天数用 `core/useNow.ts` 的 `useNow`（后台页面经 kit 转出）（eslint 的 react-hooks/purity 会拦 `Date.now()`）。
-- 不引入任何 UI 组件库（`panel/frontend/AGENTS.md`「依赖」）。
+- 不引入任何 UI 组件库（`panel/frontend/AGENTS.md`「依赖」）。唯一例外是 SEO 首页用 Tailwind，只准在首页里（`.agents/rules/design-spec.md`「SEO 首页例外」）。
 
 **为什么。** 原生 `<dialog>` 自带焦点圈定、Esc 关闭、顶层渲染，自己用 `position: fixed` 的 div 模拟，这些都要重写一遍，而且总会漏掉一样。纯逻辑拆出来以后，键盘行为能用 vitest 测，不用起浏览器。
 
@@ -67,7 +67,7 @@
 | 组件文件 | 大驼峰，和组件同名 | `ui/Button.tsx`、`admin/kit/DetailPage.tsx` |
 | 样式文件 | 和组件同名加 `.module.css` | `ui/Button.module.css` |
 | CSS Modules 类名 | 小驼峰 | `ui/Table.tsx` 里的 `css.sortButtonRight`、`css.hideMobile` |
-| 全局类 | 只在 `styles/base.css`：`mono`、`num`、`m-only`、`m-only-inline`；用户端首页片段的类统一 `ph-` 前缀 | `styles/base.css`；`panel/frontend/AGENTS.md`（首页片段） |
+| 全局类 | 只在 `styles/base.css`：`mono`、`num`、`m-only`、`m-only-inline`；用户端首页片段用 Tailwind 工具类，自写的类统一 `ph-` 前缀，两者都只准在首页里 | `styles/base.css`；`panel/frontend/AGENTS.md`（首页片段） |
 | hook | `use` 开头，文件名同 hook 名 | `ui/usePasswordReveal.ts`、`core/useNow.ts` |
 | 其余 `.ts` 文件 | 小写短横线 | `core/error-ref.ts`、`admin/screens/security/access-presets.ts`；现有的小驼峰（如 `behaviorLogic.ts`）登记在 `tests/layout-pending.json`，**待落地（整理第 3 批）** 统一改名 |
 | 页面模块的纯函数层 | `logic.ts` 或 `model.ts`；**待落地（整理第 3 批）**：两端统一成数据层 `queries.ts`、纯函数层 `logic.ts`，在此之前新文件照所在目录现有的叫法 | `admin/screens/nodes/logic.ts`、`admin/screens/users/model.ts` |

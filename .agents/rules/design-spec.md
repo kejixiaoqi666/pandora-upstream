@@ -179,11 +179,22 @@ globs:
 - **菜单里的切换组等宽**：`Menu` 里几组单选（`kind: 'choice'`）每个选项等宽、至少两字宽、文字居中。
 - **不在本节的两条**：列表日期（今年 `MM-DD`、别的年份写全、过期写「已过期」）和环比基数太小（前一区间 ≤0 或不到 1/10 就写「前 N 天 ¥X」、不给百分比）是显示规则，写在 `docs/style/display.md` 与仪表盘规则里，不进设计规范。
 
+## SEO 首页例外（12-07 xiaobai 定）
+
+SEO 首页（服务端在入口页 `#root` 前输出的片段，`#ph-home`，模板 `panel/internal/pkg/webapp/home_render.go`，样式 `src/customer/home.css`）是对外的营销页，单独一套写法；本文件第 1–10 节的令牌、字号档、间距刻度不管它。理由：营销页要大字、大留白和动效，套用产品页的密度令牌会显得普通；Shadcnblocks、21st 的区块可以直接搬。规范仍只有这一份，首页不另写规范文档。
+
+- **Tailwind / shadcn 只准用在首页**：类名只写在 `home_render.go` 的模板里，样式只写在 `home.css`（Tailwind 只扫这一个模板，不引全局 preflight，重置只作用在 `#ph-home` 里，主题用 `theme(inline)` 不往 `:root` 写变量）；首页自写的类统一 `ph-` 前缀。依赖只有构建期的 `tailwindcss` 与 `@tailwindcss/vite`，只给用户端构建挂插件，不进运行时依赖。
+- **颜色变量只在首页内生效**：shadcn 的 `--background`、`--primary` 等定义在 `#ph-home` 上；品牌色不写死，`--primary`、`--primary-foreground`、`--ring` 与 `bg-brand` 只引用 `--brand`、`--on-brand`、`--brand-mark`（后台主题色经 `appearance.ts` 写进这几个令牌，深浅主题各一组），底色、文字、边框保持 shadcn 的中性灰。品牌名只经模板的 `{{.SiteName}}`（系统设置的站点名），不写任何具体名字。
+- **用户端其他页面与后台不许引 Tailwind**：不写 Tailwind 类名（含 `ph-` 首页专用类），CSS 里不写 `@apply`、`@theme` 等指令与 `--tw-*`，不引 `tailwindcss`、`tailwind-merge`、`class-variance-authority`、`@radix-ui/*` 等配套库。理由：`home.css` 随用户端入口全局加载，Tailwind 工具类是全局类且带 `!important`，别处写同名类就会被它改样式；页面照样只用第 1–10 节与 CSS Modules。
+- **首页不改用户端的令牌和全局样式**：`home.css` 编译后，除 Tailwind 工具类本身外每条规则都限在 `#ph-home` 或 `ph-` 类上；`#ph-home` 以外只允许声明 `--tw-*`，`@keyframes` 用 `ph-` 前缀。
+- 守卫：`tests/home-scope.test.ts`（见第 11 节）。首页的 CSP、无脚本、显隐规矩见 `panel/frontend/AGENTS.md` 与 `panel-web.md`。
+
 ## 11. 守卫
 
 | 守卫 | 管什么 | 范围 |
 | --- | --- | --- |
-| `tests/tokens.test.ts` | 令牌四处同源、两个密度块同键；CSS 里的字号、字重、禁用颜色、下划线、间距刻度（"<文件> follows the design spec"） | 用户端（首页片段 `home.css` 除外）、后台、共用的 `ui/` 与 `shell/` |
+| `tests/tokens.test.ts` | 令牌四处同源、两个密度块同键；CSS 里的字号、字重、禁用颜色、下划线、间距刻度（"<文件> follows the design spec"） | 用户端（首页片段 `home.css` 除外，见「SEO 首页例外」）、后台、共用的 `ui/` 与 `shell/` |
+| `tests/home-scope.test.ts` | SEO 首页例外：Tailwind 类名、指令与配套库不出现在首页以外（用 Tailwind 编译器判定类名）；`home.css` 编译后只作用在 `#ph-home` 内、不重设用户端令牌；品牌色只引品牌令牌、品牌名只经 `{{.SiteName}}` | 首页与两端全部前端代码、`panel/internal` 下的服务端模板 |
 | `tests/admin-style.test.ts` | 后台 TSX：不写行内字号字重、删除类按钮 `danger`、空值「—」、表格只用 `ui/Table`、面板左缘归零 | 后台 |
 | `tests/admin-copy.test.ts`、`tests/high-risk-confirm.test.ts` | 第 10 节的设置说明上限与长按登记 | 后台 |
 | `tests/browser/admin.spec.ts` | 后台布局：左缘 L1/L3、短列不折行 W1、输入框+按钮 L4（浏览器里量） | 后台 |

@@ -5,7 +5,7 @@
   - `index.html` 里不写内联 `<script>`、`<style>` 或 `style=""`。守卫：`tests/entries.test.ts`，以及嵌入后由 `panel/web/app_test.go` 的 `TestEmbeddedAppsHaveEntryForTheirDomain` 检查
   - 不用 CSS-in-JS，也不在运行时注入 `<style>`。样式只写 `.css` 或 CSS Modules。运行时要改样式就走 CSSOM（`element.style` / `setProperty`，React 的 `style` 属性也算），它不受 style-src 约束，先例是 `src/customer/appearance.ts` 的 `useAppearanceTheme`
   - 首帧前必须执行的脚本只能做成外链经典脚本，参照 `src/core/theme-boot.js` 加 `vite.config.ts` 的 `themeBoot` 插件
-  - 用户端首页片段是服务端在入口页 `#root` 前输出的 HTML（`panel/internal/pkg/webapp/home.go`），同样不许内联脚本、样式与事件属性（守卫是那里的 `home_test.go`）；它的样式只能写在全局样式 `src/customer/home.css`（服务端拿不到 CSS Modules 的哈希类名，类名统一 `ph-` 前缀），显隐只经 `<html data-home="off">`：`theme-boot.js` 首帧前按用户端登录标志（`pandora-customer-session`）、hash 与邀请码先打，`customer/App.tsx` 挂载后按登录状态与地址再定（`customer/home.ts`）
+  - 用户端首页片段是服务端在入口页 `#root` 前输出的 HTML（`panel/internal/pkg/webapp/home.go`），同样不许内联脚本、样式与事件属性（守卫是那里的 `home_test.go`）；它的样式只能写在全局样式 `src/customer/home.css`（服务端拿不到 CSS Modules 的哈希类名；用 Tailwind，只在首页里，自写类统一 `ph-` 前缀，见 `.agents/rules/design-spec.md`「SEO 首页例外」），显隐只经 `<html data-home="off">`：`theme-boot.js` 首帧前按用户端登录标志（`pandora-customer-session`）、hash 与邀请码先打，`customer/App.tsx` 挂载后按登录状态与地址再定（`customer/home.ts`）
   - 不引入运行时要 `eval` / `new Function` 的库；zod 必须保持 `z.config({ jitless: true })`（在 `src/core/api.ts`），守卫是 `src/core/api.test.ts` 的 "turns off zod JIT…"
   - 资源一律不内联成 `data:`（`assetsInlineLimit: 0`）。字体随包自带，样式不引外部来源。守卫：`tests/theme-boot.test.ts` 与 `tests/tokens.test.ts` 的 "stylesheets stay self-contained"
   - 产物里要带新的资源类型时，`panel/internal/pkg/webapp/webapp.go` 的 `contentTypes` 与 `indexCSP` 要一起改。wasm 是例外：只许在 Web Worker 里编译（worker 脚本的响应不带 CSP），入口页 CSP 不加 `'wasm-unsafe-eval'`，所以只登记 `.wasm` 的 MIME；现有的唯一一处是工单图片压缩（`src/ui/image-squoosh.worker.ts`），在入口页里编译 wasm 会被 CSP 拦下
@@ -15,7 +15,7 @@
   - Vite 的 `base` 保持 `'./'`
   - 请求路径只写 `v1/...`，不写 `/v1` 或绝对 URL；`resolveApiUrl` 会拒绝不合规的写法
   - 页面地址只用 hash 路由。用户端根下还有订阅通配 `/:prefix/:token`（`panel/internal/module/subscription/handler/handler.go` 的 `RegisterRoot`），任何两段式路径都会撞上
-- 依赖：运行时依赖只有 react、react-dom、@tanstack/react-query、zod，加图标库 Hugeicons Pro（`@hugeicons/react` 与 `@hugeicons-pro/core-stroke-rounded`，构建时把用到的图标打进产物，运行时不外取），再加工单图片压缩的 `@jsquash/webp`（Google Squoosh 的 libwebp 编码器，wasm 随包自带、只在 worker 里用，12-05 用户同意；它带进的 `wasm-feature-detect` 一并算在内），再加 `motion`（只用 `AnimatePresence` / `usePresence` 做退出动画，经 `ui/presence.ts`；12-07 xiaobai 提出引入，用法见 `design-spec.md` 第 9 节「退出动效」；它带进的 `framer-motion`、`motion-dom`、`motion-utils` 一并算在内），不引入任何 UI 组件库
+- 依赖：运行时依赖只有 react、react-dom、@tanstack/react-query、zod，加图标库 Hugeicons Pro（`@hugeicons/react` 与 `@hugeicons-pro/core-stroke-rounded`，构建时把用到的图标打进产物，运行时不外取），再加工单图片压缩的 `@jsquash/webp`（Google Squoosh 的 libwebp 编码器，wasm 随包自带、只在 worker 里用，12-05 用户同意；它带进的 `wasm-feature-detect` 一并算在内），再加 `motion`（只用 `AnimatePresence` / `usePresence` 做退出动画，经 `ui/presence.ts`；12-07 xiaobai 提出引入，用法见 `design-spec.md` 第 9 节「退出动效」；它带进的 `framer-motion`、`motion-dom`、`motion-utils` 一并算在内），不引入任何 UI 组件库（构建期的 `tailwindcss`、`@tailwindcss/vite` 只给 SEO 首页用，见 design-spec「SEO 首页例外」，守卫 `tests/home-scope.test.ts`）
   - Pro 包走私有源 `npm.collectui.pro`，令牌叫 `HUGEICONS_NPM_TOKEN`：CI 与发版是仓库密钥，只在装依赖那一步经 `NODE_AUTH_TOKEN` 传入；Amp 的 orb 里是同名的项目 secret，`.agents/setup` 在 `~/.npmrc` 里写变量引用（令牌本身不落盘）。令牌失效只会让装依赖失败，已发的包不受影响
   - `package.json` 里版本全部精确锁定，不写 `^` 或 `~`
   - 装依赖只走 `npm ci`（`panel/Makefile` 的 `frontend-check` / `frontend-embed`）
