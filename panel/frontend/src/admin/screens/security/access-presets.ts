@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { ACCESS_VIEWS, type AccessFilter, type AccessView } from './logic'
+import { ACCESS_VIEWS, type AccessFilter, type AccessView } from './access'
 
 // 访问日志的筛选预设（2026-11-10 第 3 批，对照订阅网关的「常用筛选」）。
 // 存 localStorage：只有分段、IP、账号片段这些筛选条件，不含令牌与口令；按浏览器各存各的，不同步到服务端。

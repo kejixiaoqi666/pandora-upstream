@@ -7,7 +7,7 @@ import { useInvalidateGuard } from '../guard/queries'
 import { EXPIRY_OPTIONS, SCOPE_LABEL } from '../guard/logic'
 import { addRulesResponse, RULE_SCOPES, type RuleAction, type RuleScope } from '../guard/schemas'
 import { addPreset, presetNameProblem, presetSummary, removePreset, savePresets, useAccessPresets } from './access-presets'
-import { accessExportQuery, type AccessFilter } from './logic'
+import { accessExportQuery, type AccessFilter } from './access'
 import { useFailure, useIntentKey } from './queries'
 import css from './security.module.css'
 

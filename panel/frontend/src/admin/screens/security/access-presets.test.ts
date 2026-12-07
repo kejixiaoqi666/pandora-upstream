@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addPreset, parsePresets, presetNameProblem, presetSummary, PRESETS_MAX, removePreset, serializePresets } from './access-presets'
-import { accessExportQuery, EMPTY_ACCESS_FILTER, pickedIpList } from './logic'
+import { accessExportQuery, EMPTY_ACCESS_FILTER, pickedIpList } from './access'
 
 describe('访问日志筛选预设', () => {
   const f = { view: 'login' as const, ip: ' 203.0.113.9 ', user: 'u@example.test' }

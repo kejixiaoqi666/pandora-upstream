@@ -6,23 +6,8 @@ import { Button, Checkbox, ConfirmModal, Empty, FilterTabs, HoldButton, Modal, Q
 import { IpLink } from '../../kit'
 import { OverseasView } from './OverseasView'
 import { RingsView } from './RingsView'
-import {
-  clusterPlace,
-  clusterViews,
-  disableCandidates,
-  disableSummary,
-  isMarkedNormal,
-  reviewState,
-  reviewText,
-  RISK_LABEL,
-  RISK_TONE,
-  TERM_HINT,
-  USER_STATUS_LABEL,
-  validateDisable,
-  withDisabled,
-  withReview,
-  type ClusterView,
-} from './logic'
+import { clusterPlace, clusterViews, disableCandidates, disableSummary, isMarkedNormal, reviewState, reviewText, RISK_LABEL, RISK_TONE, USER_STATUS_LABEL, validateDisable, withDisabled, withReview, type ClusterView } from './clusters'
+import { TERM_HINT } from './logic'
 import { DevicePolicy } from '../users/DevicePolicy'
 import { SK, useClusters, useFailure, useIntentKey } from './queries'
 import { clusterDisabled, clusterReviewed, type Cluster } from './schemas'
