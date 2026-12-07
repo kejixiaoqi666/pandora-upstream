@@ -2,6 +2,7 @@ package fwhelper
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"syscall"
 	"time"
 )
 
@@ -209,12 +211,55 @@ func (h *Helper) writeStatus(st Status) error {
 	return writeFileAtomic(h.StatusFile, append(data, '\n'), 0o644)
 }
 
+// openParentRoot 拒绝父目录本身是符号链接的情况，并以 os.OpenRoot 锁定在该目录内，
+// 防止 unprivileged 的 pandora 用户把防御目录替换成符号链接诱使 root 助手越出目录读写。
+func openParentRoot(path string) (*os.Root, string, error) {
+	dir := filepath.Dir(path)
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return nil, "", bad("目录 %s 必须是真实目录", dir)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	return root, filepath.Base(path), nil
+}
+
 func readLimited(path string) ([]byte, error) {
-	f, err := os.Open(path)
+	root, base, err := openParentRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	fi, err := root.Lstat(base)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, bad("%s 不是普通文件", base)
+	}
+	if fi.Size() > MaxFileBytes {
+		return nil, bad("规则文件超过 %d 字节", MaxFileBytes)
+	}
+	f, err := root.OpenFile(base, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(fi, st) || !st.Mode().IsRegular() || st.Size() > MaxFileBytes {
+		return nil, bad("%s 打开期间发生变化或非普通文件", base)
+	}
+	if sys, ok := st.Sys().(*syscall.Stat_t); !ok || sys.Nlink != 1 {
+		return nil, bad("%s 存在额外硬链接", base)
+	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
 	if err != nil {
 		return nil, err
@@ -227,25 +272,53 @@ func readLimited(path string) ([]byte, error) {
 
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	// 不建目录：规则与状态所在目录归 pandora 用户，root 建出来节点就写不进去了；状态目录由 systemd 的 StateDirectory 建。
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	root, base, err := openParentRoot(path)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer root.Close()
+	var rb [8]byte
+	if _, err := rand.Read(rb[:]); err != nil {
+		return err
+	}
+	tmpName := "." + base + ".tmp-" + hex.EncodeToString(rb[:])
+	tmp, err := root.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, mode)
+	if err != nil {
+		return err
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = root.Remove(tmpName)
+		}
+	}()
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if err := tmp.Sync(); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if err := root.Rename(tmpName, base); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func removeFileSafe(path string) error {
+	root, base, err := openParentRoot(path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.Remove(base)
 }
