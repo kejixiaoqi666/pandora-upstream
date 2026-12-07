@@ -2,7 +2,8 @@
 
 import { formatRegion } from '../../../core/format'
 import { heartbeatLabel, protocolLabel, type Tone } from '../nodes/logic'
-import type { NodeRow, Server, ServerInstance, ServerStatus } from '../nodes/schemas'
+import type { NodeRow } from '../nodes/schemas'
+import type { Server, ServerInstance, ServerStatus } from './schemas'
 import { lastUpgradeLine, upgradeBlockNote, upgradeOffer } from './upgrade'
 
 // ---------------------------------------------------------------------------

@@ -9,7 +9,7 @@ import { EffectivePreview, NodeGroupMembership } from './NodeRouteGroups'
 import css from './nodes.module.css'
 import { useEffectiveRouting, useFailure, useGlobalRouting, useInvalidateNodes, useNodeRouting } from './queries'
 import { OutboundFields } from './OutboundFields'
-import { routingSaved, type NodeRouting as Routing } from './schemas'
+import { routingSaved, type NodeRouting as Routing } from './routing-schemas'
 
 export function NodeRouting({ nodeId }: { nodeId: string }) {
   const routing = useNodeRouting(nodeId)

@@ -1,7 +1,8 @@
 // 节点绑定服务器与端口：能不能绑、服务器下拉、端口挑选与校验、绑定请求体（12-07 从 logic.ts 拆出，只搬不改）
 
 import { formatRegion } from '../../../core/format'
-import type { NodeRow, ServerStatus } from './schemas'
+import type { NodeRow } from './schemas'
+import type { ServerStatus } from '../servers/schemas'
 
 /** 绑定 / 改绑 / 解绑置灰的原因；能操作时返回 null。退役单独说，其余只看后端给的 movable */
 export function bindBlock(n: Pick<NodeRow, 'serving_status' | 'movable'>): string | null {

@@ -1,5 +1,5 @@
 import { heartbeatLabel } from '../nodes/logic'
-import type { Server } from '../nodes/schemas'
+import type { Server } from './schemas'
 import { serverLink } from './logic'
 
 /**

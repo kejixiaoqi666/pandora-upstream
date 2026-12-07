@@ -16,18 +16,9 @@ import {
   usagesResponse,
   withdrawalsResponse,
 } from '../../src/admin/screens/marketing/schemas'
-import {
-  globalRoutingSchema,
-  identitySchema,
-  metricsSchema,
-  nodeDetailResponse,
-  nodeRoutingSchema,
-  nodesResponse,
-  poolsResponse,
-  protocolSchemasResponse,
-  serverSchema,
-  serversResponse,
-} from '../../src/admin/screens/nodes/schemas'
+import { globalRoutingSchema, nodeRoutingSchema } from '../../src/admin/screens/nodes/routing-schemas'
+import { identitySchema, metricsSchema, nodeDetailResponse, nodesResponse, poolsResponse, protocolSchemasResponse } from '../../src/admin/screens/nodes/schemas'
+import { serverSchema, serversResponse } from '../../src/admin/screens/servers/schemas'
 import { ruleGroupsResponseSchema } from '../../src/admin/screens/subscription/rule-groups'
 import { planPoolsSchema, planResponseSchema, plansSchema, poolOptionsSchema } from '../../src/admin/screens/plans/schemas'
 import { accessResponse, auditResponse, clustersResponse, switchesResponse } from '../../src/admin/screens/security/schemas'

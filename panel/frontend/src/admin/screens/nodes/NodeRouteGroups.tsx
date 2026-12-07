@@ -8,7 +8,7 @@ import { ruleSummary, sameIds, sourceLabel } from './routing'
 import x from './infra.module.css'
 import css from './nodes.module.css'
 import { useEffectiveRouting, useFailure, useInvalidateNodes, useRouteGroups } from './queries'
-import { routingSaved, type Route, type RouteGroupRef } from './schemas'
+import { routingSaved, type Route, type RouteGroupRef } from './routing-schemas'
 
 export function NodeGroupMembership({ nodeId, rowVersion, current }: { nodeId: string; rowVersion: number; current: readonly RouteGroupRef[] }) {
   const api = useApi()

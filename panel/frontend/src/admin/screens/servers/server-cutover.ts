@@ -1,4 +1,5 @@
-import type { NodeRow, ServerInstance } from '../nodes/schemas'
+import type { NodeRow } from '../nodes/schemas'
+import type { ServerInstance } from './schemas'
 
 export interface CutoverNodeDraft {
   id: string

@@ -1,7 +1,8 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { effectiveRoutingSchema, groupRoutingSchema, nodeRoutingSchema, nodesResponse, routeGroupsResponse, routeGroupSchema } from '../src/admin/screens/nodes/schemas'
+import { effectiveRoutingSchema, groupRoutingSchema, nodeRoutingSchema, routeGroupsResponse, routeGroupSchema } from '../src/admin/screens/nodes/routing-schemas'
+import { nodesResponse } from '../src/admin/screens/nodes/schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin route groups (00096)', () => {

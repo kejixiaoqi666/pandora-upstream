@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { globalRoutingSchema } from '../src/admin/screens/nodes/schemas'
+import { globalRoutingSchema } from '../src/admin/screens/nodes/routing-schemas'
 import { auditRulesResponse } from '../src/admin/screens/security/audit-rules'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 

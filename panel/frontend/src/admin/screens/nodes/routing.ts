@@ -1,7 +1,7 @@
 // 路由：出站行的地址列（取 server 与端口）、路由规则行、出站行、路由组表单与生效来源文案（12-07 规则、出站与路由组从 logic.ts 并进来，只搬不改）
 
 import { proxySettingsError } from './outbound-proxy'
-import type { Route, RoutingSource } from './schemas'
+import type { Route, RoutingSource } from './routing-schemas'
 
 /** 端口：server_port 优先，缺了退回 port；数字或数字字符串才算 */
 function outboundPort(settings: Record<string, unknown>): number | string | null {

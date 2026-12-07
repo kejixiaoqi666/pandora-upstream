@@ -31,7 +31,8 @@ import { ServerPeerLoss } from './ServerPeerLoss'
 import { addressLabel, heartbeatLabel, nodeState, protocolLabel, type Tone } from '../nodes/logic'
 import css from '../nodes/nodes.module.css'
 import { useFailure, useInvalidateNodes, useNodes, useServers } from '../nodes/queries'
-import { serverSchema, type NodeRow, type Server } from '../nodes/schemas'
+import { serverSchema, type Server } from './schemas'
+import type { NodeRow } from '../nodes/schemas'
 import { useDeleteServer, useIssueServerToken, useSetServerStatus, type InstallSecret } from './server-actions'
 
 // ---------------------------------------------------------------------------

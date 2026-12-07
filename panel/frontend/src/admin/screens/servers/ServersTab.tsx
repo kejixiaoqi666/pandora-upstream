@@ -14,7 +14,7 @@ import x from '../nodes/infra.module.css'
 import { heartbeatLabel } from '../nodes/logic'
 import css from '../nodes/nodes.module.css'
 import { useFailure, useInvalidateNodes, useNodes, useServers } from '../nodes/queries'
-import { serverSchema, type Server } from '../nodes/schemas'
+import { serverSchema, type Server } from './schemas'
 import { Meters, serverStatusTone, ServerFields } from './ServerDetailPage'
 import { useDeleteServer, useIssueServerToken, useSetServerStatus, useUpgradeServers, type InstallSecret } from './server-actions'
 

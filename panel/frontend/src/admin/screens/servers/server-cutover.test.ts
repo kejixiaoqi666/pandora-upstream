@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { cutoverDraftErrors, cutoverNodeDrafts, cutoverRequestNodes, cutoverRevokeCandidates, cutoverRevokeIds, cutoverTargetBlock } from './server-cutover'
-import type { NodeRow, ServerInstance } from '../nodes/schemas'
+import type { NodeRow } from '../nodes/schemas'
+import type { ServerInstance } from './schemas'
 
 const instance = (patch: Partial<ServerInstance> = {}): ServerInstance => ({
   id: 'i', main: false, remote_ip: '203.0.113.20', remote_via_cdn: false, hostname: 'new', os: 'Debian', arch: 'amd64', version: 'v1',

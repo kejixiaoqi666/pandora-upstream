@@ -1,7 +1,7 @@
 // 服务器在线升级与出站组健康：原因文案、可选与批量上限、上次升级、结果提示（12-07 从 nodes/infra.ts 拆出，只搬不改）
 
 import type { Tone } from '../nodes/logic'
-import type { Server, ServerInstance, ServerUpgradeResponse, UpgradeStatus } from '../nodes/schemas'
+import type { Server, ServerInstance, ServerUpgradeResponse, UpgradeStatus } from './schemas'
 
 // ---------------------------------------------------------------------------
 // 在线升级

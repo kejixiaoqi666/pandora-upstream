@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { groupCreateBody, groupFormErrors, groupFormFrom, groupPatchBody, referenceOutbounds, renameOutbound, rulesUsing, sameIds, sourceLabel } from './routing'
 import { outboundAddress } from './routing'
-import { effectiveRoutingSchema, nodeRoutingSchema, routeGroupsResponse } from './schemas'
+import { effectiveRoutingSchema, nodeRoutingSchema, routeGroupsResponse } from './routing-schemas'
 
 const G = { id: '0199a000-0000-7000-8000-000000000001', name: '香港 · 解锁', description: '', sort_order: 10, row_version: 3 }
 

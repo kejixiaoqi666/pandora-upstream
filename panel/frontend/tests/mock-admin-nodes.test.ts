@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { storedProtocolConfig } from '../dev/mock/admin/nodes'
 import { activeNodesInPool } from '../dev/mock/admin/nodes-infra'
-import { adminNodeSchema, globalRoutingSchema, nodeDetailResponse, nodesResponse, poolsResponse, serverCutoverResponse, serverSchema, serverInstancesResponse, serversResponse } from '../src/admin/screens/nodes/schemas'
+import { adminNodeSchema, nodeDetailResponse, nodesResponse, poolsResponse } from '../src/admin/screens/nodes/schemas'
+import { globalRoutingSchema } from '../src/admin/screens/nodes/routing-schemas'
+import { serverCutoverResponse, serverSchema, serverInstancesResponse, serversResponse } from '../src/admin/screens/servers/schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin nodes', () => {

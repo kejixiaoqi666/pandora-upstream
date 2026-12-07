@@ -1,6 +1,7 @@
 // 服务器页单测共用的夹具：Go 形状的服务器与节点行（12-07 从 nodes/infra.test.ts 拆出）
 
-import { nodeRowSchema, serverSchema, type NodeRow, type Server } from '../nodes/schemas'
+import { nodeRowSchema, type NodeRow } from '../nodes/schemas'
+import { serverSchema, type Server } from './schemas'
 
 // Go 的 node/handler serverResponse 原样形状：指针字段全是 null
 export const server = (over: Partial<Record<string, unknown>> = {}): Server =>

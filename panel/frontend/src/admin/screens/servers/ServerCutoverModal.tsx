@@ -7,7 +7,8 @@ import {
   cutoverDraftErrors, cutoverMachineName, cutoverNodeDrafts, cutoverRequestNodes, cutoverRevokeCandidates,
   cutoverRevokeIds, cutoverTargetBlock, cutoverTargetLabel,
 } from './server-cutover'
-import type { NodeRow, Server } from '../nodes/schemas'
+import type { NodeRow } from '../nodes/schemas'
+import type { Server } from './schemas'
 import { useCutoverServer } from './server-actions'
 
 export function ServerCutoverModal({ server, nodes, onClose }: {

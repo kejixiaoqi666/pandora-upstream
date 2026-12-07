@@ -8,7 +8,7 @@ import { instanceNodesLabel, missingCapabilities, transportLabel } from './logic
 import { heartbeatLabel } from '../nodes/logic'
 import css from '../nodes/nodes.module.css'
 import { useServerInstances } from '../nodes/queries'
-import type { Server, ServerInstance } from '../nodes/schemas'
+import type { Server, ServerInstance } from './schemas'
 import { useIssueServerToken, useRevokeInstance, type InstallSecret } from './server-actions'
 
 /** 一台机器的显示名：主机名优先，没有就用接入地址 */

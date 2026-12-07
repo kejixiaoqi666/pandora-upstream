@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ruleBrief, ruleSummary } from './routing'
-import type { Route } from './schemas'
+import type { Route } from './routing-schemas'
 
 const route = (matcher: Record<string, unknown>, extra: Partial<Route> = {}) =>
   ({ matcher, outbound_tag: 'us', enabled: true, note: '', ...extra }) as Route

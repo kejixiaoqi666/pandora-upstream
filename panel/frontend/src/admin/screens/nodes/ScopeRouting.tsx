@@ -11,7 +11,7 @@ import {
 } from "./outbound-proxy";
 import css from "./routing.module.css";
 import n from "./nodes.module.css";
-import type { Outbound, Route } from "./schemas";
+import type { Outbound, Route } from './routing-schemas'
 import { outboundAddress } from "./routing";
 
 export interface RoutingPayload {

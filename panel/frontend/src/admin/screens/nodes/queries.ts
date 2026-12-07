@@ -3,7 +3,9 @@ import { useCallback } from 'react'
 import type { ApiClient } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { chainGroupsResponse } from './chain'
-import { effectiveRoutingSchema, globalRoutingSchema, groupRoutingSchema, identitySchema, metricsSchema, nodeDetailResponse, peerLossSchema, nodeRoutingSchema, nodesResponse, poolsResponse, protocolSchemasResponse, routeGroupsResponse, serverInstancesResponse, serversResponse } from './schemas'
+import { effectiveRoutingSchema, globalRoutingSchema, groupRoutingSchema, nodeRoutingSchema, routeGroupsResponse } from './routing-schemas'
+import { identitySchema, metricsSchema, nodeDetailResponse, nodesResponse, poolsResponse, protocolSchemasResponse } from './schemas'
+import { peerLossSchema, serverInstancesResponse, serversResponse } from '../servers/schemas'
 
 export { endsIntent, useFailure, useIntentKey } from '../../actions'
 

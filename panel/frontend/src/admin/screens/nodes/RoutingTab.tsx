@@ -10,7 +10,7 @@ import { GroupFormModal, RouteGroupPanel } from './RouteGroupPanel'
 import { ScopeRoutingEditor, type RoutingPayload } from './ScopeRouting'
 import css from './nodes.module.css'
 import { endsIntent, useFailure, useGlobalRouting, useIntentKey, useInvalidateNodes, useRouteGroups } from './queries'
-import { globalRoutingSaved, type GlobalRouting } from './schemas'
+import { globalRoutingSaved, type GlobalRouting } from './routing-schemas'
 
 const GLOBAL = 'global'
 

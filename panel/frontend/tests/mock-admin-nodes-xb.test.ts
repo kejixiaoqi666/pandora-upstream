@@ -1,7 +1,8 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { adminNodeSchema, echSchema, nodesResponse, relaySchema, relaysResponse, routeGroupsResponse } from '../src/admin/screens/nodes/schemas'
+import { adminNodeSchema, echSchema, nodesResponse, relaySchema, relaysResponse } from '../src/admin/screens/nodes/schemas'
+import { routeGroupsResponse } from '../src/admin/screens/nodes/routing-schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin nodes xb', () => {
