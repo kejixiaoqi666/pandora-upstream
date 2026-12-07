@@ -68,6 +68,21 @@ func (s *Service) LockNodePurchase(ctx context.Context, userID, nodeID, subscrip
 	return ctx, g, held, err
 }
 
+// LockNodePurchaseSubs 在节点购买订单结算（SettlePayment）记账锁平台收入科目之前，按 id 升序先锁齐本次履约
+// 可能用到的订阅（不锁授权行，保持与删节点退款「平台收入 → 授权」同序），并把这组锁放进 ctx 供同一事务里的
+// ApplyNodePurchase 复用，避免与同一订阅的换套餐/加油包/流量重置/续费/叠加结算（订阅 → 平台收入）反序互等（40P01）。
+func (s *Service) LockNodePurchaseSubs(ctx context.Context, userID, nodeID uuid.UUID, subscriptionID *uuid.UUID) (context.Context, error) {
+	origin, err := s.purchaseOrigin(ctx, NodePurchase{UserID: userID, NodeID: nodeID, SubscriptionID: subscriptionID})
+	if err != nil {
+		return ctx, err
+	}
+	pl, err := s.lockNodePurchaseSubs(ctx, userID, nodeID, origin)
+	if err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, lockedPurchaseKey{}, lockedPurchase{user: userID, node: nodeID, ids: pl.ids}), nil
+}
+
 // lockedPurchaseKey 是 ctx 里「建单已锁住的节点购买订阅」的键（LockNodePurchase 写，同一事务里的 ApplyNodePurchase 读）。
 type lockedPurchaseKey struct{}
 

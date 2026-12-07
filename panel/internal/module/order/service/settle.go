@@ -67,6 +67,19 @@ func (s *Service) SettlePayment(ctx context.Context, in paymentsvc.SettleInput) 
 		}
 	}
 
+	// 独立节点单：在记账锁平台收入科目之前按 id 升序先锁齐履约可能用到的订阅（不锁授权行），
+	// 与续费/换套餐/叠加/加油包/流量重置保持「订阅 → 平台收入」同序，避免并发结算触发 40P01 死锁。
+	if o.Kind == KindNode && item.NodeProductID != nil {
+		prod, err := s.catalog.NodeProduct(ctx, *item.NodeProductID)
+		if err != nil {
+			return err
+		}
+		ctx, err = s.subs.LockNodePurchaseSubs(ctx, o.UserID, prod.NodeID, o.SubscriptionID)
+		if err != nil {
+			return err
+		}
+	}
+
 	// 续费、换套餐、叠加、流量重置先锁目标订阅（履约时 Renew / ChangePlan / Stack 会再锁同一行，同一事务内不冲突）
 	if o.Kind == KindRenewal || o.Kind == KindUpgrade || o.Kind == KindStack || o.Kind == KindTrafficReset || o.Kind == KindBoost {
 		if o.SubscriptionID == nil {

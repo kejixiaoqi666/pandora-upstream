@@ -118,6 +118,8 @@ type Subscriptions interface {
 	// LockNodePurchase 建节点购买单时按 id 顺序锁齐要放进的那份与能改放过去的各份订阅、再锁这个节点上的授权，返回锁后的持有情况
 	// （锁到提交）与带着这组锁的 ctx：同一事务里当场履约要用这个 ctx，履约只从这组里挑、不再锁新的订阅
 	LockNodePurchase(ctx context.Context, userID, nodeID, subscriptionID uuid.UUID) (context.Context, subsvc.HeldNodeGrant, bool, error)
+	// LockNodePurchaseSubs 节点购买单结算记账前按 id 顺序先锁齐履约可能用到的订阅（不锁授权行），返回带着这组锁的 ctx 供 ApplyNodePurchase 复用
+	LockNodePurchaseSubs(ctx context.Context, userID, nodeID uuid.UUID, subscriptionID *uuid.UUID) (context.Context, error)
 	// ApplyNodePurchase 是独立节点购买付款后的履约：新建或顺延授权；原来那份锁后用不上就改放到生效中的那份；返回实际加上的那一段与
 	// 授权实际放着的那份（没放为 nil；长期有效的授权上什么也不做时第二个返回值为假）
 	ApplyNodePurchase(ctx context.Context, in subsvc.NodePurchase) (subsvc.NodePurchaseApplied, bool, error)
