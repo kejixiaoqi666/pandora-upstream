@@ -246,15 +246,23 @@ func hostOnly(h []byte) []byte {
 // 返回空。只收 ASCII：国际化域名在 SNI 与 Host 里都是 punycode。
 func normalizeDomain(s []byte) string {
 	s = bytes.TrimSuffix(s, []byte{'.'})
-	if len(s) == 0 || len(s) > 253 {
+	if len(s) == 0 || len(s) > 253 || s[0] == '.' || s[len(s)-1] == '.' {
 		return ""
 	}
 	out := make([]byte, len(s))
+	prevDot := false
 	for i, c := range s {
 		switch {
 		case c >= 'A' && c <= 'Z':
 			c += 'a' - 'A'
-		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '-', c == '.', c == '_':
+			prevDot = false
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '-', c == '_':
+			prevDot = false
+		case c == '.':
+			if prevDot {
+				return ""
+			}
+			prevDot = true
 		default:
 			return ""
 		}
