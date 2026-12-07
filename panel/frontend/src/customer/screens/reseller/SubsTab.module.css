@@ -1,0 +1,450 @@
+/* 分销中心「订阅」标签：工具条、批量操作条、卡片与紧凑列表、回到顶部（从 Reseller.module.css 拆出） */
+/* 工具条（状态、搜索、快捷筛选、排序、显示方式）：滚动时吸在顶上，翻得再深也能改筛选 */
+.toolsAnchor {
+  scroll-margin-top: 12px;
+}
+
+.tools {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: var(--space-8) 0 var(--space-8);
+  padding: var(--space-8) 0;
+  background: var(--bg);
+}
+
+.toolsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-8);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.chip {
+  min-height: 30px;
+  padding: 0 var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-body-sm);
+  cursor: pointer;
+}
+
+.chip[aria-pressed='true'] {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--brand);
+  font-weight: var(--fw-semibold);
+}
+
+.viewOpts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-left: auto;
+}
+
+/* 窄屏时一排放不下的（状态、快捷筛选）横向滑，不换成好几行 */
+.scrollX {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.scrollX::-webkit-scrollbar {
+  display: none;
+}
+
+.chips.scrollX {
+  flex-wrap: nowrap;
+}
+
+.chip {
+  flex: none;
+}
+
+/* 第二排（快捷筛选 | 排序、导出）不折行：快捷筛选自己横滑 */
+.toolsRow + .toolsRow {
+  flex-wrap: nowrap;
+}
+
+/* 「排序」文字菜单 */
+.textMenu {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--h-control-sm);
+  padding: 0 var(--space-8);
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-body-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.textMenu:hover {
+  color: var(--text);
+}
+
+/* 卡片右上角「⋯」 */
+.itemMore {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 28px;
+  margin-right: calc(var(--space-4) * -1);
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-body);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.itemMore:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* 勾选后工具条换成批量操作 */
+.selBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-8);
+  min-height: var(--h-control-sm);
+}
+
+.selClose {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.selCount {
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.selSub {
+  color: var(--text-2);
+  font-weight: var(--fw-regular);
+}
+
+.selActs {
+  display: flex;
+  gap: var(--space-8);
+  margin-left: auto;
+}
+
+/* 紧凑列表：一行一份，点开是详情 */
+.compact {
+  margin: 0 0 var(--space-16);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  list-style: none;
+  overflow: hidden;
+}
+
+.crow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding-left: var(--space-12);
+}
+
+.crow + .crow {
+  border-top: 1px solid var(--border);
+}
+
+.rowMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-8) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 紧凑行右边的「⋯」：点开是详情、复制、续费、重置链接、销毁 */
+.rowMore {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-right: var(--space-4);
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-body);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rowMore:hover {
+  background: var(--surface-2);
+}
+
+.rowMain:hover .rowName {
+  color: var(--link);
+}
+
+.rowLine,
+.rowSub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.rowName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-body-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowSub {
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.rowSub > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowTraffic {
+  flex: none;
+}
+
+.rowMain .meter {
+  margin-top: var(--space-4);
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+
+.dot_expired {
+  background: var(--danger);
+}
+
+.detailActs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+}
+
+/* 回到顶部：kit 的白底小按钮，这里只管浮在哪 */
+.toTop {
+  position: fixed;
+  right: 16px;
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  z-index: 5;
+  box-shadow: var(--lift);
+}
+
+@media (min-width: 960px) {
+  .toTop {
+    bottom: 24px;
+  }
+}
+
+.search {
+  flex: 1;
+  min-width: 160px;
+  max-width: 260px;
+}
+
+/* 列表：每份一张小白卡，网格排布（用户 12-04 要：链接挪进「查看全部链接」弹层，卡片做小） */
+.list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: var(--space-12);
+  margin: 0 0 var(--space-16);
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-16) var(--space-16) var(--space-8);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.itemHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.itemName {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--fw-semibold);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.itemName:hover {
+  color: var(--link);
+}
+
+.noAccount {
+  margin-top: var(--space-8);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.facts {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+  margin-top: var(--space-8);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.factPlan {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.facts > :last-child {
+  flex: none;
+}
+
+.traffic {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.traffic > span {
+  flex: none;
+}
+
+.traffic .meter {
+  flex: 1;
+  margin-top: 0;
+}
+
+.soon {
+  color: var(--warn);
+}
+
+.meter {
+  height: 4px;
+  margin-top: var(--space-8);
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--border);
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text-2); /* 数据条不能点：不用绿 */
+}
+
+.meter > .meterBad {
+  background: var(--danger);
+}
+
+.itemActs {
+  display: flex;
+  gap: var(--space-16);
+  margin-top: auto;
+  padding-top: var(--space-4);
+}
+
+/* 卡片底栏：文字按钮，点击区够高（手机好按） */
+.itemActs > button {
+  min-height: 40px;
+}
+@media (max-width: 599px) {
+  .list {
+    grid-template-columns: 1fr;
+  }
+
+  .toolsRow:first-child {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .search {
+    max-width: none;
+  }
+
+  .toolsRow + .toolsRow {
+    flex-wrap: wrap;
+  }
+
+  .chips.scrollX {
+    flex: 1 1 100%;
+  }
+}

@@ -1,0 +1,119 @@
+/* 分销中心的经营统计卡与补建账号提示条（从 Reseller.module.css 拆出） */
+.figSub {
+  display: block;
+  margin-top: var(--space-2);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+/* 补建账号提示条 */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12) var(--space-16);
+  margin-top: var(--space-16);
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.banner p {
+  flex: 1;
+  margin: 0;
+  font-size: var(--fs-body-sm);
+  color: var(--text);
+}
+
+/* 经营统计卡 */
+.statsCard {
+  margin-top: var(--space-16);
+  padding: var(--space-16) var(--space-24);
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.statsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-8);
+  margin: var(--space-12) 0 0;
+}
+
+.figures > div {
+  min-width: 0;
+}
+
+.figures dt {
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.figures dd {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+.bars {
+  margin: var(--space-16) 0 0;
+}
+
+.barsCap {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.barsPlot {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+  height: 52px;
+  margin-top: var(--space-8);
+}
+
+.bar {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+
+.bar i {
+  display: block;
+  width: 100%;
+  border-radius: 3px;
+  background: var(--text-2); /* 数据条不能点：不用绿 */
+}
+
+.barsAxis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-4);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+/* 经营统计卡、补建账号提示条的窄屏版：要写在它们的基础规则后面，否则同优先级被基础规则盖掉 */
+@media (max-width: 959px) {
+  .figures {
+    gap: var(--space-8);
+  }
+
+  .statsCard {
+    padding: var(--space-16);
+  }
+}

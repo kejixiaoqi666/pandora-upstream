@@ -6,7 +6,7 @@ import { LoadError } from '../common/Blocks'
 import { useEnsureAccounts, useResellerStats } from './queries'
 import { openedNote } from './logic'
 import type { ResellerStats, StatsTotals } from './schemas'
-import css from './Reseller.module.css'
+import statsCss from './Insights.module.css'
 
 // 分销中心的统计、挂靠账号补建提示（用户 12-04 要）
 
@@ -23,8 +23,8 @@ export function StatsPanel() {
   const stats = useResellerStats(true)
   const [period, setPeriod] = useState<Period>('today')
   return (
-    <section className={css.statsCard} aria-label="经营统计">
-      <div className={css.statsHead}>
+    <section className={statsCss.statsCard} aria-label="经营统计">
+      <div className={statsCss.statsHead}>
         <Segmented size="sm" label="统计时间段" value={period} onChange={setPeriod} options={PERIODS} />
       </div>
       {stats.isError ? (
@@ -44,13 +44,13 @@ export function StatsPanel() {
 /** 只给计数和花费：开出几张（开了就算，含还没激活和后来销毁的，12-05 分销商把「卖出」误当成卖给客户的数）、销毁几张、开通扣款（开 + 续）、实际花费（扣掉销毁退回）；售价和利润在分销商自己的发卡网 */
 function Figures({ t }: { t: StatsTotals }) {
   return (
-    <dl className={css.figures}>
+    <dl className={statsCss.figures}>
       <div>
         <dt title={openedNote(t.renewed)}>开出</dt>
         <dd>
           <Num>{t.opened}</Num> 张
         </dd>
-        {t.renewed > 0 && <span className={css.figSub}>另续 {t.renewed} 份</span>}
+        {t.renewed > 0 && <span className={statsCss.figSub}>另续 {t.renewed} 份</span>}
       </div>
       <div>
         <dt>销毁</dt>
@@ -63,7 +63,7 @@ function Figures({ t }: { t: StatsTotals }) {
         <dd>
           <Num>{formatMoney(t.spent - t.refunded)}</Num>
         </dd>
-        {t.refunded > 0 && <span className={css.figSub}>已减退回 {formatMoney(t.refunded)}</span>}
+        {t.refunded > 0 && <span className={statsCss.figSub}>已减退回 {formatMoney(t.refunded)}</span>}
       </div>
     </dl>
   )
@@ -76,25 +76,25 @@ function Bars({ days }: { days: ResellerStats['days'] }) {
   if (days.length === 0) return null
   const md = (date: string) => date.slice(5).replace('-', '/')
   return (
-    <figure className={css.bars}>
-      <figcaption className={css.barsCap}>
+    <figure className={statsCss.bars}>
+      <figcaption className={statsCss.barsCap}>
         <span>近 30 天每天扣款</span>
         <span>
           合计 <b>{formatMoney(sum)}</b>
         </span>
       </figcaption>
-      <div className={css.barsPlot} role="img" aria-label={`近 30 天共花费 ${formatMoney(sum)}`}>
+      <div className={statsCss.barsPlot} role="img" aria-label={`近 30 天共花费 ${formatMoney(sum)}`}>
         {days.map((d) => (
           <span
             key={d.date}
-            className={css.bar}
+            className={statsCss.bar}
             title={`${md(d.date)}：开出 ${d.opened} 张，续费 ${d.renewed} 份，销毁 ${d.destroyed} 张，花费 ${formatMoney(d.spent)}${d.refunded > 0 ? `，退回 ${formatMoney(d.refunded)}` : ''}`}
           >
             <i style={{ height: d.spent > 0 ? `${Math.max(4, (d.spent / peak) * 100)}%` : 0 }} />
           </span>
         ))}
       </div>
-      <div className={css.barsAxis}>
+      <div className={statsCss.barsAxis}>
         <span>{md(days[0]!.date)}</span>
         <span>今天</span>
       </div>
@@ -127,7 +127,7 @@ export function AccountsBanner({ unlinked, active }: { unlinked: number; active:
   }
 
   return (
-    <div className={css.banner} role="status">
+    <div className={statsCss.banner} role="status">
       <p title="账号是「你的邮箱名-编号」，密码随机，在「详情」里看、改；订阅仍在你名下">
         <b>{unlinked}</b> 份订阅还没有客户账号
       </p>
