@@ -45,7 +45,7 @@ func summarize(t *testing.T, name string, durs []time.Duration) {
 	t.Helper()
 	n := len(durs)
 	med := durs[n/2]
-	p95Idx := (n*95 + 99)/100 - 1
+	p95Idx := (n*95+99)/100 - 1
 	if p95Idx >= n {
 		p95Idx = n - 1
 	}
