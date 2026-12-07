@@ -74,7 +74,7 @@ func NewWebDAVClient(target Target) *WebDAVClient {
 		}
 		var lastErr error
 		for _, addr := range addrs {
-			addr = addr.Unmap()
+			addr = addr.WithZone("").Unmap()
 			if !allowedAddress(addr, target.AllowPrivate) {
 				return nil, errors.New("WebDAV 主机解析到受保护的网络")
 			}
@@ -325,7 +325,7 @@ func (c *WebDAVClient) delete(ctx context.Context, objectName string) error {
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return errors.New("清理 WebDAV 备份失败")
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
