@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { formatMoney } from '../../../core/format'
 import { Empty, QueryView, Segmented, Skeleton, useToast } from '../../../ui'
 import { BigNumber, Btn, Eyebrow, LinkChip, Meta, Num, Row, Rows, cx } from '../../kit'
-import { useAppearance, useCommission, useSiteConfig, type Commission } from '../../queries'
+import { useSiteName } from '../../appearance'
+import { useCommission, useSiteConfig, type Commission } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import { copyText } from '../common/clients'
 import { shortDate } from '../common/traffic'
@@ -61,8 +62,7 @@ function InviteCard({ summary }: { summary: Commission['summary'] | undefined })
   const toast = useToast()
   const invite = useInvite()
   const site = useSiteConfig()
-  const appearance = useAppearance()
-  const siteName = appearance.data?.site_name?.trim() || 'Pandora'
+  const siteName = useSiteName()
   const code = invite.data?.invite.code
   const link = code ? inviteLink(code, window.location.origin) : ''
   const usage = invite.data ? inviteUsage(invite.data) : null

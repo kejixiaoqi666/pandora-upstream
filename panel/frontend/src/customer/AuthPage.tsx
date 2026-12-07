@@ -11,6 +11,7 @@ import { Segmented } from '../ui/Segmented'
 import { useToast } from '../ui/Toast'
 import css from './AuthPage.module.css'
 import { quickLoginTokenFromInput, readStoredInvite } from './entry-links'
+import { landingUrl } from './home'
 import { CAPTCHA_STALE, type CaptchaConfig, useCaptcha } from '../ui/Captcha'
 import captchaCss from '../ui/Captcha.module.css'
 import { MailLinkLoginForm } from './MailLinkLogin'
@@ -75,6 +76,7 @@ export function AuthPage({
   const site = useSiteConfig()
   const signup = useSignupConfig()
   const appearance = useAppearance()
+  const [landing] = useState(() => landingUrl())
   // 站点配置没到（加载中、失败）时不猜「开放」：注册页签照常给，但邀请码按必填，页脚不说注册开没开
   const mode = site.data?.registration_mode
   const [picked, setView] = useState<View>(initialTab)
@@ -104,7 +106,7 @@ export function AuthPage({
     <div className={css.page}>
       <div className={css.au}>
         <div className={css.brand}>
-          <SiteBrand size={30} withTagline />
+          <SiteBrand size={30} withTagline href={landing ?? undefined} />
         </div>
         {loginNotice && (
           <div className={css.notice}>

@@ -17,7 +17,7 @@ import {
   takeInviteFromUrl,
   INVITE_STORAGE_KEY,
 } from './entry-links'
-import { hasServerHome, homeOS, setHomeHidden, HOME_ATTR } from './home'
+import { hasServerHome, homeOS, landingUrl, setHomeHidden, HOME_ATTR } from './home'
 import { HIDDEN_TITLE_PAGES, PAGES, SIDE_GROUPS, TAB_PAGES, WIDE_PAGES, resolvePage, sideOwner, tabLabel, tabOwner } from './pages'
 import { displayName } from './queries'
 
@@ -165,6 +165,19 @@ describe('home entry', () => {
     expect(root.removeAttribute).toHaveBeenCalledWith(HOME_ATTR)
   })
 
+  it('points the signed-out logo at the landing page: in-page on the main domain, the main domain from an alias, nowhere without a landing page', () => {
+    const page = (home: boolean, canonical: string | null, origin = 'https://qq.example.test') => ({
+      getElementById: (id: string) => (home && id === 'ph-home' ? ({} as HTMLElement) : null),
+      querySelector: () => (canonical === null ? null : ({ getAttribute: () => canonical } as unknown as Element)),
+      location: { origin } as Location,
+    })
+    expect(landingUrl(page(true, 'https://qq.example.test/'))).toBe('#/')
+    expect(landingUrl(page(true, 'https://qq.example.test/', 'https://alt.example.test'))).toBe('https://qq.example.test/')
+    expect(landingUrl(page(true, null))).toBe('#/')
+    expect(landingUrl(page(true, 'javascript:alert(1)', 'https://alt.example.test'))).toBe('#/')
+    expect(landingUrl(page(false, 'https://qq.example.test/', 'https://alt.example.test'))).toBeNull()
+  })
+
   it('guesses the download tab from the user agent (data-os in home_render.go)', () => {
     expect(homeOS('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)')).toBe('ios')
     expect(homeOS('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toBe('ios') // iPadOS 的桌面 UA
@@ -206,12 +219,18 @@ describe('pickThemeTokens', () => {
 describe('customerBranding', () => {
   const with_ = (site_name: string, branding: Record<string, string> = {}) => ({ site_name, theme: { tokens: {}, branding }, slots: {} })
   it('keeps the design wordmark for the default site name and follows a switched theme otherwise', () => {
-    expect(customerBranding(with_('Pandora'))).toEqual({ siteName: null, tagline: null })
-    expect(customerBranding(undefined)).toEqual({ siteName: null, tagline: null })
-    expect(customerBranding(with_(' 夜海加速 ', { tagline: '一路畅通' }))).toEqual({ siteName: '夜海加速', tagline: '一路畅通' })
-    expect(customerBranding(with_('Pandora', { logo: 'data:image/png;base64,AAAA' }))).toEqual({ siteName: null, tagline: null })
+    expect(customerBranding(with_('Pandora'), 'Pandora')).toEqual({ siteName: null, tagline: null })
+    expect(customerBranding(undefined, 'Pandora')).toEqual({ siteName: null, tagline: null })
+    expect(customerBranding(with_(' 夜海加速 ', { tagline: '一路畅通' }), 'Pandora')).toEqual({ siteName: '夜海加速', tagline: '一路畅通' })
+    expect(customerBranding(with_('Pandora', { logo: 'data:image/png;base64,AAAA' }), 'Pandora')).toEqual({ siteName: null, tagline: null })
     // 主题 branding 里残留的 site_name 不起作用
-    expect(customerBranding({ site_name: 'Pandora', theme: { tokens: {}, branding: { site_name: '旧名' } as Record<string, string> }, slots: {} } as never).siteName).toBeNull()
+    expect(customerBranding({ site_name: 'Pandora', theme: { tokens: {}, branding: { site_name: '旧名' } as Record<string, string> }, slots: {} } as never, 'Pandora').siteName).toBeNull()
+  })
+
+  it('uses the site name the server wrote into the page until v1/appearance arrives, then the API', () => {
+    // 接口没回来：入口页里的站点名，不画缺省的 pandora（生产上先闪一下 pandora 再变成站点名）
+    expect(customerBranding(undefined, '七七云').siteName).toBe('七七云')
+    expect(customerBranding(with_('改过的名字'), '七七云').siteName).toBe('改过的名字')
   })
 })
 

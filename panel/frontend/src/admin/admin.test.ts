@@ -7,7 +7,7 @@ import { classifyFailure, conflictText, handleFailure } from './actions'
 import { createIntentKey } from '../core/intent'
 import { passwordStrength } from './ChangePasswordDialog'
 import { ADVANCED_PANES, advancedPaneOf, hasOwnHead, isDetailRoute, isFullBleed, MODULES, modulePath, NAV_FOOT, NAV_GROUPS, PALETTE_SETTINGS, paletteGroups, resolveRoute, SUBPAGES, subPageOf } from './modules'
-import { documentSiteName } from './site-name'
+import { documentSiteName } from '../core/site-name'
 import { invalidateWithTasks, navBadges, offlineNodeNames, tabBadges, TASKS_QUERY_KEY, taskCount, tasksSchema } from './tasks'
 
 describe('documentSiteName', () => {

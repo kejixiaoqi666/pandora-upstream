@@ -34,9 +34,12 @@ var (
 // 2026-12-07 后台 JS 401000 → 410000、用户端 441000 → 451000：引入 motion 的 AnimatePresence / usePresence
 // 做退出动效（ui/presence.ts，Modal 与 Toast 都在首屏路径上；两端各 +9.5KB raw、+3.2KB br），xiaobai 看过录屏与
 // 体积数字后同意。后台退出时长为 0、不播动画，但 Modal 两端共用，不为后台分一份。实测：后台 409696，用户端 450469。
+// 2026-12-07 用户端 JS 451000 → 452000：登录前首屏品牌名回落到入口页里服务端写的站点名（core/site-name.ts，
+// 不先闪缺省 pandora）+ 登录 / 注册页 Logo 链到站点落地页（customer/home.ts 的 landingUrl、SiteBrand 的 href），
+// 都在登录路径上，共 +594 字节（450469 → 451063）；查过没有新模块进登录路径，只是这几处的小代码。
 var firstScreenBudget = map[string]struct{ js, css int64 }{
 	"admin":    {js: 410_000, css: 40_000},
-	"customer": {js: 451_000, css: 135_000},
+	"customer": {js: 452_000, css: 135_000},
 }
 
 func TestEmbeddedAppsHaveEntryForTheirDomain(t *testing.T) {

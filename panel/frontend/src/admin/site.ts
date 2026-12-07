@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { useApi } from '../shell/runtime'
 import { siteSettingsSchema } from './screens/content/schemas'
-import { documentSiteName } from './site-name'
+import { documentSiteName } from '../core/site-name'
 
 // ---------------------------------------------------------------------------
 // 站点设置（GET/POST v1/settings/site）：站点名只有这一个来源（系统设置 site.name），

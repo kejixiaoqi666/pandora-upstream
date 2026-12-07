@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useAppearance } from '../../queries'
+import { useSiteName } from '../../appearance'
 import { heldSubs, makeNaming, siteNameOf } from './purchase'
 import { useSubscriptionLinks, useSubscriptions, type Subscription } from './subscriptions'
 
@@ -10,11 +10,11 @@ import { useSubscriptionLinks, useSubscriptions, type Subscription } from './sub
 export function useHoldings() {
   const subs = useSubscriptions()
   const links = useSubscriptionLinks()
-  const appearance = useAppearance()
+  const siteName = useSiteName()
   const all = subs.data
   const held = useMemo<Subscription[]>(() => (all ? heldSubs(all) : []), [all])
   const naming = useMemo(() => makeNaming(held, links.data), [held, links.data])
-  const site = siteNameOf(all ?? [], appearance.data?.site_name?.trim() || 'Pandora')
+  const site = siteNameOf(all ?? [], siteName)
   const urlOf = (id: string) => links.data?.find((l) => l.subscription_id === id)?.url
   const linkOf = (id: string) => links.data?.find((l) => l.subscription_id === id)
   return { subs, links, held, naming, site, urlOf, linkOf }

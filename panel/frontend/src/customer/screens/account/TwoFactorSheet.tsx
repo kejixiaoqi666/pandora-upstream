@@ -6,7 +6,8 @@ import { codeProblem, normalizeCode } from '../../../core/second-factor'
 import { groupSecret, recoveryCodesFilename, recoveryCodesText, type TwoFactorSetup } from '../../../core/two-factor'
 import { HoldButton, Input, PasswordInput, useToast } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
-import { useAppearance, useCustomerMe } from '../../queries'
+import { useSiteName } from '../../appearance'
+import { useCustomerMe } from '../../queries'
 import { copyText } from '../common/clients'
 import css from './Account.module.css'
 import { useBeginTwoFactor, useDisableTwoFactor, useEnableTwoFactor, useRegenerateRecoveryCodes, useTwoFactor } from './api'
@@ -155,7 +156,7 @@ function SetupStep({ setup, onClose, onEnabled }: { setup: TwoFactorSetup; onClo
 
 function CodesStep({ codes, regenerated, onClose }: { codes: string[]; regenerated: boolean; onClose: () => void }) {
   const toast = useToast()
-  const site = useAppearance().data?.site_name?.trim() || 'Pandora'
+  const site = useSiteName()
   const email = useCustomerMe().data?.email ?? ''
 
   function download() {

@@ -35,3 +35,12 @@
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
+
+/* 登录前页面的字标链到站点落地页：照旧是正文色、无下划线，悬停只淡一点（规范第 3 节：悬停只变颜色） */
+.link {
+  text-decoration: none;
+}
+
+.link:hover {
+  color: var(--text-2);
+}

@@ -10,7 +10,8 @@ import captchaCss from '../ui/Captcha.module.css'
 import css from './AuthPage.module.css'
 import { Btn } from './kit/Btn'
 import { Icon } from './kit/Icon'
-import { useAppearance, useSignupConfig } from './queries'
+import { useSiteName } from './appearance'
+import { useSignupConfig } from './queries'
 
 const startSchema = z.object({ ok: z.literal(true), message: z.string() })
 const loginSchema = loginResultSchema(z.object({ access_token: z.string().min(1) }))
@@ -38,8 +39,7 @@ export function MailLinkLoginForm({
 }) {
   const { api } = useRuntime()
   const signup = useSignupConfig()
-  const appearance = useAppearance()
-  const siteName = appearance.data?.site_name?.trim() || 'Pandora'
+  const siteName = useSiteName()
   const cap = useCaptcha(signup.data?.captcha ?? null)
   const [email, setEmail] = useState('')
   const [error, setError] = useState<string | null>(initialError)

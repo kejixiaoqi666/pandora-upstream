@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FONT_WEIGHTS, SPACE_LADDER, allowedFontPx } from '../../src/styles/design-tokens.ts'
+import { MOCK_ACCOUNTS } from '../../dev/mock-api.ts'
 import { APPS, baseURL, type App } from './env.ts'
 import { DETAIL_ENTRIES, IMPORT_SCENES, IMPORT_WIDTHS, NARROW, everyPage, openApp, openImport, openState, openStates, runtimeVisits, visit } from './pages.ts'
 
@@ -659,4 +660,49 @@ test('customer：订阅导入页的间距、字号、字重、对比度在清单
   }
   await page.close()
   expect(bad, `导入页有违例（规则见 ${RULE_DOC}）：\n${bad.join('\n')}`).toEqual([])
+})
+
+// 首屏品牌名（xiaobai 2026-12-06 生产反馈：刷新后侧栏先闪默认的「pandora」，再变成站点自己的「七七云」）。
+// 复现配了自定义品牌名的站点：服务端把站点名写进入口页的 <meta name="application-name">（webapp 的 IndexMeta），
+// 再把 v1/appearance 一直压着不回，首屏只能靠入口页里的名字。侧栏品牌（SiteBrand → customerBranding）
+// 接口没回来时必须用它，不许回落到缺省的 pandora 字标。用旧代码（customerBranding 忽略入口页名字）跑会红。
+test('customer：首屏侧栏品牌用服务端写的站点名，不先闪默认名', async ({ browser }) => {
+  const BRAND = '七七云'
+  const context = await browser.newContext({ baseURL: baseURL('customer'), viewport: { width: 1280, height: 812 }, colorScheme: 'light' })
+  const page = await context.newPage()
+  // 入口页（pathname 为 / 的那次请求）注入站点名，照面板 IndexMeta 写的那一个 meta
+  await page.route(
+    (url) => new URL(url).pathname === '/',
+    async (route) => {
+      const res = await route.fetch()
+      const html = (await res.text()).replace('</head>', `  <meta name="application-name" content="${BRAND}" />\n  </head>`)
+      await route.fulfill({ response: res, body: html })
+    },
+  )
+  // v1/appearance 一直不回：首屏停在「接口还没回来」，正是生产上刷新的那一刻
+  await page.route('**/v1/appearance*', () => {})
+
+  await page.goto('/#/login')
+  const { email, password } = MOCK_ACCOUNTS.customer
+  const status = await page.evaluate(
+    async ({ email, password }) => {
+      const r = await fetch('v1/auth/login', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) })
+      if (r.ok) {
+        localStorage.setItem('pandora-customer-session', '1')
+        localStorage.setItem('pandora-theme', 'light')
+      }
+      return r.status
+    },
+    { email, password },
+  )
+  expect(status, '假后端登录失败').toBe(200)
+
+  await page.goto('/#/subs')
+  await page.reload()
+  const logo = page.getByRole('link', { name: '我的套餐' }).first()
+  await logo.waitFor()
+  const text = (await logo.innerText()).trim()
+  expect(text.toLowerCase(), `首屏侧栏品牌闪了默认名（看到「${text}」，应是「${BRAND}」）`).not.toContain('pandora')
+  expect(text, '首屏侧栏品牌没用服务端写的站点名').toContain(BRAND)
+  await context.close()
 })

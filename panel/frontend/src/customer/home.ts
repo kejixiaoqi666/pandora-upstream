@@ -12,6 +12,24 @@ export function hasServerHome(doc: Pick<Document, 'getElementById'> = document):
   return doc.getElementById(HOME_ELEMENT_ID) !== null
 }
 
+/**
+ * 站点落地页（对外的首页片段）的地址，给登录前页面的 Logo 用。落地页在主域名的根：服务端给入口页写的 canonical
+ * （webapp 的 IndexMeta，与首页片段同一个入口页）。当前就在主域名上（或没有 canonical，如开发期）时用 `#/`：
+ * 首页片段就在本页，换个 hash 就露出来，不整页重新加载；在别的域名上（用户端的备用域名）才整页去主域名。
+ * 页面里没有首页片段（首页开关关着、本地 vite）时返回 null：根就是登录页，链过去等于原地不动
+ */
+export function landingUrl(doc: Pick<Document, 'getElementById' | 'querySelector' | 'location'> = document): string | null {
+  if (!hasServerHome(doc)) return null
+  const canonical = doc.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? ''
+  try {
+    const u = new URL(canonical)
+    if ((u.protocol === 'https:' || u.protocol === 'http:') && u.origin !== doc.location.origin) return canonical
+  } catch {
+    // 没有 canonical 或写坏了：按同域
+  }
+  return '#/'
+}
+
 /** 藏起或露出首页片段 */
 export function setHomeHidden(hidden: boolean, root: Pick<Element, 'setAttribute' | 'removeAttribute'> = document.documentElement): void {
   if (hidden) root.setAttribute(HOME_ATTR, 'off')

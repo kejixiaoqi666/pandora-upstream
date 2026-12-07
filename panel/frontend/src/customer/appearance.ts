@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { DEFAULT_SITE_NAME, documentSiteName } from '../core/site-name'
 import { browserStorage } from '../core/storage'
 import { useTheme, type Theme } from '../core/theme'
 import { darkBrandTokens } from '../styles/brand-palette'
@@ -26,7 +27,8 @@ export function pickThemeTokens(appearance: Appearance | undefined, theme: Theme
 }
 
 // ---------------------------------------------------------------------------
-// 站点品牌：站点名取系统设置（GET v1/appearance 顶层 site_name），标语取生效主题的 branding。
+// 站点品牌：站点名取系统设置（GET v1/appearance 顶层 site_name），接口回来之前取入口页里服务端写好的
+// （core/site-name.ts）：首帧就是站点自己的名字，不先画缺省的 pandora 再换。标语取生效主题的 branding。
 // 站点名是默认的 Pandora 时返回 siteName = null，外框照旧画设计稿的 pandora 字标。
 // ---------------------------------------------------------------------------
 export interface CustomerBranding {
@@ -34,10 +36,15 @@ export interface CustomerBranding {
   tagline: string | null
 }
 
-export function customerBranding(appearance: Appearance | undefined): CustomerBranding {
+export function customerBranding(appearance: Appearance | undefined, pageSiteName = documentSiteName()): CustomerBranding {
   const b = appearance?.theme?.branding ?? {}
-  const name = appearance?.site_name?.trim() || null
-  return { siteName: name && name !== 'Pandora' ? name : null, tagline: b.tagline?.trim() || null }
+  const name = appearance?.site_name?.trim() || pageSiteName
+  return { siteName: name !== DEFAULT_SITE_NAME ? name : null, tagline: b.tagline?.trim() || null }
+}
+
+/** 正文里用的站点名（邮件提示、恢复码文件、邀请文案、配置名）：同上，接口回来之前用入口页里的 */
+export function useSiteName(): string {
+  return useAppearance().data?.site_name?.trim() || documentSiteName()
 }
 
 // ---------------------------------------------------------------------------
