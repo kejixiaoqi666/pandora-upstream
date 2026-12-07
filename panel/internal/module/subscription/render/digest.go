@@ -169,7 +169,7 @@ func ConfigDigest(r Request, wmMark, buildTag string) [32]byte {
 	if r.Format == FormatShadowrocket || r.Format == FormatSIP008 {
 		writeU64(uint64(r.Status.Upload))   //nolint:gosec // G115：只取位模式参与摘要
 		writeU64(uint64(r.Status.Download)) //nolint:gosec // G115：只取位模式参与摘要
-		writeU64(uint64(r.Status.Total))
+		writeU64(uint64(r.Status.Total))    //nolint:gosec // G115：只取位模式参与摘要
 		if r.Format == FormatShadowrocket {
 			if !r.Status.Expire.IsZero() {
 				writeU64(uint64(r.Status.Expire.UnixNano()))
@@ -208,7 +208,7 @@ func ConfigDigest(r Request, wmMark, buildTag string) [32]byte {
 			writeU64(uint64(x)) //nolint:gosec // G115：长度非负
 		case int64:
 			_, _ = h.Write([]byte{'I'})
-			writeU64(uint64(x))
+			writeU64(uint64(x)) //nolint:gosec // G115：只取位模式参与摘要
 		case float64:
 			_, _ = h.Write([]byte{'f'})
 			writeU64(math.Float64bits(x))
