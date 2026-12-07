@@ -5,6 +5,7 @@ import { formatDateTime } from '../../../core/format'
 import type { RouteQuery } from '../../../core/router'
 import type { AccessCategory, AccessItem, Outcome } from './schemas'
 import { OUTCOME_LABEL, actionLabel, auditOffset, trimmed } from './logic'
+import { NETWORK_KIND_LABEL } from '../../network-kind'
 
 // ---------------------------------------------------------------------------
 // 访问日志（安全事件，不是 HTTP 访问日志）
@@ -137,7 +138,7 @@ export function accessUser(item: Pick<AccessItem, 'user_email' | 'user_id' | 'ta
 
 /** 访问明细的悬停提示同样不展示原始 UA。 */
 export function accessTooltip(item: AccessItem): string {
-  const kind = item.network_kind ? NETWORK_LABEL[item.network_kind] : undefined
+  const kind = item.network_kind ? NETWORK_KIND_LABEL[item.network_kind] : undefined
   const actionLine = item.action ? `${actionLabel(item.action)}（${item.action}）` : undefined
   return [accessUser(item), actionLine, kind, formatDateTime(item.occurred_at)].filter(Boolean).join('\n')
 }
@@ -169,9 +170,6 @@ export function accessKey(item: AccessItem, index: number): string {
   return `${item.occurred_at}|${item.category}|${item.action ?? ''}|${item.ip ?? ''}|${index}`
 }
 
-/** geoip.NetworkKind；空串是判不出来 */
-export const NETWORK_LABEL: Record<string, string> = { residential: '住宅宽带', datacenter: '机房', education: '教育网', mobile: '移动网络', loopback: '本机', private: '内网' }
-
 const ACCESS_USER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** 访问日志 IP 格：IP 后接灰色归属地（没有就只有 IP），悬停再加网络类型；没有 IP 时 ip 为「—」 */
@@ -179,7 +177,7 @@ export function accessIpText(item: Pick<AccessItem, 'ip' | 'geo' | 'network_kind
   const ip = item.ip?.trim() ?? ''
   if (!ip) return { ip: '—', geo: '', title: '—' }
   const geo = item.geo?.trim() ?? ''
-  const kind = item.network_kind ? NETWORK_LABEL[item.network_kind] : undefined
+  const kind = item.network_kind ? NETWORK_KIND_LABEL[item.network_kind] : undefined
   return { ip, geo, title: [ip, geo, kind].filter(Boolean).join(' · ') }
 }
 

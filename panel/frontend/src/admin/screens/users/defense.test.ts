@@ -45,7 +45,7 @@ describe('网络归类', () => {
 
   it('国内只在有归属时才缀上；未识别与内网不写国内外', () => {
     expect(defenseKindText('datacenter', true)).toBe('机房 · 国内')
-    expect(defenseKindText('isp', false)).toBe('运营商')
+    expect(defenseKindText('isp', false)).toBe('住宅宽带')
     expect(defenseKindText('unknown', true)).toBe('未识别')
     expect(defenseKindText('private', false)).toBe('内网')
     expect(defenseKindText('tor', true)).toBe('Tor 出口 · 国内')

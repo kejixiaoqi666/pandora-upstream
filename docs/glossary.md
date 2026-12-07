@@ -35,6 +35,7 @@
 | 余额、钱包 | ledger 模块，科目 `user_balance` | 用户端叫「钱包」，余额是账本科目的缓存，变动只走账本分录 |
 | 佣金 | commission 模块 | 邀请返利。可提现佣金和余额是两个科目，转余额要记一笔分录 |
 | 公告与知识库；设置 › 主题与插槽 | content（公告、知识库）、appearance（主题、插槽 `site_slots`） | 11-10 起后台分在两处：「公告与知识库」菜单，和「设置」下的「站点」「主题与插槽」页签（页面代码都在 `admin/screens/content/`） |
+| 网络类型（住宅宽带、移动网络、机房、教育网、扫描器、Tor 出口、内网、本机、未识别） | 前端只有 `panel/frontend/src/admin/network-kind.ts` 的 `NETWORK_KIND_LABEL` 一张表；后端两套代号：geoip 的 `residential` 等与节点防御归类的 `isp` 等 | 来源 IP 的网络性质。`residential` 与 `isp` 都叫「住宅宽带」；不写「家宽」「运营商」「机房与云厂商」「机房网络」（12-07 统一，整理第 6 批） |
 
 ## 前端与设计
 

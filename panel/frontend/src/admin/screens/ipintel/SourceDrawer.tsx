@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { agoText, formatCount, formatDateTime, relativeTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { Button, Drawer, Tag } from '../../../ui'
-import { KIND_LABEL, kindTone } from '../defense/sources'
+import { NETWORK_KIND_LABEL } from '../../network-kind'
+import { kindTone } from '../defense/sources'
 import { scenarioLabel } from '../defense/overview'
 import { CAT_LABEL, formatSpan, ORIGIN_LABEL, OWNER_FROM_LABEL, sparkHeights, STATUS_LABEL, statusTone, traceQuery } from './logic'
 import type { IPSource } from './schemas'
@@ -37,7 +38,7 @@ function Body({ s }: { s: IPSource }) {
     <div className={css.drawerBody}>
       <Section title="来源">
         <Row k="网络类型">
-          <Tag tone={kindTone(s.net.kind)}>{KIND_LABEL[s.net.kind]}</Tag>
+          <Tag tone={kindTone(s.net.kind)}>{NETWORK_KIND_LABEL[s.net.kind]}</Tag>
         </Row>
         <Row k="归属单位">
           {owner}

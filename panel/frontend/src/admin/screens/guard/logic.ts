@@ -1,5 +1,6 @@
 import { formatCount, formatDateTime } from '../../../core/format'
 import type { GuardBucket, GuardMode, GuardRule, GuardSettings, RuleAction, RuleKind, RuleScope, ScopeStats } from './schemas'
+import { NETWORK_KIND_LABEL } from '../../network-kind'
 
 export const MODE_LABEL: Record<GuardMode, string> = { monitor: '只记录，不拦', enforce: '开始拦截' }
 
@@ -326,17 +327,7 @@ export function settingsDirty(f: SettingsForm, saved: GuardSettings): boolean {
 // ---------------------------------------------------------------------------
 // IP 归属分析
 // ---------------------------------------------------------------------------
-export const NETWORK_KIND_LABEL: Record<string, string> = {
-  isp: '住宅与固网宽带',
-  mobile: '移动网络',
-  datacenter: '机房与云厂商',
-  education: '教育科研网',
-  scanner: '公开的扫描器',
-  tor: 'Tor 出口',
-  private: '内网与保留地址',
-  unknown: '认不出',
-}
-export const REGION_LABEL: Record<string, string> = { domestic: '中国大陆', overseas: '境外', private: '内网与保留地址', unknown: '认不出' }
+export const REGION_LABEL: Record<string, string> = { domestic: '中国大陆', overseas: '境外', private: '内网', unknown: '未识别' }
 
 export function kindLabel(key: string): string {
   return NETWORK_KIND_LABEL[key] ?? key

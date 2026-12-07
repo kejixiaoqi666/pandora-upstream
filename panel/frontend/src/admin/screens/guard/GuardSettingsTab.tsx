@@ -117,7 +117,7 @@ function Form({ saved }: { saved: GuardSettings }) {
           <NumberField label="每 IP 每分钟拉取上限" suffix="次" hint="0 为不限" value={form.subPerMinute} onChange={(v) => set({ subPerMinute: v })} error={errors.sub_ip_per_minute} />
           <div>
             <SettingRow
-              title="拦机房与云厂商来源"
+              title="拦机房来源"
               description="自己挂在云主机上的客户端也会命中"
               checked={form.blockDatacenter}
               onChange={(v) => set({ blockDatacenter: v })}
@@ -174,7 +174,7 @@ function Form({ saved }: { saved: GuardSettings }) {
           <NumberField label="每 IP 每分钟请求上限" suffix="次" hint="0 为不限" value={form.sitePerMinute} onChange={(v) => set({ sitePerMinute: v })} error={errors.site_ip_per_minute} />
           <div>
             <SettingRow
-              title="拦机房与云厂商来源"
+              title="拦机房来源"
               description="开 VPN 登录的用户也会命中"
               checked={form.siteBlockDatacenter}
               onChange={(v) => set({ siteBlockDatacenter: v })}

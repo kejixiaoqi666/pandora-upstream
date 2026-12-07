@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Callout } from '../../kit'
 import { Card, QueryView, Segmented, StatStrip } from '../../../ui'
-import { countText, kindLabel, NETWORK_KIND_LABEL, REGION_LABEL, shareRows, type ShareRow } from './logic'
+import { countText, kindLabel, REGION_LABEL, shareRows, type ShareRow } from './logic'
 import { useGuardAnalysis } from './queries'
 import css from './guard.module.css'
+import { NETWORK_KIND_LABEL } from '../../network-kind'
 
 const DAYS = [
   { value: '1', label: '1 天' },
@@ -32,7 +33,7 @@ export function GeoTab() {
               items={[
                 { label: '不同来源 IP', value: countText(d.ips) },
                 { label: '拉取次数', value: countText(d.fetches) },
-                { label: '机房与云厂商占比', value: pctText(shareRows(d.kinds, d.fetches, NETWORK_KIND_LABEL), 'datacenter') },
+                { label: '机房占比', value: pctText(shareRows(d.kinds, d.fetches, NETWORK_KIND_LABEL), 'datacenter') },
               ]}
             />
             <Share title="来源网络的性质" rows={shareRows(d.kinds, d.fetches, NETWORK_KIND_LABEL)} />

@@ -7,13 +7,14 @@ import { Button, Card, Drawer, QueryView, Table, Tag, useToast, type TableColumn
 import { IpLink, KvList, KvRow } from '../../kit'
 import { caseSchema, type AccountProfile, type IPProfile } from './behavior-schemas'
 import { useAccountProfile, useIPProfile } from './behavior-queries'
-import { CASE_STATUS, evidenceText, NET_KIND, VERDICT_NAME } from './behavior-logic'
+import { CASE_STATUS, evidenceText, VERDICT_NAME } from './behavior-logic'
 import { clientFamilyLabel, fetchResultLabel } from '../security/trace'
 import { LoginSourcesCard, NodeIPCard, NodeUsageCards } from './NodeSideCards'
 import { RequestNumber } from '../security/RequestNumber'
 import { reasonLabel } from './logic'
 import { useFailure, useIntentKey, useInvalidateGuard } from './queries'
 import css from './guard.module.css'
+import { NETWORK_KIND_LABEL } from '../../network-kind'
 
 export type ProfileTarget = { kind: 'ip' | 'account'; key: string }
 
@@ -53,7 +54,7 @@ function IPBody({ p, onOpen }: { p: IPProfile; onOpen: (t: ProfileTarget) => voi
       <KvList boxed>
         {p.geo.display && <KvRow label="归属地">{p.geo.display}</KvRow>}
         {p.owner && <KvRow label="归属单位">{p.owner}</KvRow>}
-        <KvRow label="网络">{NET_KIND[p.net.kind] ?? p.net.kind}{p.net.as_name ? `（AS${p.net.asn} ${p.net.as_name}）` : ''}{p.net.country ? ` · ${p.net.country}` : ''}</KvRow>
+        <KvRow label="网络">{NETWORK_KIND_LABEL[p.net.kind] ?? p.net.kind}{p.net.as_name ? `（AS${p.net.asn} ${p.net.as_name}）` : ''}{p.net.country ? ` · ${p.net.country}` : ''}</KvRow>
         <KvRow label="拉取（近 7 天）">{p.pulls} 次，失败 {p.failures} 次</KvRow>
         <KvRow label="首次 / 最近">{p.first ? formatDateTime(p.first) : '—'} / {p.last ? formatDateTime(p.last) : '—'}</KvRow>
         <KvRow label="名单">{p.listed || '不在名单里'}</KvRow>
@@ -185,7 +186,7 @@ function AccountBody({ p, onOpen }: { p: AccountProfile; onOpen: (t: ProfileTarg
           rowKey={(i) => i.ip}
           columns={[
             { key: 'ip', header: 'IP', render: (i) => <button type="button" className={`${css.link} ${css.mono}`} onClick={() => onOpen({ kind: 'ip', key: i.ip })}>{i.ip}</button> },
-            { key: 'net', header: '网络', hideOnMobile: true, render: (i) => NET_KIND[i.net.kind] ?? i.net.kind },
+            { key: 'net', header: '网络', hideOnMobile: true, render: (i) => NETWORK_KIND_LABEL[i.net.kind] ?? i.net.kind },
             { key: 'pulls', header: '次数', width: '70px', render: (i) => i.pulls },
             { key: 'last', header: '最近', width: '140px', render: (i) => <span className={css.mono}>{formatDateTime(i.last)}</span> },
           ]}

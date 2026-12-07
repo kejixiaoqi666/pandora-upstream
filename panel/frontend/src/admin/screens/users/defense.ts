@@ -1,21 +1,10 @@
 import type { TagTone } from '../../../ui'
 import type { ProfileDefenseSource } from './queries'
+import { NETWORK_KIND_LABEL } from '../../network-kind'
 
 // 用户详情「节点防御」区块的展示口径：纯函数，组件只负责摆放。
 // 归类与档位的名字、颜色与节点防御模块（screens/defense）同一套说法，运维在两处看到的是同一个词；
-// 但两边读的是不同接口（这里是用户画像的 defense 块，那边是总览），所以各自留一份映射，不跨页引用。
-
-const KIND_LABEL: Readonly<Record<string, string>> = {
-  datacenter: '机房',
-  scanner: '扫描器',
-  tor: 'Tor 出口',
-  education: '教育网',
-  mobile: '移动网络',
-  isp: '运营商',
-  private: '内网',
-  unknown: '未识别',
-  '': '未识别',
-}
+// 归类的中文名用后台共用的 admin/network-kind.ts；档位两边读的是不同接口（这里是用户画像的 defense 块，那边是总览），各自留一份映射。
 
 /** 只有会被策略处置的两类醒目，其余中性：用户在住宅宽带上出问题不该被画成红的 */
 export function defenseKindTone(kind: string): TagTone {
@@ -26,7 +15,7 @@ export function defenseKindTone(kind: string): TagTone {
 
 /** 「机房 · 国内」；未识别不写国内国外 */
 export function defenseKindText(kind: string, domestic: boolean): string {
-  const base = KIND_LABEL[kind] ?? kind
+  const base = NETWORK_KIND_LABEL[kind || 'unknown'] ?? kind
   if (kind === 'unknown' || kind === 'private' || kind === '') return base
   return domestic ? `${base} · 国内` : base
 }

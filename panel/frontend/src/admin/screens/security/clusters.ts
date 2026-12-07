@@ -3,7 +3,7 @@
 import { formatDateTime } from '../../../core/format'
 import type { TagTone } from '../../../ui'
 import type { Cluster, ClusterDisabled, ClusterReview, Risk, SkipReason } from './schemas'
-import { NETWORK_LABEL } from './access'
+import { NETWORK_KIND_LABEL } from '../../network-kind'
 
 // ---------------------------------------------------------------------------
 // 风控：共享 IP 聚类
@@ -13,7 +13,7 @@ export const RISK_LABEL: Record<Risk, string> = { high: '高风险', mid: '中�
 export const RISK_TONE: Record<Risk, TagTone> = { high: 'danger', mid: 'warn', low: 'neutral' }
 
 export function clusterPlace(c: Pick<Cluster, 'geo' | 'network_kind'>): string {
-  const kind = NETWORK_LABEL[c.network_kind]
+  const kind = NETWORK_KIND_LABEL[c.network_kind]
   return [c.geo || '归属地未知', kind].filter(Boolean).join(' · ')
 }
 

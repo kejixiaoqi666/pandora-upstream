@@ -8,7 +8,7 @@ export const CAT_LABEL: Readonly<Record<string, string>> = {
   scan: '扫描器与端口扫描',
   probe: '协议探测',
   auth: '认证攻击',
-  datacenter: '机房网络',
+  datacenter: '机房',
   persistent: '高频持续',
   manual: '管理员手工',
   other: '其他',

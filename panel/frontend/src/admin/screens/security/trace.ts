@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { NETWORK_KIND_LABEL } from '../../network-kind'
 
 // ---------------------------------------------------------------------------
 // 溯源总览：schema 与 identity/handler 的 trace.go 逐键一致（全部字段必有）
@@ -269,18 +270,9 @@ export function accountsText(ip: TraceIP): string {
   return ip.accounts_capped ? `≥${ip.accounts}` : `${ip.accounts}`
 }
 
-const NETWORK_LABELS: Readonly<Record<string, string>> = {
-  datacenter: '机房',
-  residential: '家宽',
-  mobile: '移动网络',
-  education: '教育网',
-  private: '内网',
-  loopback: '本机',
-}
-
 /** 网络类型标签；其余取不到名字的返回 ''（不显示） */
 export function networkLabel(kind: string): string {
-  return NETWORK_LABELS[kind] ?? ''
+  return NETWORK_KIND_LABEL[kind] ?? ''
 }
 
 /** 订阅更新排行：按「地区数」在本页内排（降序，再按 fetches 降序），不改原数组 */

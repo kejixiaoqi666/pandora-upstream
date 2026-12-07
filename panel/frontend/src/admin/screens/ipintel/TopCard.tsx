@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { agoText, formatCount, relativeTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { Card, QueryView, Segmented, Tag } from '../../../ui'
-import { KIND_LABEL, kindTone } from '../defense/sources'
+import { NETWORK_KIND_LABEL } from '../../network-kind'
+import { kindTone } from '../defense/sources'
 import { useIPTop } from './queries'
 import { OWNER_FROM_LABEL, TOP_METRIC_LABEL, TOP_METRICS, topBarWidths, topDetailText, topOpensArchive, topValue, traceQuery, type TopMetric } from './logic'
 import type { IPTop, IPTopEntry } from './schemas'
@@ -43,7 +44,7 @@ function Rank({ list, metric, onSearch, d }: { list: IPTopEntry[]; metric: TopMe
               <span className={css.cellSrc}>
                 <span className={css.ip}>{e.prefix}</span>
                 <span className={css.owner}>
-                  <Tag tone={kindTone(e.net.kind)}>{KIND_LABEL[e.net.kind]}</Tag>
+                  <Tag tone={kindTone(e.net.kind)}>{NETWORK_KIND_LABEL[e.net.kind]}</Tag>
                   <span>{label}</span>
                   {e.owner_from && <span className={css.from}>{OWNER_FROM_LABEL[e.owner_from]}</span>}
                   {e.live && <Tag tone="danger">正被封</Tag>}

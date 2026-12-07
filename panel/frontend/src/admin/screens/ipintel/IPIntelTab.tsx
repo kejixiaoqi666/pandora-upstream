@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { agoText, formatCount, formatDateTime, relativeTime } from '../../../core/format'
 import { href } from '../../../core/router'
 import { Card, FilterTabs, Pager, QueryView, SearchField, Segmented, Select, StatStrip, Table, Tag, type StatItem, type TableColumn } from '../../../ui'
-import { KIND_LABEL, kindTone } from '../defense/sources'
+import { NETWORK_KIND_LABEL } from '../../network-kind'
+import { kindTone } from '../defense/sources'
 import { scenarioLabel } from '../defense/overview'
 import { useIPSources, useIPSummary } from './queries'
 import {
@@ -109,8 +110,8 @@ export function IPIntelTab() {
             </button>
           )}
           {kind && (
-            <button type="button" className={css.chip} onClick={() => pickKind(kind)} aria-label={`取消来源类型筛选：${KIND_LABEL[kind as keyof typeof KIND_LABEL] ?? kind}`}>
-              来源：{KIND_LABEL[kind as keyof typeof KIND_LABEL] ?? kind} ×
+            <button type="button" className={css.chip} onClick={() => pickKind(kind)} aria-label={`取消来源类型筛选：${NETWORK_KIND_LABEL[kind] ?? kind}`}>
+              来源：{NETWORK_KIND_LABEL[kind] ?? kind} ×
             </button>
           )}
           <SearchField
@@ -276,7 +277,7 @@ function KindCard({ s, active, onPick }: { s: IPSummary; active: string; onPick:
                 strokeDashoffset={a.offset + 25}
                 onClick={() => onPick(a.key)}
               >
-                <title>{`${KIND_LABEL[a.key as keyof typeof KIND_LABEL] ?? a.key} ${a.n}`}</title>
+                <title>{`${NETWORK_KIND_LABEL[a.key] ?? a.key} ${a.n}`}</title>
               </circle>
             ))}
             <text className={tabCss.donutNum} x="21" y="22" textAnchor="middle">
@@ -292,7 +293,7 @@ function KindCard({ s, active, onPick }: { s: IPSummary; active: string; onPick:
               .map((k) => (
                 <button key={k.key} type="button" className={css.kindRow} data-cat={k.key} aria-pressed={active === k.key} onClick={() => onPick(k.key)}>
                   <span className={tabCss.dot} />
-                  {KIND_LABEL[k.key as keyof typeof KIND_LABEL] ?? k.key}
+                  {NETWORK_KIND_LABEL[k.key] ?? k.key}
                   <span className={tabCss.kindNum}>
                     {formatCount(k.n)} · {share(k.n, total)}%
                   </span>
@@ -330,7 +331,7 @@ function columns(): TableColumn<IPSource>[] {
         <div className={css.cellSrc}>
           <span className={css.ip}>{s.prefix}</span>
           <span className={css.owner}>
-            <Tag tone={kindTone(s.net.kind)}>{KIND_LABEL[s.net.kind]}</Tag>
+            <Tag tone={kindTone(s.net.kind)}>{NETWORK_KIND_LABEL[s.net.kind]}</Tag>
             {s.owner ? <span>{s.owner}</span> : <span>{s.net.asn ? `AS${s.net.asn}` : '归属未知'}</span>}
             {s.owner_from && <span className={css.from}>{OWNER_FROM_LABEL[s.owner_from]}</span>}
           </span>

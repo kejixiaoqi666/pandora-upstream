@@ -3,16 +3,6 @@ import type { Attention } from './behavior-schemas'
 
 export const VERDICT_NAME: Record<string, string> = { watch: '关注', would_ban: '建议封禁' }
 export const CASE_STATUS: Record<string, string> = { open: '处理中', confirmed: '已确认', false_positive: '误报', closed: '已关闭' }
-export const NET_KIND: Record<string, string> = {
-  isp: '家宽',
-  mobile: '手机网络',
-  datacenter: '机房',
-  education: '教育网',
-  scanner: '扫描器',
-  tor: 'Tor 出口',
-  private: '内网',
-  unknown: '认不出',
-}
 
 /** 证据是后端存的 JSON，页面上只读：转成一行文字，过长截断 */
 export function evidenceText(e: unknown): string {

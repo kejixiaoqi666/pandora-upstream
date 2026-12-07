@@ -108,7 +108,7 @@ describe('trace wording', () => {
 
   it('names network kinds, hiding the unknown ones', () => {
     expect(networkLabel('datacenter')).toBe('机房')
-    expect(networkLabel('residential')).toBe('家宽')
+    expect(networkLabel('residential')).toBe('住宅宽带')
     expect(networkLabel('mobile')).toBe('移动网络')
     expect(networkLabel('education')).toBe('教育网')
     expect(networkLabel('private')).toBe('内网')

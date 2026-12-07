@@ -3,20 +3,11 @@
 import { formatCount, relativeTime } from '../../../core/format'
 import type { TagTone } from '../../../ui'
 import type { DefenseIntel, DefenseList, NetworkKind, RiskBand, RiskEvidence, SourceClass, SourceRisk } from './schemas'
+import { NETWORK_KIND_LABEL } from '../../network-kind'
 
 // ---------------------------------------------------------------------------
 // 来源归类（ASN 表 + ip2region）
 // ---------------------------------------------------------------------------
-export const KIND_LABEL: Readonly<Record<NetworkKind, string>> = {
-  datacenter: '机房',
-  scanner: '扫描器',
-  tor: 'Tor 出口',
-  education: '教育网',
-  mobile: '移动网络',
-  isp: '运营商',
-  private: '内网',
-  unknown: '未识别',
-}
 
 /** 只有机房和扫描器会被策略处置，所以只有它们醒目；其余一律中性 */
 export function kindTone(kind: NetworkKind): TagTone {
@@ -29,7 +20,7 @@ const CONFIDENCE_LABEL: Readonly<Record<string, string>> = { high: '高', medium
 
 /** 「机房 · 国内」这样的标签文字；未识别不写把握 */
 export function kindText(c: SourceClass): string {
-  const base = KIND_LABEL[c.kind]
+  const base = NETWORK_KIND_LABEL[c.kind] ?? c.kind
   if (c.kind === 'unknown' || c.kind === 'private') return base
   return c.domestic ? `${base} · 国内` : base
 }
@@ -56,7 +47,7 @@ const EVIDENCE_LABEL: ReadonlyArray<readonly [string, string]> = [
 /** 把依据短码写成人话，悬停时给运维看「为什么这么判」 */
 export function evidenceText(code: string): string {
   if (code.startsWith('list:')) return '名单命中：' + (LIST_EVIDENCE[code.slice(5)] ?? code.slice(5))
-  if (code.startsWith('geo:')) return `ip2region 判为${KIND_LABEL[code.slice(4) as NetworkKind] ?? code.slice(4)}`
+  if (code.startsWith('geo:')) return `ip2region 判为${NETWORK_KIND_LABEL[code.slice(4) as NetworkKind] ?? code.slice(4)}`
   for (const [prefix, label] of EVIDENCE_LABEL) if (code.startsWith(prefix)) return label + code.slice(prefix.length).replace('_', ' ')
   return code
 }
