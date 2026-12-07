@@ -1,8 +1,8 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { ruleGroupsResponseSchema } from '../src/admin/screens/nodes/ruleGroups'
-import { subscriptionExtrasSchema } from '../src/admin/screens/nodes/subscription'
+import { ruleGroupsResponseSchema } from '../src/admin/screens/subscription/ruleGroups'
+import { subscriptionExtrasSchema } from '../src/admin/screens/subscription/subscription'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin subscription', () => {

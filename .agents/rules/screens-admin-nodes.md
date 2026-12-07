@@ -1,6 +1,8 @@
 ---
 globs:
   - "panel/frontend/src/admin/screens/nodes/**"
+  - "panel/frontend/src/admin/screens/servers/**"
+  - "panel/frontend/src/admin/screens/subscription/**"
 ---
 
 # 后台 · 节点与服务器

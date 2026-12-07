@@ -2,9 +2,9 @@ import { useMutation } from '@tanstack/react-query'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { useToast } from '../../../ui'
-import { upgradeResultToast } from './infra'
-import { useFailure, useIntentKey, useInvalidateNodes } from './queries'
-import { bootstrapTokenResponse, okResponse, serverCutoverResponse, serverDeleted, serverSchema, serverUpgradeResponse, type Server, type ServerStatus } from './schemas'
+import { upgradeResultToast } from '../nodes/infra'
+import { useFailure, useIntentKey, useInvalidateNodes } from '../nodes/queries'
+import { bootstrapTokenResponse, okResponse, serverCutoverResponse, serverDeleted, serverSchema, serverUpgradeResponse, type Server, type ServerStatus } from '../nodes/schemas'
 
 export interface InstallSecret {
   serverId: string

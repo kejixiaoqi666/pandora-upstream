@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Button, Checkbox, HoldButton, Input, Modal, QueryView, Select, TextArea } from '../../../ui'
-import { missingCapabilities } from './infra'
-import css from './nodes.module.css'
-import { useServerInstances } from './queries'
+import { missingCapabilities } from '../nodes/infra'
+import css from '../nodes/nodes.module.css'
+import { useServerInstances } from '../nodes/queries'
 import {
   cutoverDraftErrors, cutoverMachineName, cutoverNodeDrafts, cutoverRequestNodes, cutoverRevokeCandidates,
   cutoverRevokeIds, cutoverTargetBlock, cutoverTargetLabel,
 } from './serverCutover'
-import type { NodeRow, Server } from './schemas'
+import type { NodeRow, Server } from '../nodes/schemas'
 import { useCutoverServer } from './serverActions'
 
 export function ServerCutoverModal({ server, nodes, onClose }: {

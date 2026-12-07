@@ -1,8 +1,8 @@
 import { QueryView } from '../../../ui'
 import { Row, RowList, SectionTitle } from '../../kit'
-import css from './nodes.module.css'
-import { useServerPeerLoss } from './queries'
-import type { PeerLoss } from './schemas'
+import css from '../nodes/nodes.module.css'
+import { useServerPeerLoss } from '../nodes/queries'
+import type { PeerLoss } from '../nodes/schemas'
 
 const TOP = 5
 

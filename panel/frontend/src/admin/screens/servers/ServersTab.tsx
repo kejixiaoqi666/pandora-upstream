@@ -33,13 +33,13 @@ import {
   upgradeTarget,
   validateServerForm,
   type ServerFilter,
-} from './infra'
+} from '../nodes/infra'
 import { InstallModal } from './InstallModal'
-import x from './infra.module.css'
-import { heartbeatLabel } from './logic'
-import css from './nodes.module.css'
-import { useFailure, useInvalidateNodes, useNodes, useServers } from './queries'
-import { serverSchema, type Server } from './schemas'
+import x from '../nodes/infra.module.css'
+import { heartbeatLabel } from '../nodes/logic'
+import css from '../nodes/nodes.module.css'
+import { useFailure, useInvalidateNodes, useNodes, useServers } from '../nodes/queries'
+import { serverSchema, type Server } from '../nodes/schemas'
 import { Meters, serverStatusTone, ServerFields } from './ServerDetailPage'
 import { useDeleteServer, useIssueServerToken, useSetServerStatus, useUpgradeServers, type InstallSecret } from './serverActions'
 

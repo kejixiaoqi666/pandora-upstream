@@ -37,17 +37,17 @@ import {
   validateServerForm,
   type Meter,
   type ServerForm,
-} from './infra'
-import x from './infra.module.css'
+} from '../nodes/infra'
+import x from '../nodes/infra.module.css'
 import { InstallModal } from './InstallModal'
 import { serverBanner } from './serverBanner'
 import { ServerCutoverModal } from './ServerCutoverModal'
 import { ServerInstances } from './ServerInstances'
 import { ServerPeerLoss } from './ServerPeerLoss'
-import { addressLabel, heartbeatLabel, nodeState, protocolLabel, type Tone } from './logic'
-import css from './nodes.module.css'
-import { useFailure, useInvalidateNodes, useNodes, useServers } from './queries'
-import { serverSchema, type NodeRow, type Server } from './schemas'
+import { addressLabel, heartbeatLabel, nodeState, protocolLabel, type Tone } from '../nodes/logic'
+import css from '../nodes/nodes.module.css'
+import { useFailure, useInvalidateNodes, useNodes, useServers } from '../nodes/queries'
+import { serverSchema, type NodeRow, type Server } from '../nodes/schemas'
 import { useDeleteServer, useIssueServerToken, useSetServerStatus, type InstallSecret } from './serverActions'
 
 // ---------------------------------------------------------------------------
