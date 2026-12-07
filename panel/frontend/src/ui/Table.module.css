@@ -209,13 +209,13 @@
 }
 
 /* 列的 hideBelow：视口 ≤1699（narrow）或 ≤1339（tight）时整列隐藏，让列多的宽表不撑出页宽 */
-@media (max-width: 1699px) {
+@media (max-width: 1699px) { /* 列隐藏档 narrow */
   .hideNarrow {
     display: none;
   }
 }
 
-@media (max-width: 1339px) {
+@media (max-width: 1339px) { /* 列隐藏档 tight */
   .hideTight {
     display: none;
   }

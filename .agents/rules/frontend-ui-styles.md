@@ -42,5 +42,5 @@ globs:
 - 字体只用 `styles/fonts/` 里随包自带的 woff2（Geist 与 Geist Mono 的 latin、latin-ext 两个子集，`fonts.css`，OFL 许可证随文件放），不走 Google Fonts。守卫：`tests/tokens.test.ts` 的 "every @font-face source is a bundled file"
   - 用户端的展示字体（Courier Prime、Noto Serif SC）已删，不加回来；数字、金额、档位名都用正文字体
   - 正文字体走角色令牌 `--font-ui`（`roles.css`），两端都是 Geist 加系统中文字体 `--font-sans`（D1 删了用户端的 `--font-system`）
-- 外框与组件只用 960 与 640 两个断点，写作 `max-width: 959px` / `639px`
+- 外框与组件只用 960 与 640 两个断点，写作 `max-width: 959px` / `639px`；例外只有后台页面的 `1279px` 与宽表注明「列隐藏档」的 `1699` / `1339`（`ui/Table`），守卫 `tests/tokens.test.ts` 的 breakpoint 规则
 - 令牌与组件的验收在 Storybook 里做（`npm run storybook`、`npm run test-storybook`）；showcase（`npm run dev:showcase`）等 D2 删

@@ -85,7 +85,7 @@
 
 **为什么只用令牌。** 用户端主题只覆盖颜色令牌（`COLOR_TOKENS` 同时是主题的白名单），深色模式也是换一组令牌。页面里写死一个 `#fff`，深色模式和换主题就在那一处失效。字号、间距、圆角不进主题，免得换主题让排版走样。
 
-**为什么断点只有两个。** 外框在 960 以下换成手机布局（后台侧栏变抽屉、用户端换底部标签栏），640 以下再收列（`Table` 的 `hideOnMobile`）。页面再加自己的断点，就会出现外框已经是手机布局、页面还是桌面布局的中间态。现有 3 处不合规的写法（`admin/screens/marketing/Gifts.module.css` 与 `marketing.module.css` 的 `max-width: 640px`、`admin/screens/security/AuditTab.module.css` 的 `min-width: 640px`），由 D3 改掉。
+**为什么断点只有两个。** 外框在 960 以下换成手机布局（后台侧栏变抽屉、用户端换底部标签栏），640 以下再收列（`Table` 的 `hideOnMobile`）。页面再加自己的断点，就会出现外框已经是手机布局、页面还是桌面布局的中间态。登记过的例外只有两种：后台页面可以用 `max-width: 1279px`（侧栏加右侧属性栏放不下时收栏，如工单、风控、IP 情报）；宽表的列隐藏档 `1699` / `1339`（`ui/Table` 的 `hideNarrow` / `hideTight`、优惠码表）要在 `@media` 那一行注明「列隐藏档」。守卫是 `tests/tokens.test.ts` 的 breakpoint 规则。
 
 **样式规则只有一份。** 字号、字重、颜色、间距、框、公共组件怎么用、确认方式写在 `.agents/rules/design-spec.md`（两端共用，各自独有的在它第 9、10 节，每条带理由），数值只在令牌（`styles/design-tokens.ts`、`tokens.css`、`roles.css`）。这篇不复述。两端的差别只在密度（`<html data-density>`，用户端 `comfortable`、后台 `compact`）。
 

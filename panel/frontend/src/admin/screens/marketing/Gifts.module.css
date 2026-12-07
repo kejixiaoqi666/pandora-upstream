@@ -188,7 +188,7 @@
   font-size: var(--fs-body-sm);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 639px) {
   .prizeRow {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }

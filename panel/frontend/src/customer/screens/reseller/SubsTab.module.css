@@ -426,7 +426,7 @@
 .itemActs > button {
   min-height: 40px;
 }
-@media (max-width: 599px) {
+@media (max-width: 639px) {
   .list {
     grid-template-columns: 1fr;
   }

@@ -179,7 +179,7 @@
 }
 
 /* 窄屏（≤1339，含手机）只留「⋯」，点整行进详情：让出宽度给「适用套餐」，免得把「全部套餐」截掉 */
-@media (max-width: 1339px) {
+@media (max-width: 1339px) { /* 列隐藏档：与 Table 的 tight 同档 */
   .rowLink {
     display: none;
   }

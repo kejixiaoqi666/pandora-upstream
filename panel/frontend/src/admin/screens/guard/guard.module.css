@@ -23,7 +23,7 @@
   align-items: stretch;
 }
 
-@media (max-width: 1099px) {
+@media (max-width: 1279px) {
   .pair {
     grid-template-columns: minmax(0, 1fr);
   }

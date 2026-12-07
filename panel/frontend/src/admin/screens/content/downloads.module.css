@@ -59,7 +59,7 @@
   justify-content: flex-end;
 }
 
-@media (max-width: 899px) {
+@media (max-width: 959px) {
   .item {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -39,7 +39,7 @@
   grid-column: span 2;
 }
 
-@media (max-width: 1199px) {
+@media (max-width: 1279px) {
   .charts > :nth-child(3),
   .charts > :nth-child(4) {
     grid-column: span 3;

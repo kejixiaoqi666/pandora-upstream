@@ -105,7 +105,7 @@
   font-size: var(--fs-body-sm);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 639px) {
   .span2 {
     grid-column: auto;
   }

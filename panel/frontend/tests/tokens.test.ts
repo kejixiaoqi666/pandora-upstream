@@ -293,6 +293,12 @@ describe('stylesheets stay self-contained', () => {
       if (line.includes('--brand-mark') && !file.endsWith('SiteBrand.module.css') && !file.startsWith('shell/')) add('color', `${at} --brand-mark 只给 Logo`)
       if (line.includes('--chart-') && !CHART_FILES.has(file)) add('color', `${at} 分类色只给图表（CHART_FILES）`)
       if (SOLID_UNDERLINE.test(line)) add('underline', at)
+      // 断点：两端都是 960 / 640；后台页面另有 1279（侧栏加右侧属性栏放不下时收栏）；宽表的列隐藏档（1699 / 1339）要在同一行注明「列隐藏档」
+      for (const m of line.matchAll(/@media[^{]*?\((?:max|min)-width:\s*(\d+)px\)/g)) {
+        const px = Number(m[1])
+        const ok = [959, 639, 960, 640].includes(px) || (px === 1279 && area === AREAS.admin) || ([1699, 1339].includes(px) && raw.includes('列隐藏档'))
+        if (!ok) add('breakpoint', `${at} ${px}px`)
+      }
       if (!raw.includes('几何')) for (const m of line.matchAll(SPACING_PROP)) if (offScale(m[1]!, m[2]!)) add('spacing', `${at} ${m[1]}: ${m[2]!.trim()}`)
     })
     return out

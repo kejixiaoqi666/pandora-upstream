@@ -241,7 +241,7 @@
   min-width: 0;
 }
 
-@media (min-width: 560px) {
+@media (min-width: 640px) {
   .pwForm > :first-child {
     flex-basis: 0;
   }
@@ -394,7 +394,7 @@
 }
 
 /* 手机（约 390 宽）：列表一列，搜索框占满一行，列表标题的按钮换到下一行 */
-@media (max-width: 599px) {
+@media (max-width: 639px) {
 
   .acts {
     flex-direction: row;
