@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -87,21 +86,27 @@ func parseHY3Config(b []byte) (HY3Config, hy3client.Options, error) {
 		if err != nil || len(pin) != sha256.Size {
 			return cfg, opts, errors.New("hy3 certificate_sha256 必须为 64 位十六进制")
 		}
-		tlsConf.InsecureSkipVerify = true
-		tlsConf.VerifyPeerCertificate = func(certs [][]byte, _ [][]*x509.Certificate) error {
-			if len(certs) == 0 {
-				return errors.New("hy3 缺少证书")
-			}
-			got := sha256.Sum256(certs[0])
-			if subtle.ConstantTimeCompare(got[:], pin) != 1 {
-				return errors.New("hy3 证书钉扎不匹配")
-			}
-			return nil
-		}
+		tlsConf.InsecureSkipVerify = true //nolint:gosec // 由 VerifyConnection 按叶子证书 SHA-256 钉扎校验并禁用会话票据恢复
+		tlsConf.SessionTicketsDisabled = true
+		tlsConf.VerifyConnection = verifyCertPin(pin, errors.New("hy3 缺少证书"), errors.New("hy3 证书钉扎不匹配"))
 	} else {
 		tlsConf.InsecureSkipVerify = cfg.Insecure
 	}
 	opts = hy3client.Options{Server: net.JoinHostPort(cfg.Server, strconv.Itoa(int(cfg.ServerPort))), Password: cfg.Password,
 		TLS: tlsConf, Obfs2Password: cfg.ObfsPassword, Caps: caps, FECGroup: cfg.FECGroup, TCPFallback: cfg.TCPFallback}
 	return cfg, opts, nil
+}
+
+// verifyCertPin 返回同时覆盖首次握手与 TLS 会话恢复的叶子证书 SHA-256 钉扎校验器。
+func verifyCertPin(pin []byte, missingErr, mismatchErr error) func(tls.ConnectionState) error {
+	return func(cs tls.ConnectionState) error {
+		if len(cs.PeerCertificates) == 0 {
+			return missingErr
+		}
+		got := sha256.Sum256(cs.PeerCertificates[0].Raw)
+		if subtle.ConstantTimeCompare(got[:], pin) != 1 {
+			return mismatchErr
+		}
+		return nil
+	}
 }

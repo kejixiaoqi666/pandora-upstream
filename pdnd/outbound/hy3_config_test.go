@@ -36,7 +36,7 @@ func TestHY3ConfigStrict(t *testing.T) {
 		t.Fatal("缺省 SNI 错误")
 	}
 	_, opts, err = parseHY3Config([]byte(base + `,"insecure":true,"certificate_sha256":"` + strings.Repeat("0", 64) + `"}`))
-	if err != nil || opts.TLS.VerifyPeerCertificate == nil {
+	if err != nil || opts.TLS.VerifyConnection == nil || !opts.TLS.SessionTicketsDisabled {
 		t.Fatal("insecure 绕过钉扎")
 	}
 }

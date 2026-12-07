@@ -5,9 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -193,18 +191,13 @@ func newFraw(o Options) (Outbound, error) {
 		tlsConfig.ServerName = u.Hostname()
 	}
 	if cfg.CertificateSHA256 != "" {
-		pin, _ := hex.DecodeString(cfg.CertificateSHA256)
-		tlsConfig.InsecureSkipVerify = true
-		tlsConfig.VerifyPeerCertificate = func(certs [][]byte, _ [][]*x509.Certificate) error {
-			if len(certs) == 0 {
-				return errFrawConnect
-			}
-			hash := sha256.Sum256(certs[0])
-			if subtle.ConstantTimeCompare(hash[:], pin) != 1 {
-				return errFrawConnect
-			}
-			return nil
+		pin, err := hex.DecodeString(cfg.CertificateSHA256)
+		if err != nil || len(pin) != sha256.Size {
+			return nil, errFrawConnect
 		}
+		tlsConfig.InsecureSkipVerify = true //nolint:gosec // 由 VerifyConnection 按叶子证书 SHA-256 钉扎校验并禁用会话票据恢复
+		tlsConfig.SessionTicketsDisabled = true
+		tlsConfig.VerifyConnection = verifyCertPin(pin, errFrawConnect, errFrawConnect)
 	}
 	t := &http.Transport{TLSClientConfig: tlsConfig, Proxy: nil, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 15 * time.Second, MaxResponseHeaderBytes: 16 << 10, MaxConnsPerHost: 2, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second}
 	t.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
