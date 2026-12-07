@@ -21,6 +21,7 @@
 }
 
 .panel {
+  /* 宽度与顶边固定；高度跟结果区走，结果区的高度由组件量好后平滑过渡（design-spec 第 6 节「弹层」） */
   width: 100%;
   max-width: 620px;
   max-height: min(540px, calc(78vh / var(--ui-zoom, 1)));
@@ -45,6 +46,7 @@
 }
 
 .inputRow {
+  flex: none;
   height: 52px;
   padding: 0 var(--space-12);
   gap: var(--space-8);
@@ -89,9 +91,13 @@
 }
 
 .list {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
+  transition: height var(--motion-dur-fast) var(--motion-ease-standard);
+}
+
+.listBody {
   padding: var(--space-8) 0;
 }
 
@@ -177,6 +183,7 @@
 }
 
 .footer {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-12);

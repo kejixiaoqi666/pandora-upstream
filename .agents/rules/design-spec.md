@@ -91,7 +91,7 @@ globs:
 
 **标签**：`ui/Tag` 只标例外（草稿、隐藏、待支付、失败），tone 只用 `warn` / `danger` / `neutral`；正常的行什么也不加。
 
-**弹层**：只用原生 `<dialog>`（`ui/Modal`、`ui/Drawer`，用户端 `Sheet`），弹窗上不再开弹窗。
+**弹层**：只用原生 `<dialog>`（`ui/Modal`、`ui/Drawer`，用户端 `Sheet`），弹窗上不再开弹窗。内容随输入变的弹层（后台 ⌘K 搜索）宽度、顶边与输入框固定，底边跟着结果平滑收放（`--motion-dur-fast` 过渡，最高到弹窗上限后结果区自己滚动），结果还在加载时不收：结果少、没有结果时不留空白，也不跳；输入法组字（拼音没上屏）时不搜（12-06 xiaobai：弹窗随结果一下子变矮看起来在跳，固定高度又在结果少时留空白）。守卫 `tests/ui/runtime.spec.ts`「⌘K 搜索弹窗输入前后只有底边平滑收放」。
 
 ## 7. 确认方式
 
@@ -176,6 +176,6 @@ globs:
 | `tests/admin-style.test.ts` | 后台 TSX：不写行内字号字重、删除类按钮 `danger`、空值「—」、表格只用 `ui/Table`、面板左缘归零 | 后台 |
 | `tests/admin-copy.test.ts`、`tests/high-risk-confirm.test.ts` | 第 10 节的设置说明上限与长按登记 | 后台 |
 | `tests/browser/admin.spec.ts` | 后台布局：左缘 L1/L3、短列不折行 W1、输入框+按钮 L4（浏览器里量） | 后台 |
-| `tests/ui/`（CI 的 `ui-guard`） | 浏览器里算出的间距、字号、字重、搜索行控件同高、筛选选中对比（`selected-state`）、文字对比 ≥ 4.5:1（`text-contrast`，叠上祖先 opacity；禁用控件、aria-hidden 的品牌标记、透明的不查）（运行时检查）；长按单击提示、列表行不截断、工单列表标题不截断、用户端列表行高、深色筛选选中、后台标题同一左缘（专项）；改前改后两端逐页截图对比 | 两端 |
+| `tests/ui/`（CI 的 `ui-guard`） | 浏览器里算出的间距、字号、字重、搜索行控件同高、筛选选中对比（`selected-state`）、文字对比 ≥ 4.5:1（`text-contrast`，叠上祖先 opacity；禁用控件、aria-hidden 的品牌标记、透明的不查）（运行时检查）；长按单击提示、列表行不截断、工单列表标题不截断、用户端列表行高、深色筛选选中、后台标题同一左缘、⌘K 弹窗只有底边平滑收放（专项）；改前改后两端逐页截图对比 | 两端 |
 
 - 还没对齐的地方登记在守卫的待改清单里（源码 `tests/style-pending.json`，运行时 `tests/ui/pending.json`），清单只许变少：改好一处删一条，新增违例直接红。

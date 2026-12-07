@@ -310,6 +310,74 @@ test('admin：每页标题离面板左边一样远（1280 / 1440 / 1920 / 2560�
   expect(bad, bad.join('\n')).toEqual([])
 })
 
+// ⌘K 搜索弹窗输入前后不跳（design-spec 第 6 节「弹层」）：空、逐字输入（实体搜索还在跑）、结果多、结果少、没有结果、清空，
+// 逐帧量弹窗边框与输入框。顶边、左边、宽度与输入框的位置大小每一帧都和刚打开时一样（偏差 0）；底边可以跟着结果收放，
+// 但每一段移动都要分到几帧里走完：单帧走掉的超过这段总距离的 MAX_STEP 就算跳变。
+// 12-06 xiaobai：弹窗随结果伸缩、一下子变矮，看起来在跳。关掉「减少动态效果」与守卫统一注入的停动画样式才看得到过渡
+test('admin：⌘K 搜索弹窗输入前后只有底边平滑收放', async ({ browser }) => {
+  const MAX_STEP = 0.6
+  const page = await openApp(browser, 'admin', { path: '/dash', width: 1280 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.evaluate(() => document.querySelectorAll('style').forEach((s) => s.textContent?.includes('transition:none!important') && s.remove()))
+  await page.getByRole('button', { name: /^搜索或跳转/ }).click()
+  const dialog = page.getByRole('dialog', { name: '搜索与跳转' })
+  const input = dialog.getByRole('combobox')
+  const list = dialog.getByRole('listbox')
+  await expect(input).toBeFocused()
+  await page.waitForTimeout(500)
+  // 浏览器里每一帧记一次：[边框 top, left, width, bottom, 输入框 top, left, width, height]
+  await dialog.evaluate((d) => {
+    const w = window as unknown as { __frames: number[][]; __stop: boolean }
+    w.__frames = []
+    w.__stop = false
+    const box = d.firstElementChild!
+    const field = d.querySelector('[role="combobox"]')!
+    const tick = () => {
+      const b = box.getBoundingClientRect()
+      const f = field.getBoundingClientRect()
+      w.__frames.push([b.top, b.left, b.width, b.bottom, f.top, f.left, f.width, f.height])
+      if (!w.__stop) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+  const settle = async () => {
+    await expect(list).toHaveAttribute('aria-busy', 'false')
+    await page.waitForTimeout(500)
+  }
+  // 结果多（邮箱）、结果少（只命中页面）、没有结果，最后清空回到快捷跳转
+  await input.pressSequentially('example', { delay: 60 })
+  await settle()
+  for (const q of ['工单', 'zzzz-没有这个', '']) {
+    await input.fill(q)
+    await settle()
+  }
+  const frames = await page.evaluate(() => {
+    const w = window as unknown as { __frames: number[][]; __stop: boolean }
+    w.__stop = true
+    return w.__frames
+  })
+  const first = frames[0]!
+  const bad: string[] = []
+  const names = ['边框 top', '边框 left', '边框 width', '', '输入框 top', '输入框 left', '输入框 width', '输入框 height']
+  frames.forEach((f, n) => names.forEach((name, k) => name && f[k] !== first[k] && bad.push(`第 ${n} 帧 ${name} ${first[k]} → ${f[k]}`)))
+  // 底边：连续变化的帧算一段移动，最大的单帧步长不能超过这段总距离的 MAX_STEP
+  let run: number[] = []
+  const endRun = () => {
+    const total = Math.abs(run.reduce((a, b) => a + b, 0))
+    const step = Math.max(0, ...run.map(Math.abs))
+    if (total > 4 && step > total * MAX_STEP) bad.push(`底边一帧跳了 ${step.toFixed(1)}px（这段共 ${total.toFixed(1)}px，${run.length} 帧）`)
+    run = []
+  }
+  for (let n = 1; n < frames.length; n++) {
+    const d = frames[n]![3]! - frames[n - 1]![3]!
+    if (Math.abs(d) > 0.01) run.push(d)
+    else if (run.length) endRun()
+  }
+  if (run.length) endRun()
+  expect(frames.length, '量到的帧数').toBeGreaterThan(60)
+  expect(bad, bad.slice(0, 20).join('\n')).toEqual([])
+})
+
 // 长按确认（design-spec 第 7 节）：单击没按满时，按钮上看得见「按住 N 秒确认」，不是只告诉读屏。两端各取一个危险弹窗
 for (const [app, state] of [
   ['customer', 'reseller-destroy'],
