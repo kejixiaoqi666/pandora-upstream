@@ -1,0 +1,6 @@
+pdnd-head rc=1 pass=1968 fail=3 skip=11 race=0
+pdnd-base rc=1 pass=1956 fail=3 skip=11 race=0
+panel-head rc=0 pass=4539 fail=0 skip=8 race=0
+pdnd-head-race rc=1 pass=1956 fail=3 skip=20 race=0
+dbbackup-race rc=0 pass=42 fail=0 skip=0 race=0
+RUN-DONE
