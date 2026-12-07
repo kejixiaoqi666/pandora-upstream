@@ -1,8 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { APPS, OUT, acked, type App } from './env.ts'
-import { IMPORT_SCENES, IMPORT_WIDTHS, openApp, openImport, openState, openStates, screenshotVisits, scrollOverlayToEnd, slug, visit } from './pages.ts'
+import { IMPORT_SCENES, IMPORT_WIDTHS, openApp, openImport, openState, openStates, screenshotVisits, scrollOverlayToEnd, slug, visit, type Visit } from './pages.ts'
 
 // ============================================================================
 //  截图对比（两端，只浅色）：拦「改了共用组件（src/ui、src/shell、src/styles），另一端也跟着变了却没人发现」。
@@ -20,11 +20,33 @@ const PARTS = { pages: '每页首屏', states: '打开状态' } as const
 /** 每端只登录一次，两个用例共用这一页：假后端每登一次就多一台「登录的设备」，再开新页还要整个重新加载一遍 */
 const sessions = new Map<App, Promise<Page>>()
 
+/**
+ * 登录，并把同一个浏览器之前留在假后端上的用户端会话下线。只登录一次的前提在 worker 换掉时不成立：用例失败后 Playwright 换新 worker，
+ * 上面的 sessions 跟着没了，新 worker 只能再登录一次，旧会话还挂着，「登录的设备」就多一台「Chrome · Linux」，
+ * 账号页弹层背后的列表跟着变（12-07 设备下线、两步验证三张误报：前面后台那个用例一红就跟着红，像素数每次一样）。
+ * 只下线 user_agent 与本浏览器相同的会话，种子里的别的设备不动，列表回到只登录过一次的样子
+ */
+async function login(browser: Browser, app: App, first: Visit): Promise<Page> {
+  const page = await openApp(browser, app, first)
+  if (app !== 'customer') return page
+  const left = await page.evaluate(async () => {
+    const r = await fetch('v1/auth/refresh', { method: 'POST', credentials: 'include' })
+    const { access_token: token } = (await r.json()) as { access_token: string }
+    const auth = { Authorization: `Bearer ${token}` }
+    const { sessions: list } = (await (await fetch('v1/me/sessions', { headers: auth })).json()) as { sessions: { id: string; current: boolean; user_agent: string }[] }
+    const mine = list.filter((s) => !s.current && s.user_agent === navigator.userAgent)
+    for (const s of mine) await fetch(`v1/me/sessions/${s.id}`, { method: 'DELETE', headers: auth })
+    return mine.length
+  })
+  if (left) await page.reload()
+  return page
+}
+
 for (const part of ['pages', 'states'] as const) {
   for (const app of APPS) {
     test(`${app}：${PARTS[part]}与 base 一致`, async ({ browser }, testInfo) => {
       const visits = screenshotVisits(app)
-      if (!sessions.has(app)) sessions.set(app, openApp(browser, app, visits[0]!))
+      if (!sessions.has(app)) sessions.set(app, login(browser, app, visits[0]!))
       const page = await sessions.get(app)!
       const changed: string[] = []
       const reasons: string[] = []
