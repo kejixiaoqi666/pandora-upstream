@@ -146,7 +146,7 @@ describe('各模块写操作的响应能被页面 schema 解析', () => {
     expect((await api.post('v1/switches/marketing.giftcard.redeem', switchSaved, { body: { enabled: true, reason: '冒烟：写路径校验恢复' } })).enabled).toBe(true)
   })
 
-  writeCase('billing/ProvidersTab.tsx ToggleDialog', 'v1/payment-providers/{code}/toggle', '财务：冒烟易支付渠道设为收新单', async () => {
+  writeCase('payment/ProvidersTab.tsx ToggleDialog', 'v1/payment-providers/{code}/toggle', '财务：冒烟易支付渠道设为收新单', async () => {
     await pageClient('admin').post(`v1/payment-providers/${encodeURIComponent(s.provider_code)}/toggle`, toggledSchema, { body: toggleBody('on') })
   })
 

@@ -26,7 +26,7 @@ function writeCase(at: string, path: string, title: string, fn: () => Promise<st
 describe('支付渠道新建与编辑', () => {
   const code = `smoke-${randomUUID().slice(0, 8)}`
 
-  writeCase('billing/ProviderDialog.tsx 新建', 'v1/payment-providers', '财务：新建易支付渠道（支付宝 + 微信）', async () => {
+  writeCase('payment/ProviderDialog.tsx 新建', 'v1/payment-providers', '财务：新建易支付渠道（支付宝 + 微信）', async () => {
     const api = pageClient('admin')
     const form = { ...emptyProviderForm(), code, base_url: 'http://127.0.0.1:9', allow_private_host: true, merchant_id: 'smoke-pid', key: 'smoke-test-only-key' }
     const created = await api.post('v1/payment-providers', providerWrittenSchema, { body: providerBody(form, 'create'), idempotencyKey: randomUUID() })
@@ -37,7 +37,7 @@ describe('支付渠道新建与编辑', () => {
     return `渠道 ${code} 已建，暂停收新单`
   })
 
-  writeCase('billing/ProviderDialog.tsx 编辑', 'v1/payment-providers/{code}', '财务：编辑渠道、凭据留空不改', async () => {
+  writeCase('payment/ProviderDialog.tsx 编辑', 'v1/payment-providers/{code}', '财务：编辑渠道、凭据留空不改', async () => {
     const api = pageClient('admin')
     const row = (await api.get('v1/payment-providers', providersSchema)).providers.find((p) => p.code === code)
     expect(row, '上一步新建的渠道不在列表里').toBeDefined()

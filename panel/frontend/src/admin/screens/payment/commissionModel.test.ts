@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { approveReasonError, commissionStats, freezeLabel, freezeShort, reviewTag, voidReasonError, withdrawalState } from './commissionModel'
-import { entryReviewResponse, overviewSchema, reviewEntriesResponse, type CommissionOverview } from './schemas'
+import { entryReviewResponse, overviewSchema, reviewEntriesResponse, type CommissionOverview } from '../marketing/schemas'
 
 describe('commission', () => {
   const overview: CommissionOverview = overviewSchema.parse({

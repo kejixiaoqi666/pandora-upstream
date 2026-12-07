@@ -9,13 +9,13 @@ import {
   type OverrideForm,
 } from './levelsModel'
 import local from './CommissionSettings.module.css'
-import { formatShortDateTime, type FieldErrors } from './logic'
-import { useCommissionOverrides, useFailure, useInvalidateMarketing } from './queries'
+import { formatShortDateTime, type FieldErrors } from '../marketing/logic'
+import { useCommissionOverrides, useFailure, useInvalidateMarketing } from '../marketing/queries'
 import {
   okResponse,
   overrideSetResponse,
   type CommissionOverride,
-} from './schemas'
+} from '../marketing/schemas'
 
 const emptyForm: OverrideForm = {
   email: '',

@@ -8,7 +8,7 @@ import {
   settingsToForm,
   type SettingsForm,
 } from './levelsModel'
-import type { CommissionOverview } from './schemas'
+import type { CommissionOverview } from '../marketing/schemas'
 
 const baseOverview = (): CommissionOverview => ({
   pending: 0,

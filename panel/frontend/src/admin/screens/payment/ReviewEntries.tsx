@@ -6,10 +6,10 @@ import { Button, Card, Empty, Modal, QueryView, Tag, TextArea, useToast } from '
 import { Row, RowList } from '../../kit'
 import local from './Commission.module.css'
 import { approveReasonError, freezeLabel, freezeShort, reviewTag, voidReasonError } from './commissionModel'
-import { formatShortDateTime, type FieldErrors } from './logic'
-import css from './marketing.module.css'
-import { useFailure, useInvalidateMarketing, useReviewEntries } from './queries'
-import { entryReviewResponse, type ReviewEntry } from './schemas'
+import { formatShortDateTime, type FieldErrors } from '../marketing/logic'
+import css from '../marketing/marketing.module.css'
+import { useFailure, useInvalidateMarketing, useReviewEntries } from '../marketing/queries'
+import { entryReviewResponse, type ReviewEntry } from '../marketing/schemas'
 
 type Dialog = { kind: 'approve' | 'void'; entry: ReviewEntry } | null
 

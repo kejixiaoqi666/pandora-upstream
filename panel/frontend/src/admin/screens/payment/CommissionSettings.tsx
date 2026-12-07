@@ -13,10 +13,10 @@ import {
   type SettingsForm,
 } from './levelsModel'
 import local from './CommissionSettings.module.css'
-import type { FieldErrors } from './logic'
-import css from './marketing.module.css'
-import { useFailure, useInvalidateMarketing } from './queries'
-import { okResponse, type CommissionOverview } from './schemas'
+import type { FieldErrors } from '../marketing/logic'
+import css from '../marketing/marketing.module.css'
+import { useFailure, useInvalidateMarketing } from '../marketing/queries'
+import { okResponse, type CommissionOverview } from '../marketing/schemas'
 
 const SCOPE_ITEMS = [
   { value: 'first_order' as const, label: '仅首单' },

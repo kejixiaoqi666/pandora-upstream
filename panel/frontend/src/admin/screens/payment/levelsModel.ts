@@ -1,6 +1,6 @@
 import { WITHDRAW_METHODS } from '../../../core/withdraw-methods'
-import { minorToYuan, parseCount, yuanToMinor, type Built, type FieldErrors } from './logic'
-import type { CommissionOverview, CommissionOverride } from './schemas'
+import { minorToYuan, parseCount, yuanToMinor, type Built, type FieldErrors } from '../marketing/logic'
+import type { CommissionOverview, CommissionOverride } from '../marketing/schemas'
 
 export interface SettingsForm {
   rate: string
