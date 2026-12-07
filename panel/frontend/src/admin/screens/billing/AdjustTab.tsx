@@ -8,7 +8,8 @@ import { useFailure, useIntentKey } from '../../actions'
 import { parseYuan } from '../users/logic'
 import { adjustmentSchema, useAdjustments, useInvalidateBilling, type Adjustment } from './queries'
 import css from './Billing.module.css'
-import { adjustBody, adjustmentView, adjustProblems, emptyAdjust, reasonProblem, reverseReason, todayLocal, type AdjustForm } from './logic'
+import { adjustBody, adjustmentView, adjustProblems, emptyAdjust, reverseReason, todayLocal, type AdjustForm } from './adjust'
+import { reasonProblem } from './logic'
 
 export function AdjustTab() {
   const list = useAdjustments()

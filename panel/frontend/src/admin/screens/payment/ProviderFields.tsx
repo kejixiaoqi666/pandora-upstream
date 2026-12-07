@@ -1,6 +1,6 @@
 import { Input } from '../../../ui'
 import css from '../billing/Billing.module.css'
-import type { ProviderForm } from '../billing/logic'
+import type { ProviderForm } from './provider-form'
 
 export function FeeFields({
   form,

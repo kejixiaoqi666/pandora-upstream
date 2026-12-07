@@ -4,22 +4,9 @@ import { Button, Checkbox, Input, Modal, Select, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { providerWrittenSchema, useInvalidateBilling, useTestProvider, type Provider } from '../billing/queries'
 import css from '../billing/Billing.module.css'
-import {
-  PROVIDER_ADAPTERS,
-  adapterLabel,
-  credentialLabels,
-  emptyProviderForm,
-  methodLabel,
-  minAmountHint,
-  providerBody,
-  providerFormFrom,
-  providerProblems,
-  providerTestText,
-  secretLine,
-  switchAdapter,
-  setMethodsText,
-  type ProviderForm,
-} from '../billing/logic'
+import { PROVIDER_ADAPTERS, adapterLabel, credentialLabels, emptyProviderForm, minAmountHint, providerBody, providerFormFrom, providerProblems, switchAdapter, setMethodsText, type ProviderForm } from './provider-form'
+import { methodLabel } from '../billing/logic'
+import { providerTestText, secretLine } from './providers'
 import { BTCPayNote, CoinbaseNote, CoinPaymentsNote, FeeFields } from './ProviderFields'
 
 /** 新建（editing 为空）或编辑在线渠道。每次打开都是一张新表单，也是一次新的写意图 */
