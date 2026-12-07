@@ -205,25 +205,21 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 		CustomLines: customLines,
 		Now:         now,
 	}
-	body, contentType, count := render.RenderRequest(liveRequest(li))
-	body = s.applyWatermark(d, body, format, credID)
-	res.Body, res.ContentType = body, contentType
+	// ETag 只对配置决定因子取值（排除随流量/时间变化的 InfoLines），直接按输入算摘要而不再渲染第二遍；
+	// 客户端带了匹配的 If-None-Match 时，连第一次完整模板渲染也跳过，直接回 304。
+	renderReq := liveRequest(li)
 	res.UpdateIntervalHours = updateIntervalHours
-	// ETag 只对配置正文取值：信息节点（剩余流量、距下次重置、到期）随流量与时间变，若参与哈希，客户端几乎每次都会
-	// 拿到不同 ETag，304 就永远不生效。这里关掉信息节点再渲染一遍取哈希；其余输入（节点、规则、伪装域名、私有 DoH、
-	// 协议前缀、水印）都在正文里，模板或配置一变 ETag 就变，客户端不会停留在旧配置上。
-	etagBody := body
-	if ex != nil && ex.settings.InfoNodes {
-		noInfo := *ex
-		noInfo.settings.InfoNodes = false
-		li.Extras = &noInfo
-		configBody, _, _ := render.RenderRequest(liveRequest(li))
-		etagBody = s.applyWatermark(d, configBody, format, credID)
-	}
-	res.ETag = etagOf(etagBody)
+	res.ETag = etagOfSum(render.ConfigDigest(renderReq, s.watermarkMark(d, format, credID)))
+	var body []byte
+	var contentType string
+	var count int
 	if etagMatches(req.IfNoneMatch, res.ETag) {
 		res.NotModified = true
-		res.Body = nil
+		count = len(nodes)
+	} else {
+		body, contentType, count = render.RenderRequest(renderReq)
+		body = s.applyWatermark(d, body, format, credID)
+		res.Body, res.ContentType = body, contentType
 	}
 	// 读取与渲染都完成后才占限流额度：失败的请求不占
 	if err := s.allowFetch(ctx, d, cfg.FetchLimitPerHour, entry, FetchOK); err != nil {
@@ -454,12 +450,16 @@ func expireText(end time.Time, permanent bool, loc *time.Location) string {
 	return end.In(loc).Format("2006-01-02")
 }
 
+// etagOfSum 把摘要转成弱校验值（W/ + sha256 十六进制加引号）。
+func etagOfSum(sum [32]byte) string {
+	return `W/"` + hex.EncodeToString(sum[:]) + `"`
+}
+
 // etagOf 返回配置正文的弱校验值（W/ + sha256 十六进制加引号）。
 // 用弱校验值是因为对外正文还带着随流量/时间变化的信息节点：配置等价但字节不完全相同，
 // 强校验值会撒谎；条件请求只做弱比较，客户端照样能拿到 304。ETag 的启发性文字见 Pull。
 func etagOf(body []byte) string {
-	sum := sha256.Sum256(body)
-	return `W/"` + hex.EncodeToString(sum[:]) + `"`
+	return etagOfSum(sha256.Sum256(body))
 }
 
 // etagMatches 按 RFC 9110 比较 If-None-Match：逗号分隔可多项、允许 W/ 弱前缀与 *。
