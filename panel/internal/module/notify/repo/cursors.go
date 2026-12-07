@@ -23,10 +23,12 @@ func (r *Repo) ScanCursor(ctx context.Context, name string) (ScanCursor, bool, e
 	return c, res.RowsAffected > 0, nil
 }
 
-// SetScanCursor 写游标（没有就建）。
+// SetScanCursor 写游标（没有就建）；只允许 (last_at, last_id) 单调前移，避免并发扫描慢 worker 将游标回拨。
 func (r *Repo) SetScanCursor(ctx context.Context, name string, c ScanCursor) error {
 	return r.d.Conn(ctx).Exec(`
 		INSERT INTO notify_scan_cursors (name, last_at, last_id) VALUES (?, ?, ?)
-		ON CONFLICT (name) DO UPDATE SET last_at = EXCLUDED.last_at, last_id = EXCLUDED.last_id, updated_at = now()`,
+		ON CONFLICT (name) DO UPDATE
+		SET last_at = EXCLUDED.last_at, last_id = EXCLUDED.last_id, updated_at = now()
+		WHERE (notify_scan_cursors.last_at, notify_scan_cursors.last_id) < (EXCLUDED.last_at, EXCLUDED.last_id)`,
 		name, c.At, c.ID).Error
 }
