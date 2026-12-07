@@ -24,7 +24,7 @@ globs:
 - 幂等键一次用户意图一把（`useIntentKey().keyFor(指纹)`），改了请求体自然换新键；没挂幂等中间件的接口不带键。
 - 跨模块共用的东西改之前先看引用方：
   - `billing/schemas.ts` 的订单列表行也是用户详情「最近订单」的形状（`users/api.ts` 从这里取）
-  - `users/model.ts` 的 `ORDER_STATUS_VIEW` / `orderWhat` / `parseYuan` 与 `plans/model.ts` 的周期文案被订单页复用
+  - 订单的叫法（`ORDER_STATUS_VIEW`、`orderWhat`、`orderCycle`、`orderKindLabel`）在 `billing/order-view.ts`，用户详情的订单表也用它；`users/model.ts` 的 `parseYuan` 与 `plans/model.ts` 的周期文案被订单页复用
   - `plans/api.ts` 的 `planOptionsKey` 给用户、内容两个模块各自查套餐目录，挂在 `PK` 下，套餐页写后一并失效
   - `users/api.ts` 的 `useUserGroups` 被套餐页（可见用户组）借用
 - 10-16 起按设计稿显示效果还原：设计稿没显示的功能前后端一起删，安全项保留（见 redesign-2026-10-16.md）。

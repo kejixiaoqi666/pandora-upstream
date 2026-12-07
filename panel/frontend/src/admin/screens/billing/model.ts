@@ -1,11 +1,10 @@
 import { agoText, formatDateTime, formatMoney, localDate, relativeTime, trimPercent } from '../../../core/format'
 import { periodLabel } from '../plans/model'
 import type { PlanRow } from '../plans/schemas'
-import { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat, parseYuan, REASON_MIN, type Tone } from '../users/model'
+import { parseYuan, REASON_MIN, type Tone } from '../users/model'
+import { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat } from './order-view'
 import type { PlacementChoice } from './placement'
 import type { Adjustment, LateCase, LateKind, LateStatus, ManualCreated, OrderQueried, OrderDetail, OrderRow, OrderStatus, PaymentHistory, Placement, Provider, ProviderTest, PurchaseLimits, SecretInfo } from './schemas'
-
-export { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat }
 
 type Fields = Record<string, string>
 const chars = (s: string) => [...s.trim()].length

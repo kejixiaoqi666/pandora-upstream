@@ -10,9 +10,7 @@ import {
   LATE_KIND_LABELS,
   isOrderKindFilter,
   nextOrderSort,
-  orderCycle,
   channelLines,
-  orderKindLabel,
   orderPlanText,
   parseOrderSort,
   adapterLabel,
@@ -88,6 +86,7 @@ import {
   parseMethods,
   setMethodsText,
 } from './model'
+import { orderCycle, orderKindLabel } from './order-view'
 import { adjustmentSchema, cancelledSchema, latePaymentsSchema, manualCreatedSchema, markedPaidSchema, orderDetailSchema, orderQueriedSchema, type OrderDetail, type PaymentHistory, type Provider } from './schemas'
 
 const row = { provider_name: null, method: null, balance_applied: 0, total_amount: 2500 }

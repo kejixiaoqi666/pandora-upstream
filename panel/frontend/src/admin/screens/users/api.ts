@@ -13,9 +13,6 @@ import { TIMELINE_PAGE } from './timeline'
 import { filterParam, type UserFilterBody } from './userFilter'
 export { bulkBanSchema }
 
-// 订单的封闭枚举与列表行归订单与收款模块（后台-05），用户详情「最近订单」同形
-export { type OrderRow, type OrderStatus } from '../billing/schemas'
-
 export {
   profileSchema,
   resetDoneSchema,

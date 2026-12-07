@@ -23,16 +23,13 @@ import {
   nextOrderSort,
   ORDER_FILTERS,
   ORDER_KIND_FILTERS,
-  ORDER_STATUS_VIEW,
-  orderCycle,
-  orderKindLabel,
   orderPlanText,
-  orderWhat,
   parseOrderSort,
   type OrderFilter,
   type OrderKindFilter,
   type OrderSort,
 } from './model'
+import { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat } from './order-view'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

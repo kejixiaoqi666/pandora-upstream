@@ -13,7 +13,6 @@ import { CancelDialog, MarkPaidDialogs } from './OrderActions'
 import { orderQueriedSchema, useInvalidateBilling, useOrder, useOrderPayments, type OrderDetail } from './api'
 import css from './Orders.module.css'
 import {
-  ORDER_STATUS_VIEW,
   canCancel,
   canMarkPaid,
   canQueryChannel,
@@ -24,6 +23,7 @@ import {
   paymentLines,
   queriedView,
 } from './model'
+import { ORDER_STATUS_VIEW } from './order-view'
 
 /** 订单详情（样稿 .dpage[data-dfor="orders"]）：整页 /billing/orders/<id>；工单里点关联订单时放进抽屉，不给 back */
 export function OrderPage({

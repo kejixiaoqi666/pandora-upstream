@@ -7,13 +7,12 @@ import css from './Detail.module.css'
 import { planMetaLine } from './detail'
 import {
   currentSubscription,
-  ORDER_STATUS_VIEW,
-  orderWhat,
   SUB_STATUS_VIEW,
   subName,
   trafficQuota,
   trafficView,
 } from './model'
+import { ORDER_STATUS_VIEW, orderWhat } from '../billing/order-view'
 
 export function ProfileTab({ d, now, onViewOrders }: { d: UserDetail; now: Date; onViewOrders: () => void }) {
   const s = currentSubscription(d.subscriptions)

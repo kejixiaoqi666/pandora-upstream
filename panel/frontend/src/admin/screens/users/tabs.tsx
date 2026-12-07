@@ -15,8 +15,6 @@ import {
   currentSubscription,
   deviceLimitLabel,
   deviceView,
-  ORDER_STATUS_VIEW,
-  orderWhat,
   planKind,
   SUB_STATUS_VIEW,
   subExpiryView,
@@ -24,6 +22,7 @@ import {
   trafficQuota,
   trafficView,
 } from './model'
+import { ORDER_STATUS_VIEW, orderWhat } from '../billing/order-view'
 import { QuotaLimitDialog, ResetTrafficDialog } from './SubEditDialogs'
 import css from './Subs.module.css'
 
