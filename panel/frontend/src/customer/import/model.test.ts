@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest'
+import { appLink } from '../screens/common/clients'
+import { appKey, appsFor, expiryText, linkTail, missHint, readData, usageRatio, usageText } from './model'
+
+describe('订阅导入页', () => {
+  it('读服务端数据：页面上会变成链接的地址只收 http(s)', () => {
+    const d = readData({ title: 'x', renew_url: 'javascript:alert(1)', telegram_url: 'https://t.me/g', shortlink_url: 'data:text/html,x', used: -1, total: 'big' })
+    expect(d).toMatchObject({ title: 'x', renew_url: '', telegram_url: 'https://t.me/g', shortlink_url: '', used: 0, total: 0, expired: false })
+    expect(readData(null).link).toBe('')
+  })
+
+  it('用量与到期的说法', () => {
+    expect(usageText({ used: 32 * 2 ** 30, total: 100 * 2 ** 30 })).toBe('已用 32 GB，共 100 GB')
+    expect(usageText({ used: 3 * 2 ** 30, total: 0 })).toBe('已用 3 GB，不限量')
+    expect(usageRatio({ used: 150, total: 100 })).toBe(1)
+    expect(usageRatio({ used: 5, total: 0 })).toBeNull()
+    expect(expiryText({ expire_text: '2027-01-02', pending: false })).toBe('2027-01-02 到期')
+    expect(expiryText({ expire_text: '长期有效', pending: false })).toBe('长期有效')
+    expect(expiryText({ expire_text: '第一次在 App 里更新后开始计时', pending: true })).toBe('第一次在 App 里更新后开始计时')
+  })
+
+  it('没拉起 App：只有 iOS 给 App Store 下载页，查不到 ID 的不给', () => {
+    expect(missHint('Shadowrocket', 'ios').store).toBe('https://apps.apple.com/app/id932747118')
+    expect(missHint('Shadowrocket', 'android').store).toBeNull()
+    expect(missHint('sing-box', 'ios').store).toBeNull()
+  })
+
+  it('统计代号与 Go 的 ImportApps 对得上，各设备推荐的第一个都能直接添加', () => {
+    const goApps = ['clash-verge', 'clash-meta-android', 'clash-mi', 'shadowrocket', 'stash', 'nextin', 'hiddify', 'sing-box']
+    const keys = (['ios', 'android', 'mac', 'windows'] as const).flatMap((d) => appsFor(d).map((a) => appKey(a.name)))
+    expect([...new Set(keys.filter(Boolean))].sort()).toEqual([...goApps].sort())
+    for (const d of ['ios', 'android', 'mac', 'windows'] as const) expect(appLink(appsFor(d)[0]!.name, 'https://s.example.test/a/b', 'n', d)).not.toBeNull()
+  })
+
+  it('链接只露最后 4 位', () => {
+    expect(linkTail('https://sub.example.test/0123456789ab/AbCdEfGhIjKlMnOpQrSt')).toBe('QrSt')
+    expect(linkTail('https://sub.example.test/0123456789ab/AbCdEfGhIjKlMnOpWxYz?flag=clash')).toBe('WxYz')
+  })
+})

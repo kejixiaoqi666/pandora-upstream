@@ -20,6 +20,7 @@
   - `package.json` 里版本全部精确锁定，不写 `^` 或 `~`
   - 装依赖只走 `npm ci`（`panel/Makefile` 的 `frontend-check` / `frontend-embed`）
 - typescript 停在 6.0.x：typescript-eslint 8 的 peer 要求是 `<6.1.0`（见 `package-lock.json`）
+- 订阅导入页（`src/customer/import/`）是例外的第三个构建（`vite build --mode import`，只构建、开发期在用户端 vite 的 `/import/import.html?s=<场景>` 看，夹具 `dev/import-page.ts`）：它在订阅域名上下发、引不到 `/assets/`，所以脚本、样式内联（带 `__NONCE__` 占位，面板按请求换成 nonce）、图标内联成 data:，入口 CSP 那几条不适用；只直接引组件文件（`ui/Segmented`、`kit/Btn` 等），`ui/index.ts` 会连带出 worker 文件让构建失败
 - 只在开发期存在的东西不能进产物：showcase 的 mode 在 build 时会被拒绝，`dev/` 假后端只在 serve 时挂上。守卫：`tests/theme-boot.test.ts`
 - 死代码由 knip 钉住（`npm run lint` = eslint + knip，配置 `knip.jsonc`）：没人用的文件、导出、类型、依赖都报，只给测试用的不算没人用。新加入口（新的 vite mode、node 直接跑的脚本、被 spawn 的文件）要加进 `entry`，否则它和它引的东西全报未使用；误报写进忽略项并注明理由
 - UI 改动怎么做（命令都在 run-pandora skill「假后端」一节）：

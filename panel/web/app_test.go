@@ -12,6 +12,7 @@ import (
 
 var (
 	scriptTag   = regexp.MustCompile(`(?is)<script\b([^>]*)>`)
+	scriptBody  = regexp.MustCompile(`(?is)<script\b([^>]*)>.*?</script>`)
 	inlineStyle = regexp.MustCompile(`(?is)<style\b|\sstyle\s*=`)
 	assetRef    = regexp.MustCompile(`(?:src|href)="\./([^"]+)"`)
 	placeholder = `<meta name="pandora-placeholder" content="unbuilt" />`
@@ -53,6 +54,9 @@ func TestEmbeddedAppsHaveEntryForTheirDomain(t *testing.T) {
 		// 服务端首页片段插在 <div id="root"> 之前（webapp.insertBeforeRoot）；标记写法一变首页会静默消失
 		if domain == "customer" && strings.Count(index, `<div id="root">`) != 1 {
 			t.Fatalf("customer: entry must contain exactly one <div id=\"root\"> for the home fragment")
+		}
+		if domain == "customer" {
+			checkImportPage(t, app)
 		}
 	}
 }
@@ -187,4 +191,35 @@ func firstScreenAssetPaths(index string) []string {
 		add(hrefM[1])
 	}
 	return out
+}
+
+// checkImportPage 守订阅导入页（frontend 的 vite --mode import，subscription/handler/import_page.go 下发）：
+// 真产物里必须有它，否则浏览器打开订阅链接只会拿到配置；它在订阅域名上下发、引不到 /assets/，
+// 所以每个脚本与样式都内联并带 nonce 占位，数据占位恰好一处，不引任何文件。
+func checkImportPage(t *testing.T, app fs.FS) {
+	t.Helper()
+	raw, err := fs.ReadFile(app, "import.html")
+	if err != nil {
+		t.Fatalf("customer: import.html missing from the build (npm run build must run vite build --mode import after customer): %v", err)
+	}
+	page := string(raw)
+	if strings.Count(page, "__IMPORT_DATA__") != 1 {
+		t.Fatal("customer: import.html must contain exactly one __IMPORT_DATA__ placeholder")
+	}
+	// 只看真正的标签：内联的脚本正文里可能有 `<script>` 字样（React DOM 的 innerHTML 探测），浏览器把它当脚本文本
+	tags := scriptBody.ReplaceAllString(page, "<script$1></script>")
+	if strings.Contains(scriptBody.ReplaceAllString(page, ""), "</script") {
+		t.Fatal("customer: import.html has a stray </script> outside script bodies")
+	}
+	for _, m := range scriptTag.FindAllStringSubmatch(tags, -1) {
+		if !strings.Contains(m[1], `nonce="__NONCE__"`) && !strings.Contains(m[1], `type="application/json"`) {
+			t.Fatalf("customer: import.html script without the nonce placeholder: <script%s>", m[1])
+		}
+	}
+	if regexp.MustCompile(`<style\b[^>]*>`).FindAllString(page, -1) == nil || strings.Contains(page, `<style>`) {
+		t.Fatal("customer: import.html styles must be inlined with the nonce placeholder")
+	}
+	if assetRef.MatchString(page) {
+		t.Fatal("customer: import.html must not reference any file")
+	}
 }

@@ -1,10 +1,9 @@
 package handler
 
 import (
-	"regexp"
+	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aegispanel/aegis/internal/module/subscription/service"
 )
@@ -43,129 +42,103 @@ func TestImportDevice(t *testing.T) {
 	}
 }
 
-// 「一键加入 TG 群」：有群链接才出那张卡，链接放进 href（html/template 把 + 写成 &#43;，浏览器解码回原样）。
-func TestRenderImportPageTelegram(t *testing.T) {
-	v := service.ImportView{SiteName: "示例云", PlanName: "小杯80G", Link: "https://sub.example.test/pfx/abcdefghijklmnop", ExpireText: "2027-01-02"}
-	out, err := renderImportPage(v, "N")
-	if err != nil || strings.Contains(string(out), "加入 Telegram 群") {
-		t.Fatalf("没填群链接不应出加群卡: %v", err)
-	}
-	v.TelegramURL = "https://t.me/+AbCd_12"
-	out, _ = renderImportPage(v, "N")
-	s := string(out)
-	if !strings.Contains(s, "加入 Telegram 群") || !strings.Contains(s, `href="https://t.me/&#43;AbCd_12"`) || !strings.Contains(s, `rel="noopener noreferrer"`) {
-		t.Fatal("填了群链接应出加群卡并链到它")
-	}
-}
+// 夹具：与前端构建出的 import.html 同形（数据一处、nonce 多处）
+const importShellFixture = `<html><head><style nonce="__NONCE__">a{}</style></head><body>` +
+	`<script type="application/json" id="import-data">__IMPORT_DATA__</script><script type="module" nonce="__NONCE__">x()</script></body></html>`
 
-// 页面大标题：有订阅备注显示备注，没有才显示站点名。
-func TestRenderImportPageHeading(t *testing.T) {
-	v := service.ImportView{SiteName: "示例云", PlanName: "小杯80G", Link: "https://sub.example.test/pfx/abcdefghijklmnop", Total: 1 << 30, ExpireText: "2027-01-02"}
-	out, err := renderImportPage(v, "N")
-	if err != nil || !strings.Contains(string(out), "<h1>示例云</h1>") {
-		t.Fatalf("没备注应显示站点名: %v", err)
+// dataOf 取出页面里的数据块并按前端的键名解开
+func dataOf(t *testing.T, page string) map[string]any {
+	t.Helper()
+	_, rest, ok := strings.Cut(page, `id="import-data">`)
+	raw, _, ok2 := strings.Cut(rest, "</script>")
+	if !ok || !ok2 {
+		t.Fatalf("页面里找不到数据块：%s", page)
 	}
-	v.Label = "妈妈的 iPad"
-	out, _ = renderImportPage(v, "N")
-	s := string(out)
-	if !strings.Contains(s, "<h1>妈妈的 iPad</h1>") || strings.Contains(s, "<h1>示例云</h1>") {
-		t.Fatal("有备注应只显示备注")
+	var m map[string]any
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		t.Fatalf("数据块不是 JSON：%v\n%s", err, raw)
 	}
+	return m
 }
 
 func TestRenderImportPage(t *testing.T) {
+	// 站点名里带 </script> 与占位字样：数据块不能被提前闭合，换进去的占位字样也不能再被换成 nonce
 	v := service.ImportView{
-		SiteName: `站点<script>alert(1)</script>`, ProfileName: "站点 · 手机", PlanName: "年付",
-		Link: "https://sub.example.test/pfx/abcdefghijklmnop?x=1&y=\"2\"", SiteURL: "https://example.test",
-		Used: 5 << 30, Total: 10 << 30, Expire: time.Now(), ExpireText: "2027-01-02",
+		SiteName: `站点</script><script>alert(1)</script>__NONCE__`, ProfileName: "站点 · 年付", PlanName: "年付",
+		Link: `https://sub.example.test/0123456789ab/abcdefghijklmnop?x=1&y="2"`, Used: 5 << 30, Total: 10 << 30, ExpireText: "2027-01-02",
+		Expired: true, RenewURL: "https://example.test/#/checkout?renew=x", TelegramURL: "https://t.me/+AbCd_12",
 	}
-	out, err := renderImportPage(v, "NONCE123")
+	out, err := renderImportPage([]byte(importShellFixture), v, "NONCE123")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(out)
-	if strings.Contains(s, "<script>alert(1)") {
-		t.Fatal("站点名没有转义")
+	if strings.Count(s, "</script>") != 2 || strings.Contains(s, "<script>alert") {
+		t.Fatalf("数据把脚本块提前闭合了：%s", s)
 	}
-	for _, want := range []string{`nonce="NONCE123"`, `data-pct="50"`, "2027-01-02", "&amp;y=&#34;2&#34;"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("页面缺 %q", want)
+	if strings.Count(s, `nonce="NONCE123"`) != 2 || strings.Contains(s, "__IMPORT_DATA__") {
+		t.Fatalf("占位没换干净：%s", s)
+	}
+	d := dataOf(t, s)
+	want := map[string]any{
+		"title": v.SiteName, "plan": "年付", "profile": "站点 · 年付", "link": v.Link, "used": float64(5 << 30), "total": float64(10 << 30),
+		"expire_text": "2027-01-02", "expired": true, "pending": false, "renew_url": v.RenewURL, "shortlink_url": "", "telegram_url": v.TelegramURL,
+	}
+	for k, w := range want {
+		if d[k] != w {
+			t.Errorf("%s = %#v，应为 %#v", k, d[k], w)
 		}
 	}
-	// iOS 上 clash:// 被星拓等抢走，Clash Mi 在 iOS 用自己独有的 clashmi://
-	if !strings.Contains(s, "(k==='ios'?'clashmi':'clash')+'://install-config") {
-		t.Error("Clash Mi 在 iOS 应走 clashmi://")
-	}
-	if strings.Contains(s, "去续费") {
-		t.Error("没过期不该有续费入口")
-	}
-	v.Expired, v.RenewURL = true, "https://example.test/#/checkout?renew=x"
-	out, _ = renderImportPage(v, "N")
-	if !strings.Contains(string(out), "去续费") {
-		t.Error("过期应有续费入口")
-	}
-	v.Total, v.Expired = 0, false
-	out, _ = renderImportPage(v, "N")
-	if !strings.Contains(string(out), "不限量") {
-		t.Error("不限量应写明")
+	if len(d) != len(want) {
+		t.Errorf("数据多了键：%v", d)
 	}
 }
 
-// 短链转换提示：后台填了网址才显示，新窗口打开且不带来源（订阅链接里有令牌）
-func TestRenderImportPageShortlink(t *testing.T) {
-	v := service.ImportView{SiteName: "站点", Link: "https://sub.example.test/pfx/abcdefghijklmnop"}
-	out, err := renderImportPage(v, "N")
-	if err != nil {
-		t.Fatal(err)
+// 页面标题：有订阅备注用备注，没有才用站点名（分销是品牌名）。
+func TestRenderImportPageTitle(t *testing.T) {
+	v := service.ImportView{SiteName: "示例云", Link: "https://sub.example.test/0123456789ab/abcdefghijklmnop"}
+	out, _ := renderImportPage([]byte(importShellFixture), v, "N")
+	if got := dataOf(t, string(out))["title"]; got != "示例云" {
+		t.Fatalf("没备注应用站点名，得到 %v", got)
 	}
-	if strings.Contains(string(out), "打开短链转换") {
-		t.Fatal("没填网址不该显示短链提示")
-	}
-	v.ShortlinkURL = "https://short.example.test/"
-	out, _ = renderImportPage(v, "N")
-	s := string(out)
-	for _, want := range []string{"一键导入失败", `href="https://short.example.test/"`, `rel="noopener noreferrer"`, `target="_blank"`, "打开短链转换"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("页面缺 %q", want)
-		}
+	v.Label = "妈妈的 iPad"
+	out, _ = renderImportPage([]byte(importShellFixture), v, "N")
+	if got := dataOf(t, string(out))["title"]; got != "妈妈的 iPad" {
+		t.Fatalf("有备注应用备注，得到 %v", got)
 	}
 }
 
-// 图标：页面里引用的每个 #i-xxx 都要在内联的 symbol 里定义（CSP 不放外部资源）
-func TestRenderImportPageIconsDefined(t *testing.T) {
-	out, err := renderImportPage(service.ImportView{SiteName: "站点", Link: "https://sub.example.test/pfx/abcdefghijklmnop", ShortlinkURL: "https://short.example.test/"}, "N")
-	if err != nil {
-		t.Fatal(err)
+func TestCheckImportShell(t *testing.T) {
+	if err := checkImportShell([]byte(importShellFixture)); err != nil {
+		t.Fatalf("同形的页面应能用：%v", err)
 	}
-	s := string(out)
-	used := regexp.MustCompile(`#i-([a-z]+)`).FindAllStringSubmatch(s, -1)
-	if len(used) < 8 {
-		t.Fatalf("图标引用太少：%d", len(used))
+	bad := map[string]string{
+		"没有数据占位":   strings.Replace(importShellFixture, "__IMPORT_DATA__", "", 1),
+		"两处数据占位":   importShellFixture + "__IMPORT_DATA__",
+		"没有 nonce": strings.ReplaceAll(importShellFixture, "__NONCE__", "x"),
+		"引外部脚本":    importShellFixture + `<script type="module" src="./assets/a.js"></script>`,
+		"引外部样式":    importShellFixture + `<link rel="stylesheet" href="./assets/a.css">`,
+		"仓库里的占位产物": `<meta name="pandora-placeholder" content="unbuilt" />`,
 	}
-	for _, m := range used {
-		if !strings.Contains(s, `<symbol id="i-`+m[1]+`"`) {
-			t.Errorf("图标 i-%s 没定义", m[1])
+	for name, shell := range bad {
+		if checkImportShell([]byte(shell)) == nil {
+			t.Errorf("%s：应拒绝", name)
 		}
+	}
+	var h Handler
+	if h.UseImportPage(nil) == nil || h.importShell != nil {
+		t.Error("没构建时不该接上导入页")
 	}
 }
 
-// 客户端图标：APP 里每个客户端都有官方图标（嵌入的 data: WebP），CSP 只多放行 data: 图片。
-func TestRenderImportPageAppIcons(t *testing.T) {
-	out, err := renderImportPage(service.ImportView{SiteName: "站点", Link: "https://sub.example.test/pfx/abcdefghijklmnop"}, "N")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(out)
-	if !strings.Contains(s, "default-src 'none'; img-src data:;") {
-		t.Error("CSP 应只多放行 data: 图片")
-	}
-	keys := regexp.MustCompile(`(?m)^ '([a-z-]+)':\{n:`).FindAllStringSubmatch(s, -1)
-	if len(keys) < 8 {
-		t.Fatalf("APP 客户端太少：%d", len(keys))
-	}
-	for _, k := range keys {
-		if !strings.Contains(s, ".av.ic-"+k[1]+"{background:url(data:image/webp;base64,") {
-			t.Errorf("客户端 %s 没有图标", k[1])
+func TestImportPageCSP(t *testing.T) {
+	csp := importPageCSP("abc")
+	for _, want := range []string{"default-src 'none'", "img-src data:", "script-src 'nonce-abc'", "style-src 'nonce-abc'", "frame-ancestors 'none'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP 缺 %q：%s", want, csp)
 		}
+	}
+	if strings.Contains(csp, "unsafe") {
+		t.Errorf("CSP 不该放宽：%s", csp)
 	}
 }

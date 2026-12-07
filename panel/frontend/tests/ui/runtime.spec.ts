@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FONT_WEIGHTS, SPACE_LADDER, allowedFontPx } from '../../src/styles/design-tokens.ts'
-import { APPS, type App } from './env.ts'
+import { APPS, baseURL, type App } from './env.ts'
 import { NARROW, openApp, openState, openStates, runtimeVisits, visit } from './pages.ts'
 
 // ============================================================================
@@ -451,4 +451,22 @@ test('customer：筛选选中浅色、深色都看得出，比分段弱一级（
     if (r.filterFramed || !r.segmentFramed || r.onWeight >= r.segmentWeight) bad.push(`${theme}：筛选没比分段弱一级（筛选有框 ${r.filterFramed}、分段有框 ${r.segmentFramed}、字重 ${r.onWeight} / ${r.segmentWeight}）`)
   }
   expect(bad, bad.join('\n')).toEqual([])
+})
+
+// 订阅导入页（src/customer/import，浏览器打开订阅链接时由面板下发的单页）：不在用户端的 hash 路由里、不用登录，
+// 开发期由用户端的 vite 在 /import/import.html 下发（?s= 选夹具）。没有待改清单：一处违例都不许有
+test('customer：订阅导入页的间距、字号、字重、对比度在清单上（375 与 1280）', async ({ browser }) => {
+  const page = await browser.newPage({ baseURL: baseURL('customer') })
+  const bad: string[] = []
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 812 })
+    for (const scene of ['default', 'expired', 'unlimited']) {
+      await page.goto(`/import/import.html?s=${scene}`)
+      await page.getByRole('heading', { level: 1 }).waitFor()
+      const found = await collect(page, 'customer')
+      for (const rule of RULES) for (const s of found[rule]) bad.push(`[${rule}] ${scene} ${width} ${s}`)
+    }
+  }
+  await page.close()
+  expect(bad, `导入页有违例（规则见 ${RULE_DOC}）：\n${bad.join('\n')}`).toEqual([])
 })

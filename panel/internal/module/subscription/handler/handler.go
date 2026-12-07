@@ -99,10 +99,22 @@ type Handler struct {
 	lim   *ratelimit.Limiter // nil 时不挂限流（单测用）
 	// pullPerMinPerIP 是订阅拉取按来源 IP 每分钟的上限（配置 ratelimit.ip_per_min）；网段上限是它的 8 倍
 	pullPerMinPerIP int
+	// importShell 是构建出的导入页（import_page.go）；nil 时浏览器打开链接也按普通拉取回配置
+	importShell []byte
 }
 
 // UseGuard 接上防御中心；订阅拉取与私有 DoH 在限流之前先过它。
 func (h *Handler) UseGuard(g Guard) { h.guard = g }
+
+// UseImportPage 接上前端构建出的导入页（嵌在用户端产物里的 import.html）。没构建（仓库里的占位产物）或形状不对时
+// 不接、返回原因，浏览器打开订阅链接就和 App 一样拿到配置；不挡启动。
+func (h *Handler) UseImportPage(shell []byte) error {
+	if err := checkImportShell(shell); err != nil {
+		return err
+	}
+	h.importShell = shell
+	return nil
+}
 
 // guardCheck 返回挂在订阅入口前的防御中间件；被拦时调 onBlock 写响应（与该入口失败时同形，不露出被拦这件事）。
 // pull 为真是订阅拉取路由（走 CheckPull，多看空 UA 与链接预览）；私有 DoH 传假（客户端多不带 UA，不能按 UA 拒）。

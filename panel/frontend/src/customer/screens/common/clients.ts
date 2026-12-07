@@ -78,6 +78,20 @@ export const CLIENTS: Readonly<Record<Device, { top: readonly ClientApp[]; rest:
   },
 }
 
+// iOS App Store 的 App ID（12-07 用 iTunes lookup 核过）。sing-box 的官方版查不到，不给
+const APP_STORE_IDS: Readonly<Record<string, string>> = {
+  Shadowrocket: '932747118',
+  Stash: '1596063349',
+  'Clash Mi': '6744321968',
+  '星拓 Nextin': '6754002454',
+}
+
+/** 这个 App 在 iOS App Store 的下载页；没登记返回 null */
+export const appStoreUrl = (app: string): string | null => {
+  const id = APP_STORE_IDS[app]
+  return id ? `https://apps.apple.com/app/id${id}` : null
+}
+
 /** 深链；null = 这个 App 不支持唤起，点了复制链接 */
 export const appLink = (app: string, url: string, profileName: string, device?: Device): string | null => {
   // iOS 上星拓、Stash 等也登记了 clash://，装了的人点 Clash Mi 会被它们抢走；Clash Mi 另登记了 clashmi://，只有它认

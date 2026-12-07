@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/pprof"
 	"sync"
@@ -250,6 +251,13 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	}
 	subH := subh.New(svc.sub, svc.limiter, r.cfg.RateLimit.IPPerMin)
 	subH.UseGuard(svc.security)
+	// 订阅导入页是用户端产物里的 import.html（前端 vite --mode import 构建，webapp 不下发它）；
+	// 没构建的二进制里没有，浏览器打开订阅链接就和 App 一样拿到配置
+	if shell, err := fs.ReadFile(web.CustomerApp, "import.html"); err != nil {
+		r.log.Info("没有嵌入订阅导入页，浏览器打开订阅链接时直接回配置", zap.Error(err))
+	} else if err := subH.UseImportPage(shell); err != nil {
+		r.log.Error("嵌入的订阅导入页不能用", zap.Error(err))
+	}
 	mods := []route.Module{
 		settingsH,
 		audith.New(svc.audit),

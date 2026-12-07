@@ -20,6 +20,9 @@ const APPS = ['admin', 'customer'] as const
 const DEV_ONLY = ['showcase'] as const
 type Entry = (typeof APPS)[number] | (typeof DEV_ONLY)[number]
 
+// 订阅导入页（src/customer/import/）：只构建、不单独起开发服务（开发期由用户端的 vite serve 在 /import/import.html 下发）
+const IMPORT_PAGE = 'import'
+
 const isApp = (mode: string): mode is (typeof APPS)[number] => (APPS as readonly string[]).includes(mode)
 const isDevOnly = (mode: string): mode is (typeof DEV_ONLY)[number] => (DEV_ONLY as readonly string[]).includes(mode)
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
@@ -97,6 +100,10 @@ export default defineConfig(({ mode, command }) => {
       },
     }
   }
+  if (mode === IMPORT_PAGE) {
+    if (command !== 'build') throw new Error(`mode "${IMPORT_PAGE}" only builds; open /import/import.html on the customer dev server instead`)
+    return importPageConfig()
+  }
   if (isDevOnly(mode) && command === 'build') {
     throw new Error(`mode "${mode}" is dev-only and must never be built into the embedded bundle`)
   }
@@ -146,3 +153,60 @@ export default defineConfig(({ mode, command }) => {
     },
   }
 })
+
+// ---------------------------------------------------------------------------
+// 订阅导入页：浏览器打开订阅链接时下发的单页（Go subscription/handler/import_page.go）。它也在订阅域名上下发，
+// 那里 nginx 只放行拉取路径，页面引不到 /assets/，所以构建成一个自带脚本、样式与图标的 HTML：
+// 不拆块、图标内联成 data:（页面 CSP 的 img-src 只放行 data:），脚本与样式内联并带 nonce 占位 __NONCE__，
+// Go 每次请求换成随机 nonce，再把 __IMPORT_DATA__ 换成本页数据。产物 dist/customer/import.html 随用户端一起嵌入，
+// webapp 只下发入口与 /assets/*，这个文件不会被直接访问到。要在用户端构建之后跑（用户端构建会清空 dist/customer）。
+// ---------------------------------------------------------------------------
+function importPageConfig() {
+  return {
+    root: here('./src/customer/import'),
+    base: './',
+    publicDir: false as const,
+    plugins: [react(), inlineImportPage()],
+    build: {
+      outDir: here('./dist/customer'),
+      emptyOutDir: false,
+      manifest: false,
+      assetsInlineLimit: () => true,
+      cssCodeSplit: false,
+      modulePreload: false,
+      rolldownOptions: { input: here('./src/customer/import/import.html'), output: { codeSplitting: false } },
+    },
+  }
+}
+
+function inlineImportPage(): Plugin {
+  return {
+    name: 'pandora-inline-import-page',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_, bundle) {
+      const page = bundle['import.html']
+      if (page?.type !== 'asset') throw new Error('import page: import.html missing from the bundle')
+      let html = String(page.source)
+      for (const [name, item] of Object.entries(bundle)) {
+        if (name === 'import.html') continue
+        if (item.type === 'chunk') {
+          const tag = new RegExp(`<script type="module"[^>]*src="\\./${name.replace(/[.]/g, '\\.')}"[^>]*></script>`)
+          if (!tag.test(html)) throw new Error(`import page: no script tag for ${name}`)
+          const code = item.code.replace(/<\/script/gi, '<\\/script')
+          html = html.replace(tag, () => `<script type="module" nonce="__NONCE__">${code}</script>`)
+        } else if (name.endsWith('.css')) {
+          const tag = new RegExp(`<link rel="stylesheet"[^>]*href="\\./${name.replace(/[.]/g, '\\.')}"[^>]*>`)
+          if (!tag.test(html)) throw new Error(`import page: no stylesheet link for ${name}`)
+          const style = String(item.source).replace(/<\/style/gi, '<\\/style')
+          html = html.replace(tag, () => `<style nonce="__NONCE__">${style}</style>`)
+        } else {
+          throw new Error(`import page: unexpected file ${name}; everything must be inlined`)
+        }
+        delete bundle[name]
+      }
+      if (/\b(?:src|href)="\.\//.test(html)) throw new Error('import page: still references a file')
+      page.source = html
+    },
+  }
+}

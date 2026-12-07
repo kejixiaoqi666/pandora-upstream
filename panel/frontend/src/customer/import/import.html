@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN" data-app="customer" data-density="comfortable" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>添加到 App</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <!-- 订阅导入页：面板的 subscription/handler/import_page.go 把下面的占位换成本页数据（JSON），脚本与样式由构建内联进来 -->
+    <script type="application/json" id="import-data">__IMPORT_DATA__</script>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

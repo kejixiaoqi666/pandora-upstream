@@ -65,7 +65,7 @@ func subscribeTarget(c *gin.Context) string {
 func (h *Handler) subscribe(c *gin.Context) {
 	// 订阅正文与伪装 404 都不该被收录；所有两段路径都进这里，所以带不带这个头分不出真假路径。
 	c.Header("X-Robots-Tag", "noindex, nofollow")
-	if subscribeTarget(c) == "" && wantsImportPage(c.GetHeader("Accept"), c.Request.UserAgent(), c.GetHeader("Sec-Fetch-Dest"), c.GetHeader("Sec-Fetch-Mode")) {
+	if h.importShell != nil && subscribeTarget(c) == "" && wantsImportPage(c.GetHeader("Accept"), c.Request.UserAgent(), c.GetHeader("Sec-Fetch-Dest"), c.GetHeader("Sec-Fetch-Mode")) {
 		h.importPage(c)
 		return
 	}
@@ -214,7 +214,7 @@ func (h *Handler) importPage(c *gin.Context) {
 	var raw [16]byte
 	_, _ = rand.Read(raw[:])
 	nonce := base64.RawURLEncoding.EncodeToString(raw[:])
-	body, err := renderImportPage(view, nonce)
+	body, err := renderImportPage(h.importShell, view, nonce)
 	if err != nil {
 		plog.From(ctx).Error("订阅导入页渲染失败", zap.Error(err))
 		writeDecoy(c)
@@ -223,6 +223,7 @@ func (h *Handler) importPage(c *gin.Context) {
 	h.svc.NoteImportView(ctx, importDevice(c.Request.UserAgent()))
 	c.Header("Cache-Control", "no-store")
 	c.Header("Referrer-Policy", "no-referrer")
+	c.Header("Content-Security-Policy", importPageCSP(nonce))
 	c.Data(http.StatusOK, "text/html; charset=utf-8", body)
 }
 

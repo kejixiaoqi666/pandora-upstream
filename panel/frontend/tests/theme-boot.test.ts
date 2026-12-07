@@ -289,6 +289,17 @@ describe('vite config', () => {
     expect(() => config({ mode: 'production', command: 'build' })).toThrow(/unknown mode/)
   })
 
+  it('builds the subscription import page into the customer output as one self-contained file, never serves it alone', () => {
+    // 用户端构建会清空 dist/customer，导入页必须接在它后面、不清空；它在订阅域名上下发，引不到 /assets/，所以全部内联
+    expect(() => config({ mode: 'import', command: 'serve' })).toThrow(/only builds/)
+    const build = config({ mode: 'import', command: 'build' })
+    expect(build.build).toMatchObject({ emptyOutDir: false, cssCodeSplit: false })
+    expect(build.build?.outDir).toMatch(/dist\/customer$/)
+    const names = (build.plugins ?? []).flat().map((p) => (p && typeof p === 'object' && 'name' in p ? p.name : ''))
+    expect(names).toContain('pandora-inline-import-page')
+    expect(names).not.toContain('pandora-mock-api')
+  })
+
   it('emits the boot script under assets/ with a content hash', () => {
     expect(themeBootFileName).toMatch(/^assets\/theme-boot-[0-9a-f]{8}\.js$/)
   })
