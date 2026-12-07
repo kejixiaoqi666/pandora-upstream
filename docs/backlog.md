@@ -40,6 +40,11 @@
    - 要做：给 Notices 的存储读写补一条用例，断言写进去的键与值只有 id 形状。
    - 出处：用户端最少样式版（v2026.12.11）合入前审查的小建议，2026-12-06。
 
+10. **假后端里分销商改客户密码还按「8–128 位」校验**
+   - 现状：口令预检收成 `core/password.ts` 的 `passwordProblem`（与后端 `crypto.ValidatePassword` 共用 `core/password-cases.json`）时，换掉了前端 5 处预检和假后端 3 处校验。`panel/frontend/dev/mock/customer/reseller.ts` 的 `POST /v1/me/reseller/subscriptions/:id/password` 还按长度 8–128 拒绝。只影响假后端演示，真接口不受影响。
+   - 要做：先对照 Go 里这个接口实际用哪条规则（客户账号密码不一定是登录口令规则），假后端照它改，有现成的就用 `passwordProblem`。
+   - 出处：口令预检与后端同规则（#184）合入前审查的小建议，2026-12-07。
+
 ## 面板
 
 1. **后台用户搜索审计摘要隐去令牌的判定**
