@@ -192,13 +192,13 @@ func compileOne(raw RawRule, sets map[string]*RuleSet) (Rule, error) {
 				r.domains = make(map[string]bool, len(list))
 			}
 			for _, s := range list {
-				r.domains[strings.ToLower(s)] = true
+				r.domains[strings.ToLower(strings.TrimRight(s, "."))] = true
 			}
 		case "domain_suffix", "domain_suffixes":
 			for _, s := range list {
-				// 统一成不带前导点的形式。面板上两种写法都有人用，
+				// 统一成不带前导点与尾点的形式。面板上两种写法都有人用，
 				// 不归一化的话 ".example.com" 和 "example.com" 会是两条不同的规则。
-				suffixes = append(suffixes, strings.ToLower(strings.TrimPrefix(s, ".")))
+				suffixes = append(suffixes, strings.ToLower(strings.TrimRight(strings.TrimPrefix(s, "."), ".")))
 			}
 		case "domain_keyword", "domain_keywords":
 			for _, s := range list {
@@ -400,7 +400,10 @@ func (e *Engine) target(m *Meta) string {
 	if m.IP.Is6() && m.IP.Zone() != "" { // Is6 先挡掉 IPv4：Zone() 要解一次 unique 句柄
 		m.IP = m.IP.WithZone("")
 	}
-	return strings.ToLower(strings.TrimSuffix(m.Domain, "."))
+	if m.SourceIP.Is6() && m.SourceIP.Zone() != "" {
+		m.SourceIP = m.SourceIP.WithZone("")
+	}
+	return strings.ToLower(strings.TrimRight(m.Domain, "."))
 }
 
 // literalIP 认「域名」字段里写的 IP 字面量（可能带方括号与 zone，如 [::1%lo]），返回去掉 zone 的地址。先粗筛（带方括号
@@ -439,15 +442,42 @@ func (t *targetIPs) lookup() {
 		return
 	}
 	t.resolved = true
-	if t.domain == "" || t.resolve == nil {
+	if t.domain == "" {
+		return
+	}
+	// IP 字面量（[::1]、127.0.0.1、::ffff:127.0.0.1、::1%lo）直接识别，不依赖 DNS 解析器：
+	// 即使未提供 ResolveIP，把 IP 写进 Domain 字段也不能绕过 ip_cidr 规则。
+	if ip, ok := literalIP(t.domain); ok {
+		if t.resolve != nil {
+			t.known = true
+		}
+		t.addrs = []netip.Addr{ip}
+		return
+	}
+	if t.resolve == nil {
 		return
 	}
 	t.known = true
-	if ip, ok := literalIP(t.domain); ok {
-		t.addrs = []netip.Addr{ip}
-	} else {
-		t.addrs = t.resolve(t.domain)
+	resolved := t.resolve(t.domain)
+	hasZone := false
+	for _, a := range resolved {
+		if a.Is6() && a.Zone() != "" {
+			hasZone = true
+			break
+		}
 	}
+	if !hasZone {
+		t.addrs = resolved
+		return
+	}
+	cleaned := make([]netip.Addr, len(resolved))
+	for i, a := range resolved {
+		if a.Is6() && a.Zone() != "" {
+			a = a.WithZone("")
+		}
+		cleaned[i] = a
+	}
+	t.addrs = cleaned
 }
 
 // resolution 是这次匹配的解析结果（调用方已确认 known）；matched 是命中的规则，走兜底时为 nil。

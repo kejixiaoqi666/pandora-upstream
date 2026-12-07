@@ -61,6 +61,10 @@ func CompileRuleSet(content []byte) (*RuleSet, error) {
 		if err != nil {
 			return nil, err
 		}
+		v = strings.TrimRight(v, ".")
+		if v == "" {
+			return nil, fmt.Errorf("规则集的 domain 含空值")
+		}
 		if rs.domains == nil {
 			rs.domains = make(map[string]bool, len(doc.Domain))
 		}
@@ -71,7 +75,11 @@ func CompileRuleSet(content []byte) (*RuleSet, error) {
 		if err != nil {
 			return nil, err
 		}
-		suffixes = append(suffixes, strings.TrimPrefix(v, "."))
+		v = strings.TrimRight(strings.TrimPrefix(v, "."), ".")
+		if v == "" {
+			return nil, fmt.Errorf("规则集的 domain_suffix 含空值")
+		}
+		suffixes = append(suffixes, v)
 	}
 	for _, s := range doc.DomainKeyword {
 		v, err := clean("domain_keyword", s)
