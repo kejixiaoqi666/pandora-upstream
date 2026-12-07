@@ -71,7 +71,7 @@
 
 **约定。** 对外错误只有 `panel/internal/pkg/errs` 一套：封闭的码表，每个码对应一个 HTTP 状态和一句中性的中文文案。service 返回 `*errs.Error`，handler 交给 `httpx` 写统一信封 `{"error":{code,message,fields?,request_id?}}`；不是 `*errs.Error` 的一律当 500 `internal_error`，原因只进日志。
 
-**为什么。** 前端按码处理（弹登录、刷新、显示字段错误），码表封闭才能两边对齐：前端 `panel/frontend/src/core/api.ts` 的 `SERVER_ERROR_CODES` 与 Go 的码表由 `errs` 包的 `TestServerErrorCodesMatchFrontend` 对照。未知错误一律 500，是为了不把 SQL、内部路径之类的东西漏给调用方。
+**为什么。** 前端按码处理（弹登录、刷新、显示字段错误），码表封闭才能两边对齐：前端 `panel/frontend/src/core/api-error.ts` 的 `SERVER_ERROR_CODES` 与 Go 的码表由 `errs` 包的 `TestServerErrorCodesMatchFrontend` 对照。未知错误一律 500，是为了不把 SQL、内部路径之类的东西漏给调用方。
 
 **怎么写。**
 

@@ -2,7 +2,8 @@ import { appendFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ZodError, type ZodType } from 'zod'
 import { beforeAll, describe, it } from 'vitest'
-import { createApiClient, isApiError, type ApiClient, type QueryParams } from '../../src/core/api'
+import { createApiClient, type ApiClient, type QueryParams } from '../../src/core/api'
+import { isApiError } from '../../src/core/api-error'
 import type { TokenStore } from '../../src/core/token'
 
 // ============================================================================

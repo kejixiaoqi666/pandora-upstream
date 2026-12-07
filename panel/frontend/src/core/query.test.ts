@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError } from './api'
+import { ApiError } from './api-error'
 import { createRealtimeInvalidator, shouldRetryQuery } from './query'
 
 afterEach(() => {

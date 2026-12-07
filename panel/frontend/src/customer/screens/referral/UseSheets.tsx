@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { ApiError } from '../../../core/api'
+import { ApiError } from '../../../core/api-error'
 import { failureText } from '../../../core/error-ref'
 import { formatMoney } from '../../../core/format'
 import { isUSDTMethod, payoutAccountHint, withdrawMethodLabel } from '../../../core/withdraw-methods'

@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Input, Menu, Modal, QueryView, Table, Tag, useToast } from '../../../ui'
 import { CopyButton } from '../../kit'

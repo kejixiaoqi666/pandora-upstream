@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { errorRef } from '../core/error-ref'
 import { Button } from './Button'
 import { Empty } from './Empty'

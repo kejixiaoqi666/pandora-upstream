@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { passwordProblem } from '../core/password'
 import { useRuntime } from '../shell/runtime'
 import { Input } from '../ui/Input'

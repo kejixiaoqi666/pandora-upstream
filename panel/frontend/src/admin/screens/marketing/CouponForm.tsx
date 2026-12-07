@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { useApi } from '../../../shell/runtime'
 import { Button, Input, Modal, Segmented, Switch } from '../../../ui'
 import { COUPON_BATCH_MAX, buildCouponRequest, emptyCouponForm, unshownCouponErrors, type CouponForm as Form, type FieldErrors } from './logic'

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError, createApiClient } from './api'
+import { ApiError } from './api-error'
+import { createApiClient } from './api'
 import type { SseEvent } from './sse'
 import { createSseParser, openEventStream } from './sse'
 import { createTokenStore } from './token'

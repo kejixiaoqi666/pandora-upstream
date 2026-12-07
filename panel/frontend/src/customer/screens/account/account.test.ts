@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError } from '../../../core/api'
+import { ApiError } from '../../../core/api-error'
 import { preferenceSchema, quickLoginSchema, sessionSchema, telegramSchema } from './queries'
 import { BIND_CODE_TTL_MS, PREF_ROWS, bindDeadline, deviceKind, deviceName, formatCountdown, lastSeenLabel, loginAtLabel, passwordErrors, secondsLeft, groupDevices, shortUserId, telegramDeepLink, twoFactorLead, twoFactorSub } from './logic'
 

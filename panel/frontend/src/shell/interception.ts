@@ -9,7 +9,7 @@
 // 可订阅的状态，入口挂一个弹窗：api 在 React 之外创建，弹窗在
 // React 之内，用一个可订阅的小仓库接起来。
 // ---------------------------------------------------------------------------
-import type { ApiError } from '../core/api'
+import type { ApiError } from '../core/api-error'
 
 export interface InterceptionController {
   /** api 层在收到被拦截的响应时调用（同一批只记一次：拦截后界面已经不能用，再弹也没意义） */

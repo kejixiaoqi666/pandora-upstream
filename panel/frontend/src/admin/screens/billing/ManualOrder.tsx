@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { errorRef } from '../../../core/error-ref'
 import { useApi } from '../../../shell/runtime'
 import { Button, Input, Modal, Select, useToast } from '../../../ui'

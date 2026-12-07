@@ -1,7 +1,7 @@
 import { ArrowLeft01Icon, ArrowUp01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { memo, useEffect, useRef, useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { errorRef } from '../../../core/error-ref'
 import { Button, Empty, Skeleton, Tag } from '../../../ui'
 import { Avatar } from '../../kit'

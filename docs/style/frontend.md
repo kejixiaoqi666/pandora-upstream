@@ -136,7 +136,7 @@
 - `core/format.ts` 是唯一的格式化出处，页面不自己 `toFixed`、`toLocaleString`。现在 `src/` 里还有 25 处 `toFixed`、22 处 `toLocale*` / `Intl.`（11-30 在 dev 上数的）。**待落地（D3）**：ESLint 规则拦住 `core/format.ts` 以外的直接调用。
 - 加载、出错、空状态统一经 `ui/QueryView`：首次加载画骨架（`Skeleton`），出错给「读取失败」加「重试」，接口 404 显示「不存在或已删除」，空数据由 `empty` 给「一句现状 + 一句能做什么」（`ui/QueryView.tsx` 的注释）。按钮自己转圈，不用整页遮罩。用户端与后台的首屏空状态都可以配插图（后台用 kit 的 `EmptyArt`），筛选不中、读取失败不配。
 
-**待落地（D3）**：表单失焦和提交时校验，错误写在字段下面，提交失败回到第一个出错字段；操作失败的提示带上服务端的请求号（`ApiError` 已经解析出 `requestId`，`core/api.ts`，但 `QueryView` 和 `useFailure` 现在都没显示它）。
+**待落地（D3）**：表单失焦和提交时校验，错误写在字段下面，提交失败回到第一个出错字段；操作失败的提示带上服务端的请求号（`ApiError` 已经解析出 `requestId`，`core/api-error.ts`，但 `QueryView` 和 `useFailure` 现在都没显示它）。
 
 ## 8. 可访问性
 

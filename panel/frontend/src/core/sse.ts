@@ -1,4 +1,4 @@
-import { isApiError } from './api'
+import { isApiError } from './api-error'
 
 // ---------------------------------------------------------------------------
 // 帧解析：按 WHATWG SSE 规范逐行处理，行尾 CRLF / LF / CR 都认，块边界可以切在

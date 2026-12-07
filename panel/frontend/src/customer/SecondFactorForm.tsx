@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { codeProblem, normalizeCode, SECOND_FACTOR_PATH, type SecondFactorChallenge } from '../core/second-factor'
 import { useRuntime } from '../shell/runtime'
 import { Input } from '../ui/Input'

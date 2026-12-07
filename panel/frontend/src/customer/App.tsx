@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { z } from 'zod'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { navigate, parseHash, useHashLocation } from '../core/router'
 import type { SecondFactorChallenge } from '../core/second-factor'
 import { RuntimeProvider, useRuntime, useSession, type AppRuntime } from '../shell/runtime'

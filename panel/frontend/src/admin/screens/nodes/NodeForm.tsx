@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, focusFirstError, Input, Modal, Select, Switch, TextArea, useToast } from '../../../ui'
 import { BASIC_STEP_KEYS, basicFromRow, clearedSecrets, createBody, emptyBasic, patchBody, protocolChanged, validateBasic, type BasicForm } from './basic-form'

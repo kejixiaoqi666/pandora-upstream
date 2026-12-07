@@ -1,5 +1,5 @@
 import type { ApiClient } from './api'
-import { ApiError } from './api'
+import { ApiError } from './api-error'
 
 // 带登录令牌取图片：<img src> 带不上 Bearer，入口页 CSP 只放 img-src 'self' data:（没有 blob:），
 // 所以经 requestRaw 取回字节、核对是图片，再转成 data: URL 交给 <img>。缓存与释放交给调用方的 react-query。

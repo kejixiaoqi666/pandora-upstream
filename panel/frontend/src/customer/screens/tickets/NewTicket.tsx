@@ -1,5 +1,5 @@
 import { useId, useState, type KeyboardEvent } from 'react'
-import { ApiError } from '../../../core/api'
+import { ApiError } from '../../../core/api-error'
 import { href, navigate } from '../../../core/router'
 import { ImageDraftStrip, Input, Select, Skeleton, TextArea, imageDropHandlers, useImageDrafts, useToast } from '../../../ui'
 import { Btn, Icon } from '../../kit'

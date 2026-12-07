@@ -1,4 +1,4 @@
-import { isApiError } from '../../core/api'
+import { isApiError } from '../../core/api-error'
 
 /** build 的结果：要发的请求体 / 本地校验错误 / null = 没有真正的改动 */
 export type AutoSaveBuild<B> = { body: B } | { errors: Record<string, string> } | null

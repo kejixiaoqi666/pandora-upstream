@@ -1,6 +1,6 @@
 import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Empty, HoldButton, Input, Modal, QueryView, Table, TextArea, useToast, type TableColumn } from '../../../ui'

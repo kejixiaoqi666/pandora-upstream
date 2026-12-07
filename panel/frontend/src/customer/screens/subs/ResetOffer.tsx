@@ -1,5 +1,5 @@
 import { href } from '../../../core/router'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { Row } from '../../kit'
 import { gb, leftOf, money, resetsLeft } from '../common/purchase'
 import { useQuote } from '../common/quote'

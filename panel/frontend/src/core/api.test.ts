@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { ApiClientOptions } from './api'
-import { ApiError, createApiClient, isApiError, newIdempotencyKey, noContent, resolveApiUrl } from './api'
+import { ApiError, isApiError } from './api-error'
+import { createApiClient, newIdempotencyKey, noContent, resolveApiUrl } from './api'
 import { createTokenStore } from './token'
 
 // ---------------------------------------------------------------------------

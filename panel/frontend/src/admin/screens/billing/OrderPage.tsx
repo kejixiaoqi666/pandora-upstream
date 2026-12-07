@@ -1,6 +1,6 @@
 import { RefreshIcon, Tick02Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { errorRef, failureText } from '../../../core/error-ref'
 import { formatDateTime, formatMoney } from '../../../core/format'
 import { href } from '../../../core/router'

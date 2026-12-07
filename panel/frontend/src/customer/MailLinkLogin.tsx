@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { z } from 'zod'
-import { isApiError, type ApiClient } from '../core/api'
+import { isApiError } from '../core/api-error'
+import type { ApiClient } from '../core/api'
 import { isChallenge, loginResultSchema, type SecondFactorChallenge } from '../core/second-factor'
 import type { TokenStore } from '../core/token'
 import { useRuntime } from '../shell/runtime'

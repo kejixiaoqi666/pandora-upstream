@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { useToast } from '../../../ui'
 import { useFailure, type Fail, type FailureOptions } from '../../actions'
 

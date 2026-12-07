@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError } from '../../../core/api'
+import { ApiError } from '../../../core/api-error'
 import { PAY_IN_PROGRESS_BACKOFF_MS, PAY_IN_PROGRESS_MAX_RETRIES, afterOrderCheck, payFailureAction } from './pay-retry'
 
 function apiError(code: string, status = 409): ApiError {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, HoldButton, Input, Modal, TextArea, useToast } from '../../../ui'

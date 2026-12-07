@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { failureText } from '../../../core/error-ref'
 import { useApi } from '../../../shell/runtime'
 import { archivedRefundText, ORDER_STATUSES, PAID_STATUSES } from './orders'

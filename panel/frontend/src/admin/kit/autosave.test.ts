@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError } from '../../core/api'
+import { ApiError } from '../../core/api-error'
 import { AutoSaver, type AutoSaveBuild } from './autosave'
 
 interface Form {

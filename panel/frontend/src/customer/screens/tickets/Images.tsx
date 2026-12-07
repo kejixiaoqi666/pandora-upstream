@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { IMAGE_ACCEPT_ATTR, type ImageDrafts } from '../../../ui'
 import { Btn, Icon, Sheet } from '../../kit'
 import { useTicketImage, type Attachment } from './queries'

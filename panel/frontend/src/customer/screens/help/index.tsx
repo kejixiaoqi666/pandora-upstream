@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { href, useHashLocation } from '../../../core/router'
 import { useDebounced } from '../../../core/useDebounced'
 import { Empty, QueryView } from '../../../ui'

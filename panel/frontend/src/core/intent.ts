@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { isApiError, newIdempotencyKey } from './api'
+import { isApiError } from './api-error'
+import { newIdempotencyKey } from './api'
 
 // ---------------------------------------------------------------------------
 // 意图用可 JSON 序列化的值描述（如 [工单 id, 请求体]）：指纹相同拿到同一把键——双击、断网或

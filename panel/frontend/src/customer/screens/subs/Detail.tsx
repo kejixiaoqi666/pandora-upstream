@@ -1,4 +1,4 @@
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { href } from '../../../core/router'
 import { Empty, Skeleton } from '../../../ui'
 import { usePageHead } from '../../head'

@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
-import type { ApiError } from './api'
-import { isApiError } from './api'
+import type { ApiError } from './api-error'
+import { isApiError } from './api-error'
 
 // ---------------------------------------------------------------------------
 // 实时 topic：与 Go panel/internal/pkg/realtime/realtime.go 的 Topic* 常量逐个对应，

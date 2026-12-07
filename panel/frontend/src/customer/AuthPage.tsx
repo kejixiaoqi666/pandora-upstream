@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react'
 import { z } from 'zod'
-import { isApiError, type ApiClient } from '../core/api'
+import { isApiError } from '../core/api-error'
+import type { ApiClient } from '../core/api'
 import { passwordProblem } from '../core/password'
 import { isChallenge, loginResultSchema, type SecondFactorChallenge } from '../core/second-factor'
 import type { TokenStore } from '../core/token'

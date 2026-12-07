@@ -1,4 +1,4 @@
-import { ApiError } from '../../../core/api'
+import { ApiError } from '../../../core/api-error'
 import { failureText } from '../../../core/error-ref'
 import { relativeTime } from '../../../core/format'
 

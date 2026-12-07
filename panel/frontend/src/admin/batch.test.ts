@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError } from '../core/api'
+import { ApiError } from '../core/api-error'
 import { batchSummary, createBatchKeys, runBatch, sumMinor } from './batch'
 
 type Row = { id: string; email: string }

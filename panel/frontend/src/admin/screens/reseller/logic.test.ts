@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError } from '../../../core/api'
+import { ApiError } from '../../../core/api-error'
 import { aboveUnified, aboveUnifiedText, approveBody, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, resellerRowEntries, settingsBody, settingsToForm, unifiedFromConflict } from './logic'
 
 describe('分销设置表单', () => {

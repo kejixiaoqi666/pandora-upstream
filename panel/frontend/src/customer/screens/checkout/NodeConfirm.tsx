@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type KeyboardEvent } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { href, navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Empty, Skeleton } from '../../../ui'

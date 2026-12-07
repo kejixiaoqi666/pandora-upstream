@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { href, navigate } from '../../../core/router'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { Skeleton } from '../../../ui'
 import { usePageHead } from '../../head'
 import { Btn } from '../../kit'

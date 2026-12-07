@@ -1,6 +1,6 @@
 import { copyText } from '../../../core/clipboard'
 import { useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { formatMoney } from '../../../core/format'
 import { passwordProblem } from '../../../core/password'
 import { useApi } from '../../../shell/runtime'

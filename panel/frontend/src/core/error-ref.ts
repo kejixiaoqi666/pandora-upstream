@@ -1,4 +1,4 @@
-import { isApiError } from './api'
+import { isApiError } from './api-error'
 
 // ---------------------------------------------------------------------------
 // 排障编号：面板每个错误信封都带 request_id（UUIDv7，与日志里的 req_id 同值）；面板挂了时 nginx 的

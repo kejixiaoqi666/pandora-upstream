@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { periodMonths, periodOf } from './catalog'
 import type { Subscription } from './subscriptions'
 import { useApi } from '../../../shell/runtime'

@@ -1,4 +1,4 @@
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 
 /** 「正在发起」最多自动重试几次 */
 export const PAY_IN_PROGRESS_MAX_RETRIES = 3

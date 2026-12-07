@@ -1,5 +1,5 @@
 import { useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { blobToDataUrl } from '../core/auth-image'
 import { compressImage, type Compressed } from './image-compress'
 import { clipboardImages, imageFileProblem, imageFiles, imageSlots } from './image-drafts'

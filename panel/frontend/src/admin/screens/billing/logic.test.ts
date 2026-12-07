@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError } from '../../../core/api'
+import { ApiError } from '../../../core/api-error'
 import { classifyFailure } from '../../actions'
 import type { PlanRow, PriceRow } from '../plans/schemas'
 import { LATE_KIND_LABELS, ageDays, lateFilterOf, lateFilterQuery, lateKindLabel, lateReason } from './arrears'

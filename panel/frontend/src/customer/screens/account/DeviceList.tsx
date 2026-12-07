@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { AnimatePresence, HoldButton, QueryView, useExitAnimation, useToast } from '../../../ui'
 import { Btn, Icon, Row, Rows, SectionTitle, Sheet } from '../../kit'
 import acct from './Account.module.css'

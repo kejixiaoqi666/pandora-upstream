@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { createRealtimeInvalidator } from '../core/query'
 import { openEventStream } from '../core/sse'
 import { useRuntime } from './runtime'

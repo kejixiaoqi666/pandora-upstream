@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { ConfirmModal, QueryView, Switch, useToast } from '../../../ui'
 import { Btn, Icon } from '../../kit'
 import { usePreferences, useSetPreference, useTelegram, useUnbindTelegram } from './queries'

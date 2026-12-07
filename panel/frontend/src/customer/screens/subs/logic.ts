@@ -1,4 +1,4 @@
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { failureText } from '../../../core/error-ref'
 import { gb } from '../common/catalog'
 import { isLive, type Subscription } from '../common/subscriptions'

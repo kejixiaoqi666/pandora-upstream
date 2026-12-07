@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { useApi } from '../shell/runtime'
 import { Button, ConfirmModal, Modal, QueryView, useToast } from '../ui'
 import css from './TelegramBindDialog.module.css'

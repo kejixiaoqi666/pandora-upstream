@@ -1,4 +1,4 @@
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import type { Application, Reseller, ResellerSettings } from './queries'
 
 // 校验口径与 settings/service/reseller.go 同字：折扣 0–9000 万分比（最多打一折），每日上限 1–2000 份。

@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { useApi } from '../../../shell/runtime'
 import { useToast } from '../../../ui'
 import { upgradeResultToast } from './upgrade'

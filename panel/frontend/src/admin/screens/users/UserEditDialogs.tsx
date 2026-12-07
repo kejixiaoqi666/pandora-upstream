@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { useApi } from '../../../shell/runtime'
 import { HoldButton, Input, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { formatDateTime, formatMoney } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { BulkAction, BulkBar, EmptyArt, PageCount, StatusDot } from '../../kit'

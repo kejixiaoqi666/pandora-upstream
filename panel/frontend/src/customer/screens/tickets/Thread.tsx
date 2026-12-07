@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { ApiError } from '../../../core/api'
+import { ApiError } from '../../../core/api-error'
 import { systemText } from '../../../core/ticket-text'
 import { href } from '../../../core/router'
 import { ConfirmModal, ImageDraftStrip, QueryView, Tag, TextArea, imageDropHandlers, useImageDrafts, useToast } from '../../../ui'

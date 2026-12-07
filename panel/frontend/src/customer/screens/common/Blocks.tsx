@@ -1,4 +1,4 @@
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { errorRef } from '../../../core/error-ref'
 import { Button, Empty } from '../../../ui'
 import { useAppearance } from '../../queries'

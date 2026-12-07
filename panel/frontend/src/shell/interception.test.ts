@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError } from '../core/api'
+import { ApiError } from '../core/api-error'
 import { createInterceptionController } from './interception'
 
 const intercepted = () =>

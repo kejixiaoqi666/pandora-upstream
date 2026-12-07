@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { failureText } from '../core/error-ref'
 
 /** 后台登录成功的响应（口令登录与两步验证第二步同形）：后台不分权限，不带权限码 */

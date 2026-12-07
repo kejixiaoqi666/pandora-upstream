@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { z } from 'zod'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { failureText } from '../../../core/error-ref'
 import { Skeleton, useToast } from '../../../ui'
 import { Btn, Icon, LinkChip, Sheet, cx } from '../../kit'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError } from './api'
+import { ApiError } from './api-error'
 import { errorRef, failureText } from './error-ref'
 
 const err = (status: number, requestId?: string, extra: Partial<ConstructorParameters<typeof ApiError>[0]> = {}) =>

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { failureText } from '../core/error-ref'
 import { endsIntent, type IntentKey } from '../core/intent'
 import { focusFirstError, useToast } from '../ui'

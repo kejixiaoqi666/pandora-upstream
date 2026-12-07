@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { Modal } from '../../../ui'
 import { useTicketImage, type Attachment } from './queries'
 import css from './AttachmentView.module.css'

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { failureText } from '../../../core/error-ref'
 import { href } from '../../../core/router'
 import { Tag, useToast } from '../../../ui'

@@ -1,7 +1,7 @@
 import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
-import { isApiError } from '../../../core/api'
+import { isApiError } from '../../../core/api-error'
 import { useApi } from '../../../shell/runtime'
 import { Button, Empty, IconClose, Input, Menu, QueryView, Select, Table, useToast } from '../../../ui'
 import { MATCH_KINDS, MATCH_PLACEHOLDERS, MAX_AUDIT_NAME, insertRule, newRule, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, sourceLabel, type MatchKind, type OutboundRow, type RuleRow } from './routing'

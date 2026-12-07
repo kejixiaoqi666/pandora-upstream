@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { failureText } from '../core/error-ref'
 import { saveFile } from '../core/download'
 import { formatDateTime } from '../core/format'

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { Button } from '../ui/Button'
 import { captchaConfigSchema, useCaptcha } from '../ui/Captcha'
 import { Modal } from '../ui/Modal'

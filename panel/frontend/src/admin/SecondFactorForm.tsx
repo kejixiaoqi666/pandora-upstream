@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { ArrowRight02Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { isApiError } from '../core/api'
+import { isApiError } from '../core/api-error'
 import { failureText } from '../core/error-ref'
 import { codeProblem, normalizeCode, SECOND_FACTOR_PATH, type SecondFactorChallenge } from '../core/second-factor'
 import { useRuntime } from '../shell/runtime'
