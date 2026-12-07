@@ -14,6 +14,8 @@ globs:
 
 **维护顺序**：先改这份文档，再改 `design-tokens.ts` 的清单与令牌，最后改组件和页面。改了共用组件（`ui/`、`shell/`、`styles/`）要看两端：CI 的界面守卫（`panel/frontend/tests/ui/`）两端都截图比对，另一端变了而提交里没写 `UI-Changed: customer` / `UI-Changed: admin` 就红。
 
+**订阅导入页**（`src/customer/import/`，浏览器打开订阅链接时面板下发的单页，独立构建、平时点不到）算用户端的一页：令牌、kit 组件、App 列表（`screens/common/clients.ts`）都和用户端同一份，不另写数值和名单，本文件的规则同样适用。源码守卫、运行时检查与截图对比都带着它（场景在 `tests/ui/pages.ts` 的 `IMPORT_SCENES`，截图名 `customer-import-<场景>-<宽度>`），它变了算用户端变了。本地看：用户端假后端的 `/import/import.html?s=default`（另有 `expired`、`unlimited`、`reseller`）。
+
 ## 1. 原则
 
 1. 先做减法：每个元素问两句——一眼能看懂吗？去掉行不行？
@@ -181,6 +183,6 @@ globs:
 | `tests/admin-style.test.ts` | 后台 TSX：不写行内字号字重、删除类按钮 `danger`、空值「—」、表格只用 `ui/Table`、面板左缘归零 | 后台 |
 | `tests/admin-copy.test.ts`、`tests/high-risk-confirm.test.ts` | 第 10 节的设置说明上限与长按登记 | 后台 |
 | `tests/browser/admin.spec.ts` | 后台布局：左缘 L1/L3、短列不折行 W1、输入框+按钮 L4（浏览器里量） | 后台 |
-| `tests/ui/`（CI 的 `ui-guard`） | 浏览器里算出的间距、字号、字重、搜索行控件同高、筛选选中对比（`selected-state`）、文字对比 ≥ 4.5:1（`text-contrast`，叠上祖先 opacity；禁用控件、aria-hidden 的品牌标记、透明的不查）（运行时检查）；长按单击提示、列表行不截断、工单列表标题不截断、用户端列表行高、深色筛选选中、后台标题同一左缘、⌘K 弹窗只有底边平滑收放、标签位置固定（全站）（专项）；改前改后两端逐页截图对比 | 两端 |
+| `tests/ui/`（CI 的 `ui-guard`） | 浏览器里算出的间距、字号、字重、搜索行控件同高、筛选选中对比（`selected-state`）、文字对比 ≥ 4.5:1（`text-contrast`，叠上祖先 opacity；禁用控件、aria-hidden 的品牌标记、透明的不查）（运行时检查）；长按单击提示、列表行不截断、工单列表标题不截断、用户端列表行高、深色筛选选中、后台标题同一左缘、⌘K 弹窗只有底边平滑收放、标签位置固定（全站）（专项）；改前改后两端逐页截图对比 | 两端，用户端含订阅导入页 |
 
 - 还没对齐的地方登记在守卫的待改清单里（源码 `tests/style-pending.json`，运行时 `tests/ui/pending.json`），清单只许变少：改好一处删一条，新增违例直接红。

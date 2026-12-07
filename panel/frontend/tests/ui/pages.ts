@@ -97,6 +97,24 @@ export function screenshotVisits(app: App): Visit[] {
 }
 
 // ----------------------------------------------------------------------------
+//  订阅导入页（src/customer/import）：浏览器打开订阅链接时面板下发的单页，不在用户端的 hash 路由里、不用登录。
+//  它和用户端共用令牌、kit 组件与 App 列表（clients.ts），但独立构建、平时点不到，改主站时最容易漏看。
+//  所以截图对比与运行时检查都带上它，场景只在这里列一次：开发期由用户端的 vite 下发，?s= 选夹具（dev/import-page.ts）
+// ----------------------------------------------------------------------------
+
+export const IMPORT_SCENES = ['default', 'expired', 'unlimited', 'reseller'] as const
+export const IMPORT_WIDTHS = [NARROW, WIDE] as const
+
+/** 打开导入页的一个场景，等标题出来、字体载完、关掉动画 */
+export async function openImport(page: Page, scene: (typeof IMPORT_SCENES)[number], width: number): Promise<void> {
+  await page.setViewportSize({ width, height: height(width) })
+  await page.goto(`/import/import.html?s=${scene}`)
+  await page.getByRole('heading', { level: 1 }).waitFor()
+  await page.addStyleTag({ content: CALM })
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+}
+
+// ----------------------------------------------------------------------------
 //  打开状态：点一下才出现的东西（弹窗、抽屉、菜单、下拉、页内展开）。首屏截图看不到它们，共用组件改了（如 Modal 的内距）
 //  就漏过去。每个状态 = 页面地址 + 几步点击（写法同 tests/browser：getByRole / getByText / getByLabel）+ 打开后应可见的那一块。
 //  只点开、不确认：长按键、确认键一律不碰。假后端里点不出来的不列：

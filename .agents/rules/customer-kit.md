@@ -12,6 +12,8 @@ globs:
 
 字号、字重、颜色、间距、框、按钮与切换类怎么用、确认方式：只看 `design-spec.md`（两端共用一份，12-06 合并；用户端独有的在它第 9 节）。本文件只讲 kit 组件怎么用。守卫：`tests/tokens.test.ts` 的 "<文件> follows the design spec" 与 `tests/ui/` 的运行时检查。
 
+订阅导入页（`src/customer/import/`）也用 kit（`Btn`、`Hero` 的 `Bar` / `Meta`、`List`），因为单页构建不能带上 `ui/index.ts` 连出的 worker，它直接引组件文件，不经 `kit/index.ts`。改 kit 组件时导入页跟着变，看界面守卫里 `customer-import-*` 的截图对比。
+
 ## 什么时候用 kit、什么时候用 ui/
 
 - 外框（`Shell.tsx`）已经画好：左侧窄导航 / 手机底部标签栏、顶部 Logo、内容列（720，`pages.ts` 的 `WIDE_PAGES` 是 1040）、页标题 h1、「‹ 返回」、进场动效、页面底色。页面**不要**再包 `.col`、不画 h1、不画 Logo。

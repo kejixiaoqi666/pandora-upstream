@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { APPS, OUT, acked, type App } from './env.ts'
-import { openApp, openState, openStates, screenshotVisits, scrollOverlayToEnd, slug, visit } from './pages.ts'
+import { IMPORT_SCENES, IMPORT_WIDTHS, openApp, openImport, openState, openStates, screenshotVisits, scrollOverlayToEnd, slug, visit } from './pages.ts'
 
 // ============================================================================
 //  截图对比（两端，只浅色）：拦「改了共用组件（src/ui、src/shell、src/styles），另一端也跟着变了却没人发现」。
@@ -46,17 +46,17 @@ for (const part of ['pages', 'states'] as const) {
       }
 
       /** 截一张和 base 比；base 上没有的（新加的页面或状态）只记一笔，截图另存进 UI_OUT/new/ 供 compare.sh 收 */
-      async function shot(name: string, label: string, fullPage: boolean) {
+      async function shot(name: string, label: string, fullPage: boolean, on: Page = page) {
         if (!writing && !known(name)) {
           fresh.push(label)
           shots.push(`${file(name)}\t新`)
           mkdirSync(join(OUT, 'new'), { recursive: true })
-          writeFileSync(join(OUT, 'new', file(name)), await page.screenshot({ fullPage, animations: 'disabled', caret: 'hide', scale: 'css' }))
+          writeFileSync(join(OUT, 'new', file(name)), await on.screenshot({ fullPage, animations: 'disabled', caret: 'hide', scale: 'css' }))
           return
         }
         const attached = testInfo.attachments.length
         try {
-          await expect(page).toHaveScreenshot(name, { fullPage })
+          await expect(on).toHaveScreenshot(name, { fullPage })
           shots.push(`${file(name)}\t相同`)
         } catch (e) {
           const image = (kind: string) => testInfo.attachments.slice(attached).find((a) => a.path?.endsWith(`-${kind}.png`))?.path ?? '-'
@@ -78,6 +78,19 @@ for (const part of ['pages', 'states'] as const) {
               })
             await shot(`${app}-${slug(v.path)}-${v.width}.png`, label, true)
           })
+        }
+        // 订阅导入页：另开一页（不登录、不在 hash 路由里），免得之后点开状态时 reload 落在它上面
+        if (app === 'customer') {
+          const other = await page.context().newPage()
+          for (const width of IMPORT_WIDTHS)
+            for (const scene of IMPORT_SCENES) {
+              const label = `订阅导入页 ${scene}（${width} 宽）`
+              await test.step(label, async () => {
+                await openImport(other, scene, width)
+                await shot(`${app}-import-${scene}-${width}.png`, label, true, other)
+              })
+            }
+          await other.close()
         }
       } else {
         // 同一宽度的挨着做；浮层只截视口，浮层自己能滚的再滚到底截一张 -end

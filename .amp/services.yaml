@@ -12,7 +12,7 @@ services:
     port: 5181
     portal:
       title: 用户端（假后端）
-      description: 演示账号 user@example.test，口令见 panel/frontend/dev/mock-api.ts 的 MOCK_ACCOUNTS。
+      description: 演示账号 user@example.test，口令见 panel/frontend/dev/mock-api.ts 的 MOCK_ACCOUNTS。订阅导入页在 /import/import.html?s=default（另有 expired、unlimited、reseller）。
   admin-mock:
     command: npm run dev:admin -- --host 0.0.0.0 --port "$PORT" --strictPort
     cwd: panel/frontend

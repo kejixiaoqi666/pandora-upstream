@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FONT_WEIGHTS, SPACE_LADDER, allowedFontPx } from '../../src/styles/design-tokens.ts'
 import { APPS, baseURL, type App } from './env.ts'
-import { DETAIL_ENTRIES, NARROW, everyPage, openApp, openState, openStates, runtimeVisits, visit } from './pages.ts'
+import { DETAIL_ENTRIES, IMPORT_SCENES, IMPORT_WIDTHS, NARROW, everyPage, openApp, openImport, openState, openStates, runtimeVisits, visit } from './pages.ts'
 
 // ============================================================================
 //  运行时检查（两端）：读浏览器算出的样式，规则见 .agents/rules/design-spec.md，清单只从 src/styles/design-tokens.ts 取。
@@ -646,16 +646,13 @@ test('customer：筛选选中浅色、深色都看得出，比分段弱一级（
   expect(bad, bad.join('\n')).toEqual([])
 })
 
-// 订阅导入页（src/customer/import，浏览器打开订阅链接时由面板下发的单页）：不在用户端的 hash 路由里、不用登录，
-// 开发期由用户端的 vite 在 /import/import.html 下发（?s= 选夹具）。没有待改清单：一处违例都不许有
+// 订阅导入页（场景与宽度见 pages.ts 的 IMPORT_SCENES）。没有待改清单：一处违例都不许有
 test('customer：订阅导入页的间距、字号、字重、对比度在清单上（375 与 1280）', async ({ browser }) => {
   const page = await browser.newPage({ baseURL: baseURL('customer') })
   const bad: string[] = []
-  for (const width of [375, 1280]) {
-    await page.setViewportSize({ width, height: 812 })
-    for (const scene of ['default', 'expired', 'unlimited']) {
-      await page.goto(`/import/import.html?s=${scene}`)
-      await page.getByRole('heading', { level: 1 }).waitFor()
+  for (const width of IMPORT_WIDTHS) {
+    for (const scene of IMPORT_SCENES) {
+      await openImport(page, scene, width)
       const found = await collect(page, 'customer')
       for (const rule of RULES) for (const s of found[rule]) bad.push(`[${rule}] ${scene} ${width} ${s}`)
     }

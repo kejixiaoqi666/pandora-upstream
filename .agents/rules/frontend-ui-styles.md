@@ -18,7 +18,7 @@ globs:
   - 用户端也在用的组件（Skeleton、Toast、Empty、QueryView、Input、Tag、Segmented、ConfirmModal、Switch、Select、Modal、Button、CountBadge）只经角色令牌改外观
 - 颜色两端同一套：后台不再另有颜色覆盖（D1 删了 `html[data-app='admin']` 的 37 键与 `ADMIN_OVERRIDES` / `ADMIN_RADIUS`），怎么用见 `design-spec.md` 第 3 节；文字色在所有浅底（含 `--surface-3`、各 `-soft`）上 ≥ 4.5:1，Storybook 的无障碍检查不给任何 story 关对比度一条
 - 间距刻度、叠放的切换控件、表格密度这些规则在 `design-spec.md`；`Table` 单元格上下 `--space-8`、左右 `--space-12`，行尾「⋯」用 `--h-control-xs`，不撑高单行
-- 改共用组件（`ui/`、`shell/`、`styles/`）会同时改两端：要么用密度角色令牌让另一端不变，要么在提交说明里写 `UI-Changed: customer` / `UI-Changed: admin`，CI 的 `ui-guard` 两端截图比对，变了没写就红（`panel/frontend/tests/ui/`）
+- 改共用组件（`ui/`、`shell/`、`styles/`）会同时改两端：要么用密度角色令牌让另一端不变，要么在提交说明里写 `UI-Changed: customer` / `UI-Changed: admin`，CI 的 `ui-guard` 两端截图比对，变了没写就红（`panel/frontend/tests/ui/`；用户端的截图含订阅导入页 `customer-import-*`）
 - `ui/*.module.css` 只能引用全局令牌或本文件声明的局部变量。守卫：`tests/tokens.test.ts` 的 "ui/%s only references declared custom properties"
 - 样式一律用 CSS Modules；React 的 `style` 属性只用于真正动态的尺寸（列宽、抽屉宽度、骨架尺寸）
 - 弹层用浏览器原生能力，不自己造

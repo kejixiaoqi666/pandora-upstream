@@ -25,6 +25,7 @@ amp orb services ensure      # 起 .amp/services.yaml 声明的 customer-mock（
 - 自己看用 `http://localhost:5181`（用户端）、`http://localhost:5182`（后台）；给用户看发 `ensure` 打印的 Amp portal 地址，不发 localhost。
 - 假账号：后台 `admin@example.test`，用户端 `user@example.test`，口令在 `panel/frontend/dev/mock-api.ts` 的 `MOCK_ACCOUNTS`。
 - 用户端另有 empty / multi / error / slow 等假场景，用法见 `.agents/rules/frontend-mock.md`。
+- 订阅导入页（浏览器打开订阅链接时的那一页）在用户端假后端的 `/import/import.html?s=default` 看，不用登录；`s` 另有 `expired`、`unlimited`、`reseller`（夹具 `panel/frontend/dev/import-page.ts`）。改了共用令牌、kit 组件或 App 列表，顺手看一眼它。
 - 截图与读文字用 `agent-browser`（using-agent-browser skill）：
 
   ```bash
