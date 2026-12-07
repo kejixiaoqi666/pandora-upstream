@@ -9,8 +9,8 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -117,12 +117,13 @@ func probeTLS(sni, pin string, insecure bool) (*tls.Config, error) {
 		if err != nil || len(want) != sha256.Size {
 			return nil, errors.New("-pin 要 64 位小写 hex")
 		}
-		conf.InsecureSkipVerify = true
-		conf.VerifyPeerCertificate = func(raw [][]byte, _ [][]*x509.Certificate) error {
-			if len(raw) == 0 {
+		conf.InsecureSkipVerify = true //nolint:gosec // 由 VerifyConnection 按叶子证书 SHA-256 钉扎校验并禁用会话票据恢复
+		conf.SessionTicketsDisabled = true
+		conf.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
 				return errors.New("no certificate")
 			}
-			if sum := sha256.Sum256(raw[0]); string(sum[:]) != string(want) {
+			if sum := sha256.Sum256(cs.PeerCertificates[0].Raw); subtle.ConstantTimeCompare(sum[:], want) != 1 {
 				return errors.New("certificate fingerprint mismatch")
 			}
 			return nil
