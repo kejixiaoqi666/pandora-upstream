@@ -1,0 +1,10 @@
+[package]
+name = "pandora-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+pandora-config = { path = "../pandora-config" }
+pandora-protocol = { path = "../pandora-protocol" }

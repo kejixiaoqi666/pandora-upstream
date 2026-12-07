@@ -1,0 +1,18 @@
+[package]
+name = "pdnd-fwhelper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+time = { workspace = true, features = ["serde-well-known"] }
+
+[dev-dependencies]
+rand.workspace = true
+tempfile = "3"
+time = { workspace = true, features = ["macros"] }

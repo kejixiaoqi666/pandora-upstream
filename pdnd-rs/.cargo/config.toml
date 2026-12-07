@@ -1,0 +1,3 @@
+[env]
+# 测试用的 shadowsocks-rust 客户端依赖 aws-lc-sys：Windows 主机用预编译的 NASM 目标，免装 NASM。
+AWS_LC_SYS_PREBUILT_NASM = "1"

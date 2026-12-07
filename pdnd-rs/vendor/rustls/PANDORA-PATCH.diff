@@ -1,0 +1,790 @@
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/lib.rs	2026-12-03 11:36:32.850316300 +0000
+@@ -626,6 +626,8 @@
+ pub mod server {
+     pub(crate) mod builder;
+     mod common;
++    // Pandora 补丁：服务端 ECH
++    pub(crate) mod ech;
+     pub(crate) mod handy;
+     mod hs;
+     mod server_conn;
+@@ -636,6 +638,7 @@
+     mod tls13;
+ 
+     pub use builder::WantsServerCert;
++    pub use ech::{EchServerConfig, EchServerKey};
+     #[cfg(any(feature = "std", feature = "hashbrown"))]
+     pub use handy::ResolvesServerCertUsingSni;
+     #[cfg(any(feature = "std", feature = "hashbrown"))]
+diff -ruN a/src/server/builder.rs b/src/server/builder.rs
+--- a/src/server/builder.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/server/builder.rs	2026-12-03 11:36:44.228790300 +0000
+@@ -128,6 +128,7 @@
+             cert_compressors: compress::default_cert_compressors().to_vec(),
+             cert_compression_cache: Arc::new(compress::CompressionCache::default()),
+             cert_decompressors: compress::default_cert_decompressors().to_vec(),
++            ech: None,
+         }
+     }
+ }
+diff -ruN a/src/server/ech.rs b/src/server/ech.rs
+--- a/src/server/ech.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/src/server/ech.rs	2026-12-03 11:38:29.332080900 +0000
+@@ -0,0 +1,418 @@
++//! 服务端 Encrypted Client Hello（Pandora 补丁，RFC 9849）。
++//!
++//! 上游 rustls 0.23 只实现了客户端 ECH。本模块在服务端处理 ClientHello 之前：
++//! 找到外层 ClientHello 里的 `encrypted_client_hello` 扩展，用 HPKE 解出
++//! EncodedClientHelloInner，按 `ech_outer_extensions` 从外层补全扩展、还原出
++//! 内层 ClientHello，再交给原有握手流程；解不开即“拒绝”，用外层继续握手，
++//! 并在 EncryptedExtensions 里带 retry_configs。接受时的确认值写在 tls13.rs。
++
++use alloc::boxed::Box;
++use alloc::format;
++use alloc::vec::Vec;
++use core::fmt;
++
++use crate::crypto::hpke::{EncapsulatedSecret, Hpke, HpkeOpener, HpkePrivateKey};
++use crate::enums::{AlertDescription, ContentType};
++use crate::error::Error;
++use crate::msgs::codec::{Codec, Reader};
++use crate::msgs::handshake::{
++    EchConfigPayload, EncryptedClientHello, HandshakePayload, HpkeSymmetricCipherSuite,
++};
++use crate::msgs::message::{Message, MessagePayload};
++
++/// `encrypted_client_hello` 扩展号。
++const EXT_ECH: u16 = 0xfe0d;
++/// `ech_outer_extensions` 扩展号。
++const EXT_ECH_OUTER: u16 = 0xfd00;
++
++/// 一把服务端 ECH 密钥：ECHConfig 原始编码（含版本与长度）、HPKE 私钥、是否放进 retry_configs。
++pub struct EchServerKey {
++    /// 单个 ECHConfig 的完整编码（version || length || contents）。
++    pub config: Vec<u8>,
++    /// HPKE 私钥（KEM 规定的定长编码）。
++    pub private_key: Vec<u8>,
++    /// 拒绝 ECH 时是否把这份配置发给客户端重试。
++    pub send_as_retry: bool,
++}
++
++struct Key {
++    raw: Vec<u8>,
++    config_id: u8,
++    sk: HpkePrivateKey,
++    suites: Vec<&'static dyn Hpke>,
++}
++
++/// 服务端 ECH 配置，挂在 [`crate::ServerConfig::ech`] 上。
++pub struct EchServerConfig {
++    keys: Vec<Key>,
++    retry: Vec<EchConfigPayload>,
++}
++
++impl fmt::Debug for EchServerConfig {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("EchServerConfig")
++            .field("keys", &self.keys.len())
++            .field("retry", &self.retry.len())
++            .finish()
++    }
++}
++
++impl EchServerConfig {
++    /// 用一组密钥和可用的 HPKE 实现建配置；每把密钥至少要有一个可用的 HPKE 套件。
++    pub fn new(keys: Vec<EchServerKey>, hpke: &[&'static dyn Hpke]) -> Result<Self, Error> {
++        if keys.is_empty() {
++            return Err(Error::General("ech: no keys".into()));
++        }
++        let mut out = Vec::with_capacity(keys.len());
++        let mut retry = Vec::new();
++        for (i, k) in keys.into_iter().enumerate() {
++            let mut r = Reader::init(&k.config);
++            let parsed = EchConfigPayload::read(&mut r)
++                .map_err(|e| Error::General(format!("ech: keys[{i}]: bad config: {e:?}")))?;
++            if r.any_left() {
++                return Err(Error::General(format!(
++                    "ech: keys[{i}]: trailing bytes after config"
++                )));
++            }
++            let EchConfigPayload::V18(contents) = &parsed else {
++                return Err(Error::General(format!(
++                    "ech: keys[{i}]: unsupported config version"
++                )));
++            };
++            let kc = &contents.key_config;
++            let suites: Vec<&'static dyn Hpke> = hpke
++                .iter()
++                .copied()
++                .filter(|h| {
++                    let s = h.suite();
++                    s.kem == kc.kem_id && kc.symmetric_cipher_suites.contains(&s.sym)
++                })
++                .collect();
++            if suites.is_empty() {
++                return Err(Error::General(format!(
++                    "ech: keys[{i}]: no supported HPKE suite"
++                )));
++            }
++            if k.send_as_retry {
++                retry.push(parsed.clone());
++            }
++            out.push(Key {
++                raw: k.config,
++                config_id: kc.config_id,
++                sk: HpkePrivateKey::from(k.private_key),
++                suites,
++            });
++        }
++        Ok(Self { keys: out, retry })
++    }
++
++    pub(crate) fn retry_configs(&self) -> &[EchConfigPayload] {
++        &self.retry
++    }
++}
++
++/// 一次握手里的 ECH 状态，跨 HelloRetryRequest 保留。
++pub(crate) enum EchServerState {
++    /// 第一个 ClientHello 带了 ECH 但没解开，按外层握手。
++    Rejected,
++    /// 已接受：保留 HPKE 上下文给 HRR 后的第二个 ClientHello。
++    Accepted {
++        opener: Box<dyn HpkeOpener>,
++        config_id: u8,
++        suite: HpkeSymmetricCipherSuite,
++    },
++}
++
++impl EchServerState {
++    pub(crate) fn accepted(&self) -> bool {
++        matches!(self, Self::Accepted { .. })
++    }
++}
++
++impl fmt::Debug for EchServerState {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.write_str(if self.accepted() {
++            "EchServerState::Accepted"
++        } else {
++            "EchServerState::Rejected"
++        })
++    }
++}
++
++/// 处理失败：要发的告警与错误。
++pub(crate) type EchFail = (AlertDescription, Error);
++
++fn fail(alert: AlertDescription, why: &str) -> EchFail {
++    (alert, Error::General(format!("ech: {why}")))
++}
++
++fn illegal(why: &str) -> EchFail {
++    fail(AlertDescription::IllegalParameter, why)
++}
++
++/// 处理一个（外层）ClientHello。返回 `Some(内层消息)` 表示接受 ECH，应改用内层继续；
++/// `None` 表示没带 ECH 或拒绝，用原消息继续（拒绝时 `state` 置为 `Rejected`）。
++pub(crate) fn open(
++    cfg: &EchServerConfig,
++    state: &mut Option<EchServerState>,
++    m: &Message<'_>,
++    second: bool,
++) -> Result<Option<Message<'static>>, EchFail> {
++    let MessagePayload::Handshake { encoded, .. } = &m.payload else {
++        return Ok(None);
++    };
++    let raw = encoded.bytes();
++    // 握手头 4 字节之后是 ClientHello 本体
++    let Some(body) = raw.get(4..) else {
++        return Err(fail(AlertDescription::DecodeError, "short client hello"));
++    };
++    let outer = parse_hello(body).ok_or_else(|| fail(AlertDescription::DecodeError, "bad outer hello"))?;
++    let Some(ext) = outer.ext(EXT_ECH) else {
++        if second && matches!(state, Some(EchServerState::Accepted { .. })) {
++            return Err(fail(
++                AlertDescription::MissingExtension,
++                "second client hello lacks ech after acceptance",
++            ));
++        }
++        return Ok(None);
++    };
++    let data = &body[ext.data.clone()];
++    let o = parse_outer_ext(data).ok_or_else(|| illegal("bad outer ech extension"))?;
++    let payload_abs = ext.data.start + o.payload.start..ext.data.start + o.payload.end;
++    let mut aad = body.to_vec();
++    aad[payload_abs.clone()].fill(0);
++    let payload = &body[payload_abs];
++    let enc = &data[o.enc.clone()];
++
++    let plain = match state {
++        Some(EchServerState::Rejected) => return Ok(None),
++        Some(EchServerState::Accepted {
++            opener,
++            config_id,
++            suite,
++        }) => {
++            // HRR 之后：enc 必须为空，配置与套件不能变
++            if !enc.is_empty() || o.config_id != *config_id || o.suite != *suite {
++                return Err(illegal("ech parameters changed after retry"));
++            }
++            opener
++                .open(&aad, payload)
++                .map_err(|_| fail(AlertDescription::DecryptError, "decrypt after retry failed"))?
++        }
++        None if second => {
++            // 第一个 ClientHello 没带 ECH，第二个才带：不接受
++            return Ok(None);
++        }
++        None => {
++            let mut got = None;
++            for k in cfg.keys.iter().filter(|k| k.config_id == o.config_id) {
++                let Some(h) = k.suites.iter().find(|h| h.suite().sym == o.suite) else {
++                    continue;
++                };
++                let mut info = Vec::with_capacity(8 + k.raw.len());
++                info.extend_from_slice(b"tls ech\0");
++                info.extend_from_slice(&k.raw);
++                let Ok(mut opener) =
++                    h.setup_opener(&EncapsulatedSecret(enc.to_vec()), &info, &k.sk)
++                else {
++                    continue;
++                };
++                if let Ok(p) = opener.open(&aad, payload) {
++                    got = Some((p, opener));
++                    break;
++                }
++            }
++            let Some((p, opener)) = got else {
++                *state = Some(EchServerState::Rejected);
++                return Ok(None);
++            };
++            *state = Some(EchServerState::Accepted {
++                opener,
++                config_id: o.config_id,
++                suite: o.suite,
++            });
++            p
++        }
++    };
++
++    let inner = rebuild_inner(&plain, body, &outer).ok_or_else(|| illegal("bad inner hello"))?;
++    let mut msg = Vec::with_capacity(4 + inner.len());
++    msg.push(1);
++    let n = inner.len() as u32;
++    msg.extend_from_slice(&n.to_be_bytes()[1..]);
++    msg.extend_from_slice(&inner);
++    let parsed = MessagePayload::new(ContentType::Handshake, m.version, &msg)
++        .map_err(|_| illegal("inner hello does not parse"))?;
++    let MessagePayload::Handshake { parsed: hmp, .. } = &parsed else {
++        return Err(illegal("inner is not a handshake"));
++    };
++    let HandshakePayload::ClientHello(ch) = &hmp.0 else {
++        return Err(illegal("inner is not a client hello"));
++    };
++    if !matches!(ch.encrypted_client_hello, Some(EncryptedClientHello::Inner)) {
++        return Err(illegal("inner hello lacks inner ech marker"));
++    }
++    Ok(Some(
++        Message {
++            version: m.version,
++            payload: parsed,
++        }
++        .into_owned(),
++    ))
++}
++
++struct Ext {
++    typ: u16,
++    /// 整个扩展（含类型和长度）在本体里的范围
++    whole: core::ops::Range<usize>,
++    /// 扩展数据在本体里的范围
++    data: core::ops::Range<usize>,
++}
++
++struct Hello {
++    exts: Vec<Ext>,
++}
++
++impl Hello {
++    fn ext(&self, typ: u16) -> Option<&Ext> {
++        self.exts.iter().find(|e| e.typ == typ)
++    }
++}
++
++fn u16_at(b: &[u8], i: usize) -> Option<u16> {
++    Some(u16::from_be_bytes([*b.get(i)?, *b.get(i + 1)?]))
++}
++
++/// 解析 ClientHello 本体到扩展表（只取扩展边界，不解释内容）。
++fn parse_hello(b: &[u8]) -> Option<Hello> {
++    let mut i = 2 + 32;
++    let sid = *b.get(i)? as usize;
++    i += 1 + sid;
++    let cs = u16_at(b, i)? as usize;
++    i += 2 + cs;
++    let comp = *b.get(i)? as usize;
++    i += 1 + comp;
++    let total = u16_at(b, i)? as usize;
++    i += 2;
++    let end = i.checked_add(total)?;
++    if end != b.len() {
++        return None;
++    }
++    let exts = parse_exts(b, i, end)?;
++    Some(Hello { exts })
++}
++
++fn parse_exts(b: &[u8], mut i: usize, end: usize) -> Option<Vec<Ext>> {
++    let mut exts = Vec::new();
++    while i < end {
++        let typ = u16_at(b, i)?;
++        let len = u16_at(b, i + 2)? as usize;
++        let ds = i + 4;
++        let de = ds.checked_add(len)?;
++        if de > end {
++            return None;
++        }
++        exts.push(Ext {
++            typ,
++            whole: i..de,
++            data: ds..de,
++        });
++        i = de;
++    }
++    Some(exts)
++}
++
++struct OuterExt {
++    suite: HpkeSymmetricCipherSuite,
++    config_id: u8,
++    enc: core::ops::Range<usize>,
++    payload: core::ops::Range<usize>,
++}
++
++/// 解析外层 ECH 扩展：type(1)=outer, kdf(2), aead(2), config_id(1), enc<0..2^16-1>, payload<1..2^16-1>。
++fn parse_outer_ext(d: &[u8]) -> Option<OuterExt> {
++    if *d.first()? != 0 {
++        return None;
++    }
++    let mut r = Reader::init(d.get(1..5)?);
++    let suite = HpkeSymmetricCipherSuite::read(&mut r).ok()?;
++    let config_id = *d.get(5)?;
++    let el = u16_at(d, 6)? as usize;
++    let enc = 8..8 + el;
++    let pl = u16_at(d, enc.end)? as usize;
++    let ps = enc.end + 2;
++    let payload = ps..ps.checked_add(pl)?;
++    if payload.end != d.len() || pl == 0 {
++        return None;
++    }
++    Some(OuterExt {
++        suite,
++        config_id,
++        enc,
++        payload,
++    })
++}
++
++/// 由 EncodedClientHelloInner 还原内层 ClientHello 本体：session_id 用外层的，
++/// `ech_outer_extensions` 按顺序换成外层对应扩展；末尾填充必须全为 0。
++fn rebuild_inner(p: &[u8], outer_body: &[u8], outer: &Hello) -> Option<Vec<u8>> {
++    let mut i = 2 + 32;
++    if *p.get(i)? != 0 {
++        return None; // 编码后的内层 session_id 必须为空
++    }
++    i += 1;
++    let cs_start = i;
++    let cs = u16_at(p, i)? as usize;
++    i += 2 + cs;
++    let comp = *p.get(i)? as usize;
++    i += 1 + comp;
++    let cs_end = i;
++    let total = u16_at(p, i)? as usize;
++    i += 2;
++    let end = i.checked_add(total)?;
++    if end > p.len() || p[end..].iter().any(|&x| x != 0) {
++        return None;
++    }
++    let inner_exts = parse_exts(p, i, end)?;
++
++    // 外层 session_id
++    let sid_len = *outer_body.get(34)? as usize;
++    let sid = outer_body.get(34..35 + sid_len)?;
++
++    let mut exts = Vec::new();
++    let mut cursor = 0usize; // 外层扩展的查找起点，保证引用顺序递增
++    for e in &inner_exts {
++        if e.typ != EXT_ECH_OUTER {
++            exts.extend_from_slice(&p[e.whole.clone()]);
++            continue;
++        }
++        let d = &p[e.data.clone()];
++        let n = *d.first()? as usize;
++        if n == 0 || n % 2 != 0 || d.len() != 1 + n {
++            return None;
++        }
++        for k in (1..1 + n).step_by(2) {
++            let want = u16_at(d, k)?;
++            if want == EXT_ECH || want == EXT_ECH_OUTER {
++                return None;
++            }
++            let pos = outer.exts[cursor..]
++                .iter()
++                .position(|x| x.typ == want)?;
++            let found = &outer.exts[cursor + pos];
++            exts.extend_from_slice(&outer_body[found.whole.clone()]);
++            cursor += pos + 1;
++        }
++    }
++    if exts.len() > u16::MAX as usize {
++        return None;
++    }
++
++    let mut out = Vec::with_capacity(p.len() + sid.len() + 256);
++    out.extend_from_slice(&p[..34]);
++    out.extend_from_slice(sid);
++    out.extend_from_slice(&p[cs_start..cs_end]);
++    out.extend_from_slice(&(exts.len() as u16).to_be_bytes());
++    out.extend_from_slice(&exts);
++    Some(out)
++}
+diff -ruN a/src/server/hs.rs b/src/server/hs.rs
+--- a/src/server/hs.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/server/hs.rs	2026-12-03 11:37:15.875706400 +0000
+@@ -28,6 +28,7 @@
+ use crate::msgs::message::{Message, MessagePayload};
+ use crate::msgs::persist;
+ use crate::server::common::ActiveCertifiedKey;
++use crate::server::ech::{self, EchServerState};
+ use crate::server::{ClientHello, ServerConfig, tls13};
+ use crate::sync::Arc;
+ use crate::{SupportedCipherSuite, suites};
+@@ -315,6 +316,8 @@
+     pub(super) using_ems: bool,
+     pub(super) previous_hello: Option<PreviousClientHello>,
+     pub(super) send_tickets: usize,
++    /// Pandora 补丁：ECH 状态（跨 HRR 保留）
++    pub(super) ech: Option<EchServerState>,
+ }
+ 
+ impl ExpectClientHello {
+@@ -338,11 +341,42 @@
+             using_ems: false,
+             previous_hello: None,
+             send_tickets: 0,
++            ech: None,
+         }
+     }
+ 
+-    /// Continues handling of a `ClientHello` message once config and certificate are available.
++    /// Pandora 补丁：配了 ECH 时先尝试解出内层 ClientHello。
++    fn ech_open(
++        &mut self,
++        m: &Message<'_>,
++        cx: &mut ServerContext<'_>,
++    ) -> Result<Option<Message<'static>>, Error> {
++        let Some(cfg) = self.config.ech.clone() else {
++            return Ok(None);
++        };
++        ech::open(&cfg, &mut self.ech, m, self.previous_hello.is_some())
++            .map_err(|(alert, err)| cx.common.send_fatal_alert(alert, err))
++    }
++
++    /// Acceptor 路径的入口（第一个 ClientHello 已由 Acceptor 按外层校验过）。
+     pub(super) fn with_certified_key(
++        mut self,
++        sig_schemes: Vec<SignatureScheme>,
++        client_hello: &ClientHelloPayload,
++        m: &Message<'_>,
++        cx: &mut ServerContext<'_>,
++    ) -> NextStateOrError<'static> {
++        if let Some(inner) = self.ech_open(m, cx)? {
++            // 接受 ECH：SNI 改用内层的
++            cx.data.sni = None;
++            let (ch, sig) = process_client_hello(&inner, self.previous_hello.is_some(), cx)?;
++            return self.with_certified_key_raw(sig, ch, &inner, cx);
++        }
++        self.with_certified_key_raw(sig_schemes, client_hello, m, cx)
++    }
++
++    /// Continues handling of a `ClientHello` message once config and certificate are available.
++    fn with_certified_key_raw(
+         self,
+         mut sig_schemes: Vec<SignatureScheme>,
+         client_hello: &ClientHelloPayload,
+@@ -393,6 +427,17 @@
+             ProtocolVersion::TLSv1_2
+         };
+ 
++        if version != ProtocolVersion::TLSv1_3
++            && self
++                .ech
++                .as_ref()
++                .is_some_and(EchServerState::accepted)
++        {
++            return Err(cx.common.send_fatal_alert(
++                AlertDescription::IllegalParameter,
++                Error::General("ech: inner hello must negotiate TLS 1.3".into()),
++            ));
++        }
+         cx.common.negotiated_version = Some(version);
+ 
+         // We communicate to the upper layer what kind of key they should choose
+@@ -521,6 +566,7 @@
+                 previous_hello: self.previous_hello,
+                 send_tickets: self.send_tickets,
+                 extra_exts: self.extra_exts,
++                ech: self.ech,
+             }
+             .handle_client_hello(cx, certkey, m, client_hello, skxg, sig_schemes),
+             #[cfg(feature = "tls12")]
+@@ -689,9 +735,14 @@
+     where
+         Self: 'm,
+     {
++        let mut this = *self;
++        if let Some(inner) = this.ech_open(&m, cx)? {
++            let (ch, sig) = process_client_hello(&inner, this.previous_hello.is_some(), cx)?;
++            return this.with_certified_key_raw(sig, ch, &inner, cx);
++        }
+         let (client_hello, sig_schemes) =
+-            process_client_hello(&m, self.previous_hello.is_some(), cx)?;
+-        self.with_certified_key(sig_schemes, client_hello, &m, cx)
++            process_client_hello(&m, this.previous_hello.is_some(), cx)?;
++        this.with_certified_key_raw(sig_schemes, client_hello, &m, cx)
+     }
+ 
+     fn into_owned(self: Box<Self>) -> NextState<'static> {
+diff -ruN a/src/server/server_conn.rs b/src/server/server_conn.rs
+--- a/src/server/server_conn.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/server/server_conn.rs	2026-12-03 11:36:44.229328100 +0000
+@@ -447,6 +447,11 @@
+     /// a cache that does no caching.
+     pub cert_compression_cache: Arc<compress::CompressionCache>,
+ 
++    /// Pandora 补丁：服务端 Encrypted Client Hello 配置；None 表示不处理 ECH。
++    ///
++    /// 开启后只应协商 TLS 1.3。
++    pub ech: Option<Arc<super::ech::EchServerConfig>>,
++
+     /// How to decompress the clients's certificate chain.
+     ///
+     /// If this is non-empty, the [RFC8779] certificate compression
+diff -ruN a/src/server/tls13.rs b/src/server/tls13.rs
+--- a/src/server/tls13.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/server/tls13.rs	2026-12-03 11:38:15.973489400 +0000
+@@ -48,10 +48,12 @@
+     use crate::msgs::handshake::{
+         CertificatePayloadTls13, CertificateRequestExtensions, CertificateRequestPayloadTls13,
+         ClientHelloPayload, HelloRetryRequest, HelloRetryRequestExtensions, KeyShareEntry, Random,
+-        ServerExtensions, ServerExtensionsInput, ServerHelloPayload, ServerTicketRequestHint,
++        ServerEncryptedClientHello, ServerExtensions, ServerExtensionsInput, ServerHelloPayload,
++        ServerTicketRequestHint,
+         SessionId,
+     };
+     use crate::server::common::ActiveCertifiedKey;
++    use crate::server::ech::EchServerState;
+     use crate::server::hs::PreviousClientHello;
+     use crate::sign;
+     use crate::tls13::key_schedule::{
+@@ -74,6 +76,8 @@
+         pub(in crate::server) previous_hello: Option<PreviousClientHello>,
+         pub(in crate::server) send_tickets: usize,
+         pub(in crate::server) extra_exts: ServerExtensionsInput<'static>,
++        /// Pandora 补丁：ECH 状态
++        pub(in crate::server) ech: Option<EchServerState>,
+     }
+ 
+     fn max_early_data_size(configured: u32) -> usize {
+@@ -235,12 +239,18 @@
+                     ));
+                 }
+ 
++                let ech_random = self
++                    .ech
++                    .as_ref()
++                    .is_some_and(EchServerState::accepted)
++                    .then_some(&client_hello.random);
+                 emit_hello_retry_request(
+                     &mut self.transcript,
+                     self.suite,
+                     client_hello.session_id,
+                     cx.common,
+                     selected_kxg.name(),
++                    ech_random,
+                 );
+                 emit_fake_ccs(cx.common);
+ 
+@@ -261,6 +271,7 @@
+                     }),
+                     send_tickets: self.send_tickets,
+                     extra_exts: self.extra_exts,
++                    ech: self.ech,
+                 });
+ 
+                 return if early_data_requested {
+@@ -377,9 +388,14 @@
+ 
+             let full_handshake = resumedata.is_none();
+             self.transcript.add_message(chm);
++            let ech_accepted = self
++                .ech
++                .as_ref()
++                .is_some_and(EchServerState::accepted);
+             let key_schedule = emit_server_hello(
+                 &mut self.transcript,
+-                &self.randoms,
++                &mut self.randoms,
++                ech_accepted,
+                 self.suite,
+                 cx,
+                 &client_hello.session_id,
+@@ -414,6 +430,7 @@
+                 self.extra_exts,
+                 &self.config,
+                 self.send_tickets,
++                matches!(self.ech, Some(EchServerState::Rejected)),
+             )?;
+ 
+             let doing_client_auth = if full_handshake {
+@@ -525,7 +542,8 @@
+ 
+     fn emit_server_hello(
+         transcript: &mut HandshakeHash,
+-        randoms: &ConnectionRandoms,
++        randoms: &mut ConnectionRandoms,
++        ech_accepted: bool,
+         suite: &'static Tls13CipherSuite,
+         cx: &mut ServerContext<'_>,
+         session_id: &SessionId,
+@@ -552,12 +570,12 @@
+             ..Default::default()
+         });
+ 
+-        let sh = Message {
++        let server_hello = |random: [u8; 32], extensions| Message {
+             version: ProtocolVersion::TLSv1_2,
+             payload: MessagePayload::handshake(HandshakeMessagePayload(
+                 HandshakePayload::ServerHello(ServerHelloPayload {
+                     legacy_version: ProtocolVersion::TLSv1_2,
+-                    random: Random::from(randoms.server),
++                    random: Random::from(random),
+                     session_id: *session_id,
+                     cipher_suite: suite.common.suite,
+                     compression_method: Compression::Null,
+@@ -565,6 +583,22 @@
+                 }),
+             )),
+         };
++        let sh = if ech_accepted {
++            // Pandora 补丁：接受 ECH 时，random 末 8 字节 = 对（内层 CH … 末 8 字节清零的 SH）
++            // 握手记录算出的确认值（RFC 9849 7.2）
++            randoms.server[24..].fill(0);
++            let mut conf = transcript.clone();
++            conf.add_message(&server_hello(randoms.server, extensions.clone()));
++            let c = crate::tls13::key_schedule::server_ech_sh_confirmation_secret(
++                suite.hkdf_provider,
++                &randoms.client,
++                conf.current_hash(),
++            );
++            randoms.server[24..].copy_from_slice(&c);
++            server_hello(randoms.server, extensions)
++        } else {
++            server_hello(randoms.server, extensions)
++        };
+ 
+         cx.common.check_aligned_handshake()?;
+ 
+@@ -620,8 +654,9 @@
+         session_id: SessionId,
+         common: &mut CommonState,
+         group: NamedGroup,
++        ech_random: Option<&Random>,
+     ) {
+-        let req = HelloRetryRequest {
++        let mut req = HelloRetryRequest {
+             legacy_version: ProtocolVersion::TLSv1_2,
+             session_id,
+             cipher_suite: suite.common.suite,
+@@ -632,6 +667,29 @@
+             },
+         };
+ 
++        if let Some(random) = ech_random {
++            // Pandora 补丁：接受 ECH 时 HRR 带 8 字节确认值（RFC 9849 7.2.1）
++            req.extensions.encrypted_client_hello = Some(Payload::new(vec![0u8; 8]));
++            let hmp = HandshakeMessagePayload(HandshakePayload::HelloRetryRequest(req.clone()));
++            let mut enc = Vec::new();
++            hmp.payload_encode(&mut enc, crate::msgs::handshake::Encoding::EchConfirmation);
++            let mut conf = transcript.clone();
++            conf.rollup_for_hrr();
++            conf.add_message(&Message {
++                version: ProtocolVersion::TLSv1_3,
++                payload: MessagePayload::Handshake {
++                    encoded: Payload::new(enc),
++                    parsed: hmp,
++                },
++            });
++            let c = crate::tls13::key_schedule::server_ech_hrr_confirmation_secret(
++                suite.hkdf_provider,
++                &random.0,
++                conf.current_hash(),
++            );
++            req.extensions.encrypted_client_hello = Some(Payload::new(c.to_vec()));
++        }
++
+         let m = Message {
+             version: ProtocolVersion::TLSv1_2,
+             payload: MessagePayload::handshake(HandshakeMessagePayload(
+@@ -719,6 +777,7 @@
+         extra_exts: ServerExtensionsInput<'static>,
+         config: &ServerConfig,
+         send_tickets: usize,
++        ech_rejected: bool,
+     ) -> Result<EarlyDataDecision, Error> {
+         let mut ep = hs::ExtensionProcessing::new(extra_exts);
+         ep.process_common(
+@@ -736,6 +795,15 @@
+             });
+         }
+ 
++        // Pandora 补丁：拒绝 ECH 时发 retry_configs（RFC 9849 7.1）
++        if let (true, Some(ech)) = (ech_rejected, &config.ech) {
++            if !ech.retry_configs().is_empty() {
++                ep.extensions.encrypted_client_hello_ack = Some(ServerEncryptedClientHello {
++                    retry_configs: ech.retry_configs().to_vec(),
++                });
++            }
++        }
++
+         let early_data = decide_if_early_data_allowed(cx, hello, resuming, suite, config);
+         if early_data == EarlyDataDecision::Accepted {
+             ep.extensions.early_data_ack = Some(());
+diff -ruN a/src/tls13/key_schedule.rs b/src/tls13/key_schedule.rs
+--- a/src/tls13/key_schedule.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/tls13/key_schedule.rs	2026-12-03 11:38:07.882514500 +0000
+@@ -935,6 +935,21 @@
+     })
+ }
+ 
++/// Pandora 补丁：服务端在 ServerHello 里写入的 ECH 接受确认值（RFC 9849 7.2）。
++pub(crate) fn server_ech_sh_confirmation_secret(
++    hkdf_provider: &'static dyn Hkdf,
++    client_hello_inner_random: &[u8],
++    hs_hash: hash::Output,
++) -> [u8; 8] {
++    hkdf_expand_label(
++        hkdf_provider
++            .extract_from_secret(None, client_hello_inner_random)
++            .as_ref(),
++        SecretKind::ServerEchConfirmationSecret.to_bytes(),
++        hs_hash.as_ref(),
++    )
++}
++
+ pub(crate) fn server_ech_hrr_confirmation_secret(
+     hkdf_provider: &'static dyn Hkdf,
+     client_hello_inner_random: &[u8],

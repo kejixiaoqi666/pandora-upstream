@@ -1,0 +1,25 @@
+[package]
+name = "pdnd-reality"
+version.workspace = true
+edition.workspace = true
+# 改自 shoes 0.3.2（MIT），见 LICENSE
+license = "MIT"
+rust-version.workspace = true
+
+[dependencies]
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+rcgen = { version = "0.14", default-features = false }
+base64.workspace = true
+bytes = "1"
+futures = { version = "0.3", default-features = false, features = ["std"] }
+log = "0.4"
+memchr = "2"
+rand = "0.10"
+rustls.workspace = true
+subtle = "2"
+x509-parser.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

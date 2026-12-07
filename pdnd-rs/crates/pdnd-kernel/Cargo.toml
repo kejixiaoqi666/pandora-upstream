@@ -1,0 +1,71 @@
+[package]
+name = "pdnd-kernel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aes = "0.8"
+aes-gcm = "0.10"
+base64.workspace = true
+blake2 = "0.10"
+blake3 = "1"
+bytes = "1"
+sctp-proto = "0.10.9"
+chacha20poly1305 = "0.10"
+crc32fast = "1"
+hkdf = "0.12"
+hmac = "0.12"
+md-5 = "0.10"
+sha1 = "0.10"
+sha3 = "0.10"
+http = "1"
+http-body-util = "0.1"
+httparse = "1"
+hyper = { version = "1", features = ["server", "client", "http1", "http2"] }
+hyper-util = { workspace = true, features = ["server", "server-auto", "http1", "http2"] }
+flate2 = "1"
+futures-channel = { version = "0.3", features = ["sink"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+# 特性开关用来读对端 SETTINGS（masque 要确认对端声明了 H3_DATAGRAM），h3-datagram 等扩展包也是这么用的
+h3 = { version = "0.0.8", features = ["i-implement-a-third-party-backend-and-opt-into-breaking-changes"] }
+h3-quinn = "0.0.10"
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+quinn-proto = { version = "0.11", default-features = false }
+# fraw 入站的 WebRTC（ICE / DTLS / SCTP / SRTP），sans-IO；加密后端 aws-lc-rs（aws-lc-sys 已在依赖树里，不新增 C 依赖），不开 openssl
+str0m = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+pdnd-fwhelper = { path = "../pdnd-fwhelper" }
+pdnd-node = { path = "../pdnd-node" }
+pdnd-reality = { path = "../pdnd-reality" }
+# aws_lc_rs 只为服务端 ECH 的 HPKE（aws-lc-sys 已由 pdnd-reality 引入，不加新的 C 依赖）；连接加密仍用 ring
+rustls = { workspace = true, features = ["aws_lc_rs"] }
+rand.workspace = true
+# HTTPS 代理出站校验证书用系统根证书（纯 Rust，pdnd-upgrade 已在用）
+rustls-native-certs = "0.8"
+regex = "1"
+# 面板规则包的 Ed25519 验签（rustls 已带 ring，不新增依赖树）
+ring = "0.17"
+serde.workspace = true
+# raw_value：fraw 预共享请求里的描述要按原文紧凑化后算 MAC（同 Go json.RawMessage）
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2.workspace = true
+socket2 = { version = "0.6", features = ["all"] }
+tokio.workspace = true
+tokio-rustls.workspace = true
+# D8 acme：纯 Rust ACME 客户端（Apache-2.0），用 ring 与已有的 rcgen 生成 CSR
+instant-acme = { version = "0.8.5", default-features = false, features = ["ring", "hyper-rustls", "rcgen", "x509-parser", "time"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http1", "http2", "tls12"] }
+rustls-platform-verifier = "0.7"
+x509-parser.workspace = true
+time.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# x509-parser：假 ACME 服务端要解析 CSR
+rcgen = { workspace = true, features = ["x509-parser"] }
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+shadowsocks = { version = "1", default-features = false, features = ["aead-cipher", "aead-cipher-2022"] }
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }
