@@ -93,7 +93,7 @@ require (
 	github.com/peterhellberg/link v1.2.0 // indirect
 	github.com/pion/datachannel v1.6.4
 	github.com/pion/dtls/v3 v3.1.15 // indirect
-	github.com/pion/ice/v4 v4.4.8
+	github.com/pion/ice/v4 v4.4.10
 	github.com/pion/interceptor v0.1.53
 	github.com/pion/logging v0.2.4
 	github.com/pion/mdns/v2 v2.2.2 // indirect
