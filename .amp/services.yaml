@@ -5,11 +5,14 @@
 # 真面板（pandora serve、worker 与接真面板的两个 vite：customer-web、admin-web）不在这里：由
 # .agents/skills/dev-server/ensure-dev-server.sh 起（要先构建、迁移、灌种子，还要判断卡死），端口写进 .amp/dev-ports.json。
 # 两套服务名与端口都不同，可以同时开。
+# health 是端口打开后 Amp 去 GET 的路径，2xx、3xx 才算就绪（见 https://ampcode.com/docs/orbs/portals）：
+# 假后端用一个匿名读接口（证明假后端真挂上了，不是只有 vite 在），原型用默认页，Storybook 用故事索引（建好才回 200）。
 services:
   customer-mock:
     command: npm run dev:customer -- --host 0.0.0.0 --port "$PORT" --strictPort
     cwd: panel/frontend
     port: 5181
+    health: /v1/site-config
     portal:
       title: 用户端（假后端）
       description: 演示账号 user@example.test，口令见 panel/frontend/dev/mock-api.ts 的 MOCK_ACCOUNTS。订阅导入页在 /import/import.html?s=default（另有 expired、unlimited、reseller）。
@@ -17,6 +20,7 @@ services:
     command: npm run dev:admin -- --host 0.0.0.0 --port "$PORT" --strictPort
     cwd: panel/frontend
     port: 5182
+    health: /v1/login-config
     portal:
       title: 后台（假后端）
       description: 演示账号 admin@example.test，口令见 panel/frontend/dev/mock-api.ts 的 MOCK_ACCOUNTS。
@@ -26,6 +30,7 @@ services:
     command: npm run dev:prototype -- --host 0.0.0.0 --port "$PORT" --strictPort
     cwd: panel/frontend
     port: 5183
+    health: /customer-v5.html
     portal:
       url: /customer-v5.html
       title: HTML 原型（改文件自动刷新）
@@ -34,6 +39,7 @@ services:
     command: npm run storybook -- --ci --no-open --host 0.0.0.0 --port "$PORT" --exact-port
     cwd: panel/frontend
     port: 6006
+    health: /index.json
     portal:
       title: Storybook（设计规范与组件）
       description: 工具栏切密度、入口、浅深色与品牌色；「显示规范」是正反例，「确认」是长按确认与危险确认弹窗。
