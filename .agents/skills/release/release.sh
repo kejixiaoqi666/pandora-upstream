@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# 发版用的三条命令（release skill）：
+#
+#   release.sh plan [提交]        只读。挑要发的提交：不给就从 dev 最新的推送头往回找第一个能过绿灯闸的
+#                                 （与 release.yml 的 preflight 跑同一个 .github/scripts/release-gate.sh，不等没跑完的 run）；
+#                                 算下一个版本号，列出要发的提交、新迁移、生产上走 upgrade 还是 install、DB-IP 钉，
+#                                 打印一页给用户点头用的摘要。最后一行是 `ship <提交> <版本>`，原样交给下一步。
+#   release.sh ship <提交> <版本> 用户点过头之后：再过一次绿灯闸，main 快进到这个提交、推附注标签（一次原子推送），
+#                                 打印 release.yml 这次 run 的地址与 id。不签名、不建 Release，那些由 release.yml 做。
+#   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
+#                                 问用户「升级生产？」时给的摘要（旧版本取 prod-ops 的 deploy.sh status）。
+#
+# 要 gh 已登录（读 Actions、推 main 与标签）、origin 是 GitHub 上的本仓库。
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+export GITHUB_REPOSITORY="$repo"
+
+die() { echo "release: $*" >&2; exit 1; }
+# 没有新东西可发：退出码 3，与出错（1）分开，定时任务据此只回一行
+idle() { echo "release: $*" >&2; exit 3; }
+
+fetch() {
+  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin; fi
+  git fetch --quiet --tags origin '+refs/heads/dev:refs/remotes/origin/dev' '+refs/heads/main:refs/remotes/origin/main'
+}
+
+# 跑绿灯闸，不等；过了返回 0，没过把原因写到 stdout
+gate() {
+  local out
+  if out="$(GATE_WAIT_SECONDS=0 bash .github/scripts/release-gate.sh "$1" 2>&1)"; then return 0; fi
+  if grep -q '没跑完' <<<"$out"; then
+    echo "CI 还没跑完：$(grep -E 'in_progress|queued' <<<"$out" | awk -F'\t' '{print $2}' | sort -u | paste -sd, -)"
+  else
+    grep -A3 '::error::' <<<"$out" | sed 's/^::error:://' | head -4
+  fi
+  return 1
+}
+
+# 上一个已发布（非草稿）的 Release 的标签提交
+last_release() {
+  gh api "repos/$repo/releases?per_page=20" --jq '[.[] | select(.draft | not)][0].tag_name'
+}
+
+# 下一个版本号：v<年>.<月>.<当月序号>，序号取远端已有同月标签（含发失败留下的）的最大值加一
+next_version() {
+  local ym max
+  ym="$(date -u +%Y.%-m)"
+  local refs
+  refs="$(git ls-remote --tags origin "refs/tags/v${ym}.*")"
+  max="$(sed -E "s#.*refs/tags/v${ym//./\\.}\.([0-9]+)(\^\{\})?\$#\1#" <<<"$refs" | { grep -E '^[0-9]+$' || true; } | sort -n | tail -1)"
+  echo "v${ym}.$(( ${max:-0} + 1 ))"
+}
+
+# 两个提交之间：提交列表、新迁移、生产上走 upgrade 还是 install
+summary() {
+  local base="$1" sha="$2" count migs install geo
+  count="$(git rev-list --count "${base}..${sha}")"
+  migs="$(git diff --name-only --diff-filter=A "${base}" "${sha}" -- panel/db/migrations | sed 's#.*/##')"
+  install="$(git diff --name-only "${base}" "${sha}" -- panel/deploy/systemd panel/deploy/install.sh panel/deploy/install-lib.sh \
+    panel/deploy/platform.sh panel/deploy/public-base-url.sh panel/deploy/nginx-pandora.conf panel/deploy/render-nginx.sh \
+    panel/deploy/postgresql-pandora.conf panel/deploy/logrotate-pandora)"
+  geo="$(git diff "${base}" "${sha}" -- panel/deploy/build-release.sh | grep -E '^[-+]GEOIP_V[46]_' || true)"
+  echo "内容：${count} 个提交"
+  git log -n 30 --no-merges --format='  - %s' "${base}..${sha}"
+  [ "$count" -le 30 ] || echo "  …（另有 $((count - 30)) 个）"
+  if [ -n "$migs" ]; then echo "新迁移（生产回滚要退迁移时另问）："; sed 's/^/  - /' <<<"$migs"; else echo "新迁移：无"; fi
+  if [ -n "$install$geo" ]; then
+    echo "生产：走 deploy.sh install，没有观察窗口、不自动回滚。原因："
+    { [ -z "$install" ] || sed 's/^/  - /' <<<"$install"; [ -z "$geo" ] || echo "  - ip2region 换了钉"; }
+  else
+    echo "生产：走 deploy.sh upgrade（先加密备份，观察 3 分钟，不健康自动回滚）"
+  fi
+}
+
+plan() {
+  fetch
+  local base_tag base sha="" why="" c n=0
+  base_tag="$(last_release)"
+  base="$(git rev-parse --verify "refs/tags/${base_tag}^{commit}")"
+  if [ -n "${1:-}" ]; then
+    sha="$(git rev-parse --verify "${1}^{commit}")"
+    git merge-base --is-ancestor "$sha" origin/dev || die "$sha 不在 origin/dev 上"
+    why="$(gate "$sha")" || die "$sha 过不了绿灯闸：$why"
+  else
+    [ -n "$(git rev-list -1 "${base}..origin/dev")" ] || idle "没有新东西可发：dev 上 ${base_tag} 之后没有新提交"
+    # dev 推送的头提交（只有它们被 CI 测过），从新到旧
+    local heads
+    heads="$(gh api "repos/$repo/actions/runs?branch=dev&event=push&per_page=100" --jq '.workflow_runs[].head_sha' | sort -u)"
+    while read -r c; do
+      grep -qx "$c" <<<"$heads" || continue
+      n=$((n + 1)); [ "$n" -le 5 ] || break
+      if why="$(gate "$c")"; then sha="$c"; break; fi
+      echo "跳过 ${c:0:9}（$(git log -1 --format=%s "$c")）：$why"
+    done < <(git rev-list --first-parent "${base}..origin/dev")
+    [ -n "$sha" ] || die "上个 Release ${base_tag} 之后 dev 最近 5 个推送头都过不了绿灯闸，见上面的原因"
+  fi
+  [ "$sha" != "$base" ] || idle "没有新东西可发：${sha:0:9} 就是 ${base_tag}"
+  # 已经打过标签：release.yml 还在跑，或失败了。不再打新号，免得每小时给同一个提交发一个标签
+  local tagged
+  tagged="$(git tag --points-at "$sha" -l 'v*' | paste -sd' ' -)"
+  [ -z "$tagged" ] || die "${sha:0:9} 已打过标签 ${tagged}：先看那次 release.yml（gh run list --workflow release.yml），失败了就修好往 dev 推新提交"
+  git merge-base --is-ancestor origin/main "$sha" || die "main 不能快进到 ${sha:0:9}：有人直接往 main 提交过，先把 main 合回 dev"
+
+  local version
+  version="$(next_version)"
+  echo
+  echo "== 发版计划 =="
+  echo "版本：${version}（上一个 Release ${base_tag}）"
+  echo "提交：${sha:0:9} $(git log -1 --format=%s "$sha")，dev 的 CI 与 ARM64 覆盖已过绿灯闸"
+  summary "$base" "$sha"
+  local dbip floor
+  dbip="$(git show "${sha}:panel/deploy/update-geoip.sh" | sed -nE "s/^DBIP_MONTH='?([0-9]{4}-[0-9]{2})'?.*/\1/p")"
+  floor="$(date -u -d "$(date -u +%Y-%m-01) -1 month" +%Y-%m)"
+  if [[ "$dbip" < "$floor" ]]; then
+    echo "阻断：DB-IP 钉在 ${dbip}，早于 ${floor}，build-release.sh 会拒绝出包；先换钉（RUNBOOK 第 20 章）"
+    exit 1
+  fi
+  echo
+  echo "ship ${sha} ${version}"
+}
+
+ship() {
+  local sha version why
+  sha="${1:?用法：release.sh ship <提交> <版本>}"
+  version="${2:?用法：release.sh ship <提交> <版本>}"
+  [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "版本号不合规：$version"
+  fetch
+  sha="$(git rev-parse --verify "${sha}^{commit}")"
+  git merge-base --is-ancestor "$sha" origin/dev || die "${sha:0:9} 不在 origin/dev 上"
+  git merge-base --is-ancestor origin/main "$sha" || die "main 不能快进到 ${sha:0:9}"
+  local tagged
+  tagged="$(git tag --points-at "$sha" -l 'v*' | grep -vx "$version" | paste -sd' ' - || true)"
+  [ -z "$tagged" ] || die "${sha:0:9} 已打过标签 ${tagged}，不再打 ${version}"
+  [ -z "$(git ls-remote --tags origin "refs/tags/${version}")" ] || die "远端已有标签 ${version}：重跑 plan 取新版本号"
+  why="$(gate "$sha")" || die "${sha:0:9} 过不了绿灯闸：$why"
+  if git rev-parse -q --verify "refs/tags/${version}" >/dev/null; then
+    [ "$(git rev-parse "refs/tags/${version}^{commit}")" = "$sha" ] || die "本地标签 ${version} 指向别的提交，先 git tag -d ${version}"
+  else
+    git tag -a "$version" -m "$version" "$sha"
+  fi
+  # 一次原子推送：main 快进与标签要么都上去，要么都不上去
+  git push --atomic origin "${sha}:refs/heads/main" "refs/tags/${version}"
+  echo "已推 main → ${sha:0:9} 与标签 ${version}"
+  local i run=""
+  for i in $(seq 1 12); do
+    run="$(gh run list --workflow release.yml --branch "$version" --limit 1 --json databaseId,url --jq '.[0] | "\(.databaseId) \(.url)"' 2>/dev/null || true)"
+    [ -z "$run" ] || break
+    sleep 5
+  done
+  [ -n "$run" ] || die "main 与标签已推上去，但 60 秒内没看到 release.yml 的 run：不要重跑 ship，用 gh run list --workflow release.yml 看"
+  echo "release.yml：${run#* }"
+  echo "下一步：gh run watch ${run%% *} --exit-status"
+}
+
+case "${1:-}" in
+  plan) shift; plan "$@" ;;
+  diff)
+    [ $# -eq 3 ] || die "用法：release.sh diff <生产当前版本> <要升级到的版本>"
+    fetch
+    echo "== 升级生产：$2 → $3 =="
+    summary "$(git rev-parse --verify "refs/tags/$2^{commit}")" "$(git rev-parse --verify "refs/tags/$3^{commit}")" ;;
+  ship) shift; ship "$@" ;;
+  *) sed -n '2,12p' "$0" >&2; exit 64 ;;
+esac

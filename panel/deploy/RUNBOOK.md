@@ -1797,7 +1797,7 @@ PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   #
 5. 要退迁移时：停服务，用现在装着的程序逐个 `migrate down` 到这一版的最高号。中途失败服务停着、程序没换，修好后重跑 install，或从刚做的备份恢复（第 9 章）；想回到原来的版本，就 install 原来的版本（迁移只会往上走，不用确认）。
 6. 先把安装记录换成「安装中」，再用 `PANDORA_ASSUME_YES=1` 跑这一版发布包里的 `install.sh`（按升级处理：停服、它自己的升级前转储、换程序与单元、`migrate up`、收权限、起服务、健康检查、HTTPS 边缘、写安装记录）。
 
-**没有观察窗口、不自动回滚**：`install.sh` 只在装完时查一次健康。装完按 prod-ops「发布后盯 30 分钟」盯着；要再回去，同样走 install。`install.sh` 失败时按它的提示处理（第 10 章迁移失败、第 1 章服务起不来），修好后重跑 install。
+**没有观察窗口、不自动回滚**：`install.sh` 只在装完时查一次健康。装完按 prod-ops「发布后复查」复查；要再回去，同样走 install。`install.sh` 失败时按它的提示处理（第 10 章迁移失败、第 1 章服务起不来），修好后重跑 install。
 
 **回到旧版只用 `upgrade.sh install`**（agent 用 `deploy.sh install`），不要直接跑旧发布包的 `install.sh` 或 `get.sh`：它们不会先用现在的程序退迁移（旧程序跑在新表结构上，见上），P4 之前的版本也不碰安装记录，记录会停在新版，下一次 `upgrade.sh` 就会漏掉单元、nginx、geoip 的变化。
 
@@ -2050,7 +2050,7 @@ exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后
 ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
 ```
 
-**回滚之后**：照 prod-ops「发布后盯 30 分钟」盯着；记运维记录；快照目录（连同 `after-install/`）和 `pre-upgrade/` 里的备份留到下一次升级成功之后再删。
+**回滚之后**：照 prod-ops「发布后复查」复查；记运维记录；快照目录（连同 `after-install/`）和 `pre-upgrade/` 里的备份留到下一次升级成功之后再删。
 
 
 ### 版本相关：升级后关窗时链接已被吊销、还在用独立节点的订阅（C3，PR #87）
