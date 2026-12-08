@@ -21,7 +21,7 @@ require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/redis/go-redis/extra/redisprometheus/v9 v9.24.1
 	github.com/redis/go-redis/v9 v9.24.1
-	github.com/sagernet/sing v0.8.14
+	github.com/sagernet/sing v0.9.6
 	github.com/sagernet/sing-shadowsocks2 v0.2.2
 	github.com/shopspring/decimal v1.6.0
 	github.com/spf13/cobra v1.10.2
