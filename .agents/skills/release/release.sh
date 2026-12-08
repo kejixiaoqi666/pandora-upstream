@@ -39,10 +39,11 @@ gate() {
 
 # 上一个已发布（非草稿）的 Release 的标签提交
 last_release() {
-  gh api "repos/$repo/releases?per_page=20" --jq '[.[] | select(.draft | not)][0].tag_name'
+  # 按建立时间取最新：GitHub 列表的顺序不按时间（时间戳版本号 v2026.12.1796703728 排在 v2026.12.17 后面）
+  gh api "repos/$repo/releases?per_page=50" --jq '[.[] | select(.draft | not)] | sort_by(.created_at) | last.tag_name'
 }
 
-# 下一个版本号：v<年>.<月>.<当月序号>，序号取远端已有同月标签（含发失败留下的）的最大值加一
+# 下一个版本号：v<年>.<月>.<Unix 秒>
 next_version() {
   # 年、月给人看，第三段是此刻的 Unix 秒（仿 Amp 的时间戳版本号）：按语义化版本比较也只往前走，
   # 比原来按当月序号取的 v2026.12.17 之类大，GitHub 的 latest 与任何按版本号比较的地方都不会把新版当成旧版
