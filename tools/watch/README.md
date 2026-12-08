@@ -50,9 +50,9 @@
 ```json
 {
   "http": [
-    {"name": "用户端首页", "url": "https://<面板域名>/", "status": 200, "contains": "<div id=\"root\""},
-    {"name": "用户端接口", "url": "https://<面板域名>/v1/site-config", "status": 200},
-    {"name": "后台登录页", "url": "https://<面板域名>/<后台前缀>/", "status": 200}
+    {"name": "用户端首页", "url": "/", "status": 200, "contains": "<div id=\"root\""},
+    {"name": "用户端接口", "url": "/v1/site-config", "status": 200},
+    {"name": "后台登录页", "url": "/<后台前缀>/", "status": 200}
   ],
   "subscriptions": [
     {"name": "主域名"},
@@ -63,6 +63,7 @@
 }
 ```
 
+页面的 `url` 以 `/` 开头时拼到 `WATCH_PROBE_SUB_URL` 的域名上（生产域名不用写进配置）。
 订阅项不写 `url` 时拉 `WATCH_PROBE_SUB_URL`；写了 `host` 就把链接的主机换成它，每个订阅域名各拉一次。
 告警与状态页里出现的订阅链接、令牌一律抹成「[已抹掉]」。
 

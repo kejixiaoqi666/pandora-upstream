@@ -98,10 +98,15 @@ func (c *Config) validate() error {
 		seen[kind+n] = true
 		return nil
 	}
+	// 以 / 开头的页面地址拼到探测订阅链接的域名上：生产域名只在 WATCH_PROBE_SUB_URL 里，配置不用写
+	base, _ := url.Parse(c.ProbeSubURL)
 	for i := range c.HTTP {
 		t := &c.HTTP[i]
 		if err := name("http", t.Name); err != nil {
 			return err
+		}
+		if strings.HasPrefix(t.URL, "/") && !strings.HasPrefix(t.URL, "//") && base != nil && validURL(c.ProbeSubURL) {
+			t.URL = (&url.URL{Scheme: base.Scheme, Host: base.Host}).String() + t.URL
 		}
 		if !validURL(t.URL) {
 			return fmt.Errorf("http %s 的 url 不是 http(s) 地址", t.Name)

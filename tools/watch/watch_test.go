@@ -98,9 +98,15 @@ func TestSubURLFromProbeLinkAndScrub(t *testing.T) {
 	tok := "AbCdEfGhIjKlMnOpQrSt"
 	c := &Config{OpsToken: strings.Repeat("o", 32), ProbeSubURL: "https://panel.example.test/0123456789ab/" + tok}
 	c.Subscriptions = []SubTarget{{Name: "主域名"}, {Name: "订阅域名 A", Host: "sub-a.example.test"}}
+	c.HTTP = []HTTPTarget{{Name: "首页", URL: "/"}, {Name: "接口", URL: "/v1/site-config"}, {Name: "外站", URL: "https://other.example.test/x"}}
 	c.NodeSubscription = "主域名"
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
+	}
+	for i, want := range []string{"https://panel.example.test/", "https://panel.example.test/v1/site-config", "https://other.example.test/x"} {
+		if c.HTTP[i].URL != want || c.HTTP[i].Status != 200 {
+			t.Fatalf("http[%d] = %+v, want %s", i, c.HTTP[i], want)
+		}
 	}
 	if c.Subscriptions[1].URL != "https://sub-a.example.test/0123456789ab/"+tok {
 		t.Fatalf("host not swapped: %s", c.Subscriptions[1].URL)
