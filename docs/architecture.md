@@ -597,7 +597,7 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | P7 切换与删旧 | 安装脚本（Redis、单二进制、systemd、nginx）；删除旧代码、旧迁移、旧守卫（行数豁免表、RESERVED-TABLES、routebudget）；更新 README 和 `.agents/rules` | 全新测试机上安装成功；全部 e2e、Playwright、节点验收在新二进制上通过；仓库里不再有 `aegis-*` 命令和 `internal/domain` |
 | P8 换栈后 | 用旧成绩单作基线复测，再做性能与占用优化 | 第一轮（10-14）测面板静默占用、每个请求的数据库往返与慢 SQL、三个突发、真节点名单应用；结果见 README「路线图」 |
 
-每一步的提交都要求：本地 lint 和单测通过，PR 上的 CI 全绿。涉及认证、钱、迁移、节点通道的改动，合入前由没参与实现的一方做只读审查。
+每一步的提交都要求：本地 lint 和单测通过，PR 上的 CI 全绿。涉及认证、钱、迁移、节点通道的改动，合入前交给 GPT 审查线程做只读审查，写代码的模型不审自己的改动（reviewing-changes skill）。
 
 ---
 
