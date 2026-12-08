@@ -28,7 +28,8 @@ const brandTokens: Record<string, string> =
         '--brand-soft': '#dbe8fd', // 固定色
         '--brand-tint': '#f1f6fe', // 固定色
         '--on-brand': '#ffffff', // 固定色
-        ...brandDerived(IMPORT_BRAND, getComputedStyle(root).getPropertyValue('--bg').trim() || '#ffffff'),
+        '--bg': '#f3f4f7', // 固定色：偏蓝的灰底，和蓝色主题搭（12-08 定）
+        ...brandDerived(IMPORT_BRAND, '#f3f4f7'),
       }
 for (const [name, value] of Object.entries(brandTokens)) root.style.setProperty(name, value)
 
