@@ -1,0 +1,70 @@
+/* 开订阅的「买多久」（xiaobai 12-08 定先选套餐再选时长）：外观照确认页的 .tier，原生单选藏起来 */
+.period {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.period legend {
+  padding: 0;
+  margin-bottom: var(--space-8);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  color: var(--label-color);
+}
+
+.tiers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-8);
+}
+
+/* 正好四档排 2×2，不出现「3 + 1」落单（同确认页） */
+.tiers:has(> :nth-child(4):last-child) {
+  grid-template-columns: 1fr 1fr;
+}
+
+.tier {
+  position: relative;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-12) var(--space-16);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.tier input {
+  position: absolute;
+  inset: 0;
+  margin: 0; /* 几何 */
+  opacity: 0;
+  cursor: pointer;
+}
+
+.tier b {
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
+  color: var(--text-2);
+}
+
+.tier s {
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.tier:has(input:checked) {
+  box-shadow: 0 0 0 1.5px var(--link);
+  background: var(--surface-2);
+}
+
+.tier:has(input:checked) b {
+  color: var(--text);
+}
+
+.tier:has(input:focus-visible) {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}

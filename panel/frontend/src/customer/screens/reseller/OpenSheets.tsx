@@ -11,6 +11,7 @@ import { periodLabel } from '../common/purchase'
 import { useOpen, useRenew } from './queries'
 import { BATCH_MAX, parseLinks, parseOpen, resellerUnitPrice } from './logic'
 import css from './Reseller.module.css'
+import pick from './OpenSheets.module.css'
 
 // ---------------------------------------------------------------------------
 // 弹层：批量开、按链接续费、续费勾选的、品牌名、重置链接；销毁走长按确认
@@ -105,11 +106,11 @@ export function OpenSheet({ open, onClose, me, onOpened }: { open: boolean; onCl
         )}
         {plan && (
           // 原生单选：方向键换档、读屏都现成；外观照确认页的「买多久」小块
-          <fieldset className={css.period}>
+          <fieldset className={pick.period}>
             <legend>买多久</legend>
-            <div className={css.tiers}>
+            <div className={pick.tiers}>
               {plan.prices.map((pr) => (
-                <label key={pr.id} className={css.tier}>
+                <label key={pr.id} className={pick.tier}>
                   <input type="radio" name="reseller-price" checked={priceId === pr.id} onChange={() => setPriceId(pr.id)} />
                   <b>{periodLabel(pr.billing_interval, pr.interval_count)}</b>
                   <Num>{formatMoney(resellerUnitPrice(pr.unit_amount, me.discount_bp))}</Num>
