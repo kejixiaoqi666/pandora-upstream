@@ -4,6 +4,8 @@ import (
 	"context"
 	"strconv"
 	"strings"
+
+	"github.com/aegispanel/aegis/internal/pkg/ipintel"
 )
 
 // 云厂商来源告警：阿里云 / 腾讯云 / 华为云机房的地址拉订阅、却没命中任何规则（不是聊天软件的链接预览、不在名单里、
@@ -36,21 +38,60 @@ func cloudVendor(asName string) string {
 	return ""
 }
 
-// noteCloudPull 在热路径里登记一次「云厂商来源拉订阅、没命中规则」；分类只在这里按需算一次（lazyClass 有缓存）。
-func (s *Service) noteCloudPull(ctx context.Context, lc *lazyClass, ip string) {
+// cloudPullQueue 是待归类来源队列的容量；cloudPullBatch 是告警循环每趟最多归类几个（其余这趟丢掉，宁可少告）。
+const (
+	cloudPullQueue = 1024
+	cloudPullBatch = 256
+)
+
+// noteCloudPull 在订阅热路径里登记一次「放行了、没命中规则」的来源。
+// 这次判定已经归过类（开了机房 / 扫描器拦截或风险评分）就直接用，不多花；没归过类只非阻塞入队，满了就丢，
+// 归类（会读 IP 情报、可能查库）留给告警循环（processCloudPulls），不把锁等待和查库带进拉取。
+func (s *Service) noteCloudPull(lc *lazyClass, ip string) {
 	if s.class == nil || s.alerter == nil || !lc.addr.IsValid() {
 		return
 	}
-	cl := lc.get(ctx)
-	v := cloudVendor(cl.ASName)
-	if v == "" {
+	if lc.done {
+		s.tallyCloudPull(lc.cl, ip)
 		return
 	}
-	s.cloudPulls.note(listHit{ip: ip, scope: cl.ASName, vendor: v}, s.clock())
+	select {
+	case s.cloudQ <- cloudPull{addr: lc.addr, ip: ip}:
+	default:
+	}
 }
 
-// sendCloudPulls 由 checkAlerts 调：把今天新出现的云厂商来源逐个告警。
+// tallyCloudPull 认出阿里云 / 腾讯云 / 华为云就记下（同一天同一 IP 只记一次，见 listHitTally）。
+func (s *Service) tallyCloudPull(cl ipintel.Class, ip string) {
+	if v := cloudVendor(cl.ASName); v != "" {
+		s.cloudPulls.note(listHit{ip: ip, scope: cl.ASName, vendor: v}, s.clock())
+	}
+}
+
+// processCloudPulls 由告警循环调：取出入队的来源，同一 IP 这趟只归一次类，最多归 cloudPullBatch 个。
+func (s *Service) processCloudPulls(ctx context.Context) {
+	if s.class == nil {
+		return
+	}
+	seen := map[string]bool{}
+	for {
+		var p cloudPull
+		select {
+		case p = <-s.cloudQ:
+		default:
+			return
+		}
+		if seen[p.ip] || len(seen) >= cloudPullBatch {
+			continue
+		}
+		seen[p.ip] = true
+		s.tallyCloudPull(s.class.ClassifySource(ctx, p.addr), p.ip)
+	}
+}
+
+// sendCloudPulls 由 checkAlerts 调：先归类入队的来源，再把今天新出现的云厂商来源逐个告警。
 func (s *Service) sendCloudPulls(ctx context.Context) {
+	s.processCloudPulls(ctx)
 	day, hits, overflow := s.cloudPulls.take(s.clock())
 	d := strconv.FormatInt(day, 10)
 	for _, h := range hits {

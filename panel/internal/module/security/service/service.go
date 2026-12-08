@@ -137,12 +137,8 @@ type Service struct {
 	hits map[int64]int64
 	// surgeHour / surgeHits 是上一次命中突增告警的小时与当时的命中数（s.mu 保护），同一小时翻倍才再告一次
 	surgeHour, surgeHits int64
-	// scans 是今天在猜订阅链接的来源（告警用，alerts.go），零值可用
-	scans scanTally
-	// listHits 是新命中拦截名单的来源（告警用，alerts_listhit.go），同一来源 30 天告一次（New 里设 quiet）
-	listHits listHitTally
-	// cloudPulls 是今天从阿里云 / 腾讯云 / 华为云机房拉订阅、没命中规则的来源（告警用，alerts_cloud.go），零值可用
-	cloudPulls listHitTally
+	// 告警用的来源计数与云厂商来源队列（alerts_state.go）
+	alertTallies
 	// 自动临时封禁（autoban.go）：坏请求计数、到阈值的候选队列、今天封了几个（s.mu 保护后两个）
 	bans         *banTracker
 	banQueue     chan banCandidate
@@ -180,6 +176,7 @@ type Service struct {
 func New(r *repo.Repo, audit *auditsvc.Service, lim Limiter) *Service {
 	s := &Service{repo: r, audit: audit, lim: lim, events: make(chan model.Event, eventQueueSize), counters: map[counterKey]int64{}, hits: map[int64]int64{}, evSeen: map[eventKey]time.Time{}, memo: map[string]distinctMemo{}, leaks: make(chan leakEvent, 64), enum: newEnumTracker(), bans: newBanTracker(), banQueue: make(chan banCandidate, 256), blockHits: make(chan blockHit, blockReportQueue), probes: map[probeKey]*probeAgg{}, lsrc: map[loginKey]*loginAgg{}}
 	s.listHits.quiet = listHitQuiet
+	s.cloudQ = make(chan cloudPull, cloudPullQueue)
 	s.snap.Store(buildSnapshot(model.Settings{Mode: ModeMonitor}, nil))
 	return s
 }

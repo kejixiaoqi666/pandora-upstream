@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +112,58 @@ func TestCloudVendor(t *testing.T) {
 		if got := cloudVendor(as); got != want {
 			t.Fatalf("%q 应认成 %q，得到 %q", as, want, got)
 		}
+	}
+}
+
+// blockingClass 归类时卡住，直到 release 关闭（模拟 IP 情报锁等待或查库慢）。
+type blockingClass struct {
+	byAddr
+	release chan struct{}
+}
+
+func (b blockingClass) ClassifySource(ctx context.Context, a netip.Addr) ipintel.Class {
+	<-b.release
+	return b.byAddr.ClassifySource(ctx, a)
+}
+
+// 归类慢不能拖住订阅拉取：放行路径只入队，归类和计数在告警循环里做。
+func TestCloudPullDoesNotBlockOnClassifier(t *testing.T) {
+	ctx := context.Background()
+	s, al, _ := cloudSvc()
+	bc := blockingClass{byAddr: s.class.(byAddr), release: make(chan struct{})}
+	s.UseIPClass(bc)
+	done := make(chan string, 1)
+	go func() { done <- s.CheckPull(ctx, "203.0.113.10", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa") }()
+	select {
+	case got := <-done:
+		if got != DecisionPass {
+			t.Fatalf("没命中规则应放行，得到 %s", got)
+		}
+	case <-time.After(2 * time.Second):
+		close(bc.release)
+		t.Fatal("归类卡住时 CheckPull 不该跟着卡住")
+	}
+	close(bc.release)
+	s.checkAlerts(ctx)
+	if len(al.got) != 1 || !strings.Contains(al.got[0].Title, "阿里云") {
+		t.Fatalf("告警循环里归类后应告一次阿里云：%+v", al.got)
+	}
+}
+
+// 队列满了就丢，不阻塞（宁可少告）。
+func TestCloudPullQueueDropsWhenFull(t *testing.T) {
+	s, _, _ := cloudSvc()
+	for i := 0; i < cloudPullQueue; i++ {
+		s.cloudQ <- cloudPull{}
+	}
+	done := make(chan struct{})
+	go func() {
+		s.CheckPull(context.Background(), "203.0.113.20", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("队列满时入队应直接丢弃")
 	}
 }
