@@ -141,7 +141,7 @@ ship() {
   echo "已推 main → ${sha:0:9} 与标签 ${version}"
   local i run=""
   for i in $(seq 1 12); do
-    run="$(gh run list --workflow release.yml --branch "$version" --limit 1 --json databaseId,url --jq '.[0] | "\(.databaseId) \(.url)"' 2>/dev/null || true)"
+    run="$(gh run list --workflow release.yml --branch "$version" --limit 1 --json databaseId,url --jq '.[] | "\(.databaseId) \(.url)"' 2>/dev/null || true)"
     [ -z "$run" ] || break
     sleep 5
   done
