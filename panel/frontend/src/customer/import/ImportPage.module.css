@@ -88,6 +88,15 @@
   margin-left: auto;
 }
 
+/* 导入页的进度条用主题蓝（12-08 xiaobai 定）；快用完（≥ 80%）时仍是 kit 的警示色 */
+.barBrand > * {
+  background: var(--brand);
+}
+
+.after {
+  text-align: right;
+}
+
 .warn {
   color: var(--warn);
 }

@@ -116,8 +116,13 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
             </span>
           )}
         </div>
-        {ratio !== null && <Bar value={ratio} low={ratio >= 0.8} label="已用流量" />}
-        {(data.expired || data.pending) && <Meta size="sm">{data.expired ? '续费后这条链接自动恢复' : data.expire_text}</Meta>}
+        {ratio !== null && <Bar value={ratio} low={ratio >= 0.8} label="已用流量" className={ratio >= 0.8 ? undefined : css.barBrand} />}
+        {(data.expired || data.pending) && (
+          // 和右边的状态、进度条右端对齐
+          <div className={css.after}>
+            <Meta size="sm">{data.expired ? '续费后这条链接自动恢复' : data.expire_text}</Meta>
+          </div>
+        )}
       </section>
       {data.expired && data.renew_url && (
         <Btn full className={css.action} href={data.renew_url}>
