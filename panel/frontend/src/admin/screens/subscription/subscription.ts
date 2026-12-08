@@ -18,6 +18,9 @@ export const subscriptionExtrasSchema = z.object({
   import_shortlink_url: z.string(),
   // 老版本后端没有这一项，缺省当没填
   import_telegram_url: z.string().default(''),
+  // 订阅导入限时（防泄露）：老版本后端没有，缺省当关
+  import_guard: z.enum(['off', 'first', 'window']).default('off'),
+  import_guard_minutes: z.number().int().default(5),
 })
 export type SubscriptionExtras = z.output<typeof subscriptionExtrasSchema>
 
@@ -31,6 +34,26 @@ export interface ExtrasForm {
   shortlink: string
   /** 导入页「一键加入 TG 群」的群链接，空为不显示 */
   telegram: string
+  /** 订阅导入限时：off 不限 / first 导入一次后失效 / window 限时导入 */
+  importGuard: string
+  /** 导入窗口分钟数（输入框原文） */
+  importMinutes: string
+}
+
+/** 订阅导入限时的三种模式（与后端 settings 的 ImportGuard* 同值） */
+export const IMPORT_GUARD_OPTIONS = [
+  { value: 'off', label: '不限（链接长期可导入）' },
+  { value: 'first', label: '导入一次后失效' },
+  { value: 'window', label: '限时导入，时间到失效' },
+] as const
+
+/** 导入窗口分钟数：1–60 的正整数，合法回 null */
+export function importMinutesError(text: string): string | null {
+  const trimmed = text.trim()
+  if (!/^\d+$/.test(trimmed)) return '导入时限要在 1 到 60 分钟之间'
+  const n = Number(trimmed)
+  if (n < 1 || n > 60) return '导入时限要在 1 到 60 分钟之间'
+  return null
 }
 
 export function extrasFormFrom(s: SubscriptionExtras): ExtrasForm {
@@ -41,6 +64,8 @@ export function extrasFormFrom(s: SubscriptionExtras): ExtrasForm {
     fetchLimit: String(s.fetch_limit_per_hour),
     shortlink: s.import_shortlink_url,
     telegram: s.import_telegram_url,
+    importGuard: s.import_guard,
+    importMinutes: String(s.import_guard_minutes),
   }
 }
 
@@ -66,6 +91,13 @@ export function extrasBody(form: ExtrasForm, saved: SubscriptionExtras): { body:
   const limit = Number(form.fetchLimit.trim())
   if (fetchLimitError(form.fetchLimit) === null && limit !== saved.fetch_limit_per_hour) {
     body.fetch_limit_per_hour = limit
+  }
+  if (form.importGuard !== saved.import_guard && IMPORT_GUARD_OPTIONS.some((o) => o.value === form.importGuard)) {
+    body.import_guard = form.importGuard as SubscriptionExtras['import_guard']
+  }
+  const minutes = Number(form.importMinutes.trim())
+  if (importMinutesError(form.importMinutes) === null && minutes !== saved.import_guard_minutes) {
+    body.import_guard_minutes = minutes
   }
   return { body }
 }
@@ -145,6 +177,8 @@ export const CLIENT_FORMATS: readonly ClientFormat[] = [
 export function extrasAutoBuild(form: ExtrasForm, saved: SubscriptionExtras): { body: Partial<SubscriptionExtras> } | { errors: Record<string, string> } | null {
   const msg = form.fetchLimit.trim() !== String(saved.fetch_limit_per_hour) ? fetchLimitError(form.fetchLimit) : null
   if (msg) return { errors: { fetch_limit_per_hour: msg } }
+  const minMsg = form.importMinutes.trim() !== String(saved.import_guard_minutes) ? importMinutesError(form.importMinutes) : null
+  if (minMsg) return { errors: { import_guard_minutes: minMsg } }
   const { body } = extrasBody(form, saved)
   return Object.keys(body).length > 0 ? { body } : null
 }

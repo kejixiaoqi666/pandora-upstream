@@ -33,7 +33,7 @@ import {
 } from '../common/card-text'
 import { copyText } from '../../../core/clipboard'
 import { isLow, type Naming } from '../common/purchase'
-import type { Subscription, SubscriptionLink } from '../common/subscriptions'
+import { importGuardNote, type Subscription, type SubscriptionLink } from '../common/subscriptions'
 import css from './Copy.module.css'
 import { UsageWeek } from './UsageWeek'
 
@@ -50,7 +50,7 @@ export function Copy(props: {
   /** 站点名（眉标用） */
   site: string
   actions: CopyActions
-  /** 复制链接成功后的回调（页面接上报审计；测试渲染不接） */
+  /** 复制链接成功后的回调（页面接上开导入窗口；测试渲染不接） */
   onCopied?: (sub: Subscription) => void
   /** 多份时只显示选中的那份：其余的整块 hidden（浏览器测试靠 hidden 判断看不见） */
   hidden?: boolean
@@ -60,6 +60,9 @@ export function Copy(props: {
   const { sub, naming, link, site, actions, hidden, tabId, onCopied } = props
   const toast = useToast()
   const now = new Date()
+  // 订阅导入限时开着：不能自助换新链接（换链接会让已导入的节点全部失效，与防泄露冲突），复制链接时开导入窗口
+  const guard = link !== undefined && link.import.mode !== 'off'
+  const guardNote = guard ? importGuardNote(link.import) : null
 
   const expired = isExpiredNow(sub, now)
   const leak = leakSources(sub, link)
@@ -72,7 +75,9 @@ export function Copy(props: {
   async function copy() {
     if (!link?.url) return
     const ok = await copyText(link.url)
-    if (ok) onCopied?.(sub)
+    if (ok) {
+      onCopied?.(sub)
+    }
     toast(
       ok ? `已复制「${naming.sn(sub)}」的链接（····${tail}）` : '复制失败，请稍后再试',
       ok ? 'ok' : 'danger',
@@ -172,10 +177,13 @@ export function Copy(props: {
             <div className={css.leak}>
               <span>
                 近 24 小时有 {leak} 个地方在用，超过 {sub.device_limit} 台的上限，可能泄露了。
+                {guard && <>如需换新链接，请到<a href={href('/tickets')}>工单支持</a>联系我们。</>}
               </span>
-              <Btn tone="danger" size="sm" onClick={() => actions.onRotate(sub)}>
-                换新链接
-              </Btn>
+              {!guard && (
+                <Btn tone="danger" size="sm" onClick={() => actions.onRotate(sub)}>
+                  换新链接
+                </Btn>
+              )}
             </div>
           )}
           <div className={css.heroFoot}>
@@ -325,10 +333,11 @@ export function Copy(props: {
           <Row icon="swap" title="换个套餐" sub={changeHint(sub)} href={href(`/subs/${sub.id}/change`)} />
         )}
         {!showNameNudge && <Row icon="edit" title="备注" onClick={() => actions.onRename(sub)} />}
-        {!expired && link?.url && leak === null && (
+        {!expired && link?.url && leak === null && !guard && (
           <Row icon="renew" title="换新链接" sub="旧链接立刻失效，App 里要重新添加" onClick={() => actions.onRotate(sub)} />
         )}
       </Rows>
+      {!expired && guardNote && <p className={css.aside}>{guardNote}</p>}
       {expired && sub.reset_price !== null && (
         <p className={css.aside}>重置流量要在用着的套餐上办，先续费就能接着用。</p>
       )}

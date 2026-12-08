@@ -651,7 +651,7 @@ const users_: MockModule = {
       const owner = users.find((u) => u.subs.some((s) => s.id === ctx.params.id))
       const sub = owner?.subs.find((s) => s.id === ctx.params.id)
       if (!owner || !sub) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
-      ctx.send(200, { user_email: owner.email, url: `https://sub.example.test/s/${sub.token}` })
+      ctx.send(200, { user_email: owner.email, url: `https://sub.example.test/s/${sub.token}`, import_open_until: null })
     },
 
     // 人工调账：幂等 admin_user_balance_adjust

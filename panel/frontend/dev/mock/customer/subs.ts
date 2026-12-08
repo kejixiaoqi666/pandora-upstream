@@ -3,6 +3,16 @@ import { readStrict } from './billing.ts'
 import { clientName, gate, linkUrl, newToken, customerState, subscriptionView } from './fixtures.ts'
 import { normalizeLabel } from './purchase.ts'
 import { mockNow } from '../clock.ts'
+import { extras } from '../admin/subscription.ts'
+
+/** 订阅导入限时（同 Go subscription/service/import_window.go）：每份的导入窗口关到什么时候 */
+const importOpenUntil = new Map<string, string>()
+
+function importWindow(subId: string) {
+  const until = importOpenUntil.get(subId) ?? null
+  const open = extras.import_guard !== 'off' && until !== null && new Date(until).getTime() > mockNow()
+  return { mode: extras.import_guard, minutes: extras.import_guard_minutes, open_until: open ? until : null }
+}
 
 const MINUTE_MS = 60_000
 const DAY_MS = 86_400_000
@@ -60,6 +70,7 @@ export const subs: MockModule = {
           last_fetched_at: s.lastFetchedAt,
           distinct_sources_24h: s.sources24h,
           expired: s.status === 'expired' || new Date(s.current_period_end).getTime() <= mockNow(),
+          import: importWindow(s.id),
         }))
       ctx.send(200, { links })
     },
@@ -73,11 +84,24 @@ export const subs: MockModule = {
       ctx.send(200, { count: sub.nodes.length, nodes: sub.nodes })
     },
 
+    // 订阅导入限时：开着才开窗（关着回 mode=off）；不属于本人或没有有效凭据 404
+    'POST /v1/me/subscriptions/:id/import-open': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const sub = customerState(ctx.user.userId).subs.find((s) => s.id === ctx.params.id)
+      if (!sub || sub.token === null) return ctx.fail(404, 'not_found', '资源不存在')
+      if (extras.import_guard === 'off') return ctx.send(200, { mode: 'off', minutes: extras.import_guard_minutes, open_until: null })
+      const until = new Date(mockNow() + extras.import_guard_minutes * MINUTE_MS).toISOString()
+      importOpenUntil.set(sub.id, until)
+      ctx.send(200, { mode: extras.import_guard, minutes: extras.import_guard_minutes, open_until: until })
+    },
+
     // 无 body、不幂等：每次调用都再换一次，旧凭据立即作废，拉取统计从零开始；只换这一份
     'POST /v1/me/subscriptions/:id/rotate': (ctx) => {
       const state = customerState(ctx.user.userId)
       const sub = state.subs.find((s) => s.id === ctx.params.id)
       if (!sub) return ctx.fail(404, 'not_found', '资源不存在')
+      // 导入限时开着时不能自助换链接（subscription.ErrRotateImportGuard）
+      if (extras.import_guard !== 'off') return ctx.fail(409, 'conflict', '已开启订阅防泄露，不能自助换新链接；需要时请联系客服')
       const now = mockNow()
       const wait = rotateWait(
         sub.rotations,

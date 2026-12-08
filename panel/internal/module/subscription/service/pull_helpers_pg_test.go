@@ -29,13 +29,29 @@ type fakeDelivery struct {
 	prefix string
 	limit  int
 	calls  int
+	// guard / guardMinutes 是订阅导入限时（缺省关）
+	guard        string
+	guardMinutes int
 }
 
 func (f *fakeDelivery) SubscriptionDelivery(context.Context) (settingssvc.SubscriptionDelivery, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
-	return settingssvc.SubscriptionDelivery{PathPrefix: f.prefix, FetchLimitPerHour: f.limit}, nil
+	guard, minutes := f.guard, f.guardMinutes
+	if guard == "" {
+		guard = settingssvc.ImportGuardOff
+	}
+	if minutes == 0 {
+		minutes = settingssvc.DefaultImportGuardMinutes
+	}
+	return settingssvc.SubscriptionDelivery{PathPrefix: f.prefix, FetchLimitPerHour: f.limit, ImportGuard: guard, ImportGuardMinutes: minutes}, nil
+}
+
+func (f *fakeDelivery) setGuard(mode string, minutes int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.guard, f.guardMinutes = mode, minutes
 }
 
 // SiteURL 是测试里的主域名（与真 settings 同形：以 / 结尾）。

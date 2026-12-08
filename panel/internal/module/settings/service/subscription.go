@@ -42,11 +42,14 @@ type SubscriptionDelivery struct {
 	PathPrefix string
 	// FetchLimitPerHour 是每条凭据每小时的拉取上限
 	FetchLimitPerHour int
+	// ImportGuard 是导入限时模式（ImportGuardOff / First / Window），ImportGuardMinutes 是窗口分钟数（subscription_extras.go）
+	ImportGuard        string
+	ImportGuardMinutes int
 }
 
 // SubscriptionDelivery 读订阅分发的设置；前缀还没有时生成并落库（只发生一次）。
 func (s *Service) SubscriptionDelivery(ctx context.Context) (SubscriptionDelivery, error) {
-	vals, err := s.store.Values(ctx, []string{keySubscriptionPathPrefix, keySubscriptionFetchLimit})
+	vals, err := s.store.Values(ctx, []string{keySubscriptionPathPrefix, keySubscriptionFetchLimit, keySubscriptionImportGuard, keySubscriptionImportGuardMinutes})
 	if err != nil {
 		return SubscriptionDelivery{}, err
 	}
@@ -55,6 +58,10 @@ func (s *Service) SubscriptionDelivery(ctx context.Context) (SubscriptionDeliver
 		return SubscriptionDelivery{}, err
 	}
 	limit, err := decodeFetchLimit(vals)
+	if err != nil {
+		return SubscriptionDelivery{}, err
+	}
+	guard, minutes, err := decodeImportGuard(vals)
 	if err != nil {
 		return SubscriptionDelivery{}, err
 	}
@@ -71,7 +78,7 @@ func (s *Service) SubscriptionDelivery(ctx context.Context) (SubscriptionDeliver
 		// 库里的值被手工改坏：照内部错误处理，不自动重生成（会让已发出的链接全部失效）
 		return SubscriptionDelivery{}, errs.Wrap(errs.Internal, fmt.Errorf("settings: %s 不是 12 位十六进制", keySubscriptionPathPrefix))
 	}
-	return SubscriptionDelivery{PathPrefix: prefix, FetchLimitPerHour: limit}, nil
+	return SubscriptionDelivery{PathPrefix: prefix, FetchLimitPerHour: limit, ImportGuard: guard, ImportGuardMinutes: minutes}, nil
 }
 
 // ensurePathPrefix 补上前缀：生成一个随机值，只在键不存在时写入（ON CONFLICT DO NOTHING），再读回库里的值。

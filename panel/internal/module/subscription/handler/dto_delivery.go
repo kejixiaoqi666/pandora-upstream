@@ -14,6 +14,8 @@ type subscriptionLinkResponse struct {
 	LastFetchedAt   *time.Time `json:"last_fetched_at"`
 	DistinctSources int        `json:"distinct_sources_24h"`
 	Expired         bool       `json:"expired"`
+	// Import 是订阅导入限时的设置与这一份的导入窗口
+	Import importWindowResponse `json:"import"`
 }
 
 // subscriptionLinksResponse 是用户端链接列表。
@@ -77,6 +79,7 @@ func toLinksResponse(in []service.Link) subscriptionLinksResponse {
 			LastFetchedAt:   utcPtr(l.LastFetchedAt),
 			DistinctSources: l.DistinctSources24h,
 			Expired:         l.Expired,
+			Import:          toImportWindowResponse(l.Import),
 		})
 	}
 	return out
@@ -111,6 +114,23 @@ func toUsageResponse(u service.DailyUsage) usageResponse {
 type adminRevealResponse struct {
 	UserEmail string `json:"user_email"`
 	URL       string `json:"url"`
+	// ImportOpenUntil：订阅导入限时开着时，这次复制同时开的导入窗口关到什么时候；没开为 null
+	ImportOpenUntil *time.Time `json:"import_open_until"`
+}
+
+// importWindowResponse 是订阅导入限时的设置与这一份的导入窗口。mode：off / first / window。
+type importWindowResponse struct {
+	Mode      string     `json:"mode"`
+	Minutes   int        `json:"minutes"`
+	OpenUntil *time.Time `json:"open_until"`
+}
+
+func toImportWindowResponse(w service.ImportWindow) importWindowResponse {
+	mode := w.Mode
+	if mode == "" {
+		mode = "off"
+	}
+	return importWindowResponse{Mode: mode, Minutes: w.Minutes, OpenUntil: utcPtr(w.OpenUntil)}
 }
 
 // adminTerminateResponse 是后台终止订阅的回应。

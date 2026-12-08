@@ -71,7 +71,8 @@ export const rotatedSchema = z.object({ user_email: z.string(), old_revoked: z.l
 // 终止订阅：回属主邮箱，订阅立即到期、续费窗口关闭、链接吊销
 export const terminatedSchema = z.object({ user_email: z.string(), terminated: z.literal(true) }).strict()
 // 例外：「复制订阅地址」是受控放开的唯一一处——要重新认证、要原因、写审计；响应只有属主邮箱与地址（含令牌），不进任何持久 state
-export const revealedSchema = z.object({ user_email: z.string(), url: z.string().min(1) }).strict()
+// import_open_until：订阅导入限时开着时，这次复制同时开的导入窗口关到什么时候（老版本后端没有这一项）
+export const revealedSchema = z.object({ user_email: z.string(), url: z.string().min(1), import_open_until: z.string().nullable().optional() }).strict()
 export const balanceSchema = z.object({ balance: int })
 // POST v1/subscriptions/{id}/extend：billing.AdminExtendOutput（无 omitempty）
 export const extendedSchema = z.object({

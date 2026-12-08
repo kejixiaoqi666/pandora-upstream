@@ -20,3 +20,4 @@ globs:
 - 签凭据的关：凡是签出或恢复凭据的入口（现在是 `rotateLocked`，用户端、后台、分销商换链接都经它），关窗的订阅都要先过「此刻在服务」（`grantOnlyServing`）这一关，不在服务的不签：节点续费改放的 `bindingUsable` 对关窗的那份看链接还算不算数，给不在服务的订阅签出新凭据会让它又算「能用」。以后新加签凭据的入口照这条接
 - 后台换链接通知属主（用户 10-21 定）：`AdminRotate` 在同一事务里调 `LinkNotifier.LinkRotatedByAdmin`（`service/link_notify.go`，app 适配到 notify 的 `NotifyLinkRotated`，模板 `subscription.link_rotated`），返回错误时换链接一起回滚；用户端 `MyRotate` 不通知。加时长、加流量、重置流量不通知。`LinkNotifier` 在 `MissingPorts` 里
 - 备注名：`NormalizeLabel`（`service/label.go`），配置名 `render.ProfileName`（`render/profile.go`）；路由 `sub_rename` 每分钟 10 次（`handler/handler.go`）
+- 订阅导入限时开着时（`subscription.import_guard` 不是 off）：`MyRotate` 回 `ErrRotateImportGuard`（409，「已开启订阅防泄露，不能自助换新链接」），两者冲突（换链接会换节点身份，已导入的全部失效）；后台 `AdminRotate` 不受影响（安全事件用）。`MyLinks` 每条带 `Import`（设置与本份窗口），见 `module-subscription-pull.md`「订阅导入限时」

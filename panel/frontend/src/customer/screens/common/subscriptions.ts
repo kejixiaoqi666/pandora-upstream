@@ -14,6 +14,14 @@ export { isLive, subscriptionSchema, useSubscriptions, type Subscription } from 
 // ---------------------------------------------------------------------------
 // GET v1/me/subscription-links：active 凭据，含过期 30 天内订阅的（expired 为真、只读），按 subscription_id 配对
 // ---------------------------------------------------------------------------
+// 订阅导入限时：mode 为 off 不限；first 导入一次后失效；window 限时导入。open_until 是这一份的导入窗口关到什么时候
+export const importWindowSchema = z.object({
+  mode: z.enum(['off', 'first', 'window']),
+  minutes: z.number().int(),
+  open_until: z.string().nullable(),
+})
+export type ImportWindow = z.output<typeof importWindowSchema>
+
 const subscriptionLinkSchema = z.object({
   subscription_id: z.string(),
   url: z.string(),
@@ -22,6 +30,8 @@ const subscriptionLinkSchema = z.object({
   distinct_sources_24h: z.number().int(),
   // 订阅已过期、链接暂停（只读展示；续费后原链接自动恢复，过期期间不能更换）
   expired: z.boolean(),
+  // 订阅导入限时（防泄露）：老版本后端没有这一项，缺省当关
+  import: importWindowSchema.default({ mode: 'off', minutes: 5, open_until: null }),
 })
 export type SubscriptionLink = z.output<typeof subscriptionLinkSchema>
 
@@ -51,6 +61,38 @@ export function useReportLinkCopied() {
 }
 
 // ---------------------------------------------------------------------------
+// POST v1/me/subscriptions/{id}/import-open：订阅导入限时开着时，点「添加到 App / 复制链接」开这一份的导入窗口。
+// 只在链接列表说限时开着时才发（关着不发，免得多一条审计）；成功后把窗口写回链接缓存，界面显示「几点前可导入」。
+// 失败不打扰用户：窗口没开，导入会失败，用户再点一次即可
+// ---------------------------------------------------------------------------
+export function useOpenImport() {
+  const api = useApi()
+  const client = useQueryClient()
+  return (subscriptionId: string) => {
+    const links = client.getQueryData<z.output<typeof linksSchema>>(LINKS_KEY)
+    const link = links?.links.find((l) => l.subscription_id === subscriptionId)
+    if (!link || link.import.mode === 'off') return
+    void api
+      .post(`v1/me/subscriptions/${encodeURIComponent(subscriptionId)}/import-open`, importWindowSchema)
+      .then((w) => {
+        client.setQueryData<z.output<typeof linksSchema>>(LINKS_KEY, (old) =>
+          old ? { links: old.links.map((l) => (l.subscription_id === subscriptionId ? { ...l, import: w } : l)) } : old,
+        )
+      })
+      .catch(() => {})
+  }
+}
+
+/** 限时开着时给用户看的一句话；关着回 null */
+export function importGuardNote(w: ImportWindow | undefined): string | null {
+  if (!w || w.mode === 'off') return null
+  const tail = '已经添加的线路照常能用；想再添加或更新订阅，回这里再点「添加到 App」或「复制链接」。用本站 App 不受限制。'
+  return w.mode === 'first'
+    ? `为防链接外泄，点「添加到 App」或「复制链接」后 ${w.minutes} 分钟内可以添加一次，添加成功后这条链接就不能再用来添加。${tail}`
+    : `为防链接外泄，点「添加到 App」或「复制链接」后 ${w.minutes} 分钟内可以添加，过时就不能再添加。${tail}`
+}
+
+// ---------------------------------------------------------------------------
 // POST v1/me/subscriptions/{id}/rotate：无 body、不幂等（每次调用都再换一次），
 // 按钮在请求期间禁用防连点；成功后先用返回的 url 覆盖显示，再重拉链接统计
 // ---------------------------------------------------------------------------
@@ -63,7 +105,7 @@ export function useRotateLink() {
     mutationFn: (subscriptionId: string) => api.post(`v1/me/subscriptions/${encodeURIComponent(subscriptionId)}/rotate`, rotateSchema),
     onSuccess: ({ url }, subscriptionId) => {
       client.setQueryData<z.output<typeof linksSchema>>(LINKS_KEY, (old) => {
-        const fresh: SubscriptionLink = { subscription_id: subscriptionId, url, fetch_count: 0, last_fetched_at: null, distinct_sources_24h: 0, expired: false }
+        const fresh: SubscriptionLink = { subscription_id: subscriptionId, url, fetch_count: 0, last_fetched_at: null, distinct_sources_24h: 0, expired: false, import: old?.links.find((l) => l.subscription_id === subscriptionId)?.import ?? { mode: 'off', minutes: 5, open_until: null } }
         const rest = (old?.links ?? []).filter((l) => l.subscription_id !== subscriptionId)
         return { links: [...rest, fresh] }
       })

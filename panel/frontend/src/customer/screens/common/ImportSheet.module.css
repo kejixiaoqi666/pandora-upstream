@@ -145,3 +145,11 @@
     box-sizing: border-box;
   }
 }
+
+/* 订阅导入限时的说明：紧跟「添加的是」，提醒限时与再次导入的办法 */
+.guard {
+  margin: 0;
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-body);
+  color: var(--text-2);
+}

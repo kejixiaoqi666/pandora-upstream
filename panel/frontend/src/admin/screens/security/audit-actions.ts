@@ -236,6 +236,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['subscription.extended', '订阅加时长'],
   // 不是审计动作，是访问日志给订阅拉取行起的名字
   ['subscription.fetch', '拉取订阅'],
+  ['subscription.import_opened', '用户开订阅导入窗口'],
   ['subscription.label_changed', '用户改订阅备注'],
   ['subscription.link_copied', '用户复制订阅链接'],
   ['subscription.link_revealed_by_admin', '后台查看订阅链接'],

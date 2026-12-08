@@ -37,6 +37,8 @@ type PullRow struct {
 	TrafficPeriodEnd *time.Time `gorm:"column:traffic_period_end"`
 	// TrafficBonus 是同一行配额上送的量（bonus_value）；没有配额行为 nil
 	TrafficBonus *int64 `gorm:"column:traffic_bonus"`
+	// ImportOpenUntil 是这条凭据的导入窗口关到什么时候（订阅导入限时，迁移 00221）；nil 表示没开
+	ImportOpenUntil *time.Time `gorm:"column:import_open_until"`
 }
 
 // PullByTokenHash 按令牌哈希读拉取所需的一行；没有返回 false。
@@ -49,6 +51,7 @@ func (r *Repo) PullByTokenHash(ctx context.Context, hash []byte, now time.Time) 
 		       sc.token_hash,
 		       sc.status AS credential_status,
 		       sc.grace_until,
+		       sc.import_open_until,
 		       s.id AS subscription_id,
 		       s.user_id,
 		       s.plan_id,
@@ -85,6 +88,33 @@ func (r *Repo) PullByTokenHash(ctx context.Context, hash []byte, now time.Time) 
 	return row, true, nil
 }
 
+// OpenImport 把凭据的导入窗口开到 until（订阅导入限时）：只对还有效（active）的凭据生效，返回是否改到。
+// 窗口已经开得更晚时不往回缩（多次点击取最晚的那次）。
+func (r *Repo) OpenImport(ctx context.Context, credID uuid.UUID, until time.Time) (bool, error) {
+	res := r.d.Conn(ctx).Exec(
+		`UPDATE subscription_credentials SET import_open_until = GREATEST(COALESCE(import_open_until, ?), ?)
+		  WHERE id = ? AND status = 'active'`,
+		until, until, credID,
+	)
+	if res.Error != nil {
+		return false, mapErr(res.Error)
+	}
+	return res.RowsAffected > 0, nil
+}
+
+// ConsumeImport 用掉一次导入窗口（「导入一次后失效」模式）：窗口还开着（晚于 now）才清空并返回 true；
+// 并发的两次拉取只有一次能拿到 true。
+func (r *Repo) ConsumeImport(ctx context.Context, credID uuid.UUID, now time.Time) (bool, error) {
+	res := r.d.Conn(ctx).Exec(
+		"UPDATE subscription_credentials SET import_open_until = NULL WHERE id = ? AND import_open_until > ?",
+		credID, now,
+	)
+	if res.Error != nil {
+		return false, mapErr(res.Error)
+	}
+	return res.RowsAffected > 0, nil
+}
+
 // TouchCredential 记一次拉取：fetch_count + 1、last_fetched_at = at。
 func (r *Repo) TouchCredential(ctx context.Context, credID uuid.UUID, at time.Time) error {
 	err := r.d.Conn(ctx).Exec(
@@ -106,6 +136,7 @@ type LinkRow struct {
 	PeriodEnd       time.Time  `gorm:"column:period_end"`
 	Permanent       bool       `gorm:"column:permanent"`
 	RenewalClosedAt *time.Time `gorm:"column:renewal_closed_at"`
+	ImportOpenUntil *time.Time `gorm:"column:import_open_until"`
 }
 
 // LinksByUser 读用户每份不是分销的订阅上 status='active' 的凭据，按凭据创建时间倒序：续费窗口没关的，
@@ -118,6 +149,7 @@ func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since, now tim
 		       sc.token_encrypted,
 		       sc.fetch_count,
 		       sc.last_fetched_at,
+		       sc.import_open_until,
 		       (SELECT count(DISTINCT f.ip_hash)::int
 		          FROM subscription_fetch_log f
 		         WHERE f.credential_id = sc.id AND f.result = 'ok' AND f.fetched_at > ? AND NOT f.ops) AS distinct_sources,

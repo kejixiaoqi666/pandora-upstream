@@ -31,6 +31,12 @@ func (s *Service) MyRotate(ctx context.Context, subID uuid.UUID) (string, error)
 	if err != nil {
 		return "", err
 	}
+	if guard, err := s.importGuardOf(ctx, d); err != nil {
+		return "", err
+	} else if guard.Guarded() {
+		// 导入限时开着时不能自助换链接（后台替换不受影响，安全事件用）
+		return "", ErrRotateImportGuard
+	}
 	var token string
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		sub, err := s.lockOwned(ctx, subID, &p.UserID)
@@ -152,6 +158,10 @@ func (s *Service) AdminReveal(ctx context.Context, subID uuid.UUID, reason strin
 	if err != nil {
 		return AdminRevealResult{}, err
 	}
+	guard, err := s.importGuardOf(ctx, d)
+	if err != nil {
+		return AdminRevealResult{}, err
+	}
 	var out AdminRevealResult
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		sub, err := s.lockForAdmin(ctx, subID)
@@ -177,13 +187,22 @@ func (s *Service) AdminReveal(ctx context.Context, subID uuid.UUID, reason strin
 		if err != nil {
 			return err
 		}
-		if err := s.writeAudit(ctx, ActionLinkRevealedByAdmin, sub.ID, map[string]any{
-			"reason":  reason,
-			"user_id": sub.UserID.String(),
-		}); err != nil {
+		// 导入限时开着时顺带开导入窗口：后台复制给用户的链接要能导入
+		openUntil, err := s.openImportLocked(ctx, guard, sub.ID)
+		if err != nil {
 			return err
 		}
-		out = AdminRevealResult{SubscriptionID: sub.ID, UserEmail: emails[sub.UserID], URL: linkURL(base, prefix, string(plain))}
+		data := map[string]any{
+			"reason":  reason,
+			"user_id": sub.UserID.String(),
+		}
+		if openUntil != nil {
+			data["import_minutes"] = guard.Minutes
+		}
+		if err := s.writeAudit(ctx, ActionLinkRevealedByAdmin, sub.ID, data); err != nil {
+			return err
+		}
+		out = AdminRevealResult{SubscriptionID: sub.ID, UserEmail: emails[sub.UserID], URL: linkURL(base, prefix, string(plain)), ImportOpenUntil: openUntil}
 		return nil
 	})
 	if err != nil {

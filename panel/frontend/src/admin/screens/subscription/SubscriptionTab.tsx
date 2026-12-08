@@ -1,9 +1,10 @@
 import { useApi } from '../../../shell/runtime'
-import { Card, Input, QueryView } from '../../../ui'
+import { Card, Input, QueryView, Select } from '../../../ui'
 import { SettingRow, useAutoSave } from '../../kit'
 import {
   extrasAutoBuild,
   extrasFormFrom,
+  IMPORT_GUARD_OPTIONS,
   subscriptionExtrasSchema,
   type ExtrasForm,
   type SubscriptionExtras,
@@ -124,6 +125,24 @@ function ExtrasFormView({ saved }: { saved: SubscriptionExtras }) {
           {...auto.text('telegram', 'import_telegram_url')}
         />
       </div>
+      <div className={css.extrasField}>
+        <Select
+          label="订阅防泄露（导入限时）"
+          hint="第三方客户端只在用户点添加后可导入"
+          options={IMPORT_GUARD_OPTIONS}
+          {...auto.pick('importGuard', 'import_guard')}
+        />
+      </div>
+      {auto.form.importGuard !== 'off' && (
+        <div className={css.extrasField}>
+          <Input
+            label={auto.form.importGuard === 'first' ? '导入窗口（没人导入时也到点关）' : '导入窗口'}
+            suffix="分钟"
+            inputMode="numeric"
+            {...auto.text('importMinutes', 'import_guard_minutes')}
+          />
+        </div>
+      )}
     </Card>
   )
 }

@@ -28,6 +28,10 @@ func (s *Service) MyLinks(ctx context.Context) ([]Link, error) {
 	if err != nil {
 		return nil, err
 	}
+	guard, err := s.importGuardOf(ctx, d)
+	if err != nil {
+		return nil, err
+	}
 	now := s.clock()
 	rows, err := s.repo.LinksByUser(ctx, p.UserID, now.Add(-linkSourceWindow), now)
 	if err != nil {
@@ -61,7 +65,12 @@ func (s *Service) MyLinks(ctx context.Context) ([]Link, error) {
 			plog.From(ctx).Warn("订阅链接解封失败，跳过", zap.String("subscription_id", row.SubscriptionID.String()))
 			continue
 		}
+		imp := guard
+		if guard.Guarded() && row.ImportOpenUntil != nil && row.ImportOpenUntil.After(now) {
+			imp.OpenUntil = row.ImportOpenUntil
+		}
 		out = append(out, Link{
+			Import:             imp,
 			SubscriptionID:     row.SubscriptionID,
 			URL:                linkURL(base, prefix, string(plain)),
 			FetchCount:         row.FetchCount,

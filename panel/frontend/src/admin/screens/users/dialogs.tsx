@@ -228,8 +228,11 @@ export function RevealDialog({
     setBusy(true)
     try {
       const r = await api.post(`v1/subscriptions/${encodeURIComponent(subscriptionId)}/reveal`, revealedSchema, { body: {} })
+      const importNote = r.import_open_until
+        ? `；订阅防泄露开着，这条地址 ${new Date(r.import_open_until).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 前可以导入`
+        : ''
       if (await copyText(r.url)) {
-        toast(`已复制 ${r.user_email} 的订阅地址，这次查看已写入审计`)
+        toast(`已复制 ${r.user_email} 的订阅地址，这次查看已写入审计${importNote}`)
         close()
       } else {
         setManualUrl(r.url)

@@ -25,7 +25,8 @@ async function decode(ctx: MockContext, shape: Record<string, 'boolean' | 'strin
   return { ok: true, body }
 }
 
-const extras: { info_nodes: boolean; protocol_prefix: boolean; clash_fake_ip: boolean; fetch_limit_per_hour: number; host_rewrites: Json[]; import_shortlink_url: string; import_telegram_url: string } = {
+// 订阅导入限时与用户端共用（customer 侧的链接列表、开导入窗口、换链接都看它）
+export const extras: { info_nodes: boolean; protocol_prefix: boolean; clash_fake_ip: boolean; fetch_limit_per_hour: number; host_rewrites: Json[]; import_shortlink_url: string; import_telegram_url: string; import_guard: 'off' | 'first' | 'window'; import_guard_minutes: number } = {
   info_nodes: false,
   protocol_prefix: false,
   clash_fake_ip: false,
@@ -33,6 +34,8 @@ const extras: { info_nodes: boolean; protocol_prefix: boolean; clash_fake_ip: bo
   host_rewrites: [],
   import_shortlink_url: '',
   import_telegram_url: '',
+  import_guard: 'off',
+  import_guard_minutes: 5,
 }
 
 // ---------------------------------------------------------------------------
@@ -157,7 +160,7 @@ export const subscriptionModule: MockModule = {
       ctx.send(200, { ...extras })
     },
     'POST /v1/settings/subscription': async (ctx) => {
-      const d = await decode(ctx, { info_nodes: 'boolean', protocol_prefix: 'boolean', clash_fake_ip: 'boolean', fetch_limit_per_hour: 'int', host_rewrites: 'array', import_shortlink_url: 'string', import_telegram_url: 'string' })
+      const d = await decode(ctx, { info_nodes: 'boolean', protocol_prefix: 'boolean', clash_fake_ip: 'boolean', fetch_limit_per_hour: 'int', host_rewrites: 'array', import_shortlink_url: 'string', import_telegram_url: 'string', import_guard: 'string', import_guard_minutes: 'int' })
       if (!d.ok) return reply(ctx, d.result)
       const b = d.body
       // 先校验完再改状态，4xx 时内存里的设置保持原样
@@ -165,6 +168,16 @@ export const subscriptionModule: MockModule = {
         const n = b.fetch_limit_per_hour as number
         if (n < 1 || n > 10000) {
           return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { fetch_limit_per_hour: '每小时拉取上限要在 1 到 10000 之间' }))
+        }
+      }
+      // 同 Go settings 的 SetSubscriptionExtras：模式三选一，分钟 1–60
+      if (b.import_guard !== undefined && !['off', 'first', 'window'].includes(b.import_guard as string)) {
+        return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { import_guard: '导入限时只能选不限、导入一次后失效或限时导入' }))
+      }
+      if (b.import_guard_minutes !== undefined) {
+        const n = b.import_guard_minutes as number
+        if (n < 1 || n > 60) {
+          return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { import_guard_minutes: '导入时限要在 1 到 60 分钟之间' }))
         }
       }
       let shortlink: string | undefined
@@ -197,6 +210,8 @@ export const subscriptionModule: MockModule = {
       if (b.protocol_prefix !== undefined) extras.protocol_prefix = b.protocol_prefix as boolean
       if (b.clash_fake_ip !== undefined) extras.clash_fake_ip = b.clash_fake_ip as boolean
       if (b.fetch_limit_per_hour !== undefined) extras.fetch_limit_per_hour =b.fetch_limit_per_hour as number
+      if (b.import_guard !== undefined) extras.import_guard = b.import_guard as 'off' | 'first' | 'window'
+      if (b.import_guard_minutes !== undefined) extras.import_guard_minutes = b.import_guard_minutes as number
       ctx.send(200, { ...extras })
     },
   },

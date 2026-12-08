@@ -4,7 +4,7 @@ import { Btn, LinkChip } from '../../kit'
 import { copyText } from '../../../core/clipboard'
 import css from './LinkBox.module.css'
 import type { Naming } from './purchase'
-import { useReportLinkCopied, type Subscription } from './subscriptions'
+import { useOpenImport, useReportLinkCopied, type Subscription } from './subscriptions'
 
 // ---------------------------------------------------------------------------
 // 一份的链接框（原型 .link）：「链接 ····a3f9 [复制] [添加到 App]」+「App 里显示为：…」。
@@ -27,12 +27,16 @@ export function LinkBox({
 }) {
   const toast = useToast()
   const reportCopied = useReportLinkCopied()
+  const openImport = useOpenImport()
   const tail = naming.tail(sub)
 
   async function copy() {
     if (!url) return
     const ok = await copyText(url)
-    if (ok) reportCopied(sub.id)
+    if (ok) {
+      reportCopied(sub.id)
+      openImport(sub.id)
+    }
     toast(ok ? `已复制「${naming.sn(sub)}」的链接（····${tail}）` : '复制失败，请稍后再试', ok ? 'ok' : 'danger')
   }
 
