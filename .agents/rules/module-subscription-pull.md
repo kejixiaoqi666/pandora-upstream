@@ -51,7 +51,7 @@ globs:
 ## 订阅导入限时（防泄露，`service/import_window.go`）
 - 设置：settings 的 `subscription.import_guard`（`off` 缺省 / `first` 导入一次后关 / `window` 限时）与 `subscription.import_guard_minutes`（1–60，缺省 5），在订阅附加设置卡改，经 `SubscriptionDelivery` 每次现读，关掉立即生效
 - 窗口存在 `subscription_credentials.import_open_until`（迁移 00221）。只关「导入」：链接不换、`proxy_uuid` 不动，已导入客户端里的节点照常能连，只是不能再更新订阅
-- 拉取闸门 `importGuarded`（`service/pull.go`）只拦：开关开着、非分销订阅、非运维拉取、没带 `X-Pandora-Core-Types`（自家客户端）、判定是能拉（live / grantOnly）的那次；窗口关着记 `import_closed`（按（结果, 凭据, 来源）采样，同 revoked）后回 `ErrPullDenied`（伪装 404）。过期提示、私有 DoH 不经这一关
+- 拉取闸门 `importGuarded`（`service/pull.go`）只拦：开关开着、非分销订阅、非运维拉取、没带 `X-Pandora-Core-Types`（自家客户端）、判定是能拉（live / grantOnly）的那次；窗口关着记 `import_closed`（按（结果, 凭据, 来源）采样，同 revoked）后回 `ErrImportClosed`（对外同 `ErrPullDenied` 伪装 404，但 handler 不调 `noteDenied`：令牌是对的，App 窗外自动更新不能算猜令牌、触发自动封禁）。浏览器导入页（`ImportPage`）同样判窗口、不消耗 first 模式的那一次，分销导入页照旧豁免。过期提示、私有 DoH 不经这一关
 - `first` 模式在过了每小时限流之后 `ConsumeImport` 原子清空窗口，抢不到的那次同样拒；`window` 模式窗口内可拉多次
 - 开窗入口：用户端 `POST v1/me/subscriptions/:id/import-open`（`MyOpenImport`，每账号每小时 30 次，审计 `subscription.import_opened`）与后台查看订阅地址 `AdminReveal`（回 `import_open_until`）；`OpenImport` 用 GREATEST，重复点不会把窗口缩短
 - 自家客户端靠请求头豁免，头可伪造：这是取舍（防的是链接被转手后在第三方客户端长期用），不是鉴权

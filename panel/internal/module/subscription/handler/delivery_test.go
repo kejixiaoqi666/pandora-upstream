@@ -653,3 +653,33 @@ func TestGuardSeesTokenWithoutExtension(t *testing.T) {
 		}
 	}
 }
+
+// denyCounter 记防御中心收到几次「猜令牌」。
+type denyCounter struct {
+	blockGuard
+	denied int
+}
+
+func (g *denyCounter) NoteDenied(context.Context, string, string) { g.denied++ }
+
+// 订阅导入限时窗外（ErrImportClosed）对外同样伪装 404，但令牌是对的，不能记成猜令牌（否则 App 窗外自动更新会触发自动封禁）；
+// 真猜错令牌（ErrPullDenied）照旧记。
+func TestImportClosedNotCountedAsGuess(t *testing.T) {
+	tok := strings.Repeat("ef", 16)
+	for _, c := range []struct {
+		err    error
+		denied int
+	}{{service.ErrImportClosed, 0}, {service.ErrPullDenied, 1}} {
+		g := &denyCounter{}
+		gin.SetMode(gin.TestMode)
+		e := gin.New()
+		e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
+		h := New(&deliverySvc{pullErr: c.err}, nil, 0)
+		h.UseGuard(g)
+		h.RegisterRoot(e)
+		w := do(e, http.MethodGet, "/a1b2c3d4e5f6/"+tok, "")
+		if w.Code != http.StatusNotFound || g.denied != c.denied {
+			t.Fatalf("%v：状态 %d，猜令牌计数 %d，想要 404 与 %d", c.err, w.Code, g.denied, c.denied)
+		}
+	}
+}

@@ -82,6 +82,11 @@ func (h *Handler) subscribe(c *gin.Context) {
 		PandoraTypes: c.GetHeader(render.PandoraCoreTypesHeader),
 	})
 	if err != nil {
+		// 导入窗口关着：令牌是对的，只是不在窗口内，不算猜令牌（不调 noteDenied），对外同样伪装 404
+		if errors.Is(err, service.ErrImportClosed) {
+			writeDecoy(c)
+			return
+		}
 		if errors.Is(err, service.ErrPullDenied) {
 			h.noteDenied(c)
 			writeDecoy(c)
@@ -203,7 +208,9 @@ func (h *Handler) importPage(c *gin.Context) {
 			httpx.Fail(c, err)
 			return
 		}
-		if errors.Is(err, service.ErrPullDenied) {
+		if errors.Is(err, service.ErrImportClosed) {
+			// 导入窗口关着：不算猜令牌，伪装 404
+		} else if errors.Is(err, service.ErrPullDenied) {
 			h.noteDenied(c)
 		} else {
 			plog.From(ctx).Error("订阅导入页失败", zap.Error(err))
