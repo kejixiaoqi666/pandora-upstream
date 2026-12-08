@@ -186,11 +186,18 @@ cat >"$MF/bin/systemctl" <<STUB
 [ -f "$MF/k/inactive.\$2" ] && { echo failed; exit 3; }
 echo active
 STUB
-# curl：-K 的是 Telegram 推送（配置从标准输入读），记下参数与标准输入；其余是 /readyz 探测
+# curl：-K 的是 Telegram 推送或心跳（配置从标准输入读，地址含 /hb/ 的是心跳），记下参数与标准输入；
+# 心跳在 k/hb.fail 存在时失败。其余是 /readyz 探测
 cat >"$MF/bin/curl" <<STUB
 #!/usr/bin/env bash
 case " \$* " in
-  *" -K "*) printf '%s\n' "\$*" >>"$MF/tg.args"; cat >>"$MF/tg.stdin"; exit 0 ;;
+  *" -K "*)
+    cfg="\$(cat)"
+    case "\$cfg" in
+      */hb/*) printf '%s\n' "\$*" >>"$MF/hb.args"; printf '%s\n' "\$cfg" >>"$MF/hb.stdin"
+        [ -f "$MF/k/hb.fail" ] && exit 22; exit 0 ;;
+    esac
+    printf '%s\n' "\$*" >>"$MF/tg.args"; printf '%s\n' "\$cfg" >>"$MF/tg.stdin"; exit 0 ;;
 esac
 url="\${*: -1}"; port="\${url#http://127.0.0.1:}"; port="\${port%%/*}"
 if [ -f "$MF/k/readyz.\$port" ]; then
@@ -382,6 +389,31 @@ if grep -q 'tg-token-fixture' "$MF/tg.args"; then fail 'the Telegram token reach
 # 正常时不推
 rm -f "$MF/tg.args"; main_flow ''
 [ "$rc" -eq 0 ] && [ ! -e "$MF/tg.args" ] || fail "a healthy run pushed an alert (rc=$rc)"
+
+# 心跳：没设 PANDORA_HEARTBEAT_URL 时（上面所有场景）一次都不发
+[ ! -e "$MF/hb.args" ] || fail "heartbeat sent without PANDORA_HEARTBEAT_URL: $(cat "$MF/hb.args")"
+# 设了：OK 与告警每轮都发，地址（含令牌）只经标准输入，正文只有状态与条数
+printf 'PANDORA_HEARTBEAT_URL=https://watch-hb.example.test/hb/hb-token-fixture\n' >>"$MF/etc/deploy.env"
+rm -f "$MF/hb.args" "$MF/hb.stdin"; main_flow ''
+[ "$rc" -eq 0 ] && grep -q ' OK$' <<<"$out" || fail "healthy run with heartbeat (rc=$rc): $out"
+grep -Fqx 'url = "https://watch-hb.example.test/hb/hb-token-fixture"' "$MF/hb.stdin" || fail "heartbeat URL not passed on stdin: $(cat "$MF/hb.stdin" 2>/dev/null)"
+grep -q -- '-X POST' "$MF/hb.args" && grep -q 'status=ok' "$MF/hb.args" && grep -q 'problems=0' "$MF/hb.args" \
+  || fail "healthy heartbeat body: $(cat "$MF/hb.args" 2>/dev/null)"
+if grep -q 'hb-token-fixture' "$MF/hb.args"; then fail 'the heartbeat token reached the curl command line'; fi
+rm -f "$MF/hb.args"; knob inactive.pandora-worker; knob readyz.9001 503; expect_alert 'alert with heartbeat' '服务 pandora-worker 状态为 failed'
+grep -q 'status=alert' "$MF/hb.args" && grep -q 'problems=2' "$MF/hb.args" || fail "alert heartbeat body: $(cat "$MF/hb.args" 2>/dev/null)"
+# 心跳发不出去：本轮照样 OK、退出 0，health.log 末行仍是 OK（check.sh 看它），失败只进 stderr
+rm -f "$MF/hb.args"; knob hb.fail; main_flow ''
+[ "$rc" -eq 0 ] && tail -n 1 "$MF/logs/health.log" | grep -q ' OK$' && grep -q '心跳发送失败' <<<"$out" \
+  || fail "failed heartbeat changed the verdict or was silent (rc=$rc): $out"
+knobs
+# 地址里有引号或反斜杠：不发（会改写 curl 配置里的地址），本轮结论不变
+sed -i '/^PANDORA_HEARTBEAT_URL=/d' "$MF/etc/deploy.env"
+printf 'PANDORA_HEARTBEAT_URL=https://watch-hb.example.test/hb/a"b\\c\n' >>"$MF/etc/deploy.env"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -eq 0 ] && [ ! -e "$MF/hb.args" ] && grep -q '含引号、反斜杠' <<<"$out" \
+  || fail "heartbeat URL with quote/backslash was sent or not reported (rc=$rc): $out"
+knobs
 
 # --- ④ note 文案片段必须出现在 RUNBOOK 巡检告警索引里 ---------------------------------------------
 _runbook_index_text() {

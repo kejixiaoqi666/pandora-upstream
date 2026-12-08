@@ -109,6 +109,7 @@ sudo grep -h '<req_id>' /var/log/pandora/serve.log /var/log/pandora/worker.log
 
 - `healthcheck.sh` 与 `pandora-health.service` / `pandora-health.timer` 随安装器装好，首装与升级都 `enable --now`。看它在不在跑：`systemctl list-timers pandora-health.timer`。
 - 以 root 跑、只读；唯一写的是 `/var/log/pandora/health.log`。没问题只追一行 `OK`；有问题单元记为 failed（`systemctl --failed` 看得见），`deploy.env` 设了 `PANDORA_ALERT_TG_TOKEN` 与 `PANDORA_ALERT_TG_CHAT` 时再推一条 Telegram（令牌经 curl 的标准输入传，不进命令行）。
+- `deploy.env` 设了 `PANDORA_HEARTBEAT_URL`（外部探测站的心跳地址，形如 `https://<探测站心跳应用>/hb/<令牌>`，见 `tools/watch/README.md`）时，每一轮不论结论都 POST 一次 `status=ok|alert&problems=<条数>`，不带告警文案；地址同样只经标准输入。探测站约 25 分钟收不到就报「生产机失联」：整机宕机、断网、巡检 timer 停了，本巡检自己发不出告警的情况由它报。发送失败只往 journal 写「心跳发送失败」（`journalctl -u pandora-health -n 20`），不改本轮结论。
 - 查库直接以 `postgres` 经 `127.0.0.1:POSTGRES_PORT` 连（口令取 `deploy.env`），连库 5 秒放弃、每条查询限 10 秒；第一条 `SELECT 1` 失败后其余查库项跳过，只记一条「数据库连不上」。
 - Redis 连接串取 `secrets.env` 的 `PANDORA_REDIS_URL`；worker 心跳看 asynq 写在 Redis 里的服务器与调度器心跳（每 5 秒一次，10 秒过期）。
 - 首装后到配好备份之前，会有一条「备份目录里没有任何备份」的告警，这是真告警：去第 9 章把备份配好。

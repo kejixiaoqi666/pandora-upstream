@@ -292,12 +292,36 @@ if db_count recent "节点心跳（最近 30 分钟）" \
   fi
 fi
 
+#--- 心跳 ---
+# deploy.env 设了 PANDORA_HEARTBEAT_URL 时，每一轮（OK 与告警都发）给外部探测站报一次「我还活着」：
+# 正文 status=ok|alert&problems=<条数>，不带告警文案。探测站超过约 25 分钟没收到就报「生产机失联」，
+# 补上整机宕机、断网时本巡检自己发不出告警的那个洞。地址里带令牌：经 curl 的标准输入配置（-K -）传，
+# 不进命令行参数。发不出去只往 journal 写一行（不进 health.log：check.sh 看它的末行是不是 OK），
+# 不改本轮结论与退出码；探测站那边会因为收不到而报
+send_heartbeat() {
+  local url
+  url="$(file_value "$DEPLOY_ENV" PANDORA_HEARTBEAT_URL)"
+  [ -n "$url" ] || return 0
+  # 写进 curl 配置的是带引号的字符串：引号、反斜杠、控制字符会改写地址，一律不发（特殊字符要百分号编码）
+  case "$url" in
+    *[\"\\]* | *[[:cntrl:]]*) echo "PANDORA_HEARTBEAT_URL 含引号、反斜杠或控制字符，不发心跳" >&2; return 0 ;;
+  esac
+  if ! printf 'url = "%s"\n' "$url" \
+      | curl -sS -f -m 10 -K - -X POST \
+          --data-urlencode "status=$1" \
+          --data-urlencode "problems=$2" >/dev/null 2>&1; then
+    echo "心跳发送失败（PANDORA_HEARTBEAT_URL）" >&2
+  fi
+}
+
 #--- 汇报 ---
 TS=$(date '+%Y-%m-%d %H:%M:%S')
 if [ ${#PROBLEMS[@]} -eq 0 ]; then
   echo "$TS OK" >> "$LOG" 2>/dev/null || echo "$TS OK"
+  send_heartbeat ok 0
   exit 0
 fi
+send_heartbeat alert "${#PROBLEMS[@]}"
 
 MSG="潘多拉面板巡检发现 ${#PROBLEMS[@]} 个问题："
 for p in "${PROBLEMS[@]}"; do MSG="$MSG"$'\n'"· $p"; done
