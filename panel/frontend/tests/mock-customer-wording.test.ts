@@ -15,11 +15,15 @@ import { describe, expect, it } from 'vitest'
 // 唯一的例外（用户 10-08 定）：帮助里引用第三方 App 自己的按钮名、页面名，照它的中文界面原样写。
 // 只放行 APP_BUTTON_FILE 里对象字面量 `button:` 属性的值，同一文件里的其余文字、别的文件里的
 // `button:` 照样报错。
+// 订阅导入页（import/）可以写「导入」（xiaobai 12-08 定：按钮与标题照 App 里的说法写「导入」「一键导入」），
+// 别的词照样禁；用户端其他页面仍叫「添加」。
 // ---------------------------------------------------------------------------
 const BANNED = ['导入', '抵扣', '折算', '剩余价值', '降级', '客户端', '落点', '约付', '周期', '重置订阅'] as const
 const ROOT = fileURLToPath(new URL('../src/customer/', import.meta.url))
 /** 登记 App 按钮名的文件（common/app-update.ts 的 APP_UPDATE） */
 const APP_BUTTON_FILE = 'screens/common/app-update.ts'
+/** 可以写「导入」的目录（订阅导入页） */
+const IMPORT_PAGE_DIR = 'import/'
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -56,7 +60,7 @@ describe('用户端叫法', () => {
   it('界面文字里没有「导入、抵扣、折算、剩余价值、降级、客户端、落点、约付、周期、重置订阅」', () => {
     const hits = files(ROOT).flatMap((f) =>
       texts(f)
-        .filter((t) => BANNED.some((w) => t.text.includes(w)))
+        .filter((t) => BANNED.some((w) => t.text.includes(w) && !(w === '导入' && relative(ROOT, f).replaceAll('\\', '/').startsWith(IMPORT_PAGE_DIR))))
         .map((t) => `${relative(ROOT, f)}:${t.line} ${t.text}`),
     )
     expect(hits).toEqual([])

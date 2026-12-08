@@ -1,5 +1,4 @@
 import { appStoreUrl, type Device } from '../screens/common/clients'
-import { compactBytes as bytes } from '../screens/common/traffic'
 
 // ---------------------------------------------------------------------------
 // 订阅导入页（浏览器打开订阅链接时，Go 的 subscription/handler/import_page.go 下发）：页面数据由服务端写进
@@ -58,9 +57,6 @@ function httpsOnly(v: unknown): string {
   }
 }
 
-/** 用量一行：「已用 32 GB，共 100 GB」/「已用 3 GB，不限量」 */
-export const usageText = (d: Pick<ImportData, 'used' | 'total'>) => `已用 ${bytes(d.used)}，${d.total > 0 ? `共 ${bytes(d.total)}` : '不限量'}`
-
 /** 进度条的值（0–1）；不限量没有进度条 */
 export const usageRatio = (d: Pick<ImportData, 'used' | 'total'>): number | null => (d.total > 0 ? Math.min(1, d.used / d.total) : null)
 
@@ -89,6 +85,9 @@ export const isPhone = (d: Device) => d === 'ios' || d === 'android'
 export function missHint(app: string, here: Device): { text: string; store: string | null } {
   return { text: `没打开 ${app}？多半是还没装，装好回来再点一次。`, store: here === 'ios' ? appStoreUrl(app) : null }
 }
+
+/** 链接里的域名（不带协议、路径与端口以外的部分），和尾号一起显示：认得出是哪家，又不露令牌 */
+export const linkHost = (link: string) => link.replace(/^https?:\/\//, '').replace(/[/?#].*$/, '')
 
 /** 链接尾号（与用户端的「链接 ····a3f9」同样只露最后 4 位） */
 export const linkTail = (link: string) => link.replace(/[?#].*$/, '').slice(-4)

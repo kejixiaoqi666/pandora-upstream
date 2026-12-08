@@ -2,16 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 // 直接引组件文件：ui/index.ts（kit 的 Sheet 也经它）连带工单图片压缩的 worker，单页构建不能多出文件
 import { Segmented } from '../../ui/Segmented'
 import { Btn } from '../kit/Btn'
+import { Icon } from '../kit/Icon'
 import { Bar, Meta } from '../kit/Hero'
 import { Row, Rows, SectionTitle } from '../kit/List'
 import { copyText } from '../../core/clipboard'
 import { appLink, CLIENTS, type ClientApp, DEVICES, type Device } from '../screens/common/clients'
 import css from './ImportPage.module.css'
-import { appKey, expiryText, isPhone, linkTail, missHint, usageRatio, usageText, type ImportData } from './logic'
+import { compactBytes as bytes } from '../screens/common/traffic'
+import { appKey, expiryText, isPhone, linkHost, linkTail, missHint, usageRatio, type ImportData } from './logic'
 
 // ---------------------------------------------------------------------------
-// 订阅导入页，一屏看完：套餐与用量（不加框）→ 加群 → 选设备、推荐 App 一键添加 → 其他 App 收起 → 复制链接。
-// 手机上点了「添加」2 秒后页面还在前台（App 没被拉起来），在列表下面说一次「多半还没装」，iOS 附 App Store 链接。
+// 订阅导入页，一屏看完：套餐与用量（一张卡）→ 订阅链接与复制 → 加群 → 选设备、每个 App 一行「导入」。
+// 手机上点了「导入」2 秒后页面还在前台（App 没被拉起来），在列表下面说一次「多半还没装」，iOS 附 App Store 链接。
 // 只在手机上判：电脑浏览器拉 App 时先弹「要打开吗」，页面一直在前台，判了会冤枉装好的人。
 // ---------------------------------------------------------------------------
 const ICONS = import.meta.glob<string>('./icons/*.webp', { eager: true, query: '?url', import: 'default' })
@@ -86,8 +88,8 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
         sub={(link && app.note) || undefined}
         end={
           link ? (
-            <Btn size="sm" tone={first && !data.expired ? 'primary' : 'soft'} href={link} onClick={() => opened(app.name)} aria-label={`添加到 ${app.name}`}>
-              添加
+            <Btn size="sm" tone={first && !data.expired ? 'primary' : 'soft'} href={link} onClick={() => opened(app.name)} aria-label={`导入到 ${app.name}`}>
+              导入
             </Btn>
           ) : (
             <CopyButton link={data.link} label={`复制链接，到 ${app.name} 里粘贴`} />
@@ -102,27 +104,58 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
       <h1 className={css.title}>{data.title}</h1>
 
       <section className={css.status} aria-label="用量与到期">
-        <Meta>
-          {data.plan}
-          {data.plan && ' · '}
-          {data.expired ? <span className={css.warn}>已到期，续费后这条链接自动恢复</span> : expiryText(data)}
-        </Meta>
+        {data.plan && <span className={css.plan}>{data.plan}</span>}
+        {/* 用量是来这页最想看的数：大一号放在中间，总量跟在后面 */}
+        <div className={css.amount}>
+          <span className={css.used}>{bytes(data.used)}</span>
+          <span className={css.of}>{data.total > 0 ? `/ ${bytes(data.total)}` : '不限量'}</span>
+          {/* 到期日挨着进度条，和用量同一行、底边对齐 */}
+          <span className={css.until}>
+            <Meta>{data.expired ? <span className={css.warn}>已到期，续费后这条链接自动恢复</span> : expiryText(data)}</Meta>
+          </span>
+        </div>
         {ratio !== null && <Bar value={ratio} low={ratio >= 0.8} label="已用流量" />}
-        <Meta size="sm">{usageText(data)}</Meta>
       </section>
       {data.expired && data.renew_url && (
         <Btn full className={css.action} href={data.renew_url}>
           去续费
         </Btn>
       )}
-      {/* 分销商反馈「很多人不往下滑」：加群放首屏，次按钮，不抢一键添加 */}
+      {/* 链接紧跟用量：在微信等内置浏览器里、或 App 不在列表里时，一进来就能复制 */}
+      <div className={css.action}>
+        <Rows aria-label="订阅链接">
+          <Row
+            // 先说这是什么，后面跟着看得出是链接的样子。令牌整段藏起来（截图常被发到群里），
+            // 只露域名和尾号 4 位，完整链接只经「复制」；域名太长时省略域名、尾号留着
+            title={
+              <span className={css.linkLine}>
+                <span className={css.linkLabel}>订阅链接</span>
+                <span className={css.linkHost}>{linkHost(data.link)}</span>
+                <span className={css.linkTail}>/…{linkTail(data.link)}</span>
+              </span>
+            }
+            sub="复制到 App 里粘贴，别发给别人"
+            end={<CopyButton link={data.link} label="复制链接" />}
+          />
+        </Rows>
+        {data.shortlink_url && (
+          <p className={css.note}>
+            App 认不出链接？
+            <a href={data.shortlink_url} target="_blank" rel="noopener noreferrer">
+              换成短链再试
+            </a>
+          </p>
+        )}
+      </div>
+      {/* 分销商反馈「很多人不往下滑」：加群放首屏，次按钮，不抢「导入」 */}
       {data.telegram_url && (
         <Btn full tone="soft" className={css.action} href={data.telegram_url} target="_blank" rel="noopener noreferrer">
+          <Icon name="send" />
           加入 Telegram 群
         </Btn>
       )}
 
-      <SectionTitle>添加到 App</SectionTitle>
+      <SectionTitle>一键导入</SectionTitle>
       <Segmented
         className={css.devices}
         label="这台设备"
@@ -134,12 +167,7 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
         }}
         options={DEVICES.map((d) => ({ value: d, label: DEVICE_LABEL[d] }))}
       />
-      <Rows aria-label="推荐 App">{apps.top.map((app, i) => row(app, i === 0))}</Rows>
-      {/* 换设备时收起：key 跟设备走 */}
-      <details key={device} className={css.more}>
-        <summary>其他 App（{apps.rest.length} 个）</summary>
-        <Rows aria-label="其他 App">{apps.rest.map((app) => row(app, false))}</Rows>
-      </details>
+      <Rows aria-label="App">{[...apps.top, ...apps.rest].map((app, i) => row(app, i === 0))}</Rows>
 
       <p className={css.hint} role="status">
         {hint ? (
@@ -154,22 +182,9 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
               </>
             )}
           </>
-        ) : isPhone(here) ? null : (
-          '点了没反应，就是还没装这个 App。'
-        )}
+        ) : null}
       </p>
 
-      <Rows aria-label="订阅链接">
-        <Row title={`链接 …${linkTail(data.link)}`} sub="谁拿到都能用，别发给别人" end={<CopyButton link={data.link} label="复制链接" />} />
-      </Rows>
-      {data.shortlink_url && (
-        <p className={css.note}>
-          App 认不出链接？
-          <a href={data.shortlink_url} target="_blank" rel="noopener noreferrer">
-            换成短链再试
-          </a>
-        </p>
-      )}
     </main>
   )
 }

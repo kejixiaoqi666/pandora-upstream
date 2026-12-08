@@ -1,4 +1,4 @@
-/* 订阅导入页：单列，宽度同用户端弹层的窄列；用量不加框，靠间距分层，只有 App 行与链接行是白卡 */
+/* 订阅导入页：单列，宽度同用户端弹层的窄列；用量、链接、App 列表各一张白卡（设计规范第 9 节「订阅导入页」） */
 .page {
   max-width: 560px;
   margin: 0 auto;
@@ -17,7 +17,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  margin: 0 var(--space-4);
+  padding: var(--space-16) var(--space-24);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--lift);
 }
 
 /* kit 的 Bar 自带上下外边距（24 / 12），这里用 gap 排 */
@@ -30,30 +33,74 @@
   margin-top: var(--space-16);
 }
 
+.plan {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+
+.linkLine {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.linkLabel {
+  flex: none;
+  margin-right: var(--space-8);
+}
+
+.linkHost,
+.linkTail {
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.linkHost {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.linkTail {
+  flex: none;
+}
+
+.amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+
+.used {
+  font-size: var(--fs-h1);
+  line-height: var(--lh-heading);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.of {
+  color: var(--text-2);
+}
+
+.until {
+  margin-left: auto;
+}
+
 .warn {
   color: var(--warn);
 }
 
 .devices {
+  display: flex;
+  width: 100%;
   margin: 0 0 var(--space-12);
 }
 
-.more {
-  margin: var(--space-8) 0 var(--space-16);
-}
-
-.more summary {
-  padding: var(--space-8) var(--space-4);
-  color: var(--link);
-  cursor: pointer;
-}
-
-.more summary:hover {
-  color: var(--link-hover);
-}
-
-.more[open] summary {
-  margin-bottom: var(--space-8);
+.devices > button {
+  /* 按文字宽分，剩下的平分：Windows 比安卓宽，窄屏下四项都放得下 */
+  flex: 1 1 auto;
 }
 
 .icon,
@@ -108,15 +155,17 @@
 }
 
 @media (max-width: 959px) {
-  .more summary {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    box-sizing: border-box;
+  .status {
+    padding: var(--space-16);
   }
 }
 
 @media (max-width: 639px) {
+  /* 手机上四项都要放得下（320 宽） */
+  .devices > button {
+    padding: 0 var(--space-12);
+  }
+
   .page {
     padding: var(--space-24) var(--space-16);
   }

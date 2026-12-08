@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { appLink, CLIENTS, type Device } from '../screens/common/clients'
-import { appKey, expiryText, linkTail, missHint, readData, usageRatio, usageText } from './logic'
+import { appKey, expiryText, linkHost, linkTail, missHint, readData, usageRatio } from './logic'
 
 const allApps = (d: Device) => [...CLIENTS[d].top, ...CLIENTS[d].rest]
 
@@ -12,8 +12,6 @@ describe('订阅导入页', () => {
   })
 
   it('用量与到期的说法', () => {
-    expect(usageText({ used: 32 * 2 ** 30, total: 100 * 2 ** 30 })).toBe('已用 32 GB，共 100 GB')
-    expect(usageText({ used: 3 * 2 ** 30, total: 0 })).toBe('已用 3 GB，不限量')
     expect(usageRatio({ used: 150, total: 100 })).toBe(1)
     expect(usageRatio({ used: 5, total: 0 })).toBeNull()
     expect(expiryText({ expire_text: '2027-01-02', pending: false })).toBe('2027-01-02 到期')
@@ -34,7 +32,10 @@ describe('订阅导入页', () => {
     for (const d of ['ios', 'android', 'mac', 'windows'] as const) expect(appLink(allApps(d)[0]!.name, 'https://s.example.test/a/b', 'n', d)).not.toBeNull()
   })
 
-  it('链接只露最后 4 位', () => {
+  it('链接只露域名和最后 4 位，令牌不出现', () => {
+    const link = 'https://sub.example.test:8443/0123456789ab/AbCdEfGhIjKlMnOpQrSt?flag=clash'
+    expect(linkHost(link)).toBe('sub.example.test:8443')
+    expect(linkHost(link)).not.toContain('0123456789ab')
     expect(linkTail('https://sub.example.test/0123456789ab/AbCdEfGhIjKlMnOpQrSt')).toBe('QrSt')
     expect(linkTail('https://sub.example.test/0123456789ab/AbCdEfGhIjKlMnOpWxYz?flag=clash')).toBe('WxYz')
   })
