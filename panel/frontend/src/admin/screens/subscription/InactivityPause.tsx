@@ -183,6 +183,8 @@ function PausedTable() {
     queryKey: [...KEY, 'paused', by, offset],
     queryFn: ({ signal }) =>
       api.get('v1/subscription-inactivity/paused', pausedListSchema, { signal, query: { by: by || undefined, limit: PAGE, offset } }),
+    // 暂停 / 恢复也发生在用户详情、分销中心和夜间任务里，进页面就重取，别拿两分钟前的空列表
+    staleTime: 0,
   })
   const resume = useMutation({
     mutationFn: (ids: string[]) => api.post('v1/subscription-inactivity/resume', resumedSchema, { body: { ids } }),

@@ -140,8 +140,41 @@ function normalizeRuleGroups(input: unknown): { ok: true; groups: RuleGroup[] } 
   return { ok: true, groups: out }
 }
 
+// 不活跃暂停策略（12-08，subscription handler/inactivity.go 同形）；would_pause 是假数
+const inactivity = { enabled: false, days: 15, threshold_mb: 100 }
+function inactivityBody(ctx: MockContext, p: typeof inactivity): boolean {
+  const days = Number(p.days)
+  const mb = Number(p.threshold_mb)
+  const fields: Record<string, string> = {}
+  if (!Number.isInteger(days) || days < 7 || days > 90) fields.days = '天数需在 7 到 90 之间'
+  if (!Number.isInteger(mb) || mb < 1 || mb > 102400) fields.threshold_mb = '流量门槛需在 1 到 102400 MB 之间'
+  if (typeof p.enabled !== 'boolean') fields.enabled = '须为 true 或 false'
+  if (Object.keys(fields).length > 0) {
+    reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', fields))
+    return false
+  }
+  return true
+}
+const wouldPause = (p: typeof inactivity) => Math.max(0, Math.round(40 - p.days + p.threshold_mb / 50))
+
 export const subscriptionModule: MockModule = {
   routes: {
+    'GET /v1/subscription-inactivity': (ctx) => {
+      ctx.send(200, { ...inactivity, would_pause: wouldPause(inactivity) })
+    },
+    'PUT /v1/subscription-inactivity': async (ctx) => {
+      const b = (await ctx.body()) as typeof inactivity | null
+      if (!b) return reply(ctx, err(400, 'bad_request', '请求体不是合法的 JSON'))
+      if (!inactivityBody(ctx, b)) return
+      Object.assign(inactivity, { enabled: b.enabled, days: Number(b.days), threshold_mb: Number(b.threshold_mb) })
+      ctx.send(200, { ...inactivity, would_pause: wouldPause(inactivity) })
+    },
+    'POST /v1/subscription-inactivity/preview': async (ctx) => {
+      const b = (await ctx.body()) as typeof inactivity | null
+      if (!b) return reply(ctx, err(400, 'bad_request', '请求体不是合法的 JSON'))
+      if (!inactivityBody(ctx, b)) return
+      ctx.send(200, { enabled: b.enabled, days: Number(b.days), threshold_mb: Number(b.threshold_mb), would_pause: wouldPause(b) })
+    },
     'GET /v1/settings/subscription/rule-groups': (ctx) => {
       ctx.send(200, { rule_groups: ruleGroups })
     },

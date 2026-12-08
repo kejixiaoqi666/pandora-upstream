@@ -57,7 +57,8 @@ export function Copies({
     <div role="tablist" aria-label="你的几份" className={css.copies}>
       {held.map((s) => {
         const isExpired = isExpiredNow(s, now)
-        const warn = (!isExpired && isLow(s)) || isExpired
+        // 链接暂停的也点一下，不点开那一份就看不到暂停提示
+        const warn = (!isExpired && isLow(s)) || isExpired || !!s.paused_by
         const isSelected = s.id === selected
 
         return (

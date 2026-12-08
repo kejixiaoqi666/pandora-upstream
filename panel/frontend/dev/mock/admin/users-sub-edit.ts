@@ -52,6 +52,30 @@ export function subEditRoutes(store: { users: User[] }): Record<string, MockRout
       }
       ctx.send(200, { resumed })
     },
+    'GET /v1/subscription-inactivity/paused': (ctx) => {
+      const by = ctx.query.get('by') ?? ''
+      if (by && !['system', 'reseller', 'admin'].includes(by)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { by: '来源只能是 system、reseller、admin' })
+      const limit = Math.min(Math.max(Number(ctx.query.get('limit') ?? 50) || 50, 1), 200)
+      const offset = Math.max(Number(ctx.query.get('offset') ?? 0) || 0, 0)
+      const rows = store.users.flatMap((u) =>
+        u.subs
+          .filter((s) => s.paused_by && (!by || s.paused_by === by))
+          .map((s) => ({
+            id: s.id,
+            user_id: u.id,
+            user_email: u.email,
+            plan_id: s.plan_id,
+            plan_name: s.plan_name,
+            label: s.label,
+            reseller: false,
+            paused_at: s.paused_at ?? new Date(mockNow()).toISOString(),
+            paused_by: s.paused_by,
+            current_period_end: s.permanent ? null : s.current_period_end,
+          })),
+      )
+      rows.sort((a, b) => b.paused_at.localeCompare(a.paused_at))
+      ctx.send(200, { items: rows.slice(offset, offset + limit), total: rows.length })
+    },
     'PUT /v1/subscriptions/:id/inactivity-exempt': async (ctx) => {
       const body = await ctx.body()
       if (typeof body?.exempt !== 'boolean') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { exempt: '须为 true 或 false' })

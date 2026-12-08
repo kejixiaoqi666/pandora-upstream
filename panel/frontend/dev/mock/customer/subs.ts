@@ -40,6 +40,16 @@ export const subs: MockModule = {
       ctx.send(200, { subscriptions: state.subs.map(subscriptionView) })
     },
 
+    // 自助恢复长期未用被系统暂停的那一份（12-08）；分销商、后台停的回 409
+    'POST /v1/me/subscriptions/:id/resume': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const sub = customerState(ctx.user.userId).subs.find((s) => s.id === ctx.params.id)
+      if (!sub) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      if (sub.pausedBy !== 'system') return ctx.fail(409, 'conflict', '这份订阅没有因长期未用暂停，不能自己恢复')
+      delete sub.pausedBy
+      ctx.send(204)
+    },
+
     // 设计稿 2.8：改名不推进节点纪元；空串或 null 清除；同一用户下不区分大小写唯一，冲突 409
     'PATCH /v1/me/subscriptions/:id': async (ctx) => {
       const body = await readStrict(ctx, ['label'])
