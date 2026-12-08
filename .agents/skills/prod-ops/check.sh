@@ -97,8 +97,32 @@ fe="$( [ "${#fe_files[@]}" = 0 ] || { zcat -f -- "${fe_files[@]}" 2>/dev/null | 
       split("", one); m = split(substr(bl[k], 2), p, SUBSEP); for (i = 1; i <= m; i++) one[p[i]] = nb[k, p[i]]
       printf "%d\t%6d  %s（%s；页面 %s）\n", n[k], n[k], k, ranked(one), pg[k]
     }
-  }'; [ "${PIPESTATUS[1]}" != 124 ] || printf '0\t（统计超过 60 秒被停下，排行不全）\n'; } | sort -t "$(printf '\t')" -k1,1nr | awk -F '\t' '$1 == 0 {head = $2; next} {rows[++r] = $2} END {if (head != "") print head; for (i = 1; i <= r && i <= 15; i++) print rows[i]}')"
+  }'; [ "${PIPESTATUS[1]}" != 124 ] || printf '0\t（统计超过 60 秒被停下，排行不全）\n'; } | sort -t "$(printf '\t')" -k1,1nr | awk -F '\t' '$1 == 0 {head = $2; next} {rows[++r] = $2} END {if (head != "") print head; for (i = 1; i <= r && i <= 30; i++) print rows[i]}')"
 printf '%s\n' "${fe:-（无）}"
+
+sec 服务端报错排行（最近 24 小时，按消息计数）
+# serve、worker 两个日志里 warn 及以上的行（不含上一节的「前端报错」），连同滚出来的旧文件一起读。
+# 归类键：进程、级别、消息，加上路由模板与错误码（有的话）；不取 error 字段（里面可能有原始细节）。消息里的数字归成 N。
+# 每日巡检拿它与前一天比，找新出现或变多的类（error-diff.sh）。
+mapfile -t be_files < <(find /var/log/pandora -maxdepth 1 \( -name 'serve*.log*' -o -name 'worker*.log*' \) -newermt '-25 hours' 2>/dev/null | sort)
+be="$( [ "${#be_files[@]}" = 0 ] || { for f in "${be_files[@]}"; do p=serve; case "${f##*/}" in worker*) p=worker ;; esac; zcat -f -- "$f" 2>/dev/null | sed "s/^/$p\t/"; done | timeout 60 awk -F '\t' -v s="$since24" '
+  function field(k, line,   re, v) {
+    re = "\"" k "\":\"([^\"\\\\]|\\\\.)*\""
+    if (!match(line, re)) return ""
+    v = substr(line, RSTART + length(k) + 4, RLENGTH - length(k) - 5)
+    gsub(/\\"/, "\"", v); gsub(/\\\\/, "\\", v)
+    return v
+  }
+  $2 ~ /"level":"(warn|error|dpanic|panic|fatal)"/ && $2 !~ /"msg":"前端报错"/ {
+    t = field("ts", $2); if (substr(t, 1, 19) < s) next
+    m = field("msg", $2); gsub(/[0-9]+/, "N", m)
+    k = "[" $1 "] " field("level", $2) ": " m
+    r = field("route", $2); if (r != "") k = k " route=" r
+    c = field("code", $2); if (c != "") k = k " code=" c
+    n[k]++
+  }
+  END { for (k in n) printf "%d\t%6d  %s\n", n[k], n[k], k }'; [ "${PIPESTATUS[1]}" != 124 ] || printf '999999999\t（统计超过 60 秒被停下，排行不全）\n'; } | sort -t "$(printf '\t')" -k1,1nr | cut -f2- | head -n 30)"
+printf '%s\n' "${be:-（无）}"
 
 sec 数据库
 pg "SELECT 'size ' || pg_size_pretty(pg_database_size(current_database())) || '，迁移 ' || (SELECT max(version_id) FROM goose_db_version WHERE is_applied) || '（' || (SELECT max(tstamp) FROM goose_db_version)::text || '），连接 ' || (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database())"
