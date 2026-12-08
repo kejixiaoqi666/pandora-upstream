@@ -101,7 +101,7 @@ jobs:
             cloudflare-realip_mock_test.sh healthcheck_mock_test.sh healthcheck-install_static_test.sh
             tls-renew_static_test.sh logrotate-pandora_static_test.sh webdav-backup-hardening_mock_test.sh
             pg-revive_mock_test.sh get_mock_test.sh nginx-error-pages_real_test.sh upgrade_mock_test.sh
-            update-geoip_mock_test.sh upgrade_rollback_mock_test.sh upgrade_mock_lib.sh
+            update-geoip_mock_test.sh upgrade_rollback_mock_test.sh upgrade_mock_lib.sh upgrade-rollback_real_test.sh
           )
           data=(
             nginx-pandora.conf configure-app-role.sql postgresql-pandora.conf release-artifact.env.example
@@ -149,15 +149,16 @@ jobs:
           # 两处 grep 都不用 -q：CI 的 bash 带 pipefail，-q 匹配到就退出，前一段偶尔挨 SIGPIPE，整条判失败
           elsewhere=(backup-provenance_mock_test.sh nginx-error-pages_real_test.sh
             redis-hardening_versions_docker_test.sh db-roles_pg18_test.sh upgrade_mock_test.sh
-            upgrade_rollback_mock_test.sh)
-          wf=../../.github/workflows/panel-deploy.yml
+            upgrade_rollback_mock_test.sh upgrade-rollback_real_test.sh)
+          # 真机回滚演练在自己的 workflow 里跑（只在改到升级、安装脚本时触发），两份都认
+          wf=(../../.github/workflows/panel-deploy.yml ../../.github/workflows/upgrade-drill.yml)
           for f in *_test.sh; do
             printf '%s\n' "${tests[@]}" "${elsewhere[@]}" | grep -xF -- "$f" >/dev/null \
               || { echo "$f is not listed in panel-deploy.yml" >&2; exit 1; }
           done
           for f in "${elsewhere[@]}"; do
             [ -f "$f" ] || { echo "elsewhere lists $f, which does not exist" >&2; exit 1; }
-            grep -vE '^[[:space:]]*#' "$wf" | grep -E "(bash( [^ ]*)? ([^ ]*/)?|^ *t=)${f//./\\.}([ \"]|\$)" >/dev/null \
+            cat "${wf[@]}" | grep -vE '^[[:space:]]*#' | grep -E "(bash( [^ ]*)? ([^ ]*/)?|^ *t=)${f//./\\.}([ \"]|\$)" >/dev/null \
               || { echo "$f is in elsewhere but no job runs it" >&2; exit 1; }
           done
           failed=()

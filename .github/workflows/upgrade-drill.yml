@@ -1,0 +1,96 @@
+name: Real-machine upgrade rollback drill
+
+# 真机回滚演练（panel/deploy/upgrade-rollback_real_test.sh）：在一次性的 runner 上用真 install.sh、systemd、PG18、Redis，
+# 从最新一个已发布的 Release 首装，再装起不来的新版、守护期里才崩的新版，核 upgrade.sh 真的自动回滚。约 15 分钟。
+# 只在改到升级、安装与它们直接依赖的文件时跑（用户 2026-12-08 定：平时的推送与发版不跑）。dev 上红了，发版绿灯闸
+# （release-gate.sh 看上一个 Release 以来 dev 各 workflow 最近一次的结论）就不放行，生产不会升到这个提交。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - "panel/deploy/upgrade.sh"
+      - "panel/deploy/install.sh"
+      - "panel/deploy/install-lib.sh"
+      - "panel/deploy/platform.sh"
+      - "panel/deploy/public-base-url.sh"
+      - "panel/deploy/bootstrap.sh"
+      - "panel/deploy/configure-app-role.sql"
+      - "panel/deploy/psql.sh"
+      - "panel/deploy/backup-postgres.sh"
+      - "panel/deploy/healthcheck.sh"
+      - "panel/deploy/postgresql-pandora.conf"
+      - "panel/deploy/get.sh"
+      - "panel/deploy/systemd/**"
+      - "panel/deploy/upgrade-rollback_real_test.sh"
+      - "panel/internal/app/migrate.go"
+      - "panel/db/migrations/ledger.go"
+      - ".github/workflows/upgrade-drill.yml"
+  pull_request:
+    paths:
+      - "panel/deploy/upgrade.sh"
+      - "panel/deploy/install.sh"
+      - "panel/deploy/install-lib.sh"
+      - "panel/deploy/platform.sh"
+      - "panel/deploy/public-base-url.sh"
+      - "panel/deploy/bootstrap.sh"
+      - "panel/deploy/configure-app-role.sql"
+      - "panel/deploy/psql.sh"
+      - "panel/deploy/backup-postgres.sh"
+      - "panel/deploy/healthcheck.sh"
+      - "panel/deploy/postgresql-pandora.conf"
+      - "panel/deploy/get.sh"
+      - "panel/deploy/systemd/**"
+      - "panel/deploy/upgrade-rollback_real_test.sh"
+      - "panel/internal/app/migrate.go"
+      - "panel/db/migrations/ledger.go"
+      - ".github/workflows/upgrade-drill.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/dev' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  drill:
+    name: Install, break, and roll back for real (install and upgrade)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: panel/go.mod
+      - name: Build the drill versions from this commit
+        run: bash panel/deploy/upgrade-rollback_real_test.sh build "$RUNNER_TEMP/drill"
+      - name: Download the latest published release (what production runs)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          echo "v1 = $tag"
+          mkdir -p "$RUNNER_TEMP/v1"
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/v1" \
+            -p "pandora-panel_${tag}_linux_amd64.tar.gz" -p "pandora-panel_${tag}_linux_amd64.tar.gz.sha256"
+          echo "V1_PKG=$RUNNER_TEMP/v1/pandora-panel_${tag}_linux_amd64.tar.gz" >> "$GITHUB_ENV"
+      - name: Install v1, then break new versions and check the automatic rollback
+        # runner 镜像的 /opt 别人可写（带默认 ACL，新建的 /opt/pandora 也跟着组可写）；生产机的 /opt 只有 root 能写，
+        # 备份脚本沿 /opt/pandora 逐级核这一点，先收成一样
+        run: |
+          ls -ld /opt; getfacl -p /opt 2>/dev/null || true
+          sudo -n setfacl -b /opt 2>/dev/null || true
+          sudo -n chmod 0755 /opt
+          ls -ld /opt
+          sudo -n env "PATH=$PATH" bash panel/deploy/upgrade-rollback_real_test.sh run "$RUNNER_TEMP/drill" "$V1_PKG"
+      - name: Upload drill logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: upgrade-drill-logs
+          path: ${{ runner.temp }}/drill/logs
+          if-no-files-found: ignore
