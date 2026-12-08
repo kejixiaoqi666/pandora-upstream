@@ -86,6 +86,8 @@ export interface SubFixture {
   oldUsage?: { trafficBytes: number | null; maxDevices: number | null; throttleKbps: number | null }
   /** 注册试用发的那一份 */
   trial?: boolean
+  /** 订阅链接暂停（12-08）：来源；没暂停缺席 */
+  pausedBy?: 'system' | 'reseller' | 'admin'
 }
 
 /** 履约效果：支付完成（或 0 元当场）时对订阅 / 余额做的事 */
@@ -335,7 +337,8 @@ function build(s: Scenario): CustomerState {
   if (s === 'crowded') {
     subs.push(
       makeSub({ planId: family.id, priceId: family.prices[0]!.id, status: 'active', usedGiB: 40, elapsedDays: 8, resetInDays: 22, expiresInDays: 152, online: 2, sources: 2, label: '妈妈的 iPad' }),
-      makeSub({ planId: std.id, priceId: std.prices[0]!.id, status: 'active', usedGiB: 120, elapsedDays: 15, resetInDays: 15, expiresInDays: 701, online: 1, sources: 1, label: '工作电脑' }),
+      // 长期几乎没用、被系统暂停的一份（12-08 不活跃暂停）
+      { ...makeSub({ planId: std.id, priceId: std.prices[0]!.id, status: 'active', usedGiB: 0, elapsedDays: 15, resetInDays: 15, expiresInDays: 701, online: 0, sources: 1, label: '工作电脑' }), pausedBy: 'system' as const },
     )
   }
   // 待付的续费单：续第一份（专业版）一个月
@@ -526,6 +529,8 @@ export function subscriptionView(sub: SubFixture) {
     usage,
     next_usage: nextUsage,
     is_trial: sub.trial ?? false,
+    paused_at: sub.pausedBy ? new Date(mockNow() - 2 * 86_400_000).toISOString() : null,
+    paused_by: sub.pausedBy ?? null,
   }
 }
 

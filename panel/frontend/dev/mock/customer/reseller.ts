@@ -46,6 +46,8 @@ interface ResellerSub {
   permanent: boolean
   activationPending: boolean
   ended: boolean
+  /** 订阅链接暂停（12-08） */
+  pausedBy?: 'system' | 'reseller' | 'admin' | null
   token: string
   lastFetchedAt: string | null
   trafficUsed: number
@@ -205,6 +207,7 @@ function itemView(s: ResellerSub) {
     account_id: s.account ? accountId(s) : null,
     account_status: s.account ? 'active' : '',
     account_password: s.account ? s.password : null,
+    paused_by: s.ended ? null : (s.pausedBy ?? null),
   }
 }
 
@@ -355,8 +358,8 @@ export const reseller: MockModule = {
       const r = rs(ctx.user.userId)
       if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
       const state = ctx.query.get('state') ?? ''
-      if (state && !['pending', 'live', 'expired', 'ended'].includes(state)) {
-        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { state: '状态只能是 pending、live、expired、ended' })
+      if (state && !['pending', 'live', 'expired', 'ended', 'paused'].includes(state)) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { state: '状态只能是 pending、live、expired、ended、paused' })
       }
       const q = (ctx.query.get('q') ?? '').trim()
       const limit = Math.min(Math.max(Number(ctx.query.get('limit') ?? 50) || 50, 1), 500)
@@ -375,7 +378,7 @@ export const reseller: MockModule = {
           : stateOf(s) === 'live' && !s.permanent && s.periodEnd !== null && s.periodEnd > now && s.periodEnd <= now + Number(expiry) * 86400000
       const hits = r.subs.filter(
         (s) =>
-          (!state || stateOf(s) === state) &&
+          (!state || (state === 'paused' ? !s.ended && !!s.pausedBy : stateOf(s) === state)) &&
           (!q || s.label.includes(q) || s.account.includes(q) || (!s.ended && linkUrl(s.token).endsWith(q.split('/').pop() ?? q))) &&
           soon(s) &&
           (expiry !== 'permanent' || s.permanent) &&
@@ -387,6 +390,24 @@ export const reseller: MockModule = {
       if (sort === 'expire') hits.sort((a, b) => endKey(a) - endKey(b))
       else if (sort === 'traffic') hits.sort((a, b) => (b.trafficUsed ?? 0) - (a.trafficUsed ?? 0))
       ctx.send(200, { items: hits.slice(offset, offset + limit).map(itemView), total: hits.length })
+    },
+
+    // 暂停 / 恢复订阅链接（12-08）：停用的不行；平台停的分销商恢复不了
+    'POST /v1/me/reseller/subscriptions/:id/pause': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const s = rs(ctx.user.userId).subs.find((x) => x.id === ctx.params.id)
+      if (!s || s.ended) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      if (s.pausedBy) return ctx.fail(409, 'conflict', '这份订阅已经是暂停状态')
+      s.pausedBy = 'reseller'
+      ctx.send(204)
+    },
+    'POST /v1/me/reseller/subscriptions/:id/resume': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const s = rs(ctx.user.userId).subs.find((x) => x.id === ctx.params.id)
+      if (!s || s.ended) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      if (s.pausedBy !== 'system' && s.pausedBy !== 'reseller') return ctx.fail(409, 'conflict', '这份订阅不是暂停状态，或由平台暂停')
+      s.pausedBy = null
+      ctx.send(204)
     },
 
     'GET /v1/me/reseller/subscriptions/:id/usage': async (ctx) => {
