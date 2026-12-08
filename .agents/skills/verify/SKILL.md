@@ -41,7 +41,7 @@ bash .agents/skills/verify/be-check.sh --rdeps            # 连直接 import 改
 - 改到的包 = 相对 `origin/dev` 合并基点的改动加没提交的改动；数据基座要在跑（同 `make test-pg` 的库与口径）。脚本不建维护库 `pandora_test`：新 orb 或删卷后第一次报 `database "pandora_test" does not exist`，先在 `panel/` 下跑一次 `make test-pg PKG=./internal/pkg/tx/` 建出来。
 - 不做的：下游包的 lint（要的加 `--rdeps`）、`-race`、`-tags dev` 那一遍、全量 lint 与全量连库测试。这些推送前照上表跑一次，CI 兜底。
 - orb 2 核实测（改 order/service 一个文件）：照上表的包级写法（gofmt + vet + `make test-pg` 改到的模块 + 全量 lint）113–120 秒；`be-check.sh` 52–63 秒（大头是 order 的连库用例本身）；加 `-run` 12–46 秒，中位 22 秒。
-- 新 orb 的构建与 lint 缓存（开发构建、测试包与 vet、golangci-lint、前端 tsc 与 eslint）由 `.agents/resume` 在后台预热（`.agents/lib/prewarm.sh`，nice 19，每个 HEAD 一次，2 核实测约 7 分钟），不挡开工；进度看 `~/.cache/amp/logs/prewarm.log`。预热期间直接跑本地检查即可：预热看到有人在跑 go、golangci-lint、tsc、eslint、vitest 就停掉自己的任务让路，等跑完再补一轮（已编的 Go 包不重编）；手动的 golangci-lint 按 `.golangci.yml` 的 `allow-serial-runners` 排队等预热那一遍 lint 跑完，再用热缓存几秒出结果（2 核实测：预热跑到第 120 秒时手动 lint 167 秒，没有预热时冷跑 253–259 秒）。
+- 新 orb 的构建与 lint 缓存（开发构建、测试包与 vet、golangci-lint、前端 tsc 与 eslint）由 `.agents/setup` 预热进项目快照（`.agents/lib/prewarm.sh`，每个 HEAD 一次），开工时就是热的；日志看 `~/.cache/amp/logs/prewarm.log`。两个 golangci-lint 同时跑时，后一个按 `.golangci.yml` 的 `allow-serial-runners` 排队等前一个跑完，不报错退出。
 
 ### 前端快循环
 

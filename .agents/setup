@@ -146,7 +146,7 @@ dev_compose_args
 (cd panel && sudo docker compose "${DEV_COMPOSE[@]}" up -d --wait --quiet-pull)
 step "数据基座"
 # 迁移要开发构建（2 核上编一次约 110 秒），只在开发库可能落后时做：记号是「这个 PG 容器 + 迁移目录的树哈希」，
-# 迁移没变、库没重建（down -v 后容器 id 会变）就跳过。开发构建本身由后台预热（.agents/lib/prewarm.sh）补上，
+# 迁移没变、库没重建（down -v 后容器 id 会变）就跳过。开发构建本身由第 10 步的预热（.agents/lib/prewarm.sh）补上，
 # 起真面板的 ensure-dev-server.sh 也会自己构建、迁移。
 migrated_stamp=panel/bin/.setup-migrated
 migrated_want() { echo "$(sudo docker inspect -f '{{.Id}}' pandora-dev-postgres) $(git rev-parse HEAD:panel/db/migrations)"; }
@@ -200,7 +200,7 @@ cat >"$tmp/block.md" <<'MD'
 - 一键登录：浏览器打开 `http://127.0.0.1:<customer_web>/__dev/login`（用户端，缺省 user@example.test）或 `http://127.0.0.1:<admin_web>/__dev/login`（后台，缺省 admin@example.test）；换账号用 `/__dev/login/<邮箱>`，登录后去哪用 `?to=/#/...`。走真实会话，只有开发构建且 env=development 时才有。
 - 自检：`curl -s http://127.0.0.1:<public>/__dev/preflight | jq`，`ok=false` 时看 `checks[]` 里 `status=missing` 的 `fix`。接口清单：`/__dev`。
 - 日志：面板 serve、worker、vite 与浏览器控制台都追加进 `.amp/in/dev.log`，每行带 `[pandora-serve]`、`[pandora-worker]`、`[customer-web]`、`[admin-web]` 或 `[browser]`，直接 grep。
-- 构建与 lint 缓存（开发构建、Go 测试包、golangci-lint、前端 tsc 与 eslint）在 orb 开起来后由后台预热，2 核约 7 分钟，进度与「结束」看 `~/.cache/amp/logs/prewarm.log`；没结束时照常跑本地检查，预热会停下让路、之后再补。
+- 构建与 lint 缓存（开发构建、Go 测试包、golangci-lint、前端 tsc 与 eslint）由 setup 预热进快照，新 orb 一开始就是热的；切到别的提交后只重编改到的包。日志看 `~/.cache/amp/logs/prewarm.log`。
 - 数据基座在跑（docker，PG 18 + Redis）；进库、跑 PG 用例见 `.agents/skills/run-pandora`、`.agents/skills/verify`。库可以随时重建：删卷后重跑 `.agents/setup`。setup 的迁移或种子失败时（常见于迁移改号后快照里的旧开发库），orb 里会自动删卷重建一次：开发库、`make test-pg` 的维护库 `pandora_test`（同一个 PG 卷，下次 `make test-pg` 自己重建）与 Redis 一起清空，都是虚构数据。
 <!-- pandora-dev:end -->
 MD
@@ -218,5 +218,7 @@ cat "$tmp/amp.md" >"$amp_md"
 # shellcheck disable=SC2088 # 步骤名里的字面路径，不是要展开的 ~
 step "~/.config/amp/AGENTS.md 的 pandora-dev 段"
 
-# 10. 构建与 lint 缓存不在这里预热：.agents/resume 把 .agents/lib/prewarm.sh 放到后台跑（每个 HEAD 一次）。
-#     这里预热会把快照过期时新线程的启动拖长 4 分钟（12-05 实测预热 234 秒），而后台跑不挡 agent 开工。
+# 10. 构建与 lint 缓存在这里前台预热，随快照留下（每个 HEAD 一次）。快照刷新时在旧缓存上增量跑，
+#     只重编改到的部分；单项失败只记一行，不让 setup 失败。
+bash .agents/lib/prewarm.sh
+step "构建与 lint 缓存预热"
