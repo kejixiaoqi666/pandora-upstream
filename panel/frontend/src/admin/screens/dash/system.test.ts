@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { systemStatusSchema, type SystemStatus } from './queries'
-import { backupSummary, formatLatency, systemView } from './system'
+import { backupSummary, buildLabel, formatLatency, systemView } from './system'
 
 const STATUS_BASE: SystemStatus = {
   backup: {
@@ -298,5 +298,17 @@ describe('系统状态缺省只列要关注的项（12-06 减法）', () => {
     const view = systemView(STATUS_BASE)
     expect(view.shown).toEqual([])
     expect(view.rows.length).toBeGreaterThan(0)
+  })
+})
+
+describe('页脚的版本与提交', () => {
+  it('提交取前 7 位，完整提交放进 title；拿不到的写未记录，都没有不显示', () => {
+    expect(buildLabel({ version: 'v2026.12.18', commit: 'dd53952b3ae6a6e35794c8f3a5979486fa6852fd' })).toEqual({
+      text: 'v2026.12.18 · dd53952',
+      title: '构建提交 dd53952b3ae6a6e35794c8f3a5979486fa6852fd',
+    })
+    expect(buildLabel({ version: '', commit: 'abcdef0123' })?.text).toBe('版本未记录 · abcdef0')
+    expect(buildLabel({ version: '', commit: '' })).toBeNull()
+    expect(buildLabel(undefined)).toBeNull()
   })
 })

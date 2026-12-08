@@ -366,6 +366,7 @@ export const dash: MockModule = {
         },
         database: { size_bytes: 3_418_000_000, connections: 23, max_connections: 200 },
         state: 'degraded',
+        build: { version: 'v2026.12.18', commit: 'dd53952b3ae6a6e35794c8f3a5979486fa6852fd' },
         components: [
           { key: 'postgres', state: 'ok', latency_ms: 3.2, metrics: { size_bytes: 3_418_000_000, connections: 23, max_connections: 200 } },
           { key: 'redis', state: 'ok', latency_ms: 0.4, metrics: {} },

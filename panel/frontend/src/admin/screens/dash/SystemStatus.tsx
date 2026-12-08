@@ -10,7 +10,7 @@ import { BackupDrawer } from './BackupDrawer'
 import { DiagnosticsDrawer } from './DiagnosticsDrawer'
 import css from './Ops.module.css'
 import { CardError, PanelSkeleton, Section, targetHref } from './parts'
-import { systemView, type SystemRow } from './system'
+import { buildLabel, systemView, type SystemRow } from './system'
 
 export function SystemStatus() {
   const q = useSystemStatus()
@@ -21,6 +21,7 @@ export function SystemStatus() {
   const tasks = useDashboardTasks()
   const view = q.data ? systemView(q.data, offlineNodeNames(tasks.data?.items)) : null
 
+  const build = buildLabel(q.data?.build)
   const updatedText = q.dataUpdatedAt ? agoText(relativeTime(new Date(q.dataUpdatedAt))) : ''
 
   const rows = view ? (showAll ? view.rows : view.shown) : []
@@ -35,6 +36,7 @@ export function SystemStatus() {
         </button>
       )}
       <span className={css.footSpacer} />
+      {build && <span className={css.footText} title={build.title}>{build.text}</span>}
       <button type="button" className={css.footLink} aria-haspopup="dialog" onClick={() => setDiagnosticsOpen(true)}>诊断摘要</button>
       <button
         type="button"

@@ -226,6 +226,13 @@ type systemStatusResponse struct {
 	Database   json.RawMessage     `json:"database"`
 	State      string              `json:"state"`
 	Components []componentResponse `json:"components"`
+	// Build 是 serve 进程的版本号与构建提交；拿不到的字段为空串
+	Build buildResponse `json:"build"`
+}
+
+type buildResponse struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
 }
 
 type componentResponse struct {
@@ -632,6 +639,7 @@ func systemStatusFrom(s service.SystemStatus) systemStatusResponse {
 		Database:   marshalDatabase(s.Database, errMsg),
 		State:      s.State,
 		Components: comps,
+		Build:      buildResponse{Version: s.Version, Commit: s.Commit},
 	}
 }
 

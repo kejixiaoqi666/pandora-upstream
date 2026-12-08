@@ -12,6 +12,8 @@ type DiagnosticField struct{ Section, Key, Label, Value, Unit, Source, State str
 // RuntimeDiagnostics 只在 serve 注入，worker 和 CLI 不要求装配。
 type RuntimeDiagnostics interface {
 	RuntimeDiagnostics(context.Context) ([]DiagnosticField, error)
+	// BuildInfo 是 serve 进程的版本号与构建提交，拿不到的为空串
+	BuildInfo() (version, commit string)
 }
 
 // Diagnostics 是按需读取的故障报告快照，组件健康数据沿用最长 30 秒缓存。

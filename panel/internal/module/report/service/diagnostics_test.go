@@ -10,6 +10,8 @@ import (
 
 type fakeRuntimeDiagnostics struct{ fail bool }
 
+func (fakeRuntimeDiagnostics) BuildInfo() (string, string) { return "v1.2.3", "abc" }
+
 func (f fakeRuntimeDiagnostics) RuntimeDiagnostics(context.Context) ([]DiagnosticField, error) {
 	if f.fail {
 		return nil, errors.New("private detail must not escape")

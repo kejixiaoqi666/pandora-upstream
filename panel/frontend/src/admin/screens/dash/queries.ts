@@ -226,6 +226,8 @@ export const systemStatusSchema = z.object({
   state: z.enum(['ok', 'degraded']),
   // 8 个组件总在（各自探测失败只把那一项标成 down / unknown），backup 也在其中
   components: z.array(componentSchema),
+  // serve 进程的版本号与构建提交，拿不到为空串；旧缓存里没有这一项
+  build: z.object({ version: z.string(), commit: z.string() }).optional(),
 })
 export type BackupFile = z.output<typeof backupFileSchema>
 export type BackupStatus = z.output<typeof backupSchema>

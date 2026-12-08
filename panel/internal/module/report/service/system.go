@@ -48,9 +48,13 @@ const (
 // SystemStatus 逐项探测数据库、Redis、节点、支付回调、邮件与 Telegram 投递、实时推送、备份。
 // 任何一项失败只把那一项标成 down / unknown，不让整个接口报错：系统状态页恰恰要在部分组件坏掉时还能打开。
 func (s *Service) SystemStatus(ctx context.Context) (SystemStatus, error) {
-	return cached(ctx, s, "report:v1:system:status", func(ctx context.Context) (SystemStatus, error) {
+	st, err := cached(ctx, s, "report:v1:system:status", func(ctx context.Context) (SystemStatus, error) {
 		return s.loadSystemStatus(ctx)
 	})
+	if err == nil && s.diagnostics != nil {
+		st.Version, st.Commit = s.diagnostics.BuildInfo()
+	}
+	return st, err
 }
 
 func (s *Service) loadSystemStatus(ctx context.Context) (SystemStatus, error) {

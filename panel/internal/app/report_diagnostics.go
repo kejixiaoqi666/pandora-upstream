@@ -23,6 +23,9 @@ type reportRuntime struct {
 	started  time.Time
 }
 
+// BuildInfo 给系统状态页显示这个 serve 进程的版本号与构建提交。
+func (reportRuntime) BuildInfo() (version, commit string) { return buildIdentity() }
+
 func (a reportRuntime) RuntimeDiagnostics(ctx context.Context) ([]reportsvc.DiagnosticField, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

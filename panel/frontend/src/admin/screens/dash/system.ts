@@ -14,6 +14,13 @@ function ageText(hours: number): string {
 }
 
 /** 往返延迟：0.4 ms / 3 ms */
+/** 页脚的「版本 · 提交」：提交取前 7 位，完整的放进 title；两样都拿不到时不显示。 */
+export function buildLabel(build: SystemStatus['build']): { text: string; title: string } | null {
+  if (!build || (!build.version && !build.commit)) return null
+  const commit = build.commit ? build.commit.slice(0, 7) : '提交未记录'
+  return { text: `${build.version || '版本未记录'} · ${commit}`, title: build.commit ? `构建提交 ${build.commit}` : '构建提交未记录' }
+}
+
 export function formatLatency(ms: number): string {
   return ms < 1 ? `${(Math.round(ms * 10) / 10).toFixed(1)} ms` : `${Math.round(ms)} ms`
 }

@@ -292,6 +292,8 @@ type SystemStatus struct {
 	DatabaseError string
 	State         string
 	Components    []Component
+	// Version、Commit 是回答这次请求的 serve 进程的版本号与构建提交（不进缓存：发版后立刻是新值），拿不到为空串
+	Version, Commit string
 }
 
 // DatabaseStats 是数据库体积与连接数（三个数一起读到，或一个都没有）。
