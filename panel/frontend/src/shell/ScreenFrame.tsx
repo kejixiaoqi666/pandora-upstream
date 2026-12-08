@@ -1,6 +1,7 @@
 import { Component, Suspense, type ReactNode } from 'react'
 import { Button, Empty, Skeleton } from '../ui'
 import { isChunkLoadError } from './chunk-error'
+import { reportCrash } from './crash-report'
 import css from './ScreenFrame.module.css'
 import { reloadForNewVersion } from './stale'
 
@@ -40,6 +41,7 @@ class ScreenBoundary extends Component<BoundaryProps, BoundaryState> {
 
   // 分包取不到先自动刷新一次（30 秒内最多一次），用户不用点；刷了还不行才显示手动按钮
   componentDidCatch(error: unknown) {
+    reportCrash('screen', error)
     if (isChunkLoadError(error)) this.setState({ updating: reloadForNewVersion() })
   }
 

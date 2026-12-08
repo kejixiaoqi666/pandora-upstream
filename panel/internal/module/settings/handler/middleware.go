@@ -81,6 +81,7 @@ var adminWriteAllowlist = map[string]bool{
 	"POST /me/two-factor/recovery-codes": true,
 	"POST /switches/:code":               true,
 	"POST /mail/templates/preview":       true,
+	"POST /client-errors":                true,
 }
 
 func adminWriteExempt(method, path string) bool {

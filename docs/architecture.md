@@ -92,7 +92,7 @@ proto/                           节点协议源文件（buf）
 nodeapi/                         buf 生成的 Go 代码，单独的 Go module，panel 和 pdnd 用 replace 引用
 ```
 
-旧代码（`internal/api`、`internal/domain`、`internal/middleware`、`internal/platform`、`migrations/`、`cmd/aegis-*`）原地保留到 P7，已在 P7 整体删除。`module/realtime` 只有 handler（`GET /v1/events`），不拥有表。
+旧代码（`internal/api`、`internal/domain`、`internal/middleware`、`internal/platform`、`migrations/`、`cmd/aegis-*`）原地保留到 P7，已在 P7 整体删除。`module/realtime` 只有 handler（`GET /v1/events`），不拥有表。`module/clientlog` 只有 handler 与 service（两个入口各一个 `POST /v1/client-errors`，前端报错脱敏后写进 serve.log），不拥有表。
 
 ### 3.2 分层规则（depguard 钉住）
 

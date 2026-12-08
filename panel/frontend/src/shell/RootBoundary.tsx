@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react'
 import { isChunkLoadError } from './chunk-error'
+import { reportCrash } from './crash-report'
 import css from './ShellLoader.module.css'
 import { reloadForNewVersion } from './stale'
 
@@ -21,6 +22,7 @@ export class RootBoundary extends Component<{ children: ReactNode }, State> {
   }
 
   componentDidCatch(error: unknown) {
+    reportCrash('root', error)
     if (isChunkLoadError(error)) this.setState({ updating: reloadForNewVersion() })
   }
 

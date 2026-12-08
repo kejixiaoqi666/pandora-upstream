@@ -125,6 +125,7 @@ const ADMIN_WRITE_ALLOWLIST = [
   'POST /me/two-factor/recovery-codes',
   'POST /switches/:code',
   'POST /mail/templates/preview',
+  'POST /client-errors',
 ] as const
 
 function adminWriteExempt(method: string, path: string): boolean {
@@ -298,6 +299,8 @@ export function mockApi(app: MockApp): Plugin {
     }
 
     // --- 匿名接口：外壳 ------------------------------------------------------
+    // 前端报错上报（Go clientlog）：两个入口都有、不要登录，假后端只回 204
+    if (route === 'POST /v1/client-errors') return send(res, 204)
     if (route === 'POST /v1/auth/login') {
       const body = await base.body()
       if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')

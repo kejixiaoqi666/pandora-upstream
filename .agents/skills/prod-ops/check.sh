@@ -52,6 +52,44 @@ done
 j="$(journalctl -u pandora-serve -u pandora-worker -p warning --since '-1h' --no-pager -o cat 2>/dev/null | head -n 5)"
 [ -z "$j" ] || { echo "journal（warning 及以上）："; printf '%s\n' "$j"; alert 'journal 里有 pandora 服务的 warning 及以上（多半是崩溃或被杀）'; }
 
+sec 前端报错排行（最近 24 小时，按消息计数）
+# 浏览器经 POST /v1/client-errors 报上来的（clientlog 模块），serve.log 里 msg 为「前端报错」的 warn，已在服务端脱敏。
+# 连同 lumberjack 滚出来的旧文件一起读；消息里的数字归成 N 再归类，每类附各浏览器的条数与第一次见到的页面。
+since24="$(date -d '-24 hours' +%FT%T)"
+mapfile -t fe_files < <(find /var/log/pandora -maxdepth 1 -name 'serve*.log*' -newermt '-25 hours' 2>/dev/null | sort)
+fe="$( [ "${#fe_files[@]}" = 0 ] || zcat -f -- "${fe_files[@]}" 2>/dev/null | awk -v s="$since24" '
+  function field(k,   re, v) {
+    re = "\"" k "\":\"([^\"\\\\]|\\\\.)*\""
+    if (!match($0, re)) return ""
+    v = substr($0, RSTART + length(k) + 4, RLENGTH - length(k) - 5)
+    gsub(/\\"/, "\"", v); gsub(/\\\\/, "\\", v)
+    return v
+  }
+  # 「浏览器 条数」按条数从多到少连成一句；c 是 名字 → 条数
+  function ranked(c,   i, j, k, m, nm, out) {
+    m = 0; for (k in c) nm[++m] = k
+    for (i = 2; i <= m; i++) for (j = i; j > 1 && c[nm[j]] > c[nm[j - 1]]; j--) { k = nm[j]; nm[j] = nm[j - 1]; nm[j - 1] = k }
+    out = ""; for (i = 1; i <= m; i++) out = out (i > 1 ? "，" : "") nm[i] " " c[nm[i]]
+    return out
+  }
+  /"msg":"前端报错"/ {
+    t = ""; if (match($0, /"ts":"[^"]*"/)) t = substr($0, RSTART + 6, 19); if (t < s) next
+    m = field("message"); gsub(/[0-9]+/, "N", m)
+    k = field("name") ": " m; if (field("app") == "admin") k = "[后台] " k
+    b = field("browser"); if (b == "") b = "?"
+    n[k]++; nb[k SUBSEP b]++; tb[b]++; total++
+    if (!(k in pg)) pg[k] = field("page")
+  }
+  END {
+    if (!total) exit
+    printf "0\t共 %d 条；按浏览器：%s\n", total, ranked(tb)
+    for (k in n) {
+      split("", one); for (x in nb) { split(x, p, SUBSEP); if (p[1] == k) one[p[2]] = nb[x] }
+      printf "%d\t%6d  %s（%s；页面 %s）\n", n[k], n[k], k, ranked(one), pg[k]
+    }
+  }' | sort -t "$(printf '\t')" -k1,1nr | awk -F '\t' '$1 == 0 {head = $2; next} {rows[++r] = $2} END {if (head != "") print head; for (i = 1; i <= r && i <= 15; i++) print rows[i]}')"
+printf '%s\n' "${fe:-（无）}"
+
 sec 数据库
 pg "SELECT 'size ' || pg_size_pretty(pg_database_size(current_database())) || '，迁移 ' || (SELECT max(version_id) FROM goose_db_version WHERE is_applied) || '（' || (SELECT max(tstamp) FROM goose_db_version)::text || '），连接 ' || (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database())"
 v="$(pg "SELECT code || ' ' || count || ' 自 ' || failing_since FROM integrity_checks WHERE count > 0")"

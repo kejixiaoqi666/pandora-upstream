@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { installCrashReporter } from '../shell/crash-report'
 import { createAppRuntime } from '../shell/runtime'
 import { RootBoundary } from '../shell/RootBoundary'
 import { installStaleGuard } from '../shell/stale'
@@ -8,6 +9,7 @@ import { App } from './App'
 import { preloadScreen } from './screens'
 import { preloadShell } from './ShellLoader'
 
+installCrashReporter()
 installStaleGuard()
 
 const runtime = createAppRuntime('admin')

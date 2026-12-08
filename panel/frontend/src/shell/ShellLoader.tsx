@@ -1,6 +1,7 @@
 import { Component, Suspense, useEffect, useState, type ComponentType, type ReactElement, type ReactNode } from 'react'
 import { BootSkeleton } from './BootSkeleton'
 import { isChunkLoadError } from './chunk-error'
+import { reportCrash } from './crash-report'
 import { preloadable } from './preloadable'
 import css from './ShellLoader.module.css'
 import { reloadForNewVersion } from './stale'
@@ -55,6 +56,7 @@ export function createShellLoader(
 
     // 分包取不到先自动刷新一次（30 秒内最多一次）；刷了还不行才显示手动按钮
     componentDidCatch(error: unknown) {
+      reportCrash('shell', error)
       if (isChunkLoadError(error)) this.setState({ updating: reloadForNewVersion() })
     }
 
