@@ -7,7 +7,8 @@
 #   4–6. 摘要/只给 URL/工具链三种失败；
 #   7. 脚本静态禁词；
 #   8. pdnd 发布清单（摘要与二进制一致、serial 编进 pdnd）、只构建节点端、带外签名的复现核对；
-#   1、2a 迁移清单 deploy/MIGRATE-MANIFEST（go run 生成、进 SHA256SUMS，格式不对拒绝出包）。
+#   1、2a 迁移清单 deploy/MIGRATE-MANIFEST（go run 生成、进 SHA256SUMS，格式不对拒绝出包）；
+#   1b release-artifact.env 的 PANDORA_ROLLBACK_SWAP_FROM（回滚兼容检查过了的上一个 Release）。
 set -euo pipefail
 
 DEPLOY="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -219,6 +220,19 @@ panel_builds="$(grep -E '/tree/panel\|build .*cmd/pandora' "$T/goargs.log" || tr
 [ "$(grep -c . <<<"$panel_builds")" = 2 ] || fail "expected two panel builds in goargs.log, got: $panel_builds"
 grep -vq -- '-X example.test/panel/internal/app.buildVersion=toolchain-test' <<<"$panel_builds" && fail 'panel build missing buildVersion ldflag'
 grep -vq -- '-X example.test/panel/internal/app.buildCommit=0123456789abcdef0123456789abcdef01234567' <<<"$panel_builds" && fail 'panel build missing buildCommit ldflag'
+
+# --- 1b. 回滚兼容：没给是空行；给了上一个 Release 就照写；不合规或等于这一版拒绝出包 ---
+grep -qx 'PANDORA_ROLLBACK_SWAP_FROM=' "$T/out/pandora-panel_toolchain-test_linux_amd64/deploy/release-artifact.env" \
+  || fail 'release-artifact.env should carry an empty PANDORA_ROLLBACK_SWAP_FROM by default'
+run_build "${GEOIP_ENV[@]}" PANDORA_ROLLBACK_SWAP_FROM=toolchain-prev || { cat "$T/stderr" >&2; fail 'build with PANDORA_ROLLBACK_SWAP_FROM failed'; }
+for arch in amd64 arm64; do
+  grep -qx 'PANDORA_ROLLBACK_SWAP_FROM=toolchain-prev' "$T/out/pandora-panel_toolchain-test_linux_${arch}/deploy/release-artifact.env" \
+    || fail "PANDORA_ROLLBACK_SWAP_FROM not written ($arch)"
+done
+for bad in 'v1 2' toolchain-test; do
+  if run_build "${GEOIP_ENV[@]}" PANDORA_ROLLBACK_SWAP_FROM="$bad"; then fail "PANDORA_ROLLBACK_SWAP_FROM='$bad' was accepted"; fi
+  grep -q 'PANDORA_ROLLBACK_SWAP_FROM must match' "$T/stderr" || fail "swap-from message missing: $(cat "$T/stderr")"
+done
 
 # --- 2a. 迁移清单生成不出来（程序不认识 manifest 子命令、打印帮助退 0）：拒绝出包 ---
 if run_build FAKE_GO_RUN_HELP=1 "${GEOIP_ENV[@]}"; then fail 'a malformed migrate manifest was accepted'; fi

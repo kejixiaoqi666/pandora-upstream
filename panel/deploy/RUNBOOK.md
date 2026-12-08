@@ -766,11 +766,24 @@ SELECT pnp.pool_id, p.name
  WHERE p.status = 'draft' AND p.current_version_id IS NOT NULL;
 ```
 
+### 只换程序的回滚
+
+发版时 `release.yml` 拿上一个 Release 的程序在这一版迁移后的库上跑一遍（`.github/scripts/rollback-compat.sh`：新程序迁移、造数，换旧程序与旧版的 `configure-app-role.sql`，跑旧版自己的 e2e）。过了，发布包的 `release-artifact.env`（装成 `/opt/pandora/release.env`）写 `PANDORA_ROLLBACK_SWAP_FROM=<上一个 Release>`；没过、检查出错或登记了要退库（`panel/db/ROLLBACK-BREAKING`）就留空。
+
+`upgrade.sh rollback` 与升级失败的自动回滚据此决定：当前这一版写的版本等于快照那一版、库停在这一版的最高号（迁移跑完了），就不跑 `migrate down`，只换回程序与部署脚本、收权限、起服务，不要 `PANDORA_UPGRADE_CONFIRM_DOWN=1`。输出里写「只换程序，迁移留在 N」。其余情况照旧退迁移。手动回滚带了 `PANDORA_UPGRADE_CONFIRM_DOWN=1` 时也照旧退：运维选了连迁移一起退（如下一节 00205 那类回滚期间不记、回来不补的记录）。
+
+之后的事：
+
+- 库停在新版的最高号，旧程序不认识那几个迁移。`deploy.sh status` 的「迁移」比快照记的高，是正常的。
+- 修好再升：`deploy.sh upgrade <修好的版本>` 照常，迁移已经在了，只跑更新的。
+- 还要再往更早回：旧程序退不了它不认识的迁移，`rollback` 与 `install` 在停服之前拒绝。先 `install` 回认识这些迁移的那一版（刚才回滚掉的版本），再从那里退。
+- 检查只证明旧程序跑得通、表结构对得上，不证明回滚期间写的数据回到新版后口径一致：新版靠新表、新列记下的东西，旧程序不写，回到新版也不会补。碰钱、碰订阅的新功能都放在种成关的发布开关后面（add-setting skill），关着时新版也不写这些，回滚不留缺口；开着时回滚，先看这一版的说明有没有这类记录。
+
 ### 带节点付费段记录（迁移 00205）的版本，只回滚程序、不退迁移时
 
 00205 建 `order_node_periods`：新版程序在节点单履约时记下这单实际加上的那一段，删节点退款按它算；升级时从订单与授权变更审计回填存量。旧版程序不认识这张表，回滚期间履约的节点单**不会记段**，回到新版后也不会自动补上：这些单只能按兼容口径估（只会多退、不会少退——唯一的例外是按分截断，一串 k 张没记段的单最多比真实少 k − 1 分；逐单不超过它自己的实付；授权还有效时多半会挡删服务器，要到节点页逐个删，见 `.agents/rules/module-order.md`「删节点时的节点授权退款」）。二选一：
 
-- 回滚时连迁移一起退（`upgrade.sh` 自动回滚就是这样；手动 `rollback` 带 `PANDORA_UPGRADE_CONFIRM_DOWN=1`）。之后再升级时 00205 重新跑一遍回填，回滚期间的单只要审计对得上就能恢复。
+- 回滚时连迁移一起退（手动 `rollback` 带 `PANDORA_UPGRADE_CONFIRM_DOWN=1`；`upgrade.sh` 自动回滚只在这一版没验证过只换程序时退，见上一节）。之后再升级时 00205 重新跑一遍回填，回滚期间的单只要审计对得上就能恢复。
 - 只回滚程序、迁移留着：接受回滚期间的节点单按兼容口径退。回到新版后要补，可以（00205 还是最高号时）先 `pandora migrate down` 退掉它、再 `migrate up` 重新回填（同样先备份；Down 会删掉表里已记的段，Up 从审计重算，审计对不上的那几单同样走兼容口径）。
 
 ---

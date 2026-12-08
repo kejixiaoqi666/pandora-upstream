@@ -21,6 +21,9 @@
 #       26 install 前定 80/443 归谁（PANDORA_SKIP_NGINX）：主机上没有 nginx、环境变量与 deploy.env 都没定时拒绝且什么都不动；
 #       环境变量或 deploy.env 定了照常 install 并把值交给 install.sh；不认的值拒绝；主机上有 nginx 时不定也照常；
 #       26c 定了 1、目标版本的 install.sh 不认这个开关（会装 nginx、开 80/443）时拒绝且什么都不动，定了 0 或没定时照常
+#       27 只换程序的回滚（新版的 release.env 写明快照那一版验证过）：手动回滚不退迁移、不要确认；带确认变量照旧退；
+#          自动回滚同样只换程序，迁移没跑完时照旧退；写的是别的版本照旧要确认；之后旧程序不认识库里的迁移，再往回退
+#          在停服之前拒绝；再升回新版照常
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 UP="$HERE/upgrade.sh"
@@ -184,6 +187,10 @@ make_tree() {
   cp "$T/psql.sh" "$d/deploy/psql.sh"
   echo "# healthcheck $ver" >"$d/deploy/healthcheck.sh"
   printf 'PANDORA_RELEASE_VERSION=%s\n' "$ver" >"$d/deploy/release-artifact.env"
+  # 标记 SWAPFROM=<版本>：发版时验证过那一版的程序跑得了这一版的库（release.yml 的回滚兼容检查）
+  local m; for m in "$@"; do
+    case "$m" in SWAPFROM=*) printf 'PANDORA_ROLLBACK_SWAP_FROM=%s\n' "${m#SWAPFROM=}" >>"$d/deploy/release-artifact.env" ;; esac
+  done
   # 认得 PANDORA_SKIP_NGINX 的版本 install-lib.sh 里有 pandora_load_skip_nginx_switch；标记 OLDNGINX 是不认的旧版
   case " $* " in
     *" OLDNGINX "*) echo '# install-lib' >"$d/deploy/install-lib.sh" ;;
@@ -774,5 +781,54 @@ done
 run "$NONGINX" PANDORA_SKIP_NGINX=0 PANDORA_UPGRADE_TREE="$T/v1old" bash "$UP" install || fail '26c: 定了 0 时不认开关的旧版应照常 install'
 [ "$(tail -n 1 "$T/install-env.log")" = skip=0 ] || fail "26c: 应把 0 交给旧版 install.sh：$(tail -n 1 "$T/install-env.log")"
 run PANDORA_UPGRADE_TREE="$T/v1old" bash "$UP" install || fail '26c: 有 nginx、没定时不认开关的旧版应照常 install'
+
+# 27. 只换程序的回滚（RUNBOOK 第 10 章）
+reset
+make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
+upgrade_to "$T/v2" || fail '27: 升级应成功'
+run bash "$UP" status || fail '27: status 应成功'
+grep -q '能 rollback（只换程序，不退迁移）' "$T/out" || fail '27: status 应标出只换程序'
+: >"$T/order.log"
+run bash "$UP" rollback || fail '27: 验证过的版本，手动回滚不要确认也应成功'
+grep -q '只换程序，迁移留在 5' "$T/out" || fail '27: 应说明只换程序、迁移留着'
+[ "$(db_top)" = 5 ] && [ "$(bin_max)" = 3 ] && [ -f "$T/running" ] || fail "27: 应换回 v1、迁移留在 5 bin=$(bin_max) db=$(db_top)"
+grep -q 'grants v1.0.0' "$T/order.log" || fail '27: 应以旧脚本收权限'
+hist_has $'rollback\tv2.0.0' || fail '27: 历史没记回滚'
+# 旧程序不认识 4、5：再往回退（快照还是 v1 那个，库比它新）要退迁移，没有程序能退，停服之前就拒绝
+: >"$T/order.log"
+if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '27: 旧程序不认识库里的迁移，再回退应拒绝'; fi
+grep -q '当前程序只认识到迁移 3，库里是 5' "$T/out" && grep -q '什么都没改' "$T/out" || fail '27: 应说明当前程序不认识、什么都没改'
+[ -f "$T/running" ] && ! grep -qx stop "$T/order.log" || fail '27: 拒绝时不该停服务'
+# 修好后再升回新版：迁移已在 5，照常。这次的快照记的是迁移 5、程序只认识到 3（只换程序回滚之后跑在新表结构上）：
+# 再回滚到它不退迁移，只问快照里的程序它认识的那几号
+upgrade_to "$T/v2" || fail '27: 只换程序回滚之后再升回新版应成功'
+[ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] || fail "27: 应升回 v2 bin=$(bin_max) db=$(db_top)"
+: >"$T/verify.log"
+run bash "$UP" rollback || fail '27: 回到只换程序回滚之后留的快照应成功'
+[ "$(db_top)" = 5 ] && [ "$(bin_max)" = 3 ] || fail "27: 应换回 v1、迁移留在 5 bin=$(bin_max) db=$(db_top)"
+grep -q '^verify 3 ' "$T/verify.log" || fail "27: 应只问快照里的程序它认识的 3 号以内：$(tail -n 3 "$T/verify.log")"
+# 带确认变量：运维选了连迁移一起退
+reset
+make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
+upgrade_to "$T/v2" || fail '27: 升级应成功'
+run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback || fail '27: 带确认变量应照旧退迁移'
+[ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail "27: 带确认变量应退到 3 bin=$(bin_max) db=$(db_top)"
+# 写的是别的版本：照旧要确认
+reset
+make_tree "$T/v2" v2.0.0 5 SWAPFROM=v0.9.0
+upgrade_to "$T/v2" || fail '27: 升级应成功'
+if run bash "$UP" rollback; then fail '27: 验证的不是快照那一版，没确认应拒绝'; fi
+grep -q 'PANDORA_UPGRADE_CONFIRM_DOWN=1' "$T/out" && [ "$(db_top)" = 5 ] || fail '27: 应照旧要确认退迁移'
+# 自动回滚：新版不健康，只换程序
+reset
+make_tree "$T/v2" v2.0.0 5 BROKEN SWAPFROM=v1.0.0
+rc=0; upgrade_to "$T/v2" || rc=$?
+[ "$rc" = 2 ] || fail "27: 应自动回滚，退出码 $rc"
+[ "$(db_top)" = 5 ] && [ "$(bin_max)" = 3 ] && [ -f "$T/running" ] || fail "27: 自动回滚应只换程序 bin=$(bin_max) db=$(db_top)"
+# 迁移没跑完（停在 4，不是验证过的表结构）：照旧退
+reset
+make_tree "$T/v2" v2.0.0 5 FAILAT=5 SWAPFROM=v1.0.0
+rc=0; upgrade_to "$T/v2" || rc=$?
+[ "$rc" = 2 ] && [ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail "27: 迁移没跑完应照旧退 rc=$rc bin=$(bin_max) db=$(db_top)"
 
 printf 'upgrade mock: PASS\n'

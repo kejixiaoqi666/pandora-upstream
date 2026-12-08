@@ -96,6 +96,15 @@ if [[ ! "$VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || [ "$VERSION" = . ] || [ "$VERSION"
   exit 1
 fi
 
+# 回滚兼容（RUNBOOK 第 10 章「只换程序的回滚」）：release.yml 的 rollback-compat job 验证过上一个 Release 的程序跑得了这一版
+# 迁移后的库时，把那个版本号交进来，写进 release-artifact.env（装到 /opt/pandora/release.env）。upgrade.sh 回滚到那一版时
+# 只换程序、不退迁移；空着（没验证、没过或登记了要退库）就照旧退迁移
+ROLLBACK_SWAP_FROM="${PANDORA_ROLLBACK_SWAP_FROM:-}"
+if [ -n "$ROLLBACK_SWAP_FROM" ] && { [[ ! "$ROLLBACK_SWAP_FROM" =~ ^[A-Za-z0-9._-]+$ ]] || [ "$ROLLBACK_SWAP_FROM" = "$VERSION" ]; }; then
+  echo "PANDORA_ROLLBACK_SWAP_FROM must match [A-Za-z0-9._-]+ and differ from PANDORA_VERSION" >&2
+  exit 1
+fi
+
 # Go 工具链固定：发布构建一律用各自 go.mod 的 go 指令所指的那一版（panel 与 pdnd 分别读），
 # 不写死版本号、不信构建机上恰好装着哪一版。
 go_toolchain_of() {
@@ -357,6 +366,7 @@ for arch in amd64 arm64; do
     printf 'PANDORA_NATIVE_ARTIFACT_ARM64_SHA256=%s\n' "$arm64_digest"
     printf 'PANDORA_GEOIP_V4_SHA256=%s\n' "$geoip_digest"
     printf 'PANDORA_GEOIP_V6_SHA256=%s\n' "$geoip6_digest"
+    printf 'PANDORA_ROLLBACK_SWAP_FROM=%s\n' "$ROLLBACK_SWAP_FROM"
   } > "$target/deploy/release-artifact.env"
   chmod 0644 "$target/deploy/release-artifact.env"
 

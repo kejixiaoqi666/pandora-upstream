@@ -6,7 +6,10 @@
 #                                 → 停服换程序 → migrate up → 收敛权限 → 起服务 → 观察窗口；
 #                                 停服之后任何一步失败，自动回滚到刚留的快照
 #   upgrade.sh rollback [快照名]   回到快照（缺省最近一个）：当前程序把迁移退回快照时的版本 → 换回快照里的文件
-#                                 → 收敛权限 → 起服务 → 观察窗口
+#                                 → 收敛权限 → 起服务 → 观察窗口。当前这一版的 release.env 里 PANDORA_ROLLBACK_SWAP_FROM
+#                                 等于快照那一版、库停在这一版的最高号时，不退迁移、只换程序（发版时 CI 验证过旧程序跑得了
+#                                 这个表结构，RUNBOOK 第 10 章），也不要 PANDORA_UPGRADE_CONFIRM_DOWN；升级失败的自动回滚同样。
+#                                 手动回滚带 PANDORA_UPGRADE_CONFIRM_DOWN=1 时照旧连迁移一起退
 #   upgrade.sh install <vX.Y.Z>   用这一版发布包自己的 install.sh 装它（升或回都行）：预检（含 80/443 归谁，见下面的
 #                                 PANDORA_SKIP_NGINX）→ 下载并核对发布包 → 核对迁移线
 #                                 → 加密备份 → 库比这一版新就先用当前程序退迁移（要 PANDORA_UPGRADE_CONFIRM_DOWN=1）
@@ -448,7 +451,7 @@ restore_snapshot() {
 
 # 回到快照。mode=auto 是升级失败时的自动回滚；manual 时退迁移要 PANDORA_UPGRADE_CONFIRM_DOWN=1
 rollback_to() {
-  local snap="$1" mode="$2" target db cur_max rec from
+  local snap="$1" mode="$2" target db cur_max rec from swap swap_from snap_ver state upto snap_max
   target="$(env_value "$snap/snapshot.env" DB_VERSION)"
   [[ "$target" =~ ^[0-9]+$ ]] || die "快照 $snap 缺 DB_VERSION"
   # 没记 INSTALL_RECORD 的旧格式快照按 none 比：快照之后才有了记录，说明 install.sh 升过
@@ -461,22 +464,45 @@ rollback_to() {
   fi
   db="$(db_version)" || die "读不出库里的迁移版本（数据库连不上？）；什么都没改"
   (( db >= target )) || die "库里的迁移是 $db，比快照时的 $target 还低：库被别的程序退过，换回快照里的程序会跑在缺迁移的库上。先按 RUNBOOK 第 23 章查 goose_db_version；什么都没改"
-  if (( db > target )) && [ "$mode" != auto ] && [ "${PANDORA_UPGRADE_CONFIRM_DOWN:-}" != 1 ]; then
-    die "回到快照要把迁移从 $db 退到 $target，会丢掉这些迁移加的列和表里的数据。确认后加 PANDORA_UPGRADE_CONFIRM_DOWN=1 重跑；什么都没改"
+  swap=""
+  if (( db > target )); then
+    # 自动回滚时服务已经停了、程序可能已换
+    state=什么都没改
+    [ "$mode" != auto ] || state="服务已停，迁移停在 $db"
+    read -r cur_max _ < <(binary_migrations "$INSTALL_DIR/bin/pandora") || die "当前程序读不出迁移状态；$state"
+    # 只换程序不退迁移（RUNBOOK 第 10 章「只换程序的回滚」）：当前这一版的发布包写明快照那一版的程序在它迁移后的库上
+    # 验证过（release.yml 的回滚兼容检查，PANDORA_ROLLBACK_SWAP_FROM），且库正停在这一版的最高号（验证的就是这个表结构）。
+    # 手动回滚带了 PANDORA_UPGRADE_CONFIRM_DOWN=1 是运维选了连迁移一起退（如 00205 那类回滚期间不记、回来不补的记录）
+    swap_from="$(env_value "$INSTALL_DIR/release.env" PANDORA_ROLLBACK_SWAP_FROM)"
+    snap_ver="$(env_value "$snap/release.env" PANDORA_RELEASE_VERSION)"
+    if [ -n "$swap_from" ] && [ "$swap_from" = "$snap_ver" ] && (( db == cur_max )) \
+      && { [ "$mode" = auto ] || [ "${PANDORA_UPGRADE_CONFIRM_DOWN:-}" != 1 ]; }; then
+      swap=1
+    else
+      # 退迁移要用认识这些迁移的程序，也就是现在装着的这个（只换程序回滚过一次之后，装着的可能是不认识它们的旧程序）
+      (( cur_max >= db )) || die "当前程序只认识到迁移 $cur_max，库里是 $db，没法退；$state。先 install 认识这些迁移的版本（如 upgrade.sh status 历史里最近升上去的那一版），再从那里回退"
+      if [ "$mode" != auto ] && [ "${PANDORA_UPGRADE_CONFIRM_DOWN:-}" != 1 ]; then
+        die "回到快照要把迁移从 $db 退到 $target，会丢掉这些迁移加的列和表里的数据。确认后加 PANDORA_UPGRADE_CONFIRM_DOWN=1 重跑；什么都没改"
+      fi
+      # 退迁移跑的是当前程序的 Down：先问它（migrate down 自己还会持锁再对一次账）
+      require_verified refuse "$INSTALL_DIR/bin/pandora" 当前程序
+    fi
   fi
-  # 退迁移跑的是当前程序的 Down：先问它（migrate down 自己还会持锁再对一次账）
-  (( db == target )) || require_verified refuse "$INSTALL_DIR/bin/pandora" 当前程序
   # 换回的程序要认识（退完之后的）库里的迁移，退不退迁移都问；快照目录 root 独占，以 root 跑。
   # 豁免只有一种：同一次 upgrade 运行里失败后的自动回滚（mode=auto），快照就是这次运行开始时拍的、换回的是几分钟前
   # 正在跑的程序。要退迁移时当前程序的 down 持锁先对账；库已在快照的版本时不跑 down，不做任何对账（RUNBOOK 第 23 章）
-  [ "$mode" = auto ] || require_verified confirm "$snap/bin/pandora" 快照里的程序 "$target" -
-  log "回滚到快照 ${snap##*/}（$(env_value "$snap/snapshot.env" FROM)，迁移 $target）"
+  # 只问它认识的那几号：只换程序回滚之后再升级留的快照，DB_VERSION 比快照里程序的最高号高（它当时就跑在更新的表结构上）
+  upto="$target"
+  snap_max="$(pandora_run_as - "$snap/bin/pandora" migrate manifest 2>/dev/null | awk '$1 ~ /^[0-9]+$/ { m = $1 } END { print m + 0 }')" || snap_max=0
+  (( snap_max == 0 || snap_max >= upto )) || upto="$snap_max"
+  [ "$mode" = auto ] || require_verified confirm "$snap/bin/pandora" 快照里的程序 "$upto" -
+  if [ -n "$swap" ]; then
+    log "回滚到快照 ${snap##*/}（$(env_value "$snap/snapshot.env" FROM)）：只换程序，迁移留在 $db（这一版的发布包写明 $snap_ver 的程序在这个表结构上验证过）"
+  else
+    log "回滚到快照 ${snap##*/}（$(env_value "$snap/snapshot.env" FROM)，迁移 $target）"
+  fi
   stop_services || die "停服务失败"
-  if (( db > target )); then
-    # 退迁移要用认识这些迁移的程序，也就是现在装着的这个
-    read -r cur_max _ < <(binary_migrations "$INSTALL_DIR/bin/pandora") \
-      || die "当前程序读不出迁移状态；服务已停，迁移停在 $db"
-    (( cur_max >= db )) || die "当前程序只认识到迁移 $cur_max，库里是 $db，没法自动退；服务已停。要用户决定是否恢复升级前的备份"
+  if (( db > target )) && [ -z "$swap" ]; then
     log "migrate down --to $target（从 $db）"
     pandora_run "$INSTALL_DIR/bin/pandora" migrate down --to "$target" \
       || die "migrate down --to $target 失败（输出见上）；服务已停，程序和文件都还没换。不要为这个恢复升级前的备份（会丢掉之后的数据）：当前这一版能用就先用 install 当前版本把服务起回来（$(install_hint "$(env_value "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)")），健康后再处理退不下去的原因（被迁移守卫拒绝的见 RUNBOOK 第 22 章）。之后 rollback 会因为装过 install.sh 拒绝，回到 ${from%%(*} 走 install：$(install_hint "${from%%(*}")；当前这一版也不能用就保持停服交开发"
@@ -653,7 +679,7 @@ cmd_install() {
 }
 
 cmd_status() {
-  local s rec
+  local s rec swap_from
   MIGRATION_URL=""
   printf '程序：%s\n' "$(current_label)"
   printf '迁移：%s\n' "$(db_version || echo '读不出')"
@@ -666,11 +692,16 @@ cmd_status() {
     printf '安装记录：没有（下一次升级要走 install）\n'
   fi
   printf '快照：\n'
+  swap_from="$(env_value "$INSTALL_DIR/release.env" PANDORA_ROLLBACK_SWAP_FROM)"
   if [ -d "$SNAP_ROOT" ]; then
     for s in $(ls -1 "$SNAP_ROOT" | sort -r); do
       rec="$(env_value "$SNAP_ROOT/$s/snapshot.env" INSTALL_RECORD)"
       if [ "$(install_record_sum)" = pending ]; then rec='安装记录是「安装中」，回去要走 install'
-      elif [ "${rec:-none}" = "$(install_record_sum)" ]; then rec='能 rollback'
+      elif [ "${rec:-none}" = "$(install_record_sum)" ]; then
+        rec='能 rollback'
+        # 当前这一版发版时验证过快照那一版的程序（RUNBOOK 第 10 章）：回去只换程序、不退迁移
+        [ -z "$swap_from" ] || [ "$swap_from" != "$(env_value "$SNAP_ROOT/$s/release.env" PANDORA_RELEASE_VERSION)" ] \
+          || rec='能 rollback（只换程序，不退迁移）'
       else rec='之后用 install.sh 升过，回去要走 install'; fi
       printf '  %s  %s  迁移 %s  %s\n' "$s" "$(env_value "$SNAP_ROOT/$s/snapshot.env" FROM)" "$(env_value "$SNAP_ROOT/$s/snapshot.env" DB_VERSION)" "$rec"
     done

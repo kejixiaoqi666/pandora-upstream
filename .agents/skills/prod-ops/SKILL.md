@@ -123,7 +123,7 @@ REHEARSE_MIGRATIONS_VERIFIED=<V> bash .agents/skills/prod-ops/rehearse.sh run <�
 - 最近 5 分钟 error 级日志比发布前同口径多出 10 倍且超过 50 条，同一条 msg 是新版才出现的；
 - 就绪服务器在线数比发布前少了 20% 以上（节点集体掉线）。
 
-这时跑 `deploy.sh rollback`。快照的迁移版本与当前相同（这个版本没加迁移）时直接回；**要退迁移时停下问用户**（退迁移会丢新列、新表里的数据），
+这时跑 `deploy.sh rollback`。快照的迁移版本与当前相同（这个版本没加迁移）时直接回；这一版发版时验证过上一版的程序跑得了新表结构（`deploy.sh status` 的程序那一版 `release.env` 里 `PANDORA_ROLLBACK_SWAP_FROM` 等于快照那一版）时，也直接回，只换程序、迁移留着（RUNBOOK 第 10 章「只换程序的回滚」）；**其余要退迁移的停下问用户**（退迁移会丢新列、新表里的数据），
 说明影响，等同意后加 `PANDORA_UPGRADE_CONFIRM_DOWN=1`。
 
 **这一版是用 `deploy.sh install` 装上来的**：`rollback` 会拒绝（只换回程序会和新的单元、nginx 对不上），提示里给出回到上一版的命令。改跑：

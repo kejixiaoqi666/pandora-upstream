@@ -157,9 +157,43 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # 回滚兼容（RUNBOOK 第 10 章「只换程序的回滚」）：上一个已发布 Release 的程序在这一版迁移后的库上跑一遍。过了，
+  # 发布包的 release-artifact.env 写 PANDORA_ROLLBACK_SWAP_FROM=<上一版>，生产回滚到它只换程序、不退迁移；没过、登记了要退库、
+  # 或检查本身出错，都留空（照旧退迁移），不拦发版：dev 上同一个检查（rollback-compat.yml）已经进了绿灯闸。
+  # 基准必须在这里算：dev 上那次检查跑的时候，上一个 Release 可能还是更早的那个
+  rollback-compat:
+    name: Previous release on this schema
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # 超时、装环境失败等步骤外的错误也不拦发版：swap_from 为空，回滚照旧退迁移
+    continue-on-error: true
+    outputs:
+      swap_from: ${{ steps.check.outputs.swap_from }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: panel/go.mod
+          cache: false
+      - name: Run the previous release against this schema
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rc=0
+          ROLLBACK_COMPAT_OUT="$RUNNER_TEMP/rollback-compat.env" bash .github/scripts/rollback-compat.sh || rc=$?
+          from=""
+          [ ! -f "$RUNNER_TEMP/rollback-compat.env" ] || from="$(sed -n 's/^PANDORA_ROLLBACK_SWAP_FROM=//p' "$RUNNER_TEMP/rollback-compat.env")"
+          [ "$rc" = 0 ] || echo "::warning::回滚兼容检查没过（退出码 $rc，见上）：这一版回滚要退迁移"
+          echo "swap_from=$from" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build release packages
-    needs: [preflight, pdnd]
+    needs: [preflight, pdnd, rollback-compat]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -193,6 +227,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
           # 节点端在这里重新构建，清单必须与 pdnd job 签过名的那份逐字节相同（演练没有 .sig，只核复现）
           PUBLISH: ${{ needs.preflight.outputs.publish }}
+          PANDORA_ROLLBACK_SWAP_FROM: ${{ needs.rollback-compat.outputs.swap_from }}
         run: |
           if [ -f "$RUNNER_TEMP/pdnd-signed/pdnd-manifest.json.sig" ]; then
             export PDND_SIGNATURE_DIR="$RUNNER_TEMP/pdnd-signed"
