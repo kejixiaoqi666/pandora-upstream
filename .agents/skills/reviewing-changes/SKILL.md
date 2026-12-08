@@ -1,6 +1,6 @@
 ---
 name: reviewing-changes
-description: "pandora 唯一的代码审查 skill。审查一律交给 GPT 审查线程（openai/gpt-6.2-astra），写代码的模型不审自己的改动。管三种审查：承重改动合入前开一个 GPT 审查线程只审一轮、只找致命问题；查一个改动在 diff 之外会弄坏什么（影响面）；用户点名时让 GPT 派几个对手对抗式拷问。改动碰到认证、权限、钱、迁移、节点通道、安装发版与生产脚本、密钥与安全防护，或用户说「审一下」「合之前看看」「review」「会弄坏什么」「影响面」「爆炸半径」「blast radius」「拷问」「对抗审查」「挑刺」「找盲点」「stress test」「adversarial review」时使用。证明改动本身达到目标用 proving-changes，像用户一样点业务流程用 flow-walk，新手看不看得懂用 ux-review。"
+description: "pandora 唯一的代码审查 skill。审查一律交给 GPT 审查线程（openai/gpt-6-astra），写代码的模型不审自己的改动。管三种审查：承重改动合入前开一个 GPT 审查线程只审一轮、只找致命问题；查一个改动在 diff 之外会弄坏什么（影响面）；用户点名时让 GPT 派几个对手对抗式拷问。改动碰到认证、权限、钱、迁移、节点通道、安装发版与生产脚本、密钥与安全防护，或用户说「审一下」「合之前看看」「review」「会弄坏什么」「影响面」「爆炸半径」「blast radius」「拷问」「对抗审查」「挑刺」「找盲点」「stress test」「adversarial review」时使用。证明改动本身达到目标用 proving-changes，像用户一样点业务流程用 flow-walk，新手看不看得懂用 ux-review。"
 ---
 
 # 审查改动
@@ -17,7 +17,7 @@ pandora 的审查都走这里，分三种。三种共用三条规矩：**审查�
 
 ## 谁来审
 
-- **开一个 GPT 审查线程**：`create_thread`，`model` 填 `openai/gpt-6.2-astra`，`intent` 填 `independent-review`，不填 `executor`（默认 orb）。不用 Task 子代理审：Task 子代理和派它的线程是同一个模型，就成了自审。写代码的线程本身是 GPT 时也照样另开，审查者要一份没看过实现过程的上下文。
+- **开一个 GPT 审查线程**：`create_thread`，`model` 填 `openai/gpt-6-astra`，`intent` 填 `independent-review`，不填 `executor`（默认 orb）。不用 Task 子代理审：Task 子代理和派它的线程是同一个模型，就成了自审。写代码的线程本身是 GPT 时也照样另开，审查者要一份没看过实现过程的上下文。
 - **先推工作分支**：审查线程在新的 orb 里，只能看到推上去的提交。推自己的工作分支不用问（根 `AGENTS.md`「仓库约定」）；不推 `dev`。
 - **任务说明**：合入前审查照 `templates/review-brief.md` 填；影响面、拷问写明范围、意图和照 `reference/` 里哪一份做。都写明本线程的 ID，让它审完用 `send_thread_message` 把报告发回本线程，最终回答写同一份。发出去以后不用 `wait_for_threads` 等，也不轮询：先做不依赖审查的事，没别的事就结束这一回合并说明在等审查，报告到了再按「收回报告」往下走。
 - 审查线程要分头查时（影响面的几个方向、拷问的几个对手），用它自己的 Task 子代理；那时子代理也是 GPT。
