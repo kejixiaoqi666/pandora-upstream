@@ -214,9 +214,10 @@ var ruleGroupDomainRe = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_]
 // ruleGroupKeywordRe 是 DOMAIN-KEYWORD 的值。
 var ruleGroupKeywordRe = regexp.MustCompile(`^[a-z0-9_.-]{1,64}$`)
 
-// ruleGroupNameRe 是组名：字母开头，字母、数字、空格、- _ . 组成。逗号、等号、引号、括号、冒号、# 等会破坏
-// Clash 的 YAML 流式写法与 Surge、Surfboard 的一行写法（组名原样写进去，不加引号），一律不收。
-var ruleGroupNameRe = regexp.MustCompile(`^\p{L}[\p{L}\p{N} _.-]*$`)
+// ruleGroupNameRe 是组名：字母开头，字母、数字、空格、- _ . & 组成（& 用于「Antigravity & Google」这类合并组名）。逗号、等号、引号、括号、冒号、# 等会破坏
+// Clash 的 YAML 流式写法与 Surge、Surfboard 的一行写法（组名原样写进去，不加引号），一律不收。& 只在开头才是 YAML 锚点，
+// 字母开头保证它不会出现在开头；Surge、Surfboard、sing-box 里它没有特殊含义。
+var ruleGroupNameRe = regexp.MustCompile(`^\p{L}[\p{L}\p{N} _.&-]*$`)
 
 // yamlKeywords 是 YAML 会当成布尔或空值的写法：组名在 Clash 里不加引号，叫这些名字会变成别的类型。
 var yamlKeywords = []string{"true", "false", "yes", "no", "on", "off", "null", "y", "n"}
@@ -272,7 +273,7 @@ func normalizeRuleGroupName(raw string) (string, string) {
 	case hasControl(name):
 		return "", "组名不能包含换行或控制字符"
 	case !ruleGroupNameRe.MatchString(name) || slices.Contains(yamlKeywords, strings.ToLower(name)):
-		return "", "组名要以文字开头，只用文字、数字、空格和 - _ .，不能是 true、no、null 这类词"
+		return "", "组名要以文字开头，只用文字、数字、空格和 - _ . &，不能是 true、no、null 这类词"
 	case slices.ContainsFunc(SubscriptionRuleGroupReservedNames, func(r string) bool { return strings.EqualFold(r, name) }):
 		return "", "「" + name + "」是订阅里已有的组名或客户端内置策略，换一个"
 	}

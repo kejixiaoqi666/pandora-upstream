@@ -152,6 +152,7 @@ func TestSetRuleGroupsValidation(t *testing.T) {
 		{"组名控制字符", []SubscriptionRuleGroup{g("a\tb")}, "rule_groups.0.name", "组名不能包含换行或控制字符"},
 		{"组名逗号", []SubscriptionRuleGroup{g("a,b")}, "rule_groups.0.name", "组名要以文字开头"},
 		{"组名 YAML 词", []SubscriptionRuleGroup{g("No")}, "rule_groups.0.name", "组名要以文字开头"},
+		{"组名 & 开头", []SubscriptionRuleGroup{g("& Google")}, "rule_groups.0.name", "组名要以文字开头"},
 		{"组名保留（不分大小写）", []SubscriptionRuleGroup{g("global")}, "rule_groups.0.name", "「global」是订阅里已有的组名"},
 		{"组名重复（不分大小写）", []SubscriptionRuleGroup{g("Video"), g("video")}, "rule_groups.1.name", "组名重复：video"},
 		{"不认识的预置", []SubscriptionRuleGroup{{Preset: "openai", Name: "OpenAI"}}, "rule_groups.0.preset", "不认识的预置组"},
@@ -181,5 +182,20 @@ func assertRuleGroupField(t *testing.T, err error, field, want string) {
 	e := errs.As(err)
 	if e == nil || e.Code != errs.ValidationFailed || e.Fields[field] != want {
 		t.Fatalf("要 %s = %q，得到 %v", field, want, err)
+	}
+}
+
+// 组名里可以带 &（合并组名「Antigravity & Google」），存下来原样不变。
+func TestSetRuleGroupsAmpersandName(t *testing.T) {
+	ctx := context.Background()
+	st := &kvStore{kv: map[string]json.RawMessage{}}
+	s := newService(st, fakeTx{}, nil, nil, &auditLog{})
+	in := []SubscriptionRuleGroup{{Preset: RuleGroupPresetAntigravity, Name: "Antigravity & Google", Enabled: true, Rules: []string{"DOMAIN-SUFFIX,google.com"}}}
+	if err := s.SetSubscriptionRuleGroups(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.SubscriptionRuleGroups(ctx)
+	if err != nil || len(got) != 1 || got[0].Name != "Antigravity & Google" {
+		t.Fatalf("组名应原样存下：%+v %v", got, err)
 	}
 }

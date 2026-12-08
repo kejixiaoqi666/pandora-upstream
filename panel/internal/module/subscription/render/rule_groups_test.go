@@ -217,3 +217,45 @@ func TestRuleGroupsDropsBadGroups(t *testing.T) {
 		t.Fatalf("坏组或坏规则没被丢掉：%s", s)
 	}
 }
+
+// 组名带 &（「Antigravity & Google」）：Clash 系流式 YAML、Surge 一行写法与 sing-box 里组名和规则去向都原样写出。
+func TestRuleGroupsAmpersandName(t *testing.T) {
+	groups := PresetRuleGroups()[1:]
+	const name = "Antigravity & Google"
+	groups[0].Name = name
+	groups[0].Rules = append(groups[0].Rules, "DOMAIN-SUFFIX,google.com")
+	n := sampleNodes()[1]
+	n.Name, n.CountryCode = "JP-1", "JP"
+	for _, f := range []Format{FormatClash, FormatClashPremium, FormatStash, FormatSurfboard, FormatSurge, FormatSingbox} {
+		t.Run(string(f), func(t *testing.T) {
+			body, _, _ := RenderRequest(Request{Format: f, Nodes: []Node{n}, ProxyUUID: fixtureUUID, RuleGroups: groups})
+			s := string(body)
+			switch f {
+			case FormatSingbox:
+				var doc singboxTemplateDoc
+				if err := json.Unmarshal(body, &doc); err != nil {
+					t.Fatal(err)
+				}
+				assertSingboxReferencesResolve(t, doc, s)
+				// encoding/json 把 & 写成 &，解开后是原组名；引用是否都对得上由上面的 assertSingboxReferencesResolve 查
+				found := false
+				for _, o := range doc.Outbounds {
+					if o["tag"] == name {
+						found = slices.Equal(anyStrings(o["outbounds"]), []string{"JP-1"})
+					}
+				}
+				if !found {
+					t.Fatal("sing-box 里缺少新组名的 selector")
+				}
+			case FormatSurfboard, FormatSurge:
+				if !strings.Contains(s, "\n"+name+" = select, JP-1\n") || !strings.Contains(s, "DOMAIN-SUFFIX,google.com,"+name+"\n") {
+					t.Fatalf("缺少组或规则：%s", s)
+				}
+			default:
+				if !strings.Contains(s, "\n  - {name: "+name+", type: select, proxies: [\"JP-1\"]}\n") || !strings.Contains(s, "DOMAIN-SUFFIX,google.com,"+name+"\n") {
+					t.Fatalf("缺少组或规则：%s", s)
+				}
+			}
+		})
+	}
+}
