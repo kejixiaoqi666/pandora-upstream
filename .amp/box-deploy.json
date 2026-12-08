@@ -1,0 +1,17 @@
+{
+  "targets": {
+    "hb": {
+      "on": "xiaobai/pandora-watch",
+      "name": "watch-hb",
+      "branch": "dev",
+      "root": "tools/watch/hb"
+    },
+    "watch": {
+      "on": "xiaobai/pandora-watch",
+      "name": "watch",
+      "branch": "dev",
+      "root": "tools/watch",
+      "private": true
+    }
+  }
+}
