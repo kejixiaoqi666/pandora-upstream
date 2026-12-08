@@ -1,0 +1,91 @@
+name: Rollback compat
+
+# 上一个已发布 Release 的程序，能不能跑在这一版迁移后的库上（做法与判据写在 .github/scripts/rollback-compat.sh 文件头）。
+# 红了就是这一版有旧程序扛不住的迁移：拆成两步，或经用户确认在 panel/db/ROLLBACK-BREAKING 登记「这一版回滚要退库」。
+# 它和别的 dev workflow 一样进发版绿灯闸（release-gate.sh），没处理就发不出去。
+# 发版时 release.yml 拿真正的上一个 Release 再跑一次，结论写进发布包，upgrade.sh 回滚时据此只换程序、不退迁移。
+
+on:
+  workflow_dispatch:
+  push:
+    # 同 panel-newstack：工作分支只靠 pull_request 跑，push 只在 dev 上触发
+    branches: [dev]
+    paths:
+      - "panel/db/**"
+      - "panel/internal/**"
+      - "panel/cmd/**"
+      - "panel/go.mod"
+      - "panel/go.sum"
+      - "panel/deploy/configure-app-role.sql"
+      - "panel/tests/**"
+      - "nodeapi/**"
+      - "pdnd/panel/**"
+      - "pdnd/release/nodesim/**"
+      - "pdnd/go.mod"
+      - "pdnd/go.sum"
+      - ".github/scripts/rollback-compat.sh"
+      - ".github/workflows/rollback-compat.yml"
+      - "!**/*.md"
+  pull_request:
+    paths:
+      - "panel/db/**"
+      - "panel/internal/**"
+      - "panel/cmd/**"
+      - "panel/go.mod"
+      - "panel/go.sum"
+      - "panel/deploy/configure-app-role.sql"
+      - "panel/tests/**"
+      - "nodeapi/**"
+      - "pdnd/panel/**"
+      - "pdnd/release/nodesim/**"
+      - "pdnd/go.mod"
+      - "pdnd/go.sum"
+      - ".github/scripts/rollback-compat.sh"
+      - ".github/workflows/rollback-compat.yml"
+      - "!**/*.md"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') && github.sha || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compat:
+    name: Previous release on this schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # 基准是离 HEAD 最近的已发布 Release 标签，要完整历史与标签
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: panel/go.mod
+          cache: false
+      # 单独的缓存名：这里还编上一个 Release 的源码，不往 panel-build 里掺
+      - uses: ./.github/actions/go-cache
+        with:
+          name: rollback-compat
+          files: |
+            panel/go.sum
+            pdnd/go.sum
+      - name: Run the previous release against this schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLBACK_COMPAT_LOGS: ${{ runner.temp }}/rollback-compat-logs
+        run: bash .github/scripts/rollback-compat.sh
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: rollback-compat-logs
+          path: ${{ runner.temp }}/rollback-compat-logs
+          if-no-files-found: ignore
+          retention-days: 14

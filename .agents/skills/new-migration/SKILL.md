@@ -60,7 +60,7 @@ description: pandora 新写或修改 goose 迁移（panel/db/migrations）：取
 | 种子与 Go 常量一致：通知模板对 notify 的 registry，降级开关对 settings | `TestSeedTemplatesMatchRegistry`（notify/service）、`TestSeedSwitchesMatchMigration`（settings/service），CI 的 PG 用例 |
 | 数据层不变量（账本配平、订单恒等式等） | `panel/tests/invariants.sql`，CI e2e job；加了新的库内约束口径，同一提交补用例 |
 | 会锁大表、失败代价高的 DDL：文件头写预检、超时与失败回滚；换约束先 `NOT VALID` 再另起语句 `VALIDATE`；建索引用 CONCURRENTLY（`concurrent-index.sql`）；回填分批、能重跑 | 评审 |
-| 删列、改名分两步：先加新的、代码切过去，下一个版本再删旧的 | 评审 |
+| 上一个 Release 的程序跑得了新表结构（删列、改名分两步：先加新的、代码切过去，下一个版本再删旧的；新列要么可空要么带缺省值；不收紧旧程序会写的约束。新的 SECURITY DEFINER 函数旧版的 `configure-app-role.sql` 不认、回滚时收权失败，这种只能登记） | `rollback-compat.yml`（`.github/scripts/rollback-compat.sh`：新程序迁移、造数，换上一个 Release 的程序与它的收权脚本跑它自己的 e2e）。红了先拆两步；确实拆不了，或旧程序回滚期间不写新版要的记录、回到新版也补不上（00205 那类），问用户后在 `panel/db/ROLLBACK-BREAKING` 写 `base=<上一个 Release>` 与 `reason=`，这一版回滚照旧退迁移 |
 | 动态 SQL（`EXECUTE format(...)`） | 评审 |
 | 注释里不写真实部署的值（IP、域名、密钥） | pre-commit 的 gitleaks |
 
