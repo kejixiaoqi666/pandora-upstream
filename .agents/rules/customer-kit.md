@@ -5,12 +5,11 @@ globs:
 
 # 用户端视觉套件（src/customer/kit）
 
-用户端 10-16 起按样稿 `panel/frontend/dev/prototype/customer-v5.html`（森林绿）换了外观。12-05 起样稿只当结构参考：它的字号（12.5、13.5、14.5…）与圆角不在令牌刻度上，
-数值一律以令牌为准，规则以 `design-spec.md` 为准。能用套件的一律用套件，页面自己的 `*.module.css` 只写本页独有的布局与间距。页面只从 `src/customer/kit/index.ts` import（`'../../kit'`）。
+样稿 `panel/frontend/dev/prototype/customer-v5.html`（森林绿）只当结构参考：它的字号（12.5、13.5、14.5…）与圆角不在令牌刻度上，数值一律以令牌为准，规则以 `design-spec.md` 为准。能用套件的一律用套件，页面自己的 `*.module.css` 只写本页独有的布局与间距。页面只从 `src/customer/kit/index.ts` import（`'../../kit'`）。
 
 ## 样式规则
 
-字号、字重、颜色、间距、框、按钮与切换类怎么用、确认方式：只看 `design-spec.md`（两端共用一份，12-06 合并；用户端独有的在它第 9 节）。本文件只讲 kit 组件怎么用。守卫：`tests/tokens.test.ts` 的 "<文件> follows the design spec" 与 `tests/ui/` 的运行时检查。
+字号、字重、颜色、间距、框、按钮与切换类怎么用、确认方式：只看 `design-spec.md`（用户端独有的在它第 9 节）。本文件只讲 kit 组件怎么用。守卫：`tests/tokens.test.ts` 的 "<文件> follows the design spec" 与 `tests/ui/` 的运行时检查。
 
 订阅导入页（`src/customer/import/`）也用 kit（`Btn`、`Hero` 的 `Bar` / `Meta`、`List`），因为单页构建不能带上 `ui/index.ts` 连出的 worker，它直接引组件文件，不经 `kit/index.ts`。改 kit 组件时导入页跟着变，看界面守卫里 `customer-import-*` 的截图对比。
 
@@ -37,7 +36,7 @@ globs:
 | `Eyebrow` | `.eyebrow` | 档位名上方的小字（站点名 · 档位） |
 | `Sticker({ as='div', size='lg' })` | `.tag` | 档位名，加粗标题：lg 24（`--fs-h1`）、md 16（`--fs-body`）。要能被读屏当标题时 `as="h2"` |
 | `BigNumber({ value, unit, prefix, size='xl' })` | `.num.big` + `.unit`、`.balance .amt`、`.comm .amt` | 大数字一行。三档都是 56（手机不缩），「¥」与单位 24；`prefix` 是「¥」。size 参数待页面收拢完删掉 |
-| `Meta({ size='md' })` | `.meta` | 卡片里的灰字说明，`<b>` 是正文色 600；md 与 sm 12-05 起都是 14（`--fs-body-sm`），两档一样；页面收拢完再删 sm |
+| `Meta({ size='md' })` | `.meta` | 卡片里的灰字说明，`<b>` 是正文色 600；md 与 sm 都是 14（`--fs-body-sm`），两档一样；页面收拢完再删 sm |
 | `Bar({ value, low, label })` | `.bar` `.bar.low` | 进度条，value 0–1；进场从 0 长出、尊重减少动效；给 `label` 才是 progressbar |
 | `LinkChip({ label, code, action })` | `.linkchip` | 链接尾号 + 右侧动作（传 `<button>`，自动是主题色 600 文字） |
 | `Rows` / `Row(props)` | `.rows` `.row` `.ri` `.ico` `.rt small` `.rv` `.rv.num` `.rv.plus` `chev` `.row.static` | 白底列表卡与行。`href` → 链接行、`onClick` → 按钮行、都不给 → 静态行。`icon` + `iconStyle`（square=`.ri` / round=`.ico` / roundMuted=`.ico.out`）或 `lead`（头像等）；`title`、`sub`、`value` + `valueTone`（text / num / plus 入账 / action 主题色文字）、`end`（分段控件、小按钮）、`chevron`（链接与按钮行默认有） |
@@ -54,10 +53,7 @@ globs:
 
 ## 图标语义名（样稿 i-* → Hugeicons Pro stroke-rounded）
 
-subs Layers01 · plans ShoppingBag01 · wallet Wallet01 · orders Invoice01 · gift Gift · bell Notification01 · chat BubbleChat · help HelpCircle ·
-shield Shield01 · user User · chev ArrowRight01 · moon Moon02 · chart ChartHistogram · swap ArrowDataTransferHorizontal · edit PencilEdit01 ·
-link Link01 · plus PlusSign · card CreditCard · in ArrowDownLeft01 · out ArrowUpRight01 · reset Refresh · renew CalendarAdd01 · search Search01 ·
-key Key01 · desk Computer · phone SmartPhone01 · send Telegram · mail Mail01 · check Tick02 · updown UnfoldMore · logout Logout01 · image Image01 · camera Camera01 · store Store01
+subs Layers01 · plans ShoppingBag01 · wallet Wallet01 · orders Invoice01 · gift Gift · bell Notification01 · chat BubbleChat · help HelpCircle · shield Shield01 · user User · chev ArrowRight01 · moon Moon02 · chart ChartHistogram · swap ArrowDataTransferHorizontal · edit PencilEdit01 · link Link01 · plus PlusSign · card CreditCard · in ArrowDownLeft01 · out ArrowUpRight01 · reset Refresh · renew CalendarAdd01 · search Search01 · key Key01 · desk Computer · phone SmartPhone01 · send Telegram · mail Mail01 · check Tick02 · updown UnfoldMore · logout Logout01 · image Image01 · camera Camera01 · store Store01
 
 - 新图标先在 `kit/icons.ts` 加语义名再用。Pro 图标要授权、仓库公开：只经 npm 包在构建时引入，不把 SVG 路径抄进仓库。
 
@@ -77,12 +73,12 @@ key Key01 · desk Computer · phone SmartPhone01 · send Telegram · mail Mail01
 | `--line`（8%）、`--dot`（7%） | `--border`（深色模式下阴影色的 8% 看不见，`--border` 浅色值与它几乎一样） |
 | `rgba(var(--sh), a)`（阴影） | `color-mix(in srgb, var(--shade) a×100%, transparent)` |
 | `rgba(255,255,255,a)`（半透明白底） | `color-mix(in srgb, var(--surface) a×100%, transparent)` |
-| `--tw` / `--serif-zh` / `--sans` | 都用 `--font-ui`（展示字体已删） |
+| `--tw` / `--serif-zh` / `--sans` | 都用 `--font-ui`（不用展示字体） |
 | 按钮 `--btn` / `--btn-border` / `--btn-glow` | 角色令牌 `--button-primary-bg`（纯 `--brand`）/ `--button-primary-border`（透明）/ `--button-primary-shadow`（none） |
 | `--hot`、`--bar` | 不用渐变：hot 同实心，进度条纯 `--brand` |
 | `body` 点阵底纹 | 不要；角色令牌 `--page-bg` = `--bg`（外框 `.app` 已用） |
 
-- 不写死色值：样稿里写死的 `#fff` 一律 `--surface`，深色模式才成立。样稿的语义绿 `#e4f1e8 / #23603c`（已支付、成功）不再上色，只写文字。
+- 不写死色值：样稿里写死的 `#fff` 一律 `--surface`，深色模式才成立。样稿的语义绿 `#e4f1e8 / #23603c`（已支付、成功）不上色，只写文字。
 - 断点只有 `max-width: 959px`（手机细节都写在这里）与 `639px`。
 - 动效（rise 进场、进度条）都要在 `prefers-reduced-motion: reduce` 下关掉。
 

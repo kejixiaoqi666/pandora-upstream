@@ -8,7 +8,7 @@ globs:
 # 面板前端：组件库与设计令牌
 
 - 样式规则只在 `design-spec.md`（两端共用一份）；数值只在令牌：`src/styles/design-tokens.ts` 与 `tokens.css`、`roles.css`。本文件只讲令牌和 ui 组件的写法。组件（CSS Modules）只引用令牌，不写色值
-- 一套设计规范、两种密度（D1，11-30）：`<html data-density>` 由 `core/theme-boot.js` 首帧前按入口写，用户端 `comfortable`、管理后台 `compact`。密度只管尺寸和疏密，颜色、字体、圆角、图标两端相同
+- 一套设计规范、两种密度：`<html data-density>` 由 `core/theme-boot.js` 首帧前按入口写，用户端 `comfortable`、管理后台 `compact`。密度只管尺寸和疏密，颜色、字体、圆角、图标两端相同
   - `styles/tokens.css`：字号（`--fs-*`，值看 `TYPE_SCALE`；每端用哪几档见 `design-spec.md` 第 2 节）、正文行高 `--lh-body`（1.6 / 1.5）、动效时长与幅度在两个 `[data-density='…']` 块里；`--fs-display`、`--fs-h1`、间距、圆角、缓动、`--motion-dur-hold` 在 `:root`。值与 `design-tokens.ts` 的 `TYPE_SCALE`、`BODY_LEADING`、`MOTION_TOKENS`、`MOTION_EASE`、`RADIUS_SCALE` 同源
   - `styles/roles.css`：角色令牌分共用块 `:root`（`ROLE_TOKENS`：颜色怎么用、字体、圆角、边框）和两个密度块（`DENSITY_ROLE_TOKENS`：控件高度、内边距、表格行高 `--row-h` / `--row-h-2`、字号映射、装饰开关）。两个密度块的键必须相同；守卫 `tests/tokens.test.ts`（还核对 roles.css 里没有 `data-app`、密度块不覆盖颜色与圆角）与 Storybook「设计规范/令牌核对」（浏览器算出的值）
   - 密度选择器不带 `:root`（`[data-density='compact']`），页面里一块区域也能单独换密度；引用字号的角色令牌（`--body-size`、`--button-font-size` 等）因此写在密度块里，var() 在声明处求值
@@ -16,22 +16,22 @@ globs:
   - 动效：时长与缓动只用 `--motion-*`（press 80、fast 140、base 220 / 140、slow 300 / 140、spring 550 / 140、exit 180 / 0；紧凑全部 ≤ 150ms、没有回弹、不播退出）；弹簧 `--motion-ease-spring` 是 Motion Plus `generate_css_easing` 生成的 `linear()`（perceptual 0.3s、bounce 0.25）。`prefers-reduced-motion: reduce` 在 tokens.css 里把位移、缩放、回弹归零、时长降到 120ms（`REDUCED_MOTION`），组件不各自判断。长按确认时长 `HOLD_CONFIRM_MS`（1200）在 `design-tokens.ts`，CSS 是 `--motion-dur-hold`
   - 组件里不写入口或密度分支。确实要入口选择器时用 `:root[data-app='…']`，现有一处：`Toast.module.css` 的用户端窄屏上移
   - 用户端也在用的组件（Skeleton、Toast、Empty、QueryView、Input、Tag、Segmented、ConfirmModal、Switch、Select、Modal、Button、CountBadge）只经角色令牌改外观
-- 颜色两端同一套：后台不再另有颜色覆盖（D1 删了 `html[data-app='admin']` 的 37 键与 `ADMIN_OVERRIDES` / `ADMIN_RADIUS`），怎么用见 `design-spec.md` 第 3 节；文字色在所有浅底（含 `--surface-3`、各 `-soft`）上 ≥ 4.5:1，Storybook 的无障碍检查不给任何 story 关对比度一条
-- 间距刻度、叠放的切换控件、表格密度这些规则在 `design-spec.md`；`Table` 单元格上下 `--space-8`、左右 `--space-12`，行尾「⋯」用 `--h-control-xs`，不撑高单行
-- 改共用组件（`ui/`、`shell/`、`styles/`）会同时改两端：要么用密度角色令牌让另一端不变，要么在提交说明里写 `UI-Changed: customer` / `UI-Changed: admin`，CI 的 `ui-guard` 两端截图比对，变了没写就红（`panel/frontend/tests/ui/`；用户端的截图含订阅导入页 `customer-import-*`）
+- 颜色两端同一套，后台没有另外的颜色覆盖，怎么用见 `design-spec.md` 第 3 节；文字色在所有浅底（含 `--surface-3`、各 `-soft`）上 ≥ 4.5:1，Storybook 的无障碍检查不给任何 story 关对比度一条
+- `Table` 单元格上下 `--space-8`、左右 `--space-12`，行尾「⋯」用 `--h-control-xs`，不撑高单行
+- 改共用组件（`ui/`、`shell/`、`styles/`）会同时改两端：要么用密度角色令牌让另一端不变，要么在提交说明里写 `UI-Changed`（见 `design-spec.md` 的维护顺序；用户端的截图含订阅导入页 `customer-import-*`）
 - `ui/*.module.css` 只能引用全局令牌或本文件声明的局部变量。守卫：`tests/tokens.test.ts` 的 "ui/%s only references declared custom properties"
 - 样式一律用 CSS Modules；React 的 `style` 属性只用于真正动态的尺寸（列宽、抽屉宽度、骨架尺寸）
 - 弹层用浏览器原生能力，不自己造
   - `Modal` / `Drawer` 基于 `<dialog>.showModal()`
-  - 例外：`Select` 是自绘的 listbox（10-16 设计稿），列表 `position: fixed` 就地渲染在组件里、不经 createPortal 放到 body（在 `<dialog>` 里才留在顶层）；Esc 收起时拦住事件，不让外层弹窗跟着关；外层滚动即收起，列表自身 `overscroll-behavior: contain`，滚到头不把滚轮传给外层（10-21）
+  - 例外：`Select` 是自绘的 listbox，列表 `position: fixed` 就地渲染在组件里、不经 createPortal 放到 body（在 `<dialog>` 里才留在顶层）；Esc 收起时拦住事件，不让外层弹窗跟着关；外层滚动即收起，列表自身 `overscroll-behavior: contain`，滚到头不把滚轮传给外层
   - Toast 容器是 popover，每条提示都要重新推到顶层，否则会被已打开的 dialog 盖住
-- 10-16 新增的共用组件：`FilterTabs`（radiogroup + 可移动 tabindex）、`Toolbar` / `SearchField`、`Table` 的排序与表尾、`Modal` 的定宽与头体底结构；`Select` 的纯逻辑（方向键、首字母、定位）在 `ui/select-logic.ts`，配单测，组件只管摆放与事件
-- av4 新增 / 改接口的组件：`IconButton`（`label` 必填，同时是 aria-label 与 title）、`Switch` 的 `tone="danger"`、`Card` 的 `subtitle` / `footer`（头 48 高带底线、底栏带顶线，不再 `overflow: hidden`，免得裁掉菜单）、`Table` 的 `boxed` / `rowClassName`、`Menu` 条目的 `icon` 与 `kind: 'choice'`（一行小分段单选，选项是 menuitemradio，点了不收起）与 `placement="top"`（只是偏好：12-06 起 `Menu` 打开与条目变化时按 `menu-placement.ts` 量一次，这一边放不下而另一边放得下就翻过去，两边都放不下就在空间大的一边限高、菜单内滚动；可视区是视口与会裁切的祖先的交集）；后台专用的页面级组件不进 ui，放 `admin/kit/`（见 screens-admin.md）
-- `Table` 的 `expanded`（10-21）：`{ keys, render }`，`keys` 里的行下面多一行占满整宽的细节（`.detailRow`，与所属行同底色），所属行加 `.open` 与 `aria-expanded`；配合 `onRowClick` 切换，展开集合由页面持有（审计日志在用）。
-- `Tabs`（10-21）：页签栏放不下横向滚动时，能往右滚就右边缘渐隐、能往左滚就左边缘渐隐（`data-fade-left` / `data-fade-right` + `mask-image`，ResizeObserver 与 scroll 事件更新）；选中的页签在可视区外时只横向滚页签栏（不用 `scrollIntoView`，它会连带滚整页）。
-- `PasswordInput`（10-21）：密码框右侧眼睛按钮切换明文，状态在 `usePasswordReveal`（点按钮不抢焦点、换类型后光标与选区留在原处，Tab 能到、Enter / 空格切换），不落 localStorage；Props 是 `Omit<InputProps, 'type'>`，`autoComplete` 由调用方照旧传。登录、注册、找回、改密、重新验证的密码框都用它；后台登录页保留自己的样式，只复用 `usePasswordReveal`；SMTP 口令、机器人令牌等配置框不用。
+- 其他共用组件：`FilterTabs`（radiogroup + 可移动 tabindex）、`Toolbar` / `SearchField`、`Table` 的排序与表尾、`Modal` 的定宽与头体底结构；`Select` 的纯逻辑（方向键、首字母、定位）在 `ui/select-logic.ts`，配单测，组件只管摆放与事件
+- 组件接口要点：`IconButton`（`label` 必填，同时是 aria-label 与 title）、`Switch` 的 `tone="danger"`、`Card` 的 `subtitle` / `footer`（头 48 高带底线、底栏带顶线，不设 `overflow: hidden`，免得裁掉菜单）、`Table` 的 `boxed` / `rowClassName`、`Menu` 条目的 `icon` 与 `kind: 'choice'`（一行小分段单选，选项是 menuitemradio，点了不收起）与 `placement="top"`（只是偏好：`Menu` 打开与条目变化时按 `menu-placement.ts` 量一次，这一边放不下而另一边放得下就翻过去，两边都放不下就在空间大的一边限高、菜单内滚动；可视区是视口与会裁切的祖先的交集）；后台专用的页面级组件不进 ui，放 `admin/kit/`（见 screens-admin.md）
+- `Table` 的 `expanded`：`{ keys, render }`，`keys` 里的行下面多一行占满整宽的细节（`.detailRow`，与所属行同底色），所属行加 `.open` 与 `aria-expanded`；配合 `onRowClick` 切换，展开集合由页面持有（审计日志在用）。
+- `Tabs`：页签栏放不下横向滚动时，能往右滚就右边缘渐隐、能往左滚就左边缘渐隐（`data-fade-left` / `data-fade-right` + `mask-image`，ResizeObserver 与 scroll 事件更新）；选中的页签在可视区外时只横向滚页签栏（不用 `scrollIntoView`，它会连带滚整页）。
+- `PasswordInput`：密码框右侧眼睛按钮切换明文，状态在 `usePasswordReveal`（点按钮不抢焦点、换类型后光标与选区留在原处，Tab 能到、Enter / 空格切换），不落 localStorage；Props 是 `Omit<InputProps, 'type'>`，`autoComplete` 由调用方照旧传。登录、注册、找回、改密、重新验证的密码框都用它；后台登录页保留自己的样式，只复用 `usePasswordReveal`；SMTP 口令、机器人令牌等配置框不用。
 - 页面只从 `ui/index.ts` import。`cx`、`useModalDialog`、`Field` 是内部实现，不导出
-- 颜色令牌（48 个，10-16 起默认是用户端森林绿）有四处同源，增、删、改任何一个都要几处一起改：
+- 颜色令牌（48 个，默认是森林绿）有四处同源，增、删、改任何一个都要几处一起改：
   - `styles/tokens.css`：浅色与 `[data-theme='dark']` 两组的键必须完全相同
   - `styles/design-tokens.ts` 的 `COLOR_TOKENS`：`tests/tokens.test.ts` 逐值核对 CSS 文本，Storybook「设计规范/令牌核对」核对浏览器算出的值
   - Go 端 `panel/internal/module/appearance/service/tokens.go` 的 `DesignTokenKeys`，守卫是同目录 `tokens_test.go` 的 `TestDesignTokenKeysMatchFrontend`
@@ -40,7 +40,7 @@ globs:
 - `COLOR_TOKENS` 同时是用户端主题覆盖的白名单（`customer/appearance.ts` 的 `THEMEABLE_TOKENS`）和后台主题编辑器的键集。主题只覆盖颜色：字号、间距、圆角不进白名单，以免换主题让排版走样
 - `styles/index.css` 的 @import 顺序是 字体 → 令牌 → 角色 → 基础，角色令牌引用前面的令牌
 - 字体只用 `styles/fonts/` 里随包自带的 woff2（Geist 与 Geist Mono 的 latin、latin-ext 两个子集，`fonts.css`，OFL 许可证随文件放），不走 Google Fonts。守卫：`tests/tokens.test.ts` 的 "every @font-face source is a bundled file"
-  - 用户端的展示字体（Courier Prime、Noto Serif SC）已删，不加回来；数字、金额、档位名都用正文字体
-  - 正文字体走角色令牌 `--font-ui`（`roles.css`），两端都是 Geist 加系统中文字体 `--font-sans`（D1 删了用户端的 `--font-system`）
+  - 不用展示字体（Courier Prime、Noto Serif SC 已删，不加回来）；数字、金额、档位名都用正文字体
+  - 正文字体走角色令牌 `--font-ui`（`roles.css`），两端都是 Geist 加系统中文字体 `--font-sans`
 - 外框与组件只用 960 与 640 两个断点，写作 `max-width: 959px` / `639px`；例外只有后台页面的 `1279px` 与宽表注明「列隐藏档」的 `1699` / `1339`（`ui/Table`），守卫 `tests/tokens.test.ts` 的 breakpoint 规则
 - 令牌与组件的验收在 Storybook 里做（`npm run storybook`、`npm run test-storybook`）；showcase（`npm run dev:showcase`）等 D2 删

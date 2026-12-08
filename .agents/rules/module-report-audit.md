@@ -22,7 +22,7 @@ globs:
 - 定时：`panel/internal/module/report/task/task.go`——`report:activity_daily` 每 10 分钟；`retention:activity_daily` 每天删 `ActivityRetentionDays`（400）以前，`PurgeActivity` 分批。
 - 动作名：`activityActions` 用 `identitysvc.ActionRegistered`、`ordersvc.ActionOrderCreated`，登录成功用本包常量 `LoginAction`（`"user.login"`，与 auth 写入一致）（`service/activity.go`）。
 
-## 数据巡检（integrity_checks，2026-10-20）
+## 数据巡检（integrity_checks）
 
 - 定时 `report:integrity`（`task/task.go`，cron `19,49 * * * *`，避开 `commission:settle` 的第 7 分；low 队列、不重试、5 分钟超时、Unique 29 分钟）调 `service/integrity.go` 的 `RunIntegrity`。
 - 检查本身是各属主 `service` 的只读方法、SQL 在属主 `repo/integrity.go`，返回 `internal/pkg/integrity` 的 `Result`（违例数 + 至多 5 个样例 id，新的在前）；report 只经 `Deps` 调，不读别人的表。十四项与属主（按 `integrityChecks()` 的登记顺序）：`ledger_drift`、`ledger_hold_mismatch`（ledger）；`payment_unsettled`（payment 给近 7 天没进挂账的收款 → order 的 `UnsettledAmong` 核状态）；`order_paid_unfulfilled`、`order_reservation_mismatch`（order）；`commission_unpaid_order`（commission 给近 7 天没作废的条目 → 同上）；`giftcard_redemption_mismatch`（giftcard）；`subscription_expire_overdue`、`subscription_close_overdue`（subscription，宽限 `IntegrityGrace` 10 分钟）；`node_retired_runtime`、`server_offline_long`（node，门槛 `ServerOfflineAlertAfter` 30 分钟）；`node_zero_traffic`（node 给候选、经 usage 的 `NodeTrafficSince` 只按候选读小时汇总，见 `module-node.md`「数据巡检」）；`subscription_no_serving_node`（subscription 给按套餐的有效订阅 → node 的 `ServingNodeCounts`）；`plan_name_traffic_mismatch`（catalog）。只报警不改数据的几项（节点、服务器、套餐名）靠「已确认」压住已知的冷门情况（`integrity_ack.go`）。跨模块的两项回看 `IntegrityWindow`（7 天），订单 id 去重后每批 `unsettledChunk`（5000）个交给 order。
@@ -43,7 +43,7 @@ globs:
 - 业务模块只经 `panel/internal/module/audit/service` 的 `Service.Write`（→ `repo.Insert`）写 `audit_events`；无哈希链（设计见 `docs/architecture.md` §1 决定 12）。
 - 表只追加：`panel/db/migrations/00003_audit.sql` 的 `audit_events_append_only`；清理只走 `purge_audit_events` 与只删登录、登出的 `purge_audit_session_events`（00200），worker 任务 `retention:audit`（`audit/task/task.go`）按后台「数据保留」的 `audit_days`（缺省 400 天）与 `audit_session_days`（缺省 90 天）各清一遍。
 - `Event.Data` 不放秘密；`ActorID` 与 ctx 登录主体不一致直接报错，操作对象放 `ResourceID` / `Data`（`service/service.go`）。
-- ctx 有主体时一律记主体；有会话 ID 时 `auth_context` 记 `session`（`actorFromPrincipal`）。迁移 00003 的 CHECK 还收另一个取值，那是后台取消重新验证身份之前写下的存量行，前端照旧显示，不要从 CHECK 和前端删掉。
+- ctx 有主体时一律记主体；有会话 ID 时 `auth_context` 记 `session`（`actorFromPrincipal`）。迁移 00003 的 CHECK 还收另一个取值，只为存量行，前端照旧显示，不要从 CHECK 和前端删掉。
 
 ## 来源 IP：哈希、密文、AAD
 
@@ -67,12 +67,12 @@ globs:
 
 - `audit/service/report_reads.go` 的 `ActivityByDay`：按站点时区切日统计注册/登录/下单与 `unique_ips`（`ip_hash` 去重）；report 的 `liveActivity` / `RefreshActivity` 只调此端口，不在 report repo 里拼 audit SQL。
 
-## audit 给 identity 溯源总览的读（`service/trace_reads.go`，2026-10-20）
+## audit 给 identity 溯源总览的读（`service/trace_reads.go`）
 - `TraceIPs`（按来源 IP 聚合，只算 actor_kind 为 user / anonymous、带 ip_hash 的事件；窗口总数用窗口函数随行带回）与 `TraceUsers`（按用户聚合，带每人最多 100 个 IP 与是否和别人共用）。取头部（Limit > 0）各一条 SQL，走 `audit_events_time_idx`；按 IP 的那条先窄聚合到 (ip_hash, user_agent, actor_kind, actor_id) 再按 IP 合并（直接在原表上 count(DISTINCT) 会让规划器顺着 `audit_events_ip_idx` 逐行回表，30 天 113 万行 4.4 秒 → 1.1 秒）；按用户的那条先在原表窄聚合到 (actor_id, ip_hash, user_agent)，后面几个 CTE 都从它派生，不让整窗原始行因被引用两次而物化。只补查（Limit = 0）走另一条窄 SQL：按 ip_hash 过滤（`audit_events_ip_idx`）或按操作者过滤（`audit_events_actor_idx`，共用 IP 用 EXISTS 回查），不算全窗总数（为 0）。排序列只从 repo 的白名单取（`traceUserSort`），拼进 SQL 的不是用户输入。
 - 按明文补查的 IP 在这里做 `netip` 规范写法再算 `InfoHMACIP`；数组参数以文本字面量传（`CAST(? AS text[])`），GORM 会把切片展开成列表。
 - 「显示」明文 IP 记 `security.source_ip_viewed`，`data.view` = `ViewTrace`（`"trace"`），`data.filter` 里是打码串 `masked` 与 `ip_hash`（`InfoHMACIP` 的小写 hex，与 `audit_events.ip_hash` 同口径，可按哈希对上是哪个 IP），不记明文。
 
-## 系统状态里的备份与表占用（B1，11-30）
+## 系统状态里的备份与表占用
 
 - 备份目录探测（`service/system.go` 的 `probeBackup`）只列顶层的核心备份（全量在 `full/`、升级前在 `pre-upgrade/`，root 独占，面板不列），`Recent` 给最近 `backupRecent`（14）份看大小走势。三项单独进告警中心、各自去重与收口（`BackupStatus.Problems`，组件代号 `backup_offsite`、`backup_space`、`backup_size`），都归在「数据库备份」那一行里：异地只在配了时判（配上或上次传成起 72 小时没有新的一次传成，读备份脚本留的 `.offsite-ok` / `.offsite-failed` 的修改时间），没配异地是正常状态、不告警；`.space-short` 比最新一份新 = 最近一次核心备份因空间不足没开始，`.full-space-short` 在 = 全量没空间没做（核心备份不受影响，两样各说各的，都归 `backup_space`）；最新一份比上一份大三成以上且多 8 MB 以上 = 突然变大。守卫 `system_test.go` 的 `TestProbeOffsite`、`TestProbeBackupSizeJumpAndSpaceShort`，`system_health_test.go` 的 `TestEvaluateSystemAlertsOffsite`。
 - `GET v1/system/table-sizes`：public 下每张表的总占用（`pg_total_relation_size`，只查 `pg_class`，不读业务行），后台「设置 › 数据保留」按表名求和；现查不缓存，只在打开那一页时读。

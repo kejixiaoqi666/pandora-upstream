@@ -11,7 +11,7 @@ globs:
 ## 一个二进制
 - `panel/cmd/pandora` 只调 `app`；子命令在 `panel/internal/app/root.go` 注册：`serve`、`worker`、`migrate`（up / down [--to N] / status / manifest / verify [--upto N]：up、down 先按账表对账，见 `panel-migrations.md`；manifest 只读、不读配置不连库；verify 只读，最后一行 `verify-result: …` 与退出码 0 / 3 / 4 是部署脚本的契约；确认变量 `PANDORA_MIGRATIONS_VERIFIED` 只从环境读）、`admin`（create、reset-password、grant、revoke、list、has-admin）、`backup`。
 - `serve`：public（缺省 127.0.0.1:9000）、admin（127.0.0.1:9001）两个 HTTP 监听加节点 gRPC（`grpc.node.addr` 缺省 `:9443`，面板自己终结 mTLS，不经 nginx）。SSE hub、节点会话、心跳都在进程内，按单实例设计。
-- 域名分工（`app/domain_roles.go` + `pkg/domainrole`，挂在 public 引擎上）：主机表是进程内快照，`domainRolesTTL`（5 秒）过期重算；订阅域名分组保存提交后经 subscription 的 `OnDomainsChanged` 立刻作废（`invalidate`，带代号，作废期间算出的旧表不算新鲜），官网、通信、支付域名改完仍最多 5 秒生效。订阅类主机：登记的订阅域名，加上「有零售链接会回落到官网域名」时的官网域名（subscription 的 `LinksFallBackToSite`：没有缺省组、缺省组没有域名、或分给用户组的组没有域名；只登记了分销域名也算回落），否则这些用户的链接在官网域名上被拒成 404（12-01 dev 上 guard_e2e 的红）。守卫 `domain_roles_test.go`。
+- 域名分工（`app/domain_roles.go` + `pkg/domainrole`，挂在 public 引擎上）：主机表是进程内快照，`domainRolesTTL`（5 秒）过期重算；订阅域名分组保存提交后经 subscription 的 `OnDomainsChanged` 立刻作废（`invalidate`，带代号，作废期间算出的旧表不算新鲜），官网、通信、支付域名改完仍最多 5 秒生效。订阅类主机：登记的订阅域名，加上「有零售链接会回落到官网域名」时的官网域名（subscription 的 `LinksFallBackToSite`：没有缺省组、缺省组没有域名、或分给用户组的组没有域名；只登记了分销域名也算回落），否则这些用户的链接在官网域名上被拒成 404。守卫 `domain_roles_test.go`。
 - 开发构建（`go build -tags dev`，产物 `panel/bin/pandora-dev`，dev-server skill 用）：`dev_*.go` 带 `//go:build dev`，多出 `/__dev` 接口（`dev_routes.go` 挂到两个引擎根下，只认 `env=development`，否则只记警告不挂）、自检（`dev_preflight.go`）和 `pandora dev seed|integrity`（`dev_seed.go`：种子数据全经各模块 service 与账本写，一个事务，管理员已在就跳过）。正式构建由 `dev_off.go`（`//go:build !dev`）给空的 `mountDev`、`addDevCommands`。正式构建里不能出现这些代码，守卫是 `dev_build_test.go`（按发布参数真编，二进制里搜不到路由、种子口令与函数名（审计动作名不算：后台安全页的动作表里本来就有），`-tags dev` 的对照编译搜得到；`build-release.sh` 与 `release.yml` 不许带 `-tags`）、`dev_off_test.go`、`dev_routes_test.go`。dev 文件的 lint 与测试在 CI 里单独按 `dev` 标签跑一遍（panel-newstack.yml）。
 - `worker`：asynq Server 与 Scheduler，Scheduler 只在 worker 里跑一份；重活放 worker，serve 只管请求。
 - 停机：先让 SSE 长连接结束再 Shutdown HTTP（否则一直等到超时），gRPC 停之前先关节点会话。新加的常驻循环要挂在同一个停机流程里。
@@ -30,7 +30,7 @@ globs:
 ## 后台任务（asynq）
 - 约定在 `panel/internal/pkg/jobs`：载荷外层带 `req_id`（`NewTask` 从 ctx 取），处理器经 `Middleware` 把 req_id 放进 ctx 与日志；模块经 `Register` 挂任务与周期。
 - 定时任务的载荷不带 req_id、字节固定（`newPeriodicTask`），由 `Middleware` 每次运行生成新的：一次运行一个 req_id，`asynq.Unique`（键是载荷的 md5）在重启前后也能去重。不要给周期任务载荷加随机或时间字段。
-- 保留期清理的分批循环用 `jobs.PurgeInBatches(ctx, batch, maxBatches, purge)`（不满一批或到批数上限停，ctx 取消即停），各 task 包只留自己的批大小与批数常量，不再手写循环；service 的清理方法收 `limit` 参数，批大小由 task 定。删到批数上限时由 `jobs.BacklogMiddleware` 记当天一笔、连续 3 天进告警中心；任务失败（别的表出错、ctx 被取消）也照记，ctx 已取消时用独立的短时限 ctx 记，任务照样返回原来的错误（B1f，守卫 `TestBacklogMiddlewareRecordsCappedOnError`）。
+- 保留期清理的分批循环用 `jobs.PurgeInBatches(ctx, batch, maxBatches, purge)`（不满一批或到批数上限停，ctx 取消即停），各 task 包只留自己的批大小与批数常量，不手写循环；service 的清理方法收 `limit` 参数，批大小由 task 定。删到批数上限时由 `jobs.BacklogMiddleware` 记当天一笔、连续 3 天进告警中心；任务失败（别的表出错、ctx 被取消）也照记，ctx 已取消时用独立的短时限 ctx 记，任务照样返回原来的错误（守卫 `TestBacklogMiddlewareRecordsCappedOnError`）。
 - 周期任务带 `asynq.Unique`、`MaxRetry(0)`（下一个周期就是重试）；队列 critical / default / low，分配见 `docs/architecture.md` 第 12 节。库里的 `SKIP LOCKED`、租约、状态条件仍是第二道保险，不要因为有 Unique 就删掉。
 
 ## 每日任务分钟表（Scheduler 用 UTC）

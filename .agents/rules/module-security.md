@@ -7,13 +7,13 @@ globs:
 # 安全模块（security）：站点风控、节点防御、行为判定
 
 ## 属主与边界
-- 属主表：站点风控与行为判定的 `guard_*`（settings、rules、events、hourly、probe_daily、login_sources、pull_daily、rule_hits、verdicts、sub_rule_hits、sub_verdicts、cases、case_snapshots、insiders、insider_account_events、watch_groups、watch_group_baits、watch_member_events、gateway_history），节点防御的 `node_defense_*`（settings、group_settings、policies、rules、bundle、signing_key、status、watermarks、hourly、daily、exemptions、own_sources、auth_sources、observation）。节点防御 2026-11-12（批 4.5b）从 node 迁入，任务类型名 `node:defense_*` 照旧，表仍只归 security。
+- 属主表：站点风控与行为判定的 `guard_*`（settings、rules、events、hourly、probe_daily、login_sources、pull_daily、rule_hits、verdicts、sub_rule_hits、sub_verdicts、cases、case_snapshots、insiders、insider_account_events、watch_groups、watch_group_baits、watch_member_events、gateway_history），节点防御的 `node_defense_*`（settings、group_settings、policies、rules、bundle、signing_key、status、watermarks、hourly、daily、exemptions、own_sources、auth_sources、observation）。节点防御的任务类型名沿用 `node:defense_*`，表只归 security。
 - 别的模块的数据都经端口拿，repo 不连别人的表：服务器、节点、权限组、ASN 表与前缀名单、自家地址、配置纪元经 `DefenseNodes`（`service/defense_ports.go`，node 实现，在 MissingPorts 里）；拉取日志与行为事实经 `UseFetchSource` / `UseBehavior`（subscription、identity）；节点侧在线与设备经可选端口 `NodeSide`（`service/node_side.go`，app 的 `guardNode` 适配 node、usage、subscription；只有「明文 IP → 用过它的账号」这一个方向）；人机验证经 `Challenger`（identity，必需端口）。依赖方向 node → security → usage：node 经自己的 `Defense` 端口（`node/service/defense_port.go`）交上报、取开关与规则包、委托保留期清理，security 不 import node；security 直接 import usage 只为 `DeviceKey`（防御上报的来源按它归并：IPv4 按地址、IPv6 按 /64，与在线历史同口径）和 `ScannerSource` / `ScannerLinkDays`（`service/defense_scanner_sources.go`）。
 - 反向给别人的：`IsInsiderAccount`（subscription 的 `InsiderGroup`）、`WatchBait`（subscription 的 `WatchGroups`）、`OwnAddrs`（access 的自家中转合并）、订阅水印（subscription 的 `UseWatermark`）、登录与注册来源观察（auth、identity）。
 
 ## 站点风控与订阅拉取判定（guard）
 - 热路径 `Check` / `CheckPull`（`service/check.go`）只读进程内快照与内存计数（外加 Redis 里的不同来源 HLL 与每日额度计数，出错不挡请求），不查库、不写库：快照由 `Run` 每 30 秒重读（`SaveSettings` 后立即换），事件、小时计数、探测路径、登录来源在后台循环里每 10 秒批量落库。`Run` 只在 serve 里跑（`app/serve.go`）。带对运维令牌的请求（`reqmeta.Ops`）不判不计。
-- 看板窗口「最近 N 小时」（`Overview`，`GET /v1/guard/overview?hours=`）与防御总览（`DefenseOverview`）同一个口径 `windowStart`：起点 = (现在 − N 小时) 落到整点，盖住最近 N×60 分钟；趋势从起点那一小时排到当前小时共 N+1 根，首尾两根是不满一小时的部分。旧口径从当前整点往回数 N−1 小时，整点刚过时 `hours=1` 只剩几秒、看不到上一小时末尾的请求（12-01，guard_e2e 第 2 段时红时绿）。守卫 `service/overview_pg_test.go`；假后端 `dev/mock/admin/guard.ts` 同口径。
+- 看板窗口「最近 N 小时」（`Overview`，`GET /v1/guard/overview?hours=`）与防御总览（`DefenseOverview`）同一个口径 `windowStart`：起点 = (现在 − N 小时) 落到整点，盖住最近 N×60 分钟；趋势从起点那一小时排到当前小时共 N+1 根，首尾两根是不满一小时的部分。不要改成从当前整点往回数 N−1 小时：整点刚过时 `hours=1` 只剩几秒、看不到上一小时末尾的请求。守卫 `service/overview_pg_test.go`；假后端 `dev/mock/admin/guard.ts` 同口径。
 - 判定顺序：任一 allow 命中放行 → 令牌、IP、UA 的 deny → 按来源网络 → 按来源 IP 每分钟上限 → （只订阅）风险评分。空 UA、链接预览这类只对拉取（`CheckPull`）生效，私有 DoH 走 `Check` 不看 UA。
 - 模式缺省 monitor（只记「本应拦」），拦了自己人时在服务器上 `pandora admin guard-reset` 回到监控模式（`ResetToMonitor`）。网站入口命中按量与按来源网络的几类、开了 `site_challenge` 且人机验证配好时回 `captcha_required`，名单命中照样直接拦（`service/challenge.go`）。
 - 人机验证交令牌 `POST /v1/guard/challenge` 除了按来源 IP 每分钟限次，还按来源网段（IPv4 /24、IPv6 /48）每 10 分钟 60 次（严格模式）：同一网段的所有人共用这份额度，是为了 IPv6 换地址换不出新额度而有意接受的取舍，不按单个地址放宽。
@@ -31,7 +31,7 @@ globs:
 - 观察组按订阅（不按账号），候选订阅经 `WatchSource`（app 接 subscription 的拉取日志读）取；内鬼组账号优先：入组跳过、渲染不换诱饵。升内鬼组走 `AddInsiderAccount` 再移出观察组，分销订阅拒绝。均分用 crypto/rand 洗牌、一个事务建组入组。审计不记诱饵地址。
 
 ## 节点防御
-- 迁移 00209 让会留下行踪或主动拦人的功能新装缺省不工作：节点防御全局 `mode` 列缺省 off，全局那一行只在「没人用过」（revision = 1、group_revision = 0、没保存过策略、没有池覆盖、没有规则、30 天内没有防御状态上报）时改成 off；三个降级开关见迁移注释。用过的部署升级后保持原样。策略 `greylist` 缺省 off（旧版节点不认识 Grey 操作会整包拒收，先升级节点再开），`cn_datacenter` 种为 monitor。
+- 会留下行踪或主动拦人的功能新装缺省不工作（迁移 00209）：节点防御全局 `mode` 列缺省 off，三个降级开关见迁移注释；用过的部署升级后保持原样。策略 `greylist` 缺省 off（旧版节点不认识 Grey 操作会整包拒收，先升级节点再开），`cn_datacenter` 种为 monitor。
 - 生效档位：全局与权限组覆盖逐级取最保守的一档；节点本机 `defense.json` 的总开关是上限。改全局开关与池覆盖推进修订号并 `MarkConfigChanged`（node 在提交后推配置纪元）；规则（建、确认、撤销、决策引擎新建）、策略、「自己的机器」改动提交后由 `publishQuietly` 当场重新签发，失败只记日志、等每分钟的签发任务重试；人工豁免增删不当场签，等下一轮签发任务。
 - 签发（`PublishDefenseRules`，任务 `node:defense_publish` 每分钟）：事务级咨询锁 `LockDefenseCompile` → 清到期规则 → 编译 → 内容没变且 6 小时内签过就不发 → 写 `node_defense_bundle`（序号被别的实例推进回 409）→ `MarkConfigChanged`。任何一步出错旧包不动。
 - 封禁前缀一律过 `FilterDenyPrefixes`（`service/defense_exempt.go`）：与自家服务器（实时推导）、人工豁免重叠的整条剔掉；读豁免失败整次编译放弃。「自己的机器」（`node_defense_own_sources`）只是标记、不是豁免。灰名单级别只有 L2 / L3，永远不丢弃连接。
@@ -43,12 +43,12 @@ globs:
 - 场景编号与 REALITY 子原因只追加：`panel/internal/pkg/defprofile`（`Scenario*`、`RealityDetail*`）、`DefenseScenarioNames`（`service/defense_overview.go`，守卫 `node/wire/defense_scenarios_test.go`）、pdnd `kernel/defense_signal.go`、`internal/reality` 的 `RejectDetail` 四处一致。
 
 ## 保留期与清理
-- 保留天数每次现读后台「数据保留」设置（settings 的 `retention` 组，B1 起）。worker 的 asynq 任务 `retention:security`（`task/task.go`，`@every 1h`）调 `PurgeRetention`（`service/service.go`）清：`guard_events`、`guard_probe_daily` 按 `guard_events_days`（缺省 30），`guard_hourly`、`guard_pull_daily`、`guard_gateway_history` 按 `guard_rollup_days`（400），`guard_login_sources` 90 天，到期的 `guard_rules` 行；网关历史经 SECURITY DEFINER 函数 `purge_guard_gateway_history`（事件时间与导入时间都早于截止才删，00200）。读设置失败这一轮不清；某一步失败接着清别的，最后一起返回错误。前三张分批删（`jobs.PurgeInBatches`），每轮删到批数上限由 jobs 的积压中间件记当天一笔，连续 3 天进告警中心（B1 起从 serve 的 `Run` 循环挪到 worker，就是为了接上这个告警）。
+- 保留天数每次现读后台「数据保留」设置（settings 的 `retention` 组）。worker 的 asynq 任务 `retention:security`（`task/task.go`，`@every 1h`）调 `PurgeRetention`（`service/service.go`）清：`guard_events`、`guard_probe_daily` 按 `guard_events_days`（缺省 30），`guard_hourly`、`guard_pull_daily`、`guard_gateway_history` 按 `guard_rollup_days`（400），`guard_login_sources` 90 天，到期的 `guard_rules` 行；网关历史经 SECURITY DEFINER 函数 `purge_guard_gateway_history`（事件时间与导入时间都早于截止才删，00200）。读设置失败这一轮不清；某一步失败接着清别的，最后一起返回错误。前三张分批删（`jobs.PurgeInBatches`），每轮删到批数上限由 jobs 的积压中间件记当天一笔，连续 3 天进告警中心（所以这个任务在 worker 跑，不放回 serve 的 `Run` 循环）。
 - 行为命中与判定 7 天没再命中就删（每轮 `RunBehavior` 末尾）。`ReplaceRuleHits` 只写有变化的行（新命中插入、不再命中删除、分数或证据变了或 `last_seen` 旧过 `ruleHitRefresh` 才更新），不整批删了重插：整批重写让这张小表涨到几十 MB。
 - 节点防御的表由 node 的 `retention:node` 任务委托 `PurgeDefenseRetention`（`service/defense_retention.go`）：小时汇总按 `defense_hourly_days`（缺省 30，下限 30：来源画像与回放按 30 天窗口读；总览窗口上限跟着它），`node_defense_daily` 按 `guard_rollup_days`，批次号水位 3 天、认证来源 30 天；`node_defense_rules` 永久保留（IP 情报页靠它）。
 - `guard_cases` 与快照没有定时清理，彻底清除用户时由 `purge_user_data` 删。
 - 网关历史（`guard_gateway_history`，00155）只经 `pandora admin gateway-history` 离线导入：只追加，证据用 Sealer 封存（AAD `guard.gateway_history.v1:<source_id>`），导入与撤回共用咨询锁，撤回只按批次经 SECURITY DEFINER 函数 `rollback_guard_gateway_history`。
 
 ## 后台展示
-- 防御总览的窗口夹在小时统计的保留期以内（`DefenseOverview`：上限 = `defense_hourly_days` × 24），响应带 `max_window_hours`；前端 `screens/defense/overview.ts` 的 `windowOptions` 只给不超过它的几档，已选的被调短了由 `clampWindow` 落到不超过上限的最长一档，并把选中值改成这一档，查询和按钮都用它（`OverviewTab`）：只在显示上夹、查询仍带原档位的话，后端按精确的保留小时数夹（如 45 天），按钮却显示 30 天（B1f）。
+- 防御总览的窗口夹在小时统计的保留期以内（`DefenseOverview`：上限 = `defense_hourly_days` × 24），响应带 `max_window_hours`；前端 `screens/defense/overview.ts` 的 `windowOptions` 只给不超过它的几档，已选的被调短了由 `clampWindow` 落到不超过上限的最长一档，并把选中值改成这一档，查询和按钮都用它（`OverviewTab`）：只在显示上夹、查询仍带原档位的话，后端按精确的保留小时数夹（如 45 天），按钮却显示 30 天。
 - 防御总览带 `ip_intel_fetch_paused`（开关 `security.ip_intel_fetch` 关着为真，读开关失败按没暂停）：前端把 ASN 表与 Tor / 云名单写成「已暂停更新」而不是过期或失败；灰名单不归这个开关，照常判。
