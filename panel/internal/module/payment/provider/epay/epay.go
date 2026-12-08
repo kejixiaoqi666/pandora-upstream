@@ -271,20 +271,20 @@ func (p *Provider) pingByOrder(ctx context.Context, query apiReply) (string, err
 
 // mutateKey 把密钥从末尾数第一个字母或数字在同一字符类里往后挪 n 位（n 取 1～5），长度与格式不变：数字仍是数字，
 // a～f 仍在 a～f 里（十六进制密钥照样合法），别的字母在本大小写里挪；没有字母数字时回空串。
-func mutateKey(key string, n int) string {
+func mutateKey(key string, n byte) string {
 	b := []byte(key)
 	for i := len(b) - 1; i >= 0; i-- {
 		switch c := b[i]; {
 		case c >= '0' && c <= '9':
-			b[i] = '0' + (c-'0'+byte(n))%10
+			b[i] = '0' + (c-'0'+n)%10
 		case c >= 'a' && c <= 'f':
-			b[i] = 'a' + (c-'a'+byte(n))%6
+			b[i] = 'a' + (c-'a'+n)%6
 		case c >= 'A' && c <= 'F':
-			b[i] = 'A' + (c-'A'+byte(n))%6
+			b[i] = 'A' + (c-'A'+n)%6
 		case c >= 'g' && c <= 'z':
-			b[i] = 'g' + (c-'g'+byte(n))%20
+			b[i] = 'g' + (c-'g'+n)%20
 		case c >= 'G' && c <= 'Z':
-			b[i] = 'G' + (c-'G'+byte(n))%20
+			b[i] = 'G' + (c-'G'+n)%20
 		default:
 			continue
 		}
