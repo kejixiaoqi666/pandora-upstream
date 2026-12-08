@@ -81,9 +81,18 @@ export const appKey = (app: string): string | null => APP_KEYS[app] ?? null
 /** 手机上点了「添加」、App 没被拉起来：iOS Safari 会弹「网址无效」，安卓什么都不发生 */
 export const isPhone = (d: Device) => d === 'ios' || d === 'android'
 
-/** 没拉起 App 时的提示；iOS 给 App Store 下载页（PR #173） */
-export function missHint(app: string, here: Device): { text: string; store: string | null } {
-  return { text: `没打开 ${app}？多半是还没装，装好回来再点一次。`, store: here === 'ios' ? appStoreUrl(app) : null }
+/**
+ * 没拉起 App 时的提示（PR #173）：页面判断不了「没装」还是「装了但取消了打开」，所以两种都说，不断言没装。
+ * iOS Safari 会弹「网址无效」，iOS 才提这一句并给 App Store 下载页；中间的链接由页面插在 lead 与 tail 之间。
+ */
+export function missHint(app: string, here: Device): { lead: string; store: { url: string; label: string } | null; tail: string } {
+  const ios = here === 'ios'
+  const url = ios ? appStoreUrl(app) : null
+  return {
+    lead: `没打开 ${app}${ios ? '，或提示网址无效' : ''}？还没装的话`,
+    store: url ? { url, label: `去 App Store 下载 ${app}` } : null,
+    tail: `${url ? '' : '先装好再点一次'}；已经装了，复制上面的链接到 App 里手动添加。`,
+  }
 }
 
 /** 链接里的域名（不带协议、路径与端口以外的部分），和尾号一起显示：认得出是哪家，又不露令牌 */

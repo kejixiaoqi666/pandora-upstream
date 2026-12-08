@@ -140,8 +140,9 @@
   font-size: var(--fs-body-sm);
 }
 
+/* 空着时只去掉外边距、不 display: none：role=status 要一直在无障碍树里，提示第一次出现时读屏才会播报 */
 .hint:empty {
-  display: none;
+  margin: 0;
 }
 
 .copy {

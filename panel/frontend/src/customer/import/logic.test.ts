@@ -19,10 +19,19 @@ describe('订阅导入页', () => {
     expect(expiryText({ expire_text: '第一次在 App 里更新后开始计时', pending: true })).toBe('第一次在 App 里更新后开始计时')
   })
 
-  it('没拉起 App：只有 iOS 给 App Store 下载页，查不到 ID 的不给', () => {
-    expect(missHint('Shadowrocket', 'ios').store).toBe('https://apps.apple.com/app/id932747118')
-    expect(missHint('Shadowrocket', 'android').store).toBeNull()
+  it('没拉起 App：只有 iOS 给 App Store 下载页、提「网址无效」，查不到 ID 的不给；都告诉已装的人怎么手动添加', () => {
+    const say = (h: ReturnType<typeof missHint>) => h.lead + (h.store?.label ?? '') + h.tail
+    const ios = missHint('Shadowrocket', 'ios')
+    expect(ios.store).toEqual({ url: 'https://apps.apple.com/app/id932747118', label: '去 App Store 下载 Shadowrocket' })
+    expect(say(ios)).toContain('网址无效')
+    const android = missHint('Shadowrocket', 'android')
+    expect(android.store).toBeNull()
+    expect(say(android)).not.toContain('网址无效')
     expect(missHint('sing-box', 'ios').store).toBeNull()
+    for (const h of [ios, android, missHint('sing-box', 'ios')]) {
+      expect(say(h)).toContain('手动添加')
+      expect(say(h)).not.toContain('多半')
+    }
   })
 
   it('统计代号与 Go 的 ImportApps 对得上，各设备推荐的第一个都能直接添加', () => {

@@ -43,14 +43,19 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
     timer.current = 0
   }
   useEffect(() => {
-    // 不听 blur：iOS 弹「网址无效」时也会 blur，会把提示吞掉
-    const hidden = () => document.hidden && unwatch()
+    // 不听 blur：iOS 弹「网址无效」时也会 blur，会把提示吞掉。
+    // 页面转到后台（App 被拉起来了）时连已经显示的提示一起收掉，回来不再看到「没打开」
+    const leave = () => {
+      unwatch()
+      setMiss(null)
+    }
+    const hidden = () => document.hidden && leave()
     document.addEventListener('visibilitychange', hidden)
-    window.addEventListener('pagehide', unwatch)
+    window.addEventListener('pagehide', leave)
     return () => {
       unwatch()
       document.removeEventListener('visibilitychange', hidden)
-      window.removeEventListener('pagehide', unwatch)
+      window.removeEventListener('pagehide', leave)
     }
   }, [])
 
@@ -180,15 +185,16 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
       <p className={css.hint} role="status">
         {hint ? (
           <>
-            {hint.text}
+            {hint.lead}
             {hint.store && (
               <>
                 {' '}
-                <a href={hint.store} target="_blank" rel="noopener noreferrer">
-                  去 App Store 下载
+                <a href={hint.store.url} target="_blank" rel="noopener noreferrer">
+                  {hint.store.label}
                 </a>
               </>
             )}
+            {hint.tail}
           </>
         ) : null}
       </p>
