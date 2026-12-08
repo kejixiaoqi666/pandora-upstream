@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-# 仓库级 core.hooksPath=.githooks 会盖过全局 hooksPath。全局那边有 prepare-commit-msg 时
-# （Amp 在 orb 里放了一个）转交给它，否则什么也不做。
+# 仓库级 core.hooksPath=.githooks 会盖过全局 hooksPath。
+# 1. 在 Amp 线程里提交时补上 Amp-Thread-ID 尾注：Amp 只给命令行里直接写的 git commit 加它，
+#    脚本、bash -c、子进程里的提交会漏掉，没有它就查不回是哪个线程改的。
+# 2. 全局那边有 prepare-commit-msg 时（Amp 在 orb 里放了一个，加 Co-authored-by）转交给它。
 set -euo pipefail
+
+if [[ -n "${AMP_THREAD_ID:-}" ]] && ! grep -q '^Amp-Thread-ID:' "$1"; then
+  git interpret-trailers --in-place --trailer "Amp-Thread-ID: ${AMP_URL:-https://ampcode.com}/threads/$AMP_THREAD_ID" "$1"
+fi
 
 global="$(git config --global core.hooksPath || true)"
 global="${global/#\~/$HOME}"
