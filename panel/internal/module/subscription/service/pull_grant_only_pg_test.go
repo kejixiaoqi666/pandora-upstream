@@ -6,6 +6,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/net/dns/dnsmessage"
+
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 )
 
 // TestPullGrantOnlyPG：订阅过期（含续费窗口已关）但绑着有效独立节点授权时，原链接照常拉、只带 GrantOnly 查线路；
@@ -120,5 +123,44 @@ func TestGrantOnlyAfterWindowCloseServesUntilExhaustedPG(t *testing.T) {
 	}
 	if _, err := pull(de, ctx, token, testPrefix); !errors.Is(err, ErrPullDenied) {
 		t.Fatalf("冻住的流量用完后拉取应被拒，得 %v", err)
+	}
+}
+
+// TestPausedGrantOnlyStaysPausedPG：后台暂停的订阅过期后只剩独立节点授权（本该是 pullGrantOnly），
+// 原链接仍只回暂停提示、不查真实线路；私有 DoH 同样拒绝（PR 评审回归：暂停判断原先只拦 pullLive）。
+func TestPausedGrantOnlyStaysPausedPG(t *testing.T) {
+	de, ctx, user, sub, token := setupPull(t)
+	de.svc.UseInactivity(&fakeInactSettings{p: settingssvc.DefaultInactivityPause()}, &fakeInactUsage{}, &fakeInactNotifier{})
+	gn := &fakeGrantNodes{names: map[uuid.UUID]string{}, deleted: map[uuid.UUID]string{}}
+	de.svc.UseGrantNodes(gn)
+	node := grantNode(t, de.env, ctx, gn, "own-node")
+	admin := adminCtx(ctx, newUser(t, de.env, ctx))
+	exp := time.Now().Add(24 * time.Hour)
+	if _, err := de.svc.CreateNodeGrant(admin, NodeGrantInput{NodeID: node, UserID: user, ExpiresAt: &exp}); err != nil {
+		t.Fatal(err)
+	}
+	// 订阅生效时后台暂停，之后到期
+	if err := de.svc.AdminPause(admin, sub.ID); err != nil {
+		t.Fatalf("后台暂停: %v", err)
+	}
+	de.exec(t, ctx, `UPDATE subscriptions SET status = 'expired', current_period_start = now() - interval '31 days', current_period_end = now() - interval '1 day' WHERE id = ?`, sub.ID)
+	queries := func() int {
+		de.nodes.mu.Lock()
+		defer de.nodes.mu.Unlock()
+		return len(de.nodes.queries)
+	}
+	before := queries()
+	res, err := pull(de, ctx, token, testPrefix)
+	if err != nil {
+		t.Fatalf("暂停中拉取: %v", err)
+	}
+	if !res.Expired || queries() != before {
+		t.Fatalf("暂停的订阅过期后只剩授权，仍应只回暂停提示、不查线路：expired=%v 线路查询 %d→%d", res.Expired, before, queries())
+	}
+	if de.fetchLogs(t, ctx, &sub.ID, FetchPaused) != 1 {
+		t.Fatal("应记一条 paused 拉取日志")
+	}
+	if _, err := de.svc.ResolveDoH(ctx, DoHRequest{Prefix: testPrefix, Token: token, Msg: dnsQuery(t, "cdn.example.org.", dnsmessage.TypeA)}); !errors.Is(err, ErrPullDenied) {
+		t.Fatalf("暂停中私有 DoH 应拒绝，得 %v", err)
 	}
 }
