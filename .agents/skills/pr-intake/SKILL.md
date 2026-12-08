@@ -19,7 +19,7 @@ spawner 为每个新开的 PR 开一个线程，这个线程以 xiaobai 的身�
 
 三条同时满足，才自己合进 `dev`：
 
-- 改动只有版本：go.mod、go.sum（pdnd 的连带 `tests/subscription-e2e/tools` 的 tidy），Actions 的只有 `uses:` 那一行；不用改任何代码。
+- 改动只有版本：go.mod、go.sum（pdnd 的连带 `tests/subscription-e2e/tools` 与 `pdnd/tests/perf/gate/tools` 的 tidy），Actions 的只有 `uses:` 那一行；不用改任何代码。
 - 第 3 节的测试新旧结果一致，`vulncheck.sh` 没有新增。
 - 不跨主版本（`0.x` 的次版本也算跨，如 0.8 → 0.9），也不是 deps-upgrade 第 9 节、`.agents/rules/pdnd-forks.md` 里登记要人工跟进或「不要顺手升」的依赖。
 

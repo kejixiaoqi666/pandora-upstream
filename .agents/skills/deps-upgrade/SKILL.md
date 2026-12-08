@@ -106,7 +106,7 @@ go test -count=1 -tags interop -run 'TestExternalXray|TestAnyTLSNativeClientTCPA
 
 **升级**：
 - 在模块目录 `go get <模块>@<版本>`，然后 `go mod tidy`。看 `git diff go.mod`：会顺带抬哪些间接依赖（例如引入一个 DNS 服务商 SDK 时一起抬了 x/crypto、x/net、x/text）。
-- pdnd 的依赖一变，再到 `tests/subscription-e2e/tools` 跑一次 `go mod tidy`。它经 replace 跟随 pdnd；sing-box 只在它自己的 go.mod 里（pdnd 不依赖 sing-box）。
+- pdnd 的依赖一变，再到 `tests/subscription-e2e/tools` 与 `pdnd/tests/perf/gate/tools` 各跑一次 `go mod tidy`。两个都经 replace 跟随 pdnd，不 tidy 的话 CI 用 `-mod=readonly` 直接失败（后者是 pandora-native.yml 的「Node perf gate tools」一步）；sing-box 只在 subscription-e2e/tools 自己的 go.mod 里（pdnd 不依赖 sing-box）。
 - 升完重跑 `vulncheck.sh`，确认目标漏洞消失，也没有新增。
 
 **tidy 检查**：
