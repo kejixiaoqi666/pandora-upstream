@@ -140,6 +140,7 @@ drain:
 		}
 	}
 	s.sendListHits(ctx)
+	s.sendCloudPulls(ctx)
 	if snap.alertHitsPerHour <= 0 {
 		return
 	}

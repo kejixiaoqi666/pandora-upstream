@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -29,6 +30,8 @@ func TestRuleWritesRollBackWhenAuditFails(t *testing.T) {
 	svc := New(r, nil, nil)
 	svc.audit = audit
 	svc.UseTx(tx.NewManager(d))
+	al := &fakeAlerter{}
+	svc.UseAlerter(al)
 	ctx := context.Background()
 	// 每次跑用不同的地址：这张表是各用例共用的真库
 	id := uuid.New()
@@ -63,6 +66,9 @@ func TestRuleWritesRollBackWhenAuditFails(t *testing.T) {
 	if denied() {
 		t.Fatal("审计没写成，快照里不该有这条拦截")
 	}
+	if len(al.got) != 0 {
+		t.Fatalf("没加成不该告警：%+v", al.got)
+	}
 
 	audit.err = nil
 	if res, err := svc.AddRules(ctx, in); err != nil || res.Added != 1 {
@@ -71,6 +77,10 @@ func TestRuleWritesRollBackWhenAuditFails(t *testing.T) {
 	ls := find()
 	if len(ls) != 1 || !denied() {
 		t.Fatalf("应有一条且已生效：%+v", ls)
+	}
+	// 拦截名单新增条目要提醒管理员，带上加的值与溯源链接
+	if len(al.got) != 1 || !strings.Contains(al.got[0].Detail, value) || al.got[0].Trace != "ip="+value {
+		t.Fatalf("新增拦截应告警一次：%+v", al.got)
 	}
 
 	audit.err = boom

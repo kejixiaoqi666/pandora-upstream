@@ -20,8 +20,8 @@ func listHitSvc(mode string) (*Service, *fakeAlerter, *time.Time) {
 	return s, al, &now
 }
 
-// 命中拦截名单的 IP 告警一次：带来源与溯源链接，同一天再命中不重复告，次日再告。
-func TestListHitAlertsOncePerIPPerDay(t *testing.T) {
+// 命中拦截名单的 IP 告警一次：带来源与溯源链接；之后 30 天内再命中只记日志不再告，过了 30 天再出现再告。
+func TestListHitAlertsOncePerIPPerQuiet(t *testing.T) {
 	ctx := context.Background()
 	s, al, now := listHitSvc(ModeEnforce)
 	for i := 0; i < 3; i++ {
@@ -31,22 +31,27 @@ func TestListHitAlertsOncePerIPPerDay(t *testing.T) {
 	}
 	s.checkAlerts(ctx)
 	if len(al.got) != 1 {
-		t.Fatalf("同一天同一 IP 只告一次，得到 %d", len(al.got))
+		t.Fatalf("同一 IP 只告一次，得到 %d", len(al.got))
 	}
 	a := al.got[0]
 	if !strings.Contains(a.Detail, "203.0.113.7") || !strings.Contains(a.Detail, "已拦截") || a.Trace != "ip=203.0.113.7" || a.Severity != AlertWarn {
 		t.Fatalf("告警内容不对：%+v", a)
 	}
-	s.Check(ctx, ScopeSubscription, "203.0.113.7", "ua", "tok-aaaaaaaaaaaa")
-	s.checkAlerts(ctx)
-	if len(al.got) != 1 {
-		t.Fatal("同一天再命中不应再告")
+	for _, step := range []time.Duration{time.Hour, 24 * time.Hour, 20 * 24 * time.Hour} {
+		*now = now.Add(step)
+		if got := s.Check(ctx, ScopeSubscription, "203.0.113.7", "ua", "tok-aaaaaaaaaaaa"); got != DecisionBlock {
+			t.Fatalf("静默期内照拦，得到 %s", got)
+		}
+		s.checkAlerts(ctx)
+		if len(al.got) != 1 {
+			t.Fatalf("30 天内再命中不应再告（过了 %v），得到 %d 条", step, len(al.got))
+		}
 	}
-	*now = now.Add(24 * time.Hour)
+	*now = now.Add(10 * 24 * time.Hour)
 	s.Check(ctx, ScopeSubscription, "203.0.113.7", "ua", "tok-aaaaaaaaaaaa")
 	s.checkAlerts(ctx)
 	if len(al.got) != 2 || al.got[1].Key == al.got[0].Key {
-		t.Fatalf("次日应再告一次且键不同，得到 %d 条", len(al.got))
+		t.Fatalf("过了 30 天再出现应再告一次且键不同，得到 %d 条", len(al.got))
 	}
 }
 
