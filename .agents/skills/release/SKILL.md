@@ -1,6 +1,6 @@
 ---
 name: release
-description: pandora 发版到生产：release.sh plan 挑 dev 上已过绿灯闸的提交并出一页摘要，release.sh ship 把 main 快进到它并推 v* 标签，release.yml 出包、来源证明、建 Release，再在运维项目里用 prod-ops 的 deploy.sh 升级生产（带新迁移的版本先问用户，其余升完通知）、静默复查；以及发错了怎么办、演练与实装验收。用户说「发版」「发个 Release」「打 tag」「部署到生产」「上线」「v2026.x」，或要演练发布流程、检查发布包、验证 get.sh 一条命令安装时使用。
+description: pandora 发版到生产：release.sh plan 挑 dev 上已过绿灯闸的提交并出一页摘要，release.sh ship 把 main 快进到它并推 v* 标签，release.yml 出包、来源证明、建 Release，再在运维项目里用 prod-ops 的 deploy.sh 升级生产（出事自动回滚，升完通知；只有不在事务里的迁移先问用户）、静默复查；以及发错了怎么办、演练与实装验收。用户说「发版」「发个 Release」「打 tag」「部署到生产」「上线」「v2026.x」，或要演练发布流程、检查发布包、验证 get.sh 一条命令安装时使用。
 ---
 
 # 发版
@@ -12,10 +12,13 @@ description: pandora 发版到生产：release.sh plan 挑 dev 上已过绿灯�
 用户原话：「代码通过了检查，说明没有大问题，小问题可以修复处理，大问题有回滚。升级了以后通知我一下就行，让我知道有这个事情。」
 
 - **出 GitHub Release 不用问**：dev 绿了就发。一个每小时跑一次的 Amp 定时任务（定义在发版流程改造的线程 T-01a25397-4eca-71ed-b0d0-e39dd15e8da9 上，每次另开一个 Sonnet 线程独立跑）跑下面的 `plan`，有新的绿提交就 `ship` 并看 release.yml 跑完。别的线程也可以随时手动 `plan` → `ship`，同样不用问。
-- **升级生产不事先问，升完通知**：Release 出来后直接按第 3 节升级生产，升完用 `notify_user` 告诉用户版本、用时、告警；第 10、30 分钟的静默复查有告警或回滚了也 `notify_user`，没告警不打扰。
+- **升级生产不事先问，升完通知**：Release 出来后直接按第 3 节升级生产，升完用 `notify_user` 告诉用户版本、用时、告警；回滚了或交运维（`deploy.sh` 退出码 2、3）、升完的复查有告警也 `notify_user`，没告警不打扰。兜底在升级脚本里（用户 2026-12-08 定：点头只有知情作用，真正的保护是发布前检查和回滚）：upgrade 与 install 都先加密备份，装完观察 3 分钟、再守 27 分钟，出事自动回滚；回滚要退迁移的只在头 3 分钟里自动退，之后交运维（prod-ops「什么时候自动回滚」）。
 - **例外：夜里不发**：北京时间 23:00 到次日 08:00，自动发版的定时任务与没有用户当场叫的线程只跑 `plan`，不 `ship`、不升级生产，夜里出问题只按 prod-ops「什么时候自动回滚」回滚（prod-ops 红线「夜里只许回滚，不发新版本」）。
-- **带新迁移的版本：回滚兼容检查过了也直接升**：`diff` 摘要里有新迁移（自生产当前版本以来）时看它最后一行「迁移升级」。新版本发版时的回滚兼容检查（release.yml 的 rollback-compat，结论写进发布包的 `PANDORA_ROLLBACK_SWAP_FROM`）证明生产当前那一版的程序跑得了新表结构，走 upgrade，并且只有一条新迁移（多条时中途失败，升级脚本会退掉已跑的），就和普通版本一样直接升，升完 `notify_user` 里写明带了哪些迁移、出事只能换程序回滚。
-- **例外：其余带迁移的先问**：回滚兼容检查没通过、没跑出结论、验证的上一版不是生产版本（中间隔了版本）、不止一条新迁移，或者要走 install（包括 `upgrade` 被拒、改走 install 的）（install 装上的版本回滚要退迁移），升级前给出摘要问「把 vX 升级到生产？」。用户这一轮已经说了「发版」「部署到生产」「上线」之类（Amp 里存的「发版」快捷 prompt 也是），就是这次同意。这一次同意只管这个版本，不延伸到下一个。没得到同意前，后面的版本也不升（它们同样带着这条迁移），只出 Release。
+- **带新迁移的版本照样直接升**（用户 2026-12-08 定，含走 install 的、不止一条迁移的、回滚兼容检查没过的）：`diff` 摘要里有新迁移（自生产当前版本以来）时看它最后一行「迁移升级」，通知用户时写明带了哪些迁移、出事怎么回滚：
+  - 「直接升，只换程序回滚」：发版时的回滚兼容检查（release.yml 的 rollback-compat，结论写进发布包的 `PANDORA_ROLLBACK_SWAP_FROM`）验证过生产那一版的程序跑得了新表结构，出事不丢数据。
+  - 「按顺序先升 <版本>」：生产跳过了版本，先升紧挨着生产的那一个 Release，升完再对下一个出摘要，逐版升（每一步的兼容检查验证的都是它的上一版）。
+  - 「直接升，回滚要退迁移」：兼容检查没过、没结论、登记了 `panel/db/ROLLBACK-BREAKING`，或走 install。头 3 分钟出事自动退迁移回去（会丢这几分钟写进新列的数据）；之后出事升级脚本不退，退出码 3 交运维。
+- **例外：只有不在事务里的迁移先问**：「迁移升级：先问用户」只在有 `-- +goose NO TRANSACTION` 的迁移（或读不到迁移文件）时出现，中途失败会留下一半、自动回滚退不干净。升级前给出摘要问「把 vX 升级到生产？」；用户这一轮已经说了「发版」「部署到生产」「上线」之类（Amp 里存的「发版」快捷 prompt 也是），就是这次同意。这一次同意只管这个版本，没得到同意前后面的版本也不升（它们同样带着这条迁移），只出 Release。
 
 另外要单独问的只有：要退迁移的回滚、迁移对账要人确认（`needs-confirmation`）、在面板机上跑演练（`rehearse.sh`）、删远端标签或 Release、节点批量升级。`dev`、`main` 都不强制推送（根 `AGENTS.md`「仓库约定」）。
 
@@ -25,7 +28,7 @@ description: pandora 发版到生产：release.sh plan 挑 dev 上已过绿灯�
 bash .agents/skills/release/release.sh plan            # 或 plan <提交>，指定 dev 上某个推送头
 ```
 
-它从 `dev` 最新的推送头往回找第一个能过绿灯闸（`.github/scripts/release-gate.sh`，与 release.yml 同一个）的提交：上一个 Release 以来 dev 各 workflow 最近一次都绿、有覆盖节点端代码的 ARM64 race。最新的还没跑完 CI 就发前一个绿的，不用等；都不过时它打印原因（红了按 ci-triage skill 修，ARM64 因故没跑用 `gh workflow run pandora-native.yml --ref dev` 补）。退出码 0 是有可发的，3 是没有新东西，1 是出错或被拦（包括这个提交已打过标签：release.yml 还在跑或失败了，不再给它打新号）。摘要里有：版本号（`v<年>.<月>.<Unix 秒>`，用户 2026-12-08 定，仿 Amp 的时间戳版本号：机器按出摘要那一刻算，不用人取号；按语义化版本比较只往前走，比以前按当月序号取的 `v2026.12.17` 等都大；节点在线升级比的是节点端的发版序号 serial，不看版本号）、提交列表、新迁移、生产走 upgrade 还是 install（install 没有观察窗口、不自动回滚，问的时候说出来）、DB-IP 钉过期时直接阻断（换钉见 RUNBOOK 第 20 章）。
+它从 `dev` 最新的推送头往回找第一个能过绿灯闸（`.github/scripts/release-gate.sh`，与 release.yml 同一个）的提交：上一个 Release 以来 dev 各 workflow 最近一次都绿、有覆盖节点端代码的 ARM64 race。最新的还没跑完 CI 就发前一个绿的，不用等；都不过时它打印原因（红了按 ci-triage skill 修，ARM64 因故没跑用 `gh workflow run pandora-native.yml --ref dev` 补）。退出码 0 是有可发的，3 是没有新东西，1 是出错或被拦（包括这个提交已打过标签：release.yml 还在跑或失败了，不再给它打新号）。摘要里有：版本号（`v<年>.<月>.<Unix 秒>`，用户 2026-12-08 定，仿 Amp 的时间戳版本号：机器按出摘要那一刻算，不用人取号；按语义化版本比较只往前走，比以前按当月序号取的 `v2026.12.17` 等都大；节点在线升级比的是节点端的发版序号 serial，不看版本号）、提交列表、新迁移、生产走 upgrade 还是 install、DB-IP 钉过期时直接阻断（换钉见 RUNBOOK 第 20 章）。
 
 改了热路径的，发版说明里写上改前改后的数字（`perf-compare.yml`，见 `panel/tests/perf/gate/README.md`）或「没比」；认证、钱、迁移、节点通道的改动合 dev 前已走过 reviewing-changes skill 的合入前审查。
 
@@ -46,9 +49,9 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 这一节要生产凭据，只在运维项目 `xiaobai/pandora-ops` 的线程里做（prod-ops skill「在哪个项目里做」）。`plan`、`ship` 不要生产凭据，在开发项目里照做。
 
-**从开发项目发起**（比如每小时自动发版的线程）：拿不到生产当前版本，基准取版本号最大的 `prod/<版本>` 标签，再用 `release.sh diff <基准> <版本>` 出摘要。升级状态都记在只追加的附注标签里，不靠聊天记录：`prod/` 表示已升级，`prod-start/` 表示已交给运维线程（说明里写线程链接），`prod-asked/` 表示带迁移、已问过用户，`prod-failed/` 表示失败或回滚。这些标签普通推送，不移动、不删；它们不匹配 `v*`，不触发 workflow。运维线程回报成功后，发起的线程打 `prod/` 标签。没有新迁移、或「迁移升级」一行说直接升的，直接交给运维项目升级；说先问用户的，问了、同意了再交。交的做法：用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`），交代版本号、摘要（走 upgrade 还是 install、有没有新迁移）、带迁移时用户同意的原话、做完回报到哪个线程。同一时间只交一个升级：上一个运维线程还没回报，就不开新的，等它回报后用最新的 Release 再交。
+**从开发项目发起**（比如每小时自动发版的线程）：拿不到生产当前版本，基准取版本号最大的 `prod/<版本>` 标签，再用 `release.sh diff <基准> <版本>` 出摘要。升级状态都记在只追加的附注标签里，不靠聊天记录：`prod/` 表示已升级，`prod-start/` 表示已交给运维线程（说明里写线程链接），`prod-asked/` 表示带迁移、已问过用户，`prod-failed/` 表示失败或回滚。这些标签普通推送，不移动、不删；它们不匹配 `v*`，不触发 workflow。运维线程回报成功后，发起的线程打 `prod/` 标签。没有新迁移、或「迁移升级」一行说直接升的，直接交给运维项目升级；说「按顺序先升 <版本>」的，交的是那个版本，它升完下一轮再对最新的 Release 出摘要；说先问用户的，问了、同意了再交。交的做法：用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`），交代版本号、摘要（走 upgrade 还是 install、有没有新迁移）、带迁移时用户同意的原话、做完回报到哪个线程。同一时间只交一个升级：上一个运维线程还没回报，就不开新的，等它回报后用最新的 Release 再交。
 
-**在运维项目里**：先用 `deploy.sh status`（prod-ops skill）看生产实际版本，`bash .agents/skills/release/release.sh diff <生产当前版本> <版本>` 重出摘要。重出的摘要与交代不一致（走法、迁移、「迁移升级」那一行），或「迁移升级」说先问而交代里没有用户对这个版本的同意原话，就停下，`notify_user` 带上摘要问用户，并回报发起的线程，不升级；其余直接按 prod-ops skill「发布」一节跑 `deploy.sh upgrade <版本>`（摘要说走 install 就用 `install`），成功后跑一次 `check.sh`，用 `notify_user` 告诉用户版本、用时、告警（带迁移的写明是哪些迁移、出事只能换程序回滚），并回报发起的线程。然后用 building-schedules 设两次一次性复查（10 分钟、30 分钟后各跑一次 `check.sh`）：没告警不打扰用户；有告警就 `notify_user`，触发 prod-ops「什么时候自动回滚」的条件就回滚，回滚后同样 `notify_user`。
+**在运维项目里**：先用 `deploy.sh status`（prod-ops skill）看生产实际版本，`bash .agents/skills/release/release.sh diff <生产当前版本> <版本>` 重出摘要。「迁移升级」说先问而交代里没有用户对这个版本的同意原话，就停下，`notify_user` 带上摘要问用户，并回报发起的线程，不升级；说「按顺序先升 <版本>」就升那个版本（不用问），回报时写明升的是哪一版；其余按 prod-ops skill「发布」一节跑 `deploy.sh upgrade <版本>`（摘要说走 install 就用 `install`）。`deploy.sh` 跟着观察窗口与守护期跑完才返回（约 30 多分钟）：退出码 0 就跑一次 `check.sh` 与发布前比，用 `notify_user` 告诉用户版本、用时、告警（带迁移的写明是哪些迁移、出事怎么回滚），回报发起的线程，再用 building-schedules 设一次 30 分钟后的复查（`check.sh`，没告警不打扰用户）；退出码 2（已自动回滚）、3（守护期里不健康而回滚要退迁移，或回滚退不动迁移、服务已重新起来）照 prod-ops「发布后复查」处理并 `notify_user`。复查有告警、触发 prod-ops「什么时候自动回滚」的条件就回滚，回滚后同样 `notify_user`。
 
 ## 演练与实装验收（按需）
 

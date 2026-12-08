@@ -1812,19 +1812,22 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
-PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   # 【写】先问用户
+PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   # 【写】第一次定 80/443 归谁，先问用户
 ```
 
 面板机上直接跑是 `bash /var/lib/pandora-upgrade/tool/upgrade.sh install <版本>`（`deploy.sh` 传上去的那份）。顺序：
 
 1. 下载这一版发布包（`get.sh` 只下载）并按 SHA256SUMS 核对。
 2. 迁移线：库里号不大于这一版最高号的已执行迁移，这一版程序都要认识，否则拒绝（不是同一条代码线，交用户定）。
+2a. 回滚包：下载并核对现在装着的那一版的发布包，程序要与装着的逐字节相同；拿不到或对不上就拒绝，什么都不改（装上了出事回不去）。
 3. 库比这一版新：没有 `PANDORA_UPGRADE_CONFIRM_DOWN=1` 就拒绝，什么都不改。**【写】要退迁移先问用户**：退迁移会丢掉这些迁移加的列和表里的数据。
 4. `pandora-backup.service` 加密备份，失败就停。
 5. 要退迁移时：停服务，用现在装着的程序逐个 `migrate down` 到这一版的最高号。中途失败服务停着、程序没换，修好后重跑 install，或从刚做的备份恢复（第 9 章）；想回到原来的版本，就 install 原来的版本（迁移只会往上走，不用确认）。
 6. 先把安装记录换成「安装中」，再用 `PANDORA_ASSUME_YES=1` 跑这一版发布包里的 `install.sh`（按升级处理：停服、它自己的升级前转储、换程序与单元、`migrate up`、收权限、起服务、健康检查、HTTPS 边缘、写安装记录）。
 
-**没有观察窗口、不自动回滚**：`install.sh` 只在装完时查一次健康。装完按 prod-ops「发布后复查」复查；要再回去，同样走 install。`install.sh` 失败时按它的提示处理（第 10 章迁移失败、第 1 章服务起不来），修好后重跑 install。
+7. 90 秒内两个 readyz 200 → 观察窗口（3 分钟）→ 守护期（27 分钟），口径与 `upgrade` 相同。
+
+**出事自动装回上一版**（2026-12-08 起）：`install.sh` 失败、装完 90 秒内不健康或观察窗口里不健康，`upgrade.sh` 停服，库比上一版新就用现在装着的程序 `migrate down --to <上一版最高号>`（不要确认：新版刚上线几分钟，刚做过备份），再跑上一版自己的 `install.sh`、等就绪、观察，退出码 2。退迁移被 Down 守卫拦住（第 22 章）时不留着停服：用现在装着的程序重新 `migrate up`、收权限、起服务，退出码 3，交运维按第 22 章处理。守护期里不健康：迁移没变就同样自动装回上一版；要退迁移的不自动退（会丢守护期里写进新列、新表的数据），退出码 3。上一版的 `install.sh` 也失败时停下（退出码 1），按它的提示处理（第 10 章迁移失败、第 1 章服务起不来）。
 
 **回到旧版只用 `upgrade.sh install`**（agent 用 `deploy.sh install`），不要直接跑旧发布包的 `install.sh` 或 `get.sh`：它们不会先用现在的程序退迁移（旧程序跑在新表结构上，见上），P4 之前的版本也不碰安装记录，记录会停在新版，下一次 `upgrade.sh` 就会漏掉单元、nginx、geoip 的变化。
 
@@ -1858,7 +1861,7 @@ PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   #
 
 ### 旧装法的面板机第一次 install：手动回滚
 
-适用于没有安装记录、装的是别的构建线（不是我们发过的 Release，`upgrade.sh install <旧版本>` 下载不到）的面板机第一次用 `deploy.sh install` 升上来。回不到旧版时 `upgrade.sh` 帮不上忙，只能照下面手动回；这次没有观察窗口、不自动回滚。命令都在运维项目的 orb 里跑（先 `connect.sh`，见 prod-ops skill），ssh 到主机别名 prod 之后的是面板机上的 root 操作。每个代码块第一行是防误执行头：只把要跑的那一条（或那一整段远端脚本）单独拿出来、换掉 `<…>` 再跑；凡是改东西的都是 **【写】先问用户**。
+适用于没有安装记录、装的是别的构建线（不是我们发过的 Release，`upgrade.sh install <旧版本>` 下载不到）的面板机第一次用 `deploy.sh install` 升上来。回不到旧版时 `upgrade.sh` 帮不上忙（下载不到回滚包，要带 `PANDORA_UPGRADE_NO_ROLLBACK=1` 才肯装），只能照下面手动回；这次照样观察、守护，但出事不自动回滚。命令都在运维项目的 orb 里跑（先 `connect.sh`，见 prod-ops skill），ssh 到主机别名 prod 之后的是面板机上的 root 操作。每个代码块第一行是防误执行头：只把要跑的那一条（或那一整段远端脚本）单独拿出来、换掉 `<…>` 再跑；凡是改东西的都是 **【写】先问用户**。
 
 **升级前（同一次维护窗口里）**
 

@@ -23,6 +23,8 @@ on:
       - "panel/internal/pkg/dbbackup/**"
       - "panel/internal/app/backup.go"
       - ".github/workflows/panel-deploy.yml"
+      - ".agents/skills/release/release.sh"
+      - ".agents/skills/release/release_test.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
@@ -38,6 +40,8 @@ on:
       - "panel/internal/pkg/dbbackup/**"
       - "panel/internal/app/backup.go"
       - ".github/workflows/panel-deploy.yml"
+      - ".agents/skills/release/release.sh"
+      - ".agents/skills/release/release_test.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
@@ -97,7 +101,7 @@ jobs:
             cloudflare-realip_mock_test.sh healthcheck_mock_test.sh healthcheck-install_static_test.sh
             tls-renew_static_test.sh logrotate-pandora_static_test.sh webdav-backup-hardening_mock_test.sh
             pg-revive_mock_test.sh get_mock_test.sh nginx-error-pages_real_test.sh upgrade_mock_test.sh
-            update-geoip_mock_test.sh
+            update-geoip_mock_test.sh upgrade_rollback_mock_test.sh upgrade_mock_lib.sh
           )
           data=(
             nginx-pandora.conf configure-app-role.sql postgresql-pandora.conf release-artifact.env.example
@@ -144,7 +148,8 @@ jobs:
           # 注释行（# 开头）不算，被注释掉的 `# run: bash …` 不能让它过
           # 两处 grep 都不用 -q：CI 的 bash 带 pipefail，-q 匹配到就退出，前一段偶尔挨 SIGPIPE，整条判失败
           elsewhere=(backup-provenance_mock_test.sh nginx-error-pages_real_test.sh
-            redis-hardening_versions_docker_test.sh db-roles_pg18_test.sh upgrade_mock_test.sh)
+            redis-hardening_versions_docker_test.sh db-roles_pg18_test.sh upgrade_mock_test.sh
+            upgrade_rollback_mock_test.sh)
           wf=../../.github/workflows/panel-deploy.yml
           for f in *_test.sh; do
             printf '%s\n' "${tests[@]}" "${elsewhere[@]}" | grep -xF -- "$f" >/dev/null \
@@ -183,6 +188,28 @@ jobs:
       - uses: actions/checkout@v7
       - name: Run upgrade_mock_test.sh
         run: bash upgrade_mock_test.sh
+
+  # 出事时的自动回滚（install 的观察窗口与自动回滚、守护期、退不动迁移时不停服）：几个场景各等满 90 秒就绪，约 4 分钟，单独一台
+  deploy-upgrade-rollback-mock-test:
+    name: Upgrade script automatic rollback (install, guard period, blocked migrate down)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: panel/deploy
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run upgrade_rollback_mock_test.sh
+        run: bash upgrade_rollback_mock_test.sh
+
+  # release.sh diff 最后一行「迁移升级」的判定：什么时候直接升、逐版升、先问用户（一次性 git 仓库与假 gh）
+  release-verdict-test:
+    name: Release summary verdict for migrations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run release_test.sh
+        run: bash .agents/skills/release/release_test.sh
 
   # 真 PG18（apt.postgresql.org 的 postgresql-18，与 install.sh 装的同源）上走一遍安装器的数据库三步，
   # 再以运行角色起 production 的 pandora：证明迁移不需要超级用户、configure-app-role.sql 收敛后

@@ -4,11 +4,12 @@
 #   release.sh plan [提交]        只读。挑要发的提交：不给就从 dev 最新的推送头往回找第一个能过绿灯闸的
 #                                 （与 release.yml 的 preflight 跑同一个 .github/scripts/release-gate.sh，不等没跑完的 run）；
 #                                 算下一个版本号，列出要发的提交、新迁移、生产上走 upgrade 还是 install、DB-IP 钉，
-#                                 打印一页给用户点头用的摘要。最后一行是 `ship <提交> <版本>`，原样交给下一步。
+#                                 打印一页摘要。最后一行是 `ship <提交> <版本>`，原样交给下一步。
 #   release.sh ship <提交> <版本> 用户点过头之后：再过一次绿灯闸，main 快进到这个提交、推附注标签（一次原子推送），
 #                                 打印 release.yml 这次 run 的地址与 id。不签名、不建 Release，那些由 release.yml 做。
 #   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
-#                                 问用户「升级生产？」时给的摘要（旧版本取 prod-ops 的 deploy.sh status）。
+#                                 升级生产前的摘要（旧版本取 prod-ops 的 deploy.sh status），最后一行「迁移升级：」说带迁移的版本
+#                                 怎么升（见 migration_verdict）。
 #
 # 要 gh 已登录（读 Actions、推 main 与标签）、origin 是 GitHub 上的本仓库。
 set -euo pipefail
@@ -62,33 +63,32 @@ summary() {
   echo "内容：${count} 个提交"
   git log -n 30 --no-merges --format='  - %s' "${base}..${sha}"
   [ "$count" -le 30 ] || echo "  …（另有 $((count - 30)) 个）"
-  if [ -n "$migs" ]; then echo "新迁移（出事只能换程序回滚，库回不去）："; sed 's/^/  - /' <<<"$migs"; else echo "新迁移：无"; fi
+  if [ -n "$migs" ]; then echo "新迁移："; sed 's/^/  - /' <<<"$migs"; else echo "新迁移：无"; fi
   MIGS="$migs" INSTALL="$install$geo"
   if [ -n "$install$geo" ]; then
-    echo "生产：走 deploy.sh install，没有观察窗口、不自动回滚。原因："
+    echo "生产：走 deploy.sh install（出事自动装回上一版；观察 3 分钟、守护 27 分钟）。原因："
     { [ -z "$install" ] || sed 's/^/  - /' <<<"$install"; [ -z "$geo" ] || echo "  - ip2region 换了钉"; }
   else
-    echo "生产：走 deploy.sh upgrade（先加密备份，观察 3 分钟，不健康自动回滚）"
+    echo "生产：走 deploy.sh upgrade（先加密备份，观察 3 分钟、守护 27 分钟，不健康自动回滚）"
   fi
 }
 
-# 带迁移的升级能不能不问用户（用户 2026-12-08 定）：新版本发版时的回滚兼容检查证明生产当前那一版的程序跑得了新表结构
-# （发布包 release-artifact.env 的 PANDORA_ROLLBACK_SWAP_FROM 等于生产版本），走 upgrade（install 装上的版本回滚要退迁移），
-# 且只有一条新迁移：兼容检查只验证全部迁移跑完后的库，多条迁移中途失败时 upgrade.sh 会把已跑的退掉；单条迁移在一个事务里，失败什么都不留
+# 带迁移的版本怎么升（用户 2026-12-08 定：出事有自动回滚兜底，不再先问；只有不在事务里的迁移先问，中途失败会留下一半、
+# 自动回滚退不干净）。最后一行「迁移升级：」给发起升级的线程与运维线程看：
+#   直接升，只换程序回滚   这一版的回滚兼容检查（发布包 release-artifact.env 的 PANDORA_ROLLBACK_SWAP_FROM）验证的就是生产版本
+#   按顺序先升 <版本>       生产跳过了版本（与目标之间还有别的已发布 Release）、而目标验证的不是生产版本或要走 install：先升紧挨着
+#                           生产的那一个（它的兼容检查验证的是生产版本），升完再对下一个出摘要；逐版升，每一步出事都尽量只换程序回滚
+#   直接升，回滚要退迁移    兼容检查没过、没结论或登记了 ROLLBACK-BREAKING，或走 install：3 分钟观察窗口里出事自动退迁移回去，
+#                           之后的守护期里出事不自动退（会丢数据），交运维
 migration_verdict() {
-  local old="$1" new="$2" tmp from=""
+  local old="$1" new="$2" tmp f sql from="" next=""
   [ -n "$MIGS" ] || return 0
-  if [ -n "$INSTALL" ]; then
-    echo "迁移升级：先问用户（走 install，出事回滚要退迁移）"; return 0
-  fi
-  if [ "$(wc -l <<<"$MIGS")" -gt 1 ]; then
-    echo "迁移升级：先问用户（不止一条新迁移，中途失败时升级脚本会退掉已跑的迁移）"; return 0
-  fi
-  local sql
-  sql="$(git show "refs/tags/${new}:panel/db/migrations/${MIGS}" 2>/dev/null)" || sql=""
-  if [[ "$sql" != *"+goose Up"* || "$sql" == *"goose NO TRANSACTION"* ]]; then
-    echo "迁移升级：先问用户（迁移不在一个事务里或读不到，中途失败会留下一半）"; return 0
-  fi
+  while read -r f; do
+    sql="$(git show "refs/tags/${new}:panel/db/migrations/${f}" 2>/dev/null)" || sql=""
+    if [[ "$sql" != *"+goose Up"* || "$sql" == *"goose NO TRANSACTION"* ]]; then
+      echo "迁移升级：先问用户（${f} 不在一个事务里或读不到，中途失败会留下一半，自动回滚退不干净）"; return 0
+    fi
+  done <<<"$MIGS"
   tmp="$(mktemp -d)"
   if gh release download "$new" -R "$repo" -p "pandora-panel_${new}_linux_amd64.tar.gz" -D "$tmp" >/dev/null 2>&1; then
     # 包读不完整（tar 失败）就当没有结论，不用失败前已经读出来的那一行
@@ -96,11 +96,30 @@ migration_verdict() {
       | sed -n 's/^PANDORA_ROLLBACK_SWAP_FROM=//p')" || from=""
   fi
   rm -rf "$tmp"
-  if [ -n "$from" ] && [ "$from" = "$old" ]; then
-    echo "迁移升级：直接升，升完通知用户（回滚兼容检查通过：${old} 的程序跑得了新表结构，出事只换程序回滚）"
-  else
-    echo "迁移升级：先问用户（回滚兼容检查没通过、没跑出结论，或验证的上一版 ${from:-（空）} 不是生产版本 ${old}）"
+  if [ -z "$INSTALL" ] && [ -n "$from" ] && [ "$from" = "$old" ]; then
+    echo "迁移升级：直接升，只换程序回滚（回滚兼容检查验证过 ${old} 的程序跑得了新表结构，出事不丢数据）"; return 0
   fi
+  next="$(next_release "$old" "$new")"
+  if [ -n "$next" ]; then
+    echo "迁移升级：按顺序先升 ${next}（生产 ${old} 与 ${new} 之间还有别的 Release，${new} 的回滚兼容检查验证的是 ${from:-（没有结论）}；逐版升，每一步出事都尽量只换程序回滚）"
+    return 0
+  fi
+  if [ -n "$INSTALL" ]; then
+    echo "迁移升级：直接升，回滚要退迁移（走 install：3 分钟内出事自动退迁移、装回 ${old}；之后的守护期里出事交运维）"; return 0
+  fi
+  echo "迁移升级：直接升，回滚要退迁移（回滚兼容检查没过、没结论或登记了要退库：3 分钟内出事自动退迁移，之后的守护期里出事交运维）"
+}
+
+# 生产版本与目标之间、紧挨着生产版本的那个已发布 Release（在两者之间的提交线上，标签提交离生产最近）；没有就空
+next_release() {
+  local old="$1" new="$2" c t
+  while read -r c; do
+    for t in $(git tag --points-at "$c" -l 'v*'); do
+      [ "$t" != "$new" ] || continue
+      gh release view "$t" -R "$repo" --json isDraft --jq 'select(.isDraft | not) | 1' 2>/dev/null | grep -qx 1 || continue
+      printf '%s\n' "$t"; return 0
+    done
+  done < <(git rev-list --reverse --ancestry-path "refs/tags/${old}..refs/tags/${new}")
 }
 
 plan() {

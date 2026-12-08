@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # 在 orb 里对生产面板机跑 panel/deploy/upgrade.sh：把本仓库里的 upgrade.sh 与 get.sh 传到面板机的
 # /var/lib/pandora-upgrade/tool/（root 0700），经 systemd-run 起成一个临时单元（SSH 断了也会跑完），
-# 再跟着它的日志直到结束，退出码与 upgrade.sh 相同（0 成功，2 升级失败但已自动回滚，其余为失败）。
+# 再跟着它的日志直到结束，退出码与 upgrade.sh 相同（0 成功；2 出事、已自动回滚；3 守护期里不健康而回滚要退迁移，或自动回滚
+# 退不动迁移、服务已重新起来，交运维；其余为失败）。upgrade 与 install 都跑完 3 分钟观察窗口与 27 分钟守护期才结束，约 30 多分钟。
 #
 #   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
 #   deploy.sh rollback [快照名]          回到快照（要退迁移时另加环境变量 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
-#   deploy.sh install <vX.Y.Z>          用这一版发布包的 install.sh 装它：改了单元、nginx、geoip 的新版，以及用 install.sh
-#                                       升上来之后回到上一版（要退迁移时同样另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
+#   deploy.sh install <vX.Y.Z>          用这一版发布包的 install.sh 装它：改了单元、nginx、geoip 的新版（出事自动装回上一版），
+#                                       以及用 install.sh 升上来之后回到上一版（要退迁移时另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
 #   deploy.sh status                    当前程序、迁移版本、安装记录、快照（能不能 rollback）与历史
 #   deploy.sh ro-key                    把运维项目 secret PROD_RO_SSH_KEY 的公钥装成巡检只读账号 pandora-ro 唯一的 authorized_keys
 #                                       （带 restrict：不给端口转发、agent 转发、pty）。换钥后重跑；账号由 install.sh 建，先装带它的版本
@@ -66,10 +67,12 @@ echo "deploy: 已起单元 $unit（面板机上 journalctl -u $unit 看完整输
 # 跟日志到单元结束
 ssh prod "journalctl -u $unit -f -o cat --no-pager & jp=\$!; while systemctl is-active --quiet $unit; do sleep 3; done; sleep 2; kill \$jp 2>/dev/null; wait \$jp 2>/dev/null; true"
 code="$(ssh prod "journalctl -u $unit -o cat --no-pager | sed -n 's/.*status=\([0-9]*\).*/\1/p' | tail -n 1")"
-result="$(ssh prod "journalctl -u $unit --no-pager -o cat | grep -E '升级完成|回滚完成|install 完成|已回滚到升级前|失败：' | tail -n 1")"
+# upgrade.sh 每次结束都写一行「结论：成功|已自动回滚|交运维|失败」
+result="$(ssh prod "journalctl -u $unit --no-pager -o cat | grep -o '结论：.*' | tail -n 1")"
 echo "deploy: ${result:-（日志里没有结论行，去面板机看 journalctl -u $unit）}"
 case "$result" in
-  *升级完成* | *回滚完成* | *"install 完成"*) exit 0 ;;
-  *已回滚到升级前*) exit 2 ;;
+  结论：成功) exit 0 ;;
+  结论：已自动回滚) exit 2 ;;
+  结论：交运维) exit 3 ;;
   *) exit "${code:-1}" ;;
 esac

@@ -1,6 +1,6 @@
 ---
 name: prod-ops
-description: pandora 生产面板机的观察、发布与回滚：在运维项目 xiaobai/pandora-ops 的 orb 里经 SSH 连上面板机（凭据只在那个项目的 secret 里），用只读巡检脚本看服务与版本、最近报错、readyz、节点在线、数据库体积与迁移版本、本地备份、磁盘；发版用一键升级脚本（发布前加密备份、发布后观察窗口、不健康自动回滚），出问题一键回滚；发布后静默复查、定时巡检，异常时报告与回滚的判据。用户说「看看生产」「线上怎么样」「巡检」「发布到生产」「升级面板」「回滚」「线上报错」「节点掉了」「备份成功了吗」时使用。生产上只看不改：改动一律走代码与发布脚本。
+description: pandora 生产面板机的观察、发布与回滚：在运维项目 xiaobai/pandora-ops 的 orb 里经 SSH 连上面板机（凭据只在那个项目的 secret 里），用只读巡检脚本看服务与版本、最近报错、readyz、节点在线、数据库体积与迁移版本、本地备份、磁盘；发版用一键升级脚本（发布前加密备份、发布后观察窗口与守护期、不健康自动回滚），出问题一键回滚；发布后静默复查、定时巡检，异常时报告与回滚的判据。用户说「看看生产」「线上怎么样」「巡检」「发布到生产」「升级面板」「回滚」「线上报错」「节点掉了」「备份成功了吗」时使用。生产上只看不改：改动一律走代码与发布脚本。
 ---
 
 # 生产面板机：观察、发布、回滚
@@ -14,10 +14,10 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
   不手改生产上的配置、数据、文件，不重启服务，不 `systemctl start pandora-backup`（备份由升级脚本触发）。
 - **机器上还有别的业务**（Xboard、komari、另一个 PostgreSQL 集群 17-sevenboard 等）：一律不碰，不读它们的配置与库。
   查日志用 `journalctl -u pandora-serve -u pandora-worker …` 这样点名单元，不翻整机日志。
-- **升级生产不事先问**（用户 2026-12-08 定）：按 release skill「谁来点头」，没有新迁移的版本，以及带新迁移但 `release.sh diff` 最后一行说「迁移升级：直接升」、实际也走 upgrade 的（回滚兼容检查通过、只有一条新迁移），直接 `deploy.sh upgrade` 或 `install`，升完与复查有告警时用 `notify_user` 通知用户；其余带新迁移的先问。
+- **升级生产不事先问**（用户 2026-12-08 定）：按 release skill「谁来点头」，带不带新迁移、走 upgrade 还是 install，都直接 `deploy.sh upgrade` 或 `install`（`release.sh diff` 最后一行说「按顺序先升 <版本>」就先升那一版），升完、回滚了、交运维与复查有告警时用 `notify_user` 通知用户。只有那一行说「迁移升级：先问用户」（不在事务里的迁移）的先问。
 - **夜里只许回滚，不发新版本**（用户 2026-12-08 定，原话「夜里 AI 只许回滚，不发新版本」）：北京时间 23:00 到次日 08:00，没有用户在对话里当场叫做的事（定时任务、告警叫醒的值班线程、自动发版）只做三样：只读巡检，按下面「什么时候自动回滚」的判据回滚（`deploy.sh rollback`，或迁移相同时 `install <上一版>`），准备修复（在开发项目开线程改代码、合进 `dev`）。不 `deploy.sh upgrade`、不 `install` 新版本、不 `release.sh ship`；夜里绿了的提交留到 08:00 以后的第一次自动发版再发。回滚和开了修复都用 `notify_user` 通知用户。用户当时在对话里明确叫升级或发版的，照用户说的做。
-- **先问用户**：回滚兼容检查没过（或走 install）的带迁移版本发到生产、要退迁移的回滚、改库里数据（走 data-repair skill）、删任何东西。
-  升级失败时脚本自己的自动回滚、以及下面「什么时候自动回滚」列的情况不用问，做完再报。
+- **先问用户**：「迁移升级：先问用户」的版本发到生产、手动的要退迁移的回滚、改库里数据（走 data-repair skill）、删任何东西。
+  升级脚本自己的自动回滚（观察窗口与守护期里，含头 3 分钟里退迁移的）、以及下面「什么时候自动回滚」列的情况不用问，做完再报。
 - **万一必须手动救火**（脚本救不回来、用户在线并同意）：每条改动命令记进运维记录（Amp artifact「生产运维记录」，在 T-01a22be3-74b7-71e6-9e3e-002f0af62f23 线程里，不进公开仓库；写时间、命令、原因、怎么撤销，不写主机地址与密钥），事后把它补成代码（脚本或修复），走正常发布。
 - **仓库公开**：主机地址、域名、后台前缀、密钥、用户数据不进仓库、提交、PR、artifact，也不贴进回复里的长段日志（贴之前删掉 IP、邮箱、令牌）。
 - 口令只经 stdin 或环境变量；不 `cat` `/etc/pandora/secrets.env`、`deploy.env`，要看有哪些键用 `grep -o '^[A-Z_]*='`。
@@ -28,7 +28,7 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
 生产与节点的凭据只放在运维项目 `xiaobai/pandora-ops`（同一个仓库，基准分支 `main`，只有 xiaobai 能看到）。开发项目 `xiaobai/pandora` 的线程、Space 派出的线程拿不到，`connect.sh` 在那里会报「没有 PROD_SSH_HOST」。
 
 - 本 skill 的所有事（巡检、发布、回滚、演练、读生产库）、release skill 第 3 节「升级生产并复查」、节点重装，都在运维项目的线程里做。
-- 别的项目的线程需要碰生产时，用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`），交代要做什么、要回报到哪个线程；要用户点头的事（如带新迁移的升级）在交代里原样引用用户同意的那句话和版本号。
+- 别的项目的线程需要碰生产时，用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`），交代要做什么、要回报到哪个线程；要用户点头的事（如「迁移升级：先问用户」的版本）在交代里原样引用用户同意的那句话和版本号。
 - 运维线程不写代码：要修的回开发项目改，走 dev → Release。运维项目的 Ship 按钮不用。
 
 ## 连上
@@ -80,7 +80,7 @@ ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10
 
 ## 发布
 
-前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；`diff` 说「迁移升级：先问用户」的版本要有用户对这个版本的同意，其余不用问（release skill「谁来点头」）。
+前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；`diff` 说「迁移升级：先问用户」的版本要有用户对这个版本的同意，其余不用问（release skill「谁来点头」）。`deploy.sh` 跟着脚本跑完观察窗口（3 分钟）与守护期（27 分钟）才返回：退出码 0 成功，2 出事、已自动回滚，3 守护期里不健康而回滚要退迁移、或自动回滚退不动迁移（服务已重新起来），交给下面「发布后复查」处理。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
@@ -88,14 +88,14 @@ bash .agents/skills/prod-ops/deploy.sh status          # 先看现状：程序�
 bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
 ```
 
-`upgrade` 被拒、提示「请走 install」时（这一版改了单元、nginx、geoip 等只有 `install.sh` 才装的东西，或面板机上没有安装记录、记录是「安装中」；P4 之后现有机器的第一次升级、用 install 回到 P4 之前的版本之后的下一次升级都是这样），改用下面的 install。**带新迁移的版本改走 install 时，「迁移升级：直接升」作废**：install 装上的版本回滚要退迁移，没有用户对这个版本的同意就停下，`notify_user` 带上摘要问用户，不装。
+`upgrade` 被拒、提示「请走 install」时（这一版改了单元、nginx、geoip 等只有 `install.sh` 才装的东西，或面板机上没有安装记录、记录是「安装中」；P4 之后现有机器的第一次升级、用 install 回到 P4 之前的版本之后的下一次升级都是这样），改用下面的 install，不用问（用户 2026-12-08 定，带新迁移的也一样）。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 ```
 
-`install` 同样经 systemd-run 跑：下载核对 → 迁移线 → 加密备份 → 这一版发布包自己的 `install.sh`（`PANDORA_ASSUME_YES=1`）。**它没有观察窗口、不自动回滚**，装完照下面「发布后复查」做；发现要回滚时也走 install（见「什么时候自动回滚」）。通知用户时说明这一次不会自动回滚（release skill 的 plan 摘要会写出来）。细节与为什么见 RUNBOOK 第 21 章。
+`install` 同样经 systemd-run 跑：下载核对 → 迁移线 → 下载核对现在装着的那一版的包（出事回滚用，拿不到就不装）→ 加密备份 → 这一版发布包自己的 `install.sh`（`PANDORA_ASSUME_YES=1`）→ 90 秒内就绪 → 观察窗口 → 守护期。`install.sh` 失败、装完不健康：自动用现在装着的程序把迁移退到上一版的最高号，再跑上一版自己的 `install.sh`，退出码 2；退迁移被 Down 守卫拦住时不留着停服，把现在装着的程序重新迁满、起服务，退出码 3。守护期里不健康：迁移没变就同样自动装回上一版，要退迁移的不自动退、退出码 3。细节与为什么见 RUNBOOK 第 21 章。
 
 `deploy.sh` 把本仓库的 `panel/deploy/upgrade.sh` 与 `get.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/`，以 systemd 临时单元跑（SSH 断了照样跑完），跟着日志到结束。`upgrade.sh` 的顺序：
 
@@ -103,12 +103,13 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 2. `get.sh` 只下载并核对发布包（`PANDORA_GET_DOWNLOAD_ONLY=1`），核 SHA256SUMS。
 3. **迁移线**：库里执行过的每个迁移新程序都要认识，新程序的最高号不低于库。对不上就拒绝、什么都不动（多半是生产在跑另一条代码线，交用户定）。
 4. 快照（程序、pdnd-dist、deploy 脚本、release.env、迁移版本）→ `pandora-backup.service` 加密备份（含配置了的异地），备份失败就停、不换程序。
-5. 停服务 → 换程序与 pdnd-dist、更新已有的 deploy 脚本 → `migrate up`（属主角色）→ `bootstrap.sh grants` → 起服务 → 90 秒内两个 readyz 200 → 观察窗口（缺省 180 秒）。
-6. 第 5 步任何一步失败、或观察窗口里服务被重启过、readyz 连续两次不是 200：**自动回滚**到快照（新版程序退迁移到快照时的版本、换回文件、收权限、起服务、再观察），退出码 2。
+5. 停服务 → 换程序与 pdnd-dist、更新已有的 deploy 脚本 → `migrate up`（属主角色）→ `bootstrap.sh grants` → 起服务 → 90 秒内两个 readyz 200 → 观察窗口（缺省 180 秒）→ 守护期（缺省 1620 秒，同样的检查）。
+6. 第 5 步任何一步失败、或观察窗口里服务被重启过、readyz 连续两次不是 200：**自动回滚**到快照（这一版写明验证过快照那一版时只换程序，否则新版程序退迁移到快照时的版本；换回文件、收权限、起服务、再观察），退出码 2。退迁移被 Down 守卫拦住（如 00220 已有退款先到的挂账案）时不留着停服：用新版程序重新迁满、起服务，退出码 3。
+7. 守护期里同样不健康：回滚不丢数据（迁移没变，或只换程序）就自动回滚，退出码 2；要退迁移的不自动退（会丢守护期里写进新列、新表的数据），退出码 3。
 
 **迁移对账**：`upgrade`、要退迁移的 `rollback`、`install` 在改任何东西之前用 `pandora migrate verify` 按库里的账表核已执行的迁移（goose 只记号）。拒绝时输出逐行列出 goose 行（版本、id、执行时间），结论是 `verify-result: mismatch` 或 `needs-confirmation <V>`，都指向 RUNBOOK 第 23 章：`mismatch`（同号不同内容、库里有这一版没有的号）交用户与维护者定，不设任何变量；`needs-confirmation`（没有账）的按第 23 章只读核对、把结果报告用户，用户同意后才加 `PANDORA_MIGRATIONS_VERIFIED=<V>` 重跑。
 
-`upgrade.sh` 只动面板自己的程序与脚本，不碰系统包、PostgreSQL / Redis / nginx 配置、systemd 单元、防火墙；这些变了要走 `install.sh`，先问用户。快照留最近 3 个，历史在 `/var/lib/pandora-upgrade/history`。
+`upgrade.sh` 只动面板自己的程序与脚本，不碰系统包、PostgreSQL / Redis / nginx 配置、systemd 单元、防火墙；这些变了走 `deploy.sh install`。快照留最近 3 个，历史在 `/var/lib/pandora-upgrade/history`。
 
 ### 升级前在临时库里演练（install 前，尤其是没有安装记录的旧装法）
 
@@ -121,7 +122,11 @@ REHEARSE_MIGRATIONS_VERIFIED=<V> bash .agents/skills/prod-ops/rehearse.sh run <�
 
 ## 发布后复查
 
-`upgrade` 自己有 3 分钟观察窗口，不健康就自动回滚。脚本成功后马上跑一次 `check.sh`，把结论报给用户；再用 building-schedules 设两次一次性复查（10 分钟、30 分钟后各跑一次 `check.sh`，与发布前那一次比）。复查没告警只在线程里记一行、不打扰用户，用户不用陪着等。
+`upgrade` 与 `install` 自己盯头 30 分钟（3 分钟观察窗口加 27 分钟守护期：服务重启、readyz），`deploy.sh` 跑完才返回：
+
+- 退出码 0：马上跑一次 `check.sh`（与发布前那一次比，看下面后两条判据），把结论报给用户；再用 building-schedules 设一次 30 分钟后的一次性复查。复查没告警只在线程里记一行、不打扰用户。
+- 退出码 2：已自动回滚。跑 `check.sh` 确认回滚后健康，`notify_user` 报版本、原因（`deploy.sh` 打出的日志），在开发项目开修复。
+- 退出码 3：服务在跑新版，但不健康而回滚要退迁移（守护期里），或自动回滚退迁移被 Down 守卫拦住。`notify_user` 报原因与影响，在开发项目开修复（代码 → 新版本）；退迁移的手动回滚照下面先问用户（用户 2026-12-08 定：这种情况不自动退迁移，交 AI 处理）。
 
 **什么时候自动回滚**（不用问，回滚后立刻报）：
 
@@ -140,7 +145,7 @@ bash .agents/skills/prod-ops/deploy.sh install <上一版>            # 上一�
 PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <上一版>   # 要退迁移：先问用户
 ```
 
-它先加密备份，要退迁移时停服、用**当前**程序把迁移退到上一版的最高号（上一版的程序遇到它不认识的更高号迁移不报错、照样起来，跑在新表结构上，所以不能先换程序），再跑上一版的 `install.sh`。不退迁移的 install 回滚和 `rollback` 一样不用问；要退迁移的照样先问。`deploy.sh status` 每个快照后面写着「能 rollback」还是「回去要走 install」。
+它先加密备份，要退迁移时停服、用**当前**程序把迁移退到上一版的最高号（上一版的程序遇到它不认识的更高号迁移不报错、照样起来，跑在新表结构上，所以不能先换程序），再跑上一版的 `install.sh`，之后同样观察、守护，出事自动装回现在这一版。不退迁移的 install 回滚和 `rollback` 一样不用问；要退迁移的照样先问。`deploy.sh status` 每个快照后面写着「能 rollback」还是「回去要走 install」。
 
 只是 warn 增多、某个功能报错但服务健康：不回滚，报告用户，开修复（代码 → CI → 新版本）。
 
