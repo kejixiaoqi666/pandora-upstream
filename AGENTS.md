@@ -53,6 +53,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 |---|---|
 | 新模块的 handler / service / repo | `panel/internal/module/reseller/model/model.go`、`panel/internal/module/reseller/repo/repo.go`（唯一用 GORM）、`panel/internal/module/reseller/service/service.go`（`New` 与 `Deps` 端口）、`panel/internal/module/reseller/handler/handler.go`（DTO 与路由）；装配在 `panel/internal/app/wire.go`；加完跑 `go run ./tools/depguardgen` |
 | PG 用例 | `panel/internal/module/reseller/service/service_pg_test.go`，规矩见 `.agents/rules/panel-pg-tests.md` |
+| 给已有表加一列 | `panel/db/migrations/00216_reseller_telegram_url.sql`；取号 `bash .agents/skills/new-migration/scripts/next-number.sh`，做法见 new-migration skill |
 | 后台页面 | `panel/frontend/src/admin/screens/marketing/`：`Coupons.tsx` 加同目录的 `queries.ts`、`schemas.ts`、`logic.ts` 与 `*.test.ts`；假后端 `panel/frontend/dev/mock/admin/marketing.ts` |
 | 用户端页面 | `panel/frontend/src/customer/screens/referral/`：`index.tsx` 加 `queries.ts`、`schemas.ts`、`logic.ts`、`referral.test.ts` |
 

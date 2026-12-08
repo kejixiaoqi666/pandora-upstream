@@ -498,7 +498,7 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 
 - 节点流量的小时汇总在入账时同事务写入（`node_traffic_hourly`、`node_user_traffic_hourly`），不设设计里的 `node:traffic_rollup` 任务。
 - 保留期清理覆盖的表：原有的 node_metrics、node_traffic_reports、各级流量汇总、node_alive_ips、subscription_fetch_log、activity_daily；新补的 idempotency_keys、registration_sessions、verification_codes、plugin_hook_deliveries、user_generation_jobs（结果清除后 N 天删行）、notification_deliveries、telegram_ticket_messages（与投递记录同保留期）。各表的保留期按第 18 节 Q5。
-- 「支付开通后发通知」改为在开通的事务里直接写 delivery，不再靠 `ScanPaidOrders` 回看 2 小时（扫描器停机超过 2 小时会漏发）。
+- 「支付开通后发通知」改为 `notify:scan` 按（履约时间, 订单 id）游标扫已履约订单（`scan_paid.go`），停机多久都不漏，不再只回看 2 小时。
 - 留在 serve 里、不进 asynq 的：心跳合并、节点会话、SSE hub。删除的：nonce 清理、epoch LISTEN、节点存活巡检（会话在不在就是在线状态）。
 
 ---
@@ -634,7 +634,7 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | agent_version 写死，HeartbeatOutput 被丢弃 | Hello 带真实版本；会话双向 |
 | 幂等键因为禁止删除而永远清理不掉 | 去掉禁删触发器，加保留期任务 |
 | 6 张表无限增长 | 第 12 节的保留期任务 |
-| 支付开通通知只回看 2 小时 | 在开通事务里直接写 delivery |
+| 支付开通通知只回看 2 小时 | 按游标扫描，停机多久都不漏（`scan_paid.go`） |
 | 中间件直接写幂等 SQL | 移进 idempotency 模块的 repo |
 | 审计被当作业务数据源（改密失败限流、登录失败去重、同源 IP 判断） | 前两项改用 Redis 限流；同源 IP 改为 audit service 带时间窗的查询 |
 | 审计哈希链造成全局串行和 40001 | 删除哈希链 |

@@ -22,6 +22,7 @@ amp orb services ensure      # 起 .amp/services.yaml 声明的 customer-mock（
 ```
 
 - 要前端依赖：`.agents/setup` 在有项目 secret `HUGEICONS_NPM_TOKEN` 时已经 `npm ci` 过。环境里没有这个变量时假后端起不来，告诉用户，不绕过私有源。
+- `ensure` 会把四个服务全起来；2 核 4 GB 的 orb 上再跑 tsc 和浏览器会被 OOM 杀掉（exit 137）。只看一端时，起好后停掉用不上的：`amp orb service stop storybook`（prototype 同理）。页面卡在「后台已更新，请刷新页面」、`.amp/in/dev.log` 停在 `optimizer bundling` 时，`amp orb service restart admin-mock`（或 customer-mock）。
 - 自己看用 `http://localhost:5181`（用户端）、`http://localhost:5182`（后台）；给用户看发 `ensure` 打印的 Amp portal 地址，不发 localhost。
 - 假账号：后台 `admin@example.test`，用户端 `user@example.test`，口令在 `panel/frontend/dev/mock-api.ts` 的 `MOCK_ACCOUNTS`。
 - 用户端另有 empty / multi / error / slow 等假场景，用法见 `.agents/rules/frontend-mock.md`。

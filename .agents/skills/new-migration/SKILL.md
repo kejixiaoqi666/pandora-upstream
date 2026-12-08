@@ -23,7 +23,7 @@ description: pandora 新写或修改 goose 迁移（panel/db/migrations）：取
 - **定号**：轮到自己合入、做最后一次 rebase 时，由写这个迁移的线程自己取 `dev` 最大号加一，一次加几个迁移就依次往后排（`next-number.sh` 的「合入用的号」）。不等别人分配号段。
   - 改号不只改文件名：全仓 `rg` 旧号，五位写法（`00205`）和测试里的整数写法（`migrations_test.go` 的 `DownTo(ctx, db, 180, 0)` 这类）都搜，测试、Go 注释、规则、RUNBOOK 里写着的一起改；重新生成迁移清单金样（下面「自证」第一条）；再跑一遍往返（下面「自证」）。
   - 改号后照 verify skill「从工作分支到 dev」合入；只改号不用重审。
-  - 带迁移的 PR 一次只合一个：合之前 `dev` 又进了迁移，就再 rebase、再取号。
+  - 带迁移的改动一次只合一个：合之前 `dev` 又进了迁移，就再 rebase、再取号。
 - 文件名 `NNNNN_<模块>_<主题>.sql`（如 `00016_commission_review.sql`、`00024_node_alive_by_subscription.sql`）。一个迁移只动一个模块的表。
 - 进了主线的迁移号不改、Up 不改（已有部署的 `goose_db_version` 已经记着）；要改结构就再写一个迁移。
 
@@ -77,7 +77,7 @@ grep -cE '^-- \+goose (Up|Down)$' "$f"                                          
 echo "$(grep -c 'StatementBegin' "$f") $(grep -c 'StatementEnd' "$f")"             # 两数相等
 ```
 
-再在开发数据基座上真跑，都在 `panel/` 下（`docker` 报 permission denied 时见 verify「连库的测试」）：
+再在开发数据基座上真跑，都在 `panel/` 下（`docker` 报 permission denied 时见 verify「连库的测试」；orb 里数据基座已在跑，跳过 `make up` 与 `make down`）：
 
 ```bash
 make up
@@ -88,9 +88,9 @@ go run ./cmd/pandora migrate down && go run ./cmd/pandora migrate up && go run .
 make down
 ```
 
-### PR 上（GitHub）
+### 推送后（GitHub）
 
-迁移改动在 PR 上触发 panel-newstack.yml，必须等它的结论（verify skill）。看这几处：
+带迁移不必先开 PR，照 verify「从工作分支到 dev」合入；panel-newstack.yml 在 PR 与 `dev` 推送上都跑（推工作分支不跑），必须等它的结论。看这几处：
 
 - test job 的 Tests 步骤里 `db/migrations` 的 `TestRoundTrip`，以及读写这些表的 PG 用例；
 - test job 的「Migration round trip through the binary」步骤；
