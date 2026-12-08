@@ -39,7 +39,13 @@ func (s *Service) requireActive(ctx context.Context) (authn.Principal, model.Res
 }
 
 // lockActive 在事务内加行锁重读分销商状态，与 AdminUpdateReseller（FOR UPDATE）串行化，防 TOCTOU。
+// 锁序：先经 identity 的 IsDeleted 共享锁用户行，再锁分销商行，与彻底删除（锁用户行 → 删分销商行）同序，防 40P01。
 func (s *Service) lockActive(ctx context.Context, userID uuid.UUID) (model.Reseller, error) {
+	if deleted, err := s.users.IsDeleted(ctx, userID); err != nil {
+		return model.Reseller{}, err
+	} else if deleted {
+		return model.Reseller{}, errs.Newf(errs.Conflict, "账号已注销")
+	}
 	m, ok, err := s.repo.Reseller(ctx, userID, true)
 	if err != nil {
 		return model.Reseller{}, err
