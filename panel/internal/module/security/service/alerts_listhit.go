@@ -99,13 +99,32 @@ func (s *Service) noteListHit(reason, scope, ip, decision string) {
 	s.listHits.note(listHit{ip: ip, scope: scope, decision: decision}, s.clock())
 }
 
-// firstInQuiet 用 Redis 跨重启去重：同一个键在 ttl 内只放行第一次。没有 Redis 或 Redis 出错时放行（内存表已去过重）。
-func (s *Service) firstInQuiet(ctx context.Context, key string, ttl time.Duration) bool {
+// quietSeen 用 Redis 跨重启去重：键还在（ttl 内告过）为真。没有 Redis 或 Redis 出错时为假（内存表已去过重）。
+func (s *Service) quietSeen(ctx context.Context, key string) bool {
 	if s.redis == nil {
-		return true
+		return false
 	}
-	ok, err := s.redis.SetNX(ctx, key, 1, ttl).Result()
-	return err != nil || ok
+	n, err := s.redis.Exists(ctx, key).Result()
+	return err == nil && n > 0
+}
+
+// markQuiet 在告警发出去之后落下跨重启的去重键；失败只是可能多告一次。
+func (s *Service) markQuiet(ctx context.Context, key string, ttl time.Duration) {
+	if s.redis != nil {
+		_ = s.redis.Set(ctx, key, 1, ttl).Err()
+	}
+}
+
+// forget 撤销内存表里对 ip 的记录（告警没发出去时调），下次再命中会重新排队。
+func (t *listHitTally) forget(ip string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, ok := t.last[ip]; ok {
+		delete(t.last, ip)
+		if t.today > 0 {
+			t.today--
+		}
+	}
 }
 
 // sendListHits 由 checkAlerts 调：把新命中名单的来源逐个告警（同一来源 30 天一次）。
@@ -113,7 +132,8 @@ func (s *Service) sendListHits(ctx context.Context) {
 	day, hits, overflow := s.listHits.take(s.clock())
 	d := strconv.FormatInt(day, 10)
 	for _, h := range hits {
-		if !s.firstInQuiet(ctx, "guard:listhit:"+h.ip, listHitQuiet) {
+		key := "guard:listhit:" + h.ip
+		if s.quietSeen(ctx, key) {
 			continue
 		}
 		where, did := "订阅拉取", "已拦截"
@@ -123,7 +143,7 @@ func (s *Service) sendListHits(ctx context.Context) {
 		if h.decision != DecisionBlock {
 			did = "监控模式未拦（本应拦截）"
 		}
-		s.send(ctx, Alert{
+		if !s.send(ctx, Alert{
 			Key:      "guard-listhit:" + h.ip + ":" + d,
 			Title:    "拦截名单里的来源出现了",
 			Server:   "订阅防御",
@@ -131,7 +151,12 @@ func (s *Service) sendListHits(ctx context.Context) {
 			Advice:   "到「安全 › 日志 › 访问日志 › 被拦截」看它拉了什么；要放行就从「安全 › 名单」删掉这条。",
 			Severity: AlertWarn,
 			Trace:    "ip=" + h.ip,
-		})
+		}) {
+			// 没发出去：不落去重，下次命中再告（否则这个来源 30 天都不会再提醒）
+			s.listHits.forget(h.ip)
+			continue
+		}
+		s.markQuiet(ctx, key, listHitQuiet)
 	}
 	if overflow {
 		s.send(ctx, Alert{

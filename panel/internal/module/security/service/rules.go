@@ -201,14 +201,15 @@ func (s *Service) AddRules(ctx context.Context, in AddRulesInput) (AddRulesResul
 		return AddRulesResult{}, err
 	}
 	if in.Action == ActionDeny && res.Added > 0 {
-		s.noteRulesAdded(ctx, in, values, len(rows), res.Added, reason)
+		s.noteRulesAdded(ctx, in, values, len(rows), res.Added)
 	}
 	return res, nil
 }
 
-// noteRulesAdded 在拦截名单新增条目后提醒管理员（谁加的见审计）：名单是共用的，多人管后台时别人加的也要知道。
+// noteRulesAdded 在拦截名单新增条目后提醒管理员：名单是共用的，多人管后台时别人加的也要知道。
+// 不带管理员填的理由：理由是自由文本、不脱敏（可能贴了订阅链接、令牌、后台路径作证据），告警会外发到管理员群；理由与操作人只留在审计里。
 // 告警失败只记日志，不影响名单本身。
-func (s *Service) noteRulesAdded(ctx context.Context, in AddRulesInput, values []string, total, added int, reason string) {
+func (s *Service) noteRulesAdded(ctx context.Context, in AddRulesInput, values []string, total, added int) {
 	if s.alerter == nil {
 		return
 	}
@@ -228,9 +229,6 @@ func (s *Service) noteRulesAdded(ctx context.Context, in AddRulesInput, values [
 		list += " 等 " + strconv.Itoa(total) + " 条"
 	}
 	detail := "新增 " + strconv.Itoa(added) + " 条" + kind + "拦截（" + where + "）：" + list
-	if reason != "" {
-		detail += "；理由：" + reason
-	}
 	if in.ExpiresMinutes > 0 {
 		detail += "；" + strconv.Itoa(in.ExpiresMinutes) + " 分钟后到期"
 	}
@@ -239,7 +237,7 @@ func (s *Service) noteRulesAdded(ctx context.Context, in AddRulesInput, values [
 		Title:    "拦截名单新增了来源",
 		Server:   "订阅防御",
 		Detail:   detail,
-		Advice:   "到「安全 › 名单」核对；加错了直接删掉那一条。",
+		Advice:   "理由与操作人见审计。到「安全 › 名单」核对；加错了直接删掉那一条。",
 		Severity: AlertInfo,
 	}
 	if in.Kind == KindIP && len(values) == 1 {

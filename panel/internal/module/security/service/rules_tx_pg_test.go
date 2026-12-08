@@ -51,7 +51,7 @@ func TestRuleWritesRollBackWhenAuditFails(t *testing.T) {
 			}
 		}
 	})
-	in := AddRulesInput{Kind: KindIP, Action: ActionDeny, Scope: ScopeSubscription, Values: []string{value}}
+	in := AddRulesInput{Kind: KindIP, Action: ActionDeny, Scope: ScopeSubscription, Values: []string{value}, Reason: "证据见 https://example.com/s/tok-secret"}
 	addr := netip.MustParseAddr(value)
 	denied := func() bool { return svc.snap.Load().scopes[ScopeSubscription].ipDeny.has(addr) }
 
@@ -81,6 +81,10 @@ func TestRuleWritesRollBackWhenAuditFails(t *testing.T) {
 	// 拦截名单新增条目要提醒管理员，带上加的值与溯源链接
 	if len(al.got) != 1 || !strings.Contains(al.got[0].Detail, value) || al.got[0].Trace != "ip="+value {
 		t.Fatalf("新增拦截应告警一次：%+v", al.got)
+	}
+	// 理由是自由文本、不脱敏，告警外发到管理员群，不能带；只指向审计
+	if a := al.got[0]; strings.Contains(a.Detail+a.Advice, "tok-secret") || !strings.Contains(a.Advice, "见审计") {
+		t.Fatalf("告警不应带理由、应指向审计：%+v", a)
 	}
 
 	audit.err = boom
