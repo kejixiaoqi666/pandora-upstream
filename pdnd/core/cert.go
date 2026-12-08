@@ -1,7 +1,7 @@
 package core
 
 // 入站证书的共用约定：编排层（node/）、数据面（kernel/）与证书管理（certs/）三方都只认这里的类型，
-// 互相不 import。配置文档的键见 .agents/rules/pdnd-node-panel.md「节点配置文档里节点端读取的键」。
+// 互相不 import。配置文档的键见 .agents/rules/pdnd-node-panel-config-keys.md。
 
 import (
 	"crypto/tls"

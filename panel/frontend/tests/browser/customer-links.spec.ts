@@ -3,7 +3,7 @@ import { expireOrderSql, grant, newUser, sql } from './api.ts'
 import { backToSubs, card, expect, happened, openCard, nav, narrowShot, openCustomer, payByCashier, planCard, seen, step, tailOf, test, text, submit } from './fixtures.ts'
 
 /**
- * 长按确认（ui/HoldButton，design-spec 第 9 节）：按住直到这次写请求的响应回来再松开。
+ * 长按确认（ui/HoldButton，design-spec-customer 第 9 节）：按住直到这次写请求的响应回来再松开。
  * 与 fixtures 的 submit 同一口径，只认按下之后发出的第一个写请求
  */
 async function hold(page: Page, target: Locator): Promise<void> {

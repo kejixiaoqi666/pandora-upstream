@@ -1,4 +1,4 @@
-// SEO 首页例外的守卫（design-spec.md「SEO 首页例外」）：Tailwind 只在首页里。
+// SEO 首页例外的守卫（design-spec-home.md「SEO 首页例外」）：Tailwind 只在首页里。
 // 1. 首页以外（用户端其他页面、后台、共用组件、别的服务端模板）不许出现 Tailwind 的类名、样式指令与相关依赖；
 // 2. 首页的样式（home.css 编译后的产物）不改用户端的令牌和全局样式：普通规则都限在 #ph-home 里，
 //    全局只允许 Tailwind 工具类本身、--tw-* 内部变量与 ph- 前缀的动画名。

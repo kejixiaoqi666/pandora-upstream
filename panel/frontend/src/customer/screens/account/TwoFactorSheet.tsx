@@ -250,7 +250,7 @@ function ConfirmStep({
     setErrors({ form: failureText(err, what) })
   }
 
-  // 关闭（降低账号安全）与重新生成（旧恢复码全部作废）都是高风险，确认键长按（design-spec 第 9 节）。
+  // 关闭（降低账号安全）与重新生成（旧恢复码全部作废）都是高风险，确认键长按（design-spec-customer 第 9 节）。
   // 按满后先查输入：没填好就抛出，按钮退回初始状态、错误落在输入框；接口失败同样抛出
   async function confirm() {
     const local = { password: password ? undefined : '请输入当前密码', code: codeProblem(code, recovery) ?? undefined }

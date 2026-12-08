@@ -16,8 +16,8 @@
 | `core/` | 不含组件的底座：请求（`api.ts`）、令牌、幂等键（`intent.ts`）、查询与实时失效（`query.ts`、`sse.ts`）、路由、格式化（`format.ts`）、首帧脚本 `theme-boot.js` | `frontend-core.md` |
 | `ui/` | 两个入口共用的基础组件，页面只从 `ui/index.ts` 引 | `frontend-ui-styles.md` |
 | `shell/` | 两个入口共用的外框底座：`runtime.tsx`（`createAppRuntime`）、登录状态、分包加载 | `frontend-core.md` |
-| `admin/` | 后台入口：外框文件在顶层，页面在 `screens/<模块>/`，后台专用组件在 `kit/` | `frontend-shells.md`、`screens-admin.md`、`screens-admin-<区>.md` |
-| `customer/` | 用户端入口：外框文件在顶层，页面在 `screens/<页面>/`，多个页面共用的在 `screens/common/`，视觉套件在 `kit/` | `frontend-shells.md`、`customer-kit.md`、`screens-customer*.md` |
+| `admin/` | 后台入口：外框文件在顶层，页面在 `screens/<模块>/`，后台专用组件在 `kit/` | `frontend-shells.md`、`frontend-shells-admin.md`、`screens-admin.md`、`screens-admin-<区>.md` |
+| `customer/` | 用户端入口：外框文件在顶层，页面在 `screens/<页面>/`，多个页面共用的在 `screens/common/`，视觉套件在 `kit/` | `frontend-shells.md`、`frontend-shells-customer.md`、`customer-kit.md`、`screens-customer*.md` |
 | `styles/` | 令牌（`tokens.css`、`roles.css`、`design-tokens.ts`）、字体、全局基础样式 | `frontend-ui-styles.md` |
 | `showcase/` | 令牌与组件的验收页（`npm run dev:showcase`），只在开发期存在。**待落地（D2）**：由 Storybook 取代并删除 | `frontend-ui-styles.md` |
 
@@ -48,7 +48,7 @@
 - 组件里的纯逻辑（键盘导航、定位、拆分规整）拆到同目录的 `<名字>-logic.ts` 或同名小写文件里，配单测，组件只管摆放和事件。例：`ui/select-logic.ts`（`Select` 的方向键、首字母、定位）、`ui/pager-logic.ts`、`admin/kit/autosave.ts`（`useAutoSave` 的控制器）。
 - 能用浏览器原生元素就用：弹窗、抽屉基于 `<dialog>.showModal()`，按钮是 `<button>`，提示条容器是 popover。出处：`.agents/rules/frontend-ui-styles.md`「弹层用浏览器原生能力」。
 - 渲染里不读时钟。相对时间、到期天数用 `core/useNow.ts` 的 `useNow`（后台页面经 kit 转出）（eslint 的 react-hooks/purity 会拦 `Date.now()`）。
-- 不引入任何 UI 组件库（`panel/frontend/AGENTS.md`「依赖」）。唯一例外是 SEO 首页用 Tailwind，只准在首页里（`.agents/rules/design-spec.md`「SEO 首页例外」）。
+- 不引入任何 UI 组件库（`panel/frontend/AGENTS.md`「依赖」）。唯一例外是 SEO 首页用 Tailwind，只准在首页里（`.agents/rules/design-spec-home.md`「SEO 首页例外」）。
 
 **为什么。** 原生 `<dialog>` 自带焦点圈定、Esc 关闭、顶层渲染，自己用 `position: fixed` 的 div 模拟，这些都要重写一遍，而且总会漏掉一样。纯逻辑拆出来以后，键盘行为能用 vitest 测，不用起浏览器。
 
@@ -77,7 +77,7 @@
 | 查询键 | 数组，第一段是入口（`'admin'` / `'customer'`），第二段是模块 | `['admin', 'palette', 'users', term]`（`admin/entity-search.ts`） |
 | zod schema | `<对象>Schema` | `core/api.ts` 的错误信封、`customer/queries.ts` 的 `commissionSchema` |
 
-**常见写错。** 给同一个接口另起一个查询键。用户端同一接口同一查询键，外框和页面经 `select` 取自己的部分（`.agents/rules/screens-customer.md`、`frontend-shells.md`「外框与页面共用同一个查询键」）。
+**常见写错。** 给同一个接口另起一个查询键。用户端同一接口同一查询键，外框和页面经 `select` 取自己的部分（`.agents/rules/screens-customer.md`、`frontend-shells-customer.md`「外框与页面共用同一个查询键」）。
 
 ## 4. 样式
 
@@ -87,7 +87,7 @@
 
 **为什么断点只有两个。** 外框在 960 以下换成手机布局（后台侧栏变抽屉、用户端换底部标签栏），640 以下再收列（`Table` 的 `hideOnMobile`）。页面再加自己的断点，就会出现外框已经是手机布局、页面还是桌面布局的中间态。登记过的例外只有两种：后台页面可以用 `max-width: 1279px`（侧栏加右侧属性栏放不下时收栏，如工单、风控、IP 情报）；宽表的列隐藏档 `1699` / `1339`（`ui/Table` 的 `hideNarrow` / `hideTight`、优惠码表）要在 `@media` 那一行注明「列隐藏档」。守卫是 `tests/tokens.test.ts` 的 breakpoint 规则。
 
-**样式规则只有一份。** 字号、字重、颜色、间距、框、公共组件怎么用、确认方式写在 `.agents/rules/design-spec.md`（两端共用，各自独有的在它第 9、10 节，每条带理由），数值只在令牌（`styles/design-tokens.ts`、`tokens.css`、`roles.css`）。这篇不复述。两端的差别只在密度（`<html data-density>`，用户端 `comfortable`、后台 `compact`）。
+**样式规则只有一份。** 字号、字重、颜色、间距、框、公共组件怎么用、确认方式写在 `.agents/rules/design-spec.md`（两端共用；各自独有的在 `design-spec-customer.md`、`design-spec-admin.md`，即第 9、10 节，每条带理由），数值只在令牌（`styles/design-tokens.ts`、`tokens.css`、`roles.css`）。这篇不复述。两端的差别只在密度（`<html data-density>`，用户端 `comfortable`、后台 `compact`）。
 
 **字体。** 已定（规划第 1 节）：两个入口统一成 Geist 加系统中文字体。用户端的展示字体已随面板核心删掉（`styles/` 里只剩 Geist 与 Geist Mono）；两端正文的 `--font-ui` 都是 `--font-sans`（D1）。
 
@@ -124,7 +124,7 @@
 
 ## 6. 操作三档与确认
 
-三档（普通、可撤销、高风险）的口径、长按确认怎么做、两端各自怎么落地，见 `.agents/rules/design-spec.md` 第 7、9、10 节。这里只留两条写法：
+三档（普通、可撤销、高风险）的口径、长按确认怎么做、两端各自怎么落地，见 `.agents/rules/design-spec.md` 第 7 节与 `design-spec-customer.md`、`design-spec-admin.md` 第 9、10 节。这里只留两条写法：
 
 - 后台没有「操作前再输一次口令」，新代码不要加回来。
 - 确认按钮的文字写动作的结果，如「按住删除」，不写笼统的「确定」；原因框选填。
@@ -150,13 +150,13 @@
 - 动效在 `prefers-reduced-motion: reduce` 下关掉（`customer-kit.md`「令牌对照」末尾）。
 - 文字对比度达标：文字色在所有浅底上 ≥ 4.5:1（`frontend-ui-styles.md`）。
 
-**为什么。** 浏览器用例按角色和可见文字选元素（`.agents/rules/frontend-browser-e2e.md`），所以无障碍名称同时也是测试的入口：`<nav aria-label="主导航">` 改了，浏览器用例就找不到导航（`frontend-shells.md`）。名字写对了，读屏能用，测试也稳。
+**为什么。** 浏览器用例按角色和可见文字选元素（`.agents/rules/frontend-browser-e2e.md`），所以无障碍名称同时也是测试的入口：`<nav aria-label="主导航">` 改了，浏览器用例就找不到导航（`frontend-shells-admin.md`、`frontend-shells-customer.md`）。名字写对了，读屏能用，测试也稳。
 
 **待落地（D2）。** Storybook 里每个 story 在无头 Chromium 里渲染一遍并跑无障碍检查，检查失败即红（规划「Storybook」的 CI 一条）。
 
 **常见写错。**
 
-- 导航徽标的数字进了链接的无障碍名称，浏览器用例按精确名点导航就点不到。数字要 `aria-hidden`，含义放 `title`（`frontend-shells.md`「导航徽标」）。
+- 导航徽标的数字进了链接的无障碍名称，浏览器用例按精确名点导航就点不到。数字要 `aria-hidden`，含义放 `title`（`frontend-shells-admin.md`「导航徽标」）。
 - 整行可点的行里又放按钮，键盘和读屏都分不清点的是哪个（`screens-admin.md` 的 `RowList` 一条）。
 
 ## 9. 文案
@@ -164,7 +164,7 @@
 **约定。**
 
 - 两个入口叫「用户端」「管理后台」；对象的叫法和代码名字的对应见 [术语表](../glossary.md)。用户端有一份禁用词（不出现「客户端」和旧称「门户」等；「订阅」是用户端的正式叫法，不在禁用词里），清单和例外在 `.agents/rules/screens-customer.md`「叫法」，守卫是 `tests/mock-customer-wording.test.ts`。后台页面帮助里不出现旧称「门户」，守卫是 `admin/admin.test.ts`。
-- 后台不放页面级说明（「?」帮助已删，12-06），说明放在控件旁或确认框里；字段旁的就地提示照常（`frontend-shells.md`）。
+- 后台不放页面级说明（「?」帮助已删，12-06），说明放在控件旁或确认框里；字段旁的就地提示照常（`frontend-shells-admin.md`）。
 - 确认按钮的文字写动作的结果，如「按住删除」（规划「长按确认」），不写笼统的「确定」。
 - 中文和数字、单位之间空一格：「3 分钟」「38 天后到期」「1.80 TB」（`core/format.ts` 的现有输出就是这样）。
 - 出错提示写清下一步：去注册、找回密码、联系客服（规划「用户端也按这个原则查一遍」）。服务端回的错误文案是给用户看的中性中文（`docs/style/go.md` 第 4 节），前端原样显示，不自己翻译错误码（`admin/actions.ts` 的注释：`ApiError.message` 是可直接展示的中文）。

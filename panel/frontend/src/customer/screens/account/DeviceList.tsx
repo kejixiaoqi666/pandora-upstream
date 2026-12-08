@@ -13,7 +13,7 @@ const KIDS_SHOWN = 5
 
 /**
  * 登录的设备：这台置顶；其他设备按设备名合并成一行（同名多条时折叠，点开看每次登录），
- * 「下线其他设备」放在分区标题右侧。下线一台、下线其他都是把人踢下线，确认键长按（design-spec 第 9 节）
+ * 「下线其他设备」放在分区标题右侧。下线一台、下线其他都是把人踢下线，确认键长按（design-spec-customer 第 9 节）
  */
 export function DeviceList() {
   const sessions = useSessions()

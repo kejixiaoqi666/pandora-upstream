@@ -121,7 +121,7 @@ export function ChainMemberList({ group: g, nodeById, onRemove }: ListProps) {
             <span className={s.num}>×{m.traffic_rate_factor}</span>
             <span className={s.num}>{m.link_port ?? '未开通'}</span>
             <Switch aria-label={`启用落地 ${m.code}`} checked={m.enabled} disabled={busy} onChange={(e) => patch.mutate({ m, enabled: e.target.checked })} />
-            {/* 键盘排序与移除收进行尾菜单（design-spec 第 10 节：危险按钮不平铺在行上）；鼠标拖左边的手柄 */}
+            {/* 键盘排序与移除收进行尾菜单（design-spec-admin 第 10 节：危险按钮不平铺在行上）；鼠标拖左边的手柄 */}
             <Menu
               label={`落地 ${m.code} 的操作`}
               triggerLabel={`落地 ${m.code} 的操作`}

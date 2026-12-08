@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 // ---------------------------------------------------------------------------
 // 用户端高风险操作长按确认（12-06 xiaobai 定「所有高风险操作都加上长按确认」，两端都适用）。
-// 口径与清单见 .agents/rules/design-spec.md 第 7、9 节；后台的同名守卫是 tests/high-risk-confirm.test.ts。
+// 口径与清单见 .agents/rules/design-spec.md 第 7 节与 design-spec-customer.md 第 9 节；后台的同名守卫是 tests/high-risk-confirm.test.ts。
 // 用户端不经外框自动换长按：每一项在自己的确认里用 ui/HoldButton 或 DangerConfirm（或自己包一层 HoldDangerConfirms）。
 //   1. 用户端每个「看起来危险」的写接口（DELETE，或路径带吊销、停用、销毁、转账、恢复码、会话、取消、撤回、解绑、密码等字样）
 //      都必须登记：进 HIGH_RISK（第 9 节的长按表），或进 NOT_HIGH_RISK 并写理由（第 9 节「点一下就行的」）。不登记就红。
@@ -53,7 +53,7 @@ interface Risk {
   label: string
 }
 
-/** design-spec 第 9 节的长按表，一行一项 */
+/** design-spec-customer 第 9 节的长按表，一行一项 */
 const HIGH_RISK: Risk[] = [
   { op: '换新链接（重置订阅链接）', call: 'post v1/me/subscriptions/:x/rotate', confirmIn: 'screens/subs/RotateSheet.tsx', label: '按住换新链接' },
   { op: '移除一台登录设备', call: 'delete v1/me/sessions/:x', confirmIn: 'screens/account/DeviceList.tsx', label: '按住下线' },

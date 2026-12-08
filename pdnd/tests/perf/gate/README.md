@@ -173,7 +173,7 @@ pdnd/tests/perf/gate/gate.sh compare b0-a o1 --aa b0-b --target handshake.
 
 ## 配置文档字段从哪来
 
-`scalepanel` 下发的 `config_json` 形状照面板 `panel/internal/module/node/service/config_docs.go` 的 `buildNodeConfigDoc`，协议字段经 `panel/internal/module/node/protocol/kernel_config.go` 翻译后摊平在顶层；节点端读的键见 `.agents/rules/pdnd-node-panel.md` 与 `pdnd/kernel/*.go`。
+`scalepanel` 下发的 `config_json` 形状照面板 `panel/internal/module/node/service/config_docs.go` 的 `buildNodeConfigDoc`，协议字段经 `panel/internal/module/node/protocol/kernel_config.go` 翻译后摊平在顶层；节点端读的键见 `.agents/rules/pdnd-node-panel-config-keys.md` 与 `pdnd/kernel/*.go`。
 
 **形状对不上时节点拒收**，第一步接入就会失败。面板侧 trojan 的普通 TLS 校验器目前只允许 REALITY；本闸门测的是 **内核已支持的 trojan_tcp / trojan_ws（TLS 自签）** 等能力，与后台表单校验范围不必相同。
 

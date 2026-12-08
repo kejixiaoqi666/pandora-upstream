@@ -1,7 +1,7 @@
 package service
 
 // 分流规则集：路由条件 geoip（国家/地区）与 geosite（域名分类）在配置文档里改写成 rule_set 引用，
-// 规则集内容由会话按摘要补发（节点端只认 rule_sets_v1，见 .agents/rules/pdnd-node-panel.md「分流规则集」）。
+// 规则集内容由会话按摘要补发（节点端只认 rule_sets_v1，见 .agents/rules/pdnd-node-panel-routing.md「分流规则集」）。
 // 节点不带 geoip / geosite 库：geoip 的网段从外部城市库按国家在后台算好（pkg/geoip 的 CountrySets），private 是固定的内网与保留段；
 // geosite 来自 v2fly 域名表（geosite.go）。
 

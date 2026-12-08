@@ -16,7 +16,7 @@ import css from './Referral.module.css'
 // 幂等键：断网与 5xx 保留键（重试要拿回同一结果）；成功或 4xx 业务拒绝即动作结束、丢弃键
 // ---------------------------------------------------------------------------
 
-/** 转入余额：动钱、转了不能转回，确认键长按（design-spec 第 9 节）；写明转了就不能提现；失败留在弹层里报错 */
+/** 转入余额：动钱、转了不能转回，确认键长按（design-spec-customer 第 9 节）；写明转了就不能提现；失败留在弹层里报错 */
 export function TransferSheet({ open, onClose, summary }: { open: boolean; onClose: () => void; summary: Commission['summary'] }) {
   const toast = useToast()
   const transfer = useTransferCommission()

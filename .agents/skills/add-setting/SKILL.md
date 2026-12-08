@@ -7,7 +7,7 @@ description: pandora 后台加一个设置项的做法与检查表：分清设�
 
 设置表 `settings`（一键一 JSON 值）与降级开关表 `feature_switches` 的属主是 `panel/internal/module/settings`。别的模块要设置值，调它的 service，不直接读表。
 
-动手前先读：`panel/internal/module/settings/service/home.go`（最干净的设置组样板）、`panel/AGENTS.md`，以及 `.agents/rules/` 下的 `panel-http.md`、`frontend-mock.md`、`frontend-shells.md`、要放页面的那个 `screens-admin-<模块>.md`、消费方的 `module-<模块>.md`。
+动手前先读：`panel/internal/module/settings/service/home.go`（最干净的设置组样板）、`panel/AGENTS.md`，以及 `.agents/rules/` 下的 `panel-http.md`、`frontend-mock.md`、`frontend-shells-admin.md`、要放页面的那个 `screens-admin-<模块>.md`、消费方的 `module-<模块>.md`。
 
 ## 一、先定是哪一类
 

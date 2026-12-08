@@ -12,7 +12,7 @@ import css from './Sheets.module.css'
 /**
  * 弹层「换一个新链接？」（原型 sheetRotate）：只换这一份，别的份不受影响；按份限频，
  * 超限（429）时按钮置灰写剩下的冷却时间。换好后去完成页，把新链接与「添加到 App」放在最上面。
- * 旧链接马上失效、不可撤销，确认键长按（design-spec 第 9 节）。
+ * 旧链接马上失效、不可撤销，确认键长按（design-spec-customer 第 9 节）。
  */
 export function RotateSheet({ sub, held, naming, onClose }: { sub: Subscription | null; held: readonly Subscription[]; naming: Naming; onClose: () => void }) {
   // Sheet 一直挂着（开关只改 open），关掉时原生 dialog 才会把焦点还给点开它的按钮；

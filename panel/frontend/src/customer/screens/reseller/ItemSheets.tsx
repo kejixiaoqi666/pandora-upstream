@@ -24,7 +24,7 @@ export function RotateSheet({ item, onClose }: { item: ResellerItem | null; onCl
     onClose()
   }
 
-  // 那位客户的所有设备断开、影响他人，确认键长按（design-spec 第 9 节）；失败抛出，按钮退回初始状态
+  // 那位客户的所有设备断开、影响他人，确认键长按（design-spec-customer 第 9 节）；失败抛出，按钮退回初始状态
   async function go() {
     if (!item) return
     setError(null)

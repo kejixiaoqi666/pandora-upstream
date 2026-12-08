@@ -200,7 +200,7 @@ export const RADIUS_SCALE: readonly ScaleToken[] = [
 ]
 
 // ---------------------------------------------------------------------------
-// 动效：时长与缓动只用这些令牌（规划第 9 节「过渡动画和微反馈」）。只动 transform 与 opacity（唯一例外：列表行移除时收起 height，见 design-spec 第 9 节「退出动效」）。
+// 动效：时长与缓动只用这些令牌（规划第 9 节「过渡动画和微反馈」）。只动 transform 与 opacity（唯一例外：列表行移除时收起 height，见 design-spec-customer 第 9 节「退出动效」）。
 // 缓动两种密度相同；时长与幅度随密度：舒适全开，紧凑只留状态反馈、≤ 150ms、没有回弹。
 // 系统开了「减少动态效果」时 tokens.css 的 @media 块把它们降成 REDUCED_MOTION 的值。
 // 弹簧曲线由 Motion Plus 的 generate_css_easing（spring，perceptual 0.3s，bounce 0.25）生成，

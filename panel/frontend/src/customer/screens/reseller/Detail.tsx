@@ -143,7 +143,7 @@ function Account({ item, account, active }: { item: ResellerItem; account: Resel
     )
   }
 
-  // 改密码会让客户在所有设备上退出登录（踢人下线、影响他人）：长按确认（design-spec 第 9 节）
+  // 改密码会让客户在所有设备上退出登录（踢人下线、影响他人）：长按确认（design-spec-customer 第 9 节）
   async function save() {
     setError(null)
     const pw = custom.trim()
@@ -217,7 +217,7 @@ function Account({ item, account, active }: { item: ResellerItem; account: Resel
         </ul>
       )}
       {active && account.sessions.length > 0 && (
-        // 把客户踢下线、影响他人：长按确认（design-spec 第 9 节）。已在详情弹层里，不再叠一层确认框，后果写在按钮上方
+        // 把客户踢下线、影响他人：长按确认（design-spec-customer 第 9 节）。已在详情弹层里，不再叠一层确认框，后果写在按钮上方
         <>
           <Meta size="sm">客户在所有设备上都要重新登录，链接不受影响</Meta>
           <HoldButton

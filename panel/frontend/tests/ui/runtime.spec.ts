@@ -346,7 +346,7 @@ for (const app of APPS) {
   })
 }
 
-// 后台每页标题离面板左边一样远（design-spec 第 10 节「页与页同一左缘」，L3 在假后端上的版本）：
+// 后台每页标题离面板左边一样远（design-spec-admin 第 10 节「页与页同一左缘」，L3 在假后端上的版本）：
 // 同一宽度下逐页量 h1 文字左缘到 <main> 左边的距离，全站只能有一个值。自己起一个显示滚动条的浏览器（无头默认藏滚动条）
 test('admin：每页标题离面板左边一样远（1280 / 1440 / 1920 / 2560）', async ({ scrollbars: browser }) => {
   const visits = runtimeVisits('admin')
@@ -581,7 +581,7 @@ for (const [app, state] of [
   })
 }
 
-// 表格外的列表行长标题折行、不截断（design-spec 第 10 节）：手机没有悬停，截掉的看不到。
+// 表格外的列表行长标题折行、不截断（design-spec-admin 第 10 节）：手机没有悬停，截掉的看不到。
 // 佣金页待复核是「邮箱 ← 邮箱」加固定在右端的标签，12-06 复测 375 宽 4 行被截
 test('admin：列表行不截断（佣金页待复核，375 / 1280）', async ({ browser }) => {
   const page = await openApp(browser, 'admin', { path: '/payment/commission', width: 375 })
@@ -596,7 +596,7 @@ test('admin：列表行不截断（佣金页待复核，375 / 1280）', async ({
   }
 })
 
-// 工单列表的标题放不下就折到第二行，不截断（design-spec 第 10 节「表格列宽」）。12-06 第七轮复测：「大」档下
+// 工单列表的标题放不下就折到第二行，不截断（design-spec-admin 第 10 节「表格列宽」）。12-06 第七轮复测：「大」档下
 // 标题只能一行，余量 0 的标题等待时长多一个字就被截掉。显示滚动条（列表自己的滚动条要占宽），≤ 40 字的标题都要显示全
 test('admin：工单列表标题不截断（「大」档 1440、标准 1280、375）', async ({ scrollbars: browser }) => {
   const page = await openApp(browser, 'admin', { path: '/tickets', width: 1280 })

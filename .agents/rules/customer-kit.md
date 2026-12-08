@@ -9,7 +9,7 @@ globs:
 
 ## 样式规则
 
-字号、字重、颜色、间距、框、按钮与切换类怎么用、确认方式：只看 `design-spec.md`（用户端独有的在它第 9 节）。本文件只讲 kit 组件怎么用。守卫：`tests/tokens.test.ts` 的 "<文件> follows the design spec" 与 `tests/ui/` 的运行时检查。
+字号、字重、颜色、间距、框、按钮与切换类怎么用、确认方式：只看 `design-spec.md`（用户端独有的在 `design-spec-customer.md` 第 9 节）。本文件只讲 kit 组件怎么用。守卫：`tests/tokens.test.ts` 的 "<文件> follows the design spec" 与 `tests/ui/` 的运行时检查。
 
 订阅导入页（`src/customer/import/`）也用 kit（`Btn`、`Hero` 的 `Bar` / `Meta`、`List`），因为单页构建不能带上 `ui/index.ts` 连出的 worker，它直接引组件文件，不经 `kit/index.ts`。改 kit 组件时导入页跟着变，看界面守卫里 `customer-import-*` 的截图对比。
 

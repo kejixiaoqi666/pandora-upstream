@@ -229,7 +229,7 @@
 
   /* 动效全开：页面切换、弹窗、列表增删都有过渡；弹簧曲线由 Motion 的 generate_css_easing 生成
    *（perceptual 0.3s、bounce 0.25，总时长含回弹 550ms），只动 transform 与 opacity
-   *（唯一例外：列表行移除时收起 height，见 design-spec 第 9 节「退出动效」） */
+   *（唯一例外：列表行移除时收起 height，见 design-spec-customer 第 9 节「退出动效」） */
   --motion-dur-press: 80ms; /* 按下、松开 */
   --motion-dur-fast: 140ms; /* 悬停、聚焦、开关、页签、下拉 */
   --motion-dur-base: 220ms; /* 提示条、列表增删、成功失败 */
