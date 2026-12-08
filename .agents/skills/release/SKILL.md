@@ -39,7 +39,11 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 ## 3. 升级生产并复查
 
-问用户之前用 `deploy.sh status`（prod-ops skill）看生产当前版本，`bash .agents/skills/release/release.sh diff <生产当前版本> <版本>` 出摘要。按 prod-ops skill「发布」一节跑 `deploy.sh upgrade <版本>`（摘要说走 install 就用 `install`），成功后跑一次 `check.sh`，把结论报给用户：版本、用时、告警。然后用 building-schedules 设两次一次性复查（10 分钟、30 分钟后各跑一次 `check.sh`），没告警就不打扰用户，触发 prod-ops「什么时候自动回滚」的条件就回滚再报。
+这一节要生产凭据，只在运维项目 `xiaobai/pandora-ops` 的线程里做（prod-ops skill「在哪个项目里做」）。`plan`、`ship` 不要生产凭据，在开发项目里照做。
+
+**从开发项目发起**（比如每小时自动发版的线程）：拿不到生产当前版本，就用上一个由运维线程报回的生产版本（不知道就用上一个 Release）做基准，`release.sh diff <基准> <版本>` 出摘要问用户。用户同意后用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`），交代：版本号、用户同意的原话、问用户时给的摘要（走 upgrade 还是 install、新迁移）、做完回报到哪个线程。运维线程先 `deploy.sh status` 看生产实际版本，重出一次 diff：走法或新迁移与问用户时说的不一样，就停下回报、不升级；一样就按下面做，做完把结论和生产版本回报给发起的线程。
+
+**在运维项目里**：问用户之前用 `deploy.sh status`（prod-ops skill）看生产当前版本，`bash .agents/skills/release/release.sh diff <生产当前版本> <版本>` 出摘要。按 prod-ops skill「发布」一节跑 `deploy.sh upgrade <版本>`（摘要说走 install 就用 `install`），成功后跑一次 `check.sh`，把结论报给用户：版本、用时、告警。然后用 building-schedules 设两次一次性复查（10 分钟、30 分钟后各跑一次 `check.sh`），没告警就不打扰用户，触发 prod-ops「什么时候自动回滚」的条件就回滚再报。
 
 ## 演练与实装验收（按需）
 

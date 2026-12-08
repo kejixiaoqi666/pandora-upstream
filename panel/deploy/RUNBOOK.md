@@ -1831,7 +1831,7 @@ PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   #
 
 ### 旧装法的面板机第一次 install：手动回滚
 
-适用于没有安装记录、装的是别的构建线（不是我们发过的 Release，`upgrade.sh install <旧版本>` 下载不到）的面板机第一次用 `deploy.sh install` 升上来。回不到旧版时 `upgrade.sh` 帮不上忙，只能照下面手动回；这次没有观察窗口、不自动回滚。命令都在 orb 里跑（先 `connect.sh`），ssh 到主机别名 prod 之后的是面板机上的 root 操作。每个代码块第一行是防误执行头：只把要跑的那一条（或那一整段远端脚本）单独拿出来、换掉 `<…>` 再跑；凡是改东西的都是 **【写】先问用户**。
+适用于没有安装记录、装的是别的构建线（不是我们发过的 Release，`upgrade.sh install <旧版本>` 下载不到）的面板机第一次用 `deploy.sh install` 升上来。回不到旧版时 `upgrade.sh` 帮不上忙，只能照下面手动回；这次没有观察窗口、不自动回滚。命令都在运维项目的 orb 里跑（先 `connect.sh`，见 prod-ops skill），ssh 到主机别名 prod 之后的是面板机上的 root 操作。每个代码块第一行是防误执行头：只把要跑的那一条（或那一整段远端脚本）单独拿出来、换掉 `<…>` 再跑；凡是改东西的都是 **【写】先问用户**。
 
 **升级前（同一次维护窗口里）**
 

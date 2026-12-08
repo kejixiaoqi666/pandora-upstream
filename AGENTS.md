@@ -59,7 +59,8 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 
 ## 生产环境
 
-- agent 经 SSH 连生产面板机（凭据是 Amp 项目 secret `PROD_SSH_HOST`、`PROD_ROOT_SSH_KEY`、`PROD_ROOT_SSH_PASSPHRASE`），做法在 prod-ops skill：`connect.sh` 连上，`check.sh` 只读巡检，`deploy.sh` 跑 `panel/deploy/upgrade.sh` 升级与回滚。
+- 生产面板机、生产后台、节点机与 Komari 的凭据只放在运维项目 `xiaobai/pandora-ops` 的 secret 里（同一个仓库，基准分支 `main`）；开发项目 `xiaobai/pandora` 的线程拿不到。看生产、升级生产、回滚、节点重装都在运维项目的线程里做，写代码回开发项目。
+- agent 经 SSH 连生产面板机，做法在 prod-ops skill：`connect.sh` 连上，`check.sh` 只读巡检，`deploy.sh` 跑 `panel/deploy/upgrade.sh` 升级与回滚。
 - 生产上只看不改（用户 2026-11-30 定）：改动一律走代码 → `main` → Release → 发布脚本，发布后盯着、不健康就回滚。对生产发版、要退迁移的回滚、改数据、删东西先问用户；机器上别的业务一律不碰。手动救火要记运维记录并事后补成代码。
 
 ## 协作

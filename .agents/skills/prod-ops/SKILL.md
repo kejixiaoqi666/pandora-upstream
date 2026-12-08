@@ -1,6 +1,6 @@
 ---
 name: prod-ops
-description: pandora 生产面板机的观察、发布与回滚：在 orb 里经 SSH 连上面板机（凭据在 Amp 项目 secret），用只读巡检脚本看服务与版本、最近报错、readyz、节点在线、数据库体积与迁移版本、本地备份、磁盘；发版用一键升级脚本（发布前加密备份、发布后观察窗口、不健康自动回滚），出问题一键回滚；发布后静默复查、定时巡检，异常时报告与回滚的判据。用户说「看看生产」「线上怎么样」「巡检」「发布到生产」「升级面板」「回滚」「线上报错」「节点掉了」「备份成功了吗」时使用。生产上只看不改：改动一律走代码与发布脚本。
+description: pandora 生产面板机的观察、发布与回滚：在运维项目 xiaobai/pandora-ops 的 orb 里经 SSH 连上面板机（凭据只在那个项目的 secret 里），用只读巡检脚本看服务与版本、最近报错、readyz、节点在线、数据库体积与迁移版本、本地备份、磁盘；发版用一键升级脚本（发布前加密备份、发布后观察窗口、不健康自动回滚），出问题一键回滚；发布后静默复查、定时巡检，异常时报告与回滚的判据。用户说「看看生产」「线上怎么样」「巡检」「发布到生产」「升级面板」「回滚」「线上报错」「节点掉了」「备份成功了吗」时使用。生产上只看不改：改动一律走代码与发布脚本。
 ---
 
 # 生产面板机：观察、发布、回滚
@@ -21,9 +21,17 @@ description: pandora 生产面板机的观察、发布与回滚：在 orb 里经
 - 口令只经 stdin 或环境变量；不 `cat` `/etc/pandora/secrets.env`、`deploy.env`，要看有哪些键用 `grep -o '^[A-Z_]*='`。
 - **文档里连生产的命令都是示例**（本 skill、RUNBOOK 等，用户 12-01 定）：代码块第一行是 `exit 1  # 示例，勿执行：…`，整块被当成脚本跑时在第一行就退出。照着用时只把要跑的那一条单独拿出来、替换 `<…>` 占位符；不整块复制，不用 shell 的 heredoc（`cat <<EOF`、`python3 - <<'EOF'`）包着说明文本跑或改（12-01 事故：说明里的 `EOF` 截断了外层 heredoc，后面的命令在 orb 里照跑了，停了线上服务）。改带 heredoc 的说明只用文件编辑工具。RUNBOOK 里给已登录面板机的人看的本机命令，会改状态的块同样带头（SQL 块是 `\quit  -- 示例，勿执行：…`），只读的不带。守卫：`.github/scripts/docs-check.sh` 第 5 项。
 
+## 在哪个项目里做
+
+生产与节点的凭据只放在运维项目 `xiaobai/pandora-ops`（同一个仓库，基准分支 `main`，只有 xiaobai 能看到）。开发项目 `xiaobai/pandora` 的线程、Space 派出的线程拿不到，`connect.sh` 在那里会报「没有 PROD_SSH_HOST」。
+
+- 本 skill 的所有事（巡检、发布、回滚、演练、读生产库）、release skill 第 3 节「升级生产并复查」、节点重装，都在运维项目的线程里做。
+- 别的项目的线程需要碰生产时，用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`），交代要做什么、要回报到哪个线程；要用户点头的事（如升级生产）在交代里原样引用用户同意的那句话和版本号。
+- 运维线程不写代码：要修的回开发项目改，走 dev → Release。运维项目的 Ship 按钮不用。
+
 ## 连上
 
-Amp 项目 secret（值不进仓库）：
+运维项目的 secret（值不进仓库）：
 
 | 名字 | 是什么 |
 |---|---|
@@ -31,6 +39,9 @@ Amp 项目 secret（值不进仓库）：
 | `PROD_ROOT_SSH_KEY` | root 的 SSH 私钥全文（OpenSSH 格式） |
 | `PROD_ROOT_SSH_PASSPHRASE` | 私钥密语（没有就不设） |
 | `PROD_SSH_PORT`、`PROD_SSH_KNOWN_HOSTS` | 可选：端口（缺省 22）、主机公钥行（设了就严格核对） |
+| `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` | 生产后台管理员账号（在线升级节点、签节点接入令牌时用） |
+| `NODE_SSH_PASSWORD` | 节点机通用的 root SSH 口令（大部分节点机可用） |
+| `KOMARI_URL`、`KOMARI_ADMIN_PASSWORD` | Komari 探针的地址与管理员口令（用户名是普通环境变量 `KOMARI_ADMIN_USER`）；经 `/api/login` 登录后，`/api/admin/task/exec` 能以 root 在节点机上执行命令，用于没有 SSH 口令的机器 |
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
@@ -39,7 +50,7 @@ bash .agents/skills/prod-ops/connect.sh     # 可重复跑；私钥只进本机 
 
 新加或改了 secret 后先 `amp orb restart-processes`，环境变量才更新。连不上就照 connect.sh 的报错说给用户，不自己猜地址。
 
-撤销 agent 的访问：让用户在面板机上从 `/root/.ssh/authorized_keys` 删掉这把公钥那一行，再在 Amp 项目设置里删掉上面几个 secret。
+撤销 agent 的访问：让用户在面板机上从 `/root/.ssh/authorized_keys` 删掉这把公钥那一行，再在运维项目设置里删掉上面几个 secret。只删 secret 不够：已经开着的 orb 的 `~/.env` 里还留着旧值，要真正收回就得换掉凭据本身（换钥、改口令）。
 
 ## 看（只读）
 

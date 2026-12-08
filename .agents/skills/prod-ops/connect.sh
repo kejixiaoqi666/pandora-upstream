@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 在 orb 里备好连生产面板机的 SSH：之后 `ssh prod '<命令>'` 即可。可重复跑（已连得上就什么都不做）。
 #
-# 输入都来自 Amp 项目 secret / 环境变量，不进仓库、不打印：
+# 输入都来自运维项目 xiaobai/pandora-ops 的 secret / 环境变量，不进仓库、不打印：
 #   PROD_SSH_HOST             面板机地址（必填）
 #   PROD_SSH_PORT             SSH 端口（缺省 22）
 #   PROD_SSH_USER             登录用户（缺省 root）
@@ -15,7 +15,7 @@
 set -euo pipefail
 die() { echo "connect: $*" >&2; exit 1; }
 
-: "${PROD_SSH_HOST:?设项目 secret PROD_SSH_HOST（面板机地址）后执行 amp orb restart-processes}"
+: "${PROD_SSH_HOST:?没有 PROD_SSH_HOST：生产凭据只在运维项目 xiaobai/pandora-ops 里，到那个项目开线程做（prod-ops skill「在哪个项目里做」）；已在运维项目就先 amp orb restart-processes}"
 dir="$HOME/.ssh/prod"
 install -d -m 0700 "$HOME/.ssh" "$dir"
 export SSH_AUTH_SOCK="$dir/agent.sock"
