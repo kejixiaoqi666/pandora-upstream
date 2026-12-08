@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { formatMoney } from '../../../core/format'
-import { Input, Skeleton, TextArea, useToast } from '../../../ui'
+import { Input, Select, Skeleton, TextArea, useToast } from '../../../ui'
 import { Btn, Meta, Num, Sheet } from '../../kit'
 import type { ResellerMe } from '../../queries'
 import { usePlans } from '../common/catalog'
@@ -19,17 +19,28 @@ export function OpenSheet({ open, onClose, me, onOpened }: { open: boolean; onCl
   const plans = usePlans()
   const mutation = useOpen()
   const key = useIntentKey()
+  const [planId, setPlanId] = useState('')
   const [priceId, setPriceId] = useState('')
   const [count, setCount] = useState('1')
   const [labels, setLabels] = useState('')
-  const [errors, setErrors] = useState<{ price?: string; count?: string; labels?: string; form?: string }>({})
-  const choices = (plans.data ?? [])
-    .filter((p) => p.allow_new_purchase)
-    .flatMap((p) => p.prices.map((pr) => ({ plan: p, price: pr })))
-  const chosen = choices.find((c) => c.price.id === priceId)
+  const [errors, setErrors] = useState<{ plan?: string; price?: string; count?: string; labels?: string; form?: string }>({})
+  // 先选套餐（下拉），再选买多久（xiaobai 12-08 定：一行一个「套餐 × 时长」太长，找不到）
+  const openable = (plans.data ?? []).filter((p) => p.allow_new_purchase && p.prices.length > 0)
+  const plan = openable.find((p) => p.id === planId)
+  const price = plan?.prices.find((pr) => pr.id === priceId)
   const parsed = parseOpen(count, labels)
-  const unit = chosen ? resellerUnitPrice(chosen.price.unit_amount, me.discount_bp) : null
+  const unit = price ? resellerUnitPrice(price.unit_amount, me.discount_bp) : null
   const sum = unit !== null && 'count' in parsed ? unit * parsed.count : null
+
+  // 换套餐时尽量留住同样的时长（「1 年」换个套餐还是「1 年」）；只有一档就直接选上
+  function pickPlan(id: string) {
+    const next = openable.find((p) => p.id === id)
+    const was = plan?.prices.find((pr) => pr.id === priceId)
+    const same = was && next?.prices.find((pr) => pr.billing_interval === was.billing_interval && pr.interval_count === was.interval_count)
+    setPlanId(id)
+    setPriceId(same?.id ?? (next?.prices.length === 1 ? next.prices[0]!.id : ''))
+    setErrors((e) => ({ ...e, plan: undefined, price: undefined }))
+  }
 
   function close() {
     setErrors({})
@@ -37,10 +48,11 @@ export function OpenSheet({ open, onClose, me, onOpened }: { open: boolean; onCl
   }
 
   function submit() {
-    if (!chosen) return setErrors({ price: '先选套餐和时长' })
+    if (!plan) return setErrors({ plan: '先选套餐' })
+    if (!price) return setErrors({ price: '再选买多久' })
     if ('error' in parsed) return setErrors(parsed.error)
     setErrors({})
-    const body = { plan_id: chosen.plan.id, price_id: chosen.price.id, count: parsed.count, labels: parsed.labels }
+    const body = { plan_id: plan.id, price_id: price.id, count: parsed.count, labels: parsed.labels }
     mutation.mutate(
       { body, key: key.keyFor(body) },
       {
@@ -54,7 +66,7 @@ export function OpenSheet({ open, onClose, me, onOpened }: { open: boolean; onCl
         onError: (e) => {
           if (endsIntent(e)) key.reset()
           const f = (e as { fields?: Record<string, string> }).fields
-          setErrors({ count: f?.count, labels: f?.labels, price: f?.price_id, form: f && Object.keys(f).length > 0 ? undefined : e.message || '没开成，请稍后再试' })
+          setErrors({ count: f?.count, labels: f?.labels, plan: f?.plan_id, price: f?.price_id, form: f && Object.keys(f).length > 0 ? undefined : e.message || '没开成，请稍后再试' })
         },
       },
     )
@@ -79,26 +91,39 @@ export function OpenSheet({ open, onClose, me, onOpened }: { open: boolean; onCl
       }
     >
       <div className={css.form}>
-        <div role="radiogroup" aria-label="套餐和时长" className={css.choices}>
-          {plans.isPending && <Skeleton height={50} />}
-          {choices.map(({ plan, price }) => (
-            <label key={price.id} className={css.choice}>
-              <input type="radio" name="reseller-price" checked={priceId === price.id} onChange={() => setPriceId(price.id)} />
-              <span>
-                <b>{plan.name}</b> · {periodLabel(price.billing_interval, price.interval_count)}
-              </span>
-              <span className={css.price}>
-                <Num>{formatMoney(resellerUnitPrice(price.unit_amount, me.discount_bp))}</Num>
-                {me.discount_bp > 0 && <s>{formatMoney(price.unit_amount)}</s>}
-              </span>
-            </label>
-          ))}
-          {errors.price && (
-            <p className={css.error} role="alert">
-              {errors.price}
-            </p>
-          )}
-        </div>
+        {plans.isPending ? (
+          <Skeleton height={50} />
+        ) : (
+          <Select
+            label="套餐"
+            placeholder="选一个套餐"
+            options={openable.map((p) => ({ value: p.id, label: p.name }))}
+            value={planId}
+            onChange={(e) => pickPlan(e.target.value)}
+            error={errors.plan}
+          />
+        )}
+        {plan && (
+          // 原生单选：方向键换档、读屏都现成；外观照确认页的「买多久」小块
+          <fieldset className={css.period}>
+            <legend>买多久</legend>
+            <div className={css.tiers}>
+              {plan.prices.map((pr) => (
+                <label key={pr.id} className={css.tier}>
+                  <input type="radio" name="reseller-price" checked={priceId === pr.id} onChange={() => setPriceId(pr.id)} />
+                  <b>{periodLabel(pr.billing_interval, pr.interval_count)}</b>
+                  <Num>{formatMoney(resellerUnitPrice(pr.unit_amount, me.discount_bp))}</Num>
+                  {me.discount_bp > 0 && <s>{formatMoney(pr.unit_amount)}</s>}
+                </label>
+              ))}
+            </div>
+            {errors.price && (
+              <p className={css.error} role="alert">
+                {errors.price}
+              </p>
+            )}
+          </fieldset>
+        )}
         <Input label="开几份" inputMode="numeric" hint={`一次最多 ${BATCH_MAX} 份，每天最多 ${me.daily_limit} 份`} value={count} onChange={(e) => setCount(e.target.value)} error={errors.count} />
         <TextArea
           label="备注（选填）"
