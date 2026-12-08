@@ -16,13 +16,14 @@ package kernel
 
 import (
 	"crypto/tls"
-	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/base"
 
 	M "github.com/sagernet/sing/common/metadata"
 

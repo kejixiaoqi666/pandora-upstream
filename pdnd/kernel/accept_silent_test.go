@@ -72,7 +72,7 @@ func TestTLSInboundSilentConnDoesNotBlockAccept(t *testing.T) {
 func startSilentTestTLSInbound(t *testing.T, protocol string) (string, Adapter) {
 	t.Helper()
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: protocol, Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"network": "tcp", "tls": true, "cert_path": certPath, "key_path": keyPath,
 	}}}

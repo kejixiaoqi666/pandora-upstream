@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strconv"
 	"testing"
 	"time"
 
@@ -109,7 +110,7 @@ func verifyFlessNativeProcesses(t *testing.T, carrier string) {
 	defer decoy.Close()
 	go serveTestTLSDecoy(t, decoy)
 	ownerRaw, ownerKey, _ := anyTLSRealityRaw(t, decoy.Addr().String())
-	ownerConfig, entryConfig := flessRelayPKI(t, net.JoinHostPort("127.0.0.1", reserveTCPPortText(t)))
+	ownerConfig, entryConfig := flessRelayPKI(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(reservePort(t))))
 	ownerRaw["wire_version"], ownerRaw["carrier"], ownerRaw["topology"], ownerRaw["scope"], ownerRaw["relay"] = 1, carrier, "asymmetric", "01010101010101010101010101010101", ownerConfig
 	executable, err := os.Executable()
 	if err != nil {

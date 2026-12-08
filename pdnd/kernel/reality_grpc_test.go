@@ -72,7 +72,7 @@ func startRealityVLESS(t *testing.T, transport map[string]any) realityVLESSEnv {
 		t.Fatal(err)
 	}
 	shortID := [8]byte{9, 8, 7, 6, 5, 4, 3, 2}
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	raw := map[string]any{
 		"security": "reality", "dest": decoyRaw.Addr().String(), "server_names": []any{"example.com"},
 		"private_key": base64.RawURLEncoding.EncodeToString(key.Bytes()), "short_ids": []any{"0908070605040302"},

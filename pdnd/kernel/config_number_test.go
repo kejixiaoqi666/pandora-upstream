@@ -3,10 +3,11 @@ package kernel
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/aegispanel/nodeagent/kernel/transport/mkcp"
-	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/mkcp"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 
 	"github.com/aegispanel/nodeagent/core"
 )

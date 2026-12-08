@@ -22,7 +22,7 @@ import (
 func startSSUDPAdapter(t *testing.T, plane DataPlane, users ...core.User) *shadowsocksAdapter {
 	t.Helper()
 	allowLoopbackTargets(t)
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{
 		Tag: "ss-udp-lifecycle", Protocol: "shadowsocks", Listen: "127.0.0.1", Port: port,
 		Raw: map[string]any{"method": "aes-128-gcm"},

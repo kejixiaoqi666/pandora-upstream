@@ -27,14 +27,14 @@ func TestHysteria2SalamanderBulkTCPAndUDP(t *testing.T) {
 
 func runHysteria2SalamanderBulk(t *testing.T, viaHop bool) {
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	port := freeUDPPort(t)
+	port := reservePort(t)
 	raw := map[string]any{
 		"cert_path": certPath, "key_path": keyPath, "network": "udp",
 		"obfs": map[string]any{"type": "salamander", "password": "obfs-secret"},
 	}
 	dialPort := port
 	if viaHop {
-		dialPort = freeUDPPort(t)
+		dialPort = reservePort(t)
 		raw["hop_ports"] = strconv.Itoa(dialPort)
 	}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: port, Raw: raw}}

@@ -70,7 +70,7 @@ func hy3AutoRoundTrip(t *testing.T, port int, d *hy3NetRecorder) {
 
 // 节点支持 tcp-fallback 而客户端没有显式要求时，UDP 通就只走 UDP（TCP 承载逐包套 TLS，吞吐约减半、服务端 CPU 约三倍）。
 func TestHY3AutoFallbackPrefersUDP(t *testing.T) {
-	port := freeTCPUDPPort(t)
+	port := reservePort(t)
 	startHY3NodeOn(t, port, map[string]any{"hy3_caps": "tcp-fallback"})
 	d := &hy3NetRecorder{inner: outbound.NewDirect("network", "", nil)}
 	hy3AutoRoundTrip(t, port, d)
@@ -81,7 +81,7 @@ func TestHY3AutoFallbackPrefersUDP(t *testing.T) {
 
 // UDP 被封（发出去没有任何回包）时，先试 UDP、超时后自动改走同端口的 TCP 回落，照常可用。
 func TestHY3AutoFallbackUsesTCPWhenUDPBlocked(t *testing.T) {
-	port := freeTCPUDPPort(t)
+	port := reservePort(t)
 	startHY3NodeOn(t, port, map[string]any{"hy3_caps": "tcp-fallback"})
 	hole, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {

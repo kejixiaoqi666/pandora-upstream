@@ -28,7 +28,7 @@ const (
 // startHY3Node 起一个 hysteria2 入站（回声数据面），返回端口。extra 合进配置。
 func startHY3Node(t *testing.T, extra map[string]any) int {
 	t.Helper()
-	port := freeUDPPort(t)
+	port := reservePort(t)
 	startHY3NodeOn(t, port, extra)
 	return port
 }

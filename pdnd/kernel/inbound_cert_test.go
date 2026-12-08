@@ -480,7 +480,7 @@ func TestACMEInboundsStartPendingWithoutCertificate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.protocol, func(t *testing.T) {
-			port := reserveTCPAndUDPPort(t)
+			port := reservePort(t)
 			spec := InboundSpec{
 				Config: core.InboundConfig{
 					Protocol: tt.protocol,
@@ -521,7 +521,7 @@ func TestACMEInboundServesWithCertificate(t *testing.T) {
 	cert, pool := testCertFor(t, 42, "127.0.0.1")
 	src.set("127.0.0.1", cert)
 
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{
 		Config: core.InboundConfig{
 			Protocol: "trojan",

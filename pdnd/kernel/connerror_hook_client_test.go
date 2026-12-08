@@ -4,11 +4,12 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/base"
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/outbound"
@@ -26,24 +27,13 @@ import (
 // 的认证在 QUIC 握手之后，mieru 的认证在 mux 内部且静默，只能测已认证之后
 // 的失败。夹具见 connerror_hook_test.go。
 
-func reserveHookUDPPort(t *testing.T) int {
-	t.Helper()
-	probe, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.LocalAddr().(*net.UDPAddr).Port
-	_ = probe.Close()
-	return port
-}
-
 func quicTestTLS() *tls.Config {
 	return &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13, ServerName: "localhost", NextProtos: []string{"h3"}} //nolint:gosec -- ephemeral test certificate.
 }
 
 // Hysteria2 的口令拒绝由伪装处理器上报：协议本身对错误口令只回 404。
 func TestConnErrorHookHysteria2WrongPassword(t *testing.T) {
-	port := reserveHookUDPPort(t)
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	_, rec := startHookedAdapter(t, "hysteria2", port, map[string]any{"cert_path": certPath, "key_path": keyPath, "network": "udp"}, refusePlane{}, core.User{ID: 502, UUID: "fictional-hy2-secret"})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -68,7 +58,7 @@ func TestConnErrorHookHysteria2WrongPassword(t *testing.T) {
 
 // TUIC 的 token 校验失败只在上游库内部 logger.Error 一次，经日志桥上报。
 func TestConnErrorHookTUICWrongPassword(t *testing.T) {
-	port := reserveHookUDPPort(t)
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	_, rec := startHookedAdapter(t, "tuic", port, map[string]any{"cert_path": certPath, "key_path": keyPath, "network": "udp"}, refusePlane{}, hookUser)
 	parsed, err := uuid.FromString(hookUserUUID)
@@ -98,7 +88,7 @@ func TestConnErrorHookTUICWrongPassword(t *testing.T) {
 
 // TUIC 鉴权通过之后拨目标失败，在 NewConnectionEx 回调里上报。
 func TestConnErrorHookTUICUpstreamRefusal(t *testing.T) {
-	port := reserveHookUDPPort(t)
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	_, rec := startHookedAdapter(t, "tuic", port, map[string]any{"cert_path": certPath, "key_path": keyPath, "network": "udp"}, refusePlane{}, hookUser)
 	parsed, err := uuid.FromString(hookUserUUID)
@@ -131,7 +121,7 @@ func TestConnErrorHookTUICUpstreamRefusal(t *testing.T) {
 }
 
 func TestConnErrorHookJuicityWrongToken(t *testing.T) {
-	port := reserveHookUDPPort(t)
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	_, rec := startHookedAdapter(t, "juicity", port, map[string]any{"cert_path": certPath, "key_path": keyPath, "network": "udp"}, refusePlane{}, hookUser)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -161,7 +151,7 @@ func TestConnErrorHookJuicityWrongToken(t *testing.T) {
 
 // mieru 认证失败在 mux 内部静默丢弃；能测的是认证之后拨目标失败。
 func TestConnErrorHookMieruUpstreamRefusal(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	const user = "fictional-mieru-user"
 	_, rec := startHookedAdapter(t, "mieru", port, map[string]any{"transport": "tcp"}, refusePlane{}, core.User{ID: 503, UUID: user})
 	client := mieruclient.NewClient()

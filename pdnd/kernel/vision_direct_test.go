@@ -244,7 +244,7 @@ func runVisionInnerTLS13Direct(t *testing.T, outerKind string, coalesce bool) {
 		t.Fatal(err)
 	}
 	shortID := [8]byte{7, 7, 0, 1, 2, 3, 4, 5}
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	id := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"security": "reality", "flow": FlowVision,

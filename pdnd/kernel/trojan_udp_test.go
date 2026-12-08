@@ -43,12 +43,7 @@ func TestTrojanAdapterUDPForwardAndTraffic(t *testing.T) {
 			_, _ = echo.WriteToUDP(buf[:n], addr)
 		}
 	}()
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	_ = listener.Close()
+	port := reservePort(t)
 	adapter := &trojanAdapter{users: make(map[string]trojanUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "trojan", Listen: "127.0.0.1", Port: port}}
 	ctx, cancel := context.WithCancel(context.Background())

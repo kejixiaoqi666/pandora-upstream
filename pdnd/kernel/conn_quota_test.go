@@ -192,7 +192,7 @@ func newQuotaCore(t *testing.T) *quotaCore {
 // add 装一个入站并装上名单，返回端口。
 func (q *quotaCore) add(tag, proto string, raw map[string]any, users []core.User) int {
 	q.t.Helper()
-	port := reserveTCPAndUDPPort(q.t)
+	port := reservePort(q.t)
 	cfg := &core.InboundConfig{Tag: tag, Protocol: proto, Listen: "127.0.0.1", Port: port, Raw: raw}
 	if err := q.c.ApplyInboundWithUsers(cfg, q.routing, users); err != nil {
 		q.t.Fatal(err)
@@ -273,12 +273,7 @@ func TestConnQuotaNativeCoreTCP(t *testing.T) {
 	_ = conns[0].Close()
 	conns = conns[1:]
 	q.waitOpen("cq-tcp", limited.ID, 2)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dead := ln.Addr().(*net.TCPAddr)
-	_ = ln.Close()
+	dead := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: reservePort(t)}
 	for i := 0; i < 5; i++ {
 		if c, err := openVLESS(port, limited, dead, "dead"); err == nil {
 			_ = c.Close()

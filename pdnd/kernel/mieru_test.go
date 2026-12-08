@@ -28,12 +28,7 @@ func (mieruUDPTestPlane) ListenUDP(context.Context, route.Meta, M.Socksaddr) (ne
 }
 
 func TestNativeMieruTCPAdapterLifecycle(t *testing.T) {
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "mieru", Tag: "native-mieru", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"transport": "tcp"}}}
 	adapterValue, err := newMieruAdapter(spec)
 	if err != nil {
@@ -69,12 +64,7 @@ func TestNativeMieruAcceptsRoutedUDP(t *testing.T) {
 func TestNativeMieruTCPInterop(t *testing.T) {
 	upstream, target := startProxyEcho(t)
 	defer upstream.Close()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "mieru", Tag: "native-mieru-interop", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"transport": "tcp"}}}
 	adapterValue, err := newMieruAdapter(spec)
 	if err != nil {
@@ -143,12 +133,7 @@ func TestNativeMieruUDPInterop(t *testing.T) {
 			_, _ = echo.WriteTo(buf[:n], addr)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "mieru", Tag: "native-mieru-udp", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"transport": "udp"}}}
 	adapterValue, err := newMieruAdapter(spec)
 	if err != nil {

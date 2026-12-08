@@ -13,24 +13,9 @@ import (
 	hy3client "github.com/aegispanel/nodeagent/hy3wire/client"
 )
 
-// freeTCPUDPPort 找一个 TCP 与 UDP 都空着的端口。
-func freeTCPUDPPort(t *testing.T) int {
-	t.Helper()
-	for i := 0; i < 20; i++ {
-		port := freeUDPPort(t)
-		ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
-		if err == nil {
-			_ = ln.Close()
-			return port
-		}
-	}
-	t.Fatal("no free tcp+udp port")
-	return 0
-}
-
 // UDP 走不通时经同端口的 TCP 回落：认证、TCP、UDP 代理都照常；同一个节点的 UDP 入口不受影响。
 func TestHY3TCPFallbackRoundTrip(t *testing.T) {
-	port := freeTCPUDPPort(t)
+	port := reservePort(t)
 	startHY3NodeOn(t, port, map[string]any{"hy3_caps": "tcp-fallback"})
 	viaTCP := dialHY3(t, port, hy3client.Options{Caps: hy3wire.CapTCPFallback, TCPFallback: true})
 	if !viaTCP.Caps.Has(hy3wire.CapTCPFallback) {
@@ -43,7 +28,7 @@ func TestHY3TCPFallbackRoundTrip(t *testing.T) {
 
 // 浏览器或扫描器连 TCP 端口：按普通 HTTPS 站点回 404，不暴露别的。
 func TestHY3TCPFallbackLooksLikeHTTPS(t *testing.T) {
-	port := freeTCPUDPPort(t)
+	port := reservePort(t)
 	startHY3NodeOn(t, port, map[string]any{"hy3_caps": "tcp-fallback"})
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13}, ForceAttemptHTTP2: true,
@@ -71,7 +56,7 @@ func TestHY3TCPFallbackLooksLikeHTTPS(t *testing.T) {
 
 // 没开 tcp-fallback 的节点不听 TCP。
 func TestHY3NoTCPWithoutFallback(t *testing.T) {
-	port := freeTCPUDPPort(t)
+	port := reservePort(t)
 	startHY3NodeOn(t, port, map[string]any{})
 	if conn, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(port), time.Second); err == nil {
 		_ = conn.Close()
@@ -82,7 +67,7 @@ func TestHY3NoTCPWithoutFallback(t *testing.T) {
 // TCP 回落入口认证前同一来源至多 16 条，再来一条就踢掉这个来源最老的；别的来源照常握手。
 // 认证成功的连接挪出认证前名册：同源再开 16 条空连接也挤不掉它。原来满了拒新，不带凭据的人能把入口锁死。
 func TestHY3TCPFallbackPerSourceCap(t *testing.T) {
-	port := freeTCPUDPPort(t)
+	port := reservePort(t)
 	startHY3NodeOn(t, port, map[string]any{"hy3_caps": "tcp-fallback"})
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	dial := func(source string) net.Conn {

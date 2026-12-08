@@ -18,13 +18,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
-	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/google/uuid"
@@ -63,8 +64,8 @@ func testExternalXrayVLESSXHTTPH3(t *testing.T, mode string) {
 	}()
 
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	serverPort := reserveUDPPort(t)
-	clientPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
+	clientPort := reservePort(t)
 	u := uuid.New()
 	tag := "external-xray-xhttp-h3"
 
@@ -262,7 +263,7 @@ func TestExternalXrayXHTTPH3Transport(t *testing.T) {
 	}
 	defer h3Server.Close()
 	serverPort := packet.LocalAddr().(*net.UDPAddr).Port
-	clientPort := reserveTCPPort(t)
+	clientPort := reservePort(t)
 	u := uuid.New()
 	config := map[string]any{
 		"inbounds": []any{map[string]any{
@@ -383,7 +384,7 @@ func testExternalXrayVLESSXHTTPRealityH2(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	shortID := "0908070605040302"
-	serverPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
 	u := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{
 		Tag: "external-xray-reality-h2", Protocol: "vless", Listen: "127.0.0.1", Port: serverPort,
@@ -413,7 +414,7 @@ func testExternalXrayVLESSXHTTPRealityH2(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	defer adapter.Close()
-	clientPort := reserveTCPPort(t)
+	clientPort := reservePort(t)
 	config := map[string]any{
 		"inbounds": []any{map[string]any{
 			"listen": "127.0.0.1", "port": clientPort, "protocol": "socks",
@@ -503,14 +504,4 @@ func testExternalXrayVLESSXHTTPRealityH2(t *testing.T, mode string) {
 	if err != nil || len(traffic) != 1 || traffic[0].ID != 7002 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
 		t.Fatalf("external REALITY H2 traffic=%+v err=%v", traffic, err)
 	}
-}
-
-func reserveUDPPort(t *testing.T) int {
-	t.Helper()
-	packet, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer packet.Close()
-	return packet.LocalAddr().(*net.UDPAddr).Port
 }

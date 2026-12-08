@@ -218,7 +218,7 @@ func (e *lifecycleEcho) addr() *net.TCPAddr { return e.ln.Addr().(*net.TCPAddr) 
 func startLifecycleCore(t testing.TB, p lifecycleProto, users []core.User) (*NativeCore, int, string) {
 	t.Helper()
 	allowLoopbackTargets(t)
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	c := NewNativeCore(nil)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -237,61 +237,6 @@ func startLifecycleCore(t testing.TB, p lifecycleProto, users []core.User) (*Nat
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	return c, port, tag
-}
-
-// reserveTCPAndUDPPort 找一个 TCP 与 UDP 此刻都空着的端口：同一个夹具既起 TCP 入站
-// 也起 UDP / QUIC 入站，只按 TCP 预留时，号码可能正被别的测试的 UDP 客户端（临时
-// 端口）占着，入站报「端口已被占用」。
-//
-// 取到的端口关掉后又算空闲，并行的子测试同时来取时可能拿到同一个（本机实测 5 路并发
-// 约 1/630 组撞号），后起的入站 bind 失败，报「端口 …/TCP 已被本机其他服务占用」。
-// 所以最近发过的端口不再发。
-func reserveTCPAndUDPPort(t testing.TB) int {
-	t.Helper()
-	for i := 0; i < 50; i++ {
-		tcp, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		port := tcp.Addr().(*net.TCPAddr).Port
-		udp, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", port))
-		_ = tcp.Close()
-		if err != nil {
-			continue
-		}
-		_ = udp.Close()
-		if recentPorts.claim(port) {
-			return port
-		}
-	}
-	t.Fatal("找不到 TCP 与 UDP 都空着的端口")
-	return 0
-}
-
-// recentPorts 记着 reserveTCPAndUDPPort 最近发过的端口。只留最近 1024 个：防的是同时来取的
-// 几路撞号；全记着的话，整包 -count 跑得多了会把可用端口（约 2.8 万个）记满。
-var recentPorts = &portRing{seen: map[int]bool{}}
-
-type portRing struct {
-	mu    sync.Mutex
-	seen  map[int]bool
-	order []int
-}
-
-// claim 在 port 最近没发过时记下它并返回 true。
-func (r *portRing) claim(port int) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.seen[port] {
-		return false
-	}
-	r.seen[port] = true
-	r.order = append(r.order, port)
-	if len(r.order) > 1024 {
-		delete(r.seen, r.order[0])
-		r.order = r.order[1:]
-	}
-	return true
 }
 
 // liveSessions 是入站当前登记的在途会话数。

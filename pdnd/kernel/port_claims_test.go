@@ -46,7 +46,7 @@ func assertPortInUse(t *testing.T, err error, port int, l4, owner string, preser
 // 不被先关再起。原先由 goroutine 竞速决定谁 bind 成功，输家随机。
 func TestPortClaimFirstComerKeepsPort(t *testing.T) {
 	c := newTestNativeCore(t)
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	if err := c.ApplyInbound(vlessInbound("vless-a", port, "tcp"), nil); err != nil {
 		t.Fatalf("先来的入站没起来：%v", err)
 	}
@@ -89,7 +89,7 @@ func TestPortClaimFirstComerKeepsPort(t *testing.T) {
 // TCP 与 UDP 分开登记：同一个端口号 TCP、UDP 各被一个入站占用是合法的。
 func TestPortClaimTCPAndUDPCoexist(t *testing.T) {
 	c := newTestNativeCore(t)
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	if err := c.ApplyInbound(vlessInbound("vless-tcp", port, "tcp"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestPortClaimTCPAndUDPCoexist(t *testing.T) {
 // 改端口：先登记新端口再释放旧端口；新端口被占就保留旧入站（PreviousPreserved）。
 func TestPortClaimMoveKeepsOldWhenTargetTaken(t *testing.T) {
 	c := newTestNativeCore(t)
-	p1, p2, p3 := reserveTCPPort(t), reserveTCPPort(t), reserveTCPPort(t)
+	p1, p2, p3 := reservePort(t), reservePort(t), reservePort(t)
 	if err := c.ApplyInbound(vlessInbound("vless-a", p1, "tcp"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -135,11 +135,11 @@ func TestPortClaimMoveKeepsOldWhenTargetTaken(t *testing.T) {
 // 端口被本机其他进程占着：报 external 占用；对方释放后同一份配置能装上。
 func TestPortClaimExternalOccupantThenRelease(t *testing.T) {
 	c := newTestNativeCore(t)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	port := reservePort(t)
+	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
 	err = c.ApplyInbound(vlessInbound("vless-a", port, "tcp"), nil)
 	assertPortInUse(t, err, port, "tcp", "", false)
 	assertConflictText(t, err, "启动原生协议 vless: 端口 "+strconv.Itoa(port)+"/TCP 已被本机其他服务占用",
@@ -156,7 +156,7 @@ func TestPortClaimExternalOccupantThenRelease(t *testing.T) {
 // 并发抢同一个端口：恰好一个赢，其余都是占用错误，没有两个都起来或都没起来。
 func TestPortClaimConcurrentApplyHasSingleWinner(t *testing.T) {
 	c := newTestNativeCore(t)
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	const n = 8
 	var wg sync.WaitGroup
 	errs := make([]error, n)
@@ -201,7 +201,7 @@ func assertConflictText(t *testing.T, err error, text, reason string) {
 // 冲突文案只对同一面板（同 scope）写出对方节点 ID；别的面板一律「本机其他服务」。
 func TestPortClaimConflictTextDoesNotLeakOtherPanels(t *testing.T) {
 	c := newTestNativeCore(t)
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	p := strconv.Itoa(port)
 	c.SetInboundOwner("vless-a", "panel-1", "node-a")
 	c.SetInboundOwner("vless-b", "panel-1", "node-b")
@@ -281,7 +281,7 @@ func TestPortL4Label(t *testing.T) {
 // Shadowsocks 同端口占 TCP+UDP：与只占 UDP 的入站（此处用 mKCP vless 代替 hy2，同样只占 UDP）冲突。
 func TestPortClaimShadowsocksConflictsWithUDPInbound(t *testing.T) {
 	c := newTestNativeCore(t)
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	p := strconv.Itoa(port)
 	if err := c.ApplyInbound(vlessInbound("vless-kcp", port, "mkcp"), nil); err != nil {
 		t.Fatal(err)
@@ -303,7 +303,7 @@ func TestPortClaimShadowsocksConflictsWithUDPInbound(t *testing.T) {
 
 func TestPortClaimShadowsocksConflictsWithTCPInbound(t *testing.T) {
 	c := newTestNativeCore(t)
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	if err := c.ApplyInbound(vlessInbound("vless-tcp", port, "tcp"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestPortClaimShadowsocksConflictsWithTCPInbound(t *testing.T) {
 
 func TestPortClaimShadowsocksTwiceReportsTCPUDP(t *testing.T) {
 	c := newTestNativeCore(t)
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	p := strconv.Itoa(port)
 	if err := c.ApplyInbound(ssInbound("ss-a", port, nil), nil); err != nil {
 		t.Fatal(err)

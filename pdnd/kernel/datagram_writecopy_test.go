@@ -111,12 +111,7 @@ func echoThroughScribble(t *testing.T, udp net.PacketConn) {
 
 func TestHysteria2WritePacketCopiesBeforeReturn(t *testing.T) {
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	probe, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.LocalAddr().(*net.UDPAddr).Port
-	_ = probe.Close()
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"cert_path": certPath, "key_path": keyPath, "network": "udp",
 	}}}
@@ -154,12 +149,7 @@ func TestTUICWritePacketCopiesBeforeReturn(t *testing.T) {
 	for _, mode := range []string{"native", "quic"} {
 		t.Run(mode, func(t *testing.T) {
 			certPath, keyPath := testXHTTPServerCertFiles(t)
-			probe, err := net.ListenPacket("udp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
-			port := probe.LocalAddr().(*net.UDPAddr).Port
-			_ = probe.Close()
+			port := reservePort(t)
 			const userID = "0b6c0f3e-2a55-4f7e-9d0e-6a51c2e3d4f1"
 			spec := InboundSpec{Config: core.InboundConfig{Protocol: "tuic", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 				"cert_path": certPath, "key_path": keyPath, "network": "udp",

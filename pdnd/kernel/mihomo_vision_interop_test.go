@@ -139,8 +139,8 @@ func TestExternalMihomoVLESSRealityVisionInterop(t *testing.T) {
 		t.Fatal(err)
 	}
 	const shortID = "0908070605040302"
-	serverPort := reserveTCPPort(t)
-	mixedPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
+	mixedPort := reservePort(t)
 	u := uuid.New()
 
 	spec := InboundSpec{Config: core.InboundConfig{

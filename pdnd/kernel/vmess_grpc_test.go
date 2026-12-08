@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 	"io"
 	"net"
 	"net/http"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 
 	"github.com/aegispanel/nodeagent/core"
 	vmessref "github.com/sagernet/sing-vmess"
@@ -102,12 +103,7 @@ func TestVMessNativeGRPCH2CLoopback(t *testing.T) {
 		_, _ = io.Copy(conn, conn)
 	}()
 
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := "8e2f1bf0-61f7-4ed4-b1e2-df54dc43b3ab"
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"network": "grpc", "grpc_service_name": "VMessService", "security": "none",
@@ -215,12 +211,7 @@ func TestVMessNativeGRPCTLSLoopback(t *testing.T) {
 		_, _ = io.Copy(conn, conn)
 	}()
 
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	id := "f3841f5a-a327-4e2e-bfe3-c2f0cf90070b"
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{

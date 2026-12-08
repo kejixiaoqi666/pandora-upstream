@@ -31,12 +31,7 @@ func TestVMessNativeTLSLoopback(t *testing.T) {
 			_, _ = io.Copy(conn, conn)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	id := uuid.New()
 	a := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{})}
@@ -101,12 +96,7 @@ func TestVMessNativeWebSocketLoopback(t *testing.T) {
 			_, _ = io.Copy(conn, conn)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := uuid.New()
 	a := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{

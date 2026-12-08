@@ -3,10 +3,11 @@ package kernel
 import (
 	"bytes"
 	"context"
-	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 
 	"github.com/google/uuid"
 )

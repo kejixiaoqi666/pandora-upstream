@@ -161,12 +161,7 @@ func runFrawRealTCPUDP(t *testing.T, mode string) {
 	if err != nil || string(b) != "reply:upload" {
 		t.Fatalf("TCP=%q err=%v", b, err)
 	}
-	refused, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	refusedAddr := refused.Addr().String()
-	_ = refused.Close()
+	refusedAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(reservePort(t)))
 	if c, err := client.DialTCP(ctx, M.ParseSocksaddr(refusedAddr)); err == nil {
 		_ = c.Close()
 		t.Fatal("目标拒绝仍报告成功")

@@ -136,7 +136,7 @@ func TestTwoPanelsOneKernelKeepAccountsExact(t *testing.T) {
 	a := newScopedServer(t, panelAID, shared)
 	b := newScopedServer(t, panelBID, shared)
 
-	portA, portB := freeTCPPort(t), freeTCPPort(t)
+	portA, portB := reservePort(t), reservePort(t)
 	// 两个面板各有一个叫 shared-node 的节点、一个用户号为 1 的用户，凭据不同。
 	a.config(portConfig(t, "shared-node", "socks", portA))
 	a.usersFull("shared-node", "v1", userA)
@@ -231,7 +231,7 @@ func TestPortConflictAcrossPanelsDoesNotLeakNodeID(t *testing.T) {
 	shared := newNativeKernel(t)
 	a := newScopedServer(t, panelAID, shared)
 	b := newScopedServer(t, panelBID, shared)
-	port := freeTCPPort(t)
+	port := reservePort(t)
 
 	a.config(portConfig(t, "secret-a-node", "socks", port))
 	b.config(portConfig(t, "b-wants-same-port", "socks", port))
@@ -258,7 +258,7 @@ func TestTombstoneOnePanelLeavesOtherServing(t *testing.T) {
 	shared := newNativeKernel(t)
 	a := newScopedServer(t, panelAID, shared)
 	b := newScopedServer(t, panelBID, shared)
-	portA, portB := freeTCPPort(t), freeTCPPort(t)
+	portA, portB := reservePort(t), reservePort(t)
 	a.config(portConfig(t, "shared-node", "socks", portA))
 	a.usersFull("shared-node", "v1", userA)
 	b.config(portConfig(t, "shared-node", "socks", portB))
@@ -296,7 +296,7 @@ func TestShutdownDrainSplitsRealKernelTrafficByPanel(t *testing.T) {
 	shared := newNativeKernel(t)
 	a := newScopedServer(t, panelAID, shared)
 	b := newScopedServer(t, panelBID, shared)
-	portA, portB := freeTCPPort(t), freeTCPPort(t)
+	portA, portB := reservePort(t), reservePort(t)
 	a.config(portConfig(t, "shared-node", "socks", portA))
 	a.usersFull("shared-node", "v1", userA)
 	b.config(portConfig(t, "shared-node", "socks", portB))

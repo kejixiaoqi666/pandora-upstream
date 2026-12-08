@@ -89,7 +89,7 @@ func runRealKernelRotation(t *testing.T, protocol string, dial tunnelDialer, del
 	n := ts.newNode("9", protocol)
 	ts.nodes["9"] = n
 	ts.order = []string{"9"}
-	port := freeTCPPort(t)
+	port := reservePort(t)
 	if err := kernel.AddInbound(&core.InboundConfig{Tag: n.tag, Protocol: protocol, Listen: "127.0.0.1", Port: port}); err != nil {
 		t.Fatal(err)
 	}

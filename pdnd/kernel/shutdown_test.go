@@ -185,9 +185,7 @@ func TestApplyInboundDoesNotHangOnStuckPreviousAdapter(t *testing.T) {
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	reserved, _ := net.Listen("tcp", "127.0.0.1:0")
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	cfg := &core.InboundConfig{Tag: "stuck-1", Protocol: "stuck", Port: port}
 	if err := c.ApplyInbound(cfg, nil); err != nil {
 		t.Fatal(err)

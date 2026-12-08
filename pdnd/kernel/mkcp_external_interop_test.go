@@ -57,8 +57,8 @@ func runXrayMKCPInterop(t *testing.T, maskType, maskPassword string) {
 		}
 	}()
 
-	serverPort := reserveUDPPort(t)
-	clientPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
+	clientPort := reservePort(t)
 	u := uuid.New()
 
 	spec := InboundSpec{Config: core.InboundConfig{

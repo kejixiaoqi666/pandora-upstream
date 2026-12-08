@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"testing"
 	"time"
@@ -17,12 +16,7 @@ import (
 func TestNativeNaiveH2Loopback(t *testing.T) {
 	upstream, target := startProxyEcho(t)
 	defer upstream.Close()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "naive", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"tls": true, "cert_path": certPath, "key_path": keyPath}}}
 	adapterValue, err := newNaiveAdapter(spec)

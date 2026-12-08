@@ -33,7 +33,7 @@ func startUOTRouteCore(t *testing.T, proto string, routing *core.Routing, allowP
 	if allowPrivate {
 		allowLoopbackTargets(t)
 	}
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	c := NewNativeCore(nil)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)

@@ -14,7 +14,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"fmt"
-	"github.com/google/uuid"
 	"io"
 	"math/big"
 	"net"
@@ -23,6 +22,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/aegispanel/nodeagent/core"
 	utls "github.com/refraction-networking/utls"
@@ -295,7 +296,7 @@ func startProbeInbound(t *testing.T, protocol string, extra map[string]any, plan
 	for k, v := range extra {
 		raw[k] = v
 	}
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: protocol, Listen: "127.0.0.1", Port: port, Raw: raw}}
 	adapter, err := NewDefaultAdapterRegistry().New(spec)
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -100,17 +101,6 @@ func attachFlessRelayEntry(t *testing.T, ctx context.Context, spec InboundSpec, 
 	if entry.asymmetric != nil {
 		t.Fatal("转交入口不应拥有第二个逻辑owner")
 	}
-}
-
-func reserveTCPPortText(t *testing.T) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	_, port, _ := net.SplitHostPort(listener.Addr().String())
-	return port
 }
 
 type flessRejectPlane struct{ t *testing.T }
@@ -294,7 +284,7 @@ func TestFlessRelayEntryKeepsAdmittedSessionUnderFlood(t *testing.T) {
 // owner 端口要公网可达：mTLS 握完之前按来源占名额（同源满了踢最老的），握完才计入 OwnerRelay 的 512。
 // 原来 512 把握手中的也算进去、拒新：一个来源开 512 条空连接，所有入口都拨不进 owner。
 func TestFlessOwnerRelayHandshakeSlotsPerSource(t *testing.T) {
-	ownerConfig, entryConfig := flessRelayPKI(t, net.JoinHostPort("127.0.0.1", reserveTCPPortText(t)))
+	ownerConfig, entryConfig := flessRelayPKI(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(reservePort(t))))
 	raw, _, _ := anyTLSRealityRaw(t, "127.0.0.1:9")
 	raw["wire_version"], raw["carrier"], raw["topology"], raw["scope"], raw["relay"] = 1, "direct", "asymmetric", strings.Repeat("01", 16), ownerConfig
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "fless", Listen: "127.0.0.1", Port: 443, Raw: raw}}
@@ -382,7 +372,7 @@ func TestFlessOwnerRelayHandshakeSlotsPerSource(t *testing.T) {
 func TestFlessOwnerRelayAdmitsUserUnderRelayedFlood(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	ownerConfig, entryConfig := flessRelayPKI(t, net.JoinHostPort("127.0.0.1", reserveTCPPortText(t)))
+	ownerConfig, entryConfig := flessRelayPKI(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(reservePort(t))))
 	raw, _, _ := anyTLSRealityRaw(t, "127.0.0.1:9")
 	raw["wire_version"], raw["carrier"], raw["topology"], raw["scope"], raw["relay"] = 1, "direct", "asymmetric", strings.Repeat("01", 16), ownerConfig
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "fless", Listen: "127.0.0.1", Port: 443, Raw: raw}}

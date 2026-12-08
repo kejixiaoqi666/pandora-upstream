@@ -6,13 +6,14 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 	"io"
 	"net"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/google/uuid"
@@ -43,7 +44,7 @@ func startVLESSH2(t *testing.T, extra map[string]any) h2TestEnv {
 			}()
 		}
 	}()
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	id := uuid.New()
 	raw := map[string]any{"network": "h2", "tls": true, "cert_path": certPath, "key_path": keyPath, "path": "/h2tun", "host": "node.example.com"}

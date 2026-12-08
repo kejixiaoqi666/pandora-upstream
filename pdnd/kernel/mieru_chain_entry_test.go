@@ -67,7 +67,7 @@ func TestMieruEntryChainsToLandingsByAlias(t *testing.T) {
 	// 入口：mieru，本人账号 + 每个成员一个别名账号。
 	directEcho := startNamedEcho(t, "direct")
 	entry := newTestNativeCore(t)
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	cfg := &core.InboundConfig{Tag: "entry", Protocol: "mieru", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"transport": "tcp"}}
 	routing := &core.Routing{Final: "direct"}
 	for i, l := range lands {

@@ -270,7 +270,7 @@ func socksUDPAssociateRoundTrip(t *testing.T, listen string) *net.UDPAddr {
 			_, _ = echo.WriteTo(buf[:n], addr)
 		}
 	}()
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "socks", Listen: listen, Port: port}}
 	adapterValue, err := newProxyAdapter("socks", spec)
 	if err != nil {
@@ -354,17 +354,6 @@ func TestNativeProxyRejectsUnsupportedTransport(t *testing.T) {
 	}
 }
 
-func reserveTCPPort(t *testing.T) int {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	_ = listener.Close()
-	return port
-}
-
 func startProxyEcho(t *testing.T) (net.Listener, net.Addr) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -384,12 +373,7 @@ func startProxyEcho(t *testing.T) (net.Listener, net.Addr) {
 
 func startProxyAdapter(t *testing.T, protocol string, target net.Addr) (*proxyAdapter, int) {
 	t.Helper()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	adapter, err := newProxyAdapter(protocol, InboundSpec{Config: core.InboundConfig{Protocol: protocol, Listen: "127.0.0.1", Port: port}})
 	if err != nil {
 		t.Fatal(err)

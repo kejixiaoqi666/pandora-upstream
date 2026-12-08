@@ -69,8 +69,8 @@ func TestExternalXrayVLESSRealityVisionTLS13Interop(t *testing.T) {
 		t.Fatal(err)
 	}
 	shortID := "0102030405060708"
-	serverPort := reserveTCPPort(t)
-	clientPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
+	clientPort := reservePort(t)
 	u := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{Tag: "external-xray-vision", Protocol: "vless", Listen: "127.0.0.1", Port: serverPort, Raw: map[string]any{
 		"security": "reality", "flow": FlowVision,

@@ -19,7 +19,7 @@ func TestSS2022ReapplyWithUsersKeepsAuth(t *testing.T) {
 	const method = "2022-blake3-aes-128-gcm"
 	echo := startLifecycleEcho(t, false)
 	allowLoopbackTargets(t)
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	c := NewNativeCore(nil)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)

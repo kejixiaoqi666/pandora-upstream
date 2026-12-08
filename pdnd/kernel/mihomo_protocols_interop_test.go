@@ -434,8 +434,8 @@ func runMihomoProtoCase(t *testing.T, bin string, tc mihomoProtoCase) {
 	upstream := startEchoUpstream(t)
 	readyProbe := startEchoUpstream(t)
 
-	serverPort := reserveTCPPort(t)
-	mixedPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
+	mixedPort := reservePort(t)
 	// 多数协议的用户凭证就是 core.User.UUID：VMess 直接当 id，Trojan、
 	// Hysteria2、AnyTLS 当密码，TUIC 的 uuid 和 password 都取它，
 	// Shadowsocks 拿它派生主密钥。所以一个值就够，例外由 prepare 覆盖。

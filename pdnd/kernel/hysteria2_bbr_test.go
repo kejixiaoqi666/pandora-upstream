@@ -61,7 +61,7 @@ func TestHysteria2IgnoreClientBandwidthValidate(t *testing.T) {
 
 func TestHysteria2IgnoreClientBandwidthClientsConnect(t *testing.T) {
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"cert_path": certPath, "key_path": keyPath, "ignore_client_bandwidth": true,
 	}}}
@@ -118,7 +118,7 @@ func TestHysteria2IgnoreClientBandwidthClientsConnect(t *testing.T) {
 // （UDP 限速本就如此），所以这里不断言全收回。
 func TestHysteria2UDPUsesUserSpeedLimit(t *testing.T) {
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"cert_path": certPath, "key_path": keyPath,
 	}}}

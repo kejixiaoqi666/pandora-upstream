@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"net"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -45,10 +46,7 @@ func targetTLSConfig(t *testing.T, curves []tls.CurveID, maxVersion uint16, alpn
 }
 
 func TestProbeRealityTarget(t *testing.T) {
-	closed, err := net.Listen("tcp", "127.0.0.1:0")
-	must(t, err)
-	closedAddr := closed.Addr().String()
-	_ = closed.Close()
+	closedAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(reservePort(t)))
 
 	cases := []struct {
 		name string

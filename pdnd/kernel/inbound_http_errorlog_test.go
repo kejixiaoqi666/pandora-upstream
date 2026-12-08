@@ -24,12 +24,7 @@ func TestNaiveTLSHandshakeFailureGoesToConnError(t *testing.T) {
 	log.SetOutput(&stdlog)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	spec := InboundSpec{Config: core.InboundConfig{Tag: "naive-errlog", Protocol: "naive", Listen: "127.0.0.1", Port: port,
 		Raw: map[string]any{"tls": true, "cert_path": certPath, "key_path": keyPath}}}

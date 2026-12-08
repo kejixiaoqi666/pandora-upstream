@@ -8,7 +8,7 @@ import (
 
 func TestPortClaimShadowsocksSwapToTCPOnlyReleasesUDP(t *testing.T) {
 	c := newTestNativeCore(t)
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 
 	if err := c.ApplyInbound(ssInbound("swap", port, nil), nil); err != nil {
 		t.Fatalf("启动 Shadowsocks 入站失败：%v", err)

@@ -56,8 +56,8 @@ func TestExternalMihomoVLESSXUDPInterop(t *testing.T) {
 	}
 
 	readyProbe := startEchoUpstream(t)
-	serverPort := reserveTCPPort(t)
-	mixedPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
+	mixedPort := reservePort(t)
 	secret := uuid.New().String()
 	spec := InboundSpec{Config: core.InboundConfig{
 		Tag: "external-mihomo-vless-xudp", Protocol: "vless",

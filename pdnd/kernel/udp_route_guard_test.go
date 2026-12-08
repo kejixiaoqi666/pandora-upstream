@@ -26,7 +26,7 @@ import (
 func startRouteGuardInbound(t *testing.T, protocol string, plane DataPlane) net.PacketConn {
 	t.Helper()
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	const userID = "6a1f3c2e-8b4d-4e5f-9a7b-0c1d2e3f4a5b"
 	raw := map[string]any{"cert_path": certPath, "key_path": keyPath}
 	if protocol == "tuic" {

@@ -101,12 +101,7 @@ func startAnyTLSReality(t *testing.T) (adapter *anyTLSAdapter, port int, key *ec
 			}()
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port = reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port = reservePort(t)
 	raw, key, shortID := anyTLSRealityRaw(t, decoyRaw.Addr().String())
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "anytls", Listen: "127.0.0.1", Port: port, Raw: raw}}
 	adapterValue, err := newAnyTLSAdapter(spec)

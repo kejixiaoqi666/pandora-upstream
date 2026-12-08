@@ -82,9 +82,9 @@ func TestMieruShared443TwoLandings(t *testing.T) {
 		l.inner = uuid.NewString()
 		response := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, l.name) }))
 		t.Cleanup(response.Close)
-		l.mieruPort = reserveTCPPort(t)
+		l.mieruPort = reservePort(t)
 		start("mieru", l.mieruPort, map[string]any{"transport": "TCP"}, l.inner, mieruChainPlane{target: response.Listener.Addr().String()})
-		l.realityPort = reserveTCPPort(t)
+		l.realityPort = reservePort(t)
 		raw := map[string]any{"security": "reality", "network": "tcp", "server_names": []string{l.sni}, "short_ids": []string{"0908070605040302"}}
 		mihomoRealityPrepare(&l.pub)(t, raw, l.outer)
 		start("vless", l.realityPort, raw, l.outer, interopDialPlane{})
@@ -111,7 +111,7 @@ func TestMieruShared443TwoLandings(t *testing.T) {
 	}()
 	for _, l := range lanes {
 		t.Run(l.name, func(t *testing.T) {
-			mixed := reserveTCPPort(t)
+			mixed := reservePort(t)
 			dir := t.TempDir()
 			cfg := fmt.Sprintf(`mixed-port: %d
 bind-address: 127.0.0.1

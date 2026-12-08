@@ -44,7 +44,7 @@ func ss2022TestKeyLen(method string) int {
 func startSS2022Adapter(t testing.TB, method string, plane DataPlane, tweak func(*ss2022Adapter), users ...core.User) *ss2022Adapter {
 	t.Helper()
 	allowLoopbackTargets(t)
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	keyLen := ss2022TestKeyLen(method)
 	spec := InboundSpec{Config: core.InboundConfig{
 		Tag: "ss2022-test", Protocol: "shadowsocks", Listen: "127.0.0.1", Port: port,

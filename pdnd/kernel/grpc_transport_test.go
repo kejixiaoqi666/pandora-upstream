@@ -6,12 +6,13 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/google/uuid"
@@ -96,12 +97,7 @@ func TestVLESSNativeGRPCH2CLoopback(t *testing.T) {
 			_, _ = io.Copy(conn, conn)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"network": "grpc", "grpc_service_name": "PandoraService",
@@ -175,12 +171,7 @@ func TestTrojanNativeGRPCH2CLoopback(t *testing.T) {
 			_, _ = io.Copy(conn, conn)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	const password = "native-trojan-grpc"
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "trojan", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"network": "grpc", "grpc_service_name": "PandoraService",

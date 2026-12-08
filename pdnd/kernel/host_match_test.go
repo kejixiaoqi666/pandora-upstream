@@ -4,12 +4,13 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 )
 
 func TestHTTPUpgradeAcceptsHostWithPort(t *testing.T) {

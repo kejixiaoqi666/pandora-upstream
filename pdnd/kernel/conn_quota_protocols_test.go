@@ -243,7 +243,7 @@ func TestConnQuotaRejectedNotCountedInAudit(t *testing.T) {
 	user := core.User{ID: 7200, UUID: "6a0d7e8c-4b1f-4f7a-9a51-0c1d2e3f7200", ConnLimit: 1}
 	q := newQuotaCore(t)
 	const tag = "cq-audit"
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	routing := &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"network": []any{"tcp"}}, OutboundTag: DirectTag, Audit: 5}}}
 	cfg := &core.InboundConfig{Tag: tag, Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"network": "tcp"}}
 	if err := q.c.ApplyInboundWithUsers(cfg, routing, []core.User{user}); err != nil {

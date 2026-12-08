@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"runtime"
@@ -13,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/base"
 
 	SS "github.com/sagernet/sing-shadowsocks2"
 	vmessref "github.com/sagernet/sing-vmess"
@@ -416,7 +417,7 @@ func TestDrainReportsAuthFailureBeforePeerClose(t *testing.T) {
 		{"vmess", nil},
 	} {
 		t.Run(tc.protocol, func(t *testing.T) {
-			port := reserveTCPPort(t)
+			port := reservePort(t)
 			_, rec := startHookedAdapter(t, tc.protocol, port, tc.raw, refusePlane{}, hookUser)
 			conn := dialDrainProbe(t, net.JoinHostPort("127.0.0.1", itoa(port)), randomBytes(64))
 			defer conn.Close()

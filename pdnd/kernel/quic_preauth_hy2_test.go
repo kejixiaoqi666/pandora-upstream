@@ -23,7 +23,7 @@ import (
 // 量回落）。这里经生产适配器量一条连接。
 func TestHysteria2PreAuthStreamFloodIsBounded(t *testing.T) {
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	port := freeUDPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"cert_path": certPath, "key_path": keyPath, "network": "udp",
 	}}}

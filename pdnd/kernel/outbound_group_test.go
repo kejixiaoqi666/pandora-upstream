@@ -449,7 +449,7 @@ func TestNativeCoreGroupHealthFollowsRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	cfg := &core.InboundConfig{Tag: "in", Protocol: "socks", Listen: "127.0.0.1", Port: port, Raw: map[string]any{}}
 	if err := c.ApplyInbound(cfg, groupRouting("fallback", a, b)); err != nil {
 		t.Fatal(err)

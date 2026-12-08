@@ -2,7 +2,6 @@ package kernel
 
 import (
 	"context"
-	"net"
 	"testing"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -15,9 +14,7 @@ func TestApplyInboundWithUsersAuthorizesFromFirstAccept(t *testing.T) {
 		t.Run(p.name, func(t *testing.T) {
 			echo := startLifecycleEcho(t, false)
 			allowLoopbackTargets(t)
-			reserved, _ := net.Listen("tcp", "127.0.0.1:0")
-			port := reserved.Addr().(*net.TCPAddr).Port
-			_ = reserved.Close()
+			port := reservePort(t)
 			c := NewNativeCore(nil)
 			if err := c.Start(context.Background()); err != nil {
 				t.Fatal(err)

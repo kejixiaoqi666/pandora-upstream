@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"testing"
+
+	"github.com/aegispanel/nodeagent/kernel/base"
 
 	"github.com/sagernet/quic-go"
 )

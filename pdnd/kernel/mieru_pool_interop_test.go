@@ -34,7 +34,7 @@ func TestNativeMieruANYTwoBackends(t *testing.T) {
 	for _, label := range []string{"landing-a", "landing-b"} {
 		echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, label) }))
 		t.Cleanup(echo.Close)
-		port := reserveTCPPort(t)
+		port := reservePort(t)
 		spec := InboundSpec{Config: core.InboundConfig{Protocol: "mieru", Tag: label, Port: port, Raw: map[string]any{"transport": "tcp"}}}
 		a, err := newMieruAdapter(spec)
 		if err != nil {

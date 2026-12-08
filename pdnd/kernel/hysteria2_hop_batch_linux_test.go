@@ -162,7 +162,7 @@ func TestHysteria2HopSocketOptionsOnEveryPort(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			certPath, keyPath := testXHTTPServerCertFiles(t)
-			port, hop1, hop2 := freeUDPPort(t), freeUDPPort(t), freeUDPPort(t)
+			port, hop1, hop2 := reservePort(t), reservePort(t), reservePort(t)
 			raw := map[string]any{"cert_path": certPath, "key_path": keyPath, "network": "udp",
 				"hop_ports": strconv.Itoa(hop1) + "," + strconv.Itoa(hop2)}
 			if tc.obfs {

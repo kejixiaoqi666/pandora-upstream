@@ -264,7 +264,7 @@ func TestShadowsocksUDPPrivateTargetDroppedAfterPublicFirst(t *testing.T) {
 	t.Cleanup(func() { _ = rt.Close() })
 	plane := &routedDataPlane{current: rt}
 
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{
 		Tag: "ss-udp-private-gap", Protocol: "shadowsocks", Listen: "127.0.0.1", Port: port,
 		Raw: map[string]any{"method": "aes-128-gcm"},

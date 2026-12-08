@@ -75,12 +75,7 @@ func TestVMessXrayClientEncoding(t *testing.T) {
 		}
 	}()
 	upstreamPort := upstream.Addr().(*net.TCPAddr).Port
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := uuid.New()
 	adapter := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{}}}
@@ -173,12 +168,7 @@ func TestVMessXrayClientUDP(t *testing.T) {
 			_, _ = upstream.WriteToUDP(packet[:n], addr)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := uuid.New()
 	adapter := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{}}}
@@ -255,7 +245,7 @@ func TestVMessXrayClientUDP(t *testing.T) {
 // TestVMessAuthenticatedLengthRejectedPromptly（审查 VMess 4）：开了 AuthenticatedLength
 // 的客户端已经通过认证，读完请求头就该拒绝并断开，而不是按探测处理、读满 10 秒。
 func TestVMessAuthenticatedLengthRejectedPromptly(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	id := uuid.New()
 	adapter := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{}}}

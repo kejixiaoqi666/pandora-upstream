@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -39,16 +40,10 @@ func startPanelWithChannel(t *testing.T, order []string) (*fakePanel, string, st
 	return p, lis.Addr().String(), clis.Addr().String()
 }
 
-// deadAddr 是一个没人听的回环地址（拿到端口就关掉）。
+// deadAddr 是一个没人听的回环地址。
 func deadAddr(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	_ = l.Close()
-	return addr
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(reservePort(t)))
 }
 
 func TestChannelsAgainstNodeClient(t *testing.T) {

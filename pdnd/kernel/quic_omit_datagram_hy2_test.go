@@ -23,7 +23,7 @@ import (
 // 客户端走一遍认证与 UDP 往返。
 func TestHysteria2UDPWithClientOmittingMaxDatagramFrameSize(t *testing.T) {
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	port := freeUDPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"cert_path": certPath, "key_path": keyPath, "network": "udp",
 	}}}

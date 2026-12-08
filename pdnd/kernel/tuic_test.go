@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"io"
-	"net"
 	"strconv"
 	"testing"
 	"time"
@@ -38,12 +37,7 @@ func TestTUICValidateRejectsAmbiguousTransportAndAuth(t *testing.T) {
 
 func TestTUICNativeClientTCPUDPAndAuth(t *testing.T) {
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	probe, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.LocalAddr().(*net.UDPAddr).Port
-	_ = probe.Close()
+	port := reservePort(t)
 
 	const userID = "5d6f0a52-6ae1-4e8e-91b3-1f269c8f5c7a"
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "tuic", Listen: "127.0.0.1", Port: port, Raw: map[string]any{

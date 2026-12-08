@@ -14,19 +14,7 @@ import (
 
 func TestHysteria2ClosedStartReleasesHop(t *testing.T) {
 	cert, key := testXHTTPServerCertFiles(t)
-	main, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	extra, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		_ = main.Close()
-		t.Fatal(err)
-	}
-	port := main.LocalAddr().(*net.UDPAddr).Port
-	hop := extra.LocalAddr().(*net.UDPAddr).Port
-	_ = main.Close()
-	_ = extra.Close()
+	port, hop := reservePort(t), reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"cert_path": cert, "key_path": key, "hop_ports": strconv.Itoa(hop)}}}
 	a, err := newHysteria2Adapter(spec)
 	if err != nil {

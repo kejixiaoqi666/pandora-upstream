@@ -4,11 +4,12 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/base"
 
 	"github.com/aegispanel/nodeagent/core"
 	nativeShadowTLS "github.com/aegispanel/nodeagent/internal/nativewire/shadowtls"
@@ -53,12 +54,7 @@ func runShadowTLSV3Loopback(t *testing.T, idle time.Duration) {
 
 	upstream, target := startProxyEcho(t)
 	defer upstream.Close()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	decoyAddr := decoy.Addr().String()
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "shadowtls", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"password": "outer-password", "server": decoyAddr, "strict": false}}}
 	adapterValue, err := newShadowTLSAdapter(spec)
@@ -123,7 +119,7 @@ func TestShadowTLSAdapterUsesInboundHandshakeTimeout(t *testing.T) {
 // 只建 TCP 不发 ClientHello 的连接按握手超时关掉，并按 tls-handshake /
 // timeout 上报，而不是永远占着 goroutine 和 fd。
 func TestShadowTLSSilentConnClosedAndReported(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	decoy := "192.0.2.1:443" // 文档地址：静默连接走不到拨诱饵那一步。
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "shadowtls", Tag: "stls-test", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"password": "outer-password", "server": decoy}}}
 	adapterValue, err := newShadowTLSAdapter(spec)

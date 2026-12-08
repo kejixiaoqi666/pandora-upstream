@@ -61,12 +61,7 @@ func TestShadowsocksAdapterLoopbackTCPAndTraffic(t *testing.T) {
 		defer conn.Close()
 		_, _ = io.Copy(conn, conn)
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "shadowsocks", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"method": "aes-128-gcm"}}}
 	adapterValue, err := newShadowsocksAdapter(spec)
 	if err != nil {
@@ -138,7 +133,7 @@ func TestShadowsocksAdapterLoopbackUDPAndTraffic(t *testing.T) {
 			_, _ = upstream.WriteToUDP(buffer[:n], addr)
 		}
 	}()
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "shadowsocks", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"method": "aes-128-gcm"}}}
 	adapterValue, err := newShadowsocksAdapter(spec)
 	if err != nil {

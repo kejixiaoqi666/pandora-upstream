@@ -5,13 +5,14 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/tls"
-	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
 	"net"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 
 	realitytls "github.com/aegispanel/nodeagent/internal/reality"
 	realityhttp3 "github.com/aegispanel/nodeagent/internal/realityquic/http3"

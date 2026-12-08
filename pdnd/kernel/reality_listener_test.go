@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 	"net"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 )
 
 func TestListenRealityOwnsSocketAndClonesConfig(t *testing.T) {

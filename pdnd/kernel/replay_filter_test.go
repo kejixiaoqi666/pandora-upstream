@@ -105,7 +105,7 @@ func (c *recordingConn) bytes() []byte {
 
 func startTestShadowsocks(t *testing.T, headerTimeout time.Duration) (*shadowsocksAdapter, string) {
 	t.Helper()
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "shadowsocks", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"method": "aes-128-gcm"}}}
 	value, err := newShadowsocksAdapter(spec)
 	if err != nil {
@@ -128,7 +128,7 @@ func startTestShadowsocks(t *testing.T, headerTimeout time.Duration) (*shadowsoc
 
 func newTestVMess(t *testing.T, headerTimeout time.Duration) (string, string) {
 	t.Helper()
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	id := uuid.New().String()
 	a := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{}), headerTimeout: headerTimeout}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{}}}

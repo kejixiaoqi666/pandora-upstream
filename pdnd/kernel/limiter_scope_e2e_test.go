@@ -47,7 +47,7 @@ func startSharedTrojan(t *testing.T, c *NativeCore, upstream *net.TCPAddr, tag s
 // plane 为 nil 时用会记录拨号的 vlessTestPlane；长跑测试传不记录的，免得夹具自己涨堆。
 func startSharedTrojanAdapter(t *testing.T, c *NativeCore, upstream *net.TCPAddr, plane DataPlane, tag string, raw map[string]any, user core.User) (int, *trojanAdapter) {
 	t.Helper()
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	adapter := &trojanAdapter{users: make(map[string]trojanUser), active: make(map[net.Conn]struct{})}
 	cfg := core.InboundConfig{Tag: tag, Protocol: "trojan", Listen: "127.0.0.1", Port: port, Raw: raw}
 	spec := InboundSpec{Config: cfg}

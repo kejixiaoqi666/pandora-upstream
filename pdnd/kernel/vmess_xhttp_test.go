@@ -57,12 +57,7 @@ func TestVMessNativeXHTTPStreamLoopback(t *testing.T) {
 		_, _ = io.Copy(conn, conn)
 	}()
 
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := "c10c7c31-69ef-42ac-b06e-a81d0047f0a9"
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"network": "xhttp", "path": "/xhttp", "security": "none",
@@ -171,12 +166,7 @@ func TestVMessNativeXHTTPH3StreamLoopback(t *testing.T) {
 		_, _ = io.Copy(conn, conn)
 	}()
 
-	reserved, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.LocalAddr().(*net.UDPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	id := "bd428581-803c-4e4f-a1de-2e098d64f3f5"
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
@@ -286,12 +276,7 @@ func TestVMessNativeXHTTPPacketReconnectLoopback(t *testing.T) {
 		_, _ = io.Copy(conn, conn)
 	}()
 
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := "0f590b12-90b6-44b8-aae9-6e0b3b0e6d24"
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"network": "xhttp", "path": "/xhttp", "mode": "packet-up", "security": "none",
@@ -423,12 +408,7 @@ func TestVMessNativeXHTTPH3PacketReconnectLoopback(t *testing.T) {
 		_, _ = io.Copy(conn, conn)
 	}()
 
-	reserved, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.LocalAddr().(*net.UDPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	id := "45dfa3e1-36fa-4fc3-8a4e-a70769c272b0"
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +65,7 @@ func TestFlessRelayStartupFailureClosesPublicListener(t *testing.T) {
 			raw, _, _ := anyTLSRealityRaw(t, "decoy.example.test:443")
 			raw["wire_version"], raw["topology"], raw["scope"], raw["relay"] = 1, "asymmetric", strings.Repeat("01", 16), ownerConfig
 			spec := InboundSpec{Config: core.InboundConfig{Protocol: "fless", Listen: "127.0.0.1", Port: 443, Raw: raw}}
-			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(reservePort(t))))
 			if err != nil {
 				t.Fatal(err)
 			}

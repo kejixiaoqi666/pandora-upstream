@@ -138,7 +138,7 @@ func startRemoteTrojan(t *testing.T, port int) {
 func TestRemoteScanMasscanDoesNotHurtRealClient(t *testing.T) {
 	resetGrey(t)
 	g, _ := newTestGuard(t, chaosEnforce)
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	env := setupRemoteScan(t, port)
 	startRemoteTrojan(t, port)
 
@@ -182,7 +182,7 @@ func TestRemoteScanMasscanDoesNotHurtRealClient(t *testing.T) {
 func TestRemoteScanNmapEnumIsFlagged(t *testing.T) {
 	resetGrey(t)
 	g, _ := newTestGuard(t, chaosEnforce)
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	env := setupRemoteScan(t, port)
 	startRemoteTrojan(t, port)
 

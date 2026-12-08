@@ -76,8 +76,8 @@ func TestExternalMihomoVLESSXHTTPRealityH3Interop(t *testing.T) {
 		t.Fatal(err)
 	}
 	shortID := "0908070605040302"
-	serverPort := reserveMihomoUDPPort(t)
-	mixedPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
+	mixedPort := reservePort(t)
 	u := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{
 		Tag: "external-mihomo-reality-h3", Protocol: "vless", Listen: "127.0.0.1", Port: serverPort,
@@ -183,16 +183,6 @@ rules:
 	if string(got) != string(payload) {
 		t.Fatalf("Mihomo echo=%q", got)
 	}
-}
-
-func reserveMihomoUDPPort(t *testing.T) int {
-	t.Helper()
-	packet, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer packet.Close()
-	return packet.LocalAddr().(*net.UDPAddr).Port
 }
 
 // waitMihomoReady 等 Mihomo 真正放行连接。

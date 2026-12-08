@@ -3,7 +3,6 @@ package kernel
 import (
 	"context"
 	"errors"
-	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 	"io"
 	"net"
 	"reflect"
@@ -13,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 
 	"github.com/aegispanel/nodeagent/core"
 )
@@ -336,7 +337,7 @@ func TestRealityListenerSurvivesEMFILE(t *testing.T) {
 // VMess over mKCP 以前没把 mKCP 监听器记到 a.listener 上：acceptLoop 对着
 // nil 监听器 Accept 直接 panic，整个进程退出。这里只要求能起、能停、端口能释放。
 func TestVMessMKCPStartsAndCloses(t *testing.T) {
-	port := reserveFreeUDPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"network": "mkcp"}}}
 	adapter, err := NewDefaultAdapterRegistry().New(spec)
 	if err != nil {

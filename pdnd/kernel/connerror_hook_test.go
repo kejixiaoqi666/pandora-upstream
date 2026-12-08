@@ -8,12 +8,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/base"
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/route"
@@ -126,7 +127,7 @@ var junk16 = []byte{0xa5, 0x5a, 0x0f, 0xf0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 
 // ============================================================
 
 func TestConnErrorHookVLESSUnknownUUID(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	_, rec := startHookedAdapter(t, "vless", port, nil, refusePlane{}, hookUser)
 	sendRaw(t, port, append([]byte{vlessVersion}, junk16...))
 	ev := rec.wait(t, "vless", StageSession, base.ConnErrAuth)
@@ -136,14 +137,14 @@ func TestConnErrorHookVLESSUnknownUUID(t *testing.T) {
 }
 
 func TestConnErrorHookVMessUnknownAuthID(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	_, rec := startHookedAdapter(t, "vmess", port, nil, refusePlane{}, hookUser)
 	sendRaw(t, port, append(append([]byte{}, junk16...), junk16...))
 	rec.wait(t, "vmess", StageSession, base.ConnErrAuth)
 }
 
 func TestConnErrorHookTrojanWrongPassword(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	_, rec := startHookedAdapter(t, "trojan", port, nil, refusePlane{}, hookUser)
 	proof := sha256.Sum224([]byte("not-the-password"))
 	sendRaw(t, port, []byte(hex.EncodeToString(proof[:])+"\r\n"))
@@ -151,14 +152,14 @@ func TestConnErrorHookTrojanWrongPassword(t *testing.T) {
 }
 
 func TestConnErrorHookShadowsocksWrongKey(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	_, rec := startHookedAdapter(t, "shadowsocks", port, map[string]any{"method": "aes-128-gcm"}, refusePlane{}, hookUser)
 	sendRaw(t, port, []byte(strings.Repeat(string(junk16), 4)))
 	rec.wait(t, "shadowsocks", StageSession, base.ConnErrAuth)
 }
 
 func TestConnErrorHookShadowsocks2022WrongPSK(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	psk := base64.StdEncoding.EncodeToString(junk16)
 	_, rec := startHookedAdapter(t, "shadowsocks", port, map[string]any{"method": "2022-blake3-aes-128-gcm", "password": psk}, refusePlane{})
 	sendRaw(t, port, []byte(strings.Repeat(string(junk16), 4)))
@@ -166,7 +167,7 @@ func TestConnErrorHookShadowsocks2022WrongPSK(t *testing.T) {
 }
 
 func TestConnErrorHookShadowTLSNotAClientHello(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	raw := map[string]any{"password": "fictional-outer", "server": "127.0.0.1:9", "strict": false}
 	_, rec := startHookedAdapter(t, "shadowtls", port, raw, refusePlane{})
 	// 一条完整但不是 ClientHello 的 TLS 记录：外层伪装握手在取 SNI 时失败。
@@ -178,7 +179,7 @@ func TestConnErrorHookShadowTLSNotAClientHello(t *testing.T) {
 }
 
 func TestConnErrorHookSOCKS5WrongCredentials(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	_, rec := startHookedAdapter(t, "socks", port, nil, refusePlane{}, hookUser)
 	conn := dialHookPort(t, port)
 	defer conn.Close()
@@ -192,7 +193,7 @@ func TestConnErrorHookSOCKS5WrongCredentials(t *testing.T) {
 }
 
 func TestConnErrorHookHTTPProxyWrongCredentials(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	_, rec := startHookedAdapter(t, "http", port, nil, refusePlane{}, hookUser)
 	credentials := base64.StdEncoding.EncodeToString([]byte("intruder:wrong"))
 	sendRaw(t, port, []byte("CONNECT target.test:80 HTTP/1.1\r\nHost: target.test:80\r\nProxy-Authorization: Basic "+credentials+"\r\n\r\n"))
@@ -200,7 +201,7 @@ func TestConnErrorHookHTTPProxyWrongCredentials(t *testing.T) {
 }
 
 func TestConnErrorHookSOCKSUpstreamRefusal(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	_, rec := startHookedAdapter(t, "socks", port, nil, refusePlane{}, hookUser)
 	conn := dialHookPort(t, port)
 	defer conn.Close()
@@ -218,7 +219,7 @@ func TestConnErrorHookSOCKSUpstreamRefusal(t *testing.T) {
 }
 
 func TestConnErrorHookNaiveNonConnect(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	raw := map[string]any{"tls": true, "cert_path": certPath, "key_path": keyPath}
 	_, rec := startHookedAdapter(t, "naive", port, raw, refusePlane{}, hookUser)
@@ -241,7 +242,7 @@ func TestConnErrorHookNaiveNonConnect(t *testing.T) {
 }
 
 func TestConnErrorHookAnyTLSUnknownPassword(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	_, rec := startHookedAdapter(t, "anytls", port, nil, refusePlane{}, hookUser)
 	wrong := sha256.Sum256([]byte("not-the-password"))
 	sendRaw(t, port, append(wrong[:], 0, 0))

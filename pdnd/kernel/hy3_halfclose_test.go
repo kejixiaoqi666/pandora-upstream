@@ -47,7 +47,7 @@ func TestHY3OutboundHalfClose(t *testing.T) {
 		_ = c.(*net.TCPConn).CloseWrite()
 	}()
 	cert, key := testXHTTPServerCertFiles(t)
-	port := freeUDPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"cert_path": cert, "key_path": key, "network": "udp"}}}
 	a, err := newHysteria2Adapter(spec)
 	if err != nil {

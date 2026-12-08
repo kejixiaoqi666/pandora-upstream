@@ -62,12 +62,7 @@ func startJuicityLoopbackUser(t *testing.T, user core.User) (*juicityAdapter, *q
 	t.Helper()
 	userID := user.UUID
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	probe, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.LocalAddr().(*net.UDPAddr).Port
-	_ = probe.Close()
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "juicity", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"cert_path": certPath, "key_path": keyPath, "network": "udp",
 	}}}

@@ -3,12 +3,13 @@ package kernel
 import (
 	"crypto/ed25519"
 	"errors"
-	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"net/netip"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/base"
 
 	"github.com/aegispanel/nodeapi/defrules"
 

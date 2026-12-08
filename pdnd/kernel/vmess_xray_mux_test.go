@@ -80,7 +80,7 @@ func TestVMessXrayMuxTCP(t *testing.T) {
 			}()
 		}
 	}()
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	id := uuid.New()
 	adapter := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{}}}

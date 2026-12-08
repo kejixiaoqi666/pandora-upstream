@@ -106,7 +106,7 @@ func TestFlessRealTCPUDP(t *testing.T) {
 					relayEndpoint = &listeners[1]
 					listeners = listeners[:1]
 					delete(raw, "additional_listeners")
-					ownerConfig, entryConfig := flessRelayPKI(t, net.JoinHostPort("127.0.0.1", reserveTCPPortText(t)))
+					ownerConfig, entryConfig := flessRelayPKI(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(reservePort(t))))
 					raw["relay"], relayEntryConfig = ownerConfig, entryConfig
 				}
 				if err := adapter.startListeners(ctx, spec, AdapterHooks{DataPlane: flessLivePlane{}, OnConnError: recorder.hook}, listeners); err != nil {
@@ -168,12 +168,7 @@ func TestFlessRealTCPUDP(t *testing.T) {
 				if err := <-serverDone; err != nil {
 					t.Fatal(err)
 				}
-				refused, err := net.Listen("tcp", "127.0.0.1:0")
-				if err != nil {
-					t.Fatal(err)
-				}
-				refusedAddr := refused.Addr().String()
-				_ = refused.Close()
+				refusedAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(reservePort(t)))
 				if c, err := client.DialTCP(ctx, M.ParseSocksaddr(refusedAddr)); err == nil {
 					_ = c.Close()
 					t.Fatal("目标拒绝仍报告成功")

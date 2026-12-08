@@ -145,7 +145,7 @@ func hotGroupCore(t *testing.T) (*NativeCore, *core.InboundConfig, *Runtime) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
-	cfg := &core.InboundConfig{Tag: "in", Protocol: "socks", Listen: "127.0.0.1", Port: reserveTCPPort(t), Raw: map[string]any{}}
+	cfg := &core.InboundConfig{Tag: "in", Protocol: "socks", Listen: "127.0.0.1", Port: reservePort(t), Raw: map[string]any{}}
 	if err := c.ApplyInbound(cfg, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestHotRoutingRuntimeClosedWithInbound(t *testing.T) {
 	t.Run("重建", func(t *testing.T) {
 		c, cfg, rt := hotGroupCore(t)
 		next := *cfg
-		next.Port = reserveTCPPort(t)
+		next.Port = reservePort(t)
 		if err := c.ApplyInbound(&next, nil); err != nil {
 			t.Fatal(err)
 		}

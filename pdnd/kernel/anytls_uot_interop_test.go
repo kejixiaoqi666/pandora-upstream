@@ -35,12 +35,7 @@ func startAnyTLSUOTEcho(t *testing.T, userID int64) (*anyTLSAdapter, net.PacketC
 
 func startAnyTLSUOTEchoWith(t *testing.T, userID int64, plane DataPlane) (*anyTLSAdapter, net.PacketConn, M.Socksaddr) {
 	t.Helper()
-	probe, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.Addr().(*net.TCPAddr).Port
-	_ = probe.Close()
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "anytls", Listen: "127.0.0.1", Port: port, Raw: map[string]any{}}}
 	adapter, err := newAnyTLSAdapter(spec)
 	if err != nil {

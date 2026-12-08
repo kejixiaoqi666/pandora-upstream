@@ -45,12 +45,7 @@ func TestHysteria2UDPSingleConnLoad(t *testing.T) {
 		t.Skip("设 PDND_HY2_LOAD=1 运行单连接 UDP 压测")
 	}
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	probe, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.LocalAddr().(*net.UDPAddr).Port
-	_ = probe.Close()
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"cert_path": certPath, "key_path": keyPath, "network": "udp",
 	}}}

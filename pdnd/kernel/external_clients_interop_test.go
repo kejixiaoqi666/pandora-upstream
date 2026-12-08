@@ -125,8 +125,8 @@ func TestExternalSingBoxVLESSTLSVisionInterop(t *testing.T) {
 
 	upstream := externalEchoUpstream(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	serverPort := reserveTCPPort(t)
-	socksPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
+	socksPort := reservePort(t)
 	userID := uuid.New()
 
 	spec := InboundSpec{Config: core.InboundConfig{
@@ -207,8 +207,8 @@ func TestExternalJuicityClientInterop(t *testing.T) {
 
 	upstream := externalEchoUpstream(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	serverPort := reserveTCPPort(t)
-	socksPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
+	socksPort := reservePort(t)
 	// juicity 的认证把 UUID 同时当身份和导出密钥材料的上下文，
 	// 所以客户端的 uuid 和 password 填的是同一个值。
 	secret := uuid.New().String()
@@ -290,8 +290,8 @@ func TestExternalNaiveClientInterop(t *testing.T) {
 
 	upstream := externalEchoUpstream(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	serverPort := reserveTCPPort(t)
-	socksPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
+	socksPort := reservePort(t)
 	// Naive 的用户名和密码服务端取的是同一个 core.User.UUID。
 	secret := uuid.New().String()
 

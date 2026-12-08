@@ -128,7 +128,7 @@ func TestSingMuxCloseWaitsInFlightSubStream(t *testing.T) {
 		t.Run(p.name, func(t *testing.T) {
 			user := core.User{ID: 7310, UUID: p.uuid}
 			up := &singMuxSlowUpstream{delay: 400 * time.Millisecond, writing: make(chan struct{}), closed: make(chan struct{})}
-			port := reserveTCPAndUDPPort(t)
+			port := reservePort(t)
 			spec := InboundSpec{Config: core.InboundConfig{Tag: "singmux-close-" + p.name, Protocol: p.proto, Listen: "127.0.0.1", Port: port, Raw: p.raw}}
 			a, err := NewDefaultAdapterRegistry().New(spec)
 			if err != nil {

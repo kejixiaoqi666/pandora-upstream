@@ -39,7 +39,7 @@ func TestVLESSVisionLoopback(t *testing.T) {
 		}
 	}()
 
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	id := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{
 		Protocol: "vless", Listen: "127.0.0.1", Port: port,

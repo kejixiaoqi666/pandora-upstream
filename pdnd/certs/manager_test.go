@@ -250,7 +250,7 @@ func TestManagerValidationFailedBacksOff(t *testing.T) {
 	useIdentityJitter(t)
 	// VA 连 managerHTTPPort，Manager 在另一端口监听，HTTP-01 验不过。
 	ca := startTestCA(t, true, "")
-	ca.managerHTTPPort = freeTCPPort(t)
+	ca.managerHTTPPort = reservePort(t)
 
 	clock := newFakeClock()
 	dir := t.TempDir()
@@ -408,7 +408,7 @@ func TestManagerCollectsUnusedAfterSevenDays(t *testing.T) {
 func TestManagerWantDoesNotResetBackoff(t *testing.T) {
 	useIdentityJitter(t)
 	ca := startTestCA(t, true, "")
-	ca.managerHTTPPort = freeTCPPort(t)
+	ca.managerHTTPPort = reservePort(t)
 
 	clock := newFakeClock()
 	dir := t.TempDir()
@@ -462,18 +462,6 @@ func TestManagerPurge(t *testing.T) {
 	if _, ok := m.Certificate("127.0.0.1"); !ok {
 		t.Fatal("Purge 后应能重新注册并申请")
 	}
-}
-
-// freeTCPPort 取一个空闲端口后立即释放：Manager 下单前要自己绑它（端口预检），测试不能占着。
-func freeTCPPort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	return port
 }
 
 // step 选中闲置满期的证书、放锁后主循环又 Want 回来：doRecycle 复核后不删（certs 审查 S2）。

@@ -70,7 +70,7 @@ func TestShadowsocksUOT(t *testing.T) {
 		magic   string
 	}{{"v2", uot.Version, uot.MagicAddress}, {"v1", uot.LegacyVersion, uot.LegacyMagicAddress}} {
 		t.Run(tc.name, func(t *testing.T) {
-			port := reserveTCPAndUDPPort(t)
+			port := reservePort(t)
 			spec := InboundSpec{Config: core.InboundConfig{Protocol: "shadowsocks", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"method": "aes-128-gcm"}}}
 			value, err := newShadowsocksAdapter(spec)
 			if err != nil {

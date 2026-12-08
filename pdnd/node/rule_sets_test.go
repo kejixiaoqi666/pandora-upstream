@@ -96,7 +96,7 @@ func TestRuleSetsRouteThroughRealKernel(t *testing.T) {
 	echo := startEchoServer(t)
 	ts := newTestServer(t, newNativeKernel(t), t.TempDir())
 	ts.welcome()
-	port := freeTCPPort(t)
+	port := reservePort(t)
 
 	site, geoDoc := goodSet(`{"domain_suffix":["localhost"]}`), goodSet(`{"ip_cidr":["192.0.2.0/24","2001:db8::/32"]}`)
 	ts.handleEvent(ruleSetEvent(site, geoDoc))
@@ -134,7 +134,7 @@ func TestRuleSetRejectedThenResent(t *testing.T) {
 	echo := startEchoServer(t)
 	ts := newTestServer(t, newNativeKernel(t), "")
 	ts.welcome()
-	port := freeTCPPort(t)
+	port := reservePort(t)
 	site, geo := goodSet(`{"domain_suffix":["localhost"]}`), goodSet(`{"ip_cidr":["192.0.2.0/24"]}`)
 	ts.handleEvent(ruleSetEvent(site, geo))
 	ts.config(ruleSetDoc(t, port, site[0], geo[0]))
@@ -194,7 +194,7 @@ func TestRuleSetRejectedThenResent(t *testing.T) {
 // 落盘缓存：冷启动从盘上读回规则集装上缓存的配置；盘上被改坏的那份在用到时删掉、报缺（面板会重发），不装错的。
 func TestRuleSetsColdStartFromDisk(t *testing.T) {
 	dir := t.TempDir()
-	port := freeTCPPort(t)
+	port := reservePort(t)
 	site, geo := goodSet(`{"domain_suffix":["localhost"]}`), goodSet(`{"ip_cidr":["192.0.2.0/24"]}`)
 	first := newTestServer(t, newFakeKernel(), dir)
 	first.welcome()
@@ -238,15 +238,15 @@ func TestRuleSetsPrunedOnDisconnect(t *testing.T) {
 	site, geo := goodSet(`{"domain_suffix":["localhost"]}`), goodSet(`{"ip_cidr":["192.0.2.0/24"]}`)
 	unused := goodSet(`{"domain":["other.example"]}`)
 	ts.handleEvent(ruleSetEvent(site, geo, unused))
-	ts.config(ruleSetDoc(t, freeTCPPort(t), site[0], geo[0]))
+	ts.config(ruleSetDoc(t, reservePort(t), site[0], geo[0]))
 	// 第二个节点的配置引用一份还没到的规则集：装不上、待重试，它引用的 site 也要留着
 	pending := goodSet(`{"ip_cidr":["198.51.100.0/24"]}`)
 	other := nodeConfig(t, "other", "socks", map[string]any{
-		"server_port": freeTCPPort(t),
+		"server_port": reservePort(t),
 		"rule_sets":   map[string]any{"a": pending[0]},
 		"routes":      []any{map[string]any{"matcher": map[string]any{"rule_set": "a"}, "outbound": "block"}},
 	})
-	ts.config(ruleSetDoc(t, freeTCPPort(t), site[0], geo[0]), other)
+	ts.config(ruleSetDoc(t, reservePort(t), site[0], geo[0]), other)
 	if f := ts.node(t, "other").failed; f == nil || f.reason != reasonRuleSetMissing {
 		t.Fatalf("前提：other 应缺规则集，failed=%+v", f)
 	}

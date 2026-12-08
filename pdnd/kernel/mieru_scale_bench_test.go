@@ -47,12 +47,7 @@ func TestMieruScaleHandshake(t *testing.T) {
 }
 
 func measureMieruScale(t *testing.T, n int, echoAddr net.Addr) {
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "mieru", Tag: fmt.Sprintf("scale-%d", n), Listen: "127.0.0.1", Port: port, Raw: map[string]any{"transport": "tcp"}}}
 	adapterValue, err := newMieruAdapter(spec)
 	if err != nil {

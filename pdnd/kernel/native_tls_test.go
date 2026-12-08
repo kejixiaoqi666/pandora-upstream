@@ -30,12 +30,7 @@ func TestVLESSNativeTLSLoopback(t *testing.T) {
 			_, _ = io.Copy(conn, conn)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	id := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
@@ -93,12 +88,7 @@ func TestTrojanNativeTLSLoopback(t *testing.T) {
 			_, _ = io.Copy(conn, conn)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "trojan", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"tls": true, "cert_path": certPath, "key_path": keyPath,
@@ -154,12 +144,7 @@ func TestVLESSNativeWebSocketLoopback(t *testing.T) {
 			_, _ = io.Copy(conn, conn)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"network": "ws", "ws_path": "/pandora-vless",
@@ -223,12 +208,7 @@ func TestTrojanNativeWebSocketLoopback(t *testing.T) {
 			_, _ = io.Copy(conn, conn)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "trojan", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"network": "ws", "ws_path": "/pandora-trojan",
 	}}}
@@ -301,12 +281,7 @@ func TestVLESSNativeHTTPUpgradeLoopback(t *testing.T) {
 			_, _ = io.Copy(conn, conn)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"network": "httpupgrade", "path": "/pandora-upgrade",
@@ -368,12 +343,7 @@ func TestTrojanNativeHTTPUpgradeLoopback(t *testing.T) {
 			_, _ = io.Copy(conn, conn)
 		}
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	const password = "native-trojan-httpupgrade"
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "trojan", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"network": "httpupgrade", "path": "/pandora-upgrade",

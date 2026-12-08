@@ -63,7 +63,7 @@ func newAuditKernelServer(t *testing.T, features ...string) (*testServer, *audit
 	al := &auditLink{fakeLink: ts.link}
 	ts.Server.link = al
 	welcomeWith(ts, features...)
-	port := freeTCPPort(t)
+	port := reservePort(t)
 	ts.config(auditDoc(t, port, 7))
 	ts.usersFull("audit-node", "v1", auditUserA, auditUserB)
 	if n := ts.node(t, "audit-node"); !n.started || n.failed != nil {

@@ -56,8 +56,8 @@ func TestExternalMihomoVLESSTLSVisionInterop(t *testing.T) {
 	}()
 
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	serverPort := reserveTCPPort(t)
-	mixedPort := reserveTCPPort(t)
+	serverPort := reservePort(t)
+	mixedPort := reservePort(t)
 	u := uuid.New()
 
 	spec := InboundSpec{Config: core.InboundConfig{

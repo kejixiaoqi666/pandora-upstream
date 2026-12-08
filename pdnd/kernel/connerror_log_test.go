@@ -3,13 +3,14 @@ package kernel
 import (
 	"context"
 	"errors"
-	"github.com/aegispanel/nodeagent/kernel/base"
 	"log/slog"
 	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/base"
 
 	"github.com/aegispanel/nodeagent/core"
 )
@@ -213,7 +214,7 @@ func TestNativeCoreLogsInboundConnErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer nc.Close()
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	const knownUser = "6f1e0c1a-2b3d-4c5e-8f70-9a8b7c6d5e4f"
 	if err := nc.AddInbound(&core.InboundConfig{Tag: "edge-vless", Protocol: "vless", Listen: "127.0.0.1", Port: port}); err != nil {
 		t.Fatal(err)

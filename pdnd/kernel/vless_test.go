@@ -10,13 +10,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 
 	"github.com/aegispanel/nodeagent/core"
 	realitytls "github.com/aegispanel/nodeagent/internal/reality"
@@ -59,12 +60,7 @@ func TestReadVLESSRequestTCPDomain(t *testing.T) {
 
 func TestVLESSXHTTPH3Lifecycle(t *testing.T) {
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	reserved, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.LocalAddr().(*net.UDPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"network": "xhttp-h3", "cert_path": certPath, "key_path": keyPath}}}
 	aValue, err := newVLESSAdapter(spec)
@@ -134,12 +130,7 @@ func TestVLESSAdapterRealityXrayInterop(t *testing.T) {
 		defer conn.Close()
 		_, _ = io.Copy(conn, conn)
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"security":     "reality",
@@ -232,12 +223,7 @@ func TestVLESSAdapterXHTTPH3Bridge(t *testing.T) {
 		defer conn.Close()
 		_, _ = io.Copy(conn, conn)
 	}()
-	reserved, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.LocalAddr().(*net.UDPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	xhttpConfig, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp"})
@@ -345,12 +331,7 @@ func TestVLESSAdapterRealityXHTTPH3Bridge(t *testing.T) {
 		_, _ = io.Copy(conn, conn)
 	}()
 
-	packet, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := packet.LocalAddr().(*net.UDPAddr).Port
-	_ = packet.Close()
+	port := reservePort(t)
 	serverKey, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -451,12 +432,7 @@ func TestVLESSAdapterXHTTPH3PacketReconnectBridge(t *testing.T) {
 		defer conn.Close()
 		_, _ = io.Copy(conn, conn)
 	}()
-	reserved, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.LocalAddr().(*net.UDPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	id := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
@@ -603,12 +579,7 @@ func TestVLESSAdapterLoopbackTCPAndTraffic(t *testing.T) {
 		defer conn.Close()
 		_, _ = io.Copy(conn, conn)
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 
 	adapter := &vlessAdapter{users: make(map[string]core.User)}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port}}
@@ -729,12 +700,7 @@ func TestVLESSAdapterXHTTPPacketReconnectBridge(t *testing.T) {
 		defer conn.Close()
 		_, _ = io.Copy(conn, conn)
 	}()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := reserved.Addr().(*net.TCPAddr).Port
-	_ = reserved.Close()
+	port := reservePort(t)
 	id := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
 		"network": "xhttp", "path": "/xhttp", "mode": "packet-up",

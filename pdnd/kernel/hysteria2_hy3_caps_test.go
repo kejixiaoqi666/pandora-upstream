@@ -219,8 +219,7 @@ func TestHY3MultipathSeparateGroups(t *testing.T) {
 
 // 端口池：每个用户拿到主端口与跳跃端口里的固定子集，经池里的端口能连上。
 func TestHY3PortPool(t *testing.T) {
-	picked := freeUDPPorts(t, 4) // 主端口加 3 个跳跃端口，一次取齐、保证不重复
-	port, hops := picked[0], picked[1:]
+	port, hops := reservePort(t), []int{reservePort(t), reservePort(t), reservePort(t)}
 	hopStr := ""
 	for i, p := range hops {
 		if i > 0 {
@@ -254,8 +253,7 @@ func TestHY3PortPool(t *testing.T) {
 // 节点开着全部 HY3 能力，不声明能力的客户端（当普通 HY2 客户端）照常用，响应里
 // 只有空的能力头，不带任何能力参数。
 func TestHY3CapsIgnoredByPlainClient(t *testing.T) {
-	ports := freeUDPPorts(t, 2) // 跳跃端口与主端口撞了会被去掉，portpool 就因没有跳跃端口起不来
-	port, hop := ports[0], ports[1]
+	port, hop := reservePort(t), reservePort(t)
 	startHY3NodeOn(t, port, map[string]any{"hy3_caps": "fec,mp,portpool", "hop_ports": strconv.Itoa(hop)})
 	c := dialHY3(t, port, hy3client.Options{})
 	if c.Caps != 0 {

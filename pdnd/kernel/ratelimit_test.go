@@ -38,7 +38,7 @@ func TestTrojanAdapterEnforcesSpeedLimit(t *testing.T) {
 		}
 	}()
 
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	adapter := &trojanAdapter{
 		users:  make(map[string]trojanUser),
 		active: make(map[net.Conn]struct{}),

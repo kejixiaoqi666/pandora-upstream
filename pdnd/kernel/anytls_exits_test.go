@@ -78,7 +78,7 @@ func assertRefused(t *testing.T, r *recordingStream, exit string) {
 
 func startAnyTLSExitAdapter(t *testing.T, users ...core.User) *anyTLSAdapter {
 	t.Helper()
-	port := reserveTCPAndUDPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "anytls", Listen: "127.0.0.1", Port: port, Raw: map[string]any{}}}
 	created, err := newAnyTLSAdapter(spec)
 	if err != nil {

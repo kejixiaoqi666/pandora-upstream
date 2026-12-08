@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strconv"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ func TestFlessMultipleListenersCloseAndRejectIncompleteAssembly(t *testing.T) {
 		spec := InboundSpec{Config: core.InboundConfig{Protocol: "fless", Listen: "127.0.0.1", Port: 443, Raw: raw}}
 		var listeners []flessListener
 		for range 2 {
-			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(reservePort(t))))
 			if err != nil {
 				closeFlessListeners(listeners)
 				t.Fatal(err)
@@ -122,7 +123,7 @@ func TestFlessParentCancelClosesListener(t *testing.T) {
 	raw, _, _ := anyTLSRealityRaw(t, "decoy.example.test:443")
 	raw["wire_version"], raw["carrier"] = 1, "ftps"
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "fless", Port: 443, Raw: raw}}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(reservePort(t))))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,7 @@ import (
 
 // 显式 tcp_fallback 时 HY3 出站经同端口 TCP 承载 TCP 与 UDP，并叠加 FEC。
 func TestHY3ExplicitTCPFallback(t *testing.T) {
-	port := freeTCPUDPPort(t)
+	port := reservePort(t)
 	startHY3NodeOn(t, port, map[string]any{"hy3_caps": "tcp-fallback,fec"})
 	rec := &hy3NetRecorder{inner: outbound.NewDirect("network", "", nil)}
 	out, err := outbound.New(outbound.Options{Tag: "fallback", Type: "hy3", Dialer: rec, Settings: map[string]any{

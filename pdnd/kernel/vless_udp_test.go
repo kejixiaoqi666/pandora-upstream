@@ -63,12 +63,7 @@ func TestVLESSAdapterUDPForwardAndTraffic(t *testing.T) {
 		}
 	}()
 
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	_ = listener.Close()
+	port := reservePort(t)
 	id := uuid.New()
 	adapter := &vlessAdapter{users: make(map[string]core.User)}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port}}

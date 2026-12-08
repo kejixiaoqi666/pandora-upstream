@@ -21,14 +21,13 @@ func TestAddInboundReplacesSameTagWithoutPortConflict(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		network string
-		port    func(*testing.T) int
 	}{
-		{"mkcp 走 UDP", "mkcp", reserveFreeUDPPort},
-		{"tcp", "tcp", reserveTCPPort},
+		{"mkcp 走 UDP", "mkcp"},
+		{"tcp", "tcp"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			core0 := newTestNativeCore(t)
-			port := tc.port(t)
+			port := reservePort(t)
 			mk := func() *core.InboundConfig {
 				return &core.InboundConfig{
 					Tag: "replace-me", Protocol: "vless",
@@ -60,7 +59,7 @@ func TestAddInboundReplacesSameTagWithoutPortConflict(t *testing.T) {
 
 func TestApplyInboundRejectsRoutingBeforeReplacingServingGeneration(t *testing.T) {
 	core0 := newTestNativeCore(t)
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	cfg := &core.InboundConfig{
 		Tag: "atomic-route", Protocol: "vless", Listen: "127.0.0.1", Port: port,
 		Raw: map[string]any{"network": "tcp", "security": "none"},
@@ -80,7 +79,7 @@ func TestApplyInboundRejectsRoutingBeforeReplacingServingGeneration(t *testing.T
 
 func TestDelInboundSerializesWithSameTagReplacement(t *testing.T) {
 	core0 := newTestNativeCore(t)
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	cfg := &core.InboundConfig{
 		Tag: "delete-replace", Protocol: "vless", Listen: "127.0.0.1", Port: port,
 		Raw: map[string]any{"network": "tcp", "security": "none"},
@@ -115,21 +114,6 @@ func assertPortServing(t *testing.T, network string, port int) {
 		ln.Close()
 		t.Fatalf("替换后 TCP %d 没人监听", port)
 	}
-}
-
-// reserveFreeUDPPort 借一个空闲 UDP 端口再还回去。
-//
-// 名字不叫 reserveUDPPort：那个住在 interop 标签的文件里，默认构建下
-// 看不见，但加上标签就会和这里撞名。
-func reserveFreeUDPPort(t *testing.T) int {
-	t.Helper()
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := pc.LocalAddr().(*net.UDPAddr).Port
-	_ = pc.Close()
-	return port
 }
 
 func newTestNativeCore(t *testing.T) *NativeCore {

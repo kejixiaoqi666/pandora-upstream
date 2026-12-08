@@ -47,17 +47,6 @@ func startProfileEcho(t *testing.T) net.Listener {
 	return ln
 }
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	return port
-}
-
 type profileTarget struct {
 	name   string
 	addr   string
@@ -73,7 +62,7 @@ func startProfileTrojan(t *testing.T, echo net.Listener) profileTarget {
 
 func startProfileTrojanTLS(t *testing.T, echo net.Listener, withTLS bool) profileTarget {
 	t.Helper()
-	port := freePort(t)
+	port := reservePort(t)
 	adapter := &trojanAdapter{users: make(map[string]trojanUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "trojan", Listen: "127.0.0.1", Port: port}}
 	if withTLS {
@@ -108,7 +97,7 @@ func startProfileTrojanTLS(t *testing.T, echo net.Listener, withTLS bool) profil
 
 func startProfileVLESS(t *testing.T, echo net.Listener) profileTarget {
 	t.Helper()
-	port := freePort(t)
+	port := reservePort(t)
 	id := uuid.New()
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"security": "none"}}}
 	value, err := newVLESSAdapter(spec)

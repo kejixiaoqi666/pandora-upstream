@@ -13,7 +13,7 @@ import (
 // mieru 入站按 listen_ip 监听：只在 127.0.0.2 上收连接，127.0.0.1 同端口没人听。
 // 改前 mieru 不管配置一律监听全部地址（上游 AddrPortToUnderlayProperties 传的空串）。
 func TestNativeMieruListensOnListenIP(t *testing.T) {
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "mieru", Tag: "mieru-listen", Listen: "127.0.0.2", Port: port, Raw: map[string]any{"transport": "tcp"}}}
 	adapter, err := newMieruAdapter(spec)
 	if err != nil {

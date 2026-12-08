@@ -411,7 +411,7 @@ func TestFileCertKernelTimeline(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	const tag = "cert-timeline"
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	cfg := &core.InboundConfig{Tag: tag, Protocol: "trojan", Listen: "127.0.0.1", Port: port,
 		Raw: map[string]any{"tls": true, "cert_path": certPath, "key_path": keyPath}}
 	if err := c.ApplyInbound(cfg, nil); err != nil {
@@ -512,7 +512,7 @@ func TestRollbackKeepsCertRegistered(t *testing.T) {
 	t.Cleanup(func() { _ = c.Close() })
 	const tag = "cert-rollback"
 	raw := map[string]any{"tls": true, "cert_path": certPath, "key_path": keyPath}
-	if err := c.ApplyInbound(&core.InboundConfig{Tag: tag, Protocol: "trojan", Listen: "127.0.0.1", Port: reserveTCPPort(t), Raw: raw}, nil); err != nil {
+	if err := c.ApplyInbound(&core.InboundConfig{Tag: tag, Protocol: "trojan", Listen: "127.0.0.1", Port: reservePort(t), Raw: raw}, nil); err != nil {
 		t.Fatal(err)
 	}
 	before, ok := c.InboundCertNotAfter(tag)

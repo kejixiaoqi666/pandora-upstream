@@ -15,7 +15,7 @@ import (
 func startHy2ProbeTarget(t *testing.T, extra map[string]any) *net.UDPAddr {
 	t.Helper()
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	port := freeUDPPort(t)
+	port := reservePort(t)
 	raw := map[string]any{"cert_path": certPath, "key_path": keyPath, "network": "udp"}
 	for k, v := range extra {
 		raw[k] = v

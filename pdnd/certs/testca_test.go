@@ -53,12 +53,7 @@ func startTestCA(t *testing.T, withShortlived bool, dnsAddr string) *testCA {
 	t.Setenv("PEBBLE_WFE_NONCEREJECT", "0")
 	t.Setenv("PEBBLE_AUTHZREUSE", "0")
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	httpPort := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
+	httpPort := reservePort(t)
 
 	logger := log.New(io.Discard, "", 0)
 	store := db.NewMemoryStore()

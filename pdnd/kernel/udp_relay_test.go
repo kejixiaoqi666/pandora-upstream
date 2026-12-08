@@ -161,7 +161,7 @@ func expectUDPBurst(t *testing.T, count int, read func() ([]byte, error)) {
 
 func startSOCKSUDPRelayAdapter(t *testing.T, plane DataPlane) (*proxyAdapter, int) {
 	t.Helper()
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "socks", Listen: "127.0.0.1", Port: port}}
 	value, err := newProxyAdapter("socks", spec)
 	if err != nil {
@@ -297,7 +297,7 @@ func TestSOCKS5UDPAssociateReleasesRoutes(t *testing.T) {
 
 func startTrojanUDPRelayAdapter(t *testing.T, plane DataPlane) (*trojanAdapter, int) {
 	t.Helper()
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	adapter := &trojanAdapter{users: make(map[string]trojanUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "trojan", Listen: "127.0.0.1", Port: port}}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -374,7 +374,7 @@ func TestTrojanUDPReleasesRoutes(t *testing.T) {
 
 func startVMessUDPRelaySession(t *testing.T, plane DataPlane, target *net.UDPAddr) (*vmessAdapter, net.PacketConn) {
 	t.Helper()
-	port := reserveTCPPort(t)
+	port := reservePort(t)
 	id := uuid.New()
 	adapter := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"security": "aes-128-gcm"}}}
