@@ -475,7 +475,7 @@ nginx 只反代用户端与后台的 HTTP；节点 gRPC（9443）由面板直接
 | 方向 | 后端已换成主流技术栈（见「架构」与 [docs/architecture.md](docs/architecture.md)）；还没有任何生产部署，新栈直接替换，不做数据迁移与兼容期 |
 | 换栈 | P0–P7 完成（2026-10-13）：全部模块在单二进制 `pandora` 上；旧栈代码、旧迁移、旧部署脚本与旧 CI 已删；安装脚本改为单二进制直装；e2e、前端冒烟与 Playwright 购买路径都对新二进制跑。真机安装验证 10-14 完成 |
 | 发版 | 已发 v2026.10.17、v2026.10.21、v2026.10.22、v2026.10.23（GitHub Releases） |
-| 分支 | `main` 是发布分支，发版在 `main` 上打 `v*` 标签（`.github/workflows/release.yml` 构建、出来源证明、建 Release）；开发在各自的工作分支上做，开指向 `dev` 的 PR 跑 CI（工作分支的推送本身不跑），全绿后合进开发主线 `dev`；`dev` 过了发版绿灯闸就自动快进 `main`、出 Release，升级生产要维护者点头 |
+| 分支 | `main` 是发布分支，发版在 `main` 上打 `v*` 标签（`.github/workflows/release.yml` 构建、出来源证明、建 Release）；开发在各自的工作分支上做，开指向 `dev` 的 PR 跑 CI（工作分支的推送本身不跑），全绿后合进开发主线 `dev`；`dev` 过了发版绿灯闸就自动快进 `main`、出 Release、自动升级生产，只有带新数据库迁移的版本升级前要维护者点头 |
 | CI | 只以 GitHub Actions 为准；任何分支的推送（`dependabot/**` 除外）与 PR 都跑（见上文门禁清单） |
 | 前端 | `panel/frontend` 不换，接口 JSON 形状保持不变；鉴权改为短期 access 令牌 + refresh cookie |
 | 客户端登录（CLIENT-AUTH） | 2026-10-05 移出主线，专心做面板：设备码登录与设备签名的实现代码、发布门禁脚本和 8 个 `pandora-*` 命令在 tag `archive/client-auth`；三份冻结设计稿和两个从未应用的迁移也一并存档在该 tag，以后做客户端时从那里取 |

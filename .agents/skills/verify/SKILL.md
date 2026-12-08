@@ -9,7 +9,7 @@ description: pandora 改完代码后本地跑什么、合进 dev 后等哪个 CI
 
 - 本地只跑秒级到几分钟的检查；改了 repo、service、迁移、SQL 的，推送前在开发数据基座上跑改到的包（见下「连库的测试」）。
 - 冒烟栈、Playwright、race 全量、要 root 的部署测试交给 GitHub。
-- **合进 `dev` 且 `dev` 上这次推送的 GitHub Actions 全绿，才算完成。** 工作分支与 `dev` 上的操作不用问用户；`dev` 全绿后由 release skill 的定时任务自动快进 `main`、出 Release，升级生产才问用户（根 `AGENTS.md`「仓库约定」）。
+- **合进 `dev` 且 `dev` 上这次推送的 GitHub Actions 全绿，才算完成。** 工作分支与 `dev` 上的操作不用问用户；`dev` 全绿后由 release skill 的定时任务自动快进 `main`、出 Release、升级生产并通知用户，只有带新迁移的版本升级前问用户（根 `AGENTS.md`「仓库约定」）。
 
 ## 本地层：改了什么 → 本地跑什么
 

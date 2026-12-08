@@ -62,7 +62,7 @@ summary() {
   echo "内容：${count} 个提交"
   git log -n 30 --no-merges --format='  - %s' "${base}..${sha}"
   [ "$count" -le 30 ] || echo "  …（另有 $((count - 30)) 个）"
-  if [ -n "$migs" ]; then echo "新迁移（生产回滚要退迁移时另问）："; sed 's/^/  - /' <<<"$migs"; else echo "新迁移：无"; fi
+  if [ -n "$migs" ]; then echo "新迁移（升级生产前要先问用户，回滚只回程序）："; sed 's/^/  - /' <<<"$migs"; else echo "新迁移：无"; fi
   if [ -n "$install$geo" ]; then
     echo "生产：走 deploy.sh install，没有观察窗口、不自动回滚。原因："
     { [ -z "$install" ] || sed 's/^/  - /' <<<"$install"; [ -z "$geo" ] || echo "  - ip2region 换了钉"; }

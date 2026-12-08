@@ -1,6 +1,6 @@
 ---
 name: release
-description: pandora 发版到生产：release.sh plan 挑 dev 上已过绿灯闸的提交并出一页摘要，用户点一次头，release.sh ship 把 main 快进到它并推 v* 标签，release.yml 出包、来源证明、建 Release，再用 prod-ops 的 deploy.sh 升级生产、静默复查；以及发错了怎么办、演练与实装验收。用户说「发版」「发个 Release」「打 tag」「部署到生产」「上线」「v2026.x」，或要演练发布流程、检查发布包、验证 get.sh 一条命令安装时使用。
+description: pandora 发版到生产：release.sh plan 挑 dev 上已过绿灯闸的提交并出一页摘要，release.sh ship 把 main 快进到它并推 v* 标签，release.yml 出包、来源证明、建 Release，再在运维项目里用 prod-ops 的 deploy.sh 升级生产（带新迁移的版本先问用户，其余升完通知）、静默复查；以及发错了怎么办、演练与实装验收。用户说「发版」「发个 Release」「打 tag」「部署到生产」「上线」「v2026.x」，或要演练发布流程、检查发布包、验证 get.sh 一条命令安装时使用。
 ---
 
 # 发版
@@ -9,8 +9,11 @@ description: pandora 发版到生产：release.sh plan 挑 dev 上已过绿灯�
 
 ## 谁来点头（用户 2026-12-08 定）
 
-- **出 GitHub Release 不用问**：dev 绿了就发。一个每小时跑一次的 Amp 定时任务（挂在发版流程改造的线程 T-01a25397-4eca-71ed-b0d0-e39dd15e8da9 上）跑下面的 `plan`，有新的绿提交就 `ship` 并看 release.yml 跑完；不碰生产。别的线程也可以随时手动 `plan` → `ship`，同样不用问。
-- **升级生产每个版本问一次**：给出第 3 节的 `diff` 摘要（自生产当前版本以来的提交、新迁移、走 upgrade 还是 install），问「把 vX 升级到生产？」。用户这一轮已经说了「发版」「部署到生产」「上线」之类（Amp 里存的「发版」快捷 prompt 也是），就是这次同意，不再问；dev 上有比最新 Release 更新的绿提交时先 `ship` 再升级。这一次同意覆盖这个版本的升级（包括要走的 install）、脚本自己的自动回滚和不退迁移的回滚，不延伸到下一个版本。
+用户原话：「代码通过了检查，说明没有大问题，小问题可以修复处理，大问题有回滚。升级了以后通知我一下就行，让我知道有这个事情。」
+
+- **出 GitHub Release 不用问**：dev 绿了就发。一个每小时跑一次的 Amp 定时任务（挂在发版流程改造的线程 T-01a25397-4eca-71ed-b0d0-e39dd15e8da9 上）跑下面的 `plan`，有新的绿提交就 `ship` 并看 release.yml 跑完。别的线程也可以随时手动 `plan` → `ship`，同样不用问。
+- **升级生产不事先问，升完通知**：Release 出来后直接按第 3 节升级生产，升完用 `notify_user` 告诉用户版本、用时、告警；第 10、30 分钟的静默复查有告警或回滚了也 `notify_user`，没告警不打扰。
+- **例外：带新迁移的版本先问**：`diff` 摘要里有新迁移（自生产当前版本以来）时，回滚只回程序、回不了数据库，升级前给出摘要问「把 vX 升级到生产？」。用户这一轮已经说了「发版」「部署到生产」「上线」之类（Amp 里存的「发版」快捷 prompt 也是），就是这次同意。这一次同意只管这个版本，不延伸到下一个。没得到同意前，后面的版本也不升（它们同样带着这条迁移），只出 Release。
 
 另外要单独问的只有：要退迁移的回滚、迁移对账要人确认（`needs-confirmation`）、在面板机上跑演练（`rehearse.sh`）、删远端标签或 Release、节点批量升级。`dev`、`main` 都不强制推送（根 `AGENTS.md`「仓库约定」）。
 
@@ -31,7 +34,7 @@ bash .agents/skills/release/release.sh ship <提交> <版本>    # plan 最后�
 gh run watch <run-id> --exit-status                       # ship 打印的 run，约 9 分钟
 ```
 
-`ship` 再过一次绿灯闸，本地打附注标签，`git push --atomic` 一次推上 `main` 快进与标签，然后打印 release.yml 的 run。不能快进时它拒绝：有人直接往 `main` 提交过，先把 `main` 合回 `dev`（工作分支 → `dev`、等绿），再从新的绿提交发。要接着升级生产时，推之前给用户发一句「已开始，约 20 分钟上线」，之后不逐步汇报。
+`ship` 再过一次绿灯闸，本地打附注标签，`git push --atomic` 一次推上 `main` 快进与标签，然后打印 release.yml 的 run。不能快进时它拒绝：有人直接往 `main` 提交过，先把 `main` 合回 `dev`（工作分支 → `dev`、等绿），再从新的绿提交发。之后不逐步汇报，升级生产后的通知见第 3 节。
 
 推 `main` 与标签用 orb 里用户自己的 GitHub 身份：Actions 自带的令牌推不了含 workflow 改动的 `main`，它推的标签也触发不了 release.yml，所以自动发版放在 Amp 定时任务里，不放进 GitHub Actions。
 
@@ -41,9 +44,9 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 这一节要生产凭据，只在运维项目 `xiaobai/pandora-ops` 的线程里做（prod-ops skill「在哪个项目里做」）。`plan`、`ship` 不要生产凭据，在开发项目里照做。
 
-**从开发项目发起**（比如每小时自动发版的线程）：拿不到生产当前版本，就用上一个由运维线程报回的生产版本（不知道就用上一个 Release）做基准，`release.sh diff <基准> <版本>` 出摘要问用户。用户同意后用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`），交代：版本号、用户同意的原话、问用户时给的摘要（走 upgrade 还是 install、新迁移）、做完回报到哪个线程。运维线程先 `deploy.sh status` 看生产实际版本，重出一次 diff：走法或新迁移与问用户时说的不一样，就停下回报、不升级；一样就按下面做，做完把结论和生产版本回报给发起的线程。
+**从开发项目发起**（比如每小时自动发版的线程）：拿不到生产当前版本，就用上一个由运维线程报回的生产版本（不知道就用上一个 Release）做基准，`release.sh diff <基准> <版本>` 出摘要。没有新迁移就直接交给运维项目升级；有新迁移先问用户，同意了再交。交的做法：用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`），交代版本号、摘要（走 upgrade 还是 install、有没有新迁移）、带迁移时用户同意的原话、做完回报到哪个线程。同一时间只交一个升级：上一个运维线程还没回报，就不开新的，等它回报后用最新的 Release 再交。
 
-**在运维项目里**：问用户之前用 `deploy.sh status`（prod-ops skill）看生产当前版本，`bash .agents/skills/release/release.sh diff <生产当前版本> <版本>` 出摘要。按 prod-ops skill「发布」一节跑 `deploy.sh upgrade <版本>`（摘要说走 install 就用 `install`），成功后跑一次 `check.sh`，把结论报给用户：版本、用时、告警。然后用 building-schedules 设两次一次性复查（10 分钟、30 分钟后各跑一次 `check.sh`），没告警就不打扰用户，触发 prod-ops「什么时候自动回滚」的条件就回滚再报。
+**在运维项目里**：先用 `deploy.sh status`（prod-ops skill）看生产实际版本，`bash .agents/skills/release/release.sh diff <生产当前版本> <版本>` 重出摘要。有新迁移而交代里没有用户对这个版本的同意原话（或发起时说没有迁移），就停下，`notify_user` 带上摘要问用户，并回报发起的线程，不升级；其余直接按 prod-ops skill「发布」一节跑 `deploy.sh upgrade <版本>`（摘要说走 install 就用 `install`），成功后跑一次 `check.sh`，用 `notify_user` 告诉用户版本、用时、告警，并回报发起的线程。然后用 building-schedules 设两次一次性复查（10 分钟、30 分钟后各跑一次 `check.sh`）：没告警不打扰用户；有告警就 `notify_user`，触发 prod-ops「什么时候自动回滚」的条件就回滚，回滚后同样 `notify_user`。
 
 ## 演练与实装验收（按需）
 

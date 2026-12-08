@@ -14,7 +14,8 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
   不手改生产上的配置、数据、文件，不重启服务，不 `systemctl start pandora-backup`（备份由升级脚本触发）。
 - **机器上还有别的业务**（Xboard、komari、另一个 PostgreSQL 集群 17-sevenboard 等）：一律不碰，不读它们的配置与库。
   查日志用 `journalctl -u pandora-serve -u pandora-worker …` 这样点名单元，不翻整机日志。
-- **先问用户**：把某个版本发到生产（`deploy.sh upgrade` 或 `install`；走 release skill 时随发版那一次点头，不再单独问）、要退迁移的回滚、改库里数据（走 data-repair skill）、删任何东西。
+- **升级生产不事先问**（用户 2026-12-08 定）：按 release skill「谁来点头」，没有新迁移的版本直接 `deploy.sh upgrade` 或 `install`，升完与复查有告警时用 `notify_user` 通知用户；带新迁移的版本先问。
+- **先问用户**：带新迁移的版本发到生产、要退迁移的回滚、改库里数据（走 data-repair skill）、删任何东西。
   升级失败时脚本自己的自动回滚、以及下面「什么时候自动回滚」列的情况不用问，做完再报。
 - **万一必须手动救火**（脚本救不回来、用户在线并同意）：每条改动命令记进运维记录（Amp artifact「生产运维记录」，在 T-01a22be3-74b7-71e6-9e3e-002f0af62f23 线程里，不进公开仓库；写时间、命令、原因、怎么撤销，不写主机地址与密钥），事后把它补成代码（脚本或修复），走正常发布。
 - **仓库公开**：主机地址、域名、后台前缀、密钥、用户数据不进仓库、提交、PR、artifact，也不贴进回复里的长段日志（贴之前删掉 IP、邮箱、令牌）。
@@ -26,7 +27,7 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
 生产与节点的凭据只放在运维项目 `xiaobai/pandora-ops`（同一个仓库，基准分支 `main`，只有 xiaobai 能看到）。开发项目 `xiaobai/pandora` 的线程、Space 派出的线程拿不到，`connect.sh` 在那里会报「没有 PROD_SSH_HOST」。
 
 - 本 skill 的所有事（巡检、发布、回滚、演练、读生产库）、release skill 第 3 节「升级生产并复查」、节点重装，都在运维项目的线程里做。
-- 别的项目的线程需要碰生产时，用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`），交代要做什么、要回报到哪个线程；要用户点头的事（如升级生产）在交代里原样引用用户同意的那句话和版本号。
+- 别的项目的线程需要碰生产时，用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`），交代要做什么、要回报到哪个线程；要用户点头的事（如带新迁移的升级）在交代里原样引用用户同意的那句话和版本号。
 - 运维线程不写代码：要修的回开发项目改，走 dev → Release。运维项目的 Ship 按钮不用。
 
 ## 连上
@@ -74,7 +75,7 @@ ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10
 
 ## 发布
 
-前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；用户同意把它发到生产（发版时那一次点头就算）。
+前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；带新迁移的版本要有用户对这个版本的同意，其余不用问（release skill「谁来点头」）。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
@@ -89,7 +90,7 @@ exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后
 bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 ```
 
-`install` 同样经 systemd-run 跑：下载核对 → 迁移线 → 加密备份 → 这一版发布包自己的 `install.sh`（`PANDORA_ASSUME_YES=1`）。**它没有观察窗口、不自动回滚**，装完照下面「发布后复查」做；发现要回滚时也走 install（见「什么时候自动回滚」）。问用户的时候说明这一次不会自动回滚（release skill 的 plan 摘要会写出来）。细节与为什么见 RUNBOOK 第 21 章。
+`install` 同样经 systemd-run 跑：下载核对 → 迁移线 → 加密备份 → 这一版发布包自己的 `install.sh`（`PANDORA_ASSUME_YES=1`）。**它没有观察窗口、不自动回滚**，装完照下面「发布后复查」做；发现要回滚时也走 install（见「什么时候自动回滚」）。通知用户时说明这一次不会自动回滚（release skill 的 plan 摘要会写出来）。细节与为什么见 RUNBOOK 第 21 章。
 
 `deploy.sh` 把本仓库的 `panel/deploy/upgrade.sh` 与 `get.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/`，以 systemd 临时单元跑（SSH 断了照样跑完），跟着日志到结束。`upgrade.sh` 的顺序：
 
