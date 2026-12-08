@@ -22,7 +22,7 @@ bash .agents/skills/release/release.sh plan            # 或 plan <提交>，指
 
 它从 `dev` 最新的推送头往回找第一个能过绿灯闸（`.github/scripts/release-gate.sh`，与 release.yml 同一个）的提交：上一个 Release 以来 dev 各 workflow 最近一次都绿、有覆盖节点端代码的 ARM64 race。最新的还没跑完 CI 就发前一个绿的，不用等；都不过时它打印原因（红了按 ci-triage skill 修，ARM64 因故没跑用 `gh workflow run pandora-native.yml --ref dev` 补）。退出码 0 是有可发的，3 是没有新东西，1 是出错或被拦（包括这个提交已打过标签：release.yml 还在跑或失败了，不再给它打新号）。摘要里有：版本号（`v<年>.<月>.<当月序号>`，序号取远端同月标签最大值加一，发失败留下的号不复用）、提交列表、新迁移、生产走 upgrade 还是 install（install 没有观察窗口、不自动回滚，问的时候说出来）、DB-IP 钉过期时直接阻断（换钉见 RUNBOOK 第 20 章）。
 
-改了热路径的，发版说明里写上改前改后的数字（`perf-compare.yml`，见 `panel/tests/perf/gate/README.md`）或「没比」；认证、钱、迁移、节点通道的改动合 dev 前已走过 pre-merge-review skill。
+改了热路径的，发版说明里写上改前改后的数字（`perf-compare.yml`，见 `panel/tests/perf/gate/README.md`）或「没比」；认证、钱、迁移、节点通道的改动合 dev 前已走过 reviewing-changes skill 的合入前审查。
 
 ## 2. ship：推 main 与标签
 

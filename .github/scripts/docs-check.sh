@@ -48,7 +48,7 @@ ALLOW = [
 # 不在本仓库、由 Amp 或用户提供的 skill
 GLOBAL_SKILLS = {
     "using-agent-browser", "building-skills", "building-schedules", "creating-artifacts",
-    "engineering-rigorously", "assessing-blast-radius", "interrogating-changes", "tracing-decisions",
+    "engineering-rigorously", "tracing-decisions",
     "finding-design-resources", "using-motion-plus",
 }
 # 以这些扩展名结尾的才当路径查（单独的文件名只查第二组：运行时的 config.json 之类不查）

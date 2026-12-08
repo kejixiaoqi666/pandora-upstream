@@ -16,7 +16,7 @@
 
 ## 致命问题清单
 
-<从 pre-merge-review skill 的「致命问题清单」复制本次涉及的领域>
+<从 reviewing-changes skill 的「致命问题清单」复制本次涉及的领域>
 
 ## 实测
 

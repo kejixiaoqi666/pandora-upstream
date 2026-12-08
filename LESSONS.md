@@ -51,7 +51,7 @@
 
 - **出事**：PR #62（P3.6）头 `5823b559` 的 24 项 CI 全绿，但 `IngestAccess` 读开关失败时丢掉上报却仍回 ack，节点不会重发，这批访问留证就永久丢了。
 - **修复**：PR #62 的 `d5bff333`（在 `feat/friend-merge` 上），随 `2ede493c`（`feat/friend-merge` 压成一个提交合进 dev）进 dev：`access.Enabled` 返回 `(bool, error)`，入账读开关出错时返回错误、不回 ack，节点稍后重发。
-- **Done right**：按 `AGENTS.md`「协作」的规矩，合入前由没参与实现的线程只读审查（pre-merge-review），审查拦下了这条。
+- **Done right**：按 `AGENTS.md`「协作」的规矩，合入前由没参与实现的线程只读审查（当时的 pre-merge-review，现在的 reviewing-changes），审查拦下了这条。
 - **Seen 1×**：2026-11-30
 
 ### 测试动钱的路径，除了金额，把标记字段也断言上
