@@ -62,12 +62,34 @@ summary() {
   echo "内容：${count} 个提交"
   git log -n 30 --no-merges --format='  - %s' "${base}..${sha}"
   [ "$count" -le 30 ] || echo "  …（另有 $((count - 30)) 个）"
-  if [ -n "$migs" ]; then echo "新迁移（升级生产前要先问用户，回滚只回程序）："; sed 's/^/  - /' <<<"$migs"; else echo "新迁移：无"; fi
+  if [ -n "$migs" ]; then echo "新迁移（出事只能换程序回滚，库回不去）："; sed 's/^/  - /' <<<"$migs"; else echo "新迁移：无"; fi
+  MIGS="$migs" INSTALL="$install$geo"
   if [ -n "$install$geo" ]; then
     echo "生产：走 deploy.sh install，没有观察窗口、不自动回滚。原因："
     { [ -z "$install" ] || sed 's/^/  - /' <<<"$install"; [ -z "$geo" ] || echo "  - ip2region 换了钉"; }
   else
     echo "生产：走 deploy.sh upgrade（先加密备份，观察 3 分钟，不健康自动回滚）"
+  fi
+}
+
+# 带迁移的升级能不能不问用户（用户 2026-12-08 定）：新版本发版时的回滚兼容检查证明生产当前那一版的程序跑得了新表结构
+# （发布包 release-artifact.env 的 PANDORA_ROLLBACK_SWAP_FROM 等于生产版本），且走 upgrade（install 装上的版本回滚要退迁移）
+migration_verdict() {
+  local old="$1" new="$2" tmp from=""
+  [ -n "$MIGS" ] || return 0
+  if [ -n "$INSTALL" ]; then
+    echo "迁移升级：先问用户（走 install，出事回滚要退迁移）"; return 0
+  fi
+  tmp="$(mktemp -d)"
+  if gh release download "$new" -R "$repo" -p "pandora-panel_${new}_linux_amd64.tar.gz" -D "$tmp" >/dev/null 2>&1; then
+    from="$(tar -xzOf "$tmp/pandora-panel_${new}_linux_amd64.tar.gz" --wildcards '*/deploy/release-artifact.env' 2>/dev/null \
+      | sed -n 's/^PANDORA_ROLLBACK_SWAP_FROM=//p' || true)"
+  fi
+  rm -rf "$tmp"
+  if [ -n "$from" ] && [ "$from" = "$old" ]; then
+    echo "迁移升级：直接升，升完通知用户（回滚兼容检查通过：${old} 的程序跑得了新表结构，出事只换程序回滚）"
+  else
+    echo "迁移升级：先问用户（回滚兼容检查没通过、没跑出结论，或验证的上一版 ${from:-（空）} 不是生产版本 ${old}）"
   fi
 }
 
@@ -157,7 +179,8 @@ case "${1:-}" in
     [ $# -eq 3 ] || die "用法：release.sh diff <生产当前版本> <要升级到的版本>"
     fetch
     echo "== 升级生产：$2 → $3 =="
-    summary "$(git rev-parse --verify "refs/tags/$2^{commit}")" "$(git rev-parse --verify "refs/tags/$3^{commit}")" ;;
+    summary "$(git rev-parse --verify "refs/tags/$2^{commit}")" "$(git rev-parse --verify "refs/tags/$3^{commit}")"
+    migration_verdict "$2" "$3" ;;
   ship) shift; ship "$@" ;;
   *) sed -n '2,12p' "$0" >&2; exit 64 ;;
 esac
