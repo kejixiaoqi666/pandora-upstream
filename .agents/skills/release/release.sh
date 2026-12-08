@@ -44,12 +44,9 @@ last_release() {
 
 # 下一个版本号：v<年>.<月>.<当月序号>，序号取远端已有同月标签（含发失败留下的）的最大值加一
 next_version() {
-  local ym max
-  ym="$(date -u +%Y.%-m)"
-  local refs
-  refs="$(git ls-remote --tags origin "refs/tags/v${ym}.*")"
-  max="$(sed -E "s#.*refs/tags/v${ym//./\\.}\.([0-9]+)(\^\{\})?\$#\1#" <<<"$refs" | { grep -E '^[0-9]+$' || true; } | sort -n | tail -1)"
-  echo "v${ym}.$(( ${max:-0} + 1 ))"
+  # 年、月给人看，第三段是此刻的 Unix 秒（仿 Amp 的时间戳版本号）：按语义化版本比较也只往前走，
+  # 比原来按当月序号取的 v2026.12.17 之类大，GitHub 的 latest 与任何按版本号比较的地方都不会把新版当成旧版
+  date -u +'v%Y.%-m.%s'
 }
 
 # 两个提交之间：提交列表、新迁移、生产上走 upgrade 还是 install
