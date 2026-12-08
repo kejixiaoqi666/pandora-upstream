@@ -92,11 +92,11 @@
 - **修复**：`23a120cd`；`11badceb`、`bcb03ac6`。
 - **Seen 2×**：2026-11-30、2026-12-01
 
-### 修了一处测试撞端口，同一天把仓库里其余取空闲端口的地方一起查掉
+### 测试撞端口先查号码从哪来：要交给被测代码 bind 的端口用包里的 `reservePort`，不 `Listen(":0")` 取号再放掉；修一处同一天把同类写法全查掉
 
-- **出事**：PR #115 修了 `pdnd/node` 的 `freeTCPPort` 并行发重复端口（`2fe99d76`），两小时后 PR #125 在 `pdnd/kernel` 的 `reserveTCPAndUDPPort` 又因同一原因偶发红（`ffc6ce85`）。
-- **修复**：`2fe99d76`、`ffc6ce85`。
-- **Seen 1×**：2026-12-01
+- **出事**：PR #115 修了 `pdnd/node` 的 `freeTCPPort` 并行发重复端口（`2fe99d76`），两小时后 PR #125 在 `pdnd/kernel` 的 `reserveTCPAndUDPPort` 又因同一原因偶发红（`ffc6ce85`）。两次都只防「本进程重复发号」，没查号码的来源：`Listen(":0")` 发的是内核临时端口池里的号，放掉后同进程别的测试一条出站连接、一次 `Listen(":0")` 就能拿走，12-08 `TestPortClaimMoveKeepsOldWhenTargetTaken` 又在 Linux race 里红（run 48083558764，「端口 44043/TCP 已被本机其他服务占用」）。
+- **修复**：`2fe99d76`、`ffc6ce85`；根因由 `539462384` 收掉：pdnd 的 kernel、node、certs、release/acceptancepanel 各有一个 `reservePort`（`ports_test.go`），从临时端口池以下、各包不重叠的号段轮转发号，原来十几个取号助手、约 60 处内联取号和几处「连没人听的端口」都改用它。
+- **Seen 2×**：2026-12-01、2026-12-08
 
 ### 改带 heredoc 的说明只用文件编辑工具，不用 shell 的 heredoc 包着说明文本跑
 
