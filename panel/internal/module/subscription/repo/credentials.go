@@ -37,6 +37,8 @@ type PullRow struct {
 	TrafficPeriodEnd *time.Time `gorm:"column:traffic_period_end"`
 	// TrafficBonus 是同一行配额上送的量（bonus_value）；没有配额行为 nil
 	TrafficBonus *int64 `gorm:"column:traffic_bonus"`
+	// PausedBy 非空是暂停中（system / reseller / admin，迁移 00221）：拉取回暂停提示节点
+	PausedBy *string `gorm:"column:paused_by"`
 }
 
 // PullByTokenHash 按令牌哈希读拉取所需的一行；没有返回 false。
@@ -61,7 +63,7 @@ func (r *Repo) PullByTokenHash(ctx context.Context, hash []byte, now time.Time) 
 		       s.renewal_closed_at,
 		       s.label,
 		       s.reseller,
-		       s.activation_pending,
+		       s.activation_pending, s.paused_by,
 		       q.limit_value AS traffic_limit,
 		       q.consumed AS traffic_consumed,
 		       q.period_end AS traffic_period_end,

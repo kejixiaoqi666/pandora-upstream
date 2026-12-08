@@ -8,6 +8,8 @@ import { z } from 'zod'
 /** 列表里一份的状态：pending 还没被客户用过、live 在用、expired 过期还能续、ended 已停用或已销毁 */
 export const RESELLER_STATES = ['pending', 'live', 'expired', 'ended'] as const
 export type ResellerState = (typeof RESELLER_STATES)[number]
+/** 列表筛选比状态多一个 paused：订阅链接暂停中的（不论状态，已停用的除外） */
+export type ListState = ResellerState | 'paused'
 
 // GET v1/me/reseller/subscriptions（itemDTO / listResponse）：period_end 待激活与永久的为 null；
 // link 已停用的、没配分销域名时为空串；traffic_limit 为 null 是不限，traffic_used 是本期已用
@@ -17,6 +19,8 @@ export const resellerItemSchema = z.object({
   plan_id: z.string(),
   plan_name: z.string(),
   state: z.enum(RESELLER_STATES),
+  // 订阅链接暂停（12-08）：system 长期未用 / reseller 你停的 / admin 平台停的（你恢复不了）；没暂停为 null
+  paused_by: z.enum(['system', 'reseller', 'admin']).nullable().default(null),
   period_end: z.string().nullable(),
   link: z.string(),
   last_fetched_at: z.string().nullable(),

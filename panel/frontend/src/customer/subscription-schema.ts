@@ -86,6 +86,9 @@ export const subscriptionSchema = z.object({
   next_usage: usageSchema.nullable(),
   /** 注册试用发的那一份（续过费仍算） */
   is_trial: z.boolean(),
+  /** 订阅链接暂停（12-08）：暂停时 App 更新订阅只拿到提示，到期日不变。来源 system 长期未用（自己能恢复）/ reseller 服务商 / admin 后台；没暂停为 null */
+  paused_at: z.string().nullish(),
+  paused_by: z.enum(['system', 'reseller', 'admin']).nullish(),
 })
 export type Subscription = z.output<typeof subscriptionSchema>
 

@@ -57,6 +57,10 @@ export interface Sub {
   bonus_bytes?: number
   /** 注册试用发的那一份（Go 按 subscription_trials 判），缺省不是 */
   trial?: boolean
+  /** 订阅链接暂停（12-08）：来源与时间；不活跃豁免 */
+  paused_by?: 'system' | 'reseller' | 'admin' | null
+  paused_at?: string | null
+  inactivity_exempt?: boolean
   created_at: string
   /** 只用于 q 反查，永不出现在响应里（保留规则 2） */
   token: string
@@ -450,6 +454,9 @@ function detail(u: User) {
         plan_throttle_kbps: s.plan_throttle_kbps ?? null,
         online_devices: s.online_devices,
         is_trial: s.trial ?? false,
+        paused_at: s.paused_at ?? null,
+        paused_by: s.paused_by ?? null,
+        inactivity_exempt: s.inactivity_exempt ?? false,
       })),
     recent_orders: orders.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 20),
     is_admin: u.is_admin,

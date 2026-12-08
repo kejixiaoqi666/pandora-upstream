@@ -8,6 +8,9 @@ globs:
   - "panel/internal/module/subscription/service/import_*.go"
   - "panel/internal/module/subscription/service/user_caps*.go"
   - "panel/internal/module/subscription/service/fetchlog*.go"
+  - "panel/internal/module/subscription/service/inactivity*.go"
+  - "panel/internal/module/subscription/repo/inactivity*.go"
+  - "panel/internal/module/subscription/handler/inactivity*.go"
   - "panel/internal/module/subscription/service/fetch_rows*.go"
   - "panel/internal/module/subscription/service/trace_*.go"
   - "panel/internal/module/subscription/service/rule_groups*.go"
@@ -47,3 +50,11 @@ globs:
 
 - 没有后台订阅模板接口与流量重置记录接口（用户 10-21 同意删掉），订阅一律用内置模板。重置日志 `traffic_reset_logs` 照写，`ResetsUsed` 照读；它只剩 `traffic_reset_logs_sub_idx` 一个索引（`PaidResetCounts` 用），以后加按别的列读的 SQL 要连索引一起加
 - 导入页（浏览器打开订阅链接，`wantsImportPage`）：页面是前端 `src/customer/import/`（React + kit，`vite --mode import` 构建成一个自带脚本、样式与图标的 `import.html`，接在用户端构建之后写进 `dist/customer/`，随用户端产物嵌入，webapp 不直接下发它）。订阅域名上 nginx 只放行拉取路径，所以页面不能引任何文件。`serve.go` 启动时读它交给 `Handler.UseImportPage`（`checkImportShell` 核占位与不引外部文件）；没构建的二进制里没有，浏览器打开链接就按普通拉取回配置。handler 只换占位：`__NONCE__` 换成每次请求的随机 nonce、`__IMPORT_DATA__` 换成 `importPageData` 的 JSON（键名与前端 `customer/import/logic.ts` 的 `ImportData` 一致），CSP 走响应头（`importPageCSP`：只放行带 nonce 的内联脚本与样式、data: 图片、同源 beacon，`frame-ancestors 'none'`）。深链与各设备 App 名单直接用用户端 `customer/screens/common/clients.ts`。手机上点「导入」2 秒后页面还在前台才提示「多半还没装」（iOS 附 App Store 链接，`clients.ts` 的 `appStoreUrl`），电脑不判（浏览器先弹确认框，页面不进后台）。守卫：`handler/import_page_test.go`、`web/app_test.go` 的 `checkImportPage`、前端 `customer/import/logic.test.ts` 与 `tests/ui/runtime.spec.ts` 的导入页一条
+
+## 不活跃暂停（订阅链接暂停，用户 12-08 定）
+- 暂停的是拉取，不是时间：`subscriptions.paused_at/paused_by`（迁移 00221）非空时 `PullByTokenHash` 判 `pullPaused`，走过期提示同一形状（`res.Expired = true`，不给续费页），记 `FetchPaused`；到期日照走，节点名单不动；导入页 `paused` 字段单独提示
+- 来源 `paused_by`：`system` 长期未用（用户在用户端 `POST v1/me/subscriptions/:id/resume` 自己恢复）/ `reseller` 分销商（分销商或后台恢复）/ `admin` 后台（只有后台恢复）；分销商能恢复 system 与 reseller 的
+- 判定（`service/inactivity.go` `RunInactivityPause`，worker 每小时）：settings `subscription.inactivity_pause`（缺省关；天数 7–90、门槛 1–102400 MB）开着时，满一个窗口（从开通、续费、延期、换套餐或恢复起算，`coalesce(inactivity_from, created_at)`）节点流量低于门槛的先发预告（`subscription.inactive_warning`）、3 天后仍不足才停（`subscription.inactive_paused`）；拉订阅本身不算使用
+- 不判：管理员的订阅、`inactivity_exempt` 豁免（只有后台 `PUT v1/subscriptions/:id/inactivity-exempt` 能改）、已暂停、已停用
+- 续费、延期、换套餐 `restartInactivity`：解除 system 暂停并重新计时；手动暂停不因续费解除
+- 后台：`GET/PUT v1/subscription-inactivity`、`POST …/preview`（开启前看会停多少份）、`GET …/paused`（按来源筛）、`POST …/resume {ids}` 批量恢复、`POST v1/subscriptions/:id/pause`；分销 `POST v1/me/reseller/subscriptions/:id/pause|resume`，列表 `state=paused` 筛

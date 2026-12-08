@@ -27,6 +27,8 @@ const (
 	FetchNotFound    = "not_found"
 	// FetchRevoked 是凭据已吊销、过了宽限期后旧链接仍被拉取（带凭据与订阅，对外照旧伪装 404；迁移 00100）。
 	FetchRevoked = "revoked"
+	// FetchPaused 是暂停中的订阅被拉取，回了暂停提示节点（迁移 00221）。
+	FetchPaused = "paused"
 )
 
 // FetchViaDoH 写在拉取日志 format 列：这一行是私有 DoH 的认证失败，不是订阅拉取（迁移 00177）。

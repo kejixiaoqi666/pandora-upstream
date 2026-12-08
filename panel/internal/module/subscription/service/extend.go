@@ -69,6 +69,10 @@ func (s *Service) Extend(ctx context.Context, in Extension) (ExtensionResult, er
 		if err := s.transition(ctx, m, StatusActive, cols); err != nil {
 			return err
 		}
+		// 续费、延期、换套餐等于重新开始用：解除系统暂停、不活跃判定从现在重新计时
+		if err := s.restartInactivity(ctx, m.ID); err != nil {
+			return err
+		}
 		rows, err := s.repo.QuotasBySubscriptions(ctx, []uuid.UUID{m.ID}, true)
 		if err != nil {
 			return subErr(err)

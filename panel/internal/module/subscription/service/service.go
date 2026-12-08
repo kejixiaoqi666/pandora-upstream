@@ -118,8 +118,12 @@ type Service struct {
 	insiders     InsiderGroup   // 内鬼组：组内账号只下发假线路，UseInsiderGroup 注入（insider_group.go）
 	watch        WatchGroups    // 观察组：组内订阅的真地址换成诱饵，UseWatchGroups 注入（watch_group.go）
 	online       OnlineDeviceCounter
-	now          func() time.Time
-	rt           *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
+	// 不活跃暂停（inactivity.go）：策略、用量、通知三个端口，UseInactivity 注入
+	inactSettings InactivitySettings
+	inactUsage    InactivityUsage
+	inactNotifier InactivityNotifier
+	now           func() time.Time
+	rt            *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
 
 	// 订阅分发：nodes 与 delivery 由装配注入（nodes.go）。
 	nodes    NodeSource
@@ -334,6 +338,9 @@ func (s *Service) MissingPorts() []string {
 		{"WebhookEvents", s.events != nil},
 		{"Realtime", s.rt != nil},
 		{"DomainScores", s.scores != nil},
+		{"InactivitySettings", s.inactSettings != nil},
+		{"InactivityUsage", s.inactUsage != nil},
+		{"InactivityNotifier", s.inactNotifier != nil},
 	} {
 		if !p.ok {
 			out = append(out, p.name)

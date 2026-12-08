@@ -215,6 +215,8 @@ export const CHANNEL_LABEL: Record<Channel, string> = { email: '邮件', inapp: 
 
 const TEMPLATE_NAME: Readonly<Record<string, string>> = {
   'subscription.expiring': '订阅即将到期',
+  'subscription.inactive_warning': '长期未用即将暂停',
+  'subscription.inactive_paused': '长期未用已暂停',
   'quota.warning': '流量预警',
   'order.paid': '订单支付成功',
   'ticket.replied': '工单有新回复',

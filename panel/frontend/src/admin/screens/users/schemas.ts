@@ -91,6 +91,10 @@ const subscriptionSchema = z.object({
   online_devices: count,
   // 注册试用发的那一份（P13，用户 10-21 定）
   is_trial: z.boolean(),
+  // 订阅链接暂停（12-08）：来源 system 长期未用 / reseller 分销商 / admin 后台，没暂停为 null；inactivity_exempt 是不活跃豁免（只有后台能改）
+  paused_at: time.nullish(),
+  paused_by: z.enum(['system', 'reseller', 'admin']).nullish(),
+  inactivity_exempt: z.boolean().optional(),
 })
 export const userDetailSchema = z.object({
   ...userRowShape,

@@ -105,6 +105,8 @@ type Subscriptions interface {
 	ResellerCountsOf(ctx context.Context, owner uuid.UUID) (subsvc.ResellerCounts, error)
 	ResellerResolveLinks(ctx context.Context, owner uuid.UUID, links []string) (map[string]uuid.UUID, error)
 	ResellerRotate(ctx context.Context, id, owner uuid.UUID, actor subsvc.Actor) (string, error)
+	ResellerPause(ctx context.Context, id, owner uuid.UUID) error
+	ResellerResume(ctx context.Context, id, owner uuid.UUID) error
 	ResellerUnlinked(ctx context.Context, owner uuid.UUID, only []uuid.UUID, limit int) ([]uuid.UUID, error)
 	ResellerLinkAccount(ctx context.Context, owner, subID, accountID uuid.UUID) (bool, error)
 	ResellerAccountOf(ctx context.Context, owner, subID uuid.UUID) (uuid.UUID, bool, error)

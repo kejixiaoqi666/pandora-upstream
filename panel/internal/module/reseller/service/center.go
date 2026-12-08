@@ -329,6 +329,24 @@ func (s *Service) Rotate(ctx context.Context, subID uuid.UUID) (string, error) {
 	return s.subs.ResellerRotate(ctx, subID, p.UserID, subsvc.Actor{Kind: subsvc.ActorUser, ID: &id})
 }
 
+// PauseSubscription 分销商暂停自己的一份分销订阅：链接暂停拉取（客户 App 更新订阅拿到提示节点），到期照走。
+func (s *Service) PauseSubscription(ctx context.Context, subID uuid.UUID) error {
+	p, _, err := s.requireActive(ctx)
+	if err != nil {
+		return err
+	}
+	return s.subs.ResellerPause(ctx, subID, p.UserID)
+}
+
+// ResumeSubscription 分销商恢复自己的一份分销订阅（长期未用被系统停的、自己停的都能恢复；后台停的不能）。
+func (s *Service) ResumeSubscription(ctx context.Context, subID uuid.UUID) error {
+	p, _, err := s.requireActive(ctx)
+	if err != nil {
+		return err
+	}
+	return s.subs.ResellerResume(ctx, subID, p.UserID)
+}
+
 // Subscriptions 列自己的分销订阅（暂停中也能看）。
 func (s *Service) Subscriptions(ctx context.Context, f subsvc.ResellerFilter) (subsvc.ResellerPage, error) {
 	p, err := s.requireReseller(ctx)

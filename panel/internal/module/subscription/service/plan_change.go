@@ -76,6 +76,10 @@ func (s *Service) ChangePlan(ctx context.Context, in PlanChange) (PlanChangeResu
 		if err := s.transition(ctx, m, StatusActive, cols); err != nil {
 			return err
 		}
+		// 续费、延期、换套餐等于重新开始用：解除系统暂停、不活跃判定从现在重新计时
+		if err := s.restartInactivity(ctx, m.ID); err != nil {
+			return err
+		}
 		before, err := s.rebuildQuotas(ctx, m, ov.apply(v, plan), start, end)
 		if err != nil {
 			return err

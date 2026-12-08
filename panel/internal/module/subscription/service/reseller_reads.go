@@ -53,6 +53,8 @@ type ResellerItem struct {
 	AccountEmail string
 	// AccountID 是挂靠账号；还没建为 nil
 	AccountID *uuid.UUID
+	// PausedBy 非空 = 订阅链接暂停中（system 长期未用、reseller 分销商自己停的、admin 后台停的）
+	PausedBy string
 }
 
 // ResellerPage 是分销中心列表的一页。
@@ -100,9 +102,9 @@ func (s *Service) ResellerReady(ctx context.Context) error {
 // ResellerSubscriptions 列 owner 名下的分销订阅（新开的在前），一页最多 ResellerPageMax 份。
 func (s *Service) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f ResellerFilter) (ResellerPage, error) {
 	switch f.State {
-	case "", repo.ResellerStatePending, repo.ResellerStateLive, repo.ResellerStateExpired, repo.ResellerStateEnded:
+	case "", repo.ResellerStatePending, repo.ResellerStateLive, repo.ResellerStateExpired, repo.ResellerStateEnded, repo.ResellerStatePaused:
 	default:
-		return ResellerPage{}, errs.Invalid(map[string]string{"state": "状态只能是 pending、live、expired、ended"})
+		return ResellerPage{}, errs.Invalid(map[string]string{"state": "状态只能是 pending、live、expired、ended、paused"})
 	}
 	if f.Plan != "" {
 		if _, err := uuid.Parse(f.Plan); err != nil {
@@ -162,6 +164,9 @@ func (s *Service) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f 
 			it.Label = *r.Label
 		}
 		it.AccountID = r.AccountUserID
+		if r.PausedBy != nil {
+			it.PausedBy = *r.PausedBy
+		}
 		if r.AccountEmail != nil {
 			it.AccountEmail = *r.AccountEmail
 		}

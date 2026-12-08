@@ -22,6 +22,7 @@ import (
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	supportsvc "github.com/aegispanel/aegis/internal/module/support/service"
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/geoip"
@@ -256,6 +257,39 @@ func (a orderPendingNotifier) ManualPendingCreated(ctx context.Context, n orders
 		UserID: n.UserID, OrderID: n.OrderID, PlanID: n.PlanID, OrderNo: n.OrderNo, Amount: n.Amount, ExpiresAt: n.ExpiresAt,
 	})
 }
+
+// subInactivityUsage 让 subscription 的不活跃巡检读 usage 的按订阅流量合计（上下行相加）。
+type subInactivityUsage struct{ u *usagesvc.Service }
+
+// SubscriptionTraffic 一条 SQL 汇总窗口内各订阅的节点流量。
+func (a subInactivityUsage) SubscriptionTraffic(ctx context.Context, from, to time.Time) (map[uuid.UUID]int64, error) {
+	rows, err := a.u.TrafficBySubscription(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]int64, len(rows))
+	for _, r := range rows {
+		out[r.SubscriptionID] = r.Upload + r.Download
+	}
+	return out, nil
+}
+
+// subInactivityNotifier 让 subscription 在不活跃预告 / 暂停的事务里经 notify 给属主写通知。
+type subInactivityNotifier struct{ n *notifysvc.Service }
+
+// Inactivity 在调用方事务里写通知。
+func (a subInactivityNotifier) Inactivity(ctx context.Context, n subsvc.InactivityNotice) error {
+	return a.n.NotifyInactivity(ctx, notifysvc.InactivityNotice{
+		UserID: n.UserID, SubscriptionID: n.SubscriptionID, PlanID: n.PlanID, Label: n.Label,
+		Paused: n.Paused, DaysLeft: n.DaysLeft, Round: n.Round,
+	})
+}
+
+var (
+	_ subsvc.InactivityUsage    = subInactivityUsage{}
+	_ subsvc.InactivityNotifier = subInactivityNotifier{}
+	_ subsvc.InactivitySettings = (*settingssvc.Service)(nil)
+)
 
 var (
 	_ subsvc.LinkNotifier      = subLinkNotifier{}

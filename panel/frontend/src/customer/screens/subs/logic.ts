@@ -72,3 +72,17 @@ export function deviceTipSub(held: readonly Subscription[], c: string | null): S
   const chosen = c ? held.find((s) => s.id === c) : undefined
   return chosen && isLive(chosen) ? chosen : held.find(isLive)
 }
+
+/** 订阅链接暂停的提示（12-08）：没暂停为 null；只有长期未用（system）的能自己恢复 */
+export function pausedNote(sub: Pick<Subscription, 'paused_by'>): { text: string; selfResume: boolean } | null {
+  switch (sub.paused_by) {
+    case 'system':
+      return { text: '这份订阅长期几乎没用，链接已暂停，App 里更新不到节点。到期时间不变，点恢复后马上能用。', selfResume: true }
+    case 'reseller':
+      return { text: '这份订阅的链接已被服务商暂停，App 里更新不到节点。请联系你的服务商恢复。', selfResume: false }
+    case 'admin':
+      return { text: '这份订阅的链接已暂停，App 里更新不到节点。请联系客服恢复。', selfResume: false }
+    default:
+      return null
+  }
+}

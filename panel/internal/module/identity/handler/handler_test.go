@@ -435,7 +435,7 @@ func TestAdminUserJSONKeys(t *testing.T) {
 	assertKeys(t, s0,
 		"id", "label", "plan_id", "plan_name", "plan_version", "status", "current_period_start", "current_period_end", "permanent",
 		"amount", "quotas", "device_limit_override", "plan_max_devices", "traffic_override", "traffic_override_bytes", "plan_traffic_bytes", "throttle_override_kbps", "plan_throttle_kbps",
-		"online_devices", "is_trial",
+		"online_devices", "is_trial", "paused_at", "paused_by", "inactivity_exempt",
 	)
 	if s0["amount"] != float64(1234) {
 		t.Fatalf("subscription amount %v", s0["amount"])

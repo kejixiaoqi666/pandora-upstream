@@ -15,7 +15,7 @@ import {
   rotatedSchema,
   statsSchema,
   type ResellerItem,
-  type ResellerState,
+  type ListState,
 } from './schemas'
 
 // 分销中心的读写（Go reseller handler 的 RegisterPublic）。总览 GET v1/me/reseller 与外框同键，在 queries.ts。
@@ -30,7 +30,7 @@ export type ListSort = 'new' | 'expire' | 'traffic'
 export type QuickFilter = '' | 'soon' | 'noacct' | 'shared'
 
 export interface ListFilter {
-  state: ResellerState | ''
+  state: ListState | ''
   q: string
   sort: ListSort
   quick: QuickFilter
@@ -237,5 +237,16 @@ export function useEnsureAccounts() {
   return useMutation({
     mutationFn: () => api.post('v1/me/reseller/accounts', accountsSchema, { body: {} }),
     onSettled: () => void client.invalidateQueries({ queryKey: RESELLER_KEY }),
+  })
+}
+
+/** 暂停 / 恢复一份的订阅链接（12-08）：POST …/{id}/pause | resume，204；平台停的恢复不了（409） */
+export function usePauseLink() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, pause }: { id: string; pause: boolean }) =>
+      api.post(`v1/me/reseller/subscriptions/${encodeURIComponent(id)}/${pause ? 'pause' : 'resume'}`, noContent),
+    onSettled: () => void client.invalidateQueries({ queryKey: LIST_KEY }),
   })
 }
