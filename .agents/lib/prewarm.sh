@@ -7,11 +7,14 @@
 # 在旧快照上重跑 setup，只重编改到的部分（12-08 实测：缓存全冷 516 秒，差约一小时的 dev 提交 25 秒）。
 # 四路并行在 4 GB 的 a1.small 上遇到大差异会被 OOM 杀掉，所以项目默认用 a1.medium（8 GB）。
 # 同一个 HEAD 预热完记一笔（~/.cache/pandora-prewarm/done），重跑直接退出；已在跑时也直接退出（flock）。
-# 日志：~/.cache/amp/logs/prewarm.log。手动补热：bash .agents/lib/prewarm.sh。PANDORA_PREWARM=0 时什么都不做。
+# 日志：~/.cache/amp/logs/prewarm.log。手动补热：bash .agents/lib/prewarm.sh。PANDORA_PREWARM=0 或 PANDORA_ORB_ROLE=ops 时什么都不做。
 # lint 的结果不看：有问题是代码的事，这里只要缓存；单项失败只记一行，不让 setup 失败。
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 [ "${PANDORA_PREWARM:-1}" = 0 ] && exit 0
+# 运维项目（xiaobai/pandora-ops，a1.small）只连生产、不跑本地检查，用不到这些缓存；
+# 四路并行在 4 GB 上遇到大差异还会被 OOM 连同 setup 一起杀掉
+[ "${PANDORA_ORB_ROLE:-}" = ops ] && exit 0
 
 state=$HOME/.cache/pandora-prewarm
 mkdir -p "$state" "$HOME/.cache/amp/logs"
