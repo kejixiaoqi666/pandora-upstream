@@ -18,7 +18,7 @@ description: 在 Amp orb 里把 pandora 跑起来看：起前端假后端（不�
 ## 假后端（首选）
 
 ```bash
-amp orb services ensure      # 起 .amp/services.yaml 声明的 customer-mock（5181）与 admin-mock（5182），另有 storybook（6006），打印各自的 Amp portal 地址
+amp orb services ensure      # 起 .amp/services.yaml 声明的 customer-mock（5181）与 admin-mock（5182），另有 HTML 原型 prototype（5183，`dev/prototype/` 改文件自动刷新）与 storybook（6006），打印各自的 Amp portal 地址
 ```
 
 - 要前端依赖：`.agents/setup` 在有项目 secret `HUGEICONS_NPM_TOKEN` 时已经 `npm ci` 过。环境里没有这个变量时假后端起不来，告诉用户，不绕过私有源。

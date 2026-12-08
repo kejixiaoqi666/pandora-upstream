@@ -20,6 +20,16 @@ services:
     portal:
       title: 后台（假后端）
       description: 演示账号 admin@example.test，口令见 panel/frontend/dev/mock-api.ts 的 MOCK_ACCOUNTS。
+  # HTML 原型（panel/frontend/dev/prototype）：vite 以这个目录为根，不加载 vite.config.ts（没有假后端、不进产物），
+  # 原型文件一保存，打开着的页面就自己整页刷新。
+  prototype:
+    command: npm run dev:prototype -- --host 0.0.0.0 --port "$PORT" --strictPort
+    cwd: panel/frontend
+    port: 5183
+    portal:
+      url: /customer-v5.html
+      title: HTML 原型（改文件自动刷新）
+      description: 地址最后换成 dev/prototype 里的文件名看别的原型；改文件后页面自己刷新，浮动批注按钮可以直接点元素提意见。
   storybook:
     command: npm run storybook -- --ci --no-open --host 0.0.0.0 --port "$PORT" --exact-port
     cwd: panel/frontend

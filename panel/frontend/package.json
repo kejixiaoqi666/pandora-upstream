@@ -9,6 +9,7 @@
     "dev:admin": "vite --mode admin",
     "dev:customer": "vite --mode customer",
     "dev:showcase": "vite --mode showcase",
+    "dev:prototype": "vite dev/prototype",
     "lint": "eslint . && knip",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p .storybook/tsconfig.json",
     "test": "vitest run",

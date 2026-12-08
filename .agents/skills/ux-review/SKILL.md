@@ -23,7 +23,7 @@ description: pandora 用户端与后台的体验审查：派零上下文的模�
 
 只用假后端：要造「两份、余额只差 5 毛、已过期 3 天」这类局面，真后端造不出来。要前端依赖（`npm ci` 要项目 secret `HUGEICONS_NPM_TOKEN`），环境里没有它时这个 skill 跑不了，照实告诉用户。
 
-- **原型阶段**（decision-research 第 6 步）：测原型的 `index.html`（做成 artifact 里的可交互页面，或原型目录里的静态页），地址带 `#s=<场景>&screen=<页>&clean=1`，`clean=1` 把测试栏整条藏起来。
+- **原型阶段**（decision-research 第 6 步）：测原型目录 `panel/frontend/dev/prototype/` 里的页面（经 `prototype` 服务打开，改了自动刷新），地址带 `#s=<场景>&screen=<页>&clean=1`，`clean=1` 把测试栏整条藏起来。
 - **实现阶段**：测用户端假后端。
   - 场景与 `proto-*` 的定义、两个切场景的接口见 `.agents/rules/frontend-mock.md`。
   - 给测试员的每个任务都用 `GET /v1/__mock/proto?s=proto-s2[&to=/plans]` 开头，等于「重来」；非原型场景用 `POST /v1/__mock/customer-scenario`，见 flow-walk「假后端」。
