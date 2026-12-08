@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aegispanel/aegis/internal/module/payment/provider"
@@ -603,10 +604,12 @@ func TestQueryPaymentRejectsForeignOutTradeNo(t *testing.T) {
 
 // 测试连通走商户查询 act=query：code=1 算通；密钥不对时带渠道原话；商户资料（含回显的密钥）不进返回值。
 func TestPingMerchantQuery(t *testing.T) {
-	var gotAct, gotKey string
+	var gotAct string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAct, gotKey = r.URL.Query().Get("act"), r.URL.Query().Get("key")
-		if gotKey != "TESTKEY" {
+		if r.URL.Query().Get("act") == "query" { // 订单查询的几次是并发发的，只记先发的商户查询
+			gotAct = "query"
+		}
+		if r.URL.Query().Get("key") != "TESTKEY" {
 			fmt.Fprint(w, `{"code":-3,"msg":"KEY校验失败"}`)
 			return
 		}
@@ -624,5 +627,50 @@ func TestPingMerchantQuery(t *testing.T) {
 	msg, err = p.Ping(context.Background())
 	if err == nil || msg != "KEY校验失败" {
 		t.Fatalf("密钥不对应失败并带原话: msg=%q err=%v", msg, err)
+	}
+}
+
+// 只实现了订单查询的渠道（商户查询回「不支持的 act」）：订单查询认这把密钥才算通。密钥错了（即使对照用的错密钥
+// 会因格式不对得到另一种报错）、渠道根本不核对密钥、报错里带每次不同的请求号，都算不通。
+func TestPingOrderOnlyChannel(t *testing.T) {
+	want, checksKey, reqID := "TESTKEY", true, false
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		key := q.Get("key")
+		id := n.Add(1)
+		switch {
+		case q.Get("act") != "order":
+			fmt.Fprint(w, `{"code":-1,"msg":"不支持的 act，目前只支持 act=order"}`)
+		case checksKey && (len(key) != 7 || strings.ToUpper(key) != key):
+			fmt.Fprint(w, `{"code":-1,"msg":"密钥格式错误"}`)
+		case checksKey && key != want && reqID:
+			fmt.Fprintf(w, `{"code":-1,"msg":"密钥错误（请求 %d）"}`, id)
+		case checksKey && key != want:
+			fmt.Fprint(w, `{"code":-1,"msg":"商户不存在或密钥错误"}`)
+		default:
+			fmt.Fprint(w, `{"code":-1,"msg":"订单不存在"}`)
+		}
+	}))
+	defer srv.Close()
+
+	p := testProvider(t)
+	p.cfg.BaseURL = srv.URL
+	ping := func() (string, error) { return p.Ping(context.Background()) }
+
+	if msg, err := ping(); err != nil {
+		t.Fatalf("密钥对时应连通: msg=%q err=%v", msg, err)
+	}
+	p.cfg.Key = "WRONGKY"
+	if msg, err := ping(); err == nil || msg != "商户不存在或密钥错误" {
+		t.Fatalf("格式对、值不对的密钥应失败并带订单查询的原话: msg=%q err=%v", msg, err)
+	}
+	p.cfg.Key, checksKey = want, false
+	if msg, err := ping(); err == nil {
+		t.Fatalf("渠道不核对密钥时不能算连通: msg=%q", msg)
+	}
+	checksKey, reqID = true, true
+	if msg, err := ping(); err == nil {
+		t.Fatalf("错密钥的回答每次不同时无从对照，不能算连通: msg=%q", msg)
 	}
 }

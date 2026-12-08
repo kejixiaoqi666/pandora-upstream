@@ -14,6 +14,7 @@ package epay
 import (
 	"context"
 	"crypto/md5" //nolint:gosec // 易支付协议规定用 MD5 签名，不能换
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/aegispanel/aegis/internal/module/payment/provider"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
@@ -225,37 +227,100 @@ type queryResponse struct {
 }
 
 // Ping 用商户号与密钥调易支付的商户查询（act=query），code 为 1 算连通。
+// 只实现了订单查询的渠道（商户查询回 code≠1，如「不支持的 act」）改走 pingByOrder。
 // 响应里有商户资料，只取 msg 作原话，别的不往外带。
 func (p *Provider) Ping(ctx context.Context) (string, error) {
-	q := url.Values{}
-	q.Set("act", "query")
-	q.Set("pid", p.cfg.MerchantID)
-	q.Set("key", p.cfg.Key)
+	r, err := p.apiCall(ctx, "商户查询", url.Values{"act": {"query"}, "pid": {p.cfg.MerchantID}, "key": {p.cfg.Key}})
+	if err != nil || r.code == "1" {
+		return r.msg, err
+	}
+	return p.pingByOrder(ctx, r)
+}
+
+// pingByOrder 用订单查询（act=order，查单巡检也用它）核对密钥：真密钥和两把错密钥（真密钥改一位，长度、字符类不变，
+// 免得渠道先按格式拒掉）各查同一张不存在的单。两把错密钥的回答（code 与 msg）相同、真密钥的回答与它们不同，才说明渠道
+// 核对了这把密钥，算连通；两把错密钥回答不同（msg 里带请求号、时间之类）无从对照，真密钥与它们相同说明真密钥也被当成
+// 错的（或渠道不核对），都算没连通。不比对各家的文案：「订单不存在」「密钥错误」的说法每家不一样。
+func (p *Provider) pingByOrder(ctx context.Context, query apiReply) (string, error) {
+	notVerified := fmt.Errorf("epay: 商户查询未通过（code=%s），订单查询也没能核对商户号与密钥", query.code)
+	keys := []string{p.cfg.Key, mutateKey(p.cfg.Key, 1), mutateKey(p.cfg.Key, 2)}
+	if keys[1] == "" {
+		return query.msg, notVerified
+	}
+	tradeNo := "ping-" + rand.Text()
+	replies := make([]apiReply, len(keys))
+	errList := make([]error, len(keys))
+	var wg sync.WaitGroup
+	for i, key := range keys {
+		wg.Go(func() {
+			replies[i], errList[i] = p.apiCall(ctx, "订单查询", url.Values{"act": {"order"}, "pid": {p.cfg.MerchantID}, "key": {key}, "out_trade_no": {tradeNo}})
+			replies[i].msg = strings.ReplaceAll(replies[i].msg, key, "") // 渠道回显了密钥时不让它造成回答不同
+		})
+	}
+	wg.Wait()
+	for _, err := range errList {
+		if err != nil {
+			return query.msg, err
+		}
+	}
+	if replies[1] != replies[2] || replies[0] == replies[1] {
+		return replies[0].msg, notVerified
+	}
+	return "", nil
+}
+
+// mutateKey 把密钥从末尾数第一个字母或数字在同一字符类里往后挪 n 位（n 取 1～5），长度与格式不变：数字仍是数字，
+// a～f 仍在 a～f 里（十六进制密钥照样合法），别的字母在本大小写里挪；没有字母数字时回空串。
+func mutateKey(key string, n int) string {
+	b := []byte(key)
+	for i := len(b) - 1; i >= 0; i-- {
+		switch c := b[i]; {
+		case c >= '0' && c <= '9':
+			b[i] = '0' + (c-'0'+byte(n))%10
+		case c >= 'a' && c <= 'f':
+			b[i] = 'a' + (c-'a'+byte(n))%6
+		case c >= 'A' && c <= 'F':
+			b[i] = 'A' + (c-'A'+byte(n))%6
+		case c >= 'g' && c <= 'z':
+			b[i] = 'g' + (c-'g'+byte(n))%20
+		case c >= 'G' && c <= 'Z':
+			b[i] = 'G' + (c-'G'+byte(n))%20
+		default:
+			continue
+		}
+		return string(b)
+	}
+	return ""
+}
+
+// apiReply 是 api.php 回的 code 与渠道原话。
+type apiReply struct{ code, msg string }
+
+// apiCall 向 api.php 发一个只读查询；连不上、非 200、响应不是 JSON 时回错误（原话尽量带上），错误里不带 URL（查询串有商户密钥）。
+func (p *Provider) apiCall(ctx context.Context, what string, q url.Values) (apiReply, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.cfg.BaseURL+p.cfg.APIPath+"?"+q.Encode(), nil)
 	if err != nil {
-		return "", fmt.Errorf("epay: 构造查询请求失败: %w", plog.StripURL(err))
+		return apiReply{}, fmt.Errorf("epay: 构造%s请求失败: %w", what, plog.StripURL(err))
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("epay: 查询请求失败: %w", plog.StripURL(err))
+		return apiReply{}, fmt.Errorf("epay: %s请求失败: %w", what, plog.StripURL(err))
 	}
 	defer resp.Body.Close()
 	body, _ := safehttp.ReadBody(resp.Body)
-	msg := provider.GatewayMessage(body)
+	r := apiReply{msg: provider.GatewayMessage(body)}
 	if resp.StatusCode != http.StatusOK {
-		return msg, &provider.HTTPError{Text: fmt.Sprintf("epay: 商户查询返回 HTTP %d", resp.StatusCode), Status: resp.StatusCode, Message: msg}
+		return r, &provider.HTTPError{Text: fmt.Sprintf("epay: %s返回 HTTP %d", what, resp.StatusCode), Status: resp.StatusCode, Message: r.msg}
 	}
-	var r struct {
+	var v struct {
 		Code json.Number `json:"code"`
 	}
-	if err := json.Unmarshal(body, &r); err != nil {
-		return msg, errors.New("epay: 商户查询响应不是合法 JSON")
+	if err := json.Unmarshal(body, &v); err != nil {
+		return r, fmt.Errorf("epay: %s响应不是合法 JSON", what)
 	}
-	if r.Code.String() != "1" {
-		return msg, fmt.Errorf("epay: 商户查询未通过（code=%s）", r.Code.String())
-	}
-	return msg, nil
+	r.code = v.Code.String()
+	return r, nil
 }
 
 // QueryPayment 按商户单号向渠道查单。
