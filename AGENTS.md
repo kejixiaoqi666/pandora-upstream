@@ -97,5 +97,6 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 - 环境由 `.agents/setup` 准备（可重复执行）：与 CI 同版本的 Go 与 Node、gitleaks、`core.hooksPath=.githooks`、`panel/dev/.env`、依赖缓存，起数据基座、迁移开发库、灌种子数据，并在 `~/.config/amp/AGENTS.md` 写一段 orb 内的用法（真面板、假后端、端口、种子账号）。缺工具时先重跑它；要加工具就改它并提交。orb 睡醒时 `.agents/resume` 把数据基座拉起来。
 - 数据基座是 `panel/dev/docker-compose.yml`（PostgreSQL 18 与 Redis 8，只绑 `127.0.0.1:5433` / `6380`）；orb 里另叠 `panel/dev/docker-compose.orb.yml`（fsync=off，只求快）。本机用时在 `panel/` 下 `make up`，用完 `make down`。
 - 前端依赖里的 `@hugeicons-pro` 走私有源，令牌是 Amp 项目 secret `HUGEICONS_NPM_TOKEN`。没有它 `npm ci` 会失败，前端的 lint、typecheck、vitest、构建只能以 CI 为准。
+- `git worktree` 和别的整份仓库副本建在仓库目录外（`/tmp/<名字>`），不建在 `.amp/in/orb-backup/` 或仓库里别处：在仓库里的副本中读文件，Amp 会把副本的 AGENTS.md 和规则再加载一遍。
 - `go build` / `go test` / `go vet` 不与 `npm ci` 并发：`node_modules` 里的 flatted 带 Go 包，并发时 go 假失败。
 - CI 只以 GitHub Actions 为准。orb 里跑不了的（要 root 的真 nginx 部署测试、全量 `-race`、真机客户端互通）交给 CI，在结论里写明哪些是 CI 验的。
