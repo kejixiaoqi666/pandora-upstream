@@ -19,8 +19,8 @@ globs:
 |---|---|---|
 | `server_port` | 整数 1–65535，必填 | 入站端口。 |
 | `listen_ip` | 字符串，可选 | 入站监听地址（`node/config_apply.go` 的 `listenIPFrom` 填进 `InboundConfig.Listen`）：IP 字面量，映射地址按 IPv4，拒组播与 zone；没给、空串、0.0.0.0、:: 都是全部地址。不在 `routingKeys` 里，改了重建入站。mieru 经 `SetListenIP` 传给上游，SOCKS 的 UDP ASSOCIATE 关联套接字也绑在它上面。面板只给声明了 `listen_ip_v1` 的服务器下发（module-node-routing「跳过门」）。 |
-| `outbounds` | 数组，可选 | 每项 `tag`、`type`（字符串，必填）、`settings`（对象，可选，按出站类型解析）。`type=group` 是出站组、`settings.send_through` 是出站源 IP，见 pdnd-kernel「出站组与出站源 IP」；面板分别要 `outbound_group_v1`、`send_through_v1`。 |
-| `routes` | 数组，可选 | 每项 `outbound`（必填，引用 outbounds 的 tag）、`matcher`（对象，可选）、`audit`（正整数，可选：分流规则审计编号，见 `pdnd-node-panel-routing.md`「分流规则审计」；不是正整数整份拒收）。matcher 的键见 `route/rule.go` 的 `compileOne`（`app_protocol` 取 tls / http / quic / bittorrent，节点按需嗅探，见 pdnd-kernel 规则文件「按需嗅探」）；没有 `geoip` / `geosite`：面板把它们展开成规则集，改写成 `rule_set: [名字…]`（见下一行）。 |
+| `outbounds` | 数组，可选 | 每项 `tag`、`type`（字符串，必填）、`settings`（对象，可选，按出站类型解析）。`type=group` 是出站组、`settings.send_through` 是出站源 IP，见 pdnd-kernel-egress「出站组与出站源 IP」；面板分别要 `outbound_group_v1`、`send_through_v1`。 |
+| `routes` | 数组，可选 | 每项 `outbound`（必填，引用 outbounds 的 tag）、`matcher`（对象，可选）、`audit`（正整数，可选：分流规则审计编号，见 `pdnd-node-panel-routing.md`「分流规则审计」；不是正整数整份拒收）。matcher 的键见 `route/rule.go` 的 `compileOne`（`app_protocol` 取 tls / http / quic / bittorrent，节点按需嗅探，见 pdnd-kernel-sniff 规则文件「按需嗅探」）；没有 `geoip` / `geosite`：面板把它们展开成规则集，改写成 `rule_set: [名字…]`（见下一行）。 |
 | `rule_sets` | 对象，可选 | 名字 → 规则集摘要（64 位小写 hex），给 `rule_set` 匹配器引用；属分流键，只换它热换分流。规则集内容另走 `RuleSets` 消息（见 `pdnd-node-panel-routing.md`「分流规则集」）。 |
 | `final` | 字符串，可选 | 没命中规则时走的出站。outbounds / routes / final 都不给 = 没配分流（直出）；给了空的 = 清空已有规则。 |
 | `speed_limit_kbps` | 整数 1–10000000，可选 | 节点级限速：每个用户在这个节点的速度上限（`kernel/limiter_scope.go`），与套餐限速取严。 |
@@ -48,7 +48,7 @@ globs:
 | vless | network、security、tls / cert_path / key_path、REALITY 块、传输块 |
 | vmess | network、security（加密方式）、tls / cert_path / key_path、`alterId`（只接受 0）、传输块 |
 | trojan | network（tcp / ws / httpupgrade / grpc / mkcp）、security、tls / cert_path / key_path、REALITY 块、fallback、传输块 |
-| shadowsocks | `method`（经典 AEAD 五种；2022 只认 `2022-blake3-aes-128-gcm` / `2022-blake3-aes-256-gcm`，`2022-blake3-chacha20-poly1305` 没有 SIP023 身份头，按「不支持的加密方式」拒绝启动入站）、`password`（只 2022 方法有：标准 base64 的服务端身份密钥 iPSK，解出长度必须等于方法的密钥长度，否则入站不启动；用户的 uPSK 由 UUID 算，见 pdnd-kernel 规则文件）；同端口总是 TCP+UDP，带 `network` 键即拒绝；`plugin` 非空即拒绝 |
+| shadowsocks | `method`（经典 AEAD 五种；2022 只认 `2022-blake3-aes-128-gcm` / `2022-blake3-aes-256-gcm`，`2022-blake3-chacha20-poly1305` 没有 SIP023 身份头，按「不支持的加密方式」拒绝启动入站）、`password`（只 2022 方法有：标准 base64 的服务端身份密钥 iPSK，解出长度必须等于方法的密钥长度，否则入站不启动；用户的 uPSK 由 UUID 算，见 pdnd-kernel-shadowsocks 规则文件）；同端口总是 TCP+UDP，带 `network` 键即拒绝；`plugin` 非空即拒绝 |
 | hysteria2 | network（只 udp）、cert_path、key_path（必填）、`obfs`（对象：`type: salamander`、`password`）、`up_mbps`、`down_mbps`、`udp_timeout`、`udp_queue_size` |
 | tuic | network（只 udp）、cert_path、key_path（必填）、`congestion_control`（cubic / new_reno / bbr）、`alpn`、`zero_rtt`、`auth_timeout`、`heartbeat`、`udp_timeout`；出现 `udp_over_stream` 即拒绝 |
 | anytls | network（只 tcp）、cert_path、key_path、`tls`、`padding_scheme`、fallback |

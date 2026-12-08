@@ -20,7 +20,7 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 )
 
-// 下行缓冲跨会话复用的前提（规则文件 pdnd-kernel「共享缓冲的前提」）：nativewire
+// 下行缓冲跨会话复用的前提（规则文件 pdnd-kernel-quic-udp「共享缓冲的前提」）：nativewire
 // hy2 / TUIC 的 WritePacket 返回前同步编码并复制，返回后不再引用负载。
 //
 // 上游替身在 WritePacket 返回、转发回来再读下一包时，先把整个收包缓冲涂成 0xEE；

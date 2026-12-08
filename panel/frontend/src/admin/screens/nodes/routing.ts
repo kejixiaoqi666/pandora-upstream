@@ -54,7 +54,7 @@ const ALIASES: Readonly<Record<string, MatchKind>> = {
 
 /** 匹配值输入框的提示：国家/地区、域名分类与应用层协议给例子或可选值 */
 export const MATCH_PLACEHOLDERS: Readonly<Partial<Record<MatchKind, string>>> = {
-  // 按目标 IP 判断；目标是域名时新版节点按需解析后再比（pdnd-kernel 规则文件「分流规则匹配」一节）
+  // 按目标 IP 判断；目标是域名时新版节点按需解析后再比（pdnd-kernel-route 规则文件「分流规则匹配」一节）
   geoip: '按目标 IP：如 CN, US；内网填 private',
   geosite: 'v2fly 分类名，如 google, cn',
   app_protocol: 'tls、http、quic、bittorrent',

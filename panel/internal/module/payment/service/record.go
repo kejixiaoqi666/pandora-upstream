@@ -254,7 +254,7 @@ func (s *Service) recordPaymentTx(ctx context.Context, in recordInput, hook reco
 			if in.Provider.Adapter == AdapterCoinPayments {
 				// CoinPayments 例外（用户 2026-11-30 定，接受现状）：建单响应的 invoices[].id 与回调、回查里的 invoice.id 是否同一个标识，
 				// 官方文档没写明（都写作系统分配的发票 id）；不一致只记日志、照常入账，免得全部付款卡住。
-				// 要收紧先按 .agents/rules/module-payment.md「CoinPayments 例外」一条核对
+				// 要收紧先按 .agents/rules/module-payment-record.md「CoinPayments 例外」一条核对
 				log.Error("CoinPayments 渠道单号与支付意图存的发票号不一致（待沙箱核实，暂不拒收）", fields...)
 			} else {
 				log.Error("渠道单号与支付意图不一致，未入账", fields...)

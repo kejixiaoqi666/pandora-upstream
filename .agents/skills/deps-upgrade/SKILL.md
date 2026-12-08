@@ -78,7 +78,7 @@ GOTOOLCHAIN=go<新版本> go test ...    # 升级后
 
 | 地方 | 依赖的标准库或 x/net 行为 | 守卫 |
 |---|---|---|
-| naive 入站：`kernel/naive.go`（`http.Server.Protocols` 开 HTTP/1 与 h2） | net/http 的 CONNECT 与 HTTP/2。1.26.9 起 `httputil.ReverseProxy` 对 CONNECT 一律走 ErrorHandler，回落改由 `probeFallbackConnect` 转发（见 pdnd-kernel 规则文件） | `kernel/probe_resistance_test.go` 的 `TestNaiveProbesServeFallback` |
+| naive 入站：`kernel/naive.go`（`http.Server.Protocols` 开 HTTP/1 与 h2） | net/http 的 CONNECT 与 HTTP/2。1.26.9 起 `httputil.ReverseProxy` 对 CONNECT 一律走 ErrorHandler，回落改由 `probeFallbackConnect` 转发（见 pdnd-kernel-accept 规则文件） | `kernel/probe_resistance_test.go` 的 `TestNaiveProbesServeFallback` |
 | 防探测回落：`kernel/probe_fallback.go`（x/net 的 `http2.Server.ServeConn`，理由见代码注释；升 Go 1.27 时 ServeConn 改由 net/http 实现，到时重采 HTTP/2 指纹再看能不能换掉）、`probe_fallback_http.go`（`httputil.ReverseProxy`） | 回落站点的 HTTP/1.1、HTTP/2 响应形状 | 同一文件里的其余测试：Reality / TLS / Trojan 回落、`TestParseProbeFallback` |
 | ShadowTLS 诱饵中继 | TLS 记录层与超时 | `internal/nativewire/shadowtls/service_test.go` |
 | REALITY over QUIC / H3 | `internal/reality` 与 `internal/realityquic` 对标准库 crypto 的引用 | `kernel` 的 `TestNativeRealityH3RoundTrip`、`cmd/pandora-h3-probe` 的 `TestProcessProbeRoundTrip` |
@@ -186,7 +186,7 @@ dependabot 不管下面五个：登记处是 `.github/dependabot.yml` 两个 gom
 - GHSA-vvgj-x9jq-8cj9（HTTP/3 trailer 解码不限解码后大小，上游 v0.59.1 修，438abf0e4673）：11-30 先在使用方挡住（XHTTP H3 的 `rejectH3RequestTrailers`、hy2 MASQUE 的 `masqueTrailerGuard`），`internal/realityquic` 摘了上游修复。使用方的这两层只管解出来的 trailer 占多久，管不了解码那一下的峰值（独立审查实测，认证前 16 条流）：
   - `github.com/apernet/quic-go`（普通 TLS 的 XHTTP H3）：`v0.59.0-mod-rename` 分支没有修复；`server_max_header_bytes` 缺省 8KB 时峰值小，调到 1MB 时 HeapInuse 峰值涨约 1.7GB。`v0.60.0-mod-rename` 到 `v0.65.0-mod-rename` 各分支都带解码后上限（`git ls-remote` 核过），**DU3 先做这一项**：升上去就补上，之后复核 `rejectH3RequestTrailers` 还要不要留。在那之前不收紧 `server_max_header_bytes` 的可配范围。
   - `github.com/sagernet/quic-go`（hy2 MASQUE，HY3 的 masque / auto 模式）：v0.59 线到 mod.5 为止没有带修复的版本，`v0.61.0` 以后的线又被 Salamander 发送路径卡住（见下面「坑」），DU3 补不上。MaxHeaderBytes 缺省 1MB，峰值涨约 1.9GB。现在接受（HY3 是实验协议、后台缺省隐藏、线上没启用、要有效口令）；**HY3 放开之前必须先补上**：fork 一份 http3 摘 438abf0e4673，或等 sagernet 出带修复的版本。细节见 `.agents/rules/pdnd-forks.md` 的 hysteria2 一条。
-  - guard 依赖 http3 的两处内部行为（`WithContext` 在第一次读请求体之前；trailer 在 Read 里同步解码、那次 Read 返回 `(0, nil)`），升任何一条 quic-go 线都要复核，见 `.agents/rules/pdnd-kernel.md` 的 XHTTP 一条。
+  - guard 依赖 http3 的两处内部行为（`WithContext` 在第一次读请求体之前；trailer 在 Read 里同步解码、那次 Read 返回 `(0, nil)`），升任何一条 quic-go 线都要复核，见 `.agents/rules/pdnd-kernel-protocols.md` 的 XHTTP 一条。
 
 ## 坑
 

@@ -5,46 +5,14 @@ globs:
 
 # 支付与渠道模块
 
-- 易支付（EPay）约束：
-  - 支付方式是渠道自己的代号（不写死）：小写字母开头、只含小写字母数字下划线、至多一个点（`epayMethodPattern`，如 alipay、wxpay、qqpay、usdt.binance）；`methods` 为空时用 `default_method`。
-  - 以 `usdt` 开头的是链上 USDT（`epay.OnChainMethod`，前缀不收紧，11-30 定），归发布开关 `release.billing.onchain` 管：关着时 `providerMethods` 不列、`BeginIntent` / `resolveMethod` 点名用它回 422 `method`；在途意图、回调入账与已收的钱不看开关。Coinbase 等别的渠道不归它管。开关初值由迁移 00210 按升级时是否在用种（启用的易支付渠道能选到 usdt* 方式即开，否则关）。
-  - 协议规范：金额为元单位十进制字符串（`money.FormatProvider`）；MD5 签名参数名 ASCII 升序拼接，末尾直接拼商户密钥（不做 URL 编码）；异步通知为 GET 请求，处理成功必须回纯文本 `success`；无渠道事件 ID，以 `trade_no:TRADE_STATUS` 合成幂等键。
-- 加密货币渠道（适配器在 `provider/btcpay`、`provider/coinpayments`，外部 HTTP 一律走 `internal/pkg/safehttp`）：
-  - BTCPay Server（Greenfield）：凭据 = Store ID（商户号位）+ API Key（密钥位）+ Webhook 密钥，都封存。按人民币（`provider.FiatCurrency` = CNY，全系统只此一处写币种代码）建发票、跳 `checkoutLink`；人民币发票要商店的汇率源支持 CNY，属商店配置；Webhook 在 BTCPay 商店里配（后台渠道卡显示回调地址），`BTCPay-Sig: sha256=hex(HMAC-SHA256)` 常数时间比对，验签通过后按发票号回查，金额币种状态一律以回查为准。只有 `Settled` 且附加状态不是手动标记（`Marked`）或部分付款（`PaidPartial`，商店开了付款容差时出现）才算成功；`Expired` / `Invalid` 算失败；部分付款不算成功，留证据给后台线下处理。事件 ID = `发票号:状态[:MARKED|:PARTIAL]`。
-  - CoinPayments（新版 v2 REST，`https://a-api.coinpayments.net`）：凭据 = Client ID + Client Secret。请求与回调同一种签名：`base64(HMAC-SHA256(secret, BOM + 方法 + 完整 URL + ClientID + 时间戳 + 请求体))`，回调还核对 `X-CoinPayments-Client` 与时间窗（±5 分钟），URL 用建发票时登记的回调地址（`NotifyURLs` 候选）。只有 `completed` 算成功；`cancelled` / `timedOut` / `deleted` 算失败；任一笔付款实收低于应收按待定（部分付款不算成功）。法币 ID 按 `provider.FiatCurrency` 从公开接口查，包级缓存 24 小时；查不到 CNY 时建单直接报错，不做换算。
-  - 两个适配器都：渠道回传的法币币种须等于 `provider.FiatCurrency`、金额与意图一致，不符拒绝；不跟随跳转；Raw 与日志里不出现 API Key、密钥。
-- 用户手续费（代码里叫 surcharge，区别于渠道成本 `Fee`）：
-  - 每个在线渠道「固定 + 比例」（`fee_fixed` 元、`fee_percent` 百分比），缺省 0；线下渠道库里 CHECK 不许设。公式 `Surcharge(应付) = 应付 × 比例 / 100 + 固定`，向上取整到分（`service/surcharge.go`）。
-  - 发起支付时意图金额 = 订单应付 + surcharge，`surcharge_amount` 记在意图和收款上；最低付款额按应付判断。入账时 `SettleInput.Amount = 实收 − surcharge`（等于订单应付，订单那边的核对不变），`SettleInput.Surcharge` 交给账本单独贷记 `platform_revenue / payment_surcharge`，不计入佣金基数、不改订单总额。
-  - 迟到进挂账时只有 `实收 − surcharge` 进 `late_payment_suspense` 和挂账案金额（以后转余额只转这部分），surcharge 照记手续费收入。
-  - 用户端 `GET /v1/payment-methods?amount=<分>` 每种方式带这张单的 `fee` 与 `total`；用余额付不收手续费。
-- 最低付款额两套口径：报价、建单、后台开单预览按「启用且收新单的在线渠道里最小的 `min_amount`」判能不能下单（`MinPayment` / `repo.MinAcceptingAmount`，线下渠道不算）；发起支付 `BeginIntent` 按所选渠道判（按订单应付、不含手续费），低于回 409 `below_method_minimum`（`errBelowMethodMinimum`：「这个付款方式最低付 ¥X，请换一种付款方式」）。用独立码而不是普通 `conflict`：用户端对普通 409 会刷新订单、仍待付就报「被新的发起取代」让用户重试。`GET /v1/payment-methods` 每种方式恒带 `min_amount`（分），用户端据此把付不了的方式置灰。
-- 回调地址：`notifyBase` 优先用 settings 的 `payment.notify_base_url`（后台 `GET/PUT /v1/payment-settings`，生产只收 https，`AllowPrivateHosts` 时也收 http），存的值不可用就回退站点地址（settings 的 `SiteURL`，后台可改的主域名）；回调地址 = 前缀 + `/v1/webhooks/payments/<渠道代码>`。验签候选 `notifyURLCandidates` = [当前前缀拼的, 再按 `SiteURLAliases` 逐个拼：当前主域名、改之前的那个、配置的]，去重；改前缀或改主域名前建的发票仍能验过。回调地址只进 CoinPayments 的签名（易支付按商户密钥签参数、BTCPay 按 Webhook 密钥签请求体，都不含地址），所以候选只在 CoinPayments 的 `adapterFor` 里算。回跳地址：用户端传来的地址在任一别名下就用，否则当前站点的 `/#orders`。后台 `GET /v1/payment-settings` 的 `public_base_url` 回显当前生效的站点地址。
-- 发起支付两段式（`intent.go`），渠道调用不在数据库事务里：
-  - `BeginIntent` 在调用方事务里（order.Pay 持订单行锁）：校验、锁在途意图；同渠道同方式同金额、未过期且已建好收银台的直接复用；另一张**占位意图**（`requires_action` 且 `redirect_url = ''`）建单还不到 `intentCreatingWindow`（30 秒）时回 409 `payment_in_progress`（「支付正在发起，请稍候」，订单仍可付，前端退避重发）；其余在途意图作废，插一条新的占位意图。不调渠道。
-  - 「建单中」一律按库时钟判断：`payment_intents` 的 `created_at` / `updated_at` 由库默认值 `now()` 写（`InsertIntent` 不传；PG 的 `now()` 是 BeginIntent 那笔事务开始的时刻，比插入早毫秒级），窗口在 SQL 里比（`repo.IntentCreatedWithin`），不拿应用机时钟和库里的时间比。`TestBeginIntentWindowUsesDBClock` 断言 `created_at = now()` 并把应用时钟拨慢 5 分钟来钉这两点。
-  - 调用方提交后，`CompleteIntent` 在事务外调渠道 `CreatePayment`，再开短事务按 `WHERE status = requires_action AND redirect_url = ''` 回写收银台信息和 `provider_ref`。
-    - 入口断言不在事务里：`pkgtx.InTx(ctx)`（只在 `tx.Manager.Do` 回调里为真；测试的 `testkit.TxCtx` 不算）为真时记 Error、回 `internal_error`，不联网。
-    - 总时长 `completeIntentBudget` 15 秒 = 渠道 12 秒 + 落库 `completeIntentPersistTimeout` 3 秒。必须低于 nginx 的 `proxy_read_timeout`（20 秒，`deploy/nginx-pandora.conf`）和面板请求超时：否则 nginx 先给用户回 504，用户以为失败再点，后端这次其实建好了，白白多出一张作废的发票。`safehttp.Timeout` 单请求 6 秒，CoinPayments 冷缓存（先查法币 ID 再建发票）两次请求也在 12 秒内。
-    - 0 行 = 占位已被作废（并发再点、订单取消或超时），回 409 `conflict`；渠道已返回发票号的，仍另开短事务把 `provider_ref` 记到那条已作废的占位上（`repo.SetIntentProviderRef`，只在为空时写），以后这张发票被付了能按单号找回来源。前端收到 `conflict` 先刷新订单再判断能不能付。
-    - 渠道失败或返回不合格时作废占位、回 503，再点支付会以 `订单号-序号` 重建。落库用 `context.WithoutCancel` 加 3 秒超时，用户断开也不留半状态。
-  - 链上 USDT 一类渠道给页内付款信息（`provider.Display`）时，意图的 `expires_at` 收紧到渠道锁定期限；过了它再调 `POST /v1/orders/:id/pay` 不复用，作废旧意图、以 `订单号-序号` 重新建单，拿到新地址（用例 `TestOnChainPayAfterExpiryGetsNewAddress`）。`IntentResult.DisplayQR` 是收款地址的 PNG 二维码 data URL（`service/display_qr.go`，boombuler/barcode，同两步验证 setup 的做法；内容只有地址），新建与复用都现画；画不出来记 Warn、为空串不拦付款。order 的 `payDisplay` 把它放在 `display.qr`（omitempty）。已知缺口：渠道在锁定期限前就判了超时（`Display.Expired`）时，期限到之前再点仍复用、回 `expired: true`。
-  - 进程在两段之间退出留下的占位意图，30 秒后再点支付时被作废重建；巡检照常会查它。
-  - 产品代码里只有 `CompleteIntent` 调 `CreatePayment`；测试用的一步建单 `CreateIntent` 只在 `helpers_pg_test.go` 里。
-- 商户单号（`outTradeNo`）：
-  - 订单首次支付使用订单号；后续重新发起支付使用 `订单号-序号`（`CountIntents` + 1，上限 64 字符）。
-  - 回调与查单优先按 `out_trade_no` 查找对应的在途支付意图（`IntentRequiresAction`），意图记录对应渠道与方式快照。
-- 回调与查单入账主链：
-  - 回调 `HandleWebhook` 与查单 `Query` 均统一收拢至 `recordPayment` / `recordPaymentTx`。
-  - 发票绑定：意图有 `provider_ref`（BTCPay、CoinPayments 建单时存的发票号）时，这次的渠道单号必须等于它（同店别的发票、孤儿发票、几套系统共用账户撞单号）；易支付不存 provider_ref，不受影响。
-    - 不一致：记 Error 日志，`recordPayment` 在入账事务回滚后另开事务落一条证据事件（`payment_events`，`provider_event_id` = `ref_mismatch:` + 原事件号（截到 180 字节）、`processing_status = ignored`、`raw_payload` 只放 `reject` / `event_id` / `out_trade_no` / `channel_ref`），再回 `ErrProviderRefMismatch` 整笔拒收。原事件行随入账事务回滚、不占去重键，渠道重投时每次都重新核对；证据按原事件号去重（`InsertEvent` 撞键不插），同一事件只留一条。这两点由 `record_ref_pg_test.go` 的真提交用例（`newCommitEnv`）钉住，改这里别换回 `newEnv`。
-    - **CoinPayments 例外：不一致不拒收**（用户 11-30 定接受现状）。官方文档没写明建单响应 `invoices[].id` 与回调 `invoice.id`（及按 id 查发票的 `id`）是同一个号，拒收可能让全部付款卡住，所以 CoinPayments 不一致只记 Error 日志、照常入账、不落证据（`record.go` 的 `AdapterCoinPayments` 分支，守卫 `TestWebhookProviderRefMismatchCoinPaymentsLogsOnly`）。代价是上面这道核对防的几种情况对 CoinPayments 不设防。以后要收紧，先在 CoinPayments 沙箱付成几笔，查 `payments` 连 `payment_intents`、`payment_providers`（`adapter = 'coinpayments'`）里 `provider_ref` 非空且不等于 `provider_payment_id` 的行：0 行说明两个号相同，删掉这条分支、把用例改成与 BTCPay 一样拒收并落证据；有不同的行就改成建单时存回查用的那个号。
-  - 防重与幂等：按 `(ProviderID, PaymentRef)` 加咨询锁（`LockPaymentKey`），已入账记录比对金额，一致标记 `AlreadyHandled`，不一致回 409。
-  - 结算保存点：调用 `Settler.SettlePayment` 前开启保存点 `payment_settle`。结算报错回滚至保存点；若返回 `NotPayableError` 则转入挂账（`CaseReleasedOrder`, `CaseExcessCapture`, `CaseIneligibleSubscription`, `CaseArchivedPlan`），并在同一事务落 `late_payment_cases` 与 `late_payment_suspense` 账目（`quarantine`）。
-  - `archived_plan`（用户 10-16 定）：订单行商品已停售，指独立节点商品下架与套餐已删除（软删）（order 的 `productArchivedFor`）；代号与文案沿用旧名。线上收款走 `afterSettleArchived`（`service/archived.go`）：调 `Settler.CloseArchivedOrder`，在 order 释放券之后、释放余额冻结之前回调里记挂账，紧接着 `applyLateCase`（与后台 `ApplyLatePayment` 共用：`late_payment_applied` 分录、案转 `applied`、`resolution_reason` 固定为 `archivedApplyReason`、审计 `late_payment.applied`；转入时用 `systemActorCtx` 清掉登录主体与请求元数据，审计与账本 actor 固定为系统）。不记订单收入；surcharge 照记手续费收入、不退，挂账与转入余额都只有 实收 − surcharge（用户 10-16 定「手续费不退」，用例 `TestWebhookArchivedPlanFeeAndSurcharge` 钉住两笔分录）。不新增账本种类，不发站内信（挂账本来就不发）。线下收款（`RecordOffline`）回 `ErrArchivedPlanOffline`（409「套餐已归档，不能开通」），不挂账。同一笔收款重放按 (渠道, 流水号) 去重，不会二次入余额；订单关掉后别的收款再到按 `released_order` 挂账等后台处理。
-  - 订单结清后自动作废该订单名下其他在途意图（`CloseOrderIntents`）。
-- 渠道退款通知（`late_refund.go` 的 `closeLateOnRefundEvent`）：这笔收款有还在挂账的案、且退款不小于实收时自动收口为原路退款（`refundLateCase`，系统角色）。其余情况不自动动钱（11-30 定：不自动从余额扣回），事件按 ignored 收尾，但记 Warn、写审计 `payment.refund_unhandled`（资源是那笔收款，找不到时为空）、经 `Alerter` 端口进后台告警中心（notify 的 `RaisePaymentAlert`，来源 `payment`、级别警告；去重键 `payment_refund:<渠道事件 id>`）：找不到收款（没带流水号或退款先于付款成功到达）、收款没有挂账案（正常结清的单被退款）、案已 applied（迟到款已转入余额又被退）、部分退款。案已 refunded 的重复通知只记 Info。日志、审计、告警只写渠道代号、收款与订单 id、挂账案状态与金额，不写密钥、报文与邮箱。用例 `TestRefundCallbackUnhandledAlerts`、`TestRefundCallbackClosesLateCase`。
-- 退款通知先于付款成功到达（`service/refund_first.go`，用户 12-08 定，迁移 00220）：退款通知按 `LockPaymentKey` 与同流水号的成功通知串行（两边都在插完事件后拿锁）。成功通知后到、同流水号已有验签的 `payment.refunded` 事件时：照常插收款行，但不调 `SettlePayment`（不开通、不返佣、不记订单收入），经 Settler 的 `CloseRefundedOrder` 关单（`cancel_reason = payment_refunded`，锁序同 `CloseArchivedOrder`），在回调里按 `refund_before_success` 记挂账；此前任一条退款事件报的金额（`payment_events.amount`，00220 起记）不小于实收时当场 `refundLateCase` 收口为原路退款，部分退款或金额不明（旧事件没记金额）留在挂账、经 `Alerter` 进告警中心（去重键 `payment_refund_first:<事件 id>`）。都写审计 `payment.succeeded_after_refund`。多条退款事件取最大一笔、不相加（相加可能把重发算成两倍）。成功每次都按（渠道, 流水号）查退款事件，走部分索引 `payment_events_refund_ref_idx`。用例 `refund_before_success_pg_test.go`。
+这份只放全模块共用的安全与查单约定。其余按子领域拆在下面几份，改到对应代码时自动加载；要用到某一条而它没加载时，直接打开那份。动钱的改动另对照 `money-checklist.md`。
+
+| 文件 | 管什么（原来这份里的哪几条） |
+| --- | --- |
+| `module-payment-providers.md` | 易支付与加密货币渠道的适配器约束、删渠道 |
+| `module-payment-intent.md` | 用户手续费、最低付款额、回调地址、发起支付两段式、商户单号 |
+| `module-payment-record.md` | 回调与查单入账主链（发票绑定、幂等、结算保存点、`archived_plan`）、渠道退款通知、给 order 的读接口、数据巡检 |
+
 - 安全与查单约定：
   - 渠道凭据经 AAD 加密封存（`sealer.Seal` / `Open`），数据库不存明文密钥。
   - 密钥只写不读：后台渠道列表 `GET /v1/payment-providers` 不回 `key`、`webhook_secret`，只给 `has_credentials`、`has_webhook_secret` 和 `key_info` / `webhook_secret_info`（`last4` 末 4 位，密钥不足 8 个字符为空串，见 `crypto.SecretTail`；`updated_at` 与 `updated_by` 修改人邮箱，来自和凭据一起封存的 `*_changed_at` / `*_changed_by`，建渠道或真换了那一项时由 `stampChanged` 记登录主体；早于这项记录的凭据为 null；没设整项为 null）；`merchant_id`、`notify_domain` 不是秘密，照常回显。`PUT /v1/payment-providers/:code` 密钥留空表示不改；改了 `base_url` 又没给新密钥回 422（「改了站点地址，需要重新填写密钥」，防止把旧密钥发给新地址）。前端渠道弹窗同一口径（密码框、留空不改）。守卫 `TestListProvidersResponseHasNoSecretFields`（handler 字段白名单）、`TestListProvidersNeverReturnsSecrets`、`epay_e2e.sh` 第 7 节、`admin_e2e.sh` 第 10 节。
@@ -53,6 +21,3 @@ globs:
   - 外部 HTTP 客户端统一用 `safehttp.Client(allowPrivate)`（包级两个共用客户端，适配器重建时复用连接）：不走环境代理、不跟随跳转、在拨号层执行 `safehttp.CheckDialAddr`，按解析后的真实 IP 拦截内网、环回与元数据地址（防 SSRF 与 DNS 重绑定），响应用 `safehttp.ReadBody` 限 256 KiB；单请求超时 `safehttp.Timeout` 6 秒（易支付与巡检查单也受它约束）；生产环境严禁开启 `AllowPrivateHost`。
   - 查单结果的 `QuarantineKind`（`query.go` 的 `quarantineKindOf`）：这次进了挂账用这次的；渠道说的那笔钱此前已入账（`AlreadyHandled`，回调先到或上一次查单已补记）时读那笔收款的挂账案（`repo.LateCaseKindOf`），正常结清的回空。用户端与后台据此分「订单关了才到账、已转余额 / 等后台处理」，不只说已入账（用例 `TestQueryAlreadyRecordedCarriesQuarantineKind`）。只改查单的结果，`RecordResult` 对回调、线下收款的含义不变。
   - 主动查单（`Query`）禁止在外部事务内或持有订单锁时调用，避免与回调入账加锁顺序交叉死锁。后台查单必须落审计记录。
-- 给 order 的读接口（`service/history.go`）：`OrderHistory` 是一张单的支付尝试与收款（意图带用户选的 `Method`，收款的 `Method` 渠道没回时取意图的）；`OrderSummaries` 一批订单一条 SQL（`repo.OrderSummaries`），给 HasIntent、渠道（有收款取最近一笔收款的，否则最近一次意图的）与 `Method`（只取最近一笔收款的方式，线下收款是 `offline`，没有收款为 nil）、`ProviderPaymentID`（最近一笔收款的渠道单号；渠道名、方式、单号只在真有收款时填）。后台订单列表的「渠道」列与管理员收款提醒（order 的 `PaidForNotify`）都靠它，不许改成逐单查或在 order 里连 payments、payment_providers。
-- 数据巡检（report:integrity，见 `module-report-audit.md`「数据巡检」）：`service/integrity.go` 的 `SettledPaymentsSince` 给 `paid_at` 不早于窗口起点、没进挂账（`late_payment_cases.payment_id` 反连接）的收款与订单，report 再经 order 的 `UnsettledAmong` 核状态，算「收款了订单却没付」。前提是收款行与 Settler 结算同事务、订单不收就同事务开挂账案；改这条路径时同步该检查与运维手册第 16 章。
-- 删渠道（`service/provider_delete.go`，`DELETE /payment-providers/:code`、预检 `GET /payment-providers/:code/delete-preview`）：锁渠道行 FOR UPDATE（挡住同时插进来引用它的意图与事件），在保存点里试删；从没有过支付意图、收款、回调事件的物理删除，外键拦下的软删：`deleted_at` / `deleted_by` 并停收新单（CHECK `payment_providers_deleted_closed`），从后台默认列表与用户端付款方式里消失，订单与收款记录照常显示原名。`BeginIntent` 先给渠道行加 FOR KEY SHARE（`repo.KeyShareProvider`）：与删除的 FOR UPDATE 互斥，删除提交后读到的是停收新单、回 `ErrProviderPaused`，不在删掉的渠道上新开意图；与后台改渠道的 FOR NO KEY UPDATE 相容（用例 `TestBeginIntentWaitsForProviderDeletePG`）。「启用」原样保留：在途支付、迟到款、退款回调照常按这把密钥核对入账（停用会让回调被拒）。线下收款是内置渠道，删不掉（`Blocked`，`Fix = billing.providers`）。预检用同一条 DELETE 试删再撤回，返回删除方式、意图数（其中还在等付款的）、收款数、回调事件数。列表 `deleted=1` 只列已删除的，带删除时间与删除人邮箱；已删除的不能再启停、编辑、删除（`ErrProviderDeleted`）。审计 `payment_provider.delete` 不记凭据。

@@ -375,7 +375,7 @@ var errH3RequestTrailer = errors.New("xhttp: http3 request trailers are not acce
 // 1.7GB（GC 后回到 1.4MB）。apernet 的 v0.60.0-mod-rename 起各分支带解码后上限，
 // 升上去（DU3）才补得上。
 //
-// 依赖 http3 的两处内部行为（升 quic-go 时复核，见 pdnd-kernel 规则文件 XHTTP 一条）：
+// 依赖 http3 的两处内部行为（升 quic-go 时复核，见 pdnd-kernel-protocols 规则文件 XHTTP 一条）：
 // 请求的 WithContext 发生在第一次读请求体之前，解 trailer 的闭包写的就是交给处理器的
 // 这个 req；trailer 在 Read 里同步解码，那次 Read 返回 (0, nil) 时 req.Trailer 已经
 // 填好。

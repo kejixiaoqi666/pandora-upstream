@@ -1,0 +1,44 @@
+---
+globs:
+  - "pdnd/sniff/**"
+  - "pdnd/kernel/sniff_*.go"
+  - "pdnd/kernel/block_billing_test.go"
+  - "pdnd/kernel/nativecore.go"
+  - "pdnd/kernel/udp_route_guard*.go"
+  - "pdnd/kernel/shadowsocks_udp_route*.go"
+  - "pdnd/kernel/datagram_downlink.go"
+  - "pdnd/kernel/datagram_relay.go"
+---
+
+# NativeCore 数据面：按需嗅探
+
+`pdnd-kernel.md` 的子领域（总则与其余子领域的索引在那份）。
+
+## 按需嗅探（应用层协议）
+
+- 嗅探器在 `pdnd/sniff`，不 import sing-box：`StreamSniffer` 认 TLS ClientHello 的 SNI（可跨多条记录拼）、HTTP/1 的 Host、BitTorrent 握手；`QUICSniffer` 认 QUIC v1 / v2 Initial 里 ClientHello 的 SNI（按偏移拼 CRYPTO 帧，可跨多个包）。取值常量 `tls` / `http` / `quic` / `bittorrent` 就是 `app_protocol` 条件的取值（`sniff.Transport`：quic 只在 UDP 上认，其余只在 TCP 上认）：route 编译时用 `sniff.Known` 校验，面板 `appProtocols` 与后台各一份，加一种协议三处一起加。
+  - 只读不改：输入是客户端的首段数据，所有长度先过 `reader` 的越界检查（`bytesN` 按 uint64 比），读不全回「没下结论」，格式不对回「不是」。看的字节有上限：流 `MaxBytes`（18KiB，`StreamSniffer` 自己截断，攒满即下结论，之后的字节不参与，结论与客户端怎么分块无关；调用方照样把全部字节按序转交），QUIC 的 CRYPTO 16KiB。
+  - 增量解析：`StreamSniffer` 的解析位置、拼好的握手正文跨 `Add` 保留，每个字节只看常数次，收全之前只看握手头 4 字节判断收没收全（`helloComplete`），不重拼重解。守卫 `TestStreamSnifferSlowDripIsLinear`（字节多 4 倍用时不到 8 倍；每次从头重解 TLS、重找 HTTP 长行的换行都红）、kernel 的 `TestSniffConnSlowDripIsLinear`，以及 `FuzzStream` 里「切成两段喂与一次喂完结论相同」。ClientHello 收全即下结论，后面的 0-RTT、早期数据不再看。
+  - 域名只收规整后的小写 ASCII（`normalizeDomain`），是 IP 字面量的丢掉。
+  - 守卫：`sniff_test.go`、`quic_test.go`（RFC 9001 / 9369 的 Initial 向量，加 quic-go 真客户端 v1 / v2 采包）、`fuzz_test.go`（`FuzzStream`、`FuzzQUICPackets`、`FuzzQUICPlaintext`，找到的崩溃输入收在 `testdata/fuzz/`）。改了解析跑 `go test -run '^$' -fuzz '^FuzzStream$' -fuzztime 5m ./sniff`（另两个同样），新崩溃输入留在 testdata。
+- 内核包装（`kernel/sniff_conn.go`、`kernel/sniff_packet.go`）：先不建上游，攒客户端的首段数据交嗅探器，下了结论、攒满或到 `runtime.sniff_timeout_ms`（缺省 300ms，1–5000，`SetSniffTimeout`）就按嗅出的结果建上游，再把攒下的数据原样先发。
+  - TCP 的 `sniffConn` 与 UDP 的 `sniffPacketConn` 共用 `sniffGate`：状态 pending → dialing → settled，建上游在锁外做；超时经 kick 叫醒在等的读写；拨号 ctx 与入站 ctx 脱开（`context.WithoutCancel` 加 `sniffDialTimeout` 15 秒），Close 立刻中止等待。UDP 最多攒 `sniffMaxPackets`（8）个包，第一个包不是 QUIC 就立刻建上游。
+  - 上游建好后先 `attach` 再写攒下的数据：之前设的截止时间补上去，写首批期间的 Close 与截止时间直接作用在上游上（上游不读时这次写会挂住，不能等写完才让收尾够得着）。守卫 `TestSniffConnFlushObeysDeadlineAndClose`。
+  - `sniffPacketConn.WriteTo` 从不等建上游：SS 的读循环是整个入站共用的，一个会话的中转握手慢会卡住所有用户的 UDP。下结论后建上游另起 goroutine；建好之前到的包有界排队（`sniffQueueMax`、`sniffQueueBytes`），满了丢；排空与定下来在同一把锁里做，之后的包不会插到排队的包前面；建上游失败由之后的读写报出来。守卫 `TestSniffPacketConnWriteToNeverBlocksOnListen`（一个会话卡在建上游，另一个会话照常发出）。
+  - 计费：调用方按 `WriteTo` 的返回值记上行流量。攒下、排队、交给解析 goroutine 的包这时还没发出、之后可能被丢（队列满、建上游失败、解析失败、连接关了），`WriteTo` 返回 0；`connect`、`resolveAndWrite` 真写出去以后按上游收下的字节经 `billUplink` 登记的回调补记到调用方会话的上行（协调线程 12-01 定）：丢的不计，发出去多少计多少，不多扣、也不白给。只返回 0、不补记的话没有上界（客户端发得比上游写得快时会话一直定不下来，300ms 约 9.5MB 不计费；反复开短会话每个会话都白拿开头那几个包）。按返回值计上行的调用方都要在 `ListenUDP` 之后、第一次 `WriteTo` 之前登记：SS（`establishUDPSession`）、hy2 / TUIC（`relayHy2UDP`）、Juicity、Trojan、VLESS、VMess、VMess mux、SOCKS5、Mieru（`core/mieru` 不能 import kernel，按 `SetUplinkBill` 方法集断言后登记），UoT 一族（UoT、sing-mux、VLESS mux）经 `uotUDPLimits.bill`，由 `uotRoutedPacketConn` 对每个目标建上游时登记；sing-mux 先占住用户计数器再建路由连接，收尾时先关上游再放计数器。不许按负载长度计：嗅探后才被拦截的包目标一个字节没收到，却会按全长扣用户流量；按返回值计却没登记的话，嗅探排队后才发出的包漏计。Mieru 与其他协议同一口径按负载计，不按整条客户端隧道计（不计 SOCKS5 应答与 UDP 封帧，被拦、超限的不扣）：TCP 按写进上游、写回客户端的字节（`countedWrites`），UDP 按每包 `WriteTo` 实际发出的字节加补记、回包按负载；限速仍套在整条隧道上。排队上限按定下来之前累计的包数、字节算，排空不清零，会话总能定下来。守卫 `TestSniffPacketConnBillsExactlyWhatWasSent`（返回值加补记等于上游收下的字节：包数、字节两种上限，客户端比上游快（上游每包 20µs、客户端每 5～20µs 一包，还要定得下来），反复开短会话，建上游失败、解析失败；撤掉补记、排空清零累计都红）、`TestSniffedUDPUplinkIsBilledPerProtocol`（经真实 hy2、TUIC、Trojan、VLESS、SS、Juicity 入站，用户计到的上行等于回显收到的字节，撤掉任一处 `billUplink` 那一格红）、`TestUOTSniffedUplinkIsBilled`。
+  - 被超限或规则拦截的连接一律不扣用户流量（12-03 定）：守卫 `kernel/block_billing_test.go`，经真入站，TCP（VLESS、VMess、Trojan、SS）发 BitTorrent 握手，UDP（hy2、TUIC、SOCKS5、VMess、VMess XUDP、Trojan、VLESS、SS、Juicity）发真 QUIC Initial，每种三格：直连对照（计费等于目标收到的字节）、嗅探后拦截、超限（目标收 0、用户计 0）；mieru 的 TCP、UDP 另一组同样三格，目标回显，直连对照的上下行都要等于回显的字节（不计应答与封帧）。多目标 UDP 会话（Trojan、mieru、Juicity）里已开的目标写不出去（嗅探后才判成拦截）时只收掉这个目标、丢这一包，会话与别的目标照旧，再发往它时重建；守卫 `conn_quota_udp_session_test.go` 的「嗅探后拦截」子测试。嗅探包装在上游定下来之前的 `LocalAddr` 是 `0.0.0.0:0`，不能是空 IP（mieru 拿它写 SOCKS5 应答，空 IP 会写不出去、断连）。
+  - 嗅出的只用来匹配规则（`sniffedMeta` 填 `route.Meta.AppProtocol`，目标没有域名时补 `Domain`；客户端给了域名就不覆盖，`Meta.IP` 保留客户端给的），拨的始终是客户端给的目标，不做 destOverride。以后要改成按嗅出的域名改写目标，必须同时清掉 `Meta.IP`，并走按需解析 IP 规则那条「解析一次、拨号用同一份」的口径（`pdnd-kernel-route.md`）。
+  - **嗅出的只能多拦、不能少拦**（协调线程 12-01 定）：SNI、Host 是客户端自己填的，「域名 → 直连」排在「端口 → 拦截」前面时，伪造放行的域名就能连上本来被拦的目标。所以 `routedDataPlane.sniffs` 先按嗅探前的 meta `Select`，是 block 就直接拦、不嗅探（也省了这次嗅探）；不是 block 的才嗅探，嗅探后判成 block 照样拦。留下的已知限制：客户端可以伪造 SNI，在几个非拦截的出站之间挑一个（如挑某个中转），后台说明写了。守卫 `TestForgedSNICannotLoosenBlock`（去掉嗅探前的查就红）、`TestSniffedDomainCanStillBlock`。route 层自己仍按首条命中（`TestHardBlockMustPrecedeSniffedAllow` 钉的是 Engine 的语义）。
+  - 访问留证：嗅探补了域名的连接，目标记成「真实地址 sniffed:域名」（`sniffedAccessHost`，截到面板 dst 列的 255 字符；面板的目标筛选是包含匹配，地址与域名都搜得到），不能只记嗅出的域名。守卫 `TestSniffedAccessRecordsRealTargetAndDomain`。
+  - 嗅探期间分流可能热换，旧的 runtime 已经关了（出站集合关掉后什么都拨不出去，direct 也一样）：拨号闭包按拨号这一刻的 `currentRuntime()` 拨；而且原始 meta 要在这个 runtime 上再判一次（`dialMeta`），是 block 就按原始 meta 拨（选出的就是 block），不然「旧规则放行、等 ClientHello 时换成『域名 → 直连、端口 → 拦截』」能用伪造的 SNI 拨通。守卫 `TestSniffHotSwapUsesNewRules`（TCP、UDP 各一遍，真的换规则：新规则按端口拦的必须拦；新规则放行的必须拨通，用旧 runtime 拨就红）。
+  - 只对用得上的连接嗅探（`route.Engine.NeedsSniff`）：按规则顺序，第一条「现在不中、补上嗅探信息才可能命中」的规则排在任何一条已经命中的规则之前才嗅探；已有 `AppProtocol` 的不再嗅探。「可能命中」用编译期生成的 `sniffProbe` 判：`app_protocol` 当作嗅出的是规则取值里在这条连接的传输层上嗅得出的一个（TCP 上的 quic、UDP 上的 tls / http / bittorrent 嗅不出，只要这类的规则不触发嗅探，免得 SSH、SMTP 这类服务端先说话的连接白等超时），目标没有域名时再去掉域名类条件与含域名的规则集。已经命中的规则补上嗅探信息也不会变（客户端给的域名不被覆盖）。`Engine.sniffable` 记着有没有这类规则，没有时 NeedsSniff 只是一次布尔判断。`Match` 的 `match` 只在末尾多一次 `appProtos` 判空，不要为嗅探把它改成三值判定：那样每条带域名条件的规则多约 2 ns（同机基准 +3%–7%）。守卫 `route/sniff_rule_test.go`（`TestNeedsSniff`：NeedsSniff 恒真、去掉「已命中就不嗅探」、域名已给时不再看域名条件、含域名的规则集不当作待定，都红）。
+  - 接线在 `routedDataPlane.DialTCP` / `ListenUDP`（`nativecore.go`）：要嗅探时返回 `sniffConn` / `sniffPacketConn`，选出站、分流规则审计计数、访问留证、节点总带宽都在真正拨号的闭包里按补全后的 meta 做（`dialWith` / `listenWith`：一次 `Runtime.route` 同时出出站、审计编号与按需解析的结果，嗅探与不嗅探走同一处）；一条连接只计一次审计，嗅探前的 `sniffs` 只 `Select`、不计。守卫 `TestSniffedConnectionCountsAuditOnce`（写在 app_protocol 上的审计规则按嗅出的协议计，TCP 的 tls、UDP 的 quic 各一格；嗅探前的 meta 会命中的那条不计；嗅探前已拦的计拦截规则）；总带宽套在真上游上，嗅探包装在最外层（`DirectRead` 交出的是带宽包装，限速不被 splice 绕过）。嗅探出的域名补进 `Meta.Domain`，与客户端给的域名走同一条 `Match` 路径（规则集、以后按需解析目标 IP 的改动都在这条路径上）。守卫 `kernel/sniff_wiring_test.go` 的 `TestRoutedPlaneSniffsOnlyWhenRulesNeedIt`。
+  - UDP 会话的逐包路由复查（hy2 / TUIC 的 `udpRouteGuard`，SS 的 `routeAllows`；SS 的 `writeUplink` 先限速、再判路由，超速的包不在共用读循环里白做单包嗅探；副作用是被路由丢掉的包也占了令牌，只伤用户自己的限速余量，可以接受；守卫 `TestShadowsocksUDPRateLimitBeforeRouteSniff`）要按嗅探后会话实际走的出站比，不能用首包未嗅探的 tag：「quic → direct、其余 udp → block」时首包嗅出 quic 走 direct，未嗅探的 tag 是 block，拿它比会让发往被拦目标的包跟着 QUIC 会话出去。所以上游是 `sniffPacketConn` 时（`udpRouteGuard.follow`、`ssUDPSession.routeSniff`），嗅探定下来之前发往别的目标的包先丢，定下来后按 `routedMeta` 查出实际的 tag 再比。守卫：单元的 `TestUDPRouteGuardFollowsSniffedRoute`、`TestShadowsocksUDPRouteFollowsSniffedRoute`；经真实入站的 `TestQUICUDPInboundGuardFollowsSniff`（hy2、TUIC，去掉 `datagram_udp.go` 的 `guard.follow` 就红）、`TestShadowsocksUDPInboundFollowsSniff`（SS2022，去掉 `establishUDPSession` 里给 `routeSniff` 的赋值就红）。
+  - 会话换到新目标时，这个目标的第一个包也过一次单包 QUIC 嗅探（`udpRouteMatches`，hy2 / TUIC 的 guard 与 SS 的 `routeAllows` 共用）：先按目标本身查，规则用得上嗅探时再按嗅出的协议（与包里收得全的域名）查一次，两次都要等于会话的 tag（只能多拦）。不然「quic → block」能靠先发一个别的包把会话定成直连、再往别处发 QUIC 绕过。这是尽力而为（协调线程 12-01 接受）：同一目标的后续包不再嗅探（先往这个目标发一个不是 QUIC 的包、再往同一目标发 QUIC，能绕开「quic → block」），ClientHello 跨包时域名类条件拿不到嗅出的域名；逐包嗅探要在全入站共用的读循环里给每个 Initial 解一次密，不划算。守卫 `TestQUICUDPNewDestinationIsSniffed`、`TestShadowsocksUDPNewDestinationIsSniffed`、`TestUDPNewDestinationSniffOnlyTightens`。
+  - 与分流的按需解析（IP 类条件对域名目标先解析，`outbound.Routed`，见 `pdnd-kernel-route.md`「分流规则匹配」）合在一起：
+    - `sniffs` 在入站的调用方里，只 `Select`、不解析（不为它等 DNS）；`dialMeta` 在嗅探包装自己的 goroutine 里，按原始 meta 判 block 带解析（`Runtime.route`），解析结果放进 ctx，按嗅探后的 meta 再分流时复用、不问第二次。不带解析的话「`app_protocol` → 直连」排在「IP 段 → 拦截」前面时，解析到段内的域名嗅出协议就放行了。守卫 `TestSniffedDomainTargetHonorsResolvedIPBlock`（`dialMeta` 改回 `Select` 就红；两格都只问一次 DNS）。
+    - UDP 会话建上游时 hy2 / TUIC、SS 把按嗅探前 meta 判的那份解析放进 ctx；嗅探后命中的规则可能不同（「quic + IP 段 → 直连」），能连的地址也不同。所以 `ListenUDP` 给包装的 ctx 用 `outbound.WithoutRouted` 遮住那份（只在建上游时交回给分流复用），包装发包按租约记下的嗅探后那份；`listenWith` 把那份交回给包装，`routedMeta` 一并交出，守卫与 SS 定下来时换成它（`lastRouted` / `routedVia`），复算会话的出站也带着它（SS 有它就不 Peek）。定下来之前发往首包目标的包不带解析交给包装。守卫 `TestSniffedUDPSendsToSniffedRouteAddrs`（经真实各入站，回显看包发到了哪个地址，全程只问一次 DNS；包装不遮、守卫或 SS 留着旧的那份、复算不带它，各红一处）。
+    - VMess mux（XUDP）的 UDP 每个包各建一次上游、只等 2 秒回包，嗅探包装只看得到这一个包：ClientHello 跨包时收不全，等到嗅探超时按没嗅探的 meta 发，是尽力而为（上面的用例跳过这一格）。
+  - hy2 / TUIC 的收发（`datagram_downlink.go`、`datagram_relay.go`）：下行先 `await` 嗅探定下来，换成真上游再走收包器（批量收包照常）；上行定下来之前逐包写给包装，定下来后换成真上游的批量发送。SS 的下行同样经 `hy2DownlinkUDP`。守卫 `TestQUICUDPRelayThroughSniffedUpstream`。
+  - 节点端在 Hello 里声明 `sniff_v1`（`panel.FeatureSniff`），面板据此下发用了 `app_protocol` 的节点。
+  - 守卫：`sniff_conn_test.go`（超时生效、截止时间叫醒、拨号不随入站取消、Close 中止、客户端域名不被覆盖、只写 1 字节就半关）、`sniff_packet_test.go`、`sniff_policy_test.go`。
