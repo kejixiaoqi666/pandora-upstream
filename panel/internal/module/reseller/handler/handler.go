@@ -303,8 +303,9 @@ type itemDTO struct {
 	AccountStatus string `json:"account_status"`
 	// AccountPassword 是分销商能看的口令；客户已改密、账号已注销或还没建为 null
 	AccountPassword *string `json:"account_password"`
-	// PausedBy 非空 = 订阅链接暂停中：system 长期未用、reseller 自己停的、admin 后台停的（后台停的分销商恢复不了）
-	PausedBy string `json:"paused_by"`
+	// PausedBy 是订阅链接暂停来源：system 长期未用、reseller 自己停的、admin 后台停的（后台停的分销商恢复不了）；
+	// 没暂停为 null（前端 schema 只收 null 或三个来源值，空串会让整个列表校验失败）
+	PausedBy *string `json:"paused_by"`
 }
 
 type listResponse struct {
@@ -333,7 +334,10 @@ func (h *Handler) subscriptions(c *gin.Context) {
 		d := itemDTO{
 			ID: it.ID.String(), Label: it.Label, PlanID: it.PlanID.String(), PlanName: it.PlanName, State: it.State,
 			Link: it.Link, TrafficLimit: it.TrafficLimit, TrafficUsed: it.TrafficUsed, CreatedAt: it.CreatedAt.UTC().Format(time.RFC3339), AccountEmail: it.AccountEmail,
-			PausedBy: it.PausedBy,
+		}
+		if it.PausedBy != "" {
+			by := it.PausedBy
+			d.PausedBy = &by
 		}
 		// 待激活的期末是占位，不给；永久的也不给（前端写「长期有效」）
 		if it.State != "pending" && !it.Permanent {

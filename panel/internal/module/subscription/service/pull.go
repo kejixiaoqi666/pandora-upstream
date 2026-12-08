@@ -61,7 +61,7 @@ const (
 	// （grantOnlyServing → repo.GrantOnlyServing，与名单同一个条件：绑着有效独立节点授权、冻住的流量没用完、不是分销订阅）：照常下发，只给授权的节点。
 	// 名单里没有它（授权到期、收回或流量用完）就拒；关窗时绑着有效授权的不吊销凭据（expire.go，待拍板第 97 项）
 	pullGrantOnly
-	// pullPaused：订阅生效，但处于不活跃暂停（迁移 00222，system / reseller / admin 任一来源）：回一条暂停提示节点，
+	// pullPaused：订阅生效（或过期后只剩独立节点授权，即本该是 pullGrantOnly），但处于不活跃暂停（迁移 00222，system / reseller / admin 任一来源）：回一条暂停提示节点，
 	// 不给真实线路；私有 DoH 按非生效拒绝（covers.go）。到期照走，名单不动，已导入的节点照常能连。
 	pullPaused
 )
@@ -357,7 +357,9 @@ func (s *Service) authenticate(ctx context.Context, d *Delivery, prefix, rawToke
 		s.recordUnauthenticated(ctx, d, family, via)
 		return pullAuth{}, ErrPullDenied
 	}
-	if verdict == pullLive && row.PausedBy != nil {
+	// 暂停中的链接不给真实配置：套餐过期后只剩独立节点授权（pullGrantOnly）的也一样，
+	// 否则后台暂停的订阅一过期，原链接又能拉到授权节点（私有 DoH 同走这里，pullPaused 被它拒绝）
+	if (verdict == pullLive || verdict == pullGrantOnly) && row.PausedBy != nil {
 		verdict = pullPaused
 	}
 	return pullAuth{row: row, owner: owner, verdict: verdict, token: token}, nil

@@ -16,8 +16,10 @@ import (
 	"github.com/shopspring/decimal"
 	"go.uber.org/zap"
 
+	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	"github.com/aegispanel/aegis/internal/module/reseller/service"
+	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
@@ -290,5 +292,59 @@ func TestSetTelegramRoute(t *testing.T) {
 				t.Fatalf("错误应带字段 %s：%s", tc.wantField, w.Body)
 			}
 		})
+	}
+}
+
+// listOnly 只实现分销列表，回给定的几份。
+type listOnly struct {
+	Service
+	items []subsvc.ResellerItem
+}
+
+func (l listOnly) Subscriptions(context.Context, subsvc.ResellerFilter) (subsvc.ResellerPage, error) {
+	return subsvc.ResellerPage{Items: l.items, Total: len(l.items)}, nil
+}
+
+func (listOnly) AccountPasswords(context.Context, []uuid.UUID) (map[uuid.UUID]identitysvc.ResellerAccountInfo, error) {
+	return map[uuid.UUID]identitysvc.ResellerAccountInfo{}, nil
+}
+
+// 分销列表的 paused_by：没暂停为 null、暂停中为来源值；不能是空串（前端 schema 只收 null 或 system / reseller / admin，
+// 空串会让整个列表与新开订阅的交付弹层校验失败）。
+func TestSubscriptionsPausedByNullWhenNotPaused(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	pass := func(c *gin.Context) { c.Next() }
+	kit := route.Kit{
+		RequireAuth: func(c *gin.Context) { authn.Set(c, authn.Principal{UserID: uuid.New()}); c.Next() },
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
+	}
+	e := gin.New()
+	e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
+	now := time.Now()
+	svc := listOnly{items: []subsvc.ResellerItem{
+		{ID: uuid.New(), PlanID: uuid.New(), State: "live", PeriodEnd: now, CreatedAt: now},
+		{ID: uuid.New(), PlanID: uuid.New(), State: "live", PeriodEnd: now, CreatedAt: now, PausedBy: "system"},
+	}}
+	New(svc, nil).RegisterPublic(e.Group("/v1"), kit)
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/me/reseller/subscriptions", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("状态 %d：%s", w.Code, w.Body)
+	}
+	var body struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Items) != 2 {
+		t.Fatalf("应有 2 份：%s", w.Body)
+	}
+	if got := string(body.Items[0]["paused_by"]); got != "null" {
+		t.Fatalf("没暂停的 paused_by=%s，期望 null", got)
+	}
+	if got := string(body.Items[1]["paused_by"]); got != `"system"` {
+		t.Fatalf("暂停中的 paused_by=%s，期望 \"system\"", got)
 	}
 }
