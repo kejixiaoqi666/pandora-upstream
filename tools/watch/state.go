@@ -96,10 +96,10 @@ func (s *store) apply(now time.Time, rs []result) []change {
 		cs.Failures = prune(cs.Failures, now)
 		switch r.State {
 		case stateUnknown:
-			// 给不出结论：正常的回到待定（不推送）；异常的保持异常，等真恢复
-			cs.Message = r.Message
-			if cs.State == stateOK {
-				cs.State, cs.Since, cs.Fails = stateUnknown, now, 0
+			// 给不出结论（只有心跳会：接收端没有记录）：回到待定，不推送
+			cs.Message, cs.Fails = r.Message, 0
+			if cs.State != stateUnknown {
+				cs.State, cs.Since, cs.Alerted = stateUnknown, now, false
 			}
 		case stateOK:
 			cs.Fails, cs.Message, cs.EverOK = 0, r.Message, true

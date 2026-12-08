@@ -225,10 +225,10 @@ func TestUnknownAfterOKGoesPending(t *testing.T) {
 	if cs := s.apply(now, []result{{Key: "heartbeat", Kind: "heartbeat", State: stateUnknown}}); len(cs) != 0 || s.Checks["heartbeat"].State != stateUnknown {
 		t.Fatalf("ok → unknown: %+v %+v", cs, s.Checks["heartbeat"])
 	}
-	s.apply(now, []result{{Key: "x", Kind: "http", State: stateDown, Need: 1}})
-	s.apply(now, []result{{Key: "x", Kind: "http", State: stateUnknown}})
-	if s.Checks["x"].State != stateDown {
-		t.Fatal("unknown must not silently clear a down check")
+	// 测试那次心跳过期判了异常、接收端记录清掉以后：回到待定，不推送
+	s.apply(now, []result{{Key: "heartbeat", Kind: "heartbeat", State: stateDown, Need: 1}})
+	if cs := s.apply(now, []result{{Key: "heartbeat", Kind: "heartbeat", State: stateUnknown}}); len(cs) != 0 || s.Checks["heartbeat"].State != stateUnknown {
+		t.Fatalf("down → unknown: %+v %+v", cs, s.Checks["heartbeat"])
 	}
 }
 
