@@ -1,6 +1,6 @@
 ---
 name: verify
-description: pandora 改完代码后本地跑什么、开 PR 与合进 dev 后必须等哪个 CI 结论才算完成，以及每个 CI job 各管什么。改了面板 Go 代码、迁移、前端、pdnd、proto、部署脚本或 workflow，要验证、准备推送、等 CI 时使用；CI 变红了怎么查见 ci-triage。
+description: pandora 改完代码后本地跑什么、合进 dev 后等哪个 CI 结论才算完成、每个 CI job 管什么。改了面板、迁移、前端、pdnd、proto、部署脚本或 workflow，要验证、推送、等 CI 时使用；CI 红了用 ci-triage。
 ---
 
 # 验证 pandora 的改动

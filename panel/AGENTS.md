@@ -1,18 +1,12 @@
 # 面板（panel）约定
 
-读 `panel/` 下任何文件时生效。前一半是分层、模块边界与事务，后一半是错误、日志、钱等统一做法。各模块、页面、迁移、部署脚本的约定在 `.agents/rules/`，按路径加载。
-
-# 面板分层、模块边界与事务
-
-设计稿 `docs/architecture.md` 第 3、4 节是依据；这里只记改代码时容易踩的点。
+设计依据是 `docs/architecture.md` 第 3、4 节；这里只记改代码时容易踩的点。各模块、页面、迁移、部署脚本的约定在 `.agents/rules/`，按路径加载。
 
 ## 分层由 depguard 钉住
 写法见 `docs/style/go.md` 第 1、13 节。
 - 规则在 `panel/.golangci.yml`，由 `go run ./tools/depguardgen` 按 `panel/internal/module/` 的目录生成，不手改；加模块、改规则后重新生成，CI 用 `-check` 查漂移。改规则改生成器。
-- 几条通用规则：`handler-no-db`（handler、task、grpc 不碰 gorm、`internal/pkg/db`、`internal/pkg/tx`）、`service-no-gorm`（service 不碰 gorm 与 `internal/pkg/db`，事务只经 `internal/pkg/tx`）、`model-plain`、`pure-packages`（`render`、`protocol` 不依赖任何模块与库）、`pkg-no-business`（`internal/pkg` 不依赖模块与 app）、`httpx-no-db`（中间件不碰库）。
-- 每个模块一条 `module-<名>-boundary`：不许 import 别的模块的 repo、model、handler、task、grpc、provider，模块之间只调 service（测试可以用别的模块的 repo 装真 service、用支付 provider 造验签回调）；`module-<名>-entry`：本模块的 handler、task、grpc 也不许 import 本模块的 repo 与 model。
-- 技术栈规则：`stack-conventions` 禁 chi、pgxpool；`stack-no-stdlog` 禁生产代码用 `log`、`log/slog`（日志用 zap；测试里 pebble 之类要 `*log.Logger` 的夹具可用）；`stack-no-database-sql` 禁生产代码用 `database/sql`（`internal/app/migrate.go`、`internal/pkg/testkit`、`db/migrations` 例外，测试不管）；`stack-no-pgx` 禁 `github.com/jackc/pgx`（含 pgconn，测试同样适用；只有 `internal/pkg/db`、`testkit`、`migrate.go`、`db/migrations/migrations_test.go` 例外）。
-- 写响应由 forbidigo 钉住（同一份生成器模板，`analyze-types: true` 按类型匹配 `gin.Context` / `gin.ResponseWriter` 的方法，`smtp.Client.Data` 之类同名方法不误报）：handler 只经 `httpx.OK` / `Created` / `Accepted` / `NoContent` / `Fail` 写，不用 `gin.H`。非 JSON 出口的白名单在模板的 `exclusions.rules`（按文件路径）；加新的非 JSON 出口时把写响应的几行抽到同包单独文件，在生成器里加一条路径再重新生成，不用 `//nolint`。清单见 `.agents/rules/panel-http.md`。
+- 规则名与原因都写在每条规则的 `desc` 里，lint 报错时照着改；只有一句要先知道：模块之间只调 service，不 import 别的模块的 repo、model、handler、task、grpc、provider。
+- 写响应由 forbidigo 钉住：handler 只经 `httpx.OK` / `Created` / `Accepted` / `NoContent` / `Fail` 写，不用 `gin.H`。非 JSON 出口的白名单在模板的 `exclusions.rules`（按文件路径）；加新的非 JSON 出口时把写响应的几行抽到同包单独文件，在生成器里加一条路径再重新生成，不用 `//nolint`。清单见 `.agents/rules/panel-http.md`。
 - lint 命令：`go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...`。
 - 死代码：CI lint job 在仓库根跑 `bash .github/scripts/deadcode.sh panel ./cmd/pandora ./tools/...`（golang.org/x/tools 的 deadcode，不带 `-test`）：从 main 出发到不了的函数都报，只剩测试在调的也算。给测试用的辅助函数写在 `_test.go`；误报（编译期断言、防御性的 `String` / `GoString` 脱敏）写进 `panel/.deadcode-ignore` 并注明理由，模式不写行号，失效的模式脚本也判红。
 
@@ -36,9 +30,9 @@
 - 约束类的进库：NOT NULL、CHECK、UNIQUE、外键、追加写触发器 `deny_mutation` / `deny_delete`、账本配平 `assert_ledger_balanced`。业务状态机与编排在 Go。
 - 运行时只以 `pandora_app` 连库（`panel/deploy/configure-app-role.sql` 收窄），不要为了绕开触发器换特权连接。没有 RLS、没有多租户。
 - 前后端接口以代码为准：改接口形状时同步改 handler 的 DTO 与前端对应的 zod schema，没有单独的契约文档。
-- 进程内快照的失效同样走注入：settings 的 `UseSiteChangeListener`（appearance 清入口页快照）、`UseSubscriptionExtrasListener`（subscription 清拉取快照）、`UseHomeChangeListener`（app 层 `customer_home.go` 清用户端首页快照；home 组、注册方式（`SetRegistration`）与注册总闸 `auth.registration`（`SetSwitch`，值变了才调）提交后调，套餐变动只靠 30 秒 TTL，站点名走 appearance 的快照、不重复失效）、`UseSiteURLChangeListener`（主域名改了以后 notify 重新注册 Telegram webhook；settings 自己的主域名快照在同一个提交后钩子里先失效），写路径在 `tx.AfterCommit` 里同步调用；serve 单实例、后台写都在 serve 里，不加 Redis 频道。新加「依赖设置的进程内快照」时照这条接，不让它只靠 TTL。
+- 依赖设置的进程内快照，失效走 settings 的 `Use*ChangeListener` 注入，在写路径的 `tx.AfterCommit` 里同步调用，不只靠 TTL、不加 Redis 频道（serve 单实例，后台写都在 serve 里）。现有监听器见 `.agents/rules/module-settings.md`。
 
-# 面板的统一做法：错误、日志、加密、钱、实时、Redis、站点地址
+# 统一做法：错误、日志、加密、钱、实时、Redis、站点地址
 
 ## 错误
 写法见 `docs/style/go.md` 第 4、5 节。
@@ -75,8 +69,5 @@
 - offset 分页的列表接口，limit、offset 一律经 `internal/pkg/pagination.Parse(c, 缺省, 上限)` 解析（游标分页、Top-N、导出上限不在此列）：非法值回 422 `validation_failed`，超上限截到上限。不手写 strconv，不把分页参数当字符串绑定。
 
 ## 站点地址（主域名）
-- 面板拼出去的链接（邮件链接、支付回调与回跳、订阅链接兜底、canonical、Telegram webhook、内容 `{{siteUrl}}`、探测的用户端源）只经 settings 的 `SiteURL(ctx)` 取（以 / 结尾）；人机验证来源核对、CoinPayments 验签候选、回跳白名单用 `SiteURLAliases(ctx)`（当前、改后 30 天内的上一个、配置的，去重）。消费方在自己已有的 settings 读取接口里加这两个方法，不另存配置字符串、不加 `UsePublicBaseURL` 一类注入。
-- 值：后台站点设置的 `site.url`（`settings/service/site_url.go`），空就回落配置的 `public_base_url`。只收 `scheme://host[:port]`，生产只收 https，开发环境也收 http；不支持子路径（用户端与后台都在根 / 下发、回调与订阅路径从根拼，nginx 不跟这个设置走，填子路径只会让链接 404）。主机名转小写、去末尾的点与默认端口，只收 IP 字面量或 `a-z0-9-.` 组成的名字（中文域名填 punycode）。
-- 写：沿用 `POST /v1/settings/site`。新值非空且与存的不同时，事务外先经 `internal/pkg/safehttp`（生产拦内网与回环）GET `<新地址>/v1/site-config`：5 秒、不跟随跳转、200 + `application/json` + 带 `registration_mode`，不过回 422 `fields.url`「这个地址打不开本面板」；清空不核对。改动另写审计 `site.url_changed`（新旧值与生效值，域名不是秘密），同时把改之前的生效值写进 `site.url_previous`、把「认到什么时候」（改时 + 30 天，`siteURLPreviousFor`）写进 `site.url_previous_until`；过期或缺期限的旧值不进别名（旧域名停续后可能被别人注册）。
-- 读：进程内快照，本进程提交后（`tx.AfterCommit`）立即失效，worker 等别的进程最多晚 30 秒（`siteURLTTL`）；读库失败回落配置值并 Warn，不缓存失败。用 `testkit.TxCtx` 的用例提交钩子不跑，改值之前别先读 `SiteURL`。
+- 面板拼出去的链接（邮件链接、支付回调与回跳、订阅链接兜底、canonical、Telegram webhook、内容 `{{siteUrl}}`、探测的用户端源）只经 settings 的 `SiteURL(ctx)` 取（以 / 结尾）；人机验证来源核对、CoinPayments 验签候选、回跳白名单用 `SiteURLAliases(ctx)`（当前、改后 30 天内的上一个、配置的，去重）。消费方在自己已有的 settings 读取接口里加这两个方法，不另存配置字符串、不加 `UsePublicBaseURL` 一类注入。取值、校验、读写与快照见 `.agents/rules/module-settings.md`。
 - nginx、面板证书、节点连面板的地址（`node_channel.go`、`UsePdndDist`）只看配置的 `public_base_url`，不跟主域名走；`grep -rn PublicBaseURL panel/internal` 只该剩 config、`wire.go` 的 `UseSiteURLConfig`、这两处与测试。运维顺序见 `panel/deploy/RUNBOOK.md` 第 15 章。

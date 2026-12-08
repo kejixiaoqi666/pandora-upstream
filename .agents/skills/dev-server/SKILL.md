@@ -1,6 +1,6 @@
 ---
 name: dev-server
-description: 在 Amp orb 里把真面板（pandora serve、worker）连同两个前端 vite 起到「能用」并保持住：一条 ensure-dev-server.sh，健康就复用、卡死就重起、没起就起；端口写进 .amp/dev-ports.json；一键登录 /__dev/login、自检 /__dev/preflight；面板与浏览器控制台日志统一在 .amp/in/dev.log。要起真面板、用种子账号登录看页面、查「为什么连不上 / 登不进去」、看服务端或浏览器日志时使用。只看页面样子、不要真数据时用前端假后端（.amp/services.yaml，见 run-pandora）。
+description: 在 Amp orb 里把真面板（serve、worker 加两个前端 vite）起到能用并保持住，带一键登录、自检和统一日志。要起真面板、用种子账号登录看页面、查连不上或登不进去、看服务端或浏览器日志时使用；只看页面样子用 run-pandora 的假后端。
 ---
 
 # 真面板开发服务

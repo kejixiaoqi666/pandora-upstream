@@ -3,7 +3,7 @@
 Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd/`）。项目全貌与部署看 `README.md`，设计依据看 `docs/architecture.md`。
 
 - 面板前端在 `panel/frontend`（React + TypeScript + Vite），构建产物嵌入 `panel/web`，由面板在根 `/` 下发。
-- 项目代码是根本，这份说明、`.agents/rules/` 与 skill 都为做成项目服务：说明和代码对不上时以代码为准；说明顺手能改就改，不强制（几个线程并行时说明文件最容易冲突）。说明里写到的路径、`make` 目标、`npm run` 脚本、skill 名与规则的 globs 由 CI 的说明体检（`.github/scripts/docs-check.sh`）守着。
+- 说明和代码对不上时以代码为准。说明里写到的路径、`make` 目标、`npm run` 脚本、skill 名与规则的 globs 由 CI 的说明体检（`.github/scripts/docs-check.sh`）守着。
 
 ## 技术栈
 
@@ -17,10 +17,9 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 
 ## 取舍原则
 
-- 先看需求，再找现成方案：成熟的第三方库或标准做法能解决的，不自己写。不为理论上的性能优势引入自研协议、自研格式或额外的复杂度。
-- 方案看四件事：可维护性、安全、用户体验、性能。可维护性和安全不为性能让步。新代码照样防明显退化（N+1、全表扫描、无界并发、每请求多余的往返）；性能优化要有测出来的瓶颈，带同机改前改后的数字，有退化不合。三层手段都不需要测试机：Go 基准用 `.github/scripts/bench-compare.sh`；端到端用两套闸门（`panel/tests/perf/gate/`、`pdnd/tests/perf/gate/`）的本机方式，在 orb 里跑或在 GitHub 上手动触发 `perf-compare.yml`；共享虚拟机噪声大，先用同一提交跑两遍量噪声，只比相对变化。多机的绝对容量与真网络下的表现要自备机器，用法与限制见各自的 README。
-- 安全不让步：认证、权限、钱、密钥相关的做法不能比现在弱。
-- 改动量不是取舍理由；也不为「以后可能用到」提前做抽象或通用化。
+- 成熟的第三方库或标准做法能解决的，不自己写；不为理论上的性能优势引入自研协议、自研格式。
+- 可维护性和安全不为性能让步；认证、权限、钱、密钥相关的做法不能比现在弱。改动量大小不是取舍理由。
+- 性能优化要有测出来的瓶颈，带同机改前改后的数字，有退化不合。Go 基准用 `.github/scripts/bench-compare.sh`；端到端用两套闸门（`panel/tests/perf/gate/`、`pdnd/tests/perf/gate/`），在 orb 里跑或手动触发 `perf-compare.yml`；共享虚拟机噪声大，先用同一提交跑两遍量噪声，只比相对变化。
 - 换掉一种做法就删掉旧的，不留长期双轨。
 
 ## 架构规矩（新代码必须满足）
@@ -37,38 +36,25 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 ## 交互
 
 - 交互用中文，代码注释用中文。
-- 某一步不需要用户参与时，就继续往下做，把进度说明和下一步操作放在同一条消息里。只有三种情况停下来问：没有用户就无法继续时；要做破坏性操作之前，包括删除数据，以及修改本仓库以外的任何东西；要动 `main` 之前。分支上哪些不用问、哪些禁止，见「仓库约定」。
 - 工程取舍按上面的原则自己定并说明理由；产品规则交用户定。
+- 只在三种情况停下来问用户：没有用户就无法继续；破坏性操作（删数据、改本仓库以外的任何东西）；动 `main`。其余照做，包括动钱任务的规则卡，不停下等确认。
 
-## 在哪里找约定
+## 规则文件
 
-- 子项目的通用约定在子目录的 `AGENTS.md`：`panel/AGENTS.md`（分层、事务、错误、日志、钱）、`panel/frontend/AGENTS.md`（CSP、相对路径、依赖）、`pdnd/AGENTS.md`（构建边界、能力矩阵）。
-- 各模块、页面、迁移、部署脚本的约定在 `.agents/rules/`，文件头的 `globs:` 写着管哪些路径，读到匹配的文件时自动加载：@.agents/rules/*.md
-- 用 shell（`cat`、`rg`、`git diff`）读代码不一定触发加载。要改或审某个目录前，按下面的对照先读对应的规则文件；给子代理或别的线程写任务说明时，把规则文件的路径写进去。改了代码不强制同步改规则文件：说法过时了以代码为准，要改就单独提交，免得和并行的线程冲突。
-  - `panel/internal/module/<名>/` → `module-<名>.md`（security、access、reseller、fleet、usage、webhook 也各有一份）。合在一份里的：order、ledger、commission、promo 在 `module-order.md`；identity、auth 在 `module-identity.md`；content 在 `module-content.md`；report、audit 在 `module-report-audit.md`。另有 `module-node-protocol.md`（`node/protocol/`）、`subscription-render.md`（`subscription/render/` 与 pdnd 的 gRPC 帧、Host 比较）。
-  - 面板其余：handler、`httpx`、`ratelimit`、`route` → `panel-http.md`；repo → `sql-performance.md`；`db/migrations/` → `panel-migrations.md` 与 `sql-performance.md`；`*_pg_test.go`、`testkit` → `panel-pg-tests.md`；`cmd/`、`internal/app/`、`config`、`jobs` → `panel-app.md`；`dbbackup` → `pkg-dbbackup.md`；`tests/` → `panel-e2e.md`；`deploy/` → `deploy-scripts.md`；`web/` → `panel-web.md`；`tools/refactorcheck/` → `tools-refactorcheck.md`。
-  - 前端 `panel/frontend/`：`src/core`、`src/shell` → `frontend-core.md`；`src/admin`、`src/customer` 的顶层文件 → `frontend-shells.md`；`src/ui`、`src/styles`、`src/showcase` → `frontend-ui-styles.md`；`src/customer/` → `customer-kit.md`；后台页面 `src/admin/screens/<区>/` → `screens-admin.md` 加 `screens-admin-<区>.md`（nodes 还有 `screens-admin-nodes-routing.md`）；用户端页面 `src/customer/screens/` → `screens-customer.md` 加 `screens-customer-{subs,payment,account,support}.md`；`dev/` 与假后端测试 → `frontend-mock.md`；`tests/smoke/` → `frontend-smoke.md`；`tests/browser/` → `frontend-browser-e2e.md`。
-  - pdnd：`kernel/`、`core/mieru/`、`route/` → `pdnd-kernel.md`；`node/`、`panel/`、`main.go` → `pdnd-node-panel.md`；fork 来的 `internal/reality`、`internal/realityquic`、`internal/nativewire/*` → `pdnd-forks.md`。
-  - `proto/`、`nodeapi/` → `cross-module-contracts.md`。
-  - `panel/**` 与 `pdnd/**` 都带上 `redesign-2026-10-16.md`（后台设计稿还原与套餐改造的跨模块口径）。
-  - 动钱的代码另加 `money-checklist.md`（动钱代码自查清单，动手前逐条对照）：order、ledger、commission、promo、giftcard、payment、usage，subscription 的计费部分（续费、叠加、换套餐、配额、送流量、重置、节点授权），node 的授权、删除退款预检、流量入账与链式倍率，`dbbackup`，pdnd 的流量上报（`node/report*.go`）。
-- 写法与叫法：Go 写法见 `docs/style/go.md`，前端写法与显示规范见 `docs/style/frontend.md`、`docs/style/display.md`，界面词与代码名对照见 `docs/glossary.md`。
-- 做法类的说明是 skill（`.agents/skills/`）：验证与等 CI 用 verify，CI 红了用 ci-triage，写迁移用 new-migration，后台加设置项用 add-setting，依赖与工具链用 deps-upgrade，改订阅渲染用 subscription-e2e，页面验证用 flow-walk 与 ux-review，orb 里起真面板用 dev-server，看生产、发布到生产与回滚用 prod-ops，承重墙改动合入前审查用 pre-merge-review，发版用 release，修脏数据用 data-repair。
+- 模块、页面、迁移、部署脚本、测试的约定在 `.agents/rules/`，文件头的 `globs:` 写着管哪些路径；读、改或用 `cat`、`head` 打开匹配的文件时自动加载：@.agents/rules/*.md
+- 写法与叫法：Go 看 `docs/style/go.md`，前端看 `docs/style/frontend.md` 与 `docs/style/display.md`，界面词与代码名对照看 `docs/glossary.md`。
+
 
 ## 照样板做
 
-重复的改动照一个已经做好的样板来，先读样板和它的规则文件，再动手；有 skill 的按 skill 走。
+重复的改动照一个已经做好的样板来，先读样板和它的规则文件，再动手。
 
 | 要做什么 | 照什么做 |
 |---|---|
-| 新迁移 | new-migration skill（取号、样板、往返自证） |
-| 后台设置项 | add-setting skill |
 | 新模块的 handler / service / repo | `panel/internal/module/reseller/model/model.go`、`panel/internal/module/reseller/repo/repo.go`（唯一用 GORM）、`panel/internal/module/reseller/service/service.go`（`New` 与 `Deps` 端口）、`panel/internal/module/reseller/handler/handler.go`（DTO 与路由）；装配在 `panel/internal/app/wire.go`；加完跑 `go run ./tools/depguardgen` |
 | PG 用例 | `panel/internal/module/reseller/service/service_pg_test.go`，规矩见 `.agents/rules/panel-pg-tests.md` |
 | 后台页面 | `panel/frontend/src/admin/screens/marketing/`：`Coupons.tsx` 加同目录的 `queries.ts`、`schemas.ts`、`logic.ts` 与 `*.test.ts`；假后端 `panel/frontend/dev/mock/admin/marketing.ts` |
 | 用户端页面 | `panel/frontend/src/customer/screens/referral/`：`index.tsx` 加 `queries.ts`、`schemas.ts`、`logic.ts`、`referral.test.ts` |
-| 改订阅渲染 | subscription-e2e skill |
-| 在 orb 里起真面板、一键登录、看日志 | dev-server skill |
 
 ## 生产环境
 
@@ -77,12 +63,9 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 
 ## 协作
 
-- 改代码前先读根目录的 `LESSONS.md`（错题本），记法和升进规则文件的条件写在它开头。
-- 先调查再拆：先读代码，定好接口、数据结构、迁移（开发时用占位号，合入前最后一次 rebase 时由写迁移的一方定号，见 new-migration skill）、要改的文件，再动手或分给子代理、别的线程；这些不留给接手的一方定。
-- 并行时同一个文件只归一路。共享文件（公共类型、路由表、proto、迁移）先单独做完再分。
-- 收回别人的改动后自己读 diff、跑 build 与测试，不只信转述。
-- 普通改动免独立审查，自己读 diff、跑本地检查就合。承重墙改动（认证、权限、钱、迁移、节点通道、安装与发版脚本、密钥处理）合入前走 pre-merge-review skill：派一个 GPT 审查，只审一轮、只找致命问题；致命问题修完就合，小建议记进 `docs/backlog.md`，不返工、不再审。
-- 动手前不停下等确认（包括动钱任务的规则卡）：产品规则已定的直接做；真没定的，按「交互」那几种情况问。
+- 改代码前先读根目录的 `LESSONS.md`（错题本），记法写在它开头。
+- 拆给子代理或别的线程之前，先定好接口、数据结构、迁移（开发时用占位号，合入前由写迁移的一方定号，见 new-migration skill）和要改的文件。并行时同一个文件只归一路；共享文件（公共类型、路由表、proto、迁移）先单独做完再分。
+- 承重墙改动（认证、权限、钱、迁移、节点通道、安装与发版脚本、密钥处理）合入前走 pre-merge-review skill；普通改动自己读 diff、跑本地检查就合。
 
 ## 仓库约定
 
@@ -107,10 +90,8 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 
 ## 开发环境（Amp orb）
 
-- 环境由 `.agents/setup` 准备（可重复执行）：按 `panel/go.mod` 的 go 指令装同版本的 Go（与 CI 同口径，不用加 `GOTOOLCHAIN`）、与 CI 同一大版本的 Node、gitleaks、`core.hooksPath=.githooks`、docker compose 插件、`panel/dev/.env`、Go 模块缓存、前端依赖；再起数据基座、迁移开发库、灌种子数据，并在 `~/.config/amp/AGENTS.md` 写一段 orb 内的用法。缺工具时先重跑它；要加工具就改它并提交。orb 睡醒时 `.agents/resume` 把数据基座拉起来。
-- 数据基座是 `panel/dev/docker-compose.yml`（PostgreSQL 18 与 Redis 8，只绑 `127.0.0.1:5433` / `6380`），变量在 `panel/dev/.env`（被 git 忽略）；orb 里另叠 `panel/dev/docker-compose.orb.yml`（fsync=off 等，只求快）。本机用时在 `panel/` 下 `make up`，用完 `make down`；怎么跑 PG 用例与迁移往返见 verify skill。
-- 真面板（serve、worker 加两个前端 vite）、一键登录 `/__dev/login`、自检 `/__dev/preflight`、端口文件 `.amp/dev-ports.json`、统一日志 `.amp/in/dev.log`：见 dev-server skill。`/__dev` 只编进 `-tags dev` 的开发构建，正式构建里没有。
+- 环境由 `.agents/setup` 准备（可重复执行）：与 CI 同版本的 Go 与 Node、gitleaks、`core.hooksPath=.githooks`、`panel/dev/.env`、依赖缓存，起数据基座、迁移开发库、灌种子数据，并在 `~/.config/amp/AGENTS.md` 写一段 orb 内的用法（真面板、假后端、端口、种子账号）。缺工具时先重跑它；要加工具就改它并提交。orb 睡醒时 `.agents/resume` 把数据基座拉起来。
+- 数据基座是 `panel/dev/docker-compose.yml`（PostgreSQL 18 与 Redis 8，只绑 `127.0.0.1:5433` / `6380`）；orb 里另叠 `panel/dev/docker-compose.orb.yml`（fsync=off，只求快）。本机用时在 `panel/` 下 `make up`，用完 `make down`。
 - 前端依赖里的 `@hugeicons-pro` 走私有源，令牌是 Amp 项目 secret `HUGEICONS_NPM_TOKEN`。没有它 `npm ci` 会失败，前端的 lint、typecheck、vitest、构建只能以 CI 为准。
-- 前端假后端（不要数据库）由 `.amp/services.yaml` 声明：`amp orb services ensure` 起用户端与后台两个，给出可分享的地址。页面验证用 orb 自带的 `agent-browser`。
 - `go build` / `go test` / `go vet` 不与 `npm ci` 并发：`node_modules` 里的 flatted 带 Go 包，并发时 go 假失败。
 - CI 只以 GitHub Actions 为准。orb 里跑不了的（要 root 的真 nginx 部署测试、全量 `-race`、真机客户端互通）交给 CI，在结论里写明哪些是 CI 验的。

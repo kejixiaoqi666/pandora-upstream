@@ -1,6 +1,6 @@
 ---
 name: deps-upgrade
-description: pandora 的依赖与工具链升级和漏洞扫描：govulncheck 扫 panel、pdnd、subscription-e2e/tools 三个模块（只看被调用的，另出只含发布物的视图）；升 Go 补丁版或小版本时要同步的全部位置；升级后必须重点跑的测试（防探测回落、REALITY H3、interop、runtime-acceptance、面板的 PG 用例）；go mod tidy 与新依赖审查；npm audit 与前端依赖；pdnd 里 fork 来的代码合上游；interop 与真机客户端的版本和 SHA 在哪改。用户说「扫漏洞」「govulncheck」「升 Go」「升依赖」「go.mod 不 tidy」「引入新库」「npm audit」「合上游」「升 Xray / sing-box / mihomo 客户端」「dependabot PR」「依赖更新 PR 怎么处理」「dependabot 不管的依赖」时使用。改完后的常规本地检查与等 CI 见 verify，CI 红了见 ci-triage。
+description: pandora 的依赖与工具链升级和漏洞扫描：govulncheck、升 Go 要同步的位置、升级后必跑的测试、新依赖审查、npm audit、fork 代码合上游、互通客户端版本。用户说「扫漏洞」「升 Go」「升依赖」「引入新库」「合上游」「dependabot PR」时使用。
 ---
 
 # 依赖与工具链升级

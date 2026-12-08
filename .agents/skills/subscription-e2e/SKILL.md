@@ -1,6 +1,6 @@
 ---
 name: subscription-e2e
-description: pandora 订阅渲染的本地端到端矩阵：把后台表单形状的节点夹具渲染成 clash / clash-premium / sing-box / uri，sing-box 离线校验、Clash 与 URI 静态检查，再起本地 pdnd NativeCore 用订阅里的 sing-box 出站真连一次，并用官方 mihomo 按 Clash 订阅真连一次（给了 MIHOMO_BIN 时），出一张矩阵。改订阅渲染（panel/internal/module/subscription/render）、协议 schema、后台校验或字段翻译（panel/internal/module/node/protocol 的 schema.go、validate*.go、kernel_config.go）、节点配置文档（node/service/config_docs.go）、pdnd kernel 传输层之后用本 skill；比修前修后也用它。
+description: pandora 订阅渲染的本地端到端矩阵：节点夹具渲染成 clash、sing-box、uri，离线校验后用本地 pdnd 与 mihomo 真连。改了订阅渲染、协议 schema、后台校验或字段翻译、节点配置文档、pdnd kernel 传输层之后，或要比修前修后时使用。
 ---
 
 # 订阅渲染端到端矩阵

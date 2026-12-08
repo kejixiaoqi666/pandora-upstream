@@ -1,6 +1,6 @@
 ---
 name: new-migration
-description: pandora 新写或修改一个 goose 迁移（panel/db/migrations）时按项目规范一次写对并自证：取号、选样板（可逆的结构变更、改已有函数、只修数据、大表并发建索引）、检查表（每个都有 Down、表属主唯一、约束进库、追加写守卫、授权与 SECURITY DEFINER 登记、锁超时与预检、种子与代码对照）、本地与 CI 往返自证，以及往返红了怎么修。要「加表」「加列」「改约束」「写迁移」「补 Down」「往返红了」「迁移号用哪个」时使用。
+description: pandora 新写或修改 goose 迁移（panel/db/migrations）：取号、选样板、检查表、本地与 CI 往返自证、往返红了怎么修。要「加表」「加列」「改约束」「写迁移」「补 Down」「迁移号用哪个」时使用。
 ---
 
 # 写一个迁移

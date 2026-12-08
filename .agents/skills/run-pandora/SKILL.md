@@ -1,6 +1,6 @@
 ---
 name: run-pandora
-description: 在 Amp orb 里把 pandora 跑起来看：起面板前端的假后端（用户端、后台两个 vite 进程，不要数据库）并给出可分享的地址，用 agent-browser 截图、读页面文字；构建 pandora 与 pdnd 两个 Go 二进制；用 docker 数据基座起真面板（make up / migrate / serve / worker）并建管理员；出一份发布包。用户说「跑起来」「起一下面板」「截个图」「看看页面」「build 一下」「起真面板」「出个包」时使用。
+description: 在 Amp orb 里把 pandora 跑起来看：起前端假后端（不要数据库）并给出可分享地址、截图读页面，构建 pandora 与 pdnd，起真面板，出发布包。用户说「跑起来」「截个图」「看看页面」「build 一下」「出个包」时使用。
 ---
 
 # 运行与驱动 pandora
