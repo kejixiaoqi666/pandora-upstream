@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -81,7 +82,7 @@ func (s *Service) TestProvider(ctx context.Context, code string, in *ProviderSet
 	if err != nil {
 		return ProviderTestResult{}, err
 	}
-	res := s.ping(ctx, rec.Adapter, pinger)
+	res, _ := s.ping(ctx, rec.Adapter, pinger)
 	// 测试会把密钥发给渠道：记一条审计，只记结果、是否用了未保存的值
 	if err := s.tx.Do(ctx, func(ctx context.Context) error {
 		return s.audit.Write(ctx, auditsvc.Event{
@@ -111,8 +112,8 @@ func (s *Service) pinger(rec providerRecord) (provider.Pinger, error) {
 	return p, nil
 }
 
-// ping 在 providerTestBudget 内向渠道发一次只读请求，连不上时把原因写成给管理员看的一句话。
-func (s *Service) ping(ctx context.Context, adapter string, p provider.Pinger) ProviderTestResult {
+// ping 在 providerTestBudget 内向渠道发一次只读请求，连不上时把原因写成给管理员看的一句话；另返回原始错误。
+func (s *Service) ping(ctx context.Context, adapter string, p provider.Pinger) (ProviderTestResult, error) {
 	pctx, cancel := context.WithTimeout(ctx, providerTestBudget)
 	defer cancel()
 	start := s.now()
@@ -125,7 +126,7 @@ func (s *Service) ping(ctx context.Context, adapter string, p provider.Pinger) P
 			res.GatewayMessage = he.Message
 		}
 	}
-	return res
+	return res, perr
 }
 
 // ProviderPing 是一个收新单的在线渠道的定时连通测试结果。
@@ -133,7 +134,7 @@ type ProviderPing struct {
 	Code        string
 	DisplayName string
 	OK          bool
-	// Reason 是没连通时的简短说明（同手动测试，不带地址与密钥），连通时为空串。
+	// Reason 是没连通时的简短说明，只取固定的几类（scheduledReason），连通时为空串。
 	Reason  string
 	Latency time.Duration
 }
@@ -147,7 +148,7 @@ func (s *Service) PingAcceptingProviders(ctx context.Context) ([]ProviderPing, e
 		return nil, err
 	}
 	out := make([]ProviderPing, 0, len(rows))
-	pingers := map[int]func() ProviderTestResult{}
+	pingers := map[int]func() (ProviderTestResult, error){}
 	for _, m := range rows {
 		if !slices.Contains(OnlineAdapters, m.Adapter) {
 			continue
@@ -171,19 +172,38 @@ func (s *Service) PingAcceptingProviders(ctx context.Context) ([]ProviderPing, e
 				continue // 没有测试接口：不测、不列
 			}
 			adapter := rec.Adapter
-			pingers[len(out)] = func() ProviderTestResult { return s.ping(ctx, adapter, p) }
+			pingers[len(out)] = func() (ProviderTestResult, error) { return s.ping(ctx, adapter, p) }
 		}
 		out = append(out, r)
 	}
 	var wg sync.WaitGroup
 	for i, f := range pingers {
 		wg.Go(func() {
-			res := f()
-			out[i].OK, out[i].Reason, out[i].Latency = res.OK, res.Reason, res.Latency
+			res, perr := f()
+			out[i].OK, out[i].Latency = res.OK, res.Latency
+			if perr != nil {
+				out[i].Reason = scheduledReason(perr)
+			}
 		})
 	}
 	wg.Wait()
 	return out, nil
+}
+
+// scheduledReason 是定时测试没连通时的说明：只给固定的几类，不带底层错误原文。定时结果会进日志、系统状态和告警，
+// 而底层错误里可能夹着渠道回显的请求地址（易支付的查询串里有商户密钥），手动测试那样回原文太冒险。
+func scheduledReason(err error) string {
+	var blocked *safehttp.BlockedError
+	var he *provider.HTTPError
+	switch {
+	case errors.As(err, &blocked):
+		return "渠道地址指向内网或保留地址，已拦下"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "渠道在规定时间内没有应答"
+	case errors.As(err, &he) && he.Status > 0:
+		return fmt.Sprintf("渠道回了 HTTP %d", he.Status)
+	}
+	return "连不上渠道或渠道回应无法识别"
 }
 
 // pingReason 把测试失败的错误转成给管理员看的一句话：去掉适配器前缀，拨号被拦、超时单独说。

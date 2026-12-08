@@ -124,9 +124,15 @@ func TestBusinessComponentUsesMedianOfPreviousDays(t *testing.T) {
 	e.ports.business.signups = nil
 	e.ports.errFor["FetchWindows"] = context.DeadlineExceeded
 	c = e.svc.businessComponent(context.Background(), testNow)
-	if c.State != StateOK || !strings.Contains(c.Message, "读不到订阅拉取记录") {
-		t.Fatalf("拉取读失败：%+v", c)
+	if c.State != StateUnknown || !strings.Contains(c.Message, "读不到订阅拉取记录") || c.Metrics["signups_6h"] != int64(0) {
+		t.Fatalf("拉取读失败：其余照读、整体 unknown（不当成恢复）：%+v", c)
 	}
+	// 读失败也不掩盖别的项判出的不可用
+	e.ports.business.signups = []int64{0, 40, 40, 40, 40, 40, 40}
+	if c := e.svc.businessComponent(context.Background(), testNow); c.State != StateDown || !strings.Contains(c.Message, "读不到订阅拉取记录") {
+		t.Fatalf("注册骤降加拉取读失败该 down：%+v", c)
+	}
+	e.ports.business.signups = nil
 	e.ports.errFor["SignupWindows"] = context.DeadlineExceeded
 	e.ports.errFor["OnlinePaymentRhythm"] = context.DeadlineExceeded
 	if c := e.svc.businessComponent(context.Background(), testNow); c.State != StateUnknown {
@@ -193,6 +199,16 @@ func TestPaymentPingsScheduleAndAlerts(t *testing.T) {
 		t.Fatalf("连续两次没连通该告警：%+v", e.ports.sysAlerts)
 	}
 
+	// 甲这一轮才第一次没连通：告警里分开说，不把它算进「连续两次」
+	e.ports.business.pings[0] = failingPing("a")
+	now = now.Add(5 * time.Minute)
+	e.svc.EvaluateSystemAlerts(ctx)
+	c = e.svc.paymentChannelsComponent(now)
+	if c.Message != "支付渠道连不通（连续两次）：渠道b（渠道在规定时间内没有应答）；另有刚没连通一次、5 分钟后复测的：渠道a（渠道在规定时间内没有应答）" {
+		t.Fatalf("down 与刚失败一次的要分开：%q", c.Message)
+	}
+	e.ports.business.pings[0] = paymentsvc.ProviderPing{Code: "a", DisplayName: "甲", OK: true}
+
 	// 连通了：下一轮复测后回到 ok，告警收口；之后一小时内不再测
 	e.ports.business.pings[1].OK, e.ports.business.pings[1].Reason = true, ""
 	e.ports.resolved = nil
@@ -206,12 +222,12 @@ func TestPaymentPingsScheduleAndAlerts(t *testing.T) {
 	}
 	now = now.Add(59 * time.Minute)
 	e.svc.EvaluateSystemAlerts(ctx)
-	if e.ports.business.pingCalls != 3 {
+	if e.ports.business.pingCalls != 4 {
 		t.Fatalf("都连通时一小时内不再测：calls=%d", e.ports.business.pingCalls)
 	}
 	now = now.Add(time.Minute)
 	e.svc.EvaluateSystemAlerts(ctx)
-	if e.ports.business.pingCalls != 4 {
+	if e.ports.business.pingCalls != 5 {
 		t.Fatalf("满一小时再测：calls=%d", e.ports.business.pingCalls)
 	}
 

@@ -93,8 +93,13 @@ func (s *Service) businessComponent(ctx context.Context, now time.Time) Componen
 	if len(failed) == 3 {
 		return Component{Key: "business_activity", State: StateUnknown, Metrics: map[string]any{}, Message: "读不到成交、注册与订阅拉取记录"}
 	}
+	// 有一项读不到时不知道它是不是还在出问题：没有别的项判了不可用，就按 unknown 报（unknown 不自动收口，
+	// 免得上一轮报了「拉取骤降」、这一轮只是拉取读超时，告警就被当成恢复关掉）；读到的几项照样列出。
 	if len(failed) > 0 {
 		problems = append(problems, "读不到"+strings.Join(failed, "、")+"记录")
+		if c.State != StateDown {
+			c.State = StateUnknown
+		}
 	}
 	c.Message = strings.Join(problems, "；")
 	return c
@@ -214,7 +219,10 @@ func (s *Service) paymentChannelsComponent(now time.Time) Component {
 	c.Metrics["results"] = list
 	switch {
 	case len(down) > 0:
-		c.State, c.Message = StateDown, "支付渠道连不通（连续两次）："+strings.Join(slices.Concat(down, warn), "、")
+		c.State, c.Message = StateDown, "支付渠道连不通（连续两次）："+strings.Join(down, "、")
+		if len(warn) > 0 {
+			c.Message += "；另有刚没连通一次、5 分钟后复测的：" + strings.Join(warn, "、")
+		}
 	case len(warn) > 0:
 		c.State, c.Message = StateWarn, "支付渠道刚才没连通，5 分钟后复测："+strings.Join(warn, "、")
 	default:

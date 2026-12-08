@@ -1,10 +1,13 @@
 package service
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/aegispanel/aegis/internal/module/payment/provider"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/shopspring/decimal"
 )
@@ -248,5 +251,20 @@ func TestNormalizeSettingsWebhookSecretLimit(t *testing.T) {
 	_, fields := normalizeSettings(in, AdapterBTCPay, false)
 	if fields["webhook_secret"] == "" {
 		t.Fatalf("fields=%v", fields)
+	}
+}
+
+// 定时测试的说明只给固定几类：底层错误里夹着的地址与密钥不能带进日志、系统状态和告警。
+func TestScheduledReasonDropsErrorText(t *testing.T) {
+	leak := fmt.Errorf("epay: 查询: Get \"https://pay.example.test/api.php?act=query&key=fake-secret-key\": bad redirect")
+	cases := map[string]error{
+		"连不上渠道或渠道回应无法识别": leak,
+		"渠道在规定时间内没有应答":   fmt.Errorf("epay: %w (key=fake-secret-key)", context.DeadlineExceeded),
+		"渠道回了 HTTP 502":  fmt.Errorf("btcpay: %w", &provider.HTTPError{Text: "key=fake-secret-key", Status: 502, Message: "fake-secret-key"}),
+	}
+	for want, err := range cases {
+		if got := scheduledReason(err); got != want || strings.Contains(got, "fake-secret-key") {
+			t.Errorf("%v → %q，想要 %q", err, got, want)
+		}
 	}
 }
