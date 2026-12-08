@@ -14,7 +14,7 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
   不手改生产上的配置、数据、文件，不重启服务，不 `systemctl start pandora-backup`（备份由升级脚本触发）。
 - **机器上还有别的业务**（Xboard、komari、另一个 PostgreSQL 集群 17-sevenboard 等）：一律不碰，不读它们的配置与库。
   查日志用 `journalctl -u pandora-serve -u pandora-worker …` 这样点名单元，不翻整机日志。
-- **升级生产不事先问**（用户 2026-12-08 定）：按 release skill「谁来点头」，没有新迁移的版本，以及带新迁移但 `release.sh diff` 最后一行说「迁移升级：直接升」的（回滚兼容检查通过、走 upgrade），直接 `deploy.sh upgrade` 或 `install`，升完与复查有告警时用 `notify_user` 通知用户；其余带新迁移的先问。
+- **升级生产不事先问**（用户 2026-12-08 定）：按 release skill「谁来点头」，没有新迁移的版本，以及带新迁移但 `release.sh diff` 最后一行说「迁移升级：直接升」、实际也走 upgrade 的（回滚兼容检查通过、只有一条新迁移），直接 `deploy.sh upgrade` 或 `install`，升完与复查有告警时用 `notify_user` 通知用户；其余带新迁移的先问。
 - **夜里只许回滚，不发新版本**（用户 2026-12-08 定，原话「夜里 AI 只许回滚，不发新版本」）：北京时间 23:00 到次日 08:00，没有用户在对话里当场叫做的事（定时任务、告警叫醒的值班线程、自动发版）只做三样：只读巡检，按下面「什么时候自动回滚」的判据回滚（`deploy.sh rollback`，或迁移相同时 `install <上一版>`），准备修复（在开发项目开线程改代码、合进 `dev`）。不 `deploy.sh upgrade`、不 `install` 新版本、不 `release.sh ship`；夜里绿了的提交留到 08:00 以后的第一次自动发版再发。回滚和开了修复都用 `notify_user` 通知用户。用户当时在对话里明确叫升级或发版的，照用户说的做。
 - **先问用户**：回滚兼容检查没过（或走 install）的带迁移版本发到生产、要退迁移的回滚、改库里数据（走 data-repair skill）、删任何东西。
   升级失败时脚本自己的自动回滚、以及下面「什么时候自动回滚」列的情况不用问，做完再报。
@@ -88,7 +88,7 @@ bash .agents/skills/prod-ops/deploy.sh status          # 先看现状：程序�
 bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
 ```
 
-`upgrade` 被拒、提示「请走 install」时（这一版改了单元、nginx、geoip 等只有 `install.sh` 才装的东西，或面板机上没有安装记录、记录是「安装中」；P4 之后现有机器的第一次升级、用 install 回到 P4 之前的版本之后的下一次升级都是这样），改用：
+`upgrade` 被拒、提示「请走 install」时（这一版改了单元、nginx、geoip 等只有 `install.sh` 才装的东西，或面板机上没有安装记录、记录是「安装中」；P4 之后现有机器的第一次升级、用 install 回到 P4 之前的版本之后的下一次升级都是这样），改用下面的 install。**带新迁移的版本改走 install 时，「迁移升级：直接升」作废**：install 装上的版本回滚要退迁移，没有用户对这个版本的同意就停下，`notify_user` 带上摘要问用户，不装。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑

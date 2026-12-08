@@ -73,17 +73,27 @@ summary() {
 }
 
 # 带迁移的升级能不能不问用户（用户 2026-12-08 定）：新版本发版时的回滚兼容检查证明生产当前那一版的程序跑得了新表结构
-# （发布包 release-artifact.env 的 PANDORA_ROLLBACK_SWAP_FROM 等于生产版本），且走 upgrade（install 装上的版本回滚要退迁移）
+# （发布包 release-artifact.env 的 PANDORA_ROLLBACK_SWAP_FROM 等于生产版本），走 upgrade（install 装上的版本回滚要退迁移），
+# 且只有一条新迁移：兼容检查只验证全部迁移跑完后的库，多条迁移中途失败时 upgrade.sh 会把已跑的退掉；单条迁移在一个事务里，失败什么都不留
 migration_verdict() {
   local old="$1" new="$2" tmp from=""
   [ -n "$MIGS" ] || return 0
   if [ -n "$INSTALL" ]; then
     echo "迁移升级：先问用户（走 install，出事回滚要退迁移）"; return 0
   fi
+  if [ "$(wc -l <<<"$MIGS")" -gt 1 ]; then
+    echo "迁移升级：先问用户（不止一条新迁移，中途失败时升级脚本会退掉已跑的迁移）"; return 0
+  fi
+  local sql
+  sql="$(git show "refs/tags/${new}:panel/db/migrations/${MIGS}" 2>/dev/null)" || sql=""
+  if [[ "$sql" != *"+goose Up"* || "$sql" == *"goose NO TRANSACTION"* ]]; then
+    echo "迁移升级：先问用户（迁移不在一个事务里或读不到，中途失败会留下一半）"; return 0
+  fi
   tmp="$(mktemp -d)"
   if gh release download "$new" -R "$repo" -p "pandora-panel_${new}_linux_amd64.tar.gz" -D "$tmp" >/dev/null 2>&1; then
+    # 包读不完整（tar 失败）就当没有结论，不用失败前已经读出来的那一行
     from="$(tar -xzOf "$tmp/pandora-panel_${new}_linux_amd64.tar.gz" --wildcards '*/deploy/release-artifact.env' 2>/dev/null \
-      | sed -n 's/^PANDORA_ROLLBACK_SWAP_FROM=//p' || true)"
+      | sed -n 's/^PANDORA_ROLLBACK_SWAP_FROM=//p')" || from=""
   fi
   rm -rf "$tmp"
   if [ -n "$from" ] && [ "$from" = "$old" ]; then
