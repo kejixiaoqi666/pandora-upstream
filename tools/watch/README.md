@@ -23,10 +23,10 @@
 | 页面（`http`） | 2 分钟（1 分钟） | 2 | 状态码等于 `status`，正文含 `contains`；不跟跳转 |
 | 证书（`http` 里的 https 地址顺带） | 同上 | 1 | 剩余不少于寿命的 1/3（最多 14 天），与 healthcheck.sh 同口径 |
 | 订阅（`subscriptions`） | 1 小时（5 分钟） | 2 | 带运维令牌、`flag=meta` 拉到 200，至少一个真实节点（信息节点不算） |
-| 节点（`node_subscription` 那条订阅里的每个节点） | 30 分钟（5 分钟） | 2 | 官方 mihomo 完整握手后经节点打开 `node_test_url` |
-| 生产机心跳 | 1 分钟 | 1 | 25 分钟内收到过，且那一轮是 `status=ok`；从没收到过时为「待定」、不报 |
+| 节点（`node_subscription` 那条订阅里、过了 `node_include` / `node_exclude` 的每个节点） | 30 分钟（5 分钟） | 2 | 官方 mihomo 完整握手后经节点打开 `node_test_url`。从没通过的节点变异常只记在状态页、不推送（从探测站这个位置本来就连不到的线路）；通过一次以后再坏才推 |
+| 生产机心跳 | 1 分钟 | 1 | 25 分钟内收到过，且那一轮是 `status=ok`；接收端没有记录时为「待定」、不报 |
 
-订阅里去掉的节点直接从列表里删，不算恢复、不推送。
+订阅里去掉或筛掉的节点、配置里删掉的页面与订阅（下次启动时）直接从列表里删，不算恢复、不推送。
 
 ## 不被自己的风控判成异常
 
@@ -37,7 +37,7 @@
 
 | 名字 | 是什么 |
 |---|---|
-| `WATCH_CONFIG` | JSON，见下面；写的是域名与页面，不含令牌 |
+| `WATCH_CONFIG` | JSON，见下面；有面板域名与后台前缀，也存成 secret |
 | `WATCH_PROBE_SUB_URL` | 探测账号的订阅链接（带令牌） |
 | `WATCH_OPS_TOKEN` | 运维令牌（至少 32 字节）；配了订阅就必填 |
 | `WATCH_HB_BASE`、`WATCH_HEARTBEAT_TOKEN` | 心跳接收端的地址（`https://<心跳应用>.onamp.dev`）与令牌（至少 32 字节）；心跳接收端应用也要配同一个令牌 |
@@ -50,20 +50,22 @@
 ```json
 {
   "http": [
-    {"name": "用户端首页", "url": "/", "status": 200, "contains": "<div id=\"root\""},
-    {"name": "用户端接口", "url": "/v1/site-config", "status": 200},
-    {"name": "后台登录页", "url": "/<后台前缀>/", "status": 200}
+    {"name": "用户端首页", "url": "https://<面板域名>/", "status": 200, "contains": "<div id=\"root\""},
+    {"name": "用户端接口", "url": "https://<面板域名>/v1/site-config", "status": 200},
+    {"name": "后台登录页", "url": "https://<面板域名>/<后台前缀>/", "status": 200}
   ],
   "subscriptions": [
-    {"name": "主域名"},
-    {"name": "订阅域名 A", "host": "<订阅域名>"}
+    {"name": "默认组", "host": "<默认组的订阅域名>"},
+    {"name": "分销专用组", "host": "<分销组的订阅域名>"}
   ],
-  "node_subscription": "主域名",
+  "node_subscription": "默认组",
+  "node_exclude": ["IEPL", "IPv6"],
   "node_test_url": "https://www.gstatic.com/generate_204"
 }
 ```
 
-页面的 `url` 以 `/` 开头时拼到 `WATCH_PROBE_SUB_URL` 的域名上（生产域名不用写进配置）。
+页面写完整地址：探测链接通常落在订阅域名上，那里的 nginx 只放行订阅路径。
+`node_include`（非空时只测名字含其中任一词的）与 `node_exclude`（去掉名字含其中任一词的）按节点名子串筛，筛掉的完全不连。
 订阅项不写 `url` 时拉 `WATCH_PROBE_SUB_URL`；写了 `host` 就把链接的主机换成它，每个订阅域名各拉一次。
 告警与状态页里出现的订阅链接、令牌一律抹成「[已抹掉]」。
 

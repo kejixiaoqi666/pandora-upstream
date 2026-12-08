@@ -58,6 +58,7 @@ func newMonitor(cfg *Config) (*monitor, error) {
 		scrub: strings.NewReplacer(pairs...),
 	}
 	m.p = &prober{cfg: cfg, client: client, now: m.now}
+	m.st.retain(cfg.configuredKeys(), "http", "cert", "sub")
 	return m, nil
 }
 
@@ -135,8 +136,7 @@ func (m *monitor) tick(ctx context.Context) {
 		m.schedule(key, cadHTTP, now, r.State != stateOK)
 	}
 	if m.cfg.HeartbeatBase != "" && m.isDue("heartbeat", now) {
-		ever := m.checkState("heartbeat") != stateUnknown
-		rs = append(rs, m.p.heartbeatCheck(ctx, ever))
+		rs = append(rs, m.p.heartbeatCheck(ctx))
 		m.schedule("heartbeat", cadHeartbeat, now, false)
 	}
 	for _, s := range m.cfg.Subscriptions {
@@ -172,7 +172,13 @@ func (m *monitor) tick(ctx context.Context) {
 }
 
 // runNodes 测一轮节点，返回有没有不通的。
-func (m *monitor) runNodes(ctx context.Context, proxies []map[string]any) bool {
+func (m *monitor) runNodes(ctx context.Context, all []map[string]any) bool {
+	var proxies []map[string]any
+	for _, px := range all {
+		if name, _ := px["name"].(string); m.cfg.wantNode(name) {
+			proxies = append(proxies, px)
+		}
+	}
 	got, err := m.mih.testNodes(ctx, proxies, m.cfg.NodeTestURL)
 	if err != nil {
 		m.record(ctx, []result{{Key: "mihomo", Kind: "mihomo", Name: "节点测试程序（mihomo）", State: stateDown, Message: err.Error(), Need: 2}})
@@ -185,14 +191,14 @@ func (m *monitor) runNodes(ctx context.Context, proxies []map[string]any) bool {
 		name, _ := px["name"].(string)
 		key := "node:" + name
 		keep[key] = true
-		r := result{Key: key, Kind: "node", Name: "节点 " + name, State: stateOK, Message: "通", Need: 2}
+		r := result{Key: key, Kind: "node", Name: "节点 " + name, State: stateOK, Message: "通", Need: 2, QuietUntilOK: true}
 		if msg := got[name]; msg != "" {
 			r.State, r.Message, failing = stateDown, msg, true
 		}
 		rs = append(rs, r)
 	}
 	m.mu.Lock()
-	m.st.retain("node", keep)
+	m.st.retain(keep, "node")
 	m.mu.Unlock()
 	m.record(ctx, rs)
 	return failing

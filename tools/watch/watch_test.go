@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,7 +63,7 @@ func TestRetainDropsRemovedNodesSilently(t *testing.T) {
 		{Key: "node:b", Kind: "node", State: stateOK},
 		{Key: "http:x", Kind: "http", State: stateOK},
 	})
-	s.retain("node", map[string]bool{"node:b": true})
+	s.retain(map[string]bool{"node:b": true}, "node")
 	if _, ok := s.Checks["node:a"]; ok {
 		t.Fatal("removed node still tracked")
 	}
@@ -98,15 +99,9 @@ func TestSubURLFromProbeLinkAndScrub(t *testing.T) {
 	tok := "AbCdEfGhIjKlMnOpQrSt"
 	c := &Config{OpsToken: strings.Repeat("o", 32), ProbeSubURL: "https://panel.example.test/0123456789ab/" + tok}
 	c.Subscriptions = []SubTarget{{Name: "主域名"}, {Name: "订阅域名 A", Host: "sub-a.example.test"}}
-	c.HTTP = []HTTPTarget{{Name: "首页", URL: "/"}, {Name: "接口", URL: "/v1/site-config"}, {Name: "外站", URL: "https://other.example.test/x"}}
 	c.NodeSubscription = "主域名"
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
-	}
-	for i, want := range []string{"https://panel.example.test/", "https://panel.example.test/v1/site-config", "https://other.example.test/x"} {
-		if c.HTTP[i].URL != want || c.HTTP[i].Status != 200 {
-			t.Fatalf("http[%d] = %+v, want %s", i, c.HTTP[i], want)
-		}
 	}
 	if c.Subscriptions[1].URL != "https://sub-a.example.test/0123456789ab/"+tok {
 		t.Fatalf("host not swapped: %s", c.Subscriptions[1].URL)
@@ -159,25 +154,22 @@ func TestHeartbeatRelayAndCheck(t *testing.T) {
 	now := t0
 	p := &prober{cfg: &Config{HeartbeatBase: srv.URL, HeartbeatToken: token}, client: newHTTPClient(), now: func() time.Time { return now }}
 	ctx := context.Background()
-	if r := p.heartbeatCheck(ctx, false); r.State != stateUnknown {
-		t.Fatalf("never received must be unknown: %+v", r)
-	}
-	if r := p.heartbeatCheck(ctx, true); r.State != stateDown {
-		t.Fatalf("lost record after a heartbeat was seen must be down: %+v", r)
+	if r := p.heartbeatCheck(ctx); r.State != stateUnknown {
+		t.Fatalf("no record must be unknown: %+v", r)
 	}
 	if c := post("/hb/"+token, "status=alert&problems=3"); c != 204 {
 		t.Fatalf("heartbeat got %d", c)
 	}
-	if r := p.heartbeatCheck(ctx, false); r.State != stateDown || !strings.Contains(r.Message, "3 个问题") {
+	if r := p.heartbeatCheck(ctx); r.State != stateDown || !strings.Contains(r.Message, "3 个问题") {
 		t.Fatalf("alert heartbeat: %+v", r)
 	}
 	post("/hb/"+token, "status=ok&problems=0")
 	now = t0.Add(24 * time.Minute)
-	if r := p.heartbeatCheck(ctx, true); r.State != stateOK {
+	if r := p.heartbeatCheck(ctx); r.State != stateOK {
 		t.Fatalf("24 min old heartbeat must still be ok: %+v", r)
 	}
 	now = t0.Add(26 * time.Minute)
-	if r := p.heartbeatCheck(ctx, true); r.State != stateDown || !strings.Contains(r.Message, "26 分钟") {
+	if r := p.heartbeatCheck(ctx); r.State != stateDown || !strings.Contains(r.Message, "26 分钟") {
 		t.Fatalf("26 min old heartbeat must be down: %+v", r)
 	}
 	// 重启后读回最后一次
@@ -186,7 +178,88 @@ func TestHeartbeatRelayAndCheck(t *testing.T) {
 	}
 	// 接收端读不到：连续 3 次才报
 	p.cfg.HeartbeatBase = "http://127.0.0.1:1"
-	if r := p.heartbeatCheck(ctx, true); r.State != stateDown || r.Need != 3 {
+	if r := p.heartbeatCheck(ctx); r.State != stateDown || r.Need != 3 {
 		t.Fatalf("unreachable relay: %+v", r)
+	}
+}
+
+func TestNodesNeverOKStayQuiet(t *testing.T) {
+	s := &store{Checks: map[string]*checkState{}}
+	t0 := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	node := func(key, state string) result {
+		return result{Key: key, Kind: "node", Name: key, State: state, Need: 2, QuietUntilOK: true}
+	}
+	// 从探测站本来就连不到：一直失败，变 down 但不推送；状态页照样是 down
+	for i := 0; i < 3; i++ {
+		if cs := s.apply(t0.Add(time.Duration(i)*time.Minute), []result{node("node:iepl", stateDown)}); len(cs) != 0 {
+			t.Fatalf("never-ok node notified: %+v", cs)
+		}
+	}
+	if s.Checks["node:iepl"].State != stateDown {
+		t.Fatalf("never-ok node not shown as down: %+v", s.Checks["node:iepl"])
+	}
+	// 后来通了：没报过异常，恢复也不报
+	if cs := s.apply(t0.Add(5*time.Minute), []result{node("node:iepl", stateOK)}); len(cs) != 0 {
+		t.Fatalf("recovery of a never-alerted node notified: %+v", cs)
+	}
+	// 通过一次以后再坏：照常报，恢复也报
+	s.apply(t0.Add(6*time.Minute), []result{node("node:iepl", stateDown)})
+	cs := s.apply(t0.Add(7*time.Minute), []result{node("node:iepl", stateDown)})
+	if len(cs) != 1 || cs[0].State != stateDown {
+		t.Fatalf("node that was ok and broke must notify: %+v", cs)
+	}
+	if cs := s.apply(t0.Add(8*time.Minute), []result{node("node:iepl", stateOK)}); len(cs) != 1 || cs[0].State != stateOK {
+		t.Fatalf("recovery after an alert must notify: %+v", cs)
+	}
+	// 页面没有 QuietUntilOK：第一次就坏也报
+	s.apply(t0, []result{{Key: "http:a", Kind: "http", State: stateDown, Need: 2}})
+	if cs := s.apply(t0.Add(time.Minute), []result{{Key: "http:a", Kind: "http", State: stateDown, Need: 2}}); len(cs) != 1 {
+		t.Fatalf("page down from the start must notify: %+v", cs)
+	}
+}
+
+func TestUnknownAfterOKGoesPending(t *testing.T) {
+	s := &store{Checks: map[string]*checkState{}}
+	now := time.Now()
+	s.apply(now, []result{{Key: "heartbeat", Kind: "heartbeat", State: stateOK}})
+	if cs := s.apply(now, []result{{Key: "heartbeat", Kind: "heartbeat", State: stateUnknown}}); len(cs) != 0 || s.Checks["heartbeat"].State != stateUnknown {
+		t.Fatalf("ok → unknown: %+v %+v", cs, s.Checks["heartbeat"])
+	}
+	s.apply(now, []result{{Key: "x", Kind: "http", State: stateDown, Need: 1}})
+	s.apply(now, []result{{Key: "x", Kind: "http", State: stateUnknown}})
+	if s.Checks["x"].State != stateDown {
+		t.Fatal("unknown must not silently clear a down check")
+	}
+}
+
+func TestWantNodeAndConfiguredKeys(t *testing.T) {
+	c := &Config{}
+	c.NodeInclude = []string{"香港", "日本"}
+	c.NodeExclude = []string{"IEPL", "IPv6"}
+	for name, want := range map[string]bool{"香港 01": true, "日本 IPv6": false, "香港 IEPL 02": false, "美国 01": false} {
+		if c.wantNode(name) != want {
+			t.Errorf("wantNode(%q) = %v", name, !want)
+		}
+	}
+	c.NodeInclude = nil
+	if !c.wantNode("美国 01") || c.wantNode("新加坡 IEPL") {
+		t.Error("exclude only")
+	}
+	c.HTTP = []HTTPTarget{{Name: "首页"}}
+	c.Subscriptions = []SubTarget{{Name: "默认组"}}
+	s := &store{Checks: map[string]*checkState{}}
+	s.apply(time.Now(), []result{
+		{Key: "http:首页", Kind: "http", State: stateOK}, {Key: "cert:首页", Kind: "cert", State: stateOK},
+		{Key: "http:旧页", Kind: "http", State: stateDown, Need: 1}, {Key: "sub:主域名", Kind: "sub", State: stateDown, Need: 1},
+		{Key: "sub:默认组", Kind: "sub", State: stateOK}, {Key: "node:a", Kind: "node", State: stateOK},
+	})
+	s.retain(c.configuredKeys(), "http", "cert", "sub")
+	var got []string
+	for k := range s.Checks {
+		got = append(got, k)
+	}
+	slices.Sort(got)
+	if strings.Join(got, ",") != "cert:首页,http:首页,node:a,sub:默认组" {
+		t.Fatalf("after retain: %v", got)
 	}
 }

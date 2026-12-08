@@ -197,9 +197,9 @@ type beat struct {
 // heartbeatLate 是多久收不到心跳算失联：生产每 10 分钟（加至多 90 秒随机延迟）发一次，容忍丢一次。
 const heartbeatLate = 25 * time.Minute
 
-// heartbeatCheck 读心跳接收应用记下的最后一次心跳。从来没收到过时给 unknown，不报警（生产还没升级到带心跳的版本，
-// 或 deploy.env 还没配）；收到过之后断了才报。
-func (p *prober) heartbeatCheck(ctx context.Context, everSeen bool) result {
+// heartbeatCheck 读心跳接收应用记下的最后一次心跳。接收端没有记录时给 unknown（待定），不报警：生产还没升级到带心跳的
+// 版本、deploy.env 还没配，或接收端的记录被清了；生产每 10 分钟发一次，下一次到了就有结论。
+func (p *prober) heartbeatCheck(ctx context.Context) result {
 	r := result{Key: "heartbeat", Kind: "heartbeat", Name: "生产机心跳", Need: 1}
 	resp, body, err := p.get(ctx, p.cfg.HeartbeatBase+"/hb/"+p.cfg.HeartbeatToken, false, 4096)
 	if err == nil && resp.StatusCode != http.StatusOK {
@@ -216,10 +216,6 @@ func (p *prober) heartbeatCheck(ctx context.Context, everSeen bool) result {
 	}
 	if b.ReceivedAt.IsZero() {
 		r.State, r.Message = stateUnknown, "还没收到过心跳"
-		if everSeen {
-			r.State = stateDown
-			r.Message = "心跳接收端的记录丢了，也没有新的心跳"
-		}
 		return r
 	}
 	age := p.now().Sub(b.ReceivedAt)

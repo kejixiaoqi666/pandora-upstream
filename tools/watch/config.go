@@ -31,6 +31,38 @@ type fileConfig struct {
 	Subscriptions    []SubTarget  `json:"subscriptions"`
 	NodeSubscription string       `json:"node_subscription"`
 	NodeTestURL      string       `json:"node_test_url"`
+	// NodeInclude 非空时只测名字含其中任一词的节点；NodeExclude 去掉名字含其中任一词的（先 include 后 exclude）。
+	// 筛掉的节点完全不连，用来去掉从探测站这个位置本来就连不到的线路（国内入口、只有 IPv6 的）
+	NodeInclude []string `json:"node_include"`
+	NodeExclude []string `json:"node_exclude"`
+}
+
+// wantNode 按 node_include、node_exclude 判这个节点测不测。
+func (c *Config) wantNode(name string) bool {
+	has := func(ws []string) bool {
+		for _, w := range ws {
+			if w != "" && strings.Contains(name, w) {
+				return true
+			}
+		}
+		return false
+	}
+	if len(c.NodeInclude) > 0 && !has(c.NodeInclude) {
+		return false
+	}
+	return !has(c.NodeExclude)
+}
+
+// configuredKeys 是配置里还在的页面、证书、订阅检查；状态里别的同类项（配置删掉的）启动时清掉。
+func (c *Config) configuredKeys() map[string]bool {
+	keep := map[string]bool{}
+	for _, t := range c.HTTP {
+		keep["http:"+t.Name], keep["cert:"+t.Name] = true, true
+	}
+	for _, s := range c.Subscriptions {
+		keep["sub:"+s.Name] = true
+	}
+	return keep
 }
 
 // Config 是监控进程的全部输入：WATCH_CONFIG 加几个单独的 secret 与环境变量。
@@ -98,15 +130,10 @@ func (c *Config) validate() error {
 		seen[kind+n] = true
 		return nil
 	}
-	// 以 / 开头的页面地址拼到探测订阅链接的域名上：生产域名只在 WATCH_PROBE_SUB_URL 里，配置不用写
-	base, _ := url.Parse(c.ProbeSubURL)
 	for i := range c.HTTP {
 		t := &c.HTTP[i]
 		if err := name("http", t.Name); err != nil {
 			return err
-		}
-		if strings.HasPrefix(t.URL, "/") && !strings.HasPrefix(t.URL, "//") && base != nil && validURL(c.ProbeSubURL) {
-			t.URL = (&url.URL{Scheme: base.Scheme, Host: base.Host}).String() + t.URL
 		}
 		if !validURL(t.URL) {
 			return fmt.Errorf("http %s 的 url 不是 http(s) 地址", t.Name)

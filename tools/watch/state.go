@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 )
@@ -22,6 +23,8 @@ type result struct {
 	State           string
 	Message         string
 	Need            int
+	// QuietUntilOK：这一项从没通过时变 down 只记在状态页、不推送（从探测站这个位置本来就连不到的节点）
+	QuietUntilOK bool
 }
 
 type checkState struct {
@@ -33,6 +36,8 @@ type checkState struct {
 	Message   string      `json:"message"`
 	CheckedAt time.Time   `json:"checked_at"`
 	Failures  []time.Time `json:"failures_24h"`
+	EverOK    bool        `json:"ever_ok"`
+	Alerted   bool        `json:"alerted"` // 这一段 down 推送过
 }
 
 // change 是一次状态翻转：变 down 或从 down 恢复；只有它们会推送。
@@ -91,15 +96,20 @@ func (s *store) apply(now time.Time, rs []result) []change {
 		cs.Failures = prune(cs.Failures, now)
 		switch r.State {
 		case stateUnknown:
+			// 给不出结论：正常的回到待定（不推送）；异常的保持异常，等真恢复
 			cs.Message = r.Message
+			if cs.State == stateOK {
+				cs.State, cs.Since, cs.Fails = stateUnknown, now, 0
+			}
 		case stateOK:
-			cs.Fails, cs.Message = 0, r.Message
+			cs.Fails, cs.Message, cs.EverOK = 0, r.Message, true
 			if cs.State != stateOK {
 				prev := cs.State
 				cs.State, cs.Since = stateOK, now
-				if prev == stateDown {
+				if prev == stateDown && cs.Alerted {
 					out = append(out, change{r.Key, r.Kind, r.Name, stateOK, prev, now, r.Message})
 				}
+				cs.Alerted = false
 			}
 		default:
 			cs.Fails++
@@ -109,7 +119,10 @@ func (s *store) apply(now time.Time, rs []result) []change {
 			if cs.State != stateDown && cs.Fails >= need {
 				prev := cs.State
 				cs.State, cs.Since = stateDown, now
-				out = append(out, change{r.Key, r.Kind, r.Name, stateDown, prev, now, r.Message})
+				if !r.QuietUntilOK || cs.EverOK {
+					cs.Alerted = true
+					out = append(out, change{r.Key, r.Kind, r.Name, stateDown, prev, now, r.Message})
+				}
 			}
 		}
 	}
@@ -120,10 +133,10 @@ func (s *store) apply(now time.Time, rs []result) []change {
 	return out
 }
 
-// retain 删掉某一类里不在 keep 中的检查（订阅里去掉的节点）：不算恢复，不推送。
-func (s *store) retain(kind string, keep map[string]bool) {
+// retain 删掉这几类里不在 keep 中的检查（订阅里去掉、筛掉的节点，配置里删掉的页面与订阅）：不算恢复，不推送。
+func (s *store) retain(keep map[string]bool, kinds ...string) {
 	for k, cs := range s.Checks {
-		if cs.Kind == kind && !keep[k] {
+		if slices.Contains(kinds, cs.Kind) && !keep[k] {
 			delete(s.Checks, k)
 		}
 	}
