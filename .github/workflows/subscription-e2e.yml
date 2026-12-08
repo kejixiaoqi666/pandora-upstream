@@ -68,8 +68,8 @@ jobs:
             pdnd/go.sum
             tests/subscription-e2e/tools/go.sum
       - name: Download official mihomo
-        # 版本与下载包 SHA-256 和 pandora-native.yml 的「External Mihomo interoperability」一步相同，
-        # 升级时两处成对改（deps-upgrade skill）。SHA-256 取自 GitHub release 公布的 digest。
+        # 版本与下载包 SHA-256 和 pandora-native.yml 的「External Mihomo interoperability」一步、
+        # tools/watch/build.sh 相同，升级时三处一起改（deps-upgrade skill）。SHA-256 取自 GitHub release 公布的 digest。
         env:
           MIHOMO_VERSION: v1.19.34
           MIHOMO_GZ_SHA256: 223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc

@@ -1,0 +1,109 @@
+# 外部探测站（tools/watch）
+
+从生产机外面看 pandora 正不正常：跑在 Amp Box 上，探测不花 AI，只在状态翻转时推 Telegram 和值班线程的 webhook。
+生产机里面的检查仍是 `panel/deploy/healthcheck.sh`（每 10 分钟），它把每一轮的结论作为心跳发到这里；
+整机宕机、断网时它自己发不出告警，由这里的「死人开关」报。
+
+## 两个应用
+
+同一个程序，部署成同一台 Box 上的两个应用：
+
+| 应用 | 目录 | 命令 | 访问 |
+|---|---|---|---|
+| 监控与状态页 | `tools/watch` | `watch monitor` | 私有：Box 主人登录 Amp 后才能打开 |
+| 心跳接收端 | `tools/watch/hb` | `watch hb` | 公开：只认 `/hb/<令牌>`，别的一律 404 |
+
+私有应用收不到生产机的请求，所以心跳单独一个公开应用；监控应用每分钟用同一个令牌去读它记下的最后一次心跳。
+
+## 查什么
+
+| 检查 | 多久一次（失败后） | 连续几次失败算异常 | 正常的样子 |
+|---|---|---|---|
+| 探测站出网（`WATCH_CONTROL_URL`） | 1 分钟 | 3 | 回 2xx。不通时这一轮别的都不跑、不计失败 |
+| 页面（`http`） | 2 分钟（1 分钟） | 2 | 状态码等于 `status`，正文含 `contains`；不跟跳转 |
+| 证书（`http` 里的 https 地址顺带） | 同上 | 1 | 剩余不少于寿命的 1/3（最多 14 天），与 healthcheck.sh 同口径 |
+| 订阅（`subscriptions`） | 1 小时（5 分钟） | 2 | 带运维令牌、`flag=meta` 拉到 200，至少一个真实节点（信息节点不算） |
+| 节点（`node_subscription` 那条订阅里的每个节点） | 30 分钟（5 分钟） | 2 | 官方 mihomo 完整握手后经节点打开 `node_test_url` |
+| 生产机心跳 | 1 分钟 | 1 | 25 分钟内收到过，且那一轮是 `status=ok`；从没收到过时为「待定」、不报 |
+
+订阅里去掉的节点直接从列表里删，不算恢复、不推送。
+
+## 不被自己的风控判成异常
+
+- 打面板的请求都带 `X-Pandora-Ops: <WATCH_OPS_TOKEN>`（值等于生产 `secrets.ops_token`）：面板的风控不判不计，拉取日志记成运维，行为判定不算。
+- 节点没有运维令牌：只用一个专用探测账号、一个固定出口（这台 Box），每 30 分钟一轮，只做完整握手的连接。探测账号不放进内鬼组、观察组。
+
+## 配置（都在监控应用的 Box secret 里，改完重新部署才生效）
+
+| 名字 | 是什么 |
+|---|---|
+| `WATCH_CONFIG` | JSON，见下面；写的是域名与页面，不含令牌 |
+| `WATCH_PROBE_SUB_URL` | 探测账号的订阅链接（带令牌） |
+| `WATCH_OPS_TOKEN` | 运维令牌（至少 32 字节）；配了订阅就必填 |
+| `WATCH_HB_BASE`、`WATCH_HEARTBEAT_TOKEN` | 心跳接收端的地址（`https://<心跳应用>.onamp.dev`）与令牌（至少 32 字节）；心跳接收端应用也要配同一个令牌 |
+| `WATCH_TG_TOKEN`、`WATCH_TG_CHAT` | 可选：Telegram 推送 |
+| `WATCH_AMP_WEBHOOK_URL`、`WATCH_AMP_WEBHOOK_SECRET` | 可选：值班线程的插件 webhook 地址与签名密钥 |
+| `WATCH_CONTROL_URL` | 可选，缺省 `https://www.gstatic.com/generate_204` |
+
+`WATCH_CONFIG`：
+
+```json
+{
+  "http": [
+    {"name": "用户端首页", "url": "https://<面板域名>/", "status": 200, "contains": "<div id=\"root\""},
+    {"name": "用户端接口", "url": "https://<面板域名>/v1/site-config", "status": 200},
+    {"name": "后台登录页", "url": "https://<面板域名>/<后台前缀>/", "status": 200}
+  ],
+  "subscriptions": [
+    {"name": "主域名"},
+    {"name": "订阅域名 A", "host": "<订阅域名>"}
+  ],
+  "node_subscription": "主域名",
+  "node_test_url": "https://www.gstatic.com/generate_204"
+}
+```
+
+订阅项不写 `url` 时拉 `WATCH_PROBE_SUB_URL`；写了 `host` 就把链接的主机换成它，每个订阅域名各拉一次。
+告警与状态页里出现的订阅链接、令牌一律抹成「[已抹掉]」。
+
+## 告警 JSON（第 1 版，推给 `WATCH_AMP_WEBHOOK_URL`）
+
+一轮探测里翻转的几项合成一条 POST，没送成的下一轮重试，24 小时后放弃。
+
+- 请求头 `Idempotency-Key` 是 `id`（重试同一条时不变），`X-Watch-Signature` 是 `sha256=<hex(HMAC-SHA256(WATCH_AMP_WEBHOOK_SECRET, 原始正文))>`，收的一方先验签再用。
+- `down` 是推送这一刻还异常的项数；`changes[].state` 是 `down`（变成异常）或 `ok`（从异常恢复），`previous` 是翻转前（`ok` 或 `unknown`）。
+- `check` 是稳定的键：`control`、`http:<名字>`、`cert:<名字>`、`sub:<名字>`、`node:<节点名>`、`mihomo`、`heartbeat`；`kind` 是冒号前那段。
+
+```json
+{
+  "version": 1,
+  "source": "pandora-watch",
+  "id": "watch-1796700000-1a2b3c4d5e6f",
+  "at": "2026-12-08T10:00:00Z",
+  "status_url": "https://<监控应用>.onamp.dev/",
+  "down": 1,
+  "changes": [
+    {"check": "heartbeat", "kind": "heartbeat", "name": "生产机心跳", "state": "down", "previous": "ok",
+     "since": "2026-12-08T10:00:00Z", "message": "生产机 27 分钟没发心跳（整机宕机、断网或巡检停了）"}
+  ]
+}
+```
+
+## 心跳（生产 → 心跳接收端）
+
+生产 `/etc/pandora/deploy.env` 的 `PANDORA_HEARTBEAT_URL=https://<心跳应用>.onamp.dev/hb/<WATCH_HEARTBEAT_TOKEN>`。
+`healthcheck.sh` 每一轮 POST `status=ok|alert&problems=<条数>`（不带告警文案），地址只经 curl 的标准输入传。
+接收端回 204；令牌不对回 404；`GET` 同一地址回最后一次（从没收到过时 `received_at` 是零值）。
+
+## 状态页
+
+监控应用的 `/` 是给人看的表（异常在前，每分钟自动刷新），`/status.json` 是同样的内容加最近 50 次翻转，
+值班线程每天早上读它：`amp boxes sign-in <box> <应用> --cookie-jar <文件>` 后 `curl -b <文件> <地址>/status.json`。
+
+## 本地跑
+
+```bash
+cd tools/watch && go test -race ./... && bash build.sh
+```
+
+`bash build.sh` 编出 `bin/watch` 并下载 `bin/mihomo`。`watch monitor` 读上面的环境变量，`PORT` 缺省 8080、数据目录缺省 `./data`；`watch hb` 缺省 8081。

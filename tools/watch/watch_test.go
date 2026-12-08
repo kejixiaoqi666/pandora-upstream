@@ -1,0 +1,186 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestApplyThresholdAndRecovery(t *testing.T) {
+	s := &store{Checks: map[string]*checkState{}}
+	t0 := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	down := func(msg string) []result {
+		return []result{{Key: "http:a", Kind: "http", Name: "a", State: stateDown, Message: msg, Need: 2}}
+	}
+	ok := []result{{Key: "http:a", Kind: "http", Name: "a", State: stateOK, Need: 2}}
+
+	if cs := s.apply(t0, ok); len(cs) != 0 {
+		t.Fatalf("unknown → ok must not notify: %+v", cs)
+	}
+	if cs := s.apply(t0.Add(time.Minute), down("502")); len(cs) != 0 {
+		t.Fatalf("one failure below Need=2 must not notify: %+v", cs)
+	}
+	// 一次成功清零连续失败数：之后再失败一次仍不够
+	s.apply(t0.Add(2*time.Minute), ok)
+	if cs := s.apply(t0.Add(3*time.Minute), down("502")); len(cs) != 0 {
+		t.Fatalf("failure count was not reset by a success: %+v", cs)
+	}
+	cs := s.apply(t0.Add(4*time.Minute), down("503"))
+	if len(cs) != 1 || cs[0].State != stateDown || cs[0].Previous != stateOK || cs[0].Message != "503" {
+		t.Fatalf("second consecutive failure must flip to down once: %+v", cs)
+	}
+	if cs := s.apply(t0.Add(5*time.Minute), down("504")); len(cs) != 0 {
+		t.Fatalf("staying down must not notify again: %+v", cs)
+	}
+	if got := s.Checks["http:a"]; got.Message != "504" || got.Since != t0.Add(4*time.Minute) {
+		t.Fatalf("down keeps its start time and shows the latest message: %+v", got)
+	}
+	cs = s.apply(t0.Add(6*time.Minute), ok)
+	if len(cs) != 1 || cs[0].State != stateOK || cs[0].Previous != stateDown {
+		t.Fatalf("down → ok must notify recovery: %+v", cs)
+	}
+	if n := len(s.Checks["http:a"].Failures); n != 4 {
+		t.Fatalf("24h failure count = %d, want 4", n)
+	}
+	// unknown 不计失败、不翻转
+	s.apply(t0.Add(7*time.Minute), []result{{Key: "hb", Kind: "heartbeat", State: stateUnknown, Message: "还没收到"}})
+	if hb := s.Checks["hb"]; hb.State != stateUnknown || hb.Fails != 0 {
+		t.Fatalf("unknown result changed state: %+v", hb)
+	}
+}
+
+func TestRetainDropsRemovedNodesSilently(t *testing.T) {
+	s := &store{Checks: map[string]*checkState{}}
+	now := time.Now()
+	s.apply(now, []result{
+		{Key: "node:a", Kind: "node", State: stateDown, Need: 1},
+		{Key: "node:b", Kind: "node", State: stateOK},
+		{Key: "http:x", Kind: "http", State: stateOK},
+	})
+	s.retain("node", map[string]bool{"node:b": true})
+	if _, ok := s.Checks["node:a"]; ok {
+		t.Fatal("removed node still tracked")
+	}
+	if s.Checks["node:b"] == nil || s.Checks["http:x"] == nil {
+		t.Fatal("retain removed checks it should keep")
+	}
+}
+
+func TestRealProxiesSkipsOnlyInfoNodes(t *testing.T) {
+	body := []byte(`proxies:
+  - {name: "剩余流量：10 GB", type: ss, server: 127.0.0.1, port: 1, cipher: aes-128-gcm, password: x}
+  - {name: "本机中转", type: ss, server: 127.0.0.1, port: 8388, cipher: aes-128-gcm, password: x}
+  - {name: "香港 01", type: vless, server: hk.example.test, port: 443, uuid: 00000000-0000-0000-0000-000000000000}
+  - {type: ss, server: a.example.test, port: 1}
+`)
+	got, err := realProxies(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range got {
+		names = append(names, p["name"].(string))
+	}
+	if strings.Join(names, ",") != "本机中转,香港 01" {
+		t.Fatalf("real proxies = %v", names)
+	}
+	if _, err := realProxies([]byte("<html>")); err == nil {
+		t.Fatal("HTML accepted as a subscription")
+	}
+}
+
+func TestSubURLFromProbeLinkAndScrub(t *testing.T) {
+	tok := "AbCdEfGhIjKlMnOpQrSt"
+	c := &Config{OpsToken: strings.Repeat("o", 32), ProbeSubURL: "https://panel.example.test/0123456789ab/" + tok}
+	c.Subscriptions = []SubTarget{{Name: "主域名"}, {Name: "订阅域名 A", Host: "sub-a.example.test"}}
+	c.NodeSubscription = "主域名"
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if c.Subscriptions[1].URL != "https://sub-a.example.test/0123456789ab/"+tok {
+		t.Fatalf("host not swapped: %s", c.Subscriptions[1].URL)
+	}
+	// 拉订阅出错时，url.Error 里的完整链接不能进告警
+	err := &url.Error{Op: "Get", URL: c.Subscriptions[1].URL, Err: errors.New("connection reset by peer")}
+	if msg := errText(err); strings.Contains(msg, tok) {
+		t.Fatalf("errText leaked the token: %s", msg)
+	}
+	var pairs []string
+	for _, s := range c.secrets() {
+		if len(s) >= 8 {
+			pairs = append(pairs, s, "[已抹掉]")
+		}
+	}
+	if msg := strings.NewReplacer(pairs...).Replace("令牌 " + tok + " 出现了"); strings.Contains(msg, tok) {
+		t.Fatalf("scrub missed the bare token: %s", msg)
+	}
+	c2 := &Config{}
+	c2.Subscriptions = []SubTarget{{Name: "x"}}
+	if c2.validate() == nil {
+		t.Fatal("subscription without url and without WATCH_PROBE_SUB_URL accepted")
+	}
+}
+
+func TestHeartbeatRelayAndCheck(t *testing.T) {
+	token := strings.Repeat("h", 40)
+	dir := t.TempDir()
+	hb := newHBServer(token, dir)
+	t0 := time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC)
+	hb.now = func() time.Time { return t0 }
+	srv := httptest.NewServer(hb)
+	defer srv.Close()
+
+	post := func(path, body string) int {
+		resp, err := http.Post(srv.URL+path, "application/x-www-form-urlencoded", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if c := post("/hb/"+strings.Repeat("x", 40), "status=ok&problems=0"); c != 404 {
+		t.Fatalf("wrong token got %d", c)
+	}
+	if c := post("/hb/"+token, "status=broken&problems=0"); c != 400 {
+		t.Fatalf("bad status got %d", c)
+	}
+
+	now := t0
+	p := &prober{cfg: &Config{HeartbeatBase: srv.URL, HeartbeatToken: token}, client: newHTTPClient(), now: func() time.Time { return now }}
+	ctx := context.Background()
+	if r := p.heartbeatCheck(ctx, false); r.State != stateUnknown {
+		t.Fatalf("never received must be unknown: %+v", r)
+	}
+	if r := p.heartbeatCheck(ctx, true); r.State != stateDown {
+		t.Fatalf("lost record after a heartbeat was seen must be down: %+v", r)
+	}
+	if c := post("/hb/"+token, "status=alert&problems=3"); c != 204 {
+		t.Fatalf("heartbeat got %d", c)
+	}
+	if r := p.heartbeatCheck(ctx, false); r.State != stateDown || !strings.Contains(r.Message, "3 个问题") {
+		t.Fatalf("alert heartbeat: %+v", r)
+	}
+	post("/hb/"+token, "status=ok&problems=0")
+	now = t0.Add(24 * time.Minute)
+	if r := p.heartbeatCheck(ctx, true); r.State != stateOK {
+		t.Fatalf("24 min old heartbeat must still be ok: %+v", r)
+	}
+	now = t0.Add(26 * time.Minute)
+	if r := p.heartbeatCheck(ctx, true); r.State != stateDown || !strings.Contains(r.Message, "26 分钟") {
+		t.Fatalf("26 min old heartbeat must be down: %+v", r)
+	}
+	// 重启后读回最后一次
+	if got := newHBServer(token, dir).last; got.Status != "ok" || !got.ReceivedAt.Equal(t0) {
+		t.Fatalf("heartbeat not persisted: %+v", got)
+	}
+	// 接收端读不到：连续 3 次才报
+	p.cfg.HeartbeatBase = "http://127.0.0.1:1"
+	if r := p.heartbeatCheck(ctx, true); r.State != stateDown || r.Need != 3 {
+		t.Fatalf("unreachable relay: %+v", r)
+	}
+}

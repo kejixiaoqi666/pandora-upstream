@@ -1,0 +1,150 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Alert 是推给值班线程（Amp 插件 webhook）的正文，版本 1，见 README「告警 JSON」。
+// 一轮探测里翻转的几项合成一条；Down 是推送这一刻还在异常的项数。
+type Alert struct {
+	Version   int       `json:"version"`
+	Source    string    `json:"source"`
+	ID        string    `json:"id"`
+	At        time.Time `json:"at"`
+	StatusURL string    `json:"status_url"`
+	Down      int       `json:"down"`
+	Changes   []change  `json:"changes"`
+}
+
+// outEvent 是待推送的一条告警：两个渠道各记各的，没送成的下一轮重试，24 小时后放弃。
+type outEvent struct {
+	Alert      Alert `json:"alert"`
+	TGPending  bool  `json:"tg_pending"`
+	AmpPending bool  `json:"amp_pending"`
+}
+
+type notifier struct {
+	cfg    *Config
+	client *http.Client
+}
+
+func newAlert(cfg *Config, now time.Time, down int, cs []change) Alert {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return Alert{
+		Version: 1, Source: "pandora-watch",
+		ID:        fmt.Sprintf("watch-%d-%s", now.Unix(), hex.EncodeToString(b[:])),
+		At:        now.UTC(),
+		StatusURL: cfg.StatusURL,
+		Down:      down,
+		Changes:   cs,
+	}
+}
+
+// queue 把一批翻转放进待推送；没配的渠道不排。
+func (n *notifier) queue(s *store, now time.Time, cs []change) {
+	if len(cs) == 0 {
+		return
+	}
+	tg := n.cfg.TGToken != "" && n.cfg.TGChat != ""
+	amp := n.cfg.WebhookURL != ""
+	if !tg && !amp {
+		return
+	}
+	s.Outbox = append(s.Outbox, &outEvent{Alert: newAlert(n.cfg, now, s.downCount(), cs), TGPending: tg, AmpPending: amp})
+}
+
+// flush 逐条送；送成或过期的移出。返回还剩几条。
+func (n *notifier) flush(ctx context.Context, s *store, now time.Time) int {
+	keep := s.Outbox[:0]
+	for _, e := range s.Outbox {
+		if e.TGPending && n.sendTG(ctx, e.Alert) == nil {
+			e.TGPending = false
+		}
+		if e.AmpPending && n.sendAmp(ctx, e.Alert) == nil {
+			e.AmpPending = false
+		}
+		if (e.TGPending || e.AmpPending) && now.Sub(e.Alert.At) < 24*time.Hour {
+			keep = append(keep, e)
+		}
+	}
+	s.Outbox = keep
+	return len(keep)
+}
+
+func tgText(a Alert) string {
+	var b strings.Builder
+	if a.Down > 0 {
+		fmt.Fprintf(&b, "pandora 外部探测：现在 %d 项异常\n", a.Down)
+	} else {
+		b.WriteString("pandora 外部探测：全部恢复\n")
+	}
+	for _, c := range a.Changes {
+		if c.State == stateDown {
+			fmt.Fprintf(&b, "🔴 %s：%s\n", c.Name, c.Message)
+		} else {
+			fmt.Fprintf(&b, "🟢 恢复：%s\n", c.Name)
+		}
+	}
+	if a.StatusURL != "" {
+		b.WriteString("状态页：" + a.StatusURL)
+	}
+	return b.String()
+}
+
+func (n *notifier) sendTG(ctx context.Context, a Alert) error {
+	form := url.Values{"chat_id": {n.cfg.TGChat}, "text": {tgText(a)}, "disable_web_page_preview": {"true"}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		"https://api.telegram.org/bot"+n.cfg.TGToken+"/sendMessage", strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return n.do(req)
+}
+
+// sendAmp 发给值班线程的插件 webhook：Idempotency-Key 用告警 id（重试不重复），
+// X-Watch-Signature 是 sha256=hex(HMAC-SHA256(WATCH_AMP_WEBHOOK_SECRET, 正文))，插件验过再用。
+func (n *notifier) sendAmp(ctx context.Context, a Alert) error {
+	body, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.cfg.WebhookURL, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", a.ID)
+	req.Header.Set("X-Watch-Signature", sign(n.cfg.WebhookSecret, body))
+	return n.do(req)
+}
+
+func sign(secret string, body []byte) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write(body)
+	return "sha256=" + hex.EncodeToString(m.Sum(nil))
+}
+
+func (n *notifier) do(req *http.Request) error {
+	resp, err := n.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("回 %d", resp.StatusCode)
+	}
+	return nil
+}

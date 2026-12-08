@@ -1,0 +1,45 @@
+name: Tools watch (external probe)
+
+# 外部探测站 tools/watch（跑在 Amp Box 上，见 tools/watch/README.md）：vet、带 race 的单测、按部署的写法编一次。
+
+on:
+  workflow_dispatch:
+  push:
+    # 同 nodeapi.yml：工作分支只靠 pull_request 跑，push 只在 dev 上触发
+    branches: [dev]
+    paths:
+      - "tools/watch/**"
+      - ".github/workflows/tools-watch.yml"
+      - "!**/*.md"
+  pull_request:
+    paths:
+      - "tools/watch/**"
+      - ".github/workflows/tools-watch.yml"
+      - "!**/*.md"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') && github.sha || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: tools/watch
+
+jobs:
+  test:
+    name: vet, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/watch/go.mod
+          cache-dependency-path: tools/watch/go.sum
+      - run: go vet ./...
+      - run: go test -race ./...
+      # 与部署同一个构建脚本：编 watch、下载钉住的 mihomo 并核摘要
+      - run: bash build.sh && bin/mihomo -v

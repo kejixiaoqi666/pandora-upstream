@@ -1,0 +1,110 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// 心跳接收端：单独一个公开应用（私有应用收不到生产机发来的请求）。只认 /hb/<令牌>：
+//   POST status=ok|alert&problems=<条数>  记下这一次（生产 healthcheck.sh 每轮发）
+//   GET                                   回最后一次（监控应用每分钟读；从没收到过回 {"received_at":"0001-…"}）
+// 令牌不对、别的路径一律 404，不回任何提示。
+
+type hbServer struct {
+	token string
+	path  string
+	now   func() time.Time
+	mu    sync.Mutex
+	last  beat
+}
+
+func newHBServer(token, dir string) *hbServer {
+	s := &hbServer{token: token, path: filepath.Join(dir, "heartbeat.json"), now: time.Now}
+	if b, err := os.ReadFile(s.path); err == nil {
+		_ = json.Unmarshal(b, &s.last)
+	}
+	return s
+}
+
+func (s *hbServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	got, ok := strings.CutPrefix(r.URL.Path, "/hb/")
+	if !ok || !tokenOK(got, s.token) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet:
+		s.mu.Lock()
+		b := s.last
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(b)
+	case http.MethodPost:
+		r.Body = http.MaxBytesReader(w, r.Body, 1024)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "bad form", http.StatusBadRequest)
+			return
+		}
+		status := r.PostForm.Get("status")
+		n, err := strconv.Atoi(r.PostForm.Get("problems"))
+		if (status != "ok" && status != "alert") || err != nil || n < 0 || n > 10000 {
+			http.Error(w, "bad heartbeat", http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n}
+		b, _ := json.Marshal(s.last)
+		s.mu.Unlock()
+		if err := os.WriteFile(s.path, b, 0o600); err != nil {
+			log.Printf("心跳写盘失败：%v", err)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func runHB() error {
+	token := env("WATCH_HEARTBEAT_TOKEN")
+	if len(token) < 32 {
+		return errors.New("没有 WATCH_HEARTBEAT_TOKEN（至少 32 字节）")
+	}
+	dir := env("AMP_DEPLOYMENT_DATA_DIRECTORY")
+	if dir == "" {
+		dir = "data"
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	port := env("PORT")
+	if port == "" {
+		port = "8081"
+	}
+	srv := &http.Server{Addr: "0.0.0.0:" + port, Handler: newHBServer(token, dir), ReadHeaderTimeout: 10 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shut)
+	}()
+	log.Printf("心跳接收端启动")
+	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+		return err
+	}
+	return nil
+}

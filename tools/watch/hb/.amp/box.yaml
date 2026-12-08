@@ -1,0 +1,8 @@
+# 外部探测站的心跳接收端：公开应用（私有应用收不到生产机发来的请求），只认 /hb/<令牌>，见 ../README.md
+build: bash ../build.sh --no-mihomo && mkdir -p bin && cp ../bin/watch bin/watch
+include: [..]
+source: false
+artifacts: [bin]
+services:
+  hb:
+    command: ./bin/watch hb

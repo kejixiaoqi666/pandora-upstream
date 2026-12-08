@@ -1,0 +1,8 @@
+# 外部探测站的监控应用：探测、状态页、推送。部署成私有（状态页只有 Box 主人登录 Amp 后能开）。
+# 配置全在这个应用的 Box secret 里，见 ../README.md
+build: bash build.sh
+source: false
+artifacts: [bin]
+services:
+  monitor:
+    command: ./bin/watch monitor

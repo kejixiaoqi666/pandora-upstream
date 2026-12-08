@@ -1,0 +1,243 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// 节奏：正常时按 every 跑，上一次失败时按 retry 跑（尽快确认是不是真坏了）。
+type cadence struct{ every, retry time.Duration }
+
+var (
+	cadControl   = cadence{time.Minute, time.Minute}
+	cadHTTP      = cadence{2 * time.Minute, time.Minute}
+	cadHeartbeat = cadence{time.Minute, time.Minute}
+	cadSub       = cadence{time.Hour, 5 * time.Minute}
+	cadNodes     = cadence{30 * time.Minute, 5 * time.Minute}
+)
+
+type monitor struct {
+	cfg    *Config
+	p      *prober
+	n      *notifier
+	mih    *mihomoRunner
+	now    func() time.Time
+	mu     sync.Mutex // 守 st、due 与 nodes
+	st     *store
+	due    map[string]time.Time // 每项下次什么时候跑
+	scrub  *strings.Replacer
+	nodes  []map[string]any // 最近一次拉到的、node_subscription 那条订阅的节点
+	nodeMu sync.Mutex       // 节点测试一次只跑一轮
+}
+
+func newMonitor(cfg *Config) (*monitor, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, err
+	}
+	var pairs []string
+	for _, s := range cfg.secrets() {
+		if len(s) >= 8 {
+			pairs = append(pairs, s, "[已抹掉]")
+		}
+	}
+	client := newHTTPClient()
+	m := &monitor{
+		cfg: cfg, now: time.Now,
+		n:     &notifier{cfg: cfg, client: client},
+		mih:   &mihomoRunner{bin: cfg.Mihomo, dir: filepath.Join(cfg.DataDir, "mihomo")},
+		st:    loadStore(cfg.DataDir),
+		due:   map[string]time.Time{},
+		scrub: strings.NewReplacer(pairs...),
+	}
+	m.p = &prober{cfg: cfg, client: client, now: m.now}
+	return m, nil
+}
+
+// record 记下一批结论（先抹掉秘密），排推送、落盘、推送。
+func (m *monitor) record(ctx context.Context, rs []result) {
+	for i := range rs {
+		rs[i].Message = m.scrub.Replace(rs[i].Message)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	cs := m.st.apply(now, rs)
+	m.n.queue(m.st, now, cs)
+	if len(m.st.Outbox) > 0 {
+		if left := m.n.flush(ctx, m.st, now); left > 0 {
+			log.Printf("还有 %d 条告警没推送成功，下一轮重试", left)
+		}
+	}
+	for _, c := range cs {
+		log.Printf("%s %s → %s：%s", c.Check, c.Previous, c.State, c.Message)
+	}
+	if err := m.st.save(); err != nil {
+		log.Printf("状态写盘失败：%v", err)
+	}
+}
+
+func (m *monitor) isDue(key string, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.due[key]
+	return !ok || !now.Before(t)
+}
+
+func (m *monitor) schedule(key string, cad cadence, now time.Time, failing bool) {
+	d := cad.every
+	if failing {
+		d = cad.retry
+	}
+	m.mu.Lock()
+	m.due[key] = now.Add(d)
+	m.mu.Unlock()
+}
+
+func (m *monitor) checkState(key string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if cs := m.st.Checks[key]; cs != nil {
+		return cs.State
+	}
+	return stateUnknown
+}
+
+// tick 跑这一刻到期的各项。探测站自己出不了网时只记 control，其余这一轮不跑、不计失败。
+func (m *monitor) tick(ctx context.Context) {
+	now := m.now()
+	if m.isDue("control", now) || m.checkState("control") != stateOK {
+		r := m.p.control(ctx)
+		m.record(ctx, []result{r})
+		m.schedule("control", cadControl, now, r.State != stateOK)
+		if r.State != stateOK {
+			return
+		}
+	}
+	var rs []result
+	for _, t := range m.cfg.HTTP {
+		key := "http:" + t.Name
+		if !m.isDue(key, now) {
+			continue
+		}
+		r, cert := m.p.httpCheck(ctx, t)
+		rs = append(rs, r)
+		if cert != nil {
+			rs = append(rs, *cert)
+		}
+		m.schedule(key, cadHTTP, now, r.State != stateOK)
+	}
+	if m.cfg.HeartbeatBase != "" && m.isDue("heartbeat", now) {
+		ever := m.checkState("heartbeat") != stateUnknown
+		rs = append(rs, m.p.heartbeatCheck(ctx, ever))
+		m.schedule("heartbeat", cadHeartbeat, now, false)
+	}
+	for _, s := range m.cfg.Subscriptions {
+		key := "sub:" + s.Name
+		if !m.isDue(key, now) {
+			continue
+		}
+		r, proxies := m.p.subCheck(ctx, s)
+		rs = append(rs, r)
+		m.schedule(key, cadSub, now, r.State != stateOK)
+		if s.Name == m.cfg.NodeSubscription && r.State == stateOK {
+			m.mu.Lock()
+			m.nodes = proxies
+			m.mu.Unlock()
+		}
+	}
+	if len(rs) > 0 {
+		m.record(ctx, rs)
+	}
+	if m.cfg.NodeSubscription != "" && m.isDue("nodes", now) {
+		m.mu.Lock()
+		proxies := m.nodes
+		m.mu.Unlock()
+		// 节点测一轮要几十秒，放到后台跑，不拖住页面与心跳；上一轮没跑完就不开新的
+		if proxies != nil && m.nodeMu.TryLock() {
+			m.schedule("nodes", cadNodes, now, false)
+			go func() {
+				defer m.nodeMu.Unlock()
+				m.schedule("nodes", cadNodes, m.now(), m.runNodes(ctx, proxies))
+			}()
+		}
+	}
+}
+
+// runNodes 测一轮节点，返回有没有不通的。
+func (m *monitor) runNodes(ctx context.Context, proxies []map[string]any) bool {
+	got, err := m.mih.testNodes(ctx, proxies, m.cfg.NodeTestURL)
+	if err != nil {
+		m.record(ctx, []result{{Key: "mihomo", Kind: "mihomo", Name: "节点测试程序（mihomo）", State: stateDown, Message: err.Error(), Need: 2}})
+		return true
+	}
+	rs := []result{{Key: "mihomo", Kind: "mihomo", Name: "节点测试程序（mihomo）", State: stateOK}}
+	keep := map[string]bool{}
+	failing := false
+	for _, px := range proxies {
+		name, _ := px["name"].(string)
+		key := "node:" + name
+		keep[key] = true
+		r := result{Key: key, Kind: "node", Name: "节点 " + name, State: stateOK, Message: "通", Need: 2}
+		if msg := got[name]; msg != "" {
+			r.State, r.Message, failing = stateDown, msg, true
+		}
+		rs = append(rs, r)
+	}
+	m.mu.Lock()
+	m.st.retain("node", keep)
+	m.mu.Unlock()
+	m.record(ctx, rs)
+	return failing
+}
+
+func runMonitor() error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	m, err := newMonitor(cfg)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	srv := &http.Server{Addr: "0.0.0.0:" + port, Handler: m.routes(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("状态页监听失败：%v", err)
+		}
+	}()
+	log.Printf("探测站启动：%d 个页面、%d 条订阅、心跳%s、节点%s", len(cfg.HTTP), len(cfg.Subscriptions),
+		onOff(cfg.HeartbeatBase != ""), onOff(cfg.NodeSubscription != ""))
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for {
+		m.tick(ctx)
+		select {
+		case <-ctx.Done():
+			shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return srv.Shutdown(shut)
+		case <-t.C:
+		}
+	}
+}
+
+func onOff(b bool) string {
+	if b {
+		return "开"
+	}
+	return "关"
+}
