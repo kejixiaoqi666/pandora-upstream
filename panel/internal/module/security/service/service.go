@@ -139,8 +139,10 @@ type Service struct {
 	surgeHour, surgeHits int64
 	// scans 是今天在猜订阅链接的来源（告警用，alerts.go），零值可用
 	scans scanTally
-	// listHits 是今天命中拦截名单的来源（告警用，alerts_listhit.go），零值可用
+	// listHits 是新命中拦截名单的来源（告警用，alerts_listhit.go），同一来源 30 天告一次（New 里设 quiet）
 	listHits listHitTally
+	// cloudPulls 是今天从阿里云 / 腾讯云 / 华为云机房拉订阅、没命中规则的来源（告警用，alerts_cloud.go），零值可用
+	cloudPulls listHitTally
 	// 自动临时封禁（autoban.go）：坏请求计数、到阈值的候选队列、今天封了几个（s.mu 保护后两个）
 	bans         *banTracker
 	banQueue     chan banCandidate
@@ -177,6 +179,7 @@ type Service struct {
 // New 构造 guard service；lim 为 nil 时不做按来源 IP 的额外限流。
 func New(r *repo.Repo, audit *auditsvc.Service, lim Limiter) *Service {
 	s := &Service{repo: r, audit: audit, lim: lim, events: make(chan model.Event, eventQueueSize), counters: map[counterKey]int64{}, hits: map[int64]int64{}, evSeen: map[eventKey]time.Time{}, memo: map[string]distinctMemo{}, leaks: make(chan leakEvent, 64), enum: newEnumTracker(), bans: newBanTracker(), banQueue: make(chan banCandidate, 256), blockHits: make(chan blockHit, blockReportQueue), probes: map[probeKey]*probeAgg{}, lsrc: map[loginKey]*loginAgg{}}
+	s.listHits.quiet = listHitQuiet
 	s.snap.Store(buildSnapshot(model.Settings{Mode: ModeMonitor}, nil))
 	return s
 }

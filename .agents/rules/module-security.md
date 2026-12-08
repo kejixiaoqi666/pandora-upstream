@@ -18,6 +18,7 @@ globs:
 - 模式缺省 monitor（只记「本应拦」），拦了自己人时在服务器上 `pandora admin guard-reset` 回到监控模式（`ResetToMonitor`）。网站入口命中按量与按来源网络的几类、开了 `site_challenge` 且人机验证配好时回 `captcha_required`，名单命中照样直接拦（`service/challenge.go`）。
 - 人机验证交令牌 `POST /v1/guard/challenge` 除了按来源 IP 每分钟限次，还按来源网段（IPv4 /24、IPv6 /48）每 10 分钟 60 次（严格模式）：同一网段的所有人共用这份额度，是为了 IPv6 换地址换不出新额度而有意接受的取舍，不按单个地址放宽。
 - `guard_settings` 里缺省关的项：每日额度 `sub_daily_pull_limit`（计数在 Redis，Redis 不可用不计不拦）与自动封禁 `auto_ban`（00127，用户定「开关不开，不然会误杀很多人」）、拦截报告 `block_report`、`site_challenge`、`site_require_ipv4`、`sub_watermark`、`sub_enum_limit`。
+- 订阅防御告警（`service/alerts*.go`，进告警中心并发管理员群）：聊天软件链接预览照拦、事件 `detail` 记软件名（微信 / QQ / 钉钉……），不告警；拦截名单 IP 命中同一来源 30 天只告第一次（Redis `guard:listhit:<ip>` 跨重启去重，没 Redis 用内存表）；阿里云 / 腾讯云 / 华为云机房拉到订阅、没命中任何规则（含只记观察的脚本 UA）时按 IP 每天告一次（`alerts_cloud.go`，按 AS 名认厂商）；后台手动往拦截名单加 deny 条目后告一次（`AddRules`）。名单命中与云厂商两类各自每天最多逐个告 50 个来源，超出发一条汇总。
 - 自动封禁不封自己：非公网来源一律跳过，判断用 `safehttp.IsPublicAddr`（与出网拦截同一张表，含 100.64/10、198.18/15），不另写一份。这张表把 Teredo（2001::/32）和 6to4（2002::/16）也判为非公网，这类隧道来源不会被自动封禁；再排除登记的自家服务器与「自己的机器」网段。7 天内成功拉过订阅的来源不封；封禁在后台循环里做，热路径只计数入队。
 - 隐私：探测路径只留净化后的路径与客户端类别，登录来源只留运营商号、国家、网络性质等，库里都不存 IP 与 IP 哈希（探测的不同来源数只在 Redis HLL 里估；`service/probe.go`、`service/login_source.go`）；令牌只用来算哈希。
 

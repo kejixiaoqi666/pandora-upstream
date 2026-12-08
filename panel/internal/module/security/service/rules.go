@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -199,7 +200,44 @@ func (s *Service) AddRules(ctx context.Context, in AddRulesInput) (AddRulesResul
 	if err := s.Reload(ctx); err != nil {
 		return AddRulesResult{}, err
 	}
+	if in.Action == ActionDeny && res.Added > 0 {
+		s.noteRulesAdded(ctx, in, values, len(rows), res.Added, reason)
+	}
 	return res, nil
+}
+
+// noteRulesAdded 在拦截名单新增条目后提醒管理员（谁加的见审计）：名单是共用的，多人管后台时别人加的也要知道。
+// 告警失败只记日志，不影响名单本身。
+func (s *Service) noteRulesAdded(ctx context.Context, in AddRulesInput, values []string, total, added int, reason string) {
+	if s.alerter == nil {
+		return
+	}
+	kind := map[string]string{KindIP: "IP", KindUA: "UA", KindToken: "订阅令牌"}[in.Kind]
+	where := map[string]string{ScopeSubscription: "订阅拉取", ScopeSite: "网站入口", ScopeAll: "订阅与网站"}[in.Scope]
+	shown := values[:min(len(values), 5)]
+	list := strings.Join(shown, "、")
+	if total > len(shown) {
+		list += " 等 " + strconv.Itoa(total) + " 条"
+	}
+	detail := "新增 " + strconv.Itoa(added) + " 条" + kind + "拦截（" + where + "）：" + list
+	if reason != "" {
+		detail += "；理由：" + reason
+	}
+	if in.ExpiresMinutes > 0 {
+		detail += "；" + strconv.Itoa(in.ExpiresMinutes) + " 分钟后到期"
+	}
+	a := Alert{
+		Key:      "guard-ruleadd:" + strconv.FormatInt(s.clock().UnixNano(), 10),
+		Title:    "拦截名单新增了来源",
+		Server:   "订阅防御",
+		Detail:   detail,
+		Advice:   "到「安全 › 名单」核对；加错了直接删掉那一条。",
+		Severity: AlertInfo,
+	}
+	if in.Kind == KindIP && len(values) == 1 {
+		a.Trace = "ip=" + values[0]
+	}
+	s.send(ctx, a)
 }
 
 // DeleteRule 删一条名单并刷新快照；reason 选填，审计里留下被删的值。

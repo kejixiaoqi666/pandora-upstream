@@ -152,7 +152,9 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 		case pull && hash != "" && strings.TrimSpace(ua) == "":
 			reason = ReasonEmptyUA
 		case pull && hash != "" && !uaTrusted && isLinkPreview(ua):
+			// 记下是哪家软件的预览（微信 / QQ / 钉钉……），后台一眼看出是用户把链接发进了聊天，不用逐条翻 UA
 			reason = ReasonLinkPreview
+			_, detail = classifyScanUA(userAgent)
 		}
 		if reason == "" && s.class != nil && addr.IsValid() && (pol.blockDC || pol.blockScanner) {
 			reason, detail = s.classReason(ctx, pol, lc)
@@ -175,6 +177,10 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 		}
 	}
 	if reason == "" {
+		// 阿里云 / 腾讯云 / 华为云机房拉到了订阅、又没命中任何规则：提醒管理员看一眼（alerts_cloud.go）
+		if pull && hash != "" && !allowed {
+			s.noteCloudPull(ctx, lc, ip)
+		}
 		// 脚本类 UA 拉订阅：照常放行，只记一条观察（UA 可伪造，不拦、不预警）
 		if pull && hash != "" && !allowed && !uaTrusted {
 			if k, tool := classifyScanUA(userAgent); k == uaScript {
