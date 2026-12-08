@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 # shellcheck source=lib/orb.sh
 . .agents/lib/orb.sh
 is_orb || exit 0 # 只给 orb 用：本机睡醒不归这里管
+is_ops && exit 0 # 运维项目没有数据基座（setup 在那里不装、并停掉旧快照里的）
 
 [ -f panel/dev/.env ] || exit 0 # setup 还没跑完（或跳过了），没有数据基座可拉
 sudo systemctl start docker

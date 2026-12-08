@@ -22,6 +22,48 @@ arch=$(dpkg --print-architecture) # amd64 | arm64
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+# 把 $tmp/block.md 写进 ~/.config/amp/AGENTS.md（Amp 每个线程都读）。文件里已有 Amp 自己写的内容：
+# 只动两行标记之间的这一段：begin 与其后的 end 都在才原地替换，否则追加；只有 begin、没有 end 时，
+# begin 之后的内容原样保留（不当成旧段删掉），别的内容一个字不碰。
+amp_md="$HOME/.config/amp/AGENTS.md"
+write_amp_md_block() {
+  mkdir -p "$(dirname "$amp_md")"
+  touch "$amp_md"
+  # begin 之后先缓存，见到 end 才把缓存换成新段；到文件尾都没见到 end 就把缓存原样吐回去
+  awk -v blockfile="$tmp/block.md" '
+    function emit_block(  l) { while ((getline l < blockfile) > 0) print l; close(blockfile); done = 1 }
+    function flush(  i) { for (i = 1; i <= n; i++) print buf[i]; n = 0 }
+    /^<!-- pandora-dev:begin/ { flush(); held = 1; buf[++n] = $0; next }
+    held && /^<!-- pandora-dev:end -->/ { n = 0; held = 0; if (!done) emit_block(); next }
+    held { buf[++n] = $0; next }
+    { print }
+    END { flush(); if (!done) { print ""; emit_block() } }
+  ' "$amp_md" >"$tmp/amp.md"
+  cat "$tmp/amp.md" >"$amp_md"
+}
+
+# 0. 运维项目（PANDORA_ORB_ROLE=ops，见 .agents/lib/orb.sh 的 is_ops）只经 SSH 连生产、跑 prod-ops 与 release 的脚本，
+#    要的 git、ssh、scp、jq、gh、curl orb 都自带。不装 Go、Node、gitleaks（运维线程不提交，没有 gitleaks 时提交前闸门拒绝提交，正好），
+#    不起数据基座、不预热。旧快照里留着开机自启的 docker 与开发库容器：停掉并取消自启，免得每次开机白占 CPU 与内存。
+#    ~/.config/amp/AGENTS.md 里开发环境那一段换成运维用的短说明。
+if is_ops; then
+  git config core.hooksPath .githooks
+  if systemctl is-enabled --quiet docker 2>/dev/null || systemctl is-active --quiet docker 2>/dev/null; then
+    sudo systemctl disable --now docker.socket docker >/dev/null 2>&1 || true
+  fi
+  step "运维项目：不装开发环境，docker 已停"
+  cat >"$tmp/block.md" <<'MD'
+<!-- pandora-dev:begin（.agents/setup 生成，重跑 setup 会整段替换，改内容去改 setup） -->
+# pandora：运维项目的 orb
+
+- 这是运维项目 xiaobai/pandora-ops 的 orb（PANDORA_ORB_ROLE=ops）：只有 git、ssh、jq、gh、curl 这类自带工具，没装开发环境（Go、前端依赖、数据库、缓存预热），也不写代码。
+- 连生产、巡检、升级、回滚照 `.agents/skills/prod-ops/SKILL.md`；出 Release 照 `.agents/skills/release/SKILL.md`。要改代码回开发项目 xiaobai/pandora。
+<!-- pandora-dev:end -->
+MD
+  write_amp_md_block
+  exit 0
+fi
+
 # 1. Go：装 go.mod 的 go 指令那个精确版本（四个 module 的 go 指令一致），与 CI 的 go-version-file 同口径，
 #    所以 orb 里的 go 命令不用再加 GOTOOLCHAIN。升 Go 只改 go.mod，这里跟着走。
 go_want=$(awk '$1 == "go" {print $2; exit}' panel/go.mod)
@@ -183,12 +225,7 @@ else
 fi
 step "迁移与种子"
 
-# 9. orb 内的用法写进 ~/.config/amp/AGENTS.md（Amp 每个线程都读）。文件里已有 Amp 自己写的内容：
-#    只动两行标记之间的这一段：begin 与其后的 end 都在才原地替换，否则追加；只有 begin、没有 end 时，
-#    begin 之后的内容原样保留（不当成旧段删掉），别的内容一个字不碰。
-amp_md="$HOME/.config/amp/AGENTS.md"
-mkdir -p "$(dirname "$amp_md")"
-touch "$amp_md"
+# 9. orb 内的用法写进 ~/.config/amp/AGENTS.md（write_amp_md_block，见文件头）。
 cat >"$tmp/block.md" <<'MD'
 <!-- pandora-dev:begin（.agents/setup 生成，重跑 setup 会整段替换，改内容去改 setup） -->
 # pandora：orb 里的开发环境
@@ -204,17 +241,7 @@ cat >"$tmp/block.md" <<'MD'
 - 数据基座在跑（docker，PG 18 + Redis）；进库、跑 PG 用例见 `.agents/skills/run-pandora`、`.agents/skills/verify`。库可以随时重建：删卷后重跑 `.agents/setup`。setup 的迁移或种子失败时（常见于迁移改号后快照里的旧开发库），orb 里会自动删卷重建一次：开发库、`make test-pg` 的维护库 `pandora_test`（同一个 PG 卷，下次 `make test-pg` 自己重建）与 Redis 一起清空，都是虚构数据。
 <!-- pandora-dev:end -->
 MD
-# begin 之后先缓存，见到 end 才把缓存换成新段；到文件尾都没见到 end 就把缓存原样吐回去
-awk -v blockfile="$tmp/block.md" '
-  function emit_block(  l) { while ((getline l < blockfile) > 0) print l; close(blockfile); done = 1 }
-  function flush(  i) { for (i = 1; i <= n; i++) print buf[i]; n = 0 }
-  /^<!-- pandora-dev:begin/ { flush(); held = 1; buf[++n] = $0; next }
-  held && /^<!-- pandora-dev:end -->/ { n = 0; held = 0; if (!done) emit_block(); next }
-  held { buf[++n] = $0; next }
-  { print }
-  END { flush(); if (!done) { print ""; emit_block() } }
-' "$amp_md" >"$tmp/amp.md"
-cat "$tmp/amp.md" >"$amp_md"
+write_amp_md_block
 # shellcheck disable=SC2088 # 步骤名里的字面路径，不是要展开的 ~
 step "~/.config/amp/AGENTS.md 的 pandora-dev 段"
 
