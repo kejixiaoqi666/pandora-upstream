@@ -81,6 +81,8 @@ const (
 	ReasonAccountDeleted = "account_deleted" // 后台注销账号时一并取消（CancelUserPending）
 	ReasonAdminCancelled = "admin_cancelled" // 后台取消、没填原因（原因选填，用户 2026-11-10 定）
 	ReasonPlanArchived   = "plan_archived"   // 套餐归档后才到账：不开通，钱转余额，订单关掉（CloseArchivedOrder）
+	// ReasonPaymentRefunded 是渠道的退款通知先于付款成功到达：不开通，钱进挂账或当场按原路退款收口，订单关掉（CloseRefundedOrder）
+	ReasonPaymentRefunded = "payment_refunded"
 )
 
 // 审计动作名与资源类型。

@@ -41,6 +41,7 @@ export const LATE_KIND_LABELS: Record<LateKind, string> = {
   excess_capture: '超额扣款',
   ineligible_subscription: '订阅已结束后到账',
   archived_plan: '套餐归档后到账',
+  refund_before_success: '退款通知先于付款到账',
 }
 
 export function lateKindLabel(k: LateKind): string {

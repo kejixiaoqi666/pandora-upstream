@@ -583,7 +583,7 @@ export function fulfil(o: Order, at: string): void {
 // ===========================================================================
 export interface LateCase {
   id: string
-  case_kind: 'released_order' | 'excess_capture' | 'ineligible_subscription' | 'archived_plan'
+  case_kind: 'released_order' | 'excess_capture' | 'ineligible_subscription' | 'archived_plan' | 'refund_before_success'
   status: 'suspense' | 'applied' | 'refunded'
   amount: number
   order: Order

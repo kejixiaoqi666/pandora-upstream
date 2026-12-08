@@ -91,11 +91,13 @@ type Event struct {
 	EventType         string            `gorm:"column:event_type"`
 	ProviderPaymentID *string           `gorm:"column:provider_payment_id"`
 	RawPayload        map[string]string `gorm:"column:raw_payload;type:jsonb;serializer:json"`
-	SignatureVerified bool              `gorm:"column:signature_verified"`
-	ProcessingStatus  string            `gorm:"column:processing_status"`
-	ProcessingError   *string           `gorm:"column:processing_error"`
-	ProcessedAt       *time.Time        `gorm:"column:processed_at"`
-	ReceivedAt        time.Time         `gorm:"column:received_at;default:now()"`
+	// Amount 是验签通过的回调里渠道报的金额（00220 起记；之前的事件为空，按金额不明处理）
+	Amount            *decimal.Decimal `gorm:"column:amount"`
+	SignatureVerified bool             `gorm:"column:signature_verified"`
+	ProcessingStatus  string           `gorm:"column:processing_status"`
+	ProcessingError   *string          `gorm:"column:processing_error"`
+	ProcessedAt       *time.Time       `gorm:"column:processed_at"`
+	ReceivedAt        time.Time        `gorm:"column:received_at;default:now()"`
 }
 
 // TableName 固定表名。

@@ -167,6 +167,11 @@ func (s *Service) recordPaymentTx(ctx context.Context, in recordInput, hook reco
 		SignatureVerified: true,
 		ProcessingStatus:  eventPending,
 	}
+	// 渠道报的金额一并记下：成功回调后到时，按此前退款事件的金额判断是不是全额退款（refund_first.go）
+	if !in.Amount.IsNegative() && money.Check(in.Amount) == nil {
+		amt := in.Amount
+		ev.Amount = &amt
+	}
 	inserted, err := s.repo.InsertEvent(ctx, ev)
 	if err != nil {
 		return RecordResult{}, err
@@ -187,6 +192,12 @@ func (s *Service) recordPaymentTx(ctx context.Context, in recordInput, hook reco
 
 	if in.EventType != "payment.succeeded" {
 		if in.EventType == "payment.refunded" {
+			if pr != "" {
+				// 与同流水号的 payment.succeeded 串行：乱序或并发到达时双方都看得见对方（PR #196）
+				if err := s.repo.LockPaymentKey(ctx, in.Provider.ID, pr); err != nil {
+					return RecordResult{}, err
+				}
+			}
 			closed, err := s.closeLateOnRefundEvent(ctx, in, evID)
 			if err != nil {
 				return RecordResult{}, err
@@ -318,6 +329,22 @@ func (s *Service) recordPaymentTx(ctx context.Context, in recordInput, hook reco
 
 	if s.settler == nil {
 		return RecordResult{}, errors.New("payment: 没有注册 Settler")
+	}
+
+	// 同流水号此前已收到验签通过的退款通知：不结算、不开通，订单关掉、钱进挂账（refund_first.go）
+	if in.Offline == nil {
+		res, handled, err := s.refundBeforeSuccess(ctx, evID, in, haveIntent, intent, orderID, userID, orderNo, paymentID, surcharge)
+		if err != nil {
+			return RecordResult{}, err
+		}
+		if handled {
+			if hook != nil {
+				if err := hook(ctx, res); err != nil {
+					return RecordResult{}, err
+				}
+			}
+			return res, nil
+		}
 	}
 
 	// 保存点：Settler 出任何错都先撤回它这次的写入（写了一半、甚至语句已失败也不会带进挂账或让事务作废）

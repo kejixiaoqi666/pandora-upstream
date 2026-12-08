@@ -106,6 +106,12 @@ func (s *stubSettler) CloseArchivedOrder(ctx context.Context, orderID uuid.UUID,
 	return settle(ctx, "")
 }
 
+// CloseRefundedOrder 桩：同 CloseArchivedOrder，订单状态按「关单前还是待付」交给 settle（挂账案要求合法的状态值）。
+func (s *stubSettler) CloseRefundedOrder(ctx context.Context, orderID uuid.UUID, settle func(ctx context.Context, orderStatus string) error) error {
+	s.closeCalls.Add(1)
+	return settle(ctx, "pending_payment")
+}
+
 // RepurchaseLate 桩：repurchase 为 nil 时一律不重买；用例可换成自己的实现（造出错、造成功）。
 func (s *stubSettler) RepurchaseLate(ctx context.Context, in LateRepurchase) (LateRepurchased, error) {
 	s.mu.Lock()

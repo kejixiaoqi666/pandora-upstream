@@ -486,6 +486,11 @@ describe('order query (我已支付，刷新状态)', () => {
     // 套餐归档后才付款（10-16）：自动转余额，不走工单；查单结果没有手续费，用统一说法，给去钱包的按钮
     const archived = queryOutcome({ ...r, quarantine_kind: 'archived_plan', order_status: 'cancelled' })
     expect(archived).toEqual({ kind: 'settled', text: '款项已到账，但套餐已停售，没有开通；应付金额已转入钱包余额，支付手续费不退。', wallet: true })
+    // 渠道先通知退款、后通知付款成功（12-08）：没有开通，不说「已转入余额」、不给去钱包，引导联系客服
+    const refundFirst = queryOutcome({ ...r, quarantine_kind: 'refund_before_success', order_status: 'cancelled' })
+    expect(refundFirst.text).toContain('联系客服')
+    expect(refundFirst.text).not.toContain('余额')
+    expect(refundFirst.wallet).toBeUndefined()
     expect(queryOutcome({ ...r, channel_status: 'unpaid', reconciled: false, order_status: 'pending_payment' }).kind).toBe('pending')
     expect(queryOutcome({ ...r, channel_status: 'not_found', reconciled: false, order_status: 'pending_payment' }).kind).toBe('pending')
     expect(queryFailure(new ApiError({ status: 409, code: 'conflict', message: '该订单从未发起过支付，无法向渠道查单' }))).toEqual({ kind: 'failed', text: '查询失败：该订单从未发起过支付，无法向渠道查单' })

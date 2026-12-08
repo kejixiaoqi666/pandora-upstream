@@ -296,6 +296,8 @@ export function archivedRefundText(surchargeKept: number | undefined): string {
 function cancelText(reason: string | undefined): string {
   if (!reason || reason === 'user_cancelled') return '已由您取消'
   if (reason === 'expired') return '超时未支付，已自动取消'
+  // 渠道先通知退款、后通知付款成功（Go payment refund_first.go）：没有开通，款项在核对
+  if (reason === 'payment_refunded') return '付款处理中，没有开通，请联系客服核对'
   return /^[a-z0-9_]+$/.test(reason) ? '已取消' : reason
 }
 

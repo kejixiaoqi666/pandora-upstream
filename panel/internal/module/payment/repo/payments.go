@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -125,4 +126,25 @@ func (r *Repo) PaymentByID(ctx context.Context, id uuid.UUID) (model.Payment, bo
 		return model.Payment{}, false, nil
 	}
 	return rows[0], true, nil
+}
+
+// VerifiedRefundAmounts 列出同一渠道同一流水号已验签的退款事件报的金额（排除 ref_mismatch 证据行）；
+// 没有记金额的事件（00220 之前）为 nil。没有退款事件回空切片。
+func (r *Repo) VerifiedRefundAmounts(ctx context.Context, providerID uuid.UUID, providerPaymentID string) ([]*decimal.Decimal, error) {
+	var rows []struct{ Amount *decimal.Decimal }
+	err := r.d.Conn(ctx).Raw(
+		`SELECT amount FROM payment_events
+		 WHERE provider_id = ? AND provider_payment_id = ?
+		   AND event_type = 'payment.refunded' AND signature_verified
+		   AND provider_event_id NOT LIKE 'ref_mismatch:%'`,
+		providerID, providerPaymentID,
+	).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*decimal.Decimal, len(rows))
+	for i := range rows {
+		out[i] = rows[i].Amount
+	}
+	return out, nil
 }

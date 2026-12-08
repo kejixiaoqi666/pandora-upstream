@@ -37,6 +37,9 @@ import (
 type Settler interface {
 	SettlePayment(ctx context.Context, in SettleInput) error
 	CloseArchivedOrder(ctx context.Context, orderID uuid.UUID, settle func(ctx context.Context, orderStatus string) error) error
+	// CloseRefundedOrder 同 CloseArchivedOrder，只是取消原因记「渠道已退款」：退款通知先于付款成功到达时 payment 不调
+	// SettlePayment，直接调它关单，settle 里记挂账（见 refund_first.go）
+	CloseRefundedOrder(ctx context.Context, orderID uuid.UUID, settle func(ctx context.Context, orderStatus string) error) error
 	RepurchaseLate(ctx context.Context, in LateRepurchase) (LateRepurchased, error)
 }
 
@@ -94,12 +97,15 @@ const (
 	CaseIneligibleSubscription CaseKind = "ineligible_subscription" // 订阅已不收这笔续费或变更
 	// CaseArchivedPlan 是订单行套餐已归档（归档前下单、归档后付款）：不开通，入账时由系统自动转入用户余额（用户 2026-10-16 定，迁移 00058）
 	CaseArchivedPlan CaseKind = "archived_plan"
+	// CaseRefundBeforeSuccess 是渠道的退款通知先于付款成功到达：不开通、不返佣，订单关成取消；此前的退款不小于实收时
+	// 当场收口为原路退款，否则留在挂账等后台处理（用户 2026-12-08 定，迁移 00220）
+	CaseRefundBeforeSuccess CaseKind = "refund_before_success"
 )
 
-// Valid 报告挂账类型是否在库里登记的 4 种之一。
+// Valid 报告挂账类型是否在库里登记的 5 种之一。
 func (k CaseKind) Valid() bool {
 	switch k {
-	case CaseReleasedOrder, CaseExcessCapture, CaseIneligibleSubscription, CaseArchivedPlan:
+	case CaseReleasedOrder, CaseExcessCapture, CaseIneligibleSubscription, CaseArchivedPlan, CaseRefundBeforeSuccess:
 		return true
 	default:
 		return false

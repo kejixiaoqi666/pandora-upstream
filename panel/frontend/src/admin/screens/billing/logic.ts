@@ -183,6 +183,7 @@ const CANCEL_REASON_LABELS: Readonly<Record<string, string>> = {
   account_deleted: '账号已注销',
   admin_cancelled: '管理员取消',
   expired: '超时未支付',
+  payment_refunded: '渠道先通知退款，没有开通，款项进待处理到账',
   plan_archived: '套餐已归档，实付已转入用户余额',
   user_cancelled: '用户自己取消',
 }

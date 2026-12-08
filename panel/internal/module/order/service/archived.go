@@ -51,6 +51,16 @@ func (s *Service) productArchivedFor(ctx context.Context, it model.Item) (bool, 
 // 订单已不是待付（保存点回滚到重新锁单之间被取消或超时，冻结与券已由对方释放）时只调 settle，钱照样转余额。
 // 同一笔收款重放由 payment 的收款去重挡在前面，到不了这里。
 func (s *Service) CloseArchivedOrder(ctx context.Context, orderID uuid.UUID, settle func(ctx context.Context, orderStatus string) error) error {
+	return s.closeUnsettled(ctx, orderID, ReasonPlanArchived, settle)
+}
+
+// CloseRefundedOrder 实现 paymentsvc.Settler：渠道的退款通知先于付款成功到达时，payment 不结算、调它关单（取消原因
+// payment_refunded），settle 里记挂账。锁序与订单已不是待付时的处理同 CloseArchivedOrder。
+func (s *Service) CloseRefundedOrder(ctx context.Context, orderID uuid.UUID, settle func(ctx context.Context, orderStatus string) error) error {
+	return s.closeUnsettled(ctx, orderID, ReasonPaymentRefunded, settle)
+}
+
+func (s *Service) closeUnsettled(ctx context.Context, orderID uuid.UUID, reason string, settle func(ctx context.Context, orderStatus string) error) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		o, ok, err := s.repo.OrderByID(ctx, orderID, repo.ForNoKeyUpdate)
 		if err != nil {
@@ -62,7 +72,7 @@ func (s *Service) CloseArchivedOrder(ctx context.Context, orderID uuid.UUID, set
 		if o.Status != StatusPending {
 			return settle(ctx, o.Status)
 		}
-		_, err = s.releaseOrderWith(ctx, o, StatusCancelled, ReasonPlanArchived, EventCancel, Actor{Kind: ActorPayment},
+		_, err = s.releaseOrderWith(ctx, o, StatusCancelled, reason, EventCancel, Actor{Kind: ActorPayment},
 			func(ctx context.Context) error { return settle(ctx, o.Status) })
 		return err
 	})

@@ -155,6 +155,8 @@ describe('订单页', () => {
     expect(orderResult(detail({ status: 'cancelled', cancel_reason: '渠道维护' }))).toBe('渠道维护')
     // 认不出的英文原因码不露出来
     expect(orderResult(detail({ status: 'cancelled', cancel_reason: 'admin_void' }))).toBe('已取消')
+    // 渠道先通知退款、后通知付款成功（12-08）：没有开通，看起来不能没动静，请他联系客服
+    expect(orderResult(detail({ status: 'cancelled', cancel_reason: 'payment_refunded' }))).toBe('付款处理中，没有开通，请联系客服核对')
     // 套餐归档后才付款：不开通，钱转余额（10-16）
     expect(orderResult(detail({ status: 'cancelled', cancel_reason: 'plan_archived', surcharge_kept: 0 }))).toBe('套餐已停售，没有开通；付的钱已转入钱包余额')
     // 手续费不退（10-16 改口）：扣了手续费写「应付金额」；字段缺了用统一说法

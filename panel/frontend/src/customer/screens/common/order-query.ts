@@ -45,6 +45,10 @@ export function queryOutcome(r: OrderQueryResult): QueryOutcome {
       wallet: true,
     }
   }
+  if (r.quarantine_kind === 'refund_before_success') {
+    // 渠道先通知退款、后通知付款成功（Go payment refund_first.go）：没有开通，全额退款的已原路退回，其余等人工核对
+    return { kind: 'settled', text: '支付渠道先通知这笔付款已退款，所以没有开通。付款处理中，请提交工单联系客服核对。' }
+  }
   if (r.quarantine_kind) {
     // 订单已付过（excess_capture）、这份套餐不收这笔续费或更换（ineligible_subscription）：款项单独记着，等人工处理
     const why =
