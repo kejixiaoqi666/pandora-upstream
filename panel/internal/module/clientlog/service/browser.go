@@ -43,11 +43,21 @@ var families = []struct {
 	{"safari", []string{"safari/"}},
 }
 
+// 主版本只认 1 到 4 位、后面不再跟数字的；超长的只记内核名。
 var (
 	chromeVerRe  = regexp.MustCompile(`(?:chrome|crios)/(\d+)`)
 	firefoxVerRe = regexp.MustCompile(`(?:firefox|fxios)/(\d+)`)
 	webkitVerRe  = regexp.MustCompile(`version/(\d+)`)
 )
+
+// engineName 是内核名加合理的主版本；版本超过 4 位时只回内核名。
+func engineName(name string, re *regexp.Regexp, l string) string {
+	v := re.FindStringSubmatch(l)[1]
+	if len(v) > 4 {
+		return name
+	}
+	return name + " " + v
+}
 
 // ClassifyBrowser 从 UA 认浏览器；只取家族、主版本与系统，不留可识别个人的信息。
 func ClassifyBrowser(ua string) Browser {
@@ -64,11 +74,11 @@ func ClassifyBrowser(ua string) Browser {
 	}
 	switch {
 	case chromeVerRe.MatchString(l):
-		b.Engine = "chromium " + chromeVerRe.FindStringSubmatch(l)[1]
+		b.Engine = engineName("chromium", chromeVerRe, l)
 	case firefoxVerRe.MatchString(l):
-		b.Engine = "gecko " + firefoxVerRe.FindStringSubmatch(l)[1]
+		b.Engine = engineName("gecko", firefoxVerRe, l)
 	case strings.Contains(l, "applewebkit") && webkitVerRe.MatchString(l):
-		b.Engine = "webkit " + webkitVerRe.FindStringSubmatch(l)[1]
+		b.Engine = engineName("webkit", webkitVerRe, l)
 	case strings.Contains(l, "trident/") || strings.Contains(l, "msie "):
 		b.Engine = "trident"
 	}

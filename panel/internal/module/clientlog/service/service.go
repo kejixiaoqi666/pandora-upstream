@@ -27,7 +27,6 @@ const (
 	maxStackLines = 12
 	maxPage       = 120
 	maxName       = 60
-	maxUA         = 200
 )
 
 // Report 是一次上报，字段都来自浏览器、未经信任。
@@ -49,7 +48,7 @@ type Service struct{}
 // New 构造 Service。
 func New() *Service { return &Service{} }
 
-// Record 脱敏后写一条 warn 日志；UA 从请求来源信息里取（不用浏览器自报的），只记家族、内核版本、系统与截短的原文。
+// Record 脱敏后写一条 warn 日志；UA 从请求来源信息里取（不用浏览器自报的），只记家族、内核主版本与系统，不记原文。
 func (s *Service) Record(ctx context.Context, r Report) {
 	ua := reqmeta.From(ctx).UserAgent
 	b := ClassifyBrowser(ua)
@@ -67,7 +66,6 @@ func (s *Service) Record(ctx context.Context, r Report) {
 		zap.String("os", b.OS),
 		zap.String("page", Page(r.Page)),
 		zap.String("stack", scrubStack(r.Stack)),
-		zap.String("ua", Scrub(ua, maxUA)),
 	)
 }
 
@@ -82,6 +80,12 @@ var (
 	phoneRe = regexp.MustCompile(`(^|[^0-9])1[3-9][0-9]{9}([^0-9]|$)`)
 	// 长串：令牌、订阅路径、会话号、哈希都落在这里，再由 secretLike 判断是不是随机串。
 	runRe = regexp.MustCompile(`[A-Za-z0-9_\-]{16,}`)
+	// 查询串：? 或 & 后面跟着 键=值（含相对地址里的，如 ./x?email=…）。
+	queryRe = regexp.MustCompile(`[?&][^\s"'()<>?&=]*=[^\s"'()<>]*`)
+	// 带百分号编码的整段（%40 可还原成邮箱、编码过的令牌），整段换掉。
+	encodedRe = regexp.MustCompile(`[^\s"'()<>]*%[0-9A-Fa-f]{2}[^\s"'()<>]*`)
+	// 静态资源文件名，可带 :行:列。
+	assetRe = regexp.MustCompile(`^[A-Za-z0-9_.\-]{1,80}\.(?:m?js|css|html|wasm)(?::\d{1,7}){0,2}$`)
 	// 查询参数里的键值（不在 URL 里的，如消息里拼进去的 "token=xxx"）。
 	paramRe = regexp.MustCompile(`(?i)\b(token|access_token|refresh_token|code|key|secret|password|passwd|pwd|sig|signature|auth|session|sid)=([^\s&"']+)`)
 )
@@ -90,8 +94,10 @@ var (
 func Scrub(s string, max int) string {
 	s = jwtRe.ReplaceAllString(s, "[jwt]")
 	s = urlRe.ReplaceAllStringFunc(s, shortURL)
-	s = emailRe.ReplaceAllString(s, "[email]")
 	s = paramRe.ReplaceAllString(s, "$1=[redacted]")
+	s = queryRe.ReplaceAllString(s, "?[query]")
+	s = emailRe.ReplaceAllString(s, "[email]")
+	s = encodedRe.ReplaceAllString(s, "[encoded]")
 	s = phoneRe.ReplaceAllString(s, "${1}[phone]${2}")
 	s = runRe.ReplaceAllStringFunc(s, func(run string) string {
 		if secretLike(run) {
@@ -102,7 +108,8 @@ func Scrub(s string, max int) string {
 	return clip(strings.ToValidUTF8(s, ""), max)
 }
 
-// shortURL 只留 URL 的最后一段路径（脚本文件名加行列号），去掉协议、主机、前面的路径（后台前缀、订阅路径）与查询、锚点。
+// shortURL 只留静态资源的文件名加行列号（栈里的帧），其余 URL 只留协议：主机、前面的路径（后台前缀、订阅路径）、
+// 查询与锚点一律不留，最后一段不是脚本文件名的（可能是订阅令牌）也不留。
 func shortURL(u string) string {
 	scheme, rest, _ := strings.Cut(u, "://")
 	if i := strings.IndexAny(rest, "?#"); i >= 0 {
@@ -112,55 +119,71 @@ func shortURL(u string) string {
 	if i := strings.LastIndex(rest, "/"); i >= 0 {
 		last = rest[i+1:]
 	}
-	if last == "" {
-		return "[" + strings.ToLower(scheme) + "]"
+	if assetRe.MatchString(last) {
+		return last
 	}
-	return last
+	return "[" + strings.ToLower(scheme) + "]"
 }
 
-// secretLike 判断一个 16 字符以上的串是不是随机串：带数字的、或大写字母占字母三成以上的
-// （base64url 令牌约一半是大写；驼峰的标识符如 ResizeObserverLoopCompleted 只有一两成）。
+// secretLike 判断一个 16 字符以上的串是不是随机串。按 - 与 _ 切开逐段看，任一段 16 字符以上且满足其一就算：
+// 带数字、全是小写或全是大写（没有大小写起伏的长串不是标识符）、大写占字母三成以上
+// （base64url 令牌约一半是大写；驼峰标识符如 ResizeObserverLoopCompleted 只有一两成）。
+// 字母数字混合的整串不论段长也算（哈希、编号拼接）。宁可误抹报错里的长单词，不放过令牌。
 func secretLike(run string) bool {
-	var letters, upper, digits int
+	var letters, digits int
 	for _, r := range run {
 		switch {
 		case r >= '0' && r <= '9':
 			digits++
-		case unicode.IsUpper(r):
-			letters++
-			upper++
 		case unicode.IsLetter(r):
 			letters++
 		}
 	}
-	if digits > 0 && letters > 0 {
+	if digits > 0 && letters > 0 || digits >= 16 {
 		return true
 	}
-	if digits >= 16 {
-		return true
+	for _, seg := range strings.FieldsFunc(run, func(r rune) bool { return r == '-' || r == '_' }) {
+		if utf8.RuneCountInString(seg) < 16 {
+			continue
+		}
+		var lower, upper int
+		for _, r := range seg {
+			if unicode.IsUpper(r) {
+				upper++
+			} else if unicode.IsLower(r) {
+				lower++
+			}
+		}
+		if upper == 0 || lower == 0 || upper*10 >= (upper+lower)*3 {
+			return true
+		}
 	}
-	return letters > 0 && upper*10 >= letters*3
+	return false
 }
 
-// pageWordRe 是路由里可以原样保留的段：小写字母开头、只含小写字母与短横线（如 orders、quick-login）。
-var pageWordRe = regexp.MustCompile(`^[a-z][a-z\-]{0,19}$`)
+// pageWordRe 是路由第一段（模块名）可以原样保留的样子：一到四个 12 字母以内的小写词用短横线连起来（orders、quick-login）。
+var pageWordRe = regexp.MustCompile(`^[a-z]{1,12}(?:-[a-z]{1,12}){0,3}$`)
 
-// Page 把 hash 路由归一成只含固定词的模板：去掉查询，其余段（编号、令牌）换成 :x。
+// Page 把 hash 路由归一成模板：只留第一段的模块名，后面各段（编号、令牌、子页）一律换成 :x，去掉查询；
+// 第一段不像模块名时也是 :x。
 func Page(p string) string {
 	p = strings.TrimPrefix(strings.TrimSpace(p), "#")
 	if i := strings.IndexAny(p, "?#"); i >= 0 {
 		p = p[:i]
 	}
-	if p == "" || p == "/" {
+	segs := strings.FieldsFunc(p, func(r rune) bool { return r == '/' })
+	if len(segs) == 0 {
 		return "/"
 	}
-	segs := strings.Split(strings.Trim(p, "/"), "/")
+	if len(segs) > 6 {
+		segs = segs[:6]
+	}
 	for i, s := range segs {
-		if !pageWordRe.MatchString(s) {
+		if i > 0 || !pageWordRe.MatchString(s) {
 			segs[i] = ":x"
 		}
 	}
-	return clip("/"+strings.Join(segs, "/"), maxPage)
+	return "/" + strings.Join(segs, "/")
 }
 
 // scrubStack 逐行脱敏，只留前 maxStackLines 行，行内空白压成一个空格。

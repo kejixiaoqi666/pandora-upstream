@@ -9,6 +9,8 @@ describe('前端报错上报', () => {
     expect(pageRoute('#/quick-login/aB3dE5fG7hI9jK1lM3nO5pQ')).toBe('/quick-login/:x')
     expect(pageRoute('#/mail-login/qwertyuiopasdfghjklzxcvb?next=/x')).toBe('/mail-login/:x')
     expect(pageRoute('#/subs/42?tab=nodes')).toBe('/subs/:x')
+    expect(pageRoute('#/abcdefghijklmnopqrst')).toBe('/:x')
+    expect(pageRoute('#/settings/security')).toBe('/settings/:x')
   })
 
   it('不是 Error 的对象只记类型名，不序列化内容', () => {

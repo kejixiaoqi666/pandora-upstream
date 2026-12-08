@@ -57,7 +57,8 @@ sec 前端报错排行（最近 24 小时，按消息计数）
 # 连同 lumberjack 滚出来的旧文件一起读；消息里的数字归成 N 再归类，每类附各浏览器的条数与第一次见到的页面。
 since24="$(date -d '-24 hours' +%FT%T)"
 mapfile -t fe_files < <(find /var/log/pandora -maxdepth 1 -name 'serve*.log*' -newermt '-25 hours' 2>/dev/null | sort)
-fe="$( [ "${#fe_files[@]}" = 0 ] || zcat -f -- "${fe_files[@]}" 2>/dev/null | awk -v s="$since24" '
+# 统计最多 60 秒（上报有限流，正常远用不了），超时就说明一句，不挡后面的数据库、节点、告警几节。
+fe="$( [ "${#fe_files[@]}" = 0 ] || { zcat -f -- "${fe_files[@]}" 2>/dev/null | timeout 60 awk -v s="$since24" '
   function field(k,   re, v) {
     re = "\"" k "\":\"([^\"\\\\]|\\\\.)*\""
     if (!match($0, re)) return ""
@@ -77,17 +78,19 @@ fe="$( [ "${#fe_files[@]}" = 0 ] || zcat -f -- "${fe_files[@]}" 2>/dev/null | aw
     m = field("message"); gsub(/[0-9]+/, "N", m)
     k = field("name") ": " m; if (field("app") == "admin") k = "[后台] " k
     b = field("browser"); if (b == "") b = "?"
-    n[k]++; nb[k SUBSEP b]++; tb[b]++; total++
+    # 每类自己记见过的浏览器（bl[k]），输出时只查这几个，不扫全部「类别 × 浏览器」组合
+    if (!((k, b) in nb)) bl[k] = bl[k] SUBSEP b
+    n[k]++; nb[k, b]++; tb[b]++; total++
     if (!(k in pg)) pg[k] = field("page")
   }
   END {
     if (!total) exit
     printf "0\t共 %d 条；按浏览器：%s\n", total, ranked(tb)
     for (k in n) {
-      split("", one); for (x in nb) { split(x, p, SUBSEP); if (p[1] == k) one[p[2]] = nb[x] }
+      split("", one); m = split(substr(bl[k], 2), p, SUBSEP); for (i = 1; i <= m; i++) one[p[i]] = nb[k, p[i]]
       printf "%d\t%6d  %s（%s；页面 %s）\n", n[k], n[k], k, ranked(one), pg[k]
     }
-  }' | sort -t "$(printf '\t')" -k1,1nr | awk -F '\t' '$1 == 0 {head = $2; next} {rows[++r] = $2} END {if (head != "") print head; for (i = 1; i <= r && i <= 15; i++) print rows[i]}')"
+  }'; [ "${PIPESTATUS[1]}" != 124 ] || printf '0\t（统计超过 60 秒被停下，排行不全）\n'; } | sort -t "$(printf '\t')" -k1,1nr | awk -F '\t' '$1 == 0 {head = $2; next} {rows[++r] = $2} END {if (head != "") print head; for (i = 1; i <= r && i <= 15; i++) print rows[i]}')"
 printf '%s\n' "${fe:-（无）}"
 
 sec 数据库

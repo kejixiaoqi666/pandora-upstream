@@ -25,12 +25,12 @@ const MAX_PER_PAGE = 5
 const MAX_MESSAGE = 1000
 const MAX_STACK = 4000
 
-/** hash 路由只留固定词（小写字母与短横线）的段，其余（编号、令牌）换成 :x，去掉查询 */
+/** hash 路由只留第一段的模块名（与 Go clientlog 的 Page 同口径），后面各段（编号、令牌、子页）换成 :x，去掉查询 */
 export function pageRoute(hash: string): string {
   const path = hash.replace(/^#/, '').split('?')[0] ?? ''
-  const segs = path.split('/').filter(Boolean)
+  const segs = path.split('/').filter(Boolean).slice(0, 6)
   if (segs.length === 0) return '/'
-  return '/' + segs.map((s) => (/^[a-z][a-z-]{0,19}$/.test(s) ? s : ':x')).join('/')
+  return '/' + segs.map((s, i) => (i === 0 && /^[a-z]{1,12}(?:-[a-z]{1,12}){0,3}$/.test(s) ? s : ':x')).join('/')
 }
 
 /** 把任意抛出物整理成上报体；不是 Error 的对象只记类型名，不序列化内容（可能带个人数据） */

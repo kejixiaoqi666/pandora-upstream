@@ -7,6 +7,7 @@ package handler
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/aegispanel/aegis/internal/module/clientlog/service"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
@@ -68,8 +69,8 @@ func (h *Handler) limit(app string) gin.HandlerFunc {
 		return func(c *gin.Context) { c.Next() }
 	}
 	return h.lim.Middleware(
-		ratelimit.Dimension{Rule: ratelimit.PerMinute("client_error_ip_"+app, perIPPerMin).StrictMode(), Key: ratelimit.ByIP},
-		ratelimit.Dimension{Rule: ratelimit.PerMinute("client_error_all_"+app, globalPerMin).StrictMode(), Key: func(*gin.Context) (string, bool) { return "all", true }},
+		ratelimit.Dimension{Rule: ratelimit.FixedWindow("client_error_ip_"+app, perIPPerMin, time.Minute).StrictMode(), Key: ratelimit.ByIP},
+		ratelimit.Dimension{Rule: ratelimit.FixedWindow("client_error_all_"+app, globalPerMin, time.Minute).StrictMode(), Key: func(*gin.Context) (string, bool) { return "all", true }},
 	)
 }
 
