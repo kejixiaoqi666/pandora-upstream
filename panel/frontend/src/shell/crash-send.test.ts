@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createCrashReporter, crashPayload, pageRoute, type CrashPayload } from './crash-report'
+import { createCrashReporter, crashPayload, pageRoute, type CrashPayload } from './crash-send'
 
 describe('前端报错上报', () => {
   it('页面只留路由的固定词：令牌、编号、查询都不发出去', () => {

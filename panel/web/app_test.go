@@ -37,8 +37,11 @@ var (
 // 2026-12-07 用户端 JS 451000 → 452000：登录前首屏品牌名回落到入口页里服务端写的站点名（core/site-name.ts，
 // 不先闪缺省 pandora）+ 登录 / 注册页 Logo 链到站点落地页（customer/home.ts 的 landingUrl、SiteBrand 的 href），
 // 都在登录路径上，共 +594 字节（450469 → 451063）；查过没有新模块进登录路径，只是这几处的小代码。
+// 2026-12-08 后台 JS 410000 → 411000：前端报错上报（三个错误边界与全局 error、unhandledrejection 的监听）在首屏路径上，
+// 整理与发送拆进按需加载的 shell/crash-send.ts，首屏只留入口（+356 字节，407908 → 408264，连 theme-boot 共 410134）；
+// 上报之前后台只剩 222 字节余量。用户端同样 +356，仍在 452000 内。
 var firstScreenBudget = map[string]struct{ js, css int64 }{
-	"admin":    {js: 410_000, css: 40_000},
+	"admin":    {js: 411_000, css: 40_000},
 	"customer": {js: 452_000, css: 135_000},
 }
 
