@@ -133,6 +133,48 @@
   min-width: 150px;
 }
 
+/* 总览卡底部的 2×2 格子：折扣、今天还能开、各状态份数（xiaobai 12-08 选），线贴到卡片两边 */
+.facts {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: var(--space-8) calc(var(--space-24) * -1) calc(var(--space-24) * -1);
+  border-top: 1px solid var(--border);
+}
+
+.facts > div {
+  min-width: 0;
+  padding: var(--space-12) var(--space-24) var(--space-16);
+}
+
+.facts > div:nth-child(even) {
+  border-left: 1px solid var(--border);
+}
+
+.facts > div:nth-child(n + 3) {
+  border-top: 1px solid var(--border);
+}
+
+.facts dt {
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.facts dd {
+  margin: var(--space-4) 0 0;
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.facts dd small {
+  margin-left: var(--space-4);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
+  color: var(--text-2);
+}
+
 /* 我卖出的订阅 / 统计 / 设置：下划线标签，和下面的状态筛选分开层级 */
 .tabs {
   margin-top: var(--space-24);
@@ -390,6 +432,14 @@
   .card,
   .over {
     padding: var(--space-16);
+  }
+
+  .facts {
+    margin: var(--space-8) calc(var(--space-16) * -1) calc(var(--space-16) * -1);
+  }
+
+  .facts > div {
+    padding: var(--space-12) var(--space-16) var(--space-16);
   }
 }
 

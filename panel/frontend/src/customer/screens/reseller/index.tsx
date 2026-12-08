@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Empty, Input, Skeleton, Tabs, Tag, TextArea, useToast } from '../../../ui'
-import { BigNumber, Btn, Meta, Rows, Row } from '../../kit'
+import { BigNumber, Btn, Meta, Num, Rows, Row } from '../../kit'
 import { useResellerMe, type ResellerMe } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import { formatDate } from '../common/traffic'
-import { useApply } from './queries'
+import { useApply, useResellerStats } from './queries'
 import { ExportSheet, type ExportSource } from './Export'
 import { StatsPanel } from './Insights'
 import { discountText } from './logic'
@@ -13,7 +13,7 @@ import { LinksSheet, OpenSheet } from './OpenSheets'
 import { BrandSheet, TelegramSheet } from './SettingsSheets'
 import { SubsTab } from './SubsTab'
 
-// 分销中心（#/reseller）：还不是分销商时是申请；是分销商时是总览（余额、折扣、今天能开几份、各状态份数、品牌名）、
+// 分销中心（#/reseller）：还不是分销商时是申请；是分销商时是总览（余额、折扣、今天还能开几份、各状态份数）、
 // 批量开、按链接续费、名下分销订阅列表（勾选续费、详情弹窗、重置链接、先预估再销毁）。
 // 入口只在后台开了分销时显示（外框按 useResellerEntry 过滤）；直接打开地址时按总览接口的状态画。
 export default function Reseller() {
@@ -106,6 +106,9 @@ function Center({ me }: { me: ResellerMe }) {
   const [tab, setTab] = useState<Tab>('subs')
   const [sheet, setSheet] = useState<'open' | 'links' | 'brand' | 'tg' | null>(null)
   const [exporting, setExporting] = useState<ExportSource | null>(null)
+  // 今天还能开：每日上限减去今天已开的（统计的 today.opened 与开通时数上限同口径：站点时区今天的新开份数）
+  const stats = useResellerStats(true)
+  const left = stats.data ? Math.max(me.daily_limit - stats.data.today.opened, 0) : null
   const total = me.counts.pending + me.counts.live + me.counts.expired + me.counts.ended
 
   return (
@@ -130,9 +133,6 @@ function Center({ me }: { me: ResellerMe }) {
               充值
             </a>
           </div>
-          <Meta size="sm" className={css.terms}>
-            按 <b>{discountText(me.discount_bp)}</b> 开通 · 每天最多开 {me.daily_limit} 份
-          </Meta>
         </div>
         <div className={css.acts}>
           <Btn tone="hot" disabled={!canSell} onClick={() => setSheet('open')}>
@@ -142,6 +142,31 @@ function Center({ me }: { me: ResellerMe }) {
             按链接续费
           </Btn>
         </div>
+        <dl className={css.facts}>
+          <div>
+            <dt>你的折扣</dt>
+            <dd>{discountText(me.discount_bp)}</dd>
+          </div>
+          <div>
+            <dt>今天还能开</dt>
+            <dd>
+              <Num>{left ?? '—'}</Num>
+              <small>/ {me.daily_limit} 份</small>
+            </dd>
+          </div>
+          <div>
+            <dt>使用中 / 待激活</dt>
+            <dd>
+              <Num>{me.counts.live}</Num> / <Num>{me.counts.pending}</Num>
+            </dd>
+          </div>
+          <div>
+            <dt>已过期 / 已停用</dt>
+            <dd>
+              <Num>{me.counts.expired}</Num> / <Num>{me.counts.ended}</Num>
+            </dd>
+          </div>
+        </dl>
       </section>
 
       <Tabs
