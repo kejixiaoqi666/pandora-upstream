@@ -129,10 +129,9 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 		return fail(err)
 	}
 	// 订阅导入限时：窗口关着时第三方客户端拉不到（伪装 404，日志记 import_closed）。链接与节点身份都不动
-	guarded := importGuarded(cfg.ImportGuard, row, req.PandoraTypes, verdict, reqmeta.From(ctx).Ops)
-	if guarded && (row.ImportOpenUntil == nil || !row.ImportOpenUntil.After(now)) {
+	if importClosed(cfg.ImportGuard, row, req.PandoraTypes, verdict, reqmeta.From(ctx).Ops, now) {
 		s.recordImportClosed(ctx, d, row, family, format)
-		return PullResult{}, ErrPullDenied
+		return PullResult{}, ErrImportClosed
 	}
 	site, err := s.settings.Site(ctx)
 	if err != nil {
@@ -223,7 +222,7 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 	if err := s.allowFetch(ctx, d, cfg.FetchLimitPerHour, entry, FetchOK); err != nil {
 		return PullResult{}, err
 	}
-	if guarded && cfg.ImportGuard == settingssvc.ImportGuardFirst {
+	if importGuarded(cfg.ImportGuard, row, req.PandoraTypes, verdict, reqmeta.From(ctx).Ops) && cfg.ImportGuard == settingssvc.ImportGuardFirst {
 		// 「导入一次后失效」：成功下发这一次就关窗；并发的另一次拉取抢不到就按窗口已关处理
 		ok, err := s.repo.ConsumeImport(ctx, credID, now)
 		if err != nil {
@@ -231,7 +230,7 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 		}
 		if !ok {
 			s.recordImportClosed(ctx, d, row, family, format)
-			return PullResult{}, ErrPullDenied
+			return PullResult{}, ErrImportClosed
 		}
 	}
 	sent := len(body)
@@ -253,6 +252,11 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 // importGuarded 判断这次拉取要不要过导入窗口（订阅导入限时）。不过的：开关关着；分销订阅（分销商自己管客户）；
 // 自家客户端（带 X-Pandora-Core-Types 头，用长期链接自动更新）；过期提示（只回一条提示节点，不含线路）；运维拉取。
 // 自家客户端靠请求头认，请求头可以伪造：这是防「链接被转手后导进别的客户端」，不防刻意仿冒。
+// importClosed 报告这次请求是否因导入窗口关着被拒（拉取与导入页共用，导入页不消耗 first 模式的那一次）。
+func importClosed(mode string, row repo.PullRow, pandoraTypes string, verdict pullVerdict, ops bool, now time.Time) bool {
+	return importGuarded(mode, row, pandoraTypes, verdict, ops) && (row.ImportOpenUntil == nil || !row.ImportOpenUntil.After(now))
+}
+
 func importGuarded(mode string, row repo.PullRow, pandoraTypes string, verdict pullVerdict, ops bool) bool {
 	if mode != settingssvc.ImportGuardFirst && mode != settingssvc.ImportGuardWindow {
 		return false

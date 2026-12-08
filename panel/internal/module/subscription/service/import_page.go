@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
+	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
 )
 
 // ImportRequest 是一次导入页请求。
@@ -57,6 +58,14 @@ func (s *Service) ImportPage(ctx context.Context, req ImportRequest) (ImportView
 	row, owner := auth.row, auth.owner
 	if row.Reseller {
 		return s.resellerImportPage(ctx, d, req, auth)
+	}
+	// 订阅导入限时：窗口关着时导入页同样伪装 404，不能借浏览器确认订阅存在、看到套餐与用量
+	cfg, err := d.Settings.SubscriptionDelivery(ctx)
+	if err != nil {
+		return ImportView{}, err
+	}
+	if importClosed(cfg.ImportGuard, row, "", auth.verdict, reqmeta.From(ctx).Ops, s.clock()) {
+		return ImportView{}, ErrImportClosed
 	}
 	site, err := s.settings.Site(ctx)
 	if err != nil {

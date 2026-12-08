@@ -47,11 +47,19 @@ func TestImportGuardWindowMode(t *testing.T) {
 	de.settings.setGuard(settingssvc.ImportGuardWindow, 5)
 
 	// 没开窗：第三方客户端拉不到（伪装 404），日志记 import_closed
-	if err := pullAs(de, ctx, token, ""); !errors.Is(err, ErrPullDenied) {
+	if err := pullAs(de, ctx, token, ""); !errors.Is(err, ErrImportClosed) {
 		t.Fatalf("窗口关着应拒: %v", err)
 	}
 	if de.fetchLogs(t, ctx, &sub.ID, FetchImportClosed) != 1 {
 		t.Fatal("应记一条 import_closed")
+	}
+	// 浏览器打开导入页同样伪装 404（评审 1：不能借导入页确认订阅存在、看到套餐与用量）
+	if _, err := de.svc.ImportPage(ctx, ImportRequest{Prefix: testPrefix, Token: token}); !errors.Is(err, ErrImportClosed) {
+		t.Fatalf("窗口关着导入页应拒: %v", err)
+	}
+	// 窗外拒绝与猜令牌区分开（评审 2：handler 靠它不进猜令牌检测）
+	if errors.Is(ErrImportClosed, ErrPullDenied) {
+		t.Fatal("ErrImportClosed 不能被当成 ErrPullDenied")
 	}
 	// 自家客户端（带 X-Pandora-Core-Types）不受影响
 	if err := pullAs(de, ctx, token, "hy3"); err != nil {
@@ -61,6 +69,10 @@ func TestImportGuardWindowMode(t *testing.T) {
 	w, err := de.svc.MyOpenImport(userCtx(ctx, user), sub.ID)
 	if err != nil || !w.Guarded() || w.OpenUntil == nil {
 		t.Fatalf("开窗: %+v %v", w, err)
+	}
+	// 窗口内导入页能打开，且不消耗窗口
+	if _, err := de.svc.ImportPage(ctx, ImportRequest{Prefix: testPrefix, Token: token}); err != nil {
+		t.Fatalf("窗口内导入页: %v", err)
 	}
 	// 窗口内可多次拉取
 	for i := 0; i < 2; i++ {
@@ -74,7 +86,7 @@ func TestImportGuardWindowMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	de.exec(t, ctx, `UPDATE subscription_credentials SET import_open_until = now() - interval '1 minute' WHERE subscription_id = ?`, sub.ID)
-	if err := pullAs(de, ctx, token, ""); !errors.Is(err, ErrPullDenied) {
+	if err := pullAs(de, ctx, token, ""); !errors.Is(err, ErrImportClosed) {
 		t.Fatalf("窗口过时应拒: %v", err)
 	}
 	var proxyAfter uuid.UUID
@@ -98,7 +110,7 @@ func TestImportGuardFirstMode(t *testing.T) {
 	if importOpenUntil(t, de, ctx, sub.ID) != nil {
 		t.Fatal("导入一次后窗口应清空")
 	}
-	if err := pullAs(de, ctx, token, ""); !errors.Is(err, ErrPullDenied) {
+	if err := pullAs(de, ctx, token, ""); !errors.Is(err, ErrImportClosed) {
 		t.Fatalf("导入一次后再拉应拒: %v", err)
 	}
 	// 再点一次又能导入

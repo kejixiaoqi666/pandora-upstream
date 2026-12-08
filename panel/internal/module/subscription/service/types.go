@@ -129,6 +129,9 @@ var (
 	// ErrPullDenied 是订阅拉取认证不通过（前缀或令牌不对、凭据失效、订阅已停用、主人账号停用）：
 	// handler 一律回伪装 404，不区分原因。
 	ErrPullDenied = errs.New(errs.NotFound)
+	// ErrImportClosed 是凭据有效、但订阅导入限时的窗口关着：对外与 ErrPullDenied 一样伪装 404，
+	// 但不是猜令牌，handler 不能把它记进猜令牌检测与自动封禁（用户 App 窗外自动更新会反复来）。
+	ErrImportClosed = errs.New(errs.NotFound)
 	// ErrDeliveryUnavailable 是订阅分发要的依赖（UseDelivery、UseNodeSource）还没装配：回 503，不伪造空结果。
 	ErrDeliveryUnavailable = errs.Newf(errs.Unavailable, "链接服务暂时不可用，请稍后再试")
 )
