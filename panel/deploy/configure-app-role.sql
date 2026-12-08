@@ -229,4 +229,67 @@ BEGIN
   END LOOP;
 END $$;
 
+-- 10. 巡检只读：install.sh 建的系统账号 pandora-ro 经本机套接字 peer 认证登录同名角色（没有口令，127.0.0.1 的 scram 登不上），
+-- 继承不登录的 pandora_readonly；列权限只授给 pandora_readonly，所以备份里出现的被授权者只是它（restore-postgres.sh 的白名单）。
+-- 只给 prod-ops 的 check.sh 用到的列：servers 的地址、nodes 的协议配置这类列不给。列不存在就跳过：以后迁移改了列名，
+-- 巡检那条查询报错，不拦升级。每次先收回再授予；登录角色自己什么权限都不留。
+DO $$
+DECLARE
+  v_database name := pg_catalog.current_database();
+  r record;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'pandora_readonly') THEN
+    CREATE ROLE pandora_readonly;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'pandora-ro') THEN
+    CREATE ROLE "pandora-ro";
+  END IF;
+  ALTER ROLE pandora_readonly NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+  ALTER ROLE "pandora-ro" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT
+    CONNECTION LIMIT 3 PASSWORD NULL;
+  -- 成员关系只许 pandora-ro → pandora_readonly 这一条
+  IF EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_auth_members AS m
+      JOIN pg_catalog.pg_roles AS g ON g.oid = m.roleid
+      JOIN pg_catalog.pg_roles AS u ON u.oid = m.member
+     WHERE (u.rolname IN ('pandora-ro', 'pandora_readonly') OR g.rolname IN ('pandora-ro', 'pandora_readonly'))
+       AND NOT (u.rolname = 'pandora-ro' AND g.rolname = 'pandora_readonly')
+  ) THEN
+    RAISE EXCEPTION 'pandora-ro / pandora_readonly 有多余的角色成员关系，请先显式 REVOKE';
+  END IF;
+  GRANT pandora_readonly TO "pandora-ro" WITH INHERIT TRUE, SET FALSE;
+  EXECUTE pg_catalog.format(
+    'ALTER ROLE %I IN DATABASE %I SET default_transaction_read_only = on', 'pandora-ro', v_database);
+  EXECUTE pg_catalog.format(
+    'ALTER ROLE %I IN DATABASE %I SET statement_timeout = %L', 'pandora-ro', v_database, '10s');
+  EXECUTE pg_catalog.format(
+    'ALTER ROLE %I IN DATABASE %I SET search_path TO pg_catalog, public, pg_temp', 'pandora-ro', v_database);
+  EXECUTE pg_catalog.format('GRANT CONNECT ON DATABASE %I TO %I', v_database, 'pandora-ro');
+  GRANT USAGE ON SCHEMA public TO pandora_readonly;
+  -- 只读事务只是登录缺省（会话里能 SET 回去），真正挡写的是权限：表、序列、schema、临时表都没给，剩下 PG 缺省给 PUBLIC 的
+  -- 大对象创建入口，在本库收回（面板不用大对象；超级用户的备份恢复不受影响）
+  REVOKE EXECUTE ON FUNCTION pg_catalog.lo_creat(integer), pg_catalog.lo_create(oid),
+    pg_catalog.lo_from_bytea(oid, bytea) FROM PUBLIC;
+  -- 表级收回连带收回列级权限
+  REVOKE ALL ON ALL TABLES IN SCHEMA public FROM pandora_readonly, "pandora-ro";
+  REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM pandora_readonly, "pandora-ro";
+  FOR r IN
+    SELECT c.relname, string_agg(pg_catalog.quote_ident(a.attname), ', ' ORDER BY a.attnum) AS cols
+      FROM (VALUES
+              ('goose_db_version', 'version_id'), ('goose_db_version', 'is_applied'), ('goose_db_version', 'tstamp'),
+              ('integrity_checks', 'code'), ('integrity_checks', 'count'), ('integrity_checks', 'failing_since'),
+              ('servers', 'name'), ('servers', 'status'), ('servers', 'agent_version'),
+              ('servers', 'last_heartbeat_at'), ('servers', 'deleted_at'),
+              ('nodes', 'serving_status'), ('nodes', 'runtime_status'), ('nodes', 'deleted_at')
+           ) AS w(tbl, col)
+      JOIN pg_catalog.pg_class c ON c.relname = w.tbl AND c.relkind IN ('r', 'p')
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+      JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname = w.col AND a.attnum > 0 AND NOT a.attisdropped
+     GROUP BY c.relname
+  LOOP
+    EXECUTE pg_catalog.format('GRANT SELECT (%s) ON public.%I TO pandora_readonly', r.cols, r.relname);
+  END LOOP;
+END $$;
+
 COMMIT;

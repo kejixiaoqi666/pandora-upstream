@@ -131,6 +131,7 @@ pandora_check_redis_version
 say "[2/8] 用户与目录"
 pandora_ensure_user
 pandora_ensure_dirs
+pandora_ensure_readonly_user
 
 # ── [3/8] PostgreSQL 集群 ─────────────────────────────
 say "[3/8] PostgreSQL 集群"

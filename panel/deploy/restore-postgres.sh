@@ -257,9 +257,9 @@ archive_role_plan() {
   ' | sort -u
 }
 
-# 本机集群里缺的角色先建好（恢复时 ALTER … OWNER TO、GRANT 才不失败）。备份里合法的角色只有三个：
-# pandora_owner（迁移属主、对象属主、默认权限的主人）、pandora_app（运行角色，被授权者）、postgres（超级用户，
-# 扩展等少数对象可能归它）。库本身不在归档里（不带 --create 的导出），库属主由 create_target_db 设成 pandora_owner。
+# 本机集群里缺的角色先建好（恢复时 ALTER … OWNER TO、GRANT 才不失败）。备份里合法的角色只有四个：
+# pandora_owner（迁移属主、对象属主、默认权限的主人）、pandora_app（运行角色，被授权者）、pandora_readonly（巡检只读的
+# 列权限，被授权者）、postgres（超级用户，扩展等少数对象可能归它）。库本身不在归档里（不带 --create 的导出），库属主由 create_target_db 设成 pandora_owner。
 # 分两遍：check_restore_roles 只核、不动手（有一个认不出就停，什么都没建）；全部输入核完之后
 # create_missing_restore_roles 才建缺的，一律 NOLOGIN、不带任何特权（登录与口令随后由安装器的角色配置补上）。
 #   check_restore_roles <archive_role_plan 的输出>
@@ -268,7 +268,7 @@ check_restore_roles() {
   while read -r role; do
     [ -n "$role" ] || continue
     case "$role" in
-      pandora_owner|pandora_app|postgres) ;;
+      pandora_owner|pandora_app|pandora_readonly|postgres) ;;
       *) die "archive references role $role: this backup was not exported by this kind of installation and cannot be restored with this script (restore it by hand into a new database, see RUNBOOK.md, restoring a backup of unknown origin); nothing was changed" ;;
     esac
   done <<<"$plan"

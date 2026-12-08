@@ -159,17 +159,18 @@ plan="$(printf '%s\n' \
   'ALTER DEFAULT PRIVILEGES FOR ROLE pandora_owner IN SCHEMA public GRANT SELECT ON TABLES TO pandora_app;' \
   'ALTER DEFAULT PRIVILEGES FOR ROLE pandora_owner IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM PUBLIC;' \
   'GRANT SELECT ON TABLE public.users TO pandora_app;' \
+  'GRANT SELECT(name,status) ON TABLE public.servers TO pandora_readonly;' \
   'GRANT USAGE ON SCHEMA public TO pandora_app WITH GRANT OPTION;' \
   'GRANT USAGE ON SCHEMA public TO PUBLIC;' \
   'REVOKE ALL ON FUNCTION public.purge_audit_events(integer) FROM PUBLIC;' | archive_role_plan)"
-[ "$plan" = "$(printf '%s\n' pandora_app pandora_owner postgres)" ] || fail "role plan: $plan"
+[ "$plan" = "$(printf '%s\n' pandora_app pandora_owner pandora_readonly postgres)" ] || fail "role plan: $plan"
 # 缺的角色建成 NOLOGIN、无特权；已有的不重建
 : >"$T/pg.calls"; printf 'postgres\npandora_owner\n' >"$T/roles"
 check_restore_roles "$plan" || fail 'a valid role plan was refused'
 create_missing_restore_roles "$plan" 2>/dev/null || fail "create_missing_restore_roles failed: $(cat "$T/pg.calls")"
 grep -qx 'psql -X -d postgres -v ON_ERROR_STOP=1 -c CREATE ROLE "pandora_app" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS' "$T/pg.calls" \
   || fail "app role not created safely: $(cat "$T/pg.calls")"
-[ "$(grep -c 'CREATE ROLE' "$T/pg.calls")" -eq 1 ] || fail "an existing role was recreated: $(cat "$T/pg.calls")"
+[ "$(grep -c 'CREATE ROLE' "$T/pg.calls")" -eq 2 ] || fail "an existing role was recreated: $(cat "$T/pg.calls")"
 # 认不出的角色（含旧安装的角色名）：停下，什么都不建、也不连库查；提示说清楚不是本安装方式导出的
 for intruder in intruder legacy_app '"Quoted"'; do
   : >"$T/pg.calls"

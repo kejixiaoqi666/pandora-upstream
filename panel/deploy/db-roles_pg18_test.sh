@@ -128,6 +128,29 @@ as_app -c "SELECT trim_node_traffic_reports(now() - interval '40 days', now() - 
 [ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_audit_session_events(timestamptz, integer)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_audit_session_events'
 [ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_guard_gateway_history(timestamptz, integer)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_guard_gateway_history'
 
+# 2b. 巡检只读角色 pandora-ro（生产上经 peer 认证登录；这里由超级用户 SET ROLE 代入，只核表与列权限）：
+# prod-ops check.sh 用到的列读得到，别的列、别的表、写、建表都不行；没有口令
+as_ro() { sudo -u postgres psql -X -q -t -A -v ON_ERROR_STOP=1 -p "$port" -d pandora -c 'SET ROLE "pandora-ro"' -c "$1"; }
+ro_deny() {
+  if as_ro "$2" >/dev/null 2>"$T/err"; then fail "pandora-ro could $1"; fi
+  grep -qi 'permission denied' "$T/err" || { cat "$T/err" >&2; fail "unexpected error when checking pandora-ro: $1"; }
+}
+as_ro "SELECT name, status, agent_version, last_heartbeat_at FROM servers WHERE deleted_at IS NULL" >/dev/null || fail 'pandora-ro cannot read the servers columns check.sh uses'
+as_ro "SELECT serving_status, runtime_status FROM nodes WHERE deleted_at IS NULL" >/dev/null || fail 'pandora-ro cannot read the nodes columns check.sh uses'
+as_ro "SELECT code, count, failing_since FROM integrity_checks" >/dev/null || fail 'pandora-ro cannot read integrity_checks'
+as_ro "SELECT max(version_id), max(tstamp) FROM goose_db_version WHERE is_applied" >/dev/null || fail 'pandora-ro cannot read the migration version'
+ro_deny 'read server addresses' 'SELECT public_ipv4 FROM servers'
+ro_deny 'read node protocol config' 'SELECT protocol_config FROM nodes'
+ro_deny 'read users' 'SELECT count(*) FROM users'
+ro_deny 'update servers' 'UPDATE servers SET name = name WHERE false'
+ro_deny 'create a table' 'CREATE TABLE ci_probe (i int)'
+ro_deny 'create a temp table' 'CREATE TEMP TABLE ci_probe (i int)'
+# 只读事务只是缺省、会话里能关掉：写要靠权限挡住，PG 缺省给 PUBLIC 的大对象创建入口也要收回
+ro_deny 'create a large object' 'SET default_transaction_read_only = off; SELECT lo_create(0)'
+ro_deny 'create a large object from bytea' "SET default_transaction_read_only = off; SELECT lo_from_bytea(0, 'x'::bytea)"
+[ "$(sudo -u postgres psql -X -q -t -A -p "$port" -d postgres -c "SELECT rolcanlogin AND NOT rolsuper AND rolpassword IS NULL FROM pg_authid WHERE rolname = 'pandora-ro'")" = t ] \
+  || fail 'pandora-ro must be a login role without superuser or password'
+
 # 3. production 的 pandora 以运行角色起来：has-admin 先 3、建号（口令走标准输入）后 0；serve 两个 readyz
 load_env "$etc/secrets.env"
 rc=0; pandora admin has-admin >/dev/null 2>&1 || rc=$?

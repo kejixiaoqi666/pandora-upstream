@@ -5,7 +5,7 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
 
 # 生产面板机：观察、发布、回滚
 
-原则（用户 2026-11-30 定，仿 Amp 团队）：**不随便改生产，要改就改代码**。agent 用 root 连面板机，但 root 只用来看；
+原则（用户 2026-11-30 定，仿 Amp 团队）：**不随便改生产，要改就改代码**。日常巡检用只读账号 `pandora-ro`（主机别名 prod-ro，用户 12-08 定），root（别名 prod）只在升级、回滚、修复与要 root 才看得到的排障时用，而且也只用来看；
 生产上的变化只来自「代码进 main → CI 绿 → 发 Release → 本 skill 的发布脚本」。
 
 ## 红线
@@ -39,6 +39,7 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
 | `PROD_SSH_HOST` | 面板机地址 |
 | `PROD_ROOT_SSH_KEY` | root 的 SSH 私钥全文（OpenSSH 格式） |
 | `PROD_ROOT_SSH_PASSPHRASE` | 私钥密语（没有就不设） |
+| `PROD_RO_SSH_KEY` | 巡检只读账号 `pandora-ro` 的 SSH 私钥（ed25519，整段 base64；只给它用，与 root 的分开） |
 | `PROD_SSH_PORT`、`PROD_SSH_KNOWN_HOSTS` | 可选：端口（缺省 22）、主机公钥行（设了就严格核对） |
 | `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` | 生产后台管理员账号（在线升级节点、签节点接入令牌时用） |
 | `NODE_SSH_PASSWORD` | 节点机通用的 root SSH 口令（大部分节点机可用） |
@@ -46,18 +47,21 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
-bash .agents/skills/prod-ops/connect.sh     # 可重复跑；私钥只进本机 ssh-agent，之后 ssh prod '…' 即可
+bash .agents/skills/prod-ops/connect.sh ro  # 巡检：只载 pandora-ro 的钥匙，之后 ssh prod-ro '…'
+bash .agents/skills/prod-ops/connect.sh     # 升级、回滚、修复：root，之后 ssh prod '…'（可重复跑；私钥只进本机 ssh-agent）
 ```
 
 新加或改了 secret 后先 `amp orb restart-processes`，环境变量才更新。连不上就照 connect.sh 的报错说给用户，不自己猜地址。
 
-撤销 agent 的访问：让用户在面板机上从 `/root/.ssh/authorized_keys` 删掉这把公钥那一行，再在运维项目设置里删掉上面几个 secret。只删 secret 不够：已经开着的 orb 的 `~/.env` 里还留着旧值，要真正收回就得换掉凭据本身（换钥、改口令）。
+`pandora-ro`（`install.sh` 建，没有 sudo、没有可用口令，家目录与 `authorized_keys` 归 root）能做的：`systemctl show/status/--failed`、`journalctl`（systemd-journal 组）、读 `/var/log/pandora` 下的日志（ACL）、列备份目录（文件本身读不了）、`curl` 本机 readyz、`df`，以及以同名库角色经本机套接字读 `check.sh` 用到的几列（servers、nodes、integrity_checks、goose_db_version 的部分列，只读）。读不了 `/etc/pandora`、密钥与备份内容，改不了 `/opt/pandora`，起停不了服务，写不了库，`pre-upgrade/` 里的升级前备份数它看不到（`check.sh` 写「?」）。它的公钥由 `deploy.sh ro-key` 从 `PROD_RO_SSH_KEY` 推出来装上（带 `restrict`：不给转发、pty），换钥时改 secret、`amp orb restart-processes` 后重跑。
+
+撤销 agent 的访问：pandora-ro 的在运维项目里删掉 `PROD_RO_SSH_KEY`，并以 root 清空 `/var/lib/pandora-ro/.ssh/authorized_keys`（走 `deploy.sh ro-key` 换一把即可让旧的失效）；root 的让用户在面板机上从 `/root/.ssh/authorized_keys` 删掉这把公钥那一行，再在运维项目设置里删掉上面几个 secret。只删 secret 不够：已经开着的 orb 的 `~/.env` 里还留着旧值，要真正收回就得换掉凭据本身（换钥、改口令）。
 
 ## 看（只读）
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
-ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
+ssh prod-ro 'bash -s' < .agents/skills/prod-ops/check.sh
 ```
 
 依次输出：主机、服务与版本（含 NRestarts、两个 readyz、healthcheck 最后一轮、最近一次升级）、最近 1 小时 warn 以上日志按消息计数、
@@ -69,8 +73,8 @@ ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
-ssh prod "grep -h '<msg 或 req_id>' /var/log/pandora/serve.log | tail -n 5"
-ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -c 'SELECT …'"
+ssh prod-ro "grep -h '<msg 或 req_id>' /var/log/pandora/serve.log | tail -n 5"
+ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -c 'SELECT …'"   # 巡检账号读不到的列才用 root
 ```
 
 ## 发布
@@ -145,7 +149,7 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
 
 ## 定时巡检
 
-用户要求定时巡检时，用 building-schedules 设一个日程，每次跑 `connect.sh` 与 `check.sh`。「告警」为「无」时只记一行；有告警时报告：
+用户要求定时巡检时，用 building-schedules 设一个日程，每次照「连上」「看」两节以巡检账号跑：`connect.sh ro`，再经别名 prod-ro 跑 `check.sh`，不加载 root 的钥匙。`connect.sh ro` 连不上（钥匙被撤销、secret 配错或没进环境）时，这一次巡检不做，报告「巡检没有执行：巡检账号连不上：<connect.sh 的报错>」就停，**不退回 root**：root 只给人在场的升级与修复。「告警」为「无」时只记一行；有告警时报告：
 哪条告警、关键数字、对应 RUNBOOK 章节、建议（修代码 / 要用户决定 / 观察）。同一条告警连续出现不重复长篇报告，只说「仍在」。
 
 ## 报告的格式

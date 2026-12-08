@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 生产面板机的只读巡检。在 orb 里跑：ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
+# 生产面板机的只读巡检。在 orb 里跑：ssh prod-ro 'bash -s' < .agents/skills/prod-ops/check.sh（巡检账号 pandora-ro）；
+# 以 root 跑（ssh prod）结果相同。
 # 只读：不改文件、不起停服务；查库走只读事务、每条 10 秒超时；不打印任何秘密（只列键名）。
 # 末尾一节「告警」逐行列出要处理的事；没有告警时那一节只有「无」。
 set -uo pipefail
@@ -7,9 +8,15 @@ export LC_ALL=C.UTF-8
 ALERTS=()
 alert() { ALERTS+=("$*"); }
 sec() { printf '\n== %s\n' "$*"; }
+# root 经 psql.sh 以超级用户连；pandora-ro 经本机套接字 peer 认证连同名角色（install.sh 建，只读得到这里用到的列）
+if [ "$(id -u)" = 0 ]; then
+  pg_cmd=(/opt/pandora/deploy/psql.sh)
+else
+  pg_cmd=(psql -h /var/run/postgresql -p "$(pg_lsclusters --no-header 2>/dev/null | awk '$1 == 18 && $2 == "main" { print $3 }')" -d pandora)
+fi
 pg() {
   PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' \
-    /opt/pandora/deploy/psql.sh -X -qtA -F ' | ' -c "$1" 2>&1
+    "${pg_cmd[@]}" -X -qtA -F ' | ' -c "$1" 2>&1
 }
 
 sec 主机
@@ -123,7 +130,13 @@ else
   alert '超过 26 小时没有新备份（备份目录里没有加密备份）'
 fi
 # 升级前备份（B1 起）：加密的 pandora-postgres-*.dump.age 放在 pre-upgrade/，install 只留最新 2 份、不超过 7 天
-printf '备份目录占用 %s；升级前备份 %s 份\n' "$(du -sh "$bk" | cut -f1)" "$(find "$bk/pre-upgrade" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' 2>/dev/null | wc -l)"
+# pandora-ro 只能列备份目录本身（root 0700 的子目录进不去）：占用只算得到顶层，升级前备份数写「?」
+if [ -x "$bk/pre-upgrade" ] || [ ! -e "$bk/pre-upgrade" ]; then
+  pre="$(find "$bk/pre-upgrade" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' 2>/dev/null | wc -l)"
+else
+  pre='?（巡检账号看不到）'
+fi
+printf '备份目录占用 %s；升级前备份 %s 份\n' "$(du -sh "$bk" 2>/dev/null | cut -f1)" "$pre"
 # 旧版留下的明文 pre-upgrade-*.dump：新版第一次升级会删掉，还在说明这台没升过新版
 legacy="$(find "$bk" -maxdepth 1 -type f -name 'pre-upgrade-*.dump' | wc -l)"
 [ "$legacy" = 0 ] || printf '旧版留下的明文升级前转储 %s 份（升级到新版时自动删）\n' "$legacy"

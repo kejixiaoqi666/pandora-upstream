@@ -242,6 +242,7 @@ pandora_install_packages() {
   fi
   command -v redis-server >/dev/null 2>&1 || need_apt=1
   command -v age-keygen >/dev/null 2>&1 || need_apt=1
+  command -v setfacl >/dev/null 2>&1 || need_apt=1
   # PANDORA_SKIP_NGINX=1（pandora_load_skip_nginx_switch 定）：这台的 80/443 归别的反向代理，不装系统包 nginx，
   # 也不碰它的配置与证书。下面真装时同样要判：别的包缺了照样跑 apt，不能顺带把 nginx 装上
   [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || command -v nginx >/dev/null 2>&1 || need_apt=1
@@ -257,6 +258,8 @@ pandora_install_packages() {
     || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx || die "安装 nginx 失败"
   command -v age-keygen >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq age \
     || die "安装 age 失败（备份加密要用）"
+  command -v setfacl >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq acl \
+    || die "安装 acl 失败（巡检只读账号的日志读权限要用）"
 }
 
 pandora_ensure_user() {
@@ -276,6 +279,55 @@ pandora_ensure_dirs() {
   pandora_own root:pandora "$BACKUP_DIR"
   install -d -m 0755 "$SB/var/www/pandora-acme"
   pandora_own root:root "$SB/var/www/pandora-acme"
+}
+
+# 巡检只读账号 pandora-ro（prod-ops skill：每天的巡检用它登录，root 只留给升级与修复）。没有 sudo，口令是 '*'（没有可用口令，
+# 但不是 '!' 锁定：UsePAM no 的 sshd 连钥匙登录也拒锁定账号），只能用钥匙登录。钥匙不随发布包走，由 prod-ops 的
+# deploy.sh ro-key 写进 authorized_keys；家目录、.ssh 与 authorized_keys 都归 root，它自己改不了。它能读的只有：
+#   - /var/log/pandora：ACL 给它读与列，默认 ACL 让新文件同样可读。lumberjack 轮转出的新文件沿用旧文件的权限位（服务 UMask
+#     0027 不挡 0640），首次新建却是 0600、ACL 掩码为空，所以两个服务日志不存在时先建成 0640；
+#   - 备份目录：只能列（文件本身 root 0600，读不了内容）；
+#   - journal：systemd-journal 组；
+#   - 库：configure-app-role.sql 建的同名角色，本机 peer 认证，只读巡检用到的几列。
+PANDORA_RO_USER=pandora-ro
+PANDORA_RO_HOME="$SB/var/lib/pandora-ro"
+pandora_readonly_user_ok() {
+  local ent uid gid home shell g
+  ent="$(getent passwd "$PANDORA_RO_USER")" || return 1
+  IFS=: read -r _ _ uid gid _ home shell <<<"$ent"
+  [ "$home" = /var/lib/pandora-ro ] && [ "$shell" = /bin/bash ] || return 1
+  [[ "$uid" =~ ^[0-9]+$ ]] && (( uid > 0 && uid < 1000 )) || return 1
+  [ "$(getent group "$gid" | cut -d: -f1)" = "$PANDORA_RO_USER" ] || return 1
+  for g in $(id -nG "$PANDORA_RO_USER") ; do
+    case "$g" in "$PANDORA_RO_USER" | systemd-journal) ;; *) return 1 ;; esac
+  done
+}
+pandora_ensure_readonly_user() {
+  local keys="$PANDORA_RO_HOME/.ssh/authorized_keys" f
+  if ! getent passwd "$PANDORA_RO_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --home-dir /var/lib/pandora-ro --no-create-home --shell /bin/bash "$PANDORA_RO_USER" \
+      || die "创建巡检只读账号 $PANDORA_RO_USER 失败"
+  fi
+  # 同名账号已在（不管谁建的）：改任何东西之前核它是不是我们要的专用账号，不是就拒绝接管（比如在 pandora 组里能读 secrets.env、
+  # 家目录不在这里时 sshd 用的不是归 root 的那份 authorized_keys）
+  pandora_readonly_user_ok || die "已有的 $PANDORA_RO_USER 账号不是安装器要的专用账号（须系统 UID、主组 $PANDORA_RO_USER、附加组只能是 systemd-journal、家目录 /var/lib/pandora-ro、shell /bin/bash）：核实后删掉它或改好再重跑；什么都没改"
+  usermod -p '*' "$PANDORA_RO_USER" || die "设 $PANDORA_RO_USER 的口令字段失败"
+  if getent group systemd-journal >/dev/null 2>&1; then
+    usermod -a -G systemd-journal "$PANDORA_RO_USER" || die "把 $PANDORA_RO_USER 加进 systemd-journal 组失败"
+  fi
+  install -d -m 0755 "$PANDORA_RO_HOME" "$PANDORA_RO_HOME/.ssh"
+  [ -f "$keys" ] || install -m 0644 /dev/null "$keys"
+  chmod 0644 "$keys"
+  pandora_own root:root "$PANDORA_RO_HOME" "$PANDORA_RO_HOME/.ssh" "$keys"
+  for f in serve.log worker.log; do
+    [ -e "$LOG_DIR/$f" ] && continue
+    install -m 0640 /dev/null "$LOG_DIR/$f" && pandora_own pandora:pandora "$LOG_DIR/$f" || die "预建 $LOG_DIR/$f 失败"
+  done
+  setfacl -m "u:$PANDORA_RO_USER:rx,d:u::rwx,d:g::---,d:o::---,d:u:$PANDORA_RO_USER:rx" "$LOG_DIR" \
+    || die "给 $PANDORA_RO_USER 开 $LOG_DIR 的读权限失败"
+  find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -exec setfacl -m "u:$PANDORA_RO_USER:r" {} + \
+    || die "给 $PANDORA_RO_USER 开 $LOG_DIR 里日志的读权限失败"
+  setfacl -m "u:$PANDORA_RO_USER:rx" "$BACKUP_DIR" || die "给 $PANDORA_RO_USER 开 $BACKUP_DIR 的列目录权限失败"
 }
 
 #---- 4. PostgreSQL

@@ -337,7 +337,7 @@ done
 if [ -n "$in" ]; then exec cat -- "$in"; fi
 exec cat
 S
-  for name in pg_createcluster pg_restore journalctl sleep useradd; do
+  for name in pg_createcluster pg_restore journalctl sleep useradd usermod setfacl; do
     cat >"$STUB/$name" <<'S'
 #!/usr/bin/env bash
 T='__T__'
@@ -419,13 +419,17 @@ S
 #!/usr/bin/env bash
 T='__T__'
 [ "$1" = passwd ] && [ "$2" = pandora ] && [ -f "$T/state/user" ] && exit 0
+if [ "$1" = passwd ] && [ "$2" = pandora-ro ] && [ -f "$T/state/ro_user" ]; then
+  printf 'pandora-ro:x:990:990::/var/lib/pandora-ro:/bin/bash\n'; exit 0
+fi
+if [ "$1" = group ] && [ "$2" = 990 ]; then printf 'pandora-ro:x:990:\n'; exit 0; fi
 exit 1
 S
   cat >"$STUB/useradd" <<'S'
 #!/usr/bin/env bash
 T='__T__'
 mkdir -p "$T/state"
-touch "$T/state/user"
+if [ "${!#}" = pandora-ro ]; then touch "$T/state/ro_user"; else touch "$T/state/user"; fi
 printf '%s\n' "useradd $*" >>"$T/events.log"
 exit 0
 S
@@ -439,7 +443,12 @@ exit 0
 S
   cat >"$STUB/id" <<'S'
 #!/usr/bin/env bash
+T='__T__'
 if [ "${1:-}" = -u ]; then printf '0\n'; exit 0; fi
+if [ "${1:-}" = -nG ] && [ "${2:-}" = pandora-ro ]; then
+  if [ -f "$T/flags/ro_in_pandora" ]; then printf 'pandora-ro pandora\n'; else printf 'pandora-ro\n'; fi
+  exit 0
+fi
 exec /usr/bin/id "$@"
 S
   cat >"$STUB/curl" <<'S'
@@ -579,6 +588,17 @@ grep -q "chown root:root $SB/etc/pandora/backup-age.key" "$EV" || fail 'chown ba
 grep -q '^PANDORA_BACKUP_AGE_IDENTITY=/etc/pandora/backup-age.key$' "$SB/etc/pandora/deploy.env" || fail 'backup identity path'
 grep -q '^PANDORA_BACKUP_AGE_RECIPIENT=age1' "$SB/etc/pandora/deploy.env" || fail 'backup recipient'
 
+# 巡检只读账号：系统账号、没有可用口令、家目录与 authorized_keys 归 root；日志与备份目录用 ACL 只给它读
+grep -q '^useradd --system --user-group --home-dir /var/lib/pandora-ro --no-create-home --shell /bin/bash pandora-ro$' "$EV" \
+  || fail "readonly user not created: $(grep '^useradd' "$EV")"
+grep -qx "usermod -p \* pandora-ro" "$T/argv.log" || fail 'readonly user password field not set to *'
+[ "$(stat -c %a "$SB/var/lib/pandora-ro/.ssh/authorized_keys")" = 644 ] || fail 'readonly authorized_keys mode'
+grep -q "chown root:root $SB/var/lib/pandora-ro" "$EV" || fail 'readonly home owner'
+[ "$(stat -c %a "$SB/var/log/pandora/serve.log")" = 640 ] || fail 'serve.log not pre-created 0640'
+grep -qx "setfacl -m u:pandora-ro:rx,d:u::rwx,d:g::---,d:o::---,d:u:pandora-ro:rx $SB/var/log/pandora" "$T/argv.log" \
+  || fail "log dir ACL: $(grep setfacl "$T/argv.log")"
+grep -q "^setfacl -m u:pandora-ro:r .*$SB/var/log/pandora/serve.log" "$T/argv.log" || fail 'log file ACL'
+grep -qx "setfacl -m u:pandora-ro:rx $SB/var/backups/pandora" "$T/argv.log" || fail 'backup dir ACL'
 grep -q "chown root:pandora $SB/etc/pandora/secrets.env" "$EV" || fail 'chown secrets'
 grep -q "chown root:pandora $SB/etc/pandora/config.yaml" "$EV" || fail 'chown config'
 grep -q "chown root:root $SB/etc/pandora/deploy.env" "$EV" || fail 'chown deploy'
@@ -765,6 +785,18 @@ touch "$T/flags/readyz_fail"
 rc=0; run_install "$REL_C7" '' || rc=$?
 [ "$rc" -ne 0 ] || fail 'case7 should fail'
 grep -q 'journalctl' "$OUT" || fail 'case7 no journalctl hint'
+
+# --- 用例 7b：已有的 pandora-ro 不是专用账号（在 pandora 组里，能读 secrets.env）：拒绝接管，不改口令、不装钥匙文件 ------
+prepare_sandbox
+reset_flags
+REL_C7B="$(make_release t1-c7b '# build=t1-c7b')"
+mkdir -p "$T/state"; touch "$T/state/ro_user" "$T/flags/ro_in_pandora"
+rc=0; run_install "$REL_C7B" '' || rc=$?
+[ "$rc" -ne 0 ] || fail 'case7b took over a pandora-ro account that is in the pandora group'
+grep -q '不是安装器要的专用账号' "$OUT" || fail "case7b no refusal message: $(tail -3 "$OUT")"
+grep -q '^usermod' "$T/argv.log" && fail 'case7b changed the existing account before refusing'
+[ ! -e "$SB/var/lib/pandora-ro/.ssh/authorized_keys" ] || fail 'case7b created the key file'
+rm -f "$T/state/ro_user" "$T/flags/ro_in_pandora"
 
 # --- 用例 8：发布包被改过 ----------------------------------------------------
 prepare_sandbox

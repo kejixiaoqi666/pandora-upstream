@@ -8,6 +8,8 @@
 #   deploy.sh install <vX.Y.Z>          用这一版发布包的 install.sh 装它：改了单元、nginx、geoip 的新版，以及用 install.sh
 #                                       升上来之后回到上一版（要退迁移时同样另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
 #   deploy.sh status                    当前程序、迁移版本、安装记录、快照（能不能 rollback）与历史
+#   deploy.sh ro-key                    把运维项目 secret PROD_RO_SSH_KEY 的公钥装成巡检只读账号 pandora-ro 唯一的 authorized_keys
+#                                       （带 restrict：不给端口转发、agent 转发、pty）。换钥后重跑；账号由 install.sh 建，先装带它的版本
 #
 # 先跑 connect.sh。传给 upgrade.sh 的环境变量只认 PANDORA_UPGRADE_*、PANDORA_MIGRATIONS_VERIFIED（库里有没有账的迁移时的
 # 确认，只在按 RUNBOOK 第 23 章核对完、用户同意后设；见 upgrade.sh 头注释）与 PANDORA_SKIP_NGINX（install 用：这台的 80/443
@@ -18,7 +20,24 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
 repo="$(cd "$here/../../.." && pwd -P)"
 export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
-case "${1:-}" in upgrade | rollback | install | status) ;; *) sed -n '2,16p' "$0" >&2; exit 64 ;; esac
+case "${1:-}" in upgrade | rollback | install | status | ro-key) ;; *) sed -n '2,18p' "$0" >&2; exit 64 ;; esac
+
+if [ "$1" = ro-key ]; then
+  # 公钥从 secret 的私钥推出来：先清空 prod-ro 的 agent（不然 connect.sh 复用里面的旧钥匙，换钥时会把旧公钥再装一遍），
+  # connect.sh ro 从当前 secret 重新载入（钥匙还没装时它最后一步连不上，忽略），再 ssh-add -L 取；载不进就停，不碰面板机
+  SSH_AUTH_SOCK="$HOME/.ssh/prod/agent-ro.sock" ssh-add -D >/dev/null 2>&1 || true
+  bash "$here/connect.sh" ro >/dev/null 2>&1 || true
+  pub="$(SSH_AUTH_SOCK="$HOME/.ssh/prod/agent-ro.sock" ssh-add -L 2>/dev/null || true)"
+  [[ "$pub" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ [^[:cntrl:]]*)?$ ]] || { echo "deploy: 从 PROD_RO_SSH_KEY 取不出一把 ed25519 公钥（先设 secret 并 amp orb restart-processes）" >&2; exit 1; }
+  # 整份替换（只认这一把）；文件与上级目录归 root，pandora-ro 自己改不了
+  printf 'restrict %s\n' "$pub" | ssh prod 'set -eu
+    getent passwd pandora-ro >/dev/null || { echo "deploy: 面板机上没有 pandora-ro：先用 deploy.sh install 装带巡检只读账号的版本" >&2; exit 1; }
+    f=/var/lib/pandora-ro/.ssh/authorized_keys
+    [ "$(stat -c %U "${f%/*}")" = root ] || { echo "deploy: ${f%/*} 不归 root，停下" >&2; exit 1; }
+    t="$(mktemp "$f.XXXXXX")"; cat >"$t"; chown root:root "$t"; chmod 0644 "$t"; mv -f -- "$t" "$f"'
+  bash "$here/connect.sh" ro
+  exit 0
+fi
 
 tool=/var/lib/pandora-upgrade/tool
 ssh prod "install -d -m 0700 /var/lib/pandora-upgrade $tool"
