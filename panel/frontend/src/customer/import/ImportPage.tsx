@@ -109,12 +109,15 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
         <div className={css.amount}>
           <span className={css.used}>{bytes(data.used)}</span>
           <span className={css.of}>{data.total > 0 ? `/ ${bytes(data.total)}` : '不限量'}</span>
-          {/* 到期日挨着进度条，和用量同一行、底边对齐 */}
-          <span className={css.until}>
-            <Meta>{data.expired ? <span className={css.warn}>已到期，续费后这条链接自动恢复</span> : expiryText(data)}</Meta>
-          </span>
+          {/* 用量这一行右边只放短状态（日期、长期有效、已到期），长说明放到进度条下面，窄屏也不折行 */}
+          {!data.pending && (
+            <span className={css.until}>
+              <Meta>{data.expired ? <span className={css.warn}>已到期</span> : expiryText(data)}</Meta>
+            </span>
+          )}
         </div>
         {ratio !== null && <Bar value={ratio} low={ratio >= 0.8} label="已用流量" />}
+        {(data.expired || data.pending) && <Meta size="sm">{data.expired ? '续费后这条链接自动恢复' : data.expire_text}</Meta>}
       </section>
       {data.expired && data.renew_url && (
         <Btn full className={css.action} href={data.renew_url}>
