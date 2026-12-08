@@ -212,7 +212,15 @@ func (s *Service) noteRulesAdded(ctx context.Context, in AddRulesInput, values [
 	if s.alerter == nil {
 		return
 	}
-	kind := map[string]string{KindIP: "IP", KindUA: "UA", KindToken: "订阅令牌"}[in.Kind]
+	var kind string
+	switch in.Kind {
+	case KindIP:
+		kind = "IP"
+	case KindUA:
+		kind = "UA"
+	case KindToken:
+		kind = "订阅链接"
+	}
 	where := map[string]string{ScopeSubscription: "订阅拉取", ScopeSite: "网站入口", ScopeAll: "订阅与网站"}[in.Scope]
 	shown := values[:min(len(values), 5)]
 	list := strings.Join(shown, "、")
