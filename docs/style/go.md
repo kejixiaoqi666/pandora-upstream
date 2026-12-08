@@ -193,7 +193,7 @@
 - 在 SQL 里做金额算术（`SUM(amount) * 0.1`）。金额只在 service 的领域计算里算（R4）。
 - 写死 `/100`（R12）。
 - 直接改余额缓存不记分录，或者为了「清理」去 UPDATE / DELETE 账本表：这些表挂着 `deny_mutation` 触发器，运行角色也没有权限（见第 8 节）。
-- 改记账写路径时打乱「先锁科目、再插分录」的顺序，后台余额流水的顺序会错（`.agents/rules/module-order.md`「账本与佣金」）。
+- 改记账写路径时打乱「先锁科目、再插分录」的顺序，后台余额流水的顺序会错（`.agents/rules/module-order-ledger.md`「账本与佣金」）。
 
 出处：根 `AGENTS.md`「技术栈」「架构规矩」第 4 条；`panel/AGENTS.md`「钱」。
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 单卖节点（独立节点商品）端到端（module-order.md「建独立节点购买单」「用户端售卖入口的发布开关」、module-catalog / subscription 的节点授权）：
+# 单卖节点（独立节点商品）端到端（module-order-node-shop.md「建独立节点购买单」、module-order-reads.md「用户端售卖入口的发布开关」、module-catalog / subscription 的节点授权）：
 #   1. 夹具：可服务的套餐线路、要单卖的另一台节点（打开独立售卖）、后台建节点商品（月付 5.00 元）；
 #   2. 发布开关 release.billing.node_shop（00210 新装种成关）：关着时用户端商品列表为空、建单 503、不落单；打开后可见；
 #   3. 买家先余额全额买一份订阅套餐（买独立节点要有生效的订阅）；

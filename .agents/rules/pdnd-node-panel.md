@@ -51,7 +51,7 @@ globs:
 - 配置版本身份只认 `content_sha256`（config_json 原字节的摘要）。坏版本台账每节点一个槽：旧配置在服务时按 1、2、4、5 分钟退避重试，节点已停时每分钟重试；面板重发同一个坏版本不重装，只补报 failed。
 - 配置回执 switched / health_passed / failed 按「摘要 + 阶段」每条流各报一次（`n.acked` 每次 Welcome 复位），丢在断开的流上的由Hello 对齐兜底。health_passed 要切换后稳定 5 秒且内核 `InboundReady`。
 - 用户镜像：`n.known` 与 `n.userVersion` 说的是同一件事「内核里已是这一版」，内核用户表被清空（入站重建失败、回滚失败、名单预装失败）时只能经 `resetUserMirror` 一起作废，并回 `UsersAck{ok:false, reason:resync}`。
-- 名单增量只在本地确是 from_version 时打，否则回 `version_mismatch`；装不进内核回 `apply_failed`。面板对任何 ok=false 都应发全量。节点被面板从 ServerConfig 里拿掉时（`removeNode`）连用户表与缓存一起丢掉，再加回来时是空名单、不会主动要；补全量是面板的事（`module-node.md`「名单与线路资格」）。
+- 名单增量只在本地确是 from_version 时打，否则回 `version_mismatch`；装不进内核回 `apply_failed`。面板对任何 ok=false 都应发全量。节点被面板从 ServerConfig 里拿掉时（`removeNode`）连用户表与缓存一起丢掉，再加回来时是空名单、不会主动要；补全量是面板的事（`module-node-delivery.md`「名单与线路资格」）。
 - 先有名单、再开 accept：入站起来之前收到的全量存在 `n.staged`，装入站时经 `ApplyInboundWithUsers` 一起交给内核（名单来源依次是内核里现有的 `n.known`、`n.staged`、冷启动时的落盘缓存，都没有就带空名单）；入站起来了、名单没装上（`UsersPreloadFailed`）按内核用户表已空处理。只有回滚装回旧配置时走 `ApplyInbound`，随后 `AddUsers` 补回旧名单。
 - 流量不丢：按 (节点, uid, 入口链式成员) 合并、排序，成员是 (组, 编号)，写进 `chain_group` / `chain_code`（面板按成员倍率计费；编号在组内单调、删组重建会重用，不带组会把旧组的迟到流量按新成员的倍率扣）。`trafficKey` 里的成员用线格式的值（`chainWire`：越界或非正的编号为 0、不带组），`seal` 按封好的条目删键，两边必须是同一个值，否则越界编号的键删不掉、每份重报一次（守卫 `TestTrafficSplitByChainMember`）。内核侧 `userSessions` 与 `core/counter.Registry` 同样按 (uid, 组, 编号) 分开计数，撤销与 `Remove` 仍按 uid 一起清；mieru 的计数器因此每个用户最多 1 + 成员数个（上报后不清，用户删了才清），成员多的入口内存随之线性涨，量级可以接受；inflight 收到 TrafficAck 才丢，每个上报节拍与每次 Welcome 原样重发（同一 report_id）；缓冲上限 2^17 条，超限先丢最旧的 inflight 并计数；inflight 封好超过 `maxInflightAge`（48 小时）还没确认也丢掉、计数、记 Error，不再重发（面板的去重行最少留 3 天，再晚重发会重复扣量；宁少扣不多扣，用户 12-01 定；改时限要低于面板去重行的清理下限，守卫 `TestTrafficInflightDroppedAfterMaxAge`）。封好的时长按墙上时间（`Round(0)` 去掉单调钟读数）与单调时钟（`Options.Mono`）各量一遍，任一个到时限就丢（`sealedReport.expired`）：VM 挂起期间单调钟不走，只能靠墙上时间；墙钟回拨时只能靠单调钟，两把都要（守卫 `TestTrafficInflightDroppedByEitherClock`）。退出时先关内核让在途连接入账，再报最后一轮并等 ack。
 - 落盘缓存（`<cache_dir>/nodes/`）：`server.json` 记身份与节点顺序，每节点 `config.json`（原字节 base64 + 摘要）与 `users.json`，0600 / 0700。读回时核对摘要，换了身份的缓存整个丢弃。冷启动先装缓存再连面板，心跳报 `serving_cached_config` 直到 Welcome。`users.json` 带每个用户的 `conn_limit` 和文件级的 `conn_limits: true`；没有这个标记的是认连接数上限之前的版本写的（丢了上限、版本却和面板算的一样），读回时名单照用、版本报空，让面板补发全量（守卫 `TestCachedUsersWithoutConnLimitsDropVersion`）。名单里的 `User.conn_limit` 由 `node/users.go` 读进 `core.User.ConnLimit`；Hello 声明 `conn_limit_v1`（`panel.FeatureConnLimit`），面板只拿它写能力说明，不设门。
@@ -107,13 +107,13 @@ globs:
 | 键 | 类型 | 说明 |
 |---|---|---|
 | `server_port` | 整数 1–65535，必填 | 入站端口。 |
-| `listen_ip` | 字符串，可选 | 入站监听地址（`node/config_apply.go` 的 `listenIPFrom` 填进 `InboundConfig.Listen`）：IP 字面量，映射地址按 IPv4，拒组播与 zone；没给、空串、0.0.0.0、:: 都是全部地址。不在 `routingKeys` 里，改了重建入站。mieru 经 `SetListenIP` 传给上游，SOCKS 的 UDP ASSOCIATE 关联套接字也绑在它上面。面板只给声明了 `listen_ip_v1` 的服务器下发（module-node「跳过门」）。 |
+| `listen_ip` | 字符串，可选 | 入站监听地址（`node/config_apply.go` 的 `listenIPFrom` 填进 `InboundConfig.Listen`）：IP 字面量，映射地址按 IPv4，拒组播与 zone；没给、空串、0.0.0.0、:: 都是全部地址。不在 `routingKeys` 里，改了重建入站。mieru 经 `SetListenIP` 传给上游，SOCKS 的 UDP ASSOCIATE 关联套接字也绑在它上面。面板只给声明了 `listen_ip_v1` 的服务器下发（module-node-routing「跳过门」）。 |
 | `outbounds` | 数组，可选 | 每项 `tag`、`type`（字符串，必填）、`settings`（对象，可选，按出站类型解析）。`type=group` 是出站组、`settings.send_through` 是出站源 IP，见 pdnd-kernel「出站组与出站源 IP」；面板分别要 `outbound_group_v1`、`send_through_v1`。 |
 | `routes` | 数组，可选 | 每项 `outbound`（必填，引用 outbounds 的 tag）、`matcher`（对象，可选）、`audit`（正整数，可选：分流规则审计编号，见下面「分流规则审计」；不是正整数整份拒收）。matcher 的键见 `route/rule.go` 的 `compileOne`（`app_protocol` 取 tls / http / quic / bittorrent，节点按需嗅探，见 pdnd-kernel 规则文件「按需嗅探」）；没有 `geoip` / `geosite`：面板把它们展开成规则集，改写成 `rule_set: [名字…]`（见下一行）。 |
 | `rule_sets` | 对象，可选 | 名字 → 规则集摘要（64 位小写 hex），给 `rule_set` 匹配器引用；属分流键，只换它热换分流。规则集内容另走 `RuleSets` 消息（见下面「分流规则集」）。 |
 | `final` | 字符串，可选 | 没命中规则时走的出站。outbounds / routes / final 都不给 = 没配分流（直出）；给了空的 = 清空已有规则。 |
 | `speed_limit_kbps` | 整数 1–10000000，可选 | 节点级限速：每个用户在这个节点的速度上限（`kernel/limiter_scope.go`），与套餐限速取严。 |
-| `bandwidth_limit_mbps` | 整数 1–100000，可选 | 节点总带宽：这个入站全部用户合计的上限，上下行合计（`kernel/node_bandwidth.go`）。面板只给声明了 `bandwidth_limit_v1` 的服务器下发，见 module-node「降级门」。 |
+| `bandwidth_limit_mbps` | 整数 1–100000，可选 | 节点总带宽：这个入站全部用户合计的上限，上下行合计（`kernel/node_bandwidth.go`）。面板只给声明了 `bandwidth_limit_v1` 的服务器下发，见 module-node-routing「降级门」。 |
 | `cert_mode` | 字符串，可选 | `acme`（节点端自动申请）/ `file`（缺省）。只对带证书的协议有意义（见下「TLS 证书」）。 |
 | `cert_identifier` | 字符串，acme 时必填 | 证书名字：SNI，没有就用节点地址（面板 `config_docs.go` 写入，协议配置里夹带的会被删掉）。 |
 | `ech_keys` | 数组，可选，≤8 项 | ECH 服务端密钥（迁移 00045）：每项 `config`（base64，单个 ECHConfig，版本 0xfe0d）、`private_key`（base64，32 字节 X25519）、`send_as_retry`（布尔，只有当前钥为 true）。面板只给能用 Go 标准库 TLS 的入站下发（vless/vmess/trojan 普通 TLS、AnyTLS、naive 等，不含 REALITY 与 QUIC 类）；节点端在 `loadInboundTLSConfig` 与 AnyTLS 的 TLS 配置上装 `EncryptedClientHelloKeys`，开了即只收 TLS 1.3（`kernel/inbound_tls_ech.go`）。轮换后旧钥在过渡期内仍下发，供拿着旧订阅的客户端解密。 |

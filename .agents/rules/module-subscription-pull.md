@@ -1,0 +1,49 @@
+---
+globs:
+  - "panel/internal/module/subscription/service/pull*.go"
+  - "panel/internal/module/subscription/handler/subscribe*.go"
+  - "panel/internal/module/subscription/handler/public.go"
+  - "panel/internal/module/subscription/handler/legacy.go"
+  - "panel/internal/module/subscription/handler/import_*.go"
+  - "panel/internal/module/subscription/service/import_*.go"
+  - "panel/internal/module/subscription/service/user_caps*.go"
+  - "panel/internal/module/subscription/service/fetchlog*.go"
+  - "panel/internal/module/subscription/service/fetch_rows*.go"
+  - "panel/internal/module/subscription/service/trace_*.go"
+  - "panel/internal/module/subscription/service/rule_groups*.go"
+  - "panel/internal/module/subscription/service/decoy*.go"
+  - "panel/internal/module/subscription/service/blocked_token*.go"
+  - "panel/internal/module/subscription/service/watermark*.go"
+  - "panel/internal/module/subscription/service/covers*.go"
+  - "panel/internal/module/subscription/service/insider_group*.go"
+  - "panel/internal/module/subscription/service/watch_*.go"
+  - "panel/internal/module/subscription/repo/fetch*.go"
+  - "panel/internal/module/subscription/repo/trace*.go"
+  - "panel/internal/module/subscription/repo/user_caps*.go"
+  - "panel/internal/module/subscription/repo/logs*.go"
+  - "panel/internal/module/subscription/repo/watch_reads*.go"
+---
+
+# 订阅模块：订阅拉取
+
+订阅域名分组在 `module-subscription-domains.md`。
+
+## 订阅拉取（`GET /:prefix/:token`）
+- 认证不缓存；前缀进程内 `atomic.Pointer` 缓存，不对就不查库（`service/pull.go`）
+- 除「令牌有效、可救回」外一律 `ErrPullDenied` → handler 伪装 404；过期回 200 + `render.RenderExpired`（`service/pull.go`、`handler/subscribe.go`）
+- 凭据可用：`active`，或已吊销但 `grace_until` 仍晚于 now；换链接 `rotateLocked` 吊销时 `grace` 传 nil、立即失效（`service/pull.go`、`service/rotate.go`）
+- 令牌按 `token_hash` 查库后再 `hmac.Equal`；短于 16 字符不查库（`service/pull.go`）
+- 客户端加的扩展名（`.yaml` `.yml` `.json` `.txt` `.conf`）只经 `TrimTokenExt` 去掉（`service/pull.go`）：认证、分销链接解析、交给防御中心的令牌（handler 的 `guardCheck` 与 `noteDenied`）都先过它。防御中心按令牌哈希记黑名单、每令牌日额度与多 IP 泄露检测，两边口径不一致时加个扩展名就能绕过
+- 旧版（Xboard）订阅地址 `GET /api/v1/client/subscribe?token=`（`handler/legacy.go`）：补上配置的路径前缀后走与 `/:prefix/:token` 同一条拉取。由发布开关 `release.subscription.legacy_link` 控制，迁移 00186 按库里有没有 Xboard 迁入数据种（`legacy_orders`、`user_legacy_passwords`、`commission_openings` 任一有行就开，否则关；期初佣金只追加不清，前两张被清空的迁入库靠它不误判成关；一次性跨模块读，只在迁移当下读），之后在后台「安全 → 开关」改；升级之后才导入 Xboard 数据的站点要手动打开。这条路径**不注册成路由**，挂在公开引擎的 NoRoute 链上（`LegacyNoRoute`，`app/serve.go` 装配）：只有「路径对、GET、开关开着」才进拉取，其余交给原来的探测统计 + 404，关着时任何方法（含 PROPFIND 之类非标准方法）与没注册的路径逐字节相同（守卫 `app/legacy_link_pg_test.go`）。注册成路由会让 `HandleMethodNotAllowed` 回 405 或带出 Allow 头，别改回去。读开关出错按关闭处理、记 ERROR；缺行按开处理（settings 的 `SwitchEnabled` 口径）
+- 凭据每小时拉取上限是 settings 的 `subscription.fetch_limit_per_hour`（缺省 60、1–10000），拉取经 `SubscriptionDelivery` 每次现读，改了立即生效；后台在订阅附加设置卡改（`GET/POST v1/settings/subscription` 的 `fetch_limit_per_hour`，部分更新）。
+- 每个用户手里还算一份的订阅数 `HeldCountsByUser`（`service/user_caps.go`、`repo/user_caps.go`，一条 SQL：`renewal_closed_at IS NULL`，即 `StateLive` 加 `StateRevivable`；能续回的也算一份是用户 10-20 的产品决定）给 order 查每人订阅数上限用。别和按套餐计数的 `LiveSubscriptionCounts`（`service/report_reads.go`，catalog 用）混了。
+- 成功/过期提示才占凭据每小时限流；未认证失败按来源 IP HMAC 采样落库（`service/pull.go`、`service/fetchlog.go`）
+- 给 identity 溯源总览的读（`service/trace_reads.go`，实现 identity 的 `TraceFetches` 端口）：`TraceFetchIPs` 按来源 IP、`TraceFetchUsers` 按用户聚合拉取日志，各一条 SQL，走 `subscription_fetch_log_time_idx (fetched_at)`，都先在原表窄聚合（按 IP 的是 (ip_hash, ua_hash, user_id)，按用户的先按 (credential_id, ip_hash, ua_hash, ua_family) 不连表分组、再连凭据并到用户），后面的 CTE 从窄聚合派生，不物化整窗原始行；`TraceFetchUsers` 只补查（Limit = 0）时先取这些用户的凭据、走 `subscription_fetch_log_cred_idx`，共用 IP 再按这些 ip_hash 过滤同窗口别人的拉取，这一步的 CTE `other` 必须 `MATERIALIZED`（只引用一次会被内联进 EXISTS，拉取表没有 ip_hash 索引，每个 IP 全表扫，30 天实测 24 分钟）；按明文补查的 IP 在这里规范写法后用 `InfoHMACSubAudit` 算哈希（与审计盐不同，两路只按明文合并）；排序列只从 repo 白名单取。30 天窗口约等于整张表（保留 31 天）的扫描。性能测试机（PG 按生产 drop-in 限 512MB、work_mem 4MB）实测 400 万拉取行、30 天窗口中位数：按 IP 10.3 秒、按用户 6–6.4 秒、只补查 3.4 秒；7 天都在 1.2 秒内、24 小时 0.25 秒内（`ops-local/netcup-perf/trace-explain-20261020/`）。按 Profile-Update-Interval 12 小时，1 万用户约 150 万行；`pandora_app` 语句超时 15 秒，到这个量级前改按日汇总表，不加 ip_hash 索引（拉取是最热的写路径）
+- `Profile-Update-Interval`：正常 12 小时，过期 1 小时；续费页 `renewalPageURL`（`service/pull.go`）
+- 查询参数：`target`/`flag`/`type` 选格式（`subscribeTarget`）；`types` 按协议过滤、`filter` 按名字关键字过滤（`render.ParseTypes`/`ParseKeywords`，口径照 Xboard）（`handler/subscribe.go`）
+- 订阅分流组（settings 的 `subscription.rule_groups`，用户 11-30 定）：拉取快照里与附加设置一起读（`ExtrasSettings.SubscriptionRuleGroups`），经 `service/rule_groups.go` 的 `renderRuleGroups` 只留开着的组交给 `render.Request.RuleGroups`；蜜罐假订阅（`service/decoy.go`）取同一份快照里的组，和真订阅同形；四条假节点照名字填落地国家（HK、JP、SG、US），排除香港的组不收香港那条（守卫 `decoy_test.go`）；保存走同一个 `SubscriptionExtrasListener` 提交后失效。缺行是两组预置关着（新装）；迁移 00190 在不是新装的库（`users` 或 `subscriptions` 有行，12-01 定：升级前每个站的订阅都写死带这两组，不只 Xboard 迁入站）上种两组开着、内容同缺省（守卫 `db/migrations/rule_groups_test.go`）。渲染口径见 `subscription-render.md`「分流组」
+- 订阅附加设置（信息节点、协议前缀，settings 的 `subscription.info_nodes` 等）与订阅域名分组（本模块的表）在拉取侧走进程内快照，30 秒过期（`service/pull_extras.go`）；附加设置由 settings 在提交后经 `SubscriptionExtrasListener` 回调 `SubscriptionExtrasChanged`（`pullExtras.invalidate`：代号加一并清空，失效前开始的重读读完也不写回），本进程保存订阅域名后同样调 `invalidate()`；快照里记着读库前的代号，读时与当前代号比对（`fresh`），所以即使在「比完代号、写回之前」失效、旧内容被写了回去，也会作废重读。30 秒只是兜底。重读失败时有旧快照就沿用、打 Warn、5 秒后再试，没有旧快照才让拉取失败
+- 信息节点的「距下次重置」用 `PullByTokenHash` 里同一行配额顺带取的 `traffic_period_end`（`PullRow.TrafficPeriodEnd`），不另查库；`Subscription-Userinfo` 的总量 = 这一行的上限 + 送的量（`bonus_value`，不限量的行按 0）
+
+- 没有后台订阅模板接口与流量重置记录接口（用户 10-21 同意删掉），订阅一律用内置模板。重置日志 `traffic_reset_logs` 照写，`ResetsUsed` 照读；它只剩 `traffic_reset_logs_sub_idx` 一个索引（`PaidResetCounts` 用），以后加按别的列读的 SQL 要连索引一起加
+- 导入页（浏览器打开订阅链接，`wantsImportPage`）：页面是前端 `src/customer/import/`（React + kit，`vite --mode import` 构建成一个自带脚本、样式与图标的 `import.html`，接在用户端构建之后写进 `dist/customer/`，随用户端产物嵌入，webapp 不直接下发它）。订阅域名上 nginx 只放行拉取路径，所以页面不能引任何文件。`serve.go` 启动时读它交给 `Handler.UseImportPage`（`checkImportShell` 核占位与不引外部文件）；没构建的二进制里没有，浏览器打开链接就按普通拉取回配置。handler 只换占位：`__NONCE__` 换成每次请求的随机 nonce、`__IMPORT_DATA__` 换成 `importPageData` 的 JSON（键名与前端 `customer/import/logic.ts` 的 `ImportData` 一致），CSP 走响应头（`importPageCSP`：只放行带 nonce 的内联脚本与样式、data: 图片、同源 beacon，`frame-ancestors 'none'`）。深链与各设备 App 名单直接用用户端 `customer/screens/common/clients.ts`。手机上点「导入」2 秒后页面还在前台才提示「多半还没装」（iOS 附 App Store 链接，`clients.ts` 的 `appStoreUrl`），电脑不判（浏览器先弹确认框，页面不进后台）。守卫：`handler/import_page_test.go`、`web/app_test.go` 的 `checkImportPage`、前端 `customer/import/logic.test.ts` 与 `tests/ui/runtime.spec.ts` 的导入页一条

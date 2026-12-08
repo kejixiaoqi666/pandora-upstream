@@ -36,9 +36,9 @@ globs:
 - `client_udp_over_tcp`（`protocol/client_params.go` 的 `ssUoTClientParam`）只给 shadowsocks，客户端参数，只进订阅不下发。不能和多路复用（`client_mux_protocol`）同开：`takeClientParams` 在这个键上报 422，理由同 VLESS Vision 与多路复用。
 
 ## 节点总带宽 bandwidth_limit_mbps
-- 所有协议通用的可选字段（`protocol/bandwidth_limit.go`），存 `protocol_config`，不加列：和朋友那边已部署面板写下的数据同形。表单高级参数、数字类型；`takeBandwidthLimit` 在严格解码前取走并校验（1 到 `BandwidthLimitMax` = 100000 的整数，null 算没填），口径与 pdnd `nodeBandwidthMbps` 一致，两边各写一份 100000。原样进配置文档顶层，下发的降级门在 node service（module-node「降级门」）。订阅渲染按键名取值，不读它。
+- 所有协议通用的可选字段（`protocol/bandwidth_limit.go`），存 `protocol_config`，不加列：和朋友那边已部署面板写下的数据同形。表单高级参数、数字类型；`takeBandwidthLimit` 在严格解码前取走并校验（1 到 `BandwidthLimitMax` = 100000 的整数，null 算没填），口径与 pdnd `nodeBandwidthMbps` 一致，两边各写一份 100000。原样进配置文档顶层，下发的降级门在 node service（module-node-routing「降级门」）。订阅渲染按键名取值，不读它。
 ## 监听 IP listen_ip
-- 所有协议通用的可选字段（`protocol/listen_ip.go`），存 `protocol_config`，不加列（和朋友那边已部署面板写下的数据同形）。表单高级参数；`takeListenIP` 在严格解码前取走并校验：IP 字面量、拒 zone、组播与 IPv6 链路本地（fe80::/10），另拒 0.0.0.0 / ::（留空即全部地址，不留两种写法；节点端 `listenIPFrom` 把它们当全部地址收下）。组装文档时 `NormalizeListenIP` 去掉空值、映射地址写成 IPv4。下发的跳过门在 node service（module-node「跳过门」）。同机端口冲突照旧只按端口算，不看监听 IP。
+- 所有协议通用的可选字段（`protocol/listen_ip.go`），存 `protocol_config`，不加列（和朋友那边已部署面板写下的数据同形）。表单高级参数；`takeListenIP` 在严格解码前取走并校验：IP 字面量、拒 zone、组播与 IPv6 链路本地（fe80::/10），另拒 0.0.0.0 / ::（留空即全部地址，不留两种写法；节点端 `listenIPFrom` 把它们当全部地址收下）。组装文档时 `NormalizeListenIP` 去掉空值、映射地址写成 IPv4。下发的跳过门在 node service（module-node-routing「跳过门」）。同机端口冲突照旧只按端口算，不看监听 IP。
 
 ## 其它
 - 前端假后端的 `panel/frontend/dev/mock/admin/node-schemas.ts` 是 schema 响应的原样导出：改了 schema 或 handler 的 DTO，`TestMockNodeSchemasMatchGo`（node/handler）会红，按它的提示加 `-update` 重导。

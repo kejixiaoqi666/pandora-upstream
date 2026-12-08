@@ -10,7 +10,7 @@ import type { Plugin } from 'vite'
 // 与真面板 serve / worker 的日志在同一个文件里，agent 一个 grep 就能看全（.agents/skills/dev-server）。
 // 文件由 PANDORA_DEV_LOG 指定，缺省是仓库根的 .amp/in/dev.log（.amp/in/ 被 git 忽略）。
 // 凭据尽力不落盘：页面脚本序列化时按键名打码、整条先截断再按文本打码一次，落盘前服务端同样再打一次（登录链接与订阅链接的
-// 令牌段、令牌 / 口令 / cookie / 恢复码 / 两步验证一类的键值、Bearer、JWT；覆盖哪些写法见 .agents/rules/frontend-mock.md）。端点只收同源的 application/json；每个字段去掉换行与控制字符、level 只收固定几种，
+// 令牌段、令牌 / 口令 / cookie / 恢复码 / 两步验证一类的键值、Bearer、JWT；覆盖哪些写法见 .agents/rules/frontend-mock-browser-log.md）。端点只收同源的 application/json；每个字段去掉换行与控制字符、level 只收固定几种，
 // 一条上报只能写成一行 [browser]，冒充不了别的来源。
 // 守卫：tests/browser-log.test.ts（每种打码写法、长输入耗时、伪造、同源）、tests/theme-boot.test.ts（build 时不挂）、
 // panel/web/app_test.go（嵌入的真产物里没有 BROWSER_LOG_MARKER）。
@@ -29,7 +29,7 @@ const defaultLogFile = () => resolve(dirname(fileURLToPath(import.meta.url)), '.
 
 // 下面两个函数原样（toString）嵌进页面脚本、服务端落盘前也用：只用参数、函数体内的字面量和 sensitiveKey，不引用模块里别的名字。
 // 页面与服务端用的是同一份（tests/browser-log.test.ts 两条路都测）。
-// 这是尽力打码，不是保证：覆盖的写法列在 .agents/rules/frontend-mock.md，没列的写法（比如键名里夹零宽字符）照样会漏。
+// 这是尽力打码，不是保证：覆盖的写法列在 .agents/rules/frontend-mock-browser-log.md，没列的写法（比如键名里夹零宽字符）照样会漏。
 
 /**
  * 这个键（连同它的值）要不要打码。按键名：令牌、口令、密钥、cookie、认证头、refresh、会话号、恢复码、两步验证码与二维码、

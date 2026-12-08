@@ -47,8 +47,8 @@ description: pandora 数据巡检报警或钱对不上时怎么修脏数据：�
 |---|---|---|---|
 | `ledger_drift`、`ledger_hold_mismatch` | ledger（`ledger/repo/integrity.go`） | 16 · ledger_drift、ledger_hold_mismatch | `module-order.md`（记账锁序）、`panel-migrations.md`（只追加） |
 | `payment_unsettled` | payment 给收款（`payment/repo/integrity.go`）→ order 核状态（`order/repo/integrity.go` 的 `UnsettledAmong`） | 16 · payment_unsettled | `module-payment.md` |
-| `order_paid_unfulfilled`、`order_reservation_mismatch` | order（`order/repo/integrity.go`） | 16 · 对应两节 | `module-order.md` |
-| `commission_unpaid_order` | commission 给条目（`commission/repo/integrity.go`）→ order 核状态 | 16 · commission_unpaid_order | `module-order.md`（佣金部分） |
+| `order_paid_unfulfilled`、`order_reservation_mismatch` | order（`order/repo/integrity.go`） | 16 · 对应两节 | `module-order-integrity.md` |
+| `commission_unpaid_order` | commission 给条目（`commission/repo/integrity.go`）→ order 核状态 | 16 · commission_unpaid_order | `module-order-commission.md` |
 | `giftcard_redemption_mismatch` | giftcard（`giftcard/repo/integrity.go`） | 16 · giftcard_redemption_mismatch | `module-giftcard.md` |
 | `subscription_expire_overdue`、`subscription_close_overdue` | subscription（`subscription/repo/integrity.go`） | 16 · 对应两节 | `module-subscription.md` |
 

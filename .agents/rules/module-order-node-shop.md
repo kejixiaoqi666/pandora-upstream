@@ -1,0 +1,16 @@
+---
+globs:
+  - "panel/internal/module/order/service/node_shop*.go"
+  - "panel/internal/module/order/service/node_order*.go"
+  - "panel/internal/module/order/service/node_refund*.go"
+  - "panel/internal/module/order/handler/node_shop.go"
+---
+
+# 订单模块：独立节点的购买
+
+锁序总则在 `module-order.md`；删节点时的授权退款在 `module-order-node-refund.md`。
+
+- 独立节点的资格（`node_shop.go`，用户 12-02 定，一次性套餐也算）：新购要有生效中的套餐（一次性也算，`shopLiveSubs` 不再看套餐类型），挂了套餐的商品还得正好是那个套餐；已持有的续费不要生效套餐。商品列表与报价带商品的每月流量（`traffic_bytes`，null = 不限），履约把它传给 `ApplyNodePurchase`（`NodePurchase.TrafficBytes`），续费报价按它判提示（`NodeRenewalNotice` 的 `metered`）。守卫 `TestNodeShopNeedsLivePlanPG`。
+- 建独立节点购买单（`CreateNodeOrder`）：取价（`nodePurchaseOffer`）时锁商品行、不锁授权（`subs.NodeGrantHolding`）；定好放进哪一份后调 `subs.LockNodePurchase`（一条语句按 id 顺序锁齐那份与履约可能改放过去的各份订阅、再锁这个节点上的授权行，与履约、终止、改绑同序；module-subscription-node-grants「锁序」；返回带着锁集的 ctx，零应付履约必须用这个 ctx），锁后的持有情况与取价时不一致（`NodeOffer.sameHolding`：是不是续费、原到期日、原来绑的那份）回 409「这个节点的状态刚变了，刷新后再买」。零应付（余额全抵）单接着在同一事务里 `settleZeroPay` → `ApplyNodePurchase`，看到的就是取价时那个状态。取价就对授权加 FOR UPDATE、零应付履约时才锁订阅，会与终止、改绑反序死锁，守卫 `TestZeroPayNodeOrderRacesWithoutDeadlockPG`；续费履约改放时才锁正在用的那份同样反序，守卫 `TestZeroPayRenewalRebindLockOrderPG`（手动事务确定地排出交错）；建单锁住后用户另开的新订阅不再被履约去锁（沿用建单锁集），守卫 `TestZeroPayNodeOrderNewSubDuringCreatePG`
+  - 单买节点续费（待拍板第 90、91 项）：报价 `quoteNodeLines` 对续费各档读一次 subscription 的 `NodeRenewalNotice`，每档带 `RenewalNotice`，JSON 为 `renewal_needs_plan`（是否提示）与 `renewal_needs_plan_reason`（`no_live_plan`：名下没有能用的那份；`traffic_used_up`：原来那份还在有效期内、最后一期流量用完；不提示时为 null）；只提示、不拒单。用户端的两句原话在前端 `quote-schema.ts` 的 `RENEWAL_NEEDS_PLAN_TEXT`（用户 12-01 定，待拍板第 93 项）。履约由 subscription 的 `ApplyNodePurchase` 改放（module-subscription-node-grants「单买节点履约改放」），返回授权实际放着的那份（含下单后被用户改放走的），`fulfilNode` 把订单的 `subscription_id` 改成它，订单与授权记同一份；履约了但授权没放进任何一份（如待付时选的那份被终止、名下没有别的能放的）时订单写空，与授权一致，只有为空退款（什么也没开）时订单照原样（守卫 `TestNodeOrderTargetTerminatedRecordsNoSubscriptionPG`）。续费窗口已关但冻住的流量还剩的，原来那份照样能用、不改放（第 97 项）。守卫 `TestNodeRenewalRebindsFromExhaustedPG`、`TestNodeRenewalWindowClosedPG`、`TestNodeRenewalAfterManualRebindRecordsActualPG`、`TestNodeFirstPurchaseRedirectPG`、`TestNodeRenewalLastPeriodUsedUpPG`。
+  - 单买节点履约为空退款（`service/node_refund.go`，用户 11-30 定，待拍板第 65 项）：`fulfilNode` 调完 `ApplyNodePurchase` 后在同一事务里读 `NodeGrantHolding`，买家持有的是长期有效授权（下单后被后台改成长期有效，`ApplyNodePurchase` 对它什么也不做）就记 `node_purchase_refund`（借 平台收入 main / 贷 用户余额，来源是订单，迁移 00192 进 `ledger_transactions_source_once_key`，同一单只退一次）、审计 `order.node_purchase_refunded`、经 `paymentsvc.Alerter`（`UseAlerts`，notify 实现，进 `MissingPorts`）记告警中心（来源 payment，去重键 `node_purchase_refund:<订单 id>`）。退订单总额（含余额抵扣），surcharge 不退；订单照常 `fulfilled`。结算时 `PaidHook` 已计的佣金：退款分录之后经端口 `CommissionRefunds`（`UseCommissionRefunds`，commission 的 `FlagRefundedOrder` 实现，进 `MissingPorts`）把这单冻结中的条目转人工复核，原因「订单已退款，请作废」（来源 `order_refunded`，只能作废、通过回 409 `ErrEntryOrderRefunded`，后台不给「通过」按钮），不再自动解冻；告警写明转了几条、去「佣金提现 › 待复核」作废（用例 commission 的 `TestNodePurchaseRefundSendsCommissionToReview`：经真结算退款 → 进待复核 → 冻结期过了不解冻 → 通过被拒 → 作废冲回、账本不漂移）。锁：读授权时那一行已被 `ApplyNodePurchase` 锁到提交，退款科目排在订阅与授权之后（同 `plan_change_refund`）；之后才锁条目行（`FlagOrderEntries` 按 id 升序），条目是同一事务里刚计提的、对解冻与注销作废还不可见，不成环。只退一次靠 paid → fulfilled 只走一次（订单行锁 + 带旧状态的 UPDATE），唯一索引兜底；用例 `node_refund_pg_test.go`（重放、同单两笔收款、10 轮并发回调、直接再记一笔被拒）。

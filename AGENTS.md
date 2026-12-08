@@ -42,6 +42,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 ## 规则文件
 
 - 模块、页面、迁移、部署脚本、测试的约定在 `.agents/rules/`，文件头的 `globs:` 写着管哪些路径；读、改或用 `cat`、`head` 打开匹配的文件时自动加载：@.agents/rules/*.md
+  - 一份规则整份加载，所以按子领域拆小、globs 落到用得上它的那几个文件：一个模块的规则分成总则（globs 是整个模块，只放锁序、状态口径这类全模块共用的，带一张「哪一节在哪份」的索引）和若干 `<模块>-<子领域>.md`（globs 写到 service、repo 里的具体文件）。单份超过 10 KB、或 globs 宽到改无关代码也加载时就该拆；拆的时候正文原样搬，引用它的规则、skill、文档同步改。
 - 写法与叫法：Go 看 `docs/style/go.md`，前端看 `docs/style/frontend.md` 与 `docs/style/display.md`，界面词与代码名对照看 `docs/glossary.md`。
 
 

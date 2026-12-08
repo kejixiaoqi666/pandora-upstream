@@ -14,7 +14,7 @@ import (
 )
 
 // activeSub 让用户用余额全额买下一个 cents 元/月的套餐（零元单当场开通，开通事件挂着这张订单），
-// 再把本期流量用掉 usedGiB（上限 100 GiB）。订阅套餐的剩余价值只按剩余付费时间比算、不看流量（module-order「换套餐剩余价值」），
+// 再把本期流量用掉 usedGiB（上限 100 GiB）。订阅套餐的剩余价值只按剩余付费时间比算、不看流量（module-order-change-basis「换套餐剩余价值」），
 // 所以用掉的流量不影响金额；要确定的剩余价值，再用 usePaidTime 把周期挪到付费时长用掉的那一点并定住时钟。
 func (e *env) activeSub(t *testing.T, ctx context.Context, user uuid.UUID, cents int64, usedGiB int64) subsvc.Subscription {
 	t.Helper()

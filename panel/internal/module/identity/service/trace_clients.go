@@ -18,7 +18,7 @@ type TraceClientReport struct {
 }
 
 // TraceClients 返回时间窗内的客户端家族与返回结果汇总；只有统计，没有 IP，不写审计。
-// 窗口只收 24h、7d：两组去重计数要把整窗拉取行各排一次序，30 天（约等于整表）在大站会顶到语句超时（见 module-subscription「溯源」的实测）。
+// 窗口只收 24h、7d：两组去重计数要把整窗拉取行各排一次序，30 天（约等于整表）在大站会顶到语句超时（见 module-subscription-pull「溯源」的实测）。
 func (s *Service) TraceClients(ctx context.Context, window string) (TraceClientReport, error) {
 	if _, err := principal(ctx); err != nil {
 		return TraceClientReport{}, err
