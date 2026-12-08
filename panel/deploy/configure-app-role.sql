@@ -266,6 +266,9 @@ BEGIN
   EXECUTE pg_catalog.format(
     'ALTER ROLE %I IN DATABASE %I SET search_path TO pg_catalog, public, pg_temp', 'pandora-ro', v_database);
   EXECUTE pg_catalog.format('GRANT CONNECT ON DATABASE %I TO %I', v_database, 'pandora-ro');
+  -- 集群自带的管理库与模板库缺省对 PUBLIC 开放连接：巡检账号连上去就能建临时表、大对象（template1 里的还会复制进之后
+  -- 新建的库）。收回 PUBLIC 的 CONNECT；连它们的只有超级用户（安装器、备份恢复脚本），不受影响，面板只连本库
+  REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
   GRANT USAGE ON SCHEMA public TO pandora_readonly;
   -- 只读事务只是登录缺省（会话里能 SET 回去），真正挡写的是权限：表、序列、schema、临时表都没给，剩下 PG 缺省给 PUBLIC 的
   -- 大对象创建入口，在本库收回（面板不用大对象；超级用户的备份恢复不受影响）

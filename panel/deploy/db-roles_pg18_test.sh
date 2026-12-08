@@ -148,6 +148,13 @@ ro_deny 'create a temp table' 'CREATE TEMP TABLE ci_probe (i int)'
 # 只读事务只是缺省、会话里能关掉：写要靠权限挡住，PG 缺省给 PUBLIC 的大对象创建入口也要收回
 ro_deny 'create a large object' 'SET default_transaction_read_only = off; SELECT lo_create(0)'
 ro_deny 'create a large object from bytea' "SET default_transaction_read_only = off; SELECT lo_from_bytea(0, 'x'::bytea)"
+# 管理库与模板库只有超级用户连得上（REVOKE CONNECT … FROM PUBLIC）；运行角色与巡检角色都连不上
+for d in postgres template1; do
+  for r in pandora-ro pandora_app pandora_owner; do
+    [ "$(sudo -u postgres psql -X -q -t -A -p "$port" -d postgres -c "SELECT has_database_privilege('$r', '$d', 'CONNECT')")" = f ] \
+      || fail "$r can still connect to database $d"
+  done
+done
 [ "$(sudo -u postgres psql -X -q -t -A -p "$port" -d postgres -c "SELECT rolcanlogin AND NOT rolsuper AND rolpassword IS NULL FROM pg_authid WHERE rolname = 'pandora-ro'")" = t ] \
   || fail 'pandora-ro must be a login role without superuser or password'
 
