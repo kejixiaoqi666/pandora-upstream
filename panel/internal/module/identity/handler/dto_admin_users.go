@@ -69,6 +69,9 @@ type admSubscriptionResponse struct {
 	PlanThrottleKbps     *int               `json:"plan_throttle_kbps"`
 	OnlineDevices        int                `json:"online_devices"`
 	IsTrial              bool               `json:"is_trial"`
+	PausedAt             *time.Time         `json:"paused_at"`
+	PausedBy             *string            `json:"paused_by"`
+	InactivityExempt     bool               `json:"inactivity_exempt"`
 }
 
 // admOrderRowResponse 键与 order 模块 adminOrderRowResponse 完全相同。
@@ -181,7 +184,19 @@ func admSubscriptionFrom(cc *admCents, s service.AdminSub) admSubscriptionRespon
 		PlanThrottleKbps:     s.PlanThrottleKbps,
 		OnlineDevices:        s.OnlineDevices,
 		IsTrial:              s.IsTrial,
+		PausedAt:             utcTimePtr(s.PausedAt),
+		PausedBy:             s.PausedBy,
+		InactivityExempt:     s.InactivityExempt,
 	}
+}
+
+// utcTimePtr 把可空时刻转成 UTC。
+func utcTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
 }
 
 func admOrderRowFrom(cc *admCents, o service.AdminOrderRow) admOrderRowResponse {

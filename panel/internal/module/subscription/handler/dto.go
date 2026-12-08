@@ -82,6 +82,9 @@ type mySubscriptionResponse struct {
 	Usage        planUsageResponse     `json:"usage"`
 	NextUsage    *planUsageResponse    `json:"next_usage"`
 	IsTrial      bool                  `json:"is_trial"`
+	// PausedBy 非空 = 订阅链接暂停中（system 长期未用、reseller、admin）；system 的用户可自己点恢复
+	PausedAt *time.Time `json:"paused_at"`
+	PausedBy *string    `json:"paused_by"`
 }
 
 // mySubscriptionsResponse 是 GET /me/subscriptions 的响应。
@@ -156,6 +159,8 @@ func mySubscriptionFrom(s service.MySubscription) (mySubscriptionResponse, error
 		RenewUntil:    utcPtr(s.RenewUntil),
 		Usage:         planUsageFrom(s.Usage),
 		IsTrial:       s.IsTrial,
+		PausedAt:      utcPtr(s.PausedAt),
+		PausedBy:      s.PausedBy,
 	}
 	if s.NextUsage != nil {
 		nu := planUsageFrom(*s.NextUsage)

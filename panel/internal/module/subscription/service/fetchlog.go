@@ -29,6 +29,8 @@ const (
 	FetchRevoked = "revoked"
 	// FetchImportClosed 是订阅导入限时开着、导入窗口关着时第三方客户端来拉（带凭据与订阅，对外伪装 404；迁移 00221）。
 	FetchImportClosed = "import_closed"
+	// FetchPaused 是暂停中的订阅被拉取，回了暂停提示节点（迁移 00222）。
+	FetchPaused = "paused"
 )
 
 // FetchViaDoH 写在拉取日志 format 列：这一行是私有 DoH 的认证失败，不是订阅拉取（迁移 00177）。

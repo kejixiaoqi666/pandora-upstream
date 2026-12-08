@@ -68,6 +68,10 @@ func (f *fakeSvc) PurgeFetchLogs(_ context.Context, _ int) (int64, error) {
 
 func (f *fakeSvc) PurgeUsageDaily(_ context.Context, _ int) (int64, error) { return 0, nil }
 
+func (f *fakeSvc) RunInactivityPause(_ context.Context) (service.InactivityStats, error) {
+	return service.InactivityStats{}, nil
+}
+
 func optsOf(p []asynq.Option) (queue string, retry int, unique, timeout time.Duration) {
 	retry = -1
 	for _, o := range p {
@@ -87,7 +91,7 @@ func optsOf(p []asynq.Option) (queue string, retry int, unique, timeout time.Dur
 
 func TestPeriodicSchedule(t *testing.T) {
 	ps := New(&fakeSvc{}).Periodic()
-	if len(ps) != 4 {
+	if len(ps) != 5 {
 		t.Fatalf("periodic: got %d", len(ps))
 	}
 

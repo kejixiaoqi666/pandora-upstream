@@ -61,6 +61,9 @@ const (
 	// （grantOnlyServing → repo.GrantOnlyServing，与名单同一个条件：绑着有效独立节点授权、冻住的流量没用完、不是分销订阅）：照常下发，只给授权的节点。
 	// 名单里没有它（授权到期、收回或流量用完）就拒；关窗时绑着有效授权的不吊销凭据（expire.go，待拍板第 97 项）
 	pullGrantOnly
+	// pullPaused：订阅生效，但处于不活跃暂停（迁移 00222，system / reseller / admin 任一来源）：回一条暂停提示节点，
+	// 不给真实线路；私有 DoH 按非生效拒绝（covers.go）。到期照走，名单不动，已导入的节点照常能连。
+	pullPaused
 )
 
 // credRevoked 是凭据状态「已吊销」（subscription_credentials.status）。
@@ -146,8 +149,11 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 		ContentDisposition: render.ContentDisposition(profile),
 	}
 
-	if verdict == pullExpired {
-		notice := render.ExpiredNotice(row.PeriodEnd, siteLocation(site.Timezone))
+	if verdict == pullExpired || verdict == pullPaused {
+		notice, result := render.ExpiredNotice(row.PeriodEnd, siteLocation(site.Timezone)), FetchExpired
+		if verdict == pullPaused {
+			notice, result = pausedNotice(*row.PausedBy, row.Reseller), FetchPaused
+		}
 		res.Body, res.ContentType = render.RenderExpired(format, notice)
 		res.ETag = etagOf(res.Body)
 		if etagMatches(req.IfNoneMatch, res.ETag) {
@@ -156,14 +162,14 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 		}
 		res.UpdateIntervalHours = expiredUpdateIntervalHours
 		res.Expired = true
-		if !row.Reseller {
+		if !row.Reseller && verdict == pullExpired {
 			// 分销订阅不给续费页：那是我们的用户端，客户找分销商续
 			res.WebPageURL = renewalPageURL(d.siteBase(ctx), subID)
 		}
-		if err := s.allowFetch(ctx, d, cfg.FetchLimitPerHour, entry, FetchExpired); err != nil {
+		if err := s.allowFetch(ctx, d, cfg.FetchLimitPerHour, entry, result); err != nil {
 			return PullResult{}, err
 		}
-		if err := s.recordFetch(ctx, d, entry.with(FetchExpired, 0, len(res.Body))); err != nil {
+		if err := s.recordFetch(ctx, d, entry.with(result, 0, len(res.Body))); err != nil {
 			return PullResult{}, err
 		}
 		return res, nil
@@ -350,6 +356,9 @@ func (s *Service) authenticate(ctx context.Context, d *Delivery, prefix, rawToke
 	if owner.Status != ownerActive {
 		s.recordUnauthenticated(ctx, d, family, via)
 		return pullAuth{}, ErrPullDenied
+	}
+	if verdict == pullLive && row.PausedBy != nil {
+		verdict = pullPaused
 	}
 	return pullAuth{row: row, owner: owner, verdict: verdict, token: token}, nil
 }

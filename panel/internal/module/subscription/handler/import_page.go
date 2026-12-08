@@ -37,6 +37,7 @@ type importPageData struct {
 	Total        int64  `json:"total"`
 	ExpireText   string `json:"expire_text"`
 	Expired      bool   `json:"expired"`
+	Paused       bool   `json:"paused"`
 	Pending      bool   `json:"pending"`
 	RenewURL     string `json:"renew_url"`
 	ShortlinkURL string `json:"shortlink_url"`
@@ -62,7 +63,7 @@ func renderImportPage(shell []byte, v service.ImportView, nonce string) ([]byte,
 	}
 	data, err := json.Marshal(importPageData{
 		Title: title, Plan: v.PlanName, Profile: v.ProfileName, Link: v.Link, Used: v.Used, Total: v.Total,
-		ExpireText: v.ExpireText, Expired: v.Expired, Pending: v.Pending, RenewURL: v.RenewURL,
+		ExpireText: v.ExpireText, Expired: v.Expired, Paused: v.Paused, Pending: v.Pending, RenewURL: v.RenewURL,
 		ShortlinkURL: v.ShortlinkURL, TelegramURL: v.TelegramURL,
 	})
 	if err != nil {

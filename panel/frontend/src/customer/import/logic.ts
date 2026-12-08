@@ -19,6 +19,8 @@ export interface ImportData {
   expire_text: string
   expired: boolean
   pending: boolean
+  /** 订阅链接暂停中（12-08）：App 更新不到节点，到期日不变 */
+  paused: boolean
   renew_url: string
   shortlink_url: string
   telegram_url: string
@@ -40,6 +42,7 @@ export function readData(raw: unknown): ImportData {
     expire_text: str(o.expire_text),
     expired: o.expired === true,
     pending: o.pending === true,
+    paused: o.paused === true,
     renew_url: httpsOnly(o.renew_url),
     shortlink_url: httpsOnly(o.shortlink_url),
     telegram_url: httpsOnly(o.telegram_url),

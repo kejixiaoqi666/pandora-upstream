@@ -38,7 +38,9 @@ type ImportView struct {
 	Expire      time.Time
 	ExpireText  string
 	Expired     bool
-	Pending     bool // 分销订阅待激活：ExpireText 是「从什么时候开始计时」，不是到期日
+	// Paused 订阅处于不活跃暂停（迁移 00222）：导入页提示去用户端恢复，不当作过期
+	Paused  bool
+	Pending bool // 分销订阅待激活：ExpireText 是「从什么时候开始计时」，不是到期日
 	// ShortlinkURL 是「一键导入失败」时建议用的短链转换网站（后台订阅附加设置），空就不显示；分销导入页恒为空
 	ShortlinkURL string
 	// TelegramURL 是「一键加入 TG 群」的群链接，空就不显示：零售订阅用后台订阅附加设置里的，分销订阅用分销商自己填的（不回落站点的）
@@ -97,6 +99,7 @@ func (s *Service) ImportPage(ctx context.Context, req ImportRequest) (ImportView
 		Expire:      shownEnd(row.PeriodEnd, row.Permanent),
 		ExpireText:  expireText(row.PeriodEnd, row.Permanent, loc),
 		Expired:     auth.verdict == pullExpired,
+		Paused:      auth.verdict == pullPaused,
 
 		ShortlinkURL: ex.settings.ImportShortlinkURL,
 		TelegramURL:  ex.settings.ImportTelegramURL,
@@ -147,6 +150,7 @@ func (s *Service) resellerImportPage(ctx context.Context, d *Delivery, req Impor
 		Expire:      shownEnd(row.PeriodEnd, row.Permanent),
 		ExpireText:  expireText(row.PeriodEnd, row.Permanent, siteLocation(site.Timezone)),
 		Expired:     auth.verdict == pullExpired,
+		Paused:      auth.verdict == pullPaused,
 	}
 	if row.ActivationPending {
 		v.Expire, v.ExpireText, v.Pending = time.Time{}, resellerPendingExpireText, true

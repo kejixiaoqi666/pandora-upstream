@@ -259,3 +259,24 @@ export function openedNote(renewed: number): string {
   const base = '含还没激活、后来销毁的'
   return renewed > 0 ? `${base}；另续费 ${renewed} 份` : base
 }
+
+/** 暂停标签的文字（12-08）：没暂停为 null */
+export function pausedTag(item: Pick<ResellerItem, 'paused_by'>): string | null {
+  switch (item.paused_by) {
+    case 'system':
+      return '已暂停 · 长期未用'
+    case 'reseller':
+      return '已暂停'
+    case 'admin':
+      return '平台暂停'
+    default:
+      return null
+  }
+}
+
+/** 这份能做的暂停动作：没停用且没暂停的能暂停；长期未用或自己停的能恢复；平台停的什么都做不了 */
+export function pauseAction(item: Pick<ResellerItem, 'state' | 'paused_by'>): 'pause' | 'resume' | null {
+  if (item.state === 'ended') return null
+  if (!item.paused_by) return 'pause'
+  return item.paused_by === 'admin' ? null : 'resume'
+}

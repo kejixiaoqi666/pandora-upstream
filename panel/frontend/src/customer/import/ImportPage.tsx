@@ -117,15 +117,15 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
           {/* 用量这一行右边只放短状态（日期、长期有效、已到期），长说明放到进度条下面，窄屏也不折行 */}
           {!data.pending && (
             <span className={css.until}>
-              <Meta>{data.expired ? <span className={css.warn}>已到期</span> : expiryText(data)}</Meta>
+              <Meta>{data.expired ? <span className={css.warn}>已到期</span> : data.paused ? <span className={css.warn}>已暂停</span> : expiryText(data)}</Meta>
             </span>
           )}
         </div>
         {ratio !== null && <Bar value={ratio} low={ratio >= 0.8} label="已用流量" className={ratio >= 0.8 ? undefined : css.barBrand} />}
-        {(data.expired || data.pending) && (
+        {(data.expired || data.paused || data.pending) && (
           // 和右边的状态、进度条右端对齐
           <div className={css.after}>
-            <Meta size="sm">{data.expired ? '续费后这条链接自动恢复' : data.expire_text}</Meta>
+            <Meta size="sm">{data.expired ? '续费后这条链接自动恢复' : data.paused ? '链接已暂停，登录用户端恢复或联系客服后即可使用' : data.expire_text}</Meta>
           </div>
         )}
       </section>

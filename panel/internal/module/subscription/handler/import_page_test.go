@@ -82,7 +82,7 @@ func TestRenderImportPage(t *testing.T) {
 	d := dataOf(t, s)
 	want := map[string]any{
 		"title": v.SiteName, "plan": "年付", "profile": "站点 · 年付", "link": v.Link, "used": float64(5 << 30), "total": float64(10 << 30),
-		"expire_text": "2027-01-02", "expired": true, "pending": false, "renew_url": v.RenewURL, "shortlink_url": "", "telegram_url": v.TelegramURL,
+		"expire_text": "2027-01-02", "expired": true, "pending": false, "paused": false, "renew_url": v.RenewURL, "shortlink_url": "", "telegram_url": v.TelegramURL,
 	}
 	for k, w := range want {
 		if d[k] != w {

@@ -225,3 +225,21 @@
     flex-basis: 100%;
   }
 }
+
+/* 订阅链接暂停的提示（12-08）：放在生效卡标题下，白底块在深色卡上也读得清 */
+.paused {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
+  padding: var(--space-12);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-body-sm);
+}
+
+.paused p {
+  margin: 0;
+}

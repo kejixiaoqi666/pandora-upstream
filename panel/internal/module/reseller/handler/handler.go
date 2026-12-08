@@ -41,6 +41,8 @@ type Service interface {
 	Destroy(ctx context.Context, id uuid.UUID, reply func(decimal.Decimal) (idemsvc.Response, error)) (decimal.Decimal, error)
 	DestroyPreview(ctx context.Context, id uuid.UUID) (ordersvc.ResellerDestroyPreview, error)
 	Rotate(ctx context.Context, id uuid.UUID) (string, error)
+	PauseSubscription(ctx context.Context, id uuid.UUID) error
+	ResumeSubscription(ctx context.Context, id uuid.UUID) error
 	EnsureAccounts(ctx context.Context) (service.AccountsResult, error)
 	MyStats(ctx context.Context) (service.Stats, error)
 	SubscriptionDetail(ctx context.Context, id uuid.UUID) (service.Detail, error)
@@ -118,6 +120,9 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/me/reseller/subscriptions/:id/destroy-preview", k.RequireAuth, h.destroyPreview)
 	v1.POST("/me/reseller/subscriptions/:id/destroy", k.RequireAuth, k.Idempotency(ScopeDestroy), h.destroy)
 	v1.POST("/me/reseller/subscriptions/:id/rotate", k.RequireAuth, k.Idempotency(ScopeRotate), h.rotate)
+	// 暂停 / 恢复订阅链接：同值重发回 409，不挂幂等
+	v1.POST("/me/reseller/subscriptions/:id/pause", k.RequireAuth, h.pause)
+	v1.POST("/me/reseller/subscriptions/:id/resume", k.RequireAuth, h.resume)
 }
 
 // RegisterAdmin 注册后台「分销」路由（均需登录；不分权限）。
@@ -298,6 +303,8 @@ type itemDTO struct {
 	AccountStatus string `json:"account_status"`
 	// AccountPassword 是分销商能看的口令；客户已改密、账号已注销或还没建为 null
 	AccountPassword *string `json:"account_password"`
+	// PausedBy 非空 = 订阅链接暂停中：system 长期未用、reseller 自己停的、admin 后台停的（后台停的分销商恢复不了）
+	PausedBy string `json:"paused_by"`
 }
 
 type listResponse struct {
@@ -326,6 +333,7 @@ func (h *Handler) subscriptions(c *gin.Context) {
 		d := itemDTO{
 			ID: it.ID.String(), Label: it.Label, PlanID: it.PlanID.String(), PlanName: it.PlanName, State: it.State,
 			Link: it.Link, TrafficLimit: it.TrafficLimit, TrafficUsed: it.TrafficUsed, CreatedAt: it.CreatedAt.UTC().Format(time.RFC3339), AccountEmail: it.AccountEmail,
+			PausedBy: it.PausedBy,
 		}
 		// 待激活的期末是占位，不给；永久的也不给（前端写「长期有效」）
 		if it.State != "pending" && !it.Permanent {
@@ -527,6 +535,30 @@ func (h *Handler) rotate(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, rotatedResponse{Link: link})
+}
+
+func (h *Handler) pause(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	if err := h.svc.PauseSubscription(c.Request.Context(), id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
+}
+
+func (h *Handler) resume(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	if err := h.svc.ResumeSubscription(c.Request.Context(), id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
 }
 
 // ---- 后台 ----

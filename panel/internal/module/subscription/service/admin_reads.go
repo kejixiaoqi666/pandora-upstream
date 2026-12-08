@@ -107,6 +107,9 @@ func adminSubFrom(sm Summary, online int) identitysvc.AdminSub {
 		ThrottleOverrideKbps: sm.Overrides.Throttle,
 		PlanThrottleKbps:     sm.PlanUsage.ThrottleKbps,
 		OnlineDevices:        online,
+		PausedAt:             sm.PausedAt,
+		PausedBy:             sm.PausedBy,
+		InactivityExempt:     sm.InactivityExempt,
 	}
 }
 

@@ -27,6 +27,39 @@ function findSub(users: User[], subId: string | undefined): { user: User; sub: S
 // ---------------------------------------------------------------------------
 export function subEditRoutes(store: { users: User[] }): Record<string, MockRoute> {
   return {
+    // 订阅链接暂停 / 恢复 / 不活跃豁免（12-08，subscription handler/inactivity.go 同形）
+    'POST /v1/subscriptions/:id/pause': (ctx) => {
+      const hit = findSub(store.users, ctx.params.id)
+      if (!hit) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      if (hit.sub.status !== 'active') return ctx.fail(409, 'conflict', '这份订阅不在生效中')
+      if (hit.sub.paused_by) return ctx.fail(409, 'conflict', '这份订阅已经是暂停状态')
+      hit.sub.paused_by = 'admin'
+      hit.sub.paused_at = new Date(mockNow()).toISOString()
+      ctx.send(204)
+    },
+    'POST /v1/subscription-inactivity/resume': async (ctx) => {
+      const body = await ctx.body()
+      const ids = Array.isArray(body?.ids) ? (body.ids as unknown[]).filter((v): v is string => typeof v === 'string') : []
+      if (ids.length === 0 || ids.length > 500) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { ids: '要恢复的订阅须为 1 到 500 份' })
+      let resumed = 0
+      for (const id of ids) {
+        const hit = findSub(store.users, id)
+        if (hit?.sub.paused_by) {
+          hit.sub.paused_by = null
+          hit.sub.paused_at = null
+          resumed++
+        }
+      }
+      ctx.send(200, { resumed })
+    },
+    'PUT /v1/subscriptions/:id/inactivity-exempt': async (ctx) => {
+      const body = await ctx.body()
+      if (typeof body?.exempt !== 'boolean') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { exempt: '须为 true 或 false' })
+      const hit = findSub(store.users, ctx.params.id)
+      if (!hit) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      hit.sub.inactivity_exempt = body.exempt
+      ctx.send(204)
+    },
     'POST /v1/subscriptions/:id/quota': async (ctx) => {
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')

@@ -35,6 +35,7 @@ import { copyText } from '../../../core/clipboard'
 import { isLow, type Naming } from '../common/purchase'
 import { importGuardNote, type Subscription, type SubscriptionLink } from '../common/subscriptions'
 import css from './Copy.module.css'
+import { PausedNote } from './Paused'
 import { UsageWeek } from './UsageWeek'
 
 export interface CopyActions {
@@ -104,6 +105,7 @@ export function Copy(props: {
             <h2 className={css.title}>{titleOf(sub)}</h2>
             {sub.is_trial && <Chip className={css.trial}>试用</Chip>}
           </div>
+          {sub.paused_by && <PausedNote sub={sub} />}
           {(() => {
             const t = heroTraffic(sub)
             return (

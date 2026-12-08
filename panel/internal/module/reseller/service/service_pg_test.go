@@ -115,6 +115,8 @@ func (f *fakeSubs) ResellerResolveLinks(_ context.Context, _ uuid.UUID, links []
 	}
 	return out, nil
 }
+func (f *fakeSubs) ResellerPause(context.Context, uuid.UUID, uuid.UUID) error  { return nil }
+func (f *fakeSubs) ResellerResume(context.Context, uuid.UUID, uuid.UUID) error { return nil }
 func (f *fakeSubs) ResellerRotate(context.Context, uuid.UUID, uuid.UUID, subsvc.Actor) (string, error) {
 	return "https://sub.example.test/x/y", nil
 }

@@ -14,6 +14,7 @@ import { CoverHosts } from './CoverHosts'
 import { DohKeys } from './DohKeys'
 import { HostRewrites } from './HostRewrites'
 import { ImportStats } from './ImportStats'
+import { InactivityPause } from './InactivityPause'
 import { RuleGroups } from './RuleGroups'
 import { SubscriptionDomains } from './SubscriptionDomains'
 import { SubscriptionTemplates } from './SubscriptionTemplates'
@@ -44,6 +45,7 @@ export function SubscriptionTab({ tab }: { tab: string | null }) {
       return (
         <div className={css.stack}>
           <ExtrasSection />
+          <InactivityPause />
           <RuleGroups />
         </div>
       )

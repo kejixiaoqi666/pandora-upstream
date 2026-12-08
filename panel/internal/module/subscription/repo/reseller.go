@@ -17,6 +17,8 @@ const (
 	ResellerStateLive    = "live"
 	ResellerStateExpired = "expired"
 	ResellerStateEnded   = "ended"
+	// ResellerStatePaused 是订阅链接暂停中的（没停用的）；与上面几类不互斥
+	ResellerStatePaused = "paused"
 )
 
 // ResellerFilter 是分销中心列表的筛选。Q 按备注包含匹配（不分大小写）；TokenHash 非空时，当前有效链接是这个令牌的那一份也算命中（与 Q 是「或」）；State 为空不筛。
@@ -47,6 +49,7 @@ type ResellerRow struct {
 	Permanent         bool       `gorm:"column:permanent"`
 	RenewalClosedAt   *time.Time `gorm:"column:renewal_closed_at"`
 	ActivationPending bool       `gorm:"column:activation_pending"`
+	PausedBy          *string    `gorm:"column:paused_by"`
 	CreatedAt         time.Time  `gorm:"column:created_at"`
 	TokenEncrypted    []byte     `gorm:"column:token_encrypted"`
 	LastFetchedAt     *time.Time `gorm:"column:last_fetched_at"`
@@ -70,6 +73,8 @@ func resellerStateCond(state string) (string, int) {
 		return ` AND s.renewal_closed_at IS NULL AND NOT s.activation_pending AND (s.status = 'expired' OR s.current_period_end <= ?)`, 1
 	case ResellerStateEnded:
 		return ` AND s.renewal_closed_at IS NOT NULL`, 0
+	case ResellerStatePaused:
+		return ` AND s.paused_at IS NOT NULL AND s.renewal_closed_at IS NULL`, 0
 	}
 	return "", 0
 }
@@ -144,7 +149,7 @@ func (r *Repo) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f Res
 	err := r.d.Conn(ctx).Raw(`
 		WITH page AS (
 		  SELECT s.id, s.label, s.plan_id, s.status, s.current_period_end AS period_end, s.permanent, s.renewal_closed_at,
-		         s.activation_pending, s.created_at, s.account_user_id, count(*) OVER () AS total,
+		         s.activation_pending, s.paused_by, s.created_at, s.account_user_id, count(*) OVER () AS total,
 		         row_number() OVER (ORDER BY `+order+`) AS ord
 		    FROM subscriptions s
 		   WHERE s.user_id = ? AND s.reseller`+cond+`

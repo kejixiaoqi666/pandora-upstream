@@ -23,6 +23,8 @@ import {
   togglePick,
   remainTone,
   shortId,
+  pauseAction,
+  pausedTag,
   trafficRatio,
 } from './logic'
 import type { ResellerItem } from './schemas'
@@ -44,6 +46,7 @@ const item = (over: Partial<ResellerItem>): ResellerItem => ({
   account_id: null,
   account_status: '',
   account_password: null,
+  paused_by: null,
   ...over,
 })
 
@@ -216,5 +219,20 @@ describe('统计卡「开出」小字', () => {
   it('讲清开出含待激活和已销毁的，有续费再带份数', () => {
     expect(openedNote(0)).toBe('含还没激活、后来销毁的')
     expect(openedNote(1)).toBe('含还没激活、后来销毁的；另续费 1 份')
+  })
+})
+
+describe('订阅链接暂停（12-08）', () => {
+  it('能做的动作：没暂停可停，长期未用和自己停的可恢复，平台停的和已停用的不行', () => {
+    expect(pauseAction(item({ state: 'live' }))).toBe('pause')
+    expect(pauseAction(item({ state: 'live', paused_by: 'system' }))).toBe('resume')
+    expect(pauseAction(item({ state: 'expired', paused_by: 'reseller' }))).toBe('resume')
+    expect(pauseAction(item({ state: 'live', paused_by: 'admin' }))).toBeNull()
+    expect(pauseAction(item({ state: 'ended' }))).toBeNull()
+  })
+  it('标签文字', () => {
+    expect(pausedTag(item({}))).toBeNull()
+    expect(pausedTag(item({ paused_by: 'system' }))).toContain('长期未用')
+    expect(pausedTag(item({ paused_by: 'admin' }))).toBe('平台暂停')
   })
 })

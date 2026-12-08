@@ -21,14 +21,17 @@ const (
 	// TypeGrantExpire 是独立节点授权到期巡检：把到期的有效授权翻成 expired 并推进名单纪元（每分钟）。
 	// 类型名沿用迁来之前的 node:grant_expire（2026-11-12 由 node 迁来），调度不变。
 	TypeGrantExpire = "node:grant_expire"
+	// TypeInactivityPause 是订阅不活跃暂停巡检（每小时；后台开关关着时空转）。
+	TypeInactivityPause = "subscription:inactivity_pause"
 )
 
 const (
-	expireTimeout    = time.Minute     // 一轮到期扫描的上限
-	rollTimeout      = time.Minute     // 一轮配额滚动的上限
-	retentionTimeout = 5 * time.Minute // 一次保留期清理的上限
-	maxPurgeBatches  = 200             // 单次清理最多批数，删不完留给明天
-	purgeBatch       = 5000            // 保留期清理每批删除的行数
+	expireTimeout     = time.Minute      // 一轮到期扫描的上限
+	rollTimeout       = time.Minute      // 一轮配额滚动的上限
+	retentionTimeout  = 5 * time.Minute  // 一次保留期清理的上限
+	maxPurgeBatches   = 200              // 单次清理最多批数，删不完留给明天
+	purgeBatch        = 5000             // 保留期清理每批删除的行数
+	inactivityTimeout = 10 * time.Minute // 一轮不活跃巡检的上限
 )
 
 // Service 是任务用到的 service 方法。
@@ -41,6 +44,8 @@ type Service interface {
 	ExpireNodeGrants(ctx context.Context) (int64, error)
 	// RollGrantTraffic：把本期已结束的独立节点流量按购买日清零（00183）；返回清了几条。
 	RollGrantTraffic(ctx context.Context) (int, error)
+	// RunInactivityPause：不活跃预告与暂停一轮。
+	RunInactivityPause(ctx context.Context) (service.InactivityStats, error)
 }
 
 var _ Service = (*service.Service)(nil)
@@ -58,6 +63,7 @@ func (m *Module) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(TypeRollQuota, m.rollQuota)
 	mux.HandleFunc(TypeRetentionFetchLog, m.retention)
 	mux.HandleFunc(TypeGrantExpire, m.grantExpire)
+	mux.HandleFunc(TypeInactivityPause, m.inactivityPause)
 }
 
 // Periodic 声明订阅到期（每分钟）、配额滚动（每 10 分钟）、拉取日志保留期清理（每天凌晨）与独立节点授权到期（每分钟）。
@@ -105,7 +111,30 @@ func (m *Module) Periodic() []jobs.Periodic {
 				asynq.Unique(50 * time.Second),
 			},
 		},
+		{
+			Cronspec: "@every 1h",
+			Type:     TypeInactivityPause,
+			Opts: []asynq.Option{
+				asynq.Queue("low"),
+				asynq.MaxRetry(0),
+				asynq.Timeout(inactivityTimeout),
+				asynq.Unique(55 * time.Minute),
+			},
+		},
 	}
+}
+
+func (m *Module) inactivityPause(ctx context.Context, _ *asynq.Task) error {
+	ctx, cancel := context.WithTimeout(ctx, inactivityTimeout)
+	defer cancel()
+	st, err := m.svc.RunInactivityPause(ctx)
+	if err != nil {
+		return fmt.Errorf("不活跃暂停巡检: %w", err)
+	}
+	if st.Warned > 0 || st.Paused > 0 {
+		plog.From(ctx).Info("subscription inactivity pass", zap.Int("checked", st.Checked), zap.Int("warned", st.Warned), zap.Int("paused", st.Paused))
+	}
+	return nil
 }
 
 // grantExpire 把到期的独立节点授权翻成 expired，再把本期已结束的独立节点流量清零；出错原样包装返回（下一分钟再来）。

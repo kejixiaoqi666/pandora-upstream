@@ -64,6 +64,7 @@ type Service interface {
 	AdminSetQuotaLimit(ctx context.Context, subID uuid.UUID, metric, period string, limit *int64, reason string) error
 	// AdminAdjust 是后台改套餐、每期流量、已用、到期、限速、设备数、备注的唯一入口（4.7 起单项接口已删）
 	AdminAdjust(ctx context.Context, subID uuid.UUID, a service.AdminAdjustment) ([]string, error)
+	InactivityService
 	DomainService
 	DoHKeyService
 	NodeGrantService
@@ -193,6 +194,8 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/subscriptions/:id/rotate", k.RequireAuth, h.rotateLimit(), h.rotateSubscriptionLink)
 	v1.GET("/me/subscriptions/:id/nodes", k.RequireAuth, h.mySubscriptionNodes)
 	v1.GET("/me/subscriptions/:id/usage", k.RequireAuth, h.mySubscriptionUsage)
+	// 长期未用被系统暂停的，用户自己点恢复（同值重发回 409）
+	v1.POST("/me/subscriptions/:id/resume", k.RequireAuth, h.myResume)
 	h.registerPublicGrants(v1, k)
 	// 订阅域名探测：用户端登录后领票据（按账号每小时 6 次），隐藏 iframe 打开探测页，探测页凭票据上报（票据鉴权，按 IP 限流）
 	v1.POST("/sub-probe/ticket", k.RequireAuth,
@@ -234,6 +237,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.PATCH("/doh-keys/:id", k.RequireAuth, h.adminUpdateDoHKey)
 	v1.POST("/doh-keys/:id/revoke", k.RequireAuth, h.adminRevokeDoHKey)
 	h.registerAdminGrants(v1, k)
+	h.registerAdminInactivity(v1, k)
 }
 
 // RegisterRoot 注册订阅链接拉取 GET /:prefix/:token：公开、不在 /v1 下（链接里出现 /v1/subscribe 这样的字样等于自带指纹）。

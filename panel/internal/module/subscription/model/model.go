@@ -40,6 +40,13 @@ type Subscription struct {
 	Reseller bool `gorm:"column:reseller"`
 	// ActivationPending 为真是待激活：客户第一次拉取才开始算周期，在此之前期末只是占位（CHECK 只许分销且 active）
 	ActivationPending bool `gorm:"column:activation_pending"`
+	// 不活跃暂停（迁移 00222）：PausedAt/PausedBy 同空同非空，来源 system / reseller / admin；暂停只挡拉取，到期照走
+	PausedAt *time.Time `gorm:"column:paused_at"`
+	PausedBy *string    `gorm:"column:paused_by"`
+	// InactivityExempt 豁免不活跃巡检（只能后台改）；InactivityFrom 是判定窗口起点（空 = 创建时刻）；InactivityWarnedAt 本轮已预告
+	InactivityExempt   bool       `gorm:"column:inactivity_exempt"`
+	InactivityFrom     *time.Time `gorm:"column:inactivity_from"`
+	InactivityWarnedAt *time.Time `gorm:"column:inactivity_warned_at"`
 	// AccountUserID 是分销订阅的挂靠账号（00213）：分销中心给每份建的普通账号，订阅仍归分销商；空 = 还没建
 	AccountUserID *uuid.UUID `gorm:"column:account_user_id;type:uuid"`
 	CreatedAt     time.Time  `gorm:"column:created_at;autoCreateTime"`

@@ -81,3 +81,27 @@
 .importList li {
   display: contents;
 }
+
+/* 不活跃暂停卡（InactivityPause.tsx）：两个数字输入并排、底行说明 + 保存 */
+.inactInputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 220px));
+  gap: var(--space-16);
+}
+
+.inactFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+@media (max-width: 639px) {
+  .inactInputs {
+    grid-template-columns: 1fr;
+  }
+  .inactFoot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

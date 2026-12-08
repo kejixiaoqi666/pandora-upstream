@@ -60,6 +60,10 @@ type AdminSub struct {
 	OnlineDevices int
 	// IsTrial 是注册试用发的那一份（subscription_trials 里有它；续过费仍算）
 	IsTrial bool
+	// PausedAt、PausedBy 是订阅链接暂停（不活跃巡检 system、分销商 reseller、后台 admin），没暂停为 nil；InactivityExempt 是不活跃豁免
+	PausedAt         *time.Time
+	PausedBy         *string
+	InactivityExempt bool
 }
 
 // AdminUserSubs 是一个用户的全部订阅。

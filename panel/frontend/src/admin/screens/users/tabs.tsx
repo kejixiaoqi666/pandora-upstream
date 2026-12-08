@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import { formatMoney, relativeTime } from '../../../core/format'
 import { href, navigate } from '../../../core/router'
-import { Button, Empty, Menu, Table, Tag, type MenuEntry } from '../../../ui'
+import { useMutation } from '@tanstack/react-query'
+import { noContent } from '../../../core/api'
+import { useApi } from '../../../shell/runtime'
+import { Button, ConfirmModal, Empty, Menu, Table, Tag, useToast, type MenuEntry } from '../../../ui'
+import { useFailure } from '../../actions'
+import { pausedByText, resumedSchema } from '../subscription/inactivity-model'
 import { Callout, Row, RowList, SectionTitle } from '../../kit'
 import { subActions, type SubActionKey } from './detail'
 import { ADJUST_SHORTCUTS, isAdjustShortcut, type AdjustKey } from './adjust'
@@ -44,6 +49,7 @@ export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
   const notDeleted = d.status !== 'deleted'
 
   const targetSub = action ? d.subscriptions.find((s) => s.id === action.id) ?? null : null
+  const pause = usePauseActions(done)
 
   const run = (key: SubActionKey, s: SubscriptionRow) => {
     if (key === 'order') {
@@ -69,7 +75,7 @@ export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
         hint: a.reason ?? undefined,
         onSelect: () => run(a.key, s),
       },
-    ])
+    ] as MenuEntry[]).concat(pause.entries(s))
 
   // 每份一行：表格里的弹出菜单会被 Table 的横向滚动裁掉，所以用 kit 的 RowList（不裁切）装进带框盒子
   const subRow = (s: SubscriptionRow) => {
@@ -90,6 +96,16 @@ export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
             {s.is_trial && (
               <Tag tone="outline" className={css.trial}>
                 试用
+              </Tag>
+            )}
+            {s.paused_by && (
+              <Tag tone="warn" className={css.trial}>
+                已暂停 · {pausedByText(s.paused_by)}
+              </Tag>
+            )}
+            {s.inactivity_exempt && (
+              <Tag tone="outline" className={css.trial}>
+                不活跃豁免
               </Tag>
             )}
           </>
@@ -150,6 +166,7 @@ export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
         )}
       </section>
 
+      {pause.dialog}
       <RevealDialog
         user={d}
         subscriptionId={action?.kind === 'reveal' ? action.id : null}
@@ -305,4 +322,87 @@ export function OrdersTab({
       </section>
     </>
   )
+}
+
+/** 订阅链接暂停 / 恢复与不活跃豁免（12-08）：菜单末尾三项；暂停、恢复先确认，豁免直接切换 */
+function usePauseActions(done: () => void) {
+  const api = useApi()
+  const toast = useToast()
+  const fail = useFailure()
+  const [confirm, setConfirm] = useState<{ s: SubscriptionRow; kind: 'pause' | 'resume' } | null>(null)
+  const pauseM = useMutation({ mutationFn: (id: string) => api.post(`v1/subscriptions/${encodeURIComponent(id)}/pause`, noContent) })
+  const resumeM = useMutation({
+    mutationFn: (id: string) => api.post('v1/subscription-inactivity/resume', resumedSchema, { body: { ids: [id] } }),
+  })
+  const exemptM = useMutation({
+    mutationFn: (v: { id: string; exempt: boolean }) =>
+      api.request(`v1/subscriptions/${encodeURIComponent(v.id)}/inactivity-exempt`, noContent, { method: 'PUT', body: { exempt: v.exempt } }),
+  })
+
+  const entries = (s: SubscriptionRow): MenuEntry[] => {
+    const live = s.status === 'active'
+    return [
+      { kind: 'separator', key: 'sep-pause' },
+      s.paused_by
+        ? { kind: 'item', key: 'resume', label: '恢复订阅链接', onSelect: () => setConfirm({ s, kind: 'resume' }) }
+        : {
+            kind: 'item',
+            key: 'pause',
+            label: '暂停订阅链接',
+            disabled: !live,
+            hint: live ? undefined : '不在生效中',
+            onSelect: () => setConfirm({ s, kind: 'pause' }),
+          },
+      {
+        kind: 'item',
+        key: 'exempt',
+        label: s.inactivity_exempt ? '取消不活跃豁免' : '设为不活跃豁免',
+        onSelect: () =>
+          exemptM.mutate(
+            { id: s.id, exempt: !s.inactivity_exempt },
+            {
+              onSuccess: () => {
+                toast(s.inactivity_exempt ? '已取消豁免' : '已设为豁免：长期不用也不会被暂停')
+                done()
+              },
+              onError: (e) => fail(e),
+            },
+          ),
+      },
+    ]
+  }
+
+  const run = async () => {
+    if (!confirm) return
+    try {
+      if (confirm.kind === 'pause') {
+        await pauseM.mutateAsync(confirm.s.id)
+        toast('已暂停：这份订阅的链接不再更新')
+      } else {
+        await resumeM.mutateAsync(confirm.s.id)
+        toast('已恢复')
+      }
+      done()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setConfirm(null)
+    }
+  }
+
+  const dialog = (
+    <ConfirmModal
+      open={confirm !== null}
+      title={confirm ? `${confirm.kind === 'pause' ? '暂停' : '恢复'}「${confirm.s.label ?? confirm.s.plan_name}」的订阅链接？` : ''}
+      body={
+        confirm?.kind === 'pause'
+          ? '用户 App 更新订阅只会拿到一条「已暂停」提示，到期日不变；这类暂停只有后台能恢复。'
+          : '链接立即恢复更新，不活跃判定从现在重新计时。'
+      }
+      confirmLabel={confirm?.kind === 'pause' ? '暂停' : '恢复'}
+      onConfirm={run}
+      onCancel={() => setConfirm(null)}
+    />
+  )
+  return { entries, dialog }
 }

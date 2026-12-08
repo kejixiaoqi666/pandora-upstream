@@ -6,7 +6,7 @@ import { Btn, Icon, Num } from '../../kit'
 import type { ResellerMe } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import { copyText } from '../../../core/clipboard'
-import { PAGE_SIZE, usePlanChoices, useResellerList, type ListFilter, type ListSort, type QuickFilter } from './queries'
+import { PAGE_SIZE, usePauseLink, usePlanChoices, useResellerList, type ListFilter, type ListSort, type QuickFilter } from './queries'
 import type { ExportSource } from './Export'
 import { DetailSheet } from './Detail'
 import { AccountsBanner } from './Insights'
@@ -14,6 +14,8 @@ import {
   cardText,
   STATE_TEXT,
   STATE_TONE,
+  pauseAction,
+  pausedTag,
   isPicked,
   itemActions,
   NO_SELECTION,
@@ -26,7 +28,7 @@ import {
   trafficRatio,
   trafficText,
 } from './logic'
-import type { ResellerItem, ResellerState } from './schemas'
+import type { ListState, ResellerItem } from './schemas'
 import css from './Reseller.module.css'
 import subsCss from './SubsTab.module.css'
 import { loadView, saveView, type ListView } from './view-pref'
@@ -99,13 +101,14 @@ export function SubsTab({ me, total, onExport }: { me: ResellerMe; total: number
   }
   const exportPicked = (): ExportSource => (sel.all ? { kind: 'all', filter: scope, excluded: [...sel.excluded] } : { kind: 'picked', ids: [...sel.picked.keys()] })
   // 筛列表用 FilterTabs（规范第 6 节）；只给要处理的「已过期」带份数，其余不放总数
-  const states: readonly FilterTabItem<ResellerState | ''>[] = [
+  const states: readonly FilterTabItem<ListState | ''>[] = [
     { value: '', label: '全部' },
     ...(['live', 'pending', 'expired', 'ended'] as const).map((s) => ({
       value: s,
       label: STATE_TEXT[s],
       count: s === 'expired' && me.counts.expired > 0 ? me.counts.expired : undefined,
     })),
+    { value: 'paused', label: '已暂停' },
   ]
 
   return (
@@ -276,10 +279,11 @@ interface RowProps {
 }
 
 /** 一份订阅的动作按钮与它们的弹层；before 在打开续费、重置、销毁之前调用（紧凑行用来先关详情，免得两层弹窗叠着） */
-function useItemActions({ item, can, renewable, onRenew }: RowProps, before: () => void = () => {}) {
+function useItemActions({ item, can, renewable, active, onRenew }: RowProps, before: () => void = () => {}) {
   const toast = useToast()
   const [rotating, setRotating] = useState(false)
   const [destroying, setDestroying] = useState(false)
+  const pauseLink = usePauseLink()
   const title = item.label || item.plan_name
   const text = cardText(item)
   const canRenew = can.renew && renewable
@@ -299,6 +303,18 @@ function useItemActions({ item, can, renewable, onRenew }: RowProps, before: () 
   const destroy = () => {
     before()
     setDestroying(true)
+  }
+  // 暂停 / 恢复订阅链接（12-08）：随时可逆，不再二次确认，结果用提示条说清
+  const pausing = active ? pauseAction(item) : null
+  const togglePause = () => {
+    if (!pausing || pauseLink.isPending) return
+    pauseLink.mutate(
+      { id: item.id, pause: pausing === 'pause' },
+      {
+        onSuccess: () => toast(pausing === 'pause' ? '已暂停：客户 App 更新不到节点，到期时间不变' : '已恢复：客户在 App 里更新一次就能用'),
+        onError: () => toast(pausing === 'pause' ? '暂停失败，请稍后再试' : '恢复失败，请稍后再试', 'danger'),
+      },
+    )
   }
 
   /** 常用的三个：复制、续费、详情（给了 detail 才有） */
@@ -324,6 +340,7 @@ function useItemActions({ item, can, renewable, onRenew }: RowProps, before: () 
   /** 不常用、会改东西的：重置链接、销毁 */
   const rare: { key: string; label: string; danger?: boolean; onSelect: () => void }[] = [
     ...(can.rotate ? [{ key: 'rotate', label: '重置链接', onSelect: rotate }] : []),
+    ...(pausing ? [{ key: 'pause', label: pausing === 'pause' ? '暂停链接' : '恢复链接', onSelect: togglePause }] : []),
     ...(can.destroy ? [{ key: 'destroy', label: '销毁', danger: true, onSelect: destroy }] : []),
   ]
   // 紧凑行右边「⋯」菜单：全部动作，不用先点开详情
@@ -354,6 +371,7 @@ function ItemRow(props: RowProps) {
       <div className={subsCss.itemHead}>
         <Checkbox aria-label={`选中「${title}」`} checked={picked} onChange={() => onPick(can.renew && renewable)} />
         <Tag tone={STATE_TONE[item.state]}>{STATE_TEXT[item.state]}</Tag>
+        {pausedTag(item) && <Tag tone="warn">{pausedTag(item)}</Tag>}
         <button type="button" className={subsCss.itemName} title={`${title} · #${shortId(item.id)}`} onClick={() => setDetail(true)}>
           {title}
         </button>
@@ -404,6 +422,7 @@ function CompactRow(props: RowProps) {
         <span className={subsCss.rowLine}>
           <span className={item.state === 'expired' ? `${subsCss.dot} ${subsCss.dot_expired}` : subsCss.dot} title={STATE_TEXT[item.state]} aria-label={STATE_TEXT[item.state]} />
           <b className={subsCss.rowName}>{title}</b>
+          {pausedTag(item) && <Tag tone="warn">{pausedTag(item)}</Tag>}
           <span className={`${css.rowRemain} ${tone === 'bad' ? css.bad : tone === 'warn' ? subsCss.soon : ''}`}>{remainText(item)}</span>
         </span>
         <span className={subsCss.rowSub}>

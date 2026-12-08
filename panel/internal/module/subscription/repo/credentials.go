@@ -39,6 +39,8 @@ type PullRow struct {
 	TrafficBonus *int64 `gorm:"column:traffic_bonus"`
 	// ImportOpenUntil 是这条凭据的导入窗口关到什么时候（订阅导入限时，迁移 00221）；nil 表示没开
 	ImportOpenUntil *time.Time `gorm:"column:import_open_until"`
+	// PausedBy 非空是暂停中（system / reseller / admin，迁移 00222）：拉取回暂停提示节点
+	PausedBy *string `gorm:"column:paused_by"`
 }
 
 // PullByTokenHash 按令牌哈希读拉取所需的一行；没有返回 false。
@@ -64,7 +66,7 @@ func (r *Repo) PullByTokenHash(ctx context.Context, hash []byte, now time.Time) 
 		       s.renewal_closed_at,
 		       s.label,
 		       s.reseller,
-		       s.activation_pending,
+		       s.activation_pending, s.paused_by,
 		       q.limit_value AS traffic_limit,
 		       q.consumed AS traffic_consumed,
 		       q.period_end AS traffic_period_end,

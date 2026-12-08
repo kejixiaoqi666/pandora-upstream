@@ -179,8 +179,12 @@ type Subscription struct {
 	// Reseller 为真是分销订阅；ActivationPending 为真是还没被客户第一次拉取（周期没开始算，PeriodStart/End 是占位）
 	Reseller          bool
 	ActivationPending bool
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// PausedAt、PausedBy 是订阅链接暂停拉取的时刻与来源（system / reseller / admin），没暂停为 nil；InactivityExempt 是后台设的不活跃豁免
+	PausedAt         *time.Time
+	PausedBy         *string
+	InactivityExempt bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // Quota 是一行配额余额。Limit 为 nil 表示不限；Bonus 是本期送的量；Remaining = Limit + Bonus − Consumed（不限时为 nil）。
