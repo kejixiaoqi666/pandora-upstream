@@ -171,3 +171,17 @@ func (r *Repo) LatestFetchAt(ctx context.Context) (*time.Time, error) {
 	}
 	return at, nil
 }
+
+// FetchWindows 数 days+1 个等长时段里成功的订阅拉取（不含运维拉取）：第 k 个时段是 (end − k 天 − window, end − k 天]。
+// 每个时段一次走 subscription_fetch_log_time_idx 的范围计数，只扫这几段。
+func (r *Repo) FetchWindows(ctx context.Context, end time.Time, window time.Duration, days int) ([]int64, error) {
+	var out []int64
+	err := r.d.Conn(ctx).Raw(`
+SELECT (SELECT count(*) FROM subscription_fetch_log f
+         WHERE f.fetched_at >  ?::timestamptz - k * interval '1 day' - ? * interval '1 second'
+           AND f.fetched_at <= ?::timestamptz - k * interval '1 day'
+           AND f.result = 'ok' AND NOT f.ops)
+  FROM generate_series(0, ?) AS k
+ ORDER BY k`, end, window.Seconds(), end, days).Scan(&out).Error
+	return out, mapErr(err)
+}

@@ -293,6 +293,48 @@ describe('geo_db 行', () => {
   })
 })
 
+describe('payment_channels 行', () => {
+  it('有渠道连不上时 attention、指标写几个连不上、点进支付渠道页；没有在线渠道与没测过各有说法', () => {
+    const results = [
+      { code: 'a', name: '甲', ok: true, reason: '', latency_ms: 120 },
+      { code: 'b', name: '乙', ok: false, reason: '渠道在规定时间内没有应答', latency_ms: 10000 },
+    ]
+    const bad: SystemStatus = {
+      ...STATUS_BASE,
+      components: [{ key: 'payment_channels', state: 'down', metrics: { providers: 2, failed: 1, last_run_minutes: 3, results }, message: '支付渠道连不通（连续两次）：乙（渠道在规定时间内没有应答）' }],
+    }
+    expect(systemStatusSchema.parse(bad)).toEqual(bad)
+    expect(systemView(bad).rows.find((r) => r.key === 'payment_channels')).toMatchObject({
+      name: '支付渠道连通',
+      tone: 'bad',
+      attention: true,
+      why: '支付渠道连不通（连续两次）：乙（渠道在规定时间内没有应答）',
+      metric: '1/2 连不上',
+      action: { kind: 'go', target: { module: 'payment', tab: 'providers' } },
+    })
+    const none: SystemStatus = { ...STATUS_BASE, components: [{ key: 'payment_channels', state: 'ok', metrics: { providers: 0, failed: 0, last_run_minutes: 1, results: [] } }] }
+    expect(systemView(none).rows.find((r) => r.key === 'payment_channels')).toMatchObject({ tone: 'ok', metric: '没有在线渠道' })
+    const pending: SystemStatus = { ...STATUS_BASE, components: [{ key: 'payment_channels', state: 'unknown', metrics: {}, message: '还没有测过' }] }
+    expect(systemView(pending).rows.find((r) => r.key === 'payment_channels')).toMatchObject({ tone: 'off', metric: '—' })
+  })
+})
+
+describe('business_activity 行', () => {
+  it('成交空档不可用时 attention、指标写上一笔几小时前；还没有成交为 —', () => {
+    const metrics = { paid_14d: 120, paid_last_hours: 13, signups_6h: 20, signups_typical: 22, pulls_6h: 900, pulls_typical: 1000 }
+    const bad: SystemStatus = {
+      ...STATUS_BASE,
+      components: [{ key: 'business_activity', state: 'down', metrics, message: '在线支付已经 13 小时没有成交（近 14 天最长空档 8 小时），检查支付渠道能不能付款、回调有没有到' }],
+    }
+    expect(systemStatusSchema.parse(bad)).toEqual(bad)
+    expect(systemView(bad).rows.find((r) => r.key === 'business_activity')).toMatchObject({ name: '业务指标', tone: 'bad', attention: true, metric: '上一笔成交 13 小时前' })
+    const fresh: SystemStatus = { ...STATUS_BASE, components: [{ key: 'business_activity', state: 'ok', metrics: { ...metrics, paid_last_hours: 0 } }] }
+    expect(systemView(fresh).rows.find((r) => r.key === 'business_activity')).toMatchObject({ tone: 'ok', metric: '1 小时内有成交' })
+    const never: SystemStatus = { ...STATUS_BASE, components: [{ key: 'business_activity', state: 'ok', metrics: { ...metrics, paid_14d: 0, paid_last_hours: null } }] }
+    expect(systemView(never).rows.find((r) => r.key === 'business_activity')).toMatchObject({ metric: '—' })
+  })
+})
+
 describe('系统状态缺省只列要关注的项（12-06 减法）', () => {
   it('全部正常时 shown 为空，rows 仍是全部', () => {
     const view = systemView(STATUS_BASE)

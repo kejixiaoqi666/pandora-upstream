@@ -91,6 +91,16 @@ func (s *Service) LatestFetchAt(ctx context.Context) (*time.Time, error) {
 	return at, nil
 }
 
+// FetchWindows 给系统状态的「业务指标」：days+1 个等长时段里成功的订阅拉取次数（不含运维拉取），第 k 个是 (end − k 天 − window, end − k 天]；
+// [0] 是最近一段，其余是前几天同一时段。拉取日志至少留 7 天（数据保留的下限），days 不超过 6 时都读得到。
+func (s *Service) FetchWindows(ctx context.Context, end time.Time, window time.Duration, days int) ([]int64, error) {
+	out, err := s.repo.FetchWindows(ctx, end, window, days)
+	if err != nil {
+		return nil, subErr(err)
+	}
+	return out, nil
+}
+
 // ExpiringSubscription 是一份快到期的生效订阅。
 type ExpiringSubscription struct {
 	ID        uuid.UUID

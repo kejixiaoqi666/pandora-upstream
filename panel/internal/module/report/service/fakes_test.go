@@ -291,6 +291,9 @@ type fakePorts struct {
 	// 上线清单（setup.go）要看的配置读数
 	setup setupFakes
 
+	// 系统状态的业务指标与支付渠道连通（system_business.go）
+	business businessFakes
+
 	errFor map[string]error
 }
 

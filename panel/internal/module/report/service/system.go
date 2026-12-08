@@ -101,9 +101,9 @@ func (s *Service) loadSystemStatus(ctx context.Context) (SystemStatus, error) {
 	}, nil
 }
 
-// buildComponents 按固定顺序探测 15 个组件。
+// buildComponents 按固定顺序探测 17 个组件。
 func (s *Service) buildComponents(ctx context.Context, now time.Time, db *DatabaseStats, dbMetrics map[string]any, backup BackupStatus) []Component {
-	out := make([]Component, 0, 15)
+	out := make([]Component, 0, 17)
 
 	start := time.Now()
 	pingErr := s.repo.Ping(ctx)
@@ -124,7 +124,7 @@ func (s *Service) buildComponents(ctx context.Context, now time.Time, db *Databa
 	out = append(out, rc)
 
 	out = append(out, s.nodeFabricComponent(ctx, now))
-	out = append(out, s.paymentCallbacksComponent(ctx, now))
+	out = append(out, s.paymentCallbacksComponent(ctx, now), s.paymentChannelsComponent(now))
 
 	mail, telegram := s.mailTelegramComponents(ctx, now)
 	out = append(out, mail, telegram)
@@ -155,6 +155,9 @@ func (s *Service) buildComponents(ctx context.Context, now time.Time, db *Databa
 
 	// 运维看板类：磁盘、后台作业、订阅拉取、对外证书（system_extra.go）
 	out = append(out, s.diskComponent(), s.jobsComponent(ctx, now), s.queuesComponent(ctx), s.pullComponent(ctx, now), s.certComponent(ctx, now), s.accessComponent(ctx), s.geoDBComponent(now))
+
+	// 没有报错、只是生意停了（system_business.go）
+	out = append(out, s.businessComponent(ctx, now))
 
 	return out
 }

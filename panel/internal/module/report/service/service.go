@@ -101,6 +101,8 @@ type Users interface {
 	ReportUserCounts(ctx context.Context, since, recentSince time.Time) (identitysvc.ReportUserCounts, error)
 	// Emails 批量取邮箱（调整列表的登记人、流量排行的脱敏邮箱）。
 	Emails(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
+	// SignupWindows 给系统状态的业务指标：最近一段与前几天同一时段新建的账号数。
+	SignupWindows(ctx context.Context, end time.Time, window time.Duration, days int) ([]int64, error)
 }
 
 // Subscriptions 是 subscription 的聚合读；*subsvc.Service 直接满足。
@@ -116,6 +118,8 @@ type Subscriptions interface {
 	AdminDomainConfig(ctx context.Context) (subsvc.DomainConfigView, error)
 	// LatestFetchAt 给系统状态：订阅拉取日志最近一条的时间，没有为 nil。
 	LatestFetchAt(ctx context.Context) (*time.Time, error)
+	// FetchWindows 给系统状态的业务指标：最近一段与前几天同一时段成功的订阅拉取次数。
+	FetchWindows(ctx context.Context, end time.Time, window time.Duration, days int) ([]int64, error)
 	// ExpiringLive 给销售看板的到期前瞻：周期在 (now, until] 内结束的生效订阅。
 	ExpiringLive(ctx context.Context, now, until time.Time) ([]subsvc.ExpiringSubscription, error)
 }
@@ -170,6 +174,9 @@ type Orders interface {
 // Payments 是 payment 的聚合读；*paymentsvc.Service 直接满足。
 type Payments interface {
 	StuckCallbackCount(ctx context.Context, receivedBefore time.Time) (int64, error)
+	// OnlinePaymentRhythm 与 PingAcceptingProviders 给系统状态：在线收款的节奏、收新单渠道的定时连通测试。
+	OnlinePaymentRhythm(ctx context.Context, since, until time.Time) (paymentsvc.PaymentRhythm, error)
+	PingAcceptingProviders(ctx context.Context) ([]paymentsvc.ProviderPing, error)
 	SettledPaymentsSince(ctx context.Context, since time.Time) ([]integrity.OrderRef, error)
 	// ListProviders 只给上线清单：有没有能收新订单的支付渠道。
 	ListProviders(ctx context.Context) ([]paymentsvc.ProviderView, error)
@@ -285,6 +292,7 @@ type Service struct {
 	streams     StreamCounter
 	diagnostics RuntimeDiagnostics
 	certs       certCache
+	pings       paymentPings
 }
 
 // New 构造 report service。

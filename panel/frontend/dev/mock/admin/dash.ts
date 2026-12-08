@@ -372,6 +372,20 @@ export const dash: MockModule = {
           { key: 'redis', state: 'ok', latency_ms: 0.4, metrics: {} },
           { key: 'node_fabric', state: nodeFabricState, metrics: { total: nodeCounts.total, online: nodeCounts.online, config_lagging } },
           { key: 'payment_callbacks', state: 'ok', metrics: { pending: 0 } },
+          {
+            key: 'payment_channels',
+            state: 'warn',
+            metrics: {
+              providers: 2,
+              failed: 1,
+              last_run_minutes: 3,
+              results: [
+                { code: 'epay', name: '示例易支付', ok: true, reason: '', latency_ms: 180 },
+                { code: 'btcpay', name: '示例 BTCPay', ok: false, reason: '渠道在规定时间内没有应答', latency_ms: 10000 },
+              ],
+            },
+            message: '支付渠道刚才没连通，5 分钟后复测：示例 BTCPay（渠道在规定时间内没有应答）',
+          },
           { key: 'mail', state: 'warn', metrics: { queued: 214, retrying: 21, failed_total: 9, failed_24h: 2, sent_24h: 1_830, oldest_wait_minutes: 12, sent_p50_seconds: 4, sent_p95_seconds: 95 }, message: 'SMTP 连接超时，正在重试' },
           { key: 'telegram', state: 'ok', metrics: { queued: 48, retrying: 0, failed_total: 0, failed_24h: 0, sent_24h: 312, oldest_wait_minutes: 0, sent_p50_seconds: 1, sent_p95_seconds: 3 } },
           { key: 'sse', state: 'ok', metrics: { connections: 38 } },
@@ -406,6 +420,7 @@ export const dash: MockModule = {
               ],
             },
           },
+          { key: 'business_activity', state: 'ok', metrics: { paid_14d: 412, paid_last_hours: 1, signups_6h: 23, signups_typical: 21, pulls_6h: 5_120, pulls_typical: 4_980 } },
         ],
       })
     },

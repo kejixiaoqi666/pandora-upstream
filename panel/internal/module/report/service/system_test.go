@@ -236,7 +236,7 @@ func TestSystemStatusAllOK(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"postgres", "redis", "node_fabric", "payment_callbacks", "mail", "telegram", "sse", "backup", "disk", "jobs", "task_queues", "subscription_pull", "tls_certs", "node_access", "geo_db"}
+	wantKeys := []string{"postgres", "redis", "node_fabric", "payment_callbacks", "payment_channels", "mail", "telegram", "sse", "backup", "disk", "jobs", "task_queues", "subscription_pull", "tls_certs", "node_access", "geo_db", "business_activity"}
 	if len(out.Components) != len(wantKeys) {
 		t.Fatalf("components len=%d", len(out.Components))
 	}

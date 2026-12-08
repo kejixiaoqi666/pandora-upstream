@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 	"time"
 
@@ -156,5 +157,36 @@ func TestActiveUsersByDayPG(t *testing.T) {
 	}
 	if len(list) != 1 || list[0].Day != "2026-05-10" || list[0].Users != 2 {
 		t.Fatalf("活跃用户按日: %+v", list)
+	}
+}
+
+// 订阅拉取按时段计数：第 k 段是 (end − k 天 − 6 小时, end − k 天]，只数成功、非运维的拉取。时间放在 2001 年，避开别的用例的数据。
+func TestFetchWindowsPG(t *testing.T) {
+	e := newEnv(t)
+	ctx := e.txCtx()
+	planID, verID := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(gib)})
+	sub := provision(t, e, ctx, newUser(t, e, ctx), planID, verID, "窗口")
+	end := time.Date(2001, 1, 8, 12, 0, 0, 0, time.UTC)
+	add := func(at time.Time, result string, ops bool) {
+		t.Helper()
+		e.exec(t, ctx, `INSERT INTO subscription_fetch_log (credential_id, subscription_id, ip_hash, ua_family, result, ops, fetched_at)
+			SELECT id, subscription_id, decode(repeat('01', 32), 'hex'), 'clash', ?, ?, ? FROM subscription_credentials
+			 WHERE subscription_id = ? AND status = 'active'`, result, ops, at, sub.ID)
+	}
+	day := 24 * time.Hour
+	add(end, FetchOK, false)                                    // k=0：右端点算
+	add(end.Add(-6*time.Hour+time.Microsecond), FetchOK, false) // k=0：左端点之后一微秒算
+	add(end.Add(-6*time.Hour), FetchOK, false)                  // 左端点不算
+	add(end.Add(-time.Hour), FetchOK, true)                     // 运维拉取不算
+	add(end.Add(-2*time.Hour), FetchRateLimited, false)         // 没成功不算
+	add(end.Add(-day-3*time.Hour), FetchOK, false)              // k=1
+	add(end.Add(-day-7*time.Hour), FetchOK, false)              // 两段之间，不算
+	add(end.Add(time.Second), FetchOK, false)                   // 晚于 end，不算
+	got, err := e.svc.FetchWindows(ctx, end, 6*time.Hour, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []int64{2, 1, 0}; !slices.Equal(got, want) {
+		t.Fatalf("按时段计数 %v，想要 %v", got, want)
 	}
 }

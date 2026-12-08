@@ -26,3 +26,9 @@ func (s *Service) ReportUserCounts(ctx context.Context, since, recentSince time.
 		CreatedRecent: row.CreatedRecent,
 	}, nil
 }
+
+// SignupWindows 给系统状态的「业务指标」：days+1 个等长时段里新建的账号数，第 k 个是 (end − k 天 − window, end − k 天]；
+// [0] 是最近一段，其余是前几天同一时段，拿来比「今天这个钟点比平常少了多少」，不受白天夜里的起伏影响。
+func (s *Service) SignupWindows(ctx context.Context, end time.Time, window time.Duration, days int) ([]int64, error) {
+	return s.repo.SignupWindows(ctx, end, window, days)
+}

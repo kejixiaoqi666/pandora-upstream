@@ -169,6 +169,17 @@ const componentSchema = z.discriminatedUnion('key', [
   z.object({ key: z.literal('redis'), ...componentBase, metrics: z.object({}) }),
   z.object({ key: z.literal('node_fabric'), ...componentBase, metrics: z.object({ total: count.optional(), online: count.optional(), config_lagging: count.optional() }) }),
   z.object({ key: z.literal('payment_callbacks'), ...componentBase, metrics: z.object({ pending: count.optional() }) }),
+  // 支付渠道定时连通测试（后端 report/service/system_business.go）：每小时一次，没连通的 5 分钟后复测
+  z.object({
+    key: z.literal('payment_channels'),
+    ...componentBase,
+    metrics: z.object({
+      providers: count.optional(),
+      failed: count.optional(),
+      last_run_minutes: count.optional(),
+      results: z.array(z.object({ code: z.string(), name: z.string(), ok: z.boolean(), reason: z.string(), latency_ms: count })).optional(),
+    }),
+  }),
   z.object({ key: z.literal('mail'), ...componentBase, metrics: queueMetrics }),
   z.object({ key: z.literal('telegram'), ...componentBase, metrics: queueMetrics }),
   z.object({ key: z.literal('sse'), ...componentBase, metrics: z.object({ connections: count.optional() }) }),
@@ -207,6 +218,19 @@ const componentSchema = z.discriminatedUnion('key', [
       oldest_days: count.optional(),
       // 逐个库：名字、库日期（YYYY-MM-DD，读不到为空串）、距今天数（读不到为 null）
       dbs: z.array(z.object({ name: z.string(), built_on: z.string(), days_old: z.number().int().nullable() })).optional(),
+    }),
+  }),
+  // 业务指标（后端 report/service/system_business.go）：成交空档、最近 6 小时注册与订阅拉取和前几天同一时段的中位数
+  z.object({
+    key: z.literal('business_activity'),
+    ...componentBase,
+    metrics: z.object({
+      paid_14d: count.optional(),
+      paid_last_hours: count.nullable().optional(),
+      signups_6h: count.optional(),
+      signups_typical: count.optional(),
+      pulls_6h: count.optional(),
+      pulls_typical: count.optional(),
     }),
   }),
   z.object({

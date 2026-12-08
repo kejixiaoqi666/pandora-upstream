@@ -62,6 +62,7 @@ const COMPONENT_NAMES: Record<SystemComponent['key'], string> = {
   redis: 'Redis 缓存',
   node_fabric: '节点调度',
   payment_callbacks: '支付回调队列',
+  payment_channels: '支付渠道连通',
   mail: '邮件投递',
   telegram: 'Telegram',
   sse: 'SSE 推送',
@@ -73,9 +74,11 @@ const COMPONENT_NAMES: Record<SystemComponent['key'], string> = {
   tls_certs: '域名与证书',
   node_access: '节点访问留证',
   geo_db: 'IP 归属地库',
+  business_activity: '业务指标',
 }
 
 const ROW_ACTIONS: Partial<Record<SystemComponent['key'], Target>> = {
+  payment_channels: { module: 'payment', tab: 'providers' },
   mail: { module: 'system', tab: 'notify' },
   telegram: { module: 'system', tab: 'notify' },
 }
@@ -168,6 +171,16 @@ function computeMetric(c: SystemComponent): string {
       return `${num(c.metrics.online)}/${num(c.metrics.total)} 在线`
     case 'payment_callbacks':
       return `${num(c.metrics.pending)} 积压`
+    case 'payment_channels': {
+      const { providers, failed } = c.metrics
+      if (providers == null) return '—'
+      if (providers === 0) return '没有在线渠道'
+      return failed ? `${failed}/${providers} 连不上` : `${providers} 个都连通`
+    }
+    case 'business_activity': {
+      const h = c.metrics.paid_last_hours
+      return h == null ? '—' : h === 0 ? '1 小时内有成交' : `上一笔成交 ${h} 小时前`
+    }
     case 'mail':
     case 'telegram': {
       const m = c.metrics

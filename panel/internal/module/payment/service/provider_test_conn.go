@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
@@ -76,27 +77,11 @@ func (s *Service) TestProvider(ctx context.Context, code string, in *ProviderSet
 	if err := trialBuildAdapter(s, rec); err != nil {
 		return ProviderTestResult{}, err
 	}
-	ad, err := s.adapter(rec)
+	pinger, err := s.pinger(rec)
 	if err != nil {
-		return ProviderTestResult{}, errs.Wrap(errs.Internal, err)
+		return ProviderTestResult{}, err
 	}
-	pinger, ok := ad.(provider.Pinger)
-	if !ok {
-		return ProviderTestResult{}, errs.Newf(errs.Conflict, "这个渠道没有可测试的接口")
-	}
-
-	pctx, cancel := context.WithTimeout(ctx, providerTestBudget)
-	start := s.now()
-	msg, perr := pinger.Ping(pctx)
-	cancel()
-	res := ProviderTestResult{OK: perr == nil, Latency: s.now().Sub(start), GatewayMessage: msg}
-	if perr != nil {
-		res.Reason = pingReason(rec.Adapter, perr)
-		var he *provider.HTTPError
-		if errors.As(perr, &he) && res.GatewayMessage == "" {
-			res.GatewayMessage = he.Message
-		}
-	}
+	res := s.ping(ctx, rec.Adapter, pinger)
 	// 测试会把密钥发给渠道：记一条审计，只记结果、是否用了未保存的值
 	if err := s.tx.Do(ctx, func(ctx context.Context) error {
 		return s.audit.Write(ctx, auditsvc.Event{
@@ -111,6 +96,94 @@ func (s *Service) TestProvider(ctx context.Context, code string, in *ProviderSet
 		return ProviderTestResult{}, err
 	}
 	return res, nil
+}
+
+// pinger 构造渠道适配器并取它的连通测试接口；没有测试接口回 409。
+func (s *Service) pinger(rec providerRecord) (provider.Pinger, error) {
+	ad, err := s.adapter(rec)
+	if err != nil {
+		return nil, errs.Wrap(errs.Internal, err)
+	}
+	p, ok := ad.(provider.Pinger)
+	if !ok {
+		return nil, errs.Newf(errs.Conflict, "这个渠道没有可测试的接口")
+	}
+	return p, nil
+}
+
+// ping 在 providerTestBudget 内向渠道发一次只读请求，连不上时把原因写成给管理员看的一句话。
+func (s *Service) ping(ctx context.Context, adapter string, p provider.Pinger) ProviderTestResult {
+	pctx, cancel := context.WithTimeout(ctx, providerTestBudget)
+	defer cancel()
+	start := s.now()
+	msg, perr := p.Ping(pctx)
+	res := ProviderTestResult{OK: perr == nil, Latency: s.now().Sub(start), GatewayMessage: msg}
+	if perr != nil {
+		res.Reason = pingReason(adapter, perr)
+		var he *provider.HTTPError
+		if errors.As(perr, &he) && res.GatewayMessage == "" {
+			res.GatewayMessage = he.Message
+		}
+	}
+	return res
+}
+
+// ProviderPing 是一个收新单的在线渠道的定时连通测试结果。
+type ProviderPing struct {
+	Code        string
+	DisplayName string
+	OK          bool
+	// Reason 是没连通时的简短说明（同手动测试，不带地址与密钥），连通时为空串。
+	Reason  string
+	Latency time.Duration
+}
+
+// PingAcceptingProviders 给系统状态的定时连通测试：并发测每个启用且收新单的在线渠道，只用已保存的配置，按渠道排序返回。
+// 凭据不全、配置建不出适配器的渠道直接算没连通（用户下单也会失败）；线下渠道和没有测试接口的渠道跳过。
+// 不记审计：手动测试记审计是因为管理员可能把没保存的密钥发去新地址；这里只把已保存的凭据发往已保存的地址，和查单巡检一样。
+func (s *Service) PingAcceptingProviders(ctx context.Context) ([]ProviderPing, error) {
+	rows, err := s.repo.ListAcceptingProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ProviderPing, 0, len(rows))
+	pingers := map[int]func() ProviderTestResult{}
+	for _, m := range rows {
+		if !slices.Contains(OnlineAdapters, m.Adapter) {
+			continue
+		}
+		r := ProviderPing{Code: m.Code, DisplayName: m.DisplayName}
+		rec, err := s.record(m)
+		var ad provider.Provider
+		switch {
+		case err != nil:
+			r.Reason = "渠道凭据解不开"
+		case len(missingCredentials(m.Adapter, rec.BaseURL, normalized{baseURL: rec.BaseURL}, rec.Creds)) > 0:
+			r.Reason = "渠道凭据不全"
+		default:
+			if ad, err = s.adapter(rec); err != nil {
+				ad, r.Reason = nil, "渠道配置校验未通过"
+			}
+		}
+		if ad != nil {
+			p, ok := ad.(provider.Pinger)
+			if !ok {
+				continue // 没有测试接口：不测、不列
+			}
+			adapter := rec.Adapter
+			pingers[len(out)] = func() ProviderTestResult { return s.ping(ctx, adapter, p) }
+		}
+		out = append(out, r)
+	}
+	var wg sync.WaitGroup
+	for i, f := range pingers {
+		wg.Go(func() {
+			res := f()
+			out[i].OK, out[i].Reason, out[i].Latency = res.OK, res.Reason, res.Latency
+		})
+	}
+	wg.Wait()
+	return out, nil
 }
 
 // pingReason 把测试失败的错误转成给管理员看的一句话：去掉适配器前缀，拨号被拦、超时单独说。

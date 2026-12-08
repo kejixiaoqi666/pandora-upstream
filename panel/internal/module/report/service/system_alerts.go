@@ -25,6 +25,7 @@ var componentNames = map[string]string{
 	"redis":             "Redis 缓存",
 	"node_fabric":       "节点调度",
 	"payment_callbacks": "支付回调队列",
+	"payment_channels":  "支付渠道连通",
 	"mail":              "邮件投递",
 	"telegram":          "Telegram",
 	"sse":               "SSE 推送",
@@ -36,6 +37,7 @@ var componentNames = map[string]string{
 	"tls_certs":         "域名与证书",
 	"node_access":       "节点访问留证",
 	"geo_db":            "IP 归属地库",
+	"business_activity": "业务指标",
 }
 
 // RunSystemAlerts 周期评估系统状态，直到 ctx 结束；只在 serve 里跑。
@@ -54,7 +56,9 @@ func (s *Service) RunSystemAlerts(ctx context.Context) {
 }
 
 // EvaluateSystemAlerts 现算一次系统状态（不走 30 秒缓存），把 down 的组件逐个报进告警中心；单项报失败只记日志。
+// 支付渠道的定时连通测试也挂在这一轮上（到点才真测，见 refreshPaymentPings），测完的结果由同一轮的系统状态读到。
 func (s *Service) EvaluateSystemAlerts(ctx context.Context) {
+	s.refreshPaymentPings(ctx, s.now())
 	st, err := s.loadSystemStatus(ctx)
 	if err != nil {
 		plog.From(ctx).Warn("系统状态评估失败", zap.Error(err))
