@@ -112,7 +112,7 @@ const CLIENT_FAMILY: Record<string, string> = {
 export const clientFamilyLabel = (k: string): string => CLIENT_FAMILY[k] ?? k
 
 /** 订阅拉取的 result（迁移 00017、00100 的 CHECK） */
-const FETCH_RESULT_LABEL: Record<string, string> = { ok: '成功', expired: '已过期提示', rate_limited: '被限流', error: '出错', not_found: '链接无效', revoked: '旧链接仍被拉取' }
+const FETCH_RESULT_LABEL: Record<string, string> = { ok: '成功', expired: '已过期提示', rate_limited: '被限流', error: '出错', not_found: '链接无效', revoked: '旧链接仍被拉取', import_closed: '导入已关（防泄露）' }
 export const fetchResultLabel = (k: string): string => FETCH_RESULT_LABEL[k] ?? k
 
 /** 一行占总次数的百分比（一位小数），总数为 0 写 0 */

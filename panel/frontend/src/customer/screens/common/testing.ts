@@ -96,6 +96,7 @@ export const link = (subscriptionId: string, tail: string, over: Partial<Subscri
   last_fetched_at: null,
   distinct_sources_24h: 1,
   expired: false,
+  import: { mode: 'off', minutes: 5, open_until: null },
   ...over,
 })
 

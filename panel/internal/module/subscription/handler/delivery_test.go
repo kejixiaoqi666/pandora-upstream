@@ -309,7 +309,7 @@ func TestSubscriptionLinksShape(t *testing.T) {
 		t.Fatalf("links %v", links)
 	}
 	first := links[0].(map[string]any)
-	sameKeys(t, first, "subscription_id", "url", "fetch_count", "last_fetched_at", "distinct_sources_24h", "expired")
+	sameKeys(t, first, "subscription_id", "url", "fetch_count", "last_fetched_at", "distinct_sources_24h", "expired", "import")
 	if first["last_fetched_at"] != "2026-10-01T00:00:00Z" {
 		t.Fatalf("first %v", first)
 	}
@@ -444,7 +444,7 @@ func TestAdminReveal(t *testing.T) {
 		t.Fatalf("Cache-Control = %q，含令牌的响应必须禁缓存", cc)
 	}
 	got := decMap(t, w)
-	sameKeys(t, got, "url", "user_email")
+	sameKeys(t, got, "url", "user_email", "import_open_until")
 	if got["url"] != "https://panel.example.test/p/tok" || got["user_email"] != "user@example.test" {
 		t.Fatalf("%v", got)
 	}

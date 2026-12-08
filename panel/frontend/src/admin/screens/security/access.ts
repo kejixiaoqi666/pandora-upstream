@@ -73,7 +73,7 @@ export const CATEGORY_LABEL: Record<AccessCategory, string> = {
   blocked: '被拦截',
 }
 
-/** 订阅拉取的 result（迁移 00017 CHECK）：ok / expired / rate_limited / error / not_found / revoked（00100）；
+/** 订阅拉取的 result（迁移 00017 CHECK）：ok / expired / rate_limited / error / not_found / revoked（00100）/ import_closed（00221）；
  *  被拦截行的处置（防御中心 verdict，只并进真拦下的三种）：blocked / honeypot / challenged */
 const FETCH_RESULT: Record<string, string> = {
   ok: '成功',
@@ -82,6 +82,7 @@ const FETCH_RESULT: Record<string, string> = {
   error: '失败',
   not_found: '链接无效',
   revoked: '旧链接仍被拉取',
+  import_closed: '导入已关（防泄露）',
   blocked: '已拦',
   honeypot: '给了假订阅',
   challenged: '要求先验证',

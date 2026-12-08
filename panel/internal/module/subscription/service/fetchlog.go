@@ -27,6 +27,8 @@ const (
 	FetchNotFound    = "not_found"
 	// FetchRevoked 是凭据已吊销、过了宽限期后旧链接仍被拉取（带凭据与订阅，对外照旧伪装 404；迁移 00100）。
 	FetchRevoked = "revoked"
+	// FetchImportClosed 是订阅导入限时开着、导入窗口关着时第三方客户端来拉（带凭据与订阅，对外伪装 404；迁移 00221）。
+	FetchImportClosed = "import_closed"
 )
 
 // FetchViaDoH 写在拉取日志 format 列：这一行是私有 DoH 的认证失败，不是订阅拉取（迁移 00177）。
@@ -164,16 +166,25 @@ func (s *Service) recordUnauthenticated(ctx context.Context, d *Delivery, family
 // recordRevoked 记一条旧链接被拉取：凭据已吊销且过了宽限期。带上凭据与订阅，归因到是谁的旧链接；
 // 同一个（凭据，来源）每小时只记一次，全局每小时有上限，旧链接被扫描器刷不满日志。对外响应不变（调用方仍回拒绝）。
 func (s *Service) recordRevoked(ctx context.Context, d *Delivery, row repo.PullRow, family string, via render.Format) {
-	key := row.CredentialID.String()
+	s.recordSampled(ctx, d, row, family, via, FetchRevoked)
+}
+
+// recordImportClosed 记一条导入窗口关着时的拉取（订阅导入限时）；采样与 recordRevoked 同一套（同一凭据同一来源每小时一次）。
+func (s *Service) recordImportClosed(ctx context.Context, d *Delivery, row repo.PullRow, family string, format render.Format) {
+	s.recordSampled(ctx, d, row, family, format, FetchImportClosed)
+}
+
+func (s *Service) recordSampled(ctx context.Context, d *Delivery, row repo.PullRow, family string, via render.Format, result string) {
+	key := result + "|" + row.CredentialID.String()
 	if ip := reqmeta.From(ctx).IP; ip != "" {
 		key += "|" + string(d.Hasher.HMAC(crypto.InfoHMACSubAudit, []byte(ip)))
 	}
 	admit, dropped := s.revoked.admit(key)
 	if dropped > 0 {
-		plog.From(ctx).Warn("旧链接拉取超出采样额度，上一窗口未落库", zap.Int64("dropped", dropped))
+		plog.From(ctx).Warn("旧链接或导入已关的拉取超出采样额度，上一窗口未落库", zap.Int64("dropped", dropped))
 	}
 	if admit {
-		s.logFetch(ctx, d, fetchEntry{credID: &row.CredentialID, subID: &row.SubscriptionID, result: FetchRevoked, family: family, format: via})
+		s.logFetch(ctx, d, fetchEntry{credID: &row.CredentialID, subID: &row.SubscriptionID, result: result, family: family, format: via})
 	}
 }
 

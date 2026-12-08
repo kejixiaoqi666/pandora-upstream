@@ -8,7 +8,8 @@ import { Chips, ChoiceList, flowCss } from './Flow'
 import css from './ImportSheet.module.css'
 import type { Naming } from './purchase'
 import { QrCode } from './qr'
-import { useReportLinkCopied, type Subscription } from './subscriptions'
+import { useEffect } from 'react'
+import { importGuardNote, useOpenImport, useReportLinkCopied, useSubscriptionLinks, type Subscription } from './subscriptions'
 
 // ---------------------------------------------------------------------------
 // 弹层「把这份添加到 App」（原型 sheetImport，我的套餐与结果页共用）：
@@ -34,6 +35,10 @@ function ImportBody({ target, naming, onClose }: { target: ImportTarget; naming:
   const [step, setStep] = useState<Step>('ask')
   const { sub, url } = target
   const tail = naming.tail(sub)
+  // 订阅导入限时：打开弹层就开这一份的导入窗口（弹层里的一键导入、复制、扫码都在窗口内）
+  const openImport = useOpenImport()
+  useEffect(() => openImport(sub.id), [sub.id]) // eslint-disable-line react-hooks/exhaustive-deps -- 每次打开只开一次
+  const guardNote = importGuardNote(useSubscriptionLinks().data?.find((l) => l.subscription_id === sub.id)?.import)
   return (
     <div className={css.body} data-step={step}>
       <div className={css.what}>
@@ -42,6 +47,11 @@ function ImportBody({ target, naming, onClose }: { target: ImportTarget; naming:
         <br />
         App 里会显示为：<b>{sub.client_name}</b>
       </div>
+      {guardNote && (
+        <p className={css.guard} role="note">
+          {guardNote}
+        </p>
+      )}
       {step === 'ask' && <Ask sub={sub} onPick={setStep} />}
       {step === 'here' && <Here sub={sub} url={url} onOther={() => setStep('other')} onDone={onClose} />}
       {step === 'other' && <Other sub={sub} url={url} onHere={() => setStep('here')} />}

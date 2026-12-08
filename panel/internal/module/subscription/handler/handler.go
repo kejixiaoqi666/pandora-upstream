@@ -31,6 +31,9 @@ const renamePerMinute = 10
 // linkCopiedPerMinute 是用户端上报「复制了订阅链接」按账号每分钟的次数上限（审计表只追加，挡住刷写）。
 const linkCopiedPerMinute = 20
 
+// importOpensPerHour 是用户端开导入窗口按账号每小时的次数上限（每次写一条审计）。
+const importOpensPerHour = 30
+
 // Service 是 handler 用到的 subscription service 方法；*service.Service 实现它。
 type Service interface {
 	AdminFindResellerIDs(context.Context, string) ([]service.ResellerLookupItem, error)
@@ -52,6 +55,7 @@ type Service interface {
 	ResolveDoH(ctx context.Context, req service.DoHRequest) ([]byte, error)
 	MyLinks(ctx context.Context) ([]service.Link, error)
 	MyRotate(ctx context.Context, subID uuid.UUID) (string, error)
+	MyOpenImport(ctx context.Context, subID uuid.UUID) (service.ImportWindow, error)
 	MyNodes(ctx context.Context, subID uuid.UUID) ([]service.NodePreview, error)
 	MyUsage(ctx context.Context, subID uuid.UUID, days int) (service.DailyUsage, error)
 	AdminRotate(ctx context.Context, subID uuid.UUID, reason string) (service.AdminRotateResult, error)
@@ -181,6 +185,10 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 		h.limit(ratelimit.Dimension{Rule: ratelimit.PerMinute("sub_link_copied", linkCopiedPerMinute), Key: byAccount}),
 		h.linkCopied)
 	v1.GET("/me/subscription-links", k.RequireAuth, h.mySubscriptionLinks)
+	// 订阅导入限时：点「添加到 App / 复制链接」开这一份的导入窗口，按账号每小时 30 次
+	v1.POST("/me/subscriptions/:id/import-open", k.RequireAuth,
+		h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("sub_import_open", importOpensPerHour, time.Hour), Key: byAccount}),
+		h.openImport)
 	// 换链接按份限频：每份间隔 10 分钟、每份每天 5 次，加按账号每天 20 次（rotateLimit）
 	v1.POST("/me/subscriptions/:id/rotate", k.RequireAuth, h.rotateLimit(), h.rotateSubscriptionLink)
 	v1.GET("/me/subscriptions/:id/nodes", k.RequireAuth, h.mySubscriptionNodes)

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/tglink"
@@ -17,11 +18,29 @@ const (
 	keySubscriptionImportShortlink = "subscription.import_shortlink_url"
 	// string，缺省空：导入页「一键加入 TG 群」的群链接（只收 https://t.me/…，internal/pkg/tglink）
 	keySubscriptionImportTelegram = "subscription.import_telegram_url"
+	// string，缺省 "off"：订阅导入限时（防泄露）的模式，见 ImportGuard* 常量。只关「导入」，不换链接、不动节点身份
+	keySubscriptionImportGuard = "subscription.import_guard"
+	// int，缺省 5，1–60：导入窗口的分钟数
+	keySubscriptionImportGuardMinutes = "subscription.import_guard_minutes"
+)
+
+// 导入限时的三种模式：用户在用户端点「添加到 App / 复制链接」才开一次导入窗口。
+const (
+	// ImportGuardOff 不限
+	ImportGuardOff = "off"
+	// ImportGuardFirst 窗口内第一次成功导入后就关（没人导入时 N 分钟后也关）
+	ImportGuardFirst = "first"
+	// ImportGuardWindow 窗口内可多次导入，N 分钟后关
+	ImportGuardWindow = "window"
+	// DefaultImportGuardMinutes 是导入窗口的缺省分钟数
+	DefaultImportGuardMinutes = 5
+	// ImportGuardMinutesMax 是导入窗口分钟数的上限
+	ImportGuardMinutesMax = 60
 )
 
 const auditSubscriptionExtrasChanged = "subscription.settings_changed"
 
-var subscriptionExtrasKeys = []string{keySubscriptionInfoNodes, keySubscriptionProtocolPrefix, keySubscriptionClashFakeIP, keySubscriptionHostRewrites, keySubscriptionImportShortlink, keySubscriptionImportTelegram}
+var subscriptionExtrasKeys = []string{keySubscriptionInfoNodes, keySubscriptionProtocolPrefix, keySubscriptionClashFakeIP, keySubscriptionHostRewrites, keySubscriptionImportShortlink, keySubscriptionImportTelegram, keySubscriptionImportGuard, keySubscriptionImportGuardMinutes}
 
 var subscriptionExtrasLockKeys = []string{
 	keySubscriptionFetchLimit,
@@ -31,6 +50,8 @@ var subscriptionExtrasLockKeys = []string{
 	keySubscriptionHostRewrites,
 	keySubscriptionImportShortlink,
 	keySubscriptionImportTelegram,
+	keySubscriptionImportGuard,
+	keySubscriptionImportGuardMinutes,
 }
 
 // SubscriptionExtras 是订阅附加设置。
@@ -44,6 +65,9 @@ type SubscriptionExtras struct {
 	ImportShortlinkURL string
 	// ImportTelegramURL 是导入页「一键加入 TG 群」的群链接，空表示不显示（分销订阅的导入页不用它，用分销商自己填的）
 	ImportTelegramURL string
+	// ImportGuard 是导入限时模式（ImportGuardOff / First / Window），ImportGuardMinutes 是窗口分钟数
+	ImportGuard        string
+	ImportGuardMinutes int
 }
 
 // SubscriptionExtrasUpdate 是部分更新：nil 字段保持原值。
@@ -58,6 +82,9 @@ type SubscriptionExtrasUpdate struct {
 	ImportShortlinkURL *string
 	// ImportTelegramURL 非 nil 时替换（空串表示清空）
 	ImportTelegramURL *string
+	// ImportGuard / ImportGuardMinutes 非 nil 时替换
+	ImportGuard        *string
+	ImportGuardMinutes *int
 }
 
 func decodeSubscriptionExtras(vals map[string]json.RawMessage) (SubscriptionExtras, error) {
@@ -88,7 +115,13 @@ func decodeSubscriptionExtras(vals map[string]json.RawMessage) (SubscriptionExtr
 	if err != nil {
 		return SubscriptionExtras{}, err
 	}
+	guard, minutes, err := decodeImportGuard(vals)
+	if err != nil {
+		return SubscriptionExtras{}, err
+	}
 	return SubscriptionExtras{
+		ImportGuard:        guard,
+		ImportGuardMinutes: minutes,
 		ImportTelegramURL:  telegram,
 		InfoNodes:          info,
 		ProtocolPrefix:     prefix,
@@ -100,13 +133,35 @@ func decodeSubscriptionExtras(vals map[string]json.RawMessage) (SubscriptionExtr
 
 func subscriptionExtrasMap(e SubscriptionExtras) map[string]any {
 	return map[string]any{
-		keySubscriptionInfoNodes:       e.InfoNodes,
-		keySubscriptionProtocolPrefix:  e.ProtocolPrefix,
-		keySubscriptionClashFakeIP:     e.ClashFakeIP,
-		keySubscriptionHostRewrites:    e.HostRewrites,
-		keySubscriptionImportShortlink: e.ImportShortlinkURL,
-		keySubscriptionImportTelegram:  e.ImportTelegramURL,
+		keySubscriptionInfoNodes:          e.InfoNodes,
+		keySubscriptionProtocolPrefix:     e.ProtocolPrefix,
+		keySubscriptionClashFakeIP:        e.ClashFakeIP,
+		keySubscriptionHostRewrites:       e.HostRewrites,
+		keySubscriptionImportShortlink:    e.ImportShortlinkURL,
+		keySubscriptionImportTelegram:     e.ImportTelegramURL,
+		keySubscriptionImportGuard:        e.ImportGuard,
+		keySubscriptionImportGuardMinutes: e.ImportGuardMinutes,
 	}
+}
+
+func validImportGuard(v string) bool {
+	return v == ImportGuardOff || v == ImportGuardFirst || v == ImportGuardWindow
+}
+
+// decodeImportGuard 读导入限时的两项；库里的值不合法时当内部错误（与每小时拉取上限同一口径）。
+func decodeImportGuard(vals map[string]json.RawMessage) (string, int, error) {
+	guard, err := decodeOr(vals, keySubscriptionImportGuard, ImportGuardOff)
+	if err != nil {
+		return "", 0, err
+	}
+	minutes, err := decodeOr(vals, keySubscriptionImportGuardMinutes, DefaultImportGuardMinutes)
+	if err != nil {
+		return "", 0, err
+	}
+	if !validImportGuard(guard) || minutes < 1 || minutes > ImportGuardMinutesMax {
+		return "", 0, errs.Wrap(errs.Internal, fmt.Errorf("settings: 导入限时设置不合法：%q / %d", guard, minutes))
+	}
+	return guard, minutes, nil
 }
 
 func subscriptionExtrasWithFetchMap(e SubscriptionExtras, fetchLimit int) map[string]any {
@@ -148,6 +203,12 @@ func (s *Service) SetSubscriptionExtras(ctx context.Context, u SubscriptionExtra
 			return errs.Invalid(map[string]string{"import_telegram_url": tglink.Message})
 		}
 	}
+	if u.ImportGuard != nil && !validImportGuard(*u.ImportGuard) {
+		return errs.Invalid(map[string]string{"import_guard": "导入限时只能选不限、导入一次后失效或限时导入"})
+	}
+	if u.ImportGuardMinutes != nil && (*u.ImportGuardMinutes < 1 || *u.ImportGuardMinutes > ImportGuardMinutesMax) {
+		return errs.Invalid(map[string]string{"import_guard_minutes": "导入时限要在 1 到 60 分钟之间"})
+	}
 	var rewrites []HostRewrite
 	if u.HostRewrites != nil {
 		var err error
@@ -188,6 +249,12 @@ func (s *Service) SetSubscriptionExtras(ctx context.Context, u SubscriptionExtra
 		}
 		if u.ImportTelegramURL != nil {
 			v.ImportTelegramURL = telegram
+		}
+		if u.ImportGuard != nil {
+			v.ImportGuard = *u.ImportGuard
+		}
+		if u.ImportGuardMinutes != nil {
+			v.ImportGuardMinutes = *u.ImportGuardMinutes
 		}
 		newFetch := oldFetch
 		if u.FetchLimitPerHour != nil {

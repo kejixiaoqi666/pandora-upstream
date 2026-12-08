@@ -43,6 +43,20 @@ func (h *Handler) rotateSubscriptionLink(c *gin.Context) {
 	httpx.OK(c, rotateLinkResponse{URL: url})
 }
 
+// openImport 是用户端开导入窗口（订阅导入限时）；没开限时回 mode=off。
+func (h *Handler) openImport(c *gin.Context) {
+	id, ok := subID(c)
+	if !ok {
+		return
+	}
+	w, err := h.svc.MyOpenImport(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, toImportWindowResponse(w))
+}
+
 // mySubscriptionNodes 是用户端线路预览（只有名称、协议与倍率）。
 func (h *Handler) mySubscriptionNodes(c *gin.Context) {
 	id, ok := subID(c)
@@ -124,7 +138,7 @@ func (h *Handler) adminRevealLink(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	httpx.OK(c, adminRevealResponse{UserEmail: res.UserEmail, URL: res.URL})
+	httpx.OK(c, adminRevealResponse{UserEmail: res.UserEmail, URL: res.URL, ImportOpenUntil: utcPtr(res.ImportOpenUntil)})
 }
 
 // 用户端换链接的限频（用户 2026-10-07 定，按份）：每份两次之间至少 10 分钟、每份每天 5 次；另按账号每天 20 次兜底

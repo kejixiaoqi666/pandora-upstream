@@ -20,6 +20,7 @@ import css from './Subs.module.css'
 import { useSubDomainProbe } from './probe'
 import { Traffic } from './Traffic'
 import { LinkedCard, useLinkedSubscription } from './Linked'
+import { useOpenImport } from '../common/subscriptions'
 
 // ---------------------------------------------------------------------------
 // 我的套餐（原型 home）与它的子页（地址见 .agents/rules/screens-customer.md）：
@@ -42,6 +43,7 @@ export default function Subs({ rest }: CustomerScreenProps) {
 
 function MySubs() {
   useSubDomainProbe()
+  const openImport = useOpenImport()
   const h = useHoldings()
   const { actions, sheets } = useSheets(h)
   const { query } = useHashLocation()
@@ -133,6 +135,7 @@ function MySubs() {
               actions={actions}
               hidden={multi && sub.id !== selected}
               tabId={multi ? `tab-${sub.id}` : undefined}
+              onCopied={(s) => openImport(s.id)}
             />
           ))}
         </>

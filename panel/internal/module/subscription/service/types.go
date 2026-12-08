@@ -89,6 +89,8 @@ const (
 	ActionLinkRotatedByAdmin = "subscription.link_rotated_by_admin"
 	// ActionLinkCopied 是用户在用户端点了复制订阅链接（只记谁、哪一份，不记链接）；由用户端上报，面板记审计，主题不做。
 	ActionLinkCopied = "subscription.link_copied"
+	// ActionImportOpened 是用户在用户端点「添加到 App / 复制链接」开了导入窗口（订阅导入限时开着时才有；记模式与分钟数）。
+	ActionImportOpened = "subscription.import_opened"
 	// ActionLinkRevealedByAdmin 是后台查看用户订阅地址（二次开发：官方规则 2 的受控例外，写审计，原因选填）。
 	ActionLinkRevealedByAdmin = "subscription.link_revealed_by_admin"
 	ResourceSubscription      = "subscription"
@@ -515,6 +517,8 @@ type Link struct {
 	DistinctSources24h int
 	// Expired：订阅不在生效中、链接暂停（只读展示，续费后原链接自动恢复）
 	Expired bool
+	// Import 是导入限时设置与这一份的导入窗口（import_window.go）
+	Import ImportWindow
 }
 
 // NodePreview 是用户端看到的一条线路：只有名称、协议与倍率，地址、端口与协议配置只经订阅链接下发。
@@ -549,6 +553,8 @@ type AdminRevealResult struct {
 	SubscriptionID uuid.UUID
 	UserEmail      string
 	URL            string
+	// ImportOpenUntil：导入限时开着时，复制链接同时开的导入窗口关到什么时候；没开限时为 nil
+	ImportOpenUntil *time.Time
 }
 
 // AdminRotateResult 是后台替用户换链接的结果；刻意没有令牌与链接（后台看不到用户的订阅地址）。

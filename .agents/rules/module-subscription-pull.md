@@ -47,3 +47,12 @@ globs:
 
 - 没有后台订阅模板接口与流量重置记录接口（用户 10-21 同意删掉），订阅一律用内置模板。重置日志 `traffic_reset_logs` 照写，`ResetsUsed` 照读；它只剩 `traffic_reset_logs_sub_idx` 一个索引（`PaidResetCounts` 用），以后加按别的列读的 SQL 要连索引一起加
 - 导入页（浏览器打开订阅链接，`wantsImportPage`）：页面是前端 `src/customer/import/`（React + kit，`vite --mode import` 构建成一个自带脚本、样式与图标的 `import.html`，接在用户端构建之后写进 `dist/customer/`，随用户端产物嵌入，webapp 不直接下发它）。订阅域名上 nginx 只放行拉取路径，所以页面不能引任何文件。`serve.go` 启动时读它交给 `Handler.UseImportPage`（`checkImportShell` 核占位与不引外部文件）；没构建的二进制里没有，浏览器打开链接就按普通拉取回配置。handler 只换占位：`__NONCE__` 换成每次请求的随机 nonce、`__IMPORT_DATA__` 换成 `importPageData` 的 JSON（键名与前端 `customer/import/logic.ts` 的 `ImportData` 一致），CSP 走响应头（`importPageCSP`：只放行带 nonce 的内联脚本与样式、data: 图片、同源 beacon，`frame-ancestors 'none'`）。深链与各设备 App 名单直接用用户端 `customer/screens/common/clients.ts`。手机上点「导入」2 秒后页面还在前台才提示「多半还没装」（iOS 附 App Store 链接，`clients.ts` 的 `appStoreUrl`），电脑不判（浏览器先弹确认框，页面不进后台）。守卫：`handler/import_page_test.go`、`web/app_test.go` 的 `checkImportPage`、前端 `customer/import/logic.test.ts` 与 `tests/ui/runtime.spec.ts` 的导入页一条
+
+## 订阅导入限时（防泄露，`service/import_window.go`）
+- 设置：settings 的 `subscription.import_guard`（`off` 缺省 / `first` 导入一次后关 / `window` 限时）与 `subscription.import_guard_minutes`（1–60，缺省 5），在订阅附加设置卡改，经 `SubscriptionDelivery` 每次现读，关掉立即生效
+- 窗口存在 `subscription_credentials.import_open_until`（迁移 00221）。只关「导入」：链接不换、`proxy_uuid` 不动，已导入客户端里的节点照常能连，只是不能再更新订阅
+- 拉取闸门 `importGuarded`（`service/pull.go`）只拦：开关开着、非分销订阅、非运维拉取、没带 `X-Pandora-Core-Types`（自家客户端）、判定是能拉（live / grantOnly）的那次；窗口关着记 `import_closed`（按（结果, 凭据, 来源）采样，同 revoked）后回 `ErrPullDenied`（伪装 404）。过期提示、私有 DoH 不经这一关
+- `first` 模式在过了每小时限流之后 `ConsumeImport` 原子清空窗口，抢不到的那次同样拒；`window` 模式窗口内可拉多次
+- 开窗入口：用户端 `POST v1/me/subscriptions/:id/import-open`（`MyOpenImport`，每账号每小时 30 次，审计 `subscription.import_opened`）与后台查看订阅地址 `AdminReveal`（回 `import_open_until`）；`OpenImport` 用 GREATEST，重复点不会把窗口缩短
+- 自家客户端靠请求头豁免，头可伪造：这是取舍（防的是链接被转手后在第三方客户端长期用），不是鉴权
+- 守卫：`service/import_window_pg_test.go`

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CLIENT_FORMATS, NO_DOH_FORMATS, REWRITE_CLIENTS, checkRewriteForm, extrasAutoBuild, extrasBody, extrasFormFrom, fetchLimitError, type SubscriptionExtras } from './subscription'
+import { CLIENT_FORMATS, NO_DOH_FORMATS, REWRITE_CLIENTS, checkRewriteForm, extrasAutoBuild, extrasBody, extrasFormFrom, fetchLimitError, importMinutesError, subscriptionExtrasSchema, type SubscriptionExtras } from './subscription'
 
 const saved: SubscriptionExtras = {
   info_nodes: false,
@@ -9,11 +9,38 @@ const saved: SubscriptionExtras = {
   host_rewrites: [],
   import_shortlink_url: '',
   import_telegram_url: '',
+  import_guard: 'off',
+  import_guard_minutes: 5,
 }
 
 describe('extrasFormFrom', () => {
   it('keeps the two switches and the fetch limit', () => {
-    expect(extrasFormFrom(saved)).toEqual({ infoNodes: false, protocolPrefix: true, clashFakeIP: false, fetchLimit: '60', shortlink: '', telegram: '' })
+    expect(extrasFormFrom(saved)).toEqual({ infoNodes: false, protocolPrefix: true, clashFakeIP: false, fetchLimit: '60', shortlink: '', telegram: '', importGuard: 'off', importMinutes: '5' })
+  })
+})
+
+describe('import guard (订阅导入限时)', () => {
+  it('submits a changed mode and minutes', () => {
+    const form = extrasFormFrom(saved)
+    expect(extrasBody({ ...form, importGuard: 'first' }, saved)).toEqual({ body: { import_guard: 'first' } })
+    expect(extrasBody({ ...form, importMinutes: ' 10 ' }, saved)).toEqual({ body: { import_guard_minutes: 10 } })
+  })
+
+  it('rejects minutes outside 1–60 before sending', () => {
+    const form = extrasFormFrom(saved)
+    expect(importMinutesError('0')).toBe('导入时限要在 1 到 60 分钟之间')
+    expect(importMinutesError('61')).toBe('导入时限要在 1 到 60 分钟之间')
+    expect(importMinutesError('60')).toBeNull()
+    expect(extrasAutoBuild({ ...form, importMinutes: '90' }, saved)).toEqual({ errors: { import_guard_minutes: '导入时限要在 1 到 60 分钟之间' } })
+  })
+
+  it('treats an old backend without the fields as off / 5', () => {
+    const old: Record<string, unknown> = { ...saved }
+    delete old.import_guard
+    delete old.import_guard_minutes
+    const parsed = subscriptionExtrasSchema.parse(old)
+    expect(parsed.import_guard).toBe('off')
+    expect(parsed.import_guard_minutes).toBe(5)
   })
 })
 
@@ -72,7 +99,7 @@ describe('CLIENT_FORMATS', () => {
 })
 
 describe('extrasAutoBuild', () => {
-  const s: SubscriptionExtras = { info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '', import_telegram_url: '' }
+  const s: SubscriptionExtras = { info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '', import_telegram_url: '', import_guard: 'off', import_guard_minutes: 5 }
   const f = extrasFormFrom(s)
   it('没改动给 null，只带改了的键', () => {
     expect(extrasAutoBuild(f, s)).toBeNull()

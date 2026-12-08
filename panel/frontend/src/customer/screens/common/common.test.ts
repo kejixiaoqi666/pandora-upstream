@@ -308,7 +308,7 @@ describe('subscriptions', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     try {
-      const l = { subscription_id: 's1', url: 'u', fetch_count: 12, last_fetched_at: null, distinct_sources_24h: 7, expired: false }
+      const l = { subscription_id: 's1', url: 'u', fetch_count: 12, last_fetched_at: null, distinct_sources_24h: 7, expired: false, import: { mode: 'off' as const, minutes: 5, open_until: null } }
       expect(leakSources(sub({ device_limit: 2 }), l)).toBe(7)
       expect(leakSources(sub({ device_limit: 8 }), l)).toBeNull()
       expect(leakSources(sub({ device_limit: null }), l)).toBeNull()
