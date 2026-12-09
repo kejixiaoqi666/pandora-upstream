@@ -34,6 +34,9 @@ const TypeDefenseDaily = "node:defense_daily"
 // TypeRetention 是站点风控的保留期清理任务类型（B1 起从 serve 的后台循环挪来：走 asynq 才有 jobs 的积压告警）。
 const TypeRetention = "retention:security"
 
+// TypeCoUseEnforce 是家庭合用超额 5 分钟短时断连与到期自动恢复任务类型。
+const TypeCoUseEnforce = "guard:couse_enforce"
+
 // Service 是任务要的 security service 方法。
 type Service interface {
 	// PublishDefenseRules：编译并（需要时）签发规则包。签名密钥不可用、读豁免失败都返回错误，旧包不动。
@@ -48,6 +51,8 @@ type Service interface {
 	RollupDefenseDaily(ctx context.Context) (int64, error)
 	// PurgeRetention：清保留期之外的风控事件、汇总、网关历史、登录来源与到期名单。
 	PurgeRetention(ctx context.Context) error
+	// EnforceCoUseDisconnects：执行家庭合用超额短时断连与到期恢复巡检。
+	EnforceCoUseDisconnects(ctx context.Context) (service.CoUseEnforceResult, error)
 }
 
 var _ Service = (*service.Service)(nil)
@@ -66,6 +71,7 @@ func (m *Module) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(TypeDefenseAlerts, m.defenseAlerts)
 	mux.HandleFunc(TypeDefenseDaily, m.defenseDaily)
 	mux.HandleFunc(TypeRetention, m.retention)
+	mux.HandleFunc(TypeCoUseEnforce, m.coUseEnforce)
 }
 
 // Periodic 声明规则包签发（每分钟）、决策引擎（每 5 分钟）、CrowdSec 同步与告警评估（每分钟）、按天汇总与保留期清理（每小时）。
@@ -132,6 +138,16 @@ func (m *Module) Periodic() []jobs.Periodic {
 				asynq.Unique(50 * time.Minute),
 			},
 		},
+		{
+			Cronspec: "@every 1m",
+			Type:     TypeCoUseEnforce,
+			Opts: []asynq.Option{
+				asynq.Queue("low"),
+				asynq.MaxRetry(0),
+				asynq.Timeout(1 * time.Minute),
+				asynq.Unique(50 * time.Second),
+			},
+		},
 	}
 }
 
@@ -191,6 +207,18 @@ func (m *Module) defenseDaily(ctx context.Context, _ *asynq.Task) error {
 func (m *Module) retention(ctx context.Context, _ *asynq.Task) error {
 	if err := m.svc.PurgeRetention(ctx); err != nil {
 		return fmt.Errorf("风控保留期清理: %w", err)
+	}
+	return nil
+}
+
+// coUseEnforce 执行一轮家庭合用超额短时断连与到期恢复；有变更时记信息日志，出错原样包装返回。
+func (m *Module) coUseEnforce(ctx context.Context, _ *asynq.Task) error {
+	res, err := m.svc.EnforceCoUseDisconnects(ctx)
+	if res.Disconnected > 0 || res.Restored > 0 {
+		plog.From(ctx).Info("co-use disconnects enforced", zap.Int("disconnected", res.Disconnected), zap.Int("restored", res.Restored))
+	}
+	if err != nil {
+		return fmt.Errorf("家庭合用超额断连巡检: %w", err)
 	}
 	return nil
 }

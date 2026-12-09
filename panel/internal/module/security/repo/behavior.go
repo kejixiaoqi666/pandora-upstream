@@ -64,6 +64,17 @@ func (r *Repo) ReplaceRuleHits(ctx context.Context, evaluated []uuid.UUID, hits 
 			review[v.UserID] = v
 		}
 	}
+	var activeCanaryUsers []uuid.UUID
+	if err := c.Model(&model.CanaryBindingRow{}).
+		Distinct("user_id").
+		Where("user_id IN ? AND retired = false AND status IN ('observing', 'confirmed_insider')", evaluated).
+		Pluck("user_id", &activeCanaryUsers).Error; err != nil {
+		return err
+	}
+	hasActiveCanary := make(map[uuid.UUID]bool, len(activeCanaryUsers))
+	for _, uid := range activeCanaryUsers {
+		hasActiveCanary[uid] = true
+	}
 	var oldHits []model.RuleHit
 	if err := c.Select("user_id", "rule_code").Where("user_id IN ?", evaluated).Find(&oldHits).Error; err != nil {
 		return err
@@ -99,9 +110,20 @@ func (r *Repo) ReplaceRuleHits(ctx context.Context, evaluated []uuid.UUID, hits 
 	if err := c.Where("user_id IN ?", evaluated).Delete(&model.Verdict{}).Error; err != nil {
 		return err
 	}
+	now := time.Now().UTC()
 	for i := range verdicts {
-		if o, ok := review[verdicts[i].UserID]; ok {
+		uid := verdicts[i].UserID
+		if o, ok := review[uid]; ok {
 			verdicts[i].Review, verdicts[i].ReviewedAt, verdicts[i].ReviewedUntil = o.Review, o.ReviewedAt, o.ReviewedUntil
+			if *o.Review == "confirmed" || (*o.Review == "false_positive" && (o.ReviewedUntil == nil || o.ReviewedUntil.After(now))) {
+				verdicts[i].ManualReviewRequired = false
+			}
+		}
+		if hasActiveCanary[uid] {
+			verdicts[i].ManualReviewRequired = false
+		}
+		if verdicts[i].V2Evidence == "" {
+			verdicts[i].V2Evidence = "{}"
 		}
 	}
 	if len(verdicts) > 0 {
@@ -121,7 +143,7 @@ type VerdictFilter struct {
 	Limit, Offset int
 }
 
-const pendingSQL = "review IS NULL OR (review = 'false_positive' AND reviewed_until < ?)"
+const pendingSQL = "(review IS NULL OR (review = 'false_positive' AND reviewed_until < ?)) AND archive_only_note = ''"
 
 // ListVerdicts 分页列账号判定，分高的在前；返回满足条件的总数。
 func (r *Repo) ListVerdicts(ctx context.Context, f VerdictFilter, now time.Time) ([]model.Verdict, int64, error) {
@@ -219,4 +241,29 @@ func (r *Repo) PurgeStaleBehavior(ctx context.Context, before time.Time) error {
 		return err
 	}
 	return c.Where("updated_at < ?", before).Delete(&model.Verdict{}).Error
+}
+
+// ListReviewQueueVerdicts 分页查询待人工审核确认（manual_review_required = true）的灰区账号判定，按外泄分与总分降序。
+func (r *Repo) ListReviewQueueVerdicts(ctx context.Context, limit, offset int) ([]model.Verdict, int64, error) {
+	q := r.d.Conn(ctx).Model(&model.Verdict{}).Where("manual_review_required = true")
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []model.Verdict
+	err := q.Order("leak_score DESC, score DESC, user_id").Limit(limit).Offset(offset).Find(&rows).Error
+	return rows, total, err
+}
+
+// ClearManualReviewRequired 在管理员批准入观察组或回滚后清除账号的待人工审核标记。
+func (r *Repo) ClearManualReviewRequired(ctx context.Context, userID uuid.UUID) error {
+	return r.d.Conn(ctx).Model(&model.Verdict{}).Where("user_id = ?", userID).
+		Update("manual_review_required", false).Error
+}
+
+// AllInsiderIPs 读出全部已登记的内鬼来源 IP（供 Guard v2 风险情报匹配使用）。
+func (r *Repo) AllInsiderIPs(ctx context.Context) ([]string, error) {
+	var ips []string
+	err := r.d.Conn(ctx).Model(&model.Insider{}).Where("kind = 'ip'").Pluck("value", &ips).Error
+	return ips, err
 }

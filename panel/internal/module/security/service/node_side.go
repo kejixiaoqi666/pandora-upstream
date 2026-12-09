@@ -73,11 +73,14 @@ type NodeIPView struct {
 
 // NodeRuleFact 是一个账号的节点侧规则事实（近 7 天）。
 type NodeRuleFact struct {
-	DeviceDays       int // 一天不同来源地址数达到门槛的天数
-	MaxDevices       int
-	SharedWith       int // 账号在节点上的来源地址被最多其他账号共用的数目
-	ScannerEvents    int64
-	ScannerScenarios []int
+	DeviceDays             int // 一天不同来源地址数达到门槛的天数
+	MaxDevices             int
+	SharedWith             int // 账号在节点上的来源地址被最多其他账号共用的数目
+	ScannerEvents          int64
+	ScannerScenarios       []int
+	ScannerSuppressedCount int // 因命中自有或共用出口而被抑制的扫描关联条数（供 Guard v2 证据链展示）
+	ActiveDays             int // 节点真实活跃消费天数（可选）
+	CleanResMobNets        int // 排除自有/中转/机房后的家宽或移动子网数（可选）
 }
 
 // NodeSide 提供节点侧事实；node 经 app 的适配器满足。

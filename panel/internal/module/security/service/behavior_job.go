@@ -234,6 +234,10 @@ func (s *Service) RunBehavior(ctx context.Context) error {
 			evaluated = append(evaluated, id)
 		}
 	}
+	verdicts, err = s.mergeGuardV2Verdicts(ctx, now, evaluated, rows, factOf, resellerOwners, isOwnIP, classify, shared, nodeFacts, entry, verdicts)
+	if err != nil {
+		return err
+	}
 	if err := replaceInChunks(ctx, s, evaluated, hitRows, func(h model.RuleHit) uuid.UUID { return h.UserID },
 		verdicts, func(v model.Verdict) uuid.UUID { return v.UserID }, s.repo.ReplaceRuleHits); err != nil {
 		return err

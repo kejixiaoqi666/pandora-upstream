@@ -294,7 +294,13 @@ func buildServices(r *runtime) (*services, error) {
 	securitySvc.UseBehavior(guardFetches{s: subSvc}, identitySvc, guardAccounts{id: identitySvc})
 	// 订阅水印：开关在防御设置里，订阅拉取读开关；溯源按标记查回凭据
 	securitySvc.UseMarkTracer(guardMarks{s: subSvc})
+	securitySvc.UseSharedExitChecker(guardSharedExits{u: usageSvc})
 	securitySvc.UseNodeSide(guardNode{n: nodeSvc, d: securitySvc, u: usageSvc, s: subSvc})
+	securitySvc.UseCoUseController(guardCoUse{sub: subSvc, node: nodeSvc, usage: usageSvc, settings: settingsSvc, catalog: catalogSvc, auth: authSvc})
+	securitySvc.UseCanarySecret(keys.Derive("pandora/hmac/guard-canary/v1", 32))
+	securitySvc.UseCanarySubLookup(guardCanarySubs{sub: subSvc, settings: settingsSvc, node: nodeSvc})
+	usageSvc.UseSourceClassifier(securitySvc)
+	usageSvc.UseDisconnectFloor(securitySvc)
 	securitySvc.UsePaid(orderSvc)
 	authSvc.UseLoginObserver(guardSources{g: securitySvc})
 	identitySvc.UseRegistrationObserver(guardSources{g: securitySvc})

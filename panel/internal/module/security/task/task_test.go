@@ -35,6 +35,15 @@ type fakeSvc struct {
 
 	purges   int
 	purgeErr error
+
+	coUseRuns int
+	coUseRet  service.CoUseEnforceResult
+	coUseErr  error
+}
+
+func (f *fakeSvc) EnforceCoUseDisconnects(_ context.Context) (service.CoUseEnforceResult, error) {
+	f.coUseRuns++
+	return f.coUseRet, f.coUseErr
 }
 
 func (f *fakeSvc) PurgeRetention(_ context.Context) error {
@@ -82,7 +91,7 @@ func optsOf(p []asynq.Option) (queue string, retry int, unique, timeout time.Dur
 // 五个任务都在，类型名与迁入前相同（已在队列与调度里，不能改）。
 func TestPeriodicTypes(t *testing.T) {
 	ps := New(&fakeSvc{}).Periodic()
-	want := []string{"node:defense_publish", "node:defense_decide", "node:crowdsec_sync", "node:defense_alerts", "node:defense_daily", "retention:security"}
+	want := []string{"node:defense_publish", "node:defense_decide", "node:crowdsec_sync", "node:defense_alerts", "node:defense_daily", "retention:security", "guard:couse_enforce"}
 	if len(ps) != len(want) {
 		t.Fatalf("periodic: got %d want %d", len(ps), len(want))
 	}
@@ -249,5 +258,35 @@ func TestCrowdSecSyncScheduleAndWrapsError(t *testing.T) {
 	err := New(&fakeSvc{crowdsecErr: sentinel}).crowdsecSync(context.Background(), asynq.NewTask(TypeCrowdSecSync, nil))
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("errors.Is: %v", err)
+	}
+}
+
+func TestCoUseEnforceScheduleAndWrapsError(t *testing.T) {
+	var e *jobs.Periodic
+	ps := New(&fakeSvc{}).Periodic()
+	for i := range ps {
+		if ps[i].Type == TypeCoUseEnforce {
+			e = &ps[i]
+		}
+	}
+	if e == nil || e.Cronspec != "@every 1m" {
+		t.Fatalf("couse enforce periodic = %+v", e)
+	}
+	queue, retry, unique, timeout := optsOf(e.Opts)
+	if queue != "low" || retry != 0 || unique != 50*time.Second || timeout != time.Minute {
+		t.Fatalf("couse enforce opts: queue=%q retry=%d unique=%v timeout=%v", queue, retry, unique, timeout)
+	}
+	fp := &fakeSvc{coUseRet: service.CoUseEnforceResult{Disconnected: 1, Restored: 2}}
+	if err := New(fp).coUseEnforce(context.Background(), asynq.NewTask(TypeCoUseEnforce, nil)); err != nil || fp.coUseRuns != 1 {
+		t.Fatalf("couse enforce: err=%v runs=%d", err, fp.coUseRuns)
+	}
+	sentinel := errors.New("couse down")
+	if err := New(&fakeSvc{coUseErr: sentinel}).coUseEnforce(context.Background(), asynq.NewTask(TypeCoUseEnforce, nil)); !errors.Is(err, sentinel) {
+		t.Fatalf("errors.Is: %v", err)
+	}
+	mux := asynq.NewServeMux()
+	New(&fakeSvc{}).Register(mux)
+	if _, pattern := mux.Handler(asynq.NewTask(TypeCoUseEnforce, nil)); pattern != TypeCoUseEnforce {
+		t.Fatalf("没注册到 mux：%q", pattern)
 	}
 }

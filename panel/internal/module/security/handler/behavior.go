@@ -35,6 +35,11 @@ type BehaviorService interface {
 	CompareSnapshots(ctx context.Context, caseID, a, b uuid.UUID) (service.SnapshotDiff, error)
 	SuspendFromCase(ctx context.Context, caseID uuid.UUID, reason string) error
 	RestoreFromCase(ctx context.Context, caseID uuid.UUID) error
+	ListReviewQueue(ctx context.Context, limit, offset int) ([]service.ReviewQueueItem, int64, error)
+	ApproveWatchGroup(ctx context.Context, userID uuid.UUID, in service.ApproveWatchInput) (service.CanaryBindingView, error)
+	ListCanaryBindings(ctx context.Context, status string, limit, offset int) ([]service.CanaryBindingView, int64, error)
+	RollbackCanaryBinding(ctx context.Context, bindingID, reason string) (service.CanaryBindingView, error)
+	ListCoUseDisconnects(ctx context.Context, activeOnly bool, limit, offset int) ([]service.CoUseDisconnectView, int64, error)
 }
 
 var _ BehaviorService = (*service.Service)(nil)
@@ -55,6 +60,7 @@ func (h *Handler) registerBehavior(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/guard/cases/:id/diff", k.RequireAuth, h.diffSnapshots)
 	v1.POST("/guard/cases/:id/suspend", k.RequireAuth, k.Idempotency("guard_case_suspend"), h.suspendFromCase)
 	v1.POST("/guard/cases/:id/restore", k.RequireAuth, k.Idempotency("guard_case_restore"), h.restoreFromCase)
+	h.registerGuardV2(v1, k)
 }
 
 func (h *Handler) behavior() BehaviorService { return h.svc }
@@ -185,18 +191,26 @@ type hitDTO struct {
 }
 
 type verdictDTO struct {
-	UserID        uuid.UUID  `json:"user_id"`
-	Email         string     `json:"email"`
-	Verdict       string     `json:"verdict"`
-	Score         int        `json:"score"`
-	Rules         int        `json:"rules"`
-	Strong        bool       `json:"strong"`
-	UpdatedAt     time.Time  `json:"updated_at"`
-	Review        string     `json:"review"`
-	ReviewedAt    *time.Time `json:"reviewed_at"`
-	ReviewedUntil *time.Time `json:"reviewed_until"`
-	OpenCase      *uuid.UUID `json:"open_case"`
-	Hits          []hitDTO   `json:"hits"`
+	UserID               uuid.UUID       `json:"user_id"`
+	Email                string          `json:"email"`
+	Verdict              string          `json:"verdict"`
+	Score                int             `json:"score"`
+	Rules                int             `json:"rules"`
+	Strong               bool            `json:"strong"`
+	Disposition          string          `json:"disposition"`
+	PrimaryTrack         string          `json:"primary_track"`
+	LeakScore            int             `json:"leak_score"`
+	AbuseScore           int             `json:"abuse_score"`
+	ResellScore          int             `json:"resell_score"`
+	ManualReviewRequired bool            `json:"manual_review_required"`
+	ArchiveOnlyNote      string          `json:"archive_only_note"`
+	V2Evidence           json.RawMessage `json:"v2_evidence,omitempty"`
+	UpdatedAt            time.Time       `json:"updated_at"`
+	Review               string          `json:"review"`
+	ReviewedAt           *time.Time      `json:"reviewed_at"`
+	ReviewedUntil        *time.Time      `json:"reviewed_until"`
+	OpenCase             *uuid.UUID      `json:"open_case"`
+	Hits                 []hitDTO        `json:"hits"`
 }
 
 func (h *Handler) listVerdicts(c *gin.Context) {
@@ -212,13 +226,7 @@ func (h *Handler) listVerdicts(c *gin.Context) {
 	}
 	out := make([]verdictDTO, 0, len(rows))
 	for _, v := range rows {
-		d := verdictDTO{UserID: v.UserID, Email: v.Email, Verdict: v.Verdict, Score: v.Score, Rules: v.Rules, Strong: v.Strong,
-			UpdatedAt: v.UpdatedAt, Review: v.Review, ReviewedAt: v.ReviewedAt, ReviewedUntil: v.ReviewedUntil, OpenCase: v.OpenCase,
-			Hits: make([]hitDTO, 0, len(v.Hits))}
-		for _, x := range v.Hits {
-			d.Hits = append(d.Hits, hitDTO(x))
-		}
-		out = append(out, d)
+		out = append(out, verdictToDTO(v))
 	}
 	httpx.OK(c, verdictsResponse{Verdicts: out, Total: total})
 }
