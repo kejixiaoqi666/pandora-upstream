@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -9,15 +10,22 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
 
 	"github.com/aegispanel/aegis/internal/module/security/model"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
 const (
-	coUseThrottleKickKbps = 1
-	coUseStrictFloorPad   = 1000
-	coUseReasonDisabled   = "开关关闭"
-	coUseReasonExpired    = "到期自动恢复"
+	coUseThrottleKickKbps     = 1
+	coUseStrictFloorPad       = 1000
+	coUseReasonDisabled       = "开关关闭"
+	coUseReasonExpired        = "到期自动恢复"
+	coUseReasonManualOverride = "限速已被人工修改，未还原"
+	coUseReasonKickFailed     = "下发限速失败回滚"
+	coUsePendingMaxAge        = 5 * time.Minute
+	coUsePendingRedisKey      = "guard:couse:pending"
 )
 
 // CoUseExitSample 是单个在线出口观测：Own 表示自家服务器或登记的自建中转，Relay 表示高共现共用中转出口。
@@ -67,6 +75,8 @@ type CoUseRestoreAction struct {
 type CoUsePlan struct {
 	Disconnects []CoUseDisconnectAction
 	Restores    []CoUseRestoreAction
+	// Pending 保存本轮处于「第 1 次超限待确认」的订阅及其首次超限时刻，供下一轮连续命中判定使用。
+	Pending map[uuid.UUID]time.Time
 }
 
 // CleanCoUseExitKey 将出口地址规范化为「单出口设备键」：
@@ -128,10 +138,10 @@ func cloneIntPtr(p *int) *int {
 }
 
 // DecideCoUseDisconnects 执行家庭合用超限短时断连纯决策（无副作用，可确定性重放）：
-//   - !enabled：全部未恢复活跃租约进 Restores（Reason="开关关闭"），不产生任何新断连；
+//   - !enabled：全部未恢复活跃租约进 Restores（Reason="开关关闭"），不产生任何新断连并清空待观察集合；
 //   - enabled：已到期租约（BlockedUntil <= now）进 Restores；仍在有效期内的活跃租约保持不动（防重复建租约污染原限速）；
-//     对 CleanExitCount > DeviceLimit（且 !IsAdmin && DeviceLimit > 0）生成默认 5 分钟短时断连租约。
-func DecideCoUseDisconnects(now time.Time, snaps []CoUseSubSnapshot, active []model.CoUseDisconnectRow, enabled bool, duration time.Duration) CoUsePlan {
+//     对 CleanExitCount > DeviceLimit（且 !IsAdmin && DeviceLimit > 0），首次仅记录进 Pending，连续第 2 轮且间隔不超过 coUsePendingMaxAge 仍超限才生成断连租约（消除单次切换网络尖峰）。
+func DecideCoUseDisconnects(now time.Time, snaps []CoUseSubSnapshot, active []model.CoUseDisconnectRow, pending map[uuid.UUID]time.Time, enabled bool, duration time.Duration) CoUsePlan {
 	u := now.UTC()
 	if duration <= 0 {
 		duration = time.Duration(defaultCouseDisconnectMinutes) * time.Minute
@@ -139,6 +149,7 @@ func DecideCoUseDisconnects(now time.Time, snaps []CoUseSubSnapshot, active []mo
 	plan := CoUsePlan{
 		Disconnects: []CoUseDisconnectAction{},
 		Restores:    []CoUseRestoreAction{},
+		Pending:     map[uuid.UUID]time.Time{},
 	}
 	if !enabled {
 		for _, row := range active {
@@ -180,15 +191,22 @@ func DecideCoUseDisconnects(now time.Time, snaps []CoUseSubSnapshot, active []mo
 		stillBlocked[row.SubscriptionID] = true
 	}
 
+	seenSnap := make(map[uuid.UUID]bool, len(snaps))
 	for _, snap := range snaps {
-		if snap.IsAdmin || snap.DeviceLimit <= 0 {
+		if snap.IsAdmin || snap.DeviceLimit <= 0 || seenSnap[snap.SubscriptionID] {
 			continue
 		}
+		seenSnap[snap.SubscriptionID] = true
 		if stillBlocked[snap.SubscriptionID] || justRestored[snap.SubscriptionID] {
 			continue
 		}
 		cleanExits := CleanCoUseExitCount(snap)
 		if cleanExits <= snap.DeviceLimit {
+			continue
+		}
+		firstSeen, wasPending := pending[snap.SubscriptionID]
+		if !wasPending || firstSeen.IsZero() || u.Before(firstSeen) || u.Sub(firstSeen) > coUsePendingMaxAge {
+			plan.Pending[snap.SubscriptionID] = u
 			continue
 		}
 		plan.Disconnects = append(plan.Disconnects, CoUseDisconnectAction{
@@ -203,6 +221,18 @@ func DecideCoUseDisconnects(now time.Time, snaps []CoUseSubSnapshot, active []mo
 		})
 	}
 	return plan
+}
+
+// resolveCoUseRestore 在恢复前核对当前限速覆盖：只有仍处于本功能下发的 1 kbps 时才还原回 PrevThrottleKbps；
+// 若管理员期间人工改过（变成其他值或清空为跟随套餐），保留当前值并标注 coUseReasonManualOverride。
+func resolveCoUseRestore(r CoUseRestoreAction, current *CoUseSubMeta) (shouldRestoreThrottle bool, reason string) {
+	if !r.ThrottleApplied || current == nil {
+		return false, r.Reason
+	}
+	if current.ThrottleOverride != nil && *current.ThrottleOverride == coUseThrottleKickKbps {
+		return true, r.Reason
+	}
+	return false, coUseReasonManualOverride
 }
 
 // CoUseSubMeta 是订阅侧返回的设备上限、管理员身份与当前限速策略元数据。
@@ -274,8 +304,77 @@ type CoUseEnforceResult struct {
 	Restored     int
 }
 
+func (s *Service) loadCoUsePending(ctx context.Context) map[uuid.UUID]time.Time {
+	s.coUseMu.Lock()
+	loaded := s.coUsePendingLoaded
+	out := make(map[uuid.UUID]time.Time, len(s.coUsePending))
+	for k, v := range s.coUsePending {
+		out[k] = v
+	}
+	s.coUseMu.Unlock()
+
+	if loaded || s.redis == nil {
+		return out
+	}
+
+	raw, err := s.redis.Get(ctx, coUsePendingRedisKey).Bytes()
+	if err != nil {
+		if !errors.Is(err, redis.Nil) {
+			plog.From(ctx).Warn("读取合用待观察防抖状态失败", zap.Error(err))
+		}
+		return out
+	}
+	var cached map[uuid.UUID]time.Time
+	if jerr := json.Unmarshal(raw, &cached); jerr != nil {
+		plog.From(ctx).Warn("反序列化合用待观察防抖状态失败", zap.Error(jerr))
+		return out
+	}
+	s.coUseMu.Lock()
+	if !s.coUsePendingLoaded {
+		s.coUsePending = cached
+		s.coUsePendingLoaded = true
+	}
+	out = make(map[uuid.UUID]time.Time, len(s.coUsePending))
+	for k, v := range s.coUsePending {
+		out[k] = v
+	}
+	s.coUseMu.Unlock()
+	return out
+}
+
+func (s *Service) saveCoUsePending(ctx context.Context, next map[uuid.UUID]time.Time) {
+	cp := make(map[uuid.UUID]time.Time, len(next))
+	for k, v := range next {
+		cp[k] = v
+	}
+	s.coUseMu.Lock()
+	s.coUsePending = cp
+	s.coUsePendingLoaded = true
+	s.coUseMu.Unlock()
+
+	if s.redis == nil {
+		return
+	}
+	if len(cp) == 0 {
+		if err := s.redis.Del(ctx, coUsePendingRedisKey).Err(); err != nil && !errors.Is(err, redis.Nil) {
+			plog.From(ctx).Warn("清空合用待观察防抖缓存失败", zap.Error(err))
+		}
+		return
+	}
+	raw, err := json.Marshal(cp)
+	if err != nil {
+		return
+	}
+	if err := s.redis.Set(ctx, coUsePendingRedisKey, raw, coUsePendingMaxAge+time.Minute).Err(); err != nil {
+		plog.From(ctx).Warn("写入合用待观察防抖缓存失败", zap.Error(err))
+	}
+}
+
 // EnforceCoUseDisconnects 执行一轮家庭合用超额短时断连与到期/关开关恢复（每分钟由 guard:couse_enforce 调度，关开关时亦同步调用）。
 func (s *Service) EnforceCoUseDisconnects(ctx context.Context) (CoUseEnforceResult, error) {
+	s.coUseBusy.Lock()
+	defer s.coUseBusy.Unlock()
+
 	var res CoUseEnforceResult
 	if s.repo == nil {
 		return res, nil
@@ -337,20 +436,56 @@ func (s *Service) EnforceCoUseDisconnects(ctx context.Context) (CoUseEnforceResu
 		}
 	}
 
-	plan := DecideCoUseDisconnects(now, snaps, active, st.CouseDisconnect, dur)
+	pending := s.loadCoUsePending(ctx)
+	plan := DecideCoUseDisconnects(now, snaps, active, pending, st.CouseDisconnect, dur)
+	s.saveCoUsePending(ctx, plan.Pending)
+
 	var errsList []error
 	needStrictRecheck := false
 
-	for _, r := range plan.Restores {
-		if r.ThrottleApplied && s.couse != nil {
-			if err := s.couse.RestoreThrottle(ctx, r.SubscriptionID, r.PrevThrottleKbps); err != nil {
-				errsList = append(errsList, fmt.Errorf("恢复订阅 %s 限速: %w", r.SubscriptionID, err))
-				continue
+	var restoreMetas map[uuid.UUID]CoUseSubMeta
+	var restoreMetaErr error
+	if s.couse != nil {
+		seenRestore := make(map[uuid.UUID]bool)
+		var restoreSubIDs []uuid.UUID
+		for _, r := range plan.Restores {
+			if r.ThrottleApplied && !seenRestore[r.SubscriptionID] {
+				seenRestore[r.SubscriptionID] = true
+				restoreSubIDs = append(restoreSubIDs, r.SubscriptionID)
 			}
-		} else if !r.ThrottleApplied {
+		}
+		if len(restoreSubIDs) > 0 {
+			restoreMetas, restoreMetaErr = s.couse.SubDeviceLimits(ctx, restoreSubIDs)
+			if restoreMetaErr != nil {
+				errsList = append(errsList, fmt.Errorf("恢复前查询订阅当前限速: %w", restoreMetaErr))
+			}
+		}
+	}
+
+	for _, r := range plan.Restores {
+		reason := r.Reason
+		if r.ThrottleApplied {
+			if s.couse != nil {
+				if restoreMetaErr != nil {
+					continue
+				}
+				var curMeta *CoUseSubMeta
+				if m, ok := restoreMetas[r.SubscriptionID]; ok {
+					curMeta = &m
+				}
+				shouldRestore, resolvedReason := resolveCoUseRestore(r, curMeta)
+				reason = resolvedReason
+				if shouldRestore {
+					if err := s.couse.RestoreThrottle(ctx, r.SubscriptionID, r.PrevThrottleKbps); err != nil {
+						errsList = append(errsList, fmt.Errorf("恢复订阅 %s 限速: %w", r.SubscriptionID, err))
+						continue
+					}
+				}
+			}
+		} else {
 			needStrictRecheck = true
 		}
-		ok, err := s.repo.RestoreCoUseDisconnect(ctx, r.LeaseID, r.RestoredAt, r.Reason)
+		ok, err := s.repo.RestoreCoUseDisconnect(ctx, r.LeaseID, r.RestoredAt, reason)
 		if err != nil {
 			errsList = append(errsList, fmt.Errorf("标记租约 %s 已恢复: %w", r.LeaseID, err))
 			continue
@@ -362,14 +497,6 @@ func (s *Service) EnforceCoUseDisconnects(ctx context.Context) (CoUseEnforceResu
 
 	for _, d := range plan.Disconnects {
 		throttleApplied := !d.PolicyStrict
-		if throttleApplied && s.couse != nil {
-			if err := s.couse.ApplyThrottleKick(ctx, d.SubscriptionID, coUseThrottleKickKbps); err != nil {
-				errsList = append(errsList, fmt.Errorf("应用订阅 %s 合用限速断连: %w", d.SubscriptionID, err))
-				continue
-			}
-		} else if d.PolicyStrict {
-			needStrictRecheck = true
-		}
 		row := model.CoUseDisconnectRow{
 			ID:               uuid.New(),
 			SubscriptionID:   d.SubscriptionID,
@@ -382,13 +509,20 @@ func (s *Service) EnforceCoUseDisconnects(ctx context.Context) (CoUseEnforceResu
 			PrevThrottleKbps: d.PrevThrottleKbps,
 		}
 		if err := s.repo.InsertCoUseDisconnect(ctx, &row); err != nil {
-			if throttleApplied && s.couse != nil {
-				if rerr := s.couse.RestoreThrottle(ctx, d.SubscriptionID, d.PrevThrottleKbps); rerr != nil {
-					errsList = append(errsList, fmt.Errorf("写入失败后回滚订阅 %s 限速: %w", d.SubscriptionID, rerr))
-				}
-			}
 			errsList = append(errsList, fmt.Errorf("写入订阅 %s 断连租约: %w", d.SubscriptionID, err))
 			continue
+		}
+		if throttleApplied && s.couse != nil {
+			if err := s.couse.ApplyThrottleKick(ctx, d.SubscriptionID, coUseThrottleKickKbps); err != nil {
+				if _, rerr := s.repo.RestoreCoUseDisconnect(ctx, row.ID, now, coUseReasonKickFailed); rerr != nil {
+					errsList = append(errsList, fmt.Errorf("应用订阅 %s 合用限速断连失败且回滚租约失败: kick=%w, rollback=%v", d.SubscriptionID, err, rerr))
+					continue
+				}
+				errsList = append(errsList, fmt.Errorf("应用订阅 %s 合用限速断连: %w", d.SubscriptionID, err))
+				continue
+			}
+		} else if d.PolicyStrict {
+			needStrictRecheck = true
 		}
 		res.Disconnected++
 	}

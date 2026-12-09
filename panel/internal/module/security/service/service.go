@@ -170,12 +170,16 @@ type Service struct {
 	defSigner defenseSignerCache
 
 	// Guard v2 扫描净化、家庭合用短时断连与唯一诱饵持久化可选端口
-	sharedExit   SharedExitChecker
-	suppressedMu sync.Mutex
-	suppressedBy map[uuid.UUID]int
-	couse        CoUsePort
-	canarySecret []byte
-	canarySubs   CanarySubLookup
+	sharedExit         SharedExitChecker
+	suppressedMu       sync.Mutex
+	suppressedBy       map[uuid.UUID]int
+	couse              CoUsePort
+	coUseBusy          sync.Mutex
+	coUseMu            sync.Mutex
+	coUsePending       map[uuid.UUID]time.Time
+	coUsePendingLoaded bool
+	canarySecret       []byte
+	canarySubs         CanarySubLookup
 }
 
 // New 构造 guard service；lim 为 nil 时不做按来源 IP 的额外限流。

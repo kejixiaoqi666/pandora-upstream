@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 )
 
@@ -38,6 +40,8 @@ type fakeCoUseController struct {
 	kicked   map[uuid.UUID]int
 	restored map[uuid.UUID]*int
 	rechecks int
+	kickErr  error
+	onKick   func(subID uuid.UUID, kbps int)
 }
 
 func (f *fakeCoUseController) OnlineWindow(context.Context) time.Duration { return 5 * time.Minute }
@@ -57,10 +61,21 @@ func (f *fakeCoUseController) CleanExitCounts(context.Context, time.Time) ([]CoU
 }
 
 func (f *fakeCoUseController) ApplyThrottleKick(_ context.Context, subID uuid.UUID, kbps int) error {
+	if f.onKick != nil {
+		f.onKick(subID, kbps)
+	}
+	if f.kickErr != nil {
+		return f.kickErr
+	}
 	if f.kicked == nil {
 		f.kicked = map[uuid.UUID]int{}
 	}
 	f.kicked[subID] = kbps
+	if m, ok := f.metas[subID]; ok {
+		k := kbps
+		m.ThrottleOverride = &k
+		f.metas[subID] = m
+	}
 	return nil
 }
 
@@ -68,7 +83,11 @@ func (f *fakeCoUseController) RestoreThrottle(_ context.Context, subID uuid.UUID
 	if f.restored == nil {
 		f.restored = map[uuid.UUID]*int{}
 	}
-	f.restored[subID] = prev
+	f.restored[subID] = cloneIntPtr(prev)
+	if m, ok := f.metas[subID]; ok {
+		m.ThrottleOverride = cloneIntPtr(prev)
+		f.metas[subID] = m
+	}
 	return nil
 }
 
@@ -238,15 +257,22 @@ func TestCoUseEnforceAndSettingsDisableRollbackPG(t *testing.T) {
 		t.Fatalf("默认关闭不应断连：res=%+v err=%v", res, err)
 	}
 
-	// 开启开关（5 分钟）：触发 1kbps 限速踢线并持久化租约
+	// 开启开关（5 分钟）：第 1 轮超限仅进待观察、不断连；连续第 2 轮（1 分钟后）仍超限才下发 1kbps 并持久化租约
+	curNow := e.svc.clock()
+	e.svc.now = func() time.Time { return curNow }
 	st.CouseDisconnect = true
 	st.CouseDisconnectMinutes = 5
 	if _, err := e.svc.SaveSettings(e.ctx, st, "开启合用短时断连"); err != nil {
 		t.Fatal(err)
 	}
+	res1, err := e.svc.EnforceCoUseDisconnects(e.ctx)
+	if err != nil || res1.Disconnected != 0 || len(ctrl.kicked) != 0 {
+		t.Fatalf("单次超限应仅进入待观察、不应断连：res=%+v kicked=%v err=%v", res1, ctrl.kicked, err)
+	}
+	curNow = curNow.Add(time.Minute)
 	res, err := e.svc.EnforceCoUseDisconnects(e.ctx)
 	if err != nil || res.Disconnected != 1 {
-		t.Fatalf("开启后应断连 1 份超限订阅：res=%+v err=%v", res, err)
+		t.Fatalf("连续 2 轮超限后应断连 1 份超限订阅：res=%+v err=%v", res, err)
 	}
 	if ctrl.kicked[subID] != 1 {
 		t.Fatalf("loose 策略应设 1kbps 限速，得 %v", ctrl.kicked)
@@ -271,5 +297,198 @@ func TestCoUseEnforceAndSettingsDisableRollbackPG(t *testing.T) {
 	}
 	if ptr, ok := ctrl.restored[subID]; !ok || ptr == nil || *ptr != 80000 {
 		t.Fatalf("关闭开关应立即恢复原限速 80000 kbps：%+v", ctrl.restored)
+	}
+}
+
+func TestCoUseLeaseBeforeThrottleAndRestartRecoveryPG(t *testing.T) {
+	e := newPGEnv(t)
+	u := e.user("couse-restart@example.test")
+	subID := uuid.New()
+	prevKbps := 80000
+	curNow := e.svc.clock()
+	e.svc.now = func() time.Time { return curNow }
+
+	var kickSawLease bool
+	ctrl := &fakeCoUseController{
+		metas: map[uuid.UUID]CoUseSubMeta{
+			subID: {
+				SubscriptionID:   subID,
+				UserID:           u,
+				DeviceLimit:      2,
+				ThrottleOverride: &prevKbps,
+			},
+		},
+		counts: []CoUseExitCount{{SubscriptionID: subID, CleanExits: 4}},
+	}
+	ctrl.onKick = func(gotSub uuid.UUID, kbps int) {
+		if gotSub != subID || kbps != 1 {
+			return
+		}
+		active, total, err := e.svc.ListCoUseDisconnects(e.ctx, true, 10, 0)
+		if err == nil && total == 1 && len(active) == 1 && active[0].SubscriptionID == subID && active[0].ThrottleApplied {
+			kickSawLease = true
+		}
+	}
+	e.svc.UseCoUseController(ctrl)
+
+	st, err := e.svc.GetSettings(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.CouseDisconnect = true
+	st.CouseDisconnectMinutes = 5
+	if _, err := e.svc.SaveSettings(e.ctx, st, "测试先写租约再限速与重启恢复"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 下发限速失败时，刚插入的租约必须立即回滚为已恢复，避免残留悬空租约
+	ctrl.kickErr = errors.New("mock throttle write timeout")
+	if res, err := e.svc.EnforceCoUseDisconnects(e.ctx); err != nil || res.Disconnected != 0 {
+		t.Fatalf("第 1 轮仅待观察不应失败或断连：res=%+v err=%v", res, err)
+	}
+	curNow = curNow.Add(time.Minute)
+	resFail, err := e.svc.EnforceCoUseDisconnects(e.ctx)
+	if err == nil || resFail.Disconnected != 0 {
+		t.Fatalf("ApplyThrottleKick 失败应返回错误且不计 Disconnected：res=%+v err=%v", resFail, err)
+	}
+	if !kickSawLease {
+		t.Fatal("必须在 ApplyThrottleKick 调用前先把租约写入 PostgreSQL")
+	}
+	activeOnFail, totalActiveFail, err := e.svc.ListCoUseDisconnects(e.ctx, true, 10, 0)
+	if err != nil || totalActiveFail != 0 || len(activeOnFail) != 0 {
+		t.Fatalf("限速失败回滚后不应残留活跃租约：total=%d rows=%+v err=%v", totalActiveFail, activeOnFail, err)
+	}
+	histFail, _, err := e.svc.ListCoUseDisconnects(e.ctx, false, 10, 0)
+	if err != nil || len(histFail) != 1 || histFail[0].RestoreReason != coUseReasonKickFailed {
+		t.Fatalf("限速失败回滚租约原因不对：rows=%+v err=%v", histFail, err)
+	}
+
+	// 2. 重新通过两轮确认写明租约并下发 1 kbps 成功后，构造全新 Service 模拟进程重启，验证到期后能正常恢复原限速
+	ctrl.kickErr = nil
+	kickSawLease = false
+	curNow = curNow.Add(time.Minute)
+	if res, err := e.svc.EnforceCoUseDisconnects(e.ctx); err != nil || res.Disconnected != 0 {
+		t.Fatalf("重新进入第 1 轮待观察失败：res=%+v err=%v", res, err)
+	}
+	curNow = curNow.Add(time.Minute)
+	if res, err := e.svc.EnforceCoUseDisconnects(e.ctx); err != nil || res.Disconnected != 1 {
+		t.Fatalf("连续第 2 轮应成功写入租约并下发 1kbps：res=%+v err=%v", res, err)
+	}
+	if !kickSawLease || ctrl.kicked[subID] != 1 {
+		t.Fatalf("应先落库再下发 1kbps：sawLease=%v kicked=%v", kickSawLease, ctrl.kicked)
+	}
+
+	// 模拟面板/worker 重启：全新 Service 仅共享 DB 与控制器，无任何内存态
+	restartedSvc := New(e.svc.repo, e.svc.audit.(*auditsvc.Service), nil)
+	restartedSvc.UseTx(e.svc.tx)
+	restartedSvc.UseBehavior(e.src, e.svc.dir, e.act)
+	restartedSvc.UseCoUseController(ctrl)
+	restartedSvc.now = func() time.Time { return curNow }
+
+	// 未满 5 分钟前重启后巡检：保持租约与 1 kbps
+	curNow = curNow.Add(3 * time.Minute)
+	if resMid, err := restartedSvc.EnforceCoUseDisconnects(e.ctx); err != nil || resMid.Restored != 0 {
+		t.Fatalf("重启后未到期不应提前恢复：res=%+v err=%v", resMid, err)
+	}
+	// 满 5 分钟后：重启后的 Service 通过 Postgres 租约自动还原 80000 kbps 并释放租约
+	curNow = curNow.Add(2 * time.Minute)
+	resRestore, err := restartedSvc.EnforceCoUseDisconnects(e.ctx)
+	if err != nil || resRestore.Restored != 1 {
+		t.Fatalf("重启后到期应自动恢复 1 条租约：res=%+v err=%v", resRestore, err)
+	}
+	if ptr, ok := ctrl.restored[subID]; !ok || ptr == nil || *ptr != 80000 {
+		t.Fatalf("重启恢复后应还原回原限速 80000 kbps：%+v", ctrl.restored)
+	}
+	if ptr := ctrl.metas[subID].ThrottleOverride; ptr == nil || *ptr != 80000 {
+		t.Fatalf("控制器当前限速应恢复为 80000 kbps，得 %v", ptr)
+	}
+}
+
+func TestCoUseRestoreSkipsWhenAdminManuallyChangedThrottlePG(t *testing.T) {
+	e := newPGEnv(t)
+	u1 := e.user("couse-manual-edit@example.test")
+	u2 := e.user("couse-manual-clear@example.test")
+	sub1, sub2 := uuid.New(), uuid.New()
+	prev1, prev2 := 80000, 50000
+	curNow := e.svc.clock()
+	e.svc.now = func() time.Time { return curNow }
+
+	ctrl := &fakeCoUseController{
+		metas: map[uuid.UUID]CoUseSubMeta{
+			sub1: {SubscriptionID: sub1, UserID: u1, DeviceLimit: 2, ThrottleOverride: &prev1},
+			sub2: {SubscriptionID: sub2, UserID: u2, DeviceLimit: 2, ThrottleOverride: &prev2},
+		},
+		counts: []CoUseExitCount{{SubscriptionID: sub1, CleanExits: 4}},
+	}
+	e.svc.UseCoUseController(ctrl)
+
+	st, err := e.svc.GetSettings(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.CouseDisconnect = true
+	st.CouseDisconnectMinutes = 5
+	if _, err := e.svc.SaveSettings(e.ctx, st, "开启合用短时断连"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A. 到期路径：sub1 连续两轮超限触发 1kbps，期间管理员改为 2000kbps，5m 后自动巡检释放但不得覆写 2000kbps
+	if res, err := e.svc.EnforceCoUseDisconnects(e.ctx); err != nil || res.Disconnected != 0 {
+		t.Fatalf("sub1 第 1 轮应待观察：res=%+v err=%v", res, err)
+	}
+	curNow = curNow.Add(time.Minute)
+	if res, err := e.svc.EnforceCoUseDisconnects(e.ctx); err != nil || res.Disconnected != 1 {
+		t.Fatalf("sub1 第 2 轮应断连 1 份订阅：res=%+v err=%v", res, err)
+	}
+	manual2k := 2000
+	m1 := ctrl.metas[sub1]
+	m1.ThrottleOverride = &manual2k
+	ctrl.metas[sub1] = m1
+
+	curNow = curNow.Add(5 * time.Minute)
+	ctrl.counts = nil
+	resExp, err := e.svc.EnforceCoUseDisconnects(e.ctx)
+	if err != nil || resExp.Restored != 1 {
+		t.Fatalf("sub1 到期释放失败：res=%+v err=%v", resExp, err)
+	}
+
+	// B. 关开关路径：sub2 连续两轮超限触发 1kbps，期间管理员清空覆盖（nil），关开关立即释放但不得覆写回 50000
+	ctrl.counts = []CoUseExitCount{{SubscriptionID: sub2, CleanExits: 5}}
+	curNow = curNow.Add(time.Minute)
+	if res, err := e.svc.EnforceCoUseDisconnects(e.ctx); err != nil || res.Disconnected != 0 {
+		t.Fatalf("sub2 第 1 轮应待观察：res=%+v err=%v", res, err)
+	}
+	curNow = curNow.Add(time.Minute)
+	if res, err := e.svc.EnforceCoUseDisconnects(e.ctx); err != nil || res.Disconnected != 1 {
+		t.Fatalf("sub2 第 2 轮应断连 1 份订阅：res=%+v err=%v", res, err)
+	}
+	m2 := ctrl.metas[sub2]
+	m2.ThrottleOverride = nil
+	ctrl.metas[sub2] = m2
+
+	ctrl.counts = nil
+	st.CouseDisconnect = false
+	if _, err := e.svc.SaveSettings(e.ctx, st, "关闭触发提前释放"); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ctrl.restored) != 0 {
+		t.Fatalf("管理员手动改过限速后绝不能调用 RestoreThrottle 覆盖：%+v", ctrl.restored)
+	}
+	if ctrl.metas[sub1].ThrottleOverride == nil || *ctrl.metas[sub1].ThrottleOverride != 2000 {
+		t.Fatalf("sub1 人工新限速 2000 应完整保留，得 %v", ctrl.metas[sub1].ThrottleOverride)
+	}
+	if ctrl.metas[sub2].ThrottleOverride != nil {
+		t.Fatalf("sub2 人工清空限速(nil)应完整保留，得 %v", ctrl.metas[sub2].ThrottleOverride)
+	}
+
+	hist, total, err := e.svc.ListCoUseDisconnects(e.ctx, false, 10, 0)
+	if err != nil || total != 2 || len(hist) != 2 {
+		t.Fatalf("租约记录数不对：total=%d rows=%+v err=%v", total, hist, err)
+	}
+	for _, h := range hist {
+		if h.RestoreReason != coUseReasonManualOverride {
+			t.Fatalf("sub %s restore_reason = %q, want %q", h.SubscriptionID, h.RestoreReason, coUseReasonManualOverride)
+		}
 	}
 }
