@@ -20,23 +20,23 @@ type datasetFile struct {
 }
 
 type datasetUser struct {
-	ID              string                `json:"id"`
-	Label           string                `json:"label"`
-	LabelReason     string                `json:"label_reason"`
-	LabelAt         string                `json:"label_at"`
-	Verdict         *datasetVerdict       `json:"verdict"`
-	RuleHits        []datasetRuleHit      `json:"rule_hits"`
-	LoginSources    []datasetLoginSrc     `json:"login_sources"`
-	Usage30d        []datasetUsageDay     `json:"usage_30d"`
-	Subscriptions   []datasetSub          `json:"subscriptions"`
-	IPs             []datasetIP           `json:"ips"`
-	Events          []datasetEvent        `json:"events"`
-	Fetches         []datasetFetch        `json:"fetches"`
-	FetchSources7d  int                   `json:"fetch_sources_7d"`
-	DefenseSources  []datasetDefenseSrc   `json:"defense_sources"`
-	RelatedAccounts int                   `json:"related_accounts"`
-	NodeAccessTotal int                   `json:"node_access_total"`
-	NodeAccess      []datasetNodeAccess   `json:"node_access"`
+	ID              string              `json:"id"`
+	Label           string              `json:"label"`
+	LabelReason     string              `json:"label_reason"`
+	LabelAt         string              `json:"label_at"`
+	Verdict         *datasetVerdict     `json:"verdict"`
+	RuleHits        []datasetRuleHit    `json:"rule_hits"`
+	LoginSources    []datasetLoginSrc   `json:"login_sources"`
+	Usage30d        []datasetUsageDay   `json:"usage_30d"`
+	Subscriptions   []datasetSub        `json:"subscriptions"`
+	IPs             []datasetIP         `json:"ips"`
+	Events          []datasetEvent      `json:"events"`
+	Fetches         []datasetFetch      `json:"fetches"`
+	FetchSources7d  int                 `json:"fetch_sources_7d"`
+	DefenseSources  []datasetDefenseSrc `json:"defense_sources"`
+	RelatedAccounts int                 `json:"related_accounts"`
+	NodeAccessTotal int                 `json:"node_access_total"`
+	NodeAccess      []datasetNodeAccess `json:"node_access"`
 }
 
 type datasetVerdict struct {
@@ -152,13 +152,14 @@ type globalIPMeta struct {
 }
 
 func main() {
-	dataPath := flag.String("data", `C:\Users\AUAS\ai\collab\pandora-guard\data\dataset.json`, "脱敏 JSON 数据集路径（仓库外）")
-	outMD := flag.String("md", "", "可选：输出详细 Markdown 回放对照报告路径")
-	flag.Parse()
-
-	raw, err := os.ReadFile(*dataPath)
+	cfg, err := parseFlags(os.Args[1:])
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "读取数据集失败 %s: %v\n", *dataPath, err)
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(2)
+	}
+	raw, err := os.ReadFile(cfg.dataPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "读取数据集失败 %s: %v\n", cfg.dataPath, err)
 		os.Exit(1)
 	}
 	var ds datasetFile
@@ -181,12 +182,31 @@ func main() {
 	results := securitysvc.EvalBatchV2(now, inputs, securitysvc.DefaultV2Config())
 	report := renderReport(ds, byID, results)
 	fmt.Print(report)
-	if *outMD != "" {
-		if err := os.WriteFile(*outMD, []byte(report), 0644); err != nil {
-			fmt.Fprintf(os.Stderr, "写入报告失败 %s: %v\n", *outMD, err)
+	if cfg.outMD != "" {
+		if err := os.WriteFile(cfg.outMD, []byte(report), 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "写入报告失败 %s: %v\n", cfg.outMD, err)
 			os.Exit(1)
 		}
 	}
+}
+
+type replayFlags struct {
+	dataPath string
+	outMD    string
+}
+
+func parseFlags(args []string) (replayFlags, error) {
+	var cfg replayFlags
+	fs := flag.NewFlagSet("guard-replay", flag.ContinueOnError)
+	fs.StringVar(&cfg.dataPath, "data", "", "脱敏 JSON 数据集路径（必填，需位于仓库外部目录）")
+	fs.StringVar(&cfg.outMD, "md", "", "可选：输出详细 Markdown 回放对照报告路径")
+	if err := fs.Parse(args); err != nil {
+		return replayFlags{}, err
+	}
+	if strings.TrimSpace(cfg.dataPath) == "" {
+		return replayFlags{}, fmt.Errorf("缺少必填参数 -data（示例：go run ./cmd/guard-replay -data <DATA_DIR>/dataset.json）")
+	}
+	return cfg, nil
 }
 
 func parseRefTime(gen string) time.Time {
@@ -431,18 +451,18 @@ func renderReport(ds datasetFile, byID map[string]datasetUser, results []securit
 
 	labelOrder := []string{"运营认定内鬼", "复核后移出", "风控would_ban未处置", "风控watch", "随机正常付费"}
 	type cohortAgg struct {
-		n            int
-		oldNone      int
-		oldWatch     int
-		oldBan       int
-		v2None       int
-		v2Observe    int
-		v2CoUse      int
-		v2WatchGrp   int
-		v2Resell     int
-		v2Insider    int
-		v2Abuse      int
-		ownExcluded  int
+		n           int
+		oldNone     int
+		oldWatch    int
+		oldBan      int
+		v2None      int
+		v2Observe   int
+		v2CoUse     int
+		v2WatchGrp  int
+		v2Resell    int
+		v2Insider   int
+		v2Abuse     int
+		ownExcluded int
 	}
 	aggs := map[string]*cohortAgg{}
 	for _, l := range labelOrder {
@@ -537,6 +557,52 @@ func renderReport(ds datasetFile, byID map[string]datasetUser, results []securit
 			r.Evidence.Usage30dGB, r.Evidence.Usage7dGB, r.Evidence.ActiveUsageDays,
 			len(r.Evidence.DomesticProvinces), r.Evidence.CleanResMobNets, strings.Join(codes, ", "))
 	}
+	fmt.Fprintf(&b, "\n## 三、防循环论证说明与独立交叉证据命中拆解（运营认定内鬼 17 例）\n\n")
+	b.WriteString("| 账号 | 标签原因摘要 | 命中独立正交证据或自有出口洗白异常 | Guard v2 最终去向 |\n")
+	b.WriteString("|---|---|---|---|\n")
+	indepCount := 0
+	pureOrthoCount := 0
+	for _, u := range ds.Users {
+		if u.Label != "运营认定内鬼" {
+			continue
+		}
+		r := resByID[u.ID]
+		indep, hasPureOrtho := independentAtomsOf(r)
+		if len(indep) == 0 {
+			continue
+		}
+		indepCount++
+		if hasPureOrtho {
+			pureOrthoCount++
+		}
+		fmt.Fprintf(&b, "| %s | %s | %s | `%s` |\n", u.ID, shortText(u.LabelReason, 32), strings.Join(indep, ", "), r.Disposition)
+	}
+
 	b.WriteString("> 复现命令（需提供仓库外脱敏数据路径）：`cd panel && go run ./cmd/guard-replay -data <DATA_DIR>/dataset.json`\n")
 	return b.String()
+}
+
+func independentAtomsOf(v securitysvc.V2Verdict) ([]string, bool) {
+	var out []string
+	pureOrtho := false
+	for _, at := range v.Atoms {
+		switch at.Code {
+		case "insider_intel_exact", "insider_intel_net", "blacklist_fetch_hit",
+			"script_ua_fetch", "empty_ua_low_usage", "browser_dc_fetch",
+			"coordinated_cloud_cluster", "dedicated_node_scanner":
+			out = append(out, fmt.Sprintf("%s:%d", at.Code, at.Points))
+			pureOrtho = true
+		case "own_only_zero_usage_pull":
+			out = append(out, fmt.Sprintf("%s:%d", at.Code, at.Points))
+		}
+	}
+	return out, pureOrtho
+}
+
+func shortText(s string, maxRunes int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= maxRunes {
+		return string(r)
+	}
+	return string(r[:maxRunes]) + "…"
 }

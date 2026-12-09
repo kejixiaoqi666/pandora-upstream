@@ -82,7 +82,8 @@ type scoreInput struct {
 	ua          string
 	uaTrusted   bool // 管理员放行了这个 UA：不再按 UA 加分（UA 可伪造，来源分照算）
 	class       ipintel.Class
-	distinctIPs int // 同一令牌 24 小时内的不同来源 IP 数；不知道为 0
+	distinctIPs int  // 同一令牌 24 小时内的不同来源 IP 数；不知道为 0
+	ownExit     bool // 自家出口：免除地点（机房/Tor）与多 IP 离散加分，UA 行为异常分仍照算
 }
 
 // score 把线索加起来；why 是命中的线索简称（按固定顺序）。
@@ -91,13 +92,15 @@ func score(in scoreInput) (total int, why []string) {
 		total += p
 		why = append(why, name)
 	}
-	if p, name := classPoints(in.class); p > 0 {
-		total += p
-		why = append(why, name)
-	}
-	if in.distinctIPs >= manyIPsThreshold {
-		total += pointsManyIPs
-		why = append(why, fmt.Sprintf("ips_%d", in.distinctIPs))
+	if !in.ownExit {
+		if p, name := classPoints(in.class); p > 0 {
+			total += p
+			why = append(why, name)
+		}
+		if in.distinctIPs >= manyIPsThreshold {
+			total += pointsManyIPs
+			why = append(why, fmt.Sprintf("ips_%d", in.distinctIPs))
+		}
 	}
 	return total, why
 }

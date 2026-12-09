@@ -15,9 +15,9 @@ const (
 	TrackResell = "resell"
 
 	V2DispositionNone             = "none"              // 正常 / 无异常
-	V2DispositionCoUseWatch       = "co_use_watch"      // 家庭/熟人合用倾向（仅提示/限设备，不当内鬼）
+	V2DispositionCoUseWatch       = "co_use_watch"      // 家庭/熟人合用倾向（只提醒与引导加购设备额度，不当内鬼处置）
 	V2DispositionObserve          = "observe"           // 轻度异常观察
-	V2DispositionWatchGroup       = "watch_group"       // 建议进观察组下发诱饵（无损验证）
+	V2DispositionWatchGroup       = "watch_group"       // 进人工审核清单，操作员点击确认后才入观察组下发唯一诱饵（不自动入组）
 	V2DispositionResellAction     = "resell_action"     // 高置信商业倒卖（限流/换链/封禁候选）
 	V2DispositionInsiderCandidate = "insider_candidate" // 高置信内鬼/外泄（假线路+轮换节点身份候选）
 	V2DispositionAbuseBlock       = "abuse_block"       // 独占节点扫描/恶意爆破（源IP或账号阻断候选）
@@ -187,14 +187,16 @@ type V2EvidenceChain struct {
 
 // V2Verdict 是 Guard v2 对单账号的输出判定。
 type V2Verdict struct {
-	AccountID       string          `json:"account_id"`
-	IsResellerOwner bool            `json:"is_reseller_owner"`
-	Disposition     string          `json:"disposition"`
-	CompatVerdict   string          `json:"compat_verdict"` // "" / watch / would_ban（增量期兼容列）
-	PrimaryTrack    string          `json:"primary_track"`
-	Scores          V2TrackScores   `json:"scores"`
-	MaxScore        int             `json:"max_score"`
-	Strong          bool            `json:"strong"`
-	Evidence        V2EvidenceChain `json:"evidence"`
-	Atoms           []V2Atom        `json:"atoms"`
+	AccountID            string          `json:"account_id"`
+	IsResellerOwner      bool            `json:"is_reseller_owner"`
+	Disposition          string          `json:"disposition"`
+	CompatVerdict        string          `json:"compat_verdict"` // "" / watch / would_ban（增量期兼容列）
+	PrimaryTrack         string          `json:"primary_track"`
+	ManualReviewRequired bool            `json:"manual_review_required"` // 进人工审核清单，人点了才入组/处置
+	ArchiveOnlyNote      string          `json:"archive_only_note,omitempty"`
+	Scores               V2TrackScores   `json:"scores"`
+	MaxScore             int             `json:"max_score"`
+	Strong               bool            `json:"strong"`
+	Evidence             V2EvidenceChain `json:"evidence"`
+	Atoms                []V2Atom        `json:"atoms"`
 }

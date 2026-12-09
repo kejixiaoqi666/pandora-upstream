@@ -149,6 +149,7 @@ func simulateRows(ctx context.Context, s *Service, snap *snapshot, rows []FetchR
 		reason, kind := "", kindBlock
 		uaTrusted := containsAny(ua, sr.uaAllow)
 		lc := &lazyClass{s: s, addr: addr}
+		isOwn := snap.ownIPs != nil && addr.IsValid() && snap.ownIPs.has(addr)
 		if !sr.ipAllow.has(addr) {
 			switch {
 			case sr.ipDeny.has(addr):
@@ -162,17 +163,17 @@ func simulateRows(ctx context.Context, s *Service, snap *snapshot, rows []FetchR
 			case r.UserID != nil && !uaTrusted && isLinkPreview(ua):
 				reason = ReasonLinkPreview
 			}
-			if reason == "" && s.class != nil && (pol.blockDC || pol.blockScanner) {
+			if reason == "" && !isOwn && s.class != nil && (pol.blockDC || pol.blockScanner) {
 				reason, _ = s.classReason(ctx, pol, lc)
 			}
 			if reason == "" && snap.dailyPullLimit > 0 && pulls > snap.dailyPullLimit {
 				reason = ReasonDailyQuota
 			}
-			if reason == "" && pol.ipPerMin > 0 && perMinute[sourceNet(r.IP)] > pol.ipPerMin {
+			if reason == "" && pol.ipPerMin > 0 && !isOwn && perMinute[sourceNet(r.IP)] > pol.ipPerMin {
 				reason = ReasonRateIP
 			}
 			if reason == "" && scoring {
-				reason, _, kind = s.scoreReason(ctx, snap, r.UserAgent, uaTrusted, addr, lc, distinct)
+				reason, _, kind = s.scoreReason(ctx, snap, r.UserAgent, uaTrusted, addr, lc, distinct, isOwn)
 			}
 		}
 		switch {

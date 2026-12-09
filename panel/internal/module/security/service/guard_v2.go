@@ -522,27 +522,31 @@ func evalOneV2(now time.Time, a V2AccountInput, cloudPeers []string, cfg V2Confi
 	v.Scores.Resell = min(100, v.Scores.Resell)
 	v.MaxScore = max(v.Scores.Leak, max(v.Scores.Abuse, v.Scores.Resell))
 
-	// 多轨决策收敛
+	// 多轨决策收敛（按用户拍板方案A：watch_group 先进人工审核清单由人点确认才入组；co_use_watch 只提醒引导加购额度不当内鬼；大流量偶发黑名单仅留档）
 	switch {
 	case v.Scores.Leak >= cfg.LeakInsiderThreshold && (leakFamilies >= 2 || ev.InsiderExactHits > 0):
 		v.PrimaryTrack = TrackLeak
 		v.Disposition = V2DispositionInsiderCandidate
 		v.CompatVerdict = VerdictWouldBan
+		v.ManualReviewRequired = true
 		v.Strong = true
 	case v.Scores.Abuse >= cfg.AbuseBlockThreshold && abuseFamilies >= 1:
 		v.PrimaryTrack = TrackAbuse
 		v.Disposition = V2DispositionAbuseBlock
 		v.CompatVerdict = VerdictWouldBan
+		v.ManualReviewRequired = true
 		v.Strong = true
 	case v.Scores.Resell >= cfg.ResellActionThreshold && resellFamilies >= 2 && !realUsageDamped:
 		v.PrimaryTrack = TrackResell
 		v.Disposition = V2DispositionResellAction
 		v.CompatVerdict = VerdictWouldBan
+		v.ManualReviewRequired = true
 		v.Strong = true
 	case v.Scores.Leak >= cfg.LeakWatchGroupThreshold:
 		v.PrimaryTrack = TrackLeak
 		v.Disposition = V2DispositionWatchGroup
 		v.CompatVerdict = VerdictWatch
+		v.ManualReviewRequired = true
 	case v.Scores.Resell >= cfg.ResellCoUseThreshold:
 		v.PrimaryTrack = TrackResell
 		v.Disposition = V2DispositionCoUseWatch
@@ -560,7 +564,14 @@ func evalOneV2(now time.Time, a V2AccountInput, cloudPeers []string, cfg V2Confi
 	if v.Disposition == V2DispositionResellAction && a.Node.DomesticProvinces <= 2 && a.Node.CleanResMobNets <= 3 && ev.CleanNets24h < 10 {
 		v.Disposition = V2DispositionCoUseWatch
 		v.CompatVerdict = VerdictWatch
+		v.ManualReviewRequired = false
 		v.Strong = false
+	}
+
+	// 大流量真实用户偶发命中黑名单：仅在 Evidence/Atoms 只读留档，不弹窗、不处置
+	if realUsageDamped && ev.BlacklistHits > 0 && ev.BlacklistHits <= 4 &&
+		ev.InsiderExactHits == 0 && scriptPulls == 0 && len(cloudPeers) == 0 && v.Disposition == V2DispositionNone {
+		v.ArchiveOnlyNote = fmt.Sprintf("高活跃真实消费用户偶发命中黑名单 %d 次：仅留档，不弹窗不处置", ev.BlacklistHits)
 	}
 
 	ev.Summary = buildV2Summary(v)

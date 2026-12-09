@@ -32,10 +32,10 @@ func TestReplayConverterAndReportFormat(t *testing.T) {
 				},
 			},
 			{
-				ID:          "U-SYN-INSIDER",
-				Label:       "运营认定内鬼",
-				LabelReason: "synthetic intel hit",
-				Usage30d:    []datasetUsageDay{{Day: "2026-12-08", GB: 0}},
+				ID:            "U-SYN-INSIDER",
+				Label:         "运营认定内鬼",
+				LabelReason:   "synthetic intel hit",
+				Usage30d:      []datasetUsageDay{{Day: "2026-12-08", GB: 0}},
 				Subscriptions: []datasetSub{{Status: "active"}},
 				Fetches: []datasetFetch{
 					{IP: datasetFetchIP{ID: "IP-risk-1", Net: "NET-risk", V: 4, InsiderSrc: true}, UA: "Clash.Meta/v2.0", Family: "clash", Result: "ok", At: "2026-12-08T01:00:00Z"},
@@ -64,7 +64,13 @@ func TestReplayConverterAndReportFormat(t *testing.T) {
 		t.Fatalf("unexpected batch replay results: %+v", res)
 	}
 	report := renderReport(ds, byID, res)
-	if !strings.Contains(report, "分群命中与误伤总表") || !strings.Contains(report, "小结：与弱标注一致 / 不一致及原因说明") {
+	if !strings.Contains(report, "分群命中与误伤总表") || !strings.Contains(report, "防循环论证说明与独立交叉证据命中拆解") {
 		t.Fatalf("report format missing sections:\n%s", report)
+	}
+	if _, err := parseFlags([]string{}); err == nil {
+		t.Fatal("missing -data flag must return an error instead of falling back to local path")
+	}
+	if cfg, err := parseFlags([]string{"-data", "/tmp/sample.json", "-md", "/tmp/out.md"}); err != nil || cfg.dataPath != "/tmp/sample.json" || cfg.outMD != "/tmp/out.md" {
+		t.Fatalf("unexpected parseFlags output: cfg=%+v err=%v", cfg, err)
 	}
 }
