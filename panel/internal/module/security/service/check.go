@@ -120,8 +120,9 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 	}
 
 	scoring := snap.scoreObserve > 0 || snap.scoreHoneypot > 0 || snap.scoreBlock > 0
+	isOwn := snap.ownIPs != nil && addr.IsValid() && snap.ownIPs.has(addr)
 	distinct := 0
-	if scope == ScopeSubscription && hash != "" && (scoring || snap.alertLeakIPs > 0) {
+	if scope == ScopeSubscription && hash != "" && !isOwn && (scoring || snap.alertLeakIPs > 0) {
 		distinct = s.distinctIPs(ctx, hash, ip)
 		if snap.alertLeakIPs > 0 && distinct >= snap.alertLeakIPs {
 			s.noteLeak(ctx, hash, ip, distinct)
@@ -156,10 +157,10 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 			reason = ReasonLinkPreview
 			_, detail = classifyScanUA(userAgent)
 		}
-		if reason == "" && s.class != nil && addr.IsValid() && (pol.blockDC || pol.blockScanner) {
+		if reason == "" && !isOwn && s.class != nil && addr.IsValid() && (pol.blockDC || pol.blockScanner) {
 			reason, detail = s.classReason(ctx, pol, lc)
 		}
-		if reason == "" && scope == ScopeSubscription && snap.enumLimit > 0 && ip != "" && s.enum.count(src, s.clock()) >= snap.enumLimit {
+		if reason == "" && scope == ScopeSubscription && snap.enumLimit > 0 && !isOwn && ip != "" && s.enum.count(src, s.clock()) >= snap.enumLimit {
 			reason = ReasonTokenEnum
 			s.scans.note(src, ip, s.clock())
 		}
@@ -167,12 +168,12 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 		if reason == "" && scope == ScopeSubscription && snap.dailyPullLimit > 0 && hash != "" && s.dailyPulls(ctx, hash) > snap.dailyPullLimit {
 			reason = ReasonDailyQuota
 		}
-		if reason == "" && pol.ipPerMin > 0 && s.lim != nil && ip != "" {
+		if reason == "" && pol.ipPerMin > 0 && s.lim != nil && ip != "" && !isOwn {
 			if err := s.lim.Allow(ctx, ratelimit.PerMinute("guard_"+scope+"_ip", pol.ipPerMin), src); err != nil {
 				reason = ReasonRateIP
 			}
 		}
-		if reason == "" && scope == ScopeSubscription && scoring {
+		if reason == "" && scope == ScopeSubscription && scoring && !isOwn {
 			reason, detail, kind = s.scoreReason(ctx, snap, userAgent, uaTrusted, addr, lc, distinct)
 		}
 	}

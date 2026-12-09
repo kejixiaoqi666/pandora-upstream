@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/netip"
@@ -8,7 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/zap"
+
 	"github.com/aegispanel/aegis/internal/module/security/model"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
 // 名单类型、动作、范围、判定结果与原因。
@@ -175,6 +179,7 @@ type snapshot struct {
 	// insiderGroupSNI 是内鬼组专用 SNI 模式（设置 insider_group_sni）
 	insiderGroupSNI bool
 	requireIPv4     bool
+	ownIPs          *ipSet
 	policy          map[string]scopePolicy
 	scopes          map[string]*scopeRules
 }
@@ -184,6 +189,7 @@ func buildSnapshot(st model.Settings, rules []model.Rule) *snapshot {
 		mode: st.Mode, scoreObserve: st.ScoreObserve, scoreHoneypot: st.ScoreHoneypot, scoreBlock: st.ScoreBlock,
 		alertHitsPerHour: st.AlertHitsPerHour, alertLeakIPs: st.AlertLeakIPs, enumLimit: st.SubEnumLimit, watermark: st.SubWatermark, insiderGroupSNI: st.InsiderGroupSNI, requireIPv4: st.SiteRequireIPv4,
 		dailyPullLimit: st.SubDailyPullLimit, autoBan: st.AutoBan, autoBanHits: st.AutoBanHits, autoBanFor: time.Duration(st.AutoBanMinutes) * time.Minute, blockReport: st.BlockReport,
+		ownIPs: newIPSet(),
 		policy: map[string]scopePolicy{
 			ScopeSubscription: {ipPerMin: st.SubIPPerMinute, blockDC: st.BlockDatacenter, blockScanner: st.BlockScanner},
 			ScopeSite:         {ipPerMin: st.SiteIPPerMinute, blockDC: st.SiteBlockDatacenter, blockScanner: st.SiteBlockScanner, challenge: st.SiteChallenge},
@@ -204,6 +210,19 @@ func buildSnapshot(st model.Settings, rules []model.Rule) *snapshot {
 		sr.ipAutoBan.seal()
 	}
 	return snap
+}
+
+func (s *Service) storeSnapshotWithOwn(ctx context.Context, st model.Settings, rules []model.Rule) {
+	snap := buildSnapshot(st, rules)
+	if ownSet, oerr := s.loadOwnIPSet(ctx); oerr == nil {
+		snap.ownIPs = ownSet
+	} else {
+		plog.From(ctx).Warn("重读守卫快照加载自有地址集合失败，本轮保留旧快照自有集", zap.Error(oerr))
+		if prev := s.snap.Load(); prev != nil && prev.ownIPs != nil {
+			snap.ownIPs = prev.ownIPs
+		}
+	}
+	s.snap.Store(snap)
 }
 
 func (sr *scopeRules) add(r model.Rule) {

@@ -95,13 +95,15 @@ func RuleDefOf(code string) (RuleDef, bool) {
 	return d, ok
 }
 
-// obs 是规则看到的一次拉取：时间、来源、客户端和这个来源的网络分类。
+// obs 是规则看到的一次拉取：时间、来源、客户端和这个来源的网络分类与上下文。
 type obs struct {
 	at     time.Time
 	ip     string
 	ua     string
 	family string
 	ok     bool // 成功或过期提示算一次真拉取；其余是失败
+	own    bool // 自家机器或登记的自建中转出口
+	shared bool // 全站共用公共出口（如共享用户 >= sharedExitMin）
 	class  ipintel.Class
 }
 
@@ -154,7 +156,14 @@ func isDCLike(c ipintel.Class) bool {
 	return c.Confidence == ipintel.ConfHigh && (c.Kind == ipintel.KindDatacenter || c.Kind == ipintel.KindTor || c.Kind == ipintel.KindScanner)
 }
 
-// evalAccount 对一个账号跑全部规则。sharedIP 是「这个 IP 被几个账号用过」（全体账号，同一轮算好的），now 是评估时间。
+func isProxyClass(c ipintel.Class) bool {
+	if isDCLike(c) {
+		return true
+	}
+	return c.Confidence == ipintel.ConfMedium && (c.Kind == ipintel.KindDatacenter || c.Kind == ipintel.KindTor || c.Kind == ipintel.KindScanner)
+}
+
+// evalAccount 对一个账号跑全部规则。sharedIP 是「这个规范网段被几个账号用过」（全体账号，同一轮算好的），now 是评估时间。
 func evalAccount(a acctInput, sharedIP map[string]int, now time.Time) []Hit {
 	var pulls []obs
 	for _, o := range a.obs {
@@ -170,20 +179,28 @@ func evalAccount(a acctInput, sharedIP map[string]int, now time.Time) []Hit {
 		hits = append(hits, Hit{Code: code, Score: weightOf(code), Evidence: ev})
 	}
 
-	// 滑动 24 小时窗口里的最大拉取数、不同 IP 数和不同 AS 数
+	// 滑动 24 小时窗口里的最大拉取数、不同净来源网段数（排除自有与共用出口，IPv6 折叠 /64）和不同 AS 数
+	var cleanPulls []obs
+	for _, o := range pulls {
+		if !o.own && !o.shared {
+			cleanPulls = append(cleanPulls, o)
+		}
+	}
 	maxPulls, maxIPs, maxASNs := 0, 0, 0
 	lo := 0
 	ipCnt, asnCnt := map[string]int{}, map[uint32]int{}
-	for hi := range pulls {
-		ipCnt[pulls[hi].ip]++
-		if asn := pulls[hi].class.ASN; asn != 0 {
+	for hi := range cleanPulls {
+		nk := sourceNet(cleanPulls[hi].ip)
+		ipCnt[nk]++
+		if asn := cleanPulls[hi].class.ASN; asn != 0 {
 			asnCnt[asn]++
 		}
-		for pulls[hi].at.Sub(pulls[lo].at) > 24*time.Hour {
-			if ipCnt[pulls[lo].ip]--; ipCnt[pulls[lo].ip] == 0 {
-				delete(ipCnt, pulls[lo].ip)
+		for cleanPulls[hi].at.Sub(cleanPulls[lo].at) > 24*time.Hour {
+			onk := sourceNet(cleanPulls[lo].ip)
+			if ipCnt[onk]--; ipCnt[onk] == 0 {
+				delete(ipCnt, onk)
 			}
-			if asn := pulls[lo].class.ASN; asn != 0 {
+			if asn := cleanPulls[lo].class.ASN; asn != 0 {
 				if asnCnt[asn]--; asnCnt[asn] == 0 {
 					delete(asnCnt, asn)
 				}
@@ -201,14 +218,14 @@ func evalAccount(a acctInput, sharedIP map[string]int, now time.Time) []Hit {
 		add(RuleHighRateAnomaly, map[string]any{"pulls_24h": maxPulls, "ips_24h": maxIPs})
 	}
 
-	// 跨国十分钟并发：相邻的两次拉取间隔 ≤ 10 分钟，国家不同，两边都不是机房 / 代理
+	// 跨国十分钟并发：相邻的两次干净拉取间隔 ≤ 10 分钟，国家不同，两边都不是自有/共用出口或高中把握机房/代理
 	cross := 0
-	for i := 1; i < len(pulls); i++ {
-		p, c := pulls[i-1], pulls[i]
+	for i := 1; i < len(cleanPulls); i++ {
+		p, c := cleanPulls[i-1], cleanPulls[i]
 		if c.at.Sub(p.at) > 10*time.Minute || p.class.Country == "" || c.class.Country == "" || p.class.Country == c.class.Country {
 			continue
 		}
-		if isDCLike(p.class) || isDCLike(c.class) {
+		if isProxyClass(p.class) || isProxyClass(c.class) {
 			continue
 		}
 		cross++
@@ -224,11 +241,13 @@ func evalAccount(a acctInput, sharedIP map[string]int, now time.Time) []Hit {
 		if p >= pointsUAUnknown && p != pointsUABrowser {
 			badUA++
 		}
-		if p == pointsUABrowser && isDCLike(o.class) {
+		if !o.own && p == pointsUABrowser && isDCLike(o.class) {
 			browserDC++
 		}
-		if f := strings.ToLower(o.family); f != "" && f != "unknown" {
-			families[f] = struct{}{}
+		if !o.own {
+			if f := strings.ToLower(o.family); f != "" && f != "unknown" {
+				families[f] = struct{}{}
+			}
 		}
 	}
 	if badUA >= 3 {
@@ -248,10 +267,13 @@ func evalAccount(a acctInput, sharedIP map[string]int, now time.Time) []Hit {
 		}
 	}
 
-	// 国家、AS、机房来源占比
+	// 国家、AS、机房来源占比（排除自有出口后统计真实来源多样性）
 	countries, asns := map[string]struct{}{}, map[uint32]struct{}{}
 	dc := 0
 	for _, o := range pulls {
+		if o.own || o.shared {
+			continue
+		}
 		if o.class.Country != "" {
 			countries[o.class.Country] = struct{}{}
 		}
@@ -265,18 +287,19 @@ func evalAccount(a acctInput, sharedIP map[string]int, now time.Time) []Hit {
 	if len(countries) >= 3 || len(asns) >= 6 {
 		add(RuleMultiNetwork, map[string]any{"countries": len(countries), "asns": len(asns)})
 	}
-	if dc >= 3 && float64(dc)/float64(len(pulls)) >= 0.3 {
-		add(RuleDatacenterSource, map[string]any{"pulls": dc, "of": len(pulls)})
+	if len(cleanPulls) > 0 && dc >= 3 && float64(dc)/float64(len(cleanPulls)) >= 0.3 {
+		add(RuleDatacenterSource, map[string]any{"pulls": dc, "of": len(cleanPulls)})
 	}
 
-	// 共用 IP：账号的住宅或移动来源被 ≥ 3 个其他账号用过
+	// 共用 IP：账号的住宅或移动干净来源被 ≥ 3 个其他账号用过（排除自有出口、共用公共出口及机房）
 	sharedMax, seen := 0, map[string]struct{}{}
-	for _, o := range pulls {
-		if _, dup := seen[o.ip]; dup || isDCLike(o.class) {
+	for _, o := range cleanPulls {
+		nk := sourceNet(o.ip)
+		if _, dup := seen[nk]; dup || isProxyClass(o.class) {
 			continue
 		}
-		seen[o.ip] = struct{}{}
-		if n := sharedIP[o.ip] - 1; n > sharedMax {
+		seen[nk] = struct{}{}
+		if n := sharedIP[nk] - 1; n > sharedMax {
 			sharedMax = n
 		}
 	}

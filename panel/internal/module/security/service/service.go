@@ -226,7 +226,7 @@ func (s *Service) Reload(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.snap.Store(buildSnapshot(st, rules))
+	s.storeSnapshotWithOwn(ctx, st, rules)
 	if err := s.loadInsiderAccounts(ctx); err != nil {
 		return err
 	}
