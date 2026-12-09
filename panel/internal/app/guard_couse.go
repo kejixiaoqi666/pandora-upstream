@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"strings"
@@ -139,6 +140,22 @@ func (a guardCoUse) SubDeviceLimits(ctx context.Context, subIDs []uuid.UUID) (ma
 	return out, nil
 }
 
+// SubThrottleStates 不按订阅状态过滤，返回指定订阅仍存在的当前限速覆盖（paused / 过期待续订阅亦能正常还原）。
+func (a guardCoUse) SubThrottleStates(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID]securitysvc.CoUseThrottleState, error) {
+	out := make(map[uuid.UUID]securitysvc.CoUseThrottleState, len(subIDs))
+	if len(subIDs) == 0 {
+		return out, nil
+	}
+	subs, err := a.sub.SubscriptionsByIDs(ctx, subIDs)
+	if err != nil {
+		return nil, err
+	}
+	for id, sub := range subs {
+		out[id] = securitysvc.CoUseThrottleState{ThrottleOverride: sub.Overrides.Throttle}
+	}
+	return out, nil
+}
+
 func (a guardCoUse) ApplyThrottleKick(ctx context.Context, subID uuid.UUID, kbps int) error {
 	k := kbps
 	return a.sub.AdminSetSpeedOverride(withCoUseAdminPrincipal(ctx), subID, &k)
@@ -146,14 +163,18 @@ func (a guardCoUse) ApplyThrottleKick(ctx context.Context, subID uuid.UUID, kbps
 
 func (a guardCoUse) RestoreThrottle(ctx context.Context, subID uuid.UUID, prevKbps *int) error {
 	err := a.sub.AdminSetSpeedOverride(withCoUseAdminPrincipal(ctx), subID, prevKbps)
-	if err != nil {
-		var he *errs.Error
-		if errors.Is(err, subsvc.ErrNotFound) || (errors.As(err, &he) && (he.Code == errs.NotFound || he.Code == errs.Conflict)) {
-			return nil
-		}
+	if err == nil {
+		return nil
+	}
+	var he *errs.Error
+	switch {
+	case errors.Is(err, subsvc.ErrNotFound) || (errors.As(err, &he) && he.Code == errs.NotFound):
+		return fmt.Errorf("%w: %w", securitysvc.ErrCoUseSubNotFound, err)
+	case errors.Is(err, subsvc.ErrAdminPlanEnded) || (errors.As(err, &he) && he.Code == errs.Conflict && !errors.Is(err, subsvc.ErrStateChanged)):
+		return fmt.Errorf("%w: %w", securitysvc.ErrCoUseSubEnded, err)
+	default:
 		return err
 	}
-	return nil
 }
 
 func (a guardCoUse) TriggerStrictRecheck(ctx context.Context) error {

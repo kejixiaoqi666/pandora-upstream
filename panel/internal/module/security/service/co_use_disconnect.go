@@ -17,12 +17,21 @@ import (
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
+var (
+	// ErrCoUseSubNotFound 表示订阅已不存在，无法再还原其限速覆盖。
+	ErrCoUseSubNotFound = errors.New("订阅已不存在")
+	// ErrCoUseSubEnded 表示订阅已停用（终态不可修改），无法再还原其限速覆盖。
+	ErrCoUseSubEnded = errors.New("订阅已停用")
+)
+
 const (
 	coUseThrottleKickKbps     = 1
 	coUseStrictFloorPad       = 1000
 	coUseReasonDisabled       = "开关关闭"
 	coUseReasonExpired        = "到期自动恢复"
 	coUseReasonManualOverride = "限速已被人工修改，未还原"
+	coUseReasonSubMissing     = "订阅已不存在，未还原"
+	coUseReasonSubEnded       = "订阅已停用，未还原"
 	coUseReasonKickFailed     = "下发限速失败回滚"
 	coUsePendingMaxAge        = 5 * time.Minute
 	coUsePendingRedisKey      = "guard:couse:pending"
@@ -223,16 +232,26 @@ func DecideCoUseDisconnects(now time.Time, snaps []CoUseSubSnapshot, active []mo
 	return plan
 }
 
-// resolveCoUseRestore 在恢复前核对当前限速覆盖：只有仍处于本功能下发的 1 kbps 时才还原回 PrevThrottleKbps；
-// 若管理员期间人工改过（变成其他值或清空为跟随套餐），保留当前值并标注 coUseReasonManualOverride。
-func resolveCoUseRestore(r CoUseRestoreAction, current *CoUseSubMeta) (shouldRestoreThrottle bool, reason string) {
-	if !r.ThrottleApplied || current == nil {
+// resolveCoUseRestore 在恢复前核对不按状态过滤读到的当前限速覆盖：
+//   - 订阅不存在（current == nil）：标记 coUseReasonSubMissing 并释放租约；
+//   - 仍处于本功能下发的 1 kbps：调用 RestoreThrottle 还原回 PrevThrottleKbps；
+//   - 管理员期间人工改过（其他值或清空为 nil）：保留现值不还原，并标注 coUseReasonManualOverride。
+func resolveCoUseRestore(r CoUseRestoreAction, current *CoUseThrottleState) (shouldRestoreThrottle bool, reason string) {
+	if !r.ThrottleApplied {
 		return false, r.Reason
+	}
+	if current == nil {
+		return false, coUseReasonSubMissing
 	}
 	if current.ThrottleOverride != nil && *current.ThrottleOverride == coUseThrottleKickKbps {
 		return true, r.Reason
 	}
 	return false, coUseReasonManualOverride
+}
+
+// CoUseThrottleState 是不按订阅状态过滤读到的当前限速覆盖快照；用于恢复前核对（暂停/过期待续订阅亦须还原）。
+type CoUseThrottleState struct {
+	ThrottleOverride *int
 }
 
 // CoUseSubMeta 是订阅侧返回的设备上限、管理员身份与当前限速策略元数据。
@@ -255,6 +274,7 @@ type CoUseExitCount struct {
 type CoUsePort interface {
 	OnlineWindow(ctx context.Context) time.Duration
 	SubDeviceLimits(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID]CoUseSubMeta, error)
+	SubThrottleStates(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID]CoUseThrottleState, error)
 	CleanExitCounts(ctx context.Context, since time.Time) ([]CoUseExitCount, error)
 	ApplyThrottleKick(ctx context.Context, subID uuid.UUID, kbps int) error
 	RestoreThrottle(ctx context.Context, subID uuid.UUID, prevKbps *int) error
@@ -443,8 +463,8 @@ func (s *Service) EnforceCoUseDisconnects(ctx context.Context) (CoUseEnforceResu
 	var errsList []error
 	needStrictRecheck := false
 
-	var restoreMetas map[uuid.UUID]CoUseSubMeta
-	var restoreMetaErr error
+	var restoreStates map[uuid.UUID]CoUseThrottleState
+	var restoreStateErr error
 	if s.couse != nil {
 		seenRestore := make(map[uuid.UUID]bool)
 		var restoreSubIDs []uuid.UUID
@@ -455,9 +475,9 @@ func (s *Service) EnforceCoUseDisconnects(ctx context.Context) (CoUseEnforceResu
 			}
 		}
 		if len(restoreSubIDs) > 0 {
-			restoreMetas, restoreMetaErr = s.couse.SubDeviceLimits(ctx, restoreSubIDs)
-			if restoreMetaErr != nil {
-				errsList = append(errsList, fmt.Errorf("恢复前查询订阅当前限速: %w", restoreMetaErr))
+			restoreStates, restoreStateErr = s.couse.SubThrottleStates(ctx, restoreSubIDs)
+			if restoreStateErr != nil {
+				errsList = append(errsList, fmt.Errorf("恢复前查询订阅当前限速: %w", restoreStateErr))
 			}
 		}
 	}
@@ -466,19 +486,26 @@ func (s *Service) EnforceCoUseDisconnects(ctx context.Context) (CoUseEnforceResu
 		reason := r.Reason
 		if r.ThrottleApplied {
 			if s.couse != nil {
-				if restoreMetaErr != nil {
+				if restoreStateErr != nil {
 					continue
 				}
-				var curMeta *CoUseSubMeta
-				if m, ok := restoreMetas[r.SubscriptionID]; ok {
-					curMeta = &m
+				var curState *CoUseThrottleState
+				if stVal, ok := restoreStates[r.SubscriptionID]; ok {
+					curState = &stVal
 				}
-				shouldRestore, resolvedReason := resolveCoUseRestore(r, curMeta)
+				shouldRestore, resolvedReason := resolveCoUseRestore(r, curState)
 				reason = resolvedReason
 				if shouldRestore {
 					if err := s.couse.RestoreThrottle(ctx, r.SubscriptionID, r.PrevThrottleKbps); err != nil {
-						errsList = append(errsList, fmt.Errorf("恢复订阅 %s 限速: %w", r.SubscriptionID, err))
-						continue
+						switch {
+						case errors.Is(err, ErrCoUseSubNotFound):
+							reason = coUseReasonSubMissing
+						case errors.Is(err, ErrCoUseSubEnded):
+							reason = coUseReasonSubEnded
+						default:
+							errsList = append(errsList, fmt.Errorf("恢复订阅 %s 限速: %w", r.SubscriptionID, err))
+							continue
+						}
 					}
 				}
 			}

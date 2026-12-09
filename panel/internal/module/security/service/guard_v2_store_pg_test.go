@@ -35,13 +35,16 @@ func (f fakeCanarySubs) CanaryBaitDefaults(_ context.Context) (string, string, [
 }
 
 type fakeCoUseController struct {
-	metas    map[uuid.UUID]CoUseSubMeta
-	counts   []CoUseExitCount
-	kicked   map[uuid.UUID]int
-	restored map[uuid.UUID]*int
-	rechecks int
-	kickErr  error
-	onKick   func(subID uuid.UUID, kbps int)
+	metas      map[uuid.UUID]CoUseSubMeta
+	inactive   map[uuid.UUID]bool
+	ended      map[uuid.UUID]bool
+	counts     []CoUseExitCount
+	kicked     map[uuid.UUID]int
+	restored   map[uuid.UUID]*int
+	rechecks   int
+	kickErr    error
+	restoreErr error
+	onKick     func(subID uuid.UUID, kbps int)
 }
 
 func (f *fakeCoUseController) OnlineWindow(context.Context) time.Duration { return 5 * time.Minute }
@@ -49,8 +52,21 @@ func (f *fakeCoUseController) OnlineWindow(context.Context) time.Duration { retu
 func (f *fakeCoUseController) SubDeviceLimits(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]CoUseSubMeta, error) {
 	out := make(map[uuid.UUID]CoUseSubMeta, len(ids))
 	for _, id := range ids {
+		if f.inactive[id] {
+			continue
+		}
 		if m, ok := f.metas[id]; ok {
 			out[id] = m
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeCoUseController) SubThrottleStates(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]CoUseThrottleState, error) {
+	out := make(map[uuid.UUID]CoUseThrottleState, len(ids))
+	for _, id := range ids {
+		if m, ok := f.metas[id]; ok {
+			out[id] = CoUseThrottleState{ThrottleOverride: m.ThrottleOverride}
 		}
 	}
 	return out, nil
@@ -80,14 +96,22 @@ func (f *fakeCoUseController) ApplyThrottleKick(_ context.Context, subID uuid.UU
 }
 
 func (f *fakeCoUseController) RestoreThrottle(_ context.Context, subID uuid.UUID, prev *int) error {
+	if f.restoreErr != nil {
+		return f.restoreErr
+	}
+	m, ok := f.metas[subID]
+	if !ok {
+		return ErrCoUseSubNotFound
+	}
+	if f.ended[subID] {
+		return ErrCoUseSubEnded
+	}
 	if f.restored == nil {
 		f.restored = map[uuid.UUID]*int{}
 	}
 	f.restored[subID] = cloneIntPtr(prev)
-	if m, ok := f.metas[subID]; ok {
-		m.ThrottleOverride = cloneIntPtr(prev)
-		f.metas[subID] = m
-	}
+	m.ThrottleOverride = cloneIntPtr(prev)
+	f.metas[subID] = m
 	return nil
 }
 
@@ -489,6 +513,120 @@ func TestCoUseRestoreSkipsWhenAdminManuallyChangedThrottlePG(t *testing.T) {
 	for _, h := range hist {
 		if h.RestoreReason != coUseReasonManualOverride {
 			t.Fatalf("sub %s restore_reason = %q, want %q", h.SubscriptionID, h.RestoreReason, coUseReasonManualOverride)
+		}
+	}
+}
+
+func TestCoUseRestoreNonActiveEndedAndTransientRetryPG(t *testing.T) {
+	e := newPGEnv(t)
+	u := e.user("couse-nonactive@example.test")
+	subNonActive, subToggle, subRetry, subEnded, subDeleted := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	p80, p60, p40 := 80000, 60000, 40000
+	curNow := e.svc.clock()
+	e.svc.now = func() time.Time { return curNow }
+
+	ctrl := &fakeCoUseController{
+		metas: map[uuid.UUID]CoUseSubMeta{
+			subNonActive: {SubscriptionID: subNonActive, UserID: u, DeviceLimit: 2, ThrottleOverride: &p80},
+			subToggle:    {SubscriptionID: subToggle, UserID: u, DeviceLimit: 2, ThrottleOverride: &p60},
+			subRetry:     {SubscriptionID: subRetry, UserID: u, DeviceLimit: 2, ThrottleOverride: &p40},
+			subEnded:     {SubscriptionID: subEnded, UserID: u, DeviceLimit: 2, ThrottleOverride: &p80},
+			subDeleted:   {SubscriptionID: subDeleted, UserID: u, DeviceLimit: 2, ThrottleOverride: &p80},
+		},
+		inactive: map[uuid.UUID]bool{},
+		ended:    map[uuid.UUID]bool{},
+		counts: []CoUseExitCount{
+			{SubscriptionID: subNonActive, CleanExits: 4},
+			{SubscriptionID: subToggle, CleanExits: 4},
+			{SubscriptionID: subRetry, CleanExits: 4},
+			{SubscriptionID: subEnded, CleanExits: 4},
+			{SubscriptionID: subDeleted, CleanExits: 4},
+		},
+	}
+	e.svc.UseCoUseController(ctrl)
+
+	st, err := e.svc.GetSettings(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.CouseDisconnect = true
+	st.CouseDisconnectMinutes = 5
+	if _, err := e.svc.SaveSettings(e.ctx, st, "测试非 active 恢复与错误重试"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 连续两轮触发 5 份订阅断连（均写 1 kbps）
+	if _, err := e.svc.EnforceCoUseDisconnects(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	curNow = curNow.Add(time.Minute)
+	if res, err := e.svc.EnforceCoUseDisconnects(e.ctx); err != nil || res.Disconnected != 5 {
+		t.Fatalf("应触发 5 条断连租约：res=%+v err=%v", res, err)
+	}
+
+	// 1. 租约期间：subNonActive 与 subToggle 均变为非 active（SubDeviceLimits 会跳过它们）；
+	// subToggle 在到期前恢复 active，subNonActive 到期时仍是非 active；
+	// subEnded 进入终态停用；subDeleted 被删除；先注入临时错误测重试不丢租约。
+	ctrl.inactive[subNonActive] = true
+	ctrl.inactive[subToggle] = true
+	ctrl.ended[subEnded] = true
+	delete(ctrl.metas, subDeleted)
+	ctrl.counts = nil
+
+	// 到期前一刻 subToggle 先恢复 active
+	ctrl.inactive[subToggle] = false
+	curNow = curNow.Add(5 * time.Minute)
+
+	// 若 RestoreThrottle 返回临时错误，所有要调 RestoreThrottle 的租约不得被提前标成已恢复，下轮须重试
+	ctrl.restoreErr = errors.New("temporary pg deadlock")
+	resTmp, errTmp := e.svc.EnforceCoUseDisconnects(e.ctx)
+	if errTmp == nil {
+		t.Fatal("RestoreThrottle 临时失败应返回错误")
+	}
+	// 仅 subDeleted（在 SubThrottleStates 查不到，无需 RestoreThrottle）在这一轮标成已恢复；其余 4 条须保持活跃等待重试
+	if resTmp.Restored != 1 {
+		t.Fatalf("仅不存在的 subDeleted 应先释出，其余须保留重试：res=%+v", resTmp)
+	}
+	stillActive, activeCnt, err := e.svc.ListCoUseDisconnects(e.ctx, true, 20, 0)
+	if err != nil || activeCnt != 4 || len(stillActive) != 4 {
+		t.Fatalf("临时错误期间其余 4 条租约绝不能丢失活跃状态：total=%d rows=%+v err=%v", activeCnt, stillActive, err)
+	}
+
+	// 清除临时错误后下轮巡检：subNonActive / subToggle / subRetry 均还原原限速，subEnded 标「订阅已停用，未还原」
+	ctrl.restoreErr = nil
+	resOk, errOk := e.svc.EnforceCoUseDisconnects(e.ctx)
+	if errOk != nil || resOk.Restored != 4 {
+		t.Fatalf("下轮重试应完成其余 4 条恢复：res=%+v err=%v", resOk, errOk)
+	}
+	// subNonActive 之后重新激活：原限速 80000 早已还原，不会卡在 1 kbps
+	ctrl.inactive[subNonActive] = false
+	if got := ctrl.metas[subNonActive].ThrottleOverride; got == nil || *got != 80000 {
+		t.Fatalf("非 active 到期后仍应还原回 80000 kbps，得 %v", got)
+	}
+	if got := ctrl.metas[subToggle].ThrottleOverride; got == nil || *got != 60000 {
+		t.Fatalf("租约期切回 active 到期应还原 60000 kbps，得 %v", got)
+	}
+	if got := ctrl.metas[subRetry].ThrottleOverride; got == nil || *got != 40000 {
+		t.Fatalf("重试后 subRetry 应还原 40000 kbps，得 %v", got)
+	}
+
+	hist, _, err := e.svc.ListCoUseDisconnects(e.ctx, false, 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasonBySub := make(map[uuid.UUID]string, len(hist))
+	for _, h := range hist {
+		reasonBySub[h.SubscriptionID] = h.RestoreReason
+	}
+	if reasonBySub[subEnded] != coUseReasonSubEnded {
+		t.Fatalf("停用订阅恢复原因 = %q, want %q", reasonBySub[subEnded], coUseReasonSubEnded)
+	}
+	if reasonBySub[subDeleted] != coUseReasonSubMissing {
+		t.Fatalf("删除订阅恢复原因 = %q, want %q", reasonBySub[subDeleted], coUseReasonSubMissing)
+	}
+	for _, id := range []uuid.UUID{subNonActive, subToggle, subRetry} {
+		if reasonBySub[id] != coUseReasonExpired {
+			t.Fatalf("sub %s 恢复原因 = %q, want %q", id, reasonBySub[id], coUseReasonExpired)
 		}
 	}
 }

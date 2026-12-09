@@ -288,7 +288,7 @@ func TestCoUseDebounceResetsOnSingleSpikeAndStaleStrike(t *testing.T) {
 	}
 }
 
-// ⑦ 恢复限速前核对当前 Override：仅当前值仍为 1 kbps 时还原回 PrevThrottleKbps；人工改过则保留现值并标注原因。
+// ⑦ 恢复限速前核对不按状态过滤的当前 Override：仅当前值仍为 1 kbps 时还原；人工改过标注人工修改；订阅已不存在标注不存在。
 func TestResolveCoUseRestoreChecksManualOverride(t *testing.T) {
 	act := CoUseRestoreAction{
 		LeaseID:         uuid.New(),
@@ -300,23 +300,23 @@ func TestResolveCoUseRestoreChecksManualOverride(t *testing.T) {
 	manual2k := 2000
 	zeroUnlim := 0
 
-	if restore, reason := resolveCoUseRestore(act, &CoUseSubMeta{ThrottleOverride: &one}); !restore || reason != coUseReasonExpired {
+	if restore, reason := resolveCoUseRestore(act, &CoUseThrottleState{ThrottleOverride: &one}); !restore || reason != coUseReasonExpired {
 		t.Fatalf("当前仍为 1kbps 应还原并保留原原因：restore=%v reason=%q", restore, reason)
 	}
-	if restore, reason := resolveCoUseRestore(act, &CoUseSubMeta{ThrottleOverride: &manual2k}); restore || reason != coUseReasonManualOverride {
+	if restore, reason := resolveCoUseRestore(act, &CoUseThrottleState{ThrottleOverride: &manual2k}); restore || reason != coUseReasonManualOverride {
 		t.Fatalf("管理员改为 2000kbps 时不应覆盖并应标注人工修改：restore=%v reason=%q", restore, reason)
 	}
-	if restore, reason := resolveCoUseRestore(act, &CoUseSubMeta{ThrottleOverride: &zeroUnlim}); restore || reason != coUseReasonManualOverride {
+	if restore, reason := resolveCoUseRestore(act, &CoUseThrottleState{ThrottleOverride: &zeroUnlim}); restore || reason != coUseReasonManualOverride {
 		t.Fatalf("管理员改为 0 不限速时不应覆盖并应标注人工修改：restore=%v reason=%q", restore, reason)
 	}
-	if restore, reason := resolveCoUseRestore(act, &CoUseSubMeta{ThrottleOverride: nil}); restore || reason != coUseReasonManualOverride {
+	if restore, reason := resolveCoUseRestore(act, &CoUseThrottleState{ThrottleOverride: nil}); restore || reason != coUseReasonManualOverride {
 		t.Fatalf("管理员取消覆盖（跟随套餐 nil）时不应覆盖并应标注人工修改：restore=%v reason=%q", restore, reason)
 	}
-	if restore, reason := resolveCoUseRestore(act, nil); restore || reason != coUseReasonExpired {
-		t.Fatalf("订阅已非活跃找不到时不调 RestoreThrottle 且不误标人工修改：restore=%v reason=%q", restore, reason)
+	if restore, reason := resolveCoUseRestore(act, nil); restore || reason != coUseReasonSubMissing {
+		t.Fatalf("订阅已不存在找不到时不应调 RestoreThrottle 并应标注不存在：restore=%v reason=%q", restore, reason)
 	}
 	strictAct := CoUseRestoreAction{Reason: coUseReasonExpired, ThrottleApplied: false}
-	if restore, reason := resolveCoUseRestore(strictAct, &CoUseSubMeta{ThrottleOverride: &manual2k}); restore || reason != coUseReasonExpired {
+	if restore, reason := resolveCoUseRestore(strictAct, &CoUseThrottleState{ThrottleOverride: &manual2k}); restore || reason != coUseReasonExpired {
 		t.Fatalf("strict 未下发限速不应标人工修改：restore=%v reason=%q", restore, reason)
 	}
 }
