@@ -17,7 +17,7 @@ var coreTables = []string{
 	"commission_forfeitures", "commission_openings", "commission_transfers", "commission_user_overrides",
 	"content_pages", "coupon_plans", "coupon_redemptions", "coupons", "entitlements", "feature_switches",
 	"gift_card_batches", "gift_card_codes", "gift_card_prizes", "gift_card_redemptions", "gift_card_templates",
-	"goose_db_version", "guard_case_snapshots", "guard_cases", "guard_gateway_history",
+	"goose_db_version", "guard_canary_bindings", "guard_case_snapshots", "guard_cases", "guard_co_use_disconnects", "guard_gateway_history",
 	"guard_insider_account_events", "guard_insiders", "guard_rules", "guard_settings", "guard_sub_verdicts",
 	"guard_verdicts", "guard_watch_group_baits", "guard_watch_groups", "guard_watch_member_events", "idempotency_keys", "integrity_checks", "invite_codes", "ip_cluster_reviews",
 	"ip_intel_status", "late_payment_cases", "ledger_accounts", "ledger_entries", "ledger_transactions",
