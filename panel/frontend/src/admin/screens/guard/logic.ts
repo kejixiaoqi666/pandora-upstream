@@ -215,6 +215,8 @@ export interface SettingsForm {
   blockReport: boolean
   autoBanHits: string
   autoBanMinutes: string
+  couseDisconnect: boolean
+  couseDisconnectMinutes: string
 }
 
 export function settingsToForm(s: GuardSettings): SettingsForm {
@@ -241,6 +243,8 @@ export function settingsToForm(s: GuardSettings): SettingsForm {
     blockReport: s.block_report,
     autoBanHits: String(s.auto_ban_hits),
     autoBanMinutes: String(s.auto_ban_minutes),
+    couseDisconnect: s.couse_disconnect,
+    couseDisconnectMinutes: String(s.couse_disconnect_minutes),
   }
 }
 
@@ -269,6 +273,8 @@ export function settingsProblems(f: SettingsForm): Record<string, string> {
   if (hits !== null && hits < 5) out.auto_ban_hits = '填 5 到 10000'
   const mins = range('auto_ban_minutes', f.autoBanMinutes, 43200, '填 5 到 43200 分钟（30 天）')
   if (mins !== null && mins < 5) out.auto_ban_minutes = '填 5 到 43200 分钟（30 天）'
+  const couseMins = range('couse_disconnect_minutes', f.couseDisconnectMinutes, 60, '填 1 到 60 分钟')
+  if (couseMins !== null && couseMins < 1) out.couse_disconnect_minutes = '填 1 到 60 分钟'
   if (obs !== null && hp !== null && blk !== null && Object.keys(out).length === 0) {
     if (obs > 0 && hp > 0 && obs > hp) out.score_honeypot = '观察线不能高于蜜罐线'
     else if (hp > 0 && blk > 0 && hp > blk) out.score_block = '蜜罐线不能高于拦截线'
@@ -301,6 +307,8 @@ export function settingsBody(f: SettingsForm, reason: string) {
     block_report: f.blockReport,
     auto_ban_hits: Number(f.autoBanHits),
     auto_ban_minutes: Number(f.autoBanMinutes),
+    couse_disconnect: f.couseDisconnect,
+    couse_disconnect_minutes: Number(f.couseDisconnectMinutes),
     reason: reason.trim(),
   }
 }

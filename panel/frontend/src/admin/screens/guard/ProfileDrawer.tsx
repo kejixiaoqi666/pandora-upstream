@@ -7,12 +7,13 @@ import { Button, Card, Drawer, QueryView, Table, Tag, useToast, type TableColumn
 import { IpLink, KvList, KvRow } from '../../kit'
 import { caseSchema, type AccountProfile, type IPProfile } from './behavior-schemas'
 import { useAccountProfile, useIPProfile } from './behavior-queries'
-import { CASE_STATUS, evidenceText, VERDICT_NAME } from './behavior-logic'
+import { CASE_STATUS, evidenceText, VERDICT_NAME, v2DispositionLabel, v2DispositionTone } from './behavior-logic'
 import { clientFamilyLabel, fetchResultLabel } from '../security/trace'
 import { LoginSourcesCard, NodeIPCard, NodeUsageCards } from './NodeSideCards'
 import { RequestNumber } from '../security/RequestNumber'
 import { reasonLabel } from './logic'
 import { useFailure, useIntentKey, useInvalidateGuard } from './queries'
+import { V2EvidencePanel } from './V2EvidencePanel'
 import css from './guard.module.css'
 import { NETWORK_KIND_LABEL } from '../../network-kind'
 
@@ -136,11 +137,12 @@ function AccountBody({ p, onOpen }: { p: AccountProfile; onOpen: (t: ProfileTarg
     onError: (e) => fail(e, { intent: caseIntent }),
   })
   const v = p.verdict
+  const hasV2 = Boolean(v && (v.v2_evidence || v.archive_only_note || v.disposition || v.leak_score > 0 || v.abuse_score > 0 || v.resell_score > 0))
   return (
     <div className={css.stack}>
       <Card
         title="行为判定"
-        extra={v ? <Tag tone={v.verdict === 'would_ban' ? 'danger' : 'warn'}>{VERDICT_NAME[v.verdict] ?? v.verdict}</Tag> : undefined}
+        extra={v ? <Tag tone={v2DispositionTone(v)}>{v2DispositionLabel(v)}</Tag> : undefined}
         footer={
           v ? (
             <>
@@ -166,6 +168,16 @@ function AccountBody({ p, onOpen }: { p: AccountProfile; onOpen: (t: ProfileTarg
           <p className={css.faint}>目前没有被行为规则标记。</p>
         )}
       </Card>
+      {v && hasV2 && (
+        <Card title="三轨评分与清洗证据" extra={<Tag tone={v2DispositionTone(v)}>{v2DispositionLabel(v)}</Tag>}>
+          <V2EvidencePanel
+            bare
+            evidence={v.v2_evidence}
+            archiveOnlyNote={v.archive_only_note}
+            scores={{ leak: v.leak_score, abuse: v.abuse_score, resell: v.resell_score, primary: v.primary_track }}
+          />
+        </Card>
+      )}
       {p.cases.length > 0 && (
         <Card title="案件" flush>
           <p className={css.reasonRow}>

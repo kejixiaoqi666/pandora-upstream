@@ -275,3 +275,40 @@
   display: grid;
   gap: var(--space-4);
 }
+
+.evidenceWrap {
+  padding: var(--space-8) 0 var(--space-12);
+  white-space: normal;
+}
+
+.tracks {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trackActive {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.modalFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.modalLead {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-body);
+}

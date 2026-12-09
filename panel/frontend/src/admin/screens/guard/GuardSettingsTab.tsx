@@ -2,8 +2,10 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Input, QueryView, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, Input, QueryView, Table, useToast, type TableColumn } from '../../../ui'
 import { Fold, RadioCards, SettingRow } from '../../kit'
+import { useCoUseDisconnects } from './behavior-queries'
+import type { CoUseDisconnect } from './behavior-schemas'
 import { SimulateCard } from './SimulateCard'
 import { advancedConfigured, advancedHasError, MODE_LABEL, reasonProblem, settingsBody, settingsDirty, settingsProblems, settingsToForm, type SettingsForm } from './logic'
 import { useFailure, useGuardSettings, useIntentKey, useInvalidateGuard } from './queries'
@@ -169,6 +171,28 @@ function Form({ saved }: { saved: GuardSettings }) {
         </div>
       </Card>
 
+      <Card title="家庭合用短时断连">
+        <div className={css.settingBlock}>
+          <SettingRow
+            title="家庭合用超限断连 5 分钟"
+            description="并发出口 IP 超设备上限即暂断，到期恢复"
+            checked={form.couseDisconnect}
+            onChange={(v) => set({ couseDisconnect: v })}
+          />
+          {(form.couseDisconnect || Boolean(errors.couse_disconnect_minutes)) && (
+            <NumberField
+              label="断连恢复时长"
+              suffix="分钟"
+              hint="填 1 到 60 分钟"
+              value={form.couseDisconnectMinutes}
+              onChange={(v) => set({ couseDisconnectMinutes: v })}
+              error={errors.couse_disconnect_minutes}
+            />
+          )}
+        </div>
+        <CoUseActiveLeases />
+      </Card>
+
       <Card title="面板入口防御">
         <div className={css.settingBlock}>
           <NumberField label="每 IP 每分钟请求上限" suffix="次" hint="0 为不限" value={form.sitePerMinute} onChange={(v) => set({ sitePerMinute: v })} error={errors.site_ip_per_minute} />
@@ -235,5 +259,30 @@ function Form({ saved }: { saved: GuardSettings }) {
         onCancel={() => setConfirming(false)}
       />
     </div>
+  )
+}
+
+function CoUseActiveLeases() {
+  const leases = useCoUseDisconnects({ active_only: true, limit: 10, offset: 0 })
+  const columns: TableColumn<CoUseDisconnect>[] = [
+    { key: 'account', header: '当前暂断账号', render: (r) => r.email || r.user_id.slice(0, 8) },
+    { key: 'sub', header: '订阅', width: '110px', render: (r) => <span className={css.mono}>{r.subscription_id.slice(0, 8)}</span> },
+    { key: 'devices', header: '并发出口 / 上限', width: '140px', render: (r) => <span className="num">{r.peak_devices} / {r.device_limit}</span> },
+    { key: 'since', header: '暂断时刻', width: '156px', hideOnMobile: true, render: (r) => <span className={css.time}>{formatDateTime(r.disconnected_at)}</span> },
+    { key: 'until', header: '自动恢复时刻', fill: true, render: (r) => <span className={css.time}>{formatDateTime(r.blocked_until)}</span> },
+  ]
+  return (
+    <QueryView
+      query={leases}
+      rows={2}
+      isEmpty={(d) => d.disconnects.length === 0}
+      empty={
+        <p className={css.reasonRow}>
+          <span className={css.muted}>当前无活跃的合用短时断连租约。</span>
+        </p>
+      }
+    >
+      {(d) => <Table<CoUseDisconnect> label="活跃合用短时断连租约" columns={columns} rows={d.disconnects} rowKey={(r) => r.id} />}
+    </QueryView>
   )
 }

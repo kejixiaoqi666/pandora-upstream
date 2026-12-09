@@ -46,6 +46,8 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['gift_card_template.created', '新建礼品卡模板'],
   ['gift_card_template.deleted', '删除礼品卡模板'],
   ['gift_card_template.updated', '改礼品卡模板'],
+  ['guard.canary.approve', '批准加入观察组并签发诱饵'],
+  ['guard.canary.rollback', '回滚唯一诱饵误伤'],
   ['guard.case.open', '立防御案件'],
   ['guard.case.restore', '案件内恢复账号'],
   ['guard.case.snapshot', '存案件快照'],

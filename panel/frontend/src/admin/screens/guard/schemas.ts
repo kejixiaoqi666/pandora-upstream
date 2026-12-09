@@ -36,6 +36,8 @@ export const settingsSchema = z.object({
   block_report: z.boolean(),
   auto_ban_hits: z.number().int(),
   auto_ban_minutes: z.number().int(),
+  couse_disconnect: z.boolean(),
+  couse_disconnect_minutes: z.number().int(),
   updated_at: z.string(),
 })
 export type GuardSettings = z.output<typeof settingsSchema>
