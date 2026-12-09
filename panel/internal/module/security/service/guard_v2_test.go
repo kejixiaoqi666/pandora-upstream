@@ -298,3 +298,101 @@ func (k *keyRecordingLimiter) Allow(_ context.Context, _ ratelimit.Rule, key str
 	}
 	return nil
 }
+
+func hasV2Atom(v V2Verdict, code string) bool {
+	for _, a := range v.Atoms {
+		if a.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+func TestGuardV2RevokedLinkForeignPullAtom(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+
+	// 1. 命中例：换链后本人 ok 走自家出口 + clash-verge/v2.5.10，
+	//    同时旧链接跨多天遭 3+ 个非自家非共用陌生网段用不同客户端拉取 -> revoked_link_foreign_pull:40 + low_usage_pull_divergence:45 = Leak 85 -> insider_candidate
+	hit := EvalAccountV2(now, V2AccountInput{
+		AccountID: "U-revoked-leak-hit",
+		Fetches: []V2FetchObs{
+			{At: now.Add(-120 * time.Hour), IPKey: "IP-own", NetKey: "NET-own", UA: "clash-verge/v2.5.10", Family: "clash", Result: "ok", Own: true},
+			{At: now.Add(-48 * time.Hour), IPKey: "IP-own", NetKey: "NET-own", UA: "clash-verge/v2.5.10", Family: "clash", Result: "ok", Own: true},
+			{At: now.Add(-72 * time.Hour), IPKey: "IP-ext-1", NetKey: "NET-ext-1", UA: "FlClash/v0.9.2 clash-verge Platform/windows", Family: "clash", Result: "revoked"},
+			{At: now.Add(-48 * time.Hour), IPKey: "IP-ext-2", NetKey: "NET-ext-2", UA: "FlClash/v0.9.3 clash-verge Platform/android", Family: "clash", Result: "revoked"},
+			{At: now.Add(-24 * time.Hour), IPKey: "IP-ext-3", NetKey: "NET-ext-3", UA: "FlClash/v0.9.3 clash-verge Platform/android", Family: "clash", Result: "revoked"},
+		},
+		Usage: V2UsageStats{Total30dGB: 0.4, ActiveDays: 3, HasActiveSub: true},
+	}, DefaultV2Config())
+	if !hasV2Atom(hit, "revoked_link_foreign_pull") {
+		t.Fatalf("应命中 revoked_link_foreign_pull 原子：atoms=%+v evidence=%+v", hit.Atoms, hit.Evidence)
+	}
+	if hit.Disposition != V2DispositionInsiderCandidate || hit.Scores.Leak < 75 || !hit.Strong {
+		t.Fatalf("正交外源失效拉取叠加低流背离应升级 insider_candidate：got=%s strong=%v scores=%+v", hit.Disposition, hit.Strong, hit.Scores)
+	}
+	if hit.Evidence.ForeignRevokedNets != 3 || hit.Evidence.RevokedOverlapNets != 0 || hit.Evidence.ForeignRevokedDays != 3 {
+		t.Fatalf("revoked 证据统计不对：%+v", hit.Evidence)
+	}
+
+	// 2. 边界：仅有 1–2 个陌生网段拉取 -> 只记录进 evidence，绝不加分
+	twoNets := EvalAccountV2(now, V2AccountInput{
+		AccountID: "U-revoked-two-nets",
+		Fetches: []V2FetchObs{
+			{At: now.Add(-96 * time.Hour), IPKey: "IP-own", NetKey: "NET-own", UA: "clash-verge/v2.5.10", Family: "clash", Result: "ok", Own: true},
+			{At: now.Add(-72 * time.Hour), IPKey: "IP-ext-1", NetKey: "NET-ext-1", UA: "FlClash/v0.9.3", Family: "clash", Result: "revoked"},
+			{At: now.Add(-24 * time.Hour), IPKey: "IP-ext-2", NetKey: "NET-ext-2", UA: "FlClash/v0.9.3", Family: "clash", Result: "revoked"},
+		},
+		Usage: V2UsageStats{Total30dGB: 0.4, ActiveDays: 3, HasActiveSub: true},
+	}, DefaultV2Config())
+	if hasV2Atom(twoNets, "revoked_link_foreign_pull") || twoNets.Evidence.ForeignRevokedNets != 2 {
+		t.Fatalf("foreignRevokedNets=2 应只记录不加分：atoms=%+v evidence=%+v", twoNets.Atoms, twoNets.Evidence)
+	}
+
+	// 3a. 反例：revoked 网段与本人 ok 网段重合（哪怕同链在 3 个动态网段也收到 revoked）= 本人旧设备，不加分
+	overlapSelf := EvalAccountV2(now, V2AccountInput{
+		AccountID: "U-revoked-self-overlap",
+		Fetches: []V2FetchObs{
+			{At: now.Add(-96 * time.Hour), IPKey: "IP-home", NetKey: "NET-home", UA: "clash-verge/v2.5.10", Family: "clash", Result: "ok"},
+			{At: now.Add(-72 * time.Hour), IPKey: "IP-home", NetKey: "NET-home", UA: "clash-verge/v2.5.10", Family: "clash", Result: "revoked"},
+			{At: now.Add(-48 * time.Hour), IPKey: "IP-mob-1", NetKey: "NET-mob-1", UA: "clash-verge/v2.5.10", Family: "clash", Result: "revoked"},
+			{At: now.Add(-24 * time.Hour), IPKey: "IP-mob-2", NetKey: "NET-mob-2", UA: "clash-verge/v2.5.10", Family: "clash", Result: "revoked"},
+			{At: now.Add(-12 * time.Hour), IPKey: "IP-mob-3", NetKey: "NET-mob-3", UA: "FlClash/v0.9.3", Family: "clash", Result: "revoked"},
+		},
+		Usage: V2UsageStats{Total30dGB: 0.9, ActiveDays: 5, HasActiveSub: true},
+	}, DefaultV2Config())
+	if hasV2Atom(overlapSelf, "revoked_link_foreign_pull") || overlapSelf.Evidence.RevokedOverlapNets != 1 {
+		t.Fatalf("revoked 与 ok 网段重合时属本人旧设备，不得加分：atoms=%+v evidence=%+v", overlapSelf.Atoms, overlapSelf.Evidence)
+	}
+
+	// 3b. 反例：所有 revoked 拉取使用与本人 ok 一致的客户端版本 -> 不触发外泄加分
+	sameClient := EvalAccountV2(now, V2AccountInput{
+		AccountID: "U-revoked-same-client",
+		Fetches: []V2FetchObs{
+			{At: now.Add(-96 * time.Hour), IPKey: "IP-home", NetKey: "NET-home", UA: "FlClash/v0.9.3 clash-verge Platform/android", Family: "clash", Result: "ok"},
+			{At: now.Add(-72 * time.Hour), IPKey: "IP-cell-1", NetKey: "NET-cell-1", UA: "FlClash/v0.9.3 clash-verge Platform/android", Family: "clash", Result: "revoked"},
+			{At: now.Add(-48 * time.Hour), IPKey: "IP-cell-2", NetKey: "NET-cell-2", UA: "FlClash/v0.9.3 clash-verge Platform/android", Family: "clash", Result: "revoked"},
+			{At: now.Add(-24 * time.Hour), IPKey: "IP-cell-3", NetKey: "NET-cell-3", UA: "FlClash/v0.9.3 clash-verge Platform/android", Family: "clash", Result: "revoked"},
+		},
+		Usage: V2UsageStats{Total30dGB: 2.0, ActiveDays: 6, HasActiveSub: true},
+	}, DefaultV2Config())
+	if hasV2Atom(sameClient, "revoked_link_foreign_pull") {
+		t.Fatalf("同一客户端版本漫游触发 revoked 不得误加外泄分：atoms=%+v", sameClient.Atoms)
+	}
+
+	// 4. 反例（自家/共用出口）：revoked 仅发生在自家节点(Own)或共用出口(SharedExit/SharedUsers>=8) -> 全部剔除，不加分
+	ownAndShared := EvalAccountV2(now, V2AccountInput{
+		AccountID: "U-revoked-own-shared",
+		Fetches: []V2FetchObs{
+			{At: now.Add(-96 * time.Hour), IPKey: "IP-home", NetKey: "NET-home", UA: "clash-verge/v2.5.10", Family: "clash", Result: "ok"},
+			{At: now.Add(-72 * time.Hour), IPKey: "IP-own-1", NetKey: "NET-own-1", UA: "FlClash/v0.9.3", Family: "clash", Result: "revoked", Own: true},
+			{At: now.Add(-48 * time.Hour), IPKey: "IP-own-2", NetKey: "NET-own-2", UA: "FlClash/v0.9.3", Family: "clash", Result: "revoked", Own: true},
+			{At: now.Add(-36 * time.Hour), IPKey: "IP-sh-1", NetKey: "NET-sh-1", UA: "FlClash/v0.9.3", Family: "clash", Result: "revoked", SharedExit: true, SharedUsers: 12},
+			{At: now.Add(-24 * time.Hour), IPKey: "IP-sh-2", NetKey: "NET-sh-2", UA: "FlClash/v0.9.3", Family: "clash", Result: "revoked", SharedUsers: 10},
+			{At: now.Add(-12 * time.Hour), IPKey: "IP-sh-3", NetKey: "NET-sh-3", UA: "FlClash/v0.9.3", Family: "clash", Result: "revoked", SharedUsers: 9},
+		},
+		Usage: V2UsageStats{Total30dGB: 0.4, ActiveDays: 3, HasActiveSub: true},
+	}, DefaultV2Config())
+	if hasV2Atom(ownAndShared, "revoked_link_foreign_pull") || ownAndShared.Evidence.ForeignRevokedNets != 0 {
+		t.Fatalf("Own 与 SharedExit revoked 拉取必须全数剔除：atoms=%+v evidence=%+v", ownAndShared.Atoms, ownAndShared.Evidence)
+	}
+}

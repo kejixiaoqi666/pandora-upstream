@@ -29,6 +29,7 @@ const (
 	FamilyLeakIntel    = "leak_intel"
 	FamilyTopology     = "topology"
 	FamilyProbeCluster = "probe_cluster"
+	FamilyRevokedLeak  = "revoked_leak"
 )
 
 // V2Config 控制 Guard v2 的阈值与开关，保持纯计算可回放。
@@ -161,6 +162,10 @@ type V2EvidenceChain struct {
 	TotalFetches            int      `json:"total_fetches"`
 	OKFetches               int      `json:"ok_fetches"`
 	RevokedFetches          int      `json:"revoked_fetches"`
+	ForeignRevokedNets      int      `json:"foreign_revoked_nets"`
+	RevokedOverlapNets      int      `json:"revoked_overlap_nets"`
+	ForeignRevokedDays      int      `json:"foreign_revoked_days"`
+	ForeignRevokedPulls     int      `json:"foreign_revoked_pulls"`
 	ExcludedOwnFetches      int      `json:"excluded_own_fetches"`
 	ExcludedSharedFetches   int      `json:"excluded_shared_fetches"`
 	CleanDirectFetches      int      `json:"clean_direct_fetches"`

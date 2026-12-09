@@ -212,10 +212,12 @@ func evalOneV2(now time.Time, a V2AccountInput, cloudPeers []string, cfg V2Confi
 	copy(fetches, a.Fetches)
 	sort.SliceStable(fetches, func(i, j int) bool { return fetches[i].At.Before(fetches[j].At) })
 
-	var okPulls, cleanPulls, recent7dOK []V2FetchObs
+	var okPulls, cleanPulls, recent7dOK, revCleanPulls []V2FetchObs
 	cleanNets7d := map[string]struct{}{}
 	cleanFamilies := map[string]struct{}{}
 	revokedNets := map[string]struct{}{}
+	okAllNets := map[string]struct{}{}
+	okClientFPs := map[string]struct{}{}
 	cutoff7d := now.Add(-7 * 24 * time.Hour)
 
 	var scriptPulls, emptyUAHits, browserDCHits int
@@ -240,11 +242,13 @@ func evalOneV2(now time.Time, a V2AccountInput, cloudPeers []string, cfg V2Confi
 			emptyUAHits++
 		}
 		isOK := f.Result == "" || f.Result == "ok" || f.Result == "expired"
+		isShared := f.SharedExit || (!f.Own && f.SharedUsers >= cfg.SharedExitMinUsers)
 		if f.Result == "revoked" {
 			ev.RevokedFetches++
 			nk := netKeyOrIP(f)
-			if !f.Own && nk != "" {
+			if !f.Own && !isShared && nk != "" {
 				revokedNets[nk] = struct{}{}
+				revCleanPulls = append(revCleanPulls, f)
 			}
 			continue
 		}
@@ -253,6 +257,12 @@ func evalOneV2(now time.Time, a V2AccountInput, cloudPeers []string, cfg V2Confi
 		}
 		ev.OKFetches++
 		okPulls = append(okPulls, f)
+		if nk := netKeyOrIP(f); !isShared && nk != "" {
+			okAllNets[nk] = struct{}{}
+		}
+		if fp := v2ClientFingerprint(f.UA); fp != "" {
+			okClientFPs[fp] = struct{}{}
+		}
 		if !f.At.Before(cutoff7d) {
 			recent7dOK = append(recent7dOK, f)
 		}
@@ -264,7 +274,7 @@ func evalOneV2(now time.Time, a V2AccountInput, cloudPeers []string, cfg V2Confi
 			ownZeroSharedOK++
 			continue
 		}
-		if f.SharedExit {
+		if isShared {
 			ev.ExcludedSharedFetches++
 			continue
 		}
@@ -448,6 +458,16 @@ func evalOneV2(now time.Time, a V2AccountInput, cloudPeers []string, cfg V2Confi
 		recordAtom(TrackLeak, FamilyProbeCluster, "coordinated_cloud_cluster", 45, fmt.Sprintf("与 %d 个账号共享异常非自有云段/脚本拉取来源", len(cloudPeers)))
 	}
 
+	// C5: 换链后旧链接遭异端陌生网段持续拉取（与已有拓扑/来源簇正交：剔除自有、共用与本人 ok 重合网段及同客户端漫游）
+	revSummary := summarizeRevokedPulls(okAllNets, okClientFPs, revCleanPulls)
+	ev.ForeignRevokedNets = revSummary.ForeignNets
+	ev.RevokedOverlapNets = revSummary.OverlapNets
+	ev.ForeignRevokedDays = revSummary.ForeignDays
+	ev.ForeignRevokedPulls = revSummary.ForeignPulls
+	if revSummary.Triggered {
+		recordAtom(TrackLeak, FamilyRevokedLeak, "revoked_link_foreign_pull", 40, fmt.Sprintf("旧链接失效后在 %d 天内遭 %d 个陌生非本人网段拉取 %d 次（重合网段 %d，不同客户端网段 %d）", revSummary.ForeignDays, revSummary.ForeignNets, revSummary.ForeignPulls, revSummary.OverlapNets, revSummary.MismatchNets))
+	}
+
 	// ============================================================
 	// 轨二：TrackAbuse（独占节点扫描 / 恶意破坏）
 	// ============================================================
@@ -586,6 +606,72 @@ func netKeyOrIP(f V2FetchObs) string {
 	return f.IPKey
 }
 
+type revokedPullSummary struct {
+	ForeignNets  int
+	OverlapNets  int
+	ForeignDays  int
+	ForeignPulls int
+	MismatchNets int
+	Triggered    bool
+}
+
+func v2ClientFingerprint(ua string) string {
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(ua)))
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
+}
+
+// summarizeRevokedPulls 统计剔除自有/共用出口后的 revoked 拉取，区分「他人持旧链多网段持续抓取」与「本人旧设备未更新」。
+func summarizeRevokedPulls(okAllNets, okClientFPs map[string]struct{}, revCleanPulls []V2FetchObs) revokedPullSummary {
+	var out revokedPullSummary
+	if len(revCleanPulls) == 0 {
+		return out
+	}
+	overlapNets := map[string]struct{}{}
+	foreignNets := map[string]struct{}{}
+	for _, f := range revCleanPulls {
+		nk := netKeyOrIP(f)
+		if nk == "" {
+			continue
+		}
+		if _, ok := okAllNets[nk]; ok {
+			overlapNets[nk] = struct{}{}
+		} else {
+			foreignNets[nk] = struct{}{}
+		}
+	}
+	foreignDays := map[string]struct{}{}
+	mismatchNets := map[string]struct{}{}
+	for _, f := range revCleanPulls {
+		nk := netKeyOrIP(f)
+		if _, isForeign := foreignNets[nk]; !isForeign {
+			continue
+		}
+		out.ForeignPulls++
+		foreignDays[f.At.UTC().Format("2006-01-02")] = struct{}{}
+		if fp := v2ClientFingerprint(f.UA); fp != "" {
+			if _, sameOwnerClient := okClientFPs[fp]; !sameOwnerClient {
+				mismatchNets[nk] = struct{}{}
+			}
+		}
+	}
+	out.ForeignNets = len(foreignNets)
+	out.OverlapNets = len(overlapNets)
+	out.ForeignDays = len(foreignDays)
+	out.MismatchNets = len(mismatchNets)
+
+	if out.OverlapNets == 0 && out.ForeignDays >= 2 {
+		if len(okClientFPs) > 0 {
+			out.Triggered = out.MismatchNets >= 3
+		} else {
+			out.Triggered = out.ForeignNets >= 3 && out.ForeignPulls >= 5
+		}
+	}
+	return out
+}
+
 func dominantTrack(sc V2TrackScores) string {
 	if sc.Leak >= sc.Abuse && sc.Leak >= sc.Resell {
 		return TrackLeak
@@ -598,10 +684,14 @@ func dominantTrack(sc V2TrackScores) string {
 
 func buildV2Summary(v V2Verdict) string {
 	ev := v.Evidence
-	return fmt.Sprintf("判定 %s（Leak=%d / Abuse=%d / Resell=%d）：总拉取 %d（剔除自有 %d、共用 %d，净直连 %d；24h净网段 %d / 7d净网段 %d）；30d流量 %.2fGB（7d %.2fGB，活跃 %d 天）；节点家宽网段 %d（%d 省）；阻尼=%v",
+	revExtra := ""
+	if ev.ForeignRevokedNets > 0 {
+		revExtra = fmt.Sprintf("；外源吊销网段 %d（%d 天/%d 次）", ev.ForeignRevokedNets, ev.ForeignRevokedDays, ev.ForeignRevokedPulls)
+	}
+	return fmt.Sprintf("判定 %s（Leak=%d / Abuse=%d / Resell=%d）：总拉取 %d（剔除自有 %d、共用 %d，净直连 %d；24h净网段 %d / 7d净网段 %d%s）；30d流量 %.2fGB（7d %.2fGB，活跃 %d 天）；节点家宽网段 %d（%d 省）；阻尼=%v",
 		v.Disposition, v.Scores.Leak, v.Scores.Abuse, v.Scores.Resell,
 		ev.TotalFetches, ev.ExcludedOwnFetches, ev.ExcludedSharedFetches, ev.CleanDirectFetches,
-		ev.CleanNets24h, ev.CleanNets7d,
+		ev.CleanNets24h, ev.CleanNets7d, revExtra,
 		ev.Usage30dGB, ev.Usage7dGB, ev.ActiveUsageDays,
 		ev.CleanResMobNets, len(ev.DomesticProvinces), ev.RealUsageDamped)
 }

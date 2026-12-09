@@ -222,13 +222,14 @@
   2. 先验过滤数：`delivered_count`（满足 `delivered_pulls >= 1` 且事件晚于 `first_delivered_at` 的有效样本数）；
   3. 诱饵结局精确率：`CanaryPrecision = confirmed_insider / (confirmed_insider + cleared + rolled_back)`；
 
-### 2. 诱饵坐实结果回流真标签（替换「运营点名」弱标签）
+### 2. 真标签回流（诱饵坐实闭环 + 用户确认漏判迭代）
 
 - **替换弱标签的原因**：人工按「低流量 + 频拉订阅」批量筛选出的标签与 `micro_usage_active_fetch` / `low_usage_pull_divergence` 语义相近，直接拿来校准阈值存在循环论证偏差。
-- **回流闭环字段（已落库 `guard_canary_bindings`）**：
+- **诱饵结局回流闭环字段（已落库 `guard_canary_bindings`）**：
   - **真阳性样本（True Positive）**：`status = 'confirmed_insider'` 且 `delivered_pulls >= 1`、`hostile_hits >= 1`（已经 `EvaluateCanaryEvent` 排除用户认证测活 `self_check_hits` 与自有 IP 访问）；
   - **真阴性样本（True Negative）**：`status = 'cleared'`（领走后持续 `ClearanceWindow = 14 天`、实际消费 `>= 5 天` 且 `hostile_hits == 0` 自动退组）或 `status = 'rolled_back'`（人工误伤一键回滚）；
   - **迭代阈值机制**：每周积累至少 `30` 个带诱饵结局的真实样本后，按最小化 `false_positive_rate`（目标 `<= 5%`）与最大化 `confirmed_insider` 召回率，校准 `V2Config` 中 `LeakWatchGroupThreshold`（当前 `55`）、`LeakInsiderThreshold`（当前 `75`）与 `DampingMin30dGB`（当前 `5.0 GB`），以真因果标签替代历史人工弱标签。
+- **真标签回流实例与换链失效外源拉取规则（`003-revoked-link-leak`）**：
 
 ### 3. 目前最容易误判的 3 类场景及数值化补法
 

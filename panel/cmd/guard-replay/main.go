@@ -183,7 +183,7 @@ func main() {
 	report := renderReport(ds, byID, results)
 	fmt.Print(report)
 	if cfg.outMD != "" {
-		if err := os.WriteFile(cfg.outMD, []byte(report), 0644); err != nil {
+		if err := os.WriteFile(cfg.outMD, []byte(report), 0o600); err != nil {
 			fmt.Fprintf(os.Stderr, "写入报告失败 %s: %v\n", cfg.outMD, err)
 			os.Exit(1)
 		}
@@ -449,7 +449,7 @@ func renderReport(ds datasetFile, byID map[string]datasetUser, results []securit
 	var b strings.Builder
 	fmt.Fprintf(&b, "# 离线双轨回放对比报告（样本生成日 %s，共 %d 账号）\n\n", ds.Generated, len(results))
 
-	labelOrder := []string{"运营认定内鬼", "复核后移出", "风控would_ban未处置", "风控watch", "随机正常付费"}
+	labelOrder := []string{"用户坐实内鬼", "运营认定内鬼", "复核后移出", "风控would_ban未处置", "风控watch", "随机正常付费"}
 	type cohortAgg struct {
 		n           int
 		oldNone     int
@@ -512,13 +512,19 @@ func renderReport(ds datasetFile, byID map[string]datasetUser, results []securit
 	b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
 	for _, l := range labelOrder {
 		a := aggs[l]
+		if l == "用户坐实内鬼" && a.n == 0 {
+			continue
+		}
 		high := a.v2Insider + a.v2Resell + a.v2Abuse
 		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d (`I:%d R:%d A:%d`) | %d |\n",
 			l, a.n, a.oldNone, a.oldWatch, a.oldBan, a.v2None, a.v2Observe, a.v2CoUse, a.v2WatchGrp, high, a.v2Insider, a.v2Resell, a.v2Abuse, a.ownExcluded)
 	}
 
 	b.WriteString("\n## 二、重点分组逐例核对（一致 / 不一致与归因）\n\n")
-	for _, grp := range []string{"复核后移出", "运营认定内鬼"} {
+	for _, grp := range []string{"用户坐实内鬼", "复核后移出", "运营认定内鬼"} {
+		if aggs[grp].n == 0 {
+			continue
+		}
 		fmt.Fprintf(&b, "### %s\n\n", grp)
 		for _, u := range ds.Users {
 			if u.Label != grp {
@@ -541,7 +547,7 @@ func renderReport(ds datasetFile, byID map[string]datasetUser, results []securit
 
 	b.WriteString("### 风控 would_ban / watch / 随机正常付费中仍被 Guard v2 标为中高风险或需关注的账号\n\n")
 	for _, u := range ds.Users {
-		if u.Label == "复核后移出" || u.Label == "运营认定内鬼" {
+		if u.Label == "复核后移出" || u.Label == "运营认定内鬼" || u.Label == "用户坐实内鬼" {
 			continue
 		}
 		r := resByID[u.ID]
@@ -557,13 +563,14 @@ func renderReport(ds datasetFile, byID map[string]datasetUser, results []securit
 			r.Evidence.Usage30dGB, r.Evidence.Usage7dGB, r.Evidence.ActiveUsageDays,
 			len(r.Evidence.DomesticProvinces), r.Evidence.CleanResMobNets, strings.Join(codes, ", "))
 	}
-	fmt.Fprintf(&b, "\n## 三、防循环论证说明与独立交叉证据命中拆解（运营认定内鬼 17 例）\n\n")
+	insiderSampleCount := aggs["运营认定内鬼"].n + aggs["用户坐实内鬼"].n
+	fmt.Fprintf(&b, "\n## 三、防循环论证说明与独立交叉证据命中拆解（人工点名与用户坐实共 %d 例）\n\n", insiderSampleCount)
 	b.WriteString("| 账号 | 标签原因摘要 | 命中独立正交证据或自有出口洗白异常 | Guard v2 最终去向 |\n")
 	b.WriteString("|---|---|---|---|\n")
 	indepCount := 0
 	pureOrthoCount := 0
 	for _, u := range ds.Users {
-		if u.Label != "运营认定内鬼" {
+		if u.Label != "运营认定内鬼" && u.Label != "用户坐实内鬼" {
 			continue
 		}
 		r := resByID[u.ID]
@@ -577,6 +584,12 @@ func renderReport(ds datasetFile, byID map[string]datasetUser, results []securit
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | `%s` |\n", u.ID, shortText(u.LabelReason, 32), strings.Join(indep, ", "), r.Disposition)
 	}
+	fmt.Fprintf(&b, "\n- **独立证据合计**：在人工点名与用户坐实样本中，**%d** 例命中了与「低流量+高拉取」完全正交的独立证据（情报精确命中、脚本/空 UA、跨账号同云段集群或换链后失效链接外源持续拉取），另 **%d** 例呈全部拉取走自有出口且长期零流量特征（共 **%d** 例超出单纯公网低流频拉口径）；其余仅命中低流量背离的灰区账号先进**人工审核清单（人点确认后才入观察组下发唯一诱饵 `watch_group`，不自动入组）**，须等唯一诱饵被外部探测或封锁后才坐实为 `confirmed_insider`。\n\n", pureOrthoCount, indepCount-pureOrthoCount, indepCount)
+
+	if aggs["用户坐实内鬼"].n > 0 {
+		ca := aggs["用户坐实内鬼"]
+		fmt.Fprintf(&b, "### 用户坐实内鬼真标签核对（共 %d 例）\n\n", ca.n)
+	}
 
 	b.WriteString("> 复现命令（需提供仓库外脱敏数据路径）：`cd panel && go run ./cmd/guard-replay -data <DATA_DIR>/dataset.json`\n")
 	return b.String()
@@ -589,7 +602,8 @@ func independentAtomsOf(v securitysvc.V2Verdict) ([]string, bool) {
 		switch at.Code {
 		case "insider_intel_exact", "insider_intel_net", "blacklist_fetch_hit",
 			"script_ua_fetch", "empty_ua_low_usage", "browser_dc_fetch",
-			"coordinated_cloud_cluster", "dedicated_node_scanner":
+			"coordinated_cloud_cluster", "dedicated_node_scanner",
+			"revoked_link_foreign_pull":
 			out = append(out, fmt.Sprintf("%s:%d", at.Code, at.Points))
 			pureOrtho = true
 		case "own_only_zero_usage_pull":
