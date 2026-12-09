@@ -12,7 +12,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/aegispanel/aegis/internal/module/security/model"
-	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 	"github.com/aegispanel/aegis/internal/pkg/ipintel"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
@@ -365,8 +364,8 @@ func marshalV2Evidence(ev V2EvidenceChain) string {
 	return string(raw)
 }
 
-// advanceObservingCanaries 在行为评估周期里推进观察中唯一诱饵的领走先验（RecordCanaryDelivery）、
-// 外部扫描命中（EvaluateCanaryEvent）与长期清白退组（AdvanceCanaryLifecycle）。
+// advanceObservingCanaries 在行为评估周期里推进观察中唯一诱饵的领走先验（RecordCanaryDelivery）
+// 与长期清白退组（AdvanceCanaryLifecycle）；外部命中坐实由带明确目标 (Host/SNI/IP:Port) 的探针/情报路径触发 EvaluateCanaryEvent。
 func (s *Service) advanceObservingCanaries(ctx context.Context, now time.Time, fetchRows []FetchRow, activeDays map[uuid.UUID]int) {
 	if s.repo == nil {
 		return
@@ -376,24 +375,14 @@ func (s *Service) advanceObservingCanaries(ctx context.Context, now time.Time, f
 		return
 	}
 	fetchesByUser := map[uuid.UUID][]FetchRow{}
-	knownIPsByUser := map[uuid.UUID]map[string]struct{}{}
 	for _, r := range fetchRows {
 		if r.UserID == nil || (r.Result != "ok" && r.Result != "expired") {
 			continue
 		}
 		uid := *r.UserID
 		fetchesByUser[uid] = append(fetchesByUser[uid], r)
-		if r.IP != "" {
-			m := knownIPsByUser[uid]
-			if m == nil {
-				m = map[string]struct{}{}
-				knownIPsByUser[uid] = m
-			}
-			m[r.IP] = struct{}{}
-		}
 	}
 
-	scannerRows, _ := s.repo.ScannerSources(ctx, now.AddDate(0, 0, -usagesvc.ScannerLinkDays), scannerScenarios, scannerLinkMinEvents, 200)
 	cfg := DefaultCanaryConfig()
 	changedWatch := false
 
@@ -412,24 +401,6 @@ func (s *Service) advanceObservingCanaries(ctx context.Context, now time.Time, f
 			if (fr.SubscriptionID == nil || *fr.SubscriptionID == row.SubscriptionID) && fr.At.After(cutoff) {
 				cb = RecordCanaryDelivery(cb, fr.At)
 				dirty = true
-			}
-		}
-
-		if cb.DeliveredPulls > 0 && cb.Status == CanaryStatusObserving {
-			for _, sc := range scannerRows {
-				nextCB, verdict := EvaluateCanaryEvent(cb, CanaryTriggerEvent{
-					OccurredAt: sc.LastSeen,
-					Kind:       CanaryTriggerExternalProbe,
-					SourceIP:   sc.Source,
-					TargetIP:   strings.TrimSpace(sc.Source),
-				}, knownIPsByUser[row.UserID], cfg)
-				if verdict.Transitioned || nextCB.SelfCheckHits != cb.SelfCheckHits {
-					cb = nextCB
-					dirty = true
-					if verdict.Transitioned {
-						break
-					}
-				}
 			}
 		}
 

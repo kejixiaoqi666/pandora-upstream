@@ -382,6 +382,11 @@ func (s *Service) EnforceCoUseDisconnects(ctx context.Context) (CoUseEnforceResu
 			PrevThrottleKbps: d.PrevThrottleKbps,
 		}
 		if err := s.repo.InsertCoUseDisconnect(ctx, &row); err != nil {
+			if throttleApplied && s.couse != nil {
+				if rerr := s.couse.RestoreThrottle(ctx, d.SubscriptionID, d.PrevThrottleKbps); rerr != nil {
+					errsList = append(errsList, fmt.Errorf("写入失败后回滚订阅 %s 限速: %w", d.SubscriptionID, rerr))
+				}
+			}
 			errsList = append(errsList, fmt.Errorf("写入订阅 %s 断连租约: %w", d.SubscriptionID, err))
 			continue
 		}
