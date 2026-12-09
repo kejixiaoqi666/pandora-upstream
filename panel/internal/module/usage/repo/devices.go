@@ -24,7 +24,7 @@ type deviceCountRow struct {
 	Online         int       `gorm:"column:online"`
 }
 
-// OnlineDeviceOverview 返回窗口内有在线记录的订阅，按跨节点去重设备数降序，同数按最近在线、再按 id，最多 limit 条；走 last_seen_at 索引。没有行时返回空切片。
+// OnlineDeviceOverview 返回窗口内有在线记录的订阅（排除自家出口与共用中转 IP），按跨节点去重设备数降序，同数按最近在线、再按 id，最多 limit 条；走部分索引。没有行时返回空切片。
 func (r *Repo) OnlineDeviceOverview(ctx context.Context, since time.Time, limit int) ([]DeviceOnlineRow, error) {
 	var rows []DeviceOnlineRow
 	err := r.d.Conn(ctx).Raw(`
@@ -34,6 +34,7 @@ SELECT subscription_id,
        max(last_seen_at)       AS last_seen_at
   FROM node_alive_ips
  WHERE last_seen_at > ?
+   AND source_kind NOT IN ('own', 'relay')
  GROUP BY subscription_id
  ORDER BY online DESC, last_seen_at DESC, subscription_id
  LIMIT ?`, since, limit).Scan(&rows).Error
@@ -46,13 +47,36 @@ SELECT subscription_id,
 	return rows, nil
 }
 
-// DeviceCountsAbove 返回窗口内跨节点去重设备数大于 minCount 的订阅 → 设备数。strict 判定用：上限至少 1，超限要 > 上限+宽容，调用方传 宽容+1 作 minCount。没有行时返回空 map。
+// CleanOnlineExitCounts 返回窗口内排除自家出口与共用中转后的全部订阅在线计数（无 LIMIT 截断，供合用断连评估使用）。
+func (r *Repo) CleanOnlineExitCounts(ctx context.Context, since time.Time) ([]DeviceOnlineRow, error) {
+	var rows []DeviceOnlineRow
+	err := r.d.Conn(ctx).Raw(`
+SELECT subscription_id,
+       count(DISTINCT ip_hash) AS online,
+       count(DISTINCT node_id) AS nodes,
+       max(last_seen_at)       AS last_seen_at
+  FROM node_alive_ips
+ WHERE last_seen_at > ?
+   AND source_kind NOT IN ('own', 'relay')
+ GROUP BY subscription_id
+ ORDER BY online DESC, last_seen_at DESC, subscription_id`, since).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	if rows == nil {
+		return []DeviceOnlineRow{}, nil
+	}
+	return rows, nil
+}
+
+// DeviceCountsAbove 返回窗口内跨节点去重设备数大于 minCount 的订阅 → 设备数（排除自家出口与共用中转 IP）。strict 判定用：上限至少 1，超限要 > 上限+宽容，调用方传 宽容+1 作 minCount。没有行时返回空 map。
 func (r *Repo) DeviceCountsAbove(ctx context.Context, since time.Time, minCount int) (map[uuid.UUID]int, error) {
 	var rows []deviceCountRow
 	err := r.d.Conn(ctx).Raw(`
 SELECT subscription_id, count(DISTINCT ip_hash) AS online
   FROM node_alive_ips
  WHERE last_seen_at > ?
+   AND source_kind NOT IN ('own', 'relay')
  GROUP BY subscription_id
 HAVING count(DISTINCT ip_hash) > ?`, since, minCount).Scan(&rows).Error
 	if err != nil {
@@ -65,7 +89,7 @@ HAVING count(DISTINCT ip_hash) > ?`, since, minCount).Scan(&rows).Error
 	return out, nil
 }
 
-// DeviceCounts 返回给定订阅在窗口内的跨节点去重设备数；没有在线记录的订阅不在结果里。走 (subscription_id, last_seen_at) 索引。subIDs 为空不查库。
+// DeviceCounts 返回给定订阅在窗口内的跨节点去重设备数（排除自家出口与共用中转 IP）；没有在线记录的订阅不在结果里。subIDs 为空不查库。
 func (r *Repo) DeviceCounts(ctx context.Context, subIDs []uuid.UUID, since time.Time) (map[uuid.UUID]int, error) {
 	out := make(map[uuid.UUID]int)
 	if len(subIDs) == 0 {
@@ -76,6 +100,7 @@ func (r *Repo) DeviceCounts(ctx context.Context, subIDs []uuid.UUID, since time.
 SELECT subscription_id, count(DISTINCT ip_hash) AS online
   FROM node_alive_ips
  WHERE subscription_id IN ? AND last_seen_at > ?
+   AND source_kind NOT IN ('own', 'relay')
  GROUP BY subscription_id`, subIDs, since).Scan(&rows).Error
 	if err != nil {
 		return nil, err

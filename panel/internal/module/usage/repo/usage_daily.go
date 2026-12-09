@@ -22,14 +22,20 @@ func (r *Repo) UpsertUsageDaily(ctx context.Context, day, seenAt time.Time, refr
 	if err != nil {
 		return err
 	}
+	cutoff := seenAt.Add(-refreshAfter)
 	return r.d.Conn(ctx).Exec(`
-		INSERT INTO node_usage_daily AS u (day, node_id, subscription_id, ip_hash, first_seen_at, last_seen_at)
-		SELECT ?::date, c.node_id, c.subscription_id, decode(c.ip_hash, 'hex'), ?::timestamptz, ?::timestamptz
-		  FROM jsonb_to_recordset(?::jsonb) AS c(node_id uuid, subscription_id uuid, ip_hash text)
+		INSERT INTO node_usage_daily AS u (day, node_id, subscription_id, ip_hash, first_seen_at, last_seen_at, source_kind)
+		SELECT ?::date, c.node_id, c.subscription_id, decode(c.ip_hash, 'hex'), ?::timestamptz, ?::timestamptz, coalesce(nullif(c.source_kind, ''), 'unknown')
+		  FROM jsonb_to_recordset(?::jsonb) AS c(node_id uuid, subscription_id uuid, ip_hash text, source_kind text)
 		 ORDER BY c.node_id, c.subscription_id, c.ip_hash
-		ON CONFLICT (day, node_id, subscription_id, ip_hash)
-		DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at, hits = u.hits + 1
-		 WHERE u.last_seen_at < ?`, day.Format(dayLayout), seenAt, seenAt, j, seenAt.Add(-refreshAfter)).Error
+		ON CONFLICT (day, node_id, subscription_id, ip_hash) DO UPDATE
+		   SET last_seen_at = CASE WHEN u.last_seen_at < ? THEN EXCLUDED.last_seen_at ELSE u.last_seen_at END,
+		       hits = CASE WHEN u.last_seen_at < ? THEN u.hits + 1 ELSE u.hits END,
+		       source_kind = CASE WHEN EXCLUDED.source_kind IN ('own', 'relay') OR u.source_kind = 'unknown' THEN EXCLUDED.source_kind ELSE u.source_kind END
+		 WHERE u.last_seen_at < ?
+		    OR (EXCLUDED.source_kind IN ('own', 'relay') AND u.source_kind <> EXCLUDED.source_kind)
+		    OR (u.source_kind = 'unknown' AND EXCLUDED.source_kind <> 'unknown')`,
+		day.Format(dayLayout), seenAt, seenAt, j, cutoff, cutoff, cutoff).Error
 }
 
 // PurgeUsageDaily 删一批 day 早于 before 的每日在线行（最多 batch 行）。
@@ -151,13 +157,14 @@ type UsageDeviceCount struct {
 	Devices        int       `gorm:"column:devices"`
 }
 
-// UsageDeviceCounts 取 sinceDay 以来所有订阅每天的不同设备数（只返回设备数不少于 atLeast 的天，规则作业用）。
+// UsageDeviceCounts 取 sinceDay 以来所有订阅每天的不同清洁设备数（排除自家出口、共用中转与机房跃点，只返回不少于 atLeast 的天，规则作业用）。
 func (r *Repo) UsageDeviceCounts(ctx context.Context, sinceDay time.Time, atLeast int) ([]UsageDeviceCount, error) {
 	var out []UsageDeviceCount
 	err := r.d.Conn(ctx).Raw(`
 		SELECT subscription_id, day, count(DISTINCT ip_hash) AS devices
 		  FROM node_usage_daily
 		 WHERE day >= ?::date
+		   AND source_kind NOT IN ('own', 'relay', 'datacenter')
 		 GROUP BY subscription_id, day
 		HAVING count(DISTINCT ip_hash) >= ?`, sinceDay.Format(dayLayout), atLeast).Scan(&out).Error
 	return out, err
@@ -170,7 +177,7 @@ type UsageSharedHash struct {
 	Subs           int       `gorm:"column:subs"`
 }
 
-// UsageSharedHashes 取 sinceDay 以来被不少于 atLeast 个不同订阅用过的设备键摘要（规则作业用）。
+// UsageSharedHashes 取 sinceDay 以来被不少于 atLeast 个不同订阅用过的清洁设备键摘要（排除自家出口、共用中转与机房跃点，规则作业用）。
 // 先去重成（摘要, 订阅）对再按摘要开窗计数，只扫一遍表；原来先聚合再回连，要扫两遍（线上只读对照：缓冲命中 6.1 万 → 2.4 千，
 // 耗时 358 ms → 105 ms，结果 22514 行一致）。
 func (r *Repo) UsageSharedHashes(ctx context.Context, sinceDay time.Time, atLeast int) ([]UsageSharedHash, error) {
@@ -178,7 +185,30 @@ func (r *Repo) UsageSharedHashes(ctx context.Context, sinceDay time.Time, atLeas
 	err := r.d.Conn(ctx).Raw(`
 		SELECT encode(ip_hash, $$hex$$) AS ip_hash, subscription_id, subs
 		  FROM (SELECT ip_hash, subscription_id, count(*) OVER (PARTITION BY ip_hash) AS subs
-		          FROM (SELECT DISTINCT ip_hash, subscription_id FROM node_usage_daily WHERE day >= ?::date) p) t
+		          FROM (SELECT DISTINCT ip_hash, subscription_id
+		                  FROM node_usage_daily
+		                 WHERE day >= ?::date
+		                   AND source_kind NOT IN ('own', 'relay', 'datacenter')) p) t
 		 WHERE subs >= ?`, sinceDay.Format(dayLayout), atLeast).Scan(&out).Error
+	return out, err
+}
+
+// KindCountRow 是订阅集合按来源性质汇总的不同设备键摘要数。
+type KindCountRow struct {
+	SourceKind string `gorm:"column:source_kind"`
+	Hashes     int    `gorm:"column:hashes"`
+}
+
+// UsageKindBreakdown 取订阅集合 sinceDay 以来各来源性质的不同设备键摘要数。
+func (r *Repo) UsageKindBreakdown(ctx context.Context, subIDs []uuid.UUID, sinceDay time.Time) ([]KindCountRow, error) {
+	if len(subIDs) == 0 {
+		return nil, nil
+	}
+	var out []KindCountRow
+	err := r.d.Conn(ctx).Raw(`
+		SELECT source_kind, count(DISTINCT ip_hash)::int AS hashes
+		  FROM node_usage_daily
+		 WHERE subscription_id IN ? AND day >= ?::date
+		 GROUP BY source_kind`, subIDs, sinceDay.Format(dayLayout)).Scan(&out).Error
 	return out, err
 }

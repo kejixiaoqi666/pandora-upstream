@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/netip"
+	"slices"
 	"sort"
 	"time"
 
@@ -16,12 +17,16 @@ import (
 
 	"github.com/aegispanel/aegis/internal/module/usage/repo"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
+	"github.com/aegispanel/aegis/internal/pkg/ipintel"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
 // aliveRefresh 是在线记录 last_seen_at 的刷新粒度，必须远小于最短的设备识别窗口（5 分钟，settings 的 devices.window_minutes
 // 最小档；「在线」的窗口由 node 的设备策略给）：时间戳最多落后 2 分钟加一个上报间隔，仍在窗口内。
 const aliveRefresh = 2 * time.Minute
+
+// relaySharedSubsThreshold 是同批上报里共用同一设备键的不同用户数达到该阈值（且非自有地址）时判为共用中转。
+const relaySharedSubsThreshold = 20
 
 // errKeysMissing 是没给在线设备键的 HMAC 密钥。
 var errKeysMissing = errors.New("usage: 在线设备键的 HMAC 密钥未装配")
@@ -42,8 +47,45 @@ func DeviceKey(a netip.Addr) string {
 	return netip.PrefixFrom(a, 64).Masked().String()
 }
 
+// ClassifyOnlineSource 根据自有出口标记、同批共用该设备键的不同订阅数与 IP 情报结果判定在线来源性质。
+func ClassifyOnlineSource(ip netip.Addr, own bool, sharedSubs int, class ipintel.Class) string {
+	_ = ip
+	if own {
+		return SourceKindOwn
+	}
+	if sharedSubs >= relaySharedSubsThreshold {
+		return SourceKindRelay
+	}
+	switch class.Kind {
+	case ipintel.KindDatacenter, ipintel.KindTor, ipintel.KindScanner:
+		return SourceKindDatacenter
+	case ipintel.KindMobile, ipintel.Kind("residential"):
+		return SourceKindResMob
+	case ipintel.KindISP:
+		if class.Domestic || slices.Contains(class.Evidence, "geo:residential") {
+			return SourceKindResMob
+		}
+	}
+	return SourceKindUnknown
+}
+
+func sourceKindPriority(kind string) int {
+	switch kind {
+	case SourceKindOwn:
+		return 4
+	case SourceKindRelay:
+		return 3
+	case SourceKindDatacenter:
+		return 2
+	case SourceKindResMob:
+		return 1
+	default:
+		return 0
+	}
+}
+
 // RecordOnline 记一批在线来源。调用方（node）已只留这台服务器上的节点、名单内的正 uid；这里把 uid 换成订阅（找不到的丢弃）、
-// 只存设备键的 HMAC 摘要，再记进当天的在线历史。不开事务：在线是遥测，每条语句各自提交，下一分钟就补上。now 是收到的时刻。
+// 只存设备键的 HMAC 摘要并分类来源性质，再记进当天的在线历史。不开事务：在线是遥测，每条语句各自提交，下一分钟就补上。now 是收到的时刻。
 func (s *Service) RecordOnline(ctx context.Context, entries []OnlineEntry, now time.Time) error {
 	if len(entries) == 0 {
 		return nil
@@ -63,7 +105,9 @@ func (s *Service) RecordOnline(ctx context.Context, entries []OnlineEntry, now t
 	if s.keys == nil {
 		return errKeysMissing
 	}
-	rows := aliveRows(entries, subs, func(b []byte) []byte { return s.keys.HMAC(crypto.InfoHMACNodeDevice, b) })
+	rows := classifyAliveRows(ctx, entries, subs, func(b []byte) []byte {
+		return s.keys.HMAC(crypto.InfoHMACNodeDevice, b)
+	}, s.classifier)
 	seenAt := now.UTC().Truncate(time.Microsecond)
 	if err := s.repo.UpsertAliveIPs(ctx, seenAt, aliveRefresh, rows); err != nil {
 		return err
@@ -75,25 +119,102 @@ func (s *Service) RecordOnline(ctx context.Context, entries []OnlineEntry, now t
 	return nil
 }
 
-// aliveRows 把条目摊平成 (节点, 订阅, 设备键哈希)，去重并按 (节点, 订阅, 哈希) 排序：
+type aliveKey struct {
+	nodeID uuid.UUID
+	subID  uuid.UUID
+	ipHash string
+}
+
+// classifyAliveRows 把条目摊平成 (节点, 订阅, 设备键哈希, 来源性质)，去重并按 (节点, 订阅, 哈希) 排序：
 // 一条 INSERT … ON CONFLICT DO UPDATE 不能两次碰同一行，同一设备也可能报两遍。找不到订阅的 uid、无效地址跳过。
-func aliveRows(entries []OnlineEntry, subs map[int64]uuid.UUID, mac func([]byte) []byte) []repo.AliveRow {
-	seen := map[repo.AliveRow]bool{}
+func classifyAliveRows(
+	ctx context.Context,
+	entries []OnlineEntry,
+	subs map[int64]uuid.UUID,
+	mac func([]byte) []byte,
+	classifier SourceClassifier,
+) []repo.AliveRow {
+	var uniqueIPs []netip.Addr
+	seenIP := map[netip.Addr]bool{}
+	uidsByKey := map[string]map[int64]struct{}{}
+	for _, e := range entries {
+		if _, ok := subs[e.UID]; !ok {
+			continue
+		}
+		for _, rawIP := range e.IPs {
+			if !rawIP.IsValid() {
+				continue
+			}
+			ip := rawIP.Unmap().WithZone("")
+			if !seenIP[ip] {
+				seenIP[ip] = true
+				uniqueIPs = append(uniqueIPs, ip)
+			}
+			dk := DeviceKey(ip)
+			uSet := uidsByKey[dk]
+			if uSet == nil {
+				uSet = map[int64]struct{}{}
+				uidsByKey[dk] = uSet
+			}
+			uSet[e.UID] = struct{}{}
+		}
+	}
+	if len(uniqueIPs) == 0 {
+		return nil
+	}
+
+	var ownMap map[netip.Addr]bool
+	var classes map[netip.Addr]ipintel.Class
+	if classifier != nil {
+		var err error
+		ownMap, err = classifier.OwnAddrs(ctx, uniqueIPs)
+		if err != nil {
+			plog.From(ctx).Warn("查询在线自有出口地址失败", zap.Error(err))
+			ownMap = nil
+		}
+		classes = make(map[netip.Addr]ipintel.Class, len(uniqueIPs))
+		for _, ip := range uniqueIPs {
+			classes[ip] = classifier.ClassifySource(ctx, ip)
+		}
+	}
+
+	kindByKey := make(map[string]string, len(uidsByKey))
+	for _, ip := range uniqueIPs {
+		dk := DeviceKey(ip)
+		kind := ClassifyOnlineSource(ip, ownMap[ip], len(uidsByKey[dk]), classes[ip])
+		if cur, exists := kindByKey[dk]; !exists || sourceKindPriority(kind) > sourceKindPriority(cur) {
+			kindByKey[dk] = kind
+		}
+	}
+
+	hashByKey := make(map[string]string, len(uidsByKey))
+	idxByRow := map[aliveKey]int{}
 	var out []repo.AliveRow
 	for _, e := range entries {
 		subID, ok := subs[e.UID]
 		if !ok {
 			continue
 		}
-		for _, ip := range e.IPs {
-			if !ip.IsValid() {
+		for _, rawIP := range e.IPs {
+			if !rawIP.IsValid() {
 				continue
 			}
-			r := repo.AliveRow{NodeID: e.NodeID, SubscriptionID: subID, IPHash: hex.EncodeToString(mac([]byte(DeviceKey(ip))))}
-			if !seen[r] {
-				seen[r] = true
-				out = append(out, r)
+			dk := DeviceKey(rawIP)
+			h, ok := hashByKey[dk]
+			if !ok {
+				h = hex.EncodeToString(mac([]byte(dk)))
+				hashByKey[dk] = h
 			}
+			rk := aliveKey{nodeID: e.NodeID, subID: subID, ipHash: h}
+			kind := kindByKey[dk]
+			if idx, dup := idxByRow[rk]; dup {
+				if sourceKindPriority(kind) > sourceKindPriority(out[idx].SourceKind) {
+					out[idx].SourceKind = kind
+				}
+				continue
+			}
+			idxByRow[rk] = len(out)
+			out = append(out, repo.AliveRow{NodeID: e.NodeID, SubscriptionID: subID, IPHash: h, SourceKind: kind})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

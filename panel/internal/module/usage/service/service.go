@@ -7,6 +7,7 @@ package service
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,7 +15,28 @@ import (
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/module/usage/repo"
+	"github.com/aegispanel/aegis/internal/pkg/ipintel"
 )
+
+// 在线来源的网络性质（重导出自 repo，供上层模块与测试对齐使用）。
+const (
+	SourceKindResMob     = repo.SourceKindResMob
+	SourceKindDatacenter = repo.SourceKindDatacenter
+	SourceKindOwn        = repo.SourceKindOwn
+	SourceKindRelay      = repo.SourceKindRelay
+	SourceKindUnknown    = repo.SourceKindUnknown
+)
+
+// SourceClassifier 是在线来源与扫描来源的网络性质分类端口（可选装配，不反向依赖 node / security）。
+type SourceClassifier interface {
+	OwnAddrs(ctx context.Context, addrs []netip.Addr) (map[netip.Addr]bool, error)
+	ClassifySource(ctx context.Context, addr netip.Addr) ipintel.Class
+}
+
+// DisconnectFloorProvider 提供仍在生效期的合用短时断连租约设备下限（可选装配）。
+type DisconnectFloorProvider interface {
+	ActiveDisconnectFloors(ctx context.Context, now time.Time) (map[uuid.UUID]int, error)
+}
 
 // TrafficCharger 是 usage 要的订阅读写面（表归 subscription），由 subscription service 实现。
 type TrafficCharger interface {
@@ -38,7 +60,9 @@ type Service struct {
 	keys    DeviceKeyHasher
 	now     func() time.Time
 	// retention 是后台「数据保留」设置（UseRetention）；没接上（单测）按缺省值
-	retention settingssvc.RetentionSource
+	retention       settingssvc.RetentionSource
+	classifier      SourceClassifier
+	disconnectFloor DisconnectFloorProvider
 }
 
 // New 构造 usage service。charger 与 keys 都必填（装配时由 subscription service 与 *crypto.Keys 提供）。
@@ -48,3 +72,9 @@ func New(r *repo.Repo, charger TrafficCharger, keys DeviceKeyHasher) *Service {
 
 // UseRetention 接上数据保留设置（启动装配时调用，不并发安全）。
 func (s *Service) UseRetention(src settingssvc.RetentionSource) { s.retention = src }
+
+// UseSourceClassifier 接上来源性质分类端口（启动装配时调用，不并发安全）。
+func (s *Service) UseSourceClassifier(c SourceClassifier) { s.classifier = c }
+
+// UseDisconnectFloor 接上短时断连租约设备下限端口（启动装配时调用，不并发安全）。
+func (s *Service) UseDisconnectFloor(p DisconnectFloorProvider) { s.disconnectFloor = p }
