@@ -143,7 +143,10 @@ type VerdictFilter struct {
 	Limit, Offset int
 }
 
-const pendingSQL = "(review IS NULL OR (review = 'false_positive' AND reviewed_until < ?)) AND archive_only_note = ''"
+const (
+	pendingSQL        = "review IS NULL OR (review = 'false_positive' AND reviewed_until < ?)"
+	verdictPendingSQL = "(review IS NULL OR (review = 'false_positive' AND reviewed_until < ?)) AND archive_only_note = ''"
+)
 
 // ListVerdicts 分页列账号判定，分高的在前；返回满足条件的总数。
 func (r *Repo) ListVerdicts(ctx context.Context, f VerdictFilter, now time.Time) ([]model.Verdict, int64, error) {
@@ -152,7 +155,7 @@ func (r *Repo) ListVerdicts(ctx context.Context, f VerdictFilter, now time.Time)
 		q = q.Where("verdict = ?", f.Verdict)
 	}
 	if f.Pending {
-		q = q.Where(pendingSQL, now)
+		q = q.Where(verdictPendingSQL, now)
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
@@ -169,7 +172,7 @@ func (r *Repo) CountPendingVerdicts(ctx context.Context, now time.Time) (watch, 
 		Verdict string
 		N       int64
 	}
-	err = r.d.Conn(ctx).Raw(`SELECT verdict, count(*) AS n FROM guard_verdicts WHERE `+pendingSQL+` GROUP BY verdict`, now).Scan(&rows).Error
+	err = r.d.Conn(ctx).Raw(`SELECT verdict, count(*) AS n FROM guard_verdicts WHERE `+verdictPendingSQL+` GROUP BY verdict`, now).Scan(&rows).Error
 	for _, x := range rows {
 		if x.Verdict == "would_ban" {
 			wouldBan = x.N

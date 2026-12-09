@@ -93,24 +93,24 @@ func (h *Handler) registerChallenge(v1 *gin.RouterGroup) {
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, _ route.Kit) { h.registerChallenge(v1) }
 
 type settingsDTO struct {
-	Mode                string    `json:"mode"`
-	SubIPPerMinute      int       `json:"sub_ip_per_minute"`
-	BlockDatacenter     bool      `json:"block_datacenter"`
-	BlockScanner        bool      `json:"block_scanner"`
-	ScoreObserve        int       `json:"score_observe"`
-	ScoreHoneypot       int       `json:"score_honeypot"`
-	ScoreBlock          int       `json:"score_block"`
-	SiteIPPerMinute     int       `json:"site_ip_per_minute"`
-	SiteBlockDatacenter bool      `json:"site_block_datacenter"`
-	SiteBlockScanner    bool      `json:"site_block_scanner"`
-	SiteChallenge       bool      `json:"site_challenge"`
-	SiteRequireIPv4     bool      `json:"site_require_ipv4"`
-	SubEnumLimit        int       `json:"sub_enum_limit"`
-	SubWatermark        bool      `json:"sub_watermark"`
-	InsiderGroupSNI     bool      `json:"insider_group_sni"`
-	AlertHitsPerHour    int       `json:"alert_hits_per_hour"`
-	AlertLeakIPs        int       `json:"alert_leak_ips"`
-	SubDailyPullLimit   int       `json:"sub_daily_pull_limit"`
+	Mode                   string    `json:"mode"`
+	SubIPPerMinute         int       `json:"sub_ip_per_minute"`
+	BlockDatacenter        bool      `json:"block_datacenter"`
+	BlockScanner           bool      `json:"block_scanner"`
+	ScoreObserve           int       `json:"score_observe"`
+	ScoreHoneypot          int       `json:"score_honeypot"`
+	ScoreBlock             int       `json:"score_block"`
+	SiteIPPerMinute        int       `json:"site_ip_per_minute"`
+	SiteBlockDatacenter    bool      `json:"site_block_datacenter"`
+	SiteBlockScanner       bool      `json:"site_block_scanner"`
+	SiteChallenge          bool      `json:"site_challenge"`
+	SiteRequireIPv4        bool      `json:"site_require_ipv4"`
+	SubEnumLimit           int       `json:"sub_enum_limit"`
+	SubWatermark           bool      `json:"sub_watermark"`
+	InsiderGroupSNI        bool      `json:"insider_group_sni"`
+	AlertHitsPerHour       int       `json:"alert_hits_per_hour"`
+	AlertLeakIPs           int       `json:"alert_leak_ips"`
+	SubDailyPullLimit      int       `json:"sub_daily_pull_limit"`
 	AutoBan                bool      `json:"auto_ban"`
 	AutoBanHits            int       `json:"auto_ban_hits"`
 	AutoBanMinutes         int       `json:"auto_ban_minutes"`

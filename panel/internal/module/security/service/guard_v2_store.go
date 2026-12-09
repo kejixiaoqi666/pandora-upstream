@@ -20,9 +20,9 @@ import (
 const v2NodeDetailMaxCandidates = 200
 
 // mergeGuardV2Verdicts 在 legacy 行为规则计算完成后并行执行 Guard v2 三轨去重评估：
-//   1. 组装每个被评估账号的脱敏拉取观测（含 Own / SharedExit / 内鬼情报库 / 黑名单规则匹配）、30d+7d 用量与节点拓扑事实；
-//   2. 运行 EvalBatchV2 并输出 legacy vs v2 影子比对统计日志；
-//   3. 将 Guard v2 三轨得分、主轨、处置等级、人工审核标记、高活跃黑名单仅留档备注与完整证据链 JSON 合入 guard_verdicts。
+//  1. 组装每个被评估账号的脱敏拉取观测（含 Own / SharedExit / 内鬼情报库 / 黑名单规则匹配）、30d+7d 用量与节点拓扑事实；
+//  2. 运行 EvalBatchV2 并输出 legacy vs v2 影子比对统计日志；
+//  3. 将 Guard v2 三轨得分、主轨、处置等级、人工审核标记、高活跃黑名单仅留档备注与完整证据链 JSON 合入 guard_verdicts。
 func (s *Service) mergeGuardV2Verdicts(
 	ctx context.Context,
 	now time.Time,

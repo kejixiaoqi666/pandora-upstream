@@ -157,12 +157,12 @@ func TestCoUseExcludesOwnAndSharedRelayExits(t *testing.T) {
 			UserID:         userID,
 			DeviceLimit:    2,
 			Exits: []CoUseExitSample{
-				{ExitIP: "198.51.100.10"},                // 家庭宽带 1
-				{ExitIP: "203.0.113.20"},                 // 手机蜂窝 2
-				{ExitIP: "192.0.2.88", Own: true},        // 自家入口中转机
-				{ExitIP: "192.0.2.89", Own: true},        // 标为「自己的机器」
-				{ExitIP: "198.18.0.55", Relay: true},     // 20+ 订阅共用的机场中转/公共出口
-				{ExitIP: "2001:db8:abcd::1", Own: true},  // 自有 IPv6 出口
+				{ExitIP: "198.51.100.10"},               // 家庭宽带 1
+				{ExitIP: "203.0.113.20"},                // 手机蜂窝 2
+				{ExitIP: "192.0.2.88", Own: true},       // 自家入口中转机
+				{ExitIP: "192.0.2.89", Own: true},       // 标为「自己的机器」
+				{ExitIP: "198.18.0.55", Relay: true},    // 20+ 订阅共用的机场中转/公共出口
+				{ExitIP: "2001:db8:abcd::1", Own: true}, // 自有 IPv6 出口
 			},
 		},
 	}

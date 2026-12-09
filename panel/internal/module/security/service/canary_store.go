@@ -498,7 +498,7 @@ func (s *Service) ApproveWatchGroup(ctx context.Context, userID uuid.UUID, in Ap
 			return err
 		}
 		if active != nil {
-			return errs.Newf(errs.Conflict, "该订阅已存在观察中的唯一诱饵绑定（%s）", active.BindingID)
+			return errs.Newf(errs.Conflict, "该订阅已存在观察中的唯一诱饵绑定")
 		}
 		epoch, err := s.repo.NextCanaryEpoch(ctx, subID)
 		if err != nil {

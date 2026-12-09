@@ -232,10 +232,11 @@ func evalOneV2(now time.Time, a V2AccountInput, cloudPeers []string, cfg V2Confi
 			ev.BlacklistHits++
 		}
 		uaPts, uaKind := V2UAPoints(f.UA)
-		if uaKind == "ua_script" {
+		switch uaKind {
+		case "ua_script":
 			scriptPulls++
 			ev.ScriptUAHits++
-		} else if uaKind == "ua_empty" {
+		case "ua_empty":
 			emptyUAHits++
 		}
 		isOK := f.Result == "" || f.Result == "ok" || f.Result == "expired"
