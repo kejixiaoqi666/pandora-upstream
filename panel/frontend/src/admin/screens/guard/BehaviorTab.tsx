@@ -47,9 +47,14 @@ export function BehaviorTab() {
       key: 'email',
       header: '账号',
       render: (v) => (
-        <button type="button" className={css.link} onClick={() => setTarget({ kind: 'account', key: v.user_id })}>
-          {v.email || v.user_id.slice(0, 8)}
-        </button>
+        <>
+          <button type="button" className={css.link} onClick={() => setTarget({ kind: 'account', key: v.user_id })}>
+            {v.email || v.user_id.slice(0, 8)}
+          </button>
+          <div className={css.mobileOnly}>
+            外泄 {v.leak_score} · 探测 {v.abuse_score} · 合用 {v.resell_score}
+          </div>
+        </>
       ),
     },
     {
@@ -62,6 +67,7 @@ export function BehaviorTab() {
       key: 'tracks',
       header: '三轨分（外泄 / 探测 / 合用）',
       width: '210px',
+      hideOnMobile: true,
       render: (v) => <TrackScores leak={v.leak_score} abuse={v.abuse_score} resell={v.resell_score} primary={v.primary_track} />,
     },
     {

@@ -297,6 +297,8 @@
 .rowActions {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-8);
 }
 
@@ -311,4 +313,18 @@
   color: var(--text-2);
   font-size: var(--fs-body-sm);
   line-height: var(--lh-body);
+}
+
+.mobileOnly {
+  margin-top: var(--space-4);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+@media (min-width: 640px) {
+  .mobileOnly {
+    display: none;
+  }
 }

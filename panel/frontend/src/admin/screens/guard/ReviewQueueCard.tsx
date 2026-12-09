@@ -62,9 +62,14 @@ export function ReviewQueueCard({ onOpenAccount }: ReviewQueueCardProps) {
       key: 'email',
       header: '待审账号',
       render: (r) => (
-        <button type="button" className={css.link} onClick={() => onOpenAccount(r.user_id)}>
-          {r.email || r.user_id.slice(0, 8)}
-        </button>
+        <>
+          <button type="button" className={css.link} onClick={() => onOpenAccount(r.user_id)}>
+            {r.email || r.user_id.slice(0, 8)}
+          </button>
+          <div className={css.mobileOnly}>
+            外泄 {r.leak_score} · 探测 {r.abuse_score} · 合用 {r.resell_score}
+          </div>
+        </>
       ),
     },
     {
@@ -77,6 +82,7 @@ export function ReviewQueueCard({ onOpenAccount }: ReviewQueueCardProps) {
       key: 'tracks',
       header: '三轨分（外泄 / 探测 / 合用）',
       width: '210px',
+      hideOnMobile: true,
       render: (r) => <TrackScores leak={r.leak_score} abuse={r.abuse_score} resell={r.resell_score} primary={r.primary_track} />,
     },
     {
@@ -93,10 +99,10 @@ export function ReviewQueueCard({ onOpenAccount }: ReviewQueueCardProps) {
       render: (r) => (
         <span className={css.rowActions}>
           <Button size="sm" variant="text" onClick={() => toggle(r.user_id)}>
-            {expanded.has(r.user_id) ? '收起证据' : '查看证据链'}
+            {expanded.has(r.user_id) ? '收起' : '证据链'}
           </Button>
           <Button size="sm" onClick={() => openApprove(r)}>
-            确认入观察组并下发唯一诱饵
+            入观察组
           </Button>
         </span>
       ),

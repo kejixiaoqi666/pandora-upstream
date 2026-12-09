@@ -65,12 +65,19 @@ export function CanaryBindingsCard({ onOpenAccount }: CanaryBindingsCardProps) {
       render: (b) => {
         const uid = canaryAccountId(b)
         const label = b.email || (uid ? uid.slice(0, 8) : b.binding_id.slice(0, 8))
-        return uid ? (
-          <button type="button" className={css.link} onClick={() => onOpenAccount(uid)}>
-            {label}
-          </button>
-        ) : (
-          <span>{label}</span>
+        return (
+          <>
+            {uid ? (
+              <button type="button" className={css.link} onClick={() => onOpenAccount(uid)}>
+                {label}
+              </button>
+            ) : (
+              <span>{label}</span>
+            )}
+            <div className={`${css.mobileOnly} ${css.mono}`}>
+              {b.bait_host}:{b.bait_port}
+            </div>
+          </>
         )
       },
     },
@@ -84,6 +91,7 @@ export function CanaryBindingsCard({ onOpenAccount }: CanaryBindingsCardProps) {
       key: 'bait',
       header: '唯一诱饵凭据（Host / SNI / IP:Port）',
       fill: true,
+      hideOnMobile: true,
       render: (b) => (
         <span className={css.mono}>
           {b.bait_host} · {b.bait_sni} · {b.bait_ip}:{b.bait_port}
@@ -141,8 +149,8 @@ export function CanaryBindingsCard({ onOpenAccount }: CanaryBindingsCardProps) {
           options={[
             { value: '', label: '全部' },
             { value: 'observing', label: '观察中' },
-            { value: 'confirmed_insider', label: '已坐实内鬼' },
-            { value: 'cleared', label: '已清白退组' },
+            { value: 'confirmed_insider', label: '已坐实' },
+            { value: 'cleared', label: '已清白' },
             { value: 'rolled_back', label: '已回滚' },
           ]}
         />

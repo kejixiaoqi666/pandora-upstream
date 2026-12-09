@@ -265,11 +265,22 @@ function Form({ saved }: { saved: GuardSettings }) {
 function CoUseActiveLeases() {
   const leases = useCoUseDisconnects({ active_only: true, limit: 10, offset: 0 })
   const columns: TableColumn<CoUseDisconnect>[] = [
-    { key: 'account', header: '当前暂断账号', render: (r) => r.email || r.user_id.slice(0, 8) },
-    { key: 'sub', header: '订阅', width: '110px', render: (r) => <span className={css.mono}>{r.subscription_id.slice(0, 8)}</span> },
+    {
+      key: 'account',
+      header: '当前暂断账号',
+      render: (r) => (
+        <>
+          {r.email || r.user_id.slice(0, 8)}
+          <div className={css.mobileOnly}>
+            {r.subscription_id.slice(0, 8)} · 恢复 {formatDateTime(r.blocked_until)}
+          </div>
+        </>
+      ),
+    },
+    { key: 'sub', header: '订阅', width: '110px', hideOnMobile: true, render: (r) => <span className={css.mono}>{r.subscription_id.slice(0, 8)}</span> },
     { key: 'devices', header: '并发出口 / 上限', width: '140px', render: (r) => <span className="num">{r.peak_devices} / {r.device_limit}</span> },
     { key: 'since', header: '暂断时刻', width: '156px', hideOnMobile: true, render: (r) => <span className={css.time}>{formatDateTime(r.disconnected_at)}</span> },
-    { key: 'until', header: '自动恢复时刻', fill: true, render: (r) => <span className={css.time}>{formatDateTime(r.blocked_until)}</span> },
+    { key: 'until', header: '自动恢复时刻', fill: true, hideOnMobile: true, render: (r) => <span className={css.time}>{formatDateTime(r.blocked_until)}</span> },
   ]
   return (
     <QueryView
