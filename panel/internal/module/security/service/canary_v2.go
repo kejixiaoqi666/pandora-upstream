@@ -17,7 +17,8 @@ import (
 //   2. 严格先验校验：用户必须「绑定后实际拉取领走」诱饵（DeliveredPulls >= 1 且时间晚于 FirstDeliveredAt）；
 //   3. 严格防栽赃/防客户端自测：用户正常客户端对诱饵做延迟测活或认证请求只计入 SelfCheckHits，不归因敌意触发；
 //      仅当唯一 BaitHost/BaitSNI/专有(BaitIP,BaitPort) 遭非自身外部扫描/风险情报/阻塞探针精准命中时才坐实为 confirmed_insider；
-//   4. 长期清白自动退组：持续有正常流量消费且达 ClearanceWindow 无敌意触发，自动状态转 cleared；误伤提供一键回滚接口（废弃旧诱饵槽位）。
+//   4. 误伤提供一键回滚接口（废弃旧诱饵槽位）。唯一诱饵还没接进订阅下发，领走与清白退组的自动推进等接通后再做，
+//      目前绑定只经人工批准与回滚改变状态。
 
 const (
 	CanaryStatusObserving        = "observing"
@@ -29,25 +30,17 @@ const (
 	canaryDefaultPortMax = 59999
 )
 
-// CanaryConfig 控制唯一诱饵签发、坐实门槛与清白自动退出参数。
+// CanaryConfig 控制唯一诱饵签发的端口区间。
 type CanaryConfig struct {
-	PortMin                 int
-	PortMax                 int
-	ClearanceWindow         time.Duration // 领走诱饵后多少天无敌意触发算清白（默认 14 天）
-	StaleUnusedExpireWindow time.Duration // 若用户长期根本没拉订阅导致未领走诱饵，超时自动释放槽位（默认 30 天）
-	ClearanceMinActiveDays  int           // 清白退组要求期间至少有几天真实节点消费，防完全闲置僵尸号蹭洗白
-	ConfirmedCooldown       time.Duration // 清白后同类轻警告防打扰冷却（默认 30 天）
+	PortMin int
+	PortMax int
 }
 
-// DefaultCanaryConfig 返回诱饵归因默认策略参数。
+// DefaultCanaryConfig 返回诱饵签发的默认端口区间。
 func DefaultCanaryConfig() CanaryConfig {
 	return CanaryConfig{
-		PortMin:                 canaryDefaultPortMin,
-		PortMax:                 canaryDefaultPortMax,
-		ClearanceWindow:         14 * 24 * time.Hour,
-		StaleUnusedExpireWindow: 30 * 24 * time.Hour,
-		ClearanceMinActiveDays:  5,
-		ConfirmedCooldown:       30 * 24 * time.Hour,
+		PortMin: canaryDefaultPortMin,
+		PortMax: canaryDefaultPortMax,
 	}
 }
 
@@ -136,51 +129,6 @@ func AssignCanary(secret []byte, groupID int64, subID, accountID, approvedBy, ho
 		Status:         CanaryStatusObserving,
 		AssignedAt:     now.UTC(),
 	}, nil
-}
-
-// RecordCanaryDelivery 记录该账号在订阅拉取时实际领走了这枚唯一诱饵（先验条件）。
-func RecordCanaryDelivery(b CanaryBinding, at time.Time) CanaryBinding {
-	if b.Retired || b.Status != CanaryStatusObserving {
-		return b
-	}
-	u := at.UTC()
-	if b.FirstDeliveredAt == nil {
-		b.FirstDeliveredAt = &u
-	}
-	b.LastDeliveredAt = &u
-	b.DeliveredPulls++
-	return b
-}
-
-// AdvanceCanaryLifecycle 推进长期观察清白退组：下发并有真实消费且满 ClearanceWindow 无敌意触发则自动清白退出。
-func AdvanceCanaryLifecycle(b CanaryBinding, activeUsageDays int, now time.Time, cfg CanaryConfig) (CanaryBinding, CanaryVerdict) {
-	if cfg.ClearanceWindow <= 0 {
-		cfg = DefaultCanaryConfig()
-	}
-	if b.Retired || b.Status != CanaryStatusObserving {
-		return b, CanaryVerdict{Ignored: true, Reason: "非观察状态无需推进"}
-	}
-	u := now.UTC()
-	// 场景 1：根本未曾拉取领走诱饵且长期闲置 → 过期释放槽位，不给伪清白标签
-	if b.DeliveredPulls == 0 || b.FirstDeliveredAt == nil {
-		if u.Sub(b.AssignedAt) >= cfg.StaleUnusedExpireWindow {
-			b.Status = CanaryStatusCleared
-			b.Retired = true
-			b.DecidedAt = &u
-			b.DecisionReason = "长期未拉取未领走诱饵，自动释放诱饵槽位"
-			return b, CanaryVerdict{Transitioned: true, NewStatus: CanaryStatusCleared, Reason: b.DecisionReason}
-		}
-		return b, CanaryVerdict{}
-	}
-	// 场景 2：已领走、持续有真实使用天数、且经过完整 ClearanceWindow 零敌意触发 → 自动清白退组
-	if b.HostileHits == 0 && activeUsageDays >= cfg.ClearanceMinActiveDays && u.Sub(*b.FirstDeliveredAt) >= cfg.ClearanceWindow {
-		b.Status = CanaryStatusCleared
-		b.Retired = true
-		b.DecidedAt = &u
-		b.DecisionReason = fmt.Sprintf("领走唯一诱饵后持续活跃 %d 天且满 %d 天无外部探测/封锁触发，自动清白退组", activeUsageDays, int(cfg.ClearanceWindow/(24*time.Hour)))
-		return b, CanaryVerdict{Transitioned: true, NewStatus: CanaryStatusCleared, Reason: b.DecisionReason}
-	}
-	return b, CanaryVerdict{}
 }
 
 // RollbackCanary 执行误伤回滚：作废本次诱饵绑定并生成不可变审计回滚单，避免残留历史端口继续误归因。

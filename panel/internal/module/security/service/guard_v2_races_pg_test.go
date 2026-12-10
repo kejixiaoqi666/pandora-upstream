@@ -11,7 +11,6 @@ import (
 
 	auditrepo "github.com/aegispanel/aegis/internal/module/audit/repo"
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
-	"github.com/aegispanel/aegis/internal/module/security/model"
 	"github.com/aegispanel/aegis/internal/module/security/repo"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
@@ -121,50 +120,5 @@ func TestCoUseDisableDuringKickRestoresPG(t *testing.T) {
 	active, err := serve.repo.ActiveCoUseDisconnects(ctx)
 	if err != nil || len(active) != 0 {
 		t.Fatalf("租约应全部恢复：%+v err=%v", active, err)
-	}
-}
-
-// 诱饵到期清白退组时，订阅已被人工移到另一个观察组：后台推进只结束这条绑定，不把新组的成员放回。
-func TestCanaryAdvanceKeepsOtherGroupMembershipPG(t *testing.T) {
-	e := newPGEnv(t)
-	keys, err := crypto.NewKeys(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x0a}, 32)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.svc.UseCanarySecret(keys.Derive("pandora/hmac/guard-canary/v1", 32))
-	suspect := e.user("canary-move@example.test")
-	subID := uuid.New()
-	e.svc.UseCanarySubLookup(fakeCanarySubs{
-		subByUser: map[uuid.UUID]uuid.UUID{suspect: subID},
-		hostZone:  "canary.example.test",
-		sniZone:   "sni.example.test",
-		baitIPs:   []string{"198.51.100.250"},
-	})
-	cb, err := e.svc.ApproveWatchGroup(e.ctx, suspect, ApproveWatchInput{Reason: "入观察组验证"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	other := model.WatchGroup{Name: "人工另建组", Note: "测试", UpdatedAt: e.svc.clock()}
-	if err := e.svc.repo.CreateWatchGroup(e.ctx, &other); err != nil {
-		t.Fatal(err)
-	}
-	gid := other.ID
-	if err := e.svc.repo.InsertWatchMemberEvent(e.ctx, model.WatchMemberEvent{
-		SubscriptionID: subID, UserID: suspect, GroupID: &gid, Action: model.WatchActionJoin, Reason: "人工改组",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// 从未领走诱饵满 30 天：绑定自动结束（cleared）
-	e.svc.advanceObservingCanaries(e.ctx, e.svc.clock().Add(31*24*time.Hour), nil, nil)
-
-	row, err := e.svc.repo.GetCanaryBinding(e.ctx, cb.BindingID)
-	if err != nil || row == nil || row.Status != CanaryStatusCleared || !row.Retired {
-		t.Fatalf("绑定应结束为 cleared：%+v err=%v", row, err)
-	}
-	cur, err := e.svc.repo.WatchGroupOf(e.ctx, subID)
-	if err != nil || cur == nil || *cur != gid {
-		t.Fatalf("订阅应仍在人工改到的组 %d，得 %v err=%v", gid, cur, err)
 	}
 }

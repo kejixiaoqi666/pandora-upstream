@@ -168,8 +168,8 @@
    - 仅当 `DeliveredPulls >= 1 && OccurredAt >= FirstDeliveredAt` 时才纳入因果归因；
    - **自测防误杀保护**：若触发源带有用户本人认证，或为用户自身已知家宽 IP 对该诱饵做延迟探活/常规重连（未携带敌意 SNI/情报匹配），只记入 `SelfCheckHits`（证明用户活跃在使用），**绝不判定为敌意**；
    - 只有唯一随机 `BaitHost`/`BaitSNI` 出现在风险库/外部抓包样本，或非自身未知外部扫描器对独占 `(BaitIP, BaitPort, BaitSNI)` 发起非认证恶意探测/被确认阻断，才准确坐实到单一账号 **`confirmed_insider`**。
-4. **清白退组与误伤回滚（`AdvanceCanaryLifecycle` / `RollbackCanary`）**：
-   - 领走诱饵后 **满 `ClearanceWindow = 14 天` 且期间具备 `>= 5` 天真实节点消费活动、`HostileHits == 0`**，状态自动流转为 **`cleared`**（废止旧诱饵并退组恢复全量真节点，附加 30 天同类防重打扰冷却）；长期从未领走诱饵的僵尸绑定满 30 天自动回收槽位；
+4. **清白退组（规划，尚未接入）与误伤回滚（`RollbackCanary`）**：
+   - 唯一诱饵还没接进订阅下发（下发仍是观察组的组级诱饵），领走计数与清白自动退组要等按订阅下发接通后再做；在那之前绑定只经人工批准与回滚改变状态，后台不会自动把订阅移出观察组。规划中的门槛：领走诱饵后满 14 天、期间 `>= 5` 天真实消费且 `HostileHits == 0` 转 `cleared`；从未领走的绑定满 30 天回收槽位；
    - 误伤后管理员触发一键回滚：写不可变 `CanaryRollbackRecord`、即时废止旧 `BaitHost/BaitSNI/BaitPort`（置 `Retired = true` 防历史余波再触发）、轮换 `Epoch` 恢复真节点身份。
 
 ---
@@ -227,7 +227,7 @@
 - **替换弱标签的原因**：人工按「低流量 + 频拉订阅」批量筛选出的标签与 `micro_usage_active_fetch` / `low_usage_pull_divergence` 语义相近，直接拿来校准阈值存在循环论证偏差。
 - **诱饵结局回流闭环字段（已落库 `guard_canary_bindings`）**：
   - **真阳性样本（True Positive）**：`status = 'confirmed_insider'` 且 `delivered_pulls >= 1`、`hostile_hits >= 1`（排除用户认证测活 `self_check_hits` 与自有 IP 访问）；
-  - **真阴性样本（True Negative）**：`status = 'cleared'`（领走后持续 `ClearanceWindow = 14 天`、实际消费 `>= 5 天` 且 `hostile_hits == 0` 自动退组）或 `status = 'rolled_back'`（人工误伤一键回滚）；
+  - **真阴性样本（True Negative）**：`status = 'cleared'`（规划：领走后满 14 天、实际消费 `>= 5 天` 且 `hostile_hits == 0` 退组，尚未接入）或 `status = 'rolled_back'`（人工误伤一键回滚）；
   - **迭代阈值机制**：每周积累至少 `30` 个带诱饵结局的真实样本后，按最小化 `false_positive_rate`（目标 `<= 5%`）与最大化 `confirmed_insider` 召回率，校准 `V2Config` 中 `LeakWatchGroupThreshold`（当前 `55`）、`LeakInsiderThreshold`（当前 `75`）与 `DampingMin30dGB`（当前 `5.0 GB`），以真因果标签替代历史人工弱标签。
 - **真标签回流实例与换链失效外源拉取规则（`003-revoked-link-leak`）**：
 
