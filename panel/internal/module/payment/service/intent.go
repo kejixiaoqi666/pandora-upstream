@@ -376,6 +376,9 @@ func (s *Service) refreshDisplay(ctx context.Context, ad provider.Provider, redi
 	gctx, cancel := context.WithTimeout(ctx, refreshDisplayTimeout)
 	defer cancel()
 	d, err := dp.PaymentDisplay(gctx, redirectURL)
+	if errors.Is(err, provider.ErrNoDisplay) {
+		return nil
+	}
 	if err != nil {
 		plog.From(ctx).Warn("重取页内付款信息失败", zap.Error(err))
 		return nil

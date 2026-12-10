@@ -112,7 +112,11 @@ type checkoutResp struct {
 }
 
 // PaymentDisplay 按建单时的收银台地址重新取一次付款信息。
+// 普通方式（非链上）存的是 CreatePayment 拼的 submit.php 跳转地址，本来就没有页内信息，回 provider.ErrNoDisplay。
 func (p *Provider) PaymentDisplay(ctx context.Context, redirectURL string) (provider.Display, error) {
+	if strings.HasPrefix(redirectURL, p.cfg.BaseURL+p.cfg.SubmitPath+"?") {
+		return provider.Display{}, provider.ErrNoDisplay
+	}
 	_, tradeID, err := p.checkoutURL(redirectURL)
 	if err != nil {
 		return provider.Display{}, err

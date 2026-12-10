@@ -63,7 +63,11 @@ type Display struct {
 	Expired   bool      // 渠道已判超时
 }
 
+// ErrNoDisplay 表示这张单本来就没有页内付款信息（如易支付的普通方式只跳收银台），不是故障。
+var ErrNoDisplay = errors.New("provider: 这张单没有页内付款信息")
+
 // Displayer 由能在页内显示付款信息的渠道实现：按建单时给的 RedirectURL 重新取一次（意图被复用、页面重开时用）。
+// 同一渠道里不出页内信息的那几种方式回 ErrNoDisplay。
 type Displayer interface {
 	PaymentDisplay(ctx context.Context, redirectURL string) (Display, error)
 }

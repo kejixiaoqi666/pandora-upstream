@@ -2,6 +2,7 @@ package epay
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -111,5 +112,27 @@ func TestNonUSDTStaysRedirect(t *testing.T) {
 	resp, err := p.CreatePayment(context.Background(), provider.CreateRequest{OutTradeNo: "AO1", Amount: decimal.RequireFromString("20.00"), Subject: "x", Method: "alipay", NotifyURL: "https://a.example.com/n"})
 	if err != nil || resp.Display != nil || !strings.Contains(resp.RedirectURL, "type=alipay") {
 		t.Fatalf("非 USDT 照旧给跳转地址: %+v %v", resp, err)
+	}
+}
+
+// 普通方式的意图被复用时，service 拿它存的 submit.php 地址来重取：这不是故障，回 ErrNoDisplay、不联网。
+func TestNonUSDTPaymentDisplayIsNoDisplay(t *testing.T) {
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
+	defer srv.Close()
+	p := newOnChain(t, srv)
+	resp, err := p.CreatePayment(context.Background(), provider.CreateRequest{OutTradeNo: "AO2", Amount: decimal.RequireFromString("37.50"), Subject: "x", Method: "wxpay", NotifyURL: "https://a.example.com/n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.PaymentDisplay(context.Background(), resp.RedirectURL); !errors.Is(err, provider.ErrNoDisplay) {
+		t.Fatalf("普通方式的跳转地址应回 ErrNoDisplay，实际 %v", err)
+	}
+	if hits != 0 {
+		t.Fatalf("不该向渠道发请求，实际 %d 次", hits)
+	}
+	// 渠道主机上的别的路径仍是格式不认识，不能顺带放过
+	if _, err := p.PaymentDisplay(context.Background(), srv.URL+"/other/T1"); err == nil || errors.Is(err, provider.ErrNoDisplay) {
+		t.Fatalf("别的路径应报格式不认识，实际 %v", err)
 	}
 }
