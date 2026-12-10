@@ -34,21 +34,24 @@ func BlockPrivateDestinations() bool { return blockPrivateDestinations.Load() }
 // ErrPrivateDestination 是目标落在私网段、被默认策略拒绝。
 var ErrPrivateDestination = errors.New("目标是回环、内网或保留地址，默认拒绝")
 
-// privatePrefixes 包含 v2fly geoip:private 网段以及与 core/publicdial.go、panel/safehttp 一致的 IPv6 过渡/站点本地网段
-// （NAT64、6to4、Teredo、IPv4 兼容地址、站点本地），防止借 IPv6 映射/隧道地址绕过私网拦截。
+// privatePrefixes 包含 v2fly geoip:private 网段以及 IPv6 过渡/站点本地网段（本地 NAT64、6to4、Teredo、IPv4 兼容地址、
+// 站点本地），防止借 IPv6 映射/隧道地址绕过私网拦截。知名 NAT64 前缀 64:ff9b::/96 不在清单里，按嵌入的 IPv4 判
+// （见 isPrivateDestination）：IPv6-only 节点经 DNS64/NAT64 访问 IPv4 公网站点拿到的就是这种地址，整段拦会连不上。
 var privatePrefixes = func() []netip.Prefix {
 	var out []netip.Prefix
 	for _, s := range []string{
 		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
 		"172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16",
 		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
-		"::/96", "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16",
+		"::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16",
 		"fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
 	} {
 		out = append(out, netip.MustParsePrefix(s))
 	}
 	return out
 }()
+
+var nat64WellKnown = netip.MustParsePrefix("64:ff9b::/96")
 
 // isPrivateDestination 判断一个目标 IP 是否落在私网清单里（4in6 按 v4 判）。带 zone 的 IPv6（::1%lo、fe80::1%eth0，
 // 协议把带 zone 的字面量解析成了地址）去掉 zone 再判：netip.Prefix.Contains 对带 zone 的地址一律返回 false，不去掉的话
@@ -57,6 +60,11 @@ func isPrivateDestination(addr netip.Addr) bool {
 	addr = addr.WithZone("").Unmap()
 	if !addr.IsValid() {
 		return true
+	}
+	if nat64WellKnown.Contains(addr) {
+		// RFC 6052：/96 前缀的低 32 位就是目标 IPv4。
+		b := addr.As16()
+		return isPrivateDestination(netip.AddrFrom4([4]byte(b[12:])))
 	}
 	for _, p := range privatePrefixes {
 		if p.Contains(addr) {
