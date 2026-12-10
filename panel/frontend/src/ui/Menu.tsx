@@ -1,7 +1,15 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { cx } from './cx'
 import css from './Menu.module.css'
 import { menuPlacement, visibleArea, type MenuPlacement } from './menu-placement'
+
+/**
+ * 菜单浮起来（position: fixed，按触发按钮在视口里的位置摆）：放在会裁切内容的容器里时用。
+ * Table 默认的横向滚动容器、盒子（overflow 不是 visible）会把行里的「⋯」菜单切成半截；
+ * 浮起来就不受容器裁切，表格照样能横向滚动。与 Select 的下拉同一做法：不挂到 body，
+ * 在弹窗（<dialog>，顶层）里也照样在弹窗之上。页面滚动或窗口变化时位置会过期，直接收起。
+ */
+export const MenuFloatContext = createContext(false)
 
 export type MenuEntry =
   | {
@@ -90,6 +98,8 @@ export function Menu({
   const pendingFocus = useRef<'first' | 'last' | null>(null)
   const menu = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState<MenuPlacement>({ side: placement })
+  const floating = useContext(MenuFloatContext)
+  const [fixedAt, setFixedAt] = useState<CSSProperties | null>(null)
 
   // 打开时与条目变了（如切到二级菜单）时量一次：先撤掉限高取自然高度，再决定朝哪边、要不要限高；在绘制前完成，不闪
   useLayoutEffect(() => {
@@ -97,11 +107,36 @@ export function Menu({
     const trigger = button.current
     if (!open || !el || !trigger) return
     el.style.maxHeight = ''
-    const next = menuPlacement(trigger.getBoundingClientRect(), visibleArea(root.current ?? trigger), el.offsetHeight, placement)
+    const rect = trigger.getBoundingClientRect()
+    // 浮起来时只受视口限制；否则还要与每个会裁切的祖先取交集
+    const area = floating ? { top: 0, bottom: window.innerHeight } : visibleArea(root.current ?? trigger)
+    const next = menuPlacement(rect, area, el.offsetHeight, placement)
+    if (floating) {
+      const gap = 6
+      const vertical = next.side === 'top' ? { top: 'auto', bottom: window.innerHeight - rect.top + gap } : { top: rect.bottom + gap, bottom: 'auto' }
+      const horizontal = align === 'end' ? { right: Math.max(0, window.innerWidth - rect.right), left: 'auto' } : { left: Math.max(0, rect.left), right: 'auto' }
+      setFixedAt({ ...vertical, ...horizontal })
+    }
     // 限高直接写 DOM：上面为了量自然高度清掉了它，state 没变时 React 不会再写回去
     el.style.maxHeight = next.maxHeight == null ? '' : `${next.maxHeight}px`
     setPlace((prev) => (prev.side === next.side && prev.maxHeight === next.maxHeight ? prev : next))
-  }, [open, entries, header, placement])
+  }, [open, entries, header, placement, floating, align])
+
+  // 浮起来的菜单：页面（或表格横向）滚动、窗口变化后位置就不对了，收起；菜单自己内部滚动不算
+  useEffect(() => {
+    if (!open || !floating) return
+    const onScroll = (event: Event) => {
+      if (menu.current?.contains(event.target as Node)) return
+      setOpen(false)
+    }
+    const onResize = () => setOpen(false)
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [open, floating, setOpen])
 
   const focusables = () => items.current.filter((el): el is HTMLButtonElement => el != null && !el.disabled)
 
@@ -183,7 +218,8 @@ export function Menu({
           ref={menu}
           role="menu"
           aria-label={label}
-          className={cx(css.menu, align === 'end' ? css.end : css.start, place.side === 'top' && css.top, place.maxHeight != null && css.capped, menuClassName)}
+          className={cx(css.menu, align === 'end' ? css.end : css.start, place.side === 'top' && css.top, place.maxHeight != null && css.capped, floating && css.floating, menuClassName)}
+          style={floating && fixedAt ? fixedAt : undefined}
           onKeyDown={onMenuKeyDown}
         >
           {header != null && (
