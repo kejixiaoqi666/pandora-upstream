@@ -82,7 +82,11 @@ ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10
 
 前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；要不要先问看 release skill「谁来点头」。
 
-`deploy.sh` 传到面板机的是**本地检出**里的 `upgrade.sh` 与 `get.sh`，运维 orb 的检出停在开机时的 `main`；同一个线程里刚 `ship` 过、或 orb 开了很久，它就是旧的。所以每次跑 `deploy.sh` 之前先 `git fetch -q origin && git checkout -q --detach origin/main`，用最新发布的那一版脚本。
+`deploy.sh` 传到面板机的是**本地检出**里的 `upgrade.sh` 与 `get.sh`，运维 orb 的检出停在开机时的 `main`，可能是旧的，也可能已经是刚 `ship`、Release 还没建成的提交。所以每次跑 `deploy.sh` 之前，先把检出切到一个 Release 已经建成的标签（`git fetch -q origin --tags && git checkout -q --detach <标签>`，`gh release view <标签>` 能看到附件才算建成），不跟 `origin/main`：
+
+- `upgrade`、`install`：切到这次要装的版本。
+- `rollback`：切到生产现在装着的版本（`deploy.sh status` 打出的程序版本）。
+- `status`、还不知道生产版本时：切到最新一个已发布的 Release（`gh release view --json tagName -q .tagName`）。
 
 `deploy.sh` 跟着脚本跑完观察窗口（3 分钟）与守护期（27 分钟）才返回：退出码 0 成功，2 出事、已自动回滚，3 守护期里不健康而回滚要退迁移、或自动回滚退不动迁移（服务已重新起来），交给下面「发布后复查」处理。
 

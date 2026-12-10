@@ -58,7 +58,7 @@ if is_ops; then
 
 - 这是运维项目 xiaobai/pandora-ops 的 orb（PANDORA_ORB_ROLE=ops）：只有 git、ssh、jq、gh、curl 这类自带工具，没装开发环境（Go、前端依赖、数据库、缓存预热），也不写代码。
 - 连生产、巡检、升级、回滚照 `.agents/skills/prod-ops/SKILL.md`；出 Release（`plan`、`ship` 在这里也能跑）照 `.agents/skills/release/SKILL.md`。要改代码回开发项目 xiaobai/pandora。
-- 动手前先读 prod-ops「红线」和 release「谁来点头」：什么时候问用户、夜里能做什么只写在这两处。跑 `deploy.sh` 前先把检出切到 `origin/main`（prod-ops「发布」）。
+- 动手前先读 prod-ops「红线」和 release「谁来点头」：什么时候问用户、夜里能做什么只写在这两处。跑 `deploy.sh` 前先把检出切到 Release 已建成的那个版本标签（prod-ops「发布」）。
 <!-- pandora-dev:end -->
 MD
   write_amp_md_block

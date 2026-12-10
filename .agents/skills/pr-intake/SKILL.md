@@ -47,8 +47,9 @@ spawner 为每个新开的 PR 开一个线程，这个线程以 xiaobai 的身�
 
 xiaobai 说「合」以后，照这几步走，仍然不在本机跑 PR 的代码（verify 要的检查由 PR 上的 CI 代跑，subscription-e2e 一类也看 PR 上的结论）：
 
-1. PR 指向 `main` 的先 `gh pr edit <号> --base dev`（`main` 只由 release skill 快进）。改了 base 后 CI 会按 `dev` 重跑；第一次贡献的人的 Actions 要 xiaobai 在 GitHub 上点批准，告诉他。
-2. 等 PR 上这次头提交的 CI 全绿（`amp.create_github_subscription`，`filter_kind: 'ci'`），红了把首条报错报给 xiaobai，不自己往别人的分支上推。
-3. `gh pr merge <号> -R shiheishan/pandora --squash` 合进 `dev`，再订阅 `dev` 上这次合并提交的 CI，红了照 ci-triage 往前加提交修。
+1. 记下报告审的、xiaobai 同意的那个头 sha（下面叫 H）。`gh pr view <号> --json headRefOid` 已经不是 H，就是贡献者又推了：先照上一段审新增的 diff、再问一次，不往下走。
+2. PR 指向 `main` 的先 `gh pr edit <号> --base dev`（`main` 只由 release skill 快进），再用 `gh pr view <号> --json baseRefName` 确认是 `dev`。改了 base 后 CI 会按 `dev` 重跑；第一次贡献的人的 Actions 要 xiaobai 在 GitHub 上点批准，告诉他。
+3. 等 H 的 CI 全绿（`amp.create_github_subscription`，`filter_kind: 'ci'`，`commit_sha` 填 H），红了把首条报错报给 xiaobai，不自己往别人的分支上推。
+4. `gh pr merge <号> -R shiheishan/pandora --squash --match-head-commit <H>` 合进 `dev`：头不是 H 时 GitHub 拒绝合并，回到第 1 步。合完订阅 `dev` 上这次合并提交的 CI，红了照 ci-triage 往前加提交修。
 
 他说「挑着合」「先改再合」「不合」或别的，照他的原话做；要在 GitHub 上评论、关 PR 也只在他说了以后做。
