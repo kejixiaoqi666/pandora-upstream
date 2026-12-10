@@ -64,7 +64,7 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 **通知改动的线程**（用户 2026-12-10 定，仿 Amp 团队「改动上线并确认有效，线程才算结束」，verify skill「合进 dev 之后」）：打好 `prod-guard/<生产版本>` 后（观察窗口过了就通知，不等守护期），`bash .agents/skills/release/release.sh threads <旧基准> <生产版本>` 列出这一段提交的 `Amp-Thread-ID`，对每个线程用 send_thread_message 发一句「你的提交已在生产 <版本> 上（<时间>，守护期中，出事还会自动回滚），照 verify skill「合进 dev 之后」用只读账号看一下」。守护期过了不再发。升级失败、回滚了（打 `prod-failed/` 时）同样对 `<旧基准>` 到 `<那个版本>` 的线程各发一句「<版本> 升级失败或回滚了：<原因>，没进生产」。发版线程与发版运行自己、已经归档的线程跳过（send_thread_message 报找不到或已归档就跳过，不重试）。
 
-**发版时 dev 的 CI 红了**：红的是改动线程自己推的提交，由它修（verify skill）。发版运行按红的那个提交的 `Amp-Thread-ID` 找到线程，用 get_thread_status 看它：还在、没归档就发一句「<提交> 的 <workflow> 红了，发版被挡住」，同一个提交只发一次（发过的在本线程的回复里记一行）；找不到线程或已归档，才用 create_thread 在开发项目开一个线程按 ci-triage skill 修，并给线程打标签 `ci-red-<提交前 7 位>`，之后的运行先用 find_thread 按这个标签查，已有就只回一行「仍红，在 <线程> 修」。
+**发版时 dev 的 CI 红了**：红的是改动线程自己推的提交，由它修（verify skill）。发版运行是 fresh 的、用完就归档，记不住上一次运行做过什么，所以「同一个提交只提醒一次」靠线程标签 `ci-red-<提交前 7 位>` 记，跨运行可见：先用 find_thread 按 `label:ci-red-<提交前 7 位>` 查，已有线程（不论是被提醒的改动线程还是 ci-triage 线程）就只回一行「仍红，在 <线程> 修」，不再发。没有时，按红的那个提交的 `Amp-Thread-ID` 找到线程，用 get_thread_status 看它：还在、没归档就发一句「<提交> 的 <workflow> 红了，发版被挡住」，再用 update_thread 给它加上这个标签（`labels.add`）；找不到线程或已归档，才用 create_thread 在开发项目开一个线程按 ci-triage skill 修，`labels` 填这个标签。
 
 **用户直接在运维线程里说「发版」**：没有发起线程，这一个线程从头做到尾：第 1、2 节的 `plan`、`ship`，再照下一段升级。开始升级前看有没有别的升级在进行（有比最大的 `prod/` 更新的 `prod-start/` 标签，且它说明里的运维线程还没回报），有就等它，不并行升；没有就自己打 `prod-start/<版本>`，说明写本线程链接。过了观察窗口打 `prod-guard/<版本>`，结束后按**实际升到的版本**打 `prod/<版本>`（「按顺序先升」时是那个中间版本），失败或回滚了打 `prod-failed/<版本>`，免得每小时的自动发版拿错基准。打完标签同样照上面「通知改动的线程」发消息。
 
