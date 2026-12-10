@@ -25,6 +25,8 @@ on:
       - ".github/workflows/panel-deploy.yml"
       - ".agents/skills/release/release.sh"
       - ".agents/skills/release/release_test.sh"
+      - ".agents/skills/prod-ops/node-upgrade.sh"
+      - ".agents/skills/prod-ops/node-upgrade_test.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
@@ -42,6 +44,8 @@ on:
       - ".github/workflows/panel-deploy.yml"
       - ".agents/skills/release/release.sh"
       - ".agents/skills/release/release_test.sh"
+      - ".agents/skills/prod-ops/node-upgrade.sh"
+      - ".agents/skills/prod-ops/node-upgrade_test.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
@@ -211,6 +215,15 @@ jobs:
       - uses: actions/checkout@v7
       - name: Run release_test.sh
         run: bash .agents/skills/release/release_test.sh
+
+  # 节点在线升级脚本：登不进后台就停、各种结局的退出码、口令只走标准输入（假 ssh 扮面板机与节点机）
+  node-upgrade-test:
+    name: Node online upgrade script contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run node-upgrade_test.sh
+        run: bash .agents/skills/prod-ops/node-upgrade_test.sh
 
   # 真 PG18（apt.postgresql.org 的 postgresql-18，与 install.sh 装的同源）上走一遍安装器的数据库三步，
   # 再以运行角色起 production 的 pandora：证明迁移不需要超级用户、configure-app-role.sql 收敛后

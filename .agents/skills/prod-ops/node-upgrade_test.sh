@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# node-upgrade.sh 的契约用例：假 ssh（扮面板机上的后台接口、发布清单、server_upgrades，与节点机）加假 date，不连生产。
+# 管：登不进后台（两步验证、人机验证）停下不发起；口令只走标准输入且转义正确；成功、节点自己装回旧版、超时、升级后掉线、
+# 不能升的服务器、夜里、令牌中途过期重新登录、status 发现二进制被换回、rollback 装回 .prev，各自的退出码与有没有发起升级。
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+NU="${NODE_UPGRADE_SH:-$HERE/node-upgrade.sh}"
+W="$(mktemp -d)"
+trap 'rm -rf -- "$W"' EXIT
+FAILED=0
+mkdir -p "$W/bin"
+
+cat >"$W/bin/ssh" <<'PY'
+#!/usr/bin/env python3
+# 假 ssh：prod 上的 curl --config - / 清单 / psql，与 root@<节点> 的 bash -s
+import json, os, re, sys
+W = os.environ["FAKE_DIR"]
+args = sys.argv[1:]
+with open(W + "/argv.log", "a") as f:
+    f.write(" ".join(args) + "\n")
+def jload(n):
+    return json.load(open(W + "/" + n))
+def jsave(n, v):
+    json.dump(v, open(W + "/" + n, "w"))
+sc, st = jload("scenario.json"), jload("state.json")
+def event(e):
+    with open(W + "/events.log", "a") as f:
+        f.write(e + "\n")
+cmd = args[-1]
+if any(a.startswith("root@") for a in args):
+    sys.stdin.read()
+    event("node-rollback")
+    if sc.get("node_fail"):
+        print("没有可用的 /usr/local/bin/pandora-native.prev"); sys.exit(3)
+    for s in st["servers"]:
+        if s["id"] == sc["rollback_id"]:
+            s["binary_sha256"], s["heartbeat_online"] = "a" * 64, True
+    jsave("state.json", st)
+    print("prev=" + "a" * 64); sys.exit(0)
+if "pdnd-manifest.json" in cmd:
+    print(json.dumps({"version": "v9", "serial": 9})); sys.exit(0)
+if "psql.sh" in cmd:
+    print("s1 | succeeded | - | - | v8 | v9 | 12-10 10:00 | 12-10 10:03"); sys.exit(0)
+if "curl" not in cmd:
+    sys.exit("假 ssh 不认识：" + cmd)
+def quoted(s):
+    # 像 curl 读配置一样：反斜杠转义下一个字符，第一个没转义的双引号就是结尾，后面不许再有东西
+    v, i = "", 0
+    while i < len(s):
+        if s[i] == "\\" and i + 1 < len(s):
+            v += {"t": "\t", "n": "\n", "r": "\r", "v": "\v"}.get(s[i + 1], s[i + 1]); i += 2
+        elif s[i] == '"':
+            if s[i + 1:].strip():
+                sys.exit("假 ssh：配置里引号没转义：" + s)
+            return v
+        else:
+            v += s[i]; i += 1
+    sys.exit("假 ssh：配置里引号没闭合：" + s)
+cfg = {"header": []}
+for line in sys.stdin.read().splitlines():
+    m = re.match(r'^(\S+)(?: = "(.*))?$', line)
+    k, v = m.group(1), m.group(2)
+    if v is not None:
+        v = quoted(v)
+    if k == "header":
+        cfg["header"].append(v)
+    else:
+        cfg[k] = v
+hdr = {h.split(":", 1)[0].lower(): h.split(":", 1)[1].strip() for h in cfg["header"]}
+path, method = cfg["url"].split("/v1", 1)[1], cfg["request"]
+def out(code, body, head=""):
+    if "include" in cfg:
+        sys.stdout.write("HTTP/1.1 %d X\r\n%s\r\n" % (code, head) + json.dumps(body))
+    else:
+        sys.stdout.write(json.dumps(body))
+    sys.stdout.write("\n%d" % code); sys.exit(0)
+if path == "/auth/login":
+    body = json.loads(cfg["data-binary"])
+    event("login")
+    if body["password"] != os.environ["PROD_ADMIN_PASSWORD"]:
+        event("password-garbled")
+    if sc.get("login") == "2fa":
+        out(200, {"two_factor_required": True, "challenge": "c", "expires_in": 300})
+    if sc.get("login") == "captcha":
+        out(422, {"error": {"code": "validation_failed", "message": "x", "fields": {"captcha": "人机验证未通过，请重试"}}})
+    st["token"] = "tok%d" % (st.get("logins", 0) + 1); st["logins"] = st.get("logins", 0) + 1; jsave("state.json", st)
+    out(200, {"access_token": st["token"], "token_type": "Bearer", "expires_in": 900, "user_id": "u"},
+        "Set-Cookie: pandora_admin_rt=sid.0.%s; Path=/v1/auth; HttpOnly\r\n" % st["token"])
+if path == "/auth/logout":
+    event("logout " + hdr.get("cookie", "")); sys.exit(0)
+if hdr.get("authorization") != "Bearer " + st.get("token", "-"):
+    out(401, {"error": {"code": "unauthorized", "message": "需要登录"}})
+if method == "GET" and path == "/servers":
+    st["gets"] = st.get("gets", 0) + 1
+    if st["gets"] == sc.get("expire_at_get"):
+        st["token"] = "expired"; jsave("state.json", st)
+        out(401, {"error": {"code": "unauthorized", "message": "需要登录"}})
+    for s in st["servers"]:
+        job = s.get("last_upgrade")
+        if job and job["status"] == "succeeded" and sc["outcome"][s["id"]] == "flip":
+            # 节点改报：成功之后又装回了旧版（fleet 允许 succeeded → rolled_back），仍在线
+            job["status"], job["reason_code"] = "rolled_back", "confirm_timeout"
+            s["binary_sha256"], s["agent_version"] = "0" * 64, "v8"
+        if job and job["status"] == "sent" and st["gets"] > st.get("sent_at_get", 0):
+            o = sc["outcome"][s["id"]]
+            o = "succeeded" if o == "flip" else o
+            job["status"] = o
+            if o == "succeeded":
+                s["binary_sha256"], s["agent_version"] = "b" * 64, "v9"
+                s["upgrade"] = {"available": False, "target_version": "v9", "reason": "up_to_date"}
+            s["heartbeat_online"] = sc.get("online_after", {}).get(s["id"], True)
+    jsave("state.json", st)
+    out(200, {"servers": st["servers"], "total": len(st["servers"])})
+if method == "POST" and path == "/servers/upgrade":
+    if not hdr.get("idempotency-key"):
+        out(400, {"error": {"code": "bad_request", "message": "此接口要求有效的 Idempotency-Key 请求头"}})
+    ids = json.loads(cfg["data-binary"])["server_ids"]
+    event("upgrade " + " ".join(ids))
+    st["sent_at_get"] = st.get("gets", 0)
+    res = []
+    for s in st["servers"]:
+        if s["id"] in ids:
+            s["last_upgrade"] = {"status": "sent", "target_version": "v9", "reason_code": None, "updated_at": "2026-12-10T10:00:00Z"}
+            res.append({"server_id": s["id"], "ok": True, "reason": None})
+    jsave("state.json", st)
+    out(200, {"target_version": "v9", "results": res})
+out(404, {"error": {"code": "not_found", "message": path}})
+PY
+cat >"$W/bin/date" <<'SH'
+#!/usr/bin/env bash
+# 假 date：只替换北京时间的「时分」，其余交给真的
+if [ "$*" = "+%H%M" ] && [ -n "${FAKE_HM:-}" ]; then echo "$FAKE_HM"; exit 0; fi
+exec /bin/date "$@"
+SH
+chmod 0755 "$W/bin/ssh" "$W/bin/date"
+
+A=11111111-1111-4111-8111-111111111111 B=22222222-2222-4222-8222-222222222222 C=33333333-3333-4333-8333-333333333333
+server() { # <id> <名称> <能不能升的原因，空为能升>
+  jq -nc --arg id "$1" --arg n "$2" --arg r "$3" '{id: $id, name: $n, status: "ready", heartbeat_online: true,
+    agent_version: "v8", binary_sha256: ("0" * 64), public_ipv4: null, public_ipv6: "2001:db8::1",
+    serving_node_count: 2, active_node_count: 2, last_upgrade: null,
+    upgrade: (if $r == "" then {available: true, target_version: "v9", reason: null} else {available: false, target_version: "v9", reason: $r} end)}'
+}
+# setup <场景 json>：三台服务器，C 不在线、不能升（not_connected）
+setup() {
+  rm -rf "$W/run"; mkdir -p "$W/run"
+  jq -n --argjson a "$(server $A s-a '')" --argjson b "$(server $B s-b '')" --argjson c "$(server $C s-c not_connected)" \
+    '{servers: [$a, $b, $c]}' >"$W/run/state.json"
+  printf '%s' "$1" >"$W/run/scenario.json"
+}
+run() { # <期望退出码> <用例名> <参数…>：跑一次，退出码不对就红
+  local want=$1 name=$2 rc=0; shift 2
+  FAKE_DIR="$W/run" PATH="$W/bin:$PATH" FAKE_HM="${FAKE_HM:-1000}" PANDORA_NODE_UPGRADE_STATE="$W/run/st" \
+    PANDORA_NODE_UPGRADE_POLL=0 PANDORA_NODE_UPGRADE_SETTLE=0 PANDORA_NODE_UPGRADE_WAIT=5 \
+    PROD_ADMIN_EMAIL=admin@example.test PROD_ADMIN_PASSWORD='pa"ss\word 1' NODE_SSH_PASSWORD=node-pass \
+    bash "$NU" "$@" >"$W/run/out" 2>&1 || rc=$?
+  if [ "$rc" != "$want" ]; then
+    echo "FAIL $name：退出码 $rc，期望 $want"; sed 's/^/    /' "$W/run/out"; FAILED=1; return 1
+  fi
+  echo "ok   $name"
+}
+check() { # <用例名> <条件命令…>
+  local name=$1; shift
+  "$@" || { echo "FAIL $name"; sed 's/^/    /' "$W/run/out"; FAILED=1; }
+}
+events() { cat "$W/run/events.log" 2>/dev/null || true; }
+no_upgrade() { ! events | grep -q '^upgrade'; }
+logged_out() { events | grep -q '^logout pandora_admin_rt=sid\.0\.'; }
+
+setup '{"login": "2fa"}'
+run 4 "a 两步验证：停下" upgrade $A $B && check "a 没发起升级" no_upgrade
+check "a 输出说清楚" grep -q '两步验证' "$W/run/out"
+
+setup '{"login": "captcha"}'
+run 4 "b 人机验证：停下" upgrade $A && check "b 没发起升级" no_upgrade
+check "b 输出说清楚" grep -q '人机验证' "$W/run/out"
+
+setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}}"
+run 0 "c 两台都成功" upgrade $A $B
+check "c 一次发起两台" grep -qx "upgrade $A $B" "$W/run/events.log"
+check "c 口令经配置转义后原样到达" bash -c '! grep -q password-garbled "$0"' "$W/run/events.log"
+check "c 口令不在任何命令行参数里" bash -c '! grep -q "pa.ss" "$0"' "$W/run/argv.log"
+check "c 用完登出" logged_out
+check "c 记下升级后的二进制" test "$(jq -r .after.binary_sha256 "$W/run/st/$A.json")" = "$(printf 'b%.0s' {1..64})"
+
+run 0 "d status：仍是升级后的二进制" status $A $B
+jq --arg id $A '(.servers[] | select(.id == $id) | .binary_sha256) = ("c" * 64)' "$W/run/state.json" >"$W/run/s" && mv "$W/run/s" "$W/run/state.json"
+run 3 "d status：二进制被换回" status $A $B
+check "d 说出是哪台" grep -q 's-a：二进制已不是升级后的那个' "$W/run/out"
+
+setup "{\"outcome\": {\"$A\": \"flip\"}}"
+run 2 "d2 成功之后观察期里又装回旧版：不算成功" upgrade $A
+check "d2 没把旧二进制记成升级后的基线" test "$(jq -r .after "$W/run/st/$A.json")" = null
+run 3 "d2 status 也不报正常" status $A
+
+setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"rolled_back\"}}"
+run 2 "e 一台节点自己装回旧版" upgrade $A $B
+
+setup "{\"outcome\": {\"$A\": \"timed_out\"}}"
+run 3 "f 超时" upgrade $A
+
+setup "{\"outcome\": {\"$A\": \"succeeded\"}, \"online_after\": {\"$A\": false}}"
+run 3 "g 升级后掉线" upgrade $A
+check "g 说出掉线" grep -q 's-a：升级后掉线' "$W/run/out"
+
+setup '{}'
+run 1 "h 有一台不能升：整批不发" upgrade $A $C && check "h 没发起升级" no_upgrade
+check "h 写出原因码" grep -q 'not_connected' "$W/run/out"
+
+setup '{}'
+FAKE_HM=2300 run 5 "i 夜里不升" upgrade $A && check "i 没发起升级" no_upgrade
+FAKE_HM=0759 run 5 "i 早上 8 点前不升" upgrade $A
+FAKE_HM=2240 run 5 "i 22:40 起不再发起" upgrade $A
+FAKE_HM=0800 run 0 "i 8 点以后可以列" list
+
+setup "{\"outcome\": {\"$A\": \"succeeded\"}, \"expire_at_get\": 3}"
+run 0 "j 令牌中途过期：重新登录接着等" upgrade $A
+check "j 登录两次、登出两次" test "$(grep -c '^login' "$W/run/events.log"):$(grep -c '^logout' "$W/run/events.log")" = 2:2
+
+setup "{\"rollback_id\": \"$A\"}"
+run 0 "k rollback 装回 .prev 并以旧版连上" rollback $A
+check "k 上了节点机" grep -qx node-rollback "$W/run/events.log"
+check "k 节点口令不在命令行参数里" bash -c '! grep -q node-pass "$0"' "$W/run/argv.log"
+setup "{\"rollback_id\": \"$A\", \"node_fail\": true}"
+run 3 "k 节点机上没有 .prev：交人" rollback $A
+
+[ "$FAILED" = 0 ] && echo "node-upgrade_test: 全部通过" || { echo "node-upgrade_test: 有失败"; exit 1; }
