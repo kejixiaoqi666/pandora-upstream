@@ -84,6 +84,8 @@ fe="$( [ "${#fe_files[@]}" = 0 ] || { zcat -f -- "${fe_files[@]}" 2>/dev/null | 
     t = ""; if (match($0, /"ts":"[^"]*"/)) t = substr($0, RSTART + 6, 19); if (t < s) next
     m = field("message"); gsub(/[0-9]+/, "N", m)
     k = field("name") ": " m; if (field("app") == "admin") k = "[后台] " k
+    # 启动哨兵报的整页没起来，与 error-groups.sh 同一个归类键
+    if (field("source") == "boot") { e = field("engine"); if (e == "") e = "?"; k = "[启动失败] " e " " k }
     b = field("browser"); if (b == "") b = "?"
     # 每类自己记见过的浏览器（bl[k]），输出时只查这几个，不扫全部「类别 × 浏览器」组合
     if (!((k, b) in nb)) bl[k] = bl[k] SUBSEP b

@@ -37,11 +37,11 @@ func TestClientErrors(t *testing.T) {
 	if c := post("/v1/client-errors", `{"source":"error","name":"TypeError","message":"boom","stack":"s","page":"#/orders"}`); c != http.StatusNoContent {
 		t.Fatalf("用户端上报应回 204，实际 %d", c)
 	}
-	// app 由挂在哪个引擎上定，浏览器填不了
-	if c := post("/admin-x/v1/client-errors", `{"source":"root","message":"boom"}`); c != http.StatusNoContent {
+	// app 由挂在哪个引擎上定，浏览器填不了；boot 是启动哨兵（core/boot-guard.js）报的整页没起来
+	if c := post("/admin-x/v1/client-errors", `{"source":"boot","name":"SyntaxError","message":"boom"}`); c != http.StatusNoContent {
 		t.Fatalf("后台上报应回 204，实际 %d", c)
 	}
-	if len(rec.got) != 2 || rec.got[0].App != "customer" || rec.got[0].Page != "#/orders" || rec.got[1].App != "admin" || rec.got[1].Source != "root" {
+	if len(rec.got) != 2 || rec.got[0].App != "customer" || rec.got[0].Page != "#/orders" || rec.got[1].App != "admin" || rec.got[1].Source != "boot" {
 		t.Fatalf("记下的上报不对：%+v", rec.got)
 	}
 

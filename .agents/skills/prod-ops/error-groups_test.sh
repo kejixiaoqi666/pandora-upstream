@@ -28,6 +28,10 @@ line() { # <时间> <级别> <msg> [其余 JSON 字段]
   line 10T11:16:00 warn '前端报错' ',"name":"TypeError","message":"x is undefined at 99","browser":"safari","page":"/home"'
   line 10T11:17:00 warn '前端报错' ',"name":"Error","message":"Script error.","browser":"qq","page":"/"'
   line 10T11:18:00 warn '前端报错' ',"name":"TypeError","message":"x is undefined at 7","browser":"chrome","page":"/subs"'
+  # 启动失败：按内核主版本单列，2 条就列；同一消息别的版本另成一类，只有 1 条不列
+  line 10T11:22:00 warn '前端报错' ',"source":"boot","name":"SyntaxError","message":"Unexpected token #","browser":"360","engine":"chromium 78","page":"/"'
+  line 10T11:23:00 warn '前端报错' ',"source":"boot","name":"SyntaxError","message":"Unexpected token #","browser":"qq","engine":"chromium 78","page":"/"'
+  line 10T11:24:00 warn '前端报错' ',"source":"boot","name":"SyntaxError","message":"Unexpected token #","browser":"360","engine":"chromium 86","page":"/"'
   # 新出现但只有 1、2 条的 warn 不列（插件、个别用户网络），error 1 条就列（上面的「旧问题」）
   line 10T11:20:00 warn '偶发 warn'; line 10T11:21:00 warn '偶发 warn'
 } >"$W/serve.log"
@@ -48,6 +52,9 @@ want 超过25小时不算基线 "新${T}服务端${T}1${T}0${T}err-"
 want worker "[worker] error: 队列卡住"
 want 前端新类带浏览器与页面 "新${T}前端${T}3${T}0${T}"
 want 前端补充 "chrome 2，safari 1；页面 /subs"
+want 启动失败按内核分类 "新${T}前端${T}2${T}0${T}"
+want 启动失败归类键 "[启动失败] chromium 78 SyntaxError: Unexpected token #"
+absent 启动失败一条不列 "chromium 86"
 absent 没变多的不列 "心跳慢"
 absent ScriptError不列 "Script error"
 absent info不列 "启动完成"

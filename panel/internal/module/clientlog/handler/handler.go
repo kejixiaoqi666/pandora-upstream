@@ -46,7 +46,7 @@ func New(svc Recorder, lim *ratelimit.Limiter) *Handler {
 
 // clientErrorRequest 是一次上报的请求体；各字段的长度上限只为挡超大请求，写日志前 service 还会再截短、脱敏。
 type clientErrorRequest struct {
-	Source  string `json:"source" binding:"required,oneof=root shell screen error unhandledrejection"`
+	Source  string `json:"source" binding:"required,oneof=root shell screen error unhandledrejection boot"`
 	Name    string `json:"name" binding:"max=200"`
 	Message string `json:"message" binding:"max=2000"`
 	Stack   string `json:"stack" binding:"max=8000"`

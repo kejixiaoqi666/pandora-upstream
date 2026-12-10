@@ -9,7 +9,8 @@
     "src/showcase/main.tsx",
     // 订阅导入页（vite --mode import）：入口是同目录的 import.html，它只引 main.tsx
     "src/customer/import/main.tsx",
-    // vite.config.ts 用 readFileSync 读它、原样输出成经典脚本，不经 import
+    // vite.config.ts 用 readFileSync 读它们、输出成经典脚本，不经 import
+    "src/core/boot-guard.js",
     "src/core/theme-boot.js",
     // 构建配置本身：serve 时挂 dev/mock-api.ts 假后端（dev/ 由它连带进来）
     "vite.config.ts",

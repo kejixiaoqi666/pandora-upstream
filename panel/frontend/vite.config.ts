@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
+import { parse } from 'acorn'
 import { minifySync } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { browserLog } from './dev/browser-log.ts'
@@ -29,39 +30,78 @@ const isDevOnly = (mode: string): mode is (typeof DEV_ONLY)[number] => (DEV_ONLY
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 // ---------------------------------------------------------------------------
-// 主题引导脚本：首帧前写好 <html data-theme>，否则深色用户每次打开都闪白。
-// CSP 禁止内联脚本，Vite 又只打包 module 脚本，所以由这个插件把它压缩后作为
-// 经典脚本输出到 assets/，文件名带源码的内容哈希（webapp 对 assets/ 下发 immutable 缓存），
-// 并紧跟 <meta charset> 之后注入 <script src>。
+// 首帧前的两个经典脚本，按这个顺序紧跟 <meta charset> 之后注入 <script src>：
+// - 启动哨兵 boot-guard.js：最先装上报错监听，整页起不来时上报（说明见文件头）。老浏览器也要能解析它，
+//   所以只许 ES5：oxc 压缩会产出模板字符串、catch {} 这类新语法，它不压缩，只去掉注释和缩进，再用 acorn 按 ES5 解析，不过就构建失败；
+// - 主题引导 theme-boot.js：首帧前写好 <html data-theme>，否则深色用户每次打开都闪白。产物里压缩（源码注释占了大半）。
+// CSP 禁止内联脚本，Vite 又只打包 module 脚本，所以由这个插件输出到 assets/，文件名带源码的内容哈希
+// （webapp 对 assets/ 下发 immutable 缓存）；开发期照原样下发。
 // ---------------------------------------------------------------------------
+const bootGuardSource = readFileSync(here('./src/core/boot-guard.js'), 'utf8')
 const themeBootSource = readFileSync(here('./src/core/theme-boot.js'), 'utf8')
-export const themeBootFileName = `assets/theme-boot-${createHash('sha256')
-  .update(themeBootSource)
-  .digest('hex')
-  .slice(0, 8)}.js`
+const hashedName = (name: string, source: string) =>
+  `assets/${name}-${createHash('sha256').update(source).digest('hex').slice(0, 8)}.js`
+export const bootGuardFileName = hashedName('boot-guard', bootGuardSource)
+export const themeBootFileName = hashedName('theme-boot', themeBootSource)
 
-function themeBoot(): Plugin {
+/** 去掉注释与行首尾空白、删空行（行仍各自成行，不改分号自动插入的结果），再按 ES5 解析；不是 ES5 就抛错 */
+export function es5Script(name: string, source: string): string {
+  const comments: [number, number][] = []
+  try {
+    parse(source, { ecmaVersion: 5, sourceType: 'script', onComment: (_block, _text, start, end) => comments.push([start, end]) })
+  } catch (e) {
+    throw new Error(`${name} must be plain ES5 so old browsers can parse it: ${(e as Error).message}`, { cause: e })
+  }
+  let out = ''
+  let at = 0
+  for (const [start, end] of comments) {
+    out += source.slice(at, start)
+    at = end
+  }
+  out += source.slice(at)
+  const code = out
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join('\n')
+  parse(code, { ecmaVersion: 5, sourceType: 'script' })
+  return code + '\n'
+}
+
+function bootScripts(): Plugin {
+  const scripts = [
+    { fileName: bootGuardFileName, source: bootGuardSource, build: () => es5Script('boot-guard.js', bootGuardSource) },
+    {
+      fileName: themeBootFileName,
+      source: themeBootSource,
+      build: () => {
+        const { code, errors } = minifySync('theme-boot.js', themeBootSource, {})
+        if (errors.length > 0) throw new Error(`theme-boot.js failed to minify: ${errors.map((e) => e.message).join('; ')}`)
+        return code
+      },
+    },
+  ]
   return {
-    name: 'pandora-theme-boot',
+    name: 'pandora-boot-scripts',
     configureServer(server) {
-      server.middlewares.use(`/${themeBootFileName}`, (_req, res) => {
-        res.setHeader('Content-Type', 'text/javascript; charset=utf-8')
-        res.end(themeBootSource)
-      })
+      for (const s of scripts) {
+        server.middlewares.use(`/${s.fileName}`, (_req, res) => {
+          res.setHeader('Content-Type', 'text/javascript; charset=utf-8')
+          res.end(s.source)
+        })
+      }
     },
     generateBundle() {
-      // 产物里压缩（源码注释占了大半，首屏关键路径上每个字节都算）；开发期照原样下发
-      const { code, errors } = minifySync('theme-boot.js', themeBootSource, {})
-      if (errors.length > 0) throw new Error(`theme-boot.js failed to minify: ${errors.map((e) => e.message).join('; ')}`)
-      this.emitFile({ type: 'asset', fileName: themeBootFileName, source: code })
+      for (const s of scripts) this.emitFile({ type: 'asset', fileName: s.fileName, source: s.build() })
     },
     transformIndexHtml: {
       order: 'post',
       // 紧跟 <meta charset> 之后：字符集声明留在最前，引导脚本先于样式表与入口模块执行
       handler: (html) => {
         const charset = /<meta charset="[^"]*"\s*\/?>/i
-        if (!charset.test(html)) throw new Error('index.html must declare <meta charset> for the theme boot script')
-        return html.replace(charset, (tag) => `${tag}\n    <script src="./${themeBootFileName}"></script>`)
+        if (!charset.test(html)) throw new Error('index.html must declare <meta charset> for the boot scripts')
+        const tags = scripts.map((s) => `\n    <script src="./${s.fileName}"></script>`).join('')
+        return html.replace(charset, (tag) => tag + tags)
       },
     },
   }
@@ -122,7 +162,7 @@ export default defineConfig(({ mode, command }) => {
       react(),
       // 用户端首页片段的样式（src/customer/home.css）用 Tailwind v4，扫描 Go 模板里的类名生成；别的 CSS 不含 tailwind 指令，原样通过
       ...(entry === 'customer' ? [tailwindcss()] : []),
-      themeBoot(),
+      bootScripts(),
       ...(command === 'serve' ? [browserLog(entry)] : []),
       ...(command === 'serve' && isApp(entry) && !apiTarget ? [mockApi(entry)] : []),
       // PANDORA_MOCK_NOW：假后端与页面的时钟停在同一刻（dev/mock/clock.ts），截图对比不被墙钟误报

@@ -13,7 +13,7 @@
 
 | 目录 | 放什么 | 规则文件 |
 | --- | --- | --- |
-| `core/` | 不含组件的底座：请求（`api.ts`）、令牌、幂等键（`intent.ts`）、查询与实时失效（`query.ts`、`sse.ts`）、路由、格式化（`format.ts`）、首帧脚本 `theme-boot.js` | `frontend-core.md` |
+| `core/` | 不含组件的底座：请求（`api.ts`）、令牌、幂等键（`intent.ts`）、查询与实时失效（`query.ts`、`sse.ts`）、路由、格式化（`format.ts`）、首帧脚本 `boot-guard.js`（启动哨兵，只写 ES5）与 `theme-boot.js` | `frontend-core.md` |
 | `ui/` | 两个入口共用的基础组件，页面只从 `ui/index.ts` 引 | `frontend-ui-styles.md` |
 | `shell/` | 两个入口共用的外框底座：`runtime.tsx`（`createAppRuntime`）、登录状态、分包加载 | `frontend-core.md` |
 | `admin/` | 后台入口：外框文件在顶层，页面在 `screens/<模块>/`，后台专用组件在 `kit/` | `frontend-shells.md`、`frontend-shells-admin.md`、`screens-admin.md`、`screens-admin-<区>.md` |

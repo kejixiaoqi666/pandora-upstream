@@ -33,7 +33,8 @@ const (
 type Report struct {
 	// App 是哪个入口：customer 或 admin（由路由定，不由浏览器填）。
 	App string
-	// Source 是谁接住的：root、shell、screen 三个错误边界，或全局的 error、unhandledrejection。
+	// Source 是谁接住的：root、shell、screen 三个错误边界，全局的 error、unhandledrejection，
+	// 或 boot（前端整页没起来，由入口页最先加载的启动哨兵 core/boot-guard.js 报）。
 	Source  string
 	Name    string
 	Message string

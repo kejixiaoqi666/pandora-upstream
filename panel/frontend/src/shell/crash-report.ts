@@ -15,8 +15,12 @@ export function reportCrash(source: CrashSource, thrown: unknown): void {
   import('./crash-send').then((m) => m.reportCrash(source, thrown)).catch(() => undefined)
 }
 
+/** 入口已经跑起来的标志：core/boot-guard.js 看到它就不报「没起来」，之后的报错归这里管 */
+export const BOOTED_FLAG = '__pandoraBooted'
+
 /** 在两个入口的 main 里各调一次：接住边界之外的报错（事件回调、异步里抛的，以及没有边界兜着的渲染错误） */
 export function installCrashReporter(): void {
+  ;(window as unknown as Record<string, unknown>)[BOOTED_FLAG] = true
   window.addEventListener('error', (event) => reportCrash('error', event.error ?? event.message))
   window.addEventListener('unhandledrejection', (event) => reportCrash('unhandledrejection', event.reason))
 }
