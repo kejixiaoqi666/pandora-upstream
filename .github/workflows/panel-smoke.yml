@@ -42,6 +42,7 @@ on:
       - ".github/workflows/panel-smoke.yml"
       - ".github/actions/go-cache/**"
       - ".github/actions/branch-cache/**"
+      - ".github/scripts/playwright-deps.sh"
       - "!**/*.md"
   pull_request:
     paths:
@@ -69,6 +70,7 @@ on:
       - ".github/workflows/panel-smoke.yml"
       - ".github/actions/go-cache/**"
       - ".github/actions/branch-cache/**"
+      - ".github/scripts/playwright-deps.sh"
       - "!**/*.md"
 
 # 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev 按提交分组，每个提交都完整跑完、不被下一次推送取消
@@ -158,13 +160,25 @@ jobs:
         id: playwright
         if: always() && steps.stack.outcome == 'success'
         working-directory: panel/frontend
-        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+        run: |
+          . /etc/os-release
+          echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "os=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/branch-cache
         if: always() && steps.stack.outcome == 'success'
         with:
           kind: playwright
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+          # 浏览器与它缺的系统包（.deb）一起缓存；.deb 只对同一版系统有效，所以键带系统版本。
+          # 系统包怎么装、为什么不用 --with-deps 见 .github/scripts/playwright-deps.sh
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/playwright-debs
+          key: playwright-chromium-shell-${{ steps.playwright.outputs.os }}-${{ steps.playwright.outputs.version }}
+      - name: Browser system packages (cached .deb, apt only on a miss)
+        if: always() && steps.stack.outcome == 'success'
+        timeout-minutes: 10
+        working-directory: panel/frontend
+        run: bash ../../.github/scripts/playwright-deps.sh ~/.cache/playwright-debs
       - name: Browser purchase paths (Playwright, headless Chromium)
         if: always() && steps.stack.outcome == 'success'
         timeout-minutes: 10
@@ -174,7 +188,7 @@ jobs:
           BROWSER_OUT: ${{ runner.temp }}/smoke/browser
         run: |
           start=$(date +%s)
-          npx playwright install --with-deps --only-shell chromium
+          npx playwright install --only-shell chromium
           echo "装 Chromium 用了 $(( $(date +%s) - start ))s"
           npx playwright test -c tests/browser/playwright.config.ts
           echo "整步用了 $(( $(date +%s) - start ))s"

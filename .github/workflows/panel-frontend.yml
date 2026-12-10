@@ -16,12 +16,14 @@ on:
       - "panel/frontend/**"
       - ".github/workflows/panel-frontend.yml"
       - ".github/actions/branch-cache/**"
+      - ".github/scripts/playwright-deps.sh"
       - "!**/*.md"
   pull_request:
     paths:
       - "panel/frontend/**"
       - ".github/workflows/panel-frontend.yml"
       - ".github/actions/branch-cache/**"
+      - ".github/scripts/playwright-deps.sh"
       - "!**/*.md"
 
 # 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev 按提交分组，每个提交都完整跑完、不被下一次推送取消
@@ -83,17 +85,27 @@ jobs:
           retention-days: 7
       - name: Playwright version
         id: playwright
-        run: echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+        run: |
+          . /etc/os-release
+          echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "os=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/branch-cache
         with:
           kind: playwright
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+          # 浏览器与它缺的系统包（.deb）一起缓存；.deb 只对同一版系统有效，所以键带系统版本。
+          # 系统包怎么装、为什么不用 --with-deps 见 .github/scripts/playwright-deps.sh
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/playwright-debs
+          key: playwright-chromium-shell-${{ steps.playwright.outputs.os }}-${{ steps.playwright.outputs.version }}
+      - name: Browser system packages (cached .deb, apt only on a miss)
+        timeout-minutes: 10
+        run: bash ../../.github/scripts/playwright-deps.sh ~/.cache/playwright-debs
       # 每个 story 渲染一遍、带 play 的跑交互；无障碍检查（.storybook/preview.tsx 的 a11y.test = 'error'）不过即红
       - name: Test Storybook (headless Chromium)
         timeout-minutes: 10
         run: |
-          npx playwright install --with-deps --only-shell chromium
+          npx playwright install --only-shell chromium
           npm run test-storybook
 
   # 界面守卫（两端，假后端，冻结时钟）：拦「改了共用组件，另一端也跟着变了却没人发现」。
@@ -145,17 +157,27 @@ jobs:
           UI_PREPARE_ONLY=1 tests/ui/run.sh "$BASE_SHA"
       - name: Playwright version
         id: playwright
-        run: echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+        run: |
+          . /etc/os-release
+          echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "os=${ID}${VERSION_ID}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/branch-cache
         with:
           kind: playwright
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+          # 浏览器与它缺的系统包（.deb）一起缓存；.deb 只对同一版系统有效，所以键带系统版本。
+          # 系统包怎么装、为什么不用 --with-deps 见 .github/scripts/playwright-deps.sh
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/playwright-debs
+          key: playwright-chromium-shell-${{ steps.playwright.outputs.os }}-${{ steps.playwright.outputs.version }}
+      - name: Browser system packages (cached .deb, apt only on a miss)
+        timeout-minutes: 10
+        run: bash ../../.github/scripts/playwright-deps.sh ~/.cache/playwright-debs
       - name: UI guard
         env:
           BASE_SHA: ${{ steps.base.outputs.sha }}
         run: |
-          npx playwright install --with-deps --only-shell chromium
+          npx playwright install --only-shell chromium
           tests/ui/run.sh "$BASE_SHA"
       - name: Job summary
         if: always()

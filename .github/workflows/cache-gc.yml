@@ -26,7 +26,7 @@ name: Cache GC
 #   gomod-<OS>-<ARCH>-<模块组合>-<16 位 hex>         前缀去掉哈希，如 gomod-Linux-X64-panel_pdnd-（go-cache 的模块缓存，按模块组合各一份；
 #       组合互为前缀的不混：panel 与 panel_pdnd 的前缀分别是 gomod-Linux-X64-panel- 与 gomod-Linux-X64-panel_pdnd-）
 #   npm-<OS>-<ARCH>-<64 位 hex>                    前缀 npm-<OS>-<ARCH>-（branch-cache 存的 ~/.npm）
-#   playwright-<…>-<版本号>                        前缀去掉版本号，如 playwright-chromium-shell-Linux-（换版本后旧浏览器删掉）
+#   playwright-<…>-<版本号>                        前缀去掉版本号，如 playwright-chromium-shell-ubuntu26.04-（换版本后旧浏览器与 .deb 删掉）
 #   golangci-lint.cache-<OS>-<目录>-<周期号>-<hex>  前缀 golangci-lint.cache-<OS>-<目录>-。周期号每 7 天变一次，
 #       action 只按「同周期号」恢复，旧周期的那份已经没人读，删掉
 #   node-cache-<…>-<64 位 hex>                      setup-node 自带缓存的旧键（已不再写），同样留最新一份，7 天没人读后由 GitHub 淘汰
