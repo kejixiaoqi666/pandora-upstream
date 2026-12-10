@@ -365,7 +365,7 @@ func marshalV2Evidence(ev V2EvidenceChain) string {
 }
 
 // advanceObservingCanaries 在行为评估周期里推进观察中唯一诱饵的领走先验（RecordCanaryDelivery）
-// 与长期清白退组（AdvanceCanaryLifecycle）；外部命中坐实由带明确目标 (Host/SNI/IP:Port) 的探针/情报路径触发 EvaluateCanaryEvent。
+// 与长期清白退组（AdvanceCanaryLifecycle）；外部命中坐实还没有接入的探针/情报路径，目前只能人工判定。
 func (s *Service) advanceObservingCanaries(ctx context.Context, now time.Time, fetchRows []FetchRow, activeDays map[uuid.UUID]int) {
 	if s.repo == nil {
 		return
@@ -386,62 +386,80 @@ func (s *Service) advanceObservingCanaries(ctx context.Context, now time.Time, f
 	cfg := DefaultCanaryConfig()
 	changedWatch := false
 
-	for _, row := range observing {
-		if row.Retired {
+	for _, listed := range observing {
+		if listed.Retired {
 			continue
 		}
-		cb := canaryBindingFromRow(row)
-		dirty := false
-
-		cutoff := row.AssignedAt
-		if row.LastDeliveredAt != nil && row.LastDeliveredAt.After(cutoff) {
-			cutoff = *row.LastDeliveredAt
-		}
-		for _, fr := range fetchesByUser[row.UserID] {
-			if (fr.SubscriptionID == nil || *fr.SubscriptionID == row.SubscriptionID) && fr.At.After(cutoff) {
-				cb = RecordCanaryDelivery(cb, fr.At)
-				dirty = true
+		// 每条绑定一个事务：锁序与人工回滚（RollbackCanaryBinding）一致，先锁绑定行、再锁订阅，
+		// 锁内重读状态；人工回滚或改组已提交的，按最新状态处理，不拿列表里的旧行覆盖。
+		var released bool
+		err := s.inTx(ctx, func(ctx context.Context) error {
+			row, err := s.repo.GetCanaryBinding(ctx, listed.BindingID)
+			if err != nil || row == nil || row.Retired || row.Status != CanaryStatusObserving {
+				return err
 			}
-		}
-
-		if cb.Status == CanaryStatusObserving {
-			nextCB, verdict := AdvanceCanaryLifecycle(cb, activeDays[row.UserID], now, cfg)
-			if verdict.Transitioned {
+			if s.tx != nil {
+				if err := s.repo.LockWatchSubscription(ctx, row.SubscriptionID); err != nil {
+					return err
+				}
+			}
+			cb := canaryBindingFromRow(*row)
+			dirty := false
+			cutoff := row.AssignedAt
+			if row.LastDeliveredAt != nil && row.LastDeliveredAt.After(cutoff) {
+				cutoff = *row.LastDeliveredAt
+			}
+			for _, fr := range fetchesByUser[row.UserID] {
+				if (fr.SubscriptionID == nil || *fr.SubscriptionID == row.SubscriptionID) && fr.At.After(cutoff) {
+					cb = RecordCanaryDelivery(cb, fr.At)
+					dirty = true
+				}
+			}
+			if nextCB, verdict := AdvanceCanaryLifecycle(cb, activeDays[row.UserID], now, cfg); verdict.Transitioned {
 				cb = nextCB
 				dirty = true
 			}
-		}
-		if !dirty {
-			continue
-		}
-
-		upd := row
-		upd.Status = cb.Status
-		upd.FirstDeliveredAt = cb.FirstDeliveredAt
-		upd.LastDeliveredAt = cb.LastDeliveredAt
-		upd.DeliveredPulls = cb.DeliveredPulls
-		upd.SelfCheckHits = cb.SelfCheckHits
-		upd.HostileHits = cb.HostileHits
-		upd.LastHostileAt = cb.LastHostileAt
-		upd.DecidedAt = cb.DecidedAt
-		upd.DecisionReason = cb.DecisionReason
-		upd.Retired = cb.Retired
-		if err := s.repo.UpsertCanaryBinding(ctx, upd); err != nil {
-			plog.From(ctx).Warn("推进唯一诱饵状态落库失败", zap.String("binding_id", upd.BindingID), zap.Error(err))
-			continue
-		}
-		if upd.Status == CanaryStatusCleared {
-			if curGroup, gerr := s.repo.WatchGroupOf(ctx, upd.SubscriptionID); gerr == nil && curGroup != nil {
-				if err := s.repo.InsertWatchMemberEvent(ctx, model.WatchMemberEvent{
-					SubscriptionID: upd.SubscriptionID,
-					UserID:         upd.UserID,
-					Action:         model.WatchActionRelease,
-					Reason:         upd.DecisionReason,
-				}); err == nil {
-					changedWatch = true
-				}
+			if !dirty {
+				return nil
 			}
+			upd := *row
+			upd.Status = cb.Status
+			upd.FirstDeliveredAt = cb.FirstDeliveredAt
+			upd.LastDeliveredAt = cb.LastDeliveredAt
+			upd.DeliveredPulls = cb.DeliveredPulls
+			upd.SelfCheckHits = cb.SelfCheckHits
+			upd.HostileHits = cb.HostileHits
+			upd.LastHostileAt = cb.LastHostileAt
+			upd.DecidedAt = cb.DecidedAt
+			upd.DecisionReason = cb.DecisionReason
+			upd.Retired = cb.Retired
+			if err := s.repo.UpsertCanaryBinding(ctx, upd); err != nil {
+				return err
+			}
+			if upd.Status != CanaryStatusCleared {
+				return nil
+			}
+			// 只放回仍在这条绑定所在组的订阅：已被人工移到别的观察组的，不动新组的成员关系
+			curGroup, err := s.repo.WatchGroupOf(ctx, upd.SubscriptionID)
+			if err != nil || curGroup == nil || (upd.WatchGroupID != nil && *curGroup != *upd.WatchGroupID) {
+				return err
+			}
+			if err := s.repo.InsertWatchMemberEvent(ctx, model.WatchMemberEvent{
+				SubscriptionID: upd.SubscriptionID,
+				UserID:         upd.UserID,
+				Action:         model.WatchActionRelease,
+				Reason:         upd.DecisionReason,
+			}); err != nil {
+				return err
+			}
+			released = true
+			return nil
+		})
+		if err != nil {
+			plog.From(ctx).Warn("推进唯一诱饵状态失败", zap.String("binding_id", listed.BindingID), zap.Error(err))
+			continue
 		}
+		changedWatch = changedWatch || released
 	}
 	if changedWatch {
 		s.refreshWatch(ctx)
