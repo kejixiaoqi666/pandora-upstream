@@ -25,10 +25,13 @@ func (f *fakeInactSettings) SetInactivityPause(_ context.Context, p settingssvc.
 	return true, nil
 }
 
-type fakeInactUsage struct{ bytes map[uuid.UUID]int64 }
+type fakeInactUsage struct {
+	bytes map[uuid.UUID]int64
+	short bool // 流量数据没覆盖整个窗口
+}
 
-func (f *fakeInactUsage) SubscriptionTraffic(context.Context, time.Time, time.Time) (map[uuid.UUID]int64, error) {
-	return f.bytes, nil
+func (f *fakeInactUsage) SubscriptionTraffic(context.Context, time.Time, time.Time) (map[uuid.UUID]int64, bool, error) {
+	return f.bytes, !f.short, nil
 }
 
 type fakeInactNotifier struct {
@@ -84,8 +87,18 @@ func TestInactivityPauseFlowPG(t *testing.T) {
 		t.Fatalf("新订阅不该被预告或暂停: by=%q warned=%v", by, warned)
 	}
 
-	// 满窗口、用量 50MB < 100MB：先预告，不停
+	// 满窗口、用量 50MB < 100MB，但流量数据没覆盖整个窗口（保留期清掉了）：缺的不能当 0，不预告
 	de.exec(t, ctx, `UPDATE subscriptions SET created_at = now() - interval '20 days' WHERE id = ?`, sub.ID)
+	usage.short = true
+	if _, err := de.svc.RunInactivityPause(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if by, warned := pauseState(t, de.env, ctx, sub.ID); by != "" || warned {
+		t.Fatalf("数据不全不该预告或暂停: by=%q warned=%v", by, warned)
+	}
+	usage.short = false
+
+	// 数据齐了：先预告，不停
 	if _, err := de.svc.RunInactivityPause(ctx); err != nil {
 		t.Fatal(err)
 	}

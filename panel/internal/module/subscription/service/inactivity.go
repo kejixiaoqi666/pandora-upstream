@@ -54,9 +54,10 @@ type InactivitySettings interface {
 	SetInactivityPause(ctx context.Context, p settingssvc.InactivityPause) (bool, error)
 }
 
-// InactivityUsage 由 usage 实现（app 装配适配器）：小时桶起点落在 [from, to) 的订阅节点流量合计（上下行），没有流量的不在结果里。
+// InactivityUsage 由 usage 实现（app 装配适配器）：[from, to) 的订阅节点流量合计（上下行），没有流量的不在结果里；
+// covered=false 是流量数据没覆盖整个窗口（被保留期清掉了或还没攒够），这时结果不能当作依据。
 type InactivityUsage interface {
-	SubscriptionTraffic(ctx context.Context, from, to time.Time) (map[uuid.UUID]int64, error)
+	SubscriptionTraffic(ctx context.Context, from, to time.Time) (traffic map[uuid.UUID]int64, covered bool, err error)
 }
 
 // InactivityNotifier 由 notify 实现（app 装配适配器）：在调用方事务里给属主写预告或暂停通知。
@@ -109,9 +110,14 @@ func (s *Service) RunInactivityPause(ctx context.Context) (InactivityStats, erro
 	now := s.clock()
 	window := time.Duration(p.Days) * 24 * time.Hour
 	cutoff, warnBefore := now.Add(-window), now.Add(-window+inactivityWarnLead)
-	traffic, err := s.inactUsage.SubscriptionTraffic(ctx, cutoff, now)
+	traffic, covered, err := s.inactUsage.SubscriptionTraffic(ctx, cutoff, now)
 	if err != nil {
 		return st, err
+	}
+	if !covered {
+		// 缺的那段当成 0 会把正在用的人停掉：这一轮不预告、不暂停，等数据攒够或把流量保留期调到不短于判定天数
+		plog.From(ctx).Warn("流量数据没覆盖不活跃判定窗口，本轮跳过（检查「数据保留」里按订阅流量的天数）", zap.Int("days", p.Days))
+		return st, nil
 	}
 	admins, err := s.adminSet(ctx)
 	if err != nil {
@@ -263,7 +269,8 @@ func (s *Service) InactivityPreview(ctx context.Context, p *settingssvc.Inactivi
 	if err != nil {
 		return InactivityView{}, subErr(err)
 	}
-	traffic, err := s.inactUsage.SubscriptionTraffic(ctx, cutoff, now)
+	// 预览只是估数：数据没覆盖整个窗口时照样按现有数据算，巡检那边会跳过不停
+	traffic, _, err := s.inactUsage.SubscriptionTraffic(ctx, cutoff, now)
 	if err != nil {
 		return InactivityView{}, err
 	}

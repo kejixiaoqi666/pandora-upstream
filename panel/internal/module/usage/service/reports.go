@@ -44,6 +44,28 @@ type SubscriptionTraffic struct {
 	LastAt         time.Time // 有流量的格子里最新的 updated_at
 }
 
+// SubscriptionTrafficCovering 给要拿流量做决定的调用方（订阅不活跃暂停）：各订阅在 [from, to) 的上下行合计，
+// 以及这段数据是否完整。from 先退到北京日零点：超过「按小时」天数的小时行并进了零点那一行，按原 from 截会漏掉边界那天，宁多算。
+// covered=false 表示表里最早一行晚于退后的 from（保留期短于窗口、刚把保留期调长而历史已删、或刚装还没攒够），
+// 缺的那段不能当成 0。
+func (s *Service) SubscriptionTrafficCovering(ctx context.Context, from, to time.Time) (map[uuid.UUID]int64, bool, error) {
+	day := usageDay(from)
+	from = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, usageLoc).UTC()
+	oldest, ok, err := s.repo.OldestUserTrafficHour(ctx)
+	if err != nil || !ok || oldest.After(from) {
+		return nil, false, err
+	}
+	rows, err := s.repo.TrafficBySubscription(ctx, from, to)
+	if err != nil {
+		return nil, false, err
+	}
+	out := make(map[uuid.UUID]int64, len(rows))
+	for _, r := range rows {
+		out[r.SubscriptionID] = r.Upload + r.Download
+	}
+	return out, true, nil
+}
+
 // TrafficBySubscription 汇总小时桶起点落在 [from, to) 的订阅流量；只返回合计 > 0 的订阅，顺序不保证。
 func (s *Service) TrafficBySubscription(ctx context.Context, from, to time.Time) ([]SubscriptionTraffic, error) {
 	rows, err := s.repo.TrafficBySubscription(ctx, from, to)

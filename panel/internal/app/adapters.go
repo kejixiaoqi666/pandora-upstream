@@ -261,17 +261,9 @@ func (a orderPendingNotifier) ManualPendingCreated(ctx context.Context, n orders
 // subInactivityUsage 让 subscription 的不活跃巡检读 usage 的按订阅流量合计（上下行相加）。
 type subInactivityUsage struct{ u *usagesvc.Service }
 
-// SubscriptionTraffic 一条 SQL 汇总窗口内各订阅的节点流量。
-func (a subInactivityUsage) SubscriptionTraffic(ctx context.Context, from, to time.Time) (map[uuid.UUID]int64, error) {
-	rows, err := a.u.TrafficBySubscription(ctx, from, to)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[uuid.UUID]int64, len(rows))
-	for _, r := range rows {
-		out[r.SubscriptionID] = r.Upload + r.Download
-	}
-	return out, nil
+// SubscriptionTraffic 汇总窗口内各订阅的节点流量，并说明数据是否覆盖整个窗口。
+func (a subInactivityUsage) SubscriptionTraffic(ctx context.Context, from, to time.Time) (map[uuid.UUID]int64, bool, error) {
+	return a.u.SubscriptionTrafficCovering(ctx, from, to)
 }
 
 // subInactivityNotifier 让 subscription 在不活跃预告 / 暂停的事务里经 notify 给属主写通知。

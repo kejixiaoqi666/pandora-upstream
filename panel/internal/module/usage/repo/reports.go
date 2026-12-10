@@ -55,6 +55,15 @@ type TrafficBySubscriptionRow struct {
 	LastAt         time.Time `gorm:"column:last_at"`
 }
 
+// OldestUserTrafficHour 是节点 × 订阅流量里最早的桶起点（走主键的首列）；表空时 ok=false。
+func (r *Repo) OldestUserTrafficHour(ctx context.Context) (time.Time, bool, error) {
+	var t *time.Time
+	if err := r.d.Conn(ctx).Raw(`SELECT min(hour_start) FROM node_user_traffic_hourly`).Scan(&t).Error; err != nil || t == nil {
+		return time.Time{}, false, err
+	}
+	return *t, true, nil
+}
+
 // TrafficBySubscription 一条 SQL 汇总 hour_start 落在 [from, to) 的订阅流量（仅合计 > 0）。
 func (r *Repo) TrafficBySubscription(ctx context.Context, from, to time.Time) ([]TrafficBySubscriptionRow, error) {
 	var out []TrafficBySubscriptionRow
