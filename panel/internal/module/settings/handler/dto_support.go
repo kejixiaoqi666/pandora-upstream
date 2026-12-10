@@ -56,21 +56,13 @@ func (h *Handler) setSupportRules(c *gin.Context) {
 		httpx.Fail(c, errs.Invalid(fields))
 		return
 	}
-	v := service.SupportRules{
+	// form_notice 不传时由 service 在同一事务里保留原值
+	u := service.SupportRulesUpdate{
 		WaitForReply:   *req.WaitForReply,
 		MaxOpenTickets: *req.MaxOpenTickets,
+		FormNotice:     req.FormNotice,
 	}
-	if req.FormNotice != nil {
-		v.FormNotice = *req.FormNotice
-	} else {
-		cur, err := h.svc.SupportRules(ctx)
-		if err != nil {
-			httpx.Fail(c, err)
-			return
-		}
-		v.FormNotice = cur.FormNotice
-	}
-	if err := h.svc.SetSupportRules(ctx, v); err != nil {
+	if err := h.svc.SetSupportRules(ctx, u); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

@@ -55,7 +55,7 @@ func TestSetSupportRulesMaxOpenTickets(t *testing.T) {
 	st := &kvStore{kv: map[string]json.RawMessage{}}
 	s := newSupportService(st, &auditLog{})
 
-	if err := s.SetSupportRules(ctx, SupportRules{WaitForReply: false, MaxOpenTickets: 8}); err != nil {
+	if err := s.SetSupportRules(ctx, SupportRulesUpdate{WaitForReply: false, MaxOpenTickets: 8}); err != nil {
 		t.Fatal(err)
 	}
 	rules, err := s.SupportRules(ctx)
@@ -66,10 +66,10 @@ func TestSetSupportRulesMaxOpenTickets(t *testing.T) {
 		t.Fatalf("read back: %d", rules.MaxOpenTickets)
 	}
 
-	err = s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 0})
+	err = s.SetSupportRules(ctx, SupportRulesUpdate{MaxOpenTickets: 0})
 	assertFieldValidation(t, err, "max_open_tickets")
 
-	err = s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 51})
+	err = s.SetSupportRules(ctx, SupportRulesUpdate{MaxOpenTickets: 51})
 	assertFieldValidation(t, err, "max_open_tickets")
 }
 
@@ -98,7 +98,7 @@ func TestSupportFormNotice(t *testing.T) {
 	}
 
 	in := "  连不上？先试这三步\r\n1. 换个网络\r\n2. 更新客户端\r\n3. 更新订阅  \n"
-	if err := s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 5, FormNotice: in}); err != nil {
+	if err := s.SetSupportRules(ctx, SupportRulesUpdate{MaxOpenTickets: 5, FormNotice: &in}); err != nil {
 		t.Fatal(err)
 	}
 	rules, err = s.SupportRules(ctx)
@@ -110,7 +110,8 @@ func TestSupportFormNotice(t *testing.T) {
 	}
 
 	// 只有空白算清空
-	if err := s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 5, FormNotice: " \n "}); err != nil {
+	blank := " \n "
+	if err := s.SetSupportRules(ctx, SupportRulesUpdate{MaxOpenTickets: 5, FormNotice: &blank}); err != nil {
 		t.Fatal(err)
 	}
 	if rules, _ = s.SupportRules(ctx); rules.FormNotice != "" {
@@ -119,11 +120,39 @@ func TestSupportFormNotice(t *testing.T) {
 
 	// 按字符计数：上限个汉字可以，多一个不行
 	ok := strings.Repeat("字", SupportFormNoticeMax)
-	if err := s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 5, FormNotice: ok}); err != nil {
+	if err := s.SetSupportRules(ctx, SupportRulesUpdate{MaxOpenTickets: 5, FormNotice: &ok}); err != nil {
 		t.Fatalf("max runes: %v", err)
 	}
-	err = s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 5, FormNotice: ok + "字"})
+	tooLong := ok + "字"
+	err = s.SetSupportRules(ctx, SupportRulesUpdate{MaxOpenTickets: 5, FormNotice: &tooLong})
 	assertFieldValidation(t, err, "form_notice")
+
+	// PG 的 jsonb 不收 NUL：校验时拦成字段错误，不能到写库才 500
+	nul := "a\x00b"
+	err = s.SetSupportRules(ctx, SupportRulesUpdate{MaxOpenTickets: 5, FormNotice: &nul})
+	assertFieldValidation(t, err, "form_notice")
+}
+
+func TestSupportFormNoticeOmittedKeepsStored(t *testing.T) {
+	ctx := context.Background()
+	st := &kvStore{kv: map[string]json.RawMessage{}}
+	s := newSupportService(st, &auditLog{})
+
+	notice := "先更新订阅"
+	if err := s.SetSupportRules(ctx, SupportRulesUpdate{MaxOpenTickets: 5, FormNotice: &notice}); err != nil {
+		t.Fatal(err)
+	}
+	// 旧版后台页面不带 form_notice：只改上限，提示沿用库里的值
+	if err := s.SetSupportRules(ctx, SupportRulesUpdate{WaitForReply: true, MaxOpenTickets: 6}); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := s.SupportRules(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rules.FormNotice != notice || rules.MaxOpenTickets != 6 || !rules.WaitForReply {
+		t.Fatalf("omitted notice: %+v", rules)
+	}
 }
 
 func TestSupportFormNoticeInvalidStoredFallsBack(t *testing.T) {

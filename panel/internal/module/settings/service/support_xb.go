@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -40,6 +39,14 @@ type SupportRules struct {
 	FormNotice string
 }
 
+// SupportRulesUpdate 是一次保存的输入：开关与上限整份写；FormNotice 为 nil 表示保留库里的原值
+// （旧版后台页面不认识这个字段，保存时不能把它清掉），传空串表示不显示。
+type SupportRulesUpdate struct {
+	WaitForReply   bool
+	MaxOpenTickets int
+	FormNotice     *string
+}
+
 // SupportRules 读取工单规则。
 func (s *Service) SupportRules(ctx context.Context) (SupportRules, error) {
 	vals, err := s.store.Values(ctx, supportKeys)
@@ -57,6 +64,9 @@ func ValidateSupportRules(v SupportRules) error {
 	}
 	if utf8.RuneCountInString(v.FormNotice) > SupportFormNoticeMax {
 		fields["form_notice"] = fmt.Sprintf("工单页提示最多 %d 个字", SupportFormNoticeMax)
+	} else if hasControlExceptNewline(v.FormNotice) {
+		// 存在 jsonb 里，PG 不收 NUL：在这里拦成 422，别等写库变 500
+		fields["form_notice"] = "工单页提示不能包含控制字符"
 	}
 	if len(fields) > 0 {
 		return errs.Invalid(fields)
@@ -64,9 +74,13 @@ func ValidateSupportRules(v SupportRules) error {
 	return nil
 }
 
-// SetSupportRules 在锁住本组各行的事务里整份写入工单规则；有改动才写 settings.support_updated 审计。
-func (s *Service) SetSupportRules(ctx context.Context, v SupportRules) error {
-	v.FormNotice = NormalizeSupportFormNotice(v.FormNotice)
+// SetSupportRules 在锁住本组各行的事务里写入工单规则；FormNotice 不传时在同一事务里沿用原值，
+// 两个管理员同时保存也不会用旧值盖掉刚改的提示。有改动才写 settings.support_updated 审计。
+func (s *Service) SetSupportRules(ctx context.Context, u SupportRulesUpdate) error {
+	v := SupportRules{WaitForReply: u.WaitForReply, MaxOpenTickets: u.MaxOpenTickets}
+	if u.FormNotice != nil {
+		v.FormNotice = normalizeMultiline(*u.FormNotice)
+	}
 	if err := ValidateSupportRules(v); err != nil {
 		return err
 	}
@@ -77,6 +91,9 @@ func (s *Service) SetSupportRules(ctx context.Context, v SupportRules) error {
 			return err
 		}
 		old := decodeSupportRules(ctx, vals)
+		if u.FormNotice == nil {
+			v.FormNotice = old.FormNotice
+		}
 		changes, b, a := diff(supportMap(old), supportMap(v))
 		if len(changes) == 0 {
 			return nil
@@ -101,11 +118,6 @@ func decodeSupportRules(ctx context.Context, vals map[string]json.RawMessage) Su
 		return utf8.RuneCountInString(s) <= SupportFormNoticeMax
 	})
 	return SupportRules{WaitForReply: wait, MaxOpenTickets: maxOpen, FormNotice: notice}
-}
-
-// NormalizeSupportFormNotice 去掉首尾空白并统一换行，存库前与校验前都用它（只有空白算没填）。
-func NormalizeSupportFormNotice(s string) string {
-	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
 }
 
 func decodeSupportItem[T any](ctx context.Context, vals map[string]json.RawMessage, key string, def T, ok func(T) bool) T {

@@ -124,8 +124,12 @@ func (f *fakeSettings) SupportRules(ctx context.Context) (service.SupportRules, 
 	return f.supportRules, nil
 }
 
-func (f *fakeSettings) SetSupportRules(ctx context.Context, v service.SupportRules) error {
-	f.supportRules = v
+func (f *fakeSettings) SetSupportRules(ctx context.Context, u service.SupportRulesUpdate) error {
+	f.supportRules.WaitForReply = u.WaitForReply
+	f.supportRules.MaxOpenTickets = u.MaxOpenTickets
+	if u.FormNotice != nil {
+		f.supportRules.FormNotice = *u.FormNotice
+	}
 	return nil
 }
 
