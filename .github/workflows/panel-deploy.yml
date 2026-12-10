@@ -27,6 +27,8 @@ on:
       - ".agents/skills/release/release_test.sh"
       - ".agents/skills/prod-ops/node-upgrade.sh"
       - ".agents/skills/prod-ops/node-upgrade_test.sh"
+      - ".agents/skills/prod-ops/error-groups.sh"
+      - ".agents/skills/prod-ops/error-groups_test.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
@@ -46,6 +48,8 @@ on:
       - ".agents/skills/release/release_test.sh"
       - ".agents/skills/prod-ops/node-upgrade.sh"
       - ".agents/skills/prod-ops/node-upgrade_test.sh"
+      - ".agents/skills/prod-ops/error-groups.sh"
+      - ".agents/skills/prod-ops/error-groups_test.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
@@ -224,6 +228,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Run node-upgrade_test.sh
         run: bash .agents/skills/prod-ops/node-upgrade_test.sh
+      # 每小时报错分组：新类、变多、基线窗口、Script error 与少量 warn 不列、标签稳定（一次性日志目录）
+      - name: Run error-groups_test.sh
+        run: bash .agents/skills/prod-ops/error-groups_test.sh
 
   # 真 PG18（apt.postgresql.org 的 postgresql-18，与 install.sh 装的同源）上走一遍安装器的数据库三步，
   # 再以运行角色起 production 的 pandora：证明迁移不需要超级用户、configure-app-role.sql 收敛后
