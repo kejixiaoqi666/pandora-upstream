@@ -72,7 +72,14 @@ const settings = {
   block_report: false,
   auto_ban_hits: 30,
   auto_ban_minutes: 60,
+  couse_disconnect: false,
+  couse_disconnect_minutes: 5,
   updated_at: new Date(mockNow() - 2 * 86_400_000).toISOString(),
+}
+
+let onCouseDisable: (() => void) | null = null
+export function setCouseDisableHook(fn: () => void) {
+  onCouseDisable = fn
 }
 
 const ago = (ms: number) => new Date(mockNow() - ms).toISOString()
@@ -289,10 +296,14 @@ export const guard: MockModule = {
       const daily = body.sub_daily_pull_limit
       const hits = body.auto_ban_hits === 0 ? 30 : body.auto_ban_hits
       const mins = body.auto_ban_minutes === 0 ? 60 : body.auto_ban_minutes
+      const couseDisconnect = body.couse_disconnect === undefined ? false : body.couse_disconnect
+      const couseMins = body.couse_disconnect_minutes === undefined || body.couse_disconnect_minutes === 0 ? 5 : body.couse_disconnect_minutes
       if (!isInt(daily) || daily < 0 || daily > 100000) fields.sub_daily_pull_limit = '填 0 到 100000，0 表示不限'
       if (!isInt(hits) || hits < 5 || hits > 10000) fields.auto_ban_hits = '填 5 到 10000'
       if (!isInt(mins) || mins < 5 || mins > 43200) fields.auto_ban_minutes = '填 5 到 43200 分钟（30 天）'
       if (typeof body.auto_ban !== 'boolean') fields.auto_ban = '格式不正确'
+      if (typeof couseDisconnect !== 'boolean') fields.couse_disconnect = '格式不正确'
+      if (!isInt(couseMins) || couseMins < 1 || couseMins > 60) fields.couse_disconnect_minutes = '填 1 到 60 分钟'
       const reasonMsg = reasonProblem(body.reason)
       if (reasonMsg) fields.reason = reasonMsg
       if (Object.keys(fields).length > 0) return ctx.fail(422, 'validation_failed', '请求参数不合法', fields)
@@ -313,6 +324,10 @@ export const guard: MockModule = {
       settings.block_report = body.block_report === true
       settings.auto_ban_hits = hits as number
       settings.auto_ban_minutes = mins as number
+      const wasCouseOn = settings.couse_disconnect
+      settings.couse_disconnect = couseDisconnect as boolean
+      settings.couse_disconnect_minutes = couseMins as number
+      if (wasCouseOn && !couseDisconnect) onCouseDisable?.()
       settings.updated_at = mockDate().toISOString()
       recordAdminAudit(ctx, { action: 'guard.settings.save', resource_type: 'guard_settings', resource_id: null, reason: String(body.reason).trim() })
       ctx.send(200, { ...settings })

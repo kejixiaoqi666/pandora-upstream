@@ -77,12 +77,40 @@ func (s *Service) RunBehavior(ctx context.Context) error {
 	}
 	bySub := map[uuid.UUID]*acctInput{}
 
+	// 预先一次查出本轮出现的自有机器/中转出口（nodes + node_defense_own_sources），不在后续聚合与共现里重复误加分
+	uniqueAddrs := make([]netip.Addr, 0, len(rows)/4+1)
+	seenAddr := map[netip.Addr]struct{}{}
+	for _, r := range rows {
+		if r.IP == "" || SourceQuality(r.IP) == "loopback" {
+			continue
+		}
+		if a, perr := netip.ParseAddr(r.IP); perr == nil {
+			a = a.Unmap()
+			if _, ok := seenAddr[a]; !ok {
+				seenAddr[a] = struct{}{}
+				uniqueAddrs = append(uniqueAddrs, a)
+			}
+		}
+	}
+	ownAddrMap, err := s.OwnAddrs(ctx, uniqueAddrs)
+	if err != nil {
+		return err
+	}
+	isOwnIP := func(raw string) bool {
+		a, perr := netip.ParseAddr(raw)
+		if perr != nil {
+			return false
+		}
+		return ownAddrMap[a.Unmap()]
+	}
+
 	byUser := map[uuid.UUID]*acctInput{}
 	ipUsers := map[string]map[uuid.UUID]struct{}{}
 	for _, r := range rows {
 		if r.UserID == nil || r.IP == "" || SourceQuality(r.IP) == "loopback" {
 			continue
 		}
+		own := isOwnIP(r.IP)
 		if r.Reseller {
 			if r.SubscriptionID == nil {
 				continue
@@ -95,7 +123,7 @@ func (s *Service) RunBehavior(ctx context.Context) error {
 			}
 			a.obs = append(a.obs, obs{
 				at: r.At, ip: r.IP, ua: r.UserAgent, family: r.Family,
-				ok: r.Result == "ok" || r.Result == "expired", class: classify(r.IP),
+				ok: r.Result == "ok" || r.Result == "expired", own: own, class: classify(r.IP),
 			})
 			continue
 		}
@@ -107,19 +135,35 @@ func (s *Service) RunBehavior(ctx context.Context) error {
 		}
 		a.obs = append(a.obs, obs{
 			at: r.At, ip: r.IP, ua: r.UserAgent, family: r.Family,
-			ok: r.Result == "ok" || r.Result == "expired", class: classify(r.IP),
+			ok: r.Result == "ok" || r.Result == "expired", own: own, class: classify(r.IP),
 		})
-		m := ipUsers[r.IP]
+		if own {
+			continue
+		}
+		nk := sourceNet(r.IP)
+		m := ipUsers[nk]
 		if m == nil {
 			m = map[uuid.UUID]struct{}{}
-			ipUsers[r.IP] = m
+			ipUsers[nk] = m
 		}
 		m[*r.UserID] = struct{}{}
 	}
+	const sharedExitMin = 10
 	shared := make(map[string]int, len(ipUsers))
-	for ip, m := range ipUsers {
-		shared[ip] = len(m)
+	for nk, m := range ipUsers {
+		shared[nk] = len(m)
 	}
+	markShared := func(m map[uuid.UUID]*acctInput) {
+		for _, a := range m {
+			for i := range a.obs {
+				if shared[sourceNet(a.obs[i].ip)] >= sharedExitMin {
+					a.obs[i].shared = true
+				}
+			}
+		}
+	}
+	markShared(byUser)
+	markShared(bySub)
 
 	// 节点侧事实读不到就整轮放弃（下一轮重试）：带着缺失的节点数据去重算，会把已有的节点类命中当成过期清掉
 	var nodeFacts map[uuid.UUID]NodeRuleFact
@@ -189,6 +233,10 @@ func (s *Service) RunBehavior(ctx context.Context) error {
 		if _, ok := seen[id]; !ok {
 			evaluated = append(evaluated, id)
 		}
+	}
+	verdicts, err = s.mergeGuardV2Verdicts(ctx, now, evaluated, rows, factOf, resellerOwners, isOwnIP, classify, shared, nodeFacts, entry, verdicts)
+	if err != nil {
+		return err
 	}
 	if err := replaceInChunks(ctx, s, evaluated, hitRows, func(h model.RuleHit) uuid.UUID { return h.UserID },
 		verdicts, func(v model.Verdict) uuid.UUID { return v.UserID }, s.repo.ReplaceRuleHits); err != nil {

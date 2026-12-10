@@ -130,6 +130,7 @@ func (a guardNode) RuleFacts(ctx context.Context) (map[uuid.UUID]securitysvc.Nod
 	if err != nil {
 		return nil, err
 	}
+	suppressedSubs := a.d.LastSuppressedScannerSubs()
 	f, err := a.u.RuleFacts(ctx, srcs)
 	if err != nil {
 		return nil, err
@@ -142,6 +143,9 @@ func (a guardNode) RuleFacts(ctx context.Context) (map[uuid.UUID]securitysvc.Nod
 		seen[id] = struct{}{}
 	}
 	for id := range f.Scanner {
+		seen[id] = struct{}{}
+	}
+	for id := range suppressedSubs {
 		seen[id] = struct{}{}
 	}
 	out := map[uuid.UUID]securitysvc.NodeRuleFact{}
@@ -171,7 +175,12 @@ func (a guardNode) RuleFacts(ctx context.Context) (map[uuid.UUID]securitysvc.Nod
 		cur := out[uid]
 		cur.DeviceDays = max(cur.DeviceDays, f.DeviceDays[sub])
 		cur.MaxDevices = max(cur.MaxDevices, f.MaxDevices[sub])
+		cur.CleanResMobNets = max(cur.CleanResMobNets, f.MaxDevices[sub])
 		cur.SharedWith = max(cur.SharedWith, f.SharedWith[sub])
+		cur.ScannerSuppressedCount += suppressedSubs[sub]
+		if f.SuppressedShared > 0 && cur.ScannerSuppressedCount == 0 && f.SharedWith[sub] >= 2 {
+			cur.ScannerSuppressedCount = 1
+		}
 		if sc, ok := f.Scanner[sub]; ok && sc.Events > cur.ScannerEvents {
 			cur.ScannerEvents = sc.Events
 			cur.ScannerScenarios = sc.Scenarios

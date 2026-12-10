@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"crypto/sha256"
 	"net/netip"
 	"testing"
@@ -24,14 +25,14 @@ func TestDeviceKey(t *testing.T) {
 func TestAliveRowsDedupAndOrder(t *testing.T) {
 	n1, n2 := tid(1), tid(2)
 	sub := tid(50)
-	rows := aliveRows([]OnlineEntry{
+	rows := classifyAliveRows(context.Background(), []OnlineEntry{
 		{NodeID: n2, UID: 7, IPs: []netip.Addr{netip.MustParseAddr("1.2.3.4")}},
 		{NodeID: n1, UID: 7, IPs: []netip.Addr{
 			netip.MustParseAddr("1.2.3.4"), netip.MustParseAddr("1.2.3.4"),
 			netip.MustParseAddr("2001:db8:1:2::1"), netip.MustParseAddr("2001:db8:1:2::2"), {},
 		}},
 		{NodeID: n1, UID: 8, IPs: []netip.Addr{netip.MustParseAddr("5.6.7.8")}}, // 找不到订阅
-	}, map[int64]uuid.UUID{7: sub}, func(b []byte) []byte { h := sha256.Sum256(b); return h[:] })
+	}, map[int64]uuid.UUID{7: sub}, func(b []byte) []byte { h := sha256.Sum256(b); return h[:] }, nil)
 	if len(rows) != 3 || rows[0].NodeID != n1 || rows[1].NodeID != n1 || rows[2].NodeID != n2 {
 		t.Fatalf("行 %v", rows)
 	}

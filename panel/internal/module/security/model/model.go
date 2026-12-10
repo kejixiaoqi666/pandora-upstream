@@ -27,31 +27,33 @@ func (Rule) TableName() string { return "guard_rules" }
 
 // Settings 是 guard_settings 的唯一一行（ID 恒为 1）。
 type Settings struct {
-	ID                  int16      `gorm:"column:id;primaryKey"`
-	Mode                string     `gorm:"column:mode"`
-	SubIPPerMinute      int        `gorm:"column:sub_ip_per_minute"`
-	BlockDatacenter     bool       `gorm:"column:block_datacenter"`
-	BlockScanner        bool       `gorm:"column:block_scanner"`
-	ScoreObserve        int        `gorm:"column:score_observe"`
-	ScoreHoneypot       int        `gorm:"column:score_honeypot"`
-	ScoreBlock          int        `gorm:"column:score_block"`
-	SiteIPPerMinute     int        `gorm:"column:site_ip_per_minute"`
-	SiteBlockDatacenter bool       `gorm:"column:site_block_datacenter"`
-	SiteBlockScanner    bool       `gorm:"column:site_block_scanner"`
-	SiteChallenge       bool       `gorm:"column:site_challenge"`
-	SiteRequireIPv4     bool       `gorm:"column:site_require_ipv4"`
-	SubEnumLimit        int        `gorm:"column:sub_enum_limit"`
-	SubWatermark        bool       `gorm:"column:sub_watermark"`
-	InsiderGroupSNI     bool       `gorm:"column:insider_group_sni"`
-	AlertHitsPerHour    int        `gorm:"column:alert_hits_per_hour"`
-	AlertLeakIPs        int        `gorm:"column:alert_leak_ips"`
-	SubDailyPullLimit   int        `gorm:"column:sub_daily_pull_limit"`
-	AutoBan             bool       `gorm:"column:auto_ban"`
-	AutoBanHits         int        `gorm:"column:auto_ban_hits"`
-	AutoBanMinutes      int        `gorm:"column:auto_ban_minutes"`
-	BlockReport         bool       `gorm:"column:block_report"`
-	UpdatedBy           *uuid.UUID `gorm:"column:updated_by;type:uuid"`
-	UpdatedAt           time.Time  `gorm:"column:updated_at;autoUpdateTime"`
+	ID                     int16      `gorm:"column:id;primaryKey"`
+	Mode                   string     `gorm:"column:mode"`
+	SubIPPerMinute         int        `gorm:"column:sub_ip_per_minute"`
+	BlockDatacenter        bool       `gorm:"column:block_datacenter"`
+	BlockScanner           bool       `gorm:"column:block_scanner"`
+	ScoreObserve           int        `gorm:"column:score_observe"`
+	ScoreHoneypot          int        `gorm:"column:score_honeypot"`
+	ScoreBlock             int        `gorm:"column:score_block"`
+	SiteIPPerMinute        int        `gorm:"column:site_ip_per_minute"`
+	SiteBlockDatacenter    bool       `gorm:"column:site_block_datacenter"`
+	SiteBlockScanner       bool       `gorm:"column:site_block_scanner"`
+	SiteChallenge          bool       `gorm:"column:site_challenge"`
+	SiteRequireIPv4        bool       `gorm:"column:site_require_ipv4"`
+	SubEnumLimit           int        `gorm:"column:sub_enum_limit"`
+	SubWatermark           bool       `gorm:"column:sub_watermark"`
+	InsiderGroupSNI        bool       `gorm:"column:insider_group_sni"`
+	AlertHitsPerHour       int        `gorm:"column:alert_hits_per_hour"`
+	AlertLeakIPs           int        `gorm:"column:alert_leak_ips"`
+	SubDailyPullLimit      int        `gorm:"column:sub_daily_pull_limit"`
+	AutoBan                bool       `gorm:"column:auto_ban"`
+	AutoBanHits            int        `gorm:"column:auto_ban_hits"`
+	AutoBanMinutes         int        `gorm:"column:auto_ban_minutes"`
+	BlockReport            bool       `gorm:"column:block_report"`
+	CouseDisconnect        bool       `gorm:"column:couse_disconnect"`
+	CouseDisconnectMinutes int        `gorm:"column:couse_disconnect_minutes"`
+	UpdatedBy              *uuid.UUID `gorm:"column:updated_by;type:uuid"`
+	UpdatedAt              time.Time  `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName 固定表名。

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { MockContext, MockModule } from '../types.ts'
 import { gatewayRefs } from './gateway-history.ts'
 import { guardEventsByIP, idempotentRoute } from './guard.ts'
+import { behaviorUsers as users, canaries, coUseDisconnects, mockWatchGroups, verdicts, type CanaryBindingMock, type Hit } from './guard-v2-seed.ts'
 import { recentAccountFetches } from './security-access.ts'
 import { recordAdminAudit } from './security-audit.ts'
 import { userStore } from './users.ts'
@@ -9,24 +10,16 @@ import { mockNow, mockDate } from '../clock.ts'
 import { seedId } from '../ids.ts'
 
 // ---------------------------------------------------------------------------
-// 防御中心：行为判定、案件、溯源、配置模拟（镜像 guard/handler/behavior.go、profile.go）
+// 防御中心：行为判定、审核队列、唯一诱饵、合用断连、案件、溯源、配置模拟
 // ---------------------------------------------------------------------------
 const DAY = 86_400_000
 const iso = (ms: number) => new Date(mockNow() - ms).toISOString()
+const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
-const users = ['sharer@example.test', 'reseller@example.test', 'normal@example.test'].map((email) => ({ id: seedId(`guard-behavior:user:${email}`), email }))
-
-interface Hit {
-  code: string
-  name: string
-  family: string
-  score: number
-  evidence: unknown
-  since: string
-}
-interface Verdict {
-  user_id: string
-  email: string
+interface SubVerdict {
+  subscription_id: string
+  owner_user_id: string
+  owner_email: string
   verdict: 'watch' | 'would_ban'
   score: number
   rules: number
@@ -35,48 +28,7 @@ interface Verdict {
   review: string
   reviewed_at: string | null
   reviewed_until: string | null
-  open_case: string | null
   hits: Hit[]
-}
-
-const verdicts: Verdict[] = [
-  {
-    user_id: users[0]!.id,
-    email: users[0]!.email,
-    verdict: 'would_ban',
-    score: 75,
-    rules: 2,
-    strong: true,
-    updated_at: iso(3_600_000),
-    review: '',
-    reviewed_at: null,
-    reviewed_until: null,
-    open_case: null,
-    hits: [
-      { code: 'shared_token', name: '疑似共享订阅', family: '共享', score: 35, evidence: { ips: 11, asns: 6 }, since: iso(2 * DAY) },
-      { code: 'cross_country', name: '跨国十分钟并发', family: '共享', score: 40, evidence: { countries: ['CN', 'US'] }, since: iso(DAY) },
-    ],
-  },
-  {
-    user_id: users[1]!.id,
-    email: users[1]!.email,
-    verdict: 'watch',
-    score: 35,
-    rules: 1,
-    strong: false,
-    updated_at: iso(5 * 3_600_000),
-    review: '',
-    reviewed_at: null,
-    reviewed_until: null,
-    open_case: null,
-    hits: [{ code: 'shared_ip', name: '多个账号共用 IP', family: '共享', score: 10, evidence: { others: 4 }, since: iso(3 * DAY) }],
-  },
-]
-
-interface SubVerdict extends Omit<Verdict, 'user_id' | 'email' | 'open_case'> {
-  subscription_id: string
-  owner_user_id: string
-  owner_email: string
 }
 const subVerdicts: SubVerdict[] = [
   {
@@ -119,13 +71,18 @@ interface Snapshot {
 const cases: Case[] = []
 const snapshots: Snapshot[] = []
 
-const sha = (s: string) => createHash('sha256').update(s).digest('hex')
-const emailOf = (id: string) => users.find((u) => u.id === id)?.email ?? ''
+const emailOf = (id: string) => users.find((u) => u.id === id)?.email ?? userStore.find((u) => u.id === id)?.email ?? ''
 const notFound = (ctx: MockContext) => ctx.fail(404, 'not_found', '资源不存在或无权访问')
 const net = { kind: 'isp', confidence: 'high', asn: 4134, as_name: 'EXAMPLE-NET', country: 'CN', domestic: true }
 
 function recount(c: Case) {
   c.snapshots = snapshots.filter((s) => s.case_id === c.id).length
+}
+
+function pageRange(ctx: MockContext, def = 50) {
+  const limit = Math.min(200, Math.max(1, Number(ctx.query.get('limit') ?? String(def)) || def))
+  const offset = Math.max(0, Number(ctx.query.get('offset') ?? '0') || 0)
+  return { limit, offset }
 }
 
 export const guardBehavior: MockModule = {
@@ -139,6 +96,9 @@ export const guardBehavior: MockModule = {
         would_block_24h: 12,
       })
     },
+    'GET /v1/guard/watch-groups': (ctx) => {
+      ctx.send(200, { enabled: true, groups: mockWatchGroups })
+    },
     'GET /v1/guard/behavior/rules': (ctx) => {
       ctx.send(200, {
         rules: [
@@ -151,8 +111,9 @@ export const guardBehavior: MockModule = {
     'GET /v1/guard/verdicts': (ctx) => {
       const v = ctx.query.get('verdict') ?? ''
       const pending = ctx.query.get('pending') === '1'
+      const { limit, offset } = pageRange(ctx, 20)
       const rows = verdicts.filter((x) => (!v || x.verdict === v) && (!pending || !x.review))
-      ctx.send(200, { verdicts: rows, total: rows.length })
+      ctx.send(200, { verdicts: rows.slice(offset, offset + limit), total: rows.length })
     },
     'POST /v1/guard/verdicts/:user_id/review': idempotentRoute('guard_verdict_review', async (ctx) => {
       const row = verdicts.find((x) => x.user_id === ctx.params.user_id)
@@ -162,9 +123,101 @@ export const guardBehavior: MockModule = {
       if (!['', 'confirmed', 'false_positive'].includes(review)) return ctx.fail(422, 'validation_failed', '请求参数不合法', { review: '只能是确认违规或误报' })
       row.review = review
       row.reviewed_at = review ? mockDate().toISOString() : null
+      if (review === 'false_positive') row.manual_review_required = false
       recordAdminAudit(ctx, { action: 'guard.verdict.review', resource_type: 'guard_verdict', resource_id: row.user_id })
       ctx.send(204)
     }),
+    'GET /v1/guard/review-queue': (ctx) => {
+      const { limit, offset } = pageRange(ctx, 20)
+      const rows = verdicts
+        .filter((v) => v.manual_review_required)
+        .map((v) => ({
+          ...v,
+          canary: canaries.find((c) => c.user_id === v.user_id && !c.retired),
+        }))
+      ctx.send(200, { items: rows.slice(offset, offset + limit), total: rows.length })
+    },
+    'POST /v1/guard/review-queue/:user_id/approve-watch': idempotentRoute('guard_canary_approve', async (ctx) => {
+      const userId = ctx.params.user_id ?? ''
+      const row = verdicts.find((x) => x.user_id === userId)
+      const user = users.find((u) => u.id === userId) ?? userStore.find((u) => u.id === userId)
+      if (!row && !user) return notFound(ctx)
+      const body = (await ctx.body()) ?? {}
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : typeof body.note === 'string' ? body.note.trim() : ''
+      if ([...reason].length > 200) {
+        return ctx.fail(422, 'validation_failed', '请求参数不合法', { reason: '原因最多 200 个字' })
+      }
+      const groupId = typeof body.watch_group_id === 'number' && body.watch_group_id > 0 ? body.watch_group_id : 1
+      const epoch = canaries.filter((c) => c.user_id === userId).length + 1
+      const digest = sha(`canary|${groupId}|${userId}|${epoch}`)
+      const port = 20000 + (Number.parseInt(digest.slice(0, 6), 16) % 40000)
+      const now = mockDate().toISOString()
+      const binding: CanaryBindingMock = {
+        binding_id: digest.slice(0, 16),
+        watch_group_id: groupId,
+        subscription_id: seedId(`guard-behavior:sub:${userId}`),
+        user_id: userId,
+        account_id: userId,
+        email: row?.email ?? user?.email ?? '',
+        approved_by: ctx.user.email,
+        approved_at: now,
+        epoch,
+        bait_ip: '198.51.100.212',
+        bait_port: port,
+        bait_host: `b-${digest.slice(6, 18)}.edge.example.net`,
+        bait_sni: `s-${digest.slice(18, 30)}.sni.example.net`,
+        status: 'observing',
+        assigned_at: now,
+        first_delivered_at: null,
+        last_delivered_at: null,
+        delivered_pulls: 0,
+        self_check_hits: 0,
+        hostile_hits: 0,
+        last_hostile_at: null,
+        decided_at: null,
+        decision_reason: '',
+        retired: false,
+        rollback_by: '',
+        rollback_reason: '',
+        rolled_back_at: null,
+      }
+      canaries.unshift(binding)
+      if (row) row.manual_review_required = false
+      recordAdminAudit(ctx, { action: 'guard.canary.approve', resource_type: 'user', resource_id: userId, reason })
+      ctx.send(201, binding)
+    }),
+    'GET /v1/guard/canaries': (ctx) => {
+      const status = ctx.query.get('status') ?? ''
+      const { limit, offset } = pageRange(ctx, 20)
+      const rows = canaries.filter((c) => !status || c.status === status)
+      ctx.send(200, { canaries: rows.slice(offset, offset + limit), total: rows.length })
+    },
+    'POST /v1/guard/canaries/:binding_id/rollback': idempotentRoute('guard_canary_rollback', async (ctx) => {
+      const b = canaries.find((c) => c.binding_id === ctx.params.binding_id)
+      if (!b) return notFound(ctx)
+      const body = (await ctx.body()) ?? {}
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : ''
+      if (reason === '' || [...reason].length > 200) {
+        return ctx.fail(422, 'validation_failed', '请求参数不合法', { reason: reason === '' ? '请填写回滚原因' : '回滚原因最多 200 个字' })
+      }
+      const now = mockDate().toISOString()
+      b.status = 'rolled_back'
+      b.retired = true
+      b.rollback_by = ctx.user.email
+      b.rollback_reason = reason
+      b.rolled_back_at = now
+      b.decided_at = now
+      b.decision_reason = `人工误伤回滚：${reason}`
+      recordAdminAudit(ctx, { action: 'guard.canary.rollback', resource_type: 'guard_canary', resource_id: b.binding_id, reason })
+      ctx.send(200, b)
+    }),
+    'GET /v1/guard/co-use/disconnects': (ctx) => {
+      const activeOnly = ctx.query.get('active_only') === '1' || ctx.query.get('active') === '1'
+      const { limit, offset } = pageRange(ctx, 20)
+      const now = mockNow()
+      const rows = coUseDisconnects.filter((d) => !activeOnly || (!d.restored_at && Date.parse(d.blocked_until) > now))
+      ctx.send(200, { disconnects: rows.slice(offset, offset + limit), total: rows.length })
+    },
     'GET /v1/guard/reseller-verdicts': (ctx) => {
       const v = ctx.query.get('verdict') ?? ''
       const pending = ctx.query.get('pending') === '1'
@@ -190,7 +243,7 @@ export const guardBehavior: MockModule = {
     'POST /v1/guard/cases': idempotentRoute('guard_case_open', async (ctx) => {
       const body = (await ctx.body()) ?? {}
       const userId = String(body.user_id ?? '')
-      if (!users.some((u) => u.id === userId)) return notFound(ctx)
+      if (!users.some((u) => u.id === userId) && !userStore.some((u) => u.id === userId)) return notFound(ctx)
       if (cases.some((c) => c.user_id === userId && c.status === 'open')) return ctx.fail(409, 'conflict', '这个账号已经有一个处理中的案件')
       const now = mockDate().toISOString()
       const c: Case = { id: randomUUID(), user_id: userId, email: emailOf(userId), status: 'open', title: String(body.title ?? '') || '行为异常', note: String(body.note ?? ''), opened_at: now, updated_at: now, closed_at: null, revision: 1, snapshots: 0 }

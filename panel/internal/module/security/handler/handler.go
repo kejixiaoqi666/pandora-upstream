@@ -93,55 +93,59 @@ func (h *Handler) registerChallenge(v1 *gin.RouterGroup) {
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, _ route.Kit) { h.registerChallenge(v1) }
 
 type settingsDTO struct {
-	Mode                string    `json:"mode"`
-	SubIPPerMinute      int       `json:"sub_ip_per_minute"`
-	BlockDatacenter     bool      `json:"block_datacenter"`
-	BlockScanner        bool      `json:"block_scanner"`
-	ScoreObserve        int       `json:"score_observe"`
-	ScoreHoneypot       int       `json:"score_honeypot"`
-	ScoreBlock          int       `json:"score_block"`
-	SiteIPPerMinute     int       `json:"site_ip_per_minute"`
-	SiteBlockDatacenter bool      `json:"site_block_datacenter"`
-	SiteBlockScanner    bool      `json:"site_block_scanner"`
-	SiteChallenge       bool      `json:"site_challenge"`
-	SiteRequireIPv4     bool      `json:"site_require_ipv4"`
-	SubEnumLimit        int       `json:"sub_enum_limit"`
-	SubWatermark        bool      `json:"sub_watermark"`
-	InsiderGroupSNI     bool      `json:"insider_group_sni"`
-	AlertHitsPerHour    int       `json:"alert_hits_per_hour"`
-	AlertLeakIPs        int       `json:"alert_leak_ips"`
-	SubDailyPullLimit   int       `json:"sub_daily_pull_limit"`
-	AutoBan             bool      `json:"auto_ban"`
-	AutoBanHits         int       `json:"auto_ban_hits"`
-	AutoBanMinutes      int       `json:"auto_ban_minutes"`
-	BlockReport         bool      `json:"block_report"`
-	UpdatedAt           time.Time `json:"updated_at"`
+	Mode                   string    `json:"mode"`
+	SubIPPerMinute         int       `json:"sub_ip_per_minute"`
+	BlockDatacenter        bool      `json:"block_datacenter"`
+	BlockScanner           bool      `json:"block_scanner"`
+	ScoreObserve           int       `json:"score_observe"`
+	ScoreHoneypot          int       `json:"score_honeypot"`
+	ScoreBlock             int       `json:"score_block"`
+	SiteIPPerMinute        int       `json:"site_ip_per_minute"`
+	SiteBlockDatacenter    bool      `json:"site_block_datacenter"`
+	SiteBlockScanner       bool      `json:"site_block_scanner"`
+	SiteChallenge          bool      `json:"site_challenge"`
+	SiteRequireIPv4        bool      `json:"site_require_ipv4"`
+	SubEnumLimit           int       `json:"sub_enum_limit"`
+	SubWatermark           bool      `json:"sub_watermark"`
+	InsiderGroupSNI        bool      `json:"insider_group_sni"`
+	AlertHitsPerHour       int       `json:"alert_hits_per_hour"`
+	AlertLeakIPs           int       `json:"alert_leak_ips"`
+	SubDailyPullLimit      int       `json:"sub_daily_pull_limit"`
+	AutoBan                bool      `json:"auto_ban"`
+	AutoBanHits            int       `json:"auto_ban_hits"`
+	AutoBanMinutes         int       `json:"auto_ban_minutes"`
+	BlockReport            bool      `json:"block_report"`
+	CouseDisconnect        bool      `json:"couse_disconnect"`
+	CouseDisconnectMinutes int       `json:"couse_disconnect_minutes"`
+	UpdatedAt              time.Time `json:"updated_at"`
 }
 
 type settingsRequest struct {
-	Mode                string `json:"mode"`
-	SubIPPerMinute      int    `json:"sub_ip_per_minute"`
-	BlockDatacenter     bool   `json:"block_datacenter"`
-	BlockScanner        bool   `json:"block_scanner"`
-	ScoreObserve        int    `json:"score_observe"`
-	ScoreHoneypot       int    `json:"score_honeypot"`
-	ScoreBlock          int    `json:"score_block"`
-	SiteIPPerMinute     int    `json:"site_ip_per_minute"`
-	SiteBlockDatacenter bool   `json:"site_block_datacenter"`
-	SiteBlockScanner    bool   `json:"site_block_scanner"`
-	SiteChallenge       bool   `json:"site_challenge"`
-	SiteRequireIPv4     bool   `json:"site_require_ipv4"`
-	SubEnumLimit        int    `json:"sub_enum_limit"`
-	SubWatermark        bool   `json:"sub_watermark"`
-	InsiderGroupSNI     bool   `json:"insider_group_sni"`
-	AlertHitsPerHour    int    `json:"alert_hits_per_hour"`
-	AlertLeakIPs        int    `json:"alert_leak_ips"`
-	SubDailyPullLimit   int    `json:"sub_daily_pull_limit"`
-	AutoBan             bool   `json:"auto_ban"`
-	AutoBanHits         int    `json:"auto_ban_hits"`
-	AutoBanMinutes      int    `json:"auto_ban_minutes"`
-	BlockReport         bool   `json:"block_report"`
-	Reason              string `json:"reason"`
+	Mode                   string `json:"mode"`
+	SubIPPerMinute         int    `json:"sub_ip_per_minute"`
+	BlockDatacenter        bool   `json:"block_datacenter"`
+	BlockScanner           bool   `json:"block_scanner"`
+	ScoreObserve           int    `json:"score_observe"`
+	ScoreHoneypot          int    `json:"score_honeypot"`
+	ScoreBlock             int    `json:"score_block"`
+	SiteIPPerMinute        int    `json:"site_ip_per_minute"`
+	SiteBlockDatacenter    bool   `json:"site_block_datacenter"`
+	SiteBlockScanner       bool   `json:"site_block_scanner"`
+	SiteChallenge          bool   `json:"site_challenge"`
+	SiteRequireIPv4        bool   `json:"site_require_ipv4"`
+	SubEnumLimit           int    `json:"sub_enum_limit"`
+	SubWatermark           bool   `json:"sub_watermark"`
+	InsiderGroupSNI        bool   `json:"insider_group_sni"`
+	AlertHitsPerHour       int    `json:"alert_hits_per_hour"`
+	AlertLeakIPs           int    `json:"alert_leak_ips"`
+	SubDailyPullLimit      int    `json:"sub_daily_pull_limit"`
+	AutoBan                bool   `json:"auto_ban"`
+	AutoBanHits            int    `json:"auto_ban_hits"`
+	AutoBanMinutes         int    `json:"auto_ban_minutes"`
+	BlockReport            bool   `json:"block_report"`
+	CouseDisconnect        bool   `json:"couse_disconnect"`
+	CouseDisconnectMinutes int    `json:"couse_disconnect_minutes"`
+	Reason                 string `json:"reason"`
 }
 
 func (h *Handler) getSettings(c *gin.Context) {
@@ -165,6 +169,7 @@ func (h *Handler) putSettings(c *gin.Context) {
 		SiteIPPerMinute: req.SiteIPPerMinute, SiteBlockDatacenter: req.SiteBlockDatacenter, SiteBlockScanner: req.SiteBlockScanner, SiteChallenge: req.SiteChallenge, SiteRequireIPv4: req.SiteRequireIPv4, SubEnumLimit: req.SubEnumLimit, SubWatermark: req.SubWatermark, InsiderGroupSNI: req.InsiderGroupSNI,
 		AlertHitsPerHour: req.AlertHitsPerHour, AlertLeakIPs: req.AlertLeakIPs,
 		SubDailyPullLimit: req.SubDailyPullLimit, AutoBan: req.AutoBan, AutoBanHits: req.AutoBanHits, AutoBanMinutes: req.AutoBanMinutes, BlockReport: req.BlockReport,
+		CouseDisconnect: req.CouseDisconnect, CouseDisconnectMinutes: req.CouseDisconnectMinutes,
 	}, req.Reason)
 	if err != nil {
 		httpx.Fail(c, err)

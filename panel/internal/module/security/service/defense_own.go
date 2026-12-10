@@ -109,6 +109,33 @@ func (s *Service) OwnAddrs(ctx context.Context, addrs []netip.Addr) (map[netip.A
 	return out, nil
 }
 
+// loadOwnIPSet 把自有服务器公网地址与手动标记的「自己的机器」前缀装配进不可变 ipSet，供实时判定热路径与批作业使用。
+func (s *Service) loadOwnIPSet(ctx context.Context) (*ipSet, error) {
+	set := newIPSet()
+	if s.repo != nil {
+		own, err := s.listOwnSources(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range own {
+			set.add(o.Prefix.String())
+		}
+	}
+	if s.nodes != nil {
+		raw, err := s.nodes.DefenseInfraAddrs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range raw {
+			if ip, perr := netip.ParseAddr(a); perr == nil {
+				set.add(sourcePrefix(ip.Unmap()).String())
+			}
+		}
+	}
+	set.seal()
+	return set, nil
+}
+
 // IsOwnAddr 报告一个地址是不是自家的（口径同 OwnAddrs）。
 // 溯源页「加入名单」用它拦住对自家地址的手动拦截；只读，统计不受影响。
 func (s *Service) IsOwnAddr(ctx context.Context, addr netip.Addr) (bool, error) {

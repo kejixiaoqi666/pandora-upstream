@@ -271,14 +271,12 @@ func (s *Service) AccountProfileOf(ctx context.Context, userID uuid.UUID) (Accou
 		if err != nil {
 			return AccountProfile{}, err
 		}
-		vv := VerdictView{UserID: userID, Email: out.Email, Verdict: v.Verdict, Score: v.Score, Rules: v.Rules, Strong: v.Strong,
-			UpdatedAt: v.UpdatedAt, ReviewedAt: v.ReviewedAt, ReviewedUntil: v.ReviewedUntil, Hits: hitViews(hits)}
-		if v.Review != nil {
-			vv.Review = *v.Review
-		}
+		var openID *uuid.UUID
 		if id, ok := open[userID]; ok {
-			vv.OpenCase = &id
+			idc := id
+			openID = &idc
 		}
+		vv := verdictViewFrom(*v, out.Email, hits, openID)
 		out.Verdict = &vv
 	}
 	cases, _, err := s.ListCases(ctx, "", &userID, 20, 0)

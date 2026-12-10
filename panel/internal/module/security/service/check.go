@@ -120,8 +120,9 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 	}
 
 	scoring := snap.scoreObserve > 0 || snap.scoreHoneypot > 0 || snap.scoreBlock > 0
+	isOwn := snap.ownIPs != nil && addr.IsValid() && snap.ownIPs.has(addr)
 	distinct := 0
-	if scope == ScopeSubscription && hash != "" && (scoring || snap.alertLeakIPs > 0) {
+	if scope == ScopeSubscription && hash != "" && !isOwn && (scoring || snap.alertLeakIPs > 0) {
 		distinct = s.distinctIPs(ctx, hash, ip)
 		if snap.alertLeakIPs > 0 && distinct >= snap.alertLeakIPs {
 			s.noteLeak(ctx, hash, ip, distinct)
@@ -156,24 +157,42 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 			reason = ReasonLinkPreview
 			_, detail = classifyScanUA(userAgent)
 		}
-		if reason == "" && s.class != nil && addr.IsValid() && (pol.blockDC || pol.blockScanner) {
+		if reason == "" && !isOwn && s.class != nil && addr.IsValid() && (pol.blockDC || pol.blockScanner) {
 			reason, detail = s.classReason(ctx, pol, lc)
 		}
-		if reason == "" && scope == ScopeSubscription && snap.enumLimit > 0 && ip != "" && s.enum.count(src, s.clock()) >= snap.enumLimit {
-			reason = ReasonTokenEnum
-			s.scans.note(src, ip, s.clock())
+		if reason == "" && scope == ScopeSubscription && snap.enumLimit > 0 && ip != "" {
+			// 自家出口仍受猜链限制（放宽 2 倍以包容多用户偶发过期请求，防止内鬼挂自家节点暴力枚举令牌）
+			enumThresh := snap.enumLimit
+			if isOwn {
+				// 封顶到计数表能记的个数，否则阈值 129 以上时自家出口永远到不了线
+				enumThresh = min(snap.enumLimit*2, enumSetCap)
+			}
+			if s.enum.count(src, s.clock()) >= enumThresh {
+				reason = ReasonTokenEnum
+				s.scans.note(src, ip, s.clock())
+			}
 		}
 		// 每日额度只数还没被前面拦下的拉取（被拦的本来就拉不到）；令牌放行名单整体豁免（allowed 已为真，到不了这里）
 		if reason == "" && scope == ScopeSubscription && snap.dailyPullLimit > 0 && hash != "" && s.dailyPulls(ctx, hash) > snap.dailyPullLimit {
 			reason = ReasonDailyQuota
 		}
 		if reason == "" && pol.ipPerMin > 0 && s.lim != nil && ip != "" {
-			if err := s.lim.Allow(ctx, ratelimit.PerMinute("guard_"+scope+"_ip", pol.ipPerMin), src); err != nil {
+			// 自家出口多人共用：整个出口按 2 倍限额共用一个桶（总量有上限，换令牌换不出新额度）；
+			// 带令牌的再按「出口+令牌」限到正常额度，单个账号挂自家节点高频刷也会被拦
+			rateLimit := pol.ipPerMin
+			if isOwn {
+				rateLimit = pol.ipPerMin * 2
+			}
+			if err := s.lim.Allow(ctx, ratelimit.PerMinute("guard_"+scope+"_ip", rateLimit), src); err != nil {
 				reason = ReasonRateIP
+			} else if isOwn && hash != "" {
+				if err := s.lim.Allow(ctx, ratelimit.PerMinute("guard_"+scope+"_ip_token", pol.ipPerMin), src+":"+hash[:16]); err != nil {
+					reason = ReasonRateIP
+				}
 			}
 		}
 		if reason == "" && scope == ScopeSubscription && scoring {
-			reason, detail, kind = s.scoreReason(ctx, snap, userAgent, uaTrusted, addr, lc, distinct)
+			reason, detail, kind = s.scoreReason(ctx, snap, userAgent, uaTrusted, addr, lc, distinct, isOwn)
 		}
 	}
 	if reason == "" {
@@ -266,13 +285,15 @@ func (s *Service) classReason(ctx context.Context, pol scopePolicy, lc *lazyClas
 	return "", ""
 }
 
-// scoreReason 算风险分并按分数线挑处置；detail 写「分数 + 命中的线索」。
-func (s *Service) scoreReason(ctx context.Context, snap *snapshot, rawUA string, uaTrusted bool, addr netip.Addr, lc *lazyClass, distinct int) (reason, detail, kind string) {
-	in := scoreInput{ua: rawUA, uaTrusted: uaTrusted}
-	if s.class != nil && addr.IsValid() {
+// scoreReason 算风险分并按分数线挑处置；detail 写「分数 + 命中的线索」。自家出口免除机房/多IP地点分，UA 行为异常分照算。
+func (s *Service) scoreReason(ctx context.Context, snap *snapshot, rawUA string, uaTrusted bool, addr netip.Addr, lc *lazyClass, distinct int, ownExit bool) (reason, detail, kind string) {
+	in := scoreInput{ua: rawUA, uaTrusted: uaTrusted, ownExit: ownExit}
+	if !ownExit && s.class != nil && addr.IsValid() {
 		in.class = lc.get(ctx)
 	}
-	in.distinctIPs = distinct
+	if !ownExit {
+		in.distinctIPs = distinct
+	}
 	total, why := score(in)
 	reason, kind = scoreVerdict(total, snap.scoreObserve, snap.scoreHoneypot, snap.scoreBlock)
 	if reason == "" {

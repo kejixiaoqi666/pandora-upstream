@@ -27,18 +27,61 @@ type HitView struct {
 
 // VerdictView 是一个被标记的账号。
 type VerdictView struct {
-	UserID        uuid.UUID
-	Email         string
-	Verdict       string
-	Score         int
-	Rules         int
-	Strong        bool
-	UpdatedAt     time.Time
-	Review        string // confirmed / false_positive / 空
-	ReviewedAt    *time.Time
-	ReviewedUntil *time.Time
-	OpenCase      *uuid.UUID
-	Hits          []HitView
+	UserID               uuid.UUID
+	Email                string
+	Verdict              string
+	Score                int
+	Rules                int
+	Strong               bool
+	Disposition          string
+	PrimaryTrack         string
+	LeakScore            int
+	AbuseScore           int
+	ResellScore          int
+	ManualReviewRequired bool
+	ArchiveOnlyNote      string
+	V2Evidence           json.RawMessage
+	UpdatedAt            time.Time
+	Review               string // confirmed / false_positive / 空
+	ReviewedAt           *time.Time
+	ReviewedUntil        *time.Time
+	OpenCase             *uuid.UUID
+	Hits                 []HitView
+}
+
+func parseV2EvidenceRaw(raw string) json.RawMessage {
+	if raw == "" || raw == "{}" || raw == "null" {
+		return nil
+	}
+	return json.RawMessage(raw)
+}
+
+func verdictViewFrom(v model.Verdict, email string, hits []model.RuleHit, openCase *uuid.UUID) VerdictView {
+	vv := VerdictView{
+		UserID:               v.UserID,
+		Email:                email,
+		Verdict:              v.Verdict,
+		Score:                v.Score,
+		Rules:                v.Rules,
+		Strong:               v.Strong,
+		Disposition:          v.Disposition,
+		PrimaryTrack:         v.PrimaryTrack,
+		LeakScore:            v.LeakScore,
+		AbuseScore:           v.AbuseScore,
+		ResellScore:          v.ResellScore,
+		ManualReviewRequired: v.ManualReviewRequired,
+		ArchiveOnlyNote:      v.ArchiveOnlyNote,
+		V2Evidence:           parseV2EvidenceRaw(v.V2Evidence),
+		UpdatedAt:            v.UpdatedAt,
+		ReviewedAt:           v.ReviewedAt,
+		ReviewedUntil:        v.ReviewedUntil,
+		OpenCase:             openCase,
+		Hits:                 hitViews(hits),
+	}
+	if v.Review != nil {
+		vv.Review = *v.Review
+	}
+	return vv
 }
 
 func hitViews(rows []model.RuleHit) []HitView {
@@ -82,18 +125,12 @@ func (s *Service) ListVerdicts(ctx context.Context, verdict string, pending bool
 	emails := s.emailsOf(ctx, ids)
 	out := make([]VerdictView, 0, len(rows))
 	for _, v := range rows {
-		vv := VerdictView{
-			UserID: v.UserID, Email: emails[v.UserID], Verdict: v.Verdict, Score: v.Score, Rules: v.Rules, Strong: v.Strong,
-			UpdatedAt: v.UpdatedAt, ReviewedAt: v.ReviewedAt, ReviewedUntil: v.ReviewedUntil, Hits: hitViews(hitsOf[v.UserID]),
-		}
-		if v.Review != nil {
-			vv.Review = *v.Review
-		}
+		var openID *uuid.UUID
 		if id, ok := open[v.UserID]; ok {
 			idc := id
-			vv.OpenCase = &idc
+			openID = &idc
 		}
-		out = append(out, vv)
+		out = append(out, verdictViewFrom(v, emails[v.UserID], hitsOf[v.UserID], openID))
 	}
 	return out, total, nil
 }

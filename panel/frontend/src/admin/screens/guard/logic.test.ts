@@ -60,6 +60,8 @@ const saved: GuardSettings = {
   auto_ban_hits: 30,
   auto_ban_minutes: 60,
   block_report: false,
+  couse_disconnect: false,
+  couse_disconnect_minutes: 5,
   updated_at: '2026-11-03T10:00:00Z',
 }
 
@@ -157,6 +159,8 @@ describe('设置表单', () => {
       auto_ban_hits: 30,
       auto_ban_minutes: 60,
       block_report: false,
+      couse_disconnect: false,
+      couse_disconnect_minutes: 5,
       reason: '调整',
     })
     // 请求体的键与已保存设置的键一一对应（除 updated_at）
@@ -168,6 +172,7 @@ describe('设置表单', () => {
     expect(settingsDirty(f, saved)).toBe(false)
     expect(settingsDirty({ ...f, alertLeakIPs: '9' }, saved)).toBe(true)
     expect(settingsDirty({ ...f, siteBlockScanner: true }, saved)).toBe(true)
+    expect(settingsDirty({ ...f, couseDisconnect: true }, saved)).toBe(true)
   })
 
   it('数字填 0 到上限的整数', () => {
@@ -177,6 +182,8 @@ describe('设置表单', () => {
     expect(Object.keys(settingsProblems({ ...f, sitePerMinute: '1.5' }))).toEqual(['site_ip_per_minute'])
     expect(Object.keys(settingsProblems({ ...f, scoreBlock: '1001' }))).toEqual(['score_block'])
     expect(Object.keys(settingsProblems({ ...f, alertHits: '' }))).toEqual(['alert_hits_per_hour'])
+    expect(settingsProblems({ ...f, couseDisconnectMinutes: '0' })).toEqual({ couse_disconnect_minutes: '填 1 到 60 分钟' })
+    expect(settingsProblems({ ...f, couseDisconnectMinutes: '61' })).toEqual({ couse_disconnect_minutes: '填 1 到 60 分钟' })
   })
 
   it('每日额度 0 到 100000；自动封禁的次数与时长下限都是 5', () => {

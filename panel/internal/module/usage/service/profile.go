@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aegispanel/aegis/internal/module/usage/repo"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 )
 
@@ -179,6 +180,8 @@ type RuleFacts struct {
 	// SharedWith 是订阅的设备键里被最多其他订阅共用的那个的「其他订阅数」
 	SharedWith map[uuid.UUID]int
 	Scanner    map[uuid.UUID]ScannerLink
+	// SuppressedShared 是因多个订阅共用同一出口（≥3 个不同订阅）而整组抑制的扫描来源数
+	SuppressedShared int
 }
 
 // ScannerSource 是节点防御层近 ScannerLinkDays 天看到过扫描类信号的来源（来源键：IPv4 地址或 IPv6 /64 前缀地址），由 node 给。
@@ -220,39 +223,128 @@ func (s *Service) RuleFacts(ctx context.Context, scanners []ScannerSource) (Rule
 }
 
 // scannerLinks 找「既被节点防御层标过扫描信号、又被某订阅当设备用过」的来源：
-// 对近期扫描类来源逐个现算设备键摘要，一条语句去在线历史里反查。
+// 先过滤命中自有出口的扫描来源，再现算设备键摘要去在线历史里反查；同一设备键被 ≥3 个不同订阅持有（共用出口 / 中转）时
+// 整组跳过不写入 out.Scanner 并累加 out.SuppressedShared，避免共用出口误伤正常用户。
 func (s *Service) scannerLinks(ctx context.Context, now time.Time, srcs []ScannerSource, out *RuleFacts) error {
-	if len(srcs) == 0 {
-		return nil
-	}
-	bySource := map[string]ScannerSource{} // 摘要 -> 来源
-	hashes := make([]string, 0, len(srcs))
-	for _, sr := range srcs {
-		a, err := netip.ParseAddr(sr.Source)
-		if err != nil {
-			continue
-		}
-		h, err := s.deviceHash(a)
-		if err != nil {
-			return err
-		}
-		if _, dup := bySource[h]; !dup {
-			bySource[h] = sr
-			hashes = append(hashes, h)
-		}
+	bySource, hashes, err := prepareScannerHashes(ctx, srcs, s.deviceHash, s.classifier)
+	if err != nil || len(hashes) == 0 {
+		return err
 	}
 	holders, err := s.repo.UsageHoldersByHash(ctx, hashes, usageDay(now.AddDate(0, 0, -(ScannerLinkDays-1))))
 	if err != nil {
 		return err
 	}
+	applyScannerHolders(holders, bySource, out)
+	return nil
+}
+
+func prepareScannerHashes(
+	ctx context.Context,
+	srcs []ScannerSource,
+	hashFn func(netip.Addr) (string, error),
+	classifier SourceClassifier,
+) (map[string]ScannerSource, []string, error) {
+	if len(srcs) == 0 {
+		return nil, nil, nil
+	}
+	type parsedScanner struct {
+		addr netip.Addr
+		src  ScannerSource
+	}
+	parsed := make([]parsedScanner, 0, len(srcs))
+	var uniqueAddrs []netip.Addr
+	seenAddr := make(map[netip.Addr]bool, len(srcs))
+	for _, sr := range srcs {
+		a, err := parseScannerAddr(sr.Source)
+		if err != nil {
+			continue
+		}
+		parsed = append(parsed, parsedScanner{addr: a, src: sr})
+		if !seenAddr[a] {
+			seenAddr[a] = true
+			uniqueAddrs = append(uniqueAddrs, a)
+		}
+	}
+	if len(parsed) == 0 {
+		return nil, nil, nil
+	}
+	var ownMap map[netip.Addr]bool
+	if classifier != nil {
+		var err error
+		ownMap, err = classifier.OwnAddrs(ctx, uniqueAddrs)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	bySource := make(map[string]ScannerSource, len(parsed))
+	hashes := make([]string, 0, len(parsed))
+	for _, p := range parsed {
+		if ownMap[p.addr] {
+			continue
+		}
+		h, err := hashFn(p.addr)
+		if err != nil {
+			return nil, nil, err
+		}
+		if prev, dup := bySource[h]; !dup {
+			bySource[h] = p.src
+			hashes = append(hashes, h)
+		} else if p.src.Events > prev.Events {
+			bySource[h] = p.src
+		}
+	}
+	return bySource, hashes, nil
+}
+
+func parseScannerAddr(raw string) (netip.Addr, error) {
+	s := strings.TrimSpace(raw)
+	if a, err := netip.ParseAddr(s); err == nil {
+		return a.Unmap().WithZone(""), nil
+	}
+	p, err := netip.ParsePrefix(s)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	return p.Addr().Unmap().WithZone(""), nil
+}
+
+func applyScannerHolders(holders []repo.UsageHolder, bySource map[string]ScannerSource, out *RuleFacts) {
+	if len(holders) == 0 {
+		return
+	}
+	subsByHash := make(map[string]map[uuid.UUID]struct{}, len(bySource))
 	for _, h := range holders {
-		sr := bySource[h.IPHash]
+		set := subsByHash[h.IPHash]
+		if set == nil {
+			set = map[uuid.UUID]struct{}{}
+			subsByHash[h.IPHash] = set
+		}
+		set[h.SubscriptionID] = struct{}{}
+	}
+	suppressed := make(map[string]bool)
+	for ipHash, set := range subsByHash {
+		if len(set) >= ruleSharedAccounts {
+			suppressed[ipHash] = true
+			out.SuppressedShared++
+		}
+	}
+	for _, h := range holders {
+		if suppressed[h.IPHash] {
+			continue
+		}
+		sr, ok := bySource[h.IPHash]
+		if !ok {
+			continue
+		}
 		link := out.Scanner[h.SubscriptionID]
 		if sr.Events < link.Events {
 			continue // 同一订阅有多个扫描来源时留事件最多的一个
 		}
-		link = ScannerLink{SubscriptionID: h.SubscriptionID, Events: sr.Events, Scenarios: sr.Scenarios, LastSeen: sr.LastSeen}
-		out.Scanner[h.SubscriptionID] = link
+		out.Scanner[h.SubscriptionID] = ScannerLink{
+			SubscriptionID: h.SubscriptionID,
+			Events:         sr.Events,
+			Scenarios:      sr.Scenarios,
+			LastSeen:       sr.LastSeen,
+		}
 	}
-	return nil
 }

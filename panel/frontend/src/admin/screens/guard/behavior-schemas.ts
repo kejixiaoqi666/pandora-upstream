@@ -25,6 +25,40 @@ const ruleDefSchema = z.object({
 export type RuleDef = z.output<typeof ruleDefSchema>
 export const ruleCatalogResponse = z.object({ rules: z.array(ruleDefSchema) })
 
+const stringListSchema = z.preprocess((v) => (v == null ? [] : v), z.array(z.string()))
+
+/** Guard v2 可解释证据链（security/service/guard_v2_types.go V2EvidenceChain） */
+export const v2EvidenceSchema = z.object({
+  total_fetches: z.number().int().default(0),
+  ok_fetches: z.number().int().default(0),
+  revoked_fetches: z.number().int().default(0),
+  excluded_own_fetches: z.number().int().default(0),
+  excluded_shared_fetches: z.number().int().default(0),
+  clean_direct_fetches: z.number().int().default(0),
+  clean_nets_24h: z.number().int().default(0),
+  clean_asns_24h: z.number().int().default(0),
+  clean_nets_7d: z.number().int().default(0),
+  clean_cross_country_10m: z.number().int().default(0),
+  clean_client_families: stringListSchema,
+  clean_res_mob_nets: z.number().int().default(0),
+  domestic_provinces: stringListSchema,
+  usage_30d_gb: z.number().default(0),
+  usage_7d_gb: z.number().default(0),
+  active_usage_days: z.number().int().default(0),
+  dst_check_ratio: z.number().default(0),
+  insider_exact_hits: z.number().int().default(0),
+  insider_net_hits: z.number().int().default(0),
+  blacklist_hits: z.number().int().default(0),
+  script_ua_hits: z.number().int().default(0),
+  cloud_cluster_peers: stringListSchema,
+  scanner_suppressed_shared: z.boolean().default(false),
+  real_usage_damped: z.boolean().default(false),
+  summary: z.string().default(''),
+})
+export type V2Evidence = z.output<typeof v2EvidenceSchema>
+
+const optionalV2Evidence = z.preprocess((v) => (v === null ? undefined : v), v2EvidenceSchema.optional())
+
 const hitSchema = z.object({
   code: z.string(),
   name: z.string(),
@@ -40,15 +74,133 @@ export const verdictSchema = z.object({
   score: z.number().int(),
   rules: z.number().int(),
   strong: z.boolean(),
+  disposition: z.string().default(''),
+  primary_track: z.string().default(''),
+  leak_score: z.number().int().default(0),
+  abuse_score: z.number().int().default(0),
+  resell_score: z.number().int().default(0),
+  manual_review_required: z.boolean().default(false),
+  archive_only_note: z.string().default(''),
+  v2_evidence: optionalV2Evidence,
   updated_at: z.string(),
   review: z.string(),
   reviewed_at: z.string().nullable(),
   reviewed_until: z.string().nullable(),
   open_case: z.string().nullable(),
-  hits: z.array(hitSchema),
+  hits: z.preprocess((v) => (v == null ? [] : v), z.array(hitSchema)),
 })
 export type Verdict = z.output<typeof verdictSchema>
 export const verdictsResponse = z.object({ verdicts: z.array(verdictSchema), total: z.number().int() })
+
+/** 唯一诱饵绑定（GET v1/guard/canaries，guard_canary_bindings） */
+export const canaryBindingSchema = z.object({
+  binding_id: z.string(),
+  watch_group_id: z.number().int().nullable().optional().default(null),
+  subscription_id: z.string().default(''),
+  user_id: z.string().default(''),
+  account_id: z.string().default(''),
+  email: z.string().default(''),
+  approved_by: z.string().default(''),
+  approved_at: z.string().default(''),
+  epoch: z.number().int().default(1),
+  bait_ip: z.string(),
+  bait_port: z.number().int(),
+  bait_host: z.string(),
+  bait_sni: z.string(),
+  status: z.string(),
+  assigned_at: z.string(),
+  first_delivered_at: z.string().nullable().optional().default(null),
+  last_delivered_at: z.string().nullable().optional().default(null),
+  delivered_pulls: z.number().int().default(0),
+  self_check_hits: z.number().int().default(0),
+  hostile_hits: z.number().int().default(0),
+  last_hostile_at: z.string().nullable().optional().default(null),
+  decided_at: z.string().nullable().optional().default(null),
+  decision_reason: z.string().default(''),
+  retired: z.boolean().default(false),
+  rollback_by: z.string().default(''),
+  rollback_reason: z.string().default(''),
+  rolled_back_at: z.string().nullable().optional().default(null),
+})
+export type CanaryBinding = z.output<typeof canaryBindingSchema>
+
+export const canariesResponse = z.preprocess((raw) => {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const r = raw as Record<string, unknown>
+    const list = r.canaries ?? r.bindings ?? r.items ?? []
+    const total = typeof r.total === 'number' ? r.total : Array.isArray(list) ? list.length : 0
+    return { canaries: list, total }
+  }
+  return raw
+}, z.object({ canaries: z.array(canaryBindingSchema), total: z.number().int() }))
+
+/** 人工审核清单条目（GET v1/guard/review-queue） */
+export const reviewQueueItemSchema = z.preprocess(
+  (raw) => {
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const r = raw as Record<string, unknown>
+      const canary = r.canary ?? r.canary_binding ?? (Array.isArray(r.canaries) ? r.canaries[0] : undefined)
+      return { ...r, canary: canary ?? undefined }
+    }
+    return raw
+  },
+  z.object({
+    user_id: z.string(),
+    email: z.string().default(''),
+    verdict: z.string().default(''),
+    score: z.number().int().default(0),
+    rules: z.number().int().default(0),
+    strong: z.boolean().default(false),
+    disposition: z.string().default(''),
+    primary_track: z.string().default(''),
+    leak_score: z.number().int().default(0),
+    abuse_score: z.number().int().default(0),
+    resell_score: z.number().int().default(0),
+    manual_review_required: z.boolean().default(true),
+    archive_only_note: z.string().default(''),
+    updated_at: z.string().default(''),
+    v2_evidence: optionalV2Evidence,
+    canary: z.preprocess((v) => (v === null ? undefined : v), canaryBindingSchema.optional()),
+  }),
+)
+export type ReviewQueueItem = z.output<typeof reviewQueueItemSchema>
+
+export const reviewQueueResponse = z.preprocess((raw) => {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const r = raw as Record<string, unknown>
+    const list = r.items ?? r.queue ?? r.verdicts ?? r.rows ?? []
+    const total = typeof r.total === 'number' ? r.total : Array.isArray(list) ? list.length : 0
+    return { items: list, total }
+  }
+  return raw
+}, z.object({ items: z.array(reviewQueueItemSchema), total: z.number().int() }))
+
+/** 家庭合用超额短时断连租约（GET v1/guard/co-use/disconnects） */
+export const coUseDisconnectSchema = z.object({
+  id: z.string(),
+  subscription_id: z.string(),
+  user_id: z.string(),
+  email: z.string().default(''),
+  peak_devices: z.number().int(),
+  device_limit: z.number().int(),
+  disconnected_at: z.string(),
+  blocked_until: z.string(),
+  restored_at: z.string().nullable().optional().default(null),
+  restore_reason: z.string().default(''),
+  throttle_applied: z.boolean().default(false),
+  prev_throttle_kbps: z.number().int().nullable().optional().default(null),
+})
+export type CoUseDisconnect = z.output<typeof coUseDisconnectSchema>
+
+export const coUseDisconnectsResponse = z.preprocess((raw) => {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const r = raw as Record<string, unknown>
+    const list = r.disconnects ?? r.items ?? r.rows ?? []
+    const total = typeof r.total === 'number' ? r.total : Array.isArray(list) ? list.length : 0
+    return { disconnects: list, total }
+  }
+  return raw
+}, z.object({ disconnects: z.array(coUseDisconnectSchema), total: z.number().int() }))
 
 /** 分销商卖出的订阅，每份单独判定（security/handler/behavior.go 的 subVerdictDTO） */
 export const subVerdictSchema = z.object({

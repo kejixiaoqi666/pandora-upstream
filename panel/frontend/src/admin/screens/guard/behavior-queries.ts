@@ -1,13 +1,17 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
+import { z } from 'zod'
 import { useApi } from '../../../shell/runtime'
 import { GK } from './queries'
 import {
   accountProfileResponse,
   attentionSchema,
+  canariesResponse,
   caseDetailResponse,
   casesResponse,
+  coUseDisconnectsResponse,
   diffResponse,
   ipProfileResponse,
+  reviewQueueResponse,
   ruleCatalogResponse,
   searchResponse,
   subVerdictsResponse,
@@ -119,5 +123,77 @@ export function useAccountProfile(userId: string | null) {
     queryKey: [...GK, 'profile-account', userId],
     enabled: userId !== null,
     queryFn: ({ signal }) => api.get(`v1/guard/profile/account/${userId}`, accountProfileResponse, { signal }),
+  })
+}
+
+export function useReviewQueue(p: { limit: number; offset: number }) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...GK, 'review-queue', p],
+    queryFn: ({ signal }) => api.get('v1/guard/review-queue', reviewQueueResponse, { query: { limit: p.limit, offset: p.offset }, signal }),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export interface ApproveWatchVars {
+  userId: string
+  watchGroupId?: number
+  reason?: string
+  idempotencyKey: string
+}
+
+export function useApproveWatch() {
+  const api = useApi()
+  return useMutation({
+    mutationFn: ({ userId, watchGroupId, reason, idempotencyKey }: ApproveWatchVars) => {
+      const body: Record<string, unknown> = {}
+      if (watchGroupId && watchGroupId > 0) body.watch_group_id = watchGroupId
+      if (reason && reason.trim() !== '') body.reason = reason.trim()
+      return api.post(`v1/guard/review-queue/${userId}/approve-watch`, z.unknown(), { body, idempotencyKey })
+    },
+  })
+}
+
+export function useCanaries(p: { status?: string; limit: number; offset: number }) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...GK, 'canaries', p],
+    queryFn: ({ signal }) =>
+      api.get('v1/guard/canaries', canariesResponse, {
+        query: { ...(p.status ? { status: p.status } : {}), limit: p.limit, offset: p.offset },
+        signal,
+      }),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export interface RollbackCanaryVars {
+  bindingId: string
+  reason: string
+  idempotencyKey: string
+}
+
+export function useRollbackCanary() {
+  const api = useApi()
+  return useMutation({
+    mutationFn: ({ bindingId, reason, idempotencyKey }: RollbackCanaryVars) =>
+      api.post(`v1/guard/canaries/${bindingId}/rollback`, z.unknown(), {
+        body: { reason: reason.trim() },
+        idempotencyKey,
+      }),
+  })
+}
+
+export function useCoUseDisconnects(p: { active_only?: boolean; limit: number; offset: number }, enabled = true) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...GK, 'co-use-disconnects', p],
+    enabled,
+    queryFn: ({ signal }) =>
+      api.get('v1/guard/co-use/disconnects', coUseDisconnectsResponse, {
+        query: { ...(p.active_only ? { active_only: '1' } : {}), limit: p.limit, offset: p.offset },
+        signal,
+      }),
+    placeholderData: keepPreviousData,
   })
 }

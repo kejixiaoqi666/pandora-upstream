@@ -196,9 +196,28 @@ type accountProfileResponse struct {
 }
 
 func verdictToDTO(v service.VerdictView) verdictDTO {
-	d := verdictDTO{UserID: v.UserID, Email: v.Email, Verdict: v.Verdict, Score: v.Score, Rules: v.Rules, Strong: v.Strong,
-		UpdatedAt: v.UpdatedAt, Review: v.Review, ReviewedAt: v.ReviewedAt, ReviewedUntil: v.ReviewedUntil, OpenCase: v.OpenCase,
-		Hits: make([]hitDTO, 0, len(v.Hits))}
+	d := verdictDTO{
+		UserID:               v.UserID,
+		Email:                v.Email,
+		Verdict:              v.Verdict,
+		Score:                v.Score,
+		Rules:                v.Rules,
+		Strong:               v.Strong,
+		Disposition:          v.Disposition,
+		PrimaryTrack:         v.PrimaryTrack,
+		LeakScore:            v.LeakScore,
+		AbuseScore:           v.AbuseScore,
+		ResellScore:          v.ResellScore,
+		ManualReviewRequired: v.ManualReviewRequired,
+		ArchiveOnlyNote:      v.ArchiveOnlyNote,
+		V2Evidence:           v.V2Evidence,
+		UpdatedAt:            v.UpdatedAt,
+		Review:               v.Review,
+		ReviewedAt:           v.ReviewedAt,
+		ReviewedUntil:        v.ReviewedUntil,
+		OpenCase:             v.OpenCase,
+		Hits:                 make([]hitDTO, 0, len(v.Hits)),
+	}
 	for _, x := range v.Hits {
 		d.Hits = append(d.Hits, hitDTO(x))
 	}

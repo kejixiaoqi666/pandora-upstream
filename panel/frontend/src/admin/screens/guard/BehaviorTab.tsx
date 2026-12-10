@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type Key } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { noContent } from '../../../core/api'
 import { formatDateTime } from '../../../core/format'
@@ -6,20 +6,24 @@ import { useApi } from '../../../shell/runtime'
 import { Button, Card, FilterTabs, Pager, QueryView, Table, Tag, useToast, type TableColumn } from '../../../ui'
 import { Fold } from '../../kit'
 import { useBehaviorRules, useSubVerdicts, useVerdicts } from './behavior-queries'
-import { VERDICT_NAME } from './behavior-logic'
+import { evidenceBriefText, isArchiveOnlyVerdict, VERDICT_NAME, v2DispositionLabel, v2DispositionTone } from './behavior-logic'
 import type { RuleDef, SubVerdict, Verdict } from './behavior-schemas'
+import { CanaryBindingsCard } from './CanaryBindingsCard'
 import { useFailure, useIntentKey, useInvalidateGuard } from './queries'
 import { ProfileDrawer, type ProfileTarget } from './ProfileDrawer'
+import { ReviewQueueCard } from './ReviewQueueCard'
+import { TrackScores, V2EvidencePanel } from './V2EvidencePanel'
 import css from './guard.module.css'
 
 const PAGE = 20
 type Filter = 'pending' | 'would_ban' | 'watch' | 'all'
 
-/** 行为判定：每个账号的订阅使用方式过一遍规则，分够了就标「关注」或「建议封禁」；这里只标记，处置在案件里做 */
+/** 行为判定：每个账号的订阅使用方式过一遍规则与 Guard v2 三轨模型；灰区候选须人工确认后才入观察组下发唯一诱饵 */
 export function BehaviorTab() {
   const [filter, setFilter] = useState<Filter>('pending')
   const [offset, setOffset] = useState(0)
   const [target, setTarget] = useState<ProfileTarget | null>(null)
+  const [expanded, setExpanded] = useState<Set<Key>>(() => new Set())
   const list = useVerdicts({
     ...(filter === 'would_ban' || filter === 'watch' ? { verdict: filter } : {}),
     ...(filter === 'pending' ? { pending: true } : {}),
@@ -29,27 +33,99 @@ export function BehaviorTab() {
   const rules = useBehaviorRules()
   const [rulesOpen, setRulesOpen] = useState(false)
 
+  const toggleExpand = (userId: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(userId)) next.delete(userId)
+      else next.add(userId)
+      return next
+    })
+  }
+
   const columns: TableColumn<Verdict>[] = [
     {
       key: 'email',
       header: '账号',
       render: (v) => (
-        <button type="button" className={css.link} onClick={() => setTarget({ kind: 'account', key: v.user_id })}>
-          {v.email || v.user_id.slice(0, 8)}
-        </button>
+        <>
+          <button type="button" className={css.link} onClick={() => setTarget({ kind: 'account', key: v.user_id })}>
+            {v.email || v.user_id.slice(0, 8)}
+          </button>
+          <div className={css.mobileOnly}>
+            外泄 {v.leak_score} · 探测 {v.abuse_score} · 合用 {v.resell_score}
+          </div>
+        </>
       ),
     },
-    { key: 'verdict', header: '判定', width: '100px', render: (v) => <Tag tone={v.verdict === 'would_ban' ? 'danger' : 'warn'}>{VERDICT_NAME[v.verdict] ?? v.verdict}</Tag> },
-    { key: 'score', header: '风险分', width: '80px', render: (v) => v.score },
-    { key: 'hits', header: '命中的规则', hideOnMobile: true, render: (v) => <span className={`${css.ellipsis} ${css.muted}`}>{v.hits.map((h) => h.name).join('、')}</span> },
+    {
+      key: 'verdict',
+      header: '结论',
+      width: '132px',
+      render: (v) => <Tag tone={v2DispositionTone(v)}>{v2DispositionLabel(v)}</Tag>,
+    },
+    {
+      key: 'tracks',
+      header: '三轨分（外泄 / 探测 / 合用）',
+      width: '210px',
+      hideOnMobile: true,
+      render: (v) => <TrackScores leak={v.leak_score} abuse={v.abuse_score} resell={v.resell_score} primary={v.primary_track} />,
+    },
+    {
+      key: 'score',
+      header: '风险分',
+      width: '72px',
+      hideBelow: 'tight',
+      render: (v) => <span className="num">{v.score}</span>,
+    },
+    {
+      key: 'hits',
+      header: '证据与命中摘要',
+      fill: true,
+      hideOnMobile: true,
+      render: (v) => (
+        <span className={css.muted}>
+          {v.archive_only_note || v.v2_evidence?.summary || v.hits.map((h) => h.name).join('、') || evidenceBriefText(v.v2_evidence)}
+        </span>
+      ),
+    },
     {
       key: 'review',
       header: '复核',
-      width: '110px',
+      width: '116px',
       hideOnMobile: true,
-      render: (v) => (v.review ? <Tag tone={v.review === 'confirmed' ? 'danger' : 'neutral'}>{v.review === 'confirmed' ? '已确认' : '误报'}</Tag> : <span className={css.muted}>待处理</span>),
+      render: (v) =>
+        v.review ? (
+          <Tag tone={v.review === 'confirmed' ? 'danger' : 'neutral'}>{v.review === 'confirmed' ? '已确认' : '误报'}</Tag>
+        ) : v.manual_review_required ? (
+          <Tag tone="warn">待人工审核</Tag>
+        ) : isArchiveOnlyVerdict(v) ? (
+          <span className={css.muted}>免审留档</span>
+        ) : (
+          <span className={css.muted}>待处理</span>
+        ),
     },
-    { key: 'at', header: '更新', width: '168px', hideOnMobile: true, render: (v) => <span className={css.time}>{formatDateTime(v.updated_at)}</span> },
+    {
+      key: 'detail',
+      header: '',
+      width: '80px',
+      align: 'right',
+      render: (v) =>
+        v.v2_evidence || v.archive_only_note ? (
+          <Button size="sm" variant="text" onClick={() => toggleExpand(v.user_id)}>
+            {expanded.has(v.user_id) ? '收起' : '证据链'}
+          </Button>
+        ) : (
+          <span className={css.muted}>—</span>
+        ),
+    },
+    {
+      key: 'at',
+      header: '更新',
+      width: '156px',
+      hideOnMobile: true,
+      hideBelow: 'narrow',
+      render: (v) => <span className={css.time}>{formatDateTime(v.updated_at)}</span>,
+    },
   ]
 
   return (
@@ -68,7 +144,7 @@ export function BehaviorTab() {
           { value: 'all', label: '全部' },
         ]}
       />
-      <Card flush>
+      <Card title="账号行为判定" subtitle="外泄 / 探测 / 合用倒卖三轨评分与出口清洗结论" flush>
         <QueryView query={list} rows={6} isEmpty={(d) => d.verdicts.length === 0} empty={<p className={css.reasonRow}><span className={css.muted}>没有符合条件的账号。</span></p>}>
           {(d) => (
             <Table<Verdict>
@@ -76,11 +152,23 @@ export function BehaviorTab() {
               columns={columns}
               rows={d.verdicts}
               rowKey={(v) => v.user_id}
+              expanded={{
+                keys: expanded,
+                render: (v) => (
+                  <V2EvidencePanel
+                    evidence={v.v2_evidence}
+                    archiveOnlyNote={v.archive_only_note}
+                    scores={{ leak: v.leak_score, abuse: v.abuse_score, resell: v.resell_score, primary: v.primary_track }}
+                  />
+                ),
+              }}
               footer={d.total > PAGE ? <Pager inline total={d.total} limit={PAGE} offset={offset} onChange={setOffset} /> : <span className={css.footText}>共 {d.total} 个</span>}
             />
           )}
         </QueryView>
       </Card>
+      <ReviewQueueCard onOpenAccount={(id) => setTarget({ kind: 'account', key: id })} />
+      <CanaryBindingsCard onOpenAccount={(id) => setTarget({ kind: 'account', key: id })} />
       <ResellerSubs filter={filter} />
       {/* 规则一览是参考资料，默认折起；Fold 折起时内容仍挂载，所以只在展开时渲染表 */}
       <Fold title="规则一览" hint={rules.data ? `${rules.data.rules.length} 条规则` : undefined} open={rulesOpen} onToggle={setRulesOpen}>
