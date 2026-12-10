@@ -6,6 +6,9 @@
 #                                 上个 Release 以来只改了说明、skill、测试、CI 的（NO_RELEASE_PATHS）当没有新东西（退出码 3）；
 #                                 算下一个版本号，列出要发的提交、新迁移、生产上走 upgrade 还是 install、DB-IP 钉，
 #                                 打印一页摘要。最后一行是 `ship <提交> <版本>`，原样交给下一步。
+#                                 同一时间只有一版在路上（用户 2026-12-10 定）：最新的 Release 还没有 prod/、prod-guard/、
+#                                 prod-failed/ 标签（出了包、还没升到生产或还在观察窗口里）时退出码 4「已排队」，什么都不发；
+#                                 那一版有了结果后再 plan，这段时间合进来的提交一起进下一版。
 #   release.sh ship <提交> <版本> 用户点过头之后：再过一次绿灯闸，main 快进到这个提交、推附注标签（一次原子推送），
 #                                 打印 release.yml 这次 run 的地址与 id。不签名、不建 Release，那些由 release.yml 做。
 #   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
@@ -85,6 +88,17 @@ summary() {
   else
     echo "生产：走 deploy.sh upgrade（先加密备份，观察 5 分钟、守护 25 分钟，不健康自动回滚）"
   fi
+  # 只改了用户端与后台前端（发布包里只有嵌进程序的页面变了）：守护期的判据（重启、readyz、服务端报错暴增、节点在线）
+  # 看不出页面坏没坏，守着只占住生产，不守（用户 2026-12-10 定）。其余照常守 25 分钟
+  local changed
+  changed="$(git diff --name-only "${base}" "${sha}" -- . "${NO_RELEASE_PATHS[@]}")"
+  # 出包用的 release.yml、rollback-compat.sh 在 NO_RELEASE_PATHS 排掉的 .github 里，改了它们包就不只是页面变了
+  if [ -n "$changed" ] && ! grep -qv '^panel/frontend/' <<<"$changed" \
+    && git diff --quiet "${base}" "${sha}" -- "${RELEASE_CI_PATHS[@]}"; then
+    echo "守护期：不守（只改了前端页面）：升级时带 PANDORA_UPGRADE_GUARD_SECONDS=0，只留 5 分钟观察窗口"
+  else
+    echo "守护期：照常 25 分钟"
+  fi
 }
 
 # 带迁移的版本怎么升（用户 2026-12-08 定：出事有自动回滚兜底，不再先问；只有不在事务里的迁移先问，中途失败会留下一半、
@@ -141,6 +155,12 @@ plan() {
   local base_tag base sha="" why="" c n=0
   base_tag="$(last_release)"
   base="$(git rev-parse --verify "refs/tags/${base_tag}^{commit}")"
+  # 同一时间只有一版在路上：上一个 Release 还没升到生产（没有 prod/）、没过观察窗口（没有 prod-guard/）、也没失败
+  # （没有 prod-failed/）就不出新的。release skill 第 3 节
+  if [ -z "$(git tag -l "prod/${base_tag}" "prod-guard/${base_tag}" "prod-failed/${base_tag}")" ]; then
+    echo "release: 已排队：${base_tag} 还在路上（没有 prod/、prod-guard/、prod-failed/ 标签），它有结果后再 plan" >&2
+    exit 4
+  fi
   if [ -n "${1:-}" ]; then
     sha="$(git rev-parse --verify "${1}^{commit}")"
     git merge-base --is-ancestor "$sha" origin/dev || die "$sha 不在 origin/dev 上"

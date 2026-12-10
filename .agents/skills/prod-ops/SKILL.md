@@ -90,13 +90,16 @@ ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10
 - `rollback`：切到生产现在装着的版本（`deploy.sh status` 打出的程序版本）。
 - `status`、还不知道生产版本时：切到最新一个已发布的 Release（`gh release view --json tagName -q .tagName`）。
 
-`deploy.sh` 跟着脚本跑完观察窗口（5 分钟）与守护期（25 分钟）才返回：退出码 0 成功，2 出事、已自动回滚，3 守护期里不健康而回滚要退迁移、或自动回滚退不动迁移（服务已重新起来），交给下面「发布后复查」处理；4 忙：节点的一波还在观察（变更标记 `/var/lib/pandora-upgrade/change-in-progress` 没到期）或另一个升级在跑，什么都没动，用一次性日程 20 分钟后再跑。
+`deploy.sh` 跟着脚本跑完就绪与观察窗口（5 分钟）就返回，不干等守护期（用户 2026-12-10 定，仿 Amp「不干等」）：退出码 5 表示观察窗口过了、守护期（25 分钟）开始，由面板机上的临时单元自己盯、出事自己回滚（判据与回滚本来就在 `upgrade.sh` 里，线程等着时什么也不判），之后用 `deploy.sh wait <单元名>`（退出码 5 那一行打出的单元）跟到结束、按结论退出；守护期设成 0（只改前端页面的版本带 `PANDORA_UPGRADE_GUARD_SECONDS=0`，release skill 第 3 节）时没有 5，跟到结束。最终退出码 0 成功，2 出事、已自动回滚，3 守护期里不健康而回滚要退迁移、或自动回滚退不动迁移（服务已重新起来），交给下面「发布后复查」处理；4 忙：节点的一波还在观察（变更标记 `/var/lib/pandora-upgrade/change-in-progress` 没到期）或另一个升级在跑，什么都没动，用一次性日程 20 分钟后再跑。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/deploy.sh status          # 先看现状：程序、迁移版本、安装记录、快照（能不能 rollback）
 bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
+bash .agents/skills/prod-ops/deploy.sh wait <单元名>   # 退出码 5 之后（一次性日程 25 分钟后）：跟到守护期结束，按结论退出
 ```
+
+**升级期间别的事照常做。** 生产变更锁（`/run/pandora-upgrade.lock` 与变更标记，见 release skill 第 4 节）只挡另一件生产变更：另一次面板 upgrade、rollback、install，和节点的一波。只读巡检、开修复线程、改代码合 `dev`、跑 CI、`release.sh ship` 出下一版的包，都不受它挡，守护期里照常做。守护期里不叠着升下一版、不开节点的一波：面板重启让节点都重连，两边的健康判据会互相误判。
 
 `upgrade` 被拒、提示「请走 install」时（这一版改了单元、nginx、geoip 等只有 `install.sh` 才装的东西，或面板机上没有安装记录、记录是「安装中」；P4 之后现有机器的第一次升级、用 install 回到 P4 之前的版本之后的下一次升级都是这样），改用下面的 install，不用问（用户 2026-12-08 定，带新迁移的也一样）。
 
@@ -127,7 +130,7 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 
 ## 发布后复查
 
-`upgrade` 与 `install` 自己盯头 30 分钟（5 分钟观察窗口加 25 分钟守护期），下面「什么时候自动回滚」的三条都由脚本每分钟判，`deploy.sh` 跑完才返回：
+`upgrade` 与 `install` 自己盯头 30 分钟（5 分钟观察窗口加 25 分钟守护期；只改前端页面的版本只有观察窗口），下面「什么时候自动回滚」的三条都由脚本每分钟判。`deploy.sh` 观察窗口过了就以 5 返回（回报发起的线程，设一次性日程 25 分钟后跑 `deploy.sh wait <单元名>`），下面按 `wait`（或不守时 `deploy.sh` 自己）的最终退出码处理：
 
 - 退出码 0：马上跑一次 `check.sh`，把结论报给用户；再用 building-schedules 设一次 1 小时后的一次性复查（守护期之后再盯一小时日志，用户 2026-12-10 定）：看这一小时的服务端报错排行有没有新出现的类、`check.sh` 有没有告警。复查没告警只在线程里记一行、不打扰用户。
 - 退出码 2：已自动回滚。跑 `check.sh` 确认回滚后健康，`notify_user` 报版本、原因（`deploy.sh` 打出的日志），在开发项目开修复。

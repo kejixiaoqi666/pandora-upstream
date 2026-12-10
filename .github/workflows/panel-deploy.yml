@@ -27,6 +27,8 @@ on:
       - ".agents/skills/release/release_test.sh"
       - ".agents/skills/prod-ops/node-upgrade.sh"
       - ".agents/skills/prod-ops/node-upgrade_test.sh"
+      - ".agents/skills/prod-ops/deploy.sh"
+      - ".agents/skills/prod-ops/deploy_test.sh"
       - ".agents/skills/prod-ops/error-groups.sh"
       - ".agents/skills/prod-ops/error-groups_test.sh"
       - ".agents/skills/prod-ops/node-round.sh"
@@ -50,6 +52,8 @@ on:
       - ".agents/skills/release/release_test.sh"
       - ".agents/skills/prod-ops/node-upgrade.sh"
       - ".agents/skills/prod-ops/node-upgrade_test.sh"
+      - ".agents/skills/prod-ops/deploy.sh"
+      - ".agents/skills/prod-ops/deploy_test.sh"
       - ".agents/skills/prod-ops/error-groups.sh"
       - ".agents/skills/prod-ops/error-groups_test.sh"
       - ".agents/skills/prod-ops/node-round.sh"
@@ -238,6 +242,9 @@ jobs:
         run: bash .agents/skills/prod-ops/error-groups_test.sh
       - name: Run node-round_test.sh
         run: bash .agents/skills/prod-ops/node-round_test.sh
+      # 升级生产的外壳：观察窗口过了就返回、wait 接着跟到结论（假 ssh 扮面板机上的 systemd 与日志）
+      - name: Run deploy_test.sh
+        run: bash .agents/skills/prod-ops/deploy_test.sh
 
   # 真 PG18（apt.postgresql.org 的 postgresql-18，与 install.sh 装的同源）上走一遍安装器的数据库三步，
   # 再以运行角色起 production 的 pandora：证明迁移不需要超级用户、configure-app-role.sql 收敛后

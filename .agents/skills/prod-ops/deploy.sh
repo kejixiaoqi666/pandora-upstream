@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # 在 orb 里对生产面板机跑 panel/deploy/upgrade.sh：把本仓库里的 upgrade.sh 与 get.sh 传到面板机的
 # /var/lib/pandora-upgrade/tool/（root 0700），经 systemd-run 起成一个临时单元（SSH 断了也会跑完），
-# 再跟着它的日志直到结束，退出码与 upgrade.sh 相同（0 成功；2 出事、已自动回滚；3 守护期里不健康而回滚要退迁移，或自动回滚
+# 再跟着它的日志，退出码与 upgrade.sh 相同（0 成功；2 出事、已自动回滚；3 守护期里不健康而回滚要退迁移，或自动回滚
 # 退不动迁移、服务已重新起来，交运维；4 忙：别的变更（节点的一波）还在进行或另一个升级在跑，什么都没动，20 分钟后再试；
-# 其余为失败）。upgrade 与 install 都跑完 5 分钟观察窗口与 25 分钟守护期才结束，约 30 多分钟。
+# 其余为失败），只多一个 5：观察窗口过了、守护期开始了（用户 2026-12-10 定，仿 Amp「不干等」）。守护期（缺省 25 分钟）由
+# 面板机上的单元自己盯、出事自己回滚，不用等它：upgrade 与 install 跑完就绪与 5 分钟观察窗口（约 7 分钟）就以 5 返回，
+# 之后用 wait 取最终结论。守护期设成 0（PANDORA_UPGRADE_GUARD_SECONDS=0）时跟到结束，不出现 5。
 #
 #   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
+#   deploy.sh wait <单元名>              跟着退出码 5 时打出的那个单元到结束，按它的结论退出（0、2、3、4、其余）。不给单元名
+#                                       取最近一次 pandora-upgrade-*（只给人工查看：之后可能又有别的升级、回滚，续接一定给单元名）
 #   deploy.sh rollback [快照名]          回到快照（要退迁移时另加环境变量 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
 #   deploy.sh install <vX.Y.Z>          用这一版发布包的 install.sh 装它：改了单元、nginx、geoip 的新版（出事自动装回上一版），
 #                                       以及用 install.sh 升上来之后回到上一版（要退迁移时另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
@@ -22,7 +26,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
 repo="$(cd "$here/../../.." && pwd -P)"
 export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
-case "${1:-}" in upgrade | rollback | install | status | ro-key) ;; *) sed -n '2,18p' "$0" >&2; exit 64 ;; esac
+case "${1:-}" in upgrade | rollback | install | status | ro-key | wait) ;; *) sed -n '2,17p' "$0" >&2; exit 64 ;; esac
 
 if [ "$1" = ro-key ]; then
   # 公钥从 secret 的私钥推出来：先清空 prod-ro 的 agent（不然 connect.sh 复用里面的旧钥匙，换钥时会把旧公钥再装一遍），
@@ -39,6 +43,48 @@ if [ "$1" = ro-key ]; then
     t="$(mktemp "$f.XXXXXX")"; cat >"$t"; chown root:root "$t"; chmod 0644 "$t"; mv -f -- "$t" "$f"'
   bash "$here/connect.sh" ro
   exit 0
+fi
+
+# 跟着单元 $1 的日志。$2 是 upgrade 或 install 时，日志里出现守护期开始的那一行（upgrade.sh 的 guard_period）、单元还在跑
+# 就以 5 返回：守护期由单元自己盯、自己回滚，不在这里干等；别的情况跟到单元结束，按日志最后的「结论：」退出
+follow() {
+  local unit="$1" mode="${2:-}" rc=0 code result
+  # 远端：后台跟日志，前台每 3 秒看单元还在不在跑、守护期开始没有（只在 upgrade、install 时看）
+  ssh prod "journalctl -u $unit -f -o cat --no-pager & jp=\$!; rc=0
+    while systemctl is-active --quiet $unit; do
+      if [ '$mode' = upgrade ] || [ '$mode' = install ]; then
+        journalctl -u $unit -o cat --no-pager | grep -q '守护期：再按观察窗口的口径盯' && { rc=10; break; }
+      fi
+      sleep 3
+    done; sleep 2; kill \$jp 2>/dev/null; wait \$jp 2>/dev/null; exit \$rc" || rc=$?
+  if [ "$rc" = 10 ]; then
+    echo "deploy: 观察窗口过了，守护期开始：由面板机上的单元 $unit 自己盯，出事自己回滚。取最终结论：deploy.sh wait $unit"
+    exit 5
+  fi
+  [ "$rc" = 0 ] || { echo "deploy: 跟日志的 ssh 断了（退出码 $rc）：单元照跑，用 deploy.sh wait $unit 接着跟" >&2; exit 1; }
+  code="$(ssh prod "journalctl -u $unit -o cat --no-pager | sed -n 's/.*status=\([0-9]*\).*/\1/p' | tail -n 1")"
+  # upgrade.sh 每次结束都写一行「结论：成功|已自动回滚|交运维|忙|失败」
+  result="$(ssh prod "journalctl -u $unit --no-pager -o cat | grep -o '结论：.*' | tail -n 1")"
+  echo "deploy: ${result:-（日志里没有结论行，去面板机看 journalctl -u $unit）}"
+  case "$result" in
+    结论：成功) exit 0 ;;
+    结论：已自动回滚) exit 2 ;;
+    结论：交运维) exit 3 ;;
+    结论：忙) exit 4 ;;
+    *) exit "${code:-1}" ;;
+  esac
+}
+
+if [ "$1" = wait ]; then
+  unit="${2:-}"
+  if [ -z "$unit" ]; then
+    # 单元名带起的时间（pandora-upgrade-<UTC 时间>），按名字排最后的就是最近一次
+    unit="$(ssh prod "journalctl -F _SYSTEMD_UNIT" | sed -n 's/^\(pandora-upgrade-[0-9]\{8\}T[0-9]\{6\}Z\)\.service$/\1/p' | sort | tail -n 1)"
+    [ -n "$unit" ] || { echo "deploy: 面板机上找不到 pandora-upgrade-* 单元的日志" >&2; exit 1; }
+  fi
+  [[ "$unit" =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]] || { echo "deploy: 单元名不合规：$unit" >&2; exit 64; }
+  echo "deploy: 跟着 $unit 到结束"
+  follow "$unit" wait
 fi
 
 tool=/var/lib/pandora-upgrade/tool
@@ -66,17 +112,4 @@ args=("$@")
 for a in "${args[@]}"; do [[ "$a" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 参数不合规：$a" >&2; exit 64; }; done
 ssh prod "systemd-run --unit=$unit --collect --quiet -p TimeoutStartSec=2h --property=Type=exec ${envs[*]:-} bash $tool/upgrade.sh ${args[*]}"
 echo "deploy: 已起单元 $unit（面板机上 journalctl -u $unit 看完整输出）"
-
-# 跟日志到单元结束
-ssh prod "journalctl -u $unit -f -o cat --no-pager & jp=\$!; while systemctl is-active --quiet $unit; do sleep 3; done; sleep 2; kill \$jp 2>/dev/null; wait \$jp 2>/dev/null; true"
-code="$(ssh prod "journalctl -u $unit -o cat --no-pager | sed -n 's/.*status=\([0-9]*\).*/\1/p' | tail -n 1")"
-# upgrade.sh 每次结束都写一行「结论：成功|已自动回滚|交运维|忙|失败」
-result="$(ssh prod "journalctl -u $unit --no-pager -o cat | grep -o '结论：.*' | tail -n 1")"
-echo "deploy: ${result:-（日志里没有结论行，去面板机看 journalctl -u $unit）}"
-case "$result" in
-  结论：成功) exit 0 ;;
-  结论：已自动回滚) exit 2 ;;
-  结论：交运维) exit 3 ;;
-  结论：忙) exit 4 ;;
-  *) exit "${code:-1}" ;;
-esac
+follow "$unit" "$1"

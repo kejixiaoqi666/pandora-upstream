@@ -3,7 +3,7 @@
 # 生产跳过了版本时逐版升，每一步都能只换程序回滚）。在一次性的 git 仓库与假 gh 上跑，不连 GitHub：
 # 七个 Release，v(n) 的发布包写明回滚兼容检查验证过 v(n-1)（v7 没有结论）：
 #   v2、v3 各一条迁移；v4 一条迁移且改了安装器（走 install）；v5 两条迁移；v6 一条 NO TRANSACTION 迁移；v7 一条迁移
-# RELEASE_SH=<别的版本的 release.sh> 拿它对照跑（2026-12-08 之前的版本在 b、c、d、f 上红）。
+# RELEASE_SH=<别的版本的 release.sh> 拿它对照跑（2026-12-08 之前的版本在 b、c、d、f 上红；2026-12-10 之前的在排队与守护期几条上红）。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 RS="${RELEASE_SH:-$HERE/release.sh}"
@@ -89,6 +89,33 @@ mkdir -p .github/scripts .github/workflows panel/deploy docs .agents/skills/x pa
 printf '#!/usr/bin/env bash\nexit 0\n' >.github/scripts/release-gate.sh
 printf "DBIP_MONTH='%s'\n" "$(date -u +%Y-%m)" >panel/deploy/update-geoip.sh
 git add -A; git commit -q -m 'gate'; git tag -f v9 >/dev/null; git push -q -f origin dev dev:main --tags
+# 同一时间只有一版在路上：v9 还没有 prod/、prod-guard/、prod-failed/ 时排队（退出码 4）；过了观察窗口（prod-guard/）就能出下一版
+echo x >>panel/internal/x/a.go; git add -A; git commit -q -m go; git push -q origin dev
+rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
+if [ "$rc" = 4 ] && grep -q '已排队' "$W/plan.out"; then echo "PASS plan 上一版还在路上：排队"
+else echo "FAIL plan 上一版还在路上：期望退出码 4，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+git tag prod-guard/v9 v9; git push -q origin --tags
+rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
+if [ "$rc" = 0 ] && grep -q '守护期：照常' "$W/plan.out"; then echo "PASS plan 上一版在守护期：出下一版，改了 Go 照常守"
+else echo "FAIL plan 上一版在守护期：期望退出码 0 与照常守，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
+git revert --no-edit HEAD >/dev/null; git push -q origin dev
+# 只改前端页面：不守；前端加 Go 一起改：照常守
+mkdir -p panel/frontend/src; echo x >>panel/frontend/src/a.tsx; git add -A; git commit -q -m fe; git push -q origin dev
+fe_commit="$(git rev-parse HEAD)"
+rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
+if [ "$rc" = 0 ] && grep -q '守护期：不守' "$W/plan.out"; then echo "PASS plan 只改前端：不守"
+else echo "FAIL plan 只改前端：期望退出码 0 与不守，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
+mkdir -p .github/workflows; echo x >>.github/workflows/release.yml; git add -A; git commit -q -m fe-rel; git push -q origin dev
+rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
+if [ "$rc" = 0 ] && grep -q '守护期：照常' "$W/plan.out"; then echo "PASS plan 前端加 release.yml：照常守"
+else echo "FAIL plan 前端加 release.yml：期望照常守，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
+git revert --no-edit HEAD >/dev/null; git push -q origin dev
+mkdir -p panel/internal/x; echo x >>panel/internal/x/b.go; git add -A; git commit -q -m fe-go; git push -q origin dev
+rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
+if [ "$rc" = 0 ] && grep -q '守护期：照常' "$W/plan.out"; then echo "PASS plan 前端加 Go：照常守"
+else echo "FAIL plan 前端加 Go：期望照常守，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
+git revert --no-edit HEAD >/dev/null; git revert --no-edit "$fe_commit" >/dev/null; git push -q origin dev
+mkdir -p panel/internal/x panel/frontend/src .github/workflows
 plan_rc() { local rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?; echo "$rc"; }
 only() { echo x >>"$1"; git add -A; git commit -q -m "$1"; git push -q origin dev; }
 only docs/a.md; only .agents/skills/x/SKILL.md; only README.md; only panel/AGENTS.md
