@@ -286,6 +286,12 @@ func TestOwnExitRateLimitIsolatedPerToken(t *testing.T) {
 	if got := s.Check(ctx, ScopeSubscription, "203.0.113.88", "clash", "tok-normal-bbbbbb"); got != DecisionPass {
 		t.Fatalf("同自家出口上的其余正常令牌不应受牵连：got=%s", got)
 	}
+
+	// 整个出口的共用额度用完后，换一个随机令牌也换不出新额度（令牌在认证前，不能当凭据分桶）
+	lim.denyKeys["203.0.113.88"] = true
+	if got := s.Check(ctx, ScopeSubscription, "203.0.113.88", "clash", "tok-random-cccccc"); got != DecisionBlock {
+		t.Fatalf("自家出口总额度用完后换随机令牌仍应被拦：got=%s", got)
+	}
 }
 
 type keyRecordingLimiter struct {

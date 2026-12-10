@@ -164,7 +164,8 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 			// 自家出口仍受猜链限制（放宽 2 倍以包容多用户偶发过期请求，防止内鬼挂自家节点暴力枚举令牌）
 			enumThresh := snap.enumLimit
 			if isOwn {
-				enumThresh = snap.enumLimit * 2
+				// 封顶到计数表能记的个数，否则阈值 129 以上时自家出口永远到不了线
+				enumThresh = min(snap.enumLimit*2, enumSetCap)
 			}
 			if s.enum.count(src, s.clock()) >= enumThresh {
 				reason = ReasonTokenEnum
@@ -176,17 +177,18 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 			reason = ReasonDailyQuota
 		}
 		if reason == "" && pol.ipPerMin > 0 && s.lim != nil && ip != "" {
-			// 自家出口带有效令牌时按「出口+令牌」独立限速，既限制单账号挂代理高频刷接口，又不误伤同出口正常用户
-			rateKey, rateLimit := src, pol.ipPerMin
+			// 自家出口多人共用：整个出口按 2 倍限额共用一个桶（总量有上限，换令牌换不出新额度）；
+			// 带令牌的再按「出口+令牌」限到正常额度，单个账号挂自家节点高频刷也会被拦
+			rateLimit := pol.ipPerMin
 			if isOwn {
-				if hash != "" {
-					rateKey = src + ":" + hash[:16]
-				} else {
-					rateLimit = pol.ipPerMin * 2
-				}
+				rateLimit = pol.ipPerMin * 2
 			}
-			if err := s.lim.Allow(ctx, ratelimit.PerMinute("guard_"+scope+"_ip", rateLimit), rateKey); err != nil {
+			if err := s.lim.Allow(ctx, ratelimit.PerMinute("guard_"+scope+"_ip", rateLimit), src); err != nil {
 				reason = ReasonRateIP
+			} else if isOwn && hash != "" {
+				if err := s.lim.Allow(ctx, ratelimit.PerMinute("guard_"+scope+"_ip_token", pol.ipPerMin), src+":"+hash[:16]); err != nil {
+					reason = ReasonRateIP
+				}
 			}
 		}
 		if reason == "" && scope == ScopeSubscription && scoring {
