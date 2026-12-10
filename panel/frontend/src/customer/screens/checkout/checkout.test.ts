@@ -57,6 +57,9 @@ describe('确认页地址（约定地址）', () => {
   it('异常地址', () => {
     expect(parse('')).toEqual({ problem: 'missing' })
     expect(parse('renew=nope')).toEqual({ problem: 'sub_gone' })
+    // 原来那档价格下架或没记录（迁移来的订阅）时没有 renew_until，但能续：不能落到「这一份现在不能这样操作」
+    expect(parse('renew=sub1', [sub({ renew_until: null, renewal_price: null })])).toEqual({ target: { kind: 'renew', subId: 'sub1', fromPlans: false } })
+    expect(parse('renew=sub1', [sub({ renewable: false, renew_until: null })])).toEqual({ problem: 'sub_gone' })
     expect(parse('change=sub1&plan=std')).toEqual({ problem: 'sub_gone' })
     expect(parse('new=gone')).toEqual({ problem: 'plan_gone' })
     expect(parse('stack=sub1')).toEqual({ problem: 'sub_gone' })

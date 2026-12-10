@@ -157,7 +157,7 @@ export function lowTip(sub: Subscription, now: Date = new Date()): { title: stri
   let recover = ''
   if (sub.plan_kind === 'subscription') {
     const nextInPeriod = sub.next_reset_at !== null && sub.current_period_end !== null && new Date(sub.next_reset_at) < new Date(sub.current_period_end)
-    recover = nextInPeriod ? '到下一期恢复' : sub.renew_until !== null ? '续上后恢复' : ''
+    recover = nextInPeriod ? '到下一期恢复' : sub.renewable ? '续上后恢复' : ''
   }
   const scope = sub.plan_kind === 'one_time' ? '' : '本期'
   if (pct >= 100) return { title: '流量用完了', text: `节点已经停了${recover ? `，${recover}` : ''}` }
@@ -166,14 +166,15 @@ export function lowTip(sub: Subscription, now: Date = new Date()): { title: stri
 
 /**
  * 主卡的续费按钮：生效中「续费 · 到 12月27日」；已到期「续费，恢复使用 · ¥59/月」，
- * 续费价那档已下架或拿不到时写「续费，恢复使用 · 续到 …」（确认页会默认别的档，按钮价对不上）。没有 renew_until 不能续，返回 null。
+ * 续费价那档已下架或拿不到时写「续费，恢复使用 · 续到 …」（确认页会默认别的档，按钮价对不上）。
+ * 能不能续只看 renewable；原来那档下架或没记录（如迁移来的订阅）时 renew_until 为空，只写「续费」，确认页照样列在售的各档。
  */
 export function renewText(sub: Subscription, now: Date = new Date()): string | null {
-  if (sub.renew_until === null) return null
-  if (!isExpiredNow(sub, now)) return `续费 · 到 ${day(sub.renew_until, now)}`
+  if (!sub.renewable) return null
+  if (!isExpiredNow(sub, now)) return sub.renew_until === null ? '续费' : `续费 · 到 ${day(sub.renew_until, now)}`
   const p = sub.renewal_price
   if (p?.available && p.billing_interval !== 'one_time') return `续费，恢复使用 · ${moneyShort(p.unit_amount)}${perPeriod(p.billing_interval, p.interval_count)}`
-  return `续费，恢复使用 · 续到 ${day(sub.renew_until, now)}`
+  return sub.renew_until === null ? '续费，恢复使用' : `续费，恢复使用 · 续到 ${day(sub.renew_until, now)}`
 }
 
 /** 订阅套餐生效中但不再续费（归档、关了续费）：到期后结束，给「换个套餐」的出路 */

@@ -153,7 +153,7 @@ function Swap({ swap }: { swap: { from: ConfirmItem; to: ConfirmItem } }) {
 
 /** 另买同款：上方提示「只想延长它？改成续费 →」，和底部主按钮拉开距离 */
 function SamePlanTip({ plan, h }: { plan: Plan; h: Holdings }) {
-  const holder = h.held.find((s) => s.plan_id === plan.id && s.renew_until !== null)
+  const holder = h.held.find((s) => s.plan_id === plan.id && s.renewable)
   if (!holder) return null
   const left = daysLeft(holder.current_period_end)
   const state = left === null ? '长期有效' : left <= 0 ? '已过期' : `还剩 ${left} 天`

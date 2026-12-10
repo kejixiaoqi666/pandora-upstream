@@ -46,7 +46,8 @@ export function parseTarget(query: URLSearchParams, held: readonly Subscription[
   const renew = query.get('renew')
   if (renew) {
     const sub = held.find((s) => s.id === renew)
-    return sub && sub.renew_until !== null ? { target: { kind: 'renew', subId: sub.id, fromPlans: query.get('from') === 'plans' } } : { problem: 'sub_gone' }
+    // 能不能续只看服务端的 renewable：原来那档下架或没记录（renew_until 为空）时报价仍列在售的各档，照样能续
+    return sub && sub.renewable ? { target: { kind: 'renew', subId: sub.id, fromPlans: query.get('from') === 'plans' } } : { problem: 'sub_gone' }
   }
 
   const stack = query.get('stack')
