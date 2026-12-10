@@ -256,10 +256,14 @@ function EditModal({ group: g, onClose }: { group: ChainGroup; onClose: () => vo
   const [offs, setOffs] = useState<Record<string, string[]>>(() => Object.fromEntries(g.members.map((m) => [m.id, m.route_rules_off])))
   const [routeOn, setRouteOn] = useState(g.route_enabled)
   const anyPick = g.members.some((m) => picks[m.id])
+  // 表单按打开时的快照编辑，提交时比对与版本号取列表里最新的：上次保存只存成一部分（前几个落地成功、后面失败）后再按保存，
+  // 已存上的不重发，没存上的带最新 row_version，不会因为快照过期一直冲突
+  const live = useChainGroups().data?.find((x) => x.id === g.id) ?? g
 
   const save = useMutation({
     mutationFn: async () => {
-      for (const m of g.members) {
+      for (const snap of g.members) {
+        const m = live.members.find((x) => x.id === snap.id) ?? snap
         const factor = parseFactor(rates[m.id] ?? '')
         const memberName = (names[m.id] ?? '').trim()
         const route = memberRoutePatch(m, picks[m.id] ?? '', offs[m.id] ?? [])
@@ -269,8 +273,8 @@ function EditModal({ group: g, onClose }: { group: ChainGroup; onClose: () => vo
         }
       }
       // 名称与路由总开关合成一次改组请求（先存完各落地的选择，打开时后端才看得到），没变就不发
-      const patch = { ...(name.trim() !== g.name ? { name: name.trim() } : {}), ...(routeOn !== g.route_enabled ? { route_enabled: routeOn } : {}) }
-      if (Object.keys(patch).length > 0) await api.request(`v1/chain-groups/${g.id}`, chainGroupSchema, { method: 'PATCH', body: { row_version: g.row_version, ...patch } })
+      const patch = { ...(name.trim() !== live.name ? { name: name.trim() } : {}), ...(routeOn !== live.route_enabled ? { route_enabled: routeOn } : {}) }
+      if (Object.keys(patch).length > 0) await api.request(`v1/chain-groups/${g.id}`, chainGroupSchema, { method: 'PATCH', body: { row_version: live.row_version, ...patch } })
     },
     onSuccess: () => {
       toast('链式组已保存')
