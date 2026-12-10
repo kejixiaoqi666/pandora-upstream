@@ -24,7 +24,8 @@
 #   node-upgrade.sh round-resume [服务器 id…] 复核过健康闸的暂停（hold）不是版本的错：解除暂停，接着放量（这几台这一轮不再判影响用户的三项）
 #   node-upgrade.sh round-stop [服务器 id…]  停下这一轮：退回健康闸判坏的与给出的服务器，记这个版本失败与原因，收轮
 #
-# 退出码：0 正常；1 出错（参数、连不上、接口报错、这几台现在不能升）；2 有一台升级没成、节点仍在旧版上且在线（发不出去、
+# 退出码：0 正常；1 出错（参数、连不上、接口报错、这几台现在不能升；轮次子命令的检出比面板机上的 node-round.sh 旧：
+# 先更新检出，见 push-tool.sh）；2 有一台升级没成、节点仍在旧版上且在线（发不出去、
 # failed、rolled_back：节点自己装回了旧版）；3 要处理（超时、rollback_failed、成功后又改报失败或回退、升级后掉线、二进制被换回、
 # 在跑的节点少了，回退也没成）；4 脚本登不进后台（两步验证、人机验证、账号口令不对、被拦）：停下问 xiaobai，不绕过
 # （登录被限频 429 是 1，过 15 分钟再跑）；
@@ -440,13 +441,12 @@ thread_ref="${AMP_CURRENT_THREAD_ID:-}"
 [[ "$thread_ref" =~ ^T-[A-Za-z0-9-]+$ ]] || thread_ref=-
 declare -A R=()
 
-# 面板机上的 node-round.sh：每次先传本检出的那份（与 deploy.sh 传 upgrade.sh 同一个目录）
-# （前两步不读标准输入：wave 的服务器 id 经它交给最后一步）
-round_sh() {
-  ssh -n prod "install -d -m 0700 /var/lib/pandora-upgrade $tool" \
-    && scp -q "$here/node-round.sh" "prod:$tool/node-round.sh" \
-    && ssh prod "chmod 0700 $tool/node-round.sh && bash $tool/node-round.sh $*"
-}
+# 面板机上的 node-round.sh：轮次子命令开头先传本检出的那份（与 deploy.sh 传 upgrade.sh 同一个目录）；
+# 本检出比面板机上的旧时拒绝（push-tool.sh），免得定时器调的子命令旧脚本不认
+# shellcheck source=push-tool.sh
+. "$here/push-tool.sh"
+push_round_sh() { push_tool "$here/node-round.sh" || die "没传 node-round.sh（原因见上）：先更新本检出再跑"; }
+round_sh() { ssh prod "bash $tool/node-round.sh $*"; }
 # 轮次状态读进 R（KEY=VALUE）
 load_round() {
   local out k v
@@ -656,11 +656,11 @@ cmd_round_stop() {
 }
 
 case "${1:-}" in
-  round-start) shift; cmd_round_start "$@" ;;
-  round-next) cmd_round_next ;;
-  round-status) cmd_round_status ;;
-  round-resume) shift; cmd_round_resume "$@" ;;
-  round-stop) shift; cmd_round_stop "$@" ;;
+  round-start) shift; push_round_sh; cmd_round_start "$@" ;;
+  round-next) push_round_sh; cmd_round_next ;;
+  round-status) push_round_sh; cmd_round_status ;;
+  round-resume) shift; push_round_sh; cmd_round_resume "$@" ;;
+  round-stop) shift; push_round_sh; cmd_round_stop "$@" ;;
   list) shift; cmd_list "$@" ;;
   upgrade) shift; cmd_upgrade "$@" ;;
   status) shift; cmd_status "$@" ;;

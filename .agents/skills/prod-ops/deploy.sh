@@ -17,6 +17,7 @@
 #   deploy.sh ro-key                    把运维项目 secret PROD_RO_SSH_KEY 的公钥装成巡检只读账号 pandora-ro 唯一的 authorized_keys
 #                                       （带 restrict：不给端口转发、agent 转发、pty）。换钥后重跑；账号由 install.sh 建，先装带它的版本
 #
+# 本检出比面板机上已有的 upgrade.sh、get.sh 旧时拒绝、什么都不传（退出码 1，先更新检出，见 push-tool.sh）。
 # 先跑 connect.sh。传给 upgrade.sh 的环境变量只认 PANDORA_UPGRADE_*、PANDORA_MIGRATIONS_VERIFIED（库里有没有账的迁移时的
 # 确认，只在按 RUNBOOK 第 23 章核对完、用户同意后设；见 upgrade.sh 头注释）与 PANDORA_SKIP_NGINX（install 用：这台的 80/443
 # 归别的反向代理时设 1，install.sh 就不装 nginx 包、不碰 nginx 配置与证书；要它装 nginx 设 0。带过一次 install.sh 就记进面板机的
@@ -88,9 +89,10 @@ if [ "$1" = wait ]; then
 fi
 
 tool=/var/lib/pandora-upgrade/tool
-ssh prod "install -d -m 0700 /var/lib/pandora-upgrade $tool"
-scp -q "$repo/panel/deploy/upgrade.sh" "$repo/panel/deploy/get.sh" "prod:$tool/"
-ssh prod "chmod 0700 $tool/upgrade.sh $tool/get.sh"
+# 本检出比面板机上的旧时拒绝（push-tool.sh 头注释）：旧 upgrade.sh 会漏掉新版的步骤
+# shellcheck source=push-tool.sh
+. "$here/push-tool.sh"
+push_tool "$repo/panel/deploy/upgrade.sh" "$repo/panel/deploy/get.sh" || exit 1
 
 if [ "$1" = status ]; then
   ssh prod "bash $tool/upgrade.sh status"

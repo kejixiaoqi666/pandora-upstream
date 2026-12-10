@@ -110,7 +110,7 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 
 `install` 同样经 systemd-run 跑：下载核对 → 迁移线 → 下载核对现在装着的那一版的包（出事回滚用，拿不到就不装）→ 加密备份 → 这一版发布包自己的 `install.sh`（`PANDORA_ASSUME_YES=1`）→ 90 秒内就绪 → 观察窗口 → 守护期。`install.sh` 失败、装完不健康：自动用现在装着的程序把迁移退到上一版的最高号，再跑上一版自己的 `install.sh`，退出码 2；退迁移被 Down 守卫拦住时不留着停服，把现在装着的程序重新迁满、起服务，退出码 3。守护期里不健康：迁移没变就同样自动装回上一版，要退迁移的不自动退、退出码 3。细节与为什么见 RUNBOOK 第 21 章。
 
-`deploy.sh` 把本仓库的 `panel/deploy/upgrade.sh` 与 `get.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/`，以 systemd 临时单元跑（SSH 断了照样跑完），跟着日志到结束。`upgrade.sh` 的顺序：
+`deploy.sh` 把本仓库的 `panel/deploy/upgrade.sh` 与 `get.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/`，以 systemd 临时单元跑（SSH 断了照样跑完），跟着日志到结束。往这个目录传脚本（这里与 `node-upgrade.sh` 的轮次子命令）都经 `push-tool.sh`：面板机上每个文件旁记着传它的检出的提交（`<名>.src`），本检出 HEAD 比它旧、内容又不同时拒绝、什么都不传，退出码 1，先把检出更新到最新的 `origin/main` 再跑（12-10 一个旧检出传上去的 `node-round.sh` 不认定时器调的 `tick`，节点取样停了 19 分钟）。`upgrade.sh` 的顺序：
 
 1. 预检：root、install.sh 的布局、升级前就健康（不健康拒绝，`PANDORA_UPGRADE_FORCE=1` 才硬升）、一把锁。
 2. `get.sh` 只下载并核对发布包（`PANDORA_GET_DOWNLOAD_ONLY=1`），核 SHA256SUMS。
@@ -161,7 +161,7 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
 
 ## 节点在线升级
 
-什么时候升、分几步、出事怎么停，只看 release skill 第 4 节「升级节点」；这里是工具。`node-upgrade.sh` 在运维 orb 里跑（先 `connect.sh`，root）：经 root 的 SSH 在面板机本机调后台接口（127.0.0.1:9001），用 secret `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` 登录（只走标准输入，用完登出），等每台的结局（`server_instance_upgrades`，RUNBOOK 第 17 章），再观察 5 分钟看还在不在线（轮次里不干等，交给健康闸）。轮次子命令把同目录的 `node-round.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/` 再调：它管变更标记、轮次状态（`/var/lib/pandora-node-round/`，巡检账号读得到）、锁定的节点升级包，以及临时定时器 `pandora-node-gate.timer` 每分钟跑的 `tick`：平时也取样（`samples/h<小时>.tsv`，留 8 天），轮次进行中再判健康闸（判据在它的头注释），并经心跳接收端请探测站每 2 分钟真连升过的节点（`tools/watch` README「节点放量真连」）。面板机重启后定时器没了，`healthcheck.sh` 报「节点取样 N 分钟没有新样本」，跑一次 `round-status` 就重新起。生产面板机上除了这几样只读；改的是节点机上的程序，走后台的在线升级，与在后台点「升级到 vX」相同。
+什么时候升、分几步、出事怎么停，只看 release skill 第 4 节「升级节点」；这里是工具。`node-upgrade.sh` 在运维 orb 里跑（先 `connect.sh`，root）：经 root 的 SSH 在面板机本机调后台接口（127.0.0.1:9001），用 secret `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` 登录（只走标准输入，用完登出），等每台的结局（`server_instance_upgrades`，RUNBOOK 第 17 章），再观察 5 分钟看还在不在线（轮次里不干等，交给健康闸）。轮次子命令把同目录的 `node-round.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/` 再调（本检出比面板机上的旧时拒绝，见上面 `push-tool.sh`）：它管变更标记、轮次状态（`/var/lib/pandora-node-round/`，巡检账号读得到）、锁定的节点升级包，以及临时定时器 `pandora-node-gate.timer` 每分钟跑的 `tick`：平时也取样（`samples/h<小时>.tsv`，留 8 天），轮次进行中再判健康闸（判据在它的头注释），并经心跳接收端请探测站每 2 分钟真连升过的节点（`tools/watch` README「节点放量真连」）。面板机重启后定时器没了，`healthcheck.sh` 报「节点取样 N 分钟没有新样本」，跑一次 `round-status` 就重新起。生产面板机上除了这几样只读；改的是节点机上的程序，走后台的在线升级，与在后台点「升级到 vX」相同。
 
 一个服务器 id 下可以有几台机器（后台「服务器 → 机器」）：在线升级给每台能升的机器各发一条任务，`list` 的「可升到」是有一台能升，「最近一次升级」是几台汇总的（全部成功才是 `succeeded`，有一台没成就显示那一台的结局），结论里的 `server_instance_upgrades` 一台机器一行；健康闸另判「在线的机器比基线少」。`rollback` 只能回退主机器（面板只记了它的地址），多机服务器回退完退出码 3，其余几台照下面「退出码 3」一条交 xiaobai。
 

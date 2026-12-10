@@ -27,6 +27,16 @@ def event(e):
     with open(W + "/events.log", "a") as f:
         f.write(e + "\n")
 cmd = args[-1]
+if "/var/lib/pandora-upgrade/tool" in cmd and "mktemp -d" in cmd:
+    # push-tool.sh 建暂存目录
+    print(".push.abcd1234"); sys.exit(0)
+if "/var/lib/pandora-upgrade/tool" in cmd and "flock" in cmd:
+    # push-tool.sh 持锁核对并换上：tool_newer 时扮面板机上的 node-round.sh 比本检出新
+    sys.stdin.read()
+    event("push-commit")
+    if sc.get("tool_newer"):
+        print("push-tool: 面板机上的 node-round.sh 来自提交 abc（x），比本检出 HEAD def（y）新", file=sys.stderr); sys.exit(3)
+    sys.exit(0)
 m = re.search(r"bash \S*node-round\.sh (.*)$", cmd)
 if m:
     # 面板机上的 node-round.sh：记下子命令，status 按轮次状态答，lease 按场景退出
@@ -173,7 +183,7 @@ cat >"$W/bin/date" <<'SH'
 if [ "$*" = "+%H%M" ] && [ -n "${FAKE_HM:-}" ]; then echo "$FAKE_HM"; exit 0; fi
 exec /bin/date "$@"
 SH
-printf '#!/bin/sh\nexit 0\n' >"$W/bin/scp"
+printf '#!/bin/sh\necho "scp $*" >>"$FAKE_DIR/events.log"\n' >"$W/bin/scp"
 chmod 0755 "$W/bin/ssh" "$W/bin/date" "$W/bin/scp"
 
 A=11111111-1111-4111-8111-111111111111 B=22222222-2222-4222-8222-222222222222 C=33333333-3333-4333-8333-333333333333
@@ -321,6 +331,14 @@ run 3 "p 上一版开的轮次：要先收掉" round-next && check "p 旧轮次�
 setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave1_ids\": \"$C\", \"outcome\": {\"$A\": \"succeeded\"}}"
 run 0 "p 到点：开第 2 步，合计到一成（3 台里 1 台已升，再升 1 台）" round-next
 check "p 第 2 步只有一台" bash -c 'grep -q "^round wave 2 [0-9a-f-]*$" "$0"' "$W/run/events.log"
+# r 本检出比面板机上的 node-round.sh 旧（12-10 定时器的 tick 被旧脚本覆盖）：不换、不调，退 1 说要先更新检出
+setup '{"tool_newer": true}'
+run 1 "r 检出比面板机上的旧：round-status 拒绝" round-status
+check "r 没调 node-round.sh" bash -c '! grep -q "^round" "$0"' "$W/run/events.log"
+check "r 说要先更新检出" grep -q '先更新本检出' "$W/run/out"
+setup '{}'
+run 0 "r 检出不旧：传进暂存、持锁换上、再调" round-status
+check "r 顺序是传进暂存、持锁换上、调" bash -c 'grep -o "^scp\|^push-commit\|^round status" "$0" | tr "\n" , | grep -qx "scp,push-commit,round status,"' "$W/run/events.log"
 setup "{\"round_active\": true, \"due\": \"1\", \"wave\": 3}"
 run 0 "q 第 3 步盯满 24 小时：收轮" round-next
 check "q 收轮 ok" grep -qx "round end ok" "$W/run/events.log"

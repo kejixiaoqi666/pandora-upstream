@@ -2,8 +2,8 @@
 # deploy.sh 的契约用例：假 ssh 把远端命令在本机的假面板机上跑（假 systemd-run、systemctl、journalctl），不连生产。
 # 管：upgrade、install 在观察窗口过了、守护期开始时以 5 返回，不等守护期跑完（用户 2026-12-10 定，仿 Amp「不干等」）；
 # 守护期为 0、观察窗口里就回滚时照旧跟到结束、按结论退出；wait 接着跟到结束（给单元名、或缺省取最近一次），按结论退出；
-# rollback 没有守护期，跟到结束。
-# DEPLOY_SH=<别的版本的 deploy.sh> 拿它对照跑（2026-12-10 之前的版本在 a、b、c、d 上红）。
+# rollback 没有守护期，跟到结束；本检出比面板机上的 upgrade.sh 旧时拒绝、什么都不传（push-tool.sh）。
+# DEPLOY_SH=<别的版本的 deploy.sh> 拿它对照跑（2026-12-10 之前的版本在 a、b、c、d 上红，不带 push-tool.sh 的在 j、k 上红）。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 DS="${DEPLOY_SH:-$HERE/deploy.sh}"
@@ -13,22 +13,23 @@ FAILED=0
 mkdir -p "$W/bin" "$W/units" "$W/home"
 export FAKE_DIR="$W" HOME="$W/home"
 
-# 假 ssh：远端命令交给 bash 在本机跑（PATH 里是下面的假命令）；ro-key 之类不在这里测
+# 假 ssh：远端命令交给 bash 在本机跑（PATH 里是下面的假命令），面板机的 /var/lib/pandora-upgrade 换成 $FAKE_DIR/remote；
+# ro-key 之类不在这里测
 cat >"$W/bin/ssh" <<'EOF'
 #!/usr/bin/env bash
 cmd="${*: -1}"
-exec bash -c "$cmd"
+exec bash -c "${cmd//\/var\/lib\/pandora-upgrade/$FAKE_DIR/remote}"
 EOF
+# 假 scp：prod:<路径> 同样换进 $FAKE_DIR/remote。有 $FAKE_DIR/scp_hook 时先跑它一次（扮另一个检出在这时传完）
 cat >"$W/bin/scp" <<'EOF'
 #!/usr/bin/env bash
-exit 0
+if [ -f "$FAKE_DIR/scp_hook" ]; then h="$FAKE_DIR/scp_hook.run"; mv "$FAKE_DIR/scp_hook" "$h"; bash "$h"; fi
+a=(); for x in "$@"; do [ "$x" = -q ] || a+=("$x"); done
+d="${a[-1]#prod:}"
+cp -- "${a[@]:0:${#a[@]}-1}" "${d//\/var\/lib\/pandora-upgrade/$FAKE_DIR/remote}"
 EOF
 # 不真等：远端的 sleep 是空操作
 cat >"$W/bin/sleep" <<'EOF'
-#!/usr/bin/env bash
-exit 0
-EOF
-cat >"$W/bin/install" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
@@ -122,4 +123,47 @@ tick
 scen '1|[t] 结论：忙' 'END|1'
 run 4 'h upgrade 忙' upgrade v6
 run 64 'h wait 单元名不合规' wait 'pandora-upgrade-x;rm'
+
+# j 本检出比面板机上的 upgrade.sh 旧时拒绝、什么都不传（12-10 旧检出覆盖了面板机上较新的 node-round.sh）
+T="$W/remote/tool" UP="$HERE/../../../panel/deploy/upgrade.sh"
+head_t="$(git -C "$HERE" log -1 --format=%ct HEAD)"
+sha() { sha256sum "$1" | cut -c1-64; }
+newer() { # 面板机上的 upgrade.sh 换成别的内容，来历记成比本检出 HEAD 晚 <秒数>（负数是更早）、提交号 <提交号>
+  printf '# 面板机上的另一版\n' >"$T/upgrade.sh"
+  printf '%s %s %s\n' "$((head_t + $1))" "$2" "$(sha "$T/upgrade.sh")" >"$T/upgrade.sh.src"
+}
+units() { ls "$W/units" | wc -l; }
+tick; scen '1|[t] 结论：成功' 'END|1'
+before="$(units)"
+newer 3600 ffffffffffffffffffffffffffffffffffffffff
+run 1 'j 面板机上的更新：拒绝' upgrade v8
+if [ "$(units)" = "$before" ] && grep -q '面板机上的另一版' "$T/upgrade.sh" && grep -q '比本检出 HEAD' "$W/out" && grep -q '先更新检出' "$W/out"
+then echo "PASS j：没起单元、没覆盖，说清是哪个文件、要先更新检出"
+else echo "FAIL j：起了单元、覆盖了或没说清：$(tail -n 3 "$W/out" | tr '\n' ' ')"; FAILED=1; fi
+# k 面板机上的更旧、没有来历、来历与文件对不上（不带检查的旧检出传过）：照旧覆盖并记下本检出的来历
+for c in old nosrc mismatch; do
+  tick; newer -3600 0000000000000000000000000000000000000000
+  case "$c" in nosrc) rm -f "$T/upgrade.sh.src" ;; mismatch) printf '# 又被改过\n' >"$T/upgrade.sh" ;; esac
+  run 0 "k 面板机上的 $c：覆盖" upgrade v8
+  if cmp -s "$UP" "$T/upgrade.sh" && [ "$(cat "$T/upgrade.sh.src")" = "$head_t $(git -C "$HERE" rev-parse HEAD) $(sha "$UP")" ]
+  then echo "PASS k $c：传上了本检出的 upgrade.sh、来历是本检出 HEAD"
+  else echo "FAIL k $c：$(cat "$T/upgrade.sh.src")"; FAILED=1; fi
+done
+# l 内容相同、来历更新：照常升级，来历不被改旧
+tick
+printf '%s %s %s\n' "$((head_t + 3600))" eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee "$(sha "$UP")" >"$T/upgrade.sh.src"
+run 0 'l 同内容、来历更新：照常' upgrade v8
+if grep -q '^[0-9]* eeee' "$T/upgrade.sh.src"; then echo "PASS l：来历没被改旧"; else echo "FAIL l：来历被改成了 $(cat "$T/upgrade.sh.src")"; FAILED=1; fi
+# m 交错：本检出已传进暂存、还没换上时，另一个更新的检出传完了（核对时还是旧的）。持锁再核对，拒绝、不盖回去
+tick
+newer -3600 0000000000000000000000000000000000000000
+cat >"$W/scp_hook" <<EOF
+printf '# 更新的检出传的\\n' >"$T/upgrade.sh"
+printf '%s %s %s\\n' "$((head_t + 3600))" dddddddddddddddddddddddddddddddddddddddd "\$(sha256sum "$T/upgrade.sh" | cut -c1-64)" >"$T/upgrade.sh.src"
+EOF
+before="$(units)"
+run 1 'm 交错：别的检出先换上了更新的' upgrade v8
+if [ "$(units)" = "$before" ] && grep -q '更新的检出传的' "$T/upgrade.sh" && grep -q '^[0-9]* dddd' "$T/upgrade.sh.src" && [ -z "$(ls -A "$T" | grep '^\.push\.' | grep -vx '\.push\.lock')" ]
+then echo "PASS m：没盖回去、来历还是更新的那个、暂存目录清掉了"
+else echo "FAIL m：$(cat "$T/upgrade.sh.src")；$(ls -A "$T" | tr '\\n' ' ')"; FAILED=1; fi
 exit "$FAILED"
