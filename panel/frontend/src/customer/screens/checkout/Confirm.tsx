@@ -58,6 +58,8 @@ export function ConfirmForm({ target, h, plans, requested }: { target: Target; h
   const [couponInput, setCouponInput] = useState(initial ?? '')
   const [coupon, setCouponState] = useState<string | null>(initial)
   const [couponOpen, setCouponOpen] = useState(initial !== null)
+  // 用户选的档位与付款方式放在这一层：应用、移除优惠码会重新报价、重挂载 Priced，选择不能跟着回到默认
+  const [pick, setPick] = useState<TierPick>({ priceId: undefined, method: null })
   const setCoupon = (code: string | null) => {
     setCouponState(code)
     navigate('/checkout', { query: { ...Object.fromEntries(query), coupon: code }, replace: true })
@@ -107,6 +109,8 @@ export function ConfirmForm({ target, h, plans, requested }: { target: Target; h
       ) : (
         <Priced
           key={coupon ?? ''}
+          pick={pick}
+          onPick={setPick}
           target={target}
           h={h}
           quote={quote.data}
@@ -184,6 +188,9 @@ function SamePlanTip({ plan, h }: { plan: Plan; h: Holdings }) {
 // 有报价之后的整块
 // ---------------------------------------------------------------------------
 
+/** 选中的档位（undefined = 还没选过，用默认档）与付款方式 */
+type TierPick = { priceId: string | null | undefined; method: string | null }
+
 function Priced({
   target,
   h,
@@ -201,6 +208,8 @@ function Priced({
   onCouponInput,
   coupon,
   onCouponApply,
+  pick,
+  onPick,
 }: {
   target: Target
   h: Holdings
@@ -218,6 +227,8 @@ function Priced({
   onCouponInput: (v: string) => void
   coupon: string | null
   onCouponApply: (code: string) => void
+  pick: TierPick
+  onPick: (pick: TierPick) => void
 }) {
   const api = useApi()
   const client = useQueryClient()
@@ -225,15 +236,18 @@ function Priced({
   const intentKey = useIntentKey()
   // 档位的键：价格档 id；加油包没有价格档，用流量字节数
   const keyOf = (r: QuoteRow) => r.price_id ?? (r.boost_bytes !== null ? String(r.boost_bytes) : null)
-  const [priceId, setPriceId] = useState<string | null>(() => {
+  const initialPriceId = () => {
     if (target.kind === 'boost') {
       const rows = sortBoost(quote.quotes)
       return keyOf(rows.find((r) => String(r.boost_bytes) === requested) ?? rows[0]!)
     }
     return defaultTier(quote.quotes, sub, requested)?.price_id ?? null
-  })
+  }
+  const priceId = pick.priceId !== undefined ? pick.priceId : initialPriceId()
+  const setPriceId = (id: string | null) => onPick({ ...pick, priceId: id })
   const [useBalance, setUseBalance] = useState(true)
-  const [methodChoice, setMethodChoice] = useState<string | null>(null)
+  const methodChoice = pick.method
+  const setMethodChoice = (method: string | null) => onPick({ ...pick, method })
   // 另买同款：名字框默认「套餐名 序号」，用户可改；清空了提交时仍用它，不拦（用户 12-04 定：App 里不出现同名、不多一步）
   const fallbackName = target.kind === 'new' ? defaultCopyName(h.held, target.planId, plan?.name ?? '') : ''
   const [name, setName] = useState(fallbackName)
@@ -327,7 +341,7 @@ function Priced({
   }
 
   const couponNode = couponAllowed ? (
-    <CouponBox open={couponOpen} onOpen={onCouponOpen} input={couponInput} onInput={onCouponInput} applied={coupon} onApply={onCouponApply} rows={quote.quotes} />
+    <CouponBox open={couponOpen} onOpen={onCouponOpen} input={couponInput} onInput={onCouponInput} applied={coupon} onApply={onCouponApply} row={row} />
   ) : null
 
   return (

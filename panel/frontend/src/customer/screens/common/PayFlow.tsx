@@ -157,7 +157,9 @@ const POLL_MS = 3000
 const POLL_LIMIT_MS = 120_000
 
 function useConfirmation(orderId: string | undefined) {
-  const [timedOut, setTimedOut] = useState(false)
+  // 超时按订单记：同一个弹窗里换了订单，新订单重新计满 2 分钟
+  const [timedOutFor, setTimedOutFor] = useState<string | null>(null)
+  const timedOut = orderId !== undefined && timedOutFor === orderId
   const order = useOrder(orderId, timedOut ? false : POLL_MS)
   const refresh = useRefreshAccount()
   const status = order.data?.status
@@ -166,7 +168,7 @@ function useConfirmation(orderId: string | undefined) {
 
   useEffect(() => {
     if (orderId === undefined) return
-    const timer = setTimeout(() => setTimedOut(true), POLL_LIMIT_MS)
+    const timer = setTimeout(() => setTimedOutFor(orderId), POLL_LIMIT_MS)
     return () => clearTimeout(timer)
   }, [orderId])
   // 转为已支付、或套餐停售转了余额时刷新余额、套餐

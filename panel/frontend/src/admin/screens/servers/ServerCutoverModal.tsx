@@ -42,12 +42,13 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
     if (picked?.remote_ip && !picked.remote_via_cdn) setDrafts((old) => old.map((n) => ({ ...n, to_host: picked.remote_ip })))
   }
 
-  const submit = () => {
+  // 长按确认：校验不过或请求失败都抛出，让按钮复原可以再按
+  const submit = async () => {
     const found = cutoverDraftErrors(drafts)
     if (!targetId) found.target_instance_id = '必须选择已准备的目标机器'
     setErrors(found)
-    if (Object.keys(found).length > 0) return
-    cutover.mutate({
+    if (Object.keys(found).length > 0) throw new Error('cutover form invalid')
+    await cutover.mutateAsync({
       server,
       targetInstanceId: targetId,
       reason,

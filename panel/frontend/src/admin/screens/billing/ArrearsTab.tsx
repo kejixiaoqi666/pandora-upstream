@@ -245,7 +245,10 @@ function LateDialog({ c, mode, onClose }: { c: LateCase; mode: LateAction; onClo
   const [busy, setBusy] = useState(false)
   const submit = async () => {
     const problem = reasonProblem(reason, '处理原因')
-    if (problem) return setError(problem)
+    if (problem) {
+      setError(problem)
+      throw new Error(problem)
+    }
     const body = { reason: reason.trim() }
     setBusy(true)
     try {
@@ -257,6 +260,8 @@ function LateDialog({ c, mode, onClose }: { c: LateCase; mode: LateAction; onClo
       fail(e, { fields: (f) => setError(f.reason ?? Object.values(f).join('；')), intent })
       // 409「已经处理过了」：关框，列表按最新状态重画；断网与 5xx 留着框，用同一把键重试
       if (isApiError(e, 'conflict')) onClose()
+      // 抛出让长按键复原，可以改了再按（HoldButton：resolve 才算完成）
+      throw e
     } finally {
       setBusy(false)
       void invalidate()

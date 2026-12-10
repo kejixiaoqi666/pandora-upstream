@@ -179,7 +179,10 @@ function ReverseDialog({ a, onClose }: { a: Adjustment; onClose: () => void }) {
   const [busy, setBusy] = useState(false)
   const submit = async () => {
     const problem = reasonProblem(reason, '冲销原因')
-    if (problem) return setError(problem)
+    if (problem) {
+      setError(problem)
+      throw new Error(problem)
+    }
     const body = { reason: reason.trim() }
     setBusy(true)
     try {
@@ -191,6 +194,8 @@ function ReverseDialog({ a, onClose }: { a: Adjustment; onClose: () => void }) {
       fail(e, { fields: (f) => setError(f.reason ?? Object.values(f).join('；')), intent })
       // 409 已冲销 / 反向记录不能再冲销：关框，列表按最新状态重画
       if (isApiError(e, 'conflict')) onClose()
+      // 抛出让长按键复原，可以改了再按（HoldButton：resolve 才算完成）
+      throw e
     } finally {
       setBusy(false)
       void invalidate()

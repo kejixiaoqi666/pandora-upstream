@@ -151,7 +151,7 @@ export function CouponBox({
   onInput,
   applied,
   onApply,
-  rows,
+  row,
 }: {
   open: boolean
   onOpen: () => void
@@ -159,7 +159,8 @@ export function CouponBox({
   onInput: (v: string) => void
   applied: string | null
   onApply: (code: string) => void
-  rows: readonly QuoteRow[]
+  /** 当前选中的档位：优惠额与不适用原因都按它显示 */
+  row: QuoteRow
 }) {
   if (!open && !applied) {
     return (
@@ -168,7 +169,6 @@ export function CouponBox({
       </button>
     )
   }
-  const row = rows[0]
   return (
     <div className={billCss.cpnBody}>
       <div className={billCss.cpnRow}>

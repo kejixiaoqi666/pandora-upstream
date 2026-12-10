@@ -356,10 +356,17 @@ function RejectDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | null; 
       void invalidate()
     },
   })
+  // 长按确认直接调 run：校验不过或请求失败都抛出，让按钮复原；表单回车提交走同一条路
+  const run = async () => {
+    if (!reason.trim()) {
+      setErrors({ reason: '驳回时必须填写理由，用户会看到它' })
+      throw new Error('reason required')
+    }
+    await reject.mutateAsync()
+  }
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (!reason.trim()) return setErrors({ reason: '驳回时必须填写理由，用户会看到它' })
-    reject.mutate()
+    run().catch(() => {})
   }
   return (
     <Modal
@@ -373,7 +380,7 @@ function RejectDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | null; 
             取消
           </Button>
           {/* 撤不回：长按确认（xiaobai 12-06 定）。表单校验照旧走 submit */}
-          <HoldButton size="dialog" variant="danger" busy={reject.isPending} onConfirm={() => (document.getElementById('withdrawal-reject') as HTMLFormElement | null)?.requestSubmit()}>
+          <HoldButton size="dialog" variant="danger" busy={reject.isPending} onConfirm={run}>
             按住驳回
           </HoldButton>
         </>
@@ -431,18 +438,26 @@ function PayDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | null; onC
     },
   })
   const method = withdrawal?.method ?? ''
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    if (!reference.trim()) return setErrors({ payout_reference: '请填写转账流水号，日后对账要用' })
+  // 同驳回：长按确认调 run，失败抛出让按钮复原
+  const run = async () => {
+    if (!reference.trim()) {
+      setErrors({ payout_reference: '请填写转账流水号，日后对账要用' })
+      throw new Error('reference required')
+    }
     if (isUSDTMethod(method) && !looksLikeTxHash(method, reference)) {
-      return setErrors({ payout_reference: '交易哈希格式不对：' + payoutReferenceHint(method) })
+      setErrors({ payout_reference: '交易哈希格式不对：' + payoutReferenceHint(method) })
+      throw new Error('bad tx hash')
     }
     const body: { payout_reference: string; paid_usdt_amount?: string } = {
       payout_reference: reference.trim(),
     }
     const usdtTrim = usdt.trim()
     if (usdtTrim) body.paid_usdt_amount = usdtTrim
-    pay.mutate(body)
+    await pay.mutateAsync(body)
+  }
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    run().catch(() => {})
   }
   return (
     <Modal
@@ -456,7 +471,7 @@ function PayDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | null; onC
             取消
           </Button>
           {/* 动钱、撤不回：长按确认（xiaobai 12-06 定）。表单校验照旧走 submit */}
-          <HoldButton size="dialog" variant="primary" busy={pay.isPending} onConfirm={() => (document.getElementById('withdrawal-pay') as HTMLFormElement | null)?.requestSubmit()}>
+          <HoldButton size="dialog" variant="primary" busy={pay.isPending} onConfirm={run}>
             按住记录打款
           </HoldButton>
         </>
