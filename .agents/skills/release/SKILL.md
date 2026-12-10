@@ -11,7 +11,8 @@ description: pandora 发版到生产：release.sh plan 挑 dev 上已过绿灯�
 
 用户原话：「代码通过了检查，说明没有大问题，小问题可以修复处理，大问题有回滚。升级了以后通知我一下就行，让我知道有这个事情。」
 
-- **出 GitHub Release 不用问**：dev 绿了就发。一个每小时跑一次的 Amp 定时任务（定义在发版流程改造的线程 T-01a25397-4eca-71ed-b0d0-e39dd15e8da9 上，每次另开一个 Sonnet 线程独立跑）跑下面的 `plan`，有新的绿提交就 `ship` 并看 release.yml 跑完。别的线程也可以随时手动 `plan` → `ship`，同样不用问。
+- **出 GitHub Release 不用问**：dev 绿了就发。Amp 定时任务在北京时间 8:21 到 20:21 每两小时跑一次（最后一次 20:21，加上约 40 分钟的升级与守护期，22:00 前结束；用户 2026-12-10 定去掉 22:21 那次。定义在发版流程改造的线程 T-01a25397-4eca-71ed-b0d0-e39dd15e8da9 上，每次另开一个 Sonnet 线程独立跑），跑下面的 `plan`，有新的绿提交就 `ship` 并看 release.yml 跑完。别的线程也可以随时手动 `plan` → `ship`，同样不用问。
+- **只改说明、skill、测试、CI 的不出 Release**（用户 2026-12-10 定）：发布包与线上行为都不变，`plan` 退出码 3，下一个真改动的 Release 一并带上。
 - **升级生产不事先问，升完通知**：Release 出来后直接按第 3 节升级生产，升完用 `notify_user` 告诉用户版本、用时、告警；回滚了或交运维（`deploy.sh` 退出码 2、3）、升完的复查有告警也 `notify_user`，没告警不打扰。兜底在升级脚本里（用户 2026-12-08 定：点头只有知情作用，真正的保护是发布前检查和回滚）：upgrade 与 install 都先加密备份，装完观察 3 分钟、再守 27 分钟（重启、readyz、新出现的报错暴增、节点在线少 20%，每分钟判），出事自动回滚；回滚要退迁移的只在头 3 分钟里自动退，之后交运维（prod-ops「什么时候自动回滚」）。
 - **例外：夜里不发**：北京时间 23:00 到次日 08:00，自动发版的定时任务与没有用户当场叫的线程只跑 `plan`，不 `ship`、不升级生产（做法见 prod-ops 红线「夜里只许回滚，不发新版本」）。用户在对话里当场说「发版」「升级」的，夜里也照做，下面各条照常适用。
 - **带新迁移的版本照样直接升**（用户 2026-12-08 定，含走 install 的、不止一条迁移的、回滚兼容检查没过的）：`diff` 摘要里有新迁移（自生产当前版本以来）时看它最后一行「迁移升级」，通知用户时写明带了哪些迁移、出事怎么回滚：
@@ -30,7 +31,7 @@ description: pandora 发版到生产：release.sh plan 挑 dev 上已过绿灯�
 bash .agents/skills/release/release.sh plan            # 或 plan <提交>，指定 dev 上某个推送头
 ```
 
-它从 `dev` 最新的推送头往回找第一个能过绿灯闸（`.github/scripts/release-gate.sh`，与 release.yml 同一个）的提交：上一个 Release 以来 dev 各 workflow 最近一次都绿、有覆盖节点端代码的 ARM64 race。最新的还没跑完 CI 就发前一个绿的，不用等；都不过时它打印原因（红了按 ci-triage skill 修，ARM64 因故没跑用 `gh workflow run pandora-native.yml --ref dev` 补）。退出码 0 是有可发的，3 是没有新东西，1 是出错或被拦（包括这个提交已打过标签：release.yml 还在跑或失败了，不再给它打新号）。摘要里有：版本号（`v<年>.<月>.<Unix 秒>`，用户 2026-12-08 定，仿 Amp 的时间戳版本号：机器按出摘要那一刻算，不用人取号；按语义化版本比较只往前走，比以前按当月序号取的 `v2026.12.17` 等都大；节点在线升级比的是节点端的发版序号 serial，不看版本号）、提交列表、新迁移、生产走 upgrade 还是 install、DB-IP 钉过期时直接阻断（换钉见 RUNBOOK 第 20 章）。
+它从 `dev` 最新的推送头往回找第一个能过绿灯闸（`.github/scripts/release-gate.sh`，与 release.yml 同一个）的提交：上一个 Release 以来 dev 各 workflow 最近一次都绿、有覆盖节点端代码的 ARM64 race。最新的还没跑完 CI 就发前一个绿的，不用等；都不过时它打印原因（红了按 ci-triage skill 修，ARM64 因故没跑用 `gh workflow run pandora-native.yml --ref dev` 补）。退出码 0 是有可发的，3 是没有新东西（包括上个 Release 以来只改了说明、skill、测试、CI 与探测站，清单是 `release.sh` 的 `NO_RELEASE_PATHS`；发布包里的 `panel/deploy/RUNBOOK.md` 不算说明，出包用的 `release.yml` 与 `rollback-compat.sh` 不算 CI），1 是出错或被拦（包括这个提交已打过标签：release.yml 还在跑或失败了，不再给它打新号）。摘要里有：版本号（`v<年>.<月>.<Unix 秒>`，用户 2026-12-08 定，仿 Amp 的时间戳版本号：机器按出摘要那一刻算，不用人取号；按语义化版本比较只往前走，比以前按当月序号取的 `v2026.12.17` 等都大；节点在线升级比的是节点端的发版序号 serial，不看版本号）、提交列表、新迁移、生产走 upgrade 还是 install、DB-IP 钉过期时直接阻断（换钉见 RUNBOOK 第 20 章）。
 
 改了热路径的，发版说明里写上改前改后的数字（`perf-compare.yml`，见 `panel/tests/perf/gate/README.md`）或「没比」；认证、钱、迁移、节点通道的改动合 dev 前已走过 reviewing-changes skill 的合入前审查。
 

@@ -3,6 +3,7 @@
 #
 #   release.sh plan [提交]        只读。挑要发的提交：不给就从 dev 最新的推送头往回找第一个能过绿灯闸的
 #                                 （与 release.yml 的 preflight 跑同一个 .github/scripts/release-gate.sh，不等没跑完的 run）；
+#                                 上个 Release 以来只改了说明、skill、测试、CI 的（NO_RELEASE_PATHS）当没有新东西（退出码 3）；
 #                                 算下一个版本号，列出要发的提交、新迁移、生产上走 upgrade 还是 install、DB-IP 钉，
 #                                 打印一页摘要。最后一行是 `ship <提交> <版本>`，原样交给下一步。
 #   release.sh ship <提交> <版本> 用户点过头之后：再过一次绿灯闸，main 快进到这个提交、推附注标签（一次原子推送），
@@ -22,6 +23,17 @@ export GITHUB_REPOSITORY="$repo"
 die() { echo "release: $*" >&2; exit 1; }
 # 没有新东西可发：退出码 3，与出错（1）分开，定时任务据此只回一行
 idle() { echo "release: $*" >&2; exit 3; }
+
+# 改了这些不出 Release：不进发布包、不改线上行为（plan 用）。.github 里出包用到的两个文件
+# （release.yml 与它写进发布包回滚结论的 rollback-compat.sh）另算，改了照样出
+NO_RELEASE_PATHS=(
+  ':(exclude)docs' ':(exclude).agents' ':(exclude).github' ':(exclude).githooks' ':(exclude).amp'
+  ':(exclude)tests' ':(exclude)tools' ':(exclude)panel/tests' ':(exclude)pdnd/tests' ':(exclude)panel/frontend/tests'
+  ':(exclude,glob)*.md' ':(exclude,glob)**/AGENTS.md' ':(exclude,glob)**/README.md'
+  ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*_test.sh' ':(exclude,glob)**/*.test.ts' ':(exclude,glob)**/*.test.tsx'
+  ':(exclude).gitleaks.toml' ':(exclude).git-blame-ignore-revs' ':(exclude).gitignore'
+)
+RELEASE_CI_PATHS=(.github/workflows/release.yml .github/scripts/rollback-compat.sh)
 
 fetch() {
   if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin; fi
@@ -147,6 +159,11 @@ plan() {
     [ -n "$sha" ] || die "上个 Release ${base_tag} 之后 dev 最近 5 个推送头都过不了绿灯闸，见上面的原因"
   fi
   [ "$sha" != "$base" ] || idle "没有新东西可发：${sha:0:9} 就是 ${base_tag}"
+  # 只改了说明、skill、测试、CI、探测站的不出 Release（用户 2026-12-10 定）：发布包与线上行为都不变，
+  # 下一个真改动的 Release 会一并带上。发布包里的 panel/deploy/RUNBOOK.md 不算说明
+  [ -n "$(git diff --name-only "$base" "$sha" -- . "${NO_RELEASE_PATHS[@]}")" ] \
+    || ! git diff --quiet "$base" "$sha" -- "${RELEASE_CI_PATHS[@]}" \
+    || idle "没有新东西可发：${base_tag} 到 ${sha:0:9} 只改了说明、skill、测试或 CI，不出 Release"
   # 已经打过标签：release.yml 还在跑，或失败了。不再打新号，免得每小时给同一个提交发一个标签
   local tagged
   tagged="$(git tag --points-at "$sha" -l 'v*' | paste -sd' ' -)"
@@ -218,5 +235,5 @@ case "${1:-}" in
     fetch
     git log --format='%(trailers:key=Amp-Thread-ID,valueonly)' "refs/tags/$2..refs/tags/$3" \
       | grep -oE 'T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | awk '!seen[$0]++' || true ;;
-  *) sed -n '2,15p' "$0" >&2; exit 64 ;;
+  *) sed -n '2,16p' "$0" >&2; exit 64 ;;
 esac

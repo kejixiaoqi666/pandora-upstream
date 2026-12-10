@@ -20,6 +20,8 @@ case "\$1 \$2" in
   "release download") t="\$3"; [ -f "$W/pkg/\$t.tar.gz" ] || exit 1; d=""; while [ \$# -gt 0 ]; do [ "\$1" != -D ] || d="\$2"; shift; done
     cp "$W/pkg/\$t.tar.gz" "\$d/pandora-panel_\${t}_linux_amd64.tar.gz" ;;
   "release view") [ -f "$W/pkg/\$3.tar.gz" ] && echo 1 ;;
+  "api repos/test/pandora/releases"*) cat "$W/last-release" ;;
+  "api repos/test/pandora/actions/runs"*) git -C "$W/origin.git" rev-parse dev ;;
   *) echo "假 gh 不认识：\$*" >&2; exit 9 ;;
 esac
 EOF
@@ -80,4 +82,27 @@ else echo "FAIL threads：期望「T-…0b」，实际「$got」"; FAILED=1; fi
 # 生产跳过的中间版本没有发布出来（release.yml 失败、没有包）：不能升它，跳到下一个发布了的
 rm "$W/pkg/v2.tar.gz"
 check g v1 v4 '迁移升级：按顺序先升 v3'
+# plan：上个 Release v9 之后只改了说明、skill、测试、CI 的不出 Release（退出码 3）；带上发布包里的 RUNBOOK.md 就出。
+# 假的绿灯闸一律放行，CI 测过的推送头取 dev 最新提交
+echo v9 >"$W/last-release"
+mkdir -p .github/scripts .github/workflows panel/deploy docs .agents/skills/x panel/internal/x panel/frontend/src
+printf '#!/usr/bin/env bash\nexit 0\n' >.github/scripts/release-gate.sh
+printf "DBIP_MONTH='%s'\n" "$(date -u +%Y-%m)" >panel/deploy/update-geoip.sh
+git add -A; git commit -q -m 'gate'; git tag -f v9 >/dev/null; git push -q -f origin dev dev:main --tags
+plan_rc() { local rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?; echo "$rc"; }
+only() { echo x >>"$1"; git add -A; git commit -q -m "$1"; git push -q origin dev; }
+only docs/a.md; only .agents/skills/x/SKILL.md; only README.md; only panel/AGENTS.md
+only panel/internal/x/x_test.go; only panel/frontend/src/a.test.ts; only .github/workflows/ci.yml
+rc="$(plan_rc)"
+if [ "$rc" = 3 ] && grep -q '只改了说明' "$W/plan.out"; then echo "PASS plan 只改说明与测试：退出码 3"
+else echo "FAIL plan 只改说明与测试：期望退出码 3，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+only .github/workflows/release.yml
+rc="$(plan_rc)"
+if [ "$rc" = 0 ]; then echo "PASS plan 改了 release.yml：出 Release"
+else echo "FAIL plan 改了 release.yml：期望退出码 0，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+git revert --no-edit HEAD >/dev/null; git push -q origin dev
+only panel/deploy/RUNBOOK.md
+rc="$(plan_rc)"
+if [ "$rc" = 0 ] && tail -n 1 "$W/plan.out" | grep -q '^ship '; then echo "PASS plan 改了发布包里的 RUNBOOK：出 Release"
+else echo "FAIL plan 改了 RUNBOOK：期望退出码 0 与 ship 行，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
 exit "$FAILED"
