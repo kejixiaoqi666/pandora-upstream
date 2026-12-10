@@ -60,6 +60,23 @@ check c v3 v4 '迁移升级：直接升，回滚要退迁移（走 install'
 check d v4 v5 '迁移升级：直接升，只换程序回滚'
 check e v5 v6 '迁移升级：先问用户（00007_f.sql 不在一个事务里'
 check f v6 v7 '迁移升级：直接升，回滚要退迁移（回滚兼容检查没过'
+# threads：只列区间里的提交带的线程，去重，不带区间外的（v2 之前那个）
+git commit -q --allow-empty -m 'x
+
+Amp-Thread-ID: https://ampcode.com/threads/T-00000000-0000-0000-0000-00000000000a'
+git tag v8
+git commit -q --allow-empty -m 'y
+
+Amp-Thread-ID: https://ampcode.com/threads/T-00000000-0000-0000-0000-00000000000b'
+git commit -q --allow-empty -m 'z
+
+Amp-Thread-ID: T-00000000-0000-0000-0000-00000000000b'
+git commit -q --allow-empty -m 'w'
+git tag v9
+git push -q origin dev --tags
+got="$(bash "$RS" threads v8 v9 2>&1 | tr '\n' ' ')"
+if [ "$got" = "T-00000000-0000-0000-0000-00000000000b " ]; then echo "PASS threads：$got"
+else echo "FAIL threads：期望「T-…0b」，实际「$got」"; FAILED=1; fi
 # 生产跳过的中间版本没有发布出来（release.yml 失败、没有包）：不能升它，跳到下一个发布了的
 rm "$W/pkg/v2.tar.gz"
 check g v1 v4 '迁移升级：按顺序先升 v3'

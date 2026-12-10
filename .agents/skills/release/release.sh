@@ -10,6 +10,8 @@
 #   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
 #                                 升级生产前的摘要（旧版本取 prod-ops 的 deploy.sh status），最后一行「迁移升级：」说带迁移的版本
 #                                 怎么升（见 migration_verdict）。
+#   release.sh threads <旧版本> <新版本>  只读。两个版本之间的提交带的 Amp-Thread-ID 尾注，去重后每行一个线程 ID（T-…），
+#                                 发版流水线升级成功或失败后按它通知做这些改动的线程（release skill 第 3 节）。
 #
 # 要 gh 已登录（读 Actions、推 main 与标签）、origin 是 GitHub 上的本仓库。
 set -euo pipefail
@@ -211,5 +213,10 @@ case "${1:-}" in
     summary "$(git rev-parse --verify "refs/tags/$2^{commit}")" "$(git rev-parse --verify "refs/tags/$3^{commit}")"
     migration_verdict "$2" "$3" ;;
   ship) shift; ship "$@" ;;
-  *) sed -n '2,12p' "$0" >&2; exit 64 ;;
+  threads)
+    [ $# -eq 3 ] || die "用法：release.sh threads <旧版本> <新版本>"
+    fetch
+    git log --format='%(trailers:key=Amp-Thread-ID,valueonly)' "refs/tags/$2..refs/tags/$3" \
+      | grep -oE 'T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | awk '!seen[$0]++' || true ;;
+  *) sed -n '2,15p' "$0" >&2; exit 64 ;;
 esac
