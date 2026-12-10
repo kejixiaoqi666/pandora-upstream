@@ -318,15 +318,24 @@ type ResellerExpiredRow struct {
 }
 
 // ResellerExpiredAccounts 取到期早于 before、挂靠账号还没注销的分销订阅（永久的、待激活的不算；销毁过的按销毁时截到的期末算），先到期的在前，最多 limit 份。
-func (r *Repo) ResellerExpiredAccounts(ctx context.Context, before time.Time, limit int) ([]ResellerExpiredRow, error) {
+// after 非空时从它之后接着取（按到期时间、id 排序翻页）：排在前面一直注销不掉的（账号有余额、佣金）不会挡住后面的。
+func (r *Repo) ResellerExpiredAccounts(ctx context.Context, before time.Time, after *ResellerExpiredRow, limit int) ([]ResellerExpiredRow, error) {
 	out := []ResellerExpiredRow{}
-	err := r.d.Conn(ctx).Raw(`
+	q := `
 		SELECT s.id, s.user_id, s.account_user_id, u.email AS account_email, s.current_period_end AS period_end, s.renewal_closed_at
 		  FROM subscriptions s
 		  JOIN users u ON u.id = s.account_user_id AND u.status <> 'deleted'
-		 WHERE s.reseller AND NOT s.permanent AND NOT s.activation_pending AND s.current_period_end < ?
+		 WHERE s.reseller AND NOT s.permanent AND NOT s.activation_pending AND s.current_period_end < ?`
+	args := []any{before}
+	if after != nil {
+		q += ` AND (s.current_period_end, s.id) > (?, ?)`
+		args = append(args, after.PeriodEnd, after.ID)
+	}
+	q += `
 		 ORDER BY s.current_period_end, s.id
-		 LIMIT ?`, before, limit).Scan(&out).Error
+		 LIMIT ?`
+	args = append(args, limit)
+	err := r.d.Conn(ctx).Raw(q, args...).Scan(&out).Error
 	return out, mapErr(err)
 }
 
@@ -353,11 +362,13 @@ func (r *Repo) ResellerFetches(ctx context.Context, owner, subID uuid.UUID, limi
 	if err != nil {
 		return nil, 0, mapErr(err)
 	}
+	// 来源数同样只认 owner 名下的分销订阅：不靠调用方先查过归属
 	var n int
 	err = r.d.Conn(ctx).Raw(`
 		SELECT count(DISTINCT f.ip_hash)::int
 		  FROM subscription_credentials c
+		  JOIN subscriptions s ON s.id = c.subscription_id AND s.user_id = ? AND s.reseller
 		  JOIN subscription_fetch_log f ON f.credential_id = c.id AND f.result = 'ok' AND f.fetched_at > ? AND NOT f.ops
-		 WHERE c.subscription_id = ?`, since, subID).Scan(&n).Error
+		 WHERE c.subscription_id = ?`, owner, since, subID).Scan(&n).Error
 	return out, n, mapErr(err)
 }

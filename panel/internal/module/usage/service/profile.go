@@ -57,6 +57,55 @@ type DeviceHolder struct {
 	Last           time.Time
 }
 
+// deviceHoldersChunk 是批量查共用订阅时一条语句带几个设备键。
+const deviceHoldersChunk = 500
+
+// DeviceHolderSubs 是 DeviceHolders 的批量版：一批来源地址近 days 天各被哪些订阅用过（去重，最近用的在前）。
+// 无效地址、没人用过的地址不出现在结果里；每 deviceHoldersChunk 个地址一条语句。
+func (s *Service) DeviceHolderSubs(ctx context.Context, ips []string, days int) (map[string][]uuid.UUID, error) {
+	out := make(map[string][]uuid.UUID)
+	byHash := make(map[string]string, len(ips))
+	hashes := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		a, err := netip.ParseAddr(strings.TrimSpace(ip))
+		if err != nil {
+			continue
+		}
+		h, err := s.deviceHash(a)
+		if err != nil {
+			return nil, err
+		}
+		if _, dup := byHash[h]; !dup {
+			hashes = append(hashes, h)
+		}
+		byHash[h] = ip
+	}
+	since := usageDay(s.now().AddDate(0, 0, -(clampDays(days) - 1)))
+	seen := make(map[string]map[uuid.UUID]bool)
+	for start := 0; start < len(hashes); start += deviceHoldersChunk {
+		end := min(start+deviceHoldersChunk, len(hashes))
+		rows, err := s.repo.UsageHoldersByHash(ctx, hashes[start:end], since)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			ip, ok := byHash[r.IPHash]
+			if !ok {
+				continue
+			}
+			if seen[ip] == nil {
+				seen[ip] = map[uuid.UUID]bool{}
+			}
+			if seen[ip][r.SubscriptionID] {
+				continue
+			}
+			seen[ip][r.SubscriptionID] = true
+			out[ip] = append(out[ip], r.SubscriptionID)
+		}
+	}
+	return out, nil
+}
+
 // DeviceHolders 回答「这个来源地址近 days 天在节点上被哪些订阅用过」，最近用的在前。
 // 来源不是有效地址时返回空。
 func (s *Service) DeviceHolders(ctx context.Context, ip string, days int) ([]DeviceHolder, error) {

@@ -24,8 +24,9 @@ const (
 	ActionAccountSessionsRevoked = "reseller.account_sessions_revoked"
 	// ExpiredGrace 是分销订阅到期后保留多久，过了没续就注销挂靠账号。
 	ExpiredGrace = 30 * 24 * time.Hour
-	// sweepBatch 是一次清理最多处理几份。
+	// sweepBatch 是清理一页取几份；sweepPages 是一次清理最多翻几页（一次最多处理 sweepBatch*sweepPages 份）。
 	sweepBatch = 200
+	sweepPages = 10
 )
 
 var errNoAccount = errs.Newf(errs.Conflict, "这份订阅还没有账号，先点「补建账号」")
@@ -156,25 +157,40 @@ type SweepReport struct {
 // 每份一个事务：关订阅、记审计（邮箱、订阅、到期时间）、注销账号，注销被拒（账号有余额、佣金等）就整份回滚，订阅照旧开着。
 // 一份出错记日志接着下一份；dryRun 只列不动。
 func (s *Service) SweepExpiredAccounts(ctx context.Context, dryRun bool) (SweepReport, error) {
-	rows, err := s.subs.ResellerExpiredAccounts(ctx, s.clock().Add(-ExpiredGrace), sweepBatch)
-	if err != nil {
-		return SweepReport{}, err
-	}
-	rep := SweepReport{Due: len(rows), Rows: rows}
-	if dryRun {
-		return rep, nil
-	}
+	// 按页往后翻：注销不掉的留在原处，下一页从它后面接着取，不会让排在前面的 200 份一直挡住后面的
+	before := s.clock().Add(-ExpiredGrace)
+	rep := SweepReport{Rows: []subsvc.ResellerExpiredRow{}}
 	log := plog.From(ctx)
-	for _, r := range rows {
-		purged, err := s.sweepOne(ctx, r)
+	var after *subsvc.ResellerExpiredRow
+	for page := 0; page < sweepPages; page++ {
+		rows, err := s.subs.ResellerExpiredAccounts(ctx, before, after, sweepBatch)
 		if err != nil {
-			rep.Failed++
-			log.Warn("分销到期清理失败", zap.String("subscription_id", r.ID.String()), zap.String("account_id", r.AccountUserID.String()), zap.Error(err))
-			continue
+			if page == 0 {
+				return SweepReport{}, err
+			}
+			log.Warn("分销到期清理翻页失败", zap.Int("page", page), zap.Error(err))
+			break
 		}
-		if purged {
-			rep.Purged++
+		rep.Due += len(rows)
+		rep.Rows = append(rep.Rows, rows...)
+		if !dryRun {
+			for _, r := range rows {
+				purged, err := s.sweepOne(ctx, r)
+				if err != nil {
+					rep.Failed++
+					log.Warn("分销到期清理失败", zap.String("subscription_id", r.ID.String()), zap.String("account_id", r.AccountUserID.String()), zap.Error(err))
+					continue
+				}
+				if purged {
+					rep.Purged++
+				}
+			}
 		}
+		if len(rows) < sweepBatch {
+			break
+		}
+		last := rows[len(rows)-1]
+		after = &last
 	}
 	return rep, nil
 }

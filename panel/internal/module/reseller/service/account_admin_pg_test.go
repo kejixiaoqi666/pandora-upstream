@@ -44,8 +44,21 @@ func (f *fakeSubs) ResellerAccountOf(_ context.Context, _ uuid.UUID, subID uuid.
 func (f *fakeSubs) ResellerFetchDetail(context.Context, uuid.UUID, uuid.UUID) ([]subsvc.ResellerFetch, int, error) {
 	return []subsvc.ResellerFetch{}, 0, nil
 }
-func (f *fakeSubs) ResellerExpiredAccounts(context.Context, time.Time, int) ([]subsvc.ResellerExpiredRow, error) {
-	return f.expired, nil
+func (f *fakeSubs) ResellerExpiredAccounts(_ context.Context, _ time.Time, after *subsvc.ResellerExpiredRow, limit int) ([]subsvc.ResellerExpiredRow, error) {
+	// 同 repo：按 f.expired 的顺序翻页
+	start := 0
+	if after != nil {
+		for i, r := range f.expired {
+			if r.ID == after.ID {
+				start = i + 1
+			}
+		}
+	}
+	end := min(start+limit, len(f.expired))
+	if start > end {
+		start = end
+	}
+	return f.expired[start:end], nil
 }
 func (f *fakeSubs) ResellerCloseExpired(_ context.Context, id, _ uuid.UUID) (bool, error) {
 	if f.renewed[id] {

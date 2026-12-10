@@ -98,9 +98,9 @@ func maskIP(raw string) string {
 // ResellerExpiredRow 见 repo。
 type ResellerExpiredRow = repo.ResellerExpiredRow
 
-// ResellerExpiredAccounts 取到期早于 before、挂靠账号还没注销的分销订阅，最多 limit 份。
-func (s *Service) ResellerExpiredAccounts(ctx context.Context, before time.Time, limit int) ([]ResellerExpiredRow, error) {
-	rows, err := s.repo.ResellerExpiredAccounts(ctx, before, limit)
+// ResellerExpiredAccounts 取到期早于 before、挂靠账号还没注销的分销订阅，最多 limit 份；after 非空时接着它往后取。
+func (s *Service) ResellerExpiredAccounts(ctx context.Context, before time.Time, after *ResellerExpiredRow, limit int) ([]ResellerExpiredRow, error) {
+	rows, err := s.repo.ResellerExpiredAccounts(ctx, before, after, limit)
 	return rows, subErr(err)
 }
 
