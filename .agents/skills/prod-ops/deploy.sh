@@ -2,7 +2,8 @@
 # 在 orb 里对生产面板机跑 panel/deploy/upgrade.sh：把本仓库里的 upgrade.sh 与 get.sh 传到面板机的
 # /var/lib/pandora-upgrade/tool/（root 0700），经 systemd-run 起成一个临时单元（SSH 断了也会跑完），
 # 再跟着它的日志直到结束，退出码与 upgrade.sh 相同（0 成功；2 出事、已自动回滚；3 守护期里不健康而回滚要退迁移，或自动回滚
-# 退不动迁移、服务已重新起来，交运维；其余为失败）。upgrade 与 install 都跑完 3 分钟观察窗口与 27 分钟守护期才结束，约 30 多分钟。
+# 退不动迁移、服务已重新起来，交运维；4 忙：别的变更（节点的一波）还在进行或另一个升级在跑，什么都没动，20 分钟后再试；
+# 其余为失败）。upgrade 与 install 都跑完 3 分钟观察窗口与 27 分钟守护期才结束，约 30 多分钟。
 #
 #   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
 #   deploy.sh rollback [快照名]          回到快照（要退迁移时另加环境变量 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
@@ -57,6 +58,8 @@ while IFS='=' read -r k _; do
     envs+=("-E" "$k=${!k}") ;;
   esac
 done < <(env)
+# 变更标记里写本线程（AMP_CURRENT_THREAD_ID），值班与别的线程看得到是谁在升级
+if [[ "${AMP_CURRENT_THREAD_ID:-}" =~ ^T-[A-Za-z0-9-]+$ ]]; then envs+=("-E" "PANDORA_CHANGE_THREAD=$AMP_CURRENT_THREAD_ID"); fi
 unit="pandora-upgrade-$(date -u +%Y%m%dT%H%M%SZ)"
 args=("$@")
 # 参数只可能是版本号或快照名：两者都只含字母、数字、点、横线、下划线
@@ -67,12 +70,13 @@ echo "deploy: 已起单元 $unit（面板机上 journalctl -u $unit 看完整输
 # 跟日志到单元结束
 ssh prod "journalctl -u $unit -f -o cat --no-pager & jp=\$!; while systemctl is-active --quiet $unit; do sleep 3; done; sleep 2; kill \$jp 2>/dev/null; wait \$jp 2>/dev/null; true"
 code="$(ssh prod "journalctl -u $unit -o cat --no-pager | sed -n 's/.*status=\([0-9]*\).*/\1/p' | tail -n 1")"
-# upgrade.sh 每次结束都写一行「结论：成功|已自动回滚|交运维|失败」
+# upgrade.sh 每次结束都写一行「结论：成功|已自动回滚|交运维|忙|失败」
 result="$(ssh prod "journalctl -u $unit --no-pager -o cat | grep -o '结论：.*' | tail -n 1")"
 echo "deploy: ${result:-（日志里没有结论行，去面板机看 journalctl -u $unit）}"
 case "$result" in
   结论：成功) exit 0 ;;
   结论：已自动回滚) exit 2 ;;
   结论：交运维) exit 3 ;;
+  结论：忙) exit 4 ;;
   *) exit "${code:-1}" ;;
 esac

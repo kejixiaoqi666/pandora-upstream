@@ -27,6 +27,32 @@ def event(e):
     with open(W + "/events.log", "a") as f:
         f.write(e + "\n")
 cmd = args[-1]
+m = re.search(r"bash \S*node-round\.sh (.*)$", cmd)
+if m:
+    # 面板机上的 node-round.sh：记下子命令，status 按轮次状态答，lease 按场景退出
+    sub = m.group(1).split()
+    extra = ""
+    if sub[0] == "wave":
+        extra = " " + " ".join(sys.stdin.read().split())
+    event("round " + " ".join(sub) + extra)
+    if sub[0] == "status":
+        if st.get("round") or sc.get("round_active"):
+            print("ROUND=active\nVERSION=v9\nSERIAL=9\nWAVE=1\nWAVE_DONE=1\nGREEN=0\nPEAK_GREEN=0")
+            print("GATE_VERDICT=%s\nGATE_BAD=%s" % (sc.get("gate", "ok"), sc.get("gate_bad", "")))
+        else:
+            print("ROUND=none")
+    if sub[0] == "start":
+        st["round"] = True; jsave("state.json", st)
+    if sub[0] == "lease":
+        sys.exit(sc.get("lease_rc", 0))
+    sys.exit(0)
+if cmd.startswith("install -d"):
+    sys.exit(0)
+if "-F '|'" in cmd:
+    sys.stdin.read()
+    for line in sc.get("coverage", []):
+        print(line)
+    sys.exit(0)
 if any(a.startswith("root@") for a in args):
     sys.stdin.read()
     event("node-rollback")
@@ -132,7 +158,8 @@ cat >"$W/bin/date" <<'SH'
 if [ "$*" = "+%H%M" ] && [ -n "${FAKE_HM:-}" ]; then echo "$FAKE_HM"; exit 0; fi
 exec /bin/date "$@"
 SH
-chmod 0755 "$W/bin/ssh" "$W/bin/date"
+printf '#!/bin/sh\nexit 0\n' >"$W/bin/scp"
+chmod 0755 "$W/bin/ssh" "$W/bin/date" "$W/bin/scp"
 
 A=11111111-1111-4111-8111-111111111111 B=22222222-2222-4222-8222-222222222222 C=33333333-3333-4333-8333-333333333333
 server() { # <id> <名称> <能不能升的原因，空为能升>
@@ -223,5 +250,19 @@ check "k 上了节点机" grep -qx node-rollback "$W/run/events.log"
 check "k 节点口令不在命令行参数里" bash -c '! grep -q node-pass "$0"' "$W/run/argv.log"
 setup "{\"rollback_id\": \"$A\", \"node_fail\": true}"
 run 3 "k 节点机上没有 .prev：交人" rollback $A
+
+# 轮次：开轮挑金丝雀、拿变更标记、记波次、在线升级、记升完；忙时整轮不动；判坏后 round-stop 退回判坏的那台、记失败
+setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}, \"coverage\": [\"$A|amd64|vless|10\", \"$B|arm64|hysteria2|10\", \"$C|amd64|vless|500\"]}"
+run 0 "l round-start：升第 1 波" round-start
+check "l 开轮、拿标记、记波次、升、记升完，依次" bash -c 'grep "^round \(start\|lease\|wave\)\|^upgrade" "$0" | sed "s/ T-.*//; s/ [0-9a-f-]\{36\}//g" | tr "\n" "," | grep -qx "round start,round lease node-wave 70 v9,round wave 1,upgrade,round wave-done 1,"' "$W/run/events.log"
+check "l 第 1 波是能升的两台（C 离线不进）" grep -qx "round wave 1 $A $B" "$W/run/events.log"
+setup "{\"lease_rc\": 6, \"coverage\": [\"$A|amd64|vless|10\"]}"
+run 6 "m 面板在升级：忙，不升" round-start && check "m 没发起升级" no_upgrade
+setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\", \"rollback_id\": \"$A\"}"
+run 0 "n round-stop：退回判坏的那台、记失败" round-stop
+check "n 上了节点机退回" grep -qx node-rollback "$W/run/events.log"
+check "n 收轮记失败" grep -qx "round end failed" "$W/run/events.log"
+setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\"}"
+run 3 "n round-next 遇到判坏：不开下一波" round-next && check "n 没发起升级" no_upgrade
 
 [ "$FAILED" = 0 ] && echo "node-upgrade_test: 全部通过" || { echo "node-upgrade_test: 有失败"; exit 1; }

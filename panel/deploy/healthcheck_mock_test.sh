@@ -253,7 +253,8 @@ main_flow() { # <失败子串，空=全部成功> [timeout|empty|partial] → �
   set +e
   out="$(PATH="$MF/bin:$PATH" HEALTHCHECK_ROOT="$MF" HEALTHCHECK_LOG_DIR="$MF/logs" HEALTHCHECK_PANDORA_BIN="$MF/bin/pandora" \
     HEALTHCHECK_DEPLOY_ENV="$MF/etc/deploy.env" HEALTHCHECK_SECRETS_ENV="$MF/etc/secrets.env" HEALTHCHECK_CONFIG="$MF/etc/none.yaml" \
-    EDGE_CONF="$MF/none.conf" TLS_STATUS_FILE="$MF/none.status" bash "$MF/deploy/healthcheck.sh" 2>&1)"
+    EDGE_CONF="$MF/none.conf" TLS_STATUS_FILE="$MF/none.status" \
+    HEALTHCHECK_CHANGE_MARKER="$MF/change-in-progress" HEALTHCHECK_ROUND_DIR="$MF/round" bash "$MF/deploy/healthcheck.sh" 2>&1)"
   rc=$?
   set -e
   out="$out"$'\n'"$(tail -n 1 "$MF/logs/health.log" 2>/dev/null)"
@@ -402,6 +403,31 @@ grep -q -- '-X POST' "$MF/hb.args" && grep -q 'status=ok' "$MF/hb.args" && grep 
 if grep -q 'hb-token-fixture' "$MF/hb.args"; then fail 'the heartbeat token reached the curl command line'; fi
 rm -f "$MF/hb.args"; knob inactive.pandora-worker; knob readyz.9001 503; expect_alert 'alert with heartbeat' '服务 pandora-worker 状态为 failed'
 grep -q 'status=alert' "$MF/hb.args" && grep -q 'problems=2' "$MF/hb.args" || fail "alert heartbeat body: $(cat "$MF/hb.args" 2>/dev/null)"
+if grep -Eq 'maint=|gate=' "$MF/hb.args"; then fail "heartbeat carried maint/gate without a marker or round: $(cat "$MF/hb.args")"; fi
+# 变更标记没到期：带 maint=<kind>，本轮照样 OK；过期的标记不带
+printf 'kind=node-wave\nversion=v9\nstarted=2026-12-10T00:00:00Z\nuntil=%s\nthread=T-x\n' "$(date -u -d '+30 minutes' +%FT%TZ)" >"$MF/change-in-progress"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -eq 0 ] && grep -q 'maint=node-wave' "$MF/hb.args" || fail "live marker did not add maint=node-wave (rc=$rc): $(cat "$MF/hb.args" 2>/dev/null)"
+sed -i "s/^until=.*/until=$(date -u -d '-1 minute' +%FT%TZ)/" "$MF/change-in-progress"
+rm -f "$MF/hb.args"; main_flow ''
+if grep -q 'maint=' "$MF/hb.args"; then fail "expired marker still sent maint: $(cat "$MF/hb.args")"; fi
+rm -f "$MF/change-in-progress"
+# 节点轮次：健康闸刚跑过、ok → gate=ok、不告警；判坏 → 告警、gate=bad 带服务器；超过 5 分钟没跑 → 告警、gate=bad 不带服务器
+mkdir -p "$MF/round"; printf 'VERSION=v9\nSERIAL=9\n' >"$MF/round/round.env"
+printf 'AT=%s\nVERDICT=ok\nBAD=\nPROBLEMS=\n' "$(date +%s)" >"$MF/round/gate.env"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -eq 0 ] && grep -q 'gate=ok' "$MF/hb.args" && ! grep -q 'gate_server=' "$MF/hb.args" \
+  || fail "round with a fresh ok gate (rc=$rc): $(cat "$MF/hb.args" 2>/dev/null)"
+printf 'AT=%s\nVERDICT=bad\nBAD=0190a0b1-0000-7000-8000-000000000001\nPROBLEMS=0190a0b1：掉线（连续 2 分钟）\n' "$(date +%s)" >"$MF/round/gate.env"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -ne 0 ] && grep -q '节点健康闸判坏：0190a0b1：掉线' <<<"$out" && grep -q 'status=alert' "$MF/hb.args" && grep -q 'gate=bad' "$MF/hb.args" \
+  && grep -q 'gate_server=0190a0b1-0000-7000-8000-000000000001' "$MF/hb.args" \
+  || fail "bad gate verdict (rc=$rc): $out $(cat "$MF/hb.args" 2>/dev/null)"
+printf 'AT=%s\nVERDICT=ok\n' "$(( $(date +%s) - 600 ))" >"$MF/round/gate.env"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -ne 0 ] && grep -q '节点健康闸超过 5 分钟没跑' <<<"$out" && grep -q 'gate=bad' "$MF/hb.args" \
+  || fail "stale gate (rc=$rc): $out $(cat "$MF/hb.args" 2>/dev/null)"
+rm -rf "$MF/round"
 # 心跳发不出去：本轮照样 OK、退出 0，health.log 末行仍是 OK（check.sh 看它），失败只进 stderr
 rm -f "$MF/hb.args"; knob hb.fail; main_flow ''
 [ "$rc" -eq 0 ] && tail -n 1 "$MF/logs/health.log" | grep -q ' OK$' && grep -q '心跳发送失败' <<<"$out" \

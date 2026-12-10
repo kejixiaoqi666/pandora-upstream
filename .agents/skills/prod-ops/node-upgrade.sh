@@ -8,11 +8,21 @@
 #   node-upgrade.sh status <服务器 id>...    只读复查：在线、二进制还是不是升级后的那个、在跑的节点数有没有比升级前少（观察期巡检用）
 #   node-upgrade.sh rollback <服务器 id>     上节点机按 RUNBOOK 17.3 装回 .prev（root 口令取 secret NODE_SSH_PASSWORD），等它重新连上面板
 #
+# 一轮（release skill 第 4 节）：节点端一个版本，三波升完，面板机上的健康闸（node-round.sh）每分钟盯着
+#   node-upgrade.sh round-start             开一轮：锁定面板发布包里的节点端（之后面板升级不换它），选 5 台金丝雀（固定试点
+#                                           NODE_PILOT_IDS 加补齐协议与架构的，合计不超过在线用户的 10%），升第 1 波
+#   node-upgrade.sh round-next              到点就开下一波：第 1 波过了晚高峰（20–23 点里健康闸绿满 60 分钟）开第 2 波（合计到
+#                                           四分之一），第 2 波绿满 60 分钟开第 3 波（其余全部），第 3 波绿满 60 分钟收轮；
+#                                           没到点只说还差什么（退出码 0）
+#   node-upgrade.sh round-status            轮次与健康闸；健康闸定时器没了（面板机重启过）就重新起
+#   node-upgrade.sh round-stop [服务器 id…]  停下这一轮：退回健康闸判坏的与给出的服务器，记这个版本失败（下一轮不再升它），收轮
+#
 # 退出码：0 正常；1 出错（参数、连不上、接口报错、这几台现在不能升）；2 有一台升级没成、节点仍在旧版上且在线（发不出去、
 # failed、rolled_back：节点自己装回了旧版）；3 要处理（超时、rollback_failed、成功后又改报失败或回退、升级后掉线、二进制被换回、
 # 在跑的节点少了，回退也没成）；4 脚本登不进后台（两步验证、人机验证、账号口令不对、被拦）：停下问 xiaobai，不绕过
 # （登录被限频 429 是 1，过 15 分钟再跑）；
-# 5 北京时间 22:40 到次日 08:00 不发起升级（23:00 前要升完；list、status、rollback 不受限）。
+# 5 北京时间 22:40 到次日 08:00 不发起升级（23:00 前要升完；list、status、rollback 不受限）；
+# 6 忙：面板在升级或另一波还在观察（变更标记，见 node-round.sh lease），20 分钟后再试。
 #
 # 先跑 connect.sh（root）。后台账号取 secret PROD_ADMIN_EMAIL、PROD_ADMIN_PASSWORD：经环境交给 jq 拼请求体，经 ssh 的标准输入
 # 交给面板机上的 curl --config -，不进任何命令行参数；用完登出。升级前后的事实（名称、二进制摘要、在跑的节点数）记在
@@ -398,7 +408,201 @@ NODE
   die "$name：装回了旧版，但 3 分钟内没以旧版连上面板：上机看 journalctl -u pandora-native，告诉 xiaobai" 3
 }
 
+#--- 轮次 ---
+tool=/var/lib/pandora-upgrade/tool
+thread_ref="${AMP_CURRENT_THREAD_ID:-}"
+[[ "$thread_ref" =~ ^T-[A-Za-z0-9-]+$ ]] || thread_ref=-
+declare -A R=()
+
+# 面板机上的 node-round.sh：每次先传本检出的那份（与 deploy.sh 传 upgrade.sh 同一个目录）
+# （前两步不读标准输入：wave 的服务器 id 经它交给最后一步）
+round_sh() {
+  ssh -n prod "install -d -m 0700 /var/lib/pandora-upgrade $tool" \
+    && scp -q "$here/node-round.sh" "prod:$tool/node-round.sh" \
+    && ssh prod "chmod 0700 $tool/node-round.sh && bash $tool/node-round.sh $*"
+}
+# 轮次状态读进 R（KEY=VALUE）
+load_round() {
+  local out k v
+  R=()
+  out="$(round_sh status)" || die "读不出轮次状态（node-round.sh status）"
+  while IFS='=' read -r k v; do [ -z "$k" ] || R[$k]="$v"; done <<<"$out"
+}
+minutes_since() { echo $(( ($(date +%s) - ${1:-0}) / 60 )); }
+
+# 只读查每台就绪服务器的架构、在役节点的协议、5 分钟内的在线用户（选金丝雀用），TSV
+coverage_rows() {
+  ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=20s' /opt/pandora/deploy/psql.sh -X -qtA -F '|'" <<'SQL'
+SELECT s.id, coalesce(s.architecture, '-'),
+  coalesce((SELECT string_agg(DISTINCT n.node_type, ',') FROM nodes n
+            WHERE n.server_id = s.id AND n.deleted_at IS NULL AND n.serving_status = 'active' AND n.node_type IS NOT NULL), '-'),
+  (SELECT count(DISTINCT a.subscription_id) FROM node_alive_ips a JOIN nodes n ON n.id = a.node_id
+     WHERE n.server_id = s.id AND a.last_seen_at > now() - interval '5 minutes')
+FROM servers s WHERE s.deleted_at IS NULL AND s.status = 'ready';
+SQL
+}
+
+# 选金丝雀：能升、在线、有在跑节点的里面，先固定试点，再挑补得上最多「协议、架构」的（同样多挑用户少的），
+# 合计在线用户不超过全部的 10%（试点不受这条限），凑够 5 台
+pick_canaries() { # <服务器列表 json> <coverage TSV> → 每行一个 id
+  jq -r --arg pilots "${NODE_PILOT_IDS:-}" --rawfile cov <(printf '%s\n' "$2") '
+    ($cov | split("\n") | map(select(length > 0) | split("|")
+      | {key: .[0], value: {arch: .[1], types: (.[2] | split(",") | map(select(. != "-"))), users: (.[3] | tonumber)}}) | from_entries) as $c
+    | ([$c[] | .users] | add // 0) as $total
+    | [.servers[] | select(.upgrade.available and .heartbeat_online and .serving_node_count > 0)
+        | . as $s | ($c[$s.id] // {arch: "-", types: [], users: 0}) as $x
+        | {id, users: $x.users, items: ([$x.types[] | "协议:" + .] + (if $x.arch == "-" then [] else ["架构:" + $x.arch] end)),
+           pilot: (($pilots | split(" ") | index($s.id)) != null)}] as $cand
+    | def step: . as $st
+        | [$cand[] | select((.id | IN($st.picked[])) | not) | select($st.users + .users <= $total * 0.1)
+            | . + {gain: ([.items[] | select(IN($st.covered[]) | not)] | length)}]
+        | sort_by(-.gain, .users) | .[0] as $b
+        | if $b == null then $st + {stop: true}
+          else $st | .picked += [$b.id] | .covered += $b.items | .users += $b.users end;
+      {picked: [], covered: [], users: 0, stop: false}
+      | reduce ($cand[] | select(.pilot)) as $p (.; .picked += [$p.id] | .covered += $p.items | .users += $p.users)
+      | until(.stop or (.picked | length) >= 5; step)
+      | .picked[]' <<<"$1" | head -n 5
+}
+
+# 一波：拿变更标记（忙退 6）、记波次与基线、在线升级、成功了记升完
+run_wave() { # <n> <id>…
+  local n=$1 rc=0 i chunk=()
+  shift
+  round_sh lease node-wave 70 "${R[VERSION]}" "$thread_ref" || { rc=$?; [ "$rc" = 6 ] && exit 6; die "拿不到变更标记（node-round.sh lease 退出码 $rc）"; }
+  printf '%s\n' "$@" | round_sh wave "$n" || die "记不下第 $n 波（node-round.sh wave）"
+  say "第 $n 波：$# 台"
+  # 一次最多 50 台：多了分几次发，一次失败就不再发
+  while [ $# -gt 0 ]; do
+    chunk=("${@:1:50}"); shift $(( $# < 50 ? $# : 50 ))
+    ( trap logout EXIT; cmd_upgrade "${chunk[@]}" ) || { rc=$?; break; }
+  done
+  if [ "$rc" != 0 ]; then
+    say "结论：第 $n 波没升成（node-upgrade.sh upgrade 退出码 $rc，上面列了是哪台、怎么处理）：照上面处理那几台，再跑 round-stop <那几台的 id> 停下这一轮，通知 xiaobai"
+    exit "$rc"
+  fi
+  round_sh wave-done "$n" >/dev/null || die "记不下第 $n 波升完（node-round.sh wave-done）"
+  say "第 $n 波升完，健康闸开始盯它们"
+}
+
+# 这一轮能升的：后台显示「可升到」轮次锁定的那个版本的服务器 id
+round_targets() { # <服务器列表 json> <版本>
+  jq -r --arg v "$2" '.servers[] | select(.upgrade.available and .upgrade.target_version == $v and .heartbeat_online) | .id' <<<"$1"
+}
+
+cmd_round_start() {
+  night_guard
+  load_round
+  [ "${R[ROUND]:-}" = none ] || die "已有一轮在进行（${R[VERSION]:-?}，第 ${R[WAVE]:-?} 波）：用 round-next 接着升，或 round-stop 停下"
+  login
+  local all ids=() cov
+  fetch_servers; all=$ALL
+  target_line
+  [ "$(jq '[.servers[] | select(.upgrade.available)] | length' <<<"$all")" -gt 0 ] || { say "结论：没有可升的服务器（节点端没有新版本），不开轮"; exit 0; }
+  round_sh start "$thread_ref" || die "开轮失败（node-round.sh start，原因见上）"
+  load_round
+  # 后台「可升到」的必须就是这一轮锁定的版本（开轮与面板升级撞上时不是）
+  if jq -e --arg v "${R[VERSION]}" '[.servers[] | select(.upgrade.available and .upgrade.target_version != $v)] | length > 0' <<<"$all" >/dev/null; then
+    round_sh end ok >/dev/null || true
+    die "后台「可升到」的版本不是这一轮锁定的 ${R[VERSION]}（开轮时面板刚换过包？）：已收轮，过一阵再 round-start"
+  fi
+  cov="$(coverage_rows)" || die "读不出服务器的协议与在线用户"
+  mapfile -t ids < <(pick_canaries "$all" "$cov")
+  if [ ${#ids[@]} = 0 ]; then
+    round_sh end ok >/dev/null || true
+    die "挑不出金丝雀（能升、在线、有在跑节点的一台都没有），已收轮"
+  fi
+  [[ "${NODE_PILOT_IDS:-}" == *" "* ]] || say "注意：运维项目没设两台固定试点 NODE_PILOT_IDS（一台只有 IPv6、一台普通），这一轮全按覆盖挑"
+  say "金丝雀：$(for id in "${ids[@]}"; do jq -r --arg id "$id" '.servers[] | select(.id == $id) | .name' <<<"$all"; done | paste -sd ' ')"
+  logout
+  run_wave 1 "${ids[@]}"
+  say "结论：开轮，节点端 ${R[VERSION]}；第 1 波要在健康闸绿着的情况下过一次晚高峰（20–23 点里绿满 60 分钟），之后白天跑 round-next"
+}
+
+cmd_round_next() {
+  load_round
+  [ "${R[ROUND]:-}" = active ] || { say "结论：没有在进行的轮次"; exit 0; }
+  local wave="${R[WAVE]:-0}" green="${R[GREEN]:-0}" peak="${R[PEAK_GREEN]:-0}" verdict="${R[GATE_VERDICT]:-}"
+  # 这一波的观察小时过了：放掉它的变更标记，面板升级不用再等
+  [ "$green" -lt 60 ] || round_sh unlease >/dev/null || true
+  [ -n "${R[WAVE_DONE]:-}" ] || die "第 $wave 波没记下升完（发起它的那次 round-start / round-next 没以 0 结束）：看 round-status，有问题的跑 round-stop" 3
+  case "$verdict" in
+    bad) say "结论：健康闸判坏：${R[GATE_PROBLEMS]:-}；跑 round-stop"; exit 3 ;;
+    ok) ;;
+    *) say "结论：健康闸现在是 ${verdict:-没有结论}（paused 是面板在升级），过一阵再看"; exit 0 ;;
+  esac
+  if [ "$wave" = 1 ] && [ "$peak" -lt 60 ]; then
+    say "结论：第 1 波还没过晚高峰（20–23 点里绿了 $peak/60 分钟），明天 08:00 以后再跑"; exit 0
+  fi
+  if [ "$wave" != 1 ] && [ "$green" -lt 60 ]; then
+    say "结论：第 $wave 波升完后绿了 $green/60 分钟，$((60 - green)) 分钟后再跑"; exit 0
+  fi
+  login
+  local all ids=() total done_n want
+  fetch_servers; all=$ALL
+  mapfile -t ids < <(round_targets "$all" "${R[VERSION]}")
+  if [ "$wave" = 3 ] || [ ${#ids[@]} = 0 ]; then
+    round_sh end ok || die "收轮失败（node-round.sh end）"
+    round_sh unlease >/dev/null || true
+    say "没升的服务器（离线、不支持在线升级、签名不对等，处理见 RUNBOOK 17.4、17.5，要问用户）："
+    jq -r --arg v "${R[VERSION]}" '.servers[] | select(.status == "ready" and (.agent_version // "") != $v and (.upgrade.reason // "") != "serial_not_newer")
+      | "  \(.name)：\(if .heartbeat_online then "在线" else "离线" end)，\(.upgrade.reason // (if .upgrade.available then "可升到 " + .upgrade.target_version else "—" end))"' <<<"$all"
+    say "结论：这一轮升完，节点端 ${R[VERSION]}"
+    exit 0
+  fi
+  night_guard
+  # 轮次锁定的版本还在不在：别的版本出现在「可升到」里说明 pdnd-dist 没锁住，停下
+  if jq -e --arg v "${R[VERSION]}" '[.servers[] | select(.upgrade.available and .upgrade.target_version != $v)] | length > 0' <<<"$all" >/dev/null; then
+    die "后台「可升到」的版本不是这一轮锁定的 ${R[VERSION]}：pdnd-dist 没锁住（看面板升级的日志里 hold_dist 那一行），停下交 xiaobai" 3
+  fi
+  if [ "$wave" = 1 ]; then
+    done_n="$(( $(printf '%s' "${R[WAVE1_IDS]:-}" | tr ',' '\n' | grep -c . || true) ))"
+    total=$(( done_n + ${#ids[@]} ))
+    want=$(( (total + 3) / 4 - done_n )); (( want >= 1 )) || want=1
+    ids=("${ids[@]:0:$want}")
+  fi
+  logout
+  run_wave $((wave + 1)) "${ids[@]}"
+  say "结论：第 $((wave + 1)) 波升完；绿满 60 分钟后再跑 round-next"
+}
+
+cmd_round_status() {
+  load_round
+  if [ "${R[ROUND]:-}" != active ]; then say "结论：没有在进行的轮次"; exit 0; fi
+  [ "${R[GREEN]:-0}" -lt 60 ] || round_sh unlease >/dev/null || true
+  printf '节点端 %s（发版序号 %s），第 %s 波，开轮 %s\n' "${R[VERSION]}" "${R[SERIAL]}" "${R[WAVE]}" "$(TZ=Asia/Shanghai date -d "@${R[STARTED]}" '+%m-%d %H:%M')"
+  printf '健康闸：%s，%s 前；这一波升完后绿了 %s 分钟，第 1 波晚高峰里绿了 %s 分钟\n' "${R[GATE_VERDICT]:-没有结论}" \
+    "$( [ -n "${R[GATE_AT]:-}" ] && echo "$(minutes_since "${R[GATE_AT]}") 分钟" || echo '？')" "${R[GREEN]:-0}" "${R[PEAK_GREEN]:-0}"
+  [ -z "${R[GATE_PROBLEMS]:-}" ] || printf '判坏：%s\n' "${R[GATE_PROBLEMS]}"
+  [ -z "${R[GATE_TIMER]:-}" ] || say "健康闸定时器没在跑，已重新起"
+  [ "${R[GATE_VERDICT]:-}" != bad ] || { say "结论：健康闸判坏，跑 round-stop"; exit 3; }
+  say "结论：正常"
+}
+
+cmd_round_stop() {
+  local id ids=() worst=0 rc
+  for id in "$@"; do [[ "$id" =~ $uuid_re ]] || die "不是服务器 id：$id" 64; done
+  load_round
+  [ "${R[ROUND]:-}" = active ] || { say "结论：没有在进行的轮次"; exit 0; }
+  mapfile -t ids < <({ printf '%s\n' "${R[GATE_BAD]:-}" | tr ',' '\n'; printf '%s\n' "$@"; } | grep -E "$uuid_re" | awk '!seen[$0]++')
+  for id in "${ids[@]+"${ids[@]}"}"; do
+    rc=0; ( cmd_rollback "$id" ) || rc=$?
+    [ "$rc" = 0 ] || worst=3
+  done
+  round_sh end failed || die "收轮失败（node-round.sh end）"
+  round_sh unlease >/dev/null || true
+  if [ "$worst" != 0 ]; then
+    say "结论：这一轮已停、节点端 ${R[VERSION]} 记为失败，但有服务器没退回（见上）：交 xiaobai 经 Komari 或重跑接入命令（RUNBOOK 17.3）"
+    exit 3
+  fi
+  say "结论：这一轮已停，节点端 ${R[VERSION]} 记为失败（下一轮不再升它），退回了 ${#ids[@]} 台；在开发项目开修复，通知 xiaobai"
+}
+
 case "${1:-}" in
+  round-start) cmd_round_start ;;
+  round-next) cmd_round_next ;;
+  round-status) cmd_round_status ;;
+  round-stop) shift; cmd_round_stop "$@" ;;
   list) shift; cmd_list "$@" ;;
   upgrade) shift; cmd_upgrade "$@" ;;
   status) shift; cmd_status "$@" ;;

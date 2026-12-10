@@ -292,9 +292,40 @@ if db_count recent "节点心跳（最近 30 分钟）" \
   fi
 fi
 
+#--- 变更与节点轮次 ---
+# 变更标记（upgrade.sh 与 node-round.sh 写，KEY=VALUE，until 是 UTC ISO 时间）没到期时，心跳带 maint=<kind>：
+# 探测站这段时间不推页面与心跳的翻转（升级本来就会停服、节点重连），但 gate=bad 照推。
+# 节点轮次进行中（node-round.sh 的 round.env 在）时心跳带 gate=ok|bad：健康闸判坏、或 5 分钟没跑（面板机重启过、
+# 定时器没了）都算 bad 并记一条告警，gate_server 是判坏的服务器 id（逗号分隔，健康闸没跑时为空）。
+CHANGE_MARKER="${HEALTHCHECK_CHANGE_MARKER:-/var/lib/pandora-upgrade/change-in-progress}"
+ROUND_DIR="${HEALTHCHECK_ROUND_DIR:-/var/lib/pandora-node-round}"
+MAINT="" GATE="" GATE_SERVER=""
+if [ -f "$CHANGE_MARKER" ]; then
+  until_epoch="$(date -u -d "$(file_value "$CHANGE_MARKER" until)" +%s 2>/dev/null || echo 0)"
+  if [ "$until_epoch" -gt "$(date +%s)" ]; then
+    MAINT="$(file_value "$CHANGE_MARKER" kind)"
+    [[ "$MAINT" =~ ^[a-z-]+$ ]] || MAINT=unknown
+  fi
+fi
+if [ -f "$ROUND_DIR/round.env" ]; then
+  gate_at="$(file_value "$ROUND_DIR/gate.env" AT)"
+  [[ "$gate_at" =~ ^[0-9]+$ ]] || gate_at=0
+  if [ $(( $(date +%s) - gate_at )) -gt 300 ]; then
+    GATE=bad
+    note "节点健康闸超过 5 分钟没跑（面板机重启过或定时器没了）：运维线程跑 node-upgrade.sh round-status 重新起它"
+  elif [ "$(file_value "$ROUND_DIR/gate.env" VERDICT)" = bad ]; then
+    GATE=bad
+    GATE_SERVER="$(file_value "$ROUND_DIR/gate.env" BAD)"
+    [[ "$GATE_SERVER" =~ ^[0-9a-f,-]*$ ]] || GATE_SERVER=""
+    note "节点健康闸判坏：$(file_value "$ROUND_DIR/gate.env" PROBLEMS)（值班线程跑 node-upgrade.sh round-stop）"
+  else
+    GATE=ok
+  fi
+fi
+
 #--- 心跳 ---
 # deploy.env 设了 PANDORA_HEARTBEAT_URL 时，每一轮（OK 与告警都发）给外部探测站报一次「我还活着」：
-# 正文 status=ok|alert&problems=<条数>，不带告警文案。探测站超过约 25 分钟没收到就报「生产机失联」，
+# 正文 status=ok|alert&problems=<条数>，另带上面的 maint、gate、gate_server（有才带），不带告警文案。探测站超过约 25 分钟没收到就报「生产机失联」，
 # 补上整机宕机、断网时本巡检自己发不出告警的那个洞。地址里带令牌：经 curl 的标准输入配置（-K -）传，
 # 不进命令行参数。发不出去只往 journal 写一行（不进 health.log：check.sh 看它的末行是不是 OK），
 # 不改本轮结论与退出码；探测站那边会因为收不到而报
@@ -306,10 +337,14 @@ send_heartbeat() {
   case "$url" in
     *[\"\\]* | *[[:cntrl:]]*) echo "PANDORA_HEARTBEAT_URL 含引号、反斜杠或控制字符，不发心跳" >&2; return 0 ;;
   esac
+  local extra=()
+  [ -z "$MAINT" ] || extra+=(--data-urlencode "maint=$MAINT")
+  [ -z "$GATE" ] || extra+=(--data-urlencode "gate=$GATE")
+  [ "$GATE" != bad ] || extra+=(--data-urlencode "gate_server=$GATE_SERVER")
   if ! printf 'url = "%s"\n' "$url" \
       | curl -sS -f -m 10 -K - -X POST \
           --data-urlencode "status=$1" \
-          --data-urlencode "problems=$2" >/dev/null 2>&1; then
+          --data-urlencode "problems=$2" "${extra[@]}" >/dev/null 2>&1; then
     echo "心跳发送失败（PANDORA_HEARTBEAT_URL）" >&2
   fi
 }

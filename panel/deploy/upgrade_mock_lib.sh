@@ -16,13 +16,24 @@ cat >"$T/bin/systemctl" <<EOF
 printf '%s\n' "\$*" >>"$T/ops.log"
 case "\$1" in
   start)
-    if [ "\$2" = pandora-backup.service ]; then [ ! -f "$T/backup_fail" ] && echo backup >>"$T/order.log" && exit 0; exit 1; fi
-    echo start >>"$T/order.log"; touch "$T/running"; rm -f "$T/nq" ;;
+    if [ "\$2" = pandora-backup.service ]; then
+      cp "$T/sb/var/lib/pandora-upgrade/change-in-progress" "$T/marker-seen" 2>/dev/null || true
+      [ ! -f "$T/backup_fail" ] && echo backup >>"$T/order.log" && exit 0; exit 1
+    fi
+    echo start >>"$T/order.log"; touch "$T/running"; rm -f "$T/nq"
+    # 装着的程序带 ERRSPIKE：起来就往 serve.log 写 80 条 error（消息「新的崩溃 N」）；带 ONLINEDROP：节点在线从 10 台掉到 5 台
+    bin="$T/sb/opt/pandora/bin/pandora"
+    if grep -q ERRSPIKE "\$bin"; then
+      mkdir -p "$T/sb/var/log/pandora"
+      for i in \$(seq 1 80); do printf '{"level":"error","ts":"%s","msg":"新的崩溃 %d"}\\n' "\$(date +%Y-%m-%dT%H:%M:%S.000%z)" "\$i"; done >>"$T/sb/var/log/pandora/serve.log"
+    fi
+    if grep -q ONLINEDROP "\$bin"; then echo 5 >"$T/online"; else echo 10 >"$T/online"; fi ;;
   stop) [ ! -f "$T/stop_fail" ] || exit 1; echo stop >>"$T/order.log"; rm -f "$T/running" ;;
   is-active) [ -f "$T/running" ] ;;
   show)
     case "\$*" in
       *Result*) [ -f "$T/backup_fail" ] && echo failed || echo success ;;
+      *ActiveEnterTimestamp*) echo 'Thu 2026-01-01 00:00:00 UTC' ;;
       *NRestarts*)
         bin="$T/sb/opt/pandora/bin/pandora"
         late=\$(sed -n 's/.*LATECRASH=\([0-9]*\).*/\1/p' "\$bin" | head -n 1)
@@ -206,6 +217,7 @@ case "\$*" in
   *"max(version_id)"*) awk '\$2 > m { m = \$2 } END { print m + 0 }' "$T/db" ;;
   *"version_id <= "*) n=\$(printf '%s' "\$*" | sed -n 's/.*version_id <= \([0-9]*\).*/\1/p'); awk -v n="\$n" '\$2 <= n' "$T/db" | grep -c . || true ;;
   *"count(DISTINCT"*) grep -c . "$T/db" || true ;;
+  *"interval '90 seconds'"*) [ -f "$T/online" ] || exit 9; cat "$T/online" ;;
   *) exit 9 ;;
 esac
 EOF
@@ -213,7 +225,7 @@ chmod 0755 "$T/psql.sh"
 
 SB="$T/sb"
 reset() {
-  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log}
+  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,online,marker-seen}
   mkdir -p "$SB/etc/pandora" "$SB/opt/pandora/deploy" "$SB/opt/pandora/pdnd-dist"
   : >"$SB/etc/pandora/config.yaml"
   printf 'PANDORA_DATABASE_URL=postgres://pandora_app:x@127.0.0.1/pandora\n' >"$SB/etc/pandora/secrets.env"
@@ -232,6 +244,7 @@ reset() {
   # install.sh 装 v1 时留下的安装记录
   cp "$T/v1/SHA256SUMS" "$SB/opt/pandora/install.sha256"
   touch "$T/running"
+  echo 10 >"$T/online"
 }
 # 现在装着的那一版的发布目录（install 出事时回滚用的包，生产上 upgrade.sh 自己下载）：$T 下版本号相同、程序逐字节相同的那个
 installed_tree() {

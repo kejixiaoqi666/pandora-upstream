@@ -22,6 +22,13 @@
 #                                 退不动迁移时把现在装着的程序重新迁满、起服务，退出码 3；守护期里同 upgrade
 #   upgrade.sh status             当前程序、迁移版本、安装记录、快照（能不能 rollback）与最近的历史
 #
+# 生产同一时间只做一件变更：upgrade、rollback、install 拿到锁 /run/pandora-upgrade.lock 之后，看变更标记
+# /var/lib/pandora-upgrade/change-in-progress（KEY=VALUE：kind=panel|node-wave、version、started、until、thread）：
+# 别的变更（节点的一波还在观察）没到期就不动，最后一行「结论：忙」、退出码 4，过 20 分钟再试；锁被占着同样是忙。
+# 自己开始时写 kind=panel 的标记，结束（不管成败）删掉。节点那一半在 .agents/skills/prod-ops/node-round.sh。
+# 节点轮次进行中（/var/lib/pandora-node-round/round.env 在）时不换 pdnd-dist：换上的新包收进轮次目录的
+# pending-dist/，收轮时由 node-round.sh 换上（hold_dist）。
+#
 # 只动面板自己的文件：/opt/pandora/bin/pandora、/opt/pandora/pdnd-dist/、/opt/pandora/release.env，以及
 # /opt/pandora/deploy/ 里已有的同名脚本（换成发布包里的版本，不新增）。不碰系统包、PostgreSQL / Redis / nginx 配置、
 # systemd 单元、geoip、防火墙：面板机可能和别的业务共用，这些变了走 install.sh（和 upgrade 一样照常升级、出事自动回滚，不另外问用户；
@@ -48,8 +55,12 @@
 #   PANDORA_UPGRADE_WATCH_SECONDS    升级、回滚后的观察窗口，缺省 180；PANDORA_UPGRADE_WATCH_INTERVAL 缺省 10
 #   PANDORA_UPGRADE_GUARD_SECONDS    观察窗口之后的守护期，缺省 1620（两段合起来 30 分钟）；0 不守
 #
-# 退出码：0 成功；2 出事、已自动回滚；3 守护期里不健康而回滚要退迁移，或自动回滚退不动迁移（服务在跑），交运维；其余失败。
-# 最后一行日志是「结论：成功|已自动回滚|交运维|失败」，deploy.sh 读它
+#   PANDORA_UPGRADE_SIGNAL_INTERVAL  观察窗口与守护期里多久看一次报错与节点在线（缺省 60 秒，见 signals_bad）
+#   PANDORA_CHANGE_THREAD            写进变更标记的线程（deploy.sh 填运维线程的 id）
+#
+# 退出码：0 成功；2 出事、已自动回滚；3 守护期里不健康而回滚要退迁移，或自动回滚退不动迁移（服务在跑），交运维；
+# 4 忙（别的变更在进行，什么都没动）；其余失败。
+# 最后一行日志是「结论：成功|已自动回滚|交运维|忙|失败」，deploy.sh 读它
 #   PANDORA_UPGRADE_FORCE=1          升级前就不健康也照样升级（缺省拒绝：本来就坏着，观察窗口判断不了新版好坏）
 #   PANDORA_UPGRADE_CONFIRM_DOWN=1   手动回滚需要退迁移时的确认（退迁移会丢掉新列、新表里的数据）；
 #                                    升级失败时的自动回滚不需要（新版刚上线几分钟，且升级前刚做过备份）
@@ -86,6 +97,10 @@ WATCH_INTERVAL="${PANDORA_UPGRADE_WATCH_INTERVAL:-10}"
 # 观察窗口之后的守护期（缺省 27 分钟，加上观察窗口共 30 分钟）：同样的检查，出事时回滚不丢数据（迁移没变，或发版时验证过
 # 只换程序）就自动回滚，要退迁移的不自动回滚、退出码 3 交给运维
 GUARD_SECONDS="${PANDORA_UPGRADE_GUARD_SECONDS:-1620}"
+SIGNAL_INTERVAL="${PANDORA_UPGRADE_SIGNAL_INTERVAL:-60}"
+MARKER="$STATE_DIR/change-in-progress"
+ROUND_DIR="$SB/var/lib/pandora-node-round"
+LOG_DIR="$SB/var/log/pandora"
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 
 log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*"; }
@@ -271,13 +286,80 @@ wait_ready() {
   done
   return 1
 }
-# 观察窗口：服务被 systemd 重启过一次就算失败；readyz 或服务状态连续两次不对算失败（一次可能是瞬时的）
+# 报错与节点在线（prod-ops「什么时候自动回滚」的另两条判据）：基线在停服前由 signals_baseline 取，
+# 观察窗口与守护期里每 SIGNAL_INTERVAL 秒由 signals_bad 比一次：
+#  - 最近 5 分钟（从这次观察开始算起，不到 5 分钟按已过的）error 及以上的日志多于 50 条、多于发布前 5 分钟的 10 倍，
+#    且其中有发布前 24 小时没出现过的消息。自动回滚之后重新计时：坏版本留下的报错不算到回滚后的观察里；
+#  - 就绪服务器里 90 秒内有心跳的比发布前少 20% 以上（pandora-serve 起来不到 2 分钟不判：节点还在重连）。
+# 哪一样读不到（日志不在、库查不了、基线没取到）这一次就不判它：库与服务由 readyz 管着
+BASE_ERRS="" BASE_ONLINE="" SIGNAL_WHY="" SIGNAL_T0=0
+# 最近 $1 秒 serve、worker 日志里 error 及以上的行，每行输出它的消息（数字归成 N，与 check.sh 的报错排行同口径）
+error_msgs() {
+  local since files=()
+  since="$(date -d "-$1 seconds" +%Y-%m-%dT%H:%M:%S)"
+  mapfile -t files < <(find "$LOG_DIR" -maxdepth 1 \( -name 'serve*.log*' -o -name 'worker*.log*' \) \
+    -newermt "-$(($1 + 3600)) seconds" 2>/dev/null | sort)
+  [ ${#files[@]} -gt 0 ] || return 1
+  zcat -f -- "${files[@]}" 2>/dev/null | timeout 60 awk -v s="$since" '
+    /"level":"(error|dpanic|panic|fatal)"/ {
+      if (!match($0, /"ts":"[^"]*"/) || substr($0, RSTART + 6, 19) < s) next
+      m = ""; if (match($0, /"msg":"([^"\\]|\\.)*"/)) m = substr($0, RSTART + 7, RLENGTH - 8)
+      gsub(/[0-9]+/, "N", m); print m
+    }'
+}
+servers_online() {
+  local v
+  v="$(db_query "SELECT count(*) FROM servers WHERE deleted_at IS NULL AND status = 'ready' AND last_heartbeat_at > now() - interval '90 seconds'")" || return 1
+  [[ "$v" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$v"
+}
+signals_baseline() {
+  local out
+  BASE_ONLINE="$(servers_online)" || BASE_ONLINE=""
+  if out="$(error_msgs 86400)"; then
+    printf '%s\n' "$out" | sort -u >"$STATE_DIR/error-msgs-before"
+    BASE_ERRS="$(error_msgs 300 | grep -c . || true)"
+  else
+    BASE_ERRS=""
+  fi
+  SIGNAL_T0="$(date +%s)"
+  log "基线：90 秒内有心跳的就绪服务器 ${BASE_ONLINE:-读不出}，最近 5 分钟 error 级日志 ${BASE_ERRS:-读不出} 条"
+}
+serve_up_for() {
+  local since
+  since="$(date -d "$(systemctl show -p ActiveEnterTimestamp --value pandora-serve 2>/dev/null)" +%s 2>/dev/null || echo 0)"
+  (( $(date +%s) - since >= $1 ))
+}
+signals_bad() {
+  local out total new now_on secs
+  SIGNAL_WHY=""
+  secs=$(( $(date +%s) - SIGNAL_T0 )); (( secs <= 300 )) || secs=300; (( secs >= 1 )) || secs=1
+  if [ -n "$BASE_ERRS" ] && out="$(error_msgs "$secs")"; then
+    total="$(printf '%s\n' "$out" | grep -c . || true)"
+    new="$(printf '%s\n' "$out" | grep . | grep -vxF -f "$STATE_DIR/error-msgs-before" | sort | uniq -c | sort -rn | head -n 3 \
+      | awk '{ c = $1; sub(/^ *[0-9]+ /, ""); printf "%s「%s」%d 条", (n++ ? "，" : ""), $0, c }' || true)"
+    if (( total > 50 && total > 10 * BASE_ERRS )) && [ -n "$new" ]; then
+      SIGNAL_WHY="最近 $secs 秒 error 级日志 $total 条（发布前 5 分钟 $BASE_ERRS 条），新出现的：$new"
+      return 0
+    fi
+  fi
+  if [ -n "$BASE_ONLINE" ] && (( BASE_ONLINE > 0 )) && serve_up_for 120 && now_on="$(servers_online)"; then
+    if (( now_on * 5 < BASE_ONLINE * 4 )); then
+      SIGNAL_WHY="90 秒内有心跳的就绪服务器 $now_on 台，发布前 $BASE_ONLINE 台（少了 20% 以上）"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+# 观察窗口：服务被 systemd 重启过一次就算失败；readyz 或服务状态连续两次不对算失败（一次可能是瞬时的）；
+# 报错或节点在线（signals_bad）连续两次不对算失败
 watch_window() {
-  local secs="${1:-$WATCH_SECONDS}" base now bad=0 i checks
+  local secs="${1:-$WATCH_SECONDS}" base now bad=0 sbad=0 last_sig=$SECONDS i checks
   (( WATCH_INTERVAL > 0 )) || WATCH_INTERVAL=1
   checks=$(( secs / WATCH_INTERVAL ))
   base="$(restart_count)"
-  log "观察 ${secs} 秒（每 ${WATCH_INTERVAL} 秒查一次服务、两个 readyz 与重启次数）"
+  log "观察 ${secs} 秒（每 ${WATCH_INTERVAL} 秒查一次服务、两个 readyz 与重启次数，每 ${SIGNAL_INTERVAL} 秒看一次报错与节点在线）"
   for ((i = 1; i <= checks; i++)); do
     sleep "$WATCH_INTERVAL"
     now="$(restart_count)"
@@ -291,6 +373,16 @@ watch_window() {
       bad=$((bad + 1))
       log "观察窗口：第 $i 次检查不健康（连续 $bad 次）"
       (( bad < 2 )) || return 1
+    fi
+    if (( SECONDS - last_sig >= SIGNAL_INTERVAL )); then
+      last_sig=$SECONDS
+      if signals_bad; then
+        sbad=$((sbad + 1))
+        log "观察窗口：$SIGNAL_WHY（连续 $sbad 次）"
+        (( sbad < 2 )) || return 1
+      else
+        sbad=0
+      fi
     fi
   done
   return 0
@@ -317,7 +409,49 @@ preflight() {
   install -d -m 0700 "$STATE_DIR" "$SNAP_ROOT"
   mkdir -p "$LOCK_DIR"
   exec 9>"$LOCK_DIR/pandora-upgrade.lock"
-  flock -n 9 || die "已有一个升级或回滚在跑"
+  flock -n 9 || busy "已有一个升级、回滚或节点波次的开始在跑（$LOCK_DIR/pandora-upgrade.lock）"
+  claim_marker
+}
+
+# 别的变更在进行：什么都没动，退出码 4，交给调用方过一阵再试
+busy() { log "忙：$*；什么都没动，20 分钟后再试"; log "结论：忙"; exit 4; }
+
+# 变更标记：别的 kind 没到期就忙；否则写自己的（预计结束时间按动作估），退出时删掉
+claim_marker() {
+  local kind until mins=45 t
+  if [ -f "$MARKER" ]; then
+    kind="$(env_value "$MARKER" kind)"; until="$(env_value "$MARKER" until)"
+    if [ "$kind" != panel ] && [ "$(date -u -d "$until" +%s 2>/dev/null || echo 0)" -gt "$(date +%s)" ]; then
+      busy "有别的变更在进行（$kind $(env_value "$MARKER" version)，到 $until）"
+    fi
+  fi
+  case "${ACTION:-}" in install) mins=75 ;; rollback) mins=20 ;; esac
+  t="$(date +%s)"
+  printf 'kind=panel\nversion=%s\nstarted=%s\nuntil=%s\nthread=%s\n' "${TO_LABEL:-$ACTION}" \
+    "$(date -u -d "@$t" +%FT%TZ)" "$(date -u -d "@$((t + mins * 60))" +%FT%TZ)" "${PANDORA_CHANGE_THREAD:-}" >"$MARKER.tmp"
+  chmod 0644 "$MARKER.tmp"
+  mv -f -- "$MARKER.tmp" "$MARKER"
+  trap 'rm -f -- "$MARKER"' EXIT
+}
+
+# 节点轮次进行中：pdnd-dist 留在轮次锁定的那份（节点这一轮只升这一个版本），刚换上的这份收进 pending-dist，
+# 收轮时 node-round.sh 换上。pending-dist 总是现在装着的面板那一版的包（升级、回滚、install 之后都过这一步）
+# 中途失败时留下 dist-invalid：pdnd-dist 与 pending-dist 哪个是哪一版说不准，node-round.sh 不再开波次、收轮不换包，交运维重装
+hold_dist() {
+  [ -f "$ROUND_DIR/round.env" ] && [ -d "$ROUND_DIR/dist" ] || return 0
+  : >"$ROUND_DIR/dist-invalid" || return 1
+  # 面板这一版的包就是轮次锁定的那份（比如回滚回到了开轮时的版本）：没有要收的
+  if diff -rq "$ROUND_DIR/dist" "$INSTALL_DIR/pdnd-dist" >/dev/null 2>&1; then
+    rm -rf -- "$ROUND_DIR/pending-dist" && rm -f -- "$ROUND_DIR/dist-invalid"; return; fi
+  rm -rf -- "$ROUND_DIR/pending-dist.new"
+  cp -a "$INSTALL_DIR/pdnd-dist" "$ROUND_DIR/pending-dist.new" || return 1
+  replace_dir "$ROUND_DIR/pending-dist.new" "$ROUND_DIR/pending-dist" || return 1
+  rm -rf -- "$INSTALL_DIR/pdnd-dist.new"
+  cp -a "$ROUND_DIR/dist" "$INSTALL_DIR/pdnd-dist.new" || return 1
+  replace_dir "$INSTALL_DIR/pdnd-dist.new" "$INSTALL_DIR/pdnd-dist" || return 1
+  tighten_dist || return 1
+  rm -f -- "$ROUND_DIR/dist-invalid"
+  log "节点轮次进行中：pdnd-dist 留在轮次锁定的那份，这一版的节点升级包收在 $ROUND_DIR/pending-dist，收轮时换上"
 }
 
 verify_tree() {
@@ -393,7 +527,12 @@ take_snapshot() {
   local snap="$SNAP_ROOT/$1" db="$2" to="$3"
   install -d -m 0700 "$snap" "$snap/bin"
   cp -p "$INSTALL_DIR/bin/pandora" "$snap/bin/pandora"
-  cp -a "$INSTALL_DIR/pdnd-dist" "$snap/pdnd-dist"
+  # 节点轮次进行中时装着的是轮次锁定的那份，面板这一版真正的包在 pending-dist：快照留真正的，回滚后由 hold_dist 再收起来
+  if [ -f "$ROUND_DIR/round.env" ] && [ -d "$ROUND_DIR/pending-dist" ]; then
+    cp -a "$ROUND_DIR/pending-dist" "$snap/pdnd-dist"
+  else
+    cp -a "$INSTALL_DIR/pdnd-dist" "$snap/pdnd-dist"
+  fi
   cp -a "$INSTALL_DIR/deploy" "$snap/deploy"
   [ ! -f "$INSTALL_DIR/release.env" ] || cp -p "$INSTALL_DIR/release.env" "$snap/release.env"
   {
@@ -430,6 +569,7 @@ install_tree() {
     [ -f "$INSTALL_DIR/deploy/$name" ] || install -m 0755 "$tree/deploy/$name" "$INSTALL_DIR/deploy/$name" || return 1
   done
   [ ! -f "$tree/deploy/release-artifact.env" ] || install -m 0644 "$tree/deploy/release-artifact.env" "$INSTALL_DIR/release.env" || return 1
+  hold_dist || log "注意：节点轮次进行中，没能把 pdnd-dist 换回轮次锁定的那份（见上）；node-upgrade.sh 开下一波前会核对版本"
 }
 
 # pdnd-dist 只是给节点下载的文件，面板不在本机执行：目录 root 0755、文件 root 0644，别人改不了节点升级包。
@@ -463,6 +603,7 @@ restore_snapshot() {
     cp -p "$f" "$INSTALL_DIR/deploy/${f##*/}" || return 1
   done
   if [ -f "$snap/release.env" ]; then cp -p "$snap/release.env" "$INSTALL_DIR/release.env" || return 1; fi
+  hold_dist || log "注意：节点轮次进行中，没能把 pdnd-dist 换回轮次锁定的那份（见上）；node-upgrade.sh 开下一波前会核对版本"
 }
 
 # 回到快照。mode=auto 是升级失败时的自动回滚；manual 时退迁移要 PANDORA_UPGRADE_CONFIRM_DOWN=1
@@ -533,6 +674,7 @@ rollback_to() {
   grants || die "收敛运行角色权限失败；服务已停"
   start_services || die "起服务失败（journalctl -u pandora-serve -n 50）"
   wait_ready || die "回滚后 90 秒内没有健康（journalctl -u pandora-serve -n 50）"
+  SIGNAL_T0="$(date +%s)"
   watch_window || die "回滚后观察窗口里不健康"
   log "回滚完成：$(current_label)，迁移 $(db_version || echo '?')"
 }
@@ -574,6 +716,7 @@ cmd_upgrade() {
   [ "$(systemctl show -p Result --value pandora-backup.service 2>/dev/null)" = success ] \
     || die "备份单元结果不是 success（journalctl -u pandora-backup -n 50）；没有改程序"
 
+  signals_baseline
   # 从这里起改了东西：失败就自动回滚
   rc=0
   log "停服务、换程序"
@@ -745,6 +888,7 @@ cmd_install() {
     fi
   fi
   log "走 install：$FROM_LABEL → $TO_LABEL；库里迁移 $db，这一版最高 $new_max；出事回到 ${cur_ver:-$prev}（迁移 $prev_max）"
+  signals_baseline
 
   log "加密备份（pandora-backup.service，含配置了的异地上传）"
   systemctl start pandora-backup.service || die "备份失败（journalctl -u pandora-backup -n 50）；没有改任何东西"
@@ -765,6 +909,7 @@ cmd_install() {
   mark_install_pending || die "作废不了旧的安装记录 $INSTALL_RECORD；还没跑 install.sh"
   local why=""
   PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || { rc=$?; why="install.sh 退出码 $rc"; }
+  hold_dist || log "注意：节点轮次进行中，没能把 pdnd-dist 换回轮次锁定的那份（见上）"
   [ -n "$why" ] || wait_ready || why="装完 90 秒内不健康"
   [ -n "$why" ] || watch_window || why="观察窗口里不健康"
   if [ -n "$why" ]; then
@@ -810,8 +955,10 @@ install_rollback() {
   fi
   mark_install_pending || die "作废不了安装记录；服务已停"
   PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$prev/deploy/install.sh" </dev/null || rc=$?
+  hold_dist || log "注意：节点轮次进行中，没能把 pdnd-dist 换回轮次锁定的那份（见上）"
   [ "$rc" = 0 ] || die "回滚时上一版的 install.sh 也失败了（退出码 $rc，输出见上）"
   wait_ready || die "回滚后 90 秒内没有健康"
+  SIGNAL_T0="$(date +%s)"
   watch_window || die "回滚后观察窗口里不健康"
   record auto-rollback "$TO_LABEL" "$FROM_LABEL" ok
   log "已回到 install 之前的版本：$(current_label)，迁移 $(db_version || echo '?')"
@@ -826,6 +973,7 @@ reinstall_target() {
   log "$2（输出见上）：不留着停服，把这一版的 install.sh 再跑一遍" >&2
   mark_install_pending || true
   PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || rc=$?
+  hold_dist || true
   if [ "$rc" != 0 ]; then
     start_services || true
     record auto-rollback "$TO_LABEL" "$FROM_LABEL" "failed: $2; reinstall target failed ($rc)"

@@ -24,6 +24,9 @@
 #       27 只换程序的回滚（新版的 release.env 写明快照那一版验证过）：手动回滚不退迁移、不要确认；带确认变量照旧退；
 #          自动回滚同样只换程序，迁移没跑完时照旧退；写的是别的版本照旧要确认；之后旧程序不认识库里的迁移，再往回退
 #          在停服之前拒绝；再升回新版照常
+#       28 变更标记：别的变更没到期是忙（退出码 4），过期的当没有，升级期间写 kind=panel、结束删掉
+#       29 节点轮次进行中 pdnd-dist 不换、新包收进 pending-dist，回滚后跟着对
+#       30 报错暴增（新消息）、节点在线少 20% 以上：观察窗口里自动回滚；发布前就有的消息变多不算
 set -euo pipefail
 # shellcheck source=upgrade_mock_lib.sh
 source "$(cd "$(dirname "$0")" && pwd -P)/upgrade_mock_lib.sh"
@@ -589,5 +592,57 @@ reset
 make_tree "$T/v2" v2.0.0 5 FAILAT=5 SWAPFROM=v1.0.0
 rc=0; upgrade_to "$T/v2" || rc=$?
 [ "$rc" = 2 ] && [ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail "27: 迁移没跑完应照旧退 rc=$rc bin=$(bin_max) db=$(db_top)"
+
+# 28. 变更标记：别的变更（节点的一波）没到期 → 忙（退出码 4、结论：忙），什么都不动；过期的当没有。
+#     升级期间写着 kind=panel 的标记，结束后删掉
+MK="$SB/var/lib/pandora-upgrade/change-in-progress"
+reset
+make_tree "$T/v2" v2.0.0 5
+mkdir -p "${MK%/*}"
+printf 'kind=node-wave\nversion=v9\nstarted=2026-12-10T00:00:00Z\nuntil=%s\nthread=T-x\n' "$(date -u -d '+30 minutes' +%FT%TZ)" >"$MK"
+rc=0; upgrade_to "$T/v2" || rc=$?
+[ "$rc" = 4 ] && grep -q '结论：忙' "$T/out" || fail "28: 节点波次没到期应忙，退出码 $rc"
+unchanged 28
+grep -q '^kind=node-wave' "$MK" || fail '28: 忙的时候不该动别人的标记'
+sed -i "s/^until=.*/until=$(date -u -d '-1 minute' +%FT%TZ)/" "$MK"
+upgrade_to "$T/v2" PANDORA_CHANGE_THREAD=T-test || fail '28: 过期的标记应当没有，升级应成功'
+grep -q '^kind=panel' "$T/marker-seen" && grep -q '^thread=T-test' "$T/marker-seen" || fail "28: 升级期间应写 kind=panel 的标记：$(cat "$T/marker-seen" 2>/dev/null)"
+[ ! -e "$MK" ] || fail '28: 升级结束应删掉标记'
+
+# 29. 节点轮次进行中：pdnd-dist 留在轮次锁定的那份，新版的收进 pending-dist；自动回滚回到开轮时的版本后 pending-dist 清掉；
+#     轮次里升两次再回滚一次，pending-dist 是回滚后那一版的
+RD="$SB/var/lib/pandora-node-round"
+reset
+mkdir -p "$RD"; printf 'VERSION=v1\nSERIAL=1\n' >"$RD/round.env"; cp -a "$SB/opt/pandora/pdnd-dist" "$RD/dist"
+make_tree "$T/v2" v2.0.0 5
+upgrade_to "$T/v2" || fail '29: 升级应成功'
+[ -f "$SB/opt/pandora/pdnd-dist/manifest-v1.0.0" ] && [ ! -f "$SB/opt/pandora/pdnd-dist/manifest-v2.0.0" ] || fail '29: 轮次中 pdnd-dist 应留在锁定的那份'
+[ -f "$RD/pending-dist/manifest-v2.0.0" ] || fail '29: 新版的节点升级包应收进 pending-dist'
+dist_tight || fail '29: pdnd-dist 应收紧'
+make_tree "$T/v3" v3.0.0 6 BROKEN
+rc=0; upgrade_to "$T/v3" || rc=$?
+[ "$rc" = 2 ] || fail "29: v3 不健康应自动回滚，退出码 $rc"
+[ -f "$SB/opt/pandora/pdnd-dist/manifest-v1.0.0" ] && [ -f "$RD/pending-dist/manifest-v2.0.0" ] && [ ! -f "$RD/pending-dist/manifest-v3.0.0" ] \
+  || fail "29: 回滚到 v2 后 pending-dist 应是 v2 的：$(ls "$RD/pending-dist" 2>/dev/null)"
+run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback "$(ls -1 "$SB/var/lib/pandora-upgrade/snapshots" | sort | head -n 1)" || fail '29: 手动回滚到 v1 应成功'
+[ -f "$SB/opt/pandora/pdnd-dist/manifest-v1.0.0" ] && [ ! -e "$RD/pending-dist" ] || fail '29: 回到开轮时的版本后 pending-dist 应清掉'
+
+# 30. 报错与节点在线的判据：新版起来就冒出大量新 error → 自动回滚（回滚后的观察不把坏版本的报错算进去）；
+#     同样多的 error 但发布前 24 小时就有这条消息 → 不回滚；节点在线少了一半 → 自动回滚
+sig() { upgrade_to "$1" PANDORA_UPGRADE_SIGNAL_INTERVAL=0 PANDORA_UPGRADE_WATCH_SECONDS=3; }
+reset
+mkdir -p "$SB/var/log/pandora"; printf '{"level":"info","ts":"%s","msg":"起来了"}\n' "$(date +%Y-%m-%dT%H:%M:%S.000%z)" >"$SB/var/log/pandora/serve.log"
+make_tree "$T/v2" v2.0.0 5 ERRSPIKE
+rc=0; sig "$T/v2" || rc=$?
+[ "$rc" = 2 ] && grep -q '新出现的：「新的崩溃 N」' "$T/out" && [ "$(bin_max)" = 3 ] && [ -f "$T/running" ] \
+  || fail "30: 新报错暴增应自动回滚，退出码 $rc"
+reset
+mkdir -p "$SB/var/log/pandora"; printf '{"level":"error","ts":"%s","msg":"新的崩溃 7"}\n' "$(date -d '-1 hour' +%Y-%m-%dT%H:%M:%S.000%z)" >"$SB/var/log/pandora/serve.log"
+make_tree "$T/v2" v2.0.0 5 ERRSPIKE
+sig "$T/v2" || fail '30: 发布前就有的报错变多不该回滚'
+reset
+make_tree "$T/v2" v2.0.0 5 ONLINEDROP
+rc=0; sig "$T/v2" || rc=$?
+[ "$rc" = 2 ] && grep -q '就绪服务器 5 台，发布前 10 台' "$T/out" && [ "$(bin_max)" = 3 ] || fail "30: 节点在线少一半应自动回滚，退出码 $rc"
 
 printf 'upgrade mock: PASS\n'

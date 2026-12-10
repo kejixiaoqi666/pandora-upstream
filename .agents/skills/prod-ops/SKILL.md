@@ -90,7 +90,7 @@ ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10
 - `rollback`：切到生产现在装着的版本（`deploy.sh status` 打出的程序版本）。
 - `status`、还不知道生产版本时：切到最新一个已发布的 Release（`gh release view --json tagName -q .tagName`）。
 
-`deploy.sh` 跟着脚本跑完观察窗口（3 分钟）与守护期（27 分钟）才返回：退出码 0 成功，2 出事、已自动回滚，3 守护期里不健康而回滚要退迁移、或自动回滚退不动迁移（服务已重新起来），交给下面「发布后复查」处理。
+`deploy.sh` 跟着脚本跑完观察窗口（3 分钟）与守护期（27 分钟）才返回：退出码 0 成功，2 出事、已自动回滚，3 守护期里不健康而回滚要退迁移、或自动回滚退不动迁移（服务已重新起来），交给下面「发布后复查」处理；4 忙：节点的一波还在观察（变更标记 `/var/lib/pandora-upgrade/change-in-progress` 没到期）或另一个升级在跑，什么都没动，用一次性日程 20 分钟后再跑。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
@@ -113,7 +113,7 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 2. `get.sh` 只下载并核对发布包（`PANDORA_GET_DOWNLOAD_ONLY=1`），核 SHA256SUMS。
 3. **迁移线**：库里执行过的每个迁移新程序都要认识，新程序的最高号不低于库。对不上就拒绝、什么都不动（多半是生产在跑另一条代码线，交用户定）。
 4. 快照（程序、pdnd-dist、deploy 脚本、release.env、迁移版本）→ `pandora-backup.service` 加密备份（含配置了的异地），备份失败就停、不换程序。
-5. 停服务 → 换程序与 pdnd-dist、更新已有的 deploy 脚本 → `migrate up`（属主角色）→ `bootstrap.sh grants` → 起服务 → 90 秒内两个 readyz 200 → 观察窗口（缺省 180 秒）→ 守护期（缺省 1620 秒，同样的检查）。
+5. 停服务 → 换程序与 pdnd-dist、更新已有的 deploy 脚本 → `migrate up`（属主角色）→ `bootstrap.sh grants` → 起服务 → 90 秒内两个 readyz 200 → 观察窗口（缺省 180 秒）→ 守护期（缺省 1620 秒，同样的检查）。观察窗口与守护期里每 10 秒看服务与 readyz，每分钟按下面「什么时候自动回滚」的后两条看报错与节点在线。节点轮次进行中时不换 `pdnd-dist`（新包收进轮次目录，收轮时换上）。
 6. 第 5 步任何一步失败、或观察窗口里服务被重启过、readyz 连续两次不是 200：**自动回滚**到快照（这一版写明验证过快照那一版时只换程序，否则新版程序退迁移到快照时的版本；换回文件、收权限、起服务、再观察），退出码 2。退迁移被 Down 守卫拦住（如 00220 已有退款先到的挂账案）时不留着停服：用新版程序重新迁满、起服务，退出码 3。
 7. 守护期里同样不健康：回滚不丢数据（迁移没变，或只换程序）就自动回滚，退出码 2；要退迁移的不自动退（会丢守护期里写进新列、新表的数据），退出码 3。
 
@@ -127,16 +127,16 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 
 ## 发布后复查
 
-`upgrade` 与 `install` 自己盯头 30 分钟（3 分钟观察窗口加 27 分钟守护期：服务重启、readyz），`deploy.sh` 跑完才返回：
+`upgrade` 与 `install` 自己盯头 30 分钟（3 分钟观察窗口加 27 分钟守护期），下面「什么时候自动回滚」的三条都由脚本每分钟判，`deploy.sh` 跑完才返回：
 
-- 退出码 0：马上跑一次 `check.sh`（与发布前那一次比，看下面后两条判据），把结论报给用户；再用 building-schedules 设一次 30 分钟后的一次性复查。复查没告警只在线程里记一行、不打扰用户。
+- 退出码 0：马上跑一次 `check.sh`，把结论报给用户；再用 building-schedules 设一次 1 小时后的一次性复查（守护期之后再盯一小时日志，用户 2026-12-10 定）：看这一小时的服务端报错排行有没有新出现的类、`check.sh` 有没有告警。复查没告警只在线程里记一行、不打扰用户。
 - 退出码 2：已自动回滚。跑 `check.sh` 确认回滚后健康，`notify_user` 报版本、原因（`deploy.sh` 打出的日志），在开发项目开修复。
 - 退出码 3：服务在跑新版，但不健康而回滚要退迁移（守护期里），或自动回滚退迁移被 Down 守卫拦住。`notify_user` 报原因与影响，在开发项目开修复（代码 → 新版本）；退迁移的手动回滚照下面先问用户（用户 2026-12-08 定：这种情况不自动退迁移，交 AI 处理）。
 
-**什么时候自动回滚**（不用问，回滚后立刻报）：
+**什么时候自动回滚**（不用问，回滚后立刻报；守护期里 `upgrade.sh` 自己按这几条判，守护期之后的复查照同样的口径人判）：
 
 - 服务被 systemd 重启过（NRestarts 比发布后那一刻增加）或 readyz 不是 200，连续两次检查；
-- 最近 5 分钟 error 级日志比发布前同口径多出 10 倍且超过 50 条，同一条 msg 是新版才出现的；
+- 最近 5 分钟 error 级日志比发布前同口径多出 10 倍且超过 50 条，其中有发布前 24 小时没出现过的 msg；
 - 就绪服务器在线数比发布前少了 20% 以上（节点集体掉线）。
 
 这时跑 `deploy.sh rollback`。快照的迁移版本与当前相同（这个版本没加迁移）时直接回；这一版发版时验证过上一版的程序跑得了新表结构（`deploy.sh status` 的程序那一版 `release.env` 里 `PANDORA_ROLLBACK_SWAP_FROM` 等于快照那一版）时，也直接回，只换程序、迁移留着（RUNBOOK 第 10 章「只换程序的回滚」）；**其余要退迁移的停下问用户**（退迁移会丢新列、新表里的数据），
@@ -158,7 +158,7 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
 
 ## 节点在线升级
 
-什么时候升、挑哪几台、观察多久、出事怎么停，只看 release skill 第 4 节「升级节点」；这里是工具。`node-upgrade.sh` 在运维 orb 里跑（先 `connect.sh`，root）：经 root 的 SSH 在面板机本机调后台接口（127.0.0.1:9001），用 secret `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` 登录（只走标准输入，用完登出），等每台的结局（`server_upgrades`，RUNBOOK 第 17 章），再观察 5 分钟看还在不在线。生产面板机上只读（只读事务查 `server_upgrades`）；改的是节点机上的程序，走后台的在线升级，与在后台点「升级到 vX」相同。
+什么时候升、分几波、出事怎么停，只看 release skill 第 4 节「升级节点」；这里是工具。`node-upgrade.sh` 在运维 orb 里跑（先 `connect.sh`，root）：经 root 的 SSH 在面板机本机调后台接口（127.0.0.1:9001），用 secret `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` 登录（只走标准输入，用完登出），等每台的结局（`server_upgrades`，RUNBOOK 第 17 章），再观察 5 分钟看还在不在线。轮次子命令把同目录的 `node-round.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/` 再调：它管变更标记、轮次状态（`/var/lib/pandora-node-round/`，巡检账号读得到）、锁定的节点升级包，以及临时定时器 `pandora-node-gate.timer` 每分钟跑的健康闸（判据在它的头注释）。生产面板机上除了这几样只读；改的是节点机上的程序，走后台的在线升级，与在后台点「升级到 vX」相同。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
@@ -166,13 +166,18 @@ bash .agents/skills/prod-ops/node-upgrade.sh list                       # 全部
 bash .agents/skills/prod-ops/node-upgrade.sh upgrade <服务器 id> <服务器 id>   # 一次最多 50 台
 bash .agents/skills/prod-ops/node-upgrade.sh status <服务器 id> <服务器 id>    # 观察期复查：在线、二进制没被换回、在跑的节点数没少
 bash .agents/skills/prod-ops/node-upgrade.sh rollback <服务器 id>             # 上节点机装回 .prev（RUNBOOK 17.3），口令取 NODE_SSH_PASSWORD
+bash .agents/skills/prod-ops/node-upgrade.sh round-start                     # 开一轮：锁定节点升级包、挑 5 台金丝雀、升第 1 波
+bash .agents/skills/prod-ops/node-upgrade.sh round-next                      # 到点就开下一波或收轮，没到点只说还差什么
+bash .agents/skills/prod-ops/node-upgrade.sh round-status                    # 轮次与健康闸；健康闸定时器没了（面板机重启过）就重新起
+bash .agents/skills/prod-ops/node-upgrade.sh round-stop [<服务器 id>…]        # 停下这一轮：退回判坏的与给出的，记这个版本失败
 ```
 
-退出码：0 正常；1 出错（含名单里有现在不能升的服务器，整批不发）；2 有一台没升成但仍以旧版在线（没发出去、`failed`、`rolled_back`：节点自己装回了旧版）；3 要处理（`timed_out`、`rollback_failed`、升级后掉线、二进制被换回、在跑的节点比升级前少、回退没成；`status` 还有最近一次升级是失败或超时、这台没有成功后的基线）；4 登不进后台（登录被限频是 1，过 15 分钟再跑）；5 夜里拒绝发起。只有观察期过后任务仍是 `succeeded`、二进制没变、在线且在跑的节点没少，才记下升级后的基线。输出里的地址已换成 `<地址>`、`<IP>`，最后一行是结论。
+退出码：0 正常；1 出错（含名单里有现在不能升的服务器，整批不发；开轮时这个版本上一轮失败过）；2 有一台没升成但仍以旧版在线（没发出去、`failed`、`rolled_back`：节点自己装回了旧版）；3 要处理（`timed_out`、`rollback_failed`、升级后掉线、二进制被换回、在跑的节点比升级前少、回退没成；`status` 还有最近一次升级是失败或超时、这台没有成功后的基线）；4 登不进后台（登录被限频是 1，过 15 分钟再跑）；5 夜里拒绝发起；6 忙（面板在升级或别的变更没到期，20 分钟后再试）。只有观察期过后任务仍是 `succeeded`、二进制没变、在线且在跑的节点没少，才记下升级后的基线。输出里的地址已换成 `<地址>`、`<IP>`，最后一行是结论。
 
 - **退出码 4（两步验证、人机验证、账号口令不对、被拦）**：停下，在线程里问 xiaobai 怎么给 AI 一个可用的登录方式（比如单开一个不开两步验证的管理员、换一个口令），不要绕过：不在面板机上改库、不关人机验证、不另造登录口子。口令不对时不连着重试（同一账号第 11 次失败起锁 15 分钟，会把人也锁在外面）。
 - **退出码 3 里升级后掉线、二进制被换回、在跑的节点少了**：隔 5 分钟再跑一次 `status`（心跳 90 秒才判失联，一次抖动不算），还在就对那台跑 `rollback`。`rollback` 退出码 3（没有 `NODE_SSH_PASSWORD`、SSH 连不上、没有 `.prev`）就交给 xiaobai：经 Komari 或重跑接入命令（RUNBOOK 17.3），不在线程里临时拼命令。
 - 选试点要「只有 IPv6」的那台：`list` 的「只记了v6」只说明面板记到的是 IPv6（双栈机器多半也只记到 v6，见 RUNBOOK 与节点模块规则），选定前上机核对 `ip -4 route show default` 为空。
+- 健康闸判坏、或 5 分钟没跑（面板机重启后定时器没了）时，`healthcheck.sh` 的心跳带 `gate=bad`（`gate_server` 是判坏的服务器 id，逗号分隔），探测站叫醒值班线程：判坏跑 `round-stop`，没跑跑 `round-status`（会重新起定时器）。`round-stop` 里某台退不回去（退出码 3）照上一条交 xiaobai。
 - 升级前后的事实存在本 orb 的 `.amp/in/orb-backup/node-upgrade/`（每台一个 json，`status` 拿它比），换了 orb 就没有了：`status` 退回按「在跑的节点数不少于在役数」判，二进制换没换回看后台的「最近一次升级」与版本。
 
 **`pandora-geoip.service` failed**（DB-IP 库装不上）不回滚、不在面板机上手工下载：`journalctl -u pandora-geoip.service -n 50 --no-pager` 看原因。404 是钉的月份被 DB-IP 下架了（只留两个月），已装的库照用，报告用户、出一个换了钉的版本；网络失败第二天自动重试；摘要不一致会另推告警，报告用户、交开发核实上游文件。见 RUNBOOK 第 20 章。
