@@ -24,7 +24,8 @@
 #
 # 只动面板自己的文件：/opt/pandora/bin/pandora、/opt/pandora/pdnd-dist/、/opt/pandora/release.env，以及
 # /opt/pandora/deploy/ 里已有的同名脚本（换成发布包里的版本，不新增）。不碰系统包、PostgreSQL / Redis / nginx 配置、
-# systemd 单元、geoip、防火墙：面板机可能和别的业务共用，这些变了走 install.sh 并先问用户。
+# systemd 单元、geoip、防火墙：面板机可能和别的业务共用，这些变了走 install.sh（和 upgrade 一样照常升级、出事自动回滚，不另外问用户；
+# 什么时候要问见 release skill「谁来点头」）。
 # 「变没变」按 install.sh 留下的安装记录 /opt/pandora/install.sha256（它最后一次装的发布包的 SHA256SUMS）判：新包里只有
 # install.sh 才装的文件（INSTALL_OWNED_RE：systemd 单元、nginx 模板与渲染器、PostgreSQL 调参、logrotate、geoip、安装器）
 # 与记录有一处不同，或者没有这份记录（install.sh 还没写过它的旧安装），就在改任何东西之前拒绝，列出是哪些文件，提示改用
@@ -346,7 +347,7 @@ install_drift() {
 
 # 走 install 的命令（拒绝时给出）：面板机上直接跑，或 agent 经 prod-ops 的 deploy.sh
 install_hint() {
-  printf '面板机上 upgrade.sh install %s，agent 用 .agents/skills/prod-ops/deploy.sh install %s（先问用户；要退迁移时另加 PANDORA_UPGRADE_CONFIRM_DOWN=1）' "$1" "$1"
+  printf '面板机上 upgrade.sh install %s，agent 用 .agents/skills/prod-ops/deploy.sh install %s（走 install 本身不用另外问用户，问不问照 release skill「谁来点头」；要退迁移时另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，须先问用户）' "$1" "$1"
 }
 
 # 新包改了 install.sh 才装的东西就停下：upgrade.sh 只换程序，单元、nginx、geoip 会和新程序对不上
