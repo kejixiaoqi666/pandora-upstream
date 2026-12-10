@@ -25,11 +25,12 @@ func (p *routedDataPlane) sniffs(r *Runtime, meta route.Meta) bool {
 // 不为它等 DNS；这里已在嗅探包装自己的 goroutine 里。解析结果放进交回的 ctx，按嗅探后的 meta 再分流时复用，不问第二次。
 func dialMeta(ctx context.Context, cur *Runtime, orig, sniffed route.Meta) (route.Meta, context.Context) {
 	tag, _, routed := cur.route(ctx, orig)
-	ctx = outbound.WithRouted(ctx, routed)
 	if tag == BlockTag {
-		return orig, ctx
+		return orig, outbound.WithRouted(ctx, routed)
 	}
-	return sniffed, ctx
+	// 交回的只当解析结果复用（All）：嗅探后的分流若又按 IP 类规则判，会用它自己的 Use 覆盖；命中不看 IP 的规则时
+	// 直连按全部地址连，不沿用嗅探前那条 IP 类规则收窄的 Use。
+	return sniffed, outbound.WithRouted(ctx, routed.Unrestricted())
 }
 
 // sniffedDomain 返回嗅探补进 meta 的域名（客户端给了域名时不补，返回空）。
