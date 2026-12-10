@@ -39,8 +39,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       className={cx(css.button, css[variant], css[size], block && css.block, busy && css.busy, className)}
       {...rest}
     >
-      {busy && <span className={css.spinner} aria-hidden="true" />}
-      {icon && !busy && <HugeiconsIcon icon={icon} size={15} strokeWidth={1.6} aria-hidden="true" />}
+      {/* 转圈与图标都常驻、用 hidden 与 CSS 切换：按需插入会插在文字节点前面，整页翻译把那个文本节点换掉后 insertBefore 抛错、整页崩 */}
+      <span className={css.spinner} aria-hidden="true" hidden={!busy} />
+      {icon && <HugeiconsIcon icon={icon} size={15} strokeWidth={1.6} aria-hidden="true" className={css.lead} />}
       {children}
     </button>
   )

@@ -175,6 +175,11 @@
   cursor: progress;
 }
 
+/* 进行中转圈顶替文字前的图标 */
+.busy .lead {
+  display: none;
+}
+
 .spinner {
   width: 14px;
   height: 14px;

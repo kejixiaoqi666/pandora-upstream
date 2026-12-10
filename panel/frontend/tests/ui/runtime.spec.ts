@@ -764,3 +764,32 @@ test('customer：首屏侧栏品牌用服务端写的站点名，不先闪默认
   expect(text, '首屏侧栏品牌没用服务端写的站点名').toContain(BRAND)
   await context.close()
 })
+
+// 浏览器整页翻译（Chrome 自带翻译、翻译插件）把每个文本节点从原处拿掉、换成 <font> 包着的译文，React 记着的还是原节点。
+// 这之后 React 往这类文本前面插新节点（按钮进行中的转圈插在「登录」前面）就抛 NotFoundError: insertBefore，整页崩掉。
+// 12-10 生产上 Windows Chrome 的用户每次登录失败都报这一条（err-ae573a7d2edf）
+test('customer：整页翻译换掉文字后，登录失败照常提示、页面不崩', async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: baseURL('customer'), viewport: { width: 1280, height: 812 }, colorScheme: 'light' })
+  const page = await context.newPage()
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/#/login')
+  await page.getByLabel('邮箱').fill('nobody@example.test')
+  await page.getByLabel('密码', { exact: true }).fill('wrong-password-1')
+  const translated = await page.evaluate(() => {
+    const walk = document.createTreeWalker(document.getElementById('root')!, NodeFilter.SHOW_TEXT)
+    const texts: Text[] = []
+    while (walk.nextNode()) if (walk.currentNode.nodeValue?.trim()) texts.push(walk.currentNode as Text)
+    for (const t of texts) {
+      const font = document.createElement('font')
+      font.textContent = `${t.nodeValue} (translated)`
+      t.replaceWith(font)
+    }
+    return texts.length
+  })
+  expect(translated, '登录页上没有可翻译的文字').toBeGreaterThan(0)
+  await page.locator('form button[type=submit]').click()
+  await expect(page.getByText('邮箱或密码不正确')).toBeVisible()
+  expect(errors, '翻译后提交登录时页面报错').toEqual([])
+  await context.close()
+})

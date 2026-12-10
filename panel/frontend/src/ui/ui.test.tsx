@@ -27,6 +27,8 @@ import {
 
 const html = (node: ReactElement) => renderToStaticMarkup(node)
 const noop = () => {}
+// 禁用的按钮：开标签后可以先有常驻、hidden 的转圈，再是文字
+const disabledButton = (label: string) => new RegExp(`<button[^>]*disabled=""[^>]*>(?:<span[^>]*></span>)?${label}`)
 
 describe('Button', () => {
   it('defaults to type="button" so it never submits a form by accident', () => {
@@ -323,7 +325,7 @@ describe('data views', () => {
     expect(first).toContain('第 1 / 3 页 · 共 120 条')
     expect(first.match(/disabled=""/g)).toHaveLength(1)
     const last = html(<Pager total={120} limit={50} offset={100} onChange={noop} />)
-    expect(last).toMatch(/<button[^>]*disabled=""[^>]*>下一页/)
+    expect(last).toMatch(disabledButton('下一页'))
   })
 
   it('Pager opt-in: jump adds first / last and a page box, sizes adds a per-page select; default markup stays', () => {
@@ -336,13 +338,13 @@ describe('data views', () => {
     for (const word of ['首页', '末页', '跳转', 'aria-label="跳转到第几页"', 'aria-label="每页条数"', '25 条/页']) expect(rich).toContain(word)
     // 第一页：首页、上一页灰着；末页可点
     const first = html(<Pager total={4410} limit={25} offset={0} onChange={noop} jump />)
-    expect(first).toMatch(/<button[^>]*disabled=""[^>]*>首页/)
-    expect(first).toMatch(/<button[^>]*disabled=""[^>]*>上一页/)
-    expect(first).not.toMatch(/<button[^>]*disabled=""[^>]*>末页/)
+    expect(first).toMatch(disabledButton('首页'))
+    expect(first).toMatch(disabledButton('上一页'))
+    expect(first).not.toMatch(disabledButton('末页'))
     // 最后一页：下一页、末页灰着
     const last = html(<Pager total={4410} limit={25} offset={4400} onChange={noop} jump />)
-    expect(last).toMatch(/<button[^>]*disabled=""[^>]*>末页/)
-    expect(last).toMatch(/<button[^>]*disabled=""[^>]*>下一页/)
+    expect(last).toMatch(disabledButton('末页'))
+    expect(last).toMatch(disabledButton('下一页'))
   })
 
   it('Pager with sizes still offers the select on a single page, but hides when even the smallest size fits', () => {

@@ -76,7 +76,8 @@ export function Btn(props: BtnProps) {
       className={btnClass(tone, size, grow, full, busy, className)}
       {...buttonRest}
     >
-      {busy && <span className={css.spinner} aria-hidden="true" />}
+      {/* 转圈常驻、不忙时 hidden：按需插入会插在文字节点前面，整页翻译把那个文本节点换掉后 insertBefore 抛错、整页崩 */}
+      <span className={css.spinner} aria-hidden="true" hidden={!busy} />
       {children}
     </button>
   )
