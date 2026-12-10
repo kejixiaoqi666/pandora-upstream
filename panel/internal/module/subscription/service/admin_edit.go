@@ -59,6 +59,12 @@ func (s *Service) AdminSetPeriodEnd(ctx context.Context, subID uuid.UUID, end ti
 		if !ok {
 			return ErrStateChanged
 		}
+		// 延后算延期，重新计时（解除系统暂停、不活跃判定从现在算）；提前不是延期，不动
+		if end.After(prev) {
+			if err := s.restartInactivity(ctx, m.ID); err != nil {
+				return err
+			}
+		}
 
 		quotas, err := s.repo.QuotasBySubscriptions(ctx, []uuid.UUID{m.ID}, true)
 		if err != nil {

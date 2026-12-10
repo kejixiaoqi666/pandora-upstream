@@ -1,6 +1,7 @@
 package service
 
-// 订阅不活跃暂停的 PG 集成测试：预告 → 暂停 → 拉取回提示 → 自助恢复；手动暂停的恢复权限；豁免；续费重新计时。
+// 订阅不活跃暂停的 PG 集成测试：预告 → 暂停 → 拉取回提示 → 自助恢复；预告后又用起来再不用时重新预告；
+// 手动暂停的恢复权限；豁免；续费、后台换套餐、后台延后到期、分销首次激活重新计时。
 
 import (
 	"context"
@@ -39,9 +40,15 @@ type fakeInactNotifier struct {
 	sent []InactivityNotice
 }
 
+// Inactivity 照 notify 的去重键（种类 + 订阅 + 轮次）去重：撞键的什么都不记，与真通知一样被吞掉。
 func (f *fakeInactNotifier) Inactivity(_ context.Context, n InactivityNotice) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	for _, o := range f.sent {
+		if o.Paused == n.Paused && o.SubscriptionID == n.SubscriptionID && o.Round == n.Round {
+			return nil
+		}
+	}
 	f.sent = append(f.sent, n)
 	return nil
 }
@@ -242,5 +249,127 @@ func TestInactivityExemptAndRenewPG(t *testing.T) {
 	}
 	if by, _ := pauseState(t, de.env, ctx, sub.ID); by != "" {
 		t.Fatalf("续费后应解除系统暂停: %q", by)
+	}
+}
+
+// 预告后又用起来、过一阵又不用：第二次预告是新的一轮，不能被第一次的去重键吞掉（否则用户只收到过第一次预告就被停）。
+func TestInactivityRewarnAfterReusePG(t *testing.T) {
+	de, ctx, _, sub, _ := setupPull(t)
+	usage := &fakeInactUsage{bytes: map[uuid.UUID]int64{sub.ID: 50 << 20}}
+	nt := &fakeInactNotifier{}
+	de.svc.UseInactivity(&fakeInactSettings{p: settingssvc.InactivityPause{Enabled: true, Days: 15, ThresholdMB: 100}}, usage, nt)
+	de.exec(t, ctx, `UPDATE subscriptions SET created_at = now() - interval '20 days' WHERE id = ?`, sub.ID)
+
+	if _, err := de.svc.RunInactivityPause(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(nt.of(sub.ID)) != 1 {
+		t.Fatalf("第一次预告: %+v", nt.of(sub.ID))
+	}
+	// 收到预告后用起来了（300MB ≥ 100MB）：清掉预告
+	usage.bytes[sub.ID] = 300 << 20
+	if _, err := de.svc.RunInactivityPause(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, warned := pauseState(t, de.env, ctx, sub.ID); warned {
+		t.Fatal("用起来后应清掉预告")
+	}
+	// 25 天后又不用了（清预告时重置的判定起点往回挪 25 天模拟时间过去）：应再收到一次预告
+	de.exec(t, ctx, `UPDATE subscriptions SET inactivity_from = inactivity_from - interval '25 days' WHERE id = ?`, sub.ID)
+	usage.bytes[sub.ID] = 10 << 20
+	if _, err := de.svc.RunInactivityPause(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, warned := pauseState(t, de.env, ctx, sub.ID); !warned {
+		t.Fatal("再次不用应记预告")
+	}
+	ns := nt.of(sub.ID)
+	if len(ns) != 2 || ns[1].Paused {
+		t.Fatalf("应收到两次预告（第二次是新一轮），实际 %d 条: %+v", len(ns), ns)
+	}
+}
+
+// 后台换套餐、后台把到期延后、分销首次激活都按「续费、延期、换套餐重新计时」：解除系统暂停、判定起点从现在算、清预告。
+// 后台把到期提前不是延期，不动。
+func TestInactivityRestartOnAdminAndResellerPG(t *testing.T) {
+	de, ctx, user, sub, _ := setupPull(t)
+	de.svc.UseInactivity(&fakeInactSettings{p: settingssvc.InactivityPause{Enabled: true, Days: 15, ThresholdMB: 100}}, &fakeInactUsage{}, &fakeInactNotifier{})
+	de.svc.UseResellerBrands(fakeBrands{name: "星河加速"})
+	admin := newUser(t, de.env, ctx)
+	actx := adminCtx(ctx, admin)
+	start := time.Now().Add(-time.Second)
+
+	// stale 把这一份做成「30 天前起算、已预告、被系统暂停」
+	stale := func(id uuid.UUID) {
+		de.exec(t, ctx, `UPDATE subscriptions SET created_at = now() - interval '30 days', inactivity_from = now() - interval '30 days',
+		                 inactivity_warned_at = now() - interval '4 days', paused_at = now() - interval '1 day', paused_by = 'system' WHERE id = ?`, id)
+	}
+	// restarted 报告判定起点是否已重置到这次测试开始之后、预告与系统暂停都已清掉
+	restarted := func(id uuid.UUID) bool {
+		t.Helper()
+		var from *time.Time
+		if err := de.row(ctx, `SELECT inactivity_from FROM subscriptions WHERE id = ?`, id).Scan(&from); err != nil {
+			t.Fatal(err)
+		}
+		by, warned := pauseState(t, de.env, ctx, id)
+		return from != nil && from.After(start) && by == "" && !warned
+	}
+
+	// 后台换套餐（同类型）
+	toPlan, toVersion := newPlan(t, de.env, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(20 * gib)})
+	de.exec(t, ctx, `UPDATE plans SET status = 'active', current_version_id = ? WHERE id = ?`, toVersion, toPlan)
+	stale(sub.ID)
+	if _, err := de.svc.AdminChangePlan(actx, sub.ID, toPlan); err != nil {
+		t.Fatalf("后台换套餐: %v", err)
+	}
+	if !restarted(sub.ID) {
+		t.Fatal("后台换套餐应重新计时")
+	}
+
+	// 后台把到期提前：不动
+	var end time.Time
+	if err := de.row(ctx, `SELECT current_period_end FROM subscriptions WHERE id = ?`, sub.ID).Scan(&end); err != nil {
+		t.Fatal(err)
+	}
+	stale(sub.ID)
+	if _, err := de.svc.AdminSetPeriodEnd(actx, sub.ID, end.Add(-24*time.Hour), "后台调整到期提前"); err != nil {
+		t.Fatalf("后台提前到期: %v", err)
+	}
+	if by, _ := pauseState(t, de.env, ctx, sub.ID); by != PausedBySystem {
+		t.Fatalf("提前到期不是延期，系统暂停应保留: %q", by)
+	}
+	// 后台把到期延后：重新计时
+	if _, err := de.svc.AdminSetPeriodEnd(actx, sub.ID, end.AddDate(0, 0, 30), "后台调整到期补偿"); err != nil {
+		t.Fatalf("后台延后到期: %v", err)
+	}
+	if !restarted(sub.ID) {
+		t.Fatal("后台延后到期应重新计时")
+	}
+
+	// 分销订阅压了 30 天库存后第一次被客户端拉：从激活那一刻起算
+	planID, versionID := newPlan(t, de.env, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(10 * gib)})
+	rs, err := de.svc.Provision(ctx, Provision{
+		UserID: user, PlanID: planID, PlanVersionID: versionID,
+		Price: monthly(), Actor: Actor{Kind: ActorSystem}, Reseller: true,
+	})
+	if err != nil {
+		t.Fatalf("开分销订阅: %v", err)
+	}
+	if _, err := de.svc.AdminSaveDomainConfig(actx, []DomainGroupInput{
+		{Name: "分销", IsReseller: true, Domains: []Domain{{BaseURL: "https://reseller-sub.example.test", Weight: 1}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	de.exec(t, ctx, `UPDATE subscriptions SET created_at = now() - interval '30 days' WHERE id = ?`, rs.ID)
+	if _, err := pull(de, ctx, de.tokenOf(t, ctx, rs.ID), testPrefix); err != nil {
+		t.Fatalf("客户端第一次拉取: %v", err)
+	}
+	var pending bool
+	var from *time.Time
+	if err := de.row(ctx, `SELECT activation_pending, inactivity_from FROM subscriptions WHERE id = ?`, rs.ID).Scan(&pending, &from); err != nil {
+		t.Fatal(err)
+	}
+	if pending || from == nil || !from.After(start) {
+		t.Fatalf("分销首次激活应从激活时刻起算: pending=%v from=%v", pending, from)
 	}
 }

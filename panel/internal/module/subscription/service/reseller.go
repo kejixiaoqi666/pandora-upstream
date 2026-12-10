@@ -105,6 +105,10 @@ func (s *Service) activateOnFirstUse(ctx context.Context, subID uuid.UUID) (firs
 		if err := s.shiftQuotaWindows(ctx, m.ID, shift); err != nil {
 			return err
 		}
+		// 客户从这一刻才开始用：不活跃判定也从这里算，否则压过库存的一激活就按开通时刻判、马上被预告
+		if err := s.restartInactivity(ctx, m.ID); err != nil {
+			return err
+		}
 		from := StatusActive
 		if err := s.writeEvent(ctx, m.ID, EventFirstUse, &from, StatusActive, Actor{Kind: ActorSystem}, nil, map[string]any{
 			"shift_seconds": int64(shift / time.Second),

@@ -87,7 +87,7 @@ RETURNING id`, at, at, ids, allowed).Scan(&rows).Error
 	return out, nil
 }
 
-// RestartInactivity 续费、换套餐等「用户还要用」的动作：解除系统暂停、判定起点重置为 at、清预告。
+// RestartInactivity 续费、延期、换套餐（含后台）、分销首次激活等「用户还要用」的动作：解除系统暂停、判定起点重置为 at、清预告。
 // 分销商与后台手动的暂停不动（那是人为决定）。
 func (r *Repo) RestartInactivity(ctx context.Context, id uuid.UUID, at time.Time) error {
 	err := r.d.Conn(ctx).Exec(`
@@ -114,10 +114,11 @@ func (r *Repo) MarkInactivityWarned(ctx context.Context, id uuid.UUID, at time.T
 	return res.RowsAffected == 1, mapErr(res.Error)
 }
 
-// ClearInactivityWarned 清掉本轮预告（预告后又用起来了、或改成豁免）。
-func (r *Repo) ClearInactivityWarned(ctx context.Context, id uuid.UUID) error {
+// ClearInactivityWarned 清掉本轮预告（预告后又用起来了、或改成豁免），判定起点同时重置为 at：
+// 起点就是通知去重键里的轮次，不换的话同一轮再次不用时第二次预告会被去重吞掉，标记照记、3 天后照停。
+func (r *Repo) ClearInactivityWarned(ctx context.Context, id uuid.UUID, at time.Time) error {
 	return mapErr(r.d.Conn(ctx).Exec(
-		`UPDATE subscriptions SET inactivity_warned_at = NULL WHERE id = ? AND inactivity_warned_at IS NOT NULL`, id).Error)
+		`UPDATE subscriptions SET inactivity_warned_at = NULL, inactivity_from = ? WHERE id = ? AND inactivity_warned_at IS NOT NULL`, at, id).Error)
 }
 
 // PausedRow 是后台「已暂停」列表的一行。

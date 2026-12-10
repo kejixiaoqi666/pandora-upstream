@@ -4,8 +4,10 @@ package service
 // 暂停只挡订阅拉取（回提示节点），到期照走、名单不动；拉订阅本身不算用量。
 //   - 来源：system 巡检、reseller 分销商手动、admin 后台手动。系统暂停用户可在用户端自助恢复；手动暂停只能由同来源或后台恢复。
 //   - 豁免：管理员订阅天然豁免；每份订阅可在后台设「豁免」（如测试订阅），只有后台能改。
-//   - 宽限：判定起点 = coalesce(inactivity_from, created_at)，恢复、续费、换套餐时重置为当下；满一个窗口才判。
+//   - 宽限：判定起点 = coalesce(inactivity_from, created_at)，恢复、续费、延期、换套餐（含后台）、后台把到期延后、
+//     分销首次激活时重置为当下；满一个窗口才判。
 //   - 预告：用量不足先发一次预告（inactivity_warned_at），预告满 warnLead 且满窗口才暂停：刚开启开关时不会不打招呼直接停一批人。
+//     预告后又用起来（或改成豁免）清掉预告并把起点重置为当下：起点是通知去重键里的轮次，下次再不用时是新的一轮、照常预告。
 
 import (
 	"context"
@@ -138,8 +140,8 @@ func (s *Service) RunInactivityPause(ctx context.Context) (InactivityStats, erro
 			st.Checked++
 			if traffic[c.ID] >= threshold {
 				if c.WarnedAt != nil {
-					// 预告后又用起来了：清掉预告，下次再不用时重新预告
-					if err := s.repo.ClearInactivityWarned(ctx, c.ID); err != nil {
+					// 预告后又用起来了：清掉预告、开新一轮，下次再不用时重新预告
+					if err := s.repo.ClearInactivityWarned(ctx, c.ID, now); err != nil {
 						return st, subErr(err)
 					}
 				}
@@ -421,7 +423,7 @@ func (s *Service) SetInactivityExempt(ctx context.Context, id uuid.UUID, exempt 
 			return subErr(err)
 		}
 		if exempt {
-			if err := s.repo.ClearInactivityWarned(ctx, m.ID); err != nil {
+			if err := s.repo.ClearInactivityWarned(ctx, m.ID, s.clock()); err != nil {
 				return subErr(err)
 			}
 		}
@@ -429,7 +431,7 @@ func (s *Service) SetInactivityExempt(ctx context.Context, id uuid.UUID, exempt 
 	})
 }
 
-// restartInactivity 续费、延期、换套餐后调用（调用方事务里）：解除系统暂停、判定起点从现在重新算。
+// restartInactivity 续费、延期、换套餐（含后台）、后台把到期延后、分销首次激活后调用（调用方事务里）：解除系统暂停、判定起点从现在重新算。
 func (s *Service) restartInactivity(ctx context.Context, id uuid.UUID) error {
 	return subErr(s.repo.RestartInactivity(ctx, id, s.clock()))
 }

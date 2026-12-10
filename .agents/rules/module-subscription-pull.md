@@ -64,6 +64,7 @@ globs:
 - 暂停的是拉取，不是时间：`subscriptions.paused_at/paused_by`（迁移 00222）非空时 `PullByTokenHash` 判 `pullPaused`，走过期提示同一形状（`res.Expired = true`，不给续费页），记 `FetchPaused`；到期日照走，节点名单不动；导入页 `paused` 字段单独提示
 - 来源 `paused_by`：`system` 长期未用（用户在用户端 `POST v1/me/subscriptions/:id/resume` 自己恢复）/ `reseller` 分销商（分销商或后台恢复）/ `admin` 后台（只有后台恢复）；分销商能恢复 system 与 reseller 的
 - 判定（`service/inactivity.go` `RunInactivityPause`，worker 每小时）：settings `subscription.inactivity_pause`（缺省关；天数 7–90、门槛 1–102400 MB）开着时，满一个窗口（从开通、续费、延期、换套餐或恢复起算，`coalesce(inactivity_from, created_at)`）节点流量低于门槛的先发预告（`subscription.inactive_warning`）、3 天后仍不足才停（`subscription.inactive_paused`）；拉订阅本身不算使用
+- 预告后又用起来（或改成豁免）：`ClearInactivityWarned` 清预告并把判定起点重置为当下。起点的 Unix 秒就是通知去重键里的轮次（`inactive-warn:<订阅>:<轮次>`），不换的话同一轮再次不用时第二次预告被去重吞掉、标记照记、3 天后照停（守卫 `TestInactivityRewarnAfterReusePG`）
 - 不判：管理员的订阅、`inactivity_exempt` 豁免（只有后台 `PUT v1/subscriptions/:id/inactivity-exempt` 能改）、已暂停、已停用
-- 续费、延期、换套餐 `restartInactivity`：解除 system 暂停并重新计时；手动暂停不因续费解除
+- 续费、延期、换套餐 `restartInactivity`：解除 system 暂停并重新计时；手动暂停不因续费解除。同一口径接在后台换套餐 `AdminChangePlan`、后台把到期延后的 `AdminSetPeriodEnd`（提前不算延期，不动）、分销首次激活 `activateOnFirstUse` 上（守卫 `TestInactivityRestartOnAdminAndResellerPG`）
 - 后台：`GET/PUT v1/subscription-inactivity`、`POST …/preview`（开启前看会停多少份）、`GET …/paused`（按来源筛）、`POST …/resume {ids}` 批量恢复、`POST v1/subscriptions/:id/pause`；分销 `POST v1/me/reseller/subscriptions/:id/pause|resume`，列表 `state=paused` 筛

@@ -117,6 +117,10 @@ func (s *Service) AdminChangePlan(ctx context.Context, subID, planID uuid.UUID) 
 		if !ok {
 			return ErrStateChanged
 		}
+		// 换套餐重新计时（与用户换套餐同一口径）：解除系统暂停、不活跃判定从现在算
+		if err := s.restartInactivity(ctx, m.ID); err != nil {
+			return err
+		}
 		s.rtChanged(ctx, tableSubscriptions, realtime.OpUpdate, m.ID, m.UserID)
 		s.notifyRoster(ctx, m.ID)
 
