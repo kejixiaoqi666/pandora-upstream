@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# orb 每次睡醒（以及第一次启动）时 Amp 执行，最多等 10 秒：只把数据基座拉起来，不装东西、不构建。
+# orb 每次睡醒（以及第一次启动）时 Amp 执行，最多等 10 秒：把数据基座拉起来，不装东西、不在前台构建
+# （setup 的预热没做完时在后台补，见下）。
 # 两个容器带 restart: unless-stopped（panel/dev/docker-compose.orb.yml），docker 守护进程起来它们就起来；
 # 这里补的是守护进程没起、容器被手动停掉这两种情况。真面板的受管服务（pandora-serve 等）由 Amp 自己拉起，
 # 起得比库早时会按失败重启；仍不对就在仓库根跑 bash .agents/skills/dev-server/ensure-dev-server.sh。
@@ -11,6 +12,14 @@ is_orb || exit 0 # 只给 orb 用：本机睡醒不归这里管
 is_ops && exit 0 # 运维项目没有数据基座（setup 在那里不装、并停掉旧快照里的）
 
 [ -f panel/dev/.env ] || exit 0 # setup 还没跑完（或跳过了），没有数据基座可拉
+
+# setup 的预热到了限时（见 .agents/setup 第 10 步，留下 pending）：在后台低优先级补完，不挡 agent 开工。
+# prewarm.sh 自带 flock 与每个 HEAD 一次的记号，补完删 pending；agent 之后换提交不再触发。
+pending=$HOME/.cache/pandora-prewarm/pending
+if [ -f "$pending" ]; then
+  setsid nice -n 19 ionice -c 3 bash .agents/lib/prewarm.sh </dev/null >/dev/null 2>&1 &
+fi
+
 sudo systemctl start docker
 dev_compose_args
 (cd panel && timeout 8 sudo docker compose "${DEV_COMPOSE[@]}" up -d --quiet-pull >/dev/null 2>&1) ||
