@@ -36,8 +36,12 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 ## 交互
 
 - 交互用中文，代码注释用中文。
-- 工程取舍按上面的原则自己定并说明理由；产品规则交用户定。
-- 只在三种情况停下来问用户：没有用户就无法继续；破坏性操作（删数据、改本仓库以外的任何东西）；升级带不在事务里的数据库迁移（`NO TRANSACTION`）的版本到生产。其余版本发版、升级生产都不问，升完通知用户（release skill「谁来点头」）。其余照做，包括动钱任务的规则卡，不停下等确认。
+- 只在四种情况停下来问用户，其余照做、做完说明（动钱任务的规则卡也不停下等确认）：
+  1. 产品规则没定，猜错就白做。已定的直接做；工程取舍按上面的原则自己定并说明理由。外部 PR 等 xiaobai 拍板（pr-intake skill）也算这一条。
+  2. 破坏性操作：删数据、改本仓库以外的任何东西。
+  3. 把带不在事务里的迁移（`NO TRANSACTION`）的版本升级到生产。
+  4. 手动的、要退迁移的生产回滚。
+- 合 `dev`、出 Release、升级其余版本都不问，升完通知用户；谁在什么时候点头以 release skill「谁来点头」为准。
 
 ## 规则文件
 
@@ -61,28 +65,26 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 ## 生产环境
 
 - 生产面板机、生产后台、节点机与 Komari 的凭据只放在运维项目 `xiaobai/pandora-ops` 的 secret 里（同一个仓库，基准分支 `main`）；开发项目 `xiaobai/pandora` 的线程拿不到。看生产、升级生产、回滚、节点重装都在运维项目的线程里做，写代码回开发项目。
-- agent 经 SSH 连生产面板机，做法在 prod-ops skill：`connect.sh` 连上，`check.sh` 只读巡检，`deploy.sh` 跑 `panel/deploy/upgrade.sh` 升级与回滚。
-- 生产上只看不改（用户 2026-11-30 定）：改动一律走代码 → `main` → Release → 发布脚本，发布后盯着、不健康就回滚。带不在事务里的迁移（`NO TRANSACTION`）的版本发到生产、手动的要退迁移的回滚、改数据、删东西先问用户，其余版本升完通知用户（出事由升级脚本自动回滚，release skill「谁来点头」）；机器上别的业务一律不碰。手动救火要记运维记录并事后补成代码。
+- 生产上只看不改（用户 2026-11-30 定）：改动一律走代码 → `main` → Release → 发布脚本，机器上别的业务一律不碰。连生产、巡检、升级、回滚与手动救火的做法和红线都在 prod-ops skill。
 
 ## 协作
 
 - 改代码前先读根目录的 `LESSONS.md`（错题本），记法写在它开头。
 - 拆给子代理或别的线程之前，先定好接口、数据结构、迁移（开发时用占位号，合入前由写迁移的一方定号，见 new-migration skill）和要改的文件。并行时同一个文件只归一路；共享文件（公共类型、路由表、proto、迁移）先单独做完再分。
-- 写代码的模型不审自己的改动，审查交给 GPT-6 Astra（用户 2026-12-08 定）：承重墙改动（认证、权限、钱、迁移、节点通道、安装发版与生产脚本、密钥与安全防护，判断见 reviewing-changes skill「承重怎么判断」）合进 `dev` 前按 reviewing-changes skill 调一次 oracle 工具审一轮（xiaobai 个人插件，跑在 GPT-6 Astra 上；插件没加载时退回开审查线程，`model` 只能填 `openai/gpt-6-astra`，不换版本）；普通改动不审，跑本地检查和测试就合。
+- 写代码的模型不审自己的改动（用户 2026-12-08 定）：承重改动（认证、权限、钱、迁移、节点通道、安装发版与生产脚本、密钥与安全防护）合进 `dev` 前调一次 oracle 工具（GPT-6 Astra）审一轮；普通改动不审，跑本地检查和测试就合。怎么判断承重、oracle 用不了怎么办见 reviewing-changes skill。
 - Ship 按钮跑的交付步骤在 `.agents/ship.md`（项目设置里存一份副本，改了文件要重新同步）。PR 描述末尾单独一行 `Amp-Thread-ID: <本线程链接>`；提交里的同名尾注由 `.githooks/prepare-commit-msg` 补，不用手写。
 
 ## 仓库约定
 
-- 分支分三级（用户 2026-11-30 定），做法见 verify skill「从工作分支到 dev」：
-  - **工作分支**（`<类型>/<短名>`，类型用 feat、fix、docs、ci、chore；一个任务一条，从最新的 `origin/dev` 切）：开发都在这里做。自己的工作分支完全放开，提交、推送、改写历史、强制推送、删分支都不用问用户。别的线程的工作分支和 `dependabot/**` 不动。
-  - **`dev`**（开发主线）：日常单线程改动通过本地检查后，rebase 到最新的 `origin/dev` 直接合进 `dev`，不必先开 PR 让 CI 在分支上跑一遍；改动大、几个线程碰同一块代码、或本地跑不了要先看 CI 的，才开 PR（指向 `dev`，可以是 draft）等 PR 上的 CI 全绿再合（推工作分支本身不跑 CI，只有 PR 与 `dev`、`main` 的推送跑）。合 `dev` 不用问，做完在回复里说明；合进去以后等到 `dev` 上这次推送的 CI 结论才算完成，红了往前加提交修。`dev` 只往前加：禁止强制推送、改写历史、删除，没有例外，也不是问了就能做（几个线程同时往 `dev` 推，强推会冲掉别人的提交）。
-  - **`main`**（最终版本，发版只在 `main` 上打标签）：只由 release skill 的 `release.sh ship` 快进到 `dev` 上过了绿灯闸的提交并打标签，出 Release、升级生产都不用问（用户 2026-12-08 定：dev 绿了就发、就升，升完通知；带不在事务里的迁移的版本升级生产前才问）。别的往 `main` 推的做法一律不用。`main` 同样禁止强制推送和删除。
-  - `dev`、`main` 的禁止强制推送和删除由 GitHub 规则兜底：规则集 `protect-main-dev`，没有例外名单，对管理员和 Amp 同样生效，工作分支不在规则里。往这两个分支的推送被远端拒绝时不想办法绕，fetch、rebase 后再用普通推送。
+- 分支分三级（用户 2026-11-30 定），日常怎么走、什么时候先开 PR 见 verify skill「从工作分支到 dev」：
+  - **工作分支** `<类型>/<短名>`（feat、fix、docs、ci、chore；一个任务一条，从最新的 `origin/dev` 切）：自己的随便提交、推送、改写历史、强推、删，不用问；别的线程的和 `dependabot/**` 不动。
+  - **`dev`**（开发主线）：本地检查过了，rebase 后普通推送合进去，不用问；合完等 `dev` 上这次推送的 CI 绿才算完成，红了往前加提交修。
+  - **`main`**（只在这里打发版标签）：只由 release skill 的 `release.sh ship` 快进并打标签，别的推法一律不用。
+  - `dev`、`main` 禁止强制推送、改写历史、删除，没有例外，问了也不行：几个线程同时推，强推会冲掉别人的提交。GitHub 规则集 `protect-main-dev` 兜底；推送被拒就 fetch、rebase 再普通推送，不想办法绕。
 - panel 与 pdnd 是两个独立的 Go module：面板是 `github.com/aegispanel/aegis`，pdnd 沿用旧名 `github.com/aegispanel/nodeagent`。
 - 全仓库用 LF，只有 `*.ps1` 用 CRLF（`.gitattributes`）。
 - 只删注释或只改名、不改行为的全仓批量提交，登记在 `.git-blame-ignore-revs`。
 - 单个 .go 文件不超过 800 行（含测试）。豁免只有 fork 来的 `pdnd/internal/reality/**`、`pdnd/internal/realityquic/**`（保持上游的文件划分以便合上游）。守卫是 panel 的 `tools/refactorcheck/linelimit_test.go` 与 pdnd 的 `linelimit_test.go`；超限按主题拆分，不加豁免，改豁免表要用户授权。
-- 前端（`panel/frontend`）`src/` 下单个 ts、tsx、css 不超过 500 行，测试、story 与 `dev/` 不超过 800 行（生成的 `dev/mock/admin/node-schemas.ts` 除外）；文件名组件大驼峰、hook `useX`、其余小写短横线。守卫是 `panel/frontend/tests/layout.test.ts`，已经超的登记在 `panel/frontend/tests/layout-pending.json`，只许变少；超限按主题拆分。
 
 ## 红线：仓库公开
 

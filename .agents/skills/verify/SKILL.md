@@ -9,7 +9,7 @@ description: pandora 改完代码后本地跑什么、合进 dev 后等哪个 CI
 
 - 本地只跑秒级到几分钟的检查；改了 repo、service、迁移、SQL 的，推送前在开发数据基座上跑改到的包（见下「连库的测试」）。
 - 冒烟栈、Playwright、race 全量、要 root 的部署测试交给 GitHub。
-- **合进 `dev` 且 `dev` 上这次推送的 GitHub Actions 全绿，才算完成。** 工作分支与 `dev` 上的操作不用问用户；`dev` 全绿后由 release skill 的定时任务自动快进 `main`、出 Release、升级生产并通知用户，出事由升级脚本自动回滚，只有带不在事务里的迁移的版本升级前问用户（根 `AGENTS.md`「仓库约定」）。
+- **合进 `dev` 且 `dev` 上这次推送的 GitHub Actions 全绿，才算完成。** 工作分支与 `dev` 上的操作不用问用户；之后的发版与升级生产归 release skill，不归本任务。
 
 ## 本地层：改了什么 → 本地跑什么
 
@@ -40,8 +40,6 @@ bash .agents/skills/verify/be-check.sh --rdeps            # 连直接 import 改
 
 - 改到的包 = 相对 `origin/dev` 合并基点的改动加没提交的改动；数据基座要在跑（同 `make test-pg` 的库与口径）。脚本不建维护库 `pandora_test`：新 orb 或删卷后第一次报 `database "pandora_test" does not exist`，先在 `panel/` 下跑一次 `make test-pg PKG=./internal/pkg/tx/` 建出来。
 - 不做的：下游包的 lint（要的加 `--rdeps`）、`-race`、`-tags dev` 那一遍、全量 lint 与全量连库测试。这些推送前照上表跑一次，CI 兜底。
-- orb 2 核实测（改 order/service 一个文件）：照上表的包级写法（gofmt + vet + `make test-pg` 改到的模块 + 全量 lint）113–120 秒；`be-check.sh` 52–63 秒（大头是 order 的连库用例本身）；加 `-run` 12–46 秒，中位 22 秒。
-- 新 orb 的构建与 lint 缓存（开发构建、测试包与 vet、golangci-lint、前端 tsc 与 eslint）由 `.agents/setup` 预热进项目快照（`.agents/lib/prewarm.sh`，每个 HEAD 一次），开工时就是热的；日志看 `~/.cache/amp/logs/prewarm.log`。两个 golangci-lint 同时跑时，后一个按 `.golangci.yml` 的 `allow-serial-runners` 排队等前一个跑完，不报错退出。
 
 ### 前端快循环
 
@@ -89,8 +87,13 @@ git push origin HEAD:dev                                      # 快进进 dev；
 ```
 
 - **日常单线程改动不开 PR**：本地层的检查过了就 rebase、推 `dev`，不必让 CI 在分支上再跑一遍，`dev` 上这次推送的 CI 就是结论。
-- **要先看 CI 的才开 PR**：改动大、几个线程同时碰同一块代码、或本地跑不了关键检查（要 root、真 nginx、全量 race）时，推工作分支、`gh pr create --base dev --draft --fill`（base 必须写 dev，默认分支是 main），等 PR 头提交的 CI 全绿再按上面 rebase、推 `dev`。各 workflow（release.yml 除外）的 `push` 只在 `dev` 上触发（推 `main` 只跑 gitleaks.yml：进 `main` 的提交都在 `dev` 上跑过），推工作分支本身不跑；PR 的 run 测的是分支合进目标分支之后的样子。
-- 承重墙改动（reviewing-changes skill「承重怎么判断」）合之前调一次 oracle 工具审一轮（用不了时退回开 GPT 审查线程，见 reviewing-changes skill「谁来审」），写代码的模型不自审；致命问题修完就合，修完或 rebase 后不用再审。交付说明里写一句调了 oracle（或审查线程的链接）、审了哪个头、怎么处理的。普通改动不审。
+- **要先看 CI 的才开 PR**，三种情况：
+  - 改动大（几个模块一起改，或带迁移又改了多处读写它的代码）；
+  - 几个线程同时碰同一块代码；
+  - 改到的东西只有 CI 能验：要 root 或真机的部署测试（`upgrade-drill.yml`、`panel-deploy.yml` 里要 root 的几项）、真 nginx、全量 race，或者 orb 里复现不了、只在 CI 上红的。
+
+  做法：推工作分支，`gh pr create --base dev --draft --fill`（base 必须写 dev，默认分支是 main），等 PR 头提交的 CI 全绿，再按上面 rebase、推 `dev`。各 workflow（release.yml 除外）的 `push` 只在 `dev` 上触发（推 `main` 只跑 gitleaks.yml：进 `main` 的提交都在 `dev` 上跑过），推工作分支本身不跑；PR 的 run 测的是分支合进目标分支之后的样子。
+- 承重改动合之前按 reviewing-changes skill 调一次 oracle 审一轮，交付说明里写一句调了 oracle（或审查线程的链接）、审了哪个头、怎么处理的。普通改动不审。
 - 迁移号在合入前最后一次 rebase 时定（new-migration skill「取号」），带迁移的 PR 一次只合一个。
 - 推进 `dev` 以后订阅并等 `dev` 上这次推送的 CI，它管几路合到一起才出现的问题。红了按 ci-triage 查，往前加提交修，不回退 `dev` 的历史。
 - 往 `dev` 只用普通的 `git push`，被拒就 fetch、rebase 再推；`--force`、`--force-with-lease` 只用在自己的工作分支上。
@@ -100,31 +103,7 @@ git push origin HEAD:dev                                      # 快进进 dev；
 CI 只以 GitHub Actions 为准。
 
 - 工作分支先开 PR（见上一节），往 `dev` 推完也一样：用 `amp.create_github_subscription`（`filter_kind: 'ci'`，`commit_sha` 填推上去的那个提交）订阅这次提交的 CI，结果会回到线程里，不轮询。红了按 ci-triage 查。
-- job 清单以 `.github/workflows/` 为准，下表只写看 yaml 看不出的：每个 job 管什么、什么改动之后要特别看它。
-
-| workflow / job | 管什么 | 什么时候要特别看它 |
-|---|---|---|
-| panel-newstack.yml / lint | golangci-lint（含 depguard 分层），带 `dev` 构建标签再跑一遍；`depguardgen -check` 防 `.golangci.yml` 漂移；deadcode（`.github/scripts/deadcode.sh`，从 `cmd/pandora` 与 `tools/` 出发，只剩测试在调的也算死代码，误报在 `panel/.deadcode-ignore`） | 改了 panel Go 代码、加删模块 |
-| panel-newstack.yml / test | PG18 + Redis 上的 `go test -race -p 4 ./...`（PG 用例真跑，每个测试进程一个库；含正式构建不带 `/__dev` 的真编检查），再按 `dev` 标签跑 `TestDev*`；二进制 `migrate up → status → down → up`；`serve` 的 healthz / readyz | 改了 repo、service、迁移 |
-| panel-newstack.yml / e2e | 新二进制上 `panel/tests` 的 e2e 脚本（清单是该步骤里的 `for s in …`）与 `invariants.sql` | 改了接口、钱、订单、订阅、风控，或 `panel/tests` |
-| panel-newstack.yml / node-e2e | nodesim 冒烟、到期、真 pdnd 的删人断线 | 改了 node 模块、节点通道、`nodeapi`、pdnd 的 node / panel / kernel |
-| rollback-compat.yml | 上一个已发布 Release 的程序跑在这一版迁移后的库上（`.github/scripts/rollback-compat.sh`：新程序迁移造数 → 旧程序与旧收权脚本跑旧版自己的 e2e → 换回新程序再跑），过了这一版回滚只换程序、不退迁移（RUNBOOK 第 10 章） | 改了迁移、`configure-app-role.sql`、repo 的 SQL 或模型字段；红了按 new-migration 检查表拆两步，拆不了问用户后登记 `panel/db/ROLLBACK-BREAKING` |
-| panel-frontend.yml | 前端的 lint（eslint + knip）/ typecheck / vitest | 改了 `panel/frontend` |
-| panel-smoke.yml / smoke | 构建真前端并嵌入 `web/`，跑真产物的内嵌契约（`./web/`、`./internal/pkg/webapp/`）；`run-smoke-stack.sh` 起 pandora，页面 schema 解析真响应，Playwright 购买路径（`panel/frontend/tests/browser/`） | 改了前端、接口形状、购买与支付流程 |
-| pandora-native.yml | pdnd 的 lint（pdnd-lint：golangci-lint 与 deadcode，误报在 `pdnd/.deadcode-ignore`）、vet / race / 双架构构建、interop、`--self-check` 的能力个数。只跟 `pdnd/`、`nodeapi/`、`proto/` 走；ARM64 race 与 ARM64 vet、真机构建跟着 dev 的推送跑，另有指向 main 的 PR 与手动触发；指向 dev 的 PR 只跑 x64。发版不在 main 上重跑，release.yml 的绿灯闸（`.github/scripts/release-gate.sh`）核 dev 上的结果 | 改了 pdnd 内核或协议 |
-| panel-deploy.yml | 部署脚本桩测试；Redis 加固块在各支持版本上起得来；PG18 上属主迁移、收权限、以 pandora_app 跑 serve；备份链（root）；真 nginx 上面板不可用时 API 路径回 502 JSON 信封（root） | 改了 `panel/deploy`（尤其 `nginx-pandora.conf`、`render-nginx.sh`）、`configure-app-role.sql`、迁移里的授权或 SECURITY DEFINER 函数 |
-| nodeapi.yml | buf lint、格式、生成代码一致、对上一提交不破坏兼容 | 改了 `nodeapi/` |
-| go-vulncheck.yml | govulncheck 扫 panel、pdnd、`tests/subscription-e2e/tools`。**只报告、不挡合并**：结论在 job summary 与 warning 注解里 | 改了 go.mod / go.sum 后看 summary；怎么读见 deps-upgrade |
-| subscription-e2e.yml | 订阅渲染端到端矩阵（`tests/subscription-e2e/scripts/run.sh`）：面板渲染的订阅交给 sing-box 与官方 mihomo，经本地 NativeCore 实连；矩阵有 FAIL 就红 | 改了订阅渲染、协议 schema、节点配置文档、pdnd 的 kernel / internal / go.mod；怎么读矩阵见 subscription-e2e |
-| gitleaks.yml | 三个 job：用 `.gitleaks.toml` 扫全部历史；旧名守卫 `.github/scripts/legacy-names.sh`（用户端的旧名只许出现在脚本的例外清单里）；说明体检 `.github/scripts/docs-check.sh`（AGENTS.md、`.agents/rules`、`.agents/skills` 里写到的路径、`make` 目标、`npm run` 脚本、skill 名要还在，规则文件头的 globs 要匹配到文件；先跑契约用例 `docs-check_test.sh`）。两个守卫本地都是同一条命令；每个 PR 与 `dev`、`main` 的每次推送都跑，没有路径过滤 | 每次都看：gitleaks 红了就是有密钥或部署专属值进了历史，停下处理，不重跑碰运气；旧名守卫红了按输出改成 `customer` /「用户端」；说明体检红了按「文件:行」改说明（挪了、删了、改名了的东西），确实要写仓库里没有的路径（讲已删的东西、上游文件）才加进脚本的 `ALLOW` 并写原因。删、挪、改名文件和 Makefile 目标、npm 脚本后本地先跑一遍 |
-| cache-gc.yml | 每天清一次 Actions 缓存：写缓存的分支上同一前缀只留最新创建的一份，其余 ref（`main`、PR、别的分支、标签）下与不归该分支写的种类全删；用量写进 job summary，超过 8 GB 发 warning。规则与前缀的约定在文件头。只有 `.github/actions/branch-cache/writers` 里的分支写缓存（`dev` 写全套，`main` 不写），PR 与工作分支只读 | 新加缓存要走 branch-cache，键照文件头的格式起名；定时与手动触发只认 `main` 上的文件，进 `main` 之前正式清理在本地跑 `bash .github/scripts/cache-gc.sh run` |
-| release.yml | 推 `v*` 标签时先过绿灯闸（上一个已发布 Release 到标签提交之间 dev 的 CI 全绿、有覆盖它节点端代码的 ARM64 race），拿真正的上一个 Release 跑回滚兼容检查（结论写进包里，不拦发版），再构建两个架构的包、出来源证明、建 Release；手动触发是演练，只出 artifact | 发版与演练，见 release |
-
-新加不需要数据库和 root 的部署桩测试，补进 panel-deploy.yml 里两处 `tests=(...)` 清单；新加 e2e 脚本，补进 panel-newstack.yml 对应步骤的 `for s in …`。
-
-路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）只触发 gitleaks.yml；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。分支规则集 `protect-main-dev` 只管 `dev`、`main` 禁止强制推送和删除，不设必需检查：只有 gitleaks.yml 每次都跑，其余都按路径过滤，被跳过的必需检查会一直挂着，既卡 PR，也卡往 `main` 的快进推送（现在不走 PR）。以后要设，得先加一个总是运行的汇总 job 当必需检查。
-
-取消旧 run：各 workflow 的 `concurrency` 让同一 PR 的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；`main`、`dev` 按提交分组，每次推送的 run 都跑完、不被下一次推送取消，所以「等 `dev` 上这次推送的结论」总等得到。被取消的 run 不算通过。
+- 每个 workflow 与 job 管什么、什么改动之后要特别看它、路径过滤和旧 run 被取消的规矩，在同目录的 `ci-jobs.md`：推送前想知道要等哪几个、或者有 job 红了时打开。
 
 ## 提交说明与 PR 描述
 
@@ -133,6 +112,8 @@ CI 只以 GitHub Actions 为准。
 - **跑了什么**：命令与关键结果（哪些包、几条用例、CI 的哪几个 workflow）。
 - **故意改坏的结果**：把修复退回去、或把被保护的代码改坏，新用例是不是红了；绿了就是没测到，补用例再写。
 - **没试的**：没跑的检查、没覆盖的场景和原因（如 orb 里跑不了、交给 CI 的哪个 job）。
+
+有意改了界面的，提交说明里另起一行写 `UI-Changed: admin` 或 `UI-Changed: customer`（两端都改了就写两行），见 `ci-jobs.md` 的 ui-guard 一行。
 
 ## 坑
 

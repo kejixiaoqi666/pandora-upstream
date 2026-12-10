@@ -14,9 +14,9 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
   不手改生产上的配置、数据、文件，不重启服务，不 `systemctl start pandora-backup`（备份由升级脚本触发）。
 - **机器上还有别的业务**（Xboard、komari、另一个 PostgreSQL 集群 17-sevenboard 等）：一律不碰，不读它们的配置与库。
   查日志用 `journalctl -u pandora-serve -u pandora-worker …` 这样点名单元，不翻整机日志。
-- **升级生产不事先问**（用户 2026-12-08 定）：按 release skill「谁来点头」，带不带新迁移、走 upgrade 还是 install，都直接 `deploy.sh upgrade` 或 `install`（`release.sh diff` 最后一行说「按顺序先升 <版本>」就先升那一版），升完、回滚了、交运维与复查有告警时用 `notify_user` 通知用户。只有那一行说「迁移升级：先问用户」（不在事务里的迁移）的先问。
+- **升级生产不事先问**：谁在什么时候点头只看 release skill「谁来点头」（唯一的一份）。升完、回滚了、交运维与复查有告警时用 `notify_user` 通知用户。
 - **夜里只许回滚，不发新版本**（用户 2026-12-08 定，原话「夜里 AI 只许回滚，不发新版本」）：北京时间 23:00 到次日 08:00，没有用户在对话里当场叫做的事（定时任务、告警叫醒的值班线程、自动发版）只做三样：只读巡检，按下面「什么时候自动回滚」的判据回滚（`deploy.sh rollback`，或迁移相同时 `install <上一版>`），准备修复（在开发项目开线程改代码、合进 `dev`）。不 `deploy.sh upgrade`、不 `install` 新版本、不 `release.sh ship`；夜里绿了的提交留到 08:00 以后的第一次自动发版再发。回滚和开了修复都用 `notify_user` 通知用户。用户当时在对话里明确叫升级或发版的，照用户说的做。
-- **先问用户**：「迁移升级：先问用户」的版本发到生产、手动的要退迁移的回滚、改库里数据（走 data-repair skill）、删任何东西。
+- **先问用户**：手动的要退迁移的回滚、改库里数据（走 data-repair skill）、删任何东西、在面板机上跑演练；版本要不要先问见 release skill「谁来点头」。
   升级脚本自己的自动回滚（观察窗口与守护期里，含头 3 分钟里退迁移的）、以及下面「什么时候自动回滚」列的情况不用问，做完再报。
 - **万一必须手动救火**（脚本救不回来、用户在线并同意）：每条改动命令记进运维记录（Amp artifact「生产运维记录」，在 T-01a22be3-74b7-71e6-9e3e-002f0af62f23 线程里，不进公开仓库；写时间、命令、原因、怎么撤销，不写主机地址与密钥），事后把它补成代码（脚本或修复），走正常发布。
 - **仓库公开**：主机地址、域名、后台前缀、密钥、用户数据不进仓库、提交、PR、artifact，也不贴进回复里的长段日志（贴之前删掉 IP、邮箱、令牌）。
@@ -80,7 +80,11 @@ ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10
 
 ## 发布
 
-前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；`diff` 说「迁移升级：先问用户」的版本要有用户对这个版本的同意，其余不用问（release skill「谁来点头」）。`deploy.sh` 跟着脚本跑完观察窗口（3 分钟）与守护期（27 分钟）才返回：退出码 0 成功，2 出事、已自动回滚，3 守护期里不健康而回滚要退迁移、或自动回滚退不动迁移（服务已重新起来），交给下面「发布后复查」处理。
+前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；要不要先问看 release skill「谁来点头」。
+
+`deploy.sh` 传到面板机的是**本地检出**里的 `upgrade.sh` 与 `get.sh`，运维 orb 的检出停在开机时的 `main`；同一个线程里刚 `ship` 过、或 orb 开了很久，它就是旧的。所以每次跑 `deploy.sh` 之前先 `git fetch -q origin && git checkout -q --detach origin/main`，用最新发布的那一版脚本。
+
+`deploy.sh` 跟着脚本跑完观察窗口（3 分钟）与守护期（27 分钟）才返回：退出码 0 成功，2 出事、已自动回滚，3 守护期里不健康而回滚要退迁移、或自动回滚退不动迁移（服务已重新起来），交给下面「发布后复查」处理。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
@@ -111,14 +115,9 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 
 `upgrade.sh` 只动面板自己的程序与脚本，不碰系统包、PostgreSQL / Redis / nginx 配置、systemd 单元、防火墙；这些变了走 `deploy.sh install`。快照留最近 3 个，历史在 `/var/lib/pandora-upgrade/history`。
 
-### 升级前在临时库里演练（install 前，尤其是没有安装记录的旧装法）
+### 升级前在临时库里演练
 
-```bash
-exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
-REHEARSE_MIGRATIONS_VERIFIED=<V> bash .agents/skills/prod-ops/rehearse.sh run <发布包.tar.gz>   # 同目录要有 <包>.sha256
-```
-
-`rehearse.sh` 在面板机上起一个只有 unix 套接字的临时 PostgreSQL 18（`/var/lib/pandora-rehearse`，发布包里的调参），把最新一份加密备份核封条、解密、恢复进去，给遥测表造与线上同量级的数据，再用发布包里的程序 `migrate verify` → `migrate up`（逐个迁移耗时）→ 账本巡检、关键表行数与余额合计、表结构与新建库对照 → `migrate down --to` 升级前的号 → 再 up。经 systemd-run 跑（SSH 断了照样跑完，CPU、IO 权重压低），成功、失败、被停都清掉临时库和解密出来的备份；`rehearse.sh cleanup` 可重复跑。不连线上库（只读查一次遥测行数与迁移最高号）、不停服务、不改配置。备份里的迁移最高号与线上不同（备份之后又跑过迁移）时拒绝，要先做一份新备份（【写】先问用户）。`REHEARSE_MIGRATIONS_VERIFIED` 只给临时库用，含义同 RUNBOOK 第 23 章。开始前要求分区空闲不少于线上库体积的 3 倍，解密、恢复、新建对照库、每次 `migrate up` 之后再核一次绝对剩余，低于「线上库体积 + 1 GiB」（够线上库在演练期间涨一倍再加日志）就停下清理。升级后（与再次升级后）「流量上报留档」生效的天数（有行取行，没有取缺省 7）装不下库里所有干净的上报（invalid_count、unlisted_count 都是 0，与迁移 00211 同一口径）就判失败，并报出会被删掉的行数，不管发布包带不带那个迁移：那样上线后 worker 第一次清理（03:44 UTC）会删掉它们。退回后与升级前严格比较，所以种设置的迁移的 Down 必须删掉自己种的那一行（00211 就是这样）。往面板机写任何文件之前先 `prepare`（脚本经 `bash -s` 从 stdin 传过去）：占锁，核演练目录（规范路径、没有软链接、上级属 root、与线上目录不重叠、已有的必须带标记，不给陌生目录补标记）与工具目录，都过了才建目录、删旧的 `in/`。手工 `cleanup` 碰到还没有 host pid、不到 20 分钟的锁就拒绝（可能正在上传）。中途要停：`systemctl stop <单元>`（信号发给整个 cgroup，`pg_restore`、临时库一起停，再跑 ExecStopPost 清理）；只给 bash 发 TERM 时它要等手上的 `pg_restore` 或 `migrate` 跑完才处理信号、进清理。**在面板机上跑演练先问用户**（它占 CPU、磁盘与一份解密的备份）。这一次 install 回不到旧版时的手动回滚见 RUNBOOK 第 21 章「旧装法的面板机第一次 install：手动回滚」。
+`install` 前（尤其是没有安装记录的旧装法）可以先用 `rehearse.sh` 在面板机上起临时库、恢复最新备份、跑一遍迁移往返。**在面板机上跑演练先问用户**。做法、拒绝条件与中途怎么停在本目录 `rehearse.md`，要演练时再打开。
 
 ## 发布后复查
 

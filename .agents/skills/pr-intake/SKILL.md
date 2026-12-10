@@ -44,3 +44,11 @@ spawner 为每个新开的 PR 开一个线程，这个线程以 xiaobai 的身�
 最后的回复就是报告，按这个顺序写：一句结论（建议合、挑着合并列出哪些提交、先改再合、不合）；致命问题，每条写位置（`文件:行`）和失败场景；敏感位置的说明；PR 上 CI 的状态。然后问 xiaobai 怎么处理，等他在本线程回复后照他的话做。
 
 之后贡献者推了新提交，只审上次报告的头到新头之间的 diff，报告同样格式。
+
+xiaobai 说「合」以后，照这几步走，仍然不在本机跑 PR 的代码（verify 要的检查由 PR 上的 CI 代跑，subscription-e2e 一类也看 PR 上的结论）：
+
+1. PR 指向 `main` 的先 `gh pr edit <号> --base dev`（`main` 只由 release skill 快进）。改了 base 后 CI 会按 `dev` 重跑；第一次贡献的人的 Actions 要 xiaobai 在 GitHub 上点批准，告诉他。
+2. 等 PR 上这次头提交的 CI 全绿（`amp.create_github_subscription`，`filter_kind: 'ci'`），红了把首条报错报给 xiaobai，不自己往别人的分支上推。
+3. `gh pr merge <号> -R shiheishan/pandora --squash` 合进 `dev`，再订阅 `dev` 上这次合并提交的 CI，红了照 ci-triage 往前加提交修。
+
+他说「挑着合」「先改再合」「不合」或别的，照他的原话做；要在 GitHub 上评论、关 PR 也只在他说了以后做。

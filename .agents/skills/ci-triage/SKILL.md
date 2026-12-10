@@ -5,7 +5,7 @@ description: pandora 的 CI 变红后怎么查：一条命令把某个提交各�
 
 # CI 变红怎么查
 
-目标：几分钟内回答三件事——哪些测试红了、首条报错是什么、是偶发还是要改代码。各 job 管什么见 verify skill；本 skill 只管「红了之后」。
+目标：几分钟内回答三件事——哪些测试红了、首条报错是什么、是偶发还是要改代码。各 job 管什么见 `.agents/skills/verify/ci-jobs.md`；本 skill 只管「红了之后」。
 
 ## 一条命令
 
@@ -13,6 +13,7 @@ description: pandora 的 CI 变红后怎么查：一条命令把某个提交各�
 bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
 ```
 
+- 查某一次推送就传那次的 sha 和分支：`triage.sh <sha> <输出目录> dev`。只传 `dev` 取的是 `origin/dev` 现在的头，可能已经不是红的那个提交。
 - 只读。完整失败日志按 run id 存进输出目录（`<id>.log` 原文、`<id>.txt` 去掉前缀与颜色码），默认 `$TMPDIR/ci-triage-<sha>`。
 - 每个失败 run 打印：失败步骤、Go `--- FAIL` 与它上方最近一条 `_test.go:行号:` 报错、SQLSTATE 汇总、vitest 失败与接口状态码、e2e 脚本的首个失败段、浏览器购买路径的失败步骤（下一节）、命中的已知偶发项。
 - 要查某个测试的上下文：`grep -n -B30 -- '--- FAIL: <测试名>' <输出目录>/<id>.txt`。
@@ -33,7 +34,10 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
    - 夹具撞值：test job 里同一个包的 PG 用例共用一个库（包与包之间各用各的），两路在同一个包里的夹具用了同一个邮箱或代码；e2e job 里几个脚本共用一个库。
 4. **审计、限频类 e2e**：e2e job 里各脚本从同一来源 IP 打同一个栈（限流已在 job 的 env 里放宽），按 IP 窗口去重的逻辑会被前一个脚本的记录吞掉。先确认是产品语义（要不要豁免）还是脚本假设，再改。
 5. **浏览器购买路径**：见下一节。
-6. **真缺陷**：先在 orb 里复现（PG 用例用 `make test-pg`，见 verify「连库的测试」；没有库时用例跳过，跳过不等于通过）。修完按 verify skill 重跑改到的包，推到已开 PR 的工作分支，等 PR 上的 CI 结论。
+6. **真缺陷**：先在 orb 里复现（PG 用例用 `make test-pg`，见 verify「连库的测试」；没有库时用例跳过，跳过不等于通过）。修完按 verify skill 重跑改到的包，再按红在哪交付：
+   - 红在已开的 PR 上：推到那个 PR 的工作分支，等 PR 上的 CI。
+   - 红在 `dev` 上：从最新的 `origin/dev` 切工作分支修，照 verify「从工作分支到 dev」往前加提交合进 `dev`（orb 里复现不了、只在 CI 上红的先开 draft PR），不回退 `dev` 的历史。
+7. **超时**不算已知偶发：重跑一次还超时就当真缺陷。要么修慢的地方，要么拿同机改前改后的耗时数字再调上限，不靠加大上限或加重试转绿。
 
 ## 浏览器购买路径（panel-smoke 的 Playwright 步骤）红了
 
@@ -51,6 +55,13 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
    - `POST /v1/auth/login 返回 500` 一类接口 5xx：后端问题，按 requestId（`X-Request-ID`）去同一 run 的「Stack logs」步骤里找 pandora 的日志行。
 4. **要看截图和 trace 时**才下产物（十几到几十 MB）：`gh run download <id> -n browser-paths -D <目录>`，看 `shots/<步骤>-fail.png` 和 `test-results/*/trace.zip`（`npx playwright show-trace`）。Playwright 的 `error-context.md` 取的不一定是出错的那个页面。
 5. **分流**：页面文字或结构改了、测试没跟，就同改 `tests/browser`（规则 screens-customer.md、screens-admin-billing.md 有这条）；产品问题一时修不了的 `test.fixme` 与 `PRODUCT_ISSUES` 做法见 `.agents/rules/frontend-browser-e2e.md`；修好了已登记的问题要去掉那一行，否则表里一直显示「失败（产品问题）」。
+
+## panel-frontend 的 Storybook 与界面守卫红了
+
+`triage.sh` 不解析这两个，在它存下的 `<id>.txt` 里自己找：`grep -n -E 'Test Storybook|UI guard|has timed out|Timed out|TimeoutError|exceeded' <输出目录>/<id>.txt`。
+
+- **Storybook**（frontend-checks 的「Test Storybook (headless Chromium)」，这一步限时 10 分钟）：看失败的 story 名和 `Error` 行。本地复现：先 `amp orb service stop storybook`，在 `panel/frontend/` 下跑 `npm run test-storybook`；2 核 orb 负载高时本身会超时，那不算 CI 失败的证据。
+- **界面守卫**（ui-guard job，限时 20 分钟；超时值看 `tests/ui/playwright.config.ts` 文件头）：截图不同而这次是有意改的，补 `UI-Changed: <端>` 尾注（`.agents/skills/verify/ci-jobs.md` 的 ui-guard 一行）；运行时检查红了按报错改页面或 `tests/ui/pages.ts`。产物：`gh run download <id> -n ui-guard -D <目录>`；本地复现：`UI_OUT=/tmp/pandora-ui tests/ui/run.sh <推送前的 dev 提交>`。
 
 ## 坑
 

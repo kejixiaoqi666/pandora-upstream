@@ -11,7 +11,7 @@ globs:
 
 两端的样式规则只写在这里。每条规则只写一次；数值只认令牌（`src/styles/tokens.css`、`roles.css` 与 `design-tokens.ts`），这里只写令牌名，守卫用的清单（`SPACE_LADDER`、`FONT_WEIGHTS`、`APP_FONT_SIZES` / `allowedFontPx`、`FORBIDDEN_COLORS`）也在 `design-tokens.ts`。令牌的四处同源、密度块怎么写见 `frontend-ui-styles.md`；外框布局见 `frontend-shells.md`；组件的 props 见 `customer-kit.md` 与 `screens-admin.md`，那几份不再写样式规则。
 
-**维护顺序**：先改这份文档，再改 `design-tokens.ts` 的清单与令牌，最后改组件和页面。改了共用组件（`ui/`、`shell/`、`styles/`）要看两端：CI 的界面守卫（`panel/frontend/tests/ui/`）两端都截图比对，另一端变了而提交里没写 `UI-Changed: customer` / `UI-Changed: admin` 就红。
+**维护顺序**：先改这份文档，再改 `design-tokens.ts` 的清单与令牌，最后改组件和页面。CI 的界面守卫（`panel/frontend/tests/ui/`）两端逐页截图比对，哪一端变了而提交说明里没写 `UI-Changed: customer` / `UI-Changed: admin` 就红：只改了后台一个页面也要写 `UI-Changed: admin`；改了共用组件（`ui/`、`shell/`、`styles/`）还要看另一端是不是也变了。
 
 **订阅导入页**（`src/customer/import/`，浏览器打开订阅链接时面板下发的单页，独立构建、平时点不到）算用户端的一页：令牌、kit 组件、App 列表（`screens/common/clients.ts`）都和用户端同一份，不另写数值和名单，本文件的规则同样适用。源码守卫、运行时检查与截图对比都带着它（场景在 `tests/ui/pages.ts` 的 `IMPORT_SCENES`，截图名 `customer-import-<场景>-<宽度>`），它变了算用户端变了。本地看：用户端假后端的 `/import/import.html?s=default`（另有 `expired`、`unlimited`、`reseller`）。
 
