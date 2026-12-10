@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/aegispanel/aegis/internal/pkg/testkit"
 )
 
 func addrs(ss ...string) []netip.Addr {
@@ -58,6 +60,21 @@ func TestUsageDailyHoldersAndRefreshPG(t *testing.T) {
 	record(base.Add(3*time.Minute), OnlineEntry{NodeID: f.n1, UID: f.uidB, IPs: addrs("203.0.113.7")})
 	if got := hits(); got != 2 {
 		t.Fatalf("满窗口后 hits 应加一，得 %d", got)
+	}
+}
+
+// AccountUsage 按订阅取 30 天流量（行为判定每 10 分钟逐个候选账号调一次）。主键以 hour_start 开头，
+// 没有以 subscription_id 开头的索引时每次都扫整张表，生产上单条 210–2500 ms（12-10 slow sql）。
+func TestUserTrafficHourlyIndexedBySubscriptionPG(t *testing.T) {
+	d := testkit.DB(t)
+	var n int64
+	if err := d.Base().Raw(`SELECT count(*) FROM pg_index i
+	  JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+	 WHERE i.indrelid = 'node_user_traffic_hourly'::regclass AND i.indisvalid AND a.attname = 'subscription_id'`).Scan(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n == 0 {
+		t.Fatal("node_user_traffic_hourly 缺少以 subscription_id 开头的索引，按订阅取流量会扫整张表")
 	}
 }
 
