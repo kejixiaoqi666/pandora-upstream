@@ -31,5 +31,5 @@ globs:
 
 - PostgreSQL 与 Redis 服务加固与调参：
   - PostgreSQL 配置：`postgresql-pandora.conf` 安装至 `/etc/postgresql/18/main/conf.d/pandora.conf`，检查 `include_dir = 'conf.d'` 生效后再应用。
-  - systemd Drop-in 配置：写入 `pandora.conf` 限制内存与禁止换出（`MemorySwapMax=0`）；PostgreSQL 设置 `OOMPolicy=continue` 与崩溃拉起脚本 `ExecStopPost=+/opt/pandora/deploy/pg-revive.sh %i`（仅在被杀且无停止任务时拉起）。守卫：`pg-revive_mock_test.sh`。加固支持通过 `deploy.env` 中的 `PANDORA_SYSTEMD_HARDENING=0` 关闭。
+  - systemd Drop-in 配置：写入 `pandora.conf` 限制内存与禁止换出（`MemorySwapMax=0`）；PostgreSQL 的 `MemoryMax` 由 `pandora_pg_memory_max_mb` 按本机内存算（四分之一、按 256 MiB 向下取整、最少 1024 MiB），因为 cgroup 上限把 shared_buffers 的 shmem、后端私有内存与页缓存算在一起，定死 512M 时缓存被挤光、读盘打满，后端私有内存一涨就 OOM（12-10 生产）；守卫：`install_mock_test.sh` 用例 1；PostgreSQL 设置 `OOMPolicy=continue` 与崩溃拉起脚本 `ExecStopPost=+/opt/pandora/deploy/pg-revive.sh %i`（仅在被杀且无停止任务时拉起）。守卫：`pg-revive_mock_test.sh`。加固支持通过 `deploy.env` 中的 `PANDORA_SYSTEMD_HARDENING=0` 关闭。
   - Redis 依赖与配置：必须使用 Redis 6.0 及以上版本（`redis-server`），配置文件追加 `# >>> pandora` 块（`appendonly yes`、`maxmemory-policy noeviction`、`save ""` 等），并依据内核 IPv6 支持与 Redis 版本适配 `bind` 语法。守卫：`redis-hardening_versions_docker_test.sh`。

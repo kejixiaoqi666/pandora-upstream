@@ -46,7 +46,7 @@
 | 架构 | x86_64 或 aarch64 |
 | 权限 | root，有 systemd |
 | 预装 | `curl`、`openssl`（安装器会用 apt 装 PostgreSQL 18、Redis、nginx 等） |
-| 内存 | 建议 2 GB 起。安装器给各服务设的内存上限合计约 1.7 GB：面板 512 MB、后台任务 256 MB、PostgreSQL 512 MB、Redis 384 MB |
+| 内存 | 建议 2 GB 起。安装器给各服务设的内存上限：面板 512 MB、后台任务 256 MB、Redis 384 MB，PostgreSQL 取本机内存的四分之一（最少 1 GB，连它读表用的系统缓存一起算） |
 | 磁盘 | 留出数据库和每日备份的空间（备份在 `/var/backups/pandora/`） |
 | 网络 | 能访问 GitHub（下载安装包）、系统软件源、Let's Encrypt |
 | 独占 | 面板要独占这台机器：nginx 的 80、443 归它。已经装了 1Panel、宝塔或别的网站的机器不要拿来装，另开一台干净的 |

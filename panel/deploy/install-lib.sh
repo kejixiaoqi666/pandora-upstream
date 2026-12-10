@@ -20,6 +20,7 @@ REDIS_CONF="$SB/etc/redis/redis.conf"
 LOGROTATE_DIR="$SB/etc/logrotate.d"
 CGROUP_ROOT="$SB/sys/fs/cgroup"
 IF_INET6="$SB/proc/net/if_inet6"
+MEMINFO="$SB/proc/meminfo"
 
 PANDORA_USER=pandora
 PG_MAJOR=18
@@ -439,9 +440,25 @@ SystemCallFilter=~@clock @cpu-emulation @debug @module @mount @obsolete @raw-io 
 UNIT
 }
 
+# PostgreSQL 单元的内存上限（MiB）：本机内存的四分之一，按 256 MiB 向下取整，最少 1024。
+# cgroup 的上限把三样算在一起：shared_buffers 那份不能换出的 shmem（约 150 MB）、各后端的私有内存（一个 2.5–33 MB）、
+# 系统页缓存（shared_buffers 之外 PG 读表全靠它，effective_cache_size 也按它估）。以前定死 512M，12-10 生产
+# （16 GB 主机、库 3.9 GB）撞上限 550 万次：平时缓存被挤到一百来 MB、反复丢了重读，PG 的 IO 压力一半时间在全卡；
+# 后端私有内存涨到约 333 MiB 时缓存已不到 1 MB、没东西可回收，一小时 OOM 了 4 次。
+# 最少 1024：max_connections 60 个后端各按约 8 MB 加 shmem，最坏约 650–750 MB，再给缓存留点地方；
+# 取整是为了内存读数小有出入时 drop-in 不变、不白重启 PG
+pandora_pg_memory_max_mb() {
+  local kb
+  kb="$(awk '/^MemTotal:/ { print $2; exit }' "$MEMINFO" 2>/dev/null)"
+  [[ "$kb" =~ ^[0-9]+$ ]] || kb=0
+  local mb=$(( kb / 1024 / 4 / 256 * 256 ))
+  (( mb >= 1024 )) || mb=1024
+  printf '%s\n' "$mb"
+}
+
 pandora_pg_dropin() {
   printf '%s\n' '# pandora（install.sh 生成）：资源约束一直在，隔离随 PANDORA_SYSTEMD_HARDENING' '[Service]' \
-    'MemoryMax=512M' 'MemorySwapMax=0' 'OOMPolicy=continue' 'ExecStopPost=+/opt/pandora/deploy/pg-revive.sh %i'
+    "MemoryMax=$(pandora_pg_memory_max_mb)M" 'MemorySwapMax=0' 'OOMPolicy=continue' 'ExecStopPost=+/opt/pandora/deploy/pg-revive.sh %i'
   [ "${PANDORA_HARDENING:-1}" != 1 ] || pandora_pg_hardening_dropin
 }
 

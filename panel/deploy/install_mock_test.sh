@@ -49,6 +49,7 @@ prepare_sandbox() {
   printf '#!/bin/sh\nexit 0\n' >"$SB/usr/lib/postgresql/18/bin/postgres"
   chmod 0755 "$SB/usr/lib/postgresql/18/bin/postgres"
   printf '00000000000000000000000000000001 01 80 10 80       lo\n' >"$SB/proc/net/if_inet6"
+  printf 'MemTotal:       16379904 kB\nMemFree:          629760 kB\n' >"$SB/proc/meminfo"
 }
 
 deploy_real_files() {
@@ -604,6 +605,15 @@ grep -q "chown root:pandora $SB/etc/pandora/config.yaml" "$EV" || fail 'chown co
 grep -q "chown root:root $SB/etc/pandora/deploy.env" "$EV" || fail 'chown deploy'
 cmp -s "$DEPLOY/postgresql-pandora.conf" "$SB/etc/postgresql/18/main/conf.d/pandora.conf" || fail 'pg conf'
 [ -f "$SB/etc/systemd/system/postgresql@18-main.service.d/pandora.conf" ] || fail 'pg dropin'
+# PG 的内存上限随主机内存：16 GB 主机（15996 MiB）给四分之一、按 256 MiB 向下取整；小机器与读不到内存时不低于 1024
+grep -qx 'MemoryMax=3840M' "$SB/etc/systemd/system/postgresql@18-main.service.d/pandora.conf" \
+  || fail "pg MemoryMax: $(grep MemoryMax "$SB/etc/systemd/system/postgresql@18-main.service.d/pandora.conf")"
+for c in '2009412 1024' '4026532 1024' '8152000 1792' 'x 1024'; do
+  mkdir -p "$T/mi/proc"
+  if [ "${c% *}" = x ]; then rm -f "$T/mi/proc/meminfo"; else printf 'MemTotal: %s kB\n' "${c% *}" >"$T/mi/proc/meminfo"; fi
+  got="$(PANDORA_INSTALL_SANDBOX="$T/mi" bash -c 'source "$1"; pandora_pg_memory_max_mb' _ "$DEPLOY/install-lib.sh")"
+  [ "$got" = "${c#* }" ] || fail "pg MemoryMax for MemTotal ${c% *} kB: $got"
+done
 [ -f "$SB/etc/systemd/system/redis-server.service.d/pandora.conf" ] || fail 'redis dropin'
 for u in pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer \
   pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer \
