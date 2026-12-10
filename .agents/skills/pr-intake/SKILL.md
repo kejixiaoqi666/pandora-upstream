@@ -29,7 +29,7 @@ spawner 为每个新开的 PR 开一个线程，这个线程以 xiaobai 的身�
 
 ## 其他作者：外部贡献者的 PR
 
-这台机器上有项目 secret，PR 的代码可能改了 Makefile、测试、package.json、脚本，所以只读不跑：
+外部 PR 的线程开在没有项目 secret 的 `xiaobai/pandora-pr` 里（12-10 起；开发项目里有生产只读凭据，不让外部 PR 的线程碰到）。但这台机器上仍有 xiaobai 的个人 secret 和他的 GitHub 身份，PR 的代码可能改了 Makefile、测试、package.json、脚本，所以照样只读不跑：
 
 - 用 `gh pr diff`、`gh pr view`、`gh api` 读；要在本地对照时，`git fetch origin pull/<号>/head:pr-<号>` 后只用 `git diff`、`git show`、`git log` 看，不 checkout、不建 worktree，不跑 PR 里的任何代码、测试、脚本、`npm ci`。
 - 不在 GitHub 上评论、review、合并、关闭，不推送。PR 的 CI 用 `gh pr checks <号>` 看；第一次贡献的人，Actions 可能要人在 GitHub 上批准才跑。

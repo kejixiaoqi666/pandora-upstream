@@ -25,15 +25,17 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
 
 ## 在哪个项目里做
 
-生产与节点的凭据只放在运维项目 `xiaobai/pandora-ops`（同一个仓库，基准分支 `main`，只有 xiaobai 能看到）。开发项目 `xiaobai/pandora` 的线程、Space 派出的线程拿不到，`connect.sh` 在那里会报「没有 PROD_SSH_HOST」。
+只读和写分开放（用户 2026-12-10 定，仿 Amp 团队「生产只读给 agent，改东西走代码」）：
 
-- 本 skill 的所有事（巡检、发布、回滚、演练、读生产库）、release skill 第 3 节「升级生产并复查」与第 4 节「升级节点」、节点重装，都在运维项目的线程里做。
-- 别的项目的线程需要碰生产时，用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`），交代要做什么、要回报到哪个线程；要用户点头的事（如「迁移升级：先问用户」的版本）在交代里原样引用用户同意的那句话和版本号。
+- **只读在两个项目都能做。** 巡检账号的连接凭据（`PROD_SSH_HOST`、`PROD_RO_SSH_KEY` 等，见下面「连上」）在开发项目 `xiaobai/pandora` 和运维项目 `xiaobai/pandora-ops` 里都有。`connect.sh ro`、`check.sh`、`journalctl`、读日志、`error-diff.sh`，开发线程自己做：修了东西的线程上线后自己看生产（verify skill「合进 dev 之后」），每小时的报错分组也在开发项目里跑。
+- **写只在运维项目。** root 的钥匙、`PROD_ADMIN_*`、`NODE_SSH_PASSWORD`、Komari 只在运维项目（同一个仓库，基准分支 `main`，只有 xiaobai 能看到）。本 skill 的发布、回滚、演练、要 root 才读得到的库列，release skill 第 3 节「升级生产并复查」与第 4 节「升级节点」，节点重装，都在运维项目的线程里做：发版流水线开的升级线程、值班线程、节点轮次线程。开发项目里跑不带参数的 `connect.sh` 会报「没有 PROD_ROOT_SSH_KEY」。
+- 开发线程要碰生产的写操作（比如看到要回滚）时，不在开发项目里想办法：用 send_thread_message 告诉值班线程（「生产值班入口」T-01a25491-1d8f-7189-9f3d-5902a62bfb11，探测站告警也叫醒它，不能归档）现象与对应的回滚判据，由它决定、执行、回告；别的写操作用 create_thread 在运维项目里开线程（`project` 填 `xiaobai/pandora-ops`），交代要做什么、回报到哪个线程；要用户点头的事（如「迁移升级：先问用户」的版本）在交代里原样引用用户同意的那句话和版本号。
 - 运维线程不写代码：要修的回开发项目改，走 dev → Release。运维项目的 Ship 按钮不用。
+- 外部贡献者的 PR 线程开在没有项目 secret 的 `xiaobai/pandora-pr`，那里连只读凭据也没有。
 
 ## 连上
 
-运维项目的 secret（值不进仓库）：
+运维项目的 secret（值不进仓库）。其中 `PROD_SSH_HOST`、`PROD_RO_SSH_KEY`，以及设了的 `PROD_SSH_PORT`、`PROD_SSH_KNOWN_HOSTS`、`PROD_RO_SSH_PASSPHRASE`，开发项目里也有同名的一份；换钥、换地址时两边一起改：
 
 | 名字 | 是什么 |
 |---|---|

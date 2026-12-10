@@ -3,7 +3,8 @@
 #   connect.sh        root：之后 `ssh prod '<命令>'`。只给升级、回滚与修复（deploy.sh 用它）
 #   connect.sh ro     巡检只读账号 pandora-ro：之后 `ssh prod-ro '<命令>'`。日常巡检用它，不加载 root 的钥匙
 #
-# 输入都来自运维项目 xiaobai/pandora-ops 的 secret / 环境变量，不进仓库、不打印：
+# 输入都来自 Amp 项目的 secret / 环境变量，不进仓库、不打印。ro 用的几个（地址、端口、known_hosts、PROD_RO_*）
+# 开发项目 xiaobai/pandora 与运维项目 xiaobai/pandora-ops 都有；root 的只在运维项目（prod-ops skill「在哪个项目里做」）：
 #   PROD_SSH_HOST             面板机地址（必填）
 #   PROD_SSH_PORT             SSH 端口（缺省 22）
 #   PROD_SSH_USER             root 那一路的登录用户（缺省 root）
@@ -24,7 +25,7 @@ case "${1:-}" in
 esac
 file_var="${key_var}_FILE" pass_var="${key_var%_KEY}_PASSPHRASE"
 
-: "${PROD_SSH_HOST:?没有 PROD_SSH_HOST：生产凭据只在运维项目 xiaobai/pandora-ops 里，到那个项目开线程做（prod-ops skill「在哪个项目里做」）；已在运维项目就先 amp orb restart-processes}"
+: "${PROD_SSH_HOST:?没有 PROD_SSH_HOST：只读凭据在开发项目 xiaobai/pandora 与运维项目 xiaobai/pandora-ops 里，别的项目（如 pandora-pr）没有；在这两个项目里就先 amp orb restart-processes（prod-ops skill「在哪个项目里做」）}"
 dir="$HOME/.ssh/prod"
 install -d -m 0700 "$HOME/.ssh" "$dir"
 export SSH_AUTH_SOCK="$dir/$sock"
@@ -73,7 +74,10 @@ if [ "$rc" = 1 ]; then
   trap 'rm -rf -- "$tmp"' EXIT
   key="${!file_var:-}"
   if [ -z "$key" ]; then
-    [ -n "${!key_var:-}" ] || die "设项目 secret $key_var（私钥全文）或 $file_var"
+    if [ -z "${!key_var:-}" ]; then
+      [ "$alias" = prod ] && die "没有 $key_var：root 的钥匙只在运维项目 xiaobai/pandora-ops，升级、回滚交给那里的线程（prod-ops skill「在哪个项目里做」）；已在运维项目就设项目 secret $key_var 或 $file_var"
+      die "设项目 secret $key_var（私钥全文）或 $file_var"
+    fi
     secret="${!key_var}"
     key="$tmp/id"
     # PEM 头尾拆开拼：整行字面量会被 gitleaks 当成私钥
