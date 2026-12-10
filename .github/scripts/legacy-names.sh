@@ -41,16 +41,14 @@ allow '.*' "\\.amp/portals${end}"
 allow '.*' "orbs/portals${end}"
 allow '\.amp/services\.yaml' '^[[:space:]]*portal:[[:space:]]*$'
 allow '\.agents/skills/(run-pandora|flow-walk|dev-server)/SKILL\.md|\.agents/skills/dev-server/ensure-dev-server\.sh' "(amp orb portal|--portal|Amp portal)${end}"
-# 浏览器里旧 localStorage 键的一次性搬迁、它的用例与删除登记（docs/backlog.md 第 3 条，到期一起删）。
+# 浏览器里旧 localStorage 键的一次性搬迁、它的用例与删除登记（2027-01-29 起一起删，到期由 Amp 一次性日程提醒）。
 # 只放行实际出现的几种写法：两个旧键名、通配写法 pandora-portal-*、拼键名与按前缀找旧键的 'pandora-portal-'
-migration_files='panel/frontend/src/core/theme-boot\.js|panel/frontend/tests/theme-boot\.test\.ts|panel/frontend/tests/browser/customer-session\.spec\.ts|docs/backlog\.md'
+migration_files='panel/frontend/src/core/theme-boot\.js|panel/frontend/tests/theme-boot\.test\.ts|panel/frontend/tests/browser/customer-session\.spec\.ts'
 allow "${migration_files}" 'pandora-portal-(session|appearance)([^A-Za-z0-9_-]|$)'
 allow "${migration_files}" 'pandora-portal-\*'
 allow "${migration_files}" "'pandora-portal-'( \\+|\\))"
-# backlog 第 3 条讲新旧页面广播频道名不同时写到的旧频道名
-allow 'docs/backlog\.md' 'pandora-portal-auth([^A-Za-z0-9_-]|$)'
-# 本机构建过旧版的开发机上留下的旧嵌入目录，忽略到搬迁代码删除那天（docs/backlog.md 第 3 条）
-allow '\.gitignore|docs/backlog\.md' '/panel/web/portal/\*'
+# 本机构建过旧版的开发机上留下的旧嵌入目录，忽略到搬迁代码删除那天（2027-01-29 起随搬迁代码删）
+allow '\.gitignore' '/panel/web/portal/\*'
 # 讲旧称本身的句子：用户端禁用词表（单测、页面检查脚本）与写着「旧称」的规则和文档
 allow 'panel/frontend/tests/mock-customer-wording\.test\.ts' "'门户'|「门户、"
 allow 'panel/frontend/src/admin/admin\.test\.ts' '\|门户\|'

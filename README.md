@@ -514,6 +514,6 @@ IP 归属地数据：[IP Geolocation by DB-IP](https://db-ip.com)（DB-IP Lite �
 - [docs/node-certificates.md](docs/node-certificates.md)：节点入站证书（缺省自动申请，也可以手填节点机上的证书路径）。
 - [docs/node-ddns-relay.md](docs/node-ddns-relay.md)：节点的可信前置（PROXY protocol）写主机名，给 IP 会变的 DDNS 中转机用。
 - [panel/tests/perf/README.md](panel/tests/perf/README.md)：多机的容量测试（要自备机器）；改前改后的对比用 `.github/scripts/bench-compare.sh` 与两套闸门的本机方式（[面板](panel/tests/perf/gate/README.md)、[节点端](pdnd/tests/perf/gate/README.md)），在 orb 里或经手动触发的 `perf-compare.yml` 在 GitHub runner 上跑。
-- [docs/backlog.md](docs/backlog.md)：面板待办清单，有想法就记、做完就删（用法见文件开头）；前后端接口以代码为准：后端看各模块 `panel/internal/module/*/handler`，前端看 `panel/frontend/src/core/api.ts` 与各页面的 `api.ts`。
+- 不留待办清单（仿 Amp 团队）：有想法、有问题就开一个线程去做，要等日子的给线程设一次性日程。前后端接口以代码为准：后端看各模块 `panel/internal/module/*/handler`，前端看 `panel/frontend/src/core/api.ts` 与各页面的 `api.ts`。
 - [pdnd/release/README.md](pdnd/release/README.md)：NativeCore Linux 发布与运行时验收。
 - [panel/deploy/RUNBOOK.md](panel/deploy/RUNBOOK.md)：已装面板的排障手册（按症状分章，巡检告警逐条有对应章节）。

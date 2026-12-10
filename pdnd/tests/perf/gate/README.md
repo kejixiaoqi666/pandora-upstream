@@ -45,7 +45,7 @@
 | **load1** | scalepanel（gRPC 听 load1 内网地址，控制口只听回环）、target（echo / sink / REALITY 诱饵）、loadgen（多数场景） |
 | **load2** | loadgen（空闲长连接、握手、部分延迟等，与 load1 分担连接数） |
 
-- target 与 scalepanel 的监听地址是 **load1 的内网地址**（端口：19000–19002、19443、9443 等，见契约 port_base）。**前提：该内网地址不在公网网卡上**，这些端口才不会对公网开放；节点机上的 **iptables 守卫只限制 node 上 pdnd 的协议端口**（`fw-guard`，只放行 `<内网网段>`，缺省 **4 小时**到点自撤，`orchestrate` 传 `--ttl 14400`）。
+- target 与 scalepanel 的监听地址是 **load1 的内网地址**（端口：19000–19003、19443、9443 等，见契约 port_base）。**前提：该内网地址不在公网网卡上**，这些端口才不会对公网开放；节点机上的 **iptables 守卫只限制 node 上 pdnd 的协议端口**（`fw-guard`，只放行 `<内网网段>`，缺省 **4 小时**到点自撤，`orchestrate` 传 `--ttl 14400`）。
 - 节点配置里 **`runtime.allow_private_destinations` 为 true**，压测目标走内网。
 - **编排在本机**前台跑 `orchestrate.py`（ssh 断了会中止，放后台跑）。
 - 跨机时刻（如 `pdnd_start` 在节点机、`panel` 状态在 load1）要求各机 **NTP 同步**。

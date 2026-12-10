@@ -1731,7 +1731,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 **回滚。** 在 Cloudflare 上停用或删除那条自定义规则即可，面板无需改动；第 1 步的真实来源地址配置留着没有副作用（仍在 Cloudflare 后面时）。若域名从此不再走 Cloudflare，把 `/etc/pandora/cloudflare-realip.conf` 清成只含注释再 reload nginx，否则会信任客户端自带的 `CF-Connecting-IP`。
 
-**已知限制。** 质询通过后，被拦下的那次操作不会自动重放，用户要刷新页面后自己再点一次（`docs/backlog.md` 第 5 条）。
+**已知限制。** 质询通过后，被拦下的那次操作不会自动重放，用户要刷新页面后自己再点一次。
 
 ## 20. IP 归属地库（钉住的版本、回滚、日期）
 

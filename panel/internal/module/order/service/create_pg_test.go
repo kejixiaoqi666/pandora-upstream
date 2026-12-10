@@ -412,7 +412,7 @@ func TestCreateRenewalWithoutPrice(t *testing.T) {
 	}
 }
 
-// 续费选的价格下架了（backlog 前端第 2 条）：建单 409 带 fields.reason = price_gone（用户端按它进改价视图，不按文案认），
+// 续费选的价格下架了：建单 409 带 fields.reason = price_gone（用户端按它进改价视图，不按文案认），
 // 不指定价格（沿用这一份原来的价格）也一样；重新报价只列在售的价格，同周期的新价格在里面、旧价格不在。
 func TestCreateRenewalPriceGone(t *testing.T) {
 	e, ctx := newEnv(t)

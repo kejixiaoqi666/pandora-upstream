@@ -30,7 +30,7 @@ test('S1：刷新后保持登录', async ({ browser }) => {
 //  旧版本把登录标志与外观缓存存在 pandora-portal-session / pandora-portal-appearance；新版由 theme-boot.js
 //  首帧前搬到 pandora-customer-*。这里先真登录拿到有效的 refresh cookie，再把 localStorage 改回旧版的样子，
 //  刷新：全程不出现登录表单，主导航出来，外观缓存在首帧前就套上，旧键被删掉。
-//  搬迁代码删掉时（见 docs/backlog.md）这条一起删
+//  搬迁代码删掉时（2027-01-29 起）这条一起删
 // ============================================================================
 
 test('S2：改名前的登录标志与外观缓存，换新版页面后仍登录、外观不丢', async ({ browser }) => {

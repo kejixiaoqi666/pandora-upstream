@@ -10,7 +10,7 @@
 !/panel/web/admin/index.html
 /panel/web/customer/*
 !/panel/web/customer/index.html
-# 改名批次 N1 前的旧嵌入目录：本机构建过旧版的开发机上还留着产物，忽略到搬迁代码删除那天（docs/backlog.md 第 3 条）
+# 改名批次 N1 前的旧嵌入目录：本机构建过旧版的开发机上还留着产物，忽略到搬迁代码删除那天（2027-01-29 起删）
 /panel/web/portal/*
 /pdnd/bin/
 /pdnd/.tmp/

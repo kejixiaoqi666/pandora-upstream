@@ -48,7 +48,7 @@ function titleOf(t: Target, h: Holdings, plans: readonly Plan[]): string {
  * 确认页（原型 scrConfirm）：会发生什么 → 买多久（换套餐每档写算式）→ 明细 → 提示 → 余额（默认打开）
  * → 付款方式 → 主按钮 → 退路。金额全取报价接口；建单带 as_of + expect，金额变了（409 quote_changed）
  * 就重新报价、在金额旁标「已更新」，让用户再点一次；所选价格下架了（409 price_gone）就重新取这一份与报价、
- * 改选在售的同样时长那档、标「原价格已调整」（backlog 前端第 2 条）。
+ * 改选在售的同样时长那档、标「原价格已调整」。
  */
 export function ConfirmForm({ target, h, plans, requested }: { target: Target; h: Holdings; plans: readonly Plan[]; requested: string | null }) {
   const { query } = useHashLocation()

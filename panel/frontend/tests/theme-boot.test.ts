@@ -220,7 +220,7 @@ describe('theme-boot.js early refresh', () => {
   })
 })
 
-// N1 改名前的旧键（改名前的版本写的）。搬迁代码与这组用例一起删，日期见 docs/backlog.md
+// N1 改名前的旧键（改名前的版本写的）。搬迁代码与这组用例 2027-01-29 起一起删（到期由 Amp 一次性日程提醒）
 describe('theme-boot.js moves the pre-rename customer keys', () => {
   const OLD_SESSION = 'pandora-portal-session'
   const OLD_APPEARANCE = 'pandora-portal-appearance'

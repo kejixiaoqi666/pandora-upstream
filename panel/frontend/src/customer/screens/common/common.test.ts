@@ -557,7 +557,7 @@ describe('付款与建单被拒', () => {
     expect(refusalOf(new Error(''), null)).toEqual({ kind: 'other', text: '没下成单，请稍后再试', lapsed: false })
   })
 
-  it('价格下架按 fields.reason = price_gone 认，同样的话不带 reason 不算（backlog 前端第 2 条）', () => {
+  it('价格下架按 fields.reason = price_gone 认，同样的话不带 reason 不算', () => {
     const gone = new ApiError({ status: 409, code: 'conflict', message: '所选价格已下架，请重新选择', fields: { reason: 'price_gone' } })
     expect(purchaseRefusal(gone)).toBe('price_gone')
     expect(purchaseRefusal(new ApiError({ status: 409, code: 'conflict', message: '所选价格已下架，请重新选择' }))).toBeNull()
