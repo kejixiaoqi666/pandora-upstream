@@ -177,7 +177,7 @@ setup() {
 }
 run() { # <期望退出码> <用例名> <参数…>：跑一次，退出码不对就红
   local want=$1 name=$2 rc=0; shift 2
-  FAKE_DIR="$W/run" PATH="$W/bin:$PATH" FAKE_HM="${FAKE_HM:-1000}" PANDORA_NODE_UPGRADE_STATE="$W/run/st" \
+  FAKE_DIR="$W/run" PATH="$W/bin:$PATH" FAKE_HM="${FAKE_HM:-1000}" AMP_CURRENT_THREAD_ID=T-test-thread PANDORA_NODE_UPGRADE_STATE="$W/run/st" \
     PANDORA_NODE_UPGRADE_POLL=0 PANDORA_NODE_UPGRADE_SETTLE=0 PANDORA_NODE_UPGRADE_WAIT=5 \
     PROD_ADMIN_EMAIL=admin@example.test PROD_ADMIN_PASSWORD='pa"ss\word 1' NODE_SSH_PASSWORD=node-pass \
     bash "$NU" "$@" >"$W/run/out" 2>&1 || rc=$?
@@ -255,6 +255,7 @@ run 3 "k 节点机上没有 .prev：交人" rollback $A
 setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}, \"coverage\": [\"$A|amd64|vless|10\", \"$B|arm64|hysteria2|10\", \"$C|amd64|vless|500\"]}"
 run 0 "l round-start：升第 1 波" round-start
 check "l 开轮、拿标记、记波次、升、记升完，依次" bash -c 'grep "^round \(start\|lease\|wave\)\|^upgrade" "$0" | sed "s/ T-.*//; s/ [0-9a-f-]\{36\}//g" | tr "\n" "," | grep -qx "round start,round lease node-wave 70 v9,round wave 1,upgrade,round wave-done 1,"' "$W/run/events.log"
+check "l 变更标记与轮次记下本线程" bash -c 'grep -qx "round lease node-wave 70 v9 T-test-thread" "$0" && grep -qx "round start T-test-thread" "$0"' "$W/run/events.log"
 check "l 第 1 波是能升的两台（C 离线不进）" grep -qx "round wave 1 $A $B" "$W/run/events.log"
 setup "{\"lease_rc\": 6, \"coverage\": [\"$A|amd64|vless|10\"]}"
 run 6 "m 面板在升级：忙，不升" round-start && check "m 没发起升级" no_upgrade
