@@ -230,7 +230,7 @@ func cleanFilterText(raw, key string, fields map[string]string) (string, bool) {
 const subTokenMinLen = 16
 
 // maybeSubToken 判断搜索词可能是订阅令牌或订阅链接（不含 @ 与空白、够长、不是 UUID），
-// 是的才去 subscription 反查；审计摘要也按它隐去搜索词，令牌不落进审计。
+// 是的才去 subscription 反查。审计摘要不用它判，按令牌形片段隐去（redactTokens）。
 func maybeSubToken(q string) bool {
 	if len(q) < subTokenMinLen || strings.ContainsAny(q, "@ \t") {
 		return false

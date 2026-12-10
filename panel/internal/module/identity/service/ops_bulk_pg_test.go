@@ -3,6 +3,8 @@ package service
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -293,4 +295,44 @@ func TestUserFilterDigestOnlyNonEmpty(t *testing.T) {
 	if empty := UserFilterDigest(UserFilter{}); len(empty) != 0 {
 		t.Fatalf("empty digest %v", empty)
 	}
+}
+
+// 审计摘要只隐去搜索词里的令牌形片段：连着别的文字、带 @ 的链接里的令牌也隐去，普通词与用户 id 照记。
+func TestUserFilterDigestRedactsTokenRuns(t *testing.T) {
+	const tok = "Tok3n_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-x" // 新令牌形（base64url）
+	const hexTok = "0123456789abcdef0123456789abcdef"           // Xboard 迁入的令牌形（32 位十六进制，uuid.Parse 也认）
+	const r = redactedMark
+	cases := []struct{ q, want string }{
+		{"链接 https://sub.example.test/a1b2c3d4e5f6/" + tok, "链接 https://sub.example.test/a1b2c3d4e5f6/" + r},
+		{"https://panel.example.test/api/v1/client/subscribe?token=" + hexTok + "&from=a@example.test",
+			"https://panel.example.test/api/v1/client/subscribe?token=" + r + "&from=a@example.test"},
+		{hexTok, r},
+		{tok + ".yaml", r + ".yaml"},
+		{"corp-example.com", "corp-example.com"},
+		{"ops 123e4567-e89b-12d3-a456-426614174000", "ops 123e4567-e89b-12d3-a456-426614174000"},
+		{"someone_with_a_long_name@example.test", "someone_with_a_long_name@example.test"},
+		{"https://sub.example.test/p/" + tok + "@x", "https://sub.example.test/p/" + r + "@x"},
+		// 百分号编码（含两层）的令牌会把令牌字符切成短段，解码后再判，整词隐去
+		{"链接 https://sub.example.test/p/" + pctEnc(hexTok), "链接 " + r},
+		{"subscribe?token=" + strings.ReplaceAll(pctEnc(hexTok), "%", "%25"), r},
+		{"50%off", "50%off"},
+	}
+	for _, c := range cases {
+		got := UserFilterDigest(UserFilter{Query: " " + c.q + " "})["q"]
+		if got != c.want {
+			t.Errorf("%q: 摘要 q=%v，期望 %q", c.q, got, c.want)
+		}
+		if s, _ := got.(string); strings.Contains(s, tok) || strings.Contains(s, hexTok) || strings.Contains(s, pctEnc(hexTok)[:12]) {
+			t.Errorf("%q: 令牌原文进了审计：%q", c.q, s)
+		}
+	}
+}
+
+// pctEnc 把每个字节都写成 %XX。
+func pctEnc(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		fmt.Fprintf(&b, "%%%02X", s[i])
+	}
+	return b.String()
 }

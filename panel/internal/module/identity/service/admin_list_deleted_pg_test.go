@@ -86,7 +86,7 @@ func TestPGListUsersBySubToken(t *testing.T) {
 	}
 	// 审计摘要不记令牌原文
 	d := UserFilterDigest(UserFilter{Query: " " + linkB + " "})
-	if d["q"] != redactedQuery {
+	if d["q"] != "https://sub.example.test/a1b2c3d4e5f6/"+redactedMark {
 		t.Fatalf("审计摘要 q=%v", d["q"])
 	}
 	if d := UserFilterDigest(UserFilter{Query: a.Email}); d["q"] != a.Email {

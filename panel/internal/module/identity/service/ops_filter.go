@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,8 +45,58 @@ func (s *Service) bulkQuery(ctx context.Context, f UserFilter) (repo.UserListQue
 	return s.userListQuery(ctx, f)
 }
 
-// redactedQuery 是审计摘要里代替疑似订阅令牌的搜索词。
-const redactedQuery = "[可能是订阅令牌，已隐去]"
+// redactedMark 是审计摘要里代替搜索词中令牌形片段的占位。
+const redactedMark = "[疑似令牌已隐去]"
+
+// tokenRun 是搜索词里的令牌形片段：令牌字符（base64url 与十六进制都落在这里）连续不短于 subTokenMinLen 个。
+var tokenRun = regexp.MustCompile(`[A-Za-z0-9_-]{16,}`)
+
+// queryWord 是搜索词里按空白分开的一个词。
+var queryWord = regexp.MustCompile(`\S+`)
+
+// pctEscape 是一个百分号编码的字节。
+var pctEscape = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
+// redactTokens 把搜索词里的令牌形片段换成 redactedMark，其余文字原样保留，审计里看得出当时按什么圈的人。
+// 带百分号编码的词（编码会把令牌字符切成短段）先解到底再判，解出令牌形片段就整词隐去。
+// 放过两种：邮箱形的整词（只有一个 @、不含链接里才有的 / ? = & # :，本地部分再长也是在按邮箱找人），
+// 带连字符的 36 位标准 UUID（用户 id）；32 位不带连字符的十六进制 uuid.Parse 也认，但它和 Xboard 迁入的令牌同形，一律隐去。
+func redactTokens(q string) string {
+	return queryWord.ReplaceAllStringFunc(q, func(w string) string {
+		if d := pctDecodeAll(w); d != w && tokenRun.ReplaceAllStringFunc(d, redactRun) != d {
+			return redactedMark
+		}
+		if strings.Count(w, "@") == 1 && !strings.ContainsAny(w, "/?=&#:") {
+			return w
+		}
+		return tokenRun.ReplaceAllStringFunc(w, redactRun)
+	})
+}
+
+// redactRun 隐去一段令牌形片段，标准 UUID 除外。
+func redactRun(s string) string {
+	if len(s) == 36 {
+		if _, err := uuid.Parse(s); err == nil {
+			return s
+		}
+	}
+	return redactedMark
+}
+
+// pctDecodeAll 反复解开合法的 %XX 直到不再变化（多层编码也解到底），不合法的 % 原样留着。
+// 每解一层都变短，循环次数不超过词长。
+func pctDecodeAll(s string) string {
+	for {
+		d := pctEscape.ReplaceAllStringFunc(s, func(e string) string {
+			b, _ := strconv.ParseUint(e[1:], 16, 8)
+			return string([]byte{byte(b)})
+		})
+		if d == s {
+			return s
+		}
+		s = d
+	}
+}
 
 // userFilterDigest 是审计用的圈人条件摘要：只列设了的条件，文字去掉首尾空白；空表示没有任何条件。
 func userFilterDigest(f UserFilter) map[string]any {
@@ -64,12 +116,8 @@ func userFilterDigest(f UserFilter) map[string]any {
 			d[key] = v.UTC().Format(time.RFC3339)
 		}
 	}
-	// 搜索词可能是订阅令牌或链接时不记原文（令牌是凭据，审计里只记它被隐去了）
-	if q := strings.TrimSpace(f.Query); maybeSubToken(q) {
-		d["q"] = redactedQuery
-	} else {
-		text("q", q)
-	}
+	// 令牌是凭据：搜索词里的令牌形片段不记原文（不论搜索词整体是不是令牌或链接）
+	text("q", redactTokens(f.Query))
 	if len(f.Statuses) > 0 {
 		d["status"] = f.Statuses
 	}
