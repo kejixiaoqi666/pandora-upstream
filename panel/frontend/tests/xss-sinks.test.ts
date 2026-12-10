@@ -133,4 +133,18 @@ describe('XSS · 令牌不能从页面里被读走', () => {
     expect(presets).toContain('setItem(PRESETS_STORAGE_KEY, serializePresets(list))')
     expect(presets).toContain('({ name: p.name, view: p.filter.view, ip: p.filter.ip, user: p.filter.user })')
   })
+
+  it('用户端提醒卡只存 id：关掉的公告 id 与收起时的「o:订单 id / a:公告 id」，不含金额、正文、令牌', () => {
+    const notices = read(join(SRC, 'customer/Notices.tsx'))
+    const calls = (name: string) => [...notices.matchAll(new RegExp(`\\b${name}\\(((?:[^()]|\\([^()]*\\))*)\\)`, 'g'))].map((m) => m[1])
+    // 存储只经 writeList 一处 setItem，写的是字符串数组
+    expect(calls('setItem')).toEqual(['key, JSON.stringify(list)'])
+    expect(calls('writeList').slice(1)).toEqual(['session, PARKED_KEY, list', 'local, DISMISSED_KEY, next'])
+    // 关掉的公告（localStorage）：只追加公告 id，最多 50 个
+    expect(notices).toContain('const next = [...dismissed.filter((d) => d !== id), id].slice(-50)')
+    expect(calls('dismiss')).toEqual(['a.id'])
+    // 收起的那一摞（sessionStorage）：要么清空，要么是当前这摞的键，键只由订单与公告 id 拼成
+    expect(calls('park')).toEqual(['[]', 'keys'])
+    expect(notices).toContain('const keys = [...pending.map((o) => `o:${o.id}`), ...critical.map((a) => `a:${a.id}`)]')
+  })
 })
