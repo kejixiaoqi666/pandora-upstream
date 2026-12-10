@@ -62,7 +62,7 @@ const rows: Row[] = [
   { at: 'common/orders.ts', path: 'v1/orders', query: { status: 'paid,fulfilled,cancelled,expired', limit: 6, offset: 0 }, schema: ordersPageSchema },
 
   // ---- 工单 ----
-  { at: 'tickets/queries.ts', path: 'v1/support/categories', schema: z.object({ categories: z.array(z.object({ code: z.string(), name: z.string() })) }) },
+  { at: 'tickets/queries.ts', path: 'v1/support/categories', schema: z.object({ categories: z.array(z.object({ code: z.string(), name: z.string() })), notice: z.string() }) },
   { at: 'tickets/queries.ts', path: 'v1/support/tickets', schema: z.object({ tickets: z.array(ticketRowSchema) }) },
   { at: 'tickets/queries.ts', path: `v1/support/tickets/${s.ticket_id}`, schema: ticketDetailSchema },
   { at: 'tickets/queries.ts', path: 'v1/orders', query: { limit: 20 }, schema: ordersPageSchema },

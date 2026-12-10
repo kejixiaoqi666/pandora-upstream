@@ -73,14 +73,29 @@ const detailKey = (id: string) => ['customer', 'tickets', 'detail', id] as const
 // ---------------------------------------------------------------------------
 // 读
 // ---------------------------------------------------------------------------
-export function useCategories() {
+// 分类与建单页提示同一个接口下发；notice 缺字段（旧后端）按空串，不显示提示
+const categoriesSchema = z.object({
+  categories: z.array(z.object({ code: z.string(), name: z.string() })),
+  notice: z.string().optional().default(''),
+})
+
+function useCategoriesQuery<T>(select: (d: z.output<typeof categoriesSchema>) => T) {
   const api = useApi()
   return useQuery({
     queryKey: ['customer', 'tickets', 'categories'],
-    queryFn: ({ signal }) => api.get('v1/support/categories', z.object({ categories: z.array(z.object({ code: z.string(), name: z.string() })) }), { signal }),
-    select: (d) => d.categories,
+    queryFn: ({ signal }) => api.get('v1/support/categories', categoriesSchema, { signal }),
+    select,
     staleTime: 60 * 60_000,
   })
+}
+
+export function useCategories() {
+  return useCategoriesQuery((d) => d.categories)
+}
+
+/** 新建工单表单顶部的自查提示（后台「工单设置」里填）；空串表示不显示 */
+export function useTicketNotice() {
+  return useCategoriesQuery((d) => d.notice.trim())
 }
 
 /** 最多 100 条，按 updated_at 倒序，不分页 */

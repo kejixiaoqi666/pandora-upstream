@@ -33,7 +33,7 @@ type Settings interface {
 	SubscriptionExtrasSettings
 	SubscriptionRuleGroupsSettings
 	SupportRules(ctx context.Context) (service.SupportRules, error)
-	SetSupportRules(ctx context.Context, v service.SupportRules) error
+	SetSupportRules(ctx context.Context, u service.SupportRulesUpdate) error
 	PurchaseLimits(ctx context.Context) (service.PurchaseLimits, error)
 	SetPurchaseLimits(ctx context.Context, v service.PurchaseLimits) error
 	Retention(ctx context.Context) (service.Retention, error)

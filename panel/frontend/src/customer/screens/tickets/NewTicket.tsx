@@ -5,7 +5,8 @@ import { ImageDraftStrip, Input, Select, Skeleton, TextArea, imageDropHandlers, 
 import { Btn, Icon } from '../../kit'
 import { endsIntent, useIntentKey } from '../common/intent'
 import { orderTitle, useOrder } from '../common/orders'
-import { useCategories, useCreateTicket, useRecentOrders, useUploadImage } from './queries'
+import { useCategories, useCreateTicket, useRecentOrders, useTicketNotice, useUploadImage } from './queries'
+import { FormNotice } from './FormNotice'
 import { ImagePick } from './Images'
 import { validateTicket, type TicketErrors } from './logic'
 import css from './Tickets.module.css'
@@ -22,6 +23,7 @@ const FALLBACK_CATEGORIES = [
 export function NewTicket({ orderId, immersive }: { orderId: string | null; immersive: boolean }) {
   const toast = useToast()
   const categories = useCategories()
+  const notice = useTicketNotice()
   const create = useCreateTicket()
   const upload = useUploadImage(null)
   const images = useImageDrafts(upload.mutateAsync, '提交工单最多带 10 张图片')
@@ -86,6 +88,7 @@ export function NewTicket({ orderId, immersive }: { orderId: string | null; imme
       </a>
       <div className={css.nf} {...imageDropHandlers(images)}>
         <h2 className={css.nfTitle}>提交新工单</h2>
+        {notice.data ? <FormNotice text={notice.data} /> : null}
         <span className={css.lbl} id={catId}>
           问题分类
         </span>

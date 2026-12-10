@@ -124,8 +124,12 @@ func (f *fakeSettings) SupportRules(ctx context.Context) (service.SupportRules, 
 	return f.supportRules, nil
 }
 
-func (f *fakeSettings) SetSupportRules(ctx context.Context, v service.SupportRules) error {
-	f.supportRules = v
+func (f *fakeSettings) SetSupportRules(ctx context.Context, u service.SupportRulesUpdate) error {
+	f.supportRules.WaitForReply = u.WaitForReply
+	f.supportRules.MaxOpenTickets = u.MaxOpenTickets
+	if u.FormNotice != nil {
+		f.supportRules.FormNotice = *u.FormNotice
+	}
 	return nil
 }
 
@@ -607,5 +611,23 @@ func TestSupportRules(t *testing.T) {
 	rec = do(e, http.MethodPost, "/v1/settings/support", `{"wait_for_reply":true}`, hdrs)
 	if rec.Code != http.StatusUnprocessableEntity || errCode(t, rec) != "validation_failed" {
 		t.Fatalf("status %d code %s body %s", rec.Code, errCode(t, rec), rec.Body.String())
+	}
+
+	// 工单页提示：传了就写；不传（旧版后台页面）保留原值；传空串清空
+	rec = do(e, http.MethodPost, "/v1/settings/support", `{"wait_for_reply":true,"max_open_tickets":8,"form_notice":"先更新订阅"}`, hdrs)
+	if rec.Code != http.StatusOK || fake.supportRules.FormNotice != "先更新订阅" {
+		t.Fatalf("set notice status %d rules %+v", rec.Code, fake.supportRules)
+	}
+	rec = do(e, http.MethodPost, "/v1/settings/support", `{"wait_for_reply":false,"max_open_tickets":6}`, hdrs)
+	if rec.Code != http.StatusOK || fake.supportRules.FormNotice != "先更新订阅" || fake.supportRules.MaxOpenTickets != 6 {
+		t.Fatalf("omit notice status %d rules %+v", rec.Code, fake.supportRules)
+	}
+	out = supportRulesResponse{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.FormNotice != "先更新订阅" {
+		t.Fatalf("response notice %+v err %v", out, err)
+	}
+	rec = do(e, http.MethodPost, "/v1/settings/support", `{"wait_for_reply":false,"max_open_tickets":6,"form_notice":""}`, hdrs)
+	if rec.Code != http.StatusOK || fake.supportRules.FormNotice != "" {
+		t.Fatalf("clear notice status %d rules %+v", rec.Code, fake.supportRules)
 	}
 }

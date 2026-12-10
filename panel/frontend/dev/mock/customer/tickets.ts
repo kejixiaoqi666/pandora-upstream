@@ -276,9 +276,12 @@ async function upload(ctx: MockContext, ticket: TicketFixture | null) {
   ctx.send(201, { ...attachmentView(a), remaining })
 }
 
+/** 新建工单页顶部提示（后台「工单设置」里填的示例文字） */
+const FORM_NOTICE = '节点连不上？提交前先试试这三步\n1. 不支持校园网，请换手机流量或家里宽带再试；\n2. 客户端请更新到最新版本；\n3. 在客户端点「更新订阅」，看到更新成功后重启内核。'
+
 export const tickets: MockModule = {
   routes: {
-    'GET /v1/support/categories': (ctx) => ctx.send(200, { categories: CATEGORIES.map(([code, name]) => ({ code, name })) }),
+    'GET /v1/support/categories': (ctx) => ctx.send(200, { categories: CATEGORIES.map(([code, name]) => ({ code, name })), notice: FORM_NOTICE }),
 
     'GET /v1/support/tickets': async (ctx) => {
       if (!(await gate(ctx))) return

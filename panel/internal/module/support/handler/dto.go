@@ -184,6 +184,8 @@ type categoryDTO struct {
 
 type categoriesResponse struct {
 	Categories []categoryDTO `json:"categories"`
+	// Notice 是新建工单表单顶部的自查提示（后台工单设置里填）；空串不显示。随分类一起下发，建单页不用多一次请求。
+	Notice string `json:"notice"`
 }
 
 type myTicketsResponse struct {
@@ -287,8 +289,8 @@ func macrosFrom(rows []service.Macro) macrosResponse {
 	return out
 }
 
-func categoriesFrom(rows []service.Category) categoriesResponse {
-	out := categoriesResponse{Categories: make([]categoryDTO, 0, len(rows))}
+func categoriesFrom(rows []service.Category, notice string) categoriesResponse {
+	out := categoriesResponse{Categories: make([]categoryDTO, 0, len(rows)), Notice: notice}
 	for _, c := range rows {
 		out.Categories = append(out.Categories, categoryDTO{Code: c.Code, Name: c.Name})
 	}

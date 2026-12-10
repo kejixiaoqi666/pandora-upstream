@@ -1,0 +1,54 @@
+/* 新建工单顶部的自查提示卡（后台「工单设置」里填的文字） */
+
+.notice {
+  margin-top: var(--space-16);
+  padding: var(--space-12) var(--space-16);
+  border-radius: 14px;
+  background: var(--warn-soft);
+  color: var(--text);
+}
+
+.noticeHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.noticeIcon {
+  flex: none;
+  color: var(--warn);
+}
+
+.noticeTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
+  overflow-wrap: anywhere;
+}
+
+.noticeToggle {
+  all: unset;
+  flex: none;
+  cursor: pointer;
+  padding: var(--space-2) var(--space-4);
+  border-radius: 6px;
+  font-size: var(--fs-body-sm);
+  color: var(--warn);
+}
+
+.noticeToggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.noticeBody {
+  margin: var(--space-8) 0 0;
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-body);
+  overflow-wrap: anywhere;
+}
+
+.noticeBody p {
+  margin: 0;
+}

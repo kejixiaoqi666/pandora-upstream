@@ -20,6 +20,7 @@ import (
 // Service 是 handler 用到的 support service 方法；*service.Service 实现它。
 type Service interface {
 	Categories() []service.Category
+	FormNotice(ctx context.Context) string
 	Create(ctx context.Context, in service.CreateInput) (service.Ticket, error)
 	MyTickets(ctx context.Context) ([]service.Ticket, error)
 	MyTicket(ctx context.Context, id uuid.UUID) (service.TicketDetail, error)

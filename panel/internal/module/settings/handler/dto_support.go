@@ -8,13 +8,24 @@ import (
 )
 
 type supportRulesResponse struct {
-	WaitForReply   bool `json:"wait_for_reply"`
-	MaxOpenTickets int  `json:"max_open_tickets"`
+	WaitForReply   bool   `json:"wait_for_reply"`
+	MaxOpenTickets int    `json:"max_open_tickets"`
+	FormNotice     string `json:"form_notice"`
 }
 
 type setSupportRulesRequest struct {
 	WaitForReply   *bool `json:"wait_for_reply"`
 	MaxOpenTickets *int  `json:"max_open_tickets"`
+	// FormNotice 选填：不传保留原值（旧版后台页面不认识这个字段，保存时不能把它清掉）；传空串表示不显示。
+	FormNotice *string `json:"form_notice"`
+}
+
+func supportRulesFrom(r service.SupportRules) supportRulesResponse {
+	return supportRulesResponse{
+		WaitForReply:   r.WaitForReply,
+		MaxOpenTickets: r.MaxOpenTickets,
+		FormNotice:     r.FormNotice,
+	}
 }
 
 func (h *Handler) getSupportRules(c *gin.Context) {
@@ -24,10 +35,7 @@ func (h *Handler) getSupportRules(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, supportRulesResponse{
-		WaitForReply:   rules.WaitForReply,
-		MaxOpenTickets: rules.MaxOpenTickets,
-	})
+	httpx.OK(c, supportRulesFrom(rules))
 }
 
 func (h *Handler) setSupportRules(c *gin.Context) {
@@ -48,11 +56,13 @@ func (h *Handler) setSupportRules(c *gin.Context) {
 		httpx.Fail(c, errs.Invalid(fields))
 		return
 	}
-	v := service.SupportRules{
+	// form_notice 不传时由 service 在同一事务里保留原值
+	u := service.SupportRulesUpdate{
 		WaitForReply:   *req.WaitForReply,
 		MaxOpenTickets: *req.MaxOpenTickets,
+		FormNotice:     req.FormNotice,
 	}
-	if err := h.svc.SetSupportRules(ctx, v); err != nil {
+	if err := h.svc.SetSupportRules(ctx, u); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
@@ -61,8 +71,5 @@ func (h *Handler) setSupportRules(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, supportRulesResponse{
-		WaitForReply:   rules.WaitForReply,
-		MaxOpenTickets: rules.MaxOpenTickets,
-	})
+	httpx.OK(c, supportRulesFrom(rules))
 }
