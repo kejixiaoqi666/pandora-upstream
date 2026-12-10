@@ -151,7 +151,7 @@ func TestExemptionWidthCheckInDBPG(t *testing.T) {
 
 func seedAuth(t *testing.T, svc *Service, ctx context.Context, src, kind, conf string, domestic bool, at time.Time) {
 	t.Helper()
-	if err := svc.repo.UpsertAuthSource(ctx, repo.AuthSourceRow{Source: src, Kind: kind, Confidence: conf, Domestic: domestic, ASN: 64500, ASName: "TEST-NET", Country: "CN"}, at); err != nil {
+	if err := svc.repo.UpsertAuthSources(ctx, []repo.AuthSourceRow{{Source: src, Kind: kind, Confidence: conf, Domestic: domestic, ASN: 64500, ASName: "TEST-NET", Country: "CN"}}, at); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -443,7 +443,7 @@ func TestUpsertAuthSourceRefreshesClassPG(t *testing.T) {
 	svc, _, ctx, _ := newDefenseSettingsEnv(t)
 	now := svc.now()
 	seedAuth(t, svc, ctx, "100.64.1.1", "datacenter", "medium", true, now.Add(-2*time.Hour))
-	if err := svc.repo.UpsertAuthSource(ctx, repo.AuthSourceRow{Source: "100.64.1.1", Kind: "scanner", Confidence: "high", Domestic: false, ASN: 64999, ASName: "NEW-NET", Country: "US"}, now.Add(-3*time.Hour)); err != nil {
+	if err := svc.repo.UpsertAuthSources(ctx, []repo.AuthSourceRow{{Source: "100.64.1.1", Kind: "scanner", Confidence: "high", Domestic: false, ASN: 64999, ASName: "NEW-NET", Country: "US"}}, now.Add(-3*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := svc.repo.ListAuthSources(ctx, now.Add(-24*time.Hour))

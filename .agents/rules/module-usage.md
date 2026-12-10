@@ -25,7 +25,7 @@ globs:
 
 ## 在线与设备键（`service/online.go`、`service/profile.go`）
 - 设备键 `DeviceKey`：IPv4 按单个地址，IPv6 按 /64，先 Unmap、去掉 zone。它与 pdnd `core.DeviceKey` 必须同一口径，用例表分别在本模块 `service/online_test.go` 和 pdnd `core/device_key_test.go`，改口径时两张表一起改。库里只存 `HMAC(crypto.InfoHMACNodeDevice, 设备键)`，不存明文地址。画像只支持「由 IP 现算摘要去查订阅」，不能做出「由账号反查明文来源」的路径。
-- `RecordOnline` 不开事务（在线数据是遥测）。`node_usage_daily` 写失败只记 Warn，不影响在线上报。两张表都按 `aliveRefresh`（2 分钟）节流刷新 `last_seen_at`，这个值必须远小于设备窗口的最小档（5 分钟）。「在线」窗口由 node 的设备策略传入，本模块不读 settings。
+- `RecordOnline` 的两笔写入（在线 IP、`node_usage_daily`）各自走 `tx.Manager.DoAsyncCommit`（在线数据是遥测，异步提交不等落盘；断电最多丢最后不到一秒，下一拍会补上），互不连累；没接 `UseTx` 时同步提交。`node_usage_daily` 写失败只记 Warn，不影响在线上报。两张表都按 `aliveRefresh`（2 分钟）节流刷新 `last_seen_at`，这个值必须远小于设备窗口的最小档（5 分钟）。「在线」窗口由 node 的设备策略传入，本模块不读 settings。
 - 「一天」按北京时间（固定 +8，`usageLoc`）算，不是站点时区。按日历史、小时汇总按日合并、画像都用这个口径。
 
 ## 保留期与压缩（`service/retention.go`）

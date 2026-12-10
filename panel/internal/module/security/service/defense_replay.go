@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aegispanel/aegis/internal/module/security/repo"
 	"github.com/aegispanel/aegis/internal/pkg/ipintel"
 )
 
@@ -36,7 +37,7 @@ func (s *Service) RecordAuthSources(ctx context.Context, ips []netip.Addr) {
 		s.obsStarted.Store(true)
 	}
 	seen := map[string]bool{}
-	n := 0
+	var rows []repo.AuthSourceRow
 	for _, ip := range ips {
 		if !ip.IsValid() {
 			continue
@@ -51,11 +52,17 @@ func (s *Service) RecordAuthSources(ctx context.Context, ips []netip.Addr) {
 		if c.Kind != ipintel.KindDatacenter && c.Kind != ipintel.KindScanner {
 			continue
 		}
-		if n++; n > recordAuthMax {
-			return
+		if rows = append(rows, authSourceRow(key, c)); len(rows) >= recordAuthMax {
+			break
 		}
-		_ = s.repo.UpsertAuthSource(ctx, authSourceRow(key, c), now)
 	}
+	if len(rows) == 0 {
+		return
+	}
+	// 一批一条语句、一次异步提交（监控数据，见 tx.Manager.DoAsyncCommit）：以前逐条各提交一次，每次都等一次落盘
+	_ = s.tx.DoAsyncCommit(ctx, func(ctx context.Context) error {
+		return s.repo.UpsertAuthSources(ctx, rows, now)
+	})
 }
 
 // ReplaySource 是回放里的一个来源。

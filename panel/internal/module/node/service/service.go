@@ -26,9 +26,10 @@ type auditWriter interface {
 	Write(ctx context.Context, e auditsvc.Event) error
 }
 
-// txRunner 是 *tx.Manager 的事务入口。
+// txRunner 是 *tx.Manager 的事务入口；DoAsyncCommit 只给心跳这类监控写入用。
 type txRunner interface {
 	Do(ctx context.Context, fn func(ctx context.Context) error) error
+	DoAsyncCommit(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
 // Service 是 node 模块对外的唯一入口。别的模块的依赖经 Use* 在启动装配时注入（各主题文件里定义）。

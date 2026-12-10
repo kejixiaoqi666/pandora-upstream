@@ -299,6 +299,7 @@ func buildServices(r *runtime) (*services, error) {
 	securitySvc.UseCoUseController(guardCoUse{sub: subSvc, node: nodeSvc, usage: usageSvc, settings: settingsSvc, catalog: catalogSvc, auth: authSvc})
 	securitySvc.UseCanarySecret(keys.Derive("pandora/hmac/guard-canary/v1", 32))
 	securitySvc.UseCanarySubLookup(guardCanarySubs{sub: subSvc, settings: settingsSvc, node: nodeSvc})
+	usageSvc.UseTx(txm)
 	usageSvc.UseSourceClassifier(securitySvc)
 	usageSvc.UseDisconnectFloor(securitySvc)
 	securitySvc.UsePaid(orderSvc)

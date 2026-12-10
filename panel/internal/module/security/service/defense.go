@@ -103,7 +103,8 @@ func (s *Service) IngestDefense(ctx context.Context, serverID uuid.UUID, r Defen
 	}
 	rows := mergeDefenseBuckets(r.Buckets, now)
 	batch := repo.DefenseBatch{ServerID: serverID, BootID: r.BootID, BatchSeq: int64(r.BatchSeq), ReceivedAt: now.Truncate(time.Microsecond)}
-	return s.tx.Do(ctx, func(ctx context.Context) error {
+	// 监控数据，异步提交（tx.Manager.DoAsyncCommit）：断电时丢的最后零点几秒连同水位一起丢，节点不会重发，少记几条
+	return s.tx.DoAsyncCommit(ctx, func(ctx context.Context) error {
 		fresh, err := s.repo.AdvanceDefenseWatermark(ctx, batch)
 		if err != nil || !fresh {
 			return err

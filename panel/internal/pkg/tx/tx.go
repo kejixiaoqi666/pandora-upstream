@@ -37,6 +37,23 @@ func (m *Manager) Do(ctx context.Context, fn func(ctx context.Context) error) er
 	return nil
 }
 
+// DoAsyncCommit 同 Do，但自己开的事务不等 WAL 落盘就返回（SET LOCAL synchronous_commit = off）：只给监控类写入用
+// （心跳、对端重传、在线来源、用量画像、认证来源、防御小时统计）。代价是整机断电时丢最后零点几秒（wal_writer_delay
+// 的三倍以内）已经回给调用方的提交；不会写坏数据。钱、流量记账、配额、订单的写入一律用 Do。
+// ctx 里已有事务时原样加入、不改设置：外层事务提交照旧等落盘，不会因为里面调了监控写入就变成异步提交。
+// 12-10 生产：共用盘每次写等约 37 ms，每分钟几十台服务器的上报同时提交、排队等 fsync，监控写入成批变成慢 SQL。
+func (m *Manager) DoAsyncCommit(ctx context.Context, fn func(ctx context.Context) error) error {
+	if db.InTx(ctx) {
+		return m.Do(ctx, fn)
+	}
+	return m.Do(ctx, func(ctx context.Context) error {
+		if err := m.db.Conn(ctx).Exec(`SET LOCAL synchronous_commit = off`).Error; err != nil {
+			return err
+		}
+		return fn(ctx)
+	})
+}
+
 type inDoKey struct{}
 
 // InTx 报告 ctx 是否在某个 Manager.Do 的回调里（事务还没提交）。

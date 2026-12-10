@@ -21,6 +21,10 @@ func (devFakeTx) Do(ctx context.Context, fn func(context.Context) error) error {
 	return fn(ctx)
 }
 
+func (devFakeTx) DoAsyncCommit(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
 type devFakeSettings struct {
 	policy    settingssvc.DevicePolicy
 	readErr   error

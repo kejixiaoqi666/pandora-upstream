@@ -85,7 +85,7 @@ func sourceKindPriority(kind string) int {
 }
 
 // RecordOnline 记一批在线来源。调用方（node）已只留这台服务器上的节点、名单内的正 uid；这里把 uid 换成订阅（找不到的丢弃）、
-// 只存设备键的 HMAC 摘要并分类来源性质，再记进当天的在线历史。不开事务：在线是遥测，每条语句各自提交，下一分钟就补上。now 是收到的时刻。
+// 只存设备键的 HMAC 摘要并分类来源性质，再记进当天的在线历史。在线是遥测：两条写各自一个异步提交的短事务，下一分钟就补上。now 是收到的时刻。
 func (s *Service) RecordOnline(ctx context.Context, entries []OnlineEntry, now time.Time) error {
 	if len(entries) == 0 {
 		return nil
@@ -109,11 +109,16 @@ func (s *Service) RecordOnline(ctx context.Context, entries []OnlineEntry, now t
 		return s.keys.HMAC(crypto.InfoHMACNodeDevice, b)
 	}, s.classifier)
 	seenAt := now.UTC().Truncate(time.Microsecond)
-	if err := s.repo.UpsertAliveIPs(ctx, seenAt, aliveRefresh, rows); err != nil {
+	// 两条各自一个异步提交的事务（监控数据，见 asyncCommit）：每日历史记不上不能连累在线来源
+	if err := s.asyncCommit(ctx, func(ctx context.Context) error {
+		return s.repo.UpsertAliveIPs(ctx, seenAt, aliveRefresh, rows)
+	}); err != nil {
 		return err
 	}
 	// 每日历史是遥测里的遥测：记不上不挡在线上报，下一分钟补
-	if err := s.repo.UpsertUsageDaily(ctx, usageDay(seenAt), seenAt, aliveRefresh, rows); err != nil {
+	if err := s.asyncCommit(ctx, func(ctx context.Context) error {
+		return s.repo.UpsertUsageDaily(ctx, usageDay(seenAt), seenAt, aliveRefresh, rows)
+	}); err != nil {
 		plog.From(ctx).Warn("记录在线设备每日历史失败", zap.Error(err))
 	}
 	return nil

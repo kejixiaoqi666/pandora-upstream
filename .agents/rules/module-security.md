@@ -37,7 +37,7 @@ globs:
 - 签发（`PublishDefenseRules`，任务 `node:defense_publish` 每分钟）：事务级咨询锁 `LockDefenseCompile` → 清到期规则 → 编译 → 内容没变且 6 小时内签过就不发 → 写 `node_defense_bundle`（序号被别的实例推进回 409）→ `MarkConfigChanged`。任何一步出错旧包不动。
 - 封禁前缀一律过 `FilterDenyPrefixes`（`service/defense_exempt.go`）：与自家服务器（实时推导）、人工豁免重叠的整条剔掉；读豁免失败整次编译放弃。「自己的机器」（`node_defense_own_sources`）只是标记、不是豁免。灰名单级别只有 L2 / L3，永远不丢弃连接。
 - 决策引擎（`DecideDefense`，每 5 分钟）：总开关或 L4 开关 off 时不跑；共享出口类网络不自动处置；一轮最多新建 50 条，在途规则不超过 `DefenseRuleMax`（2000）。
-- 上报入账（`IngestDefense`，`service/defense.go`）：按（服务器, boot_id）批次号水位去重，水位行 `ON CONFLICT` 更新串行同一进程的并发入账；桶按键排序后写（锁序稳定）；窗口结束超过 72 小时的报告拒收（水位只留 3 天，更旧的无法再去重）。没有原始行表。
+- 上报入账（`IngestDefense`，`service/defense.go`）：按（服务器, boot_id）批次号水位去重，水位行 `ON CONFLICT` 更新串行同一进程的并发入账；桶按键排序后写（锁序稳定）；窗口结束超过 72 小时的报告拒收（水位只留 3 天，更旧的无法再去重）。没有原始行表。入账与认证来源（`RecordAuthSources`，一批一条语句）都走 `tx.Manager.DoAsyncCommit`（监控数据，不等落盘）：断电时最后一点数据连同水位一起丢，节点不会重发，可以接受。只有监控类写入能用异步提交，钱、流量记账、配额、订单一律同步。
 
 ## 两端一起改（panel ↔ pdnd）
 - 规则包线格式、上限、签名域前缀只在 `nodeapi/defrules`（两端共用）；节点严格解码、不认识的整包拒收（旧表照用），所以改格式或加操作要先让节点升级再签发新形状（灰名单就是先例）。签名用 Ed25519，私钥用主密钥封存在 `node_defense_signing_key`（AAD `node_defense_signing_key`），节点第一次收到时钉住公钥、之后只认这把（`pdnd/kernel/defense_rules.go`）：换掉这行密钥会让在役节点拒收新包；主密钥变了则面板解不开私钥、签发直接失败。

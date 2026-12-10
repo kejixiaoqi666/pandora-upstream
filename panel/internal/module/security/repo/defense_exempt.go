@@ -4,6 +4,7 @@ package repo
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,17 +24,41 @@ type AuthSourceRow struct {
 	Hits       int64     `gorm:"column:hits"`
 }
 
-// UpsertAuthSource 记一次认证成功：新来源插入；已有的更新最近时间、次数加一，并以最新的归类覆盖（数据集更新后归类可能变）。
-func (r *Repo) UpsertAuthSource(ctx context.Context, in AuthSourceRow, at time.Time) error {
+// UpsertAuthSources 用一条语句记一批认证成功的来源（source 不重复，调用方去重）：新来源插入；已有的更新最近时间、
+// 次数加一，并以最新的归类覆盖（数据集更新后归类可能变）。按 source 排序写，同时到的两批锁序一致。
+func (r *Repo) UpsertAuthSources(ctx context.Context, rows []AuthSourceRow, at time.Time) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	type in struct {
+		Source     string `json:"source"`
+		Kind       string `json:"kind"`
+		Confidence string `json:"confidence"`
+		Domestic   bool   `json:"domestic"`
+		ASN        int64  `json:"asn"`
+		ASName     string `json:"as_name"`
+		Country    string `json:"country"`
+	}
+	ins := make([]in, len(rows))
+	for i, x := range rows {
+		ins[i] = in{x.Source, x.Kind, x.Confidence, x.Domestic, x.ASN, x.ASName, x.Country}
+	}
+	payload, err := json.Marshal(ins)
+	if err != nil {
+		return err
+	}
 	return r.d.Conn(ctx).Exec(`
 		INSERT INTO node_defense_auth_sources (source, kind, confidence, domestic, asn, as_name, country, first_seen, last_seen, hits)
-		VALUES (?::inet, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+		SELECT x.source::inet, x.kind, x.confidence, x.domestic, x.asn, x.as_name, x.country, ?, ?, 1
+		  FROM jsonb_to_recordset(CAST(? AS jsonb)) AS x(source text, kind text, confidence text, domestic boolean,
+		       asn bigint, as_name text, country text)
+		 ORDER BY x.source::inet
 		ON CONFLICT (source) DO UPDATE
 		   SET kind = EXCLUDED.kind, confidence = EXCLUDED.confidence, domestic = EXCLUDED.domestic, asn = EXCLUDED.asn,
 		       as_name = EXCLUDED.as_name, country = EXCLUDED.country,
 		       last_seen = GREATEST(node_defense_auth_sources.last_seen, EXCLUDED.last_seen),
 		       hits = node_defense_auth_sources.hits + 1`,
-		in.Source, in.Kind, in.Confidence, in.Domestic, in.ASN, in.ASName, in.Country, at, at).Error
+		at, at, string(payload)).Error
 }
 
 // ListAuthSources 列出 last_seen 不早于 since 的来源，最近的在前。

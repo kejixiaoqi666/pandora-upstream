@@ -276,13 +276,20 @@ func (s *Service) RecordHeartbeat(ctx context.Context, serverID uuid.UUID, nodes
 		row := metricRow(*m, at)
 		w.Metric = &row
 	}
-	res, err := s.repo.RecordBeat(ctx, w)
-	if err != nil {
+	// 心跳与网段重传都是监控数据，异步提交（tx.Manager.DoAsyncCommit），各自一个事务：重传记不上不能连累心跳
+	var res repo.BeatResult
+	if err := s.tx.DoAsyncCommit(ctx, func(ctx context.Context) error {
+		var err error
+		res, err = s.repo.RecordBeat(ctx, w)
+		return err
+	}); err != nil {
 		return err
 	}
 	if res.Found && m != nil && len(m.PeerLoss) > 0 {
 		// 网段重传只是诊断数据，记不上不让心跳失败
-		if err := s.repo.AddPeerLoss(ctx, serverID, at, peerLossRows(m.PeerLoss)); err != nil {
+		if err := s.tx.DoAsyncCommit(ctx, func(ctx context.Context) error {
+			return s.repo.AddPeerLoss(ctx, serverID, at, peerLossRows(m.PeerLoss))
+		}); err != nil {
 			plog.From(ctx).Warn("记对端网段重传失败", zap.Error(err))
 		}
 	}

@@ -63,11 +63,29 @@ type Service struct {
 	retention       settingssvc.RetentionSource
 	classifier      SourceClassifier
 	disconnectFloor DisconnectFloorProvider
+	// asyncTx 给在线来源与每日历史这两种监控写入开异步提交的事务（UseTx）；没接上（单测）就直接写、同步提交
+	asyncTx asyncCommitter
+}
+
+// asyncCommitter 是 *tx.Manager 的异步提交入口（tx.Manager.DoAsyncCommit）。
+type asyncCommitter interface {
+	DoAsyncCommit(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
 // New 构造 usage service。charger 与 keys 都必填（装配时由 subscription service 与 *crypto.Keys 提供）。
 func New(r *repo.Repo, charger TrafficCharger, keys DeviceKeyHasher) *Service {
 	return &Service{repo: r, charger: charger, keys: keys, now: time.Now}
+}
+
+// UseTx 接上事务入口，在线来源与每日历史改成异步提交（启动装配时调用，不并发安全）。可选：没接上就同步提交，只是慢。
+func (s *Service) UseTx(m asyncCommitter) { s.asyncTx = m }
+
+// asyncCommit 在异步提交的事务里跑一次监控写入；没接 UseTx 时直接跑。
+func (s *Service) asyncCommit(ctx context.Context, fn func(ctx context.Context) error) error {
+	if s.asyncTx == nil {
+		return fn(ctx)
+	}
+	return s.asyncTx.DoAsyncCommit(ctx, fn)
 }
 
 // UseRetention 接上数据保留设置（启动装配时调用，不并发安全）。
