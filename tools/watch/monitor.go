@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -36,7 +37,14 @@ type monitor struct {
 	scrub  *strings.Replacer
 	nodes  []map[string]any // 最近一次拉到的、node_subscription 那条订阅的节点
 	nodeMu sync.Mutex       // 节点测试一次只跑一轮
+	// 最近一次新鲜心跳里的变更标记：maint 非空时，页面、证书、订阅、节点与心跳本身变坏不记不推（升级本来就会停服、
+	// 节点重连），健康闸照推。只信 heartbeatLate 以内的心跳，生产机失联照报。
+	maint   string
+	maintAt time.Time
 }
+
+// quietInMaint 是变更进行中不记坏结论的检查种类。
+var quietInMaint = map[string]bool{"http": true, "cert": true, "sub": true, "node": true, "heartbeat": true}
 
 func newMonitor(cfg *Config) (*monitor, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
@@ -70,6 +78,15 @@ func (m *monitor) record(ctx context.Context, rs []result) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
+	if m.maint != "" && now.Sub(m.maintAt) <= heartbeatLate {
+		rs = slices.DeleteFunc(rs, func(r result) bool {
+			if quietInMaint[r.Kind] && r.State == stateDown {
+				log.Printf("变更进行中（%s），不记 %s：%s", m.maint, r.Key, r.Message)
+				return true
+			}
+			return false
+		})
+	}
 	cs := m.st.apply(now, rs)
 	m.n.queue(m.st, now, cs)
 	if len(m.st.Outbox) > 0 {
@@ -123,6 +140,18 @@ func (m *monitor) tick(ctx context.Context) {
 		}
 	}
 	var rs []result
+	// 心跳先读：它带的变更标记决定这一轮别的坏结论记不记
+	if m.cfg.HeartbeatBase != "" && m.isDue("heartbeat", now) {
+		r, b := m.p.heartbeatCheck(ctx)
+		rs = append(rs, r)
+		m.mu.Lock()
+		m.maint, m.maintAt = b.Maint, b.ReceivedAt
+		m.mu.Unlock()
+		if g, ok := gateResult(b, m.checkState("gate")); ok {
+			rs = append(rs, g)
+		}
+		m.schedule("heartbeat", cadHeartbeat, now, false)
+	}
 	for _, t := range m.cfg.HTTP {
 		key := "http:" + t.Name
 		if !m.isDue(key, now) {
@@ -134,10 +163,6 @@ func (m *monitor) tick(ctx context.Context) {
 			rs = append(rs, *cert)
 		}
 		m.schedule(key, cadHTTP, now, r.State != stateOK)
-	}
-	if m.cfg.HeartbeatBase != "" && m.isDue("heartbeat", now) {
-		rs = append(rs, m.p.heartbeatCheck(ctx))
-		m.schedule("heartbeat", cadHeartbeat, now, false)
 	}
 	for _, s := range m.cfg.Subscriptions {
 		key := "sub:" + s.Name

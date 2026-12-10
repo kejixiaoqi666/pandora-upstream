@@ -154,22 +154,22 @@ func TestHeartbeatRelayAndCheck(t *testing.T) {
 	now := t0
 	p := &prober{cfg: &Config{HeartbeatBase: srv.URL, HeartbeatToken: token}, client: newHTTPClient(), now: func() time.Time { return now }}
 	ctx := context.Background()
-	if r := p.heartbeatCheck(ctx); r.State != stateUnknown {
+	if r, _ := p.heartbeatCheck(ctx); r.State != stateUnknown {
 		t.Fatalf("no record must be unknown: %+v", r)
 	}
 	if c := post("/hb/"+token, "status=alert&problems=3"); c != 204 {
 		t.Fatalf("heartbeat got %d", c)
 	}
-	if r := p.heartbeatCheck(ctx); r.State != stateDown || !strings.Contains(r.Message, "3 个问题") {
+	if r, _ := p.heartbeatCheck(ctx); r.State != stateDown || !strings.Contains(r.Message, "3 个问题") {
 		t.Fatalf("alert heartbeat: %+v", r)
 	}
 	post("/hb/"+token, "status=ok&problems=0")
 	now = t0.Add(24 * time.Minute)
-	if r := p.heartbeatCheck(ctx); r.State != stateOK {
+	if r, _ := p.heartbeatCheck(ctx); r.State != stateOK {
 		t.Fatalf("24 min old heartbeat must still be ok: %+v", r)
 	}
 	now = t0.Add(26 * time.Minute)
-	if r := p.heartbeatCheck(ctx); r.State != stateDown || !strings.Contains(r.Message, "26 分钟") {
+	if r, _ := p.heartbeatCheck(ctx); r.State != stateDown || !strings.Contains(r.Message, "26 分钟") {
 		t.Fatalf("26 min old heartbeat must be down: %+v", r)
 	}
 	// 重启后读回最后一次
@@ -178,7 +178,7 @@ func TestHeartbeatRelayAndCheck(t *testing.T) {
 	}
 	// 接收端读不到：连续 3 次才报
 	p.cfg.HeartbeatBase = "http://127.0.0.1:1"
-	if r := p.heartbeatCheck(ctx); r.State != stateDown || r.Need != 3 {
+	if r, _ := p.heartbeatCheck(ctx); r.State != stateDown || r.Need != 3 {
 		t.Fatalf("unreachable relay: %+v", r)
 	}
 }
@@ -261,5 +261,68 @@ func TestWantNodeAndConfiguredKeys(t *testing.T) {
 	slices.Sort(got)
 	if strings.Join(got, ",") != "cert:首页,http:首页,node:a,sub:默认组" {
 		t.Fatalf("after retain: %v", got)
+	}
+}
+
+// 变更进行中（心跳带 maint）：页面、心跳等变坏不记不推，健康闸判坏照推；心跳过期后不再信 maint。
+func TestMaintQuietsFlapsButNotGate(t *testing.T) {
+	token := strings.Repeat("h", 40)
+	hb := newHBServer(token, t.TempDir())
+	t0 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	hb.now = func() time.Time { return t0 }
+	srv := httptest.NewServer(hb)
+	defer srv.Close()
+	post := func(body string) int {
+		resp, err := http.Post(srv.URL+"/hb/"+token, "application/x-www-form-urlencoded", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, bad := range []string{"gate=maybe", "maint=Panel%3Brm", "gate=bad&gate_server=1%202"} {
+		if c := post("status=alert&problems=1&" + bad); c != 400 {
+			t.Fatalf("%s got %d", bad, c)
+		}
+	}
+	if c := post("status=alert&problems=2&maint=node-wave&gate=bad&gate_server=12,31"); c != 204 {
+		t.Fatalf("heartbeat got %d", c)
+	}
+	now := t0.Add(time.Minute)
+	p := &prober{cfg: &Config{HeartbeatBase: srv.URL, HeartbeatToken: token}, client: newHTTPClient(), now: func() time.Time { return now }}
+	hr, b := p.heartbeatCheck(context.Background())
+	if b.Maint != "node-wave" || b.GateServer != "12,31" {
+		t.Fatalf("beat fields: %+v", b)
+	}
+	g, ok := gateResult(b, stateUnknown)
+	if !ok || g.State != stateDown || !strings.Contains(g.Message, "12,31") || !strings.Contains(g.Message, "round-stop") {
+		t.Fatalf("gate bad: %+v", g)
+	}
+	if g, _ := gateResult(beat{Gate: "bad"}, stateOK); g.State != stateDown || !strings.Contains(g.Message, "round-status") {
+		t.Fatalf("gate not running: %+v", g)
+	}
+	if _, ok := gateResult(beat{}, stateOK); ok {
+		t.Fatal("no round and gate was not down: no result expected")
+	}
+	if g, ok := gateResult(beat{}, stateDown); !ok || g.State != stateOK {
+		t.Fatalf("round over after bad gate must recover: %+v", g)
+	}
+
+	cfg := &Config{}
+	m := &monitor{cfg: cfg, n: &notifier{cfg: cfg}, now: func() time.Time { return now }, scrub: strings.NewReplacer(),
+		st: &store{Checks: map[string]*checkState{}, path: t.TempDir() + "/state.json"}, maint: b.Maint, maintAt: b.ReceivedAt}
+	page := result{Key: "http:user", Kind: "http", Name: "用户端", State: stateDown, Need: 1}
+	m.record(context.Background(), []result{hr, g, page})
+	if len(m.st.Events) != 1 || m.st.Events[0].Check != "gate" {
+		t.Fatalf("in maint only the gate may flip: %+v", m.st.Events)
+	}
+	if m.st.Checks["http:user"] != nil || m.st.Checks["heartbeat"] != nil {
+		t.Fatalf("in maint page and heartbeat must not be recorded: %+v", m.st.Checks)
+	}
+	// 心跳超过 25 分钟没来：maint 不再算数，页面照报
+	now = t0.Add(30 * time.Minute)
+	m.record(context.Background(), []result{page})
+	if cs := m.st.Checks["http:user"]; cs == nil || cs.State != stateDown {
+		t.Fatalf("stale maint must not quiet the page: %+v", cs)
 	}
 }

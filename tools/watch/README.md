@@ -25,6 +25,9 @@
 | 订阅（`subscriptions`） | 1 小时（5 分钟） | 2 | 带运维令牌、`flag=meta` 拉到 200，至少一个真实节点（信息节点不算） |
 | 节点（`node_subscription` 那条订阅里、过了 `node_include` / `node_exclude` 的每个节点） | 30 分钟（5 分钟） | 2 | 官方 mihomo 完整握手后经节点打开 `node_test_url`。从没通过的节点变异常只记在状态页、不推送（从探测站这个位置本来就连不到的线路）；通过一次以后再坏才推 |
 | 生产机心跳 | 1 分钟 | 1 | 25 分钟内收到过，且那一轮是 `status=ok`；接收端没有记录时为「待定」、不报 |
+| 节点轮次健康闸（`gate`，只在节点轮次进行中有） | 1 分钟 | 1 | 心跳里 `gate=ok`。`gate=bad` 带 `gate_server` 时值班跑 `node-upgrade.sh round-stop`，不带（健康闸 5 分钟没跑）时跑 `round-status`；轮次结束、心跳里不再有 `gate` 时记恢复 |
+
+**变更进行中**：最近一次心跳（25 分钟内）带 `maint=<panel|node-wave>` 时，页面、证书、订阅、节点与心跳本身变坏一律不记不推（面板升级会停服、节点升级会重连），健康闸照推；变更标记由 `upgrade.sh` 与 `node-round.sh` 写在面板机上，到期或删掉后下一次心跳就不带了。心跳每 10 分钟一次，变更开始后到下一次心跳之间的翻转照常推。
 
 订阅里去掉或筛掉的节点、配置里删掉的页面与订阅（下次启动时）直接从列表里删，不算恢复、不推送。
 
@@ -75,7 +78,7 @@
 
 - 请求头 `Idempotency-Key` 是 `id`（重试同一条时不变），`X-Watch-Signature` 是 `sha256=<hex(HMAC-SHA256(WATCH_AMP_WEBHOOK_SECRET, 原始正文))>`，收的一方先验签再用。
 - `down` 是推送这一刻还异常的项数；`changes[].state` 是 `down`（变成异常）或 `ok`（从异常恢复），`previous` 是翻转前（`ok` 或 `unknown`）。
-- `check` 是稳定的键：`control`、`http:<名字>`、`cert:<名字>`、`sub:<名字>`、`node:<节点名>`、`mihomo`、`heartbeat`；`kind` 是冒号前那段。
+- `check` 是稳定的键：`control`、`http:<名字>`、`cert:<名字>`、`sub:<名字>`、`node:<节点名>`、`mihomo`、`heartbeat`、`gate`；`kind` 是冒号前那段。
 
 ```json
 {
@@ -95,7 +98,7 @@
 ## 心跳（生产 → 心跳接收端）
 
 生产 `/etc/pandora/deploy.env` 的 `PANDORA_HEARTBEAT_URL=https://<心跳应用>.onamp.dev/hb/<WATCH_HEARTBEAT_TOKEN>`。
-`healthcheck.sh` 每一轮 POST `status=ok|alert&problems=<条数>`（不带告警文案），地址只经 curl 的标准输入传。
+`healthcheck.sh` 每一轮 POST `status=ok|alert&problems=<条数>`（不带告警文案），变更标记没到期时另带 `maint=<种类>`，节点轮次进行中带 `gate=ok|bad` 与判坏时的 `gate_server=<服务器 id,…>`（形状不对整条回 400），地址只经 curl 的标准输入传。
 接收端回 204；令牌不对回 404；`GET` 同一地址回最后一次（从没收到过时 `received_at` 是零值）。
 
 ## 状态页

@@ -192,6 +192,9 @@ type beat struct {
 	ReceivedAt time.Time `json:"received_at"`
 	Status     string    `json:"status"`
 	Problems   int       `json:"problems"`
+	Maint      string    `json:"maint,omitempty"`       // 变更进行中（panel、node-wave）
+	Gate       string    `json:"gate,omitempty"`        // 节点轮次健康闸：ok、bad；没有轮次时空
+	GateServer string    `json:"gate_server,omitempty"` // 判坏的服务器 id，逗号分隔；健康闸没跑时空
 }
 
 // heartbeatLate 是多久收不到心跳算失联：生产每 10 分钟（加至多 90 秒随机延迟）发一次，容忍丢一次。
@@ -199,7 +202,8 @@ const heartbeatLate = 25 * time.Minute
 
 // heartbeatCheck 读心跳接收应用记下的最后一次心跳。接收端没有记录时给 unknown（待定），不报警：生产还没升级到带心跳的
 // 版本、deploy.env 还没配，或接收端的记录被清了；生产每 10 分钟发一次，下一次到了就有结论。
-func (p *prober) heartbeatCheck(ctx context.Context) result {
+// 同时回读到的心跳（新鲜的才回，读不到或超过 heartbeatLate 时为零值），给 maint 与健康闸用。
+func (p *prober) heartbeatCheck(ctx context.Context) (result, beat) {
 	r := result{Key: "heartbeat", Kind: "heartbeat", Name: "生产机心跳", Need: 1}
 	resp, body, err := p.get(ctx, p.cfg.HeartbeatBase+"/hb/"+p.cfg.HeartbeatToken, false, 4096)
 	if err == nil && resp.StatusCode != http.StatusOK {
@@ -212,11 +216,11 @@ func (p *prober) heartbeatCheck(ctx context.Context) result {
 	if err != nil {
 		// 接收端是我们自己的应用：连续 3 次读不到也报，不然死人开关自己瞎了没人知道
 		r.State, r.Message, r.Need = stateDown, "读不到心跳接收端："+errText(err), 3
-		return r
+		return r, beat{}
 	}
 	if b.ReceivedAt.IsZero() {
 		r.State, r.Message = stateUnknown, "还没收到过心跳"
-		return r
+		return r, beat{}
 	}
 	age := p.now().Sub(b.ReceivedAt)
 	switch {
@@ -227,7 +231,30 @@ func (p *prober) heartbeatCheck(ctx context.Context) result {
 	default:
 		r.State, r.Message = stateOK, fmt.Sprintf("%.0f 分钟前", age.Minutes())
 	}
-	return r
+	if age > heartbeatLate {
+		return r, beat{}
+	}
+	return r, b
+}
+
+// gateResult 把心跳里节点轮次健康闸的结论变成一项检查（kind gate）。判坏一次就推，变更进行中也推：
+// 值班线程据此停轮（有 gate_server 跑 node-upgrade.sh round-stop，空的是健康闸没跑，跑 round-status）。
+// 心跳里没有 gate（没有进行中的轮次）时：之前是 down 就记恢复，否则不出结论。
+func gateResult(b beat, prev string) (result, bool) {
+	r := result{Key: "gate", Kind: "gate", Name: "节点轮次健康闸", Need: 1}
+	switch {
+	case b.Gate == "bad" && b.GateServer != "":
+		r.State, r.Message = stateDown, "健康闸判坏：服务器 "+b.GateServer+"（值班：node-upgrade.sh round-stop）"
+	case b.Gate == "bad":
+		r.State, r.Message = stateDown, "健康闸 5 分钟没跑（值班：node-upgrade.sh round-status，会重新拉起定时器）"
+	case b.Gate == "ok":
+		r.State, r.Message = stateOK, "轮次进行中，健康闸正常"
+	case prev == stateDown:
+		r.State, r.Message = stateOK, "没有进行中的轮次"
+	default:
+		return r, false
+	}
+	return r, true
 }
 
 // tokenOK 常量时间比较令牌；配置的令牌短于 32 字节一律不认。

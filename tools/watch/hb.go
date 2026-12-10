@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,9 +18,16 @@ import (
 )
 
 // 心跳接收端：单独一个公开应用（私有应用收不到生产机发来的请求）。只认 /hb/<令牌>：
-//   POST status=ok|alert&problems=<条数>  记下这一次（生产 healthcheck.sh 每轮发）
+//   POST status=ok|alert&problems=<条数>  记下这一次（生产 healthcheck.sh 每轮发）；可选 maint=<变更种类>（变更标记没到期时）、
+//        gate=ok|bad 与 gate_server=<服务器 id,…>（节点轮次进行中时），见 panel/deploy/healthcheck.sh
 //   GET                                   回最后一次（监控应用每分钟读；从没收到过回 {"received_at":"0001-…"}）
 // 令牌不对、别的路径一律 404，不回任何提示。
+
+// 心跳里可选字段的形状：变更种类是短小写词（panel、node-wave），服务器 id 逗号分隔
+var (
+	beatWord = regexp.MustCompile(`^[a-z-]{0,20}$`)
+	beatIDs  = regexp.MustCompile(`^[0-9A-Za-z_,-]{0,200}$`)
+)
 
 type hbServer struct {
 	token string
@@ -59,12 +67,14 @@ func (s *hbServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		status := r.PostForm.Get("status")
 		n, err := strconv.Atoi(r.PostForm.Get("problems"))
-		if (status != "ok" && status != "alert") || err != nil || n < 0 || n > 10000 {
+		maint, gate, gateServer := r.PostForm.Get("maint"), r.PostForm.Get("gate"), r.PostForm.Get("gate_server")
+		if (status != "ok" && status != "alert") || err != nil || n < 0 || n > 10000 ||
+			!beatWord.MatchString(maint) || (gate != "" && gate != "ok" && gate != "bad") || !beatIDs.MatchString(gateServer) {
 			http.Error(w, "bad heartbeat", http.StatusBadRequest)
 			return
 		}
 		s.mu.Lock()
-		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n}
+		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n, Maint: maint, Gate: gate, GateServer: gateServer}
 		b, _ := json.Marshal(s.last)
 		s.mu.Unlock()
 		if err := os.WriteFile(s.path, b, 0o600); err != nil {
