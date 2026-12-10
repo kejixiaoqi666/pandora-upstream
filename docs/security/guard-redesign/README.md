@@ -163,8 +163,8 @@
 #### 5. 观察组唯一诱饵「坐实与清白自动退出」闭环（Canary Attribution / `canary_v2.go`）
 现有 `guard_watch_groups` 以「组」为单位下发诱饵（已验证：`panel/internal/module/security/service/watch_groups.go:20-23`），一旦组内诱饵被封锁只能二分缩圈，无法一锤坐实单号，且缺少长期无触发自动退组机制。重构后将**经过人工审核清单由操作员点击确认入组**的灰区账号推进单号唯一定向诱饵闭环（当前以纯状态机及单测实现在 `panel/internal/module/security/service/canary_v2.go`，暂不动库表迁移）：
 1. **人工确认前置 + 唯一样本分配（`AssignCanary`）**：强制要求传入非空审核人标识 `approvedBy`（`ApprovedBy` / `ApprovedAt` 留痕，未获人工点击确认直接报错拒绝入组）；随后基于 `HMAC-SHA256(key, "canary/v1|group|sub|user|epoch")` 为每个进组账号签发唯一、不可猜测的复合诱饵 **`(BaitIP, BaitPort, BaitHost, BaitSNI)`**，同时覆盖 DNS/域名污染（唯一 `BaitHost`）、TLS SNI 探测（唯一 `BaitSNI`）及无 SNI 的 IP:Port SYN/端口直扫（专属 `BaitPort`，默认区间 `[20000, 59999]`）。
-2. **数据记录契约**：不依赖业务表结构即定义清晰记录视图——① `CanaryBinding`（绑定标识、四维诱饵、状态 `observing / confirmed_insider / cleared / rolled_back`、轮次 `Epoch`、`Retired` 废止标志）；② 下发先验水位（`DeliveredPulls`、`FirstDeliveredAt`——未在绑定后实际拉取领走诱饵的账号绝不归因）；③ `CanaryTriggerEvent`（非自测外部探针、情报匹配或确认阻断事件）；④ `CanaryRollbackRecord`（只增不删的误伤撤回单）。
-3. **坐实条件与防客户端自测误杀（`EvaluateCanaryEvent`）**：
+2. **数据记录契约**：不依赖业务表结构即定义清晰记录视图——① `CanaryBinding`（绑定标识、四维诱饵、状态 `observing / confirmed_insider / cleared / rolled_back`、轮次 `Epoch`、`Retired` 废止标志）；② 下发先验水位（`DeliveredPulls`、`FirstDeliveredAt`——未在绑定后实际拉取领走诱饵的账号绝不归因）；③ `CanaryRollbackRecord`（只增不删的误伤撤回单）。
+3. **坐实条件（规划，尚未接入）**：外部探针、情报匹配或确认阻断这几路信号还没有采集链路，`confirmed_insider` 目前只由人工判定；接入时沿用下面的门槛：
    - 仅当 `DeliveredPulls >= 1 && OccurredAt >= FirstDeliveredAt` 时才纳入因果归因；
    - **自测防误杀保护**：若触发源带有用户本人认证，或为用户自身已知家宽 IP 对该诱饵做延迟探活/常规重连（未携带敌意 SNI/情报匹配），只记入 `SelfCheckHits`（证明用户活跃在使用），**绝不判定为敌意**；
    - 只有唯一随机 `BaitHost`/`BaitSNI` 出现在风险库/外部抓包样本，或非自身未知外部扫描器对独占 `(BaitIP, BaitPort, BaitSNI)` 发起非认证恶意探测/被确认阻断，才准确坐实到单一账号 **`confirmed_insider`**。
@@ -226,7 +226,7 @@
 
 - **替换弱标签的原因**：人工按「低流量 + 频拉订阅」批量筛选出的标签与 `micro_usage_active_fetch` / `low_usage_pull_divergence` 语义相近，直接拿来校准阈值存在循环论证偏差。
 - **诱饵结局回流闭环字段（已落库 `guard_canary_bindings`）**：
-  - **真阳性样本（True Positive）**：`status = 'confirmed_insider'` 且 `delivered_pulls >= 1`、`hostile_hits >= 1`（已经 `EvaluateCanaryEvent` 排除用户认证测活 `self_check_hits` 与自有 IP 访问）；
+  - **真阳性样本（True Positive）**：`status = 'confirmed_insider'` 且 `delivered_pulls >= 1`、`hostile_hits >= 1`（排除用户认证测活 `self_check_hits` 与自有 IP 访问）；
   - **真阴性样本（True Negative）**：`status = 'cleared'`（领走后持续 `ClearanceWindow = 14 天`、实际消费 `>= 5 天` 且 `hostile_hits == 0` 自动退组）或 `status = 'rolled_back'`（人工误伤一键回滚）；
   - **迭代阈值机制**：每周积累至少 `30` 个带诱饵结局的真实样本后，按最小化 `false_positive_rate`（目标 `<= 5%`）与最大化 `confirmed_insider` 召回率，校准 `V2Config` 中 `LeakWatchGroupThreshold`（当前 `55`）、`LeakInsiderThreshold`（当前 `75`）与 `DampingMin30dGB`（当前 `5.0 GB`），以真因果标签替代历史人工弱标签。
 - **真标签回流实例与换链失效外源拉取规则（`003-revoked-link-leak`）**：

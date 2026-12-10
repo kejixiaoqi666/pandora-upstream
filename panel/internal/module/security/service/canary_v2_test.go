@@ -37,60 +37,6 @@ func TestCanaryAssignmentIsUniquePerAccountAndEpoch(t *testing.T) {
 	}
 }
 
-func TestCanaryAttributionProtectsSelfCheckAndPreDeliveryAndConfirmsLeaker(t *testing.T) {
-	secret := []byte("secret-canary-key-material-32bytes")
-	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	cfg := DefaultCanaryConfig()
-	b, err := AssignCanary(secret, 7, "sub-leak", "user-leak", "admin-reviewer", "bait.example.test", "sni.example.test", []string{"203.0.113.50"}, 1, now, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	knownSelf := map[string]struct{}{"198.51.100.77": {}}
-
-	// 1. 尚未拉取领走前：外界哪怕扫到这个端口也不能归因给尚未看过配置的人
-	_, preV := EvaluateCanaryEvent(b, CanaryTriggerEvent{
-		OccurredAt: now.Add(time.Hour), Kind: CanaryTriggerExternalProbe,
-		SourceIP: "192.0.2.88", TargetIP: b.BaitIP, TargetPort: b.BaitPort,
-	}, knownSelf, cfg)
-	if !preV.Ignored || preV.Attributed {
-		t.Fatalf("未领走前触发必须忽略：%+v", preV)
-	}
-
-	// 2. 用户拉取并领走诱饵；随后自己家宽发来的测活/认证请求绝不能误算内鬼
-	b = RecordCanaryDelivery(b, now.Add(2*time.Hour))
-	var selfV CanaryVerdict
-	b, selfV = EvaluateCanaryEvent(b, CanaryTriggerEvent{
-		OccurredAt: now.Add(3 * time.Hour), Kind: CanaryTriggerExternalProbe,
-		SourceIP: "198.51.100.77", TargetIP: b.BaitIP, TargetPort: b.BaitPort,
-	}, knownSelf, cfg)
-	if !selfV.Ignored || selfV.Attributed || b.SelfCheckHits != 1 || b.HostileHits != 0 {
-		t.Fatalf("用户自身客户端测活不可误判内鬼：%+v binding=%+v", selfV, b)
-	}
-
-	// 3. 外部陌生探测携带唯一 SNI 或击中专属端口 → 精准坐实 confirmed_insider
-	var hitV CanaryVerdict
-	b, hitV = EvaluateCanaryEvent(b, CanaryTriggerEvent{
-		OccurredAt: now.Add(5 * time.Hour), Kind: CanaryTriggerExternalProbe,
-		SourceIP: "192.0.2.99", TargetIP: b.BaitIP, TargetPort: b.BaitPort, TargetSNI: b.BaitSNI,
-	}, knownSelf, cfg)
-	if !hitV.Attributed || !hitV.Transitioned || b.Status != CanaryStatusConfirmedInsider {
-		t.Fatalf("唯一 SNI/端口外部探测必须坐实 confirmed_insider：%+v binding=%+v", hitV, b)
-	}
-
-	// 4. 误伤一键回滚：作废旧诱饵，之后即使还有历史残余探测也不会再次触发
-	b, rec := RollbackCanary(b, "admin-1", "经核实为第三方机场公共扫描回放误报", now.Add(6*time.Hour))
-	if !b.Retired || b.Status != CanaryStatusRolledBack || rec.RetiredBaitSNI == "" {
-		t.Fatalf("回滚状态与审计单不正确：binding=%+v rec=%+v", b, rec)
-	}
-	b, afterRollback := EvaluateCanaryEvent(b, CanaryTriggerEvent{
-		OccurredAt: now.Add(7 * time.Hour), Kind: CanaryTriggerIntelMatch,
-		TargetHost: b.BaitHost, TargetSNI: b.BaitSNI,
-	}, knownSelf, cfg)
-	if !afterRollback.Ignored || b.Status != CanaryStatusRolledBack {
-		t.Fatalf("作废后的诱饵不可再重新归因：%+v", afterRollback)
-	}
-}
-
 func TestCanaryClearanceAfterWindowWithRealUsage(t *testing.T) {
 	secret := []byte("secret-canary-key-material-32bytes")
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)

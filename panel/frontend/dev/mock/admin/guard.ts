@@ -325,7 +325,7 @@ export const guard: MockModule = {
       settings.auto_ban_hits = hits as number
       settings.auto_ban_minutes = mins as number
       const wasCouseOn = settings.couse_disconnect
-      settings.couse_disconnect = couseDisconnect
+      settings.couse_disconnect = couseDisconnect as boolean
       settings.couse_disconnect_minutes = couseMins as number
       if (wasCouseOn && !couseDisconnect) onCouseDisable?.()
       settings.updated_at = mockDate().toISOString()

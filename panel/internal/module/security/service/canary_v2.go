@@ -25,11 +25,6 @@ const (
 	CanaryStatusCleared          = "cleared"
 	CanaryStatusRolledBack       = "rolled_back"
 
-	CanaryTriggerExternalProbe    = "external_probe"     // 非用户自身已知来源的恶意探测 / 无认证扫描
-	CanaryTriggerIntelMatch       = "intel_match"        // 诱饵 Host/SNI/IP:Port 出现在外部风险库或公开抓包样本
-	CanaryTriggerFirewallBlocked  = "firewall_blocked"   // 唯一诱饵出口出现高置信阻断且排除普通网络波动
-	CanaryTriggerSelfLatencyCheck = "self_latency_check" // 用户自身客户端测活 / 已认证请求（不计敌意）
-
 	canaryDefaultPortMin = 20000
 	canaryDefaultPortMax = 59999
 )
@@ -82,25 +77,10 @@ type CanaryBinding struct {
 	Retired          bool       `json:"retired"` // 回滚或失效后置真，禁止历史残留事件再次误归因
 }
 
-// CanaryTriggerEvent 描述一条待评估的诱饵命中或探针信号。
-type CanaryTriggerEvent struct {
-	OccurredAt     time.Time `json:"occurred_at"`
-	Kind           string    `json:"kind"`            // external_probe / intel_match / firewall_blocked / self_latency_check
-	SourceIP       string    `json:"source_ip"`       // 触发来源 IP（外部扫描源或情报匹配源，空表示探针检测阻断）
-	TargetIP       string    `json:"target_ip"`       // 被击中的诱饵 IP
-	TargetPort     int       `json:"target_port"`     // 被击中的诱饵端口（0 表示不限端口仅域名/SNI）
-	TargetHost     string    `json:"target_host"`     // 被击中或情报泄露的唯一 Host
-	TargetSNI      string    `json:"target_sni"`      // TLS ClientHello 中的 SNI
-	Authenticated  bool      `json:"authenticated"`   // 通过了代理身份认证
-	MatchedBlocked bool      `json:"matched_blocked"` // 仅当 GFW 确认连通性失灵/SNI 阻断时为真
-	Note           string    `json:"note"`
-}
-
 // CanaryVerdict 描述本次状态推进结果与处置建议。
 type CanaryVerdict struct {
 	Transitioned bool   `json:"transitioned"`
 	NewStatus    string `json:"new_status"`
-	Attributed   bool   `json:"attributed"` // true 表示精准坐实到本账号
 	Ignored      bool   `json:"ignored"`
 	Reason       string `json:"reason"`
 }
@@ -170,74 +150,6 @@ func RecordCanaryDelivery(b CanaryBinding, at time.Time) CanaryBinding {
 	b.LastDeliveredAt = &u
 	b.DeliveredPulls++
 	return b
-}
-
-// EvaluateCanaryEvent 把诱饵命中或探针信号按「已领走先验 + 唯一匹配 + 非用户自测」规则裁决是否坐实 confirmed_insider。
-func EvaluateCanaryEvent(b CanaryBinding, ev CanaryTriggerEvent, userKnownIPs map[string]struct{}, cfg CanaryConfig) (CanaryBinding, CanaryVerdict) {
-	if b.Retired || b.Status != CanaryStatusObserving {
-		return b, CanaryVerdict{Ignored: true, Reason: "诱饵绑定已终止或非观察状态"}
-	}
-	if b.DeliveredPulls == 0 || b.FirstDeliveredAt == nil || ev.OccurredAt.Before(*b.FirstDeliveredAt) {
-		return b, CanaryVerdict{Ignored: true, Reason: "用户尚未领走该诱饵或事件早于下发时间"}
-	}
-
-	// 检查诱饵精确指向匹配：域名、SNI 或 (BaitIP + BaitPort) 至少精准命中其一
-	hostHit := ev.TargetHost != "" && strings.EqualFold(strings.TrimSpace(ev.TargetHost), b.BaitHost)
-	sniHit := ev.TargetSNI != "" && strings.EqualFold(strings.TrimSpace(ev.TargetSNI), b.BaitSNI)
-	portHit := ev.TargetIP != "" && ev.TargetPort > 0 && ev.TargetIP == b.BaitIP && ev.TargetPort == b.BaitPort
-	if !hostHit && !sniHit && !portHit {
-		return b, CanaryVerdict{Ignored: true, Reason: "未匹配本账号唯一诱饵标识"}
-	}
-
-	// 防客户端自检误杀：带真实认证或用户自身已知家宽 IP 发起的非情报/非阻断类测活只作正向使用记录
-	if ev.Kind == CanaryTriggerSelfLatencyCheck || ev.Authenticated {
-		b.SelfCheckHits++
-		return b, CanaryVerdict{Ignored: true, Reason: "已认证或自测延迟访问，属正常客户端行为"}
-	}
-	if ev.SourceIP != "" && ev.Kind == CanaryTriggerExternalProbe {
-		if _, isSelf := userKnownIPs[ev.SourceIP]; isSelf && !sniHit && !hostHit {
-			b.SelfCheckHits++
-			return b, CanaryVerdict{Ignored: true, Reason: "来自用户自身常用 IP 的端口测活尝试，跳过归因"}
-		}
-	}
-
-	// 坐实校验：SNI / Host 唯一随机标识命中（情报或扫描）或 确认阻断/第三方外部对独占端口的未认证探测
-	confirmed := false
-	reason := ""
-	switch ev.Kind {
-	case CanaryTriggerIntelMatch:
-		if hostHit || sniHit || portHit {
-			confirmed = true
-			reason = "唯一诱饵标识出现在风险情报/泄密样本"
-		}
-	case CanaryTriggerFirewallBlocked:
-		if ev.MatchedBlocked && (hostHit || sniHit || portHit) {
-			confirmed = true
-			reason = "唯一诱饵节点/SNI 在下发后被确认定向阻断"
-		}
-	case CanaryTriggerExternalProbe:
-		// 未认证第三方对唯一 SNI/Host 发起握手探测，或对仅本账号知道的 (BaitIP, BaitPort) 发起扫描
-		if sniHit || hostHit || portHit {
-			confirmed = true
-			reason = "外部未知来源对唯一诱饵发起非认证扫描/协议探测"
-		}
-	}
-	if !confirmed {
-		return b, CanaryVerdict{Ignored: true, Reason: "不满足高排他坐实条件"}
-	}
-
-	t := ev.OccurredAt.UTC()
-	b.HostileHits++
-	b.LastHostileAt = &t
-	b.Status = CanaryStatusConfirmedInsider
-	b.DecidedAt = &t
-	b.DecisionReason = reason
-	return b, CanaryVerdict{
-		Transitioned: true,
-		NewStatus:    CanaryStatusConfirmedInsider,
-		Attributed:   true,
-		Reason:       reason,
-	}
 }
 
 // AdvanceCanaryLifecycle 推进长期观察清白退组：下发并有真实消费且满 ClearanceWindow 无敌意触发则自动清白退出。
