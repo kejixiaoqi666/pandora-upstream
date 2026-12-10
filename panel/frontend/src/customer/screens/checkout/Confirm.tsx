@@ -64,7 +64,9 @@ export function ConfirmForm({ target, h, plans, requested }: { target: Target; h
   }
   // 流量重置永远按原价，不收券，用户 10-14 定
   const couponAllowed = target.kind !== 'reset' && target.kind !== 'boost'
-  const quote = useQuote(quoteRequest(target, h.held, couponAllowed ? coupon : null))
+  // 建单期间与下单之后不再报价（见 useQuote 的 paused）
+  const [placing, setPlacing] = useState(false)
+  const quote = useQuote(quoteRequest(target, h.held, couponAllowed ? coupon : null), placing)
   usePageHead(titleOf(target, h, plans), target.kind === 'new' ? '/plans' : '/subs')
 
   const sub = 'subId' in target && target.subId ? h.held.find((s) => s.id === target.subId) : undefined
@@ -113,6 +115,7 @@ export function ConfirmForm({ target, h, plans, requested }: { target: Target; h
           oldPlan={sub ? plans.find((p) => p.id === sub.plan_id) : undefined}
           requested={target.kind === 'boost' ? query.get('tier') : requested}
           refetch={() => quote.refetch()}
+          onPlacing={setPlacing}
           couponAllowed={couponAllowed}
           couponOpen={couponOpen}
           onCouponOpen={() => setCouponOpen(true)}
@@ -190,6 +193,7 @@ function Priced({
   oldPlan,
   requested,
   refetch,
+  onPlacing,
   couponAllowed,
   couponOpen,
   onCouponOpen,
@@ -206,6 +210,7 @@ function Priced({
   oldPlan: Plan | undefined
   requested: string | null
   refetch: () => Promise<unknown>
+  onPlacing: (placing: boolean) => void
   couponAllowed: boolean
   couponOpen: boolean
   onCouponOpen: () => void
@@ -276,6 +281,7 @@ function Priced({
       // 刚下过同样的单、还能付（付款页「换个付款方式」退回来）：重开它，不下第二张
       const again = await recallPayable(placedOrders, intent, (p) => payable(p.orderId))
       if (again) return toPay(again.orderId)
+      onPlacing(true)
       const order = await create.mutateAsync({ ...request, key: intentKey.keyFor(request) })
       intentKey.reset()
       void client.invalidateQueries({ queryKey: ['customer'] })
@@ -283,6 +289,7 @@ function Priced({
       placedOrders.remember(intent, { orderId: order.order_id })
       toPay(order.order_id)
     } catch (e) {
+      onPlacing(false)
       if (endsIntent(e)) intentKey.reset()
       const kind = purchaseRefusal(e)
       if (kind === 'quote_changed') {

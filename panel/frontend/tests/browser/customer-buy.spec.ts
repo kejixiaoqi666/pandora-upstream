@@ -1,3 +1,4 @@
+import type { Request } from '@playwright/test'
 import { expireOrderSql, newUser, setBalance, sql } from './api.ts'
 import { appArticles, backToSubs, card, expect, go, openCard, happened, monthsLater, nav, narrowShot, openCustomer, payByCashier, planCard, step, tailOf, test, text, submit } from './fixtures.ts'
 
@@ -18,8 +19,16 @@ test('A：新购、另买一份、续费', async ({ browser, world }) => {
     await expect(page.getByRole('radio', { name: /^1 个月/ })).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByText('要付 ¥30.00', { exact: true })).toBeVisible()
     await narrowShot(page, 'A1-confirm')
+    // 下了单确认页就不再报价：再报只会撞上刚下的这张单（409 order_pending，生产上每天十几条）
+    let requoted = 0
+    const onRequest = (r: Request) => {
+      if (r.method() === 'POST' && r.url().includes('/v1/me/checkout/quote')) requoted++
+    }
+    page.on('request', onRequest)
     await submit(page, page.getByRole('button', { name: `买${std.name}，付 ¥30.00` }))
     await expect(page).toHaveURL(/#\/checkout\/pay\//)
+    page.off('request', onRequest)
+    expect(requoted, '下单后确认页又报了价').toBe(0)
     await expect(page.getByText('¥30.00', { exact: true })).toBeVisible()
     await narrowShot(page, 'A1-pay')
     const paid = await payByCashier(page, world, '30.00')
@@ -30,7 +39,7 @@ test('A：新购、另买一份、续费', async ({ browser, world }) => {
     await backToSubs(page)
     const subTail = await tailOf(card(page, std.name))
     expect(subTail, '完成页的新链接就是我的套餐里那一份').toBe(doneTail)
-    return `确认页「要付 ¥30.00」、付款页 ¥30.00；${paid}；完成页「新的一份买好了」「${lines[0]}」新链接 ····${doneTail}；我的套餐那一份 ····${subTail}`
+    return `确认页「要付 ¥30.00」、下单后没有再报价、付款页 ¥30.00；${paid}；完成页「新的一份买好了」「${lines[0]}」新链接 ····${doneTail}；我的套餐那一份 ····${subTail}`
   })
 
   await step(page, 'A2', async () => {

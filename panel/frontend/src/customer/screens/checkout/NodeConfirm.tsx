@@ -32,7 +32,9 @@ import { ReportNotice } from '../../../shell/ReportNotice'
 const back = () => href('/plans', { kind: 'node' })
 
 export function NodeConfirm({ productId, requested }: { productId: string; requested: string | null }) {
-  const quote = useQuote({ action: 'node', node_product_id: productId })
+  // 建单期间与下单之后不再报价（见 useQuote 的 paused）
+  const [placing, setPlacing] = useState(false)
+  const quote = useQuote({ action: 'node', node_product_id: productId }, placing)
   const shop = useNodeShop()
   const h = useHoldings()
   const item = shop.data?.find((i) => i.id === productId)
@@ -80,7 +82,7 @@ export function NodeConfirm({ productId, requested }: { productId: string; reque
       </>
     )
   }
-  return <NodePriced item={item} h={h} quote={quote.data} refetch={() => quote.refetch()} requested={requested} />
+  return <NodePriced item={item} h={h} quote={quote.data} refetch={() => quote.refetch()} onPlacing={setPlacing} requested={requested} />
 }
 
 /** 新买时能放进的几份，按商店给的次序（第一份是缺省） */
@@ -89,7 +91,21 @@ function placeOptions(item: NodeShopItem | undefined, h: Holdings): Subscription
   return (item?.bind_targets ?? []).flatMap((id) => subs.filter((s) => s.id === id))
 }
 
-function NodePriced({ item, h, quote, refetch, requested }: { item: NodeShopItem | undefined; h: Holdings; quote: Quote; refetch: () => Promise<unknown>; requested: string | null }) {
+function NodePriced({
+  item,
+  h,
+  quote,
+  refetch,
+  onPlacing,
+  requested,
+}: {
+  item: NodeShopItem | undefined
+  h: Holdings
+  quote: Quote
+  refetch: () => Promise<unknown>
+  onPlacing: (placing: boolean) => void
+  requested: string | null
+}) {
   const api = useApi()
   const client = useQueryClient()
   const payable = useOrderPayable()
@@ -137,6 +153,7 @@ function NodePriced({ item, h, quote, refetch, requested }: { item: NodeShopItem
     try {
       const again = await recallPayable(placedOrders, intent, (p) => payable(p.orderId))
       if (again) return toPay(again.orderId)
+      onPlacing(true)
       const order = await create.mutateAsync({ body, key: intentKey.keyFor(request) })
       intentKey.reset()
       void client.invalidateQueries({ queryKey: ['customer'] })
@@ -144,6 +161,7 @@ function NodePriced({ item, h, quote, refetch, requested }: { item: NodeShopItem
       placedOrders.remember(intent, { orderId: order.order_id })
       toPay(order.order_id)
     } catch (e) {
+      onPlacing(false)
       if (endsIntent(e)) intentKey.reset()
       const kind = purchaseRefusal(e)
       if (kind === 'quote_changed' || kind === 'price_gone') {

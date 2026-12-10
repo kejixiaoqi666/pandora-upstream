@@ -26,12 +26,16 @@ export interface QuoteRequest {
 /** 报价只读、不幂等；as_of 只在 10 分钟内有效，5 分钟重报一次，订单或订阅变了也重报 */
 const QUOTE_REFRESH_MS = 5 * 60_000
 
-export function useQuote(req: QuoteRequest | null) {
+/**
+ * paused：确认页正在建单或已经下了单。这时再报价只会撞上刚下的那张单（409 order_pending，换套餐后是同一个套餐），
+ * 所以停住：键不变、已有的报价照旧显示，建单后的失效与实时事件只把它标成过期，退回确认页重新挂载时才重报。
+ */
+export function useQuote(req: QuoteRequest | null, paused = false) {
   const api = useApi()
   return useQuery({
     queryKey: ['customer', 'quote', req],
     queryFn: ({ signal }) => api.post('v1/me/checkout/quote', quoteSchema, { body: req, signal }),
-    enabled: req !== null,
+    enabled: req !== null && !paused,
     refetchInterval: QUOTE_REFRESH_MS,
     retry: false,
     meta: { topics: ['orders.changed', 'subscriptions.changed'] },
