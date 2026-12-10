@@ -90,7 +90,7 @@ make down
 
 ### 推送后（GitHub）
 
-带迁移不必先开 PR，照 verify「从工作分支到 dev」合入；panel-newstack.yml 在 PR 与 `dev` 推送上都跑（推工作分支不跑），必须等它的结论。看这几处：
+带迁移本身不是先开 PR 的理由，照 verify「从工作分支到 dev」合入（迁移连带改了多个模块的读写代码，算那里的「改动大」，先开 PR）；panel-newstack.yml 在 PR 与 `dev` 推送上都跑（推工作分支不跑），必须等它的结论。看这几处：
 
 - test job 的 Tests 步骤里 `db/migrations` 的 `TestRoundTrip`，以及读写这些表的 PG 用例；
 - test job 的「Migration round trip through the binary」步骤；

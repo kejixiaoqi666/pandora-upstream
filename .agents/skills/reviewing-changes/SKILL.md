@@ -45,7 +45,7 @@ pandora 的审查都走这里，分三种。三种共用三条规矩：**写代�
 看改动会不会改变下面这些地方的运行行为，不看改动量：一行改错也能出事。碰到任何一条就是承重改动，整个改动走合入前审查：
 
 - 认证、会话、权限：JWT、Redis 会话、登录失败计数、后台权限、找回密码、`identity` 模块、中间件。
-- 钱：订单、支付回调与验签、余额、账本、佣金、礼品卡、优惠码、`decimal` 计算。
+- 钱：订单、支付回调与验签、余额、账本、佣金、礼品卡、优惠码、`decimal` 计算（这些页面上只改显示的不算，见下面「常拿不准的几种」）。
 - 迁移：`panel/db/migrations/` 下任何新文件。
 - 节点通道：`nodeapi/` proto、gRPC 流、mTLS 与证书、接入令牌、名单与纪元、pdnd 的 `panel/` 包。
 - 部署、发版与生产：`panel/deploy/`、`get.sh`、`.github/workflows/release.yml`、安装器，release skill 的 `release.sh`，prod-ops skill 连生产的脚本（`connect.sh`、`check.sh`、`deploy.sh`），要在生产上执行的修数据 SQL（data-repair skill）。
