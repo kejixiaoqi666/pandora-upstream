@@ -80,10 +80,10 @@ summary() {
   if [ -n "$migs" ]; then echo "新迁移："; sed 's/^/  - /' <<<"$migs"; else echo "新迁移：无"; fi
   MIGS="$migs" INSTALL="$install$geo"
   if [ -n "$install$geo" ]; then
-    echo "生产：走 deploy.sh install（出事自动装回上一版；观察 3 分钟、守护 27 分钟）。原因："
+    echo "生产：走 deploy.sh install（出事自动装回上一版；观察 5 分钟、守护 25 分钟）。原因："
     { [ -z "$install" ] || sed 's/^/  - /' <<<"$install"; [ -z "$geo" ] || echo "  - ip2region 换了钉"; }
   else
-    echo "生产：走 deploy.sh upgrade（先加密备份，观察 3 分钟、守护 27 分钟，不健康自动回滚）"
+    echo "生产：走 deploy.sh upgrade（先加密备份，观察 5 分钟、守护 25 分钟，不健康自动回滚）"
   fi
 }
 
@@ -92,7 +92,7 @@ summary() {
 #   直接升，只换程序回滚   这一版的回滚兼容检查（发布包 release-artifact.env 的 PANDORA_ROLLBACK_SWAP_FROM）验证的就是生产版本
 #   按顺序先升 <版本>       生产跳过了版本（与目标之间还有别的已发布 Release）、而目标验证的不是生产版本或要走 install：先升紧挨着
 #                           生产的那一个（它的兼容检查验证的是生产版本），升完再对下一个出摘要；逐版升，每一步出事都尽量只换程序回滚
-#   直接升，回滚要退迁移    兼容检查没过、没结论或登记了 ROLLBACK-BREAKING，或走 install：3 分钟观察窗口里出事自动退迁移回去，
+#   直接升，回滚要退迁移    兼容检查没过、没结论或登记了 ROLLBACK-BREAKING，或走 install：5 分钟观察窗口里出事自动退迁移回去，
 #                           之后的守护期里出事不自动退（会丢数据），交运维
 migration_verdict() {
   local old="$1" new="$2" tmp f sql from="" next=""
@@ -119,9 +119,9 @@ migration_verdict() {
     return 0
   fi
   if [ -n "$INSTALL" ]; then
-    echo "迁移升级：直接升，回滚要退迁移（走 install：3 分钟内出事自动退迁移、装回 ${old}；之后的守护期里出事交运维）"; return 0
+    echo "迁移升级：直接升，回滚要退迁移（走 install：5 分钟内出事自动退迁移、装回 ${old}；之后的守护期里出事交运维）"; return 0
   fi
-  echo "迁移升级：直接升，回滚要退迁移（回滚兼容检查没过、没结论或登记了要退库：3 分钟内出事自动退迁移，之后的守护期里出事交运维）"
+  echo "迁移升级：直接升，回滚要退迁移（回滚兼容检查没过、没结论或登记了要退库：5 分钟内出事自动退迁移，之后的守护期里出事交运维）"
 }
 
 # 生产版本与目标之间、紧挨着生产版本的那个已发布 Release（在两者之间的提交线上，标签提交离生产最近）；没有就空

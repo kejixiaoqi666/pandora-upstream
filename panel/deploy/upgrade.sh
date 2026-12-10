@@ -52,10 +52,11 @@
 #   PANDORA_UPGRADE_PREV_TREE=<目录> 只对 install：不下载现在装着的那一版，用这个已解好的发布目录当回滚包（程序要与装着的相同）
 #   PANDORA_UPGRADE_NO_ROLLBACK=1    只对 install：不准备回滚包、出事不自动回滚。只给装着的不是发过的 Release 的旧装法机器
 #                                    第一次 install（RUNBOOK 第 21 章，照那一节手动回）
-#   PANDORA_UPGRADE_WATCH_SECONDS    升级、回滚后的观察窗口，缺省 180；PANDORA_UPGRADE_WATCH_INTERVAL 缺省 10
-#   PANDORA_UPGRADE_GUARD_SECONDS    观察窗口之后的守护期，缺省 1620（两段合起来 30 分钟）；0 不守
+#   PANDORA_UPGRADE_WATCH_SECONDS    升级、回滚后的观察窗口，缺省 300（报错与节点在线起服务 2 分钟后才判，留出连判三次的时间）；PANDORA_UPGRADE_WATCH_INTERVAL 缺省 10
+#   PANDORA_UPGRADE_GUARD_SECONDS    观察窗口之后的守护期，缺省 1500（两段合起来 30 分钟）；0 不守
 #
 #   PANDORA_UPGRADE_SIGNAL_INTERVAL  观察窗口与守护期里多久看一次报错与节点在线（缺省 60 秒，见 signals_bad）
+#   PANDORA_UPGRADE_SIGNAL_GRACE     pandora-serve 起来后这么多秒里的报错不数、节点在线不判（缺省 120：节点还在重连）
 #   PANDORA_CHANGE_THREAD            写进变更标记的线程（deploy.sh 填运维线程的 id）
 #
 # 退出码：0 成功；2 出事、已自动回滚；3 守护期里不健康而回滚要退迁移，或自动回滚退不动迁移（服务在跑），交运维；
@@ -92,12 +93,13 @@ REQUIRED_DEPLOY_FILES=(bootstrap.sh configure-app-role.sql psql.sh)
 INSTALL_RECORD="$INSTALL_DIR/install.sha256"
 INSTALL_OWNED_RE='^(deploy/systemd/[^/]+|geoip/[^/]+|deploy/(install\.sh|install-lib\.sh|platform\.sh|public-base-url\.sh|nginx-pandora\.conf|render-nginx\.sh|postgresql-pandora\.conf|logrotate-pandora))$'
 KEEP_SNAPSHOTS=3
-WATCH_SECONDS="${PANDORA_UPGRADE_WATCH_SECONDS:-180}"
+WATCH_SECONDS="${PANDORA_UPGRADE_WATCH_SECONDS:-300}"
 WATCH_INTERVAL="${PANDORA_UPGRADE_WATCH_INTERVAL:-10}"
-# 观察窗口之后的守护期（缺省 27 分钟，加上观察窗口共 30 分钟）：同样的检查，出事时回滚不丢数据（迁移没变，或发版时验证过
+# 观察窗口之后的守护期（缺省 25 分钟，加上观察窗口共 30 分钟）：同样的检查，出事时回滚不丢数据（迁移没变，或发版时验证过
 # 只换程序）就自动回滚，要退迁移的不自动回滚、退出码 3 交给运维
-GUARD_SECONDS="${PANDORA_UPGRADE_GUARD_SECONDS:-1620}"
+GUARD_SECONDS="${PANDORA_UPGRADE_GUARD_SECONDS:-1500}"
 SIGNAL_INTERVAL="${PANDORA_UPGRADE_SIGNAL_INTERVAL:-60}"
+SIGNAL_GRACE="${PANDORA_UPGRADE_SIGNAL_GRACE:-120}"
 MARKER="$STATE_DIR/change-in-progress"
 ROUND_DIR="$SB/var/lib/pandora-node-round"
 LOG_DIR="$SB/var/log/pandora"
@@ -288,13 +290,19 @@ wait_ready() {
 }
 # 报错与节点在线（prod-ops「什么时候自动回滚」的另两条判据）：基线在停服前由 signals_baseline 取，
 # 观察窗口与守护期里每 SIGNAL_INTERVAL 秒由 signals_bad 比一次：
-#  - 最近 5 分钟（从这次观察开始算起，不到 5 分钟按已过的）error 及以上的日志多于 50 条、多于发布前 5 分钟的 10 倍，
-#    且其中有发布前 24 小时没出现过的消息。自动回滚之后重新计时：坏版本留下的报错不算到回滚后的观察里；
-#  - 就绪服务器里 90 秒内有心跳的比发布前少 20% 以上（pandora-serve 起来不到 2 分钟不判：节点还在重连）。
+#  - 最近 5 分钟（从这次观察开始、且 pandora-serve 起来满 SIGNAL_GRACE 秒之后算起，不到 5 分钟按已过的）error 及以上
+#    的日志多于 50 条、多于发布前 5 分钟的 10 倍，其中有发布前 24 小时没出现过的消息，而且这些新消息散在至少
+#    SPREAD_SECONDS 个不同的秒里。一次一两秒的爆发（12-10 生产 PG 被 OOM 杀掉一个后端、崩溃恢复 1.5 秒冒出 58 条）
+#    只占两三个秒，在 5 分钟窗口里留多久都不算，不会被相邻两次检查各数一次凑成「连续两次」；真在持续出错的散在
+#    很多秒里，照样连续两次就判。起来头 SIGNAL_GRACE 秒不数：节点集体重连那阵的超时（12-10 回滚后 1 分钟里 76 条）
+#    不算新版的错。自动回滚之后重新计时：坏版本留下的报错不算到回滚后的观察里；
+#  - 就绪服务器里 90 秒内有心跳的比发布前少 20% 以上（pandora-serve 起来不到 SIGNAL_GRACE 秒不判：节点还在重连）。
 # 哪一样读不到（日志不在、库查不了、基线没取到）这一次就不判它：库与服务由 readyz 管着
 BASE_ERRS="" BASE_ONLINE="" SIGNAL_WHY="" SIGNAL_T0=0
-# 最近 $1 秒 serve、worker 日志里 error 及以上的行，每行输出它的消息（数字归成 N，与 check.sh 的报错排行同口径）
-error_msgs() {
+SPREAD_SECONDS=10
+# 最近 $1 秒 serve、worker 日志里 error 及以上的行，每行输出「到秒的时间<TAB>消息」（数字归成 N，与 check.sh 的
+# 报错排行同口径）
+error_lines() {
   local since files=()
   since="$(date -d "-$1 seconds" +%Y-%m-%dT%H:%M:%S)"
   mapfile -t files < <(find "$LOG_DIR" -maxdepth 1 \( -name 'serve*.log*' -o -name 'worker*.log*' \) \
@@ -303,8 +311,9 @@ error_msgs() {
   zcat -f -- "${files[@]}" 2>/dev/null | timeout 60 awk -v s="$since" '
     /"level":"(error|dpanic|panic|fatal)"/ {
       if (!match($0, /"ts":"[^"]*"/) || substr($0, RSTART + 6, 19) < s) next
+      t = substr($0, RSTART + 6, 19)
       m = ""; if (match($0, /"msg":"([^"\\]|\\.)*"/)) m = substr($0, RSTART + 7, RLENGTH - 8)
-      gsub(/[0-9]+/, "N", m); print m
+      gsub(/[0-9]+/, "N", m); print t "\t" m
     }'
 }
 servers_online() {
@@ -316,34 +325,41 @@ servers_online() {
 signals_baseline() {
   local out
   BASE_ONLINE="$(servers_online)" || BASE_ONLINE=""
-  if out="$(error_msgs 86400)"; then
-    printf '%s\n' "$out" | sort -u >"$STATE_DIR/error-msgs-before"
-    BASE_ERRS="$(error_msgs 300 | grep -c . || true)"
+  if out="$(error_lines 86400)"; then
+    printf '%s\n' "$out" | cut -f2- | sort -u >"$STATE_DIR/error-msgs-before"
+    BASE_ERRS="$(error_lines 300 | grep -c . || true)"
   else
     BASE_ERRS=""
   fi
   SIGNAL_T0="$(date +%s)"
   log "基线：90 秒内有心跳的就绪服务器 ${BASE_ONLINE:-读不出}，最近 5 分钟 error 级日志 ${BASE_ERRS:-读不出} 条"
 }
-serve_up_for() {
-  local since
-  since="$(date -d "$(systemctl show -p ActiveEnterTimestamp --value pandora-serve 2>/dev/null)" +%s 2>/dev/null || echo 0)"
-  (( $(date +%s) - since >= $1 ))
+serve_started_at() {
+  date -d "$(systemctl show -p ActiveEnterTimestamp --value pandora-serve 2>/dev/null)" +%s 2>/dev/null || echo 0
 }
 signals_bad() {
-  local out total new now_on secs
+  local out total fresh new spread now_on secs from
   SIGNAL_WHY=""
-  secs=$(( $(date +%s) - SIGNAL_T0 )); (( secs <= 300 )) || secs=300; (( secs >= 1 )) || secs=1
-  if [ -n "$BASE_ERRS" ] && out="$(error_msgs "$secs")"; then
+  from=$(( $(serve_started_at) + SIGNAL_GRACE )); (( from >= SIGNAL_T0 )) || from=$SIGNAL_T0
+  secs=$(( $(date +%s) - from )); (( secs <= 300 )) || secs=300
+  if [ -n "$BASE_ERRS" ] && (( secs >= 1 )) && out="$(error_lines "$secs")"; then
     total="$(printf '%s\n' "$out" | grep -c . || true)"
-    new="$(printf '%s\n' "$out" | grep . | grep -vxF -f "$STATE_DIR/error-msgs-before" | sort | uniq -c | sort -rn | head -n 3 \
+    # 发布前 24 小时没出现过的消息的行（「秒<TAB>消息」）
+    fresh="$(printf '%s\n' "$out" | grep . | awk -F'\t' -v f="$STATE_DIR/error-msgs-before" '
+      BEGIN { while ((getline l < f) > 0) old[l] = 1 } !(substr($0, index($0, "\t") + 1) in old)' || true)"
+    new="$(printf '%s\n' "$fresh" | grep . | cut -f2- | sort | uniq -c | sort -rn | head -n 3 \
       | awk '{ c = $1; sub(/^ *[0-9]+ /, ""); printf "%s「%s」%d 条", (n++ ? "，" : ""), $0, c }' || true)"
+    spread="$(printf '%s\n' "$fresh" | grep . | cut -f1 | sort -u | grep -c . || true)"
     if (( total > 50 && total > 10 * BASE_ERRS )) && [ -n "$new" ]; then
-      SIGNAL_WHY="最近 $secs 秒 error 级日志 $total 条（发布前 5 分钟 $BASE_ERRS 条），新出现的：$new"
-      return 0
+      if (( spread >= SPREAD_SECONDS )); then
+        SIGNAL_WHY="最近 $secs 秒 error 级日志 $total 条（发布前 5 分钟 $BASE_ERRS 条），新出现的散在 $spread 个不同的秒里：$new"
+        return 0
+      fi
+      log "观察窗口：最近 $secs 秒 error 级日志 $total 条，新出现的只集中在 $spread 个秒里，算一次短暂爆发、不判：$new"
     fi
   fi
-  if [ -n "$BASE_ONLINE" ] && (( BASE_ONLINE > 0 )) && serve_up_for 120 && now_on="$(servers_online)"; then
+  if [ -n "$BASE_ONLINE" ] && (( BASE_ONLINE > 0 )) && (( $(date +%s) - $(serve_started_at) >= SIGNAL_GRACE )) \
+      && now_on="$(servers_online)"; then
     if (( now_on * 5 < BASE_ONLINE * 4 )); then
       SIGNAL_WHY="90 秒内有心跳的就绪服务器 $now_on 台，发布前 $BASE_ONLINE 台（少了 20% 以上）"
       return 0

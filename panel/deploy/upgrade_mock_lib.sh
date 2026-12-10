@@ -21,9 +21,10 @@ case "\$1" in
       [ ! -f "$T/backup_fail" ] && echo backup >>"$T/order.log" && exit 0; exit 1
     fi
     echo start >>"$T/order.log"; touch "$T/running"; rm -f "$T/nq"
-    # 装着的程序带 ERRSPIKE：起来就往 serve.log 写 80 条 error（消息「新的崩溃 N」）；带 ONLINEDROP：节点在线从 10 台掉到 5 台
+    # 装着的程序带 ERRBURST：起来那一秒往 serve.log 写 80 条 error（消息「新的崩溃 N」，一次短暂爆发）；
+    # 带 ONLINEDROP：节点在线从 10 台掉到 5 台（ERRSPIKE 的持续报错由假 curl 写）
     bin="$T/sb/opt/pandora/bin/pandora"
-    if grep -q ERRSPIKE "\$bin"; then
+    if grep -q ERRBURST "\$bin"; then
       mkdir -p "$T/sb/var/log/pandora"
       for i in \$(seq 1 80); do printf '{"level":"error","ts":"%s","msg":"新的崩溃 %d"}\\n' "\$(date +%Y-%m-%dT%H:%M:%S.000%z)" "\$i"; done >>"$T/sb/var/log/pandora/serve.log"
     fi
@@ -33,7 +34,7 @@ case "\$1" in
   show)
     case "\$*" in
       *Result*) [ -f "$T/backup_fail" ] && echo failed || echo success ;;
-      *ActiveEnterTimestamp*) echo 'Thu 2026-01-01 00:00:00 UTC' ;;
+      *ActiveEnterTimestamp*) if [ -f "$T/running" ]; then echo "@\$(stat -c %Y "$T/running")"; fi ;;
       *NRestarts*)
         bin="$T/sb/opt/pandora/bin/pandora"
         late=\$(sed -n 's/.*LATECRASH=\([0-9]*\).*/\1/p' "\$bin" | head -n 1)
@@ -46,8 +47,14 @@ esac
 EOF
 cat >"$T/bin/curl" <<EOF
 #!/usr/bin/env bash
-# 假 curl：只答 readyz；服务没在跑回 000，装着的程序带 BROKEN 回 503
-if [ ! -f "$T/running" ]; then printf 000; elif grep -q BROKEN "$T/sb/opt/pandora/bin/pandora"; then printf 503; else printf 200; fi
+# 假 curl：只答 readyz；服务没在跑回 000，装着的程序带 BROKEN 回 503。
+# 装着的程序带 ERRSPIKE 时每被问一次往 serve.log 写 10 条 error（消息「新的崩溃 N」）：每次检查都有，是持续的报错
+bin="$T/sb/opt/pandora/bin/pandora"
+if [ -f "$T/running" ] && grep -q ERRSPIKE "\$bin"; then
+  mkdir -p "$T/sb/var/log/pandora"
+  for i in \$(seq 1 10); do printf '{"level":"error","ts":"%s","msg":"新的崩溃 %d"}\\n' "\$(date +%Y-%m-%dT%H:%M:%S.000%z)" "\$i"; done >>"$T/sb/var/log/pandora/serve.log"
+fi
+if [ ! -f "$T/running" ]; then printf 000; elif grep -q BROKEN "\$bin"; then printf 503; else printf 200; fi
 EOF
 cat >"$T/bin/runuser" <<'EOF'
 #!/usr/bin/env bash

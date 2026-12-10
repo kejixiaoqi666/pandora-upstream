@@ -3,7 +3,7 @@
 # /var/lib/pandora-upgrade/tool/（root 0700），经 systemd-run 起成一个临时单元（SSH 断了也会跑完），
 # 再跟着它的日志直到结束，退出码与 upgrade.sh 相同（0 成功；2 出事、已自动回滚；3 守护期里不健康而回滚要退迁移，或自动回滚
 # 退不动迁移、服务已重新起来，交运维；4 忙：别的变更（节点的一波）还在进行或另一个升级在跑，什么都没动，20 分钟后再试；
-# 其余为失败）。upgrade 与 install 都跑完 3 分钟观察窗口与 27 分钟守护期才结束，约 30 多分钟。
+# 其余为失败）。upgrade 与 install 都跑完 5 分钟观察窗口与 25 分钟守护期才结束，约 30 多分钟。
 #
 #   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
 #   deploy.sh rollback [快照名]          回到快照（要退迁移时另加环境变量 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）

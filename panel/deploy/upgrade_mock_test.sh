@@ -26,7 +26,8 @@
 #          在停服之前拒绝；再升回新版照常
 #       28 变更标记：别的变更没到期是忙（退出码 4），过期的当没有，升级期间写 kind=panel、结束删掉
 #       29 节点轮次进行中 pdnd-dist 不换、新包收进 pending-dist，回滚后跟着对
-#       30 报错暴增（新消息）、节点在线少 20% 以上：观察窗口里自动回滚；发布前就有的消息变多不算
+#       30 持续的报错暴增（新消息散在多个秒里）、节点在线少 20% 以上：观察窗口里自动回滚；一两秒的爆发、起来后宽限期里的、
+#          发布前就有的消息变多不算
 set -euo pipefail
 # shellcheck source=upgrade_mock_lib.sh
 source "$(cd "$(dirname "$0")" && pwd -P)/upgrade_mock_lib.sh"
@@ -627,19 +628,29 @@ rc=0; upgrade_to "$T/v3" || rc=$?
 run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback "$(ls -1 "$SB/var/lib/pandora-upgrade/snapshots" | sort | head -n 1)" || fail '29: 手动回滚到 v1 应成功'
 [ -f "$SB/opt/pandora/pdnd-dist/manifest-v1.0.0" ] && [ ! -e "$RD/pending-dist" ] || fail '29: 回到开轮时的版本后 pending-dist 应清掉'
 
-# 30. 报错与节点在线的判据：新版起来就冒出大量新 error → 自动回滚（回滚后的观察不把坏版本的报错算进去）；
-#     同样多的 error 但发布前 24 小时就有这条消息 → 不回滚；节点在线少了一半 → 自动回滚
-sig() { upgrade_to "$1" PANDORA_UPGRADE_SIGNAL_INTERVAL=0 PANDORA_UPGRADE_WATCH_SECONDS=3; }
+# 30. 报错与节点在线的判据（起来后宽限 0 秒，观察 14 秒、每秒看一次）：新版持续冒出大量新 error → 自动回滚（回滚后的观察
+#     不把坏版本的报错算进去）；起来那一秒的一次爆发（12-10 生产 PG 崩溃恢复那 1.5 秒）不回滚；同样多的 error 但发布前
+#     24 小时就有这条消息 → 不回滚；起来后宽限期里的报错不数（节点重连那阵的超时）；节点在线少了一半 → 自动回滚
+sig() { local tree="$1"; shift; upgrade_to "$tree" PANDORA_UPGRADE_SIGNAL_INTERVAL=0 PANDORA_UPGRADE_WATCH_SECONDS=14 PANDORA_UPGRADE_SIGNAL_GRACE=0 "$@"; }
 reset
 mkdir -p "$SB/var/log/pandora"; printf '{"level":"info","ts":"%s","msg":"起来了"}\n' "$(date +%Y-%m-%dT%H:%M:%S.000%z)" >"$SB/var/log/pandora/serve.log"
 make_tree "$T/v2" v2.0.0 5 ERRSPIKE
 rc=0; sig "$T/v2" || rc=$?
-[ "$rc" = 2 ] && grep -q '新出现的：「新的崩溃 N」' "$T/out" && [ "$(bin_max)" = 3 ] && [ -f "$T/running" ] \
-  || fail "30: 新报错暴增应自动回滚，退出码 $rc"
+[ "$rc" = 2 ] && grep -q '新出现的散在 [0-9]* 个不同的秒里：「新的崩溃 N」' "$T/out" && [ "$(bin_max)" = 3 ] && [ -f "$T/running" ] \
+  || fail "30: 持续的新报错应自动回滚，退出码 $rc"
+reset
+mkdir -p "$SB/var/log/pandora"; printf '{"level":"info","ts":"%s","msg":"起来了"}\n' "$(date +%Y-%m-%dT%H:%M:%S.000%z)" >"$SB/var/log/pandora/serve.log"
+make_tree "$T/v2" v2.0.0 5 ERRBURST
+sig "$T/v2" || fail '30: 一两秒的报错爆发不该回滚'
+grep -q '算一次短暂爆发、不判' "$T/out" && [ "$(bin_max)" = 5 ] || fail '30: 爆发应记一笔、新版留着'
 reset
 mkdir -p "$SB/var/log/pandora"; printf '{"level":"error","ts":"%s","msg":"新的崩溃 7"}\n' "$(date -d '-1 hour' +%Y-%m-%dT%H:%M:%S.000%z)" >"$SB/var/log/pandora/serve.log"
 make_tree "$T/v2" v2.0.0 5 ERRSPIKE
 sig "$T/v2" || fail '30: 发布前就有的报错变多不该回滚'
+reset
+mkdir -p "$SB/var/log/pandora"; printf '{"level":"info","ts":"%s","msg":"起来了"}\n' "$(date +%Y-%m-%dT%H:%M:%S.000%z)" >"$SB/var/log/pandora/serve.log"
+make_tree "$T/v2" v2.0.0 5 ERRSPIKE
+sig "$T/v2" PANDORA_UPGRADE_SIGNAL_GRACE=60 || fail '30: 起来后宽限期里的报错不该数'
 reset
 make_tree "$T/v2" v2.0.0 5 ONLINEDROP
 rc=0; sig "$T/v2" || rc=$?
