@@ -8,7 +8,7 @@
 --
 -- 锁与耗时：已有表加列均带常量缺省值（PG 11+ 只改目录、不重写表），新建两张空表与小部分索引；lock_timeout 5 秒兜底。
 -- 预检：无需。
--- 失败回滚：整个迁移一个事务，失败即全部回滚；Down 按逆序删除新增列、索引与两张新表。
+-- 失败回滚：整个迁移一个事务，失败即全部回滚；Down 按逆序删除新增列、索引与两张新表，有未恢复的限速租约时拒绝回退。
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '2min';
 
@@ -101,6 +101,18 @@ CREATE INDEX guard_co_use_disconnects_user_idx
 -- +goose Down
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '2min';
+
+-- 还有未恢复的 1 kbps 限速租约时拒绝回退：原限速只存在租约表里，删表会让订阅永远停在 1 kbps。
+-- 先在后台关掉「家庭合用短时断连」，等巡检把租约恢复完（restored_at 非空）再退。
+-- +goose StatementBegin
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM guard_co_use_disconnects WHERE restored_at IS NULL AND throttle_applied) THEN
+    RAISE EXCEPTION '还有未恢复的合用断连限速租约，先关闭 couse_disconnect 并等租约恢复完再回退迁移';
+  END IF;
+END
+$$;
+-- +goose StatementEnd
 
 DROP TABLE guard_co_use_disconnects;
 DROP TABLE guard_canary_bindings;
