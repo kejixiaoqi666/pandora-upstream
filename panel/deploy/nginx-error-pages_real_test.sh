@@ -23,7 +23,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 die() { printf 'nginx-error-pages: %s\n' "$*" >&2; exit 1; }
 
 [[ "$(id -u)" -eq 0 ]] || die "需要 root（写 /etc/pandora 与 /etc/nginx/conf.d）"
-for c in nginx curl python3 openssl systemctl; do
+for c in nginx curl python3 openssl systemctl ss; do
   command -v "$c" >/dev/null 2>&1 || die "缺少命令 $c"
 done
 [[ ! -e /etc/pandora ]] || die "/etc/pandora 已存在：本测试只在一次性的 CI runner 上跑，不碰已有安装"
@@ -58,7 +58,18 @@ rm -f -- /etc/nginx/sites-enabled/default
 # 真实 IP 信任表由渲染器按缺省路径建「不信任任何代理」的默认文件；主配置的 worker 调参照装机时一样做
 bash "$SCRIPT_DIR/render-nginx.sh" "$TEST_DIR/config.yaml" "$TEST_DIR/deploy.env" /etc/nginx/conf.d/pandora.conf
 nginx -t
-systemctl restart nginx
+# 先停掉 apt 装包时起的 nginx，再确认 80 / 443 没人听。GitHub 的 ubuntu-26.04 runner 偶尔有别的进程占着
+# 0.0.0.0:443（12-08、12-10 各一次，同一镜像、本 job 之前的步骤都不听 443；重跑换台机器就过），nginx 起不来只报
+# Address already in use、看不出是谁：这里记下占用者，等最多 60 秒让它放开，还占着就带着占用者失败
+systemctl stop nginx
+for i in $(seq 1 60); do
+  busy="$(ss -Hltnp '( sport = :80 or sport = :443 )')"
+  [[ -n "$busy" ]] || break
+  [[ "$i" -gt 1 ]] || printf 'nginx-error-pages: 80 / 443 上有进程在听，等它放开：\n%s\n' "$busy" >&2
+  [[ "$i" -lt 60 ]] || die "60 秒后 80 / 443 仍被占用：$busy"
+  sleep 1
+done
+systemctl start nginx
 
 # 请求一次，校验状态码与 Content-Type；正文写到 $TEST_DIR/body，响应头写到 $TEST_DIR/headers
 fetch() {

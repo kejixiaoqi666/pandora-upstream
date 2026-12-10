@@ -308,6 +308,7 @@ jobs:
         if: failure()
         run: |
           sudo nginx -t 2>&1 || true
+          sudo ss -ltnp 2>&1 || true
           sudo tail -n 50 /var/log/nginx/error.log /var/log/nginx/pandora-error.log 2>/dev/null || true
 
   # 备份链的桩测试要 Linux root（deploy.env 与可执行文件按属主和 /proc/self/fd 绑定）。GitHub runner
