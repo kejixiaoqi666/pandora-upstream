@@ -427,6 +427,20 @@ printf 'AT=%s\nVERDICT=ok\n' "$(( $(date +%s) - 600 ))" >"$MF/round/gate.env"
 rm -f "$MF/hb.args"; main_flow ''
 [ "$rc" -ne 0 ] && grep -q '节点健康闸超过 5 分钟没跑' <<<"$out" && grep -q 'gate=bad' "$MF/hb.args" \
   || fail "stale gate (rc=$rc): $out $(cat "$MF/hb.args" 2>/dev/null)"
+printf 'AT=%s\nVERDICT=hold\nBAD=\nHOLD=0190a0b1-0000-7000-8000-000000000002\nPROBLEMS=0190a0b1：在线用户现在是基线的 20%%\n' "$(date +%s)" >"$MF/round/gate.env"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -ne 0 ] && grep -q '节点放量暂停' <<<"$out" && grep -q 'gate=hold' "$MF/hb.args" \
+  && grep -q 'gate_server=0190a0b1-0000-7000-8000-000000000002' "$MF/hb.args" \
+  || fail "hold gate verdict (rc=$rc): $out $(cat "$MF/hb.args" 2>/dev/null)"
+rm -rf "$MF/round"
+# 节点取样：取过样、10 分钟没有新样本 → 告警；刚取过 → 不告警；没有轮次也不带 gate
+mkdir -p "$MF/round/samples"; : >"$MF/round/samples/h1.tsv"; touch -d '-20 minutes' "$MF/round/samples/h1.tsv"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -ne 0 ] && grep -q '节点取样 2[0-9] 分钟没有新样本' <<<"$out" && ! grep -q 'gate=' "$MF/hb.args" \
+  || fail "stale node samples (rc=$rc): $out $(cat "$MF/hb.args" 2>/dev/null)"
+touch "$MF/round/samples/h1.tsv"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -eq 0 ] || fail "fresh node samples should be ok (rc=$rc): $out"
 rm -rf "$MF/round"
 # 心跳发不出去：本轮照样 OK、退出 0，health.log 末行仍是 OK（check.sh 看它），失败只进 stderr
 rm -f "$MF/hb.args"; knob hb.fail; main_flow ''

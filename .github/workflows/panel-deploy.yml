@@ -33,6 +33,8 @@ on:
       - ".agents/skills/prod-ops/error-groups_test.sh"
       - ".agents/skills/prod-ops/node-round.sh"
       - ".agents/skills/prod-ops/node-round_test.sh"
+      - ".agents/skills/prod-ops/node-gate-replay.sh"
+      - ".agents/skills/prod-ops/node-gate-replay_test.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
@@ -58,6 +60,8 @@ on:
       - ".agents/skills/prod-ops/error-groups_test.sh"
       - ".agents/skills/prod-ops/node-round.sh"
       - ".agents/skills/prod-ops/node-round_test.sh"
+      - ".agents/skills/prod-ops/node-gate-replay.sh"
+      - ".agents/skills/prod-ops/node-gate-replay_test.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
@@ -242,6 +246,9 @@ jobs:
         run: bash .agents/skills/prod-ops/error-groups_test.sh
       - name: Run node-round_test.sh
         run: bash .agents/skills/prod-ops/node-round_test.sh
+      # 改健康闸之前的重放关卡：虚构的正常数据上现在的判据不误报、过敏的判据被拦下
+      - name: Run node-gate-replay_test.sh
+        run: bash .agents/skills/prod-ops/node-gate-replay_test.sh
       # 升级生产的外壳：观察窗口过了就返回、wait 接着跟到结论（假 ssh 扮面板机上的 systemd 与日志）
       - name: Run deploy_test.sh
         run: bash .agents/skills/prod-ops/deploy_test.sh

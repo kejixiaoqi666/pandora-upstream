@@ -37,15 +37,26 @@ if m:
     event("round " + " ".join(sub) + extra)
     if sub[0] == "status":
         if st.get("round") or sc.get("round_active"):
-            print("ROUND=active\nVERSION=v9\nSERIAL=9\nWAVE=1\nWAVE_DONE=1\nGREEN=0\nPEAK_GREEN=0")
-            print("GATE_VERDICT=%s\nGATE_BAD=%s" % (sc.get("gate", "ok"), sc.get("gate_bad", "")))
+            import time
+            print("ROUND=active\nVERSION=v9\nSERIAL=9\nWAVE=%s\nWAVE1_DONE=1\nWAVE2_DONE=1\nWAVE3_DONE=1\nGREEN=%s\nWAVE1_IDS=%s" % (sc.get("wave", 1), sc.get("green", 0), sc.get("wave1_ids", "")))
+            print("GATE_VERDICT=%s\nGATE_BAD=%s\nGATE_DUE_AT=%s\nGATE_AT=%d\nGATE_PROBLEMS=x" % (sc.get("gate", "ok"), sc.get("gate_bad", ""), sc.get("due", ""), int(time.time()) - sc.get("gate_age", 0)))
+            if sc.get("old_round"):
+                print("ROUND_OLD=1")
         else:
             print("ROUND=none")
     if sub[0] == "start":
         st["round"] = True; jsave("state.json", st)
     if sub[0] == "lease":
         sys.exit(sc.get("lease_rc", 0))
+    if sub[0] == "wave":
+        sys.exit(sc.get("wave_rc", 0))
+    if sub[0] == "start" and sc.get("start_rc"):
+        sys.exit(sc["start_rc"])
+    if sub[0] == "start" and "--retry" in sub and "retry_file" not in st:
+        st["retry_file"] = True; jsave("state.json", st)
     sys.exit(0)
+if cmd.startswith("cat >") and ".retry" in cmd:
+    event("retry-reason " + sys.stdin.read()); sys.exit(0)
 if cmd.startswith("install -d"):
     sys.exit(0)
 if "-F '|'" in cmd:
@@ -265,19 +276,53 @@ check "k 查不到几台时主机器照样回退" grep -qx node-rollback "$W/run
 setup "{\"rollback_id\": \"$A\", \"node_fail\": true}"
 run 3 "k 节点机上没有 .prev：交人" rollback $A
 
-# 轮次：开轮挑金丝雀、拿变更标记、记波次、在线升级、记升完；忙时整轮不动；判坏后 round-stop 退回判坏的那台、记失败
-setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}, \"coverage\": [\"$A|amd64|vless|10\", \"$B|arm64|hysteria2|10\", \"$C|amd64|vless|500\"]}"
-run 0 "l round-start：升第 1 波" round-start
-check "l 开轮、拿标记、记波次、升、记升完，依次" bash -c 'grep "^round \(start\|lease\|wave\)\|^upgrade" "$0" | sed "s/ T-.*//; s/ [0-9a-f-]\{36\}//g" | tr "\n" "," | grep -qx "round start,round lease node-wave 70 v9,round wave 1,upgrade,round wave-done 1,"' "$W/run/events.log"
-check "l 变更标记与轮次记下本线程" bash -c 'grep -qx "round lease node-wave 70 v9 T-test-thread" "$0" && grep -qx "round start T-test-thread" "$0"' "$W/run/events.log"
-check "l 第 1 波是能升的两台（C 离线不进）" grep -qx "round wave 1 $A $B" "$W/run/events.log"
+# 轮次：开轮挑第 1 步的一台、拿变更标记、记这一步、在线升级、记升完、放掉标记；忙、基线不够时整轮不动；
+# 判坏后 round-stop 退回判坏的那台、记失败与原因；暂停时 round-next 不开下一步；到点开下一步到一成
+setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}, \"coverage\": [\"$A|amd64|vless|10\", \"$B|arm64|hysteria2,vless|10\", \"$C|amd64|vless|500\"]}"
+run 0 "l round-start：升第 1 步" round-start
+check "l 开轮、拿标记、记这一步、升、记升完、放标记，依次" bash -c 'grep "^round \(start\|lease\|wave\|unlease\)\|^upgrade" "$0" | sed "s/ T-.*//; s/ [0-9a-f-]\{36\}//g" | tr "\n" "," | grep -qx "round start,round lease node-wave 20 v9,round wave 1,upgrade,round wave-done 1,round unlease,"' "$W/run/events.log"
+check "l 变更标记与轮次记下本线程" bash -c 'grep -qx "round lease node-wave 20 v9 T-test-thread" "$0" && grep -qx "round start T-test-thread" "$0"' "$W/run/events.log"
+check "l 第 1 步只有一台：覆盖最多的 B" grep -qx "round wave 1 $B" "$W/run/events.log"
+setup "{\"outcome\": {\"$A\": \"succeeded\"}, \"coverage\": [\"$A|amd64|vless|10\", \"$B|arm64|hysteria2,vless|10\"]}"
+NODE_PILOT_IDS="$A $B" run 0 "l 设了固定试点：第 1 步是试点的第一台" round-start
+check "l 第 1 步是 A" grep -qx "round wave 1 $A" "$W/run/events.log"
+setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}, \"coverage\": [\"$B|arm64|vless|10\"]}"
+run 0 "l2 --retry：原因经标准输入传上去、开轮带 --retry" round-start --retry '重放证明是误判'
+check "l2 原因传到面板机" grep -qx "retry-reason 重放证明是误判" "$W/run/events.log"
+check "l2 开轮带 --retry" grep -q "^round start T-test-thread --retry" "$W/run/events.log"
 setup "{\"lease_rc\": 6, \"coverage\": [\"$A|amd64|vless|10\"]}"
 run 6 "m 面板在升级：忙，不升" round-start && check "m 没发起升级" no_upgrade
+setup "{\"start_rc\": 7, \"coverage\": [\"$A|amd64|vless|10\"]}"
+run 7 "m 取样不够：开轮退 7，不升" round-start && check "m 没发起升级" no_upgrade
+setup "{\"wave_rc\": 7, \"coverage\": [\"$A|amd64|vless|10\"]}"
+run 7 "m 第 1 步记不下（基线不够）：退 7，不升" round-start && check "m 没发起升级" no_upgrade
+check "m 放掉变更标记、收掉空轮" bash -c 'grep -qx "round unlease" "$0" && grep -qx "round end ok" "$0"' "$W/run/events.log"
 setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\", \"rollback_id\": \"$A\"}"
 run 0 "n round-stop：退回判坏的那台、记失败" round-stop
 check "n 上了节点机退回" grep -qx node-rollback "$W/run/events.log"
-check "n 收轮记失败" grep -qx "round end failed" "$W/run/events.log"
+check "n 收轮记失败与原因" grep -q "^round end failed" "$W/run/events.log"
 setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\"}"
-run 3 "n round-next 遇到判坏：不开下一波" round-next && check "n 没发起升级" no_upgrade
+run 3 "n round-next 遇到判坏：不开下一步" round-next && check "n 没发起升级" no_upgrade
+setup "{\"round_active\": true, \"gate\": \"hold\"}"
+run 3 "o round-next 遇到暂停：不开下一步、说要复核" round-next && check "o 没发起升级" no_upgrade
+check "o 提示 round-resume" grep -q 'round-resume' "$W/run/out"
+run 0 "o round-resume 交给面板机" round-resume $A
+check "o 面板机收到 resume" grep -qx "round resume $A" "$W/run/events.log"
+setup "{\"round_active\": true, \"due\": \"$(( $(date +%s) + 600 ))\"}"
+run 0 "p 没到点：不升、说几点" round-next && check "p 没发起升级" no_upgrade
+check "p 给出下一步的时刻" grep -q 'node-upgrade: 下一步：' "$W/run/out"
+setup "{\"round_active\": true, \"due\": \"1\", \"green\": 5}"
+run 0 "p DUE_AT 已过但绿灯分钟不够：不升" round-next && check "p 绿灯不够没发起升级" no_upgrade
+setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"gate_age\": 600}"
+run 0 "p 健康闸 10 分钟没跑：不升" round-next && check "p 健康闸不新鲜没发起升级" no_upgrade
+check "p 提示重新起定时器" grep -q '健康闸 3 分钟没跑' "$W/run/out"
+setup "{\"round_active\": true, \"old_round\": true}"
+run 3 "p 上一版开的轮次：要先收掉" round-next && check "p 旧轮次没发起升级" no_upgrade
+setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave1_ids\": \"$C\", \"outcome\": {\"$A\": \"succeeded\"}}"
+run 0 "p 到点：开第 2 步，合计到一成（3 台里 1 台已升，再升 1 台）" round-next
+check "p 第 2 步只有一台" bash -c 'grep -q "^round wave 2 [0-9a-f-]*$" "$0"' "$W/run/events.log"
+setup "{\"round_active\": true, \"due\": \"1\", \"wave\": 3}"
+run 0 "q 第 3 步盯满 24 小时：收轮" round-next
+check "q 收轮 ok" grep -qx "round end ok" "$W/run/events.log"
 
 [ "$FAILED" = 0 ] && echo "node-upgrade_test: 全部通过" || { echo "node-upgrade_test: 有失败"; exit 1; }

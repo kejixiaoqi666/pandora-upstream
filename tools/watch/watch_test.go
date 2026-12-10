@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -324,5 +326,76 @@ func TestMaintQuietsFlapsButNotGate(t *testing.T) {
 	m.record(context.Background(), []result{page})
 	if cs := m.st.Checks["http:user"]; cs == nil || cs.State != stateDown {
 		t.Fatalf("stale maint must not quiet the page: %+v", cs)
+	}
+}
+
+// 节点放量真连：面板机报名单（至多看 1 小时）、监控应用读名单、报结果，面板机读回 TSV；名字去掉协议前缀；令牌不对 404
+func TestProbeWatchAndResults(t *testing.T) {
+	token := strings.Repeat("p", 40)
+	hb := newHBServer(token, t.TempDir())
+	t0 := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	hb.now = func() time.Time { return t0 }
+	srv := httptest.NewServer(hb)
+	defer srv.Close()
+	post := func(path string, v url.Values) int {
+		resp, err := http.PostForm(srv.URL+path, v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if c := post("/hb/"+strings.Repeat("x", 40)+"/watch", url.Values{"until": {"1"}}); c != 404 {
+		t.Fatalf("wrong token got %d", c)
+	}
+	if c := post("/hb/"+token+"/other", nil); c != 404 {
+		t.Fatalf("unknown path got %d", c)
+	}
+	if c := post("/hb/"+token+"/watch", url.Values{"until": {fmt.Sprint(t0.Add(3 * time.Hour).Unix())}, "nodes": {"香港 01\n日本 02\n"}}); c != 204 {
+		t.Fatalf("watch got %d", c)
+	}
+	cfg := &Config{HeartbeatBase: srv.URL, HeartbeatToken: token}
+	p := &prober{cfg: cfg, client: newHTTPClient(), now: func() time.Time { return t0 }}
+	ctx := context.Background()
+	names, err := p.watchList(ctx)
+	if err != nil || strings.Join(names, ",") != "香港 01,日本 02" {
+		t.Fatalf("watch list: %v %v", names, err)
+	}
+	all := []map[string]any{{"name": "[vless]香港 01"}, {"name": "香港 010"}, {"name": "日本 02 IPv6"}}
+	cfg.NodeExclude = []string{"IPv6"}
+	if got := cfg.pickWatched(all, names); len(got) != 1 || got[0]["name"] != "[vless]香港 01" {
+		t.Fatalf("picked %v", got)
+	}
+	p.reportProbes(ctx, map[string]string{"[vless]香港 01": "", "日本 02": "连不通：超时"}, t0.Add(-time.Minute))
+	resp, err := http.Get(srv.URL + "/hb/" + token + "/nodes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	want := fmt.Sprintf("日本 02\t%d\tfail\n香港 01\t%d\tok\n", t0.Add(-time.Minute).Unix(), t0.Add(-time.Minute).Unix())
+	if string(b) != want {
+		t.Fatalf("nodes tsv:\n%q\nwant\n%q", b, want)
+	}
+	// 名单至多看 1 小时；过期后读到空
+	hb.now = func() time.Time { return t0.Add(61 * time.Minute) }
+	if names, _ := p.watchList(ctx); len(names) != 0 {
+		t.Fatalf("watch should expire after an hour: %v", names)
+	}
+	// 3 小时前的结果丢掉；重启后读回
+	hb.now = func() time.Time { return t0.Add(4 * time.Hour) }
+	p.reportProbes(ctx, map[string]string{"香港 01": ""}, t0.Add(4*time.Hour))
+	if got := hb.probe.Results["香港 01"]; len(got) != 1 {
+		t.Fatalf("old results should be dropped: %v", got)
+	}
+	if c := post("/hb/"+token+"/nodes", url.Values{"results": {"a\tnot-a-number\tok"}}); c != 400 {
+		t.Fatalf("bad results got %d", c)
+	}
+	// 心跳收 gate=hold，健康闸暂停也叫醒值班
+	if c := post("/hb/"+token, url.Values{"status": {"alert"}, "problems": {"1"}, "gate": {"hold"}, "gate_server": {"0190a0b1-0000"}}); c != 204 {
+		t.Fatalf("hold heartbeat got %d", c)
+	}
+	if r, ok := gateResult(hb.last, stateOK); !ok || r.State != stateDown || !strings.Contains(r.Message, "round-resume") {
+		t.Fatalf("hold gate: %+v", r)
 	}
 }

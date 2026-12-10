@@ -1,37 +1,51 @@
 #!/usr/bin/env bash
-# 节点轮次在面板机上的一半（release skill 第 4 节）：变更标记、轮次状态、锁定的节点升级包、健康闸。以 root 跑，
-# 由运维 orb 里的 node-upgrade.sh 传到 /var/lib/pandora-upgrade/tool/ 再经 ssh prod 调；健康闸由它起的临时定时器
-# pandora-node-gate.timer 每分钟跑一次 `node-round.sh gate`。面板机上不一定有 jq：只用 bash、awk 与 psql.sh。
+# 节点放量在面板机上的一半（release skill 第 4 节）：一直取样、变更标记、轮次状态、锁定的节点升级包、健康闸。以 root 跑，
+# 由运维 orb 里的 node-upgrade.sh 传到 /var/lib/pandora-upgrade/tool/ 再经 ssh prod 调；它起的临时定时器
+# pandora-node-gate.timer 每分钟跑一次 `node-round.sh tick`（不管有没有轮次都取样，轮次进行中再判）。
+# 面板机上不一定有 jq：只用 bash、awk、curl 与 psql.sh。
 #
+#   node-round.sh tick                              每分钟一次（定时器调）：取样；轮次进行中跑健康闸
 #   node-round.sh lease <kind> <分钟> <版本> <线程>   写变更标记（/var/lib/pandora-upgrade/change-in-progress）；
 #                                                   别的变更没到期时退出码 6（忙）。kind 只认 node-wave
 #   node-round.sh unlease                           删掉 node-wave 的变更标记（别的 kind 不动）
-#   node-round.sh start <线程>                      开一轮：锁定 /opt/pandora/pdnd-dist（拷进轮次目录），记版本与发版序号，
-#                                                   取一次样，起健康闸。已有一轮、这个序号上一轮失败过：退出码 1
-#   node-round.sh wave <n>                          第 n 波的服务器 id 从标准输入读（每行一个）：记下、按最近 30 分钟的样本记基线
-#   node-round.sh wave-done <n>                     第 n 波升完（node-upgrade.sh upgrade 以 0 结束），健康闸从此开始判它们
-#   node-round.sh gate                              健康闸一轮（定时器调）
-#   node-round.sh end ok|failed                     收轮：停健康闸；failed 记下这个序号；把轮次期间面板升级带来的
-#                                                   节点升级包（pending-dist）换上；删轮次状态
-#   node-round.sh status                            打印轮次与健康闸（KEY=VALUE），轮次在跑而定时器没了就重新起
+#   node-round.sh start <线程> [--retry <为什么>]    开一轮：锁定 /opt/pandora/pdnd-dist（拷进轮次目录），记版本与发版序号。取样不够
+#                                                   （30 分钟里不到 20 个点）退出码 7、不开轮。
+#                                                   已有一轮、这个序号失败过两次：退出码 1；失败过一次要带 --retry 写明
+#                                                   为什么那次不是版本的错（误判、工具问题），只许重试这一次
+#   node-round.sh wave <n>                          第 n 步（1 一台、2 到一成、3 其余）的服务器 id 从标准输入读：按最近 30 分钟
+#                                                   的样本记基线；不够 20 个取样点时退出码 7（取样刚起来，过一阵再开）
+#   node-round.sh wave-done <n>                     第 n 步升完（node-upgrade.sh upgrade 以 0 结束），健康闸从此开始判它们
+#   node-round.sh resume [服务器 id…]                复核过「暂停」（hold）不是版本的错：清掉暂停，给出的服务器（缺省是被暂停的
+#                                                   那几台）这一轮不再判影响用户的三项；绿灯分钟从 0 重新数。判坏（bad）的不能 resume
+#   node-round.sh end ok|failed [原因]               收轮：failed 记下这个序号与原因；把轮次期间面板升级带来的节点升级包
+#                                                   （pending-dist）换上；删轮次状态（取样照旧）
+#   node-round.sh status                            打印轮次、健康闸与取样（KEY=VALUE）；定时器没了就重新起
 #
 # 文件（/var/lib/pandora-node-round/，目录 0755、文件 0644，巡检账号读得到；不含秘密）：
-#   round.env    VERSION SERIAL STARTED THREAD WAVE WAVE_AT WAVE_DONE GREEN PEAK_GREEN（时间都是 epoch 秒）
-#   wave<n>      第 n 波的服务器 id；base<n>.tsv 那一波开始时全部服务器的基线
-#   samples.tsv  最近 90 分钟的样本：epoch id 在线 在跑节点 在线用户 TCP连接 发送字节每秒 在线机器数（缺数据为 -）
-#   gate.env     AT VERDICT（ok|bad|paused|upgrading）BAD（逗号分隔的服务器 id）PROBLEMS GREEN PEAK_GREEN
-#   strikes.tsv  每台每项连续不健康的分钟数；failed-serials 失败过的发版序号
+#   samples/h<小时>.tsv  每小时一个（<小时> = epoch 秒 / 3600），留 8 天：epoch id 在线 在跑节点 在线用户 TCP连接 发送字节每秒
+#                        在线机器数（缺数据为 -）。改健康闸之前拿它重放（node-gate-replay.sh），在正常数据上会报的规则不上线
+#   round.env    VERSION SERIAL STARTED THREAD RETRY WAVE WAVE<n>_AT WAVE<n>_DONE GREEN BAD_IDS HOLD_IDS HOLD_SAMPLE EXEMPT（时间都是 epoch 秒）
+#   wave<n>      第 n 步的服务器 id；base<n>.tsv 那一步开始时全部服务器的基线
+#   gate.env     AT VERDICT（ok|hold|bad|paused|upgrading）BAD HOLD PROBLEMS GREEN DUE_AT（下一步到点的时刻，空是没到时候说不准）
+#   strikes.tsv  每台每项连续不健康的分钟数；failed-serials 一行一次失败：序号 时间 原因（Tab 分隔；只有序号的是旧格式）
+#   probe-names.tsv 升过的服务器名下在役节点的名字；probe.tsv 探测站最近的真连结果（名字 epoch ok|fail）；
+#   probe-before<n>.tsv 第 n 步开始时、名下节点最近 3 小时里探测站连通过的（这一项只判它们）
 #   dist/        轮次锁定的 pdnd-dist；pending-dist/ 轮次期间面板升级换下来的新包（upgrade.sh 放，见它的 hold_dist）
 #
-# 判坏（只判已升完的波次里的服务器；面板升级中、pandora-serve 起来不到 5 分钟时暂停计数，不清零）：
-#   硬故障连续 2 分钟：掉线（心跳超过 90 秒）、没有样本、在跑的节点比基线少、在线的机器比基线少
-#   （一个服务器 id 下可以有几台机器，在线升级逐台下发；服务器的心跳是任一台在就算在线，掉了一台只有这一项看得见）
-#   影响用户连续 10 分钟：在线用户、TCP 连接、发送速率，本机「现在 / 基线」低于对照组（还没升的服务器）比值的一半；
-#   对照组比值取各台「现在 / 基线」的中位数（偶数台取偏小的那个），只算基线够大的：一台的数离谱撑不动它。
-#   基线太小（用户 < 10、连接 < 50、发送 < 128 KiB/s）的那一项不判。没有对照组（最后一波）时对照比值按 1
-# 发送速率只用同一台机器的相邻两点（开机秒数之差与时间差对得上）：一个服务器 id 下多台机器交替上报时，
-# 两台的累计字节互减会算出每秒几 TB，这种记为缺数据（12-10 第 1 波就是这样误判的）；金丝雀的发送速率缺数据时这一项不判。
-# 判坏的那一刻起 pandora-health.service，心跳马上带上 gate=bad（healthcheck.sh），探测站叫醒值班线程。
+# 判据（只判已升完的步里的服务器；面板升级中、pandora-serve 起来不到 5 分钟时暂停计数，不清零）：
+#   硬故障 → bad（值班线程 round-stop 退回那几台）：
+#     连续 2 分钟：掉线（心跳超过 90 秒）、没有样本、在跑的节点比基线少、在线的机器比基线少
+#     （一个服务器 id 下可以有几台机器，在线升级一起下发；服务器的心跳是任一台在就算在线，掉了一台只有这一项看得见）；
+#     探测站经它在役的某个节点真连：升级前 3 小时内连通过，升完后最近两次都连不通（探测站在放量期间每 2 分钟测一次升过的节点）
+#   影响用户 → hold（暂停放量、叫值班线程复核，不退回）：在线用户、TCP 连接、发送速率连续 10 分钟，本机「现在 / 基线」低于
+#     对照组（还没升的服务器）比值的一半；对照组比值取各台「现在 / 基线」的中位数（偶数台取偏小的那个），只算基线够大的。
+#     基线太小（用户 < 10、连接 < 50、发送 < 128 KiB/s）的那一项不判。没有对照组（最后一步）时对照比值按 1。
+#     取样失败（psql）也是 hold：判断不了，不当通过，也不退回
+# bad 与 hold 一旦出现就留着（BAD_IDS、HOLD_IDS），直到 round-stop 或 resume：不会自己变回 ok 让放量接着走。
+# 发送速率只用同一台机器的相邻两点（开机秒数之差与时间差对得上）：一个服务器 id 下多台机器交替上报时，两台的累计字节互减会算出
+# 每秒几 TB，这种记为缺数据（12-10 第 1 波就是这样误判的）；金丝雀的发送速率缺数据时这一项不判。
+# 下一步到点：第 1、2 步升完后健康闸连续绿满 30 分钟；第 3 步升完后再盯 24 小时（DUE_AT 是这两个时刻），之后收轮。
+# 判坏或暂停的那一刻起 pandora-health.service，心跳马上带上 gate=bad|hold（healthcheck.sh），探测站叫醒值班线程。
 set -euo pipefail
 umask 022
 export LC_ALL=C
@@ -39,14 +53,18 @@ export LC_ALL=C
 SB="${NODE_ROUND_SANDBOX:-}"
 INSTALL_DIR="$SB/opt/pandora"
 DIR="$SB/var/lib/pandora-node-round"
+SAMPLES="$DIR/samples"
 MARKER="$SB/var/lib/pandora-upgrade/change-in-progress"
 LOCK="$SB/run/pandora-upgrade.lock"
+DEPLOY_ENV="$SB/etc/pandora/deploy.env"
 SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 GATE_UNIT=pandora-node-gate
 MIN_USERS=10 MIN_CONNS=50 MIN_TX=131072 HARD_STRIKES=2 SOFT_STRIKES=10
+STEP_GREEN=30 WATCH_SECONDS=86400 BASE_POINTS=20 KEEP_HOURS=192 PROBE_BEFORE=10800
 
 die() { printf 'node-round: %s\n' "$1" >&2; exit "${2:-1}"; }
-now() { date +%s; }
+# 沙盒里（用例、重放）可以用 NODE_ROUND_NOW 换「现在」；生产上一律是真时间
+now() { if [ -n "$SB" ] && [ -n "${NODE_ROUND_NOW:-}" ]; then echo "$NODE_ROUND_NOW"; else date +%s; fi; }
 iso() { date -u -d "@$1" +%FT%TZ; }
 epoch_of() { date -u -d "$1" +%s 2>/dev/null || echo 0; }
 
@@ -77,7 +95,7 @@ cmd_lease() {
   [[ "$version$thread" =~ ^[A-Za-z0-9._:/-]*$ ]] || die "版本或线程不合规" 64
   mkdir -p "${LOCK%/*}" "${MARKER%/*}"
   exec 9>"$LOCK"
-  flock -n 9 || die "面板升级或回滚正在跑（$LOCK），这一波不开：20 分钟后再试" 6
+  flock -n 9 || die "面板升级或回滚正在跑（$LOCK），这一步不开：20 分钟后再试" 6
   if marker_live && [ "$(kv "$MARKER" kind)" != node-wave ]; then
     die "有别的变更在进行（$(kv "$MARKER" kind) $(kv "$MARKER" version)，到 $(kv "$MARKER" until)）：20 分钟后再试" 6
   fi
@@ -116,22 +134,83 @@ LEFT JOIN LATERAL (
 ) m ON true
 WHERE s.deleted_at IS NULL AND s.status = 'ready'"
 
+# take_sample <epoch>：取一次样追加进这一小时的文件；换小时时删掉 8 天前的文件
 take_sample() {
-  local t rows
-  t="$(now)"
+  local t=$1 rows f h old
   rows="$(psql_ro "$SAMPLE_SQL")" || { echo "取样失败（psql）" >&2; return 1; }
-  printf '%s\n' "$rows" | awk -F '\t' -v t="$t" 'NF >= 6 { print t "\t" $1 "\t" $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" (NF >= 7 ? $7 : "-") }' >>"$DIR/samples.tsv"
-  awk -F '\t' -v c="$((t - 5400))" '$1 >= c' "$DIR/samples.tsv" >"$DIR/samples.tsv.tmp"
-  mv -f -- "$DIR/samples.tsv.tmp" "$DIR/samples.tsv"
+  install -d -m 0755 "$SAMPLES"
+  h=$((t / 3600)) f="$SAMPLES/h$h.tsv"
+  if [ ! -f "$f" ]; then
+    for old in "$SAMPLES"/h*.tsv; do
+      [ -e "$old" ] || continue
+      old="${old##*/h}"; old="${old%.tsv}"
+      [[ "$old" =~ ^[0-9]+$ ]] && [ "$old" -lt $((h - KEEP_HOURS)) ] && rm -f -- "$SAMPLES/h$old.tsv"
+    done
+  fi
+  printf '%s\n' "$rows" | awk -F '\t' -v t="$t" 'NF >= 6 { print t "\t" $1 "\t" $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" (NF >= 7 ? $7 : "-") }' >>"$f"
 }
 
-#--- 开轮、波次、收轮 ---
+# recent <起点 epoch> [<终点 epoch>]：两个时刻之间的样本（按小时文件读，不扫整周）
+recent() {
+  local from=$1 to=${2:-$(now)} h
+  for ((h = from / 3600; h <= to / 3600; h++)); do
+    [ ! -f "$SAMPLES/h$h.tsv" ] || awk -F '\t' -v a="$from" -v b="$to" '$1 >= a && $1 <= b' "$SAMPLES/h$h.tsv"
+  done
+}
+
+# base_points <epoch>：最近 30 分钟有几个取样点
+base_points() { recent $(($1 - 1800)) "$1" | cut -f1 | sort -u | wc -l; }
+
+#--- 探测站：升过的节点真连一次（经心跳接收端的 /watch 请它测，/nodes 读结果）---
+probe_base() { kv "$DEPLOY_ENV" PANDORA_HEARTBEAT_URL; }
+# probe_ask <到期 epoch> <名字文件>：请探测站在到期之前每 2 分钟测这些节点
+probe_ask() {
+  if [ -n "$SB" ]; then [ -z "${NODE_ROUND_PROBE_DIR:-}" ] || { echo "until=$1"; cat -- "$2"; } >"$NODE_ROUND_PROBE_DIR/watch.txt"; return 0; fi
+  local url; url="$(probe_base)"
+  [ -n "$url" ] || return 0
+  case "$url" in *[\"\\]* | *[[:cntrl:]]*) return 0 ;; esac
+  printf 'url = "%s/watch"\n' "$url" | curl -sS -f -m 10 -K - -X POST --data-urlencode "until=$1" --data-urlencode "nodes@$2" >/dev/null 2>&1 || true
+}
+# probe_fetch：探测站最近的结果，一行一个「名字 Tab epoch Tab ok|fail」；拿不到就是空（这一项不判）
+probe_fetch() {
+  if [ -n "$SB" ]; then [ -z "${NODE_ROUND_PROBE_DIR:-}" ] || cat -- "$NODE_ROUND_PROBE_DIR/nodes.tsv" 2>/dev/null || true; return 0; fi
+  local url; url="$(probe_base)"
+  [ -n "$url" ] || return 0
+  case "$url" in *[\"\\]* | *[[:cntrl:]]*) return 0 ;; esac
+  printf 'url = "%s/nodes"\n' "$url" | curl -sS -f -m 10 -K - 2>/dev/null | awk -F '\t' 'NF == 3 && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "fail")' || true
+}
+# probe_before <n> <epoch> <ids>：这一步开始这一刻，名下节点最近 3 小时里探测站连通过的，写进 probe-before<n>.tsv（名字一行一个），
+# 留到收轮：探测站只留每个节点最近 3 小时、至多 40 条，放量期间 2 分钟一条，升前的那条一个多小时后就被挤掉了
+probe_before() {
+  local n=$1 t=$2 in
+  in="$(printf '%s\n' "$3" | sed "s/.*/'&'/" | paste -sd, -)"
+  psql_ro "SELECT name FROM nodes WHERE deleted_at IS NULL AND serving_status = 'active' AND server_id IN ($in)" >"$DIR/.before-names" || return 1
+  probe_fetch | awk -F '\t' -v t="$t" -v pb="$PROBE_BEFORE" -v names="$DIR/.before-names" '
+    BEGIN { while ((getline l < names) > 0) want[l] = 1 }
+    $1 in want && $3 == "ok" && $2 >= t - pb && $2 < t && !seen[$1]++ { print $1 }' >"$DIR/probe-before$n.tsv"
+}
+probe_sync() { # <epoch>：记下升过的服务器在役节点的名字，请探测站测，取回结果
+  local t=$1 ids
+  ids="$(cat "$DIR"/wave[0-9] 2>/dev/null | grep -E '^[0-9a-f-]{36}$' | sed "s/.*/'&'/" | paste -sd, -)"
+  [ -n "$ids" ] || return 0
+  psql_ro "SELECT server_id, name FROM nodes WHERE deleted_at IS NULL AND serving_status = 'active' AND server_id IN ($ids)" \
+    | awk -F '\t' 'NF == 2' >"$DIR/probe-names.tsv.tmp" 2>/dev/null && mv -f -- "$DIR/probe-names.tsv.tmp" "$DIR/probe-names.tsv" || rm -f -- "$DIR/probe-names.tsv.tmp"
+  [ -s "$DIR/probe-names.tsv" ] || return 0
+  cut -f2 "$DIR/probe-names.tsv" | sort -u >"$DIR/.probe-ask"
+  probe_ask $((t + 900)) "$DIR/.probe-ask"
+  probe_fetch >"$DIR/probe.tsv.tmp" && mv -f -- "$DIR/probe.tsv.tmp" "$DIR/probe.tsv"
+}
+
+#--- 开轮、各步、收轮 ---
 cmd_start() {
-  local thread="${1:-}" man serial version
+  local thread="${1:-}" retry="" man serial version fails points
+  [ "${2:-}" != --retry ] || retry="${3:-}"
+  [ "${2:-}" != --retry ] || [ -n "$retry" ] || die "--retry 要写明为什么上一次不是版本的错" 64
   [[ "$thread" =~ ^[A-Za-z0-9._:/-]*$ ]] || die "线程不合规" 64
+  retry="$(printf '%s' "$retry" | tr -d '\n\t=' | cut -c1-300)"
   install -d -m 0755 "$DIR"
   round_lock
-  [ ! -f "$DIR/round.env" ] || die "已有一轮在进行（$(kv "$DIR/round.env" VERSION)，第 $(kv "$DIR/round.env" WAVE) 波）"
+  [ ! -f "$DIR/round.env" ] || die "已有一轮在进行（$(kv "$DIR/round.env" VERSION)，第 $(kv "$DIR/round.env" WAVE) 步）"
   # 读包、拷包、写 round.env 期间面板升级不能换 pdnd-dist：拿同一把升级锁（锁序与 end 相同：先轮次锁，再升级锁）
   mkdir -p "${LOCK%/*}"
   exec 9>"$LOCK"
@@ -142,35 +221,44 @@ cmd_start() {
   serial="$(grep -o '"serial"[[:space:]]*:[[:space:]]*[0-9]*' "$man" | grep -o '[0-9]*$' | head -n 1)"
   version="$(grep -o '"version"[[:space:]]*:[[:space:]]*"[^"]*"' "$man" | sed 's/.*"\([^"]*\)"$/\1/' | head -n 1)"
   [ -n "$serial" ] && [ -n "$version" ] || die "读不出 pdnd-manifest.json 的 version / serial"
-  if [ -f "$DIR/failed-serials" ] && grep -qx "$serial" "$DIR/failed-serials"; then
-    die "节点端 $version（发版序号 $serial）上一轮失败过，不再升它：等修复发出更新的节点端" 1
+  points="$(base_points "$(now)")"
+  [ "$points" -ge "$BASE_POINTS" ] || die "基线还在攒：最近 30 分钟只有 $points 个取样点（要 $BASE_POINTS 个），$(( BASE_POINTS - points + 1 )) 分钟后再开" 7
+  fails=0
+  [ ! -f "$DIR/failed-serials" ] || fails="$(awk -F '\t' -v s="$serial" '$1 == s' "$DIR/failed-serials" | wc -l)"
+  if [ "$fails" -ge 2 ]; then
+    die "节点端 $version（发版序号 $serial）已经失败过 $fails 次，不再升它：等修复发出更新的节点端" 1
+  elif [ "$fails" = 1 ] && [ -z "$retry" ]; then
+    die "节点端 $version（发版序号 $serial）上一轮失败过（$(awk -F '\t' -v s="$serial" '$1 == s { print ($3 == "" ? "没记原因" : $3) }' "$DIR/failed-serials")）。查明那次是误判或工具问题、不是版本的错，才用 --retry '<为什么>' 重试这一次；否则等更新的节点端" 1
   fi
-  rm -rf -- "$DIR/dist" "$DIR/dist.new" "$DIR/pending-dist" "$DIR/dist-invalid" "$DIR"/wave[0-9]* "$DIR"/base[0-9]*.tsv "$DIR/strikes.tsv" "$DIR/gate.env" "$DIR/samples.tsv"
+  rm -rf -- "$DIR/dist" "$DIR/dist.new" "$DIR/pending-dist" "$DIR/dist-invalid" "$DIR"/wave[0-9]* "$DIR"/base[0-9]*.tsv \
+    "$DIR/strikes.tsv" "$DIR/gate.env" "$DIR/probe-names.tsv" "$DIR/probe.tsv" "$DIR/samples.tsv" "$DIR"/probe-before[0-9]*.tsv
   cp -a "$INSTALL_DIR/pdnd-dist" "$DIR/dist.new" && mv -- "$DIR/dist.new" "$DIR/dist"
-  : >"$DIR/samples.tsv"; : >"$DIR/strikes.tsv"
-  take_sample || true
-  kv_set "$DIR/round.env" "VERSION=$version" "SERIAL=$serial" "STARTED=$(now)" "THREAD=$thread" \
-    WAVE=0 WAVE_AT= WAVE_DONE= GREEN=0 PEAK_GREEN=0
+  : >"$DIR/strikes.tsv"
+  kv_set "$DIR/round.env" "VERSION=$version" "SERIAL=$serial" "STARTED=$(now)" "THREAD=$thread" "RETRY=$retry" \
+    WAVE=0 GREEN=0 BAD_IDS= HOLD_IDS= HOLD_SAMPLE= EXEMPT=
   gate_timer_start
-  echo "开轮：节点端 $version（发版序号 $serial），pdnd-dist 锁定到轮次结束"
+  echo "开轮：节点端 $version（发版序号 $serial）${retry:+，重试（$retry）}，pdnd-dist 锁定到轮次结束"
 }
 
 cmd_wave() {
-  local n="${1:-}" ids t
-  [[ "$n" =~ ^[123]$ ]] || die "波次只有 1、2、3" 64
+  local n="${1:-}" ids t points
+  [[ "$n" =~ ^[123]$ ]] || die "只有第 1、2、3 步" 64
   ids="$(grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || true)"
   [ -n "$ids" ] || die "没有读到服务器 id" 64
   round_lock
   [ -f "$DIR/round.env" ] || die "没有在进行的轮次"
-  [ "$(kv "$DIR/round.env" WAVE)" = $((n - 1)) ] || die "现在是第 $(kv "$DIR/round.env" WAVE) 波，不能开第 $n 波"
-  [ ! -e "$DIR/dist-invalid" ] || die "面板升级换节点升级包时中途失败过（$DIR/dist-invalid），pdnd-dist 是哪一版说不准：不开新的一波，跑 round-stop 后交 xiaobai"
-  take_sample || true
+  [ "$(kv "$DIR/round.env" WAVE)" = $((n - 1)) ] || die "现在是第 $(kv "$DIR/round.env" WAVE) 步，不能开第 $n 步"
+  [ ! -e "$DIR/dist-invalid" ] || die "面板升级换节点升级包时中途失败过（$DIR/dist-invalid），pdnd-dist 是哪一版说不准：不开新的一步，跑 round-stop 后交 xiaobai"
+  [ -z "$(kv "$DIR/round.env" BAD_IDS)$(kv "$DIR/round.env" HOLD_IDS)$(kv "$DIR/round.env" HOLD_SAMPLE)" ] || die "健康闸判坏或暂停着，不开新的一步"
   t="$(now)"
+  # 基线：每台最近 30 分钟样本的平均（缺数据的不算），在跑的节点与在线机器取最新一点。取样点不够就不开
+  points="$(base_points "$t")"
+  [ "$points" -ge "$BASE_POINTS" ] || die "基线还在攒：最近 30 分钟只有 $points 个取样点（要 $BASE_POINTS 个），$(( BASE_POINTS - points + 1 )) 分钟后再开" 7
   printf '%s\n' "$ids" >"$DIR/wave$n"
-  # 基线：每台最近 30 分钟样本的平均（缺数据的不算），在跑的节点与在线机器取最新一点
-  awk -F '\t' -v c="$((t - 1800))" '
-    $1 >= c {
-      id = $2; run[id] = $4; mach[id] = (NF >= 8 ? $8 : "-")
+  probe_before "$n" "$t" "$ids" || : >"$DIR/probe-before$n.tsv"
+  recent $((t - 1800)) "$t" | awk -F '\t' '
+    {
+      id = $2; if ($1 >= at[id]) { at[id] = $1; run[id] = $4; mach[id] = (NF >= 8 ? $8 : "-") }
       if ($5 != "-") { u[id] += $5; nu[id]++ }
       if ($6 != "-") { k[id] += $6; nk[id]++ }
       if ($7 != "-") { x[id] += $7; nx[id]++ }
@@ -178,38 +266,58 @@ cmd_wave() {
     }
     END { for (id in seen) printf "%s\t%s\t%s\t%s\t%s\t%s\n", id, run[id],
             (nu[id] ? u[id] / nu[id] : "-"), (nk[id] ? k[id] / nk[id] : "-"), (nx[id] ? x[id] / nx[id] : "-"), mach[id] }
-  ' "$DIR/samples.tsv" >"$DIR/base$n.tsv"
-  kv_set "$DIR/round.env" "WAVE=$n" "WAVE_AT=$t" WAVE_DONE= GREEN=0
-  echo "第 $n 波：$(printf '%s\n' "$ids" | wc -l) 台，基线已记"
+  ' >"$DIR/base$n.tsv"
+  kv_set "$DIR/round.env" "WAVE=$n" "WAVE${n}_AT=$t" "WAVE${n}_DONE=" GREEN=0
+  [ ! -f "$DIR/gate.env" ] || kv_set "$DIR/gate.env" DUE_AT= GREEN=0
+  echo "第 $n 步：$(printf '%s\n' "$ids" | wc -l) 台，基线 $points 个取样点"
 }
 
 cmd_wave_done() {
   local n="${1:-}"
   round_lock
-  [ -f "$DIR/round.env" ] && [ "$(kv "$DIR/round.env" WAVE)" = "$n" ] || die "现在不是第 $n 波"
-  kv_set "$DIR/round.env" "WAVE_DONE=$(now)" GREEN=0
-  echo "第 $n 波升完，健康闸开始判它们"
+  [ -f "$DIR/round.env" ] && [ "$(kv "$DIR/round.env" WAVE)" = "$n" ] || die "现在不是第 $n 步"
+  kv_set "$DIR/round.env" "WAVE${n}_DONE=$(now)" GREEN=0
+  [ ! -f "$DIR/gate.env" ] || kv_set "$DIR/gate.env" DUE_AT= GREEN=0
+  echo "第 $n 步升完，健康闸开始判它们"
+}
+
+cmd_resume() {
+  local id held ids
+  for id in "$@"; do [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || die "不是服务器 id：$id" 64; done
+  round_lock
+  [ -f "$DIR/round.env" ] || die "没有在进行的轮次"
+  [ -z "$(kv "$DIR/round.env" BAD_IDS)" ] || die "健康闸判坏（$(kv "$DIR/round.env" BAD_IDS)），不能 resume：跑 round-stop"
+  held="$(kv "$DIR/round.env" HOLD_IDS)"
+  ids="$( { printf '%s\n' "$held" | tr ',' '\n'; printf '%s\n' "$@"; kv "$DIR/round.env" EXEMPT | tr ',' '\n'; } | { grep -E '^[0-9a-f-]{36}$' || true; } | sort -u | paste -sd, -)"
+  kv_set "$DIR/round.env" HOLD_IDS= HOLD_SAMPLE= "EXEMPT=$ids" GREEN=0
+  # 影响用户那三项的计数清零（硬故障的照留）
+  if [ -f "$DIR/strikes.tsv" ]; then
+    awk -F '\t' '$2 == "hard"' "$DIR/strikes.tsv" >"$DIR/strikes.tsv.tmp"
+    mv -f -- "$DIR/strikes.tsv.tmp" "$DIR/strikes.tsv"
+  fi
+  kv_set "$DIR/gate.env" VERDICT=ok HOLD= PROBLEMS= GREEN=0 DUE_AT=
+  echo "已解除暂停；这一轮不再判这几台影响用户的三项：${ids:-（无）}"
 }
 
 gate_timer_start() {
   [ -z "$SB" ] || return 0
-  systemctl is-active --quiet "$GATE_UNIT.timer" && return 0
+  # 上一版起的定时器跑的是 `gate`：照样认（下面 case 里是 tick 的别名），但换成 tick，免得以后删别名时停掉
+  if systemctl is-active --quiet "$GATE_UNIT.timer"; then
+    systemctl show -p ExecStart --value "$GATE_UNIT.service" 2>/dev/null | grep -q ' tick' && return 0
+    systemctl stop "$GATE_UNIT.timer" "$GATE_UNIT.service" 2>/dev/null || true
+  fi
   systemctl reset-failed "$GATE_UNIT.timer" "$GATE_UNIT.service" 2>/dev/null || true
   systemd-run --unit="$GATE_UNIT" --quiet --on-calendar='*-*-* *:*:00' --timer-property=AccuracySec=5s \
-    -p TimeoutStartSec=50s bash "$SELF" gate
-}
-gate_timer_stop() {
-  [ -z "$SB" ] || return 0
-  systemctl stop "$GATE_UNIT.timer" 2>/dev/null || true
+    -p TimeoutStartSec=50s bash "$SELF" tick
 }
 
 cmd_end() {
-  local how="${1:-}"
-  case "$how" in ok | failed) ;; *) die "end ok|failed" 64 ;; esac
+  local how="${1:-}" why
+  case "$how" in ok | failed) ;; *) die "end ok|failed [原因]" 64 ;; esac
+  why="$(printf '%s' "${2:-}" | tr -d '\n\t' | cut -c1-300)"
   round_lock
   [ -f "$DIR/round.env" ] || { echo "没有在进行的轮次"; return 0; }
-  gate_timer_stop
-  [ "$how" = ok ] || kv "$DIR/round.env" SERIAL >>"$DIR/failed-serials"
+  [ "$how" = ok ] || printf '%s\t%s\t%s\n' "$(kv "$DIR/round.env" SERIAL)" "$(iso "$(now)")" "${why:-没写原因}" >>"$DIR/failed-serials"
   # 轮次期间面板升级带来的节点升级包现在换上：与 upgrade.sh 同一把锁，不和面板升级同时动 pdnd-dist
   exec 9>"$LOCK"
   flock -w 600 9 || die "等了 10 分钟面板升级还没完，pdnd-dist 没换；轮次状态保留，稍后再 end"
@@ -227,7 +335,7 @@ cmd_end() {
     [ -n "$SB" ] || chown -R root:root "$INSTALL_DIR/pdnd-dist"
     echo "换上了轮次期间面板升级带来的节点升级包"
   fi
-  rm -f -- "$DIR/round.env" "$DIR/gate.env" "$DIR/strikes.tsv"
+  rm -f -- "$DIR/round.env" "$DIR/gate.env" "$DIR/strikes.tsv" "$DIR/probe-names.tsv" "$DIR/probe.tsv" "$DIR"/probe-before[0-9]*.tsv
   rm -rf -- "$DIR/dist"
   echo "收轮：$how"
 }
@@ -242,34 +350,46 @@ panel_unsettled() {
   [ "$since" -gt 0 ] && [ $(( $(now) - since )) -lt 300 ]
 }
 
-cmd_gate() {
-  [ -f "$DIR/round.env" ] || exit 0
-  round_lock
-  [ -f "$DIR/round.env" ] || exit 0
-  local t wave done_at verdict bad problems green peak prev hour sampled=1 checked
+# 合并两串逗号分隔的 id（去重、保序）
+merge_ids() { printf '%s\n%s\n' "$1" "$2" | tr ',' '\n' | awk 'NF && !seen[$0]++' | paste -sd, -; }
+
+# 上一版留下的进行中轮次（有 WAVE_DONE、没有 WAVE<n>_AT）：新判据读不懂，只取样不判，status 提示收掉
+old_round() { [ -f "$DIR/round.env" ] && grep -q '^WAVE_DONE=' "$DIR/round.env" && ! grep -q '^WAVE[0-9]_AT=' "$DIR/round.env"; }
+
+cmd_tick() {
+  local t sampled=1
+  install -d -m 0755 "$DIR"
   t="$(now)"
-  wave="$(kv "$DIR/round.env" WAVE)"; done_at="$(kv "$DIR/round.env" WAVE_DONE)"
-  green="$(kv "$DIR/round.env" GREEN)"; peak="$(kv "$DIR/round.env" PEAK_GREEN)"
+  take_sample "$t" || sampled=0
+  [ -f "$DIR/round.env" ] && ! old_round || return 0
+  round_lock
+  [ -f "$DIR/round.env" ] || return 0
+  local wave green prev verdict bad="" hold="" problems="" checked="" due="" i at done wat="" wdone="" bad_ids hold_ids hold_sample
+  wave="$(kv "$DIR/round.env" WAVE)"; green="$(kv "$DIR/round.env" GREEN)"
+  bad_ids="$(kv "$DIR/round.env" BAD_IDS)"; hold_ids="$(kv "$DIR/round.env" HOLD_IDS)"; hold_sample="$(kv "$DIR/round.env" HOLD_SAMPLE)"
   prev="$(kv "$DIR/gate.env" VERDICT)"
-  take_sample || sampled=0
-  # 要判的：已升完的波次
-  checked=""
+  # 要判的：已升完的步
   for ((i = 1; i <= wave; i++)); do
-    [ "$i" -lt "$wave" ] || [ -n "$done_at" ] || continue
+    at="$(kv "$DIR/round.env" "WAVE${i}_AT")"; done="$(kv "$DIR/round.env" "WAVE${i}_DONE")"
+    wat+="${at:-0} "; wdone+="${done:-0} "
+    [ -n "$done" ] || continue
     checked+="$(sed "s/\$/\t$i/" "$DIR/wave$i")"$'\n'
   done
+  [ -z "$checked" ] || [ "$sampled" = 0 ] || probe_sync "$t" || true
   if panel_unsettled; then
     verdict=paused
-  elif [ "$sampled" = 0 ]; then
-    verdict=bad; bad=""; problems="健康闸取不到样本（psql 失败），判断不了"
+  elif [ "$sampled" = 0 ] && [ -n "$checked" ]; then
+    verdict=hold; hold_sample=1; problems="健康闸取不到样本（psql 失败），判断不了"
   elif [ -z "$checked" ]; then
     verdict=upgrading
   else
     local out
-    # 输入：要判的 id 与波次、各波的基线、最近 5 分钟的样本、上一轮的计数；输出新的计数与判坏的行
-    out="$(printf '%s' "$checked" | awk -F '\t' -v t="$t" -v waves="$wave" -v dir="$DIR" \
+    # 输入：要判的 id 与步、各步的基线、最近 5 分钟的样本、上一轮的计数、探测结果；输出新的计数与判坏（B）、暂停（H）的行
+    out="$(printf '%s' "$checked" | awk -F '\t' -v t="$t" -v waves="$wave" -v dir="$DIR" -v wat="$wat" -v wdone="$wdone" \
+      -v exempt="$(kv "$DIR/round.env" EXEMPT)" -v recent_file=<(recent $((t - 299)) "$t") \
       -v mu="$MIN_USERS" -v mc="$MIN_CONNS" -v mx="$MIN_TX" -v hs="$HARD_STRIKES" -v ss="$SOFT_STRIKES" '
       BEGIN {
+        split(wat, wa, " "); split(wdone, wd, " "); ne = split(exempt, ex, ","); for (i = 1; i <= ne; i++) isex[ex[i]] = 1
         for (w = 1; w <= waves; w++) {
           f = dir "/base" w ".tsv"
           while ((getline l < f) > 0) { n6 = split(l, a, "\t"); br[w, a[1]] = a[2]; bv[w, a[1], 1] = a[3]; bv[w, a[1], 2] = a[4]; bv[w, a[1], 3] = a[5]; bm[w, a[1]] = (n6 >= 6 ? a[6] : "-") }
@@ -277,22 +397,31 @@ cmd_gate() {
           f = dir "/wave" w
           while ((getline l < f) > 0) inwave[l] = 1
           close(f)
+          f = dir "/probe-before" w ".tsv"
+          while ((getline l < f) > 0) pbefore[w, l] = 1
+          close(f)
         }
-        f = dir "/samples.tsv"
-        while ((getline l < f) > 0) {
-          n8 = split(l, a, "\t"); if (a[1] < t - 300) continue
+        while ((getline l < recent_file) > 0) {
+          n8 = split(l, a, "\t")
           id = a[2]
           if (a[1] >= last[id]) { last[id] = a[1]; on[id] = a[3]; run[id] = a[4]; mach[id] = (n8 >= 8 ? a[8] : "-") }
           for (m = 1; m <= 3; m++) if (a[m + 4] != "-") { s[id, m] += a[m + 4]; n[id, m]++ }
           ids[id] = 1
         }
-        close(f)
+        close(recent_file)
         f = dir "/strikes.tsv"
         while ((getline l < f) > 0) { split(l, a, "\t"); old[a[1], a[2]] = a[3] }
         close(f)
+        # 探测：服务器 → 节点名；节点名 → 按时间排好的结果
+        f = dir "/probe-names.tsv"
+        while ((getline l < f) > 0) { split(l, a, "\t"); pn[a[1]] = pn[a[1]] "\t" a[2] }
+        close(f)
+        f = dir "/probe.tsv"
+        while ((getline l < f) > 0) { split(l, a, "\t"); k = ++pc[a[1]]; pt[a[1], k] = a[2] + 0; po[a[1], k] = (a[3] == "ok") }
+        close(f)
         name[1] = "在线用户"; name[2] = "TCP 连接"; name[3] = "发送速率"
         min[1] = mu; min[2] = mc; min[3] = mx
-        # 对照组：不在任何一波里、这一项基线够大的服务器，按每一波的基线算各台「现在 / 基线」，取中位数（偶数台取偏小的）。
+        # 对照组：不在任何一步里、这一项基线够大的服务器，按每一步的基线算各台「现在 / 基线」，取中位数（偶数台取偏小的）。
         # 不用合计比值：合计会被一台数离谱的服务器整个带走（12-10 一台把对照组撑到 68 倍）
         for (w = 1; w <= waves; w++) for (m = 1; m <= 3; m++) {
           k = 0
@@ -304,6 +433,22 @@ cmd_gate() {
           ctl[w, m] = (k ? rs[int((k + 1) / 2)] : 1)
         }
       }
+      # probe_bad <服务器> <步>：它名下某个节点在这一步开始时记下的「升前 3 小时内连通过」里、升完后最近两次都连不通
+      function probe_bad(id, w,   nn, nm, j, k, x, f1, f2, a1, a2) {
+        nn = split(substr(pn[id], 2), nm, "\t")
+        for (j = 1; j <= nn; j++) {
+          x = nm[j]; f1 = f2 = -1; a1 = a2 = 0
+          if (!((w, x) in pbefore)) continue
+          for (k = 1; k <= pc[x]; k++) {
+            if (pt[x, k] > wd[w]) {
+              if (pt[x, k] > a1) { a2 = a1; f2 = f1; a1 = pt[x, k]; f1 = po[x, k] }
+              else if (pt[x, k] > a2) { a2 = pt[x, k]; f2 = po[x, k] }
+            }
+          }
+          if (f1 == 0 && f2 == 0) return x
+        }
+        return ""
+      }
       {
         id = $1; w = $2
         hard = ""
@@ -313,58 +458,78 @@ cmd_gate() {
         else if (mach[id] != "-" && bm[w, id] != "-" && mach[id] + 0 < bm[w, id] + 0) hard = "在线的机器 " mach[id] " 台，基线 " bm[w, id] " 台"
         c = (hard != "" ? old[id, "hard"] + 1 : 0); print "S\t" id "\thard\t" c
         if (c >= hs) print "B\t" id "\t" hard "（连续 " c " 分钟）"
+        if ((x = probe_bad(id, w)) != "") print "B\t" id "\t探测站经节点「" x "」连不通：升级前通过，升完后连续两次不通"
         for (m = 1; m <= 3; m++) {
           b = bv[w, id, m]; why = ""
-          if (b != "-" && b >= min[m]) {
+          if (!(id in isex) && b != "-" && b >= min[m]) {
             # 发送速率算不出（多机交替上报、重启）只是判断不了，不算坏；另两项缺数据照旧算
             if (!n[id, m]) why = (m == 3 ? "" : "没有数据")
             else { r = (s[id, m] / n[id, m]) / b; if (r < 0.5 * ctl[w, m]) why = sprintf("现在是基线的 %.0f%%，对照组 %.0f%%", r * 100, ctl[w, m] * 100) }
           }
           c = (why != "" ? old[id, m] + 1 : 0); print "S\t" id "\t" m "\t" c
-          if (c >= ss) print "B\t" id "\t" name[m] why "（连续 " c " 分钟）"
+          if (c >= ss) print "H\t" id "\t" name[m] why "（连续 " c " 分钟）"
         }
       }')"
     printf '%s\n' "$out" | awk -F '\t' '$1 == "S" { print $2 "\t" $3 "\t" $4 }' >"$DIR/strikes.tsv.tmp"
     mv -f -- "$DIR/strikes.tsv.tmp" "$DIR/strikes.tsv"; chmod 0644 "$DIR/strikes.tsv"
     bad="$(printf '%s\n' "$out" | awk -F '\t' '$1 == "B" && !seen[$2]++ { print $2 }' | paste -sd, -)"
-    problems="$(printf '%s\n' "$out" | awk -F '\t' '$1 == "B" { printf "%s%s：%s", (n++ ? "；" : ""), substr($2, 1, 8), $3 }')"
-    verdict=ok; [ -z "$bad" ] || verdict=bad
+    hold="$(printf '%s\n' "$out" | awk -F '\t' '$1 == "H" && !seen[$2]++ { print $2 }' | paste -sd, -)"
+    problems="$(printf '%s\n' "$out" | awk -F '\t' '$1 == "B" || $1 == "H" { printf "%s%s：%s", (n++ ? "；" : ""), substr($2, 1, 8), $3 }')"
+    verdict=ok
   fi
-  if [ "$verdict" = ok ]; then
-    green=$((green + 1))
-    hour="$(TZ=Asia/Shanghai date -d "@$t" +%H)"
-    if [ "$wave" = 1 ] && [ "$((10#$hour))" -ge 20 ] && [ "$((10#$hour))" -lt 23 ]; then peak=$((peak + 1)); fi
-  elif [ "$verdict" = bad ]; then
-    green=0
+  # 判坏与暂停留着，直到 round-stop 或 resume
+  bad_ids="$(merge_ids "$bad_ids" "$bad")"; hold_ids="$(merge_ids "$hold_ids" "$hold")"
+  if [ -n "$bad_ids" ]; then verdict=bad
+  elif [ -n "$hold_ids" ] || [ -n "$hold_sample" ]; then verdict=hold
   fi
-  kv_set "$DIR/round.env" "GREEN=$green" "PEAK_GREEN=$peak"
-  kv_set "$DIR/gate.env" "AT=$t" "VERDICT=$verdict" "BAD=${bad:-}" "PROBLEMS=${problems:-}" "GREEN=$green" "PEAK_GREEN=$peak"
-  # 刚变坏：马上跑一轮巡检，心跳带上 gate=bad，不等 10 分钟一次的定时器
-  if [ "$verdict" = bad ] && [ "$prev" != bad ] && [ -z "$SB" ]; then
+  [ -n "$problems" ] || problems="$(kv "$DIR/gate.env" PROBLEMS)"
+  case "$verdict" in
+    ok) green=$((green + 1)) ;;
+    bad | hold) green=0 ;;
+  esac
+  # 下一步到点的时刻：第 1、2 步绿满 30 分钟；第 3 步升完再盯 24 小时
+  done="$(kv "$DIR/round.env" "WAVE${wave}_DONE")"
+  if [ "$verdict" = ok ] && [ -n "$done" ]; then
+    if [ "$wave" -lt 3 ]; then due=$(( green >= STEP_GREEN ? t : t + (STEP_GREEN - green) * 60 ))
+    else due=$((done + WATCH_SECONDS)); fi
+  fi
+  [ "$verdict" != ok ] || problems=""
+  kv_set "$DIR/round.env" "GREEN=$green" "BAD_IDS=$bad_ids" "HOLD_IDS=$hold_ids" "HOLD_SAMPLE=$hold_sample"
+  kv_set "$DIR/gate.env" "AT=$t" "VERDICT=$verdict" "BAD=$bad_ids" "HOLD=$hold_ids" "PROBLEMS=$problems" "GREEN=$green" "DUE_AT=$due"
+  # 刚变坏或刚暂停：马上跑一轮巡检，心跳带上 gate=bad|hold，不等 10 分钟一次的定时器
+  if { [ "$verdict" = bad ] || [ "$verdict" = hold ]; } && [ "$prev" != "$verdict" ] && [ -z "$SB" ]; then
     systemctl start --no-block pandora-health.service || true
   fi
   echo "健康闸：$verdict${problems:+：$problems}"
 }
 
 cmd_status() {
+  local last
+  install -d -m 0755 "$DIR" "$SAMPLES"
+  last="$(ls "$SAMPLES" 2>/dev/null | sed -n 's/^h\([0-9]*\)\.tsv$/\1/p' | sort -n | tail -n 1)"
+  [ -z "$last" ] || last="$(tail -n 1 "$SAMPLES/h$last.tsv" | cut -f1)"
+  printf 'SAMPLE_AT=%s\nSAMPLE_HOURS=%s\n' "${last:-}" "$(ls "$SAMPLES" 2>/dev/null | grep -c '^h[0-9]*\.tsv$' || true)"
+  [ ! -f "$DIR/failed-serials" ] || printf 'FAILED_SERIALS=%s\n' "$(cut -f1 "$DIR/failed-serials" | paste -sd, -)"
+  if [ -z "$SB" ] && [ "$(id -u)" = 0 ] && ! systemctl is-active --quiet "$GATE_UNIT.timer"; then
+    gate_timer_start && echo "GATE_TIMER=restarted"
+  fi
   if [ ! -f "$DIR/round.env" ]; then echo "ROUND=none"; return 0; fi
+  ! old_round || echo "ROUND_OLD=1"
   echo "ROUND=active"
   cat -- "$DIR/round.env"
   [ ! -f "$DIR/gate.env" ] || sed 's/^/GATE_/' "$DIR/gate.env"
   local i
   for i in 1 2 3; do [ ! -f "$DIR/wave$i" ] || printf 'WAVE%s_IDS=%s\n' "$i" "$(paste -sd, "$DIR/wave$i")"; done
-  if [ -z "$SB" ] && [ "$(id -u)" = 0 ] && ! systemctl is-active --quiet "$GATE_UNIT.timer"; then
-    gate_timer_start && echo "GATE_TIMER=restarted"
-  fi
 }
 
 case "${1:-}" in
+  tick | gate) cmd_tick ;;
   lease) shift; cmd_lease "$@" ;;
   unlease) cmd_unlease ;;
   start) shift; cmd_start "$@" ;;
   wave) shift; cmd_wave "$@" ;;
   wave-done) shift; cmd_wave_done "$@" ;;
-  gate) cmd_gate ;;
+  resume) shift; cmd_resume "$@" ;;
   end) shift; cmd_end "$@" ;;
   status) cmd_status ;;
   *) awk 'NR > 1 && !/^#/ {exit} NR > 1' "$0" >&2; exit 64 ;;

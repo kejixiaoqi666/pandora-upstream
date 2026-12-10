@@ -295,8 +295,10 @@ fi
 #--- 变更与节点轮次 ---
 # 变更标记（upgrade.sh 与 node-round.sh 写，KEY=VALUE，until 是 UTC ISO 时间）没到期时，心跳带 maint=<kind>：
 # 探测站这段时间不推页面与心跳的翻转（升级本来就会停服、节点重连），但 gate=bad 照推。
-# 节点轮次进行中（node-round.sh 的 round.env 在）时心跳带 gate=ok|bad：健康闸判坏、或 5 分钟没跑（面板机重启过、
-# 定时器没了）都算 bad 并记一条告警，gate_server 是判坏的服务器 id（逗号分隔，健康闸没跑时为空）。
+# 节点轮次进行中（node-round.sh 的 round.env 在）时心跳带 gate=ok|hold|bad：判坏（硬故障，值班退回）、暂停（影响用户的数字
+# 下滑或取不到样本，值班复核）、或 5 分钟没跑（面板机重启过、定时器没了，算 bad）都记一条告警，gate_server 是判坏或暂停的
+# 服务器 id（逗号分隔，健康闸没跑时为空）。node-round.sh 平时也每分钟取样（改健康闸前拿 7 天数据重放）：取过样、最近 10 分钟
+# 却没有新样本时记一条告警（定时器没了），不进心跳的 gate。
 CHANGE_MARKER="${HEALTHCHECK_CHANGE_MARKER:-/var/lib/pandora-upgrade/change-in-progress}"
 ROUND_DIR="${HEALTHCHECK_ROUND_DIR:-/var/lib/pandora-node-round}"
 MAINT="" GATE="" GATE_SERVER=""
@@ -318,8 +320,22 @@ if [ -f "$ROUND_DIR/round.env" ]; then
     GATE_SERVER="$(file_value "$ROUND_DIR/gate.env" BAD)"
     [[ "$GATE_SERVER" =~ ^[0-9a-f,-]*$ ]] || GATE_SERVER=""
     note "节点健康闸判坏：$(file_value "$ROUND_DIR/gate.env" PROBLEMS)（值班线程跑 node-upgrade.sh round-stop）"
+  elif [ "$(file_value "$ROUND_DIR/gate.env" VERDICT)" = hold ]; then
+    GATE=hold
+    GATE_SERVER="$(file_value "$ROUND_DIR/gate.env" HOLD)"
+    [[ "$GATE_SERVER" =~ ^[0-9a-f,-]*$ ]] || GATE_SERVER=""
+    note "节点放量暂停：$(file_value "$ROUND_DIR/gate.env" PROBLEMS)（值班线程复核，不是版本的错跑 node-upgrade.sh round-resume，是就 round-stop）"
   else
     GATE=ok
+  fi
+fi
+
+if [ -d "$ROUND_DIR/samples" ]; then
+  newest="$(find "$ROUND_DIR/samples" -maxdepth 1 -name 'h*.tsv' -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1)"
+  newest="${newest%%.*}"
+  if [[ "$newest" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - newest )) -gt 600 ]; then
+    stale_min=$(( ($(date +%s) - newest) / 60 ))
+    note "节点取样 $stale_min 分钟没有新样本（面板机重启过、定时器没了）：运维线程跑 node-upgrade.sh round-status 重新起它"
   fi
 fi
 
@@ -340,7 +356,7 @@ send_heartbeat() {
   local extra=()
   [ -z "$MAINT" ] || extra+=(--data-urlencode "maint=$MAINT")
   [ -z "$GATE" ] || extra+=(--data-urlencode "gate=$GATE")
-  [ "$GATE" != bad ] || extra+=(--data-urlencode "gate_server=$GATE_SERVER")
+  [ "$GATE" = ok ] || [ -z "$GATE" ] || extra+=(--data-urlencode "gate_server=$GATE_SERVER")
   if ! printf 'url = "%s"\n' "$url" \
       | curl -sS -f -m 10 -K - -X POST \
           --data-urlencode "status=$1" \

@@ -23,6 +23,8 @@ var (
 	cadHeartbeat = cadence{time.Minute, time.Minute}
 	cadSub       = cadence{time.Hour, 5 * time.Minute}
 	cadNodes     = cadence{30 * time.Minute, 5 * time.Minute}
+	cadWatch     = cadence{time.Minute, time.Minute}         // 读面板机报来的放量名单
+	cadWatchRun  = cadence{2 * time.Minute, 2 * time.Minute} // 名单上的节点多久测一轮
 )
 
 type monitor struct {
@@ -181,6 +183,10 @@ func (m *monitor) tick(ctx context.Context) {
 	if len(rs) > 0 {
 		m.record(ctx, rs)
 	}
+	if m.cfg.NodeSubscription != "" && m.cfg.HeartbeatBase != "" && m.isDue("watch", now) {
+		m.schedule("watch", cadWatch, now, false)
+		m.runWatched(ctx, now)
+	}
 	if m.cfg.NodeSubscription != "" && m.isDue("nodes", now) {
 		m.mu.Lock()
 		proxies := m.nodes
@@ -205,6 +211,9 @@ func (m *monitor) runNodes(ctx context.Context, all []map[string]any) bool {
 		}
 	}
 	got, err := m.mih.testNodes(ctx, proxies, m.cfg.NodeTestURL)
+	if err == nil {
+		m.p.reportProbes(ctx, got, m.now())
+	}
 	if err != nil {
 		m.record(ctx, []result{{Key: "mihomo", Kind: "mihomo", Name: "节点测试程序（mihomo）", State: stateDown, Message: err.Error(), Need: 2}})
 		return true
@@ -227,6 +236,31 @@ func (m *monitor) runNodes(ctx context.Context, all []map[string]any) bool {
 	m.mu.Unlock()
 	m.record(ctx, rs)
 	return failing
+}
+
+// runWatched：节点放量期间，面板机报来的、刚升过的节点每 2 分钟真连一轮，结果只报给心跳接收端（node-round.sh 据此判
+// 「升前通、升后连续两次不通」），不进状态页、不推送：平时 30 分钟一轮的节点检查照旧管告警。
+func (m *monitor) runWatched(ctx context.Context, now time.Time) {
+	names, err := m.p.watchList(ctx)
+	if err != nil || len(names) == 0 || !m.isDue("watchrun", now) {
+		return
+	}
+	m.mu.Lock()
+	proxies := m.cfg.pickWatched(m.nodes, names)
+	m.mu.Unlock()
+	if len(proxies) == 0 || !m.nodeMu.TryLock() {
+		return
+	}
+	m.schedule("watchrun", cadWatchRun, now, false)
+	go func() {
+		defer m.nodeMu.Unlock()
+		got, err := m.mih.testNodes(ctx, proxies, m.cfg.NodeTestURL)
+		if err != nil {
+			log.Printf("放量名单上的节点没测成：%v", err)
+			return
+		}
+		m.p.reportProbes(ctx, got, m.now())
+	}()
 }
 
 func runMonitor() error {
