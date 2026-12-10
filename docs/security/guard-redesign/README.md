@@ -206,7 +206,7 @@
   1. **家庭合用超限断连（2026-12-09 18:30 用户更新）**：同时在线并发出口 IP 数超过订阅 `device_limit` 时触发短时断连租约（默认 **5 分钟**，`guard_co_use_disconnects`，到期自动恢复；**绝不封号、绝不进内鬼组**）。并发严格按出口 IP（IPv4 `/32`、IPv6 `/64` `DeviceKey`）计数：同一出口 IP 后（路由器/NAT）多终端仅计 1 个并发，并剔除 `own`（自有出口）与 `relay`（共用中转）。断连动作复用 `node.RecheckStrictDevices` / `subscription.AdminSetSpeedOverride` 能力，设置项 `guard_settings.couse_disconnect` 默认关闭（`false`），随时关闭可立即恢复全部活跃租约。
   2. **观察组灰区 (`watch_group`)**：行为评估结果先进**人工审核清单**（`ManualReviewRequired = true`），必须操作员点击确认并提供 `approvedBy` 才可由 `AssignCanary` 签发唯一诱饵入组（落库 `guard_canary_bindings`），禁止自动入组。
   3. **大流量真实用户偶发黑名单拉取**：仅留档 `BlacklistHits` / `ArchiveOnlyNote` 供后台事后翻查，评分阻尼清零、不弹窗、不进待处理、不处置。
-  4. **`usage` 节点在线设备清洗、扫描关联清洗与后台审核 UI（`pandora-guard/002-usage-scan-cleanup` 已落地范围）**：`panel/internal/module/usage/`（`source_kind` 分类、住宅与机房分离、`scannerLinks` 共用出口抑制）、`panel/internal/module/security/`（`ScannerSources` 清洗、Guard v2 落库、唯一诱饵持久化与人工审核 API、合用 5 分钟断连判定与任务）、`panel/internal/app/` 接线、`panel/db/migrations/00221_guard_v2_cleanup.sql` 可回滚迁移与后台前端界面；未改动 `node/`、`subscription/`、`settings/` 模块代码。
+  4. **`usage` 节点在线设备清洗、扫描关联清洗与后台审核 UI（`pandora-guard/002-usage-scan-cleanup` 已落地范围）**：`panel/internal/module/usage/`（`source_kind` 分类、住宅与机房分离、`scannerLinks` 共用出口抑制）、`panel/internal/module/security/`（`ScannerSources` 清洗、Guard v2 落库、唯一诱饵持久化与人工审核 API、合用 5 分钟断连判定与任务）、`panel/internal/app/` 接线、`panel/db/migrations/00224_guard_v2_cleanup.sql` 可回滚迁移与后台前端界面；未改动 `node/`、`subscription/`、`settings/` 模块代码。
 
 ---
 

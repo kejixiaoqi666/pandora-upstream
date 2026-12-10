@@ -108,7 +108,7 @@ func requireReason(raw string) (string, *errs.Error) {
 	return r, nil
 }
 
-// 自动封禁与合用断连的缺省值（与迁移 00127 / 00221 的列缺省一致）。
+// 自动封禁与合用断连的缺省值（与迁移 00127 / 00224 的列缺省一致）。
 const (
 	defaultAutoBanHits            = 30
 	defaultAutoBanMinutes         = 60
