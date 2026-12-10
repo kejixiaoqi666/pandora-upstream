@@ -11,6 +11,7 @@ import { isLive, type Subscription } from '../common/subscriptions'
 import { periodWord } from '../common/card-text'
 import { ResetOffer } from './ResetOffer'
 import css from './Pages.module.css'
+import { ReportNotice } from '../../../shell/ReportNotice'
 
 /**
  * 流量不够：剩余用量、付费重置、换更大套餐（金额来自报价接口）。
@@ -23,15 +24,18 @@ export function Traffic({ id }: { id: string }) {
   const sub = h.held.find((s) => s.id === id)
   if (!sub || !isLive(sub)) {
     return (
-      <Empty
-        title="这一份现在不在用"
-        description="重置流量、换更大的套餐都要在一份在用的套餐上办。已过期的先续费，就能接着用。"
-        action={
-          <Btn href={href('/subs')} tone="soft">
-            回到我的套餐
-          </Btn>
-        }
-      />
+      <>
+        <ReportNotice kind="subs.not_live" />
+        <Empty
+          title="这一份现在不在用"
+          description="重置流量、换更大的套餐都要在一份在用的套餐上办。已过期的先续费，就能接着用。"
+          action={
+            <Btn href={href('/subs')} tone="soft">
+              回到我的套餐
+            </Btn>
+          }
+        />
+      </>
     )
   }
   return <TrafficBody sub={sub} naming={h.naming} />

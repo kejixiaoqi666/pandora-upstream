@@ -41,6 +41,14 @@ func TestClientErrors(t *testing.T) {
 	if c := post("/admin-x/v1/client-errors", `{"source":"boot","name":"SyntaxError","message":"boom"}`); c != http.StatusNoContent {
 		t.Fatalf("后台上报应回 204，实际 %d", c)
 	}
+	// 用户碰壁：name 是提示代号
+	if c := post("/v1/client-errors", `{"source":"notice","name":"checkout.sub_gone.renew","page":"#/checkout?renew=1"}`); c != http.StatusNoContent {
+		t.Fatalf("碰壁上报应回 204，实际 %d", c)
+	}
+	if len(rec.got) != 3 || rec.got[2].Name != "checkout.sub_gone.renew" {
+		t.Fatalf("碰壁上报没记下：%+v", rec.got)
+	}
+	rec.got = rec.got[:2]
 	if len(rec.got) != 2 || rec.got[0].App != "customer" || rec.got[0].Page != "#/orders" || rec.got[1].App != "admin" || rec.got[1].Source != "boot" {
 		t.Fatalf("记下的上报不对：%+v", rec.got)
 	}
@@ -52,6 +60,9 @@ func TestClientErrors(t *testing.T) {
 		"来源不在表里":   {`{"source":"x","message":"m"}`, http.StatusUnprocessableEntity},
 		"多余字段":     {`{"source":"error","app":"admin"}`, http.StatusBadRequest},
 		"消息过长":     {`{"source":"error","message":"` + strings.Repeat("a", 2001) + `"}`, http.StatusUnprocessableEntity},
+		"碰壁代号带空格":  {`{"source":"notice","name":"checkout.sub gone"}`, http.StatusUnprocessableEntity},
+		"碰壁代号没有点":  {`{"source":"notice","name":"subgone"}`, http.StatusUnprocessableEntity},
+		"碰壁代号是一句话": {`{"source":"notice","name":"这一份现在不能这样操作"}`, http.StatusUnprocessableEntity},
 		"请求体超 16K": {`{"source":"error","stack":"` + strings.Repeat("a", 17<<10) + `"}`, http.StatusRequestEntityTooLarge},
 	} {
 		if got := post("/v1/client-errors", c.body); got != c.want {

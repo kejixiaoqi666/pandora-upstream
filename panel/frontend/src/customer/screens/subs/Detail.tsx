@@ -9,6 +9,7 @@ import { useHoldings } from '../common/holdings'
 import { usePlanTraffic, useSubscriptionNodes, type Subscription } from '../common/subscriptions'
 import { UsageCard } from './UsageCard'
 import css from './Pages.module.css'
+import { ReportNotice } from '../../../shell/ReportNotice'
 
 /** 节点与每天用量（原型没画）：从卡片「节点和每天用量 ›」进来 */
 export function Detail({ id }: { id: string }) {
@@ -19,15 +20,18 @@ export function Detail({ id }: { id: string }) {
   const sub = h.held.find((s) => s.id === id)
   if (!sub)
     return (
-      <Empty
-        title="找不到这一份"
-        description="可能已经停用了。"
-        action={
-          <Btn href={href('/subs')} tone="soft">
-            回到我的套餐
-          </Btn>
-        }
-      />
+      <>
+        <ReportNotice kind="subs.not_found" />
+        <Empty
+          title="找不到这一份"
+          description="可能已经停用了。"
+          action={
+            <Btn href={href('/subs')} tone="soft">
+              回到我的套餐
+            </Btn>
+          }
+        />
+      </>
     )
   return (
     <div className={css.page}>

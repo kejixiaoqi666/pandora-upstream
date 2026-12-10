@@ -9,6 +9,7 @@ import { day, money, moneyShort, perPeriod } from '../common/purchase'
 import { tierOf, useQuote, type QuoteRow } from '../common/quote'
 import type { Subscription } from '../common/subscriptions'
 import css from './Pages.module.css'
+import { ReportNotice } from '../../../shell/ReportNotice'
 
 /** 换过去要付多少：「换过去，今天付 ¥21.00」/「换过去今天不用付，还退 ¥9.00 到钱包余额」 */
 function changeResult(row: Pick<QuoteRow, 'total' | 'refund'>): string {
@@ -41,15 +42,18 @@ export function ChangePick({ id }: { id: string }) {
   if (failed) return <LoadError error={failed.error} onRetry={() => void failed.refetch()} what="套餐" />
   if (!sub || !sub.changeable)
     return (
-      <Empty
-        title="这一份现在不能换套餐"
-        description="已经停用的套餐不能换，可以另买一份。"
-        action={
-          <Btn href={href('/plans')} tone="soft">
-            去选购
-          </Btn>
-        }
-      />
+      <>
+        <ReportNotice kind="subs.cant_change" />
+        <Empty
+          title="这一份现在不能换套餐"
+          description="已经停用的套餐不能换，可以另买一份。"
+          action={
+            <Btn href={href('/plans')} tone="soft">
+              去选购
+            </Btn>
+          }
+        />
+      </>
     )
   const current = plans.data!.find((p) => p.id === sub.plan_id)
   const price = sub.renewal_price

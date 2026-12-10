@@ -1,4 +1,5 @@
 // Package handler 是 clientlog 模块的 HTTP 层：用户端与后台各一个前端报错上报口 POST /v1/client-errors。
+// 同一个口也收「用户碰壁」（source=notice）：用户落到了「不能这样操作」「这单没有付成」一类提示页，name 是提示的代号。
 //
 // 不要求登录（登录页、会话恢复里崩了也要能报）。限流用应用自己的 Redis 限流（不靠 nginx）：
 // 每个 IP 每分钟 10 条，全站每分钟 600 条封顶，Redis 不可用时拒绝（严格模式），免得被刷爆日志。
@@ -7,9 +8,11 @@ package handler
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/aegispanel/aegis/internal/module/clientlog/service"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 	"github.com/aegispanel/aegis/internal/pkg/ratelimit"
 	"github.com/aegispanel/aegis/internal/pkg/route"
@@ -24,6 +27,10 @@ const (
 	perIPPerMin  = 10
 	globalPerMin = 600
 )
+
+// noticeKindRe 是提示代号的样子（如 checkout.sub_gone.renew）：代号是每小时报错分组的归类键，
+// 只收这种固定形状的短串，浏览器塞不进任意文本。
+var noticeKindRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,23}(?:\.[a-z0-9_]{1,24}){1,3}$`)
 
 // Recorder 是 handler 用到的 service 方法；*service.Service 实现它。
 type Recorder interface {
@@ -46,7 +53,7 @@ func New(svc Recorder, lim *ratelimit.Limiter) *Handler {
 
 // clientErrorRequest 是一次上报的请求体；各字段的长度上限只为挡超大请求，写日志前 service 还会再截短、脱敏。
 type clientErrorRequest struct {
-	Source  string `json:"source" binding:"required,oneof=root shell screen error unhandledrejection boot"`
+	Source  string `json:"source" binding:"required,oneof=root shell screen error unhandledrejection boot notice"`
 	Name    string `json:"name" binding:"max=200"`
 	Message string `json:"message" binding:"max=2000"`
 	Stack   string `json:"stack" binding:"max=8000"`
@@ -80,6 +87,10 @@ func (h *Handler) report(app string) gin.HandlerFunc {
 		var req clientErrorRequest
 		if err := httpx.BindJSON(c, &req); err != nil {
 			httpx.Fail(c, err)
+			return
+		}
+		if req.Source == service.SourceNotice && !noticeKindRe.MatchString(req.Name) {
+			httpx.Fail(c, errs.Invalid(map[string]string{"name": "提示代号格式不对"}))
 			return
 		}
 		h.svc.Record(c.Request.Context(), service.Report{

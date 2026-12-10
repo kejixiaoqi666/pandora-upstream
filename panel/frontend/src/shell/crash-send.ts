@@ -4,9 +4,9 @@ import type { CrashSource } from './crash-report'
 
 // 前端报错上报的整理与发送（说明见 crash-report.ts）。按需加载：没出错的页面不下载这段，不占首屏体积。
 
-/** 与 Go clientlog/handler 的 clientErrorRequest 一致 */
+/** 与 Go clientlog/handler 的 clientErrorRequest 一致；notice 是用户碰壁（见 crash-report.ts 的 reportNotice） */
 export interface CrashPayload {
-  source: CrashSource
+  source: CrashSource | 'notice'
   name: string
   message: string
   stack: string
@@ -63,6 +63,36 @@ export function createCrashReporter(send: (p: CrashPayload) => void, hash: () =>
   }
 }
 
+const MAX_NOTICES_PER_PAGE = 10
+
+/**
+ * 用户碰壁的上报函数：同一个标签页里同一个提示只报一次（刷新、来回点不重复计数，每小时分组看的是有几回有人碰到），
+ * 存储不可用时退回只在本页内去重；store 由调用方给（测试里换成假的）
+ */
+export function createNoticeReporter(send: (p: CrashPayload) => void, hash: () => string, store: Pick<Storage, 'getItem' | 'setItem'> | null) {
+  const seen = new Set<string>()
+  return (kind: string): void => {
+    const key = `pandora-notice:${kind}`
+    if (seen.has(key) || seen.size >= MAX_NOTICES_PER_PAGE) return
+    seen.add(key)
+    try {
+      if (store?.getItem(key)) return
+      store?.setItem(key, '1')
+    } catch {
+      // 存储不可用（隐私模式、被禁用）：只靠本页的去重
+    }
+    send({ source: 'notice', name: kind, message: '', stack: '', page: pageRoute(hash()) })
+  }
+}
+
+function sessionStore(): Storage | null {
+  try {
+    return window.sessionStorage
+  } catch {
+    return null
+  }
+}
+
 // 不经 api 客户端：上报不要登录、不该触发 401 刷新与重试，边界崩的时候 runtime 也可能还没建好（同 stale.ts 直接 fetch）
 function sendBeacon(p: CrashPayload): void {
   try {
@@ -82,3 +112,5 @@ function sendBeacon(p: CrashPayload): void {
 
 /** 去重与每页上限对整个页面生效：分包只加载一次，这一个实例一直用 */
 export const reportCrash = createCrashReporter(sendBeacon, () => window.location.hash)
+
+export const reportNotice = createNoticeReporter(sendBeacon, () => window.location.hash, sessionStore())

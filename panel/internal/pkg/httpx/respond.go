@@ -9,6 +9,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// errCodeKey 是 writeError 记下错误码的 gin 上下文键。
+const errCodeKey = "pandora.err_code"
+
 // errorBody 是对外错误信封。
 type errorBody struct {
 	Error errorEnvelope `json:"error"`
@@ -29,6 +32,8 @@ func writeError(c *gin.Context, e *errs.Error) {
 	if e == nil {
 		e = errs.New(errs.Internal)
 	}
+	// 访问日志按它给业务拒绝归类（AccessLog 只取 4xx 的）
+	c.Set(errCodeKey, string(e.Code))
 	id := reqid.From(c.Request.Context())
 	body := errorBody{
 		Error: errorEnvelope{

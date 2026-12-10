@@ -20,6 +20,7 @@ import css from './Checkout.module.css'
 import { confirmCopy, payCopy, tierNote, type ConfirmItem, type Note } from './copy'
 import { doneQuery } from './result-copy'
 import { defaultTier, intentOf, orderRequest, placedOrders, quoteRequest, sortTiers, type Target } from './logic'
+import { ReportNotice } from '../../../shell/ReportNotice'
 
 /** 加油包的档按流量从小到大排 */
 const sortBoost = (rows: readonly QuoteRow[]) => [...rows].sort((a, b) => (a.boost_bytes ?? 0) - (b.boost_bytes ?? 0))
@@ -91,9 +92,15 @@ export function ConfirmForm({ target, h, plans, requested }: { target: Target; h
       ) : quote.data.quotes.length === 0 ? (
         target.kind === 'boost' ? (
           // 加油包没有可买的档位（开关关了或套餐撤了档位）：不说「时长」，回我的套餐找重置或换套餐
-          <Empty bare title="现在买不了流量加油包" description="流量不够的话，可以在卡片上重置本期流量，或换个更大的套餐。" action={<Btn href={href('/subs')} tone="soft">回我的套餐</Btn>} />
+          <>
+            <ReportNotice kind="checkout.no_prices.boost" />
+            <Empty bare title="现在买不了流量加油包" description="流量不够的话，可以在卡片上重置本期流量，或换个更大的套餐。" action={<Btn href={href('/subs')} tone="soft">回我的套餐</Btn>} />
+          </>
         ) : (
-          <Empty bare title="暂时没有可买的时长" description="稍后再来看看，或者选别的套餐。" action={<Btn href={href('/plans')} tone="soft">去选购</Btn>} />
+          <>
+            <ReportNotice kind={`checkout.no_prices.${target.kind}`} />
+            <Empty bare title="暂时没有可买的时长" description="稍后再来看看，或者选别的套餐。" action={<Btn href={href('/plans')} tone="soft">去选购</Btn>} />
+          </>
         )
       ) : (
         <Priced

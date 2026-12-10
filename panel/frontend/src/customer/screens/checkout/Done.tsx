@@ -15,6 +15,7 @@ import { ResultView } from '../common/Result'
 import { UpdateHelpLink } from '../common/UpdateHelp'
 import { doneLines, doneSub, readDone } from './result-copy'
 import css from './Pay.module.css'
+import { ReportNotice } from '../../../shell/ReportNotice'
 
 const POLL_MS = 3000
 const POLL_LIMIT_MS = 120_000
@@ -66,6 +67,7 @@ export function Done({ orderId }: { orderId: string }) {
     // 套餐归档后才付款（10-16）：不开通，钱已转进钱包余额
     return (
       <div className={css.card}>
+        <ReportNotice kind="done.plan_retired" />
         <Empty
           bare
           title="套餐已停售，没有开通"
@@ -83,6 +85,7 @@ export function Done({ orderId }: { orderId: string }) {
     const closed = o.status === 'cancelled' || o.status === 'expired'
     return (
       <div className={css.card}>
+        {(closed || timedOut) && <ReportNotice kind={closed ? 'done.not_paid' : 'done.no_result'} />}
         <Empty
           bare
           title={closed ? '这单没有付成' : timedOut ? '还没收到付款结果' : '正在确认付款结果…'}

@@ -95,6 +95,11 @@ func AccessLog() gin.HandlerFunc {
 		if logged != status {
 			fields = append(fields, zap.Int("resp_status", status))
 		}
+		// 业务拒绝（4xx）带上错误码：每小时报错分组按「路由 + 码」看哪类拒绝新冒出来或变多（prod-ops「用户碰壁」）。
+		// 5xx 不加：它们另有 request failed 一行，归类键不跟着变。
+		if code := c.GetString(errCodeKey); code != "" && status >= 400 && status < 500 {
+			fields = append(fields, zap.String("code", code))
+		}
 		l := plog.From(c.Request.Context())
 		// 客户端已断开的 5xx 没有人收到，不是服务故障；真故障由 Errors 另记一条 request failed（独立错误仍是 ERROR），
 		// 这里降成 Info，保留一行供按 request_end 统计。

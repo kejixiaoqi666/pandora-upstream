@@ -21,6 +21,7 @@ import { useSubDomainProbe } from './probe'
 import { Traffic } from './Traffic'
 import { LinkedCard, useLinkedSubscription } from './Linked'
 import { useOpenImport } from '../common/subscriptions'
+import { ReportNotice } from '../../../shell/ReportNotice'
 
 // ---------------------------------------------------------------------------
 // 我的套餐（原型 home）与它的子页（地址见 .agents/rules/screens-customer.md）：
@@ -172,15 +173,18 @@ function Rotated({ id }: { id: string }) {
   if (h.subs.isPending || h.links.isPending) return <Skeleton height={200} />
   if (!sub) {
     return (
-      <Empty
-        title="找不到这一份"
-        description="可能已经停用了。"
-        action={
-          <Btn href={href('/subs')} tone="soft">
-            回到我的套餐
-          </Btn>
-        }
-      />
+      <>
+        <ReportNotice kind="subs.not_found" />
+        <Empty
+          title="找不到这一份"
+          description="可能已经停用了。"
+          action={
+            <Btn href={href('/subs')} tone="soft">
+              回到我的套餐
+            </Btn>
+          }
+        />
+      </>
     )
   }
   const others = h.held.filter((s) => s !== sub)

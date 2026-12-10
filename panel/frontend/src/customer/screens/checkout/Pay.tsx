@@ -10,6 +10,7 @@ import { PayPanel } from '../common/PayPanel'
 import { pickMethod, SwitchToBalance } from '../common/PayMethodPicker'
 import { placedOrders } from './logic'
 import css from './Pay.module.css'
+import { ReportNotice } from '../../../shell/ReportNotice'
 
 /** 收银台付完回跳到完成页（相对入口页解析，用户端在子路径下也成立） */
 function doneReturnUrl(orderId: string, query: URLSearchParams, base = window.location.href): string {
@@ -50,6 +51,7 @@ export function Pay({ orderId }: { orderId: string }) {
     const lapsed = method !== undefined && o.status === 'pending_payment'
     return (
       <div className={css.card}>
+        <ReportNotice kind={!method ? 'pay.no_method' : lapsed ? 'pay.lapsed' : 'pay.unpayable'} />
         <Empty
           title={!method ? '暂时没有能用的付款方式' : lapsed ? '这张单已超过付款期限' : '这单已经不能付了'}
           description={!method ? '稍后再试，或者在确认页打开余额付。' : lapsed ? '取消它（不会扣钱），再重新下单就行。' : '可能已经超过 30 分钟自动取消了，没有扣钱。回去重新确认一次就行。'}

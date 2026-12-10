@@ -13,6 +13,7 @@ import { LandingChooser } from './Landing'
 import { parseTarget, type Problem as ProblemKind } from './logic'
 import { NodeConfirm } from './NodeConfirm'
 import { Pay } from './Pay'
+import { ReportNotice } from '../../../shell/ReportNotice'
 
 // ---------------------------------------------------------------------------
 // 确认（#/checkout?…，地址见 logic.ts）、付款（#/checkout/pay/<订单>）、完成（#/checkout/done/<订单>）
@@ -72,14 +73,23 @@ const PROBLEMS: Readonly<Record<ProblemKind, readonly [string, string]>> = {
   sub_gone: ['这一份现在不能这样操作', '它可能已经停用了，或者不在你的账号下。可以另买一份。'],
 }
 
+/** 确认页地址里表示操作的参数（logic.ts 的 parseTarget 按这个次序认） */
+const ACTIONS = ['reset', 'boost', 'renew', 'stack', 'change', 'new', 'plan'] as const
+
 function Problem({ kind }: { kind: ProblemKind }) {
   usePageHead('确认', '/plans')
+  const { query } = useHashLocation()
   const [title, description] = PROBLEMS[kind]
+  // 代号带上是哪种操作（续费、重置……）：12-10 续费页误判只出在 renew 上，和别的操作混在一起就看不出变多
+  const action = ACTIONS.find((a) => query.get(a))
   return (
-    <Empty
-      title={title}
-      description={description}
-      action={<Btn href={href('/plans')} tone="soft">去选购</Btn>}
-    />
+    <>
+      <ReportNotice kind={`checkout.${kind}${action ? `.${action}` : ''}`} />
+      <Empty
+        title={title}
+        description={description}
+        action={<Btn href={href('/plans')} tone="soft">去选购</Btn>}
+      />
+    </>
   )
 }

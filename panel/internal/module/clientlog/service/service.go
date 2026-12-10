@@ -20,6 +20,13 @@ import (
 // LogMessage 是每条前端报错日志的 msg，巡检按它认出这类日志；改了要同步 check.sh。
 const LogMessage = "前端报错"
 
+// SourceNotice 是「用户碰壁」的来源：页面没崩，但用户落到了走不下去的提示（「这一份现在不能这样操作」「这单没有付成」）。
+// 这类不是报错，记 Info、msg 用 NoticeMessage，不进前端报错排行；每小时报错分组单独按天看它新冒出或变多（prod-ops「用户碰壁」）。
+const SourceNotice = "notice"
+
+// NoticeMessage 是「用户碰壁」日志的 msg；改了要同步 error-groups.sh。
+const NoticeMessage = "用户碰壁"
+
 // 各字段写进日志前的上限（按字符）。
 const (
 	maxMessage    = 300
@@ -34,7 +41,7 @@ type Report struct {
 	// App 是哪个入口：customer 或 admin（由路由定，不由浏览器填）。
 	App string
 	// Source 是谁接住的：root、shell、screen 三个错误边界，全局的 error、unhandledrejection，
-	// 或 boot（前端整页没起来，由入口页最先加载的启动哨兵 core/boot-guard.js 报）。
+	// 或 boot（前端整页没起来，由入口页最先加载的启动哨兵 core/boot-guard.js 报）；notice 是用户碰壁（见 SourceNotice），这时 Name 是提示代号。
 	Source  string
 	Name    string
 	Message string
@@ -53,6 +60,16 @@ func New() *Service { return &Service{} }
 func (s *Service) Record(ctx context.Context, r Report) {
 	ua := reqmeta.From(ctx).UserAgent
 	b := ClassifyBrowser(ua)
+	if r.Source == SourceNotice {
+		// 代号的形状 handler 已经核过；只记代号、页面与浏览器，没有消息与栈
+		plog.From(ctx).Info(NoticeMessage,
+			zap.String("app", r.App),
+			zap.String("kind", r.Name),
+			zap.String("browser", b.Family),
+			zap.String("page", Page(r.Page)),
+		)
+		return
+	}
 	message := Scrub(oneLine(r.Message), maxMessage)
 	if message == "" {
 		message = "(空)"

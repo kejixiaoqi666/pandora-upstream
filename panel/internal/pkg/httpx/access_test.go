@@ -185,3 +185,36 @@ func TestIndependentFailureRemainsErrorWhenCanceled(t *testing.T) {
 		t.Fatalf("access entries=%v, want request_end=canceled", access)
 	}
 }
+
+// 业务拒绝的访问行带错误码（每小时报错分组按「路由 + 码」归类）；5xx 不带，免得改了服务端报错的归类键。
+func TestAccessLogCodeOnlyForRejections(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	gin.SetMode(gin.TestMode)
+	e := gin.New()
+	e.Use(RequestID(zap.New(core)), AccessLog(), Errors())
+	e.POST("/quote", func(c *gin.Context) { Fail(c, errs.New(errs.QuoteChanged)) })
+	e.GET("/boom", func(c *gin.Context) { Fail(c, errors.New("db down")) })
+	e.GET("/ok", func(c *gin.Context) { OK(c, struct{}{}) })
+	for _, r := range []*http.Request{
+		httptest.NewRequest(http.MethodPost, "/quote", nil),
+		httptest.NewRequest(http.MethodGet, "/boom", nil),
+		httptest.NewRequest(http.MethodGet, "/ok", nil),
+		httptest.NewRequest(http.MethodGet, "/nowhere", nil),
+	} {
+		e.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	got := map[string]any{}
+	for _, l := range logs.FilterMessage("access").All() {
+		m := l.ContextMap()
+		got[m["route"].(string)+" "+http.StatusText(int(m["status"].(int64)))] = m["code"]
+	}
+	want := map[string]any{"/quote Conflict": "quote_changed", "/boom Internal Server Error": nil, "/ok OK": nil, "- Not Found": nil}
+	if len(got) != len(want) {
+		t.Fatalf("access lines=%v, want %v", got, want)
+	}
+	for k, v := range want {
+		if g, ok := got[k]; !ok || g != v {
+			t.Errorf("%s: code=%v, want %v", k, g, v)
+		}
+	}
+}

@@ -23,6 +23,7 @@ import { payCopy } from './copy'
 import { intentOf, placedOrders } from './logic'
 import { nodeConfirmCopy } from './node-copy'
 import { doneQuery } from './result-copy'
+import { ReportNotice } from '../../../shell/ReportNotice'
 
 // ---------------------------------------------------------------------------
 // 买（或续）一个独立节点：#/checkout?node=<商品>[&price=]。报价（action=node）、余额、付款方式与买套餐同一套，
@@ -72,7 +73,12 @@ export function NodeConfirm({ productId, requested }: { productId: string; reque
     return <LoadError error={e} onRetry={() => void quote.refetch()} what="价格" />
   }
   if (quote.data.quotes.length === 0) {
-    return <Empty title="暂时没有可买的时长" description="稍后再来看看。" action={<Btn href={back()} tone="soft">看看别的节点</Btn>} />
+    return (
+      <>
+        <ReportNotice kind="node.no_prices" />
+        <Empty title="暂时没有可买的时长" description="稍后再来看看。" action={<Btn href={back()} tone="soft">看看别的节点</Btn>} />
+      </>
+    )
   }
   return <NodePriced item={item} h={h} quote={quote.data} refetch={() => quote.refetch()} requested={requested} />
 }

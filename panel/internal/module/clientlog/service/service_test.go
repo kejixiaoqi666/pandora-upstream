@@ -139,3 +139,18 @@ func TestClassifyBrowser(t *testing.T) {
 		}
 	}
 }
+
+// 用户碰壁记 Info、msg 是 NoticeMessage（不混进前端报错排行），只带代号、页面模板与浏览器。
+func TestRecordNotice(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
+	ctx := plog.With(context.Background(), zap.New(core))
+	New().Record(ctx, Report{App: "customer", Source: SourceNotice, Name: "checkout.sub_gone.renew", Message: "x", Page: "#/checkout?renew=42"})
+	all := logs.All()
+	if len(all) != 1 || all[0].Message != NoticeMessage || all[0].Level != zap.InfoLevel {
+		t.Fatalf("应写一条 Info %q，实际 %+v", NoticeMessage, all)
+	}
+	f := all[0].ContextMap()
+	if f["kind"] != "checkout.sub_gone.renew" || f["page"] != "/checkout" || f["app"] != "customer" || f["message"] != nil {
+		t.Fatalf("字段不对：%v", f)
+	}
+}

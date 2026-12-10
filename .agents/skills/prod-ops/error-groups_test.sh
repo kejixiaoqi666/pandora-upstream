@@ -34,6 +34,37 @@ line() { # <时间> <级别> <msg> [其余 JSON 字段]
   line 10T11:24:00 warn '前端报错' ',"source":"boot","name":"SyntaxError","message":"Unexpected token #","browser":"360","engine":"chromium 86","page":"/"'
   # 新出现但只有 1、2 条的 warn 不列（插件、个别用户网络），error 1 条就列（上面的「旧问题」）
   line 10T11:20:00 warn '偶发 warn'; line 10T11:21:00 warn '偶发 warn'
+  # 碰壁（按天：最近 24 小时对前 6 天，最近 1 小时要有）。重放 12-10 续费页误判（49fbc72）：
+  # 原价格档下架的订阅点「续费」落到 sub_gone，前 6 天没有这个代号，最近 24 小时两个标签页碰到 → 新
+  line 10T02:10:00 info '用户碰壁' ',"app":"customer","kind":"checkout.sub_gone.renew","browser":"wechat","page":"/checkout"'
+  line 10T11:05:00 info '用户碰壁' ',"app":"customer","kind":"checkout.sub_gone.renew","browser":"chrome","page":"/checkout"'
+  # 同一提示的别的操作（重置）每天都有人碰到一次：一直有、没变多 → 不列
+  for d in 04 05 06 07 08 09; do line "${d}T10:00:00" info '用户碰壁' ',"app":"customer","kind":"checkout.sub_gone.reset","page":"/checkout"'; done
+  line 10T11:30:00 info '用户碰壁' ',"app":"customer","kind":"checkout.sub_gone.reset","page":"/checkout"'
+  # 付款没付成是常态：每天 3 次，今天 4 次 → 不列
+  for d in 04 05 06 07 08 09; do for h in 01 05 09; do line "${d}T${h}:00:00" info '用户碰壁' ',"app":"customer","kind":"done.not_paid","page":"/checkout"'; done; done
+  for h in 01 05 09 11; do line "10T${h}:20:00" info '用户碰壁' ',"app":"customer","kind":"done.not_paid","page":"/checkout"'; done
+  # 新代号但最近 1 小时没有（已经平息）→ 不列；新代号只有 1 次 → 不列
+  line 10T01:00:00 info '用户碰壁' ',"app":"customer","kind":"pay.lapsed","page":"/checkout"'; line 10T03:00:00 info '用户碰壁' ',"app":"customer","kind":"pay.lapsed","page":"/checkout"'
+  line 10T11:40:00 info '用户碰壁' ',"app":"customer","kind":"subs.cant_change","page":"/subs"'
+  # 超过 7 天的不算基线
+  line 02T10:00:00 info '用户碰壁' ',"app":"customer","kind":"pay.no_method","page":"/checkout"'
+  line 10T09:00:00 info '用户碰壁' ',"app":"customer","kind":"pay.no_method","page":"/checkout"'; line 10T11:10:00 info '用户碰壁' ',"app":"customer","kind":"pay.no_method","page":"/checkout"'
+  # 业务拒绝：报价 409 每天 5 次（前 6 天 30），今天 16 次 → 变多；下单 409 每天 5 次、今天 14 次 → 不到 3 倍，不列
+  quote=',"route":"/v1/me/checkout/quote","method":"POST","status":409,"code":"quote_changed"'
+  order=',"route":"/v1/me/orders","method":"POST","status":409,"code":"order_pending"'
+  for d in 04 05 06 07 08 09; do for h in 01 03 05 07 09; do line "${d}T${h}:00:00" info access "$quote"; line "${d}T${h}:30:00" info access "$order"; done; done
+  for h in 00 01 02 03 04 05 06 07 08 09; do line "10T${h}:00:00" info access "$quote"; line "10T${h}:30:00" info access "$order"; done
+  for m in 01 02 03 04 05 06; do line "10T11:${m}:00" info access "$quote"; done
+  for m in 01 02 03 04; do line "10T11:${m}:30" info access "$order"; done
+  # 新拒绝：3 次就列，2 次不列；401、404、5xx、不是 /v1/ 的路由不看
+  for m in 10 20 30; do line "10T11:${m}:00" info access ',"route":"/v1/me/subscriptions/:id/renew","method":"POST","status":422,"code":"validation_failed"'; done
+  for m in 10 20; do line "10T11:${m}:00" info access ',"route":"/v1/auth/login","method":"POST","status":403,"code":"challenge_required"'; done
+  for m in 10 20 30 40; do
+    line "10T11:${m}:00" info access ',"route":"/v1/me","method":"GET","status":401,"code":"unauthorized"'
+    line "10T11:${m}:00" info access ',"route":"/:prefix/:token","method":"GET","status":409,"code":"conflict"'
+    line "10T11:${m}:00" info access ',"route":"/v1/me","method":"GET","status":200'
+  done
 } >"$W/serve.log"
 line 10T11:45:00 error '队列卡住' >"$W/worker.log"
 
@@ -59,6 +90,25 @@ absent 没变多的不列 "心跳慢"
 absent ScriptError不列 "Script error"
 absent info不列 "启动完成"
 absent 少量新warn不列 "偶发 warn"
+want 碰壁重放续费误判 "新${T}碰壁${T}2${T}0${T}"
+want 碰壁归类键 "[用户端] checkout.sub_gone.renew page=/checkout${T}最近 1 小时 1"
+absent 碰壁一直有的不列 "sub_gone.reset"
+absent 碰壁常态不列 "done.not_paid"
+absent 碰壁平息的不列 "pay.lapsed"
+absent 碰壁一次不列 "subs.cant_change"
+want 碰壁超过7天不算基线 "[用户端] pay.no_method page=/checkout"
+want 拒绝变多 "变多${T}碰壁${T}16${T}30${T}"
+want 拒绝归类键 "[拒绝] POST /v1/me/checkout/quote 409 code=quote_changed"
+absent 拒绝不到3倍不列 "order_pending"
+want 拒绝新类 "[拒绝] POST /v1/me/subscriptions/:id/renew 422 code=validation_failed"
+absent 拒绝两次不列 "challenge_required"
+absent 未登录不看 "unauthorized"
+absent 订阅路径不看 "/:prefix/:token"
+# 碰壁记录刚上线（基线里一条都没有）：什么都不判
+W2="$(mktemp -d)"; trap 'rm -rf -- "$W" "$W2"' EXIT
+for m in 10 20 30; do line "10T11:${m}:00" info '用户碰壁' ',"app":"customer","kind":"done.not_paid","page":"/checkout"'; done >"$W2/serve.log"
+out2="$(PANDORA_LOG_DIR="$W2" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh")"
+[ -z "$out2" ] && echo "PASS 碰壁刚上线不判" || { echo "FAIL 碰壁刚上线不判：$out2"; FAILED=1; }
 # 按最近 1 小时条数排序：变多（12）排第一
 first="$(head -n 1 <<<"$out" | cut -f1)"
 [ "$first" = 变多 ] && echo "PASS 排序" || { echo "FAIL 排序：第一行是「$first」"; FAILED=1; }

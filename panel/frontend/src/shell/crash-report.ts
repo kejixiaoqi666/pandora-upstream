@@ -15,6 +15,17 @@ export function reportCrash(source: CrashSource, thrown: unknown): void {
   import('./crash-send').then((m) => m.reportCrash(source, thrown)).catch(() => undefined)
 }
 
+/**
+ * 用户碰壁：页面没崩，但用户落到了走不下去的提示（「这一份现在不能这样操作」「这单没有付成」）。
+ * 前端判断错了（12-10 续费页：原价格档下架的订阅被判成不能续）时服务端全是 200、也没有报错，只有这一条能看见。
+ * kind 是提示代号「页面.情形[.细分]」（如 checkout.sub_gone.renew），小写字母、数字、下划线，服务端按形状核；
+ * 同一个标签页同一个代号只报一次。发到同一个上报口（source=notice），服务端记一行「用户碰壁」，
+ * 每小时报错分组按天看哪个代号新冒出或变多（prod-ops「用户碰壁」）。页面里用 ReportNotice 组件，不直接调。
+ */
+export function reportNotice(kind: string): void {
+  import('./crash-send').then((m) => m.reportNotice(kind)).catch(() => undefined)
+}
+
 /** 入口已经跑起来的标志：core/boot-guard.js 看到它就不报「没起来」，之后的报错归这里管 */
 export const BOOTED_FLAG = '__pandoraBooted'
 
