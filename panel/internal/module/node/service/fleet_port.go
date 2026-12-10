@@ -22,10 +22,12 @@ const upgradeDetailMaxBytes = 1024
 type Fleet interface {
 	// ServerUpgradeViews 是后台列表与详情的「能不能升级」与「最近一次任务」
 	ServerUpgradeViews(ctx context.Context, servers []fleetsvc.UpgradeServer) (map[uuid.UUID]fleetsvc.ServerUpgradeOption, map[uuid.UUID]fleetsvc.ServerUpgradeJob, error)
-	// RecordUpgradeReport 按节点回报对账升级任务（原因码与详情已由 node 规整）
-	RecordUpgradeReport(ctx context.Context, serverID uuid.UUID, r fleetsvc.UpgradeReport, at time.Time) error
-	// SucceedUpgradeBySHA 按 Hello 自报的摘要把对应任务判成功
-	SucceedUpgradeBySHA(ctx context.Context, serverID uuid.UUID, sha string, at time.Time) error
+	// InstanceUpgradeJobs 是这台服务器下每台机器最近一次升级任务（后台机器列表）
+	InstanceUpgradeJobs(ctx context.Context, serverID uuid.UUID) (map[uuid.UUID]fleetsvc.ServerUpgradeJob, error)
+	// RecordUpgradeReport 按一台机器的回报对账它的升级任务（原因码与详情已由 node 规整）
+	RecordUpgradeReport(ctx context.Context, serverID, instanceID uuid.UUID, r fleetsvc.UpgradeReport, at time.Time) error
+	// SucceedUpgradeBySHA 按一台机器 Hello 自报的摘要把它对应的任务判成功
+	SucceedUpgradeBySHA(ctx context.Context, serverID, instanceID uuid.UUID, sha string, at time.Time) error
 	// WatchUpgrades 是超时巡检（任务 node:upgrade_watch）
 	WatchUpgrades(ctx context.Context) (int, error)
 }
@@ -39,6 +41,7 @@ var (
 func (s *Service) UseFleet(f Fleet) { s.fleet = f }
 
 // RecordUpgradeReport 按节点回报对账升级任务（SessionBackend）：先按节点自报文本的口径规整原因码与详情，再交 fleet。
+// 回报来自哪台机器取 ctx 里的实例（会话层带上）；没有时按主实例（实例 id = 服务器 id）。
 func (s *Service) RecordUpgradeReport(ctx context.Context, serverID uuid.UUID, r fleetsvc.UpgradeReport, at time.Time) error {
 	if c := cleanText(r.ReasonCode, maxFailReasonChars); c != nil {
 		r.ReasonCode = *c
@@ -50,16 +53,24 @@ func (s *Service) RecordUpgradeReport(ctx context.Context, serverID uuid.UUID, r
 	} else {
 		r.Detail = ""
 	}
-	return s.fleet.RecordUpgradeReport(ctx, serverID, r, at)
+	return s.fleet.RecordUpgradeReport(ctx, serverID, instanceOrMain(ctx, serverID), r, at)
 }
 
-// succeedUpgradeBySHA：新 Hello 自报的摘要等于未结束任务（或这台最近一次已超时的任务）的目标 = 升级成功。
+// instanceOrMain 是 ctx 里这条流所属的机器；没有（老路径、测试）时是主实例。
+func instanceOrMain(ctx context.Context, serverID uuid.UUID) uuid.UUID {
+	if inst, ok := instanceFrom(ctx); ok {
+		return inst
+	}
+	return serverID
+}
+
+// succeedUpgradeBySHA：这台机器新 Hello 自报的摘要等于它未结束任务（或它最近一次已超时的任务）的目标 = 升级成功。
 func (s *Service) succeedUpgradeBySHA(ctx context.Context, serverID uuid.UUID, h Hello, at time.Time) error {
 	sha := agentInfo(h).BinarySHA256
 	if sha == nil {
 		return nil
 	}
-	return s.fleet.SucceedUpgradeBySHA(ctx, serverID, *sha, at)
+	return s.fleet.SucceedUpgradeBySHA(ctx, serverID, instanceOrMain(ctx, serverID), *sha, at)
 }
 
 // WatchUpgrades 超时巡检（worker 任务 node:upgrade_watch 每分钟调，任务名不变），交 fleet。
@@ -77,7 +88,7 @@ func (s *Service) ServerUpgradeViews(ctx context.Context, rows []model.Server) (
 }
 
 func upgradeServerOf(m model.Server) fleetsvc.UpgradeServer {
-	return fleetsvc.UpgradeServer{ID: m.ID, Ready: m.Status == ServerReady, AgentVersion: m.AgentVersion, BinarySHA256: m.BinarySHA256}
+	return fleetsvc.UpgradeServer{ID: m.ID, Ready: m.Status == ServerReady}
 }
 
 // UpgradeServers 按 id 批量读未删除的服务器（fleetsvc.Servers；一条 SQL，加入调用方事务）。
@@ -93,17 +104,17 @@ func (s *Service) UpgradeServers(ctx context.Context, ids []uuid.UUID) ([]fleets
 	return out, nil
 }
 
-// UpgradeSession 是这台服务器在途会话的升级事实（fleetsvc.Servers）；节点通道没装配（worker）时没有。
-func (s *Service) UpgradeSession(serverID uuid.UUID) (fleetsvc.SessionUpgradeInfo, bool) {
+// UpgradeSessions 是这台服务器每台连着的机器的升级事实（fleetsvc.Servers）；节点通道没装配（worker）时为空。
+func (s *Service) UpgradeSessions(serverID uuid.UUID) []fleetsvc.SessionUpgradeInfo {
 	if s.sessions == nil {
-		return fleetsvc.SessionUpgradeInfo{}, false
+		return nil
 	}
-	return s.sessions.UpgradeInfo(serverID)
+	return s.sessions.UpgradeSessions(serverID)
 }
 
-// SendUpgrade 经会话下发 Command.upgrade（fleetsvc.Servers）；节点通道没装配时排不上。
-func (s *Service) SendUpgrade(serverID uuid.UUID, cmd fleetsvc.UpgradeCommand) bool {
-	return s.sessions != nil && s.sessions.SendUpgrade(serverID, cmd)
+// SendUpgrade 经这台机器的会话下发 Command.upgrade（fleetsvc.Servers）；节点通道没装配时排不上。
+func (s *Service) SendUpgrade(serverID, instanceID uuid.UUID, cmd fleetsvc.UpgradeCommand) bool {
+	return s.sessions != nil && s.sessions.SendUpgrade(serverID, instanceID, cmd)
 }
 
 // ServerChanged 推一条服务器行变更（fleetsvc.Servers）。

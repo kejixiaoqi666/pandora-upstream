@@ -98,6 +98,8 @@ type instanceResponse struct {
 	Capabilities []capabilityResponse `json:"capabilities"`
 	// OutboundGroups：这台机器最近一拍心跳报的出站组成员健康（只在内存）；离线或没用组为空数组
 	OutboundGroups []outboundGroupMemberResponse `json:"outbound_groups"`
+	// LastUpgrade：这台机器最近一次在线升级任务；没升过为 null
+	LastUpgrade *serverLastUpgradeResponse `json:"last_upgrade"`
 }
 
 // outboundGroupMemberResponse 是某节点某出站组里一个成员的状态；up=false 表示节点连续检查失败、正跳过它。
@@ -145,6 +147,9 @@ func instancesResponseFrom(in []service.InstanceView) instancesResponse {
 			},
 			Capabilities:   make([]capabilityResponse, len(v.Capabilities)),
 			OutboundGroups: make([]outboundGroupMemberResponse, len(v.OutboundGroups)),
+		}
+		if j := v.LastUpgrade; j != nil {
+			out.Instances[i].LastUpgrade = &serverLastUpgradeResponse{Status: j.Status, TargetVersion: j.TargetVersion, ReasonCode: j.ReasonCode, UpdatedAt: j.UpdatedAt.UTC()}
 		}
 		for j, c := range v.Capabilities {
 			out.Instances[i].Capabilities[j] = capabilityResponse{Code: c.Code, Label: c.Label, Supported: c.Supported, Reason: c.Reason}

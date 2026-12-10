@@ -161,7 +161,9 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
 
 ## 节点在线升级
 
-什么时候升、分几波、出事怎么停，只看 release skill 第 4 节「升级节点」；这里是工具。`node-upgrade.sh` 在运维 orb 里跑（先 `connect.sh`，root）：经 root 的 SSH 在面板机本机调后台接口（127.0.0.1:9001），用 secret `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` 登录（只走标准输入，用完登出），等每台的结局（`server_upgrades`，RUNBOOK 第 17 章），再观察 5 分钟看还在不在线。轮次子命令把同目录的 `node-round.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/` 再调：它管变更标记、轮次状态（`/var/lib/pandora-node-round/`，巡检账号读得到）、锁定的节点升级包，以及临时定时器 `pandora-node-gate.timer` 每分钟跑的健康闸（判据在它的头注释）。生产面板机上除了这几样只读；改的是节点机上的程序，走后台的在线升级，与在后台点「升级到 vX」相同。
+什么时候升、分几波、出事怎么停，只看 release skill 第 4 节「升级节点」；这里是工具。`node-upgrade.sh` 在运维 orb 里跑（先 `connect.sh`，root）：经 root 的 SSH 在面板机本机调后台接口（127.0.0.1:9001），用 secret `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` 登录（只走标准输入，用完登出），等每台的结局（`server_instance_upgrades`，RUNBOOK 第 17 章），再观察 5 分钟看还在不在线。轮次子命令把同目录的 `node-round.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/` 再调：它管变更标记、轮次状态（`/var/lib/pandora-node-round/`，巡检账号读得到）、锁定的节点升级包，以及临时定时器 `pandora-node-gate.timer` 每分钟跑的健康闸（判据在它的头注释）。生产面板机上除了这几样只读；改的是节点机上的程序，走后台的在线升级，与在后台点「升级到 vX」相同。
+
+一个服务器 id 下可以有几台机器（后台「服务器 → 机器」）：在线升级给每台能升的机器各发一条任务，`list` 的「可升到」是有一台能升，「最近一次升级」是几台汇总的（全部成功才是 `succeeded`，有一台没成就显示那一台的结局），结论里的 `server_instance_upgrades` 一台机器一行；健康闸另判「在线的机器比基线少」。`rollback` 只能回退主机器（面板只记了它的地址），多机服务器回退完退出码 3，其余几台照下面「退出码 3」一条交 xiaobai。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑

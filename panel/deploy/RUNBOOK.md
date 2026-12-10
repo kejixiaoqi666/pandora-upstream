@@ -1469,8 +1469,8 @@ pg -c "SELECT p.id, p.name, q.limit_value, q.period FROM plans p LEFT JOIN quota
 面板机上（只读）：
 
 ```bash
-# 最近的升级任务：status 是 sent / staged / succeeded / failed / rolled_back / timed_out
-pg -c "SELECT s.name, u.status, u.reason_code, u.detail, u.from_version, u.target_version, u.created_at, u.finished_at FROM server_upgrades u JOIN servers s ON s.id = u.server_id ORDER BY u.created_at DESC LIMIT 20;"
+# 最近的升级任务，一台机器一行（一个服务器下有几台机器时各一条）：status 是 sent / staged / succeeded / failed / rolled_back / timed_out
+pg -c "SELECT s.name, si.hostname, si.id = s.id AS main, u.status, u.reason_code, u.detail, u.from_version, u.target_version, u.created_at, u.finished_at FROM server_instance_upgrades u JOIN servers s ON s.id = u.server_id JOIN server_instances si ON si.id = u.instance_id ORDER BY u.created_at DESC LIMIT 20;"
 # 发布包里有没有清单与签名（缺任何一个，后台就不给在线升级）
 ls -l /opt/pandora/pdnd-dist/pdnd-manifest.json /opt/pandora/pdnd-dist/pdnd-manifest.json.sig
 ```
@@ -1582,7 +1582,7 @@ sha256sum /usr/local/bin/pandora-native /usr/local/bin/pandora-native.prev  # �
 
 ```bash
 # 签名验不过的服务器：detail 里的 key_id 是发布包签名用的那把，节点不认它
-pg -c "SELECT s.name, u.detail, u.from_version, u.target_version, u.created_at FROM server_upgrades u JOIN servers s ON s.id = u.server_id WHERE u.reason_code = 'signature_invalid' ORDER BY u.created_at DESC LIMIT 50;"
+pg -c "SELECT s.name, u.detail, u.from_version, u.target_version, u.created_at FROM server_instance_upgrades u JOIN servers s ON s.id = u.server_id WHERE u.reason_code = 'signature_invalid' ORDER BY u.created_at DESC LIMIT 50;"
 # 发布包签名用的 key_id（应与上面 detail 里的相同；也是仓库 pdnd/upgrade/keys/release-<key_id>.pub 的文件名）
 grep -o '"key_id": *"[0-9a-f]*"' /opt/pandora/pdnd-dist/pdnd-manifest.json.sig
 ```

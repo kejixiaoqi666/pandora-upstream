@@ -15,6 +15,11 @@ export const UPGRADE_STATUSES = ['sent', 'staged', 'succeeded', 'failed', 'rolle
 
 export type UpgradeStatus = (typeof UPGRADE_STATUSES)[number]
 
+/** 最近一次在线升级任务（服务器的是各台机器汇总的，机器的是它自己的）；没升过为 null */
+const lastUpgradeSchema = z
+  .object({ status: z.enum(UPGRADE_STATUSES), target_version: z.string(), reason_code: z.string().nullable(), updated_at: iso })
+  .nullable()
+
 export const serverSchema = z.object({
   id: uuid,
   name: z.string(),
@@ -61,9 +66,7 @@ export const serverSchema = z.object({
   metrics_at: iso.nullable(),
   binary_sha256: z.string().nullable(),
   upgrade: z.object({ available: z.boolean(), target_version: z.string().nullable(), reason: z.string().nullable() }),
-  last_upgrade: z
-    .object({ status: z.enum(UPGRADE_STATUSES), target_version: z.string(), reason_code: z.string().nullable(), updated_at: iso })
-    .nullable(),
+  last_upgrade: lastUpgradeSchema,
 })
 
 // 三个列表 Go 侧都以空切片起步，不会是 null，按严格数组写
@@ -114,6 +117,8 @@ export const serverInstance = z.object({
   capabilities: list(z.object({ code: z.string(), label: z.string(), supported: z.boolean(), reason: z.string() })),
   /** 最近一拍心跳报的出站组成员健康（只在面板内存）：up=false 表示节点连续检查失败、正跳过它。离线或没用出站组为空 */
   outbound_groups: list(z.object({ node_id: z.string(), group: z.string(), member: z.string(), up: z.boolean() })),
+  /** 这台机器最近一次在线升级任务（升级按机器下发）；没升过为 null */
+  last_upgrade: lastUpgradeSchema,
 })
 
 export const serverInstancesResponse = z.object({ instances: list(serverInstance) })

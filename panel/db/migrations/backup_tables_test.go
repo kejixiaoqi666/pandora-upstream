@@ -32,7 +32,7 @@ var coreTables = []string{
 	"plan_boosts", "plan_node_pools", "plan_versions", "plan_visible_groups", "plans", "plugin_hooks", "prices",
 	"purged_identities", "quota_balances", "quota_definitions", "referral_changes", "referrals",
 	"registration_sessions", "reseller_account_passwords", "reseller_applications", "resellers", "revenue_report_adjustments",
-	"route_group_members", "route_groups", "server_identities", "server_instance_nodes", "server_instances",
+	"route_group_members", "route_groups", "server_identities", "server_instance_nodes", "server_instance_upgrades", "server_instances",
 	"server_upgrades", "servers", "settings", "site_slots", "site_themes", "subscription_credentials",
 	"subscription_doh_keys", "subscription_domain_group_user_groups", "subscription_domain_groups",
 	"subscription_domains", "subscription_events", "subscription_trials", "subscription_usage_daily",

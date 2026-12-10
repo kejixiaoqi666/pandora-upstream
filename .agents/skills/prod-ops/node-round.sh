@@ -18,13 +18,14 @@
 # 文件（/var/lib/pandora-node-round/，目录 0755、文件 0644，巡检账号读得到；不含秘密）：
 #   round.env    VERSION SERIAL STARTED THREAD WAVE WAVE_AT WAVE_DONE GREEN PEAK_GREEN（时间都是 epoch 秒）
 #   wave<n>      第 n 波的服务器 id；base<n>.tsv 那一波开始时全部服务器的基线
-#   samples.tsv  最近 90 分钟的样本：epoch id 在线 在跑节点 在线用户 TCP连接 发送字节每秒（缺数据为 -）
+#   samples.tsv  最近 90 分钟的样本：epoch id 在线 在跑节点 在线用户 TCP连接 发送字节每秒 在线机器数（缺数据为 -）
 #   gate.env     AT VERDICT（ok|bad|paused|upgrading）BAD（逗号分隔的服务器 id）PROBLEMS GREEN PEAK_GREEN
 #   strikes.tsv  每台每项连续不健康的分钟数；failed-serials 失败过的发版序号
 #   dist/        轮次锁定的 pdnd-dist；pending-dist/ 轮次期间面板升级换下来的新包（upgrade.sh 放，见它的 hold_dist）
 #
 # 判坏（只判已升完的波次里的服务器；面板升级中、pandora-serve 起来不到 5 分钟时暂停计数，不清零）：
-#   硬故障连续 2 分钟：掉线（心跳超过 90 秒）、没有样本、在跑的节点比基线少
+#   硬故障连续 2 分钟：掉线（心跳超过 90 秒）、没有样本、在跑的节点比基线少、在线的机器比基线少
+#   （一个服务器 id 下可以有几台机器，在线升级逐台下发；服务器的心跳是任一台在就算在线，掉了一台只有这一项看得见）
 #   影响用户连续 10 分钟：在线用户、TCP 连接、发送速率，本机「现在 / 基线」低于对照组（还没升的服务器）比值的一半；
 #   对照组比值取各台「现在 / 基线」的中位数（偶数台取偏小的那个），只算基线够大的：一台的数离谱撑不动它。
 #   基线太小（用户 < 10、连接 < 50、发送 < 128 KiB/s）的那一项不判。没有对照组（最后一波）时对照比值按 1
@@ -93,7 +94,8 @@ cmd_unlease() {
 
 #--- 取样 ---
 # 每台就绪服务器一行：id、在线（心跳 90 秒内）、在跑的节点、5 分钟内的在线用户、最新的 TCP 连接数、发送速率（最近两个指标点，
-# 开机秒数之差与时间差相差超过 10 秒的不是同一台机器、或重启过，不算；开机秒数是取整的，加上传输延迟留 10 秒）
+# 开机秒数之差与时间差相差超过 10 秒的不是同一台机器、或重启过，不算；开机秒数是取整的，加上传输延迟留 10 秒）、
+# 在线的机器数（身份有效、90 秒内有心跳的 server_instances；机器心跳 45 秒一写）
 SAMPLE_SQL="SELECT s.id,
   CASE WHEN s.last_heartbeat_at > now() - interval '90 seconds' THEN 1 ELSE 0 END,
   (SELECT count(*) FROM nodes n WHERE n.server_id = s.id AND n.deleted_at IS NULL AND n.serving_status = 'active' AND n.runtime_status = 'running'),
@@ -102,7 +104,9 @@ SAMPLE_SQL="SELECT s.id,
   coalesce(m.c[1]::text, '-'),
   CASE WHEN m.x[2] IS NOT NULL AND m.x[1] >= m.x[2] AND m.t[1] > m.t[2]
          AND abs((m.u[1] - m.u[2]) - (m.t[1] - m.t[2])) <= 10
-    THEN ((m.x[1] - m.x[2]) / (m.t[1] - m.t[2]))::bigint::text ELSE '-' END
+    THEN ((m.x[1] - m.x[2]) / (m.t[1] - m.t[2]))::bigint::text ELSE '-' END,
+  (SELECT count(*) FROM server_instances si WHERE si.server_id = s.id AND si.last_heartbeat_at > now() - interval '90 seconds'
+     AND EXISTS (SELECT 1 FROM server_identities i WHERE i.instance_id = si.id AND i.status = 'active'))
 FROM servers s
 LEFT JOIN LATERAL (
   SELECT array_agg(tcp_conns ORDER BY recorded_at DESC) AS c, array_agg(net_tx_bytes ORDER BY recorded_at DESC) AS x,
@@ -116,7 +120,7 @@ take_sample() {
   local t rows
   t="$(now)"
   rows="$(psql_ro "$SAMPLE_SQL")" || { echo "取样失败（psql）" >&2; return 1; }
-  printf '%s\n' "$rows" | awk -F '\t' -v t="$t" 'NF >= 6 { print t "\t" $1 "\t" $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 }' >>"$DIR/samples.tsv"
+  printf '%s\n' "$rows" | awk -F '\t' -v t="$t" 'NF >= 6 { print t "\t" $1 "\t" $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" (NF >= 7 ? $7 : "-") }' >>"$DIR/samples.tsv"
   awk -F '\t' -v c="$((t - 5400))" '$1 >= c' "$DIR/samples.tsv" >"$DIR/samples.tsv.tmp"
   mv -f -- "$DIR/samples.tsv.tmp" "$DIR/samples.tsv"
 }
@@ -163,17 +167,17 @@ cmd_wave() {
   take_sample || true
   t="$(now)"
   printf '%s\n' "$ids" >"$DIR/wave$n"
-  # 基线：每台最近 30 分钟样本的平均（缺数据的不算），在跑的节点取最新一点
+  # 基线：每台最近 30 分钟样本的平均（缺数据的不算），在跑的节点与在线机器取最新一点
   awk -F '\t' -v c="$((t - 1800))" '
     $1 >= c {
-      id = $2; run[id] = $4
+      id = $2; run[id] = $4; mach[id] = (NF >= 8 ? $8 : "-")
       if ($5 != "-") { u[id] += $5; nu[id]++ }
       if ($6 != "-") { k[id] += $6; nk[id]++ }
       if ($7 != "-") { x[id] += $7; nx[id]++ }
       seen[id] = 1
     }
-    END { for (id in seen) printf "%s\t%s\t%s\t%s\t%s\n", id, run[id],
-            (nu[id] ? u[id] / nu[id] : "-"), (nk[id] ? k[id] / nk[id] : "-"), (nx[id] ? x[id] / nx[id] : "-") }
+    END { for (id in seen) printf "%s\t%s\t%s\t%s\t%s\t%s\n", id, run[id],
+            (nu[id] ? u[id] / nu[id] : "-"), (nk[id] ? k[id] / nk[id] : "-"), (nx[id] ? x[id] / nx[id] : "-"), mach[id] }
   ' "$DIR/samples.tsv" >"$DIR/base$n.tsv"
   kv_set "$DIR/round.env" "WAVE=$n" "WAVE_AT=$t" WAVE_DONE= GREEN=0
   echo "第 $n 波：$(printf '%s\n' "$ids" | wc -l) 台，基线已记"
@@ -268,7 +272,7 @@ cmd_gate() {
       BEGIN {
         for (w = 1; w <= waves; w++) {
           f = dir "/base" w ".tsv"
-          while ((getline l < f) > 0) { split(l, a, "\t"); br[w, a[1]] = a[2]; bv[w, a[1], 1] = a[3]; bv[w, a[1], 2] = a[4]; bv[w, a[1], 3] = a[5] }
+          while ((getline l < f) > 0) { n6 = split(l, a, "\t"); br[w, a[1]] = a[2]; bv[w, a[1], 1] = a[3]; bv[w, a[1], 2] = a[4]; bv[w, a[1], 3] = a[5]; bm[w, a[1]] = (n6 >= 6 ? a[6] : "-") }
           close(f)
           f = dir "/wave" w
           while ((getline l < f) > 0) inwave[l] = 1
@@ -276,9 +280,9 @@ cmd_gate() {
         }
         f = dir "/samples.tsv"
         while ((getline l < f) > 0) {
-          split(l, a, "\t"); if (a[1] < t - 300) continue
+          n8 = split(l, a, "\t"); if (a[1] < t - 300) continue
           id = a[2]
-          if (a[1] >= last[id]) { last[id] = a[1]; on[id] = a[3]; run[id] = a[4] }
+          if (a[1] >= last[id]) { last[id] = a[1]; on[id] = a[3]; run[id] = a[4]; mach[id] = (n8 >= 8 ? a[8] : "-") }
           for (m = 1; m <= 3; m++) if (a[m + 4] != "-") { s[id, m] += a[m + 4]; n[id, m]++ }
           ids[id] = 1
         }
@@ -306,6 +310,7 @@ cmd_gate() {
         if (!(id in ids)) hard = "没有样本（不在就绪服务器里或心跳表没有它）"
         else if (on[id] != 1) hard = "掉线（心跳超过 90 秒）"
         else if (run[id] < br[w, id]) hard = "在跑的节点 " run[id] "，基线 " br[w, id]
+        else if (mach[id] != "-" && bm[w, id] != "-" && mach[id] + 0 < bm[w, id] + 0) hard = "在线的机器 " mach[id] " 台，基线 " bm[w, id] " 台"
         c = (hard != "" ? old[id, "hard"] + 1 : 0); print "S\t" id "\thard\t" c
         if (c >= hs) print "B\t" id "\t" hard "（连续 " c " 分钟）"
         for (m = 1; m <= 3; m++) {

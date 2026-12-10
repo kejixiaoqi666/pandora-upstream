@@ -15,6 +15,15 @@ import (
 	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 )
 
+// oneUpgradeSession 是只有一台机器连着时它的升级事实。
+func oneUpgradeSession(m *Sessions, serverID uuid.UUID) (fleetsvc.SessionUpgradeInfo, bool) {
+	ss := m.UpgradeSessions(serverID)
+	if len(ss) != 1 {
+		return fleetsvc.SessionUpgradeInfo{}, false
+	}
+	return ss[0], true
+}
+
 func TestUpgradeFeatureNegotiated(t *testing.T) {
 	b := newFakeBackend()
 	m := NewSessionManager(b, nil, fastOptions())
@@ -50,11 +59,11 @@ func TestUpgradeFeatureNegotiated(t *testing.T) {
 		}
 	}
 
-	info, ok := m.UpgradeInfo(serverID)
+	info, ok := oneUpgradeSession(m, serverID)
 	if !ok {
 		t.Fatal("UpgradeInfo 应为 ok")
 	}
-	want := fleetsvc.SessionUpgradeInfo{UpgradeV1: true, BuildSerial: 42, Arch: "amd64"}
+	want := fleetsvc.SessionUpgradeInfo{InstanceID: serverID, UpgradeV1: true, BuildSerial: 42, Arch: "amd64"}
 	if info != want {
 		t.Fatalf("UpgradeInfo 得 %+v，要 %+v", info, want)
 	}
@@ -65,11 +74,11 @@ func TestUpgradeInfoOffline(t *testing.T) {
 	m := NewSessionManager(b, nil, fastOptions())
 	serverID := uuid.New()
 
-	_, ok := m.UpgradeInfo(serverID)
+	_, ok := oneUpgradeSession(m, serverID)
 	if ok {
 		t.Fatal("未开会话时 UpgradeInfo 应为 ok=false")
 	}
-	if m.SendUpgrade(serverID, fleetsvc.UpgradeCommand{JobID: uuid.New()}) {
+	if m.SendUpgrade(serverID, serverID, fleetsvc.UpgradeCommand{JobID: uuid.New()}) {
 		t.Fatal("未开会话时 SendUpgrade 应为 false")
 	}
 }
@@ -88,7 +97,7 @@ func TestSendUpgradeRequiresFeature(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 
-	info, ok := m.UpgradeInfo(serverID)
+	info, ok := oneUpgradeSession(m, serverID)
 	if !ok {
 		t.Fatal("UpgradeInfo 应为 ok")
 	}
@@ -101,7 +110,7 @@ func TestSendUpgradeRequiresFeature(t *testing.T) {
 
 	_ = nextNow(t, s, time.Second) // Welcome
 
-	if m.SendUpgrade(serverID, fleetsvc.UpgradeCommand{JobID: uuid.New()}) {
+	if m.SendUpgrade(serverID, serverID, fleetsvc.UpgradeCommand{JobID: uuid.New()}) {
 		t.Fatal("未协商 upgrade_v1 时 SendUpgrade 应为 false")
 	}
 	for _, o := range pending(s) {
@@ -133,7 +142,7 @@ func TestSendUpgradeEnqueues(t *testing.T) {
 		BinaryURL:        "https://panel.example.com/pdnd/bin/pandora-native-linux-amd64",
 		ConfirmWithinSec: 180,
 	}
-	if !m.SendUpgrade(serverID, cmd) {
+	if !m.SendUpgrade(serverID, serverID, cmd) {
 		t.Fatal("SendUpgrade 应为 true")
 	}
 
@@ -179,11 +188,11 @@ func TestSendUpgradeAfterTombstone(t *testing.T) {
 
 	m.Tombstone(serverID, "x")
 
-	_, ok := m.UpgradeInfo(serverID)
+	_, ok := oneUpgradeSession(m, serverID)
 	if ok {
 		t.Fatal("Tombstone 后 UpgradeInfo 应为 ok=false")
 	}
-	if m.SendUpgrade(serverID, fleetsvc.UpgradeCommand{JobID: uuid.New()}) {
+	if m.SendUpgrade(serverID, serverID, fleetsvc.UpgradeCommand{JobID: uuid.New()}) {
 		t.Fatal("Tombstone 后 SendUpgrade 应为 false")
 	}
 
@@ -234,7 +243,7 @@ func TestOpenFailsWhenUpgradeOutcomeUnrecorded(t *testing.T) {
 	if _, err := m.Open(context.Background(), serverID, Hello{Features: []string{FeatureUpgradeV1}}); !errors.Is(err, ErrUpgradeOutcomeUnrecorded) {
 		t.Fatalf("应建流失败，得 %v", err)
 	}
-	if _, ok := m.UpgradeInfo(serverID); ok {
+	if _, ok := oneUpgradeSession(m, serverID); ok {
 		t.Fatal("建流失败后不应留着会话")
 	}
 

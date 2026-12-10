@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
@@ -49,6 +50,8 @@ type InstanceView struct {
 	Capabilities []CapabilityView
 	// OutboundGroups 是这台机器最近一拍心跳报的出站组成员健康（只在内存）；没有在途会话或没用组为空
 	OutboundGroups []NodeGroupMember
+	// LastUpgrade 是这台机器最近一次在线升级任务（server_instance_upgrades 按机器建）；没升过为 nil
+	LastUpgrade *fleetsvc.ServerUpgradeJob
 }
 
 // InstanceNodeSummary 是一台机器上节点的汇总：运行状态按这台机器最近一拍心跳，配置按这台机器的回执。
@@ -88,6 +91,10 @@ func (s *Service) ServerInstances(ctx context.Context, serverID uuid.UUID) ([]In
 	if err != nil {
 		return nil, err
 	}
+	jobs, err := s.fleet.InstanceUpgradeJobs(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]InstanceView, len(rows))
 	for i, r := range rows {
 		v := InstanceView{
@@ -95,6 +102,9 @@ func (s *Service) ServerInstances(ctx context.Context, serverID uuid.UUID) ([]In
 			IdentityExpiry: r.IdentityExpiry, CreatedAt: r.CreatedAt, Transport: transports[r.ID].Current,
 			ConfiguredTransports: append([]string{}, transports[r.ID].Configured...),
 			Nodes:                sums[r.ID],
+		}
+		if j, ok := jobs[r.ID]; ok {
+			v.LastUpgrade = &j
 		}
 		if f, ok := transports[r.ID]; ok {
 			v.Capabilities = capabilitiesOf(f)

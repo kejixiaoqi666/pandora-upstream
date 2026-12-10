@@ -125,10 +125,14 @@ func newSession(ctx context.Context, m *Sessions, serverID uuid.UUID, id string,
 		s.auditV1 = true
 	}
 	s.dnsProviders, s.dnsKnown = parseDNSProviders(h.Features)
+	// InstanceID 在 UpgradeSessions 里按 s.instanceID 填（登记时才定下）
+	ai := agentInfo(h)
 	s.upgrade = fleetsvc.SessionUpgradeInfo{
-		UpgradeV1:   slices.Contains(s.features, FeatureUpgradeV1),
-		BuildSerial: h.BuildSerial,
-		Arch:        strings.ToLower(strings.TrimSpace(h.Host.Arch)),
+		UpgradeV1:    slices.Contains(s.features, FeatureUpgradeV1),
+		BuildSerial:  h.BuildSerial,
+		Arch:         strings.ToLower(strings.TrimSpace(h.Host.Arch)),
+		AgentVersion: ai.AgentVersion,
+		BinarySHA256: ai.BinarySHA256,
 	}
 	s.transport = h.Transport
 	s.configuredTransports = slices.Clone(h.ConfiguredTransports)

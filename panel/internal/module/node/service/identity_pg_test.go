@@ -54,14 +54,14 @@ func (f *fakeTombstones) TombstoneInstance(serverID, instanceID uuid.UUID, reaso
 	f.instances = append(f.instances, instanceID.String()+":"+reason)
 }
 
-// UpgradeInfo：fakeTombstones 只关心 Tombstone，升级查询给空实现。
-func (f *fakeTombstones) UpgradeInfo(uuid.UUID) (fleetsvc.SessionUpgradeInfo, bool) {
-	return fleetsvc.SessionUpgradeInfo{}, false
-}
+// UpgradeSessions：fakeTombstones 只关心 Tombstone，升级查询给空实现。
+func (f *fakeTombstones) UpgradeSessions(uuid.UUID) []fleetsvc.SessionUpgradeInfo { return nil }
 
 // SendUpgrade：fakeTombstones 只关心 Tombstone，下发升级给空实现。
-func (f *fakeTombstones) SendUpgrade(uuid.UUID, fleetsvc.UpgradeCommand) bool { return false }
-func (f *fakeTombstones) Transports(uuid.UUID) map[uuid.UUID]string           { return nil }
+func (f *fakeTombstones) SendUpgrade(uuid.UUID, uuid.UUID, fleetsvc.UpgradeCommand) bool {
+	return false
+}
+func (f *fakeTombstones) Transports(uuid.UUID) map[uuid.UUID]string { return nil }
 func (f *fakeTombstones) TransportFacts(uuid.UUID) map[uuid.UUID]SessionTransportFacts {
 	return nil
 }

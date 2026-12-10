@@ -19,7 +19,7 @@ const UpgradeDeadline = UpgradeConfirmWithinSec*time.Second + 10*time.Minute
 // UpgradeBatchMax 是一次批量发起最多的服务器数。
 const UpgradeBatchMax = 50
 
-// 任务状态（server_upgrades.status）。sent、staged 是未结束，其余是结束态。
+// 任务状态（server_instance_upgrades.status）。sent、staged 是未结束，其余是结束态。
 const (
 	UpgradeSent       = "sent"
 	UpgradeStaged     = "staged"
@@ -74,14 +74,18 @@ type UpgradeCommand struct {
 	ConfirmWithinSec    uint32
 }
 
-// SessionUpgradeInfo 是在途会话里与升级有关的 Hello 事实（建流时定下，会话期间不变）。
+// SessionUpgradeInfo 是一台机器在途会话里与升级有关的 Hello 事实（建流时定下，会话期间不变）。
 type SessionUpgradeInfo struct {
+	// InstanceID 是这条会话所属的机器（server_instances 的 id；主实例的等于服务器 id）
+	InstanceID uuid.UUID
 	// UpgradeV1：双方协商出了 upgrade_v1
 	UpgradeV1 bool
 	// BuildSerial 是节点二进制的发版序号（Hello.build_serial；开发构建为 0）
 	BuildSerial uint64
 	// Arch 是节点自报的架构（Hello.host.arch，即 runtime.GOARCH，已转小写去空白）
 	Arch string
+	// AgentVersion、BinarySHA256 是这台机器自报的版本与二进制摘要（node 规整过，摘要是 64 位小写 hex）；没报为 nil
+	AgentVersion, BinarySHA256 *string
 }
 
 // PdndTarget 是面板托管的发布包给出的目标版本（pdnd_manifest.go 的 PdndTarget）。面板不验签，信任根在节点。
@@ -109,7 +113,8 @@ type PdndTargetArtifact struct {
 	Reason    string
 }
 
-// ServerUpgradeOption 是一台服务器现在能不能在线升级（后台列表与详情）。
+// ServerUpgradeOption 是一台服务器现在能不能在线升级（后台列表与详情）：连着的机器里有一台能升就能升，
+// 都不能时 Reason 取最要紧的那台的原因（serverUpgradeOption）。
 type ServerUpgradeOption struct {
 	Available bool
 	// TargetVersion 是目标版本；清单读不出来时为空
@@ -118,7 +123,7 @@ type ServerUpgradeOption struct {
 	Reason string
 }
 
-// ServerUpgradeJob 是一台服务器最近一次升级任务（后台列表与详情）。
+// ServerUpgradeJob 是一次升级任务的显示：一台机器最近一次的，或一台服务器最近一次发起（各台机器的任务汇总，见 rollupJobs）。
 type ServerUpgradeJob struct {
 	ID            uuid.UUID
 	Status        string
@@ -128,7 +133,7 @@ type ServerUpgradeJob struct {
 	UpdatedAt time.Time
 }
 
-// UpgradeResult 是批量发起里一台服务器的结果。
+// UpgradeResult 是批量发起里一台服务器的结果：给它的至少一台机器建了任务并排上了发送就是 OK。
 type UpgradeResult struct {
 	ServerID uuid.UUID
 	OK       bool

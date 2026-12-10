@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # 节点在线升级（RUNBOOK 第 17 章）：在运维 orb 里经 ssh prod 在面板机本机调后台接口（127.0.0.1:9001，不经公网与 nginx），
-# 对指定服务器发起在线升级、等结局，再查 server_upgrades 与在线情况；出事时说清楚，要回退时上节点机装回旧版。
+# 对指定服务器发起在线升级、等结局，再查 server_instance_upgrades 与在线情况；出事时说清楚，要回退时上节点机装回旧版。
 #
 #   node-upgrade.sh list                    全部服务器：在线、版本、能不能升、最近一次升级、在跑的节点数，及面板发布包里的目标版本（只读）
 #   node-upgrade.sh upgrade <服务器 id>...   对这几台发起在线升级（一次最多 50 台），等每台的结局，再观察 PANDORA_NODE_UPGRADE_SETTLE 秒
 #                                           （缺省 300）看还在不在线
 #   node-upgrade.sh status <服务器 id>...    只读复查：在线、二进制还是不是升级后的那个、在跑的节点数有没有比升级前少（观察期巡检用）
-#   node-upgrade.sh rollback <服务器 id>     上节点机按 RUNBOOK 17.3 装回 .prev（root 口令取 secret NODE_SSH_PASSWORD），等它重新连上面板
+#   node-upgrade.sh rollback <服务器 id>     上节点机按 RUNBOOK 17.3 装回 .prev（root 口令取 secret NODE_SSH_PASSWORD），等它重新连上面板；
+#                                           一个服务器 id 下有几台机器时只回退主机器（面板只记了它的地址），其余几台交人（退出码 3）
+#
+# 一个服务器 id 下可以有几台机器（后台「服务器 → 机器」）：在线升级给每台能升的机器各发一条任务，服务器的「可升到」是有一台能升，
+# 「最近一次升级」是几台汇总的（全部成功才是 succeeded，有一台失败、超时或装回旧版就显示那一台的结局）；server_instance_upgrades 一台机器一行。
 #
 # 一轮（release skill 第 4 节）：节点端一个版本，三波升完，面板机上的健康闸（node-round.sh）每分钟盯着
 #   node-upgrade.sh round-start             开一轮：锁定面板发布包里的节点端（之后面板升级不换它），选 5 台金丝雀（固定试点
@@ -144,12 +148,12 @@ night_guard() {
 
 row() { jq -c --arg id "$1" '.servers[] | select(.id == $id)' <<<"$2"; }
 
-upgrade_rows() { # 最近的 server_upgrades（root 只读事务）；地址换成 <地址>，结果可以直接贴进报告
+upgrade_rows() { # 最近的 server_instance_upgrades，一台机器一行（root 只读事务；在线升级按机器下发）；地址换成 <地址>，结果可以直接贴进报告
   local ids
   ids="$(printf "'%s'," "$@")"
-  ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA -F ' | ' -c \"SELECT s.name, u.status, coalesce(u.reason_code, '-'), coalesce(left(u.detail, 200), '-'), coalesce(u.from_version, '-'), u.target_version, to_char(u.created_at AT TIME ZONE 'Asia/Shanghai', 'MM-DD HH24:MI'), coalesce(to_char(u.finished_at AT TIME ZONE 'Asia/Shanghai', 'MM-DD HH24:MI'), '-') FROM server_upgrades u JOIN servers s ON s.id = u.server_id WHERE u.server_id IN (${ids%,}) ORDER BY u.created_at DESC LIMIT $(($# * 2))\"" \
+  ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA -F ' | ' -c \"SELECT s.name, coalesce(si.hostname, left(si.id::text, 8)) || CASE WHEN si.id = s.id THEN '（主）' ELSE '' END, u.status, coalesce(u.reason_code, '-'), coalesce(left(u.detail, 200), '-'), coalesce(u.from_version, '-'), u.target_version, to_char(u.created_at AT TIME ZONE 'Asia/Shanghai', 'MM-DD HH24:MI'), coalesce(to_char(u.finished_at AT TIME ZONE 'Asia/Shanghai', 'MM-DD HH24:MI'), '-') FROM server_instance_upgrades u JOIN servers s ON s.id = u.server_id JOIN server_instances si ON si.id = u.instance_id WHERE u.server_id IN (${ids%,}) AND u.created_at > now() - interval '1 day' ORDER BY u.created_at DESC, s.name, si.created_at LIMIT $(($# * 20))\"" \
     | sed -E 's#[a-z]+://[^ |]+#<地址>#g; s#([0-9]{1,3}\.){3}[0-9]{1,3}#<IP>#g' \
-    || echo "（读 server_upgrades 失败）"
+    || echo "（读 server_instance_upgrades 失败）"
 }
 
 cmd_list() {
@@ -292,7 +296,7 @@ cmd_upgrade() {
   [ ${#failed[@]} = 0 ] || [ "$worst" -ge 2 ] || worst=2
   [ ${#trouble[@]} = 0 ] || worst=3
 
-  echo "server_upgrades（最近，北京时间）："
+  echo "server_instance_upgrades（最近，北京时间）："
   upgrade_rows "${todo[@]}"
   case "$worst" in
     0) say "结论：成功（$okn 台升到 $target）" ;;
@@ -351,6 +355,11 @@ cmd_status() {
   say "结论：正常"
 }
 
+# 这台服务器下身份有效的机器数（root 只读事务）
+machine_count() {
+  ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA -c \"SELECT count(*) /* machines */ FROM server_instances si WHERE si.server_id = '$1' AND EXISTS (SELECT 1 FROM server_identities i WHERE i.instance_id = si.id AND i.status = 'active')\""
+}
+
 cmd_rollback() {
   [ $# = 1 ] || die "rollback 一次一台" 64
   ids_arg "$1"
@@ -363,6 +372,14 @@ cmd_rollback() {
   name="$(jq -r .name <<<"$r")"
   host="${NODE_SSH_HOST:-$(jq -r '.public_ipv4 // .public_ipv6 // .ddns_host // .hostname // empty' <<<"$r")}"
   [ -n "$host" ] || die "$name 没有记录地址：设 NODE_SSH_HOST 再跑" 3
+  local machines
+  # 查不到几台机器时不当成一台：照样先回退主机器，结尾以 3 交人核对其余机器
+  machines="$(machine_count "$id" 2>/dev/null)" && [[ "$machines" =~ ^[0-9]+$ ]] || machines=
+  if [ -z "$machines" ]; then
+    say "查不到 $name 下有几台机器：先回退主机器，其余机器要人核对"
+  elif [ "$machines" -gt 1 ]; then
+    say "$name 下有 $machines 台机器：这里只回退主机器，另外 $((machines - 1)) 台面板没记登录地址，要人处理"
+  fi
   say "$name：上节点机装回 .prev"
   tmp="$(mktemp -d)"
   trap 'rm -rf -- "$tmp"; logout' EXIT
@@ -401,6 +418,11 @@ NODE
     sleep "$poll"
     fetch_servers; r="$(row "$id" "$ALL")"
     if [ "$(jq -r .heartbeat_online <<<"$r")" = true ] && [ "$(jq -r '.binary_sha256 // ""' <<<"$r")" = "$prev" ]; then
+      if [ -z "$machines" ]; then
+        die "$name 的主机器已回到旧版（$(jq -r '.agent_version // "—"' <<<"$r")）并在线；查不到这台服务器下有几台机器：在后台「服务器 → 机器」核对有没有别的机器要回退，经 Komari 或按 RUNBOOK 17.3 逐台回退，告诉 xiaobai" 3
+      elif [ "$machines" -gt 1 ]; then
+        die "$name 的主机器已回到旧版（$(jq -r '.agent_version // "—"' <<<"$r")）并在线；另外 $((machines - 1)) 台加进来的机器没回退：在后台「服务器 → 机器」看它们的地址与版本，经 Komari 或按 RUNBOOK 17.3 逐台回退，告诉 xiaobai" 3
+      fi
       say "结论：$name 已回到旧版（$(jq -r '.agent_version // "—"' <<<"$r")）并在线"
       exit 0
     fi

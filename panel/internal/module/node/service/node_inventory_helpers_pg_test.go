@@ -107,6 +107,9 @@ func (e *invEnv) cleanup(t *testing.T) {
 		args []any
 	}{
 		{`DELETE FROM nodes WHERE name LIKE ? OR server_id IN (SELECT id FROM servers WHERE name LIKE ?)`, []any{like, like}},
+		// 升级用例给服务器建了机器行（任务的外键要它）；任务随服务器级联删，机器行对服务器是 RESTRICT，先删任务再删机器
+		{`DELETE FROM server_instance_upgrades WHERE server_id IN (SELECT id FROM servers WHERE name LIKE ?)`, []any{like}},
+		{`DELETE FROM server_instances WHERE server_id IN (SELECT id FROM servers WHERE name LIKE ?)`, []any{like}},
 		{`DELETE FROM servers WHERE name LIKE ?`, []any{like}},
 		{`DELETE FROM node_pools WHERE code LIKE ?`, []any{like}},
 	} {

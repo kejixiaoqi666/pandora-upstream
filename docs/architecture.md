@@ -151,7 +151,7 @@ nodeapi/                         buf 生成的 Go 代码，单独的 Go module�
 | giftcard | gift_card_templates、gift_card_prizes、gift_card_codes、gift_card_redemptions、gift_card_batches | 发放调 subscription、ledger 的 service |
 | subscription | subscriptions、subscription_events、subscription_credentials、quota_balances（含本期赠送 bonus_value，00053）、traffic_reset_logs、subscription_usage_daily、subscription_fetch_log、subscription_trials、subscription_domain_groups、subscription_domains、subscription_domain_group_user_groups（订阅域名分组，00048） | 状态口径（生效、可救回、已停用）只在这里定义；节点上报的扣量调它的批量扣量方法 |
 | node | servers、server_identities、server_instances、server_instance_nodes、server_peer_loss_hourly、bootstrap_tokens、nodes、node_pools、node_pool_members、node_pool_user_groups（界面叫权限组）、node_outbounds、node_routes、route_groups、route_group_members、node_metrics、node_relays（中转节点，00045）、node_ech_keys（ECH 密钥，00045）、node_self_certs、node_cover_hosts、chain_groups、chain_members、chain_member_usage_hourly（链式组）、ip_intel_datasets、ip_intel_status | 后台编排、gRPC 会话、接入、流量上报的入口与重试（入账本身在 usage）。设计里的 node_configs、node_config_applications、node_user_traffic_daily、node_tasks 没有建：配置文档每次由节点与路由表现算，应用结果按会话回执记在 nodes 上 |
-| fleet | node_ca（面板 CA）、server_upgrades（在线升级任务，00060） | 从 node 拆出：节点 CA、一键安装脚本与二进制分发、在线升级。与 node 只经端口互调（`fleet/service/ports.go`、`node/service/fleet_port.go`） |
+| fleet | node_ca（面板 CA）、server_instance_upgrades（在线升级任务，一台机器一行，00226；旧表 server_upgrades 只留给上一版程序，下一版删） | 从 node 拆出：节点 CA、一键安装脚本与二进制分发、在线升级。与 node 只经端口互调（`fleet/service/ports.go`、`node/service/fleet_port.go`） |
 | usage | node_traffic_reports、node_traffic_report_keys、node_traffic_hourly、node_user_traffic_hourly、node_usage_daily、node_alive_ips | 从 node 拆出：流量入账（在 node 的上报事务里调 subscription 扣量）、在线 IP 与设备键、用量历史与压缩 |
 | security | guard_*（站点风控：规则、判定、命中、拉取与探测统计、内鬼账号、网关历史）、node_defense_*（节点防御：策略、规则包与签名钥、来源统计、状态） | 站点风控、人机挑战、行为评分、自动封禁、节点防御。明细见 `.agents/rules/module-security.md` |
 | access | access_daily、access_packed_daily、access_relay_daily、access_origins、access_windows、access_gaps、access_status、audit_names、audit_reports、audit_daily | 节点上报的访问留证；总开关 `security.access_evidence`，缺省关。audit_* 是分流规则审计（00178 建表、00208 加追加写守卫与清理函数；规则上的引用列 node_routes.audit_id 归 node，保存时经 access 登记审计名）：节点按（订阅, 审计编号）计命中次数上报，没有单独开关 |
@@ -461,6 +461,7 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | 节点进程 | 验签 → 解析 → 本机架构 → serial → 下载（https，5 分钟、128 MiB）→ 核摘要，暂存到 `/var/lib/pandora-native/upgrade/`，最后写 `request`；回 STAGED 或 FAILED + 原因码 |
 | root 助手 | `pandora-native-upgrade.path` 触发 `pandora-native upgrade-apply`：把暂存件以 O_NOFOLLOW、只认普通文件、有上限的方式拷进 root 0700 工作区再用自己内置的公钥与 build_serial 验一遍；留 `.prev`、换上新版、重启，在确认时限（面板给 180 秒）内等新进程拿到 Welcome 后写的 `healthy`，等不到就装回 `.prev`（ROLLED_BACK + `confirm_timeout`）。被打断后（含确认窗口里整机重启）由 `.prev` 跑助手、按当前二进制摘要续做，不来回循环：那时装着的新版可能一启动就崩 |
 | 结局 | 失败与回退写结果文件，经 Hello 的 `last_upgrade` 或会话里的 UpgradeReport 报给面板。成功不靠回报：面板看新 Hello 的 binary_sha256 等于目标 |
+| 多台机器 | 一个服务器下的每台机器（`server_instances`）各建一条任务（`server_instance_upgrades`，迁移 00226）、各经自己的会话下发、只对账自己的回报与 Hello；后台服务器上的「最近一次升级」汇总各台，机器列表各显示各的（用户 12-10 定，此前只发给主实例） |
 | 原因码 | `download_failed`、`sha256_mismatch`、`signature_invalid`、`manifest_invalid`、`serial_not_newer`、`busy`、`apply_failed`、`confirm_timeout`、`rollback_failed`，两端同一张表 |
 
 密钥生成、轮换与手动回退见 `panel/deploy/RUNBOOK.md`「节点在线升级与签名密钥」。

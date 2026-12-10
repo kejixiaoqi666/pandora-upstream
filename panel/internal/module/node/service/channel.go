@@ -113,10 +113,10 @@ type SessionControl interface {
 	Tombstone(serverID uuid.UUID, reason string)
 	// TombstoneInstance 只给这台服务器下某一台机器的在途流发 Command.tombstone 再关闭；没有在途流时什么也不做。
 	TombstoneInstance(serverID, instanceID uuid.UUID, reason string)
-	// UpgradeInfo 返回这台服务器在途会话的升级事实；没有在途会话（或会话在结束中）时 ok 为 false。
-	UpgradeInfo(serverID uuid.UUID) (info fleetsvc.SessionUpgradeInfo, ok bool)
-	// SendUpgrade 给这台服务器的在途会话排一条 Command.upgrade；没有在途会话、没协商 upgrade_v1、会话在结束中或队列满时返回 false。
-	SendUpgrade(serverID uuid.UUID, cmd fleetsvc.UpgradeCommand) bool
+	// UpgradeSessions 返回这台服务器每台连着的机器的升级事实（主实例在前）；没有在途会话时为空。
+	UpgradeSessions(serverID uuid.UUID) []fleetsvc.SessionUpgradeInfo
+	// SendUpgrade 给这台服务器这台机器的在途会话排一条 Command.upgrade；没有在途会话、没协商 upgrade_v1、会话在结束中或队列满时返回 false。
+	SendUpgrade(serverID, instanceID uuid.UUID, cmd fleetsvc.UpgradeCommand) bool
 	// Transports 返回这台服务器各在途会话（按实例 id）实际走的通道（TransportGRPC 等）；没有在途会话返回空表。
 	Transports(serverID uuid.UUID) map[uuid.UUID]string
 	// TransportFacts 返回各在途机器的当前通道与已配置通道；只含在线会话。

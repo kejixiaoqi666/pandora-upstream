@@ -13,10 +13,10 @@ type fakeServers struct{ base string }
 func (fakeServers) UpgradeServers(context.Context, []uuid.UUID) ([]UpgradeServer, error) {
 	panic("不该调")
 }
-func (fakeServers) UpgradeSession(uuid.UUID) (SessionUpgradeInfo, bool) { panic("不该调") }
-func (fakeServers) SendUpgrade(uuid.UUID, UpgradeCommand) bool          { panic("不该调") }
-func (fakeServers) ServerChanged(context.Context, uuid.UUID)            { panic("不该调") }
-func (f fakeServers) InstallBaseURL(context.Context) string             { return f.base }
+func (fakeServers) UpgradeSessions(uuid.UUID) []SessionUpgradeInfo        { panic("不该调") }
+func (fakeServers) SendUpgrade(uuid.UUID, uuid.UUID, UpgradeCommand) bool { panic("不该调") }
+func (fakeServers) ServerChanged(context.Context, uuid.UUID)              { panic("不该调") }
+func (f fakeServers) InstallBaseURL(context.Context) string               { return f.base }
 
 func TestPdndDownloadBase(t *testing.T) {
 	s := &Service{}

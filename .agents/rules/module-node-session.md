@@ -41,4 +41,4 @@ globs:
 - 建流对齐合批（`service/session_align.go`）：同一时段到达的建流共用一次 `ServerConfigs` + `Rosters`，批串行（同时只有一批读库）、一批一对序号（先配置后名单）；批的 ctx 用 `context.WithoutCancel` 派生，单条流断开不连累同批。`AlignTimeout`（缺省 10s）既是等待者的总时限（到期 `ErrAlignBusy`）也是一批读库的时限；没有并发数参数，不要再加逐流的对齐读。
 
 ## 在线升级
-- 面板侧的发布包检查、能不能升、任务状态机与 `server_upgrades` 在 fleet 模块（`module-fleet.md`）。node 只管会话那一侧：Hello 时记下 `build_serial` 与 arch（只在会话状态里，不落库）、经会话排 `Command.upgrade`、把 `UpgradeReport` 与 Hello 自报的结果交给 fleet（`service/session_upgrade.go`、`service/fleet_port.go`）；任务 `node:upgrade_watch` 仍挂在 node 的 `task/task.go`，调 fleet 标超时。
+- 面板侧的发布包检查、能不能升、任务状态机与 `server_instance_upgrades` 在 fleet 模块（`module-fleet.md`）。node 只管会话那一侧：Hello 时记下 `build_serial`、arch、版本与二进制摘要（只在会话状态里，不落库）、按机器给出会话事实（`Sessions.UpgradeSessions`）、经那台机器的会话排 `Command.upgrade`（`SendUpgrade(服务器, 机器)`）、把 `UpgradeReport` 与 Hello 自报的结果连同机器 id（会话 ctx 里的实例，`instanceOrMain`）交给 fleet（`service/session_upgrade.go`、`service/fleet_port.go`）；每台机器的 Hello 都对账自己的任务，只有主实例写 `servers` 行上的版本与摘要（`session_store.go` 的 `RecordHello`）；任务 `node:upgrade_watch` 仍挂在 node 的 `task/task.go`，调 fleet 标超时。

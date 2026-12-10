@@ -14,6 +14,15 @@ import (
 	"github.com/aegispanel/aegis/internal/module/node/service"
 )
 
+// oneUpgradeSession 是只有一台机器连着时它的升级事实。
+func oneUpgradeSession(m *service.Sessions, serverID uuid.UUID) (fleetsvc.SessionUpgradeInfo, bool) {
+	ss := m.UpgradeSessions(serverID)
+	if len(ss) != 1 {
+		return fleetsvc.SessionUpgradeInfo{}, false
+	}
+	return ss[0], true
+}
+
 func TestSessionUpgradeRoundTrip(t *testing.T) {
 	b := newFakeBackend()
 	client, m := startControl(t, b, testSessionOpt, true)
@@ -40,10 +49,10 @@ func TestSessionUpgradeRoundTrip(t *testing.T) {
 		t.Fatalf("features=%v", wel.GetWelcome().GetFeatures())
 	}
 	waitFor(t, 2*time.Second, func() bool {
-		info, ok := m.UpgradeInfo(testServerID)
+		info, ok := oneUpgradeSession(m, testServerID)
 		return ok && info.BuildSerial == 5 && info.Arch == "amd64"
 	}, "UpgradeInfo")
-	if !m.SendUpgrade(testServerID, fleetsvc.UpgradeCommand{
+	if !m.SendUpgrade(testServerID, testServerID, fleetsvc.UpgradeCommand{
 		JobID: job, Manifest: []byte("{}"), Signature: []byte("{}"),
 		BinaryURL: "https://panel.example.com/pdnd/bin/pandora-native-linux-amd64", ConfirmWithinSec: 180,
 	}) {
@@ -148,7 +157,7 @@ func TestSessionUpgradeNotNegotiated(t *testing.T) {
 	}
 	drainWelcome(t, stream)
 	job := uuid.New()
-	if m.SendUpgrade(testServerID, fleetsvc.UpgradeCommand{
+	if m.SendUpgrade(testServerID, testServerID, fleetsvc.UpgradeCommand{
 		JobID: job, Manifest: []byte("{}"), Signature: []byte("{}"),
 		BinaryURL: "https://panel.example.com/pdnd/bin/pandora-native-linux-amd64", ConfirmWithinSec: 180,
 	}) {

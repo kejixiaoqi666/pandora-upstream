@@ -223,21 +223,6 @@ func (m *Sessions) sessionsOf(serverID uuid.UUID) []*Session {
 	return out
 }
 
-// primary 是这台服务器「代表」的那条会话：主实例（实例 id 等于服务器 id）优先，否则实例 id 最小的。
-// 只给「一台服务器只能有一个答案」的地方用（在线升级的事实与命令）；没有在途会话返回 nil。
-func (m *Sessions) primary(serverID uuid.UUID) *Session {
-	ss := m.sessionsOf(serverID)
-	for _, s := range ss {
-		if s.instanceID == serverID {
-			return s
-		}
-	}
-	if len(ss) > 0 {
-		return ss[0]
-	}
-	return nil
-}
-
 // onlineIDs 是全部有在途会话的服务器 id（升序，便于测试与日志）。
 func (m *Sessions) onlineIDs() []uuid.UUID {
 	m.mu.Lock()

@@ -3,7 +3,7 @@ import { formatDateTime } from '../../../core/format'
 import { Button, ConfirmModal, QueryView } from '../../../ui'
 import { Row, RowList, SectionTitle, StatusDot } from '../../kit'
 import { InstallModal } from './InstallModal'
-import { groupHealthLines, type GroupHealthLine } from './upgrade'
+import { groupHealthLines, lastUpgradeLine, type GroupHealthLine } from './upgrade'
 import { instanceNodesLabel, missingCapabilities, transportLabel } from './logic'
 import { heartbeatLabel } from '../nodes/logic'
 import css from '../nodes/nodes.module.css'
@@ -65,7 +65,8 @@ function InstanceGroups({ lines }: { lines: GroupHealthLine[] }) {
   )
 }
 
-/** 机器行的附加行：节点汇总与证书到期一行，下面是能力清单与出站组健康；离线或没有会话的机器不写这两样 */
+/** 机器行的附加行：节点汇总与证书到期一行、这台机器最近一次在线升级（升级按机器下发，成功超过 24 小时不写），
+ * 下面是能力清单与出站组健康；离线或没有会话的机器不写这两样 */
 function instanceExtra(i: ServerInstance) {
   const info = [
     i.online ? instanceNodesLabel(i.nodes) : '',
@@ -73,12 +74,14 @@ function instanceExtra(i: ServerInstance) {
   ]
     .filter(Boolean)
     .join(' · ')
+  const upgrade = lastUpgradeLine(i)
   const missing = missingCapabilities(i)
   const groups = groupHealthLines(i)
-  if (!info && missing === null && groups.length === 0) return undefined
+  if (!info && !upgrade && missing === null && groups.length === 0) return undefined
   return (
     <>
       {info ? <div>{info}</div> : null}
+      {upgrade ? <div>{upgrade.text}</div> : null}
       {missing !== null ? <InstanceCapabilities missing={missing} /> : null}
       {groups.length > 0 ? <InstanceGroups lines={groups} /> : null}
     </>

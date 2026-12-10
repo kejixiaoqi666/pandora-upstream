@@ -134,44 +134,26 @@ func agentInfo(h Hello) repo.ServerAgentInfo {
 	}
 }
 
-// RecordHello 记 Hello：先记 Hello 带来的上一次升级结局；自报信息变了才写（自报信息不推，后台靠轮询）；
-// 最后心跳时间照写（建流即视为一拍心跳）；再按摘要对账在线升级任务。
+// RecordHello 记 Hello：先记 Hello 带来的这台机器上一次升级的结局；自报信息变了才写（自报信息不推，后台靠轮询）；
+// 最后心跳时间照写（建流即视为一拍心跳）；再按这台机器自报的摘要对账它的在线升级任务。
 //
 // 节点拿到 Welcome 就删本机的结局文件，所以结局记不上时返回 ErrUpgradeOutcomeUnrecorded，建流随之失败、不发 Welcome，
 // 节点留着文件重连再报；其余写失败只是展示数据，建流照常。
 func (s *Service) RecordHello(ctx context.Context, serverID uuid.UUID, h Hello, at time.Time) error {
-	// 服务器行上的版本与摘要、在线升级的对账只认主实例（升级任务发给主实例）；加进来的机器只记在自己的实例行，
-	// 免得它的自报信息盖掉主机的，让升级判定误判「已是目标」或把别人的任务判成功
-	inst, hasInst := instanceFrom(ctx)
-	main := !hasInst || inst == serverID
-	if !main {
-		if err := s.repo.UpdateInstanceAgent(ctx, inst, agentInfo(h)); err != nil {
-			return err
-		}
-		if err := s.touchInstanceBeat(ctx, inst, at); err != nil {
-			return err
-		}
-		if err := s.recordInstanceApplied(ctx, serverID, inst, h, at); err != nil {
-			return err
-		}
-		prev, found, err := s.repo.TouchServerHeartbeat(ctx, serverID, at)
-		if err != nil {
-			return err
-		}
-		if found && beatFlipsOnline(prev, at) {
-			s.serverChanged(ctx, realtime.OpUpdate, serverID)
-		}
-		return nil
-	}
+	// 升级任务按机器建（fleet 的 RequestUpgrades），每台机器只对账自己的任务（实例 id 在 ctx 里）
 	if h.LastUpgrade != nil {
 		if err := s.RecordUpgradeReport(ctx, serverID, *h.LastUpgrade, at); err != nil {
 			return fmt.Errorf("%w: %w", ErrUpgradeOutcomeUnrecorded, err)
 		}
 	}
-	if _, err := s.repo.UpdateServerAgent(ctx, serverID, agentInfo(h)); err != nil {
-		return err
+	// 服务器行上的版本与摘要只认主实例；加进来的机器只记在自己的实例行，免得几台机器的自报信息轮流盖掉服务器行
+	inst, hasInst := instanceFrom(ctx)
+	if !hasInst || inst == serverID {
+		if _, err := s.repo.UpdateServerAgent(ctx, serverID, agentInfo(h)); err != nil {
+			return err
+		}
 	}
-	// 多台机器共用一个服务器：服务器行上记的是最后一台报到的，每台自己的信息与心跳记在 server_instances
+	// 每台机器自己的信息与心跳记在 server_instances
 	if hasInst {
 		if err := s.repo.UpdateInstanceAgent(ctx, inst, agentInfo(h)); err != nil {
 			return err

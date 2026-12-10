@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# node-upgrade.sh 的契约用例：假 ssh（扮面板机上的后台接口、发布清单、server_upgrades，与节点机）加假 date，不连生产。
+# node-upgrade.sh 的契约用例：假 ssh（扮面板机上的后台接口、发布清单、server_instance_upgrades，与节点机）加假 date，不连生产。
 # 管：登不进后台（两步验证、人机验证）停下不发起；口令只走标准输入且转义正确；成功、节点自己装回旧版、超时、升级后掉线、
 # 不能升的服务器、夜里、令牌中途过期重新登录、status 发现二进制被换回、rollback 装回 .prev，各自的退出码与有没有发起升级。
 set -euo pipefail
@@ -65,8 +65,12 @@ if any(a.startswith("root@") for a in args):
     print("prev=" + "a" * 64); sys.exit(0)
 if "pdnd-manifest.json" in cmd:
     print(json.dumps({"version": "v9", "serial": 9})); sys.exit(0)
+if "/* machines */" in cmd:
+    if sc.get("machines_fail"):
+        print("psql: error: connection refused"); sys.exit(2)
+    print(sc.get("machines", 1)); sys.exit(0)
 if "psql.sh" in cmd:
-    print("s1 | succeeded | - | - | v8 | v9 | 12-10 10:00 | 12-10 10:03"); sys.exit(0)
+    print("s1 | VM-1（主） | succeeded | - | - | v8 | v9 | 12-10 10:00 | 12-10 10:03"); sys.exit(0)
 if "curl" not in cmd:
     sys.exit("假 ssh 不认识：" + cmd)
 def quoted(s):
@@ -248,6 +252,16 @@ setup "{\"rollback_id\": \"$A\"}"
 run 0 "k rollback 装回 .prev 并以旧版连上" rollback $A
 check "k 上了节点机" grep -qx node-rollback "$W/run/events.log"
 check "k 节点口令不在命令行参数里" bash -c '! grep -q node-pass "$0"' "$W/run/argv.log"
+
+setup "{\"rollback_id\": \"$A\", \"machines\": 3}"
+run 3 "k 多机服务器只回退了主机器：其余几台交人" rollback $A
+check "k 主机器照样回退" grep -qx node-rollback "$W/run/events.log"
+check "k 说明另外 2 台要人处理" grep -q '另外 2 台加进来的机器没回退' "$W/run/out"
+
+setup "{\"rollback_id\": \"$A\", \"machines_fail\": true}"
+run 3 "k 查不到几台机器：主机器照样回退，结尾交人" rollback $A
+check "k 查不到几台时主机器照样回退" grep -qx node-rollback "$W/run/events.log"
+
 setup "{\"rollback_id\": \"$A\", \"node_fail\": true}"
 run 3 "k 节点机上没有 .prev：交人" rollback $A
 

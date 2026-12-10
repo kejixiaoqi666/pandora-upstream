@@ -22,16 +22,18 @@ import (
 
 const upgradeWatchBatch = 500
 
-// upgradeFacts 是判断一台服务器能不能升级要的事实。
+// upgradeFacts 是判断一台机器能不能升级要的事实。
 type upgradeFacts struct {
-	Ready        bool
-	BinarySHA256 *string
-	Online       bool
-	Session      SessionUpgradeInfo
-	OpenJob      bool
+	// Ready 是服务器处于就绪状态
+	Ready bool
+	// Online：这台机器有在途会话（Session 才有值）
+	Online  bool
+	Session SessionUpgradeInfo
+	// OpenJob：这台机器有未结束的任务
+	OpenJob bool
 }
 
-// upgradeBlock 返回这台服务器要用的产物与不能升级的原因码（空串 = 能升级）。
+// upgradeBlock 返回这台机器要用的产物与不能升级的原因码（空串 = 能升级）。
 func upgradeBlock(t PdndTarget, f upgradeFacts) (PdndTargetArtifact, string) {
 	if f.OpenJob {
 		return PdndTargetArtifact{}, UpgradeBlockInProgress
@@ -59,13 +61,115 @@ func upgradeBlock(t PdndTarget, f upgradeFacts) (PdndTargetArtifact, string) {
 		}
 		return PdndTargetArtifact{}, reason
 	}
-	if f.BinarySHA256 != nil && *f.BinarySHA256 == art.SHA256 {
+	if f.Session.BinarySHA256 != nil && *f.Session.BinarySHA256 == art.SHA256 {
 		return PdndTargetArtifact{}, UpgradeBlockUpToDate
 	}
 	if f.Session.BuildSerial >= t.Serial {
 		return PdndTargetArtifact{}, UpgradeBlockSerialNotNewer
 	}
 	return art, ""
+}
+
+// machineUpgrade 是一台能升的机器与它要用的产物。
+type machineUpgrade struct {
+	Session  SessionUpgradeInfo
+	Artifact PdndTargetArtifact
+}
+
+// blockRank 定几台机器都不能升时服务器显示谁的原因：正在升级的最先，其次是要人处理的（不支持、架构、产物），已是最新的最后。
+func blockRank(reason string) int {
+	switch reason {
+	case UpgradeBlockInProgress:
+		return 0
+	case UpgradeBlockUpToDate, UpgradeBlockSerialNotNewer:
+		return 2
+	default:
+		return 1
+	}
+}
+
+// serverUpgradePlan 逐台连着的机器判能不能升，返回能升的（与 sessions 同序）；一台都不能时返回服务器的原因码。
+// open 是这台服务器下有未结束任务的机器。一台都没连着时按「没在线会话」判（有机器的任务没结束时仍是 in_progress）。
+// 没连着的机器不在这里：它们重新连上后服务器又显示「可升到」，下一次发起时补上。
+func serverUpgradePlan(t PdndTarget, m UpgradeServer, sessions []SessionUpgradeInfo, open map[uuid.UUID]bool) ([]machineUpgrade, string) {
+	if len(sessions) == 0 {
+		_, reason := upgradeBlock(t, upgradeFacts{Ready: m.Ready, OpenJob: len(open) > 0})
+		return nil, reason
+	}
+	var out []machineUpgrade
+	reason := ""
+	for _, si := range sessions {
+		art, r := upgradeBlock(t, upgradeFacts{Ready: m.Ready, Online: true, Session: si, OpenJob: open[si.InstanceID]})
+		if r == "" {
+			out = append(out, machineUpgrade{Session: si, Artifact: art})
+			continue
+		}
+		if reason == "" || blockRank(r) < blockRank(reason) {
+			reason = r
+		}
+	}
+	if len(out) > 0 {
+		return out, ""
+	}
+	return nil, reason
+}
+
+// upgradeRollbackFailed 是节点回报的「装回旧版失败」：要上机处理，汇总时排在别的失败前面。
+const upgradeRollbackFailed = "rollback_failed"
+
+// jobRank 定一次发起的几台机器汇总成服务器的结果时谁说了算：没结束的最先，其次是要人上机的（装回旧版失败、超时），
+// 再是失败、已装回旧版，全部成功才算成功。
+func jobRank(m model.ServerUpgrade) int {
+	switch m.Status {
+	case UpgradeSent:
+		return 0
+	case UpgradeStaged:
+		return 1
+	case UpgradeFailed:
+		if m.ReasonCode != nil && *m.ReasonCode == upgradeRollbackFailed {
+			return 2
+		}
+		return 4
+	case UpgradeTimedOut:
+		return 3
+	case UpgradeRolledBack:
+		return 5
+	default:
+		return 6
+	}
+}
+
+// rollupJobs 把一台服务器各台机器最近一次任务（LatestInstanceUpgrades）汇总成这台服务器的「最近一次升级」：
+// 看目标版本与最晚那次发起相同的各台（重叠发起时，较早那次的失败不会被后来只补另一台的成功盖掉）和仍没结束的任务；
+// 状态、原因与 id 取 jobRank 最前的那台，目标版本取最晚那次发起的，更新时间取最晚的。rows 为空返回 false。
+func rollupJobs(rows []model.ServerUpgrade) (ServerUpgradeJob, bool) {
+	if len(rows) == 0 {
+		return ServerUpgradeJob{}, false
+	}
+	latest := rows[0]
+	for _, r := range rows[1:] {
+		if r.CreatedAt.After(latest.CreatedAt) {
+			latest = r
+		}
+	}
+	var pick *model.ServerUpgrade
+	var updated time.Time
+	for i := range rows {
+		r := &rows[i]
+		if r.TargetVersion != latest.TargetVersion && !upgradeOpen(r.Status) {
+			continue
+		}
+		if v := upgradeJobView(*r); v.UpdatedAt.After(updated) {
+			updated = v.UpdatedAt
+		}
+		if pick == nil || jobRank(*r) < jobRank(*pick) {
+			pick = r
+		}
+	}
+	j := upgradeJobView(*pick)
+	j.TargetVersion = latest.TargetVersion
+	j.UpdatedAt = updated
+	return j, true
 }
 
 func upgradeJobView(m model.ServerUpgrade) ServerUpgradeJob {
@@ -103,21 +207,27 @@ func pdndTargetReasonText(code string) string {
 	}
 }
 
-func (s *Service) upgradeFactsFor(m UpgradeServer, latest *model.ServerUpgrade) upgradeFacts {
-	f := upgradeFacts{
-		Ready:        m.Ready,
-		BinarySHA256: m.BinarySHA256,
+// upgradesByServer 把各台机器最近一次任务按服务器分组。
+func upgradesByServer(rows []model.ServerUpgrade) map[uuid.UUID][]model.ServerUpgrade {
+	out := make(map[uuid.UUID][]model.ServerUpgrade)
+	for _, r := range rows {
+		out[r.ServerID] = append(out[r.ServerID], r)
 	}
-	if latest != nil && upgradeOpen(latest.Status) {
-		f.OpenJob = true
-	}
-	info, ok := s.servers.UpgradeSession(m.ID)
-	f.Online = ok
-	f.Session = info
-	return f
+	return out
 }
 
-// ServerUpgradeViews 给后台列表与详情（node 的 ListServers、GetServer 调）：一次读清单、一条 SQL 读最近任务、会话事实在内存拼。
+// openInstances 是有未结束任务的机器。
+func openInstances(rows []model.ServerUpgrade) map[uuid.UUID]bool {
+	out := make(map[uuid.UUID]bool)
+	for _, r := range rows {
+		if upgradeOpen(r.Status) {
+			out[r.InstanceID] = true
+		}
+	}
+	return out
+}
+
+// ServerUpgradeViews 给后台列表与详情（node 的 ListServers、GetServer 调）：一次读清单、一条 SQL 读各台机器最近的任务、会话事实在内存拼。
 func (s *Service) ServerUpgradeViews(ctx context.Context, servers []UpgradeServer) (map[uuid.UUID]ServerUpgradeOption, map[uuid.UUID]ServerUpgradeJob, error) {
 	opts := make(map[uuid.UUID]ServerUpgradeOption)
 	jobs := make(map[uuid.UUID]ServerUpgradeJob)
@@ -129,17 +239,16 @@ func (s *Service) ServerUpgradeViews(ctx context.Context, servers []UpgradeServe
 		ids[i] = m.ID
 	}
 	t := s.PdndTarget(ctx)
-	latest, err := s.repo.LatestServerUpgrades(ctx, ids)
+	rows, err := s.repo.LatestInstanceUpgrades(ctx, ids)
 	if err != nil {
 		return nil, nil, err
 	}
+	byServer := upgradesByServer(rows)
 	for _, m := range servers {
-		var latestPtr *model.ServerUpgrade
-		if u, ok := latest[m.ID]; ok {
-			latestPtr = &u
-			jobs[m.ID] = upgradeJobView(u)
+		if j, ok := rollupJobs(byServer[m.ID]); ok {
+			jobs[m.ID] = j
 		}
-		_, reason := upgradeBlock(t, s.upgradeFactsFor(m, latestPtr))
+		_, reason := serverUpgradePlan(t, m, s.servers.UpgradeSessions(m.ID), openInstances(byServer[m.ID]))
 		opts[m.ID] = ServerUpgradeOption{
 			Available:     reason == "",
 			TargetVersion: t.Version,
@@ -149,7 +258,21 @@ func (s *Service) ServerUpgradeViews(ctx context.Context, servers []UpgradeServe
 	return opts, jobs, nil
 }
 
-// RequestUpgrades 批量发起在线升级：逐台前置与结果，过了前置的在一个事务里建任务，提交后经会话下发。
+// InstanceUpgradeJobs 是这台服务器下每台机器最近一次升级任务（后台机器列表；node 的 ServerInstances 调），键是机器 id。
+func (s *Service) InstanceUpgradeJobs(ctx context.Context, serverID uuid.UUID) (map[uuid.UUID]ServerUpgradeJob, error) {
+	rows, err := s.repo.LatestInstanceUpgrades(ctx, []uuid.UUID{serverID})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]ServerUpgradeJob, len(rows))
+	for _, r := range rows {
+		out[r.InstanceID] = upgradeJobView(r)
+	}
+	return out, nil
+}
+
+// RequestUpgrades 批量发起在线升级：逐台服务器判前置，过了前置的给它每台能升的机器在一个事务里各建一条任务，
+// 提交后经各台机器的会话下发。一台服务器有一台机器建上并排上了发送就算 OK。
 func (s *Service) RequestUpgrades(ctx context.Context, serverIDs []uuid.UUID) (UpgradeBatch, error) {
 	ids := uniqueUUIDsInOrder(serverIDs)
 	if len(ids) == 0 || len(ids) > UpgradeBatchMax {
@@ -184,48 +307,48 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs []uuid.UUID) (U
 		for _, m := range rows {
 			byID[m.ID] = m
 		}
-		latest, err := s.repo.LatestServerUpgrades(ctx, ids)
+		latest, err := s.repo.LatestInstanceUpgrades(ctx, ids)
 		if err != nil {
 			return err
 		}
+		byServer := upgradesByServer(latest)
 
+		// candidate 是一台要建任务的机器；idx 是它的服务器在 results 里的位置
 		type candidate struct {
 			insert repo.ServerUpgradeInsert
 			file   string
 			idx    int
 		}
 		var candidates []candidate
-
 		for i, id := range ids {
 			m, ok := byID[id]
 			if !ok {
 				results[i].Reason = UpgradeBlockNotFound
 				continue
 			}
-			var latestPtr *model.ServerUpgrade
-			if u, ok := latest[id]; ok {
-				latestPtr = &u
-			}
-			art, reason := upgradeBlock(t, s.upgradeFactsFor(m, latestPtr))
+			plan, reason := serverUpgradePlan(t, m, s.servers.UpgradeSessions(id), openInstances(byServer[id]))
 			if reason != "" {
 				results[i].Reason = reason
 				continue
 			}
-			candidates = append(candidates, candidate{
-				insert: repo.ServerUpgradeInsert{
-					ServerID:      id,
-					TargetVersion: t.Version,
-					TargetSerial:  int64(t.Serial), //nolint:gosec // 读清单时已限定 serial ≤ MaxInt64（pdnd_manifest.go）
-					TargetSHA256:  art.SHA256,
-					FromVersion:   m.AgentVersion,
-					FromSHA256:    m.BinarySHA256,
-					CreatedBy:     createdBy,
-					CreatedAt:     now,
-					DeadlineAt:    now.Add(UpgradeDeadline),
-				},
-				file: art.File,
-				idx:  i,
-			})
+			for _, mu := range plan {
+				candidates = append(candidates, candidate{
+					insert: repo.ServerUpgradeInsert{
+						ServerID:      id,
+						InstanceID:    mu.Session.InstanceID,
+						TargetVersion: t.Version,
+						TargetSerial:  int64(t.Serial), //nolint:gosec // 读清单时已限定 serial ≤ MaxInt64（pdnd_manifest.go）
+						TargetSHA256:  mu.Artifact.SHA256,
+						FromVersion:   mu.Session.AgentVersion,
+						FromSHA256:    mu.Session.BinarySHA256,
+						CreatedBy:     createdBy,
+						CreatedAt:     now,
+						DeadlineAt:    now.Add(UpgradeDeadline),
+					},
+					file: mu.Artifact.File,
+					idx:  i,
+				})
+			}
 		}
 
 		inserts := make([]repo.ServerUpgradeInsert, len(candidates))
@@ -237,81 +360,91 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs []uuid.UUID) (U
 			return err
 		}
 
-		createdServerIDs := make([]uuid.UUID, 0, len(created))
-		createdFiles := make(map[uuid.UUID]string, len(created))
+		// dispatch 是建上了任务的机器，按请求里服务器的先后
+		type dispatch struct {
+			serverID, instanceID, jobID uuid.UUID
+			file                        string
+			idx                         int
+		}
+		var sends []dispatch
 		for _, c := range candidates {
-			_, ok := created[c.insert.ServerID]
+			jobID, ok := created[c.insert.InstanceID]
 			if !ok {
-				results[c.idx].Reason = UpgradeBlockInProgress
+				// 同一台机器的另一次发起抢先建了任务
 				continue
 			}
 			results[c.idx].OK = true
-			createdServerIDs = append(createdServerIDs, c.insert.ServerID)
-			createdFiles[c.insert.ServerID] = c.file
+			sends = append(sends, dispatch{serverID: c.insert.ServerID, instanceID: c.insert.InstanceID, jobID: jobID, file: c.file, idx: c.idx})
 		}
-
-		idsStr := make([]string, len(createdServerIDs))
-		for i, id := range createdServerIDs {
-			idsStr[i] = id.String()
+		var createdServers []string
+		for i := range results {
+			if results[i].OK {
+				createdServers = append(createdServers, results[i].ServerID.String())
+			} else if results[i].Reason == "" {
+				results[i].Reason = UpgradeBlockInProgress
+			}
+		}
+		instStr := make([]string, len(sends))
+		for i, d := range sends {
+			instStr[i] = d.instanceID.String()
 		}
 		if err := s.audit.Write(ctx, auditsvc.Event{
 			Action:       "server.upgrade_requested",
 			ResourceType: "server_set",
 			Data: map[string]any{
-				"server_ids":     idsStr,
+				"server_ids":     createdServers,
+				"instance_ids":   instStr,
 				"target_version": t.Version,
 				"target_serial":  t.Serial,
 				"requested":      len(ids),
-				"rejected":       len(ids) - len(created),
+				"rejected":       len(ids) - len(createdServers),
 			},
 		}); err != nil {
 			return err
 		}
 
 		batch = UpgradeBatch{TargetVersion: t.Version, Results: results}
-		if len(created) == 0 {
+		if len(sends) == 0 {
 			return nil
-		}
-
-		dispatchIDs := make([]uuid.UUID, 0, len(created))
-		for _, id := range ids {
-			if _, ok := created[id]; ok {
-				dispatchIDs = append(dispatchIDs, id)
-			}
 		}
 
 		tx.AfterCommit(ctx, "node:upgrade_dispatch", func(ctx context.Context) {
 			log := plog.From(ctx)
 			base := s.pdndDownloadBase(ctx)
-			for _, serverID := range dispatchIDs {
-				jobID := created[serverID]
-				file := createdFiles[serverID]
+			sentAny := make(map[int]bool, len(ids))
+			touched := make(map[uuid.UUID]bool, len(ids))
+			for _, d := range sends {
+				touched[d.serverID] = true
 				cmd := UpgradeCommand{
-					JobID:            jobID,
+					JobID:            d.jobID,
 					Manifest:         t.Manifest,
 					Signature:        t.Signature,
-					BinaryURL:        base + "/pdnd/bin/" + file,
+					BinaryURL:        base + "/pdnd/bin/" + d.file,
 					ConfirmWithinSec: UpgradeConfirmWithinSec,
 				}
-				sent := s.servers.SendUpgrade(serverID, cmd)
-				if sent {
-					if err := s.repo.MarkServerUpgradeSent(ctx, jobID, s.now()); err != nil {
-						log.Warn("标记升级任务已下发失败", zap.String("server_id", serverID.String()), zap.String("job_id", jobID.String()), zap.Error(err))
+				fields := []zap.Field{zap.String("server_id", d.serverID.String()), zap.String("instance_id", d.instanceID.String()), zap.String("job_id", d.jobID.String())}
+				if s.servers.SendUpgrade(d.serverID, d.instanceID, cmd) {
+					sentAny[d.idx] = true
+					if err := s.repo.MarkServerUpgradeSent(ctx, d.jobID, s.now()); err != nil {
+						log.Warn("标记升级任务已下发失败", append(fields, zap.Error(err))...)
 					}
-				} else {
-					reason := UpgradeBlockNotConnected
-					if _, err := s.repo.FinishServerUpgrade(ctx, jobID, serverID, []string{UpgradeSent}, UpgradeFailed, &reason, nil, s.now()); err != nil {
-						log.Warn("下发失败时结束升级任务失败", zap.String("server_id", serverID.String()), zap.String("job_id", jobID.String()), zap.Error(err))
-					}
-					for i := range batch.Results {
-						if batch.Results[i].ServerID == serverID {
-							batch.Results[i].OK = false
-							batch.Results[i].Reason = UpgradeBlockNotConnected
-							break
-						}
-					}
+					continue
 				}
-				s.servers.ServerChanged(ctx, serverID)
+				reason := UpgradeBlockNotConnected
+				if _, err := s.repo.FinishServerUpgrade(ctx, d.jobID, d.serverID, d.instanceID, []string{UpgradeSent}, UpgradeFailed, &reason, nil, s.now()); err != nil {
+					log.Warn("下发失败时结束升级任务失败", append(fields, zap.Error(err))...)
+				}
+			}
+			for _, d := range sends {
+				if !sentAny[d.idx] {
+					batch.Results[d.idx].OK = false
+					batch.Results[d.idx].Reason = UpgradeBlockNotConnected
+				}
+			}
+			for _, id := range ids {
+				if touched[id] {
+					s.servers.ServerChanged(ctx, id)
+				}
 			}
 		})
 		return nil
@@ -335,12 +468,12 @@ func uniqueUUIDsInOrder(ids []uuid.UUID) []uuid.UUID {
 	return out
 }
 
-// RecordUpgradeReport 按节点回报对账升级任务（node 的会话层与 Hello 调）。原因码与详情由 node 规整过
+// RecordUpgradeReport 按一台机器的回报对账它的升级任务（node 的会话层与 Hello 调；任务 id 对不上这台机器的不改）。原因码与详情由 node 规整过
 // （cleanText 是节点自报文本唯一的规整入口），这里原样落库；原因码为空记 unknown。
 // Staged：sent → staged；Failed、RolledBack：未结束、succeeded、timed_out → failed / rolled_back
 // （新进程连上判了 succeeded 之后，助手仍可能确认超时去回退，回退失败报 FAILED；超时是面板猜测；都以节点回报为准）。
 // 影响 0 行视为已处理；改到了推 nodes.changed。
-func (s *Service) RecordUpgradeReport(ctx context.Context, serverID uuid.UUID, r UpgradeReport, at time.Time) error {
+func (s *Service) RecordUpgradeReport(ctx context.Context, serverID, instanceID uuid.UUID, r UpgradeReport, at time.Time) error {
 	if r.JobID == uuid.Nil {
 		return nil
 	}
@@ -358,13 +491,13 @@ func (s *Service) RecordUpgradeReport(ctx context.Context, serverID uuid.UUID, r
 	var err error
 	switch r.Phase {
 	case UpgradePhaseStaged:
-		changed, err = s.repo.StageServerUpgrade(ctx, r.JobID, serverID, at)
+		changed, err = s.repo.StageServerUpgrade(ctx, r.JobID, serverID, instanceID, at)
 	case UpgradePhaseFailed:
-		changed, err = s.repo.FinishServerUpgrade(ctx, r.JobID, serverID,
+		changed, err = s.repo.FinishServerUpgrade(ctx, r.JobID, serverID, instanceID,
 			[]string{UpgradeSent, UpgradeStaged, UpgradeSucceeded, UpgradeTimedOut}, UpgradeFailed, &reason, detail, at)
 	case UpgradePhaseRolledBack:
 		// 新进程已连上并判 succeeded 后，仍可能因未写 healthy 被助手装回旧版；以节点回报为准。
-		changed, err = s.repo.FinishServerUpgrade(ctx, r.JobID, serverID,
+		changed, err = s.repo.FinishServerUpgrade(ctx, r.JobID, serverID, instanceID,
 			[]string{UpgradeSent, UpgradeStaged, UpgradeSucceeded, UpgradeTimedOut}, UpgradeRolledBack, &reason, detail, at)
 	default:
 		return nil
@@ -378,10 +511,10 @@ func (s *Service) RecordUpgradeReport(ctx context.Context, serverID uuid.UUID, r
 	return nil
 }
 
-// SucceedUpgradeBySHA：新 Hello 自报的摘要等于未结束任务（或这台最近一次已超时的任务）的目标 = 升级成功。
+// SucceedUpgradeBySHA：这台机器新 Hello 自报的摘要等于它未结束任务（或它最近一次已超时的任务）的目标 = 升级成功。
 // sha 是 node 规整过的 Hello 自报摘要（64 位小写 hex）。
-func (s *Service) SucceedUpgradeBySHA(ctx context.Context, serverID uuid.UUID, sha string, at time.Time) error {
-	ok, err := s.repo.SucceedServerUpgradeBySHA(ctx, serverID, sha, at)
+func (s *Service) SucceedUpgradeBySHA(ctx context.Context, serverID, instanceID uuid.UUID, sha string, at time.Time) error {
+	ok, err := s.repo.SucceedServerUpgradeBySHA(ctx, serverID, instanceID, sha, at)
 	if err != nil {
 		return err
 	}

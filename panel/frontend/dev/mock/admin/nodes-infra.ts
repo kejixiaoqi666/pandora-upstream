@@ -493,6 +493,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
             nodes: instanceNodesOut(s, nodes, s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at)),
             capabilities: s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at) ? capabilitiesOut(CAPABILITY_CODES, true) : [],
             outbound_groups: s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at) ? groupHealthOut(s, nodes) : [],
+            last_upgrade: s.last_upgrade,
           }]
         : []
       const extra = (s.instances ?? []).map((i) => ({
@@ -504,6 +505,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
         nodes: instanceNodesOut(s, nodes, !i.revoked && !heartbeatStale(i.last_heartbeat_at)),
         capabilities: !i.revoked && !heartbeatStale(i.last_heartbeat_at) ? capabilitiesOut(['users_delta'], false) : [],
         outbound_groups: [],
+        last_upgrade: null,
       }))
       ctx.send(200, { instances: [...main, ...extra] })
     },

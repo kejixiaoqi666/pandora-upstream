@@ -31,13 +31,13 @@ func upgradeTestTarget() PdndTarget {
 func upgradeTestFacts() upgradeFacts {
 	b := strings.Repeat("b", 64)
 	return upgradeFacts{
-		Ready:        true,
-		BinarySHA256: &b,
-		Online:       true,
+		Ready:  true,
+		Online: true,
 		Session: SessionUpgradeInfo{
-			UpgradeV1:   true,
-			BuildSerial: 1,
-			Arch:        "amd64",
+			UpgradeV1:    true,
+			BuildSerial:  1,
+			Arch:         "amd64",
+			BinarySHA256: &b,
 		},
 	}
 }
@@ -119,7 +119,7 @@ func TestUpgradeBlockOrder(t *testing.T) {
 			name: "up_to_date",
 			facts: func() upgradeFacts {
 				f := upgradeTestFacts()
-				f.BinarySHA256 = &shaA
+				f.Session.BinarySHA256 = &shaA
 				return f
 			}(),
 			want: UpgradeBlockUpToDate,
@@ -209,5 +209,103 @@ func TestPdndTargetReasonText(t *testing.T) {
 	}
 	if pdndTargetReasonText("custom_code") != "custom_code" {
 		t.Fatal("未知码应原样")
+	}
+}
+
+// 多机服务器：每台连着的机器各自判，能升的都在计划里；有任务没结束的那台不重发，别的照升
+func TestServerUpgradePlanPerMachine(t *testing.T) {
+	target := upgradeTestTarget()
+	srv := UpgradeServer{ID: uuid.MustParse("018e0000-0000-7000-8000-0000000000a0"), Ready: true}
+	mainID := srv.ID
+	extra1 := uuid.MustParse("018e0000-0000-7000-8000-0000000000a1")
+	extra2 := uuid.MustParse("018e0000-0000-7000-8000-0000000000a2")
+	old := strings.Repeat("b", 64)
+	cur := strings.Repeat("a", 64) // 等于目标摘要
+	mk := func(id uuid.UUID, sha *string) SessionUpgradeInfo {
+		return SessionUpgradeInfo{InstanceID: id, UpgradeV1: true, BuildSerial: 1, Arch: "amd64", BinarySHA256: sha}
+	}
+
+	// 主机器已是最新、两台加进来的机器在旧版：两台加进来的都要升
+	plan, reason := serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), mk(extra1, &old), mk(extra2, &old)}, nil)
+	if reason != "" || len(plan) != 2 || plan[0].Session.InstanceID != extra1 || plan[1].Session.InstanceID != extra2 {
+		t.Fatalf("应升两台加进来的机器：reason=%q plan=%+v", reason, plan)
+	}
+
+	// extra1 有未结束任务：只升 extra2
+	plan, reason = serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), mk(extra1, &old), mk(extra2, &old)}, map[uuid.UUID]bool{extra1: true})
+	if reason != "" || len(plan) != 1 || plan[0].Session.InstanceID != extra2 {
+		t.Fatalf("有任务的那台不重发：reason=%q plan=%+v", reason, plan)
+	}
+
+	// 都不能升：正在升级的原因压过已是最新
+	_, reason = serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), mk(extra1, &old)}, map[uuid.UUID]bool{extra1: true})
+	if reason != UpgradeBlockInProgress {
+		t.Fatalf("应显示 in_progress，得 %q", reason)
+	}
+	// 要人处理的原因（不支持在线升级）压过已是最新：一台旧节点藏在最新的主机器后面也要看得见
+	noSup := mk(extra1, &old)
+	noSup.UpgradeV1 = false
+	_, reason = serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), noSup}, nil)
+	if reason != UpgradeBlockNoSupport {
+		t.Fatalf("应显示 no_upgrade_support，得 %q", reason)
+	}
+	// 一台都没连着：not_connected；有机器的任务没结束时 in_progress
+	if _, reason = serverUpgradePlan(target, srv, nil, nil); reason != UpgradeBlockNotConnected {
+		t.Fatalf("没连着应 not_connected，得 %q", reason)
+	}
+	if _, reason = serverUpgradePlan(target, srv, nil, map[uuid.UUID]bool{extra1: true}); reason != UpgradeBlockInProgress {
+		t.Fatalf("没连着但有任务没结束应 in_progress，得 %q", reason)
+	}
+}
+
+// 汇总一台服务器几台机器的任务：只看最晚那次发起与没结束的，最要紧的那台说了算
+func TestRollupJobs(t *testing.T) {
+	t0 := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Hour)
+	reason := func(s string) *string { return &s }
+	fin := func(d time.Duration) *time.Time { x := t1.Add(d); return &x }
+	row := func(st string, created time.Time, rc *string, finished *time.Time, ver string) model.ServerUpgrade {
+		return model.ServerUpgrade{ID: uuid.New(), Status: st, CreatedAt: created, ReasonCode: rc, FinishedAt: finished, TargetVersion: ver}
+	}
+
+	if _, ok := rollupJobs(nil); ok {
+		t.Fatal("没有任务应返回 false")
+	}
+
+	// 上一个版本的发起里一台失败过，这次发起两台都成功：显示成功（别的版本的旧失败不算）
+	j, _ := rollupJobs([]model.ServerUpgrade{
+		row(UpgradeSucceeded, t1, nil, fin(2*time.Minute), "v2"),
+		row(UpgradeSucceeded, t1, nil, fin(time.Minute), "v2"),
+		row(UpgradeFailed, t0, reason("download_failed"), fin(-30*time.Minute), "v1"),
+	})
+	if j.Status != UpgradeSucceeded || j.TargetVersion != "v2" || !j.UpdatedAt.Equal(t1.Add(2*time.Minute)) {
+		t.Fatalf("全部成功: %+v", j)
+	}
+
+	// 这次发起一台成功、一台装回旧版：显示装回旧版
+	rb := row(UpgradeRolledBack, t1, reason("confirm_timeout"), fin(time.Minute), "v2")
+	j, _ = rollupJobs([]model.ServerUpgrade{row(UpgradeSucceeded, t1, nil, fin(2*time.Minute), "v2"), rb})
+	if j.Status != UpgradeRolledBack || j.ID != rb.ID || *j.ReasonCode != "confirm_timeout" {
+		t.Fatalf("一台装回旧版: %+v", j)
+	}
+
+	// 装回旧版失败压过超时，超时压过普通失败
+	rf := row(UpgradeFailed, t1, reason("rollback_failed"), fin(time.Minute), "v2")
+	j, _ = rollupJobs([]model.ServerUpgrade{row(UpgradeTimedOut, t1, nil, fin(time.Minute), "v2"), rf, row(UpgradeFailed, t1, reason("apply_failed"), fin(time.Minute), "v2")})
+	if j.ID != rf.ID {
+		t.Fatalf("rollback_failed 应排最前: %+v", j)
+	}
+
+	// 重叠发起：第一次给两台，第二次只补另一台；第一次那台后来报装回旧版失败，第二次那台成功：仍显示失败
+	rfEarly := row(UpgradeFailed, t0, reason("rollback_failed"), fin(time.Minute), "v2")
+	j, _ = rollupJobs([]model.ServerUpgrade{rfEarly, row(UpgradeSucceeded, t1, nil, fin(2*time.Minute), "v2")})
+	if j.ID != rfEarly.ID || j.Status != UpgradeFailed {
+		t.Fatalf("较早那次的失败不该被后来的成功盖掉: %+v", j)
+	}
+
+	// 一台还在升（较早那次发起的、没结束），另一台这次已成功：显示还在升，目标版本取最晚那次发起的
+	j, _ = rollupJobs([]model.ServerUpgrade{row(UpgradeStaged, t0, nil, nil, "v1"), row(UpgradeSucceeded, t1, nil, fin(time.Minute), "v2")})
+	if j.Status != UpgradeStaged || j.TargetVersion != "v2" {
+		t.Fatalf("还有没结束的: %+v", j)
 	}
 }

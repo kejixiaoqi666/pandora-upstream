@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# node-round.sh 的契约用例：NODE_ROUND_SANDBOX 下造面板机的目录，假 psql.sh 按 $W/rows 答取样（每行：id 在线 在跑节点 在线用户 连接 发送）。
+# node-round.sh 的契约用例：NODE_ROUND_SANDBOX 下造面板机的目录，假 psql.sh 按 $W/rows 答取样（每行：id 在线 在跑节点 在线用户 连接 发送
+# [在线机器数]；不带最后一列的是改前的取样，照常判）。
 # 管：变更标记的租约（升级锁被占、别的变更没到期是忙 6，过期的照常）；开轮锁定 pdnd-dist、不重复开轮；健康闸只判已升完的波次、
-# 掉线连续 2 分钟判坏、影响用户的下滑按对照组扣掉大盘起落（大家一起掉不判）、面板升级时暂停不计数；
+# 掉线连续 2 分钟判坏、多机服务器掉了一台机器连续 2 分钟判坏、影响用户的下滑按对照组扣掉大盘起落（大家一起掉不判）、面板升级时暂停不计数；
 # 收轮 failed 记下序号（下一轮不再升它）并换上轮次期间面板带来的新包。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
@@ -111,6 +112,26 @@ awk -F '\t' '{ print $2 "\t" $4 "\t" $5 "\t" $6 "\t" $7 }' "$G/samples.tsv" >"$G
 : >"$G/strikes.tsv"; rows "$A 1 2 0 0 0" "${ALL_OK[@]:1}"
 for _ in $(seq 1 12); do run gate; done
 [ "$(kv "$G/gate.env" VERDICT)" = ok ] || fail "7: 基线太小的项不该判：$(cat "$G/gate.env")"
+
+# 7c. 多机服务器（一个 id 下几台机器，在线升级逐台下发）：A 基线 3 台机器在线，升完后剩 2 台，服务器心跳照常（任一台在就算在线）
+# → 连续 2 分钟判坏；机器数不少就不判；改前的基线（没有机器数）不判这一项
+mach() { # <A 基线的机器数> <A 现在的机器数> → 跑 2 轮，打印最后的结论
+  local base=("$A 1 2 100 500 1000000 $1" "$B 1 1 80 400 800000 1" "$C 1 2 100 500 1000000 1" "$D 1 1 90 450 900000 1")
+  for r in "${base[@]}"; do printf '%s\t%s\n' "$t0" "$r" | tr ' ' '\t'; done >"$G/samples.tsv"
+  rows "${base[@]}"   # 记波次时还会取一次样
+  rm -f "$G/wave1" "$G/base1.tsv"
+  kv_round() { sed -i "s/^WAVE=.*/WAVE=0/" "$G/round.env"; }; kv_round
+  printf '%s\n%s\n' "$A" "$B" | NODE_ROUND_SANDBOX="$SB" bash "$NR" wave 1 >"$W/out" 2>&1 || fail '7c: 记第 1 波应成功'
+  run wave-done 1 || fail '7c: wave-done 应成功'
+  : >"$G/strikes.tsv"
+  rows "$A 1 2 100 500 1000000 $2" "$B 1 1 80 400 800000 1" "$C 1 2 100 500 1000000 1" "$D 1 1 90 450 900000 1"
+  run gate; [ "$(kv "$G/gate.env" VERDICT)" = ok ] || fail "7c: 第 1 分钟不该判：$(cat "$G/gate.env")"
+  run gate; kv "$G/gate.env" VERDICT
+}
+[ "$(mach 3 2)" = bad ] && [ "$(kv "$G/gate.env" BAD)" = "$A" ] && grep -q '在线的机器 2 台，基线 3 台' "$G/gate.env" \
+  || fail "7c: A 掉了一台机器应判坏：$(cat "$G/gate.env")"
+[ "$(mach 3 3)" = ok ] || fail "7c: 机器数没少不该判：$(cat "$G/gate.env")"
+[ "$(mach - 1)" = ok ] || fail "7c: 基线没有机器数不该判：$(cat "$G/gate.env")"
 
 # 8. 取不到样本：判坏（缺数据不当成通过）
 touch "$W/psql_fail"; run gate; rm -f "$W/psql_fail"

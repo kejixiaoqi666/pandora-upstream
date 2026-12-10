@@ -15,8 +15,7 @@ import (
 
 func TestFleetStatementCountsPG(t *testing.T) {
 	e, ctx := newInvEnvCommitted(t)
-	sess := newFakeUpgradeSessions()
-	e.svc.UseSessions(sess)
+	sess := e.upgradeSessions(t, ctx)
 	upgradeDist(t, e.fleet)
 	a := e.readyServer(t, ctx, "stmt-a")
 	b := e.readyServer(t, ctx, "stmt-b")
@@ -40,7 +39,7 @@ func TestFleetStatementCountsPG(t *testing.T) {
 		return e.svc.RecordUpgradeReport(c, a.ID, fleetsvc.UpgradeReport{JobID: job, Phase: fleetsvc.UpgradePhaseStaged}, time.Now())
 	})
 	var target string
-	if err := e.row(ctx, `SELECT target_sha256 FROM server_upgrades WHERE id = ?`, job).Scan(&target); err != nil {
+	if err := e.row(ctx, `SELECT target_sha256 FROM server_instance_upgrades WHERE id = ?`, job).Scan(&target); err != nil {
 		t.Fatal(err)
 	}
 	got["hello"] = sqlOf("建连对账", func(c context.Context) error {
