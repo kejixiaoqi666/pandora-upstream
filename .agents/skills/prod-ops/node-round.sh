@@ -25,8 +25,11 @@
 #
 # 判坏（只判已升完的波次里的服务器；面板升级中、pandora-serve 起来不到 5 分钟时暂停计数，不清零）：
 #   硬故障连续 2 分钟：掉线（心跳超过 90 秒）、没有样本、在跑的节点比基线少
-#   影响用户连续 10 分钟：在线用户、TCP 连接、发送速率，本机「现在 / 基线」低于对照组（还没升的服务器）同口径比值的一半；
+#   影响用户连续 10 分钟：在线用户、TCP 连接、发送速率，本机「现在 / 基线」低于对照组（还没升的服务器）比值的一半；
+#   对照组比值取各台「现在 / 基线」的中位数（偶数台取偏小的那个），只算基线够大的：一台的数离谱撑不动它。
 #   基线太小（用户 < 10、连接 < 50、发送 < 128 KiB/s）的那一项不判。没有对照组（最后一波）时对照比值按 1
+# 发送速率只用同一台机器的相邻两点（开机秒数之差与时间差对得上）：一个服务器 id 下多台机器交替上报时，
+# 两台的累计字节互减会算出每秒几 TB，这种记为缺数据（12-10 第 1 波就是这样误判的）；金丝雀的发送速率缺数据时这一项不判。
 # 判坏的那一刻起 pandora-health.service，心跳马上带上 gate=bad（healthcheck.sh），探测站叫醒值班线程。
 set -euo pipefail
 umask 022
@@ -89,7 +92,8 @@ cmd_unlease() {
 }
 
 #--- 取样 ---
-# 每台就绪服务器一行：id、在线（心跳 90 秒内）、在跑的节点、5 分钟内的在线用户、最新的 TCP 连接数、发送速率（最近两个指标点）
+# 每台就绪服务器一行：id、在线（心跳 90 秒内）、在跑的节点、5 分钟内的在线用户、最新的 TCP 连接数、发送速率（最近两个指标点，
+# 开机秒数之差与时间差相差超过 10 秒的不是同一台机器、或重启过，不算；开机秒数是取整的，加上传输延迟留 10 秒）
 SAMPLE_SQL="SELECT s.id,
   CASE WHEN s.last_heartbeat_at > now() - interval '90 seconds' THEN 1 ELSE 0 END,
   (SELECT count(*) FROM nodes n WHERE n.server_id = s.id AND n.deleted_at IS NULL AND n.serving_status = 'active' AND n.runtime_status = 'running'),
@@ -97,12 +101,13 @@ SAMPLE_SQL="SELECT s.id,
      WHERE n.server_id = s.id AND a.last_seen_at > now() - interval '5 minutes'),
   coalesce(m.c[1]::text, '-'),
   CASE WHEN m.x[2] IS NOT NULL AND m.x[1] >= m.x[2] AND m.t[1] > m.t[2]
+         AND abs((m.u[1] - m.u[2]) - (m.t[1] - m.t[2])) <= 10
     THEN ((m.x[1] - m.x[2]) / (m.t[1] - m.t[2]))::bigint::text ELSE '-' END
 FROM servers s
 LEFT JOIN LATERAL (
   SELECT array_agg(tcp_conns ORDER BY recorded_at DESC) AS c, array_agg(net_tx_bytes ORDER BY recorded_at DESC) AS x,
-         array_agg(extract(epoch FROM recorded_at) ORDER BY recorded_at DESC) AS t
-  FROM (SELECT tcp_conns, net_tx_bytes, recorded_at FROM node_metrics
+         array_agg(uptime_sec ORDER BY recorded_at DESC) AS u, array_agg(extract(epoch FROM recorded_at) ORDER BY recorded_at DESC) AS t
+  FROM (SELECT tcp_conns, net_tx_bytes, uptime_sec, recorded_at FROM node_metrics
         WHERE server_id = s.id AND recorded_at > now() - interval '3 minutes' ORDER BY recorded_at DESC LIMIT 2) p
 ) m ON true
 WHERE s.deleted_at IS NULL AND s.status = 'ready'"
@@ -281,14 +286,19 @@ cmd_gate() {
         f = dir "/strikes.tsv"
         while ((getline l < f) > 0) { split(l, a, "\t"); old[a[1], a[2]] = a[3] }
         close(f)
-        # 对照组：不在任何一波里的服务器，按每一波的基线算「现在 / 基线」的合计比值
-        for (w = 1; w <= waves; w++) for (m = 1; m <= 3; m++) {
-          cb = 0; cc = 0
-          for (id in ids) if (!(id in inwave) && n[id, m] && ((w, id, m) in bv) && bv[w, id, m] != "-") { cb += bv[w, id, m]; cc += s[id, m] / n[id, m] }
-          ctl[w, m] = (cb > 0 ? cc / cb : 1)
-        }
         name[1] = "在线用户"; name[2] = "TCP 连接"; name[3] = "发送速率"
         min[1] = mu; min[2] = mc; min[3] = mx
+        # 对照组：不在任何一波里、这一项基线够大的服务器，按每一波的基线算各台「现在 / 基线」，取中位数（偶数台取偏小的）。
+        # 不用合计比值：合计会被一台数离谱的服务器整个带走（12-10 一台把对照组撑到 68 倍）
+        for (w = 1; w <= waves; w++) for (m = 1; m <= 3; m++) {
+          k = 0
+          for (id in ids) if (!(id in inwave) && n[id, m] && ((w, id, m) in bv) && bv[w, id, m] != "-" && bv[w, id, m] >= min[m]) {
+            r = s[id, m] / n[id, m] / bv[w, id, m]
+            for (j = ++k; j > 1 && rs[j - 1] > r; j--) rs[j] = rs[j - 1]
+            rs[j] = r
+          }
+          ctl[w, m] = (k ? rs[int((k + 1) / 2)] : 1)
+        }
       }
       {
         id = $1; w = $2
@@ -301,7 +311,8 @@ cmd_gate() {
         for (m = 1; m <= 3; m++) {
           b = bv[w, id, m]; why = ""
           if (b != "-" && b >= min[m]) {
-            if (!n[id, m]) why = "没有数据"
+            # 发送速率算不出（多机交替上报、重启）只是判断不了，不算坏；另两项缺数据照旧算
+            if (!n[id, m]) why = (m == 3 ? "" : "没有数据")
             else { r = (s[id, m] / n[id, m]) / b; if (r < 0.5 * ctl[w, m]) why = sprintf("现在是基线的 %.0f%%，对照组 %.0f%%", r * 100, ctl[w, m] * 100) }
           }
           c = (why != "" ? old[id, m] + 1 : 0); print "S\t" id "\t" m "\t" c

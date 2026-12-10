@@ -90,6 +90,20 @@ soft() { # <A 的用户> <C、D 的用户> → 跑 10 轮，打印最后的结�
 [ "$(soft 20 100)" = bad ] && [ "$(kv "$G/gate.env" BAD)" = "$A" ] && grep -q '在线用户' "$G/gate.env" \
   || fail "7: 只有 A 掉到 20% 应判坏：$(cat "$G/gate.env")"
 [ "$(soft 20 20)" = ok ] || fail "7: 全网一起掉不该判：$(cat "$G/gate.env")"
+# 7b. 对照组里一台的发送速率离谱（12-10 第 1 波：一个 id 下两台机器交替上报，累计字节互减，那台是基线的 70 倍）：
+# 对照比值取中位数，金丝雀照常不判；金丝雀真掉到 20% 照样判
+tx() { # <A 的发送> <C 的发送> → 跑 10 轮，打印最后的结论
+  for r in "${ALL_OK[@]}"; do printf '%s\t%s\n' "$t0" "$r" | tr ' ' '\t'; done >"$G/samples.tsv"
+  : >"$G/strikes.tsv"
+  rows "$A 1 2 100 500 $1" "$B 1 1 80 400 720000" "$C 1 2 100 500 $2" "$D 1 1 90 450 810000"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do run gate; done
+  kv "$G/gate.env" VERDICT
+}
+[ "$(tx 900000 70000000)" = ok ] || fail "7b: 对照组一台离谱不该连累金丝雀：$(cat "$G/gate.env")"
+[ "$(tx 200000 70000000)" = bad ] && [ "$(kv "$G/gate.env" BAD)" = "$A" ] && grep -q '发送速率' "$G/gate.env" \
+  || fail "7b: A 的发送掉到 20% 应判坏：$(cat "$G/gate.env")"
+# 金丝雀自己是多机交替上报：升完后发送速率一直算不出（-），这一项判断不了、不判坏
+[ "$(tx - 900000)" = ok ] || fail "7b: 金丝雀发送速率算不出不该判坏：$(cat "$G/gate.env")"
 # 基线太小的项不判（B 的连接 400 够、用户 80 够，这里改成 A 基线只有 5 个用户）
 for r in "$A 1 2 5 10 1000" "${ALL_OK[@]:1}"; do printf '%s\t%s\n' "$t0" "$r" | tr ' ' '\t'; done >"$G/samples.tsv"
 printf '%s\n%s\n' "$A" "$B" >"$G/wave1"
