@@ -69,7 +69,7 @@ next_version() {
 summary() {
   local base="$1" sha="$2" count migs install geo
   count="$(git rev-list --count "${base}..${sha}")"
-  migs="$(git diff --name-only --diff-filter=A "${base}" "${sha}" -- panel/db/migrations | sed 's#.*/##')"
+  migs="$(git diff --name-only --diff-filter=A "${base}" "${sha}" -- ':(glob)panel/db/migrations/*.sql' | sed 's#.*/##')"
   install="$(git diff --name-only "${base}" "${sha}" -- panel/deploy/systemd panel/deploy/install.sh panel/deploy/install-lib.sh \
     panel/deploy/platform.sh panel/deploy/public-base-url.sh panel/deploy/nginx-pandora.conf panel/deploy/render-nginx.sh \
     panel/deploy/postgresql-pandora.conf panel/deploy/logrotate-pandora)"
