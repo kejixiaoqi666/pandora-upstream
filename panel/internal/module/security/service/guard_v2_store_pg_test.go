@@ -84,39 +84,46 @@ func (f *fakeCoUseController) CleanExitCounts(context.Context, time.Time) ([]CoU
 	return f.counts, nil
 }
 
-func (f *fakeCoUseController) ApplyThrottleKick(_ context.Context, subID uuid.UUID, kbps int) error {
+func (f *fakeCoUseController) ApplyThrottleKick(_ context.Context, subID uuid.UUID, expect *int, kbps int) (bool, error) {
 	if f.onKick != nil {
 		f.onKick(subID, kbps)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.kickErr != nil {
-		return f.kickErr
+		return false, f.kickErr
+	}
+	m, ok := f.metas[subID]
+	if ok && !eqIntPtr(m.ThrottleOverride, expect) {
+		return false, nil
 	}
 	if f.kicked == nil {
 		f.kicked = map[uuid.UUID]int{}
 	}
 	f.kicked[subID] = kbps
-	if m, ok := f.metas[subID]; ok {
+	if ok {
 		k := kbps
 		m.ThrottleOverride = &k
 		f.metas[subID] = m
 	}
-	return nil
+	return true, nil
 }
 
-func (f *fakeCoUseController) RestoreThrottle(_ context.Context, subID uuid.UUID, prev *int) error {
+func (f *fakeCoUseController) RestoreThrottle(_ context.Context, subID uuid.UUID, prev *int) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.restoreErr != nil {
-		return f.restoreErr
+		return false, f.restoreErr
 	}
 	m, ok := f.metas[subID]
 	if !ok {
-		return ErrCoUseSubNotFound
+		return false, ErrCoUseSubNotFound
 	}
 	if f.ended[subID] {
-		return ErrCoUseSubEnded
+		return false, ErrCoUseSubEnded
+	}
+	if m.ThrottleOverride == nil || *m.ThrottleOverride != CoUseThrottleKickKbps {
+		return false, nil
 	}
 	if f.restored == nil {
 		f.restored = map[uuid.UUID]*int{}
@@ -124,7 +131,14 @@ func (f *fakeCoUseController) RestoreThrottle(_ context.Context, subID uuid.UUID
 	f.restored[subID] = cloneIntPtr(prev)
 	m.ThrottleOverride = cloneIntPtr(prev)
 	f.metas[subID] = m
-	return nil
+	return true, nil
+}
+
+func eqIntPtr(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func (f *fakeCoUseController) TriggerStrictRecheck(context.Context) error {

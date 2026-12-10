@@ -156,24 +156,25 @@ func (a guardCoUse) SubThrottleStates(ctx context.Context, subIDs []uuid.UUID) (
 	return out, nil
 }
 
-func (a guardCoUse) ApplyThrottleKick(ctx context.Context, subID uuid.UUID, kbps int) error {
+func (a guardCoUse) ApplyThrottleKick(ctx context.Context, subID uuid.UUID, expect *int, kbps int) (bool, error) {
 	k := kbps
-	return a.sub.AdminSetSpeedOverride(withCoUseAdminPrincipal(ctx), subID, &k)
+	return a.sub.CompareAndSetSpeedOverride(withCoUseAdminPrincipal(ctx), subID, expect, &k)
 }
 
-func (a guardCoUse) RestoreThrottle(ctx context.Context, subID uuid.UUID, prevKbps *int) error {
-	err := a.sub.AdminSetSpeedOverride(withCoUseAdminPrincipal(ctx), subID, prevKbps)
+func (a guardCoUse) RestoreThrottle(ctx context.Context, subID uuid.UUID, prevKbps *int) (bool, error) {
+	kick := securitysvc.CoUseThrottleKickKbps
+	restored, err := a.sub.CompareAndSetSpeedOverride(withCoUseAdminPrincipal(ctx), subID, &kick, prevKbps)
 	if err == nil {
-		return nil
+		return restored, nil
 	}
 	var he *errs.Error
 	switch {
 	case errors.Is(err, subsvc.ErrNotFound) || (errors.As(err, &he) && he.Code == errs.NotFound):
-		return fmt.Errorf("%w: %w", securitysvc.ErrCoUseSubNotFound, err)
+		return false, fmt.Errorf("%w: %w", securitysvc.ErrCoUseSubNotFound, err)
 	case errors.Is(err, subsvc.ErrAdminPlanEnded) || (errors.As(err, &he) && he.Code == errs.Conflict && !errors.Is(err, subsvc.ErrStateChanged)):
-		return fmt.Errorf("%w: %w", securitysvc.ErrCoUseSubEnded, err)
+		return false, fmt.Errorf("%w: %w", securitysvc.ErrCoUseSubEnded, err)
 	default:
-		return err
+		return false, err
 	}
 }
 

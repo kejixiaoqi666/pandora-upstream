@@ -25,7 +25,8 @@ var (
 )
 
 const (
-	coUseThrottleKickKbps     = 1
+	// CoUseThrottleKickKbps 是合用超限短时断连下发的限速（kbps）；恢复时只在订阅仍是这个值才还原。
+	CoUseThrottleKickKbps     = 1
 	coUseStrictFloorPad       = 1000
 	coUseReasonDisabled       = "开关关闭"
 	coUseReasonExpired        = "到期自动恢复"
@@ -33,6 +34,7 @@ const (
 	coUseReasonSubMissing     = "订阅已不存在，未还原"
 	coUseReasonSubEnded       = "订阅已停用，未还原"
 	coUseReasonKickFailed     = "下发限速失败回滚"
+	coUseReasonKickSkipped    = "限速已被人工修改，未下发"
 	coUsePendingMaxAge        = 5 * time.Minute
 	coUsePendingRedisKey      = "guard:couse:pending"
 )
@@ -243,7 +245,7 @@ func resolveCoUseRestore(r CoUseRestoreAction, current *CoUseThrottleState) (sho
 	if current == nil {
 		return false, coUseReasonSubMissing
 	}
-	if current.ThrottleOverride != nil && *current.ThrottleOverride == coUseThrottleKickKbps {
+	if current.ThrottleOverride != nil && *current.ThrottleOverride == CoUseThrottleKickKbps {
 		return true, r.Reason
 	}
 	return false, coUseReasonManualOverride
@@ -276,8 +278,10 @@ type CoUsePort interface {
 	SubDeviceLimits(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID]CoUseSubMeta, error)
 	SubThrottleStates(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID]CoUseThrottleState, error)
 	CleanExitCounts(ctx context.Context, since time.Time) ([]CoUseExitCount, error)
-	ApplyThrottleKick(ctx context.Context, subID uuid.UUID, kbps int) error
-	RestoreThrottle(ctx context.Context, subID uuid.UUID, prevKbps *int) error
+	// ApplyThrottleKick 只在订阅当前限速覆盖仍等于 expect（决策时读到的原值）时改成 kbps，返回是否改了。
+	ApplyThrottleKick(ctx context.Context, subID uuid.UUID, expect *int, kbps int) (bool, error)
+	// RestoreThrottle 只在订阅当前限速覆盖仍是断连下发的 1 kbps 时还原成 prevKbps，返回是否还原了。
+	RestoreThrottle(ctx context.Context, subID uuid.UUID, prevKbps *int) (bool, error)
 	TriggerStrictRecheck(ctx context.Context) error
 }
 
@@ -508,7 +512,10 @@ func (s *Service) enforceCoUseLocked(ctx context.Context) (CoUseEnforceResult, e
 				shouldRestore, resolvedReason := resolveCoUseRestore(r, curState)
 				reason = resolvedReason
 				if shouldRestore {
-					if err := s.couse.RestoreThrottle(ctx, r.SubscriptionID, r.PrevThrottleKbps); err != nil {
+					if restored, err := s.couse.RestoreThrottle(ctx, r.SubscriptionID, r.PrevThrottleKbps); err == nil && !restored {
+						// 读完当前值到还原之间管理员改了限速：保留管理员的值
+						reason = coUseReasonManualOverride
+					} else if err != nil {
 						switch {
 						case errors.Is(err, ErrCoUseSubNotFound):
 							reason = coUseReasonSubMissing
@@ -552,7 +559,15 @@ func (s *Service) enforceCoUseLocked(ctx context.Context) (CoUseEnforceResult, e
 			continue
 		}
 		if throttleApplied && s.couse != nil {
-			if err := s.couse.ApplyThrottleKick(ctx, d.SubscriptionID, coUseThrottleKickKbps); err != nil {
+			applied, err := s.couse.ApplyThrottleKick(ctx, d.SubscriptionID, d.PrevThrottleKbps, CoUseThrottleKickKbps)
+			if err == nil && !applied {
+				// 决策后管理员改了限速：不下发 1 kbps，租约当场结束
+				if _, rerr := s.repo.RestoreCoUseDisconnect(ctx, row.ID, now, coUseReasonKickSkipped); rerr != nil {
+					errsList = append(errsList, fmt.Errorf("订阅 %s 限速已被人工修改、结束租约失败: %w", d.SubscriptionID, rerr))
+				}
+				continue
+			}
+			if err != nil {
 				if _, rerr := s.repo.RestoreCoUseDisconnect(ctx, row.ID, now, coUseReasonKickFailed); rerr != nil {
 					errsList = append(errsList, fmt.Errorf("应用订阅 %s 合用限速断连失败且回滚租约失败: kick=%w, rollback=%v", d.SubscriptionID, err, rerr))
 					continue

@@ -179,4 +179,26 @@ func TestGuardCoUseNonActiveSubscriptionRestorePG(t *testing.T) {
 	if reasonEnded != "订阅已停用，未还原" {
 		t.Fatalf("subEnded restore_reason = %q, want 订阅已停用，未还原", reasonEnded)
 	}
+
+	// 4. 巡检读值与写值之间管理员改了限速：下发与还原都只在当前值仍是预期值时才改，不覆盖管理员的新值
+	stale := 70000
+	if applied, err := adapter.ApplyThrottleKick(ctx, subRevivable, &stale, 1); err != nil || applied {
+		t.Fatalf("当前值不是决策时读到的原值时不应下发：applied=%v err=%v", applied, err)
+	}
+	if v := readOverride(subRevivable); v == nil || *v != 80000 {
+		t.Fatalf("未下发时应保留 80000，得 %v", v)
+	}
+	if restored, err := adapter.RestoreThrottle(ctx, subRevivable, &stale); err != nil || restored {
+		t.Fatalf("当前值不是 1 kbps 时不应还原：restored=%v err=%v", restored, err)
+	}
+	if v := readOverride(subRevivable); v == nil || *v != 80000 {
+		t.Fatalf("未还原时应保留管理员的 80000，得 %v", v)
+	}
+	cur := 80000
+	if applied, err := adapter.ApplyThrottleKick(ctx, subRevivable, &cur, 1); err != nil || !applied {
+		t.Fatalf("当前值等于原值时应下发：applied=%v err=%v", applied, err)
+	}
+	if v := readOverride(subRevivable); v == nil || *v != 1 {
+		t.Fatalf("下发后应为 1 kbps，得 %v", v)
+	}
 }

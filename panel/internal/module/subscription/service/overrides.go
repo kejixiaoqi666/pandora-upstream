@@ -217,13 +217,25 @@ func trafficModeOf(o Overrides) string {
 // AdminSetSpeedOverride 设或清一份订阅的限速覆盖：nil 跟随套餐版本，0 不限速，最大 10000000 kbps；节点名单立即按新值下发。
 // 已停用的 409；没有变化不写审计。
 func (s *Service) AdminSetSpeedOverride(ctx context.Context, subID uuid.UUID, kbps *int) error {
+	_, err := s.setSpeedOverride(ctx, subID, kbps, nil, false)
+	return err
+}
+
+// CompareAndSetSpeedOverride 同 AdminSetSpeedOverride，但只在订阅当前的限速覆盖仍等于 expect 时才改（与改值同一把行锁），
+// 返回是否改了；当前值已被别人改过时什么都不做、回 false。给自动限速与恢复用：不覆盖管理员在这期间改的值。
+func (s *Service) CompareAndSetSpeedOverride(ctx context.Context, subID uuid.UUID, expect, kbps *int) (bool, error) {
+	return s.setSpeedOverride(ctx, subID, kbps, expect, true)
+}
+
+func (s *Service) setSpeedOverride(ctx context.Context, subID uuid.UUID, kbps, expect *int, compare bool) (bool, error) {
 	if _, err := adminPrincipal(ctx); err != nil {
-		return err
+		return false, err
 	}
 	if kbps != nil && (*kbps < 0 || *kbps > maxThrottleOverrideKbps) {
-		return errs.Invalid(map[string]string{"throttle_kbps": "限速须在 0 到 10000000 kbps 之间（0 不限速），留空跟随套餐"})
+		return false, errs.Invalid(map[string]string{"throttle_kbps": "限速须在 0 到 10000000 kbps 之间（0 不限速），留空跟随套餐"})
 	}
-	return s.tx.Do(ctx, func(ctx context.Context) error {
+	changed := false
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		m, err := s.lockForAdmin(ctx, subID)
 		if err != nil {
 			return err
@@ -231,6 +243,10 @@ func (s *Service) AdminSetSpeedOverride(ctx context.Context, subID uuid.UUID, kb
 		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, m.ActivationPending, s.clock()) == StateEnded {
 			return ErrAdminPlanEnded
 		}
+		if compare && !eqPtr(m.ThrottleKbpsOverride, expect) {
+			return nil
+		}
+		changed = true
 		if eqPtr(m.ThrottleKbpsOverride, kbps) {
 			return nil
 		}
@@ -249,4 +265,5 @@ func (s *Service) AdminSetSpeedOverride(ctx context.Context, subID uuid.UUID, kb
 			"after":   kbps,
 		})
 	})
+	return changed, err
 }
