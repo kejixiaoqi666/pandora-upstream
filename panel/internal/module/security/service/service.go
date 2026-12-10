@@ -174,7 +174,6 @@ type Service struct {
 	suppressedMu       sync.Mutex
 	suppressedBy       map[uuid.UUID]int
 	couse              CoUsePort
-	coUseBusy          sync.Mutex
 	coUseMu            sync.Mutex
 	coUsePending       map[uuid.UUID]time.Time
 	coUsePendingLoaded bool

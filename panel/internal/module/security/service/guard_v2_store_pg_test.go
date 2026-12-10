@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,6 +36,7 @@ func (f fakeCanarySubs) CanaryBaitDefaults(_ context.Context) (string, string, [
 }
 
 type fakeCoUseController struct {
+	mu         sync.Mutex
 	metas      map[uuid.UUID]CoUseSubMeta
 	inactive   map[uuid.UUID]bool
 	ended      map[uuid.UUID]bool
@@ -50,6 +52,8 @@ type fakeCoUseController struct {
 func (f *fakeCoUseController) OnlineWindow(context.Context) time.Duration { return 5 * time.Minute }
 
 func (f *fakeCoUseController) SubDeviceLimits(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]CoUseSubMeta, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := make(map[uuid.UUID]CoUseSubMeta, len(ids))
 	for _, id := range ids {
 		if f.inactive[id] {
@@ -63,6 +67,8 @@ func (f *fakeCoUseController) SubDeviceLimits(_ context.Context, ids []uuid.UUID
 }
 
 func (f *fakeCoUseController) SubThrottleStates(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]CoUseThrottleState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := make(map[uuid.UUID]CoUseThrottleState, len(ids))
 	for _, id := range ids {
 		if m, ok := f.metas[id]; ok {
@@ -73,6 +79,8 @@ func (f *fakeCoUseController) SubThrottleStates(_ context.Context, ids []uuid.UU
 }
 
 func (f *fakeCoUseController) CleanExitCounts(context.Context, time.Time) ([]CoUseExitCount, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.counts, nil
 }
 
@@ -80,6 +88,8 @@ func (f *fakeCoUseController) ApplyThrottleKick(_ context.Context, subID uuid.UU
 	if f.onKick != nil {
 		f.onKick(subID, kbps)
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.kickErr != nil {
 		return f.kickErr
 	}
@@ -96,6 +106,8 @@ func (f *fakeCoUseController) ApplyThrottleKick(_ context.Context, subID uuid.UU
 }
 
 func (f *fakeCoUseController) RestoreThrottle(_ context.Context, subID uuid.UUID, prev *int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.restoreErr != nil {
 		return f.restoreErr
 	}
@@ -116,6 +128,8 @@ func (f *fakeCoUseController) RestoreThrottle(_ context.Context, subID uuid.UUID
 }
 
 func (f *fakeCoUseController) TriggerStrictRecheck(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.rechecks++
 	return nil
 }

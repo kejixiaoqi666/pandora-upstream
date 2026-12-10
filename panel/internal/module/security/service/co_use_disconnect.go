@@ -391,14 +391,26 @@ func (s *Service) saveCoUsePending(ctx context.Context, next map[uuid.UUID]time.
 }
 
 // EnforceCoUseDisconnects 执行一轮家庭合用超额短时断连与到期/关开关恢复（每分钟由 guard:couse_enforce 调度，关开关时亦同步调用）。
+//
+// 整轮持有跨进程咨询锁（repo.WithCoUseLock），开关在锁内现读：worker 写完租约、还没下发 1 kbps 时 serve 关了开关，
+// serve 这一轮会等 worker 下发完再读租约恢复，不会出现「先标已恢复、后写 1 kbps」留下永久限速。
 func (s *Service) EnforceCoUseDisconnects(ctx context.Context) (CoUseEnforceResult, error) {
-	s.coUseBusy.Lock()
-	defer s.coUseBusy.Unlock()
-
 	var res CoUseEnforceResult
 	if s.repo == nil {
 		return res, nil
 	}
+	var runErr error
+	if err := s.repo.WithCoUseLock(ctx, func(ctx context.Context) error {
+		res, runErr = s.enforceCoUseLocked(ctx)
+		return nil
+	}); err != nil {
+		return res, err
+	}
+	return res, runErr
+}
+
+func (s *Service) enforceCoUseLocked(ctx context.Context) (CoUseEnforceResult, error) {
+	var res CoUseEnforceResult
 	st, err := s.repo.GetSettings(ctx)
 	if err != nil {
 		return res, err
