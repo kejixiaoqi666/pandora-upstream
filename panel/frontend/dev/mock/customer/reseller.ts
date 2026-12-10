@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { passwordProblem } from '../../../src/core/password.ts'
 import type { MockModule } from '../types.ts'
 import { isUuid, moveBalance, readStrict } from './billing.ts'
 import { findPlan, findPrice, GIB, PLANS } from './catalog.ts'
@@ -479,8 +480,10 @@ export const reseller: MockModule = {
         requireActive(r)
         const s = ownSub(r, ctx.params.id)
         if (!s.account) throw new Refuse(409, 'conflict', '这份订阅还没有客户账号')
-        const pw = typeof body.password === 'string' ? body.password.trim() : ''
-        if (pw !== '' && (pw.length < 8 || pw.length > 128)) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { password: '密码要 8–128 位' })
+        // 照 Go identity 的 setResellerAccountPassword：空的重新随机，填了的按登录口令规则（validatePassword，非管理员）校验，不去首尾空白
+        const pw = typeof body.password === 'string' ? body.password : ''
+        const problem = pw === '' ? null : passwordProblem(pw)
+        if (problem) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { password: problem })
         s.password = pw || randomPassword()
         s.sessions = []
         return { status: 200, body: { password: s.password } }

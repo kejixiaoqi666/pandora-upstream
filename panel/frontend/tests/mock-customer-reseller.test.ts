@@ -93,6 +93,21 @@ describe('mock api · customer reseller center', () => {
     expect(((await (await call('GET', '/v1/me/reseller')).json()) as { balance: number }).balance).toBe(before)
   })
 
+  it('改客户账号密码按登录口令规则校验（与后端 validatePassword 同一套），空的重新随机', async () => {
+    const path = '/v1/me/reseller/subscriptions/0193a000-0000-7000-8000-00000000d001/password'
+    const letters = await call('POST', path, { password: 'abcdefgh' })
+    expect(letters.status).toBe(422)
+    expect(((await letters.json()) as { error: { fields: { password: string } } }).error.fields.password).toBe('密码必须同时包含字母和数字')
+    // 上限是 256 字节，不是 128 个字符
+    const long = 'a1'.repeat(100)
+    const ok = await call('POST', path, { password: long })
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toEqual({ password: long })
+    const random = (await (await call('POST', path, { password: '' })).json()) as { password: string }
+    expect(random.password).not.toBe(long)
+    expect(random.password.length).toBeGreaterThanOrEqual(8)
+  })
+
   it('总开关关了：总览 enabled 为假，开订阅 403「分销暂未开放」', async () => {
     await call('POST', '/v1/__mock/reseller', { enabled: false })
     expect(((await (await call('GET', '/v1/me/reseller')).json()) as { enabled: boolean }).enabled).toBe(false)
