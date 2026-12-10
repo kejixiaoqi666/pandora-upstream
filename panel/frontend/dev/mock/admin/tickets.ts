@@ -368,12 +368,12 @@ async function reviseMessage(ctx: MockContext, withdraw: boolean) {
 }
 
 // 自动关闭固定 3 天，不再可设
-const supportSettings = { wait_for_reply: false, max_open_tickets: 5 }
+const supportSettings = { wait_for_reply: false, max_open_tickets: 5, form_notice: '' }
 
 async function saveSupportSettings(ctx: MockContext): Promise<MockResult> {
   const body = await ctx.body()
   if (!body) return { status: 400, body: envelope('bad_request', '请求体不是合法的 JSON') }
-  const unknown = Object.keys(body).filter((k) => !['wait_for_reply', 'max_open_tickets'].includes(k))
+  const unknown = Object.keys(body).filter((k) => !['wait_for_reply', 'max_open_tickets', 'form_notice'].includes(k))
   if (unknown.length) return { status: 400, body: envelope('bad_request', `未知字段：${unknown.join(', ')}`) }
   const fields: Record<string, string> = {}
   if (typeof body.wait_for_reply !== 'boolean') fields.wait_for_reply = '必填'
@@ -383,6 +383,8 @@ async function saveSupportSettings(ctx: MockContext): Promise<MockResult> {
   Object.assign(supportSettings, {
     wait_for_reply: body.wait_for_reply === true,
     max_open_tickets: body.max_open_tickets as number,
+    // 不传保留原值，与后端一致
+    ...(typeof body.form_notice === 'string' ? { form_notice: body.form_notice.replaceAll('\r\n', '\n').trim() } : {}),
   })
   return { status: 200, body: { ...supportSettings } }
 }

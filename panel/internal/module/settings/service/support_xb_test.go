@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -83,5 +84,53 @@ func TestSupportRulesInvalidStoredMaxOpenFallsBack(t *testing.T) {
 	}
 	if rules.MaxOpenTickets != DefaultSupportMaxOpenTickets {
 		t.Fatalf("invalid stored: %d want %d", rules.MaxOpenTickets, DefaultSupportMaxOpenTickets)
+	}
+}
+
+func TestSupportFormNotice(t *testing.T) {
+	ctx := context.Background()
+	st := &kvStore{kv: map[string]json.RawMessage{}}
+	s := newSupportService(st, &auditLog{})
+
+	rules, err := s.SupportRules(ctx)
+	if err != nil || rules.FormNotice != "" {
+		t.Fatalf("default notice %q err %v", rules.FormNotice, err)
+	}
+
+	in := "  连不上？先试这三步\r\n1. 换个网络\r\n2. 更新客户端\r\n3. 更新订阅  \n"
+	if err := s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 5, FormNotice: in}); err != nil {
+		t.Fatal(err)
+	}
+	rules, err = s.SupportRules(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "连不上？先试这三步\n1. 换个网络\n2. 更新客户端\n3. 更新订阅"; rules.FormNotice != want {
+		t.Fatalf("notice %q want %q", rules.FormNotice, want)
+	}
+
+	// 只有空白算清空
+	if err := s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 5, FormNotice: " \n "}); err != nil {
+		t.Fatal(err)
+	}
+	if rules, _ = s.SupportRules(ctx); rules.FormNotice != "" {
+		t.Fatalf("blank notice kept %q", rules.FormNotice)
+	}
+
+	// 按字符计数：上限个汉字可以，多一个不行
+	ok := strings.Repeat("字", SupportFormNoticeMax)
+	if err := s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 5, FormNotice: ok}); err != nil {
+		t.Fatalf("max runes: %v", err)
+	}
+	err = s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 5, FormNotice: ok + "字"})
+	assertFieldValidation(t, err, "form_notice")
+}
+
+func TestSupportFormNoticeInvalidStoredFallsBack(t *testing.T) {
+	st := &kvStore{kv: map[string]json.RawMessage{keySupportFormNotice: json.RawMessage(`123`)}}
+	s := newSupportService(st, &auditLog{})
+	rules, err := s.SupportRules(context.Background())
+	if err != nil || rules.FormNotice != "" {
+		t.Fatalf("notice %q err %v", rules.FormNotice, err)
 	}
 }

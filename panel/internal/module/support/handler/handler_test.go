@@ -25,6 +25,7 @@ import (
 type fakeSvc struct {
 	Service
 	categories  func() []service.Category
+	formNotice  string
 	myTickets   func() ([]service.Ticket, error)
 	myTicket    func(uuid.UUID) (service.TicketDetail, error)
 	create      func(service.CreateInput) (service.Ticket, error)
@@ -39,6 +40,8 @@ type fakeSvc struct {
 	setStatus   func(service.StatusInput) error
 	escalate    func(func(int) (idemsvc.Response, error)) (int, error)
 }
+
+func (f *fakeSvc) FormNotice(context.Context) string { return f.formNotice }
 
 func (f *fakeSvc) Categories() []service.Category {
 	if f.categories != nil {
@@ -183,6 +186,27 @@ var customerRowKeys = []string{
 }
 
 var customerMsgKeys = []string{"id", "author_kind", "author_name", "body", "created_at", "attachments", "edited", "withdrawn", "version"}
+
+func TestCategoriesCarryFormNotice(t *testing.T) {
+	f := &fakeSvc{
+		categories: func() []service.Category { return []service.Category{{Code: "connect", Name: "连不上"}} },
+		formNotice: "连不上？先更新订阅",
+	}
+	w := do(newEngine(f, false, nil), http.MethodGet, "/v1/support/categories", "")
+	mustStatus(t, w, http.StatusOK)
+	got := obj(t, w.Body.Bytes())
+	keysExactly(t, got, []string{"categories", "notice"})
+	if got["notice"] != "连不上？先更新订阅" || len(got["categories"].([]any)) != 1 {
+		t.Fatalf("响应 %v", got)
+	}
+
+	// 没填提示时 notice 是空串（不是缺字段），前端据此不显示
+	f.formNotice = ""
+	w = do(newEngine(f, false, nil), http.MethodGet, "/v1/support/categories", "")
+	if v, ok := obj(t, w.Body.Bytes())["notice"]; !ok || v != "" {
+		t.Fatalf("空提示 %v", v)
+	}
+}
 
 func TestCustomerListRowKeys(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)

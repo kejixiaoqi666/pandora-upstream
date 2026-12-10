@@ -9,7 +9,7 @@ import (
 
 // categories 用户端工单分类。
 func (h *Handler) categories(c *gin.Context) {
-	httpx.OK(c, categoriesFrom(h.svc.Categories()))
+	httpx.OK(c, categoriesFrom(h.svc.Categories(), h.svc.FormNotice(c.Request.Context())))
 }
 
 // myTickets 用户端「我的工单」。
