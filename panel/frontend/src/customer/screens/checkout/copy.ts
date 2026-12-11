@@ -148,7 +148,8 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
         !expired && planLeft !== null && planLeft !== undefined
           ? [`现在剩的 ${gb(planLeft)} 用到 ${reset}，到时不累加；${reset} 起新的一期，${trafficOf(plan, sub)}。`]
           : [],
-      alt: target.fromPlans ? { text: `要给别人另买一份${sub.plan_name}？`, href: href('/checkout', { new: sub.plan_id }) } : undefined,
+      // 只续不卖的套餐（allow_new_purchase 为假）不给「另买一份」：新购报价必然 409「该套餐当前不接受新购」
+      alt: target.fromPlans && plan?.allow_new_purchase ? { text: `要给别人另买一份${sub.plan_name}？`, href: href('/checkout', { new: sub.plan_id }) } : undefined,
     }
   }
   if (target.kind === 'stack' && sub && plan) {

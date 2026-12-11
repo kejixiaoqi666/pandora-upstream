@@ -336,6 +336,13 @@ describe('确认页的文字', () => {
     const one = sub({ usedGiB: 92 })
     const c = confirmCopy({ target: { kind: 'renew', subId: one.id, fromPlans: true }, sub: one, plan: STD, row: row(), naming: makeNaming([one], undefined), held: [one], now: NOW })
     expect(c.notes[0]).toMatch(/^现在剩的 8G 用到 10月\d+日，到时不累加；10月\d+日 起新的一期，每期 100G。$/)
+    expect(c.alt?.href).toBe(`#/checkout?new=${one.plan_id}`)
+  })
+
+  it('续费：套餐不接新购时不给「另买一份」（点进去报价必然 409 不接受新购）', () => {
+    const one = sub()
+    const c = confirmCopy({ target: { kind: 'renew', subId: one.id, fromPlans: true }, sub: one, plan: { ...STD, allow_new_purchase: false }, row: row(), naming: makeNaming([one], undefined), held: [one], now: NOW })
+    expect(c.alt).toBeUndefined()
   })
 
   it('续费：提前续过一次后，本期流量按清零日（next_reset_at）写，不按已往后延的到期日', () => {
