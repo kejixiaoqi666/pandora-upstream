@@ -93,7 +93,7 @@ func (s *store) releaseWake(now time.Time, runID int64, verdict string) string {
 	return verdict
 }
 
-// checkRelease 读结论，该叫醒时推一条 release 告警。读不到只记日志：兜底的兜底是发版宿主上每天早上那次日程。
+// checkRelease 读结论，该叫醒时推一条 release 告警。读不到只记日志，下一轮再读（发版主路是 auto-release.yml 或改动线程，不靠这里）。
 func (m *monitor) checkRelease(ctx context.Context, now time.Time) {
 	id, v, err := m.p.releaseVerdict(ctx)
 	if err != nil {

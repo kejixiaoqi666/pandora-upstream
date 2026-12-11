@@ -396,7 +396,7 @@ ship() {
   [ -z "$tagged" ] || die "${sha:0:9} 已打过标签 ${tagged}，不再打 ${version}"
   [ -z "$(git ls-remote --tags origin "refs/tags/${version}")" ] || die "远端已有标签 ${version}：重跑 plan 取新版本号"
   why="$(gate "$sha")" || die "${sha:0:9} 过不了绿灯闸：$why"
-  # 推之前再看一次有没有别的版本在路上：几路发版运行可能同时到这里（改动线程、运维线程、探测站、定时兜底），
+  # 推之前再看一次有没有别的版本在路上：几路发版运行可能同时到这里（自动发版、改动线程、运维线程、探测站），
   # 绿灯闸要跑一会儿，先重新取标签
   local busy base_tag rc=0
   git fetch --quiet --tags origin
