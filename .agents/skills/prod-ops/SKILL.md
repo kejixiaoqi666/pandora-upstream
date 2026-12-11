@@ -56,7 +56,7 @@ bash .agents/skills/prod-ops/connect.sh     # 升级、回滚、修复：root，
 
 新加或改了 secret 后先 `amp orb restart-processes`，环境变量才更新。连不上就照 connect.sh 的报错说给用户，不自己猜地址。
 
-`pandora-ro`（`install.sh` 建，没有 sudo、没有可用口令，家目录与 `authorized_keys` 归 root）能做的：`systemctl show/status/--failed`、`journalctl`（systemd-journal 组）、读 `/var/log/pandora` 下的日志（ACL）、列备份目录（文件本身读不了）、`curl` 本机 readyz、`df`，以及以同名库角色经本机套接字读 `check.sh` 用到的几列（servers、nodes、integrity_checks、goose_db_version 的部分列，只读）。读不了 `/etc/pandora`、密钥与备份内容，改不了 `/opt/pandora`，起停不了服务，写不了库，`pre-upgrade/` 里的升级前备份数它看不到（`check.sh` 写「?」）。它的公钥由 `deploy.sh ro-key` 从 `PROD_RO_SSH_KEY` 推出来装上（带 `restrict`：不给转发、pty），换钥时改 secret、`amp orb restart-processes` 后重跑。
+`pandora-ro`（`install.sh` 建，没有 sudo、没有可用口令，家目录与 `authorized_keys` 归 root）能做的：`systemctl show/status/--failed`、`journalctl`（systemd-journal 组）、读 `/var/log/pandora` 下的日志（ACL）、列备份目录（文件本身读不了）、`curl` 本机 readyz、`df`，以及以同名库角色经本机套接字读 `check.sh` 用到的几列（servers、nodes、integrity_checks、goose_db_version 的部分列，只读），和下面「看工单」用到的工单、图片与账号、订阅、订单的几列。读不了 `/etc/pandora`、密钥与备份内容，改不了 `/opt/pandora`，起停不了服务，写不了库，`pre-upgrade/` 里的升级前备份数它看不到（`check.sh` 写「?」）。它的公钥由 `deploy.sh ro-key` 从 `PROD_RO_SSH_KEY` 推出来装上（带 `restrict`：不给转发、pty），换钥时改 secret、`amp orb restart-processes` 后重跑。
 
 撤销 agent 的访问：pandora-ro 的在运维项目里删掉 `PROD_RO_SSH_KEY`，并以 root 清空 `/var/lib/pandora-ro/.ssh/authorized_keys`（走 `deploy.sh ro-key` 换一把即可让旧的失效）；root 的让用户在面板机上从 `/root/.ssh/authorized_keys` 删掉这把公钥那一行，再在运维项目设置里删掉上面几个 secret。只删 secret 不够：已经开着的 orb 的 `~/.env` 里还留着旧值，要真正收回就得换掉凭据本身（换钥、改口令）。
 
@@ -79,6 +79,20 @@ exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后
 ssh prod-ro "grep -h '<msg 或 req_id>' /var/log/pandora/serve.log | tail -n 5"
 ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -c 'SELECT …'"   # 巡检账号读不到的列才用 root
 ```
+
+### 看工单（只读，xiaobai 12-11 定「运维开放工单读取」）
+
+客户在工单里报 bug 时，开发、运维线程都能自己看：`connect.sh ro` 后经 prod-ro 跑 `ticket.sh`。巡检账号在库里只拿这几样的列：工单与消息（含改过的版本）、图片（元数据与原图字节）、提单账号的邮箱与状态、它的订阅与套餐、订单；用户显示名、后台备注、订阅的连接凭据（`proxy_uuid`、`subscription_credentials`）、账本与余额、支付流水都不给（`configure-app-role.sql` 第 10 节，守卫 `db-roles_pg18_test.sh` 2b 段）。只读：不能回复、关单、改状态，回复客户是人的事。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod-ro 'bash -s -- list 24' < .agents/skills/prod-ops/ticket.sh                     # 最近 24 小时建的工单
+ssh prod-ro 'bash -s -- show <工单号或邮箱>' < .agents/skills/prod-ops/ticket.sh          # 一张工单：消息、图片清单、账号、订阅、最近订单
+mkdir -p .amp/in/orb-backup/tickets && ssh prod-ro 'bash -s -- image <附件 id>' < .agents/skills/prod-ops/ticket.sh | base64 -d > .amp/in/orb-backup/tickets/<附件 id>.<jpg 或 png，照 show 里的 mime>
+```
+
+- 图片只放 `.amp/in/orb-backup/tickets/`，用 view_media 看；不放 `.amp/in/artifacts/`、不贴进 artifact、不发给别的线程。关单时图片随之删掉，看不到就请用户转截图。
+- 隐私：输出里邮箱已打掩码；回复、报告、提交、开给别的线程的提示里只写工单号和问题本身（页面、按钮、提示语、订单号与订阅 id），不抄邮箱、不整段转述客户的话，正文里客户自己写的联系方式、账号一概不转。
 
 ## 发布
 
@@ -202,7 +216,8 @@ bash .agents/skills/prod-ops/node-gate-replay.sh <候选 node-round.sh> <取样�
 
 - **有新报错才叫醒**：面板机的 `healthcheck.sh` 每 10 分钟跑一次装着的 `panel/deploy/error-groups.sh`，把列出的标签（只有 `err-<12 位>`，不带日志内容）放进给探测站的心跳 `errs`；探测站（`tools/watch`）见到 24 小时内没报过的标签，经值班 webhook 推一条 `errors` 告警（两次至少隔 30 分钟，其间的攒到下一次），值班插件 `prod-oncall` 不打扰值班线程，直接在宿主下开一次运行（Sonnet 5.5），运行读宿主上的日程说明照做。
 - **兜底**：宿主上的日程每天北京 09:37、21:37 各跑一次同样的流程，接住心跳、探测站或插件哪一环断了时漏掉的。
-- **加触发来源**（如新工单里像系统 bug 的，读工单的权限另由运维项目做）：只往 `error-groups.sh` 的输出里加行，同样 7 列、第二列写来源（如「工单」）、标签照 `err-<sha1("来源\t归类键") 前 12 位>` 算，不另开叫醒的路：心跳、探测站 24 小时去重与 30 分钟间隔、插件、本节的去重与开线程都照旧生效。新来源要在面板机上以 root（`healthcheck.sh`）和巡检只读账号（运行时）都读得到，几秒内跑完，不往输出里写个人信息。
+- **新工单也是一个来源**（xiaobai 12-11 定）：`error-groups.sh` 把最近 1 小时新建的工单每张列一行「新 工单 1 0 <标签> [工单] <工单号> 类别=<类别> 图 N 张」（一张一个标签，各叫醒一次；平时一天两三张）。读法同下面「看工单」，读不到库只少这几行。
+- **加触发来源**：只往 `error-groups.sh` 的输出里加行，同样 7 列、第二列写来源（如「工单」）、标签照 `err-<sha1("来源\t归类键") 前 12 位>` 算，不另开叫醒的路：心跳、探测站 24 小时去重与 30 分钟间隔、插件、本节的去重与开线程都照旧生效。新来源要在面板机上以 root（`healthcheck.sh`）和巡检只读账号（运行时）都读得到，几秒内跑完，不往输出里写个人信息。
 
 1. 分组：`connect.sh ro` 后经 prod-ro 跑仓库里的 `panel/deploy/error-groups.sh`：
 
@@ -213,7 +228,7 @@ bash .agents/skills/prod-ops/node-gate-replay.sh <候选 node-round.sh> <取样�
 
    它把最近 1 小时 serve、worker 日志里 warn 及以上的行，按 `check.sh` 两节排行的同一归类键分组，和再往前 24 小时比，只输出新出现或变多的类，每行：新 / 变多、前端 / 服务端、最近 1 小时条数、前 24 小时条数、标签 `err-<12 位>`、归类键、前端的浏览器条数与页面。新出现的 warn 不到 3 条不列（前端启动失败 2 条就列：启动哨兵报的整页没起来，归类键「[启动失败] <内核 主版本> …」按内核主版本单列），「Script error.」不列。第二列是「碰壁」的行见下面「用户碰壁」，它们的两列条数是最近 24 小时、前 6 天。什么都没有就回一句「没有新报错」结束（Amp 让这样的运行保持安静）。
 2. 去重：每类先用 find_thread 查 `label:<标签>`，有线程就跳过（它在修或判过「不是代码问题」，都不再开）。「碰壁」类例外：只有还没归档的（`label:<标签> archived:false`）或最近 7 天动过的（`label:<标签> after:7d`）才跳过，更早判过「正常」的提示过了一周又新冒或变多，照样再开（提示页一直有人碰到，判一次「正常」不能管一辈子）；再用归类键里的消息片段搜一次最近 14 天的线程，标签之前开的修复线程（12-10 以前由每日巡检开的）这样也能认出来，认出来就给它补上这个标签（update_thread）后跳过。
-3. 开线程：剩下的类按最近 1 小时条数从多到少，每次最多 3 类，各用 create_thread 在开发项目开一个修复线程（不指定模型），`labels` 填那个标签。提示里写：归类键、条数（最近 1 小时、前 24 小时）、前端的浏览器分布与页面，再附两三行这一类的原始日志（只读账号 grep `serve.log`、`worker.log` 里含消息片段的行），去掉主机地址、IP、邮箱、令牌、订阅地址再贴。要它照仓库规矩做：先复现，修好，补一条修前会红的回归测试，按 verify skill 合进 `dev`，再照「合进 dev 之后」跟到生产确认这一类报错没了；查下来不是代码问题（浏览器插件、用户网络、上游故障）就写清证据、不改代码、归档。「碰壁」类的提示里另说清：这不是报错，是用户落到了走不下去的提示（或接口拒绝了），要它先判断是前端或服务端判错了（12-10 续费页：能续的订阅被判成不能续，`49fbc72`），还是用户本来就该看到这条提示（链接过期、单子超时）；是判错就照上面修，正常就写清依据、归档。不要它回报定时任务的线程。
+3. 开线程：剩下的类按最近 1 小时条数从多到少，每次最多 3 类，各用 create_thread 在开发项目开一个修复线程（不指定模型），`labels` 填那个标签。提示里写：归类键、条数（最近 1 小时、前 24 小时）、前端的浏览器分布与页面，再附两三行这一类的原始日志（只读账号 grep `serve.log`、`worker.log` 里含消息片段的行），去掉主机地址、IP、邮箱、令牌、订阅地址再贴。要它照仓库规矩做：先复现，修好，补一条修前会红的回归测试，按 verify skill 合进 `dev`，再照「合进 dev 之后」跟到生产确认这一类报错没了；查下来不是代码问题（浏览器插件、用户网络、上游故障）就写清证据、不改代码、归档。「碰壁」类的提示里另说清：这不是报错，是用户落到了走不下去的提示（或接口拒绝了），要它先判断是前端或服务端判错了（12-10 续费页：能续的订阅被判成不能续，`49fbc72`），还是用户本来就该看到这条提示（链接过期、单子超时）；是判错就照上面修，正常就写清依据、归档。不要它回报定时任务的线程。「工单」行不直接开线程：先照上面「看工单」用 `ticket.sh show <工单号>` 读（看图用 `image`），像系统 bug（页面报错、按钮点了没反应、该能做的被拦、付了钱没到账、扣多了、链接或节点全部不通而不是个别网络）才照上面开修复线程，提示里写工单号、问题现象与相关的订单号、订阅 id，不抄邮箱和整段正文；使用问题、个人网络、要人处理的（退款、换套餐、催回复）不开线程，报告里一行写工单号与「不是系统问题：<一句话>」。不回复、不关工单。
 4. 报告：列开了哪几个线程（链接与一句话的类），超过 3 类时其余的写条数与类别，下一次运行还在就会再排；开了线程时用 notify_user 发一句。报告写完就照全局 AGENTS.md「线程收尾」收尾：先 snooze 定时任务宿主，再 `update_thread(archived: true, keep_child_threads: true)` 归档本次运行（开没开修复线程都一样，修复线程各自收尾）；执行失败时不归档。
 
 `error-groups.sh` 只读，日志里的数字归成 N 再归类；修好的类要发版后才从日志里消失，在那之前靠标签不重复开。

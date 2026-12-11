@@ -141,7 +141,20 @@ as_ro "SELECT code, count, failing_since FROM integrity_checks" >/dev/null || fa
 as_ro "SELECT max(version_id), max(tstamp) FROM goose_db_version WHERE is_applied" >/dev/null || fail 'pandora-ro cannot read the migration version'
 ro_deny 'read server addresses' 'SELECT public_ipv4 FROM servers'
 ro_deny 'read node protocol config' 'SELECT protocol_config FROM nodes'
-ro_deny 'read users' 'SELECT count(*) FROM users'
+# 工单只读（prod-ops ticket.sh、error-groups.sh）：工单、消息、图片与它涉及的账号、订阅、订单的那几列读得到
+as_ro "SELECT t.ticket_no, t.subject, m.body, a.mime, b.data FROM tickets t JOIN ticket_messages m ON m.ticket_id = t.id
+         JOIN ticket_attachments a ON a.message_id = m.id JOIN ticket_attachment_blobs b ON b.attachment_id = a.id" >/dev/null \
+  || fail 'pandora-ro cannot read tickets and their images'
+as_ro "SELECT u.email, u.status, s.status, s.current_period_end, p.name, o.order_no, o.status, o.paid_amount
+         FROM users u JOIN subscriptions s ON s.user_id = u.id JOIN plans p ON p.id = s.plan_id JOIN orders o ON o.user_id = u.id" >/dev/null \
+  || fail 'pandora-ro cannot read the account context of a ticket'
+ro_deny 'read user display names' 'SELECT display_name FROM users'
+ro_deny 'read admin notes on users' 'SELECT admin_note FROM users'
+ro_deny 'read subscription proxy uuids' 'SELECT proxy_uuid FROM subscriptions'
+ro_deny 'read subscription credentials' 'SELECT count(*) FROM subscription_credentials'
+ro_deny 'read the ledger' 'SELECT count(*) FROM ledger_entries'
+ro_deny 'update tickets' 'SET default_transaction_read_only = off; UPDATE tickets SET status = status WHERE false'
+ro_deny 'reply to tickets' "SET default_transaction_read_only = off; INSERT INTO ticket_messages (ticket_id, author_kind, body) SELECT id, 'agent', 'x' FROM tickets WHERE false"
 ro_deny 'update servers' 'UPDATE servers SET name = name WHERE false'
 ro_deny 'create a table' 'CREATE TABLE ci_probe (i int)'
 ro_deny 'create a temp table' 'CREATE TEMP TABLE ci_probe (i int)'

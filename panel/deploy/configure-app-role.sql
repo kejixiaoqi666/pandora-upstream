@@ -231,8 +231,8 @@ END $$;
 
 -- 10. 巡检只读：install.sh 建的系统账号 pandora-ro 经本机套接字 peer 认证登录同名角色（没有口令，127.0.0.1 的 scram 登不上），
 -- 继承不登录的 pandora_readonly；列权限只授给 pandora_readonly，所以备份里出现的被授权者只是它（restore-postgres.sh 的白名单）。
--- 只给 prod-ops 的 check.sh 用到的列：servers 的地址、nodes 的协议配置这类列不给。列不存在就跳过：以后迁移改了列名，
--- 巡检那条查询报错，不拦升级。每次先收回再授予；登录角色自己什么权限都不留。
+-- 只给 prod-ops 的 check.sh、ticket.sh 与 error-groups.sh 用到的列：servers 的地址、nodes 的协议配置这类列不给。
+-- 列不存在就跳过：以后迁移改了列名，巡检那条查询报错，不拦升级。每次先收回再授予；登录角色自己什么权限都不留。
 DO $$
 DECLARE
   v_database name := pg_catalog.current_database();
@@ -284,7 +284,42 @@ BEGIN
               ('integrity_checks', 'code'), ('integrity_checks', 'count'), ('integrity_checks', 'failing_since'),
               ('servers', 'name'), ('servers', 'status'), ('servers', 'agent_version'),
               ('servers', 'last_heartbeat_at'), ('servers', 'deleted_at'),
-              ('nodes', 'serving_status'), ('nodes', 'runtime_status'), ('nodes', 'deleted_at')
+              ('nodes', 'serving_status'), ('nodes', 'runtime_status'), ('nodes', 'deleted_at'),
+              -- 工单只读（xiaobai 12-11 定「运维开放工单读取」）：prod-ops ticket.sh 读一张工单的正文、图片与它涉及的账号、
+              -- 订阅、订单，error-groups.sh 把新工单列进报错分组。不给：用户的显示名与后台备注、订阅的连接凭据
+              --（proxy_uuid、subscription_credentials）、账本与余额、支付流水
+              ('tickets', 'id'), ('tickets', 'ticket_no'), ('tickets', 'user_id'), ('tickets', 'subject'),
+              ('tickets', 'category'), ('tickets', 'priority'), ('tickets', 'status'),
+              ('tickets', 'related_order_id'), ('tickets', 'related_order_no'), ('tickets', 'first_responded_at'),
+              ('tickets', 'resolved_at'), ('tickets', 'closed_at'), ('tickets', 'closed_reason'),
+              ('tickets', 'closed_note'), ('tickets', 'created_at'), ('tickets', 'updated_at'),
+              ('ticket_messages', 'id'), ('ticket_messages', 'ticket_id'), ('ticket_messages', 'author_kind'),
+              ('ticket_messages', 'body'), ('ticket_messages', 'created_at'),
+              ('ticket_message_revisions', 'message_id'), ('ticket_message_revisions', 'body'),
+              ('ticket_message_revisions', 'withdrawn'), ('ticket_message_revisions', 'version'),
+              ('ticket_message_revisions', 'updated_at'),
+              ('ticket_attachments', 'id'), ('ticket_attachments', 'ticket_id'), ('ticket_attachments', 'message_id'),
+              ('ticket_attachments', 'mime'), ('ticket_attachments', 'width'), ('ticket_attachments', 'height'),
+              ('ticket_attachments', 'byte_size'), ('ticket_attachments', 'created_at'),
+              ('ticket_attachment_blobs', 'attachment_id'), ('ticket_attachment_blobs', 'data'),
+              ('users', 'id'), ('users', 'email'), ('users', 'status'), ('users', 'email_verified_at'),
+              ('users', 'last_login_at'), ('users', 'created_at'), ('users', 'deleted_at'),
+              ('subscriptions', 'id'), ('subscriptions', 'user_id'), ('subscriptions', 'plan_id'),
+              ('subscriptions', 'status'), ('subscriptions', 'current_period_start'),
+              ('subscriptions', 'current_period_end'), ('subscriptions', 'renewal_closed_at'),
+              ('subscriptions', 'permanent'), ('subscriptions', 'reseller'), ('subscriptions', 'activation_pending'),
+              ('subscriptions', 'paused_at'), ('subscriptions', 'paused_by'), ('subscriptions', 'source_order_id'),
+              ('subscriptions', 'traffic_limit_override'), ('subscriptions', 'traffic_unlimited_override'),
+              ('subscriptions', 'created_at'), ('subscriptions', 'updated_at'),
+              ('plans', 'id'), ('plans', 'code'), ('plans', 'name'), ('plans', 'kind'), ('plans', 'status'),
+              ('plans', 'allow_new_purchase'), ('plans', 'allow_renewal'), ('plans', 'allow_upgrade'),
+              ('plans', 'deleted_at'),
+              ('orders', 'id'), ('orders', 'order_no'), ('orders', 'user_id'), ('orders', 'kind'), ('orders', 'status'),
+              ('orders', 'total_amount'), ('orders', 'balance_applied'), ('orders', 'payable_amount'),
+              ('orders', 'paid_amount'), ('orders', 'subscription_id'), ('orders', 'channel'),
+              ('orders', 'expires_at'), ('orders', 'paid_at'), ('orders', 'fulfilled_at'),
+              ('orders', 'cancelled_at'), ('orders', 'expired_at'), ('orders', 'cancel_reason'),
+              ('orders', 'created_at')
            ) AS w(tbl, col)
       JOIN pg_catalog.pg_class c ON c.relname = w.tbl AND c.relkind IN ('r', 'p')
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
