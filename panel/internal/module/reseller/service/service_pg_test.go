@@ -97,6 +97,7 @@ type fakeSubs struct {
 	expired  []subsvc.ResellerExpiredRow
 	renewed  map[uuid.UUID]bool // 到期清理时已被续上的
 	closed   []uuid.UUID
+	pageErr  error // 非空时，翻到第二页起（after 非空）查询返回它
 }
 
 func (f *fakeSubs) ResellerReady(context.Context) error { return f.ready }

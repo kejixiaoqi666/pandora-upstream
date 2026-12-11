@@ -17,6 +17,9 @@ type UpgradeServer struct {
 type Servers interface {
 	// UpgradeServers 按 id 批量读未删除的服务器（一条 SQL；在调用方事务里时加入它）；不存在的不在结果里
 	UpgradeServers(ctx context.Context, ids []uuid.UUID) ([]UpgradeServer, error)
+	// RetiredInstances 是这些机器里已下线的（吊销、换机：有被吊销的身份、没有有效或待生效的）；没有身份记录的不算下线。
+	// 一条 SQL，在调用方事务里时加入它
+	RetiredInstances(ctx context.Context, instanceIDs []uuid.UUID) (map[uuid.UUID]bool, error)
 	// UpgradeSessions 是这台服务器每台连着的机器的升级事实（主实例在前，其余按实例 id）；没有在途会话（或节点通道没装配）时为空
 	UpgradeSessions(serverID uuid.UUID) []SessionUpgradeInfo
 	// SendUpgrade 给这台服务器的这台机器的在途会话排一条 Command.upgrade；排不上返回 false

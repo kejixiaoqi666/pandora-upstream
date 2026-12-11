@@ -67,9 +67,7 @@ func (r *Repo) InsertServerUpgrades(ctx context.Context, rows []ServerUpgradeIns
 	return out, nil
 }
 
-// LatestInstanceUpgrades 取这些服务器下每台在役机器最近一次升级任务；ids 为空返回空。
-// 吊销、换机下线的机器（有被吊销的身份、没有有效或待生效的）不再算，它留下的失败/超时任务不掺进服务器的汇总与「有任务在跑」判断；
-// 没有身份记录的照旧算（只排除确实下线了的）。
+// LatestInstanceUpgrades 取这些服务器下每台机器最近一次升级任务；ids 为空返回空。已下线机器的过滤在 service（身份归 node）。
 func (r *Repo) LatestInstanceUpgrades(ctx context.Context, serverIDs []uuid.UUID) ([]model.ServerUpgrade, error) {
 	if len(serverIDs) == 0 {
 		return nil, nil
@@ -78,8 +76,6 @@ func (r *Repo) LatestInstanceUpgrades(ctx context.Context, serverIDs []uuid.UUID
 	err := r.d.Conn(ctx).Raw(
 		`SELECT DISTINCT ON (u.instance_id) `+upgradeColumns+`
 		 FROM server_instance_upgrades u WHERE u.server_id IN ?
-		   AND (EXISTS (SELECT 1 FROM server_identities i WHERE i.instance_id = u.instance_id AND i.status IN ('active', 'pending'))
-		        OR NOT EXISTS (SELECT 1 FROM server_identities i WHERE i.instance_id = u.instance_id AND i.status = 'revoked'))
 		 ORDER BY u.instance_id, u.created_at DESC, u.id DESC`, serverIDs,
 	).Scan(&rows).Error
 	return rows, err

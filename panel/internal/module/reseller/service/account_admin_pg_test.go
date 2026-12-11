@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -46,6 +47,9 @@ func (f *fakeSubs) ResellerFetchDetail(context.Context, uuid.UUID, uuid.UUID) ([
 }
 func (f *fakeSubs) ResellerExpiredAccounts(_ context.Context, _ time.Time, after *subsvc.ResellerExpiredRow, limit int) ([]subsvc.ResellerExpiredRow, error) {
 	// 同 repo：按 f.expired 的顺序翻页
+	if after != nil && f.pageErr != nil {
+		return nil, f.pageErr
+	}
 	start := 0
 	if after != nil {
 		for i, r := range f.expired {
@@ -104,6 +108,28 @@ func TestSweepExpiredAccounts(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("到期审计条数 %d", n)
+	}
+}
+
+// 第一页清完、第二页查询失败：整轮报错，已处理的计数保留，不能当成清理成功
+func TestSweepExpiredAccountsPageErrorReported(t *testing.T) {
+	e := newEnv(t)
+	owner := uuid.New()
+	for range sweepBatch {
+		e.subs.expired = append(e.subs.expired, subsvc.ResellerExpiredRow{ID: uuid.New(), Owner: owner, AccountUserID: uuid.New()})
+	}
+	e.subs.pageErr = errors.New("db down")
+
+	rep, err := e.svc.SweepExpiredAccounts(e.ctx, false)
+	if !errors.Is(err, e.subs.pageErr) {
+		t.Fatalf("第二页失败应返回错误，得到 %v", err)
+	}
+	if rep.Due != sweepBatch || rep.Purged != sweepBatch || len(e.subs.closed) != sweepBatch {
+		t.Fatalf("第一页的计数应保留：%+v closed=%d", rep, len(e.subs.closed))
+	}
+	rep, err = e.svc.SweepExpiredAccounts(e.ctx, true)
+	if err == nil || rep.Due != sweepBatch {
+		t.Fatalf("dry-run 第二页失败也应报错并保留预览：%+v %v", rep, err)
 	}
 }
 

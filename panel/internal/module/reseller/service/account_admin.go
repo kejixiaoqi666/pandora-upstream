@@ -165,11 +165,8 @@ func (s *Service) SweepExpiredAccounts(ctx context.Context, dryRun bool) (SweepR
 	for page := 0; page < sweepPages; page++ {
 		rows, err := s.subs.ResellerExpiredAccounts(ctx, before, after, sweepBatch)
 		if err != nil {
-			if page == 0 {
-				return SweepReport{}, err
-			}
-			log.Warn("分销到期清理翻页失败", zap.Int("page", page), zap.Error(err))
-			break
+			// 任何一页查不出来都算这轮没清完：报错，已处理的计数照样带回去
+			return rep, err
 		}
 		rep.Due += len(rows)
 		rep.Rows = append(rep.Rows, rows...)

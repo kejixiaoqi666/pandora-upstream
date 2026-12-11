@@ -276,3 +276,14 @@ func (r *Repo) FillServerPublicIPIfEmpty(ctx context.Context, serverID uuid.UUID
 		ipv4, ipv6, serverID, ipv4, ipv6,
 	).Error
 }
+
+// RetiredInstances 返回这些机器里已下线的：有被吊销的身份、没有有效或待生效的（吊销、换机）。没有身份记录的不算。
+func (r *Repo) RetiredInstances(ctx context.Context, instanceIDs []uuid.UUID) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := r.d.Conn(ctx).Raw(
+		`SELECT instance_id FROM server_identities WHERE instance_id IN ?
+		 GROUP BY instance_id
+		 HAVING bool_or(status = 'revoked') AND NOT bool_or(status IN ('active', 'pending'))`, instanceIDs,
+	).Scan(&ids).Error
+	return ids, err
+}

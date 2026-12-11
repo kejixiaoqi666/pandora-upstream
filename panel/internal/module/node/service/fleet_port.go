@@ -104,6 +104,22 @@ func (s *Service) UpgradeServers(ctx context.Context, ids []uuid.UUID) ([]fleets
 	return out, nil
 }
 
+// RetiredInstances 是这些机器里已下线的（fleetsvc.Servers；一条 SQL，加入调用方事务）。
+func (s *Service) RetiredInstances(ctx context.Context, instanceIDs []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := make(map[uuid.UUID]bool)
+	if len(instanceIDs) == 0 {
+		return out, nil
+	}
+	ids, err := s.repo.RetiredInstances(ctx, instanceIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
 // UpgradeSessions 是这台服务器每台连着的机器的升级事实（fleetsvc.Servers）；节点通道没装配（worker）时为空。
 func (s *Service) UpgradeSessions(serverID uuid.UUID) []fleetsvc.SessionUpgradeInfo {
 	if s.sessions == nil {
