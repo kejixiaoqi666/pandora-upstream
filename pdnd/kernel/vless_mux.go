@@ -90,6 +90,11 @@ func (a *vlessAdapter) handleVLESSMux(ctx context.Context, conn net.Conn, user c
 		writer:  bufio.NewWriterSize(conn, 32<<10),
 		streams: make(map[uint16]*vlessMuxStream),
 	}
+	// 子流绑在适配器级 ctx 上，不随这条连接结束；任何返回路径（含重复子流、不支持的网络或状态这类协议错误）都收掉子流并等转发协程退出
+	defer func() {
+		s.closeAll()
+		s.wg.Wait()
+	}()
 	// The VLESS response header was emitted before entering this method. Keep
 	// the mux writer independent so concurrent stream responses cannot intermix.
 	reader := bufio.NewReaderSize(conn, 64<<10)

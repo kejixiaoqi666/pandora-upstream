@@ -61,6 +61,11 @@ func (a *vmessAdapter) handleMux(ctx context.Context, conn net.Conn, user core.U
 	writer := body.responseWriter(conn)
 	source, _ := netip.ParseAddr(remoteIP(conn.RemoteAddr()))
 	session := &vmessMuxSession{adapter: a, ctx: ctx, user: user, source: source, writer: writer, streams: make(map[uint16]*vmessMuxStream)}
+	// 同 vless mux：任何返回路径都收掉子流并等转发协程退出
+	defer func() {
+		session.closeAll()
+		session.wg.Wait()
+	}()
 	reader := bufio.NewReaderSize(body, 64*1024)
 	for {
 		streamID, status, option, network, destination, err := readVMessMuxHeader(reader)

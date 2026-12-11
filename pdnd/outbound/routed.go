@@ -18,6 +18,15 @@ type Routed struct {
 	All []netip.Addr
 }
 
+// Unrestricted 返回同一份解析、但不再限定能连的地址（Use 换成全部地址）；r 为 nil 时返回 nil。
+// 嗅探后再分流时用：嗅探前那次按 IP 类规则收窄的 Use 只对那条规则成立，再分流命中别的规则（不看 IP 的）时不该沿用。
+func (r *Routed) Unrestricted() *Routed {
+	if r == nil {
+		return nil
+	}
+	return &Routed{host: r.host, All: r.All, Use: r.All}
+}
+
 // NewRouted 记下 host 在分流时解析出的地址。
 func NewRouted(host string, all, use []netip.Addr) *Routed {
 	return &Routed{host: routedHost(host), All: all, Use: use}
