@@ -330,6 +330,15 @@ if [ -f "$ROUND_DIR/round.env" ]; then
   fi
 fi
 
+# 节点轮次由面板机自己推进，收轮时没有线程在等：24 小时内收轮的（node-round.sh 收 ok 时写 last.env）心跳带 round=<版本>，
+# 探测站每个版本推一次「收轮」，值班线程据此通知改动的线程
+ROUND_ENDED=""
+if [ -f "$ROUND_DIR/last.env" ]; then
+  ended="$(file_value "$ROUND_DIR/last.env" ENDED)"
+  ROUND_ENDED="$(file_value "$ROUND_DIR/last.env" VERSION)"
+  [[ "$ended" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - ended )) -lt 86400 ] && [[ "$ROUND_ENDED" =~ ^v[0-9A-Za-z._-]{1,40}$ ]] || ROUND_ENDED=""
+fi
+
 if [ -d "$ROUND_DIR/samples" ]; then
   newest="$(find "$ROUND_DIR/samples" -maxdepth 1 -name 'h*.tsv' -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1)"
   newest="${newest%%.*}"
@@ -341,7 +350,7 @@ fi
 
 #--- 心跳 ---
 # deploy.env 设了 PANDORA_HEARTBEAT_URL 时，每一轮（OK 与告警都发）给外部探测站报一次「我还活着」：
-# 正文 status=ok|alert&problems=<条数>，另带上面的 maint、gate、gate_server（有才带），不带告警文案。探测站超过约 25 分钟没收到就报「生产机失联」，
+# 正文 status=ok|alert&problems=<条数>，另带上面的 maint、gate、gate_server、round（有才带），不带告警文案。探测站超过约 25 分钟没收到就报「生产机失联」，
 # 补上整机宕机、断网时本巡检自己发不出告警的那个洞。地址里带令牌：经 curl 的标准输入配置（-K -）传，
 # 不进命令行参数。发不出去只往 journal 写一行（不进 health.log：check.sh 看它的末行是不是 OK），
 # 不改本轮结论与退出码；探测站那边会因为收不到而报
@@ -374,6 +383,7 @@ send_heartbeat() {
   [ -z "$errs" ] || extra+=(--data-urlencode "errs=$errs")
   [ -z "$MAINT" ] || extra+=(--data-urlencode "maint=$MAINT")
   [ -z "$GATE" ] || extra+=(--data-urlencode "gate=$GATE")
+  [ -z "$ROUND_ENDED" ] || extra+=(--data-urlencode "round=$ROUND_ENDED")
   [ "$GATE" = ok ] || [ -z "$GATE" ] || extra+=(--data-urlencode "gate_server=$GATE_SERVER")
   if ! printf 'url = "%s"\n' "$url" \
       | curl -sS -f -m 10 -K - -X POST \

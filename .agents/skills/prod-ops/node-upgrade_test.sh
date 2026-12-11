@@ -75,16 +75,6 @@ if cmd.startswith("cat >") and ".retry" in cmd:
     event("retry-reason " + sys.stdin.read()); sys.exit(0)
 if cmd.startswith("install -d"):
     sys.exit(0)
-if "-F '|'" in cmd:
-    # 同一个 psql 口答两种查询：权限组里有哪些服务器（pools），与第 1 步挑服务器用的覆盖（coverage）
-    q = sys.stdin.read()
-    if "node_pool_members" in q and sc.get("pools_error"):
-        # 像真 psql：查询出错时只有带 ON_ERROR_STOP=1 才退非零，否则报错后照样退 0、没有输出
-        print("ERROR:  canceling statement due to statement timeout", file=sys.stderr)
-        sys.exit(3 if "ON_ERROR_STOP=1" in cmd else 0)
-    for line in sc.get("pools" if "node_pool_members" in q else "coverage", []):
-        print(line)
-    sys.exit(0)
 if any(a.startswith("root@") for a in args):
     sys.stdin.read()
     event("node-rollback")
@@ -335,63 +325,28 @@ k2 "退回后旧版没连上：交人" 3 no '"revert": "timeout", "revert_rows":
 k2 "主机器退回了、另一台没建上任务：交人" 3 no '"revert": "ok", "machines": 2, "revert_rows": ["true|succeeded|-"]'
 k2 "主机器退回了、另一台被拒：交人，不把新版装回主机器" 3 no '"revert": "ok", "machines": 2, "revert_rows": ["true|succeeded|-", "false|failed|apply_failed"]'
 
-# 期望的醒来时刻（北京时间 MM-DD HH:MM；用例两边各取一次「现在」，跨分钟时差一分钟，所以比时取前一分钟或这一分钟）：现在 + <秒> + 1 分钟 + <绿灯分钟>，落在夜里（22:40 到 08:00）就是次日 08:01
-expect_wake() {
-  local t=$(( $(/bin/date +%s) + $1 + 60 + $2 * 60 )) hm
-  hm="$(TZ=Asia/Shanghai /bin/date -d "@$t" +%H%M)"
-  if [ "$((10#$hm))" -ge 2240 ]; then t=$(( t + 86400 )); fi
-  if [ "$((10#$hm))" -ge 2240 ] || [ "$((10#$hm))" -lt 800 ]; then TZ=Asia/Shanghai /bin/date -d "@$t" '+%m-%d 08:01'; return; fi
-  TZ=Asia/Shanghai /bin/date -d "@$t" '+%m-%d %H:%M'
-}
-
-# 轮次：开轮挑第 1 步的一台、拿变更标记、记这一步、在线升级、记升完、放掉标记；忙、基线不够时整轮不动；
-# 判坏后 round-stop 退回判坏的那台、记失败与原因；暂停时 round-next 不开下一步；到点开下一步到一成
-setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}, \"coverage\": [\"$A|amd64|vless|10\", \"$B|arm64|hysteria2,vless|10\", \"$C|amd64|vless|500\"]}"
-run 0 "l round-start：升第 1 步" round-start
-check "l 开轮、拿标记、记这一步、升、记升完、放标记，依次" bash -c 'grep "^round \(start\|lease\|wave\|unlease\)\|^upgrade" "$0" | sed "s/ T-.*//; s/ [0-9a-f-]\{36\}//g" | tr "\n" "," | grep -qx "round start,round lease node-wave 20 v9,round wave 1,upgrade,round wave-done 1,round unlease,"' "$W/run/events.log"
-check "l 变更标记与轮次记下本线程" bash -c 'grep -qx "round lease node-wave 20 v9 T-test-thread" "$0" && grep -qx "round start T-test-thread" "$0"' "$W/run/events.log"
-check "l 第 1 步只有一台：覆盖最多的 B" grep -qx "round wave 1 $B" "$W/run/events.log"
-check "l 开出一步后给出下一步的时刻：31 分钟后" grep -qxE "node-upgrade: 下一步：($(expect_wake 1740 0)|$(expect_wake 1800 0))" "$W/run/out"
-setup "{\"outcome\": {\"$A\": \"succeeded\"}, \"coverage\": [\"$A|amd64|vless|10\", \"$B|arm64|hysteria2,vless|10\"]}"
-NODE_PILOT_IDS="$A $B" run 0 "l 设了固定试点：第 1 步是试点的第一台" round-start
-check "l 第 1 步是 A" grep -qx "round wave 1 $A" "$W/run/events.log"
-setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}, \"coverage\": [\"$B|arm64|vless|10\"]}"
+# 轮次：面板机上的 node-round.sh 自己推进（开步、下发、收轮），这里只有手动开轮、停轮、解除暂停、看状态
+setup '{}'
+run 0 "l round-start：只在面板机上开轮，不登录、不下发" round-start
+check "l 开轮记下本线程" grep -qx "round start T-test-thread" "$W/run/events.log"
+check "l 没登录后台、没发起升级" bash -c '! grep -q "^login\|^upgrade\|^round lease\|^round wave" "$0"' "$W/run/events.log"
+setup '{}'
 run 0 "l2 --retry：原因经标准输入传上去、开轮带 --retry" round-start --retry '重放证明是误判'
 check "l2 原因传到面板机" grep -qx "retry-reason 重放证明是误判" "$W/run/events.log"
 check "l2 开轮带 --retry" grep -q "^round start T-test-thread --retry" "$W/run/events.log"
-setup "{\"lease_rc\": 6, \"marker_in\": 300, \"coverage\": [\"$A|amd64|vless|10\"]}"
-run 6 "m 面板在升级：忙，不升" round-start && check "m 没发起升级" no_upgrade
-check "m 忙时给出标记到期后一分钟的时刻" grep -qxE "node-upgrade: 下一步：($(expect_wake 240 0)|$(expect_wake 300 0))" "$W/run/out"
-setup "{\"lease_rc\": 6, \"status_rc\": 1, \"coverage\": [\"$A|amd64|vless|10\"]}"
-run 6 "m 忙且读不出状态：仍退 6、给出时刻" round-start && check "m2 没发起升级" no_upgrade
-check "m2 给出 11 分钟内的时刻" grep -qxE "node-upgrade: 下一步：($(expect_wake 0 0)|$(expect_wake 60 0))" "$W/run/out"
-setup "{\"start_rc\": 7, \"coverage\": [\"$A|amd64|vless|10\"]}"
-run 7 "m 取样不够：开轮退 7，不升" round-start && check "m 没发起升级" no_upgrade
-setup "{\"wave_rc\": 7, \"coverage\": [\"$A|amd64|vless|10\"]}"
-run 7 "m 第 1 步记不下（基线不够）：退 7，不升" round-start && check "m 没发起升级" no_upgrade
-check "m 放掉变更标记、收掉空轮" bash -c 'grep -qx "round unlease" "$0" && grep -qx "round end ok" "$0"' "$W/run/events.log"
+setup '{"round_active": true}'
+run 1 "l3 已有一轮：不再开" round-start && check "l3 没开轮" bash -c '! grep -q "^round start" "$0"' "$W/run/events.log"
+setup '{"start_rc": 7}'
+run 7 "m 取样不够：开轮退 7" round-start
 setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\", \"rollback_id\": \"$A\"}"
 run 0 "n round-stop：退回判坏的那台、记失败" round-stop
 check "n 上了节点机退回" grep -qx node-rollback "$W/run/events.log"
 check "n 收轮记失败与原因" grep -q "^round end failed" "$W/run/events.log"
-setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\"}"
-run 3 "n round-next 遇到判坏：不开下一步" round-next && check "n 没发起升级" no_upgrade
 setup "{\"round_active\": true, \"gate\": \"hold\"}"
-run 3 "o round-next 遇到暂停：不开下一步、说要复核" round-next && check "o 没发起升级" no_upgrade
+run 3 "o round-status 遇到暂停：说要复核" round-status
 check "o 提示 round-resume" grep -q 'round-resume' "$W/run/out"
 run 0 "o round-resume 交给面板机" round-resume $A
 check "o 面板机收到 resume" grep -qx "round resume $A" "$W/run/events.log"
-# 健康闸 paused 只在面板重启的那两分钟（面板守护期里照数绿灯）：不升，下一步 = 3 分钟后再加这一步还差的绿灯分钟，
-# 不看变更标记还有多久（标记还有 40 分钟也一样）；第 3 步是升完满 24 小时的时刻
-setup "{\"round_active\": true, \"gate\": \"paused\", \"green\": 35, \"marker_in\": 2400}"
-run 0 "p2 面板正在重启、绿灯已满：不升、3 分钟后再看" round-next && check "p2 没发起升级" no_upgrade
-check "p2 下一步 = 3 分钟后" grep -qxE "node-upgrade: 下一步：($(expect_wake 60 0)|$(expect_wake 120 0))" "$W/run/out"
-setup "{\"round_active\": true, \"gate\": \"paused\", \"green\": 25, \"marker_in\": 2400}"
-run 0 "p2 面板正在重启、绿灯还差 5 分钟" round-next
-check "p2 下一步 = 3 分钟后再加 5 分钟" grep -qxE "node-upgrade: 下一步：($(expect_wake 60 5)|$(expect_wake 120 5))" "$W/run/out"
-setup "{\"round_active\": true, \"gate\": \"paused\", \"wave\": 3, \"wave3_done\": $(( $(/bin/date +%s) - 3600 ))}"
-run 0 "p2 第 3 步盯 24 小时时面板重启：不升" round-next && check "p2 第 3 步没发起升级" no_upgrade
-check "p2 下一步 = 第 3 步升完满 24 小时" grep -qxE "node-upgrade: 下一步：($(expect_wake 82680 0)|$(expect_wake 82740 0))" "$W/run/out"
 # round-status 打出没到期的变更标记（面板的变更没完时硬故障只暂停，值班看这一行在不在）；没有标记就不打
 setup "{\"round_active\": true, \"marker_in\": 600}"
 run 0 "p3 round-status：面板的变更标记在" round-status
@@ -399,20 +354,6 @@ check "p3 打出变更标记" grep -q '^变更标记：panel，最晚到 ' "$W/r
 setup "{\"round_active\": true}"
 run 0 "p3 round-status：没有变更标记" round-status
 check "p3 不打变更标记" bash -c '! grep -q "变更标记" "$0"' "$W/run/out"
-setup "{\"round_active\": true, \"due\": \"$(( $(date +%s) + 600 ))\"}"
-run 0 "p 没到点：不升、说几点" round-next && check "p 没发起升级" no_upgrade
-check "p 给出下一步的时刻" grep -q 'node-upgrade: 下一步：' "$W/run/out"
-setup "{\"round_active\": true, \"due\": \"1\", \"green\": 5}"
-run 0 "p DUE_AT 已过但绿灯分钟不够：不升" round-next && check "p 绿灯不够没发起升级" no_upgrade
-setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"gate_age\": 600}"
-run 0 "p 健康闸 10 分钟没跑：不升" round-next && check "p 健康闸不新鲜没发起升级" no_upgrade
-check "p 提示重新起定时器" grep -q '健康闸 3 分钟没跑' "$W/run/out"
-setup "{\"round_active\": true, \"old_round\": true}"
-run 3 "p 上一版开的轮次：要先收掉" round-next && check "p 旧轮次没发起升级" no_upgrade
-setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave1_ids\": \"$C\", \"outcome\": {\"$A\": \"succeeded\"}}"
-run 0 "p 到点：开第 2 步，合计到一成（3 台里 1 台已升，再升 1 台）" round-next
-check "p 第 2 步只有一台" bash -c 'grep -q "^round wave 2 [0-9a-f-]*$" "$0"' "$W/run/events.log"
-check "p 第 2 步升完给出下一步：31 分钟后" grep -qxE "node-upgrade: 下一步：($(expect_wake 1740 0)|$(expect_wake 1800 0))" "$W/run/out"
 # r 本检出比面板机上的 node-round.sh 旧（12-10 定时器的 tick 被旧脚本覆盖）：不换、不调，退 1 说要先更新检出
 setup '{"tool_newer": true}'
 run 1 "r 检出比面板机上的旧：round-status 拒绝" round-status
@@ -421,33 +362,5 @@ check "r 说要先更新检出" grep -q '先更新本检出' "$W/run/out"
 setup '{}'
 run 0 "r 检出不旧：传进暂存、持锁换上、再调" round-status
 check "r 顺序是传进暂存、持锁换上、调" bash -c 'grep -o "^scp\|^push-commit\|^round status" "$0" | tr "\n" , | grep -qx "scp,push-commit,round status,"' "$W/run/events.log"
-# 第 3 步每个权限组留一台在线的旧版过晚高峰。P1 只有 A，P2 有 A、B，P3 有 B、C（C 在线、旧版、不在这一步，已顾到）：
-# 留 A 一台就顾到 P1、P2（挑能顾到最多组的，不是 id 最小的那台就完事），第 3 步只升 B
-setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave\": 2, \"outcome\": {\"$B\": \"succeeded\"},
-  \"pools\": [\"p1|$A\", \"p2|$B\", \"p2|$A\", \"p3|$B\", \"p3|$C\"]}"
-run 0 "q 第 3 步：每个权限组留一台旧版" round-next
-check "q 第 3 步只升 B" grep -qx "round wave 3 $B" "$W/run/events.log"
-check "q 说留了 A" grep -q '留 1 台旧版过晚高峰.*s-a' "$W/run/out"
-check "q 第 3 步升完给出下一步：24 小时后" grep -qxE "node-upgrade: 下一步：($(expect_wake 86340 0)|$(expect_wake 86400 0))" "$W/run/out"
-setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave\": 2, \"outcome\": {\"$A\": \"succeeded\"},
-  \"pools\": [\"p1|$A\", \"p1|$B\", \"p2|$B\"]}"
-run 0 "q 一台顾两组：留 B（顾到 P1、P2），升 A" round-next
-check "q 第 3 步只升 A" grep -qx "round wave 3 $A" "$W/run/events.log"
-setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave\": 2, \"pools\": [\"p1|$A\", \"p2|$B\"]}"
-run 3 "q 全被留下：不升、交人" round-next && check "q 全留下没发起升级" no_upgrade
-setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave\": 2, \"pools_error\": true}"
-run 1 "q 读权限组的查询出错：不升（不能当成没有权限组而全升）" round-next && check "q 查询出错没发起升级" no_upgrade
-setup "{\"round_active\": true, \"due\": \"1\", \"wave\": 3, \"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}}"
-run 0 "q 第 3 步盯满 24 小时：升留下的（第 4 步）" round-next
-check "q 第 4 步升 A、B" grep -qx "round wave 4 $A $B" "$W/run/events.log"
-check "q 第 4 步不收轮" bash -c '! grep -q "^round end" "$0"' "$W/run/events.log"
-setup "{\"round_active\": true, \"due\": \"1\", \"wave\": 3}"
-jq '.servers |= map(.upgrade.available = false)' "$W/run/state.json" >"$W/run/s.tmp" && mv "$W/run/s.tmp" "$W/run/state.json"
-run 0 "q 第 3 步盯满、没有留下的：收轮" round-next
-check "q 没有留下的收轮 ok" grep -qx "round end ok" "$W/run/events.log"
-setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave\": 4}"
-run 0 "q 第 4 步绿满：收轮" round-next
-check "q 第 4 步之后收轮 ok" grep -qx "round end ok" "$W/run/events.log"
-check "q 第 4 步之后不再升" no_upgrade
 
 [ "$FAILED" = 0 ] && echo "node-upgrade_test: 全部通过" || { echo "node-upgrade_test: 有失败"; exit 1; }

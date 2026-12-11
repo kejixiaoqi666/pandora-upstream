@@ -176,7 +176,7 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
 
 ## 节点在线升级
 
-什么时候升、分几步、出事怎么停，只看 release skill 第 4 节「升级节点」；这里是工具。`node-upgrade.sh` 在运维 orb 里跑（先 `connect.sh`，root）：经 root 的 SSH 在面板机本机调后台接口（127.0.0.1:9001），用 secret `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` 登录（只走标准输入，用完登出），等每台的结局（`server_instance_upgrades`，RUNBOOK 第 17 章），再观察 5 分钟看还在不在线（轮次里不干等，交给健康闸）。轮次子命令把同目录的 `node-round.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/` 再调（本检出比面板机上的旧时拒绝，见上面 `push-tool.sh`）：它管变更标记、轮次状态（`/var/lib/pandora-node-round/`，巡检账号读得到）、锁定的节点升级包，以及临时定时器 `pandora-node-gate.timer` 每分钟跑的 `tick`：平时也取样（`samples/h<小时>.tsv`，留 8 天），轮次进行中再判健康闸（判据在它的头注释），并经心跳接收端请探测站每 2 分钟真连升过的节点（`tools/watch` README「节点放量真连」）。面板机重启后定时器没了，`healthcheck.sh` 报「节点取样 N 分钟没有新样本」，跑一次 `round-status` 就重新起。生产面板机上除了这几样只读；改的是节点机上的程序，走后台的在线升级，与在后台点「升级到 vX」相同。
+什么时候升、分几步、出事怎么停，只看 release skill 第 4 节「升级节点」；这里是工具。`node-upgrade.sh` 在运维 orb 里跑（先 `connect.sh`，root）：经 root 的 SSH 在面板机本机调后台接口（127.0.0.1:9001），用 secret `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` 登录（只走标准输入，用完登出），等每台的结局（`server_instance_upgrades`，RUNBOOK 第 17 章），再观察 5 分钟看还在不在线。这几条是单台手动用的；**轮次由面板机自己推进**（xiaobai 12-11 定）：轮次子命令把同目录的 `node-round.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/` 再调（本检出比面板机上的旧时拒绝，见上面 `push-tool.sh`；运维项目设了 `NODE_PILOT_IDS` 时一并写进轮次目录的 `pilot-ids`），它管变更标记、轮次状态（`/var/lib/pandora-node-round/`，巡检账号读得到）、锁定的节点升级包，以及临时定时器 `pandora-node-gate.timer` 每分钟跑的 `tick`：平时也取样（`samples/h<小时>.tsv`，留 8 天）；发布包里有新的节点端、有服务器可升时自己开轮；轮次进行中判健康闸（判据在它的头注释），到点就经本机运维套接字（`pandora fleet`，不用后台账号）开下一步、等每台的结局、收轮，并经心跳接收端请探测站每 2 分钟真连升过的节点（`tools/watch` README「节点放量真连」）。推进出岔子（没下发、没升成、20 分钟等不到结局、连不上套接字 5 分钟）记成暂停，和健康闸的暂停一样经心跳叫值班。面板机重启后定时器没了，`healthcheck.sh` 报「节点取样 N 分钟没有新样本」，跑一次 `round-status` 就重新起（旧版脚本起的定时器也换掉）。生产面板机上除了这几样只读；改的是节点机上的程序，走后台的在线升级，与在后台点「升级到 vX」相同。
 
 一个服务器 id 下可以有几台机器（后台「服务器 → 机器」）：在线升级给每台能升的机器各发一条任务，`list` 的「可升到」是有一台能升，「最近一次升级」是几台汇总的（全部成功才是 `succeeded`，有一台没成就显示那一台的结局），结论里的 `server_instance_upgrades` 一台机器一行；健康闸另判「在线的机器比基线少」。`rollback` 先经通道退回（面板让每台机器自己装回上一次在线升级之前的那一版，限升级后 48 小时，多机服务器一次退全）；脚本逐台核对这次的退回任务（不看服务器上的汇总）。面板一台都没发、或主机器自己被拒（`apply_failed`）或没连着时才登录节点机，那一路只能回退主机器（面板只记了它的地址），多机服务器回退完退出码 3；主机器已经通道退回而别的机器没有（没建上任务或被拒）时直接退出码 3、不再登录（主机器的 `.prev` 这时是刚换下的新版），其余几台照下面「退出码 3」一条交 xiaobai。
 
@@ -186,20 +186,19 @@ bash .agents/skills/prod-ops/node-upgrade.sh list                       # 全部
 bash .agents/skills/prod-ops/node-upgrade.sh upgrade <服务器 id> <服务器 id>   # 一次最多 50 台
 bash .agents/skills/prod-ops/node-upgrade.sh status <服务器 id> <服务器 id>    # 观察期复查：在线、二进制没被换回、在跑的节点数没少
 bash .agents/skills/prod-ops/node-upgrade.sh rollback <服务器 id>             # 先经通道退回（48 小时内、每台机器都行）；退不了再上节点机装回 .prev（RUNBOOK 17.3），口令取 NODE_SSH_PASSWORD
-bash .agents/skills/prod-ops/node-upgrade.sh round-start [--retry '<为什么>']  # 开一轮：锁定节点升级包、升第 1 步（1 台）；失败过一次的版本要 --retry
-bash .agents/skills/prod-ops/node-upgrade.sh round-next                      # 到点就开下一步或收轮；开出一步、没到点、面板正在重启或忙（退 6）都打出「下一步：<北京时间>」，照它设一次性日程
-bash .agents/skills/prod-ops/node-upgrade.sh round-status                    # 轮次与健康闸；定时器没了（面板机重启过）就重新起
-bash .agents/skills/prod-ops/node-upgrade.sh round-resume [<服务器 id>…]      # 复核过暂停（hold）不是版本的错：接着放量
+bash .agents/skills/prod-ops/node-upgrade.sh round-start --retry '<为什么>'  # 手动开一轮：失败过一次的版本查明是误判后重试（平时面板机自己开）
+bash .agents/skills/prod-ops/node-upgrade.sh round-status                    # 轮次、健康闸与推进；定时器没了或是旧版起的就重新起（顺带把本检出的 node-round.sh 传上去）
+bash .agents/skills/prod-ops/node-upgrade.sh round-resume [<服务器 id>…]      # 复核过暂停（hold）不是版本的错：面板机接着推进
 bash .agents/skills/prod-ops/node-upgrade.sh round-stop [<服务器 id>…]        # 停下这一轮：退回判坏的与给出的，记这个版本失败与原因
 bash .agents/skills/prod-ops/node-gate-replay.sh <候选 node-round.sh> <取样目录> # 改健康闸之前：7 天正常数据重放，有误报不上线
 ```
 
-退出码：0 正常；1 出错（含名单里有现在不能升的服务器，整批不发；开轮时这个版本上一轮失败过）；2 有一台没升成但仍以旧版在线（没发出去、`failed`、`rolled_back`：节点自己装回了旧版）；3 要处理（`timed_out`、`rollback_failed`、升级后掉线、二进制被换回、在跑的节点比升级前少、回退没成；`status` 还有最近一次升级是失败或超时、这台没有成功后的基线）；4 登不进后台（登录被限频是 1，过 15 分钟再跑）；5 夜里拒绝发起；6 忙（面板在升级或别的变更没到期，20 分钟后再试）；7 取样还不够 30 分钟（按输出说的分钟数再跑）。只有观察期过后任务仍是 `succeeded`、二进制没变、在线且在跑的节点没少，才记下升级后的基线。输出里的地址已换成 `<地址>`、`<IP>`，最后一行是结论。
+退出码：0 正常；1 出错（含名单里有现在不能升的服务器，整批不发；开轮时这个版本上一轮失败过）；2 有一台没升成但仍以旧版在线（没发出去、`failed`、`rolled_back`：节点自己装回了旧版）；3 要处理（`timed_out`、`rollback_failed`、升级后掉线、二进制被换回、在跑的节点比升级前少、回退没成；`status` 还有最近一次升级是失败或超时、这台没有成功后的基线）；4 登不进后台（登录被限频是 1，过 15 分钟再跑）；5 夜里拒绝发起；7 `round-start` 时取样还不够 30 分钟（按输出说的分钟数再跑）。只有观察期过后任务仍是 `succeeded`、二进制没变、在线且在跑的节点没少，才记下升级后的基线。输出里的地址已换成 `<地址>`、`<IP>`，最后一行是结论。
 
 - **退出码 4（两步验证、人机验证、账号口令不对、被拦）**：停下，在线程里问 xiaobai 怎么给 AI 一个可用的登录方式（比如单开一个不开两步验证的管理员、换一个口令），不要绕过：不在面板机上改库、不关人机验证、不另造登录口子。口令不对时不连着重试（同一账号第 11 次失败起锁 15 分钟，会把人也锁在外面）。
 - **退出码 3 里升级后掉线、二进制被换回、在跑的节点少了**：隔 5 分钟再跑一次 `status`（心跳 90 秒才判失联，一次抖动不算），还在就对那台跑 `rollback`。`rollback` 退出码 3（没有 `NODE_SSH_PASSWORD`、SSH 连不上、没有 `.prev`）就交给 xiaobai：经 Komari 或重跑接入命令（RUNBOOK 17.3），不在线程里临时拼命令。
-- 选试点要「只有 IPv6」的那台：`list` 的「只记了v6」只说明面板记到的是 IPv6（双栈机器多半也只记到 v6，见 RUNBOOK 与节点模块规则），选定前上机核对 `ip -4 route show default` 为空。
-- 健康闸判坏、或 5 分钟没跑（面板机重启后定时器没了）时，`healthcheck.sh` 的心跳带 `gate=bad`（`gate_server` 是判坏的服务器 id，逗号分隔），探测站告警，值班插件开一次性值班线程：判坏跑 `round-stop`，没跑跑 `round-status`（会重新起定时器）。`round-stop` 里某台退不回去（退出码 3）照上一条交 xiaobai。`round-stop` 之后照 release skill 第 4 节「通知改动的线程」通知这一轮带上的节点端改动的线程（读 origin/dev 上的 skill）。暂停时心跳带 `gate=hold`：值班复核，不是版本的错跑 `round-resume`，是就 `round-stop`。问题里写着「面板的变更还没完，先只暂停、不退回」的是面板升级或守护期里碰上的硬故障：先等面板的变更完（`round-status` 不再打出「变更标记：panel」一行），那时还坏着健康闸自己会判坏、照判坏处理；已经好了、查明与节点新版无关就 `round-resume`。
+- 健康闸判坏、或 5 分钟没跑（面板机重启后定时器没了）时，`healthcheck.sh` 的心跳带 `gate=bad`（`gate_server` 是判坏的服务器 id，逗号分隔），探测站告警，值班插件开一次性值班线程：判坏跑 `round-stop`，没跑跑 `round-status`（会重新起定时器）。`round-stop` 里某台退不回去（退出码 3）照上一条交 xiaobai。`round-stop` 之后照 release skill 第 4 节「通知改动的线程」通知这一轮带上的节点端改动的线程（读 origin/dev 上的 skill）。暂停时心跳带 `gate=hold`：值班复核，不是版本的错跑 `round-resume`，是就 `round-stop`。问题以「推进暂停」开头的是面板机推进时出的岔子（没下发、没升成、等不到结局、连不上套接字），`gate_server` 是那几台：没升成的照退出码 2、3 那两条处理那几台，查明与节点新版无关就 `round-resume`（这一步不再等那几台，它们照样由健康闸判硬故障），是版本的错就 `round-stop`。问题里写着「面板的变更还没完，先只暂停、不退回」的是面板升级或守护期里碰上的硬故障：先等面板的变更完（`round-status` 不再打出「变更标记：panel」一行），那时还坏着健康闸自己会判坏、照判坏处理；已经好了、查明与节点新版无关就 `round-resume`。
+- 探测站推「节点轮次收轮」（`round` 告警，心跳的 `round=<版本>`，每个版本一次）：面板机自己升完、收了轮，没有线程在等。值班线程照 release skill 第 4 节「通知改动的线程」做（读 origin/dev 上的 skill），先 `notify_user`。
 - 判暂停是不是误判：把面板机的取样拉到 orb（`ssh prod-ro 'tar -C /var/lib/pandora-node-round -cf - samples' | tar -C .amp/in/orb-backup/gate-samples -xf -`，含生产的服务器 id 与用户数，只放 orb-backup），看那几台与对照组的数。停下的版本查明是误判或工具问题（退回没做成也算），`round-start --retry '<为什么>'` 重试一次。
 - **改健康闸先重放**（xiaobai 12-10 定）：改 `node-round.sh` 的判据、门槛或取样，合进 `dev` 之前照上一条拉 7 天取样，`node-gate-replay.sh <改过的 node-round.sh> <取样目录>`：退出码 1（正常数据上有暂停或判坏）不上线；2 是样本不到 7 天，结论只作参考，攒够后补跑一次。在开发项目也能做（巡检账号读得到）。
 - 升级前后的事实存在本 orb 的 `.amp/in/orb-backup/node-upgrade/`（每台一个 json，`status` 拿它比），换了 orb 就没有了：`status` 退回按「在跑的节点数不少于在役数」判，二进制换没换回看后台的「最近一次升级」与版本。

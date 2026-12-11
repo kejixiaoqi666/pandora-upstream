@@ -24,7 +24,8 @@
 #
 # 生产同一时间只做一件变更：upgrade、rollback、install 拿到锁 /run/pandora-upgrade.lock 之后，看变更标记
 # /var/lib/pandora-upgrade/change-in-progress（KEY=VALUE：kind=panel|node-wave、version、started、until、thread）：
-# 别的变更（节点的一波还在观察）没到期就不动，最后一行「结论：忙」、退出码 4，过 20 分钟再试；锁被占着同样是忙。
+# 节点的一步正在下发（node-wave）时原地等它放掉，最多 5 分钟（PANDORA_UPGRADE_NODE_WAIT）；还没放、或是别的变更没到期就不动，
+# 最后一行「结论：忙」、退出码 4，过 20 分钟再试；锁被占着同样是忙。
 # 自己开始时写 kind=panel 的标记，结束（不管成败）删掉。节点那一半在 .agents/skills/prod-ops/node-round.sh。
 # 节点轮次进行中（/var/lib/pandora-node-round/round.env 在）时不换 pdnd-dist：换上的新包收进轮次目录的
 # pending-dist/，收轮时由 node-round.sh 换上（hold_dist）。
@@ -71,6 +72,7 @@
 #                                    包、不碰 nginx 配置与证书），0 = install.sh 装并配置 nginx。不设就读 deploy.env 里的同名键
 #                                    （install.sh 带过一次就记在那里）；定了的值交给这一版的 install.sh。主机上没有 nginx 命令、
 #                                    两处都没定时，install 在改任何东西之前拒绝（不然 install.sh 会 apt-get install nginx）
+#   PANDORA_UPGRADE_NODE_WAIT=秒     节点的一步正在下发（变更标记 kind=node-wave）时原地等它放掉的上限，缺省 300；等不到才忙
 #   PANDORA_UPGRADE_SANDBOX          只给桩测试：所有路径加这个前缀、不要求 root
 #
 # 记录：/var/lib/pandora-upgrade/history（每次升级、回滚一行），快照 /var/lib/pandora-upgrade/snapshots/<时间>/，留最近 3 个。
@@ -437,13 +439,18 @@ busy() { log "忙：$*；什么都没动，20 分钟后再试"; log "结论：�
 
 # 变更标记：别的 kind 没到期就忙；否则写自己的（预计结束时间按动作估），退出时删掉
 claim_marker() {
-  local kind until mins=45 t
-  if [ -f "$MARKER" ]; then
+  local kind until mins=45 t waited=0
+  # 节点的一步正在下发（node-wave：面板机上的 node-round.sh 拿着，等到这一步每台的结局就放，通常几分钟）：
+  # 拿着升级锁原地等，最多 PANDORA_UPGRADE_NODE_WAIT 秒（缺省 300），等不到才忙；拿着锁时节点不会再开新的一步
+  while [ -f "$MARKER" ]; do
     kind="$(env_value "$MARKER" kind)"; until="$(env_value "$MARKER" until)"
-    if [ "$kind" != panel ] && [ "$(date -u -d "$until" +%s 2>/dev/null || echo 0)" -gt "$(date +%s)" ]; then
+    [ "$kind" != panel ] && [ "$(date -u -d "$until" +%s 2>/dev/null || echo 0)" -gt "$(date +%s)" ] || break
+    if [ "$kind" != node-wave ] || [ "$waited" -ge "${PANDORA_UPGRADE_NODE_WAIT:-300}" ]; then
       busy "有别的变更在进行（$kind $(env_value "$MARKER" version)，到 $until）"
     fi
-  fi
+    [ "$waited" != 0 ] || log "节点的一步正在下发（到 $until）：原地等它下完，最多 $(( ${PANDORA_UPGRADE_NODE_WAIT:-300} / 60 )) 分钟"
+    sleep 10; waited=$((waited + 10))
+  done
   case "${ACTION:-}" in install) mins=75 ;; rollback) mins=20 ;; esac
   t="$(date +%s)"
   printf 'kind=panel\nversion=%s\nstarted=%s\nuntil=%s\nthread=%s\n' "${TO_LABEL:-$ACTION}" \

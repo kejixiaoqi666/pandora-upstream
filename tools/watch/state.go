@@ -61,6 +61,8 @@ type store struct {
 	ErrSeen    map[string]time.Time `json:"err_seen,omitempty"`
 	ErrPending []string             `json:"err_pending,omitempty"`
 	ErrWokeAt  time.Time            `json:"err_woke_at,omitzero"`
+	// RoundWoken：推过「收轮」的最近一个节点端版本，同一个版本只推一次
+	RoundWoken string `json:"round_woken,omitempty"`
 	// 发版兜底（release.go）：看过的最近一次 run、上一次 run 的 ready 结论、叫醒过的结论
 	RelRun   int64                `json:"rel_run,omitempty"`
 	RelReady string               `json:"rel_ready,omitempty"`

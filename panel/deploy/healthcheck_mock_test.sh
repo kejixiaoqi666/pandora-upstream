@@ -444,6 +444,17 @@ sed -i "s/^until=.*/until=$(date -u -d '-1 minute' +%FT%TZ)/" "$MF/change-in-pro
 rm -f "$MF/hb.args"; main_flow ''
 if grep -q 'maint=' "$MF/hb.args"; then fail "expired marker still sent maint: $(cat "$MF/hb.args")"; fi
 rm -f "$MF/change-in-progress"
+# 收轮：24 小时内收轮的带 round=<版本>（探测站推一次叫值班通知改动的线程）；超过 24 小时、版本形状不对的不带
+mkdir -p "$MF/round"; printf 'VERSION=v9.1\nSERIAL=9\nENDED=%s\n' "$(( $(date +%s) - 3600 ))" >"$MF/round/last.env"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -eq 0 ] && grep -q 'round=v9.1' "$MF/hb.args" || fail "recent round end did not add round= (rc=$rc): $(cat "$MF/hb.args" 2>/dev/null)"
+printf 'VERSION=v9.1\nSERIAL=9\nENDED=%s\n' "$(( $(date +%s) - 90000 ))" >"$MF/round/last.env"
+rm -f "$MF/hb.args"; main_flow ''
+if grep -q 'round=' "$MF/hb.args"; then fail "round end older than 24h still sent: $(cat "$MF/hb.args")"; fi
+printf 'VERSION=v9;x\nSERIAL=9\nENDED=%s\n' "$(date +%s)" >"$MF/round/last.env"
+rm -f "$MF/hb.args"; main_flow ''
+if grep -q 'round=' "$MF/hb.args"; then fail "malformed round version still sent: $(cat "$MF/hb.args")"; fi
+rm -f "$MF/round/last.env"
 # 节点轮次：健康闸刚跑过、ok → gate=ok、不告警；判坏 → 告警、gate=bad 带服务器；超过 5 分钟没跑 → 告警、gate=bad 不带服务器
 mkdir -p "$MF/round"; printf 'VERSION=v9\nSERIAL=9\n' >"$MF/round/round.env"
 printf 'AT=%s\nVERDICT=ok\nBAD=\nPROBLEMS=\n' "$(date +%s)" >"$MF/round/gate.env"

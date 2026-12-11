@@ -605,10 +605,19 @@ reset
 make_tree "$T/v2" v2.0.0 5
 mkdir -p "${MK%/*}"
 printf 'kind=node-wave\nversion=v9\nstarted=2026-12-10T00:00:00Z\nuntil=%s\nthread=T-x\n' "$(date -u -d '+30 minutes' +%FT%TZ)" >"$MK"
-rc=0; upgrade_to "$T/v2" || rc=$?
-[ "$rc" = 4 ] && grep -q '结论：忙' "$T/out" || fail "28: 节点波次没到期应忙，退出码 $rc"
+rc=0; upgrade_to "$T/v2" PANDORA_UPGRADE_NODE_WAIT=0 || rc=$?
+[ "$rc" = 4 ] && grep -q '结论：忙' "$T/out" || fail "28: 节点波次等满还没放应忙，退出码 $rc"
 unchanged 28
 grep -q '^kind=node-wave' "$MK" || fail '28: 忙的时候不该动别人的标记'
+# 节点的一步正在下发：原地等，等的时候标记放了就接着升（不退 4）
+( sleep 3; rm -f "$MK" ) &
+rc=0; upgrade_to "$T/v2" PANDORA_UPGRADE_NODE_WAIT=60 || rc=$?
+wait
+[ "$rc" = 0 ] && grep -q '原地等它下完' "$T/out" || fail "28: 等的时候节点放了标记应接着升，退出码 $rc"
+reset
+make_tree "$T/v2" v2.0.0 5
+mkdir -p "${MK%/*}"
+printf 'kind=node-wave\nversion=v9\nstarted=2026-12-10T00:00:00Z\nuntil=%s\nthread=T-x\n' "$(date -u -d '+30 minutes' +%FT%TZ)" >"$MK"
 sed -i "s/^until=.*/until=$(date -u -d '-1 minute' +%FT%TZ)/" "$MK"
 upgrade_to "$T/v2" PANDORA_CHANGE_THREAD=T-test || fail '28: 过期的标记应当没有，升级应成功'
 grep -q '^kind=panel' "$T/marker-seen" && grep -q '^thread=T-test' "$T/marker-seen" || fail "28: 升级期间应写 kind=panel 的标记：$(cat "$T/marker-seen" 2>/dev/null)"

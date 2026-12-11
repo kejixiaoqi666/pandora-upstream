@@ -156,6 +156,15 @@ func (m *monitor) tick(ctx context.Context) {
 			m.st.Events = append(m.st.Events, c)
 			m.n.queue(m.st, now, []change{c})
 		}
+		// 心跳带来没推过的收轮版本：推一条 round 告警，值班插件开一次性值班线程照 release skill 第 4 节通知改动的线程。
+		// 面板机自己推进节点轮次，收轮时没有别的线程在等；同 errors，只有 down、没有恢复
+		if b.Round != "" && b.Round != m.st.RoundWoken {
+			m.st.RoundWoken = b.Round
+			c := change{Check: "round", Kind: "round", Name: "节点轮次收轮", State: stateDown, Previous: stateOK, Since: now,
+				Message: "节点端 " + b.Round + " 已升完、收轮（值班：照 release skill 第 4 节「通知改动的线程」通知并 notify_user）"}
+			m.st.Events = append(m.st.Events, c)
+			m.n.queue(m.st, now, []change{c})
+		}
 		m.mu.Unlock()
 		if g, ok := gateResult(b, m.checkState("gate")); ok {
 			rs = append(rs, g)

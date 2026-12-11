@@ -14,19 +14,13 @@
 # 一个服务器 id 下可以有几台机器（后台「服务器 → 机器」）：在线升级给每台能升的机器各发一条任务，服务器的「可升到」是有一台能升，
 # 「最近一次升级」是几台汇总的（全部成功才是 succeeded，有一台失败、超时或装回旧版就显示那一台的结局）；server_instance_upgrades 一台机器一行。
 #
-# 一轮（release skill 第 4 节）：节点端一个版本，三步放量，面板机上的健康闸（node-round.sh，定时器每分钟取样、判）盯着。
-# 一个服务器下的几台机器总在同一步里一起升（在线升级按服务器发起，给它每台能升的机器各发一条）。
-#   node-upgrade.sh round-start [--retry <为什么>]  开一轮：锁定面板发布包里的节点端（之后面板升级不换它），升第 1 步（1 台：固定试点
-#                                           NODE_PILOT_IDS 的第一台，没设就挑覆盖协议与架构最多、用户不超过全部 10% 的一台）。
-#                                           这个版本失败过一次时要带 --retry 写明那次为什么不是版本的错（误判、工具问题），只许重试一次
-#   node-upgrade.sh round-next              到点就开下一步：第 1 步绿满 30 分钟开第 2 步（合计到一成），第 2 步绿满 30 分钟开第 3 步
-#                                           （其余全部，但每个权限组留一台在线的旧版过晚高峰），第 3 步升完再盯 24 小时，
-#                                           再把留下的与这期间新上线的升了（第 4 步），绿满 30 分钟收轮（没有可升的就直接收轮）；
-#                                           没到点只说还差什么、几点到（退出码 0）。round-start、round-next 开出一步、没到点、
-#                                           面板正在重启、忙（退 6）时都打出「下一步：<北京时间>」那一行给日程用。
-#                                           面板升级时健康闸照数绿灯，只有重启的那两分钟不数（node-round.sh 头注释）
-#   node-upgrade.sh round-status            轮次与健康闸；健康闸定时器没了（面板机重启过）就重新起
-#   node-upgrade.sh round-resume [服务器 id…] 复核过健康闸的暂停（hold）不是版本的错：解除暂停，接着放量（这几台这一轮不再判影响用户的两项）
+# 一轮（release skill 第 4 节）：节点端一个版本，四步放量，由面板机上的 node-round.sh 自己推进（定时器每分钟取样、判健康闸，
+# 到点就经本机运维套接字 pandora fleet 开下一步，开轮、收轮也是它；不用后台账号）。这里只剩看、手动开、复核与停：
+#   node-upgrade.sh round-start [--retry <为什么>]  手动开一轮：这个版本失败过一次、查明那次不是版本的错（误判、工具问题）时带
+#                                           --retry 写明原因，只许重试一次（平时面板机自己开轮，失败过的版本不自己开）
+#   node-upgrade.sh round-status            轮次、健康闸与推进；健康闸定时器没了（面板机重启过）或是旧版起的就重新起
+#   node-upgrade.sh round-resume [服务器 id…] 复核过暂停（hold）不是版本的错：解除暂停，面板机接着推进（健康闸暂停的那几台这一轮
+#                                           不再判影响用户的两项；推进暂停里没下发、没升成、等不到结局的那几台这一步不再等）
 #   node-upgrade.sh round-stop [服务器 id…]  停下这一轮：退回健康闸判坏的与给出的服务器，记这个版本失败与原因，收轮
 #
 # 退出码：0 正常；1 出错（参数、连不上、接口报错、这几台现在不能升；轮次子命令的检出比面板机上的 node-round.sh 旧：
@@ -35,8 +29,7 @@
 # 在跑的节点少了，回退也没成）；4 脚本登不进后台（两步验证、人机验证、账号口令不对、被拦）：停下问 xiaobai，不绕过
 # （登录被限频 429 是 1，过 15 分钟再跑）；
 # 5 北京时间 22:40 到次日 08:00 不发起升级（23:00 前要升完；list、status、rollback 不受限）；
-# 6 忙：面板在升级或另一步正在下发（变更标记，见 node-round.sh lease），照输出的「下一步：<北京时间>」再试；
-# 7 基线还在攒（面板机取样不够 30 分钟，输出里说还差几分钟），到时候再跑。
+# 7 round-start 时基线还在攒（面板机取样不够 30 分钟，输出里说还差几分钟），到时候再跑。
 #
 # 先跑 connect.sh（root）。后台账号取 secret PROD_ADMIN_EMAIL、PROD_ADMIN_PASSWORD：经环境交给 jq 拼请求体，经 ssh 的标准输入
 # 交给面板机上的 curl --config -，不进任何命令行参数；用完登出。升级前后的事实（名称、二进制摘要、在跑的节点数）记在
@@ -507,7 +500,13 @@ declare -A R=()
 # 本检出比面板机上的旧时拒绝（push-tool.sh），免得定时器调的子命令旧脚本不认
 # shellcheck source=push-tool.sh
 . "$here/push-tool.sh"
-push_round_sh() { push_tool "$here/node-round.sh" || die "没传 node-round.sh（原因见上）：先更新本检出再跑"; }
+# 运维项目设了固定试点 NODE_PILOT_IDS（空格分隔的服务器 id）时一并写进面板机的轮次目录，面板机开第 1 步时先挑它
+push_round_sh() {
+  push_tool "$here/node-round.sh" || die "没传 node-round.sh（原因见上）：先更新本检出再跑"
+  [ -n "${NODE_PILOT_IDS:-}" ] || return 0
+  printf '%s\n' $NODE_PILOT_IDS | grep -E "$uuid_re" | ssh prod 'install -d -m 0755 /var/lib/pandora-node-round && cat >/var/lib/pandora-node-round/pilot-ids.tmp && chmod 0644 /var/lib/pandora-node-round/pilot-ids.tmp && mv -f /var/lib/pandora-node-round/pilot-ids.tmp /var/lib/pandora-node-round/pilot-ids' \
+    || die "传不上固定试点（NODE_PILOT_IDS）"
+}
 round_sh() { ssh prod "bash $tool/node-round.sh $*"; }
 # 轮次状态读进 R（KEY=VALUE）
 load_round() {
@@ -518,147 +517,16 @@ load_round() {
 }
 minutes_since() { echo $(( ($(date +%s) - ${1:-0}) / 60 )); }
 
-# 只读查每台就绪服务器的架构、在役节点的协议、5 分钟内的在线用户（选金丝雀用），TSV
-coverage_rows() {
-  ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=20s' /opt/pandora/deploy/psql.sh -X -qtA -F '|'" <<'SQL'
-SELECT s.id, coalesce(s.architecture, '-'),
-  coalesce((SELECT string_agg(DISTINCT n.node_type, ',') FROM nodes n
-            WHERE n.server_id = s.id AND n.deleted_at IS NULL AND n.serving_status = 'active' AND n.node_type IS NOT NULL), '-'),
-  (SELECT count(DISTINCT a.subscription_id) FROM node_alive_ips a JOIN nodes n ON n.id = a.node_id
-     WHERE n.server_id = s.id AND a.last_seen_at > now() - interval '5 minutes')
-FROM servers s WHERE s.deleted_at IS NULL AND s.status = 'ready';
-SQL
-}
-
-# 选第 1 步的那一台：能升、在线、有在跑节点的里面，固定试点 NODE_PILOT_IDS 的第一台；没设就挑覆盖「协议、架构」最多的
-# （同样多挑用户少的），在线用户不超过全部的 10%
-pick_first() { # <服务器列表 json> <coverage TSV> → 一个 id
-  jq -r --arg pilots "${NODE_PILOT_IDS:-}" --rawfile cov <(printf '%s\n' "$2") '
-    ($cov | split("\n") | map(select(length > 0) | split("|")
-      | {key: .[0], value: {arch: .[1], types: (.[2] | split(",") | map(select(. != "-"))), users: (.[3] | tonumber)}}) | from_entries) as $c
-    | ([$c[] | .users] | add // 0) as $total
-    | [.servers[] | select(.upgrade.available and .heartbeat_online and .serving_node_count > 0)
-        | . as $s | ($c[$s.id] // {arch: "-", types: [], users: 0}) as $x
-        | {id, users: $x.users, gain: (($x.types | length) + (if $x.arch == "-" then 0 else 1 end)),
-           pilot: (($pilots | split(" ") | map(select(length > 0)) | index($s.id)))}] as $cand
-    | ([$cand[] | select(.pilot != null)] | sort_by(.pilot) | .[0].id) //
-      ([$cand[] | select(.users <= $total * 0.1)] | sort_by(-.gain, .users) | .[0].id) // empty' <<<"$1"
-}
-
-# 一步：拿变更标记（只在下发的这十几分钟里占，忙退 6）、记这一步与基线（不够退 7）、在线升级（不再干等 5 分钟：
-# 健康闸接着盯）、记升完、放掉标记
-run_wave() { # <n> <id>…
-  local n=$1 rc=0 chunk=()
-  shift
-  round_sh lease node-wave 20 "${R[VERSION]}" "$thread_ref" || {
-    rc=$?
-    if [ "$rc" = 6 ]; then
-      # 只为读标记到期时刻刷新一次状态；读不出来也照样给出时刻（按没有标记算，11 分钟内）并退 6，不改退出码
-      local out k v
-      R[MARKER_UNTIL]=""
-      if out="$(round_sh status 2>/dev/null)"; then
-        while IFS='=' read -r k v; do [ "$k" != MARKER_UNTIL ] || R[MARKER_UNTIL]="$v"; done <<<"$out"
-      fi
-      say "下一步：$(bj "$(wake_at)")"; exit 6
-    fi
-    die "拿不到变更标记（node-round.sh lease 退出码 $rc）"
-  }
-  rc=0; printf '%s\n' "$@" | round_sh wave "$n" || rc=$?
-  if [ "$rc" != 0 ]; then
-    round_sh unlease >/dev/null || true
-    if [ "$rc" = 7 ]; then [ "$n" != 1 ] || round_sh end ok >/dev/null || true; exit 7; fi
-    die "记不下第 $n 步（node-round.sh wave 退出码 $rc）"
-  fi
-  say "第 $n 步：$# 台服务器（每台下面的机器一起升）"
-  # 一次最多 50 台：多了分几次发，一次失败就不再发
-  while [ $# -gt 0 ]; do
-    chunk=("${@:1:50}"); shift $(( $# < 50 ? $# : 50 ))
-    ( trap logout EXIT; settle=0; cmd_upgrade "${chunk[@]}" ) || { rc=$?; break; }
-  done
-  if [ "$rc" != 0 ]; then
-    round_sh unlease >/dev/null || true
-    say "结论：第 $n 步没升成（node-upgrade.sh upgrade 退出码 $rc，上面列了是哪台、怎么处理）：照上面处理那几台，再跑 round-stop <那几台的 id> 停下这一轮，通知 xiaobai"
-    exit "$rc"
-  fi
-  round_sh wave-done "$n" >/dev/null || die "记不下第 $n 步升完（node-round.sh wave-done）"
-  round_sh unlease >/dev/null || true
-  say "第 $n 步升完，健康闸开始盯它们"
-}
-
-# 第 3 步留下不升的：每个权限组（node_pool_members）在第 3 步之后要还剩一台在线、不是这一版、不在这一步里的服务器，这样晚高峰里
-# 新版出了毛病，每组的用户还连得上一台旧版。已经有这样一台的组不用留；组里的服务器都升过了或都离线的留不了。
-# 贪心挑：每次留能顾到最多还没顾到的组的那台（一样多取 id 小的），直到每组都顾到
-pool_rows() { # ON_ERROR_STOP：查询出错（超时）时 psql 缺省照样退 0，空输出会被当成「没有权限组」而一个都不留
-  ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=20s' /opt/pandora/deploy/psql.sh -X -v ON_ERROR_STOP=1 -qtA -F '|'" <<'SQL'
-SELECT DISTINCT m.pool_id, n.server_id FROM node_pool_members m JOIN nodes n ON n.id = m.node_id
-WHERE n.deleted_at IS NULL AND n.serving_status = 'active' AND n.server_id IS NOT NULL;
-SQL
-}
-holdback_ids() { # <服务器列表 json> <pool_rows 的输出> <版本> <这一步的 id，一行一个> → 留下的 id，一行一个
-  jq -r --arg v "$3" --rawfile rows <(printf '%s\n' "$2") --rawfile want <(printf '%s\n' "$4") '
-    ($want | split("\n") | map(select(length > 0))) as $ids
-    | [.servers[] | select(.heartbeat_online and (.agent_version // "") != $v) | .id] as $old
-    | [$rows | split("\n")[] | select(length > 0) | split("|") | {pool: .[0], server: .[1]}]
-    | group_by(.pool) | map(map(.server))
-    | map(select((any(.[]; . as $s | ($old | index($s)) != null and ($ids | index($s)) == null) | not)
-                 and any(.[]; . as $s | ($ids | index($s)) != null))) as $need
-    | {need: $need, pick: []}
-    | until(.need == [];
-        ([.need[][] | select(. as $s | ($ids | index($s)) != null)] | group_by(.) | map({id: .[0], n: length})
-          | sort_by(-.n, .id) | .[0].id) as $p
-        | .pick += [$p] | .need |= map(select(index($p) == null)))
-    | .pick[]' <<<"$1"
-}
-
-# 这一轮能升的：后台显示「可升到」轮次锁定的那个版本的服务器 id
-round_targets() { # <服务器列表 json> <版本>
-  jq -r --arg v "$2" '.servers[] | select(.upgrade.available and .upgrade.target_version == $v and .heartbeat_online) | .id' <<<"$1"
-}
-
 bj() { TZ=Asia/Shanghai date -d "@$1" '+%m-%d %H:%M'; }
 
-# 「下一步：<北京时间>」那一行给日程用。落在夜里（22:40 到 08:00，night_guard 同一个窗口）的时刻推到次日 08:01
-daytime() { # <epoch 秒> → epoch 秒
-  local next=$1 hm
-  hm="$(TZ=Asia/Shanghai date -d "@$next" +%H%M)"
-  if [ "$((10#$hm))" -ge 2240 ] || [ "$((10#$hm))" -lt 800 ]; then
-    next="$(TZ=Asia/Shanghai date -d "$(TZ=Asia/Shanghai date -d "@$(( next + 9 * 3600 ))" +%F) 08:01" +%s)"
-  fi
-  echo "$next"
-}
-
-# 拿不到变更标记（面板在升级，或另一步正在下发）时下一次该醒的时刻（epoch 秒）：标记到期后 1 分钟。标记的 until 只是上限，
-# 守护期一完 upgrade.sh 就删掉它，所以最多 11 分钟后先醒一次再看
-wake_at() {
-  local now_s next
-  now_s="$(date +%s)"; next="${R[MARKER_UNTIL]:-0}"
-  [ "$next" -gt "$now_s" ] 2>/dev/null || next=$now_s
-  next=$(( next + 60 ))
-  [ $(( next - now_s )) -le 660 ] || next=$(( now_s + 660 ))
-  daytime "$next"
-}
-
-# 一步刚升完：打出它最早到点的时刻。第 3 步再盯 24 小时，其余绿满 30 分钟（健康闸每分钟数一次，多留 1 分钟）
-say_next() { # <刚升完的步>
-  local secs=$(( 31 * 60 ))
-  [ "$1" != 3 ] || secs=$(( 86400 + 60 ))
-  say "下一步：$(bj "$(daytime $(( $(date +%s) + secs )))")"
-}
-
+# 手动开一轮：失败过一次的版本查明是误判或工具问题后带 --retry 重试（平时面板机自己开轮，见 node-round.sh 的推进）
 cmd_round_start() {
-  local retry=""
+  local retry="" rc=0
   if [ "${1:-}" = --retry ]; then
     retry="${2:-}"; [ -n "$retry" ] || die "--retry 要写明上一次为什么不是版本的错" 64
   fi
-  night_guard
   load_round
-  [ "${R[ROUND]:-}" = none ] || die "已有一轮在进行（${R[VERSION]:-?}，第 ${R[WAVE]:-?} 步）：用 round-next 接着升，或 round-stop 停下"
-  login
-  local all id cov
-  fetch_servers; all=$ALL
-  target_line
-  [ "$(jq '[.servers[] | select(.upgrade.available)] | length' <<<"$all")" -gt 0 ] || { say "结论：没有可升的服务器（节点端没有新版本），不开轮"; exit 0; }
-  local rc=0
+  [ "${R[ROUND]:-}" = none ] || die "已有一轮在进行（${R[VERSION]:-?}，第 ${R[WAVE]:-?} 步）：面板机在推进，round-status 看"
   if [ -n "$retry" ]; then
     printf '%s' "$retry" | ssh prod "cat >$tool/.retry" || die "传不上重试原因"
     round_sh start "$thread_ref" --retry '"$(cat '"$tool"'/.retry)"' || rc=$?
@@ -667,106 +535,12 @@ cmd_round_start() {
   fi
   [ "$rc" != 7 ] || exit 7
   [ "$rc" = 0 ] || die "开轮失败（node-round.sh start 退出码 $rc，原因见上）"
-  load_round
-  # 后台「可升到」的必须就是这一轮锁定的版本（开轮与面板升级撞上时不是）
-  if jq -e --arg v "${R[VERSION]}" '[.servers[] | select(.upgrade.available and .upgrade.target_version != $v)] | length > 0' <<<"$all" >/dev/null; then
-    round_sh end ok >/dev/null || true
-    die "后台「可升到」的版本不是这一轮锁定的 ${R[VERSION]}（开轮时面板刚换过包？）：已收轮，过一阵再 round-start"
-  fi
-  cov="$(coverage_rows)" || die "读不出服务器的协议与在线用户"
-  id="$(pick_first "$all" "$cov")"
-  if [ -z "$id" ]; then
-    round_sh end ok >/dev/null || true
-    die "挑不出第 1 步的服务器（能升、在线、有在跑节点的一台都没有），已收轮"
-  fi
-  say "第 1 步：$(jq -r --arg id "$id" '.servers[] | select(.id == $id) | .name' <<<"$all")"
-  logout
-  run_wave 1 "$id"
-  say "结论：开轮，节点端 ${R[VERSION]}${retry:+（重试）}；健康闸绿满 30 分钟后跑 round-next 开第 2 步"
-  say_next 1
-}
-
-cmd_round_next() {
-  load_round
-  [ "${R[ROUND]:-}" = active ] || { say "结论：没有在进行的轮次"; exit 0; }
-  local wave="${R[WAVE]:-0}" verdict="${R[GATE_VERDICT]:-}" due="${R[GATE_DUE_AT]:-}" now_s ready=0
-  now_s="$(date +%s)"
-  [ -z "${R[ROUND_OLD]:-}" ] || die "面板机上是上一版脚本开的轮次，新判据读不懂：跑 round-stop 收掉（查明是误判的话之后 round-start --retry）" 3
-  [ -n "${R[WAVE${wave}_DONE]:-}" ] || die "第 $wave 步没记下升完（发起它的那次 round-start / round-next 没以 0 结束）：看 round-status，有问题的跑 round-stop" 3
-  case "$verdict" in
-    bad) say "结论：健康闸判坏（硬故障）：${R[GATE_PROBLEMS]:-}；跑 round-stop"; exit 3 ;;
-    hold) say "结论：健康闸暂停了放量：${R[GATE_PROBLEMS]:-}；复核（拿样本重放、看那几台的日志与探测站），不是版本的错跑 round-resume，是就跑 round-stop"; exit 3 ;;
-    ok) ;;
-    paused)
-      # 面板正在重启（pandora-serve 停着，或起来不到 2 分钟）：只有这一段不计数。3 分钟后健康闸又在数了，再加这一步还差的
-      local next=$(( now_s + 180 ))
-      if [ "$wave" = 3 ]; then
-        say "结论：面板正在重启，健康闸这两分钟不判（第 3 步升完，还在盯 24 小时）"
-        [ $(( ${R[WAVE3_DONE]} + 86400 )) -le "$next" ] || next=$(( ${R[WAVE3_DONE]} + 86400 ))
-      else
-        say "结论：面板正在重启，健康闸这两分钟不计数（绿了 ${R[GREEN]:-0}/30 分钟，不清零）"
-        next=$(( next + (${R[GREEN]:-0} < 30 ? 30 - ${R[GREEN]:-0} : 0) * 60 ))
-      fi
-      say "下一步：$(bj "$(daytime "$next")")"
-      exit 0 ;;
-    *) say "结论：健康闸现在是 ${verdict:-没有结论}，过一阵再看"; exit 0 ;;
-  esac
-  # 到没到点自己核：健康闸 3 分钟内跑过、这一步升完后真绿满 30 分钟；第 3 步升完满 24 小时。DUE_AT 只用来报时刻
-  if [ $(( now_s - ${R[GATE_AT]:-0} )) -le 180 ]; then
-    if [ "$wave" = 3 ]; then [ $(( now_s - ${R[WAVE3_DONE]:-$now_s} )) -lt 86400 ] || ready=1
-    else [ "${R[GREEN]:-0}" -lt 30 ] || ready=1; fi
-  fi
-  if [ "$ready" = 0 ]; then
-    [ $(( now_s - ${R[GATE_AT]:-0} )) -le 180 ] || say "健康闸 3 分钟没跑：跑 round-status 重新起定时器"
-    if [ "$wave" = 3 ]; then say "结论：第 3 步升完，还在盯 24 小时（绿了 ${R[GREEN]:-0} 分钟）"
-    else say "结论：第 $wave 步升完后绿了 ${R[GREEN]:-0}/30 分钟"; fi
-    [ -z "$due" ] || say "下一步：$(bj "$(daytime "$due")")"
-    exit 0
-  fi
-  login
-  local all ids=() total done_n want
-  fetch_servers; all=$ALL
-  mapfile -t ids < <(round_targets "$all" "${R[VERSION]}")
-  if [ "$wave" = 4 ] || [ ${#ids[@]} = 0 ]; then
-    round_sh end ok || die "收轮失败（node-round.sh end）"
-    say "没升的服务器（离线、不支持在线升级、签名不对等，处理见 RUNBOOK 17.4、17.5，要问用户）："
-    jq -r --arg v "${R[VERSION]}" '.servers[] | select(.status == "ready" and (.agent_version // "") != $v and (.upgrade.reason // "") != "serial_not_newer")
-      | "  \(.name)：\(if .heartbeat_online then "在线" else "离线" end)，\(.upgrade.reason // (if .upgrade.available then "可升到 " + .upgrade.target_version else "—" end))"' <<<"$all"
-    say "结论：这一轮升完，节点端 ${R[VERSION]}"
-    exit 0
-  fi
-  night_guard
-  # 轮次锁定的版本还在不在：别的版本出现在「可升到」里说明 pdnd-dist 没锁住，停下
-  if jq -e --arg v "${R[VERSION]}" '[.servers[] | select(.upgrade.available and .upgrade.target_version != $v)] | length > 0' <<<"$all" >/dev/null; then
-    die "后台「可升到」的版本不是这一轮锁定的 ${R[VERSION]}：pdnd-dist 没锁住（看面板升级的日志里 hold_dist 那一行），停下交 xiaobai" 3
-  fi
-  if [ "$wave" = 1 ]; then
-    done_n="$(printf '%s' "${R[WAVE1_IDS]:-}" | tr ',' '\n' | grep -c . || true)"
-    total=$(( done_n + ${#ids[@]} ))
-    want=$(( (total + 9) / 10 - done_n )); (( want >= 1 )) || want=1
-    ids=("${ids[@]:0:$want}")
-  elif [ "$wave" = 2 ]; then
-    local rows keep=()
-    rows="$(pool_rows)" || die "读不出权限组里有哪些服务器"
-    mapfile -t keep < <(holdback_ids "$all" "$rows" "${R[VERSION]}" "$(printf '%s\n' "${ids[@]}")")
-    if [ ${#keep[@]} -gt 0 ]; then
-      say "留 ${#keep[@]} 台旧版过晚高峰（每个权限组一台，第 4 步再升）：$(for k in "${keep[@]}"; do jq -r --arg id "$k" '.servers[] | select(.id == $id) | .name' <<<"$all"; done | paste -sd '、' -)"
-      mapfile -t ids < <(printf '%s\n' "${ids[@]}" | grep -vxF -f <(printf '%s\n' "${keep[@]}") || true)
-    fi
-    [ ${#ids[@]} -gt 0 ] || die "第 3 步要升的服务器全被留下了（每个权限组都只剩这几台）：交 xiaobai 看要不要照旧全升" 3
-  fi
-  logout
-  run_wave $((wave + 1)) "${ids[@]}"
-  case "$wave" in
-    1) say "结论：第 2 步升完；绿满 30 分钟后再跑 round-next" ;;
-    2) say "结论：第 3 步升完；再盯 24 小时，到点 round-next 升留下的（第 4 步），没有就收轮" ;;
-    *) say "结论：第 4 步升完；绿满 30 分钟后 round-next 收轮" ;;
-  esac
-  say_next $((wave + 1))
+  say "结论：开轮${retry:+（重试）}；面板机下一分钟（北京时间 08:00 到 22:40）开第 1 步，之后自己推进，round-status 看"
 }
 
 cmd_round_status() {
   load_round
+  [ -z "${R[LAST_VERSION]:-}" ] || printf '上一轮：节点端 %s，%s 收轮\n' "${R[LAST_VERSION]}" "$(bj "${R[LAST_ENDED]:-0}")"
   if [ "${R[ROUND]:-}" != active ]; then say "结论：没有在进行的轮次（取样到 ${R[SAMPLE_AT]:+$(bj "${R[SAMPLE_AT]}")}，攒了 ${R[SAMPLE_HOURS]:-0} 小时）"; exit 0; fi
   printf '节点端 %s（发版序号 %s%s），第 %s 步，开轮 %s\n' "${R[VERSION]}" "${R[SERIAL]}" "${R[RETRY]:+，重试：${R[RETRY]}}" "${R[WAVE]}" "$(bj "${R[STARTED]}")"
   printf '健康闸：%s，%s 前；这一步升完后绿了 %s 分钟%s\n' "${R[GATE_VERDICT]:-没有结论}" \
@@ -775,7 +549,8 @@ cmd_round_status() {
   [ -z "${R[GATE_PROBLEMS]:-}" ] || printf '问题：%s\n' "${R[GATE_PROBLEMS]}"
   # 没到期的变更标记：面板的变更没完时硬故障只暂停，值班看这一行在不在（到期时刻是上限，面板的守护期一完就删）
   [ -z "${R[MARKER_KIND]:-}" ] || printf '变更标记：%s，最晚到 %s\n' "${R[MARKER_KIND]}" "$(bj "${R[MARKER_UNTIL]:-0}")"
-  [ -z "${R[GATE_TIMER]:-}" ] || say "健康闸定时器没在跑，已重新起"
+  [ -z "${R[GATE_TIMER]:-}" ] || say "健康闸定时器没在跑或是旧版起的，已重新起"
+  [ -n "${R[WAVE${R[WAVE]}_DONE]:-}" ] || [ "${R[WAVE]:-0}" = 0 ] || printf '第 %s 步正在下发、等每台的结局\n' "${R[WAVE]}"
   case "${R[GATE_VERDICT]:-}" in
     bad) say "结论：健康闸判坏，跑 round-stop"; exit 3 ;;
     hold) say "结论：健康闸暂停了放量，复核后 round-resume 或 round-stop"; exit 3 ;;
@@ -787,7 +562,7 @@ cmd_round_resume() {
   local id
   for id in "$@"; do [[ "$id" =~ $uuid_re ]] || die "不是服务器 id：$id" 64; done
   round_sh resume "$@" || die "解除暂停失败（node-round.sh resume，原因见上）"
-  say "结论：已解除暂停，健康闸从 0 重新数绿灯分钟；绿满 30 分钟后 round-next"
+  say "结论：已解除暂停，面板机下一分钟接着推进；健康闸从 0 重新数绿灯分钟"
 }
 
 cmd_round_stop() {
@@ -812,7 +587,6 @@ cmd_round_stop() {
 
 case "${1:-}" in
   round-start) shift; push_round_sh; cmd_round_start "$@" ;;
-  round-next) push_round_sh; cmd_round_next ;;
   round-status) push_round_sh; cmd_round_status ;;
   round-resume) shift; push_round_sh; cmd_round_resume "$@" ;;
   round-stop) shift; push_round_sh; cmd_round_stop "$@" ;;

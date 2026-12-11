@@ -31,6 +31,8 @@ var (
 	beatIDs  = regexp.MustCompile(`^[0-9A-Za-z_,-]{0,200}$`)
 	// 报错标签：err-<12 位十六进制>，逗号分隔，至多 20 个（healthcheck.sh 只发这么多）
 	beatErrs = regexp.MustCompile(`^(err-[0-9a-f]{12}(,err-[0-9a-f]{12}){0,19})?$`)
+	// round 是 24 小时内收轮的节点端版本（v 开头）
+	beatRound = regexp.MustCompile(`^(v[0-9A-Za-z._-]{1,40})?$`)
 )
 
 type hbServer struct {
@@ -84,15 +86,15 @@ func (s *hbServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status := r.PostForm.Get("status")
 		n, err := strconv.Atoi(r.PostForm.Get("problems"))
 		maint, gate, gateServer := r.PostForm.Get("maint"), r.PostForm.Get("gate"), r.PostForm.Get("gate_server")
-		errs := r.PostForm.Get("errs")
+		errs, round := r.PostForm.Get("errs"), r.PostForm.Get("round")
 		if (status != "ok" && status != "alert") || err != nil || n < 0 || n > 10000 ||
 			!beatWord.MatchString(maint) || (gate != "" && gate != "ok" && gate != "hold" && gate != "bad") || !beatIDs.MatchString(gateServer) ||
-			!beatErrs.MatchString(errs) {
+			!beatErrs.MatchString(errs) || !beatRound.MatchString(round) {
 			http.Error(w, "bad heartbeat", http.StatusBadRequest)
 			return
 		}
 		s.mu.Lock()
-		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n, Maint: maint, Gate: gate, GateServer: gateServer, Errs: errs}
+		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n, Maint: maint, Gate: gate, GateServer: gateServer, Errs: errs, Round: round}
 		b, _ := json.Marshal(s.last)
 		s.mu.Unlock()
 		if err := os.WriteFile(s.path, b, 0o600); err != nil {

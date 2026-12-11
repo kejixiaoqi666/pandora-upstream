@@ -487,6 +487,69 @@ func TestHeartbeatErrorsWakeOnlyOnNewLabels(t *testing.T) {
 	}
 }
 
+// 心跳带收轮的节点端版本：每个版本推一次 round 告警（面板机自己推进节点轮次，靠它叫值班去通知改动的线程）；形状不对整个心跳拒收
+func TestHeartbeatRoundWakesOncePerVersion(t *testing.T) {
+	token := strings.Repeat("r", 40)
+	hb := newHBServer(token, t.TempDir())
+	hbs := httptest.NewServer(hb)
+	defer hbs.Close()
+	post := func(round string) int {
+		resp, err := http.PostForm(hbs.URL+"/hb/"+token, url.Values{"status": {"ok"}, "problems": {"0"}, "round": {round}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, bad := range []string{"9.1", "v1 2", "v" + strings.Repeat("1", 41), "v1;x"} {
+		if c := post(bad); c != 400 {
+			t.Fatalf("round %q got %d", bad, c)
+		}
+	}
+	var woke []string
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var a Alert
+		if err := json.Unmarshal(body, &a); err != nil || len(a.Changes) != 1 || a.Changes[0].Kind != "round" || a.Changes[0].State != stateDown {
+			t.Errorf("round alert: %s", body)
+		} else {
+			woke = append(woke, a.Changes[0].Message)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer hook.Close()
+	ctl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer ctl.Close()
+	cfg := &Config{ControlURL: ctl.URL, HeartbeatBase: hbs.URL, HeartbeatToken: token, WebhookURL: hook.URL, WebhookSecret: "s", DataDir: t.TempDir()}
+	m, err := newMonitor(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := func(round string, want int) {
+		t.Helper()
+		if c := post(round); c != 204 {
+			t.Fatalf("round %q got %d", round, c)
+		}
+		woke = nil
+		m.due = map[string]time.Time{}
+		m.tick(context.Background())
+		if len(woke) != want {
+			t.Fatalf("round %q: woke %d times (%v), want %d", round, len(woke), woke, want)
+		}
+	}
+	step("", 0)
+	step("v2026.12.1", 1)
+	if !strings.Contains(woke[0], "v2026.12.1") {
+		t.Fatalf("message lacks version: %q", woke[0])
+	}
+	step("v2026.12.1", 0)
+	step("", 0)
+	step("v2026.12.2", 1)
+	if m.st.Checks["round"] != nil {
+		t.Fatal("round must not become a check on the status page")
+	}
+}
+
 // 发版兜底：读 release-watch 最近一次成功 run 的「结论」步骤；ready 同一个提交连续两次 run 才叫醒一次，中间隔了 none 重新数；
 // stuck 一次就叫；同一个 run 不重复看，同一个结论不重复叫
 func TestReleaseWatchWakes(t *testing.T) {
