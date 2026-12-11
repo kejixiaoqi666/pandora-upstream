@@ -103,7 +103,7 @@ func sessionFeatures(up node.Upgrader) []string {
 		panel.FeatureProtoHY3, panel.FeatureProtoFless, panel.FeatureProtoFraw, panel.FeatureFrawMedia, panel.FeatureSSUoT, panel.FeatureBandwidthLimit, panel.FeatureRuleSets,
 		panel.FeatureOutboundGroup, panel.FeatureSendThrough, panel.FeatureListenIP, panel.FeatureAudit, panel.FeatureConnLimit, panel.FeatureSniff, panel.FeatureRealitySIDMark}
 	if up != nil {
-		features = append(features, panel.FeatureUpgrade)
+		features = append(features, panel.FeatureUpgrade, panel.FeatureRevert)
 	}
 	if accessFeatureOn() {
 		features = append(features, panel.FeatureAccess)

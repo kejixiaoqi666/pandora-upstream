@@ -6,8 +6,10 @@
 #   node-upgrade.sh upgrade <服务器 id>...   对这几台发起在线升级（一次最多 50 台），等每台的结局，再观察 PANDORA_NODE_UPGRADE_SETTLE 秒
 #                                           （缺省 300）看还在不在线
 #   node-upgrade.sh status <服务器 id>...    只读复查：在线、二进制还是不是升级后的那个、在跑的节点数有没有比升级前少（观察期巡检用）
-#   node-upgrade.sh rollback <服务器 id>     上节点机按 RUNBOOK 17.3 装回 .prev（root 口令取 secret NODE_SSH_PASSWORD），等它重新连上面板；
-#                                           一个服务器 id 下有几台机器时只回退主机器（面板只记了它的地址），其余几台交人（退出码 3）
+#   node-upgrade.sh rollback <服务器 id>     先经通道退回（面板让这台服务器下每台机器自己装回上一次在线升级之前的那一版，限升级后
+#                                           48 小时内，等它以旧版连上）；面板或节点说退不了时，上节点机按 RUNBOOK 17.3 装回 .prev
+#                                           （root 口令取 secret NODE_SSH_PASSWORD），这一路一个服务器 id 下有几台机器时只回退主机器
+#                                           （面板只记了它的地址），其余几台交人（退出码 3）
 #
 # 一个服务器 id 下可以有几台机器（后台「服务器 → 机器」）：在线升级给每台能升的机器各发一条任务，服务器的「可升到」是有一台能升，
 # 「最近一次升级」是几台汇总的（全部成功才是 succeeded，有一台失败、超时或装回旧版就显示那一台的结局）；server_instance_upgrades 一台机器一行。
@@ -366,16 +368,73 @@ machine_count() {
   ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA -c \"SELECT count(*) /* machines */ FROM server_instances si WHERE si.server_id = '$1' AND EXISTS (SELECT 1 FROM server_identities i WHERE i.instance_id = si.id AND i.status = 'active')\""
 }
 
+# revert_rows <服务器 id> <epoch 秒>：这次发起的退回任务，一台机器一行「是否主机器|状态|原因码」（root 只读事务）
+revert_rows() {
+  ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA -c \"SELECT /* reverts */ (u.instance_id = u.server_id)::text, u.status, coalesce(u.reason_code, '-') FROM server_instance_upgrades u WHERE u.server_id = '$1' AND u.kind = 'revert' AND u.created_at >= to_timestamp($2) ORDER BY u.created_at, u.instance_id\""
+}
+
+# revert_channel <服务器 id>：经通道退回（POST /v1/servers/revert，面板让这台服务器下每台能退的机器自己装回上一次在线升级
+# 之前的那一版，限升级后 48 小时内），逐台机器核对这次的任务（服务器上的汇总会漏掉没建上任务或目标不同的机器）。
+# 每台都退回成功、服务器在线就以 0 结束整个脚本；面板一台都没发出去，或主机器自己被拒（apply_failed）、没连着而没有在途任务时
+# 返回 1，由调用方登录节点机装回主机器（那一路只管主机器）；主机器已经退回了（它的 .prev 此时是刚换下的新版，
+# 再登录装回 .prev 会把新版装回去）或别的结局，以 3 结束交人。
+revert_channel() {
+  local id=$1 r name key t0 rows deadline total main ok bad
+  r="$(row "$id" "$ALL")"; name="$(jq -r .name <<<"$r")"
+  key="node-revert-$(cat /proc/sys/kernel/random/uuid)"
+  t0=$(($(date +%s) - 5))
+  api POST /servers/revert "$(jq -nc --arg id "$id" '{server_ids: [$id]}')" "$key"
+  if [ "$HTTP_CODE" != 200 ]; then
+    say "$name：面板没有经通道退回（HTTP $HTTP_CODE $(errmsg "$HTTP_BODY")），改上节点机"; return 1
+  fi
+  if [ "$(jq -r --arg id "$id" '.results[] | select(.server_id == $id) | .ok' <<<"$HTTP_BODY")" != true ]; then
+    say "$name：经通道退不了（$(jq -r --arg id "$id" '.results[] | select(.server_id == $id) | .reason // "unknown"' <<<"$HTTP_BODY")），改上节点机"; return 1
+  fi
+  say "$name：已经通道下发「装回上一版」，等每台机器的结局"
+  deadline=$(($(date +%s) + wait_max)) rows=''
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    sleep "$poll"
+    rows="$(revert_rows "$id" "$t0")" || rows=''
+    [ -n "$rows" ] && ! grep -qE '\|(sent|staged)\|' <<<"$rows" && break
+  done
+  echo "server_instance_upgrades（最近，北京时间）："
+  upgrade_rows "$id"
+  [ -n "$rows" ] && ! grep -qE '\|(sent|staged)\|' <<<"$rows" \
+    || die "$name：经通道退回等了 ${wait_max} 秒还有机器没有结局（或读不到任务）：上机看，告诉 xiaobai" 3
+  main="$(awk -F'|' '$1 == "true" {print $2 "|" $3}' <<<"$rows" | tail -n 1)"
+  ok="$(grep -c '|succeeded|' <<<"$rows" || true)"
+  bad="$(grep -vc '|succeeded|' <<<"$rows" || true)"
+  total="$(machine_count "$id" 2>/dev/null)" && [[ "$total" =~ ^[0-9]+$ ]] || total=
+  fetch_servers; r="$(row "$id" "$ALL")"
+  if [ "${main%%|*}" = succeeded ]; then
+    if [ "$bad" = 0 ] && [ -n "$total" ] && [ "$ok" -ge "$total" ] && [ "$(jq -r .heartbeat_online <<<"$r")" = true ]; then
+      save_state "$id" "$(jq -c --arg at "$(date -u +%FT%TZ)" '{rollback: {binary_sha256, at: $at, via: "channel"}}' <<<"$r")"
+      say "结论：$name 的 $ok 台机器都已经通道回到上一版（主机器 $(jq -r '.agent_version // "—"' <<<"$r")）并在线"
+      exit 0
+    fi
+    die "$name：主机器已经通道退回，但这台服务器 ${total:-?} 台机器里只有 $ok 台退回成功（见上表；没有任务的是没连着或没有可退的）。不要再登录节点机装回 .prev（主机器的 .prev 已是刚换下的新版）：其余几台经 Komari 或按 RUNBOOK 17.3 逐台处理，告诉 xiaobai" 3
+  fi
+  case "$main" in
+    "" | "failed|apply_failed" | "failed|not_connected")
+      say "$name：主机器没经通道退回（${main:-没有任务}），改上节点机装回主机器"
+      [ "$ok" = 0 ] || say "注意：这台服务器另有 $ok 台已经通道退回，不用再处理"
+      return 1 ;;
+  esac
+  die "$name：主机器经通道退回没成（$main；退回后的旧版没连上面板时节点会再装回新版）：上机看，告诉 xiaobai" 3
+}
+
 cmd_rollback() {
   [ $# = 1 ] || die "rollback 一次一台" 64
   ids_arg "$1"
-  [ -n "${NODE_SSH_PASSWORD:-}" ] || die "没有 NODE_SSH_PASSWORD：这台要经 Komari 或手动按 RUNBOOK 17.3 回退，告诉 xiaobai" 3
   login
   local id=$1 all r name host out prev tmp rc=0
   fetch_servers; all=$ALL
   r="$(row "$id" "$all")"
   [ -n "$r" ] || die "没有这台服务器：$id"
   name="$(jq -r .name <<<"$r")"
+  # 先经通道退回（一台服务器下的每台机器都退得了）；退不了再登录节点机，只退得了主机器
+  revert_channel "$id" || true
+  [ -n "${NODE_SSH_PASSWORD:-}" ] || die "没有 NODE_SSH_PASSWORD：这台要经 Komari 或手动按 RUNBOOK 17.3 回退，告诉 xiaobai" 3
   host="${NODE_SSH_HOST:-$(jq -r '.public_ipv4 // .public_ipv6 // .ddns_host // .hostname // empty' <<<"$r")}"
   [ -n "$host" ] || die "$name 没有记录地址：设 NODE_SSH_HOST 再跑" 3
   local machines

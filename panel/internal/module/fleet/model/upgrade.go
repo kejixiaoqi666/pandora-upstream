@@ -8,9 +8,11 @@ import (
 
 // ServerUpgrade 是 server_instance_upgrades 表的一行（迁移 00226：一台机器的一次在线升级任务，instance_id 是 server_instances 的 id）。
 type ServerUpgrade struct {
-	ID            uuid.UUID  `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
-	ServerID      uuid.UUID  `gorm:"column:server_id"`
-	InstanceID    uuid.UUID  `gorm:"column:instance_id"`
+	ID         uuid.UUID `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
+	ServerID   uuid.UUID `gorm:"column:server_id"`
+	InstanceID uuid.UUID `gorm:"column:instance_id"`
+	// Kind 是 upgrade 或 revert（迁移 00229：经通道退回上一版，revert 行的目标是退回到的那一版）
+	Kind          string     `gorm:"column:kind"`
 	TargetVersion string     `gorm:"column:target_version"`
 	TargetSerial  int64      `gorm:"column:target_serial"`
 	TargetSHA256  string     `gorm:"column:target_sha256"`

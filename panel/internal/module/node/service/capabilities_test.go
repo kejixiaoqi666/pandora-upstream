@@ -35,7 +35,7 @@ func TestCapabilitiesOf(t *testing.T) {
 	}
 	// 新版节点端、面板开了访问留证：全部支持，没有原因
 	full := byCode(capabilitiesOf(SessionTransportFacts{
-		Features: []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureDefenseV1, FeatureHy2Hop, FeatureAccessV1,
+		Features: []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureRevertV1, FeatureDefenseV1, FeatureHy2Hop, FeatureAccessV1,
 			FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT, FeatureBandwidthLimit, FeatureRuleSets,
 			FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureAudit, FeatureConnLimit, FeatureSniff, FeatureRealitySIDMark}, DNSKnown: true,
 	}))

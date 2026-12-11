@@ -30,6 +30,10 @@ const FeatureUsersDelta = "users_delta"
 // FeatureUpgrade 是 Hello / Welcome 里「能在线升级」的能力名。
 const FeatureUpgrade = "upgrade_v1"
 
+// FeatureRevert 是 Hello 里「能装回上一版」的能力名（Upgrade.revert）：只和 upgrade_v1 一起声明，
+// 指令仍走 upgrade_v1 协商过的那条升级通道。
+const FeatureRevert = "revert_v1"
+
 // FeatureDefense 是 Hello / Welcome 里「能收发防御层上报」的能力名（docs/node-defense/DESIGN.md）。
 const FeatureDefense = "defense_v1"
 

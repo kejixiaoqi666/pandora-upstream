@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # node-upgrade.sh 的契约用例：假 ssh（扮面板机上的后台接口、发布清单、server_instance_upgrades，与节点机）加假 date，不连生产。
 # 管：登不进后台（两步验证、人机验证）停下不发起；口令只走标准输入且转义正确；成功、节点自己装回旧版、超时、升级后掉线、
-# 不能升的服务器、夜里、令牌中途过期重新登录、status 发现二进制被换回、rollback 装回 .prev，各自的退出码与有没有发起升级。
+# 不能升的服务器、夜里、令牌中途过期重新登录、status 发现二进制被换回、rollback 先经通道退回、退不了再装回 .prev，
+# 各自的退出码与有没有发起升级。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 NU="${NODE_UPGRADE_SH:-$HERE/node-upgrade.sh}"
@@ -96,6 +97,10 @@ if any(a.startswith("root@") for a in args):
     print("prev=" + "a" * 64); sys.exit(0)
 if "pdnd-manifest.json" in cmd:
     print(json.dumps({"version": "v9", "serial": 9})); sys.exit(0)
+if "/* reverts */" in cmd:
+    for line in sc.get("revert_rows", []):
+        print(line)
+    sys.exit(0)
 if "/* machines */" in cmd:
     if sc.get("machines_fail"):
         print("psql: error: connection refused"); sys.exit(2)
@@ -158,7 +163,7 @@ if method == "GET" and path == "/servers":
         out(401, {"error": {"code": "unauthorized", "message": "需要登录"}})
     for s in st["servers"]:
         job = s.get("last_upgrade")
-        if job and job["status"] == "succeeded" and sc["outcome"][s["id"]] == "flip":
+        if job and job["status"] == "succeeded" and sc.get("outcome", {}).get(s["id"]) == "flip":
             # 节点改报：成功之后又装回了旧版（fleet 允许 succeeded → rolled_back），仍在线
             job["status"], job["reason_code"] = "rolled_back", "confirm_timeout"
             s["binary_sha256"], s["agent_version"] = "0" * 64, "v8"
@@ -185,6 +190,25 @@ if method == "POST" and path == "/servers/upgrade":
             res.append({"server_id": s["id"], "ok": True, "reason": None})
     jsave("state.json", st)
     out(200, {"target_version": "v9", "results": res})
+if method == "POST" and path == "/servers/revert" and "revert" in sc:
+    # 经通道退回：revert = ok（节点以旧版连上）/ refuse（面板说退不了）/ apply_failed（节点拒绝）/ timeout（退回后旧版没连上）
+    if not hdr.get("idempotency-key"):
+        out(400, {"error": {"code": "bad_request", "message": "此接口要求有效的 Idempotency-Key 请求头"}})
+    ids = json.loads(cfg["data-binary"])["server_ids"]
+    event("revert " + " ".join(ids))
+    if sc["revert"] == "refuse":
+        out(200, {"target_version": "", "results": [{"server_id": i, "ok": False, "reason": "no_revert_support"} for i in ids]})
+    for s in st["servers"]:
+        if s["id"] in ids:
+            if sc["revert"] == "ok":
+                s["last_upgrade"] = {"status": "succeeded", "target_version": "v8", "reason_code": None, "updated_at": "2026-12-10T10:00:00Z"}
+                s["binary_sha256"], s["agent_version"] = "a" * 64, "v8"
+            elif sc["revert"] == "apply_failed":
+                s["last_upgrade"] = {"status": "failed", "target_version": "v8", "reason_code": "apply_failed", "updated_at": "2026-12-10T10:00:00Z"}
+            else:
+                s["last_upgrade"] = {"status": "rolled_back", "target_version": "v8", "reason_code": "confirm_timeout", "updated_at": "2026-12-10T10:00:00Z"}
+    jsave("state.json", st)
+    out(200, {"target_version": "", "results": [{"server_id": i, "ok": True, "reason": None} for i in ids]})
 out(404, {"error": {"code": "not_found", "message": path}})
 PY
 cat >"$W/bin/date" <<'SH'
@@ -295,6 +319,21 @@ check "k 查不到几台时主机器照样回退" grep -qx node-rollback "$W/run
 
 setup "{\"rollback_id\": \"$A\", \"node_fail\": true}"
 run 3 "k 节点机上没有 .prev：交人" rollback $A
+# 经通道退回（计划第 3 步）：逐台机器核对这次的退回任务。都成功不登录节点机；面板一台都没发、主机器被拒时才登录（只管主机器）；
+# 主机器已退回而别的机器没退回（没建上任务或被拒）时交人，且不再登录（主机器的 .prev 已是刚换下的新版）
+k2() { # <用例名> <期望退出码> <期望登录节点机 yes|no> <场景 json 片段>
+  setup "{\"rollback_id\": \"$A\", $4}"
+  run "$2" "k2 $1" rollback $A || return 0
+  if [ "$3" = yes ]; then check "k2 $1：登录了节点机" grep -qx node-rollback "$W/run/events.log"
+  else check "k2 $1：没登录节点机" bash -c "! grep -qx node-rollback '$W/run/events.log'"; fi
+}
+k2 "三台都经通道退回" 0 no '"revert": "ok", "machines": 3, "revert_rows": ["true|succeeded|-", "false|succeeded|-", "false|succeeded|-"]'
+check "k2 发了退回" grep -qx "revert $A" "$W/run/events.log"
+k2 "面板说退不了：改上节点机" 0 yes '"revert": "refuse"'
+k2 "主机器被拒（没有 .prev 等）：改上节点机" 0 yes '"revert": "apply_failed", "revert_rows": ["true|failed|apply_failed"]'
+k2 "退回后旧版没连上：交人" 3 no '"revert": "timeout", "revert_rows": ["true|rolled_back|confirm_timeout"]'
+k2 "主机器退回了、另一台没建上任务：交人" 3 no '"revert": "ok", "machines": 2, "revert_rows": ["true|succeeded|-"]'
+k2 "主机器退回了、另一台被拒：交人，不把新版装回主机器" 3 no '"revert": "ok", "machines": 2, "revert_rows": ["true|succeeded|-", "false|failed|apply_failed"]'
 
 # 期望的醒来时刻（北京时间 MM-DD HH:MM；用例两边各取一次「现在」，跨分钟时差一分钟，所以比时取前一分钟或这一分钟）：现在 + <秒> + 1 分钟 + <绿灯分钟>，落在夜里（22:40 到 08:00）就是次日 08:01
 expect_wake() {

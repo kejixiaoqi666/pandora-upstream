@@ -32,6 +32,7 @@ globs:
 - 编排（`node/upgrade.go`）：只有本条流 Welcome 协商到 `upgrade_v1` 才接指令；暂存在 goroutine 里跑，结局经 `upgradeDone` 回主循环，主循环仍单 goroutine 无锁。
   同时只许一次。Welcome 时写 `healthy`（`applying` 的目标摘要等于自己的 binary_sha256 才写）；Hello 带上的 `last_upgrade` 内容一致才删结果文件；内务节拍把结果报出去后删。
   成功不写结果文件：面板看新 Hello 的 binary_sha256。`LastUpgrade()` 在会话 goroutine 里调，只读文件。
+- 经通道退回（`revert_v1`，计划「节点升级重新设计」第 3 步，xiaobai 12-10 批准：只回上一次在线升级之前的那一版、限 48 小时）：`Agent.Revert` 预检后写带 `revert` 的 `request`，复用 path 单元，不加单元；助手 `helper_revert.go` 的检查是权威：`.prev` 是普通文件、与现在不同、修改时间在 `RevertWindow`（48 小时）内、不等于工作区 `reverted` 记的摘要（刚退回时换下来的那一版，防两版来回翻）。检查过了先写 `reverted`（写不上就拒绝：没有它，退回成功后再写一条 revert 请求就能把新版翻回来），再把现在的二进制拷成 `.prev`、`.new` 换成二进制（`swapReverted`），于是确认超时的 rollback 照旧可用；换装失败或在换装前被打断时，`.new` 是旧版唯一的一份，失败路径把它放回 `.prev`、续做把换装做完，不交给 `finish` 删掉。确认超时装回新版后 `.prev` 与现在相同，不能再经通道退，只能重跑接入命令。正常升级成功删掉 `reverted`，`finish` 与 `removeWorkArtifacts` 都不删（坏 request 不能借清空工作区绕过）。拒绝一律 FAILED + `apply_failed`。
 - systemd：`pandora-native-upgrade.path` 监视 `request` 与工作区 `applying`（后者让助手被打断后开机续做）；助手单元 oneshot、`TimeoutStartSec=600`，加固后只能写 `/usr/local/bin`、暂存目录与自己的工作区，只有 AF_UNIX、能力只剩 CAP_DAC_OVERRIDE、PrivateNetwork：助手要读写新路径、联网、chown 或用别的能力时，同时改发布包单元与安装器 HELPERUNIT，并上真机验证（单元测试不跑 systemd，挡不住 EPERM / EROFS）。助手单元写死 `/usr/local/bin/pandora-native`，不跟 `PANDORA_INSTALL_DIR`。
   主单元 `StartLimitIntervalSec=300` / `StartLimitBurst=10`，助手重启前先 `reset-failed`。三个单元由安装器内联生成，`TestInstallScriptUpgradeUnitsMatchPackaged` 逐行对照 `pdnd/release/`。
 - 测试不需要 root 与 systemd：Agent / Helper 的根目录、二进制路径、`ServiceManager`、时钟、睡眠都可注入。

@@ -23,6 +23,7 @@ type capabilityDef struct {
 var nodeCapabilities = []capabilityDef{
 	{FeatureDefenseV1, "防御层", "节点端版本不支持：防御开关与规则包不会下发到这台机器，防御中心对它不生效"},
 	{FeatureUpgradeV1, "在线升级", "节点端版本过旧，或机器上没装 root 侧升级助手：后台不能在线升级这台，要用安装命令手动升级"},
+	{FeatureRevertV1, "经通道退回上一版", "节点端版本过旧，或不支持在线升级：升级出事时面板不能经通道让这台装回上一版，只能登录节点机手动装回"},
 	{FeatureHy2Hop, "端口跳跃（hysteria2）", "节点端版本不支持：这台服务器的 hysteria2 节点不能设跳跃端口（要求服务器上所有在线机器都支持）"},
 	{FeatureProtoHY3, "HY3 协议", "节点端版本不支持：这台服务器不能上线 HY3 节点（要求服务器上所有在线机器都支持）"},
 	{FeatureProtoFless, "Fless 协议", "节点端版本不支持：这台服务器不能上线 Fless 节点（要求服务器上所有在线机器都支持）"},

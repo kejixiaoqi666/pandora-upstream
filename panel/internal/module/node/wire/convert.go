@@ -420,7 +420,7 @@ func outboundToProto(o service.Outbound) []*nodev1.SessionResponse {
 	case service.OutUpgrade:
 		return []*nodev1.SessionResponse{command(&nodev1.Command{Kind: &nodev1.Command_Upgrade{Upgrade: &nodev1.Upgrade{
 			JobId: o.Upgrade.JobID.String(), Manifest: o.Upgrade.Manifest, Signature: o.Upgrade.Signature,
-			BinaryUrl: o.Upgrade.BinaryURL, ConfirmWithinSec: o.Upgrade.ConfirmWithinSec,
+			BinaryUrl: o.Upgrade.BinaryURL, ConfirmWithinSec: o.Upgrade.ConfirmWithinSec, Revert: o.Upgrade.Revert,
 		}}})}
 	}
 	return nil

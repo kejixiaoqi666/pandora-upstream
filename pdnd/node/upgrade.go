@@ -15,6 +15,8 @@ import (
 // Upgrader 是编排层用到的那一小块在线升级能力，*upgrade.Agent 实现它；测试用假的。
 type Upgrader interface {
 	Stage(ctx context.Context, req upgrade.StageRequest) error
+	// Revert 写出「装回上一版」的请求（Upgrade.revert 为真时代替 Stage）；结局与回报走法同 Stage。
+	Revert(ctx context.Context, jobID string, confirmWithinSec uint32) error
 	MarkHealthy() (bool, error)
 	Result() (*upgrade.Result, error)
 	RemoveResult(*upgrade.Result) error
@@ -67,6 +69,20 @@ func (s *Server) onUpgrade(u *nodev1.Upgrade) {
 		return
 	}
 	s.upgradeBusy = true
+	ctx := s.runCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	up := s.upgrader
+	if u.GetRevert() {
+		jobID, confirm := u.GetJobId(), u.GetConfirmWithinSec()
+		s.log.Info("开始退回上一版", "job_id", jobID)
+		go func() {
+			err := up.Revert(ctx, jobID, confirm)
+			s.upgradeDone <- upgradeOutcome{jobID: jobID, err: err}
+		}()
+		return
+	}
 	req := upgrade.StageRequest{
 		JobID:            u.GetJobId(),
 		Manifest:         bytes.Clone(u.GetManifest()),
@@ -74,11 +90,6 @@ func (s *Server) onUpgrade(u *nodev1.Upgrade) {
 		BinaryURL:        u.GetBinaryUrl(),
 		ConfirmWithinSec: u.GetConfirmWithinSec(),
 	}
-	ctx := s.runCtx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	up := s.upgrader
 	s.log.Info("开始暂存升级", "job_id", req.JobID)
 	go func() {
 		err := up.Stage(ctx, req)

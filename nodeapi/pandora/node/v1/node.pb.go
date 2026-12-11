@@ -3328,8 +3328,13 @@ type Upgrade struct {
 	BinaryUrl string `protobuf:"bytes,4,opt,name=binary_url,json=binaryUrl,proto3" json:"binary_url,omitempty"`
 	// 新进程要在这么多秒内连上面板（拿到 Welcome），否则助手装回旧版。
 	ConfirmWithinSec uint32 `protobuf:"varint,5,opt,name=confirm_within_sec,json=confirmWithinSec,proto3" json:"confirm_within_sec,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// revert 为真时不是升级，而是装回这台机器上一次在线升级之前的那一版（二进制旁的 .prev）：manifest、signature、
+	// binary_url 都为空。只发给 Welcome.features 里有 "revert_v1" 的节点。节点与 root 侧助手各自核对：.prev 在、
+	// 与现在的二进制不同、是 48 小时内那次升级留下的、不是刚退回时换下来的那一版；不满足就回 FAILED。
+	// 退回同样要在 confirm_within_sec 内连上面板，否则助手再装回退回前的版本。旧节点收到它时没有清单，按 manifest_invalid 拒绝。
+	Revert        bool `protobuf:"varint,6,opt,name=revert,proto3" json:"revert,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Upgrade) Reset() {
@@ -3395,6 +3400,13 @@ func (x *Upgrade) GetConfirmWithinSec() uint32 {
 		return x.ConfirmWithinSec
 	}
 	return 0
+}
+
+func (x *Upgrade) GetRevert() bool {
+	if x != nil {
+		return x.Revert
+	}
+	return false
 }
 
 // Tombstone 表示这台服务器的身份已吊销或服务器已删除：节点停止重连，继续用磁盘缓存服务，
@@ -4958,14 +4970,15 @@ const file_pandora_node_v1_node_proto_rawDesc = "" +
 	"\x04kind\"=\n" +
 	"\tReconnect\x12\x13\n" +
 	"\x05in_ms\x18\x01 \x01(\rR\x04inMs\x12\x1b\n" +
-	"\tjitter_ms\x18\x02 \x01(\rR\bjitterMs\"\xa7\x01\n" +
+	"\tjitter_ms\x18\x02 \x01(\rR\bjitterMs\"\xbf\x01\n" +
 	"\aUpgrade\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1a\n" +
 	"\bmanifest\x18\x02 \x01(\fR\bmanifest\x12\x1c\n" +
 	"\tsignature\x18\x03 \x01(\fR\tsignature\x12\x1d\n" +
 	"\n" +
 	"binary_url\x18\x04 \x01(\tR\tbinaryUrl\x12,\n" +
-	"\x12confirm_within_sec\x18\x05 \x01(\rR\x10confirmWithinSec\"#\n" +
+	"\x12confirm_within_sec\x18\x05 \x01(\rR\x10confirmWithinSec\x12\x16\n" +
+	"\x06revert\x18\x06 \x01(\bR\x06revert\"#\n" +
 	"\tTombstone\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\"\xbb\x02\n" +
 	"\rDefenseReport\x12\x17\n" +

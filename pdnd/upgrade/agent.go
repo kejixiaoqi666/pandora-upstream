@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // StageRequest 是面板下发的单次暂存升级请求。
@@ -32,7 +33,23 @@ type Agent struct {
 	AllowHTTP    bool
 	Transport    http.RoundTripper
 	MaxBytes     int64
+	BinPath      string           // 空即 DefaultBinPath；退回预检读旁边的 .prev
+	Now          func() time.Time // nil 即 time.Now
 	Log          *slog.Logger
+}
+
+func (a *Agent) binPath() string {
+	if a.BinPath != "" {
+		return a.BinPath
+	}
+	return DefaultBinPath
+}
+
+func (a *Agent) now() time.Time {
+	if a.Now != nil {
+		return a.Now()
+	}
+	return time.Now()
 }
 
 func (a *Agent) logger() *slog.Logger {
@@ -137,6 +154,50 @@ func (a *Agent) Stage(ctx context.Context, req StageRequest) error {
 		slog.String("version", m.Version),
 		slog.Uint64("serial", m.Serial),
 	)
+	return nil
+}
+
+// Revert 预检后写出 revert 请求，让助手把 .prev 装回去。这里只是早点把明显不行的情况挡回给面板，
+// 权威检查（含不许退回到刚退回时换下来的那一版）在 root 助手里做。ctx 不用：没有网络与耗时操作。
+func (a *Agent) Revert(_ context.Context, jobID string, confirmWithinSec uint32) error {
+	if !ValidJobID(jobID) {
+		return Errorf(ReasonApplyFailed, "任务 id 格式不对")
+	}
+	if err := os.MkdirAll(a.Dir, 0o700); err != nil {
+		return Errorf(ReasonApplyFailed, "建暂存目录失败：%v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(a.Dir, FileRequest)); err == nil {
+		return Errorf(ReasonBusy, "已有一次升级在进行")
+	}
+	if _, err := os.Lstat(filepath.Join(a.Dir, FileApplying)); err == nil {
+		return Errorf(ReasonBusy, "已有一次升级在进行")
+	}
+
+	prev := a.binPath() + ".prev"
+	fi, err := os.Lstat(prev)
+	if err != nil || !fi.Mode().IsRegular() {
+		return Errorf(ReasonApplyFailed, "没有可退回的上一版")
+	}
+	if !prevWithinRevertWindow(fi.ModTime(), a.now()) {
+		return Errorf(ReasonApplyFailed, "没有 %d 小时内可退回的上一版", int(RevertWindow.Hours()))
+	}
+	sum, err := sha256File(prev)
+	if err != nil {
+		return Errorf(ReasonApplyFailed, "读不了上一版：%v", err)
+	}
+	if sum == a.BinarySHA256 {
+		return Errorf(ReasonApplyFailed, "上一版与现在运行的是同一版")
+	}
+
+	a.removeStagingFiles()
+	reqBody, err := json.Marshal(Request{JobID: jobID, ConfirmWithinSec: confirmWithinSec, Revert: true})
+	if err != nil {
+		return Errorf(ReasonApplyFailed, "序列化 request 失败：%v", err)
+	}
+	if err := writeFileAtomic(a.Dir, FileRequest, reqBody, 0o644); err != nil {
+		return Errorf(ReasonApplyFailed, "写入 request 失败：%v", err)
+	}
+	a.logger().Info("退回请求已写出", slog.String("job_id", jobID))
 	return nil
 }
 

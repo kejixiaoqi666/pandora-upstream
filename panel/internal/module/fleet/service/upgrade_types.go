@@ -72,6 +72,8 @@ type UpgradeCommand struct {
 	Manifest, Signature []byte
 	BinaryURL           string
 	ConfirmWithinSec    uint32
+	// Revert 为真时是「装回上一版」：Manifest、Signature、BinaryURL 都空（reverts.go）
+	Revert bool
 }
 
 // SessionUpgradeInfo 是一台机器在途会话里与升级有关的 Hello 事实（建流时定下，会话期间不变）。
@@ -80,6 +82,8 @@ type SessionUpgradeInfo struct {
 	InstanceID uuid.UUID
 	// UpgradeV1：双方协商出了 upgrade_v1
 	UpgradeV1 bool
+	// RevertV1：双方协商出了 revert_v1（能经通道装回上一版，reverts.go）
+	RevertV1 bool
 	// BuildSerial 是节点二进制的发版序号（Hello.build_serial；开发构建为 0）
 	BuildSerial uint64
 	// Arch 是节点自报的架构（Hello.host.arch，即 runtime.GOARCH，已转小写去空白）

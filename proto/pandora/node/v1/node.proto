@@ -485,6 +485,11 @@ message Upgrade {
   string binary_url = 4;
   // 新进程要在这么多秒内连上面板（拿到 Welcome），否则助手装回旧版。
   uint32 confirm_within_sec = 5;
+  // revert 为真时不是升级，而是装回这台机器上一次在线升级之前的那一版（二进制旁的 .prev）：manifest、signature、
+  // binary_url 都为空。只发给 Welcome.features 里有 "revert_v1" 的节点。节点与 root 侧助手各自核对：.prev 在、
+  // 与现在的二进制不同、是 48 小时内那次升级留下的、不是刚退回时换下来的那一版；不满足就回 FAILED。
+  // 退回同样要在 confirm_within_sec 内连上面板，否则助手再装回退回前的版本。旧节点收到它时没有清单，按 manifest_invalid 拒绝。
+  bool revert = 6;
 }
 
 // Tombstone 表示这台服务器的身份已吊销或服务器已删除：节点停止重连，继续用磁盘缓存服务，

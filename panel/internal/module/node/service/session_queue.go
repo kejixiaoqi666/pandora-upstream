@@ -129,6 +129,7 @@ func newSession(ctx context.Context, m *Sessions, serverID uuid.UUID, id string,
 	ai := agentInfo(h)
 	s.upgrade = fleetsvc.SessionUpgradeInfo{
 		UpgradeV1:    slices.Contains(s.features, FeatureUpgradeV1),
+		RevertV1:     slices.Contains(s.features, FeatureRevertV1),
 		BuildSerial:  h.BuildSerial,
 		Arch:         strings.ToLower(strings.TrimSpace(h.Host.Arch)),
 		AgentVersion: ai.AgentVersion,

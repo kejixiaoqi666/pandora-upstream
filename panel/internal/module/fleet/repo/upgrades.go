@@ -12,13 +12,14 @@ import (
 )
 
 // upgradeColumns 是读 server_instance_upgrades 一行的列清单（别名 u）。
-const upgradeColumns = `u.id, u.server_id, u.instance_id, u.target_version, u.target_serial, u.target_sha256,
+const upgradeColumns = `u.id, u.server_id, u.instance_id, u.kind, u.target_version, u.target_serial, u.target_sha256,
  u.from_version, u.from_sha256, u.status, u.reason_code, u.detail, u.created_by,
  u.created_at, u.sent_at, u.staged_at, u.finished_at, u.deadline_at`
 
 // ServerUpgradeInsert 是新建升级任务的一行（一台机器一行）。
 type ServerUpgradeInsert struct {
 	ServerID, InstanceID    uuid.UUID
+	Kind                    string // upgrade（空串同 upgrade）或 revert
 	TargetVersion           string
 	TargetSerial            int64
 	TargetSHA256            string
@@ -41,14 +42,18 @@ func (r *Repo) InsertServerUpgrades(ctx context.Context, rows []ServerUpgradeIns
 	placeholders := make([]string, len(rows))
 	args := make([]any, 0, len(rows)*10)
 	for i, row := range rows {
-		placeholders[i] = "(?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?)"
+		placeholders[i] = "(?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?)"
+		kind := row.Kind
+		if kind == "" {
+			kind = "upgrade"
+		}
 		args = append(args,
-			row.ServerID, row.InstanceID, row.TargetVersion, row.TargetSerial, row.TargetSHA256,
+			row.ServerID, row.InstanceID, kind, row.TargetVersion, row.TargetSerial, row.TargetSHA256,
 			row.FromVersion, row.FromSHA256, row.CreatedBy, row.CreatedAt, row.DeadlineAt,
 		)
 	}
 	q := `INSERT INTO server_instance_upgrades
-		(server_id, instance_id, target_version, target_serial, target_sha256, from_version, from_sha256, status, created_by, created_at, deadline_at)
+		(server_id, instance_id, kind, target_version, target_serial, target_sha256, from_version, from_sha256, status, created_by, created_at, deadline_at)
 		VALUES ` + strings.Join(placeholders, ", ") + `
 		ON CONFLICT (instance_id) WHERE status IN ('sent', 'staged') DO NOTHING
 		RETURNING id, instance_id`

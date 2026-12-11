@@ -53,7 +53,20 @@ const (
 	FileApplying  = "applying"
 	FileHealthy   = "healthy"
 	FileResult    = "result"
+	FileReverted  = "reverted" // 只在 WorkDir：最近一次退回换下来的版本（revertedRecord）
 )
+
+// RevertWindow 是「装回上一版」的时限：.prev 的修改时间（上一次在线升级装新版时写的）必须在这么久之内。
+// 节点进程预检与 root 助手的权威检查共用。
+const RevertWindow = 48 * time.Hour
+
+// revertClockSkew 是 .prev 修改时间允许比现在晚的余量；再晚就当时钟或文件不可信，拒绝退回。
+const revertClockSkew = 5 * time.Minute
+
+// prevWithinRevertWindow 判断 .prev 的修改时间是否在 [now-RevertWindow, now+revertClockSkew] 里。
+func prevWithinRevertWindow(mod, now time.Time) bool {
+	return !mod.Before(now.Add(-RevertWindow)) && !mod.After(now.Add(revertClockSkew))
+}
 
 // 大小上限约束，防止恶意输入消耗内存或磁盘。
 const (

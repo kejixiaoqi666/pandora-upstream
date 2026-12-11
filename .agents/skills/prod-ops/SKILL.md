@@ -178,14 +178,14 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
 
 什么时候升、分几步、出事怎么停，只看 release skill 第 4 节「升级节点」；这里是工具。`node-upgrade.sh` 在运维 orb 里跑（先 `connect.sh`，root）：经 root 的 SSH 在面板机本机调后台接口（127.0.0.1:9001），用 secret `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` 登录（只走标准输入，用完登出），等每台的结局（`server_instance_upgrades`，RUNBOOK 第 17 章），再观察 5 分钟看还在不在线（轮次里不干等，交给健康闸）。轮次子命令把同目录的 `node-round.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/` 再调（本检出比面板机上的旧时拒绝，见上面 `push-tool.sh`）：它管变更标记、轮次状态（`/var/lib/pandora-node-round/`，巡检账号读得到）、锁定的节点升级包，以及临时定时器 `pandora-node-gate.timer` 每分钟跑的 `tick`：平时也取样（`samples/h<小时>.tsv`，留 8 天），轮次进行中再判健康闸（判据在它的头注释），并经心跳接收端请探测站每 2 分钟真连升过的节点（`tools/watch` README「节点放量真连」）。面板机重启后定时器没了，`healthcheck.sh` 报「节点取样 N 分钟没有新样本」，跑一次 `round-status` 就重新起。生产面板机上除了这几样只读；改的是节点机上的程序，走后台的在线升级，与在后台点「升级到 vX」相同。
 
-一个服务器 id 下可以有几台机器（后台「服务器 → 机器」）：在线升级给每台能升的机器各发一条任务，`list` 的「可升到」是有一台能升，「最近一次升级」是几台汇总的（全部成功才是 `succeeded`，有一台没成就显示那一台的结局），结论里的 `server_instance_upgrades` 一台机器一行；健康闸另判「在线的机器比基线少」。`rollback` 只能回退主机器（面板只记了它的地址），多机服务器回退完退出码 3，其余几台照下面「退出码 3」一条交 xiaobai。
+一个服务器 id 下可以有几台机器（后台「服务器 → 机器」）：在线升级给每台能升的机器各发一条任务，`list` 的「可升到」是有一台能升，「最近一次升级」是几台汇总的（全部成功才是 `succeeded`，有一台没成就显示那一台的结局），结论里的 `server_instance_upgrades` 一台机器一行；健康闸另判「在线的机器比基线少」。`rollback` 先经通道退回（面板让每台机器自己装回上一次在线升级之前的那一版，限升级后 48 小时，多机服务器一次退全）；脚本逐台核对这次的退回任务（不看服务器上的汇总）。面板一台都没发、或主机器自己被拒（`apply_failed`）或没连着时才登录节点机，那一路只能回退主机器（面板只记了它的地址），多机服务器回退完退出码 3；主机器已经通道退回而别的机器没有（没建上任务或被拒）时直接退出码 3、不再登录（主机器的 `.prev` 这时是刚换下的新版），其余几台照下面「退出码 3」一条交 xiaobai。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/node-upgrade.sh list                       # 全部服务器：在线、版本、能不能升、最近一次升级，发布包里的目标版本
 bash .agents/skills/prod-ops/node-upgrade.sh upgrade <服务器 id> <服务器 id>   # 一次最多 50 台
 bash .agents/skills/prod-ops/node-upgrade.sh status <服务器 id> <服务器 id>    # 观察期复查：在线、二进制没被换回、在跑的节点数没少
-bash .agents/skills/prod-ops/node-upgrade.sh rollback <服务器 id>             # 上节点机装回 .prev（RUNBOOK 17.3），口令取 NODE_SSH_PASSWORD
+bash .agents/skills/prod-ops/node-upgrade.sh rollback <服务器 id>             # 先经通道退回（48 小时内、每台机器都行）；退不了再上节点机装回 .prev（RUNBOOK 17.3），口令取 NODE_SSH_PASSWORD
 bash .agents/skills/prod-ops/node-upgrade.sh round-start [--retry '<为什么>']  # 开一轮：锁定节点升级包、升第 1 步（1 台）；失败过一次的版本要 --retry
 bash .agents/skills/prod-ops/node-upgrade.sh round-next                      # 到点就开下一步或收轮，没到点、面板守护期或忙（退 6）都打出「下一步：<北京时间>」，照它设一次性日程
 bash .agents/skills/prod-ops/node-upgrade.sh round-status                    # 轮次与健康闸；定时器没了（面板机重启过）就重新起

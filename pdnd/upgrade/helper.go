@@ -21,6 +21,9 @@ type workRecord struct {
 	StartedAt        int64  `json:"started_at"` // Unix 秒；确认时限从这里算
 	Stage            string `json:"stage"`      // stageInstalling / stageInstalled / stageRollingBack
 	Resumed          bool   `json:"resumed"`    // 已经续做过一次确认：再被打断就不再给新的确认窗口
+	// Revert 为真表示这一次是「装回上一版」：Target 是原来的 .prev，Prev 是退回前装着的版本（此时已拷成 .prev）。
+	// 成功时据此写工作区 reverted；确认、续做、回退的走法与升级完全相同。
+	Revert bool `json:"revert,omitempty"`
 	// 进入回退时记下要写的结局，续做回退时照用。
 	ResultPhase  string `json:"result_phase,omitempty"`
 	ResultCode   string `json:"result_code,omitempty"`
@@ -182,12 +185,17 @@ func (h *Helper) loadRecord() (workRecord, error) {
 	return rec, nil
 }
 
+// removeWorkArtifacts 清空工作区，只留 reverted：它不属于哪一次任务，
+// 坏的 request 或 applying 不该顺手把「不许来回翻」的记录也清掉。
 func (h *Helper) removeWorkArtifacts() {
 	entries, err := os.ReadDir(h.workDir())
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
+		if e.Name() == FileReverted {
+			continue
+		}
 		_ = os.RemoveAll(filepath.Join(h.workDir(), e.Name()))
 	}
 }
@@ -237,6 +245,14 @@ func (h *Helper) take(ctx context.Context, state *os.Root) error {
 		h.log().Warn("request JSON 无效或 job_id 不合规")
 		h.removeWorkArtifacts()
 		return nil
+	}
+
+	if req.Revert {
+		// 退回不用暂存件：缺了或拷不出来都不算错，拷进来的也不留在工作区
+		for _, name := range []string{FileNext, FileManifest, FileSignature} {
+			_ = os.Remove(h.workFile(name))
+		}
+		return h.revert(ctx, state, req)
 	}
 
 	for _, name := range []string{FileNext, FileManifest, FileSignature} {
@@ -385,7 +401,20 @@ func (h *Helper) healthyOK(state *os.Root, rec workRecord) bool {
 }
 
 func (h *Helper) success(state *os.Root, rec workRecord) error {
-	h.log().Info("升级成功", "job_id", rec.JobID)
+	if rec.Revert {
+		// 记录在退回动文件之前已写好（helper_revert.go）；这里再写一次只为补上旧版助手开头没写的情形，失败不影响结局
+		if err := h.recordReverted(rec.PrevSHA256); err != nil {
+			h.log().Warn("补写工作区 reverted 失败", "job_id", rec.JobID, "err", err)
+		}
+		h.log().Info("退回上一版成功", "job_id", rec.JobID)
+	} else {
+		// 正常升级成功后 .prev 是这次升级之前的版本，「刚退回又翻回去」已无从谈起：清掉记录，免得以后退回到同一摘要的版本被误拒
+		// （B 退回 A、再升 A→B→C 后，C 退回 B 是合法的）
+		if err := os.Remove(h.workFile(FileReverted)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			h.log().Warn("清掉退回记录失败", "job_id", rec.JobID, "err", err)
+		}
+		h.log().Info("升级成功", "job_id", rec.JobID)
+	}
 	h.finish(state, &rec, nil)
 	return nil
 }
@@ -459,6 +488,7 @@ func (h *Helper) finish(state *os.Root, rec *workRecord, res *Result) {
 		_ = removeState(state, FileApplying)
 		_ = removeState(state, FileHealthy)
 	}
+	// 工作区的 reverted 不删：它管的是下一次退回，不属于这一次任务
 	for _, name := range []string{FileRequest, FileNext, FileManifest, FileSignature} {
 		_ = os.Remove(h.workFile(name))
 	}

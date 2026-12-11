@@ -21,11 +21,13 @@ type fakeUpgrader struct {
 	stageErr error
 	block    chan struct{} // 收到后放行阻塞中的 Stage
 
-	reqs     []upgrade.StageRequest
-	healthyN int
-	removed  []*upgrade.Result
-	result   *upgrade.Result
-	markOK   bool
+	reqs      []upgrade.StageRequest
+	revertErr error
+	reverts   []revertCall
+	healthyN  int
+	removed   []*upgrade.Result
+	result    *upgrade.Result
+	markOK    bool
 }
 
 func (f *fakeUpgrader) Stage(ctx context.Context, req upgrade.StageRequest) error {
@@ -42,6 +44,24 @@ func (f *fakeUpgrader) Stage(ctx context.Context, req upgrade.StageRequest) erro
 		}
 	}
 	return err
+}
+
+type revertCall struct {
+	jobID   string
+	confirm uint32
+}
+
+func (f *fakeUpgrader) Revert(ctx context.Context, jobID string, confirmWithinSec uint32) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reverts = append(f.reverts, revertCall{jobID: jobID, confirm: confirmWithinSec})
+	return f.revertErr
+}
+
+func (f *fakeUpgrader) revertCalls() []revertCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]revertCall(nil), f.reverts...)
 }
 
 func (f *fakeUpgrader) MarkHealthy() (bool, error) {
@@ -159,6 +179,49 @@ func TestUpgradeFailedReasons(t *testing.T) {
 				t.Fatalf("回报 = %v，期望 FAILED %s", reps, tc.code)
 			}
 		})
+	}
+}
+
+// revert 指令走 Revert 而不是 Stage，带上任务 id 与确认时限；结局照升级回报 STAGED / FAILED。
+func TestUpgradeRevertCallsRevertNotStage(t *testing.T) {
+	revertCmd := func(jobID string) *nodev1.Upgrade {
+		return &nodev1.Upgrade{JobId: jobID, ConfirmWithinSec: 120, Revert: true}
+	}
+
+	ts := newTestServer(t, newFakeKernel(), "")
+	fake := &fakeUpgrader{}
+	ts.upgrader = fake
+	welcomeUpgradeV1(ts, nil)
+	ts.handleEvent(panel.Event{Kind: panel.EventUpgrade, Upgrade: revertCmd("job-revert")})
+	ts.onUpgradeDone(waitUpgradeDone(t, ts))
+
+	if fake.stageCalls() != 0 {
+		t.Fatalf("revert 不应调 Stage，实际 %d 次", fake.stageCalls())
+	}
+	if got := fake.revertCalls(); len(got) != 1 || got[0] != (revertCall{jobID: "job-revert", confirm: 120}) {
+		t.Fatalf("Revert 调用 = %+v，期望一次 job-revert/120", got)
+	}
+	reps := ts.link.upgrades()
+	if len(reps) != 1 || reps[0].GetJobId() != "job-revert" || reps[0].GetPhase() != nodev1.UpgradePhase_UPGRADE_PHASE_STAGED {
+		t.Fatalf("回报 = %v，期望 STAGED job-revert", reps)
+	}
+	if ts.upgradeBusy {
+		t.Fatal("结局回主循环后应解除 busy")
+	}
+
+	ts2 := newTestServer(t, newFakeKernel(), "")
+	fake2 := &fakeUpgrader{revertErr: upgrade.Errorf(upgrade.ReasonApplyFailed, "没有可退回的上一版")}
+	ts2.upgrader = fake2
+	welcomeUpgradeV1(ts2, nil)
+	ts2.handleEvent(panel.Event{Kind: panel.EventUpgrade, Upgrade: revertCmd("job-revert-fail")})
+	ts2.onUpgradeDone(waitUpgradeDone(t, ts2))
+	reps = ts2.link.upgrades()
+	if len(reps) != 1 || reps[0].GetPhase() != nodev1.UpgradePhase_UPGRADE_PHASE_FAILED ||
+		reps[0].GetReasonCode() != upgrade.ReasonApplyFailed || reps[0].GetDetail() != "没有可退回的上一版" {
+		t.Fatalf("回报 = %v，期望 FAILED apply_failed", reps)
+	}
+	if fake2.stageCalls() != 0 {
+		t.Fatal("revert 失败也不应调 Stage")
 	}
 }
 

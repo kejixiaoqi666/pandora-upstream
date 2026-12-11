@@ -31,12 +31,13 @@ func (m *Sessions) UpgradeSessions(serverID uuid.UUID) []fleetsvc.SessionUpgrade
 	return out
 }
 
-// SendUpgrade 给这台服务器这台机器的在途会话排一条 Command.upgrade：没有在途会话、没协商 upgrade_v1、会话在结束中或队列满时返回 false。
+// SendUpgrade 给这台服务器这台机器的在途会话排一条 Command.upgrade：没有在途会话、没协商 upgrade_v1（退回另要 revert_v1）、
+// 会话在结束中或队列满时返回 false。
 func (m *Sessions) SendUpgrade(serverID, instanceID uuid.UUID, cmd fleetsvc.UpgradeCommand) bool {
 	m.mu.Lock()
 	s := m.byServer[serverID][instanceID]
 	m.mu.Unlock()
-	if s == nil || !s.upgrade.UpgradeV1 {
+	if s == nil || !s.upgrade.UpgradeV1 || (cmd.Revert && !s.upgrade.RevertV1) {
 		return false
 	}
 	return s.enqueue(Outbound{Kind: OutUpgrade, Upgrade: cmd})

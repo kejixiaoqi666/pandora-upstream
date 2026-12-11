@@ -31,4 +31,5 @@ func (h *Handler) RegisterRoot(r gin.IRoutes) { h.registerPdndDist(r) }
 // RegisterAdmin 注册后台路由（后台不分权限，挂 RequireAuth；防重试挂 Idempotency，作用域沿用 server_upgrade）。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/servers/upgrade", k.RequireAuth, k.Idempotency("server_upgrade"), h.upgradeServers)
+	v1.POST("/servers/revert", k.RequireAuth, k.Idempotency("server_revert"), h.revertServers)
 }
