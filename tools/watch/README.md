@@ -23,7 +23,7 @@
 | 页面（`http`） | 2 分钟（1 分钟） | 2 | 状态码等于 `status`，正文含 `contains`；不跟跳转 |
 | 证书（`http` 里的 https 地址顺带） | 同上 | 1 | 剩余不少于寿命的 1/3（最多 14 天），与 healthcheck.sh 同口径 |
 | 订阅（`subscriptions`） | 1 小时（5 分钟） | 2 | 带运维令牌、`flag=meta` 拉到 200，至少一个真实节点（信息节点不算） |
-| 节点（`node_subscription` 那条订阅里、过了 `node_include` / `node_exclude` 的每个节点） | 30 分钟（5 分钟） | 2 | 官方 mihomo 完整握手后经节点打开 `node_test_url`。从没通过的节点变异常只记在状态页、不推送（从探测站这个位置本来就连不到的线路）；通过一次以后再坏才推 |
+| 节点（`node_subscription` 那条订阅里、过了 `node_include` / `node_exclude` 的每个节点） | 30 分钟（5 分钟） | 2 | 官方 mihomo 完整握手后经节点打开 `node_test_url`。从没通过的节点变异常只记在状态页、不推送（从探测站这个位置本来就连不到的线路）；通过一次以后再坏才推（Telegram 照发；值班插件 `prod-oncall` 丢掉 `node` 项、不叫醒值班线程，xiaobai 12-11 定：节点本身的配置、线路、停机不归 AI 值班管） |
 | 生产机心跳 | 1 分钟 | 1 | 25 分钟内收到过，且那一轮是 `status=ok`；接收端没有记录时为「待定」、不报 |
 | 节点轮次健康闸（`gate`，只在节点轮次进行中有） | 1 分钟 | 1 | 心跳里 `gate=ok`。`gate=bad` 带 `gate_server` 时值班跑 `node-upgrade.sh round-stop`，不带（健康闸 5 分钟没跑）时跑 `round-status`；`gate=hold`（放量暂停）时值班复核后 `round-resume` 或 `round-stop`；轮次结束、心跳里不再有 `gate` 时记恢复 |
 
