@@ -89,6 +89,7 @@ type Service struct {
 	pmu      sync.Mutex
 	probes   map[probeKey]*probeAgg
 	pdropped int
+	pcapDay  string // 已记过「当天新增路径到上限」的那一天（北京日期），只在 flushProbes 里读写
 
 	// 账号登录与注册来源缓冲（login_source.go）
 	lmu        sync.Mutex

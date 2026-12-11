@@ -175,10 +175,11 @@ func (s *Service) flushProbes(ctx context.Context) {
 	}
 	rows := make([]repo.ProbeRow, 0, len(pending))
 	var overflow []string // 超过当天上限、不落库的路径在 Redis 里的键：留着没用，这一趟就删掉
+	capped := 0
 	for k, a := range pending {
 		if _, ok := existing[[2]string{k.path, k.ua}]; !ok {
 			if len(existing) >= probeMaxPathsPerDay {
-				dropped += a.hits
+				capped += a.hits
 				overflow = append(overflow, probeRedisKey(day.Format("20060102"), k.path, k.ua))
 				continue
 			}
@@ -190,8 +191,16 @@ func (s *Service) flushProbes(ctx context.Context) {
 	if err := s.repo.UpsertProbes(ctx, rows); err != nil {
 		plog.From(ctx).Warn("探测路径落库失败", zap.Int("n", len(rows)), zap.Error(err))
 	}
+	// 缓冲满（10 秒内超过 probeBufferCap 个不同键）是真洪水，照旧告警
 	if dropped > 0 {
-		plog.From(ctx).Warn("探测路径超过上限，丢弃了一部分", zap.Int("dropped", dropped))
+		plog.From(ctx).Warn("探测路径缓冲已满，丢弃了一部分", zap.Int("dropped", dropped))
+	}
+	// 当天新增到上限是设计内的防撑表：扫描器每天都能造出几百个随机路径，额满后每批都会丢几条，
+	// 每 10 秒告警一次只是噪音，所以每天只记一条 info
+	if dk := day.Format("20060102"); capped > 0 && s.pcapDay != dk {
+		s.pcapDay = dk
+		plog.From(ctx).Info("探测路径当天新增已到上限，之后的新路径当天不再落库",
+			zap.Int("limit", probeMaxPathsPerDay), zap.Int("dropped", capped))
 	}
 }
 
