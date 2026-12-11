@@ -37,7 +37,8 @@
 
 | 子命令 | 内容 |
 |---|---|
-| `serve` | public HTTP（缺省 127.0.0.1:9000）、admin HTTP（127.0.0.1:9001）、节点 gRPC（公网端口，缺省 `:9443`）；SSE hub；节点会话管理；心跳合并；pprof 只监听回环 |
+| `serve` | public HTTP（缺省 127.0.0.1:9000）、admin HTTP（127.0.0.1:9001）、节点 gRPC（公网端口，缺省 `:9443`）；本机运维套接字（`http.ops.socket`，只有 root 与面板账号连得上，只挂服务器列表、在线升级、经通道退回三个接口）；SSE hub；节点会话管理；心跳合并；pprof 只监听回环 |
+| `fleet servers / upgrade / revert` | 在面板机本机经运维套接字调正在跑的 `serve`：看服务器、下发节点端在线升级与经通道退回；不读配置、不连库，审计记成系统 |
 | `worker` | asynq Server 和 Scheduler，跑第 12 节的全部任务 |
 | `migrate up / down / status` | goose；使用迁移专用 DSN（表属主角色）；`down` 回退一个版本 |
 | `migrate manifest` | 打印内嵌迁移的清单（版本、文件名、sha256），不连库；随发布包附一份 `deploy/MIGRATE-MANIFEST` |

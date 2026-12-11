@@ -127,6 +127,8 @@ func defaults(v *viper.Viper) {
 		v.SetDefault(prefix+"max_concurrency", 512)
 		v.SetDefault(prefix+"pprof_addr", "")
 	}
+	// 本机运维套接字缺省不开：目录要 systemd 单元给（RuntimeDirectory），路径由单元的环境变量一起带上
+	v.SetDefault("http.ops.socket", "")
 
 	v.SetDefault("grpc.node.addr", ":9443")
 	v.SetDefault("grpc.node.public_host", "")

@@ -50,6 +50,7 @@ public HTTP     admin HTTP                          |
 | `pandora migrate verify` | 只读对账：库里已执行的迁移是不是本程序的同一批（RUNBOOK 第 23 章） |
 | `pandora admin …` | create、reset-password、grant、revoke、list、has-admin；口令只从标准输入读 |
 | `pandora backup …` | 备份脚本用的本地工具：封条、核验、WebDAV 异地上传与签名清单 |
+| `pandora fleet …` | servers、upgrade、revert：在面板机本机看服务器、下发节点端在线升级与经通道退回；经本机运维套接字调正在跑的 `serve`，不用后台账号 |
 
 生产上 `serve` 与 `worker` 是两个 systemd 服务（`pandora-serve`、`pandora-worker`），以专用用户 `pandora` 运行。
 
@@ -197,6 +198,7 @@ go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
 |---|---|
 | 127.0.0.1:9000 | 用户端 HTTP（`http.public.addr`）；生产必须绑回环，前面是 nginx |
 | 127.0.0.1:9001 | 后台 HTTP（`http.admin.addr`）；同上 |
+| `/run/pandora/ops.sock` | 本机运维套接字（`http.ops.socket`，不是端口）：只有 root 与面板账号连得上，`pandora fleet` 用；缺省不开，生产由 `pandora-serve` 的服务单元打开 |
 | :9443 | 节点 gRPC（`grpc.node.addr`），对公网开放，面板自己终结 mTLS，不经 nginx |
 | 80 / 443 | nginx：80 跳 443（ACME 验证除外），443 反代用户端与后台 |
 | 127.0.0.1:9080 | nginx 的本机回环运维入口（安装与巡检的收尾验证走它） |

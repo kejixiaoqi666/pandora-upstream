@@ -76,6 +76,18 @@ type CrowdSec struct {
 type HTTP struct {
 	Public HTTPServer `mapstructure:"public"`
 	Admin  HTTPServer `mapstructure:"admin"`
+	Ops    HTTPOps    `mapstructure:"ops"`
+}
+
+// DefaultOpsSocket 是本机运维套接字在面板机上的路径：serve 的 systemd 单元经 PANDORA_HTTP_OPS_SOCKET 给它，
+// pandora fleet 的 --socket 缺省连它（单元的路径、运行目录与这里同值由 ops_socket_test.go 钉住）。
+const DefaultOpsSocket = "/run/pandora/ops.sock"
+
+// HTTPOps 是本机运维入口：serve 在一个 unix 套接字上只挂机群升级那几个接口，不登录，
+// 谁连得上由套接字文件的属主与权限（0600，面板账号）决定，所以只有 root 与面板账号能用。
+type HTTPOps struct {
+	// Socket 是套接字文件的绝对路径；为空不监听（缺省）。
+	Socket string `mapstructure:"socket"`
 }
 
 type HTTPServer struct {

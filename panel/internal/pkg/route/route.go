@@ -39,3 +39,10 @@ type Module interface {
 type RootModule interface {
 	RegisterRoot(r gin.IRoutes)
 }
+
+// OpsModule 由要在本机运维套接字（http.ops.socket）上挂路由的模块另外实现；v1 是那个引擎的 /v1 分组。
+// 这个引擎没有登录：连得上套接字（root 与面板账号）就是授权，所以不传 Kit，也不挂 RequireAuth 与按账号认领的幂等。
+// 能挂什么由 app 的 TestOpsEngineRoutes 逐条列着，加一条要先改那张表。
+type OpsModule interface {
+	RegisterOps(v1 *gin.RouterGroup)
+}

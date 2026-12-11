@@ -101,6 +101,10 @@ func (c *Config) Validate() error {
 
 	errs = append(errs, validateHTTPServer("http.public", c.HTTP.Public)...)
 	errs = append(errs, validateHTTPServer("http.admin", c.HTTP.Admin)...)
+	// 套接字文件的权限就是这个入口的全部鉴权：相对路径会落到进程当时的工作目录，放在哪、谁进得去都说不准
+	if s := c.HTTP.Ops.Socket; s != "" && (!path.IsAbs(s) || path.Clean(s) != s || s == "/") {
+		errs = append(errs, fmt.Errorf("http.ops.socket 必须是规范的绝对路径：%s", s))
+	}
 	errs = append(errs, validateGRPCNode(c.Env, c.GRPC.Node)...)
 	if c.Env == EnvProduction {
 		// 引擎只信 nginx 覆写的 X-Real-IP：监听若不在回环上，任何客户端都能伪造来源 IP，按 IP 的限流与审计聚合失效

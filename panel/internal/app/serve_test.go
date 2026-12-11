@@ -32,7 +32,7 @@ func TestEnginesRegisterModuleRoutes(t *testing.T) {
 	}
 	t.Cleanup(svc.close)
 	hub := realtime.NewHub(nil, nil, 100)
-	publicEng, adminEng := newEngines(r, svc, hub, metrics.NewHTTP(prometheus.NewRegistry()))
+	publicEng, adminEng, _ := newEngines(r, svc, hub, metrics.NewHTTP(prometheus.NewRegistry()))
 
 	want := map[*gin.Engine][]string{
 		publicEng: {

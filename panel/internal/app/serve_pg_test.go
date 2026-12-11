@@ -25,7 +25,7 @@ func TestAdminRoutesRequireLogin(t *testing.T) {
 	}
 	t.Cleanup(svc.close)
 	hub := realtime.NewHub(nil, nil, 100)
-	_, adminEng := newEngines(r, svc, hub, metrics.NewHTTP(prometheus.NewRegistry()))
+	_, adminEng, _ := newEngines(r, svc, hub, metrics.NewHTTP(prometheus.NewRegistry()))
 
 	open := map[string]bool{
 		"POST /v1/auth/login": true,

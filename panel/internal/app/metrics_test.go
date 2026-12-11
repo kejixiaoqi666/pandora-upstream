@@ -28,7 +28,7 @@ func TestEnginesExposeHTTPMetrics(t *testing.T) {
 	t.Cleanup(svc.close)
 	hub := realtime.NewHub(nil, nil, 100)
 	reg := metrics.NewRegistry()
-	publicEng, adminEng := newEngines(r, svc, hub, metrics.NewHTTP(reg))
+	publicEng, adminEng, _ := newEngines(r, svc, hub, metrics.NewHTTP(reg))
 
 	pubW := httptest.NewRecorder()
 	publicEng.ServeHTTP(pubW, httptest.NewRequest(http.MethodGet, "/healthz", nil))

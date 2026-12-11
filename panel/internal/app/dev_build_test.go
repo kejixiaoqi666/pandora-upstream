@@ -93,7 +93,7 @@ func devTestEngines(t *testing.T, env string) (devRoutes []string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc.close)
-	pub, adm := newEngines(r, svc, realtime.NewHub(nil, nil, 100), metrics.NewHTTP(prometheus.NewRegistry()))
+	pub, adm, _ := newEngines(r, svc, realtime.NewHub(nil, nil, 100), metrics.NewHTTP(prometheus.NewRegistry()))
 	for _, eng := range []*gin.Engine{pub, adm} {
 		for _, ri := range eng.Routes() {
 			if strings.HasPrefix(ri.Path, "/__dev") {

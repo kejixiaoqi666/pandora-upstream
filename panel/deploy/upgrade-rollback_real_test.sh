@@ -16,7 +16,7 @@
 # 场景，每一步核程序版本、库里迁移号、两个服务、两个 readyz、upgrade.sh 的退出码与结论行：
 #   0 首装 v1（发布包自己的 install.sh），健康
 #   A install broken：新版 install.sh 健康检查不过 → 自动退掉 D1、跑 v1 的 install.sh → 回到 v1，退出码 2
-#   B install good：成功，退出码 0（守护期也盯完）
+#   B install good：成功，退出码 0（守护期也盯完）；当前源码的单元给出的本机运维套接字权限对、只有 root 与面板账号用得了
 #   C upgrade upbroken：起服务后不健康 → 自动退掉 D2、换回 good → 回到 good，退出码 2
 #   D upgrade late：观察窗口过了、守护期里崩溃重启 → 没有新迁移，回滚不丢数据 → 自动换回 good，退出码 2
 set -euo pipefail
@@ -130,6 +130,22 @@ expect() {
   [ "$(db_now)" = "$4" ] || fail "$1：库里迁移是 $(db_now)，应是 $4"
   printf 'PASS %s：%s（程序逐字节相同），迁移 %s，两个服务与 readyz 健康\n' "$1" "$2" "$4"
 }
+# ops_socket <场景>：当前源码的服务单元在真 systemd 下给出本机运维套接字（pandora fleet 用，不登录，权限就是它的鉴权）：
+# 目录 0750、文件 0600、都归面板账号；root 用得了；别的账号（含巡检只读账号）连不上。只在装着当前源码的单元时核（good）
+ops_socket() {
+  local sock=/run/pandora/ops.sock got u
+  got="$(stat -c '%a %U:%G' /run/pandora 2>&1)" || true
+  [ "$got" = '750 pandora:pandora' ] || fail "$1：/run/pandora 应是 750 pandora:pandora，实际 $got"
+  got="$(stat -c '%F %a %U:%G' "$sock" 2>&1)" || true
+  [ "$got" = 'socket 600 pandora:pandora' ] || fail "$1：$sock 应是 socket 600 pandora:pandora，实际 $got"
+  /opt/pandora/bin/pandora fleet servers >/dev/null || fail "$1：root 用不了 pandora fleet servers"
+  for u in nobody pandora-ro; do
+    id "$u" >/dev/null 2>&1 || { [ "$u" = nobody ] && fail "$1：这台机器没有 nobody 账号，核不了"; continue; }
+    ! runuser -u "$u" -- curl -s -o /dev/null --max-time 3 --unix-socket "$sock" http://pandora/v1/servers \
+      || fail "$1：账号 $u 连上了本机运维套接字"
+  done
+  printf 'PASS %s：本机运维套接字在，root 能用，别的账号连不上\n' "$1"
+}
 # 阶段证据：新版真的起来过、按设计崩了（崩溃代码往 journal 写的标记），upgrade.sh 日志里有这一行
 crashed() {
   # grep 读完整份输入（不用 -q）：pipefail 下 -q 提前退出会让 journalctl 吃 SIGPIPE，找到了反被判成没找到
@@ -202,6 +218,7 @@ cmd_run() {
   drill B 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_GUARD_SECONDS=30 PANDORA_UPGRADE_TREE="$GOOD" PANDORA_UPGRADE_PREV_TREE="$V1" \
     bash "$UP" install
   expect 'B 装上 good' v9999.1.1 "$GOOD/bin/pandora" "$D1"
+  ops_socket 'B 装上 good'
 
   say "C upgrade 起不来的新版（带 D2）：应自动退掉 D2、换回 good"
   drill C 2 已自动回滚 env "${ENVS[@]}" PANDORA_UPGRADE_GUARD_SECONDS=0 PANDORA_UPGRADE_TREE="$UPBROKEN" bash "$UP" upgrade
@@ -213,6 +230,8 @@ cmd_run() {
   grep -q '守护期里不健康' "$LOGS/D.log" || fail "D：应是守护期里发现的（不是观察窗口）"
   crashed D
   expect 'D 自动回到 good' v9999.1.1 "$GOOD/bin/pandora" "$D1"
+  # 两次只换程序的自动回滚之后（服务被停、起了好几回），入口还在
+  ops_socket 'D 自动回到 good'
 
   printf '\n用时：\n'; cat "$LOGS/timing.txt"
   printf 'upgrade-rollback real: PASS（共 %s 秒）\n' "$(( $(date +%s) - t0 ))"

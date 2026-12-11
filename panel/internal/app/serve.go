@@ -99,10 +99,18 @@ func runServe(ctx context.Context, configPath string) error {
 	hub := realtime.NewHub(r.redis, r.log, maxSSEStreams)
 	svc.report.UseStreams(hub)
 
-	publicEng, adminEng := newEngines(r, svc, hub, httpm)
+	publicEng, adminEng, opsEng := newEngines(r, svc, hub, httpm)
 
 	publicSrv := newHTTPServer(r.cfg.HTTP.Public, publicEng)
 	adminSrv := newHTTPServer(r.cfg.HTTP.Admin, adminEng)
+	httpSrvs := map[string]*http.Server{"用户端": publicSrv, "管理": adminSrv}
+	// 本机运维套接字：配了才监听。超时与请求头上限沿用后台的；Addr 用不上，监听的是套接字（listenOpsSocket）
+	opsSocket := r.cfg.HTTP.Ops.Socket
+	var opsSrv *http.Server
+	if opsSocket != "" {
+		opsSrv = newHTTPServer(r.cfg.HTTP.Admin, opsEng)
+		httpSrvs["本机运维"] = opsSrv
+	}
 
 	var pprofSrvs []*http.Server
 	if addr := r.cfg.HTTP.Public.PprofAddr; addr != "" {
@@ -120,6 +128,7 @@ func runServe(ctx context.Context, configPath string) error {
 	r.log.Info("serve started",
 		zap.String("public", r.cfg.HTTP.Public.Addr),
 		zap.String("admin", r.cfg.HTTP.Admin.Addr),
+		zap.String("ops_socket", opsSocket),
 		zap.String("node_grpc", r.cfg.GRPC.Node.Addr),
 		zap.String("metrics", r.cfg.Observability.MetricsAddr),
 	)
@@ -156,6 +165,19 @@ func runServe(ctx context.Context, configPath string) error {
 		}
 		return nil
 	})
+	if opsSrv != nil {
+		g.Go(func() error {
+			ln, err := listenOpsSocket(opsSocket)
+			if err != nil {
+				return fmt.Errorf("本机运维套接字监听 (%s): %w", opsSocket, err)
+			}
+			// Serve 返回时关掉监听，套接字文件随之删掉；已经在停机时它立刻返回 ErrServerClosed
+			if err := opsSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				return fmt.Errorf("本机运维套接字服务 (%s): %w", opsSocket, err)
+			}
+			return nil
+		})
+	}
 	nodeCh.run(gctx, g.Go)
 	for _, ps := range pprofSrvs {
 		pprofSrv := ps
@@ -185,9 +207,9 @@ func runServe(ctx context.Context, configPath string) error {
 		nodeCtx, nodeCancel := context.WithTimeout(shutCtx, 15*time.Second)
 		nodeCh.shutdown(nodeCtx, r.log)
 		nodeCancel()
-		// 两个监听并发排空：一个拖到超时，另一个的在途请求照样等得到
+		// 几个监听并发排空：一个拖到超时，别的在途请求照样等得到
 		var wg sync.WaitGroup
-		for name, srv := range map[string]*http.Server{"用户端": publicSrv, "管理": adminSrv} {
+		for name, srv := range httpSrvs {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -232,10 +254,11 @@ func newHTTPServer(sc config.HTTPServer, h http.Handler) *http.Server {
 // 正常请求（含 refresh cookie 与 Authorization）远小于它；这里收紧是防绕过 nginx 直连回环端口时的大头。
 const maxHeaderBytes = 64 << 10
 
-// newEngines 建用户端与后台两个引擎并挂上各模块路由。
+// newEngines 建用户端、后台与本机运维套接字三个引擎并挂上各模块路由。
 // 引擎级顺序：基础中间件（请求号、日志、指标、恢复、错误、安全头、并发、超时）→（后台）只读门 → 鉴权 → 域守卫；
 // 限流、登录要求、幂等、开关是路由级，由各模块从 Kit 取；后台不分权限，登录了就是管理员。
-func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTTP) (*gin.Engine, *gin.Engine) {
+// 本机运维的引擎（ops_socket.go）没有鉴权这一段，只读门照后台的算；配了 http.ops.socket 才有监听。
+func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTTP) (publicEng, adminEng, opsEng *gin.Engine) {
 	settingsH := settingsh.New(svc.settings)
 	authH := authh.New(svc.auth, svc.limiter, authOptions(r.cfg))
 	idemH := idemh.New(svc.idem, svc.idemFPKey)
@@ -291,18 +314,20 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	domainRoles := newDomainRoles(svc.settings, svc.sub, r.cfg.Subscription.DoHBaseURL)
 	svc.sub.OnDomainsChanged(domainRoles.invalidate)
 	roles := domainrole.Middleware(domainRoles.hosts, httpx.NoRoute)
-	publicEng := newEngine(r, r.cfg.HTTP.Public, httpm.Middleware("public"),
+	publicEng = newEngine(r, r.cfg.HTTP.Public, httpm.Middleware("public"),
 		authH.Authenticate(authn.AudiencePublic),
 		authH.DomainGuard(authn.AudiencePublic),
 		requireIPv4(svc.security),
 		roles,
 	)
-	adminEng := newEngine(r, r.cfg.HTTP.Admin, httpm.Middleware("admin"),
+	adminEng = newEngine(r, r.cfg.HTTP.Admin, httpm.Middleware("admin"),
 		settingsH.AdminWritesGate(),
 		authH.Authenticate(authn.AudienceAdmin),
 		authH.DomainGuard(authn.AudienceAdmin),
 		roles,
 	)
+	// 后台进了只读模式，本机入口的写同样拒：它能做的不比登录的管理员多
+	opsEng = newOpsEngine(r, httpm.Middleware("ops"), settingsH.AdminWritesGate())
 	// 前端页面：用户端与后台各自的构建产物挂在各自引擎的 / 与 /assets/*；
 	// 开了人机验证时两个入口页的 CSP 都按设置追加那一家的来源（用户端的注册、找回、登录，后台的登录都要用）；
 	// 两个入口页的 <title>、描述与图标按站点名（系统设置）和生效主题的标语改写、图标用内置缺省（appearance 的进程内快照，不每次查库）；
@@ -328,16 +353,20 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	})...)
 	publicV1 := publicEng.Group("/v1")
 	adminV1 := adminEng.Group("/v1")
+	opsV1 := opsEng.Group("/v1")
 	for _, m := range mods {
 		m.RegisterPublic(publicV1, kit)
 		m.RegisterAdmin(adminV1, kit)
 		if rm, ok := m.(route.RootModule); ok {
 			rm.RegisterRoot(publicEng)
 		}
+		if om, ok := m.(route.OpsModule); ok {
+			om.RegisterOps(opsV1)
+		}
 	}
 	// 开发构建（-tags dev）且 env=development 时挂 /__dev；正式构建里是空函数（dev_off.go）
 	mountDev(r, svc, publicEng, adminEng)
-	return publicEng, adminEng
+	return publicEng, adminEng, opsEng
 }
 
 // authOptions 是 auth handler 的选项：refresh cookie 只在生产带 Secure（本机开发走 http）。

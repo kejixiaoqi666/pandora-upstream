@@ -59,7 +59,7 @@ func NewHTTP(reg prometheus.Registerer) *HTTP {
 	return h
 }
 
-// Middleware 在请求结束后累加指标。server 取 "public" 或 "admin"；
+// Middleware 在请求结束后累加指标。server 取 "public"、"admin" 或 "ops"（本机运维套接字）；
 // 须挂在 httpx.RequestID 之后（读得到 reqstats），紧跟 httpx.AccessLog 之后最合适。
 func (h *HTTP) Middleware(server string) gin.HandlerFunc {
 	return func(c *gin.Context) {

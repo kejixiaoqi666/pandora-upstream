@@ -12,6 +12,7 @@ import (
 var (
 	_ route.Module     = (*Handler)(nil)
 	_ route.RootModule = (*Handler)(nil)
+	_ route.OpsModule  = (*Handler)(nil)
 )
 
 // Handler 是 fleet 模块的 HTTP 入口。
@@ -32,4 +33,11 @@ func (h *Handler) RegisterRoot(r gin.IRoutes) { h.registerPdndDist(r) }
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/servers/upgrade", k.RequireAuth, k.Idempotency("server_upgrade"), h.upgradeServers)
 	v1.POST("/servers/revert", k.RequireAuth, k.Idempotency("server_revert"), h.revertServers)
+}
+
+// RegisterOps 把升级与经通道退回再挂到本机运维套接字上（面板机上的 pandora fleet 调），请求与响应同后台。
+// 没有登录主体，任务的发起人为空、审计记成系统；重复发起由「同一台机器只有一条未结束任务」挡（in_progress）。
+func (h *Handler) RegisterOps(v1 *gin.RouterGroup) {
+	v1.POST("/servers/upgrade", h.upgradeServers)
+	v1.POST("/servers/revert", h.revertServers)
 }

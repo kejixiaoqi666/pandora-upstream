@@ -28,7 +28,7 @@ func TestLegacyLinkIndistinguishableWhenOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc.close)
-	pub, _ := newEngines(r, svc, realtime.NewHub(nil, nil, 100), metrics.NewHTTP(prometheus.NewRegistry()))
+	pub, _, _ := newEngines(r, svc, realtime.NewHub(nil, nil, 100), metrics.NewHTTP(prometheus.NewRegistry()))
 
 	ctx := context.Background()
 	setSwitch := func(on bool) {

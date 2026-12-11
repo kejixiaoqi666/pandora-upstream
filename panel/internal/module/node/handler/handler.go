@@ -12,7 +12,10 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/route"
 )
 
-var _ route.Module = (*Handler)(nil)
+var (
+	_ route.Module    = (*Handler)(nil)
+	_ route.OpsModule = (*Handler)(nil)
+)
 
 // Handler 是 node 模块的 HTTP 入口。
 type Handler struct {
@@ -34,4 +37,9 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	h.registerRouting(v1, k)
 	h.registerDevices(v1, k)
 	h.registerXB(v1, k)
+}
+
+// RegisterOps 把服务器列表再挂到本机运维套接字上（面板机上的 pandora fleet servers 读它定谁能升、升完看结局），响应同后台。
+func (h *Handler) RegisterOps(v1 *gin.RouterGroup) {
+	v1.GET("/servers", h.listServers)
 }

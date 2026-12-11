@@ -1464,6 +1464,16 @@ pg -c "SELECT p.id, p.name, q.limit_value, q.period FROM plans p LEFT JOIN quota
 
 信任根是编进 pdnd 的公钥（`pdnd/upgrade/keys/*.pub`），不是面板：面板被攻破也签不出节点肯装的包。所以**签名私钥只放两处**：维护者的密码管理器，与 GitHub 仓库 environment `release-signing` 的 secret `PDND_SIGNING_KEY`。不放面板机、节点机、仓库、CI 日志，也不长期留在维护者的电脑上。
 
+不进后台也能做：面板机上 `pandora fleet`（root 跑）经本机运维套接字 `/run/pandora/ops.sock` 调正在跑的 `pandora-serve`，不用后台账号；连得上这个套接字的只有 root 与面板账号，发起的升级与退回在审计里记成系统。
+
+```bash
+sudo /opt/pandora/bin/pandora fleet servers                 # 只读：每台服务器能不能升、最近一次升级的结局（各列见 --help，--json 出全量）
+sudo /opt/pandora/bin/pandora fleet upgrade <服务器 id>...   # 【写】下发在线升级；--instance <机器 id> 只升其中几台
+sudo /opt/pandora/bin/pandora fleet revert <服务器 id>...    # 【写】经通道装回上一次在线升级之前的那一版（48 小时内）
+```
+
+退出码 4 是连不上套接字：`pandora-serve` 没在跑或正在重启，或者这台机器的服务单元还是没有这个入口的旧版（`systemctl cat pandora-serve | grep RuntimeDirectory` 为空，走一次 `install.sh` 升级就有）。后台进了只读模式时它的写同样被拒。
+
 ### 怎么确认
 
 面板机上（只读）：

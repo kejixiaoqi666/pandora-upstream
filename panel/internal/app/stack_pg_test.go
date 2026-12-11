@@ -26,6 +26,8 @@ type stack struct {
 	svc *services
 	pub *gin.Engine
 	adm *gin.Engine
+	// ops 是本机运维套接字上的引擎（ops_socket.go）
+	ops *gin.Engine
 }
 
 func newStack(t *testing.T) *stack {
@@ -41,6 +43,6 @@ func newStack(t *testing.T) *stack {
 	}
 	t.Cleanup(svc.close)
 	hub := realtime.NewHub(nil, nil, 100)
-	pub, adm := newEngines(r, svc, hub, metrics.NewHTTP(prometheus.NewRegistry()))
-	return &stack{t: t, cfg: cfg, db: d, mr: mr, svc: svc, pub: pub, adm: adm}
+	pub, adm, ops := newEngines(r, svc, hub, metrics.NewHTTP(prometheus.NewRegistry()))
+	return &stack{t: t, cfg: cfg, db: d, mr: mr, svc: svc, pub: pub, adm: adm, ops: ops}
 }
