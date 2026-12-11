@@ -106,7 +106,7 @@ func ConfigDigest(r Request, stableLines []string, wmMark, buildTag string) [32]
 	writeStr := func(s string) {
 		writeU64(uint64(len(s)))
 		if len(s) > 0 {
-			_, _ = h.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
+			_, _ = h.Write(unsafe.Slice(unsafe.StringData(s), len(s))) //nolint:gosec // G103：只读借用字符串底层字节喂给哈希，不保留、不修改
 		}
 	}
 	writeBool := func(b bool) {
@@ -164,14 +164,14 @@ func ConfigDigest(r Request, stableLines []string, wmMark, buildTag string) [32]
 	writeStrSlice(r.DoHBackups)
 	writeStrSlice(r.DNSBackups)
 	writeStrSlice(r.PandoraTypes)
-	writeU64(uint64(r.NodeUID))
+	writeU64(uint64(r.NodeUID)) //nolint:gosec // G115：只取位模式参与摘要，负数也不会碰撞
 	writeStr(wmMark)
 	writeStrSlice(stableLines)
 
 	if r.Format == FormatShadowrocket || r.Format == FormatSIP008 {
-		writeU64(uint64(r.Status.Upload))
-		writeU64(uint64(r.Status.Download))
-		writeU64(uint64(r.Status.Total))
+		writeU64(uint64(r.Status.Upload))   //nolint:gosec // G115：只取位模式参与摘要
+		writeU64(uint64(r.Status.Download)) //nolint:gosec // G115：只取位模式参与摘要
+		writeU64(uint64(r.Status.Total))    //nolint:gosec // G115：只取位模式参与摘要
 		if r.Format == FormatShadowrocket {
 			if !r.Status.Expire.IsZero() {
 				writeU64(uint64(r.Status.Expire.UnixNano()))
@@ -207,10 +207,10 @@ func ConfigDigest(r Request, stableLines []string, wmMark, buildTag string) [32]
 			writeStr(x)
 		case int:
 			_, _ = h.Write([]byte{'i'})
-			writeU64(uint64(x))
+			writeU64(uint64(x)) //nolint:gosec // G115：长度非负
 		case int64:
 			_, _ = h.Write([]byte{'I'})
-			writeU64(uint64(x))
+			writeU64(uint64(x)) //nolint:gosec // G115：只取位模式参与摘要
 		case float64:
 			_, _ = h.Write([]byte{'f'})
 			writeU64(math.Float64bits(x))
@@ -260,7 +260,7 @@ func ConfigDigest(r Request, stableLines []string, wmMark, buildTag string) [32]
 		writeStr(n.Name)
 		writeStr(n.Type)
 		writeStr(n.Host)
-		writeU64(uint64(n.Port))
+		writeU64(uint64(n.Port)) //nolint:gosec // G115：长度非负
 		writeU64(math.Float64bits(n.TrafficRate))
 		writeU64(uint64(len(n.ECHConfigList)))
 		_, _ = h.Write(n.ECHConfigList)
@@ -268,7 +268,7 @@ func ConfigDigest(r Request, stableLines []string, wmMark, buildTag string) [32]
 		writeStr(n.CountryCode)
 		writeBool(n.RealitySIDMark)
 		writeStr(n.ChainGroup)
-		writeU64(uint64(n.ChainCode))
+		writeU64(uint64(n.ChainCode)) //nolint:gosec // G115：长度非负
 		hashAny(n.Config)
 	}
 
