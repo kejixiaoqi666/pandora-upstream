@@ -30,7 +30,7 @@
 # 在跑的节点少了，回退也没成）；4 脚本登不进后台（两步验证、人机验证、账号口令不对、被拦）：停下问 xiaobai，不绕过
 # （登录被限频 429 是 1，过 15 分钟再跑）；
 # 5 北京时间 22:40 到次日 08:00 不发起升级（23:00 前要升完；list、status、rollback 不受限）；
-# 6 忙：面板在升级或另一步正在下发（变更标记，见 node-round.sh lease），20 分钟后再试；
+# 6 忙：面板在升级或另一步正在下发（变更标记，见 node-round.sh lease），照输出的「下一步：<北京时间>」再试；
 # 7 基线还在攒（面板机取样不够 30 分钟，输出里说还差几分钟），到时候再跑。
 #
 # 先跑 connect.sh（root）。后台账号取 secret PROD_ADMIN_EMAIL、PROD_ADMIN_PASSWORD：经环境交给 jq 拼请求体，经 ssh 的标准输入
@@ -488,7 +488,11 @@ pick_first() { # <服务器列表 json> <coverage TSV> → 一个 id
 run_wave() { # <n> <id>…
   local n=$1 rc=0 chunk=()
   shift
-  round_sh lease node-wave 20 "${R[VERSION]}" "$thread_ref" || { rc=$?; [ "$rc" = 6 ] && exit 6; die "拿不到变更标记（node-round.sh lease 退出码 $rc）"; }
+  round_sh lease node-wave 20 "${R[VERSION]}" "$thread_ref" || {
+    rc=$?
+    if [ "$rc" = 6 ]; then load_round; say "下一步：$(bj "$(wake_at)")"; exit 6; fi
+    die "拿不到变更标记（node-round.sh lease 退出码 $rc）"
+  }
   rc=0; printf '%s\n' "$@" | round_sh wave "$n" || rc=$?
   if [ "$rc" != 0 ]; then
     round_sh unlease >/dev/null || true
@@ -517,6 +521,22 @@ round_targets() { # <服务器列表 json> <版本>
 }
 
 bj() { TZ=Asia/Shanghai date -d "@$1" '+%m-%d %H:%M'; }
+
+# 面板在升级（变更标记没到期、健康闸 paused）或拿不到标记时，下一次该醒的时刻（epoch 秒）：标记到期后 1 分钟，再加这一步还差的
+# 绿灯分钟（暂停不清零也不计数）。标记的 until 只是上限，守护期一完 upgrade.sh 就删掉它，所以最多 10 分钟后先醒一次再看。
+# 落在夜里（22:40 到 08:00）就推到次日 08:01（night_guard 同一个窗口）
+wake_at() { # [还差的绿灯分钟]
+  local now_s next hm
+  now_s="$(date +%s)"; next="${R[MARKER_UNTIL]:-0}"
+  [ "$next" -gt "$now_s" ] 2>/dev/null || next=$now_s
+  [ $(( next - now_s )) -le 600 ] || next=$(( now_s + 600 ))
+  next=$(( next + 60 + ${1:-0} * 60 ))
+  hm="$(TZ=Asia/Shanghai date -d "@$next" +%H%M)"
+  if [ "$((10#$hm))" -ge 2240 ] || [ "$((10#$hm))" -lt 800 ]; then
+    next="$(TZ=Asia/Shanghai date -d "$(TZ=Asia/Shanghai date -d "@$(( next + 9 * 3600 ))" +%F) 08:01" +%s)"
+  fi
+  echo "$next"
+}
 
 cmd_round_start() {
   local retry=""
@@ -569,7 +589,11 @@ cmd_round_next() {
     bad) say "结论：健康闸判坏（硬故障）：${R[GATE_PROBLEMS]:-}；跑 round-stop"; exit 3 ;;
     hold) say "结论：健康闸暂停了放量：${R[GATE_PROBLEMS]:-}；复核（拿样本重放、看那几台的日志与探测站），不是版本的错跑 round-resume，是就跑 round-stop"; exit 3 ;;
     ok) ;;
-    *) say "结论：健康闸现在是 ${verdict:-没有结论}（paused 是面板在升级），过一阵再看"; exit 0 ;;
+    paused)
+      say "结论：面板在升级或守护期里，健康闸暂停计数（绿了 ${R[GREEN]:-0}/30 分钟，不清零）"
+      [ "$wave" = 3 ] || say "下一步：$(bj "$(wake_at $(( ${R[GREEN]:-0} < 30 ? 30 - ${R[GREEN]:-0} : 0 )))")"
+      exit 0 ;;
+    *) say "结论：健康闸现在是 ${verdict:-没有结论}，过一阵再看"; exit 0 ;;
   esac
   # 到没到点自己核：健康闸 3 分钟内跑过、这一步升完后真绿满 30 分钟；第 3 步升完满 24 小时。DUE_AT 只用来报时刻
   if [ $(( now_s - ${R[GATE_AT]:-0} )) -le 180 ]; then

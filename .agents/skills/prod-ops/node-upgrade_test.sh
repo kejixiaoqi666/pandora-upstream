@@ -46,14 +46,16 @@ if m:
         extra = " " + " ".join(sys.stdin.read().split())
     event("round " + " ".join(sub) + extra)
     if sub[0] == "status":
+        import time
         if st.get("round") or sc.get("round_active"):
-            import time
             print("ROUND=active\nVERSION=v9\nSERIAL=9\nWAVE=%s\nWAVE1_DONE=1\nWAVE2_DONE=1\nWAVE3_DONE=1\nGREEN=%s\nWAVE1_IDS=%s" % (sc.get("wave", 1), sc.get("green", 0), sc.get("wave1_ids", "")))
             print("GATE_VERDICT=%s\nGATE_BAD=%s\nGATE_DUE_AT=%s\nGATE_AT=%d\nGATE_PROBLEMS=x" % (sc.get("gate", "ok"), sc.get("gate_bad", ""), sc.get("due", ""), int(time.time()) - sc.get("gate_age", 0)))
             if sc.get("old_round"):
                 print("ROUND_OLD=1")
         else:
             print("ROUND=none")
+        if "marker_in" in sc:
+            print("MARKER_KIND=panel\nMARKER_UNTIL=%d" % (int(time.time()) + sc["marker_in"]))
     if sub[0] == "start":
         st["round"] = True; jsave("state.json", st)
     if sub[0] == "lease":
@@ -286,6 +288,15 @@ check "k 查不到几台时主机器照样回退" grep -qx node-rollback "$W/run
 setup "{\"rollback_id\": \"$A\", \"node_fail\": true}"
 run 3 "k 节点机上没有 .prev：交人" rollback $A
 
+# 期望的醒来时刻（北京时间 MM-DD HH:MM；用例两边各取一次「现在」，跨分钟时差一分钟，所以比时取前一分钟或这一分钟）：现在 + <秒> + 1 分钟 + <绿灯分钟>，落在夜里（22:40 到 08:00）就是次日 08:01
+expect_wake() {
+  local t=$(( $(/bin/date +%s) + $1 + 60 + $2 * 60 )) hm
+  hm="$(TZ=Asia/Shanghai /bin/date -d "@$t" +%H%M)"
+  if [ "$((10#$hm))" -ge 2240 ]; then t=$(( t + 86400 )); fi
+  if [ "$((10#$hm))" -ge 2240 ] || [ "$((10#$hm))" -lt 800 ]; then TZ=Asia/Shanghai /bin/date -d "@$t" '+%m-%d 08:01'; return; fi
+  TZ=Asia/Shanghai /bin/date -d "@$t" '+%m-%d %H:%M'
+}
+
 # 轮次：开轮挑第 1 步的一台、拿变更标记、记这一步、在线升级、记升完、放掉标记；忙、基线不够时整轮不动；
 # 判坏后 round-stop 退回判坏的那台、记失败与原因；暂停时 round-next 不开下一步；到点开下一步到一成
 setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}, \"coverage\": [\"$A|amd64|vless|10\", \"$B|arm64|hysteria2,vless|10\", \"$C|amd64|vless|500\"]}"
@@ -300,8 +311,9 @@ setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}, \"coverage\
 run 0 "l2 --retry：原因经标准输入传上去、开轮带 --retry" round-start --retry '重放证明是误判'
 check "l2 原因传到面板机" grep -qx "retry-reason 重放证明是误判" "$W/run/events.log"
 check "l2 开轮带 --retry" grep -q "^round start T-test-thread --retry" "$W/run/events.log"
-setup "{\"lease_rc\": 6, \"coverage\": [\"$A|amd64|vless|10\"]}"
+setup "{\"lease_rc\": 6, \"marker_in\": 300, \"coverage\": [\"$A|amd64|vless|10\"]}"
 run 6 "m 面板在升级：忙，不升" round-start && check "m 没发起升级" no_upgrade
+check "m 忙时给出标记到期后一分钟的时刻" grep -qxE "node-upgrade: 下一步：($(expect_wake 240 0)|$(expect_wake 300 0))" "$W/run/out"
 setup "{\"start_rc\": 7, \"coverage\": [\"$A|amd64|vless|10\"]}"
 run 7 "m 取样不够：开轮退 7，不升" round-start && check "m 没发起升级" no_upgrade
 setup "{\"wave_rc\": 7, \"coverage\": [\"$A|amd64|vless|10\"]}"
@@ -318,6 +330,13 @@ run 3 "o round-next 遇到暂停：不开下一步、说要复核" round-next &&
 check "o 提示 round-resume" grep -q 'round-resume' "$W/run/out"
 run 0 "o round-resume 交给面板机" round-resume $A
 check "o 面板机收到 resume" grep -qx "round resume $A" "$W/run/events.log"
+# 面板守护期里健康闸 paused：不升，下一步 = 标记到期后一分钟再加还差的绿灯分钟；标记还远（只是上限）就 10 分钟后先醒一次
+setup "{\"round_active\": true, \"gate\": \"paused\", \"green\": 20, \"marker_in\": 300}"
+run 0 "p2 面板守护期：不升、说标记到期后几点" round-next && check "p2 没发起升级" no_upgrade
+check "p2 下一步 = 标记到期 + 1 分钟 + 还差 10 分钟绿灯" grep -qxE "node-upgrade: 下一步：($(expect_wake 240 10)|$(expect_wake 300 10))" "$W/run/out"
+setup "{\"round_active\": true, \"gate\": \"paused\", \"green\": 35, \"marker_in\": 2400}"
+run 0 "p2 标记还有 40 分钟：最多 10 分钟后先醒" round-next
+check "p2 下一步不晚于 11 分钟后" grep -qxE "node-upgrade: 下一步：($(expect_wake 540 0)|$(expect_wake 600 0))" "$W/run/out"
 setup "{\"round_active\": true, \"due\": \"$(( $(date +%s) + 600 ))\"}"
 run 0 "p 没到点：不升、说几点" round-next && check "p 没发起升级" no_upgrade
 check "p 给出下一步的时刻" grep -q 'node-upgrade: 下一步：' "$W/run/out"

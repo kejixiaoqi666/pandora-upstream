@@ -19,7 +19,8 @@
 #                                                   那几台）这一轮不再判影响用户的三项；绿灯分钟从 0 重新数。判坏（bad）的不能 resume
 #   node-round.sh end ok|failed [原因]               收轮：failed 记下这个序号与原因；把轮次期间面板升级带来的节点升级包
 #                                                   （pending-dist）换上；删轮次状态（取样照旧）
-#   node-round.sh status                            打印轮次、健康闸与取样（KEY=VALUE）；定时器没了就重新起
+#   node-round.sh status                            打印轮次、健康闸与取样（KEY=VALUE），变更标记没到期时带 MARKER_KIND、
+#                                                   MARKER_UNTIL；定时器没了就重新起
 #
 # 文件（/var/lib/pandora-node-round/，目录 0755、文件 0644，巡检账号读得到；不含秘密）：
 #   samples/h<小时>.tsv  每小时一个（<小时> = epoch 秒 / 3600），留 8 天：epoch id 在线 在跑节点 在线用户 TCP连接 发送字节每秒
@@ -510,6 +511,8 @@ cmd_status() {
   [ -z "$last" ] || last="$(tail -n 1 "$SAMPLES/h$last.tsv" | cut -f1)"
   printf 'SAMPLE_AT=%s\nSAMPLE_HOURS=%s\n' "${last:-}" "$(ls "$SAMPLES" 2>/dev/null | grep -c '^h[0-9]*\.tsv$' || true)"
   [ ! -f "$DIR/failed-serials" ] || printf 'FAILED_SERIALS=%s\n' "$(cut -f1 "$DIR/failed-serials" | paste -sd, -)"
+  # 没到期的变更标记（面板升级或节点的一步）：MARKER_UNTIL 是到期的 epoch 秒，是上限，upgrade.sh 守护期一完就删掉标记
+  if marker_live; then printf 'MARKER_KIND=%s\nMARKER_UNTIL=%s\n' "$(kv "$MARKER" kind)" "$(epoch_of "$(kv "$MARKER" until)")"; fi
   if [ -z "$SB" ] && [ "$(id -u)" = 0 ] && ! systemctl is-active --quiet "$GATE_UNIT.timer"; then
     gate_timer_start && echo "GATE_TIMER=restarted"
   fi

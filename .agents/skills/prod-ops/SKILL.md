@@ -172,7 +172,7 @@ bash .agents/skills/prod-ops/node-upgrade.sh upgrade <服务器 id> <服务器 i
 bash .agents/skills/prod-ops/node-upgrade.sh status <服务器 id> <服务器 id>    # 观察期复查：在线、二进制没被换回、在跑的节点数没少
 bash .agents/skills/prod-ops/node-upgrade.sh rollback <服务器 id>             # 上节点机装回 .prev（RUNBOOK 17.3），口令取 NODE_SSH_PASSWORD
 bash .agents/skills/prod-ops/node-upgrade.sh round-start [--retry '<为什么>']  # 开一轮：锁定节点升级包、升第 1 步（1 台）；失败过一次的版本要 --retry
-bash .agents/skills/prod-ops/node-upgrade.sh round-next                      # 到点就开下一步或收轮，没到点打出「下一步：<北京时间>」
+bash .agents/skills/prod-ops/node-upgrade.sh round-next                      # 到点就开下一步或收轮，没到点、面板守护期或忙（退 6）都打出「下一步：<北京时间>」，照它设一次性日程
 bash .agents/skills/prod-ops/node-upgrade.sh round-status                    # 轮次与健康闸；定时器没了（面板机重启过）就重新起
 bash .agents/skills/prod-ops/node-upgrade.sh round-resume [<服务器 id>…]      # 复核过暂停（hold）不是版本的错：接着放量
 bash .agents/skills/prod-ops/node-upgrade.sh round-stop [<服务器 id>…]        # 停下这一轮：退回判坏的与给出的，记这个版本失败与原因
