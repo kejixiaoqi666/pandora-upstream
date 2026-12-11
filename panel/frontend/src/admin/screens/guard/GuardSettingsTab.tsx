@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Input, QueryView, Table, useToast, type TableColumn } from '../../../ui'
-import { Fold, RadioCards, SettingRow } from '../../kit'
+import { AccountLink, Fold, RadioCards, SettingRow } from '../../kit'
 import { useCoUseDisconnects } from './behavior-queries'
 import type { CoUseDisconnect } from './behavior-schemas'
 import { SimulateCard } from './SimulateCard'
@@ -270,7 +270,7 @@ function CoUseActiveLeases() {
       header: '当前暂断账号',
       render: (r) => (
         <>
-          {r.email || r.user_id.slice(0, 8)}
+          <AccountLink id={r.user_id} email={r.email} fallback={r.user_id.slice(0, 8)} />
           <div className={css.mobileOnly}>
             {r.subscription_id.slice(0, 8)} · 恢复 {formatDateTime(r.blocked_until)}
           </div>

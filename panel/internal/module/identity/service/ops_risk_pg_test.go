@@ -207,6 +207,17 @@ func TestPGAccessLog(t *testing.T) {
 	if !hasSub {
 		t.Fatalf("no subscribe item %+v", items)
 	}
+	// audit 只看审计一路：不调拉取，行里没有订阅拉取，审计行（这里是两次登录）照出
+	fetchesBefore := fs.fetchCalls
+	auditOnly, err := e.svc.AccessLog(actx, AccessLogQuery{Category: "audit", User: u1.String()})
+	if err != nil || len(auditOnly) != 2 || fs.fetchCalls != fetchesBefore {
+		t.Fatalf("audit len=%d err=%v fetchCalls %d -> %d", len(auditOnly), err, fetchesBefore, fs.fetchCalls)
+	}
+	for _, it := range auditOnly {
+		if it.Category == "subscribe" {
+			t.Fatalf("audit 混进了拉取：%+v", it)
+		}
+	}
 	if items[0].At.Before(items[len(items)-1].At) {
 		t.Fatalf("not desc: %v .. %v", items[0].At, items[len(items)-1].At)
 	}

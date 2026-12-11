@@ -1,7 +1,7 @@
 import { formatCount, formatDateTime } from '../../../core/format'
-import { href, navigate, useHashLocation } from '../../../core/router'
+import { navigate, useHashLocation } from '../../../core/router'
 import { Button, Empty, FilterTabs, Pager, QueryView, Tag, useToast } from '../../../ui'
-import { EmptyArt, PageActions } from '../../kit'
+import { AccountLink, EmptyArt, IpLink, PageActions } from '../../kit'
 import { ALERT_SEVERITY_LABEL, ALERT_SEVERITY_TONE, alertMeta, alertStateFromQuery, alertTraceQuery, groupAlerts, type AlertGroup, type AlertState } from './alerts'
 import { useAckAlertGroup, useAckAllAlerts, useAlerts } from './alerts-queries'
 import { useFailure } from './queries'
@@ -104,7 +104,7 @@ function AlertCard({ g }: { g: AlertGroup }) {
       {a.advice && <p className={css.alertAdvice}>建议：{a.advice}</p>}
       {trace && (
         <p className={css.alertAdvice}>
-          <a href={href('/security/todo/trace', trace)}>{'account' in trace ? '溯源这个账号 →' : '溯源这个 IP →'}</a>
+          {'account' in trace ? <AccountLink id={trace.account}>溯源这个账号 →</AccountLink> : <IpLink ip={trace.ip}>溯源这个 IP →</IpLink>}
         </p>
       )}
     </article>

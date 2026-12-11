@@ -2,9 +2,14 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { noContent } from '../../../core/api'
 import { formatDateTime } from '../../../core/format'
+import { navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, Drawer, QueryView, Table, Tag, useToast, type TableColumn } from '../../../ui'
-import { IpLink, KvList, KvRow } from '../../kit'
+import { AccountLink, IpLink, KvList, KvRow, TraceProvider, type TraceTarget } from '../../kit'
+import { accessAccount, accessOutcomeLabel, accessTone } from '../security/access'
+import { actionLabel } from '../security/logic'
+import { useIPRecentActions } from '../security/queries'
+import type { AccessItem } from '../security/schemas'
 import { caseSchema, type AccountProfile, type IPProfile } from './behavior-schemas'
 import { useAccountProfile, useIPProfile } from './behavior-queries'
 import { CASE_STATUS, evidenceText, VERDICT_NAME, v2DispositionLabel, v2DispositionTone } from './behavior-logic'
@@ -17,9 +22,13 @@ import { V2EvidencePanel } from './V2EvidencePanel'
 import css from './guard.module.css'
 import { NETWORK_KIND_LABEL } from '../../network-kind'
 
-export type ProfileTarget = { kind: 'ip' | 'account'; key: string }
+export type ProfileTarget = TraceTarget
 
-/** 溯源抽屉：IP 画像与账号画像互相跳转，记着走过的路，能退回上一个 */
+/**
+ * 溯源抽屉：IP 画像与账号画像互相跳转，记着走过的路，能退回上一个。
+ * 外框挂一个给全后台的 IpLink / AccountLink 原地弹出（xiaobai 12-11）；溯源页自己也挂一个。
+ * 卡里的 IpLink / AccountLink 经内层 TraceProvider 在卡内前进一层；去别的页面（用户详情、访问日志）先关卡再跳。
+ */
 export function ProfileDrawer({ start, onClose }: { start: ProfileTarget | null; onClose: () => void }) {
   const [trail, setTrail] = useState<ProfileTarget[]>([])
   const [seen, setSeen] = useState<ProfileTarget | null>(null)
@@ -33,23 +42,43 @@ export function ProfileDrawer({ start, onClose }: { start: ProfileTarget | null;
   const ip = useIPProfile(cur?.kind === 'ip' ? cur.key : null)
   const acc = useAccountProfile(cur?.kind === 'account' ? cur.key : null)
   const title = cur?.kind === 'ip' ? `来源 ${cur.key}` : acc.data ? acc.data.email || '账号' : '账号'
-  return (
-    <Drawer open={start !== null} onClose={onClose} title={title} width={640} extra={back ? <Button size="sm" onClick={back}>返回上一个</Button> : undefined}>
-      {cur?.kind === 'ip' && (
-        <QueryView query={ip} rows={5} isEmpty={() => false} empty={null}>
-          {(p) => <IPBody p={p} onOpen={open} />}
-        </QueryView>
-      )}
+  const leave = (path: string, query?: Record<string, string>) => {
+    onClose()
+    navigate(path, query ? { query } : undefined)
+  }
+  const extra = (
+    <>
+      {back && <Button size="sm" onClick={back}>返回上一个</Button>}
       {cur?.kind === 'account' && (
-        <QueryView query={acc} rows={5} isEmpty={() => false} empty={null}>
-          {(p) => <AccountBody p={p} onOpen={open} />}
-        </QueryView>
+        <Button size="sm" variant="primary" onClick={() => leave(`/users/list/${encodeURIComponent(cur.key)}`)}>
+          打开用户详情
+        </Button>
       )}
+    </>
+  )
+  return (
+    <Drawer open={start !== null} onClose={onClose} title={title} width={640} extra={extra}>
+      <TraceProvider open={open} inDrawer>
+        {cur?.kind === 'ip' && (
+          <QueryView query={ip} rows={5} isEmpty={() => false} empty={null}>
+            {(p) => <IPBody p={p} onOpen={open} onLeave={leave} />}
+          </QueryView>
+        )}
+        {cur?.kind === 'account' && (
+          <QueryView query={acc} rows={5} isEmpty={() => false} empty={null}>
+            {(p) => <AccountBody p={p} onOpen={open} />}
+          </QueryView>
+        )}
+      </TraceProvider>
     </Drawer>
   )
 }
 
-function IPBody({ p, onOpen }: { p: IPProfile; onOpen: (t: ProfileTarget) => void }) {
+const LISTED_LABEL: Record<string, string> = { allow: '在订阅放行名单里', deny: '在订阅拦截名单里' }
+
+type Leave = (path: string, query?: Record<string, string>) => void
+
+function IPBody({ p, onOpen, onLeave }: { p: IPProfile; onOpen: (t: ProfileTarget) => void; onLeave: Leave }) {
   return (
     <div className={css.stack}>
       <KvList boxed>
@@ -58,7 +87,16 @@ function IPBody({ p, onOpen }: { p: IPProfile; onOpen: (t: ProfileTarget) => voi
         <KvRow label="网络">{NETWORK_KIND_LABEL[p.net.kind] ?? p.net.kind}{p.net.as_name ? `（AS${p.net.asn} ${p.net.as_name}）` : ''}{p.net.country ? ` · ${p.net.country}` : ''}</KvRow>
         <KvRow label="拉取（近 7 天）">{p.pulls} 次，失败 {p.failures} 次</KvRow>
         <KvRow label="首次 / 最近">{p.first ? formatDateTime(p.first) : '—'} / {p.last ? formatDateTime(p.last) : '—'}</KvRow>
-        <KvRow label="名单">{p.listed || '不在名单里'}</KvRow>
+        <KvRow
+          label="名单"
+          action={
+            <Button size="sm" variant="text" onClick={() => onLeave('/security/lists/lists')}>
+              管理名单
+            </Button>
+          }
+        >
+          {p.listed ? (LISTED_LABEL[p.listed] ?? p.listed) : '不在名单里'}
+        </KvRow>
       </KvList>
       <Card title="拉取记录关联的账号" subtitle="账号是订阅属主，不一定是使用者" flush>
         <Table<IPProfile['accounts'][number]>
@@ -72,6 +110,7 @@ function IPBody({ p, onOpen }: { p: IPProfile; onOpen: (t: ProfileTarget) => voi
           ]}
         />
       </Card>
+      <RecentActions ip={p.ip} onLeave={onLeave} />
       <Card title="客户端" flush>
         <p className={css.reasonRow}>{p.families.length ? p.families.map((f) => `${f.name} ${f.n}`).join(' · ') : '没有记录'}</p>
       </Card>
@@ -79,6 +118,48 @@ function IPBody({ p, onOpen }: { p: IPProfile; onOpen: (t: ProfileTarget) => voi
       {p.node && <NodeIPCard node={p.node} onOpen={onOpen} />}
       <EventList events={p.events} />
     </div>
+  )
+}
+
+/** 这个 IP 上的登录、注册、下单、支付、后台操作等（审计），拉取与防御事件各有自己的卡 */
+function RecentActions({ ip, onLeave }: { ip: string; onLeave: Leave }) {
+  const q = useIPRecentActions(ip)
+  const columns: TableColumn<AccessItem>[] = [
+    { key: 'at', header: '时间', hideOnMobile: true, width: '140px', render: (e) => <span className={css.mono}>{formatDateTime(e.occurred_at)}</span> },
+    { key: 'action', header: '操作', render: (e) => <>{actionLabel(e.action ?? '')}<small className="m-only">{formatDateTime(e.occurred_at)}</small></> },
+    {
+      key: 'account',
+      header: '账号',
+      render: (e) => {
+        const a = accessAccount(e)
+        return <>{a.prefix}<AccountLink id={a.userId} email={a.label} /></>
+      },
+    },
+    {
+      key: 'outcome',
+      header: '结果',
+      width: '90px',
+      render: (e) => {
+        const tone = accessTone(e)
+        return tone === 'bad' || tone === 'warn' ? <Tag tone={tone === 'bad' ? 'danger' : 'warn'}>{accessOutcomeLabel(e)}</Tag> : accessOutcomeLabel(e)
+      },
+    },
+  ]
+  return (
+    <Card
+      title="最近操作"
+      subtitle="登录、注册、下单、支付等，最近 20 条"
+      extra={
+        <Button size="sm" variant="text" onClick={() => onLeave('/security/logs/access', { ip })}>
+          全部记录
+        </Button>
+      }
+      flush
+    >
+      <QueryView query={q} rows={3} isEmpty={(d) => d.length === 0} empty={<p className={css.reasonRow}>这个 IP 上没有操作记录</p>}>
+        {(rows) => <Table label="这个 IP 的最近操作" rows={rows} rowKey={(e) => `${e.occurred_at}|${e.action ?? ''}|${e.request_id ?? ''}|${e.user_id ?? e.target_user_id ?? ''}`} columns={columns} />}
+      </QueryView>
+    </Card>
   )
 }
 

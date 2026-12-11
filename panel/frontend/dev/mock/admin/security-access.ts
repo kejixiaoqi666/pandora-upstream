@@ -188,7 +188,7 @@ const CATEGORY_RULES: ReadonlyArray<readonly [string, readonly string[]]> = [
 
 const categoryOf = (action: string) => CATEGORY_RULES.find(([, ps]) => ps.some((p) => action.startsWith(p)))?.[0] ?? 'other'
 
-const KNOWN_CATEGORIES = new Set([...CATEGORY_RULES.map(([c]) => c), 'other', 'subscribe', 'blocked'])
+const KNOWN_CATEGORIES = new Set([...CATEGORY_RULES.map(([c]) => c), 'other', 'subscribe', 'blocked', 'audit'])
 
 /** 防御中心拦下的请求（访问日志「被拦截」一路，照 Go security 的 HitEvents）：guard.ts 登记，这里不反向 import */
 export interface GuardHit {
@@ -260,7 +260,8 @@ export function accessList(ctx: MockContext, exportAll = false): MockResult {
   const items: Array<Record<string, string | null | boolean> & { occurred_at: string }> = []
   if (category !== 'subscribe' && category !== 'blocked') {
     for (const r of audit) {
-      if (category && categoryOf(r.action) !== category) continue
+      // audit = 只看审计一路（IP 画像的「最近操作」），不按分类筛
+      if (category && category !== 'audit' && categoryOf(r.action) !== category) continue
       if (ip && r.source_ip !== ip) continue
       if (!auditUserHit(r)) continue
       if (outcome && !(outcome === 'error' ? r.outcome !== 'success' : r.outcome === outcome)) continue

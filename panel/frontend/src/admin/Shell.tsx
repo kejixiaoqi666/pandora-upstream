@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { navigate, parseHash, useHashLocation } from '../core/router'
 import { useFocusParam } from './focus-param'
 import { installSnapshot } from '../core/snapshot'
@@ -10,7 +10,7 @@ import { ChangePasswordDialog } from './ChangePasswordDialog'
 import { MySubscriptionDialog } from './MySubscriptionDialog'
 import { CommandPalette } from './CommandPalette'
 import { ADMIN_IDLE_MS, startIdleWatch } from './idle'
-import { cx, PageActionsProvider } from './kit'
+import { cx, PageActionsProvider, TraceProvider, type TraceTarget } from './kit'
 import {
   hasOwnHead,
   isDetailRoute,
@@ -64,6 +64,9 @@ function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   return target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
 }
+// 溯源卡（IpLink / AccountLink 原地弹出）随安全模块的分包按需加载，第一次点开时才取
+const ProfileDrawer = lazy(() => import('./screens/guard/ProfileDrawer').then((m) => ({ default: m.ProfileDrawer })))
+
 export function Shell() {
   return (
     <HoldDangerConfirms value={true}>
@@ -91,6 +94,7 @@ function ShellFrame() {
   const [telegram, setTelegram] = useState(false)
   const [twoFactor, setTwoFactor] = useState(false)
   const [mySub, setMySub] = useState(false)
+  const [trace, setTrace] = useState<TraceTarget | null>(null)
 
   // 页头插槽（见 kit/PageActions）：手机上操作格换成顶栏右侧那格，标题行整行隐藏
   const [headActions, setHeadActions] = useState<HTMLElement | null>(null)
@@ -111,6 +115,7 @@ function ShellFrame() {
     savedScroll.set(prevPath, panelEl()?.scrollTop ?? 0)
     setPrevPath(location.path)
     setDrawer(false)
+    setTrace(null)
   }
 
   const navOpen = narrow && drawer
@@ -214,6 +219,7 @@ function ShellFrame() {
 
   return (
     <PageActionsProvider slots={slots}>
+    <TraceProvider open={setTrace}>
       <div className={css.frame}>
         <Sidebar
           current={route.module}
@@ -279,7 +285,13 @@ function ShellFrame() {
         <TelegramBindDialog open={telegram} onClose={() => setTelegram(false)} />
         <TwoFactorDialog open={twoFactor} onClose={() => setTwoFactor(false)} />
         <MySubscriptionDialog open={mySub} onClose={() => setMySub(false)} />
+        {trace && (
+          <Suspense fallback={null}>
+            <ProfileDrawer start={trace} onClose={() => setTrace(null)} />
+          </Suspense>
+        )}
       </div>
+    </TraceProvider>
   </PageActionsProvider>
   )
 }

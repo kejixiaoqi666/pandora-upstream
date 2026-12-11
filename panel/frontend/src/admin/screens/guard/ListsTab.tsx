@@ -6,7 +6,7 @@ import { noContent } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, HoldButton, Input, Menu, Modal, Pager, QueryView, SearchField, Select, Table, Tag, TextArea, Toolbar, useToast, type TableColumn } from '../../../ui'
 import { useFailure, useGuardRules, useIntentKey, useInvalidateGuard } from './queries'
-import { useNow } from '../../kit'
+import { IpLink, useNow } from '../../kit'
 import {
   ACTION_LABEL,
   addBody,
@@ -52,7 +52,7 @@ export function ListsTab() {
   const now = useNow()
 
   const columns: TableColumn<GuardRule>[] = [
-    { key: 'value', header: '内容', render: (r) => <span className={`${css.mono} ${css.ellipsis}`} title={r.kind === 'token' ? '令牌只存哈希' : r.value}>{ruleValueText(r)}</span> },
+    { key: 'value', header: '内容', render: (r) => <span className={`${css.mono} ${css.ellipsis}`} title={r.kind === 'token' ? '令牌只存哈希' : r.value}>{r.kind === 'ip' ? <IpLink ip={r.value} /> : ruleValueText(r)}</span> },
     { key: 'kind', header: '类型', width: '150px', hideOnMobile: true, render: (r) => <span className={css.muted}>{KIND_LABEL[r.kind]}</span> },
     { key: 'action', header: '动作', width: '72px', render: (r) => <Tag tone={r.action === 'deny' ? 'danger' : 'neutral'}>{ACTION_LABEL[r.action]}</Tag> },
     { key: 'scope', header: '范围', width: '110px', hideOnMobile: true, render: (r) => SCOPE_LABEL[r.scope] },

@@ -106,6 +106,10 @@ func higherRisk(a, b string) string {
 // 行的动作是 guard.<范围>（subscription / site），结果是处置（blocked / honeypot / challenged），Reason 是命中原因。
 const accessBlocked = "blocked"
 
+// accessAuditOnly 只看审计那一路（各类操作），不并订阅拉取与被拦截：后台 IP 画像的「最近操作」用，
+// 拉取与防御事件画像里另有，混进来会被高频拉取挤掉登录、下单这些（2026-12-11）。
+const accessAuditOnly = "audit"
+
 // accessMaxOffset 是访问明细最多往后翻的条数（加上每页上限 200 不超过 audit 单次最多取的 10000 行）。
 const accessMaxOffset = 9800
 
@@ -145,7 +149,7 @@ func (s *Service) AccessLog(ctx context.Context, q AccessLogQuery) ([]AccessItem
 	outcome := strings.ToLower(strings.TrimSpace(q.Outcome))
 
 	include, exclude, known := auditCategoryFilter(category)
-	if !known && category != "subscribe" && category != accessBlocked {
+	if !known && category != "subscribe" && category != accessBlocked && category != accessAuditOnly {
 		return nil, errs.Invalid(map[string]string{"category": "不认识的分类"})
 	}
 	switch outcome {

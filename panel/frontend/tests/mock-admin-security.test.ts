@@ -75,6 +75,10 @@ describe('mock api · admin security and operations', () => {
     const expired = (await byCategory('order')).find((i) => i.action === 'order.expired')!
     expect(expired).not.toHaveProperty('ip')
     expect(expired).not.toHaveProperty('user_id')
+    // audit（溯源卡「最近操作」）：只有审计一路，各分类都在，不混拉取与被拦截
+    const auditOnly = await byCategory('audit')
+    expect(auditOnly.some((i) => i.category === 'login') && auditOnly.some((i) => i.category === 'payment')).toBe(true)
+    expect(auditOnly.some((i) => i.category === 'subscribe' || i.category === 'blocked')).toBe(false)
 
     expect(await json(await call('GET', '/v1/access-log?category=http'))).toMatchObject({ error: { fields: { category: '不认识的分类' } } })
     expect(await json(await call('GET', '/v1/access-log?outcome=ok'))).toMatchObject({ error: { fields: { outcome: expect.any(String) } } })

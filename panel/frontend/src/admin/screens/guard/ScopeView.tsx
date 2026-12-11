@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
-import { href, navigate } from '../../../core/router'
+import { navigate } from '../../../core/router'
 import { useMutation } from '@tanstack/react-query'
 import { useApi } from '../../../shell/runtime'
 import { Card, Menu, Pager, QueryView, Segmented, Select, StatStrip, Table, Tag, useToast, type TableColumn } from '../../../ui'
-import { IpLink, StatusBanner } from '../../kit'
+import { AccountLink, IpLink, StatusBanner } from '../../kit'
 import { countText, hitCount, modeBanner, rates, rateText, reasonLabel, reasonRows, trendBars, VERDICT_LABEL, VERDICT_TONE } from './logic'
 import { useFailure, useGuardEvents, useGuardOverview, useIntentKey, useInvalidateGuard } from './queries'
 import { addRulesResponse, type GuardEvent, type RuleAction, type ScopeStats } from './schemas'
@@ -168,9 +168,7 @@ function Events({ scope }: { scope: Scope }) {
       header: '账号',
       render: (e) =>
         e.user_id ? (
-          <a className={`${css.link} ${css.ellipsis}`} href={href('/security/todo/trace', { account: e.user_id })} title={`溯源 ${e.email || e.user_id}`}>
-            {e.email || '已注销的账号'}
-          </a>
+          <AccountLink id={e.user_id} email={e.email} fallback="已注销的账号" className={`${css.link} ${css.ellipsis}`} />
         ) : (
           <span className={`${css.mono} ${css.muted}`}>{e.token_hash ? `${e.token_hash}…` : '—'}</span>
         ),

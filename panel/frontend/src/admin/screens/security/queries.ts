@@ -46,6 +46,17 @@ export function useAccessLog(filter: AccessFilter, offset: number, tail: boolean
   })
 }
 
+/** 溯源卡「最近操作」：这个 IP 上最近 20 条审计事件（category=audit：登录、注册、下单、支付、后台操作等，不含拉取与被拦截），不轮询 */
+export function useIPRecentActions(ip: string | null) {
+  const api = useApi()
+  const query = { limit: 20, category: 'audit', ip: ip ?? '' }
+  return useQuery({
+    queryKey: [...SK, 'access', query],
+    queryFn: ({ signal }) => api.get('v1/access-log', accessResponse, { query, signal }).then((r) => r.items),
+    enabled: ip !== null,
+  })
+}
+
 /** 关联团伙：近 90 天整窗计算，不轮询、5 分钟新鲜 */
 export function useRings() {
   const api = useApi()

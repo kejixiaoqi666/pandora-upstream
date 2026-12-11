@@ -65,7 +65,7 @@ func TestPGAccessLogBlocked(t *testing.T) {
 	}
 
 	before := fb.calls
-	for _, q := range []AccessLogQuery{{Category: "login"}, {Category: "subscribe"}, {Outcome: "success"}, {Outcome: "denied"}} {
+	for _, q := range []AccessLogQuery{{Category: "login"}, {Category: "subscribe"}, {Category: "audit"}, {Outcome: "success"}, {Outcome: "denied"}} {
 		if _, err := e.svc.AccessLog(actx, q); err != nil {
 			t.Fatal(err)
 		}

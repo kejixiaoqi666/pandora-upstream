@@ -4,7 +4,7 @@ import { formatDateTime } from '../../../core/format'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Card, Pager, QueryView, Select, StatStrip, Table, type TableColumn } from '../../../ui'
-import { Callout } from '../../kit'
+import { AccountLink, Callout, IpLink } from '../../kit'
 import { DebouncedInput } from './DebouncedInput'
 import { requestCorrelation } from './request-correlation'
 import { RequestLookup } from './RequestLookup'
@@ -62,7 +62,7 @@ function HistoryList({ query, go }: { query: URLSearchParams; go: (changes: Reco
         return <span className={css.ellipsis} title={correlation.title}>{correlation.short}</span>
       },
     },
-    { key: 'source', header: '账号与来源', render: (r) => <><span>{sourceText(r.ip, r.source_quality)}</span>{r.user_id && <div><a className={css.link} href={href('/security/todo/trace', { account: r.user_id })}>{r.email || '账号'}</a></div>}{r.ip && (r.source_quality === 'recorded' || r.source_quality === 'private') && <div><a className={css.link} href={href('/security/todo/trace', { ip: r.ip })}>查看 IP 画像</a></div>}</> },
+    { key: 'source', header: '账号与来源', render: (r) => <><span>{sourceText(r.ip, r.source_quality)}</span>{r.user_id && <div><AccountLink id={r.user_id} email={r.email} fallback="账号" className={css.link} /></div>}{r.ip && (r.source_quality === 'recorded' || r.source_quality === 'private') && <div><IpLink ip={r.ip} className={css.link}>查看 IP 画像</IpLink></div>}</> },
     { key: 'summary', header: '历史记录', render: (r) => <><span className={detailCss.content}>{r.summary}</span><small className="m-only">{formatDateTime(r.at)}</small><small className="m-only">{requestCorrelation(r.request_id).short}</small></> },
   ]
   return (

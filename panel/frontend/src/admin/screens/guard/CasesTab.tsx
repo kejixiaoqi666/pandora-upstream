@@ -7,6 +7,7 @@ import { Button, Card, ConfirmModal, Drawer, FilterTabs, Pager, QueryView, Selec
 import { useCaseDetail, useCaseDiff, useCases } from './behavior-queries'
 import { caseSchema, snapshotSchema, type GuardCase } from './behavior-schemas'
 import { CASE_STATUS, diffValue, evidenceText } from './behavior-logic'
+import { AccountLink } from '../../kit'
 import { ProfileDrawer, type ProfileTarget } from './ProfileDrawer'
 import { useFailure, useIntentKey, useInvalidateGuard } from './queries'
 import css from './guard.module.css'
@@ -31,7 +32,7 @@ export function CasesTab() {
         </button>
       ),
     },
-    { key: 'email', header: '账号', hideOnMobile: true, render: (c) => <span className={css.muted}>{c.email}</span> },
+    { key: 'email', header: '账号', hideOnMobile: true, render: (c) => <AccountLink id={c.user_id} email={c.email} className={css.muted} /> },
     { key: 'status', header: '状态', width: '90px', render: (c) => <Tag tone={STATUS_TONE[c.status] ?? 'neutral'}>{CASE_STATUS[c.status] ?? c.status}</Tag> },
     { key: 'snaps', header: '快照', width: '70px', hideOnMobile: true, render: (c) => c.snapshots },
     { key: 'at', header: '更新', width: '168px', hideOnMobile: true, render: (c) => <span className={css.time}>{formatDateTime(c.updated_at)}</span> },

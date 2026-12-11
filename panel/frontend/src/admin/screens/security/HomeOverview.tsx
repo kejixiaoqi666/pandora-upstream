@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { formatCount, relativeTime } from '../../../core/format'
 import { href, type RouteQuery } from '../../../core/router'
 import { Card, QueryView, Segmented } from '../../../ui'
-import { Fold, useNow } from '../../kit'
+import { AccountLink, Fold, IpLink, useNow } from '../../kit'
 import { useGuardOverview, useGuardTop } from '../guard/queries'
 import { barPct, homeReasons, homeTotals, type HomeReason } from './home'
 import css from './home.module.css'
@@ -94,9 +94,7 @@ function Ranks({ hours, reasons }: { hours: number; reasons: HomeReason[] }) {
                   <ol className={css.list}>
                     {tp.accounts.slice(0, 5).map((a) => (
                       <li key={a.user_id} className={css.row}>
-                        <a className={css.name} href={href('/security/todo/trace', { account: a.user_id })} title={`溯源 ${a.email || a.user_id}${a.tokens > 1 ? `（${a.tokens} 个链接被拦）` : ''}`}>
-                          {a.email || '已注销的账号'}
-                        </a>
+                        <AccountLink id={a.user_id} email={a.email} fallback="已注销的账号" className={css.name} />
                         <span className={css.n} title={`最近一次 ${relativeTime(a.last, now)}`}>
                           {formatCount(a.hits)}
                         </span>
@@ -116,10 +114,10 @@ function Ranks({ hours, reasons }: { hours: number; reasons: HomeReason[] }) {
                   <ol className={css.list}>
                     {tp.ips.slice(0, 5).map((p) => (
                       <li key={p.ip} className={css.row}>
-                        <a className={`${css.name} ${css.mono}`} href={href('/security/todo/trace', { ip: p.ip })} title={`溯源 ${p.ip}${p.geo ? ` · ${p.geo}` : ''}`}>
+                        <IpLink ip={p.ip} className={`${css.name} ${css.mono}`}>
                           {p.ip}
                           {p.geo && <span className={css.geo}> · {p.geo}</span>}
-                        </a>
+                        </IpLink>
                         <span className={css.n} title={`最近一次 ${relativeTime(p.last, now)}`}>
                           {formatCount(p.hits)}
                         </span>

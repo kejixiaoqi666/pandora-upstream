@@ -4,6 +4,7 @@ import { formatDateTime } from '../../../core/format'
 import { noContent } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, Checkbox, Input, Menu, Modal, QueryView, Table, Tag, TextArea, Toolbar, useToast, type TableColumn } from '../../../ui'
+import { AccountLink } from '../../kit'
 import { GK, useFailure, useIntentKey, useInvalidateGuard } from './queries'
 import { baitsText, joinResultText, localToRFC3339, parseBaits, parseUIDs } from './watch-logic'
 import {
@@ -282,7 +283,7 @@ function WindowModal({ groups, onClose }: { groups: WatchGroup[]; onClose: () =>
   const insiders = rows?.rows.filter((r) => r.insider).length ?? 0
   const cols: TableColumn<WatchCandidate>[] = [
     { key: 'uid', header: '订阅号', width: '90px', render: (r) => <span className={css.mono}>{r.uid}</span> },
-    { key: 'email', header: '账号', render: (r) => <span className={css.ellipsis}>{r.email || '—'} {r.reseller && <Tag tone="warn">分销</Tag>} {r.insider && <Tag tone="danger">内鬼组</Tag>}</span> },
+    { key: 'email', header: '账号', render: (r) => <span className={css.ellipsis}><AccountLink id={r.user_id} email={r.email} /> {r.reseller && <Tag tone="warn">分销</Tag>} {r.insider && <Tag tone="danger">内鬼组</Tag>}</span> },
     { key: 'pulls', header: '拉取', width: '64px', render: (r) => r.pulls },
     { key: 'ips', header: 'IP 数', width: '64px', hideOnMobile: true, render: (r) => r.ips },
     { key: 'group', header: '所在组', width: '120px', hideOnMobile: true, render: (r) => <span className={css.muted}>{r.group_name || '—'}</span> },
@@ -366,7 +367,7 @@ function MembersModal({ group, onClose }: { group: WatchGroup; onClose: () => vo
   const cols: TableColumn<WatchMember>[] = [
     { key: 'pick', header: <Checkbox aria-label="全选" checked={all} indeterminate={picked.size > 0 && !all} onChange={() => setPicked(all ? new Set() : new Set(members.map((m) => m.subscription_id)))} />, width: '44px', render: (m) => <Checkbox aria-label={`选中订阅 ${m.uid}`} checked={picked.has(m.subscription_id)} onChange={() => toggle(m.subscription_id)} /> },
     { key: 'uid', header: '订阅号', width: '90px', render: (m) => <span className={css.mono}>{m.uid}</span> },
-    { key: 'email', header: '账号', render: (m) => <span className={css.ellipsis}>{m.email || '—'} {m.reseller && <Tag tone="warn">分销</Tag>}</span> },
+    { key: 'email', header: '账号', render: (m) => <span className={css.ellipsis}><AccountLink id={m.user_id} email={m.email} /> {m.reseller && <Tag tone="warn">分销</Tag>}</span> },
     { key: 'at', header: '入组时间', width: '168px', hideOnMobile: true, render: (m) => <span className={css.time}>{formatDateTime(m.joined_at)}</span> },
   ]
   const busy = release.isPending || promote.isPending
