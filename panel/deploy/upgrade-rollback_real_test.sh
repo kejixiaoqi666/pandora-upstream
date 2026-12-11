@@ -95,6 +95,11 @@ make_tree() {
       rel="${f#"$t"/deploy/}"
       [ ! -f "$REPO/panel/deploy/$rel" ] || install -m "$(stat -c %a "$f")" "$REPO/panel/deploy/$rel" "$f"
     done < <(find "$t/deploy" -type f)
+    # 底包之后才加进发布包的脚本（build-release.sh 的 release_scripts，如 error-groups.sh）：新版的包里也要有，
+    # 不然新版 install.sh 在起服务之前就因「发布目录缺少」退出
+    for f in $(sed -n '/^release_scripts=(/,/^)/p' "$REPO/panel/deploy/build-release.sh" | sed '1d;$d'); do
+      [ -f "$t/deploy/$f" ] || install -m 0755 "$REPO/panel/deploy/$f" "$t/deploy/$f"
+    done
   fi
   "$t/bin/pandora" migrate manifest >"$t/deploy/MIGRATE-MANIFEST"
   printf 'PANDORA_RELEASE_VERSION=%s\n' "$ver" >"$t/deploy/release-artifact.env"
