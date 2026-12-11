@@ -56,7 +56,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 
 | 要做什么 | 照什么做 |
 |---|---|
-| 新模块的 handler / service / repo | `panel/internal/module/reseller/model/model.go`、`panel/internal/module/reseller/repo/repo.go`（唯一用 GORM）、`panel/internal/module/reseller/service/service.go`（`New` 与 `Deps` 端口）、`panel/internal/module/reseller/handler/handler.go`（DTO 与路由）；装配在 `panel/internal/app/wire.go`；加完跑 `go run ./tools/depguardgen` |
+| 新模块的 handler / service / repo | `panel/internal/module/reseller/model/model.go`、`panel/internal/module/reseller/repo/repo.go`（唯一用 GORM）、`panel/internal/module/reseller/service/service.go`（`New` 与 `Deps` 端口）、`panel/internal/module/reseller/handler/handler.go`（DTO 与路由）；装配在 `panel/internal/app/wire.go`；加完跑 `go run ./tools/depguardgen`，并把模块名归进 `.agents/skills/release/release.sh` 守护期清单的 `GUARD_FULL_MODULES`（碰认证、钱、节点）或 `GUARD_SHORT_MODULES`（其余），没归档的按满守算 |
 | PG 用例 | `panel/internal/module/reseller/service/service_pg_test.go`，规矩见 `.agents/rules/panel-pg-tests.md` |
 | 给已有表加一列 | `panel/db/migrations/00216_reseller_telegram_url.sql`；取号 `bash .agents/skills/new-migration/scripts/next-number.sh`，做法见 new-migration skill |
 | 后台页面 | `panel/frontend/src/admin/screens/marketing/`：`Coupons.tsx` 加同目录的 `queries.ts`、`schemas.ts`、`logic.ts` 与 `*.test.ts`；假后端 `panel/frontend/dev/mock/admin/marketing.ts` |
@@ -78,7 +78,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 
 设定时任务、webhook、插件，或改常驻线程的流程时照这四条（xiaobai 2026-12-11 定，依据 Amp 文档的线程、定时任务、自动化与插件 API）：
 
-1. 重复跑的定时任务默认 `run_mode: fresh`，每次开新线程，不叫醒同一个旧线程。跨次要记的状态放仓库或面板机（标签、文件、库），不靠聊天记录；提示写全，新线程只读提示就能做。一件活给自己设的一次性等待（如升级线程 25 分钟后的 `deploy.sh wait`）不算。
+1. 重复跑的定时任务默认 `run_mode: fresh`，每次开新线程，不叫醒同一个旧线程。跨次要记的状态放仓库或面板机（标签、文件、库），不靠聊天记录；提示写全，新线程只读提示就能做。一件活给自己设的一次性等待（如升级线程守护期结束时的 `deploy.sh wait`）不算。
 2. 只是知会的消息（「没事」「看着正常」、什么都不改变的复查结果）不发给常驻线程，只发要它决定或动手的。
 3. 告警与通知先在插件代码里过滤：自测、自己恢复的不叫醒 AI；真要干活就用 `createThread` 开新线程做，不在常驻线程里做。
 4. 线程活干完就归档自己（什么算干完见全局 AGENTS.md「线程收尾」），不留着接无关的活。常驻线程不归档，无关的活同样交给新线程。

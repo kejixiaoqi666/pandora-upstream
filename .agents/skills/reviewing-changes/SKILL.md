@@ -51,6 +51,8 @@ pandora 的审查都走这里，分三种。三种共用三条规矩：**写代�
 - 部署、发版与生产：`panel/deploy/`、`get.sh`、`.github/workflows/release.yml`、安装器，release skill 的 `release.sh`，prod-ops skill 连生产的脚本（`connect.sh`、`check.sh`、`deploy.sh`），要在生产上执行的修数据 SQL（data-repair skill）。
 - 密钥与安全防护：幂等缓存、日志、错误响应里会不会带出令牌、口令、后台前缀；限流、CORS 与安全响应头、对外发起的请求、上传与路径拼接；提交闸门 `.githooks/`、`.gitleaks.toml`。
 
+新增 `panel/internal/module/<模块>` 的改动，不论承重与否，合进 `dev` 前都查它有没有归进 `.agents/skills/release/release.sh` 的守护期清单（用户 2026-12-11 定）：碰认证、钱、节点的进 `GUARD_FULL_MODULES`，其余进 `GUARD_SHORT_MODULES`。没归档的发版时按满守算，不会漏守，但每版白守 25 分钟；归错进短守的，碰钱、认证的版本就少守了。走合入前审查的，把这一条写进给 oracle 的说明。
+
 普通改动不审：说明、规则、skill、`LESSONS.md`、注释；界面文案与样式；只加或改测试、不动被测代码的；上面以外的 workflow 与脚本；不碰上面领域的功能代码。拿不准算不算承重时按承重算。
 
 常拿不准的几种，照这样判：

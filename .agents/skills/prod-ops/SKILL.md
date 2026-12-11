@@ -105,13 +105,13 @@ mkdir -p .amp/in/orb-backup/tickets && ssh prod-ro 'bash -s -- image <附件 id>
 - `rollback`：切到生产现在装着的版本（`deploy.sh status` 打出的程序版本）。
 - `status`、还不知道生产版本时：切到最新一个已发布的 Release（`gh release view --json tagName -q .tagName`）。
 
-`deploy.sh` 跟着脚本跑完就绪与观察窗口（5 分钟）就返回，不干等守护期（用户 2026-12-10 定，仿 Amp「不干等」）：退出码 5 表示观察窗口过了、守护期（25 分钟）开始，由面板机上的临时单元自己盯、出事自己回滚（判据与回滚本来就在 `upgrade.sh` 里，线程等着时什么也不判），之后用 `deploy.sh wait <单元名>`（退出码 5 那一行打出的单元）跟到结束、按结论退出；守护期设成 0（只改前端页面的版本带 `PANDORA_UPGRADE_GUARD_SECONDS=0`，release skill 第 3 节）时没有 5，跟到结束。最终退出码 0 成功，2 出事、已自动回滚，3 守护期里不健康而回滚要退迁移、或自动回滚退不动迁移（服务已重新起来），交给下面「发布后复查」处理；4 忙：节点的一波还在观察（变更标记 `/var/lib/pandora-upgrade/change-in-progress` 没到期）或另一个升级在跑，什么都没动，用一次性日程 20 分钟后再跑。
+`deploy.sh` 跟着脚本跑完就绪与观察窗口（5 分钟）就返回，不干等守护期（用户 2026-12-10 定，仿 Amp「不干等」）：退出码 5 表示观察窗口过了、守护期开始（满守 25 分钟、短守 10 分钟，按 release.sh 摘要的「守护期：」一行带 `PANDORA_UPGRADE_GUARD_SECONDS`，release skill 第 1 节），由面板机上的临时单元自己盯、出事自己回滚（判据与回滚本来就在 `upgrade.sh` 里，线程等着时什么也不判），之后用 `deploy.sh wait <单元名>`（退出码 5 那一行打出的单元）跟到结束、按结论退出；守护期设成 0（只改前端页面的版本）时没有 5，跟到结束。最终退出码 0 成功，2 出事、已自动回滚，3 守护期里不健康而回滚要退迁移、或自动回滚退不动迁移（服务已重新起来），交给下面「发布后复查」处理；4 忙：节点的一波还在观察（变更标记 `/var/lib/pandora-upgrade/change-in-progress` 没到期）或另一个升级在跑，什么都没动，用一次性日程 20 分钟后再跑。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/deploy.sh status          # 先看现状：程序、迁移版本、安装记录、快照（能不能 rollback）
 bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
-bash .agents/skills/prod-ops/deploy.sh wait <单元名>   # 退出码 5 之后（一次性日程 25 分钟后）：跟到守护期结束，按结论退出
+bash .agents/skills/prod-ops/deploy.sh wait <单元名>   # 退出码 5 之后（一次性日程在守护期结束时：满守 25 分钟后、短守 10 分钟后）：跟到守护期结束，按结论退出
 ```
 
 **升级期间别的事照常做。** 生产变更锁（`/run/pandora-upgrade.lock` 与变更标记，见 release skill 第 4 节）只挡另一件生产变更：另一次面板 upgrade、rollback、install，和节点的一波。只读巡检、开修复线程、改代码合 `dev`、跑 CI、`release.sh ship` 出下一版的包，都不受它挡，守护期里照常做。守护期里不叠着升下一版、不开节点的一波（下发）：出了事分不清是哪一件变更的错。节点轮次的健康闸在守护期里照判、绿灯分钟照数，只有面板重启的那两分钟不数（release skill 第 4 节）。
@@ -145,7 +145,7 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 
 ## 发布后复查
 
-`upgrade` 与 `install` 自己盯头 30 分钟（5 分钟观察窗口加 25 分钟守护期；只改前端页面的版本只有观察窗口），下面「什么时候自动回滚」的三条都由脚本每分钟判。`deploy.sh` 观察窗口过了就以 5 返回（升级线程照 release skill 第 3 节「在运维项目里」打 `prod-guard/`、通知改动的线程、开下一次发版运行，设一次性日程 25 分钟后跑 `deploy.sh wait <单元名>`），下面按 `wait`（或不守时 `deploy.sh` 自己）的最终退出码处理：
+`upgrade` 与 `install` 自己盯 5 分钟观察窗口加守护期（满守 25 分钟、短守 10 分钟、只改前端页面的不守，release skill 第 1 节），下面「什么时候自动回滚」的三条都由脚本每分钟判。`deploy.sh` 观察窗口过了就以 5 返回（升级线程照 release skill 第 3 节「在运维项目里」打 `prod-guard/`、通知改动的线程、开下一次发版运行，按守护期长短设一次性日程跑 `deploy.sh wait <单元名>`），下面按 `wait`（或不守时 `deploy.sh` 自己）的最终退出码处理：
 
 - 退出码 0：马上跑一次 `check.sh`，把结论报给用户，这次升级就算完（用户 12-11 定：不再设守护期之后 1 小时的复查）。之后新出现的报错由探测站的新报错推送叫醒报错分组（下面「每小时报错分组」），告警由每日巡检接住。
 - 退出码 2：已自动回滚。跑 `check.sh` 确认回滚后健康，`notify_user` 报版本、原因（`deploy.sh` 打出的日志），在开发项目开修复。

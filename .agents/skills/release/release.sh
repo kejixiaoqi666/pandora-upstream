@@ -4,7 +4,7 @@
 #   release.sh plan [提交]        只读。挑要发的提交：不给就从 dev 最新的推送头往回找第一个能过绿灯闸的
 #                                 （与 release.yml 的 preflight 跑同一个 .github/scripts/release-gate.sh，不等没跑完的 run）；
 #                                 上个 Release 以来只改了说明、skill、测试、CI 的（NO_RELEASE_PATHS）当没有新东西（退出码 3）；
-#                                 算下一个版本号，列出要发的提交、新迁移、生产上走 upgrade 还是 install、DB-IP 钉，
+#                                 算下一个版本号，列出要发的提交、新迁移、生产上走 upgrade 还是 install、守护期哪一档、DB-IP 钉，
 #                                 打印一页摘要。最后一行是 `ship <提交> <版本>`，原样交给下一步。
 #                                 同一时间只有一版在路上（用户 2026-12-10 定）：最新的 Release 还没有 prod/、prod-guard/、
 #                                 prod-failed/ 标签（出了包、还没升到生产或还在观察窗口里），或已推了更新的 v* 标签、
@@ -40,6 +40,25 @@ NO_RELEASE_PATHS=(
   ':(exclude).gitleaks.toml' ':(exclude).git-blame-ignore-revs' ':(exclude).gitignore'
 )
 RELEASE_CI_PATHS=(.github/workflows/release.yml .github/scripts/rollback-compat.sh)
+
+# 守护期分三档（用户 2026-12-11 定，为缩短两版间隔），按这一版改到的、进发布包的路径机械判定（summary 用）：
+#   满守 25 分钟：碰到下面任何一条，或走 install，或改了 RELEASE_CI_PATHS；
+#   不守：只改了 panel/frontend（只有嵌进程序的页面变了，守护期的判据看不出页面坏没坏）；
+#   短守 10 分钟：其余。
+# panel/internal/module 下每个模块都要归进 GUARD_FULL_MODULES 或 GUARD_SHORT_MODULES（新增模块时归档，审查时查，
+# 见根 AGENTS.md「照样板做」与 reviewing-changes skill）；没归档的按满守算，新的钱或认证模块不会默认落到短守
+GUARD_FULL_MODULES=(
+  node fleet usage security                                              # 节点端与节点通道（security 的节点防御经通道下发）
+  auth identity idempotency                                              # 认证与会话、幂等缓存
+  payment order ledger commission giftcard promo reseller catalog        # 钱
+)
+GUARD_SHORT_MODULES=(access appearance audit clientlog content notify realtime report settings subscription support webhook)
+GUARD_FULL_PATHS=(
+  panel/db pdnd nodeapi proto                                            # 迁移、节点端
+  panel/internal/pkg/authn panel/internal/pkg/jwtx panel/internal/pkg/crypto panel/internal/pkg/ratelimit   # 认证
+  panel/internal/pkg/money panel/internal/pkg/db panel/internal/pkg/tx panel/internal/pkg/redisx          # 钱与它的库底座
+  panel/go.mod panel/go.sum                                              # 依赖升级
+)
 
 fetch() {
   if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin; fi
@@ -86,22 +105,47 @@ summary() {
   if [ -n "$migs" ]; then echo "新迁移："; sed 's/^/  - /' <<<"$migs"; else echo "新迁移：无"; fi
   MIGS="$migs" INSTALL="$install$geo"
   if [ -n "$install$geo" ]; then
-    echo "生产：走 deploy.sh install（出事自动装回上一版；观察 5 分钟、守护 25 分钟）。原因："
+    echo "生产：走 deploy.sh install（出事自动装回上一版；观察 5 分钟，再按下面的守护期守）。原因："
     { [ -z "$install" ] || sed 's/^/  - /' <<<"$install"; [ -z "$geo" ] || echo "  - ip2region 换了钉"; }
   else
-    echo "生产：走 deploy.sh upgrade（先加密备份，观察 5 分钟、守护 25 分钟，不健康自动回滚）"
+    echo "生产：走 deploy.sh upgrade（先加密备份，观察 5 分钟，再按下面的守护期守，不健康自动回滚）"
   fi
-  # 只改了用户端与后台前端（发布包里只有嵌进程序的页面变了）：守护期的判据（重启、readyz、服务端报错暴增、节点在线）
-  # 看不出页面坏没坏，守着只占住生产，不守（用户 2026-12-10 定）。其余照常守 25 分钟
-  local changed
+  guard_tier "$base" "$sha" "$install$geo"
+}
+
+# 守护期哪一档（档位与判据见文件头 GUARD_*）。打印「守护期：…」一行与命中的路径，升级线程照它带 PANDORA_UPGRADE_GUARD_SECONDS
+guard_tier() {
+  local base="$1" sha="$2" install="$3" changed hits m
   changed="$(git diff --name-only "${base}" "${sha}" -- . "${NO_RELEASE_PATHS[@]}")"
-  # 出包用的 release.yml、rollback-compat.sh 在 NO_RELEASE_PATHS 排掉的 .github 里，改了它们包就不只是页面变了
-  if [ -n "$changed" ] && ! grep -qv '^panel/frontend/' <<<"$changed" \
-    && git diff --quiet "${base}" "${sha}" -- "${RELEASE_CI_PATHS[@]}"; then
+  # 出包用的 release.yml、rollback-compat.sh 在 NO_RELEASE_PATHS 排掉的 .github 里，单独算
+  hits="$(git diff --name-only "${base}" "${sha}" -- "${RELEASE_CI_PATHS[@]}"
+    git diff --name-only "${base}" "${sha}" -- "${GUARD_FULL_PATHS[@]}" \
+      "${GUARD_FULL_MODULES[@]/#/panel/internal/module/}" "${NO_RELEASE_PATHS[@]}"
+    # 没归档的模块按满守算
+    for m in $(sed -nE 's#^panel/internal/module/([^/]+)/.*#\1#p' <<<"$changed" | sort -u); do
+      [[ " ${GUARD_FULL_MODULES[*]} ${GUARD_SHORT_MODULES[*]} " == *" $m "* ]] \
+        || echo "panel/internal/module/${m}/（没归进 release.sh 的守护期清单，按满守算）"
+    done)"
+  hits="$(sed '/^$/d' <<<"$hits")"
+  if [ -n "$install" ] || [ -n "$hits" ]; then
+    echo "守护期：满守 25 分钟（升级时不带 PANDORA_UPGRADE_GUARD_SECONDS）。命中满守清单："
+    [ -z "$install" ] || echo "  - 走 install"
+    [ -z "$hits" ] || list_paths "$hits"
+  elif ! grep -qv '^panel/frontend/' <<<"$changed"; then
     echo "守护期：不守（只改了前端页面）：升级时带 PANDORA_UPGRADE_GUARD_SECONDS=0，只留 5 分钟观察窗口"
   else
-    echo "守护期：照常 25 分钟"
+    echo "守护期：短守 10 分钟（没碰满守清单）：升级时带 PANDORA_UPGRADE_GUARD_SECONDS=600"
+    # 前端以外的排前面：它们是不能「不守」的原因
+    [ -z "$changed" ] || list_paths "$(grep -v '^panel/frontend/' <<<"$changed"; grep '^panel/frontend/' <<<"$changed" || true)"
   fi
+}
+
+# 路径列表，最多列 15 条
+list_paths() {
+  local n
+  n="$(wc -l <<<"$1")"
+  head -n 15 <<<"$1" | sed 's/^/  - /'
+  [ "$n" -le 15 ] || echo "  - …（另有 $((n - 15)) 个）"
 }
 
 # 带迁移的版本怎么升（用户 2026-12-08 定：出事有自动回滚兜底，不再先问；只有不在事务里的迁移先问，中途失败会留下一半、
