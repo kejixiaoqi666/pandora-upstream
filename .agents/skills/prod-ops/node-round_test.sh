@@ -197,6 +197,11 @@ run status && grep -q '^ROUND_OLD=1' "$W/out" || fail "10b: status 应报旧轮�
 fresh
 sed -i 's/^WAVE=1$/WAVE=3/; s/^WAVE1_DONE=/WAVE3_DONE=/' "$G/round.env"; mv "$G/wave1" "$G/wave3"; mv "$G/base1.tsv" "$G/base3.tsv"
 tick; [ "$(kv "$G/gate.env" DUE_AT)" = $(( $(kv "$G/round.env" WAVE3_DONE) + 86400 )) ] || fail "11: 第 3 步应盯 24 小时：$(cat "$G/gate.env")"
+# 第 4 步（第 3 步时每个权限组留下的那台）：能开，升完后跟第 1、2 步一样绿满 30 分钟就到点，不再盯 24 小时
+printf '%s\n' "$C" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$NR" wave 4 >"$W/out" 2>&1 || fail "11: 第 4 步应能开：$(cat "$W/out")"
+run wave-done 4 || fail '11: 第 4 步 wave-done 应成功'
+tick; [ "$(verdict)" = ok ] && [ "$(kv "$G/gate.env" DUE_AT)" = $((T + 29 * 60)) ] || fail "11: 第 4 步应绿满 30 分钟到点：$(cat "$G/gate.env")"
+run status && grep -qx "WAVE4_IDS=$C" "$W/out" || fail "11: status 应报第 4 步的服务器：$(cat "$W/out")"
 
 # 12. 面板升级换包中途失败（dist-invalid）：不开新的一步；收轮不换 pending-dist、提示重装
 fresh

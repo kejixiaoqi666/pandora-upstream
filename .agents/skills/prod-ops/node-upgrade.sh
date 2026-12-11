@@ -18,8 +18,9 @@
 #                                           NODE_PILOT_IDS 的第一台，没设就挑覆盖协议与架构最多、用户不超过全部 10% 的一台）。
 #                                           这个版本失败过一次时要带 --retry 写明那次为什么不是版本的错（误判、工具问题），只许重试一次
 #   node-upgrade.sh round-next              到点就开下一步：第 1 步绿满 30 分钟开第 2 步（合计到一成），第 2 步绿满 30 分钟开第 3 步
-#                                           （其余全部），第 3 步升完再盯 24 小时收轮；没到点只说还差什么、几点到（退出码 0，
-#                                           「下一步：<北京时间>」那一行给日程用）
+#                                           （其余全部，但每个权限组留一台在线的旧版过晚高峰），第 3 步升完再盯 24 小时，
+#                                           再把留下的与这期间新上线的升了（第 4 步），绿满 30 分钟收轮（没有可升的就直接收轮）；
+#                                           没到点只说还差什么、几点到（退出码 0，「下一步：<北京时间>」那一行给日程用）
 #   node-upgrade.sh round-status            轮次与健康闸；健康闸定时器没了（面板机重启过）就重新起
 #   node-upgrade.sh round-resume [服务器 id…] 复核过健康闸的暂停（hold）不是版本的错：解除暂停，接着放量（这几台这一轮不再判影响用户的三项）
 #   node-upgrade.sh round-stop [服务器 id…]  停下这一轮：退回健康闸判坏的与给出的服务器，记这个版本失败与原因，收轮
@@ -523,6 +524,31 @@ run_wave() { # <n> <id>…
   say "第 $n 步升完，健康闸开始盯它们"
 }
 
+# 第 3 步留下不升的：每个权限组（node_pool_members）在第 3 步之后要还剩一台在线、不是这一版、不在这一步里的服务器，这样晚高峰里
+# 新版出了毛病，每组的用户还连得上一台旧版。已经有这样一台的组不用留；组里的服务器都升过了或都离线的留不了。
+# 贪心挑：每次留能顾到最多还没顾到的组的那台（一样多取 id 小的），直到每组都顾到
+pool_rows() { # ON_ERROR_STOP：查询出错（超时）时 psql 缺省照样退 0，空输出会被当成「没有权限组」而一个都不留
+  ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=20s' /opt/pandora/deploy/psql.sh -X -v ON_ERROR_STOP=1 -qtA -F '|'" <<'SQL'
+SELECT DISTINCT m.pool_id, n.server_id FROM node_pool_members m JOIN nodes n ON n.id = m.node_id
+WHERE n.deleted_at IS NULL AND n.serving_status = 'active' AND n.server_id IS NOT NULL;
+SQL
+}
+holdback_ids() { # <服务器列表 json> <pool_rows 的输出> <版本> <这一步的 id，一行一个> → 留下的 id，一行一个
+  jq -r --arg v "$3" --rawfile rows <(printf '%s\n' "$2") --rawfile want <(printf '%s\n' "$4") '
+    ($want | split("\n") | map(select(length > 0))) as $ids
+    | [.servers[] | select(.heartbeat_online and (.agent_version // "") != $v) | .id] as $old
+    | [$rows | split("\n")[] | select(length > 0) | split("|") | {pool: .[0], server: .[1]}]
+    | group_by(.pool) | map(map(.server))
+    | map(select((any(.[]; . as $s | ($old | index($s)) != null and ($ids | index($s)) == null) | not)
+                 and any(.[]; . as $s | ($ids | index($s)) != null))) as $need
+    | {need: $need, pick: []}
+    | until(.need == [];
+        ([.need[][] | select(. as $s | ($ids | index($s)) != null)] | group_by(.) | map({id: .[0], n: length})
+          | sort_by(-.n, .id) | .[0].id) as $p
+        | .pick += [$p] | .need |= map(select(index($p) == null)))
+    | .pick[]' <<<"$1"
+}
+
 # 这一轮能升的：后台显示「可升到」轮次锁定的那个版本的服务器 id
 round_targets() { # <服务器列表 json> <版本>
   jq -r --arg v "$2" '.servers[] | select(.upgrade.available and .upgrade.target_version == $v and .heartbeat_online) | .id' <<<"$1"
@@ -619,7 +645,7 @@ cmd_round_next() {
   local all ids=() total done_n want
   fetch_servers; all=$ALL
   mapfile -t ids < <(round_targets "$all" "${R[VERSION]}")
-  if [ "$wave" = 3 ] || [ ${#ids[@]} = 0 ]; then
+  if [ "$wave" = 4 ] || [ ${#ids[@]} = 0 ]; then
     round_sh end ok || die "收轮失败（node-round.sh end）"
     say "没升的服务器（离线、不支持在线升级、签名不对等，处理见 RUNBOOK 17.4、17.5，要问用户）："
     jq -r --arg v "${R[VERSION]}" '.servers[] | select(.status == "ready" and (.agent_version // "") != $v and (.upgrade.reason // "") != "serial_not_newer")
@@ -637,11 +663,23 @@ cmd_round_next() {
     total=$(( done_n + ${#ids[@]} ))
     want=$(( (total + 9) / 10 - done_n )); (( want >= 1 )) || want=1
     ids=("${ids[@]:0:$want}")
+  elif [ "$wave" = 2 ]; then
+    local rows keep=()
+    rows="$(pool_rows)" || die "读不出权限组里有哪些服务器"
+    mapfile -t keep < <(holdback_ids "$all" "$rows" "${R[VERSION]}" "$(printf '%s\n' "${ids[@]}")")
+    if [ ${#keep[@]} -gt 0 ]; then
+      say "留 ${#keep[@]} 台旧版过晚高峰（每个权限组一台，第 4 步再升）：$(for k in "${keep[@]}"; do jq -r --arg id "$k" '.servers[] | select(.id == $id) | .name' <<<"$all"; done | paste -sd '、' -)"
+      mapfile -t ids < <(printf '%s\n' "${ids[@]}" | grep -vxF -f <(printf '%s\n' "${keep[@]}") || true)
+    fi
+    [ ${#ids[@]} -gt 0 ] || die "第 3 步要升的服务器全被留下了（每个权限组都只剩这几台）：交 xiaobai 看要不要照旧全升" 3
   fi
   logout
   run_wave $((wave + 1)) "${ids[@]}"
-  if [ "$wave" = 1 ]; then say "结论：第 2 步升完；绿满 30 分钟后再跑 round-next"
-  else say "结论：第 3 步升完；再盯 24 小时，到点 round-next 收轮"; fi
+  case "$wave" in
+    1) say "结论：第 2 步升完；绿满 30 分钟后再跑 round-next" ;;
+    2) say "结论：第 3 步升完；再盯 24 小时，到点 round-next 升留下的（第 4 步），没有就收轮" ;;
+    *) say "结论：第 4 步升完；绿满 30 分钟后 round-next 收轮" ;;
+  esac
 }
 
 cmd_round_status() {

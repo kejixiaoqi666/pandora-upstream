@@ -12,8 +12,8 @@
 #                                                   （30 分钟里不到 20 个点）退出码 7、不开轮。
 #                                                   已有一轮、这个序号失败过两次：退出码 1；失败过一次要带 --retry 写明
 #                                                   为什么那次不是版本的错（误判、工具问题），只许重试这一次
-#   node-round.sh wave <n>                          第 n 步（1 一台、2 到一成、3 其余）的服务器 id 从标准输入读：按最近 30 分钟
-#                                                   的样本记基线；不够 20 个取样点时退出码 7（取样刚起来，过一阵再开）
+#   node-round.sh wave <n>                          第 n 步（1 一台、2 到一成、3 其余、4 第 3 步时每个权限组留下的那台）的服务器 id
+#                                                   从标准输入读：按最近 30 分钟的样本记基线；不够 20 个取样点时退出码 7（取样刚起来，过一阵再开）
 #   node-round.sh wave-done <n>                     第 n 步升完（node-upgrade.sh upgrade 以 0 结束），健康闸从此开始判它们
 #   node-round.sh resume [服务器 id…]                复核过「暂停」（hold）不是版本的错：清掉暂停，给出的服务器（缺省是被暂停的
 #                                                   那几台）这一轮不再判影响用户的三项；绿灯分钟从 0 重新数。判坏（bad）的不能 resume
@@ -45,7 +45,8 @@
 # bad 与 hold 一旦出现就留着（BAD_IDS、HOLD_IDS），直到 round-stop 或 resume：不会自己变回 ok 让放量接着走。
 # 发送速率只用同一台机器的相邻两点（开机秒数之差与时间差对得上）：一个服务器 id 下多台机器交替上报时，两台的累计字节互减会算出
 # 每秒几 TB，这种记为缺数据（12-10 第 1 波就是这样误判的）；金丝雀的发送速率缺数据时这一项不判。
-# 下一步到点：第 1、2 步升完后健康闸连续绿满 30 分钟；第 3 步升完后再盯 24 小时（DUE_AT 是这两个时刻），之后收轮。
+# 下一步到点：第 1、2、4 步升完后健康闸连续绿满 30 分钟；第 3 步升完后再盯 24 小时（DUE_AT 是这两个时刻）。第 3 步时每个权限组
+# 留一台旧版过晚高峰，24 小时后作为第 4 步升；没有留下的就在第 3 步盯完收轮。
 # 判坏或暂停的那一刻起 pandora-health.service，心跳马上带上 gate=bad|hold（healthcheck.sh），探测站叫醒值班线程。
 set -euo pipefail
 umask 022
@@ -243,7 +244,7 @@ cmd_start() {
 
 cmd_wave() {
   local n="${1:-}" ids t points
-  [[ "$n" =~ ^[123]$ ]] || die "只有第 1、2、3 步" 64
+  [[ "$n" =~ ^[1234]$ ]] || die "只有第 1、2、3、4 步" 64
   ids="$(grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || true)"
   [ -n "$ids" ] || die "没有读到服务器 id" 64
   round_lock
@@ -489,10 +490,10 @@ cmd_tick() {
     ok) green=$((green + 1)) ;;
     bad | hold) green=0 ;;
   esac
-  # 下一步到点的时刻：第 1、2 步绿满 30 分钟；第 3 步升完再盯 24 小时
+  # 下一步到点的时刻：第 1、2、4 步绿满 30 分钟；第 3 步升完再盯 24 小时
   done="$(kv "$DIR/round.env" "WAVE${wave}_DONE")"
   if [ "$verdict" = ok ] && [ -n "$done" ]; then
-    if [ "$wave" -lt 3 ]; then due=$(( green >= STEP_GREEN ? t : t + (STEP_GREEN - green) * 60 ))
+    if [ "$wave" != 3 ]; then due=$(( green >= STEP_GREEN ? t : t + (STEP_GREEN - green) * 60 ))
     else due=$((done + WATCH_SECONDS)); fi
   fi
   [ "$verdict" != ok ] || problems=""
@@ -523,7 +524,7 @@ cmd_status() {
   cat -- "$DIR/round.env"
   [ ! -f "$DIR/gate.env" ] || sed 's/^/GATE_/' "$DIR/gate.env"
   local i
-  for i in 1 2 3; do [ ! -f "$DIR/wave$i" ] || printf 'WAVE%s_IDS=%s\n' "$i" "$(paste -sd, "$DIR/wave$i")"; done
+  for i in 1 2 3 4; do [ ! -f "$DIR/wave$i" ] || printf 'WAVE%s_IDS=%s\n' "$i" "$(paste -sd, "$DIR/wave$i")"; done
 }
 
 case "${1:-}" in

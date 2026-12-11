@@ -50,7 +50,7 @@ if m:
         if st.get("leased") and sc.get("status_rc"):
             sys.exit(sc["status_rc"])
         if st.get("round") or sc.get("round_active"):
-            print("ROUND=active\nVERSION=v9\nSERIAL=9\nWAVE=%s\nWAVE1_DONE=1\nWAVE2_DONE=1\nWAVE3_DONE=1\nGREEN=%s\nWAVE1_IDS=%s" % (sc.get("wave", 1), sc.get("green", 0), sc.get("wave1_ids", "")))
+            print("ROUND=active\nVERSION=v9\nSERIAL=9\nWAVE=%s\nWAVE1_DONE=1\nWAVE2_DONE=1\nWAVE3_DONE=1\nWAVE4_DONE=1\nGREEN=%s\nWAVE1_IDS=%s" % (sc.get("wave", 1), sc.get("green", 0), sc.get("wave1_ids", "")))
             print("GATE_VERDICT=%s\nGATE_BAD=%s\nGATE_DUE_AT=%s\nGATE_AT=%d\nGATE_PROBLEMS=x" % (sc.get("gate", "ok"), sc.get("gate_bad", ""), sc.get("due", ""), int(time.time()) - sc.get("gate_age", 0)))
             if sc.get("old_round"):
                 print("ROUND_OLD=1")
@@ -75,8 +75,13 @@ if cmd.startswith("cat >") and ".retry" in cmd:
 if cmd.startswith("install -d"):
     sys.exit(0)
 if "-F '|'" in cmd:
-    sys.stdin.read()
-    for line in sc.get("coverage", []):
+    # 同一个 psql 口答两种查询：权限组里有哪些服务器（pools），与第 1 步挑服务器用的覆盖（coverage）
+    q = sys.stdin.read()
+    if "node_pool_members" in q and sc.get("pools_error"):
+        # 像真 psql：查询出错时只有带 ON_ERROR_STOP=1 才退非零，否则报错后照样退 0、没有输出
+        print("ERROR:  canceling statement due to statement timeout", file=sys.stderr)
+        sys.exit(3 if "ON_ERROR_STOP=1" in cmd else 0)
+    for line in sc.get("pools" if "node_pool_members" in q else "coverage", []):
         print(line)
     sys.exit(0)
 if any(a.startswith("root@") for a in args):
@@ -364,8 +369,32 @@ check "r 说要先更新检出" grep -q '先更新本检出' "$W/run/out"
 setup '{}'
 run 0 "r 检出不旧：传进暂存、持锁换上、再调" round-status
 check "r 顺序是传进暂存、持锁换上、调" bash -c 'grep -o "^scp\|^push-commit\|^round status" "$0" | tr "\n" , | grep -qx "scp,push-commit,round status,"' "$W/run/events.log"
+# 第 3 步每个权限组留一台在线的旧版过晚高峰。P1 只有 A，P2 有 A、B，P3 有 B、C（C 在线、旧版、不在这一步，已顾到）：
+# 留 A 一台就顾到 P1、P2（挑能顾到最多组的，不是 id 最小的那台就完事），第 3 步只升 B
+setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave\": 2, \"outcome\": {\"$B\": \"succeeded\"},
+  \"pools\": [\"p1|$A\", \"p2|$B\", \"p2|$A\", \"p3|$B\", \"p3|$C\"]}"
+run 0 "q 第 3 步：每个权限组留一台旧版" round-next
+check "q 第 3 步只升 B" grep -qx "round wave 3 $B" "$W/run/events.log"
+check "q 说留了 A" grep -q '留 1 台旧版过晚高峰.*s-a' "$W/run/out"
+setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave\": 2, \"outcome\": {\"$A\": \"succeeded\"},
+  \"pools\": [\"p1|$A\", \"p1|$B\", \"p2|$B\"]}"
+run 0 "q 一台顾两组：留 B（顾到 P1、P2），升 A" round-next
+check "q 第 3 步只升 A" grep -qx "round wave 3 $A" "$W/run/events.log"
+setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave\": 2, \"pools\": [\"p1|$A\", \"p2|$B\"]}"
+run 3 "q 全被留下：不升、交人" round-next && check "q 全留下没发起升级" no_upgrade
+setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave\": 2, \"pools_error\": true}"
+run 1 "q 读权限组的查询出错：不升（不能当成没有权限组而全升）" round-next && check "q 查询出错没发起升级" no_upgrade
+setup "{\"round_active\": true, \"due\": \"1\", \"wave\": 3, \"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}}"
+run 0 "q 第 3 步盯满 24 小时：升留下的（第 4 步）" round-next
+check "q 第 4 步升 A、B" grep -qx "round wave 4 $A $B" "$W/run/events.log"
+check "q 第 4 步不收轮" bash -c '! grep -q "^round end" "$0"' "$W/run/events.log"
 setup "{\"round_active\": true, \"due\": \"1\", \"wave\": 3}"
-run 0 "q 第 3 步盯满 24 小时：收轮" round-next
-check "q 收轮 ok" grep -qx "round end ok" "$W/run/events.log"
+jq '.servers |= map(.upgrade.available = false)' "$W/run/state.json" >"$W/run/s.tmp" && mv "$W/run/s.tmp" "$W/run/state.json"
+run 0 "q 第 3 步盯满、没有留下的：收轮" round-next
+check "q 没有留下的收轮 ok" grep -qx "round end ok" "$W/run/events.log"
+setup "{\"round_active\": true, \"due\": \"1\", \"green\": 30, \"wave\": 4}"
+run 0 "q 第 4 步绿满：收轮" round-next
+check "q 第 4 步之后收轮 ok" grep -qx "round end ok" "$W/run/events.log"
+check "q 第 4 步之后不再升" no_upgrade
 
 [ "$FAILED" = 0 ] && echo "node-upgrade_test: 全部通过" || { echo "node-upgrade_test: 有失败"; exit 1; }
