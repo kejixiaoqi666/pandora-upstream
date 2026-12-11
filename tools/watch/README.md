@@ -1,6 +1,6 @@
 # 外部探测站（tools/watch）
 
-从生产机外面看 pandora 正不正常：跑在 Amp Box 上，探测不花 AI，只在状态翻转时推 Telegram 和值班线程的 webhook。
+从生产机外面看 pandora 正不正常：跑在 Amp Box 上，探测不花 AI，只在状态翻转时推 Telegram 和值班插件的 webhook（插件 `prod-oncall` 每条要处理的告警在运维项目开一个一次性值班线程）。
 生产机里面的检查仍是 `panel/deploy/healthcheck.sh`（每 10 分钟），它把每一轮的结论作为心跳发到这里；
 整机宕机、断网时它自己发不出告警，由这里的「死人开关」报。
 
@@ -23,13 +23,13 @@
 | 页面（`http`） | 2 分钟（1 分钟） | 2 | 状态码等于 `status`，正文含 `contains`；不跟跳转 |
 | 证书（`http` 里的 https 地址顺带） | 同上 | 1 | 剩余不少于寿命的 1/3（最多 14 天），与 healthcheck.sh 同口径 |
 | 订阅（`subscriptions`） | 1 小时（5 分钟） | 2 | 带运维令牌、`flag=meta` 拉到 200，至少一个真实节点（信息节点不算） |
-| 节点（`node_subscription` 那条订阅里、过了 `node_include` / `node_exclude` 的每个节点） | 30 分钟（5 分钟） | 2 | 官方 mihomo 完整握手后经节点打开 `node_test_url`。从没通过的节点变异常只记在状态页、不推送（从探测站这个位置本来就连不到的线路）；通过一次以后再坏才推（Telegram 照发；值班插件 `prod-oncall` 丢掉 `node` 项、不叫醒值班线程，xiaobai 12-11 定：节点本身的配置、线路、停机不归 AI 值班管） |
+| 节点（`node_subscription` 那条订阅里、过了 `node_include` / `node_exclude` 的每个节点） | 30 分钟（5 分钟） | 2 | 官方 mihomo 完整握手后经节点打开 `node_test_url`。从没通过的节点变异常只记在状态页、不推送（从探测站这个位置本来就连不到的线路）；通过一次以后再坏才推（Telegram 照发；值班插件 `prod-oncall` 丢掉 `node` 项、不开值班线程，xiaobai 12-11 定：节点本身的配置、线路、停机不归 AI 值班管） |
 | 生产机心跳 | 1 分钟 | 1 | 25 分钟内收到过，且那一轮是 `status=ok`；接收端没有记录时为「待定」、不报 |
 | 节点轮次健康闸（`gate`，只在节点轮次进行中有） | 1 分钟 | 1 | 心跳里 `gate=ok`。`gate=bad` 带 `gate_server` 时值班跑 `node-upgrade.sh round-stop`，不带（健康闸 5 分钟没跑）时跑 `round-status`；`gate=hold`（放量暂停）时值班复核后 `round-resume` 或 `round-stop`；轮次结束、心跳里不再有 `gate` 时记恢复 |
 
 **变更进行中**：最近一次心跳（25 分钟内）带 `maint=<panel|node-wave>` 时，页面、证书、订阅、节点与心跳本身变坏一律不记不推（面板升级会停服、节点升级会重连），健康闸照推；变更标记由 `upgrade.sh` 与 `node-round.sh` 写在面板机上，到期或删掉后下一次心跳就不带了。心跳每 10 分钟一次，变更开始后到下一次心跳之间的翻转照常推。
 
-**新报错叫醒报错分组**：心跳带 `errs=<标签,…>`（生产 `error-groups.sh` 此刻列出的新出现或变多的报错类，只有 `err-<12 位>`）时，24 小时内没报过的标签推一条 `errors` 告警（两次至少隔 30 分钟，其间冒出的攒到下一次一起推；不是检查项，不上状态表，只记进事件），值班插件 `prod-oncall` 收到它不叫醒值班线程，直接在报错分组宿主下开一次报错分组（prod-ops「每小时报错分组」）。同一个标签 24 小时后还在报就再推一次。
+**新报错叫醒报错分组**：心跳带 `errs=<标签,…>`（生产 `error-groups.sh` 此刻列出的新出现或变多的报错类，只有 `err-<12 位>`）时，24 小时内没报过的标签推一条 `errors` 告警（两次至少隔 30 分钟，其间冒出的攒到下一次一起推；不是检查项，不上状态表，只记进事件），值班插件 `prod-oncall` 收到它不开值班线程，直接在报错分组宿主下开一次报错分组（prod-ops「每小时报错分组」）。同一个标签 24 小时后还在报就再推一次。
 
 **发版兜底**：每 15 分钟读一次 `.github/workflows/release-watch.yml`（白天每小时只读地跑 `release.sh plan`）最近一次成功 run 的结论步骤「结论 <结论>」。`ready:<提交>` 连续两次 run 是同一个提交、`stuck:<版本>`（`prod-start/` 超过 90 分钟没有结果）或 `unclaimed:<版本>`（出包超过 60 分钟没人接）一次，就推一条 `release` 告警，值班插件在发版宿主下开一次发版运行（release skill「兜底」）；同一个结论 7 天内只推一次。仓库公开，GitHub API 不带令牌。
 
@@ -49,7 +49,7 @@
 | `WATCH_OPS_TOKEN` | 运维令牌（至少 32 字节）；配了订阅就必填 |
 | `WATCH_HB_BASE`、`WATCH_HEARTBEAT_TOKEN` | 心跳接收端的地址（`https://<心跳应用>.onamp.dev`）与令牌（至少 32 字节）；心跳接收端应用也要配同一个令牌 |
 | `WATCH_TG_TOKEN`、`WATCH_TG_CHAT` | 可选：Telegram 推送 |
-| `WATCH_AMP_WEBHOOK_URL`、`WATCH_AMP_WEBHOOK_SECRET` | 可选：值班线程的插件 webhook 地址与签名密钥 |
+| `WATCH_AMP_WEBHOOK_URL`、`WATCH_AMP_WEBHOOK_SECRET` | 可选：值班插件 `prod-oncall` 的 webhook 地址与签名密钥（插件注册在运维项目的节点轮次线程里，那个线程归档则地址失效） |
 | `WATCH_CONTROL_URL` | 可选，缺省 `https://www.gstatic.com/generate_204` |
 | `WATCH_RELEASE_REPO` | 可选（环境变量，不是秘密）：发版兜底读哪个仓库的 `release-watch.yml`，写成 `owner/name`；空的不读 |
 
@@ -113,7 +113,7 @@
 ## 状态页
 
 监控应用的 `/` 是给人看的表（异常在前，每分钟自动刷新），`/status.json` 是同样的内容加最近 50 次翻转，
-值班线程每天早上读它：`amp boxes sign-in <box> <应用> --cookie-jar <文件>` 后 `curl -b <文件> <地址>/status.json`。
+值班线程要看时读它：`amp boxes sign-in <box> <应用> --cookie-jar <文件>` 后 `curl -b <文件> <地址>/status.json`。
 
 ## 本地跑
 

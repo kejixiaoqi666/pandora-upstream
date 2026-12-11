@@ -64,7 +64,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 
 ## 生产环境
 
-- 生产只读、改东西走代码（用户 2026-12-10 定，仿 Amp 团队）：巡检只读账号 `pandora-ro` 的连接凭据在开发项目 `xiaobai/pandora` 和运维项目 `xiaobai/pandora-ops` 里都有，所以开发线程能自己用 `connect.sh ro` 看生产，把改动一路跟到确认生产没事（verify skill「合进 dev 之后」）。root 的钥匙、生产后台管理员、节点机与 Komari 的凭据只在运维项目（同一个仓库，基准分支 `main`）：升级、回滚、节点升级与重装只由发版流水线、值班线程、节点轮次线程在运维项目里做，开发线程要回滚就发消息给值班线程。外部贡献者的 PR 在没有项目 secret 的 `xiaobai/pandora-pr` 里审（pr-intake skill）。
+- 生产只读、改东西走代码（用户 2026-12-10 定，仿 Amp 团队）：巡检只读账号 `pandora-ro` 的连接凭据在开发项目 `xiaobai/pandora` 和运维项目 `xiaobai/pandora-ops` 里都有，所以开发线程能自己用 `connect.sh ro` 看生产，把改动一路跟到确认生产没事（verify skill「合进 dev 之后」）。root 的钥匙、生产后台管理员、节点机与 Komari 的凭据只在运维项目（同一个仓库，基准分支 `main`）：升级、回滚、节点升级与重装只由发版流水线、告警开的一次性值班线程、节点轮次线程在运维项目里做，开发线程要回滚就用 create_thread 在运维项目开一次性线程（prod-ops「在哪个项目里做」）。外部贡献者的 PR 在没有项目 secret 的 `xiaobai/pandora-pr` 里审（pr-intake skill）。
 - 生产上只看不改（用户 2026-11-30 定）：改动一律走代码 → `main` → Release → 发布脚本，机器上别的业务一律不碰。连生产、巡检、升级、回滚与手动救火的做法和红线都在 prod-ops skill。
 
 ## 协作

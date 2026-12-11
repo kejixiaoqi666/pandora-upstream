@@ -28,8 +28,9 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
 只读和写分开放（用户 2026-12-10 定，仿 Amp 团队「生产只读给 agent，改东西走代码」）：
 
 - **只读在两个项目都能做。** 巡检账号的连接凭据（`PROD_SSH_HOST`、`PROD_RO_SSH_KEY` 等，见下面「连上」）在开发项目 `xiaobai/pandora` 和运维项目 `xiaobai/pandora-ops` 里都有。`connect.sh ro`、`check.sh`、`journalctl`、读日志、`error-groups.sh`，开发线程自己做：修了东西的线程上线后自己看生产（verify skill「合进 dev 之后」），每小时的报错分组也在开发项目里跑。
-- **写只在运维项目。** root 的钥匙、`PROD_ADMIN_*`、`NODE_SSH_PASSWORD`、Komari 只在运维项目（同一个仓库，基准分支 `main`，只有 xiaobai 能看到）。本 skill 的发布、回滚、演练、要 root 才读得到的库列，release skill 第 3 节「升级生产并复查」与第 4 节「升级节点」，节点重装，都在运维项目的线程里做：发版流水线开的升级线程、值班线程、节点轮次线程。开发项目里跑不带参数的 `connect.sh` 会报「没有 PROD_ROOT_SSH_KEY」。
-- 开发线程要碰生产的写操作（比如看到要回滚）时，不在开发项目里想办法：用 send_thread_message 告诉值班线程（「生产值班入口」T-01a25491-1d8f-7189-9f3d-5902a62bfb11，探测站告警也叫醒它，不能归档；单台节点连不通的 `node` 告警不叫醒它，只上状态页，xiaobai 12-11 定：节点本身的配置、线路、停机不归这里管）现象与对应的回滚判据，由它决定、执行、回告；别的写操作用 create_thread 在运维项目里开线程（`project` 填 `xiaobai/pandora-ops`），交代要做什么、回报到哪个线程；要用户点头的事（如「迁移升级：先问用户」的版本）在交代里原样引用用户同意的那句话和版本号。
+- **写只在运维项目。** root 的钥匙、`PROD_ADMIN_*`、`NODE_SSH_PASSWORD`、Komari 只在运维项目（同一个仓库，基准分支 `main`，只有 xiaobai 能看到）。本 skill 的发布、回滚、演练、要 root 才读得到的库列，release skill 第 3 节「升级生产并复查」与第 4 节「升级节点」，节点重装，都在运维项目的线程里做：发版流水线开的升级线程、告警开的一次性值班线程、节点轮次线程。开发项目里跑不带参数的 `connect.sh` 会报「没有 PROD_ROOT_SSH_KEY」。
+- 值班没有常驻线程（xiaobai 12-11 定）：探测站的告警经值班插件 `prod-oncall` 每条开一个一次性值班线程（运维项目，挂在节点轮次线程下，处理完归档自己）；单台节点连不通的 `node` 告警、只有恢复的告警不开线程，只上状态页（节点本身的配置、线路、停机不归这里管）。
+- 开发线程要碰生产的写操作（比如看到要回滚）时，不在开发项目里想办法：用 create_thread 在运维项目里开一个一次性线程（`project` 填 `xiaobai/pandora-ops`），写明现象与对应的判据（回滚照本 skill「什么时候自动回滚」）、要做什么、回报到哪个线程，由它决定、执行、回告，做完归档自己；要用户点头的事（如「迁移升级：先问用户」的版本）在交代里原样引用用户同意的那句话和版本号。
 - 运维线程不写代码：要修的回开发项目改，走 dev → Release。运维项目的 Ship 按钮不用。
 - 外部贡献者的 PR 线程开在没有项目 secret 的 `xiaobai/pandora-pr`，那里连只读凭据也没有。
 
@@ -198,7 +199,7 @@ bash .agents/skills/prod-ops/node-gate-replay.sh <候选 node-round.sh> <取样�
 - **退出码 4（两步验证、人机验证、账号口令不对、被拦）**：停下，在线程里问 xiaobai 怎么给 AI 一个可用的登录方式（比如单开一个不开两步验证的管理员、换一个口令），不要绕过：不在面板机上改库、不关人机验证、不另造登录口子。口令不对时不连着重试（同一账号第 11 次失败起锁 15 分钟，会把人也锁在外面）。
 - **退出码 3 里升级后掉线、二进制被换回、在跑的节点少了**：隔 5 分钟再跑一次 `status`（心跳 90 秒才判失联，一次抖动不算），还在就对那台跑 `rollback`。`rollback` 退出码 3（没有 `NODE_SSH_PASSWORD`、SSH 连不上、没有 `.prev`）就交给 xiaobai：经 Komari 或重跑接入命令（RUNBOOK 17.3），不在线程里临时拼命令。
 - 选试点要「只有 IPv6」的那台：`list` 的「只记了v6」只说明面板记到的是 IPv6（双栈机器多半也只记到 v6，见 RUNBOOK 与节点模块规则），选定前上机核对 `ip -4 route show default` 为空。
-- 健康闸判坏、或 5 分钟没跑（面板机重启后定时器没了）时，`healthcheck.sh` 的心跳带 `gate=bad`（`gate_server` 是判坏的服务器 id，逗号分隔），探测站叫醒值班线程：判坏跑 `round-stop`，没跑跑 `round-status`（会重新起定时器）。`round-stop` 里某台退不回去（退出码 3）照上一条交 xiaobai。暂停时心跳带 `gate=hold`：值班复核，不是版本的错跑 `round-resume`，是就 `round-stop`。
+- 健康闸判坏、或 5 分钟没跑（面板机重启后定时器没了）时，`healthcheck.sh` 的心跳带 `gate=bad`（`gate_server` 是判坏的服务器 id，逗号分隔），探测站告警，值班插件开一次性值班线程：判坏跑 `round-stop`，没跑跑 `round-status`（会重新起定时器）。`round-stop` 里某台退不回去（退出码 3）照上一条交 xiaobai。暂停时心跳带 `gate=hold`：值班复核，不是版本的错跑 `round-resume`，是就 `round-stop`。
 - 判暂停是不是误判：把面板机的取样拉到 orb（`ssh prod-ro 'tar -C /var/lib/pandora-node-round -cf - samples' | tar -C .amp/in/orb-backup/gate-samples -xf -`，含生产的服务器 id 与用户数，只放 orb-backup），看那几台与对照组的数。停下的版本查明是误判或工具问题（退回没做成也算），`round-start --retry '<为什么>'` 重试一次。
 - **改健康闸先重放**（xiaobai 12-10 定）：改 `node-round.sh` 的判据、门槛或取样，合进 `dev` 之前照上一条拉 7 天取样，`node-gate-replay.sh <改过的 node-round.sh> <取样目录>`：退出码 1（正常数据上有暂停或判坏）不上线；2 是样本不到 7 天，结论只作参考，攒够后补跑一次。在开发项目也能做（巡检账号读得到）。
 - 升级前后的事实存在本 orb 的 `.amp/in/orb-backup/node-upgrade/`（每台一个 json，`status` 拿它比），换了 orb 就没有了：`status` 退回按「在跑的节点数不少于在役数」判，二进制换没换回看后台的「最近一次升级」与版本。
@@ -214,7 +215,7 @@ bash .agents/skills/prod-ops/node-gate-replay.sh <候选 node-round.sh> <取样�
 
 新冒出或变多的报错不攒清单，每类开一个线程去修。每次运行是开发项目 `xiaobai/pandora` 里报错分组宿主（T-01a25e3b）下面的一个新线程（全天都跑：开修复线程属于夜里允许的「准备修复」）；每日巡检不再做这件事。名字沿用，现在不按小时空跑（xiaobai 12-11 同意）：
 
-- **有新报错才叫醒**：面板机的 `healthcheck.sh` 每 10 分钟跑一次装着的 `panel/deploy/error-groups.sh`，把列出的标签（只有 `err-<12 位>`，不带日志内容）放进给探测站的心跳 `errs`；探测站（`tools/watch`）见到 24 小时内没报过的标签，经值班 webhook 推一条 `errors` 告警（两次至少隔 30 分钟，其间的攒到下一次），值班插件 `prod-oncall` 不打扰值班线程，直接在宿主下开一次运行（Sonnet 5.5），运行读宿主上的日程说明照做。
+- **有新报错才叫醒**：面板机的 `healthcheck.sh` 每 10 分钟跑一次装着的 `panel/deploy/error-groups.sh`，把列出的标签（只有 `err-<12 位>`，不带日志内容）放进给探测站的心跳 `errs`；探测站（`tools/watch`）见到 24 小时内没报过的标签，经值班 webhook 推一条 `errors` 告警（两次至少隔 30 分钟，其间的攒到下一次），值班插件 `prod-oncall` 不开值班线程，直接在报错分组宿主下开一次运行（Sonnet 5.5），运行读宿主上的日程说明照做。
 - **兜底**：宿主上的日程每天北京 09:37、21:37 各跑一次同样的流程，接住心跳、探测站或插件哪一环断了时漏掉的。
 - **新工单也是一个来源**（xiaobai 12-11 定）：`error-groups.sh` 把最近 1 小时新建的工单每张列一行「新 工单 1 0 <标签> [工单] <工单号> 类别=<类别> 图 N 张」（一张一个标签，各叫醒一次；平时一天两三张）。读法同下面「看工单」，读不到库只少这几行。
 - **加触发来源**：只往 `error-groups.sh` 的输出里加行，同样 7 列、第二列写来源（如「工单」）、标签照 `err-<sha1("来源\t归类键") 前 12 位>` 算，不另开叫醒的路：心跳、探测站 24 小时去重与 30 分钟间隔、插件、本节的去重与开线程都照旧生效。新来源要在面板机上以 root（`healthcheck.sh`）和巡检只读账号（运行时）都读得到，几秒内跑完，不往输出里写个人信息。
