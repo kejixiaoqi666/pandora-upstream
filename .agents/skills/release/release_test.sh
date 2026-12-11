@@ -3,7 +3,7 @@
 # 生产跳过了版本时逐版升，每一步都能只换程序回滚）。在一次性的 git 仓库与假 gh 上跑，不连 GitHub：
 # 七个 Release，v(n) 的发布包写明回滚兼容检查验证过 v(n-1)（v7 没有结论）：
 #   v2、v3 各一条迁移；v4 一条迁移且改了安装器（走 install）；v5 两条迁移；v6 一条 NO TRANSACTION 迁移；v7 一条迁移
-# RELEASE_SH=<别的版本的 release.sh> 拿它对照跑（2026-12-08 之前的版本在 b、c、d、f 上红；2026-12-10 之前的在排队与守护期几条上红）。
+# RELEASE_SH=<别的版本的 release.sh> 拿它对照跑（2026-12-08 之前的版本在 b、c、d、f 上红；2026-12-10 之前的在排队与守护期几条上红；2026-12-11 之前的在「别的标签还在出包」两条上红）。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 RS="${RELEASE_SH:-$HERE/release.sh}"
@@ -22,6 +22,7 @@ case "\$1 \$2" in
   "release view") [ -f "$W/pkg/\$3.tar.gz" ] && echo 1 ;;
   "api repos/test/pandora/releases"*) cat "$W/last-release" ;;
   "api repos/test/pandora/actions/runs"*) git -C "$W/origin.git" rev-parse dev ;;
+  "run list") [ "\$(cat "$W/run-status" 2>/dev/null)" != fail ] || exit 1; cat "$W/run-status" 2>/dev/null || true ;;
   *) echo "假 gh 不认识：\$*" >&2; exit 9 ;;
 esac
 EOF
@@ -82,6 +83,10 @@ else echo "FAIL threads：期望「T-…0b」，实际「$got」"; FAILED=1; fi
 # 生产跳过的中间版本没有发布出来（release.yml 失败、没有包）：不能升它，跳到下一个发布了的
 rm "$W/pkg/v2.tar.gz"
 check g v1 v4 '迁移升级：按顺序先升 v3'
+# 中间版 v3 升级失败、回滚了（prod-failed/）：不再「先升」它，按生产 v1 直接算（v4 走 install）
+git tag prod-failed/v3 v3
+check h v1 v4 '迁移升级：直接升，回滚要退迁移（走 install'
+git tag -d prod-failed/v3 >/dev/null
 # plan：上个 Release v9 之后只改了说明、skill、测试、CI 的不出 Release（退出码 3）；带上发布包里的 RUNBOOK.md 就出。
 # 假的绿灯闸一律放行，CI 测过的推送头取 dev 最新提交
 echo v9 >"$W/last-release"
@@ -98,7 +103,36 @@ git tag prod-guard/v9 v9; git push -q origin --tags
 rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] && grep -q '守护期：照常' "$W/plan.out"; then echo "PASS plan 上一版在守护期：出下一版，改了 Go 照常守"
 else echo "FAIL plan 上一版在守护期：期望退出码 0 与照常守，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
-git revert --no-edit HEAD >/dev/null; git push -q origin dev
+# 别的运行已推了标签 v10、release.yml 还在出包（Release 还没建出来，last_release 仍是 v9）：plan 与 ship 都排队，ship 什么都不推。
+# 12-10 两次发版相隔 3 分钟就是漏了这种
+# 标签日期放早：超过 15 分钟，「没有 run」不再算在路上，只剩 run 的状态说了算
+GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' git tag -a v10 -m v10 HEAD; git push -q origin v10
+echo x >>panel/internal/x/a.go; git add -A; git commit -q -m go2; git push -q origin dev
+echo in_progress >"$W/run-status"
+rc="$(bash "$RS" plan >"$W/plan.out" 2>&1 && echo 0 || echo $?)"
+if [ "$rc" = 4 ] && grep -q 'v10 还在出包' "$W/plan.out"; then echo "PASS plan 别的标签还在出包：排队"
+else echo "FAIL plan 别的标签还在出包：期望退出码 4，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+main_before="$(git -C "$W/origin.git" rev-parse main)"
+rc="$(bash "$RS" ship HEAD v2099.1.1 >"$W/plan.out" 2>&1 && echo 0 || echo $?)"
+if [ "$rc" = 4 ] && [ "$(git -C "$W/origin.git" rev-parse main)" = "$main_before" ] && [ -z "$(git ls-remote --tags origin v2099.1.1)" ]; then
+  echo "PASS ship 别的标签还在出包：排队、没推"
+else echo "FAIL ship 别的标签还在出包：期望退出码 4 且不推，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+# 查 run 时 gh 出错：不能当成不忙放行，plan 与 ship 都报错（退出码 1），什么都不推
+echo fail >"$W/run-status"
+rc="$(bash "$RS" plan >"$W/plan.out" 2>&1 && echo 0 || echo $?)"
+if [ "$rc" = 1 ] && grep -q '查不到 v10' "$W/plan.out"; then echo "PASS plan 查不到 run：报错不放行"
+else echo "FAIL plan 查不到 run：期望退出码 1，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+rc="$(bash "$RS" ship HEAD v2099.1.1 >"$W/plan.out" 2>&1 && echo 0 || echo $?)"
+if [ "$rc" = 1 ] && [ "$(git -C "$W/origin.git" rev-parse main)" = "$main_before" ] && [ -z "$(git ls-remote --tags origin v2099.1.1)" ]; then
+  echo "PASS ship 查不到 run：报错、没推"
+else echo "FAIL ship 查不到 run：期望退出码 1 且不推，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+# 那次 release.yml 失败了（跑完、没建出 Release）：不再挡后面的版本
+echo completed >"$W/run-status"
+rc="$(bash "$RS" plan >"$W/plan.out" 2>&1 && echo 0 || echo $?)"
+if [ "$rc" = 0 ]; then echo "PASS plan 别的标签出包失败：照常出"
+else echo "FAIL plan 别的标签出包失败：期望退出码 0，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+rm -f "$W/run-status"; git tag -d v10 >/dev/null; git push -q origin :refs/tags/v10
+git revert --no-edit HEAD >/dev/null; git revert --no-edit HEAD~2 >/dev/null; git push -q origin dev
 # 只改前端页面：不守；前端加 Go 一起改：照常守
 mkdir -p panel/frontend/src; echo x >>panel/frontend/src/a.tsx; git add -A; git commit -q -m fe; git push -q origin dev
 fe_commit="$(git rev-parse HEAD)"

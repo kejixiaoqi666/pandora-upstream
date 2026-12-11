@@ -7,9 +7,11 @@
 #                                 算下一个版本号，列出要发的提交、新迁移、生产上走 upgrade 还是 install、DB-IP 钉，
 #                                 打印一页摘要。最后一行是 `ship <提交> <版本>`，原样交给下一步。
 #                                 同一时间只有一版在路上（用户 2026-12-10 定）：最新的 Release 还没有 prod/、prod-guard/、
-#                                 prod-failed/ 标签（出了包、还没升到生产或还在观察窗口里）时退出码 4「已排队」，什么都不发；
+#                                 prod-failed/ 标签（出了包、还没升到生产或还在观察窗口里），或已推了更新的 v* 标签、
+#                                 release.yml 还在出包时退出码 4「已排队」，什么都不发；
 #                                 那一版有了结果后再 plan，这段时间合进来的提交一起进下一版。
-#   release.sh ship <提交> <版本> 用户点过头之后：再过一次绿灯闸，main 快进到这个提交、推附注标签（一次原子推送），
+#   release.sh ship <提交> <版本> 用户点过头之后：再过一次绿灯闸，推之前再判一次「已排队」（是就退出码 4、什么都不推），
+#                                 main 快进到这个提交、推附注标签（一次原子推送），
 #                                 打印 release.yml 这次 run 的地址与 id。不签名、不建 Release，那些由 release.yml 做。
 #   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
 #                                 升级生产前的摘要（旧版本取 prod-ops 的 deploy.sh status），最后一行「迁移升级：」说带迁移的版本
@@ -144,21 +146,49 @@ next_release() {
   while read -r c; do
     for t in $(git tag --points-at "$c" -l 'v*'); do
       [ "$t" != "$new" ] || continue
+      # 升级失败、回滚了的版本不再升（打了 prod-failed/）：跳过它，按实际生产版本算怎么升
+      [ -z "$(git tag -l "prod-failed/${t}")" ] || continue
       gh release view "$t" -R "$repo" --json isDraft --jq 'select(.isDraft | not) | 1' 2>/dev/null | grep -qx 1 || continue
       printf '%s\n' "$t"; return 0
     done
   done < <(git rev-list --reverse --ancestry-path "refs/tags/${old}..refs/tags/${new}")
 }
 
+# 同一时间只有一版在路上（release skill「谁来点头」）。在路上的有两种：最新的 Release 还没有 prod/、prod-guard/、
+# prod-failed/ 标签；或已推了比它新的 v* 标签、release.yml 还在出包（约 9 分钟，Release 还没建出来，last_release 看不到，
+# 12-10 两次发版相隔 3 分钟就是漏了这种）。有就打印那一版并返回 0，没有返回 1，查不到 run 返回 2（不能当成不忙放行）。
+# $2 是本次 ship 自己的版本号，不算
+in_flight() {
+  local base_tag="$1" self="${2:-}" base t st age
+  if [ -z "$(git tag -l "prod/${base_tag}" "prod-guard/${base_tag}" "prod-failed/${base_tag}")" ]; then
+    echo "${base_tag} 还在路上（没有 prod/、prod-guard/、prod-failed/ 标签）"; return 0
+  fi
+  base="$(git rev-parse --verify "refs/tags/${base_tag}^{commit}")"
+  for t in $(git tag -l 'v*' --contains "$base"); do
+    [ "$t" != "$self" ] && [ "$(git rev-parse "refs/tags/${t}^{commit}")" != "$base" ] || continue
+    st="$(gh run list --workflow release.yml --branch "$t" --limit 1 --json status --jq '.[0].status // ""')" \
+      || { echo "查不到 ${t} 的 release.yml run（gh 出错），不判是否在路上"; return 2; }
+    # 跑完了（成功就已是 last_release，失败的标签照「发错了怎么办」往前修）不算；没有 run 的只在推上去 15 分钟内算
+    if [ -n "$st" ]; then
+      [ "$st" = completed ] || { echo "${t} 还在出包（release.yml ${st}）"; return 0; }
+    else
+      age=$(( $(date +%s) - $(git for-each-ref --format='%(creatordate:unix)' "refs/tags/${t}") ))
+      [ "$age" -ge 900 ] || { echo "${t} 刚推上去，release.yml 还没起来"; return 0; }
+    fi
+  done
+  return 1
+}
+
 plan() {
   fetch
-  local base_tag base sha="" why="" c n=0
+  local base_tag base sha="" why="" c n=0 busy
   base_tag="$(last_release)"
   base="$(git rev-parse --verify "refs/tags/${base_tag}^{commit}")"
-  # 同一时间只有一版在路上：上一个 Release 还没升到生产（没有 prod/）、没过观察窗口（没有 prod-guard/）、也没失败
-  # （没有 prod-failed/）就不出新的。release skill 第 3 节
-  if [ -z "$(git tag -l "prod/${base_tag}" "prod-guard/${base_tag}" "prod-failed/${base_tag}")" ]; then
-    echo "release: 已排队：${base_tag} 还在路上（没有 prod/、prod-guard/、prod-failed/ 标签），它有结果后再 plan" >&2
+  local rc=0
+  busy="$(in_flight "$base_tag")" || rc=$?
+  [ "$rc" != 2 ] || die "$busy"
+  if [ "$rc" = 0 ]; then
+    echo "release: 已排队：${busy}，它有结果后再 plan" >&2
     exit 4
   fi
   if [ -n "${1:-}" ]; then
@@ -222,6 +252,17 @@ ship() {
   [ -z "$tagged" ] || die "${sha:0:9} 已打过标签 ${tagged}，不再打 ${version}"
   [ -z "$(git ls-remote --tags origin "refs/tags/${version}")" ] || die "远端已有标签 ${version}：重跑 plan 取新版本号"
   why="$(gate "$sha")" || die "${sha:0:9} 过不了绿灯闸：$why"
+  # 推之前再看一次有没有别的版本在路上：几路发版运行可能同时到这里（改动线程、运维线程、探测站、定时兜底），
+  # 绿灯闸要跑一会儿，先重新取标签
+  local busy base_tag rc=0
+  git fetch --quiet --tags origin
+  base_tag="$(last_release)" || die "取不到最新的 Release，不推 ${version}"
+  busy="$(in_flight "$base_tag" "$version")" || rc=$?
+  [ "$rc" != 2 ] || die "$busy；不推 ${version}"
+  if [ "$rc" = 0 ]; then
+    echo "release: 已排队：${busy}，不推 ${version}" >&2
+    exit 4
+  fi
   if git rev-parse -q --verify "refs/tags/${version}" >/dev/null; then
     [ "$(git rev-parse "refs/tags/${version}^{commit}")" = "$sha" ] || die "本地标签 ${version} 指向别的提交，先 git tag -d ${version}"
   else
@@ -255,5 +296,5 @@ case "${1:-}" in
     fetch
     git log --format='%(trailers:key=Amp-Thread-ID,valueonly)' "refs/tags/$2..refs/tags/$3" \
       | grep -oE 'T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | awk '!seen[$0]++' || true ;;
-  *) sed -n '2,16p' "$0" >&2; exit 64 ;;
+  *) sed -n '2,18p' "$0" >&2; exit 64 ;;
 esac
