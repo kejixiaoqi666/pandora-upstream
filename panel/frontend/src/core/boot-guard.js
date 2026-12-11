@@ -7,13 +7,12 @@
 // 只发报错本身与 hash 路由的模块名，发不出去就算了。
 ;(function () {
   if (!window.addEventListener || !window.XMLHttpRequest) return
-  var errors = []
-  var sent = false
+  var errors = [], sent = false
 
   // 只留文件名与行列号（栈的样子），服务端还会再脱敏一遍
   function where(file, line, col) {
     var name = String(file || '').split('?')[0].split('#')[0]
-    name = name.substring(name.lastIndexOf('/') + 1)
+    name = name.slice(name.lastIndexOf('/') + 1)
     return name ? 'at ' + name + ':' + (line || 0) + ':' + (col || 0) : ''
   }
 
@@ -21,7 +20,8 @@
   function onError(event) {
     if (window.__pandoraBooted || errors.length >= 3) return
     var target = event.target
-    if (target && target !== window && target.tagName) {
+    // window 自己没有 tagName：抛出的报错走下面
+    if (target && target.tagName) {
       if (target.tagName !== 'SCRIPT' && target.tagName !== 'LINK') return
       errors.push({ name: 'LoadError', message: target.tagName.toLowerCase() + ' failed to load', at: where(target.src || target.href) })
       return
@@ -33,21 +33,30 @@
       at: where(event.filename, event.lineno, event.colno),
     })
   }
-  window.addEventListener('error', onError, true)
+  addEventListener('error', onError, true)
 
   // 与 Go clientlog 的 Page 同口径：只留 hash 路由第一段的模块名，后面的段（编号、令牌）不发
   function page() {
-    var first = String(window.location.hash || '').replace(/^#\/?/, '').split('?')[0].split('/')[0]
+    var first = String(location.hash).replace(/^#\/?/, '').split('?')[0].split('/')[0]
     if (!first) return '/'
     return /^[a-z]{1,12}(-[a-z]{1,12}){0,3}$/.test(first) ? '/' + first : '/:x'
+  }
+
+  // 能力探测：UA 自报的内核版本不可信（12-11 两台写 Chromium 89、91 的安卓都不认 ??），按内置 API 有没有估真实引擎版本。
+  // 7 位依次是 Array#flat、globalThis、Promise.allSettled、String#replaceAll、Array#at、Array#findLast、Array#toSorted，
+  // Chromium 依次从 69、71、76、85、92、97、110 起有（error-groups.sh 的 probe 照这张表估区间，改了两边同改）。
+  // ?? 与 ?. 能不能解析测不了：CSP 不许 eval，而解析失败本身就是上报的报错。只在要上报时才探，正常页面不跑。
+  function probe() {
+    var a = Array.prototype, bits = ''
+    var has = [a.flat, typeof globalThis == 'object', typeof Promise == 'function' && Promise.allSettled, ''.replaceAll, a.at, a.findLast, a.toSorted]
+    for (var i = 0; i < 7; i++) bits += has[i] ? 1 : 0
+    return bits
   }
 
   function report() {
     if (sent || window.__pandoraBooted) return
     sent = true
-    var first = errors[0]
-    var name = 'BootTimeout'
-    var message = 'app did not start within 5s after load'
+    var first = errors[0], name = 'BootTimeout', message = 'app did not start within 5s after load', stack = []
     if (!('noModule' in document.createElement('script'))) {
       name = 'NoModule'
       message = 'browser does not support module scripts'
@@ -55,22 +64,19 @@
       name = first.name
       message = first.message
     }
-    var stack = []
-    for (var i = 0; i < errors.length; i++) {
-      stack.push(errors[i].name + ': ' + errors[i].message + (errors[i].at ? ' ' + errors[i].at : ''))
-    }
+    for (var i = 0; i < errors.length; i++) stack.push(errors[i].name + ': ' + errors[i].message + (errors[i].at ? ' ' + errors[i].at : ''))
     try {
       var xhr = new XMLHttpRequest()
-      xhr.open('POST', 'v1/client-errors', true)
+      xhr.open('POST', 'v1/client-errors')
       xhr.setRequestHeader('Content-Type', 'application/json')
-      var body = {
+      xhr.send(JSON.stringify({
         source: 'boot',
-        name: name.substring(0, 200),
-        message: message.substring(0, 1000),
-        stack: stack.join('\n').substring(0, 4000),
-        page: page()
-      }
-      xhr.send(JSON.stringify(body))
+        name: name.slice(0, 200),
+        message: message.slice(0, 1000),
+        stack: stack.join('\n').slice(0, 4000),
+        page: page(),
+        probe: probe()
+      }))
       // ES5 的 catch 必须带参数（省略参数是 ES2019），参数用不上
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
     } catch (e) {
@@ -78,7 +84,7 @@
     }
   }
 
-  window.addEventListener('load', function () {
-    window.setTimeout(report, 5000)
+  addEventListener('load', function () {
+    setTimeout(report, 5000)
   })
 })()

@@ -48,6 +48,9 @@ type Report struct {
 	Stack   string
 	// Page 是出错时的 hash 路由。
 	Page string
+	// Probe 是启动哨兵的能力探测：一位一项内置 API 有没有（core/boot-guard.js 的 probe），用来估真实引擎版本，
+	// UA 自报的不可信。只收 1 到 16 位的 0/1 串，别的形状不记。
+	Probe string
 }
 
 // Service 只写日志，没有依赖。
@@ -74,7 +77,7 @@ func (s *Service) Record(ctx context.Context, r Report) {
 	if message == "" {
 		message = "(空)"
 	}
-	plog.From(ctx).Warn(LogMessage,
+	fields := []zap.Field{
 		zap.String("app", r.App),
 		zap.String("source", r.Source),
 		zap.String("name", Scrub(oneLine(r.Name), maxName)),
@@ -84,8 +87,15 @@ func (s *Service) Record(ctx context.Context, r Report) {
 		zap.String("os", b.OS),
 		zap.String("page", Page(r.Page)),
 		zap.String("stack", scrubStack(r.Stack)),
-	)
+	}
+	if probeRe.MatchString(r.Probe) {
+		fields = append(fields, zap.String("probe", r.Probe))
+	}
+	plog.From(ctx).Warn(LogMessage, fields...)
 }
+
+// probeRe 是能力探测串的样子；panel/deploy/error-groups.sh 按位解读。
+var probeRe = regexp.MustCompile(`^[01]{1,16}$`)
 
 var (
 	// URL：协议到下一个空白或引号、括号为止。

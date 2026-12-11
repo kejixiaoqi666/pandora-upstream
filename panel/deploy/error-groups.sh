@@ -4,10 +4,11 @@
 #   报错分组的运行以巡检只读账号跑仓库里这一份：ssh prod-ro 'bash -s' < panel/deploy/error-groups.sh
 # 把最近 1 小时的报错按 check.sh 两节排行的同一归类键分组，和再往前 24 小时比，只输出新出现或变多的类。
 # 输出每行一类，Tab 分隔，按最近 1 小时条数从多到少：
-#   新/变多  前端/服务端  最近1小时条数  前24小时条数  标签  归类键  补充（前端：浏览器条数；页面）
+#   新/变多  前端/服务端  最近1小时条数  前24小时条数  标签  归类键  补充（前端：浏览器条数；启动失败另有内核、系统、探测的条数；页面）
 # 新 = 前 24 小时没有，且最近 1 小时至少 3 条（error 及以上的服务端报错 1 条就算；前端启动失败 2 条就算）；变多 = 最近 1 小时不少于 10 条，且不少于前 24 小时每小时平均的 3 倍。
 # 标签 = err-<「前端/服务端 Tab 归类键」的 sha1 前 12 位>，修复线程打这个标签，下一次运行按它去重。
-# 前端启动失败（source=boot，启动哨兵 core/boot-guard.js 报的整页没起来）单列一类，归类键带内核与主版本：「[启动失败] chromium 78 …」。
+# 前端启动失败（source=boot，启动哨兵 core/boot-guard.js 报的整页没起来）单列一类，只按报错消息归类：「[启动失败] SyntaxError: Unexpected token ?」；
+#   补充列在浏览器之后另列内核、系统与能力探测（估真实引擎版本，见下面的 probe）的分布：UA 自报的内核版本不可信，不进归类键。
 # 不列「Script error.」（跨域脚本，浏览器不给细节）。没有新问题时什么也不输出。
 # 「碰壁」类（prod-ops「用户碰壁」）：页面没崩、服务端也没报错，但用户走不下去了。两种来源：
 #   前端提示：用户端落到「这一份现在不能这样操作」一类提示页时报的一行「用户碰壁」（clientlog，归类键「[用户端] <代号> page=<页面>」）；
@@ -44,7 +45,18 @@ for f in "${files[@]}"; do p=serve; case "${f##*/}" in worker*) p=worker ;; esac
     gsub(/\\"/, "\"", v); gsub(/\\\\/, "\\", v)
     return v
   }
-  BEGIN { split(days, dstart, " ") }
+  # 某一类在补充列里按某一维（b 浏览器、e 内核、o 系统、p 探测）计数，按第一次见到的顺序列出「值 条数」
+  function tally(key, d, v) { if (v == "") v = "?"; if (!((key, d, v) in cnt)) lst[key, d] = lst[key, d] SUBSEP v; cnt[key, d, v]++ }
+  function dist(key, d,   n, vs, i, out) { n = split(substr(lst[key, d], 2), vs, SUBSEP); for (i = 1; i <= n; i++) out = out (i > 1 ? "，" : "") vs[i] " " cnt[key, d, vs[i]]; return out }
+  # 启动哨兵的能力探测（core/boot-guard.js 的 probe）：7 位依次是 Array#flat、globalThis、Promise.allSettled、String#replaceAll、
+  # Array#at、Array#findLast、Array#toSorted 有没有，Chromium 依次从 69、71、76、85、92、97、110 起有。
+  # 前面全 1、后面全 0 时附上按 Chromium 估的主版本区间（Safari、Firefox 的版本另算，看位就行）；不成梯子的（被改过的环境）只列原串
+  function probe(v,   n) {
+    if (v !~ /^1*0*$/ || length(v) != 7) return v
+    n = index(v "0", "0") - 1
+    return v "≈chromium " (n == 0 ? "<69" : n == 7 ? "≥110" : cv[n] "–" (cv[n + 1] - 1))
+  }
+  BEGIN { split(days, dstart, " "); split("69 71 76 85 92 97 110", cv, " ") }
   # 碰壁：前端提示（Info）与业务拒绝（访问行，Info），在级别过滤之前收
   $1 == "serve" && ($2 ~ /"msg":"用户碰壁"/ || $2 ~ /"msg":"access"/ && $2 ~ /"status":(400|403|409|422)[,}]/) {
     t = substr(field("ts", $2), 1, 19); if (t < s7d) next
@@ -68,8 +80,9 @@ for f in "${files[@]}"; do p=serve; case "${f##*/}" in worker*) p=worker ;; esac
       m = field("message", $2); gsub(/[0-9]+/, "N", m)
       k = field("name", $2) ": " m; if (field("app", $2) == "admin") k = "[后台] " k
       if (k ~ /Script error\.?$/) next
-      # 启动哨兵报的整页没起来：单列一类，按内核主版本分（老浏览器不认新语法时各版本报的消息不同）
-      if (field("source", $2) == "boot") { e = field("engine", $2); if (e == "") e = "?"; k = "[启动失败] " e " " k }
+      # 启动哨兵报的整页没起来：单列一类，只按报错消息分；UA 里的内核版本不可信（12-11 两台写 89、91 的安卓都不认 ??），
+      # 内核、系统与哨兵的能力探测放进补充列看分布
+      boot = field("source", $2) == "boot"; if (boot) k = "[启动失败] " k
     } else {
       side = "服务端"
       m = field("msg", $2); gsub(/[0-9]+/, "N", m)
@@ -80,7 +93,10 @@ for f in "${files[@]}"; do p=serve; case "${f##*/}" in worker*) p=worker ;; esac
     key = side "\t" k
     if (t >= s1) {
       h[key]++
-      if (side == "前端") { b = field("browser", $2); if (b == "") b = "?"; nb[key, b]++; if (!((key, b) in seen)) { seen[key, b] = 1; bl[key] = bl[key] SUBSEP b } if (!(key in pg)) pg[key] = field("page", $2) }
+      if (side == "前端") {
+        tally(key, "b", field("browser", $2)); if (!(key in pg)) pg[key] = field("page", $2)
+        if (boot) { isboot[key] = 1; tally(key, "e", field("engine", $2)); tally(key, "o", field("os", $2)); v = field("probe", $2); tally(key, "p", v == "" ? "" : probe(v)) }
+      }
     } else p[key]++
   }
   END {
@@ -90,7 +106,11 @@ for f in "${files[@]}"; do p=serve; case "${f##*/}" in worker*) p=worker ;; esac
       else if (h[key] >= 10 && h[key] * 24 >= 3 * prev) kind = "变多"
       else continue
       extra = ""
-      if (key in pg) { n = split(substr(bl[key], 2), bs, SUBSEP); for (i = 1; i <= n; i++) extra = extra (i > 1 ? "，" : "") bs[i] " " nb[key, bs[i]]; extra = extra "；页面 " pg[key] }
+      if (key in pg) {
+        extra = dist(key, "b")
+        if (key in isboot) extra = extra "；内核 " dist(key, "e") "；系统 " dist(key, "o") "；探测 " dist(key, "p")
+        extra = extra "；页面 " pg[key]
+      }
       split(key, kk, "\t")
       printf "%s\t%s\t%d\t%d\t%s\t%s\n", kind, kk[1], h[key], prev, kk[2], extra
     }

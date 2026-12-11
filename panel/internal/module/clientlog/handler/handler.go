@@ -58,6 +58,8 @@ type clientErrorRequest struct {
 	Message string `json:"message" binding:"max=2000"`
 	Stack   string `json:"stack" binding:"max=8000"`
 	Page    string `json:"page" binding:"max=500"`
+	// Probe 是启动哨兵的能力探测（source=boot 才带）：一串 0/1，形状由 service 核，不合的丢掉。
+	Probe string `json:"probe" binding:"max=32"`
 }
 
 // RegisterPublic 注册用户端的上报口。
@@ -100,6 +102,7 @@ func (h *Handler) report(app string) gin.HandlerFunc {
 			Message: req.Message,
 			Stack:   req.Stack,
 			Page:    req.Page,
+			Probe:   req.Probe,
 		})
 		httpx.NoContent(c)
 	}

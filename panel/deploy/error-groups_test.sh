@@ -28,10 +28,13 @@ line() { # <时间> <级别> <msg> [其余 JSON 字段]
   line 10T11:16:00 warn '前端报错' ',"name":"TypeError","message":"x is undefined at 99","browser":"safari","page":"/home"'
   line 10T11:17:00 warn '前端报错' ',"name":"Error","message":"Script error.","browser":"qq","page":"/"'
   line 10T11:18:00 warn '前端报错' ',"name":"TypeError","message":"x is undefined at 7","browser":"chrome","page":"/subs"'
-  # 启动失败：按内核主版本单列，2 条就列；同一消息别的版本另成一类，只有 1 条不列
-  line 10T11:22:00 warn '前端报错' ',"source":"boot","name":"SyntaxError","message":"Unexpected token #","browser":"360","engine":"chromium 78","page":"/"'
-  line 10T11:23:00 warn '前端报错' ',"source":"boot","name":"SyntaxError","message":"Unexpected token #","browser":"qq","engine":"chromium 78","page":"/"'
-  line 10T11:24:00 warn '前端报错' ',"source":"boot","name":"SyntaxError","message":"Unexpected token #","browser":"360","engine":"chromium 86","page":"/"'
+  # 启动失败：只按消息归类，2 条就列。重放 12-11：两台安卓 UA 写的内核不同（89、91），报同一个「Unexpected token ?」，
+  # 按内核分会各 1 条都不列；内核、系统、探测进补充列（老哨兵没有探测记 ?，成梯子的附 Chromium 估值）
+  line 10T11:22:00 warn '前端报错' ',"source":"boot","name":"SyntaxError","message":"Unexpected token ?","browser":"chrome","engine":"chromium 89","os":"android","page":"/"'
+  line 10T11:23:00 warn '前端报错' ',"source":"boot","name":"SyntaxError","message":"Unexpected token ?","browser":"chrome","engine":"chromium 91","os":"android","page":"/regions","probe":"1110000"'
+  line 10T11:24:00 warn '前端报错' ',"source":"boot","name":"SyntaxError","message":"Unexpected token ?","browser":"qq","engine":"chromium 91","os":"android","page":"/","probe":"1110000"'
+  # 启动失败的别的消息只有 1 条不列
+  line 10T11:25:00 warn '前端报错' ',"source":"boot","name":"LoadError","message":"script failed to load","browser":"chrome","engine":"chromium 120","os":"windows","page":"/"'
   # 新出现但只有 1、2 条的 warn 不列（插件、个别用户网络），error 1 条就列（上面的「旧问题」）
   line 10T11:20:00 warn '偶发 warn'; line 10T11:21:00 warn '偶发 warn'
   # 碰壁（按天：最近 24 小时对前 6 天，最近 1 小时要有）。重放 12-10 续费页误判（49fbc72）：
@@ -94,9 +97,10 @@ want 超过25小时不算基线 "新${T}服务端${T}1${T}0${T}err-"
 want worker "[worker] error: 队列卡住"
 want 前端新类带浏览器与页面 "新${T}前端${T}3${T}0${T}"
 want 前端补充 "chrome 2，safari 1；页面 /subs"
-want 启动失败按内核分类 "新${T}前端${T}2${T}0${T}"
-want 启动失败归类键 "[启动失败] chromium 78 SyntaxError: Unexpected token #"
-absent 启动失败一条不列 "chromium 86"
+bt="$(grep -F '[启动失败] SyntaxError' <<<"$out" | cut -f1-4 || true)"
+[ "$bt" = "新${T}前端${T}3${T}0" ] && echo "PASS 启动失败不按内核分" || { echo "FAIL 启动失败不按内核分：$bt"; FAILED=1; }
+want 启动失败归类键与补充 "[启动失败] SyntaxError: Unexpected token ?${T}chrome 2，qq 1；内核 chromium 89 1，chromium 91 2；系统 android 3；探测 ? 1，1110000≈chromium 76–84 2；页面 /"
+absent 启动失败一条不列 "script failed to load"
 absent 没变多的不列 "心跳慢"
 absent ScriptError不列 "Script error"
 absent info不列 "启动完成"

@@ -10,7 +10,7 @@ const source = readFileSync(new URL('../src/core/boot-guard.js', import.meta.url
 interface Sent {
   method: string
   url: string
-  body: { source: string; name: string; message: string; stack: string; page: string }
+  body: { source: string; name: string; message: string; stack: string; page: string; probe: string }
 }
 
 /** 在假的 window 里跑哨兵；返回触发事件、推进计时器的把手与发出的请求 */
@@ -79,7 +79,21 @@ describe('boot-guard.js（启动哨兵）', () => {
       message: "Unexpected token '#'",
       stack: "SyntaxError: Unexpected token '#' at index-AB.js:1:99",
       page: '/orders',
+      probe: '1111111',
     })
+  })
+
+  it('能力探测按引擎实际有的内置 API 记位：少了后几项的老引擎是 1110000', () => {
+    const g = boot()
+    // 模拟 Chromium 76–84：有 flat、globalThis、allSettled，没有 replaceAll 及以后的
+    runInNewContext('delete String.prototype.replaceAll; delete Array.prototype.at; delete Array.prototype.findLast; delete Array.prototype.toSorted', g.window)
+    g.loadAndWait()
+    expect(g.sent[0]?.body.probe).toBe('1110000')
+    // 不成梯子的也照实记（第 2、3 位缺）
+    const odd = boot()
+    runInNewContext('delete globalThis.globalThis; Promise = undefined', odd.window)
+    odd.loadAndWait()
+    expect(odd.sent[0]?.body.probe).toBe('1001111')
   })
 
   it('入口脚本没拿到（捕获阶段的加载失败）也报，只留文件名', () => {

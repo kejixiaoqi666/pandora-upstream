@@ -154,3 +154,24 @@ func TestRecordNotice(t *testing.T) {
 		t.Fatalf("字段不对：%v", f)
 	}
 }
+
+// 启动哨兵的能力探测原样记下（UA 自报的内核版本不可信，靠它估真实版本）；不是 0/1 串的（浏览器能塞任意文本）不记。
+func TestRecordBootProbe(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	ctx := plog.With(context.Background(), zap.New(core))
+	for _, p := range []string{"1110000", "11x0000", "alice@example.test", ""} {
+		New().Record(ctx, Report{App: "customer", Source: "boot", Name: "SyntaxError", Message: "Unexpected token ?", Probe: p})
+	}
+	all := logs.All()
+	if len(all) != 4 {
+		t.Fatalf("应写 4 条，实际 %d", len(all))
+	}
+	if got := all[0].ContextMap()["probe"]; got != "1110000" {
+		t.Fatalf("探测串没记下：%v", got)
+	}
+	for _, e := range all[1:] {
+		if got, ok := e.ContextMap()["probe"]; ok {
+			t.Fatalf("不合形状的探测串不该记：%v", got)
+		}
+	}
+}
