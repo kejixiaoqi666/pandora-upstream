@@ -8,6 +8,7 @@ import { cx } from './cx'
 const cn = (...names: Parameters<typeof cx>): string | undefined => cx(...names) || undefined
 import { Empty } from './Empty'
 import { Skeleton } from './Skeleton'
+import { MenuFloatContext } from './Menu'
 import css from './Table.module.css'
 
 export type SortDir = 'asc' | 'desc'
@@ -118,7 +119,9 @@ export function Table<T>({
   }
   const span = columns.length + (selection ? 1 : 0)
 
+  // 容器会裁切（默认横向滚动、盒子）时，行里的菜单浮起来显示，不被切掉
   return (
+    <MenuFloatContext.Provider value={!overflowVisible}>
     <div className={cn(css.root, boxed && css.boxed, overflowVisible && css.visible, footer != null && css.hasFooter)}>
       <div className={cn(css.scroll, overflowVisible && css.visible)}>
         <table className={cn(css.table, columns.some((c) => c.hideOnMobile) && css.fitMobile, fixedLayout && css.fixedLayout, columns.some((c) => c.fill) && css.hasFill)} aria-label={label} aria-busy={loading || undefined}>
@@ -252,6 +255,7 @@ export function Table<T>({
       </div>
       {footer != null && <div className={css.footer}>{footer}</div>}
     </div>
+    </MenuFloatContext.Provider>
   )
 }
 

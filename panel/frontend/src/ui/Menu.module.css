@@ -43,6 +43,12 @@
   left: 0;
 }
 
+/* 浮起来（MenuFloatContext）：按视口定位，坐标由 Menu 写在 style 上；层级同 Select 的下拉 */
+.floating {
+  position: fixed;
+  z-index: 301;
+}
+
 /* 上下都放不下：限高（Menu 量出来写在 style 上），菜单内滚动；条目不被 flex 压扁 */
 .capped {
   overflow-y: auto;
