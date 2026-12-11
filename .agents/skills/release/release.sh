@@ -10,9 +10,20 @@
 #                                 prod-failed/ 标签（出了包、还没升到生产或还在观察窗口里），或已推了更新的 v* 标签、
 #                                 release.yml 还在出包时退出码 4「已排队」，什么都不发；
 #                                 那一版有了结果后再 plan，这段时间合进来的提交一起进下一版。
-#   release.sh ship <提交> <版本> 用户点过头之后：再过一次绿灯闸，推之前再判一次「已排队」（是就退出码 4、什么都不推），
-#                                 main 快进到这个提交、推附注标签（一次原子推送），
-#                                 打印 release.yml 这次 run 的地址与 id。不签名、不建 Release，那些由 release.yml 做。
+#                                 夜里（见下面 NIGHT_*）要走 install 或带不在事务里的迁移的退出码 5「留到 08:00 以后」。
+#   release.sh ship <提交> <版本> 再过一次绿灯闸，推之前再判一次「已排队」（是就退出码 4、什么都不推）与夜里（5），
+#                                 main 快进到这个提交、推附注标签与认领标签 rel-claim/<提交>（一次原子推送：同一个提交
+#                                 两路同时 ship 只推得上一路，另一路退出码 4），打印实际推上去的标签（从 origin 读）与
+#                                 release.yml 这次 run 的地址与 id。不签名、不建 Release，那些由 release.yml 做。
+#   release.sh version <提交>     只读。origin 上指向这个提交的 v* 标签（回报版本号一律用它，不抄 plan 算出的号）；没有退出码 3。
+#   release.sh night <旧版本> <新版本>  只读。夜里能不能开始把生产从旧版本升到新版本：能升退出码 0，留到 08:00 以后 5，
+#                                 打印一行「夜间：…」（判据见 night_check）。deploy.sh upgrade、install 先跑它。
+#   release.sh auto               只读。自动发版的开关开着退出码 0，关着 3（见文件末尾 auto 一段）。
+#   release.sh quiet              只读。升级有了结果要不要 notify_user（夜里顺利上线不推送，出事照推），打印一行「通知：…」。
+#   release.sh handoff            自动发版（auto-release.yml）用：最新的 Release 还没交给升级、没有别的升级在进行、
+#                                 夜里也能升时，推 prod-start/<版本> 认领并打印 `handoff <版本> <提交>`（退出码 0），
+#                                 由 workflow 经值班插件在运维项目开升级线程。不用交 3，等别的升级 4（卡住超过 90 分钟时
+#                                 打印「卡住：<版本>」），夜里留到早上 5。
 #   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
 #                                 升级生产前的摘要（旧版本取 prod-ops 的 deploy.sh status），最后一行「迁移升级：」说带迁移的版本
 #                                 怎么升（见 migration_verdict）。
@@ -23,12 +34,40 @@
 # 要 gh 已登录（读 Actions、推 main 与标签）、origin 是 GitHub 上的本仓库。
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
-export GITHUB_REPOSITORY="$repo"
+repo=""
+init_repo() {
+  repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+  export GITHUB_REPOSITORY="$repo"
+}
 
 die() { echo "release: $*" >&2; exit 1; }
 # 没有新东西可发：退出码 3，与出错（1）分开，定时任务据此只回一行
 idle() { echo "release: $*" >&2; exit 3; }
+
+# 夜里（北京时间，用户 2026-12-11 定）：照常出 Release、照常升级生产、照常按分档守护，只有回滚会退迁移、退不干净的
+# 留到 08:00 以后：走 install、带不在事务里的迁移、带迁移而发布包的回滚兼容检查没验证过生产那一版（「直接升，回滚要退迁移」）。
+# 判定只由这里机械地做（plan、ship、night、handoff），不靠 agent 临场判断：
+#   NIGHT_SHIP_FROM     这以后不 ship 这种版本（出包十来分钟，赶在 NIGHT_UPGRADE_FROM 之前交升级）
+#   NIGHT_UPGRADE_FROM  这以后不开始升这种版本（观察窗口加满守 25 分钟在 23:00 前结束）
+# 用户在运维线程里当场说了「发版」「升级」的，带 PANDORA_UPGRADE_NIGHT_OK=1 放行（prod-guard 插件对它要人当场点放行）
+NIGHT_SHIP_FROM=$((21 * 60 + 15))
+NIGHT_UPGRADE_FROM=$((22 * 60))
+NIGHT_UNTIL=$((8 * 60))
+#   NIGHT_QUIET_FROM    这以后到 08:00 顺利上线不 notify_user，只在出事时发（quiet 子命令）
+NIGHT_QUIET_FROM=$((23 * 60))
+# PANDORA_RELEASE_BJ_TIME=HH:MM 只给测试固定钟点
+bj_minutes() {
+  local hm="${PANDORA_RELEASE_BJ_TIME:-}"
+  hm="${hm/:/}"
+  [ -n "$hm" ] || hm="$(TZ=Asia/Shanghai date +%H%M)"
+  echo $((10#${hm:0:2} * 60 + 10#${hm:2:2}))
+}
+in_night() { # <开始的分钟数>
+  local m
+  m="$(bj_minutes)"
+  (( m >= $1 || m < NIGHT_UNTIL ))
+}
+night_ok_by_user() { [ "${PANDORA_UPGRADE_NIGHT_OK:-}" = 1 ]; }
 
 # 改了这些不出 Release：不进发布包、不改线上行为（plan 用）。.github 里出包用到的两个文件
 # （release.yml 与它写进发布包回滚结论的 rollback-compat.sh）另算，改了照样出
@@ -93,11 +132,12 @@ next_version() {
 # 两个提交之间：提交列表、新迁移、生产上走 upgrade 还是 install
 summary() {
   local base="$1" sha="$2" count migs install geo
-  count="$(git rev-list --count "${base}..${sha}")"
-  migs="$(git diff --name-only --diff-filter=A "${base}" "${sha}" -- ':(glob)panel/db/migrations/*.sql' | sed 's#.*/##')"
+  count="$(git rev-list --count "${base}..${sha}")" || return 1
+  migs="$(git diff --name-only --diff-filter=A "${base}" "${sha}" -- ':(glob)panel/db/migrations/*.sql')" || return 1
+  migs="$(sed 's#.*/##' <<<"$migs")"
   install="$(git diff --name-only "${base}" "${sha}" -- panel/deploy/systemd panel/deploy/install.sh panel/deploy/install-lib.sh \
     panel/deploy/platform.sh panel/deploy/public-base-url.sh panel/deploy/nginx-pandora.conf panel/deploy/render-nginx.sh \
-    panel/deploy/postgresql-pandora.conf panel/deploy/logrotate-pandora)"
+    panel/deploy/postgresql-pandora.conf panel/deploy/logrotate-pandora)" || return 1
   geo="$(git diff "${base}" "${sha}" -- panel/deploy/build-release.sh | grep -E '^[-+]GEOIP_V[46]_' || true)"
   echo "内容：${count} 个提交"
   git log -n 30 --no-merges --format='  - %s' "${base}..${sha}"
@@ -156,14 +196,12 @@ list_paths() {
 #   直接升，回滚要退迁移    兼容检查没过、没结论或登记了 ROLLBACK-BREAKING，或走 install：5 分钟观察窗口里出事自动退迁移回去，
 #                           之后的守护期里出事不自动退（会丢数据），交运维
 migration_verdict() {
-  local old="$1" new="$2" tmp f sql from="" next=""
+  local old="$1" new="$2" tmp f from="" next=""
   [ -n "$MIGS" ] || return 0
-  while read -r f; do
-    sql="$(git show "refs/tags/${new}:panel/db/migrations/${f}" 2>/dev/null)" || sql=""
-    if [[ "$sql" != *"+goose Up"* || "$sql" == *"goose NO TRANSACTION"* ]]; then
-      echo "迁移升级：先问用户（${f} 不在一个事务里或读不到，中途失败会留下一半，自动回滚退不干净）"; return 0
-    fi
-  done <<<"$MIGS"
+  f="$(notx_migrations "refs/tags/${new}" | head -n 1)"
+  if [ -n "$f" ]; then
+    echo "迁移升级：先问用户（${f} 不在一个事务里或读不到，中途失败会留下一半，自动回滚退不干净）"; return 0
+  fi
   tmp="$(mktemp -d)"
   if gh release download "$new" -R "$repo" -p "pandora-panel_${new}_linux_amd64.tar.gz" -D "$tmp" >/dev/null 2>&1; then
     # 包读不完整（tar 失败）就当没有结论，不用失败前已经读出来的那一行
@@ -183,6 +221,62 @@ migration_verdict() {
     echo "迁移升级：直接升，回滚要退迁移（走 install：5 分钟内出事自动退迁移、装回 ${old}；之后的守护期里出事交运维）"; return 0
   fi
   echo "迁移升级：直接升，回滚要退迁移（回滚兼容检查没过、没结论或登记了要退库：5 分钟内出事自动退迁移，之后的守护期里出事交运维）"
+}
+
+# summary 算出的新迁移（$MIGS）里不在一个事务里、或在 <提交或标签> 上读不到的，每行一个
+notx_migrations() {
+  local ref="$1" f sql
+  [ -n "$MIGS" ] || return 0
+  while read -r f; do
+    sql="$(git show "${ref}:panel/db/migrations/${f}" 2>/dev/null)" || sql=""
+    if [[ "$sql" != *"+goose Up"* || "$sql" == *"goose NO TRANSACTION"* ]]; then printf '%s\n' "$f"; fi
+  done <<<"$MIGS"
+}
+
+# ship 之前（还没有发布包、回滚兼容检查还没结论）夜里就能判的：要走 install、带不在事务里的迁移。
+# 是就打印原因、返回 0（这一版留到 08:00 以后再 ship）；带普通迁移的照常 ship，出包后由 night_check 按回滚兼容结论判要不要升
+night_hold_ship() { # <基准提交> <提交>
+  local notx
+  in_night "$NIGHT_SHIP_FROM" && ! night_ok_by_user || return 1
+  summary "$1" "$2" >/dev/null
+  notx="$(notx_migrations "$2" | paste -sd, -)"
+  if [ -n "$INSTALL" ]; then echo "要走 install（回滚要装回上一版、可能退迁移）"; return 0; fi
+  if [ -n "$notx" ]; then echo "带不在事务里的迁移 ${notx}（中途失败退不干净，要先问用户）"; return 0; fi
+  return 1
+}
+
+# 夜里能不能开始把生产从 <旧版本> 升到 <新版本>（都是已发布的 Release）。能升返回 0，留到 08:00 以后返回 5；都打印一行「夜间：…」。
+# 夜里能升的只有：没有新迁移且不走 install，或「迁移升级」是「直接升，只换程序回滚」（回滚兼容检查验证过生产那一版）。
+# 只判传进来的这个目标：「按顺序先升 <中间版>」不能直接升 <新版本>（handoff 先选出中间版再来问）。
+# 读不出来（标签不在、git 出错）一律不放行：读失败不能当成「没有新迁移」
+night_check() {
+  local old="$1" new="$2" oc nc out v
+  if ! in_night "$NIGHT_UPGRADE_FROM"; then echo "夜间：白天，照常升"; return 0; fi
+  if night_ok_by_user; then echo "夜间：用户当场同意（PANDORA_UPGRADE_NIGHT_OK=1），照常升"; return 0; fi
+  [ -n "$old" ] || { echo "夜间：不升，留到 08:00 以后（不知道生产现在是哪一版，判不了回滚会不会退迁移）"; return 5; }
+  oc="$(git rev-parse -q --verify "refs/tags/${old}^{commit}")" && nc="$(git rev-parse -q --verify "refs/tags/${new}^{commit}")" \
+    && git merge-base --is-ancestor "$oc" "$nc" \
+    || { echo "夜间：不升，留到 08:00 以后（读不到 ${old}、${new} 的标签或 ${new} 不在 ${old} 之后，判不了）"; return 5; }
+  [ -n "$repo" ] || init_repo
+  out="$(mktemp)"
+  # 不进子 shell：migration_verdict 要用 summary 设的 MIGS、INSTALL
+  { summary "$oc" "$nc"; migration_verdict "$old" "$new"; } >"$out" 2>&1 || { rm -f -- "$out"; echo "夜间：不升，留到 08:00 以后（出摘要失败）"; return 5; }
+  v="$(tail -n 1 "$out")"
+  rm -f -- "$out"
+  if [ -n "$INSTALL" ]; then echo "夜间：不升，留到 08:00 以后（${new} 要走 install）"; return 5; fi
+  if [ -z "$MIGS" ]; then echo "夜间：可以升（${old} → ${new} 没有新迁移，回滚只换程序）"; return 0; fi
+  case "$v" in
+    迁移升级：直接升，只换程序回滚*) echo "夜间：可以升（${v#迁移升级：}）"; return 0 ;;
+    *) echo "夜间：不升，留到 08:00 以后（${v#迁移升级：}）"; return 5 ;;
+  esac
+}
+
+# origin 上指向 <提交> 的 v* 标签（附注标签按它指向的提交算），每行一个
+remote_versions() {
+  git ls-remote --tags origin 'refs/tags/v*' | awk -v c="$1" '
+    $2 ~ /\^\{\}$/ { t = $2; sub(/^refs\/tags\//, "", t); sub(/\^\{\}$/, "", t); if ($1 == c) peeled[t] = 1; else other[t] = 1; next }
+    { t = $2; sub(/^refs\/tags\//, "", t); if ($1 == c) light[t] = 1 }
+    END { for (t in peeled) print t; for (t in light) if (!(t in other) && !(t in peeled)) print t }' | sort
 }
 
 # 生产版本与目标之间、紧挨着生产版本的那个已发布 Release（在两者之间的提交线上，标签提交离生产最近）；没有就空
@@ -272,6 +366,11 @@ plan() {
   echo "版本：${version}（上一个 Release ${base_tag}）"
   echo "提交：${sha:0:9} $(git log -1 --format=%s "$sha")，dev 的 CI 与 ARM64 覆盖已过绿灯闸"
   summary "$base" "$sha"
+  local night
+  if night="$(night_hold_ship "$base" "$sha")"; then
+    echo "release: 夜里不发这一版，留到北京时间 08:00 以后：${night}" >&2
+    exit 5
+  fi
   local dbip floor
   dbip="$(git show "${sha}:panel/deploy/update-geoip.sh" | sed -nE "s/^DBIP_MONTH='?([0-9]{4}-[0-9]{2})'?.*/\1/p")"
   floor="$(date -u -d "$(date -u +%Y-%m-01) -1 month" +%Y-%m)"
@@ -308,14 +407,41 @@ ship() {
     echo "release: 已排队：${busy}，不推 ${version}" >&2
     exit 4
   fi
+  local night
+  if night="$(night_hold_ship "$(git rev-parse --verify "refs/tags/${base_tag}^{commit}")" "$sha")"; then
+    echo "release: 夜里不发这一版，留到北京时间 08:00 以后：${night}；不推 ${version}" >&2
+    exit 5
+  fi
   if git rev-parse -q --verify "refs/tags/${version}" >/dev/null; then
     [ "$(git rev-parse "refs/tags/${version}^{commit}")" = "$sha" ] || die "本地标签 ${version} 指向别的提交，先 git tag -d ${version}"
   else
     git tag -a "$version" -m "$version" "$sha"
   fi
-  # 一次原子推送：main 快进与标签要么都上去，要么都不上去
-  git push --atomic origin "${sha}:refs/heads/main" "refs/tags/${version}"
+  # 一次原子推送：main 快进、v* 标签、认领标签 rel-claim/<提交> 要么都上去，要么都不上去。几路（自动发版、运维线程里手动发版）
+  # 同时 ship 时只推得上先到的一路，两个不同名的 v* 标签不会都上去（光靠 --atomic 挡不住：两路的标签名不同、main 都是快进）：
+  #   发同一个提交：认领标签同名，后到的建不了；main 已经在这个提交上时 git 把它当成没变、不看租约，所以要认领标签
+  #   发不同的提交：--force-with-lease 在这里不是强推（不快进的照样被规则集拒），而是「main 还是我取到的那个才推」
+  # 认领标签推上去后不删、不移动；不匹配 v*、prod*、node*，不触发 workflow
+  # 认领标签是附注标签、说明里有版本号：两路各建一个不同的标签对象，后到的推不上去（同名、同对象的标签 git 当成没变）
+  local main_before
+  main_before="$(git rev-parse origin/main)"
+  git tag -f -a "rel-claim/${sha}" -m "${version} $(hostname 2>/dev/null) $$" "$sha" >/dev/null
+  if ! git push --atomic --force-with-lease="refs/heads/main:${main_before}" origin \
+    "${sha}:refs/heads/main" "refs/tags/${version}" "refs/tags/rel-claim/${sha}"; then
+    git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main' || true
+    if [ "$(git rev-parse origin/main)" != "$main_before" ] || [ -n "$(git ls-remote --tags origin "refs/tags/rel-claim/${sha}")" ]; then
+      git tag -d "$version" "rel-claim/${sha}" >/dev/null 2>&1 || true
+      echo "release: 已排队：别的发版刚把 main 推到 $(git rev-parse --short origin/main)，不推 ${version}" >&2
+      exit 4
+    fi
+    die "推 main 与标签 ${version} 失败（见上），什么都没推上去"
+  fi
+  # 版本号以 origin 上实际指向这个提交的标签为准（回报、通知都用这一行，不抄 plan 算出的号）
+  local pushed
+  pushed="$(remote_versions "$sha" | paste -sd' ' -)"
+  [ "$pushed" = "$version" ] || die "推完后 origin 上指向 ${sha:0:9} 的 v* 标签是「${pushed}」，不是只有 ${version}：先查清再继续"
   echo "已推 main → ${sha:0:9} 与标签 ${version}"
+  echo "version ${version}"
   local i run=""
   for i in $(seq 1 12); do
     run="$(gh run list --workflow release.yml --branch "$version" --limit 1 --json databaseId,url --jq '.[] | "\(.databaseId) \(.url)"' 2>/dev/null || true)"
@@ -327,8 +453,98 @@ ship() {
   echo "下一步：gh run watch ${run%% *} --exit-status"
 }
 
+# 把最新的 Release 交给升级（自动发版 auto-release.yml 用，release skill 第 3 节）。状态全在 origin 的标签里：
+#   这一版已有 prod/、prod-guard/、prod-failed/            → 3 不用交
+#   比生产新的 prod-start/ 那一版还没有 prod/、prod-failed/   → 4 等它（守护期也算没完）；是自动发版交出去的另打印
+#                                                          「重交：<版本> <提交>」，workflow 再敲一次交接（插件按版本去重）
+#   含上一次失败的提交、又比失败标签早推（失败那一版守护期里出的包）→ 打 prod-failed/<版本>「含 <失败版>，没修，跳过」，3
+#   「迁移升级」说按顺序先升 <中间版>                       → 交中间版
+#   夜里不能升（night_check）                               → 5，08:00 以后的那次运行再交
+# 能交就推 prod-start/<版本>（附注，说明写 HANDOFF_BY；推不上说明别的运行刚交了，4），打印摘要与最后一行 `handoff <版本> <提交>`
+handoff() {
+  fetch
+  local tag sha start base last f target out verdict
+  tag="$(last_release)"
+  [ -n "$tag" ] && [ "$tag" != null ] || die "取不到最新的 Release"
+  sha="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
+  [ -z "$(git tag -l "prod/${tag}" "prod-guard/${tag}" "prod-failed/${tag}")" ] || idle "${tag} 已有结果标签，不用交"
+  base="$(git tag -l 'prod/*' --sort=-v:refname | head -n 1)"
+  base="${base#prod/}"
+  [ -n "$base" ] || die "没有 prod/ 标签，不知道生产是哪一版"
+  # 比生产新、交出去了还没有 prod/、prod-failed/ 的（按版本号比，不按打标签的先后）：有就等它
+  for start in $(git tag -l 'prod-start/*' --sort=-v:refname); do
+    start="${start#prod-start/}"
+    [ "$(printf '%s\n%s\n' "$base" "$start" | sort -V | tail -n 1)" = "$start" ] && [ "$start" != "$base" ] || break
+    [ -z "$(git tag -l "prod/${start}" "prod-failed/${start}")" ] || continue
+    echo "release: ${start} 还在升级（有 prod-start/、还没有 prod/、prod-failed/），等它" >&2
+    # 自动发版交出去的（说明以「已交给升级：auto-release」开头）再打印一次「重交」：workflow 照样再敲一次交接，插件按版本去重，
+    # 前一次没送到的这次补上。人在运维线程里手动升的不重交。卡住了没有由 release-watch.yml 判、探测站告警
+    case "$(git for-each-ref --format='%(contents:subject)' "refs/tags/prod-start/${start}")" in
+      已交给升级：auto-release*) echo "重交：${start} $(git rev-parse "refs/tags/${start}^{commit}")" ;;
+    esac
+    exit 4
+  done
+  [ "$base" != "$tag" ] || idle "${tag} 已在生产"
+  # 上一次的结局是失败，而这一版是失败那一版守护期里出的包（带着同样的提交、没修）：不交，记成失败
+  last="$(git for-each-ref --sort=-creatordate --count=1 --format='%(refname:strip=2)' refs/tags/prod/ refs/tags/prod-failed/)"
+  if [[ "$last" == prod-failed/* ]]; then
+    f="${last#prod-failed/}"
+    if [ "$f" != "$tag" ] && git merge-base --is-ancestor "refs/tags/${f}^{commit}" "$sha" 2>/dev/null \
+      && [ "$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/${tag}")" -le "$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/${last}")" ]; then
+      git tag -a "prod-failed/${tag}" -m "含 ${f}，没修，跳过（${HANDOFF_BY:-release.sh handoff}）" "$sha"
+      git push --quiet origin "refs/tags/prod-failed/${tag}" || die "推 prod-failed/${tag} 失败"
+      idle "${tag} 含升级失败的 ${f}、没修，打了 prod-failed/${tag}，不交"
+    fi
+  fi
+  out="$(mktemp)"
+  { echo "== 升级生产：${base} → ${tag} =="
+    summary "$(git rev-parse --verify "refs/tags/${base}^{commit}")" "$sha"
+    migration_verdict "$base" "$tag"; } >"$out"
+  verdict="$(tail -n 1 "$out")"
+  target="$tag"
+  if [[ "$verdict" == 迁移升级：按顺序先升\ * ]]; then target="${verdict#迁移升级：按顺序先升 }"; target="${target%%（*}"; fi
+  local rc=0
+  night_check "$base" "$target" >>"$out" || rc=$?
+  cat -- "$out"; rm -f -- "$out"
+  [ "$rc" != 5 ] || { echo "release: 夜里不交 ${target}，留到北京时间 08:00 以后" >&2; exit 5; }
+  [ "$rc" = 0 ] || die "判不了夜里能不能升 ${target}"
+  git tag -a "prod-start/${target}" -m "已交给升级：${HANDOFF_BY:-release.sh handoff}" "refs/tags/${target}^{commit}"
+  if ! git push --quiet origin "refs/tags/prod-start/${target}"; then
+    git tag -d "prod-start/${target}" >/dev/null 2>&1 || true
+    echo "release: 推不上 prod-start/${target}：别的运行刚交了，等它" >&2
+    exit 4
+  fi
+  echo "handoff ${target} $(git rev-parse "refs/tags/${target}^{commit}")"
+}
+
+# 升级有了结果要不要 notify_user：北京时间 23:00 到 08:00 顺利上线不推送（出事照推），打印一行
+quiet() {
+  if in_night "$NIGHT_QUIET_FROM"; then echo "通知：夜里，顺利上线不 notify_user，只在出事（回滚、交运维、退出码 2、3、复查告警）时发"
+  else echo "通知：白天，顺利上线也 notify_user"; fi
+}
+
+# night 与 quiet 不连 GitHub 也能答（deploy.sh 每次升级都问；night 要读发布包时自己取仓库名）
+case "${1:-}" in night | quiet) ;; *) init_repo ;; esac
 case "${1:-}" in
   plan) shift; plan "$@" ;;
+  version)
+    [ $# -eq 2 ] || die "用法：release.sh version <提交>"
+    v="$(remote_versions "$(git rev-parse --verify "$2^{commit}")")"
+    [ -n "$v" ] || idle "origin 上没有指向 ${2} 的 v* 标签"
+    printf '%s\n' "$v" ;;
+  night)
+    [ $# -eq 3 ] || die "用法：release.sh night <生产当前版本> <要升级到的版本>"
+    in_night "$NIGHT_UPGRADE_FROM" && ! night_ok_by_user && [ -n "$2" ] && fetch
+    rc=0; night_check "$2" "$3" || rc=$?; exit "$rc" ;;
+  quiet) quiet ;;
+  handoff) handoff ;;
+  auto)
+    # 自动发版开着没有（release skill「自动发版的开关」）：dev 上 .github/auto-release.env 写 AUTO_RELEASE=on，
+    # 且 main 上已有 auto-release.yml（workflow_run 与定时只跑默认分支上的那份）。开着退出码 0，关着 3
+    fetch
+    if git show origin/dev:.github/auto-release.env 2>/dev/null | grep -qx 'AUTO_RELEASE=on' \
+      && git cat-file -e origin/main:.github/workflows/auto-release.yml 2>/dev/null; then echo "自动发版：开着（GitHub Actions 发版与交升级）"
+    else idle "自动发版：关着（照 release skill「发版运行」）"; fi ;;
   diff)
     [ $# -eq 3 ] || die "用法：release.sh diff <生产当前版本> <要升级到的版本>"
     fetch
@@ -344,5 +560,5 @@ case "${1:-}" in
     [ "${4:-}" != pdnd ] || paths=(-- pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md')
     git log --format='%(trailers:key=Amp-Thread-ID,valueonly)' "refs/tags/$2..refs/tags/$3" "${paths[@]}" \
       | grep -oE 'T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | awk '!seen[$0]++' || true ;;
-  *) sed -n '2,18p' "$0" >&2; exit 64 ;;
+  *) sed -n '2,34p' "$0" >&2; exit 64 ;;
 esac

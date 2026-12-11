@@ -109,9 +109,9 @@ CI 只以 GitHub Actions 为准。
 
 `dev` 绿了以后线程不结束，也不轮询：
 
-- 推进 `dev` 后、结束这一轮之前，先用 `amp.create_github_subscription` 订阅这次推送提交的 CI（`filter_kind: 'ci'`，`automatic: true`，`branch: 'dev'`，`commit_sha` 填推上去的提交；用户 12-11 定：推完就结束这一轮的线程常忘了回来开发版运行）。CI 结果回到线程时：全绿就照第 0 步开发版运行，红了就按 ci-triage 修（往前加提交、再推、再订阅新提交）。release skill「兜底」里的每小时检查与 08:21 定时照旧保留，接住订阅漏掉的。
+- 推进 `dev` 后、结束这一轮之前，先用 `amp.create_github_subscription` 订阅这次推送提交的 CI（`filter_kind: 'ci'`，`automatic: true`，`branch: 'dev'`，`commit_sha` 填推上去的提交；用户 12-11 定：推完就结束这一轮的线程常忘了回来开发版运行）。CI 结果回到线程时：全绿就照第 0 步，红了就按 ci-triage 修（往前加提交、再推、再订阅新提交）。release skill「兜底」里的每小时检查与 08:21 定时照旧保留，接住订阅漏掉的。
 
-0. 开发版运行（用户 2026-12-10 定，仿 Amp「main 绿了就部署」；12-11 改为不经发版线程）：这次推送的 CI 全绿后，照 release skill「发版运行」里的「开一次发版运行」做：先只读地跑一次 `plan`，有可发的、没有别的运行在发这一版、不在北京时间 21:15 到 08:00，才开一个 fresh 的 Sonnet 线程，不等它。只改说明、skill、测试的 `plan` 判不出 Release，就不开；连着几次合并由 `plan` 合成一版。不给发版线程发消息。
+0. 发版（用户 2026-12-10 定，仿 Amp「main 绿了就部署」；12-11 定改由 GitHub Actions 发）：这次推送的 CI 全绿后先跑 `git fetch -q origin --tags && git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh && bash /tmp/release.sh auto`。退出码 0（自动发版开着）就什么都不做：`auto-release.yml` 在 CI 跑完时自己 `plan`、`ship`、交升级。退出码 3（关着）就照 release skill「发版运行」里的「开一次发版运行」做：先只读地跑一次 `plan`，有可发的、没有别的运行在发这一版，才开一个 fresh 的 Sonnet 线程，不等它；夜里照常开，留不留到早上由 `plan` 的退出码 5 定。只改说明、skill、测试的 `plan` 判不出 Release，就不开；连着几次合并由 `plan` 合成一版。不给发版线程发消息。
 1. 收起来等：开完（或判出不用开）后用 update_thread 设 `snooze: "next_message"`（不能归档：归档的线程收不到消息；线程在 Space 里就跳过这一步，Space 里的线程不能 snooze，调用会失败，就停在那里等）。修 CI 的线程、报错修复线程同样。升级线程把含这次提交的版本升上生产后，会按提交里的 `Amp-Thread-ID` 尾注给本线程发消息「已在生产 vX（守护期中）」（release skill 第 3 节：观察窗口过了就发，守护期里出事还会自动回滚，那时会再发一次「回滚了」）。改了节点端（`pdnd/`、`nodeapi/`）的，面板上生产只是节点升级包到了面板机：节点轮次收轮或被停时还会再发一次（release skill 第 4 节「通知改动的线程」），等这一句再看节点那一侧、再收起；不给节点轮次线程发消息。
 2. 收到消息后用巡检只读账号看自己要看的信号，连法和能跑的命令照 prod-ops skill「连上」「看」两节（只用只读的那一路，不加载 root 的钥匙）。修报错的看那一类报错的条数，改行为的看相关接口、任务、节点的日志。红线照 prod-ops：只读，不把主机地址、IP、邮箱、令牌贴进回复。
 3. 承重改动、修报错的，用 building-schedules 设一次 1 小时后的一次性日程，再看一遍；普通改动（文案、样式）看一眼就够。

@@ -6,6 +6,10 @@
 # 其余为失败），只多一个 5：观察窗口过了、守护期开始了（用户 2026-12-10 定，仿 Amp「不干等」）。守护期（缺省 25 分钟）由
 # 面板机上的单元自己盯、出事自己回滚，不用等它：upgrade 与 install 跑完就绪与 5 分钟观察窗口（约 7 分钟）就以 5 返回，
 # 之后用 wait 取最终结论。守护期设成 0（PANDORA_UPGRADE_GUARD_SECONDS=0）时跟到结束，不出现 5。
+# 再多一个 6：夜里不升（用户 2026-12-11 定）。upgrade、install 起单元之前先问 release skill 的 `release.sh night <生产版本> <版本>`：
+# 北京时间 22:00 到 08:00 只 upgrade 回滚只换程序的版本（没有新迁移、或回滚兼容检查验证过生产那一版），带不在事务里
+# 的迁移、回滚要退迁移的退出码 6、什么都没动，留到 08:00 以后；install 只许回到比生产旧的版本（回滚），新版本一律 6。用户当场同意的带
+# PANDORA_UPGRADE_NIGHT_OK=1 放行（prod-guard 插件要人当场点放行）。
 #
 #   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
 #   deploy.sh wait <单元名>              跟着退出码 5 时打出的那个单元到结束，按它的结论退出（0、2、3、4、其余）。不给单元名
@@ -97,6 +101,28 @@ push_tool "$repo/panel/deploy/upgrade.sh" "$repo/panel/deploy/get.sh" || exit 1
 if [ "$1" = status ]; then
   ssh prod "bash $tool/upgrade.sh status"
   exit 0
+fi
+
+# 夜里能不能升：先不问生产版本（白天、用户当场同意时直接放行，不多连一次）；不放行再取生产版本重问。
+# install 夜里只许回到比生产旧的版本（回滚）：install 失败的回滚要退迁移，不能套用 upgrade「只换程序回滚」的结论
+if [ "$1" = upgrade ] || [ "$1" = install ]; then
+  [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 版本号不合规：${2:-}" >&2; exit 64; }
+  night() { bash "$repo/.agents/skills/release/release.sh" night "$1" "$2"; }
+  nrc=0; night '' "$2" >/dev/null 2>&1 || nrc=$?
+  if [ "$nrc" != 0 ]; then
+    cur="$(ssh prod "bash $tool/upgrade.sh status" 2>/dev/null | sed -n 's/^程序：\(v[^(]*\)(.*/\1/p' | head -n 1)" || cur=""
+    if [ "$1" = install ]; then
+      if [ -n "$cur" ] && [ "$cur" != "$2" ] && [ "$(printf '%s\n%s\n' "$cur" "$2" | sort -V | head -n 1)" = "$2" ]; then
+        echo "deploy: install $2 比生产的 $cur 旧，是回滚，夜里照做"
+      else
+        echo "deploy: 夜里不 install 新版本 $2（生产 ${cur:-读不出}；install 出事要退迁移），留到北京时间 08:00 以后；什么都没动" >&2; exit 6
+      fi
+    else
+      nrc=0; night "$cur" "$2" || nrc=$?
+      [ "$nrc" != 5 ] || { echo "deploy: 夜里不升 $2（见上一行），留到北京时间 08:00 以后；什么都没动" >&2; exit 6; }
+      [ "$nrc" = 0 ] || { echo "deploy: 判不了夜里能不能升 $2（release.sh night 退出码 $nrc），什么都没动" >&2; exit 1; }
+    fi
+  fi
 fi
 
 envs=()

@@ -1,0 +1,176 @@
+name: Auto release
+
+# 自动发版（用户 2026-12-11 定，仿 Amp「CI 绿了流水线就发」，release skill「自动发版」）：dev 上的 CI 跑完、Release 跑完、
+# 每 30 分钟，或手动触发时，照 release.sh 的全部规则（绿灯闸、一次一版在路上、夜里的判定、只改说明不出版本）跑一次：
+#   plan → 有可发的就 ship（main 快进与 v* 标签，用 GitHub App 的短期令牌推：GITHUB_TOKEN 推不了含 workflow 改动的 main，
+#   它推的标签也触发不了 release.yml）→ handoff（最新的 Release 能交给升级就推 prod-start/<版本>）→ 敲值班插件的
+#   交接 webhook，插件在运维项目 xiaobai/pandora-ops 开升级线程。升级生产仍只在那个线程里做（要生产凭据）。
+# 开关是 dev 上的 .github/auto-release.env（AUTO_RELEASE=on）；关着时什么都不做，照旧由 agent 开发版运行。
+# workflow_run 与 schedule 只跑默认分支（main）上的这份文件，release.sh 与开关取 dev 上的。
+on:
+  workflow_run:
+    # dev 推送会跑的 CI（各自按路径过滤，跑哪几个不一定），加上出包的 Release
+    workflows:
+      - Gitleaks
+      - Go vulnerability report
+      - Node API (proto)
+      - Pandora NativeCore
+      - Panel deploy script contracts
+      - Panel frontend checks
+      - Panel new stack
+      - Panel frontend smoke
+      - Rollback compat
+      - Subscription E2E
+      - Tools watch (external probe)
+      - Real-machine upgrade rollback drill
+      - Release
+    types: [completed]
+  schedule:
+    # 兜底：事件丢了、夜里留到 08:00 的版本、出包后交接没送到的（重交）
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# 同一时间只跑一个；排着的只留最新一个（每次都重新 plan，丢掉旧的不丢东西）
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  switch:
+    name: Is auto release on
+    # 别的分支、PR 上跑完的 CI 不算；Release 的 head_branch 是标签名
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.head_branch == 'dev' ||
+      github.event.workflow_run.name == 'Release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      on: ${{ steps.switch.outputs.on }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+          persist-credentials: false
+          sparse-checkout: .github/auto-release.env
+          sparse-checkout-cone-mode: false
+      - name: Read .github/auto-release.env on dev
+        id: switch
+        run: |
+          if grep -qx 'AUTO_RELEASE=on' .github/auto-release.env; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "自动发版关着（dev 上 .github/auto-release.env 不是 AUTO_RELEASE=on），照旧由 agent 开发版运行" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  release:
+    name: Plan, ship and hand off
+    needs: switch
+    if: needs.switch.outputs.on == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # App 私钥与交接 webhook 只在这个 environment 里（部署分支只许 main 与 dev）：别的分支上改出来的 workflow 拿不到
+    environment: auto-release
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # 只要这两项：contents 推 main 与标签，workflows 让 main 能快进到改过 .github/workflows 的提交
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+      # 推送用 App 令牌（留在 .git/config 里，只在这个 job）；读 Actions、Release 用 GITHUB_TOKEN
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - name: Commit identity of the App
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          id="$(gh api "/users/${SLUG}%5Bbot%5D" --jq .id)"
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
+      - name: release.sh plan, ship
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rs=.agents/skills/release/release.sh
+          rc=0; out="$(bash "$rs" plan 2>&1)" || rc=$?
+          printf '%s\n' "$out"
+          case "$rc" in
+            0) ;;
+            3) echo "plan：没有新东西可发" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+            4) echo "plan：上一版还在路上，排队" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+            5) echo "plan：夜里不发这一版，留到北京时间 08:00 以后" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+            # CI 红了由推它的改动线程修（verify skill），这里只记一笔，不把每次运行都弄红
+            *) echo "::warning::release.sh plan 退出码 $rc：$(tail -n 1 <<<"$out")"
+               echo "plan 退出码 $rc：$(tail -n 1 <<<"$out")" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+          esac
+          read -r word sha version < <(tail -n 1 <<<"$out")
+          [ "$word" = ship ] || { echo "::error::plan 最后一行不是 ship：$(tail -n 1 <<<"$out")"; exit 1; }
+          rc=0; out="$(bash "$rs" ship "$sha" "$version" 2>&1)" || rc=$?
+          printf '%s\n' "$out"
+          case "$rc" in
+            0) pushed="$(sed -n 's/^version //p' <<<"$out")"
+               echo "已发：main → ${sha:0:9}，标签 ${pushed}（release.yml 出完包后再交升级）" >> "$GITHUB_STEP_SUMMARY" ;;
+            4|5) echo "ship 退出码 $rc：$(tail -n 1 <<<"$out")" >> "$GITHUB_STEP_SUMMARY" ;;
+            *) echo "::error::release.sh ship 退出码 $rc"; exit 1 ;;
+          esac
+      - name: release.sh handoff
+        id: handoff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_BY: auto-release ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          rc=0; out="$(bash .agents/skills/release/release.sh handoff 2>&1)" || rc=$?
+          printf '%s\n' "$out"
+          last="$(tail -n 1 <<<"$out")"
+          case "$rc:$last" in
+            0:handoff\ *) read -r _ version sha <<<"$last" ;;
+            4:重交：*) read -r version sha <<<"${last#重交：}" ;;
+            3:*|4:*|5:*) echo "handoff 退出码 $rc：$last" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+            *) echo "::error::release.sh handoff 退出码 $rc：$last"; exit 1 ;;
+          esac
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::handoff 的输出不对：$last"; exit 1; }
+          # 摘要（升级生产 <生产> → <版本>、迁移升级、守护期、夜间）原样交给升级线程，最多 6000 字
+          head -n -1 <<<"$out" | grep -v '^release: ' | head -c 6000 > "$RUNNER_TEMP/summary.txt"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "交升级：${version}（${sha:0:9}）" >> "$GITHUB_STEP_SUMMARY"
+      # 交接失败（地址或签名不对、插件宿主归档了）这一步红；prod-start/ 已推，release-watch.yml 30 分钟后判「卡住」，
+      # 探测站推 Telegram 与值班告警，值班开接手线程并 notify_user，不会静默；下一次运行也会再重交
+      - name: Hand the upgrade to the ops project
+        if: steps.handoff.outputs.version != ''
+        env:
+          VERSION: ${{ steps.handoff.outputs.version }}
+          SHA: ${{ steps.handoff.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HOOK_URL: ${{ secrets.RELEASE_HANDOFF_URL }}
+          HOOK_SECRET: ${{ secrets.RELEASE_HANDOFF_SECRET }}
+        run: |
+          [ -n "$HOOK_URL" ] && [ -n "$HOOK_SECRET" ] || { echo "::error::environment auto-release 里没有 RELEASE_HANDOFF_URL 或 RELEASE_HANDOFF_SECRET"; exit 1; }
+          body="$RUNNER_TEMP/handoff.json"
+          jq -n --arg v "$VERSION" --arg c "$SHA" --arg run "$RUN_URL" --rawfile s "$RUNNER_TEMP/summary.txt" \
+            --arg id "handoff-$VERSION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            '{version: 1, source: "pandora-release", id: $id, kind: "handoff", release: $v, commit: $c, run_url: $run, summary: $s}' > "$body"
+          # 签名密钥只经环境变量，地址只经 curl 的标准输入（都不上命令行）
+          sig="$(K="$HOOK_SECRET" python3 -c 'import hashlib, hmac, os, sys; print(hmac.new(os.environ["K"].encode(), sys.stdin.buffer.read(), hashlib.sha256).hexdigest())' < "$body")"
+          printf 'url = "%s"\n' "$HOOK_URL" | curl -fsS --retry 5 --retry-all-errors --retry-max-time 300 -o /dev/null \
+            -H 'Content-Type: application/json' -H "X-Release-Signature: sha256=$sig" -H "Idempotency-Key: handoff-$VERSION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --data-binary "@$body" --config -
+          echo "已敲交接 webhook：${VERSION}" >> "$GITHUB_STEP_SUMMARY"

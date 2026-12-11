@@ -3,7 +3,7 @@
 # 生产跳过了版本时逐版升，每一步都能只换程序回滚）。在一次性的 git 仓库与假 gh 上跑，不连 GitHub：
 # 七个 Release，v(n) 的发布包写明回滚兼容检查验证过 v(n-1)（v7 没有结论）：
 #   v2、v3 各一条迁移；v4 一条迁移且改了安装器（走 install）；v5 两条迁移；v6 一条 NO TRANSACTION 迁移；v7 一条迁移
-# RELEASE_SH=<别的版本的 release.sh> 拿它对照跑（2026-12-08 之前的版本在 b、c、d、f 上红；2026-12-10 之前的在排队与守护期几条上红；2026-12-11 之前的在「别的标签还在出包」两条上红）。
+# RELEASE_SH=<别的版本的 release.sh> 拿它对照跑（2026-12-08 之前的版本在 b、c、d、f 上红；2026-12-10 之前的在排队与守护期几条上红；2026-12-11 之前的在「别的标签还在出包」两条上红；改成自动发版之前的在 night、quiet、handoff、夜里 plan、ship 同时到上红）。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 RS="${RELEASE_SH:-$HERE/release.sh}"
@@ -22,11 +22,14 @@ case "\$1 \$2" in
   "release view") [ -f "$W/pkg/\$3.tar.gz" ] && echo 1 ;;
   "api repos/test/pandora/releases"*) cat "$W/last-release" ;;
   "api repos/test/pandora/actions/runs"*) git -C "$W/origin.git" rev-parse dev ;;
-  "run list") [ "\$(cat "$W/run-status" 2>/dev/null)" != fail ] || exit 1; cat "$W/run-status" 2>/dev/null || true ;;
+  "run list") [[ "\$*" != *databaseId* ]] || { echo "1 https://example.test/runs/1"; exit 0; }
+    [ "\$(cat "$W/run-status" 2>/dev/null)" != fail ] || exit 1; cat "$W/run-status" 2>/dev/null || true ;;
   *) echo "假 gh 不认识：\$*" >&2; exit 9 ;;
 esac
 EOF
 chmod 0755 "$W/bin/gh"
+# 钟点固定在北京时间中午，夜里的用例自己改（release.sh 的 PANDORA_RELEASE_BJ_TIME）
+export PANDORA_RELEASE_BJ_TIME=12:00
 export PATH="$W/bin:$PATH" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
 
 git init -q --bare "$W/origin.git"
@@ -63,6 +66,65 @@ check c v3 v4 '迁移升级：直接升，回滚要退迁移（走 install'
 check d v4 v5 '迁移升级：直接升，只换程序回滚'
 check e v5 v6 '迁移升级：先问用户（00007_f.sql 不在一个事务里'
 check f v6 v7 '迁移升级：直接升，回滚要退迁移（回滚兼容检查没过'
+# 夜里（用户 2026-12-11 定）：只有回滚只换程序的（没有新迁移、或兼容检查验证过生产那一版）照常升，其余留到 08:00 以后（退出码 5）
+night() { # <用例> <钟点> <生产> <目标> <期望退出码> <期望的开头>
+  local rc=0 got
+  got="$(PANDORA_RELEASE_BJ_TIME="$2" bash "$RS" night "$3" "$4" 2>&1)" || rc=$?
+  got="$(tail -n 1 <<<"$got")"
+  if [ "$rc" = "$5" ] && [[ "$got" == "$6"* ]]; then echo "PASS night $1：$got"
+  else echo "FAIL night $1：期望 $5「$6…」，实际 $rc「$got」"; FAILED=1; fi
+}
+night 只换程序 23:30 v1 v2 0 '夜间：可以升'
+night 先升中间版不能直接升目标 02:00 v1 v3 5 '夜间：不升，留到 08:00 以后（按顺序先升 v2'
+night 先升的那个中间版 02:00 v1 v2 0 '夜间：可以升'
+night 生产标签不在 23:30 v-missing v2 5 '夜间：不升，留到 08:00 以后（读不到'
+night 目标标签不在 23:30 v1 v-missing 5 '夜间：不升，留到 08:00 以后（读不到'
+night 走install 22:10 v3 v4 5 '夜间：不升，留到 08:00 以后（v4 要走 install）'
+night 不在事务里 07:59 v5 v6 5 '夜间：不升，留到 08:00 以后（先问用户'
+night 回滚要退迁移 23:30 v6 v7 5 '夜间：不升，留到 08:00 以后（直接升，回滚要退迁移'
+night 白天走install 08:00 v3 v4 0 '夜间：白天'
+night 不知道生产版本 23:30 '' v2 5 '夜间：不升'
+rc=0; got="$(PANDORA_UPGRADE_NIGHT_OK=1 PANDORA_RELEASE_BJ_TIME=23:30 bash "$RS" night v3 v4 2>&1)" || rc=$?
+if [ "$rc" = 0 ]; then echo "PASS night 用户当场同意：放行"; else echo "FAIL night 用户当场同意：$rc $got"; FAILED=1; fi
+q="$(PANDORA_RELEASE_BJ_TIME=23:10 bash "$RS" quiet)"; q2="$(PANDORA_RELEASE_BJ_TIME=22:50 bash "$RS" quiet)"
+if [[ "$q" == 通知：夜里* && "$q2" == 通知：白天* ]]; then echo "PASS quiet：23:00 起不推顺利上线"; else echo "FAIL quiet：$q / $q2"; FAILED=1; fi
+# handoff：把最新的 Release 交给升级。生产 v1、最新 v3：v3 只验证过 v2，按顺序先交 v2（推 prod-start/v2）；再跑一次等它（4）
+git tag prod/v1 v1; git push -q origin prod/v1
+echo v3 >"$W/last-release"
+handoff() { # <用例> <钟点> <期望退出码> <期望输出里有的一行（grep）>
+  local rc=0
+  PANDORA_RELEASE_BJ_TIME="$2" HANDOFF_BY='auto-release test' bash "$RS" handoff >"$W/h.out" 2>&1 || rc=$?
+  if [ "$rc" = "$3" ] && grep -q -- "$4" "$W/h.out"; then echo "PASS handoff $1：退出码 $rc"
+  else echo "FAIL handoff $1：期望 $3 与「$4」，实际 $rc：$(tail -n 2 "$W/h.out" | paste -sd'|')"; FAILED=1; fi
+}
+handoff 先交中间版 12:00 0 "^handoff v2 $(git rev-parse v2)$"
+[ -n "$(git ls-remote --tags origin prod-start/v2)" ] || { echo "FAIL handoff：origin 上没有 prod-start/v2"; FAILED=1; }
+handoff 在升级就等、自动交的重交 12:00 4 "^重交：v2 $(git rev-parse v2)$"
+git tag prod-guard/v2 v2; git push -q origin prod-guard/v2
+handoff 守护期也等 12:00 4 '^重交：v2 '
+git tag prod/v2 v2; git push -q origin prod/v2
+handoff 交最新的 23:30 0 '^handoff v3 '
+git tag prod-guard/v3 v3; git push -q origin prod-guard/v3
+handoff 已有结果不交 12:00 3 '已有结果标签'
+# 最新 v4 走 install：夜里不交、不打 prod-start/；白天交
+git tag prod/v3 v3; git push -q origin prod/v3; echo v4 >"$W/last-release"
+handoff 夜里走install 23:30 5 '夜间：不升'
+[ -z "$(git ls-remote --tags origin prod-start/v4)" ] || { echo "FAIL handoff 夜里：打了 prod-start/v4"; FAILED=1; }
+handoff 白天走install 09:00 0 '^handoff v4 '
+# 人在运维线程里手动交的（说明不是 auto-release）：等它，不重交
+git tag -d prod-start/v4 >/dev/null; git push -q origin :refs/tags/prod-start/v4
+git tag -a prod-start/v4 -m '已交给升级：T-00000000-0000-0000-0000-000000000001' v4; git push -q origin prod-start/v4
+handoff 手动升的不重交 12:00 4 '还在升级'
+grep -q '^重交' "$W/h.out" && { echo "FAIL handoff 手动升的不重交：打印了重交"; FAILED=1; }
+# 上一次 v5 升级失败，v6 是 v5 守护期里出的包（含它、没修）：打 prod-failed/v6，不交
+git tag prod/v4 v4; git tag prod-failed/v5 v5; git push -q origin prod/v4 prod-failed/v5
+GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' git tag -f -a v6 -m v6 v6 >/dev/null; git push -q -f origin v6
+echo v6 >"$W/last-release"
+handoff 含没修的失败版 12:00 3 '不交'
+[ -n "$(git ls-remote --tags origin prod-failed/v6)" ] || { echo "FAIL handoff：没打 prod-failed/v6"; FAILED=1; }
+# 收拾：删掉这几个用例打的 prod* 标签
+for t in $(git ls-remote --tags origin 'prod*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
+git tag -l 'prod*' | xargs -r git tag -d >/dev/null
 # threads：只列区间里的提交带的线程，去重，不带区间外的（v2 之前那个）
 git commit -q --allow-empty -m 'x
 
@@ -202,4 +264,56 @@ only panel/deploy/RUNBOOK.md
 rc="$(plan_rc)"
 if [ "$rc" = 0 ] && tail -n 1 "$W/plan.out" | grep -q '^ship '; then echo "PASS plan 改了发布包里的 RUNBOOK：出 Release"
 else echo "FAIL plan 改了 RUNBOOK：期望退出码 0 与 ship 行，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+# 夜里不 ship 要走 install、带不在事务里的迁移的（退出码 5，什么都不发）；普通迁移夜里照发，升不升出包后由 night 判
+plan_at() { local rc=0; PANDORA_RELEASE_BJ_TIME="$1" bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?; echo "$rc"; }
+only panel/deploy/install-lib.sh
+rc="$(plan_at 21:20)"
+if [ "$rc" = 5 ] && grep -q '夜里不发这一版.*install' "$W/plan.out"; then echo "PASS plan 夜里走 install：留到早上"
+else echo "FAIL plan 夜里走 install：期望退出码 5，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+rc="$(plan_at 08:00)"
+if [ "$rc" = 0 ]; then echo "PASS plan 早上走 install：照发"; else echo "FAIL plan 早上走 install：$rc"; FAILED=1; fi
+git revert --no-edit HEAD >/dev/null; git push -q origin dev
+mig 00010_i '-- +goose NO TRANSACTION
+'; git add -A; git commit -q -m notx; git push -q origin dev
+rc="$(plan_at 03:00)"
+if [ "$rc" = 5 ] && grep -q '不在事务里的迁移 00010_i.sql' "$W/plan.out"; then echo "PASS plan 夜里不在事务里的迁移：留到早上"
+else echo "FAIL plan 夜里不在事务里的迁移：期望 5，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+git revert --no-edit HEAD >/dev/null; mig 00010_i; git add -A; git commit -q -m mig; git push -q origin dev
+rc="$(plan_at 03:00)"
+if [ "$rc" = 0 ]; then echo "PASS plan 夜里普通迁移：照发"; else echo "FAIL plan 夜里普通迁移：$rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+# ship 与别的发版同时到：本地打好 v* 标签的那一刻（取完 main 之后、推之前），别的发版把 origin 的 main 推到 <它的提交> 并推了
+# 自己的 v2099.1.1（与认领标签）。光靠 --atomic 本次会再推一个不同名的 v*（2026-12-11 之前的版本在这里红）：
+# 同一个提交靠认领标签挡，不同的提交靠 main 的租约挡，都退出码 4，origin 上只有别人那一个
+mkdir -p "$W/hooks"; git config core.hooksPath "$W/hooks"   # 机器上可能配了全局 core.hooksPath
+race() { # <用例> <别的发版推的提交>
+  local rc=0 other="$2"
+  cat >"$W/hooks/reference-transaction" <<HOOK
+#!/usr/bin/env bash
+[ "\$1" = committed ] && grep -q ' refs/tags/v2099.1.2\$' || exit 0
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE   # 钩子里 git 导出了 GIT_DIR，先去掉才动得了 origin
+git -C "$W/origin.git" update-ref refs/heads/main $other
+git -C "$W/origin.git" tag v2099.1.1 $other
+git -C "$W/origin.git" tag -a -m other rel-claim/$other $other
+rm -f -- "$W/hooks/reference-transaction"
+HOOK
+  chmod +x "$W/hooks/reference-transaction"
+  bash "$RS" ship "$sha" v2099.1.2 >"$W/ship.out" 2>&1 || rc=$?
+  if [ "$rc" = 4 ] && [ "$(git ls-remote --tags origin 'v2099*' | awk '{print $2}')" = refs/tags/v2099.1.1 ]; then echo "PASS ship 同时到（$1）：只上去一路"
+  else echo "FAIL ship 同时到（$1）：期望退出码 4 且 origin 只有 v2099.1.1，实际 $rc：$(git ls-remote --tags origin 'v2099*' | awk '{print $2}' | paste -sd' ')；$(tail -n 2 "$W/ship.out" | paste -sd'|')"; FAILED=1; fi
+}
+sha="$(git rev-parse HEAD)"
+main0="$(git -C "$W/origin.git" rev-parse main)"
+race 不同的提交 "$(git rev-parse HEAD~1)"
+for t in v2099.1.1 "rel-claim/$(git rev-parse HEAD~1)"; do git -C "$W/origin.git" tag -d "$t" >/dev/null; done
+git -C "$W/origin.git" update-ref refs/heads/main "$main0"; git tag -d v2099.1.1 v2099.1.2 >/dev/null 2>&1 || true
+race 同一个提交 "$sha"
+git config --unset core.hooksPath
+got="$(bash "$RS" version "$sha" 2>&1 || true)"
+if [ "$got" = v2099.1.1 ]; then echo "PASS version：读 origin 上实际的标签"; else echo "FAIL version：$got"; FAILED=1; fi
+git push -q origin :refs/tags/v2099.1.1 ":refs/tags/rel-claim/$sha"; git tag -d v2099.1.1 v2099.1.2 >/dev/null 2>&1 || true
+# 正常 ship：推上去，打印 origin 上实际的版本号
+echo x >>panel/internal/x/a.go; git add -A; git commit -q -m go3; git push -q origin dev
+rc=0; bash "$RS" ship HEAD v2099.1.3 >"$W/ship.out" 2>&1 || rc=$?
+if [ "$rc" = 0 ] && grep -qx 'version v2099.1.3' "$W/ship.out" && [ "$(git -C "$W/origin.git" rev-parse main)" = "$(git rev-parse HEAD)" ]; then echo "PASS ship：推上 main 与标签"
+else echo "FAIL ship：$rc：$(tail -n 3 "$W/ship.out" | paste -sd'|')"; FAILED=1; fi
 exit "$FAILED"

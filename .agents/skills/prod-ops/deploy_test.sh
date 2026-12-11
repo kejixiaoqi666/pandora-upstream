@@ -3,7 +3,8 @@
 # 管：upgrade、install 在观察窗口过了、守护期开始时以 5 返回，不等守护期跑完（用户 2026-12-10 定，仿 Amp「不干等」）；
 # 守护期为 0、观察窗口里就回滚时照旧跟到结束、按结论退出；wait 接着跟到结束（给单元名、或缺省取最近一次），按结论退出；
 # rollback 没有守护期，跟到结束；本检出比面板机上的 upgrade.sh 旧时拒绝、什么都不传（push-tool.sh）。
-# DEPLOY_SH=<别的版本的 deploy.sh> 拿它对照跑（2026-12-10 之前的版本在 a、b、c、d 上红，不带 push-tool.sh 的在 j、k 上红）。
+# 夜里只升回滚只换程序的版本（判据在 release.sh night，那边有用例），这里只测 deploy.sh 照它的结论退出码 6、不起单元。
+# DEPLOY_SH=<别的版本的 deploy.sh> 拿它对照跑（2026-12-10 之前的版本在 a、b、c、d 上红，不带 push-tool.sh 的在 j、k 上红，12-11 之前的在 n 上红）。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 DS="${DEPLOY_SH:-$HERE/deploy.sh}"
@@ -11,7 +12,8 @@ W="$(mktemp -d)"
 trap 'rm -rf -- "$W"' EXIT
 FAILED=0
 mkdir -p "$W/bin" "$W/units" "$W/home"
-export FAKE_DIR="$W" HOME="$W/home"
+# 钟点固定在北京时间中午（release.sh night 的 PANDORA_RELEASE_BJ_TIME），夜里的用例自己改
+export FAKE_DIR="$W" HOME="$W/home" PANDORA_RELEASE_BJ_TIME=12:00
 
 # 假 ssh：远端命令交给 bash 在本机跑（PATH 里是下面的假命令），面板机的 /var/lib/pandora-upgrade 换成 $FAKE_DIR/remote；
 # ro-key 之类不在这里测
@@ -123,6 +125,15 @@ tick
 scen '1|[t] 结论：忙' 'END|1'
 run 4 'h upgrade 忙' upgrade v6
 run 64 'h wait 单元名不合规' wait 'pandora-upgrade-x;rm'
+
+# n 夜里（用户 2026-12-11 定）：生产版本读不出来时判不了回滚会不会退迁移，不升，退出码 6、不起单元；用户当场同意的放行
+tick; scen '1|[t] 结论：成功' 'END|1'
+before="$(ls "$W/units" | wc -l)"
+PANDORA_RELEASE_BJ_TIME=23:30 run 6 'n 夜里判不了：不升' upgrade v9
+if [ "$(ls "$W/units" | wc -l)" = "$before" ] && grep -q '夜里不升 v9' "$W/out"; then echo "PASS n：没起单元"
+else echo "FAIL n：起了单元或没说清：$(tail -n 2 "$W/out" | tr '\n' ' ')"; FAILED=1; fi
+PANDORA_RELEASE_BJ_TIME=23:30 run 6 'n 夜里 install 新版本：不装' install v9
+PANDORA_RELEASE_BJ_TIME=23:30 PANDORA_UPGRADE_NIGHT_OK=1 run 0 'n 夜里用户当场同意：照升' upgrade v9
 
 # j 本检出比面板机上的 upgrade.sh 旧时拒绝、什么都不传（12-10 旧检出覆盖了面板机上较新的 node-round.sh）
 T="$W/remote/tool" UP="$HERE/../../../panel/deploy/upgrade.sh"
