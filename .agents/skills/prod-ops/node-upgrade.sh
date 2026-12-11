@@ -490,7 +490,15 @@ run_wave() { # <n> <id>…
   shift
   round_sh lease node-wave 20 "${R[VERSION]}" "$thread_ref" || {
     rc=$?
-    if [ "$rc" = 6 ]; then load_round; say "下一步：$(bj "$(wake_at)")"; exit 6; fi
+    if [ "$rc" = 6 ]; then
+      # 只为读标记到期时刻刷新一次状态；读不出来也照样给出时刻（按没有标记算，11 分钟内）并退 6，不改退出码
+      local out k v
+      R[MARKER_UNTIL]=""
+      if out="$(round_sh status 2>/dev/null)"; then
+        while IFS='=' read -r k v; do [ "$k" != MARKER_UNTIL ] || R[MARKER_UNTIL]="$v"; done <<<"$out"
+      fi
+      say "下一步：$(bj "$(wake_at)")"; exit 6
+    fi
     die "拿不到变更标记（node-round.sh lease 退出码 $rc）"
   }
   rc=0; printf '%s\n' "$@" | round_sh wave "$n" || rc=$?
@@ -523,14 +531,14 @@ round_targets() { # <服务器列表 json> <版本>
 bj() { TZ=Asia/Shanghai date -d "@$1" '+%m-%d %H:%M'; }
 
 # 面板在升级（变更标记没到期、健康闸 paused）或拿不到标记时，下一次该醒的时刻（epoch 秒）：标记到期后 1 分钟，再加这一步还差的
-# 绿灯分钟（暂停不清零也不计数）。标记的 until 只是上限，守护期一完 upgrade.sh 就删掉它，所以最多 10 分钟后先醒一次再看。
-# 落在夜里（22:40 到 08:00）就推到次日 08:01（night_guard 同一个窗口）
+# 绿灯分钟（暂停不清零也不计数）。标记的 until 只是上限，守护期一完 upgrade.sh 就删掉它，所以最终最多 11 分钟后先醒一次再看
+# （醒来健康闸已是 ok 的，round-next 照绿灯分钟给出真正的时刻）。落在夜里（22:40 到 08:00）就推到次日 08:01（night_guard 同一个窗口）
 wake_at() { # [还差的绿灯分钟]
   local now_s next hm
   now_s="$(date +%s)"; next="${R[MARKER_UNTIL]:-0}"
   [ "$next" -gt "$now_s" ] 2>/dev/null || next=$now_s
-  [ $(( next - now_s )) -le 600 ] || next=$(( now_s + 600 ))
   next=$(( next + 60 + ${1:-0} * 60 ))
+  [ $(( next - now_s )) -le 660 ] || next=$(( now_s + 660 ))
   hm="$(TZ=Asia/Shanghai date -d "@$next" +%H%M)"
   if [ "$((10#$hm))" -ge 2240 ] || [ "$((10#$hm))" -lt 800 ]; then
     next="$(TZ=Asia/Shanghai date -d "$(TZ=Asia/Shanghai date -d "@$(( next + 9 * 3600 ))" +%F) 08:01" +%s)"

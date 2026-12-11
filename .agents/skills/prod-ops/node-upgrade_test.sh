@@ -47,6 +47,8 @@ if m:
     event("round " + " ".join(sub) + extra)
     if sub[0] == "status":
         import time
+        if st.get("leased") and sc.get("status_rc"):
+            sys.exit(sc["status_rc"])
         if st.get("round") or sc.get("round_active"):
             print("ROUND=active\nVERSION=v9\nSERIAL=9\nWAVE=%s\nWAVE1_DONE=1\nWAVE2_DONE=1\nWAVE3_DONE=1\nGREEN=%s\nWAVE1_IDS=%s" % (sc.get("wave", 1), sc.get("green", 0), sc.get("wave1_ids", "")))
             print("GATE_VERDICT=%s\nGATE_BAD=%s\nGATE_DUE_AT=%s\nGATE_AT=%d\nGATE_PROBLEMS=x" % (sc.get("gate", "ok"), sc.get("gate_bad", ""), sc.get("due", ""), int(time.time()) - sc.get("gate_age", 0)))
@@ -59,6 +61,7 @@ if m:
     if sub[0] == "start":
         st["round"] = True; jsave("state.json", st)
     if sub[0] == "lease":
+        st["leased"] = True; jsave("state.json", st)
         sys.exit(sc.get("lease_rc", 0))
     if sub[0] == "wave":
         sys.exit(sc.get("wave_rc", 0))
@@ -314,6 +317,9 @@ check "l2 开轮带 --retry" grep -q "^round start T-test-thread --retry" "$W/ru
 setup "{\"lease_rc\": 6, \"marker_in\": 300, \"coverage\": [\"$A|amd64|vless|10\"]}"
 run 6 "m 面板在升级：忙，不升" round-start && check "m 没发起升级" no_upgrade
 check "m 忙时给出标记到期后一分钟的时刻" grep -qxE "node-upgrade: 下一步：($(expect_wake 240 0)|$(expect_wake 300 0))" "$W/run/out"
+setup "{\"lease_rc\": 6, \"status_rc\": 1, \"coverage\": [\"$A|amd64|vless|10\"]}"
+run 6 "m 忙且读不出状态：仍退 6、给出时刻" round-start && check "m2 没发起升级" no_upgrade
+check "m2 给出 11 分钟内的时刻" grep -qxE "node-upgrade: 下一步：($(expect_wake 0 0)|$(expect_wake 60 0))" "$W/run/out"
 setup "{\"start_rc\": 7, \"coverage\": [\"$A|amd64|vless|10\"]}"
 run 7 "m 取样不够：开轮退 7，不升" round-start && check "m 没发起升级" no_upgrade
 setup "{\"wave_rc\": 7, \"coverage\": [\"$A|amd64|vless|10\"]}"
@@ -330,12 +336,12 @@ run 3 "o round-next 遇到暂停：不开下一步、说要复核" round-next &&
 check "o 提示 round-resume" grep -q 'round-resume' "$W/run/out"
 run 0 "o round-resume 交给面板机" round-resume $A
 check "o 面板机收到 resume" grep -qx "round resume $A" "$W/run/events.log"
-# 面板守护期里健康闸 paused：不升，下一步 = 标记到期后一分钟再加还差的绿灯分钟；标记还远（只是上限）就 10 分钟后先醒一次
-setup "{\"round_active\": true, \"gate\": \"paused\", \"green\": 20, \"marker_in\": 300}"
+# 面板守护期里健康闸 paused：不升，下一步 = 标记到期后一分钟再加还差的绿灯分钟，但最终最多 11 分钟后先醒一次（标记到期只是上限）
+setup "{\"round_active\": true, \"gate\": \"paused\", \"green\": 35, \"marker_in\": 120}"
 run 0 "p2 面板守护期：不升、说标记到期后几点" round-next && check "p2 没发起升级" no_upgrade
-check "p2 下一步 = 标记到期 + 1 分钟 + 还差 10 分钟绿灯" grep -qxE "node-upgrade: 下一步：($(expect_wake 240 10)|$(expect_wake 300 10))" "$W/run/out"
-setup "{\"round_active\": true, \"gate\": \"paused\", \"green\": 35, \"marker_in\": 2400}"
-run 0 "p2 标记还有 40 分钟：最多 10 分钟后先醒" round-next
+check "p2 下一步 = 标记到期 + 1 分钟" grep -qxE "node-upgrade: 下一步：($(expect_wake 60 0)|$(expect_wake 120 0))" "$W/run/out"
+setup "{\"round_active\": true, \"gate\": \"paused\", \"green\": 0, \"marker_in\": 2400}"
+run 0 "p2 标记还有 40 分钟、绿灯还差 30 分钟：最多 11 分钟后先醒" round-next
 check "p2 下一步不晚于 11 分钟后" grep -qxE "node-upgrade: 下一步：($(expect_wake 540 0)|$(expect_wake 600 0))" "$W/run/out"
 setup "{\"round_active\": true, \"due\": \"$(( $(date +%s) + 600 ))\"}"
 run 0 "p 没到点：不升、说几点" round-next && check "p 没发起升级" no_upgrade
