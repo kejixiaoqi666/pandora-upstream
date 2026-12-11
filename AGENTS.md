@@ -87,7 +87,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 
 - 分支分三级（用户 2026-11-30 定），日常怎么走、什么时候先开 PR 见 verify skill「从工作分支到 dev」：
   - **工作分支** `<类型>/<短名>`（feat、fix、docs、ci、chore；一个任务一条，从最新的 `origin/dev` 切）：自己的随便提交、推送、改写历史、强推、删，不用问；别的线程的和 `dependabot/**` 不动。
-  - **`dev`**（开发主线）：本地检查过了，rebase 后普通推送合进去，不用问；合完等 `dev` 上这次推送的 CI 绿才算完成，红了往前加提交修。
+  - **`dev`**（开发主线）：本地检查过了，rebase 后普通推送合进去，不用问；合完等 `dev` 上这次推送的 CI 绿才算完成，红了往前加提交修。推完就用 `create_github_subscription` 订阅这次推送提交的 CI（`filter_kind` ci、`automatic` true、`branch` dev、`commit_sha` 填推的提交），结果回来绿了开发版运行、红了修（verify skill「合进 dev 之后」）。
   - **`main`**（只在这里打发版标签）：只由 release skill 的 `release.sh ship` 快进并打标签，别的推法一律不用。
   - `dev`、`main` 禁止强制推送、改写历史、删除，没有例外，问了也不行：几个线程同时推，强推会冲掉别人的提交。GitHub 规则集 `protect-main-dev` 兜底；推送被拒就 fetch、rebase 再普通推送，不想办法绕。
 - panel 与 pdnd 是两个独立的 Go module：面板是 `github.com/aegispanel/aegis`，pdnd 沿用旧名 `github.com/aegispanel/nodeagent`。
