@@ -120,7 +120,7 @@ export const HIGH_RISK: Risk[] = [
   { op: '标记订单已支付', call: 'post v1/orders/:x/mark-paid', confirmIn: ['screens/billing/OrderActions.tsx'], label: '标记已支付' },
   { op: '取消订单', call: 'post v1/orders/:x/cancel', confirmIn: ['screens/billing/OrderActions.tsx'] },
   { op: '审核提现（通过 / 驳回）', call: 'post v1/withdrawals/:x/review', confirmIn: ['screens/payment/Commission.tsx'], label: '通过' },
-  { op: '提现标记已打款', call: 'post v1/withdrawals/:x/paid', confirmIn: ['screens/payment/Commission.tsx'] },
+  { op: '提现标记已打款', call: 'post v1/withdrawals/:x/paid', confirmIn: ['screens/payment/Commission.tsx', 'screens/payment/WithdrawalDialogs.tsx'] },
   { op: '登记收入调整', call: 'post v1/revenue/adjustments', confirmIn: ['screens/billing/AdjustTab.tsx'], label: '登记' },
   { op: '冲销收入调整', call: 'post v1/revenue/adjustments/:x/reverse', confirmIn: ['screens/billing/AdjustTab.tsx'] },
   { op: '处理待处理到账（入余额 / 补单）', call: 'post v1/late-payments/:x/:x', confirmIn: ['screens/billing/ArrearsTab.tsx'] },
