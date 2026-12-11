@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"math/rand/v2"
+	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -18,34 +20,34 @@ func TestConfigDigestSensitivityAndStability(t *testing.T) {
 		InfoLines: []string{"剩余流量：9.00 GB", "套餐到期：2026-12-31"},
 		Status:    Status{Upload: 10, Download: 20, Total: 1000, Expire: time.Unix(1800000000, 0)},
 	}
-	d1 := ConfigDigest(base, "wm1", "v2026.12.15@abc")
+	d1 := ConfigDigest(base, nil, "wm1", "v2026.12.15@abc")
 
 	// InfoLines and traffic Status do NOT affect Clash ConfigDigest
 	changedTraffic := base
 	changedTraffic.InfoLines = []string{"剩余流量：5.00 GB"}
 	changedTraffic.Status.Download = 500
-	if d2 := ConfigDigest(changedTraffic, "wm1", "v2026.12.15@abc"); d2 != d1 {
+	if d2 := ConfigDigest(changedTraffic, nil, "wm1", "v2026.12.15@abc"); d2 != d1 {
 		t.Fatalf("traffic/InfoLines changed Clash ConfigDigest")
 	}
 
 	// Build version / commit MUST change ConfigDigest
-	if ConfigDigest(base, "wm1", "v2026.12.16@def") == d1 {
+	if ConfigDigest(base, nil, "wm1", "v2026.12.16@def") == d1 {
 		t.Fatalf("buildTag did not change ConfigDigest")
 	}
 
 	// Config mutations MUST change digest
 	withPrefix := base
 	withPrefix.ProtocolPrefix = true
-	if ConfigDigest(withPrefix, "wm1", "v2026.12.15@abc") == d1 {
+	if ConfigDigest(withPrefix, nil, "wm1", "v2026.12.15@abc") == d1 {
 		t.Fatalf("ProtocolPrefix did not change ConfigDigest")
 	}
-	if ConfigDigest(base, "wm2", "v2026.12.15@abc") == d1 {
+	if ConfigDigest(base, nil, "wm2", "v2026.12.15@abc") == d1 {
 		t.Fatalf("wmMark did not change ConfigDigest")
 	}
 	mutatedNode := base
 	mutatedNode.Nodes = append([]Node(nil), base.Nodes...)
 	mutatedNode.Nodes[0].Port++
-	if ConfigDigest(mutatedNode, "wm1", "v2026.12.15@abc") == d1 {
+	if ConfigDigest(mutatedNode, nil, "wm1", "v2026.12.15@abc") == d1 {
 		t.Fatalf("node port did not change ConfigDigest")
 	}
 
@@ -63,7 +65,7 @@ func TestConfigDigestSensitivityAndStability(t *testing.T) {
 			"extra_meta": struct{ Mode string }{Mode: "alpha"},
 		},
 	}}
-	da := ConfigDigest(complexA, "", "v1")
+	da := ConfigDigest(complexA, nil, "", "v1")
 
 	complexB := base
 	complexB.Nodes = []Node{{
@@ -78,7 +80,7 @@ func TestConfigDigestSensitivityAndStability(t *testing.T) {
 			"extra_meta": struct{ Mode string }{Mode: "alpha"},
 		},
 	}}
-	if ConfigDigest(complexB, "", "v1") == da {
+	if ConfigDigest(complexB, nil, "", "v1") == da {
 		t.Fatalf("json.Number value mutation did not change ConfigDigest")
 	}
 
@@ -95,7 +97,7 @@ func TestConfigDigestSensitivityAndStability(t *testing.T) {
 			"extra_meta": struct{ Mode string }{Mode: "alpha"},
 		},
 	}}
-	if ConfigDigest(complexC, "", "v1") == da {
+	if ConfigDigest(complexC, nil, "", "v1") == da {
 		t.Fatalf("map[string]string value mutation did not change ConfigDigest")
 	}
 
@@ -112,7 +114,7 @@ func TestConfigDigestSensitivityAndStability(t *testing.T) {
 			"extra_meta": struct{ Mode string }{Mode: "alpha"},
 		},
 	}}
-	if ConfigDigest(complexD, "", "v1") == da {
+	if ConfigDigest(complexD, nil, "", "v1") == da {
 		t.Fatalf("[]map[string]any element mutation did not change ConfigDigest")
 	}
 
@@ -129,7 +131,7 @@ func TestConfigDigestSensitivityAndStability(t *testing.T) {
 			"extra_meta": struct{ Mode string }{Mode: "beta"},
 		},
 	}}
-	if ConfigDigest(complexE, "", "v1") == da {
+	if ConfigDigest(complexE, nil, "", "v1") == da {
 		t.Fatalf("custom struct value mutation did not change ConfigDigest")
 	}
 
@@ -137,9 +139,9 @@ func TestConfigDigestSensitivityAndStability(t *testing.T) {
 	sb := base
 	sb.Format = FormatSingbox
 	sb.UA = "SFA/1.10.0"
-	sbOld := ConfigDigest(sb, "", "v1")
+	sbOld := ConfigDigest(sb, nil, "", "v1")
 	sb.UA = "SFA/1.12.0"
-	if ConfigDigest(sb, "", "v1") == sbOld {
+	if ConfigDigest(sb, nil, "", "v1") == sbOld {
 		t.Fatalf("Singbox UA did not change ConfigDigest")
 	}
 
@@ -147,14 +149,14 @@ func TestConfigDigestSensitivityAndStability(t *testing.T) {
 	sr := base
 	sr.Format = FormatShadowrocket
 	sr.Status.Loc = time.FixedZone("CST", 8*3600)
-	sr1 := ConfigDigest(sr, "", "v1")
+	sr1 := ConfigDigest(sr, nil, "", "v1")
 	srDiffLoc := sr
 	srDiffLoc.Status.Loc = time.FixedZone("EST", -5*3600)
-	if ConfigDigest(srDiffLoc, "", "v1") == sr1 {
+	if ConfigDigest(srDiffLoc, nil, "", "v1") == sr1 {
 		t.Fatalf("Shadowrocket Status.Loc did not change ConfigDigest")
 	}
 	sr.Status.Download += 1024
-	if ConfigDigest(sr, "", "v1") == sr1 {
+	if ConfigDigest(sr, nil, "", "v1") == sr1 {
 		t.Fatalf("Shadowrocket Status did not change ConfigDigest")
 	}
 }
@@ -269,8 +271,8 @@ func TestConfigDigestEquivalence(t *testing.T) {
 		// 验证方向一：旧法（stripInfo 后 RenderRequest 正文）相等 => 新法 ConfigDigest 相等
 		bodyA, _, _ := RenderRequest(stripInfo(reqA))
 		bodyB, _, _ := RenderRequest(stripInfo(reqB))
-		digA := ConfigDigest(reqA, "wm", buildTag)
-		digB := ConfigDigest(reqB, "wm", buildTag)
+		digA := ConfigDigest(reqA, nil, "wm", buildTag)
+		digB := ConfigDigest(reqB, nil, "wm", buildTag)
 		if bytes.Equal(bodyA, bodyB) && digA != digB {
 			t.Fatalf("case %d (%s): rendered bodies match but ConfigDigest differs", i, f)
 		}
@@ -292,5 +294,26 @@ func benchNodesForDigest(t *testing.T) []Node {
 			Port:   443,
 			Config: map[string]any{"tls": true, "network": "ws", "ws-opts": map[string]any{"path": "/ws"}},
 		},
+	}
+}
+
+// ConfigDigest 是逐个字段手写的：渲染输入加了字段而摘要没跟上，改了那个字段 ETag 不变，客户端一直 304 停在旧配置上。
+// 这里钉住几个输入结构的字段清单，加字段时这里红，提醒去 digest.go 把它算进摘要（或写明为什么不算）。
+func TestConfigDigestCoversRenderInputs(t *testing.T) {
+	want := map[string]string{
+		"Request": "Format Nodes ProxyUUID UA Options Types Keywords ProtocolPrefix ClashFakeIP InfoLines Status SubscribeURL Covers DoHURL HostRewrites DoHBackups DNSBackups PandoraTypes NodeUID RuleGroups",
+		"Node":    "Name Type Host Port Config TrafficRate ECHConfigList Tags CountryCode RealitySIDMark ChainGroup ChainCode info",
+		"Options": "Singbox", "SingboxTemplate": "GeositeURLPrefix GeoIPURLPrefix BlockAds",
+		"Status": "Upload Download Total Expire Loc", "RuleGroup": "Name Rules ExcludeCountries Preset",
+	}
+	for _, v := range []any{Request{}, Node{}, Options{}, SingboxTemplate{}, Status{}, RuleGroup{}} {
+		typ := reflect.TypeOf(v)
+		names := make([]string, typ.NumField())
+		for i := range names {
+			names[i] = typ.Field(i).Name
+		}
+		if got := strings.Join(names, " "); got != want[typ.Name()] {
+			t.Errorf("render.%s 的字段变了：%q；先把新字段算进 ConfigDigest（digest.go），再更新这里", typ.Name(), got)
+		}
 	}
 }

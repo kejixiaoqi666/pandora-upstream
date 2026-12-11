@@ -209,7 +209,7 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 	// 客户端带了匹配的 If-None-Match 时，连第一次完整模板渲染也跳过，直接回 304。
 	renderReq := liveRequest(li)
 	res.UpdateIntervalHours = updateIntervalHours
-	res.ETag = etagOfSum(render.ConfigDigest(renderReq, s.watermarkMark(d, format, credID), d.BuildTag))
+	res.ETag = etagOfSum(render.ConfigDigest(renderReq, li.CustomLines, s.watermarkMark(d, format, credID), d.BuildTag))
 	var body []byte
 	var contentType string
 	var count int

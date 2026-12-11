@@ -95,7 +95,8 @@ func computeBuiltinAssetsDigest() [32]byte {
 // 有意排除随流量与时间变化的 InfoLines（以及非 Shadowrocket / SIP008 格式的 Status），
 // 使流量消耗不破坏客户端 304 缓存，同时避免为了计算 ETag 重新完整渲染整份订阅；
 // 并通过 buildTag 与 builtinAssetsDigest 保证服务发版改动渲染代码或内置规则时客户端不会卡在旧配置 304。
-func ConfigDigest(r Request, wmMark, buildTag string) [32]byte {
+// stableLines 是 InfoLines 里不随流量与时间变的那几行（分销订阅的自定义线路），由调用方单独传进来计入：改了线路 ETag 要变。
+func ConfigDigest(r Request, stableLines []string, wmMark, buildTag string) [32]byte {
 	h := sha256.New()
 	var num [8]byte
 	writeU64 := func(v uint64) {
@@ -165,6 +166,7 @@ func ConfigDigest(r Request, wmMark, buildTag string) [32]byte {
 	writeStrSlice(r.PandoraTypes)
 	writeU64(uint64(r.NodeUID))
 	writeStr(wmMark)
+	writeStrSlice(stableLines)
 
 	if r.Format == FormatShadowrocket || r.Format == FormatSIP008 {
 		writeU64(uint64(r.Status.Upload))
