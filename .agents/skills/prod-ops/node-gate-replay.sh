@@ -47,8 +47,14 @@ for ((s = first + 1800; s + MINUTES * 60 <= last; s += EVERY)); do
   sandbox
   # 开轮前 30 分钟逐点喂进去攒基线
   for t in "${TS[@]}"; do [ "$t" -lt $((s - 1800)) ] || [ "$t" -gt "$s" ] || nr "$t" tick >/dev/null; done
-  nr "$s" start T-replay >/dev/null
-  ids=(); for ((i = 0; i < GROUP; i++)); do ids+=("${IDS[$(( (g * GROUP + i) % ${#IDS[@]} ))]}"); done; g=$((g + 1))
+  # 取样有空档（面板重启那几分钟）时开轮会说基线不够：跳过这一段，跟下面记不下这一步一样
+  if ! nr "$s" start T-replay >/dev/null 2>"$W/err"; then
+    echo "跳过 $(TZ=Asia/Shanghai date -d "@$s" '+%m-%d %H:%M')：$(cat "$W/err")"; continue
+  fi
+  # 真开轮只挑在线的（node-upgrade.sh 的 round_targets）：只从开轮那一刻在线的里轮着取，不然离线的一台会被判成「掉线」误报
+  mapfile -t ON < <(awk -F '\t' -v s="$s" '$1 <= s { st[$2] = $3 } END { for (id in st) if (st[id] == 1) print id }' "$W/all.tsv" | sort)
+  [ ${#ON[@]} -gt 0 ] || { echo "跳过 $(TZ=Asia/Shanghai date -d "@$s" '+%m-%d %H:%M')：没有在线的服务器"; continue; }
+  ids=(); for ((i = 0; i < GROUP && i < ${#ON[@]}; i++)); do ids+=("${ON[$(( (g * GROUP + i) % ${#ON[@]} ))]}"); done; g=$((g + 1))
   if ! printf '%s\n' "${ids[@]}" | nr "$s" wave 1 >/dev/null 2>"$W/err"; then
     echo "跳过 $(TZ=Asia/Shanghai date -d "@$s" '+%m-%d %H:%M')：$(cat "$W/err")"; continue
   fi

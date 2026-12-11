@@ -16,7 +16,7 @@
 #                                                   从标准输入读：按最近 30 分钟的样本记基线；不够 20 个取样点时退出码 7（取样刚起来，过一阵再开）
 #   node-round.sh wave-done <n>                     第 n 步升完（node-upgrade.sh upgrade 以 0 结束），健康闸从此开始判它们
 #   node-round.sh resume [服务器 id…]                复核过「暂停」（hold）不是版本的错：清掉暂停，给出的服务器（缺省是被暂停的
-#                                                   那几台）这一轮不再判影响用户的三项；绿灯分钟从 0 重新数。判坏（bad）的不能 resume
+#                                                   那几台）这一轮不再判影响用户的两项；绿灯分钟从 0 重新数。判坏（bad）的不能 resume
 #   node-round.sh end ok|failed [原因]               收轮：failed 记下这个序号与原因；把轮次期间面板升级带来的节点升级包
 #                                                   （pending-dist）换上；删轮次状态（取样照旧）
 #   node-round.sh status                            打印轮次、健康闸与取样（KEY=VALUE），变更标记没到期时带 MARKER_KIND、
@@ -38,13 +38,16 @@
 #     连续 2 分钟：掉线（心跳超过 90 秒）、没有样本、在跑的节点比基线少、在线的机器比基线少
 #     （一个服务器 id 下可以有几台机器，在线升级一起下发；服务器的心跳是任一台在就算在线，掉了一台只有这一项看得见）；
 #     探测站经它在役的某个节点真连：升级前 3 小时内连通过，升完后最近两次都连不通（探测站在放量期间每 2 分钟测一次升过的节点）
-#   影响用户 → hold（暂停放量、叫值班线程复核，不退回）：在线用户、TCP 连接、发送速率连续 10 分钟，本机「现在 / 基线」低于
+#   影响用户 → hold（暂停放量、叫值班线程复核，不退回）：在线用户、TCP 连接连续 10 分钟，本机「现在 / 基线」低于
 #     对照组（还没升、在线的服务器）比值的一半；对照组比值取各台「现在 / 基线」的中位数（偶数台取偏小的那个），只算基线够大的。
-#     基线太小（用户 < 10、连接 < 50、发送 < 128 KiB/s）的那一项不判。没有对照组（最后一步，或剩下的都离线）时对照比值按 1。
+#     基线太小（用户 < 10、连接 < 50）的那一项不判；在线用户基线 < 10 的服务器两项都不判、也不进对照组，只靠上面的硬故障与
+#     探测站真连：几个人开始或停下下载，连接就差几倍。没有对照组（最后一步，或剩下的都离线）时对照比值按 1。
+#     发送速率照样取样（复核时看），不判：12-11 拿 14 小时生产取样重放，它在用户 < 10、< 30 的门槛下都误报，峰值是平均的
+#     10 到 100 倍（12-10 两台、12-11 华为曼谷都是它误停的）；去掉它、再不判用户 < 10 的连接，重放零误报。
 #     取样失败（psql）也是 hold：判断不了，不当通过，也不退回
 # bad 与 hold 一旦出现就留着（BAD_IDS、HOLD_IDS），直到 round-stop 或 resume：不会自己变回 ok 让放量接着走。
 # 发送速率只用同一台机器的相邻两点（开机秒数之差与时间差对得上）：一个服务器 id 下多台机器交替上报时，两台的累计字节互减会算出
-# 每秒几 TB，这种记为缺数据（12-10 第 1 波就是这样误判的）；金丝雀的发送速率缺数据时这一项不判。
+# 每秒几 TB，这种记为缺数据（12-10 第 1 波就是这样误判的）。
 # 下一步到点：第 1、2、4 步升完后健康闸连续绿满 30 分钟；第 3 步升完后再盯 24 小时（DUE_AT 是这两个时刻）。第 3 步时每个权限组
 # 留一台旧版过晚高峰，24 小时后作为第 4 步升；没有留下的就在第 3 步盯完收轮。
 # 判坏或暂停的那一刻起 pandora-health.service，心跳马上带上 gate=bad|hold（healthcheck.sh），探测站叫醒值班线程。
@@ -61,7 +64,7 @@ LOCK="$SB/run/pandora-upgrade.lock"
 DEPLOY_ENV="$SB/etc/pandora/deploy.env"
 SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 GATE_UNIT=pandora-node-gate
-MIN_USERS=10 MIN_CONNS=50 MIN_TX=131072 HARD_STRIKES=2 SOFT_STRIKES=10
+MIN_USERS=10 MIN_CONNS=50 HARD_STRIKES=2 SOFT_STRIKES=10
 STEP_GREEN=30 WATCH_SECONDS=86400 BASE_POINTS=20 KEEP_HOURS=192 PROBE_BEFORE=10800
 
 die() { printf 'node-round: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -292,13 +295,13 @@ cmd_resume() {
   held="$(kv "$DIR/round.env" HOLD_IDS)"
   ids="$( { printf '%s\n' "$held" | tr ',' '\n'; printf '%s\n' "$@"; kv "$DIR/round.env" EXEMPT | tr ',' '\n'; } | { grep -E '^[0-9a-f-]{36}$' || true; } | sort -u | paste -sd, -)"
   kv_set "$DIR/round.env" HOLD_IDS= HOLD_SAMPLE= "EXEMPT=$ids" GREEN=0
-  # 影响用户那三项的计数清零（硬故障的照留）
+  # 影响用户那两项的计数清零（硬故障的照留）
   if [ -f "$DIR/strikes.tsv" ]; then
     awk -F '\t' '$2 == "hard"' "$DIR/strikes.tsv" >"$DIR/strikes.tsv.tmp"
     mv -f -- "$DIR/strikes.tsv.tmp" "$DIR/strikes.tsv"
   fi
   kv_set "$DIR/gate.env" VERDICT=ok HOLD= PROBLEMS= GREEN=0 DUE_AT=
-  echo "已解除暂停；这一轮不再判这几台影响用户的三项：${ids:-（无）}"
+  echo "已解除暂停；这一轮不再判这几台影响用户的两项：${ids:-（无）}"
 }
 
 gate_timer_start() {
@@ -389,7 +392,7 @@ cmd_tick() {
     # 输入：要判的 id 与步、各步的基线、最近 5 分钟的样本、上一轮的计数、探测结果；输出新的计数与判坏（B）、暂停（H）的行
     out="$(printf '%s' "$checked" | awk -F '\t' -v t="$t" -v waves="$wave" -v dir="$DIR" -v wat="$wat" -v wdone="$wdone" \
       -v exempt="$(kv "$DIR/round.env" EXEMPT)" -v recent_file=<(recent $((t - 299)) "$t") \
-      -v mu="$MIN_USERS" -v mc="$MIN_CONNS" -v mx="$MIN_TX" -v hs="$HARD_STRIKES" -v ss="$SOFT_STRIKES" '
+      -v mu="$MIN_USERS" -v mc="$MIN_CONNS" -v hs="$HARD_STRIKES" -v ss="$SOFT_STRIKES" '
       BEGIN {
         split(wat, wa, " "); split(wdone, wd, " "); ne = split(exempt, ex, ","); for (i = 1; i <= ne; i++) isex[ex[i]] = 1
         for (w = 1; w <= waves; w++) {
@@ -407,7 +410,7 @@ cmd_tick() {
           n8 = split(l, a, "\t")
           id = a[2]
           if (a[1] >= last[id]) { last[id] = a[1]; on[id] = a[3]; run[id] = a[4]; mach[id] = (n8 >= 8 ? a[8] : "-") }
-          for (m = 1; m <= 3; m++) if (a[m + 4] != "-") { s[id, m] += a[m + 4]; n[id, m]++ }
+          for (m = 1; m <= 2; m++) if (a[m + 4] != "-") { s[id, m] += a[m + 4]; n[id, m]++ }
           ids[id] = 1
         }
         close(recent_file)
@@ -421,14 +424,14 @@ cmd_tick() {
         f = dir "/probe.tsv"
         while ((getline l < f) > 0) { split(l, a, "\t"); k = ++pc[a[1]]; pt[a[1], k] = a[2] + 0; po[a[1], k] = (a[3] == "ok") }
         close(f)
-        name[1] = "在线用户"; name[2] = "TCP 连接"; name[3] = "发送速率"
-        min[1] = mu; min[2] = mc; min[3] = mx
+        name[1] = "在线用户"; name[2] = "TCP 连接"
+        min[1] = mu; min[2] = mc
         # 对照组：不在任何一步里、这一项基线够大的服务器，按每一步的基线算各台「现在 / 基线」，取中位数（偶数台取偏小的）。
         # 不用合计比值：合计会被一台数离谱的服务器整个带走（12-10 一台把对照组撑到 68 倍）。
         # 离线的不算：它的在线用户记 0，算进去会把中位数压到 0，先升的掉多少都不判（12-11 日本三台整机连不上）
-        for (w = 1; w <= waves; w++) for (m = 1; m <= 3; m++) {
+        for (w = 1; w <= waves; w++) for (m = 1; m <= 2; m++) {
           k = 0
-          for (id in ids) if (!(id in inwave) && on[id] == 1 && n[id, m] && ((w, id, m) in bv) && bv[w, id, m] != "-" && bv[w, id, m] >= min[m]) {
+          for (id in ids) if (!(id in inwave) && on[id] == 1 && !small(w, id) && n[id, m] && ((w, id, m) in bv) && bv[w, id, m] != "-" && bv[w, id, m] >= min[m]) {
             r = s[id, m] / n[id, m] / bv[w, id, m]
             for (j = ++k; j > 1 && rs[j - 1] > r; j--) rs[j] = rs[j - 1]
             rs[j] = r
@@ -436,6 +439,8 @@ cmd_tick() {
           ctl[w, m] = (k ? rs[int((k + 1) / 2)] : 1)
         }
       }
+      # small <服务器> <步>：这一步开始时在线用户基线不到 MIN_USERS（缺数据的不算小）
+      function small(w, id) { return ((w, id, 1) in bv) && bv[w, id, 1] != "-" && bv[w, id, 1] + 0 < min[1] }
       # probe_bad <服务器> <步>：它名下某个节点在这一步开始时记下的「升前 3 小时内连通过」里、升完后最近两次都连不通
       function probe_bad(id, w,   nn, nm, j, k, x, f1, f2, a1, a2) {
         nn = split(substr(pn[id], 2), nm, "\t")
@@ -462,11 +467,10 @@ cmd_tick() {
         c = (hard != "" ? old[id, "hard"] + 1 : 0); print "S\t" id "\thard\t" c
         if (c >= hs) print "B\t" id "\t" hard "（连续 " c " 分钟）"
         if ((x = probe_bad(id, w)) != "") print "B\t" id "\t探测站经节点「" x "」连不通：升级前通过，升完后连续两次不通"
-        for (m = 1; m <= 3; m++) {
+        for (m = 1; m <= 2; m++) {
           b = bv[w, id, m]; why = ""
-          if (!(id in isex) && b != "-" && b >= min[m]) {
-            # 发送速率算不出（多机交替上报、重启）只是判断不了，不算坏；另两项缺数据照旧算
-            if (!n[id, m]) why = (m == 3 ? "" : "没有数据")
+          if (!(id in isex) && !small(w, id) && b != "-" && b >= min[m]) {
+            if (!n[id, m]) why = "没有数据"
             else { r = (s[id, m] / n[id, m]) / b; if (r < 0.5 * ctl[w, m]) why = sprintf("现在是基线的 %.0f%%，对照组 %.0f%%", r * 100, ctl[w, m] * 100) }
           }
           c = (why != "" ? old[id, m] + 1 : 0); print "S\t" id "\t" m "\t" c

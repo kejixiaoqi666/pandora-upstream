@@ -123,7 +123,7 @@ soft() { # <A 的用户> <C、D 的用户> → 跑 13 分钟，打印最后的�
   || fail "8: 只有 A 掉到 20% 应暂停、不判坏：$(cat "$G/gate.env")"
 rows "${ALL_OK[@]}"; tick; [ "$(verdict)" = hold ] || fail "8: 暂停不该自己消失：$(cat "$G/gate.env")"
 if printf '%s\n' "$C" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$NR" wave 2 >"$W/out" 2>&1; then fail '8: 暂停时不该开下一步'; fi
-# resume：解除暂停，A 这一轮不再判影响用户的三项，硬故障照判
+# resume：解除暂停，A 这一轮不再判影响用户的两项，硬故障照判
 rows "$A 1 2 20 500 1000000" "${ALL_OK[@]:1}"
 run resume || fail "8: resume 应成功"
 ticks 12; [ "$(verdict)" = ok ] && [ "$(kv "$G/round.env" EXEMPT)" = "$A" ] || fail "8: resume 后 A 的用户少不该再暂停：$(cat "$G/gate.env")"
@@ -131,17 +131,29 @@ rows "$A 0 2 20 500 1000000" "${ALL_OK[@]:1}"; tick; tick
 [ "$(verdict)" = bad ] || fail "8: resume 后掉线照样判坏：$(cat "$G/gate.env")"
 [ "$(soft 20 20)" = ok ] || fail "8: 全网一起掉不该判：$(cat "$G/gate.env")"
 
-# 8b. 对照组里一台的发送速率离谱（12-10 第 1 波：一个 id 下两台机器交替上报，累计字节互减）：对照取中位数，不连累先升的；
-# 先升的真掉到 20% 照样暂停；先升的自己发送速率算不出（-）不判
-tx() { # <A 的发送> <C 的发送> → 跑 13 分钟，打印最后的结论
+# 8b. 对照组里一台的数离谱（12-10 第 1 波发送速率被多机互减撑到 68 倍）：对照取中位数，不连累先升的；先升的真掉到 20% 照样暂停
+conns() { # <A 的连接> <C 的连接> → 跑 13 分钟，打印最后的结论
   fresh
-  rows "$A 1 2 100 500 $1" "$B 1 1 80 400 720000" "$C 1 2 100 500 $2" "$D 1 1 90 450 810000"
+  rows "$A 1 2 100 $1 1000000" "$B 1 1 80 400 800000" "$C 1 2 100 $2 1000000" "$D 1 1 90 450 900000"
   ticks 13; verdict
 }
-[ "$(tx 900000 70000000)" = ok ] || fail "8b: 对照组一台离谱不该连累先升的：$(cat "$G/gate.env")"
-[ "$(tx 200000 70000000)" = hold ] && [ "$(kv "$G/gate.env" HOLD)" = "$A" ] && grep -q '发送速率' "$G/gate.env" \
-  || fail "8b: A 的发送掉到 20% 应暂停：$(cat "$G/gate.env")"
-[ "$(tx - 900000)" = ok ] || fail "8b: 发送速率算不出不该判：$(cat "$G/gate.env")"
+[ "$(conns 450 35000)" = ok ] || fail "8b: 对照组一台离谱不该连累先升的：$(cat "$G/gate.env")"
+[ "$(conns 100 35000)" = hold ] && [ "$(kv "$G/gate.env" HOLD)" = "$A" ] && grep -q 'TCP 连接' "$G/gate.env" \
+  || fail "8b: A 的连接掉到 20% 应暂停：$(cat "$G/gate.env")"
+# 发送速率只取样不判（12-11 重放：峰值是平均的 10 到 100 倍，各种门槛都误报）：A 掉到 2%、算不出都不暂停
+fresh
+rows "$A 1 2 100 500 20000" "${ALL_OK[@]:1}"; ticks 13
+[ "$(verdict)" = ok ] || fail "8b: 发送速率掉了不该暂停：$(cat "$G/gate.env")"
+# 在线用户基线不到 10 个的服务器（12-11 华为曼谷 3 个用户）：连接掉到 10% 也不暂停，只看硬故障；10 个以上照判
+small() { # <A 的基线用户> → A 的连接从 500 掉到 50，跑 13 分钟，打印最后的结论
+  fresh "$A 1 2 $1 500 1000000" "${ALL_OK[@]:1}"
+  rows "$A 1 2 $1 50 1000000" "${ALL_OK[@]:1}"; ticks 13; verdict
+}
+[ "$(small 9)" = ok ] || fail "8b: 用户不到 10 个的不该判连接：$(cat "$G/gate.env")"
+[ "$(small 10)" = hold ] && grep -q 'TCP 连接' "$G/gate.env" || fail "8b: 用户 10 个的照判连接：$(cat "$G/gate.env")"
+fresh "$A 1 2 9 500 1000000" "${ALL_OK[@]:1}"
+rows "$A 0 2 9 50 1000000" "${ALL_OK[@]:1}"; ticks 2
+[ "$(verdict)" = bad ] || fail "8b: 用户少的掉线照样判坏：$(cat "$G/gate.env")"
 # 对照组里离线的（12-11 日本三台整机连不上：在线用户记 0、连接与发送记 -）不算：算进去时一半对照组是 0，偶数台取偏小的
 # 中位数就是 0，A 掉到 20% 也不暂停
 fresh

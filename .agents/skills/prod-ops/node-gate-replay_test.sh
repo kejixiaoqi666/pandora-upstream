@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # node-gate-replay.sh 的契约用例：造 10 小时虚构的「正常」取样（6 台服务器，每分钟在线用户、连接、发送随机起落 ±30%，
-# 其中一台是一个 id 下两台机器交替上报、发送速率一直算不出），拿现在的 node-round.sh 重放应没有误报（样本不到 7 天，退出码 2）；
+# 其中一台是一个 id 下两台机器交替上报、发送速率一直算不出；另有一台一直离线；第 3 个钟头里 15 分钟没取样，那一次开轮基线不够），
+# 拿现在的 node-round.sh 重放应没有误报（样本不到 7 天，退出码 2）：离线的不挑（真开轮只挑在线的），基线不够的那次跳过、接着放；
 # 拿一版过敏的健康闸（掉到对照组的 95% 以下、连续 1 分钟就暂停）重放应报误报（退出码 1）并列出来。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
@@ -14,6 +15,8 @@ awk -v t0="$t0" 'BEGIN {
   srand(1)
   for (m = 0; m < 600; m++) {
     t = t0 + m * 60; h = int(t / 3600)
+    if (m >= 195 && m < 210) continue
+    printf "%d\t0190a0b1-0000-7000-8000-000000000000\t0\t0\t0\t-\t-\t0\n", t > ("'"$W"'/samples/h" h ".tsv")
     for (s = 1; s <= 6; s++) {
       id = sprintf("0190a0b1-0000-7000-8000-%012d", s)
       u = int(100 * s * (0.7 + 0.6 * rand())); c = int(500 * s * (0.7 + 0.6 * rand())); x = int(1000000 * s * (0.7 + 0.6 * rand()))
@@ -24,7 +27,7 @@ awk -v t0="$t0" 'BEGIN {
 }'
 run() { local rc=0; REPLAY_EVERY_HOURS=3 REPLAY_GROUP=2 REPLAY_MINUTES=30 bash "$HERE/node-gate-replay.sh" "$1" "$W/samples" >"$W/out" 2>&1 || rc=$?; echo "$rc"; }
 
-[ "$(run "$NR")" = 2 ] && grep -q '不到 7 天' "$W/out" && grep -q '假装开了 3 次轮' "$W/out" \
+[ "$(run "$NR")" = 2 ] && grep -q '不到 7 天' "$W/out" && grep -q '假装开了 2 次轮' "$W/out" && grep -q '^跳过.*基线还在攒' "$W/out" \
   || fail "现在的健康闸在正常数据上不该误报（不到 7 天退 2）：$(cat "$W/out")"
 sed 's/r < 0\.5 \* ctl\[w, m\]/r < 0.95 * ctl[w, m]/; s/SOFT_STRIKES=10/SOFT_STRIKES=1/' "$NR" >"$W/touchy.sh"
 grep -q '0.95 \* ctl' "$W/touchy.sh" || fail '没改出过敏的健康闸（node-round.sh 的判据换了写法？）'
