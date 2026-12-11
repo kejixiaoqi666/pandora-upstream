@@ -23,8 +23,9 @@ var (
 	cadHeartbeat = cadence{time.Minute, time.Minute}
 	cadSub       = cadence{time.Hour, 5 * time.Minute}
 	cadNodes     = cadence{30 * time.Minute, 5 * time.Minute}
-	cadWatch     = cadence{time.Minute, time.Minute}         // 读面板机报来的放量名单
-	cadWatchRun  = cadence{2 * time.Minute, 2 * time.Minute} // 名单上的节点多久测一轮
+	cadWatch     = cadence{time.Minute, time.Minute}           // 读面板机报来的放量名单
+	cadWatchRun  = cadence{2 * time.Minute, 2 * time.Minute}   // 名单上的节点多久测一轮
+	cadRelease   = cadence{15 * time.Minute, 15 * time.Minute} // 读发版兜底的结论（release-watch.yml 每小时一次）
 )
 
 type monitor struct {
@@ -148,6 +149,13 @@ func (m *monitor) tick(ctx context.Context) {
 		rs = append(rs, r)
 		m.mu.Lock()
 		m.maint, m.maintAt = b.Maint, b.ReceivedAt
+		// 心跳带来 24 小时内没报过的报错标签：推一条 errors 告警，值班插件据此开一次报错分组（不叫醒值班线程）。
+		// 不走 apply：它不是有好坏状态的一项检查，推完就算
+		if fresh := m.st.wakeErrors(now, b.Errs); len(fresh) > 0 {
+			c := change{Check: "errors", Kind: "errors", Name: "新报错", State: stateDown, Previous: stateOK, Since: now, Message: strings.Join(fresh, ",")}
+			m.st.Events = append(m.st.Events, c)
+			m.n.queue(m.st, now, []change{c})
+		}
 		m.mu.Unlock()
 		if g, ok := gateResult(b, m.checkState("gate")); ok {
 			rs = append(rs, g)
@@ -182,6 +190,10 @@ func (m *monitor) tick(ctx context.Context) {
 	}
 	if len(rs) > 0 {
 		m.record(ctx, rs)
+	}
+	if m.cfg.ReleaseRepo != "" && m.isDue("release", now) {
+		m.schedule("release", cadRelease, now, false)
+		m.checkRelease(ctx, now)
 	}
 	if m.cfg.NodeSubscription != "" && m.cfg.HeartbeatBase != "" && m.isDue("watch", now) {
 		m.schedule("watch", cadWatch, now, false)

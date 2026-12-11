@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# 每小时报错分组（prod-ops「每小时报错分组」）：在面板机上以巡检只读账号跑，只读日志。
-#   ssh prod-ro 'bash -s' < .agents/skills/prod-ops/error-groups.sh
+# 报错分组（prod-ops「报错分组」）：只读日志。两处在用：
+#   healthcheck.sh 每轮跑装着的这一份，把标签放进给探测站的心跳（有新标签探测站才叫醒报错分组）；
+#   报错分组的运行以巡检只读账号跑仓库里这一份：ssh prod-ro 'bash -s' < panel/deploy/error-groups.sh
 # 把最近 1 小时的报错按 check.sh 两节排行的同一归类键分组，和再往前 24 小时比，只输出新出现或变多的类。
 # 输出每行一类，Tab 分隔，按最近 1 小时条数从多到少：
 #   新/变多  前端/服务端  最近1小时条数  前24小时条数  标签  归类键  补充（前端：浏览器条数；页面）

@@ -35,7 +35,11 @@ source "$(cd "$(dirname "$0")" && pwd -P)/upgrade_mock_lib.sh"
 # 1. 正常升级：先备份再停服务，迁移 3 → 5，文件换成新版，留快照与历史
 reset
 make_tree "$T/v2" v2.0.0 5
+echo '# error-groups v2.0.0' >"$T/v2/deploy/error-groups.sh"
 upgrade_to "$T/v2" || fail '1: 正常升级应成功'
+# 后来才加进发布包的主机脚本（ADDED_DEPLOY_FILES）：装着的没有也装上，0755
+grep -q 'v2.0.0' "$SB/opt/pandora/deploy/error-groups.sh" && [ "$(stat -c %a "$SB/opt/pandora/deploy/error-groups.sh")" = 755 ] \
+  || fail '1: 新加进发布包的 error-groups.sh 没装上'
 [ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] || fail "1: 程序或迁移不对 bin=$(bin_max) db=$(db_top)"
 [ -f "$SB/opt/pandora/pdnd-dist/manifest-v2.0.0" ] && [ ! -f "$SB/opt/pandora/pdnd-dist/manifest-v1.0.0" ] || fail '1: pdnd-dist 没整体换掉'
 dist_tight() { [ "$(stat -c %a "$SB/opt/pandora/pdnd-dist")" = 755 ] && ! find "$SB/opt/pandora/pdnd-dist" -type f ! -perm 0644 | grep -q .; }

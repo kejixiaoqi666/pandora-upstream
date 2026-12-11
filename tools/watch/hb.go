@@ -19,7 +19,8 @@ import (
 
 // 心跳接收端：单独一个公开应用（私有应用收不到生产机发来的请求）。只认 /hb/<令牌>：
 //   POST status=ok|alert&problems=<条数>  记下这一次（生产 healthcheck.sh 每轮发）；可选 maint=<变更种类>（变更标记没到期时）、
-//        gate=ok|hold|bad 与 gate_server=<服务器 id,…>（节点轮次进行中时），见 panel/deploy/healthcheck.sh
+//        gate=ok|hold|bad 与 gate_server=<服务器 id,…>（节点轮次进行中时）、errs=<报错标签,…>（有新出现或变多的报错时），
+//        见 panel/deploy/healthcheck.sh
 //   GET                                   回最后一次（监控应用每分钟读；从没收到过回 {"received_at":"0001-…"}）
 // 节点放量时探测站经升过的节点真连（/hb/<令牌>/watch 与 /hb/<令牌>/nodes），见 probelog.go。
 // 令牌不对、别的路径一律 404，不回任何提示。
@@ -28,6 +29,8 @@ import (
 var (
 	beatWord = regexp.MustCompile(`^[a-z-]{0,20}$`)
 	beatIDs  = regexp.MustCompile(`^[0-9A-Za-z_,-]{0,200}$`)
+	// 报错标签：err-<12 位十六进制>，逗号分隔，至多 20 个（healthcheck.sh 只发这么多）
+	beatErrs = regexp.MustCompile(`^(err-[0-9a-f]{12}(,err-[0-9a-f]{12}){0,19})?$`)
 )
 
 type hbServer struct {
@@ -81,13 +84,15 @@ func (s *hbServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status := r.PostForm.Get("status")
 		n, err := strconv.Atoi(r.PostForm.Get("problems"))
 		maint, gate, gateServer := r.PostForm.Get("maint"), r.PostForm.Get("gate"), r.PostForm.Get("gate_server")
+		errs := r.PostForm.Get("errs")
 		if (status != "ok" && status != "alert") || err != nil || n < 0 || n > 10000 ||
-			!beatWord.MatchString(maint) || (gate != "" && gate != "ok" && gate != "hold" && gate != "bad") || !beatIDs.MatchString(gateServer) {
+			!beatWord.MatchString(maint) || (gate != "" && gate != "ok" && gate != "hold" && gate != "bad") || !beatIDs.MatchString(gateServer) ||
+			!beatErrs.MatchString(errs) {
 			http.Error(w, "bad heartbeat", http.StatusBadRequest)
 			return
 		}
 		s.mu.Lock()
-		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n, Maint: maint, Gate: gate, GateServer: gateServer}
+		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n, Maint: maint, Gate: gate, GateServer: gateServer, Errs: errs}
 		b, _ := json.Marshal(s.last)
 		s.mu.Unlock()
 		if err := os.WriteFile(s.path, b, 0o600); err != nil {

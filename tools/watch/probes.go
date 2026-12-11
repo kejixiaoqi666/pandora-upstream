@@ -195,6 +195,7 @@ type beat struct {
 	Maint      string    `json:"maint,omitempty"`       // 变更进行中（panel、node-wave）
 	Gate       string    `json:"gate,omitempty"`        // 节点轮次健康闸：ok、hold（暂停放量）、bad；没有轮次时空
 	GateServer string    `json:"gate_server,omitempty"` // 判坏或暂停的服务器 id，逗号分隔；健康闸没跑时空
+	Errs       string    `json:"errs,omitempty"`        // 新出现或变多的报错标签 err-<12 位>，逗号分隔；没有时空
 }
 
 // heartbeatLate 是多久收不到心跳算失联：生产每 10 分钟（加至多 90 秒随机延迟）发一次，容忍丢一次。

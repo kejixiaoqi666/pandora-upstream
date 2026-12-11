@@ -29,6 +29,10 @@
 
 **变更进行中**：最近一次心跳（25 分钟内）带 `maint=<panel|node-wave>` 时，页面、证书、订阅、节点与心跳本身变坏一律不记不推（面板升级会停服、节点升级会重连），健康闸照推；变更标记由 `upgrade.sh` 与 `node-round.sh` 写在面板机上，到期或删掉后下一次心跳就不带了。心跳每 10 分钟一次，变更开始后到下一次心跳之间的翻转照常推。
 
+**新报错叫醒报错分组**：心跳带 `errs=<标签,…>`（生产 `error-groups.sh` 此刻列出的新出现或变多的报错类，只有 `err-<12 位>`）时，24 小时内没报过的标签推一条 `errors` 告警（两次至少隔 30 分钟，其间冒出的攒到下一次一起推；不是检查项，不上状态表，只记进事件），值班插件 `prod-oncall` 收到它不叫醒值班线程，直接在报错分组宿主下开一次报错分组（prod-ops「每小时报错分组」）。同一个标签 24 小时后还在报就再推一次。
+
+**发版兜底**：每 15 分钟读一次 `.github/workflows/release-watch.yml`（白天每小时只读地跑 `release.sh plan`）最近一次成功 run 的结论步骤「结论 <结论>」。`ready:<提交>` 连续两次 run 是同一个提交、`stuck:<版本>`（`prod-start/` 超过 90 分钟没有结果）或 `unclaimed:<版本>`（出包超过 60 分钟没人接）一次，就推一条 `release` 告警，值班插件在发版宿主下开一次发版运行（release skill「兜底」）；同一个结论 7 天内只推一次。仓库公开，GitHub API 不带令牌。
+
 订阅里去掉或筛掉的节点、配置里删掉的页面与订阅（下次启动时）直接从列表里删，不算恢复、不推送。
 
 ## 不被自己的风控判成异常
@@ -47,6 +51,7 @@
 | `WATCH_TG_TOKEN`、`WATCH_TG_CHAT` | 可选：Telegram 推送 |
 | `WATCH_AMP_WEBHOOK_URL`、`WATCH_AMP_WEBHOOK_SECRET` | 可选：值班线程的插件 webhook 地址与签名密钥 |
 | `WATCH_CONTROL_URL` | 可选，缺省 `https://www.gstatic.com/generate_204` |
+| `WATCH_RELEASE_REPO` | 可选（环境变量，不是秘密）：发版兜底读哪个仓库的 `release-watch.yml`，写成 `owner/name`；空的不读 |
 
 `WATCH_CONFIG`：
 
@@ -78,7 +83,7 @@
 
 - 请求头 `Idempotency-Key` 是 `id`（重试同一条时不变），`X-Watch-Signature` 是 `sha256=<hex(HMAC-SHA256(WATCH_AMP_WEBHOOK_SECRET, 原始正文))>`，收的一方先验签再用。
 - `down` 是推送这一刻还异常的项数；`changes[].state` 是 `down`（变成异常）或 `ok`（从异常恢复），`previous` 是翻转前（`ok` 或 `unknown`）。
-- `check` 是稳定的键：`control`、`http:<名字>`、`cert:<名字>`、`sub:<名字>`、`node:<节点名>`、`mihomo`、`heartbeat`、`gate`；`kind` 是冒号前那段。
+- `check` 是稳定的键：`control`、`http:<名字>`、`cert:<名字>`、`sub:<名字>`、`node:<节点名>`、`mihomo`、`heartbeat`、`gate`、`errors`（新报错，`message` 是逗号分隔的标签）、`release`（发版兜底，`message` 是结论）；后两种只有 `down`、没有恢复；`kind` 是冒号前那段。
 
 ```json
 {
@@ -102,7 +107,7 @@
 ## 心跳（生产 → 心跳接收端）
 
 生产 `/etc/pandora/deploy.env` 的 `PANDORA_HEARTBEAT_URL=https://<心跳应用>.onamp.dev/hb/<WATCH_HEARTBEAT_TOKEN>`。
-`healthcheck.sh` 每一轮 POST `status=ok|alert&problems=<条数>`（不带告警文案），变更标记没到期时另带 `maint=<种类>`，节点轮次进行中带 `gate=ok|hold|bad` 与判坏、暂停时的 `gate_server=<服务器 id,…>`（形状不对整条回 400），地址只经 curl 的标准输入传。
+`healthcheck.sh` 每一轮 POST `status=ok|alert&problems=<条数>`（不带告警文案），变更标记没到期时另带 `maint=<种类>`，节点轮次进行中带 `gate=ok|hold|bad` 与判坏、暂停时的 `gate_server=<服务器 id,…>`，有新出现或变多的报错时带 `errs=<err-<12 位>,…>`（至多 20 个；形状不对整条回 400），地址只经 curl 的标准输入传。
 接收端回 204；令牌不对回 404；`GET` 同一地址回最后一次（从没收到过时 `received_at` 是零值）。
 
 ## 状态页

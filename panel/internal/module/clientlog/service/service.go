@@ -24,7 +24,7 @@ const LogMessage = "前端报错"
 // 这类不是报错，记 Info、msg 用 NoticeMessage，不进前端报错排行；每小时报错分组单独按天看它新冒出或变多（prod-ops「用户碰壁」）。
 const SourceNotice = "notice"
 
-// NoticeMessage 是「用户碰壁」日志的 msg；改了要同步 error-groups.sh。
+// NoticeMessage 是「用户碰壁」日志的 msg；改了要同步 panel/deploy/error-groups.sh。
 const NoticeMessage = "用户碰壁"
 
 // 各字段写进日志前的上限（按字符）。

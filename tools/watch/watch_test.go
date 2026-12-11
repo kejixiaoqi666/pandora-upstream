@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -397,5 +398,151 @@ func TestProbeWatchAndResults(t *testing.T) {
 	}
 	if r, ok := gateResult(hb.last, stateOK); !ok || r.State != stateDown || !strings.Contains(r.Message, "round-resume") {
 		t.Fatalf("hold gate: %+v", r)
+	}
+}
+
+// 心跳带报错标签：只把 24 小时内没报过的推给值班 webhook（kind errors，签了名），同一批再来不推，24 小时后再出现又推；
+// 两次推送至少隔 30 分钟；形状不对的 errs 整个心跳拒收
+func TestHeartbeatErrorsWakeOnlyOnNewLabels(t *testing.T) {
+	token := strings.Repeat("e", 40)
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	hb := newHBServer(token, t.TempDir())
+	hb.now = func() time.Time { return now }
+	hbs := httptest.NewServer(hb)
+	defer hbs.Close()
+	post := func(errs string) int {
+		resp, err := http.PostForm(hbs.URL+"/hb/"+token, url.Values{"status": {"ok"}, "problems": {"0"}, "errs": {errs}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	l := func(c string) string { return "err-" + strings.Repeat(c, 12) }
+	for _, bad := range []string{"err-ABCDEF012345", "err-0123", l("a") + ",x", l("a") + ",", strings.Repeat(l("a")+",", 20) + l("b")} {
+		if c := post(bad); c != 400 {
+			t.Fatalf("errs %q got %d", bad, c)
+		}
+	}
+
+	const secret = "webhook-secret-fixture"
+	var woke [][]string
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.Header.Get("X-Watch-Signature") != sign(secret, body) {
+			t.Errorf("unsigned webhook")
+		}
+		var a Alert
+		if err := json.Unmarshal(body, &a); err != nil || len(a.Changes) != 1 || a.Changes[0].Kind != "errors" || a.Changes[0].State != stateDown {
+			t.Errorf("errors alert: %s", body)
+		}
+		woke = append(woke, strings.Split(a.Changes[0].Message, ","))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer hook.Close()
+	ctl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer ctl.Close()
+	cfg := &Config{ControlURL: ctl.URL, HeartbeatBase: hbs.URL, HeartbeatToken: token, WebhookURL: hook.URL, WebhookSecret: secret, DataDir: t.TempDir()}
+	m, err := newMonitor(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.now = func() time.Time { return now }
+	m.p.now = m.now
+	step := func(errs string, want ...string) {
+		t.Helper()
+		if c := post(errs); c != 204 {
+			t.Fatalf("errs %q got %d", errs, c)
+		}
+		woke = nil
+		m.due = map[string]time.Time{}
+		m.tick(context.Background())
+		var got []string
+		for _, w := range woke {
+			got = append(got, w...)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("errs %q at %s: woke for %v, want %v", errs, now.Format(time.Kitchen), got, want)
+		}
+	}
+	t0 := now
+	step(l("a"), l("a"))
+	now = t0.Add(2 * time.Hour)
+	step(l("a")+","+l("b"), l("b"))
+	step("")
+	now = t0.Add(23 * time.Hour)
+	step(l("b") + "," + l("a"))
+	// a 报过 25 小时了、b 才 23 小时：只有 a 再叫醒一次
+	now = t0.Add(25 * time.Hour)
+	step(l("b")+","+l("a"), l("a"))
+	// 离上次叫醒不到 30 分钟：新冒出的先攒着，到点和后来的一起推，心跳里不再带它们也推
+	now = t0.Add(25*time.Hour + 10*time.Minute)
+	step(l("c"))
+	now = t0.Add(25*time.Hour + 20*time.Minute)
+	step(l("c") + "," + l("d"))
+	now = t0.Add(25*time.Hour + 31*time.Minute)
+	step("", l("c"), l("d"))
+	if m.st.Checks["errors"] != nil {
+		t.Fatal("errors must not become a check on the status page")
+	}
+}
+
+// 发版兜底：读 release-watch 最近一次成功 run 的「结论」步骤；ready 同一个提交连续两次 run 才叫醒一次，中间隔了 none 重新数；
+// stuck 一次就叫；同一个 run 不重复看，同一个结论不重复叫
+func TestReleaseWatchWakes(t *testing.T) {
+	var runID int64
+	var verdict string
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/repos/o/r/actions/workflows/release-watch.yml/runs" && r.URL.Query().Get("status") == "success":
+			fmt.Fprintf(w, `{"workflow_runs":[{"id":%d}]}`, runID)
+		case r.URL.Path == fmt.Sprintf("/repos/o/r/actions/runs/%d/jobs", runID):
+			fmt.Fprintf(w, `{"jobs":[{"steps":[{"name":"release.sh plan","conclusion":"success"},{"name":"结论 %s","conclusion":"success"}]}]}`, verdict)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gh.Close()
+	var woke []string
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var a Alert
+		if err := json.NewDecoder(r.Body).Decode(&a); err != nil || len(a.Changes) != 1 || a.Changes[0].Kind != "release" {
+			t.Errorf("release alert: %+v %v", a, err)
+		}
+		woke = append(woke, a.Changes[0].Message)
+	}))
+	defer hook.Close()
+	ctl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer ctl.Close()
+	cfg := &Config{ControlURL: ctl.URL, ReleaseRepo: "o/r", GitHubAPI: gh.URL, WebhookURL: hook.URL, WebhookSecret: "s", DataDir: t.TempDir()}
+	m, err := newMonitor(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 11, 1, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	m.p.now = m.now
+	for i, s := range []struct {
+		run     int64
+		verdict string
+		want    string
+	}{
+		{1, "ready:aaaaaaaaaaaa", ""},
+		{1, "ready:aaaaaaaaaaaa", ""}, // 同一个 run
+		{2, "ready:aaaaaaaaaaaa", "ready:aaaaaaaaaaaa"},
+		{3, "ready:aaaaaaaaaaaa", ""}, // 叫过了
+		{4, "ready:bbbbbbbbbbbb", ""},
+		{5, "none", ""},
+		{6, "ready:bbbbbbbbbbbb", ""}, // 隔了 none，重新数
+		{7, "ready:bbbbbbbbbbbb", "ready:bbbbbbbbbbbb"},
+		{8, "stuck:v2026.12.1796952771", "stuck:v2026.12.1796952771"},
+		{9, "ready:bad;rm", ""}, // 形状不对的不认
+	} {
+		runID, verdict, woke = s.run, s.verdict, nil
+		now = now.Add(time.Hour)
+		m.tick(context.Background())
+		if got := strings.Join(woke, ","); got != s.want {
+			t.Fatalf("step %d (run %d %s): woke %q, want %q", i, s.run, s.verdict, got, s.want)
+		}
 	}
 }

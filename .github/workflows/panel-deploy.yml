@@ -30,8 +30,6 @@ on:
       - ".agents/skills/prod-ops/deploy.sh"
       - ".agents/skills/prod-ops/push-tool.sh"
       - ".agents/skills/prod-ops/deploy_test.sh"
-      - ".agents/skills/prod-ops/error-groups.sh"
-      - ".agents/skills/prod-ops/error-groups_test.sh"
       - ".agents/skills/prod-ops/node-round.sh"
       - ".agents/skills/prod-ops/node-round_test.sh"
       - ".agents/skills/prod-ops/node-gate-replay.sh"
@@ -58,8 +56,6 @@ on:
       - ".agents/skills/prod-ops/deploy.sh"
       - ".agents/skills/prod-ops/push-tool.sh"
       - ".agents/skills/prod-ops/deploy_test.sh"
-      - ".agents/skills/prod-ops/error-groups.sh"
-      - ".agents/skills/prod-ops/error-groups_test.sh"
       - ".agents/skills/prod-ops/node-round.sh"
       - ".agents/skills/prod-ops/node-round_test.sh"
       - ".agents/skills/prod-ops/node-gate-replay.sh"
@@ -114,7 +110,7 @@ jobs:
             install.sh install-lib.sh bootstrap.sh platform.sh build-release.sh render-nginx.sh
             public-base-url.sh admin-url.sh
             backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh edge-tls.sh
-            update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh get.sh upgrade.sh
+            update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh get.sh upgrade.sh error-groups.sh
           )
           tests=(
             install_mock_test.sh render-nginx_test.sh build-release_toolchain_mock_test.sh
@@ -124,6 +120,7 @@ jobs:
             tls-renew_static_test.sh logrotate-pandora_static_test.sh webdav-backup-hardening_mock_test.sh
             pg-revive_mock_test.sh get_mock_test.sh nginx-error-pages_real_test.sh upgrade_mock_test.sh
             update-geoip_mock_test.sh upgrade_rollback_mock_test.sh upgrade_mock_lib.sh upgrade-rollback_real_test.sh
+            error-groups_test.sh
           )
           data=(
             nginx-pandora.conf configure-app-role.sql postgresql-pandora.conf release-artifact.env.example
@@ -163,6 +160,8 @@ jobs:
             pg-revive_mock_test.sh
             get_mock_test.sh
             update-geoip_mock_test.sh
+            # 报错分组：新类、变多、基线窗口、Script error 与少量 warn 不列、标签稳定（一次性日志目录）
+            error-groups_test.sh
           )
           # 目录里有、清单里漏了的测试直接判红（M1 时 update-geoip_mock_test.sh 就这样漏过）：*_test.sh 全算
           # （桩、静态、真 nginx、docker、PG18、render-nginx_test.sh）。不在这一步跑的写进 elsewhere，
@@ -243,9 +242,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Run node-upgrade_test.sh
         run: bash .agents/skills/prod-ops/node-upgrade_test.sh
-      # 每小时报错分组：新类、变多、基线窗口、Script error 与少量 warn 不列、标签稳定（一次性日志目录）
-      - name: Run error-groups_test.sh
-        run: bash .agents/skills/prod-ops/error-groups_test.sh
       - name: Run node-round_test.sh
         run: bash .agents/skills/prod-ops/node-round_test.sh
       # 改健康闸之前的重放关卡：虚构的正常数据上现在的判据不误报、过敏的判据被拦下

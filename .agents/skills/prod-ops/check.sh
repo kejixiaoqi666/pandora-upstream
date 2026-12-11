@@ -84,7 +84,7 @@ fe="$( [ "${#fe_files[@]}" = 0 ] || { zcat -f -- "${fe_files[@]}" 2>/dev/null | 
     t = ""; if (match($0, /"ts":"[^"]*"/)) t = substr($0, RSTART + 6, 19); if (t < s) next
     m = field("message"); gsub(/[0-9]+/, "N", m)
     k = field("name") ": " m; if (field("app") == "admin") k = "[后台] " k
-    # 启动哨兵报的整页没起来，与 error-groups.sh 同一个归类键
+    # 启动哨兵报的整页没起来，与 panel/deploy/error-groups.sh 同一个归类键
     if (field("source") == "boot") { e = field("engine"); if (e == "") e = "?"; k = "[启动失败] " e " " k }
     b = field("browser"); if (b == "") b = "?"
     # 每类自己记见过的浏览器（bl[k]），输出时只查这几个，不扫全部「类别 × 浏览器」组合
@@ -105,7 +105,7 @@ printf '%s\n' "${fe:-（无）}"
 sec 服务端报错排行（最近 24 小时，按消息计数）
 # serve、worker 两个日志里 warn 及以上的行（不含上一节的「前端报错」），连同滚出来的旧文件一起读。
 # 归类键：进程、级别、消息，加上路由模板与错误码（有的话）；不取 error 字段（里面可能有原始细节）。消息里的数字归成 N。
-# 归类键与 error-groups.sh（每小时报错分组）同一套，改一边要同步另一边。
+# 归类键与 panel/deploy/error-groups.sh（报错分组）同一套，改一边要同步另一边。
 mapfile -t be_files < <(find /var/log/pandora -maxdepth 1 \( -name 'serve*.log*' -o -name 'worker*.log*' \) -newermt '-25 hours' 2>/dev/null | sort)
 be="$( [ "${#be_files[@]}" = 0 ] || { for f in "${be_files[@]}"; do p=serve; case "${f##*/}" in worker*) p=worker ;; esac; zcat -f -- "$f" 2>/dev/null | sed "s/^/$p\t/"; done | timeout 60 awk -F '\t' -v s="$since24" '
   function field(k, line,   re, v) {

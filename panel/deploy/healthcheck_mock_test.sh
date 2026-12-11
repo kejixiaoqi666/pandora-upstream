@@ -220,7 +220,8 @@ case "\$cmd" in
     echo "\$v" ;;
 esac
 STUB
-printf '#!/usr/bin/env bash\nshift\nexec "$@"\n' >"$MF/bin/timeout"
+# timeout 桩：去掉选项（-k <秒>）与时限，直接跑
+printf '#!/usr/bin/env bash\nwhile [ "${1#-}" != "$1" ]; do [ "$1" = -k ] && shift; shift; done\nshift\nexec "$@"\n' >"$MF/bin/timeout"
 # 备份目录（$MF/backups）按 bkdf.mount（缺省 /，和根分区同一个）与 bkdf.use（缺省 10）答
 cat >"$MF/bin/df" <<STUB
 #!/usr/bin/env bash
@@ -404,6 +405,37 @@ if grep -q 'hb-token-fixture' "$MF/hb.args"; then fail 'the heartbeat token reac
 rm -f "$MF/hb.args"; knob inactive.pandora-worker; knob readyz.9001 503; expect_alert 'alert with heartbeat' '服务 pandora-worker 状态为 failed'
 grep -q 'status=alert' "$MF/hb.args" && grep -q 'problems=2' "$MF/hb.args" || fail "alert heartbeat body: $(cat "$MF/hb.args" 2>/dev/null)"
 if grep -Eq 'maint=|gate=' "$MF/hb.args"; then fail "heartbeat carried maint/gate without a marker or round: $(cat "$MF/hb.args")"; fi
+grep -q 'errs=' "$MF/hb.args" && fail "heartbeat carried errs without error-groups.sh installed: $(cat "$MF/hb.args")"
+# 报错标签：装着的 error-groups.sh 读巡检日志目录（health.log 所在的 /var/log/pandora）里的 serve 日志，新的一类进 errs
+cp "$DEPLOY/error-groups.sh" "$MF/deploy/error-groups.sh"
+for m in 9 7 5; do
+  printf '{"level":"error","ts":"%s","msg":"扣款失败 订单 %s"}\n' "$(date -d "-$m minutes" +%FT%T.000%z)" "$m"
+done >"$MF/logs/serve.log"
+want="$(PANDORA_LOG_DIR="$MF/logs" bash "$DEPLOY/error-groups.sh" | cut -f5)"
+[[ "$want" =~ ^err-[0-9a-f]{12}$ ]] || fail "fixture log did not yield exactly one new error class: $want"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -eq 0 ] && grep -q "errs=$want" "$MF/hb.args" || fail "heartbeat did not carry the new error label $want (rc=$rc): $(cat "$MF/hb.args" 2>/dev/null)"
+# 只认标签的形状、保持条数顺序、最多 20 个；脚本失败也照发心跳
+{ printf '#!/usr/bin/env bash\necho "新\t服务端\t9\t0\terr-zzz\tx"\n'
+  for i in $(seq 30 -1 1); do printf 'echo "新\t服务端\t%d\t0\terr-%012x\tk%d"\n' "$i" "$i" "$i"; done
+  printf 'exit 1\n'; } >"$MF/deploy/error-groups.sh"
+rm -f "$MF/hb.args"; main_flow ''
+errs="$(grep -o 'errs=[^ ]*' "$MF/hb.args" | head -n 1)"; errs="${errs#errs=}"
+[ "$rc" -eq 0 ] && [ "$(tr ',' '\n' <<<"$errs" | wc -l)" = 20 ] && [[ "$errs" == err-00000000001e,err-00000000001d,* ]] \
+  && [[ "$errs" != *zzz* ]] || fail "errs not filtered, ordered and capped (rc=$rc): $errs"
+# 扫描卡住：用真的 timeout，限时取剩余预算（这里把截止定在开跑后 20 秒），到点连子进程一起停，心跳照发、不拖过截止
+printf '#!/usr/bin/env bash\necho "新\t服务端\t9\t0\terr-00000000beef\tk"\nsleep 300 | cat\n' >"$MF/deploy/error-groups.sh"
+mv "$MF/bin/timeout" "$MF/timeout.stub"
+rm -f "$MF/hb.args"; start=$SECONDS; HEALTHCHECK_SCAN_DEADLINE=20 main_flow ''; took=$((SECONDS - start))
+mv "$MF/timeout.stub" "$MF/bin/timeout"
+[ "$rc" -eq 0 ] && [ "$took" -le 22 ] && grep -q 'status=ok' "$MF/hb.args" && grep -q 'errs=err-00000000beef' "$MF/hb.args" \
+  || fail "hung scan was not cut at the deadline (rc=$rc, ${took}s): $(cat "$MF/hb.args" 2>/dev/null)"
+# 前面的检查已经用掉预算：不扫，心跳照发、不带 errs
+printf '#!/usr/bin/env bash\ntouch "%s/scanned"\necho "新\t服务端\t9\t0\terr-00000000beef\tk"\n' "$MF" >"$MF/deploy/error-groups.sh"
+rm -f "$MF/hb.args" "$MF/scanned"; HEALTHCHECK_SCAN_DEADLINE=5 main_flow ''
+[ "$rc" -eq 0 ] && grep -q 'status=ok' "$MF/hb.args" && ! grep -q 'errs=' "$MF/hb.args" && [ ! -e "$MF/scanned" ] \
+  || fail "scan ran without budget (rc=$rc): $(cat "$MF/hb.args" 2>/dev/null)"
+rm -f "$MF/deploy/error-groups.sh" "$MF/logs/serve.log"
 # 变更标记没到期：带 maint=<kind>，本轮照样 OK；过期的标记不带
 printf 'kind=node-wave\nversion=v9\nstarted=2026-12-10T00:00:00Z\nuntil=%s\nthread=T-x\n' "$(date -u -d '+30 minutes' +%FT%TZ)" >"$MF/change-in-progress"
 rm -f "$MF/hb.args"; main_flow ''

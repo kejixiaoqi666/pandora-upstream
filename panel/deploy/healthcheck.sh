@@ -345,6 +345,22 @@ fi
 # 补上整机宕机、断网时本巡检自己发不出告警的那个洞。地址里带令牌：经 curl 的标准输入配置（-K -）传，
 # 不进命令行参数。发不出去只往 journal 写一行（不进 health.log：check.sh 看它的末行是不是 OK），
 # 不改本轮结论与退出码；探测站那边会因为收不到而报
+# 另带 errs=<标签,…>：本目录 error-groups.sh（与 prod-ops「报错分组」同一个脚本）此刻列出的新出现或变多的报错类，
+# 只带标签 err-<12 位>（日志内容不出机器），按条数从多到少最多 20 个；探测站见到 24 小时内没报过的标签才叫醒报错分组。
+# 脚本还没装（升级前的版本）、超时或输出不对都不带，心跳照发。低优先级跑（平时 20 多秒），限时取 60 秒与剩余预算
+# 的较小值：单元的 TimeoutStartSec 是 120 秒，扫描最晚在开跑后第 HEALTHCHECK_SCAN_DEADLINE（缺省 90）秒结束，
+# 给心跳（curl -m 10）与 Telegram 推送（-m 15）留够；前面的检查已经很慢、剩不到 15 秒就不扫。
+# timeout 给整个进程组发信号（zcat、awk 一起停），-k 3 兜住不理 TERM 的
+error_labels() {
+  local eg="$ROOT/deploy/error-groups.sh" budget
+  [ -f "$eg" ] || return 0
+  budget=$(( ${HEALTHCHECK_SCAN_DEADLINE:-90} - SECONDS ))
+  [ "$budget" -le 60 ] || budget=60
+  [ "$budget" -ge 15 ] || return 0
+  PANDORA_LOG_DIR="$LOG_DIR" timeout -k 3 "$((budget - 3))" nice -n 19 bash "$eg" 2>/dev/null \
+    | cut -f5 | grep -E '^err-[0-9a-f]{12}$' | awk '!seen[$0]++' | head -n 20 | paste -sd, -
+}
+
 send_heartbeat() {
   local url
   url="$(file_value "$DEPLOY_ENV" PANDORA_HEARTBEAT_URL)"
@@ -353,7 +369,9 @@ send_heartbeat() {
   case "$url" in
     *[\"\\]* | *[[:cntrl:]]*) echo "PANDORA_HEARTBEAT_URL 含引号、反斜杠或控制字符，不发心跳" >&2; return 0 ;;
   esac
-  local extra=()
+  local extra=() errs
+  errs="$(error_labels)"
+  [ -z "$errs" ] || extra+=(--data-urlencode "errs=$errs")
   [ -z "$MAINT" ] || extra+=(--data-urlencode "maint=$MAINT")
   [ -z "$GATE" ] || extra+=(--data-urlencode "gate=$GATE")
   [ "$GATE" = ok ] || [ -z "$GATE" ] || extra+=(--data-urlencode "gate_server=$GATE_SERVER")

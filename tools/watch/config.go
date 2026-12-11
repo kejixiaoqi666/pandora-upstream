@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -80,7 +81,11 @@ type Config struct {
 	StatusURL      string // 本应用的地址，写进告警
 	DataDir        string
 	Mihomo         string
+	ReleaseRepo    string // 发版兜底读哪个仓库的 release-watch.yml（owner/name）；空的不读
+	GitHubAPI      string // GitHub API 地址，缺省 https://api.github.com（测试换成本地）
 }
+
+var repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
 
@@ -98,6 +103,8 @@ func loadConfig() (*Config, error) {
 		StatusURL:      env("AMP_DEPLOYMENT_URL"),
 		DataDir:        env("AMP_DEPLOYMENT_DATA_DIRECTORY"),
 		Mihomo:         env("WATCH_MIHOMO"),
+		ReleaseRepo:    env("WATCH_RELEASE_REPO"),
+		GitHubAPI:      "https://api.github.com",
 	}
 	if c.ControlURL == "" {
 		c.ControlURL = "https://www.gstatic.com/generate_204"
@@ -119,6 +126,9 @@ func loadConfig() (*Config, error) {
 }
 
 func (c *Config) validate() error {
+	if c.ReleaseRepo != "" && !repoName.MatchString(c.ReleaseRepo) {
+		return fmt.Errorf("WATCH_RELEASE_REPO 要写成 owner/name：%q", c.ReleaseRepo)
+	}
 	seen := map[string]bool{}
 	name := func(kind, n string) error {
 		if n == "" {
