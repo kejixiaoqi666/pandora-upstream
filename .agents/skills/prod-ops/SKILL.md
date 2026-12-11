@@ -199,7 +199,7 @@ bash .agents/skills/prod-ops/node-gate-replay.sh <候选 node-round.sh> <取样�
 - **退出码 4（两步验证、人机验证、账号口令不对、被拦）**：停下，在线程里问 xiaobai 怎么给 AI 一个可用的登录方式（比如单开一个不开两步验证的管理员、换一个口令），不要绕过：不在面板机上改库、不关人机验证、不另造登录口子。口令不对时不连着重试（同一账号第 11 次失败起锁 15 分钟，会把人也锁在外面）。
 - **退出码 3 里升级后掉线、二进制被换回、在跑的节点少了**：隔 5 分钟再跑一次 `status`（心跳 90 秒才判失联，一次抖动不算），还在就对那台跑 `rollback`。`rollback` 退出码 3（没有 `NODE_SSH_PASSWORD`、SSH 连不上、没有 `.prev`）就交给 xiaobai：经 Komari 或重跑接入命令（RUNBOOK 17.3），不在线程里临时拼命令。
 - 选试点要「只有 IPv6」的那台：`list` 的「只记了v6」只说明面板记到的是 IPv6（双栈机器多半也只记到 v6，见 RUNBOOK 与节点模块规则），选定前上机核对 `ip -4 route show default` 为空。
-- 健康闸判坏、或 5 分钟没跑（面板机重启后定时器没了）时，`healthcheck.sh` 的心跳带 `gate=bad`（`gate_server` 是判坏的服务器 id，逗号分隔），探测站告警，值班插件开一次性值班线程：判坏跑 `round-stop`，没跑跑 `round-status`（会重新起定时器）。`round-stop` 里某台退不回去（退出码 3）照上一条交 xiaobai。暂停时心跳带 `gate=hold`：值班复核，不是版本的错跑 `round-resume`，是就 `round-stop`。
+- 健康闸判坏、或 5 分钟没跑（面板机重启后定时器没了）时，`healthcheck.sh` 的心跳带 `gate=bad`（`gate_server` 是判坏的服务器 id，逗号分隔），探测站告警，值班插件开一次性值班线程：判坏跑 `round-stop`，没跑跑 `round-status`（会重新起定时器）。`round-stop` 里某台退不回去（退出码 3）照上一条交 xiaobai。`round-stop` 之后照 release skill 第 4 节「通知改动的线程」通知这一轮带上的节点端改动的线程（读 origin/dev 上的 skill）。暂停时心跳带 `gate=hold`：值班复核，不是版本的错跑 `round-resume`，是就 `round-stop`。
 - 判暂停是不是误判：把面板机的取样拉到 orb（`ssh prod-ro 'tar -C /var/lib/pandora-node-round -cf - samples' | tar -C .amp/in/orb-backup/gate-samples -xf -`，含生产的服务器 id 与用户数，只放 orb-backup），看那几台与对照组的数。停下的版本查明是误判或工具问题（退回没做成也算），`round-start --retry '<为什么>'` 重试一次。
 - **改健康闸先重放**（xiaobai 12-10 定）：改 `node-round.sh` 的判据、门槛或取样，合进 `dev` 之前照上一条拉 7 天取样，`node-gate-replay.sh <改过的 node-round.sh> <取样目录>`：退出码 1（正常数据上有暂停或判坏）不上线；2 是样本不到 7 天，结论只作参考，攒够后补跑一次。在开发项目也能做（巡检账号读得到）。
 - 升级前后的事实存在本 orb 的 `.amp/in/orb-backup/node-upgrade/`（每台一个 json，`status` 拿它比），换了 orb 就没有了：`status` 退回按「在跑的节点数不少于在役数」判，二进制换没换回看后台的「最近一次升级」与版本。

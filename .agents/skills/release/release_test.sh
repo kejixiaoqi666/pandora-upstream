@@ -75,11 +75,24 @@ git commit -q --allow-empty -m 'z
 
 Amp-Thread-ID: T-00000000-0000-0000-0000-00000000000b'
 git commit -q --allow-empty -m 'w'
+# pdnd：只算改了节点端代码的提交；节点端的测试与说明不算
+mkdir -p pdnd/node pdnd/tests
+echo t >pdnd/node/x_test.go && echo t >pdnd/tests/a.txt && echo t >pdnd/README.md && git add -A
+git commit -q -m 'pt
+
+Amp-Thread-ID: T-00000000-0000-0000-0000-00000000000c'
+echo t >pdnd/node/x.go && git add -A
+git commit -q -m 'pn
+
+Amp-Thread-ID: T-00000000-0000-0000-0000-00000000000d'
 git tag v9
 git push -q origin dev --tags
 got="$(bash "$RS" threads v8 v9 2>&1 | tr '\n' ' ')"
-if [ "$got" = "T-00000000-0000-0000-0000-00000000000b " ]; then echo "PASS threads：$got"
-else echo "FAIL threads：期望「T-…0b」，实际「$got」"; FAILED=1; fi
+if [ "$got" = "T-00000000-0000-0000-0000-00000000000d T-00000000-0000-0000-0000-00000000000c T-00000000-0000-0000-0000-00000000000b " ]; then echo "PASS threads：$got"
+else echo "FAIL threads：期望「T-…0b、0c、0d」，实际「$got」"; FAILED=1; fi
+got="$(bash "$RS" threads v8 v9 pdnd 2>&1 | tr '\n' ' ' || true)"
+if [ "$got" = "T-00000000-0000-0000-0000-00000000000d " ]; then echo "PASS threads pdnd：$got"
+else echo "FAIL threads pdnd：期望「T-…0d」，实际「$got」"; FAILED=1; fi
 # 生产跳过的中间版本没有发布出来（release.yml 失败、没有包）：不能升它，跳到下一个发布了的
 rm "$W/pkg/v2.tar.gz"
 check g v1 v4 '迁移升级：按顺序先升 v3'

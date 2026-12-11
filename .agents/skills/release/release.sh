@@ -18,6 +18,7 @@
 #                                 怎么升（见 migration_verdict）。
 #   release.sh threads <旧版本> <新版本>  只读。两个版本之间的提交带的 Amp-Thread-ID 尾注，去重后每行一个线程 ID（T-…），
 #                                 发版流水线升级成功或失败后按它通知做这些改动的线程（release skill 第 3 节）。
+#                                 带 pdnd 时只看改了节点端的提交：节点轮次收轮或被停时按它通知改动的线程（release skill 第 4 节）。
 #
 # 要 gh 已登录（读 Actions、推 main 与标签）、origin 是 GitHub 上的本仓库。
 set -euo pipefail
@@ -292,9 +293,12 @@ case "${1:-}" in
     migration_verdict "$2" "$3" ;;
   ship) shift; ship "$@" ;;
   threads)
-    [ $# -eq 3 ] || die "用法：release.sh threads <旧版本> <新版本>"
+    # 第 4 个参数 pdnd：只看改了节点端的提交（口径与节点端发版序号、release skill 第 4 节「叫醒一轮」相同），节点轮次通知用
+    [ $# -eq 3 ] || { [ $# -eq 4 ] && [ "$4" = pdnd ]; } || die "用法：release.sh threads <旧版本> <新版本> [pdnd]"
     fetch
-    git log --format='%(trailers:key=Amp-Thread-ID,valueonly)' "refs/tags/$2..refs/tags/$3" \
+    paths=()
+    [ "${4:-}" != pdnd ] || paths=(-- pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md')
+    git log --format='%(trailers:key=Amp-Thread-ID,valueonly)' "refs/tags/$2..refs/tags/$3" "${paths[@]}" \
       | grep -oE 'T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | awk '!seen[$0]++' || true ;;
   *) sed -n '2,18p' "$0" >&2; exit 64 ;;
 esac
