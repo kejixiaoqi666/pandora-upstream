@@ -7,6 +7,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,9 +32,14 @@ func inServing(t *testing.T, e *env, ctx context.Context, subID uuid.UUID) bool 
 	return false
 }
 
-type fakeBrands struct{ name, telegram string }
+type fakeBrands struct {
+	name, telegram string
+	lines          []string
+}
 
-func (f fakeBrands) BrandName(context.Context, uuid.UUID) (string, error) { return f.name, nil }
+func (f fakeBrands) Brand(context.Context, uuid.UUID) (ResellerBrand, error) {
+	return ResellerBrand{Name: f.name, CustomLines: f.lines}, nil
+}
 
 func (f fakeBrands) TelegramURL(context.Context, uuid.UUID) (string, error) { return f.telegram, nil }
 
@@ -220,5 +226,46 @@ func TestResellerRenewWhilePending(t *testing.T) {
 	}
 	if want := PeriodEndFor(got.PeriodEnd, monthly()); !res.PeriodEnd.Equal(want) {
 		t.Fatalf("新期末 %s want %s", res.PeriodEnd, want)
+	}
+}
+
+// 分销商的自定义线路写进客户端拿到的配置：信息节点开关关着也有，零售订阅没有；改了线路 ETag 跟着变（客户端不会停在旧的上）。
+func TestResellerCustomLinesInPull(t *testing.T) {
+	de, ctx, _, sub, token := setupPull(t)
+	de.useExtras(settingssvc.SubscriptionExtras{})
+	de.svc.UseResellerBrands(fakeBrands{name: "星河加速", lines: []string{"官网 site.example.test", "TG 群 @demo_group"}})
+	retail, err := de.svc.Pull(ctx, PullRequest{Prefix: testPrefix, Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(retail.Body), "官网 site.example.test") {
+		t.Fatalf("零售订阅不该带分销商的自定义线路：%s", retail.Body)
+	}
+
+	de.exec(t, ctx, `UPDATE subscriptions SET reseller = true WHERE id = ?`, sub.ID)
+	if _, err := de.svc.AdminSaveDomainConfig(adminCtx(ctx, uuid.New()), []DomainGroupInput{
+		{Name: "分销", IsReseller: true, Domains: []Domain{{BaseURL: "https://reseller-sub.example.test", Weight: 1}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := de.svc.Pull(ctx, PullRequest{Prefix: testPrefix, Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(first.Body)
+	if !strings.Contains(body, `"官网 site.example.test"`) || !strings.Contains(body, `"TG 群 @demo_group"`) {
+		t.Fatalf("分销订阅应带自定义线路（信息节点关着也带）：%s", body)
+	}
+	if !strings.Contains(body, "香港 01") {
+		t.Fatalf("真实线路应照常下发：%s", body)
+	}
+
+	de.svc.UseResellerBrands(fakeBrands{name: "星河加速", lines: []string{"官网 new.example.test"}})
+	second, err := de.svc.Pull(ctx, PullRequest{Prefix: testPrefix, Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ETag == first.ETag || !strings.Contains(string(second.Body), "官网 new.example.test") {
+		t.Fatalf("改了自定义线路 ETag 应变：%q → %q", first.ETag, second.ETag)
 	}
 }

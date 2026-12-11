@@ -35,17 +35,18 @@ const (
 
 // 审计动作。
 const (
-	ActionApplied           = "reseller.applied"
-	ActionApproved          = "reseller.approved"
-	ActionRejected          = "reseller.rejected"
-	ActionStatusChanged     = "reseller.status_changed"
-	ActionNoteChanged       = "reseller.note_changed"
-	ActionBrandChanged      = "reseller.brand_changed"
-	ActionTelegramChanged   = "reseller.telegram_changed"
-	ActionDiscountChanged   = "reseller.discount_changed"
-	ActionDailyLimitChanged = "reseller.daily_limit_changed"
-	resourceUser            = "user"
-	resourceApplication     = "reseller_application"
+	ActionApplied            = "reseller.applied"
+	ActionApproved           = "reseller.approved"
+	ActionRejected           = "reseller.rejected"
+	ActionStatusChanged      = "reseller.status_changed"
+	ActionNoteChanged        = "reseller.note_changed"
+	ActionBrandChanged       = "reseller.brand_changed"
+	ActionTelegramChanged    = "reseller.telegram_changed"
+	ActionCustomLinesChanged = "reseller.custom_lines_changed"
+	ActionDiscountChanged    = "reseller.discount_changed"
+	ActionDailyLimitChanged  = "reseller.daily_limit_changed"
+	resourceUser             = "user"
+	resourceApplication      = "reseller_application"
 )
 
 var (
@@ -188,13 +189,18 @@ func (s *Service) writeAudit(ctx context.Context, action, resourceType string, i
 	return s.audit.Write(ctx, auditsvc.Event{Action: action, ResourceType: resourceType, ResourceID: &rid, Data: data})
 }
 
-// BrandName 是分销商自己设的品牌名（subscription 的 ResellerBrands 端口：分销订阅在 App 里的配置名）；不是分销商或没设回空串。
-func (s *Service) BrandName(ctx context.Context, userID uuid.UUID) (string, error) {
+// Brand 是分销订阅拉取时要的分销商设置（subscription 的 ResellerBrands 端口）：品牌名是 App 里的配置名，
+// 自定义线路是订阅里多出的占位节点。不是分销商回零值；已暂停的不给自定义线路（后台暂停即撤下），品牌名照给。
+func (s *Service) Brand(ctx context.Context, userID uuid.UUID) (subsvc.ResellerBrand, error) {
 	m, ok, err := s.repo.Reseller(ctx, userID, false)
 	if err != nil || !ok {
-		return "", err
+		return subsvc.ResellerBrand{}, err
 	}
-	return m.BrandName, nil
+	out := subsvc.ResellerBrand{Name: m.BrandName}
+	if m.Status == StatusActive {
+		out.CustomLines = m.CustomLines
+	}
+	return out, nil
 }
 
 // TelegramURL 是分销商自己填的 TG 群链接（subscription 的 ResellerBrands 端口：分销导入页的「一键加入 TG 群」）；

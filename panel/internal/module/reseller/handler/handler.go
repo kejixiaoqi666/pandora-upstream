@@ -33,6 +33,7 @@ type Service interface {
 	Apply(ctx context.Context, in service.ApplyInput) (service.ApplicationView, error)
 	SetBrand(ctx context.Context, brand string) error
 	SetTelegram(ctx context.Context, raw string) error
+	SetCustomLines(ctx context.Context, lines []string) error
 	UsageDigest(context.Context, uuid.UUID) (subsvc.UsageDigest, error)
 	PlanChoices(context.Context) ([]subsvc.ResellerChoice, error)
 	Subscriptions(ctx context.Context, f subsvc.ResellerFilter) (subsvc.ResellerPage, error)
@@ -107,6 +108,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 		h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_apply", applyPerHour, time.Hour), Key: byAccount}), h.apply)
 	v1.POST("/me/reseller/brand", k.RequireAuth, h.setBrand)
 	v1.POST("/me/reseller/telegram", k.RequireAuth, h.setTelegram)
+	v1.POST("/me/reseller/custom-lines", k.RequireAuth, h.setCustomLines)
 	v1.GET("/me/reseller/stats", k.RequireAuth, h.stats)
 	v1.POST("/me/reseller/accounts", k.RequireAuth, h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_accounts", accountsPerMinute, time.Minute), Key: byAccount}), h.ensureAccounts)
 	v1.GET("/me/reseller/plans-owned", k.RequireAuth, h.planChoices)
@@ -201,6 +203,7 @@ type meResponse struct {
 	Status      string          `json:"status"`
 	BrandName   string          `json:"brand_name"`
 	TelegramURL string          `json:"telegram_url"`
+	CustomLines []string        `json:"custom_lines"`
 	DiscountBP  int             `json:"discount_bp"`
 	DailyLimit  int             `json:"daily_limit"`
 	Balance     int64           `json:"balance"`
@@ -215,7 +218,8 @@ func (h *Handler) me(c *gin.Context) {
 	}
 	var cc cents
 	out := meResponse{
-		Enabled: m.Enabled, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit,
+		Enabled: m.Enabled, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, CustomLines: linesOrEmpty(m.CustomLines),
+		DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit,
 		Balance: cc.of(m.Balance),
 		Counts:  countsDTO{Pending: m.Counts.Pending, Live: m.Counts.Live, Expired: m.Counts.Expired, Ended: m.Counts.Ended, Unlinked: m.Counts.Unlinked},
 	}
@@ -648,7 +652,9 @@ type resellerDTO struct {
 	BrandName string `json:"brand_name"`
 	// TelegramURL 是分销商填的 TG 群链接，空串 = 没填
 	TelegramURL string `json:"telegram_url"`
-	Note        string `json:"note"`
+	// CustomLines 是分销商填的自定义线路，[] = 没填
+	CustomLines []string `json:"custom_lines"`
+	Note        string   `json:"note"`
 	// DiscountBP 是专属折扣（万分比）；null = 跟统一折扣
 	DiscountBP *int `json:"discount_bp"`
 	// DailyLimit 是专属每天上限（份）；null = 跟统一上限
@@ -675,8 +681,8 @@ func (h *Handler) adminResellers(c *gin.Context) {
 	out := resellersResponse{Items: make([]resellerDTO, 0, len(page.Items)), Total: page.Total}
 	for _, m := range page.Items {
 		out.Items = append(out.Items, resellerDTO{
-			UserID: m.UserID.String(), Email: m.Email, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, Note: m.Note, DiscountBP: m.DiscountBP,
-			DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt.UTC().Format(time.RFC3339),
+			UserID: m.UserID.String(), Email: m.Email, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, CustomLines: linesOrEmpty(m.CustomLines),
+			Note: m.Note, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt.UTC().Format(time.RFC3339),
 		})
 	}
 	httpx.OK(c, out)
@@ -690,6 +696,8 @@ type updateResellerRequest struct {
 	DailyLimit json.RawMessage `json:"daily_limit"`
 	// ClearTelegram 为 true 是清掉分销商的 TG 群链接（后台只能清，不能代填）
 	ClearTelegram bool `json:"clear_telegram_url"`
+	// CustomLines 不传 = 不改，[] = 清掉
+	CustomLines *[]string `json:"custom_lines"`
 	// ConfirmAboveUnified 同 approveRequest
 	ConfirmAboveUnified bool `json:"confirm_above_unified"`
 }
@@ -711,7 +719,9 @@ func optionalInt(raw json.RawMessage, field, problem string) (v *int, set bool, 
 
 // update 把请求解成 service 的改动；没传的项为 nil。
 func (r updateResellerRequest) update() (service.ResellerUpdate, error) {
-	out := service.ResellerUpdate{Status: r.Status, Note: r.Note, ClearTelegram: r.ClearTelegram, ConfirmAboveUnified: r.ConfirmAboveUnified}
+	out := service.ResellerUpdate{
+		Status: r.Status, Note: r.Note, ClearTelegram: r.ClearTelegram, CustomLines: r.CustomLines, ConfirmAboveUnified: r.ConfirmAboveUnified,
+	}
 	bp, set, err := optionalInt(r.DiscountBP, "discount_bp", "折扣要填整数（万分比）或留空跟统一折扣")
 	if err != nil {
 		return out, err

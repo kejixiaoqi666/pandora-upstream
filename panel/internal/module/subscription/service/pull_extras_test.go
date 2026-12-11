@@ -288,6 +288,17 @@ func TestLiveRequest(t *testing.T) {
 	if len(reqOff.InfoLines) != 0 {
 		t.Fatalf("关了信息节点应为空 %v", reqOff.InfoLines)
 	}
+
+	// 分销商的自定义线路排在信息节点后面；不受「信息节点」开关管
+	custom := []string{"官网 example.test", "TG 群 @demo"}
+	reqCustom := liveRequest(liveInput{Format: render.FormatClash, Row: row, Extras: snapOn, CustomLines: custom, Now: now})
+	if len(reqCustom.InfoLines) != 5 || reqCustom.InfoLines[3] != custom[0] || reqCustom.InfoLines[4] != custom[1] {
+		t.Fatalf("自定义线路应接在三条信息节点后面: %v", reqCustom.InfoLines)
+	}
+	reqCustomOff := liveRequest(liveInput{Format: render.FormatClash, Row: row, Extras: snapOff, CustomLines: custom, Now: now})
+	if len(reqCustomOff.InfoLines) != 2 || reqCustomOff.InfoLines[0] != custom[0] {
+		t.Fatalf("关了信息节点也应有自定义线路: %v", reqCustomOff.InfoLines)
+	}
 }
 
 func stringsHasPrefix(s, prefix string) bool {

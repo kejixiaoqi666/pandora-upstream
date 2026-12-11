@@ -142,16 +142,21 @@ export function noteProblem(note: string): string | undefined {
   return [...note.trim()].length > NOTE_MAX ? `备注最多 ${NOTE_MAX} 个字` : undefined
 }
 
+/** 自定义线路最多几条、每条几个字（Go reseller customLinesMax、customLineMaxLen） */
+export const CUSTOM_LINES_MAX = 3
+export const CUSTOM_LINE_MAX = 30
+
 /** 地址里的筛选值：认不出的回空串（= 全部） */
-export type ResellerRowKey = 'note' | 'clearTg' | 'toggle'
+export type ResellerRowKey = 'note' | 'lines' | 'clearTg' | 'toggle'
 
 /**
- * 分销商行末「⋯」：备注、清 TG 群、暂停 / 恢复（暂停可在提示条里撤销，所以不弹确认）。行上只露「折扣」（最常改的那一项）。
+ * 分销商行末「⋯」：备注、自定义线路（看、改、清）、清 TG 群、暂停 / 恢复（暂停可在提示条里撤销，所以不弹确认）。行上只露「折扣」（最常改的那一项）。
  * 不能做的项照样列出，右侧写原因（不藏进悬停提示）。
  */
-export function resellerRowEntries(m: Pick<Reseller, 'status' | 'telegram_url' | 'note'>): Array<{ key: ResellerRowKey; label: string; reason: string | null; danger?: true }> {
+export function resellerRowEntries(m: Pick<Reseller, 'status' | 'telegram_url' | 'note' | 'custom_lines'>): Array<{ key: ResellerRowKey; label: string; reason: string | null; danger?: true }> {
   return [
     { key: 'note', label: m.note ? '改备注' : '写备注', reason: null },
+    { key: 'lines', label: m.custom_lines.length ? '改自定义线路' : '加自定义线路', reason: null },
     { key: 'clearTg', label: '清掉 TG 群', reason: m.telegram_url ? null : '没填 TG 群' },
     m.status === 'active' ? { key: 'toggle', label: '暂停', reason: null, danger: true } : { key: 'toggle', label: '恢复', reason: null },
   ]

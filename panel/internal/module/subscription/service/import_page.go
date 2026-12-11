@@ -126,7 +126,7 @@ func (s *Service) resellerImportPage(ctx context.Context, d *Delivery, req Impor
 	if err != nil {
 		return ImportView{}, err
 	}
-	name, err := s.profileNameOf(ctx, row, site.Name, s.clock())
+	name, _, err := s.profileOf(ctx, row, site.Name, s.clock())
 	if err != nil {
 		return ImportView{}, err
 	}

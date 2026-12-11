@@ -180,6 +180,15 @@ export function useSetTelegram() {
   })
 }
 
+export function useSetCustomLines() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (lines: string[]) => api.post('v1/me/reseller/custom-lines', noContent, { body: { lines } }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: RESELLER_KEY, exact: true }),
+  })
+}
+
 export function useOpen() {
   const api = useApi()
   const after = useAfterMoney()

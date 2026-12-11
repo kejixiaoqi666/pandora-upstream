@@ -7,6 +7,7 @@ import { Button, FilterTabs, Input, Menu, Modal, Pager, QueryView, SearchField, 
 import { formatShortDateTime } from '../marketing/logic'
 import { PAGE, useFailure, useInvalidateReseller, useResellerSettings, useResellers, type Reseller, type ResellerSettings } from './queries'
 import { aboveUnified, aboveUnifiedText, bpToPercent, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, resellerRowEntries, ownDiscountBody, parseFilter, unifiedFromConflict } from './logic'
+import { LinesDialog } from './LinesDialog'
 import css from './reseller.module.css'
 
 const matches = z.array(z.object({id:z.string(),owner:z.string(),plan:z.string(),label:z.string()}))
@@ -29,6 +30,7 @@ export function Resellers() {
   const toggle = useToggleReseller()
   const clearTg = useClearTelegram()
   const [noting, setNoting] = useState<Reseller | null>(null)
+  const [lining, setLining] = useState<Reseller | null>(null)
   const [pricing, setPricing] = useState<Reseller | null>(null)
   // 没设专属折扣的分销商跟统一折扣：列表与弹窗都要显示统一值
   const unifiedSettings = useResellerSettings().data
@@ -76,6 +78,7 @@ export function Resellers() {
                     </span>
                     <span className={`${css.sub} m-only`}>品牌名：{m.brand_name || '没设（用套餐名）'}</span>
                     {m.telegram_url && <span className={`${css.sub} ${css.main} m-only`}>TG 群：{m.telegram_url.replace(/^https:\/\//, '')}</span>}
+                    {m.custom_lines.length > 0 && <span className={`${css.sub} m-only`}>自定义线路：{m.custom_lines.join(' · ')}</span>}
                     <span className={`${css.sub} m-only`}>
                       折扣：{memberDiscountText(m.discount_bp, unified)}
                       {aboveUnified(m.discount_bp, unified) && '，比统一更优惠'}
@@ -85,7 +88,7 @@ export function Resellers() {
               },
               {
                 key: 'brand',
-                header: '品牌名 · TG 群',
+                header: '品牌名 · TG 群 · 线路',
                 hideOnMobile: true,
                 render: (m) => (
                   <span className={css.cell}>
@@ -96,6 +99,11 @@ export function Resellers() {
                       </a>
                     ) : (
                       <span className={css.sub}>—</span>
+                    )}
+                    {m.custom_lines.length > 0 && (
+                      <span className={`${css.sub} ${css.clip}`} title={`${m.custom_lines.join('\n')}\n分销商填的自定义线路，客户订阅里只显示名字${m.status === 'suspended' ? '（暂停中不显示）' : ''}`}>
+                        线路：{m.custom_lines.join(' · ')}
+                      </span>
                     )}
                   </span>
                 ),
@@ -154,6 +162,7 @@ export function Resellers() {
                         hint: e.reason ?? undefined,
                         onSelect: () => {
                           if (e.key === 'note') setNoting(m)
+                          else if (e.key === 'lines') setLining(m)
                           else if (e.key === 'clearTg') void clearTg.run(m)
                           else void toggle.run(m, m.status === 'active' ? 'suspended' : 'active')
                         },
@@ -168,6 +177,7 @@ export function Resellers() {
         )}
       </QueryView>
       <NoteDialog key={noting?.user_id ?? ''} reseller={noting} onClose={() => setNoting(null)} />
+      <LinesDialog key={lining?.user_id ?? ''} reseller={lining} onClose={() => setLining(null)} />
       <DiscountDialog key={pricing?.user_id ?? ''} reseller={pricing} unified={unifiedSettings} onClose={() => setPricing(null)} />
     </div>
   )

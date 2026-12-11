@@ -16,6 +16,14 @@ export const LABEL_MAX = 16
 export const BRAND_MAX = 40
 // TG_MAX 是 TG 群链接长度上限，和后端 tglink.MaxLen 一致
 export const TG_MAX = 200
+/** 自定义线路最多几条、每条几个字（Go reseller customLinesMax、customLineMaxLen） */
+export const CUSTOM_LINES_MAX = 3
+export const CUSTOM_LINE_MAX = 30
+
+/** 自定义线路要提交的内容：每格去掉首尾空白，空格丢掉（同 Go 的规整），顺序不变 */
+export function customLinesBody(values: readonly string[]): string[] {
+  return values.map((v) => v.trim()).filter((v) => v !== '')
+}
 /** 折扣上限（Go settings ResellerDiscountBPMax，最多打一折） */
 const DISCOUNT_BP_MAX = 9000
 

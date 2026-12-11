@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -175,6 +176,8 @@ type ResellerView struct {
 	BrandName string
 	// TelegramURL 是分销商自己填的 TG 群链接（导入页「一键加入 TG 群」），空串 = 没填
 	TelegramURL string
+	// CustomLines 是分销商自己填的自定义线路（他卖出的订阅里的占位节点），空 = 没填
+	CustomLines []string
 	Note        string
 	// DiscountBP 是专属折扣；nil = 跟统一折扣（后台页面另读分销设置显示统一值）
 	DiscountBP *int
@@ -214,8 +217,8 @@ func (s *Service) AdminResellers(ctx context.Context, status string, limit, offs
 	out := ResellerPage{Items: make([]ResellerView, 0, len(rows)), Total: total}
 	for _, m := range rows {
 		out.Items = append(out.Items, ResellerView{
-			UserID: m.UserID, Email: emails[m.UserID], Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, Note: m.Note, DiscountBP: m.DiscountBP,
-			DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt,
+			UserID: m.UserID, Email: emails[m.UserID], Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, CustomLines: m.CustomLines, Note: m.Note,
+			DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt,
 		})
 	}
 	return out, nil
@@ -283,11 +286,13 @@ type ResellerUpdate struct {
 	DailyLimit *DailyLimitUpdate
 	// ClearTelegram 是清掉分销商填的 TG 群链接（不合适的群，导入页随即不再显示）；后台只能清，不能代填
 	ClearTelegram bool
+	// CustomLines 是改分销商的自定义线路（空 = 清掉）；nil 是不改。后台能看、能改、能清（用户 12-11 定）
+	CustomLines *[]string
 	// ConfirmAboveUnified 是管理员确认了「专属折扣比统一折扣更优惠」（见 aboveUnified）
 	ConfirmAboveUnified bool
 }
 
-// AdminUpdateReseller 暂停 / 恢复分销商、改后台备注、设专属折扣与每天上限、清掉 TG 群链接；同值不写不审计。暂停后不能再开、续、换链接、销毁，已卖出的订阅照常能用。
+// AdminUpdateReseller 暂停 / 恢复分销商、改后台备注、设专属折扣与每天上限、清掉 TG 群链接、改或清自定义线路；同值不写不审计。暂停后不能再开、续、换链接、销毁，已卖出的订阅照常能用。
 // 专属折扣只影响之后的开通与续费，已付的单不动（销毁退款按当时实付算）；改成比统一折扣更优惠的要确认（aboveUnified）。
 func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in ResellerUpdate) error {
 	if _, err := adminPrincipal(ctx); err != nil {
@@ -303,6 +308,13 @@ func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in 
 	}
 	if in.DailyLimit != nil && in.DailyLimit.N != nil && (*in.DailyLimit.N < 1 || *in.DailyLimit.N > settingssvc.ResellerDailyLimitMax) {
 		return errs.Invalid(map[string]string{"daily_limit": dailyLimitProblem})
+	}
+	if in.CustomLines != nil {
+		lines, err := customLines(*in.CustomLines, "custom_lines")
+		if err != nil {
+			return err
+		}
+		in.CustomLines = &lines
 	}
 	if in.Note != nil {
 		n := strings.TrimSpace(*in.Note)
@@ -354,6 +366,14 @@ func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in 
 		if in.ClearTelegram && m.TelegramURL != "" {
 			cols["telegram_url"] = ""
 			if err := s.writeAudit(ctx, ActionTelegramChanged, resourceUser, userID, map[string]any{"before": m.TelegramURL, "after": ""}); err != nil {
+				return err
+			}
+		}
+		if in.CustomLines != nil && !slices.Equal(m.CustomLines, *in.CustomLines) {
+			if err := s.repo.SetCustomLines(ctx, userID, *in.CustomLines, s.clock()); err != nil {
+				return err
+			}
+			if err := s.writeAudit(ctx, ActionCustomLinesChanged, resourceUser, userID, map[string]any{"before": m.CustomLines, "after": *in.CustomLines}); err != nil {
 				return err
 			}
 		}

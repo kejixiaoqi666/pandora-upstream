@@ -3,6 +3,7 @@ package repo
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -142,6 +143,15 @@ func (r *Repo) UpsertReseller(ctx context.Context, userID, by uuid.UUID, at time
 func (r *Repo) UpdateReseller(ctx context.Context, userID uuid.UUID, cols map[string]any, at time.Time) error {
 	cols["updated_at"] = at
 	return mapErr(r.d.Conn(ctx).Model(&model.Reseller{}).Where("user_id = ?", userID).Updates(cols).Error)
+}
+
+// SetCustomLines 改分销商的自定义线路（jsonb 字符串数组），带 updated_at。按列名的 Updates 不走 serializer，这里自己编成 JSON。
+func (r *Repo) SetCustomLines(ctx context.Context, userID uuid.UUID, lines []string, at time.Time) error {
+	b, err := json.Marshal(lines)
+	if err != nil {
+		return err
+	}
+	return r.UpdateReseller(ctx, userID, map[string]any{"custom_lines": gorm.Expr("?::jsonb", string(b))}, at)
 }
 
 // ResellerFilter 是后台分销商列表的筛选：Status 为空是全部。

@@ -244,13 +244,14 @@ func TestApplyApproveFlow(t *testing.T) {
 		t.Fatalf("已是分销商再申请应拒绝，got %v", err)
 	}
 
-	// 品牌名进 BrandName（分销订阅在 App 里的配置名）
+	// 品牌名进 Brand（分销订阅在 App 里的配置名）
 	if err := e.svc.SetBrand(uctx, "  星河加速 "); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := e.svc.BrandName(e.ctx, user); b != "星河加速" {
-		t.Fatalf("品牌名 %q", b)
+	if b, _ := e.svc.Brand(e.ctx, user); b.Name != "星河加速" || len(b.CustomLines) != 0 {
+		t.Fatalf("品牌 %+v", b)
 	}
+	testCustomLines(t, e, uctx, actx, user)
 	// TG 群链接：规整后进 TelegramURL（分销导入页的「一键加入 TG 群」）；不是 t.me 的拒；空串清掉
 	if err := e.svc.SetTelegram(uctx, " https://T.me/+AbCd_12 "); err != nil {
 		t.Fatal(err)

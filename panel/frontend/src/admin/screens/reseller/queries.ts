@@ -38,6 +38,8 @@ export const resellerSchema = z.object({
   brand_name: z.string(),
   // 分销商填的 TG 群链接（导入页「一键加入 TG 群」）；老版本后端没有这一项，缺省当没填
   telegram_url: z.string().default(''),
+  // 分销商填的自定义线路（他卖出的订阅里只显示名字的占位线路）；老版本后端没有这一项，缺省当没填
+  custom_lines: z.array(z.string()).default([]),
   note: z.string(),
   /** 专属折扣（万分比）；null = 跟统一折扣 */
   discount_bp: z.number().int().nullable(),

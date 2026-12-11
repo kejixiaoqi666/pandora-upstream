@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -26,6 +27,9 @@ const (
 	brandMax     = 40
 	noteMax      = 200
 	rejectMaxLen = 200
+	// 自定义线路最多几条、每条几个字（条数与 00228 的 CHECK 一致）
+	customLinesMax   = 3
+	customLineMaxLen = 30
 )
 
 // ApplicationView 是一条申请（用户端看自己最近一条，后台看列表）。
@@ -52,6 +56,8 @@ type Me struct {
 	BrandName string
 	// TelegramURL 是分销商的 TG 群链接，空串 = 没填
 	TelegramURL string
+	// CustomLines 是分销商的自定义线路，空 = 没填
+	CustomLines []string
 	DiscountBP  int
 	DailyLimit  int
 	Balance     decimal.Decimal
@@ -95,7 +101,7 @@ func (s *Service) MyReseller(ctx context.Context) (Me, error) {
 	}
 	// 分销商看到的是自己生效的折扣与每天上限（专属的优先），与开、续时扣钱、限量同一个口径
 	out.Status, out.BrandName, out.DiscountBP, out.DailyLimit = m.Status, m.BrandName, discountOf(m, cfg), dailyLimitOf(m, cfg)
-	out.TelegramURL = m.TelegramURL
+	out.TelegramURL, out.CustomLines = m.TelegramURL, m.CustomLines
 	if out.Balance, err = s.balances.Balance(ctx, p.UserID); err != nil {
 		return Me{}, err
 	}
@@ -232,6 +238,63 @@ func (s *Service) SetTelegram(ctx context.Context, raw string) error {
 			return err
 		}
 		return s.writeAudit(ctx, ActionTelegramChanged, resourceUser, p.UserID, map[string]any{"before": m.TelegramURL, "after": link})
+	})
+}
+
+// customLines 规整、校验自定义线路（分销商自己改与后台改同一口径）：每条去掉首尾空白，空行丢掉；
+// 最多 3 条、每条 30 字、不许控制字符、不许重复。field 是出错时的字段名。
+func customLines(raw []string, field string) ([]string, error) {
+	lines := make([]string, 0, len(raw))
+	for _, l := range raw {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) > customLinesMax {
+		return nil, errs.Invalid(map[string]string{field: "最多 3 条"})
+	}
+	seen := make(map[string]bool, len(lines))
+	for _, l := range lines {
+		if utf8.RuneCountInString(l) > customLineMaxLen || hasControl(l) {
+			return nil, errs.Invalid(map[string]string{field: "每条最多 30 个字"})
+		}
+		if seen[l] {
+			return nil, errs.Invalid(map[string]string{field: "有两条一样"})
+		}
+		seen[l] = true
+	}
+	return lines, nil
+}
+
+// SetCustomLines 是分销商改自己的自定义线路：他卖出的订阅在客户端里多出这几个同名的占位节点（只显示名字、连不上），
+// 用来放官网、群组之类；空 = 不加。暂停中不能改（403），与 TG 群链接同理：暂停期间本来就不显示。
+func (s *Service) SetCustomLines(ctx context.Context, raw []string) error {
+	p, err := principal(ctx)
+	if err != nil {
+		return err
+	}
+	lines, err := customLines(raw, "lines")
+	if err != nil {
+		return err
+	}
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		m, ok, err := s.repo.Reseller(ctx, p.UserID, true)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errNotReseller
+		}
+		if m.Status != StatusActive {
+			return errSuspended
+		}
+		if slices.Equal(m.CustomLines, lines) {
+			return nil
+		}
+		if err := s.repo.SetCustomLines(ctx, p.UserID, lines, s.clock()); err != nil {
+			return err
+		}
+		return s.writeAudit(ctx, ActionCustomLinesChanged, resourceUser, p.UserID, map[string]any{"before": m.CustomLines, "after": lines})
 	})
 }
 

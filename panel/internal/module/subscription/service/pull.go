@@ -140,7 +140,7 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 	if err != nil {
 		return fail(err)
 	}
-	profile, err := s.profileNameOf(ctx, row, site.Name, now)
+	profile, customLines, err := s.profileOf(ctx, row, site.Name, now)
 	if err != nil {
 		return fail(err)
 	}
@@ -200,9 +200,10 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 		Types: req.Types, Filter: req.Filter, PandoraTypes: req.PandoraTypes, Loc: siteLocation(site.Timezone),
 		SubscribeURL: subscribeURL,
 		Covers:       covers, DoHURL: dohURLFor(d.DoHBase, req.Prefix, token, subscribeURL, covers),
-		DoHBackups: dohBackupURLsFor(d.DoHBackupBases, req.Prefix, token, covers),
-		DNSBackups: dnsBackupsFor(d.DNSBackups, covers),
-		Now:        now,
+		DoHBackups:  dohBackupURLsFor(d.DoHBackupBases, req.Prefix, token, covers),
+		DNSBackups:  dnsBackupsFor(d.DNSBackups, covers),
+		CustomLines: customLines,
+		Now:         now,
 	}
 	body, contentType, count := render.RenderRequest(liveRequest(li))
 	body = s.applyWatermark(d, body, format, credID)
@@ -273,22 +274,22 @@ func importGuarded(mode string, row repo.PullRow, pandoraTypes string, verdict p
 	return verdict == pullLive || verdict == pullGrantOnly
 }
 
-// profileNameOf 是 App 里显示的配置名：零售订阅「备注名」或「站点名 · 套餐名」（render.ProfileName）；
-// 分销订阅是分销商品牌名，没设用套餐名，绝不带站点名（resellerProfileName）。
-func (s *Service) profileNameOf(ctx context.Context, row repo.PullRow, siteName string, now time.Time) (string, error) {
+// profileOf 是 App 里显示的配置名与分销商的自定义线路。配置名：零售订阅「备注名」或「站点名 · 套餐名」（render.ProfileName）；
+// 分销订阅是分销商品牌名，没设用套餐名，绝不带站点名（resellerProfileName）。自定义线路只有分销订阅有（一次读分销商取齐）。
+func (s *Service) profileOf(ctx context.Context, row repo.PullRow, siteName string, now time.Time) (string, []string, error) {
 	plan := s.planNames.get(ctx, s.catalog, row.PlanID, now)
 	if row.Reseller {
-		brand, err := s.brands.BrandName(ctx, row.UserID)
+		brand, err := s.brands.Brand(ctx, row.UserID)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		return resellerProfileName(brand, plan), nil
+		return resellerProfileName(brand.Name, plan), brand.CustomLines, nil
 	}
 	label := ""
 	if row.Label != nil {
 		label = *row.Label
 	}
-	return render.ProfileName(siteName, label, plan), nil
+	return render.ProfileName(siteName, label, plan), nil, nil
 }
 
 // pullAuth 是一次认证通过的结果。

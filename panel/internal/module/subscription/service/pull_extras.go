@@ -162,7 +162,9 @@ type liveInput struct {
 	// DoHBackups 与 DNSBackups 见 render.Request
 	DoHBackups []string
 	DNSBackups []string
-	Now        time.Time
+	// CustomLines 是分销商的自定义线路（占位节点名），排在信息节点后面；不受「信息节点」开关管，也参与 ETag
+	CustomLines []string
+	Now         time.Time
 }
 
 // hostRewritesFor 挑出对这个格式启用的替换，做成「小写原地址 → 新地址」；同一地址有多条时取表里靠前的。
@@ -197,6 +199,7 @@ func liveRequest(in liveInput) render.Request {
 		// 「距下次重置」用认证查询里顺带取的本期配额行周期末
 		infoLines = render.InfoLines(st, in.Row.TrafficPeriodEnd, in.Now)
 	}
+	infoLines = append(infoLines, in.CustomLines...)
 	prefix, fakeIP := false, false
 	var rewrites map[string]string
 	var ruleGroups []render.RuleGroup

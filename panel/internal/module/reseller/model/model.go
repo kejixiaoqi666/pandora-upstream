@@ -31,7 +31,9 @@ type Reseller struct {
 	BrandName string    `gorm:"column:brand_name"`
 	// TelegramURL 是分销商的 TG 群链接（00216），空串 = 导入页不显示「一键加入 TG 群」
 	TelegramURL string `gorm:"column:telegram_url"`
-	Note        string `gorm:"column:note"`
+	// CustomLines 是分销商的自定义线路（00228）：他卖出的订阅里多出的同名占位节点，空 = 不加
+	CustomLines []string `gorm:"column:custom_lines;type:jsonb;serializer:json"`
+	Note        string   `gorm:"column:note"`
 	// DiscountBP 是专属折扣（万分比，00150）；nil = 跟后台统一折扣
 	DiscountBP *int `gorm:"column:discount_bp"`
 	// DailyLimit 是专属每天上限（份，00193）；nil = 跟后台统一上限

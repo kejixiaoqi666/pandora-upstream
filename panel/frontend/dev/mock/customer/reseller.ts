@@ -5,12 +5,14 @@ import { isUuid, moveBalance, readStrict } from './billing.ts'
 import { findPlan, findPrice, GIB, PLANS } from './catalog.ts'
 import { customerState, gate, linkUrl, newToken, type CustomerState } from './fixtures.ts'
 import { mockNow, mockDate } from '../clock.ts'
+import { customLinesCheck } from '../reseller-lines.ts'
 
 // 分销中心（Go reseller handler 的 RegisterPublic）。形状、错误码、文案照 Go：
 //   GET  /v1/me/reseller                         总览 meResponse（外框只读 enabled）
 //   POST /v1/me/reseller/apply                   申请（201，applicationDTO）
 //   POST /v1/me/reseller/brand                   品牌名（204）
 //   POST /v1/me/reseller/telegram                TG 群链接（204，同 Go 的 tglink 校验）
+//   POST /v1/me/reseller/custom-lines            自定义线路（204，同 Go 的 customLines 校验）
 //   GET  /v1/me/reseller/plans-owned             名下分销订阅用过的套餐
 //   GET  /v1/me/reseller/subscriptions           列表（state / q / sort / expiry / account / shared / limit / offset）
 //   GET  /v1/me/reseller/subscriptions/:id/usage 用量摘要；…/:id/detail 详情（用量、挂靠账号、最近拉取）
@@ -82,6 +84,7 @@ interface ResellerState {
   status: '' | 'active' | 'suspended'
   brand: string
   telegram: string
+  customLines: string[]
   discountBP: number
   dailyLimit: number
   openedToday: number
@@ -125,6 +128,7 @@ function seed(): ResellerState {
     status: 'active',
     brand: '',
     telegram: '',
+    customLines: [],
     discountBP: 2000,
     dailyLimit: 200,
     openedToday: 0,
@@ -295,6 +299,7 @@ export const reseller: MockModule = {
         status: r.status,
         brand_name: isReseller ? r.brand : '',
         telegram_url: isReseller ? r.telegram : '',
+        custom_lines: isReseller ? r.customLines : [],
         discount_bp: r.discountBP,
         daily_limit: r.dailyLimit,
         balance: isReseller ? customerState(ctx.user.userId).balance : 0,
@@ -343,6 +348,19 @@ export const reseller: MockModule = {
       // 暂停中不能改（同 Go：后台可能刚清掉一条不合适的）
       if (r.status !== 'active') return ctx.fail(403, 'forbidden', SUSPENDED)
       r.telegram = link
+      ctx.send(204)
+    },
+
+    'POST /v1/me/reseller/custom-lines': async (ctx) => {
+      const body = await readStrict(ctx, ['lines'])
+      if (!body) return
+      const r = rs(ctx.user.userId)
+      const checked = customLinesCheck(body.lines ?? [])
+      if (checked === null) return ctx.fail(400, 'bad_request', '字段 "lines" 类型不正确')
+      if ('problem' in checked) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { lines: checked.problem })
+      if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
+      if (r.status !== 'active') return ctx.fail(403, 'forbidden', SUSPENDED)
+      r.customLines = checked.lines
       ctx.send(204)
     },
 

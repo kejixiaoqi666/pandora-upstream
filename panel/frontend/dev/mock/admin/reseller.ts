@@ -2,6 +2,7 @@ import type { Json, MockContext, MockModule } from '../types.ts'
 import { recordAdminAudit } from './security-audit.ts'
 import { userStore } from './users.ts'
 import { mockNow, mockDate } from '../clock.ts'
+import { customLinesCheck } from '../reseller-lines.ts'
 
 // ---------------------------------------------------------------------------
 // 后台「分销」（镜像 reseller/handler 的 RegisterAdmin 与 settings 的 v1/settings/reseller）：
@@ -27,6 +28,7 @@ interface Member {
   brand_name: string
   /** 分销商填的 TG 群链接，空串 = 没填 */
   telegram_url: string
+  custom_lines: string[]
   note: string
   /** 专属折扣（万分比）；null = 跟统一折扣（同 Go 00150） */
   discount_bp: number | null
@@ -55,8 +57,8 @@ const apps: App[] = [
   { id: 'ae5e0000-0000-4000-8000-000000000005', user_id: u(9).id, contact: 'Telegram @old_shop', channel: '异次元发卡', expected_volume: '每天 20 份', status: 'approved', reject_reason: '', created_at: dayAgo(40), reviewed_at: dayAgo(39) },
 ]
 let members: Member[] = [
-  { user_id: u(5).id, status: 'active', brand_name: '星河加速', telegram_url: 'https://t.me/+StarDemo', note: '月结，渠道稳定', discount_bp: 3000, daily_limit: 50, approved_at: dayAgo(19) },
-  { user_id: u(9).id, status: 'suspended', brand_name: '', telegram_url: 'https://t.me/old_shop_group', note: '客户投诉多，先暂停', discount_bp: null, daily_limit: null, approved_at: dayAgo(39) },
+  { user_id: u(5).id, status: 'active', brand_name: '星河加速', telegram_url: 'https://t.me/+StarDemo', custom_lines: ['官网 star.example.test', 'TG 群 @star_demo'], note: '月结，渠道稳定', discount_bp: 3000, daily_limit: 50, approved_at: dayAgo(19) },
+  { user_id: u(9).id, status: 'suspended', brand_name: '', telegram_url: 'https://t.me/old_shop_group', custom_lines: [], note: '客户投诉多，先暂停', discount_bp: null, daily_limit: null, approved_at: dayAgo(39) },
 ]
 const settings = { enabled: true, discount_bp: 2000, daily_limit: 200 }
 
@@ -160,7 +162,7 @@ export const reseller: MockModule = {
       const m = members.find((x) => x.user_id === a.user_id)
       // 同 Go 的 UpsertReseller：以前做过分销商的恢复成 active，折扣与上限按这次填的
       if (m) Object.assign(m, { status: 'active', approved_at: now, discount_bp: discount, daily_limit: limit })
-      else members = [{ user_id: a.user_id, status: 'active', brand_name: '', telegram_url: '', note: '', discount_bp: discount, daily_limit: limit, approved_at: now }, ...members]
+      else members = [{ user_id: a.user_id, status: 'active', brand_name: '', telegram_url: '', custom_lines: [], note: '', discount_bp: discount, daily_limit: limit, approved_at: now }, ...members]
       recordAdminAudit(ctx, { action: 'reseller.approved', resource_type: 'reseller_application', resource_id: a.id })
       ctx.send(204)
     },
@@ -195,7 +197,7 @@ export const reseller: MockModule = {
     },
     'PATCH /v1/resellers/:id': async (ctx) => {
       const body = await ctx.body()
-      if (!strictBody(ctx, body, ['status', 'note', 'discount_bp', 'daily_limit', 'clear_telegram_url', 'confirm_above_unified'])) return
+      if (!strictBody(ctx, body, ['status', 'note', 'discount_bp', 'daily_limit', 'clear_telegram_url', 'custom_lines', 'confirm_above_unified'])) return
       if (!confirmFlagOk(ctx, body)) return
       // discount_bp：不传不改、null 改回统一折扣、整数是专属折扣（同 Go 的 updateResellerRequest）
       const hasDiscount = Object.prototype.hasOwnProperty.call(body, 'discount_bp')
@@ -227,6 +229,10 @@ export const reseller: MockModule = {
       if (note !== undefined && (runeLen(note) > 200 || hasControl(note, true))) {
         return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { note: '备注最多 200 个字' })
       }
+      // custom_lines：不传不改，[] 清掉（同 Go 的 ResellerUpdate.CustomLines）
+      const lines = body.custom_lines === undefined || body.custom_lines === null ? undefined : customLinesCheck(body.custom_lines)
+      if (lines === null) return ctx.fail(400, 'bad_request', '字段 "custom_lines" 类型不正确')
+      if (lines && 'problem' in lines) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { custom_lines: lines.problem })
       const m = members.find((x) => x.user_id === ctx.params.id)
       if (!m) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
       // 同通过申请：比统一折扣更优惠的要确认；只问改动，存量原样带回不用确认（同 Go 的 aboveUnified）
@@ -252,6 +258,10 @@ export const reseller: MockModule = {
       if (body.clear_telegram_url === true && m.telegram_url !== '') {
         m.telegram_url = ''
         recordAdminAudit(ctx, { action: 'reseller.telegram_changed', resource_type: 'user', resource_id: m.user_id })
+      }
+      if (lines && lines.lines.join('\n') !== m.custom_lines.join('\n')) {
+        m.custom_lines = lines.lines
+        recordAdminAudit(ctx, { action: 'reseller.custom_lines_changed', resource_type: 'user', resource_id: m.user_id })
       }
       ctx.send(204)
     },
