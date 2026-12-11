@@ -15,6 +15,8 @@ spawner 为每个新开的 PR 开一个线程，这个线程以 xiaobai 的身�
 
 ## 作者是 dependabot（gh 显示 `app/dependabot`）
 
+外部 PR 的自动开线程不限作者（12-11 起），所以 dependabot 的 PR 在 `xiaobai/pandora-pr` 里也会开一个线程。那里的线程什么都不做，回一句「dependabot 的 PR 由开发项目的线程接」后归档本线程；下面的做法只在开发项目 `xiaobai/pandora` 里由 dependabot 专用的自动开线程接。
+
 照 deps-upgrade skill 第 8 节：PR 只当「哪个模块升到哪个版本」的通知，在自己的工作分支（如 `chore/deps-<依赖短名>`）上照第 4 节重做升级，照第 3 节先跑基线再跑新版本，`vulncheck.sh` 升级前后各扫一次。
 
 三条同时满足，才自己合进 `dev`：
