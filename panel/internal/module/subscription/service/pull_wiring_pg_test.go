@@ -490,3 +490,25 @@ func wiringURIBody(t *testing.T, b []byte) string {
 	}
 	return string(raw)
 }
+
+// 304 不下发正文，但拉取日志的节点数要和 200 那次一样，记实际写出的节点（types 过滤之后），不是可投放线路数。
+func TestPullNotModifiedLogsRenderedNodeCount(t *testing.T) {
+	de, ctx, _, sub, token := setupPull(t)
+	req := PullRequest{Prefix: testPrefix, Token: token, Types: "trojan"} // 唯一的线路是 vless，过滤后一条不剩
+	first, err := de.svc.Pull(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.IfNoneMatch = first.ETag
+	nm, err := de.svc.Pull(ctx, req)
+	if err != nil || !nm.NotModified {
+		t.Fatalf("带原 ETag 应回 304：NotModified=%v err=%v", nm.NotModified, err)
+	}
+	var rows, zero int
+	if err := de.env.row(ctx, `SELECT count(*), count(*) FILTER (WHERE node_count = 0) FROM subscription_fetch_log WHERE subscription_id = ? AND result = 'ok'`, sub.ID).Scan(&rows, &zero); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 2 || zero != 2 {
+		t.Fatalf("200 与 304 的拉取日志节点数都应为 0：共 %d 行，其中 0 的 %d 行", rows, zero)
+	}
+}

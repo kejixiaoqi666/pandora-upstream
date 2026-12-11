@@ -205,19 +205,17 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 		CustomLines: customLines,
 		Now:         now,
 	}
-	// ETag 只对配置决定因子取值（排除随流量/时间变化的 InfoLines），直接按输入算摘要而不再渲染第二遍；
-	// 客户端带了匹配的 If-None-Match 时，连第一次完整模板渲染也跳过，直接回 304。
+	// ETag 只对配置决定因子取值（排除随流量/时间变化的 InfoLines），直接按输入算摘要而不再渲染第二遍。
+	// 304 也照常渲染一次：拉取日志记的是实际写出的节点数（按格式、types/filter 与兼容性跳过之后），
+	// 用 len(nodes) 代替会让同一份订阅的日志随是否命中缓存而变。
 	renderReq := liveRequest(li)
 	res.UpdateIntervalHours = updateIntervalHours
 	res.ETag = etagOfSum(render.ConfigDigest(renderReq, li.CustomLines, s.watermarkMark(d, format, credID), d.BuildTag))
-	var body []byte
-	var contentType string
-	var count int
+	body, contentType, count := render.RenderRequest(renderReq)
 	if etagMatches(req.IfNoneMatch, res.ETag) {
 		res.NotModified = true
-		count = len(nodes)
+		body = nil
 	} else {
-		body, contentType, count = render.RenderRequest(renderReq)
 		body = s.applyWatermark(d, body, format, credID)
 		res.Body, res.ContentType = body, contentType
 	}
