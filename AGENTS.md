@@ -72,7 +72,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 - 改代码前先读根目录的 `LESSONS.md`（错题本），记法写在它开头。
 - 拆给子代理或别的线程之前，先定好接口、数据结构、迁移（开发时用占位号，合入前由写迁移的一方定号，见 new-migration skill）和要改的文件。并行时同一个文件只归一路；共享文件（公共类型、路由表、proto、迁移）先单独做完再分。
 - 写代码的模型不审自己的改动（用户 2026-12-08 定）：承重改动（认证、权限、钱、迁移、节点通道、安装发版与生产脚本、密钥与安全防护）合进 `dev` 前调一次 oracle 工具（GPT-6 Astra）审一轮；普通改动不审，跑本地检查和测试就合。怎么判断承重、oracle 用不了怎么办见 reviewing-changes skill。
-- Ship 按钮跑的交付步骤在 `.agents/ship.md`（项目设置里存一份副本，改了文件要重新同步）。PR 描述末尾单独一行 `Amp-Thread-ID: <本线程链接>`；提交里的同名尾注由 `.githooks/prepare-commit-msg` 补，不用手写。
+- Ship 按钮跑的交付步骤在 `.agents/ship.md`（只有这一份：项目设置里的 Ship 提示只写「读这个文件照做」，改流程只改文件）。PR 描述末尾单独一行 `Amp-Thread-ID: <本线程链接>`；提交里的同名尾注由 `.githooks/prepare-commit-msg` 补，不用手写。
 
 ## 仓库约定
 
