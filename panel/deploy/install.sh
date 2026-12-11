@@ -194,6 +194,7 @@ pandora_bootstrap_db grants || die "收敛运行角色权限失败，服务没�
 say "[7/8] systemd 与服务"
 pandora_install_units "$RELEASE_ROOT"
 pandora_swap_accounting_note
+pandora_reserve_listen_ports
 pandora_start_services
 systemctl enable --now pandora-health.timer 2>/dev/null || say "  ! 未能启用 pandora-health.timer：可稍后 systemctl enable --now pandora-health.timer"
 systemctl enable --now pandora-geoip.timer 2>/dev/null || say "  ! 未能启用 pandora-geoip.timer：可稍后 systemctl enable --now pandora-geoip.timer"

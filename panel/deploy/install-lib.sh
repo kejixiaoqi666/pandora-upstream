@@ -18,6 +18,7 @@ SYSTEMD_DIR="$SB/etc/systemd/system"
 PG_ETC="$SB/etc/postgresql"
 REDIS_CONF="$SB/etc/redis/redis.conf"
 LOGROTATE_DIR="$SB/etc/logrotate.d"
+SYSCTL_DIR="$SB/etc/sysctl.d"
 CGROUP_ROOT="$SB/sys/fs/cgroup"
 IF_INET6="$SB/proc/net/if_inet6"
 MEMINFO="$SB/proc/meminfo"
@@ -1020,6 +1021,65 @@ pandora_services_healthy() {
     sleep 2
   done
   return 1
+}
+
+# pandora_config_listen_ports 从 config.yaml 列出 serve 的监听端口（每行一个）：http.public / http.admin / grpc.node 的
+# addr 与 grpc.node.channel_addr（没写按缺省 9444，写成 "" 不开）。按缩进认层级，只读 install.sh 生成的这种简单 YAML。
+pandora_config_listen_ports() {
+  awk '
+    function port(v) { gsub(/^[ \t"'\'']+|[ \t"'\'']+$/, "", v); sub(/.*:/, "", v); return v }
+    /^[[:space:]]*(#|$)/ { next }
+    {
+      match($0, /^ */); ind = RLENGTH
+      line = $0; sub(/^ +/, "", line)
+      key = line; sub(/:.*/, "", key)
+      val = ""
+      if (index(line, ":")) { val = line; sub(/^[^:]*:[ \t]*/, "", val); sub(/[ \t]+#.*$/, "", val) }
+      while (n > 0 && ind <= lvl[n]) n--
+      n++; lvl[n] = ind; name[n] = key
+      path = name[1]; for (i = 2; i <= n; i++) path = path "." name[i]
+      if (path == "grpc.node.channel_addr") seen_ch = 1
+      if (path ~ /^(http\.(public|admin)|grpc\.node)\.addr$/ || path == "grpc.node.channel_addr") {
+        p = port(val); if (p ~ /^[0-9]+$/ && p + 0 >= 1 && p + 0 <= 65535) print p + 0
+      }
+      if (path == "grpc.node.addr") seen_grpc = 1
+    }
+    END { if (!seen_grpc) print 9443; if (!seen_ch) print 9444 }
+  ' "$CONFIG_FILE"
+}
+
+# 把 serve 的监听端口写进 net.ipv4.ip_local_reserved_ports（/etc/sysctl.d/90-pandora-panel.conf，并入机器上已保留的），
+# 出站连接的源端口就不会占到它们：12-11 生产 serve 重启时 :9444 被一条出站连接占着，bind 报 address already in use、
+# 连崩 12 次；端口范围的下限放到哪里都挡不全（如生产的 gRPC 端口 17443），保留端口才挡得住。只在 install.sh 里做，
+# upgrade.sh 不动系统配置；改了监听端口要重跑 install.sh。写不进或应用不了只告警，不让安装失败。
+pandora_reserve_listen_ports() {
+  local ports cur merged dropin="$SYSCTL_DIR/90-pandora-panel.conf"
+  if ! command -v sysctl >/dev/null 2>&1; then
+    say "  ! 找不到 sysctl：没把监听端口加进保留端口，服务重启时端口可能被出站连接占住"
+    return 0
+  fi
+  ports="$(pandora_config_listen_ports)" || ports=''
+  [ -n "$ports" ] || return 0
+  # 读不到已保留的（内核没有这个键、容器里）就不写：当成空的写下去，会在应用或下次开机时盖掉别人保留的端口
+  if ! cur="$(sysctl -n net.ipv4.ip_local_reserved_ports 2>/dev/null)"; then
+    say "  ! 读不到 net.ipv4.ip_local_reserved_ports：没把监听端口加进保留端口"
+    return 0
+  fi
+  merged="$(printf '%s\n%s\n' "$cur" "$ports" | tr ',' '\n' | tr -d ' \t' | grep -E '^[0-9]+(-[0-9]+)?$' \
+    | sort -t- -k1,1n -k2,2n -u | paste -sd, -)"
+  if ! { mkdir -p "$SYSCTL_DIR" &&
+    printf '%s\n' '# 由 pandora 安装器生成：serve 的监听端口不分给出站连接（并入了生成时机器上已保留的端口）' \
+      "net.ipv4.ip_local_reserved_ports = $merged" >"$dropin.new" &&
+    chmod 0644 "$dropin.new" && mv -f -- "$dropin.new" "$dropin"; } 2>/dev/null; then
+    rm -f -- "$dropin.new" 2>/dev/null || true
+    say "  ! 写不进 ${dropin#"$SB"}：没把监听端口加进保留端口"
+    return 0
+  fi
+  if sysctl -e -p "$dropin" >/dev/null 2>&1; then
+    say "  监听端口已保留：$merged"
+  else
+    say "  ! 保留端口已写入 ${dropin#"$SB"}，但没能立即生效（重启后生效）"
+  fi
 }
 
 # 放行节点 gRPC 9443 与备用通道 9444，面板的 nginx 接 80/443 时连同它们；PANDORA_SKIP_NGINX=1 时 80/443 归别的反向代理，

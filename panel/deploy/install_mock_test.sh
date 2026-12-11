@@ -452,6 +452,17 @@ if [ "${1:-}" = -nG ] && [ "${2:-}" = pandora-ro ]; then
 fi
 exec /usr/bin/id "$@"
 S
+  # 保留端口：-n 读 $T/state/reserved（没有是空），-p 记一条事件
+  cat >"$STUB/sysctl" <<'S'
+#!/usr/bin/env bash
+T='__T__'
+if [ "${1:-}" = -n ]; then
+  [ -f "$T/flags/sysctl_read_fail" ] && exit 255
+  cat "$T/state/reserved" 2>/dev/null || true; exit 0
+fi
+printf '%s\n' "sysctl $*" >>"$T/events.log"
+exit 0
+S
   cat >"$STUB/curl" <<'S'
 #!/usr/bin/env bash
 T='__T__'
@@ -588,6 +599,12 @@ python3 -c "import base64,sys; d=base64.b64decode(sys.argv[1]); sys.exit(0 if le
 grep -q "chown root:root $SB/etc/pandora/backup-age.key" "$EV" || fail 'chown backup key'
 grep -q '^PANDORA_BACKUP_AGE_IDENTITY=/etc/pandora/backup-age.key$' "$SB/etc/pandora/deploy.env" || fail 'backup identity path'
 grep -q '^PANDORA_BACKUP_AGE_RECIPIENT=age1' "$SB/etc/pandora/deploy.env" || fail 'backup recipient'
+
+# 监听端口进保留端口（12-11 生产 serve 重启时 :9444 被出站连接占住），在起服务之前应用
+grep -qx 'net.ipv4.ip_local_reserved_ports = 9000,9001,9443,9444' "$SB/etc/sysctl.d/90-pandora-panel.conf" \
+  || fail "reserved ports: $(cat "$SB/etc/sysctl.d/90-pandora-panel.conf" 2>/dev/null)"
+[ -n "$(lineno "^sysctl -e -p $SB/etc/sysctl.d/90-pandora-panel.conf")" ] || fail 'reserved ports not applied'
+[ "$(lineno '^sysctl -e -p')" -lt "$(lineno 'systemctl .*start.*pandora-serve')" ] || fail 'reserved ports applied after start'
 
 # 巡检只读账号：系统账号、没有可用口令、家目录与 authorized_keys 归 root；日志与备份目录用 ACL 只给它读
 grep -q '^useradd --system --user-group --home-dir /var/lib/pandora-ro --no-create-home --shell /bin/bash pandora-ro$' "$EV" \
@@ -1005,4 +1022,43 @@ printf '%s\n' "$OURS3" >"$MM_REL/deploy/MIGRATE-MANIFEST"
 ( cd "$MM_REL" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
 refused case14 "$MM_REL" 'deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单（pandora migrate manifest）不一致'
 
-printf 'install mock: 20 cases passed\n'
+# --- 用例 15：保留端口照配置里的监听端口（改过的 gRPC 端口、关掉的备用通道），并入机器上已保留的，去重排序 ------------
+(
+  cfg="$T/listen.yaml"
+  printf '%s\n' 'env: production' 'http:' '  public:' '    addr: 127.0.0.1:9000' '  admin:' '    addr: "127.0.0.1:9001"' \
+    'grpc:' '  node:' '    addr: ":17443"  # 改过' '    public_host: panel.example.test' '    channel_addr: ""' \
+    'pdnd:' '  addr: ":1"' >"$cfg"
+  printf '9001,30000-30005 ,8080\n' >"$T/state/reserved"
+  reset_logs
+  PANDORA_INSTALL_SANDBOX="$SB" PATH="$STUB:/usr/bin:/bin" bash -c '
+    set -euo pipefail
+    . "$1/install-lib.sh"
+    CONFIG_FILE="$2"
+    pandora_reserve_listen_ports' _ "$REL_ROOT/deploy" "$cfg" >"$OUT" 2>&1 || fail "case15 exit $?"
+  got="$(grep -v '^#' "$SB/etc/sysctl.d/90-pandora-panel.conf")"
+  [ "$got" = 'net.ipv4.ip_local_reserved_ports = 8080,9000,9001,17443,30000-30005' ] || fail "case15 reserved: $got"
+  reserve() {
+    reset_logs
+    PANDORA_INSTALL_SANDBOX="$SB" PATH="$STUB:/usr/bin:/bin" bash -c '
+      set -euo pipefail
+      . "$1/install-lib.sh"
+      CONFIG_FILE="$2"
+      pandora_reserve_listen_ports
+      echo reached-next-step' _ "$REL_ROOT/deploy" "$cfg" >"$OUT" 2>&1 || fail "case15 $1 exit $?"
+    grep -qx reached-next-step "$OUT" || fail "case15 $1: install would stop"
+    ! grep -q '^sysctl -e -p' "$EV" || fail "case15 $1: applied anyway"
+  }
+  # 读不到已保留的：不写、不应用（不拿空列表盖掉别人的），安装接着往下走
+  before="$(cat "$SB/etc/sysctl.d/90-pandora-panel.conf")"
+  touch "$T/flags/sysctl_read_fail"
+  reserve read-fail
+  [ "$(cat "$SB/etc/sysctl.d/90-pandora-panel.conf")" = "$before" ] || fail 'case15 read-fail rewrote the file'
+  rm -f "$T/flags/sysctl_read_fail"
+  # 写不进：只告警，安装接着往下走
+  mv "$SB/etc/sysctl.d" "$SB/etc/sysctl.d.bak" && : >"$SB/etc/sysctl.d"
+  reserve write-fail
+  rm -f "$SB/etc/sysctl.d" && mv "$SB/etc/sysctl.d.bak" "$SB/etc/sysctl.d"
+  rm -f "$T/state/reserved"
+)
+
+printf 'install mock: 21 cases passed\n'
