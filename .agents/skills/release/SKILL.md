@@ -43,7 +43,9 @@ App 的私钥与交接 webhook 只在 GitHub environment `auto-release` 里（�
 
 ### 自动发版的开关
 
-开关是 dev 上的 `.github/auto-release.env`：`AUTO_RELEASE=on` 才开，其余都算关。`release.sh auto` 退出码 0 表示开着：要 dev 上写着 on，并且 `main` 上已经有 auto-release.yml。开关关着时 auto-release.yml 什么都不做，照下面「发版运行」由 agent 发；开着时发版运行第 0 步就收尾，release-watch 不报 `ready`。打开前用户要先在 GitHub 上配好（「仓库设置」一节），然后在开发项目的线程里改这个文件为 on、照 verify skill 合进 dev，再手动触发一次 auto-release.yml，看 run 的摘要通不通；不通就改回 off，旧流程照常接着跑。
+开关是 dev 上的 `.github/auto-release.env`：`AUTO_RELEASE=on` 才开，其余都算关。`release.sh auto` 退出码 0 表示开着：要 dev 上写着 on，并且 `main` 上已经有 auto-release.yml。开关关着时 auto-release.yml 什么都不做，照下面「发版运行」由 agent 发；开着时发版运行第 0 步就收尾，release-watch 不报 `ready`。打开前用户要先在 GitHub 上配好（「仓库设置」一节），然后在开发项目的线程里改这个文件为 on、照 verify skill 合进 dev，再手动触发一次只核不发的 `gh workflow run auto-release.yml -R shiheishan/pandora -f check=true`（App 令牌对 main `git push --dry-run`，往交接 webhook 发一个签名的 ping，插件记进节点轮次线程那台机器的 `~/.config/prod-oncall/last-ping`），看 run 的摘要通不通；不通就改回 off，旧流程照常接着跑。
+
+**一次例外**：2026-12-11 打开开关时，main 没有等下一次 Release，而是用户同意直接快进到 dev 上已全绿的提交、不打 `v*` 标签，好让 auto-release.yml 当晚上 main 试跑。快进的那一段只改了 `.agents`、`.github` 与说明，不进发布包。之后 main 照旧只由 `release.sh ship` 快进。
 
 ## 发版运行
 

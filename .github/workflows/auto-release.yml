@@ -29,6 +29,11 @@ on:
     # 兜底：事件丢了、夜里留到 08:00 的版本、出包后交接没送到的（重交）
     - cron: "7,37 * * * *"
   workflow_dispatch:
+    inputs:
+      check:
+        description: "只核一遍：App 令牌对 main 推得动（git push --dry-run，什么都不改）、交接 webhook 收得到签名的 ping；不发版、不交升级"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -106,6 +111,7 @@ jobs:
           git config user.name "${SLUG}[bot]"
           git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
       - name: release.sh plan, ship
+        if: inputs.check != true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -133,6 +139,7 @@ jobs:
           esac
       - name: release.sh handoff
         id: handoff
+        if: inputs.check != true
         env:
           GH_TOKEN: ${{ github.token }}
           HANDOFF_BY: auto-release ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -152,10 +159,17 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "交升级：${version}（${sha:0:9}）" >> "$GITHUB_STEP_SUMMARY"
+      # 只核一遍（手动触发、check 勾上）：App 令牌对 main 有写权限（receive-pack 要写权限，--dry-run 不改任何 ref），
+      # 再让下一步发一个签名的 ping 给交接 webhook，插件只记一笔、不开线程
+      - name: Check the App can push main
+        if: inputs.check == true
+        run: |
+          git push --dry-run origin HEAD:refs/heads/main
+          echo "App 令牌对 main 推得动（--dry-run）" >> "$GITHUB_STEP_SUMMARY"
       # 交接失败（地址或签名不对、插件宿主归档了）这一步红；prod-start/ 已推，release-watch.yml 30 分钟后判「卡住」，
       # 探测站推 Telegram 与值班告警，值班开接手线程并 notify_user，不会静默；下一次运行也会再重交
       - name: Hand the upgrade to the ops project
-        if: steps.handoff.outputs.version != ''
+        if: steps.handoff.outputs.version != '' || inputs.check == true
         env:
           VERSION: ${{ steps.handoff.outputs.version }}
           SHA: ${{ steps.handoff.outputs.sha }}
@@ -165,9 +179,15 @@ jobs:
         run: |
           [ -n "$HOOK_URL" ] && [ -n "$HOOK_SECRET" ] || { echo "::error::environment auto-release 里没有 RELEASE_HANDOFF_URL 或 RELEASE_HANDOFF_SECRET"; exit 1; }
           body="$RUNNER_TEMP/handoff.json"
-          jq -n --arg v "$VERSION" --arg c "$SHA" --arg run "$RUN_URL" --rawfile s "$RUNNER_TEMP/summary.txt" \
-            --arg id "handoff-$VERSION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            '{version: 1, source: "pandora-release", id: $id, kind: "handoff", release: $v, commit: $c, run_url: $run, summary: $s}' > "$body"
+          if [ -n "$VERSION" ]; then
+            jq -n --arg v "$VERSION" --arg c "$SHA" --arg run "$RUN_URL" --rawfile s "$RUNNER_TEMP/summary.txt" \
+              --arg id "handoff-$VERSION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+              '{version: 1, source: "pandora-release", id: $id, kind: "handoff", release: $v, commit: $c, run_url: $run, summary: $s}' > "$body"
+          else
+            VERSION=ping
+            jq -n --arg id "ping-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --arg run "$RUN_URL" \
+              '{version: 1, source: "pandora-release", id: $id, kind: "ping", run_url: $run}' > "$body"
+          fi
           # 签名密钥只经环境变量，地址只经 curl 的标准输入（都不上命令行）
           sig="$(K="$HOOK_SECRET" python3 -c 'import hashlib, hmac, os, sys; print(hmac.new(os.environ["K"].encode(), sys.stdin.buffer.read(), hashlib.sha256).hexdigest())' < "$body")"
           printf 'url = "%s"\n' "$HOOK_URL" | curl -fsS --retry 5 --retry-all-errors --retry-max-time 300 -o /dev/null \
