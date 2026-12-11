@@ -22,7 +22,7 @@ func TestInstallScriptSysctlDropInOnlyRaises(t *testing.T) {
 	}
 	applied := filepath.Join(root, "applied")
 	// 当前值：conntrack 只有 1c1g 镜像的 8192；somaxconn、wmem_max 已经比目标大；
-	// 端口范围比目标窄；netdev_max_backlog 读不到（模块未加载之类）。
+	// 端口范围由 PORT_RANGE 给；netdev_max_backlog 读不到（模块未加载之类）。
 	stub := `#!/bin/sh
 if [ "$1" = "-n" ]; then
   case "$2" in
@@ -32,7 +32,7 @@ if [ "$1" = "-n" ]; then
     net.ipv4.tcp_max_syn_backlog) echo 4096 ;;
     net.core.rmem_max) echo 212992 ;;
     net.core.wmem_max) echo 33554432 ;;
-    net.ipv4.ip_local_port_range) printf '32768\t60999\n' ;;
+    net.ipv4.ip_local_port_range) printf '%s\n' "$PORT_RANGE" ;;
     *) exit 1 ;;
   esac
   exit 0
@@ -47,20 +47,36 @@ echo "$*" >> "` + applied + `"
 		t.Fatal(err)
 	}
 	sysctlDir, modprobeDir := filepath.Join(root, "sysctl.d"), filepath.Join(root, "modprobe.d")
-	out, code := runLib(t, bash, script, `pandora_tune_sysctl`, []string{
-		"PATH=" + fakeBin + ":" + os.Getenv("PATH"),
-		"PANDORA_SYSCTL_DIR=" + sysctlDir,
-		"PANDORA_MODPROBE_DIR=" + modprobeDir,
-		"PANDORA_CONNTRACK_HASHSIZE_PATH=" + hashsize,
-	})
-	if code != 0 {
-		t.Fatalf("sysctl 段执行失败：%d\n%s", code, out)
+	tune := func(portRange string) string {
+		t.Helper()
+		out, code := runLib(t, bash, script, `pandora_tune_sysctl`, []string{
+			"PATH=" + fakeBin + ":" + os.Getenv("PATH"),
+			"PANDORA_SYSCTL_DIR=" + sysctlDir,
+			"PANDORA_MODPROBE_DIR=" + modprobeDir,
+			"PANDORA_CONNTRACK_HASHSIZE_PATH=" + hashsize,
+			"PORT_RANGE=" + portRange,
+		})
+		if code != 0 {
+			t.Fatalf("sysctl 段执行失败：%d\n%s", code, out)
+		}
+		raw, err := os.ReadFile(filepath.Join(sysctlDir, "90-pandora-native.conf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
 	}
-	raw, err := os.ReadFile(filepath.Join(sysctlDir, "90-pandora-native.conf"))
-	if err != nil {
-		t.Fatal(err)
+	// 本地端口范围：上限放到 65535，下限原样保留但不低于 10240。下限压到 1024 时，出站连接的源端口
+	// 会占到本机服务的监听端口，服务重启 bind 失败（12-11 生产面板 serve 绑 :9444 失败、重启 12 次）；
+	// 旧版写过的 1024 重装时收回。
+	for _, tc := range []struct{ cur, want string }{
+		{"1024\t65535", "10240 65535"},
+		{"10240\t65535", "10240 65535"},
+	} {
+		if conf := tune(tc.cur); !strings.Contains(conf, "net.ipv4.ip_local_port_range = "+tc.want+"\n") {
+			t.Fatalf("端口范围 %q 应写成 %q：\n%s", tc.cur, tc.want, conf)
+		}
 	}
-	conf := string(raw)
+	conf := tune("32768\t60999")
 	for _, line := range []string{
 		"net.netfilter.nf_conntrack_max = 524288",
 		"net.ipv4.tcp_max_tw_buckets = 262144",
@@ -69,7 +85,7 @@ echo "$*" >> "` + applied + `"
 		"net.core.rmem_max = 16777216",
 		"net.core.wmem_max = 33554432", // 已有更大的值，不调小
 		"net.core.netdev_max_backlog = 16384",
-		"net.ipv4.ip_local_port_range = 1024 65535",
+		"net.ipv4.ip_local_port_range = 32768 65535",
 		"net.ipv4.tcp_tw_reuse = 1",
 	} {
 		if !strings.Contains(conf, line+"\n") {

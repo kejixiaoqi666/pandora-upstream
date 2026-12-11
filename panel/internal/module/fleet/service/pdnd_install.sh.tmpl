@@ -235,13 +235,16 @@ pandora_tune_sysctl() {
     if [ "$cur" -gt "$want" ]; then want="$cur"; fi
     echo "$key = $want" >> "${DROPIN}.new"
   done
-  # 本地端口范围只放宽不收窄。
+  # 本地端口范围：上限放到 65535，下限不低于 10240（高于它的原样保留）。下限放低会让出站连接的
+  # 源端口占到本机服务的监听端口（面板 9000、9001、9443、9444，PG、Redis，节点入站常用的 443、8443），
+  # 主动关的一端 TIME_WAIT 留 60 秒，其间服务重启 bind 报 address already in use：旧版写过 1024，
+  # 12-11 生产面板升级时 serve 因此一分钟起不来、重启 12 次。重装时把旧版的 1024 收回到 10240。
   range="$(sysctl -n net.ipv4.ip_local_port_range 2>/dev/null || true)"
   low="$(echo "$range" | awk '{print $1}')"
   high="$(echo "$range" | awk '{print $2}')"
-  case "$low" in ''|*[!0-9]*) low=1024 ;; esac
+  case "$low" in ''|*[!0-9]*) low=32768 ;; esac
   case "$high" in ''|*[!0-9]*) high=65535 ;; esac
-  if [ "$low" -gt 1024 ]; then low=1024; fi
+  if [ "$low" -lt 10240 ]; then low=10240; fi
   if [ "$high" -lt 65535 ]; then high=65535; fi
   echo "net.ipv4.ip_local_port_range = $low $high" >> "${DROPIN}.new"
   # tcp_tw_reuse：1 是对外连接也复用；默认 2 只管回环。
