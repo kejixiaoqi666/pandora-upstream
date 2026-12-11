@@ -49,26 +49,26 @@ App 的私钥与交接 webhook 只在 GitHub environment `auto-release` 里（�
 
 ## 发版运行
 
-只在自动发版关着时用（`release.sh auto` 退出码 3）。发版运行是一个 fresh 的 Sonnet 线程，只做一次 `plan` 加它引出的 `ship` 或交运维，干完就归档。开它的有三路：改动线程（dev 绿了）、升级线程（过了观察窗口、升级有结果）、探测站（值班插件）。去重靠线程标签 `rel-<提交前 12 位>`，提交是这次要发或要交升级的那个，几路开的运行都用它，跨线程用 find_thread 看得到。
+只在自动发版关着时用（`release.sh auto` 退出码 3）。发版运行是一个 fresh 的 Sonnet 线程，只做一次 `plan` 加它引出的 `ship` 或交运维，干完就停下（不归档，根 AGENTS.md「常驻任务与自动化」第 4 条）。开它的有三路：改动线程（dev 绿了）、升级线程（过了观察窗口、升级有结果）、探测站（值班插件）。去重靠线程标签 `rel-<提交前 12 位>`，提交是这次要发或要交升级的那个，几路开的运行都用它，跨线程用 find_thread 看得到。
 
 **开一次发版运行**（改动线程、升级线程照这个开）：
 
 1. 先只读地判一次，没东西就不开：`git fetch -q origin --tags && git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh && bash /tmp/release.sh plan`。先跑 `bash /tmp/release.sh auto`，退出码 0（自动发版开着）就不开，交给 auto-release.yml。`plan` 退出码 0 时提交取最后一行 `ship <提交> <版本>` 里的；4 时只有升级线程收尾时开（提交取最新 Release 标签指向的那个，交它去升级），改动线程不开（那一版有结果时升级线程会开下一次）；3、5、1 不开（5 留到 08:00 以后、1 都由探测站的 `ready` 接）。
-2. find_thread 查 `label:rel-<提交前 12 位> archived:false`，有 2 小时内建的就不开，它会做这一版。
+2. find_thread 查 `label:rel-<提交前 12 位>`，结果里有 `created` 在 2 小时内的就不开，它会做这一版（不加 `archived:false`：干完的运行不归档，看的是建线程的时间）。
 3. 没有就 create_thread：`project` 填 `xiaobai/pandora`，`model` 填 `anthropic/claude-sonnet-5-5`，`labels` 填 `["rel-<提交前 12 位>"]`，prompt 写「发版运行：照 origin/dev 上 release skill「发版运行」做（git fetch -q origin --tags && git show origin/dev:.agents/skills/release/SKILL.md）。由 <本线程链接> 开：<一句原因>」。不等它，也不要它回消息。
 
 **发版运行怎么跑**（不管谁开的）：状态都在 origin 的标签里（`v*`、`prod/`、`prod-start/`、`prod-guard/`、`prod-asked/`、`prod-failed/`），不靠聊天记录。
 
 0. `git fetch -q origin --tags && git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh && bash /tmp/release.sh auto`：退出码 0（自动发版开着）就回一行「自动发版开着，交给 auto-release.yml」收尾。
 1. `bash /tmp/release.sh plan`，按退出码：
-   - **0**：先去重：find_thread 查 `label:rel-<提交前 12 位> archived:false`，有比本线程早建、2 小时内的别的线程，就回一行「<那个线程> 在发这一版」收尾；没有就用 update_thread 给本线程加这个标签（`labels.add`，已有就跳过）。再照第 2 节 `ship`、看 release.yml、核附件；`ship` 退出码 4、5 就回一行收尾，之后说到版本号都用 `ship` 打印的 `version <版本>`。出好包后看有没有升级在进行：最新的 `prod-start/` 那一版还没有 `prod/`、`prod-failed/`（守护期里也算）就只出包，那个升级线程收尾时会开下一次运行来交；没有就照第 3 节「从开发项目发起」交运维。
-   - **4**：`plan` 说「还在出包」「刚推上去」的是别的运行正在 ship，只回一行。其余是最新 Release 还没有结果标签，看有没有人接：find_thread 查 `label:rel-<那一版提交前 12 位> archived:false`，有升级线程（运维项目的）或比本线程早建、2 小时内的发版运行，就只回一行等它。都没有，就给本线程加这个标签，再分两种：没有 `prod-start/`（手动发的、出包后发起线程断了），`git ls-remote --tags origin 'prod-start/<版本>'` 仍为空就照第 3 节交运维；已有 `prod-start/`（升级线程断了或归档了却没打结果标签），同样照第 3 节开升级线程，不再打 `prod-start/`，交代里写明「接手：先用 `deploy.sh status` 与升级单元的结论核实生产实际版本，已升上的照实补结果标签，没升的照常升」。
+   - **0**：先去重：find_thread 查 `label:rel-<提交前 12 位>`，有比本线程早建、`created` 在 2 小时内的别的线程，就回一行「<那个线程> 在发这一版」收尾；没有就用 update_thread 给本线程加这个标签（`labels.add`，已有就跳过）。再照第 2 节 `ship`、看 release.yml、核附件；`ship` 退出码 4、5 就回一行收尾，之后说到版本号都用 `ship` 打印的 `version <版本>`。出好包后看有没有升级在进行：最新的 `prod-start/` 那一版还没有 `prod/`、`prod-failed/`（守护期里也算）就只出包，那个升级线程收尾时会开下一次运行来交；没有就照第 3 节「从开发项目发起」交运维。
+   - **4**：`plan` 说「还在出包」「刚推上去」的是别的运行正在 ship，只回一行。其余是最新 Release 还没有结果标签，看有没有人接：find_thread 查 `label:rel-<那一版提交前 12 位>`（不加 `archived:false`，干完的线程不归档），算「有人在接」的只有三种：比本线程早建、`created` 在 2 小时内的发版运行；`agentState` 正在干活的升级线程（运维项目的）；升级线程挂着还没跑的日程（`list_schedules` 里目标是它、已启用、`nextRunAt` 在将来：等守护期结论、等 08:05、忙了 20 分钟后再试），或这一版已有 `prod-asked/`（在等用户点头）。有就只回一行等它。升级线程停着、没日程、也没 `prod-asked/` 却没打结果标签，算断了。都没有，就给本线程加这个标签，再分两种：没有 `prod-start/`（手动发的、出包后发起线程断了），`git ls-remote --tags origin 'prod-start/<版本>'` 仍为空就照第 3 节交运维；已有 `prod-start/`（升级线程断了、停下却没打结果标签），同样照第 3 节开升级线程，不再打 `prod-start/`，交代里写明「接手：先用 `deploy.sh status` 与升级单元的结论核实生产实际版本，已升上的照实补结果标签，没升的照常升」。
    - **3**：没有新东西，回一句。
    - **5**：夜里不发这一版（走 install 或带不在事务里的迁移），回一句，08:00 以后探测站会接。
    - **1**：照本 skill 处理（CI 红了按第 3 节「发版时 dev 的 CI 红了」）。
 2. 探测站开的另看一眼：有 `prod-start/` 超过 90 分钟没结果、升级线程不在跑，就 `notify_user`。
 3. 夜里照常做，留不留到早上由 `plan`、`ship`、`release.sh night` 的退出码定（「谁来点头」）。本线程不连生产、不改代码、不提交。
-4. 收尾：回完一行、或出好包（并交了运维、打好 `prod-start/`）就算干完，不等升级。交运维时 create_thread 失败（工具里没有、报错）不算干完：`notify_user` 说清哪一版没交出去，不归档，留着让人看见（12-11 有发版运行开不了线程，改发消息又被退回，照常归档了，这一版晚了一夜）。最后 `update_thread(archived: true, keep_child_threads: true)` 归档本线程（xiaobai 的指示，不用再问）。CI 红了修不好、要 xiaobai 决定、或发现卡住要 `notify_user` 时不归档。
+4. 收尾：回完一行、或出好包（并交了运维、打好 `prod-start/`）就算干完，不等升级。交运维时 create_thread 失败（工具里没有、报错）不算干完：`notify_user` 说清哪一版没交出去（12-11 有发版运行开不了线程，改发消息又被退回，没人知道，这一版晚了一夜）。干完就停下：不归档本线程，也不 snooze 本线程，由用户自己处理（根 AGENTS.md「常驻任务与自动化」第 4 条）。
 
 ## 1. plan：挑提交、出摘要（只读）
 
@@ -103,17 +103,17 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 **线程怎么收尾**（通用规矩在根 AGENTS.md「常驻任务与自动化」第 4 条，这里只写发版这几类什么时候算干完）：
 - **发版运行**：见上面「发版运行」的收尾。
-- **升级线程**（运维项目）：守护期结论（`deploy.sh wait` 退出 0）处理完、该叫醒的节点轮次叫醒后算干完，归档自己（用户 12-11 定：守护期过了就算完，不再挂 1 小时后的复查）；退出码 2、3 时照 prod-ops 处理完再归档。它可能从开它的线程继承了 `resident` 标签，但不是常驻线程。
+- **升级线程**（运维项目）：守护期结论（`deploy.sh wait` 退出 0）处理完、该叫醒的节点轮次叫醒后算干完，停下（用户 12-11 定：守护期过了就算完，不再挂 1 小时后的复查；不归档，第 4 条）；退出码 2、3 时照 prod-ops 处理完再停下。它可能从开它的线程继承了 `resident` 标签，但不是常驻线程。
 
 **通知改动的线程**（用户 2026-12-10 定，仿 Amp 团队「改动上线并确认有效，线程才算结束」，verify skill「合进 dev 之后」）：升级线程打好 `prod-guard/<生产版本>` 后（观察窗口过了就通知，不等守护期），`bash .agents/skills/release/release.sh threads <旧基准> <生产版本>` 列出这一段提交的 `Amp-Thread-ID`，对每个线程用 send_thread_message 发一句「你的提交已在生产 <版本> 上（<时间>，守护期中，出事还会自动回滚），照 verify skill「合进 dev 之后」用只读账号看一下」。守护期过了不再发。升级失败、回滚了（打 `prod-failed/` 时）同样对 `<旧基准>` 到 `<那个版本>` 的线程各发一句「<版本> 升级失败或回滚了：<原因>，没进生产」。发版运行自己、已经归档的线程跳过（send_thread_message 报找不到或已归档就跳过，不重试）。
 
-**外部 PR 的跟进线程**：squash 合并的外部 PR 没有 `Amp-Thread-ID` 尾注，`threads` 列不出来。这份列表面板与节点两侧都用：面板一侧照这一段，记在 `prod*` 标签说明里；改了节点端的，节点轮次收轮或停下时照第 4 节「通知改动的线程」再发一次，记在 `node*` 标签说明里，两侧各一次、互不挡。升级线程通知改动的线程时，对下面每一条用 `git merge-base --is-ancestor <提交> <版本>` 判断这一版含不含它，含的就额外 send_thread_message 发给对应线程：版本号、上线时间（过观察窗口的时间）、有没有回滚过；失败或回滚、打 `prod-failed/` 时同样告诉它。各只发一次，发过的在标签说明里写一句「已通知 <线程>」，下次看到就不再发。跟进线程核完生产（verify skill「合进 dev 之后」第 4 步）、收起后把它那一条删掉。
+**外部 PR 的跟进线程**：squash 合并的外部 PR 没有 `Amp-Thread-ID` 尾注，`threads` 列不出来。这份列表面板与节点两侧都用：面板一侧照这一段，记在 `prod*` 标签说明里；改了节点端的，节点轮次收轮或停下时照第 4 节「通知改动的线程」再发一次，记在 `node*` 标签说明里，两侧各一次、互不挡。升级线程通知改动的线程时，对下面每一条用 `git merge-base --is-ancestor <提交> <版本>` 判断这一版含不含它，含的就额外 send_thread_message 发给对应线程：版本号、上线时间（过观察窗口的时间）、有没有回滚过；失败或回滚、打 `prod-failed/` 时同样告诉它。各只发一次，发过的在标签说明里写一句「已通知 <线程>」，下次看到就不再发。跟进线程核完生产（verify skill「合进 dev 之后」第 4 步）后把它那一条删掉。
 - 13c192d（外部 PR #216：后台表格「⋯」菜单不再被横向滚动容器裁掉）→ T-01a2628a-e176-76e3-a2b4-c9ebd9f40ea4
 - e5649a2（外部 PR #215：pdnd 的 vless/vmess mux 收尾与嗅探后分流地址修复）→ T-01a26289-bfcd-7512-8da4-dca7205760f8
 
 **兜底：接手**（值班插件为 `stuck`、`unclaimed` 开的运维项目线程）：先 `notify_user` 说哪一版的自动交升级断了、在接手（夜里也发）。再看标签：`unclaimed` 时 `release.sh handoff`（说明写本线程链接）交出这一版，退出码 0 就自己照下面「在运维项目里」升；`stuck` 时不再打 `prod-start/`，用 `deploy.sh status` 与升级单元的结论核实生产实际版本，已升上的照实补结果标签，没升的照常升（找得到还在跑的升级线程就不并行，等它）。查出断在哪（auto-release.yml 最近的 run、交接 webhook、插件日志、发版运行的线程）就在开发项目开修复线程，写进收尾的 `notify_user`。
 
-**发版时 dev 的 CI 红了**：红的是改动线程自己推的提交，由它修（verify skill）。auto-release.yml 只记一条警告，不提醒；下面是自动发版关着时发版运行的做法。发版运行是 fresh 的、用完就归档，记不住上一次运行做过什么，所以「同一个提交只提醒一次」靠线程标签 `ci-red-<提交前 7 位>` 记，跨运行可见：先用 find_thread 按 `label:ci-red-<提交前 7 位>` 查，已有线程（不论是被提醒的改动线程还是 ci-triage 线程）就只回一行「仍红，在 <线程> 修」，不再发。没有时，按红的那个提交的 `Amp-Thread-ID` 找到线程，用 get_thread_status 看它：还在、没归档就发一句「<提交> 的 <workflow> 红了，发版被挡住」，再用 update_thread 给它加上这个标签（`labels.add`）；找不到线程或已归档，才用 create_thread 在开发项目开一个线程按 ci-triage skill 修，`labels` 填这个标签。
+**发版时 dev 的 CI 红了**：红的是改动线程自己推的提交，由它修（verify skill）。auto-release.yml 只记一条警告，不提醒；下面是自动发版关着时发版运行的做法。发版运行是 fresh 的、每次一个新线程，记不住上一次运行做过什么，所以「同一个提交只提醒一次」靠线程标签 `ci-red-<提交前 7 位>` 记，跨运行可见：先用 find_thread 按 `label:ci-red-<提交前 7 位>` 查，已有线程（不论是被提醒的改动线程还是 ci-triage 线程）就只回一行「仍红，在 <线程> 修」，不再发。没有时，按红的那个提交的 `Amp-Thread-ID` 找到线程，用 get_thread_status 看它：还在、没归档就发一句「<提交> 的 <workflow> 红了，发版被挡住」，再用 update_thread 给它加上这个标签（`labels.add`）；找不到线程或已归档，才用 create_thread 在开发项目开一个线程按 ci-triage skill 修，`labels` 填这个标签。
 
 **用户直接在运维线程里说「发版」**：没有发起线程，这一个线程从头做到尾：第 1、2 节的 `plan`、`ship`，再照下一段升级（夜里 `plan`、`ship`、`deploy.sh` 判出留到早上的，用户当场说了要发就带 `PANDORA_UPGRADE_NIGHT_OK=1`，prod-guard 会让他点放行）。开始升级前看有没有别的升级在进行（最新的 `prod-start/` 那一版还没有 `prod/`、`prod-failed/`，且它说明里的升级线程还在跑），有就等它，不并行升；没有就自己打 `prod-start/<版本>`，说明写本线程链接。过了观察窗口打 `prod-guard/<版本>`，结束后按**实际升到的版本**打 `prod/<版本>`（「按顺序先升」时是那个中间版本），失败或回滚了打 `prod-failed/<版本>`，免得发版运行拿错基准。打完标签同样照上面「通知改动的线程」发消息，其余照下一段。
 
@@ -121,13 +121,13 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 **夜里的通知**：要 `notify_user` 报顺利上线之前先跑 `release.sh quiet`，打印「通知：夜里」就不发（早上看得到就行）；回滚、交运维、`deploy.sh` 退出码 2、3、复查有告警、交接断了这些出事的照发。
 
-**在运维项目里**：先用 `deploy.sh status`（prod-ops skill）看生产实际版本，`bash .agents/skills/release/release.sh diff <生产当前版本> <版本>` 重出摘要。「迁移升级」说先问而交代里没有用户对这个版本的同意原话，就停下，`notify_user` 带上摘要问用户，打 `prod-asked/<版本>`（说明写本线程链接），不升级；说「按顺序先升 <版本>」就升那个版本（不用问），结果标签与通知都按实际升的那一版；其余按 prod-ops skill「发布」一节跑 `deploy.sh upgrade <版本>`（摘要说走 install 就用 `install`；守护期照摘要「守护期：」一行带：不守带 `PANDORA_UPGRADE_GUARD_SECONDS=0`，短守带 `PANDORA_UPGRADE_GUARD_SECONDS=600`，满守不带）。`deploy.sh` 夜里先问 `release.sh night`，这一版夜里不能升就退出码 6、什么都不动：不打结果标签，`prod-start/` 留着，用 building-schedules 设一次性日程北京时间 08:05 再跑（打出来的那一行写进日程的提示）。`deploy.sh` 跑完就绪与 5 分钟观察窗口（约 7 分钟）就返回，不干等守护期：退出码 5 表示观察窗口过了、守护期由面板机上的单元自己盯，马上打 `prod-guard/<版本>`，照「通知改动的线程」与「外部 PR 的跟进线程」发消息，再照上面「触发下一次」触发一次（有可发的只出包：这一版还在守护期，不交升级），然后用 building-schedules 按这一版的守护期设一次性日程跑 `deploy.sh wait <单元名>`（满守 25 分钟后，短守 10 分钟后；不守没有退出码 5）（单元名照退出码 5 那一行抄，写进日程的提示；不给单元名会取最近一次，可能是之后别的升级、回滚。它跟到守护期结束、按结论退出 0、2、3），之后照下面的退出码处理。退出码 0 就跑一次 `check.sh` 与发布前比，用 `notify_user` 告诉用户版本、用时、告警（带迁移的写明是哪些迁移、出事怎么回滚；夜里照「夜里的通知」，顺利的不发），打 `prod/<版本>`，再触发一次（同上，这时排着的版本会交过来升级），节点端有新版本时照第 4 节「谁来做」叫醒节点轮次，然后归档自己（不再设守护期之后 1 小时的复查，用户 12-11 定；之后的报错由探测站的新报错推送与每日巡检接住）；退出码 2（已自动回滚）、3（守护期里不健康而回滚要退迁移，或回滚退不动迁移、服务已重新起来）照 prod-ops「发布后复查」处理，打 `prod-failed/<版本>`，照「通知改动的线程」发消息并 `notify_user`，不触发下一次（等改动线程往前修，修好的提交绿了会发）；4（忙：节点的一波还在观察）用一次性日程 20 分钟后再跑。复查有告警、触发 prod-ops「什么时候自动回滚」的条件就回滚，回滚后同样 `notify_user`。
+**在运维项目里**：先用 `deploy.sh status`（prod-ops skill）看生产实际版本，`bash .agents/skills/release/release.sh diff <生产当前版本> <版本>` 重出摘要。「迁移升级」说先问而交代里没有用户对这个版本的同意原话，就停下，`notify_user` 带上摘要问用户，打 `prod-asked/<版本>`（说明写本线程链接），不升级；说「按顺序先升 <版本>」就升那个版本（不用问），结果标签与通知都按实际升的那一版；其余按 prod-ops skill「发布」一节跑 `deploy.sh upgrade <版本>`（摘要说走 install 就用 `install`；守护期照摘要「守护期：」一行带：不守带 `PANDORA_UPGRADE_GUARD_SECONDS=0`，短守带 `PANDORA_UPGRADE_GUARD_SECONDS=600`，满守不带）。`deploy.sh` 夜里先问 `release.sh night`，这一版夜里不能升就退出码 6、什么都不动：不打结果标签，`prod-start/` 留着，用 building-schedules 设一次性日程北京时间 08:05 再跑（打出来的那一行写进日程的提示）。`deploy.sh` 跑完就绪与 5 分钟观察窗口（约 7 分钟）就返回，不干等守护期：退出码 5 表示观察窗口过了、守护期由面板机上的单元自己盯，马上打 `prod-guard/<版本>`，照「通知改动的线程」与「外部 PR 的跟进线程」发消息，再照上面「触发下一次」触发一次（有可发的只出包：这一版还在守护期，不交升级），然后用 building-schedules 按这一版的守护期设一次性日程跑 `deploy.sh wait <单元名>`（满守 25 分钟后，短守 10 分钟后；不守没有退出码 5）（单元名照退出码 5 那一行抄，写进日程的提示；不给单元名会取最近一次，可能是之后别的升级、回滚。它跟到守护期结束、按结论退出 0、2、3），之后照下面的退出码处理。退出码 0 就跑一次 `check.sh` 与发布前比，用 `notify_user` 告诉用户版本、用时、告警（带迁移的写明是哪些迁移、出事怎么回滚；夜里照「夜里的通知」，顺利的不发），打 `prod/<版本>`，再触发一次（同上，这时排着的版本会交过来升级），节点端有新版本时照第 4 节「谁来做」叫醒节点轮次，然后停下（不归档；不再设守护期之后 1 小时的复查，用户 12-11 定；之后的报错由探测站的新报错推送与每日巡检接住）；退出码 2（已自动回滚）、3（守护期里不健康而回滚要退迁移，或回滚退不动迁移、服务已重新起来）照 prod-ops「发布后复查」处理，打 `prod-failed/<版本>`，照「通知改动的线程」发消息并 `notify_user`，不触发下一次（等改动线程往前修，修好的提交绿了会发）；4（忙：节点的一波还在观察）用一次性日程 20 分钟后再跑。复查有告警、触发 prod-ops「什么时候自动回滚」的条件就回滚，回滚后同样 `notify_user`。
 
 ## 4. 升级节点
 
 面板升级只把新的节点端放进面板机的 `pdnd-dist`，节点要在线升级才换（RUNBOOK 第 17 章）。节点按**轮次**升：一轮只升一个节点端版本，当天分三步升完，再盯 24 小时（用户 2026-12-10 定，代替原来「5 台先过一次晚高峰」；仿 Amp「先放少量、看不准就暂停加人」）。面板机上的定时器每分钟取样（平时也取，留 8 天）、判健康闸。工具是 prod-ops 的 `node-upgrade.sh round-*`（面板机上的一半是 `node-round.sh`），用法与退出码在 prod-ops「节点在线升级」。
 
-**谁来做。** 运维项目里一个长期的「节点轮次」线程负责每一轮。它的日程是 fresh 模式（用户 12-11 定）：每次醒来开一个没有历史的子线程，照日程里保存的指令跑一次就写报告、归档自己；别的线程的消息照旧发给宿主，要长期记住的事由宿主写进保存的指令。子线程改宿主日程只传 `schedule_id`（同时传 `thread` 会报错）。轮次状态在面板机的 `/var/lib/pandora-node-round/`（`round-status` 看），不打标签、不靠聊天记录。
+**谁来做。** 运维项目里一个长期的「节点轮次」线程负责每一轮。它的日程是 fresh 模式（用户 12-11 定）：每次醒来开一个没有历史的子线程，照日程里保存的指令跑一次就写报告；只是续挂下一次、什么都没变的归档自己，开了一步、续轮或停轮、收轮、要人处理的停着（根 AGENTS.md「常驻任务与自动化」第 4 条）；别的线程的消息照旧发给宿主，要长期记住的事由宿主写进保存的指令。子线程改宿主日程只传 `schedule_id`（同时传 `thread` 会报错）。轮次状态在面板机的 `/var/lib/pandora-node-round/`（`round-status` 看），不打标签、不靠聊天记录。
 
 **什么时候醒**（用户 12-11 定：节点只跟着代码改动升，不每小时空转）：宿主上的日程（`bd9d145a-61f6-58ea-9833-128b11d330d4`）是一次性的（`DTSTART;TZID=Asia/Shanghai:<时刻>` 加 `RRULE:FREQ=DAILY;COUNT=1`），跑完就停，没有每小时兜底。挂下一次用 `update_schedule(schedule_id, schedule, schedule_label, enabled: true)`，跑完停掉的也这样重新挂上，挂完核对返回的 `nextRunAt`。时刻落在 22:40 到 08:00 的推到次日 08:01。
 - **叫醒一轮**：升级线程在守护期结论退出 0 后，若这一版带了节点端改动（`git diff --quiet <旧生产版本> <版本> -- pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md'` 退出 1，口径与节点端发版序号相同，见 `.agents/rules/deploy-scripts-release.md`），先 `get_schedule` 看这条日程：已启用、`nextRunAt` 在将来（有轮次在进行，收轮时会接着升新包）就不动；否则挂到 2 分钟后。不带节点端改动的版本不叫醒。升级了面板的运维线程不升节点，只在通知里写一句「节点端有新版本 <版本>，由节点轮次线程升」。

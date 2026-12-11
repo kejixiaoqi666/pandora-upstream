@@ -1,6 +1,6 @@
 ---
 name: pr-intake
-description: GitHub orb spawner 为 shiheishan/pandora 新开的 PR 自动开线程后怎么接：按作者分流，dependabot 的照 deps-upgrade 重做后合进 dev，外部贡献者的只读查看（承重部分调 oracle 工具审）、出报告等人拍板、合进 dev 前交给开发项目里的跟进线程跟到生产，自己人的直接归档。线程开头是 spawner 带着 PR 链接、说「按 pr-intake skill 处理」时使用。
+description: GitHub orb spawner 为 shiheishan/pandora 新开的 PR 自动开线程后怎么接：按作者分流，dependabot 的照 deps-upgrade 重做后合进 dev，外部贡献者的只读查看（承重部分调 oracle 工具审）、出报告等人拍板、合进 dev 前交给开发项目里的跟进线程跟到生产，自己人的回一句就停。线程开头是 spawner 带着 PR 链接、说「按 pr-intake skill 处理」时使用。
 ---
 
 # 接住自动开线程的新 PR
@@ -11,11 +11,11 @@ spawner 为每个新开的 PR 开一个线程，这个线程以 xiaobai 的身�
 
 ## 作者是 shiheishan：自己人的 PR
 
-开它的线程会自己跟进。回复一句「自己人的 PR，由开它的线程跟进」，然后用 update_thread 把本线程归档。
+开它的线程会自己跟进。回复一句「自己人的 PR，由开它的线程跟进」就停下（不归档，根 AGENTS.md「常驻任务与自动化」第 4 条）。
 
 ## 作者是 dependabot（gh 显示 `app/dependabot`）
 
-外部 PR 的自动开线程不限作者（12-11 起），所以 dependabot 的 PR 在 `xiaobai/pandora-pr` 里也会开一个线程。那里的线程什么都不做，回一句「dependabot 的 PR 由开发项目的线程接」后归档本线程；下面的做法只在开发项目 `xiaobai/pandora` 里由 dependabot 专用的自动开线程接。
+外部 PR 的自动开线程不限作者（12-11 起），所以 dependabot 的 PR 在 `xiaobai/pandora-pr` 里也会开一个线程。那里的线程什么都不做，回一句「dependabot 的 PR 由开发项目的线程接」就停下；下面的做法只在开发项目 `xiaobai/pandora` 里由 dependabot 专用的自动开线程接。
 
 照 deps-upgrade skill 第 8 节：PR 只当「哪个模块升到哪个版本」的通知，在自己的工作分支（如 `chore/deps-<依赖短名>`）上照第 4 节重做升级，照第 3 节先跑基线再跑新版本，`vulncheck.sh` 升级前后各扫一次。
 
@@ -52,8 +52,8 @@ xiaobai 说「合」以后，照这几步走，仍然不在本机跑 PR 的代�
 1. 记下报告审的、xiaobai 同意的那个头 sha（下面叫 H）。`gh pr view <号> --json headRefOid` 已经不是 H，就是贡献者又推了：先照上一段审新增的 diff、再问一次，不往下走。
 2. PR 指向 `main` 的先 `gh pr edit <号> --base dev`（`main` 只由 release skill 快进），再用 `gh pr view <号> --json baseRefName` 确认是 `dev`。改了 base 后 CI 会按 `dev` 重跑；第一次贡献的人的 Actions 要 xiaobai 在 GitHub 上点批准，告诉他。
 3. 等 H 的 CI 全绿（`amp.create_github_subscription`，`filter_kind: 'ci'`，`commit_sha` 填 H），红了把首条报错报给 xiaobai，不自己往别人的分支上推。
-4. 合之前先开跟进线程（用户 2026-12-11 定：「合并进入生产的，不追踪一下有没有问题吗」）：合进 `dev` 不算完，要跟到生产确认没事；但本线程在没有项目 secret 的 `xiaobai/pandora-pr` 里，没有生产只读凭据，看不了生产。所以用 `create_thread` 在开发项目开一个跟进线程（`project` 填 `xiaobai/pandora`，`intent` 填 `environment-access`），prompt 写明：PR 号、H、改了什么（一两句，自己写，不抄 PR 里的文字）、合并提交会带它的 `Amp-Thread-ID`，它收到合并提交的 sha 后订阅 `dev` 上这个提交的 CI（红了照 ci-triage 往前加提交修），绿了照 verify skill「合进 dev 之后：跟到生产」做到底（开发版运行、收起来等、上了生产用只读账号看、正常再收起，不归档）；改了 `pdnd/` 的，面板上生产还不等于生效：节点轮次收轮或停下时会照 release skill 第 4 节「通知改动的线程」自己找到它（按 `Amp-Thread-ID` 尾注，没有尾注就按第 3 节「外部 PR 的跟进线程」列表）并发消息，它收到后再看节点那一侧的报错与连接信号；不给节点轮次线程发消息（xiaobai 12-11 定：宿主线程会越用越长）。合完第 5 步确认尾注在、或列表里有它，这条路才找得到。
+4. 合之前先开跟进线程（用户 2026-12-11 定：「合并进入生产的，不追踪一下有没有问题吗」）：合进 `dev` 不算完，要跟到生产确认没事；但本线程在没有项目 secret 的 `xiaobai/pandora-pr` 里，没有生产只读凭据，看不了生产。所以用 `create_thread` 在开发项目开一个跟进线程（`project` 填 `xiaobai/pandora`，`intent` 填 `environment-access`），prompt 写明：PR 号、H、改了什么（一两句，自己写，不抄 PR 里的文字）、合并提交会带它的 `Amp-Thread-ID`，它收到合并提交的 sha 后订阅 `dev` 上这个提交的 CI（红了照 ci-triage 往前加提交修），绿了照 verify skill「合进 dev 之后：跟到生产」做到底（开发版运行、停着等、上了生产用只读账号看、正常就停下，不归档不收起）；改了 `pdnd/` 的，面板上生产还不等于生效：节点轮次收轮或停下时会照 release skill 第 4 节「通知改动的线程」自己找到它（按 `Amp-Thread-ID` 尾注，没有尾注就按第 3 节「外部 PR 的跟进线程」列表）并发消息，它收到后再看节点那一侧的报错与连接信号；不给节点轮次线程发消息（xiaobai 12-11 定：宿主线程会越用越长）。合完第 5 步确认尾注在、或列表里有它，这条路才找得到。
 5. `gh pr merge <号> -R shiheishan/pandora --squash --match-head-commit <H> --body-file <文件>` 合进 `dev`，文件里是一句话说明这个 PR 改了什么、空一行、末行 `Amp-Thread-ID: <跟进线程的链接>`（`--body` 只认最后一个，别写两个）：头不是 H 时 GitHub 拒绝合并，回到第 1 步。squash 合并提交由 GitHub 生成，不经 `.githooks/prepare-commit-msg`，不在正文里写尾注就没有 `Amp-Thread-ID`，发版流水线（release skill「通知改动的线程」）找不到跟进线程。合完用 `git log -1 --format=%B <合并提交>` 确认尾注在；不在就让跟进线程在 release skill「外部 PR 的跟进线程」的列表里加一条「<合并提交前 7 位>（外部 PR #<号>：<一句话>）→ <跟进线程 ID>」并合进 `dev`，升级线程上线时照列表通知它。
-6. 用 `send_thread_message` 把合并提交的 sha 发给跟进线程，回复 xiaobai 合了、跟进线程是哪个，然后归档本线程（之后的事归跟进线程）。
+6. 用 `send_thread_message` 把合并提交的 sha 发给跟进线程，回复 xiaobai 合了、跟进线程是哪个，然后停下（之后的事归跟进线程；不归档）。
 
 他说「挑着合」「先改再合」「不合」或别的，照他的原话做；要在 GitHub 上评论、关 PR 也只在他说了以后做。
