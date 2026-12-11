@@ -150,6 +150,23 @@ export function upgradeResultToast(r: ServerUpgradeResponse, names: ReadonlyMap<
   return { text: `已向 ${n} 台下发升级，${m} 台没有发起：${listPart(failed)}`, tone: 'ok' }
 }
 
+/** 单台机器升级的结果提示：请求只带一台服务器，结果就一条 */
+export function instanceUpgradeToast(r: ServerUpgradeResponse, label: string): { text: string; tone: 'ok' | 'danger' } {
+  const x = r.results[0]
+  if (x?.ok) return { text: `已向「${label}」下发升级到 ${r.target_version}`, tone: 'ok' }
+  return { text: `「${label}」没有发起升级：${upgradeReasonText(x?.reason)}`, tone: 'danger' }
+}
+
+/** 机器行要不要给「升级」按钮：只看这台机器自己能不能升 */
+export function instanceUpgradeOffer(i: Pick<ServerInstance, 'upgrade' | 'identity_status'>): string | null {
+  if (i.identity_status !== 'active' || !i.upgrade.available || !i.upgrade.target_version) return null
+  return i.upgrade.target_version
+}
+
+export function instanceUpgradeConfirmBody(version: string): string {
+  return `会重启这台机器上的全部节点，连着它的用户会断开后自动重连；同一服务器下的其他机器不动。新版本 3 分钟内连不上面板时，会自动装回旧版。目标版本 ${version}。`
+}
+
 /** 出站组一行：组名与它的成员，down 是正被跳过的成员数 */
 export interface GroupHealthLine {
   group: string

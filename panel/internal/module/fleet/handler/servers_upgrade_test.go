@@ -58,6 +58,12 @@ func TestUpgradeServersValidation(t *testing.T) {
 	w = doReq(e, http.MethodPost, "/v1/servers/upgrade", `{"server_ids":["`+one+`"],"force":true}`)
 	expectErr(t, w, errs.BadRequest, "")
 
+	// 显式空的机器名单不能当成「升整台服务器」
+	w = doReq(e, http.MethodPost, "/v1/servers/upgrade", `{"server_ids":["`+one+`"],"instance_ids":[]}`)
+	expectErr(t, w, errs.ValidationFailed, "instance_ids")
+	w = doReq(e, http.MethodPost, "/v1/servers/upgrade", `{"server_ids":["`+one+`"],"instance_ids":["nope"]}`)
+	expectErr(t, w, errs.ValidationFailed, "instance_ids")
+
 	w = doReq(e, http.MethodPost, "/v1/servers/upgrade", `{"server_ids":["`+uuid.NewString()+`"]}`)
 	expectErr(t, w, errs.Unavailable, "")
 }

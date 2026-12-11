@@ -8,7 +8,7 @@ const instance = (patch: Partial<ServerInstance> = {}): ServerInstance => ({
   online: true, last_heartbeat_at: '2026-11-28T00:00:00Z', transport: 'grpc', configured_transports: ['grpc'],
   identity_status: 'active', identity_expires_at: null, created_at: '2026-11-28T00:00:00Z',
   nodes: { expected: 2, running: 2, degraded: 0, down: 0, config_current: 2, config_lagging: 0, config_failed: 0 },
-  capabilities: [], outbound_groups: [], last_upgrade: null, ...patch,
+  capabilities: [], outbound_groups: [], upgrade: { available: false, target_version: null, reason: 'up_to_date' }, last_upgrade: null, ...patch,
 })
 
 describe('cutoverTargetBlock', () => {

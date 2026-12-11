@@ -15,6 +15,8 @@ import {
   UPGRADE_STATUS,
   installCommandWith,
   groupHealthLines,
+  instanceUpgradeOffer,
+  instanceUpgradeToast,
 } from './upgrade'
 import { serverSchema, UPGRADE_STATUSES } from './schemas'
 import { server } from './testing'
@@ -213,3 +215,18 @@ describe('groupHealthLines', () => {
     ])
   })
 })
+
+describe('单台机器升级', () => {
+  const opt = (available: boolean, reason: string | null) => ({ available, target_version: 'v2026.12.2', reason })
+  it('只有身份有效且自己能升的机器给按钮', () => {
+    expect(instanceUpgradeOffer({ identity_status: 'active', upgrade: opt(true, null) })).toBe('v2026.12.2')
+    expect(instanceUpgradeOffer({ identity_status: 'active', upgrade: opt(false, 'up_to_date') })).toBeNull()
+    expect(instanceUpgradeOffer({ identity_status: 'revoked', upgrade: opt(true, null) })).toBeNull()
+  })
+  it('结果提示写机器名与原因', () => {
+    const id = '018e0000-0000-7000-8000-0000000000a0'
+    expect(instanceUpgradeToast({ target_version: 'v2', results: [{ server_id: id, ok: true, reason: null }] }, 'hk-2')).toEqual({ text: '已向「hk-2」下发升级到 v2', tone: 'ok' })
+    expect(instanceUpgradeToast({ target_version: 'v2', results: [{ server_id: id, ok: false, reason: 'in_progress' }] }, 'hk-2')).toEqual({ text: '「hk-2」没有发起升级：正在升级', tone: 'danger' })
+  })
+})
+

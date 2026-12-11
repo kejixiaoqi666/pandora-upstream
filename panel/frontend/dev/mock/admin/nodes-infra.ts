@@ -280,7 +280,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('server_upgrade', async () => {
-        const extra = unknownField(body, ['server_ids'])
+        const extra = unknownField(body, ['server_ids', 'instance_ids'])
         if (extra) return err(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
         // Go 侧 server_ids 缺省为空切片（走 1..50 校验）；类型不符在解码时就是 400
         const raw = body.server_ids ?? []
@@ -296,6 +296,12 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
           }
         }
         if (unique.length < 1 || unique.length > 50) return invalid({ server_ids: '一次选 1 到 50 台服务器' })
+        const rawInst = body.instance_ids ?? []
+        if (!Array.isArray(rawInst) || !rawInst.every((id) => typeof id === 'string')) return err(400, 'bad_request', '请求体不是合法的 JSON')
+        if (Array.isArray(body.instance_ids) && body.instance_ids.length === 0) return invalid({ instance_ids: '至少选一台机器，或不带这个字段升整台服务器' })
+        if (!(rawInst as string[]).every((id) => UUID.test(id))) return invalid({ instance_ids: '机器 ID 格式不正确' })
+        const only = new Set(rawInst as string[])
+        if (only.size > 50) return invalid({ instance_ids: '一次最多选 50 台机器' })
         const results: Array<{ server_id: string; ok: boolean; reason: string | null }> = []
         for (const id of unique) {
           const s = findServer(id)
@@ -304,7 +310,8 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
             continue
           }
           const heartbeat_online = s.status === 'ready' && !!s.last_heartbeat_at && mockNow() - new Date(s.last_heartbeat_at).getTime() < 90_000
-          const block = upgradeOf(s, heartbeat_online).reason
+          // 假后端只给主机器建升级状态：选了机器而没选主机器时，照 Go 只看选中的那几台；加进来的机器当没连着能升的会话
+          const block = only.size > 0 && !only.has(s.id) ? 'not_connected' : upgradeOf(s, heartbeat_online).reason
           if (block) {
             results.push({ server_id: id, ok: false, reason: block })
             continue
@@ -493,6 +500,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
             nodes: instanceNodesOut(s, nodes, s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at)),
             capabilities: s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at) ? capabilitiesOut(CAPABILITY_CODES, true) : [],
             outbound_groups: s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at) ? groupHealthOut(s, nodes) : [],
+            upgrade: upgradeOf(s, s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at)),
             last_upgrade: s.last_upgrade,
           }]
         : []
@@ -505,6 +513,8 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
         nodes: instanceNodesOut(s, nodes, !i.revoked && !heartbeatStale(i.last_heartbeat_at)),
         capabilities: !i.revoked && !heartbeatStale(i.last_heartbeat_at) ? capabilitiesOut(['users_delta'], false) : [],
         outbound_groups: [],
+        // 加进来的机器当旧版节点端：没有升级助手，不能在线升级（离线的按没连着）
+        upgrade: { available: false, target_version: UPGRADE_TARGET.version, reason: i.revoked || heartbeatStale(i.last_heartbeat_at) ? 'not_connected' : 'no_upgrade_support' },
         last_upgrade: null,
       }))
       ctx.send(200, { instances: [...main, ...extra] })

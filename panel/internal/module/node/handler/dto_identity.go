@@ -98,6 +98,8 @@ type instanceResponse struct {
 	Capabilities []capabilityResponse `json:"capabilities"`
 	// OutboundGroups：这台机器最近一拍心跳报的出站组成员健康（只在内存）；离线或没用组为空数组
 	OutboundGroups []outboundGroupMemberResponse `json:"outbound_groups"`
+	// Upgrade：这台机器现在能不能在线升级（与服务器的 upgrade 同形）
+	Upgrade serverUpgradeOptionResponse `json:"upgrade"`
 	// LastUpgrade：这台机器最近一次在线升级任务；没升过为 null
 	LastUpgrade *serverLastUpgradeResponse `json:"last_upgrade"`
 }
@@ -144,6 +146,9 @@ func instancesResponseFrom(in []service.InstanceView) instancesResponse {
 			Nodes: instanceNodesResponse{
 				Expected: v.Nodes.Expected, Running: v.Nodes.Running, Degraded: v.Nodes.Degraded, Down: v.Nodes.Down,
 				ConfigCurrent: v.Nodes.ConfigCurrent, ConfigLagging: v.Nodes.ConfigLagging, ConfigFailed: v.Nodes.ConfigFailed,
+			},
+			Upgrade: serverUpgradeOptionResponse{
+				Available: v.Upgrade.Available, TargetVersion: optString(v.Upgrade.TargetVersion), Reason: optString(v.Upgrade.Reason),
 			},
 			Capabilities:   make([]capabilityResponse, len(v.Capabilities)),
 			OutboundGroups: make([]outboundGroupMemberResponse, len(v.OutboundGroups)),

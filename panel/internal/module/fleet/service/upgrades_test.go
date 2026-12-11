@@ -226,35 +226,59 @@ func TestServerUpgradePlanPerMachine(t *testing.T) {
 	}
 
 	// 主机器已是最新、两台加进来的机器在旧版：两台加进来的都要升
-	plan, reason := serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), mk(extra1, &old), mk(extra2, &old)}, nil)
+	plan, reason := serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), mk(extra1, &old), mk(extra2, &old)}, nil, nil)
 	if reason != "" || len(plan) != 2 || plan[0].Session.InstanceID != extra1 || plan[1].Session.InstanceID != extra2 {
 		t.Fatalf("应升两台加进来的机器：reason=%q plan=%+v", reason, plan)
 	}
 
 	// extra1 有未结束任务：只升 extra2
-	plan, reason = serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), mk(extra1, &old), mk(extra2, &old)}, map[uuid.UUID]bool{extra1: true})
+	plan, reason = serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), mk(extra1, &old), mk(extra2, &old)}, map[uuid.UUID]bool{extra1: true}, nil)
 	if reason != "" || len(plan) != 1 || plan[0].Session.InstanceID != extra2 {
 		t.Fatalf("有任务的那台不重发：reason=%q plan=%+v", reason, plan)
 	}
 
 	// 都不能升：正在升级的原因压过已是最新
-	_, reason = serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), mk(extra1, &old)}, map[uuid.UUID]bool{extra1: true})
+	_, reason = serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), mk(extra1, &old)}, map[uuid.UUID]bool{extra1: true}, nil)
 	if reason != UpgradeBlockInProgress {
 		t.Fatalf("应显示 in_progress，得 %q", reason)
 	}
 	// 要人处理的原因（不支持在线升级）压过已是最新：一台旧节点藏在最新的主机器后面也要看得见
 	noSup := mk(extra1, &old)
 	noSup.UpgradeV1 = false
-	_, reason = serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), noSup}, nil)
+	_, reason = serverUpgradePlan(target, srv, []SessionUpgradeInfo{mk(mainID, &cur), noSup}, nil, nil)
 	if reason != UpgradeBlockNoSupport {
 		t.Fatalf("应显示 no_upgrade_support，得 %q", reason)
 	}
 	// 一台都没连着：not_connected；有机器的任务没结束时 in_progress
-	if _, reason = serverUpgradePlan(target, srv, nil, nil); reason != UpgradeBlockNotConnected {
+	if _, reason = serverUpgradePlan(target, srv, nil, nil, nil); reason != UpgradeBlockNotConnected {
 		t.Fatalf("没连着应 not_connected，得 %q", reason)
 	}
-	if _, reason = serverUpgradePlan(target, srv, nil, map[uuid.UUID]bool{extra1: true}); reason != UpgradeBlockInProgress {
+	if _, reason = serverUpgradePlan(target, srv, nil, map[uuid.UUID]bool{extra1: true}, nil); reason != UpgradeBlockInProgress {
 		t.Fatalf("没连着但有任务没结束应 in_progress，得 %q", reason)
+	}
+
+	// 按机器升级：只看选中的机器，没选中的旧版机器不进计划
+	three := []SessionUpgradeInfo{mk(mainID, &cur), mk(extra1, &old), mk(extra2, &old)}
+	plan, reason = serverUpgradePlan(target, srv, three, nil, map[uuid.UUID]bool{extra2: true})
+	if reason != "" || len(plan) != 1 || plan[0].Session.InstanceID != extra2 {
+		t.Fatalf("只选 extra2 应只升它：reason=%q plan=%+v", reason, plan)
+	}
+	// 没选中的那台有任务没结束，不挡选中的
+	plan, reason = serverUpgradePlan(target, srv, three, map[uuid.UUID]bool{extra1: true}, map[uuid.UUID]bool{extra2: true})
+	if reason != "" || len(plan) != 1 || plan[0].Session.InstanceID != extra2 {
+		t.Fatalf("别的机器的任务不该挡住选中的：reason=%q plan=%+v", reason, plan)
+	}
+	// 只选已是最新的主机器：不能顺带升别的旧机器
+	if plan, reason = serverUpgradePlan(target, srv, three, nil, map[uuid.UUID]bool{mainID: true}); reason != UpgradeBlockUpToDate || len(plan) != 0 {
+		t.Fatalf("只选主机器应 up_to_date、不升别的：reason=%q plan=%+v", reason, plan)
+	}
+	// 选中的机器没连着：not_connected；它有任务没结束：in_progress
+	stranger := uuid.MustParse("018e0000-0000-7000-8000-0000000000af")
+	if _, reason = serverUpgradePlan(target, srv, three, nil, map[uuid.UUID]bool{stranger: true}); reason != UpgradeBlockNotConnected {
+		t.Fatalf("选中的机器没连着应 not_connected，得 %q", reason)
+	}
+	if _, reason = serverUpgradePlan(target, srv, three[:1], map[uuid.UUID]bool{extra1: true}, map[uuid.UUID]bool{extra1: true}); reason != UpgradeBlockInProgress {
+		t.Fatalf("选中的机器没连着但任务没结束应 in_progress，得 %q", reason)
 	}
 }
 

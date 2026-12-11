@@ -50,6 +50,8 @@ type InstanceView struct {
 	Capabilities []CapabilityView
 	// OutboundGroups 是这台机器最近一拍心跳报的出站组成员健康（只在内存）；没有在途会话或没用组为空
 	OutboundGroups []NodeGroupMember
+	// Upgrade 是这台机器现在能不能在线升级（与服务器同一口径，逐台判；后台机器列表的「升级」按钮看它）
+	Upgrade fleetsvc.ServerUpgradeOption
 	// LastUpgrade 是这台机器最近一次在线升级任务（server_instance_upgrades 按机器建）；没升过为 nil
 	LastUpgrade *fleetsvc.ServerUpgradeJob
 }
@@ -71,8 +73,12 @@ type InstanceNodeSummary struct {
 
 // ServerInstances 列出这台服务器下的机器（最早接入的在前）。服务器不存在回 NotFound。
 func (s *Service) ServerInstances(ctx context.Context, serverID uuid.UUID) ([]InstanceView, error) {
-	if _, err := s.GetServer(ctx, serverID); err != nil {
+	srv, found, err := s.repo.ServerByID(ctx, serverID, false)
+	if err != nil {
 		return nil, err
+	}
+	if !found {
+		return nil, errs.New(errs.NotFound)
 	}
 	rows, err := s.repo.ListInstances(ctx, serverID)
 	if err != nil {
@@ -91,7 +97,7 @@ func (s *Service) ServerInstances(ctx context.Context, serverID uuid.UUID) ([]In
 	if err != nil {
 		return nil, err
 	}
-	jobs, err := s.fleet.InstanceUpgradeJobs(ctx, serverID)
+	opts, jobs, err := s.fleet.InstanceUpgradeViews(ctx, upgradeServerOf(srv), ids)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +108,7 @@ func (s *Service) ServerInstances(ctx context.Context, serverID uuid.UUID) ([]In
 			IdentityExpiry: r.IdentityExpiry, CreatedAt: r.CreatedAt, Transport: transports[r.ID].Current,
 			ConfiguredTransports: append([]string{}, transports[r.ID].Configured...),
 			Nodes:                sums[r.ID],
+			Upgrade:              opts[r.ID],
 		}
 		if j, ok := jobs[r.ID]; ok {
 			v.LastUpgrade = &j

@@ -42,7 +42,8 @@ type BeatResult struct {
 //   - 这台机器自己的节点运行状态（server_instance_nodes）只在状态或原因变了时写，runtime_state_at 只在变化时前进；
 //   - nodes 上合并的那份：runtime_state_at 只在状态、原因或占用节点真的变了时前进，cert_state_at 只在证书状态变了时前进
 //     （证书各项全空时清成 NULL），runtime_reason_node_id 只保留同一台服务器上未删除的占用节点 id；一项都没变的节点不写；
-//   - 指标点同一服务器同一时刻已有就丢弃（表只追加）；服务器行不存在时不记（免得外键报错让整拍失败）。
+//   - 指标点记上是哪台机器报的（instance_id，00227；没有实例 id 时为空），同一服务器同一时刻已有就丢弃（表只追加）；
+//     服务器行不存在时不记（免得外键报错让整拍失败）。
 //
 // 各写 CTE 看的是同一份快照、互不依赖；任何一项失败整拍都不落（下一拍再写）。
 // 用 jsonb_to_recordset 传一批行：GORM 会把切片参数展开成逗号列表，unnest(?::uuid[]) 这类写法传不了数组。
@@ -150,9 +151,9 @@ func (r *Repo) RecordBeat(ctx context.Context, w BeatWrite) (BeatResult, error) 
   RETURNING n.id
 ), metric AS (
   INSERT INTO node_metrics
-    (server_id, recorded_at, cpu_bp, mem_used_bytes, mem_total_bytes, disk_used_bytes, disk_total_bytes,
+    (server_id, instance_id, recorded_at, cpu_bp, mem_used_bytes, mem_total_bytes, disk_used_bytes, disk_total_bytes,
      load1_cp, load5_cp, load15_cp, net_rx_bytes, net_tx_bytes, tcp_conns, uptime_sec, partial)
-  SELECT @server, m.recorded_at, m.cpu_bp, m.mem_used_bytes, m.mem_total_bytes, m.disk_used_bytes, m.disk_total_bytes,
+  SELECT @server, CAST(@inst AS uuid), m.recorded_at, m.cpu_bp, m.mem_used_bytes, m.mem_total_bytes, m.disk_used_bytes, m.disk_total_bytes,
          m.load1_cp, m.load5_cp, m.load15_cp, m.net_rx_bytes, m.net_tx_bytes, m.tcp_conns, m.uptime_sec, m.partial
     FROM jsonb_to_recordset(CAST(@metric AS jsonb)) AS m(
       recorded_at timestamptz, cpu_bp integer, mem_used_bytes bigint, mem_total_bytes bigint,

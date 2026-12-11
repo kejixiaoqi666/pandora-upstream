@@ -27,13 +27,14 @@ func TestRecordHeartbeatIsOneStatementPG(t *testing.T) {
 	if got := stats.SQLCount(); got != 1 {
 		t.Fatalf("一拍心跳发了 %d 条 SQL，期望 1", got)
 	}
-	// 落库是全的：实例心跳、实例上的两份运行状态、nodes 上的状态、指标点
+	// 落库是全的：实例心跳、实例上的两份运行状态、nodes 上的状态、带机器 id 的指标点
 	for q, want := range map[string]int64{
 		`SELECT count(*) FROM server_instances WHERE id = '` + inst.String() + `' AND last_heartbeat_at IS NOT NULL`: 1,
 		`SELECT count(*) FROM server_instance_nodes WHERE instance_id = '` + inst.String() + `'`:                     2,
 		`SELECT count(*) FROM nodes WHERE server_id = '` + f.server.String() + `' AND runtime_status IS NOT NULL`:    2,
-		`SELECT count(*) FROM node_metrics WHERE server_id = '` + f.server.String() + `' AND cpu_bp = 100`:           1,
-		`SELECT count(*) FROM servers WHERE id = '` + f.server.String() + `' AND last_heartbeat_at IS NOT NULL`:      1,
+		// 指标点记上是哪台机器报的（00227）：几台机器的累计字节分开算发送速率
+		`SELECT count(*) FROM node_metrics WHERE server_id = '` + f.server.String() + `' AND cpu_bp = 100 AND instance_id = '` + inst.String() + `'`: 1,
+		`SELECT count(*) FROM servers WHERE id = '` + f.server.String() + `' AND last_heartbeat_at IS NOT NULL`:                                      1,
 	} {
 		if got := e.count(t, ctx, q); got != want {
 			t.Fatalf("%s：得 %d，期望 %d", q, got, want)

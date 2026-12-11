@@ -165,7 +165,7 @@ func TestRequestUpgradesCreatesAndDispatches(t *testing.T) {
 	sess.setRefuse(c.ID)
 
 	missing := uuid.New()
-	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{a.ID, b.ID, missing, a.ID, c.ID})
+	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{a.ID, b.ID, missing, a.ID, c.ID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestRequestUpgradesCreatesAndDispatches(t *testing.T) {
 		t.Fatal("未下发 A 的命令")
 	}
 
-	batch2, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{a.ID})
+	batch2, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{a.ID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestRequestUpgradesPreconditions(t *testing.T) {
 	e, ctx := newInvEnvCommitted(t)
 	sess := e.upgradeSessions(t, ctx)
 
-	_, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{uuid.New()})
+	_, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{uuid.New()}, nil)
 	_ = invWantCode(t, err, errs.Unavailable)
 
 	upgradeDist(t, e.fleet)
@@ -273,7 +273,7 @@ func TestRequestUpgradesPreconditions(t *testing.T) {
 	b := e.readyServer(t, ctx, "pre-b")
 	sess.setOnline(b.ID, fleetsvc.SessionUpgradeInfo{UpgradeV1: false, BuildSerial: 1, Arch: "amd64"})
 
-	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{a.ID})
+	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{a.ID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestRequestUpgradesPreconditions(t *testing.T) {
 		t.Fatal("A 不应有升级行")
 	}
 
-	batch, err = e.fleet.RequestUpgrades(ctx, []uuid.UUID{b.ID})
+	batch, err = e.fleet.RequestUpgrades(ctx, []uuid.UUID{b.ID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestRequestUpgradesPreconditions(t *testing.T) {
 		t.Fatalf("B: %+v", batch.Results[0])
 	}
 
-	_, err = e.fleet.RequestUpgrades(ctx, nil)
+	_, err = e.fleet.RequestUpgrades(ctx, nil, nil)
 	if ee := invWantCode(t, err, errs.ValidationFailed); ee.Fields["server_ids"] == "" {
 		t.Fatal("应有 server_ids 字段")
 	}
@@ -305,7 +305,7 @@ func TestRequestUpgradesPreconditions(t *testing.T) {
 	for i := range many {
 		many[i] = uuid.New()
 	}
-	_, err = e.fleet.RequestUpgrades(ctx, many)
+	_, err = e.fleet.RequestUpgrades(ctx, many, nil)
 	_ = invWantCode(t, err, errs.ValidationFailed)
 
 	dir := t.TempDir()
@@ -315,7 +315,7 @@ func TestRequestUpgradesPreconditions(t *testing.T) {
 		fleetsvc.PdndArtifactAMD64: amd64,
 	})
 	e.fleet.UsePdndDist(dir, "https://panel.example.test")
-	_, err = e.fleet.RequestUpgrades(ctx, []uuid.UUID{b.ID})
+	_, err = e.fleet.RequestUpgrades(ctx, []uuid.UUID{b.ID}, nil)
 	if err == nil {
 		t.Fatal("缺签名应失败")
 	}
@@ -331,7 +331,7 @@ func TestRequestUpgradesPreconditions(t *testing.T) {
 func requestOneUpgrade(t *testing.T, e *invEnv, ctx context.Context, sess *fakeUpgradeSessions, serverID uuid.UUID) {
 	t.Helper()
 	sess.setOnline(serverID, upgradeOnlineInfo())
-	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{serverID})
+	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{serverID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,7 +656,7 @@ func TestRequestUpgradesNotReadyViaPort(t *testing.T) {
 		t.Fatalf("夹具应建未就绪的服务器，得到 %s", s.Status)
 	}
 	sess.setOnline(s.ID, upgradeOnlineInfo())
-	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{s.ID})
+	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{s.ID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -687,7 +687,7 @@ func TestRequestUpgradesCoversEveryMachine(t *testing.T) {
 	sess.setMachines(srv.ID, machine(srv.ID), machine(extra1), machine(extra2))
 	sess.setRefuse(extra2) // 这台的会话排不上命令：记 failed，另外两台照升
 
-	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{srv.ID})
+	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{srv.ID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -719,7 +719,7 @@ func TestRequestUpgradesCoversEveryMachine(t *testing.T) {
 	sess.mu.Lock()
 	delete(sess.refuse, extra2)
 	sess.mu.Unlock()
-	if _, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{srv.ID}); err != nil {
+	if _, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{srv.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var open int
@@ -791,5 +791,75 @@ func TestRequestUpgradesCoversEveryMachine(t *testing.T) {
 	}
 	if seen != 3 {
 		t.Fatalf("机器列表应有 3 台，得 %d", seen)
+	}
+}
+
+// 按机器升级：只给选中的那台建任务、发命令，同一服务器下别的旧版机器不动；机器列表逐台给出能不能升
+func TestRequestUpgradesMachineFilter(t *testing.T) {
+	e, ctx := newInvEnvCommitted(t)
+	sess := e.upgradeSessions(t, ctx)
+	upgradeDist(t, e.fleet)
+
+	srv := e.readyServer(t, ctx, "pick")
+	extra1, extra2 := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	old := strings.Repeat("b", 64)
+	machine := func(id uuid.UUID) fleetsvc.SessionUpgradeInfo {
+		inf := upgradeOnlineInfo()
+		inf.InstanceID = id
+		inf.BinarySHA256 = &old
+		return inf
+	}
+	sess.setMachines(srv.ID, machine(srv.ID), machine(extra1), machine(extra2))
+
+	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{srv.ID}, []uuid.UUID{extra1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !batch.Results[0].OK {
+		t.Fatalf("选中的机器排上了就算成功: %+v", batch.Results[0])
+	}
+	var all, mine int
+	if err := e.row(ctx, `SELECT count(*), count(*) FILTER (WHERE instance_id = ? AND status = 'sent') FROM server_instance_upgrades WHERE server_id = ?`,
+		extra1, srv.ID).Scan(&all, &mine); err != nil {
+		t.Fatal(err)
+	}
+	if all != 1 || mine != 1 {
+		t.Fatalf("只该给 extra1 建一条任务：共 %d 条，extra1 的 %d 条", all, mine)
+	}
+	cmds := sess.commands()
+	if len(cmds) != 1 || cmds[0].instanceID != extra1 {
+		t.Fatalf("命令只该发给 extra1: %+v", cmds)
+	}
+
+	// 机器列表：extra1 正在升级，主机器与 extra2 还能升
+	views, err := e.svc.ServerInstances(ctx, srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[uuid.UUID]string{srv.ID: "", extra1: fleetsvc.UpgradeBlockInProgress, extra2: ""}
+	for _, v := range views {
+		w, ok := want[v.ID]
+		if !ok {
+			continue
+		}
+		if v.Upgrade.Reason != w || v.Upgrade.Available != (w == "") || v.Upgrade.TargetVersion == "" {
+			t.Fatalf("机器 %s 的能否升级: %+v，期望原因 %q", v.ID, v.Upgrade, w)
+		}
+		delete(want, v.ID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("机器列表缺了: %v", want)
+	}
+
+	// 选的机器不在这台服务器下（或没连着）：这台服务器按没在线会话回，不升任何机器
+	batch, err = e.fleet.RequestUpgrades(ctx, []uuid.UUID{srv.ID}, []uuid.UUID{uuid.Must(uuid.NewV7())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if batch.Results[0].OK || batch.Results[0].Reason != fleetsvc.UpgradeBlockNotConnected {
+		t.Fatalf("选的机器不在应 not_connected: %+v", batch.Results[0])
+	}
+	if n := len(sess.commands()); n != 1 {
+		t.Fatalf("不该再发命令，共 %d 条", n)
 	}
 }

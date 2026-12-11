@@ -430,6 +430,21 @@ describe('mock api · admin nodes infra', () => {
     expect(extra.status).toBe(400)
   })
 
+  it('upgrades only the picked machines when instance_ids is given', async () => {
+    const hk = (await servers()).find((s) => s.name === 'hk-hkg-edge-1')!
+    // 选的机器不在这台服务器下：不升任何机器，按没连着回
+    const stranger = await call('POST', '/v1/servers/upgrade', { server_ids: [hk.id], instance_ids: ['00000000-0000-4000-8000-0000000000aa'] }, 'upg-inst-1')
+    expect(await stranger.json()).toMatchObject({ results: [{ server_id: hk.id, ok: false, reason: 'not_connected' }] })
+    const bad = await call('POST', '/v1/servers/upgrade', { server_ids: [hk.id], instance_ids: ['nope'] }, 'upg-inst-bad')
+    expect(bad.status).toBe(422)
+    expect(await bad.json()).toMatchObject({ error: { fields: { instance_ids: '机器 ID 格式不正确' } } })
+    const empty = await call('POST', '/v1/servers/upgrade', { server_ids: [hk.id], instance_ids: [] }, 'upg-inst-empty')
+    expect(empty.status).toBe(422)
+    // 机器列表每台都带能不能升
+    const instances = serverInstancesResponse.parse(await (await call('GET', `/v1/servers/${hk.id}/instances`)).json()).instances
+    expect(instances.find((i) => i.main)?.upgrade.reason).toBe('up_to_date')
+  })
+
   it('issues install tokens in the Go shape: ttl 1–60 (omitted = 20), one-line command with panel address, CA pin and token', async () => {
     const osa = (await servers()).find((x) => x.name === 'jp-osa-edge-1')!
     const res = await call('POST', `/v1/servers/${osa.id}/bootstrap-token`, {}, 'srv-tok-shape')

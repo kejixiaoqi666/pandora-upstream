@@ -3,13 +3,13 @@ import { formatDateTime } from '../../../core/format'
 import { Button, ConfirmModal, QueryView } from '../../../ui'
 import { Row, RowList, SectionTitle, StatusDot } from '../../kit'
 import { InstallModal } from './InstallModal'
-import { groupHealthLines, lastUpgradeLine, type GroupHealthLine } from './upgrade'
+import { groupHealthLines, instanceUpgradeConfirmBody, instanceUpgradeOffer, lastUpgradeLine, type GroupHealthLine } from './upgrade'
 import { instanceNodesLabel, missingCapabilities, transportLabel } from './logic'
 import { heartbeatLabel } from '../nodes/logic'
 import css from '../nodes/nodes.module.css'
 import { useServerInstances } from '../nodes/queries'
 import type { Server, ServerInstance } from './schemas'
-import { useIssueServerToken, useRevokeInstance, type InstallSecret } from './server-actions'
+import { useIssueServerToken, useRevokeInstance, useUpgradeInstance, type InstallSecret } from './server-actions'
 
 /** 一台机器的显示名：主机名优先，没有就用接入地址 */
 const instanceLabel = (i: ServerInstance): string => i.hostname || i.remote_ip || (i.main ? '主机器' : '新机器')
@@ -88,14 +88,16 @@ function instanceExtra(i: ServerInstance) {
   )
 }
 
-/** 服务器详情里的「机器」：同一份配置接入的多台真实机器，能加一台、能单台吊销；用哪台由 DNS 决定，面板不管 */
+/** 服务器详情里的「机器」：同一份配置接入的多台真实机器，能加一台、能单台升级、能单台吊销；用哪台由 DNS 决定，面板不管 */
 export function ServerInstances({ server: s }: { server: Pick<Server, 'id' | 'name' | 'status'> }) {
   const [install, setInstall] = useState<InstallSecret | null>(null)
   const [revoking, setRevoking] = useState<ServerInstance | null>(null)
+  const [upgrading, setUpgrading] = useState<{ instance: ServerInstance; version: string } | null>(null)
   const [showRevoked, setShowRevoked] = useState(false)
   const query = useServerInstances(s.id)
   const token = useIssueServerToken(setInstall)
   const revoke = useRevokeInstance()
+  const upgrade = useUpgradeInstance()
   const retired = s.status === 'retired'
 
   return (
@@ -115,6 +117,7 @@ export function ServerInstances({ server: s }: { server: Pick<Server, 'id' | 'na
           <RowList label="这台服务器上接入的机器">
             {list.map((i) => {
               const state = instanceState(i)
+              const offer = instanceUpgradeOffer(i)
               return (
                 <Row
                   key={i.id}
@@ -129,9 +132,16 @@ export function ServerInstances({ server: s }: { server: Pick<Server, 'id' | 'na
                   value={<StatusDot tone={state.tone}>{state.label}</StatusDot>}
                   actions={
                     i.identity_status === 'active' ? (
-                      <Button size="sm" variant="danger" disabled={revoke.isPending} onClick={() => setRevoking(i)}>
-                        吊销
-                      </Button>
+                      <>
+                        {offer ? (
+                          <Button size="sm" disabled={upgrade.isPending} onClick={() => setUpgrading({ instance: i, version: offer })}>
+                            升级到 {offer}
+                          </Button>
+                        ) : null}
+                        <Button size="sm" variant="danger" disabled={revoke.isPending} onClick={() => setRevoking(i)}>
+                          吊销
+                        </Button>
+                      </>
                     ) : undefined
                   }
                 />
@@ -161,6 +171,19 @@ export function ServerInstances({ server: s }: { server: Pick<Server, 'id' | 'na
       )}
 
       {install ? <InstallModal secret={install} onClose={() => setInstall(null)} /> : null}
+      <ConfirmModal
+        open={upgrading !== null}
+        title={upgrading ? `升级机器「${instanceLabel(upgrading.instance)}」？` : ''}
+        body={upgrading ? instanceUpgradeConfirmBody(upgrading.version) : ''}
+        confirmLabel="开始升级"
+        tone="danger"
+        onConfirm={() => {
+          const target = upgrading
+          setUpgrading(null)
+          if (target) upgrade.mutate({ serverId: s.id, instanceId: target.instance.id, label: instanceLabel(target.instance) })
+        }}
+        onCancel={() => setUpgrading(null)}
+      />
       <ConfirmModal
         open={revoking !== null}
         title={revoking ? `吊销机器「${instanceLabel(revoking)}」？` : ''}

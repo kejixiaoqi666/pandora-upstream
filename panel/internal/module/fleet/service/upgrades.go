@@ -91,7 +91,24 @@ func blockRank(reason string) int {
 // serverUpgradePlan 逐台连着的机器判能不能升，返回能升的（与 sessions 同序）；一台都不能时返回服务器的原因码。
 // open 是这台服务器下有未结束任务的机器。一台都没连着时按「没在线会话」判（有机器的任务没结束时仍是 in_progress）。
 // 没连着的机器不在这里：它们重新连上后服务器又显示「可升到」，下一次发起时补上。
-func serverUpgradePlan(t PdndTarget, m UpgradeServer, sessions []SessionUpgradeInfo, open map[uuid.UUID]bool) ([]machineUpgrade, string) {
+// only 非空时只看这几台机器（按机器升级）：选中的机器一台都没连着时同样按「没在线会话」判（选中的有未结束任务时是 in_progress）。
+func serverUpgradePlan(t PdndTarget, m UpgradeServer, sessions []SessionUpgradeInfo, open, only map[uuid.UUID]bool) ([]machineUpgrade, string) {
+	if len(only) > 0 {
+		picked := make([]SessionUpgradeInfo, 0, len(sessions))
+		for _, si := range sessions {
+			if only[si.InstanceID] {
+				picked = append(picked, si)
+			}
+		}
+		sessions = picked
+		pickedOpen := make(map[uuid.UUID]bool, len(open))
+		for id := range open {
+			if only[id] {
+				pickedOpen[id] = true
+			}
+		}
+		open = pickedOpen
+	}
 	if len(sessions) == 0 {
 		_, reason := upgradeBlock(t, upgradeFacts{Ready: m.Ready, OpenJob: len(open) > 0})
 		return nil, reason
@@ -248,7 +265,7 @@ func (s *Service) ServerUpgradeViews(ctx context.Context, servers []UpgradeServe
 		if j, ok := rollupJobs(byServer[m.ID]); ok {
 			jobs[m.ID] = j
 		}
-		_, reason := serverUpgradePlan(t, m, s.servers.UpgradeSessions(m.ID), openInstances(byServer[m.ID]))
+		_, reason := serverUpgradePlan(t, m, s.servers.UpgradeSessions(m.ID), openInstances(byServer[m.ID]), nil)
 		opts[m.ID] = ServerUpgradeOption{
 			Available:     reason == "",
 			TargetVersion: t.Version,
@@ -258,25 +275,48 @@ func (s *Service) ServerUpgradeViews(ctx context.Context, servers []UpgradeServe
 	return opts, jobs, nil
 }
 
-// InstanceUpgradeJobs 是这台服务器下每台机器最近一次升级任务（后台机器列表；node 的 ServerInstances 调），键是机器 id。
-func (s *Service) InstanceUpgradeJobs(ctx context.Context, serverID uuid.UUID) (map[uuid.UUID]ServerUpgradeJob, error) {
-	rows, err := s.repo.LatestInstanceUpgrades(ctx, []uuid.UUID{serverID})
+// InstanceUpgradeViews 是这台服务器下每台机器「能不能升级」与最近一次升级任务（后台机器列表；node 的 ServerInstances 调），键是机器 id。
+// 能不能升与服务器的口径相同（upgradeBlock），只是逐台给：没连着的机器是「没在线会话」，有未结束任务的是 in_progress。
+// instanceIDs 是要给出「能不能升级」的机器（列表里的全部）；任务按库里有的给。
+func (s *Service) InstanceUpgradeViews(ctx context.Context, m UpgradeServer, instanceIDs []uuid.UUID) (map[uuid.UUID]ServerUpgradeOption, map[uuid.UUID]ServerUpgradeJob, error) {
+	rows, err := s.repo.LatestInstanceUpgrades(ctx, []uuid.UUID{m.ID})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := make(map[uuid.UUID]ServerUpgradeJob, len(rows))
+	jobs := make(map[uuid.UUID]ServerUpgradeJob, len(rows))
 	for _, r := range rows {
-		out[r.InstanceID] = upgradeJobView(r)
+		jobs[r.InstanceID] = upgradeJobView(r)
 	}
-	return out, nil
+	open := openInstances(rows)
+	sessions := make(map[uuid.UUID]SessionUpgradeInfo)
+	for _, si := range s.servers.UpgradeSessions(m.ID) {
+		sessions[si.InstanceID] = si
+	}
+	t := s.PdndTarget(ctx)
+	opts := make(map[uuid.UUID]ServerUpgradeOption, len(instanceIDs))
+	for _, id := range instanceIDs {
+		si, online := sessions[id]
+		_, reason := upgradeBlock(t, upgradeFacts{Ready: m.Ready, Online: online, Session: si, OpenJob: open[id]})
+		opts[id] = ServerUpgradeOption{Available: reason == "", TargetVersion: t.Version, Reason: reason}
+	}
+	return opts, jobs, nil
 }
 
 // RequestUpgrades 批量发起在线升级：逐台服务器判前置，过了前置的给它每台能升的机器在一个事务里各建一条任务，
 // 提交后经各台机器的会话下发。一台服务器有一台机器建上并排上了发送就算 OK。
-func (s *Service) RequestUpgrades(ctx context.Context, serverIDs []uuid.UUID) (UpgradeBatch, error) {
+// instanceIDs 非空时只升这几台机器（按机器升级）：每台服务器只看它下面被选中的机器，没选中的不动；
+// 选中的机器不在任何一台所列服务器下时，那台服务器按「没在线会话」回（面板只认得连着的机器属于哪台服务器）。
+func (s *Service) RequestUpgrades(ctx context.Context, serverIDs, instanceIDs []uuid.UUID) (UpgradeBatch, error) {
 	ids := uniqueUUIDsInOrder(serverIDs)
 	if len(ids) == 0 || len(ids) > UpgradeBatchMax {
 		return UpgradeBatch{}, errs.Invalid(map[string]string{"server_ids": "一次选 1 到 50 台服务器"})
+	}
+	only := make(map[uuid.UUID]bool, len(instanceIDs))
+	for _, id := range instanceIDs {
+		only[id] = true
+	}
+	if len(only) > UpgradeBatchMax {
+		return UpgradeBatch{}, errs.Invalid(map[string]string{"instance_ids": "一次最多选 50 台机器"})
 	}
 	if s.pdnd.origin == "" {
 		return UpgradeBatch{}, errs.Wrap(errs.Unavailable, errors.New("节点端安装分发没有装配（UsePdndDist）"))
@@ -326,7 +366,7 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs []uuid.UUID) (U
 				results[i].Reason = UpgradeBlockNotFound
 				continue
 			}
-			plan, reason := serverUpgradePlan(t, m, s.servers.UpgradeSessions(id), openInstances(byServer[id]))
+			plan, reason := serverUpgradePlan(t, m, s.servers.UpgradeSessions(id), openInstances(byServer[id]), only)
 			if reason != "" {
 				results[i].Reason = reason
 				continue
@@ -394,6 +434,7 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs []uuid.UUID) (U
 			Data: map[string]any{
 				"server_ids":     createdServers,
 				"instance_ids":   instStr,
+				"machine_filter": len(only) > 0,
 				"target_version": t.Version,
 				"target_serial":  t.Serial,
 				"requested":      len(ids),

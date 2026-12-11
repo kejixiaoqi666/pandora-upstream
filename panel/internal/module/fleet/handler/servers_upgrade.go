@@ -1,6 +1,6 @@
 package handler
 
-// 批量在线升级接口：POST /v1/servers/upgrade。
+// 批量在线升级接口：POST /v1/servers/upgrade。带 instance_ids 时只升这几台机器（按机器升级），不带就升所列服务器下每台能升的。
 
 import (
 	"github.com/gin-gonic/gin"
@@ -13,6 +13,8 @@ import (
 
 type serverUpgradeRequest struct {
 	ServerIDs []string `json:"server_ids"`
+	// InstanceIDs 可选：只升这几台机器（须在所列服务器下）
+	InstanceIDs []string `json:"instance_ids"`
 }
 
 type serverUpgradeResultResponse struct {
@@ -61,7 +63,21 @@ func (h *Handler) upgradeServers(c *gin.Context) {
 		}
 		ids = append(ids, id)
 	}
-	batch, err := h.svc.RequestUpgrades(c.Request.Context(), ids)
+	// 显式给了空的机器名单：拒绝，不当成「升整台服务器」（那样会重启没选中的机器）
+	if req.InstanceIDs != nil && len(req.InstanceIDs) == 0 {
+		httpx.Fail(c, errs.Invalid(map[string]string{"instance_ids": "至少选一台机器，或不带这个字段升整台服务器"}))
+		return
+	}
+	instances := make([]uuid.UUID, 0, len(req.InstanceIDs))
+	for _, raw := range req.InstanceIDs {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			httpx.Fail(c, errs.Invalid(map[string]string{"instance_ids": "机器 ID 格式不正确"}))
+			return
+		}
+		instances = append(instances, id)
+	}
+	batch, err := h.svc.RequestUpgrades(c.Request.Context(), ids, instances)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

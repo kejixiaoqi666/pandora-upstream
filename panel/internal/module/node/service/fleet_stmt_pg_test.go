@@ -31,7 +31,7 @@ func TestFleetStatementCountsPG(t *testing.T) {
 	}
 	got := map[string]int64{}
 	got["request"] = sqlOf("发起升级", func(c context.Context) error {
-		_, err := e.fleet.RequestUpgrades(c, []uuid.UUID{a.ID})
+		_, err := e.fleet.RequestUpgrades(c, []uuid.UUID{a.ID}, nil)
 		return err
 	})
 	job := upgradeJobID(t, e, ctx, a.ID)

@@ -20,6 +20,9 @@ const lastUpgradeSchema = z
   .object({ status: z.enum(UPGRADE_STATUSES), target_version: z.string(), reason_code: z.string().nullable(), updated_at: iso })
   .nullable()
 
+/** 现在能不能在线升级（服务器的看它下面任一台，机器的看它自己）；reason 是不能升的原因码 */
+const upgradeOptionSchema = z.object({ available: z.boolean(), target_version: z.string().nullable(), reason: z.string().nullable() })
+
 export const serverSchema = z.object({
   id: uuid,
   name: z.string(),
@@ -65,7 +68,7 @@ export const serverSchema = z.object({
   disk_total_gb: z.number().nullable(),
   metrics_at: iso.nullable(),
   binary_sha256: z.string().nullable(),
-  upgrade: z.object({ available: z.boolean(), target_version: z.string().nullable(), reason: z.string().nullable() }),
+  upgrade: upgradeOptionSchema,
   last_upgrade: lastUpgradeSchema,
 })
 
@@ -117,6 +120,8 @@ export const serverInstance = z.object({
   capabilities: list(z.object({ code: z.string(), label: z.string(), supported: z.boolean(), reason: z.string() })),
   /** 最近一拍心跳报的出站组成员健康（只在面板内存）：up=false 表示节点连续检查失败、正跳过它。离线或没用出站组为空 */
   outbound_groups: list(z.object({ node_id: z.string(), group: z.string(), member: z.string(), up: z.boolean() })),
+  /** 这台机器现在能不能在线升级（后台机器列表的「升级」按钮看它） */
+  upgrade: upgradeOptionSchema,
   /** 这台机器最近一次在线升级任务（升级按机器下发）；没升过为 null */
   last_upgrade: lastUpgradeSchema,
 })

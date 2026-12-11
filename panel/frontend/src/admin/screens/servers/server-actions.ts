@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { isApiError } from '../../../core/api-error'
 import { useApi } from '../../../shell/runtime'
 import { useToast } from '../../../ui'
-import { upgradeResultToast } from './upgrade'
+import { instanceUpgradeToast, upgradeResultToast } from './upgrade'
 import { useFailure, useIntentKey, useInvalidateNodes } from '../nodes/queries'
 import {
   bootstrapTokenResponse,
@@ -161,6 +161,34 @@ export function useUpgradeServers(onDone?: () => void) {
       toast(t.text, t.tone === 'danger' ? 'danger' : undefined)
       void invalidate()
       onDone?.()
+    },
+    onError: (error) => {
+      fail(error, { intent })
+      if (isApiError(error, 'conflict')) void invalidate()
+    },
+  })
+}
+
+/** 单台机器在线升级（后台机器列表的「升级」）：只给这台机器下发，同一服务器下别的机器不动；带幂等键，结果 toast */
+export function useUpgradeInstance() {
+  const api = useApi()
+  const toast = useToast()
+  const fail = useFailure()
+  const intent = useIntentKey()
+  const invalidate = useInvalidateNodes()
+  return useMutation({
+    mutationFn: (v: { serverId: string; instanceId: string; label: string }) =>
+      api
+        .post('v1/servers/upgrade', serverUpgradeResponse, {
+          body: { server_ids: [v.serverId], instance_ids: [v.instanceId] },
+          idempotencyKey: intent.keyFor([v.serverId, v.instanceId]),
+        })
+        .then((r) => ({ r, v })),
+    onSuccess: ({ r, v }) => {
+      intent.reset()
+      const t = instanceUpgradeToast(r, v.label)
+      toast(t.text, t.tone === 'danger' ? 'danger' : undefined)
+      void invalidate()
     },
     onError: (error) => {
       fail(error, { intent })

@@ -22,8 +22,8 @@ const upgradeDetailMaxBytes = 1024
 type Fleet interface {
 	// ServerUpgradeViews 是后台列表与详情的「能不能升级」与「最近一次任务」
 	ServerUpgradeViews(ctx context.Context, servers []fleetsvc.UpgradeServer) (map[uuid.UUID]fleetsvc.ServerUpgradeOption, map[uuid.UUID]fleetsvc.ServerUpgradeJob, error)
-	// InstanceUpgradeJobs 是这台服务器下每台机器最近一次升级任务（后台机器列表）
-	InstanceUpgradeJobs(ctx context.Context, serverID uuid.UUID) (map[uuid.UUID]fleetsvc.ServerUpgradeJob, error)
+	// InstanceUpgradeViews 是这台服务器下每台机器「能不能升级」与最近一次升级任务（后台机器列表）
+	InstanceUpgradeViews(ctx context.Context, m fleetsvc.UpgradeServer, instanceIDs []uuid.UUID) (map[uuid.UUID]fleetsvc.ServerUpgradeOption, map[uuid.UUID]fleetsvc.ServerUpgradeJob, error)
 	// RecordUpgradeReport 按一台机器的回报对账它的升级任务（原因码与详情已由 node 规整）
 	RecordUpgradeReport(ctx context.Context, serverID, instanceID uuid.UUID, r fleetsvc.UpgradeReport, at time.Time) error
 	// SucceedUpgradeBySHA 按一台机器 Hello 自报的摘要把它对应的任务判成功
