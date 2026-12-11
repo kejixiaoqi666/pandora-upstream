@@ -22,7 +22,9 @@
 #   node-upgrade.sh round-next              到点就开下一步：第 1 步绿满 30 分钟开第 2 步（合计到一成），第 2 步绿满 30 分钟开第 3 步
 #                                           （其余全部，但每个权限组留一台在线的旧版过晚高峰），第 3 步升完再盯 24 小时，
 #                                           再把留下的与这期间新上线的升了（第 4 步），绿满 30 分钟收轮（没有可升的就直接收轮）；
-#                                           没到点只说还差什么、几点到（退出码 0，「下一步：<北京时间>」那一行给日程用）
+#                                           没到点只说还差什么、几点到（退出码 0）。round-start、round-next 开出一步、没到点、
+#                                           面板正在重启、忙（退 6）时都打出「下一步：<北京时间>」那一行给日程用。
+#                                           面板升级时健康闸照数绿灯，只有重启的那两分钟不数（node-round.sh 头注释）
 #   node-upgrade.sh round-status            轮次与健康闸；健康闸定时器没了（面板机重启过）就重新起
 #   node-upgrade.sh round-resume [服务器 id…] 复核过健康闸的暂停（hold）不是版本的错：解除暂停，接着放量（这几台这一轮不再判影响用户的两项）
 #   node-upgrade.sh round-stop [服务器 id…]  停下这一轮：退回健康闸判坏的与给出的服务器，记这个版本失败与原因，收轮
@@ -615,20 +617,32 @@ round_targets() { # <服务器列表 json> <版本>
 
 bj() { TZ=Asia/Shanghai date -d "@$1" '+%m-%d %H:%M'; }
 
-# 面板在升级（变更标记没到期、健康闸 paused）或拿不到标记时，下一次该醒的时刻（epoch 秒）：标记到期后 1 分钟，再加这一步还差的
-# 绿灯分钟（暂停不清零也不计数）。标记的 until 只是上限，守护期一完 upgrade.sh 就删掉它，所以最终最多 11 分钟后先醒一次再看
-# （醒来健康闸已是 ok 的，round-next 照绿灯分钟给出真正的时刻）。落在夜里（22:40 到 08:00）就推到次日 08:01（night_guard 同一个窗口）
-wake_at() { # [还差的绿灯分钟]
-  local now_s next hm
-  now_s="$(date +%s)"; next="${R[MARKER_UNTIL]:-0}"
-  [ "$next" -gt "$now_s" ] 2>/dev/null || next=$now_s
-  next=$(( next + 60 + ${1:-0} * 60 ))
-  [ $(( next - now_s )) -le 660 ] || next=$(( now_s + 660 ))
+# 「下一步：<北京时间>」那一行给日程用。落在夜里（22:40 到 08:00，night_guard 同一个窗口）的时刻推到次日 08:01
+daytime() { # <epoch 秒> → epoch 秒
+  local next=$1 hm
   hm="$(TZ=Asia/Shanghai date -d "@$next" +%H%M)"
   if [ "$((10#$hm))" -ge 2240 ] || [ "$((10#$hm))" -lt 800 ]; then
     next="$(TZ=Asia/Shanghai date -d "$(TZ=Asia/Shanghai date -d "@$(( next + 9 * 3600 ))" +%F) 08:01" +%s)"
   fi
   echo "$next"
+}
+
+# 拿不到变更标记（面板在升级，或另一步正在下发）时下一次该醒的时刻（epoch 秒）：标记到期后 1 分钟。标记的 until 只是上限，
+# 守护期一完 upgrade.sh 就删掉它，所以最多 11 分钟后先醒一次再看
+wake_at() {
+  local now_s next
+  now_s="$(date +%s)"; next="${R[MARKER_UNTIL]:-0}"
+  [ "$next" -gt "$now_s" ] 2>/dev/null || next=$now_s
+  next=$(( next + 60 ))
+  [ $(( next - now_s )) -le 660 ] || next=$(( now_s + 660 ))
+  daytime "$next"
+}
+
+# 一步刚升完：打出它最早到点的时刻。第 3 步再盯 24 小时，其余绿满 30 分钟（健康闸每分钟数一次，多留 1 分钟）
+say_next() { # <刚升完的步>
+  local secs=$(( 31 * 60 ))
+  [ "$1" != 3 ] || secs=$(( 86400 + 60 ))
+  say "下一步：$(bj "$(daytime $(( $(date +%s) + secs )))")"
 }
 
 cmd_round_start() {
@@ -669,6 +683,7 @@ cmd_round_start() {
   logout
   run_wave 1 "$id"
   say "结论：开轮，节点端 ${R[VERSION]}${retry:+（重试）}；健康闸绿满 30 分钟后跑 round-next 开第 2 步"
+  say_next 1
 }
 
 cmd_round_next() {
@@ -683,8 +698,16 @@ cmd_round_next() {
     hold) say "结论：健康闸暂停了放量：${R[GATE_PROBLEMS]:-}；复核（拿样本重放、看那几台的日志与探测站），不是版本的错跑 round-resume，是就跑 round-stop"; exit 3 ;;
     ok) ;;
     paused)
-      say "结论：面板在升级或守护期里，健康闸暂停计数（绿了 ${R[GREEN]:-0}/30 分钟，不清零）"
-      [ "$wave" = 3 ] || say "下一步：$(bj "$(wake_at $(( ${R[GREEN]:-0} < 30 ? 30 - ${R[GREEN]:-0} : 0 )))")"
+      # 面板正在重启（pandora-serve 停着，或起来不到 2 分钟）：只有这一段不计数。3 分钟后健康闸又在数了，再加这一步还差的
+      local next=$(( now_s + 180 ))
+      if [ "$wave" = 3 ]; then
+        say "结论：面板正在重启，健康闸这两分钟不判（第 3 步升完，还在盯 24 小时）"
+        [ $(( ${R[WAVE3_DONE]} + 86400 )) -le "$next" ] || next=$(( ${R[WAVE3_DONE]} + 86400 ))
+      else
+        say "结论：面板正在重启，健康闸这两分钟不计数（绿了 ${R[GREEN]:-0}/30 分钟，不清零）"
+        next=$(( next + (${R[GREEN]:-0} < 30 ? 30 - ${R[GREEN]:-0} : 0) * 60 ))
+      fi
+      say "下一步：$(bj "$(daytime "$next")")"
       exit 0 ;;
     *) say "结论：健康闸现在是 ${verdict:-没有结论}，过一阵再看"; exit 0 ;;
   esac
@@ -697,7 +720,7 @@ cmd_round_next() {
     [ $(( now_s - ${R[GATE_AT]:-0} )) -le 180 ] || say "健康闸 3 分钟没跑：跑 round-status 重新起定时器"
     if [ "$wave" = 3 ]; then say "结论：第 3 步升完，还在盯 24 小时（绿了 ${R[GREEN]:-0} 分钟）"
     else say "结论：第 $wave 步升完后绿了 ${R[GREEN]:-0}/30 分钟"; fi
-    [ -z "$due" ] || say "下一步：$(bj "$due")"
+    [ -z "$due" ] || say "下一步：$(bj "$(daytime "$due")")"
     exit 0
   fi
   login
@@ -739,6 +762,7 @@ cmd_round_next() {
     2) say "结论：第 3 步升完；再盯 24 小时，到点 round-next 升留下的（第 4 步），没有就收轮" ;;
     *) say "结论：第 4 步升完；绿满 30 分钟后 round-next 收轮" ;;
   esac
+  say_next $((wave + 1))
 }
 
 cmd_round_status() {
@@ -749,6 +773,8 @@ cmd_round_status() {
     "$( [ -n "${R[GATE_AT]:-}" ] && echo "$(minutes_since "${R[GATE_AT]}") 分钟" || echo '？')" "${R[GREEN]:-0}" \
     "$( [ -z "${R[GATE_DUE_AT]:-}" ] || echo "，下一步 $(bj "${R[GATE_DUE_AT]}")")"
   [ -z "${R[GATE_PROBLEMS]:-}" ] || printf '问题：%s\n' "${R[GATE_PROBLEMS]}"
+  # 没到期的变更标记：面板的变更没完时硬故障只暂停，值班看这一行在不在（到期时刻是上限，面板的守护期一完就删）
+  [ -z "${R[MARKER_KIND]:-}" ] || printf '变更标记：%s，最晚到 %s\n' "${R[MARKER_KIND]}" "$(bj "${R[MARKER_UNTIL]:-0}")"
   [ -z "${R[GATE_TIMER]:-}" ] || say "健康闸定时器没在跑，已重新起"
   case "${R[GATE_VERDICT]:-}" in
     bad) say "结论：健康闸判坏，跑 round-stop"; exit 3 ;;

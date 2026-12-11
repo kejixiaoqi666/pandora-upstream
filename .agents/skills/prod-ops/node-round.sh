@@ -25,7 +25,8 @@
 # 文件（/var/lib/pandora-node-round/，目录 0755、文件 0644，巡检账号读得到；不含秘密）：
 #   samples/h<小时>.tsv  每小时一个（<小时> = epoch 秒 / 3600），留 8 天：epoch id 在线 在跑节点 在线用户 TCP连接 发送字节每秒
 #                        在线机器数（缺数据为 -）。改健康闸之前拿它重放（node-gate-replay.sh），在正常数据上会报的规则不上线
-#   round.env    VERSION SERIAL STARTED THREAD RETRY WAVE WAVE<n>_AT WAVE<n>_DONE GREEN BAD_IDS HOLD_IDS HOLD_SAMPLE EXEMPT（时间都是 epoch 秒）
+#   round.env    VERSION SERIAL STARTED THREAD RETRY WAVE WAVE<n>_AT WAVE<n>_DONE GREEN BAD_IDS HOLD_IDS HOLD_SAMPLE HOLD_PANEL EXEMPT
+#                （时间都是 epoch 秒）
 #   wave<n>      第 n 步的服务器 id；base<n>.tsv 那一步开始时全部服务器的基线
 #   gate.env     AT VERDICT（ok|hold|bad|paused|upgrading）BAD HOLD PROBLEMS GREEN DUE_AT（下一步到点的时刻，空是没到时候说不准）
 #   strikes.tsv  每台每项连续不健康的分钟数；failed-serials 一行一次失败：序号 时间 原因（Tab 分隔；只有序号的是旧格式）
@@ -33,11 +34,15 @@
 #   probe-before<n>.tsv 第 n 步开始时、名下节点最近 3 小时里探测站连通过的（这一项只判它们）
 #   dist/        轮次锁定的 pdnd-dist；pending-dist/ 轮次期间面板升级换下来的新包（upgrade.sh 放，见它的 hold_dist）
 #
-# 判据（只判已升完的步里的服务器；面板升级中、pandora-serve 起来不到 5 分钟时暂停计数，不清零）：
+# 判据（只判已升完的步里的服务器）。面板升级时只有真正重启的那一段不判、不计数也不清零（paused）：pandora-serve 停着，或起来
+# 不到 2 分钟（节点在重连；与 upgrade.sh 的 PANDORA_UPGRADE_SIGNAL_GRACE 同值）。下载、备份、观察窗口、守护期照判照数：
+# 12-11 九次面板升级，重启前 3 分钟到后 10 分钟在线服务器、在跑节点、在线用户、连接都没有下跌，而整段暂停让节点每一步白等一版面板。
 #   硬故障 → bad（值班线程 round-stop 退回那几台）：
 #     连续 2 分钟：掉线（心跳超过 90 秒）、没有样本、在跑的节点比基线少、在线的机器比基线少
 #     （一个服务器 id 下可以有几台机器，在线升级一起下发；服务器的心跳是任一台在就算在线，掉了一台只有这一项看得见）；
 #     探测站经它在役的某个节点真连：升级前 3 小时内连通过，升完后最近两次都连不通（探测站在放量期间每 2 分钟测一次升过的节点）
+#     面板的变更还没完（变更标记 kind=panel 没到期）时碰上硬故障：分不清是面板新版还是节点新版的错，先只暂停（HOLD_PANEL，
+#     不退回，面板自己的守护期会先处理面板的问题）；标记没了以后还坏着，下一分钟照判坏
 #   影响用户 → hold（暂停放量、叫值班线程复核，不退回）：在线用户、TCP 连接连续 10 分钟，本机「现在 / 基线」低于
 #     对照组（还没升、在线的服务器）比值的一半；对照组比值取各台「现在 / 基线」的中位数（偶数台取偏小的那个），只算基线够大的。
 #     基线太小（用户 < 10、连接 < 50）的那一项不判；在线用户基线 < 10 的服务器两项都不判、也不进对照组，只靠上面的硬故障与
@@ -45,7 +50,7 @@
 #     发送速率照样取样（复核时看），不判：12-11 拿 14 小时生产取样重放，它在用户 < 10、< 30 的门槛下都误报，峰值是平均的
 #     10 到 100 倍（12-10 两台、12-11 华为曼谷都是它误停的）；去掉它、再不判用户 < 10 的连接，重放零误报。
 #     取样失败（psql）也是 hold：判断不了，不当通过，也不退回
-# bad 与 hold 一旦出现就留着（BAD_IDS、HOLD_IDS），直到 round-stop 或 resume：不会自己变回 ok 让放量接着走。
+# bad 与 hold 一旦出现就留着（BAD_IDS、HOLD_IDS、HOLD_PANEL），直到 round-stop 或 resume：不会自己变回 ok 让放量接着走。
 # 发送速率只用同一台机器的相邻两点（开机秒数之差与时间差对得上）：一个服务器 id 下多台机器交替上报时，两台的累计字节互减会算出
 # 每秒几 TB，这种记为缺数据（12-10 第 1 波就是这样误判的）。
 # 下一步到点：第 1、2、4 步升完后健康闸连续绿满 30 分钟；第 3 步升完后再盯 24 小时（DUE_AT 是这两个时刻）。第 3 步时每个权限组
@@ -65,7 +70,7 @@ DEPLOY_ENV="$SB/etc/pandora/deploy.env"
 SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 GATE_UNIT=pandora-node-gate
 MIN_USERS=10 MIN_CONNS=50 HARD_STRIKES=2 SOFT_STRIKES=10
-STEP_GREEN=30 WATCH_SECONDS=86400 BASE_POINTS=20 KEEP_HOURS=192 PROBE_BEFORE=10800
+STEP_GREEN=30 WATCH_SECONDS=86400 BASE_POINTS=20 KEEP_HOURS=192 PROBE_BEFORE=10800 RESTART_GRACE=120
 
 die() { printf 'node-round: %s\n' "$1" >&2; exit "${2:-1}"; }
 # 沙盒里（用例、重放）可以用 NODE_ROUND_NOW 换「现在」；生产上一律是真时间
@@ -240,7 +245,7 @@ cmd_start() {
   cp -a "$INSTALL_DIR/pdnd-dist" "$DIR/dist.new" && mv -- "$DIR/dist.new" "$DIR/dist"
   : >"$DIR/strikes.tsv"
   kv_set "$DIR/round.env" "VERSION=$version" "SERIAL=$serial" "STARTED=$(now)" "THREAD=$thread" "RETRY=$retry" \
-    WAVE=0 GREEN=0 BAD_IDS= HOLD_IDS= HOLD_SAMPLE= EXEMPT=
+    WAVE=0 GREEN=0 BAD_IDS= HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= EXEMPT=
   gate_timer_start
   echo "开轮：节点端 $version（发版序号 $serial）${retry:+，重试（$retry）}，pdnd-dist 锁定到轮次结束"
 }
@@ -254,7 +259,8 @@ cmd_wave() {
   [ -f "$DIR/round.env" ] || die "没有在进行的轮次"
   [ "$(kv "$DIR/round.env" WAVE)" = $((n - 1)) ] || die "现在是第 $(kv "$DIR/round.env" WAVE) 步，不能开第 $n 步"
   [ ! -e "$DIR/dist-invalid" ] || die "面板升级换节点升级包时中途失败过（$DIR/dist-invalid），pdnd-dist 是哪一版说不准：不开新的一步，跑 round-stop 后交 xiaobai"
-  [ -z "$(kv "$DIR/round.env" BAD_IDS)$(kv "$DIR/round.env" HOLD_IDS)$(kv "$DIR/round.env" HOLD_SAMPLE)" ] || die "健康闸判坏或暂停着，不开新的一步"
+  [ -z "$(kv "$DIR/round.env" BAD_IDS)$(kv "$DIR/round.env" HOLD_IDS)$(kv "$DIR/round.env" HOLD_SAMPLE)$(kv "$DIR/round.env" HOLD_PANEL)" ] \
+    || die "健康闸判坏或暂停着，不开新的一步"
   t="$(now)"
   # 基线：每台最近 30 分钟样本的平均（缺数据的不算），在跑的节点与在线机器取最新一点。取样点不够就不开
   points="$(base_points "$t")"
@@ -294,7 +300,8 @@ cmd_resume() {
   [ -z "$(kv "$DIR/round.env" BAD_IDS)" ] || die "健康闸判坏（$(kv "$DIR/round.env" BAD_IDS)），不能 resume：跑 round-stop"
   held="$(kv "$DIR/round.env" HOLD_IDS)"
   ids="$( { printf '%s\n' "$held" | tr ',' '\n'; printf '%s\n' "$@"; kv "$DIR/round.env" EXEMPT | tr ',' '\n'; } | { grep -E '^[0-9a-f-]{36}$' || true; } | sort -u | paste -sd, -)"
-  kv_set "$DIR/round.env" HOLD_IDS= HOLD_SAMPLE= "EXEMPT=$ids" GREEN=0
+  # 面板变更时碰上硬故障而暂停的（HOLD_PANEL）只解除，不进 EXEMPT：那不是影响用户的两项误判，之后照常判
+  kv_set "$DIR/round.env" HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= "EXEMPT=$ids" GREEN=0
   # 影响用户那两项的计数清零（硬故障的照留）
   if [ -f "$DIR/strikes.tsv" ]; then
     awk -F '\t' '$2 == "hard"' "$DIR/strikes.tsv" >"$DIR/strikes.tsv.tmp"
@@ -346,14 +353,23 @@ cmd_end() {
 }
 
 #--- 健康闸 ---
-# 面板在升级（标记 kind=panel 没到期）或 pandora-serve 起来不到 5 分钟：节点都在重连，暂停
-panel_unsettled() {
+# 面板正在重启：pandora-serve 停着，或起来不到 RESTART_GRACE 秒（节点在重连）。只有这一段不判、不计数。
+# 沙盒里看 .serve_started：内容是起来的时刻（epoch 秒），写 down 是停着，没有这个文件就是早起来了
+panel_restarting() {
   local since
-  if marker_live && [ "$(kv "$MARKER" kind)" = panel ]; then return 0; fi
-  [ -z "$SB" ] || { [ -f "$DIR/.serve_started" ] && [ $(( $(now) - $(cat "$DIR/.serve_started") )) -lt 300 ]; return; }
-  since="$(epoch_of "$(systemctl show -p ActiveEnterTimestamp --value pandora-serve 2>/dev/null)")"
-  [ "$since" -gt 0 ] && [ $(( $(now) - since )) -lt 300 ]
+  if [ -n "$SB" ]; then
+    [ -f "$DIR/.serve_started" ] || return 1
+    since="$(cat "$DIR/.serve_started")"
+    [ "$since" != down ] || return 0
+  else
+    systemctl is-active --quiet pandora-serve || return 0
+    # 起来的时刻读不出（since=0）按「没在重启」照常判：当成重启的话健康闸一直 paused、轮次停住却不告警
+    since="$(epoch_of "$(systemctl show -p ActiveEnterTimestamp --value pandora-serve 2>/dev/null)")"
+  fi
+  [ "$since" -gt 0 ] && [ $(( $(now) - since )) -lt "$RESTART_GRACE" ]
 }
+# 面板的变更还没完（变更标记 kind=panel 没到期：下载、备份、观察窗口、守护期）
+panel_changing() { marker_live && [ "$(kv "$MARKER" kind)" = panel ]; }
 
 # 合并两串逗号分隔的 id（去重、保序）
 merge_ids() { printf '%s\n%s\n' "$1" "$2" | tr ',' '\n' | awk 'NF && !seen[$0]++' | paste -sd, -; }
@@ -369,9 +385,10 @@ cmd_tick() {
   [ -f "$DIR/round.env" ] && ! old_round || return 0
   round_lock
   [ -f "$DIR/round.env" ] || return 0
-  local wave green prev verdict bad="" hold="" problems="" checked="" due="" i at done wat="" wdone="" bad_ids hold_ids hold_sample
+  local wave green prev verdict bad="" hold="" problems="" checked="" due="" i at done wat="" wdone="" bad_ids hold_ids hold_sample hold_panel
   wave="$(kv "$DIR/round.env" WAVE)"; green="$(kv "$DIR/round.env" GREEN)"
   bad_ids="$(kv "$DIR/round.env" BAD_IDS)"; hold_ids="$(kv "$DIR/round.env" HOLD_IDS)"; hold_sample="$(kv "$DIR/round.env" HOLD_SAMPLE)"
+  hold_panel="$(kv "$DIR/round.env" HOLD_PANEL)"
   prev="$(kv "$DIR/gate.env" VERDICT)"
   # 要判的：已升完的步
   for ((i = 1; i <= wave; i++)); do
@@ -381,7 +398,7 @@ cmd_tick() {
     checked+="$(sed "s/\$/\t$i/" "$DIR/wave$i")"$'\n'
   done
   [ -z "$checked" ] || [ "$sampled" = 0 ] || probe_sync "$t" || true
-  if panel_unsettled; then
+  if panel_restarting; then
     verdict=paused
   elif [ "$sampled" = 0 ] && [ -n "$checked" ]; then
     verdict=hold; hold_sample=1; problems="健康闸取不到样本（psql 失败），判断不了"
@@ -483,11 +500,16 @@ cmd_tick() {
     hold="$(printf '%s\n' "$out" | awk -F '\t' '$1 == "H" && !seen[$2]++ { print $2 }' | paste -sd, -)"
     problems="$(printf '%s\n' "$out" | awk -F '\t' '$1 == "B" || $1 == "H" { printf "%s%s：%s", (n++ ? "；" : ""), substr($2, 1, 8), $3 }')"
     verdict=ok
+    # 面板的变更还没完时的硬故障先只暂停：计数照留，标记没了以后还坏着，下一分钟就判坏
+    if [ -n "$bad" ] && panel_changing; then
+      hold_panel="$(merge_ids "$hold_panel" "$bad")"; bad=""
+      problems="$problems（面板的变更还没完，先只暂停、不退回）"
+    fi
   fi
   # 判坏与暂停留着，直到 round-stop 或 resume
   bad_ids="$(merge_ids "$bad_ids" "$bad")"; hold_ids="$(merge_ids "$hold_ids" "$hold")"
   if [ -n "$bad_ids" ]; then verdict=bad
-  elif [ -n "$hold_ids" ] || [ -n "$hold_sample" ]; then verdict=hold
+  elif [ -n "$hold_ids$hold_panel" ] || [ -n "$hold_sample" ]; then verdict=hold
   fi
   [ -n "$problems" ] || problems="$(kv "$DIR/gate.env" PROBLEMS)"
   case "$verdict" in
@@ -501,8 +523,9 @@ cmd_tick() {
     else due=$((done + WATCH_SECONDS)); fi
   fi
   [ "$verdict" != ok ] || problems=""
-  kv_set "$DIR/round.env" "GREEN=$green" "BAD_IDS=$bad_ids" "HOLD_IDS=$hold_ids" "HOLD_SAMPLE=$hold_sample"
-  kv_set "$DIR/gate.env" "AT=$t" "VERDICT=$verdict" "BAD=$bad_ids" "HOLD=$hold_ids" "PROBLEMS=$problems" "GREEN=$green" "DUE_AT=$due"
+  kv_set "$DIR/round.env" "GREEN=$green" "BAD_IDS=$bad_ids" "HOLD_IDS=$hold_ids" "HOLD_SAMPLE=$hold_sample" "HOLD_PANEL=$hold_panel"
+  kv_set "$DIR/gate.env" "AT=$t" "VERDICT=$verdict" "BAD=$bad_ids" "HOLD=$(merge_ids "$hold_ids" "$hold_panel")" "PROBLEMS=$problems" \
+    "GREEN=$green" "DUE_AT=$due"
   # 刚变坏或刚暂停：马上跑一轮巡检，心跳带上 gate=bad|hold，不等 10 分钟一次的定时器
   if { [ "$verdict" = bad ] || [ "$verdict" = hold ]; } && [ "$prev" != "$verdict" ] && [ -z "$SB" ]; then
     systemctl start --no-block pandora-health.service || true

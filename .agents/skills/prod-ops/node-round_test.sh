@@ -4,7 +4,7 @@
 # 管：变更标记的租约；一直取样（按小时分文件、留 8 天）；开轮锁定 pdnd-dist、失败过一次要 --retry 写明原因、两次不再开；
 # 基线不够 20 个取样点不开步；健康闸只判已升完的步：硬故障（掉线、少了机器、探测站升前通升后连续两次不通）连续 2 分钟判坏，
 # 影响用户的下滑（按对照组扣掉大盘起落）连续 10 分钟只暂停；判坏、暂停都留着不自己消失；resume 解除暂停、判坏不能 resume；
-# 面板升级时不计数；收轮 failed 记下序号与原因并换上轮次期间面板带来的新包。
+# 面板升级时只有重启的那一段不计数，变更没完时的硬故障先只暂停；收轮 failed 记下序号与原因并换上轮次期间面板带来的新包。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 NR="${NODE_ROUND_SH:-$HERE/node-round.sh}"
@@ -105,11 +105,40 @@ rows "${ALL_OK[@]}"; tick
 [ "$(verdict)" = bad ] && [ "$(kv "$G/gate.env" DUE_AT)" = "" ] || fail "6: 判坏不该自己消失：$(cat "$G/gate.env")"
 if run resume; then fail '6: 判坏不能 resume'; fi
 
-# 7. 面板升级（panel 标记没到期）：暂停、不计数
+# 7. 面板升级。只有真正重启的那一段（pandora-serve 停着、起来不到 2 分钟）不判、不计数、不清零；变更标记还在的其余时间
+# （下载、备份、观察窗口、守护期）照判照数
 fresh
-marker panel 1200; rows "$A 0 2 100 500 1000000" "${ALL_OK[@]:1}"
-tick; tick; [ "$(verdict)" = paused ] && ! grep -q "hard	[1-9]" "$G/strikes.tsv" || fail "7: 面板升级时应暂停：$(cat "$G/gate.env")"
+ticks 3; marker panel 1200
+tick; [ "$(verdict)" = ok ] && [ "$(kv "$G/round.env" GREEN)" = 4 ] && [ "$(kv "$G/gate.env" DUE_AT)" = $((T + 26 * 60)) ] \
+  || fail "7: 面板守护期里（没在重启）应照数绿灯：$(cat "$G/gate.env")"
+# 停着：A 这时看着掉线（心跳没人收）也不判、不计数
+echo down >"$G/.serve_started"; rows "$A 0 2 100 500 1000000" "${ALL_OK[@]:1}"
+tick; tick; [ "$(verdict)" = paused ] && [ "$(kv "$G/round.env" GREEN)" = 4 ] && ! grep -q "hard	[1-9]" "$G/strikes.tsv" \
+  || fail "7: 面板停着时应暂停、不计数、不清零：$(cat "$G/gate.env")"
+# 起来 60 秒：还在重连，暂停；满 120 秒：接着数（不是从 0 数）
+echo "$T" >"$G/.serve_started"
+tick; [ "$(verdict)" = paused ] && [ "$(kv "$G/round.env" GREEN)" = 4 ] || fail "7: 面板起来不到 2 分钟应暂停：$(cat "$G/gate.env")"
+rows "${ALL_OK[@]}"
+tick; [ "$(verdict)" = ok ] && [ "$(kv "$G/round.env" GREEN)" = 5 ] || fail "7: 面板起来满 2 分钟应接着数：$(cat "$G/gate.env")"
+# 面板的变更还没完时碰上硬故障：只暂停、不判坏（值班不退回），心跳的 gate_server 里有它；暂停时不开下一步
+rows "$A 0 2 100 500 1000000" "${ALL_OK[@]:1}"
+tick; [ "$(verdict)" = ok ] || fail "7: 掉线 1 分钟不该判：$(cat "$G/gate.env")"
+tick; [ "$(verdict)" = hold ] && [ "$(kv "$G/gate.env" BAD)" = "" ] && [ "$(kv "$G/gate.env" HOLD)" = "$A" ] && grep -q '先只暂停' "$G/gate.env" \
+  || fail "7: 面板变更中的硬故障应只暂停：$(cat "$G/gate.env")"
+if printf '%s\n' "$C" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$NR" wave 2 >"$W/out" 2>&1; then fail '7: 面板变更中暂停时不该开下一步'; fi
+# 标记没了、还坏着：下一分钟判坏
 rm -f "$M"
+tick; [ "$(verdict)" = bad ] && [ "$(kv "$G/gate.env" BAD)" = "$A" ] || fail "7: 面板变更完了还掉线应判坏：$(cat "$G/gate.env")"
+# 面板变更里坏过、变更没完就自己好了：暂停留着等复核；resume 解除，A 不进 EXEMPT（影响用户的两项之后照判）
+fresh
+marker panel 1200; rows "$A 0 2 100 500 1000000" "${ALL_OK[@]:1}"; tick; tick
+rows "${ALL_OK[@]}"; rm -f "$M"
+tick; [ "$(verdict)" = hold ] && [ "$(kv "$G/gate.env" BAD)" = "" ] || fail "7: 面板变更中的暂停不该自己消失、也不该变判坏：$(cat "$G/gate.env")"
+run resume || fail '7: resume 应成功'
+[ "$(kv "$G/round.env" EXEMPT)" = "" ] && [ "$(kv "$G/round.env" HOLD_PANEL)" = "" ] || fail "7: 硬故障的暂停解除后不该进 EXEMPT：$(cat "$G/round.env")"
+tick; [ "$(verdict)" = ok ] || fail "7: resume 后应 ok：$(cat "$G/gate.env")"
+rows "$A 1 2 20 500 1000000" "${ALL_OK[@]:1}"; ticks 13
+[ "$(verdict)" = hold ] && grep -q '在线用户' "$G/gate.env" || fail "7: resume 后 A 的在线用户掉到 20% 照样暂停：$(cat "$G/gate.env")"
 
 # 8. 影响用户：A 的在线用户掉到基线的 20%，对照组不变 → 连续 10 分钟只暂停（hold，不退回）；全网一起掉 → 不判。
 # 按最近 5 分钟的平均判：掉下去后第 4 分钟平均才低于一半，再连续 10 分钟，第 13 分钟暂停
