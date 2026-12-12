@@ -354,7 +354,8 @@ gate_timer_start() {
 cmd_end() {
   local how="${1:-}" why
   case "$how" in ok | failed) ;; *) die "end ok|failed [原因]" 64 ;; esac
-  why="$(printf '%s' "${2:-}" | tr -d '\n\t' | cut -c1-300)"
+  # 按字符截 300 个（cut -c 按字节截，会把中文截成半个字）
+  why="$(export LC_ALL=C.UTF-8; w="$(printf '%s' "${2:-}" | tr -d '\n\t')"; printf '%s' "${w:0:300}")"
   round_lock
   [ -f "$DIR/round.env" ] || { echo "没有在进行的轮次"; return 0; }
   [ "$how" = ok ] || printf '%s\t%s\t%s\n' "$(kv "$DIR/round.env" SERIAL)" "$(iso "$(now)")" "${why:-没写原因}" >>"$DIR/failed-serials"

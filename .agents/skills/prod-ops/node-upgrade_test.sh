@@ -52,7 +52,7 @@ if m:
             sys.exit(sc["status_rc"])
         if st.get("round") or sc.get("round_active"):
             print("ROUND=active\nVERSION=v9\nSERIAL=9\nWAVE=%s\nWAVE1_DONE=1\nWAVE2_DONE=1\nWAVE3_DONE=%s\nWAVE4_DONE=1\nGREEN=%s\nWAVE1_IDS=%s" % (sc.get("wave", 1), sc.get("wave3_done", 1), sc.get("green", 0), sc.get("wave1_ids", "")))
-            print("GATE_VERDICT=%s\nGATE_BAD=%s\nGATE_DUE_AT=%s\nGATE_AT=%d\nGATE_PROBLEMS=x" % (sc.get("gate", "ok"), sc.get("gate_bad", ""), sc.get("due", ""), int(time.time()) - sc.get("gate_age", 0)))
+            print("GATE_VERDICT=%s\nGATE_BAD=%s\nGATE_DUE_AT=%s\nGATE_AT=%d\nGATE_PROBLEMS=%s" % (sc.get("gate", "ok"), sc.get("gate_bad", ""), sc.get("due", ""), int(time.time()) - sc.get("gate_age", 0), sc.get("problems", "x")))
             if sc.get("old_round"):
                 print("ROUND_OLD=1")
         else:
@@ -338,10 +338,10 @@ setup '{"round_active": true}'
 run 1 "l3 已有一轮：不再开" round-start && check "l3 没开轮" bash -c '! grep -q "^round start" "$0"' "$W/run/events.log"
 setup '{"start_rc": 7}'
 run 7 "m 取样不够：开轮退 7" round-start
-setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\", \"rollback_id\": \"$A\"}"
+setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\", \"rollback_id\": \"$A\", \"problems\": \"示例机：升后连着两次'不通'\"}"
 run 0 "n round-stop：退回判坏的那台、记失败" round-stop
 check "n 上了节点机退回" grep -qx node-rollback "$W/run/events.log"
-check "n 收轮记失败与原因" grep -q "^round end failed" "$W/run/events.log"
+check "n 收轮记失败与原因（中文原样，单引号去掉）" grep -qxF "round end failed '示例机：升后连着两次不通'" "$W/run/events.log"
 setup "{\"round_active\": true, \"gate\": \"hold\"}"
 run 3 "o round-status 遇到暂停：说要复核" round-status
 check "o 提示 round-resume" grep -q 'round-resume' "$W/run/out"

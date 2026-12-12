@@ -575,7 +575,8 @@ cmd_round_stop() {
     rc=0; ( cmd_rollback "$id" ) || rc=$?
     [ "$rc" = 0 ] || worst=3
   done
-  why="$(printf '%s' "${R[GATE_PROBLEMS]:-手动停下}" | tr -cd '[:print:]' | tr -d "'" | cut -c1-200)"
+  # 只删控制字符和单引号（原因要放进单引号传上面板机）；按字符截 200 个，中文不能删、不能截半个
+  why="$(export LC_ALL=C.UTF-8; w="$(printf '%s' "${R[GATE_PROBLEMS]:-手动停下}" | tr -d "\000-\037\177'")"; printf '%s' "${w:0:200}")"
   round_sh end failed "'$why'" || die "收轮失败（node-round.sh end）"
   round_sh unlease >/dev/null || true
   if [ "$worst" != 0 ]; then
