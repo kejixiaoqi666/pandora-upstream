@@ -435,10 +435,15 @@ node_port_open() {
   else timeout 3 bash -c '</dev/tcp/127.0.0.1/9443' >/dev/null 2>&1; fi
 }
 # 业务探测：只发不改任何东西的请求，只看是不是 5xx 或连不上（000）。登录发空体（校验失败 4xx，不算登录失败次数）、
-# 订阅拉一条随机路径（伪装页或 404）、付款回调打一个不存在的渠道（4xx，不进任何渠道、不留验签失败的证据）
+# 订阅拉一条随机路径（伪装页或 404）、付款回调打一个不存在的渠道（4xx，不进任何渠道、不留验签失败的证据）。
+# 配了运维令牌就带上（X-Pandora-Ops，经 stdin 交给 curl，不进命令行参数）：访问行记 ops，报错分组不把探测当用户碰壁、
+# check.sh 的接口统计不算它（12-12 生产：一次升级 30 条空体登录的 422 被列成新的「[拒绝] POST /v1/auth/login」）
 probe_code() { # <方法> <路径>
-  curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X "$1" -H 'Content-Type: application/json' --data '{}' \
-    "$PUBLIC_URL$2" 2>/dev/null || true
+  local tok
+  tok="$(env_value "$ETC_DIR/secrets.env" PANDORA_SECRETS_OPS_TOKEN)"
+  { [ -z "$tok" ] || printf 'X-Pandora-Ops: %s\n' "$tok"; } |
+    curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X "$1" -H 'Content-Type: application/json' -H @- --data '{}' \
+      "$PUBLIC_URL$2" 2>/dev/null || true
 }
 probe_bad() { local c; c="$(probe_code "$@")"; [ "$c" = 000 ] || [[ "$c" =~ ^5 ]]; }
 # 停服之前取基线，存进 BASELINE（judge 也读它）

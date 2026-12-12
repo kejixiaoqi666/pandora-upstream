@@ -65,6 +65,8 @@ line() { # <时间> <级别> <msg> [其余 JSON 字段]
   # 新拒绝：3 次就列，2 次不列；401、404、5xx、不是 /v1/ 的路由不看
   for m in 10 20 30; do line "10T11:${m}:00" info access ',"route":"/v1/me/subscriptions/:id/renew","method":"POST","status":422,"code":"validation_failed"'; done
   for m in 10 20; do line "10T11:${m}:00" info access ',"route":"/v1/auth/login","method":"POST","status":403,"code":"challenge_required"'; done
+  # 重放 12-12：升级探测带运维令牌每分钟发一次空体登录（422），是我们自己的请求，不算碰壁
+  for m in 11 12 13 14 15; do line "10T11:${m}:00" info access ',"route":"/v1/auth/login","method":"POST","status":422,"code":"validation_failed","ops":true'; done
   for m in 10 20 30 40; do
     line "10T11:${m}:00" info access ',"route":"/v1/me","method":"GET","status":401,"code":"unauthorized"'
     line "10T11:${m}:00" info access ',"route":"/:prefix/:token","method":"GET","status":409,"code":"conflict"'
@@ -136,6 +138,7 @@ absent info不列 "启动完成"
 absent 少量新warn不列 "偶发 warn"
 want 碰壁重放续费误判 "新${T}碰壁${T}2${T}0${T}"
 want 碰壁归类键 "[用户端] checkout.sub_gone.renew page=/checkout${T}最近 1 小时 1"
+absent 运维请求的拒绝不列 "[拒绝] POST /v1/auth/login 422"
 absent 碰壁一直有的不列 "sub_gone.reset"
 absent 碰壁常态不列 "done.not_paid"
 absent 碰壁平息的不列 "pay.lapsed"

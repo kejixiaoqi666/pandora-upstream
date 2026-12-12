@@ -100,6 +100,10 @@ func AccessLog() gin.HandlerFunc {
 		if code := c.GetString(errCodeKey); code != "" && status >= 400 && status < 500 {
 			fields = append(fields, zap.String("code", code))
 		}
+		// 带对了运维令牌的（OpsMark：升级探测、验收脚本）记 ops：报错分组与 check.sh 的接口统计据它跳过我们自己的请求
+		if reqmeta.From(c.Request.Context()).Ops {
+			fields = append(fields, zap.Bool("ops", true))
+		}
 		l := plog.From(c.Request.Context())
 		// 客户端已断开的 5xx 没有人收到，不是服务故障；真故障由 Errors 另记一条 request failed（独立错误仍是 ERROR），
 		// 这里降成 Info，保留一行供按 request_end 统计。

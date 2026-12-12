@@ -218,3 +218,30 @@ func TestAccessLogCodeOnlyForRejections(t *testing.T) {
 		}
 	}
 }
+
+// 带对了运维令牌的请求在访问行里记 ops=true（报错分组的碰壁、check.sh 的接口统计据它跳过我们自己的探测）；
+// 令牌错或没带的不记，用户伪造不了。中间件顺序同 serve 的 newEngine：RequestID → OpsMark → AccessLog。
+func TestAccessLogMarksOps(t *testing.T) {
+	const tok = "0123456789abcdef0123456789abcdef-ops"
+	core, logs := observer.New(zap.InfoLevel)
+	gin.SetMode(gin.TestMode)
+	e := gin.New()
+	e.Use(RequestID(zap.New(core)), OpsMark(tok), AccessLog())
+	e.POST("/login", func(c *gin.Context) { Fail(c, errs.Invalid(map[string]string{"email": "必填"})) })
+	for _, h := range []string{tok, tok + "x", ""} {
+		req := httptest.NewRequest(http.MethodPost, "/login", nil)
+		if h != "" {
+			req.Header.Set(OpsHeader, h)
+		}
+		e.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	entries := logs.FilterMessage("access").All()
+	if len(entries) != 3 {
+		t.Fatalf("access 行 %d 条，要 3", len(entries))
+	}
+	for i, want := range []any{true, nil, nil} {
+		if got := entries[i].ContextMap()["ops"]; got != want {
+			t.Errorf("第 %d 条 ops=%v，要 %v", i+1, got, want)
+		}
+	}
+}

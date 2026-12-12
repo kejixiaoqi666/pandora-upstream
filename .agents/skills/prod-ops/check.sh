@@ -162,7 +162,8 @@ agg="$( [ "${#log_files[@]}" = 0 ] || { for f in "${log_files[@]}"; do p=serve; 
     if (t < bs) next
     sg = t >= as ? "a" : "b"
     lv = field("level", line); m = field("msg", line)
-    if (m == "access" && nr) {
+    # 带运维令牌的请求（"ops":true：升级探测、验收脚本）是我们自己发的，不算进接口统计
+    if (m == "access" && nr && line !~ /"ops":true/) {
       r = field("method", line) " " field("route", line)
       if (r in rk) {
         st = num("status", line); n[sg, r]++; dur[sg, r] += num("dur_ms", line)

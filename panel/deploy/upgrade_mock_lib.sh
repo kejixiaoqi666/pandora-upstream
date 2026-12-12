@@ -64,8 +64,10 @@ fi
 # 业务探测：装着的程序带 MONEYBAD 时付款回调回 500，带 LOGINBAD 时登录回 500
 case "\$*" in
   */v1/webhooks/payments/*) [ -f "$T/running" ] && grep -q MONEYBAD "\$bin" && { printf 500; exit 0; } ;;
+  # 登录探测：记下经 stdin 交来的请求头与命令行参数（运维令牌只许走前者）。
   # ALT：登录第 1、3、5… 次回 500（与假 psql 的节点在线交替，每一类都只连续一次）
-  */v1/auth/login*) [ -f "$T/running" ] && grep -q LOGINBAD "\$bin" && { printf 500; exit 0; }
+  */v1/auth/login*) cat >>"$T/probe.hdr"; printf '%s\n' "\$*" >>"$T/probe.argv"
+    [ -f "$T/running" ] && grep -q LOGINBAD "\$bin" && { printf 500; exit 0; }
     if [ -f "$T/running" ] && grep -q ALT "\$bin"; then
       n=\$(( \$(cat "$T/alt.login" 2>/dev/null || echo 0) + 1 )); echo "\$n" >"$T/alt.login"
       [ \$((n % 2)) = 0 ] || { printf 500; exit 0; }
@@ -264,10 +266,10 @@ chmod 0755 "$T/psql.sh"
 
 SB="$T/sb"
 reset() {
-  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,online,marker-seen,health.log,nodeport_down,alt.login,alt.online}
+  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,online,marker-seen,health.log,nodeport_down,alt.login,alt.online,probe.hdr,probe.argv}
   mkdir -p "$SB/etc/pandora" "$SB/opt/pandora/deploy" "$SB/opt/pandora/pdnd-dist"
   : >"$SB/etc/pandora/config.yaml"
-  printf 'PANDORA_DATABASE_URL=postgres://pandora_app:x@127.0.0.1/pandora\n' >"$SB/etc/pandora/secrets.env"
+  printf 'PANDORA_DATABASE_URL=postgres://pandora_app:x@127.0.0.1/pandora\nPANDORA_SECRETS_OPS_TOKEN=test-only-ops-token-0123456789abcdef\n' >"$SB/etc/pandora/secrets.env"
   printf 'POSTGRES_PORT=5432\nPANDORA_DATABASE_MIGRATION_URL=postgres://pandora_owner:test-only@127.0.0.1/pandora\n' >"$SB/etc/pandora/deploy.env"
   make_tree "$T/v1" v1.0.0 3
   cp -a "$T/v1/bin" "$SB/opt/pandora/"

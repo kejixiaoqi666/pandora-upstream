@@ -712,6 +712,10 @@ rc=0; sig "$T/v2" || rc=$?
 reset; log_seed info 起来了
 make_tree "$T/v2" v2.0.0 5 ERRBURST SWAPFROM=v1.0.0
 sig "$T/v2" || fail '30: 一两秒的报错爆发不该回滚'
+# 业务探测带运维令牌（访问行记 ops，报错分组与接口统计不把探测当用户；12-12 生产一次升级 30 条空体登录的 422 被列成新的碰壁），
+# 令牌经 stdin 交给 curl、不进命令行参数
+grep -qx 'X-Pandora-Ops: test-only-ops-token-0123456789abcdef' "$T/probe.hdr" && ! grep -q 'test-only-ops-token' "$T/probe.argv" \
+  || fail "30: 登录探测没经 stdin 带运维令牌（$(grep -c . "$T/probe.hdr" 2>/dev/null) 行头）"
 grep -q '算一次短暂爆发、不判' "$T/out" && [ "$(bin_max)" = 5 ] || fail '30: 爆发应记一笔、新版留着'
 reset; log_seed error '新的崩溃 7' '-1 hour'
 make_tree "$T/v2" v2.0.0 5 ERRSPIKE SWAPFROM=v1.0.0

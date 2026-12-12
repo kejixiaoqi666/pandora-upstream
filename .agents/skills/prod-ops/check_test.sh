@@ -167,6 +167,12 @@ expect o1.明细失败 2 "结论 采集失败" "[采集失败] 节点在线：�
 FAKE_IC='ledger_unbalanced 1 自 2026-12-01' run --since "$SINCE"
 expect o2.违例认不出 2 "结论 采集失败" "[采集失败] 数据巡检：查询结果认不出"
 
+# p. 带运维令牌的请求（升级探测每分钟一次空体登录，回 422）不算进接口统计：12-12 生产上探测的 422 占了升级后登录请求的八成
+setup p "$(access 10 /v1/auth/login 200; access 20 /v1/auth/login 200; access 30 /v1/auth/login 200; access 90 /v1/auth/login 200
+  for i in 1 2 3 4 5 6; do access $((5 + i)) /v1/auth/login 422 | sed 's/}$/,"ops":true}/'; done)"
+run --since "$SINCE" --routes POST:/v1/auth/login
+expect p.运维请求不算 0 "结论 正常" "接口 POST /v1/auth/login：请求 3（成功 3、4xx 0"
+
 # i. 参数不对：64
 setup i ""
 run --routes "'^(/v1/a|/v1/b)\$'"
