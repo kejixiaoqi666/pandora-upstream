@@ -128,7 +128,7 @@ echo v7 >"$W/last-release"
 git tag freeze/v4 v4; git push -q origin freeze/v4
 handoff 冻结着不交 12:00 3 '发布冻结：v4'
 [ -z "$(git ls-remote --tags origin prod-start/v7)" ] || { echo "FAIL handoff 冻结着：打了 prod-start/v7"; FAILED=1; }
-git tag unfreeze/v4 v4; git push -q origin unfreeze/v4
+git tag -a unfreeze/v4 -m 'misjudge 测试' v4; git push -q origin unfreeze/v4
 rc=0; PANDORA_RELEASE_BJ_TIME=12:00 HANDOFF_BY='auto-release test' bash "$RS" handoff >"$W/h.out" 2>&1 || rc=$?
 if grep -q '发布冻结' "$W/h.out"; then echo "FAIL handoff 解冻后仍拦：$(tail -n 1 "$W/h.out")"; FAILED=1; else echo "PASS handoff 解冻后不再因冻结拦下"; fi
 # 收拾：删掉这几个用例打的 prod* 标签
@@ -143,19 +143,40 @@ claim() { # <用例> <期望退出码> <期望输出里有的一行（grep）> <
 }
 claim 第一个认领 0 '^claim prod-claim/v7-1 T-00000000-0000-0000-0000-00000000000a$' v7 T-00000000-0000-0000-0000-00000000000a
 claim 别人已认领 4 'T-00000000-0000-0000-0000-00000000000a' v7 https://ampcode.com/threads/T-00000000-0000-0000-0000-00000000000b
+claim 同线程再认领幂等 0 '^claim prod-claim/v7-1 T-00000000-0000-0000-0000-00000000000a$' v7 T-00000000-0000-0000-0000-00000000000a
+# wait：认领者记正常等待；别人不能替它记；记了之后接手要等到恢复时刻加 30 分钟
+rc=0; bash "$RS" wait v7 T-00000000-0000-0000-0000-00000000000b '夜里' '+2 hours' >"$W/c.out" 2>&1 || rc=$?
+[ "$rc" = 1 ] && echo "PASS wait 不是认领者不能记" || { echo "FAIL wait 不是认领者：$rc $(tail -n 1 "$W/c.out")"; FAILED=1; }
+rc=0; bash "$RS" wait v7 T-00000000-0000-0000-0000-00000000000a '夜里留到 08:00' '+2 hours' >"$W/c.out" 2>&1 || rc=$?
+[ "$rc" = 0 ] && grep -q '^wait v7 ' "$W/c.out" && echo "PASS wait 认领者记等待" || { echo "FAIL wait 认领者：$rc $(tail -n 1 "$W/c.out")"; FAILED=1; }
 claim 认领不到半小时不接手 4 'T-00000000-0000-0000-0000-00000000000a' v7 T-00000000-0000-0000-0000-00000000000b --takeover
 # 把第一个认领改成一小时前的，再接手；过了观察窗口（prod-guard/）也能接手核实，但普通认领不行
 git tag -d prod-claim/v7-1 >/dev/null; git push -q origin :refs/tags/prod-claim/v7-1
 GIT_COMMITTER_DATE="$(date -d '-1 hour' -Iseconds)" git tag -a prod-claim/v7-1 -m '认领升级：T-00000000-0000-0000-0000-00000000000a' v7; git push -q origin prod-claim/v7-1
+claim 正常等待中不接手 4 '正常等待' v7 T-00000000-0000-0000-0000-00000000000b --takeover
+git tag -d prod-wait/v7-1 >/dev/null; git push -q origin :refs/tags/prod-wait/v7-1
 git tag prod-guard/v7 v7; git push -q origin prod-guard/v7
 claim 守护期里普通认领 3 '已有结果标签 prod-guard/v7' v7 T-00000000-0000-0000-0000-00000000000c
 claim 接手 0 '^claim prod-claim/v7-2 T-00000000-0000-0000-0000-00000000000b$' v7 T-00000000-0000-0000-0000-00000000000b --takeover
+claim 接手后照常规流程再认领 0 '^claim prod-claim/v7-2 T-00000000-0000-0000-0000-00000000000b$' v7 T-00000000-0000-0000-0000-00000000000b
 claim 刚接手的不再接手 4 'T-00000000-0000-0000-0000-00000000000b' v7 T-00000000-0000-0000-0000-00000000000c --takeover
 git tag prod/v7 v7; git push -q origin prod/v7
 claim 已有结果 3 '已有结果标签 prod' v7 T-00000000-0000-0000-0000-00000000000c
 claim 已有结果也不接手 3 '已有结果标签 prod/v7' v7 T-00000000-0000-0000-0000-00000000000d --takeover
-for t in $(git ls-remote --tags origin 'prod*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
-git tag -l 'prod*' | xargs -r git tag -d >/dev/null
+# frozen：v4 冻结，v7 含它就被挡、不认领；unfreeze 写 fix <提交>，含那个提交的才放行；misjudge 全放行
+git tag freeze/v4 v4; git push -q origin freeze/v4
+fz() { local rc=0; bash "$RS" frozen "$2" >"$W/f.out" 2>&1 || rc=$?; [ "$rc" = "$3" ] && echo "PASS frozen $1" || { echo "FAIL frozen $1：期望 $3 实际 $rc $(tail -n 1 "$W/f.out")"; FAILED=1; }; }
+fz 含冻结版被挡 v6 0
+fz 冻结版之前的不挡 v3 3
+claim 冻结着不认领 3 '发布冻结：v4' v6 T-00000000-0000-0000-0000-00000000000e
+git tag -a unfreeze/v4 -m "fix $(git rev-parse v6)" v4; git push -q origin unfreeze/v4
+fz 含修复提交的放行 v6 3
+fz 冻结版本身还挡着 v4 0
+git tag -d unfreeze/v4 >/dev/null; git push -q origin :refs/tags/unfreeze/v4
+git tag -a unfreeze/v4 -m 'misjudge 健康闸误报' v4; git push -q origin unfreeze/v4
+fz 误报全放行 v4 3
+for t in $(git ls-remote --tags origin 'prod*' 'freeze/*' 'unfreeze/*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
+git tag -l 'prod*' 'freeze/*' 'unfreeze/*' | xargs -r git tag -d >/dev/null
 # threads：只列区间里的提交带的线程，去重，不带区间外的（v2 之前那个）
 git commit -q --allow-empty -m 'x
 

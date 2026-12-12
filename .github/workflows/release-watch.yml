@@ -7,7 +7,8 @@ name: Release watch
 #   stuck:<版本>     交给升级 30 分钟还没过观察窗口（有 prod-start/、没有 prod-guard/；日常升级不再等用户点头，12-12 起不看 prod-asked/），
 #                    或过了观察窗口 60 分钟还没有 prod/、prod-failed/。交接 webhook 没送到、升级线程断了都落在这里
 #   unclaimed:<版本> 最新的 Release 出包超过 60 分钟没人接（没有 prod-start/，也没有别的升级在进行），夜里按规则也能升；
-#                    发布冻结着（freeze/<版本> 没有 unfreeze/、最新的含它）不算没人接，冻结由值班插件当场叫人
+#                    发布冻结挡着（release.sh frozen）不算没人接，冻结由值班插件当场叫人。stuck 同样不算记了正常等待
+#                    （prod-wait/，release.sh wait）没到期与冻结挡着的
 # 探测站（tools/watch）读最近一次成功的 run：ready 连续两次、stuck 与 unclaimed 一次，就推 Telegram 与值班告警，值班插件
 # 开线程接手并 notify_user（release skill「兜底」）。另一步「核验 <结论>」是上线核验的缺口（none 或 unverified:<版本>，
 # 见那一步的注释）。本 workflow 不发版、不打标签、不推送。
@@ -62,6 +63,10 @@ jobs:
             [ -n "$base" ] && [ "$(printf '%s\n%s\n' "$base" "$t" | sort -V | tail -n 1)" = "$t" ] && [ "$t" != "$base" ] || break
             [ -z "$(git tag -l "prod/$t" "prod-failed/$t")" ] || continue
             pending="$t"
+            # 正常等待（升级线程用 release.sh wait 记的：夜里、守护期、等变更释放）与发布冻结里等放行的不算卡住
+            wt="$(git tag -l "prod-wait/$t-*" --sort=-v:refname | head -n 1)"; w=""
+            [ -z "$wt" ] || w="$(git for-each-ref --format='%(contents:body)' "refs/tags/$wt" | sed -n 's/^until=\([0-9]\{9,\}\)$/\1/p' | head -n 1)"
+            if { [ -n "$w" ] && [ "$now" -lt $((w + 1800)) ]; } || bash "$rs" frozen "$t" >/dev/null 2>&1; then break; fi
             guard="$(ts "prod-guard/$t")"
             if [ -n "$guard" ]; then
               [ $((now - guard)) -le 3600 ] || verdict="stuck:$t"
@@ -75,10 +80,7 @@ jobs:
               --jq '[.[] | select(.draft | not)] | sort_by(.created_at) | last | "\(.tag_name) \(.created_at)"')"
             tag="${last% *}"; created="$(date -d "${last#* }" +%s)"
             frozen=""
-            for f in $(git tag -l 'freeze/*'); do
-              f="${f#freeze/}"
-              [ -z "$(git tag -l "unfreeze/$f")" ] && git merge-base --is-ancestor "refs/tags/$f^{commit}" "refs/tags/$tag^{commit}" 2>/dev/null && frozen="$f"
-            done
+            bash "$rs" frozen "$tag" >/dev/null 2>&1 && frozen=1
             if [ "$tag" != "$base" ] && [ -z "$frozen" ] && [ -z "$(git tag -l "prod/$tag" "prod-guard/$tag" "prod-failed/$tag" "prod-start/$tag")" ] \
               && [ $((now - created)) -gt 3600 ] && bash "$rs" night "$base" "$tag"; then
               verdict="unclaimed:$tag"

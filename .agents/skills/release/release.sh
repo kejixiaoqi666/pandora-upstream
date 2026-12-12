@@ -27,7 +27,10 @@
 #                                 打印「卡住：<版本>」），夜里留到早上 5。发布冻结着（freeze/ 没有 unfreeze/）而这一版含被冻结的
 #                                 那一版时不交（3）。
 #   release.sh claim <版本> <线程> [--takeover]  升级线程开工第一步：推 prod-claim/<版本>-<n> 认领（退出码 0）；已有人认领 4，
-#                                 已有结果标签 3。接手线程带 --takeover 再认领一次。交接插件看认领与结果标签去重。
+#                                 已有结果标签 3。接手线程带 --takeover 再认领一次；同一线程重复认领同一版幂等成功。
+#                                 交接插件看认领与结果标签去重。
+#   release.sh wait <版本> <线程> <原因> <恢复时刻>  认领者正常等待（夜里、守护期、等变更释放）时推 prod-wait/<版本>-<n>，
+#                                 release-watch 与接手在恢复时刻加 30 分钟之前不当卡住。
 #   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
 #                                 升级生产前的摘要（旧版本取 prod-ops 的 deploy.sh status），最后一行「迁移升级：」说带迁移的版本
 #                                 怎么升（见 migration_verdict）。
@@ -484,7 +487,7 @@ handoff() {
   sha="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
   [ -z "$(git tag -l "prod/${tag}" "prod-guard/${tag}" "prod-failed/${tag}")" ] || idle "${tag} 已有结果标签，不用交"
   f="$(frozen "$sha")"
-  [ -z "$f" ] || idle "发布冻结：${f} 的升级出了事（freeze/${f}，还没有 unfreeze/${f}），${tag} 含它，不交（deploy.sh freeze-clear 解冻）"
+  [ -z "$f" ] || idle "发布冻结：${f} 的升级出了事（freeze/${f}，没有放行 ${tag} 的 unfreeze/：要么没解冻，要么 ${tag} 不含修复提交），不交（deploy.sh freeze-clear 解冻）"
   base="$(git tag -l 'prod/*' --sort=-v:refname | head -n 1)"
   base="${base#prod/}"
   [ -n "$base" ] || die "没有 prod/ 标签，不知道生产是哪一版"
@@ -493,6 +496,14 @@ handoff() {
     start="${start#prod-start/}"
     [ "$(printf '%s\n%s\n' "$base" "$start" | sort -V | tail -n 1)" = "$start" ] && [ "$start" != "$base" ] || break
     [ -z "$(git tag -l "prod/${start}" "prod-failed/${start}")" ] || continue
+    # 交出去后才冻结、执行时被面板机拦下（退出码 11）的：最新的 Release 已不被冻结挡住（修复版、或判了误报）时，记成被它取代、
+    # 不再等这一版，往下交最新的；最新的也被挡着就照常等放行
+    if [ -n "$(frozen "$(git rev-parse "refs/tags/${start}^{commit}")")" ] && [ "$start" != "$tag" ] && [ -z "$(frozen "$sha")" ]; then
+      push_record "prod-failed/${start}" "refs/tags/${start}^{commit}" "发布冻结中没升，被 ${tag} 取代（${HANDOFF_BY:-release.sh handoff}）" \
+        || die "推不上 prod-failed/${start}"
+      echo "release: ${start} 冻结中没升，由 ${tag} 取代" >&2
+      continue
+    fi
     echo "release: ${start} 还在升级（有 prod-start/、还没有 prod/、prod-failed/），等它" >&2
     # 自动发版交出去的（说明以「已交给升级：auto-release」开头）再打印一次「重交」：workflow 照样再敲一次交接，插件按版本去重，
     # 前一次没送到的这次补上。人在运维线程里手动升的不重交。卡住了没有由 release-watch.yml 判、探测站告警
@@ -604,16 +615,35 @@ unverified() {
   (( found )) || idle "上线超过 $((VERIFY_AFTER / 60)) 分钟的改动都有核验结果"
 }
 
-# 发布冻结（面板机报来升级暂停、回滚失败等，值班插件打 freeze/<版本>；deploy.sh freeze-clear 写 unfreeze/<版本> 放行）：
-# 打印还冻着、且 <提交> 含它的版本（含就是那一版的提交是 <提交> 的祖先或就是它），没有就空
+# 发布冻结（面板机报来升级暂停、回滚失败、程序故障，值班插件打 freeze/<版本>）：打印挡住 <提交> 的那个被冻结版本，没有就空。
+# 被冻结的版本是 <提交> 的祖先（或就是它）才算挡；有 unfreeze/<版本> 时看说明第一行（deploy.sh freeze-clear 写）：
+# misjudge <理由> 任何版本都放行；fix <提交>、revert <提交> 只放行含那个提交的版本（修复版也含故障提交，照样能进）
 frozen() {
-  local f fc
+  local f fc why c
   for f in $(git tag -l 'freeze/*'); do
     f="${f#freeze/}"
-    [ -z "$(git tag -l "unfreeze/${f}")" ] || continue
     fc="$(git rev-parse -q --verify "refs/tags/${f}^{commit}")" || continue
-    if git merge-base --is-ancestor "$fc" "$1" 2>/dev/null; then echo "$f"; return 0; fi
+    git merge-base --is-ancestor "$fc" "$1" 2>/dev/null || continue
+    if git rev-parse -q --verify "refs/tags/unfreeze/${f}" >/dev/null; then
+      why="$(git for-each-ref --format='%(contents:subject)' "refs/tags/unfreeze/${f}")"
+      case "$why" in
+        misjudge\ ?*) continue ;;
+        fix\ * | revert\ *)
+          c="$(git rev-parse -q --verify "${why#* }^{commit}" 2>/dev/null)" || c=""
+          [ -n "$c" ] && git merge-base --is-ancestor "$c" "$1" 2>/dev/null && continue ;;
+      esac
+    fi
+    echo "$f"; return 0
   done
+}
+
+# 这一版最后一次记的正常等待到什么时候（epoch，再加 30 分钟宽限）；没有记过是 0
+waiting_until() {
+  local w u
+  w="$(git tag -l "prod-wait/$1-*" --sort=-v:refname | head -n 1)"
+  [ -n "$w" ] || { echo 0; return 0; }
+  u="$(git for-each-ref --format='%(contents:body)' "refs/tags/$w" | sed -n 's/^until=\([0-9]\{9,\}\)$/\1/p' | head -n 1)"
+  echo $(( ${u:-0} > 0 ? u + 1800 : 0 ))
 }
 
 # 推一个只追加的记录标签（已在 origin 上就什么都不做）：<标签> <指向的提交> <说明>
@@ -649,14 +679,25 @@ case "${1:-}" in
     t="$(thread_arg "$3")"; [ -n "$t" ] || die "线程要写成 T-… 或线程链接"
     fetch
     git rev-parse -q --verify "refs/tags/$2^{commit}" >/dev/null || die "没有标签 $2"
+    # 同一线程再认领同一版是幂等的（接手线程先 --takeover，再照常规流程 claim 一次）：已是最后一个认领者就直接成功，
+    # 只有终局（prod/、prod-failed/）才停；过了观察窗口的 prod-guard/ 不挡自己，接着核实结局
+    last="$(git tag -l "prod-claim/$2-*" --sort=-v:refname | head -n 1)"
+    if [ -n "$last" ] && [ "$(git for-each-ref --format='%(contents:subject)' "refs/tags/$last")" = "认领升级：$t" ]; then
+      done_tag="$(git tag -l "prod/$2" "prod-failed/$2" | head -n 1)"
+      [ -z "$done_tag" ] || idle "$2 已有结果标签 ${done_tag}"
+      echo "claim ${last#refs/tags/} $t"; exit 0
+    fi
     if [ "${4:-}" = --takeover ]; then done_tag="$(git tag -l "prod/$2" "prod-failed/$2" | head -n 1)"
     else done_tag="$(git tag -l "prod/$2" "prod-guard/$2" "prod-failed/$2" | head -n 1)"; fi
     [ -z "$done_tag" ] || idle "$2 已有结果标签 ${done_tag}"
+    f="$(frozen "$(git rev-parse "refs/tags/$2^{commit}")")"
+    [ -z "$f" ] || idle "发布冻结：${f}（freeze/${f}，没有放行它的 unfreeze/），$2 含它，不认领"
     n="$(git tag -l "prod-claim/$2-*" | wc -l)"
     if [ "$n" -gt 0 ]; then
-      last="$(git tag -l "prod-claim/$2-*" --sort=-v:refname | head -n 1)"
       at="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$last")"
-      if [ "${4:-}" != --takeover ] || [ $(( $(date +%s) - at )) -lt 1800 ]; then
+      w="$(waiting_until "$2")"
+      if [ "${4:-}" != --takeover ] || [ $(( $(date +%s) - at )) -lt 1800 ] || [ "$w" -gt "$(date +%s)" ]; then
+        [ "$w" -le "$(date +%s)" ] || echo "release: $2 在正常等待，到 $(date -d "@$w" -Iseconds) 之前不接手" >&2
         echo "release: $2 已有线程认领：$(git for-each-ref --format='%(contents:subject)' "refs/tags/$last")" >&2; exit 4
       fi
     fi
@@ -668,6 +709,33 @@ case "${1:-}" in
       echo "release: 推不上 ${c}：别的线程刚认领了" >&2; exit 4
     fi
     echo "claim $c $t" ;;
+  frozen)
+    # 只读：<版本> 被发布冻结挡住就打印挡它的版本、退出码 0；没被挡 3（判据见 frozen()）。release-watch 与出计划用
+    [ $# -eq 2 ] || die "用法：release.sh frozen <版本>"
+    fetch
+    c="$(git rev-parse -q --verify "refs/tags/$2^{commit}")" || die "没有标签 $2"
+    f="$(frozen "$c")"; [ -n "$f" ] || idle "$2 没被冻结挡住"
+    echo "$f" ;;
+  wait)
+    # 升级线程正常等待时记一笔（xiaobai 12-12 定：夜里留到 08:00、守护期、等别的变更释放、计划里的暂停，都不是卡住）：
+    # prod-wait/<版本>-<n>，说明第一行「等待：<原因>」，后面 until=<epoch> 与 thread=<线程>。只有这一版现在的认领者能记，
+    # 最多记 24 小时以后。release-watch 与 claim --takeover 在 until 加 30 分钟之前都不把它当卡住
+    [ $# -eq 5 ] || die "用法：release.sh wait <版本> <线程> <原因> <恢复时刻（date -d 认得的，如 08:05、+25 minutes）>"
+    t="$(thread_arg "$3")"; [ -n "$t" ] || die "线程要写成 T-… 或线程链接"
+    [[ "$4" != *$'\n'* ]] && [ -n "$4" ] || die "原因写一行"
+    until="$(TZ=Asia/Shanghai date -d "$5" +%s 2>/dev/null)" || die "认不出恢复时刻：$5"
+    now="$(date +%s)"
+    [ "$until" -gt "$now" ] && [ $((until - now)) -le 86400 ] || die "恢复时刻要在现在到 24 小时以内：$5"
+    fetch
+    last="$(git tag -l "prod-claim/$2-*" --sort=-v:refname | head -n 1)"
+    [ -n "$last" ] && [ "$(git for-each-ref --format='%(contents:subject)' "refs/tags/$last")" = "认领升级：$t" ] \
+      || die "$2 现在的认领者不是 $t，不能替它记等待"
+    n="$(git tag -l "prod-wait/$2-*" | wc -l)"
+    push_record "prod-wait/$2-$((n + 1))" "refs/tags/$2^{commit}" "等待：$4
+
+until=$until
+thread=$t" || die "推不上 prod-wait/$2-$((n + 1))"
+    echo "wait $2 $(date -d "@$until" -Iseconds) $t" ;;
   auto)
     # 自动发版开着没有（release skill「自动发版的开关」）：dev 上 .github/auto-release.env 写 AUTO_RELEASE=on，
     # 且 main 上已有 auto-release.yml（workflow_run 与定时只跑默认分支上的那份）。开着退出码 0，关着 3
