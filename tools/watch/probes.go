@@ -195,7 +195,8 @@ type beat struct {
 	Problems   int       `json:"problems"`
 	Maint      string    `json:"maint,omitempty"`       // 变更进行中（panel、node-wave）
 	Gate       string    `json:"gate,omitempty"`        // 节点轮次健康闸：ok、hold（暂停放量）、bad；没有轮次时空
-	GateServer string    `json:"gate_server,omitempty"` // 判坏或暂停的服务器 id，逗号分隔；健康闸没跑时空
+	GateServer string    `json:"gate_server,omitempty"` // 判坏或暂停的服务器 id，逗号分隔，至多 5 个；健康闸没跑时空
+	GateCount  int       `json:"gate_count,omitempty"`  // 判坏或暂停的总台数，超过 5 台时才有
 	Errs       string    `json:"errs,omitempty"`        // 新出现或变多的报错标签 err-<12 位>，逗号分隔；没有时空
 	Round      string    `json:"round,omitempty"`       // 24 小时内收轮（升完）的节点端版本；没有时空
 	Progress   string    `json:"progress,omitempty"`    // 轮次进度：版本,第几步,绿灯分钟,下一步 epoch 秒；没有轮次时空
@@ -269,11 +270,11 @@ func gateResult(b beat, prev string) (result, bool) {
 	r := result{Key: "gate", Kind: "gate", Name: "节点轮次健康闸", Need: 1}
 	switch {
 	case b.Gate == "bad" && b.GateServer != "":
-		r.State, r.Message = stateDown, "健康闸判坏：服务器 "+b.GateServer+"（值班：node-upgrade.sh round-stop）"
+		r.State, r.Message = stateDown, "健康闸判坏：服务器 "+gateServers(b)+"（值班：node-upgrade.sh round-stop）"
 	case b.Gate == "bad":
 		r.State, r.Message = stateDown, "健康闸 5 分钟没跑（值班：node-upgrade.sh round-status，会重新拉起定时器）"
 	case b.Gate == "hold":
-		r.State, r.Message = stateDown, "节点放量暂停：服务器 "+b.GateServer+"（值班复核：不是版本的错跑 node-upgrade.sh round-resume，是就 round-stop）"
+		r.State, r.Message = stateDown, "节点放量暂停：服务器 "+gateServers(b)+"（值班复核：不是版本的错跑 node-upgrade.sh round-resume，是就 round-stop）"
 	case b.Gate == "ok":
 		r.State, r.Message = stateOK, "轮次进行中，健康闸正常"
 		if p := progressText(b.Progress); p != "" {
@@ -285,6 +286,14 @@ func gateResult(b beat, prev string) (result, bool) {
 		return r, false
 	}
 	return r, true
+}
+
+// gateServers 列心跳里的至多 5 台；更多时写总数（全部名单 round-stop、round-status 在面板机上自己读，不靠心跳）。
+func gateServers(b beat) string {
+	if b.GateCount > len(strings.Split(b.GateServer, ",")) {
+		return b.GateServer + " 等 " + strconv.Itoa(b.GateCount) + " 台（全部见 node-upgrade.sh round-status）"
+	}
+	return b.GateServer
 }
 
 // tokenOK 常量时间比较令牌；配置的令牌短于 32 字节一律不认。

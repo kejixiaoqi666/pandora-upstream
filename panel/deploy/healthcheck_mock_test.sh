@@ -500,6 +500,14 @@ rm -f "$MF/hb.args"; main_flow ''
 [ "$rc" -ne 0 ] && grep -q '节点放量暂停' <<<"$out" && grep -q 'gate=hold' "$MF/hb.args" \
   && grep -q 'gate_server=0190a0b1-0000-7000-8000-000000000002' "$MF/hb.args" \
   || fail "hold gate verdict (rc=$rc): $out $(cat "$MF/hb.args" 2>/dev/null)"
+# 暂停几十台（12-12 生产 34 台，整串 1257 字符，探测站整条心跳回 400）：gate_server 只带前 5 个（旧探测站至多收 200 字符），另带总数
+many="$(for i in $(seq 1 34); do printf '0190a0b1-0000-7000-8000-%012d\n' "$i"; done | paste -sd, -)"
+printf 'AT=%s\nVERDICT=hold\nBAD=\nHOLD=%s\nPROBLEMS=推进暂停：34 台没升成\n' "$(date +%s)" "$many" >"$MF/round/gate.env"
+rm -f "$MF/hb.args"; main_flow ''
+gs="$(grep -o 'gate_server=[^ ]*' "$MF/hb.args")"
+[ "$rc" -ne 0 ] && grep -q 'gate=hold' "$MF/hb.args" && grep -q 'gate_count=34' "$MF/hb.args" \
+  && [ "$gs" = "gate_server=$(cut -d, -f1-5 <<<"$many")" ] && [ "${#gs}" -le $((200 + 12)) ] \
+  || fail "hold gate with 34 servers (rc=$rc): $(cat "$MF/hb.args" 2>/dev/null)"
 rm -rf "$MF/round"
 # 节点取样：取过样、10 分钟没有新样本 → 告警；刚取过 → 不告警；没有轮次也不带 gate
 mkdir -p "$MF/round/samples"; : >"$MF/round/samples/h1.tsv"; touch -d '-20 minutes' "$MF/round/samples/h1.tsv"

@@ -19,17 +19,20 @@ import (
 
 // 心跳接收端：单独一个公开应用（私有应用收不到生产机发来的请求）。只认 /hb/<令牌>：
 //   POST status=ok|alert&problems=<条数>  记下这一次（生产 healthcheck.sh 每轮发）；可选 maint=<变更种类>（变更标记没到期时）、
-//        gate=ok|hold|bad 与 gate_server=<服务器 id,…>（节点轮次进行中时）、errs=<报错标签,…>（有新出现或变多的报错时），
+//        gate=ok|hold|bad 与 gate_server=<服务器 id,…>、gate_count=<总台数>（节点轮次进行中时）、errs=<报错标签,…>（有新出现或变多的报错时），
 //        upgrade=<单元名>,<版本>,<结局>（24 小时内的面板升级结果）、freeze=<种类>,<版本>,<冻结号>（面板发布冻结中），
 //        见 panel/deploy/healthcheck.sh
 //   GET                                   回最后一次（监控应用每分钟读；从没收到过回 {"received_at":"0001-…"}）
 // 节点放量时探测站经升过的节点真连（/hb/<令牌>/watch 与 /hb/<令牌>/nodes），见 probelog.go。
 // 令牌不对、别的路径一律 404，不回任何提示。
 
-// 心跳里可选字段的形状：变更种类是短小写词（panel、node-wave），服务器 id 逗号分隔
+// 心跳里可选字段的形状：变更种类是短小写词（panel、node-wave），服务器 id 逗号分隔。
+// healthcheck.sh 只发前 5 个 id（旧探测站只收 200 字符）、超过 5 台另带 gate_count；这里照收至多约 100 个 UUID，
+// 是给还没升级的面板机（发全部 id）留的：暂停或判坏几十台照样收下心跳，存时也截成前 5 个加总数
 var (
-	beatWord = regexp.MustCompile(`^[a-z-]{0,20}$`)
-	beatIDs  = regexp.MustCompile(`^[0-9A-Za-z_,-]{0,200}$`)
+	beatWord  = regexp.MustCompile(`^[a-z-]{0,20}$`)
+	beatIDs   = regexp.MustCompile(`^[0-9A-Za-z_,-]*$`) // 另限 4000 字符（Go 正则的重复次数至多 1000）
+	beatCount = regexp.MustCompile(`^([0-9]{1,5})?$`)
 	// 报错标签：err-<12 位十六进制>，逗号分隔，至多 20 个（healthcheck.sh 只发这么多）
 	beatErrs = regexp.MustCompile(`^(err-[0-9a-f]{12}(,err-[0-9a-f]{12}){0,19})?$`)
 	// round 是 24 小时内收轮的节点端版本（v 开头）
@@ -86,7 +89,7 @@ func (s *hbServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(b)
 	case http.MethodPost:
-		r.Body = http.MaxBytesReader(w, r.Body, 1024)
+		r.Body = http.MaxBytesReader(w, r.Body, 8192)
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "bad form", http.StatusBadRequest)
 			return
@@ -95,16 +98,21 @@ func (s *hbServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		n, err := strconv.Atoi(r.PostForm.Get("problems"))
 		maint, gate, gateServer := r.PostForm.Get("maint"), r.PostForm.Get("gate"), r.PostForm.Get("gate_server")
 		errs, round, progress := r.PostForm.Get("errs"), r.PostForm.Get("round"), r.PostForm.Get("progress")
-		upgrade, freeze := r.PostForm.Get("upgrade"), r.PostForm.Get("freeze")
+		upgrade, freeze, gateCount := r.PostForm.Get("upgrade"), r.PostForm.Get("freeze"), r.PostForm.Get("gate_count")
 		if (status != "ok" && status != "alert") || err != nil || n < 0 || n > 10000 ||
-			!beatWord.MatchString(maint) || (gate != "" && gate != "ok" && gate != "hold" && gate != "bad") || !beatIDs.MatchString(gateServer) ||
+			!beatWord.MatchString(maint) || (gate != "" && gate != "ok" && gate != "hold" && gate != "bad") || !beatIDs.MatchString(gateServer) || len(gateServer) > 4000 || !beatCount.MatchString(gateCount) ||
 			!beatErrs.MatchString(errs) || !beatRound.MatchString(round) || !beatProgress.MatchString(progress) ||
 			!beatUpgrade.MatchString(upgrade) || !beatFreeze.MatchString(freeze) {
 			http.Error(w, "bad heartbeat", http.StatusBadRequest)
 			return
 		}
+		gc, _ := strconv.Atoi(gateCount)
+		// 只存前 5 个加总数：监控端回读心跳至多 4096 字节，整串几十台存下去会读不全
+		if ids := strings.Split(gateServer, ","); len(ids) > 5 {
+			gc, gateServer = max(gc, len(ids)), strings.Join(ids[:5], ",")
+		}
 		s.mu.Lock()
-		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n, Maint: maint, Gate: gate, GateServer: gateServer, Errs: errs, Round: round, Progress: progress,
+		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n, Maint: maint, Gate: gate, GateServer: gateServer, GateCount: gc, Errs: errs, Round: round, Progress: progress,
 			Upgrade: upgrade, Freeze: freeze}
 		b, _ := json.Marshal(s.last)
 		s.mu.Unlock()

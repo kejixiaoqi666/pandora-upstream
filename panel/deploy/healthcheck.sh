@@ -302,7 +302,7 @@ fi
 # 探测站这段时间不推页面与心跳的翻转（升级本来就会停服、节点重连），但 gate=bad 照推。
 # 节点轮次进行中（node-round.sh 的 round.env 在）时心跳带 gate=ok|hold|bad：判坏（硬故障，值班退回）、暂停（影响用户的数字
 # 下滑或取不到样本，值班复核）、或 5 分钟没跑（面板机重启过、定时器没了，算 bad）都记一条告警，gate_server 是判坏或暂停的
-# 服务器 id（逗号分隔，健康闸没跑时为空）。node-round.sh 平时也每分钟取样（改健康闸前拿 7 天数据重放）：取过样、最近 10 分钟
+# 服务器 id（逗号分隔，健康闸没跑时为空；心跳里只带前 5 个，多了另带 gate_count，见 send_heartbeat）。node-round.sh 平时也每分钟取样（改健康闸前拿 7 天数据重放）：取过样、最近 10 分钟
 # 却没有新样本时记一条告警（定时器没了），不进心跳的 gate。
 CHANGE_MARKER="${HEALTHCHECK_CHANGE_MARKER:-/var/lib/pandora-upgrade/change-in-progress}"
 ROUND_DIR="${HEALTHCHECK_ROUND_DIR:-/var/lib/pandora-node-round}"
@@ -379,7 +379,7 @@ fi
 
 #--- 心跳 ---
 # deploy.env 设了 PANDORA_HEARTBEAT_URL 时，每一轮（OK 与告警都发）给外部探测站报一次「我还活着」：
-# 正文 status=ok|alert&problems=<条数>，另带上面的 maint、gate、gate_server、round、progress、upgrade、freeze（有才带），不带告警文案。探测站超过约 25 分钟没收到就报「生产机失联」，
+# 正文 status=ok|alert&problems=<条数>，另带上面的 maint、gate、gate_server（与 gate_count）、round、progress、upgrade、freeze（有才带），不带告警文案。探测站超过约 25 分钟没收到就报「生产机失联」，
 # 补上整机宕机、断网时本巡检自己发不出告警的那个洞。地址里带令牌：经 curl 的标准输入配置（-K -）传，
 # 不进命令行参数。发不出去只往 journal 写一行（不进 health.log：check.sh 看它的末行是不是 OK），
 # 不改本轮结论与退出码；探测站那边会因为收不到而报
@@ -416,7 +416,14 @@ send_heartbeat() {
   [ -z "$PROGRESS" ] || extra+=(--data-urlencode "progress=$PROGRESS")
   [ -z "$UPGRADE_RESULT" ] || extra+=(--data-urlencode "upgrade=$UPGRADE_RESULT")
   [ -z "$FREEZE" ] || extra+=(--data-urlencode "freeze=$FREEZE")
-  [ "$GATE" = ok ] || [ -z "$GATE" ] || extra+=(--data-urlencode "gate_server=$GATE_SERVER")
+  # 判坏、暂停的服务器只带前 5 个，超过 5 台另带 gate_count=<总台数>：本版之前的探测站只收 200 字符（约 5 个 UUID），
+  # 整串几十台会让整条心跳回 400（误报生产机失联，gate 也丢）；全部名单 round-stop、round-status 在本机读 gate.env
+  if [ "$GATE" = hold ] || [ "$GATE" = bad ]; then
+    local ids=()
+    IFS=, read -ra ids <<<"$GATE_SERVER"
+    extra+=(--data-urlencode "gate_server=$(IFS=,; printf '%s' "${ids[*]:0:5}")")
+    [ "${#ids[@]}" -le 5 ] || extra+=(--data-urlencode "gate_count=${#ids[@]}")
+  fi
   if ! printf 'url = "%s"\n' "$url" \
       | curl -sS -f -m 10 -K - -X POST \
           --data-urlencode "status=$1" \

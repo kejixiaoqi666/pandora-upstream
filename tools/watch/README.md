@@ -26,7 +26,7 @@
 | 节点（`node_subscription` 那条订阅里、过了 `node_include` / `node_exclude` 的每个节点） | 30 分钟（5 分钟） | 2 | 官方 mihomo 完整握手后经节点打开 `node_test_url`。只记在状态页与事件、一律不推送（Telegram、值班插件都不推；xiaobai 12-12 定：节点机器停机、断网、线路与后台填的配置不归开发管，根 AGENTS.md「职责划分」。版本弄坏节点由下面的健康闸与面板机上的「节点集体失联」报）。从没通过的节点变异常时状态页也不算翻转（从探测站这个位置本来就连不到的线路） |
 | 生产机心跳 | 1 分钟 | 1 | 25 分钟内收到过，且那一轮是 `status=ok`；接收端没有记录时为「待定」、不报 |
 | 插件 webhook（`hook:alerts` 值班告警入口，配了 `WATCH_AMP_WEBHOOK_URL` 才有；`hook:handoff` 交升级入口，配了 `WATCH_HANDOFF_URL` 才有） | 30 分钟（5 分钟；每次 ping 都会叫醒宿主线程的 orb，不再密） | 2 | 签好名的 `kind=ping` POST 回 2xx。宿主线程被归档时地址回 404，告警或交接整条路会悄悄断掉，这一项经 Telegram 告诉人、不靠 Amp；变更进行中照查 |
-| 节点轮次健康闸（`gate`，只在节点轮次进行中有） | 1 分钟 | 1 | 心跳里 `gate=ok`。`gate=bad` 带 `gate_server` 时值班跑 `node-upgrade.sh round-stop`，不带（健康闸 5 分钟没跑）时跑 `round-status`；`gate=hold`（放量暂停）时值班复核后 `round-resume` 或 `round-stop`；轮次结束、心跳里不再有 `gate` 时记恢复 |
+| 节点轮次健康闸（`gate`，只在节点轮次进行中有） | 1 分钟 | 1 | 心跳里 `gate=ok`。`gate=bad` 带 `gate_server`（告警里列至多 5 台和总数，全部名单看 `round-status`）时值班跑 `node-upgrade.sh round-stop`，不带（健康闸 5 分钟没跑）时跑 `round-status`；`gate=hold`（放量暂停）时值班复核后 `round-resume` 或 `round-stop`；轮次结束、心跳里不再有 `gate` 时记恢复 |
 
 **变更进行中**：最近一次心跳（25 分钟内）带 `maint=<panel|node-wave>` 时，页面、证书、订阅、节点与心跳本身变坏一律不记不推（面板升级会停服、节点升级会重连），健康闸照推；变更标记由 `upgrade.sh` 与 `node-round.sh` 写在面板机上，到期或删掉后下一次心跳就不带了。心跳每 10 分钟一次，变更开始后到下一次心跳之间的翻转照常推。
 
@@ -111,7 +111,7 @@
 ## 心跳（生产 → 心跳接收端）
 
 生产 `/etc/pandora/deploy.env` 的 `PANDORA_HEARTBEAT_URL=https://<心跳应用>.onamp.dev/hb/<WATCH_HEARTBEAT_TOKEN>`。
-`healthcheck.sh` 每一轮 POST `status=ok|alert&problems=<条数>`（不带告警文案），变更标记没到期时另带 `maint=<种类>`，节点轮次进行中带 `gate=ok|hold|bad` 与判坏、暂停时的 `gate_server=<服务器 id,…>`，有新出现或变多的报错时带 `errs=<err-<12 位>,…>`（至多 20 个），轮次进行中带 `progress=<版本>,<第几步>,<绿灯分钟>,<下一步 epoch 秒>`（状态页健康闸那一行显示进度），24 小时内收过轮时带 `round=<节点端版本>`，24 小时内有面板升级结果时带 `upgrade=<单元名>,<版本>,<结局>`，发布冻结中带 `freeze=<种类>,<版本>,<冻结号>`（过渡期也收没有冻结号的两段旧格式）（形状不对整条回 400），地址只经 curl 的标准输入传。
+`healthcheck.sh` 每一轮 POST `status=ok|alert&problems=<条数>`（不带告警文案），变更标记没到期时另带 `maint=<种类>`，节点轮次进行中带 `gate=ok|hold|bad` 与判坏、暂停时的 `gate_server=<服务器 id,…>`（只带前 5 个，超过 5 台另带 `gate_count=<总台数>`；探测站也照收旧版发来的整串，至多约 100 个 id），有新出现或变多的报错时带 `errs=<err-<12 位>,…>`（至多 20 个），轮次进行中带 `progress=<版本>,<第几步>,<绿灯分钟>,<下一步 epoch 秒>`（状态页健康闸那一行显示进度），24 小时内收过轮时带 `round=<节点端版本>`，24 小时内有面板升级结果时带 `upgrade=<单元名>,<版本>,<结局>`，发布冻结中带 `freeze=<种类>,<版本>,<冻结号>`（过渡期也收没有冻结号的两段旧格式）（形状不对整条回 400），地址只经 curl 的标准输入传。
 接收端回 204；令牌不对回 404；`GET` 同一地址回最后一次（从没收到过时 `received_at` 是零值）。
 
 ## 状态页
