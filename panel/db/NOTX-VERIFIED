@@ -1,0 +1,3 @@
+# 不在事务里的迁移（-- +goose NO TRANSACTION）的专项验证登记，一行一个：<文件名> <sha256> <Go 测试名>
+# 测试在 panel/db/migrations/*_test.go，证明中断后重跑 Up 能完成、可重复执行、上一个 Release 的程序跑得了（new-migration skill）。
+# 守卫是 .github/scripts/migrations-notx.sh（CI 在合入前核）；release.sh 按这张表判登记过的能升。已发布的迁移不改，补登记即可。

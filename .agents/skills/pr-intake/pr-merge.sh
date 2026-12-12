@@ -2,11 +2,21 @@
 # 外部 PR 合进 dev 与登记跟进线程一步做完（pr-intake skill「合」；xiaobai 12-12 定：外部贡献与自己开发共用一条上线跟踪，
 # 不再靠 AI 逐条写尾注、补名单）。只读 PR 的元数据、不 checkout、不跑 PR 里的任何东西。
 #
-#   pr-merge.sh merge <PR号> <头 sha H> <跟进线程> <一句话说明>
-#       PR 指向 dev、还开着、头仍是 H 才 squash 合并（--match-head-commit），正文末行写跟进线程的 Amp-Thread-ID；
+#   pr-merge.sh merge <PR号> <头 sha H> <跟进线程> <一句话说明> <审查记录文件> [--owner-ok]
+#       合并前逐项核对，任一不满足就什么都不做（12-12 定：不靠 AI 记得等 CI，dev 也没有必需状态检查）：
+#         - PR 还开着、指向 dev、头仍是 H；
+#         - 必跑的 CI：按 PR 改的文件与 origin/dev 上各 workflow 的触发条件（.github/scripts/required-workflows.sh，
+#           用 dev 上的定义，PR 自己改的触发条件不算数）算出该跑的 workflow，每个在 H 上都有 pull_request 的 run、已跑完、
+#           结论 success / skipped / neutral；H 上别的 run 也不能有没过的；
+#         - 审查记录：第一行 `review <H> ok`（独立审查对这个头没有致命问题），第二行 `rule <依据>`（这个修复对照的已有
+#           产品规则：文档、规则文件、issue 里的原话出处）；
+#         - 改到权限边界或执行环境（SENSITIVE_RE：CI、钩子、skill 与规则、部署脚本、认证与权限模块、密钥）的，
+#           只有本人在线程里说了「合」才带 --owner-ok 合。
+#       然后 squash 合并（--match-head-commit），正文末行写跟进线程的 Amp-Thread-ID；
 #       合完用 release.sh track 推 track/<合并提交前 12 位>/<线程> 登记（尾注丢了也找得到），再跑一次 reconcile。
 #       已经合过的（上次中途断了）跳过合并、照样登记。最后一行 `merged <合并提交> <线程>`。
-#       退出码：0 合了并登记好；2 头不是 H、不指向 dev 或已关闭（什么都没做）；1 出错；3 合了、登记好，但 reconcile 查出别的缺口。
+#       退出码：0 合了并登记好；2 头不是 H、不指向 dev 或已关闭；4 必跑的 CI 不齐、没跑完或没过；5 审查记录不对、
+#       或碰了敏感位置又没有 --owner-ok（2、4、5 都什么都没做）；1 出错；3 合了、登记好，但 reconcile 查出别的缺口。
 #   pr-merge.sh reconcile
 #       只读对账：dev 上 track 记法以来（release.sh 的 TRACK_SINCE）改了发布包、却既没有 Amp-Thread-ID 尾注也没有 track/
 #       登记的提交，每行「<提交前 12 位> <PR 号或 -> <标题>」。有缺口退出码 3，没有 0。
@@ -17,10 +27,71 @@ cd "$(git rev-parse --show-toplevel)"
 die() { echo "pr-merge: $*" >&2; exit 1; }
 REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 RS="$(mktemp)"
+RW="$(mktemp)"
 BODY="$(mktemp)"
-trap 'rm -f -- "$RS" "$BODY"' EXIT
+trap 'rm -f -- "$RS" "$RW" "$BODY"' EXIT
 git fetch -q origin dev --tags
 git show origin/dev:.agents/skills/release/release.sh >"$RS"
+git show origin/dev:.github/scripts/required-workflows.sh >"$RW"
+# 权限边界与执行环境：CI、钩子、agent 的 skill 与规则、部署与安装脚本、扫描规则、认证与权限、密钥派生
+SENSITIVE_RE='^(\.github/|\.githooks/|\.agents/|\.amp/|panel/deploy/|(.*/)?AGENTS\.md$|\.gitleaks\.toml$|panel/internal/module/(auth|identity|access|security)/|panel/internal/pkg/(authn|jwtx|crypto)/|proto/|nodeapi/)'
+
+# 合并前的三项核对（PR 号、H）：不过就打印原因并以对应退出码结束
+precheck() {
+  local pr="$1" h="$2" review="$3" owner_ok="$4" files fj req runs bad sens info hrepo hbranch nfiles same since
+  info="$(gh pr view "$pr" -R "$REPO" --json headRepositoryOwner,headRepository,headRefName,changedFiles \
+    --jq '"\(.headRepositoryOwner.login)/\(.headRepository.name) \(.headRefName) \(.changedFiles)"')" || die "读不到 #$pr 的来源分支"
+  read -r hrepo hbranch nfiles <<<"$info"
+  # 改名的同时看新旧两个路径（把敏感文件挪到普通目录，旧路径的删除也算碰了它）；条数对不上 changedFiles（API 上限 3000）就拒绝
+  # 一次读出来，每个文件一行 JSON（路径里的换行被转义，按对象数核对，不会凑数）
+  fj="$(gh api --paginate "repos/$REPO/pulls/$pr/files?per_page=100" --jq '.[] | [.filename, (.previous_filename // empty)] | @json')" \
+    || die "读不到 #$pr 改了哪些文件"
+  [ -n "$fj" ] || die "#$pr 没有改动的文件"
+  [ "$(grep -c . <<<"$fj")" = "$nfiles" ] || { echo "pr-merge: #$pr 的文件清单读不全（GitHub 报 $nfiles 个），不合" >&2; exit 4; }
+  ! jq -e -s 'any(.[][]; test("[\n\r]"))' <<<"$fj" >/dev/null || { echo "pr-merge: #$pr 有带换行的文件名，不合" >&2; exit 5; }
+  files="$(jq -r '.[]' <<<"$fj" | sort -u)"
+  sens="$(grep -E "$SENSITIVE_RE" <<<"$files" || true)"
+  if [ -n "$sens" ] && [ "$owner_ok" != 1 ]; then
+    echo "pr-merge: #$pr 改到了权限边界或执行环境，不自动合（要本人在线程里说「合」再带 --owner-ok）：$(paste -sd, - <<<"$sens")" >&2; exit 5
+  fi
+  [ -r "$review" ] || { echo "pr-merge: 没有审查记录文件 $review" >&2; exit 5; }
+  [ "$(sed -n 1p "$review")" = "review $h ok" ] \
+    || { echo "pr-merge: 审查记录第一行要是「review $h ok」（审的是这个头、没有致命问题），实际：$(sed -n 1p "$review")" >&2; exit 5; }
+  [[ "$(sed -n 2p "$review")" =~ ^rule\ .{4,} ]] \
+    || { echo "pr-merge: 审查记录第二行要是「rule <对照的已有产品规则出处>」：没有已定的规则就是新产品决策，要本人定" >&2; exit 5; }
+  req="$( { echo @pr; printf '%s\n' "$files"; } | bash "$RW" pull_request origin/dev | awk '{print $1}')" || die "算不出必跑的 workflow"
+  # run 要绑定到这个 PR（同一个 H 在别的 PR、指向别的分支时的结论不能互认：pull_request 测的是与目标分支合成的提交）：
+  # 同仓库的 PR 看 run 的 pull_requests 里有这个号、目标是 dev；fork 的 pull_requests 是空的，要来源仓库与分支对上、这个来源
+  # 分支只开过这一个 PR，并且 run 晚于最后一次改目标分支
+  same="$(gh api "repos/$REPO/pulls?state=all&head=${hrepo%%/*}:${hbranch}&per_page=100" --jq 'length')" || die "读不到同一来源分支的 PR"
+  since="$(gh api --paginate "repos/$REPO/issues/$pr/timeline?per_page=100" --jq '.[] | select(.event == "base_ref_changed") | .created_at' | sort | tail -n 1)" \
+    || die "读不到 #$pr 的时间线"
+  runs="$(gh api --paginate "repos/$REPO/actions/runs?head_sha=$h&event=pull_request&per_page=100" \
+    --jq '.workflow_runs[] | {f: (.path | split("@")[0] | split("/") | last), status, conclusion, created_at, html_url,
+          prs: [.pull_requests[]? | {number, base: .base.ref}], hrepo: .head_repository.full_name, hbranch: .head_branch}')" \
+    || die "读不到 $h 上的 CI run（查不到不等于通过）"
+  # 同仓库的 PR 只认关联到本 PR 的 run；空关联的兜底只给 fork。改目标分支同一秒建的 run 分不出先后，不认（严格晚于）
+  runs="$(jq -c --argjson pr "$pr" --arg hrepo "$hrepo" --arg hbranch "$hbranch" --arg same "$same" --arg since "${since:-}" \
+      --arg fork "$([ "$hrepo" = "$REPO" ] && echo 0 || echo 1)" '
+      select(.created_at > $since)
+      | select(any(.prs[]; .number == $pr and .base == "dev")
+               or ($fork == "1" and .prs == [] and $same == "1" and .hrepo == $hrepo and .hbranch == $hbranch))' <<<"$runs")" \
+    || die "筛 $h 上的 run 时出错"
+  # 每个 workflow 取最新的一次
+  runs="$(jq -s 'group_by(.f) | map(sort_by(.created_at) | last)' <<<"$runs")"
+  bad="$(jq -r --arg req "$req" '
+      ($req | split("\n") | map(select(length > 0))) as $r
+      | ([ $r[] as $w | select(any(.[]; .f == $w) | not) | "没有 run：\($w)" ]
+         + [ .[] | select(.status != "completed") | "没跑完：\(.f) \(.html_url)" ]
+         + [ .[] | select(.status == "completed" and (.conclusion as $c | ["success","skipped","neutral"] | index($c) | not))
+                 | "没过（\(.conclusion)）：\(.f) \(.html_url)" ])[]' <<<"$runs")"
+  if [ -n "$bad" ]; then
+    printf 'pr-merge: %s 上必跑的 CI 不齐或没全绿，不合（第一次贡献的人的 Actions 可能要在 GitHub 上批准才跑）：\n' "$h" >&2
+    printf '  %s\n' "$bad" >&2
+    exit 4
+  fi
+  echo "核对通过：必跑 $(paste -sd, - <<<"$req") 在 $h 上都绿；审查记录对得上$([ -z "$sens" ] || echo "；本人同意合敏感位置")" >&2
+}
 
 reconcile() {
   local since base line c t pr rc=0
@@ -42,8 +113,10 @@ reconcile() {
 
 case "${1:-}" in
   merge)
-    [ $# -eq 5 ] || die "用法：pr-merge.sh merge <PR号> <头 sha> <跟进线程> <一句话说明>"
-    pr="$2" h="$3" note="$5"
+    [ $# -eq 6 ] || { [ $# -eq 7 ] && [ "$7" = --owner-ok ]; } \
+      || die "用法：pr-merge.sh merge <PR号> <头 sha> <跟进线程> <一句话说明> <审查记录文件> [--owner-ok]"
+    pr="$2" h="$3" note="$5" review="$6" owner_ok=0
+    [ "${7:-}" != --owner-ok ] || owner_ok=1
     t="$(printf '%s' "$4" | grep -oE 'T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -n 1 || true)"
     [[ "$pr" =~ ^[0-9]+$ ]] || die "PR 号要是数字"
     [[ "$h" =~ ^[0-9a-f]{40}$ ]] || die "头 sha 要写全 40 位"
@@ -57,6 +130,7 @@ case "${1:-}" in
       [ "$state" = OPEN ] || { echo "pr-merge: #$pr 是 $state，不合" >&2; exit 2; }
       [ "$base" = dev ] || { echo "pr-merge: #$pr 指向 $base，先 gh pr edit $pr --base dev" >&2; exit 2; }
       [ "$head" = "$h" ] || { echo "pr-merge: #$pr 的头已是 $head，不是审过的 $h：先审新增的 diff" >&2; exit 2; }
+      precheck "$pr" "$h" "$review" "$owner_ok"
       printf '%s\n\nAmp-Thread-ID: https://ampcode.com/threads/%s\n' "$note" "$t" >"$BODY"
       # 合并前紧挨着再读一次指向（--match-head-commit 只管头、不管指向）
       [ "$(gh pr view "$pr" -R "$REPO" --json baseRefName --jq .baseRefName)" = dev ] \
@@ -83,5 +157,5 @@ case "${1:-}" in
     echo "merged $merged $t"
     exit "$rc" ;;
   reconcile) reconcile ;;
-  *) sed -n '2,15p' "$0" >&2; exit 64 ;;
+  *) sed -n '2,25p' "$0" >&2; exit 64 ;;
 esac

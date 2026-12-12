@@ -132,7 +132,7 @@ CI 只以 GitHub Actions 为准。
    bash .agents/skills/prod-ops/deploy.sh fault <故障版本> '<一行原因>'          # 只在运维项目的一次性线程里跑
    ```
 
-   记法（核验记录的格式由 release skill「核验结果」管）：`bash /tmp/release.sh verified <提交> <panel|pdnd> <生效版本> <结果> <本线程> '<一句结论与数字>'`，一个提交、一个对象各一条，同一组以最新的一条为准；`no-traffic`、`collect-failed` 也记，日程到了再记一条新的。release.sh 的用法提示还是旧的 `<版本> <线程> <一句结论>` 时（新记法还没合进 dev），只在结果是 `ok` 时用旧写法记，别的结果先只写进本线程的回复。上线超过 2 小时还没有 `ok` 的，release-watch 会查出来，核验接手运行先追问本线程，不可用就由它接手（release skill「核验结果」）。
+   记法（核验记录的格式由 release skill「核验结果」管）：`bash /tmp/release.sh verified <提交> <panel|pdnd> <生效版本> <结果> <本线程> '<一句结论与数字>'`，一个提交、一个对象各一条，同一组以最新的一条为准；`no-traffic`、`collect-failed` 也记，日程到了再记一条新的。上线超过 2 小时还没有 `ok` 的，release-watch 会查出来，核验接手运行先追问本线程，不可用就由它接手（release skill「核验结果」）。
 5. 记完在本线程回一句结论（结果、版本、看了什么、数字），不发给升级线程。`ok` 就停下；其余照上表接着做。停下时不归档、不 snooze（之后回滚、节点那一侧的通知还要送得到，根 AGENTS.md「常驻任务与自动化」第 4 条）。改了节点端的，面板一侧核完后，收到节点轮次的通知再对 `pdnd` 那一条核一遍（只看收轮时仍在新版上的机器）。
 
 ### 核验方法

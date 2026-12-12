@@ -43,6 +43,10 @@ on:
       - ".agents/skills/verify/verify-release*.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
+      - ".github/scripts/release-gate*.sh"
+      - ".github/scripts/migrations-notx*.sh"
+      - "panel/db/NOTX-VERIFIED"
+      - ".github/scripts/required-workflows.sh"
       - ".github/actions/go-cache/**"
       - ".github/actions/branch-cache/**"
       - "!**/*.md"
@@ -76,6 +80,10 @@ on:
       - ".agents/skills/verify/verify-release*.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
+      - ".github/scripts/release-gate*.sh"
+      - ".github/scripts/migrations-notx*.sh"
+      - "panel/db/NOTX-VERIFIED"
+      - ".github/scripts/required-workflows.sh"
       - ".github/actions/go-cache/**"
       - ".github/actions/branch-cache/**"
       - "!**/*.md"
@@ -96,7 +104,7 @@ defaults:
 
 jobs:
   # 面板机迁移前按清单核库里已执行的迁移（goose 只记号），已发布的迁移改了，之后的升级会被拒、确认变量也放不过。
-  # 基准是带 MIGRATE-MANIFEST 的最近一个 v* 标签，还没有就跳过；要完整历史与标签
+  # 基准是带 MIGRATE-MANIFEST 的最近一个 v* 标签，还没有就跳过；要完整历史与标签。同一个 job 核不在事务里的迁移有登记
   released-migrations-frozen:
     name: Released migrations unchanged (only higher numbers added)
     runs-on: ubuntu-latest
@@ -108,6 +116,11 @@ jobs:
         run: bash .github/scripts/migrations-frozen_test.sh
       - name: Compare migrations with the latest release that ships MIGRATE-MANIFEST
         run: bash .github/scripts/migrations-frozen.sh
+      # 不在事务里的迁移要先在 panel/db/NOTX-VERIFIED 登记专项验证，拦在合入前（不等出包后升级时才拒）
+      - name: Non-transactional migration guard contract
+        run: bash .github/scripts/migrations-notx_test.sh
+      - name: Non-transactional migrations are registered with a verification test
+        run: bash .github/scripts/migrations-notx.sh
 
   deploy-mock-tests:
     name: Deploy script mock tests and Redis hardening block on supported versions
@@ -252,6 +265,9 @@ jobs:
       # 外部 PR 合并与登记跟进线程一步做完、合后对账（pr-intake skill）
       - name: Run pr-merge_test.sh
         run: bash .agents/skills/pr-intake/pr-merge_test.sh
+      # 发版绿灯闸：查询失败不当绿、按改动算必跑清单、没启动的补跑（一次性 git 仓库与假 gh）
+      - name: Run release-gate_test.sh
+        run: bash .github/scripts/release-gate_test.sh
 
   # 节点在线升级脚本：登不进后台就停、各种结局的退出码、口令只走标准输入（假 ssh 扮面板机与节点机）；
   # 节点轮次在面板机上的一半（变更标记、锁定节点升级包、健康闸的判据）

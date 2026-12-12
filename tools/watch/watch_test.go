@@ -589,14 +589,16 @@ func TestHeartbeatRoundWakesOncePerVersion(t *testing.T) {
 
 // 发版兜底：读 release-watch 最近一次成功 run 的「结论」步骤；ready 同一个提交连续两次 run 才叫醒一次，中间隔了 none 重新数；
 // stuck 一次就叫；同一个 run 不重复看，同一个结论不重复叫。同一个 run 的「核验」步骤 unverified 一次就叫（kind verify，
-// 与 release 分两条告警），同一个结论不重复叫，换了版本再叫；没有核验步骤（main 上还是旧 workflow）不叫
+// 与 release 分两条告警），同一个结论不重复叫，换了版本再叫；没有核验步骤（main 上还是旧 workflow）不叫。
+// 核验 error 推 verify-error（不当 none），恢复后再坏再推；最近一次成功的 run 超过 2 小时（兜底停了）也推 verify-error，同一段停摆一次
 func TestReleaseWatchWakes(t *testing.T) {
 	var runID int64
+	var runAt time.Time
 	var verdict, verify string
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/repos/o/r/actions/workflows/release-watch.yml/runs" && r.URL.Query().Get("status") == "success":
-			fmt.Fprintf(w, `{"workflow_runs":[{"id":%d}]}`, runID)
+			fmt.Fprintf(w, `{"workflow_runs":[{"id":%d,"created_at":%q}]}`, runID, runAt.Format(time.RFC3339))
 		case r.URL.Path == fmt.Sprintf("/repos/o/r/actions/runs/%d/jobs", runID):
 			steps := fmt.Sprintf(`{"name":"release.sh plan","conclusion":"success"},{"name":"结论 %s","conclusion":"success"}`, verdict)
 			if verify != "" {
@@ -615,11 +617,22 @@ func TestReleaseWatchWakes(t *testing.T) {
 			return
 		}
 		var a Alert
-		if err := json.Unmarshal(body, &a); err != nil || len(a.Changes) != 1 ||
-			a.Changes[0].Kind != map[bool]string{true: "verify", false: "release"}[strings.HasPrefix(a.Changes[0].Message, "unverified:")] {
+		err := json.Unmarshal(body, &a)
+		kind := "release"
+		if err == nil && len(a.Changes) == 1 {
+			switch m := a.Changes[0].Message; {
+			case strings.HasPrefix(m, "unverified:"):
+				kind = "verify"
+			case strings.HasPrefix(m, "error"):
+				kind = "verify-error"
+			}
+		}
+		if err != nil || len(a.Changes) != 1 || a.Changes[0].Kind != kind {
 			t.Errorf("release alert: %+v %v", a, err)
 		}
-		woke = append(woke, a.Changes[0].Message)
+		// verify-error 的消息「error：原因」只比冒号前
+		head, _, _ := strings.Cut(a.Changes[0].Message, "：")
+		woke = append(woke, head)
 	}))
 	defer hook.Close()
 	ctl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
@@ -654,9 +667,19 @@ func TestReleaseWatchWakes(t *testing.T) {
 		{12, "none", "unverified:v2026.12.2", ""}, // 叫过了
 		{13, "none", "unverified:v2026.12.3", "unverified:v2026.12.3"},
 		{14, "none", "unverified:v;rm", ""}, // 形状不对的不认
+		{15, "none", "error", "error"},
+		{16, "none", "error", ""}, // 叫过了
+		{17, "none", "none", ""},  // 恢复
+		{18, "none", "error", "error"},
+		{0, "", "", ""},      // 读不到成功的 run：2 小时内不叫
+		{0, "", "", ""},      // 2 小时
+		{0, "", "", "error"}, // 超过 2 小时：兜底停了
+		{0, "", "", ""},      // 同一段停摆只叫一次
+		{19, "none", "none", ""},
 	} {
 		runID, verdict, verify, woke = s.run, s.verdict, s.verify, nil
 		now = now.Add(time.Hour)
+		runAt = now
 		m.tick(context.Background())
 		if got := strings.Join(woke, ","); got != s.want {
 			t.Fatalf("step %d (run %d %s): woke %q, want %q", i, s.run, s.verdict, got, s.want)

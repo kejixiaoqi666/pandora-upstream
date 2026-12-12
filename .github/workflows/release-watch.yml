@@ -10,7 +10,7 @@ name: Release watch
 #                    发布冻结挡着（release.sh frozen）不算没人接，冻结由值班插件当场叫人。stuck 同样不算记了正常等待
 #                    （prod-wait/，release.sh wait）没到期与冻结挡着的
 # 探测站（tools/watch）读最近一次成功的 run：ready 连续两次、stuck 与 unclaimed 一次，就推 Telegram 与值班告警，值班插件
-# 开线程接手并 notify_user（release skill「兜底」）。另一步「核验 <结论>」是上线核验的缺口（none 或 unverified:<版本>，
+# 开线程接手并 notify_user（release skill「兜底」）。另一步「核验 <结论>」是上线核验（none、unverified:<版本> 或 error，
 # 见那一步的注释）。本 workflow 不发版、不打标签、不推送。
 on:
   schedule:
@@ -91,22 +91,31 @@ jobs:
           echo "verdict=$verdict" >>"$GITHUB_OUTPUT"
       - name: 结论 ${{ steps.plan.outputs.verdict }}
         run: echo "${{ steps.plan.outputs.verdict }}"
-      # 上线后的核验（xiaobai 12-12 定：外部 PR 与自己开发共用一条上线跟踪）：上了生产超过 2 小时、改了发布包的提交，
-      # 跟进线程还没记核验结果（checked/ 标签）的，结论 unverified:<缺口里最新的版本>；探测站据此推一条 verify 告警，
-      # 值班插件在开发项目开一次核验接手运行（release skill「核验结果」）。读不到也只记 none，不把这次 run 弄红
+      # 上线后的核验（xiaobai 12-12 定：外部 PR 与自己开发共用一条上线跟踪）：面板（prod/）或节点（node/）上生效超过 2 小时、
+      # 还没有 ok 核验结果的提交与对象（release skill「核验结果」）。结论三态，不混（12-12 定：查不到不等于正常）：
+      #   none              全部核过（release.sh unverified 退出码 3）
+      #   unverified:<版本> 有人没核验（退出码 0，版本取缺口里最新的）：探测站推 verify，值班插件开核验接手
+      #   error             核验程序出错（别的退出码），隔 20 秒重试，3 次都错才报：探测站推 verify-error，值班插件按归开发开修复线程
+      # 本步骤自己不失败：探测站只读成功的 run，run 红了等于没有结论
       - name: release.sh unverified
         id: verify
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set +e
-          out="$(bash .agents/skills/release/release.sh unverified 2>/dev/null)"
-          code=$?
-          set -e
-          printf '%s\n' "$out"
-          verdict=none
-          [ "$code" != 0 ] || verdict="unverified:$(tail -n 1 <<<"$out" | awk '{print $1}')"
-          [[ "$verdict" =~ ^(none|unverified:[0-9A-Za-z.]{1,40})$ ]] || verdict=none
+          verdict=error
+          for i in 1 2 3; do
+            set +e
+            out="$(bash .agents/skills/release/release.sh unverified)"
+            code=$?
+            set -e
+            printf '%s\n' "$out"
+            case "$code" in
+              3) verdict=none; break ;;
+              0) v="$(awk '{print $1}' <<<"$out" | sort -V | tail -n 1)"; verdict="unverified:$v"; break ;;
+              *) echo "::warning::release.sh unverified 第 $i 次出错（退出码 $code）"; [ "$i" = 3 ] || sleep 20 ;;
+            esac
+          done
+          [[ "$verdict" =~ ^(none|error|unverified:[0-9A-Za-z.]{1,40})$ ]] || verdict=error
           echo "verdict=$verdict" >>"$GITHUB_OUTPUT"
       - name: 核验 ${{ steps.verify.outputs.verdict }}
         run: echo "${{ steps.verify.outputs.verdict }}"

@@ -111,6 +111,6 @@ make down
 ## 坑
 
 - **二进制往返在全部测试之后跑**：test job 的「Migration round trip through the binary」与 Tests 共用一个库，库里有各包测试留下的数据，`migrate down` 只退最后一个迁移。最后一个迁移的 Down 若带数据守卫，会被测试数据触发；守卫只拦真正放不下的行，别写成「表里有行就拒绝」。
-- goose 默认每个文件一个事务。`-- +goose NO TRANSACTION` 的文件每条语句单独提交，中途失败会留下半成品（如 INVALID 索引），Up 要能重入。
+- goose 默认每个文件一个事务。`-- +goose NO TRANSACTION` 的文件每条语句单独提交，中途失败会留下半成品（如 INVALID 索引），Up 要能重入。这种迁移合入前要在 `panel/db/NOTX-VERIFIED` 登记「文件名 sha256 验证用例」（12-12 定，CI 的 `migrations-notx.sh` 没登记就红）：验证用例写在 `panel/db/migrations/*_test.go`，在 PG 上证明三件事：执行到一半中断（如在 `CREATE INDEX CONCURRENTLY` 之前或之后停下）后重跑 Up 能完成、留下的半成品（INVALID 索引、NOT VALID 约束）被收拾掉；Up 连跑两次结果一样；上一个 Release 的程序跑得了迁移后的库（rollback-compat 同时核）。改了文件就重新算 sha256、重新登记。已发布的这种迁移不改，补登记与验证用例即可（release skill「例外」）。
 - `pandora migrate` 读 `PANDORA_DATABASE_MIGRATION_URL`；开发用的 `dev/.env` 里它和运行用的 URL 都是 `pandora_owner`，生产上运行角色是收窄过的 `pandora_app`，权限问题只在 deploy-db-roles-pg18 job 里看得到。
 - 保留期清理函数靠定义上的 `SET session_replication_role = replica` 绕开追加写守卫，这要属主角色有 `SET ON PARAMETER` 权限（`bootstrap.sh roles` 授予）；新写这类函数照 `00023_node_retention.sql`。

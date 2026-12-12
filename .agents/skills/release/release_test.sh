@@ -66,6 +66,16 @@ check c v3 v4 '迁移升级：直接升，回滚要退迁移（走 install'
 check d v4 v5 '迁移升级：直接升，只换程序回滚'
 check e v5 v6 '迁移升级：不上线（00007_f.sql 不在一个事务里'
 check f v6 v7 '迁移升级：直接升，回滚要退迁移（回滚兼容检查没过'
+# 已发布的 00007_f 不改，后来的提交在 panel/db/NOTX-VERIFIED 补登记（12-12 定：不要求改历史迁移）：那一版起白天照常升，
+# 夜里仍留到 08:00；登记的 sha256 对不上（等于没验证这一份）照样不上线。在旁支上做，不动 dev
+git checkout -q -b notx v6
+printf '00007_f.sql %s TestNotx\n' "$(sha256sum panel/db/migrations/00007_f.sql | awk '{print $1}')" >panel/db/NOTX-VERIFIED
+release v6b v5
+printf '00007_f.sql %s TestNotx\n' 0000000000000000000000000000000000000000000000000000000000000000 >panel/db/NOTX-VERIFIED
+release v6c v5
+git checkout -q dev
+check e2 v5 v6b '迁移升级：直接升，只换程序回滚'
+check e3 v5 v6c '迁移升级：不上线（00007_f.sql'
 # 夜里（用户 2026-12-11 定）：只有回滚只换程序的（没有新迁移、或兼容检查验证过生产那一版）照常升，其余留到 08:00 以后（退出码 5）
 night() { # <用例> <钟点> <生产> <目标> <期望退出码> <期望的开头>
   local rc=0 got
@@ -81,6 +91,7 @@ night 生产标签不在 23:30 v-missing v2 5 '夜间：不升，留到 08:00 �
 night 目标标签不在 23:30 v1 v-missing 5 '夜间：不升，留到 08:00 以后（读不到'
 night 走install 22:10 v3 v4 5 '夜间：不升，留到 08:00 以后（v4 要走 install）'
 night 不在事务里 07:59 v5 v6 5 '夜间：不升，留到 08:00 以后（不上线'
+night 登记过的不在事务里 23:30 v5 v6b 5 '夜间：不升，留到 08:00 以后（带不在事务里的迁移'
 night 回滚要退迁移 23:30 v6 v7 5 '夜间：不升，留到 08:00 以后（直接升，回滚要退迁移'
 night 白天走install 08:00 v3 v4 0 '夜间：白天'
 night 不知道生产版本 23:30 '' v2 5 '夜间：不升'
@@ -382,7 +393,8 @@ if ! grep -q '发版暂停' "$W/p.out"; then echo "PASS 发版暂停：删掉那
 # 跟进线程与核验结果（track/、checked/ 标签，xiaobai 12-12 定）：x1 → x2 → x3 三个版本，
 #   old 在 TRACK_SINCE 之前；a 尾注 a1、x2 上核验过；b 尾注 a2 后登记接手 b2，没核验；c 是没尾注的 squash 合并、登记 c1、
 #   在更新的 x3 上核验过；d 改了发布包却没有线程；e 只改说明、没有线程；f 尾注 f1、只在不含它的 x1 上「核验过」；
-#   g 在 x3 里，x3 刚过观察窗口 30 分钟，还不到查的时候
+#   g 在 x3 里，x3 刚过观察窗口 30 分钟，还不到查的时候；h 与 a 同一个线程 a1，a1 只核了 a（12-12：不能顶替）；
+#   l 在 CHECK_V2_SINCE 之前，按旧记法 checked/x2/<线程> 认；p 只改节点端（pdnd），面板一侧不查，收轮（node/）后单独核
 for t in $(git ls-remote --tags origin 'prod*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
 git tag -l 'prod*' | xargs -r git tag -d >/dev/null
 T() { printf 'T-00000000-0000-0000-0000-0000000000%s' "$1"; }
@@ -401,6 +413,9 @@ c_c="$(cm c panel/internal/x/t.go)"
 c_d="$(cm d panel/internal/x/t.go)"
 c_e="$(cm e docs/t.md)"
 c_f="$(cm f panel/internal/x/t.go "$(T f1)")"
+c_l="$(GIT_COMMITTER_DATE='@1797050000 +0000' cm l panel/internal/x/t.go "$(T d1)")"
+c_h="$(cm h panel/internal/x/t.go "$(T a1)")"
+c_p="$(cm p pdnd/node/t.go "$(T e1)")"
 git tag x2
 c_g="$(cm g panel/internal/x/t.go "$(T g1)")"
 git tag x3
@@ -408,34 +423,66 @@ git push -q origin dev x1 x2 x3
 for v in x1 x2; do GIT_COMMITTER_DATE="$(ago 10800)" git tag -a -m t "prod-guard/$v" "$v"; git tag "prod/$v" "$v"; done
 GIT_COMMITTER_DATE="$(ago 1800)" git tag -a -m t prod-guard/x3 x3; git tag prod/x3 x3
 GIT_COMMITTER_DATE="$(ago 10800)" git tag -a -m t "checked/x1/$(T f1)" x1
-git push -q origin 'refs/tags/prod*' "refs/tags/checked/x1/$(T f1)"
+GIT_COMMITTER_DATE="$(ago 10800)" git tag -a -m t "checked/x2/$(T d1)" x2
+git push -q origin 'refs/tags/prod*' "refs/tags/checked/x1/$(T f1)" "refs/tags/checked/x2/$(T d1)"
 rc=0; out="$(bash "$RS" track "$c_c" "https://ampcode.com/threads/$(T c1)" '外部 PR #1' 2>&1)" || rc=$?
 rc2=0; bash "$RS" track "$c_c" "$(T c1)" '再登记一次' >/dev/null 2>&1 || rc2=$?
 if [ "$rc:$rc2" = 0:0 ] && [ "$out" = "track ${c_c:0:12} $(T c1)" ] && [ -n "$(git ls-remote --tags origin "track/${c_c:0:12}/$(T c1)")" ]; then echo "PASS track：登记推上去，重跑不出错"
 else echo "FAIL track：$rc:$rc2：$out"; FAILED=1; fi
 sleep 1   # 接手的登记比第一次登记晚（按登记时间取最后一个）
 bash "$RS" track "$c_b" "$(T b2)" '接手：原线程不可用' >/dev/null
-bash "$RS" verified x2 "$(T a1)" '上线时与 1 小时后都正常' >/dev/null
-bash "$RS" verified x3 "$(T c1)" '正常' >/dev/null
-rc=0; bash "$RS" verified x9 "$(T c1)" '正常' >/dev/null 2>&1 || rc=$?
-if [ "$rc" = 1 ]; then echo "PASS verified：没上过生产的版本不记"; else echo "FAIL verified：没上过生产的版本退出码 $rc"; FAILED=1; fi
+bash "$RS" verified "$c_a" panel x2 ok "$(T a1)" '上线时与 1 小时后都正常' >/dev/null
+bash "$RS" verified "$c_c" panel x3 ok "$(T c1)" '正常' >/dev/null
+vrc() { rc=0; bash "$RS" verified "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
+if [ "$(vrc "$c_c" panel x9 ok "$(T c1)" 正常)" = 1 ] && [ "$(vrc "$c_c" panel x1 ok "$(T c1)" 正常)" = 1 ] \
+  && [ "$(vrc "$c_p" panel x2 ok "$(T e1)" 正常)" = 1 ] && [ "$(vrc "$c_p" pdnd x2 ok "$(T e1)" 正常)" = 1 ] \
+  && [ "$(vrc "$c_c" panel x2 fine "$(T c1)" 正常)" = 1 ]; then
+  echo "PASS verified：没上过生产、不含这个提交、没改这种对象、节点没收轮、结果不认识的都不记"
+else echo "FAIL verified：该拒的没拒"; FAILED=1; fi
 git checkout -q -b local-only; c_x="$(cm x panel/internal/x/t.go)"; git checkout -q dev
 rc=0; bash "$RS" track "$c_x" "$(T c1)" x >/dev/null 2>&1 || rc=$?
 if [ "$rc" = 1 ]; then echo "PASS track：不在 origin/dev 上的提交不登记"; else echo "FAIL track：不在 dev 上的提交退出码 $rc"; FAILED=1; fi
 got="$(bash "$RS" threads x1 x2 | paste -sd' ')"
-if [ "$got" = "$(T f1) $(T c1) $(T b2) $(T a1)" ]; then echo "PASS threads：接手的线程顶替尾注、登记过的 squash 合并也在"
+if [ "$got" = "$(T e1) $(T a1) $(T d1) $(T f1) $(T c1) $(T b2)" ]; then echo "PASS threads：接手的线程顶替尾注、登记过的 squash 合并也在"
 else echo "FAIL threads：$got"; FAILED=1; fi
 got="$(bash "$RS" owners x1 x2 | paste -sd',')"
-want="${c_f:0:12} $(T f1),${c_d:0:12} -,${c_c:0:12} $(T c1),${c_b:0:12} $(T b2),${c_a:0:12} $(T a1),${c_old:0:12} -"
+want="${c_p:0:12} $(T e1),${c_h:0:12} $(T a1),${c_l:0:12} $(T d1),${c_f:0:12} $(T f1),${c_d:0:12} -,${c_c:0:12} $(T c1),${c_b:0:12} $(T b2),${c_a:0:12} $(T a1),${c_old:0:12} -"
 if [ "$got" = "$want" ]; then echo "PASS owners：没有线程的写 -，只改说明的不列"; else echo "FAIL owners：期望「$want」，实际「$got」"; FAILED=1; fi
-rc=0; got="$(bash "$RS" unverified 2>/dev/null | paste -sd',')" || rc=$?
-want="x2 ${c_b:0:12} $(T b2),x2 ${c_d:0:12} -,x2 ${c_f:0:12} $(T f1)"
-if [ "$rc" = 0 ] && [ "$got" = "$want" ]; then echo "PASS unverified：只报到期、改了发布包、没在含它的版本上核验过的"
+uv() { rc=0; got="$(bash "$RS" unverified 2>/dev/null | paste -sd',')" || rc=$?; }
+uv
+want="x2 ${c_b:0:12} panel missing $(T b2),x2 ${c_d:0:12} panel missing -,x2 ${c_f:0:12} panel missing $(T f1),x2 ${c_h:0:12} panel missing $(T a1)"
+if [ "$rc" = 0 ] && [ "$got" = "$want" ]; then echo "PASS unverified：按提交与对象报，同一线程核了 a 不顶替 h，旧记法照认"
 else echo "FAIL unverified：期望「$want」，实际 $rc「$got」"; FAILED=1; fi
-for c in "$c_b" "$c_d" "$c_f"; do bash "$RS" track "$c" "$(T e9)" '接手' >/dev/null; done
-bash "$RS" verified x2 "$(T e9)" '接手核验正常' >/dev/null
-rc=0; bash "$RS" unverified >/dev/null 2>&1 || rc=$?
-if [ "$rc" = 3 ]; then echo "PASS unverified：接手的线程核完就清零"; else echo "FAIL unverified：接手核完后退出码 $rc"; FAILED=1; fi
+# 核出轻微缺陷不算通过，状态写最后记的结果；修好再记 ok 才清
+bash "$RS" verified "$c_b" panel x2 minor-bug "$(T b2)" '按钮文案错位' >/dev/null
+uv
+if grep -q "x2 ${c_b:0:12} panel minor-bug" <<<"$got"; then echo "PASS unverified：minor-bug 不算核过"; else echo "FAIL unverified minor-bug：$got"; FAILED=1; fi
+sleep 1
+bash "$RS" verified "$c_b" panel x2 ok "$(T b2)" '修了文案后正常' >/dev/null
+# 节点一侧：收轮（node/）2 小时后才查
+for v in x1 x2; do GIT_COMMITTER_DATE="$(ago 10800)" git tag -a -m t "node/$v" "$v"; done
+git push -q origin refs/tags/node/x1 refs/tags/node/x2
+uv
+if grep -q "x2 ${c_p:0:12} pdnd missing $(T e1)" <<<"$got" && ! grep -q "${c_b:0:12}" <<<"$got"; then echo "PASS unverified：节点收轮后单独核，面板核过不算节点"
+else echo "FAIL unverified 节点：$rc「$got」"; FAILED=1; fi
+for c in "$c_d" "$c_f" "$c_h"; do bash "$RS" track "$c" "$(T e9)" '接手' >/dev/null; bash "$RS" verified "$c" panel x2 ok "$(T e9)" '接手核验正常' >/dev/null; done
+bash "$RS" verified "$c_p" pdnd x2 ok "$(T e1)" '节点那一侧正常' >/dev/null
+uv
+if [ "$rc" = 3 ]; then echo "PASS unverified：每个提交与对象核完才清零"; else echo "FAIL unverified：核完后退出码 $rc「$got」"; FAILED=1; fi
+# 打了 prod-guard/、升级线程断了没补 prod/ 的版本也在生产上：照样查；回滚了的（prod-failed/）不算生效
+c_q="$(cm q panel/internal/x/t.go "$(T a1)")"; git tag x5; git push -q origin dev x5
+GIT_COMMITTER_DATE="$(ago 10800)" git tag -a -m t prod-guard/x5 x5; git push -q origin refs/tags/prod-guard/x5
+uv
+if [ "$rc" = 0 ] && grep -q "x5 ${c_q:0:12} panel missing" <<<"$got"; then echo "PASS unverified：只有 prod-guard/ 的版本照样查"
+else echo "FAIL unverified 只有 prod-guard：$rc「$got」"; FAILED=1; fi
+git tag prod-failed/x5 x5; git push -q origin refs/tags/prod-failed/x5
+uv
+if [ "$rc" = 3 ]; then echo "PASS unverified：回滚了的版本不算生效"; else echo "FAIL unverified 回滚了的：$rc「$got」"; FAILED=1; fi
+# 读不到就是出错（退出码 1），不能当成都核过了：prod/ 指向的版本标签没了
+git tag prod/x8 x2; git push -q origin refs/tags/prod/x8
+uv
+if [ "$rc" = 1 ]; then echo "PASS unverified：读不到版本标签退出码 1"; else echo "FAIL unverified 读不到：退出码 $rc"; FAILED=1; fi
+git push -q origin :refs/tags/prod/x8; git tag -d prod/x8 >/dev/null
 # 核验标签不以 v 开头：version 只读到真版本号（v* 会跨 / 匹配，verified/ 这种前缀会混进来）
 git tag v9.9.9 x2; git push -q origin v9.9.9
 got="$(bash "$RS" version x2 2>&1 | paste -sd' ')"

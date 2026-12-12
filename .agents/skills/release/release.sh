@@ -38,9 +38,11 @@
 #                                 尾注），去重后每行一个线程 ID（T-…），发版流水线升级成功或失败后按它通知（release skill 第 3 节）。
 #                                 带 pdnd 时只看改了节点端的提交：节点轮次收轮或被停时按它通知改动的线程（release skill 第 4 节）。
 #   release.sh owners <旧> <新> [pdnd]  只读。同一区间逐个提交「<提交前 12 位> <跟进线程>」，改了发布包却没有线程的写 -。
-#   release.sh unverified         只读。上了生产超过 2 小时、还没有核验结果（checked/ 标签）的提交，有退出码 0，没有 3。
+#   release.sh unverified         只读。面板（prod/）或节点（node/）上生效超过 2 小时、还没有 ok 核验结果的提交与对象，
+#                                 每行「<生效版本> <提交> <panel|pdnd> <missing 或最后的结果> <线程>」；有退出码 0，没有 3，出错 1。
 #   release.sh track <提交> <线程> <原因>     登记跟进线程：推 track/<提交前 12 位>/<线程>（合并外部 PR、接手时用）。
-#   release.sh verified <版本> <线程> <结论>  记核验结果：推 checked/<版本>/<线程>（跟进线程核完生产时用）。
+#   release.sh verified <提交> <panel|pdnd> <生效版本> <结果> <线程> <说明>  记一条核验结果：
+#                                 推 checked/<提交前 12 位>/<对象>/<版本>/<序号>-<结果>（结果见 CHECK_RESULTS，只有 ok 算通过）。
 #
 # 要 gh 已登录（读 Actions、推 main 与标签）、origin 是 GitHub 上的本仓库。
 set -euo pipefail
@@ -121,10 +123,14 @@ paused_check() {
   fi
 }
 
-# 跑绿灯闸，不等；过了返回 0，没过把原因写到 stdout
+# 跑绿灯闸，不等；过了返回 0，没过把原因写到 stdout。只缺 run（某个该跑的 workflow 没启动）的也放行，打印「发版时补跑：…」：
+# 打标签后 release.yml 的绿灯闸在标签上补跑，补不齐不出包
 gate() {
   local out
-  if out="$(GATE_WAIT_SECONDS=0 bash .github/scripts/release-gate.sh "$1" 2>&1)"; then return 0; fi
+  if out="$(GATE_WAIT_SECONDS=0 GATE_MISSING_OK=1 bash .github/scripts/release-gate.sh "$1" 2>&1)"; then
+    grep '^发版时补跑：' <<<"$out" || true
+    return 0
+  fi
   if grep -q '没跑完' <<<"$out"; then
     echo "CI 还没跑完：$(grep -E 'in_progress|queued' <<<"$out" | awk -F'\t' '{print $2}' | sort -u | paste -sd, -)"
   else
@@ -215,9 +221,9 @@ list_paths() {
 migration_verdict() {
   local old="$1" new="$2" tmp f from="" next=""
   [ -n "$MIGS" ] || return 0
-  f="$(notx_migrations "refs/tags/${new}" | head -n 1)"
+  f="$(notx_migrations "refs/tags/${new}" unregistered | head -n 1)"
   if [ -n "$f" ]; then
-    echo "迁移升级：不上线（${f} 不在一个事务里或读不到，中途失败会留下一半，自动回滚退不干净；在开发项目改成事务内的迁移再发）"; return 0
+    echo "迁移升级：不上线（${f} 不在一个事务里或读不到，也没有在 panel/db/NOTX-VERIFIED 登记专项验证，中途失败会留下一半、自动回滚退不干净；在开发项目补登记与验证用例再发，不改已发布的迁移）"; return 0
   fi
   tmp="$(mktemp -d)"
   if gh release download "$new" -R "$repo" -p "pandora-panel_${new}_linux_amd64.tar.gz" -D "$tmp" >/dev/null 2>&1; then
@@ -240,13 +246,21 @@ migration_verdict() {
   echo "迁移升级：直接升，回滚要退迁移（回滚兼容检查没过、没结论或登记了要退库：5 分钟内出事自动退迁移，之后的守护期里出事交运维）"
 }
 
-# summary 算出的新迁移（$MIGS）里不在一个事务里、或在 <提交或标签> 上读不到的，每行一个
+# summary 算出的新迁移（$MIGS）里不在一个事务里、或在 <提交或标签> 上读不到的，每行一个。第二个参数 unregistered 时
+# 只打印没有在那个提交的 panel/db/NOTX-VERIFIED 登记专项验证（文件名与 sha256 都对上）的：登记过的由 CI 的
+# migrations-notx.sh 核过有验证用例，白天照常升（夜里仍留到 08:00，night_hold_ship、night_check 看全部）
 notx_migrations() {
-  local ref="$1" f sql
+  local ref="$1" f sql reg sum
   [ -n "$MIGS" ] || return 0
+  reg="$(git show "${ref}:panel/db/NOTX-VERIFIED" 2>/dev/null || true)"
   while read -r f; do
     sql="$(git show "${ref}:panel/db/migrations/${f}" 2>/dev/null)" || sql=""
-    if [[ "$sql" != *"+goose Up"* || "$sql" == *"goose NO TRANSACTION"* ]]; then printf '%s\n' "$f"; fi
+    [[ -z "$sql" || "$sql" != *"+goose Up"* || "$sql" == *"goose NO TRANSACTION"* ]] || continue
+    if [ "${2:-}" = unregistered ] && [ -n "$sql" ]; then
+      sum="$(git show "${ref}:panel/db/migrations/${f}" | sha256sum | awk '{print $1}')"
+      awk -v f="$f" -v s="$sum" '$1 == f && $2 == s { ok = 1 } END { exit !ok }' <<<"$reg" && continue
+    fi
+    printf '%s\n' "$f"
   done <<<"$MIGS"
 }
 
@@ -281,6 +295,7 @@ night_check() {
   rm -f -- "$out"
   if [ -n "$INSTALL" ]; then echo "夜间：不升，留到 08:00 以后（${new} 要走 install）"; return 5; fi
   if [ -z "$MIGS" ]; then echo "夜间：可以升（${old} → ${new} 没有新迁移，回滚只换程序）"; return 0; fi
+  if [[ "$v" != 迁移升级：不上线* ]] && [ -n "$(notx_migrations "refs/tags/${new}")" ]; then echo "夜间：不升，留到 08:00 以后（带不在事务里的迁移）"; return 5; fi
   case "$v" in
     迁移升级：直接升，只换程序回滚*) echo "夜间：可以升（${v#迁移升级：}）"; return 0 ;;
     *) echo "夜间：不升，留到 08:00 以后（${v#迁移升级：}）"; return 5 ;;
@@ -582,37 +597,109 @@ owners() {
   done
 }
 
-# 有没有跟进线程在一个含这个提交的生产版本上核验过
-verified_ok() {
+# 核验结果按「提交、核验对象、实际生效的版本」分别记（12-12 定：同一线程核了一个提交，不能把同一版里它跟的别的提交也算上；
+# 面板与节点各记各的）：checked/<提交前 12 位>/<对象>/<生效版本>/<序号>-<结果>
+#   对象 panel：改了进面板发布包的东西（NO_RELEASE_PATHS 之外、pdnd/ 之外），生效版本是含它、有 prod/ 或 prod-guard/ 的版本
+#   对象 pdnd：改了节点端（口径同节点端发版序号：pdnd nodeapi，去掉测试与说明），生效版本是含它、有 node/（收轮）的版本
+#   结果：ok 已验证正常（唯一算通过的）、no-traffic 还没有有效业务、collect-failed 采集失败、minor-bug、severe-bug、
+#   superseded 已被后续版本替代（要在替代它的版本上再核）。同一提交与对象以最后记的一条（序号最大、时间最新）为准。
+# 这套记法以前（CHECK_V2_SINCE）的提交按旧记法 checked/<版本>/<线程> 认面板一侧，节点一侧不查
+CHECK_V2_SINCE=1797052000
+CHECK_RESULTS='ok|no-traffic|collect-failed|minor-bug|severe-bug|superseded'
+PDND_PATHS=(pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md')
+
+# <提交全号> → 要核的对象，一行一个（panel、pdnd）；读不到就失败（不能当成「什么都没改」）
+objects_of() {
+  local p d
+  p="$(git diff-tree --no-commit-id --name-only -r "$1" -- . "${NO_RELEASE_PATHS[@]}" ':(exclude)pdnd')" || return 1
+  d="$(git diff-tree --no-commit-id --name-only -r "$1" -- "${PDND_PATHS[@]}")" || return 1
+  [ -z "$p" ] || echo panel
+  [ -z "$d" ] || echo pdnd
+}
+
+# <提交全号> <对象> → 最后记的结果（按创建时间，同一秒的按序号；没有就空）；读不到就失败
+check_state() {
+  local last
+  last="$(git for-each-ref --sort=creatordate --format='%(refname:strip=6)' "refs/tags/checked/${1:0:12}/$2/")" || return 1
+  last="$(tail -n 1 <<<"$last")"
+  printf '%s' "${last#*-}"
+}
+
+# 旧记法：有跟进线程在一个含这个提交的生产版本上记过 checked/<版本>/<线程>
+legacy_ok() {
   local o v
   for o in $(owners_of "$1"); do
     for v in $(git for-each-ref --format='%(refname)' 'refs/tags/checked/'); do
+      [[ "$v" =~ ^refs/tags/checked/[^/]+/T-[^/]+$ ]] || continue
       [ "${v##*/}" = "$o" ] && git merge-base --is-ancestor "$1" "$v^{commit}" && return 0
     done
   done
   return 1
 }
 
-# unverified：上了生产（prod/）、过了观察窗口 VERIFY_AFTER 以上的版本里，改了发布包却没有核验结果的提交，
-# 每行「<版本> <提交前 12 位> <现在的跟进线程或 ->」，旧版本在前；有退出码 0，都核过了 3
-unverified() {
-  local now prev="" v at c o found=0
-  fetch
+# 一段区间（<旧版本> <新版本>）里要核 <对象> 的提交，按状态各打一行「<新版本> <提交前 12 位> <对象> <状态> <跟进线程或 ->」。
+# 打了就 found=1。任何一步读不到都返回失败，由调用方当成核验程序出错（不能读不到就当核过了）
+gaps_in() {
+  local from="$1" to="$2" obj="$3" cs c ct objs st o
+  cs="$(git rev-list --reverse "refs/tags/$from..refs/tags/$to")" || return 1
+  for c in $cs; do
+    ct="$(git log -1 --format=%ct "$c")" || return 1
+    (( ct >= TRACK_SINCE )) || continue
+    objs="$(objects_of "$c")" || return 1
+    grep -qx "$obj" <<<"$objs" || continue
+    if (( ct < CHECK_V2_SINCE )); then
+      [ "$obj" = panel ] || continue
+      legacy_ok "$c" && continue
+      st=missing
+    else
+      st="$(check_state "$c" "$obj")" || return 1
+      [ "$st" != ok ] || continue
+      st="${st:-missing}"
+    fi
+    o="$(owners_of "$c" | tail -n 1)"
+    echo "$to ${c:0:12} $obj $st ${o:--}"; found=1
+  done
+}
+
+# 一种对象生效过的版本里，过了 VERIFY_AFTER、没超过 VERIFY_WINDOW 的逐段查缺口（<对象>）。生效：panel 是有 prod/ 或
+# prod-guard/ 的（取并集：升级线程打了 prod-guard/ 后断了、没补 prod/ 的也已在生产上），去掉有 prod-failed/ 的（回滚了），
+# 时间取 prod-guard/，没有取 prod/；pdnd 是有 node/（收轮）的。回滚了的版本的提交并进下一个生效版本那一段
+gaps_for() {
+  local obj="$1" tags failed vs now prev="" v at
   now="$(date +%s)"
-  for v in $(git tag -l 'prod/*' --sort=v:refname); do
-    v="${v#prod/}"
-    at="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/prod-guard/$v")"
-    [ -n "$at" ] || at="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/prod/$v")"
+  if [ "$obj" = panel ]; then
+    tags="$(git tag -l 'prod/*' 'prod-guard/*')" || return 1
+    failed="$(git tag -l 'prod-failed/*')" || return 1
+    vs="$(sed -E 's#^prod(-guard)?/##' <<<"$tags" | grep -vxF -f <(sed 's#^prod-failed/##' <<<"$failed"; echo '') | sort -uV)" || true
+  else
+    tags="$(git tag -l 'node/*')" || return 1
+    vs="$(sed 's#^node/##' <<<"$tags" | sort -uV)"
+  fi
+  for v in $vs; do
+    git rev-parse -q --verify "refs/tags/$v^{commit}" >/dev/null || return 1
+    at=""
+    if [ "$obj" = panel ]; then
+      at="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/prod-guard/$v")" || return 1
+      [ -n "$at" ] || at="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/prod/$v")" || return 1
+    else
+      at="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/node/$v")" || return 1
+    fi
     if [ -n "$prev" ] && (( now - at >= VERIFY_AFTER && now - at <= VERIFY_WINDOW )); then
-      for c in $(git rev-list --reverse "refs/tags/$prev..refs/tags/$v"); do
-        (( $(git log -1 --format=%ct "$c") >= TRACK_SINCE )) && ships "$c" && ! verified_ok "$c" || continue
-        o="$(owners_of "$c" | tail -n 1)"
-        echo "$v ${c:0:12} ${o:--}"; found=1
-      done
+      gaps_in "$prev" "$v" "$obj" || return 1
     fi
     prev="$v"
   done
-  (( found )) || idle "上线超过 $((VERIFY_AFTER / 60)) 分钟的改动都有核验结果"
+}
+
+# unverified：上了生产（面板 prod/、节点 node/）超过 VERIFY_AFTER 的版本里，要核的提交还没有 ok 的，每行
+# 「<生效版本> <提交前 12 位> <对象> <状态> <现在的跟进线程或 ->」，状态是 missing 或最后记的非 ok 结果；
+# 有缺口退出码 0，都核过了 3，读不到、算不出来一律 1（核验程序出错，release-watch 重试并单独告警）
+unverified() {
+  local found=0
+  fetch || die "取不到 origin 的标签"
+  gaps_for panel || die "算面板一侧的核验缺口时出错"
+  gaps_for pdnd || die "算节点一侧的核验缺口时出错"
+  (( found )) || idle "上线超过 $((VERIFY_AFTER / 60)) 分钟的改动都核验过了（面板与节点各自生效的版本上）"
 }
 
 # 发布冻结（面板机报来升级暂停、回滚失败、程序故障，值班插件打 freeze/<版本>）：打印挡住 <提交> 的那个被冻结版本，没有就空。
@@ -769,11 +856,26 @@ thread=$t" || die "推不上 prod-wait/$2-$((n + 1))"
     push_record "track/${sha:0:12}/$t" "$sha" "跟进线程：$t（$4）"
     echo "track ${sha:0:12} $t" ;;
   verified)
-    [ $# -eq 4 ] || die "用法：release.sh verified <版本> <线程> <一句结论>"
-    t="$(thread_arg "$3")"; [ -n "$t" ] || die "线程要写成 T-… 或线程链接"
+    # verified <提交> <panel|pdnd> <生效版本> <结果> <线程> <一句说明>：一个提交、一种对象、一个生效版本记一条
+    [ $# -eq 7 ] || die "用法：release.sh verified <提交> <panel|pdnd> <生效版本> <${CHECK_RESULTS//|/|}> <线程> <一句说明>"
+    obj="$3" ver="$4" res="$5"
+    t="$(thread_arg "$6")"; [ -n "$t" ] || die "线程要写成 T-… 或线程链接"
+    [[ "$res" =~ ^($CHECK_RESULTS)$ ]] || die "结果只认 ${CHECK_RESULTS//|/、}：$res"
+    [ -n "$7" ] && [ "${#7}" -le 300 ] || die "说明要一句话（300 字以内）"
     fetch
-    [ -n "$(git tag -l "prod/$2" "prod-guard/$2")" ] || die "$2 没上过生产（没有 prod/、prod-guard/ 标签）"
-    push_record "checked/$2/$t" "$(git rev-parse --verify "refs/tags/$2^{commit}")" "核验：$4"
-    echo "verified $2 $t" ;;
-  *) sed -n '2,38p' "$0" >&2; exit 64 ;;
+    sha="$(git rev-parse --verify "$2^{commit}")"
+    vc="$(git rev-parse -q --verify "refs/tags/$ver^{commit}")" || die "没有版本标签 $ver"
+    git merge-base --is-ancestor "$sha" "$vc" || die "$ver 不含 ${sha:0:12}：生效版本要写含这个提交的那一版"
+    objs="$(objects_of "$sha")" || die "读不到 ${sha:0:12} 改了什么"
+    grep -qx "$obj" <<<"$objs" || die "${sha:0:12} 没有要核的 $obj 改动（要核的：$(paste -sd, - <<<"${objs:-无}")）"
+    case "$obj" in
+      panel) [ -n "$(git tag -l "prod/$ver" "prod-guard/$ver")" ] || die "$ver 没在生产面板上生效过（没有 prod/、prod-guard/）" ;;
+      pdnd) [ -n "$(git tag -l "node/$ver")" ] || die "$ver 的节点端还没收轮（没有 node/$ver），节点上没生效" ;;
+    esac
+    n="$(git tag -l "checked/${sha:0:12}/$obj/$ver/*" | wc -l)"
+    tag="checked/${sha:0:12}/$obj/$ver/$((n + 1))-$res"
+    push_record "$tag" "$sha" "$res $t
+$7"
+    echo "verified ${sha:0:12} $obj $ver $res $t" ;;
+  *) sed -n '2,44p' "$0" >&2; exit 64 ;;
 esac

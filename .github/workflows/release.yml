@@ -33,12 +33,13 @@ jobs:
   preflight:
     name: Resolve the version
     runs-on: ubuntu-latest
-    # 绿灯闸要等标签提交上没跑完的 workflow（推完 main 马上打标签时 gitleaks 还在跑），最多 20 分钟
-    timeout-minutes: 25
-    # actions: read 给绿灯闸读这个提交的 workflow run 与 job 结论
+    # 绿灯闸要等标签提交上没跑完的 workflow（推完 main 马上打标签时 gitleaks 还在跑），还要等它在标签上补跑的
+    # workflow（区间里改到了却没启动的，ARM64 race 最慢），最多 60 分钟
+    timeout-minutes: 70
+    # actions: read 给绿灯闸读这个提交的 workflow run 与 job 结论；actions: write 给它在标签上补跑没启动的 workflow
     permissions:
       contents: read
-      actions: read
+      actions: write
     outputs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
@@ -96,6 +97,8 @@ jobs:
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
+          GATE_WAIT_SECONDS: "3600"
+          GATE_DISPATCH_REF: ${{ github.ref_name }}
         run: bash .github/scripts/release-gate.sh "$GITHUB_SHA"
 
   pdnd:

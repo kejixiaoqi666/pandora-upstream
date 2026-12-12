@@ -1,6 +1,6 @@
 ---
 name: release
-description: pandora 发版到生产：dev 绿了由 GitHub Actions 的 auto-release.yml（开关打开后）或发版运行跑 release.sh plan 挑已过绿灯闸的提交、release.sh ship 把 main 快进到它并推 v* 标签，release.yml 出包、来源证明、建 Release，再交给运维项目的升级线程用 prod-ops 的 deploy.sh 升级生产（出事自动回滚，升完通知；夜里只升回滚只换程序的版本；日常发版升级零人工确认，带不在事务里的迁移的版本不上线）、静默复查，节点端有新版本时当天分三步在线升级节点（1 台、一成、其余，每步绿 30 分钟，升完再盯 24 小时，健康闸自动盯）；以及发错了怎么办、演练与实装验收。用户说「发版」「发个 Release」「打 tag」「部署到生产」「上线」「v2026.x」，或要演练发布流程、检查发布包、验证 get.sh 一条命令安装时使用。
+description: pandora 发版到生产：dev 绿了由 GitHub Actions 的 auto-release.yml（开关打开后）或发版运行跑 release.sh plan 挑已过绿灯闸的提交、release.sh ship 把 main 快进到它并推 v* 标签，release.yml 出包、来源证明、建 Release，再交给运维项目的升级线程用 prod-ops 的 deploy.sh 升级生产（出事自动回滚，升完通知；夜里只升回滚只换程序的版本；日常发版升级零人工确认，带不在事务里、没登记专项验证的迁移的版本不上线）、静默复查，节点端有新版本时当天分三步在线升级节点（1 台、一成、其余，每步绿 30 分钟，升完再盯 24 小时，健康闸自动盯）；以及发错了怎么办、演练与实装验收。用户说「发版」「发个 Release」「打 tag」「部署到生产」「上线」「v2026.x」，或要演练发布流程、检查发布包、验证 get.sh 一条命令安装时使用。
 ---
 
 # 发版
@@ -24,7 +24,7 @@ description: pandora 发版到生产：dev 绿了由 GitHub Actions 的 auto-rel
   - 「直接升，只换程序回滚」：发版时的回滚兼容检查（release.yml 的 rollback-compat，结论写进发布包的 `PANDORA_ROLLBACK_SWAP_FROM`）验证过生产那一版的程序跑得了新表结构，出事不丢数据。
   - 「按顺序先升 <版本>」：生产跳过了版本，先升紧挨着生产的那一个 Release，升完再对下一个出摘要，逐版升（每一步的兼容检查验证的都是它的上一版）。
   - 「直接升，回滚要退迁移」：兼容检查没过、没结论、登记了 `panel/db/ROLLBACK-BREAKING`，或走 install。头 5 分钟出事自动退迁移回去（会丢这几分钟写进新列的数据）；之后出事升级脚本不退，退出码 3 交运维。
-- **例外：带不在事务里的迁移的版本不上线**（12-12 定，代替原来的「先问用户」：问了也只是知情，保护不了什么）：「迁移升级：不上线」只在有 `-- +goose NO TRANSACTION` 的迁移（或读不到迁移文件）时出现，中途失败会留下一半、自动回滚退不干净。`prod-upgrade.sh plan` 对它退出码 9（计划有阻塞），升级线程打 `prod-failed/<版本>`（说明写「带不在事务里的迁移，不上线」），在开发项目开修复线程把迁移改成事务内的（或补上能证明中断可恢复、可重复执行、旧版兼容的专项验证再改脚本放行），`notify_user` 告诉用户哪条迁移、谁在修。后面的版本同样带着这条迁移，同样不上，直到修好。
+- **例外：带不在事务里、没登记专项验证的迁移的版本不上线**（12-12 定，代替原来的「先问用户」：问了也只是知情，保护不了什么；照根 AGENTS.md「什么时候问用户」第二档，程序直接拒绝、没有放行按钮）。`-- +goose NO TRANSACTION` 的迁移（或没有 `-- +goose Up` 的）中途失败会留下一半、自动回滚退不干净，所以**在合入与打标签之前就拦**：每个这种迁移都要在 `panel/db/NOTX-VERIFIED` 登记「文件名 sha256 验证用例」，验证用例证明中断后重跑能完成、可重复执行、上一个 Release 的程序跑得了（new-migration skill）；CI 的 `migrations-notx.sh`（panel-deploy 的迁移冻结 job）没登记、登记对不上就红，dev 红了 `plan` 不发、`pr-merge.sh` 不合。漏网的（登记前已发布的）由 `release.sh diff` 兜底判「迁移升级：不上线」：`prod-upgrade.sh plan` 退出码 9（计划有阻塞），升级线程打 `prod-failed/<版本>`（说明写「带不在事务里的迁移，不上线」），在开发项目开修复线程**补验证用例与登记，不改已发布的迁移**（`migrations-frozen.sh` 也不许改），`notify_user` 告诉用户哪条迁移、谁在修；补上登记的下一版照常升。登记过的白天照常升，夜里仍留到 08:00（`night`、`plan` 退出码 5）。
 
 - **节点跟着发版自动升，升完通知**（用户 2026-12-10 定，原话「ai 做吧，我觉得现在日常运维都交给 ai 了，那就直接让 ai 升级的时候升级会更方便」）：面板升级成功、过了守护期，节点端有新版本时按第 4 节由面板机自己分步升，不事先问；健康闸判坏就停、退回那台，暂停就复核，`notify_user` 告诉用户。
 
@@ -107,14 +107,14 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 **通知改动的线程**（用户 2026-12-10 定，仿 Amp 团队「改动上线并确认有效，线程才算结束」，verify skill「合进 dev 之后」）：升级线程打好 `prod-guard/<生产版本>` 后（观察窗口过了就通知，不等守护期），`bash .agents/skills/release/release.sh threads <旧基准> <生产版本>` 列出这一段提交现在的跟进线程（下面「核验结果」登记的 `track/`，没登记的看 `Amp-Thread-ID` 尾注；外部 PR 的 squash 合并合的时候就登记了，也在里面），对每个线程用 send_thread_message 发一句「你的提交已在生产 <版本> 上（<时间>，守护期中，出事还会自动回滚），照 verify skill「合进 dev 之后」用只读账号看一下」。守护期过了不再发。升级失败、回滚了（打 `prod-failed/` 时）同样对 `<旧基准>` 到 `<那个版本>` 的线程各发一句「<版本> 升级失败或回滚了：<原因>，没进生产」。发版运行自己、已经归档的线程跳过（send_thread_message 报找不到或已归档就跳过，不重试）。
 
-**核验结果**（xiaobai 12-12 定：外部 PR 与自己开发共用一条上线跟踪，代替原来手写的「外部 PR 的跟进线程」名单）：谁跟、核没核都记在 origin 的只追加附注标签里（普通推送，不移动、不删，不匹配 `v*`）。`track/<提交前 12 位>/<线程>` 是登记的跟进线程（`release.sh track <提交> <线程> <原因>`：外部 PR 由 pr-intake 的 `pr-merge.sh` 合并时登记，接手时再登记一个，最后登记的算数）；`checked/<版本>/<线程>` 是跟进线程在生产这一版上核过（`release.sh verified <版本> <线程> <结论>`，verify skill「合进 dev 之后」第 4 步）。`release.sh owners <旧> <新>` 逐个提交列跟进线程，改了发布包却没人跟的写 `-`。`release-watch.yml` 每 30 分钟跑一次 `release.sh unverified`：上了生产超过 2 小时、改了发布包的提交，没有哪个跟进线程在含它的版本上记过核验的，结论 `unverified:<版本>`，探测站推一条 `verify` 告警，值班插件在开发项目开一次**核验接手**运行，照下面做（开发项目有生产只读凭据，运维项目只管发布，凭据隔离不变）：
+**核验结果**（xiaobai 12-12 定：外部 PR 与自己开发共用一条上线跟踪，代替原来手写的「外部 PR 的跟进线程」名单）：谁跟、核没核都记在 origin 的只追加附注标签里（普通推送，不移动、不删，不匹配 `v*`）。`track/<提交前 12 位>/<线程>` 是登记的跟进线程（`release.sh track <提交> <线程> <原因>`：外部 PR 由 pr-intake 的 `pr-merge.sh` 合并时登记，接手时再登记一个，最后登记的算数）；核验结果按**提交、核验对象、实际生效的版本**分别记（12-12 定：同一线程核了一个提交，不顶替同一版里它跟的别的提交；面板与节点各记各的）：`checked/<提交前 12 位>/<panel|pdnd>/<生效版本>/<序号>-<结果>`，用 `release.sh verified <提交> <panel|pdnd> <生效版本> <结果> <线程> '<一句说明>'` 记（verify skill「合进 dev 之后」第 4 步）。对象 `panel` 是改了进面板发布包的东西，生效版本要有 `prod/` 或 `prod-guard/`；`pdnd` 是改了节点端（`pdnd`、`nodeapi`，去掉测试与说明），生效版本要有收轮标签 `node/`；一个提交两边都改了就两边各记一条，脚本核对版本含这个提交、对象对得上，对不上拒绝。结果六种：`ok`（已验证正常，唯一算通过的）、`no-traffic`（还没有有效业务）、`collect-failed`（采集失败）、`minor-bug`、`severe-bug`、`superseded`（被后续版本替代，要在新版本上再核）；同一提交与对象以最后记的一条为准。这套记法之前（`CHECK_V2_SINCE`）的提交照旧认 `checked/<版本>/<线程>`，只查面板一侧。`release.sh owners <旧> <新>` 逐个提交列跟进线程，改了发布包却没人跟的写 `-`。`release-watch.yml` 每 30 分钟跑一次 `release.sh unverified`，列出面板（`prod-guard/`）或节点（`node/`）上生效超过 2 小时、还没有 `ok` 的提交与对象。结论三态，不混（12-12 定：查不到不等于正常）：`none` 全部核过；`unverified:<版本>` 有人没核验，探测站推 `verify` 告警，值班插件在开发项目开一次**核验接手**运行，照下面做（开发项目有生产只读凭据，运维项目只管发布，凭据隔离不变）；`error` 是核验程序自己出错（重试 3 次仍错），或 release-watch 超过 2 小时没有成功的 run，探测站推 `verify-error`，值班插件按归开发开修复线程修 `release.sh unverified` 或 release-watch，不开核验接手：
 
-1. `git fetch -q origin --tags && git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh && bash /tmp/release.sh unverified`。退出码 3（都核过了）就回一句停下。
-2. 每一行「<版本> <提交> <线程>」：线程是 `-`，或 get_thread_status 查不到、已归档、出错停着，算**不可用**；还在的发一句 send_thread_message「<提交> 已在生产 <版本> 上超过 2 小时，还没有核验结果：照 verify skill「合进 dev 之后」看，核完跑 release.sh verified」，同一个线程只发一次。
-3. 不可用的由本运行接手：`bash /tmp/release.sh track <提交> <本线程> '接手：<原线程不可用的原因>'`，再照 verify skill「合进 dev 之后」第 2–4 步自己核（只读账号；上线时一次、用 building-schedules 设 1 小时后再一次），核完对每个版本跑 `release.sh verified`。发过消息的，同样设一次 2 小时后的一次性日程再跑 `unverified`，那时还缺的照这一步接手（收到了却没核也算不可用）。
+1. `git fetch -q origin --tags && git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh && bash /tmp/release.sh unverified`。退出码 3（都核过了）就回一句停下；1 是核验程序出错，不是「没缺口」：照 ci-triage 的做法查原因、在开发项目修。
+2. 每一行「<生效版本> <提交> <对象> <状态> <线程>」（状态 `missing` 或最后记的非 ok 结果）：线程是 `-`，或 get_thread_status 查不到、已归档、出错停着，算**不可用**；还在的发一句 send_thread_message「<提交> 已在生产 <版本> 上超过 2 小时，还没有核验结果：照 verify skill「合进 dev 之后」看，核完跑 release.sh verified」，同一个线程只发一次。
+3. 不可用的由本运行接手：`bash /tmp/release.sh track <提交> <本线程> '接手：<原线程不可用的原因>'`，再照 verify skill「合进 dev 之后」第 2–4 步自己核（只读账号；上线时一次、用 building-schedules 设 1 小时后再一次），核完对每个提交与对象跑 `release.sh verified`（`no-traffic` 的延长观察或跑安全的业务探测，有了样本再记 `ok`）。发过消息的，同样设一次 2 小时后的一次性日程再跑 `unverified`，那时还缺的照这一步接手（收到了却没核也算不可用）。
 4. 核出没好的照 verify skill 第 4 步「没好」：接着修，或在运维项目开一次性线程回滚；`notify_user` 说哪个提交、什么现象。干完停下，不归档、不 snooze（根 AGENTS.md「常驻任务与自动化」第 4 条）。
 
-节点这一侧不查核验结果：改了节点端的提交在收轮或停下时由第 4 节「通知改动的线程」再通知一次，跟进线程看完节点那一侧即可。
+节点这一侧同样要核验结果：改了节点端的提交在收轮或停下时由第 4 节「通知改动的线程」再通知一次，跟进线程看完节点那一侧记 `release.sh verified <提交> pdnd <收轮的版本> <结果> …`；收轮 2 小时后还没有 `ok` 的照上面接手。
 
 **兜底：接手**（值班插件为 `stuck`、`unclaimed` 开的运维项目线程）：先 `notify_user` 说哪一版的自动交升级断了、在接手（夜里也发）。再看标签：动手升之前跑 `release.sh claim <版本> <本线程链接> --takeover` 记下接手（退出码 4 且说「正常等待」的是原升级线程记了 `release.sh wait`、还没到恢复时刻：只回一行，不接手）。之后照「在运维项目里」做时那里的第一步 `claim` 对本线程是幂等的（同一线程再认领直接成功），接着从核对生产实际版本往下走。`unclaimed` 时 `release.sh handoff`（说明写本线程链接）交出这一版，退出码 0 就自己照下面「在运维项目里」升；`stuck` 时不再打 `prod-start/`，用 `deploy.sh status` 与升级单元的结论核实生产实际版本，已升上的照实补结果标签，没升的照常升（找得到还在跑的升级线程就不并行，等它）。查出断在哪（auto-release.yml 最近的 run、交接 webhook、插件日志、发版运行的线程）就在开发项目开修复线程，写进收尾的 `notify_user`。
 

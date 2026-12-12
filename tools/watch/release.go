@@ -17,22 +17,27 @@ import (
 
 var releaseVerdictRe = regexp.MustCompile(`^(none|(ready|stuck|unclaimed):[0-9A-Za-z.]{1,40})$`)
 
-// 上线核验的结论（同一个 run 的「核验 <结论>」步骤）：unverified:<版本> 是上了生产超过 2 小时还有改动没有核验结果
-var verifyVerdictRe = regexp.MustCompile(`^(none|unverified:[0-9A-Za-z.]{1,40})$`)
+// 上线核验的结论（同一个 run 的「核验 <结论>」步骤），三态：none 全部核过；unverified:<版本> 有人没核验；
+// error 核验程序出错（release-watch 重试 3 次仍错），单独推 verify-error，不当成 none
+var verifyVerdictRe = regexp.MustCompile(`^(none|error|unverified:[0-9A-Za-z.]{1,40})$`)
 
-// releaseVerdict 返回最近一次成功的 release-watch run 的 id、发版结论与核验结论（没有核验步骤时空）；
+// relStale：release-watch 每 30 分钟跑一次，最近一次成功的 run 超过 2 小时，就是兜底自己停了或一直失败
+const relStale = 2 * time.Hour
+
+// releaseVerdict 返回最近一次成功的 release-watch run 的 id、建立时间、发版结论与核验结论（没有核验步骤时空）；
 // 还没有成功的 run 时 id 为 0。
-func (p *prober) releaseVerdict(ctx context.Context) (int64, string, string, error) {
+func (p *prober) releaseVerdict(ctx context.Context) (int64, time.Time, string, string, error) {
 	base := p.cfg.GitHubAPI + "/repos/" + p.cfg.ReleaseRepo + "/actions"
 	var runs struct {
 		Runs []struct {
-			ID int64 `json:"id"`
+			ID        int64     `json:"id"`
+			CreatedAt time.Time `json:"created_at"`
 		} `json:"workflow_runs"`
 	}
 	if err := p.getJSON(ctx, base+"/workflows/release-watch.yml/runs?status=success&per_page=1", &runs); err != nil || len(runs.Runs) == 0 {
-		return 0, "", "", err
+		return 0, time.Time{}, "", "", err
 	}
-	id := runs.Runs[0].ID
+	id, at := runs.Runs[0].ID, runs.Runs[0].CreatedAt
 	var jobs struct {
 		Jobs []struct {
 			Steps []struct {
@@ -42,7 +47,7 @@ func (p *prober) releaseVerdict(ctx context.Context) (int64, string, string, err
 		} `json:"jobs"`
 	}
 	if err := p.getJSON(ctx, fmt.Sprintf("%s/runs/%d/jobs", base, id), &jobs); err != nil {
-		return 0, "", "", err
+		return 0, time.Time{}, "", "", err
 	}
 	var verdict, verify string
 	for _, j := range jobs.Jobs {
@@ -59,9 +64,9 @@ func (p *prober) releaseVerdict(ctx context.Context) (int64, string, string, err
 		}
 	}
 	if verdict == "" {
-		return id, "", "", fmt.Errorf("run %d 里没有结论", id)
+		return id, at, "", "", fmt.Errorf("run %d 里没有结论", id)
 	}
-	return id, verdict, verify, nil
+	return id, at, verdict, verify, nil
 }
 
 func (p *prober) getJSON(ctx context.Context, url string, v any) error {
@@ -107,37 +112,72 @@ func (s *store) releaseWake(now time.Time, runID int64, verdict string) string {
 	return verdict
 }
 
-// verifyWake 返回这一次该叫醒核验接手的结论（不叫醒时空）：unverified 一次就叫，同一个结论 7 天内只叫一次
-// （结论带缺口里最新的版本，新上线的版本又有缺口时再叫）。只在 releaseWake 看到新 run 后调，过期清理在那里做。
+// verifyWake 返回这一次该叫醒的核验结论（不叫醒时空）：unverified 与 error 一次就叫，同一个结论 7 天内只叫一次
+// （结论带缺口里最新的版本，新上线的版本又有缺口时再叫）；核验程序恢复（none 或 unverified）后清掉 error，再坏再叫。
+// 只在 releaseWake 看到新 run 后调，过期清理在那里做。
 func (s *store) verifyWake(now time.Time, verdict string) string {
-	if !strings.HasPrefix(verdict, "unverified:") || !s.RelWoken[verdict].IsZero() {
+	if verdict != "error" {
+		delete(s.RelWoken, "error")
+	}
+	if !(verdict == "error" || strings.HasPrefix(verdict, "unverified:")) || !s.RelWoken[verdict].IsZero() {
 		return ""
 	}
 	s.RelWoken[verdict] = now
 	return verdict
 }
 
-// checkRelease 读结论，该叫醒时推一条 release 或 verify 告警。读不到只记日志，下一轮再读（发版主路是 auto-release.yml
-// 或改动线程，核验主路是跟进线程自己，都不靠这里）。
+// staleWake：最近一次成功的 release-watch run 超过 relStale 还没读到更新的（兜底停了、一直失败或读不到 GitHub），
+// 返回该推的消息；同一段停摆只推一次。
+func (s *store) staleWake(now time.Time) string {
+	if s.RelSeen.IsZero() {
+		s.RelSeen = now
+	}
+	if now.Sub(s.RelSeen) <= relStale {
+		return ""
+	}
+	key := fmt.Sprintf("stale:%d", s.RelSeen.Unix())
+	if s.RelWoken == nil {
+		s.RelWoken = map[string]time.Time{}
+	}
+	if !s.RelWoken[key].IsZero() {
+		return ""
+	}
+	s.RelWoken[key] = now
+	return fmt.Sprintf("error：release-watch 自 %s 起没有 2 小时内的成功 run，发版兜底与上线核验都没在查", s.RelSeen.UTC().Format(time.RFC3339))
+}
+
+// checkRelease 读结论，该叫醒时推一条 release、verify 或 verify-error 告警。读不到只记日志，下一轮再读；连续读不到超过
+// relStale 推 verify-error（12-12 定：查不到不等于正常）。verify-error 归开发：值班插件开修复线程，不开核验接手。
 func (m *monitor) checkRelease(ctx context.Context, now time.Time) {
-	id, v, vv, err := m.p.releaseVerdict(ctx)
+	id, at, v, vv, err := m.p.releaseVerdict(ctx)
 	if err != nil {
 		log.Printf("读不到发版兜底的结论：%v", err)
-		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	newRun := id != 0 && id != m.st.RelRun
 	var cs []change
-	if w := m.st.releaseWake(now, id, v); w != "" {
-		cs = append(cs, change{Check: "release", Kind: "release", Name: "发版兜底", State: stateDown, Previous: stateOK, Since: now, Message: w})
-	}
-	if newRun {
-		if w := m.st.verifyWake(now, vv); w != "" {
-			cs = append(cs, change{Check: "verify", Kind: "verify", Name: "上线核验", State: stateDown, Previous: stateOK, Since: now, Message: w})
+	if err == nil {
+		if id != 0 && now.Sub(at) <= relStale {
+			m.st.RelSeen = now
+		}
+		newRun := id != 0 && id != m.st.RelRun
+		if w := m.st.releaseWake(now, id, v); w != "" {
+			cs = append(cs, change{Check: "release", Kind: "release", Name: "发版兜底", State: stateDown, Previous: stateOK, Since: now, Message: w})
+		}
+		if newRun {
+			switch w := m.st.verifyWake(now, vv); {
+			case w == "error":
+				cs = append(cs, change{Check: "verify-error", Kind: "verify-error", Name: "上线核验程序", State: stateDown, Previous: stateOK, Since: now,
+					Message: "error：release.sh unverified 重试 3 次仍出错，核验缺口查不出来"})
+			case w != "":
+				cs = append(cs, change{Check: "verify", Kind: "verify", Name: "上线核验", State: stateDown, Previous: stateOK, Since: now, Message: w})
+			}
 		}
 	}
-	// 一条告警只带一项：值班插件按单项分流（release 开发版运行或接手，verify 开核验接手）
+	if w := m.st.staleWake(now); w != "" {
+		cs = append(cs, change{Check: "verify-error", Kind: "verify-error", Name: "上线核验程序", State: stateDown, Previous: stateOK, Since: now, Message: w})
+	}
+	// 一条告警只带一项：值班插件按单项分流（release 开发版运行或接手，verify 开核验接手，verify-error 开修复线程）
 	for _, c := range cs {
 		m.st.Events = append(m.st.Events, c)
 		m.n.queue(m.st, now, []change{c})

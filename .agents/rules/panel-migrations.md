@@ -56,7 +56,7 @@ globs:
 
 - 改已有表的迁移开头写 `SET LOCAL lock_timeout = '5s'`（拿不到锁就失败重来，不排在业务事务后面堵整张表），耗时可能长的再加 `SET LOCAL statement_timeout`。
 - 文件头写三段：锁与耗时（拿什么锁、挡住什么、和哪张表的行数成正比）、预检（上线前查什么行数）、失败回滚（失败后库是什么状态、怎么重试）。范本：`00016_commission_review.sql`、`00024_node_alive_by_subscription.sql`。
-- goose 缺省把每个迁移放在一个事务里，事务内不能 `CREATE INDEX CONCURRENTLY`。表到百万行级时拆成带 `-- +goose NO TRANSACTION` 的迁移（加约束用 `NOT VALID` 再 `VALIDATE`）；这种文件里 `SET LOCAL` 不生效，改用会话级 `SET`。现有迁移都还没用到。
+- goose 缺省把每个迁移放在一个事务里，事务内不能 `CREATE INDEX CONCURRENTLY`。表到百万行级时拆成带 `-- +goose NO TRANSACTION` 的迁移（加约束用 `NOT VALID` 再 `VALIDATE`）；这种文件里 `SET LOCAL` 不生效，改用会话级 `SET`。合入前要在 `panel/db/NOTX-VERIFIED` 登记专项验证（守卫 `.github/scripts/migrations-notx.sh`，做法见 new-migration skill「坑」），没登记的版本发版时也判「迁移升级：不上线」。现有迁移都还没用到。
 
 ## 只追加表与禁删表
 
