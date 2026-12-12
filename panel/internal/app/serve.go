@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/pprof"
 	"sync"
+	"syscall"
 	"time"
 
 	appearanceh "github.com/aegispanel/aegis/internal/module/appearance/handler"
@@ -154,13 +156,21 @@ func runServe(ctx context.Context, configPath string) error {
 	})
 
 	g.Go(func() error {
-		if err := publicSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		ln, err := listenHTTP(gctx, publicSrv.Addr)
+		if err != nil {
+			return fmt.Errorf("用户端 HTTP 监听: %w", err)
+		}
+		if err := publicSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("用户端 HTTP 监听: %w", err)
 		}
 		return nil
 	})
 	g.Go(func() error {
-		if err := adminSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		ln, err := listenHTTP(gctx, adminSrv.Addr)
+		if err != nil {
+			return fmt.Errorf("管理 HTTP 监听: %w", err)
+		}
+		if err := adminSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("管理 HTTP 监听: %w", err)
 		}
 		return nil
@@ -248,6 +258,26 @@ func newHTTPServer(sc config.HTTPServer, h http.Handler) *http.Server {
 		IdleTimeout:       sc.IdleTimeout,
 		MaxHeaderBytes:    maxHeaderBytes,
 	}
+}
+
+// httpSendBuffer 是用户端、后台监听上每条连接的发送缓冲（SO_SNDBUF，内核按两倍记）。两个监听只连本机的 nginx，
+// 回环上几百 KB 就跑得满；不设时内核按 tcp_wmem 自动调大，面板机上那个上限被调到 128MB，nginx 读得慢时
+// 每条大响应（节点端二进制）都在 serve 的 cgroup 里积几 MB 到几十 MB 套接字内存（12-12：36 台同时下载，320MB，OOM）。
+// 设了之后内核不再自动调这条连接，50 条同时下载最多积约 25MB。
+const httpSendBuffer = 256 << 10
+
+// listenHTTP 建用户端、后台的 TCP 监听：在监听套接字上设 SO_SNDBUF，accept 出来的连接照样继承（同 nginx 的 listen sndbuf=）。
+func listenHTTP(ctx context.Context, addr string) (net.Listener, error) {
+	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
+		var serr error
+		if err := c.Control(func(fd uintptr) {
+			serr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_SNDBUF, httpSendBuffer)
+		}); err != nil {
+			return err
+		}
+		return serr
+	}}
+	return lc.Listen(ctx, "tcp", addr)
 }
 
 // maxHeaderBytes 是请求头总量上限（Go 缺省 1 MiB）。前面的 nginx 单行头最多 8 KiB、共 4 块，

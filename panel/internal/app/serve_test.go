@@ -1,11 +1,15 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -208,5 +212,56 @@ func TestEngineMethodNotAllowedAndNoTrailingSlashRedirect(t *testing.T) {
 		if body.Error.Code != "not_found" {
 			t.Fatalf("GET /healthz/ error.code = %q, want \"not_found\"", body.Error.Code)
 		}
+	}
+}
+
+// 用户端、后台监听上每条连接的发送缓冲不随内核自动调大。12-12 节点轮次第 3 步 36 台同时下载节点端，
+// 面板机的 tcp_wmem 上限是 128MB，nginx 读得比 serve 写得慢，serve 的 TCP 套接字内存涨到 320MB，
+// 连同进程本身超过单元 512M 被 OOM 杀掉。这里让客户端慢读、服务端一次写 64MB，缓冲不能涨过上限。
+func TestHTTPListenerCapsSendBuffer(t *testing.T) {
+	ln, err := listenHTTP(context.Background(), "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	cl, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	sv, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sv.Close()
+	go func() {
+		buf := make([]byte, 16<<10)
+		for {
+			if _, err := io.ReadFull(cl, buf); err != nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	go func() { _, _ = sv.Write(make([]byte, 64<<20)) }()
+	time.Sleep(1500 * time.Millisecond)
+
+	raw, err := sv.(*net.TCPConn).SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sndbuf int
+	var serr error
+	if err := raw.Control(func(fd uintptr) {
+		sndbuf, serr = syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_SNDBUF)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if serr != nil {
+		t.Fatal(serr)
+	}
+	// 内核把设的值记成两倍（含簿记开销）
+	if sndbuf > 2*httpSendBuffer {
+		t.Fatalf("连接的发送缓冲涨到了 %d KiB，上限应是 %d KiB", sndbuf>>10, 2*httpSendBuffer>>10)
 	}
 }
