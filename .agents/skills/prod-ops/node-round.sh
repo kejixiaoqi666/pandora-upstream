@@ -136,10 +136,10 @@ cmd_lease() {
   [[ "$version$thread" =~ ^[A-Za-z0-9._:/-]*$ ]] || die "版本或线程不合规" 64
   mkdir -p "${LOCK%/*}" "${MARKER%/*}"
   exec 9>"$LOCK"
-  flock -n 9 || die "面板升级或回滚正在跑（$LOCK），这一步不开：20 分钟后再试" 6
+  flock -n 9 || die "面板升级或回滚正在跑（$LOCK），这一步不开：下一分钟再看" 6
   [ ! -f "$FREEZE" ] || die "冻结中（$(kv "$FREEZE" kind) $(kv "$FREEZE" version)，冻结号 $(kv "$FREEZE" id)），这一步不开：解冻后再开" 6
   if marker_live && [ "$(kv "$MARKER" kind)" != node-wave ]; then
-    die "有别的变更在进行（$(kv "$MARKER" kind) $(kv "$MARKER" version)，到 $(kv "$MARKER" until)）：20 分钟后再试" 6
+    die "有别的变更在进行（$(kv "$MARKER" kind) $(kv "$MARKER" version)，到 $(kv "$MARKER" until)）：下一分钟再看" 6
   fi
   t="$(now)"
   printf 'kind=node-wave\nversion=%s\nstarted=%s\nuntil=%s\nthread=%s\n' "$version" "$(iso "$t")" "$(iso $((t + mins * 60)))" "$thread" >"$MARKER.tmp"
@@ -364,9 +364,9 @@ open_round() {
   # 读包、拷包、写 round.env 期间面板升级不能换 pdnd-dist：拿同一把升级锁（锁序与 end 相同：先轮次锁，再升级锁）
   mkdir -p "${LOCK%/*}"
   exec 9>"$LOCK"
-  flock -n 9 || die "面板升级或回滚正在跑，这一轮不开：20 分钟后再试" 6
+  flock -n 9 || die "面板升级或回滚正在跑，这一轮不开：下一分钟再看" 6
   [ ! -f "$FREEZE" ] || die "冻结中（$(kv "$FREEZE" kind) $(kv "$FREEZE" version)，冻结号 $(kv "$FREEZE" id)），这一轮不开：解冻后再开" 6
-  if marker_live && [ "$(kv "$MARKER" kind)" = panel ]; then die "面板正在升级（变更标记没到期），这一轮不开：20 分钟后再试" 6; fi
+  if marker_live && [ "$(kv "$MARKER" kind)" = panel ]; then die "面板正在升级（变更标记没到期），这一轮不开：下一分钟再看" 6; fi
   man="$INSTALL_DIR/pdnd-dist/pdnd-manifest.json"
   [ -f "$man" ] || die "面板发布包里没有 pdnd-manifest.json，不能在线升级"
   serial="$(grep -o '"serial"[[:space:]]*:[[:space:]]*[0-9]*' "$man" | grep -o '[0-9]*$' | head -n 1)"

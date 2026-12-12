@@ -371,7 +371,10 @@ plan_panel() {
   elif [ -n "${R[PAUSE_AT]:-}" ]; then after="节点端有改动，但节点暂停自动开轮着：resume 或 plan nodes all 才升"
   else after="节点端有改动：面板升完后面板机自动开一轮，四步放量（不想动节点就加 --nodes hold）"; fi
   RISKS+=("${guard:-守护期：满守 25 分钟}")
-  RISKS+=("$(grep '^新迁移' <<<"$diff" | head -n 1)$(grep -A20 '^新迁移：$' <<<"$diff" | sed -n 's/^  - /；/p' | tr -d '\n')")
+  # 没有新迁移时 diff 只有「新迁移：无」一行，下面的 grep 匹配不到：set -euo pipefail 下要兜住，否则 plan 静默退 1
+  local mig
+  mig="$( { grep '^新迁移' <<<"$diff" || true; } | head -n 1)$( { grep -A20 '^新迁移：$' <<<"$diff" || true; } | sed -n 's/^  - /；/p' | tr -d '\n')"
+  [ -z "$mig" ] || RISKS+=("$mig")
   [ -z "$verdict" ] || RISKS+=("${verdict}")
   [ "$mode" = upgrade ] || RISKS+=("走 install（改了单元、nginx 或 geoip）：出事自动装回上一版")
   print_plan "面板升级" "$target（$arch 包 ${sums:0:12}，标签提交 ${tag_commit:0:12}）" \
