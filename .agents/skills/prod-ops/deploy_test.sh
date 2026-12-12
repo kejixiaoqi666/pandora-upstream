@@ -126,14 +126,14 @@ scen '1|[t] 结论：忙' 'END|1'
 run 4 'h upgrade 忙' upgrade v6
 run 64 'h wait 单元名不合规' wait 'pandora-upgrade-x;rm'
 
-# n 夜里（用户 2026-12-11 定）：生产版本读不出来时判不了回滚会不会退迁移，不升，退出码 6、不起单元；用户当场同意的放行
+# n 夜里（用户 2026-12-11 定）：生产版本读不出来时判不了回滚会不会退迁移，不升，退出码 6、不起单元；PANDORA_UPGRADE_NIGHT_OK 已不放行（12-12 定：绕过安全检查没有放行入口）
 tick; scen '1|[t] 结论：成功' 'END|1'
 before="$(ls "$W/units" | wc -l)"
 PANDORA_RELEASE_BJ_TIME=23:30 run 6 'n 夜里判不了：不升' upgrade v9
 if [ "$(ls "$W/units" | wc -l)" = "$before" ] && grep -q '夜里不升 v9' "$W/out"; then echo "PASS n：没起单元"
 else echo "FAIL n：起了单元或没说清：$(tail -n 2 "$W/out" | tr '\n' ' ')"; FAILED=1; fi
 PANDORA_RELEASE_BJ_TIME=23:30 run 6 'n 夜里 install 新版本：不装' install v9
-PANDORA_RELEASE_BJ_TIME=23:30 PANDORA_UPGRADE_NIGHT_OK=1 run 0 'n 夜里用户当场同意：照升' upgrade v9
+PANDORA_RELEASE_BJ_TIME=23:30 PANDORA_UPGRADE_NIGHT_OK=1 run 6 'n 夜里带放行开关也不升' upgrade v9
 
 # j 本检出比面板机上的 upgrade.sh 旧时拒绝、什么都不传（12-10 旧检出覆盖了面板机上较新的 node-round.sh）
 T="$W/remote/tool" UP="$HERE/../../../panel/deploy/upgrade.sh"
