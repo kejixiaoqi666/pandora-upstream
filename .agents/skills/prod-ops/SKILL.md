@@ -210,9 +210,11 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
 
 `node-upgrade.sh rollback` 经 root 的 SSH 在面板机本机调后台接口（127.0.0.1:9001），用 secret `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` 登录（只走标准输入，用完登出）。一个服务器 id 下可以有几台机器（后台「服务器 → 机器」）：在线升级给每台能升的机器各发一条任务，`prod-upgrade.sh status` 里的「最近一次升级」是几台汇总的；健康闸另判「在线的机器比基线少」。`rollback` 先经通道退回（面板让每台机器自己装回上一次在线升级之前的那一版，限升级后 48 小时，多机服务器一次退全）；脚本逐台核对这次的退回任务（不看服务器上的汇总）。面板一台都没发、或主机器自己被拒（`apply_failed`）或没连着时才登录节点机，那一路只能回退主机器（面板只记了它的地址），多机服务器回退完退出码 3；主机器已经通道退回而别的机器没有（没建上任务或被拒）时直接退出码 3、不再登录（主机器的 `.prev` 这时是刚换下的新版），其余几台照下面「退出码 3」一条交 xiaobai。
 
+**退回一定有目标**（12-12 审查定）：`rollback` 缺省回到主机器最近一次成功的在线升级之前的那一版（`server_instance_upgrades` 的 `from_sha256`，退回任务不算，和面板经通道退回的目标同一个），也可以 `--to <摘要>` 指定（与通道会装的那一版不同时不走通道）；没有目标、或最近一次升级没记升级前的摘要，就退出码 3、什么都不做。只有一台机器的服务器已经是目标并在线就直接算成功（不再发退回），几台机器的照常逐台核对；通道退回后核对主机器摘要等于目标；登录节点机那一路只在节点机上现在的就是目标时什么都不动、`.prev` 的摘要等于目标时才装，否则退出码 3。这样通道退回过一次后（`.prev` 已是换下来的坏版）再退一次，不会把坏版装回去。
+
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
-bash .agents/skills/prod-ops/node-upgrade.sh rollback <服务器 id>             # 先经通道退回（48 小时内、每台机器都行）；退不了再上节点机装回 .prev（RUNBOOK 17.3），口令取 NODE_SSH_PASSWORD
+bash .agents/skills/prod-ops/node-upgrade.sh rollback <服务器 id> [--to <摘要>]  # 回到升级前记下的那一版；先经通道退回（48 小时内、每台机器都行）；退不了再上节点机装回 .prev（RUNBOOK 17.3），口令取 NODE_SSH_PASSWORD
 bash .agents/skills/prod-ops/node-upgrade.sh round-start --retry '<为什么>'  # 手动开一轮：失败过一次的版本查明是误判后重试（平时面板机自己开）
 bash .agents/skills/prod-ops/node-upgrade.sh round-status                    # 轮次、健康闸与推进；定时器没了或是旧版起的就重新起（顺带把本检出的 node-round.sh 传上去）
 bash .agents/skills/prod-ops/node-upgrade.sh round-resume [--note '不归开发：<现象>'] [<服务器 id>…]  # 复核过暂停（hold）不是版本的错：面板机接着推进

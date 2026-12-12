@@ -1541,7 +1541,7 @@ go run ./release/signmanifest -gen /tmp/pdnd-signing   # 写出 /tmp/pdnd-signin
 
 ### 17.3 手动回退
 
-升级成功后 48 小时内发现新版有问题，先经通道退回：后台接口 `POST /v1/servers/revert`（请求同 `/v1/servers/upgrade`），节点自己把上一次在线升级之前的那一版装回去，一台服务器下的每台机器都退得了（运维用 prod-ops 的 `node-upgrade.sh rollback <服务器 id>`，它先走这条路）。节点端不支持（`no_revert_support`）、超过 48 小时或没有可退的（`nothing_to_revert`）、节点拒绝（`apply_failed`），或助手报 `rollback_failed` 时，在节点机上以 root：
+升级成功后 48 小时内发现新版有问题，先经通道退回：后台接口 `POST /v1/servers/revert`（请求同 `/v1/servers/upgrade`），节点自己把上一次在线升级之前的那一版装回去，一台服务器下的每台机器都退得了（运维用 prod-ops 的 `node-upgrade.sh rollback <服务器 id>`，它先走这条路，并且只回到升级前记下的那一版：`.prev` 的摘要不是那一版就不装）。节点端不支持（`no_revert_support`）、超过 48 小时或没有可退的（`nothing_to_revert`）、节点拒绝（`apply_failed`），或助手报 `rollback_failed` 时，在节点机上以 root：
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑

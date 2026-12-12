@@ -2,10 +2,14 @@
 # 节点的回退与轮次的手动操作（RUNBOOK 第 17 章）。升节点（点名或交给轮次）、看版本与进度一律走统一入口 prod-upgrade.sh，
 # 执行程序是面板机上的 node-round.sh；这里只剩出事时的退回与值班对轮次的复核：
 #
-#   node-upgrade.sh rollback <服务器 id>     先经通道退回（经面板机本机的后台接口 127.0.0.1:9001，面板让这台服务器下每台机器自己装回
+#   node-upgrade.sh rollback <服务器 id> [--to <摘要>]
+#                                           退回到指定的那一版（主机器二进制的 sha256；缺省取它最近一次成功的在线升级之前的摘要，
+#                                           即 server_instance_upgrades 的 from_sha256，没有就退出码 3、什么都不做）。已经是那一版并在线就直接算成功；
+#                                           先经通道退回（经面板机本机的后台接口 127.0.0.1:9001，面板让这台服务器下每台机器自己装回
 #                                           上一次在线升级之前的那一版，限升级后 48 小时内，等它以旧版连上）；面板或节点说退不了时，
 #                                           上节点机按 RUNBOOK 17.3 装回 .prev（root 口令取 secret NODE_SSH_PASSWORD），这一路一个服务器 id
-#                                           下有几台机器时只回退主机器（面板只记了它的地址），其余几台交人（退出码 3）
+#                                           下有几台机器时只回退主机器（面板只记了它的地址），其余几台交人（退出码 3）。
+#                                           节点机上只在 .prev 的摘要等于目标时才装（通道退回过一次后 .prev 是换下来的坏版，不盲装）
 #   node-upgrade.sh round-start [--retry <为什么>]  手动开一轮：这个版本失败过一次、查明那次不是版本的错（误判、工具问题）时带
 #                                           --retry 写明原因，只许重试一次（平时面板机自己开轮，失败过的版本不自己开）
 #   node-upgrade.sh round-status            轮次、健康闸与推进；健康闸定时器没了（面板机重启过）或是旧版起的就重新起
@@ -154,8 +158,8 @@ revert_rows() {
 # 每台都退回成功、服务器在线就以 0 结束整个脚本；面板一台都没发出去，或主机器自己被拒（apply_failed）、没连着而没有在途任务时
 # 返回 1，由调用方登录节点机装回主机器（那一路只管主机器）；主机器已经退回了（它的 .prev 此时是刚换下的新版，
 # 再登录装回 .prev 会把新版装回去）或别的结局，以 3 结束交人。
-revert_channel() {
-  local id=$1 r name key t0 rows deadline total main ok bad
+revert_channel() { # <服务器 id> <目标摘要>
+  local id=$1 to=$2 r name key t0 rows deadline total main ok bad
   r="$(row "$id" "$ALL")"; name="$(jq -r .name <<<"$r")"
   key="node-revert-$(cat /proc/sys/kernel/random/uuid)"
   t0=$(($(date +%s) - 5))
@@ -183,6 +187,8 @@ revert_channel() {
   total="$(machine_count "$id" 2>/dev/null)" && [[ "$total" =~ ^[0-9]+$ ]] || total=
   fetch_servers; r="$(row "$id" "$ALL")"
   if [ "${main%%|*}" = succeeded ]; then
+    [ "$(jq -r '.binary_sha256 // ""' <<<"$r")" = "$to" ] \
+      || die "$name：主机器经通道退回了，但现在的摘要（$(jq -r '.binary_sha256 // "—"' <<<"$r" | cut -c1-16)）不是要回到的那一版（${to:0:16}）：上机看，告诉 xiaobai" 3
     if [ "$bad" = 0 ] && [ -n "$total" ] && [ "$ok" -ge "$total" ] && [ "$(jq -r .heartbeat_online <<<"$r")" = true ]; then
       save_state "$id" "$(jq -c --arg at "$(date -u +%FT%TZ)" '{rollback: {binary_sha256, at: $at, via: "channel"}}' <<<"$r")"
       say "结论：$name 的 $ok 台机器都已经通道回到上一版（主机器 $(jq -r '.agent_version // "—"' <<<"$r")）并在线"
@@ -199,29 +205,54 @@ revert_channel() {
   die "$name：主机器经通道退回没成（$main；退回后的旧版没连上面板时节点会再装回新版）：上机看，告诉 xiaobai" 3
 }
 
+# target_of <服务器 id>：主机器最近一次成功的在线升级之前的「版本 Tab 摘要」（server_instance_upgrades 的 from_*，root 只读事务）。
+# 面板经通道退回的目标也是它（fleet 的 reverts.go），退回任务（kind = revert）不算，所以退过一次以后目标不变。
+# 最近那一次缺升级前的摘要时打出「-」（调用方当没有目标），不往更早的升级找：那不是面板会退回的那一版
+target_of() {
+  ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA -F '	' -c \"SELECT /* revert target */ coalesce(from_version, '-'), coalesce(from_sha256, '-') FROM server_instance_upgrades WHERE server_id = '$1' AND instance_id = server_id AND kind = 'upgrade' AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1\""
+}
+
 cmd_rollback() {
-  [ $# = 1 ] || die "rollback 一次一台" 64
+  { [ $# = 1 ] || { [ $# = 3 ] && [ "$2" = --to ]; }; } || die "rollback <服务器 id> [--to <摘要>]，一次一台" 64
   ids_arg "$1"
+  local id=$1 to="${3:-}" tver='' t ch all r name host out now tmp rc=0 machines
+  # 通道退回装的是面板自己选的那一版（最近一次成功升级之前的）：--to 给的不是它（或查不到）就不走通道，只走核对摘要的节点机那一路
+  t="$(target_of "$id")" || t=''
+  ch="${t#*$'\t'}"
+  [[ "$ch" =~ ^[0-9a-f]{64}$ ]] || ch=''
+  # 只在没给 --to 时用缺省目标：给了空的 --to（调用方的变量是空的）照样当没有目标，退 3
+  if [ $# = 1 ]; then to="$ch" tver="${t%%$'\t'*}"; fi
+  [[ "$to" =~ ^[0-9a-f]{64}$ ]] \
+    || die "不知道 $id 该回到哪一版（没有它成功的在线升级记录、记录里没有升级前的摘要，或 --to 不是 sha256）：什么都没做。查清后带 --to <摘要> 再跑，告诉 xiaobai" 3
   login
-  local id=$1 all r name host out prev tmp rc=0
   fetch_servers; all=$ALL
   r="$(row "$id" "$all")"
   [ -n "$r" ] || die "没有这台服务器：$id"
   name="$(jq -r .name <<<"$r")"
+  say "$name：退回目标 ${tver:+$tver，}摘要 ${to:0:16}"
+  # 查不到几台机器时不当成一台：照样先回退主机器，结尾以 3 交人核对其余机器
+  machines="$(machine_count "$id" 2>/dev/null)" && [[ "$machines" =~ ^[0-9]+$ ]] || machines=
+  # 只有一台机器、它已经是目标那一版并在线：不再退（再退一次会被节点拒绝，转到节点机就可能把刚换下的坏版装回去）。
+  # 几台机器的服务器照常走下去：主机器是目标不等于别的机器也是
+  if [ "$machines" = 1 ] && [ "$(jq -r '.binary_sha256 // ""' <<<"$r")" = "$to" ] && [ "$(jq -r .heartbeat_online <<<"$r")" = true ]; then
+    say "结论：$name 已经是要回到的那一版（$(jq -r '.agent_version // "—"' <<<"$r")）并在线，不用退"
+    exit 0
+  fi
   # 先经通道退回（一台服务器下的每台机器都退得了）；退不了再登录节点机，只退得了主机器
-  revert_channel "$id" || true
+  if [ "$to" = "$ch" ]; then
+    revert_channel "$id" "$to" || true
+  else
+    say "$name：要回到的那一版不是面板经通道会装的那一版（${ch:+${ch:0:16}}${ch:-查不到}），不走通道"
+  fi
   [ -n "${NODE_SSH_PASSWORD:-}" ] || die "没有 NODE_SSH_PASSWORD：这台要经 Komari 或手动按 RUNBOOK 17.3 回退，告诉 xiaobai" 3
   host="${NODE_SSH_HOST:-$(jq -r '.public_ipv4 // .public_ipv6 // .ddns_host // .hostname // empty' <<<"$r")}"
   [ -n "$host" ] || die "$name 没有记录地址：设 NODE_SSH_HOST 再跑" 3
-  local machines
-  # 查不到几台机器时不当成一台：照样先回退主机器，结尾以 3 交人核对其余机器
-  machines="$(machine_count "$id" 2>/dev/null)" && [[ "$machines" =~ ^[0-9]+$ ]] || machines=
   if [ -z "$machines" ]; then
     say "查不到 $name 下有几台机器：先回退主机器，其余机器要人核对"
   elif [ "$machines" -gt 1 ]; then
     say "$name 下有 $machines 台机器：这里只回退主机器，另外 $((machines - 1)) 台面板没记登录地址，要人处理"
   fi
-  say "$name：上节点机装回 .prev"
+  say "$name：上节点机装回 .prev（只在它就是要回到的那一版时装）"
   tmp="$(mktemp -d)"
   trap 'rm -rf -- "$tmp"; logout' EXIT
   printf '#!/bin/sh\nprintf "%%s\\n" "$NODE_PASS"\n' >"$tmp/askpass"
@@ -231,34 +262,39 @@ cmd_rollback() {
   out="$(NODE_PASS="$NODE_SSH_PASSWORD" SSH_ASKPASS="$tmp/askpass" SSH_ASKPASS_REQUIRE=force DISPLAY=:0 \
     timeout 120 ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive \
       -o NumberOfPasswordPrompts=1 -o UserKnownHostsFile="$HOME/.ssh/nodes_known_hosts" -o StrictHostKeyChecking=accept-new \
-      -o ConnectTimeout=10 -p "${NODE_SSH_PORT:-22}" "root@$host" 'bash -s' 2>&1 <<'NODE'
+      -o ConnectTimeout=10 -p "${NODE_SSH_PORT:-22}" "root@$host" "bash -s -- $to" 2>&1 <<'NODE'
 set -eu
-b=/usr/local/bin/pandora-native
+# $1 是要回到的那一版的摘要。NODE_ROOT 只在用例里设（假节点机的根目录），节点机上为空
+t=$1 r=${NODE_ROOT:-}
+b=$r/usr/local/bin/pandora-native
+cur="$(sha256sum "$b" | cut -c1-64)"
+if [ "$cur" = "$t" ]; then echo "已经是要回到的那一版，没动"; echo "now=$t"; exit 0; fi
 [ -x "$b.prev" ] || { echo "没有可用的 $b.prev：按 RUNBOOK 17.3 重跑接入命令"; exit 3; }
-cur="$(sha256sum "$b" | cut -c1-64)"; prev="$(sha256sum "$b.prev" | cut -c1-64)"
-[ "$cur" != "$prev" ] || { echo ".prev 与当前二进制相同，没有旧版可回"; exit 3; }
+prev="$(sha256sum "$b.prev" | cut -c1-64)"
+[ "$prev" = "$t" ] || { echo ".prev（$(printf %.16s "$prev")）不是要回到的那一版（$(printf %.16s "$t")）：不装，按 RUNBOOK 17.3 处理"; exit 3; }
 systemctl stop pandora-native-upgrade.path pandora-native-upgrade.service
-install -m 0755 -o root -g root "$b.prev" "$b.new"
+install -m 0755 "$b.prev" "$b.new"
+[ "$(sha256sum "$b.new" | cut -c1-64)" = "$t" ] || { rm -f "$b.new"; echo "拷出的摘要不符：没装"; exit 3; }
 mv -f "$b.new" "$b"
 systemctl reset-failed pandora-native || true
 systemctl restart pandora-native
-rm -f /var/lib/pandora-native-upgrade/*
-rm -f /var/lib/pandora-native/upgrade/{request,next,next.tmp,manifest.json,manifest.json.sig,applying,healthy}
+rm -f "$r"/var/lib/pandora-native-upgrade/*
+rm -f "$r"/var/lib/pandora-native/upgrade/{request,next,next.tmp,manifest.json,manifest.json.sig,applying,healthy}
 systemctl reset-failed pandora-native-upgrade.path pandora-native-upgrade.service || true
 systemctl start pandora-native-upgrade.path
-echo "prev=$prev"
+echo "now=$t"
 NODE
   )" || rc=$?
-  printf '%s\n' "$out" | grep -v '^prev=' | sed -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#<IP>#g' || true
-  prev="$(printf '%s\n' "$out" | sed -n 's/^prev=\([0-9a-f]\{64\}\)$/\1/p')"
-  [ "$rc" = 0 ] && [ -n "$prev" ] || die "$name：节点机上回退没做成（退出码 $rc）。SSH 连不上就经 Komari 或手动按 RUNBOOK 17.3 做，告诉 xiaobai" 3
-  save_state "$id" "$(jq -nc --arg p "$prev" --arg at "$(date -u +%FT%TZ)" '{rollback: {binary_sha256: $p, at: $at}}')"
-  say "$name：已装回 .prev（${prev:0:16}），等它重新连上面板"
+  printf '%s\n' "$out" | grep -v '^now=' | sed -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#<IP>#g' || true
+  now="$(printf '%s\n' "$out" | sed -n 's/^now=\([0-9a-f]\{64\}\)$/\1/p')"
+  [ "$rc" = 0 ] && [ "$now" = "$to" ] || die "$name：节点机上回退没做成（退出码 $rc）。SSH 连不上就经 Komari 或手动按 RUNBOOK 17.3 做，告诉 xiaobai" 3
+  save_state "$id" "$(jq -nc --arg p "$to" --arg at "$(date -u +%FT%TZ)" '{rollback: {binary_sha256: $p, at: $at}}')"
+  say "$name：节点机上已是要回到的那一版（${to:0:16}），等它重新连上面板"
   local deadline=$(($(date +%s) + 180))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     sleep "$poll"
     fetch_servers; r="$(row "$id" "$ALL")"
-    if [ "$(jq -r .heartbeat_online <<<"$r")" = true ] && [ "$(jq -r '.binary_sha256 // ""' <<<"$r")" = "$prev" ]; then
+    if [ "$(jq -r .heartbeat_online <<<"$r")" = true ] && [ "$(jq -r '.binary_sha256 // ""' <<<"$r")" = "$to" ]; then
       if [ -z "$machines" ]; then
         die "$name 的主机器已回到旧版（$(jq -r '.agent_version // "—"' <<<"$r")）并在线；查不到这台服务器下有几台机器：在后台「服务器 → 机器」核对有没有别的机器要回退，经 Komari 或按 RUNBOOK 17.3 逐台回退，告诉 xiaobai" 3
       elif [ "$machines" -gt 1 ]; then
