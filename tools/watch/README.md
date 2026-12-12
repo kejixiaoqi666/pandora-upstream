@@ -111,7 +111,7 @@
 ## 心跳（生产 → 心跳接收端）
 
 生产 `/etc/pandora/deploy.env` 的 `PANDORA_HEARTBEAT_URL=https://<心跳应用>.onamp.dev/hb/<WATCH_HEARTBEAT_TOKEN>`。
-`healthcheck.sh` 每一轮 POST `status=ok|alert&problems=<条数>`（不带告警文案），变更标记没到期时另带 `maint=<种类>`，节点轮次进行中带 `gate=ok|hold|bad` 与判坏、暂停时的 `gate_server=<服务器 id,…>`（只带前 5 个，超过 5 台另带 `gate_count=<总台数>`；探测站也照收旧版发来的整串，至多约 100 个 id），有新出现或变多的报错时带 `errs=<err-<12 位>,…>`（至多 20 个），轮次进行中带 `progress=<版本>,<第几步>,<绿灯分钟>,<下一步 epoch 秒>`（状态页健康闸那一行显示进度），24 小时内收过轮时带 `round=<节点端版本>`，24 小时内有面板升级结果时带 `upgrade=<单元名>,<版本>,<结局>`，发布冻结中带 `freeze=<种类>,<版本>,<冻结号>`（过渡期也收没有冻结号的两段旧格式）（形状不对整条回 400），地址只经 curl 的标准输入传。
+`healthcheck.sh` 每一轮 POST `status=ok|alert&problems=<条数>`（不带告警文案），变更标记没到期时另带 `maint=<种类>`，节点轮次进行中带 `gate=ok|hold|bad` 与判坏、暂停时的 `gate_server=<服务器 id,…>`（只带前 5 个，超过 5 台另带 `gate_count=<总台数>`；探测站也照收旧版发来的整串，至多约 100 个 id），有新出现或变多的报错时带 `errs=<err-<12 位>,…>`（至多 20 个），轮次进行中带 `progress=<版本>,<第几步>,<绿灯分钟>,<下一步 epoch 秒>`（状态页健康闸那一行显示进度），24 小时内收过轮时带 `round=<节点端版本>`，24 小时内有面板升级结果时带 `upgrade=<单元名>,<版本>,<结局>`，发布冻结中带 `freeze=<种类>,<版本>,<冻结号>`（形状不对整条回 400），地址只经 curl 的标准输入传。
 接收端回 204；令牌不对回 404；`GET` 同一地址回最后一次（从没收到过时 `received_at` 是零值）。
 
 ## 状态页
