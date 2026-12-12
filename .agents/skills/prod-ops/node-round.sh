@@ -871,7 +871,8 @@ candidates() { awk -F '\t' -v v="$1" '$3 == "online" && $7 == "available" && $8 
 PKG_ROUND="$INSTALL_DIR/deploy/node-round.sh" PKG_ROUND_SRC="$INSTALL_DIR/deploy/node-round.src"
 src_time() { # <来历文件> <它说的那个文件>：来历与文件对得上就打出提交时间
   local t c sh
-  read -r t c sh <"$1" 2>/dev/null || return 1
+  # 先判在不在：重定向失败的报错在 2>/dev/null 生效之前就打出来了（健康闸重放把 stderr 当误报）
+  [ -f "$1" ] && read -r t c sh <"$1" || return 1
   [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -gt 0 ] && [ -f "$2" ] && [ "$(sha256sum "$2" | cut -c1-64)" = "$sh" ] && printf '%s\n' "$t"
 }
 script_stale() { # 本脚本比面板包里的旧（返回 0）
