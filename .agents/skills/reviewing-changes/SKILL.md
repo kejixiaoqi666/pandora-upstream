@@ -17,9 +17,9 @@ pandora 的审查都走这里，分三种。三种共用三条规矩：**写代�
 
 ## 谁来审
 
-- **合入前审查调 oracle 工具**：oracle 是 xiaobai 个人插件里的官方 `@amp/oracle`，跑在 GPT-6.3 Astra（medium 思考强度）上。每次调用开一个没看过这次对话的子线程，只读地看本机工作树：读文件、`git diff`、`git log`，可以派 `finder`、`librarian` 分头查；不改文件，也不跑测试和构建。它读的是本地仓库，不用先推分支。调用会等它答完（最长 30 分钟），不依赖审查的检查放进同一批工具调用里并行跑。读完结果不归档那个审查子线程，留给用户处理（根 AGENTS.md「常驻任务与自动化」第 4 条）。
+- **合入前审查调 oracle 工具**：oracle 是 xiaobai 个人插件里的官方 `@amp/oracle`，跑在 GPT-6.3 Astra（medium 思考强度）上。每次调用开一个没看过这次对话的子线程，只读地看本机工作树：读文件、`git diff`、`git log`，可以派 `finder`、`librarian` 分头查；不改文件，也不跑测试和构建。它读的是本地仓库，不用先推分支。调用会等它答完（最长 30 分钟），不依赖审查的检查放进同一批工具调用里并行跑。审查子线程不用管：插件交回结果后登记完工，清理器自己归档（根 AGENTS.md「常驻任务与自动化」第 4 条）。
 - **不用 Task 子代理审**：Task 子代理和派它的线程是同一个模型，就成了自审。写代码的线程本身是 GPT-6.3 Astra 时也照样调 oracle，审查者要一份没看过实现过程的上下文。
-- **影响面与拷问开 GPT 审查线程**：这两种要跑代码来证明，oracle 只读做不了。`create_thread`，`model` 只能填 `openai/gpt-6.3-astra`（用户 2026-12-12 定），不换成别的版本：模型路由只把登记过的 ID 转到自己的连接，没登记的 GPT 版本（如 `openai/gpt-6.2-astra`）走 Amp 计费，一次审查 1 到 4 美元。`intent` 填 `independent-review`，不填 `executor`（默认 orb）。审查线程在新的 orb 里，只看得到推上去的提交，所以先推工作分支（不用问，根 `AGENTS.md`「仓库约定」；不推 `dev`）。任务说明写明范围、意图、照 `reference/` 里哪一份做，以及本线程的 ID，让它审完用 `send_thread_message` 把报告发回本线程，最终回答写同一份。发出去以后不用 `wait_for_threads` 等，也不轮询：先做不依赖审查的事，没别的事就结束这一回合并说明在等审查。审查线程要分头查时用它自己的 Task 子代理，那时子代理也是 GPT。
+- **影响面与拷问开 GPT 审查线程**：这两种要跑代码来证明，oracle 只读做不了。`create_thread`，`model` 只能填 `openai/gpt-6.3-astra`（用户 2026-12-12 定），不换成别的版本：模型路由只把登记过的 ID 转到自己的连接，没登记的 GPT 版本（如 `openai/gpt-6.2-astra`）走 Amp 计费，一次审查 1 到 4 美元。`intent` 填 `independent-review`，不填 `executor`（默认 orb）。审查线程在新的 orb 里，只看得到推上去的提交，所以先推工作分支（不用问，根 `AGENTS.md`「仓库约定」；不推 `dev`）。任务说明写明范围、意图、照 `reference/` 里哪一份做，以及本线程的 ID，让它审完用 `send_thread_message` 把报告发回本线程，最终回答写同一份，最后一步调 `thread_done`（`kind` 填 `review`，`handoff` 填本线程 ID）登记完工，由清理器归档（根 AGENTS.md「常驻任务与自动化」第 4 条）。发出去以后不用 `wait_for_threads` 等，也不轮询：先做不依赖审查的事，没别的事就结束这一回合并说明在等审查。审查线程要分头查时用它自己的 Task 子代理，那时子代理也是 GPT。
 - **oracle 用不了时退回审查线程**：本线程的工具里没有 `oracle`（插件没加载）时，先重新加载一次配置（code_exec 里 `import { reload_configuration } from "amp"` 后调用）；还没有，或者调用报错、超时没有答复，合入前审查就照上一条开 GPT 审查线程来做，任务说明用 `templates/review-brief.md` 并加上其中「退回审查线程时」一节。交付说明里写明退回了、为什么。
 
 ## 范围与意图
