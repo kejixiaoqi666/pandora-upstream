@@ -239,6 +239,25 @@ func (s *Service) SubscriptionsByNodeUIDs(ctx context.Context, uids []int64) ([]
 	return out, nil
 }
 
+// ExposedSubscriptions 是可能出现在这些节点名单上的订阅，不看状态、到期与流量（节点机泄露名单时一起换，
+// 免得过期、流量用完的那份续上后旧值复活）：套餐绑的池含这些节点的（planIDs 由 node 按池算好）、管理员的、
+// 在这些节点上有过独立授权的。按 id 升序。
+func (s *Service) ExposedSubscriptions(ctx context.Context, planIDs, nodeIDs []uuid.UUID) ([]SubscriptionOwner, error) {
+	admins, err := s.adminIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.repo.ExposedSubscriptions(ctx, planIDs, admins, nodeIDs)
+	if err != nil {
+		return nil, subErr(err)
+	}
+	out := make([]SubscriptionOwner, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, SubscriptionOwner{ID: r.ID, UserID: r.UserID})
+	}
+	return out, nil
+}
+
 // RotateProxyUUIDs 给这批订阅各换一个新的节点身份（proxy_uuid），订阅令牌与链接不动，也不写用户可见的换链接记录
 // （审计由调用方写）。提交后一次推名单纪元：节点名单换成新值，旧值在节点上随即连不上；客户端重新拉一次订阅拿到新值。
 // 节点泄露了名单时用（node 的 RotateServerProxyIdentities）。返回实际换了几份（不存在的跳过）。

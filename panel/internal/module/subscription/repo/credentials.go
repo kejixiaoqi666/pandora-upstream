@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -223,6 +224,30 @@ func (r *Repo) SubscriptionsByNodeUIDs(ctx context.Context, uids []int64) ([]Sub
 	}
 	var out []SubscriptionOwner
 	err := r.d.Conn(ctx).Raw(`SELECT id, user_id FROM subscriptions WHERE node_uid IN ? ORDER BY id`, uids).Scan(&out).Error
+	return out, mapErr(err)
+}
+
+// ExposedSubscriptions 是可能出现在某批节点名单上的订阅，不看状态、到期与流量：套餐在 planIDs 里的、
+// 账号在 adminIDs 里的（管理员进每个池），或在 nodeIDs 上有过独立节点授权的（任何状态；没绑订阅的老授权按账号算）。按 id 升序。
+func (r *Repo) ExposedSubscriptions(ctx context.Context, planIDs, adminIDs, nodeIDs []uuid.UUID) ([]SubscriptionOwner, error) {
+	var conds []string
+	var args []any
+	if len(planIDs) > 0 {
+		conds, args = append(conds, `s.plan_id IN ?`), append(args, planIDs)
+	}
+	if len(adminIDs) > 0 {
+		conds, args = append(conds, `s.user_id IN ?`), append(args, adminIDs)
+	}
+	if len(nodeIDs) > 0 {
+		conds = append(conds, `EXISTS (SELECT 1 FROM node_grants g WHERE g.node_id IN ?
+			AND (g.subscription_id = s.id OR (g.subscription_id IS NULL AND g.user_id = s.user_id)))`)
+		args = append(args, nodeIDs)
+	}
+	if len(conds) == 0 {
+		return nil, nil
+	}
+	var out []SubscriptionOwner
+	err := r.d.Conn(ctx).Raw(`SELECT s.id, s.user_id FROM subscriptions s WHERE `+strings.Join(conds, " OR ")+` ORDER BY s.id`, args...).Scan(&out).Error
 	return out, mapErr(err)
 }
 

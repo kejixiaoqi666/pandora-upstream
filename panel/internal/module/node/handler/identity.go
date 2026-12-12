@@ -92,7 +92,7 @@ func (h *Handler) revokeServerInstance(c *gin.Context) {
 }
 
 // rotateServerProxyIdentities 是 POST /v1/servers/rotate-proxy-identities：节点机泄露了名单时，
-// 给此刻在这些服务器名单上的订阅换代理身份（订阅链接不变）。先 dry_run 看人数再真换。
+// 给可能出现在这些服务器名单上的订阅（含过期、流量用完的）换代理身份（订阅链接不变）。先 dry_run 看人数再真换。
 func (h *Handler) rotateServerProxyIdentities(c *gin.Context) {
 	var req proxyRotationRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
@@ -113,5 +113,5 @@ func (h *Handler) rotateServerProxyIdentities(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, proxyRotationResponse{DryRun: req.DryRun, Nodes: r.Nodes, Subscriptions: r.Subscriptions, Users: r.Users, Rotated: r.Rotated})
+	httpx.OK(c, proxyRotationResponse{DryRun: req.DryRun, Nodes: r.Nodes, Subscriptions: r.Subscriptions, Users: r.Users, OnRoster: r.OnRoster, Rotated: r.Rotated})
 }

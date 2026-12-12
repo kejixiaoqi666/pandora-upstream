@@ -157,6 +157,13 @@ func (r *Repo) PoolMembers(ctx context.Context, poolIDs []uuid.UUID) (map[uuid.U
 	return out, nil
 }
 
+// NodeIDsOnServers 是放在这些服务器上的全部节点 id，含停用、草稿与已删除的（按 id 升序）。
+func (r *Repo) NodeIDsOnServers(ctx context.Context, serverIDs []uuid.UUID) ([]uuid.UUID, error) {
+	var out []uuid.UUID
+	err := r.d.Conn(ctx).Raw(`SELECT id FROM nodes WHERE server_id IN ? ORDER BY id`, serverIDs).Scan(&out).Error
+	return out, err
+}
+
 // NodePoolIDs 批量读取各节点所属的权限组：节点 id → 池 id（按池 id 升序）；不属于任何组的节点不在 map 里。走 node_pool_members 主键。
 func (r *Repo) NodePoolIDs(ctx context.Context, nodeIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
 	out := make(map[uuid.UUID][]uuid.UUID)

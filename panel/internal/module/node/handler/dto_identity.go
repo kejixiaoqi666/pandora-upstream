@@ -29,6 +29,7 @@ type proxyRotationResponse struct {
 	Nodes         int  `json:"nodes"`
 	Subscriptions int  `json:"subscriptions"`
 	Users         int  `json:"users"`
+	OnRoster      int  `json:"on_roster"` // 其中此刻就在名单上的
 	Rotated       int  `json:"rotated"`
 }
 
