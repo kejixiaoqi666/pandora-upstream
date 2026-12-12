@@ -197,7 +197,34 @@ if [ "$1" = wait ]; then
   follow "$unit" wait
 fi
 
+# 传上面板机的 upgrade.sh、get.sh、node-round.sh 不能比要装的版本旧（12-12：运维检出落后于 dev，v2026.12.1797062349 的升级
+# 跑的 upgrade.sh 不含已发布的修复）：upgrade、install 时本检出不含这个版本的标签提交，就在 /tmp 的一次性 worktree 里切到标签、
+# 用那里的 deploy.sh 重跑（那里 HEAD 就是标签，不会再切），在传任何脚本之前。标签每次现从 origin 取到单独的 ref，以它为准
+# （不信本地留着的同名标签）；取不到、或本地同名标签指向别的提交就拒绝
+if [ "$1" = upgrade ] || [ "$1" = install ]; then
+  [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 版本号不合规：${2:-}" >&2; exit 64; }
+  tref="refs/pandora-deploy/$2"
+  timeout 60 git -C "$repo" fetch -q --no-tags origin "+refs/tags/$2:$tref" 2>/dev/null \
+    && tagc="$(git -C "$repo" rev-parse -q --verify "$tref^{commit}")" \
+    || { echo "deploy: 从 origin 取不到标签 $2，判不了升级脚本新不新，什么都没动" >&2; exit 1; }
+  ltag="$(git -C "$repo" rev-parse -q --verify "refs/tags/$2^{commit}" 2>/dev/null || true)"
+  [ -z "$ltag" ] || [ "$ltag" = "$tagc" ] \
+    || { echo "deploy: 本地标签 $2（${ltag:0:12}）与 origin 上的（${tagc:0:12}）不同，什么都没动：删掉本地的再跑" >&2; exit 1; }
+  if ! git -C "$repo" merge-base --is-ancestor "$tagc" HEAD; then
+    wt="/tmp/pandora-deploy-$2"
+    git -C "$repo" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf -- "$wt"
+    git -C "$repo" worktree prune
+    git -C "$repo" worktree add -q --detach "$wt" "$tagc" || { echo "deploy: 建不了 $2 的 worktree，什么都没动" >&2; exit 1; }
+    echo "deploy: 本检出（$(git -C "$repo" rev-parse --short HEAD)）不含 $2，改用 $2 自己的脚本（$wt）"
+    exec bash "$wt/.agents/skills/prod-ops/deploy.sh" "$@"
+  fi
+fi
+
 tool=/var/lib/pandora-upgrade/tool
+# 控制接口版本：deploy.sh 与它传上去的 upgrade.sh 之间约定（环境变量、退出码、结果记录）的版本，改了约定两边一起加一。
+# 交给面板机的 upgrade.sh 持锁核对（expect_plan），对不上退 8、什么都没动；prod-upgrade.sh 出计划时记下、apply 前再核
+CONTROL_API=1
+export PANDORA_UPGRADE_EXPECT_API="$CONTROL_API"
 # 本检出比面板机上的旧时拒绝（push-tool.sh 头注释）：旧 upgrade.sh 会漏掉新版的步骤
 # shellcheck source=push-tool.sh
 . "$here/push-tool.sh"

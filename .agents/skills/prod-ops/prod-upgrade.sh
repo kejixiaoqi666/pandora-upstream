@@ -230,6 +230,10 @@ print_round() {
   [ -z "${R[HIST_ENDED]:-}" ] || printf '最近一次收轮：%s %s，%s，%s 台，%s%s\n' "$(kind_name "${R[HIST_KIND]}")" \
     "${R[HIST_VERSION]}" "$([ "${R[HIST_RESULT]}" = ok ] && echo 成功 || echo 失败)" "$(tr ',' '\n' <<<"${R[HIST_IDS]:-}" | grep -c . || true)" \
     "$(bj "${R[HIST_ENDED]}")" "${R[HIST_WHY]:+（${R[HIST_WHY]}）}"
+  if [ -n "${R[HIST_ENDED]:-}" ] && [ -n "${R[HIST_STILL_NEW]+x}" ]; then
+    local cnt; cnt() { case "$1" in '?') echo '读不出' ;; '') echo 0 ;; *) tr ',' '\n' <<<"$1" | grep -c . ;; esac; }
+    say "  收轮时：实际升了 $(cnt "${R[HIST_INSTALLED]:-}") 台，还在新版 $(cnt "${R[HIST_STILL_NEW]}") 台，退回了 $(cnt "${R[HIST_REVERTED]:-}") 台$([ -z "${R[HIST_REVERTED]:-}" ] || [ "${R[HIST_REVERTED]}" = '?' ] || echo "（$(names_of "${R[HIST_REVERTED]}")）")，没升 $(cnt "${R[HIST_NOT_UPGRADED]:-}") 台"
+  fi
 }
 
 cmd_status() {
@@ -249,6 +253,8 @@ cmd_status() {
   say "结论：正常"
 }
 
+# 控制接口版本：本检出 deploy.sh 的 CONTROL_API（计划记下，apply 前与面板机持锁后各核一次）
+control_api() { sed -n 's/^CONTROL_API=\([0-9][0-9]*\)$/\1/p' "$here/deploy.sh" | head -n 1; }
 # 三档暂停里的两档（出包、部署）读 dev 上的 .github/auto-release.env（deploy.sh paused 现取）；读不到打空
 pauses() { bash "$here/deploy.sh" paused 2>/dev/null || true; }
 pause_word() { case "$2" in *"$1=1"*) echo 停着 ;; *"$1=0"*) echo 照常 ;; *) echo 读不出 ;; esac; }
@@ -423,7 +429,7 @@ plan_panel() {
   [ "$mode" = upgrade ] || RISKS+=("走 install（改了单元、nginx 或 geoip）：出事自动装回上一版")
   print_plan "面板升级" "$target（$arch 包 ${sums:0:12}，标签提交 ${tag_commit:0:12}）" \
     "面板 $PANEL_VER → $target（deploy.sh $mode，先加密备份，观察 5 分钟，不健康自动回滚）" "" "$after"
-  finish_plan KIND=panel "FROM=$PANEL_VER" "VERSION=$target" "COMMIT=$tag_commit" "SUMS=$sums" "ARCH=$arch" "EXCEPT=$(env_skip | paste -sd, -)" "MODE=$mode" "GUARD=$secs" \
+  finish_plan KIND=panel "FROM=$PANEL_VER" "VERSION=$target" "COMMIT=$tag_commit" "SUMS=$sums" "API=$(control_api)" "ARCH=$arch" "EXCEPT=$(env_skip | paste -sd, -)" "MODE=$mode" "GUARD=$secs" \
     "HOLD=$hold"
 }
 
@@ -439,6 +445,7 @@ apply_panel() {
   [ "$(git -C "$repo" rev-parse --verify -q "refs/tags/$v^{commit}")" = "$(kv "$p" COMMIT)" ] || changed "标签 $v 指向的提交变了"
   [ "$(git -C "$repo" rev-parse HEAD)" = "$(kv "$p" COMMIT)" ] || die "检出不在 $v：git checkout -q --detach $v 再 apply"
   sums="$(sums_digest "$v" "$(kv "$p" ARCH)")"
+  [ -z "$(kv "$p" API)" ] || [ "$(kv "$p" API)" = "$(control_api)" ] || changed "控制接口版本变了（出计划时 $(kv "$p" API)，现在的检出是 $(control_api)）"
   [ "$sums" = "$(kv "$p" SUMS)" ] || changed "$v 的发布包摘要变了（${sums:-读不到}，计划里是 $(kv "$p" SUMS | cut -c1-12)）"
   # 面板升级之前先把本检出（目标版本）的 node-round.sh 推上面板机、补上持续排除：面板的守护期一过，开轮的是新脚本，
   # 认得暂不升名单与暂停（旧脚本不认，会把要跳过的也升了）。面板的变更标记在时谁都不开轮，这两步在 deploy.sh 之前做完就来得及

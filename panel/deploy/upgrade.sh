@@ -595,8 +595,13 @@ preflight() {
 #   PANDORA_UPGRADE_EXPECT_FROM  出计划时生产的面板版本；PANDORA_UPGRADE_EXPECT_SUMS  发布包内 SHA256SUMS 的 sha256
 # 对不上「结论：计划变了」、退出码 8、什么都没动（不擅自换版），重新出计划给用户确认
 plan_changed() { log "计划锁定的变了：$*；什么都没动，重新出计划"; record "${ACTION:-?}" "${FROM_LABEL:--}" "${TO_LABEL:--}" "plan changed: $*"; result_write plan-changed "$*"; log "结论：计划变了"; exit 8; }
+# 控制接口版本，与 prod-ops deploy.sh 的 CONTROL_API 同值（改了两边之间的约定一起加一）
+CONTROL_API=1
 expect_plan() { # <发布目录>
   local want="${PANDORA_UPGRADE_EXPECT_FROM:-}" cur
+  if [ -n "${PANDORA_UPGRADE_EXPECT_API:-}" ] && [ "$PANDORA_UPGRADE_EXPECT_API" != "$CONTROL_API" ]; then
+    plan_changed "控制接口版本不同：调用方是 $PANDORA_UPGRADE_EXPECT_API，面板机上的 upgrade.sh 是 $CONTROL_API（调用方的检出与传上去的脚本不是同一套）"
+  fi
   if [ -n "$want" ]; then
     cur="$(env_value "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)"
     [ "$cur" = "$want" ] || plan_changed "生产现在是 ${cur:-读不出}，出计划时是 $want"

@@ -9,7 +9,19 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 DS="${DEPLOY_SH:-$HERE/deploy.sh}"
 W="$(mktemp -d)"
-trap 'rm -rf -- "$W"' EXIT
+REPO_T="$(cd "$HERE/../../.." && pwd -P)"
+# deploy.sh 每次从 origin 取这一版的标签（检出不含它就切到标签的 worktree 重跑）：用一个本地裸库扮 origin（git 自己的 insteadOf，
+# 脚本里没有开关），用例里的版本都在那里打成指向 HEAD 的标签
+git init -q --bare "$W/origin.git"
+git -C "$REPO_T" push -q "$W/origin.git" "HEAD:refs/heads/dev"
+for t in v1 v2 v3 v4 v5 v6 v7 v8 v9 v10; do git -C "$W/origin.git" tag "$t" "$(git -C "$REPO_T" rev-parse HEAD)"; done
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$W/origin.git.insteadOf" GIT_CONFIG_VALUE_0="$(git -C "$REPO_T" remote get-url origin)"
+cleanup() {
+  git -C "$REPO_T" worktree remove --force /tmp/pandora-deploy-vbehind >/dev/null 2>&1 || true
+  git -C "$REPO_T" for-each-ref --format='%(refname)' refs/pandora-deploy/ | while read -r r; do git -C "$REPO_T" update-ref -d "$r"; done
+  rm -rf -- "$W"
+}
+trap cleanup EXIT
 FAILED=0
 mkdir -p "$W/bin" "$W/units" "$W/home"
 # 钟点固定在北京时间中午（release.sh night 的 PANDORA_RELEASE_BJ_TIME），夜里的用例自己改
@@ -182,6 +194,18 @@ grep -q '是回滚，不看停止部署' "$W/out" && grep -q 'PANDORA_UPGRADE_EX
   && echo "PASS n2：回滚不受停止部署挡、带上生产版本" || { echo "FAIL n2：回滚被挡或没带生产版本：$(tail -n 3 "$W/out" | tr '\n' ' ')"; FAILED=1; }
 rm -f "$W/status_out"
 : >"$W/auto-release.env"
+
+# n3 检出不含要装的版本（运维检出落后）：在 /tmp 的 worktree 里切到那个标签、用它的 deploy.sh 重跑，不拿旧检出的 upgrade.sh 去升
+vb="$(GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test \
+  git -C "$REPO_T" commit-tree "HEAD^{tree}" -p HEAD -m 'deploy test: 比检出新的版本')"
+git -C "$REPO_T" push -q "$W/origin.git" "$vb:refs/tags/vbehind"
+bash "$DS" upgrade vbehind >"$W/out" 2>&1 || true
+grep -q '不含 vbehind，改用 vbehind 自己的脚本' "$W/out" && [ "$(git -C /tmp/pandora-deploy-vbehind rev-parse HEAD)" = "$vb" ] \
+  && echo "PASS n3：切到标签的 worktree 重跑" || { echo "FAIL n3：没切到标签：$(head -n 3 "$W/out" | tr '\n' ' ')"; FAILED=1; }
+run 1 'n3 没有这个版本的标签：不升' upgrade vnosuchtag
+# 控制接口版本：deploy.sh 与 upgrade.sh 同值
+[ "$(sed -n 's/^CONTROL_API=//p' "$DS")" = "$(sed -n 's/^CONTROL_API=//p' "$REPO_T/panel/deploy/upgrade.sh")" ] \
+  && echo "PASS n3：CONTROL_API 两边同值" || { echo "FAIL n3：deploy.sh 与 upgrade.sh 的 CONTROL_API 不同"; FAILED=1; }
 
 # j 本检出比面板机上的 upgrade.sh 旧时拒绝、什么都不传（12-10 旧检出覆盖了面板机上较新的 node-round.sh）
 T="$W/remote/tool" UP="$HERE/../../../panel/deploy/upgrade.sh"
