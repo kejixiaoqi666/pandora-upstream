@@ -10,7 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
 	notifysvc "github.com/aegispanel/aegis/internal/module/notify/service"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
 func (f *fakePorts) RaiseSystemAlert(_ context.Context, in notifysvc.SystemAlert) error {
@@ -158,7 +162,12 @@ func TestEvaluateSystemAlerts(t *testing.T) {
 	e := newTestEnv()
 	e.svc.deps.Queues = fakeQueues{st: TaskQueueStats{Workers: 0}}
 	e.ports.channels["email"] = notifysvc.ChannelDeliveryCounts{Retrying: 1} // warn 不报
-	e.svc.EvaluateSystemAlerts(context.Background())
+	// 任务队列停了另记一行 warn「业务停转」（code=组件），报错分组按日志归类开修复线程
+	core, logs := observer.New(zap.WarnLevel)
+	e.svc.EvaluateSystemAlerts(plog.With(context.Background(), zap.New(core)))
+	if st := logs.FilterMessage("业务停转").All(); len(st) != 1 || st[0].ContextMap()["code"] != "task_queues" {
+		t.Fatalf("业务停转日志：%+v", logs.All())
+	}
 	if len(e.ports.sysAlerts) != 1 {
 		t.Fatalf("只该报一条（task_queues down）：%+v", e.ports.sysAlerts)
 	}

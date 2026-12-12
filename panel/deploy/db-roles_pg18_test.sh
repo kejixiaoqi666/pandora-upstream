@@ -138,6 +138,10 @@ ro_deny() {
 as_ro "SELECT name, status, agent_version, last_heartbeat_at FROM servers WHERE deleted_at IS NULL" >/dev/null || fail 'pandora-ro cannot read the servers columns check.sh uses'
 as_ro "SELECT serving_status, runtime_status FROM nodes WHERE deleted_at IS NULL" >/dev/null || fail 'pandora-ro cannot read the nodes columns check.sh uses'
 as_ro "SELECT code, count, failing_since FROM integrity_checks" >/dev/null || fail 'pandora-ro cannot read integrity_checks'
+as_ro "SELECT s.id, s.agent_version, n.server_id, n.runtime_reason, n.runtime_state_at FROM servers s JOIN nodes n ON n.server_id = s.id" >/dev/null \
+  || fail 'pandora-ro cannot read the version and node-reason columns error-groups.sh uses'
+# 告警中心里别的告警带来源 IP、打码邮箱：巡检账号读不到（业务停转走 serve 日志）
+ro_deny 'read admin alerts' 'SELECT detail FROM admin_alerts'
 as_ro "SELECT max(version_id), max(tstamp) FROM goose_db_version WHERE is_applied" >/dev/null || fail 'pandora-ro cannot read the migration version'
 ro_deny 'read server addresses' 'SELECT public_ipv4 FROM servers'
 ro_deny 'read node protocol config' 'SELECT protocol_config FROM nodes'

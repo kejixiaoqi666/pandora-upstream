@@ -282,9 +282,10 @@ BEGIN
       FROM (VALUES
               ('goose_db_version', 'version_id'), ('goose_db_version', 'is_applied'), ('goose_db_version', 'tstamp'),
               ('integrity_checks', 'code'), ('integrity_checks', 'count'), ('integrity_checks', 'failing_since'),
-              ('servers', 'name'), ('servers', 'status'), ('servers', 'agent_version'),
+              ('servers', 'id'), ('servers', 'name'), ('servers', 'status'), ('servers', 'agent_version'),
               ('servers', 'last_heartbeat_at'), ('servers', 'deleted_at'),
-              ('nodes', 'serving_status'), ('nodes', 'runtime_status'), ('nodes', 'deleted_at'),
+              ('nodes', 'server_id'), ('nodes', 'serving_status'), ('nodes', 'runtime_status'),
+              ('nodes', 'runtime_reason'), ('nodes', 'runtime_state_at'), ('nodes', 'deleted_at'),
               -- 工单只读（xiaobai 12-11 定「运维开放工单读取」）：prod-ops ticket.sh 读一张工单的正文、图片与它涉及的账号、
               -- 订阅、订单，error-groups.sh 把新工单列进报错分组。不给：用户的显示名与后台备注、订阅的连接凭据
               --（proxy_uuid、subscription_credentials）、账本与余额、支付流水

@@ -13,6 +13,12 @@ import (
 // 系统状态的不可用项自动进告警中心：serve 里每 5 分钟评估一次（不放 worker：worker 停了正是要报的事）。
 // 只报 down；warn 只在系统状态页显示。同一组件每个 UTC 日一条告警，持续不可用只加次数；回到 ok / warn 时自动收口。
 
+// stallComponents 是不可用时另记一行 warn「业务停转」（code 为组件代号）的几项：后台作业、任务队列、业务指标停了多半是程序的事，
+// 报错分组（panel/deploy/error-groups.sh）按日志归类开修复线程（xiaobai 12-12 定补代码监控，根 AGENTS.md「职责划分」）。
+// 支付渠道、邮件、Telegram、磁盘、数据库这些是外部服务或机器的事，只进告警中心。走日志不走告警中心表：
+// 那张表里有别的告警带来源 IP、打码邮箱，巡检只读账号不给读。
+var stallComponents = map[string]bool{"jobs": true, "task_queues": true, "business_activity": true}
+
 // systemAlertEvery 是评估间隔；systemAlertDelay 是启动后第一次评估前等多久（让节点连上、证书缓存建好，免得刚重启就误报）。
 const (
 	systemAlertEvery = 5 * time.Minute
@@ -76,6 +82,9 @@ func (s *Service) EvaluateSystemAlerts(ctx context.Context) {
 		name := componentNames[c.Key]
 		if name == "" {
 			name = c.Key
+		}
+		if stallComponents[c.Key] {
+			plog.From(ctx).Warn("业务停转", zap.String("code", c.Key), zap.String("detail", c.Message))
 		}
 		in := notifysvc.SystemAlert{Component: c.Key, Name: name, Message: c.Message, Day: day}
 		if err := s.deps.Notices.RaiseSystemAlert(ctx, in); err != nil {

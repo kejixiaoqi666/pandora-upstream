@@ -23,6 +23,8 @@ line() { # <时间> <级别> <msg> [其余 JSON 字段]
   line 08T09:00:00 error '旧问题'; line 10T11:50:00 error '旧问题'
   # info 不算
   line 10T11:55:00 info '启动完成'
+  # 只在 3 点出过一次：每小时的运行看不到（它在基线里），兜底的 24 小时窗口看得到
+  line 10T03:00:00 error '夜里的错'
   # 前端：新的一类带浏览器与页面；Script error 不列
   line 10T11:15:00 warn '前端报错' ',"name":"TypeError","message":"x is undefined at 12","browser":"chrome","page":"/subs"'
   line 10T11:16:00 warn '前端报错' ',"name":"TypeError","message":"x is undefined at 99","browser":"safari","page":"/home"'
@@ -82,15 +84,23 @@ if [[ "$q" == *integrity_checks* ]]; then
   printf 'ledger_drift\t2\t2026-12-10T08:19Z\norder_paid_unfulfilled\t1\t2026-12-09T23:49Z\nBAD CODE\t1\tx\n'
   exit 0
 fi
-[[ "$q" == *"created_at >= '2026-12-10T11:00:00"* ]] || { echo "起点不对：$q" >&2; exit 3; }
+# 节点配置：按原因与版本归类；坏行（原因里有 Tab 拆出的多余列、版本不像版本）丢掉
+if [[ "$q" == *"FROM nodes n JOIN servers s"* ]]; then
+  [[ "$q" == *"'port_in_use'"* && "$q" == *"serving_cached_config"* ]] || { echo "节点配置没排除机器与配置的原因：$q" >&2; exit 6; }
+  printf 'config_apply_failed\tv2026.12.2\t2\nlisten N failed\tv2026.12.2\t1\nx\tbad version!\t1\n'; exit 0
+fi
+# 版本异常：由 $W/versions 给 最新版本 坏 台数 其余坏 其余台数
+if [[ "$q" == *"WITH s AS"* ]]; then cat "$(dirname "$0")/versions"; exit 0; fi
+[[ "$q" == *"created_at >= '2026-12-10T11:00:00"* || "$q" == *"created_at >= '2026-12-09T12:00:00"* ]] || { echo "起点不对：$q" >&2; exit 3; }
 printf 'TK20261210-ABCDEFGH\tbilling\t1\nTK20261210-QRSTUVWX\tconnect\t0\nnot-a-ticket\tother\t0\n'
 EOF
 chmod +x "$W/psql"
 export PANDORA_TICKETS_PSQL="$W/psql"
+printf 'v2026.12.2\t3\t4\t1\t4\n' >"$W/versions"
 # 假 journalctl：serve 一次 panic、一次升级时的正常停（不算），worker 一次 OOM；核时间窗是「现在」前 1 小时
 cat >"$W/journalctl" <<'EOF'
 #!/usr/bin/env bash
-[[ "$*" == *"--since 2026-12-10 11:00:00"* ]] || { echo "时间窗不对：$*" >&2; exit 3; }
+[[ "$*" == *"--since 2026-12-10 11:00:00"* || "$*" == *"--since 2026-12-09 12:00:00"* ]] || { echo "时间窗不对：$*" >&2; exit 3; }
 case "$*" in
   *pandora-serve*) printf '%s\n' 'pandora-serve.service: Main process exited, code=exited, status=2/INVALIDARGUMENT' \
     'pandora-serve.service: Main process exited, code=killed, status=15/TERM' 'pandora-serve.service: Deactivated successfully.' ;;
@@ -150,9 +160,26 @@ want 进程崩溃 "新${T}进程${T}1${T}0${T}"
 want 进程崩溃归类键 "[进程] pandora-serve code=exited, status=2/INVALIDARGUMENT"
 want 进程OOM "[进程] pandora-worker oom-kill"
 absent 正常停不算 "15/TERM"
+want 节点配置按原因与版本 "新${T}节点配置${T}2${T}0${T}"
+want 节点配置归类键 "[节点配置] config_apply_failed agent=v2026.12.2"
+want 节点配置原因带空格 "[节点配置] listen N failed agent=v2026.12.2"
+absent 节点配置坏行丢掉 "bad version"
+want 版本异常 "新${T}版本${T}3${T}4${T}"
+want 版本异常补充 "[版本异常] agent=v2026.12.2${T}其余版本 1/4 台坏"
+absent 每小时看不到窗口外的 "夜里的错"
 # 标签照「来源 Tab 归类键」算，与报错分组宿主约定的口径一致
 lt="$(grep -F 'ABCDEFGH' <<<"$out" | cut -f5)"
 [ "$lt" = "err-$(printf '工单\t[工单] TK20261210-ABCDEFGH 类别=billing' | sha1sum | cut -c1-12)" ] && echo "PASS 工单标签" || { echo "FAIL 工单标签：$lt"; FAILED=1; }
+# 版本比不出差别（其余版本坏得一样多）、或这一版只坏 1 台：不列
+for v in 'v2026.12.2\t2\t4\t2\t4' 'v2026.12.2\t1\t3\t0\t5' 'v2026.12.2\t3\t3\t0\t2'; do
+  printf "$v\n" >"$W/versions"
+  o="$(PANDORA_LOG_DIR="$W" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh")"
+  if grep -qF '[版本异常]' <<<"$o"; then echo "FAIL 版本异常不该列：$v"; FAILED=1; else echo "PASS 版本异常不列 $v"; fi
+done
+# 兜底的 24 小时窗口：每小时的运行当基线的那条，这里是新的
+o24="$(PANDORA_WINDOW_HOURS=24 PANDORA_LOG_DIR="$W" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh")"
+grep -qF "[serve] error: 夜里的错" <<<"$o24" && echo "PASS 24 小时窗口" || { echo "FAIL 24 小时窗口：$o24"; FAILED=1; }
+if PANDORA_WINDOW_HOURS=25 PANDORA_LOG_DIR="$W" bash "$HERE/error-groups.sh" >/dev/null 2>&1; then echo "FAIL 窗口超过 24 小时该拒绝"; FAILED=1; else echo "PASS 窗口超限拒绝"; fi
 # 读库失败、没有日志：不出错，只是什么都不列
 W3="$(mktemp -d)"
 out3="$(PANDORA_TICKETS_PSQL=false PANDORA_JOURNALCTL=false PANDORA_LOG_DIR="$W3" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh" 2>"$W3/err")" && rc=0 || rc=$?

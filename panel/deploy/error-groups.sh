@@ -24,14 +24,24 @@
 #   测试用：PANDORA_TICKETS_PSQL 换掉 psql（收到与 psql 相同的参数，数据巡检也经它读）。
 # 「数据巡检」类：integrity_checks 里程序算错的几项还有违例时每项一行「新 数据巡检 <违例数> 0 标签 [数据巡检] <代号> 自 <时间>」。
 # 「进程」类：最近 1 小时 serve、worker 非正常退出（panic、被杀、OOM）每种一行「新 进程 <次数> 0 标签 [进程] <单元> <退出原因>」。
+# 「版本异常」类：节点端混着几个版本时，最新那一版的服务器坏的比例（24 小时内掉线、或有启用的节点因程序原因没在跑）是其余版本的两倍以上，
+#   且至少坏 2 台、占这一版的一半：「新 版本 <坏的台数> <这一版台数> 标签 [版本异常] agent=<版本>」，补充列写其余版本坏了几台。
+#   全网只有一个版本时比不出来，不判（那时靠「节点配置」与 pdnd 自己报的异常退出）。
+# 「节点配置」类：在线服务器上启用的节点没在跑、原因是程序的（面板下发的配置装不上、节点端起不来），按原因与节点端版本归类：
+#   「新 节点配置 <节点数> 0 标签 [节点配置] <原因> agent=<版本>」。端口被别的程序占、证书、靠缓存服务是机器或配置的事，不列。
+# 「业务停转」不是单独的来源：serve 评估系统状态时后台作业、任务队列、业务指标不可用会记 warn「业务停转」（code=组件，见 report system_alerts.go），照日志归类。
 # 测试用：PANDORA_LOG_DIR 换日志目录，PANDORA_NOW 换「现在」（date -d 认的写法）。
+# PANDORA_WINDOW_HOURS（1–24，缺省 1）是「最近」的长度：报错分组兜底每天两次，用 24 小时接住两次之间心跳与叫醒那一环断掉时漏的
+#   （重叠的照标签去重，不重复开线程）；比的基线仍是再往前 24 小时，「变多」按每小时的平均比。
 set -euo pipefail
 dir="${PANDORA_LOG_DIR:-/var/log/pandora}"
 now="${PANDORA_NOW:-now}"
-s1="$(date -d "$now 1 hour ago" +%FT%T)"
-s1z="$(date -d "$now 1 hour ago" +%FT%T%z)"
+win="${PANDORA_WINDOW_HOURS:-1}"
+[[ "$win" =~ ^([1-9]|1[0-9]|2[0-4])$ ]] || { echo "error-groups.sh: PANDORA_WINDOW_HOURS 要是 1 到 24 的整数" >&2; exit 2; }
+s1="$(date -d "$now $win hours ago" +%FT%T)"
+s1z="$(date -d "$now $win hours ago" +%FT%T%z)"
 s24="$(date -d "$now 24 hours ago" +%FT%T)"
-s25="$(date -d "$now 25 hours ago" +%FT%T)"
+s25="$(date -d "$now $((win + 24)) hours ago" +%FT%T)"
 s7d="$(date -d "$now 7 days ago" +%FT%T)"
 # 基线的 6 个整天（往前第 2～7 个 24 小时）各自的起点，碰壁按它数基线里有记录的天数
 days="$(for i in 2 3 4 5 6 7; do date -d "$now $((i * 24)) hours ago" +%FT%T; done | paste -sd ' ')"
@@ -39,7 +49,7 @@ mapfile -t files < <(find "$dir" -maxdepth 1 \( -name 'serve*.log*' -o -name 'wo
 logs() {
 [ "${#files[@]}" -gt 0 ] || return 0
 for f in "${files[@]}"; do p=serve; case "${f##*/}" in worker*) p=worker ;; esac; zcat -f -- "$f" 2>/dev/null | sed "s/^/$p\t/"; done \
-| timeout 120 awk -F '\t' -v s1="$s1" -v s24="$s24" -v s25="$s25" -v s7d="$s7d" -v days="$days" '
+| timeout 120 awk -F '\t' -v s1="$s1" -v win="$win" -v s24="$s24" -v s25="$s25" -v s7d="$s7d" -v days="$days" '
   function field(k, line,   re, v) {
     re = "\"" k "\":\"([^\"\\\\]|\\\\.)*\""
     if (!match(line, re)) return ""
@@ -105,7 +115,7 @@ for f in "${files[@]}"; do p=serve; case "${f##*/}" in worker*) p=worker ;; esac
     for (key in h) {
       prev = p[key] + 0
       if (prev == 0) { if (h[key] < (key ~ /^前端\t\[启动失败\] / ? 2 : 3) && key !~ /\] (error|dpanic|panic|fatal): /) continue; kind = "新" }
-      else if (h[key] >= 10 && h[key] * 24 >= 3 * prev) kind = "变多"
+      else if (h[key] >= 10 && h[key] * 24 >= 3 * prev * win) kind = "变多"
       else continue
       extra = ""
       if (key in pg) {
@@ -140,7 +150,7 @@ db() { # <只读 SQL>：root 经 psql.sh，巡检账号经本机套接字；Tab 
 # 归类键只有工单号与类别（工单号是随机串，不是个人信息），标题、正文、邮箱不进输出。读库失败只在 stderr 说一句，报错几类照出。
 tickets() {
   db "SELECT t.ticket_no, t.category, (SELECT count(*) FROM ticket_attachments a WHERE a.ticket_id = t.id)
-       FROM tickets t WHERE t.created_at >= '$s1z' ORDER BY t.created_at LIMIT 20" \
+       FROM tickets t WHERE t.created_at >= '$s1z' ORDER BY t.created_at LIMIT 50" \
   | awk -F '\t' '$1 ~ /^TK[0-9]{8}-[A-Z2-7]{8}$/ && $2 ~ /^[a-z_]+$/ && $3 ~ /^[0-9]+$/ {
       printf "新\t工单\t1\t0\t[工单] %s 类别=%s\t图 %d 张\n", $1, $2, $3 }' \
   || echo "error-groups.sh: 工单读不到（库连不上或没有授权），这一次不列工单" >&2
@@ -161,14 +171,43 @@ integrity() {
 crashes() {
   local u jc="${PANDORA_JOURNALCTL:-journalctl}"
   for u in pandora-serve pandora-worker; do
-    timeout 15 "$jc" -u "$u" --since "$(date -d "$now 1 hour ago" '+%F %T')" --until "$(date -d "$now" '+%F %T')" --no-pager -o cat 2>/dev/null \
+    timeout 15 "$jc" -u "$u" --since "$(date -d "$now $win hours ago" '+%F %T')" --until "$(date -d "$now" '+%F %T')" --no-pager -o cat 2>/dev/null \
     | awk -v u="$u" '
         /Main process exited, code=/ && !/status=(0\/SUCCESS|15\/TERM)/ { m = $0; sub(/.*Main process exited, /, "", m); sub(/\.$/, "", m); n[m]++ }
         /Failed with result .oom-kill./ { n["oom-kill"]++ }
         END { for (m in n) printf "新\t进程\t%d\t0\t[进程] %s %s\t\n", n[m], u, m }' || true
   done
 }
-{ logs; tickets; integrity; crashes; } | while IFS=$'\t' read -r kind side hour prev k extra; do
+# 节点运行状态里程序的原因：去掉端口、数字这些尾巴再归类。不算的前缀与上面的说明一致
+node_reason_sql="left(regexp_replace(split_part(n.runtime_reason, ':', 1), '[0-9]+', 'N', 'g'), 60)"
+# 状态至少停了 10 分钟才算（runtime_state_at 是状态最近一次变的时间）：刚下发配置、刚接入时一闪而过的 not_started 不报
+node_bad_sql="n.deleted_at IS NULL AND n.serving_status = 'active' AND n.runtime_status IN ('degraded', 'down')
+  AND n.runtime_state_at < now() - interval '10 minutes'
+  AND n.runtime_reason IS NOT NULL AND $node_reason_sql NOT IN ('serving_cached_config', 'port_in_use') AND $node_reason_sql NOT LIKE 'cert%'"
+nodecfg() {
+  db "SELECT $node_reason_sql, coalesce(s.agent_version, '?'), count(*) FROM nodes n JOIN servers s ON s.id = n.server_id
+       WHERE s.deleted_at IS NULL AND s.status IN ('ready', 'draining') AND s.last_heartbeat_at > now() - interval '90 seconds'
+         AND $node_bad_sql GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 10" \
+  | awk -F '\t' '$1 ~ /^[ -~]{1,60}$/ && $2 ~ /^[0-9A-Za-z._+?-]{1,64}$/ && $3 ~ /^[0-9]+$/ {
+      printf "新\t节点配置\t%d\t0\t[节点配置] %s agent=%s\t\n", $3, $1, $2 }' \
+  || echo "error-groups.sh: 节点运行状态读不到，这一次不列" >&2
+}
+versions() {
+  db "WITH s AS (
+       SELECT coalesce(s.agent_version, '?') AS v,
+              s.last_heartbeat_at < now() - interval '5 minutes'
+                OR EXISTS (SELECT 1 FROM nodes n WHERE n.server_id = s.id AND $node_bad_sql) AS bad
+         FROM servers s WHERE s.deleted_at IS NULL AND s.status IN ('ready', 'draining')
+          AND s.last_heartbeat_at > now() - interval '24 hours'),
+     top AS (SELECT max(v) AS v FROM s WHERE v <> '?')
+     SELECT top.v, count(*) FILTER (WHERE s.v = top.v AND s.bad), count(*) FILTER (WHERE s.v = top.v),
+            count(*) FILTER (WHERE s.v <> top.v AND s.bad), count(*) FILTER (WHERE s.v <> top.v)
+       FROM s, top GROUP BY top.v" \
+  | awk -F '\t' '$1 ~ /^[0-9A-Za-z._+-]{1,64}$/ && $3 >= 3 && $5 >= 3 && $2 >= 2 && $2 * 2 >= $3 && $2 * $5 >= 2 * $4 * $3 {
+      printf "新\t版本\t%d\t%d\t[版本异常] agent=%s\t其余版本 %d/%d 台坏\n", $2, $3, $1, $4, $5 }' \
+  || echo "error-groups.sh: 服务器版本读不到，这一次不列" >&2
+}
+{ logs; tickets; integrity; crashes; nodecfg; versions; } | while IFS=$'\t' read -r kind side hour prev k extra; do
     label="err-$(printf '%s\t%s' "$side" "$k" | sha1sum | cut -c1-12)"
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$kind" "$side" "$hour" "$prev" "$label" "$k" "$extra"
   done | sort -t "$(printf '\t')" -k3,3nr
