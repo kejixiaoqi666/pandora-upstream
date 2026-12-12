@@ -19,6 +19,7 @@
 #   release.sh night <旧版本> <新版本>  只读。夜里能不能开始把生产从旧版本升到新版本：能升退出码 0，留到 08:00 以后 5，
 #                                 打印一行「夜间：…」（判据见 night_check）。deploy.sh upgrade、install 先跑它。
 #   release.sh auto               只读。自动发版的开关开着退出码 0，关着 3（见文件末尾 auto 一段）。
+#                                 开关文件另有 RELEASE_PAUSED=1 是发版暂停：plan、ship 退出码 3，什么都不发（见 paused_check）。
 #   release.sh quiet              只读。升级有了结果要不要 notify_user（夜里顺利上线不推送，出事照推），打印一行「通知：…」。
 #   release.sh handoff            自动发版（auto-release.yml）用：最新的 Release 还没交给升级、没有别的升级在进行、
 #                                 夜里也能升时，推 prod-start/<版本> 认领并打印 `handoff <版本> <提交>`（退出码 0），
@@ -102,6 +103,14 @@ GUARD_FULL_PATHS=(
 fetch() {
   if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin; fi
   git fetch --quiet --tags origin '+refs/heads/dev:refs/remotes/origin/dev' '+refs/heads/main:refs/remotes/origin/main'
+}
+# 发版暂停（xiaobai 12-12 定：要补的缺口没合进去之前，谁都不出新版）：dev 上 .github/auto-release.env 有 RELEASE_PAUSED=1 时
+# plan、ship 退出码 3「发版暂停」，什么都不发。只写 off 不够：off 时发版运行、升级线程的「触发下一次」、探测站的 ready 照样会发；
+# 开关仍是 on，auto-release.yml 照常把已出的 Release 交升级（handoff 不看暂停）。fetch 之后调
+paused_check() {
+  if git show origin/dev:.github/auto-release.env 2>/dev/null | grep -qx 'RELEASE_PAUSED=1'; then
+    idle "发版暂停：dev 上 .github/auto-release.env 有 RELEASE_PAUSED=1，什么都不发（删掉那一行才恢复）"
+  fi
 }
 
 # 跑绿灯闸，不等；过了返回 0，没过把原因写到 stdout
@@ -320,6 +329,7 @@ in_flight() {
 
 plan() {
   fetch
+  paused_check
   local base_tag base sha="" why="" c n=0 busy
   base_tag="$(last_release)"
   base="$(git rev-parse --verify "refs/tags/${base_tag}^{commit}")"
@@ -388,6 +398,7 @@ ship() {
   version="${2:?用法：release.sh ship <提交> <版本>}"
   [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "版本号不合规：$version"
   fetch
+  paused_check
   sha="$(git rev-parse --verify "${sha}^{commit}")"
   git merge-base --is-ancestor "$sha" origin/dev || die "${sha:0:9} 不在 origin/dev 上"
   git merge-base --is-ancestor origin/main "$sha" || die "main 不能快进到 ${sha:0:9}"
