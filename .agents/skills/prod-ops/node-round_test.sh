@@ -638,6 +638,20 @@ midstep; marker panel 1200; tick
 [ -z "$(fev)" ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "15c3: 面板的变更占着时不接着发、也不暂停：$(fev)；$(cat "$G/round.env")"
 rm -f "$M"; tick
 [ "$(fev)" = "upgrade $D" ] && [ "$(kv "$M" kind)" = node-wave ] || fail "15c3: 面板的变更完了应接着发 D，并重新拿变更标记：$(fev)；$(cat "$M" 2>&1)"
+# 15c4. 面板 serve 内存到了上限的六成：这一分钟不发、不暂停，降下来接着发；连着 15 分钟都这样才暂停交值班
+CG="$SB/sys/fs/cgroup/system.slice/pandora-serve.service"; mkdir -p "$CG"; echo 536870912 >"$CG/memory.max"
+midstep; echo 330000000 >"$CG/memory.current"; tick
+[ -z "$(fev)" ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] && grep -q '这一分钟先不发' "$W/out" || fail "15c4: 内存到了六成不该发、不该暂停：$(fev)；$(cat "$W/out")"
+echo 300000000 >"$CG/memory.current"; tick
+[ "$(fev)" = "upgrade $D" ] || fail "15c4: 内存降到六成以下应接着发：$(fev)；$(cat "$W/out")"
+midstep; echo 330000000 >"$CG/memory.current"; ticks 14
+[ -z "$(fev)" ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "15c4: 15 分钟内只等、不暂停：$(fev)；$(cat "$G/round.env")"
+ticks 2; [ -z "$(fev)" ] && grep -q '内存一直在上限' "$G/round.env" || fail "15c4: 连着 15 分钟内存高应暂停：$(fev)；$(cat "$G/round.env")"
+# 冻结了 16 分钟（这期间不跑到下发），解冻后第一次碰到内存高：只等、不暂停（连续超限从第一次碰到算，不从上一批算）
+echo 200000000 >"$CG/memory.current"; midstep; printf 'kind=rolled-back\nid=fz\n' >"$F"; ticks 16
+rm -f "$F"; echo 330000000 >"$CG/memory.current"; tick
+[ -z "$(fev)" ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "15c4: 解冻后第一次内存高不该暂停：$(fev)；$(cat "$G/round.env")"
+rm -rf "$SB/sys"
 unset NODE_ROUND_SEND_BATCH
 # 15e. 排除、其余先不动、解除暂停跟着开轮在同一次持锁里做：版本不对（8）什么都不改；名单丢了不拿上一轮的 .next 发；
 # 自动开轮也能锁定版本（--pin）

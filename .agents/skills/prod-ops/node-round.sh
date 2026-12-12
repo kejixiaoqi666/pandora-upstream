@@ -112,6 +112,10 @@ STEP_GREEN=30 WATCH_SECONDS=86400 BASE_POINTS=20 KEEP_HOURS=192 PROBE_BEFORE=108
 SEND_WAIT=300 OUTCOME_WAIT=1200
 # 一步里每分钟至多发几台（12-12：一次发 36 台，面板 6 秒后被 512M 内存上限杀掉；同时发 4 台时没事）
 SEND_BATCH=8
+# 面板内存余量（12-12 第 3 步一次发 36 台，serve 撞上 MemoryMax 被杀）：serve 单元用到上限的 SEND_MEM_PCT% 以上这一分钟不发，
+# 连着 SEND_MEM_WAIT 秒都这样就暂停交值班。平时 serve 用三四成；读不出（没有 cgroup v2、单元没上限）就不看这一项
+SEND_MEM_PCT=60 SEND_MEM_WAIT=900
+SERVE_CGROUP="${NODE_ROUND_SANDBOX:-}/sys/fs/cgroup/system.slice/pandora-serve.service"
 [ -z "${NODE_ROUND_SANDBOX:-}" ] || SEND_BATCH="${NODE_ROUND_SEND_BATCH:-$SEND_BATCH}"
 
 die() { printf 'node-round: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -965,17 +969,31 @@ drive_send() {
       fi
       ! hold_bad "$n" || return 0
     fi
+    local mcur mmax t0
+    mcur="$(cat "$SERVE_CGROUP/memory.current" 2>/dev/null || true)" mmax="$(cat "$SERVE_CGROUP/memory.max" 2>/dev/null || true)"
+    if [[ "$mcur" =~ ^[0-9]+$ && "$mmax" =~ ^[0-9]+$ ]] && [ "$mmax" -gt 0 ] && [ $((mcur * 100)) -ge $((mmax * SEND_MEM_PCT)) ]; then
+      t0="$(now)"
+      if [ $((t0 - $(streak MEM "$t0"))) -ge "$SEND_MEM_WAIT" ]; then
+        drive_hold "第 $n 步 $((SEND_MEM_WAIT / 60)) 分钟没发出去：面板 serve 内存一直在上限的 ${SEND_MEM_PCT}% 以上（$((mcur >> 20))M/$((mmax >> 20))M）"
+      else
+        echo "推进：面板 serve 内存 $((mcur >> 20))M/$((mmax >> 20))M，到了 ${SEND_MEM_PCT}%，第 $n 步这一分钟先不发"
+      fi
+      return 3
+    fi
+    streak_clear MEM
     rc=0; bash "$SELF" lease node-wave 25 "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" THREAD)" >/dev/null 2>"$DIR/.fleet.err" || rc=$?
     if [ "$rc" = 6 ]; then echo "推进：第 $n 步这一分钟不接着发（$(ferr)）"; return 3; fi
     [ "$rc" = 0 ] || { drive_hold "拿不到变更标记（node-round.sh lease 退出码 $rc：$(ferr)）"; return 0; }
     mapfile -t ids < <(printf '%s\n' "$todo" | head -n "$SEND_BATCH")
     rc=0; out="$(fleet upgrade "${ids[@]}" 2>"$DIR/.fleet.err")" || rc=$?
     if [ "$rc" = 4 ]; then
-      # 面板没在跑或正在重启：下一分钟再发，离上一批（或开步）5 分钟还发不出去才暂停
-      [ $(( $(now) - $(sent_at "$n") )) -lt "$SEND_WAIT" ] \
+      # 面板没在跑或正在重启：下一分钟再发，连着 5 分钟发不出去才暂停
+      t0="$(now)"
+      [ $((t0 - $(streak SOCK "$t0"))) -lt "$SEND_WAIT" ] \
         || drive_hold "第 $n 步 5 分钟没发出去：连不上面板的本机运维套接字（$(ferr)）"
       return 3
     fi
+    streak_clear SOCK
     [ "$rc" = 0 ] || { drive_hold "第 $n 步下发失败（pandora fleet upgrade 退出码 $rc：$(ferr)）"; return 0; }
     printf '%s\n' "$out" | awk -F '\t' 'NF >= 2 && $1 ~ /^[0-9a-f-]{36}$/ {
       print $1 "\t" ($2 == "sent" ? "sent" : ($2 == "up_to_date" || $2 == "serial_not_newer" ? "skip" : "no:" $2)) }' >>"$DIR/sent$n.tsv"
@@ -995,6 +1013,16 @@ drive_send() {
 }
 
 # sent_at <n>：第 n 步最后一批发出的时刻，还没发过就是开步时刻（发不出去、等结局的时限都从这里算）
+# streak <键> <epoch>：某个情况连续出现的起点（round.env 的 STREAK_<键>，上一次见到超过 2 分钟算中断、从这次重算）；
+# streak_clear <键>：情况没了。冻结、暂停、夜里这些不跑到那一步的分钟会让它中断，不会把「隔了很久的两次」算成连续
+streak() {
+  local s l
+  s="$(kv "$DIR/round.env" "STREAK_$1")"; l="$(kv "$DIR/round.env" "STREAK_${1}_SEEN")"
+  { [ -n "$s" ] && [ -n "$l" ] && [ $(($2 - l)) -le 120 ]; } || s=$2
+  kv_set "$DIR/round.env" "STREAK_$1=$s" "STREAK_${1}_SEEN=$2"
+  printf '%s\n' "$s"
+}
+streak_clear() { [ -z "$(kv "$DIR/round.env" "STREAK_$1")" ] || kv_set "$DIR/round.env" "STREAK_$1=" "STREAK_${1}_SEEN="; }
 sent_at() { local t; t="$(kv "$DIR/round.env" "WAVE${1}_SENT")"; printf '%s\n' "${t:-$(kv "$DIR/round.env" "WAVE${1}_AT")}"; }
 
 # wave_res <n>：第 n 步已发出去的每台的结局（「ok|pending|bad Tab id [Tab 结局]」），按 $DIR/.servers 里的最近一次升级
