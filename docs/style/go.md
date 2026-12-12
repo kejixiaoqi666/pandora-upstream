@@ -1,6 +1,6 @@
 # Go 风格指南（后端）
 
-这篇讲后端 Go 代码为什么这么写、怎么写、常见写错的样子。读者是人；AI 读的硬约束在根 `AGENTS.md`、`panel/AGENTS.md`、`pdnd/AGENTS.md` 和 `.agents/rules/*.md`，那里只写「不许什么、守卫叫什么」，理由写在这里。两边说法对不上时以代码为准，并把文档改对。
+这篇讲后端 Go 代码为什么这么写、怎么写、常见写错的样子。读者是人；AI 读的硬约束在根 `AGENTS.md`、`pdnd/AGENTS.md` 和 `.agents/rules/*.md`（面板 Go 的统一做法在 `.agents/rules/panel-go.md`），那里只写「不许什么、守卫叫什么」，理由写在这里。两边说法对不上时以代码为准，并把文档改对。
 
 - 主要讲面板（`panel/`，module `github.com/aegispanel/aegis`）。节点端 pdnd（`pdnd/`，module `github.com/aegispanel/nodeagent`）有不同的地方单独标出。
 - 每条约定后面的「出处」是它的家：规则文件、AGENTS.md 的小节，或体现它的代码。规则细节去那里看，这里不复述。
@@ -12,19 +12,19 @@
 
 **为什么。** 换栈前的旧代码里，handler 里就有状态机、拼 SQL、生成密钥（`docs/architecture.md` 第 10 节末尾列了一串），同一条规则在两个入口各写一份、口径慢慢分叉。分层以后，业务规则只在 service 一处，HTTP、gRPC、asynq 三种入口都调它；SQL 只在 repo 里，查性能问题时只看一个目录。
 
-**机器怎么守。** 分层由 golangci-lint 的 depguard 钉住，不靠评审。规则文件 `panel/.golangci.yml` 由 `panel/tools/depguardgen` 从 `panel/internal/module/` 的目录生成，不手改；CI 用 `-check` 查漂移。规则名（`handler-no-db`、`service-no-gorm`、`module-<名>-boundary` 等）见 `panel/AGENTS.md`「分层由 depguard 钉住」。
+**机器怎么守。** 分层由 golangci-lint 的 depguard 钉住，不靠评审。规则文件 `panel/.golangci.yml` 由 `panel/tools/depguardgen` 从 `panel/internal/module/` 的目录生成，不手改；CI 用 `-check` 查漂移。规则名（`handler-no-db`、`service-no-gorm`、`module-<名>-boundary` 等）见 `.agents/rules/panel-go.md`「分层由 depguard 钉住」。
 
 **常见写错。**
 
 - 在 handler 里顺手查一次库，或在 service 里 import `gorm.io/gorm` 拼查询。lint 会红；正确做法是在 repo 加一个方法。
-- 想绕开 lint 加 `//nolint`。写响应的非 JSON 出口有白名单，加新出口要把那几行抽到同包单独文件，在生成器里加一条路径（`panel/AGENTS.md` 同一节、`.agents/rules/panel-http.md`「handler 与 DTO」）。
+- 想绕开 lint 加 `//nolint`。写响应的非 JSON 出口有白名单，加新出口要把那几行抽到同包单独文件，在生成器里加一条路径（`.agents/rules/panel-go.md`「分层由 depguard 钉住」、`.agents/rules/panel-http.md`「handler 与 DTO」）。
 - 写一个只为「看起来分层」的转发层。根 `AGENTS.md`「架构规矩」第 2 条：面板是一个进程，不为模块化拆进程、拆包。
 
 **事务也在这一层定。** 事务边界只在 service 的公开方法上，经 `tx.Manager.Do`：ctx 里已有事务就加入，只有最外层提交；repo 一律经 `db.DB.Conn(ctx)` 取连接，所以跨模块调 service 也在同一个事务里（`panel/internal/pkg/tx/tx.go`、`panel/internal/pkg/db/db.go`）。提交后才该发生的事（发实时事件、入队任务、推节点纪元）用 `tx.AfterCommit` 登记，回滚时自动丢弃。
 
 - 为什么：事务里直接入队，回滚了任务照样跑，会出现「订单没建成、通知发出去了」。`AfterCommit` 让副作用和数据同生共死。
 - 常见写错：被别的 service 调的方法自己再开一个独立事务，结果调用方回滚时它已经提交。
-- 出处：`panel/AGENTS.md`「事务」；`docs/architecture.md` 3.3。
+- 出处：`.agents/rules/panel-go.md`「事务」；`docs/architecture.md` 3.3。
 
 ## 2. 模块边界
 
@@ -34,7 +34,7 @@
 
 **怎么写。**
 
-- 反向通知的现成例子：order 结算后经 `PaidHook` 回调 commission 计佣，subscription 的 `RosterNotifier` 由 node 实现（`panel/AGENTS.md`「模块与表属主」）。
+- 反向通知的现成例子：order 结算后经 `PaidHook` 回调 commission 计佣，subscription 的 `RosterNotifier` 由 node 实现（`.agents/rules/panel-go.md`「模块与表属主」）。
 - 把一个模块的 service 包成另一个模块要的接口，集中写在 `panel/internal/app/adapters.go`，装配在 `panel/internal/app/wire.go`。
 - 带 `Use*` 注入的 service 实现 `MissingPorts() []string`，`wire.go` 里的 `checkPorts` 统一检查，缺了就拒绝启动（例：`panel/internal/module/order/service/service.go` 的 `MissingPorts`）。漏注入在启动时就暴露，不等到某个请求走到那条路才 nil 指针。
 - Webhook 事件只经 `panel/internal/pkg/webhookevents` 一套。
@@ -45,7 +45,7 @@
 - 在 SQL 里 JOIN 别的模块的表。depguard 只看 import，查不到 SQL 里的越界，靠评审守。
 - 为了省事在 `internal/pkg` 里放业务逻辑：`pkg-no-business` 规则不许 `internal/pkg` 依赖模块。
 
-出处：根 `AGENTS.md`「架构规矩」第 2 条；`panel/AGENTS.md`「模块与表属主」；`docs/architecture.md` 第 4 节。
+出处：根 `AGENTS.md`「架构规矩」第 2 条；`.agents/rules/panel-go.md`「模块与表属主」；`docs/architecture.md` 第 4 节。
 
 ## 3. 接口与 DTO
 
@@ -86,7 +86,7 @@
 - `errs.Newf` 的文案里写内部结构（表名、字段名、英文报错）。文案是给用户看的。
 - 新增一个码只改 Go 不改前端，守卫测试会红。
 
-出处：`panel/AGENTS.md`「错误」；`docs/architecture.md` 第 10 节。
+出处：`.agents/rules/panel-go.md`「错误」；`docs/architecture.md` 第 10 节。
 
 ## 5. 错误包装
 
@@ -95,7 +95,7 @@
 - `panel/internal/module/order/task/task.go`：`fmt.Errorf("订单超时释放: %w", err)`。
 - `panel/internal/module/order/service/reserve.go`：`errs.Wrap(errs.Internal, fmt.Errorf("order: 订单号碰撞 %s: %w", o.OrderNo, err))`，内层说清哪一步，外层定对外的码。
 
-**为什么。** 用 `%w` 才能让 `errors.Is` / `errors.As` 穿过包装认出哨兵和 `*errs.Error`（`errs.Error` 自己实现了 `Unwrap`）；`httpx.Errors` 把带 `context.DeadlineExceeded` 的 5xx 改写成 504 `timeout`，也靠错误链（`panel/AGENTS.md`「错误」）。
+**为什么。** 用 `%w` 才能让 `errors.Is` / `errors.As` 穿过包装认出哨兵和 `*errs.Error`（`errs.Error` 自己实现了 `Unwrap`）；`httpx.Errors` 把带 `context.DeadlineExceeded` 的 5xx 改写成 504 `timeout`，也靠错误链（`.agents/rules/panel-go.md`「错误」）。
 
 **常见写错。**
 
@@ -119,7 +119,7 @@
 
 **pdnd 不一样。** 节点端用标准库 `log/slog`，由 `pdnd/main.go` 的 `installLogger` 设成进程缺省；日志里不落完整用户 IP 和凭据，对端地址经 `maskRemoteAddr` 截到 IPv4 /24、IPv6 /48（`.agents/rules/pdnd-kernel.md`「连接失败观测链」）。
 
-出处：`panel/AGENTS.md`「日志」；`docs/architecture.md` 14.2。
+出处：`.agents/rules/panel-go.md`「日志」；`docs/architecture.md` 14.2。
 
 ### 6.2 配置
 
@@ -127,7 +127,7 @@
 
 **为什么。** 配置文件常被拷来拷去、贴进工单，秘密不放在里面；缺省 production 是失败即关：忘了设环境时拿到的是最严的行为，而不是开发模式的回显验证码。
 
-**常见写错。** 在模块里自己读环境变量，或者自己写一段校验。站点地址这类后台可改的值不在配置里，走 settings 的 `SiteURL(ctx)`（`panel/AGENTS.md`「站点地址」）。
+**常见写错。** 在模块里自己读环境变量，或者自己写一段校验。站点地址这类后台可改的值不在配置里，走 settings 的 `SiteURL(ctx)`（`.agents/rules/panel-go.md`「站点地址」）。
 
 出处：`.agents/rules/panel-app.md`「配置」；`docs/architecture.md` 14.1。
 
@@ -166,7 +166,7 @@
 
 - 审计取来源：`panel/internal/module/audit/service/service.go` 用 `reqmeta.From(ctx)`。
 - 多个请求共享一次读库（缓存加载、singleflight）时，从调用方 ctx 派生、但不随某一个调用方取消：`context.WithTimeout(context.WithoutCancel(ctx), 超时)`。例：`panel/internal/module/settings/service/switches.go`、`panel/internal/module/settings/service/site_url.go`。否则第一个请求的用户关了页面，其他等着的请求一起失败。
-- Redis 客户端只经 `redisx.New` 构造，它打开 `ContextTimeoutEnabled`，ctx 的期限才对命令生效（go-redis 缺省不看）（`panel/AGENTS.md`「Redis」）。
+- Redis 客户端只经 `redisx.New` 构造，它打开 `ContextTimeoutEnabled`，ctx 的期限才对命令生效（go-redis 缺省不看）（`.agents/rules/panel-go.md`「Redis」）。
 
 **常见写错。**
 
@@ -195,7 +195,7 @@
 - 直接改余额缓存不记分录，或者为了「清理」去 UPDATE / DELETE 账本表：这些表挂着 `deny_mutation` 触发器，运行角色也没有权限（见第 8 节）。
 - 改记账写路径时打乱「先锁科目、再插分录」的顺序，后台余额流水的顺序会错（`.agents/rules/module-order-ledger.md`「账本与佣金」）。
 
-出处：根 `AGENTS.md`「技术栈」「架构规矩」第 4 条；`panel/AGENTS.md`「钱」。
+出处：根 `AGENTS.md`「技术栈」「架构规矩」第 4 条；`.agents/rules/panel-go.md`「钱」。
 
 ## 8. 迁移
 
@@ -224,7 +224,7 @@
 | --- | --- | --- |
 | 业务错误哨兵 | 包级变量 `ErrXxx`，集中在 service 包 | `panel/internal/module/order/service/types.go` |
 | handler 的 DTO | 不导出，`<动作><对象>Request` / `Response` | `panel/internal/module/appearance/handler/` |
-| 注入端口 | `UseXxx` 方法注入，`MissingPorts()` 报缺的端口，端口名用接口类型名 | `panel/AGENTS.md`「模块与表属主」 |
+| 注入端口 | `UseXxx` 方法注入，`MissingPorts()` 报缺的端口，端口名用接口类型名 | `.agents/rules/panel-go.md`「模块与表属主」 |
 | 连库的测试文件 | `*_pg_test.go` | `.agents/rules/panel-pg-tests.md` |
 | 迁移文件 | 五位递增编号加下划线小写名，如 `00068_subscription_drop_templates.sql` | `panel/db/migrations/` |
 | asynq 任务类型 | `模块:动作`，保留期任务是 `retention:<对象>` | `.agents/rules/panel-app.md` 的分钟表 |
@@ -263,7 +263,7 @@
 
 **常见写错。** 注释复述代码在做什么；或者写了英文的 TODO 却没人跟进。错误文案、`errs.Newf` 的文案同样是中文，而且是给用户看的，要中性。
 
-出处：根 `AGENTS.md`「交互」第一条。
+出处：根 `AGENTS.md`「什么时候问用户」第一句。
 
 ## 12. 单文件不超过 800 行
 

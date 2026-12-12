@@ -1,33 +1,32 @@
-# 面板前端：CSP、相对路径与依赖
+# 面板前端
 
-- 接口形状与后端行为都以 Go 代码为准（`panel/internal/module/*/handler` 的路由、请求与响应 DTO），前端只经 `src/core/api.ts` 发请求
-- 入口按 CSP `script-src 'self'`、`style-src 'self'`（没有 unsafe-inline、unsafe-eval；`font-src 'self'`，`img-src 'self' data:`）来写。这套值就是 `panel/internal/pkg/webapp/webapp.go` 的 `indexCSP`，违反了上线会白屏，所以：
-  - `index.html` 里不写内联 `<script>`、`<style>` 或 `style=""`。守卫：`tests/entries.test.ts`，以及嵌入后由 `panel/web/app_test.go` 的 `TestEmbeddedAppsHaveEntryForTheirDomain` 检查
-  - 不用 CSS-in-JS，也不在运行时注入 `<style>`。样式只写 `.css` 或 CSS Modules。运行时要改样式就走 CSSOM（`element.style` / `setProperty`，React 的 `style` 属性也算），它不受 style-src 约束，先例是 `src/customer/appearance.ts` 的 `useAppearanceTheme`
-  - 首帧前必须执行的脚本只能做成外链经典脚本，参照 `src/core/theme-boot.js` 加 `vite.config.ts` 的 `bootScripts` 插件；要老浏览器也能解析的（启动哨兵 `src/core/boot-guard.js`）只写 ES5，插件构建时用 acorn 按 ES5 解析、不压缩
-  - 用户端首页片段是服务端在入口页 `#root` 前输出的 HTML（`panel/internal/pkg/webapp/home.go`），同样不许内联脚本、样式与事件属性（守卫是那里的 `home_test.go`）；它的样式只能写在全局样式 `src/customer/home.css`（服务端拿不到 CSS Modules 的哈希类名；用 Tailwind，只在首页里，自写类统一 `ph-` 前缀，见 `.agents/rules/design-spec-home.md`「SEO 首页例外」），显隐只经 `<html data-home="off">`：`theme-boot.js` 首帧前按用户端登录标志（`pandora-customer-session`）、hash 与邀请码先打，`customer/App.tsx` 挂载后按登录状态与地址再定（`customer/home.ts`）
-  - 不引入运行时要 `eval` / `new Function` 的库；zod 必须保持 `z.config({ jitless: true })`（在 `src/core/api.ts`），守卫是 `src/core/api.test.ts` 的 "turns off zod JIT…"
-  - 资源一律不内联成 `data:`（`assetsInlineLimit: 0`）。字体随包自带，样式不引外部来源。守卫：`tests/theme-boot.test.ts` 与 `tests/tokens.test.ts` 的 "stylesheets stay self-contained"
-  - 产物里要带新的资源类型时，`panel/internal/pkg/webapp/webapp.go` 的 `contentTypes` 与 `indexCSP` 要一起改。wasm 是例外：只许在 Web Worker 里编译（worker 脚本的响应不带 CSP），入口页 CSP 不加 `'wasm-unsafe-eval'`，所以只登记 `.wasm` 的 MIME；现有的唯一一处是工单图片压缩（`src/ui/image-squoosh.worker.ts`），在入口页里编译 wasm 会被 CSP 拦下
-  - 唯一的第三方例外是用户端的人机验证（`src/ui/Captcha.tsx` 按需加外链脚本）：后台开了人机验证时，用户端入口页 CSP 只为所选那一家追加固定来源——reCAPTCHA 是 script-src `https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/`、frame-src `https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/`（只到路径，不放行整个 google 域名），Turnstile 是 script-src 与 frame-src 都 `https://challenges.cloudflare.com`（取值照两家官方 CSP 文档，出处写在 `customer_csp.go`）；没开时只比 `indexCSP` 多一个 `frame-src 'self'`（见下一条），后台入口页永远不追加。来源表在 `panel/internal/app/customer_csp.go`，前端不改 CSP，也不引别的第三方来源
-  - 用户端入口页的 frame-src 固定带 `'self'`：订阅域名探测在面板下发的同源探测页（`/v1/sub-probe/frame`）里做，用户端只开隐藏 iframe（`src/customer/screens/subs/probe.ts`）。订阅域名不进入口页 CSP（会对匿名访客公开），只进探测页按请求生成的 CSP；不许为探测给入口页加 connect-src
-- 地址一律相对：后台挂在反向代理的高熵前缀后面，前缀剥掉以后才转发
-  - Vite 的 `base` 保持 `'./'`
-  - 请求路径只写 `v1/...`，不写 `/v1` 或绝对 URL；`resolveApiUrl` 会拒绝不合规的写法
-  - 页面地址只用 hash 路由。用户端根下还有订阅通配 `/:prefix/:token`（`panel/internal/module/subscription/handler/handler.go` 的 `RegisterRoot`），任何两段式路径都会撞上
-- 依赖：运行时依赖只有 react、react-dom、@tanstack/react-query、zod，加图标库 Hugeicons Pro（`@hugeicons/react` 与 `@hugeicons-pro/core-stroke-rounded`，构建时把用到的图标打进产物，运行时不外取），再加工单图片压缩的 `@jsquash/webp`（Google Squoosh 的 libwebp 编码器，wasm 随包自带、只在 worker 里用，12-05 用户同意；它带进的 `wasm-feature-detect` 一并算在内），再加 `motion`（只用 `AnimatePresence` / `usePresence` 做退出动画，经 `ui/presence.ts`；12-07 xiaobai 提出引入，用法见 `design-spec-customer.md` 第 9 节「退出动效」；它带进的 `framer-motion`、`motion-dom`、`motion-utils` 一并算在内），不引入任何 UI 组件库（构建期的 `tailwindcss`、`@tailwindcss/vite` 只给 SEO 首页用，见 design-spec-home「SEO 首页例外」，守卫 `tests/home-scope.test.ts`）
-  - Pro 包走私有源 `npm.collectui.pro`，令牌叫 `HUGEICONS_NPM_TOKEN`：CI 与发版是仓库密钥，只在装依赖那一步经 `NODE_AUTH_TOKEN` 传入；Amp 的 orb 里是同名的项目 secret，`.agents/setup` 在 `~/.npmrc` 里写变量引用（令牌本身不落盘）。令牌失效只会让装依赖失败，已发的包不受影响
-  - `package.json` 里版本全部精确锁定，不写 `^` 或 `~`
-  - 装依赖只走 `npm ci`（`panel/Makefile` 的 `frontend-check` / `frontend-embed`）
-- typescript 停在 6.0.x：typescript-eslint 8 的 peer 要求是 `<6.1.0`（见 `package-lock.json`）
-- 订阅导入页（`src/customer/import/`）是例外的第三个构建（`vite build --mode import`，只构建、开发期在用户端 vite 的 `/import/import.html?s=<场景>` 看，夹具 `dev/import-page.ts`）：它在订阅域名上下发、引不到 `/assets/`，所以脚本、样式内联（带 `__NONCE__` 占位，面板按请求换成 nonce）、图标内联成 data:，入口 CSP 那几条不适用；只直接引组件文件（`ui/Segmented`、`kit/Btn` 等），`ui/index.ts` 会连带出 worker 文件让构建失败。界面守卫（`tests/ui/`）的截图对比与运行时检查都带着它，场景在 `tests/ui/pages.ts` 的 `IMPORT_SCENES`
-- 只在开发期存在的东西不能进产物：showcase 的 mode 在 build 时会被拒绝，`dev/` 假后端只在 serve 时挂上。守卫：`tests/theme-boot.test.ts`
-- 死代码由 knip 钉住（`npm run lint` = eslint + knip，配置 `knip.jsonc`）：没人用的文件、导出、类型、依赖都报，只给测试用的不算没人用。新加入口（新的 vite mode、node 直接跑的脚本、被 spawn 的文件）要加进 `entry`，否则它和它引的东西全报未使用；误报写进忽略项并注明理由
-- 文件大小、命名、摆放与依赖方向由机器守（规矩见 `docs/style/frontend.md` 第 1、3 节）：
-  - `tests/layout.test.ts`：`src/` 的 ts、tsx、css 不超过 500 行，测试、story 与 `dev/` 不超过 800 行；文件名组件大驼峰、hook `useX`、其余小写短横线；`customer/screens/common/` 里的文件至少两个页面在用。已经不合的登记在 `tests/layout-pending.json`，只许变少：改好了要把登记删掉，改完一批用 `LAYOUT_UPDATE_PENDING=1 npx vitest run tests/layout.test.ts` 重写
-  - `eslint.config.js` 的 `no-restricted-imports`：core → ui → shell → 两端，两端互不 import，页面只经 `kit/index.ts` 引套件（测试与 story 不管）
-- UI 改动怎么做（命令都在 run-pandora skill「假后端」一节）：
-  - **小改**（间距、文案、样式、单个组件）：直接改代码。开假后端（`amp orb services ensure`），把 Amp 给的预览地址发给用户，页面热更新只要 0.1–0.2 秒。用户用预览页上的浮动批注按钮直接点元素提意见，意见会回到线程里。改完用 `ui-shots.sh` 截受影响的状态看一遍；改共享组件、令牌、全局样式的，再用冻结时钟（`PANDORA_MOCK_NOW`）跑改前改后的 `ui-diff.sh`，查清波及了哪些页面。
-  - **大改**（改布局、改交互流程、重做页面）：先截现状（`ui-shots.sh`），按现有令牌与组件的样子做 2–3 个可交互 HTML 原型，写在 `dev/prototype/` 里，经 `.amp/services.yaml` 的 `prototype` 服务发预览地址（`<地址>/<文件名>.html`）：保存文件页面就自动刷新，用户可以边看边用浮动批注提意见。不发 artifact 的 visual，它是发布那一刻的快照，改了文件不会跟着变。附截图让用户比方向。拍板后用真实组件落地，开预览地址细调；最后走 flow-walk、ux-review（`page-check.js` 带错位检查）与前端检查（verify skill）。
-  - 用户端首页是 Go 片段：`PANDORA_DEV_HOME=1` 的假后端就能调，不起真面板。
-- 验证：`make frontend-check` 跑 lint、typecheck、vitest 和两次构建；`make frontend-embed` 把产物同步进 `panel/web/{admin,customer}`，最后由 `panel/web/app_test.go` 对真实产物裁决
+接口形状与后端行为以 Go 代码为准（`panel/internal/module/*/handler` 的路由与 DTO），前端只经 `src/core/api.ts` 发请求。入口、CSP 例外、依赖清单的细节在 `.agents/rules/frontend-build.md`，改到那几个文件时自动加载。
+
+## CSP：违反了上线白屏
+
+入口页 CSP 是 `script-src 'self'`、`style-src 'self'`（没有 unsafe-inline、unsafe-eval），取值是 `panel/internal/pkg/webapp/webapp.go` 的 `indexCSP`：
+
+- `index.html` 不写内联 `<script>`、`<style>`、`style=""`（守卫 `tests/entries.test.ts`、`panel/web/app_test.go`）。
+- 不用 CSS-in-JS、不在运行时注入 `<style>`；样式只写 `.css` 或 CSS Modules。运行时改样式走 CSSOM（`element.style`、React 的 `style` 属性），先例 `src/customer/appearance.ts`。
+- 不引入要 `eval` / `new Function` 的库；zod 保持 `z.config({ jitless: true })`（`src/core/api.ts`）。
+- 资源不内联成 `data:`（`assetsInlineLimit: 0`），字体随包自带，样式不引外部来源。
+- 不引入 UI 组件库，加运行时依赖要用户同意（清单在 `frontend-build.md`）。
+
+## 地址一律相对
+
+后台挂在反向代理的高熵前缀后面：Vite `base` 保持 `'./'`；请求路径只写 `v1/...`（`resolveApiUrl` 拒绝别的写法）；页面地址只用 hash 路由（用户端根下的订阅通配 `/:prefix/:token` 会撞上两段式路径）。
+
+## 机器守的规矩
+
+- 只在开发期存在的东西不进产物：showcase 的 mode 在 build 时被拒，`dev/` 假后端只在 serve 时挂上（守卫 `tests/theme-boot.test.ts`）。
+- 死代码由 knip 守（`npm run lint`，配置 `knip.jsonc`）。新入口（vite mode、node 直接跑的脚本、被 spawn 的文件）要加进 `entry`；误报写进忽略项并注明理由。
+- `tests/layout.test.ts` 守文件大小（`src/` 500 行，测试、story、`dev/` 800 行）、命名与摆放，规矩见 `docs/style/frontend.md` 第 1、3 节；已经不合的登记在 `tests/layout-pending.json`，只许变少（改好后用 `LAYOUT_UPDATE_PENDING=1 npx vitest run tests/layout.test.ts` 重写）。
+- `eslint.config.js` 的 `no-restricted-imports` 守依赖方向：core → ui → shell → 两端，两端互不 import，页面只经 `kit/index.ts` 引套件。
+
+## UI 改动怎么做
+
+命令在 run-pandora skill「假后端」一节。
+
+- **小改**（间距、文案、样式、单个组件）：直接改，开假后端（`amp orb services ensure`）把预览地址发给用户，用户可以用页面上的浮动批注提意见。改完用 `ui-shots.sh` 截受影响的状态；改共享组件、令牌、全局样式的，再用冻结时钟（`PANDORA_MOCK_NOW`）跑改前改后的 `ui-diff.sh` 查波及哪些页面。
+- **大改**（布局、交互流程、重做页面）：先截现状，按现有令牌与组件做 2–3 个可交互 HTML 原型放在 `dev/prototype/`，经 `.amp/services.yaml` 的 `prototype` 服务发预览地址（不发 artifact 的 visual，它不随文件更新），附截图让用户比方向。拍板后用真实组件落地，最后走 flow-walk、ux-review 与前端检查（verify skill）。
+- 验证：`make frontend-check` 跑 lint、typecheck、vitest 和两次构建；`make frontend-embed` 把产物同步进 `panel/web/{admin,customer}`，由 `panel/web/app_test.go` 对真实产物裁决。

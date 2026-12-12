@@ -5,7 +5,7 @@ globs:
 
 # settings 模块：主域名与快照失效
 
-加设置项照 add-setting skill；这里只记两块已有机制的细节。消费方要遵守的那一句在 `panel/AGENTS.md`「站点地址」。
+加设置项照 add-setting skill；这里只记两块已有机制的细节。消费方要遵守的那一句在 `.agents/rules/panel-go.md`「站点地址」。
 
 ## 主域名（`site.url`）
 

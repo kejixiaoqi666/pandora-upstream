@@ -1,9 +1,12 @@
 ---
 globs:
-  - "panel/frontend/src/admin/**"
-  - "panel/frontend/src/ui/**"
+  - "panel/frontend/src/admin/**/*.tsx"
+  - "panel/frontend/src/admin/**/*.css"
+  - "panel/frontend/src/ui/**/*.tsx"
+  - "panel/frontend/src/ui/**/*.css"
+  - "panel/frontend/src/shell/**/*.tsx"
+  - "panel/frontend/src/shell/**/*.css"
   - "panel/frontend/src/styles/**"
-  - "panel/frontend/src/shell/**"
 ---
 
 # 设计规范 · 后台独有

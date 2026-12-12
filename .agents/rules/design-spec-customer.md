@@ -1,9 +1,12 @@
 ---
 globs:
-  - "panel/frontend/src/customer/**"
-  - "panel/frontend/src/ui/**"
+  - "panel/frontend/src/customer/**/*.tsx"
+  - "panel/frontend/src/customer/**/*.css"
+  - "panel/frontend/src/ui/**/*.tsx"
+  - "panel/frontend/src/ui/**/*.css"
+  - "panel/frontend/src/shell/**/*.tsx"
+  - "panel/frontend/src/shell/**/*.css"
   - "panel/frontend/src/styles/**"
-  - "panel/frontend/src/shell/**"
 ---
 
 # 设计规范 · 用户端独有

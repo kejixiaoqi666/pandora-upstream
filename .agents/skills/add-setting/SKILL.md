@@ -7,7 +7,7 @@ description: pandora 后台加一个设置项的做法与检查表：分清设�
 
 设置表 `settings`（一键一 JSON 值）与降级开关表 `feature_switches` 的属主是 `panel/internal/module/settings`。别的模块要设置值，调它的 service，不直接读表。
 
-动手前先读：`panel/internal/module/settings/service/home.go`（最干净的设置组样板）、`panel/AGENTS.md`，以及 `.agents/rules/` 下的 `panel-http.md`、`frontend-mock.md`、`frontend-shells-admin.md`、要放页面的那个 `screens-admin-<模块>.md`、消费方的 `module-<模块>.md`。
+动手前先读：`panel/internal/module/settings/service/home.go`（最干净的设置组样板）、`.agents/rules/panel-go.md`，以及 `.agents/rules/` 下的 `panel-http.md`、`frontend-mock.md`、`frontend-shells-admin.md`、要放页面的那个 `screens-admin-<模块>.md`、消费方的 `module-<模块>.md`。
 
 ## 一、先定是哪一类
 
@@ -54,7 +54,7 @@ description: pandora 后台加一个设置项的做法与检查表：分清设�
    - `SetX` 有改动时 `tx.AfterCommit(ctx, "settings:<组>_saved", …)` 里调监听方，回滚不调；
    - 消费方实现 `XChanged()` 清快照；快照重读要带失效代号，失效前开始的重读读完不写回（`subscription/service/pull_extras.go`）；
    - `panel/internal/app/wire.go` 里 `settingsSvc.UseXChangeListener(<消费方>)`；
-   - 同步 `panel/AGENTS.md`「进程内快照的失效同样走注入」那条清单。
+   - 同步 `.agents/rules/panel-go.md`「库里留什么」那条清单。
    - 不加 Redis 频道：serve 单实例、后台写都在 serve 里（降级开关的跨进程失效是已有的另一套，别照抄）。
 9. **消费方怎么拿值**：在消费方 service 里定义只含所需方法的窄接口和 `UseX` 注入（`order/service/limits.go` 的 `PurchaseLimits` 先例），`wire.go` 里接 `settingsSvc`；必需的进消费方的 `MissingPorts`。不跨模块读 `settings` 表，不在 handler、中间件里读设置做业务判断。
 
@@ -105,5 +105,5 @@ CI：panel-newstack 的 test（`-race` 全量）、panel-smoke（读表与写表
 - 「没变也写一条审计」：会把审计刷满，也会白白失效快照。比较后没变直接返回。
 - 只加了 TTL 不接提交后失效：后台保存后页面上看着「没生效」，运营会再点几次。高频读一律接监听方。
 - 在 `tx.Do` 里直接调监听方：回滚了快照也被清，而且别的请求会在提交前读到旧值再缓存回去。只用 `tx.AfterCommit`。
-- 改值之前先读了一次快照的 PG 用例：`TxCtx` 不跑提交钩子，快照不会失效，用例看到旧值（`panel/AGENTS.md`「站点地址」一节写过）。
+- 改值之前先读了一次快照的 PG 用例：`TxCtx` 不跑提交钩子，快照不会失效，用例看到旧值（`.agents/rules/panel-go.md`「站点地址」一节写过）。
 - 前端上限与后端不一致：表单放行、后端回 422，运营看到的是两套说法。常量旁注明出处，改一处搜另一处。
