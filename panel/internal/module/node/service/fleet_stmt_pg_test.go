@@ -53,7 +53,9 @@ func TestFleetStatementCountsPG(t *testing.T) {
 		_, err := e.svc.WatchUpgrades(c)
 		return err
 	})
-	want := map[string]int64{"request": 5, "report": 1, "hello": 4, "list": 5, "watch": 1}
+	// list 比拆分前多 1 条：有升级任务时问一次 node 哪些机器已下线（RetiredInstances，身份表归 node，不在 fleet 里联查）。
+	// request 这里还没有任务，不问。
+	want := map[string]int64{"request": 5, "report": 1, "hello": 4, "list": 6, "watch": 1}
 	for k, w := range want {
 		if got[k] != w {
 			t.Errorf("%s 的 SQL 条数 %d，拆分前是 %d", k, got[k], w)

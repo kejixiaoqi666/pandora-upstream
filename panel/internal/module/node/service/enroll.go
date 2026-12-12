@@ -173,8 +173,11 @@ func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, err
 			return err
 		}
 		host := enrollHostInfo(in.Host, in.AgentVersion)
-		if err := s.repo.UpdateServerHostInfo(ctx, serverID, host); err != nil {
-			return err
+		// 服务器行上的主机信息只认主实例：加进来的机器只记在自己的实例行，免得盖掉主实例的主机名与规格
+		if !tok.JoinInstance {
+			if err := s.repo.UpdateServerHostInfo(ctx, serverID, host); err != nil {
+				return err
+			}
 		}
 		if err := s.repo.UpdateInstanceAgent(ctx, instanceID, repo.ServerAgentInfo{
 			AgentVersion: host.AgentVersion, Hostname: host.Hostname, OSName: host.OSName, Architecture: host.Architecture,

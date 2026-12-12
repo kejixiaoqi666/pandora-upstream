@@ -296,13 +296,15 @@ func (s *Service) resolveUserSubscriptionForCanary(ctx context.Context, userID u
 			if err != nil {
 				return uuid.Nil, err
 			}
-			if len(rows) > 0 {
-				if rows[0].UserID != userID {
-					return uuid.Nil, errs.Invalid(map[string]string{"subscription_id": "该订阅不属于目标账号"})
-				}
-				if rows[0].Reseller {
-					return uuid.Nil, errs.Invalid(map[string]string{"subscription_id": "分销订阅不能按个人账号下发唯一诱饵"})
-				}
+			// 查不到就拒绝：否则写进一条指向不存在订阅的绑定，同时清掉待复核标记
+			if len(rows) == 0 {
+				return uuid.Nil, errs.Invalid(map[string]string{"subscription_id": "订阅不存在"})
+			}
+			if rows[0].UserID != userID {
+				return uuid.Nil, errs.Invalid(map[string]string{"subscription_id": "该订阅不属于目标账号"})
+			}
+			if rows[0].Reseller {
+				return uuid.Nil, errs.Invalid(map[string]string{"subscription_id": "分销订阅不能按个人账号下发唯一诱饵"})
 			}
 		}
 		return *explicit, nil

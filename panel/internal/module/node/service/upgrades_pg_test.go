@@ -540,6 +540,43 @@ func TestUpgradeSucceedsAfterTimeoutOnlyLatest(t *testing.T) {
 	}
 }
 
+// 机器被吊销（换机下线）后，它留下的失败任务不再算进服务器的「最近一次升级」，也不挡新的升级。
+func TestServerUpgradeViewsSkipRevokedMachine(t *testing.T) {
+	e, ctx := newInvEnvCommitted(t)
+	sess := e.upgradeSessions(t, ctx)
+	upgradeDist(t, e.fleet)
+
+	a := e.readyServer(t, ctx, "revoked-a")
+	e.enroll(t, ctx, a.ID)
+	sess.setOnline(a.ID, upgradeOnlineInfo())
+	requestOneUpgrade(t, e, ctx, sess, a.ID)
+	jobA := upgradeJobID(t, e, ctx, a.ID)
+	now := time.Now()
+	_ = e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{JobID: jobA, Phase: fleetsvc.UpgradePhaseStaged}, now)
+	_ = e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{
+		JobID: jobA, Phase: fleetsvc.UpgradePhaseRolledBack, ReasonCode: "confirm_timeout",
+	}, now)
+
+	lastOf := func() *fleetsvc.ServerUpgradeJob {
+		t.Helper()
+		got, err := e.svc.GetServer(ctx, a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.LastUpgrade
+	}
+	if j := lastOf(); j == nil || j.Status != fleetsvc.UpgradeRolledBack {
+		t.Fatalf("吊销前应显示装回旧版：%+v", j)
+	}
+	if err := e.exec(ctx, `UPDATE server_identities SET status = 'revoked', revoked_at = now(), revoked_reason = ?
+		 WHERE instance_id = ? AND status IN ('active', 'pending')`, identityRevokeReasonInstance, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if j := lastOf(); j != nil {
+		t.Fatalf("吊销后这台机器的旧任务不该再算：%+v", j)
+	}
+}
+
 func TestServerUpgradeViewsInList(t *testing.T) {
 	e, ctx := newInvEnvCommitted(t)
 	sess := e.upgradeSessions(t, ctx)

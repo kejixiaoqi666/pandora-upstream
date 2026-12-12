@@ -52,7 +52,7 @@ func (m *Module) Periodic() []jobs.Periodic {
 func (m *Module) sweep(ctx context.Context, _ *asynq.Task) error {
 	rep, err := m.svc.SweepExpiredAccounts(ctx, false)
 	if err != nil {
-		return fmt.Errorf("分销到期清理: %w", err)
+		return fmt.Errorf("分销到期清理（已处理 %d 份，注销 %d 份，出错 %d 份）: %w", rep.Due, rep.Purged, rep.Failed, err)
 	}
 	if rep.Due > 0 {
 		plog.From(ctx).Info("分销到期清理", zap.Int("due", rep.Due), zap.Int("purged", rep.Purged), zap.Int("failed", rep.Failed))

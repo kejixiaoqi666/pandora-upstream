@@ -67,7 +67,7 @@ func (r *Repo) InsertServerUpgrades(ctx context.Context, rows []ServerUpgradeIns
 	return out, nil
 }
 
-// LatestInstanceUpgrades 取这些服务器下每台机器最近一次升级任务；ids 为空返回空。
+// LatestInstanceUpgrades 取这些服务器下每台机器最近一次升级任务；ids 为空返回空。已下线机器的过滤在 service（身份归 node）。
 func (r *Repo) LatestInstanceUpgrades(ctx context.Context, serverIDs []uuid.UUID) ([]model.ServerUpgrade, error) {
 	if len(serverIDs) == 0 {
 		return nil, nil

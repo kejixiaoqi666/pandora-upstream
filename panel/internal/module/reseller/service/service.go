@@ -112,7 +112,7 @@ type Subscriptions interface {
 	ResellerLinkAccount(ctx context.Context, owner, subID, accountID uuid.UUID) (bool, error)
 	ResellerAccountOf(ctx context.Context, owner, subID uuid.UUID) (uuid.UUID, bool, error)
 	ResellerFetchDetail(ctx context.Context, owner, subID uuid.UUID) ([]subsvc.ResellerFetch, int, error)
-	ResellerExpiredAccounts(ctx context.Context, before time.Time, limit int) ([]subsvc.ResellerExpiredRow, error)
+	ResellerExpiredAccounts(ctx context.Context, before time.Time, after *subsvc.ResellerExpiredRow, limit int) ([]subsvc.ResellerExpiredRow, error)
 	ResellerCloseExpired(ctx context.Context, id, owner uuid.UUID) (bool, error)
 }
 

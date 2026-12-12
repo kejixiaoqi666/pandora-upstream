@@ -189,35 +189,12 @@ type guardSharedExits struct {
 
 var _ securitysvc.SharedExitChecker = guardSharedExits{}
 
-const maxSharedScannerLookups = 200
-
+// SharedSourceHolders 一次批量查全部候选（上游最多 2000 个），不截断：截掉的公共中转出口会漏做共用抑制。
 func (a guardSharedExits) SharedSourceHolders(ctx context.Context, ips []string, days int) (map[string][]uuid.UUID, error) {
-	out := make(map[string][]uuid.UUID)
 	if a.u == nil || len(ips) == 0 {
-		return out, nil
+		return map[string][]uuid.UUID{}, nil
 	}
-	if len(ips) > maxSharedScannerLookups {
-		ips = ips[:maxSharedScannerLookups]
-	}
-	for _, ip := range ips {
-		holders, err := a.u.DeviceHolders(ctx, ip, days)
-		if err != nil {
-			return nil, err
-		}
-		if len(holders) == 0 {
-			continue
-		}
-		seen := make(map[uuid.UUID]bool, len(holders))
-		subs := make([]uuid.UUID, 0, len(holders))
-		for _, h := range holders {
-			if !seen[h.SubscriptionID] {
-				seen[h.SubscriptionID] = true
-				subs = append(subs, h.SubscriptionID)
-			}
-		}
-		out[ip] = subs
-	}
-	return out, nil
+	return a.u.DeviceHolderSubs(ctx, ips, days)
 }
 
 // guardCanarySubs 为 security 唯一诱饵人工批准提供账号活跃订阅查找与诱饵域名/IP 兜底配置。

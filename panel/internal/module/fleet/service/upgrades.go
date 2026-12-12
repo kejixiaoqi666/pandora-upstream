@@ -244,6 +244,33 @@ func openInstances(rows []model.ServerUpgrade) map[uuid.UUID]bool {
 	return out
 }
 
+// liveInstanceUpgrades 是这些服务器下每台在役机器最近一次升级任务：已下线（吊销、换机）的机器不再算，
+// 它留下的失败/超时任务不掺进服务器的汇总与「有任务在跑」判断。下线与否问 node（身份表归 node）。
+func (s *Service) liveInstanceUpgrades(ctx context.Context, serverIDs []uuid.UUID) ([]model.ServerUpgrade, error) {
+	rows, err := s.repo.LatestInstanceUpgrades(ctx, serverIDs)
+	if err != nil || len(rows) == 0 {
+		return rows, err
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.InstanceID
+	}
+	retired, err := s.servers.RetiredInstances(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(retired) == 0 {
+		return rows, nil
+	}
+	out := rows[:0]
+	for _, r := range rows {
+		if !retired[r.InstanceID] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
 // ServerUpgradeViews 给后台列表与详情（node 的 ListServers、GetServer 调）：一次读清单、一条 SQL 读各台机器最近的任务、会话事实在内存拼。
 func (s *Service) ServerUpgradeViews(ctx context.Context, servers []UpgradeServer) (map[uuid.UUID]ServerUpgradeOption, map[uuid.UUID]ServerUpgradeJob, error) {
 	opts := make(map[uuid.UUID]ServerUpgradeOption)
@@ -256,7 +283,7 @@ func (s *Service) ServerUpgradeViews(ctx context.Context, servers []UpgradeServe
 		ids[i] = m.ID
 	}
 	t := s.PdndTarget(ctx)
-	rows, err := s.repo.LatestInstanceUpgrades(ctx, ids)
+	rows, err := s.liveInstanceUpgrades(ctx, ids)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -279,7 +306,7 @@ func (s *Service) ServerUpgradeViews(ctx context.Context, servers []UpgradeServe
 // 能不能升与服务器的口径相同（upgradeBlock），只是逐台给：没连着的机器是「没在线会话」，有未结束任务的是 in_progress。
 // instanceIDs 是要给出「能不能升级」的机器（列表里的全部）；任务按库里有的给。
 func (s *Service) InstanceUpgradeViews(ctx context.Context, m UpgradeServer, instanceIDs []uuid.UUID) (map[uuid.UUID]ServerUpgradeOption, map[uuid.UUID]ServerUpgradeJob, error) {
-	rows, err := s.repo.LatestInstanceUpgrades(ctx, []uuid.UUID{m.ID})
+	rows, err := s.liveInstanceUpgrades(ctx, []uuid.UUID{m.ID})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -347,7 +374,7 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs, instanceIDs []
 		for _, m := range rows {
 			byID[m.ID] = m
 		}
-		latest, err := s.repo.LatestInstanceUpgrades(ctx, ids)
+		latest, err := s.liveInstanceUpgrades(ctx, ids)
 		if err != nil {
 			return err
 		}

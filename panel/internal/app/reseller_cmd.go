@@ -92,9 +92,6 @@ func newResellerSweepCmd(configPath *string) *cobra.Command {
 		RunE: func(c *cobra.Command, _ []string) error {
 			return withServices(c.Context(), *configPath, func(ctx context.Context, svc *services) error {
 				rep, err := svc.reseller.SweepExpiredAccounts(ctx, dryRun)
-				if err != nil {
-					return err
-				}
 				out := c.OutOrStdout()
 				for _, r := range rep.Rows {
 					fmt.Fprintf(out, "%s  分销商 %s  账号 %s  到期 %s\n", r.ID, r.Owner, r.AccountUserID, r.PeriodEnd.Format(time.DateOnly))
@@ -104,6 +101,10 @@ func newResellerSweepCmd(configPath *string) *cobra.Command {
 					mode = "仅预览（--dry-run，没有写库）"
 				}
 				fmt.Fprintf(out, "%s：到期满 30 天 %d 份，已关闭并注销 %d 份，出错 %d 份\n", mode, rep.Due, rep.Purged, rep.Failed)
+				if err != nil {
+					// 翻到后面某页查询失败：上面是已处理的部分，这一轮没清完
+					return fmt.Errorf("到期清理没跑完（上面只是已处理的部分）: %w", err)
+				}
 				if rep.Failed > 0 {
 					return &exitCodeError{code: 1, msg: "有订阅清理失败，见日志"}
 				}

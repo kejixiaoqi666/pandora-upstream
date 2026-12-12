@@ -13,6 +13,9 @@ type fakeServers struct{ base string }
 func (fakeServers) UpgradeServers(context.Context, []uuid.UUID) ([]UpgradeServer, error) {
 	panic("不该调")
 }
+func (fakeServers) RetiredInstances(context.Context, []uuid.UUID) (map[uuid.UUID]bool, error) {
+	panic("不该调")
+}
 func (fakeServers) UpgradeSessions(uuid.UUID) []SessionUpgradeInfo        { panic("不该调") }
 func (fakeServers) SendUpgrade(uuid.UUID, uuid.UUID, UpgradeCommand) bool { panic("不该调") }
 func (fakeServers) ServerChanged(context.Context, uuid.UUID)              { panic("不该调") }
