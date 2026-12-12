@@ -176,9 +176,9 @@ export function Resellers() {
           />
         )}
       </QueryView>
-      <NoteDialog key={noting?.user_id ?? ''} reseller={noting} onClose={() => setNoting(null)} />
-      <LinesDialog key={lining?.user_id ?? ''} reseller={lining} onClose={() => setLining(null)} />
-      <DiscountDialog key={pricing?.user_id ?? ''} reseller={pricing} unified={unifiedSettings} onClose={() => setPricing(null)} />
+      <NoteDialog key={`note-${noting?.user_id ?? ''}`} reseller={noting} onClose={() => setNoting(null)} />
+      <LinesDialog key={`lines-${lining?.user_id ?? ''}`} reseller={lining} onClose={() => setLining(null)} />
+      <DiscountDialog key={`discount-${pricing?.user_id ?? ''}`} reseller={pricing} unified={unifiedSettings} onClose={() => setPricing(null)} />
     </div>
   )
 }

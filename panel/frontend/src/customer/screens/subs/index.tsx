@@ -20,7 +20,7 @@ import css from './Subs.module.css'
 import { useSubDomainProbe } from './probe'
 import { Traffic } from './Traffic'
 import { LinkedCard, useLinkedSubscription } from './Linked'
-import { useOpenImport } from '../common/subscriptions'
+import { useOpenImport, useReportLinkCopied } from '../common/subscriptions'
 import { ReportNotice } from '../../../shell/ReportNotice'
 
 // ---------------------------------------------------------------------------
@@ -45,6 +45,7 @@ export default function Subs({ rest }: CustomerScreenProps) {
 function MySubs() {
   useSubDomainProbe()
   const openImport = useOpenImport()
+  const reportCopied = useReportLinkCopied()
   const h = useHoldings()
   const { actions, sheets } = useSheets(h)
   const { query } = useHashLocation()
@@ -136,7 +137,11 @@ function MySubs() {
               actions={actions}
               hidden={multi && sub.id !== selected}
               tabId={multi ? `tab-${sub.id}` : undefined}
-              onCopied={(s) => openImport(s.id)}
+              onCopied={(s) => {
+                // 主卡片复制也上报，与 LinkBox、ImportSheet 一致
+                reportCopied(s.id)
+                openImport(s.id)
+              }}
             />
           ))}
         </>

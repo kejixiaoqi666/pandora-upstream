@@ -42,7 +42,10 @@ export function CancelDialog({ o, open, onClose }: { o: OrderDetail; open: boole
 
   const submit = async () => {
     const problem = cancelReasonProblem(reason)
-    if (problem) return setError(problem)
+    if (problem) {
+      setError(problem)
+      throw new Error(problem)
+    }
     const body = { expected_state_version: o.state_version, reason: reason.trim() }
     setBusy(true)
     try {
@@ -57,6 +60,8 @@ export function CancelDialog({ o, open, onClose }: { o: OrderDetail; open: boole
     } catch (e) {
       fail(e, { intent })
       if (isApiError(e, 'conflict')) onClose()
+      // 抛出让长按键复原，可以改了再按（HoldButton：resolve 才算完成）
+      throw e
     } finally {
       setBusy(false)
       void invalidate()

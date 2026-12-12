@@ -171,6 +171,8 @@ export function MacroManager({ open, onClose, macros }: { open: boolean; onClose
               return
             }
             fail(e)
+            // 抛出让长按键复原，可以再按一次重试
+            throw e
           }
         }}
       />

@@ -16,7 +16,7 @@ import {
 import { PaymentModal, type PayState } from '../common/PayFlow'
 import type { CustomerScreenProps } from '../index'
 import { LegacyOrders } from './Legacy'
-import { useLegacyOrders } from './legacy'
+import { useLegacyOrders } from './legacy-data'
 import { PendingOrders } from './Pending'
 import { Receipt } from './Receipt'
 import css from './Orders.module.css'

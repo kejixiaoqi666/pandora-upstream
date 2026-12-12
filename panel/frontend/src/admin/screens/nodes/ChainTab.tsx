@@ -256,16 +256,21 @@ function EditModal({ group: g, onClose }: { group: ChainGroup; onClose: () => vo
   const [offs, setOffs] = useState<Record<string, string[]>>(() => Object.fromEntries(g.members.map((m) => [m.id, m.route_rules_off])))
   const [routeOn, setRouteOn] = useState(g.route_enabled)
   const anyPick = g.members.some((m) => picks[m.id])
+  // 本次弹窗里已经存成功的落地（PATCH 回包）。比对与版本号以它为准、其余仍用打开时的快照：上次保存只存上一部分后再按保存，
+  // 已存上的不重发、不会撞自己的版本号；别人中途改过的照旧带快照版本号，后端回冲突提示载入最新，不会被悄悄覆盖
+  const [saved, setSaved] = useState<Record<string, ChainMember>>({})
 
   const save = useMutation({
     mutationFn: async () => {
-      for (const m of g.members) {
+      for (const snap of g.members) {
+        const m = saved[snap.id] ?? snap
         const factor = parseFactor(rates[m.id] ?? '')
         const memberName = (names[m.id] ?? '').trim()
         const route = memberRoutePatch(m, picks[m.id] ?? '', offs[m.id] ?? [])
         const changed = factor !== m.traffic_rate_factor || memberName !== (m.name ?? '') || Object.keys(route).length > 0
         if (changed) {
-          await api.request(`v1/chain-members/${m.id}`, chainMemberSchema, { method: 'PATCH', body: { row_version: m.row_version, traffic_rate_factor: factor, name: memberName || null, ...route } })
+          const next = await api.request(`v1/chain-members/${m.id}`, chainMemberSchema, { method: 'PATCH', body: { row_version: m.row_version, traffic_rate_factor: factor, name: memberName || null, ...route } })
+          setSaved((prev) => ({ ...prev, [m.id]: next }))
         }
       }
       // 名称与路由总开关合成一次改组请求（先存完各落地的选择，打开时后端才看得到），没变就不发

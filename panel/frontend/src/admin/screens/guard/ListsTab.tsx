@@ -246,10 +246,8 @@ function RemoveConfirm({ target, onClose }: { target: GuardRule | null; onClose:
     >
       <form
         className={css.form}
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
+        // 回车不提交：删名单必须长按确认
+        onSubmit={(e) => e.preventDefault()}
       >
         <p>
           {shown

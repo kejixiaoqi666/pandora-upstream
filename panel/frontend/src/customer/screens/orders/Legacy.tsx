@@ -5,7 +5,7 @@ import { cx, Icon, IconDisc, Num, Rows, SectionTitle } from '../../kit'
 import { LoadError } from '../common/Blocks'
 import { copyText } from '../../../core/clipboard'
 import { shortDateTime } from '../common/orders'
-import { LEGACY_BADGE, LEGACY_ICON, legacyLines, legacyTitle, useLegacyOrders, type LegacyOrder } from './legacy'
+import { LEGACY_BADGE, LEGACY_ICON, legacyLines, legacyTitle, useLegacyOrders, type LegacyOrder } from './legacy-data'
 import css from './Orders.module.css'
 
 /**

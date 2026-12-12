@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { legacyLines, legacyTitle, type LegacyOrder } from './legacy'
+import { legacyLines, legacyTitle, type LegacyOrder } from './legacy-data'
 
 const base: LegacyOrder = {
   id: 'x', trade_no: '2025090712300011223', kind: 'new', status: 'completed', plan_name: '年卡', period: 'yearly',

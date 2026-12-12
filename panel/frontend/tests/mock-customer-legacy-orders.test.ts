@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { legacyPageSchema } from '../src/customer/screens/orders/legacy'
+import { legacyPageSchema } from '../src/customer/screens/orders/legacy-data'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 // 用户端「迁移前的订单」：形状照 Go order handler/legacy.go 的 myLegacyOrdersResponse（不带用户字段），schema 取页面在用的那份

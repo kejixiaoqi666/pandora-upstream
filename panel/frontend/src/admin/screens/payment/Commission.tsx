@@ -1,26 +1,21 @@
-import { useMutation } from '@tanstack/react-query'
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { formatMoney } from '../../../core/format'
 import { navigate, useHashLocation } from '../../../core/router'
-import {
-  isUSDTMethod,
-  looksLikeTxHash,
-  payoutReferenceHint,
-  withdrawMethodLabel,
-} from '../../../core/withdraw-methods'
+import { withdrawMethodLabel } from '../../../core/withdraw-methods'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Checkbox, ConfirmModal, Empty, FilterTabs, HoldButton, Input, Modal, QueryView, StatStrip, Tag, TextArea, useToast } from '../../../ui'
+import { Button, Card, Checkbox, ConfirmModal, Empty, FilterTabs, Input, QueryView, StatStrip, Tag, useToast } from '../../../ui'
 import { BatchRunModal } from '../../BatchRunModal'
 import { createBatchKeys, sumMinor } from '../../batch'
 import { BulkAction, BulkBar, Row, RowList } from '../../kit'
 import local from './Commission.module.css'
 import { CommissionSettings } from './CommissionSettings'
 import { commissionStats, withdrawalState } from './commission-model'
-import { formatShortDateTime, type FieldErrors } from '../marketing/logic'
+import { formatShortDateTime } from '../marketing/logic'
 import css from '../marketing/marketing.module.css'
 import { ReviewEntries } from './ReviewEntries'
-import { useCommissionOverview, useFailure, useIntentKey, useInvalidateMarketing, useWithdrawals, type WithdrawalFilter } from '../marketing/queries'
+import { useCommissionOverview, useFailure, useInvalidateMarketing, useWithdrawals, type WithdrawalFilter } from '../marketing/queries'
 import { paidResponse, reviewResponse, type CommissionOverview, type Withdrawal } from '../marketing/schemas'
+import { PayDialog, RejectDialog } from './WithdrawalDialogs'
 
 type CommissionTab = 'review' | 'withdraw' | 'settings'
 
@@ -331,163 +326,3 @@ function ApproveDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | null;
     />
   )
 }
-
-function RejectDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | null; onClose: () => void }) {
-  const api = useApi()
-  const toast = useToast()
-  const fail = useFailure()
-  const invalidate = useInvalidateMarketing()
-  const [reason, setReason] = useState('')
-  const [errors, setErrors] = useState<FieldErrors>({})
-  const close = () => {
-    setReason('')
-    setErrors({})
-    onClose()
-  }
-  const reject = useMutation({
-    mutationFn: () => api.post(`v1/withdrawals/${withdrawal!.id}/review`, reviewResponse, { body: { action: 'reject', reason: reason.trim() } }),
-    onSuccess: () => {
-      toast('已驳回')
-      void invalidate()
-      close()
-    },
-    onError: (error) => {
-      if (!fail(error, setErrors)) close()
-      void invalidate()
-    },
-  })
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    if (!reason.trim()) return setErrors({ reason: '驳回时必须填写理由，用户会看到它' })
-    reject.mutate()
-  }
-  return (
-    <Modal
-      open={withdrawal !== null}
-      onClose={close}
-      dismissible={!reject.isPending}
-      title="驳回这笔提现？"
-      actions={
-        <>
-          <Button size="dialog" onClick={close} disabled={reject.isPending}>
-            取消
-          </Button>
-          {/* 撤不回：长按确认（xiaobai 12-06 定）。表单校验照旧走 submit */}
-          <HoldButton size="dialog" variant="danger" busy={reject.isPending} onConfirm={() => (document.getElementById('withdrawal-reject') as HTMLFormElement | null)?.requestSubmit()}>
-            按住驳回
-          </HoldButton>
-        </>
-      }
-    >
-      {withdrawal && (
-        <form id="withdrawal-reject" className={css.stack} onSubmit={submit} noValidate>
-          <div className={css.muted}>佣金退回用户的可提现余额。</div>
-          <TextArea
-            label="驳回理由"
-            rows={3}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            error={errors.reason}
-            data-autofocus=""
-            placeholder="如：邀请关系异常"
-            hint="用户会看到这条理由"
-          />
-        </form>
-      )}
-    </Modal>
-  )
-}
-
-function PayDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | null; onClose: () => void }) {
-  const api = useApi()
-  const toast = useToast()
-  const fail = useFailure()
-  const invalidate = useInvalidateMarketing()
-  const intent = useIntentKey()
-  const [reference, setReference] = useState('')
-  const [usdt, setUsdt] = useState('')
-  const [errors, setErrors] = useState<FieldErrors>({})
-  const close = () => {
-    setReference('')
-    setUsdt('')
-    setErrors({})
-    onClose()
-  }
-  const pay = useMutation({
-    mutationFn: (body: { payout_reference: string; paid_usdt_amount?: string }) =>
-      api.post(`v1/withdrawals/${withdrawal!.id}/paid`, paidResponse, {
-        body,
-        idempotencyKey: intent.keyFor([withdrawal!.id, body]),
-      }),
-    onSuccess: () => {
-      intent.reset()
-      toast('已记录打款')
-      void invalidate()
-      close()
-    },
-    onError: (error) => {
-      if (!fail(error, { fields: setErrors, intent })) close()
-      void invalidate()
-    },
-  })
-  const method = withdrawal?.method ?? ''
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    if (!reference.trim()) return setErrors({ payout_reference: '请填写转账流水号，日后对账要用' })
-    if (isUSDTMethod(method) && !looksLikeTxHash(method, reference)) {
-      return setErrors({ payout_reference: '交易哈希格式不对：' + payoutReferenceHint(method) })
-    }
-    const body: { payout_reference: string; paid_usdt_amount?: string } = {
-      payout_reference: reference.trim(),
-    }
-    const usdtTrim = usdt.trim()
-    if (usdtTrim) body.paid_usdt_amount = usdtTrim
-    pay.mutate(body)
-  }
-  return (
-    <Modal
-      open={withdrawal !== null}
-      onClose={close}
-      dismissible={!pay.isPending}
-      title="记录打款"
-      actions={
-        <>
-          <Button size="dialog" onClick={close} disabled={pay.isPending}>
-            取消
-          </Button>
-          {/* 动钱、撤不回：长按确认（xiaobai 12-06 定）。表单校验照旧走 submit */}
-          <HoldButton size="dialog" variant="primary" busy={pay.isPending} onConfirm={() => (document.getElementById('withdrawal-pay') as HTMLFormElement | null)?.requestSubmit()}>
-            按住记录打款
-          </HoldButton>
-        </>
-      }
-    >
-      {withdrawal && (
-        <form id="withdrawal-pay" className={css.stack} onSubmit={submit} noValidate>
-          <div className={css.muted}>
-            收款（{withdrawMethodLabel(method)}）：{withdrawal.payout_detail || '未填收款信息'}。记录后这笔佣金从账本扣出，不能撤销。
-            {isUSDTMethod(method) ? ' 面板不发起链上转账，请先在钱包里转账再记录。' : ''}
-          </div>
-          <Input
-            label={payoutReferenceHint(withdrawal.method)}
-            mono
-            value={reference}
-            onChange={(e) => setReference(e.target.value)}
-            error={errors.payout_reference}
-            data-autofocus=""
-          />
-          {isUSDTMethod(method) && (
-            <Input
-              label="实付 USDT 数量（可选，仅记录）"
-              inputMode="decimal"
-              value={usdt}
-              onChange={(e) => setUsdt(e.target.value)}
-              error={errors.paid_usdt_amount}
-            />
-          )}
-        </form>
-      )}
-    </Modal>
-  )
-}
-
