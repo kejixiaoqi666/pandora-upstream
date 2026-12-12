@@ -49,7 +49,7 @@
 | `WATCH_OPS_TOKEN` | 运维令牌（至少 32 字节）；配了订阅就必填 |
 | `WATCH_HB_BASE`、`WATCH_HEARTBEAT_TOKEN` | 心跳接收端的地址（`https://<心跳应用>.onamp.dev`）与令牌（至少 32 字节）；心跳接收端应用也要配同一个令牌 |
 | `WATCH_TG_TOKEN`、`WATCH_TG_CHAT` | 可选：Telegram 推送 |
-| `WATCH_AMP_WEBHOOK_URL`、`WATCH_AMP_WEBHOOK_SECRET` | 可选：值班插件 `prod-oncall` 的 webhook 地址与签名密钥（插件注册在运维项目的节点轮次线程里，那个线程归档则地址失效） |
+| `WATCH_AMP_WEBHOOK_URL`、`WATCH_AMP_WEBHOOK_SECRET` | 可选：值班插件 `prod-oncall` 的 webhook 地址与签名密钥（插件注册在运维项目里专用的「值班插件 webhook 宿主」线程里，那个线程归档则地址失效；换宿主要换 webhook key，地址随之变） |
 | `WATCH_CONTROL_URL` | 可选，缺省 `https://www.gstatic.com/generate_204` |
 | `WATCH_RELEASE_REPO` | 可选（环境变量，不是秘密）：发版兜底读哪个仓库的 `release-watch.yml`，写成 `owner/name`；空的不读 |
 

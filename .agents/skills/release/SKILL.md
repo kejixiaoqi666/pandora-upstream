@@ -43,7 +43,7 @@ App 的私钥与交接 webhook 只在 GitHub environment `auto-release` 里（�
 
 ### 自动发版的开关
 
-开关是 dev 上的 `.github/auto-release.env`：`AUTO_RELEASE=on` 才开，其余都算关。`release.sh auto` 退出码 0 表示开着：要 dev 上写着 on，并且 `main` 上已经有 auto-release.yml。开关关着时 auto-release.yml 什么都不做，照下面「发版运行」由 agent 发；开着时发版运行第 0 步就收尾，release-watch 不报 `ready`。打开前用户要先在 GitHub 上配好（「仓库设置」一节），然后在开发项目的线程里改这个文件为 on、照 verify skill 合进 dev，再手动触发一次只核不发的 `gh workflow run auto-release.yml -R shiheishan/pandora -f check=true`（App 令牌对 main `git push --dry-run`，往交接 webhook 发一个签名的 ping，插件记进节点轮次线程那台机器的 `~/.config/prod-oncall/last-ping`），看 run 的摘要通不通；不通就改回 off，旧流程照常接着跑。
+开关是 dev 上的 `.github/auto-release.env`：`AUTO_RELEASE=on` 才开，其余都算关。`release.sh auto` 退出码 0 表示开着：要 dev 上写着 on，并且 `main` 上已经有 auto-release.yml。开关关着时 auto-release.yml 什么都不做，照下面「发版运行」由 agent 发；开着时发版运行第 0 步就收尾，release-watch 不报 `ready`。打开前用户要先在 GitHub 上配好（「仓库设置」一节），然后在开发项目的线程里改这个文件为 on、照 verify skill 合进 dev，再手动触发一次只核不发的 `gh workflow run auto-release.yml -R shiheishan/pandora -f check=true`（App 令牌对 main `git push --dry-run`，往交接 webhook 发一个签名的 ping，插件记进值班插件 webhook 宿主那台机器的 `~/.config/prod-oncall/last-ping`），看 run 的摘要通不通；不通就改回 off，旧流程照常接着跑。
 
 **一次例外**：2026-12-11 打开开关时，main 没有等下一次 Release，而是用户同意直接快进到 dev 上已全绿的提交、不打 `v*` 标签，好让 auto-release.yml 当晚上 main 试跑。快进的那一段只改了 `.agents`、`.github` 与说明，不进发布包。之后 main 照旧只由 `release.sh ship` 快进。
 
@@ -186,7 +186,7 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 2. 在 App 页面记下 App ID；往下 Private keys → Generate a private key，浏览器会下载一个 `.pem` 文件。
 3. 同一页左侧 Install App → 你的账号旁 Install → Only select repositories 选 `shiheishan/pandora` → Install。
 4. 仓库 Settings → Environments → New environment，名字 `auto-release`。Deployment branches and tags 选 Selected branches and tags，加 `main` 与 `dev` 两条。不要加 Required reviewers（会让每次发版等人点）。
-5. 在这个 environment 的 Environment secrets 里加四个：`RELEASE_APP_ID`（第 2 步的 App ID）、`RELEASE_APP_PRIVATE_KEY`（`.pem` 文件的全部内容，含首尾两行；存好后删掉本地文件）、`RELEASE_HANDOFF_URL` 与 `RELEASE_HANDOFF_SECRET`（值班插件生成的交接地址与签名密钥：在运维项目的节点轮次线程里让 Amp 重新加载配置后，在那个 orb 的终端里 `cat ~/.config/prod-oncall/release-webhook-url ~/.config/prod-oncall/release-hmac-secret` 看，两样都当密码对待）。
+5. 在这个 environment 的 Environment secrets 里加四个：`RELEASE_APP_ID`（第 2 步的 App ID）、`RELEASE_APP_PRIVATE_KEY`（`.pem` 文件的全部内容，含首尾两行；存好后删掉本地文件）、`RELEASE_HANDOFF_URL` 与 `RELEASE_HANDOFF_SECRET`（值班插件生成的交接地址与签名密钥：在运维项目里专用的「值班插件 webhook 宿主」线程里让 Amp 重新加载配置后，在那个 orb 的终端里 `cat ~/.config/prod-oncall/release-webhook-url ~/.config/prod-oncall/release-hmac-secret` 看，两样都当密码对待）。
 6. 告诉开发项目里的 agent「App 配好了」：它等 `main` 上有了 auto-release.yml，按「自动发版的开关」打开开关并触发一次核对。
 
 App 令牌一小时就过期、只对本仓库、只有这两项权限；私钥只在需要部署分支是 `main` 或 `dev` 的 environment 里。能往 `dev` 推代码的人本来就能发版，这把钥匙没给他们更多权限。
