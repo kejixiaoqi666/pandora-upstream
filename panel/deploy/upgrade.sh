@@ -100,7 +100,7 @@ READYZ=(http://127.0.0.1:9000/readyz http://127.0.0.1:9001/readyz)
 REQUIRED_DEPLOY_FILES=(bootstrap.sh configure-app-role.sql psql.sh)
 # 后来才加进发布包的主机脚本：上面「只换已有的同名脚本」不会新增它们，装着的没有就从发布包装上；
 # 发布包里没有（回到加它之前的版本）就跳过，回滚也不删（旧版的脚本不调它）
-ADDED_DEPLOY_FILES=(error-groups.sh)
+ADDED_DEPLOY_FILES=(error-groups.sh node-round.sh node-round.src)
 # install.sh 的安装记录，与只有 install.sh 才装的发布包文件（SHA256SUMS 里的相对路径）
 INSTALL_RECORD="$INSTALL_DIR/install.sha256"
 INSTALL_OWNED_RE='^(deploy/systemd/[^/]+|geoip/[^/]+|deploy/(install\.sh|install-lib\.sh|platform\.sh|public-base-url\.sh|nginx-pandora\.conf|render-nginx\.sh|postgresql-pandora\.conf|logrotate-pandora))$'
@@ -770,7 +770,7 @@ install_tree() {
   done
   for name in "${ADDED_DEPLOY_FILES[@]}"; do
     [ -f "$INSTALL_DIR/deploy/$name" ] || [ ! -f "$tree/deploy/$name" ] \
-      || install -m 0755 "$tree/deploy/$name" "$INSTALL_DIR/deploy/$name" || return 1
+      || install -m "$(case "$name" in *.sh) echo 0755 ;; *) echo 0644 ;; esac)" "$tree/deploy/$name" "$INSTALL_DIR/deploy/$name" || return 1
   done
   [ ! -f "$tree/deploy/release-artifact.env" ] || install -m 0644 "$tree/deploy/release-artifact.env" "$INSTALL_DIR/release.env" || return 1
   hold_dist || log "注意：节点轮次进行中，没能把 pdnd-dist 换回轮次锁定的那份（见上）；node-upgrade.sh 开下一波前会核对版本"

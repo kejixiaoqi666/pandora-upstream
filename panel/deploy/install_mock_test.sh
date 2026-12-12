@@ -62,7 +62,7 @@ deploy_real_files() {
     cp "$DEPLOY/$f" "$root/$f"
   done
   for f in backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh error-groups.sh \
-    update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh backup-webdav.example.json RUNBOOK.md; do
+    update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh backup-webdav.example.json RUNBOOK.md node-round.sh node-round.src; do
     printf '# p7-ops placeholder: %s\n' "$f" >"$root/$f"
   done
   printf '# logrotate placeholder\n' >"$root/logrotate-pandora"
@@ -648,7 +648,7 @@ done
 [ -f "$SB/opt/pandora/geoip/ip2region_v6.xdb" ] || fail 'geoip v6'
 [ -f "$SB/opt/pandora/release.env" ] || fail 'release.env'
 for f in admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh \
-  healthcheck.sh error-groups.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh; do
+  healthcheck.sh error-groups.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh node-round.sh node-round.src; do
   [ -f "$SB/opt/pandora/deploy/$f" ] || fail "host script $f"
 done
 redis_conf="$SB/etc/redis/redis.conf"

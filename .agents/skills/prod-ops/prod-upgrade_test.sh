@@ -18,8 +18,9 @@ C=0190a0b1-0000-7000-8000-00000000000c D=0190a0b1-0000-7000-8000-00000000000d
 # 「现在」是今天北京时间 10:00（node-round.sh 的 NODE_ROUND_NOW，prod-upgrade.sh 的 PANDORA_RELEASE_BJ_TIME）
 NOW=$(TZ=Asia/Shanghai date -d "$(TZ=Asia/Shanghai date +%F) 10:00" +%s)
 export FAKE="$W" SB NR NODE_ROUND_NOW="$NOW" NODE_ROUND_PROBE_DIR="$W/probe" PANDORA_RELEASE_BJ_TIME=10:00 \
-  PANDORA_PROD_UPGRADE_STATE="$W/plans" PANDORA_PROD_UPGRADE_POLL=1 PANDORA_PROD_UPGRADE_WAIT=60 AMP_CURRENT_THREAD_ID=T-test PATH="$W/bin:$PATH"
+  PANDORA_PROD_UPGRADE_STATE="$W/plans" PANDORA_DEPLOY_PAUSE_ENV="$W/auto-release.env" PANDORA_PROD_UPGRADE_POLL=1 PANDORA_PROD_UPGRADE_WAIT=60 AMP_CURRENT_THREAD_ID=T-test PATH="$W/bin:$PATH"
 
+printf 'AUTO_RELEASE=on\n' >"$W/auto-release.env"
 printf 'PANDORA_RELEASE_VERSION=v2\n' >"$SB/opt/pandora/release.env"
 printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
 # 取样：最近 30 分钟每分钟一点（开点名升级要 20 个点），四台都正常
@@ -90,6 +91,10 @@ fleet_state
 run status || fail "1: status 应正常"
 grep -q '面板：生产 v2；最新 Release v2，已是最新' "$W/out" && grep -q '还没升到 v9 的 4 台' "$W/out" && grep -q '华为曼谷（v8）：可升' "$W/out" \
   || fail "1: status 内容不对"
+grep -q '暂停：出包 照常；部署 照常；节点放量 照常' "$W/out" || fail "1: status 应列三档暂停"
+printf 'RELEASE_PAUSED=1\nDEPLOY_PAUSED=1\n' >"$W/auto-release.env"
+run status; grep -q '暂停：出包 停着；部署 停着' "$W/out" || fail "1: 两档都停时 status 应写明"
+printf 'AUTO_RELEASE=on\n' >"$W/auto-release.env"
 
 # 2. plan nodes：名字含糊拒绝；点名三台、排除曼谷；夜里阻塞
 rc=0; run plan nodes 家宽 || rc=$?

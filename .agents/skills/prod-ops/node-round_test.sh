@@ -737,6 +737,28 @@ printf '%s\n' "$B" | run skip add T-x '人排除'; tick
 rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; mkdir -p "$G"; printf '%s\n' "$B" >"$G/catchup-ids"; ticks 20
 [ "$(kv "$G/round.env" KIND)" = auto ] && grep -qx "$B" "$G/catchup-ids" || fail "16d: 开新一轮不该清掉等补升的：$(cat "$W/out")"
 
+# 17. 开轮就绪条件：轮次脚本不比面板发布包里的旧（包带 deploy/node-round.sh 与来历 node-round.src）。
+# 旧了：status 报 SCRIPT_STALE、开轮拒绝、tick 不开轮；工具目录里跑的那份 tick 换上包里的（带来历），下一分钟照常开
+PKG="$SB/opt/pandora/deploy"; mkdir -p "$PKG"
+{ cat "$NR"; echo '# 包里的新版'; } >"$PKG/node-round.sh"
+printf '%s c0ffee %s\n' "$((T + 999999))" "$(sha256sum "$PKG/node-round.sh" | cut -c1-64)" >"$PKG/node-round.src"
+primed 10:00; [ ! -e "$G/round.env" ] || fail "17: 脚本比包里的旧不该开轮：$(cat "$W/out")"
+grep -q '比面板发布包里的旧' "$W/out" || fail "17: tick 应说明没就绪：$(cat "$W/out")"
+run status && grep -qx 'SCRIPT_STALE=1' "$W/out" || fail "17: status 应报 SCRIPT_STALE：$(cat "$W/out")"
+rc=0; run start T-x || rc=$?; [ "$rc" = 1 ] && grep -q '就绪条件没满足' "$W/out" && [ ! -e "$G/round.env" ] || fail "17: 手动开轮也应拒绝：$rc $(cat "$W/out")"
+TOOL="$SB/var/lib/pandora-upgrade/tool"; mkdir -p "$TOOL"; cp "$NR" "$TOOL/node-round.sh"
+printf '%s c0de %s\n' "$T" "$(sha256sum "$NR" | cut -c1-64)" >"$TOOL/node-round.sh.src"
+T=$((T + 60)); NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$TOOL/node-round.sh" tick >"$W/out" 2>&1 || true
+cmp -s "$PKG/node-round.sh" "$TOOL/node-round.sh" && cmp -s "$PKG/node-round.src" "$TOOL/node-round.sh.src" && [ ! -e "$G/round.env" ] \
+  || fail "17: 工具目录里的应换成包里的、带来历、这一分钟不开轮：$(cat "$W/out")"
+T=$((T + 60)); NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$TOOL/node-round.sh" tick >"$W/out" 2>&1 || true
+[ "$(kv "$G/round.env" KIND)" = auto ] || fail "17: 换上后应照常开轮：$(cat "$W/out")"
+# 工具目录里的比包里的新（开发检出传的）：不换、照常开
+rm -rf "$G" "$M"; cp "$NR" "$TOOL/node-round.sh"; printf '%s c0de %s\n' "$((T + 9999999))" "$(sha256sum "$NR" | cut -c1-64)" >"$TOOL/node-round.sh.src"
+NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$TOOL/node-round.sh" status --ro >"$W/out" 2>&1; ! grep -q SCRIPT_STALE "$W/out" || fail "17: 比包里新的不算旧"
+cmp -s "$NR" "$TOOL/node-round.sh" || fail "17: 比包里新的不该被换"
+rm -rf "$TOOL" "$PKG/node-round.sh" "$PKG/node-round.src" "$G" "$M"
+
 rm -f "$SB/opt/pandora/bin/pandora"
 
 printf 'node-round test: PASS\n'

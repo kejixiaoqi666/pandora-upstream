@@ -573,6 +573,7 @@ open_round() {
   install -d -m 0755 "$DIR"
   round_lock
   [ ! -f "$DIR/round.env" ] || die "已有一轮在进行（$(kv "$DIR/round.env" VERSION)，第 $(kv "$DIR/round.env" WAVE) 步）"
+  ! script_stale || die "开轮的就绪条件没满足：节点轮次脚本比面板发布包里的旧（$INSTALL_DIR/deploy/node-round.src），面板机下一分钟换上包里的再开" 1
   [ ! -s "$DIR/revert.tsv" ] || die "待恢复清单里还有 $(grep -c . "$DIR/revert.tsv") 台（退回了还没核对完，或退不回去交了值班）：恢复前不开新的一轮"
   # 读包、拷包、写 round.env 期间面板升级不能换 pdnd-dist：拿同一把升级锁（锁序与 end 相同：先轮次锁，再升级锁）
   mkdir -p "${LOCK%/*}"
@@ -845,6 +846,37 @@ candidates() { awk -F '\t' -v v="$1" '$3 == "online" && $7 == "available" && $8 
 # 没有轮次时：发布包里的节点端有服务器可升就开一轮（夜里等；面板的变更没完、取样不够由 cmd_start 拒，下一分钟再试）。
 # 失败过的序号不自己开（失败一次的由值班查明后 round-start --retry，两次的等新版）；这个序号已经升过一轮的不再开
 # （之后上线的服务器等下一个节点端版本，或接入时就装当前版）；查过没有可升的，同一个序号一小时内不再查
+#--- 轮次脚本随面板发布包走（审查第三批：开轮前的就绪条件）---
+# 面板发布包带 deploy/node-round.sh 与它的来历 deploy/node-round.src（prod-ops push-tool.sh 的 .src 同一格式：
+# 「检出 HEAD 的提交时间 提交号 文件 sha256」）。本脚本（工具目录里那份，来历 <本脚本>.src）比包里的旧就是没就绪：
+# 不开轮（open_round 拒绝），tick 在没有轮次时把包里的换上来（同 push-tool 的上传锁，旧检出之后也盖不回去），下一分钟起用新的。
+# 包里没有、来历读不出或与文件对不上（P4 之前的包、手动拷的）时不判，照旧开。
+PKG_ROUND="$INSTALL_DIR/deploy/node-round.sh" PKG_ROUND_SRC="$INSTALL_DIR/deploy/node-round.src"
+src_time() { # <来历文件> <它说的那个文件>：来历与文件对得上就打出提交时间
+  local t c sh
+  read -r t c sh <"$1" 2>/dev/null || return 1
+  [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -gt 0 ] && [ -f "$2" ] && [ "$(sha256sum "$2" | cut -c1-64)" = "$sh" ] && printf '%s\n' "$t"
+}
+script_stale() { # 本脚本比面板包里的旧（返回 0）
+  local pt mt
+  pt="$(src_time "$PKG_ROUND_SRC" "$PKG_ROUND")" || return 1
+  [ "$(sha256sum "$SELF" | cut -c1-64)" != "$(sha256sum "$PKG_ROUND" | cut -c1-64)" ] || return 1
+  mt="$(src_time "$SELF.src" "$SELF")" || return 0
+  [ "$mt" -lt "$pt" ]
+}
+# script_sync：换上包里的（只在工具目录里换：测试与运维手里的检出不动）。持轮次锁、没有轮次时调
+script_sync() {
+  local tool="$SB/var/lib/pandora-upgrade/tool"
+  [ "$(dirname "$SELF")" = "$(cd "$tool" 2>/dev/null && pwd -P)" ] || return 1
+  (
+    exec 8>"$tool/.push.lock"
+    flock -w 30 8 || exit 1
+    script_stale || exit 0
+    install -m 0700 "$PKG_ROUND" "$tool/.node-round.sh.new" && mv -f -- "$tool/.node-round.sh.new" "$SELF" \
+      && cp -- "$PKG_ROUND_SRC" "$SELF.src.tmp" && mv -f -- "$SELF.src.tmp" "$SELF.src"
+  )
+}
+
 auto_start() {
   [ -x "$PANDORA" ] && daytime && [ ! -f "$DIR/pause.env" ] || return 0
   local m serial version rc=0 out
@@ -1182,6 +1214,12 @@ cmd_tick() {
     round_lock
     [ "$sampled" = 0 ] || { probe_sync "$t" || true; auto_recover "$t" || echo "推进：自动放开出错"; }
     revert_drive || echo "推进：待恢复清单出错"
+    if script_stale; then
+      # 就绪条件：轮次脚本不比面板发布包里的旧。换上包里的，这一分钟不开轮
+      if script_sync; then echo "推进：换上了面板发布包里的节点轮次脚本，下一分钟起用它"
+      else echo "推进：节点轮次脚本比面板发布包里的旧、换不上，不开轮"; fi
+      return 0
+    fi
     # 退回的还没核对完不开新的一轮
     [ -s "$DIR/revert.tsv" ] || { auto_start || echo "推进：开轮出错"; }
     return 0
@@ -1382,6 +1420,7 @@ cmd_status() {
   [ ! -s "$DIR/skip.tsv" ] || ! awk -F '\t' '$3 == "auto" { f = 1 } END { exit !f }' "$DIR/skip.tsv" \
     || printf 'SKIP_AUTO_IDS=%s\n' "$(awk -F '\t' '$3 == "auto" { print $1 }' "$DIR/skip.tsv" | paste -sd, -)"
   [ ! -s "$DIR/catchup-ids" ] || printf 'CATCHUP_IDS=%s\n' "$(paste -sd, "$DIR/catchup-ids")"
+  ! script_stale || echo "SCRIPT_STALE=1"
   # 待恢复清单：REVERT_IDS 全部，REVERT_GAVEUP 交了值班的（id:原因，分号分隔），REVERT_LOG 最近几条（epoch:id:ok|gaveup|add|clear）
   if [ -s "$DIR/revert.tsv" ]; then
     printf 'REVERT_IDS=%s\n' "$(cut -f1 "$DIR/revert.tsv" | paste -sd, -)"

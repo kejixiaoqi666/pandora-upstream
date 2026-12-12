@@ -88,6 +88,14 @@ release_units=(
   pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service
 )
 
+# 节点轮次脚本（prod-ops 的 node-round.sh）随包走：面板机上的 tick 看到包里的比自己新就换上，开轮前核对自己不比包里的旧
+# （xiaobai 12-12 同意的审查第三批）。来历 node-round.src 与 prod-ops push-tool.sh 的 .src 同一格式：
+# 「检出 HEAD 的提交时间 提交号 文件 sha256」，不是 git 工作区时提交时间写 0（面板机不拿它比新旧）
+NODE_ROUND_SRC_FILE="$ROOT/../.agents/skills/prod-ops/node-round.sh"
+[ -f "$NODE_ROUND_SRC_FILE" ] || { echo "missing .agents/skills/prod-ops/node-round.sh for the release" >&2; exit 1; }
+NODE_ROUND_HEAD="$(git -C "$ROOT/.." log -1 --format='%ct %H' HEAD 2>/dev/null || true)"
+NODE_ROUND_SRC="${NODE_ROUND_HEAD:-0 -} $(sha256sum "$NODE_ROUND_SRC_FILE" | awk '{print $1}')"
+
 command -v grep >/dev/null 2>&1 || { echo "missing grep for release validation" >&2; exit 1; }
 command -v cmp >/dev/null 2>&1 || { echo "missing cmp for the pdnd manifest check" >&2; exit 1; }
 
@@ -350,6 +358,9 @@ for arch in amd64 arm64; do
   for data in "${release_data[@]}"; do
     cp "$ROOT/deploy/$data" "$target/deploy/$data"
   done
+  cp "$NODE_ROUND_SRC_FILE" "$target/deploy/node-round.sh"
+  printf '%s\n' "$NODE_ROUND_SRC" >"$target/deploy/node-round.src"
+  chmod 0644 "$target/deploy/node-round.src"
   for unit in "${release_units[@]}"; do
     cp "$ROOT/deploy/systemd/$unit" "$target/deploy/systemd/$unit"
   done
@@ -421,6 +432,7 @@ for arch in amd64 arm64; do
   for script in "${release_scripts[@]}"; do
     tar_release_scripts+=("$target_base/deploy/$script")
   done
+  tar_release_scripts+=("$target_base/deploy/node-round.sh")
   tar_release_data=()
   for data in "${release_data[@]}"; do
     tar_release_data+=("$target_base/deploy/$data")
@@ -429,6 +441,7 @@ for arch in amd64 arm64; do
     "$target_base/deploy/release-artifact.env"
     "$target_base/deploy/BUILD-INFO"
     "$target_base/deploy/MIGRATE-MANIFEST"
+    "$target_base/deploy/node-round.src"
   )
   tar_release_units=()
   for unit in "${release_units[@]}"; do

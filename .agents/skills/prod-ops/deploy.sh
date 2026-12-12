@@ -9,6 +9,7 @@
 # 之后用 wait 取最终结论。守护期设成 0（PANDORA_UPGRADE_GUARD_SECONDS=0）时跟到结束，不出现 5。
 # 还有 8：带了 PANDORA_UPGRADE_EXPECT_FROM / PANDORA_UPGRADE_EXPECT_SUMS（prod-upgrade.sh apply 锁定的计划）而面板机上持锁核对时
 # 对不上（生产版本或发布包变了），什么都没动（upgrade.sh 的 expect_plan）。
+# 12：停止部署中（dev 上 .github/auto-release.env 有 DEPLOY_PAUSED=1），upgrade、install 新版本什么都没动；回滚照做。
 # 再多一个 6：夜里不升（用户 2026-12-11 定）。upgrade、install 起单元之前先问 release skill 的 `release.sh night <生产版本> <版本>`：
 # 北京时间 22:00 到 08:00 只 upgrade 回滚只换程序的版本（没有新迁移、或回滚兼容检查验证过生产那一版），带不在事务里
 # 的迁移、回滚要退迁移的退出码 6、什么都没动，留到 08:00 以后；install 只许回到比生产旧的版本（回滚），新版本一律 6。没有放行开关
@@ -30,6 +31,7 @@
 #   deploy.sh install <vX.Y.Z>          用这一版发布包的 install.sh 装它：改了单元、nginx、geoip 的新版（出事自动装回上一版），
 #                                       以及用 install.sh 升上来之后回到上一版（要退迁移时另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
 #   deploy.sh status                    当前程序、迁移版本、安装记录、快照（能不能 rollback）与历史
+#   deploy.sh paused                    只读：dev 上 .github/auto-release.env 的两档暂停，打 RELEASE_PAUSED=0|1、DEPLOY_PAUSED=0|1；读不到退 4
 #   deploy.sh ro-key                    把运维项目 secret PROD_RO_SSH_KEY 的公钥装成巡检只读账号 pandora-ro 唯一的 authorized_keys
 #                                       （带 restrict：不给端口转发、agent 转发、pty）。换钥后重跑；账号由 install.sh 建，先装带它的版本
 #
@@ -45,7 +47,27 @@ repo="$(cd "$here/../../.." && pwd -P)"
 export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
 # 放行冻结的号只由下面 unfreeze_id 核过 unfreeze/ 标签后自己设，不收外面带来的（不然绕过了证据）
 unset PANDORA_UPGRADE_UNFREEZE
-case "${1:-}" in upgrade | rollback | install | status | ro-key | wait | judge | fault | freeze-clear) ;; *) sed -n '2,34p' "$0" >&2; exit 64 ;; esac
+case "${1:-}" in upgrade | rollback | install | status | ro-key | wait | judge | fault | freeze-clear | paused) ;; *) sed -n '2,36p' "$0" >&2; exit 64 ;; esac
+
+# 三档暂停（12-12 审查第三批，各管还没执行的那一段）：停止出包 RELEASE_PAUSED=1（release.sh 不 plan、ship）、停止部署 DEPLOY_PAUSED=1
+# （这里不 upgrade、不 install 新版本；rollback、fault、install 回到比生产旧的照做）都写在 dev 的 .github/auto-release.env；
+# 停止节点放量是面板机上的暂停自动开轮（prod-upgrade.sh plan panel … --nodes hold，resume 解除）。
+# 读的是现取的 origin/dev，取不到算忙（退 4、什么都没动）：不拿旧的当没暂停。PANDORA_DEPLOY_PAUSE_ENV 只给测试，指一份本地文件代替
+pause_flags() {
+  local f
+  if [ -n "${PANDORA_DEPLOY_PAUSE_ENV:-}" ]; then f="$(cat -- "$PANDORA_DEPLOY_PAUSE_ENV")" || return 4
+  else
+    # 写明 refspec：单分支检出里 fetch origin dev 不一定更新 origin/dev
+    timeout 60 git -C "$repo" fetch -q origin +refs/heads/dev:refs/remotes/origin/dev 2>/dev/null || return 4
+    f="$(git -C "$repo" show origin/dev:.github/auto-release.env 2>/dev/null)" || return 4
+  fi
+  printf 'RELEASE_PAUSED=%s\nDEPLOY_PAUSED=%s\n' "$(grep -qx 'RELEASE_PAUSED=1' <<<"$f" && echo 1 || echo 0)" \
+    "$(grep -qx 'DEPLOY_PAUSED=1' <<<"$f" && echo 1 || echo 0)"
+}
+if [ "$1" = paused ]; then
+  pause_flags || { echo "deploy: 取不到 origin/dev 的 .github/auto-release.env，判不了暂停" >&2; exit 4; }
+  exit 0
+fi
 
 # 放行证据只在 origin 的附注标签里：unfreeze/<被冻结的版本>-<冻结号>，说明第一行严格是「fix <提交>」「revert <提交>」「misjudge <理由>」，
 # 第二行（说明正文）是 freeze-id=<冻结号>：同一版解冻后再冻，冻结号变了，旧证据放行不了
@@ -206,6 +228,21 @@ if [ "$1" = upgrade ] || [ "$1" = install ]; then
   [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 版本号不合规：${2:-}" >&2; exit 64; }
   # 冻结中：有放行证据就把冻结号交给面板机（它持锁后自己再判；没有证据就由它拒绝、退 11）
   if uid="$(unfreeze_id "$2")"; then export PANDORA_UPGRADE_UNFREEZE="$uid"; echo "deploy: 冻结 $uid 有放行证据，这次放行"; fi
+  prc=0; pf="$(pause_flags)" || prc=$?
+  if [ "$prc" != 0 ] || grep -qx 'DEPLOY_PAUSED=1' <<<"$pf"; then
+    # install 回到比生产旧的是回滚：停止部署与读不到开关都不挡。判断所依的生产版本交给面板机持锁再核（expect_plan），
+    # 这期间生产换了版就退 8，不会变成升级
+    pcur="$(ssh prod "bash $tool/upgrade.sh status" 2>/dev/null | sed -n 's/^程序：\(v[^(]*\)(.*/\1/p' | head -n 1)" || pcur=""
+    if [ "$1" = install ] && [ -n "$pcur" ] && [ "$pcur" != "$2" ] && [ "$(printf '%s\n%s\n' "$pcur" "$2" | sort -V | head -n 1)" = "$2" ] \
+      && { [ -z "${PANDORA_UPGRADE_EXPECT_FROM:-}" ] || [ "$PANDORA_UPGRADE_EXPECT_FROM" = "$pcur" ]; }; then
+      export PANDORA_UPGRADE_EXPECT_FROM="$pcur"
+      echo "deploy: install $2 比生产的 $pcur 旧，是回滚，不看停止部署，照做"
+    elif [ "$prc" != 0 ]; then
+      echo "deploy: 取不到 origin/dev 的 .github/auto-release.env，判不了是不是停止部署，什么都没动（忙，过一会儿再跑）" >&2; exit 4
+    else
+      echo "deploy: 停止部署中（dev 上 .github/auto-release.env 有 DEPLOY_PAUSED=1），不升 $2，什么都没动；删掉那一行才恢复（回滚照做）" >&2; exit 12
+    fi
+  fi
   night() { bash "$repo/.agents/skills/release/release.sh" night "$1" "$2"; }
   nrc=0; night '' "$2" >/dev/null 2>&1 || nrc=$?
   if [ "$nrc" != 0 ]; then

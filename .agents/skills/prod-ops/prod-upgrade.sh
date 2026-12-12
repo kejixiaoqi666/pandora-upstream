@@ -25,7 +25,7 @@
 #                                                       移出待恢复清单（面板机定向退回的）：读不出退回目标、机器重装等查明不用再退的；
 #                                                       值班在节点机上退好的不用这个，面板机核过四项会自己移出
 #
-# 退出码：0 正常；1 出错；2、3、4、6、10、11 照 deploy.sh（面板；11 冻结中、什么都没动）；4 也是节点这边忙（面板升级或回滚正在跑，什么都没动，20 分钟后再 apply）；3 节点有没升成或健康闸判坏、暂停（值班照 prod-ops 处理）；
+# 退出码：0 正常；1 出错；2、3、4、6、10、11、12 照 deploy.sh（面板；11 冻结中、12 停止部署中，都什么都没动）；4 也是节点这边忙（面板升级或回滚正在跑，什么都没动，20 分钟后再 apply）；3 节点有没升成或健康闸判坏、暂停（值班照 prod-ops 处理）；
 # 5 面板过了观察窗口、守护期由面板机自己盯，或节点升完、健康闸观察中：都不用干等，之后 status 或 resume；
 # 6 夜里不开始（面板照 release.sh night，节点 22:40 到 08:00 不开新的一步）；7 节点取样不够 30 分钟（按输出的分钟数再 apply）；
 # 8 计划锁定的版本变了，什么都没动：重新出计划给用户确认；9 计划有阻塞（打印了原因，没出计划号）；64 用法。
@@ -203,6 +203,7 @@ print_round() {
   [ -z "${R[SKIP_IDS]:-}" ] || say "暂不升名单：$(names_of "${R[SKIP_IDS]}")"
   [ -z "${R[SKIP_AUTO_IDS]:-}" ] || say "  其中程序自动排除（持续不可达，恢复正常 30 分钟后自动放开、补升）：$(names_of "${R[SKIP_AUTO_IDS]}")"
   [ -z "${R[CATCHUP_IDS]:-}" ] || say "等补升（已自动放开）：$(names_of "${R[CATCHUP_IDS]}")"
+  [ -z "${R[SCRIPT_STALE]:-}" ] || say "节点轮次脚本比面板发布包里的旧：面板机在换（换上之前不开轮）"
   [ -z "${R[REVERT_IDS]:-}" ] || say "待恢复清单（面板机在定向退回、核对四项）：$(names_of "${R[REVERT_IDS]}")"
   if [ -n "${R[REVERT_GAVEUP]:-}" ]; then
     local g
@@ -232,10 +233,12 @@ print_round() {
 }
 
 cmd_status() {
-  local latest
+  local latest pf
   load_prod; load_round
   latest="$(latest_release)"
   say "面板：生产 ${PANEL_VER:-读不出}；最新 Release ${latest:-读不到（gh 没登录？）}$([ -z "$latest" ] || [ "$latest" != "$PANEL_VER" ] || echo '，已是最新')"
+  pf="$(pauses)"
+  say "暂停：出包 $(pause_word RELEASE_PAUSED "$pf")；部署 $(pause_word DEPLOY_PAUSED "$pf")；节点放量 $([ -n "${R[PAUSE_AT]:-}" ] && echo 停着 || echo 照常)"
   [ -z "$UNIT" ] || say "面板升级在跑：$UNIT（resume 跟到结束）"
   print_nodes
   print_round
@@ -246,6 +249,10 @@ cmd_status() {
   say "结论：正常"
 }
 
+# 三档暂停里的两档（出包、部署）读 dev 上的 .github/auto-release.env（deploy.sh paused 现取）；读不到打空
+pauses() { bash "$here/deploy.sh" paused 2>/dev/null || true; }
+pause_word() { case "$2" in *"$1=1"*) echo 停着 ;; *"$1=0"*) echo 照常 ;; *) echo 读不出 ;; esac; }
+
 #--- plan nodes ---
 # 节点计划共有的阻塞：读不到发布包、已有一轮在进行、面板正在升级
 node_blocks() {
@@ -254,6 +261,7 @@ node_blocks() {
     BLOCKS+=("已有一轮在进行（$(kind_name "${R[KIND]:-auto}")$([ "${R[KIND]:-auto}" != auto ] || echo "第 ${R[WAVE]:-?} 步")，节点端 ${R[VERSION]:-?}）：等它收轮（status 看进度）")
   fi
   [ -z "${R[FREEZE_ID]:-}" ] || BLOCKS+=("冻结中：$(freeze_desc)：节点不开轮，解冻后再出计划")
+  [ -z "${R[SCRIPT_STALE]:-}" ] || BLOCKS+=("面板机上的节点轮次脚本比面板发布包里的旧：面板机一分钟内自己换上，之后再出计划")
   [ -z "${R[REVERT_IDS]:-}" ] || BLOCKS+=("待恢复清单还有 $(names_of "${R[REVERT_IDS]}")：面板机退完、核对完再开轮（status 看进度）")
   [ "${R[MARKER_KIND]:-}" != panel ] || BLOCKS+=("面板正在升级（变更标记最晚到 $(bj "${R[MARKER_UNTIL]:-0}")）：面板的守护期完了再升节点")
   [ -z "$UNIT" ] || BLOCKS+=("面板升级 $UNIT 还在跑：等它结束（resume 跟着）")
@@ -392,6 +400,10 @@ plan_panel() {
   # 夜里不升的不算阻塞：apply 交给 deploy.sh，它退出码 6、什么都不动（升级线程照旧设 08:05 的日程再 apply 同一个计划号）
   [ "$nrc" = 0 ] || RISKS+=("$(tail -n 1 <<<"$night_line")：现在 apply 会退出码 6、什么都不动，北京时间 08:00 以后再 apply")
   [ -z "$UNIT" ] || BLOCKS+=("面板升级 $UNIT 还在跑：等它结束（resume 跟着）")
+  case "$(pauses)" in
+    *DEPLOY_PAUSED=1*) BLOCKS+=("停止部署中（dev 上 .github/auto-release.env 有 DEPLOY_PAUSED=1）：删掉那一行之后再出计划") ;;
+    '') BLOCKS+=("取不到 origin/dev 的 .github/auto-release.env，判不了是不是停止部署：过一会儿再出计划") ;;
+  esac
   [ -z "${R[FREEZE_ID]:-}" ] || RISKS+=("冻结中：$(freeze_desc)：没有对应的 unfreeze 标签时 apply 退出码 11、什么都不动（面板机持锁后核）")
   [ "${R[MARKER_KIND]:-}" != node-wave ] || RISKS+=("节点的一步正在下发：面板升级在面板机上原地等它放标记，最多 5 分钟")
   node_changed=''
@@ -454,11 +466,12 @@ apply_panel() {
     6) say "结论：夜里不升这一版，什么都没动：08:00 以后再 apply" ;;
     10) say "结论：新版留在线上，但面板机判定暂停、已冻结并告警（deploy.sh 退出码 10）：照 prod-ops「发布后复查」处理" ;;
     11) say "结论：冻结中，面板机拒绝升级，什么都没动：解冻照 prod-ops，之后重新出计划" ;;
+    12) say "结论：停止部署中（dev 上 DEPLOY_PAUSED=1），什么都没动：删掉那一行后再 apply 同一个计划号" ;;
     8) say "结论：面板机持锁核对时，生产版本或发布包与计划锁定的不同：什么都没动，重新出计划给用户确认" ;;
     *) say "结论：失败（deploy.sh 退出码 $rc）" ;;
   esac
   # 忙、夜里什么都没动，计划还能再用
-  [ "$rc" != 4 ] && [ "$rc" != 6 ] || sed -i '/^APPLIED=/d' "$p"
+  [ "$rc" != 4 ] && [ "$rc" != 6 ] && [ "$rc" != 12 ] || sed -i '/^APPLIED=/d' "$p"
   exit "$rc"
 }
 

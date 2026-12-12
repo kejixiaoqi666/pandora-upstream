@@ -26,6 +26,7 @@ FAKE_XDB_SHA="$(printf '%s' "$FAKE_XDB" | sha256sum | awk '{print $1}')"
 
 mkdir -p "$T/tree/panel" "$T/tree/pdnd" "$T/stub"
 cp -R "$DEPLOY" "$T/tree/panel/deploy"
+mkdir -p "$T/tree/.agents/skills/prod-ops"; printf '#!/usr/bin/env bash\n' >"$T/tree/.agents/skills/prod-ops/node-round.sh"
 printf 'module example.test/panel\ngo %s\n' "$PANEL_TC_VERSION" >"$T/tree/panel/go.mod"
 printf 'module example.test/pdnd\ngo %s\n' "$PDND_TC_VERSION" >"$T/tree/pdnd/go.mod"
 cat >"$T/tree/panel/Makefile" <<'MK'
@@ -155,9 +156,12 @@ assert_release_tree() {
   local script
   for script in install.sh install-lib.sh public-base-url.sh platform.sh admin-url.sh bootstrap.sh \
     render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh \
-    error-groups.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh; do
+    error-groups.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh node-round.sh; do
     [ -f "$root/deploy/$script" ] || fail "missing deploy/$script ($arch)"
   done
+  # 节点轮次脚本的来历：第三列是包里那份的 sha256（面板机拿它核来历与文件对得上）
+  [ "$(awk '{ print $3 }' "$root/deploy/node-round.src")" = "$(sha256sum "$root/deploy/node-round.sh" | awk '{print $1}')" ] \
+    || fail "deploy/node-round.src 与 node-round.sh 对不上 ($arch)"
   for script in configure-app-role.sql nginx-pandora.conf postgresql-pandora.conf logrotate-pandora \
     backup-webdav.example.json RUNBOOK.md config.example.yaml secrets.env.example; do
     [ -f "$root/deploy/$script" ] || fail "missing deploy/$script ($arch)"
