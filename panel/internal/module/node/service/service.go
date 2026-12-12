@@ -83,6 +83,9 @@ type Service struct {
 	users    ServingUsers
 	versions PlanVersions
 
+	// proxyRotator 按服务器换代理身份（proxy_rotation.go 的 UseProxyRotator）
+	proxyRotator ProxyRotator
+
 	// 设备限制策略、按 id 读订阅、邮箱、套餐名（devices.go 的 UseDevices）
 	devSettings DeviceSettings
 	devSubs     DeviceSubscriptions
@@ -148,6 +151,7 @@ func (s *Service) MissingPorts() []string {
 		{"ServingSubscriptions", s.subs != nil},
 		{"ServingUsers", s.users != nil},
 		{"PlanVersions", s.versions != nil},
+		{"ProxyRotator", s.proxyRotator != nil},
 		{"DeviceSettings", s.devSettings != nil},
 		{"DeviceSubscriptions", s.devSubs != nil},
 		{"DeviceUsers", s.devUsers != nil},

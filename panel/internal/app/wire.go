@@ -369,6 +369,7 @@ func buildServices(r *runtime) (*services, error) {
 	// 名单与线路：node 经 subscription 取可服务订阅、经 identity 取账号状态与用户组、经 catalog 取版本限速与绑池；
 	// 订阅拉取经 node 取线路；identity 改账号状态、用户组后推进名单纪元
 	nodeSvc.UseDelivery(subSvc, identitySvc, catalogSvc)
+	nodeSvc.UseProxyRotator(subSvc)
 	subSvc.UseNodeSource(nodeSvc)
 	identitySvc.UseRosterNotifier(nodeSvc)
 	// 后台批量运营与风控：订阅条件、当前订阅与拉取日志经 subscription 取；批量生成经 queue 入队；

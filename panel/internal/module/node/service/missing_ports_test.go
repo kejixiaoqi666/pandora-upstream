@@ -20,6 +20,7 @@ func TestMissingPortsZeroValueListsAllRequired(t *testing.T) {
 		"ServingSubscriptions",
 		"ServingUsers",
 		"PlanVersions",
+		"ProxyRotator",
 		"DeviceSettings",
 		"DeviceSubscriptions",
 		"DeviceUsers",

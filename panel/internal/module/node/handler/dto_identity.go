@@ -18,6 +18,20 @@ type bootstrapTokenResponse struct {
 	InstallCommand string    `json:"install_command"`
 }
 
+// proxyRotationRequest 是按服务器换代理身份：dry_run 为真只统计将要换的，不改。
+type proxyRotationRequest struct {
+	ServerIDs []string `json:"server_ids"`
+	DryRun    bool     `json:"dry_run"`
+}
+
+type proxyRotationResponse struct {
+	DryRun        bool `json:"dry_run"`
+	Nodes         int  `json:"nodes"`
+	Subscriptions int  `json:"subscriptions"`
+	Users         int  `json:"users"`
+	Rotated       int  `json:"rotated"`
+}
+
 type nodeIdentityResponse struct {
 	Identity               *identityResponse `json:"identity"` // null = 从未接入
 	BootstrapTokensPending int64             `json:"bootstrap_tokens_pending"`

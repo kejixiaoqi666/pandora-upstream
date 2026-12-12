@@ -1,8 +1,10 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -209,6 +211,59 @@ func (s *Service) AdminReveal(ctx context.Context, subID uuid.UUID, reason strin
 		return AdminRevealResult{}, err
 	}
 	return out, nil
+}
+
+// rotateProxyChunk 是一条 SQL 里最多换几份订阅（IN 展开成参数，PG 一条语句至多 65535 个）。
+const rotateProxyChunk = 1000
+
+// SubscriptionOwner 是一份订阅与它的账号。
+type SubscriptionOwner struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// SubscriptionsByNodeUIDs 按节点用户号读订阅与账号，不看状态与资格（名单已经算过资格，这里只做映射，
+// 不再判一次：两次判之间资格变了会把已在名单上、凭据已泄露的那份漏掉）。按 id 升序。
+func (s *Service) SubscriptionsByNodeUIDs(ctx context.Context, uids []int64) ([]SubscriptionOwner, error) {
+	var out []SubscriptionOwner
+	for start := 0; start < len(uids); start += rotateProxyChunk {
+		rows, err := s.repo.SubscriptionsByNodeUIDs(ctx, uids[start:min(start+rotateProxyChunk, len(uids))])
+		if err != nil {
+			return nil, subErr(err)
+		}
+		for _, r := range rows {
+			out = append(out, SubscriptionOwner{ID: r.ID, UserID: r.UserID})
+		}
+	}
+	slices.SortFunc(out, func(a, b SubscriptionOwner) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+	return out, nil
+}
+
+// RotateProxyUUIDs 给这批订阅各换一个新的节点身份（proxy_uuid），订阅令牌与链接不动，也不写用户可见的换链接记录
+// （审计由调用方写）。提交后一次推名单纪元：节点名单换成新值，旧值在节点上随即连不上；客户端重新拉一次订阅拿到新值。
+// 节点泄露了名单时用（node 的 RotateServerProxyIdentities）。返回实际换了几份（不存在的跳过）。
+func (s *Service) RotateProxyUUIDs(ctx context.Context, ids []uuid.UUID) (int, error) {
+	// 整批按 id 升序再分块，块与块之间的加锁顺序也与 lockOwned 一致
+	ids = slices.Clone(ids)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	var rotated []uuid.UUID
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		rotated = rotated[:0]
+		for start := 0; start < len(ids); start += rotateProxyChunk {
+			got, err := s.repo.RotateProxyUUIDs(ctx, ids[start:min(start+rotateProxyChunk, len(ids))])
+			if err != nil {
+				return subErr(err)
+			}
+			rotated = append(rotated, got...)
+		}
+		s.notifyRosterBatch(ctx, rotated)
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return len(rotated), nil
 }
 
 // rotateLocked 在调用方事务里换掉一份（已锁住的）订阅的链接：吊销有效凭据（立即失效，不留宽限）、签发新凭据、

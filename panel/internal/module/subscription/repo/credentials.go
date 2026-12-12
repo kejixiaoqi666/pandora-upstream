@@ -210,6 +210,41 @@ func (r *Repo) RevokeActiveCredentials(ctx context.Context, subID uuid.UUID, rea
 	return out, nil
 }
 
+// SubscriptionOwner 是一份订阅与它的账号。
+type SubscriptionOwner struct {
+	ID     uuid.UUID `gorm:"column:id"`
+	UserID uuid.UUID `gorm:"column:user_id"`
+}
+
+// SubscriptionsByNodeUIDs 按节点用户号（node_uid，唯一）读订阅与账号，不看状态与资格；按 id 升序。
+func (r *Repo) SubscriptionsByNodeUIDs(ctx context.Context, uids []int64) ([]SubscriptionOwner, error) {
+	if len(uids) == 0 {
+		return nil, nil
+	}
+	var out []SubscriptionOwner
+	err := r.d.Conn(ctx).Raw(`SELECT id, user_id FROM subscriptions WHERE node_uid IN ? ORDER BY id`, uids).Scan(&out).Error
+	return out, mapErr(err)
+}
+
+// RotateProxyUUIDs 给这批订阅各换一个新的节点身份（每行各自 gen_random_uuid()），返回实际换了的订阅 id（不存在的跳过）。
+// 要在事务里调：先按 id 升序锁行（与 lockOwned 同序，免得和锁同一用户多份订阅的路径反序），再一条 UPDATE。
+func (r *Repo) RotateProxyUUIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var locked []uuid.UUID
+	if err := r.d.Conn(ctx).Raw(`SELECT id FROM subscriptions WHERE id IN ? ORDER BY id FOR NO KEY UPDATE`, ids).Scan(&locked).Error; err != nil {
+		return nil, mapErr(err)
+	}
+	if len(locked) == 0 {
+		return nil, nil
+	}
+	if err := r.d.Conn(ctx).Exec(`UPDATE subscriptions SET proxy_uuid = gen_random_uuid(), updated_at = now() WHERE id IN ?`, locked).Error; err != nil {
+		return nil, mapErr(err)
+	}
+	return locked, nil
+}
+
 // RotateProxyUUID 给订阅换一个新的节点身份，返回新值；订阅不存在返回 uuid.Nil 与 nil 错误。
 func (r *Repo) RotateProxyUUID(ctx context.Context, subID uuid.UUID) (uuid.UUID, error) {
 	var out struct {

@@ -94,6 +94,7 @@ func newDeliveryEnv(t *testing.T) (*deliveryEnv, context.Context) {
 	svc.UseSiteSettings(fakeSite{tz: "UTC"})
 	svc.UseCatalog(cat)
 	svc.UseDelivery(subs, ids, cat)
+	svc.UseProxyRotator(subs)
 	// 独立节点授权的有效集合由 subscription 读（表属那边）；它只经 repo 读，不依赖 subs 上没装配的端口
 	svc.UseNodeGrants(subs)
 	withUsage(svc, usagerepo.New(d))

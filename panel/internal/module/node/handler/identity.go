@@ -2,7 +2,9 @@ package handler
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 )
 
@@ -87,4 +89,29 @@ func (h *Handler) revokeServerInstance(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, identityOKResponse{OK: true})
+}
+
+// rotateServerProxyIdentities 是 POST /v1/servers/rotate-proxy-identities：节点机泄露了名单时，
+// 给此刻在这些服务器名单上的订阅换代理身份（订阅链接不变）。先 dry_run 看人数再真换。
+func (h *Handler) rotateServerProxyIdentities(c *gin.Context) {
+	var req proxyRotationRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(req.ServerIDs))
+	for _, raw := range req.ServerIDs {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			httpx.Fail(c, errs.Invalid(map[string]string{"server_ids": "服务器 ID 格式不正确"}))
+			return
+		}
+		ids = append(ids, id)
+	}
+	r, err := h.svc.RotateServerProxyIdentities(c.Request.Context(), ids, req.DryRun)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, proxyRotationResponse{DryRun: req.DryRun, Nodes: r.Nodes, Subscriptions: r.Subscriptions, Users: r.Users, Rotated: r.Rotated})
 }

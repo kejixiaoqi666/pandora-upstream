@@ -11,6 +11,7 @@ func (h *Handler) registerIdentity(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/servers/:id/bootstrap-token", k.RequireAuth, k.Idempotency("server_bootstrap_token"), h.issueServerBootstrapToken)
 	v1.GET("/servers/:id/instances", k.RequireAuth, h.serverInstances)
 	v1.POST("/servers/:id/instances/:instance_id/revoke", k.RequireAuth, h.revokeServerInstance)
+	v1.POST("/servers/rotate-proxy-identities", k.RequireAuth, h.rotateServerProxyIdentities)
 	v1.GET("/nodes/:id/identity", k.RequireAuth, h.nodeIdentity)
 	v1.POST("/nodes/:id/revoke-identity", k.RequireAuth, h.revokeNodeIdentity)
 }
