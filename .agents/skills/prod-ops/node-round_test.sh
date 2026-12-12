@@ -505,6 +505,11 @@ rc=0; run start T-x --pin v8 9 "$SHA" --unpause || rc=$?
 run start T-x --pin v9 9 "$SHA" --skip-ids "$B" --unpause || fail "15e: 锁定版本开轮应成功：$(cat "$W/out")"
 [ "$(kv "$G/round.env" KIND)" = auto ] && [ ! -e "$G/pause.env" ] && grep -q "^$B" "$G/skip.tsv" || fail "15e: 开成后应解除暂停、排除 B"
 run end ok; sin "skip del" "$B" "$D"
+# 开轮的附带选项没写成（暂不升名单写不进去）：轮次留在「开轮没做完」的暂停里，推进一台都不发
+rm -f "$G/skip.tsv"; mkdir "$G/skip.tsv"; rc=0; sin "manual T-x v9 9 $SHA --skip-ids $D" "$A" || rc=$?
+[ "$rc" != 0 ] && grep -q '开轮没做完' "$G/round.env" || fail "15e: 排除写不进去应失败并留着暂停：$rc $(cat "$G/round.env" 2>/dev/null)"
+: >"$W/fleet/events"; tick; tick; [ -z "$(fev)" ] || fail "15e: 开轮没做完不该下发：$(fev)"
+rmdir "$G/skip.tsv"; run end ok
 # status --ro 不起定时器（沙盒里本来不起，这里只核参数认得）
 run status --ro && grep -q '^ROUND=none' "$W/out" || fail "15e: status --ro 应照常打出：$(cat "$W/out")"
 

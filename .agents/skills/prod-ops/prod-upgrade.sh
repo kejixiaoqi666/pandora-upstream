@@ -82,6 +82,11 @@ load_prod() {
   MAN_VER="$(sed -n 3p <<<"$out" | jq -r '.version // empty' 2>/dev/null || true)"
   MAN_SERIAL="$(sed -n 3p <<<"$out" | jq -r '.serial // empty' 2>/dev/null || true)"
   UNIT="$(sed -n 4p <<<"$out")"
+  # 清单里的值要拼进面板机上的命令（node-round.sh manual/start --pin）：不合规的当读不到（计划会阻塞），不往下传
+  [[ "$MAN_VER" =~ ^[A-Za-z0-9._-]+$ ]] && [[ "$MAN_SERIAL" =~ ^[0-9]+$ ]] && [[ "$MAN_SHA" =~ ^[0-9a-f]{64}$ ]] || MAN_VER='' MAN_SERIAL=''
+  [[ "$UNIT" =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]] || UNIT=''
+  [[ "$PANEL_VER" =~ ^v[A-Za-z0-9._-]+$ ]] || PANEL_VER=''
+
   SERVERS="$(ssh prod /opt/pandora/bin/pandora fleet servers)" || rc=$?
   [ "$rc" = 0 ] || die "读不出服务器列表（pandora fleet servers 退出码 $rc$([ "$rc" != 4 ] || echo '：面板没在跑或正在重启，过一两分钟再跑')）"
 }
@@ -281,7 +286,7 @@ RELEASE_SH="$repo/.agents/skills/release/release.sh"
 panel_arch() { case "$(ssh prod uname -m)" in x86_64) echo amd64 ;; aarch64 | arm64) echo arm64 ;; *) echo unknown ;; esac; }
 sums_digest() { # <版本> <架构>
   gh release download "$1" -p "pandora-panel_${1}_linux_${2}.tar.gz.manifest.sha256" -O - 2>/dev/null \
-    | awk -v n="pandora-panel_${1}_linux_${2}.tar.gz" 'NR == 1 && $1 ~ /^[0-9a-f]{64}$/ && $2 == n { print $1 }' || true
+    | awk 'NR == 1 && $1 ~ /^[0-9a-f]{64}$/ && $2 == "SHA256SUMS" { print $1 }' || true
 }
 
 plan_panel() {
@@ -393,7 +398,10 @@ apply_panel() {
 
 # 节点计划锁定的节点端：版本、序号、清单摘要都要与现在面板发布包里的相同
 check_node_pin() {
-  local p=$1
+  local p=$1 x
+  # 计划文件里的排除名单同样要拼进命令：只认逗号分隔的服务器 id
+  for x in $(kv "$p" EXCEPT | tr ',' ' ') $(kv "$p" IDS | tr ',' ' '); do [[ "$x" =~ $uuid_re ]] || die "计划里有不是服务器 id 的：$x"; done
+  [ -n "$MAN_VER" ] || changed "面板发布包里读不出节点端"
   [ "$MAN_VER $MAN_SERIAL $MAN_SHA" = "$(kv "$p" VERSION) $(kv "$p" SERIAL) $(kv "$p" SHA)" ] || changed "计划锁定节点端 $(kv "$p" VERSION)（发版序号 $(kv "$p" SERIAL)），面板发布包里现在是 ${MAN_VER:-读不到}（发版序号 ${MAN_SERIAL:-?}$([ "$MAN_SERIAL" != "$(kv "$p" SERIAL)" ] || echo '，同一份节点端源码重新编的')）"
 }
 

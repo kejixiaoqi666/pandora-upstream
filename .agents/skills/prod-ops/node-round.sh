@@ -274,7 +274,7 @@ cmd_skip() {
 }
 # skip_apply <add|del> <id，一行一个> [线程] [原因]：持轮次锁调
 skip_apply() {
-  touch "$DIR/skip.tsv"
+  touch "$DIR/skip.tsv" || return 1
   if [ "$1" = add ]; then
     printf '%s\n' "$2" | skip_filter | awk -v t="$(now)" -v th="${3:-}" -v w="$(clean_why "${4:-}" 200)" '{ print $0 "\t" t "\t" th "\t" w }' >>"$DIR/skip.tsv"
   else
@@ -387,13 +387,16 @@ open_round() {
   : >"$DIR/strikes.tsv"
   # 点名的服务器先写好再写 round.env：round.env 一出现，tick 就会按它推进
   [ "$kind" != manual ] || { printf '%s\n' "$MANUAL_IDS" >"$DIR/manual-ids"; chmod 0644 "$DIR/manual-ids"; }
+  # 先以「开轮没做完」暂停着写 round.env：下面的排除、暂停写完才清掉。中途失败或被打断就一直暂停（推进不发、值班看得到），
+  # 不会在排除还没写进去时就升了被排除的那台
   kv_set "$DIR/round.env" "VERSION=$version" "SERIAL=$serial" "STARTED=$(now)" "THREAD=$thread" "RETRY=$retry" "KIND=$kind" \
-    WAVE=0 GREEN=0 BAD_IDS= HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= HOLD_WAVE= HOLD_WHY= EXEMPT= NOTES=
-  gate_timer_start
+    WAVE=0 GREEN=0 BAD_IDS= HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= HOLD_WAVE= "HOLD_WHY=推进暂停：开轮没做完（排除、暂停没写成）：查明后 round-stop 再重新出计划" EXEMPT= NOTES=
   # 附带的选项在开成之后才改（开不成就什么都没改）；仍在轮次锁里
   [ -z "$OPT_SKIP" ] || { skip_apply add "$OPT_SKIP" "$thread" "用户排除"; echo "暂不升名单：加上 $(grep -c . <<<"$OPT_SKIP") 台"; }
   [ -z "$OPT_HOLD" ] || { cmd_pause set "$thread" "点名升级，其余先不动" >/dev/null; echo "节点暂停自动开轮"; }
   [ -z "$OPT_UNPAUSE" ] || { rm -f -- "$DIR/pause.env"; echo "节点恢复自动开轮"; }
+  kv_set "$DIR/round.env" HOLD_WHY=
+  gate_timer_start
   if [ "$kind" = manual ]; then
     echo "点名升级：节点端 $version（发版序号 $serial），$(grep -c . "$DIR/manual-ids") 台，pdnd-dist 锁定到收轮"
   else
