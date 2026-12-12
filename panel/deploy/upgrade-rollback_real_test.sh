@@ -111,6 +111,9 @@ make_tree() {
     for f in $(sed -n '/^release_scripts=(/,/^)/p' "$REPO/panel/deploy/build-release.sh" | sed '1d;$d'); do
       [ -f "$t/deploy/$f" ] || install -m 0755 "$REPO/panel/deploy/$f" "$t/deploy/$f"
     done
+    # 节点轮次脚本与来历（build-release.sh 从 .agents/skills/prod-ops 拷，写 node-round.src）：同上，新版 install.sh 要求它们在
+    [ -f "$t/deploy/node-round.sh" ] || install -m 0755 "$REPO/.agents/skills/prod-ops/node-round.sh" "$t/deploy/node-round.sh"
+    [ -f "$t/deploy/node-round.src" ] || printf '0 - %s\n' "$(sha256sum "$t/deploy/node-round.sh" | cut -c1-64)" >"$t/deploy/node-round.src"
     # 同理，底包之后才加的 systemd 单元（release_units，如 pandora-upgrade-resume.service）：新版 install.sh 要求它们都在
     for f in $(sed -n '/^release_units=(/,/^)/p' "$REPO/panel/deploy/build-release.sh" | sed '1d;$d'); do
       [ -f "$t/deploy/systemd/$f" ] || install -m 0644 "$REPO/panel/deploy/systemd/$f" "$t/deploy/systemd/$f"
