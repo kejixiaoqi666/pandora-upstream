@@ -647,15 +647,12 @@ gaps_in() {
     (( ct >= TRACK_SINCE )) || continue
     objs="$(objects_of "$c")" || return 1
     grep -qx "$obj" <<<"$objs" || continue
-    if (( ct < CHECK_V2_SINCE )); then
-      [ "$obj" = panel ] || continue
-      legacy_ok "$c" && continue
-      st=missing
-    else
-      st="$(check_state "$c" "$obj")" || return 1
-      [ "$st" != ok ] || continue
-      st="${st:-missing}"
-    fi
+    # 新记法（verified）对所有提交都认：新记法之前提交、之后才上生产的，线程只能用 verified 记，旧记法已没有命令能写
+    (( ct >= CHECK_V2_SINCE )) || [ "$obj" = panel ] || continue
+    st="$(check_state "$c" "$obj")" || return 1
+    [ "$st" != ok ] || continue
+    (( ct >= CHECK_V2_SINCE )) || ! legacy_ok "$c" || continue
+    st="${st:-missing}"
     o="$(owners_of "$c" | tail -n 1)"
     echo "$to ${c:0:12} $obj $st ${o:--}"; found=1
   done

@@ -405,7 +405,7 @@ if ! grep -q '发版暂停' "$W/p.out"; then echo "PASS 发版暂停：删掉那
 #   old 在 TRACK_SINCE 之前；a 尾注 a1、x2 上核验过；b 尾注 a2 后登记接手 b2，没核验；c 是没尾注的 squash 合并、登记 c1、
 #   在更新的 x3 上核验过；d 改了发布包却没有线程；e 只改说明、没有线程；f 尾注 f1、只在不含它的 x1 上「核验过」；
 #   g 在 x3 里，x3 刚过观察窗口 30 分钟，还不到查的时候；h 与 a 同一个线程 a1，a1 只核了 a（12-12：不能顶替）；
-#   l 在 CHECK_V2_SINCE 之前，按旧记法 checked/x2/<线程> 认；p 只改节点端（pdnd），面板一侧不查，收轮（node/）后单独核
+#   l 在 CHECK_V2_SINCE 之前，按旧记法 checked/x2/<线程> 认；m 同样在它之前，用 verified 记了 ok（旧记法已没有命令能写，也要认）；p 只改节点端（pdnd），面板一侧不查，收轮（node/）后单独核
 for t in $(git ls-remote --tags origin 'prod*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
 git tag -l 'prod*' | xargs -r git tag -d >/dev/null
 T() { printf 'T-00000000-0000-0000-0000-0000000000%s' "$1"; }
@@ -425,6 +425,7 @@ c_d="$(cm d panel/internal/x/t.go)"
 c_e="$(cm e docs/t.md)"
 c_f="$(cm f panel/internal/x/t.go "$(T f1)")"
 c_l="$(GIT_COMMITTER_DATE='@1797050000 +0000' cm l panel/internal/x/t.go "$(T d1)")"
+c_m="$(GIT_COMMITTER_DATE='@1797050001 +0000' cm m panel/internal/x/t.go "$(T a3)")"
 c_h="$(cm h panel/internal/x/t.go "$(T a1)")"
 c_p="$(cm p pdnd/node/t.go "$(T e1)")"
 git tag x2
@@ -444,6 +445,7 @@ sleep 1   # 接手的登记比第一次登记晚（按登记时间取最后一�
 bash "$RS" track "$c_b" "$(T b2)" '接手：原线程不可用' >/dev/null
 bash "$RS" verified "$c_a" panel x2 ok "$(T a1)" '上线时与 1 小时后都正常' >/dev/null
 bash "$RS" verified "$c_c" panel x3 ok "$(T c1)" '正常' >/dev/null
+bash "$RS" verified "$c_m" panel x2 ok "$(T a3)" 'CHECK_V2_SINCE 之前的提交也认 verified 的 ok' >/dev/null
 vrc() { rc=0; bash "$RS" verified "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
 if [ "$(vrc "$c_c" panel x9 ok "$(T c1)" 正常)" = 1 ] && [ "$(vrc "$c_c" panel x1 ok "$(T c1)" 正常)" = 1 ] \
   && [ "$(vrc "$c_p" panel x2 ok "$(T e1)" 正常)" = 1 ] && [ "$(vrc "$c_p" pdnd x2 ok "$(T e1)" 正常)" = 1 ] \
@@ -454,10 +456,10 @@ git checkout -q -b local-only; c_x="$(cm x panel/internal/x/t.go)"; git checkout
 rc=0; bash "$RS" track "$c_x" "$(T c1)" x >/dev/null 2>&1 || rc=$?
 if [ "$rc" = 1 ]; then echo "PASS track：不在 origin/dev 上的提交不登记"; else echo "FAIL track：不在 dev 上的提交退出码 $rc"; FAILED=1; fi
 got="$(bash "$RS" threads x1 x2 | paste -sd' ')"
-if [ "$got" = "$(T e1) $(T a1) $(T d1) $(T f1) $(T c1) $(T b2)" ]; then echo "PASS threads：接手的线程顶替尾注、登记过的 squash 合并也在"
+if [ "$got" = "$(T e1) $(T a1) $(T a3) $(T d1) $(T f1) $(T c1) $(T b2)" ]; then echo "PASS threads：接手的线程顶替尾注、登记过的 squash 合并也在"
 else echo "FAIL threads：$got"; FAILED=1; fi
 got="$(bash "$RS" owners x1 x2 | paste -sd',')"
-want="${c_p:0:12} $(T e1),${c_h:0:12} $(T a1),${c_l:0:12} $(T d1),${c_f:0:12} $(T f1),${c_d:0:12} -,${c_c:0:12} $(T c1),${c_b:0:12} $(T b2),${c_a:0:12} $(T a1),${c_old:0:12} -"
+want="${c_p:0:12} $(T e1),${c_h:0:12} $(T a1),${c_m:0:12} $(T a3),${c_l:0:12} $(T d1),${c_f:0:12} $(T f1),${c_d:0:12} -,${c_c:0:12} $(T c1),${c_b:0:12} $(T b2),${c_a:0:12} $(T a1),${c_old:0:12} -"
 if [ "$got" = "$want" ]; then echo "PASS owners：没有线程的写 -，只改说明的不列"; else echo "FAIL owners：期望「$want」，实际「$got」"; FAILED=1; fi
 uv() { rc=0; got="$(bash "$RS" unverified 2>/dev/null | paste -sd',')" || rc=$?; }
 uv
