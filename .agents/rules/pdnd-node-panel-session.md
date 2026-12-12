@@ -23,6 +23,7 @@ globs:
 ## 会话
 
 - 第一条发 Hello（agent_version、二进制摘要、features、HostInfo、各节点已应用的配置摘要与名单版本），第一条收必须是 Welcome（Welcome 之前收到 Tombstone 也认）；Welcome 之前 `Send*` 一律返回 false。
+- Hello 的 `process`（`ProcessHealth`，xiaobai 12-12 定补代码监控）：`pdnd/process_health.go` 在 `<cache_dir>/process/` 留「运行中」标记（`state.json`），正常退出（`run` 返回 nil）清掉，带错误返回记 `exit_error`；下次启动标记还在就是非正常退出，`debug.SetCrashOutput` 写的 `crash.txt` 有内容是 `panic`（上报的说明只有类别与校验过的函数名，panic 消息、错误原文留在节点本地；只读 crash.txt 前 256 KiB），否则 `killed`；进程跑着时主机重启过的不算。只留 24 小时。面板 `session_store.go` 的 `logProcessExit` 在节点端进程起来 1 小时内的 Hello 里见到上一次退出时记 error「节点端非正常退出」（code 是原因），报错分组照日志归类。旧节点不带，面板什么都不记。
 - 每条流带 metadata `x-request-id`（新 UUID）。发送队列有界，满了就断流重连，不阻塞主循环。
 - 断线全抖动退避 1s–30s，拿到过 Welcome 的流结束后复位。`Command.reconnect` 按 in_ms + [0, jitter_ms) 重连；Tombstone（或建流被拒并带重新接入 trailer）后 `Run` 返回 `ErrTombstoned`、不再重连；`Server.stopAllForTombstone` 立刻停掉全部入站并删掉落盘缓存，重启也不靠缓存恢复（用户 10-13 定）。
 - UsersFull 分块在 `panel/` 里收齐（`usersAssembler`），不全就回 `UsersAck{ok:false, reason:incomplete_chunks}`。

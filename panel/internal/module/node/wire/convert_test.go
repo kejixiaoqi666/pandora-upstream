@@ -244,6 +244,14 @@ func TestHelloFromProtoUpgradeFields(t *testing.T) {
 		t.Fatalf("LastUpgrade=%+v", h.LastUpgrade)
 	}
 
+	if h.Process != nil {
+		t.Fatalf("旧节点不带进程健康：%+v", h.Process)
+	}
+	hp := HelloFromProto(&nodev1.Hello{Process: &nodev1.ProcessHealth{StartedUnix: 5, UncleanExits_24H: 2, LastExitUnix: 4, LastExitReason: "killed"}})
+	if hp.Process == nil || *hp.Process != (service.ProcessHealth{StartedUnix: 5, UncleanExits24h: 2, LastExitUnix: 4, LastExitReason: "killed"}) {
+		t.Fatalf("Process=%+v", hp.Process)
+	}
+
 	h2 := HelloFromProto(&nodev1.Hello{
 		BuildSerial: 1,
 		LastUpgrade: &nodev1.UpgradeReport{JobId: "bad", Phase: nodev1.UpgradePhase_UPGRADE_PHASE_STAGED},

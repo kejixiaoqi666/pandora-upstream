@@ -60,6 +60,12 @@ func HelloFromProto(h *nodev1.Hello) service.Hello {
 			out.ConfiguredTransports = append(out.ConfiguredTransports, name)
 		}
 	}
+	if p := h.GetProcess(); p != nil {
+		out.Process = &service.ProcessHealth{
+			StartedUnix: p.GetStartedUnix(), UncleanExits24h: p.GetUncleanExits_24H(), LastExitUnix: p.GetLastExitUnix(),
+			LastExitReason: p.GetLastExitReason(), LastExitDetail: p.GetLastExitDetail(),
+		}
+	}
 	if lu := h.GetLastUpgrade(); lu != nil {
 		if r, ok := UpgradeReportFromProto(lu); ok {
 			out.LastUpgrade = &r

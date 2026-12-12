@@ -116,6 +116,31 @@ func positiveInt32(v uint64) *int32 {
 	return &n
 }
 
+// processExitFresh 是节点端进程起来多久之内，Hello 还报它上一个进程的非正常退出：过了就是旧事，不再记。
+const processExitFresh = time.Hour
+
+// logProcessExit 在节点端刚起来的进程报了上一次非正常退出（panic、被杀、带错误退出）时记一行 error「节点端非正常退出」：
+// code 是原因，报错分组（panel/deploy/error-groups.sh）按它归类、开修复线程（xiaobai 12-12 定补代码监控）。
+// 机器在线而 pdnd 反复崩溃在面板上只是会话断了又连，不记这一行就和网络抖动分不出来。主机重启节点端自己不算。
+func logProcessExit(ctx context.Context, h Hello, at time.Time) {
+	p := h.Process
+	if p == nil || p.LastExitUnix == 0 || p.StartedUnix == 0 || at.Sub(time.Unix(p.StartedUnix, 0)) > processExitFresh {
+		return
+	}
+	clean := func(v string, n int) string { // 节点自报，进日志前按列值同样规整
+		if c := cleanText(v, n); c != nil {
+			return *c
+		}
+		return ""
+	}
+	plog.From(ctx).Error("节点端非正常退出",
+		zap.String("code", clean(p.LastExitReason, 20)),
+		zap.String("detail", clean(p.LastExitDetail, 300)),
+		zap.Uint32("exits_24h", p.UncleanExits24h),
+		zap.String("agent_version", h.AgentVersion),
+		zap.Time("exit_at", time.Unix(p.LastExitUnix, 0)))
+}
+
 // agentInfo 把 Hello 规整成 servers 的列值。
 func agentInfo(h Hello) repo.ServerAgentInfo {
 	var sha *string
@@ -140,6 +165,7 @@ func agentInfo(h Hello) repo.ServerAgentInfo {
 // 节点拿到 Welcome 就删本机的结局文件，所以结局记不上时返回 ErrUpgradeOutcomeUnrecorded，建流随之失败、不发 Welcome，
 // 节点留着文件重连再报；其余写失败只是展示数据，建流照常。
 func (s *Service) RecordHello(ctx context.Context, serverID uuid.UUID, h Hello, at time.Time) error {
+	logProcessExit(ctx, h, at)
 	// 升级任务按机器建（fleet 的 RequestUpgrades），每台机器只对账自己的任务（实例 id 在 ctx 里）
 	if h.LastUpgrade != nil {
 		if err := s.RecordUpgradeReport(ctx, serverID, *h.LastUpgrade, at); err != nil {

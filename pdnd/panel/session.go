@@ -71,6 +71,7 @@ type SessionOptions struct {
 	BuildSerial uint64
 	// LastUpgrade 每次 Hello 取一次上一次升级的结局；nil 或返回 nil 就不带；会话在自己的 goroutine 里调它，实现必须并发安全。
 	LastUpgrade func() *nodev1.UpgradeReport
+	Process func() *nodev1.ProcessHealth // 每次 Hello 取一次进程健康（上一次是不是非正常退出）；nil 不报，必须并发安全
 	// Features 是本端支持的可选能力，nil 即 [users_delta]。
 	Features []string
 	// Host 每次 Hello 取一次机器信息，nil 即 CollectHostInfo。
@@ -521,6 +522,9 @@ func (s *Session) hello(tr Transport) *nodev1.Hello {
 	}
 	if s.o.RuleSets != nil {
 		h.RuleSetSha256 = s.o.RuleSets()
+	}
+	if s.o.Process != nil {
+		h.Process = s.o.Process()
 	}
 	return h
 }

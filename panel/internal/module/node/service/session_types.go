@@ -40,6 +40,17 @@ type Hello struct {
 	ConfiguredTransports []string
 	// RuleSetSHA256 是节点本机已有的分流规则集摘要（小写 hex）；只在协商到 rule_sets_v1 时有意义
 	RuleSetSHA256 []string
+	// Process 是节点端进程的健康自报（上一次是不是非正常退出）；旧节点为 nil
+	Process *ProcessHealth
+}
+
+// ProcessHealth 是 Hello 带来的节点端进程健康（proto ProcessHealth）：时间是 Unix 秒，没有为 0。
+type ProcessHealth struct {
+	StartedUnix     int64
+	UncleanExits24h uint32
+	LastExitUnix    int64
+	LastExitReason  string
+	LastExitDetail  string
 }
 
 // 节点通道的传输种类（Hello.Transport 与后台显示用）。

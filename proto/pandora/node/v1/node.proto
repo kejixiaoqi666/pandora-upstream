@@ -107,6 +107,23 @@ message Hello {
   // 节点本机已缓存的分流规则集（内容 SHA-256，hex 小写）。只在 features 含 "rule_sets_v1" 时有意义；
   // 面板据此只补发缺的规则集。旧节点不填。
   repeated string rule_set_sha256 = 11;
+  // 节点端进程自己的健康：上一次是不是非正常退出。旧节点不填。
+  ProcessHealth process = 12;
+}
+
+// ProcessHealth 是节点端进程的健康自报。进程启动时留一个「运行中」标记、正常退出时删掉；下次启动标记还在就是非正常退出
+// （panic、被杀含 OOM）；主机重启过的不算。起不来、带错误退出的也记一笔。面板据此记日志，报错分组按原因归类、开修复线程。
+message ProcessHealth {
+  // 这个进程的启动时间（Unix 秒）。
+  int64 started_unix = 1;
+  // 最近 24 小时非正常退出的次数（不含主机重启）。
+  uint32 unclean_exits_24h = 2;
+  // 最近一次非正常退出的时间（Unix 秒）；没有为 0，下面两项也为空。
+  int64 last_exit_unix = 3;
+  // panic / killed / exit_error。
+  string last_exit_reason = 4;
+  // panic 的首行与出事的函数，或带错误退出时的错误；至多 300 字节，不带配置与凭据。
+  string last_exit_detail = 5;
 }
 
 // Transport 是节点端与面板之间的传输通道种类。三条通道搬的都是同一套消息，互为备用。

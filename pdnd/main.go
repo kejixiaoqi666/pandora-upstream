@@ -317,7 +317,10 @@ func main() {
 	defenseConfigPath = filepath.Join(filepath.Dir(path), "defense.json")
 	accessConfigPath = filepath.Join(filepath.Dir(path), "access.json")
 	cfg.Runtime.apply(log)
-	if err := run(cfg, log); err != nil {
+	health := openProcessHealth(filepath.Join(cfg.stateDir(), processDirName), time.Now, hostBootTime(), log)
+	err = run(cfg, log, health)
+	health.Exit(err)
+	if err != nil {
 		log.Error(err.Error())
 		os.Exit(1)
 	}
@@ -327,7 +330,7 @@ func main() {
 //
 // 接入多个面板时，每个面板各有身份、node.Server、会话与证书管理，共用同一个内核；只接一个面板
 // （绝大多数部署）时与多面板支持加入之前的行为完全一致：Server 直接用内核，没有 tag 前缀，日志不带 panel 字段。
-func run(cfg *config, log *slog.Logger) error {
+func run(cfg *config, log *slog.Logger, health *processHealth) error {
 	tenants, err := loadTenantIdentities(cfg.panelSpecs(), log)
 	if err != nil {
 		return err
@@ -416,6 +419,7 @@ func run(cfg *config, log *slog.Logger) error {
 			Identity: t.identity, AgentVersion: buildVersion,
 			BinarySHA256: binSHA, BuildSerial: env.serial, LastUpgrade: t.srv.LastUpgrade,
 			Features: sessionFeatures(up), Applied: t.srv.Applied, RuleSets: t.srv.RuleSetsHave, Logger: t.log,
+			Process: health.Hello,
 		})
 		if err != nil {
 			if !multi {

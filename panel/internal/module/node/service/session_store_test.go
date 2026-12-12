@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"math"
 	"strings"
 	"testing"
@@ -8,6 +9,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
 func TestCleanText(t *testing.T) {
@@ -323,5 +328,32 @@ func TestEnrollAndHelloNormalizeAlike(t *testing.T) {
 	eqInt("disk", e.DiskGB, a.DiskGB)
 	if *e.Hostname != "host-1" || *e.AgentVersion != "pdnd/1.2" {
 		t.Fatalf("规整结果: %q %q", *e.Hostname, *e.AgentVersion)
+	}
+}
+
+// 刚起来的节点端进程报上一次非正常退出：记一行 error，code 是原因；进程已经跑了一阵、或没有退出记录的不记。
+func TestLogProcessExit(t *testing.T) {
+	at := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	run := func(p *ProcessHealth) []observer.LoggedEntry {
+		core, logs := observer.New(zap.InfoLevel)
+		logProcessExit(plog.With(context.Background(), zap.New(core)), Hello{AgentVersion: "v2026.12.2", Process: p}, at)
+		return logs.FilterMessage("节点端非正常退出").All()
+	}
+	fresh := &ProcessHealth{StartedUnix: at.Add(-2 * time.Minute).Unix(), UncleanExits24h: 3,
+		LastExitUnix: at.Add(-3 * time.Minute).Unix(), LastExitReason: "panic", LastExitDetail: "panic: boom\x00 @ kernel.apply"}
+	got := run(fresh)
+	if len(got) != 1 || got[0].Level != zap.ErrorLevel {
+		t.Fatalf("刚起来的进程报的退出要记一行 error：%+v", got)
+	}
+	if m := got[0].ContextMap(); m["code"] != "panic" || m["detail"] != "panic: boom @ kernel.apply" || m["agent_version"] != "v2026.12.2" {
+		t.Fatalf("字段：%+v", m)
+	}
+	old := *fresh
+	old.StartedUnix = at.Add(-2 * time.Hour).Unix()
+	if got := run(&old); len(got) != 0 {
+		t.Fatalf("跑了两小时的进程，上一次退出是旧事：%+v", got)
+	}
+	if got := run(&ProcessHealth{StartedUnix: at.Unix()}); len(got) != 0 || len(run(nil)) != 0 {
+		t.Fatalf("没有退出记录不记：%+v", got)
 	}
 }
