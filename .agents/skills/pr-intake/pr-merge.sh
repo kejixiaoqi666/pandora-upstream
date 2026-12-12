@@ -48,7 +48,8 @@ case "${1:-}" in
     [[ "$pr" =~ ^[0-9]+$ ]] || die "PR 号要是数字"
     [[ "$h" =~ ^[0-9a-f]{40}$ ]] || die "头 sha 要写全 40 位"
     [ -n "$t" ] || die "跟进线程要写成 T-… 或线程链接"
-    [ -n "$note" ] && [ "${#note}" -le 200 ] || die "说明要一句话（200 字以内）"
+    # 第二行可以是「验收：<原触发条件> → <修好后的预期>」（pr-intake skill 第 5 步），原样进合并说明与 track/ 登记
+    [ -n "$note" ] && [ "${#note}" -le 400 ] || die "说明要一句话，可另起一行写验收条件（共 400 字以内）"
     read -r state base head merged < <(gh pr view "$pr" -R "$REPO" --json state,baseRefName,headRefOid,mergeCommit \
       --jq '"\(.state) \(.baseRefName) \(.headRefOid) \(.mergeCommit.oid // "-")"')
     [ -n "${state:-}" ] || die "读不到 #$pr"

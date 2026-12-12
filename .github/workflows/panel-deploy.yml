@@ -39,6 +39,8 @@ on:
       - ".agents/skills/prod-ops/prod-upgrade_test.sh"
       - ".agents/skills/prod-ops/node-gate-replay.sh"
       - ".agents/skills/prod-ops/node-gate-replay_test.sh"
+      - ".agents/skills/prod-ops/check*.sh"
+      - ".agents/skills/verify/verify-release*.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
@@ -70,6 +72,8 @@ on:
       - ".agents/skills/prod-ops/prod-upgrade_test.sh"
       - ".agents/skills/prod-ops/node-gate-replay.sh"
       - ".agents/skills/prod-ops/node-gate-replay_test.sh"
+      - ".agents/skills/prod-ops/check*.sh"
+      - ".agents/skills/verify/verify-release*.sh"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
@@ -269,6 +273,11 @@ jobs:
       # 升级生产的外壳：观察窗口过了就返回、wait 接着跟到结论（假 ssh 扮面板机上的 systemd 与日志）
       - name: Run deploy_test.sh
         run: bash .agents/skills/prod-ops/deploy_test.sh
+      # 上线核验：巡检每项分正常、异常、采集失败、无样本，按版本生效时间切开比；按改动匹配核验方法与定时任务
+      - name: Run check_test.sh
+        run: bash .agents/skills/prod-ops/check_test.sh
+      - name: Run verify-release_test.sh
+        run: bash .agents/skills/verify/verify-release_test.sh
 
   # 真 PG18（apt.postgresql.org 的 postgresql-18，与 install.sh 装的同源）上走一遍安装器的数据库三步，
   # 再以运行角色起 production 的 pandora：证明迁移不需要超级用户、configure-app-role.sql 收敛后

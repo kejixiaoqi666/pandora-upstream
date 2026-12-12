@@ -41,6 +41,8 @@ ALLOW = [
     (r"\.agents/skills/(release|verify|pr-intake)/SKILL\.md", "origin/dev:.agents/skills/release/release.sh"),
     # pr-intake 在 pandora-pr 里取 origin/dev 上的合并脚本（工作区可能是旧的）
     (r"\.agents/skills/pr-intake/SKILL\.md", "origin/dev:.agents/skills/pr-intake/pr-merge.sh"),
+    # 上线核验取 origin/dev 上的核验方法匹配脚本
+    (r"\.agents/skills/verify/SKILL\.md", "origin/dev:.agents/skills/verify/verify-release.sh"),
     # 跑过 P4b 分支程序的开发库，迁移账表里记着的改号前的文件名
     (r"\.agents/rules/panel-migrations\.md", "00179_purge_fill_gaps.sql"),
     (r"\.agents/rules/panel-migrations\.md", "00200_purge_route_audit.sql"),

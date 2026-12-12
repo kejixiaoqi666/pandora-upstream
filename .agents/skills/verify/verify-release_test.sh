@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# verify-release.sh 的契约用例：临时仓库里造一个带每日定时任务的模块、一个缺陷修复提交与 track/ 登记，不连 GitHub。
+# 管（xiaobai 12-12 定）：改到的模块里的定时任务按 UTC 算出生效后第一次执行（分销到期清理 04:17 那种要等到第二天）；
+# 缺陷修复带出登记的验收条件，没登记的打印「验收 缺」；改了节点端的另记对象 pdnd；只改说明的不用核验。
+set -euo pipefail
+VR="$(cd "$(dirname "$0")" && pwd -P)/verify-release.sh"
+W="$(mktemp -d)"
+trap 'rm -rf -- "$W"' EXIT
+FAILED=0
+export VERIFY_NO_FETCH=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
+cd "$W"
+git init -q
+mkdir -p panel/internal/module/shop/task panel/internal/module/shop/service panel/internal/module/shop/handler pdnd docs
+cat >panel/internal/module/shop/service/jobs.go <<'EOF'
+package service
+const TaskScan = "shop:scan"
+EOF
+cat >panel/internal/module/shop/task/task.go <<'EOF'
+package task
+const TypeSweep = "shop:sweep"
+func (m *Module) Periodic() []jobs.Periodic {
+	return []jobs.Periodic{
+		{
+			Cronspec: "17 4 * * *",
+			Type:     TypeSweep,
+		},
+		{
+			Cronspec: "@every 5m",
+			Type:     service.TaskScan,
+		},
+	}
+}
+EOF
+echo 'package handler' >panel/internal/module/shop/handler/handler.go
+git add -A && git commit -qm init
+printf 'package handler\nfunc r() { v1.POST("/shop/buy", h.buy) }\n' >panel/internal/module/shop/handler/handler.go
+echo 'x' >panel/internal/module/shop/service/fix.go
+git add -A && git commit -qm 'fix(shop): 清理翻页'
+FIX="$(git rev-parse HEAD)"
+git tag -a "track/${FIX:0:12}/T-00000000-0000-0000-0000-000000000001" -m $'跟进线程：T-00000000-0000-0000-0000-000000000001（外部 PR #9：清理翻页\n验收：有到期满 30 天的分销订阅时清理任务处理完一页以上 → 预期 purged 等于到期数）' "$FIX"
+echo 'x' >pdnd/main.go; git add -A && git commit -qm 'fix(pdnd): 收掉子流'
+PD="$(git rev-parse HEAD)"
+echo 'x' >docs/a.md; git add -A && git commit -qm 'docs: 说明'
+DOC="$(git rev-parse HEAD)"
+
+check() { # <用例> <输出> <要有的行…>
+  local name="$1" out="$2" w
+  shift 2
+  for w in "$@"; do grep -qxF -- "$w" <<<"$out" || { echo "FAIL $name：没有「$w」"; printf '%s\n' "$out"; FAILED=1; return; }; done
+  echo "ok   $name"
+}
+out="$(bash "$VR" "$FIX" --since 2026-12-12T05:00:00Z)"
+check a.缺陷修复与每日任务 "$out" \
+  "对象 panel 还没上" "类型 缺陷修复 定时任务" \
+  "任务 shop:sweep 17 4 * * * 生效后第一次 2026-12-13T04:17:00Z" \
+  "任务 shop:scan @every 5m 生效后第一次 2026-12-12T05:05:00Z" \
+  "验收 有到期满 30 天的分销订阅时清理任务处理完一页以上 → 预期 purged 等于到期数" \
+  "args --routes POST:/v1/shop/buy --tasks shop:sweep,shop:scan --since 2026-12-12T05:00:00Z" \
+  "not-before 2026-12-13T04:27:00Z"
+out="$(bash "$VR" "$FIX" --since 2026-12-12T03:00:00Z)"
+check b.当天还没到点 "$out" "任务 shop:sweep 17 4 * * * 生效后第一次 2026-12-12T04:17:00Z"
+out="$(bash "$VR" "$PD")"
+check c.节点端 "$out" "对象 pdnd 还没上" "类型 节点程序 缺陷修复" "验收 缺（从提交说明与关联线程补出原触发条件和修好后的预期，再核）"
+out="$(bash "$VR" "$DOC")"
+check d.只改说明 "$out" "对象 无（只改说明、skill、测试、CI，不用核验）"
+exit "$FAILED"
