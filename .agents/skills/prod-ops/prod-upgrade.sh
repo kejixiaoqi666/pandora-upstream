@@ -99,6 +99,7 @@ names_of() { local id out=(); for id in $(tr ',' ' ' <<<"$1"); do out+=("$(name_
 # 出计划时与面板机上的名单一起算
 env_skip() { local raw="${NODE_SKIP_IDS:-}"; printf '%s\n' ${raw//,/ } | grep -E "$uuid_re" || true; }
 skip_list() { { tr ',' '\n' <<<"${R[SKIP_IDS]:-}"; env_skip; } | grep -E "$uuid_re" | awk '!seen[$0]++' || true; }
+kind_name() { case "$1" in manual) echo 点名升级 ;; catchup) echo 补升 ;; *) echo 自动放量 ;; esac; }
 freeze_desc() { printf '%s %s（冻结号 %s%s）' "${R[FREEZE_KIND]:-?}" "${R[FREEZE_VERSION]:-}" "${R[FREEZE_ID]:-?}" "${R[FREEZE_REASON]:+，${R[FREEZE_REASON]}}"; }
 sync_skip() { # [计划里记下的排除，逗号分隔]：与现在的 NODE_SKIP_IDS 并起来写
   local ids
@@ -179,8 +180,8 @@ print_nodes() {
 print_round() {
   if [ "${R[ROUND]:-}" = active ]; then
     local kind="${R[KIND]:-auto}" w="${R[WAVE]:-0}"
-    printf '轮次：%s，节点端 %s，%s，%s 开始\n' "$([ "$kind" = manual ] && echo 点名升级 || echo 自动放量)" "${R[VERSION]:-?}" \
-      "$([ "$kind" = manual ] && echo "$(names_of "${R[MANUAL_IDS]:-}")" || echo "第 $w 步")" "$(bj "${R[STARTED]:-0}")"
+    printf '轮次：%s，节点端 %s，%s，%s 开始\n' "$(kind_name "$kind")" "${R[VERSION]:-?}" \
+      "$(case "$kind" in manual | catchup) names_of "${R[MANUAL_IDS]:-}" ;; *) echo "第 $w 步" ;; esac)" "$(bj "${R[STARTED]:-0}")"
     if [ "$w" != 0 ] && [ -z "${R[WAVE${w}_DONE]:-}" ]; then
       say "  正在下发、等每台的结局：$(tr ',' '\n' <<<"${R[SENT]:-}" | awk -F: 'NF == 2' | while IFS=: read -r i s; do printf '%s %s；' "$(name_of "$i")" "$s"; done)"
     fi
@@ -195,8 +196,17 @@ print_round() {
   if [ -n "${R[PAUSE_AT]:-}" ]; then say "节点暂停自动开轮：是（$(bj "${R[PAUSE_AT]}") 起${R[PAUSE_WHY]:+，${R[PAUSE_WHY]}}）"
   else say "节点暂停自动开轮：否"; fi
   [ -z "${R[SKIP_IDS]:-}" ] || say "暂不升名单：$(names_of "${R[SKIP_IDS]}")"
+  [ -z "${R[SKIP_AUTO_IDS]:-}" ] || say "  其中程序自动排除（持续不可达，恢复正常 30 分钟后自动放开、补升）：$(names_of "${R[SKIP_AUTO_IDS]}")"
+  [ -z "${R[CATCHUP_IDS]:-}" ] || say "等补升（已自动放开）：$(names_of "${R[CATCHUP_IDS]}")"
+  if [ -n "${R[SKIP_LOG]:-}" ]; then
+    local ev
+    say "程序最近的排除与放开："
+    for ev in $(tr ',' ' ' <<<"${R[SKIP_LOG]}"); do
+      printf '  %s %s %s\n' "$(bj "${ev%%:*}")" "$(case "$(cut -d: -f2 <<<"$ev")" in add) echo 自动排除 ;; *) echo 自动放开 ;; esac)" "$(names_of "${ev##*:}")"
+    done
+  fi
   [ -z "${R[FAILED_SERIALS]:-}" ] || say "失败过的节点端发版序号：${R[FAILED_SERIALS]}"
-  [ -z "${R[HIST_ENDED]:-}" ] || printf '最近一次收轮：%s %s，%s，%s 台，%s%s\n' "$([ "${R[HIST_KIND]}" = manual ] && echo 点名升级 || echo 自动放量)" \
+  [ -z "${R[HIST_ENDED]:-}" ] || printf '最近一次收轮：%s %s，%s，%s 台，%s%s\n' "$(kind_name "${R[HIST_KIND]}")" \
     "${R[HIST_VERSION]}" "$([ "${R[HIST_RESULT]}" = ok ] && echo 成功 || echo 失败)" "$(tr ',' '\n' <<<"${R[HIST_IDS]:-}" | grep -c . || true)" \
     "$(bj "${R[HIST_ENDED]}")" "${R[HIST_WHY]:+（${R[HIST_WHY]}）}"
 }
@@ -220,7 +230,7 @@ cmd_status() {
 node_blocks() {
   [ -n "$MAN_VER" ] && [ -n "$MAN_SERIAL" ] && [[ "$MAN_SHA" =~ ^[0-9a-f]{64}$ ]] || BLOCKS+=("面板发布包里读不出节点端（pdnd-manifest.json），不能在线升级（RUNBOOK 第 17 章）")
   if [ "${R[ROUND]:-}" = active ]; then
-    BLOCKS+=("已有一轮在进行（$([ "${R[KIND]:-auto}" = manual ] && echo 点名升级 || echo "自动放量第 ${R[WAVE]:-?} 步")，节点端 ${R[VERSION]:-?}）：等它收轮（status 看进度）")
+    BLOCKS+=("已有一轮在进行（$(kind_name "${R[KIND]:-auto}")$([ "${R[KIND]:-auto}" != auto ] || echo "第 ${R[WAVE]:-?} 步")，节点端 ${R[VERSION]:-?}）：等它收轮（status 看进度）")
   fi
   [ -z "${R[FREEZE_ID]:-}" ] || BLOCKS+=("冻结中：$(freeze_desc)：节点不开轮，解冻后再出计划")
   [ "${R[MARKER_KIND]:-}" != panel ] || BLOCKS+=("面板正在升级（变更标记最晚到 $(bj "${R[MARKER_UNTIL]:-0}")）：面板的守护期完了再升节点")

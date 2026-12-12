@@ -546,6 +546,63 @@ run status --ro && grep -q '^ROUND=none' "$W/out" || fail "15e: status --ro 应�
 drive_fresh; run note '不归开发：对照组一起掉，线路问题' || fail "15d: note 应成功：$(cat "$W/out")"
 run end ok; tail -n 1 "$G/history.tsv" | cut -f9 | grep -qx '不归开发：对照组一起掉，线路问题' || fail "15d: history 的原因应带上：$(tail -n 1 "$G/history.tsv")"
 rc=0; run note x || rc=$?; [ "$rc" = 1 ] || fail "15d: 没有轮次时 note 应退 1，实际 $rc"
+# 16. 下发前的可达性（12-12 审查）：掉过线的这一步先不升；30 分钟里在线不到一半的自动排除（记 auto），挑别的升
+B_OFF=("$A 1 2 100 500 1000000" "$B 0 1 80 400 800000" "$C 1 2 100 500 1000000" "$D 1 1 90 450 900000")
+drive_fresh; rows "${B_OFF[@]}"; tick
+[ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 0 ] && grep -q '先不升' "$W/out" || fail "16a: B 刚掉过线，第 1 步先不升：$(fev)；$(cat "$W/out")"
+ticks 25
+awk -F '\t' -v b="$B" '$1 == b && $3 == "auto"' "$G/skip.tsv" | grep -q . || fail "16a: B 持续不可达应自动排除：$(cat "$G/skip.tsv" 2>/dev/null)"
+grep -q "	add	$B	" "$G/skip-log.tsv" || fail "16a: 自动排除应记进 skip-log"
+fev | grep -q '^upgrade ' && ! fev | grep -q "$B" || fail "16a: 排除 B 后应挑别的升：$(fev)"
+run status && grep -qx "SKIP_AUTO_IDS=$B" "$W/out" || fail "16a: status 应列出自动排除：$(cat "$W/out")"
+# 人再排除一次：覆盖自动排除（之后不会被自动放开）
+printf '%s\n' "$B" | run skip add T-x '人排除' && awk -F '\t' -v b="$B" '$1 == b { print $3 }' "$G/skip.tsv" | grep -qx T-x \
+  || fail "16a: 人加的应覆盖自动排除：$(cat "$G/skip.tsv")"
+awk -F '\t' -v b="$B" '$1 != b' "$G/skip.tsv" >"$W/s"; printf '%s\t1\tauto\tx\n' "$B" >>"$W/s"; mv "$W/s" "$G/skip.tsv"
+# 16c. 恢复：取样连续 30 分钟在线还不够，探测站没连通过不放开；连通 3 次后放开、等补升
+printf '%s\tB 节点\n' "$B" >"$W/node_names"; : >"$W/probe/nodes.tsv"
+rows "${ALL_OK[@]}"; ticks 31
+grep -q "^$B" "$G/skip.tsv" || fail "16c: 探测站没连通过不该放开"
+printf 'B 节点\t%s\tok\n' $((T - 500)) $((T - 300)) $((T - 100)) >"$W/probe/nodes.tsv"; tick
+! grep -q "^$B" "$G/skip.tsv" && grep -qx "$B" "$G/catchup-ids" && grep -q "	recover	$B	" "$G/skip-log.tsv" \
+  || fail "16c: 恢复后应自动放开、记进 catchup-ids 与 skip-log：$(cat "$G/skip.tsv" "$G/catchup-ids" 2>/dev/null)"
+run status && grep -q "^SKIP_LOG=.*:recover:$B" "$W/out" || fail "16c: status 应列出自动放开：$(cat "$W/out")"
+rm -f "$W/node_names" "$W/probe/nodes.tsv"
+# 16b. 自动排除的上限：4 台的服务器里上限 3 台，已有 3 台自动排除的，再要排除就暂停放量、不加
+drive_fresh
+printf '%s\t1\tauto\tx\n' 0190a0b1-0000-7000-8000-0000000000f1 0190a0b1-0000-7000-8000-0000000000f2 0190a0b1-0000-7000-8000-0000000000f3 >"$G/skip.tsv"
+rows "${B_OFF[@]}"; ticks 25
+! grep -q "^$B" "$G/skip.tsv" && [ "$(verdict)" = hold ] && grep -q '自动排除的服务器太多' "$G/round.env" \
+  || fail "16b: 超过上限应暂停、不排除：$(cat "$G/round.env")"
+# 16d. 补升：这个序号收过轮，等补升的有能升的就开一轮补升（暂停自动开轮时不开），只升它，收 ok 不改 last.env，记录带装好时刻
+rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; day 10:00; mkdir -p "$G"
+printf 'VERSION=v9\nSERIAL=9\nENDED=123\n' >"$G/last.env"; ticks 19; [ ! -e "$G/round.env" ] || fail "16d: 升过一轮的序号不该再开"
+printf '%s\n%s\n' "$B" "$D" >"$G/catchup-ids"; printf 'PAUSE_AT=1\n' >"$G/pause.env"; tick
+[ ! -e "$G/round.env" ] || fail "16d: 暂停自动开轮时不该补升"
+rm -f "$G/pause.env"; tick
+[ "$(kv "$G/round.env" KIND)" = catchup ] && [ "$(sort "$G/manual-ids" | paste -sd,)" = "$(printf '%s\n' "$B" "$D" | sort | paste -sd,)" ] && [ ! -s "$G/catchup-ids" ] \
+  || fail "16d: 应开补升：$(cat "$W/out")"
+# 记下这一步、还没发出去（套接字连不上）时「节点先不动」：补升不发；放开后再发
+jq '.rc = {"upgrade": 4} | .outcome = {"'"$D"'": "rolled_back"}' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick
+printf 'PAUSE_AT=1\n' >"$G/pause.env"; jq 'del(.rc)' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick
+[ -z "$(fev)" ] || fail "16d: 节点先不动时补升不该发：$(fev)"
+rm -f "$G/pause.env"; tick; fev | grep -q "^upgrade " || fail "16d: 放开后应补发：$(fev)；$(cat "$W/out")"
+# D 没升成：暂停，复核后 resume 接着走；收轮记录只记装好的 B
+tick; [ "$(verdict)" = hold ] || fail "16d: D 没升成应暂停：$(cat "$G/round.env")"
+run resume || fail "16d: resume 应成功"
+tick; green 31
+[ ! -e "$G/round.env" ] && [ "$(kv "$G/last.env" ENDED)" = 123 ] || fail "16d: 补升绿满应收轮、不改 last.env：$(cat "$W/out")"
+tail -n 1 "$G/history.tsv" | awk -F '\t' -v b="$B" '$3 == "catchup" && $6 == "ok" && $10 ~ ("^" b ":[0-9]+$")' | grep -q . \
+  || fail "16d: 记录应是补升、只带装好的 B：$(tail -n 1 "$G/history.tsv")"
+# 补升开了之后进了暂不升名单：不发
+rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; mkdir -p "$G"; printf 'VERSION=v9\nSERIAL=9\nENDED=123\n' >"$G/last.env"
+ticks 19; printf '%s\n' "$B" >"$G/catchup-ids"; tick; [ "$(kv "$G/round.env" KIND)" = catchup ] || fail "16d: 应开补升"
+printf '%s\n' "$B" | run skip add T-x '人排除'; tick
+[ -z "$(fev)" ] && grep -qx "$B	skip" "$G/sent1.tsv" || fail "16d: 开轮后排除的补升不该发：$(fev)"
+# 新的序号开自动的轮次：等补升的名单留着（那一轮里没升上的之后照补）
+rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; mkdir -p "$G"; printf '%s\n' "$B" >"$G/catchup-ids"; ticks 20
+[ "$(kv "$G/round.env" KIND)" = auto ] && grep -qx "$B" "$G/catchup-ids" || fail "16d: 开新一轮不该清掉等补升的：$(cat "$W/out")"
+
 rm -f "$SB/opt/pandora/bin/pandora"
 
 printf 'node-round test: PASS\n'
