@@ -139,9 +139,9 @@ bash .agents/skills/prod-ops/prod-upgrade.sh apply <计划号>
 
 前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；不事先问（release skill「谁来点头」）。
 
-`deploy.sh` 传到面板机的是**本地检出**里的 `upgrade.sh` 与 `get.sh`，运维 orb 的检出停在开机时的 `main`，可能是旧的，也可能已经是刚 `ship`、Release 还没建成的提交。所以每次跑 `deploy.sh` 之前，先把检出切到一个 Release 已经建成的标签（`git fetch -q origin --tags && git checkout -q --detach <标签>`，`gh release view <标签>` 能看到附件才算建成），不跟 `origin/main`：
+`deploy.sh` 传到面板机的是本地检出里的 `upgrade.sh`、`get.sh` 与 `node-round.sh`，运维 orb 的检出可能落后，也可能停在刚 `ship`、Release 还没建成的提交。检出按下面切（`git fetch -q origin --tags && git checkout -q --detach <标签>`，`gh release view <标签>` 能看到附件才算建成），不跟 `origin/main`：
 
-- `upgrade`、`install`：切到这次要装的版本。
+- `upgrade`、`install`（只经 `prod-upgrade.sh`，上面「升级入口」）：切到这次要装的版本。出计划和 apply 都要求检出 HEAD 就是这个标签提交，不是就拒绝：计划记下的控制接口版本（`API=`）与 apply 前推上去的 `node-round.sh` 都取自检出，只有停在标签上才和要装的这一版对得上（12-12 定，不放宽成「含标签即可」）。`deploy.sh` 自己另有兜底：每次从 origin 现取这个标签到 `refs/pandora-deploy/<版本>`（本地同名标签指向别处、或取不到就退 1），本检出不含它就在 `/tmp/pandora-deploy-<版本>` 的 worktree 里切到标签、用那里的 `deploy.sh` 重跑，传上去的脚本不会比要装的版本旧。`deploy.sh` 与面板机的 `upgrade.sh` 之间还核控制接口版本（`CONTROL_API`），对不上「结论：计划变了」、退 8、什么都不动，重新出计划（`.agents/rules/deploy-scripts-upgrade.md`「统一入口锁定的计划」）。
 - `rollback`：切到生产现在装着的版本（`deploy.sh status` 打出的程序版本）。
 - `status`、还不知道生产版本时：切到最新一个已发布的 Release（`gh release view --json tagName -q .tagName`）。
 
