@@ -1032,13 +1032,20 @@ cmd_tick() {
   local hold_wave hold_why
   hold_wave="$(kv "$DIR/round.env" HOLD_WAVE)"; hold_why="$(kv "$DIR/round.env" HOLD_WHY)"
   prev="$(kv "$DIR/gate.env" VERDICT)"
-  # 要判的：已升完的步
+  # 要判的：已升完的步。暂不升名单里、现在跑的不是这一轮版本的不判：人为停机、取证、重装不是新版的事（12-12 两台疑似被入侵
+  # 要下线重装）；已经跑着新版的照判。版本看这一分钟现读的服务器列表（.servers 可能是半天前的：迟到升上新版的会被当成旧版），
+  # 读不出就照判
+  local unjudged=''
+  if [ "$wave" != 0 ] && [ -s "$DIR/skip.tsv" ] && cat "$DIR"/wave[1-4] 2>/dev/null | grep -qxF -f <(skip_ids) && fleet_servers 2>/dev/null; then
+    unjudged="$(skip_ids | awk -F '\t' -v v="$(kv "$DIR/round.env" VERSION)" 'FILENAME == ARGV[1] { s[$1] = 1; next } ($1 in s) && $4 != v { print $1 }' - "$DIR/.servers" || true)"
+  fi
   for ((i = 1; i <= wave; i++)); do
     at="$(kv "$DIR/round.env" "WAVE${i}_AT")"; done="$(kv "$DIR/round.env" "WAVE${i}_DONE")"
     wat+="${at:-0} "; wdone+="${done:-0} "
     [ -n "$done" ] || continue
-    checked+="$(sed "s/\$/\t$i/" "$DIR/wave$i")"$'\n'
+    checked+="$(grep -vxF -f <(printf '%s\n' "${unjudged:-x}") "$DIR/wave$i" | sed "s/\$/\t$i/" || true)"$'\n'
   done
+  checked="$(printf '%s' "$checked" | grep -v '^$' || true)"
   [ "$sampled" = 0 ] || { probe_sync "$t" || true; auto_recover "$t" || echo "推进：自动放开出错"; }
   if panel_restarting; then
     verdict=paused

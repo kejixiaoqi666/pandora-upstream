@@ -115,6 +115,25 @@ fresh; rows "$A 0 2 100 500 1000000" "$B 0 1 80 400 800000" "$C 1 2 100 500 1000
 rows "${ALL_OK[@]}"; tick
 [ "$(verdict)" = bad ] && [ "$(kv "$G/gate.env" DUE_AT)" = "" ] || fail "6: 判坏不该自己消失：$(cat "$G/gate.env")"
 if run resume; then fail '6: 判坏不能 resume'; fi
+# 6b. 暂不升名单里、现在跑的不是这一轮版本的不判（12-12 两台疑似被入侵要下线重装）：A 还在旧版、掉线不判；
+# B 已经跑着新版，进了名单照判
+# 版本按每分钟现读的服务器列表（假 pandora 答 $W/live），.servers 里的旧快照不算；读不出照判
+mkdir -p "$SB/opt/pandora/bin"; printf '#!/usr/bin/env bash\n[ "$2" = servers ] && [ -f %q ] && cat %q\n' "$W/live" "$W/live" >"$SB/opt/pandora/bin/pandora"
+chmod 0755 "$SB/opt/pandora/bin/pandora"
+fresh; printf '%s\t甲\tonline\tv8\n%s\t乙\tonline\t%s\n' "$A" "$B" "$(kv "$G/round.env" VERSION)" >"$W/live"
+printf '%s\t甲\tonline\tv8\n%s\t乙\tonline\tv8\n' "$A" "$B" >"$G/.servers"
+printf '%s\n%s\n' "$A" "$B" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$NR" skip add T-x '下线重装' >/dev/null || fail '6b: skip add 应成功'
+rows "$A 0 2 100 500 1000000" "${ALL_OK[@]:1}"; ticks 3
+[ "$(verdict)" = ok ] && [ -z "$(kv "$G/gate.env" HOLD)$(kv "$G/gate.env" BAD)" ] || fail "6b: 名单里还在旧版的 A 掉线不该判：$(cat "$G/gate.env")"
+# B 在 .servers 里还是旧版（迟到升上的），现读是新版：照判
+rows "$A 0 2 100 500 1000000" "$B 0 1 80 400 800000" "${ALL_OK[@]:2}"; ticks 2
+[ "$(verdict)" = hold ] && [ "$(kv "$G/gate.env" HOLD)" = "$B" ] || fail "6b: 现读已跑新版的 B 进了名单也照判：$(cat "$G/gate.env")"
+# 读不出服务器列表：A 也照判
+fresh; printf '%s\n' "$A" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$NR" skip add T-x '下线重装' >/dev/null
+printf '%s\t甲\tonline\tv8\n' "$A" >"$G/.servers"; rm -f "$W/live"
+rows "$A 0 2 100 500 1000000" "${ALL_OK[@]:1}"; ticks 2
+[ "$(verdict)" = hold ] && [ "$(kv "$G/gate.env" HOLD)" = "$A" ] || fail "6b: 读不出服务器列表时应照判：$(cat "$G/gate.env")"
+rm -f "$SB/opt/pandora/bin/pandora" "$W/live"
 # 在跑的节点少了（人在线、程序没起来）：一台也判坏
 fresh; rows "$A 1 0 100 500 1000000" "$B 1 1 80 400 800000" "$C 1 2 100 500 1000000" "$D 1 1 90 450 900000"; ticks 2
 [ "$(verdict)" = bad ] && [ "$(kv "$G/gate.env" BAD)" = "$A" ] || fail "6: 在跑的节点少了应判坏：$(cat "$G/gate.env")"

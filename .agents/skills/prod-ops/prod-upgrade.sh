@@ -18,6 +18,8 @@
 #   prod-upgrade.sh apply <计划号>                       执行计划（两小时内出的）
 #   prod-upgrade.sh resume                              继续上次没完成的：面板升级在守护期就跟到结束；节点在推进就报进度；
 #                                                       暂停着、点名升级没升全的出一份接着做的计划
+#   prod-upgrade.sh skip <名字或 id>… --why '<原因>'     写进暂不升名单（要下线、重装的机器）：自动的轮次与补升不挑，不计入自动
+#                                                       排除的上限，还没跑这一轮版本的健康闸不判；只停升级，不出计划直接写
 #   prod-upgrade.sh unskip <名字或 id>…                  移出暂不升名单
 #
 # 退出码：0 正常；1 出错；2、3、4、6、10、11 照 deploy.sh（面板；11 冻结中、什么都没动）；4 也是节点这边忙（面板升级或回滚正在跑，什么都没动，20 分钟后再 apply）；3 节点有没升成或健康闸判坏、暂停（值班照 prod-ops 处理）；
@@ -575,6 +577,21 @@ cmd_resume() {
   say "结论：没有没完成的升级"
 }
 
+cmd_skip() {
+  local why='' a=() ids
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --why) [ $# -ge 2 ] || die "--why 要跟原因" 64; why="$2"; shift 2 ;;
+      *) a+=("$1"); shift ;;
+    esac
+  done
+  [ ${#a[@]} -gt 0 ] && [ -n "$why" ] || die "skip <名字或 id>… --why '<原因>'" 64
+  load_prod; load_round
+  ids="$(resolve "${a[@]}")"
+  printf '%s\n' "$ids" | round_sh skip add "$(printf '%q' "$thread_ref")" "$(printf '%q' "$why")" >/dev/null || die "写不进暂不升名单"
+  say "结论：$(names_of "$(paste -sd, <<<"$ids")") 写进暂不升名单：自动的轮次、补升不再挑它们，不计入自动排除的上限；还没跑这一轮版本的健康闸不判（下线不算异常）。重新接入、核对在线与版本后 prod-upgrade.sh unskip"
+}
+
 cmd_unskip() {
   [ $# -gt 0 ] || die "unskip <名字或 id>…" 64
   load_prod; load_round
@@ -596,6 +613,7 @@ case "${1:-}" in
     esac ;;
   apply) shift; cmd_apply "$@" ;;
   resume) cmd_resume ;;
+  skip) shift; cmd_skip "$@" ;;
   unskip) shift; cmd_unskip "$@" ;;
   *) awk 'NR > 1 && !/^#/ {exit} NR > 1' "$0" >&2; exit 64 ;;
 esac

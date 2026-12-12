@@ -131,6 +131,12 @@ jq --arg b "$B" '(.servers[] | select(.id == $b)) |= (.ver = "v8" | .avail = "av
 run resume || fail "6: resume 应出计划"
 grep -q '还有 1 台没升到 v9' "$W/out" && grep -q '范围：1 台：日本家宽sonet' "$W/out" && [ -n "$(plan_id)" ] || fail "6: resume 应只接着升日本"
 run unskip 曼谷 && [ ! -s "$G/skip.tsv" ] || fail "6: unskip 应移出暂不升名单"
+# skip：不出计划直接写进暂不升名单，原因原样带上（带空格、引号、$ 也不被远端的 shell 拆开或执行）；没给原因退 64
+rc=0; run skip 曼谷 || rc=$?; [ "$rc" = 64 ] && [ ! -s "$G/skip.tsv" ] || fail "6: skip 没给原因应退 64：$rc"
+run skip 曼谷 --why "疑似被入侵 停机重装 \"x\" \$(touch $W/pwned)" \
+  && awk -F '\t' -v d="$D" -v w="疑似被入侵 停机重装 \"x\" \$(touch $W/pwned)" '$1 == d && $4 == w { f = 1 } END { exit !f }' "$G/skip.tsv" \
+  && [ ! -e "$W/pwned" ] || fail "6: skip 应写进暂不升名单并原样带上原因：$(cat "$G/skip.tsv")；$(cat "$W/out")"
+run unskip 曼谷 && [ ! -s "$G/skip.tsv" ] || fail "6: skip 之后 unskip 应移出"
 
 # 7. 面板计划锁定的生产版本变了：退 8，不调 deploy.sh
 install -d -m 0700 "$W/plans"
