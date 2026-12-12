@@ -38,7 +38,9 @@ var (
 	beatProgress = regexp.MustCompile(`^(v[0-9A-Za-z._-]{1,40},[0-4],[0-9]{1,5},[0-9]{0,11})?$`)
 	// upgrade 是 24 小时内面板升级或回滚的结果：<单元名>,<版本>,<结局>；freeze 是发布冻结：<种类>,<版本>,<冻结号>（与 healthcheck.sh 同形）
 	beatUpgrade = regexp.MustCompile(`^([A-Za-z0-9-]{1,60},[0-9A-Za-z._-]{1,40},[a-z-]{1,20})?$`)
-	beatFreeze  = regexp.MustCompile(`^([a-z-]{1,20},[0-9A-Za-z._-]{1,40},[A-Za-z0-9-]{1,60})?$`)
+	// 过渡：326950d～2ca73bc 出的包只发两段（没有冻结号），面板机升过 2e61268 之后的版本再收紧成必须三段；
+	// 两段的照收、照推告警（交接插件拿不到号，叫人、不打 freeze/ 标签），不整条拒掉心跳
+	beatFreeze = regexp.MustCompile(`^([a-z-]{1,20},[0-9A-Za-z._-]{1,40}(,[A-Za-z0-9-]{1,60})?)?$`)
 )
 
 type hbServer struct {

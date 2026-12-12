@@ -601,7 +601,7 @@ func TestHeartbeatUpgradeAndFreezeWake(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	for _, bad := range [][2]string{{"u1,v1", ""}, {"u1,v1,Rolled", ""}, {"u 1,v1,ok", ""}, {"", "paused"}, {"", "paused,v1"}, {"", "paused,v1;x,1"}, {"", "paused,v1,a_b"}} {
+	for _, bad := range [][2]string{{"u1,v1", ""}, {"u1,v1,Rolled", ""}, {"u 1,v1,ok", ""}, {"", "paused"}, {"", "paused,v1;x,1"}, {"", "paused,v1,a_b"}, {"", "paused,v1,1,2"}} {
 		if c := post(bad[0], bad[1]); c != 400 {
 			t.Fatalf("upgrade %q freeze %q got %d", bad[0], bad[1], c)
 		}
@@ -640,6 +640,9 @@ func TestHeartbeatUpgradeAndFreezeWake(t *testing.T) {
 			t.Fatalf("upgrade %q freeze %q: woke %v, want %v", upgrade, freeze, woke, want)
 		}
 	}
+	step("", "")
+	// 过渡期：旧面板机的两段冻结（没有冻结号）不拒心跳，照推
+	step("", "paused,v2026.12.0", "freeze=paused,v2026.12.0")
 	step("", "")
 	f1, f2 := "rolled-back,v2026.12.1,20261212T010000Z-11", "rolled-back,v2026.12.1,20261212T030000Z-22"
 	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", f1,
