@@ -477,28 +477,19 @@ drive_fresh; tick
 jq --arg c "$C" '(.servers[] | select(.id == $c) | .tgt) = "v10"' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
 : >"$W/fleet/events"; green 31
 [ -z "$(fev)" ] && grep -q 'pdnd-dist 没锁住' "$G/round.env" || fail "14f: 版本没锁住应暂停：$(fev)；$(cat "$G/round.env")"
-# 14h. 解锁新包：第 3 步升完后，pending-dist 是同一个节点端（面板-only 的升级）照旧盯 24 小时；是更新的节点端就绿满 30 分钟
-# 提前收轮、换上新包、下一分钟开下一轮（留下的旧版不等第 4 步）
+# 14h. 连续发版也保留完整观察期（12-12 审查，xiaobai 同意；取代 12-11 的「第 3 步绿满 30 分钟就解锁新包」）：第 3 步升完后，
+# 轮次期间收着的不管是同一个节点端还是更新的，都照旧盯满 24 小时（过晚高峰）再走第 4 步、收轮，收轮时才换上新包
 drive_fresh; tick; tick; green 30; tick; green 30; tick
 [ "$(kv "$G/round.env" WAVE)" = 3 ] && [ -n "$(kv "$G/round.env" WAVE3_DONE)" ] || fail "14h: 应走到第 3 步升完：$(cat "$G/round.env")"
-mkdir -p "$G/pending-dist"; printf '{"version":"v9","serial":9}\n' >"$G/pending-dist/pdnd-manifest.json"
-green 31; [ -e "$G/round.env" ] || fail '14h: 同一个节点端的新包不该提前收轮'
-[ "$(kv "$G/gate.env" DUE_AT)" = $(( $(kv "$G/round.env" WAVE3_DONE) + 86400 )) ] || fail "14h: 没有更新的节点端照旧盯 24 小时：$(cat "$G/gate.env")"
-printf '{"version":"v10","serial":10}\n' >"$G/pending-dist/pdnd-manifest.json"
-sed -i 's/^GREEN=.*/GREEN=0/' "$G/round.env"
-green 29; [ -e "$G/round.env" ] || fail '14h: 绿不满 30 分钟不该收轮'
-[ -n "$(kv "$G/gate.env" DUE_AT)" ] && [ "$(kv "$G/gate.env" DUE_AT)" -lt $(( T + 120 )) ] || fail "14h: 有更新的节点端时下一步是绿满 30 分钟：$(cat "$G/gate.env")"
-# 绿满那一分钟面板升级占着升级锁：这一分钟不收轮、不换包、轮次原样留着，锁放了下一分钟再收
-( exec 9>"$SB/run/pandora-upgrade.lock"; flock 9; sleep 3 ) & sleep 0.5
-tick; wait
-[ -e "$G/round.env" ] && [ "$(kv "$G/round.env" WAVE)" = 3 ] && grep -q '"serial":9' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" \
-  && [ -d "$G/pending-dist" ] && [ ! -e "$G/last.env" ] \
-  || fail "14h: 升级锁被占时不该收轮、不该换包、不该写收轮记录：$(cat "$W/out")"
-tick
+mkdir -p "$G/pending-dist"; printf '{"version":"v10","serial":10}\n' >"$G/pending-dist/pdnd-manifest.json"
+green 31; [ -e "$G/round.env" ] && [ "$(kv "$G/round.env" WAVE)" = 3 ] || fail "14h: 有更新的节点端也不该提前收轮：$(cat "$W/out")"
+[ "$(kv "$G/gate.env" DUE_AT)" = $(( $(kv "$G/round.env" WAVE3_DONE) + 86400 )) ] || fail "14h: 照旧盯 24 小时：$(cat "$G/gate.env")"
+grep -q '"serial":9' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" || fail '14h: 盯满之前不该换包'
+# 盯满 24 小时：照常往下走，收轮时换上新包、记下这一轮
+sed -i "s/^WAVE3_DONE=.*/WAVE3_DONE=$((T - 86400))/" "$G/round.env"
+for _ in $(seq 1 70); do [ -e "$G/round.env" ] || break; tick; done
 [ ! -e "$G/round.env" ] && grep -q '"serial":10' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" && [ "$(kv "$G/last.env" VERSION)" = v9 ] \
-  || fail "14h: 绿满应提前收轮、换上新包、记下上一轮：$(cat "$W/out")"
-jq '.target = "v10" | .servers |= map(.avail = "available")' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
-tick; [ "$(kv "$G/round.env" VERSION)" = v10 ] || fail "14h: 下一分钟应开新一轮：$(cat "$W/out")"
+  || fail "14h: 盯满后应收轮、换上新包、记下上一轮：$(cat "$W/out")；$(cat "$G/round.env" 2>/dev/null)"
 printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
 
 # 14g. 记下这一步、还没有下发记录时被打断（或上一版脚本开的这一步没升完）：暂停，不把没发的一步记成升完（oracle 12-11）
@@ -534,7 +525,11 @@ printf 'B节点\t%s\tok\n' "$T" >>"$W/probe/nodes.tsv"; tick
 revert_setup "{\"refuse_revert\": {\"$B\": \"nothing_to_revert\"}}"
 [ "$(cut -f2 "$G/revert.tsv")" = gaveup ] && grep -q 'nothing_to_revert' "$G/revert.tsv" || fail "14r: 退不了应马上交值班：$(cat "$G/revert.tsv")"
 run status && grep -q "^REVERT_GAVEUP=$B:" "$W/out" || fail "14r: status 应列出交值班的：$(cat "$W/out")"
-run end failed '测试' >/dev/null; rc=0; run start T-x || rc=$?
+run end failed '测试' >/dev/null
+# 四类登记：B 发过升级、收轮时已不是这一轮的版本（假 fleet 的 ver 还是 v9 时算还在新版）
+tail -n 1 "$G/history.tsv" | awk -F '\t' -v b="$B" 'NF == 13 && ($11 ~ b || $12 ~ b) && $13 !~ b' | grep -q . \
+  || fail "14r: 收轮应登记 B（还在新版或退回了）、不算没升：$(tail -n 1 "$G/history.tsv")"
+rc=0; run start T-x || rc=$?
 [ "$rc" = 1 ] && grep -q '待恢复清单' "$W/out" && [ ! -e "$G/round.env" ] || fail "14r: 清单不空不该开轮：$rc $(cat "$W/out")"
 # 退了没成：10 分钟一次，3 次还没回到旧版交值班
 revert_setup "{\"routcome\": {\"$B\": \"failed\"}}"
@@ -605,6 +600,9 @@ green 2
 [ ! -e "$G/round.env" ] && [ -z "$(fev)" ] && [ ! -e "$G/last.env" ] || fail "15c: 绿满应收轮、不升别的、不写 last.env：$(fev)；$(cat "$W/out")"
 tail -n 1 "$G/history.tsv" | awk -F '\t' -v ids="$A,$D" '$3 == "manual" && $4 == "v9" && $6 == "ok" && $7 == "T-x" && $8 == ids { f = 1 } END { exit !f }' \
   || fail "15c: history 应记下这次点名升级：$(cat "$G/history.tsv")"
+# 四类登记：A、D 都升上了、收轮时还在新版（第 11 列带装好的时刻），没有退回的、没升的
+tail -n 1 "$G/history.tsv" | awk -F '\t' -v a="$A" -v d="$D" 'NF == 13 && $11 ~ ("(^|,)" a ":[0-9]+") && $11 ~ ("(^|,)" d ":[0-9]+") && $12 == "" && $13 == ""' | grep -q . \
+  || fail "15c: 应按四类登记：$(tail -n 1 "$G/history.tsv")"
 run status && grep -qx 'HIST_KIND=manual' "$W/out" || fail "15c: status 应带最近一次收轮：$(cat "$W/out")"
 tick; [ ! -e "$G/round.env" ] || fail '15c: 暂停着，点名升级收轮后也不该自己开轮'
 

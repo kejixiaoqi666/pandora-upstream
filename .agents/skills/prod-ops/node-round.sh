@@ -75,12 +75,12 @@
 # 发送速率只用同一台机器的相邻两点（开机秒数之差与时间差对得上）：一个服务器 id 下多台机器交替上报时，两台的累计字节互减会算出
 # 每秒几 TB，这种记为缺数据（12-10 第 1 波就是这样误判的）。
 # 下一步到点：第 1、2、4 步升完后健康闸连续绿满 30 分钟；第 3 步升完后再盯 24 小时（DUE_AT 是这两个时刻）。轮次期间面板带来了
-# 更新的节点端（pending-dist 的序号更大）时，第 3 步绿满 30 分钟就提前收轮、换上新包，下一分钟开下一轮（留下的旧版不再等第 4 步）。第 3 步时每个权限组
+# 更新的节点端也照旧盯满（12-12 审查：每一版都要过完整的晚高峰），收轮时才换上新包、下一分钟开下一轮。第 3 步时每个权限组
 # 留一台旧版过晚高峰，24 小时后作为第 4 步升；没有留下的就在第 3 步盯完收轮。
 # 判坏或暂停的那一刻起 pandora-health.service，心跳马上带上 gate=bad|hold（healthcheck.sh），探测站叫醒值班线程。
 #
 # 推进（cmd_drive，tick 判完健康闸后；判坏、暂停时不推）：开轮后马上开第 1 步；之后第 1、2、4 步绿满 30 分钟、第 3 步升完满
-# 24 小时开下一步（夜里不开），第 4 步绿满或没有可升的了收轮；第 3 步有更新的节点端等着时绿满 30 分钟就收轮（解锁新包）。一步：拿变更标记（面板的变更没完就下一分钟再试）、记基线、
+# 24 小时开下一步（夜里不开），第 4 步绿满或没有可升的了收轮。一步：拿变更标记（面板的变更没完就下一分钟再试）、记基线、
 # pandora fleet upgrade（每分钟至多 SEND_BATCH 台，发完为止），之后每分钟看 fleet servers 里每台的结局，都成功才 wave-done、放标记。
 # 出岔子记成暂停（HOLD_WHY，相关的服务器进 HOLD_WAVE，gate=hold 叫值班）：没下发（原因码）、没升成（failed、rolled_back、
 # timed_out）、20 分钟没结局、5 分钟连不上套接字（fleet 退 4：面板没在跑或正在重启，之前每分钟重试）、可升到的版本不是锁定的、
@@ -724,6 +724,28 @@ installed_at() {
   done | paste -sd, -
 }
 
+# round_outcome：收轮那一刻按四类登记这一轮的服务器（12-12 审查），打三列（Tab 分隔）：
+#   还在新版「id:epoch」（epoch 是装好的时刻，第 10 列有就用它，没有的（没走完的那一步里升上的）用收轮时刻）、
+#   退回了「id」（发过升级、现在不是这一轮的版本）、没升「id」（在名单里、一次都没发出去）。
+# 「实际升了」就是第 10 列。读不出服务器列表时前两列写 ?（核验线程自己现读）
+round_outcome() {
+  local ids sent inst ver t
+  ver="$(kv "$DIR/round.env" VERSION)" t="$(now)"
+  ids="$(cat "$DIR/manual-ids" "$DIR"/wave[0-9] 2>/dev/null | grep -E "$UUID_RE" | awk '!seen[$0]++' || true)"
+  sent="$(cat "$DIR"/sent[0-9].tsv 2>/dev/null | awk -F '\t' '$2 == "sent" { print $1 }' | awk '!seen[$0]++' || true)"
+  inst="$(installed_at | tr ',' '\n')"
+  if [ -x "$PANDORA" ] && fleet_servers 2>/dev/null; then
+    awk -F '\t' -v v="$ver" -v t="$t" 'FILENAME == ARGV[1] { if ($1 != "") sent[$1] = 1; next }
+      FILENAME == ARGV[2] { split($0, a, ":"); if (a[1] != "") at[a[1]] = a[2]; next }
+      ($1 in sent) { if ($4 == v) { printf "%s%s:%s", (n++ ? "," : ""), $1, ($1 in at ? at[$1] : t) } else back[++m] = $1 }
+      END { printf "\t"; for (i = 1; i <= m; i++) printf "%s%s", (i > 1 ? "," : ""), back[i] }' \
+      <(printf '%s\n' "$sent") <(printf '%s\n' "$inst") "$DIR/.servers"
+  else
+    printf '?\t?'
+  fi
+  printf '\t%s\n' "$(printf '%s\n' "$ids" | grep -vxF -f <(printf '%s\nx\n' "$sent") | paste -sd, - || true)"
+}
+
 cmd_end() {
   local how="${1:-}" why
   case "$how" in ok | failed) ;; *) die "end ok|failed [原因]" 64 ;; esac
@@ -751,13 +773,15 @@ cmd_end() {
     echo "换上了轮次期间面板升级带来的节点升级包"
   fi
   # 记录：一轮一行（Tab 分隔，留最近 200 行）：收轮时刻 开轮时刻 auto|manual|catchup 版本 序号 ok|failed 线程 点名或升过的服务器（逗号分隔） 原因
-# 装好的时刻（id:epoch，逗号分隔）。
+  # 实际升了（装好的时刻 id:epoch，逗号分隔） 还在新版（id:epoch） 退回了（id） 没升（id）：后四列见 round_outcome。
   # prod-upgrade.sh 的 status、resume 读它（「继续上次没完成的」）
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "$(kv "$DIR/round.env" STARTED)" "$(kv "$DIR/round.env" KIND | sed 's/^$/auto/')" \
+  local outcome
+  outcome="$(round_outcome)"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "$(kv "$DIR/round.env" STARTED)" "$(kv "$DIR/round.env" KIND | sed 's/^$/auto/')" \
     "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" SERIAL)" "$how" "$(kv "$DIR/round.env" THREAD)" \
     "$(cat "$DIR/manual-ids" "$DIR"/wave[0-9] 2>/dev/null | grep -E "$UUID_RE" | awk '!seen[$0]++' | paste -sd, -)" \
     "$why$( n="$(kv "$DIR/round.env" NOTES)"; [ -z "$n" ] || printf '%s%s' "${why:+；}" "${n%; }")" \
-    "$(installed_at)" >>"$DIR/history.tsv"
+    "$(installed_at)" "$outcome" >>"$DIR/history.tsv"
   tail -n 200 "$DIR/history.tsv" >"$DIR/history.tsv.tmp"; chmod 0644 "$DIR/history.tsv.tmp"; mv -f -- "$DIR/history.tsv.tmp" "$DIR/history.tsv"
   # 升过的一轮收 ok：记下版本与时刻，healthcheck.sh 的心跳带上 round=<版本>（24 小时内），探测站推一次「收轮」叫人通知。
   # 点名升级不记：只升了点到的几台，这个序号其余的服务器照常由自动的轮次升
@@ -830,13 +854,6 @@ manifest() {
   serial="$(grep -o '"serial"[[:space:]]*:[[:space:]]*[0-9]*' "$man" | grep -o '[0-9]*$' | head -n 1)"
   version="$(grep -o '"version"[[:space:]]*:[[:space:]]*"[^"]*"' "$man" | sed 's/.*"\([^"]*\)"$/\1/' | head -n 1)"
   [ -n "$serial" ] && [ -n "$version" ] && printf '%s\t%s\n' "$serial" "$version"
-}
-
-# 轮次期间面板升级带来了更新的节点端（pending-dist 的序号比这一轮的大；同一个节点端的面板版本不算）
-newer_pending() {
-  local m
-  [ -d "$DIR/pending-dist" ] && [ ! -e "$DIR/dist-invalid" ] && m="$(manifest "$DIR/pending-dist")" || return 1
-  [ "${m%%$'\t'*}" -gt "$(kv "$DIR/round.env" SERIAL)" ] 2>/dev/null
 }
 
 # candidates <版本>：在线、可升到这一版、有在跑节点的服务器 id（第 1 步从这里挑；开轮要至少有一台）
@@ -1144,14 +1161,6 @@ cmd_drive() {
   # 到没到点：第 1、2、4 步升完后健康闸连续绿满 30 分钟；第 3 步升完再盯 24 小时。开轮（第 0 步）马上开第 1 步
   if [ "$wave" != 0 ]; then
     [ "$(kv "$DIR/gate.env" VERDICT)" = ok ] || return 0
-    if [ "$wave" = 3 ] && newer_pending; then
-      # 主体升完、绿满 30 分钟就解锁新包（xiaobai 12-11 定）：提前收轮，换上轮次期间收着的更新的节点端，下一分钟开下一轮。
-      # 留下的旧版这一轮不升（下一轮照常算进去、照常每组留一台），不再盯满 24 小时
-      [ "$(kv "$DIR/round.env" GREEN)" -ge "$STEP_GREEN" ] || return 0
-      rc=0; ( END_WAIT=0 cmd_end ok ) >"$DIR/.wave.out" 2>&1 || rc=$?
-      echo "推进：第 3 步绿满 30 分钟，有更新的节点端等着，提前收轮：$(tr '\n' ' ' <"$DIR/.wave.out")"
-      return 0
-    fi
     if [ "$wave" = 3 ]; then [ $(( $(now) - $(kv "$DIR/round.env" WAVE3_DONE) )) -ge "$WATCH_SECONDS" ] || return 0
     else [ "$(kv "$DIR/round.env" GREEN)" -ge "$STEP_GREEN" ] || return 0; fi
   fi
@@ -1383,7 +1392,7 @@ cmd_tick() {
   # 下一步到点的时刻：第 1、2、4 步绿满 30 分钟；第 3 步升完再盯 24 小时
   done="$(kv "$DIR/round.env" "WAVE${wave}_DONE")"
   if [ "$verdict" = ok ] && [ -n "$done" ]; then
-    if [ "$wave" != 3 ] || newer_pending; then due=$(( green >= STEP_GREEN ? t : t + (STEP_GREEN - green) * 60 ))
+    if [ "$wave" != 3 ]; then due=$(( green >= STEP_GREEN ? t : t + (STEP_GREEN - green) * 60 ))
     else due=$((done + WATCH_SECONDS)); fi
   fi
   [ "$verdict" != ok ] || problems=""
@@ -1431,7 +1440,7 @@ cmd_status() {
   # 最近几次程序做的排除与放开：epoch:add|recover:id，逗号分隔
   [ ! -s "$DIR/skip-log.tsv" ] || printf 'SKIP_LOG=%s\n' "$(tail -n 5 "$DIR/skip-log.tsv" | awk -F '\t' '{ print $1 ":" $2 ":" $3 }' | paste -sd, -)"
   # 最近一次收轮（history.tsv 的最后一行）
-  [ ! -s "$DIR/history.tsv" ] || tail -n 1 "$DIR/history.tsv" | awk -F '\t' '{ printf "HIST_ENDED=%s\nHIST_STARTED=%s\nHIST_KIND=%s\nHIST_VERSION=%s\nHIST_SERIAL=%s\nHIST_RESULT=%s\nHIST_THREAD=%s\nHIST_IDS=%s\nHIST_WHY=%s\nHIST_INSTALLED=%s\n", $1, $2, $3, $4, $5, $6, $7, $8, $9, $10 }'
+  [ ! -s "$DIR/history.tsv" ] || tail -n 1 "$DIR/history.tsv" | awk -F '\t' '{ printf "HIST_ENDED=%s\nHIST_STARTED=%s\nHIST_KIND=%s\nHIST_VERSION=%s\nHIST_SERIAL=%s\nHIST_RESULT=%s\nHIST_THREAD=%s\nHIST_IDS=%s\nHIST_WHY=%s\nHIST_INSTALLED=%s\nHIST_STILL_NEW=%s\nHIST_REVERTED=%s\nHIST_NOT_UPGRADED=%s\n", $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13 }'
   if [ ! -f "$DIR/round.env" ]; then echo "ROUND=none"; return 0; fi
   ! old_round || echo "ROUND_OLD=1"
   echo "ROUND=active"
