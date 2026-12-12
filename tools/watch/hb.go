@@ -20,7 +20,7 @@ import (
 // 心跳接收端：单独一个公开应用（私有应用收不到生产机发来的请求）。只认 /hb/<令牌>：
 //   POST status=ok|alert&problems=<条数>  记下这一次（生产 healthcheck.sh 每轮发）；可选 maint=<变更种类>（变更标记没到期时）、
 //        gate=ok|hold|bad 与 gate_server=<服务器 id,…>（节点轮次进行中时）、errs=<报错标签,…>（有新出现或变多的报错时），
-//        upgrade=<单元名>,<版本>,<结局>（24 小时内的面板升级结果）、freeze=<种类>,<版本>（面板发布冻结中），
+//        upgrade=<单元名>,<版本>,<结局>（24 小时内的面板升级结果）、freeze=<种类>,<版本>,<冻结号>（面板发布冻结中），
 //        见 panel/deploy/healthcheck.sh
 //   GET                                   回最后一次（监控应用每分钟读；从没收到过回 {"received_at":"0001-…"}）
 // 节点放量时探测站经升过的节点真连（/hb/<令牌>/watch 与 /hb/<令牌>/nodes），见 probelog.go。
@@ -36,9 +36,9 @@ var (
 	beatRound = regexp.MustCompile(`^(v[0-9A-Za-z._-]{1,40})?$`)
 	// progress 是轮次进度：<节点端版本>,<第几步>,<这一步绿了几分钟>,<下一步到点的 epoch 秒，可空>
 	beatProgress = regexp.MustCompile(`^(v[0-9A-Za-z._-]{1,40},[0-4],[0-9]{1,5},[0-9]{0,11})?$`)
-	// upgrade 是 24 小时内面板升级或回滚的结果：<单元名>,<版本>,<结局>；freeze 是发布冻结：<种类>,<版本>（与 healthcheck.sh 同形）
+	// upgrade 是 24 小时内面板升级或回滚的结果：<单元名>,<版本>,<结局>；freeze 是发布冻结：<种类>,<版本>,<冻结号>（与 healthcheck.sh 同形）
 	beatUpgrade = regexp.MustCompile(`^([A-Za-z0-9-]{1,60},[0-9A-Za-z._-]{1,40},[a-z-]{1,20})?$`)
-	beatFreeze  = regexp.MustCompile(`^([a-z-]{1,20},[0-9A-Za-z._-]{1,40})?$`)
+	beatFreeze  = regexp.MustCompile(`^([a-z-]{1,20},[0-9A-Za-z._-]{1,40},[A-Za-z0-9-]{1,60})?$`)
 )
 
 type hbServer struct {

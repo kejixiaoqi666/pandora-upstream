@@ -349,7 +349,7 @@ fi
 
 # 面板升级的结局与冻结（upgrade.sh 写，KEY=VALUE；upgrade.sh 写完结果会马上起一次本巡检，不等 10 分钟）：
 #   24 小时内的结果带 upgrade=<单元>,<版本>,<结局>（探测站每个单元推一次，交接插件据此补 prod/、prod-failed/ 标签）；
-#   冻结中带 freeze=<kind>,<版本> 并记一条告警（回滚了、回滚失败、暂停都要人看见；放行见 prod-ops「冻结与放行」）。
+#   冻结中带 freeze=<kind>,<版本>,<冻结号>（交接插件按冻结号打 freeze/<版本>-<号>） 并记一条告警（回滚了、回滚失败、暂停都要人看见；放行见 prod-ops「冻结与放行」）。
 #   续做记录在却没有升级在跑（变更标记过期或没了）：上一次变更没做完、续做单元也没做完，记一条告警
 UPGRADE_STATE="${HEALTHCHECK_UPGRADE_STATE:-/var/lib/pandora-upgrade}"
 UPGRADE_RESULT="" FREEZE=""
@@ -359,9 +359,10 @@ if [ -f "$UPGRADE_STATE/result" ]; then
   [ $(( $(date +%s) - at_epoch )) -lt 86400 ] && [[ "$UPGRADE_RESULT" =~ ^[A-Za-z0-9-]{1,60},[0-9A-Za-z._-]{1,40},[a-z-]{1,20}$ ]] || UPGRADE_RESULT=""
 fi
 if [ -f "$UPGRADE_STATE/freeze" ]; then
-  FREEZE="$(file_value "$UPGRADE_STATE/freeze" kind),$(file_value "$UPGRADE_STATE/freeze" version)"
-  [[ "$FREEZE" =~ ^[a-z-]{1,20},[0-9A-Za-z._-]{1,40}$ ]] || FREEZE="unknown,unknown"
-  note "面板发布冻结中（${FREEZE%%,*} ${FREEZE#*,}）：$(file_value "$UPGRADE_STATE/freeze" reason)"
+  FREEZE="$(file_value "$UPGRADE_STATE/freeze" kind),$(file_value "$UPGRADE_STATE/freeze" version),$(file_value "$UPGRADE_STATE/freeze" id)"
+  [[ "$FREEZE" =~ ^[a-z-]{1,20},[0-9A-Za-z._-]{1,40},[A-Za-z0-9-]{1,60}$ ]] || FREEZE="unknown,unknown,unknown"
+  IFS=, read -r fz_kind fz_ver _ <<<"$FREEZE"
+  note "面板发布冻结中（$fz_kind $fz_ver）：$(file_value "$UPGRADE_STATE/freeze" reason)"
 fi
 if [ -f "$UPGRADE_STATE/journal" ] && [ -z "$MAINT" ]; then
   note "面板上一次变更没做完（续做记录 $UPGRADE_STATE/journal 在、没有变更在跑）：值班跑 deploy.sh status 看，续做单元 pandora-upgrade-resume.service"

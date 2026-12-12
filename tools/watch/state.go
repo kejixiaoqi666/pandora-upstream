@@ -64,7 +64,7 @@ type store struct {
 	// RoundWoken：推过「收轮」的最近一个节点端版本，同一个版本只推一次
 	RoundWoken string `json:"round_woken,omitempty"`
 	// UpgradeWoken：推过的最近一个面板升级结果（单元名每次不同，所以每个单元推一次）；FreezeWoken：推过的冻结，
-	// 解冻后清空，同一版本再冻结还会推
+	// 带冻结号，同一版本解冻后再冻（号变了）、种类变了都会再推
 	UpgradeWoken string `json:"upgrade_woken,omitempty"`
 	FreezeWoken  string `json:"freeze_woken,omitempty"`
 	// 发版兜底（release.go）：看过的最近一次 run、上一次 run 的 ready 结论、叫醒过的结论

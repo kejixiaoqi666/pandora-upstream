@@ -601,7 +601,7 @@ func TestHeartbeatUpgradeAndFreezeWake(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	for _, bad := range [][2]string{{"u1,v1", ""}, {"u1,v1,Rolled", ""}, {"u 1,v1,ok", ""}, {"", "paused"}, {"", "paused,v1;x"}} {
+	for _, bad := range [][2]string{{"u1,v1", ""}, {"u1,v1,Rolled", ""}, {"u 1,v1,ok", ""}, {"", "paused"}, {"", "paused,v1"}, {"", "paused,v1;x,1"}, {"", "paused,v1,a_b"}} {
 		if c := post(bad[0], bad[1]); c != 400 {
 			t.Fatalf("upgrade %q freeze %q got %d", bad[0], bad[1], c)
 		}
@@ -641,12 +641,18 @@ func TestHeartbeatUpgradeAndFreezeWake(t *testing.T) {
 		}
 	}
 	step("", "")
-	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "rolled-back,v2026.12.1",
-		"upgrade=pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "freeze=rolled-back,v2026.12.1")
-	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "rolled-back,v2026.12.1")
+	f1, f2 := "rolled-back,v2026.12.1,20261212T010000Z-11", "rolled-back,v2026.12.1,20261212T030000Z-22"
+	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", f1,
+		"upgrade=pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "freeze="+f1)
+	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", f1)
+	// 同一版换了冻结号（解冻后再冻，中间的心跳没赶上）：再推
+	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", f2, "freeze="+f2)
+	// 同一个冻结号只改了种类（fault 先 paused 再 rollback-failed）：再推
+	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "rollback-failed,v2026.12.1,20261212T030000Z-22",
+		"freeze=rollback-failed,v2026.12.1,20261212T030000Z-22")
 	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "")
-	step("pandora-upgrade-20261212T020000Z,v2026.12.2,ok", "rolled-back,v2026.12.1",
-		"upgrade=pandora-upgrade-20261212T020000Z,v2026.12.2,ok", "freeze=rolled-back,v2026.12.1")
+	step("pandora-upgrade-20261212T020000Z,v2026.12.2,ok", f1,
+		"upgrade=pandora-upgrade-20261212T020000Z,v2026.12.2,ok", "freeze="+f1)
 	if m.st.Checks["upgrade"] != nil || m.st.Checks["freeze"] != nil {
 		t.Fatal("upgrade and freeze must not become checks on the status page")
 	}

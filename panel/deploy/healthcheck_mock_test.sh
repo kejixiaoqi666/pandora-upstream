@@ -466,10 +466,10 @@ rm -f "$MF/hb.args"; main_flow ''
 sed -i "s/^at=.*/at=$(date -u -d '-25 hours' +%FT%TZ)/" "$MF/upgrade/result"
 rm -f "$MF/hb.args"; main_flow ''
 if grep -q 'upgrade=' "$MF/hb.args"; then fail "upgrade result older than 24h still sent: $(cat "$MF/hb.args")"; fi
-# 冻结：告警、心跳带 freeze=<kind>,<版本>；续做记录在而没有变更在跑：告警
-printf 'kind=rollback-failed\nversion=v2.0.0\nreason=旧版也起不来\nat=x\nunit=u\nid=1\n' >"$MF/upgrade/freeze"
+# 冻结：告警、心跳带 freeze=<kind>,<版本>,<冻结号>；续做记录在而没有变更在跑：告警
+printf 'kind=rollback-failed\nversion=v2.0.0\nreason=旧版也起不来\nat=x\nunit=u\nid=20261212T010000Z-77\n' >"$MF/upgrade/freeze"
 rm -f "$MF/hb.args"; expect_alert 'panel frozen' '面板发布冻结中（rollback-failed v2.0.0）：旧版也起不来'
-grep -q 'freeze=rollback-failed,v2.0.0' "$MF/hb.args" || fail "freeze not sent: $(cat "$MF/hb.args" 2>/dev/null)"
+grep -q 'freeze=rollback-failed,v2.0.0,20261212T010000Z-77' "$MF/hb.args" || fail "freeze not sent: $(cat "$MF/hb.args" 2>/dev/null)"
 rm -f "$MF/upgrade/freeze"
 printf 'step=swap\n' >"$MF/upgrade/journal"
 expect_alert 'unfinished change' '面板上一次变更没做完'
