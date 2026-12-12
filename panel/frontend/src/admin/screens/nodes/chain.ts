@@ -12,7 +12,8 @@ export const CHAIN_LINK_LABEL: Record<ChainLinkProtocol, string> = { ss2022: 'SS
 export const chainMemberSchema = z.object({
   id: z.string(),
   code: z.number(),
-  landing_node_id: z.string(),
+  /** 外部落地成员为 null */
+  landing_node_id: z.string().nullable(),
   link_node_id: z.string().nullable(),
   link_port: z.number().nullable(),
   name: z.string().nullable(),
@@ -24,6 +25,8 @@ export const chainMemberSchema = z.object({
   /** 这个落地关掉的所选路由组规则键（00182，键见 group routing 的 routes[].key）；空 = 全开 */
   route_rules_off: z.array(z.string()),
   row_version: z.number(),
+  /** 外部落地（00230）：入口直接按它拨出，不经我们的落地节点；自己的落地为 null */
+  external: z.object({ type: z.string(), settings: z.record(z.string(), z.unknown()) }).nullable().default(null),
 })
 export type ChainMember = z.output<typeof chainMemberSchema>
 
@@ -59,9 +62,9 @@ export type ChainGroup = z.output<typeof chainGroupSchema>
 
 export const chainGroupsResponse = z.object({ groups: z.array(chainGroupSchema) })
 
-/** 一个成员在订阅里的线路名：成员名，空则用落地节点名 */
+/** 一个成员在订阅里的线路名：成员名，空则用落地节点名（外部落地名称必填，兜底用编号） */
 export function memberLabel(m: ChainMember, landingName: string | undefined): string {
-  return m.name?.trim() || landingName || '（落地节点已删除）'
+  return m.name?.trim() || landingName || (m.external ? `#${m.code}` : '（落地节点已删除）')
 }
 
 /**

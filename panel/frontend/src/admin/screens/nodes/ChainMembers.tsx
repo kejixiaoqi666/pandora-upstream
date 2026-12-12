@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Menu, Switch } from '../../../ui'
 import { chainGroupSchema, chainMemberSchema, memberLabel, moveMember, moveTo, orderMembers, type ChainGroup, type ChainMember } from './chain'
+import { externalSummary } from './chain-external'
 import s from './ChainMembers.module.css'
 import x from './infra.module.css'
 import { useFailure, useInvalidateNodes, useRouteGroups } from './queries'
@@ -80,7 +81,7 @@ export function ChainMemberList({ group: g, nodeById, onRemove }: ListProps) {
       </div>
       {members.length === 0 && <div className={s.empty}>还没有落地节点，订阅里入口节点仍发布自己的线路。</div>}
       {members.map((m, i) => {
-        const landing = nodeById.get(m.landing_node_id)?.name
+        const landing = m.landing_node_id ? nodeById.get(m.landing_node_id)?.name : undefined
         const label = memberLabel(m, landing)
         return (
           <div
@@ -116,10 +117,11 @@ export function ChainMemberList({ group: g, nodeById, onRemove }: ListProps) {
             <span className={s.name} title={label}>
               {label}
               {landing && landing !== label && <span className={s.sub}>落地：{landing}</span>}
+              {m.external && <span className={s.sub}>外部：{externalSummary(m.external)}</span>}
             </span>
             {g.route_enabled && <span>{(m.route_group_id && routeName.get(m.route_group_id)) || '—'}</span>}
             <span className={s.num}>×{m.traffic_rate_factor}</span>
-            <span className={s.num}>{m.link_port ?? '未开通'}</span>
+            <span className={s.num}>{m.external ? '外部' : (m.link_port ?? '未开通')}</span>
             <Switch aria-label={`启用落地 ${m.code}`} checked={m.enabled} disabled={busy} onChange={(e) => patch.mutate({ m, enabled: e.target.checked })} />
             {/* 键盘排序与移除收进行尾菜单（design-spec-admin 第 10 节：危险按钮不平铺在行上）；鼠标拖左边的手柄 */}
             <Menu

@@ -47,10 +47,13 @@ type ChainGroup struct {
 
 // ChainMember 是组内一个落地。
 type ChainMember struct {
-	ID                uuid.UUID
-	GroupID           uuid.UUID
-	Code              int
-	LandingNodeID     uuid.UUID
+	ID      uuid.UUID
+	GroupID uuid.UUID
+	Code    int
+	// LandingNodeID 是自己的落地节点；外部落地为零值。
+	LandingNodeID uuid.UUID
+	// External 是外部落地的出站（迁移 00230），与 LandingNodeID 二选一。
+	External          *ChainExternal
 	LinkNodeID        *uuid.UUID
 	LinkPort          *int
 	Name              *string
@@ -88,8 +91,10 @@ type OptionalUUID struct {
 }
 
 // ChainMemberInput 是加成员的输入；Name 空沿用落地节点名，TrafficRateFactor 为 nil 取 1。
+// External 非空时是外部落地：LandingNodeID 须为零值、Name 必填（没有落地节点名可沿用）。
 type ChainMemberInput struct {
 	LandingNodeID     uuid.UUID
+	External          *ChainExternal
 	Name              *string
 	TrafficRateFactor *decimal.Decimal
 	Enabled           *bool
@@ -105,6 +110,8 @@ type ChainMemberPatch struct {
 	RouteGroup OptionalUUID
 	// RouteRulesOff 非 nil 时整体替换关掉的规则键（须属于所选路由组的启用规则）；换路由组且没给时清空。
 	RouteRulesOff *[]string
+	// External 非 nil 时替换外部落地的出站；只对外部落地成员有效。
+	External *ChainExternal
 }
 
 func chainVersionConflict(current int64) error {
@@ -162,7 +169,7 @@ func chainOptionalName(raw *string) (*string, error) {
 
 func chainMemberFromModel(m model.ChainMember) ChainMember {
 	return ChainMember{
-		ID: m.ID, GroupID: m.GroupID, Code: m.Code, LandingNodeID: m.LandingNodeID,
+		ID: m.ID, GroupID: m.GroupID, Code: m.Code, LandingNodeID: m.LandingNodeID, External: parseChainExternal(m.ExternalOutbound),
 		LinkNodeID: m.LinkNodeID, LinkPort: m.LinkPort, Name: m.Name,
 		TrafficRateFactor: m.TrafficRateFactor, Enabled: m.Enabled, SortOrder: m.SortOrder, RouteGroupID: m.RouteGroupID,
 		RouteRulesOff: splitRulesOff(m.RouteRulesOff), RowVersion: m.RowVersion,
@@ -427,6 +434,22 @@ func (s *Service) AddChainMember(ctx context.Context, groupID uuid.UUID, in Chai
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
+	var external *string
+	if in.External != nil {
+		if in.LandingNodeID != uuid.Nil {
+			return ChainMember{}, inventoryInvalid("landing_node_id", "外部落地不能同时选落地节点")
+		}
+		if name == nil {
+			return ChainMember{}, inventoryInvalid("name", "外部落地要填名称")
+		}
+		v, err := validateChainExternal(*in.External)
+		if err != nil {
+			return ChainMember{}, err
+		}
+		external = &v
+	} else if in.LandingNodeID == uuid.Nil {
+		return ChainMember{}, inventoryInvalid("landing_node_id", "要选落地节点或填外部落地")
+	}
 	var created model.ChainMember
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		g, found, err := s.repo.ChainGroupByID(ctx, groupID, true)
@@ -436,21 +459,25 @@ func (s *Service) AddChainMember(ctx context.Context, groupID uuid.UUID, in Chai
 		if !found {
 			return errs.New(errs.NotFound)
 		}
-		if in.LandingNodeID == g.EntryNodeID {
-			return inventoryInvalid("landing_node_id", "落地不能是入口节点自己")
-		}
-		landing, found, err := s.repo.NodeByID(ctx, in.LandingNodeID, false)
-		if err != nil {
-			return err
-		}
-		if !found {
-			return inventoryInvalid("landing_node_id", "落地节点不存在")
-		}
-		if landing.ServingStatus == NodeRetired {
-			return inventoryConflict("落地节点已退役")
-		}
-		if err := checkChainLinkable(g, landing); err != nil {
-			return err
+		var landing model.Node
+		if external == nil {
+			if in.LandingNodeID == g.EntryNodeID {
+				return inventoryInvalid("landing_node_id", "落地不能是入口节点自己")
+			}
+			l, found, err := s.repo.NodeByID(ctx, in.LandingNodeID, false)
+			if err != nil {
+				return err
+			}
+			if !found {
+				return inventoryInvalid("landing_node_id", "落地节点不存在")
+			}
+			if l.ServingStatus == NodeRetired {
+				return inventoryConflict("落地节点已退役")
+			}
+			if err := checkChainLinkable(g, l); err != nil {
+				return err
+			}
+			landing = l
 		}
 		members, err := s.repo.ChainMembersByGroup(ctx, groupID)
 		if err != nil {
@@ -470,14 +497,16 @@ func (s *Service) AddChainMember(ctx context.Context, groupID uuid.UUID, in Chai
 			return err
 		}
 		m := model.ChainMember{
-			GroupID: groupID, Code: code, LandingNodeID: in.LandingNodeID, Name: name,
+			GroupID: groupID, Code: code, LandingNodeID: in.LandingNodeID, ExternalOutbound: external, Name: name,
 			TrafficRateFactor: rate, Enabled: enabled, SortOrder: next,
 		}
 		if err := s.repo.InsertChainMember(ctx, &m); err != nil {
 			return chainMapDBErr(err)
 		}
-		if err := s.provisionChainLink(ctx, g, m, landing); err != nil {
-			return err
+		if external == nil {
+			if err := s.provisionChainLink(ctx, g, m, landing); err != nil {
+				return err
+			}
 		}
 		if m, _, err = s.repo.ChainMemberByID(ctx, m.ID, false); err != nil {
 			return err
@@ -485,7 +514,7 @@ func (s *Service) AddChainMember(ctx context.Context, groupID uuid.UUID, in Chai
 		created = m
 		if err := s.audit.Write(ctx, auditsvc.Event{
 			Action: "node.chain_member_add", ResourceType: "chain_group", ResourceID: &groupID,
-			Data: map[string]any{"code": m.Code, "landing_node_id": m.LandingNodeID},
+			Data: chainMemberAuditData(m),
 		}); err != nil {
 			return err
 		}
@@ -520,6 +549,14 @@ func (s *Service) PatchChainMember(ctx context.Context, id uuid.UUID, in ChainMe
 		}
 		rate = &r
 	}
+	var external *string
+	if in.External != nil {
+		v, err := validateChainExternal(*in.External)
+		if err != nil {
+			return ChainMember{}, err
+		}
+		external = &v
+	}
 	var out model.ChainMember
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		cur, found, err := s.repo.ChainMemberByID(ctx, id, true)
@@ -533,7 +570,16 @@ func (s *Service) PatchChainMember(ctx context.Context, id uuid.UUID, in ChainMe
 			return chainVersionConflict(cur.RowVersion)
 		}
 		upd := cur
+		if external != nil {
+			if cur.ExternalOutbound == nil {
+				return inventoryInvalid("external", "自己的落地不能改成外部落地，删掉后重新加")
+			}
+			upd.ExternalOutbound = external
+		}
 		if in.Name.Set {
+			if nameVal == nil && cur.ExternalOutbound != nil {
+				return inventoryInvalid("name", "外部落地要填名称")
+			}
 			upd.Name = nameVal
 		}
 		if rate != nil {
@@ -571,12 +617,12 @@ func (s *Service) PatchChainMember(ctx context.Context, id uuid.UUID, in ChainMe
 		}
 		if err := s.audit.Write(ctx, auditsvc.Event{
 			Action: "node.chain_member_update", ResourceType: "chain_group", ResourceID: &cur.GroupID,
-			Data: map[string]any{"code": cur.Code, "enabled": upd.Enabled, "traffic_rate_factor": upd.TrafficRateFactor.String(), "route_group_id": upd.RouteGroupID, "route_rules_off": splitRulesOff(upd.RouteRulesOff)},
+			Data: map[string]any{"code": cur.Code, "enabled": upd.Enabled, "traffic_rate_factor": upd.TrafficRateFactor.String(), "route_group_id": upd.RouteGroupID, "route_rules_off": splitRulesOff(upd.RouteRulesOff), "external": chainExternalAudit(upd.ExternalOutbound)},
 		}); err != nil {
 			return err
 		}
 		s.MarkLinesChanged(ctx)
-		if cur.Enabled != upd.Enabled || !sameUUIDPtr(cur.RouteGroupID, upd.RouteGroupID) || cur.RouteRulesOff != upd.RouteRulesOff {
+		if cur.Enabled != upd.Enabled || !sameUUIDPtr(cur.RouteGroupID, upd.RouteGroupID) || cur.RouteRulesOff != upd.RouteRulesOff || external != nil {
 			s.MarkConfigChanged(ctx)
 		}
 		return nil
@@ -617,7 +663,7 @@ func (s *Service) RemoveChainMember(ctx context.Context, id uuid.UUID, rowVersio
 		}
 		if err := s.audit.Write(ctx, auditsvc.Event{
 			Action: "node.chain_member_remove", ResourceType: "chain_group", ResourceID: &cur.GroupID,
-			Data: map[string]any{"code": cur.Code, "landing_node_id": cur.LandingNodeID},
+			Data: chainMemberAuditData(cur),
 		}); err != nil {
 			return err
 		}
@@ -702,4 +748,12 @@ func (s *Service) SetServerRole(ctx context.Context, id uuid.UUID, role string) 
 			Data: map[string]any{"from": srv.Role, "to": role},
 		})
 	})
+}
+
+// chainMemberAuditData 是加、删成员时审计记的内容：编号与落地节点，外部落地记类型与地址（不记口令）。
+func chainMemberAuditData(m model.ChainMember) map[string]any {
+	if m.ExternalOutbound != nil {
+		return map[string]any{"code": m.Code, "external": chainExternalAudit(m.ExternalOutbound)}
+	}
+	return map[string]any{"code": m.Code, "landing_node_id": m.LandingNodeID}
 }

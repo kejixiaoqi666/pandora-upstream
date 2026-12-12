@@ -3,6 +3,7 @@ package handler
 // 入口链式组的后台接口：组、成员、服务器角色。
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -16,18 +17,19 @@ import (
 )
 
 type chainMemberResponse struct {
-	ID                uuid.UUID  `json:"id"`
-	Code              int        `json:"code"`
-	LandingNodeID     uuid.UUID  `json:"landing_node_id"`
-	LinkNodeID        *uuid.UUID `json:"link_node_id"`
-	LinkPort          *int       `json:"link_port"`
-	Name              *string    `json:"name"`
-	TrafficRateFactor float64    `json:"traffic_rate_factor"`
-	Enabled           bool       `json:"enabled"`
-	SortOrder         int        `json:"sort_order"`
-	RouteGroupID      *uuid.UUID `json:"route_group_id"`
-	RouteRulesOff     []string   `json:"route_rules_off"`
-	RowVersion        int64      `json:"row_version"`
+	ID                uuid.UUID          `json:"id"`
+	Code              int                `json:"code"`
+	LandingNodeID     *uuid.UUID         `json:"landing_node_id"`
+	External          *chainExternalBody `json:"external"`
+	LinkNodeID        *uuid.UUID         `json:"link_node_id"`
+	LinkPort          *int               `json:"link_port"`
+	Name              *string            `json:"name"`
+	TrafficRateFactor float64            `json:"traffic_rate_factor"`
+	Enabled           bool               `json:"enabled"`
+	SortOrder         int                `json:"sort_order"`
+	RouteGroupID      *uuid.UUID         `json:"route_group_id"`
+	RouteRulesOff     []string           `json:"route_rules_off"`
+	RowVersion        int64              `json:"row_version"`
 }
 
 type chainGroupResponse struct {
@@ -72,20 +74,28 @@ type chainGroupPatchRequest struct {
 	RouteEnabled *bool   `json:"route_enabled"`
 }
 
+// chainExternalBody 是外部落地的出站：类型与 settings（口径同节点出站）。
+type chainExternalBody struct {
+	Type     string          `json:"type"`
+	Settings json.RawMessage `json:"settings"`
+}
+
 type chainMemberAddRequest struct {
-	LandingNodeID     uuid.UUID `json:"landing_node_id"`
-	Name              *string   `json:"name"`
-	TrafficRateFactor *float64  `json:"traffic_rate_factor"`
-	Enabled           *bool     `json:"enabled"`
+	LandingNodeID     uuid.UUID          `json:"landing_node_id"`
+	External          *chainExternalBody `json:"external"`
+	Name              *string            `json:"name"`
+	TrafficRateFactor *float64           `json:"traffic_rate_factor"`
+	Enabled           *bool              `json:"enabled"`
 }
 
 type chainMemberPatchRequest struct {
-	RowVersion        int64         `json:"row_version"`
-	Name              nodeOptString `json:"name"`
-	TrafficRateFactor *float64      `json:"traffic_rate_factor"`
-	Enabled           *bool         `json:"enabled"`
-	RouteGroupID      nodeOptString `json:"route_group_id"`
-	RouteRulesOff     *[]string     `json:"route_rules_off"`
+	RowVersion        int64              `json:"row_version"`
+	Name              nodeOptString      `json:"name"`
+	TrafficRateFactor *float64           `json:"traffic_rate_factor"`
+	Enabled           *bool              `json:"enabled"`
+	RouteGroupID      nodeOptString      `json:"route_group_id"`
+	RouteRulesOff     *[]string          `json:"route_rules_off"`
+	External          *chainExternalBody `json:"external"`
 }
 
 type chainReorderRequest struct {
@@ -97,8 +107,17 @@ type serverRoleRequest struct {
 }
 
 func chainMemberFrom(m service.ChainMember) chainMemberResponse {
+	var landing *uuid.UUID
+	if m.LandingNodeID != uuid.Nil {
+		id := m.LandingNodeID
+		landing = &id
+	}
+	var ext *chainExternalBody
+	if m.External != nil {
+		ext = &chainExternalBody{Type: m.External.Type, Settings: m.External.Settings}
+	}
 	return chainMemberResponse{
-		ID: m.ID, Code: m.Code, LandingNodeID: m.LandingNodeID, LinkNodeID: m.LinkNodeID, LinkPort: m.LinkPort,
+		ID: m.ID, Code: m.Code, LandingNodeID: landing, External: ext, LinkNodeID: m.LinkNodeID, LinkPort: m.LinkPort,
 		Name: m.Name, TrafficRateFactor: m.TrafficRateFactor.InexactFloat64(), Enabled: m.Enabled,
 		SortOrder: m.SortOrder, RouteGroupID: m.RouteGroupID, RouteRulesOff: m.RouteRulesOff, RowVersion: m.RowVersion,
 	}
@@ -225,7 +244,7 @@ func (h *Handler) addChainMember(c *gin.Context) {
 		return
 	}
 	m, err := h.svc.AddChainMember(c.Request.Context(), gid, service.ChainMemberInput{
-		LandingNodeID: req.LandingNodeID, Name: req.Name, TrafficRateFactor: chainRate(req.TrafficRateFactor), Enabled: req.Enabled,
+		LandingNodeID: req.LandingNodeID, External: chainExternalIn(req.External), Name: req.Name, TrafficRateFactor: chainRate(req.TrafficRateFactor), Enabled: req.Enabled,
 	})
 	if err != nil {
 		httpx.Fail(c, err)
@@ -257,6 +276,7 @@ func (h *Handler) patchChainMember(c *gin.Context) {
 		Enabled:           req.Enabled,
 		RouteGroup:        route,
 		RouteRulesOff:     req.RouteRulesOff,
+		External:          chainExternalIn(req.External),
 	})
 	if err != nil {
 		httpx.Fail(c, err)
@@ -338,4 +358,12 @@ func chainRouteGroupPatch(o nodeOptString) (service.OptionalUUID, error) {
 		return service.OptionalUUID{}, errs.Invalid(map[string]string{"route_group_id": "不是有效的路由组"})
 	}
 	return service.OptionalUUID{Set: true, Value: &id}, nil
+}
+
+// chainExternalIn 把请求里的外部落地转成 service 的输入；没给返回 nil。
+func chainExternalIn(b *chainExternalBody) *service.ChainExternal {
+	if b == nil {
+		return nil
+	}
+	return &service.ChainExternal{Type: b.Type, Settings: b.Settings}
 }

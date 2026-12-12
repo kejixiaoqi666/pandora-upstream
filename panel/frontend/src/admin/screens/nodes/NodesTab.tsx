@@ -81,7 +81,7 @@ export function NodesTab() {
   // 链式组的成员落地节点默认折叠进入口节点下面，不再平铺在列表里；「链式落地」开关可以把它们摊开
   const [showLanding, setShowLanding] = useState(false)
   const groupByEntry = useMemo(() => new Map((chains.data ?? []).map((g) => [g.entry_node_id, g])), [chains.data])
-  const landingIds = useMemo(() => new Set((chains.data ?? []).flatMap((g) => g.members.map((m) => m.landing_node_id))), [chains.data])
+  const landingIds = useMemo(() => new Set((chains.data ?? []).flatMap((g) => g.members.flatMap((m) => (m.landing_node_id ? [m.landing_node_id] : [])))), [chains.data])
   const nodeById = useMemo(() => new Map((list.data?.nodes ?? []).map((n) => [n.id, n])), [list.data?.nodes])
   const serverMode = !!list.data && list.data.total > list.data.nodes.length
   const serverQuery = useDebounced(serverSearchTerm(query, list.data?.nodes ?? []), SEARCH_DEBOUNCE_MS)

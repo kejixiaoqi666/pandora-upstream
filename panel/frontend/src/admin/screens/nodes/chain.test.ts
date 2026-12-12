@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { moveMember, moveTo, orderMembers, type ChainMember } from './chain'
 
-const member = (id: string): ChainMember => ({ id, code: 1, landing_node_id: `n-${id}`, link_node_id: null, link_port: null, name: null, traffic_rate_factor: 1, enabled: true, sort_order: 0, route_group_id: null, route_rules_off: [], row_version: 1 })
+const member = (id: string): ChainMember => ({ id, code: 1, landing_node_id: `n-${id}`, link_node_id: null, link_port: null, name: null, traffic_rate_factor: 1, enabled: true, sort_order: 0, route_group_id: null, route_rules_off: [], row_version: 1, external: null })
 
 describe('moveTo', () => {
   const ids = ['a', 'b', 'c', 'd']

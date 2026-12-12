@@ -287,7 +287,7 @@ test('L4：输入框与按钮一组底边对齐、同高', async ({ browser }) =
   await page.route(/\/v1\/chain-groups(\?.*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     const now = new Date().toISOString()
-    const member = (code: number, i: number) => ({ id: `m${code}`, code, landing_node_id: 'x', link_node_id: null, link_port: null, name: null, traffic_rate_factor: 1, enabled: true, sort_order: i, route_group_id: null, route_rules_off: [], row_version: 1 })
+    const member = (code: number, i: number) => ({ id: `m${code}`, code, landing_node_id: 'x', link_node_id: null, link_port: null, name: null, traffic_rate_factor: 1, enabled: true, sort_order: i, route_group_id: null, route_rules_off: [], row_version: 1, external: null })
     await route.fulfill({ json: { groups: [{ id: 'g1', name: '入口', entry_node_id: 'x', link_protocol: 'ss2022', enabled: true, route_enabled: false, route_note: '', route_exits: [], row_version: 1, members: [6, 7].map(member), created_at: now, updated_at: now }] } })
   })
   const bad: string[] = []

@@ -62,12 +62,23 @@ func applyChainSections(docs []NodeConfigDoc, entries map[uuid.UUID][]repo.Chain
 		routes := make([]any, 0, len(rows))
 		var failed error
 		for _, r := range rows {
+			tag := "chain-" + strconv.Itoa(r.Code)
+			if r.External != nil {
+				// 外部落地：出站直接用管理员填的（已按 chain_external.go 校验）；坏数据跳过这个成员，别的照常
+				ext := parseChainExternal(r.External)
+				if ext == nil {
+					continue
+				}
+				members = append(members, map[string]any{"code": r.Code})
+				outs = append(outs, map[string]any{"tag": tag, "type": ext.Type, "settings": ext.Settings})
+				routes = append(routes, map[string]any{"outbound": tag, "matcher": map[string]any{"chain_code": r.Code}})
+				continue
+			}
 			pw, perr := chainLinkPassword(d, r.LinkNodeID)
 			if perr != nil {
 				failed = perr
 				break
 			}
-			tag := "chain-" + strconv.Itoa(r.Code)
 			members = append(members, map[string]any{"code": r.Code})
 			outs = append(outs, map[string]any{"tag": tag, "type": "shadowsocks", "settings": map[string]any{
 				"server": r.Host, "server_port": r.LinkPort, "method": chainLinkCipher, "password": pw,

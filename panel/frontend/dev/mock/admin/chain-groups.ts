@@ -19,7 +19,7 @@ const notFound = () => err(404, 'not_found', '资源不存在或无权访问')
 interface Member {
   id: string
   code: number
-  landing_node_id: string
+  landing_node_id: string | null
   link_node_id: string | null
   link_port: number | null
   name: string | null
@@ -29,6 +29,8 @@ interface Member {
   route_group_id: string | null
   route_rules_off: string[]
   row_version: number
+  /** 外部落地（00230）：没有落地节点与链路 */
+  external: { type: string; settings: Record<string, unknown> } | null
 }
 interface Group {
   id: string
@@ -69,6 +71,7 @@ function seedGroup(): Group {
     route_group_id: route,
     route_rules_off: [],
     row_version: 2,
+    external: null,
   })
   const members = [
     member(1, '香港 05 · 落地', '高级 | 香港极速 01', 1, 30101, hk!.id),
@@ -76,6 +79,7 @@ function seedGroup(): Group {
     member(3, '东京 05 · 落地', '高级 | 日本极速 01', 1, 30103, jp!.id),
     member(4, '新加坡 05 · 落地', null, 2, 30104, null),
     member(6, '台北 05 · 落地', '高级 | 台湾极速 01', 1, null, null, false),
+    { ...member(7, '台北 05 · 落地', '高级 | 韩国外部 01', 1, null, null), landing_node_id: null, external: { type: 'shadowsocks', settings: { server: 'kr.example.com', server_port: 8388, method: '2022-blake3-aes-128-gcm', password: 'mock' } } },
   ].map((m, i) => ({ ...m, sort_order: i }))
   return {
     id: nextId('c0a1'),
@@ -86,7 +90,7 @@ function seedGroup(): Group {
     route_enabled: true,
     row_version: 3,
     members,
-    next_code: 7,
+    next_code: 8,
     created_at: at,
     updated_at: at,
     route_exits: [
@@ -114,7 +118,34 @@ const strict = (body: Record<string, unknown> | null, allowed: string[]): MockRe
   return extra ? err(400, 'bad_request', `请求体包含未知字段 "${extra}"`) : null
 }
 
+/** 外部出站（同 Go validateChainExternal 的粗校验：类型、地址、端口；细节以后端为准） */
+const EXTERNAL_TYPES: Record<string, string> = { shadowsocks: 'shadowsocks', ss: 'shadowsocks', socks: 'socks', socks5: 'socks', http: 'http' }
+function parseExternal(v: unknown): Member['external'] | string {
+  const o = v as { type?: unknown; settings?: unknown } | null
+  const type = typeof o?.type === 'string' ? EXTERNAL_TYPES[o.type.toLowerCase()] : undefined
+  if (!type) return '类型不支持，入口节点只能拨 shadowsocks、socks、http'
+  const st = o!.settings as Record<string, unknown> | null
+  if (!st || typeof st !== 'object' || Array.isArray(st)) return 'settings 要是 JSON 对象'
+  if (typeof st.server !== 'string' || !st.server.trim()) return '缺少 server'
+  if (typeof st.server_port !== 'number' || !Number.isInteger(st.server_port) || st.server_port < 1 || st.server_port > 65535) return '端口要在 1 到 65535 之间'
+  return { type, settings: st }
+}
+
 const validFactor = (v: unknown): v is number => typeof v === 'number' && v > 0 && Math.round(v * 100) / 100 === v
+
+function addExternal(g: Group, body: Record<string, unknown>): MockResult {
+  if (body.landing_node_id) return invalid({ external: '外部落地不能同时选落地节点' })
+  const name = typeof body.name === 'string' ? body.name.trim() : ''
+  if (!name) return invalid({ name: '外部落地要填名称' })
+  const ext = parseExternal(body.external)
+  if (typeof ext === 'string') return invalid({ external: ext })
+  if (g.members.length >= 50) return invalid({ external: '一个组最多 50 个落地' })
+  const factor = body.traffic_rate_factor === undefined ? 1 : body.traffic_rate_factor
+  if (!validFactor(factor)) return invalid({ traffic_rate_factor: '倍率要大于 0，最多两位小数' })
+  const m: Member = { id: nextId('c0b2'), code: g.next_code++, landing_node_id: null, link_node_id: null, link_port: null, name, traffic_rate_factor: factor, enabled: body.enabled !== false, sort_order: g.members.length, route_group_id: null, route_rules_off: [], row_version: 1, external: ext }
+  g.members.push(m)
+  return { status: 201, body: m as unknown as Json }
+}
 
 export const chainGroupsModule: MockModule = {
   routes: {
@@ -176,8 +207,9 @@ export const chainGroupsModule: MockModule = {
         const g = groups.find((x) => x.id === ctx.params.id)
         if (!g) return notFound()
         const body = await ctx.body()
-        const bad = strict(body, ['landing_node_id', 'name', 'traffic_rate_factor', 'enabled'])
+        const bad = strict(body, ['landing_node_id', 'external', 'name', 'traffic_rate_factor', 'enabled'])
         if (bad) return bad
+        if (body!.external != null) return addExternal(g, body!)
         const landing = typeof body!.landing_node_id === 'string' ? body!.landing_node_id : ''
         if (!landing) return invalid({ landing_node_id: '请选择落地节点' })
         if (landing === g.entry_node_id) return invalid({ landing_node_id: '入口节点不能同时当落地' })
@@ -198,6 +230,7 @@ export const chainGroupsModule: MockModule = {
           route_group_id: null,
           route_rules_off: [],
           row_version: 1,
+          external: null,
         }
         g.members.push(m)
         return { status: 201, body: m as unknown as Json }
@@ -221,9 +254,18 @@ export const chainGroupsModule: MockModule = {
       const m = groups.flatMap((g) => g.members).find((x) => x.id === ctx.params.id)
       if (!m) return reply(ctx, notFound())
       const body = await ctx.body()
-      const bad = strict(body, ['row_version', 'name', 'traffic_rate_factor', 'enabled', 'route_group_id', 'route_rules_off'])
+      const bad = strict(body, ['row_version', 'name', 'traffic_rate_factor', 'enabled', 'route_group_id', 'route_rules_off', 'external'])
       if (bad) return reply(ctx, bad)
       if (body!.row_version !== m.row_version) return reply(ctx, err(409, 'conflict', '别人刚改过，请载入最新'))
+      // 外部出站（同 Go）：只有外部成员能改；外部成员名称必填
+      let ext = m.external
+      if (body!.external != null) {
+        if (!m.external) return reply(ctx, invalid({ external: '自己的落地不能改成外部落地，删掉后重新加' }))
+        const got = parseExternal(body!.external)
+        if (typeof got === 'string') return reply(ctx, invalid({ external: got }))
+        ext = got
+      }
+      if (m.external && 'name' in body! && !(typeof body!.name === 'string' && body!.name.trim())) return reply(ctx, invalid({ name: '外部落地要填名称' }))
       // 路由组（同 Go checkRouteGroupExists：要存在；null = 不选）先校验再写
       const rg = body!.route_group_id
       if ('route_group_id' in body! && rg !== null && (typeof rg !== 'string' || !routeGroups.some((r) => r.id === rg))) return reply(ctx, invalid({ route_group_id: '路由组不存在' }))
@@ -250,6 +292,7 @@ export const chainGroupsModule: MockModule = {
         m.traffic_rate_factor = body!.traffic_rate_factor
       }
       if (typeof body!.enabled === 'boolean') m.enabled = body!.enabled
+      m.external = ext
       m.row_version += 1
       ctx.send(200, memberView(m) as unknown as Json)
     },

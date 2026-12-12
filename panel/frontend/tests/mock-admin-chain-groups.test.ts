@@ -63,6 +63,21 @@ describe('mock api · admin chain groups', () => {
     expect((await call('GET', `/v1/chain-groups/${g.id}`)).status).toBe(404)
   })
 
+  it('adds an external landing without a landing node and only lets external members change it', async () => {
+    const g = chainGroupSchema.parse(await (await call('POST', '/v1/chain-groups', { name: '外部测试', entry_node_id: 'entry-ext' }, true)).json())
+    const ext = { type: 'socks5', settings: { server: 'a.example', server_port: 1080 } }
+    expect((await call('POST', `/v1/chain-groups/${g.id}/members`, { external: ext }, true)).status).toBe(422) // 没名称
+    expect((await call('POST', `/v1/chain-groups/${g.id}/members`, { external: { type: 'vless', settings: {} }, name: 'x' }, true)).status).toBe(422)
+    const m = chainMemberSchema.parse(await (await call('POST', `/v1/chain-groups/${g.id}/members`, { external: ext, name: '外部甲' }, true)).json())
+    expect([m.landing_node_id, m.link_port, m.external?.type]).toEqual([null, null, 'socks'])
+    const inner = chainMemberSchema.parse(await (await call('POST', `/v1/chain-groups/${g.id}/members`, { landing_node_id: 'landing-ext' }, true)).json())
+    expect(inner.external).toBeNull()
+    expect((await call('PATCH', `/v1/chain-members/${inner.id}`, { row_version: inner.row_version, external: ext })).status).toBe(422)
+    expect((await call('PATCH', `/v1/chain-members/${m.id}`, { row_version: m.row_version, name: null })).status).toBe(422)
+    const moved = chainMemberSchema.parse(await (await call('PATCH', `/v1/chain-members/${m.id}`, { row_version: m.row_version, external: { type: 'http', settings: { server: 'b.example', server_port: 8080 } } })).json())
+    expect([moved.external?.type, moved.external?.settings.server]).toEqual(['http', 'b.example'])
+  })
+
   it('sets a server role and rejects unknown roles', async () => {
     expect((await call('PUT', '/v1/servers/s1/role', { role: 'entry' })).status).toBe(200)
     expect((await call('PUT', '/v1/servers/s1/role', { role: 'bogus' })).status).toBe(422)

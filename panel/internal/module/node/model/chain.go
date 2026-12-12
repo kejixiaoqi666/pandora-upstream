@@ -40,10 +40,13 @@ func (ChainGroup) TableName() string { return "chain_groups" }
 
 // ChainMember 是 chain_members 表的一行：组内一个落地。Code 组内唯一、只增不回收，与排序无关。
 type ChainMember struct {
-	ID                uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
-	GroupID           uuid.UUID       `gorm:"column:group_id;type:uuid"`
-	Code              int             `gorm:"column:code"`
-	LandingNodeID     uuid.UUID       `gorm:"column:landing_node_id;type:uuid"`
+	ID      uuid.UUID `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
+	GroupID uuid.UUID `gorm:"column:group_id;type:uuid"`
+	Code    int       `gorm:"column:code"`
+	// LandingNodeID 是自己的落地节点；外部成员（迁移 00230）为零值，库里是 NULL。
+	LandingNodeID uuid.UUID `gorm:"column:landing_node_id;type:uuid"`
+	// ExternalOutbound 是外部落地的出站 JSON（{"type","settings"}），与 LandingNodeID 二选一；空 = 自己的落地。
+	ExternalOutbound  *string         `gorm:"column:external_outbound;type:jsonb"`
 	LinkNodeID        *uuid.UUID      `gorm:"column:link_node_id;type:uuid"`
 	LinkPort          *int            `gorm:"column:link_port"`
 	Name              *string         `gorm:"column:name"`

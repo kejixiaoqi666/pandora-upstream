@@ -46,6 +46,14 @@ func TestDeliverableNodesChainPG(t *testing.T) {
 		t.Fatalf("应只出两条成员线路（乙在前），实际 %+v", got)
 	}
 
+	// 外部落地成员（没有落地节点）：也出一条线路，名字用成员名
+	e.mustExec(t, ctx, `INSERT INTO chain_members (group_id, code, name, external_outbound, sort_order)
+		VALUES (?, 3, '外部丙', '{"type":"socks","settings":{"server":"x.example","server_port":1080}}', 3)`, gid)
+	if got := lines(); len(got) != 3 || got[2] != (line{"外部丙", 3}) {
+		t.Fatalf("外部成员应排在最后出一条线路，实际 %+v", got)
+	}
+	e.mustExec(t, ctx, `DELETE FROM chain_members WHERE group_id = ? AND code = 3`, gid)
+
 	// 停用一个成员
 	e.mustExec(t, ctx, `UPDATE chain_members SET enabled = false WHERE group_id = ? AND code = 2`, gid)
 	if got := lines(); len(got) != 1 || got[0].code != 1 {

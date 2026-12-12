@@ -6,6 +6,7 @@ import { Button, Checkbox, ConfirmModal, Empty, Input, Menu, Modal, QueryView, S
 import { EmptyArt, PageActions, StatusDot } from '../../kit'
 import { formatDateTime } from '../../../core/format'
 import { CHAIN_LINK_LABEL, CHAIN_LINK_PROTOCOLS, ROUTE_EXIT_LABEL, type RouteExit, chainGroupSchema, memberRoutePatch, memberLabel, parseFactor, chainMemberSchema, type ChainGroup, type ChainLinkProtocol, type ChainMember } from './chain'
+import { ChainExternalAdd } from './ChainExternalAdd'
 import { ChainMemberList } from './ChainMembers'
 import x from './infra.module.css'
 import css from './nodes.module.css'
@@ -118,8 +119,9 @@ function Members({ group: g, nodeById, allNodes, entryIds }: { group: ChainGroup
   const addIntent = useIntentKey()
   const [pick, setPick] = useState('')
   const [removing, setRemoving] = useState<ChainMember | null>(null)
+  const [importing, setImporting] = useState(false)
 
-  const used = new Set(g.members.map((m) => m.landing_node_id))
+  const used = new Set(g.members.flatMap((m) => (m.landing_node_id ? [m.landing_node_id] : [])))
   const candidates = allNodes.filter((n) => n.serving_status !== 'retired' && !used.has(n.id) && !entryIds.has(n.id))
 
   const add = useMutation({
@@ -153,10 +155,14 @@ function Members({ group: g, nodeById, allNodes, entryIds }: { group: ChainGroup
         <Button variant="secondary" busy={add.isPending} disabled={!pick} onClick={() => add.mutate(pick)}>
           加入
         </Button>
+        <Button variant="text" onClick={() => setImporting(true)}>
+          导入外部落地
+        </Button>
       </div>
+      {importing && <ChainExternalAdd group={g} onClose={() => setImporting(false)} />}
       <ConfirmModal
         open={removing !== null}
-        title={`移除落地「${removing ? memberLabel(removing, nodeById.get(removing.landing_node_id)?.name) : ''}」？`}
+        title={`移除落地「${removing ? memberLabel(removing, removing.landing_node_id ? nodeById.get(removing.landing_node_id)?.name : undefined) : ''}」？`}
         body="订阅里这条线路消失；它的编号不再复用。"
         confirmLabel="移除"
         tone="danger"
