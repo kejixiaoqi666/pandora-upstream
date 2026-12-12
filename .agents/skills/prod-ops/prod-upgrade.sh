@@ -30,8 +30,7 @@
 # 6 夜里不开始（面板照 release.sh night，节点 22:40 到 08:00 不开新的一步）；7 节点取样不够 30 分钟（按输出的分钟数再 apply）；
 # 8 计划锁定的版本变了，什么都没动：重新出计划给用户确认；9 计划有阻塞（打印了原因，没出计划号）；64 用法。
 #
-# 运维项目的 NODE_SKIP_IDS（服务器 id）是持续排除：出计划时当作已在暂不升名单里，apply 时补进面板机（面板 apply 在 deploy.sh 之前），
-# unskip 不动它们（先从项目环境变量里删）。面板 apply 在 deploy.sh 之前先把本检出的 node-round.sh 推上面板机。
+# 持续排除只有面板机上的暂不升名单一处（skip、unskip，或计划的 --except）。面板 apply 在 deploy.sh 之前先把本检出的 node-round.sh 推上面板机。
 # 先跑 connect.sh（root）。面板升级照 prod-ops「发布」先把检出切到目标版本的标签。计划存在本 orb 的
 # PANDORA_PROD_UPGRADE_STATE（缺省 .amp/in/orb-backup/prod-upgrade/），升级的记录在面板机上（node-round.sh 的 history.tsv、
 # upgrade.sh 的历史），换 orb 不丢。
@@ -100,19 +99,9 @@ load_prod() {
 }
 name_of() { awk -F '\t' -v id="$1" '$1 == id { print $2; f = 1 } END { if (!f) print substr(id, 1, 8) }' <<<"$SERVERS"; }
 names_of() { local id out=(); for id in $(tr ',' ' ' <<<"$1"); do out+=("$(name_of "$id")"); done; local IFS='、'; printf '%s' "${out[*]}"; }
-# 运维项目的 NODE_SKIP_IDS（空格或逗号分隔的服务器 id）：xiaobai 定的持续排除。apply 时补进面板机的暂不升名单（sync_skip），
-# 出计划时与面板机上的名单一起算
-env_skip() { local raw="${NODE_SKIP_IDS:-}"; printf '%s\n' ${raw//,/ } | grep -E "$uuid_re" || true; }
-skip_list() { { tr ',' '\n' <<<"${R[SKIP_IDS]:-}"; env_skip; } | grep -E "$uuid_re" | awk '!seen[$0]++' || true; }
+skip_list() { tr ',' '\n' <<<"${R[SKIP_IDS]:-}" | grep -E "$uuid_re" || true; }
 kind_name() { case "$1" in manual) echo 点名升级 ;; catchup) echo 补升 ;; *) echo 自动放量 ;; esac; }
 freeze_desc() { printf '%s %s（冻结号 %s%s）' "${R[FREEZE_KIND]:-?}" "${R[FREEZE_VERSION]:-}" "${R[FREEZE_ID]:-?}" "${R[FREEZE_REASON]:+，${R[FREEZE_REASON]}}"; }
-sync_skip() { # [计划里记下的排除，逗号分隔]：与现在的 NODE_SKIP_IDS 并起来写
-  local ids
-  ids="$( { env_skip; tr ',' '\n' <<<"${1:-}"; } | grep -E "$uuid_re" | awk '!seen[$0]++' || true)"
-  [ -n "$ids" ] || return 0
-  printf '%s\n' "$ids" | round_sh skip add "$thread_ref" "'运维项目 NODE_SKIP_IDS'" >/dev/null || die "写不进暂不升名单（NODE_SKIP_IDS）"
-  say "暂不升名单：已含运维项目 NODE_SKIP_IDS 的 $(grep -c . <<<"$ids") 台"
-}
 
 # resolve <名字或 id>…：打印 id，一行一个（去重）。id 要在列表里；名字先全等、再按包含（不分大小写）只认唯一的一台
 resolve() {
@@ -273,10 +262,7 @@ node_blocks() {
 }
 failed_count() { tr ',' '\n' <<<"${R[FAILED_SERIALS]:-}" | grep -cx "$MAN_SERIAL" || true; }
 except_note() {
-  local e
   [ -z "$1" ] || printf '%s（写进暂不升名单：自动的轮次也一直跳过，unskip 才放开）' "$(names_of "$1")"
-  e="$(env_skip | paste -sd, -)"
-  [ -z "$e" ] || printf '%s持续排除 %s（运维项目 NODE_SKIP_IDS）' "${1:+；}" "$(names_of "$e")"
 }
 
 plan_nodes() {
@@ -296,9 +282,6 @@ plan_nodes() {
   load_prod; load_round
   except=''
   [ ${#excepts[@]} = 0 ] || except="$(resolve "${excepts[@]}" | paste -sd, -)"
-  # 计划记下全部排除（用户给的与运维项目的持续排除）：apply 时项目变量变了也照计划排除
-  local all_except
-  all_except="$( { tr ',' '\n' <<<"$except"; env_skip; } | grep -E "$uuid_re" | awk '!seen[$0]++' | paste -sd, - || true)"
   node_blocks
   serial_fails="$(failed_count)"
   local target="$MAN_VER（发版序号 $MAN_SERIAL，清单 ${MAN_SHA:0:12}）"
@@ -316,7 +299,7 @@ plan_nodes() {
     node_night && RISKS+=("现在是夜里，面板机 08:00 以后才开第 1 步")
     print_plan "全部节点交给面板机按轮次升" "$target" "$(grep -c . <<<"$others" || true) 台还没升：$(names_of "$(paste -sd, <<<"$others")")" \
       "$(except_note "$except")" "$([ -z "${R[PAUSE_AT]:-}" ] || echo '解除节点暂停自动开轮')"
-    finish_plan KIND=nodes-auto "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "EXCEPT=$all_except" "RETRY=$(tr -d '\n=' <<<"$retry")"
+    finish_plan KIND=nodes-auto "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "EXCEPT=$except" "RETRY=$(tr -d '\n=' <<<"$retry")"
     return
   fi
 
@@ -346,7 +329,7 @@ plan_nodes() {
   else after="其余 $(grep -c . <<<"$others") 台：点名升级收轮后面板机照常自动开轮按四步升（不想动就加 --hold-rest）"; fi
   print_plan "点名升级节点" "$target" "$(grep -c . <<<"$ids") 台：$(for id in $ids; do printf '%s（%s → %s）、' "$(name_of "$id")" "$(awk -F '\t' -v id="$id" '$1 == id { print $4 }' <<<"$SERVERS")" "$MAN_VER"; done | sed 's/、$//')" \
     "$(except_note "$except")" "$after"
-  finish_plan KIND=nodes "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "IDS=$(paste -sd, <<<"$ids")" "EXCEPT=$all_except" "HOLD_REST=$hold_rest"
+  finish_plan KIND=nodes "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "IDS=$(paste -sd, <<<"$ids")" "EXCEPT=$except" "HOLD_REST=$hold_rest"
 }
 
 #--- plan panel ---
@@ -428,7 +411,7 @@ plan_panel() {
   [ "$mode" = upgrade ] || RISKS+=("走 install（改了单元、nginx 或 geoip）：出事自动装回上一版")
   print_plan "面板升级" "$target（$arch 包 ${sums:0:12}，标签提交 ${tag_commit:0:12}）" \
     "面板 $PANEL_VER → $target（deploy.sh $mode，先加密备份，观察 5 分钟，不健康自动回滚）" "" "$after"
-  finish_plan KIND=panel "FROM=$PANEL_VER" "VERSION=$target" "COMMIT=$tag_commit" "SUMS=$sums" "API=$(control_api)" "ARCH=$arch" "EXCEPT=$(env_skip | paste -sd, -)" "MODE=$mode" "GUARD=$secs" \
+  finish_plan KIND=panel "FROM=$PANEL_VER" "VERSION=$target" "COMMIT=$tag_commit" "SUMS=$sums" "API=$(control_api)" "ARCH=$arch" "MODE=$mode" "GUARD=$secs" \
     "HOLD=$hold"
 }
 
@@ -446,10 +429,11 @@ apply_panel() {
   sums="$(sums_digest "$v" "$(kv "$p" ARCH)")"
   [ -z "$(kv "$p" API)" ] || [ "$(kv "$p" API)" = "$(control_api)" ] || changed "控制接口版本变了（出计划时 $(kv "$p" API)，现在的检出是 $(control_api)）"
   [ "$sums" = "$(kv "$p" SUMS)" ] || changed "$v 的发布包摘要变了（${sums:-读不到}，计划里是 $(kv "$p" SUMS | cut -c1-12)）"
-  # 面板升级之前先把本检出（目标版本）的 node-round.sh 推上面板机、补上持续排除：面板的守护期一过，开轮的是新脚本，
-  # 认得暂不升名单与暂停（旧脚本不认，会把要跳过的也升了）。面板的变更标记在时谁都不开轮，这两步在 deploy.sh 之前做完就来得及
+  # 旧脚本出的面板计划带着 NODE_SKIP_IDS 的排除（EXCEPT），新脚本不再替它写暂不升名单：重新出计划，免得静默漏排除
+  [ -z "$(kv "$p" EXCEPT)" ] || changed "计划是旧脚本出的、带着运维项目的持续排除（NODE_SKIP_IDS 已删，排除改用 skip）"
+  # 面板升级之前先把本检出（目标版本）的 node-round.sh 推上面板机：面板的守护期一过，开轮的是新脚本，
+  # 认得暂不升名单与暂停（旧脚本不认，会把要跳过的也升了）。面板的变更标记在时谁都不开轮，在 deploy.sh 之前做完就来得及
   push_round
-  sync_skip "$(kv "$p" EXCEPT)"
   if [ -n "$(kv "$p" HOLD)" ]; then
     round_sh pause set "$thread_ref" "'面板先升，节点先不动'" >/dev/null || die "设不上节点暂停自动开轮"
     say "节点暂停自动开轮：已设（resume 或 plan nodes all 解除）"
@@ -512,9 +496,6 @@ wait_manual() {
 apply_nodes() {
   local p=$1 ids rc=0 except hold
   ids="$(kv "$p" IDS)" except="$(kv "$p" EXCEPT)" hold="$(kv "$p" HOLD_REST)"
-  # 运维项目的持续排除跟着开轮一起写（点名点到它的，出计划时就阻塞了）
-  # 与点名重叠时面板机持锁拒绝（node-round.sh manual 退 64），什么都不改
-  except="$( { tr ',' '\n' <<<"$except"; env_skip; } | grep -E "$uuid_re" | awk '!seen[$0]++' | paste -sd, - || true)"
   load_prod; load_round
   check_node_pin "$p"
   # 排除与「其余先不动」交给面板机在同一次持锁开轮里做：版本核对、取样、锁都过了才改，开不成什么都不改
@@ -547,7 +528,6 @@ apply_nodes_auto() {
   check_node_pin "$p"
   [ "${R[ROUND]:-}" != active ] || die "已有一轮在进行：status 看"
   retry="$(kv "$p" RETRY)" except="$(kv "$p" EXCEPT)"
-  except="$( { tr ',' '\n' <<<"$except"; env_skip; } | grep -E "$uuid_re" | awk '!seen[$0]++' | paste -sd, - || true)"
   # 在面板机上持锁开轮、锁定计划的这一版（--pin），排除与解除暂停在开成之后才生效；夜里也开，面板机 08:00 以后开第 1 步
   if [ -n "$retry" ]; then
     printf '%s' "$retry" | ssh prod "cat >$tool/.retry" || die "传不上重试原因"
@@ -636,8 +616,6 @@ cmd_unskip() {
   load_prod; load_round
   local ids
   ids="$(resolve "$@")"
-  ! grep -qxF -f <(env_skip | grep . || echo x) <<<"$ids" \
-    || die "$(names_of "$(grep -xF -f <(env_skip) <<<"$ids" | paste -sd, -)") 在运维项目的 NODE_SKIP_IDS 里（xiaobai 定的持续排除）：先从项目环境变量里删掉，再 unskip"
   printf '%s\n' "$ids" | round_sh "skip del" >/dev/null || die "移不出暂不升名单"
   say "结论：$(names_of "$(paste -sd, <<<"$ids")") 移出暂不升名单；自动的轮次以后照常挑它们"
 }

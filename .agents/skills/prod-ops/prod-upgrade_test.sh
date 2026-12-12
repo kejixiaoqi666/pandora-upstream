@@ -151,30 +151,6 @@ rc=0; run apply p1234 || rc=$?; [ "$rc" = 8 ] && grep -q '出计划时生产是 
 printf 'CREATED=%s\nKIND=panel\n' "$(( $(date +%s) - 8000 ))" >"$W/plans/p5678.env"
 rc=0; run apply p5678 || rc=$?; [ "$rc" = 1 ] && grep -q '超过两小时' "$W/out" || fail "7: 过期的计划应拒绝：$rc"
 
-# 8. 运维项目的 NODE_SKIP_IDS（曼谷）：出计划时当作已排除、点名它就阻塞；apply 开轮时写进面板机的暂不升名单；unskip 不动它
-NODE_ROUND_SANDBOX="$SB" bash "$NR" end ok >/dev/null 2>&1 || true
-rm -f "$G/skip.tsv" "$G/pause.env"; fleet_state
-export NODE_SKIP_IDS="$D"
-rc=0; run plan nodes 曼谷 || rc=$?
-[ "$rc" = 9 ] && grep -q '华为曼谷 在暂不升名单里' "$W/out" || fail "8: 点名 NODE_SKIP_IDS 里的应阻塞：$rc"
-run plan nodes all --retry '测试里记的失败' || fail "8: plan nodes all 应出计划"
-grep -q '范围：3 台还没升' "$W/out" && ! grep -q '范围：.*华为曼谷' "$W/out" && grep -q '排除：持续排除 华为曼谷' "$W/out" || fail "8: 范围不该含曼谷、排除里要写明"
-P8="$(plan_id)"
-# 出计划后项目变量没了：照计划排除
-unset NODE_SKIP_IDS; run apply "$P8" || fail "8: apply 应开轮"; export NODE_SKIP_IDS="$D"
-grep -q "^$D" "$G/skip.tsv" && [ "$(awk -F= '$1 == "KIND" { print $2 }' "$G/round.env")" = auto ] || fail "8: 开轮时应把曼谷写进暂不升名单"
-rc=0; run unskip 曼谷 || rc=$?
-[ "$rc" = 1 ] && grep -q 'NODE_SKIP_IDS' "$W/out" && grep -q "^$D" "$G/skip.tsv" || fail "8: unskip 不该动 NODE_SKIP_IDS 里的：$rc"
-# 出计划后才把点名的那台加进项目变量：面板机持锁拒绝，什么都不改
-NODE_ROUND_SANDBOX="$SB" bash "$NR" end ok >/dev/null 2>&1; NODE_ROUND_SANDBOX="$SB" bash "$NR" skip del <<<"$D" >/dev/null
-unset NODE_SKIP_IDS; fleet_state; run plan nodes 曼谷; P9="$(plan_id)"; [ -n "$P9" ] || fail "8: 没有项目变量时点名曼谷应出计划"
-export NODE_SKIP_IDS="$D"; : >"$W/events"
-rc=0; run apply "$P9" || rc=$?
-[ "$rc" != 0 ] && [ ! -e "$G/round.env" ] && [ ! -s "$W/events" ] && ! grep -q "^$D" "$G/skip.tsv" || fail "8: 点名与持续排除重叠应拒绝、什么都不改：$rc"
-unset NODE_SKIP_IDS
-# 没设项目变量时照常（set -u 下不报未绑定）
-run status || fail "8: 没有 NODE_SKIP_IDS 时 status 应正常"
-
 # 9. 冻结（面板自动回滚后 upgrade.sh 写的 freeze）：status 列出来；节点计划阻塞
 NODE_ROUND_SANDBOX="$SB" bash "$NR" end ok >/dev/null 2>&1 || true
 rm -f "$G/skip.tsv" "$G/pause.env"; fleet_state
