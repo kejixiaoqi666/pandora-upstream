@@ -1029,7 +1029,7 @@ keep_new() {
 }
 
 # 冻结闸：冻结时 upgrade、install 新版本拒绝，什么都不动（退出码 11）。PANDORA_UPGRADE_UNFREEZE 等于冻结号时放行：
-# deploy.sh 在 orb 里核过放行证据（unfreeze/<被冻结的版本> 标签：修复或撤销的提交要在这一版里，或误判说明）才给它
+# deploy.sh 在 orb 里核过放行证据（unfreeze/<被冻结的版本>-<冻结号> 标签：修复或撤销的提交要在这一版里，或误判说明）才给它
 UNFREEZE_OK=""
 freeze_gate() {
   [ -f "$FREEZE" ] || return 0

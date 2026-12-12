@@ -811,7 +811,7 @@ SELECT pnp.pool_id, p.name
 
 **冻结**写在面板机 `/var/lib/pandora-upgrade/freeze`（KEY=VALUE：`kind`、`version`、`reason`、`at`、`unit`、`id`，巡检账号读得到）。冻结中 `upgrade`、`install` 比现在新的版本都拒绝（退出码 11，什么都不动）；回滚、重装现在这一版照做。节点轮次冻结中不开新轮、不开新的一步。健康巡检每轮告警、心跳带 `freeze=`，交接插件打 `freeze/<版本>` 标签、不交冻结挡着的版本。
 
-**放行要证据**，在运维或开发 orb 里打附注标签 `unfreeze/<被冻结的版本>`，说明第一行严格是下面三种之一（`deploy.sh freeze-clear` 照这个格式打）：
+**放行要证据**，在运维 orb 里打附注标签 `unfreeze/<被冻结的版本>-<冻结号>`（冻结号是冻结记录的 `id`），说明第一行严格是下面三种之一、第二行是 `freeze-id=<冻结号>`（`deploy.sh freeze-clear` 只读面板机取冻结号，照这个格式打）。证据绑定这一次冻结：同一版解冻后再冻，冻结号变了，旧的 `unfreeze/` 放行不了，要重新给证据：
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑

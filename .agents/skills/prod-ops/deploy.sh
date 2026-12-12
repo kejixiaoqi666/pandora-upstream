@@ -24,7 +24,8 @@
 #   deploy.sh fault <版本> <原因>        确认了严重程序故障（业务复查、值班）：面板机持锁核对生产还是这一版，冻结，能无损回滚就回（2），
 #                                       不能就新版留着交运维（3）；生产已换版 8
 #   deploy.sh freeze-clear <被冻结的版本> fix|revert <提交> | misjudge <理由>
-#                                       放行证据：打附注标签 unfreeze/<版本>，说明第一行就是「fix <提交>」等，推到 origin。不碰生产。
+#                                       放行证据：只读面板机的冻结记录取冻结号，打附注标签 unfreeze/<版本>-<冻结号>，说明第一行就是
+#                                       「fix <提交>」等、第二行 freeze-id=<冻结号>，推到 origin。不改生产
 #                                       之后 upgrade、install 到含那个提交的版本（misjudge 时任何版本）才放行
 #   deploy.sh install <vX.Y.Z>          用这一版发布包的 install.sh 装它：改了单元、nginx、geoip 的新版（出事自动装回上一版），
 #                                       以及用 install.sh 升上来之后回到上一版（要退迁移时另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
@@ -44,9 +45,10 @@ repo="$(cd "$here/../../.." && pwd -P)"
 export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
 # 放行冻结的号只由下面 unfreeze_id 核过 unfreeze/ 标签后自己设，不收外面带来的（不然绕过了证据）
 unset PANDORA_UPGRADE_UNFREEZE
-case "${1:-}" in upgrade | rollback | install | status | ro-key | wait | judge | fault | freeze-clear) ;; *) sed -n '2,27p' "$0" >&2; exit 64 ;; esac
+case "${1:-}" in upgrade | rollback | install | status | ro-key | wait | judge | fault | freeze-clear) ;; *) sed -n '2,34p' "$0" >&2; exit 64 ;; esac
 
-# 放行证据只在 origin 的附注标签里：unfreeze/<被冻结的版本>，说明第一行严格是「fix <提交>」「revert <提交>」「misjudge <理由>」
+# 放行证据只在 origin 的附注标签里：unfreeze/<被冻结的版本>-<冻结号>，说明第一行严格是「fix <提交>」「revert <提交>」「misjudge <理由>」，
+# 第二行（说明正文）是 freeze-id=<冻结号>：同一版解冻后再冻，冻结号变了，旧证据放行不了
 # （交接插件与 release.sh frozen 按同一格式判；轻量标签、别的写法一律不算）
 if [ "$1" = freeze-clear ]; then
   ver="${2:-}" kind="${3:-}"; shift 3 2>/dev/null || true; arg="$*"
@@ -63,10 +65,16 @@ if [ "$1" = freeze-clear ]; then
     misjudge) line="misjudge $(printf '%s' "$arg" | tr '\n' ' ' | cut -c1-200)" ;;
     *) echo "deploy: 证据只认 fix、revert、misjudge" >&2; exit 64 ;;
   esac
-  [ -z "$(git -C "$repo" tag -l "unfreeze/$ver")" ] || { echo "deploy: 已有 unfreeze/$ver（标签只追加、不移动）" >&2; exit 1; }
-  git -C "$repo" tag -a "unfreeze/$ver" -m "$line" "refs/tags/$ver^{commit}"
-  git -C "$repo" push -q origin "refs/tags/unfreeze/$ver" || { git -C "$repo" tag -d "unfreeze/$ver" >/dev/null; echo "deploy: 推 unfreeze/$ver 失败" >&2; exit 1; }
-  echo "deploy: 已打 unfreeze/$ver：$line"
+  # 证据绑定这一次冻结（同一版解冻后再冻，旧证据不能放行新的冻结）：冻结号从面板机的冻结记录读，只读
+  fz="$(ssh prod 'cat /var/lib/pandora-upgrade/freeze 2>/dev/null' || true)"
+  [ "$(sed -n 's/^version=//p' <<<"$fz")" = "$ver" ] || { echo "deploy: 面板机现在没有冻结 $ver（冻结记录：$(sed -n 's/^version=//p' <<<"$fz")）" >&2; exit 1; }
+  fid="$(sed -n 's/^id=//p' <<<"$fz")"
+  [[ "$fid" =~ ^[A-Za-z0-9-]{1,60}$ ]] || { echo "deploy: 冻结记录里的冻结号认不出：$fid" >&2; exit 1; }
+  t="unfreeze/$ver-$fid"
+  [ -z "$(git -C "$repo" tag -l "$t")" ] || { echo "deploy: 已有 $t（标签只追加、不移动）" >&2; exit 1; }
+  git -C "$repo" tag -a "$t" -m "$line" -m "freeze-id=$fid" "refs/tags/$ver^{commit}"
+  git -C "$repo" push -q origin "refs/tags/$t" || { git -C "$repo" tag -d "$t" >/dev/null; echo "deploy: 推 $t 失败" >&2; exit 1; }
+  echo "deploy: 已打 $t：$line"
   exit 0
 fi
 # 冻结号能不能放行去装 $1 这一版：面板机的冻结记录 + origin 的 unfreeze/ 标签。能就打印冻结号
@@ -76,24 +84,27 @@ unfreeze_id() {
   [ -n "$fz" ] || return 1
   ver="$(sed -n 's/^version=//p' <<<"$fz")"; id="$(sed -n 's/^id=//p' <<<"$fz")"
   [[ "$ver" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 冻结记录里的版本认不出：$ver" >&2; return 1; }
-  # 证据只认 origin 上的标签：精确取到临时引用（本地自建、没推上去的同名标签不算），取不到就不放行
-  local ref="refs/unfreeze-check/$ver"
+  [[ "$id" =~ ^[A-Za-z0-9-]{1,60}$ ]] || { echo "deploy: 冻结记录里的冻结号认不出：$id" >&2; return 1; }
+  # 证据只认 origin 上绑定这一次冻结的标签 unfreeze/<版本>-<冻结号>：精确取到临时引用（本地自建、没推上去的不算），取不到就不放行
+  local ref="refs/unfreeze-check/$ver-$id"
   git -C "$repo" update-ref -d "$ref" 2>/dev/null || true
-  git -C "$repo" fetch -q --no-tags origin "+refs/tags/unfreeze/$ver:$ref" 2>/dev/null \
-    || { echo "deploy: 冻结中（$ver），origin 上取不到 unfreeze/$ver（没有放行证据，或连不上 origin）" >&2; return 1; }
-  [ "$(git -C "$repo" cat-file -t "$ref" 2>/dev/null)" = tag ] || { echo "deploy: 冻结中（$ver），unfreeze/$ver 不是附注标签" >&2; return 1; }
+  git -C "$repo" fetch -q --no-tags origin "+refs/tags/unfreeze/$ver-$id:$ref" 2>/dev/null \
+    || { echo "deploy: 冻结中（$ver，冻结号 $id），origin 上取不到 unfreeze/$ver-$id（没有这一次冻结的放行证据，或连不上 origin）" >&2; return 1; }
+  [ "$(git -C "$repo" cat-file -t "$ref" 2>/dev/null)" = tag ] || { echo "deploy: 冻结中（$ver），unfreeze/$ver-$id 不是附注标签" >&2; return 1; }
+  git -C "$repo" for-each-ref --format='%(contents:body)' "$ref" | grep -qx "freeze-id=$id" \
+    || { echo "deploy: unfreeze/$ver-$id 的说明里没有 freeze-id=$id" >&2; return 1; }
   git -C "$repo" fetch -q --no-tags origin "+refs/tags/$ver:refs/unfreeze-check/base-$ver" 2>/dev/null || true
   [ "$(git -C "$repo" rev-parse "$ref^{commit}" 2>/dev/null)" = "$(git -C "$repo" rev-parse "refs/unfreeze-check/base-$ver^{commit}" 2>/dev/null)" ] \
-    || { echo "deploy: unfreeze/$ver 指的不是 $ver 那一版" >&2; return 1; }
+    || { echo "deploy: unfreeze/$ver-$id 指的不是 $ver 那一版" >&2; return 1; }
   first="$(git -C "$repo" for-each-ref --format='%(contents:subject)' "$ref")"
   case "$first" in
     misjudge\ ?*) ;;
     fix\ * | revert\ *)
       c="${first#* }"
-      [[ "$c" =~ ^[0-9a-f]{7,40}$ ]] || { echo "deploy: unfreeze/$ver 写的提交不是提交号：$c" >&2; return 1; }
+      [[ "$c" =~ ^[0-9a-f]{7,40}$ ]] || { echo "deploy: unfreeze/$ver-$id 写的提交不是提交号：$c" >&2; return 1; }
       git -C "$repo" merge-base --is-ancestor "$c" "refs/tags/$target^{commit}" 2>/dev/null \
-        || { echo "deploy: 冻结中（$ver），$target 不含 unfreeze/$ver 写的 $c" >&2; return 1; } ;;
-    *) echo "deploy: unfreeze/$ver 的第一行不是 fix|revert <提交> 或 misjudge <理由>：$first" >&2; return 1 ;;
+        || { echo "deploy: 冻结中（$ver），$target 不含 unfreeze/$ver-$id 写的 $c" >&2; return 1; } ;;
+    *) echo "deploy: unfreeze/$ver-$id 的第一行不是 fix|revert <提交> 或 misjudge <理由>：$first" >&2; return 1 ;;
   esac
   [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
   printf '%s\n' "$id"
