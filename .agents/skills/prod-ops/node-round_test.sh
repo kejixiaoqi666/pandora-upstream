@@ -518,7 +518,38 @@ tail -n 1 "$G/history.tsv" | awk -F '\t' -v ids="$A,$D" '$3 == "manual" && $4 ==
   || fail "15c: history 应记下这次点名升级：$(cat "$G/history.tsv")"
 run status && grep -qx 'HIST_KIND=manual' "$W/out" || fail "15c: status 应带最近一次收轮：$(cat "$W/out")"
 tick; [ ! -e "$G/round.env" ] || fail '15c: 暂停着，点名升级收轮后也不该自己开轮'
+
+# 15c2. 一步每分钟至多发 SEND_BATCH 台（12-12 一次发 36 台撑爆面板内存）：剩下的下一分钟接着发，发完才等结局
+fleet_state; export NODE_ROUND_SEND_BATCH=1
+sin "manual T-x v9 9 $SHA" "$A" "$D" || fail "15c2: 点名升级应开：$(cat "$W/out")"
+tick; [ "$(fev)" = "upgrade $A" ] && [ -z "$(kv "$G/round.env" WAVE1_DONE)" ] || fail "15c2: 第一分钟只发 1 台：$(fev)；$(cat "$W/out")"
+tick; [ "$(fev)" = "upgrade $A
+upgrade $D" ] && [ -n "$(kv "$G/round.env" WAVE1_DONE)" ] || fail "15c2: 第二分钟发 D，都发完、都成功才记升完：$(fev)；$(cat "$G/round.env")"
+unset NODE_ROUND_SEND_BATCH; green 31; [ ! -e "$G/round.env" ] || fail "15c2: 绿满应收轮：$(cat "$W/out")"
 run pause clear; tick; [ "$(kv "$G/round.env" KIND)" = auto ] || fail "15c: 点名升级不写 last.env，清掉暂停后这个序号照常自动开轮：$(cat "$W/out")"
+# 15c3. 自动的轮次第 2 步发了一半（A 已发、还在途，D 没发），每一批之前再看：
+# 「先不动」与暂不升名单挡住没发的（记成不发，A 照等结局）；A 明确没升成就暂停、不发 D；面板的变更占着就下一分钟再发，接着发时重新拿变更标记
+midstep() {
+  drive_fresh; tick; tick; [ -n "$(kv "$G/round.env" WAVE1_DONE)" ] || fail "15c3: 第 1 步应升完：$(cat "$G/round.env")"
+  printf 'WAVE=2\nWAVE2_AT=%s\nWAVE2_SENT=%s\nWAVE2_DONE=\n' "$T" "$T" >>"$G/round.env"
+  printf '%s\n%s\n' "$A" "$D" >"$G/wave2"; printf '%s\tsent\n' "$A" >"$G/sent2.tsv"
+  jq --arg a "$A" '(.servers[] | select(.id == $a) | .last) = "sent" | .outcome[$a] = "stay"' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
+  : >"$W/fleet/events"; export NODE_ROUND_SEND_BATCH=1
+}
+midstep; run pause set T-x; tick
+[ -z "$(fev)" ] && [ "$(awk -F '\t' -v d="$D" '$1 == d { s = $2 } END { print s }' "$G/sent2.tsv")" = skip ] || fail "15c3: 先不动时不该接着发 D：$(fev)；$(cat "$G/sent2.tsv")"
+jq --arg a "$A" 'del(.outcome[$a])' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick
+[ -n "$(kv "$G/round.env" WAVE2_DONE)" ] || fail "15c3: A 有结局后这一步应升完（D 记成不发）：$(cat "$G/round.env")"
+run pause clear
+midstep; sin "skip add T-x" "$D"; tick
+[ -z "$(fev)" ] && grep -qx "$D"$'\tskip' "$G/sent2.tsv" || fail "15c3: 进了暂不升名单的不该接着发：$(fev)；$(cat "$G/sent2.tsv")"
+midstep; jq --arg a "$A" '.outcome[$a] = "failed"' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick
+[ -z "$(fev)" ] && grep -q '没升成' "$G/round.env" && [ "$(kv "$G/round.env" HOLD_WAVE)" = "$A" ] || fail "15c3: A 没升成应暂停、不发 D：$(fev)；$(cat "$G/round.env")"
+midstep; marker panel 1200; tick
+[ -z "$(fev)" ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "15c3: 面板的变更占着时不接着发、也不暂停：$(fev)；$(cat "$G/round.env")"
+rm -f "$M"; tick
+[ "$(fev)" = "upgrade $D" ] && [ "$(kv "$M" kind)" = node-wave ] || fail "15c3: 面板的变更完了应接着发 D，并重新拿变更标记：$(fev)；$(cat "$M" 2>&1)"
+unset NODE_ROUND_SEND_BATCH
 # 15e. 排除、其余先不动、解除暂停跟着开轮在同一次持锁里做：版本不对（8）什么都不改；名单丢了不拿上一轮的 .next 发；
 # 自动开轮也能锁定版本（--pin）
 primed 10:00; run pause set T-x; tick; run pause clear; SHA="$(sha256sum "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" | cut -c1-64)"

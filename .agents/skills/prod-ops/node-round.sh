@@ -78,7 +78,7 @@
 #
 # 推进（cmd_drive，tick 判完健康闸后；判坏、暂停时不推）：开轮后马上开第 1 步；之后第 1、2、4 步绿满 30 分钟、第 3 步升完满
 # 24 小时开下一步（夜里不开），第 4 步绿满或没有可升的了收轮；第 3 步有更新的节点端等着时绿满 30 分钟就收轮（解锁新包）。一步：拿变更标记（面板的变更没完就下一分钟再试）、记基线、
-# pandora fleet upgrade（一次至多 50 台），之后每分钟看 fleet servers 里每台的结局，都成功才 wave-done、放标记。
+# pandora fleet upgrade（每分钟至多 SEND_BATCH 台，发完为止），之后每分钟看 fleet servers 里每台的结局，都成功才 wave-done、放标记。
 # 出岔子记成暂停（HOLD_WHY，相关的服务器进 HOLD_WAVE，gate=hold 叫值班）：没下发（原因码）、没升成（failed、rolled_back、
 # timed_out）、20 分钟没结局、5 分钟连不上套接字（fleet 退 4：面板没在跑或正在重启，之前每分钟重试）、可升到的版本不是锁定的、
 # 读不出权限组。值班处理完那几台后 resume：这一步不再等它们，接着推。
@@ -107,6 +107,9 @@ REACH=1800 SKIP_AUTO_MIN=3 SKIP_AUTO_PCT=10 RECOVER=1800 RECOVER_POINTS=29 RECOV
 STEP_GREEN=30 WATCH_SECONDS=86400 BASE_POINTS=20 KEEP_HOURS=192 PROBE_BEFORE=10800 RESTART_GRACE=120
 # 推进：开步后 5 分钟还发不出去（连不上套接字）、20 分钟还等不到每台的结局（面板 13 分钟判超时）就暂停
 SEND_WAIT=300 OUTCOME_WAIT=1200
+# 一步里每分钟至多发几台（12-12：一次发 36 台，面板 6 秒后被 512M 内存上限杀掉；同时发 4 台时没事）
+SEND_BATCH=8
+[ -z "${NODE_ROUND_SANDBOX:-}" ] || SEND_BATCH="${NODE_ROUND_SEND_BATCH:-$SEND_BATCH}"
 
 die() { printf 'node-round: %s\n' "$1" >&2; exit "${2:-1}"; }
 # 沙盒里（用例、重放）可以用 NODE_ROUND_NOW 换「现在」；生产上一律是真时间
@@ -512,7 +515,7 @@ cmd_wave() {
     END { for (id in seen) printf "%s\t%s\t%s\t%s\t%s\t%s\n", id, run[id],
             (nu[id] ? u[id] / nu[id] : "-"), (nk[id] ? k[id] / nk[id] : "-"), (nx[id] ? x[id] / nx[id] : "-"), mach[id] }
   ' >"$DIR/base$n.tsv"
-  kv_set "$DIR/round.env" "WAVE=$n" "WAVE${n}_AT=$t" "WAVE${n}_DONE=" GREEN=0
+  kv_set "$DIR/round.env" "WAVE=$n" "WAVE${n}_AT=$t" "WAVE${n}_SENT=" "WAVE${n}_DONE=" GREEN=0
   [ ! -f "$DIR/gate.env" ] || kv_set "$DIR/gate.env" DUE_AT= GREEN=0
   echo "第 $n 步：$(printf '%s\n' "$ids" | wc -l) 台，基线 $points 个取样点"
 }
@@ -794,48 +797,74 @@ WHERE n.deleted_at IS NULL AND n.serving_status = 'active' AND n.server_id IS NO
     }' "$DIR/.servers" "$2" "$DIR/.pools"
 }
 
-# drive_send <n>：第 n 步还没下发的发出去，一次至多 50 台。sent<n>.tsv 一行一台「id Tab sent|skip|no:<原因码>」，后写的算数。
+# drive_send <n>：第 n 步还没下发的发出去，一次至多 SEND_BATCH 台，还有没发的返回 3。sent<n>.tsv 一行一台「id Tab sent|skip|no:<原因码>」，后写的算数。
 # 连不上套接字、还有没发出去的返回 3：这一分钟不看结局（已发的都成功不等于这一步升完）
 drive_send() {
-  local n=$1 todo rc out ids=() refused
-  # 补升下发前再看一次：「节点先不动」就不发；开轮后进了暂不升名单的记成这一步不发（skip）
-  if [ "$(kv "$DIR/round.env" KIND)" = catchup ]; then
-    [ ! -f "$DIR/pause.env" ] || { echo "推进：节点先不动，补升不发"; return 3; }
+  local n=$1 todo rc out ids=() refused kind
+  kind="$(kv "$DIR/round.env" KIND)"
+  # 每一批下发前再看一次（点名升级照名单发，不看这两样）：开轮后进了暂不升名单的记成这一步不发（skip）；「节点先不动」时
+  # 补升整个不发，自动的轮次把这一步还没发的记成不发（已发的照等结局、照判，留下的由之后的步升）
+  if [ "$kind" != manual ]; then
     skip_ids | grep -xF -f "$DIR/wave$n" | awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d) { print $1 "\tskip" }' "$DIR/sent$n.tsv" - >>"$DIR/sent$n.tsv" || true
+    if [ -f "$DIR/pause.env" ]; then
+      [ "$kind" != catchup ] || { echo "推进：节点先不动，补升不发"; return 3; }
+      awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d) { print $1 "\tskip" }' "$DIR/sent$n.tsv" "$DIR/wave$n" >>"$DIR/sent$n.tsv"
+      echo "推进：节点先不动，第 $n 步还没发的不发了"
+    fi
   fi
   # 冻结中不补发这一步还没发出去的（已发的照等结局）：返回 3，这一分钟不看结局
   if [ -f "$FREEZE" ] && [ -n "$(awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' "$DIR/sent$n.tsv" "$DIR/wave$n")" ]; then
     echo "推进：冻结中，第 $n 步还没发出去的先不发"; return 3
   fi
-  while :; do
-    todo="$(awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' "$DIR/sent$n.tsv" "$DIR/wave$n")"
-    [ -n "$todo" ] || break
-    mapfile -t ids < <(printf '%s\n' "$todo" | head -n 50)
+  todo="$(awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' "$DIR/sent$n.tsv" "$DIR/wave$n")"
+  if [ -n "$todo" ]; then
+    # 一分钟至多发 SEND_BATCH 台，剩下的下一分钟接着发（12-12 一次发 36 台后面板被内存上限杀掉、34 台没升成）；
+    # 中间健康闸判坏或暂停时 cmd_drive 不再进来，后面的就不发了。接着发之前：已发的有明确没升成的就暂停、不再往下发；
+    # 重新拿（续期）变更标记，面板的升级或回滚正占着就下一分钟再发（标记会在暂停、冻结、值班 resume 时放掉或到期）
+    if grep -q $'\tsent$' "$DIR/sent$n.tsv"; then
+      rc=0; fleet_servers || rc=$?
+      # 连不上套接字（面板正在重启）：下一分钟再看，面板一直起不来由心跳的面板健康告警
+      if [ "$rc" != 0 ]; then
+        [ "$rc" = 4 ] || drive_hold "第 $n 步接着发之前读不出服务器列表（pandora fleet servers 退出码 $rc：$(ferr)）"
+        return 3
+      fi
+      ! hold_bad "$n" || return 0
+    fi
+    rc=0; bash "$SELF" lease node-wave 25 "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" THREAD)" >/dev/null 2>"$DIR/.fleet.err" || rc=$?
+    if [ "$rc" = 6 ]; then echo "推进：第 $n 步这一分钟不接着发（$(ferr)）"; return 3; fi
+    [ "$rc" = 0 ] || { drive_hold "拿不到变更标记（node-round.sh lease 退出码 $rc：$(ferr)）"; return 0; }
+    mapfile -t ids < <(printf '%s\n' "$todo" | head -n "$SEND_BATCH")
     rc=0; out="$(fleet upgrade "${ids[@]}" 2>"$DIR/.fleet.err")" || rc=$?
     if [ "$rc" = 4 ]; then
-      # 面板没在跑或正在重启：下一分钟再发，5 分钟还发不出去才暂停
-      [ $(( $(now) - $(kv "$DIR/round.env" "WAVE${n}_AT") )) -lt "$SEND_WAIT" ] \
+      # 面板没在跑或正在重启：下一分钟再发，离上一批（或开步）5 分钟还发不出去才暂停
+      [ $(( $(now) - $(sent_at "$n") )) -lt "$SEND_WAIT" ] \
         || drive_hold "第 $n 步 5 分钟没发出去：连不上面板的本机运维套接字（$(ferr)）"
       return 3
     fi
     [ "$rc" = 0 ] || { drive_hold "第 $n 步下发失败（pandora fleet upgrade 退出码 $rc：$(ferr)）"; return 0; }
     printf '%s\n' "$out" | awk -F '\t' 'NF >= 2 && $1 ~ /^[0-9a-f-]{36}$/ {
       print $1 "\t" ($2 == "sent" ? "sent" : ($2 == "up_to_date" || $2 == "serial_not_newer" ? "skip" : "no:" $2)) }' >>"$DIR/sent$n.tsv"
+    kv_set "$DIR/round.env" "WAVE${n}_SENT=$(now)"
     # 面板的回应里没有这几台：不再重发（重发会碰上它们已在途的任务），交值班
     awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' "$DIR/sent$n.tsv" <(printf '%s\n' "${ids[@]}") | grep -q . \
       && { drive_hold "第 $n 步：面板的回应里少了几台（$(awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' "$DIR/sent$n.tsv" <(printf '%s\n' "${ids[@]}") | names)）"; return 0; }
-  done
+  fi
   refused="$(awk -F '\t' '{ s[$1] = $2 } END { for (i in s) if (s[i] ~ /^no:/) print i "\t" substr(s[i], 4) }' "$DIR/sent$n.tsv")"
   [ -z "$refused" ] || drive_hold "第 $n 步有 $(printf '%s\n' "$refused" | wc -l) 台没下发（$(printf '%s\n' "$refused" | awk -F '\t' '{ printf "%s%s %s", (k++ ? "、" : ""), substr($1, 1, 8), $2 }')）" \
     "$(printf '%s\n' "$refused" | cut -f1 | paste -sd, -)"
+  # 这一步还有没发的：这一分钟不看结局
+  if [ -n "$(awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' "$DIR/sent$n.tsv" "$DIR/wave$n")" ]; then
+    echo "推进：第 $n 步已发 $(cut -f1 "$DIR/sent$n.tsv" | sort -u | wc -l)/$(grep -c . "$DIR/wave$n") 台，下一分钟接着发"; return 3
+  fi
   return 0
 }
 
-# drive_wait <n>：等第 n 步发出去的每台的结局（servers 的最近一次升级）。都成功就记升完、放标记；有没成的、等太久的暂停
-drive_wait() {
-  local n=$1 ver res bad pending
-  ver="$(kv "$DIR/round.env" VERSION)"
-  res="$(awk -F '\t' -v v="$ver" '
+# sent_at <n>：第 n 步最后一批发出的时刻，还没发过就是开步时刻（发不出去、等结局的时限都从这里算）
+sent_at() { local t; t="$(kv "$DIR/round.env" "WAVE${1}_SENT")"; printf '%s\n' "${t:-$(kv "$DIR/round.env" "WAVE${1}_AT")}"; }
+
+# wave_res <n>：第 n 步已发出去的每台的结局（「ok|pending|bad Tab id [Tab 结局]」），按 $DIR/.servers 里的最近一次升级
+wave_res() {
+  awk -F '\t' -v v="$(kv "$DIR/round.env" VERSION)" '
     FILENAME == ARGV[1] { st[$1] = $2; next }
     ($1 in st) { seen[$1] = 1; s = st[$1]
       if (s == "skip" || s ~ /^no:/) next
@@ -843,16 +872,26 @@ drive_wait() {
       else if ($9 == "succeeded") print "ok\t" $1
       else if ($9 == "failed" || $9 == "rolled_back" || $9 == "timed_out") print "bad\t" $1 "\t" $9 ($10 == "-" ? "" : " " $10)
       else print "pending\t" $1 }
-    END { for (i in st) if (st[i] == "sent" && !(i in seen)) print "bad\t" i "\t不在服务器列表里" }' "$DIR/sent$n.tsv" "$DIR/.servers")"
-  bad="$(printf '%s\n' "$res" | awk -F '\t' '$1 == "bad"')"
-  if [ -n "$bad" ]; then
-    drive_hold "第 $n 步有 $(printf '%s\n' "$bad" | wc -l) 台没升成（$(printf '%s\n' "$bad" | cut -f2 | names)：$(printf '%s\n' "$bad" | cut -f3 | paste -sd'、' -)）" \
-      "$(printf '%s\n' "$bad" | cut -f2 | paste -sd, -)"
-    return 0
-  fi
+    END { for (i in st) if (st[i] == "sent" && !(i in seen)) print "bad\t" i "\t不在服务器列表里" }' "$DIR/sent$1.tsv" "$DIR/.servers"
+}
+
+# hold_bad <n> [wave_res 的输出]：已发的有没升成的就暂停（那几台进 HOLD_WAVE）、返回 0；没有返回 1
+hold_bad() {
+  local bad
+  bad="$(printf '%s\n' "${2-$(wave_res "$1")}" | awk -F '\t' '$1 == "bad"')"
+  [ -n "$bad" ] || return 1
+  drive_hold "第 $1 步有 $(printf '%s\n' "$bad" | wc -l) 台没升成（$(printf '%s\n' "$bad" | cut -f2 | names)：$(printf '%s\n' "$bad" | cut -f3 | paste -sd'、' -)）" \
+    "$(printf '%s\n' "$bad" | cut -f2 | paste -sd, -)"
+}
+
+# drive_wait <n>：等第 n 步发出去的每台的结局（servers 的最近一次升级）。都成功就记升完、放标记；有没成的、等太久的暂停
+drive_wait() {
+  local n=$1 res pending
+  res="$(wave_res "$n")"
+  ! hold_bad "$n" "$res" || return 0
   pending="$(printf '%s\n' "$res" | awk -F '\t' '$1 == "pending" { print $2 }')"
   if [ -n "$pending" ]; then
-    [ $(( $(now) - $(kv "$DIR/round.env" "WAVE${n}_AT") )) -lt "$OUTCOME_WAIT" ] \
+    [ $(( $(now) - $(sent_at "$n") )) -lt "$OUTCOME_WAIT" ] \
       || drive_hold "第 $n 步等了 $((OUTCOME_WAIT / 60)) 分钟，还有 $(printf '%s\n' "$pending" | wc -l) 台没有结局（$(printf '%s\n' "$pending" | names)）" \
         "$(printf '%s\n' "$pending" | paste -sd, -)"
     return 0
