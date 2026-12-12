@@ -160,17 +160,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # 回滚兼容（RUNBOOK 第 10 章「只换程序的回滚」）：上一个已发布 Release 的程序在这一版迁移后的库上跑一遍。过了，
-  # 发布包的 release-artifact.env 写 PANDORA_ROLLBACK_SWAP_FROM=<上一版>，生产回滚到它只换程序、不退迁移；没过、登记了要退库、
-  # 或检查本身出错，都留空（照旧退迁移），不拦发版：dev 上同一个检查（rollback-compat.yml）已经进了绿灯闸。
-  # 基准必须在这里算：dev 上那次检查跑的时候，上一个 Release 可能还是更早的那个
+  # 回滚兼容（RUNBOOK 第 10 章「只换程序的回滚」）：生产实际在跑的版本（版本号最大的 prod/* 标签）的程序在这一版迁移后的库上
+  # 跑一遍。过了，发布包的 release-artifact.env 写 PANDORA_ROLLBACK_SWAP_FROM=<那一版>，生产回滚到它只换程序、不退迁移。
+  # 用户 2026-12-12 定（独立审查）：证明不了能无损回滚的不上线。没过、登记了要退库（ROLLBACK-BREAKING）、检查出错或超时，
+  # 重试一次仍不是 ok 就让这个 job 失败，build 不跑、这一版不出包，退回开发拆成扩展再收缩（panel-migrations.md）。
+  # 还没有 prod/ 标签（从没上过生产）时退回到上一个已发布 Release；那也没有时 skipped，照常出包
   rollback-compat:
-    name: Previous release on this schema
+    name: Production release on this schema
     needs: preflight
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    # 超时、装环境失败等步骤外的错误也不拦发版：swap_from 为空，回滚照旧退迁移
-    continue-on-error: true
+    timeout-minutes: 90
     outputs:
       swap_from: ${{ steps.check.outputs.swap_from }}
     steps:
@@ -182,17 +181,29 @@ jobs:
         with:
           go-version-file: panel/go.mod
           cache: false
-      - name: Run the previous release against this schema
+      - name: Run the production release against this schema
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rc=0
-          ROLLBACK_COMPAT_OUT="$RUNNER_TEMP/rollback-compat.env" bash .github/scripts/rollback-compat.sh || rc=$?
-          from=""
+          base="$(git tag -l 'prod/*' --sort=-v:refname | head -n 1)"; base="${base#prod/}"
+          [ -z "$base" ] || echo "基准：生产在跑的 $base"
+          verdict="" from=""
+          for attempt in 1 2; do
+            rc=0; out="$RUNNER_TEMP/rollback-compat.$attempt.log"
+            ROLLBACK_COMPAT_OUT="$RUNNER_TEMP/rollback-compat.env" timeout 35m \
+              bash .github/scripts/rollback-compat.sh ${base:+"$base"} 2>&1 | tee "$out" || rc=${PIPESTATUS[0]}
+            verdict="$(sed -n 's/^rollback-compat: \([a-z]*\) .*/\1/p' "$out" | tail -n 1)"
+            # broken 与 registered 是确定的结论，重试不会变；出错、超时（没有结论行）才重试
+            case "$verdict" in ok | skipped | broken | registered) break ;; esac
+            echo "::warning::回滚兼容检查第 $attempt 次没有结论（退出码 $rc），重试"
+          done
           [ ! -f "$RUNNER_TEMP/rollback-compat.env" ] || from="$(sed -n 's/^PANDORA_ROLLBACK_SWAP_FROM=//p' "$RUNNER_TEMP/rollback-compat.env")"
-          [ "$rc" = 0 ] || echo "::warning::回滚兼容检查没过（退出码 $rc，见上）：这一版回滚要退迁移"
-          echo "swap_from=$from" >> "$GITHUB_OUTPUT"
+          case "$verdict" in
+            ok | skipped) echo "swap_from=$from" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::回滚兼容检查结论 ${verdict:-出错}：生产的程序跑不了这一版的库，回滚要退迁移。这一版不出包，拆成扩展再收缩（先加新的、保留旧的，下一版再删）"
+               exit 1 ;;
+          esac
 
   build:
     name: Build release packages

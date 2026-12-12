@@ -30,7 +30,7 @@ REDIS_UNIT=redis-server
 SERVICES=(pandora-serve pandora-worker)
 UNITS=(pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer
   pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer
-  pandora-geoip.service pandora-geoip.timer)
+  pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service)
 HOST_SCRIPTS=(admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh
   healthcheck.sh error-groups.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh)
 HOST_DATA=(configure-app-role.sql nginx-pandora.conf backup-webdav.example.json RUNBOOK.md)

@@ -256,7 +256,7 @@ main_flow() { # <失败子串，空=全部成功> [timeout|empty|partial] → �
   out="$(PATH="$MF/bin:$PATH" HEALTHCHECK_ROOT="$MF" HEALTHCHECK_LOG_DIR="$MF/logs" HEALTHCHECK_PANDORA_BIN="$MF/bin/pandora" \
     HEALTHCHECK_DEPLOY_ENV="$MF/etc/deploy.env" HEALTHCHECK_SECRETS_ENV="$MF/etc/secrets.env" HEALTHCHECK_CONFIG="$MF/etc/none.yaml" \
     EDGE_CONF="$MF/none.conf" TLS_STATUS_FILE="$MF/none.status" \
-    HEALTHCHECK_CHANGE_MARKER="$MF/change-in-progress" HEALTHCHECK_ROUND_DIR="$MF/round" bash "$MF/deploy/healthcheck.sh" 2>&1)"
+    HEALTHCHECK_CHANGE_MARKER="$MF/change-in-progress" HEALTHCHECK_ROUND_DIR="$MF/round" HEALTHCHECK_UPGRADE_STATE="$MF/upgrade" bash "$MF/deploy/healthcheck.sh" 2>&1)"
   rc=$?
   set -e
   out="$out"$'\n'"$(tail -n 1 "$MF/logs/health.log" 2>/dev/null)"
@@ -457,6 +457,23 @@ printf 'VERSION=v9;x\nSERIAL=9\nENDED=%s\n' "$(date +%s)" >"$MF/round/last.env"
 rm -f "$MF/hb.args"; main_flow ''
 if grep -q 'round=' "$MF/hb.args"; then fail "malformed round version still sent: $(cat "$MF/hb.args")"; fi
 rm -f "$MF/round/last.env"
+# 面板升级的结局：24 小时内的带 upgrade=<单元>,<版本>,<结局>，本轮照样 OK；更早的不带
+mkdir -p "$MF/upgrade"
+printf 'unit=pandora-upgrade-20261212T010203Z\naction=upgrade\nfrom=v1\nto=v2.0.0\nresult=rolled-back\nreason=x\nat=%s\n' "$(date -u -d '-1 hour' +%FT%TZ)" >"$MF/upgrade/result"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -eq 0 ] && grep -q 'upgrade=pandora-upgrade-20261212T010203Z,v2.0.0,rolled-back' "$MF/hb.args" \
+  || fail "recent upgrade result not sent (rc=$rc): $(cat "$MF/hb.args" 2>/dev/null)"
+sed -i "s/^at=.*/at=$(date -u -d '-25 hours' +%FT%TZ)/" "$MF/upgrade/result"
+rm -f "$MF/hb.args"; main_flow ''
+if grep -q 'upgrade=' "$MF/hb.args"; then fail "upgrade result older than 24h still sent: $(cat "$MF/hb.args")"; fi
+# 冻结：告警、心跳带 freeze=<kind>,<版本>；续做记录在而没有变更在跑：告警
+printf 'kind=rollback-failed\nversion=v2.0.0\nreason=旧版也起不来\nat=x\nunit=u\nid=1\n' >"$MF/upgrade/freeze"
+rm -f "$MF/hb.args"; expect_alert 'panel frozen' '面板发布冻结中（rollback-failed v2.0.0）：旧版也起不来'
+grep -q 'freeze=rollback-failed,v2.0.0' "$MF/hb.args" || fail "freeze not sent: $(cat "$MF/hb.args" 2>/dev/null)"
+rm -f "$MF/upgrade/freeze"
+printf 'step=swap\n' >"$MF/upgrade/journal"
+expect_alert 'unfinished change' '面板上一次变更没做完'
+rm -rf "$MF/upgrade"
 # 节点轮次：健康闸刚跑过、ok → gate=ok、不告警；判坏 → 告警、gate=bad 带服务器；超过 5 分钟没跑 → 告警、gate=bad 不带服务器
 mkdir -p "$MF/round"; printf 'VERSION=v9\nSERIAL=9\n' >"$MF/round/round.env"
 printf 'AT=%s\nVERDICT=ok\nBAD=\nPROBLEMS=\n' "$(date +%s)" >"$MF/round/gate.env"

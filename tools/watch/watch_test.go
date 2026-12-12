@@ -587,6 +587,71 @@ func TestHeartbeatRoundWakesOncePerVersion(t *testing.T) {
 	}
 }
 
+// 心跳带面板升级结果与发布冻结：每个单元的结果推一次 upgrade 告警，冻结变化时推一次 freeze 告警（解冻后再冻同一版还推）；
+// 形状不对整个心跳拒收
+func TestHeartbeatUpgradeAndFreezeWake(t *testing.T) {
+	token := strings.Repeat("u", 40)
+	hbs := httptest.NewServer(newHBServer(token, t.TempDir()))
+	defer hbs.Close()
+	post := func(upgrade, freeze string) int {
+		resp, err := http.PostForm(hbs.URL+"/hb/"+token, url.Values{"status": {"ok"}, "problems": {"0"}, "upgrade": {upgrade}, "freeze": {freeze}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, bad := range [][2]string{{"u1,v1", ""}, {"u1,v1,Rolled", ""}, {"u 1,v1,ok", ""}, {"", "paused"}, {"", "paused,v1;x"}} {
+		if c := post(bad[0], bad[1]); c != 400 {
+			t.Fatalf("upgrade %q freeze %q got %d", bad[0], bad[1], c)
+		}
+	}
+	var woke []string
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if isPing(body) {
+			return
+		}
+		var a Alert
+		if err := json.Unmarshal(body, &a); err != nil {
+			t.Errorf("alert: %s", body)
+		}
+		for _, c := range a.Changes {
+			woke = append(woke, c.Kind+"="+c.Message)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer hook.Close()
+	ctl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer ctl.Close()
+	m, err := newMonitor(&Config{ControlURL: ctl.URL, HeartbeatBase: hbs.URL, HeartbeatToken: token, WebhookURL: hook.URL, WebhookSecret: "s", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := func(upgrade, freeze string, want ...string) {
+		t.Helper()
+		if c := post(upgrade, freeze); c != 204 {
+			t.Fatalf("upgrade %q freeze %q got %d", upgrade, freeze, c)
+		}
+		woke = nil
+		m.due = map[string]time.Time{}
+		m.tick(context.Background())
+		if strings.Join(woke, "|") != strings.Join(want, "|") {
+			t.Fatalf("upgrade %q freeze %q: woke %v, want %v", upgrade, freeze, woke, want)
+		}
+	}
+	step("", "")
+	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "rolled-back,v2026.12.1",
+		"upgrade=pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "freeze=rolled-back,v2026.12.1")
+	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "rolled-back,v2026.12.1")
+	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "")
+	step("pandora-upgrade-20261212T020000Z,v2026.12.2,ok", "rolled-back,v2026.12.1",
+		"upgrade=pandora-upgrade-20261212T020000Z,v2026.12.2,ok", "freeze=rolled-back,v2026.12.1")
+	if m.st.Checks["upgrade"] != nil || m.st.Checks["freeze"] != nil {
+		t.Fatal("upgrade and freeze must not become checks on the status page")
+	}
+}
+
 // 发版兜底：读 release-watch 最近一次成功 run 的「结论」步骤；ready 同一个提交连续两次 run 才叫醒一次，中间隔了 none 重新数；
 // stuck 一次就叫；同一个 run 不重复看，同一个结论不重复叫。同一个 run 的「核验」步骤 unverified 一次就叫（kind verify，
 // 与 release 分两条告警），同一个结论不重复叫，换了版本再叫；没有核验步骤（main 上还是旧 workflow）不叫。

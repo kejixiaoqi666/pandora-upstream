@@ -165,6 +165,22 @@ func (m *monitor) tick(ctx context.Context) {
 			m.st.Events = append(m.st.Events, c)
 			m.n.queue(m.st, now, []change{c})
 		}
+		// 面板升级结果与发布冻结：交接插件据此补 prod/、prod-failed/ 标签、通知与认领前查冻结（message 就是心跳里的原值，
+		// 插件按逗号拆）。同 round，只有 down、没有恢复
+		if b.Upgrade != "" && b.Upgrade != m.st.UpgradeWoken {
+			m.st.UpgradeWoken = b.Upgrade
+			c := change{Check: "upgrade", Kind: "upgrade", Name: "面板升级结果", State: stateDown, Previous: stateOK, Since: now, Message: b.Upgrade}
+			m.st.Events = append(m.st.Events, c)
+			m.n.queue(m.st, now, []change{c})
+		}
+		if b.Freeze != m.st.FreezeWoken && !b.ReceivedAt.IsZero() {
+			m.st.FreezeWoken = b.Freeze
+			if b.Freeze != "" {
+				c := change{Check: "freeze", Kind: "freeze", Name: "面板发布冻结", State: stateDown, Previous: stateOK, Since: now, Message: b.Freeze}
+				m.st.Events = append(m.st.Events, c)
+				m.n.queue(m.st, now, []change{c})
+			}
+		}
 		m.mu.Unlock()
 		if g, ok := gateResult(b, m.checkState("gate")); ok {
 			rs = append(rs, g)

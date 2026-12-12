@@ -9,7 +9,16 @@
 #   D upgrade 观察窗口（5 分钟）之后才开始崩溃重启，这一版验证过只换程序：守护期里应自动回滚（修之前：报成功，一直崩）
 #   E 同 D，但这一版回滚要退迁移：不自动退迁移（会丢数据），退出码 3 交运维（修之前：报成功）
 #   F 同 D，这一版没有迁移：守护期里自动回滚
-#   G upgrade 的自动回滚要退的迁移被 Down 守卫拦住：不能留着停服，应把服务起回来、退出码 3（修之前：停着服退出）
+#   G upgrade 的自动回滚要退的迁移被 Down 守卫拦住：不能留着停服，应把服务起回来；起回来仍不健康不算恢复（修之前：停着服退出）
+#   K 升级中途被杀（断电、单元被杀，还没起新版）：upgrade.sh resume 回到快照（可以退迁移），服务在跑、开机自启恢复
+#   L 升级在观察期被杀（新版就绪过）：resume 不退迁移、不换程序，把新版起着、冻结 paused 等值班判
+#   M fault：确认严重程序故障，回去不丢数据时回到快照（2）；要退迁移时新版留着（3）；生产已换版拒绝（8）
+#   N judge：按升级时存的基线判，健康 0、程序故障 1
+#   P 值班 rollback 绑定故障版本：生产不是那一版拒绝（8），什么都不动
+#   Q 新版 serve 服务过、worker 起不来：不退迁移（3）
+#   R 只换程序回滚过后 install 新版失败：不退到这次 install 之前的库以下（3）
+#   S 只换程序的回滚中途断电：resume 照「只换程序」做完（2）
+#   T 有续做记录时别的变更拒绝（4）；快照不在时 resume 起回装着的程序、冻结（3）
 #   I install 回滚时停服务失败：不退迁移、不装上一版，服务起着，退出码 3
 #   J PANDORA_SKIP_NGINX=1 而回滚包的 install.sh 不认这个开关：改任何东西之前拒绝
 #   H 拿不到回滚包、回滚包的程序不是装着的：拒绝；PANDORA_UPGRADE_NO_ROLLBACK=1 时装、不自动回滚
@@ -96,8 +105,9 @@ make_tree "$T/v2" v2.0.0 5 BROKEN DOWNGUARD=5
 touch "$T/guard"
 rc=0; run PANDORA_UPGRADE_TREE="$T/v2" bash "$UP" upgrade || rc=$?
 echo "G 实际：$(state "$rc")"
-check G '自动回滚退不动迁移时不留着停服：服务在跑、退出码 3' \
-  test "$rc/$([ -f "$T/running" ] && echo up)" = 3/up
+# 新版本身起不来：重新起来也不健康，「执行了启动命令」不算恢复，记失败、冻结 rollback-failed（旧版也回不去）
+check G '自动回滚退不动迁移时不留着停服：服务起着；新版重新起来也不健康，不算恢复，退出码 1、冻结 rollback-failed' \
+  test "$rc/$([ -f "$T/running" ] && echo up)/$(sed -n 's/^kind=//p' "$SB/var/lib/pandora-upgrade/freeze")" = 1/up/rollback-failed
 
 # I：install 装完不健康，回滚时停服务失败（一个服务还在跑）：不退迁移、不跑上一版的 install.sh，服务起着，退出码 3
 reset_install
@@ -138,6 +148,126 @@ check H 'PANDORA_UPGRADE_NO_ROLLBACK=1：装上、发现不健康、不自动回
   test "$rc/$(bin_max)/$(grep -c 'RUNBOOK 第 21 章手动回' "$T/out")" = 1/5/2
 # 每次结束都有 deploy.sh 读的结论行
 check '结论行' '最后一行是「结论：失败」' test "$(tail -n 1 "$T/out" | sed 's/.*结论：/结论：/')" = '结论：失败'
+
+st="$SB/var/lib/pandora-upgrade"
+# 在后台起一次升级，等到 <条件> 成立后整组杀掉（kill -9：不跑任何收尾，同断电）
+kill_upgrade_when() { # <条件命令> <upgrade 的环境变量…>
+  local cond="$1" pid i; shift
+  setsid env PATH="$T/bin:$PATH" PANDORA_UPGRADE_SANDBOX="$SB" PANDORA_UPGRADE_WATCH_INTERVAL=1 PANDORA_UPGRADE_GUARD_SECONDS=0 \
+    "$@" bash "$UP" upgrade >"$T/out.bg" 2>&1 &
+  pid=$!
+  for i in $(seq 1 100); do eval "$cond" && break; /bin/sleep 0.2; done
+  kill -9 -- "-$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
+}
+autostart() { tail -n 1 "$T/ops.log" | grep -q '^enable' || grep -q '^enable --quiet' "$T/ops.log"; }
+
+# K
+reset
+make_tree "$T/v2" v2.0.0 5 HANGAT=5
+kill_upgrade_when 'grep -qx "step=swap" "$st/journal" 2>/dev/null && [ "$(db_top)" = 4 ]' PANDORA_UPGRADE_TREE="$T/v2"
+echo "K 被杀时：$(state -)；续做记录 $(sed -n 's/^step=//p' "$st/journal" 2>/dev/null)"
+rc=0; run bash "$UP" resume || rc=$?
+echo "K 实际：$(state "$rc")"
+check K '中途被杀后 resume 回到 v1（退掉已跑的 4）、服务在跑、续做记录删掉、冻结 rolled-back、恢复开机自启' \
+  test "$rc/$(bin_max)/$(db_top)/$([ -f "$T/running" ] && echo up)/$([ -f "$st/journal" ] && echo j)/$(sed -n 's/^kind=//p' "$st/freeze")/$(grep -c '^enable --quiet' "$T/ops.log")" \
+  = 2/3/3/up//rolled-back/1
+rc=0; run bash "$UP" resume || rc=$?
+check K '没有续做记录时 resume 什么都不做' test "$rc" = 0
+
+# L
+reset
+make_tree "$T/v2" v2.0.0 5
+kill_upgrade_when 'grep -qx "step=started" "$st/journal" 2>/dev/null' PANDORA_UPGRADE_TREE="$T/v2" PANDORA_UPGRADE_WATCH_SECONDS=60
+rm -f "$T/running"   # 断电：服务也没了
+rc=0; run bash "$UP" resume || rc=$?
+echo "L 实际：$(state "$rc")"
+check L '观察期被杀：resume 不退迁移、新版起着、冻结 paused、退出码 10' \
+  test "$rc/$(bin_max)/$(db_top)/$([ -f "$T/running" ] && echo up)/$(sed -n 's/^kind=//p' "$st/freeze")" = 10/5/5/up/paused
+
+# M
+reset
+make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
+run PANDORA_UPGRADE_TREE="$T/v2" bash "$UP" upgrade || true
+rc=0; run bash "$UP" fault v9.9.9 '登录全挂' || rc=$?
+check M '生产不是报故障的那一版：退出码 8、什么都不动' test "$rc/$(bin_max)" = 8/5
+rc=0; run bash "$UP" fault v2.0.0 '登录全挂 500' || rc=$?
+echo "M 实际：$(state "$rc")"
+check M '回去只换程序：回到 v1（迁移留在 5）、冻结 rolled-back、结果 to=v2.0.0' \
+  test "$rc/$(bin_max)/$(db_top)/$(sed -n 's/^kind=//p' "$st/freeze")/$(sed -n 's/^to=//p' "$st/result")" = 2/3/5/rolled-back/v2.0.0
+reset
+make_tree "$T/v2" v2.0.0 5
+run PANDORA_UPGRADE_TREE="$T/v2" bash "$UP" upgrade || true
+rc=0; run PANDORA_UPGRADE_FAULT_REASON_B64="$(printf '订单重复扣款' | base64 -w0 | tr '+/' '-_' | tr -d '=')" bash "$UP" fault v2.0.0 || rc=$?
+echo "M 实际：$(state "$rc")"
+check M '回去要退迁移：新版留着、冻结 rollback-failed、原因经环境变量解出来' \
+  test "$rc/$(bin_max)/$(db_top)/$(sed -n 's/^kind=//p' "$st/freeze")/$(grep -c '订单重复扣款' "$st/freeze")" = 3/5/5/rollback-failed/1
+
+# N
+reset
+make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
+run PANDORA_UPGRADE_TREE="$T/v2" bash "$UP" upgrade || true
+rc=0; run PANDORA_UPGRADE_SIGNAL_INTERVAL=0 PANDORA_UPGRADE_SIGNAL_GRACE=0 bash "$UP" judge || rc=$?
+check N '健康时判定健康、退出码 0' test "$rc/$(tail -n 1 "$T/out")" = '0/判定：健康'
+make_bin "$SB/opt/pandora/bin/pandora" 5 LOGINBAD
+rc=0; run PANDORA_UPGRADE_SIGNAL_INTERVAL=0 PANDORA_UPGRADE_SIGNAL_GRACE=0 bash "$UP" judge || rc=$?
+check N '登录接口 500 两次：程序故障、退出码 1' test "$rc/$(tail -n 1 "$T/out")" = '1/判定：程序故障'
+
+# P
+reset
+make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
+run PANDORA_UPGRADE_TREE="$T/v2" bash "$UP" upgrade || true
+snapn="$(ls -1 "$st/snapshots" | sort | tail -n 1)"
+rc=0; run PANDORA_UPGRADE_EXPECT_FROM=v7.0.0 bash "$UP" rollback "$snapn" || rc=$?
+check P '要回滚的故障版本不是生产这一版：退出码 8、什么都不动' test "$rc/$(bin_max)" = 8/5
+rc=0; run PANDORA_UPGRADE_EXPECT_FROM=v2.0.0 bash "$UP" rollback "$snapn" || rc=$?
+check P '对得上就回滚，结果记 rolled-back、to 是被回滚掉的 v2.0.0' \
+  test "$rc/$(bin_max)/$(sed -n 's/^result=//p' "$st/result")/$(sed -n 's/^to=//p' "$st/result")" = 0/3/rolled-back/v2.0.0
+
+# Q：新版 serve 已在服务（公开接口 200，可能接收了写入），只有 worker 一直起不来：不能当没就绪过而退迁移
+reset
+make_tree "$T/v2" v2.0.0 5 WORKERBAD
+rc=0; upgrade_to "$T/v2" || rc=$?
+echo "Q 实际：$(state "$rc")"
+check Q 'serve 服务过、worker 不健康：不退迁移、新版留着、冻结 rollback-failed、退出码 3' \
+  test "$rc/$(bin_max)/$(db_top)/$(grep -c 'migrate down' "$T/out")/$(sed -n 's/^kind=//p' "$st/freeze")" = 3/5/5/0/rollback-failed
+
+# R：上次只换程序回滚过（v1 的程序跑在迁移 5 的库上，5 早就接收过写入），再 install 新版失败：自动回滚不能退到 v1 的 3
+reset
+make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
+upgrade_to "$T/v2" || true
+run bash "$UP" fault v2.0.0 '登录全挂' || true
+[ "$(bin_max)/$(db_top)" = 3/5 ] || echo "R 前提不对：$(state -)"
+make_tree "$T/v3" v3.0.0 6 UNIT2 FAILAT=6; realistic_install "$T/v3"
+rc=0; install_to "$T/v3" PANDORA_UPGRADE_UNFREEZE="$(freeze_id)" || rc=$?
+echo "R 实际：$(state "$rc")"
+check R 'install 失败回滚：库不低于这次 install 之前的 5、没有退到 3、服务在跑、退出码 3' \
+  test "$rc/$(db_top)/$(grep -c 'migrate down --to 3' "$T/out")/$([ -f "$T/running" ] && echo up)" = 3/5/0/up
+
+# S：只换程序的回滚换完程序后断电（程序已是 v1、库在 5、服务停着）：resume 照中断前定的「只换程序」做完，不按换过的程序重新推导
+reset
+make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
+upgrade_to "$T/v2" || true
+snapd="$st/snapshots/$(ls -1 "$st/snapshots" | sort | tail -n 1)"
+rm -f "$T/running"; cp "$T/v1/bin/pandora" "$SB/opt/pandora/bin/pandora"
+printf 'step=rollback\nsnap=%s\nfrom=v1.0.0\nto=v2.0.0\nstarted=1\nrb=swap\n' "$snapd" >"$st/journal"
+rc=0; run bash "$UP" resume || rc=$?
+echo "S 实际：$(state "$rc")"
+check S '只换程序回滚中断：resume 回到 v1、迁移留在 5、服务在跑、续做记录删掉、退出码 2' \
+  test "$rc/$(bin_max)/$(db_top)/$([ -f "$T/running" ] && echo up)/$([ -f "$st/journal" ] && echo j)" = 2/3/5/up/
+
+# T：上一次变更没做完（续做记录在）：别的变更拒绝（忙）且不动续做记录；快照不在时 resume 用装着的程序起回来、冻结交运维
+reset
+printf 'step=swap\nsnap=%s\nfrom=v1.0.0\nto=v2.0.0\n' "$st/snapshots/gone" >"$T/journal.want"
+mkdir -p "$st"; cp "$T/journal.want" "$st/journal"
+make_tree "$T/v2" v2.0.0 5
+rc=0; upgrade_to "$T/v2" || rc=$?
+check T '有续做记录时 upgrade 拒绝（忙）、什么都不动、续做记录原样' \
+  test "$rc/$(bin_max)/$(cmp -s "$T/journal.want" "$st/journal" && echo same)" = 4/3/same
+rm -f "$T/running"
+rc=0; run bash "$UP" resume || rc=$?
+echo "T 实际：$(state "$rc")"
+check T '快照不在：resume 用装着的程序起回来、冻结 rollback-failed、删续做记录、退出码 3' \
+  test "$rc/$([ -f "$T/running" ] && echo up)/$(sed -n 's/^kind=//p' "$st/freeze")/$([ -f "$st/journal" ] && echo j)" = 3/up/rollback-failed/
 
 printf '%s\n' "${results[@]}"
 exit "$FAILED"

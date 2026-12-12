@@ -198,6 +198,8 @@ pandora_reserve_listen_ports
 pandora_start_services
 systemctl enable --now pandora-health.timer 2>/dev/null || say "  ! 未能启用 pandora-health.timer：可稍后 systemctl enable --now pandora-health.timer"
 systemctl enable --now pandora-geoip.timer 2>/dev/null || say "  ! 未能启用 pandora-geoip.timer：可稍后 systemctl enable --now pandora-geoip.timer"
+# 升级、回滚中途断电后开机把它做完（upgrade.sh 的续做记录；没有记录时什么都不做）
+systemctl enable pandora-upgrade-resume.service 2>/dev/null || say "  ! 未能启用 pandora-upgrade-resume.service：可稍后 systemctl enable pandora-upgrade-resume.service"
 HEALTH_OK=1
 pandora_services_healthy || HEALTH_OK=0
 for s in "${SERVICES[@]}"; do

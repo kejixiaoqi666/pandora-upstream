@@ -80,7 +80,7 @@ EDGE
   chmod 0755 "$root/edge-tls.sh"
   cp "$DEPLOY/systemd/pandora-serve.service" "$DEPLOY/systemd/pandora-worker.service" "$root/systemd/"
   for u in pandora-backup.service pandora-backup.timer pandora-health.service pandora-health.timer \
-    pandora-tls-renew.service pandora-tls-renew.timer pandora-geoip.service pandora-geoip.timer; do
+    pandora-tls-renew.service pandora-tls-renew.timer pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service; do
     printf '# placeholder %s\n' "$u" >"$root/systemd/$u"
   done
 }
@@ -634,7 +634,7 @@ done
 [ -f "$SB/etc/systemd/system/redis-server.service.d/pandora.conf" ] || fail 'redis dropin'
 for u in pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer \
   pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer \
-  pandora-geoip.service pandora-geoip.timer; do
+  pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service; do
   [ -f "$SB/etc/systemd/system/$u" ] || fail "missing unit $u"
 done
 [ -x "$SB/opt/pandora/bin/pandora" ] || fail 'no pandora bin'

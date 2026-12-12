@@ -87,7 +87,7 @@
 - 请求头 `Idempotency-Key` 是 `id`（重试同一条时不变），`X-Watch-Signature` 是 `sha256=<hex(HMAC-SHA256(WATCH_AMP_WEBHOOK_SECRET, 原始正文))>`，收的一方先验签再用。
 - webhook 体检（`hook`）另发 ping：正文 `{"version":1,"source":"pandora-watch","kind":"ping","id":"watch-ping-<秒>-<12 位>","at":"<UTC>"}`，请求头同上；交升级入口的 `source` 是 `pandora-release`、签名头是 `X-Release-Signature`（密钥 `WATCH_HANDOFF_SECRET`）。插件收到 `kind=ping` 验签后回 2xx、不开线程。
 - `down` 是推送这一刻还异常的项数；`changes[].state` 是 `down`（变成异常）或 `ok`（从异常恢复），`previous` 是翻转前（`ok` 或 `unknown`）。
-- `check` 是稳定的键：`control`、`http:<名字>`、`cert:<名字>`、`sub:<名字>`、`node:<节点名>`、`mihomo`、`heartbeat`、`gate`、`hook:alerts`、`hook:handoff`、`dispatch`（定时触发发版兜底的两个 workflow）、`errors`（新报错，`message` 是逗号分隔的标签）、`release`（发版兜底，`message` 是结论）、`verify`（上线核验有缺口，`message` 是 `unverified:<版本>`）、`round`（节点轮次收轮，每个节点端版本一次）；后四种只有 `down`、没有恢复；`kind` 是冒号前那段。
+- `check` 是稳定的键：`control`、`http:<名字>`、`cert:<名字>`、`sub:<名字>`、`node:<节点名>`、`mihomo`、`heartbeat`、`gate`、`hook:alerts`、`hook:handoff`、`dispatch`（定时触发发版兜底的两个 workflow）、`errors`（新报错，`message` 是逗号分隔的标签）、`release`（发版兜底，`message` 是结论）、`verify`（上线核验有缺口，`message` 是 `unverified:<版本>`）、`round`（节点轮次收轮，每个节点端版本一次）、`upgrade`（面板升级或回滚的结果，每个升级单元一次，`message` 是 `<单元名>,<版本>,<结局>`）、`freeze`（面板发布冻结，冻结变化时一次，`message` 是 `<种类>,<版本>`）；后六种只有 `down`、没有恢复；`kind` 是冒号前那段。
 
 ```json
 {
@@ -111,7 +111,7 @@
 ## 心跳（生产 → 心跳接收端）
 
 生产 `/etc/pandora/deploy.env` 的 `PANDORA_HEARTBEAT_URL=https://<心跳应用>.onamp.dev/hb/<WATCH_HEARTBEAT_TOKEN>`。
-`healthcheck.sh` 每一轮 POST `status=ok|alert&problems=<条数>`（不带告警文案），变更标记没到期时另带 `maint=<种类>`，节点轮次进行中带 `gate=ok|hold|bad` 与判坏、暂停时的 `gate_server=<服务器 id,…>`，有新出现或变多的报错时带 `errs=<err-<12 位>,…>`（至多 20 个），轮次进行中带 `progress=<版本>,<第几步>,<绿灯分钟>,<下一步 epoch 秒>`（状态页健康闸那一行显示进度），24 小时内收过轮时带 `round=<节点端版本>`（形状不对整条回 400），地址只经 curl 的标准输入传。
+`healthcheck.sh` 每一轮 POST `status=ok|alert&problems=<条数>`（不带告警文案），变更标记没到期时另带 `maint=<种类>`，节点轮次进行中带 `gate=ok|hold|bad` 与判坏、暂停时的 `gate_server=<服务器 id,…>`，有新出现或变多的报错时带 `errs=<err-<12 位>,…>`（至多 20 个），轮次进行中带 `progress=<版本>,<第几步>,<绿灯分钟>,<下一步 epoch 秒>`（状态页健康闸那一行显示进度），24 小时内收过轮时带 `round=<节点端版本>`，24 小时内有面板升级结果时带 `upgrade=<单元名>,<版本>,<结局>`，发布冻结中带 `freeze=<种类>,<版本>`（形状不对整条回 400），地址只经 curl 的标准输入传。
 接收端回 204；令牌不对回 404；`GET` 同一地址回最后一次（从没收到过时 `received_at` 是零值）。
 
 ## 状态页

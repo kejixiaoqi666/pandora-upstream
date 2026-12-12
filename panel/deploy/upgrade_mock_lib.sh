@@ -16,6 +16,8 @@ cat >"$T/bin/systemctl" <<EOF
 printf '%s\n' "\$*" >>"$T/ops.log"
 case "\$1" in
   start)
+    # 结果写完叫一次巡检（--no-block pandora-health.service）：只记下来
+    if [ "\$2" = --no-block ]; then echo health >>"$T/health.log"; exit 0; fi
     if [ "\$2" = pandora-backup.service ]; then
       cp "$T/sb/var/lib/pandora-upgrade/change-in-progress" "$T/marker-seen" 2>/dev/null || true
       [ ! -f "$T/backup_fail" ] && echo backup >>"$T/order.log" && exit 0; exit 1
@@ -54,7 +56,29 @@ if [ -f "$T/running" ] && grep -q ERRSPIKE "\$bin"; then
   mkdir -p "$T/sb/var/log/pandora"
   for i in \$(seq 1 10); do printf '{"level":"error","ts":"%s","msg":"新的崩溃 %d"}\\n' "\$(date +%Y-%m-%dT%H:%M:%S.000%z)" "\$i"; done >>"$T/sb/var/log/pandora/serve.log"
 fi
+# ERREXT：同样持续，但全是对外连接类（上游超时）
+if [ -f "$T/running" ] && grep -q ERREXT "\$bin"; then
+  mkdir -p "$T/sb/var/log/pandora"
+  for i in \$(seq 1 10); do printf '{"level":"error","ts":"%s","msg":"查单失败 %d","error":"dial tcp: i/o timeout"}\\n' "\$(date +%Y-%m-%dT%H:%M:%S.000%z)" "\$i"; done >>"$T/sb/var/log/pandora/serve.log"
+fi
+# 业务探测：装着的程序带 MONEYBAD 时付款回调回 500，带 LOGINBAD 时登录回 500
+case "\$*" in
+  */v1/webhooks/payments/*) [ -f "$T/running" ] && grep -q MONEYBAD "\$bin" && { printf 500; exit 0; } ;;
+  # ALT：登录第 1、3、5… 次回 500（与假 psql 的节点在线交替，每一类都只连续一次）
+  */v1/auth/login*) [ -f "$T/running" ] && grep -q LOGINBAD "\$bin" && { printf 500; exit 0; }
+    if [ -f "$T/running" ] && grep -q ALT "\$bin"; then
+      n=\$(( \$(cat "$T/alt.login" 2>/dev/null || echo 0) + 1 )); echo "\$n" >"$T/alt.login"
+      [ \$((n % 2)) = 0 ] || { printf 500; exit 0; }
+    fi ;;
+esac
+# WORKERBAD：serve 的 readyz 正常（公开接口在服务），只有 worker 的 readyz 一直 503
+case "\$*" in *:9001/readyz*) [ -f "$T/running" ] && grep -q WORKERBAD "\$bin" && { printf 503; exit 0; } ;; esac
 if [ ! -f "$T/running" ]; then printf 000; elif grep -q BROKEN "\$bin"; then printf 503; else printf 200; fi
+EOF
+# 假 nc：本机节点端口在服务在跑、且没有 \$T/nodeport_down 时通
+cat >"$T/bin/nc" <<EOF
+#!/usr/bin/env bash
+[ -f "$T/running" ] && [ ! -f "$T/nodeport_down" ]
 EOF
 cat >"$T/bin/runuser" <<'EOF'
 #!/usr/bin/env bash
@@ -74,7 +98,7 @@ chmod 0755 "$T/bin"/*
 #   THEIRS=n 迁移 n 是另一份（别人的同号迁移，内容不同）；NOVERIFY 像 P4b 之前或别人构建的程序（同实测的旧程序）：
 #   migrate --help 里没有 verify，verify 与 manifest 打印帮助、退 0，verify --upto 报 unknown flag、退 1，
 #   执行迁移不记账、不对账，down 不认 --to；HELPFAIL 别的子命令照常，只有 migrate --help 执行失败（退 126，同没有执行权限）；
-#   DOWNGUARD=n 时 $T/guard 在就拒绝退迁移 n（像 00204 的 Down 守卫：已退掉的照常记账，停在 n）。
+#   HANGAT=n migrate up 到 n 时卡住（等着被杀，扮断电）；DOWNGUARD=n 时 $T/guard 在就拒绝退迁移 n（像 00204 的 Down 守卫：已退掉的照常记账，停在 n）。
 #   verify 同真程序：结论打在 stdout，非零退出时再往 stderr 打一行错误
 cat >"$T/fakepandora.sh" <<'FAKE'
 self="$1"; shift
@@ -83,6 +107,7 @@ hdr="$(head -n 2 "$self")"
 max=$(sed -n 's/.*MAX=\([0-9]*\).*/\1/p' <<<"$hdr"); failat=$(sed -n 's/.*FAILAT=\([0-9]*\).*/\1/p' <<<"$hdr")
 skip=$(sed -n 's/.*SKIP=\([0-9]*\).*/\1/p' <<<"$hdr"); theirs=$(sed -n 's/.*THEIRS=\([0-9]*\).*/\1/p' <<<"$hdr")
 guard=$(sed -n 's/.*DOWNGUARD=\([0-9]*\).*/\1/p' <<<"$hdr")
+hangat=$(sed -n 's/.*HANGAT=\([0-9]*\).*/\1/p' <<<"$hdr")
 old=0; grep -q NOVERIFY <<<"$hdr" && old=1
 helpfail=0; grep -q HELPFAIL <<<"$hdr" && helpfail=1
 db="$T/db"; led="$T/ledger"; touch "$db" "$led"
@@ -143,6 +168,7 @@ case "$1 $2" in
       has "$v" || continue
       awk -v v="$v" '$2 == v { f = 1 } END { exit !f }' "$db" && continue
       [ "$v" != "$failat" ] || exit 1
+      [ "$v" != "$hangat" ] || sleep 600
       id=$(( $(cat "$T/db.seq") + 1 )); echo "$id" >"$T/db.seq"; echo "$id $v" >>"$db"
       [ "$old" = 1 ] || echo "$id $v $(sha "$v")" >>"$led"
     done ;;
@@ -224,7 +250,13 @@ case "\$*" in
   *"max(version_id)"*) awk '\$2 > m { m = \$2 } END { print m + 0 }' "$T/db" ;;
   *"version_id <= "*) n=\$(printf '%s' "\$*" | sed -n 's/.*version_id <= \([0-9]*\).*/\1/p'); awk -v n="\$n" '\$2 <= n' "$T/db" | grep -c . || true ;;
   *"count(DISTINCT"*) grep -c . "$T/db" || true ;;
-  *"interval '90 seconds'"*) [ -f "$T/online" ] || exit 9; cat "$T/online" ;;
+  *"interval '90 seconds'"*) [ -f "$T/online" ] || exit 9
+    # 装着的程序带 ALT：第 2、4、6… 次查节点在线少一半
+    if [ -f "$T/running" ] && grep -q ALT "$T/sb/opt/pandora/bin/pandora"; then
+      n=\$(( \$(cat "$T/alt.online" 2>/dev/null || echo 0) + 1 )); echo "\$n" >"$T/alt.online"
+      [ \$((n % 2)) = 1 ] || { echo 5; exit 0; }
+    fi
+    cat "$T/online" ;;
   *) exit 9 ;;
 esac
 EOF
@@ -232,7 +264,7 @@ chmod 0755 "$T/psql.sh"
 
 SB="$T/sb"
 reset() {
-  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,online,marker-seen}
+  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,online,marker-seen,health.log,nodeport_down,alt.login,alt.online}
   mkdir -p "$SB/etc/pandora" "$SB/opt/pandora/deploy" "$SB/opt/pandora/pdnd-dist"
   : >"$SB/etc/pandora/config.yaml"
   printf 'PANDORA_DATABASE_URL=postgres://pandora_app:x@127.0.0.1/pandora\n' >"$SB/etc/pandora/secrets.env"
@@ -285,5 +317,7 @@ unchanged() {
   [ -f "$T/running" ] || fail "$1: 服务被停了"
   ! grep -qx stop "$T/order.log" 2>/dev/null || fail "$1: 不该停服务"
 }
+# 现在的冻结号（放行时交给 PANDORA_UPGRADE_UNFREEZE）
+freeze_id() { sed -n 's/^id=//p' "$SB/var/lib/pandora-upgrade/freeze" 2>/dev/null; }
 hist_has() { grep -F -- "$1" "$SB/var/lib/pandora-upgrade/history" >/dev/null; }
 

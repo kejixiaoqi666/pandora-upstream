@@ -20,12 +20,19 @@
 #                                 nginx、geoip 时的升级，和用 install.sh 升上来之后的回滚，都走这一条。install.sh 失败、
 #                                 装完不健康：自动回到装之前的那一版（必要时用现在装着的程序退迁移，再跑那一版的 install.sh），
 #                                 退不动迁移时把现在装着的程序重新迁满、起服务，退出码 3；守护期里同 upgrade
-#   upgrade.sh status             当前程序、迁移版本、安装记录、快照（能不能 rollback）与最近的历史
+#   upgrade.sh status             当前程序、迁移版本、安装记录、快照（能不能 rollback）、冻结、续做记录、最近一次结果与历史
+#   upgrade.sh judge              只读：按升级时存的基线用观察窗口的判据看两次（值班用；prod-ops「什么时候自动回滚」只引用它）
+#   upgrade.sh resume             做完上一次中断的变更（pandora-upgrade-resume.service 调）
+#   upgrade.sh fault <版本> <原因> 确认严重程序故障：持锁核对生产还是这一版，冻结，能无损回滚就回，不能就新版留着交运维
+#
+# 冻结、结果与续做（RUNBOOK 第 10 章「冻结、暂停与放行」）：新版就绪过之后自动回滚绝不退迁移；回滚、回滚失败、暂停都冻结
+# （/var/lib/pandora-upgrade/freeze），之后升级、install 新版本退出码 11；每次结束写 result；停服前写 journal。
+# 退出码另有 10：疑似外部故障或付款异常，新版留着、冻结 paused；11：冻结中，什么都没动
 #
 # 生产同一时间只做一件变更：upgrade、rollback、install 拿到锁 /run/pandora-upgrade.lock 之后，看变更标记
 # /var/lib/pandora-upgrade/change-in-progress（KEY=VALUE：kind=panel|node-wave、version、started、until、thread）：
 # 节点的一步正在下发（node-wave）时原地等它放掉，最多 5 分钟（PANDORA_UPGRADE_NODE_WAIT）；还没放、或是别的变更没到期就不动，
-# 最后一行「结论：忙」、退出码 4，过 20 分钟再试；锁被占着同样是忙。
+# 最后一行「结论：忙」、退出码 4，过 20 分钟再试；锁被占着同样是忙；上一次变更的续做记录还在（没做完）也是忙，并拉起续做单元。
 # 自己开始时写 kind=panel 的标记，结束（不管成败）删掉。节点那一半在 .agents/skills/prod-ops/node-round.sh。
 # 节点轮次进行中（/var/lib/pandora-node-round/round.env 在）时不换 pdnd-dist：换上的新包收进轮次目录的
 # pending-dist/，收轮时由 node-round.sh 换上（hold_dist）。
@@ -109,13 +116,88 @@ MARKER="$STATE_DIR/change-in-progress"
 ROUND_DIR="$SB/var/lib/pandora-node-round"
 LOG_DIR="$SB/var/log/pandora"
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
+# 面板机上留给别的程序读的状态（都是 KEY=VALUE、0644，巡检账号读得到；见头注释「冻结、结果与续做」）
+FREEZE="$STATE_DIR/freeze"
+RESULT="$STATE_DIR/result"
+JOURNAL="$STATE_DIR/journal"
+BASELINE="$STATE_DIR/baseline.env"
+PUBLIC_URL="http://127.0.0.1:9000"
 
 log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*"; }
-die() { log "失败：$*" >&2; record "${ACTION:-?}" "${FROM_LABEL:--}" "${TO_LABEL:--}" "failed: $*"; log "结论：失败"; exit 1; }
+# 失败退出。改动做到一半（有续做记录）时：服务已停或程序与库对不上，冻结并告警（rollback-failed），续做单元接着做
+die() {
+  log "失败：$*" >&2
+  record "${ACTION:-?}" "${FROM_LABEL:--}" "${TO_LABEL:--}" "failed: $*"
+  # 没写续做记录之前（预检、核对、下载、备份）什么都没改：结果是 refused，不打失败标签
+  if [ -f "$JOURNAL" ] && [ -n "${MY_JOURNAL:-}" ]; then
+    # 冻结的是出事的那一版：手动回滚是要回滚掉的那一版（FROM），其余是要升上去的那一版（TO）
+    local bad="${TO_LABEL:-}"
+    [ "${ACTION0:-}" != rollback ] || bad="${FROM_LABEL:-}"
+    freeze_set rollback-failed "$(label_version "$bad")" "$*（变更没做完，续做单元会接着做）"
+    result_write failed "$*"
+  else
+    result_write refused "$*"
+  fi
+  log "结论：失败"; exit 1
+}
 record() {
   [ -d "$STATE_DIR" ] || return 0
   printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" "$3" "$4" >>"$HISTORY"
 }
+
+# ---- 冻结、结果与续做（头注释「冻结、结果与续做」）
+UNIT_NAME="${PANDORA_UPGRADE_UNIT:-manual-$(date -u +%Y%m%dT%H%M%SZ)}"
+# 标签「v1.2.3(sha256:…)」里的版本
+label_version() { printf '%s' "${1%%(*}"; }
+# 一行、去掉制表符与换行、至多 300 字符：写进 KEY=VALUE 文件与心跳
+one_line() { printf '%s' "$*" | tr '\n\t=' '   ' | cut -c1-300; }
+# kv_write <文件> KEY=VALUE…：原子替换、0644（巡检账号与 healthcheck.sh 读）
+kv_write() {
+  local f="$1" tmp; shift
+  tmp="$(mktemp "$f.XXXXXX")" || return 1
+  { printf '%s\n' "$@" >"$tmp" && chmod 0644 "$tmp" && mv -f -- "$tmp" "$f"; } || { rm -f -- "$tmp"; return 1; }
+}
+# 这次运行的结局，写一次（后写的不覆盖先写的）。to 是这次关于的版本（升级、install 是目标版本，手动回滚是被回滚的那一版：
+# 插件按它补 prod/、prod-failed/ 标签），第三个参数可以改它。result 是 ok|rolled-back|paused|operator|failed|refused|busy|plan-changed|frozen；
+# 写完让 healthcheck 马上发一次心跳（带 upgrade=<单元>,<版本>,<结局>），不等 10 分钟
+RESULT_DONE=""
+result_write() {
+  [ -z "$RESULT_DONE" ] && [ -d "$STATE_DIR" ] || return 0
+  RESULT_DONE=1
+  local why to from
+  why="$(one_line "$2")"
+  to="$(label_version "${3:-${TO_LABEL:-}}")"; from="$(label_version "${FROM_LABEL:-}")"
+  kv_write "$RESULT" "unit=$UNIT_NAME" "action=${ACTION0:-${ACTION:-?}}" "from=$from" "to=$to" "result=$1" \
+    "reason=$why" "at=$(date -u +%FT%TZ)" || true
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$UNIT_NAME" "${ACTION0:-${ACTION:-?}}" "$to" "$1" "$why" \
+    >>"$STATE_DIR/results.log" 2>/dev/null || true
+  systemctl start --no-block pandora-health.service >/dev/null 2>&1 || true
+}
+# 冻结：kind 是 rolled-back（自动回滚了）、rollback-failed（回滚失败、旧版也起不来，或回不去又不能无损退迁移）、paused（疑似外部
+# 故障或付款异常，新版留着）。冻结期间 upgrade、install 新版本一律拒绝（退出码 11），回滚照做；放行见 cmd_unfreeze
+freeze_set() { # <kind> <版本> <原因>
+  [ -d "$STATE_DIR" ] || return 0
+  kv_write "$FREEZE" "kind=$1" "version=${2:-unknown}" "reason=$(one_line "$3")" "at=$(date -u +%FT%TZ)" \
+    "unit=$UNIT_NAME" "id=$(date -u +%Y%m%dT%H%M%SZ)-$$" || true
+  log "冻结（$1 ${2:-unknown}）：$3。之后的升级与 install 新版本拒绝，直到 deploy.sh freeze-clear 带证据放行"
+  systemctl start --no-block pandora-health.service >/dev/null 2>&1 || true
+}
+# 续做记录：停服之前写、结束时删。步骤 step：swap（停了服、在换程序与迁移，新版还没起过）、started（新版起过服务）、
+# rollback（在回到快照）、install（在跑某一版的 install.sh）、install-rollback（install 出事在回到上一版）。
+# 中途断电、单元被杀时开机或单元失败后由 pandora-upgrade-resume.service 跑 upgrade.sh resume 按实际状态做完
+journal_set() { # KEY=VALUE…（与已有的合并）
+  local kv i old=()
+  if [ -f "$JOURNAL" ]; then mapfile -t old <"$JOURNAL"; fi
+  for kv in "$@"; do
+    for i in "${!old[@]}"; do [ "${old[$i]%%=*}" != "${kv%%=*}" ] || unset 'old[i]'; done
+  done
+  kv_write "$JOURNAL" ${old[@]+"${old[@]}"} "$@" || die "写不了续做记录 $JOURNAL；还没动服务"
+  MY_JOURNAL=1
+}
+journal_clear() { rm -f -- "$JOURNAL"; MY_JOURNAL=""; }
+# 换版期间两个服务不开机自启：断电重启后不会起来一个与库对不上的程序；新版或旧版验完健康再恢复（续做单元也会恢复）
+autostart_off() { systemctl disable --quiet "${SERVICES[@]}" 2>/dev/null || true; }
+autostart_on() { systemctl enable --quiet "${SERVICES[@]}" 2>/dev/null || log "注意：恢复两个服务的开机自启失败（systemctl enable ${SERVICES[*]}）"; }
 
 # KEY=VALUE 文件逐键读，不 source
 env_value() {
@@ -284,29 +366,48 @@ restart_count() {
   done
   printf '%s\n' "$t"
 }
+# 新版在服务过：起新版之后（NEW_LIVE）serve 的 readyz 回过 200，公开接口就可能已接收业务写入（worker 好没好都一样）。
+# 从这一刻起自动回滚绝不退迁移（STARTED），续做记录同步记下（step=started），断电后续做也照这个口径
+note_served() {
+  [ -n "${NEW_LIVE:-}" ] && [ -z "${STARTED:-}" ] || return 0
+  [ "${1:-}" = ready ] || [ "$(readyz_code "${READYZ[0]}")" = 200 ] || return 0
+  STARTED=1; journal_set step=started
+  log "新版 serve 已就绪：可能已接收写入，之后的自动回滚不退迁移"
+}
 # 起服务后最多 90 秒内要健康
 wait_ready() {
   local i
   for i in $(seq 1 45); do
-    healthy_now && return 0
+    note_served
+    healthy_now && { note_served ready; return 0; }
     sleep 2
   done
+  note_served
   return 1
 }
-# 报错与节点在线（prod-ops「什么时候自动回滚」的另两条判据）：基线在停服前由 signals_baseline 取，
-# 观察窗口与守护期里每 SIGNAL_INTERVAL 秒由 signals_bad 比一次：
-#  - 最近 5 分钟（从这次观察开始、且 pandora-serve 起来满 SIGNAL_GRACE 秒之后算起，不到 5 分钟按已过的）error 及以上
-#    的日志多于 50 条、多于发布前 5 分钟的 10 倍，其中有发布前 24 小时没出现过的消息，而且这些新消息散在至少
-#    SPREAD_SECONDS 个不同的秒里。一次一两秒的爆发（12-10 生产 PG 被 OOM 杀掉一个后端、崩溃恢复 1.5 秒冒出 58 条）
-#    只占两三个秒，在 5 分钟窗口里留多久都不算，不会被相邻两次检查各数一次凑成「连续两次」；真在持续出错的散在
-#    很多秒里，照样连续两次就判。起来头 SIGNAL_GRACE 秒不数：节点集体重连那阵的超时（12-10 回滚后 1 分钟里 76 条）
-#    不算新版的错。自动回滚之后重新计时：坏版本留下的报错不算到回滚后的观察里；
-#  - 就绪服务器里 90 秒内有心跳的比发布前少 20% 以上（pandora-serve 起来不到 SIGNAL_GRACE 秒不判：节点还在重连）。
-# 哪一样读不到（日志不在、库查不了、基线没取到）这一次就不判它：库与服务由 readyz 管着
-BASE_ERRS="" BASE_ONLINE="" SIGNAL_WHY="" SIGNAL_T0=0
+# ---- 判据（prod-ops「什么时候自动回滚」只引用这里，值班用 upgrade.sh judge 调同一套）
+# 观察窗口与守护期每 WATCH_INTERVAL 秒看服务与两个 readyz、systemd 重启次数；每 SIGNAL_INTERVAL 秒看下面几类信号。
+# 每类各自计数，同一类连续 2 次才下结论（一次可能是瞬时的；两类各一次凑不成）：
+#   程序故障 → 自动回滚（WATCH_VERDICT=program）
+#     - 服务被 systemd 重启过一次；readyz 或服务状态连续两次不对
+#     - 新的程序报错：最近 5 分钟（从这次观察开始、且 pandora-serve 起来满 SIGNAL_GRACE 秒之后算起）error 及以上的日志
+#       多于 50 条、多于发布前 5 分钟的 10 倍，其中有发布前 24 小时没出现过的消息，散在至少 SPREAD_SECONDS 个不同的秒里，
+#       而且这些新报错不全是对外连接类（见 EXTERNAL_RE）。一两秒的爆发（12-10 PG 崩溃恢复 1.5 秒冒出 58 条）不算
+#     - 业务探测：登录接口、订阅拉取路径回 5xx 或连不上（readyz 正常时；只发不改任何东西的请求）
+#     - 就绪服务器在线数比发布前少 20% 以上，而且本机节点端口 9443 连不上或同时有新的程序报错
+#   疑似外部故障 → 只暂停（WATCH_VERDICT=external）：新版留着、冻结后续变更、告警，不回滚
+#     - 新报错全是对外连接类（超时、连接被拒、域名解析失败等：上游、支付渠道、线路的问题）
+#     - 节点在线少 20% 以上，但本机节点端口通、也没有新的程序报错（线路或机房的问题，回滚面板也救不回来）
+#   付款异常 → 先停发布再查（WATCH_VERDICT=money）：同暂停，原因写明付款
+#     - 付款回调探测（POST 一个不存在的渠道，应当 4xx）回 5xx 或连不上，而 readyz 正常
+# 哪一样读不到（日志不在、库查不了、基线没取到）这一次就不判它：库与服务由 readyz 管着。
+# pandora-serve 起来后 SIGNAL_GRACE 秒内报错不数、在线不判（节点集体重连）；自动回滚之后重新计时
+BASE_ERRS="" BASE_ONLINE="" SIGNAL_T0=0 WATCH_VERDICT="" WATCH_WHY=""
 SPREAD_SECONDS=10
-# 最近 $1 秒 serve、worker 日志里 error 及以上的行，每行输出「到秒的时间<TAB>消息」（数字归成 N，与 check.sh 的
-# 报错排行同口径）
+# 对外连接类的报错（消息或 error 字段里有这些就算外部）：不区分大小写
+EXTERNAL_RE='timeout|timed out|deadline exceeded|connection refused|connection reset|no such host|i/o timeout|network is unreachable|no route to host|tls handshake|broken pipe|超时|连不上|上游'
+# 最近 $1 秒 serve、worker 日志里 error 及以上的行，每行输出「到秒的时间<TAB>消息<TAB>error 字段」（数字归成 N，与 check.sh 的
+# 报错排行同口径；error 字段只用来分外部与程序，不进基线）
 error_lines() {
   local since files=()
   since="$(date -d "-$1 seconds" +%Y-%m-%dT%H:%M:%S)"
@@ -318,7 +419,8 @@ error_lines() {
       if (!match($0, /"ts":"[^"]*"/) || substr($0, RSTART + 6, 19) < s) next
       t = substr($0, RSTART + 6, 19)
       m = ""; if (match($0, /"msg":"([^"\\]|\\.)*"/)) m = substr($0, RSTART + 7, RLENGTH - 8)
-      gsub(/[0-9]+/, "N", m); print t "\t" m
+      e = ""; if (match($0, /"error":"([^"\\]|\\.)*"/)) e = substr($0, RSTART + 9, RLENGTH - 10)
+      gsub(/[0-9]+/, "N", m); gsub(/\t/, " ", e); print t "\t" m "\t" e
     }'
 }
 servers_online() {
@@ -327,83 +429,121 @@ servers_online() {
   [[ "$v" =~ ^[0-9]+$ ]] || return 1
   printf '%s\n' "$v"
 }
+# 本机节点端口（gRPC 9443）连得上：面板这一侧在收节点的连接
+node_port_open() {
+  if command -v nc >/dev/null 2>&1; then nc -z -w 3 127.0.0.1 9443 >/dev/null 2>&1
+  else timeout 3 bash -c '</dev/tcp/127.0.0.1/9443' >/dev/null 2>&1; fi
+}
+# 业务探测：只发不改任何东西的请求，只看是不是 5xx 或连不上（000）。登录发空体（校验失败 4xx，不算登录失败次数）、
+# 订阅拉一条随机路径（伪装页或 404）、付款回调打一个不存在的渠道（4xx，不进任何渠道、不留验签失败的证据）
+probe_code() { # <方法> <路径>
+  curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X "$1" -H 'Content-Type: application/json' --data '{}' \
+    "$PUBLIC_URL$2" 2>/dev/null || true
+}
+probe_bad() { local c; c="$(probe_code "$@")"; [ "$c" = 000 ] || [[ "$c" =~ ^5 ]]; }
+# 停服之前取基线，存进 BASELINE（judge 也读它）
 signals_baseline() {
   local out
   BASE_ONLINE="$(servers_online)" || BASE_ONLINE=""
   if out="$(error_lines 86400)"; then
-    printf '%s\n' "$out" | cut -f2- | sort -u >"$STATE_DIR/error-msgs-before"
+    printf '%s\n' "$out" | cut -f2 | sort -u >"$STATE_DIR/error-msgs-before"
     BASE_ERRS="$(error_lines 300 | grep -c . || true)"
   else
     BASE_ERRS=""
   fi
   SIGNAL_T0="$(date +%s)"
+  kv_write "$BASELINE" "online=$BASE_ONLINE" "errs=$BASE_ERRS" "t0=$SIGNAL_T0" "from=$(label_version "${FROM_LABEL:-}")" \
+    "to=$(label_version "${TO_LABEL:-}")" "at=$(date -u +%FT%TZ)" || true
   log "基线：90 秒内有心跳的就绪服务器 ${BASE_ONLINE:-读不出}，最近 5 分钟 error 级日志 ${BASE_ERRS:-读不出} 条"
 }
 serve_started_at() {
   date -d "$(systemctl show -p ActiveEnterTimestamp --value pandora-serve 2>/dev/null)" +%s 2>/dev/null || echo 0
 }
-signals_bad() {
-  local out total fresh new spread now_on secs from
-  SIGNAL_WHY=""
+# 看一次信号，把这一次各类有没有异常写进 SIG_PROG_ERR SIG_ONLINE_PROG SIG_EXT SIG_PROBE SIG_MONEY（1 有、空没有），
+# 原因写进 SIG_WHY_<类>
+signals_once() {
+  local out total fresh new spread now_on secs from prog_new=""
+  SIG_PROG_ERR="" SIG_ONLINE_PROG="" SIG_EXT="" SIG_PROBE="" SIG_MONEY=""
   from=$(( $(serve_started_at) + SIGNAL_GRACE )); (( from >= SIGNAL_T0 )) || from=$SIGNAL_T0
   secs=$(( $(date +%s) - from )); (( secs <= 300 )) || secs=300
   if [ -n "$BASE_ERRS" ] && (( secs >= 1 )) && out="$(error_lines "$secs")"; then
     total="$(printf '%s\n' "$out" | grep -c . || true)"
-    # 发布前 24 小时没出现过的消息的行（「秒<TAB>消息」）
+    # 发布前 24 小时没出现过的消息的行（「秒<TAB>消息<TAB>error」）
     fresh="$(printf '%s\n' "$out" | grep . | awk -F'\t' -v f="$STATE_DIR/error-msgs-before" '
-      BEGIN { while ((getline l < f) > 0) old[l] = 1 } !(substr($0, index($0, "\t") + 1) in old)' || true)"
-    new="$(printf '%s\n' "$fresh" | grep . | cut -f2- | sort | uniq -c | sort -rn | head -n 3 \
+      BEGIN { while ((getline l < f) > 0) old[l] = 1 } !($2 in old)' || true)"
+    new="$(printf '%s\n' "$fresh" | grep . | cut -f2 | sort | uniq -c | sort -rn | head -n 3 \
       | awk '{ c = $1; sub(/^ *[0-9]+ /, ""); printf "%s「%s」%d 条", (n++ ? "，" : ""), $0, c }' || true)"
     spread="$(printf '%s\n' "$fresh" | grep . | cut -f1 | sort -u | grep -c . || true)"
+    # 新报错里不是对外连接类的
+    prog_new="$(printf '%s\n' "$fresh" | grep . | grep -Eiv -- "$EXTERNAL_RE" || true)"
     if (( total > 50 && total > 10 * BASE_ERRS )) && [ -n "$new" ]; then
-      if (( spread >= SPREAD_SECONDS )); then
-        SIGNAL_WHY="最近 $secs 秒 error 级日志 $total 条（发布前 5 分钟 $BASE_ERRS 条），新出现的散在 $spread 个不同的秒里：$new"
-        return 0
+      if (( spread < SPREAD_SECONDS )); then
+        log "观察窗口：最近 $secs 秒 error 级日志 $total 条，新出现的只集中在 $spread 个秒里，算一次短暂爆发、不判：$new"
+      elif [ -n "$prog_new" ]; then
+        SIG_PROG_ERR=1 SIG_WHY_PROG_ERR="最近 $secs 秒 error 级日志 $total 条（发布前 5 分钟 $BASE_ERRS 条），新出现的散在 $spread 个不同的秒里：$new"
+      else
+        SIG_EXT=1 SIG_WHY_EXT="最近 $secs 秒 error 级日志 $total 条，新出现的全是对外连接类（超时、连接被拒、解析失败）：$new"
       fi
-      log "观察窗口：最近 $secs 秒 error 级日志 $total 条，新出现的只集中在 $spread 个秒里，算一次短暂爆发、不判：$new"
     fi
   fi
   if [ -n "$BASE_ONLINE" ] && (( BASE_ONLINE > 0 )) && (( $(date +%s) - $(serve_started_at) >= SIGNAL_GRACE )) \
-      && now_on="$(servers_online)"; then
-    if (( now_on * 5 < BASE_ONLINE * 4 )); then
-      SIGNAL_WHY="90 秒内有心跳的就绪服务器 $now_on 台，发布前 $BASE_ONLINE 台（少了 20% 以上）"
-      return 0
+      && now_on="$(servers_online)" && (( now_on * 5 < BASE_ONLINE * 4 )); then
+    if node_port_open && [ -z "$prog_new" ]; then
+      SIG_EXT=1 SIG_WHY_EXT="90 秒内有心跳的就绪服务器 $now_on 台，发布前 $BASE_ONLINE 台（少了 20% 以上），但本机节点端口通、没有新的程序报错：像线路或机房的问题"
+    else
+      SIG_ONLINE_PROG=1 SIG_WHY_ONLINE_PROG="90 秒内有心跳的就绪服务器 $now_on 台，发布前 $BASE_ONLINE 台（少了 20% 以上），本机节点端口$(node_port_open && echo 通、有新的程序报错 || echo 连不上)"
     fi
   fi
-  return 1
+  # readyz 不对时由服务检查管，业务探测不重复数
+  if healthy_now; then
+    if probe_bad POST /v1/auth/login; then SIG_PROBE=1 SIG_WHY_PROBE="登录接口回 5xx 或连不上"
+    elif probe_bad GET "/upgrade-probe/p$RANDOM$RANDOM"; then SIG_PROBE=1 SIG_WHY_PROBE="订阅拉取路径回 5xx 或连不上"; fi
+    if probe_bad POST /v1/webhooks/payments/upgrade-probe; then SIG_MONEY=1 SIG_WHY_MONEY="付款回调接口回 5xx 或连不上"; fi
+  fi
 }
-
-# 观察窗口：服务被 systemd 重启过一次就算失败；readyz 或服务状态连续两次不对算失败（一次可能是瞬时的）；
-# 报错或节点在线（signals_bad）连续两次不对算失败
+# 观察：返回 0 健康；1 不健康，WATCH_VERDICT 是 program|external|money、WATCH_WHY 是原因
 watch_window() {
-  local secs="${1:-$WATCH_SECONDS}" base now bad=0 sbad=0 last_sig=$SECONDS i checks
+  local secs="${1:-$WATCH_SECONDS}" base now bad=0 last_sig=$SECONDS i checks k
+  local -A cnt=([PROG_ERR]=0 [ONLINE_PROG]=0 [EXT]=0 [PROBE]=0 [MONEY]=0)
+  WATCH_VERDICT="" WATCH_WHY=""
   (( WATCH_INTERVAL > 0 )) || WATCH_INTERVAL=1
   checks=$(( secs / WATCH_INTERVAL ))
   base="$(restart_count)"
-  log "观察 ${secs} 秒（每 ${WATCH_INTERVAL} 秒查一次服务、两个 readyz 与重启次数，每 ${SIGNAL_INTERVAL} 秒看一次报错与节点在线）"
+  log "观察 ${secs} 秒（每 ${WATCH_INTERVAL} 秒查一次服务、两个 readyz 与重启次数，每 ${SIGNAL_INTERVAL} 秒看一次报错、节点在线与业务探测）"
   for ((i = 1; i <= checks; i++)); do
     sleep "$WATCH_INTERVAL"
     now="$(restart_count)"
     if [ "$now" != "$base" ]; then
-      log "观察窗口：服务被 systemd 重启过（NRestarts $base → $now）"
-      return 1
+      WATCH_VERDICT=program WATCH_WHY="服务被 systemd 重启过（NRestarts $base → $now）"
+      log "观察窗口：$WATCH_WHY"; return 1
     fi
     if healthy_now; then
       bad=0
     else
       bad=$((bad + 1))
       log "观察窗口：第 $i 次检查不健康（连续 $bad 次）"
-      (( bad < 2 )) || return 1
+      if (( bad >= 2 )); then WATCH_VERDICT=program WATCH_WHY="服务没在跑或 readyz 不是 200，连续 $bad 次"; return 1; fi
     fi
     if (( SECONDS - last_sig >= SIGNAL_INTERVAL )); then
       last_sig=$SECONDS
-      if signals_bad; then
-        sbad=$((sbad + 1))
-        log "观察窗口：$SIGNAL_WHY（连续 $sbad 次）"
-        (( sbad < 2 )) || return 1
-      else
-        sbad=0
-      fi
+      signals_once
+      for k in PROG_ERR ONLINE_PROG EXT PROBE MONEY; do
+        local v="SIG_$k" w="SIG_WHY_$k"
+        if [ -n "${!v}" ]; then
+          cnt[$k]=$(( cnt[$k] + 1 ))
+          log "观察窗口：${!w}（这一类连续 ${cnt[$k]} 次）"
+        else
+          cnt[$k]=0
+        fi
+      done
+      # 先看程序故障（回滚），再看付款（停发布），最后外部（暂停）
+      for k in PROG_ERR ONLINE_PROG PROBE MONEY EXT; do
+        (( cnt[$k] >= 2 )) || continue
+        local w="SIG_WHY_$k"
+        case "$k" in MONEY) WATCH_VERDICT=money ;; EXT) WATCH_VERDICT=external ;; *) WATCH_VERDICT=program ;; esac
+        WATCH_WHY="${!w}"
+        return 1
+      done
     fi
   done
   return 0
@@ -430,14 +570,24 @@ preflight() {
   install -d -m 0700 "$STATE_DIR" "$SNAP_ROOT"
   mkdir -p "$LOCK_DIR"
   exec 9>"$LOCK_DIR/pandora-upgrade.lock"
-  flock -n 9 || busy "已有一个升级、回滚或节点波次的开始在跑（$LOCK_DIR/pandora-upgrade.lock）"
+  if [ "${ACTION:-}" = resume ]; then
+    # 续做由升级单元的 OnFailure 或下面的拒绝拉起，那一方可能还没放锁：等一会儿
+    flock -w 300 9 || busy "等了 5 分钟还有别的变更持着锁（$LOCK_DIR/pandora-upgrade.lock）；续做记录留着"
+  else
+    flock -n 9 || busy "已有一个升级、回滚或节点波次的开始在跑（$LOCK_DIR/pandora-upgrade.lock）"
+    # 上一次变更没做完：先做完它，不在半截状态上叠新的变更（新的续做记录会盖掉恢复依据）
+    if [ -f "$JOURNAL" ]; then
+      systemctl start --no-block pandora-upgrade-resume.service >/dev/null 2>&1 || true
+      busy "上一次变更没做完（续做记录 $JOURNAL 在，步骤 $(env_value "$JOURNAL" step)），已拉起续做单元 pandora-upgrade-resume.service；它做完再试"
+    fi
+  fi
   claim_marker
 }
 
 # 统一入口（prod-ops 的 prod-upgrade.sh apply）锁定的计划：持锁、核完发布包之后，改任何东西之前再核一次。
 #   PANDORA_UPGRADE_EXPECT_FROM  出计划时生产的面板版本；PANDORA_UPGRADE_EXPECT_SUMS  发布包内 SHA256SUMS 的 sha256
 # 对不上「结论：计划变了」、退出码 8、什么都没动（不擅自换版），重新出计划给用户确认
-plan_changed() { log "计划锁定的变了：$*；什么都没动，重新出计划"; record "${ACTION:-?}" "${FROM_LABEL:--}" "${TO_LABEL:--}" "plan changed: $*"; log "结论：计划变了"; exit 8; }
+plan_changed() { log "计划锁定的变了：$*；什么都没动，重新出计划"; record "${ACTION:-?}" "${FROM_LABEL:--}" "${TO_LABEL:--}" "plan changed: $*"; result_write plan-changed "$*"; log "结论：计划变了"; exit 8; }
 expect_plan() { # <发布目录>
   local want="${PANDORA_UPGRADE_EXPECT_FROM:-}" cur
   if [ -n "$want" ]; then
@@ -452,7 +602,7 @@ expect_plan() { # <发布目录>
 }
 
 # 别的变更在进行：什么都没动，退出码 4，交给调用方过一阵再试
-busy() { log "忙：$*；什么都没动，20 分钟后再试"; log "结论：忙"; exit 4; }
+busy() { log "忙：$*；什么都没动，20 分钟后再试"; result_write busy "$*"; log "结论：忙"; exit 4; }
 
 # 变更标记：别的 kind 没到期就忙；否则写自己的（预计结束时间按动作估），退出时删掉
 claim_marker() {
@@ -653,7 +803,8 @@ restore_snapshot() {
   hold_dist || log "注意：节点轮次进行中，没能把 pdnd-dist 换回轮次锁定的那份（见上）；node-upgrade.sh 开下一波前会核对版本"
 }
 
-# 回到快照。mode=auto 是升级失败时的自动回滚；manual 时退迁移要 PANDORA_UPGRADE_CONFIRM_DOWN=1
+# 回到快照。mode=auto 是升级失败时的自动回滚；manual 时退迁移要 PANDORA_UPGRADE_CONFIRM_DOWN=1。
+# 第三个参数 swap：续做一次已定为只换程序的回滚（程序可能已换回旧的，不再按装着的程序重新推导）
 rollback_to() {
   local snap="$1" mode="$2" target db cur_max rec from swap swap_from snap_ver state upto snap_max
   target="$(env_value "$snap/snapshot.env" DB_VERSION)"
@@ -679,10 +830,14 @@ rollback_to() {
     # 手动回滚带了 PANDORA_UPGRADE_CONFIRM_DOWN=1 是运维选了连迁移一起退（如 00205 那类回滚期间不记、回来不补的记录）
     swap_from="$(env_value "$INSTALL_DIR/release.env" PANDORA_ROLLBACK_SWAP_FROM)"
     snap_ver="$(env_value "$snap/release.env" PANDORA_RELEASE_VERSION)"
-    if [ -n "$swap_from" ] && [ "$swap_from" = "$snap_ver" ] && (( db == cur_max )) \
+    if [ "${3:-}" = swap ]; then
+      swap=1
+    elif [ -n "$swap_from" ] && [ "$swap_from" = "$snap_ver" ] && (( db == cur_max )) \
       && { [ "$mode" = auto ] || [ "${PANDORA_UPGRADE_CONFIRM_DOWN:-}" != 1 ]; }; then
       swap=1
     else
+      # 最后一道：新版服务过（可能已接收写入）就不自动退迁移，新版留着交运维
+      [ "$mode" != auto ] || [ -z "${STARTED:-}" ] || keep_new "回到快照要把迁移从 $db 退到 $target"
       # 退迁移要用认识这些迁移的程序，也就是现在装着的这个（只换程序回滚过一次之后，装着的可能是不认识它们的旧程序）
       (( cur_max >= db )) || die "当前程序只认识到迁移 $cur_max，库里是 $db，没法退；$state。先 install 认识这些迁移的版本（如 upgrade.sh status 历史里最近升上去的那一版），再从那里回退"
       if [ "$mode" != auto ] && [ "${PANDORA_UPGRADE_CONFIRM_DOWN:-}" != 1 ]; then
@@ -705,6 +860,19 @@ rollback_to() {
   else
     log "回滚到快照 ${snap##*/}（$(env_value "$snap/snapshot.env" FROM)，迁移 $target）"
   fi
+  local rb=same
+  if [ -n "$swap" ]; then rb=swap; elif (( db > target )); then rb=down; fi
+  NEW_LIVE=""
+  # 续做记录的 from 一律是要回到的旧版、to 是出事的那一版：upgrade 的自动回滚已经这样记了；手动回滚与 fault 第一次写
+  #（它们的 FROM_LABEL 是现在装着的坏版），续做时按它冻结坏版、说回到了哪一版
+  local jf jt
+  if [ -f "$JOURNAL" ] && [ -n "$(env_value "$JOURNAL" to)" ]; then
+    jf="$(env_value "$JOURNAL" from)"; jt="$(env_value "$JOURNAL" to)"
+  else
+    jf="$(label_version "$from")"; jt="$(label_version "$(current_label)")"
+  fi
+  journal_set step=rollback "snap=$snap" "from=$jf" "to=$jt" "started=${STARTED:-}" "rb=$rb"
+  autostart_off
   stop_services || die "停服务失败"
   if (( db > target )) && [ -z "$swap" ]; then
     log "migrate down --to $target（从 $db）"
@@ -720,9 +888,15 @@ rollback_to() {
   restore_snapshot "$snap" || die "换回快照里的文件失败；服务已停"
   grants || die "收敛运行角色权限失败；服务已停"
   start_services || die "起服务失败（journalctl -u pandora-serve -n 50）"
-  wait_ready || die "回滚后 90 秒内没有健康（journalctl -u pandora-serve -n 50）"
+  wait_ready || die "回滚后 90 秒内没有健康，旧版也起不来（journalctl -u pandora-serve -n 50）"
   SIGNAL_T0="$(date +%s)"
-  watch_window || die "回滚后观察窗口里不健康"
+  # 回滚之后还是程序故障才算回滚失败；外部故障（线路、上游）回滚救不了，记一笔
+  if ! watch_window; then
+    [ "$WATCH_VERDICT" != program ] || die "回滚后观察窗口里不健康：$WATCH_WHY"
+    log "注意：回滚后仍有疑似外部的异常：$WATCH_WHY"
+  fi
+  autostart_on
+  journal_clear
   log "回滚完成：$(current_label)，迁移 $(db_version || echo '?')"
 }
 
@@ -733,6 +907,7 @@ cmd_upgrade() {
   TO_LABEL="${version:-$PANDORA_UPGRADE_TREE}"
   preflight
   FROM_LABEL="$(current_label)"
+  freeze_gate
   if ! healthy_now && [ "${PANDORA_UPGRADE_FORCE:-}" != 1 ]; then
     die "升级前就不健康（服务没在跑或 readyz 不是 200），观察窗口没法判断新版好坏；先查清楚，确要升级加 PANDORA_UPGRADE_FORCE=1"
   fi
@@ -765,7 +940,9 @@ cmd_upgrade() {
     || die "备份单元结果不是 success（journalctl -u pandora-backup -n 50）；没有改程序"
 
   signals_baseline
-  # 从这里起改了东西：失败就自动回滚
+  # 从这里起改了东西：失败就自动回滚。续做记录先写，换版期间两个服务不开机自启（中途断电不会起来一个与库对不上的程序）
+  journal_set step=swap action=upgrade "snap=$snap" "from=$(label_version "$FROM_LABEL")" "to=$(label_version "$TO_LABEL")"
+  autostart_off
   rc=0
   log "停服务、换程序"
   stop_services || rc=1
@@ -775,38 +952,104 @@ cmd_upgrade() {
     pandora_run "$INSTALL_DIR/bin/pandora" migrate up || rc=3
   fi
   if [ "$rc" = 0 ]; then grants || rc=4; fi
-  if [ "$rc" = 0 ]; then start_services || rc=5; fi
-  if [ "$rc" = 0 ]; then wait_ready || rc=6; fi
+  if [ "$rc" = 0 ]; then
+    # 起新版之前先记下：断电后续做看到 live=1 就按「可能已接收写入」处理，不退迁移
+    journal_set live=1; NEW_LIVE=1
+    start_services || rc=5
+  fi
+  if [ "$rc" = 0 ]; then
+    # 就绪了 note_served 已记下 STARTED：可能已经接收了业务写入，从这里起自动回滚绝不退迁移（只换程序，或留着新版交运维）
+    wait_ready || rc=6
+  fi
   if [ "$rc" = 0 ]; then watch_window || rc=7; fi
   if [ "$rc" = 0 ]; then
+    autostart_on
     record upgrade "$FROM_LABEL" "$TO_LABEL" ok
     prune_snapshots
     log "升级完成：$TO_LABEL，迁移 $(db_version || echo '?')"
-    guard_period || {
-      if rollback_keeps_data "$snap"; then
-        log "守护期里不健康，回滚不丢数据（迁移没变或只换程序），自动回滚"
-        record guard "$TO_LABEL" "$FROM_LABEL" "unhealthy; auto rollback"
-        ACTION=auto-rollback
-        rollback_to "$snap" auto
-        record auto-rollback "$TO_LABEL" "$FROM_LABEL" ok
-        log "已回滚到升级前（$FROM_LABEL）"
-        log "结论：已自动回滚"
-        exit 2
-      fi
-      guard_alert
-    }
+    guard_period || settle_failure "守护期里不健康" "$(rollback_keeps_data "$snap" && echo keeps)" upgrade_rollback "$snap" "守护期里不健康"
+    freeze_archive
+    journal_clear
+    result_write ok "升级完成，守护期没有异常"
     log "结论：成功"
     return 0
   fi
   local why=(? 停服务失败 换程序失败 迁移失败 收敛权限失败 起服务失败 起服务后90秒内不健康 观察窗口里不健康)
-  log "升级失败（${why[$rc]}），自动回滚"
-  record upgrade "$FROM_LABEL" "$TO_LABEL" "failed: ${why[$rc]}; auto rollback"
+  settle_failure "${why[$rc]}" "$(rollback_keeps_data "$snap" && echo keeps)" upgrade_rollback "$snap" "${why[$rc]}"
+}
+
+# upgrade 出事回到快照（退出码 2）；起服务之前的失败可以退迁移（新版没接收过写入），之后的只换程序（settle_failure 先挡）
+upgrade_rollback() { # <快照> <原因>
+  log "升级失败（$2${WATCH_WHY:+：$WATCH_WHY}），自动回滚"
+  record upgrade "$FROM_LABEL" "$TO_LABEL" "failed: $2; auto rollback"
   ACTION=auto-rollback
-  rollback_to "$snap" auto
+  rollback_to "$1" auto
   record auto-rollback "$TO_LABEL" "$FROM_LABEL" ok
+  freeze_set rolled-back "$(label_version "$TO_LABEL")" "$2${WATCH_WHY:+：$WATCH_WHY}；已自动回到 $(label_version "$FROM_LABEL")"
+  result_write rolled-back "$2${WATCH_WHY:+：$WATCH_WHY}"
   log "已回滚到升级前（$FROM_LABEL）；升级记为失败"
   log "结论：已自动回滚"
   exit 2
+}
+
+# 新版不健康时怎么办（WATCH_VERDICT 由 watch_window 给；起服务之前的失败为空，按程序故障）：
+#   疑似外部故障、付款异常 → 不回滚，新版留着、冻结、告警（pause_new，退出码 10）
+#   新版就绪过、回到上一版要退迁移（会丢写进新列新表的数据）→ 不退，新版留着、冻结、告警（keep_new，退出码 3）
+#   其余 → 自动回滚（后面的命令，退出码 2）
+settle_failure() { # <原因> <keeps|空：回到上一版丢不丢数据> <回滚命令…>
+  local why="$1" keeps="$2"; shift 2
+  case "${WATCH_VERDICT:-}" in external | money) pause_new "$why" ;; esac
+  [ -z "${STARTED:-}" ] || [ "$keeps" = keeps ] || keep_new "$why"
+  "$@"
+}
+pause_new() {
+  local what=疑似外部故障
+  [ "$WATCH_VERDICT" != money ] || what=付款异常
+  log "$1（$what：$WATCH_WHY）：不回滚，新版留着，冻结后续变更并告警" >&2
+  healthy_now || { start_services || true; wait_ready || true; }
+  autostart_on
+  record guard "$TO_LABEL" - "paused: $what"
+  freeze_set paused "$(label_version "$TO_LABEL")" "$what：$WATCH_WHY"
+  journal_clear
+  result_write paused "$what：$WATCH_WHY"
+  log "结论：已暂停"
+  exit 10
+}
+# 最后一道保护（极少走到：上线前的回滚兼容检查已经要求旧程序跑得了新库）。新版留着运行，服务停了就起回来
+keep_new() {
+  log "$1${WATCH_WHY:+：$WATCH_WHY}；新版就绪过、可能已接收写入，回到上一版要退迁移（会丢写进新列、新表的数据），不自动退：新版留着" >&2
+  healthy_now || { start_services || true; wait_ready || log "新版也没有健康（journalctl -u pandora-serve -n 50）" >&2; }
+  autostart_on
+  record guard "$TO_LABEL" - "unhealthy; rollback needs migrate down, left for operator"
+  freeze_set rollback-failed "$(label_version "$TO_LABEL")" "$1${WATCH_WHY:+：$WATCH_WHY}；回到上一版要退迁移会丢数据，新版留着运行"
+  journal_clear
+  result_write operator "$1${WATCH_WHY:+：$WATCH_WHY}；回滚要退迁移，没有自动退"
+  log "结论：交运维"
+  exit 3
+}
+
+# 冻结闸：冻结时 upgrade、install 新版本拒绝，什么都不动（退出码 11）。PANDORA_UPGRADE_UNFREEZE 等于冻结号时放行：
+# deploy.sh 在 orb 里核过放行证据（unfreeze/<被冻结的版本> 标签：修复或撤销的提交要在这一版里，或误判说明）才给它
+UNFREEZE_OK=""
+freeze_gate() {
+  [ -f "$FREEZE" ] || return 0
+  local id ver
+  id="$(env_value "$FREEZE" id)"; ver="$(env_value "$FREEZE" version)"
+  if [ -n "${PANDORA_UPGRADE_UNFREEZE:-}" ] && [ "$PANDORA_UPGRADE_UNFREEZE" = "$id" ]; then
+    log "冻结 $id（$(env_value "$FREEZE" kind) $ver）带了放行证据，这次照常；升级成功后归档冻结记录"
+    UNFREEZE_OK=1; return 0
+  fi
+  log "冻结中（$(env_value "$FREEZE" kind) $ver：$(env_value "$FREEZE" reason)）：不升级，什么都没动。放行要证据：deploy.sh freeze-clear（RUNBOOK 第 10 章）"
+  record "${ACTION:-?}" "${FROM_LABEL:--}" "${TO_LABEL:--}" "refused: frozen $id"
+  result_write frozen "冻结中：$(env_value "$FREEZE" kind) $ver"
+  log "结论：冻结中"
+  exit 11
+}
+# 放行后的升级成功了：冻结记录挪进 freeze-history/
+freeze_archive() {
+  [ -n "$UNFREEZE_OK" ] && [ -f "$FREEZE" ] || return 0
+  install -d -m 0755 "$STATE_DIR/freeze-history"
+  mv -f -- "$FREEZE" "$STATE_DIR/freeze-history/$(env_value "$FREEZE" id)" && log "冻结已解除（证据见 unfreeze/ 标签）"
 }
 
 # 自动回滚半路退不动迁移时：用现在装着的程序把迁移重新迁满、收权、起服务（不健康也比停着强），退出码 3 交运维
@@ -815,7 +1058,13 @@ restart_current() {
   pandora_run "$INSTALL_DIR/bin/pandora" migrate up || die "重新迁满也失败；服务已停"
   grants || die "收敛运行角色权限失败；服务已停"
   start_services || die "起服务失败；服务已停"
+  # 执行了启动命令不算恢复：等 readyz
+  wait_ready || die "$1，用现在装着的程序重新起来也 90 秒内没有健康：仍不可用"
+  autostart_on
   record auto-rollback "${TO_LABEL:--}" "${FROM_LABEL:--}" "failed: $1; restarted current"
+  freeze_set rollback-failed "$(label_version "${TO_LABEL:-}")" "$1；回不去，现在装着的这一版已重新起来、健康"
+  journal_clear
+  result_write operator "$1；回不去，现在装着的这一版已重新起来、健康"
   log "结论：交运维"
   exit 3
 }
@@ -826,12 +1075,6 @@ guard_period() {
   log "守护期：再按观察窗口的口径盯 ${GUARD_SECONDS} 秒"
   watch_window "$GUARD_SECONDS" || return 1
   log "守护期过了，没有异常"
-}
-guard_alert() {
-  record guard "$TO_LABEL" - "unhealthy; rollback needs migrate down, left for operator"
-  log "守护期里不健康，但回到上一版要退迁移（会丢掉这段时间写进新列、新表的数据），不自动回滚" >&2
-  log "结论：交运维"
-  exit 3
 }
 # 回到快照会不会丢数据：库还在快照时的迁移版本，或者 rollback_to 会选只换程序（与它的判据相同）
 rollback_keeps_data() {
@@ -854,8 +1097,19 @@ cmd_rollback() {
   [ -n "$name" ] && [ -f "$SNAP_ROOT/$name/snapshot.env" ] || die "没有快照 ${name:-（一个都没有）}"
   snap="$SNAP_ROOT/$name"
   TO_LABEL="$(env_value "$snap/snapshot.env" FROM)"
+  # 值班回滚绑定故障版本（deploy.sh rollback 要求给快照名与 PANDORA_UPGRADE_EXPECT_FROM）：持锁后再核一次，生产已经换了版、
+  # 或这个快照不是升到现在这一版时拍的，就拒绝、什么都不动
+  if [ -n "${PANDORA_UPGRADE_EXPECT_FROM:-}" ]; then
+    local cur snap_to
+    cur="$(env_value "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)"
+    snap_to="$(label_version "$(env_value "$snap/snapshot.env" TO)")"
+    [ "$cur" = "$PANDORA_UPGRADE_EXPECT_FROM" ] || plan_changed "生产现在是 ${cur:-读不出}，要回滚的故障版本是 $PANDORA_UPGRADE_EXPECT_FROM"
+    [ "$snap_to" = "$cur" ] || plan_changed "快照 $name 是升到 ${snap_to:-（没记）} 时拍的，不是升到现在的 $cur 时拍的"
+  fi
   rollback_to "$snap" manual
   record rollback "$FROM_LABEL" "$TO_LABEL" ok
+  [ -f "$FREEZE" ] || freeze_set rolled-back "$(label_version "$FROM_LABEL")" "值班手动回滚到 $(label_version "$TO_LABEL")"
+  result_write rolled-back "手动回滚到 $(label_version "$TO_LABEL")" "$FROM_LABEL"
   log "结论：成功"
 }
 
@@ -895,6 +1149,10 @@ cmd_install() {
   fi
   TO_LABEL="$(env_value "$tree/deploy/release-artifact.env" PANDORA_RELEASE_VERSION)"
   TO_LABEL="${TO_LABEL:-$version}(sha256:$(sha256sum "$tree/bin/pandora" | cut -c1-12))"
+  # 冻结时只挡比现在新的版本：回到旧版（回滚）、重装现在这一版（把服务起回来）照做
+  local cur_v to_v
+  cur_v="$(label_version "$FROM_LABEL")"; to_v="$(label_version "$TO_LABEL")"
+  if [ "$cur_v" != "$to_v" ] && [ "$(printf '%s\n%s\n' "$cur_v" "$to_v" | sort -V | tail -n 1)" = "$to_v" ]; then freeze_gate; fi
 
   # 迁移线：库里号不大于这一版最高号的已执行迁移，这一版程序都得认识；比它高的要先退掉（见头注释）
   db="$(db_version)" || die "读不出库里的迁移版本（数据库连不上？）"
@@ -946,6 +1204,8 @@ cmd_install() {
 
   if (( db > new_max )); then
     log "停服务，用当前程序把迁移从 $db 退到 $new_max"
+    journal_set step=install action=install "prev_tree=$prev" "prev_max=$prev_max" "tree=$tree" "skip_nginx=$SKIP_NGINX" \
+      "from=$(label_version "$FROM_LABEL")" "to=$(label_version "$TO_LABEL")"
     stop_services || die "停服务失败"
     log "migrate down --to $new_max（从 $db）"
     pandora_run "$INSTALL_DIR/bin/pandora" migrate down --to "$new_max" \
@@ -955,15 +1215,30 @@ cmd_install() {
   fi
 
   log "跑这一版的 install.sh，之后观察窗口与守护期，出事自动回到 ${cur_ver:-上一版}"
+  # 续做记录：install.sh 中途断电、单元被杀时，续做单元按它回到上一版（新版就绪过就不退迁移）
+  # floor：跑 install.sh 之前库的迁移号。上次只换程序回滚过时它比上一版程序的最高号高，自动回滚不能退到它以下（那是早就接收过写入的）。
+  # live=1：install.sh 会起新版，断电后续做不知道它服务过没有，按服务过处理（不退迁移）
+  local floor="$db"
+  if [ -n "$prev" ]; then
+    journal_set step=install action=install "prev_tree=$prev" "prev_max=$prev_max" "tree=$tree" "floor=$floor" live=1 \
+      "skip_nginx=$SKIP_NGINX" "from=$(label_version "$FROM_LABEL")" "to=$(label_version "$TO_LABEL")"
+    NEW_LIVE=1
+  fi
   mark_install_pending || die "作废不了旧的安装记录 $INSTALL_RECORD；还没跑 install.sh"
   local why=""
+  # install.sh 自己的健康检查过不了就退非零：这时新版没有就绪过
   PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || { rc=$?; why="install.sh 退出码 $rc"; }
   hold_dist || log "注意：节点轮次进行中，没能把 pdnd-dist 换回轮次锁定的那份（见上）"
-  [ -n "$why" ] || wait_ready || why="装完 90 秒内不健康"
+  if [ -z "$why" ]; then
+    if wait_ready; then STARTED=1; else why="装完 90 秒内不健康"; fi
+  else
+    # install.sh 自己的健康检查过了、后面的步骤（边缘、安装记录）才失败时，新版 serve 还在服务：按服务过算
+    note_served
+  fi
   [ -n "$why" ] || watch_window || why="观察窗口里不健康"
   if [ -n "$why" ]; then
     [ -n "$prev" ] || die "$why（输出见上）；没有回滚包（PANDORA_UPGRADE_NO_ROLLBACK=1），照 RUNBOOK 第 21 章手动回"
-    install_rollback "$prev" "$prev_max" "$why" "$tree"
+    settle_failure "$why" "$([ "$(db_version)" = "$prev_max" ] && echo keeps)" install_rollback "$prev" "$prev_max" "$why" "$tree" "$floor"
   fi
   if ! cmp -s "$INSTALL_RECORD" "$tree/SHA256SUMS"; then
     log "注意：install.sh 没写这一版的安装记录（P4 之前的版本不写；或 HTTPS 边缘没配好，见上），记录留在「安装中」，下一次升级仍要走 install"
@@ -972,9 +1247,12 @@ cmd_install() {
   log "install 完成：$(current_label)，迁移 $(db_version || echo '?')"
   if ! guard_period; then
     # 迁移没变才自动回：回上一版的 install 要退迁移，会丢掉守护期里写进新列的数据
-    [ -z "$prev" ] || [ "$(db_version)" != "$prev_max" ] || install_rollback "$prev" "$prev_max" "守护期里不健康" "$tree"
-    guard_alert
+    if [ -z "$prev" ]; then keep_new "守护期里不健康"; fi
+    settle_failure "守护期里不健康" "$([ "$(db_version)" = "$prev_max" ] && echo keeps)" install_rollback "$prev" "$prev_max" "守护期里不健康" "$tree" "$floor"
   fi
+  freeze_archive
+  journal_clear
+  result_write ok "install 完成，守护期没有异常"
   log "结论：成功"
 }
 
@@ -982,20 +1260,27 @@ cmd_install() {
 # 新版刚上线几分钟，且刚做过备份）→ 跑那一版自己的 install.sh → 等健康、观察。退不动迁移时不留着停服：把服务起回来，
 # 退出码 3 交运维
 install_rollback() {
-  local prev="$1" prev_max="$2" why="$3" tree="$4" db cur_max rc=0
+  local prev="$1" prev_max="$2" why="$3" tree="$4" floor="${5:-0}" db cur_max rc=0
   log "install 失败（$why），自动回到 $FROM_LABEL"
   record install "$FROM_LABEL" "$TO_LABEL" "failed: $why; auto rollback"
   ACTION=auto-rollback
+  NEW_LIVE=""
+  [[ "$floor" =~ ^[0-9]+$ ]] || floor=0
+  # 库在这次 install 之前就比上一版程序新（上次只换程序回滚留下的）：重装上一版要退掉早就接收过写入的迁移，不做
+  (( floor <= prev_max )) || reinstall_target "$tree" "$why；上一版只认识到迁移 $prev_max，库在这次 install 之前就已是 $floor（之前只换程序回滚留下的），重装上一版要退掉早有数据的迁移"
+  # rb=down：这里已确认新版没服务过，续做可以照退；keep：服务过，只有迁移没变时才走到这里
   # 停不下来就不退迁移、不换程序：还在跑的新程序会碰到退掉的表结构
+  journal_set step=install-rollback "rb=$([ -z "${STARTED:-}" ] && echo down || echo keep)"
   if ! stop_services; then
     start_services || true
     record auto-rollback "$TO_LABEL" "$FROM_LABEL" "failed: stop services; nothing rolled back"
     log "回滚前停服务失败（journalctl -u pandora-serve -u pandora-worker），没有退迁移、没有换程序，已把服务重新起来" >&2
-    log "结论：交运维"
-    exit 3
+    recovered_or_frozen "$why；回滚前停服务失败，没有退迁移、没有换程序"
   fi
-  db="$(db_version)" || { start_services || true; die "读不出库里的迁移版本；服务已重新起来"; }
+  db="$(db_version)" || { start_services || true; wait_ready || true; die "读不出库里的迁移版本；已尝试把服务重新起来（$(healthy_now && echo 健康 || echo 仍不可用)）"; }
   if (( db > prev_max )); then
+    # 最后一道：新版服务过（可能已接收写入）就不自动退迁移
+    [ -z "${STARTED:-}" ] || reinstall_target "$tree" "$why；新版服务过，回到上一版要把迁移从 $db 退到 $prev_max，会丢数据"
     read -r cur_max _ < <(binary_migrations "$INSTALL_DIR/bin/pandora") || cur_max=0
     log "migrate down --to $prev_max（从 $db）"
     if (( cur_max < db )) || ! pandora_run "$INSTALL_DIR/bin/pandora" migrate down --to "$prev_max"; then
@@ -1008,11 +1293,30 @@ install_rollback() {
   [ "$rc" = 0 ] || die "回滚时上一版的 install.sh 也失败了（退出码 $rc，输出见上）"
   wait_ready || die "回滚后 90 秒内没有健康"
   SIGNAL_T0="$(date +%s)"
-  watch_window || die "回滚后观察窗口里不健康"
+  if ! watch_window; then
+    [ "$WATCH_VERDICT" != program ] || die "回滚后观察窗口里不健康：$WATCH_WHY"
+    log "注意：回滚后仍有疑似外部的异常：$WATCH_WHY"
+  fi
+  autostart_on; journal_clear
   record auto-rollback "$TO_LABEL" "$FROM_LABEL" ok
+  freeze_set rolled-back "$(label_version "$TO_LABEL")" "$why；已自动回到 $(label_version "$FROM_LABEL")"
+  result_write rolled-back "$why"
   log "已回到 install 之前的版本：$(current_label)，迁移 $(db_version || echo '?')"
   log "结论：已自动回滚"
   exit 2
+}
+
+# 回不去时把服务起回来之后：等 readyz 判真的恢复了没有，都冻结、交运维（退出码 3）
+recovered_or_frozen() { # <原因>
+  local state
+  if wait_ready; then state="现在装着的程序已重新起来、健康"; else state="已尝试起服务，仍不可用"; fi
+  autostart_on
+  freeze_set rollback-failed "$(label_version "${TO_LABEL:-}")" "$1；$state"
+  journal_clear
+  result_write operator "$1；$state"
+  log "$state"
+  log "结论：交运维"
+  exit 3
 }
 
 # install 的自动回滚退不动迁移时：不只是起服务（目标版本的单元、nginx 可能还没装上，新程序会配旧单元），把目标版本的
@@ -1027,12 +1331,145 @@ reinstall_target() {
     start_services || true
     record auto-rollback "$TO_LABEL" "$FROM_LABEL" "failed: $2; reinstall target failed ($rc)"
     log "这一版的 install.sh 再跑也失败了（退出码 $rc，输出见上）：已尽量把服务起起来，程序与单元可能不是同一版，按 RUNBOOK 第 21 章处理" >&2
-    log "结论：交运维"
-    exit 3
+    recovered_or_frozen "$2；这一版的 install.sh 再跑也失败了，程序与单元可能不是同一版"
   fi
   record auto-rollback "$TO_LABEL" "$FROM_LABEL" "failed: $2; target reinstalled"
-  log "结论：交运维"
-  exit 3
+  recovered_or_frozen "$2；把这一版重新装上了"
+}
+
+# 续做（pandora-upgrade-resume.service：开机时在两个服务之前跑，升级单元失败时由 deploy.sh 起的单元的 OnFailure 跑）：
+# 续做记录在说明上一次 upgrade、rollback、install 没做完（断电、单元被杀）。按记下的步骤与实际状态做完：
+#   swap（还没起新版）、rollback  回到快照；rollback 照中断前定下的方式（rb=swap 只换程序，down 是确认过新版没服务过才退迁移）
+#   swap 且 live=1、started      新版起过、可能已接收写入：不退迁移，把新版起回来，健康就冻结（paused）等值班看；起不来时
+#                                回到快照不丢数据才回，否则新版留着交运维
+#   install                      还没起新版（live 空）回到上一版；起过就把这一版的 install.sh 再跑完、不退迁移
+#   install-rollback             照中断前的结论（rb=down 才退迁移）回到上一版
+#   快照不在                     用现在装着的程序迁满、起回来，冻结交运维
+# 做完都写结果、发心跳；回不去就冻结（rollback-failed）
+cmd_resume() {
+  [ -f "$JOURNAL" ] || { log "没有续做记录，不用做什么"; exit 0; }
+  ACTION=resume
+  preflight
+  MY_JOURNAL=1
+  local step snap rb live tree
+  step="$(env_value "$JOURNAL" step)"; snap="$(env_value "$JOURNAL" snap)"; rb="$(env_value "$JOURNAL" rb)"
+  live="$(env_value "$JOURNAL" live)"; tree="$(env_value "$JOURNAL" tree)"
+  FROM_LABEL="$(env_value "$JOURNAL" from)"; TO_LABEL="$(env_value "$JOURNAL" to)"
+  STARTED="$(env_value "$JOURNAL" started)"
+  SKIP_NGINX="$(env_value "$JOURNAL" skip_nginx)"
+  log "续做：上一次 $(env_value "$JOURNAL" action) ${FROM_LABEL} → ${TO_LABEL} 停在 $step${live:+（新版已起过或正在起）}${rb:+，回滚方式 $rb}"
+  # 新版起过（live=1：起服务的命令发出去了，断电前它服务没服务过说不清）：按可能已接收写入处理，不退迁移
+  if [ "$step" = swap ] && [ "$live" = 1 ]; then step=started; fi
+  case "$step" in
+    started)
+      STARTED=1
+      healthy_now || { start_services || true; }
+      if wait_ready; then
+        autostart_on
+        freeze_set paused "$TO_LABEL" "升级中断在观察期，新版在跑、健康，观察没做完：值班用 deploy.sh judge 判一次"
+        journal_clear
+        result_write paused "升级中断在观察期，新版在跑、健康，观察没做完"
+        log "结论：已暂停"; exit 10
+      fi
+      # 新版起不来：回到快照不丢数据（迁移没变或只换程序）就回，否则新版留着交运维
+      if [ -n "$snap" ] && [ -f "$snap/snapshot.env" ] && rollback_keeps_data "$snap"; then
+        resume_rollback "$snap" "升级中断，新版起不来"
+      fi
+      recovered_or_frozen "升级中断，新版起过（不退迁移）" ;;
+    swap | rollback)
+      [ -n "$snap" ] && [ -f "$snap/snapshot.env" ] \
+        || restart_current "续做记录里的快照 ${snap:-（空）} 不在，回不到 ${FROM_LABEL:-上一版}"
+      resume_rollback "$snap" "升级中断（$step）" "$([ "$rb" = swap ] && echo swap)" ;;
+    install)
+      # 停在跑某一版的 install.sh：起新版之前（live 空，只有确认过的先退迁移那一步）回到上一版；之后把这一版装完、不退迁移
+      if [ "$live" = 1 ]; then
+        STARTED=1
+        reinstall_target "$tree" "install 中断，新版可能已起过、接收过写入，不退迁移"
+      fi
+      install_rollback "$(env_value "$JOURNAL" prev_tree)" "$(env_value "$JOURNAL" prev_max)" "install 中断（$step），续做回到上一版" \
+        "$tree" "$(env_value "$JOURNAL" floor)" ;;
+    install-rollback)
+      # rb=down：中断前已确认新版没服务过；keep：服务过（迁移没变才会走到这里）；没记的按服务过
+      [ "$rb" = down ] && STARTED="" || STARTED=1
+      install_rollback "$(env_value "$JOURNAL" prev_tree)" "$(env_value "$JOURNAL" prev_max)" "install 中断（$step），续做回到上一版" \
+        "$tree" "$(env_value "$JOURNAL" floor)" ;;
+    *) die "续做记录的步骤认不出：$step" ;;
+  esac
+}
+resume_rollback() { # <快照> <原因> [swap]
+  ACTION=auto-rollback
+  rollback_to "$1" auto "${3:-}"
+  record auto-rollback "$TO_LABEL" "$FROM_LABEL" "ok (resumed)"
+  freeze_set rolled-back "$TO_LABEL" "$2，续做回到了 $FROM_LABEL"
+  result_write rolled-back "$2，续做回到了 $FROM_LABEL"
+  log "结论：已自动回滚"; exit 2
+}
+
+# 判定（只读，值班用 deploy.sh judge）：同观察窗口的判据，按升级时存下的基线隔 SIGNAL_INTERVAL 秒看两次，同一类两次都异常才下结论。
+# 最后一行「判定：健康|程序故障|疑似外部故障|付款异常|没有基线」，退出码 0、1、10、11、12
+cmd_judge() {
+  [ -f "$BASELINE" ] || { echo "判定：没有基线（$BASELINE：面板机上还没跑过带它的升级）"; exit 12; }
+  BASE_ONLINE="$(env_value "$BASELINE" online)"; BASE_ERRS="$(env_value "$BASELINE" errs)"; SIGNAL_T0="$(env_value "$BASELINE" t0)"
+  [[ "$SIGNAL_T0" =~ ^[0-9]+$ ]] || SIGNAL_T0=0
+  local i k v hits=() h1=() why=""
+  for i in 1 2; do
+    h1=()
+    healthy_now || h1+=(READY)
+    signals_once
+    for k in PROG_ERR ONLINE_PROG PROBE MONEY EXT; do v="SIG_$k"; [ -z "${!v}" ] || h1+=("$k"); done
+    if [ "$i" = 1 ]; then hits=("${h1[@]+"${h1[@]}"}"); sleep "$SIGNAL_INTERVAL"; fi
+  done
+  for k in READY PROG_ERR ONLINE_PROG PROBE MONEY EXT; do
+    [[ " ${hits[*]-} " == *" $k "* && " ${h1[*]-} " == *" $k "* ]] || continue
+    v="SIG_WHY_$k"; why="${!v:-服务没在跑或 readyz 不是 200}"
+    case "$k" in
+      MONEY) echo "原因：$why"; echo "判定：付款异常"; exit 11 ;;
+      EXT) echo "原因：$why"; echo "判定：疑似外部故障"; exit 10 ;;
+      *) echo "原因：$why"; echo "判定：程序故障"; exit 1 ;;
+    esac
+  done
+  echo "判定：健康"
+}
+
+# 业务复查（或值班）确认了严重程序故障：upgrade.sh fault <故障版本> <原因>（deploy.sh fault）。持锁后核对生产还是这一版
+# （换了版就退出码 8、什么都不动），先冻结，再照自动回滚的口径收尾：有升到这一版时拍的快照、回去不丢数据（迁移没变或只换程序）、
+# 不用改走 install，就回到快照（退出码 2）；否则不退迁移、新版留着，冻结 rollback-failed 交运维（退出码 3）
+cmd_fault() {
+  local want="${1:-}" why="${2:-}" cur snap="" s rec b
+  ACTION=fault
+  # deploy.sh 把原因编码后经环境变量传（单元参数只许字母数字）
+  if [ -z "$why" ] && [ -n "${PANDORA_UPGRADE_FAULT_REASON_B64:-}" ]; then
+    b="$(printf '%s' "$PANDORA_UPGRADE_FAULT_REASON_B64" | tr -- '-_' '+/')"
+    while (( ${#b} % 4 )); do b+='='; done
+    why="$(printf '%s' "$b" | base64 -d 2>/dev/null | tr -d '\000-\037')" || why=""
+  fi
+  [[ "$want" =~ ^[A-Za-z0-9._-]+$ ]] && [ -n "$why" ] || { echo "用法：upgrade.sh fault <故障版本> <原因>" >&2; exit 64; }
+  preflight
+  FROM_LABEL="$(current_label)"; TO_LABEL="$FROM_LABEL"
+  cur="$(env_value "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)"
+  [ "$cur" = "$want" ] || plan_changed "生产现在是 ${cur:-读不出}，报故障的是 $want"
+  freeze_set paused "$cur" "确认严重程序故障：$why（正在按自动回滚的口径收尾）"
+  # 升到这一版时拍的快照（最近的那个）
+  for s in $(ls -1 "$SNAP_ROOT" 2>/dev/null | sort -r); do
+    [ "$(label_version "$(env_value "$SNAP_ROOT/$s/snapshot.env" TO)")" = "$cur" ] || continue
+    snap="$SNAP_ROOT/$s"; break
+  done
+  rec="$(env_value "$snap/snapshot.env" INSTALL_RECORD 2>/dev/null)"
+  if [ -n "$snap" ] && [ "$(install_record_sum)" != pending ] && [ "${rec:-none}" = "$(install_record_sum)" ] \
+      && rollback_keeps_data "$snap"; then
+    STARTED=1
+    TO_LABEL="$(env_value "$snap/snapshot.env" FROM)"
+    ACTION=auto-rollback
+    rollback_to "$snap" auto
+    record fault-rollback "$FROM_LABEL" "$TO_LABEL" ok
+    freeze_set rolled-back "$cur" "确认严重程序故障：$why；已回到 $(label_version "$TO_LABEL")"
+    result_write rolled-back "确认严重程序故障：$why" "$FROM_LABEL"
+    log "结论：已自动回滚"; exit 2
+  fi
+  freeze_set rollback-failed "$cur" "确认严重程序故障：$why；回不去不丢数据（$([ -n "$snap" ] && echo 要退迁移或要走 install || echo 没有升到这一版时的快照)），新版留着"
+  record fault "$FROM_LABEL" - "left for operator"
+  result_write operator "确认严重程序故障：$why；回滚要退迁移或走 install，没有自动做" "$FROM_LABEL"
+  log "结论：交运维"; exit 3
 }
 
 cmd_status() {
@@ -1063,14 +1500,25 @@ cmd_status() {
       printf '  %s  %s  迁移 %s  %s\n' "$s" "$(env_value "$SNAP_ROOT/$s/snapshot.env" FROM)" "$(env_value "$SNAP_ROOT/$s/snapshot.env" DB_VERSION)" "$rec"
     done
   fi
+  if [ -f "$FREEZE" ]; then
+    printf '冻结：%s %s（%s，%s）号 %s\n' "$(env_value "$FREEZE" kind)" "$(env_value "$FREEZE" version)" \
+      "$(env_value "$FREEZE" reason)" "$(env_value "$FREEZE" at)" "$(env_value "$FREEZE" id)"
+  else printf '冻结：没有\n'; fi
+  [ ! -f "$JOURNAL" ] || printf '续做记录：有（%s 停在 %s，续做单元会接着做）\n' "$(env_value "$JOURNAL" action)" "$(env_value "$JOURNAL" step)"
+  [ ! -f "$RESULT" ] || printf '最近一次结果：%s %s %s → %s %s（%s）\n' "$(env_value "$RESULT" unit)" "$(env_value "$RESULT" action)" \
+    "$(env_value "$RESULT" from)" "$(env_value "$RESULT" to)" "$(env_value "$RESULT" result)" "$(env_value "$RESULT" reason)"
   printf '最近的历史：\n'
   [ ! -f "$HISTORY" ] || tail -n 10 "$HISTORY" | sed 's/^/  /'
 }
 
+ACTION0="${1:-}"
 case "${1:-}" in
   upgrade) shift; cmd_upgrade "$@" ;;
   rollback) shift; cmd_rollback "$@" ;;
   install) shift; cmd_install "$@" ;;
+  resume) cmd_resume ;;
+  judge) cmd_judge ;;
+  fault) shift; cmd_fault "$@" ;;
   status) cmd_status ;;
-  *) echo "用法：upgrade.sh upgrade <vX.Y.Z> | rollback [快照名] | install <vX.Y.Z> | status（见脚本头注释）" >&2; exit 64 ;;
+  *) echo "用法：upgrade.sh upgrade <vX.Y.Z> | rollback [快照名] | install <vX.Y.Z> | resume | judge | fault <版本> <原因> | status（见脚本头注释）" >&2; exit 64 ;;
 esac

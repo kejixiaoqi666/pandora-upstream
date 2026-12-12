@@ -96,6 +96,7 @@ sudo grep -h '<req_id>' /var/log/pandora/serve.log /var/log/pandora/worker.log
 | `有 N 条通知排队超过 30 分钟没发出去`、`最近六小时有 N 条通知发送失败` | [6. 通知积压](#6-通知积压) |
 | `过去 30 分钟没有任何节点上报心跳（7 天内曾有 N 个在报）` | [3. 节点离线或不上报心跳](#3-节点离线或不上报心跳) |
 | `节点健康闸判坏：…`、`节点放量暂停：…`、`节点健康闸超过 5 分钟没跑`、`节点取样 N 分钟没有新样本` | [17. 节点在线升级与签名密钥](#17-节点在线升级与签名密钥)（节点放量与健康闸；值班在运维 orb 里跑 `node-upgrade.sh round-stop`、复核后 `round-resume`，或 `round-status` 重新起定时器，见 release skill 第 4 节） |
+| `面板发布冻结中（…）：…`、`面板上一次变更没做完` | [10. 迁移失败](#10-迁移失败)「冻结、暂停与放行」（升级或回滚出了事、冻结了之后的发布；值班在运维 orb 里 `deploy.sh status` 看，放行要证据） |
 | `通知积压查询失败或超时（每条查询限 10 秒）`、`通知发送失败查询失败或超时（每条查询限 10 秒）`、`节点心跳（最近 30 分钟）查询失败或超时（每条查询限 10 秒）`、`节点心跳（7 天内）查询失败或超时（每条查询限 10 秒）` | [7](#7-数据库或-redis-连不上连接满慢)（锁等待、DDL 或 VACUUM FULL 卡住某张表时会出现） |
 
 另外两个告警源也指到第 4 章：续期单元 `pandora-tls-renew.service` 记为 failed，以及 Telegram 上的 `潘多拉面板 HTTPS 证书（…）：…`。
@@ -783,9 +784,9 @@ SELECT pnp.pool_id, p.name
 
 ### 只换程序的回滚
 
-发版时 `release.yml` 拿上一个 Release 的程序在这一版迁移后的库上跑一遍（`.github/scripts/rollback-compat.sh`：新程序迁移、造数，换旧程序与旧版的 `configure-app-role.sql`，跑旧版自己的 e2e）。过了，发布包的 `release-artifact.env`（装成 `/opt/pandora/release.env`）写 `PANDORA_ROLLBACK_SWAP_FROM=<上一个 Release>`；没过、检查出错或登记了要退库（`panel/db/ROLLBACK-BREAKING`）就留空。
+发版时 `release.yml` 拿**生产实际在跑的版本**（版本号最大的 `prod/*` 标签）的程序在这一版迁移后的库上跑一遍（`.github/scripts/rollback-compat.sh`：新程序迁移、造数，换旧程序与旧版的 `configure-app-role.sql`，跑旧版自己的 e2e）。过了，发布包的 `release-artifact.env`（装成 `/opt/pandora/release.env`）写 `PANDORA_ROLLBACK_SWAP_FROM=<那一版>`。没过、出错、超时（重试一次仍不过）或登记了要退库（`panel/db/ROLLBACK-BREAKING`），**这一版不出包**（用户 2026-12-12 定：证明不了能无损回滚的不上线，退回开发拆成扩展再收缩，见 `.agents/rules/panel-migrations.md`）。
 
-`upgrade.sh rollback` 与升级失败的自动回滚据此决定：当前这一版写的版本等于快照那一版、库停在这一版的最高号（迁移跑完了），就不跑 `migrate down`，只换回程序与部署脚本、收权限、起服务，不要 `PANDORA_UPGRADE_CONFIRM_DOWN=1`。输出里写「只换程序，迁移留在 N」。其余情况照旧退迁移。手动回滚带了 `PANDORA_UPGRADE_CONFIRM_DOWN=1` 时也照旧退：运维选了连迁移一起退（如下一节 00205 那类回滚期间不记、回来不补的记录）。
+`upgrade.sh rollback` 与升级失败的自动回滚据此决定：当前这一版写的版本等于快照那一版、库停在这一版的最高号（迁移跑完了），就不跑 `migrate down`，只换回程序与部署脚本、收权限、起服务，不要 `PANDORA_UPGRADE_CONFIRM_DOWN=1`。输出里写「只换程序，迁移留在 N」。其余情况照旧退迁移。手动回滚带了 `PANDORA_UPGRADE_CONFIRM_DOWN=1` 时也照旧退：运维选了连迁移一起退（如下一节 00205 那类回滚期间不记、回来不补的记录）。只换程序回滚过之后（旧程序跑在更新的库上），下一次 install 出事自动回滚时不退到这次 install 之前的库版本以下（那些迁移早就接收过写入），回不去就把这一版重新装上、冻结交运维。
 
 之后的事：
 
@@ -793,6 +794,39 @@ SELECT pnp.pool_id, p.name
 - 修好再升：`deploy.sh upgrade <修好的版本>` 照常，迁移已经在了，只跑更新的。
 - 还要再往更早回：旧程序退不了它不认识的迁移，`rollback` 与 `install` 在停服之前拒绝。先 `install` 回认识这些迁移的那一版（刚才回滚掉的版本），再从那里退。
 - 检查只证明旧程序跑得通、表结构对得上，不证明回滚期间写的数据回到新版后口径一致：新版靠新表、新列记下的东西，旧程序不写，回到新版也不会补。碰钱、碰订阅的新功能都放在种成关的发布开关后面（add-setting skill），关着时新版也不写这些，回滚不留缺口；开着时回滚，先看这一版的说明有没有这类记录。
+
+### 冻结、暂停与放行（自动回滚之后）
+
+用户 2026-12-12 定（独立审查）。判据只有一套，在 `upgrade.sh` 的 `watch_window` / `signals_once`，值班用 `deploy.sh judge` 调同一套（prod-ops「什么时候自动回滚」）：每类信号各自计数，同一类连续两次才下结论。
+
+| 结论 | 怎么做 | 退出码 | 冻结 |
+|---|---|---|---|
+| 程序故障（重启、readyz、新的程序报错、登录或订阅探测 5xx、节点掉线且本机节点端口不通） | 自动回滚 | 2 | `rolled-back` |
+| 疑似外部故障（新报错全是超时、连接被拒、解析失败；节点掉线但本机端口通、没有程序报错） | 不回滚，新版留着 | 10 | `paused` |
+| 付款回调探测 5xx | 不回滚，先停发布再查 | 10 | `paused` |
+| 新版就绪过、回到上一版要退迁移 | 不退迁移（会丢写入），新版留着；上线前的回滚兼容检查让这条极少出现 | 3 | `rollback-failed` |
+| 回滚了旧版也起不来、回不去 | 尽量起着服务，等 readyz 判有没有恢复 | 1 或 3 | `rollback-failed` |
+
+**新版就绪过之后，自动回滚绝不退迁移**：起服务之前（停服、换文件、迁移、收权限）失败可以退，那时没有业务写入。
+
+**冻结**写在面板机 `/var/lib/pandora-upgrade/freeze`（KEY=VALUE：`kind`、`version`、`reason`、`at`、`unit`、`id`，巡检账号读得到）。冻结中 `upgrade`、`install` 比现在新的版本都拒绝（退出码 11，什么都不动）；回滚、重装现在这一版照做。节点轮次冻结中不开新轮、不开新的一步。健康巡检每轮告警、心跳带 `freeze=`，交接插件打 `freeze/<版本>` 标签、不交冻结挡着的版本。
+
+**放行要证据**，在运维或开发 orb 里打附注标签 `unfreeze/<被冻结的版本>`，说明第一行严格是下面三种之一（`deploy.sh freeze-clear` 照这个格式打）：
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+bash .agents/skills/prod-ops/deploy.sh freeze-clear <版本> fix <修复提交>      # 含这个提交的版本才放行
+bash .agents/skills/prod-ops/deploy.sh freeze-clear <版本> revert <撤销提交>   # 同上
+bash .agents/skills/prod-ops/deploy.sh freeze-clear <版本> misjudge '<为什么是误判>'  # 任何版本都放行
+```
+
+之后 `deploy.sh upgrade|install <新版本>` 核对标签与新版本，核过才把冻结号交给面板机；修复版也含故障提交，照样放行。新版守护期过了，面板机把冻结记录挪进 `freeze-history/`。
+
+**结果**：每次结束写 `/var/lib/pandora-upgrade/result`（`unit`、`action`、`from`、`to`、`result`、`reason`、`at`；`result` 是 `ok|rolled-back|paused|operator|failed|refused|busy|plan-changed|frozen`），同一行进 `results.log`，并马上起一次巡检，心跳带 `upgrade=<单元>,<版本>,<结局>`，交接插件据此补 `prod/`、`prod-failed/` 标签（`refused`、`busy`、`plan-changed`、`frozen` 不补）。`deploy.sh wait` 只认这份记录。
+
+**中途断电、单元被杀**：停服之前写续做记录 `/var/lib/pandora-upgrade/journal`，换版期间两个服务不开机自启。`pandora-upgrade-resume.service`（开机时、升级单元失败时）跑 `upgrade.sh resume`：新版还没起过就回到快照（可以退迁移）；起服务的命令发出去之后，或新版 serve 的 readyz 回过 200（worker 好没好都算，公开接口可能已接收写入），就绪过就不退迁移、把新版起着并冻结 `paused` 等值班 `deploy.sh judge`，起不来时只在回去不丢数据时才回；只换程序的回滚中途断电，照中断前定的「只换程序」做完；快照不在时用装着的程序迁满、起回来、冻结交运维。续做记录在时别的升级、回滚、install 一律「忙」（退出码 4）并拉起续做单元，不在半截状态上叠变更；续做记录在而没有变更在跑时巡检告警。
+
+**值班回滚**要给快照名与故障版本：`PANDORA_UPGRADE_EXPECT_FROM=<故障版本> deploy.sh rollback <快照名>`，面板机持锁后再核，生产已换版、快照不是升到它时拍的就退出码 8。业务复查确认严重程序故障时用 `deploy.sh fault <版本> '<原因>'`：持锁核对、冻结，能无损回滚就回（2），不能就新版留着交运维（3）。
 
 ### 带节点付费段记录（迁移 00205）的版本，只回滚程序、不退迁移时
 

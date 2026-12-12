@@ -99,13 +99,39 @@ rc=0; upgrade_to "$T/v2" || rc=$?
 grep -q '迁移失败' "$T/out" || fail '6: 应说明迁移失败'
 [ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail "6: 没回到 v1 bin=$(bin_max) db=$(db_top)"
 
-# 7. 观察窗口里服务被 systemd 重启：自动回滚
+# 7. 观察窗口里服务被 systemd 重启：新版就绪过，自动回滚只换程序（这一版验证过 v1 跑得了新库），迁移留着；
+#    结果记 rolled-back、冻结 rolled-back、续做记录删掉、两个服务恢复开机自启
+reset
+make_tree "$T/v2" v2.0.0 5 CRASHLOOP SWAPFROM=v1.0.0
+rc=0; upgrade_to "$T/v2" PANDORA_UPGRADE_UNIT=pandora-upgrade-20261212T000000Z || rc=$?
+[ "$rc" = 2 ] || fail "7: 应自动回滚，退出码 $rc"
+grep -q 'NRestarts' "$T/out" || fail '7: 应说明重启过'
+[ "$(db_top)" = 5 ] && [ "$(bin_max)" = 3 ] || fail "7: 应只换回 v1、迁移留在 5 bin=$(bin_max) db=$(db_top)"
+st="$SB/var/lib/pandora-upgrade"
+grep -qx 'result=rolled-back' "$st/result" && grep -qx 'unit=pandora-upgrade-20261212T000000Z' "$st/result" \
+  && grep -qx 'to=v2.0.0' "$st/result" || fail "7: 结果不对：$(cat "$st/result" 2>/dev/null)"
+grep -qx 'kind=rolled-back' "$st/freeze" && grep -qx 'version=v2.0.0' "$st/freeze" || fail '7: 应冻结 v2.0.0'
+[ ! -f "$st/journal" ] || fail '7: 回滚完续做记录应删掉'
+grep -q '^enable --quiet pandora-serve pandora-worker' "$T/ops.log" || fail '7: 应恢复开机自启'
+grep -qx health "$T/health.log" || fail '7: 写完结果应叫一次巡检发心跳'
+# 7b. 同样崩溃，但这一版没验证过只换程序：新版就绪过、可能已接收写入，不自动退迁移；新版留着、冻结 rollback-failed，退出码 3
 reset
 make_tree "$T/v2" v2.0.0 5 CRASHLOOP
 rc=0; upgrade_to "$T/v2" || rc=$?
-[ "$rc" = 2 ] || fail "7: 应自动回滚，退出码 $rc"
-grep -q 'NRestarts' "$T/out" || fail '7: 应说明重启过'
-[ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail "7: 没回到 v1"
+[ "$rc" = 3 ] && [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] \
+  || fail "7b: 应留着新版、不退迁移 rc=$rc bin=$(bin_max) db=$(db_top)"
+grep -qx 'kind=rollback-failed' "$st/freeze" && grep -qx 'result=operator' "$st/result" || fail '7b: 应冻结 rollback-failed、结果 operator'
+# 7c. 冻结中再升级：拒绝、什么都不动，退出码 11；带对的放行号照常升，成功后冻结归档
+: >"$T/order.log"
+make_tree "$T/v3" v3.0.0 6
+rc=0; upgrade_to "$T/v3" || rc=$?
+[ "$rc" = 11 ] && [ "$(bin_max)" = 5 ] && [ ! -s "$T/order.log" ] && grep -q '结论：冻结中' "$T/out" \
+  && grep -qx 'result=frozen' "$st/result" || fail "7c: 冻结中应拒绝 rc=$rc"
+rc=0; upgrade_to "$T/v3" PANDORA_UPGRADE_UNFREEZE=wrong || rc=$?
+[ "$rc" = 11 ] || fail "7c: 放行号不对应拒绝 rc=$rc"
+id="$(sed -n 's/^id=//p' "$st/freeze")"
+upgrade_to "$T/v3" PANDORA_UPGRADE_UNFREEZE="$id" || fail '7c: 带对的放行号应能升'
+[ "$(bin_max)" = 6 ] && [ ! -f "$st/freeze" ] && [ -f "$st/freeze-history/$id" ] || fail '7c: 升级成功后冻结应归档'
 
 # 8. 手动回滚：要退迁移时没确认就拒绝且不停服务；确认后回到 v1
 reset
@@ -261,6 +287,11 @@ if ( run PANDORA_UPGRADE_TREE="$T/v3" bash "$UP" install ) 2>/dev/null; then fai
 run bash "$UP" status || fail '18: status 应成功'
 grep -q '安装记录：安装中' "$T/out" || fail '18: status 应显示安装中'
 ! grep -q '能 rollback' "$T/out" && grep -q '回去要走 install' "$T/out" || fail '18: status 不该把快照标成能 rollback'
+# 被打断留下了续做记录：别的变更一律先拒绝（忙），不在半截状态上叠变更
+rc=0; run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback || rc=$?
+[ "$rc" = 4 ] && grep -q '上一次变更没做完' "$T/out" || fail "18: 有续做记录时 rollback 应拒绝（忙），实际 $rc"
+# 续做记录没了（如更早的版本被打断）时，「安装中」仍让 rollback 拒绝
+rm -f "$SB/var/lib/pandora-upgrade/journal"
 : >"$T/order.log"
 if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '18: 安装中时 rollback 应拒绝'; fi
 grep -q '安装记录是「安装中」' "$T/out" && grep -q 'upgrade.sh install v1.0.0' "$T/out" || fail '18: 应说明安装中并给出回到 v1 的 install 命令'
@@ -468,6 +499,11 @@ if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '24: 守卫
 grep -q 'upgrade.sh install v2.0.0' "$T/out" || fail '24: 应给出 install 当前版本（v2.0.0）把服务起回来的命令'
 grep -q 'upgrade.sh install v1.0.0' "$T/out" || fail '24: 应给出之后回到 v1.0.0 的 install 命令（rollback 会拒绝）'
 ! grep -q '或恢复升级前的备份' "$T/out" || fail '24: 不该叫人恢复升级前的备份'
+# 生产上升级单元失败后续做单元接着做：退不动就用装着的 v2 迁满、起回来，冻结的是出事的 v2，交运维
+rc=0; run bash "$UP" resume || rc=$?
+[ "$rc" = 3 ] && [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] \
+  && [ "$(sed -n 's/^version=//p' "$SB/var/lib/pandora-upgrade/freeze")" = v2.0.0 ] \
+  || fail "24: resume 应用 v2 起回来、冻结 v2（rc=$rc bin=$(bin_max) db=$(db_top)）"
 run PANDORA_UPGRADE_TREE="$T/v2" bash "$UP" install || fail '24: install 当前版本应把服务起回来'
 [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] || fail "24: install 当前版本后 bin=$(bin_max) db=$(db_top)"
 if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '24: install 之后 rollback 应拒绝'; fi
@@ -484,6 +520,10 @@ touch "$T/guard"
 if run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install; then fail '25: 守卫拒绝时 install 回 v1 应失败'; fi
 [ "$(db_top)" = 4 ] && [ "$(bin_max)" = 5 ] && [ ! -f "$T/running" ] || fail "25: 场景前提不对 bin=$(bin_max) db=$(db_top)"
 grep -q 'upgrade.sh install v2.0.0' "$T/out" || fail '25: 应给出 install 当前版本（v2.0.0）把服务起回来的命令'
+# 生产上续做单元接着做：新版（v1）还没起过，回到 install 之前的 v2（迁满、起服务）
+rc=0; run bash "$UP" resume || rc=$?
+[ "$rc" = 2 ] && [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] \
+  || fail "25: resume 应回到 v2 并起服务（rc=$rc bin=$(bin_max) db=$(db_top)）"
 run PANDORA_UPGRADE_TREE="$T/v2" bash "$UP" install || fail '25: install 当前版本应把服务起回来'
 [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] || fail "25: install 当前版本后 bin=$(bin_max) db=$(db_top)"
 rm -f "$T/guard"
@@ -568,7 +608,9 @@ grep -q '当前程序只认识到迁移 3，库里是 5' "$T/out" && grep -q '�
 [ -f "$T/running" ] && ! grep -qx stop "$T/order.log" || fail '27: 拒绝时不该停服务'
 # 修好后再升回新版：迁移已在 5，照常。这次的快照记的是迁移 5、程序只认识到 3（只换程序回滚之后跑在新表结构上）：
 # 再回滚到它不退迁移，只问快照里的程序它认识的那几号
-upgrade_to "$T/v2" || fail '27: 只换程序回滚之后再升回新版应成功'
+# 回滚冻结了 v2：修好后再升要带放行号（deploy.sh 核过 unfreeze/ 标签才给）
+if upgrade_to "$T/v2"; then fail '27: 回滚后冻结中，再升应拒绝'; fi
+upgrade_to "$T/v2" PANDORA_UPGRADE_UNFREEZE="$(freeze_id)" || fail '27: 只换程序回滚之后再升回新版应成功'
 [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] || fail "27: 应升回 v2 bin=$(bin_max) db=$(db_top)"
 : >"$T/verify.log"
 run bash "$UP" rollback || fail '27: 回到只换程序回滚之后留的快照应成功'
@@ -655,32 +697,55 @@ rc=0; upgrade_to "$T/v3" || rc=$?
 run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback "$(ls -1 "$SB/var/lib/pandora-upgrade/snapshots" | sort | head -n 1)" || fail '29: 手动回滚到 v1 应成功'
 [ -f "$SB/opt/pandora/pdnd-dist/manifest-v1.0.0" ] && [ ! -e "$RD/pending-dist" ] || fail '29: 回到开轮时的版本后 pending-dist 应清掉'
 
-# 30. 报错与节点在线的判据（起来后宽限 0 秒，观察 14 秒、每秒看一次）：新版持续冒出大量新 error → 自动回滚（回滚后的观察
-#     不把坏版本的报错算进去）；起来那一秒的一次爆发（12-10 生产 PG 崩溃恢复那 1.5 秒）不回滚；同样多的 error 但发布前
-#     24 小时就有这条消息 → 不回滚；起来后宽限期里的报错不数（节点重连那阵的超时）；节点在线少了一半 → 自动回滚
+# 30. 判据按类别各自计数（起来后宽限 0 秒，观察 14 秒、每秒看一次）。v2 写明验证过 v1（回滚只换程序）：
+#     新版持续冒出大量新的程序报错 → 自动回滚；起来那一秒的一次爆发（12-10 PG 崩溃恢复那 1.5 秒）不回滚；同样多但发布前
+#     24 小时就有这条消息 → 不回滚；起来后宽限期里的报错不数；新报错全是对外连接类（上游超时）→ 只暂停（10，新版留着、冻结 paused）；
+#     节点在线少一半而本机节点端口通、没有程序报错 → 只暂停；端口也不通 → 回滚；登录接口 500 → 回滚；付款回调 500 → 停发布（10）
 sig() { local tree="$1"; shift; upgrade_to "$tree" PANDORA_UPGRADE_SIGNAL_INTERVAL=0 PANDORA_UPGRADE_WATCH_SECONDS=14 PANDORA_UPGRADE_SIGNAL_GRACE=0 "$@"; }
-reset
-mkdir -p "$SB/var/log/pandora"; printf '{"level":"info","ts":"%s","msg":"起来了"}\n' "$(date +%Y-%m-%dT%H:%M:%S.000%z)" >"$SB/var/log/pandora/serve.log"
-make_tree "$T/v2" v2.0.0 5 ERRSPIKE
+log_seed() { mkdir -p "$SB/var/log/pandora"; printf '{"level":"%s","ts":"%s","msg":"%s"}\n' "$1" "$(date -d "${3:-now}" +%Y-%m-%dT%H:%M:%S.000%z)" "$2" >"$SB/var/log/pandora/serve.log"; }
+st="$SB/var/lib/pandora-upgrade"
+reset; log_seed info 起来了
+make_tree "$T/v2" v2.0.0 5 ERRSPIKE SWAPFROM=v1.0.0
 rc=0; sig "$T/v2" || rc=$?
 [ "$rc" = 2 ] && grep -q '新出现的散在 [0-9]* 个不同的秒里：「新的崩溃 N」' "$T/out" && [ "$(bin_max)" = 3 ] && [ -f "$T/running" ] \
   || fail "30: 持续的新报错应自动回滚，退出码 $rc"
-reset
-mkdir -p "$SB/var/log/pandora"; printf '{"level":"info","ts":"%s","msg":"起来了"}\n' "$(date +%Y-%m-%dT%H:%M:%S.000%z)" >"$SB/var/log/pandora/serve.log"
-make_tree "$T/v2" v2.0.0 5 ERRBURST
+reset; log_seed info 起来了
+make_tree "$T/v2" v2.0.0 5 ERRBURST SWAPFROM=v1.0.0
 sig "$T/v2" || fail '30: 一两秒的报错爆发不该回滚'
 grep -q '算一次短暂爆发、不判' "$T/out" && [ "$(bin_max)" = 5 ] || fail '30: 爆发应记一笔、新版留着'
-reset
-mkdir -p "$SB/var/log/pandora"; printf '{"level":"error","ts":"%s","msg":"新的崩溃 7"}\n' "$(date -d '-1 hour' +%Y-%m-%dT%H:%M:%S.000%z)" >"$SB/var/log/pandora/serve.log"
-make_tree "$T/v2" v2.0.0 5 ERRSPIKE
+reset; log_seed error '新的崩溃 7' '-1 hour'
+make_tree "$T/v2" v2.0.0 5 ERRSPIKE SWAPFROM=v1.0.0
 sig "$T/v2" || fail '30: 发布前就有的报错变多不该回滚'
-reset
-mkdir -p "$SB/var/log/pandora"; printf '{"level":"info","ts":"%s","msg":"起来了"}\n' "$(date +%Y-%m-%dT%H:%M:%S.000%z)" >"$SB/var/log/pandora/serve.log"
-make_tree "$T/v2" v2.0.0 5 ERRSPIKE
+reset; log_seed info 起来了
+make_tree "$T/v2" v2.0.0 5 ERRSPIKE SWAPFROM=v1.0.0
 sig "$T/v2" PANDORA_UPGRADE_SIGNAL_GRACE=60 || fail '30: 起来后宽限期里的报错不该数'
-reset
-make_tree "$T/v2" v2.0.0 5 ONLINEDROP
+reset; log_seed info 起来了
+make_tree "$T/v2" v2.0.0 5 ERREXT SWAPFROM=v1.0.0
 rc=0; sig "$T/v2" || rc=$?
-[ "$rc" = 2 ] && grep -q '就绪服务器 5 台，发布前 10 台' "$T/out" && [ "$(bin_max)" = 3 ] || fail "30: 节点在线少一半应自动回滚，退出码 $rc"
+[ "$rc" = 10 ] && [ "$(bin_max)" = 5 ] && grep -q '全是对外连接类' "$T/out" && grep -qx 'kind=paused' "$st/freeze" \
+  && grep -qx 'result=paused' "$st/result" || fail "30: 上游超时类报错应只暂停、新版留着，退出码 $rc bin=$(bin_max)"
+reset
+make_tree "$T/v2" v2.0.0 5 ONLINEDROP SWAPFROM=v1.0.0
+rc=0; sig "$T/v2" || rc=$?
+[ "$rc" = 10 ] && [ "$(bin_max)" = 5 ] && grep -q '本机节点端口通' "$T/out" || fail "30: 节点掉线而本机端口通应只暂停，退出码 $rc"
+reset; touch "$T/nodeport_down"
+make_tree "$T/v2" v2.0.0 5 ONLINEDROP SWAPFROM=v1.0.0
+rc=0; sig "$T/v2" || rc=$?
+[ "$rc" = 2 ] && grep -q '就绪服务器 5 台，发布前 10 台' "$T/out" && [ "$(bin_max)" = 3 ] || fail "30: 节点掉线且本机端口不通应自动回滚，退出码 $rc"
+reset
+make_tree "$T/v2" v2.0.0 5 LOGINBAD SWAPFROM=v1.0.0
+rc=0; sig "$T/v2" || rc=$?
+[ "$rc" = 2 ] && grep -q '登录接口回 5xx' "$T/out" && [ "$(bin_max)" = 3 ] || fail "30: 登录接口 500 应自动回滚，退出码 $rc"
+reset
+make_tree "$T/v2" v2.0.0 5 MONEYBAD SWAPFROM=v1.0.0
+rc=0; sig "$T/v2" || rc=$?
+[ "$rc" = 10 ] && [ "$(bin_max)" = 5 ] && grep -q '付款异常' "$st/freeze" || fail "30: 付款回调 500 应停发布、新版留着，退出码 $rc"
+# 30b. 各类各自计数：登录探测失败与节点掉线轮流出现（每一类都只连续一次）凑不成「连续两次」，不判；
+#      共用一个计数时（12-12 之前）第二次检查就判了
+reset
+make_tree "$T/v2" v2.0.0 5 ALT SWAPFROM=v1.0.0
+sig "$T/v2" || fail "30b: 两类交替出现不该判：$(grep '连续' "$T/out" | tail -n 2)"
+grep -q '登录接口回 5xx 或连不上（这一类连续 1 次）' "$T/out" && grep -q '少了 20% 以上.*（这一类连续 1 次）' "$T/out" \
+  && [ "$(bin_max)" = 5 ] || fail '30b: 两类都应各记一次、新版留着'
 
 printf 'upgrade mock: PASS\n'

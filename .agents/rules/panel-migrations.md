@@ -51,6 +51,7 @@ globs:
   - CI `panel-newstack.yml` 的 Migration round trip 步骤：用编好的二进制跑 `migrate up` → `status` → `down` → `up`。
 - 函数体、DO 块用 `-- +goose StatementBegin` / `StatementEnd` 包住，否则 goose 按分号切错。
 - 上一个 Release 的程序要跑得了迁移后的库（回滚只换程序、不退迁移，RUNBOOK 第 10 章「只换程序的回滚」）：删列、改名分两步，新列可空或带缺省值，不收紧旧程序会写的约束。守卫：`rollback-compat.yml`（`.github/scripts/rollback-compat.sh`），红了拆两步，拆不了经用户确认登记 `panel/db/ROLLBACK-BREAKING`（写法见 new-migration skill 检查表）。
+- 迁移一律**扩展再收缩**（用户 2026-12-12 定）：先加新的、保留旧的，旧程序照常能跑（新列可空或有缺省值，不删、不改名、不收紧约束）；下一版把代码切到新的；回滚目标不再依赖旧的之后，再一版才删。发版时 `release.yml` 拿生产在跑的那一版程序跑这一版迁移后的库，不过就不出包（RUNBOOK 第 10 章「只换程序的回滚」）；`ROLLBACK-BREAKING` 登记也算不过。新版就绪后自动回滚绝不退迁移，所以「能退 Down」不能代替这一条。
 
 ## 锁与 DDL 预案（会锁大表、失败代价高的 DDL 写清预检、超时与回滚）
 

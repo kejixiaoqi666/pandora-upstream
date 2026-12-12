@@ -1,0 +1,24 @@
+[Unit]
+Description=Pandora panel: finish an interrupted upgrade or rollback
+Documentation=file:///opt/pandora/deploy/RUNBOOK.md
+# upgrade.sh 在停服之前写续做记录，换版期间两个服务不开机自启。断电重启后，或 deploy.sh 起的升级单元失败（被杀、出错退出）时，
+# 由这个单元跑 upgrade.sh resume，按记下的步骤与实际状态做完：新版没就绪过就回到快照，就绪过就不退迁移、把新版起着并冻结
+#（RUNBOOK 第 10 章「冻结、暂停与放行」）。没有续做记录就什么都不做
+ConditionPathExists=/var/lib/pandora-upgrade/journal
+ConditionPathExists=/var/lib/pandora-upgrade/tool/upgrade.sh
+After=postgresql.service redis-server.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/bin/bash /var/lib/pandora-upgrade/tool/upgrade.sh resume
+Environment=PANDORA_UPGRADE_UNIT=pandora-upgrade-resume
+# 回滚、观察窗口要几分钟；install 的回滚还要跑上一版的 install.sh
+TimeoutStartSec=1h
+# 退出码 2（回滚了）、3（交运维）、10（暂停）是有结论的结局，不算单元失败；结果写在 /var/lib/pandora-upgrade/result
+SuccessExitStatus=2 3 10
+
+[Install]
+WantedBy=multi-user.target

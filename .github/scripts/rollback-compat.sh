@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 回滚兼容检查：上一个已发布 Release 的程序，能不能跑在这一版迁移后的库上（RUNBOOK 第 21 章「只换程序的回滚」）。
+# 回滚兼容检查：生产在跑的版本（release.yml 传 prod/* 里最新的；不给时上一个已发布 Release）的程序，能不能跑在这一版迁移后的库上（RUNBOOK 第 21 章「只换程序的回滚」）。
 # 过了，这一版出事时回滚只换回旧程序、不退迁移（upgrade.sh 读发布包里的 deploy/ROLLBACK-COMPAT）；
 # 没过，就是这一版有旧程序扛不住的迁移（删列、改名、加没有缺省值的 NOT NULL、收紧约束、旧版收权脚本不认的新函数等），
 # 要拆成两步（先发不再用旧列的代码，下一版再删），或经用户确认登记「这一版回滚要退库」（见下面 ROLLBACK-BREAKING）。
@@ -77,7 +77,7 @@ if [ -z "$base_tag" ]; then
   fi
 fi
 git rev-parse -q --verify "refs/tags/${base_tag}^{commit}" >/dev/null || { echo "没有标签 $base_tag" >&2; exit 1; }
-say "基准：上一个 Release $base_tag（$(git rev-parse --short "refs/tags/${base_tag}^{commit}")），被检查的：$(git rev-parse --short HEAD)"
+say "基准：$base_tag（$(git rev-parse --short "refs/tags/${base_tag}^{commit}")），被检查的：$(git rev-parse --short HEAD)"
 registered=""
 [ ! -f "$MARKER" ] || registered="$(sed -n 's/^base=//p' "$MARKER" | head -1)"
 if [ "$registered" = "$base_tag" ]; then

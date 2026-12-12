@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy.sh 的契约用例：假 ssh 把远端命令在本机的假面板机上跑（假 systemd-run、systemctl、journalctl），不连生产。
 # 管：upgrade、install 在观察窗口过了、守护期开始时以 5 返回，不等守护期跑完（用户 2026-12-10 定，仿 Amp「不干等」）；
-# 守护期为 0、观察窗口里就回滚时照旧跟到结束、按结论退出；wait 接着跟到结束（给单元名、或缺省取最近一次），按结论退出；
+# 守护期为 0、观察窗口里就回滚时照旧跟到结束、按面板机上的结果记录（unit 对得上的）退出；wait 接着跟到结束（给单元名、或缺省取最近一次），按结论退出；
 # rollback 没有守护期，跟到结束；本检出比面板机上的 upgrade.sh 旧时拒绝、什么都不传（push-tool.sh）。
 # 夜里只升回滚只换程序的版本（判据在 release.sh night，那边有用例），这里只测 deploy.sh 照它的结论退出码 6、不起单元。
 # DEPLOY_SH=<别的版本的 deploy.sh> 拿它对照跑（2026-12-10 之前的版本在 a、b、c、d 上红，不带 push-tool.sh 的在 j、k 上红，12-11 之前的在 n 上红）。
@@ -58,6 +58,16 @@ d="$FAKE_DIR/units/${*: -1}"
 n=$(( $(cat "$d/step") + 1 )); echo "$n" >"$d/step"
 awk -F'\t' -v n="$n" '$1 == n { print $2 }' "$d/scenario" >>"$d/log"
 end="$(awk -F'\t' '$1 == "END" { print $2 }' "$d/scenario")"
+# 单元结束时像 upgrade.sh 一样写面板机上的结果记录（deploy.sh 只认它，unit 要对得上）
+if [ "$n" -ge "$end" ] && [ ! -f "$d/done" ]; then
+  touch "$d/done"
+  r="$(grep -o '结论：.*' "$d/log" | tail -n 1)"
+  case "$r" in 结论：成功) r=ok ;; 结论：已自动回滚) r=rolled-back ;; 结论：交运维) r=operator ;; 结论：忙) r=busy ;;
+    结论：已暂停) r=paused ;; 结论：冻结中) r=frozen ;; 结论：计划变了) r=plan-changed ;; *) r=failed ;; esac
+  # 手动回滚成功时 upgrade.sh 写 rolled-back（被回滚掉的那一版冻结），与自动回滚同一个结果
+  [ "$r" != ok ] || ! grep -q 'upgrade.sh rollback ' "$FAKE_DIR/units/${*: -1}/argv" || r=rolled-back
+  mkdir -p "$FAKE_DIR/remote"; printf 'unit=%s\nresult=%s\nreason=测试\n' "${*: -1}" "$r" >"$FAKE_DIR/remote/result"
+fi
 [ "$n" -lt "$end" ]
 EOF
 cat >"$W/bin/journalctl" <<'EOF'
@@ -110,7 +120,13 @@ run 2 'f upgrade 观察窗口里回滚' upgrade v5
 # g rollback 没有守护期一说：即使日志里有那一行也跟到结束
 tick
 scen '2|[t] 守护期：再按观察窗口的口径盯 1500 秒' '5|[t] 结论：成功' 'END|5'
-run 0 'g rollback 跟到结束' rollback
+PANDORA_UPGRADE_EXPECT_FROM=v5 run 2 'g rollback 跟到结束' rollback 20261212T000000Z
+grep -q 'PANDORA_UPGRADE_EXPECT_FROM=v5' "$W/units/$(last_unit)/argv" || { echo "FAIL g：没把故障版本交给面板机"; FAILED=1; }
+# g2 值班回滚不给快照名或故障版本：拒绝、不起单元
+before="$(ls "$W/units" | wc -l)"
+run 64 'g2 rollback 不给快照名' rollback
+PANDORA_UPGRADE_EXPECT_FROM= run 64 'g2 rollback 不给故障版本' rollback 20261212T000000Z
+[ "$(ls "$W/units" | wc -l)" = "$before" ] || { echo "FAIL g2：起了单元"; FAILED=1; }
 # i 显式 wait 只看给的那个单元：A 在守护期回滚，之后 B 成功，wait A 仍是 2
 tick
 scen '2|[t] 守护期：再按观察窗口的口径盯 1500 秒' '9|[t] 结论：已自动回滚' 'END|9'
@@ -118,13 +134,24 @@ run 5 'i upgrade A 守护期开始就返回' upgrade v7
 ui="$(last_unit)"
 tick
 scen '2|[t] 结论：成功' 'END|2'
-run 0 'i rollback B 成功' rollback
+PANDORA_UPGRADE_EXPECT_FROM=v7 run 2 'i rollback B 成功' rollback 20261212T000000Z
 run 2 'i wait A 仍按 A 的结论' wait "$ui"
 # h 忙、单元名不合规
 tick
 scen '1|[t] 结论：忙' 'END|1'
 run 4 'h upgrade 忙' upgrade v6
 run 64 'h wait 单元名不合规' wait 'pandora-upgrade-x;rm'
+# o 新的结局：疑似外部故障只暂停 10，冻结中拒绝 11；结果记录不是这个单元的（别的升级写的）不认，记失败
+tick; scen '2|[t] 观察窗口' '4|[t] 结论：已暂停' 'END|4'
+run 10 'o 观察窗口里疑似外部故障：暂停' upgrade v10
+tick; scen '1|[t] 结论：冻结中' 'END|1'
+run 11 'o 冻结中：拒绝' upgrade v10
+tick; scen '1|[t] 结论：成功' 'END|1'
+run 0 'o fault 跟到结束' fault v10 '登录全挂 500'
+grep -q 'PANDORA_UPGRADE_FAULT_REASON_B64=' "$W/units/$(last_unit)/argv" && grep -q 'upgrade.sh fault v10$' "$W/units/$(last_unit)/argv" \
+  || { echo "FAIL o：fault 的原因没经环境变量传：$(cat "$W/units/$(last_unit)/argv")"; FAILED=1; }
+ux="$(last_unit)"; printf 'unit=pandora-upgrade-other\nresult=ok\n' >"$W/remote/result"
+run 1 'o 结果记录不是这个单元的：不认' wait "$ux"
 
 # n 夜里（用户 2026-12-11 定）：生产版本读不出来时判不了回滚会不会退迁移，不升，退出码 6、不起单元；PANDORA_UPGRADE_NIGHT_OK 已不放行（12-12 定：绕过安全检查没有放行入口）
 tick; scen '1|[t] 结论：成功' 'END|1'

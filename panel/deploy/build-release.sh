@@ -85,7 +85,7 @@ release_data=(
 release_units=(
   pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer
   pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer
-  pandora-geoip.service pandora-geoip.timer
+  pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service
 )
 
 command -v grep >/dev/null 2>&1 || { echo "missing grep for release validation" >&2; exit 1; }

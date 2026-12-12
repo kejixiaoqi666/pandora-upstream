@@ -3,6 +3,7 @@
 # /var/lib/pandora-upgrade/tool/（root 0700），经 systemd-run 起成一个临时单元（SSH 断了也会跑完），
 # 再跟着它的日志，退出码与 upgrade.sh 相同（0 成功；2 出事、已自动回滚；3 守护期里不健康而回滚要退迁移，或自动回滚
 # 退不动迁移、服务已重新起来，交运维；4 忙：别的变更（节点的一波）还在进行或另一个升级在跑，什么都没动，20 分钟后再试；
+# 10 暂停：疑似外部故障或付款异常，新版留着、已冻结、已告警；11 冻结中：上次回滚或暂停之后还没放行，什么都没动；
 # 其余为失败），只多一个 5：观察窗口过了、守护期开始了（用户 2026-12-10 定，仿 Amp「不干等」）。守护期（缺省 25 分钟）由
 # 面板机上的单元自己盯、出事自己回滚，不用等它：upgrade 与 install 跑完就绪与 5 分钟观察窗口（约 7 分钟）就以 5 返回，
 # 之后用 wait 取最终结论。守护期设成 0（PANDORA_UPGRADE_GUARD_SECONDS=0）时跟到结束，不出现 5。
@@ -16,7 +17,15 @@
 #   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
 #   deploy.sh wait <单元名>              跟着退出码 5 时打出的那个单元到结束，按它的结论退出（0、2、3、4、其余）。不给单元名
 #                                       取最近一次 pandora-upgrade-*（只给人工查看：之后可能又有别的升级、回滚，续接一定给单元名）
-#   deploy.sh rollback [快照名]          回到快照（要退迁移时另加环境变量 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
+#   deploy.sh rollback <快照名>          回到快照（要退迁移时另加环境变量 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）。必须给快照名与
+#                                       PANDORA_UPGRADE_EXPECT_FROM=<故障版本>：面板机持锁后再核，生产已换版、快照不是升到它时拍的就退 8
+#   deploy.sh judge                     只读判定（与升级时观察窗口同一套判据，按升级时存的基线看两次）：最后一行「判定：…」，
+#                                       退出码 0 健康、1 程序故障（照 prod-ops 回滚）、10 疑似外部故障、11 付款异常、12 没有基线
+#   deploy.sh fault <版本> <原因>        确认了严重程序故障（业务复查、值班）：面板机持锁核对生产还是这一版，冻结，能无损回滚就回（2），
+#                                       不能就新版留着交运维（3）；生产已换版 8
+#   deploy.sh freeze-clear <被冻结的版本> fix|revert <提交> | misjudge <理由>
+#                                       放行证据：打附注标签 unfreeze/<版本>，说明第一行就是「fix <提交>」等，推到 origin。不碰生产。
+#                                       之后 upgrade、install 到含那个提交的版本（misjudge 时任何版本）才放行
 #   deploy.sh install <vX.Y.Z>          用这一版发布包的 install.sh 装它：改了单元、nginx、geoip 的新版（出事自动装回上一版），
 #                                       以及用 install.sh 升上来之后回到上一版（要退迁移时另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
 #   deploy.sh status                    当前程序、迁移版本、安装记录、快照（能不能 rollback）与历史
@@ -33,7 +42,62 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
 repo="$(cd "$here/../../.." && pwd -P)"
 export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
-case "${1:-}" in upgrade | rollback | install | status | ro-key | wait) ;; *) sed -n '2,17p' "$0" >&2; exit 64 ;; esac
+# 放行冻结的号只由下面 unfreeze_id 核过 unfreeze/ 标签后自己设，不收外面带来的（不然绕过了证据）
+unset PANDORA_UPGRADE_UNFREEZE
+case "${1:-}" in upgrade | rollback | install | status | ro-key | wait | judge | fault | freeze-clear) ;; *) sed -n '2,27p' "$0" >&2; exit 64 ;; esac
+
+# 放行证据只在 origin 的附注标签里：unfreeze/<被冻结的版本>，说明第一行严格是「fix <提交>」「revert <提交>」「misjudge <理由>」
+# （交接插件与 release.sh frozen 按同一格式判；轻量标签、别的写法一律不算）
+if [ "$1" = freeze-clear ]; then
+  ver="${2:-}" kind="${3:-}"; shift 3 2>/dev/null || true; arg="$*"
+  [[ "$ver" =~ ^v[A-Za-z0-9._-]+$ ]] && [ -n "$arg" ] || { echo "deploy: 用法：deploy.sh freeze-clear <版本> fix|revert <提交> | misjudge <理由>" >&2; exit 64; }
+  git -C "$repo" fetch -q origin --tags
+  git -C "$repo" rev-parse -q --verify "refs/tags/$ver^{commit}" >/dev/null || { echo "deploy: 没有标签 $ver" >&2; exit 1; }
+  case "$kind" in
+    fix | revert)
+      [[ "$arg" =~ ^[0-9a-f]{7,40}$ ]] || { echo "deploy: $kind 后面要一个提交号" >&2; exit 64; }
+      c="$(git -C "$repo" rev-parse -q --verify "$arg^{commit}")" || { echo "deploy: 找不到提交 $arg（先 git fetch）" >&2; exit 1; }
+      # 已经在故障版本里的提交修不了它
+      ! git -C "$repo" merge-base --is-ancestor "$c" "refs/tags/$ver^{commit}" || { echo "deploy: $arg 已经在 $ver 里，不是它的修复" >&2; exit 1; }
+      line="$kind $c" ;;
+    misjudge) line="misjudge $(printf '%s' "$arg" | tr '\n' ' ' | cut -c1-200)" ;;
+    *) echo "deploy: 证据只认 fix、revert、misjudge" >&2; exit 64 ;;
+  esac
+  [ -z "$(git -C "$repo" tag -l "unfreeze/$ver")" ] || { echo "deploy: 已有 unfreeze/$ver（标签只追加、不移动）" >&2; exit 1; }
+  git -C "$repo" tag -a "unfreeze/$ver" -m "$line" "refs/tags/$ver^{commit}"
+  git -C "$repo" push -q origin "refs/tags/unfreeze/$ver" || { git -C "$repo" tag -d "unfreeze/$ver" >/dev/null; echo "deploy: 推 unfreeze/$ver 失败" >&2; exit 1; }
+  echo "deploy: 已打 unfreeze/$ver：$line"
+  exit 0
+fi
+# 冻结号能不能放行去装 $1 这一版：面板机的冻结记录 + origin 的 unfreeze/ 标签。能就打印冻结号
+unfreeze_id() {
+  local target="$1" fz ver id first c
+  fz="$(ssh prod 'cat /var/lib/pandora-upgrade/freeze 2>/dev/null' || true)"
+  [ -n "$fz" ] || return 1
+  ver="$(sed -n 's/^version=//p' <<<"$fz")"; id="$(sed -n 's/^id=//p' <<<"$fz")"
+  [[ "$ver" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 冻结记录里的版本认不出：$ver" >&2; return 1; }
+  # 证据只认 origin 上的标签：精确取到临时引用（本地自建、没推上去的同名标签不算），取不到就不放行
+  local ref="refs/unfreeze-check/$ver"
+  git -C "$repo" update-ref -d "$ref" 2>/dev/null || true
+  git -C "$repo" fetch -q --no-tags origin "+refs/tags/unfreeze/$ver:$ref" 2>/dev/null \
+    || { echo "deploy: 冻结中（$ver），origin 上取不到 unfreeze/$ver（没有放行证据，或连不上 origin）" >&2; return 1; }
+  [ "$(git -C "$repo" cat-file -t "$ref" 2>/dev/null)" = tag ] || { echo "deploy: 冻结中（$ver），unfreeze/$ver 不是附注标签" >&2; return 1; }
+  git -C "$repo" fetch -q --no-tags origin "+refs/tags/$ver:refs/unfreeze-check/base-$ver" 2>/dev/null || true
+  [ "$(git -C "$repo" rev-parse "$ref^{commit}" 2>/dev/null)" = "$(git -C "$repo" rev-parse "refs/unfreeze-check/base-$ver^{commit}" 2>/dev/null)" ] \
+    || { echo "deploy: unfreeze/$ver 指的不是 $ver 那一版" >&2; return 1; }
+  first="$(git -C "$repo" for-each-ref --format='%(contents:subject)' "$ref")"
+  case "$first" in
+    misjudge\ ?*) ;;
+    fix\ * | revert\ *)
+      c="${first#* }"
+      [[ "$c" =~ ^[0-9a-f]{7,40}$ ]] || { echo "deploy: unfreeze/$ver 写的提交不是提交号：$c" >&2; return 1; }
+      git -C "$repo" merge-base --is-ancestor "$c" "refs/tags/$target^{commit}" 2>/dev/null \
+        || { echo "deploy: 冻结中（$ver），$target 不含 unfreeze/$ver 写的 $c" >&2; return 1; } ;;
+    *) echo "deploy: unfreeze/$ver 的第一行不是 fix|revert <提交> 或 misjudge <理由>：$first" >&2; return 1 ;;
+  esac
+  [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  printf '%s\n' "$id"
+}
 
 if [ "$1" = ro-key ]; then
   # 公钥从 secret 的私钥推出来：先清空 prod-ro 的 agent（不然 connect.sh 复用里面的旧钥匙，换钥时会把旧公钥再装一遍），
@@ -69,17 +133,22 @@ follow() {
     exit 5
   fi
   [ "$rc" = 0 ] || { echo "deploy: 跟日志的 ssh 断了（退出码 $rc）：单元照跑，用 deploy.sh wait $unit 接着跟" >&2; exit 1; }
-  code="$(ssh prod "journalctl -u $unit -o cat --no-pager | sed -n 's/.*status=\([0-9]*\).*/\1/p' | tail -n 1")"
-  # upgrade.sh 每次结束都写一行「结论：成功|已自动回滚|交运维|忙|失败」
-  result="$(ssh prod "journalctl -u $unit --no-pager -o cat | grep -o '结论：.*' | tail -n 1")"
-  echo "deploy: ${result:-（日志里没有结论行，去面板机看 journalctl -u $unit）}"
+  # 结论只认面板机上的结果记录 /var/lib/pandora-upgrade/result（upgrade.sh 每次结束写，unit 对得上才算）；读不到明确结论一律失败
+  local res unit_got
+  res="$(ssh prod 'cat /var/lib/pandora-upgrade/result 2>/dev/null' || true)"
+  unit_got="$(sed -n 's/^unit=//p' <<<"$res")"
+  result="$(sed -n 's/^result=//p' <<<"$res")"
+  [ "$unit_got" = "$unit" ] || result=""
+  echo "deploy: 结果 ${result:-（没有这个单元的结果记录，去面板机看 journalctl -u $unit）} $(sed -n 's/^reason=//p' <<<"$res")"
   case "$result" in
-    结论：成功) exit 0 ;;
-    结论：已自动回滚) exit 2 ;;
-    结论：交运维) exit 3 ;;
-    结论：忙) exit 4 ;;
-    结论：计划变了) exit 8 ;;
-    *) exit "${code:-1}" ;;
+    ok) exit 0 ;;
+    rolled-back) exit 2 ;;
+    operator) exit 3 ;;
+    busy) exit 4 ;;
+    plan-changed) exit 8 ;;
+    paused) exit 10 ;;
+    frozen) exit 11 ;;
+    *) exit 1 ;;
   esac
 }
 
@@ -105,11 +174,27 @@ if [ "$1" = status ]; then
   ssh prod "bash $tool/upgrade.sh status"
   exit 0
 fi
+if [ "$1" = judge ]; then
+  rc=0; ssh prod "bash $tool/upgrade.sh judge" || rc=$?
+  exit "$rc"
+fi
+# 值班回滚绑定故障版本与目标快照（面板机持锁后再核）
+if [ "$1" = rollback ] && { [ -z "${2:-}" ] || [ -z "${PANDORA_UPGRADE_EXPECT_FROM:-}" ]; }; then
+  echo "deploy: rollback 要给快照名（deploy.sh status 里看）并设 PANDORA_UPGRADE_EXPECT_FROM=<要回滚掉的故障版本>" >&2; exit 64
+fi
+if [ "$1" = fault ]; then
+  [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] && [ -n "${3:-}" ] || { echo "deploy: 用法：deploy.sh fault <版本> <原因>" >&2; exit 64; }
+  # 原因可能带中文与空格：编码后经环境变量传（单元参数只许字母数字）
+  export PANDORA_UPGRADE_FAULT_REASON_B64="$(printf '%s' "${*:3}" | head -c 600 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+  set -- fault "$2"
+fi
 
 # 夜里能不能升：先不问生产版本（白天直接放行，不多连一次）；不放行再取生产版本重问。
 # install 夜里只许回到比生产旧的版本（回滚）：install 失败的回滚要退迁移，不能套用 upgrade「只换程序回滚」的结论
 if [ "$1" = upgrade ] || [ "$1" = install ]; then
   [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 版本号不合规：${2:-}" >&2; exit 64; }
+  # 冻结中：有放行证据就把冻结号交给面板机（它持锁后自己再判；没有证据就由它拒绝、退 11）
+  if uid="$(unfreeze_id "$2")"; then export PANDORA_UPGRADE_UNFREEZE="$uid"; echo "deploy: 冻结 $uid 有放行证据，这次放行"; fi
   night() { bash "$repo/.agents/skills/release/release.sh" night "$1" "$2"; }
   nrc=0; night '' "$2" >/dev/null 2>&1 || nrc=$?
   if [ "$nrc" != 0 ]; then
@@ -138,9 +223,11 @@ done < <(env)
 # 变更标记里写本线程（AMP_CURRENT_THREAD_ID），值班与别的线程看得到是谁在升级
 if [[ "${AMP_CURRENT_THREAD_ID:-}" =~ ^T-[A-Za-z0-9-]+$ ]]; then envs+=("-E" "PANDORA_CHANGE_THREAD=$AMP_CURRENT_THREAD_ID"); fi
 unit="pandora-upgrade-$(date -u +%Y%m%dT%H%M%SZ)"
+envs+=("-E" "PANDORA_UPGRADE_UNIT=$unit")
 args=("$@")
 # 参数只可能是版本号或快照名：两者都只含字母、数字、点、横线、下划线
 for a in "${args[@]}"; do [[ "$a" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 参数不合规：$a" >&2; exit 64; }; done
-ssh prod "systemd-run --unit=$unit --collect --quiet -p TimeoutStartSec=2h --property=Type=exec ${envs[*]:-} bash $tool/upgrade.sh ${args[*]}"
+# 单元失败（被杀、出错退出）时 systemd 起续做单元：有续做记录就按实际状态做完，没有就什么都不做（pandora-upgrade-resume.service）
+ssh prod "systemd-run --unit=$unit --collect --quiet -p TimeoutStartSec=2h -p OnFailure=pandora-upgrade-resume.service --property=Type=exec ${envs[*]:-} bash $tool/upgrade.sh ${args[*]}"
 echo "deploy: 已起单元 $unit（面板机上 journalctl -u $unit 看完整输出）"
 follow "$unit" "$1"
