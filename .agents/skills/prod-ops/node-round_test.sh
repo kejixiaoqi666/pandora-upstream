@@ -426,6 +426,12 @@ printf '{"version":"v10","serial":10}\n' >"$G/pending-dist/pdnd-manifest.json"
 sed -i 's/^GREEN=.*/GREEN=0/' "$G/round.env"
 green 29; [ -e "$G/round.env" ] || fail '14h: 绿不满 30 分钟不该收轮'
 [ -n "$(kv "$G/gate.env" DUE_AT)" ] && [ "$(kv "$G/gate.env" DUE_AT)" -lt $(( T + 120 )) ] || fail "14h: 有更新的节点端时下一步是绿满 30 分钟：$(cat "$G/gate.env")"
+# 绿满那一分钟面板升级占着升级锁：这一分钟不收轮、不换包、轮次原样留着，锁放了下一分钟再收
+( exec 9>"$SB/run/pandora-upgrade.lock"; flock 9; sleep 3 ) & sleep 0.5
+tick; wait
+[ -e "$G/round.env" ] && [ "$(kv "$G/round.env" WAVE)" = 3 ] && grep -q '"serial":9' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" \
+  && [ -d "$G/pending-dist" ] && [ ! -e "$G/last.env" ] \
+  || fail "14h: 升级锁被占时不该收轮、不该换包、不该写收轮记录：$(cat "$W/out")"
 tick
 [ ! -e "$G/round.env" ] && grep -q '"serial":10' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" && [ "$(kv "$G/last.env" VERSION)" = v9 ] \
   || fail "14h: 绿满应提前收轮、换上新包、记下上一轮：$(cat "$W/out")"
