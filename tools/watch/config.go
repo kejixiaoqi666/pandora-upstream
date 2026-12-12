@@ -60,6 +60,9 @@ func (c *Config) configuredKeys() map[string]bool {
 	for _, h := range c.hooks() {
 		keep[h.Key] = true
 	}
+	if c.DispatchToken != "" {
+		keep["dispatch"] = true
+	}
 	for _, t := range c.HTTP {
 		keep["http:"+t.Name], keep["cert:"+t.Name] = true, true
 	}
@@ -87,6 +90,7 @@ type Config struct {
 	DataDir        string
 	Mihomo         string
 	ReleaseRepo    string // 发版兜底读哪个仓库的 release-watch.yml（owner/name）；空的不读
+	DispatchToken  string // 定时触发 auto-release.yml、release-watch.yml 的 GitHub token（只给 ReleaseRepo 的 Actions: write）；空的不触发
 	GitHubAPI      string // GitHub API 地址，缺省 https://api.github.com（测试换成本地）
 }
 
@@ -111,6 +115,7 @@ func loadConfig() (*Config, error) {
 		DataDir:        env("AMP_DEPLOYMENT_DATA_DIRECTORY"),
 		Mihomo:         env("WATCH_MIHOMO"),
 		ReleaseRepo:    env("WATCH_RELEASE_REPO"),
+		DispatchToken:  env("WATCH_DISPATCH_TOKEN"),
 		GitHubAPI:      "https://api.github.com",
 	}
 	if c.ControlURL == "" {
@@ -135,6 +140,9 @@ func loadConfig() (*Config, error) {
 func (c *Config) validate() error {
 	if c.ReleaseRepo != "" && !repoName.MatchString(c.ReleaseRepo) {
 		return fmt.Errorf("WATCH_RELEASE_REPO 要写成 owner/name：%q", c.ReleaseRepo)
+	}
+	if c.DispatchToken != "" && c.ReleaseRepo == "" {
+		return errors.New("配了 WATCH_DISPATCH_TOKEN 却没有 WATCH_RELEASE_REPO：不知道触发哪个仓库")
 	}
 	if (c.HandoffURL == "") != (c.HandoffSecret == "") {
 		return errors.New("WATCH_HANDOFF_URL 与 WATCH_HANDOFF_SECRET 要一起配")
@@ -206,7 +214,7 @@ func validURL(s string) bool {
 
 // secrets 是要从任何对外文字（告警、状态页）里抹掉的值：订阅链接、令牌。
 func (c *Config) secrets() []string {
-	out := []string{c.OpsToken, c.HeartbeatToken, c.TGToken, c.WebhookURL, c.WebhookSecret, c.HandoffURL, c.HandoffSecret, c.ProbeSubURL}
+	out := []string{c.OpsToken, c.HeartbeatToken, c.TGToken, c.WebhookURL, c.WebhookSecret, c.HandoffURL, c.HandoffSecret, c.ProbeSubURL, c.DispatchToken}
 	for _, s := range c.Subscriptions {
 		out = append(out, s.URL)
 		if u, err := url.Parse(s.URL); err == nil {

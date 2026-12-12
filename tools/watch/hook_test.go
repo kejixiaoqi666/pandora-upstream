@@ -167,3 +167,111 @@ func TestHandoffConfigNeedsBoth(t *testing.T) {
 		t.Fatal("hook checks must not be quiet in maint")
 	}
 }
+
+// 发版兜底的时钟：每 30 分钟在 main 上各触发一次 auto-release.yml、release-watch.yml，带 token；
+// GitHub 回 403 连续两次才判异常、推告警，告警里不带 token；没配 token 不触发
+func TestDispatchTriggersBothWorkflows(t *testing.T) {
+	const token = "github_pat_dispatch_fixture_0123456789"
+	var mu sync.Mutex
+	var got []string
+	deny := false
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet { // 发版结论的读取，不归这里管
+			http.NotFound(w, r)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+token || string(body) != `{"ref":"main"}` {
+			t.Errorf("bad dispatch: %s %s %q", r.Method, r.URL.Path, body)
+		}
+		got = append(got, r.URL.Path)
+		if deny {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer gh.Close()
+	var alerts []Alert
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if isPing(body) {
+			return
+		}
+		var a Alert
+		_ = json.Unmarshal(body, &a)
+		mu.Lock()
+		alerts = append(alerts, a)
+		mu.Unlock()
+	}))
+	defer hook.Close()
+	ctl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer ctl.Close()
+	cfg := &Config{ControlURL: ctl.URL, GitHubAPI: gh.URL, ReleaseRepo: "o/r", DispatchToken: token,
+		WebhookURL: hook.URL, WebhookSecret: "s", DataDir: t.TempDir()}
+	if err := cfg.validate(); err != nil {
+		t.Fatal(err)
+	}
+	m, err := newMonitor(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	m.p.now = m.now
+	dispatches := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		var out []string
+		for _, p := range got {
+			if strings.HasSuffix(p, "/dispatches") {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	want := []string{"/repos/o/r/actions/workflows/auto-release.yml/dispatches", "/repos/o/r/actions/workflows/release-watch.yml/dispatches"}
+	m.tick(context.Background())
+	if d := dispatches(); !slices.Equal(d, want) {
+		t.Fatalf("first tick dispatched %v", d)
+	}
+	now = now.Add(29 * time.Minute)
+	m.tick(context.Background())
+	if d := dispatches(); len(d) != 2 {
+		t.Fatalf("dispatched again before 30 minutes: %v", d)
+	}
+	now = now.Add(time.Minute)
+	m.tick(context.Background())
+	if d := dispatches(); len(d) != 4 {
+		t.Fatalf("not dispatched after 30 minutes: %v", d)
+	}
+	mu.Lock()
+	deny = true
+	mu.Unlock()
+	for i := 0; i < 2; i++ {
+		now = now.Add(30 * time.Minute)
+		m.tick(context.Background())
+	}
+	cs := m.st.Checks["dispatch"]
+	if cs == nil || cs.State != stateDown {
+		t.Fatalf("two 403s must flip to down: %+v", cs)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	var msg string
+	for _, a := range alerts {
+		for _, c := range a.Changes {
+			if c.Check == "dispatch" {
+				msg = c.Message
+			}
+		}
+	}
+	if !strings.Contains(msg, "403") || strings.Contains(msg, token) {
+		t.Fatalf("dispatch alert message: %q", msg)
+	}
+	if (&Config{DispatchToken: token}).validate() == nil {
+		t.Fatal("token without repo accepted")
+	}
+}

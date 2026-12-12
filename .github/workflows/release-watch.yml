@@ -14,6 +14,7 @@ name: Release watch
 # 见那一步的注释）。本 workflow 不发版、不打标签、不推送。
 on:
   schedule:
+    # GitHub 对这个仓库的 schedule 落不下来，真正的时钟是探测站的 workflow_dispatch（tools/watch 的 WATCH_DISPATCH_TOKEN）
     - cron: "20,50 * * * *"
   workflow_dispatch:
 

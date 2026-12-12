@@ -26,7 +26,8 @@ on:
       - Release
     types: [completed]
   schedule:
-    # 兜底：事件丢了、夜里留到 08:00 的版本、出包后交接没送到的（重交）
+    # 兜底：事件丢了、夜里留到 08:00 的版本、出包后交接没送到的（重交）。GitHub 对这个仓库的 schedule 越拖越晚、
+    # 这条一次都没落下来，真正的 30 分钟时钟是探测站的 workflow_dispatch（tools/watch 的 WATCH_DISPATCH_TOKEN）；这里留着，落下来也无害
     - cron: "7,37 * * * *"
   workflow_dispatch:
     inputs:

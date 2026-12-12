@@ -69,7 +69,7 @@ func newMonitor(cfg *Config) (*monitor, error) {
 		scrub: strings.NewReplacer(pairs...),
 	}
 	m.p = &prober{cfg: cfg, client: client, now: m.now}
-	m.st.retain(cfg.configuredKeys(), "http", "cert", "sub", "hook")
+	m.st.retain(cfg.configuredKeys(), "http", "cert", "sub", "hook", "dispatch")
 	return m, nil
 }
 
@@ -205,6 +205,12 @@ func (m *monitor) tick(ctx context.Context) {
 		r := m.p.hookCheck(ctx, h)
 		rs = append(rs, r)
 		m.schedule(h.Key, cadHook, now, r.State != stateOK)
+	}
+	// 发版兜底的时钟（GitHub 的 schedule 落不下来，见 dispatch.go）：变更进行中照触发
+	if m.cfg.DispatchToken != "" && m.isDue("dispatch", now) {
+		r := m.p.dispatchCheck(ctx)
+		rs = append(rs, r)
+		m.schedule("dispatch", cadDispatch, now, r.State != stateOK)
 	}
 	if len(rs) > 0 {
 		m.record(ctx, rs)

@@ -54,6 +54,7 @@
 | `WATCH_HANDOFF_URL`、`WATCH_HANDOFF_SECRET` | 可选：交升级入口（GitHub Actions 推发版交接的 `prod-oncall` 插件 webhook，签名头 `X-Release-Signature`）的地址与签名密钥，只用来体检；两个要一起配 |
 | `WATCH_CONTROL_URL` | 可选，缺省 `https://www.gstatic.com/generate_204` |
 | `WATCH_RELEASE_REPO` | 可选（环境变量，不是秘密）：发版兜底读哪个仓库的 `release-watch.yml`，写成 `owner/name`；空的不读 |
+| `WATCH_DISPATCH_TOKEN` | 可选：GitHub fine-grained token，只给 `WATCH_RELEASE_REPO` 那个仓库、权限只开 Actions: Read and write。配了就每 30 分钟在 `main` 上 `workflow_dispatch` 一次 `auto-release.yml` 与 `release-watch.yml`（GitHub 的 schedule 对这个仓库越拖越晚，每 30 分钟的 cron 一次都没落下来）；触发不了（过期、权限不够）记成检查项 `dispatch`、连续两次推告警。token 有到期日，到期前换 |
 
 `WATCH_CONFIG`：
 
@@ -86,7 +87,7 @@
 - 请求头 `Idempotency-Key` 是 `id`（重试同一条时不变），`X-Watch-Signature` 是 `sha256=<hex(HMAC-SHA256(WATCH_AMP_WEBHOOK_SECRET, 原始正文))>`，收的一方先验签再用。
 - webhook 体检（`hook`）另发 ping：正文 `{"version":1,"source":"pandora-watch","kind":"ping","id":"watch-ping-<秒>-<12 位>","at":"<UTC>"}`，请求头同上；交升级入口的 `source` 是 `pandora-release`、签名头是 `X-Release-Signature`（密钥 `WATCH_HANDOFF_SECRET`）。插件收到 `kind=ping` 验签后回 2xx、不开线程。
 - `down` 是推送这一刻还异常的项数；`changes[].state` 是 `down`（变成异常）或 `ok`（从异常恢复），`previous` 是翻转前（`ok` 或 `unknown`）。
-- `check` 是稳定的键：`control`、`http:<名字>`、`cert:<名字>`、`sub:<名字>`、`node:<节点名>`、`mihomo`、`heartbeat`、`gate`、`hook:alerts`、`hook:handoff`、`errors`（新报错，`message` 是逗号分隔的标签）、`release`（发版兜底，`message` 是结论）、`verify`（上线核验有缺口，`message` 是 `unverified:<版本>`）、`round`（节点轮次收轮，每个节点端版本一次）；后四种只有 `down`、没有恢复；`kind` 是冒号前那段。
+- `check` 是稳定的键：`control`、`http:<名字>`、`cert:<名字>`、`sub:<名字>`、`node:<节点名>`、`mihomo`、`heartbeat`、`gate`、`hook:alerts`、`hook:handoff`、`dispatch`（定时触发发版兜底的两个 workflow）、`errors`（新报错，`message` 是逗号分隔的标签）、`release`（发版兜底，`message` 是结论）、`verify`（上线核验有缺口，`message` 是 `unverified:<版本>`）、`round`（节点轮次收轮，每个节点端版本一次）；后四种只有 `down`、没有恢复；`kind` 是冒号前那段。
 
 ```json
 {
