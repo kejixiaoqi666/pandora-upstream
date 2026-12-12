@@ -48,6 +48,7 @@ write_amp_md_block() {
 #    ~/.config/amp/AGENTS.md 里开发环境那一段换成运维用的短说明。
 if is_ops; then
   git config core.hooksPath .githooks
+  plugin_push_hook
   if systemctl is-enabled --quiet docker 2>/dev/null || systemctl is-active --quiet docker 2>/dev/null; then
     sudo systemctl disable --now docker.socket docker >/dev/null 2>&1 || true
   fi
@@ -115,6 +116,8 @@ fi
 # 3. 提交前闸门：仓库级 hooksPath 指到 .githooks（盖过 Amp 的全局 hooksPath，
 #    Amp 自己的 prepare-commit-msg 由 .githooks/prepare-commit-msg 转交）
 git config core.hooksPath .githooks
+# 个人插件仓库推送前跑它的 check.sh（见 .agents/lib/orb.sh 的 plugin_push_hook）
+plugin_push_hook
 
 # 4. Docker：开发数据基座（panel/dev/docker-compose.yml）与要 Docker 的部署测试用。
 #    orb 自带 Docker Engine，但守护进程不常驻、没有 compose 插件、当前用户不在 docker 组
