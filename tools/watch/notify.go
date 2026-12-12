@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -52,8 +53,11 @@ func newAlert(cfg *Config, now time.Time, down int, cs []change) Alert {
 	}
 }
 
-// queue 把一批翻转放进待推送；没配的渠道不排。
+// queue 把一批翻转放进待推送；没配的渠道不排。单台节点的翻转（kind node）只记状态页与事件、不推送：
+// 节点机器停机、断网、线路与后台填的配置不归开发管（xiaobai 12-12 定，根 AGENTS.md「职责划分」）；
+// 版本弄坏节点由节点轮次的健康闸（gate）与面板机上的集体失联告警报。
 func (n *notifier) queue(s *store, now time.Time, cs []change) {
+	cs = slices.DeleteFunc(slices.Clone(cs), func(c change) bool { return c.Kind == "node" })
 	if len(cs) == 0 {
 		return
 	}

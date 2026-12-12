@@ -21,7 +21,9 @@
 #   这几行的第 3、4 列是最近 24 小时、前 6 天的条数，补充列写最近 1 小时几条。
 # 「工单」类（xiaobai 12-11 定：工单里报的系统 bug 也算新报错）：最近 1 小时新建的工单每张一行「新 工单 1 0 标签 [工单] <工单号> 类别=<类别> 图 N 张」，
 #   读库：root 经 psql.sh，巡检账号经本机套接字（configure-app-role.sql 第 10 节给的列）；读不到只少这几行。
-#   测试用：PANDORA_TICKETS_PSQL 换掉 psql（收到与 psql 相同的参数）。
+#   测试用：PANDORA_TICKETS_PSQL 换掉 psql（收到与 psql 相同的参数，数据巡检也经它读）。
+# 「数据巡检」类：integrity_checks 里程序算错的几项还有违例时每项一行「新 数据巡检 <违例数> 0 标签 [数据巡检] <代号> 自 <时间>」。
+# 「进程」类：最近 1 小时 serve、worker 非正常退出（panic、被杀、OOM）每种一行「新 进程 <次数> 0 标签 [进程] <单元> <退出原因>」。
 # 测试用：PANDORA_LOG_DIR 换日志目录，PANDORA_NOW 换「现在」（date -d 认的写法）。
 set -euo pipefail
 dir="${PANDORA_LOG_DIR:-/var/log/pandora}"
@@ -126,22 +128,47 @@ for f in "${files[@]}"; do p=serve; case "${f##*/}" in worker*) p=worker ;; esac
     }
   }'
 }
-# 工单：最近 1 小时新建的每张一行（一张一个标签，各叫醒一次；是不是系统 bug 由报错分组的运行读工单判）。
-# 归类键只有工单号与类别（工单号是随机串，不是个人信息），标题、正文、邮箱不进输出。读库失败只在 stderr 说一句，报错几类照出。
-tickets() {
+db() { # <只读 SQL>：root 经 psql.sh，巡检账号经本机套接字；Tab 分隔、不带表头
   local cmd
   if [ -n "${PANDORA_TICKETS_PSQL:-}" ]; then cmd=("$PANDORA_TICKETS_PSQL")
   elif [ "$(id -u)" = 0 ]; then cmd=(/opt/pandora/deploy/psql.sh)
   else cmd=(psql -h /var/run/postgresql -p "$(pg_lsclusters --no-header 2>/dev/null | awk '$1 == 18 && $2 == "main" { print $3 }' || true)" -d pandora)
   fi
-  PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=5s' PGCONNECT_TIMEOUT=5 timeout 15 "${cmd[@]}" -X -q -tA -F $'\t' -c \
-    "SELECT t.ticket_no, t.category, (SELECT count(*) FROM ticket_attachments a WHERE a.ticket_id = t.id)
-       FROM tickets t WHERE t.created_at >= '$s1z' ORDER BY t.created_at LIMIT 20" 2>/dev/null \
+  PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=5s' PGCONNECT_TIMEOUT=5 timeout 15 "${cmd[@]}" -X -q -tA -F $'\t' -c "$1" 2>/dev/null
+}
+# 工单：最近 1 小时新建的每张一行（一张一个标签，各叫醒一次；是不是系统 bug 由报错分组的运行读工单判）。
+# 归类键只有工单号与类别（工单号是随机串，不是个人信息），标题、正文、邮箱不进输出。读库失败只在 stderr 说一句，报错几类照出。
+tickets() {
+  db "SELECT t.ticket_no, t.category, (SELECT count(*) FROM ticket_attachments a WHERE a.ticket_id = t.id)
+       FROM tickets t WHERE t.created_at >= '$s1z' ORDER BY t.created_at LIMIT 20" \
   | awk -F '\t' '$1 ~ /^TK[0-9]{8}-[A-Z2-7]{8}$/ && $2 ~ /^[a-z_]+$/ && $3 ~ /^[0-9]+$/ {
       printf "新\t工单\t1\t0\t[工单] %s 类别=%s\t图 %d 张\n", $1, $2, $3 }' \
   || echo "error-groups.sh: 工单读不到（库连不上或没有授权），这一次不列工单" >&2
 }
-{ logs; tickets; } | while IFS=$'\t' read -r kind side hour prev k extra; do
+# 数据巡检（xiaobai 12-12 定：每日 AI 巡检取消，钱、订单、订阅对不上算程序缺陷，走报错分组开修复线程）：
+# integrity_checks 里还有违例的每项一行，只要还在就列（标签只按代号算，同一项靠去重与「修过又复发」管）。
+# 只列程序算错的几项；服务器离线、节点零流量、有效订阅没节点、套餐名与额度不符是机器或后台配置的事，不归开发（根 AGENTS.md「职责划分」）。
+integrity() {
+  db "SELECT code, count, to_char(failing_since AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI\"Z\"') FROM integrity_checks
+       WHERE count > 0 AND code IN ('ledger_drift', 'ledger_hold_mismatch', 'payment_unsettled', 'order_paid_unfulfilled',
+         'order_reservation_mismatch', 'commission_unpaid_order', 'giftcard_redemption_mismatch',
+         'subscription_expire_overdue', 'subscription_close_overdue', 'node_retired_runtime') ORDER BY code" \
+  | awk -F '\t' '$1 ~ /^[a-z_]+$/ && $2 ~ /^[0-9]+$/ { printf "新\t数据巡检\t%d\t0\t[数据巡检] %s\t自 %s\n", $2, $1, $3 }' \
+  || echo "error-groups.sh: 数据巡检读不到，这一次不列" >&2
+}
+# 进程崩溃：最近 1 小时 serve、worker 非正常退出（panic、被杀、OOM），systemd 拉起后 readyz 又是好的，日志里只剩一行。
+# 按单元与退出原因归类；正常停（升级、重启）是「Deactivated successfully」，不算。测试用：PANDORA_JOURNALCTL 换掉 journalctl。
+crashes() {
+  local u jc="${PANDORA_JOURNALCTL:-journalctl}"
+  for u in pandora-serve pandora-worker; do
+    timeout 15 "$jc" -u "$u" --since "$(date -d "$now 1 hour ago" '+%F %T')" --until "$(date -d "$now" '+%F %T')" --no-pager -o cat 2>/dev/null \
+    | awk -v u="$u" '
+        /Main process exited, code=/ && !/status=(0\/SUCCESS|15\/TERM)/ { m = $0; sub(/.*Main process exited, /, "", m); sub(/\.$/, "", m); n[m]++ }
+        /Failed with result .oom-kill./ { n["oom-kill"]++ }
+        END { for (m in n) printf "新\t进程\t%d\t0\t[进程] %s %s\t\n", n[m], u, m }' || true
+  done
+}
+{ logs; tickets; integrity; crashes; } | while IFS=$'\t' read -r kind side hour prev k extra; do
     label="err-$(printf '%s\t%s' "$side" "$k" | sha1sum | cut -c1-12)"
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$kind" "$side" "$hour" "$prev" "$label" "$k" "$extra"
   done | sort -t "$(printf '\t')" -k3,3nr

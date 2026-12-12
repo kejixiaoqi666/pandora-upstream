@@ -260,6 +260,11 @@ else
   fi
 fi
 
+# 上次备份跑失败（脚本出错、没空间、加密失败）：旧文件还新鲜时上面看不出来，要等 36 小时；systemd 记着结果，当轮就报。
+# 还没跑过（新装）时 Result 是 success，读不出来不报
+bk_result="$(systemctl show pandora-backup.service -p Result --value 2>/dev/null)"
+[ -z "$bk_result" ] || [ "$bk_result" = success ] || note "上次备份失败（pandora-backup.service 结果 $bk_result：journalctl -u pandora-backup）"
+
 #--- 证书到期与续期（见上面 check_tls） ---
 check_tls
 

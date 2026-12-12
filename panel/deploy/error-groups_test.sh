@@ -72,15 +72,34 @@ line() { # <时间> <级别> <msg> [其余 JSON 字段]
 line 10T11:45:00 error '队列卡住' >"$W/worker.log"
 
 # 假 psql：核查询的起点是「现在」前 1 小时，吐两张新工单与一行不像工单号的（要丢掉）
+# 数据巡检：程序算错的两项有违例；查询要按代号白名单查（服务器离线等机器、配置类不在里面）
 cat >"$W/psql" <<'EOF'
 #!/usr/bin/env bash
 q="${*: -1}"
-[[ "$q" == *"created_at >= '2026-12-10T11:00:00"* ]] || { echo "起点不对：$q" >&2; exit 3; }
 [[ "$PGOPTIONS" == *default_transaction_read_only=on* ]] || exit 4
+if [[ "$q" == *integrity_checks* ]]; then
+  [[ "$q" == *"'ledger_drift'"* && "$q" != *server_offline_long* ]] || { echo "数据巡检白名单不对：$q" >&2; exit 5; }
+  printf 'ledger_drift\t2\t2026-12-10T08:19Z\norder_paid_unfulfilled\t1\t2026-12-09T23:49Z\nBAD CODE\t1\tx\n'
+  exit 0
+fi
+[[ "$q" == *"created_at >= '2026-12-10T11:00:00"* ]] || { echo "起点不对：$q" >&2; exit 3; }
 printf 'TK20261210-ABCDEFGH\tbilling\t1\nTK20261210-QRSTUVWX\tconnect\t0\nnot-a-ticket\tother\t0\n'
 EOF
 chmod +x "$W/psql"
 export PANDORA_TICKETS_PSQL="$W/psql"
+# 假 journalctl：serve 一次 panic、一次升级时的正常停（不算），worker 一次 OOM；核时间窗是「现在」前 1 小时
+cat >"$W/journalctl" <<'EOF'
+#!/usr/bin/env bash
+[[ "$*" == *"--since 2026-12-10 11:00:00"* ]] || { echo "时间窗不对：$*" >&2; exit 3; }
+case "$*" in
+  *pandora-serve*) printf '%s\n' 'pandora-serve.service: Main process exited, code=exited, status=2/INVALIDARGUMENT' \
+    'pandora-serve.service: Main process exited, code=killed, status=15/TERM' 'pandora-serve.service: Deactivated successfully.' ;;
+  *pandora-worker*) printf '%s\n' 'pandora-worker.service: A process of this unit has been killed by the OOM killer.' \
+    "pandora-worker.service: Failed with result 'oom-kill'." ;;
+esac
+EOF
+chmod +x "$W/journalctl"
+export PANDORA_JOURNALCTL="$W/journalctl"
 export TZ=UTC
 out="$(PANDORA_LOG_DIR="$W" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh")"
 want() { # <说明> <期望包含的一行开头（Tab 分隔的前几列）>
@@ -123,19 +142,27 @@ want 工单一张一行 "新${T}工单${T}1${T}0${T}"
 want 工单归类键 "[工单] TK20261210-ABCDEFGH 类别=billing${T}图 1 张"
 want 工单第二张 "[工单] TK20261210-QRSTUVWX 类别=connect${T}图 0 张"
 absent 不像工单号的丢掉 "not-a-ticket"
+want 数据巡检程序算错的列 "新${T}数据巡检${T}2${T}0${T}"
+want 数据巡检归类键 "[数据巡检] ledger_drift${T}自 2026-12-10T08:19Z"
+want 数据巡检第二项 "[数据巡检] order_paid_unfulfilled"
+absent 数据巡检坏行丢掉 "BAD CODE"
+want 进程崩溃 "新${T}进程${T}1${T}0${T}"
+want 进程崩溃归类键 "[进程] pandora-serve code=exited, status=2/INVALIDARGUMENT"
+want 进程OOM "[进程] pandora-worker oom-kill"
+absent 正常停不算 "15/TERM"
 # 标签照「来源 Tab 归类键」算，与报错分组宿主约定的口径一致
 lt="$(grep -F 'ABCDEFGH' <<<"$out" | cut -f5)"
 [ "$lt" = "err-$(printf '工单\t[工单] TK20261210-ABCDEFGH 类别=billing' | sha1sum | cut -c1-12)" ] && echo "PASS 工单标签" || { echo "FAIL 工单标签：$lt"; FAILED=1; }
 # 读库失败、没有日志：不出错，只是什么都不列
 W3="$(mktemp -d)"
-out3="$(PANDORA_TICKETS_PSQL=false PANDORA_LOG_DIR="$W3" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh" 2>"$W3/err")" && rc=0 || rc=$?
+out3="$(PANDORA_TICKETS_PSQL=false PANDORA_JOURNALCTL=false PANDORA_LOG_DIR="$W3" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh" 2>"$W3/err")" && rc=0 || rc=$?
 [ "$rc" = 0 ] && [ -z "$out3" ] && grep -qF '工单读不到' "$W3/err" && echo "PASS 读库失败不拦" || { echo "FAIL 读库失败不拦：rc=$rc $out3"; FAILED=1; }
 # 没有日志也照列工单
 out4="$(PANDORA_LOG_DIR="$W3" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh")"
-[ "$(wc -l <<<"$out4")" = 2 ] && echo "PASS 没有日志也列工单" || { echo "FAIL 没有日志也列工单：$out4"; FAILED=1; }
+[ "$(grep -c "${T}工单${T}" <<<"$out4")" = 2 ] && echo "PASS 没有日志也列工单" || { echo "FAIL 没有日志也列工单：$out4"; FAILED=1; }
 # 碰壁记录刚上线（基线里一条都没有）：什么都不判
 W2="$(mktemp -d)"; trap 'rm -rf -- "$W" "$W2" "$W3"' EXIT
-export PANDORA_TICKETS_PSQL=false
+export PANDORA_TICKETS_PSQL=false PANDORA_JOURNALCTL=false
 for m in 10 20 30; do line "10T11:${m}:00" info '用户碰壁' ',"app":"customer","kind":"done.not_paid","page":"/checkout"'; done >"$W2/serve.log"
 out2="$(PANDORA_LOG_DIR="$W2" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh")"
 [ -z "$out2" ] && echo "PASS 碰壁刚上线不判" || { echo "FAIL 碰壁刚上线不判：$out2"; FAILED=1; }

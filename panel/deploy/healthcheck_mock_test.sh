@@ -182,6 +182,7 @@ echo 0
 PSQL
 cat >"$MF/bin/systemctl" <<STUB
 #!/usr/bin/env bash
+if [ "\$1" = show ]; then [ "\$2" = pandora-backup.service ] && [ -f "$MF/k/backup.result" ] && cat "$MF/k/backup.result"; exit 0; fi
 [ "\$1" = is-active ] || exit 0
 [ -f "$MF/k/inactive.\$2" ] && { echo failed; exit 3; }
 echo active
@@ -296,6 +297,7 @@ knob schedulers err;          expect_alert 'scheduler heartbeat unreadable' '读
 # 磁盘与备份
 knob df.use 91;               expect_alert 'disk full' '/ 已用 91%'
 knob bkdir.fail;              expect_alert 'backup dir unreadable' '读不出备份目录'
+knob backup.result exit-code; expect_alert 'last backup run failed' '上次备份失败（pandora-backup.service 结果 exit-code'
 # 备份目录在单独的分区上：看它的水位；和 / 是同一个分区时不重复报
 knob bkdf.mount /var/backups; knob bkdf.use 90; expect_alert 'backup partition full' '备份目录所在的 /var/backups 已用 90%'
 knob bkdf.use 90

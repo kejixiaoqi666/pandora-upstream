@@ -330,6 +330,24 @@ func TestMaintQuietsFlapsButNotGate(t *testing.T) {
 	}
 }
 
+// 单台节点翻转只上状态页、不推送；同一轮里别的项照推，推出去的告警里也不带节点项
+func TestNodeFlipsNotPushed(t *testing.T) {
+	cfg := &Config{TGToken: "t", TGChat: "c", WebhookURL: "http://127.0.0.1:1/hook"}
+	n := &notifier{cfg: cfg}
+	s := &store{Checks: map[string]*checkState{}}
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	node := change{Check: "node:jp1", Kind: "node", State: stateDown}
+	n.queue(s, now, []change{node})
+	if len(s.Outbox) != 0 {
+		t.Fatalf("node-only flip must not be pushed: %+v", s.Outbox[0].Alert)
+	}
+	page := change{Check: "http:user", Kind: "http", State: stateDown}
+	n.queue(s, now, []change{node, page})
+	if len(s.Outbox) != 1 || len(s.Outbox[0].Alert.Changes) != 1 || s.Outbox[0].Alert.Changes[0].Check != "http:user" {
+		t.Fatalf("mixed flip must push only the page: %+v", s.Outbox)
+	}
+}
+
 // 节点放量真连：面板机报名单（至多看 1 小时）、监控应用读名单、报结果，面板机读回 TSV；名字去掉协议前缀；令牌不对 404
 func TestProbeWatchAndResults(t *testing.T) {
 	token := strings.Repeat("p", 40)
