@@ -64,7 +64,7 @@ check a v1 v2 '迁移升级：直接升，只换程序回滚'
 check b v1 v3 '迁移升级：按顺序先升 v2'
 check c v3 v4 '迁移升级：直接升，回滚要退迁移（走 install'
 check d v4 v5 '迁移升级：直接升，只换程序回滚'
-check e v5 v6 '迁移升级：先问用户（00007_f.sql 不在一个事务里'
+check e v5 v6 '迁移升级：不上线（00007_f.sql 不在一个事务里'
 check f v6 v7 '迁移升级：直接升，回滚要退迁移（回滚兼容检查没过'
 # 夜里（用户 2026-12-11 定）：只有回滚只换程序的（没有新迁移、或兼容检查验证过生产那一版）照常升，其余留到 08:00 以后（退出码 5）
 night() { # <用例> <钟点> <生产> <目标> <期望退出码> <期望的开头>
@@ -80,12 +80,13 @@ night 先升的那个中间版 02:00 v1 v2 0 '夜间：可以升'
 night 生产标签不在 23:30 v-missing v2 5 '夜间：不升，留到 08:00 以后（读不到'
 night 目标标签不在 23:30 v1 v-missing 5 '夜间：不升，留到 08:00 以后（读不到'
 night 走install 22:10 v3 v4 5 '夜间：不升，留到 08:00 以后（v4 要走 install）'
-night 不在事务里 07:59 v5 v6 5 '夜间：不升，留到 08:00 以后（先问用户'
+night 不在事务里 07:59 v5 v6 5 '夜间：不升，留到 08:00 以后（不上线'
 night 回滚要退迁移 23:30 v6 v7 5 '夜间：不升，留到 08:00 以后（直接升，回滚要退迁移'
 night 白天走install 08:00 v3 v4 0 '夜间：白天'
 night 不知道生产版本 23:30 '' v2 5 '夜间：不升'
+# 绕过夜间判定的开关已删（xiaobai 12-12 定：绕过安全检查的没有放行入口）：带着 PANDORA_UPGRADE_NIGHT_OK 也照样留到 08:00
 rc=0; got="$(PANDORA_UPGRADE_NIGHT_OK=1 PANDORA_RELEASE_BJ_TIME=23:30 bash "$RS" night v3 v4 2>&1)" || rc=$?
-if [ "$rc" = 0 ]; then echo "PASS night 用户当场同意：放行"; else echo "FAIL night 用户当场同意：$rc $got"; FAILED=1; fi
+if [ "$rc" = 5 ]; then echo "PASS night 夜间开关不再放行"; else echo "FAIL night 夜间开关不再放行：$rc $got"; FAILED=1; fi
 q="$(PANDORA_RELEASE_BJ_TIME=23:10 bash "$RS" quiet)"; q2="$(PANDORA_RELEASE_BJ_TIME=22:50 bash "$RS" quiet)"
 if [[ "$q" == 通知：夜里* && "$q2" == 通知：白天* ]]; then echo "PASS quiet：23:00 起不推顺利上线"; else echo "FAIL quiet：$q / $q2"; FAILED=1; fi
 # handoff：把最新的 Release 交给升级。生产 v1、最新 v3：v3 只验证过 v2，按顺序先交 v2（推 prod-start/v2）；再跑一次等它（4）
@@ -122,7 +123,37 @@ GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' git tag -f -a v6 -m v6 v6 >/dev/null; 
 echo v6 >"$W/last-release"
 handoff 含没修的失败版 12:00 3 '不交'
 [ -n "$(git ls-remote --tags origin prod-failed/v6)" ] || { echo "FAIL handoff：没打 prod-failed/v6"; FAILED=1; }
+# 发布冻结：面板机报 v4 出事、打了 freeze/v4，v7 含 v4：不交；有了 unfreeze/v4 才不再因冻结拦下
+echo v7 >"$W/last-release"
+git tag freeze/v4 v4; git push -q origin freeze/v4
+handoff 冻结着不交 12:00 3 '发布冻结：v4'
+[ -z "$(git ls-remote --tags origin prod-start/v7)" ] || { echo "FAIL handoff 冻结着：打了 prod-start/v7"; FAILED=1; }
+git tag unfreeze/v4 v4; git push -q origin unfreeze/v4
+rc=0; PANDORA_RELEASE_BJ_TIME=12:00 HANDOFF_BY='auto-release test' bash "$RS" handoff >"$W/h.out" 2>&1 || rc=$?
+if grep -q '发布冻结' "$W/h.out"; then echo "FAIL handoff 解冻后仍拦：$(tail -n 1 "$W/h.out")"; FAILED=1; else echo "PASS handoff 解冻后不再因冻结拦下"; fi
 # 收拾：删掉这几个用例打的 prod* 标签
+for t in $(git ls-remote --tags origin 'prod*' 'freeze/*' 'unfreeze/*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
+git tag -l 'prod*' 'freeze/*' 'unfreeze/*' | xargs -r git tag -d >/dev/null
+# claim：升级线程认领，第二个线程认领不到（4，打印先认领的线程）；接手带 --takeover 认领下一号；有结果标签就 3
+claim() { # <用例> <期望退出码> <期望输出里有的一行（grep）> <claim 的参数…>
+  local rc=0 name="$1" want="$2" pat="$3"; shift 3
+  bash "$RS" claim "$@" >"$W/c.out" 2>&1 || rc=$?
+  if [ "$rc" = "$want" ] && grep -q -- "$pat" "$W/c.out"; then echo "PASS claim $name：退出码 $rc"
+  else echo "FAIL claim $name：期望 $want 与「$pat」，实际 $rc：$(tail -n 1 "$W/c.out")"; FAILED=1; fi
+}
+claim 第一个认领 0 '^claim prod-claim/v7-1 T-00000000-0000-0000-0000-00000000000a$' v7 T-00000000-0000-0000-0000-00000000000a
+claim 别人已认领 4 'T-00000000-0000-0000-0000-00000000000a' v7 https://ampcode.com/threads/T-00000000-0000-0000-0000-00000000000b
+claim 认领不到半小时不接手 4 'T-00000000-0000-0000-0000-00000000000a' v7 T-00000000-0000-0000-0000-00000000000b --takeover
+# 把第一个认领改成一小时前的，再接手；过了观察窗口（prod-guard/）也能接手核实，但普通认领不行
+git tag -d prod-claim/v7-1 >/dev/null; git push -q origin :refs/tags/prod-claim/v7-1
+GIT_COMMITTER_DATE="$(date -d '-1 hour' -Iseconds)" git tag -a prod-claim/v7-1 -m '认领升级：T-00000000-0000-0000-0000-00000000000a' v7; git push -q origin prod-claim/v7-1
+git tag prod-guard/v7 v7; git push -q origin prod-guard/v7
+claim 守护期里普通认领 3 '已有结果标签 prod-guard/v7' v7 T-00000000-0000-0000-0000-00000000000c
+claim 接手 0 '^claim prod-claim/v7-2 T-00000000-0000-0000-0000-00000000000b$' v7 T-00000000-0000-0000-0000-00000000000b --takeover
+claim 刚接手的不再接手 4 'T-00000000-0000-0000-0000-00000000000b' v7 T-00000000-0000-0000-0000-00000000000c --takeover
+git tag prod/v7 v7; git push -q origin prod/v7
+claim 已有结果 3 '已有结果标签 prod' v7 T-00000000-0000-0000-0000-00000000000c
+claim 已有结果也不接手 3 '已有结果标签 prod/v7' v7 T-00000000-0000-0000-0000-00000000000d --takeover
 for t in $(git ls-remote --tags origin 'prod*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
 git tag -l 'prod*' | xargs -r git tag -d >/dev/null
 # threads：只列区间里的提交带的线程，去重，不带区间外的（v2 之前那个）

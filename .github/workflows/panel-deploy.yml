@@ -234,7 +234,7 @@ jobs:
       - name: Run upgrade_rollback_mock_test.sh
         run: bash upgrade_rollback_mock_test.sh
 
-  # release.sh diff 最后一行「迁移升级」的判定：什么时候直接升、逐版升、先问用户（一次性 git 仓库与假 gh）
+  # release.sh diff 最后一行「迁移升级」的判定：什么时候直接升、逐版升、不上线（一次性 git 仓库与假 gh）
   release-verdict-test:
     name: Release summary verdict for migrations
     runs-on: ubuntu-latest

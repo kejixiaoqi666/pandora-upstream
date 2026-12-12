@@ -25,6 +25,7 @@
 | 订阅（`subscriptions`） | 1 小时（5 分钟） | 2 | 带运维令牌、`flag=meta` 拉到 200，至少一个真实节点（信息节点不算） |
 | 节点（`node_subscription` 那条订阅里、过了 `node_include` / `node_exclude` 的每个节点） | 30 分钟（5 分钟） | 2 | 官方 mihomo 完整握手后经节点打开 `node_test_url`。只记在状态页与事件、一律不推送（Telegram、值班插件都不推；xiaobai 12-12 定：节点机器停机、断网、线路与后台填的配置不归开发管，根 AGENTS.md「职责划分」。版本弄坏节点由下面的健康闸与面板机上的「节点集体失联」报）。从没通过的节点变异常时状态页也不算翻转（从探测站这个位置本来就连不到的线路） |
 | 生产机心跳 | 1 分钟 | 1 | 25 分钟内收到过，且那一轮是 `status=ok`；接收端没有记录时为「待定」、不报 |
+| 插件 webhook（`hook:alerts` 值班告警入口，配了 `WATCH_AMP_WEBHOOK_URL` 才有；`hook:handoff` 交升级入口，配了 `WATCH_HANDOFF_URL` 才有） | 30 分钟（5 分钟；每次 ping 都会叫醒宿主线程的 orb，不再密） | 2 | 签好名的 `kind=ping` POST 回 2xx。宿主线程被归档时地址回 404，告警或交接整条路会悄悄断掉，这一项经 Telegram 告诉人、不靠 Amp；变更进行中照查 |
 | 节点轮次健康闸（`gate`，只在节点轮次进行中有） | 1 分钟 | 1 | 心跳里 `gate=ok`。`gate=bad` 带 `gate_server` 时值班跑 `node-upgrade.sh round-stop`，不带（健康闸 5 分钟没跑）时跑 `round-status`；`gate=hold`（放量暂停）时值班复核后 `round-resume` 或 `round-stop`；轮次结束、心跳里不再有 `gate` 时记恢复 |
 
 **变更进行中**：最近一次心跳（25 分钟内）带 `maint=<panel|node-wave>` 时，页面、证书、订阅、节点与心跳本身变坏一律不记不推（面板升级会停服、节点升级会重连），健康闸照推；变更标记由 `upgrade.sh` 与 `node-round.sh` 写在面板机上，到期或删掉后下一次心跳就不带了。心跳每 10 分钟一次，变更开始后到下一次心跳之间的翻转照常推。
@@ -50,6 +51,7 @@
 | `WATCH_HB_BASE`、`WATCH_HEARTBEAT_TOKEN` | 心跳接收端的地址（`https://<心跳应用>.onamp.dev`）与令牌（至少 32 字节）；心跳接收端应用也要配同一个令牌 |
 | `WATCH_TG_TOKEN`、`WATCH_TG_CHAT` | 可选：Telegram 推送 |
 | `WATCH_AMP_WEBHOOK_URL`、`WATCH_AMP_WEBHOOK_SECRET` | 可选：值班插件 `prod-oncall` 的 webhook 地址与签名密钥（插件注册在运维项目里专用的「值班插件 webhook 宿主」线程里，那个线程归档则地址失效；换宿主要换 webhook key，地址随之变） |
+| `WATCH_HANDOFF_URL`、`WATCH_HANDOFF_SECRET` | 可选：交升级入口（GitHub Actions 推发版交接的 `prod-oncall` 插件 webhook，签名头 `X-Release-Signature`）的地址与签名密钥，只用来体检；两个要一起配 |
 | `WATCH_CONTROL_URL` | 可选，缺省 `https://www.gstatic.com/generate_204` |
 | `WATCH_RELEASE_REPO` | 可选（环境变量，不是秘密）：发版兜底读哪个仓库的 `release-watch.yml`，写成 `owner/name`；空的不读 |
 
@@ -82,8 +84,9 @@
 一轮探测里翻转的几项合成一条 POST，没送成的下一轮重试，24 小时后放弃。
 
 - 请求头 `Idempotency-Key` 是 `id`（重试同一条时不变），`X-Watch-Signature` 是 `sha256=<hex(HMAC-SHA256(WATCH_AMP_WEBHOOK_SECRET, 原始正文))>`，收的一方先验签再用。
+- webhook 体检（`hook`）另发 ping：正文 `{"version":1,"source":"pandora-watch","kind":"ping","id":"watch-ping-<秒>-<12 位>","at":"<UTC>"}`，请求头同上；交升级入口的 `source` 是 `pandora-release`、签名头是 `X-Release-Signature`（密钥 `WATCH_HANDOFF_SECRET`）。插件收到 `kind=ping` 验签后回 2xx、不开线程。
 - `down` 是推送这一刻还异常的项数；`changes[].state` 是 `down`（变成异常）或 `ok`（从异常恢复），`previous` 是翻转前（`ok` 或 `unknown`）。
-- `check` 是稳定的键：`control`、`http:<名字>`、`cert:<名字>`、`sub:<名字>`、`node:<节点名>`、`mihomo`、`heartbeat`、`gate`、`errors`（新报错，`message` 是逗号分隔的标签）、`release`（发版兜底，`message` 是结论）、`verify`（上线核验有缺口，`message` 是 `unverified:<版本>`）、`round`（节点轮次收轮，每个节点端版本一次）；后四种只有 `down`、没有恢复；`kind` 是冒号前那段。
+- `check` 是稳定的键：`control`、`http:<名字>`、`cert:<名字>`、`sub:<名字>`、`node:<节点名>`、`mihomo`、`heartbeat`、`gate`、`hook:alerts`、`hook:handoff`、`errors`（新报错，`message` 是逗号分隔的标签）、`release`（发版兜底，`message` 是结论）、`verify`（上线核验有缺口，`message` 是 `unverified:<版本>`）、`round`（节点轮次收轮，每个节点端版本一次）；后四种只有 `down`、没有恢复；`kind` 是冒号前那段。
 
 ```json
 {

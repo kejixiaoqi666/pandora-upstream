@@ -6,9 +6,10 @@
 #
 #   prod-upgrade.sh status                              只读：面板生产版本与最新 Release；节点端按版本分组、哪些还没升与原因；
 #                                                       轮次与健康闸、暂停自动开轮、暂不升名单、最近一次收轮；在跑的面板升级
-#   prod-upgrade.sh plan panel <vX|latest> [--nodes hold] [--user-ok '<用户原话>']
+#   prod-upgrade.sh plan panel <vX|latest> [--nodes hold]
 #                                                       面板升到这一版；--nodes hold 先暂停节点自动开轮（「节点先不动」）；
-#                                                       带不在事务里的迁移的版本要 --user-ok 写上用户这一轮当场同意的原话
+#                                                       带不在事务里的迁移的版本不上线（计划有阻塞，退出码 9；xiaobai 12-12 定：
+#                                                       日常升级零人工确认，没有专项验证的就不上，不问用户）
 #   prod-upgrade.sh plan nodes <名字或 id>… [--except <名字或 id>…] [--hold-rest]
 #                                                       点名升这几台（名字取后台的服务器名，唯一包含就算）；--except 的写进暂不升名单
 #                                                       （自动的轮次也一直跳过，unskip 才放开）；--hold-rest 其余的先不动（暂停自动开轮）
@@ -311,12 +312,11 @@ sums_digest() { # <版本> <架构>
 }
 
 plan_panel() {
-  local want="${1:-}" hold='' userok='' target tag_commit diff verdict guard mode secs sums arch node_changed nrc=0 night_line
+  local want="${1:-}" hold='' target tag_commit diff verdict guard mode secs sums arch node_changed nrc=0 night_line
   shift || true
   while [ $# -gt 0 ]; do
     case "$1" in
       --nodes) [ "${2:-}" = hold ] || die "--nodes 只认 hold" 64; hold=1; shift 2 ;;
-      --user-ok) userok="${2:-}"; [ -n "$userok" ] || die "--user-ok 要写用户的原话" 64; shift 2 ;;
       *) die "不认识的参数：$1" 64 ;;
     esac
   done
@@ -352,8 +352,7 @@ plan_panel() {
     守护期：短守*) secs=600 ;;
     *) secs='' ;;
   esac
-  [[ "$verdict" != 迁移升级：先问用户* ]] || [ -n "$userok" ] \
-    || BLOCKS+=("${verdict#迁移升级：}：要用户这一轮当场同意（说了「发版」「上线」也算），同意后带 --user-ok '<原话>' 再出计划")
+  [[ "$verdict" != 迁移升级：不上线* ]] || BLOCKS+=("${verdict#迁移升级：}")
   night_line="$(bash "$RELEASE_SH" night "$PANEL_VER" "$target" 2>&1)" || nrc=$?
   # 夜里不升的不算阻塞：apply 交给 deploy.sh，它退出码 6、什么都不动（升级线程照旧设 08:05 的日程再 apply 同一个计划号）
   [ "$nrc" = 0 ] || RISKS+=("$(tail -n 1 <<<"$night_line")：现在 apply 会退出码 6、什么都不动，北京时间 08:00 以后再 apply")
@@ -374,7 +373,7 @@ plan_panel() {
   print_plan "面板升级" "$target（$arch 包 ${sums:0:12}，标签提交 ${tag_commit:0:12}）" \
     "面板 $PANEL_VER → $target（deploy.sh $mode，先加密备份，观察 5 分钟，不健康自动回滚）" "" "$after"
   finish_plan KIND=panel "FROM=$PANEL_VER" "VERSION=$target" "COMMIT=$tag_commit" "SUMS=$sums" "ARCH=$arch" "EXCEPT=$(env_skip | paste -sd, -)" "MODE=$mode" "GUARD=$secs" \
-    "HOLD=$hold" "USER_OK=$(tr -d '\n=' <<<"$userok")"
+    "HOLD=$hold"
 }
 
 #--- apply ---
@@ -399,10 +398,11 @@ apply_panel() {
     say "节点暂停自动开轮：已设（resume 或 plan nodes all 解除）"
   fi
   say "面板：deploy.sh $mode $v"
-  # 交给面板机的只有计划定的：别的 PANDORA_UPGRADE_*（另给发布目录、硬升等）一律不带，用户当场的夜里放行除外。
+  # 交给面板机的只有计划定的：别的 PANDORA_UPGRADE_*（另给发布目录、硬升等）一律不带（夜里放行的开关也不带：绕过夜间判定没有放行入口）。
   # 生产版本与发布包摘要由面板机持锁后再核（upgrade.sh 的 expect_plan），对不上退出码 8
   local e
-  for e in $(compgen -e | grep '^PANDORA_UPGRADE_' || true); do [ "$e" = PANDORA_UPGRADE_NIGHT_OK ] || unset "$e"; done
+  for e in $(compgen -e | grep '^PANDORA_UPGRADE_' || true); do unset "$e"; done
+  unset PANDORA_MIGRATIONS_VERIFIED # 跳过迁移对账没有放行入口
   [ -z "$guard" ] || export PANDORA_UPGRADE_GUARD_SECONDS="$guard"
   PANDORA_UPGRADE_EXPECT_FROM="$(kv "$p" FROM)" PANDORA_UPGRADE_EXPECT_SUMS="$(kv "$p" SUMS)" \
     bash "$here/deploy.sh" "$mode" "$v" || rc=$?

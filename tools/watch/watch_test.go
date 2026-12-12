@@ -463,6 +463,9 @@ func TestHeartbeatErrorsWakeOnlyOnNewLabels(t *testing.T) {
 		if r.Header.Get("X-Watch-Signature") != sign(secret, body) {
 			t.Errorf("unsigned webhook")
 		}
+		if isPing(body) {
+			return
+		}
 		var a Alert
 		if err := json.Unmarshal(body, &a); err != nil || len(a.Changes) != 1 || a.Changes[0].Kind != "errors" || a.Changes[0].State != stateDown {
 			t.Errorf("errors alert: %s", body)
@@ -540,6 +543,9 @@ func TestHeartbeatRoundWakesOncePerVersion(t *testing.T) {
 	var woke []string
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
+		if isPing(body) {
+			return
+		}
 		var a Alert
 		if err := json.Unmarshal(body, &a); err != nil || len(a.Changes) != 1 || a.Changes[0].Kind != "round" || a.Changes[0].State != stateDown {
 			t.Errorf("round alert: %s", body)
@@ -604,8 +610,12 @@ func TestReleaseWatchWakes(t *testing.T) {
 	defer gh.Close()
 	var woke []string
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if isPing(body) {
+			return
+		}
 		var a Alert
-		if err := json.NewDecoder(r.Body).Decode(&a); err != nil || len(a.Changes) != 1 ||
+		if err := json.Unmarshal(body, &a); err != nil || len(a.Changes) != 1 ||
 			a.Changes[0].Kind != map[bool]string{true: "verify", false: "release"}[strings.HasPrefix(a.Changes[0].Message, "unverified:")] {
 			t.Errorf("release alert: %+v %v", a, err)
 		}

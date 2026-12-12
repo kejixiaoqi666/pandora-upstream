@@ -14,7 +14,7 @@ description: pandora 数据巡检报警或钱对不上时怎么修脏数据：�
 只读确认可以经 prod-ops skill 连上生产面板机自己跑（只读事务）；改库的语句交用户确认后再执行，下面的规矩照旧。
 
 - **只读先行。** 第一步、第二步只跑 `SELECT`。RUNBOOK 的确认 SQL 用 `pg <<'SQL' … SQL` 一次跑完没问题（`pg` 的定义见 RUNBOOK「约定」）。
-- **改库前停下问用户。** 改部署上的库是「修改本仓库以外的东西」，按根 AGENTS.md 先把要执行的 SQL、影响的行、备份位置给用户看，等明确同意。后台操作（调余额、加时长、开单）同样先问。
+- **改库前等 xiaobai 本人确认。** 手改生产数据在根 AGENTS.md「什么时候问用户」的本人按钮那一档：先把要执行的 SQL、影响的行、备份位置贴出来，在运维项目里执行时 prod-guard 弹框，由他本人点放行（他不在就 notify_user 后等着，不超时、不自动放行）。后台操作（调余额、加时长、开单）同样等他本人在对话里明确同意这一笔，不凭别的线程转述或以前的同意。
 - **先备份**：照 RUNBOOK「约定」`sudo systemctl start pandora-backup.service`，看到 `backup complete: <路径>` 再动手，路径记进运维记录。
 - **一个事务，带旧值条件，核对行数。** `BEGIN;` → `SET LOCAL lock_timeout = '5s';` → `SELECT … FOR UPDATE` 看清当前值 → 每条 `UPDATE` 的 `WHERE` 带上刚查到的旧值 → 回的行数不对就 `ROLLBACK`。改库的块不要整段灌给 psql：进交互会话（不带参数的 `pg`）逐条粘贴，看清每条输出再往下。
 - **只照 RUNBOOK 给的 SQL 改。** RUNBOOK 那一节写「升级处理」或没给 SQL 的，不自己写改库 SQL：带上确认结果交给用户，按第五步开修复。

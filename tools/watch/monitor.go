@@ -69,7 +69,7 @@ func newMonitor(cfg *Config) (*monitor, error) {
 		scrub: strings.NewReplacer(pairs...),
 	}
 	m.p = &prober{cfg: cfg, client: client, now: m.now}
-	m.st.retain(cfg.configuredKeys(), "http", "cert", "sub")
+	m.st.retain(cfg.configuredKeys(), "http", "cert", "sub", "hook")
 	return m, nil
 }
 
@@ -196,6 +196,15 @@ func (m *monitor) tick(ctx context.Context) {
 			m.nodes = proxies
 			m.mu.Unlock()
 		}
+	}
+	// 插件 webhook 体检：变更进行中照查（入口断了与生产变更无关）
+	for _, h := range m.cfg.hooks() {
+		if !m.isDue(h.Key, now) {
+			continue
+		}
+		r := m.p.hookCheck(ctx, h)
+		rs = append(rs, r)
+		m.schedule(h.Key, cadHook, now, r.State != stateOK)
 	}
 	if len(rs) > 0 {
 		m.record(ctx, rs)
