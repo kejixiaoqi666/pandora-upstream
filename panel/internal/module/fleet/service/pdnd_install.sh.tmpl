@@ -278,11 +278,48 @@ pandora_ensure_user() {
   fi
 }
 
+# curl >= 7.71.0 才有 --retry-all-errors；老系统（如 Ubuntu 20.04 的 7.68）自动省掉该参数回退。
+pandora_curl_has_retry_all_errors() {
+  local ver re='^curl[[:space:]]+([0-9]+)\.([0-9]+)'
+  ver="$(curl --version 2>/dev/null || true)"
+  if [[ "$ver" =~ $re ]]; then
+    local major=$((10#${BASH_REMATCH[1]}))
+    local minor=$((10#${BASH_REMATCH[2]}))
+    if (( major > 7 || (major == 7 && minor >= 71) )); then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+# 不带 --fail：带 --fail 时 404/403 会变成退出码 22，再叠加 --retry-all-errors 会把确定性错误也重试 4 次。
+# 省掉 --fail 后，curl 遇到 503/429/502/504 仍按 --retry 自动重试并遵守 Retry-After，连接中断由 --retry-all-errors
+# 重试，而 404/403 一次即返回 HTTP 状态码，由这里立即判定失败。
+pandora_curl_fetch() {
+  local url="$1" dest="$2"
+  local curl_cmd=(
+    curl --silent --show-error --proto "$CURL_PROTO" --max-redirs 0
+    --connect-timeout 15 --max-time 300 --retry-max-time 1500
+    --retry 4 --retry-delay 10 --retry-connrefused
+  )
+  if pandora_curl_has_retry_all_errors; then
+    curl_cmd+=(--retry-all-errors)
+  fi
+  local http_code
+  if ! http_code="$("${curl_cmd[@]}" -w '%{http_code}' "$url" -o "$dest")"; then
+    rm -f "$dest"
+    die "下载失败：${url}"
+  fi
+  if [[ "$http_code" != 200 ]]; then
+    rm -f "$dest"
+    die "下载失败（HTTP ${http_code}）：${url}"
+  fi
+}
+
 pandora_download() {
-  local curl_base=(curl --fail --silent --show-error --proto "$CURL_PROTO" --max-redirs 0 --connect-timeout 15 --retry 3 --retry-delay 2)
   say "下载 ${ARTIFACT}"
-  "${curl_base[@]}" "${ORIGIN}/pdnd/bin/${ARTIFACT}" -o "${TMP}/${ARTIFACT}"
-  "${curl_base[@]}" "${ORIGIN}/pdnd/sha256/${ARTIFACT}" -o "${TMP}/${ARTIFACT}.sha256"
+  pandora_curl_fetch "${ORIGIN}/pdnd/bin/${ARTIFACT}" "${TMP}/${ARTIFACT}"
+  pandora_curl_fetch "${ORIGIN}/pdnd/sha256/${ARTIFACT}" "${TMP}/${ARTIFACT}.sha256"
   local expected
   expected="$(awk 'NR==1{print $1}' "${TMP}/${ARTIFACT}.sha256")"
   [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || die "面板返回的校验和格式不对"

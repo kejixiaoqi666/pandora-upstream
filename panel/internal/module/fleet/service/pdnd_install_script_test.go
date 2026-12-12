@@ -117,6 +117,8 @@ func TestInstallScriptContract(t *testing.T) {
 		"validate-install",
 		"pandora_tune_sysctl || echo",
 		`systemctl enable --now "${UPGRADE_UNIT}.path"`,
+		"--max-time 300",
+		"--retry 4 --retry-delay 10 --retry-connrefused",
 	} {
 		if !strings.Contains(pdndInstallTemplate, want) {
 			t.Errorf("脚本缺少 %q", want)
