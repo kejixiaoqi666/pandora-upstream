@@ -24,7 +24,7 @@
 #   release.sh handoff            自动发版（auto-release.yml）用：最新的 Release 还没交给升级、没有别的升级在进行、
 #                                 夜里也能升时，推 prod-start/<版本> 认领并打印 `handoff <版本> <提交>`（退出码 0），
 #                                 由 workflow 经值班插件在运维项目开升级线程。不用交 3，等别的升级 4（卡住超过 90 分钟时
-#                                 打印「卡住：<版本>」），夜里留到早上 5。发布冻结着（freeze/ 没有 unfreeze/）而这一版含被冻结的
+#                                 打印「卡住：<版本>」），夜里留到早上 5。发布冻结着（这一版最新的 freeze/<版本>-<冻结号> 没有同一冻结号的 unfreeze/）而这一版含被冻结的
 #                                 那一版时不交（3）。
 #   release.sh claim <版本> <线程> [--takeover]  升级线程开工第一步：推 prod-claim/<版本>-<n> 认领（退出码 0）；已有人认领 4，
 #                                 已有结果标签 3。接手线程带 --takeover 再认领一次；同一线程重复认领同一版幂等成功。
@@ -502,7 +502,7 @@ handoff() {
   sha="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
   [ -z "$(git tag -l "prod/${tag}" "prod-guard/${tag}" "prod-failed/${tag}")" ] || idle "${tag} 已有结果标签，不用交"
   f="$(frozen "$sha")"
-  [ -z "$f" ] || idle "发布冻结：${f} 的升级出了事（freeze/${f}，没有放行 ${tag} 的 unfreeze/：要么没解冻，要么 ${tag} 不含修复提交），不交（deploy.sh freeze-clear 解冻）"
+  [ -z "$f" ] || idle "发布冻结：${f} 的升级出了事（freeze/${f}-<冻结号>，没有放行 ${tag} 的 unfreeze/${f}-<冻结号>：要么没解冻，要么 ${tag} 不含修复提交），不交（deploy.sh freeze-clear 解冻）"
   base="$(git tag -l 'prod/*' --sort=-v:refname | head -n 1)"
   base="${base#prod/}"
   [ -n "$base" ] || die "没有 prod/ 标签，不知道生产是哪一版"
@@ -702,17 +702,22 @@ unverified() {
   (( found )) || idle "上线超过 $((VERIFY_AFTER / 60)) 分钟的改动都核验过了（面板与节点各自生效的版本上）"
 }
 
-# 发布冻结（面板机报来升级暂停、回滚失败、程序故障，值班插件打 freeze/<版本>）：打印挡住 <提交> 的那个被冻结版本，没有就空。
-# 被冻结的版本是 <提交> 的祖先（或就是它）才算挡；有 unfreeze/<版本> 时看说明第一行（deploy.sh freeze-clear 写）：
-# misjudge <理由> 任何版本都放行；fix <提交>、revert <提交> 只放行含那个提交的版本（修复版也含故障提交，照样能进）
+# 发布冻结（面板机报来升级暂停、回滚失败、程序故障，值班插件打 freeze/<版本>-<冻结号>，冻结号是面板机冻结记录的 id）：
+# 打印挡住 <提交> 的那个被冻结版本，没有就空。被冻结的版本是 <提交> 的祖先（或就是它）才算挡。只看这一版最新的冻结：
+# 放行证据是附注标签 unfreeze/<版本>-<同一冻结号>（deploy.sh freeze-clear 写），正文有 freeze-id=<冻结号>；说明第一行
+# misjudge <理由> 任何版本都放行，fix <提交>、revert <提交> 只放行含那个提交的版本（修复版也含故障提交，照样能进）。
+# 同一版解冻后再冻是新的冻结号，旧证据放不行
 frozen() {
-  local f fc why c
-  for f in $(git tag -l 'freeze/*'); do
-    f="${f#freeze/}"
+  local f fc t id u why c
+  for f in $(git tag -l 'freeze/*' | sed 's#^freeze/##; s#-.*##' | sort -u); do
     fc="$(git rev-parse -q --verify "refs/tags/${f}^{commit}")" || continue
     git merge-base --is-ancestor "$fc" "$1" 2>/dev/null || continue
-    if git rev-parse -q --verify "refs/tags/unfreeze/${f}" >/dev/null; then
-      why="$(git for-each-ref --format='%(contents:subject)' "refs/tags/unfreeze/${f}")"
+    t="$(git for-each-ref --sort=-creatordate --count=1 --format='%(refname:strip=2)' "refs/tags/freeze/${f}-*")"
+    [ -n "$t" ] || continue
+    id="${t#freeze/"${f}"-}"; u="refs/tags/unfreeze/${f}-${id}"
+    if [ "$(git cat-file -t "$u" 2>/dev/null)" = tag ] \
+      && git for-each-ref --format='%(contents:body)' "$u" | grep -qx "freeze-id=${id}"; then
+      why="$(git for-each-ref --format='%(contents:subject)' "$u")"
       case "$why" in
         misjudge\ ?*) continue ;;
         fix\ * | revert\ *)
@@ -778,7 +783,7 @@ case "${1:-}" in
     else done_tag="$(git tag -l "prod/$2" "prod-guard/$2" "prod-failed/$2" | head -n 1)"; fi
     [ -z "$done_tag" ] || idle "$2 已有结果标签 ${done_tag}"
     f="$(frozen "$(git rev-parse "refs/tags/$2^{commit}")")"
-    [ -z "$f" ] || idle "发布冻结：${f}（freeze/${f}，没有放行它的 unfreeze/），$2 含它，不认领"
+    [ -z "$f" ] || idle "发布冻结：${f}（freeze/${f}-<冻结号>，没有放行它的 unfreeze/${f}-<冻结号>），$2 含它，不认领"
     n="$(git tag -l "prod-claim/$2-*" | wc -l)"
     if [ "$n" -gt 0 ]; then
       at="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$last")"
