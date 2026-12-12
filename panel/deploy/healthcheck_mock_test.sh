@@ -509,6 +509,17 @@ gs="$(grep -o 'gate_server=[^ ]*' "$MF/hb.args")"
   && [ "$gs" = "gate_server=$(cut -d, -f1-5 <<<"$many")" ] && [ "${#gs}" -le $((200 + 12)) ] \
   || fail "hold gate with 34 servers (rc=$rc): $(cat "$MF/hb.args" 2>/dev/null)"
 rm -rf "$MF/round"
+# 节点退回交了值班（待恢复清单里 gaveup）：没有轮次也告警、gate=bad 带那几台；还在退（wait）的不告警
+mkdir -p "$MF/round"
+printf '0190a0b1-0000-7000-8000-000000000003\twait\t1\t-\t-\t1\t1\t-\t健康闸判坏\n' >"$MF/round/revert.tsv"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -eq 0 ] && ! grep -q 'gate=' "$MF/hb.args" || fail "reverting node should not alert (rc=$rc): $out $(cat "$MF/hb.args" 2>/dev/null)"
+printf '0190a0b1-0000-7000-8000-000000000004\tgaveup\t1\t-\t-\t3\t1\t-\t退了 3 次还没回到旧版\n' >>"$MF/round/revert.tsv"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -ne 0 ] && grep -q '节点退回没恢复：0190a0b1-0000-7000-8000-000000000004' <<<"$out" && grep -q 'gate=bad' "$MF/hb.args" \
+  && grep -q 'gate_server=0190a0b1-0000-7000-8000-000000000004' "$MF/hb.args" \
+  || fail "gave-up node revert (rc=$rc): $out $(cat "$MF/hb.args" 2>/dev/null)"
+rm -rf "$MF/round"
 # 节点取样：取过样、10 分钟没有新样本 → 告警；刚取过 → 不告警；没有轮次也不带 gate
 mkdir -p "$MF/round/samples"; : >"$MF/round/samples/h1.tsv"; touch -d '-20 minutes' "$MF/round/samples/h1.tsv"
 rm -f "$MF/hb.args"; main_flow ''

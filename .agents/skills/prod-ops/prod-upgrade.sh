@@ -21,6 +21,9 @@
 #   prod-upgrade.sh skip <名字或 id>… --why '<原因>'     写进暂不升名单（要下线、重装的机器）：自动的轮次与补升不挑，不计入自动
 #                                                       排除的上限，还没跑这一轮版本的健康闸不判；只停升级，不出计划直接写
 #   prod-upgrade.sh unskip <名字或 id>…                  移出暂不升名单
+#   prod-upgrade.sh revert-clear <名字或 id>… --why '<原因>'
+#                                                       移出待恢复清单（面板机定向退回的）：读不出退回目标、机器重装等查明不用再退的；
+#                                                       值班在节点机上退好的不用这个，面板机核过四项会自己移出
 #
 # 退出码：0 正常；1 出错；2、3、4、6、10、11 照 deploy.sh（面板；11 冻结中、什么都没动）；4 也是节点这边忙（面板升级或回滚正在跑，什么都没动，20 分钟后再 apply）；3 节点有没升成或健康闸判坏、暂停（值班照 prod-ops 处理）；
 # 5 面板过了观察窗口、守护期由面板机自己盯，或节点升完、健康闸观察中：都不用干等，之后 status 或 resume；
@@ -200,6 +203,21 @@ print_round() {
   [ -z "${R[SKIP_IDS]:-}" ] || say "暂不升名单：$(names_of "${R[SKIP_IDS]}")"
   [ -z "${R[SKIP_AUTO_IDS]:-}" ] || say "  其中程序自动排除（持续不可达，恢复正常 30 分钟后自动放开、补升）：$(names_of "${R[SKIP_AUTO_IDS]}")"
   [ -z "${R[CATCHUP_IDS]:-}" ] || say "等补升（已自动放开）：$(names_of "${R[CATCHUP_IDS]}")"
+  [ -z "${R[REVERT_IDS]:-}" ] || say "待恢复清单（面板机在定向退回、核对四项）：$(names_of "${R[REVERT_IDS]}")"
+  if [ -n "${R[REVERT_GAVEUP]:-}" ]; then
+    local g
+    while IFS= read -r g; do
+      [ -z "$g" ] || say "  退不回来、交值班：$(name_of "${g%%:*}")：${g#*:}"
+    done <<<"$(tr ';' '\n' <<<"${R[REVERT_GAVEUP]}")"
+  fi
+  if [ -n "${R[REVERT_LOG]:-}" ]; then
+    local rv
+    say "面板机最近的定向退回："
+    for rv in $(tr ',' ' ' <<<"${R[REVERT_LOG]}"); do
+      printf '  %s %s %s\n' "$(bj "${rv%%:*}")" "$(name_of "$(cut -d: -f2 <<<"$rv")")" \
+        "$(case "${rv##*:}" in ok) echo 已恢复 ;; gaveup) echo 退不回来、交值班 ;; add) echo 开始退回 ;; *) echo "${rv##*:}" ;; esac)"
+    done
+  fi
   if [ -n "${R[SKIP_LOG]:-}" ]; then
     local ev
     say "程序最近的排除与放开："
@@ -224,6 +242,7 @@ cmd_status() {
   case "${R[GATE_VERDICT]:-}" in
     bad | hold) say "结论：健康闸$([ "${R[GATE_VERDICT]}" = bad ] && echo 判坏 || echo 暂停)了，值班线程照 prod-ops「节点在线升级」处理"; exit 3 ;;
   esac
+  [ -z "${R[REVERT_GAVEUP]:-}" ] || { say "结论：有节点退不回来，值班线程照 prod-ops「节点在线升级」的待恢复清单处理"; exit 3; }
   say "结论：正常"
 }
 
@@ -235,6 +254,7 @@ node_blocks() {
     BLOCKS+=("已有一轮在进行（$(kind_name "${R[KIND]:-auto}")$([ "${R[KIND]:-auto}" != auto ] || echo "第 ${R[WAVE]:-?} 步")，节点端 ${R[VERSION]:-?}）：等它收轮（status 看进度）")
   fi
   [ -z "${R[FREEZE_ID]:-}" ] || BLOCKS+=("冻结中：$(freeze_desc)：节点不开轮，解冻后再出计划")
+  [ -z "${R[REVERT_IDS]:-}" ] || BLOCKS+=("待恢复清单还有 $(names_of "${R[REVERT_IDS]}")：面板机退完、核对完再开轮（status 看进度）")
   [ "${R[MARKER_KIND]:-}" != panel ] || BLOCKS+=("面板正在升级（变更标记最晚到 $(bj "${R[MARKER_UNTIL]:-0}")）：面板的守护期完了再升节点")
   [ -z "$UNIT" ] || BLOCKS+=("面板升级 $UNIT 还在跑：等它结束（resume 跟着）")
 }
@@ -603,6 +623,27 @@ cmd_unskip() {
   say "结论：$(names_of "$(paste -sd, <<<"$ids")") 移出暂不升名单；自动的轮次以后照常挑它们"
 }
 
+cmd_revert_clear() {
+  local why='' a=() ids=
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --why) [ $# -ge 2 ] || die "--why 要跟原因" 64; why="$2"; shift 2 ;;
+      *) a+=("$1"); shift ;;
+    esac
+  done
+  [ ${#a[@]} -gt 0 ] && [ -n "$why" ] || die "revert-clear <名字或 id>… --why '<原因>'" 64
+  load_prod; load_round
+  # 后台删掉了的服务器只剩 id：id 不过服务器列表
+  local x one
+  for x in "${a[@]}"; do
+    if [[ "$x" =~ $uuid_re ]]; then one="$x"; else one="$(resolve "$x")"; fi
+    ids="${ids:+$ids
+}$one"
+  done
+  printf '%s\n' "$ids" | round_sh revert-clear "$(printf '%q' "$why")" >/dev/null || die "移不出待恢复清单（不在清单里？status 看）"
+  say "结论：$(names_of "$(paste -sd, <<<"$ids")") 移出待恢复清单；清单空了面板机才开新的一轮"
+}
+
 case "${1:-}" in
   status) cmd_status ;;
   plan) shift
@@ -615,5 +656,6 @@ case "${1:-}" in
   resume) cmd_resume ;;
   skip) shift; cmd_skip "$@" ;;
   unskip) shift; cmd_unskip "$@" ;;
+  revert-clear) shift; cmd_revert_clear "$@" ;;
   *) awk 'NR > 1 && !/^#/ {exit} NR > 1' "$0" >&2; exit 64 ;;
 esac

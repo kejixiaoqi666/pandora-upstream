@@ -44,7 +44,7 @@ if m:
     # 面板机上的 node-round.sh：记下子命令，status 按轮次状态答，lease 按场景退出
     sub = m.group(1).split()
     extra = ""
-    if sub[0] == "wave":
+    if sub[0] in ("wave", "revert-add"):
         extra = " " + " ".join(sys.stdin.read().split())
     event("round " + " ".join(sub) + extra)
     if sub[0] == "status":
@@ -54,12 +54,16 @@ if m:
         if st.get("round") or sc.get("round_active"):
             print("ROUND=active\nVERSION=v9\nSERIAL=9\nWAVE=%s\nWAVE1_DONE=1\nWAVE2_DONE=1\nWAVE3_DONE=%s\nWAVE4_DONE=1\nGREEN=%s\nWAVE1_IDS=%s" % (sc.get("wave", 1), sc.get("wave3_done", 1), sc.get("green", 0), sc.get("wave1_ids", "")))
             print("GATE_VERDICT=%s\nGATE_BAD=%s\nGATE_DUE_AT=%s\nGATE_AT=%d\nGATE_PROBLEMS=%s" % (sc.get("gate", "ok"), sc.get("gate_bad", ""), sc.get("due", ""), int(time.time()) - sc.get("gate_age", 0), sc.get("problems", "x")))
+            if sc.get("revert_ids"):
+                print("REVERT_IDS=%s" % sc["revert_ids"])
             if sc.get("old_round"):
                 print("ROUND_OLD=1")
         else:
             print("ROUND=none")
         if "marker_in" in sc:
             print("MARKER_KIND=panel\nMARKER_UNTIL=%d" % (int(time.time()) + sc["marker_in"]))
+    if sub[0] == "revert-add" and sc.get("revert_add_rc"):
+        sys.exit(sc["revert_add_rc"])
     if sub[0] == "start":
         st["round"] = True; jsave("state.json", st)
     if sub[0] == "lease":
@@ -348,7 +352,17 @@ run 7 "m 取样不够：开轮退 7" round-start
 setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\", \"rollback_id\": \"$A\", \"problems\": \"示例机：升后连着两次'不通'\"}"
 run 0 "n round-stop：退回判坏的那台、记失败" round-stop
 check "n 上了节点机退回" grep -qx node-rollback "$W/run/events.log"
+check "n 处理过的交面板机复核" grep -qx "round revert-add 'round-stop 处理过' $A" "$W/run/events.log"
 check "n 收轮记失败与原因（中文原样，单引号去掉）" grep -qxF "round end failed '示例机：升后连着两次不通'" "$W/run/events.log"
+setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\", \"rollback_id\": \"$A\", \"revert_ids\": \"$A\"}"
+run 0 "n2 round-stop：面板机已在定向退回的不再从这里退" round-stop
+check "n2 没登录后台、没上节点机" bash -c '! grep -q "^login\|^revert\|^node-rollback" "$0"' "$W/run/events.log"
+check "n2 照样收轮" grep -q "^round end failed" "$W/run/events.log"
+check "n2 结论说交给了面板机" grep -q "面板机在退 1 台" "$W/run/out"
+setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\", \"rollback_id\": \"$A\", \"revert_add_rc\": 255}"
+run 3 "n3 round-stop：交不上面板机复核就不收轮" round-stop
+check "n3 没收轮" bash -c '! grep -q "^round end" "$0"' "$W/run/events.log"
+check "n3 暂停了自动开轮" grep -q "^round pause set" "$W/run/events.log"
 setup "{\"round_active\": true, \"gate\": \"hold\"}"
 run 3 "o round-status 遇到暂停：说要复核" round-status
 check "o 提示 round-resume" grep -q 'round-resume' "$W/run/out"

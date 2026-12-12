@@ -337,6 +337,14 @@ if [ -f "$ROUND_DIR/round.env" ]; then
   PROGRESS="$(file_value "$ROUND_DIR/round.env" VERSION),$(file_value "$ROUND_DIR/round.env" WAVE),$(file_value "$ROUND_DIR/gate.env" GREEN),$(file_value "$ROUND_DIR/gate.env" DUE_AT)"
   [[ "$PROGRESS" =~ ^v[0-9A-Za-z._-]{1,40},[0-4],[0-9]{1,5},[0-9]{0,11}$ ]] || PROGRESS=""
 fi
+# 节点退回交了值班的（node-round.sh 的待恢复清单里 gaveup：经通道退不回去，或回到旧版后核不过）：收轮以后也照样 gate=bad
+if [ -s "$ROUND_DIR/revert.tsv" ]; then
+  gaveup="$(awk -F '\t' '$2 == "gaveup" && $1 ~ /^[0-9a-f-]{36}$/ { print $1 }' "$ROUND_DIR/revert.tsv" | paste -sd, -)"
+  if [ -n "$gaveup" ]; then
+    note "节点退回没恢复：$gaveup（值班照 prod-ops「节点在线升级」：round-status 看 REVERT_GAVEUP，登录节点机 node-upgrade.sh rollback 或查机器）"
+    [ "$GATE" = bad ] || { GATE=bad; GATE_SERVER="$gaveup"; }
+  fi
+fi
 
 # 节点轮次由面板机自己推进，收轮时没有线程在等：24 小时内收轮的（node-round.sh 收 ok 时写 last.env）心跳带 round=<版本>，
 # 探测站每个版本推一次「收轮」，值班线程据此通知改动的线程

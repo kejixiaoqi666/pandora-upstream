@@ -22,6 +22,8 @@
 #   node-round.sh note <文字>                         给进行中的这一轮记一笔（「不归开发：<现象>」），收轮时并进 history.tsv
 #   node-round.sh pause set <线程> [原因] | pause clear  「节点先不动」：不自己开轮、自动的轮次不开新的一步（点名升级不受挡）
 #   node-round.sh skip add <线程> [原因] | skip del  暂不升名单（服务器 id 从标准输入读）：自动的轮次一直跳过，点名点到就拒绝
+#   node-round.sh revert-add [原因]                 加进待恢复清单（服务器 id 从标准输入读；round-stop 处理过的交面板机复核、退回）
+#   node-round.sh revert-clear '<原因>'              移出待恢复清单（服务器 id 从标准输入读；值班查明不用再退的）
 #   node-round.sh wave <n>                          第 n 步（1 一台、2 到一成、3 其余、4 第 3 步时每个权限组留下的那台）的服务器 id
 #                                                   从标准输入读：按最近 30 分钟的样本记基线；不够 20 个取样点时退出码 7（取样刚起来，过一阵再开）
 #   node-round.sh wave-done <n>                     第 n 步升完（推进等到每台都成功），健康闸从此开始判它们
@@ -37,6 +39,7 @@
 #                        在线机器数（缺数据为 -）。改健康闸之前拿它重放（node-gate-replay.sh），在正常数据上会报的规则不上线
 #   pause.env    PAUSE_AT PAUSE_THREAD PAUSE_WHY（在就是节点暂停自动开轮）；skip.tsv 暂不升名单：id epoch 线程 原因
 #   skip-log.tsv 暂不升名单里程序做的事：epoch add|recover id 原因（留 500 行）；catchup-ids 自动放开、等补升的服务器
+#   revert.tsv、revert-probe.tsv、revert-log.tsv 待恢复清单（见下面「定向退回与待恢复清单」）
 #   manual-ids   点名升级的服务器；history.tsv 一轮一行：收轮 开轮 auto|manual 版本 序号 ok|failed 线程 服务器 原因（留 200 行）
 #   round.env    KIND（auto|manual，旧版开的没有，按 auto）VERSION SERIAL STARTED THREAD RETRY WAVE WAVE<n>_AT WAVE<n>_DONE GREEN BAD_IDS HOLD_IDS HOLD_SAMPLE HOLD_PANEL HOLD_LOST
 #                HOLD_WAVE HOLD_WHY EXEMPT（时间都是 epoch 秒；THREAD=auto 是面板机自己开的）
@@ -242,8 +245,8 @@ probe_before() {
 }
 probe_sync() { # <epoch>：记下升过的服务器在役节点的名字，请探测站测，取回结果
   local t=$1 ids
-  # 升过的与自动排除的（恢复要看探测站连没连通）
-  ids="$( { cat "$DIR"/wave[0-9] 2>/dev/null; awk -F '\t' '$3 == "auto" { print $1 }' "$DIR/skip.tsv" 2>/dev/null; } | grep -E '^[0-9a-f-]{36}$' | awk '!seen[$0]++' | sed "s/.*/'&'/" | paste -sd, -)"
+  # 升过的、自动排除的（恢复要看探测站连没连通）与待恢复清单里的（退回后要核真连）
+  ids="$( { cat "$DIR"/wave[0-9] 2>/dev/null; awk -F '\t' '$3 == "auto" { print $1 }' "$DIR/skip.tsv" 2>/dev/null; cut -f1 "$DIR/revert.tsv" 2>/dev/null; } | grep -E '^[0-9a-f-]{36}$' | awk '!seen[$0]++' | sed "s/.*/'&'/" | paste -sd, -)"
   [ -n "$ids" ] || return 0
   psql_ro "SELECT server_id, name FROM nodes WHERE deleted_at IS NULL AND serving_status = 'active' AND server_id IN ($ids)" \
     | awk -F '\t' 'NF == 2' >"$DIR/probe-names.tsv.tmp" 2>/dev/null && mv -f -- "$DIR/probe-names.tsv.tmp" "$DIR/probe-names.tsv" || rm -f -- "$DIR/probe-names.tsv.tmp"
@@ -364,6 +367,137 @@ auto_recover() {
   echo "推进：自动放开 $(printf '%s\n' "$ok" | names)（连续 30 分钟正常、探测站连通），等补升"
 }
 
+#--- 定向退回与待恢复清单（12-12 审查）---
+# revert.tsv 一行一台：id 状态(wait|gaveup) 加入时刻 目标摘要 在跑节点的基线 已发退回次数 上次发的时刻 回到目标的时刻 原因。
+# 健康闸判坏里有程序故障迹象的（在跑的节点、在线的机器比基线少）tick 当场加进来；值班 round-stop 处理过的也加进来复核。
+# 每分钟：没回到目标（主机器最近一次成功的在线升级之前的摘要，与面板经通道退回的同一个）就经本机套接字 pandora fleet revert，
+# 每 REVERT_GAP 秒至多一次、至多 REVERT_TRIES 次；回到了就核四项：摘要是目标、心跳在线、在跑的节点不少于基线、
+# 升前探测站连通过的节点回到之后真连都通。四项都过就移出（记进 revert-log.tsv）；退不回去、或回到了 REVERT_VERIFY 秒还没
+# 全过的记 gaveup，心跳带 gate=bad 交值班（登录节点机 node-upgrade.sh rollback、或查机器）；gaveup 的照样每分钟核，值班退好后
+# 四项都过就自动移出，读不出目标或查明不用退的由值班 revert-clear 移出。清单不空时不开新的一轮。
+# revert-probe.tsv：id Tab 节点名，加进清单时记下的升前连通过的节点（收轮会删掉 probe-before*.tsv）
+REVERT_TRIES=3 REVERT_GAP=600 REVERT_VERIFY=900
+revert_target() { # <id>：主机器最近一次成功的在线升级之前的摘要；没有打出空
+  psql_ro "SELECT /* revert target */ coalesce(from_sha256, '') FROM server_instance_upgrades WHERE server_id = '$1' AND instance_id = server_id AND kind = 'upgrade' AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1" \
+    | grep -xE '[0-9a-f]{64}' || true
+}
+revert_log() { # <id> <ok|gaveup|add> <说明>
+  printf '%s\t%s\t%s\t%s\n' "$(now)" "$1" "$2" "$(clean_why "$3" 300)" >>"$DIR/revert-log.tsv"
+  tail -n 500 "$DIR/revert-log.tsv" >"$DIR/revert-log.tsv.tmp"; chmod 0644 "$DIR/revert-log.tsv.tmp"; mv -f -- "$DIR/revert-log.tsv.tmp" "$DIR/revert-log.tsv"
+}
+# revert_add <id，一行一个> <原因>：加进待恢复清单（已在的不重复加）。持轮次锁调
+revert_add() {
+  local id tgt base st why w i
+  touch "$DIR/revert.tsv" "$DIR/revert-probe.tsv"
+  for id in $(printf '%s\n' "$1" | grep -E "$UUID_RE" | awk '!seen[$0]++'); do
+    ! cut -f1 "$DIR/revert.tsv" | grep -qxF "$id" || continue
+    # 基线与升前连通过的节点只取它所在那一步开始时记的（base<n>.tsv 记的是全部服务器，后面几步开始时它可能已经掉了）；
+    # 不在这一轮任何一步里的（值班点名的）没有基线：在跑的节点大于 0 就算
+    w=""; for i in 4 3 2 1; do grep -qxF "$id" "$DIR/wave$i" 2>/dev/null && { w=$i; break; }; done
+    base=-
+    if [ -n "$w" ]; then
+      base="$(awk -F '\t' -v id="$id" '$1 == id { b = $2 } END { print (b == "" ? "-" : b) }' "$DIR/base$w.tsv" 2>/dev/null || echo -)"
+      awk -F '\t' -v id="$id" 'FILENAME ~ /probe-names/ { if ($1 == id) n[$2] = 1; next } ($1 in n) { print id "\t" $1 }' \
+        "$DIR/probe-names.tsv" "$DIR/probe-before$w.tsv" 2>/dev/null | sort -u >>"$DIR/revert-probe.tsv" || true
+    fi
+    tgt="$(revert_target "$id")"; st=wait why="$2"
+    [ -n "$tgt" ] || { tgt=-; st=gaveup; why="$2；没有可退的目标（读不出最近一次成功的在线升级之前的摘要）"; }
+    printf '%s\t%s\t%s\t%s\t%s\t0\t-\t-\t%s\n' "$id" "$st" "$(now)" "$tgt" "$base" "$(clean_why "$why" 300)" >>"$DIR/revert.tsv"
+    revert_log "$id" add "$why"
+    [ "$st" = wait ] || revert_log "$id" gaveup "$why"
+  done
+  chmod 0644 "$DIR/revert.tsv" "$DIR/revert-probe.tsv"
+}
+# revert_drive：推进待恢复清单（tick 持轮次锁调）。读不出服务器列表就下一分钟再看
+revert_drive() {
+  [ -s "$DIR/revert.tsv" ] && [ -x "$PANDORA" ] || return 0
+  fleet_servers || return 0
+  local t id st add tgt base tries last matched why row dig on run lst fail out rc res
+  t="$(now)"
+  : >"$DIR/revert.tsv.new"
+  # 空值一律写成 -：read 把连着的 Tab 当成一个分隔符
+  while IFS=$'\t' read -r id st add tgt base tries last matched why; do
+    [ -n "$id" ] || continue
+    # gaveup 的不再发退回、不再计时，只接着核：值班在节点机上退回后四项都过就自动移出；没有目标的只能 revert-clear
+    if [ "$st" != wait ] && [ "$tgt" = - ]; then printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$st" "$add" "$tgt" "$base" "$tries" "$last" "$matched" "$why" >>"$DIR/revert.tsv.new"; continue; fi
+    [ "$last" != - ] || last=""; [ "$matched" != - ] || matched=""
+    row="$(awk -F '\t' -v id="$id" '$1 == id' "$DIR/.servers")"
+    dig="$(cut -f12 <<<"$row")"; on="$(cut -f3 <<<"$row")"; run="$(cut -f5 <<<"$row")"; lst="$(cut -f9 <<<"$row")"
+    if [ -n "$row" ] && [ "$dig" = "$tgt" ]; then
+      [ -n "$matched" ] || matched=$t
+      fail=""
+      [ "$on" = online ] || fail="心跳不在线"
+      [[ "$run" =~ ^[0-9]+$ ]] && { [ "$base" = - ] && [ "$run" -gt 0 ] || { [ "$base" != - ] && [ "$run" -ge "${base%.*}" ]; }; } \
+        || fail="${fail:+$fail、}在跑的节点 ${run:-?}（基线 $base）"
+      # 要核的节点有就必须有回到之后的 ok：结果文件读不出（收轮删了、这一分钟没取到）也算没过
+      if awk -F '\t' -v id="$id" '$1 == id { f = 1 } END { exit !f }' "$DIR/revert-probe.tsv"; then
+        res="$(awk -F '\t' -v id="$id" -v m="$matched" 'FILENAME ~ /revert-probe/ { if ($1 == id) want[$2] = 1; next }
+          ($1 in want) && $2 + 0 >= m + 0 && $2 + 0 >= at[$1] + 0 { at[$1] = $2; r[$1] = $3 }
+          END { for (x in want) if (r[x] != "ok") printf "%s%s", (k++ ? "、" : ""), x }' "$DIR/revert-probe.tsv" "$DIR/probe.tsv" 2>/dev/null)" \
+          || res="读不出探测站的结果"
+        [ -z "$res" ] || fail="${fail:+$fail、}探测站还没连通（$res）"
+      fi
+      if [ -z "$fail" ]; then
+        revert_log "$id" ok "回到了旧版，四项都过：摘要、心跳、在跑的节点、真连"
+        echo "推进：$(names <<<"$id") 退回后核对通过，移出待恢复清单"; continue
+      fi
+      if [ "$st" = wait ] && [ $((t - matched)) -ge "$REVERT_VERIFY" ]; then
+        st=gaveup why="回到了旧版，但 $((REVERT_VERIFY / 60)) 分钟里没核过：$fail"
+        revert_log "$id" gaveup "$why"; echo "推进：$(names <<<"$id") $why，交值班"
+      fi
+    else
+      matched=""
+      case "$st:$lst" in gaveup:* | *:sent | *:staged) ;; *)
+        if [ "$tries" -ge "$REVERT_TRIES" ]; then
+          st=gaveup why="退了 $tries 次还没回到旧版（最近一次 ${lst:--}${row:+ $(cut -f10 <<<"$row")}）"
+          revert_log "$id" gaveup "$why"; echo "推进：$(names <<<"$id") $why，交值班"
+        elif [ -z "$last" ] || [ $((t - last)) -ge "$REVERT_GAP" ]; then
+          rc=0; out="$(fleet revert "$id" </dev/null 2>"$DIR/.fleet.err")" || rc=$?
+          if [ "$rc" != 4 ]; then
+            tries=$((tries + 1)) last=$t
+            res="$(awk -F '\t' -v id="$id" '$1 == id { print $2 }' <<<"$out")"
+            case "${res:-fleet 退出码 $rc}" in
+              sent) echo "推进：$(names <<<"$id") 经通道下发了退回（第 $tries 次）" ;;
+              nothing_to_revert | no_revert_support)
+                st=gaveup why="经通道退不了（$res）：值班登录节点机 node-upgrade.sh rollback"
+                revert_log "$id" gaveup "$why"; echo "推进：$(names <<<"$id") $why" ;;
+              *) echo "推进：$(names <<<"$id") 退回没下发（${res:-fleet 退出码 $rc：$(ferr)}），$((REVERT_GAP / 60)) 分钟后再试" ;;
+            esac
+          fi
+        fi ;;
+      esac
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$st" "$add" "$tgt" "$base" "$tries" "${last:--}" "${matched:--}" "$why" >>"$DIR/revert.tsv.new"
+  done <"$DIR/revert.tsv"
+  chmod 0644 "$DIR/revert.tsv.new"; mv -f -- "$DIR/revert.tsv.new" "$DIR/revert.tsv"
+  # 清单空了：探测站要测的节点也不再留
+  [ -s "$DIR/revert.tsv" ] || : >"$DIR/revert-probe.tsv"
+}
+cmd_revert_add() { # 服务器 id 从标准输入读；值班 round-stop 处理过的交给面板机复核、没退回的接着退
+  local ids
+  ids="$(grep -E "$UUID_RE" | awk '!seen[$0]++' || true)"
+  [ -n "$ids" ] || die "没有读到服务器 id" 64
+  install -d -m 0755 "$DIR"
+  round_lock
+  revert_add "$ids" "$(clean_why "${1:-值班退回}" 200)"
+  echo "待恢复清单：$(grep -c . "$DIR/revert.tsv" || true) 台"
+}
+cmd_revert_clear() { # 服务器 id 从标准输入读：值班查明不用再退（读不出目标、机器重装等）后移出待恢复清单，原因记进 revert-log.tsv
+  local ids id why
+  ids="$(grep -E "$UUID_RE" | awk '!seen[$0]++' || true)" why="$(clean_why "${1:-}" 200)"
+  [ -n "$ids" ] && [ -n "$why" ] || die "revert-clear '<原因>'，服务器 id 从标准输入读" 64
+  round_lock
+  touch "$DIR/revert.tsv"
+  for id in $ids; do
+    cut -f1 "$DIR/revert.tsv" | grep -qxF "$id" || die "$id 不在待恢复清单里" 1
+  done
+  awk -F '\t' 'NR == FNR { d[$1] = 1; next } !($1 in d)' <(printf '%s\n' "$ids") "$DIR/revert.tsv" >"$DIR/revert.tsv.new"
+  chmod 0644 "$DIR/revert.tsv.new"; mv -f -- "$DIR/revert.tsv.new" "$DIR/revert.tsv"
+  for id in $ids; do revert_log "$id" clear "值班移出：$why"; done
+  [ -s "$DIR/revert.tsv" ] || : >"$DIR/revert-probe.tsv"
+  echo "待恢复清单：$(grep -c . "$DIR/revert.tsv" || true) 台"
+}
+
 # 开轮的附带选项（prod-upgrade.sh apply 用，开轮的检查都过了、round.env 写好之后才生效，开不成什么都不改）：
 #   --pin <版本> <序号> <清单 sha256>  面板发布包里的节点端必须是计划锁定的这一版，否则退出码 8
 #   --skip-ids <id,id>               加进暂不升名单（用户的排除）
@@ -435,6 +569,7 @@ open_round() {
   install -d -m 0755 "$DIR"
   round_lock
   [ ! -f "$DIR/round.env" ] || die "已有一轮在进行（$(kv "$DIR/round.env" VERSION)，第 $(kv "$DIR/round.env" WAVE) 步）"
+  [ ! -s "$DIR/revert.tsv" ] || die "待恢复清单里还有 $(grep -c . "$DIR/revert.tsv") 台（退回了还没核对完，或退不回去交了值班）：恢复前不开新的一轮"
   # 读包、拷包、写 round.env 期间面板升级不能换 pdnd-dist：拿同一把升级锁（锁序与 end 相同：先轮次锁，再升级锁）
   mkdir -p "${LOCK%/*}"
   exec 9>"$LOCK"
@@ -1018,7 +1153,10 @@ cmd_tick() {
   if [ ! -f "$DIR/round.env" ]; then
     round_lock
     [ "$sampled" = 0 ] || { probe_sync "$t" || true; auto_recover "$t" || echo "推进：自动放开出错"; }
-    auto_start || echo "推进：开轮出错"; return 0
+    revert_drive || echo "推进：待恢复清单出错"
+    # 退回的还没核对完不开新的一轮
+    [ -s "$DIR/revert.tsv" ] || { auto_start || echo "推进：开轮出错"; }
+    return 0
   fi
   ! old_round || return 0
   round_lock
@@ -1161,7 +1299,10 @@ cmd_tick() {
       hold_panel="$(merge_ids "$hold_panel" "$bad")"; bad=""
       problems="$problems（面板的变更还没完，先只暂停、不退回）"
     fi
+    # 判坏里有程序故障迹象的（在跑的节点、在线的机器比基线少）面板机当场定向退回，不等值班；只是失联的归因不清，交值班
+    [ -z "$bad" ] || revert_add "$(printf '%s\n' "$out" | awk -F '\t' -v bad=",$bad," '$1 == "B" && $4 == "crash" && index(bad, "," $2 ",") { print $2 }')" "健康闸判坏：程序故障迹象"
   fi
+  revert_drive || echo "推进：待恢复清单出错"
   # 判坏与暂停留着，直到 round-stop 或 resume
   bad_ids="$(merge_ids "$bad_ids" "$bad")"; hold_ids="$(merge_ids "$hold_ids" "$hold")"
   if [ -n "$bad_ids" ]; then verdict=bad
@@ -1213,6 +1354,13 @@ cmd_status() {
   [ ! -s "$DIR/skip.tsv" ] || ! awk -F '\t' '$3 == "auto" { f = 1 } END { exit !f }' "$DIR/skip.tsv" \
     || printf 'SKIP_AUTO_IDS=%s\n' "$(awk -F '\t' '$3 == "auto" { print $1 }' "$DIR/skip.tsv" | paste -sd, -)"
   [ ! -s "$DIR/catchup-ids" ] || printf 'CATCHUP_IDS=%s\n' "$(paste -sd, "$DIR/catchup-ids")"
+  # 待恢复清单：REVERT_IDS 全部，REVERT_GAVEUP 交了值班的（id:原因，分号分隔），REVERT_LOG 最近几条（epoch:id:ok|gaveup|add|clear）
+  if [ -s "$DIR/revert.tsv" ]; then
+    printf 'REVERT_IDS=%s\n' "$(cut -f1 "$DIR/revert.tsv" | paste -sd, -)"
+    ! awk -F '\t' '$2 == "gaveup" { f = 1 } END { exit !f }' "$DIR/revert.tsv" \
+      || printf 'REVERT_GAVEUP=%s\n' "$(awk -F '\t' '$2 == "gaveup" { printf "%s%s:%s", (k++ ? ";" : ""), $1, $9 }' "$DIR/revert.tsv")"
+  fi
+  [ ! -s "$DIR/revert-log.tsv" ] || printf 'REVERT_LOG=%s\n' "$(tail -n 5 "$DIR/revert-log.tsv" | awk -F '\t' '{ print $1 ":" $2 ":" $3 }' | paste -sd, -)"
   # 最近几次程序做的排除与放开：epoch:add|recover:id，逗号分隔
   [ ! -s "$DIR/skip-log.tsv" ] || printf 'SKIP_LOG=%s\n' "$(tail -n 5 "$DIR/skip-log.tsv" | awk -F '\t' '{ print $1 ":" $2 ":" $3 }' | paste -sd, -)"
   # 最近一次收轮（history.tsv 的最后一行）
@@ -1239,6 +1387,8 @@ case "${1:-}" in
   note) shift; cmd_note "$@" ;;
   pause) shift; cmd_pause "$@" ;;
   skip) shift; cmd_skip "$@" ;;
+  revert-add) shift; cmd_revert_add "$@" ;;
+  revert-clear) shift; cmd_revert_clear "$@" ;;
   wave) shift; cmd_wave "$@" ;;
   wave-done) shift; cmd_wave_done "$@" ;;
   resume) shift; cmd_resume "$@" ;;

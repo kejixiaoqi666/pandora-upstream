@@ -390,15 +390,27 @@ cmd_round_resume() {
 }
 
 cmd_round_stop() {
-  local id ids=() worst=0 rc why
+  local id ids=() worst=0 rc why panel_n=0
   for id in "$@"; do [[ "$id" =~ $uuid_re ]] || die "不是服务器 id：$id" 64; done
   load_round
   [ "${R[ROUND]:-}" = active ] || { say "结论：没有在进行的轮次"; exit 0; }
   mapfile -t ids < <({ printf '%s\n' "${R[GATE_BAD]:-}" | tr ',' '\n'; printf '%s\n' "$@"; } | grep -E "$uuid_re" | awk '!seen[$0]++')
   for id in "${ids[@]+"${ids[@]}"}"; do
+    # 面板机已在退的（待恢复清单里的）不再从这里退：两边同时退会互相打架；退不回去的面板机记 gaveup，按退出码 3 那条处理
+    if tr ',' '\n' <<<"${R[REVERT_IDS]:-}" | grep -qxF "$id"; then
+      say "${id:0:8}：面板机已在定向退回（待恢复清单），这里不再退；结局看 round-status 的 REVERT_*"
+      panel_n=$((panel_n + 1)); continue
+    fi
     rc=0; ( cmd_rollback "$id" ) || rc=$?
     [ "$rc" = 0 ] || worst=3
   done
+  # 处理过的都交给面板机复核四项（摘要、心跳、在跑的节点、真连），没退回的由它接着退（有限次），恢复前不开新的一轮
+  # 交不上就不收轮：收轮会删掉升前的基线与真连记录，这几台就没人核了。先暂停自动开轮（挡住这一轮新的一步，尽力），重跑 round-stop；
+  # 收轮后暂停还在，prod-upgrade.sh resume 或 plan nodes all 解除
+  if [ "${#ids[@]}" != 0 ] && ! printf '%s\n' "${ids[@]}" | round_sh revert-add "'round-stop 处理过'" >/dev/null; then
+    round_sh pause set "$thread_ref" "'round-stop 没交上复核'" >/dev/null || true
+    die "没能交给面板机复核（node-round.sh revert-add），没有收轮、已暂停自动开轮：过几分钟重跑 round-stop" 3
+  fi
   # 只删控制字符和单引号（原因要放进单引号传上面板机）；按字符截 200 个，中文不能删、不能截半个
   why="$(export LC_ALL=C.UTF-8; w="$(printf '%s' "${R[GATE_PROBLEMS]:-手动停下}" | tr -d "\000-\037\177'")"; printf '%s' "${w:0:200}")"
   round_sh end failed "'$why'" || die "收轮失败（node-round.sh end）"
@@ -407,7 +419,7 @@ cmd_round_stop() {
     say "结论：这一轮已停、节点端 ${R[VERSION]} 记为失败，但有服务器没退回（见上）：交 xiaobai 经 Komari 或重跑接入命令（RUNBOOK 17.3）"
     exit 3
   fi
-  say "结论：这一轮已停，节点端 ${R[VERSION]} 记为失败，退回了 ${#ids[@]} 台。查明是误判或工具问题时 round-start --retry '<为什么>' 重试一次；否则在开发项目开修复，通知 xiaobai"
+  say "结论：这一轮已停，节点端 ${R[VERSION]} 记为失败，退回了 $(( ${#ids[@]} - panel_n )) 台$([ "$panel_n" = 0 ] || echo "，面板机在退 $panel_n 台（round-status 看 REVERT_*）")。查明是误判或工具问题时 round-start --retry '<为什么>' 重试一次；否则在开发项目开修复，通知 xiaobai"
 }
 
 case "${1:-}" in

@@ -2,7 +2,7 @@
 # prod-upgrade.sh 的契约用例：假 ssh 把远端命令在本机的假面板机上跑（真 node-round.sh 在 NODE_ROUND_SANDBOX 里、假 pandora fleet、
 # 假 psql.sh），假 sleep 让面板机每次「等一会儿」就 tick 一下，不连生产。
 # 管：status 列出没升的与原因；plan nodes 按名字点名（含糊的拒绝）、--except 进暂不升名单、点到暂不升名单的阻塞、夜里阻塞；
-# apply 只认没过期、没执行过的计划，节点端与计划锁定的不同退出码 8、什么都不动；点名升级经面板机的同一个执行程序下发、
+# 待恢复清单在 status 里列出、挡住节点计划，revert-clear 移出；apply 只认没过期、没执行过的计划，节点端与计划锁定的不同退出码 8、什么都不动；点名升级经面板机的同一个执行程序下发、
 # 逐台结果、绿 30 分钟前以 5 返回；--hold-rest 暂停自动开轮；resume 给没升全的出接着做的计划；unskip 移出名单。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
@@ -178,5 +178,19 @@ grep -q '冻结：rolled-back v2026.12.9（冻结号 fz1，示例）' "$W/out" |
 rc=0; run plan nodes all || rc=$?
 [ "$rc" = 9 ] && grep -q '冻结中' "$W/out" || fail "9: 冻结中节点计划应阻塞：$rc"
 rm -f "$SB/var/lib/pandora-upgrade/freeze"
+
+# 10. 待恢复清单（面板机定向退回）：status 列出、有交值班的以 3 结束；清单不空节点计划阻塞；revert-clear 要原因、移出后照常
+printf '%s\twait\t%s\t-\t2\t1\t%s\t-\t判坏：在跑的节点掉了\n%s\tgaveup\t%s\t-\t1\t0\t-\t-\t经通道退不了（nothing_to_revert）\n' \
+  "$A" "$NOW" "$NOW" "$D" "$NOW" >"$G/revert.tsv"
+printf '%s\t%s\tadd\t判坏\n%s\t%s\tgaveup\t退不了\n' "$NOW" "$A" "$NOW" "$D" >"$G/revert-log.tsv"
+rc=0; run status || rc=$?
+[ "$rc" = 3 ] && grep -q '待恢复清单（面板机在定向退回、核对四项）：台湾家宽1-bage、华为曼谷' "$W/out" \
+  && grep -q '退不回来、交值班：华为曼谷：经通道退不了（nothing_to_revert）' "$W/out" && grep -q '华为曼谷 退不回来、交值班' "$W/out" \
+  || fail "10: status 应列出待恢复清单、以 3 结束：$rc"
+rc=0; run plan nodes all || rc=$?
+[ "$rc" = 9 ] && grep -q '待恢复清单还有' "$W/out" || fail "10: 清单不空节点计划应阻塞：$rc"
+rc=0; run revert-clear 曼谷 || rc=$?; [ "$rc" = 64 ] && grep -q "^$D" "$G/revert.tsv" || fail "10: revert-clear 没给原因应退 64：$rc"
+run revert-clear 曼谷 台湾 --why '机器重装了' && [ ! -s "$G/revert.tsv" ] || fail "10: revert-clear 应移出：$(cat "$G/revert.tsv")"
+run status || fail "10: 清单空了 status 应正常"
 
 printf 'prod-upgrade test: PASS\n'

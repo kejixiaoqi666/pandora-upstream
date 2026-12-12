@@ -325,13 +325,18 @@ if rc:
     print("fake: 连不上", file=sys.stderr); sys.exit(rc)
 if a[1] == "servers":
     for s in st["servers"]:
+        if s.get("last") == "rsent":
+            o = st.get("routcome", {}).get(s["id"], "succeeded")
+            if o != "stay":
+                s["last"] = o
+                if o == "succeeded": s["sha"] = st.get("prev_sha", "-")
         if s.get("last") == "sent":
             o = st.get("outcome", {}).get(s["id"], "succeeded")
             if o != "stay":
                 s["last"] = o
                 if o == "succeeded": s["ver"], s["avail"] = st["target"], "up_to_date"
         print("\t".join([s["id"], s["id"][-1], s.get("online", "online"), s["ver"], str(s.get("serving", 2)), "2", s["avail"],
-                         s.get("tgt", st["target"]), s.get("last", "-"), "-", st["target"] if s.get("last") else "-", "-"]))
+                         s.get("tgt", st["target"]), s.get("last", "-"), "-", st["target"] if s.get("last") else "-", s.get("sha", "-")]))
     save()
 elif a[1] == "upgrade":
     open(F + "/events", "a").write("upgrade " + " ".join(a[2:]) + "\n")
@@ -340,6 +345,14 @@ elif a[1] == "upgrade":
         if r: print("%s\t%s\t%s" % (i, r, st["target"])); continue
         next(x for x in st["servers"] if x["id"] == i)["last"] = "sent"
         print("%s\tsent\t%s" % (i, st["target"]))
+    save()
+elif a[1] == "revert":
+    open(F + "/events", "a").write("revert " + " ".join(a[2:]) + "\n")
+    for i in a[2:]:
+        r = st.get("refuse_revert", {}).get(i)
+        if r: print("%s\t%s\t-" % (i, r)); continue
+        next(x for x in st["servers"] if x["id"] == i)["last"] = "rsent"
+        print("%s\tsent\t-" % i)
     save()
 PY
 chmod 0755 "$SB/opt/pandora/bin/pandora"
@@ -353,6 +366,7 @@ cat >"$SB/opt/pandora/deploy/psql.sh" <<EOF
 [ ! -f "$W/psql_fail" ] || exit 2
 case "\$*" in
   *"/* coverage */"*) cat "$W/coverage"; exit 0 ;;
+  *"/* revert target */"*) cat "$W/revert_target" 2>/dev/null; exit 0 ;;
   *"/* pools */"*) [ ! -f "$W/pools_fail" ] || exit 1; cat "$W/pools"; exit 0 ;;
   *"SELECT name FROM nodes"*) cut -f2 "$W/node_names" 2>/dev/null; exit 0 ;;
   *"FROM nodes WHERE"*) cat "$W/node_names" 2>/dev/null; exit 0 ;;
@@ -495,6 +509,62 @@ printf '%s\n' "$B" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PRO
 tick; tick
 [ -z "$(kv "$G/round.env" WAVE1_DONE)" ] && grep -q '没有下发记录' "$G/round.env" && [ -z "$(fev)" ] \
   || fail "14g: 没有下发记录不能记升完、也不该盲发：$(fev)；$(cat "$G/round.env")"
+
+# 14r. 定向退回与待恢复清单（12-12 审查）：判坏里有程序故障迹象的面板机当场经通道退回；回到旧版后核四项（摘要、心跳、
+# 在跑的节点、升前连通过的节点真连）都过才移出；退不了、退 3 次不成、回到了 15 分钟核不过的交值班（gate=bad），清单不空不开新的一轮
+OLD=$(printf 'a%.0s' {1..64}) NEW=$(printf 'b%.0s' {1..64})
+cp "$W/node_names" "$W/node_names.bak" 2>/dev/null || :; cp "$W/probe/nodes.tsv" "$W/nodes.bak" 2>/dev/null || :
+revert_setup() { # [fleet_state 的 json 片段] [base2]：开轮、第 1 步升 B（升前探测站连通过 B节点）、成功；B 的在跑节点随后掉到 0；
+  # base2：另有一个后开的步的基线里 B 已经是 0（基线记全部服务器），核对只该认 B 所在那一步的
+  drive_fresh "${1:-}"; printf '%s\tB节点\n' "$B" >"$W/node_names"; printf 'B节点\t%s\tok\n' $((T - 100)) >"$W/probe/nodes.tsv"
+  echo "$OLD" >"$W/revert_target"
+  tick; tick; [ -n "$(kv "$G/round.env" WAVE1_DONE)" ] || fail "14r: 第 1 步应升完：$(cat "$W/out")"
+  jq --arg b "$B" --arg o "$OLD" --arg n "$NEW" '.prev_sha = $o | (.servers[] | select(.id == $b) | .sha) = $n' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
+  [ -z "${2:-}" ] || printf '%s\t0\t-\t-\t-\t1\n' "$B" >"$G/base2.tsv"
+  : >"$W/fleet/events"; rows "${ALL_OK[0]}" "$B 1 0 80 400 800000" "${ALL_OK[@]:2}"; ticks 2
+}
+revert_setup
+[ "$(verdict)" = bad ] && grep -qx "revert $B" "$W/fleet/events" && [ "$(cut -f1,2 "$G/revert.tsv")" = "$B"$'\twait' ] \
+  || fail "14r: B 在跑的节点掉了，判坏后应当场经通道退回、进待恢复清单：$(fev)；$(cat "$G/revert.tsv" 2>&1)；$(cat "$W/out")"
+tick; [ "$(cut -f1 "$G/revert.tsv")" = "$B" ] || fail "14r: 回到旧版、但探测站还没在回到之后连通过 B节点，不该移出：$(cat "$G/revert.tsv")"
+printf 'B节点\t%s\tok\n' "$T" >>"$W/probe/nodes.tsv"; tick
+[ ! -s "$G/revert.tsv" ] && grep -q "$B"$'\tok\t' "$G/revert-log.tsv" && [ "$(grep -c '^revert' "$W/fleet/events")" = 1 ] \
+  || fail "14r: 四项都过应移出、记进 revert-log、不再发退回：$(cat "$G/revert.tsv")；$(cat "$G/revert-log.tsv")；$(fev)"
+# 经通道退不了（没有可退的那一版）：马上交值班；清单不空时收轮后不开新的一轮，手动开也拒绝
+revert_setup "{\"refuse_revert\": {\"$B\": \"nothing_to_revert\"}}"
+[ "$(cut -f2 "$G/revert.tsv")" = gaveup ] && grep -q 'nothing_to_revert' "$G/revert.tsv" || fail "14r: 退不了应马上交值班：$(cat "$G/revert.tsv")"
+run status && grep -q "^REVERT_GAVEUP=$B:" "$W/out" || fail "14r: status 应列出交值班的：$(cat "$W/out")"
+run end failed '测试' >/dev/null; rc=0; run start T-x || rc=$?
+[ "$rc" = 1 ] && grep -q '待恢复清单' "$W/out" && [ ! -e "$G/round.env" ] || fail "14r: 清单不空不该开轮：$rc $(cat "$W/out")"
+# 退了没成：10 分钟一次，3 次还没回到旧版交值班
+revert_setup "{\"routcome\": {\"$B\": \"failed\"}}"
+ticks 9; [ "$(grep -c '^revert' "$W/fleet/events")" = 1 ] || fail "14r: 10 分钟内不该重发退回：$(fev)"
+ticks 11; [ "$(grep -c '^revert' "$W/fleet/events")" = 3 ] && [ "$(cut -f2 "$G/revert.tsv")" = wait ] || fail "14r: 应重试到第 3 次：$(fev)；$(cat "$G/revert.tsv")"
+ticks 12; [ "$(grep -c '^revert' "$W/fleet/events")" = 3 ] && [ "$(cut -f2 "$G/revert.tsv")" = gaveup ] && grep -q '退了 3 次' "$G/revert.tsv" \
+  || fail "14r: 退 3 次不成应交值班、不再发：$(fev)；$(cat "$G/revert.tsv")"
+# 值班在节点机上退好了（摘要回到旧版、真连通）：gaveup 的照样核，四项都过自动移出，不再发退回
+jq --arg b "$B" --arg o "$OLD" '(.servers[] | select(.id == $b) | .sha) = $o' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
+printf 'B节点\t%s\tok\n' $((T + 90000)) >>"$W/probe/nodes.tsv"; tick
+[ ! -s "$G/revert.tsv" ] && [ "$(grep -c '^revert' "$W/fleet/events")" = 3 ] && tail -n 1 "$G/revert-log.tsv" | grep -q "$B"$'\tok\t' \
+  || fail "14r: 值班退好后应自动移出：$(cat "$G/revert.tsv")；$(fev)；$(cat "$W/out")"
+# 回到了旧版，但在跑的节点一直是 0：15 分钟后交值班（后开的步的基线里它已经是 0 也不算过）
+revert_setup "" base2; jq --arg b "$B" '(.servers[] | select(.id == $b) | .serving) = 0' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
+printf 'B节点\t%s\tok\n' $((T + 3000)) >>"$W/probe/nodes.tsv"
+ticks 14; [ "$(cut -f2 "$G/revert.tsv")" = wait ] || fail "14r: 15 分钟内不该交值班：$(cat "$G/revert.tsv")"
+ticks 2; [ "$(cut -f2 "$G/revert.tsv")" = gaveup ] && grep -q '在跑的节点 0' "$G/revert.tsv" || fail "14r: 回到旧版 15 分钟核不过应交值班：$(cat "$G/revert.tsv")"
+# 值班 round-stop 处理过的交给面板机复核（revert-add）；读不出退回目标的直接交值班
+rm -f "$W/revert_target"; printf '%s\n' "$A" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$NR" revert-add '值班退回' >/dev/null
+awk -F '\t' -v a="$A" '$1 == a && $2 == "gaveup" && $9 ~ /没有可退的目标/ { f = 1 } END { exit !f }' "$G/revert.tsv" || fail "14r: 没有退回目标应交值班：$(cat "$G/revert.tsv")"
+# 没有目标的核不了，只能值班 revert-clear 移出（要原因、不在清单里的拒绝）；tick 不动它
+tick; grep -q "^$A"$'\tgaveup' "$G/revert.tsv" || fail "14r: 没有目标的 gaveup 不该被 tick 移出：$(cat "$G/revert.tsv")"
+rc=0; printf '%s\n' "$A" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$NR" revert-clear >/dev/null 2>&1 || rc=$?
+[ "$rc" = 64 ] || fail "14r: revert-clear 没给原因应退 64：$rc"
+rc=0; printf '%s\n' "$C" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$NR" revert-clear '查过了' >/dev/null 2>&1 || rc=$?
+[ "$rc" = 1 ] && grep -q "^$A" "$G/revert.tsv" || fail "14r: 不在清单里的应拒绝、什么都不动：$rc"
+printf '%s\n' "$A" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$NR" revert-clear '机器重装了' >/dev/null \
+  && ! grep -q "^$A" "$G/revert.tsv" && tail -n 1 "$G/revert-log.tsv" | grep -q "$A"$'\tclear\t值班移出：机器重装了' \
+  || fail "14r: revert-clear 应移出并记原因：$(cat "$G/revert.tsv")；$(tail -n 2 "$G/revert-log.tsv")"
+rm -rf "$G"; cp "$W/node_names.bak" "$W/node_names" 2>/dev/null || rm -f "$W/node_names"; cp "$W/nodes.bak" "$W/probe/nodes.tsv" 2>/dev/null || rm -f "$W/probe/nodes.tsv"
 
 # 15. 统一入口（prod-upgrade.sh）用的三样：暂停自动开轮、暂不升名单、点名升级
 sin() { local i=$1; shift; printf '%s\n' "$@" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$NR" $i >"$W/out" 2>&1; }
