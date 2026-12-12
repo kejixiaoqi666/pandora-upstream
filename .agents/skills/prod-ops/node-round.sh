@@ -48,7 +48,7 @@
 #   pilot-ids    固定试点，一行一个服务器 id（node-upgrade.sh 照运维项目的 NODE_PILOT_IDS 写）
 #   wave<n>      第 n 步的服务器 id；base<n>.tsv 那一步开始时全部服务器的基线
 #   gate.env     AT VERDICT（ok|hold|bad|paused|upgrading）BAD HOLD PROBLEMS GREEN DUE_AT（下一步到点的时刻，空是没到时候说不准）
-#   strikes.tsv  每台每项连续不健康的分钟数；failed-serials 一行一次失败：序号 时间 原因（Tab 分隔；只有序号的是旧格式）
+#   strikes.tsv  每台每项连续不健康的分钟数；failed-serials 一轮失败一行：序号 时间 原因（Tab 分隔；同一轮只记一次；只有序号的是旧格式）
 #   probe-names.tsv 升过的服务器名下在役节点的名字；probe.tsv 探测站最近的真连结果（名字 epoch ok|fail）；
 #   probe-before<n>.tsv 第 n 步开始时、名下节点最近 3 小时里探测站连通过的（这一项只判它们）
 #   dist/        轮次锁定的 pdnd-dist；pending-dist/ 轮次期间面板升级换下来的新包（upgrade.sh 放，见它的 hold_dist）
@@ -753,7 +753,12 @@ cmd_end() {
   why="$(export LC_ALL=C.UTF-8; w="$(printf '%s' "${2:-}" | tr -d '\n\t')"; printf '%s' "${w:0:300}")"
   round_lock
   [ -f "$DIR/round.env" ] || { echo "没有在进行的轮次"; return 0; }
-  [ "$how" = ok ] || printf '%s\t%s\t%s\n' "$(kv "$DIR/round.env" SERIAL)" "$(iso "$(now)")" "${why:-没写原因}" >>"$DIR/failed-serials"
+  # 失败先记（后面等锁超时、换包失败时轮次留着，之后被当成 ok 收掉也不漏），记过就在 round.env 标上 FAILED_LOGGED：
+  # 同一轮再跑 end failed（等锁超时后重跑、两个 round-stop 撞车）不重复记。round.env 随收轮删掉，下一轮从头算
+  if [ "$how" = failed ] && [ -z "$(kv "$DIR/round.env" FAILED_LOGGED)" ]; then
+    printf '%s\t%s\t%s\n' "$(kv "$DIR/round.env" SERIAL)" "$(iso "$(now)")" "${why:-没写原因}" >>"$DIR/failed-serials"
+    kv_set "$DIR/round.env" FAILED_LOGGED=1
+  fi
   # 轮次期间面板升级带来的节点升级包现在换上：与 upgrade.sh 同一把锁，不和面板升级同时动 pdnd-dist
   exec 9>"$LOCK"
   # 推进（drive）收轮时不等：带 END_WAIT=0，面板升级占着锁就下一分钟再收

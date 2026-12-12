@@ -289,8 +289,13 @@ grep -q '"serial":9' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" && grep -q '
 # 13. 收轮 failed：记下序号与原因、换上轮次期间面板带来的包；失败过一次要 --retry 写明原因才开，两次不再开；取样照旧
 fresh
 mkdir -p "$G/pending-dist"; printf '{"version":"v10","serial":10}\n' >"$G/pending-dist/pdnd-manifest.json"
+# 面板升级占着锁、等锁超时：轮次留着、失败已记；重跑 end（或另一个 round-stop）同一轮不再记
+( exec 9>"$SB/run/pandora-upgrade.lock"; flock 9; sleep 3 ) & sleep 0.5
+if END_WAIT=1 run end failed '健康闸判坏：掉线'; then fail '13: 等锁超时应失败'; fi
+wait
+[ -e "$G/round.env" ] && [ "$(wc -l <"$G/failed-serials")" = 1 ] || fail "13: 等锁超时应留着轮次、记一次失败：$(cat "$G/failed-serials" 2>/dev/null)"
 run end failed '健康闸判坏：掉线' || fail '13: 收轮应成功'
-awk -F '\t' '$1 == 9 && $3 == "健康闸判坏：掉线"' "$G/failed-serials" | grep -q . && [ ! -e "$G/round.env" ] && [ ! -e "$G/pending-dist" ] \
+[ "$(wc -l <"$G/failed-serials")" = 1 ] && awk -F '\t' '$1 == 9 && $3 == "健康闸判坏：掉线"' "$G/failed-serials" | grep -q . && [ ! -e "$G/round.env" ] && [ ! -e "$G/pending-dist" ] \
   || fail "13: 应记下序号与原因、删掉轮次：$(cat "$G/failed-serials")"
 grep -q '"serial":10' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" || fail '13: 应换上 pending-dist'
 [ "$(stat -c %a "$SB/opt/pandora/pdnd-dist")" = 755 ] || fail '13: pdnd-dist 应收紧到 0755'
