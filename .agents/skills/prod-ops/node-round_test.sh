@@ -447,6 +447,49 @@ printf '%s\n' "$B" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PRO
 tick; tick
 [ -z "$(kv "$G/round.env" WAVE1_DONE)" ] && grep -q '没有下发记录' "$G/round.env" && [ -z "$(fev)" ] \
   || fail "14g: 没有下发记录不能记升完、也不该盲发：$(fev)；$(cat "$G/round.env")"
+
+# 15. 统一入口（prod-upgrade.sh）用的三样：暂停自动开轮、暂不升名单、点名升级
+sin() { local i=$1; shift; printf '%s\n' "$@" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$NR" $i >"$W/out" 2>&1; }
+# 15a. 「节点先不动」：暂停时攒够取样也不开轮；清掉后下一分钟开
+primed 10:00; run pause set T-x '面板先升' || fail '15a: pause set 应成功'
+ticks 3; [ ! -e "$G/round.env" ] || fail '15a: 暂停时不该自己开轮'
+run status && grep -qx 'PAUSE_WHY=面板先升' "$W/out" || fail "15a: status 应报暂停：$(cat "$W/out")"
+run pause clear; tick; [ "$(kv "$G/round.env" KIND)" = auto ] || fail "15a: 清掉暂停应开轮：$(cat "$W/out")"
+# 自动的一轮开了之后再暂停：不开新的一步，清掉后接着走
+drive_fresh; run pause set T-x; : >"$W/fleet/events"; ticks 3
+[ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 0 ] || fail "15a: 暂停时自动的轮次不该开新的一步：$(fev)"
+run pause clear; tick; [ "$(fev)" = "upgrade $B" ] || fail "15a: 清掉暂停应接着开第 1 步：$(fev)"
+# 15b. 暂不升名单：自动的轮次挑第 1 步时跳过 B（覆盖最多），各步都不挑它；status 列出来；del 之后照常
+primed 10:00; sin "skip add T-x 曼谷先别管" "$B" || fail "15b: skip add 应成功：$(cat "$W/out")"
+tick; tick; [ "$(fev)" = "upgrade $A" ] || fail "15b: 第 1 步不该挑暂不升名单里的 B：$(fev)"
+run status && grep -qx "SKIP_IDS=$B" "$W/out" || fail "15b: status 应列暂不升名单：$(cat "$W/out")"
+: >"$W/fleet/events"; green 31; green 31
+! grep -q "$B" "$W/fleet/events" || fail "15b: 之后各步也不该升 B：$(fev)"
+sin "skip del" "$B"; [ ! -s "$G/skip.tsv" ] || fail '15b: skip del 应移出名单'
+# 15c. 点名升级：锁定版本（版本、序号、清单摘要任一不对退 8、什么都不动），点到暂不升名单退 1；
+# 暂停自动开轮挡不住它；一步下发点到的几台，升完绿满 30 分钟收轮，不写 last.env（其余照常由自动的轮次升），记进 history
+primed 10:00; run pause set T-x; tick
+SHA="$(sha256sum "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" | cut -c1-64)"
+rc=0; sin "manual T-x v8 9 $SHA" "$A" "$D" || rc=$?
+[ "$rc" = 8 ] && [ ! -e "$G/round.env" ] && grep -q '变了' "$W/out" || fail "15c: 版本不对应退 8、不开：$rc $(cat "$W/out")"
+rc=0; sin "manual T-x v9 9 $(printf '%064d' 0)" "$A" || rc=$?
+[ "$rc" = 8 ] && grep -q '同一份节点端源码重新编的' "$W/out" || fail "15c: 同序号重编的包也应退 8 并说明：$rc $(cat "$W/out")"
+sin "skip add T-x" "$C"; rc=0; sin "manual T-x v9 9 $SHA" "$A" "$C" || rc=$?
+[ "$rc" = 1 ] && [ ! -e "$G/round.env" ] || fail "15c: 点到暂不升名单里的应退 1：$rc $(cat "$W/out")"
+sin "manual T-x v9 9 $SHA" "$A" "$D" "$A" || fail "15c: 点名升级应开：$(cat "$W/out")"
+[ "$(kv "$G/round.env" KIND)" = manual ] && [ "$(grep -c . "$G/manual-ids")" = 2 ] || fail "15c: 应记成点名、去重：$(cat "$G/round.env")"
+: >"$W/fleet/events"; tick
+[ "$(fev)" = "upgrade $A $D" ] && [ "$(kv "$M" kind)" = node-wave ] && [ "$(kv "$M" thread)" = T-x ] || fail "15c: 应一步下发点到的 A、D：$(fev)；$(cat "$W/out")"
+tick; [ -n "$(kv "$G/round.env" WAVE1_DONE)" ] || fail "15c: 都成功应记升完：$(cat "$G/round.env")"
+run status && grep -q "^SENT=$A:sent,$D:sent" "$W/out" || fail "15c: status 应列每台的下发结果：$(cat "$W/out")"
+: >"$W/fleet/events"; green 29; [ -e "$G/round.env" ] || fail '15c: 绿不满 30 分钟不该收轮'
+green 2
+[ ! -e "$G/round.env" ] && [ -z "$(fev)" ] && [ ! -e "$G/last.env" ] || fail "15c: 绿满应收轮、不升别的、不写 last.env：$(fev)；$(cat "$W/out")"
+tail -n 1 "$G/history.tsv" | awk -F '\t' -v ids="$A,$D" '$3 == "manual" && $4 == "v9" && $6 == "ok" && $7 == "T-x" && $8 == ids { f = 1 } END { exit !f }' \
+  || fail "15c: history 应记下这次点名升级：$(cat "$G/history.tsv")"
+run status && grep -qx 'HIST_KIND=manual' "$W/out" || fail "15c: status 应带最近一次收轮：$(cat "$W/out")"
+tick; [ ! -e "$G/round.env" ] || fail '15c: 暂停着，点名升级收轮后也不该自己开轮'
+run pause clear; tick; [ "$(kv "$G/round.env" KIND)" = auto ] || fail "15c: 点名升级不写 last.env，清掉暂停后这个序号照常自动开轮：$(cat "$W/out")"
 rm -f "$SB/opt/pandora/bin/pandora"
 
 printf 'node-round test: PASS\n'
