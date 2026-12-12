@@ -13,6 +13,8 @@ REPO_T="$(cd "$HERE/../../.." && pwd -P)"
 # deploy.sh 每次从 origin 取这一版的标签（检出不含它就切到标签的 worktree 重跑）：用一个本地裸库扮 origin（git 自己的 insteadOf，
 # 脚本里没有开关），用例里的版本都在那里打成指向 HEAD 的标签
 git init -q --bare "$W/origin.git"
+# CI 的检出是浅的（fetch-depth 1），不开这个推不进裸库（shallow update not allowed）
+git -C "$W/origin.git" config receive.shallowUpdate true
 git -C "$REPO_T" push -q "$W/origin.git" "HEAD:refs/heads/dev"
 for t in v1 v2 v3 v4 v5 v6 v7 v8 v9 v10; do git -C "$W/origin.git" tag "$t" "$(git -C "$REPO_T" rev-parse HEAD)"; done
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$W/origin.git.insteadOf" GIT_CONFIG_VALUE_0="$(git -C "$REPO_T" remote get-url origin)"
