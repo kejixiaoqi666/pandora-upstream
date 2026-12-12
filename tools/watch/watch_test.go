@@ -582,16 +582,21 @@ func TestHeartbeatRoundWakesOncePerVersion(t *testing.T) {
 }
 
 // 发版兜底：读 release-watch 最近一次成功 run 的「结论」步骤；ready 同一个提交连续两次 run 才叫醒一次，中间隔了 none 重新数；
-// stuck 一次就叫；同一个 run 不重复看，同一个结论不重复叫
+// stuck 一次就叫；同一个 run 不重复看，同一个结论不重复叫。同一个 run 的「核验」步骤 unverified 一次就叫（kind verify，
+// 与 release 分两条告警），同一个结论不重复叫，换了版本再叫；没有核验步骤（main 上还是旧 workflow）不叫
 func TestReleaseWatchWakes(t *testing.T) {
 	var runID int64
-	var verdict string
+	var verdict, verify string
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/repos/o/r/actions/workflows/release-watch.yml/runs" && r.URL.Query().Get("status") == "success":
 			fmt.Fprintf(w, `{"workflow_runs":[{"id":%d}]}`, runID)
 		case r.URL.Path == fmt.Sprintf("/repos/o/r/actions/runs/%d/jobs", runID):
-			fmt.Fprintf(w, `{"jobs":[{"steps":[{"name":"release.sh plan","conclusion":"success"},{"name":"结论 %s","conclusion":"success"}]}]}`, verdict)
+			steps := fmt.Sprintf(`{"name":"release.sh plan","conclusion":"success"},{"name":"结论 %s","conclusion":"success"}`, verdict)
+			if verify != "" {
+				steps += fmt.Sprintf(`,{"name":"核验 %s","conclusion":"success"}`, verify)
+			}
+			fmt.Fprintf(w, `{"jobs":[{"steps":[%s]}]}`, steps)
 		default:
 			http.NotFound(w, r)
 		}
@@ -600,7 +605,8 @@ func TestReleaseWatchWakes(t *testing.T) {
 	var woke []string
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var a Alert
-		if err := json.NewDecoder(r.Body).Decode(&a); err != nil || len(a.Changes) != 1 || a.Changes[0].Kind != "release" {
+		if err := json.NewDecoder(r.Body).Decode(&a); err != nil || len(a.Changes) != 1 ||
+			a.Changes[0].Kind != map[bool]string{true: "verify", false: "release"}[strings.HasPrefix(a.Changes[0].Message, "unverified:")] {
 			t.Errorf("release alert: %+v %v", a, err)
 		}
 		woke = append(woke, a.Changes[0].Message)
@@ -619,20 +625,27 @@ func TestReleaseWatchWakes(t *testing.T) {
 	for i, s := range []struct {
 		run     int64
 		verdict string
+		verify  string
 		want    string
 	}{
-		{1, "ready:aaaaaaaaaaaa", ""},
-		{1, "ready:aaaaaaaaaaaa", ""}, // 同一个 run
-		{2, "ready:aaaaaaaaaaaa", "ready:aaaaaaaaaaaa"},
-		{3, "ready:aaaaaaaaaaaa", ""}, // 叫过了
-		{4, "ready:bbbbbbbbbbbb", ""},
-		{5, "none", ""},
-		{6, "ready:bbbbbbbbbbbb", ""}, // 隔了 none，重新数
-		{7, "ready:bbbbbbbbbbbb", "ready:bbbbbbbbbbbb"},
-		{8, "stuck:v2026.12.1796952771", "stuck:v2026.12.1796952771"},
-		{9, "ready:bad;rm", ""}, // 形状不对的不认
+		{1, "ready:aaaaaaaaaaaa", "", ""},
+		{1, "ready:aaaaaaaaaaaa", "", ""}, // 同一个 run
+		{2, "ready:aaaaaaaaaaaa", "", "ready:aaaaaaaaaaaa"},
+		{3, "ready:aaaaaaaaaaaa", "", ""}, // 叫过了
+		{4, "ready:bbbbbbbbbbbb", "", ""},
+		{5, "none", "", ""},
+		{6, "ready:bbbbbbbbbbbb", "", ""}, // 隔了 none，重新数
+		{7, "ready:bbbbbbbbbbbb", "", "ready:bbbbbbbbbbbb"},
+		{8, "stuck:v2026.12.1796952771", "", "stuck:v2026.12.1796952771"},
+		{9, "ready:bad;rm", "", ""}, // 形状不对的不认
+		{10, "none", "none", ""},
+		{11, "stuck:v2026.12.1", "unverified:v2026.12.2", "stuck:v2026.12.1,unverified:v2026.12.2"},
+		{11, "none", "unverified:v2026.12.2", ""}, // 同一个 run
+		{12, "none", "unverified:v2026.12.2", ""}, // 叫过了
+		{13, "none", "unverified:v2026.12.3", "unverified:v2026.12.3"},
+		{14, "none", "unverified:v;rm", ""}, // 形状不对的不认
 	} {
-		runID, verdict, woke = s.run, s.verdict, nil
+		runID, verdict, verify, woke = s.run, s.verdict, s.verify, nil
 		now = now.Add(time.Hour)
 		m.tick(context.Background())
 		if got := strings.Join(woke, ","); got != s.want {

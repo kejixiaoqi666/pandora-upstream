@@ -26,6 +26,7 @@ on:
       - ".agents/skills/release/release.sh"
       - ".agents/skills/release/release_test.sh"
       - ".agents/skills/release/auto-release_test.sh"
+      - ".agents/skills/pr-intake/pr-merge*.sh"
       - ".github/workflows/auto-release.yml"
       - ".agents/skills/prod-ops/node-upgrade.sh"
       - ".agents/skills/prod-ops/node-upgrade_test.sh"
@@ -56,6 +57,7 @@ on:
       - ".agents/skills/release/release.sh"
       - ".agents/skills/release/release_test.sh"
       - ".agents/skills/release/auto-release_test.sh"
+      - ".agents/skills/pr-intake/pr-merge*.sh"
       - ".github/workflows/auto-release.yml"
       - ".agents/skills/prod-ops/node-upgrade.sh"
       - ".agents/skills/prod-ops/node-upgrade_test.sh"
@@ -243,6 +245,9 @@ jobs:
       # auto-release.yml 交升级那两步原样串起来跑，核真发出交接请求（空摘要、超长摘要）；yq 是 runner 自带的
       - name: Run auto-release_test.sh
         run: bash .agents/skills/release/auto-release_test.sh
+      # 外部 PR 合并与登记跟进线程一步做完、合后对账（pr-intake skill）
+      - name: Run pr-merge_test.sh
+        run: bash .agents/skills/pr-intake/pr-merge_test.sh
 
   # 节点在线升级脚本：登不进后台就停、各种结局的退出码、口令只走标准输入（假 ssh 扮面板机与节点机）；
   # 节点轮次在面板机上的一半（变更标记、锁定节点升级包、健康闸的判据）

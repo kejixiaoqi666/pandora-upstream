@@ -38,7 +38,9 @@ ALLOW = [
     # gh attestation 的 --signer-workflow 参数（<owner>/<repo>/<路径>）
     (r"\.agents/skills/release/SKILL\.md", "shiheishan/pandora/.github/workflows/release.yml"),
     # git show 的 <分支>:<路径>：发版运行取 origin/dev 上的 release.sh，不用自己检出的那份
-    (r"\.agents/skills/(release|verify)/SKILL\.md", "origin/dev:.agents/skills/release/release.sh"),
+    (r"\.agents/skills/(release|verify|pr-intake)/SKILL\.md", "origin/dev:.agents/skills/release/release.sh"),
+    # pr-intake 在 pandora-pr 里取 origin/dev 上的合并脚本（工作区可能是旧的）
+    (r"\.agents/skills/pr-intake/SKILL\.md", "origin/dev:.agents/skills/pr-intake/pr-merge.sh"),
     # 跑过 P4b 分支程序的开发库，迁移账表里记着的改号前的文件名
     (r"\.agents/rules/panel-migrations\.md", "00179_purge_fill_gaps.sql"),
     (r"\.agents/rules/panel-migrations\.md", "00200_purge_route_audit.sql"),

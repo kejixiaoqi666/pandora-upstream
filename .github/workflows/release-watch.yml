@@ -8,7 +8,8 @@ name: Release watch
 #                    或过了观察窗口 60 分钟还没有 prod/、prod-failed/。交接 webhook 没送到、升级线程断了都落在这里
 #   unclaimed:<版本> 最新的 Release 出包超过 60 分钟没人接（没有 prod-start/，也没有别的升级在进行），夜里按规则也能升
 # 探测站（tools/watch）读最近一次成功的 run：ready 连续两次、stuck 与 unclaimed 一次，就推 Telegram 与值班告警，值班插件
-# 开线程接手并 notify_user（release skill「兜底」）。本 workflow 不发版、不打标签、不推送。
+# 开线程接手并 notify_user（release skill「兜底」）。另一步「核验 <结论>」是上线核验的缺口（none 或 unverified:<版本>，
+# 见那一步的注释）。本 workflow 不发版、不打标签、不推送。
 on:
   schedule:
     - cron: "20,50 * * * *"
@@ -81,3 +82,22 @@ jobs:
           echo "verdict=$verdict" >>"$GITHUB_OUTPUT"
       - name: 结论 ${{ steps.plan.outputs.verdict }}
         run: echo "${{ steps.plan.outputs.verdict }}"
+      # 上线后的核验（xiaobai 12-12 定：外部 PR 与自己开发共用一条上线跟踪）：上了生产超过 2 小时、改了发布包的提交，
+      # 跟进线程还没记核验结果（checked/ 标签）的，结论 unverified:<缺口里最新的版本>；探测站据此推一条 verify 告警，
+      # 值班插件在开发项目开一次核验接手运行（release skill「核验结果」）。读不到也只记 none，不把这次 run 弄红
+      - name: release.sh unverified
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          out="$(bash .agents/skills/release/release.sh unverified 2>/dev/null)"
+          code=$?
+          set -e
+          printf '%s\n' "$out"
+          verdict=none
+          [ "$code" != 0 ] || verdict="unverified:$(tail -n 1 <<<"$out" | awk '{print $1}')"
+          [[ "$verdict" =~ ^(none|unverified:[0-9A-Za-z.]{1,40})$ ]] || verdict=none
+          echo "verdict=$verdict" >>"$GITHUB_OUTPUT"
+      - name: 核验 ${{ steps.verify.outputs.verdict }}
+        run: echo "${{ steps.verify.outputs.verdict }}"

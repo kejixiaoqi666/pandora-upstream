@@ -327,4 +327,65 @@ else echo "FAIL 发版暂停：$rc:$rc2：$(tail -n 1 "$W/p.out")｜$(tail -n 1 
 echo AUTO_RELEASE=on >.github/auto-release.env; git add -A; git commit -q -m off; git push -q origin dev
 rc=0; bash "$RS" plan >"$W/p.out" 2>&1 || rc=$?
 if ! grep -q '发版暂停' "$W/p.out"; then echo "PASS 发版暂停：删掉那一行就恢复"; else echo "FAIL 发版暂停：删掉那一行还暂停着"; FAILED=1; fi
+# 跟进线程与核验结果（track/、checked/ 标签，xiaobai 12-12 定）：x1 → x2 → x3 三个版本，
+#   old 在 TRACK_SINCE 之前；a 尾注 a1、x2 上核验过；b 尾注 a2 后登记接手 b2，没核验；c 是没尾注的 squash 合并、登记 c1、
+#   在更新的 x3 上核验过；d 改了发布包却没有线程；e 只改说明、没有线程；f 尾注 f1、只在不含它的 x1 上「核验过」；
+#   g 在 x3 里，x3 刚过观察窗口 30 分钟，还不到查的时候
+for t in $(git ls-remote --tags origin 'prod*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
+git tag -l 'prod*' | xargs -r git tag -d >/dev/null
+T() { printf 'T-00000000-0000-0000-0000-0000000000%s' "$1"; }
+ago() { date -u -d "@$(( $(date +%s) - $1 ))" +%Y-%m-%dT%H:%M:%SZ; }
+cm() { # <名字> <文件> [线程]
+  mkdir -p "$(dirname "$2")"; echo "$1" >>"$2"; git add -A
+  git commit -q -m "$1${3:+
+
+Amp-Thread-ID: https://ampcode.com/threads/$3}"; git rev-parse HEAD
+}
+git tag x1
+c_old="$(GIT_COMMITTER_DATE='2026-12-01T00:00:00Z' cm old panel/internal/x/t.go)"
+c_a="$(cm a panel/internal/x/t.go "$(T a1)")"
+c_b="$(cm b panel/internal/x/t.go "$(T a2)")"
+c_c="$(cm c panel/internal/x/t.go)"
+c_d="$(cm d panel/internal/x/t.go)"
+c_e="$(cm e docs/t.md)"
+c_f="$(cm f panel/internal/x/t.go "$(T f1)")"
+git tag x2
+c_g="$(cm g panel/internal/x/t.go "$(T g1)")"
+git tag x3
+git push -q origin dev x1 x2 x3
+for v in x1 x2; do GIT_COMMITTER_DATE="$(ago 10800)" git tag -a -m t "prod-guard/$v" "$v"; git tag "prod/$v" "$v"; done
+GIT_COMMITTER_DATE="$(ago 1800)" git tag -a -m t prod-guard/x3 x3; git tag prod/x3 x3
+GIT_COMMITTER_DATE="$(ago 10800)" git tag -a -m t "checked/x1/$(T f1)" x1
+git push -q origin 'refs/tags/prod*' "refs/tags/checked/x1/$(T f1)"
+rc=0; out="$(bash "$RS" track "$c_c" "https://ampcode.com/threads/$(T c1)" '外部 PR #1' 2>&1)" || rc=$?
+rc2=0; bash "$RS" track "$c_c" "$(T c1)" '再登记一次' >/dev/null 2>&1 || rc2=$?
+if [ "$rc:$rc2" = 0:0 ] && [ "$out" = "track ${c_c:0:12} $(T c1)" ] && [ -n "$(git ls-remote --tags origin "track/${c_c:0:12}/$(T c1)")" ]; then echo "PASS track：登记推上去，重跑不出错"
+else echo "FAIL track：$rc:$rc2：$out"; FAILED=1; fi
+sleep 1   # 接手的登记比第一次登记晚（按登记时间取最后一个）
+bash "$RS" track "$c_b" "$(T b2)" '接手：原线程不可用' >/dev/null
+bash "$RS" verified x2 "$(T a1)" '上线时与 1 小时后都正常' >/dev/null
+bash "$RS" verified x3 "$(T c1)" '正常' >/dev/null
+rc=0; bash "$RS" verified x9 "$(T c1)" '正常' >/dev/null 2>&1 || rc=$?
+if [ "$rc" = 1 ]; then echo "PASS verified：没上过生产的版本不记"; else echo "FAIL verified：没上过生产的版本退出码 $rc"; FAILED=1; fi
+git checkout -q -b local-only; c_x="$(cm x panel/internal/x/t.go)"; git checkout -q dev
+rc=0; bash "$RS" track "$c_x" "$(T c1)" x >/dev/null 2>&1 || rc=$?
+if [ "$rc" = 1 ]; then echo "PASS track：不在 origin/dev 上的提交不登记"; else echo "FAIL track：不在 dev 上的提交退出码 $rc"; FAILED=1; fi
+got="$(bash "$RS" threads x1 x2 | paste -sd' ')"
+if [ "$got" = "$(T f1) $(T c1) $(T b2) $(T a1)" ]; then echo "PASS threads：接手的线程顶替尾注、登记过的 squash 合并也在"
+else echo "FAIL threads：$got"; FAILED=1; fi
+got="$(bash "$RS" owners x1 x2 | paste -sd',')"
+want="${c_f:0:12} $(T f1),${c_d:0:12} -,${c_c:0:12} $(T c1),${c_b:0:12} $(T b2),${c_a:0:12} $(T a1),${c_old:0:12} -"
+if [ "$got" = "$want" ]; then echo "PASS owners：没有线程的写 -，只改说明的不列"; else echo "FAIL owners：期望「$want」，实际「$got」"; FAILED=1; fi
+rc=0; got="$(bash "$RS" unverified 2>/dev/null | paste -sd',')" || rc=$?
+want="x2 ${c_b:0:12} $(T b2),x2 ${c_d:0:12} -,x2 ${c_f:0:12} $(T f1)"
+if [ "$rc" = 0 ] && [ "$got" = "$want" ]; then echo "PASS unverified：只报到期、改了发布包、没在含它的版本上核验过的"
+else echo "FAIL unverified：期望「$want」，实际 $rc「$got」"; FAILED=1; fi
+for c in "$c_b" "$c_d" "$c_f"; do bash "$RS" track "$c" "$(T e9)" '接手' >/dev/null; done
+bash "$RS" verified x2 "$(T e9)" '接手核验正常' >/dev/null
+rc=0; bash "$RS" unverified >/dev/null 2>&1 || rc=$?
+if [ "$rc" = 3 ]; then echo "PASS unverified：接手的线程核完就清零"; else echo "FAIL unverified：接手核完后退出码 $rc"; FAILED=1; fi
+# 核验标签不以 v 开头：version 只读到真版本号（v* 会跨 / 匹配，verified/ 这种前缀会混进来）
+git tag v9.9.9 x2; git push -q origin v9.9.9
+got="$(bash "$RS" version x2 2>&1 | paste -sd' ')"
+if [ "$got" = v9.9.9 ]; then echo "PASS version：核验标签不混进版本号"; else echo "FAIL version 有核验标签时：$got"; FAILED=1; fi
 exit "$FAILED"

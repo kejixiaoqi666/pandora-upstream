@@ -28,9 +28,13 @@
 #   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
 #                                 升级生产前的摘要（旧版本取 prod-ops 的 deploy.sh status），最后一行「迁移升级：」说带迁移的版本
 #                                 怎么升（见 migration_verdict）。
-#   release.sh threads <旧版本> <新版本>  只读。两个版本之间的提交带的 Amp-Thread-ID 尾注，去重后每行一个线程 ID（T-…），
-#                                 发版流水线升级成功或失败后按它通知做这些改动的线程（release skill 第 3 节）。
+#   release.sh threads <旧版本> <新版本>  只读。两个版本之间的提交现在的跟进线程（登记的 track/ 标签，没有就是 Amp-Thread-ID
+#                                 尾注），去重后每行一个线程 ID（T-…），发版流水线升级成功或失败后按它通知（release skill 第 3 节）。
 #                                 带 pdnd 时只看改了节点端的提交：节点轮次收轮或被停时按它通知改动的线程（release skill 第 4 节）。
+#   release.sh owners <旧> <新> [pdnd]  只读。同一区间逐个提交「<提交前 12 位> <跟进线程>」，改了发布包却没有线程的写 -。
+#   release.sh unverified         只读。上了生产超过 2 小时、还没有核验结果（checked/ 标签）的提交，有退出码 0，没有 3。
+#   release.sh track <提交> <线程> <原因>     登记跟进线程：推 track/<提交前 12 位>/<线程>（合并外部 PR、接手时用）。
+#   release.sh verified <版本> <线程> <结论>  记核验结果：推 checked/<版本>/<线程>（跟进线程核完生产时用）。
 #
 # 要 gh 已登录（读 Actions、推 main 与标签）、origin 是 GitHub 上的本仓库。
 set -euo pipefail
@@ -534,6 +538,79 @@ quiet() {
   else echo "通知：白天，顺利上线也 notify_user"; fi
 }
 
+# 改动的跟进线程与核验结果（xiaobai 12-12 定：外部 PR 与自己开发共用一条上线跟踪，不再手写名单）。都记在 origin 的
+# 附注标签里，只追加、普通推送、不移动不删（不匹配 v*，不触发 workflow）：
+#   track/<提交前 12 位>/<线程>      这个提交由这个线程跟到生产。外部 PR 的 squash 合并由 pr-intake 的 pr-merge.sh 登记，
+#                                    原线程不可用时接手的线程再登记一个；最后登记的是现在的跟进线程，没有登记的看 Amp-Thread-ID 尾注
+#   checked/<版本>/<线程>           这个线程在生产 <版本> 上核验过（上线时与 1 小时后两次，verify skill「合进 dev 之后」）
+TID_RE='T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+# 这以前的提交不查核验结果（这套记法之前的改动按旧做法跟过了）
+TRACK_SINCE=1797048000
+# 过了观察窗口（prod-guard/）多久还没有核验结果算缺：上线时一次、1 小时后一次，再留些余量；太久以前的不再报
+VERIFY_AFTER=$((120 * 60))
+VERIFY_WINDOW=$((7 * 24 * 3600))
+
+# <提交全号> → 跟进过它的线程，一行一个，最后一行是现在的跟进线程（尾注在前，登记的按登记时间排在后）
+owners_of() {
+  git log -1 --format='%(trailers:key=Amp-Thread-ID,valueonly)' "$1" | grep -oE "$TID_RE" | head -n 1 || true
+  git for-each-ref --sort=creatordate --format='%(refname:strip=4)' "refs/tags/track/${1:0:12}/" | grep -xE "$TID_RE" || true
+}
+# 这个提交改了进发布包、会改变线上行为的东西（口径同 plan 的 NO_RELEASE_PATHS）
+ships() { [ -n "$(git diff-tree --no-commit-id --name-only -r "$1" -- . "${NO_RELEASE_PATHS[@]}")" ]; }
+
+# owners <旧> <新> [pdnd]：区间里每个提交一行「<提交前 12 位> <跟进线程>」，新的在前；没有线程又改了发布包的写 -，
+# 只改说明、skill、测试、CI 又没有线程的不列
+owners() {
+  local paths=() c o
+  [ "${3:-}" != pdnd ] || paths=(-- pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md')
+  for c in $(git rev-list "$(git rev-parse --verify "$1^{commit}")..$(git rev-parse --verify "$2^{commit}")" "${paths[@]}"); do
+    o="$(owners_of "$c" | tail -n 1)"
+    if [ -n "$o" ]; then echo "${c:0:12} $o"; elif ships "$c"; then echo "${c:0:12} -"; fi
+  done
+}
+
+# 有没有跟进线程在一个含这个提交的生产版本上核验过
+verified_ok() {
+  local o v
+  for o in $(owners_of "$1"); do
+    for v in $(git for-each-ref --format='%(refname)' 'refs/tags/checked/'); do
+      [ "${v##*/}" = "$o" ] && git merge-base --is-ancestor "$1" "$v^{commit}" && return 0
+    done
+  done
+  return 1
+}
+
+# unverified：上了生产（prod/）、过了观察窗口 VERIFY_AFTER 以上的版本里，改了发布包却没有核验结果的提交，
+# 每行「<版本> <提交前 12 位> <现在的跟进线程或 ->」，旧版本在前；有退出码 0，都核过了 3
+unverified() {
+  local now prev="" v at c o found=0
+  fetch
+  now="$(date +%s)"
+  for v in $(git tag -l 'prod/*' --sort=v:refname); do
+    v="${v#prod/}"
+    at="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/prod-guard/$v")"
+    [ -n "$at" ] || at="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/prod/$v")"
+    if [ -n "$prev" ] && (( now - at >= VERIFY_AFTER && now - at <= VERIFY_WINDOW )); then
+      for c in $(git rev-list --reverse "refs/tags/$prev..refs/tags/$v"); do
+        (( $(git log -1 --format=%ct "$c") >= TRACK_SINCE )) && ships "$c" && ! verified_ok "$c" || continue
+        o="$(owners_of "$c" | tail -n 1)"
+        echo "$v ${c:0:12} ${o:--}"; found=1
+      done
+    fi
+    prev="$v"
+  done
+  (( found )) || idle "上线超过 $((VERIFY_AFTER / 60)) 分钟的改动都有核验结果"
+}
+
+# 推一个只追加的记录标签（已在 origin 上就什么都不做）：<标签> <指向的提交> <说明>
+push_record() {
+  if [ -z "$(git ls-remote --tags origin "refs/tags/$1")" ]; then
+    git rev-parse -q --verify "refs/tags/$1" >/dev/null || git tag -a "$1" -m "$3" "$2"
+    git push -q origin "refs/tags/$1"
+  fi
+}
+thread_arg() { printf '%s' "$1" | grep -oE "$TID_RE" | head -n 1 || true; }
+
 # night 与 quiet 不连 GitHub 也能答（deploy.sh 每次升级都问；night 要读发布包时自己取仓库名）
 case "${1:-}" in night | quiet) ;; *) init_repo ;; esac
 case "${1:-}" in
@@ -567,9 +644,26 @@ case "${1:-}" in
     # 第 4 个参数 pdnd：只看改了节点端的提交（口径与节点端发版序号、release skill 第 4 节「叫醒一轮」相同），节点轮次通知用
     [ $# -eq 3 ] || { [ $# -eq 4 ] && [ "$4" = pdnd ]; } || die "用法：release.sh threads <旧版本> <新版本> [pdnd]"
     fetch
-    paths=()
-    [ "${4:-}" != pdnd ] || paths=(-- pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md')
-    git log --format='%(trailers:key=Amp-Thread-ID,valueonly)' "refs/tags/$2..refs/tags/$3" "${paths[@]}" \
-      | grep -oE 'T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | awk '!seen[$0]++' || true ;;
-  *) sed -n '2,34p' "$0" >&2; exit 64 ;;
+    owners "refs/tags/$2" "refs/tags/$3" "${4:-}" | awk '$2 != "-" && !seen[$2]++ { print $2 }' ;;
+  owners)
+    [ $# -eq 3 ] || { [ $# -eq 4 ] && [ "$4" = pdnd ]; } || die "用法：release.sh owners <旧> <新> [pdnd]"
+    fetch
+    owners "$2" "$3" "${4:-}" ;;
+  unverified) unverified ;;
+  track)
+    [ $# -eq 4 ] || die "用法：release.sh track <提交> <线程> <一句原因>"
+    t="$(thread_arg "$3")"; [ -n "$t" ] || die "线程要写成 T-… 或线程链接"
+    fetch
+    sha="$(git rev-parse --verify "$2^{commit}")"
+    git merge-base --is-ancestor "$sha" origin/dev || die "$2 不在 origin/dev 上"
+    push_record "track/${sha:0:12}/$t" "$sha" "跟进线程：$t（$4）"
+    echo "track ${sha:0:12} $t" ;;
+  verified)
+    [ $# -eq 4 ] || die "用法：release.sh verified <版本> <线程> <一句结论>"
+    t="$(thread_arg "$3")"; [ -n "$t" ] || die "线程要写成 T-… 或线程链接"
+    fetch
+    [ -n "$(git tag -l "prod/$2" "prod-guard/$2")" ] || die "$2 没上过生产（没有 prod/、prod-guard/ 标签）"
+    push_record "checked/$2/$t" "$(git rev-parse --verify "refs/tags/$2^{commit}")" "核验：$4"
+    echo "verified $2 $t" ;;
+  *) sed -n '2,38p' "$0" >&2; exit 64 ;;
 esac
