@@ -399,6 +399,19 @@ func TestProbeWatchAndResults(t *testing.T) {
 	if r, ok := gateResult(hb.last, stateOK); !ok || r.State != stateDown || !strings.Contains(r.Message, "round-resume") {
 		t.Fatalf("hold gate: %+v", r)
 	}
+	// 轮次进度：gate=ok 时写进状态页那一行（版本、第几步、绿灯分钟、下一步北京时间）；形状不对整个心跳拒收
+	due := time.Date(2026, 12, 12, 7, 58, 0, 0, time.UTC).Unix()
+	if c := post("/hb/"+token, url.Values{"status": {"ok"}, "problems": {"0"}, "gate": {"ok"}, "progress": {fmt.Sprintf("v2026.12.1,3,48,%d", due)}}); c != 204 {
+		t.Fatalf("progress heartbeat got %d", c)
+	}
+	if r, ok := gateResult(hb.last, stateOK); !ok || r.State != stateOK || r.Message != "节点端 v2026.12.1 第 3/4 步，这一步绿了 48 分钟，下一步约 12-12 15:58；健康闸正常" {
+		t.Fatalf("progress gate: %+v", r)
+	}
+	for _, bad := range []string{"v1,5,1,1", "v1,3,x,", "9.1,3,1,1", "v1,3,1"} {
+		if c := post("/hb/"+token, url.Values{"status": {"ok"}, "problems": {"0"}, "progress": {bad}}); c != 400 {
+			t.Fatalf("progress %q got %d", bad, c)
+		}
+	}
 }
 
 // 心跳带报错标签：只把 24 小时内没报过的推给值班 webhook（kind errors，签了名），同一批再来不推，24 小时后再出现又推；

@@ -461,6 +461,12 @@ printf 'AT=%s\nVERDICT=ok\nBAD=\nPROBLEMS=\n' "$(date +%s)" >"$MF/round/gate.env
 rm -f "$MF/hb.args"; main_flow ''
 [ "$rc" -eq 0 ] && grep -q 'gate=ok' "$MF/hb.args" && ! grep -q 'gate_server=' "$MF/hb.args" \
   || fail "round with a fresh ok gate (rc=$rc): $(cat "$MF/hb.args" 2>/dev/null)"
+# 进度：round.env 没有 WAVE、gate.env 没有 GREEN 时形状不对，不带；带全了就带 progress=<版本>,<步>,<绿灯分钟>,<下一步>
+if grep -q 'progress=' "$MF/hb.args"; then fail "incomplete round state still sent progress: $(cat "$MF/hb.args")"; fi
+printf 'VERSION=v9\nSERIAL=9\nWAVE=3\n' >"$MF/round/round.env"
+printf 'AT=%s\nVERDICT=ok\nGREEN=12\nDUE_AT=1797071921\n' "$(date +%s)" >"$MF/round/gate.env"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" -eq 0 ] && grep -q 'progress=v9,3,12,1797071921' "$MF/hb.args" || fail "round progress not sent (rc=$rc): $(cat "$MF/hb.args" 2>/dev/null)"
 printf 'AT=%s\nVERDICT=bad\nBAD=0190a0b1-0000-7000-8000-000000000001\nPROBLEMS=0190a0b1：掉线（连续 2 分钟）\n' "$(date +%s)" >"$MF/round/gate.env"
 rm -f "$MF/hb.args"; main_flow ''
 [ "$rc" -ne 0 ] && grep -q '节点健康闸判坏：0190a0b1：掉线' <<<"$out" && grep -q 'status=alert' "$MF/hb.args" && grep -q 'gate=bad' "$MF/hb.args" \

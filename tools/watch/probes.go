@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -197,6 +198,26 @@ type beat struct {
 	GateServer string    `json:"gate_server,omitempty"` // 判坏或暂停的服务器 id，逗号分隔；健康闸没跑时空
 	Errs       string    `json:"errs,omitempty"`        // 新出现或变多的报错标签 err-<12 位>，逗号分隔；没有时空
 	Round      string    `json:"round,omitempty"`       // 24 小时内收轮（升完）的节点端版本；没有时空
+	Progress   string    `json:"progress,omitempty"`    // 轮次进度：版本,第几步,绿灯分钟,下一步 epoch 秒；没有轮次时空
+}
+
+// progressText 把心跳里的轮次进度写成状态页上的一句；形状不对（hb 已校验过）或没有时空。
+func progressText(p string) string {
+	f := strings.Split(p, ",")
+	if len(f) != 4 {
+		return ""
+	}
+	s := "节点端 " + f[0] + " 第 " + f[1] + "/4 步"
+	if f[1] == "0" {
+		s = "节点端 " + f[0] + " 刚开轮"
+	}
+	s += "，这一步绿了 " + f[2] + " 分钟"
+	if sec, err := strconv.ParseInt(f[3], 10, 64); err == nil && sec > 0 {
+		s += "，下一步约 " + time.Unix(sec, 0).In(shanghai).Format("01-02 15:04")
+	} else {
+		s += "，下一步时刻待定（正在下发或等结局）"
+	}
+	return s
 }
 
 // heartbeatLate 是多久收不到心跳算失联：生产每 10 分钟（加至多 90 秒随机延迟）发一次，容忍丢一次。
@@ -253,6 +274,9 @@ func gateResult(b beat, prev string) (result, bool) {
 		r.State, r.Message = stateDown, "节点放量暂停：服务器 "+b.GateServer+"（值班复核：不是版本的错跑 node-upgrade.sh round-resume，是就 round-stop）"
 	case b.Gate == "ok":
 		r.State, r.Message = stateOK, "轮次进行中，健康闸正常"
+		if p := progressText(b.Progress); p != "" {
+			r.Message = p + "；健康闸正常"
+		}
 	case prev == stateDown:
 		r.State, r.Message = stateOK, "没有进行中的轮次"
 	default:

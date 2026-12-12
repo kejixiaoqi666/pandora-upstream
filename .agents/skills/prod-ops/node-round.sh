@@ -58,12 +58,13 @@
 # bad 与 hold 一旦出现就留着（BAD_IDS、HOLD_IDS、HOLD_PANEL），直到 round-stop 或 resume：不会自己变回 ok 让放量接着走。
 # 发送速率只用同一台机器的相邻两点（开机秒数之差与时间差对得上）：一个服务器 id 下多台机器交替上报时，两台的累计字节互减会算出
 # 每秒几 TB，这种记为缺数据（12-10 第 1 波就是这样误判的）。
-# 下一步到点：第 1、2、4 步升完后健康闸连续绿满 30 分钟；第 3 步升完后再盯 24 小时（DUE_AT 是这两个时刻）。第 3 步时每个权限组
+# 下一步到点：第 1、2、4 步升完后健康闸连续绿满 30 分钟；第 3 步升完后再盯 24 小时（DUE_AT 是这两个时刻）。轮次期间面板带来了
+# 更新的节点端（pending-dist 的序号更大）时，第 3 步绿满 30 分钟就提前收轮、换上新包，下一分钟开下一轮（留下的旧版不再等第 4 步）。第 3 步时每个权限组
 # 留一台旧版过晚高峰，24 小时后作为第 4 步升；没有留下的就在第 3 步盯完收轮。
 # 判坏或暂停的那一刻起 pandora-health.service，心跳马上带上 gate=bad|hold（healthcheck.sh），探测站叫醒值班线程。
 #
 # 推进（cmd_drive，tick 判完健康闸后；判坏、暂停时不推）：开轮后马上开第 1 步；之后第 1、2、4 步绿满 30 分钟、第 3 步升完满
-# 24 小时开下一步（夜里不开），第 4 步绿满或没有可升的了收轮。一步：拿变更标记（面板的变更没完就下一分钟再试）、记基线、
+# 24 小时开下一步（夜里不开），第 4 步绿满或没有可升的了收轮；第 3 步有更新的节点端等着时绿满 30 分钟就收轮（解锁新包）。一步：拿变更标记（面板的变更没完就下一分钟再试）、记基线、
 # pandora fleet upgrade（一次至多 50 台），之后每分钟看 fleet servers 里每台的结局，都成功才 wave-done、放标记。
 # 出岔子记成暂停（HOLD_WHY，相关的服务器进 HOLD_WAVE，gate=hold 叫值班）：没下发（原因码）、没升成（failed、rolled_back、
 # timed_out）、20 分钟没结局、5 分钟连不上套接字（fleet 退 4：面板没在跑或正在重启，之前每分钟重试）、可升到的版本不是锁定的、
@@ -438,13 +439,20 @@ fleet_servers() {
 }
 names() { [ -f "$DIR/.servers" ] || : >"$DIR/.servers"; awk -F '\t' 'FILENAME == ARGV[1] { n[$1] = $2; next } { printf "%s%s", (k++ ? "、" : ""), ($1 in n ? n[$1] : substr($1, 1, 8)) }' "$DIR/.servers" -; }
 
-# manifest：面板发布包里的节点端「序号 Tab 版本」
+# manifest [目录]：节点升级包（缺省面板发布包里的 pdnd-dist）的「序号 Tab 版本」
 manifest() {
-  local man="$INSTALL_DIR/pdnd-dist/pdnd-manifest.json" serial version
+  local man="${1:-$INSTALL_DIR/pdnd-dist}/pdnd-manifest.json" serial version
   [ -f "$man" ] || return 1
   serial="$(grep -o '"serial"[[:space:]]*:[[:space:]]*[0-9]*' "$man" | grep -o '[0-9]*$' | head -n 1)"
   version="$(grep -o '"version"[[:space:]]*:[[:space:]]*"[^"]*"' "$man" | sed 's/.*"\([^"]*\)"$/\1/' | head -n 1)"
   [ -n "$serial" ] && [ -n "$version" ] && printf '%s\t%s\n' "$serial" "$version"
+}
+
+# 轮次期间面板升级带来了更新的节点端（pending-dist 的序号比这一轮的大；同一个节点端的面板版本不算）
+newer_pending() {
+  local m
+  [ -d "$DIR/pending-dist" ] && [ ! -e "$DIR/dist-invalid" ] && m="$(manifest "$DIR/pending-dist")" || return 1
+  [ "${m%%$'\t'*}" -gt "$(kv "$DIR/round.env" SERIAL)" ] 2>/dev/null
 }
 
 # candidates <版本>：在线、可升到这一版、有在跑节点的服务器 id（第 1 步从这里挑；开轮要至少有一台）
@@ -620,6 +628,14 @@ cmd_drive() {
   # 到没到点：第 1、2、4 步升完后健康闸连续绿满 30 分钟；第 3 步升完再盯 24 小时。开轮（第 0 步）马上开第 1 步
   if [ "$wave" != 0 ]; then
     [ "$(kv "$DIR/gate.env" VERDICT)" = ok ] || return 0
+    if [ "$wave" = 3 ] && newer_pending; then
+      # 主体升完、绿满 30 分钟就解锁新包（xiaobai 12-11 定）：提前收轮，换上轮次期间收着的更新的节点端，下一分钟开下一轮。
+      # 留下的旧版这一轮不升（下一轮照常算进去、照常每组留一台），不再盯满 24 小时
+      [ "$(kv "$DIR/round.env" GREEN)" -ge "$STEP_GREEN" ] || return 0
+      rc=0; ( END_WAIT=0 cmd_end ok ) >"$DIR/.wave.out" 2>&1 || rc=$?
+      echo "推进：第 3 步绿满 30 分钟，有更新的节点端等着，提前收轮：$(tr '\n' ' ' <"$DIR/.wave.out")"
+      return 0
+    fi
     if [ "$wave" = 3 ]; then [ $(( $(now) - $(kv "$DIR/round.env" WAVE3_DONE) )) -ge "$WATCH_SECONDS" ] || return 0
     else [ "$(kv "$DIR/round.env" GREEN)" -ge "$STEP_GREEN" ] || return 0; fi
   fi
@@ -806,7 +822,7 @@ cmd_tick() {
   # 下一步到点的时刻：第 1、2、4 步绿满 30 分钟；第 3 步升完再盯 24 小时
   done="$(kv "$DIR/round.env" "WAVE${wave}_DONE")"
   if [ "$verdict" = ok ] && [ -n "$done" ]; then
-    if [ "$wave" != 3 ]; then due=$(( green >= STEP_GREEN ? t : t + (STEP_GREEN - green) * 60 ))
+    if [ "$wave" != 3 ] || newer_pending; then due=$(( green >= STEP_GREEN ? t : t + (STEP_GREEN - green) * 60 ))
     else due=$((done + WATCH_SECONDS)); fi
   fi
   [ "$verdict" != ok ] || problems=""

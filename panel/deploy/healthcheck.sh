@@ -301,7 +301,7 @@ fi
 # 却没有新样本时记一条告警（定时器没了），不进心跳的 gate。
 CHANGE_MARKER="${HEALTHCHECK_CHANGE_MARKER:-/var/lib/pandora-upgrade/change-in-progress}"
 ROUND_DIR="${HEALTHCHECK_ROUND_DIR:-/var/lib/pandora-node-round}"
-MAINT="" GATE="" GATE_SERVER=""
+MAINT="" GATE="" GATE_SERVER="" PROGRESS=""
 if [ -f "$CHANGE_MARKER" ]; then
   until_epoch="$(date -u -d "$(file_value "$CHANGE_MARKER" until)" +%s 2>/dev/null || echo 0)"
   if [ "$until_epoch" -gt "$(date +%s)" ]; then
@@ -328,6 +328,9 @@ if [ -f "$ROUND_DIR/round.env" ]; then
   else
     GATE=ok
   fi
+  # 轮次进度给探测站状态页那一行：<节点端版本>,<第几步>,<这一步绿了几分钟>,<下一步到点的 epoch 秒，说不准为空>；形状不对就不带
+  PROGRESS="$(file_value "$ROUND_DIR/round.env" VERSION),$(file_value "$ROUND_DIR/round.env" WAVE),$(file_value "$ROUND_DIR/gate.env" GREEN),$(file_value "$ROUND_DIR/gate.env" DUE_AT)"
+  [[ "$PROGRESS" =~ ^v[0-9A-Za-z._-]{1,40},[0-4],[0-9]{1,5},[0-9]{0,11}$ ]] || PROGRESS=""
 fi
 
 # 节点轮次由面板机自己推进，收轮时没有线程在等：24 小时内收轮的（node-round.sh 收 ok 时写 last.env）心跳带 round=<版本>，
@@ -350,7 +353,7 @@ fi
 
 #--- 心跳 ---
 # deploy.env 设了 PANDORA_HEARTBEAT_URL 时，每一轮（OK 与告警都发）给外部探测站报一次「我还活着」：
-# 正文 status=ok|alert&problems=<条数>，另带上面的 maint、gate、gate_server、round（有才带），不带告警文案。探测站超过约 25 分钟没收到就报「生产机失联」，
+# 正文 status=ok|alert&problems=<条数>，另带上面的 maint、gate、gate_server、round、progress（有才带），不带告警文案。探测站超过约 25 分钟没收到就报「生产机失联」，
 # 补上整机宕机、断网时本巡检自己发不出告警的那个洞。地址里带令牌：经 curl 的标准输入配置（-K -）传，
 # 不进命令行参数。发不出去只往 journal 写一行（不进 health.log：check.sh 看它的末行是不是 OK），
 # 不改本轮结论与退出码；探测站那边会因为收不到而报
@@ -384,6 +387,7 @@ send_heartbeat() {
   [ -z "$MAINT" ] || extra+=(--data-urlencode "maint=$MAINT")
   [ -z "$GATE" ] || extra+=(--data-urlencode "gate=$GATE")
   [ -z "$ROUND_ENDED" ] || extra+=(--data-urlencode "round=$ROUND_ENDED")
+  [ -z "$PROGRESS" ] || extra+=(--data-urlencode "progress=$PROGRESS")
   [ "$GATE" = ok ] || [ -z "$GATE" ] || extra+=(--data-urlencode "gate_server=$GATE_SERVER")
   if ! printf 'url = "%s"\n' "$url" \
       | curl -sS -f -m 10 -K - -X POST \

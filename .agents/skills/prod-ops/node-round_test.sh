@@ -415,6 +415,24 @@ drive_fresh; tick
 jq --arg c "$C" '(.servers[] | select(.id == $c) | .tgt) = "v10"' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
 : >"$W/fleet/events"; green 31
 [ -z "$(fev)" ] && grep -q 'pdnd-dist 没锁住' "$G/round.env" || fail "14f: 版本没锁住应暂停：$(fev)；$(cat "$G/round.env")"
+# 14h. 解锁新包：第 3 步升完后，pending-dist 是同一个节点端（面板-only 的升级）照旧盯 24 小时；是更新的节点端就绿满 30 分钟
+# 提前收轮、换上新包、下一分钟开下一轮（留下的旧版不等第 4 步）
+drive_fresh; tick; tick; green 30; tick; green 30; tick
+[ "$(kv "$G/round.env" WAVE)" = 3 ] && [ -n "$(kv "$G/round.env" WAVE3_DONE)" ] || fail "14h: 应走到第 3 步升完：$(cat "$G/round.env")"
+mkdir -p "$G/pending-dist"; printf '{"version":"v9","serial":9}\n' >"$G/pending-dist/pdnd-manifest.json"
+green 31; [ -e "$G/round.env" ] || fail '14h: 同一个节点端的新包不该提前收轮'
+[ "$(kv "$G/gate.env" DUE_AT)" = $(( $(kv "$G/round.env" WAVE3_DONE) + 86400 )) ] || fail "14h: 没有更新的节点端照旧盯 24 小时：$(cat "$G/gate.env")"
+printf '{"version":"v10","serial":10}\n' >"$G/pending-dist/pdnd-manifest.json"
+sed -i 's/^GREEN=.*/GREEN=0/' "$G/round.env"
+green 29; [ -e "$G/round.env" ] || fail '14h: 绿不满 30 分钟不该收轮'
+[ -n "$(kv "$G/gate.env" DUE_AT)" ] && [ "$(kv "$G/gate.env" DUE_AT)" -lt $(( T + 120 )) ] || fail "14h: 有更新的节点端时下一步是绿满 30 分钟：$(cat "$G/gate.env")"
+tick
+[ ! -e "$G/round.env" ] && grep -q '"serial":10' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" && [ "$(kv "$G/last.env" VERSION)" = v9 ] \
+  || fail "14h: 绿满应提前收轮、换上新包、记下上一轮：$(cat "$W/out")"
+jq '.target = "v10" | .servers |= map(.avail = "available")' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
+tick; [ "$(kv "$G/round.env" VERSION)" = v10 ] || fail "14h: 下一分钟应开新一轮：$(cat "$W/out")"
+printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
+
 # 14g. 记下这一步、还没有下发记录时被打断（或上一版脚本开的这一步没升完）：暂停，不把没发的一步记成升完（oracle 12-11）
 drive_fresh
 run lease node-wave 25 v9 auto
