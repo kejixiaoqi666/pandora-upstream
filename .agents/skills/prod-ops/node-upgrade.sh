@@ -21,7 +21,7 @@
 #
 # 一个服务器 id 下可以有几台机器（后台「服务器 → 机器」）：server_instance_upgrades 一台机器一行，退回逐台核对。
 #
-# 退出码：0 正常；1 出错（参数、连不上、接口报错；轮次子命令的检出比面板机上的 node-round.sh 旧：先更新检出，见 push-tool.sh）；
+# 退出码：0 正常；1 出错（参数、连不上、接口报错）；
 # 3 要处理（回退没成、多机服务器只回退了主机器、轮次判坏或暂停）；4 脚本登不进后台（两步验证、人机验证、账号口令不对、被拦）：
 # 停下问 xiaobai，不绕过（登录被限频 429 是 1，过 15 分钟再跑）；7 round-start 时基线还在攒（面板机取样不够 30 分钟）。
 #
@@ -313,13 +313,10 @@ thread_ref="${AMP_CURRENT_THREAD_ID:-}"
 [[ "$thread_ref" =~ ^T-[A-Za-z0-9-]+$ ]] || thread_ref=-
 declare -A R=()
 
-# 面板机上的 node-round.sh：轮次子命令开头先传本检出的那份（与 deploy.sh 传 upgrade.sh 同一个目录）；
-# 本检出比面板机上的旧时拒绝（push-tool.sh），免得定时器调的子命令旧脚本不认
-# shellcheck source=push-tool.sh
-. "$here/push-tool.sh"
-# 运维项目设了固定试点 NODE_PILOT_IDS（空格分隔的服务器 id）时一并写进面板机的轮次目录，面板机开第 1 步时先挑它
-push_round_sh() {
-  push_tool "$here/node-round.sh" || die "没传 node-round.sh（原因见上）：先更新本检出再跑"
+# 面板机上的 node-round.sh 只经发版换新（发布包加 tick 的 script_sync，与 prod-upgrade.sh apply 面板升级时推的那次），
+# 轮次子命令用面板机上已有的那份、不推本检出的（12-12 停在 dev 的检出顺手把没发版的脚本推上了生产，见 prod-upgrade.sh push_round）
+# 运维项目设了固定试点 NODE_PILOT_IDS（空格分隔的服务器 id）时写进面板机的轮次目录，面板机开第 1 步时先挑它
+push_pilot() {
   [ -n "${NODE_PILOT_IDS:-}" ] || return 0
   printf '%s\n' $NODE_PILOT_IDS | grep -E "$uuid_re" | ssh prod 'install -d -m 0755 /var/lib/pandora-node-round && cat >/var/lib/pandora-node-round/pilot-ids.tmp && chmod 0644 /var/lib/pandora-node-round/pilot-ids.tmp && mv -f /var/lib/pandora-node-round/pilot-ids.tmp /var/lib/pandora-node-round/pilot-ids' \
     || die "传不上固定试点（NODE_PILOT_IDS）"
@@ -423,10 +420,10 @@ cmd_round_stop() {
 }
 
 case "${1:-}" in
-  round-start) shift; push_round_sh; cmd_round_start "$@" ;;
-  round-status) push_round_sh; cmd_round_status ;;
-  round-resume) shift; push_round_sh; cmd_round_resume "$@" ;;
-  round-stop) shift; push_round_sh; cmd_round_stop "$@" ;;
+  round-start) shift; push_pilot; cmd_round_start "$@" ;;
+  round-status) push_pilot; cmd_round_status ;;
+  round-resume) shift; push_pilot; cmd_round_resume "$@" ;;
+  round-stop) shift; push_pilot; cmd_round_stop "$@" ;;
   rollback) shift; cmd_rollback "$@" ;;
   *) awk 'NR > 1 && !/^#/ {exit} NR > 1' "$0" >&2; exit 64 ;;
 esac

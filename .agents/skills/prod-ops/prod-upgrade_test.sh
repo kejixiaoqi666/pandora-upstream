@@ -73,6 +73,7 @@ NODE_ROUND_SANDBOX="$SB" exec bash -c "$cmd"
 EOF
 cat >"$W/bin/scp" <<'EOF'
 #!/usr/bin/env bash
+echo "$*" >>"$FAKE/scp.log"
 a=(); for x in "$@"; do [ "$x" = -q ] || a+=("$x"); done
 d="${a[-1]#prod:}"; cp -- "${a[@]:0:${#a[@]}-1}" "${d//\/var\/lib\/pandora-upgrade/$SB/var/lib/pandora-upgrade}"
 EOF
@@ -197,5 +198,8 @@ rc=0; run plan nodes all || rc=$?
 rc=0; run revert-clear 曼谷 || rc=$?; [ "$rc" = 64 ] && grep -q "^$D" "$G/revert.tsv" || fail "10: revert-clear 没给原因应退 64：$rc"
 run revert-clear 曼谷 台湾 --why '机器重装了' && [ ! -s "$G/revert.tsv" ] || fail "10: revert-clear 应移出：$(cat "$G/revert.tsv")"
 run status || fail "10: 清单空了 status 应正常"
+# 11. 面板机上的 node-round.sh 只经发版换新：status、plan、节点的 apply、revert-clear 都不推本检出的脚本（12-12 停在 dev 的检出
+# 跑 status 把没发版的推上了生产）
+[ ! -s "$FAKE/scp.log" ] || fail "11: 面板升级以外的子命令不该推脚本：$(cat "$FAKE/scp.log")"
 
 printf 'prod-upgrade test: PASS\n'

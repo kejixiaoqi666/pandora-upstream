@@ -59,11 +59,12 @@ node_night() { local hm; hm="${PANDORA_RELEASE_BJ_TIME:-$(TZ=Asia/Shanghai date 
 # shellcheck source=push-tool.sh
 . "$here/push-tool.sh"
 round_sh() { ssh prod "bash $tool/node-round.sh $*"; }
-pushed=''
+# 面板机上的 node-round.sh 只经发版换新：发布包带它、面板机的 tick 换上包里的（script_sync），再加 apply 面板升级时
+# 从正好在目标标签上的检出推一次（push_round 只有 apply_panel 调）。别的子命令（status、plan、节点的 apply、stop、resume）
+# 用面板机上已有的那份，不推：12-12 停在 dev 的检出跑只读的 status 把没发版的脚本推上了生产，之后停在 main 的检出跑 status
+# 又因「面板机上的比检出新」被拒、退出
 push_round() {
-  [ -z "$pushed" ] || return 0
-  push_tool "$here/node-round.sh" || die "没传 node-round.sh（原因见上）：先更新本检出再跑"
-  pushed=1
+  push_tool "$here/node-round.sh" || die "没传 node-round.sh（原因见上）：检出要正好在目标版本的标签上"
 }
 
 #--- 生产现状：读进全局变量 ---
@@ -72,7 +73,6 @@ SERVERS='' MAN_VER='' MAN_SERIAL='' MAN_SHA='' PANEL_VER='' UNIT=''
 load_round() {
   local out k v
   R=()
-  push_round
   # --ro：只读，不顺手起健康闸定时器（出计划不能让自动的轮次先于用户同意跑起来；开轮时 node-round.sh 自己起）
   out="$(round_sh status --ro)" || die "读不出轮次状态（node-round.sh status）"
   while IFS='=' read -r k v; do [ -z "$k" ] || R[$k]="$v"; done <<<"$out"
@@ -110,7 +110,6 @@ sync_skip() { # [计划里记下的排除，逗号分隔]：与现在的 NODE_SK
   local ids
   ids="$( { env_skip; tr ',' '\n' <<<"${1:-}"; } | grep -E "$uuid_re" | awk '!seen[$0]++' || true)"
   [ -n "$ids" ] || return 0
-  push_round
   printf '%s\n' "$ids" | round_sh skip add "$thread_ref" "'运维项目 NODE_SKIP_IDS'" >/dev/null || die "写不进暂不升名单（NODE_SKIP_IDS）"
   say "暂不升名单：已含运维项目 NODE_SKIP_IDS 的 $(grep -c . <<<"$ids") 台"
 }

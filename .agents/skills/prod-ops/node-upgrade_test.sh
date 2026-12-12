@@ -377,13 +377,18 @@ check "p3 打出变更标记" grep -q '^变更标记：panel，最晚到 ' "$W/r
 setup "{\"round_active\": true}"
 run 0 "p3 round-status：没有变更标记" round-status
 check "p3 不打变更标记" bash -c '! grep -q "变更标记" "$0"' "$W/run/out"
-# r 本检出比面板机上的 node-round.sh 旧（12-10 定时器的 tick 被旧脚本覆盖）：不换、不调，退 1 说要先更新检出
-setup '{"tool_newer": true}'
-run 1 "r 检出比面板机上的旧：round-status 拒绝" round-status
-check "r 没调 node-round.sh" bash -c '! grep -q "^round" "$0"' "$W/run/events.log"
-check "r 说要先更新检出" grep -q '先更新本检出' "$W/run/out"
-setup '{}'
-run 0 "r 检出不旧：传进暂存、持锁换上、再调" round-status
-check "r 顺序是传进暂存、持锁换上、调" bash -c 'grep -o "^scp\|^push-commit\|^round status" "$0" | tr "\n" , | grep -qx "scp,push-commit,round status,"' "$W/run/events.log"
+# r 面板机上的 node-round.sh 只经发版换新：轮次子命令不推本检出的，面板机上的比本检出新也照常调（12-12 停在 dev 的检出
+# 顺手推上了没发版的脚本，之后停在 main 的检出 round-status 被拒）
+for c in "round-status" "round-stop" "round-resume $A"; do
+  case "$c" in
+    round-stop) setup "{\"round_active\": true, \"tool_newer\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\", \"rollback_id\": \"$A\"}" ;;
+    round-resume*) setup '{"round_active": true, "tool_newer": true, "gate": "hold"}' ;;
+    *) setup '{"round_active": true, "tool_newer": true}' ;;
+  esac
+  # shellcheck disable=SC2086
+  run 0 "r $c：面板机上的比检出新照常调" $c
+  check "r $c：没推脚本" bash -c '! grep -q "^scp\|^push-commit" "$0"' "$W/run/events.log"
+  check "r $c：调了面板机上的" grep -q "^round " "$W/run/events.log"
+done
 
 [ "$FAILED" = 0 ] && echo "node-upgrade_test: 全部通过" || { echo "node-upgrade_test: 有失败"; exit 1; }

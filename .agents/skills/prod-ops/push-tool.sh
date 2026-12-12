@@ -1,4 +1,4 @@
-# deploy.sh 与 node-upgrade.sh 共用（source，不单独跑）：把本检出里的脚本传到面板机的 /var/lib/pandora-upgrade/tool/（root 0700）。
+# deploy.sh 与 prod-upgrade.sh（只在 apply 面板升级时推 node-round.sh）共用（source，不单独跑）：把本检出里的脚本传到面板机的 /var/lib/pandora-upgrade/tool/（root 0700）。
 #
 # 旧检出不许覆盖新脚本：面板机上每个文件旁记一份来历 <名>.src（传它的检出 HEAD 的提交时间、提交号、文件 sha256）。
 # 面板机上那份与本地内容不同、来历与它对得上、且来历的提交时间比本检出 HEAD 晚时拒绝，一个文件都不换（返回 1）。
