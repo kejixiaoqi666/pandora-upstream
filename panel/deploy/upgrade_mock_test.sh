@@ -623,6 +623,20 @@ upgrade_to "$T/v2" PANDORA_CHANGE_THREAD=T-test || fail '28: 过期的标记应�
 grep -q '^kind=panel' "$T/marker-seen" && grep -q '^thread=T-test' "$T/marker-seen" || fail "28: 升级期间应写 kind=panel 的标记：$(cat "$T/marker-seen" 2>/dev/null)"
 [ ! -e "$MK" ] || fail '28: 升级结束应删掉标记'
 
+# 28b. 统一入口锁定的计划（prod-upgrade.sh apply）：生产版本或包内 SHA256SUMS 与计划不同 → 结论：计划变了、退出码 8、什么都不动；
+#      对得上照常升
+reset
+make_tree "$T/v2" v2.0.0 5
+cur="$(awk -F= '$1 == "PANDORA_RELEASE_VERSION" { print $2 }' "$SB/opt/pandora/release.env")"
+sums="$(sha256sum "$T/v2/SHA256SUMS" | cut -c1-64)"
+rc=0; upgrade_to "$T/v2" PANDORA_UPGRADE_EXPECT_FROM=v0.9.9 PANDORA_UPGRADE_EXPECT_SUMS="$sums" || rc=$?
+[ "$rc" = 8 ] && grep -q '结论：计划变了' "$T/out" && grep -q '出计划时是 v0.9.9' "$T/out" || fail "28b: 生产版本变了应退 8，退出码 $rc"
+unchanged 28b
+rc=0; upgrade_to "$T/v2" PANDORA_UPGRADE_EXPECT_FROM="$cur" PANDORA_UPGRADE_EXPECT_SUMS="$(printf '%064d' 0)" || rc=$?
+[ "$rc" = 8 ] && grep -q '计划锁定的是 000000000000' "$T/out" || fail "28b: 发布包变了应退 8，退出码 $rc"
+unchanged 28b
+upgrade_to "$T/v2" PANDORA_UPGRADE_EXPECT_FROM="$cur" PANDORA_UPGRADE_EXPECT_SUMS="$sums" || fail '28b: 计划对得上应照常升'
+
 # 29. 节点轮次进行中：pdnd-dist 留在轮次锁定的那份，新版的收进 pending-dist；自动回滚回到开轮时的版本后 pending-dist 清掉；
 #     轮次里升两次再回滚一次，pending-dist 是回滚后那一版的
 RD="$SB/var/lib/pandora-node-round"

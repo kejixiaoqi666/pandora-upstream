@@ -62,7 +62,7 @@
 #
 # 退出码：0 成功；2 出事、已自动回滚；3 守护期里不健康而回滚要退迁移，或自动回滚退不动迁移（服务在跑），交运维；
 # 4 忙（别的变更在进行，什么都没动）；其余失败。
-# 最后一行日志是「结论：成功|已自动回滚|交运维|忙|失败」，deploy.sh 读它
+# 最后一行日志是「结论：成功|已自动回滚|交运维|忙|计划变了|失败」，deploy.sh 读它
 #   PANDORA_UPGRADE_FORCE=1          升级前就不健康也照样升级（缺省拒绝：本来就坏着，观察窗口判断不了新版好坏）
 #   PANDORA_UPGRADE_CONFIRM_DOWN=1   手动回滚需要退迁移时的确认（退迁移会丢掉新列、新表里的数据）；
 #                                    升级失败时的自动回滚不需要（新版刚上线几分钟，且升级前刚做过备份）
@@ -434,6 +434,23 @@ preflight() {
   claim_marker
 }
 
+# 统一入口（prod-ops 的 prod-upgrade.sh apply）锁定的计划：持锁、核完发布包之后，改任何东西之前再核一次。
+#   PANDORA_UPGRADE_EXPECT_FROM  出计划时生产的面板版本；PANDORA_UPGRADE_EXPECT_SUMS  发布包内 SHA256SUMS 的 sha256
+# 对不上「结论：计划变了」、退出码 8、什么都没动（不擅自换版），重新出计划给用户确认
+plan_changed() { log "计划锁定的变了：$*；什么都没动，重新出计划"; record "${ACTION:-?}" "${FROM_LABEL:--}" "${TO_LABEL:--}" "plan changed: $*"; log "结论：计划变了"; exit 8; }
+expect_plan() { # <发布目录>
+  local want="${PANDORA_UPGRADE_EXPECT_FROM:-}" cur
+  if [ -n "$want" ]; then
+    cur="$(env_value "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)"
+    [ "$cur" = "$want" ] || plan_changed "生产现在是 ${cur:-读不出}，出计划时是 $want"
+  fi
+  want="${PANDORA_UPGRADE_EXPECT_SUMS:-}"
+  if [ -n "$want" ]; then
+    cur="$(sha256sum "$1/SHA256SUMS" | cut -c1-64)"
+    [ "$cur" = "$want" ] || plan_changed "发布包内的 SHA256SUMS 是 ${cur:0:12}，计划锁定的是 ${want:0:12}"
+  fi
+}
+
 # 别的变更在进行：什么都没动，退出码 4，交给调用方过一阵再试
 busy() { log "忙：$*；什么都没动，20 分钟后再试"; log "结论：忙"; exit 4; }
 
@@ -721,6 +738,7 @@ cmd_upgrade() {
   fi
   tree="$(fetch_tree "$version")"
   verify_tree "$tree"
+  expect_plan "$tree"
   require_no_install_drift "$tree" "${version:-<版本>}"
   TO_LABEL="$(env_value "$tree/deploy/release-artifact.env" PANDORA_RELEASE_VERSION)"
   TO_LABEL="${TO_LABEL:-$version}(sha256:$(sha256sum "$tree/bin/pandora" | cut -c1-12))"
@@ -868,6 +886,7 @@ cmd_install() {
   resolve_skip_nginx
   tree="$(fetch_tree "$version")"
   verify_tree "$tree"
+  expect_plan "$tree"
   [ -f "$tree/deploy/install.sh" ] || die "发布包缺 deploy/install.sh"
   # PANDORA_SKIP_NGINX=1 只交给认得它的 install.sh：不认的旧版（v2026.10.21～10.23 等，install-lib.sh 里没有
   # pandora_load_skip_nginx_switch）只是不改 nginx 配置，照样 apt 装 nginx 系统包、防火墙开 80/443，占掉别的反向代理

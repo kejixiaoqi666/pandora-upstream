@@ -65,7 +65,8 @@ load_round() {
   local out k v
   R=()
   push_round
-  out="$(round_sh status)" || die "读不出轮次状态（node-round.sh status）"
+  # --ro：只读，不顺手起健康闸定时器（出计划不能让自动的轮次先于用户同意跑起来；开轮时 node-round.sh 自己起）
+  out="$(round_sh status --ro)" || die "读不出轮次状态（node-round.sh status）"
   while IFS='=' read -r k v; do [ -z "$k" ] || R[$k]="$v"; done <<<"$out"
 }
 # 面板发布包里的节点端（轮次进行中是轮次锁定的那份）、面板生产版本、在跑的面板升级单元、全部服务器（pandora fleet servers 的 12 列）
@@ -275,11 +276,16 @@ plan_nodes() {
 
 #--- plan panel ---
 RELEASE_SH="$repo/.agents/skills/release/release.sh"
-# 发布包的指纹：Release 附件 SHA256SUMS 的摘要（get.sh 照它核每个文件）；读不到为空
-sums_digest() { gh release download "$1" -p SHA256SUMS -O - 2>/dev/null | sha256sum | cut -c1-64; }
+# 发布包的指纹：面板机那个架构的包内 SHA256SUMS 的 sha256，即 Release 附件 <包>.manifest.sha256 里的那个值
+# （get.sh 照它核解好的目录，upgrade.sh 的 expect_plan 持锁后再核）；读不到为空
+panel_arch() { case "$(ssh prod uname -m)" in x86_64) echo amd64 ;; aarch64 | arm64) echo arm64 ;; *) echo unknown ;; esac; }
+sums_digest() { # <版本> <架构>
+  gh release download "$1" -p "pandora-panel_${1}_linux_${2}.tar.gz.manifest.sha256" -O - 2>/dev/null \
+    | awk -v n="pandora-panel_${1}_linux_${2}.tar.gz" 'NR == 1 && $1 ~ /^[0-9a-f]{64}$/ && $2 == n { print $1 }' || true
+}
 
 plan_panel() {
-  local want="${1:-}" hold='' userok='' target tag_commit diff verdict guard mode secs sums node_changed nrc=0 night_line
+  local want="${1:-}" hold='' userok='' target tag_commit diff verdict guard mode secs sums arch node_changed nrc=0 night_line
   shift || true
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -308,8 +314,9 @@ plan_panel() {
     verdict="$(grep '^迁移升级：' <<<"$diff" | tail -n 1 || true)"
   fi
   tag_commit="$(git -C "$repo" rev-parse --verify -q "refs/tags/$target^{commit}")" || die "本检出没有标签 $target"
-  sums="$(sums_digest "$target")"
-  [ -n "$sums" ] && [ "$sums" != "$(printf '' | sha256sum | cut -c1-64)" ] || BLOCKS+=("读不到 $target 的 Release 附件 SHA256SUMS（Release 还没建成？）")
+  arch="$(panel_arch)"
+  sums="$(sums_digest "$target" "$arch")"
+  [ -n "$sums" ] || BLOCKS+=("读不到 $target 的 $arch 发布包摘要（Release 附件 .manifest.sha256；Release 还没建成？）")
   [ "$(git -C "$repo" rev-parse HEAD)" = "$tag_commit" ] \
     || BLOCKS+=("检出不在 $target：先 git fetch -q origin --tags && git checkout -q --detach $target（prod-ops「发布」），再出计划")
   if grep -q '^生产：走 deploy.sh install' <<<"$diff"; then mode=install; else mode=upgrade; fi
@@ -338,9 +345,9 @@ plan_panel() {
   RISKS+=("$(grep '^新迁移' <<<"$diff" | head -n 1)$(grep -A20 '^新迁移：$' <<<"$diff" | sed -n 's/^  - /；/p' | tr -d '\n')")
   [ -z "$verdict" ] || RISKS+=("${verdict}")
   [ "$mode" = upgrade ] || RISKS+=("走 install（改了单元、nginx 或 geoip）：出事自动装回上一版")
-  print_plan "面板升级" "$target（Release 包 SHA256SUMS ${sums:0:12}，标签提交 ${tag_commit:0:12}）" \
+  print_plan "面板升级" "$target（$arch 包 ${sums:0:12}，标签提交 ${tag_commit:0:12}）" \
     "面板 $PANEL_VER → $target（deploy.sh $mode，先加密备份，观察 5 分钟，不健康自动回滚）" "" "$after"
-  finish_plan KIND=panel "FROM=$PANEL_VER" "VERSION=$target" "COMMIT=$tag_commit" "SUMS=$sums" "MODE=$mode" "GUARD=$secs" \
+  finish_plan KIND=panel "FROM=$PANEL_VER" "VERSION=$target" "COMMIT=$tag_commit" "SUMS=$sums" "ARCH=$arch" "MODE=$mode" "GUARD=$secs" \
     "HOLD=$hold" "USER_OK=$(tr -d '\n=' <<<"$userok")"
 }
 
@@ -355,15 +362,20 @@ apply_panel() {
   [ "$PANEL_VER" = "$(kv "$p" FROM)" ] || changed "出计划时生产是 $(kv "$p" FROM)，现在是 ${PANEL_VER:-读不出}"
   [ "$(git -C "$repo" rev-parse --verify -q "refs/tags/$v^{commit}")" = "$(kv "$p" COMMIT)" ] || changed "标签 $v 指向的提交变了"
   [ "$(git -C "$repo" rev-parse HEAD)" = "$(kv "$p" COMMIT)" ] || die "检出不在 $v：git checkout -q --detach $v 再 apply"
-  sums="$(sums_digest "$v")"
-  [ "$sums" = "$(kv "$p" SUMS)" ] || changed "$v 的 Release 附件 SHA256SUMS 变了（${sums:0:12}，计划里是 $(kv "$p" SUMS | cut -c1-12)）"
+  sums="$(sums_digest "$v" "$(kv "$p" ARCH)")"
+  [ "$sums" = "$(kv "$p" SUMS)" ] || changed "$v 的发布包摘要变了（${sums:-读不到}，计划里是 $(kv "$p" SUMS | cut -c1-12)）"
   if [ -n "$(kv "$p" HOLD)" ]; then
     push_round; round_sh pause set "$thread_ref" "'面板先升，节点先不动'" >/dev/null || die "设不上节点暂停自动开轮"
     say "节点暂停自动开轮：已设（resume 或 plan nodes all 解除）"
   fi
   say "面板：deploy.sh $mode $v"
-  if [ -n "$guard" ]; then PANDORA_UPGRADE_GUARD_SECONDS="$guard" bash "$here/deploy.sh" "$mode" "$v" || rc=$?
-  else bash "$here/deploy.sh" "$mode" "$v" || rc=$?; fi
+  # 交给面板机的只有计划定的：别的 PANDORA_UPGRADE_*（另给发布目录、硬升等）一律不带，用户当场的夜里放行除外。
+  # 生产版本与发布包摘要由面板机持锁后再核（upgrade.sh 的 expect_plan），对不上退出码 8
+  local e
+  for e in $(compgen -e | grep '^PANDORA_UPGRADE_' || true); do [ "$e" = PANDORA_UPGRADE_NIGHT_OK ] || unset "$e"; done
+  [ -z "$guard" ] || export PANDORA_UPGRADE_GUARD_SECONDS="$guard"
+  PANDORA_UPGRADE_EXPECT_FROM="$(kv "$p" FROM)" PANDORA_UPGRADE_EXPECT_SUMS="$(kv "$p" SUMS)" \
+    bash "$here/deploy.sh" "$mode" "$v" || rc=$?
   case "$rc" in
     0) say "结论：面板已升到 $v，守护期也过了" ;;
     5) say "结论：面板 $v 过了观察窗口，守护期由面板机自己盯；结论用 prod-upgrade.sh resume 取（照 release skill 设一次性日程）" ;;
@@ -371,6 +383,7 @@ apply_panel() {
     3) say "结论：要处理（deploy.sh 退出码 3），照 prod-ops「发布后复查」" ;;
     4) say "结论：忙（别的变更在进行），什么都没动：20 分钟后再 apply 同一个计划号" ;;
     6) say "结论：夜里不升这一版，什么都没动：08:00 以后再 apply" ;;
+    8) say "结论：面板机持锁核对时，生产版本或发布包与计划锁定的不同：什么都没动，重新出计划给用户确认" ;;
     *) say "结论：失败（deploy.sh 退出码 $rc）" ;;
   esac
   # 忙、夜里什么都没动，计划还能再用
@@ -382,13 +395,6 @@ apply_panel() {
 check_node_pin() {
   local p=$1
   [ "$MAN_VER $MAN_SERIAL $MAN_SHA" = "$(kv "$p" VERSION) $(kv "$p" SERIAL) $(kv "$p" SHA)" ] || changed "计划锁定节点端 $(kv "$p" VERSION)（发版序号 $(kv "$p" SERIAL)），面板发布包里现在是 ${MAN_VER:-读不到}（发版序号 ${MAN_SERIAL:-?}$([ "$MAN_SERIAL" != "$(kv "$p" SERIAL)" ] || echo '，同一份节点端源码重新编的')）"
-}
-apply_except() {
-  local e
-  e="$(kv "$1" EXCEPT)"
-  [ -n "$e" ] || return 0
-  tr ',' '\n' <<<"$e" | round_sh "skip add $thread_ref '用户排除'" >/dev/null || die "写不进暂不升名单"
-  say "暂不升名单：加上 $(names_of "$e")"
 }
 
 # 点名升级下发后等结局：面板机下一分钟下发、等每台的结局，记升完后健康闸判 30 分钟
@@ -411,16 +417,13 @@ wait_manual() {
 }
 
 apply_nodes() {
-  local p=$1 ids rc=0
-  ids="$(kv "$p" IDS)"
+  local p=$1 ids rc=0 except hold
+  ids="$(kv "$p" IDS)" except="$(kv "$p" EXCEPT)" hold="$(kv "$p" HOLD_REST)"
   load_prod; load_round
   check_node_pin "$p"
-  apply_except "$p"
-  if [ -n "$(kv "$p" HOLD_REST)" ]; then
-    round_sh pause set "$thread_ref" "'点名升级，其余先不动'" >/dev/null || die "设不上节点暂停自动开轮"
-    say "节点暂停自动开轮：已设（其余先不动）"
-  fi
-  tr ',' '\n' <<<"$ids" | round_sh manual "$thread_ref" "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" || rc=$?
+  # 排除与「其余先不动」交给面板机在同一次持锁开轮里做：版本核对、取样、锁都过了才改，开不成什么都不改
+  tr ',' '\n' <<<"$ids" | round_sh manual "$thread_ref" "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
+    ${except:+--skip-ids "$except"} ${hold:+--hold-rest} || rc=$?
   case "$rc" in
     0) ;;
     8) changed "面板机上核对时节点端已经不是计划锁定的那一版" ;;
@@ -443,20 +446,27 @@ apply_nodes() {
 }
 
 apply_nodes_auto() {
-  local p=$1 retry rc=0
+  local p=$1 retry except rc=0
   load_prod; load_round
   check_node_pin "$p"
   [ "${R[ROUND]:-}" != active ] || die "已有一轮在进行：status 看"
-  apply_except "$p"
-  round_sh pause clear >/dev/null || die "解除不了节点暂停自动开轮"
-  retry="$(kv "$p" RETRY)"
+  retry="$(kv "$p" RETRY)" except="$(kv "$p" EXCEPT)"
+  # 在面板机上持锁开轮、锁定计划的这一版（--pin），排除与解除暂停在开成之后才生效；夜里也开，面板机 08:00 以后开第 1 步
   if [ -n "$retry" ]; then
     printf '%s' "$retry" | ssh prod "cat >$tool/.retry" || die "传不上重试原因"
-    round_sh start "$thread_ref" --retry '"$(cat '"$tool"'/.retry)"' || rc=$?
-    [ "$rc" != 7 ] || { sed -i '/^APPLIED=/d' "$p"; exit 7; }
-    [ "$rc" = 0 ] || die "开轮失败（node-round.sh start 退出码 $rc，原因见上）"
+    round_sh start "$thread_ref" --retry '"$(cat '"$tool"'/.retry)"' --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
+      ${except:+--skip-ids "$except"} --unpause || rc=$?
+  else
+    round_sh start "$thread_ref" --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" ${except:+--skip-ids "$except"} --unpause || rc=$?
   fi
-  say "结论：交给面板机了，北京时间 08:00 到 22:40 内它自己开轮、四步放量、判健康闸、收轮；进度用 prod-upgrade.sh status 看"
+  case "$rc" in
+    0) ;;
+    8) changed "面板机上持锁核对时节点端已经不是计划锁定的那一版" ;;
+    7) sed -i '/^APPLIED=/d' "$p"; say "结论：取样还不够 30 分钟（见上），什么都没动：按上面的分钟数再 apply"; exit 7 ;;
+    6) sed -i '/^APPLIED=/d' "$p"; say "结论：面板升级或回滚正在跑，什么都没动：20 分钟后再 apply"; exit 4 ;;
+    *) die "开轮失败（node-round.sh start 退出码 $rc，原因见上）" ;;
+  esac
+  say "结论：已开轮、锁定节点端 $(kv "$p" VERSION)；面板机在北京时间 08:00 到 22:40 内自己四步放量、判健康闸、收轮，进度用 prod-upgrade.sh status 看"
 }
 
 cmd_apply() {

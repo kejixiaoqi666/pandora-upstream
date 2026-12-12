@@ -6,6 +6,8 @@
 # 其余为失败），只多一个 5：观察窗口过了、守护期开始了（用户 2026-12-10 定，仿 Amp「不干等」）。守护期（缺省 25 分钟）由
 # 面板机上的单元自己盯、出事自己回滚，不用等它：upgrade 与 install 跑完就绪与 5 分钟观察窗口（约 7 分钟）就以 5 返回，
 # 之后用 wait 取最终结论。守护期设成 0（PANDORA_UPGRADE_GUARD_SECONDS=0）时跟到结束，不出现 5。
+# 还有 8：带了 PANDORA_UPGRADE_EXPECT_FROM / PANDORA_UPGRADE_EXPECT_SUMS（prod-upgrade.sh apply 锁定的计划）而面板机上持锁核对时
+# 对不上（生产版本或发布包变了），什么都没动（upgrade.sh 的 expect_plan）。
 # 再多一个 6：夜里不升（用户 2026-12-11 定）。upgrade、install 起单元之前先问 release skill 的 `release.sh night <生产版本> <版本>`：
 # 北京时间 22:00 到 08:00 只 upgrade 回滚只换程序的版本（没有新迁移、或回滚兼容检查验证过生产那一版），带不在事务里
 # 的迁移、回滚要退迁移的退出码 6、什么都没动，留到 08:00 以后；install 只许回到比生产旧的版本（回滚），新版本一律 6。用户当场同意的带
@@ -76,6 +78,7 @@ follow() {
     结论：已自动回滚) exit 2 ;;
     结论：交运维) exit 3 ;;
     结论：忙) exit 4 ;;
+    结论：计划变了) exit 8 ;;
     *) exit "${code:-1}" ;;
   esac
 }
