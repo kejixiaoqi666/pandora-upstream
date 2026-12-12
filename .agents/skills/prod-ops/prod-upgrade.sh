@@ -20,7 +20,7 @@
 #                                                       暂停着、点名升级没升全的出一份接着做的计划
 #   prod-upgrade.sh unskip <名字或 id>…                  移出暂不升名单
 #
-# 退出码：0 正常；1 出错；2、3、4、6 照 deploy.sh（面板）；4 也是节点这边忙（面板升级或回滚正在跑，什么都没动，20 分钟后再 apply）；3 节点有没升成或健康闸判坏、暂停（值班照 prod-ops 处理）；
+# 退出码：0 正常；1 出错；2、3、4、6、10、11 照 deploy.sh（面板；11 冻结中、什么都没动）；4 也是节点这边忙（面板升级或回滚正在跑，什么都没动，20 分钟后再 apply）；3 节点有没升成或健康闸判坏、暂停（值班照 prod-ops 处理）；
 # 5 面板过了观察窗口、守护期由面板机自己盯，或节点升完、健康闸观察中：都不用干等，之后 status 或 resume；
 # 6 夜里不开始（面板照 release.sh night，节点 22:40 到 08:00 不开新的一步）；7 节点取样不够 30 分钟（按输出的分钟数再 apply）；
 # 8 计划锁定的版本变了，什么都没动：重新出计划给用户确认；9 计划有阻塞（打印了原因，没出计划号）；64 用法。
@@ -99,6 +99,7 @@ names_of() { local id out=(); for id in $(tr ',' ' ' <<<"$1"); do out+=("$(name_
 # 出计划时与面板机上的名单一起算
 env_skip() { local raw="${NODE_SKIP_IDS:-}"; printf '%s\n' ${raw//,/ } | grep -E "$uuid_re" || true; }
 skip_list() { { tr ',' '\n' <<<"${R[SKIP_IDS]:-}"; env_skip; } | grep -E "$uuid_re" | awk '!seen[$0]++' || true; }
+freeze_desc() { printf '%s %s（冻结号 %s%s）' "${R[FREEZE_KIND]:-?}" "${R[FREEZE_VERSION]:-}" "${R[FREEZE_ID]:-?}" "${R[FREEZE_REASON]:+，${R[FREEZE_REASON]}}"; }
 sync_skip() { # [计划里记下的排除，逗号分隔]：与现在的 NODE_SKIP_IDS 并起来写
   local ids
   ids="$( { env_skip; tr ',' '\n' <<<"${1:-}"; } | grep -E "$uuid_re" | awk '!seen[$0]++' || true)"
@@ -190,6 +191,7 @@ print_round() {
     say "轮次：没有在进行的"
   fi
   [ -z "${R[MARKER_KIND]:-}" ] || say "变更标记：${R[MARKER_KIND]}，最晚到 $(bj "${R[MARKER_UNTIL]:-0}")"
+  [ -z "${R[FREEZE_ID]:-}" ] || say "冻结：$(freeze_desc)：面板不升新版、节点不开轮也不开新的一步，解冻照 prod-ops"
   if [ -n "${R[PAUSE_AT]:-}" ]; then say "节点暂停自动开轮：是（$(bj "${R[PAUSE_AT]}") 起${R[PAUSE_WHY]:+，${R[PAUSE_WHY]}}）"
   else say "节点暂停自动开轮：否"; fi
   [ -z "${R[SKIP_IDS]:-}" ] || say "暂不升名单：$(names_of "${R[SKIP_IDS]}")"
@@ -220,6 +222,7 @@ node_blocks() {
   if [ "${R[ROUND]:-}" = active ]; then
     BLOCKS+=("已有一轮在进行（$([ "${R[KIND]:-auto}" = manual ] && echo 点名升级 || echo "自动放量第 ${R[WAVE]:-?} 步")，节点端 ${R[VERSION]:-?}）：等它收轮（status 看进度）")
   fi
+  [ -z "${R[FREEZE_ID]:-}" ] || BLOCKS+=("冻结中：$(freeze_desc)：节点不开轮，解冻后再出计划")
   [ "${R[MARKER_KIND]:-}" != panel ] || BLOCKS+=("面板正在升级（变更标记最晚到 $(bj "${R[MARKER_UNTIL]:-0}")）：面板的守护期完了再升节点")
   [ -z "$UNIT" ] || BLOCKS+=("面板升级 $UNIT 还在跑：等它结束（resume 跟着）")
 }
@@ -357,6 +360,7 @@ plan_panel() {
   # 夜里不升的不算阻塞：apply 交给 deploy.sh，它退出码 6、什么都不动（升级线程照旧设 08:05 的日程再 apply 同一个计划号）
   [ "$nrc" = 0 ] || RISKS+=("$(tail -n 1 <<<"$night_line")：现在 apply 会退出码 6、什么都不动，北京时间 08:00 以后再 apply")
   [ -z "$UNIT" ] || BLOCKS+=("面板升级 $UNIT 还在跑：等它结束（resume 跟着）")
+  [ -z "${R[FREEZE_ID]:-}" ] || RISKS+=("冻结中：$(freeze_desc)：没有对应的 unfreeze 标签时 apply 退出码 11、什么都不动（面板机持锁后核）")
   [ "${R[MARKER_KIND]:-}" != node-wave ] || RISKS+=("节点的一步正在下发：面板升级在面板机上原地等它放标记，最多 5 分钟")
   node_changed=''
   git -C "$repo" diff --quiet "refs/tags/$PANEL_VER" "refs/tags/$target" -- pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md' 2>/dev/null || node_changed=1
@@ -413,6 +417,8 @@ apply_panel() {
     3) say "结论：要处理（deploy.sh 退出码 3），照 prod-ops「发布后复查」" ;;
     4) say "结论：忙（别的变更在进行），什么都没动：20 分钟后再 apply 同一个计划号" ;;
     6) say "结论：夜里不升这一版，什么都没动：08:00 以后再 apply" ;;
+    10) say "结论：新版留在线上，但面板机判定暂停、已冻结并告警（deploy.sh 退出码 10）：照 prod-ops「发布后复查」处理" ;;
+    11) say "结论：冻结中，面板机拒绝升级，什么都没动：解冻照 prod-ops，之后重新出计划" ;;
     8) say "结论：面板机持锁核对时，生产版本或发布包与计划锁定的不同：什么都没动，重新出计划给用户确认" ;;
     *) say "结论：失败（deploy.sh 退出码 $rc）" ;;
   esac

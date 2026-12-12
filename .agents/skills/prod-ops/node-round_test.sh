@@ -100,10 +100,24 @@ T=$((T + 60)); run gate || fail "5: gate 应是 tick 的别名"
 # 6. A 掉线：第 1 分钟不判，连续第 2 分钟判坏，BAD 只有 A；对照组 C 掉线不算；判坏留着，A 回来也不消失；判坏不能 resume
 rows "$A 0 2 100 500 1000000" "$B 1 1 80 400 800000" "$C 0 2 100 500 1000000" "$D 1 1 90 450 900000"
 tick; [ "$(verdict)" = ok ] || fail "6: 掉线 1 分钟不该判：$(cat "$G/gate.env")"
-tick; [ "$(verdict)" = bad ] && [ "$(kv "$G/gate.env" BAD)" = "$A" ] && grep -q '掉线' "$G/gate.env" || fail "6: 应只判 A：$(cat "$G/gate.env")"
+tick; [ "$(verdict)" = hold ] && [ "$(kv "$G/gate.env" HOLD)" = "$A" ] && [ -z "$(kv "$G/gate.env" BAD)" ] && grep -q '掉线' "$G/gate.env" \
+  || fail "6: 只有 A 一台失联应只暂停复核：$(cat "$G/gate.env")"
+# 复核后 resume：只解除，A 不进 EXEMPT（影响用户的两项之后照判）
+rows "${ALL_OK[@]}"; run resume || fail "6: 失联暂停应能 resume"
+[ -z "$(kv "$G/round.env" EXEMPT)" ] && [ -z "$(kv "$G/round.env" HOLD_LOST)" ] || fail "6: 失联暂停 resume 后不该进 EXEMPT：$(cat "$G/round.env")"
+# 失联 16 分钟（缺数据，影响用户的两项也攒满）后恢复、resume：照样不进 EXEMPT
+fresh; rows "$A 0 2 - - 1000000" "${ALL_OK[@]:1}"; ticks 16; [ -n "$(kv "$G/round.env" HOLD_IDS)" ] || fail "6: 失联 16 分钟影响用户的两项应攒满（用例前提）"; rows "${ALL_OK[@]}"; tick
+run resume || fail "6: 长时间失联后应能 resume"
+[ -z "$(kv "$G/round.env" EXEMPT)" ] || fail "6: 长时间失联 resume 后不该进 EXEMPT：$(cat "$G/round.env")"
+# 第 1 步的 A、B 一起掉线：按版本的错判坏
+fresh; rows "$A 0 2 100 500 1000000" "$B 0 1 80 400 800000" "$C 1 2 100 500 1000000" "$D 1 1 90 450 900000"; ticks 2
+[ "$(verdict)" = bad ] && [ "$(kv "$G/gate.env" BAD)" = "$(printf '%s\n' "$A" "$B" | sort | paste -sd, -)" ] || fail "6: 两台一起失联应判坏：$(cat "$G/gate.env")"
 rows "${ALL_OK[@]}"; tick
 [ "$(verdict)" = bad ] && [ "$(kv "$G/gate.env" DUE_AT)" = "" ] || fail "6: 判坏不该自己消失：$(cat "$G/gate.env")"
 if run resume; then fail '6: 判坏不能 resume'; fi
+# 在跑的节点少了（人在线、程序没起来）：一台也判坏
+fresh; rows "$A 1 0 100 500 1000000" "$B 1 1 80 400 800000" "$C 1 2 100 500 1000000" "$D 1 1 90 450 900000"; ticks 2
+[ "$(verdict)" = bad ] && [ "$(kv "$G/gate.env" BAD)" = "$A" ] || fail "6: 在跑的节点少了应判坏：$(cat "$G/gate.env")"
 
 # 7. 面板升级。只有真正重启的那一段（pandora-serve 停着、起来不到 2 分钟）不判、不计数、不清零；变更标记还在的其余时间
 # （下载、备份、观察窗口、守护期）照判照数
@@ -121,17 +135,17 @@ tick; [ "$(verdict)" = paused ] && [ "$(kv "$G/round.env" GREEN)" = 4 ] || fail 
 rows "${ALL_OK[@]}"
 tick; [ "$(verdict)" = ok ] && [ "$(kv "$G/round.env" GREEN)" = 5 ] || fail "7: 面板起来满 2 分钟应接着数：$(cat "$G/gate.env")"
 # 面板的变更还没完时碰上硬故障：只暂停、不判坏（值班不退回），心跳的 gate_server 里有它；暂停时不开下一步
-rows "$A 0 2 100 500 1000000" "${ALL_OK[@]:1}"
-tick; [ "$(verdict)" = ok ] || fail "7: 掉线 1 分钟不该判：$(cat "$G/gate.env")"
+rows "$A 1 0 100 500 1000000" "${ALL_OK[@]:1}"
+tick; [ "$(verdict)" = ok ] || fail "7: 程序没起来 1 分钟不该判：$(cat "$G/gate.env")"
 tick; [ "$(verdict)" = hold ] && [ "$(kv "$G/gate.env" BAD)" = "" ] && [ "$(kv "$G/gate.env" HOLD)" = "$A" ] && grep -q '先只暂停' "$G/gate.env" \
   || fail "7: 面板变更中的硬故障应只暂停：$(cat "$G/gate.env")"
 if printf '%s\n' "$C" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$NR" wave 2 >"$W/out" 2>&1; then fail '7: 面板变更中暂停时不该开下一步'; fi
 # 标记没了、还坏着：下一分钟判坏
 rm -f "$M"
-tick; [ "$(verdict)" = bad ] && [ "$(kv "$G/gate.env" BAD)" = "$A" ] || fail "7: 面板变更完了还掉线应判坏：$(cat "$G/gate.env")"
+tick; [ "$(verdict)" = bad ] && [ "$(kv "$G/gate.env" BAD)" = "$A" ] || fail "7: 面板变更完了还坏着应判坏：$(cat "$G/gate.env")"
 # 面板变更里坏过、变更没完就自己好了：暂停留着等复核；resume 解除，A 不进 EXEMPT（影响用户的两项之后照判）
 fresh
-marker panel 1200; rows "$A 0 2 100 500 1000000" "${ALL_OK[@]:1}"; tick; tick
+marker panel 1200; rows "$A 1 0 100 500 1000000" "${ALL_OK[@]:1}"; tick; tick
 rows "${ALL_OK[@]}"; rm -f "$M"
 tick; [ "$(verdict)" = hold ] && [ "$(kv "$G/gate.env" BAD)" = "" ] || fail "7: 面板变更中的暂停不该自己消失、也不该变判坏：$(cat "$G/gate.env")"
 run resume || fail '7: resume 应成功'
@@ -156,8 +170,8 @@ if printf '%s\n' "$C" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_
 rows "$A 1 2 20 500 1000000" "${ALL_OK[@]:1}"
 run resume || fail "8: resume 应成功"
 ticks 12; [ "$(verdict)" = ok ] && [ "$(kv "$G/round.env" EXEMPT)" = "$A" ] || fail "8: resume 后 A 的用户少不该再暂停：$(cat "$G/gate.env")"
-rows "$A 0 2 20 500 1000000" "${ALL_OK[@]:1}"; tick; tick
-[ "$(verdict)" = bad ] || fail "8: resume 后掉线照样判坏：$(cat "$G/gate.env")"
+rows "$A 1 0 20 500 1000000" "${ALL_OK[@]:1}"; tick; tick
+[ "$(verdict)" = bad ] || fail "8: resume 后程序没起来照样判坏：$(cat "$G/gate.env")"
 [ "$(soft 20 20)" = ok ] || fail "8: 全网一起掉不该判：$(cat "$G/gate.env")"
 
 # 8b. 对照组里一台的数离谱（12-10 第 1 波发送速率被多机互减撑到 68 倍）：对照取中位数，不连累先升的；先升的真掉到 20% 照样暂停
@@ -182,7 +196,7 @@ small() { # <A 的基线用户> → A 的连接从 500 掉到 50，跑 13 分钟
 [ "$(small 10)" = hold ] && grep -q 'TCP 连接' "$G/gate.env" || fail "8b: 用户 10 个的照判连接：$(cat "$G/gate.env")"
 fresh "$A 1 2 9 500 1000000" "${ALL_OK[@]:1}"
 rows "$A 0 2 9 50 1000000" "${ALL_OK[@]:1}"; ticks 2
-[ "$(verdict)" = bad ] || fail "8b: 用户少的掉线照样判坏：$(cat "$G/gate.env")"
+[ "$(verdict)" = hold ] && grep -q "掉线" "$G/gate.env" || fail "8b: 用户少的掉线照样判（只有一台失联：暂停复核）：$(cat "$G/gate.env")"
 # 对照组里离线的（12-11 日本三台整机连不上：在线用户记 0、连接与发送记 -）不算：算进去时一半对照组是 0，偶数台取偏小的
 # 中位数就是 0，A 掉到 20% 也不暂停
 fresh
@@ -213,8 +227,8 @@ probe() { # <升级前的结果> <升完后的两次结果…> → 打印结论
   for r in "$@"; do printf '香港 01\t%s\t%s\n' $((d + i * 120)) "$r" >>"$W/probe/nodes.tsv"; i=$((i + 1)); done
   tick; verdict
 }
-[ "$(probe ok fail fail)" = bad ] && [ "$(kv "$G/gate.env" BAD)" = "$A" ] && grep -q '探测站经节点「香港 01」连不通' "$G/gate.env" \
-  || fail "9: 升前通、升后连续两次不通应判坏：$(cat "$G/gate.env")"
+[ "$(probe ok fail fail)" = hold ] && [ "$(kv "$G/gate.env" HOLD)" = "$A" ] && grep -q '探测站经节点「香港 01」连不通' "$G/gate.env" \
+  || fail "9: 升前通、升后连续两次不通（只有一台）应暂停复核：$(cat "$G/gate.env")"
 grep -q '香港 01' "$W/probe/watch.txt" || fail '9: 应请探测站测升过的节点'
 [ "$(probe ok ok fail)" = ok ] || fail "9: 只不通一次不该判：$(cat "$G/gate.env")"
 [ "$(probe ok fail ok)" = ok ] || fail "9: 最近一次通了不该判：$(cat "$G/gate.env")"
@@ -374,6 +388,21 @@ ticks 2; [ -e "$G/round.env" ] || fail "14b: 08:00 起应开轮：$(cat "$W/out"
 primed 10:00; marker panel 1200; tick; [ ! -e "$G/round.env" ] || fail '14b: 面板的变更没完不该开轮'
 rm -f "$M"; tick; [ -e "$G/round.env" ] || fail "14b: 面板的变更完了应开轮：$(cat "$W/out")"
 primed 10:00; printf '9\tx\t误判\n' >"$G/failed-serials"; tick; [ ! -e "$G/round.env" ] || fail '14b: 失败过的序号不该自己开轮'
+# 冻结（面板自动回滚后 upgrade.sh 写的 freeze）：不开轮、不开新的一步；status 列出来；解冻后下一分钟接着走
+F="$SB/var/lib/pandora-upgrade/freeze"; mkdir -p "${F%/*}"
+primed 10:00; printf 'kind=rolled-back\nversion=v2026.12.9\nid=fz1\n' >"$F"; tick; [ ! -e "$G/round.env" ] || fail '14b: 冻结中不该开轮'
+run status && grep -qx 'FREEZE_ID=fz1' "$W/out" || fail "14b: status 应列出冻结：$(cat "$W/out")"
+rm -f "$F"; tick; [ -e "$G/round.env" ] || fail "14b: 解冻后应开轮：$(cat "$W/out")"
+printf 'kind=paused\nid=fz2\n' >"$F"; : >"$W/fleet/events"; tick
+[ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "14b: 冻结中不该开第 1 步、也不算出岔子：$(fev)；$(cat "$W/out")"
+rm -f "$F"; tick; [ "$(fev)" = "upgrade $B" ] || fail "14b: 解冻后下一分钟开第 1 步：$(fev)"
+# 这一步记下了、还没发出去（套接字连不上）时冻结：不补发；解冻后接着发。冻结中单独开步也拒绝
+drive_fresh; jq '.rc = {"upgrade": 4}' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick
+[ "$(kv "$G/round.env" WAVE)" = 1 ] && [ -z "$(fev)" ] || fail "14b: 套接字连不上时第 1 步应记下、没发出去：$(fev)"
+printf 'kind=paused\nid=fz3\n' >"$F"; jq 'del(.rc)' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick
+[ -z "$(fev)" ] || fail "14b: 冻结中不该补发：$(fev)"
+if printf '%s\n' "$C" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$NR" wave 2 >"$W/out" 2>&1; then fail '14b: 冻结中单独开步应拒绝'; fi
+rm -f "$F"; tick; [ "$(fev)" = "upgrade $B" ] || fail "14b: 解冻后应补发：$(fev)；$(cat "$W/out")"
 drive_fresh; marker panel 1200; tick
 [ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ "$(kv "$M" kind)" = panel ] || fail "14b: 面板变更没完时不该开第 1 步：$(fev)"
 rm -f "$M"; tick; [ "$(fev)" = "upgrade $B" ] || fail "14b: 面板变更完了下一分钟接着开第 1 步：$(fev)"

@@ -163,4 +163,14 @@ unset NODE_SKIP_IDS
 # 没设项目变量时照常（set -u 下不报未绑定）
 run status || fail "8: 没有 NODE_SKIP_IDS 时 status 应正常"
 
+# 9. 冻结（面板自动回滚后 upgrade.sh 写的 freeze）：status 列出来；节点计划阻塞
+NODE_ROUND_SANDBOX="$SB" bash "$NR" end ok >/dev/null 2>&1 || true
+rm -f "$G/skip.tsv" "$G/pause.env"; fleet_state
+mkdir -p "$SB/var/lib/pandora-upgrade"; printf 'kind=rolled-back\nversion=v2026.12.9\nid=fz1\nreason=示例\n' >"$SB/var/lib/pandora-upgrade/freeze"
+run status || fail "9: status 应正常"
+grep -q '冻结：rolled-back v2026.12.9（冻结号 fz1，示例）' "$W/out" || fail "9: status 应列出冻结"
+rc=0; run plan nodes all || rc=$?
+[ "$rc" = 9 ] && grep -q '冻结中' "$W/out" || fail "9: 冻结中节点计划应阻塞：$rc"
+rm -f "$SB/var/lib/pandora-upgrade/freeze"
+
 printf 'prod-upgrade test: PASS\n'
