@@ -540,6 +540,76 @@ func TestUpgradeSucceedsAfterTimeoutOnlyLatest(t *testing.T) {
 	}
 }
 
+// 旧任务超时后重发，节点还在跑旧任务、对新任务回 busy：新任务没执行，「最近一次」仍是旧任务，
+// 新 Hello 对账把旧任务翻成成功，旧任务随后装回旧版也看得见；只有 busy 那一条时照样显示它
+func TestUpgradeBusyResendKeepsOldJobOutcome(t *testing.T) {
+	e, ctx := newInvEnvCommitted(t)
+	sess := e.upgradeSessions(t, ctx)
+	upgradeDist(t, e.fleet)
+
+	a := e.readyServer(t, ctx, "busy-a")
+	requestOneUpgrade(t, e, ctx, sess, a.ID)
+	first := upgradeJobID(t, e, ctx, a.ID)
+	if err := e.exec(ctx, `UPDATE server_instance_upgrades SET created_at = now() - interval '1 hour', deadline_at = now() - interval '1 minute' WHERE id = ?`, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.WatchUpgrades(ctx); err != nil {
+		t.Fatal(err)
+	}
+	requestOneUpgrade(t, e, ctx, sess, a.ID)
+	second := upgradeJobID(t, e, ctx, a.ID)
+	if second == first {
+		t.Fatal("应建了第二条任务")
+	}
+	busy := fleetsvc.UpgradeReport{JobID: second, Phase: fleetsvc.UpgradePhaseFailed, ReasonCode: "busy", Detail: "已有一次升级在进行"}
+	if err := e.svc.RecordUpgradeReport(ctx, a.ID, busy, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	last := func(id uuid.UUID) fleetsvc.ServerUpgradeJob {
+		t.Helper()
+		got, err := e.svc.GetServer(ctx, id)
+		if err != nil || got.LastUpgrade == nil {
+			t.Fatalf("读最近一次升级：%v %+v", err, got)
+		}
+		return *got.LastUpgrade
+	}
+	if j := last(a.ID); j.ID != first || j.Status != fleetsvc.UpgradeTimedOut {
+		t.Fatalf("busy 拒掉的重发不算最近一次，应仍显示超时的旧任务：%+v", j)
+	}
+
+	var targetSHA string
+	if err := e.row(ctx, `SELECT target_sha256 FROM server_instance_upgrades WHERE id = ?`, first).Scan(&targetSHA); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.RecordHello(ctx, a.ID, Hello{BinarySHA256: targetSHA}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if j := last(a.ID); j.ID != first || j.Status != fleetsvc.UpgradeSucceeded {
+		t.Fatalf("旧任务随后跑上目标版本，应改判成功：%+v", j)
+	}
+	// 新进程没写成 healthy，助手确认超时装回旧版，回报的是旧任务的 id：最近一次跟着变，不留一个假成功
+	if err := e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{
+		JobID: first, Phase: fleetsvc.UpgradePhaseRolledBack, ReasonCode: "confirm_timeout",
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if j := last(a.ID); j.ID != first || j.Status != fleetsvc.UpgradeRolledBack {
+		t.Fatalf("旧任务装回旧版后最近一次应是装回旧版：%+v", j)
+	}
+
+	// 只有一条被 busy 拒掉的任务（节点上卡着上一次的请求）：照样显示它的失败
+	b := e.readyServer(t, ctx, "busy-b")
+	requestOneUpgrade(t, e, ctx, sess, b.ID)
+	jobB := upgradeJobID(t, e, ctx, b.ID)
+	busy.JobID = jobB
+	if err := e.svc.RecordUpgradeReport(ctx, b.ID, busy, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if j := last(b.ID); j.ID != jobB || j.Status != fleetsvc.UpgradeFailed || j.ReasonCode == nil || *j.ReasonCode != "busy" {
+		t.Fatalf("只有 busy 一条时应显示它：%+v", j)
+	}
+}
+
 // 机器被吊销（换机下线）后，它留下的失败任务不再算进服务器的「最近一次升级」，也不挡新的升级。
 func TestServerUpgradeViewsSkipRevokedMachine(t *testing.T) {
 	e, ctx := newInvEnvCommitted(t)

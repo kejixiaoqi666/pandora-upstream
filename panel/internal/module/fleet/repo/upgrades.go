@@ -67,7 +67,12 @@ func (r *Repo) InsertServerUpgrades(ctx context.Context, rows []ServerUpgradeIns
 	return out, nil
 }
 
-// LatestInstanceUpgrades 取这些服务器下每台机器最近一次升级任务；ids 为空返回空。已下线机器的过滤在 service（身份归 node）。
+// latestUpgradeOrder 定一台机器的「最近一次任务」（别名 u）：被节点以 busy 拒掉的排在后面，只有它们时才取它们。
+// 旧任务超时后重发、节点还在跑旧任务时会对新任务回 busy：新任务没执行，机器的结局（成功、随后装回旧版）都回报在旧任务上，
+// 最近一次要是那条 busy，旧任务的结局就看不见、Hello 对账也翻不到它。
+const latestUpgradeOrder = `(u.status = 'failed' AND u.reason_code IS NOT DISTINCT FROM 'busy'), u.created_at DESC, u.id DESC`
+
+// LatestInstanceUpgrades 取这些服务器下每台机器最近一次升级任务（latestUpgradeOrder）；ids 为空返回空。已下线机器的过滤在 service（身份归 node）。
 func (r *Repo) LatestInstanceUpgrades(ctx context.Context, serverIDs []uuid.UUID) ([]model.ServerUpgrade, error) {
 	if len(serverIDs) == 0 {
 		return nil, nil
@@ -76,7 +81,7 @@ func (r *Repo) LatestInstanceUpgrades(ctx context.Context, serverIDs []uuid.UUID
 	err := r.d.Conn(ctx).Raw(
 		`SELECT DISTINCT ON (u.instance_id) `+upgradeColumns+`
 		 FROM server_instance_upgrades u WHERE u.server_id IN ?
-		 ORDER BY u.instance_id, u.created_at DESC, u.id DESC`, serverIDs,
+		 ORDER BY u.instance_id, `+latestUpgradeOrder, serverIDs,
 	).Scan(&rows).Error
 	return rows, err
 }
@@ -108,14 +113,14 @@ func (r *Repo) FinishServerUpgrade(ctx context.Context, id, serverID, instanceID
 }
 
 // SucceedServerUpgradeBySHA 按这台机器自报的摘要把它目标一致的任务标为 succeeded：未结束的，或这台机器最近一次已超时的
-// （节点慢、worker 积压时面板先判了超时，随后新进程才连上）；历史上更早的超时不翻。返回是否改到行。
+// （节点慢、worker 积压时面板先判了超时，随后新进程才连上）；历史上更早的超时不翻。「最近一次」同 latestUpgradeOrder。返回是否改到行。
 func (r *Repo) SucceedServerUpgradeBySHA(ctx context.Context, serverID, instanceID uuid.UUID, sha string, at time.Time) (bool, error) {
 	res := r.d.Conn(ctx).Exec(
 		`UPDATE server_instance_upgrades SET status = 'succeeded', reason_code = NULL, detail = NULL, finished_at = ?
 		 WHERE server_id = ? AND instance_id = ? AND target_sha256 = ?
 		   AND (status IN ('sent', 'staged')
 		        OR (status = 'timed_out' AND id = (
-		              SELECT id FROM server_instance_upgrades WHERE instance_id = ? ORDER BY created_at DESC, id DESC LIMIT 1)))`,
+		              SELECT id FROM server_instance_upgrades u WHERE u.instance_id = ? ORDER BY `+latestUpgradeOrder+` LIMIT 1)))`,
 		at, serverID, instanceID, sha, instanceID,
 	)
 	return res.RowsAffected > 0, res.Error
