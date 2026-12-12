@@ -13,7 +13,7 @@
 # 建暂存目录，打印它的名字
 push_tool_stage='set -eu
 d=/var/lib/pandora-upgrade/tool
-install -d -m 0700 /var/lib/pandora-upgrade "$d"
+install -d -m 0711 /var/lib/pandora-upgrade; install -d -m 0700 "$d"
 basename "$(mktemp -d "$d/.push.XXXXXXXX")"'
 
 # 前面拼上 s=<暂存目录名>; 。标准输入每行「文件名 sha256 提交时间 提交号」。有一个不许覆盖就退出码 3，什么都不换

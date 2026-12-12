@@ -567,7 +567,9 @@ preflight() {
   done
   MIGRATION_URL="$(env_value "$ETC_DIR/deploy.env" PANDORA_DATABASE_MIGRATION_URL)"
   [ -n "$MIGRATION_URL" ] || die "$ETC_DIR/deploy.env 缺 PANDORA_DATABASE_MIGRATION_URL（迁移要以属主角色 pandora_owner 跑，见 install.sh）"
-  install -d -m 0700 "$STATE_DIR" "$SNAP_ROOT"
+  # 状态目录 0711：巡检只读账号按名字读得到 result、freeze、journal、history（0644），列不出目录；快照目录仍只给 root
+  install -d -m 0711 "$STATE_DIR"
+  install -d -m 0700 "$SNAP_ROOT"
   mkdir -p "$LOCK_DIR"
   exec 9>"$LOCK_DIR/pandora-upgrade.lock"
   if [ "${ACTION:-}" = resume ]; then
