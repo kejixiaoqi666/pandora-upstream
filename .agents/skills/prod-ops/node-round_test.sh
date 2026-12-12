@@ -490,6 +490,10 @@ tail -n 1 "$G/history.tsv" | awk -F '\t' -v ids="$A,$D" '$3 == "manual" && $4 ==
 run status && grep -qx 'HIST_KIND=manual' "$W/out" || fail "15c: status 应带最近一次收轮：$(cat "$W/out")"
 tick; [ ! -e "$G/round.env" ] || fail '15c: 暂停着，点名升级收轮后也不该自己开轮'
 run pause clear; tick; [ "$(kv "$G/round.env" KIND)" = auto ] || fail "15c: 点名升级不写 last.env，清掉暂停后这个序号照常自动开轮：$(cat "$W/out")"
+# 15d. 值班复核的结论记进这一轮（职责划分：机器、线路的只记「不归开发」），收轮时并进 history 的原因；没有轮次时拒绝
+drive_fresh; run note '不归开发：对照组一起掉，线路问题' || fail "15d: note 应成功：$(cat "$W/out")"
+run end ok; tail -n 1 "$G/history.tsv" | cut -f9 | grep -qx '不归开发：对照组一起掉，线路问题' || fail "15d: history 的原因应带上：$(tail -n 1 "$G/history.tsv")"
+rc=0; run note x || rc=$?; [ "$rc" = 1 ] || fail "15d: 没有轮次时 note 应退 1，实际 $rc"
 rm -f "$SB/opt/pandora/bin/pandora"
 
 printf 'node-round test: PASS\n'

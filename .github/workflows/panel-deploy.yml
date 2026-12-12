@@ -34,6 +34,8 @@ on:
       - ".agents/skills/prod-ops/deploy_test.sh"
       - ".agents/skills/prod-ops/node-round.sh"
       - ".agents/skills/prod-ops/node-round_test.sh"
+      - ".agents/skills/prod-ops/prod-upgrade.sh"
+      - ".agents/skills/prod-ops/prod-upgrade_test.sh"
       - ".agents/skills/prod-ops/node-gate-replay.sh"
       - ".agents/skills/prod-ops/node-gate-replay_test.sh"
       - ".github/scripts/migrations-frozen.sh"
@@ -62,6 +64,8 @@ on:
       - ".agents/skills/prod-ops/deploy_test.sh"
       - ".agents/skills/prod-ops/node-round.sh"
       - ".agents/skills/prod-ops/node-round_test.sh"
+      - ".agents/skills/prod-ops/prod-upgrade.sh"
+      - ".agents/skills/prod-ops/prod-upgrade_test.sh"
       - ".agents/skills/prod-ops/node-gate-replay.sh"
       - ".agents/skills/prod-ops/node-gate-replay_test.sh"
       - ".github/scripts/migrations-frozen.sh"
@@ -251,6 +255,9 @@ jobs:
         run: bash .agents/skills/prod-ops/node-upgrade_test.sh
       - name: Run node-round_test.sh
         run: bash .agents/skills/prod-ops/node-round_test.sh
+      # 升级的统一入口：计划锁定版本、点名与排除、暂停节点、继续上次的（假 ssh 把真 node-round.sh 跑在沙盒面板机上）
+      - name: Run prod-upgrade_test.sh
+        run: bash .agents/skills/prod-ops/prod-upgrade_test.sh
       # 改健康闸之前的重放关卡：虚构的正常数据上现在的判据不误报、过敏的判据被拦下
       - name: Run node-gate-replay_test.sh
         run: bash .agents/skills/prod-ops/node-gate-replay_test.sh

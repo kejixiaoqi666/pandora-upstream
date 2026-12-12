@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 节点放量（release skill 第 4 节），整轮在面板机上自己推进：一直取样、变更标记、轮次状态、锁定的节点升级包、健康闸，
-# 以及开轮、开步、下发、等结局、收轮。以 root 跑，由运维 orb 里的 node-upgrade.sh 传到 /var/lib/pandora-upgrade/tool/；
+# 以及开轮、开步、下发、等结局、收轮。以 root 跑，由运维 orb 里的 prod-upgrade.sh 与 node-upgrade.sh 传到 /var/lib/pandora-upgrade/tool/；
 # 它起的临时定时器 pandora-node-gate.timer 每分钟跑一次 `node-round.sh tick`。下发经本机运维套接字（/opt/pandora/bin/pandora
 # fleet，不用后台账号；没有这个程序时只取样、判，不推进）。面板机上不一定有 jq：只用 bash、awk、curl 与 psql.sh。
 #
@@ -17,11 +17,12 @@
 #   node-round.sh manual <线程> <版本> <序号> <清单 sha256>  点名升级（prod-upgrade.sh apply）：服务器 id 从标准输入读，开一轮只有一步的
 #                                                   轮次（KIND=manual），同一把锁、同一个健康闸，绿满 30 分钟收轮；发布包里的节点端与计划
 #                                                   锁定的不同退出码 8，点到暂不升名单里的退出码 1，取样不够 7，面板升级在跑 6
+#   node-round.sh note <文字>                         给进行中的这一轮记一笔（「不归开发：<现象>」），收轮时并进 history.tsv
 #   node-round.sh pause set <线程> [原因] | pause clear  「节点先不动」：不自己开轮、自动的轮次不开新的一步（点名升级不受挡）
 #   node-round.sh skip add <线程> [原因] | skip del  暂不升名单（服务器 id 从标准输入读）：自动的轮次一直跳过，点名点到就拒绝
 #   node-round.sh wave <n>                          第 n 步（1 一台、2 到一成、3 其余、4 第 3 步时每个权限组留下的那台）的服务器 id
 #                                                   从标准输入读：按最近 30 分钟的样本记基线；不够 20 个取样点时退出码 7（取样刚起来，过一阵再开）
-#   node-round.sh wave-done <n>                     第 n 步升完（node-upgrade.sh upgrade 以 0 结束），健康闸从此开始判它们
+#   node-round.sh wave-done <n>                     第 n 步升完（推进等到每台都成功），健康闸从此开始判它们
 #   node-round.sh resume [服务器 id…]                复核过「暂停」（hold）不是版本的错：清掉暂停，给出的服务器（缺省是被暂停的
 #                                                   那几台）这一轮不再判影响用户的两项；绿灯分钟从 0 重新数。判坏（bad）的不能 resume
 #   node-round.sh end ok|failed [原因]               收轮：failed 记下这个序号与原因；把轮次期间面板升级带来的节点升级包
@@ -277,6 +278,18 @@ cmd_skip() {
   echo "暂不升名单：$(grep -c . "$DIR/skip.tsv" || true) 台"
 }
 
+# note <文字>：给这一轮记一笔（值班复核的结论，如「不归开发：对照组一起掉，线路问题」），收轮时并进 history.tsv 的原因。
+# 职责划分（根 AGENTS.md「常驻任务与自动化 › 职责划分」）：查明是机器、线路、配置的，只记在这里，不交开发、不通知
+cmd_note() {
+  local w
+  w="$(clean_why "${1:-}" 200)"
+  [ -n "$w" ] || die "note 要写内容" 64
+  round_lock
+  [ -f "$DIR/round.env" ] || die "没有在进行的轮次"
+  kv_set "$DIR/round.env" "NOTES=$(kv "$DIR/round.env" NOTES)${w//;/，}; "
+  echo "已记下：$w"
+}
+
 #--- 开轮、各步、收轮 ---
 cmd_start() {
   local retry=""
@@ -344,7 +357,7 @@ open_round() {
   # 点名的服务器先写好再写 round.env：round.env 一出现，tick 就会按它推进
   [ "$kind" != manual ] || { printf '%s\n' "$MANUAL_IDS" >"$DIR/manual-ids"; chmod 0644 "$DIR/manual-ids"; }
   kv_set "$DIR/round.env" "VERSION=$version" "SERIAL=$serial" "STARTED=$(now)" "THREAD=$thread" "RETRY=$retry" "KIND=$kind" \
-    WAVE=0 GREEN=0 BAD_IDS= HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= HOLD_WAVE= HOLD_WHY= EXEMPT=
+    WAVE=0 GREEN=0 BAD_IDS= HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= HOLD_WAVE= HOLD_WHY= EXEMPT= NOTES=
   gate_timer_start
   if [ "$kind" = manual ]; then
     echo "点名升级：节点端 $version（发版序号 $serial），$(grep -c . "$DIR/manual-ids") 台，pdnd-dist 锁定到收轮"
@@ -467,7 +480,8 @@ cmd_end() {
   # prod-upgrade.sh 的 status、resume 读它（「继续上次没完成的」）
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "$(kv "$DIR/round.env" STARTED)" "$(kv "$DIR/round.env" KIND | sed 's/^$/auto/')" \
     "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" SERIAL)" "$how" "$(kv "$DIR/round.env" THREAD)" \
-    "$(cat "$DIR/manual-ids" "$DIR"/wave[0-9] 2>/dev/null | grep -E "$UUID_RE" | awk '!seen[$0]++' | paste -sd, -)" "$why" >>"$DIR/history.tsv"
+    "$(cat "$DIR/manual-ids" "$DIR"/wave[0-9] 2>/dev/null | grep -E "$UUID_RE" | awk '!seen[$0]++' | paste -sd, -)" \
+    "$why$( n="$(kv "$DIR/round.env" NOTES)"; [ -z "$n" ] || printf '%s%s' "${why:+；}" "${n%; }")" >>"$DIR/history.tsv"
   tail -n 200 "$DIR/history.tsv" >"$DIR/history.tsv.tmp"; chmod 0644 "$DIR/history.tsv.tmp"; mv -f -- "$DIR/history.tsv.tmp" "$DIR/history.tsv"
   # 升过的一轮收 ok：记下版本与时刻，healthcheck.sh 的心跳带上 round=<版本>（24 小时内），探测站推一次「收轮」叫人通知。
   # 点名升级不记：只升了点到的几台，这个序号其余的服务器照常由自动的轮次升
@@ -711,7 +725,7 @@ cmd_drive() {
   # 这一步还没升完：没发完的接着发，发完的等结局
   if [ "$wave" != 0 ] && [ -z "$(kv "$DIR/round.env" "WAVE${wave}_DONE")" ]; then
     # 没有下发记录（上一版脚本开的这一步没升完，或记录丢了）：发了哪几台说不准，不能当成发完
-    [ -f "$DIR/sent$wave.tsv" ] || { drive_hold "第 $wave 步没有下发记录（上一版脚本开的这一步没升完，或中途被打断）：用 node-upgrade.sh list 核对这一步的服务器，跑 round-stop 后交 xiaobai"; return 0; }
+    [ -f "$DIR/sent$wave.tsv" ] || { drive_hold "第 $wave 步没有下发记录（上一版脚本开的这一步没升完，或中途被打断）：用 prod-upgrade.sh status 核对这一步的服务器，跑 round-stop 后交 xiaobai"; return 0; }
     drive_send "$wave" || return 0
     ! held || return 0
     fleet_servers || rc=$?
@@ -976,6 +990,7 @@ case "${1:-}" in
   unlease) cmd_unlease ;;
   start) shift; cmd_start "$@" ;;
   manual) shift; cmd_manual "$@" ;;
+  note) shift; cmd_note "$@" ;;
   pause) shift; cmd_pause "$@" ;;
   skip) shift; cmd_skip "$@" ;;
   wave) shift; cmd_wave "$@" ;;

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# node-upgrade.sh 的契约用例：假 ssh（扮面板机上的后台接口、发布清单、server_instance_upgrades，与节点机）加假 date，不连生产。
-# 管：登不进后台（两步验证、人机验证）停下不发起；口令只走标准输入且转义正确；成功、节点自己装回旧版、超时、升级后掉线、
-# 不能升的服务器、夜里、令牌中途过期重新登录、status 发现二进制被换回、rollback 先经通道退回、退不了再装回 .prev，
-# 各自的退出码与有没有发起升级。
+# node-upgrade.sh 的契约用例：假 ssh（扮面板机上的后台接口、server_instance_upgrades，与节点机），不连生产。
+# 管：登不进后台（两步验证、人机验证）停下不发起；口令只走标准输入且转义正确、用完登出；rollback 先经通道退回、退不了再装回 .prev；
+# 轮次子命令只在面板机上调 node-round.sh；各自的退出码。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 NU="${NODE_UPGRADE_SH:-$HERE/node-upgrade.sh}"
@@ -73,6 +72,8 @@ if m:
     sys.exit(0)
 if cmd.startswith("cat >") and ".retry" in cmd:
     event("retry-reason " + sys.stdin.read()); sys.exit(0)
+if cmd.startswith("cat >") and ".note" in cmd:
+    event("note-text " + sys.stdin.read()); sys.exit(0)
 if cmd.startswith("install -d"):
     sys.exit(0)
 if any(a.startswith("root@") for a in args):
@@ -201,14 +202,8 @@ if method == "POST" and path == "/servers/revert" and "revert" in sc:
     out(200, {"target_version": "", "results": [{"server_id": i, "ok": True, "reason": None} for i in ids]})
 out(404, {"error": {"code": "not_found", "message": path}})
 PY
-cat >"$W/bin/date" <<'SH'
-#!/usr/bin/env bash
-# 假 date：只替换北京时间的「时分」，其余交给真的
-if [ "$*" = "+%H%M" ] && [ -n "${FAKE_HM:-}" ]; then echo "$FAKE_HM"; exit 0; fi
-exec /bin/date "$@"
-SH
 printf '#!/bin/sh\necho "scp $*" >>"$FAKE_DIR/events.log"\n' >"$W/bin/scp"
-chmod 0755 "$W/bin/ssh" "$W/bin/date" "$W/bin/scp"
+chmod 0755 "$W/bin/ssh" "$W/bin/scp"
 
 A=11111111-1111-4111-8111-111111111111 B=22222222-2222-4222-8222-222222222222 C=33333333-3333-4333-8333-333333333333
 server() { # <id> <名称> <能不能升的原因，空为能升>
@@ -226,8 +221,8 @@ setup() {
 }
 run() { # <期望退出码> <用例名> <参数…>：跑一次，退出码不对就红
   local want=$1 name=$2 rc=0; shift 2
-  FAKE_DIR="$W/run" PATH="$W/bin:$PATH" FAKE_HM="${FAKE_HM:-1000}" AMP_CURRENT_THREAD_ID=T-test-thread PANDORA_NODE_UPGRADE_STATE="$W/run/st" \
-    PANDORA_NODE_UPGRADE_POLL=0 PANDORA_NODE_UPGRADE_SETTLE=0 PANDORA_NODE_UPGRADE_WAIT=5 \
+  FAKE_DIR="$W/run" PATH="$W/bin:$PATH" AMP_CURRENT_THREAD_ID=T-test-thread PANDORA_NODE_UPGRADE_STATE="$W/run/st" \
+    PANDORA_NODE_UPGRADE_POLL=0 PANDORA_NODE_UPGRADE_WAIT=5 \
     PROD_ADMIN_EMAIL=admin@example.test PROD_ADMIN_PASSWORD='pa"ss\word 1' NODE_SSH_PASSWORD=node-pass \
     bash "$NU" "$@" >"$W/run/out" 2>&1 || rc=$?
   if [ "$rc" != "$want" ]; then
@@ -240,63 +235,24 @@ check() { # <用例名> <条件命令…>
   "$@" || { echo "FAIL $name"; sed 's/^/    /' "$W/run/out"; FAILED=1; }
 }
 events() { cat "$W/run/events.log" 2>/dev/null || true; }
-no_upgrade() { ! events | grep -q '^upgrade'; }
+no_revert() { ! events | grep -q '^revert'; }
 logged_out() { events | grep -q '^logout pandora_admin_rt=sid\.0\.'; }
 
 setup '{"login": "2fa"}'
-run 4 "a 两步验证：停下" upgrade $A $B && check "a 没发起升级" no_upgrade
+run 4 "a 两步验证：停下" rollback $A && check "a 没发起退回" no_revert
 check "a 输出说清楚" grep -q '两步验证' "$W/run/out"
 
 setup '{"login": "captcha"}'
-run 4 "b 人机验证：停下" upgrade $A && check "b 没发起升级" no_upgrade
+run 4 "b 人机验证：停下" rollback $A && check "b 没发起退回" no_revert
 check "b 输出说清楚" grep -q '人机验证' "$W/run/out"
-
-setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"succeeded\"}}"
-run 0 "c 两台都成功" upgrade $A $B
-check "c 一次发起两台" grep -qx "upgrade $A $B" "$W/run/events.log"
-check "c 口令经配置转义后原样到达" bash -c '! grep -q password-garbled "$0"' "$W/run/events.log"
-check "c 口令不在任何命令行参数里" bash -c '! grep -q "pa.ss" "$0"' "$W/run/argv.log"
-check "c 用完登出" logged_out
-check "c 记下升级后的二进制" test "$(jq -r .after.binary_sha256 "$W/run/st/$A.json")" = "$(printf 'b%.0s' {1..64})"
-
-run 0 "d status：仍是升级后的二进制" status $A $B
-jq --arg id $A '(.servers[] | select(.id == $id) | .binary_sha256) = ("c" * 64)' "$W/run/state.json" >"$W/run/s" && mv "$W/run/s" "$W/run/state.json"
-run 3 "d status：二进制被换回" status $A $B
-check "d 说出是哪台" grep -q 's-a：二进制已不是升级后的那个' "$W/run/out"
-
-setup "{\"outcome\": {\"$A\": \"flip\"}}"
-run 2 "d2 成功之后观察期里又装回旧版：不算成功" upgrade $A
-check "d2 没把旧二进制记成升级后的基线" test "$(jq -r .after "$W/run/st/$A.json")" = null
-run 3 "d2 status 也不报正常" status $A
-
-setup "{\"outcome\": {\"$A\": \"succeeded\", \"$B\": \"rolled_back\"}}"
-run 2 "e 一台节点自己装回旧版" upgrade $A $B
-
-setup "{\"outcome\": {\"$A\": \"timed_out\"}}"
-run 3 "f 超时" upgrade $A
-
-setup "{\"outcome\": {\"$A\": \"succeeded\"}, \"online_after\": {\"$A\": false}}"
-run 3 "g 升级后掉线" upgrade $A
-check "g 说出掉线" grep -q 's-a：升级后掉线' "$W/run/out"
-
-setup '{}'
-run 1 "h 有一台不能升：整批不发" upgrade $A $C && check "h 没发起升级" no_upgrade
-check "h 写出原因码" grep -q 'not_connected' "$W/run/out"
-
-setup '{}'
-FAKE_HM=2300 run 5 "i 夜里不升" upgrade $A && check "i 没发起升级" no_upgrade
-FAKE_HM=0759 run 5 "i 早上 8 点前不升" upgrade $A
-FAKE_HM=2240 run 5 "i 22:40 起不再发起" upgrade $A
-FAKE_HM=0800 run 0 "i 8 点以后可以列" list
-
-setup "{\"outcome\": {\"$A\": \"succeeded\"}, \"expire_at_get\": 3}"
-run 0 "j 令牌中途过期：重新登录接着等" upgrade $A
-check "j 登录两次、登出两次" test "$(grep -c '^login' "$W/run/events.log"):$(grep -c '^logout' "$W/run/events.log")" = 2:2
 
 setup "{\"rollback_id\": \"$A\"}"
 run 0 "k rollback 装回 .prev 并以旧版连上" rollback $A
 check "k 上了节点机" grep -qx node-rollback "$W/run/events.log"
 check "k 节点口令不在命令行参数里" bash -c '! grep -q node-pass "$0"' "$W/run/argv.log"
+check "k 后台口令经配置转义后原样到达" bash -c '! grep -q password-garbled "$0"' "$W/run/events.log"
+check "k 后台口令不在任何命令行参数里" bash -c '! grep -q "pa.ss" "$0"' "$W/run/argv.log"
+check "k 用完登出" logged_out
 
 setup "{\"rollback_id\": \"$A\", \"machines\": 3}"
 run 3 "k 多机服务器只回退了主机器：其余几台交人" rollback $A
@@ -347,6 +303,8 @@ run 3 "o round-status 遇到暂停：说要复核" round-status
 check "o 提示 round-resume" grep -q 'round-resume' "$W/run/out"
 run 0 "o round-resume 交给面板机" round-resume $A
 check "o 面板机收到 resume" grep -qx "round resume $A" "$W/run/events.log"
+run 0 "o2 round-resume --note：复核结论记进这一轮再解除" round-resume --note '不归开发：对照组一起掉' $A
+check "o2 结论经标准输入传上去、先记再 resume" bash -c 'grep -qx "note-text 不归开发：对照组一起掉" "$0" && grep -n "^round note\|^round resume" "$0" | tail -n 2 | head -n 1 | grep -q "round note"' "$W/run/events.log"
 # round-status 打出没到期的变更标记（面板的变更没完时硬故障只暂停，值班看这一行在不在）；没有标记就不打
 setup "{\"round_active\": true, \"marker_in\": 600}"
 run 0 "p3 round-status：面板的变更标记在" round-status
