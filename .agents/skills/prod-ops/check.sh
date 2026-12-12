@@ -53,14 +53,16 @@ if [ "$(id -u)" = 0 ]; then
 else
   pg_cmd=(psql -h /var/run/postgresql -p "$(pg_lsclusters --no-header 2>/dev/null | awk '$1 == 18 && $2 == "main" { print $3 }')" -d pandora)
 fi
-# 出错返回非零，报错第一行放进 PG_ERR（不混进结果，免得报错文字被当成查询结果去比较）
-PG_ERR=""
+# 出错返回非零，报错第一行写进 PG_ERR_FILE（不混进结果，免得报错文字被当成查询结果去比较；pg 多在 $(…) 子 shell 里跑，
+# 设变量传不回来，所以经文件）。pg_err 读最近一次的报错
+PG_ERR_FILE="$(mktemp)"; trap 'rm -f -- "$PG_ERR_FILE"' EXIT
 pg() {
   local out
   out="$(PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' \
-    "${pg_cmd[@]}" -X -qtA -F ' | ' -v ON_ERROR_STOP=1 -c "$1" 2>&1)" || { PG_ERR="$(printf '%s\n' "$out" | head -n 1)"; return 1; }
+    "${pg_cmd[@]}" -X -qtA -F ' | ' -v ON_ERROR_STOP=1 -c "$1" 2>&1)" || { printf '%s\n' "$out" | head -n 1 >"$PG_ERR_FILE"; return 1; }
   printf '%s' "$out"
 }
+pg_err() { local e; e="$(cat "$PG_ERR_FILE" 2>/dev/null)"; printf '%s' "${e:-查询出错（没有报错文字）}"; }
 ts() { date -u -d "@$1" +%FT%TZ; }
 
 sec 主机
@@ -280,36 +282,51 @@ sec 数据库
 if v="$(pg "SELECT 'size ' || pg_size_pretty(pg_database_size(current_database())) || '，迁移 ' || (SELECT max(version_id) FROM goose_db_version WHERE is_applied) || '（' || (SELECT max(tstamp) FROM goose_db_version)::text || '），连接 ' || (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database())")"; then
   ok 数据库 "$v"
 else
-  fail 数据库 "$PG_ERR"
+  fail 数据库 "$(pg_err)"
 fi
-if v="$(pg "SELECT code || ' ' || count || ' 自 ' || failing_since FROM integrity_checks WHERE count > 0")"; then
-  if [ -z "$v" ]; then ok 数据巡检 "没有违例"; else printf '%s\n' "$v"; bad 数据巡检 "有违例（data-repair skill）：$(printf '%s' "$v" | tr '\n' ';')"; fi
+# 服务器长期离线（server_offline_long）是机器的事、不归开发（根 AGENTS.md「职责划分」）：升级前就在的只列出来，
+# 升级后才出现的才算异常；别的违例（账本、订单、订阅对不上）不管什么时候开始的都算异常
+if v="$(pg "SELECT CASE WHEN code = 'server_offline_long' AND failing_since < to_timestamp($a_start) THEN 'old' ELSE 'new' END, code || ' ' || count || ' 自 ' || failing_since FROM integrity_checks WHERE count > 0")"; then
+  vn="$(printf '%s\n' "$v" | sed -n 's/^new | //p')"; vo="$(printf '%s\n' "$v" | sed -n 's/^old | //p')"
+  [ -z "$vo" ] || printf '升级前就有（机器离线，不归开发）：%s\n' "$(printf '%s' "$vo" | tr '\n' ';')"
+  # 每行都要认得出是 new 还是 old：有一行认不出就不知道漏没漏，记采集失败
+  if printf '%s\n' "$v" | grep -q -v -E '^$|^(new|old) \| '; then fail 数据巡检 "查询结果认不出：$(printf '%s' "$v" | head -n 1)"
+  elif [ -n "$vn" ]; then printf '%s\n' "$vn"; bad 数据巡检 "有违例（data-repair skill）：$(printf '%s' "$vn" | tr '\n' ';')"
+  elif [ -n "$vo" ]; then ok 数据巡检 "只有升级前就在的服务器长期离线"
+  else ok 数据巡检 "没有违例"; fi
 else
-  fail 数据巡检 "$PG_ERR"
+  fail 数据巡检 "$(pg_err)"
 fi
 
 sec 节点
+off=""
 if v="$(pg "SELECT status, count(*) AS n, count(*) FILTER (WHERE last_heartbeat_at > now() - interval '90 seconds') AS online FROM servers WHERE deleted_at IS NULL GROUP BY 1 ORDER BY 1")" \
-  && off="$(pg "SELECT count(*) FROM servers WHERE deleted_at IS NULL AND status IN ('ready','draining') AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - interval '90 seconds')")"; then
+  && off="$(pg "SELECT count(*) FILTER (WHERE last_heartbeat_at IS NULL OR last_heartbeat_at < to_timestamp($a_start)), count(*) FILTER (WHERE last_heartbeat_at >= to_timestamp($a_start)) FROM servers WHERE deleted_at IS NULL AND status IN ('ready','draining') AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - interval '90 seconds')")" \
+  && [[ "$off" =~ ^[0-9]+\ \|\ [0-9]+$ ]]; then
+  # 离线分两种：升级后（对照窗口之后）才断的心跳算这一版的异常；升级前就断了的是机器的事（不归开发），只列出来
   printf '%s\n' "$v"
-  if [ "$off" = 0 ]; then ok 节点在线 "就绪服务器都在线"; else
-    pg "SELECT name, coalesce((now() - last_heartbeat_at)::text, '从未') FROM servers WHERE deleted_at IS NULL AND status IN ('ready','draining') AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - interval '90 seconds') ORDER BY last_heartbeat_at NULLS FIRST LIMIT 20"; echo
-    bad 节点在线 "$off 台就绪服务器离线（超过 90 秒没心跳）"
+  off_old="${off%% *}"; off_new="${off##* }"
+  if (( off_old + off_new > 0 )); then
+    # 明细查不出来就不知道是哪几台、是不是这一版掉的：记采集失败（已有新掉线的下面照样记异常）
+    pg "SELECT CASE WHEN last_heartbeat_at >= to_timestamp($a_start) THEN '升级后掉线' ELSE '升级前就离线' END, name, coalesce((now() - last_heartbeat_at)::text, '从未') FROM servers WHERE deleted_at IS NULL AND status IN ('ready','draining') AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - interval '90 seconds') ORDER BY last_heartbeat_at DESC NULLS LAST LIMIT 20" || fail 节点在线 "离线明细查不出来：$(pg_err)"; echo
   fi
+  if (( off_new > 0 )); then bad 节点在线 "升级后 $off_new 台就绪服务器掉线（超过 90 秒没心跳）；另有 $off_old 台升级前就离线"
+  elif (( off_old > 0 )); then ok 节点在线 "没有升级后掉线的；$off_old 台升级前就离线（不归开发）"
+  else ok 节点在线 "就绪服务器都在线"; fi
 else
-  fail 节点在线 "$PG_ERR"
+  if [ -n "$off" ] && ! [[ "$off" =~ ^[0-9]+\ \|\ [0-9]+$ ]]; then fail 节点在线 "离线台数的查询结果认不出：$off"; else fail 节点在线 "$(pg_err)"; fi
 fi
 if v="$(pg "SELECT 'agent ' || coalesce(agent_version, '?') || '：' || count(*) FROM servers WHERE deleted_at IS NULL AND status IN ('ready','draining') GROUP BY agent_version ORDER BY count(*) DESC LIMIT 5")"; then
   ok 节点版本 "$(printf '%s' "$v" | tr '\n' ';')"
 else
-  fail 节点版本 "$PG_ERR"
+  fail 节点版本 "$(pg_err)"
 fi
 if v="$(pg "SELECT 'nodes ' || serving_status || '/' || coalesce(runtime_status, '-') || '：' || count(*) FROM nodes WHERE deleted_at IS NULL GROUP BY serving_status, runtime_status ORDER BY 1")" \
   && nbad="$(pg "SELECT count(*) FROM nodes WHERE deleted_at IS NULL AND serving_status = 'active' AND runtime_status IS DISTINCT FROM 'running'")"; then
   printf '%s\n' "$v"
   if [ "$nbad" = 0 ]; then ok 节点运行 "启用的节点都在 running"; else bad 节点运行 "$nbad 个启用的节点不是 running（后台节点页看原因）"; fi
 else
-  fail 节点运行 "$PG_ERR"
+  fail 节点运行 "$(pg_err)"
 fi
 
 sec 备份

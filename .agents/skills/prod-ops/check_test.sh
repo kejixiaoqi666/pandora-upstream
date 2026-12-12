@@ -43,8 +43,10 @@ cat >"$W/bin/psql" <<'EOF'
 [ -z "${FAKE_PG_FAIL:-}" ] || { echo 'psql: error: connection to server on socket failed: Permission denied' >&2; exit 2; }
 q="${*: -1}"
 case "$q" in
-  *integrity_checks*) ;;
+  *integrity_checks*) [ -z "${FAKE_IC:-}" ] || printf '%s\n' "$FAKE_IC" ;;
+  *"FILTER (WHERE last_heartbeat_at IS NULL OR"*) echo "${FAKE_OFF:-0 | 0}" ;;
   "SELECT count(*)"*) echo 0 ;;
+  *升级后掉线*) [ -z "${FAKE_DETAIL_FAIL:-}" ] || { echo 'ERROR: permission denied for table servers' >&2; exit 1; } ;;
   *pg_size_pretty*) echo "size 10 MB，迁移 300（2026-12-12），连接 5" ;;
   *"GROUP BY 1"*) echo "ready | 3 | 3" ;;
   *agent_version*) echo "agent v1：3" ;;
@@ -89,7 +91,7 @@ expect a.正常 0 "结论 正常" "接口 POST /v1/auth/login：请求 3（成�
 # b. 查库出错：采集失败，不是节点离线的异常（旧版把报错文字当离线台数）
 setup b "$(access 10 /v1/auth/login 200)"
 FAKE_PG_FAIL=1 run --since "$SINCE"
-expect b.查库失败 2 "结论 采集失败" "[采集失败] 节点在线" "[采集失败] 数据巡检"
+expect b.查库失败 2 "结论 采集失败" "[采集失败] 节点在线：psql: error" "[采集失败] 数据巡检：psql: error"
 grep -q '\[异常\]' <<<"$OUT" && { echo "FAIL b：查库失败被记成异常"; FAILED=1; }
 
 # c. 日志读不到：报错、接口都是采集失败，不是「无」
@@ -139,6 +141,31 @@ expect j.少一侧日志 2 "结论 采集失败" "[采集失败] 服务端报错
 setup k "$(for i in 1 2 3 4; do access $((5 + i)) /v1/orders 200 GET; access $((5 + i)) /v1/auth/login 200; done)"
 run --since "$SINCE" --routes POST:/v1/orders,POST:/v1/auth/login,POST:/v1/auth/refresh
 expect k.逐个接口 3 "结论 无样本" "[无样本] 接口 POST /v1/orders" "[无样本] 接口 POST /v1/auth/refresh" "[正常] 接口 POST /v1/auth/login"
+
+# l. 升级前就离线的机器（机器的事，不归开发）只列出来，不算异常：12-12 生产上 4 台 12-10 起离线，旧版每次都判异常，
+#    核验结果永远记不上 ok
+setup l "$(access 10 /v1/auth/login 200)"
+FAKE_OFF='4 | 0' FAKE_IC='old | server_offline_long 4 自 2026-12-10 17:19:00+00' run --since "$SINCE"
+expect l.旧离线不算 0 "结论 正常" "4 台升级前就离线（不归开发）" "只有升级前就在的服务器长期离线"
+
+# m. 升级后才掉线的照样是异常；升级后新冒出的长期离线违例、别的违例也是
+setup m "$(access 10 /v1/auth/login 200)"
+FAKE_OFF='4 | 2' FAKE_IC='old | server_offline_long 4 自 2026-12-10 17:19:00+00' run --since "$SINCE"
+expect m1.新掉线 1 "结论 异常" "[异常] 节点在线：升级后 2 台就绪服务器掉线"
+FAKE_IC=$'old | server_offline_long 4 自 2026-12-10\nnew | ledger_unbalanced 1 自 2026-12-01' run --since "$SINCE"
+expect m2.别的违例 1 "结论 异常" "[异常] 数据巡检：有违例（data-repair skill）：ledger_unbalanced 1"
+
+# n. 离线台数查回来的不是两个整数：采集失败
+setup n "$(access 10 /v1/auth/login 200)"
+FAKE_OFF='garbage' run --since "$SINCE"
+expect n.离线认不出 2 "结论 采集失败" "[采集失败] 节点在线"
+
+# o. 离线明细查不出来、违例结果认不出：采集失败，不能凭台数判正常
+setup o "$(access 10 /v1/auth/login 200)"
+FAKE_OFF='4 | 0' FAKE_DETAIL_FAIL=1 run --since "$SINCE"
+expect o1.明细失败 2 "结论 采集失败" "[采集失败] 节点在线：离线明细查不出来"
+FAKE_IC='ledger_unbalanced 1 自 2026-12-01' run --since "$SINCE"
+expect o2.违例认不出 2 "结论 采集失败" "[采集失败] 数据巡检：查询结果认不出"
 
 # i. 参数不对：64
 setup i ""
