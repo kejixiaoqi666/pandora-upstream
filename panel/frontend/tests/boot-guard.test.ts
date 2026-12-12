@@ -38,9 +38,28 @@ function boot(opts: { noModule?: boolean; hash?: string } = {}) {
       }
     },
   }
+  // 只模拟哨兵用到的那点 DOM：节点记下文字、样式与子节点
+  interface Node { tag: string; style: { cssText: string }; textContent: string; children: Node[]; noModule?: boolean; appendChild(c: Node): void }
+  const el = (tag: string): Node => ({
+    tag,
+    style: { cssText: '' },
+    textContent: '',
+    children: [],
+    ...(tag === 'script' && opts.noModule !== false ? { noModule: false } : {}),
+    appendChild(c) {
+      this.children.push(c)
+    },
+  })
+  const root = el('div')
+  root.children.push(el('i')) // 后台的首帧占位
+  const htmlAttrs: Record<string, string> = {}
   const document = {
-    createElement: () => (opts.noModule === false ? {} : { noModule: false }),
+    createElement: el,
+    getElementById: (id: string) => (id === 'root' ? root : null),
+    documentElement: { setAttribute: (k: string, v: string) => (htmlAttrs[k] = v) },
   }
+  // textContent = '' 清空子节点
+  Object.defineProperty(root, 'textContent', { set: () => (root.children = []), get: () => '' })
   // 浏览器里全局对象就是 window：脚本直接用的 XMLHttpRequest、document 都从这里取
   window.window = window
   window.document = document
@@ -48,6 +67,9 @@ function boot(opts: { noModule?: boolean; hash?: string } = {}) {
   return {
     window,
     sent,
+    htmlAttrs,
+    /** #root 里现在显示的文字（提示卡的标题与正文）；空串是没换掉 */
+    shown: () => root.children.flatMap((c) => c.children.map((p) => p.textContent)).join('\n'),
     fire: (type: string, e: unknown) => listeners[type]?.forEach((fn) => fn(e)),
     loadAndWait: () => {
       listeners.load?.forEach((fn) => fn({}))
@@ -112,6 +134,36 @@ describe('boot-guard.js（启动哨兵）', () => {
     const slow = boot()
     slow.loadAndWait()
     expect(slow.sent.map((s) => s.body.name)).toEqual(['BootTimeout'])
+  })
+
+  it('老浏览器（入口语法错误、不支持 module）：load 时就把白屏换成换浏览器的提示并藏起首页，不等 5 秒', () => {
+    const parse = boot()
+    parse.fire('error', { target: parse.window, error: new SyntaxError('Unexpected token ?'), message: 'Unexpected token ?' })
+    expect(parse.shown()).toBe('')
+    parse.fire('load', {})
+    expect(parse.shown()).toMatch(/^浏览器版本太旧，打不开这个页面\n请换用手机自带的浏览器或新版 Chrome/)
+    expect(parse.htmlAttrs['data-home']).toBe('off')
+    expect(parse.sent).toEqual([]) // 上报照旧在 5 秒后
+
+    const noModule = boot({ noModule: false })
+    noModule.fire('load', {})
+    expect(noModule.shown()).toMatch(/^浏览器版本太旧/)
+  })
+
+  it('别的原因起不来（脚本没拿到、超时）或入口已起来：不换提示', () => {
+    const load = boot()
+    load.fire('error', { target: { tagName: 'SCRIPT', src: 'https://x/p/assets/index-AB.js' } })
+    load.loadAndWait()
+    const slow = boot()
+    slow.loadAndWait()
+    const booted = boot()
+    booted.fire('error', { target: booted.window, error: new SyntaxError('x'), message: 'x' })
+    booted.window[BOOTED_FLAG] = true
+    booted.loadAndWait()
+    for (const g of [load, slow, booted]) {
+      expect(g.shown()).toBe('')
+      expect(g.htmlAttrs).toEqual({})
+    }
   })
 
   it('最多收 3 条报错', () => {

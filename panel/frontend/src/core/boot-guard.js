@@ -5,6 +5,7 @@
 // 正常页面不发任何请求：入口装好报错上报（installCrashReporter）时设 window.__pandoraBooted，之后的报错归它管；
 // 页面 load 后再等 5 秒还没设，才把收集到的报错（最多 3 条）连同原因发到本入口的 POST v1/client-errors（source=boot）。
 // 只发报错本身与 hash 路由的模块名，发不出去就算了。
+// 老浏览器（不支持 module、入口语法错误）另在 load 时把白屏换成换浏览器的提示（见 notice）。
 ;(function () {
   if (!window.addEventListener || !window.XMLHttpRequest) return
   var errors = [], sent = false
@@ -84,7 +85,29 @@
     }
   }
 
+  // 老浏览器（不支持 module，或入口解析出语法错误）：入口这辈子起不来，load 时就把白屏换成一句换浏览器的提示（12-12 xiaobai 定）。
+  // 别的原因（脚本没拿到、超时）可能刷新就好，不提示。入口起来了（load 前就设了标志）也不提示。
+  // 用户端首页片段（#ph-home）的链接都靠入口，藏起来（data-home=off）；提示卡样式走 CSSOM 自带，CSP 不拦，也不依赖页面样式
+  function notice() {
+    var root = document.getElementById('root'), old = !('noModule' in document.createElement('script'))
+    for (var i = 0; i < errors.length; i++) if (errors[i].name == 'SyntaxError') old = true
+    if (!old || !root || window.__pandoraBooted) return
+    document.documentElement.setAttribute('data-home', 'off')
+    var box = document.createElement('div'), title = document.createElement('p'), text = document.createElement('p')
+    // 颜色取页面令牌（样式表多半已加载，深色主题跟着变），取不到退回白卡深字
+    box.style.cssText = 'box-sizing:border-box;width:calc(100% - 32px);max-width:420px;margin:15vh auto 0;padding:24px;border-radius:12px;border:1px solid var(--border,#ddd);background:var(--surface,#fff);color:var(--text,#141715);font:15px/1.6 var(--font-ui,sans-serif)'
+    title.style.cssText = 'margin:0 0 8px;font-size:18px;font-weight:600'
+    text.style.cssText = 'margin:0'
+    title.textContent = '浏览器版本太旧，打不开这个页面'
+    text.textContent = '请换用手机自带的浏览器或新版 Chrome 打开。如果是在 App 里打开的，点右上角选「在浏览器中打开」。'
+    box.appendChild(title)
+    box.appendChild(text)
+    root.textContent = ''
+    root.appendChild(box)
+  }
+
   addEventListener('load', function () {
+    notice()
     setTimeout(report, 5000)
   })
 })()
