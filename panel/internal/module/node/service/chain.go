@@ -459,6 +459,9 @@ func (s *Service) AddChainMember(ctx context.Context, groupID uuid.UUID, in Chai
 		if !found {
 			return errs.New(errs.NotFound)
 		}
+		if err := s.checkChainExternalGate(ctx, g.EntryNodeID, external); err != nil {
+			return err
+		}
 		var landing model.Node
 		if external == nil {
 			if in.LandingNodeID == g.EntryNodeID {
@@ -573,6 +576,18 @@ func (s *Service) PatchChainMember(ctx context.Context, id uuid.UUID, in ChainMe
 		if external != nil {
 			if cur.ExternalOutbound == nil {
 				return inventoryInvalid("external", "自己的落地不能改成外部落地，删掉后重新加")
+			}
+			if chainExternalNeedsProtoRaw(external) {
+				g, found, err := s.repo.ChainGroupByID(ctx, cur.GroupID, false)
+				if err != nil {
+					return err
+				}
+				if !found {
+					return errs.New(errs.NotFound)
+				}
+				if err := s.checkChainExternalGate(ctx, g.EntryNodeID, external); err != nil {
+					return err
+				}
 			}
 			upd.ExternalOutbound = external
 		}

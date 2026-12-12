@@ -87,6 +87,11 @@ export const NODE_CAPABILITIES = [
     "节点端版本不支持：订阅水印开着时，这台服务器的 Reality 线路照旧下发原 short_id，节点日志认不出是谁的配置（要求服务器上所有在线机器都支持）"
   ],
   [
+    "outbound_proto_v1",
+    "多协议出站（链式外部落地）",
+    "节点端版本不支持：入口节点在这台服务器上的链式组，vless / vmess / trojan / anytls / hysteria2 / tuic 外部落地不会下发（要求服务器上所有在线机器都支持）"
+  ],
+  [
     "users_delta",
     "名单增量",
     "节点端版本不支持：名单每次整份重发，功能正常，只是流量与内存多一些"

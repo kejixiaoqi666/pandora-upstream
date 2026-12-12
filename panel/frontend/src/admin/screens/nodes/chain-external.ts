@@ -1,17 +1,13 @@
 /**
  * 链式组「外部落地」的导入：把粘贴的分享链接或 Clash 配置里的 proxies 转成成员的外部出站（type + settings）。
- * 类型只有入口节点（pdnd/outbound）能拨的 shadowsocks、socks、http（含 HTTPS），与后端 node/service/chain_external.go 同口径；
- * 认得出但入口节点拨不了的协议（vless、vmess、trojan、hysteria2、tuic、anytls…）逐条报出来，不静默丢掉。
+ * 类型只有入口节点（pdnd/outbound）能拨的，与后端 node/service/chain_external.go 同口径：shadowsocks、socks、http（含 HTTPS）
+ * 各版本都行；vless、vmess、trojan、anytls、hysteria2、tuic 在 chain-external-proto.ts，要入口节点端支持多协议出站（后端加成员时把关）。
+ * 认得出但入口节点拨不了的协议（hysteria v1、wireguard、ssr…）逐条报出来，不静默丢掉。
  */
 
-export type ChainExternalType = 'shadowsocks' | 'socks' | 'http'
+import { decodeBase64, endpoint, parseProtoLink, PROTO_SCHEMES, protoFromClash, short, type ChainExternalItem, type ChainExternalType } from './chain-external-proto'
 
-export interface ChainExternalItem {
-  /** 订阅里的线路名（成员名） */
-  name: string
-  type: ChainExternalType
-  settings: Record<string, string | number | boolean>
-}
+export type { ChainExternalItem, ChainExternalType } from './chain-external-proto'
 
 /** 一条解析结果：成功是 item，失败是 error（带原文的前一截，便于对上是哪一条） */
 export type ChainExternalParsed = { item: ChainExternalItem; error?: undefined; source: string } | { item?: undefined; error: string; source: string }
@@ -29,47 +25,35 @@ export const CHAIN_SS_METHODS = [
   '2022-blake3-chacha8-poly1305',
 ] as const
 
-const UNSUPPORTED = ['vless', 'vmess', 'trojan', 'hysteria2', 'hy2', 'hysteria', 'tuic', 'anytls', 'wireguard', 'mieru', 'naive', 'ssr', 'snell']
+const UNSUPPORTED = ['hysteria', 'wireguard', 'wg', 'mieru', 'naive', 'naive+https', 'ssr', 'snell', 'juicity']
 
-export const CHAIN_EXTERNAL_LABEL: Record<ChainExternalType, string> = { shadowsocks: 'Shadowsocks', socks: 'SOCKS5', http: 'HTTP' }
+const SUPPORTED_HINT = '入口节点能拨 Shadowsocks、SOCKS5、HTTP(S)、VLESS、VMess、Trojan、AnyTLS、Hysteria2、TUIC'
+
+export const CHAIN_EXTERNAL_LABEL: Record<ChainExternalType, string> = {
+  shadowsocks: 'Shadowsocks',
+  socks: 'SOCKS5',
+  http: 'HTTP',
+  vless: 'VLESS',
+  vmess: 'VMess',
+  trojan: 'Trojan',
+  anytls: 'AnyTLS',
+  hysteria2: 'Hysteria2',
+  tuic: 'TUIC',
+}
 
 /** 列表里一行外部落地的摘要：「Shadowsocks · a.example:8388」 */
 export function externalSummary(ext: { type: string; settings: Record<string, unknown> }): string {
   const label = CHAIN_EXTERNAL_LABEL[ext.type as ChainExternalType] ?? ext.type
-  const tls = ext.type === 'http' && ext.settings.tls === true ? 'S' : ''
+  const tls = ext.type === 'http' && ext.settings.tls === true ? 'S' : ext.settings.reality_public_key ? '+REALITY' : ''
   const server = String(ext.settings.server ?? '')
   const host = server.includes(':') ? `[${server}]` : server
   return `${label}${tls} · ${host}:${String(ext.settings.server_port ?? '')}`
 }
 
-const short = (s: string) => (s.length > 48 ? `${s.slice(0, 48)}…` : s)
-
-function decodeBase64(s: string): string | null {
-  try {
-    const norm = s.replace(/-/g, '+').replace(/_/g, '/')
-    const bin = atob(norm + '='.repeat((4 - (norm.length % 4)) % 4))
-    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))
-  } catch {
-    return null
-  }
-}
-
-function portOf(raw: unknown): number | null {
-  const n = typeof raw === 'number' ? raw : Number(String(raw ?? '').trim())
-  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : null
-}
-
-function hostOf(raw: string): string {
-  return raw.replace(/^\[|\]$/g, '')
-}
-
 /** 按类型拼成后端收的 settings；缺字段或不合法返回错误文字 */
 function build(name: string, type: ChainExternalType, f: { server: string; port: unknown; method?: string; password?: string; username?: string; tls?: boolean; sni?: string; insecure?: boolean }): ChainExternalItem | string {
-  const server = hostOf(f.server.trim())
-  const port = portOf(f.port)
-  if (!server || /[\s/\\?#@]/.test(server)) return '地址不对'
-  if (port === null) return '端口要在 1 到 65535 之间'
-  const settings: ChainExternalItem['settings'] = { server, server_port: port }
+  const settings = endpoint(f.server, f.port)
+  if (typeof settings === 'string') return settings
   if (type === 'shadowsocks') {
     const method = (f.method ?? '').trim().toLowerCase()
     if (!(CHAIN_SS_METHODS as readonly string[]).includes(method)) return `加密方式不支持：${method || '空'}（只收 AEAD 与 2022 系列）`
@@ -85,15 +69,19 @@ function build(name: string, type: ChainExternalType, f: { server: string; port:
       if (f.insecure) settings.insecure = true
     }
   }
-  return { name: name.trim() || `${server}:${port}`, type, settings }
+  return { name: name.trim() || `${String(settings.server)}:${String(settings.server_port)}`, type, settings }
 }
 
-/** 解析一条分享链接（ss / socks5 / socks / http / https） */
+/** 解析一条分享链接（ss / socks5 / socks / http / https，以及 chain-external-proto.ts 的几种） */
 export function parseExternalLink(raw: string): ChainExternalParsed {
   const source = short(raw)
   const scheme = /^([a-z0-9+.-]+):\/\//i.exec(raw)?.[1]?.toLowerCase() ?? ''
-  if (UNSUPPORTED.includes(scheme)) return { source, error: `入口节点暂不能拨 ${scheme} 出站，只支持 Shadowsocks、SOCKS5、HTTP(S)` }
+  if (UNSUPPORTED.includes(scheme)) return { source, error: `入口节点暂不能拨 ${scheme} 出站，${SUPPORTED_HINT}` }
   if (scheme === 'ss') return parseSS(raw, source)
+  if (PROTO_SCHEMES.includes(scheme)) {
+    const got = parseProtoLink(raw, scheme)
+    return typeof got === 'string' ? { source, error: got } : { source, item: got }
+  }
   if (!['socks5', 'socks', 'http', 'https'].includes(scheme)) return { source, error: '认不出的链接' }
   let u: URL
   try {
@@ -225,7 +213,9 @@ export function fromClash(p: Record<string, string>): ChainExternalParsed {
     const got = build(name, type === 'socks5' ? 'socks' : 'http', { server: p.server ?? '', port: p.port, username: p.username, password: p.password, tls, sni: p.sni, insecure: yes(p['skip-cert-verify']) })
     return typeof got === 'string' ? { source, error: got } : { source, item: got }
   }
-  return { source, error: `入口节点暂不能拨 ${type || '未知'} 出站，只支持 Shadowsocks、SOCKS5、HTTP(S)` }
+  const proto = protoFromClash(p, flowMap)
+  if (proto !== null) return typeof proto === 'string' ? { source, error: proto } : { source, item: proto }
+  return { source, error: `入口节点暂不能拨 ${type || '未知'} 出站，${SUPPORTED_HINT}` }
 }
 
 /** 解析粘贴的整段文本：Clash 配置取 proxies，否则按行当分享链接（整段 BASE64 订阅先解开） */

@@ -8,7 +8,7 @@ import css from './nodes.module.css'
 import { useFailure, useIntentKey, useInvalidateNodes } from './queries'
 
 /**
- * 给链式组导入外部落地：粘贴分享链接（ss:// socks5:// http(s)://，可多行或整段 BASE64 订阅）或 Clash 配置，
+ * 给链式组导入外部落地：粘贴分享链接（ss / socks5 / http(s) / vless / vmess / trojan / anytls / hysteria2 / tuic，可多行或整段 BASE64 订阅）或 Clash 配置，
  * 逐条预览、勾选后逐条加成员。入口节点按填的出站直接拨出，不经我们的落地节点、不建内部链路。
  */
 export function ChainExternalAdd({ group: g, onClose }: { group: ChainGroup; onClose: () => void }) {
@@ -103,7 +103,7 @@ export function ChainExternalAdd({ group: g, onClose }: { group: ChainGroup; onC
             )}
           </div>
         )}
-        <div className={css.faint}>支持 ss://、socks5://、http(s):// 链接（可整段 BASE64 订阅）与 Clash 配置里的 proxies；入口节点暂只能拨 Shadowsocks、SOCKS5、HTTP(S) 出站。</div>
+        <div className={css.faint}>支持 ss、socks5、http(s)、vless、vmess、trojan、anytls、hysteria2、tuic 链接（可整段 BASE64 订阅）与 Clash 配置里的 proxies；只收裸 TCP 承载（ws、grpc 等传输暂不支持），vless 等新协议要入口节点端已升级。</div>
         <div className={css.faint}>外部落地不经我们的落地节点：订阅里一个一条线路，用量照旧在入口按倍率扣；之后可在编辑里改名称和倍率。</div>
       </div>
     </Modal>

@@ -43,6 +43,8 @@ type chainRouteEnv struct {
 	groups  map[uuid.UUID]chainRouteGroup
 	resolve ruleSetResolver
 	gate    func(NodeConfigDoc) string
+	// outboundProto：这台服务器报了 outbound_proto_v1，能下发 vless / vmess / trojan / anytls / hysteria2 / tuic 外部落地
+	outboundProto bool
 }
 
 // chainRouteGroups 读这些入口用到的路由组（只读开关打开的组；没有时不查库）。
@@ -353,6 +355,9 @@ func chainRouteGroupIDs(g ChainGroup) []uuid.UUID {
 // fillChainRouteNotes 给开关开着的组填「为什么没生效」：按入口所在服务器现算一遍配置文档（与下发同一条路径）。
 // 没有开着的组时不查库。
 func (s *Service) fillChainRouteNotes(ctx context.Context, groups []ChainGroup) error {
+	if err := s.fillChainExternalNotes(ctx, groups); err != nil {
+		return err
+	}
 	var entries []uuid.UUID
 	for _, g := range groups {
 		if len(chainRouteGroupIDs(g)) > 0 {

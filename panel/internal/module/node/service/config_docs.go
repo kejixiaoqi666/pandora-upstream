@@ -145,7 +145,8 @@ func (s *Service) serverConfigsBuild(ctx context.Context, serverIDs []uuid.UUID)
 					return resolve(kind, value)
 				}
 				gate := func(d NodeConfigDoc) string { return s.docFeatureProblem(serverID, d.JSON) }
-				bad, routeNotes, err := applyChainSections(docs, entries, s.psk, chainRouteEnv{groups: routeGroups, resolve: serverResolve, gate: gate})
+				bad, routeNotes, err := applyChainSections(docs, entries, s.psk, chainRouteEnv{groups: routeGroups, resolve: serverResolve, gate: gate,
+					outboundProto: s.featureSupported(serverID, FeatureOutboundProto)})
 				if err != nil {
 					return nil, nil, nil, err
 				}

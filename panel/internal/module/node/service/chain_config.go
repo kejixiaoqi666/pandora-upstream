@@ -61,12 +61,18 @@ func applyChainSections(docs []NodeConfigDoc, entries map[uuid.UUID][]repo.Chain
 		outs := make([]any, 0, len(rows))
 		routes := make([]any, 0, len(rows))
 		var failed error
+		var skipped []string
 		for _, r := range rows {
 			tag := "chain-" + strconv.Itoa(r.Code)
 			if r.External != nil {
 				// 外部落地：出站直接用管理员填的（已按 chain_external.go 校验）；坏数据跳过这个成员，别的照常
 				ext := parseChainExternal(r.External)
 				if ext == nil {
+					continue
+				}
+				if chainExternalNeedsProto(ext.Type) && !env.outboundProto {
+					// 入口节点端太旧：跳过这个成员（选它的用户连不上这一条），原因记进 note，别的成员照常
+					skipped = append(skipped, strconv.Itoa(r.Code))
 					continue
 				}
 				members = append(members, map[string]any{"code": r.Code})
@@ -106,6 +112,14 @@ func applyChainSections(docs []NodeConfigDoc, entries map[uuid.UUID][]repo.Chain
 			return nil, nil, err
 		}
 		docs[i] = routed
+		if len(skipped) > 0 {
+			skipNote := chainExternalSkipNote(skipped)
+			if note != "" {
+				note += "；" + skipNote
+			} else {
+				note = skipNote
+			}
+		}
 		if note != "" {
 			notes[docs[i].NodeID] = note
 		}

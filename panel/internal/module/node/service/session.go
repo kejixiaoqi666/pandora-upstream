@@ -56,7 +56,7 @@ const UsersDeltaMax = 5000
 // panelFeatures 是面板支持的可选能力。
 var panelFeatures = []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureRevertV1, FeatureDefenseV1, FeatureHy2Hop,
 	FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT, FeatureBandwidthLimit, FeatureRuleSets,
-	FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureConnLimit, FeatureSniff, FeatureRealitySIDMark}
+	FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureConnLimit, FeatureSniff, FeatureRealitySIDMark, FeatureOutboundProto}
 
 // 会话结束的原因（传输层译成 gRPC 状态码）。
 var (

@@ -70,6 +70,10 @@ const FeatureConnLimit = "conn_limit_v1"
 // FeatureAccess 是 Hello / Welcome 里「能收发访问留证上报」的能力名（docs/pdnd-access-log.md）。
 const FeatureAccess = "access_v1"
 
+// FeatureOutboundProto 是 Hello 里「出站能拨 vless / vmess / trojan / anytls / hysteria2 / tuic」的能力名
+// （outbound 包的客户端出站）。旧节点端不认这几种出站类型，会把整份配置当坏版本，面板据此设门。
+const FeatureOutboundProto = "outbound_proto_v1"
+
 // FeatureRuleSets 是 Hello 里「能收分流规则集（RuleSets 消息、配置文档 rule_sets 与 rule_set 匹配器）」的能力名。
 const FeatureRuleSets = "rule_sets_v1"
 

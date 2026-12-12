@@ -37,7 +37,7 @@ func TestCapabilitiesOf(t *testing.T) {
 	full := byCode(capabilitiesOf(SessionTransportFacts{
 		Features: []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureRevertV1, FeatureDefenseV1, FeatureHy2Hop, FeatureAccessV1,
 			FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT, FeatureBandwidthLimit, FeatureRuleSets,
-			FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureAudit, FeatureConnLimit, FeatureSniff, FeatureRealitySIDMark}, DNSKnown: true,
+			FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureAudit, FeatureConnLimit, FeatureSniff, FeatureRealitySIDMark, FeatureOutboundProto}, DNSKnown: true,
 	}))
 	for code, v := range full {
 		if !v.Supported || v.Reason != "" {

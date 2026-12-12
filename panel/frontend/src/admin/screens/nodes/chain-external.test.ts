@@ -19,7 +19,7 @@ describe('chain external import', () => {
     expect(parseExternalLink('socks5://u:p@b.example:1080#jp').item).toEqual({ name: 'jp', type: 'socks', settings: { server: 'b.example', server_port: 1080, username: 'u', password: 'p' } })
     expect(parseExternalLink('https://c.example?sni=d.example#tls').item?.settings).toEqual({ server: 'c.example', server_port: 443, tls: true, sni: 'd.example' })
     expect(parseExternalLink('http://e.example:8080').item?.name).toBe('e.example:8080')
-    expect(parseExternalLink('vless://uuid@f.example:443').error).toMatch('暂不能拨 vless')
+    expect(parseExternalLink('wireguard://k@f.example:51820').error).toMatch('暂不能拨 wireguard')
     expect(parseExternalLink('socks5://g.example:0').error).toMatch('端口')
   })
 
@@ -33,7 +33,7 @@ describe('chain external import', () => {
       '    server: j.example',
       '    port: 1080',
       '  - name: 台湾',
-      '    type: vmess',
+      '    type: hysteria',
       '    server: t.example',
       '    port: 443',
       'proxy-groups:',
@@ -43,7 +43,7 @@ describe('chain external import', () => {
     const got = parseExternalText(yaml)
     expect(got[0]!.item?.settings).toEqual({ server: 'h.example', server_port: 8388, method: 'aes-128-gcm', password: 'a,b' })
     expect(got[1]!.item).toEqual({ name: '日本', type: 'socks', settings: { server: 'j.example', server_port: 1080 } })
-    expect(got[2]!.error).toMatch('暂不能拨 vmess')
+    expect(got[2]!.error).toMatch('暂不能拨 hysteria')
   })
 
   it('decodes a base64 subscription body and summarises a member', () => {
