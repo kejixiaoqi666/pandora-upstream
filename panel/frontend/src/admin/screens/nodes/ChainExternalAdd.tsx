@@ -79,7 +79,7 @@ export function ChainExternalAdd({ group: g, onClose }: { group: ChainGroup; onC
       <div className={css.stack}>
         <TextArea
           label="分享链接或 Clash 配置"
-          hint="支持 ss://、socks5://、http(s):// 链接（一行一条，或整段 BASE64 订阅），以及 Clash 配置里的 proxies。入口节点暂只能拨 Shadowsocks、SOCKS5、HTTP(S) 出站。"
+          hint="一行一条，或整段订阅"
           rows={6}
           mono
           value={text}
@@ -103,6 +103,7 @@ export function ChainExternalAdd({ group: g, onClose }: { group: ChainGroup; onC
             )}
           </div>
         )}
+        <div className={css.faint}>支持 ss://、socks5://、http(s):// 链接（可整段 BASE64 订阅）与 Clash 配置里的 proxies；入口节点暂只能拨 Shadowsocks、SOCKS5、HTTP(S) 出站。</div>
         <div className={css.faint}>外部落地不经我们的落地节点：订阅里一个一条线路，用量照旧在入口按倍率扣；之后可在编辑里改名称和倍率。</div>
       </div>
     </Modal>

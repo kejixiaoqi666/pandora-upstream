@@ -155,6 +155,9 @@ function Members({ group: g, nodeById, allNodes, entryIds }: { group: ChainGroup
         <Button variant="secondary" busy={add.isPending} disabled={!pick} onClick={() => add.mutate(pick)}>
           加入
         </Button>
+      </div>
+      {/* 导入按钮不放进上面那组：.field-action 只比较输入框与最后一个按钮（浏览器 L4 检查） */}
+      <div>
         <Button variant="text" onClick={() => setImporting(true)}>
           导入外部落地
         </Button>
