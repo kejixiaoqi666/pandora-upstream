@@ -58,6 +58,7 @@ function seed() {
     sel: new Set(),
     lastBatchOpen: null,
   }
+  Object.assign(st, JSON.parse(localStorage.getItem('proto-gc-brand') || '{}'))
   if (S.s === 'rs1' || S.s === 'rs2') {
     addBatch('m', 15, '12-10 09:12')
     addBatch('f', 3, '12-11 20:40')
@@ -89,7 +90,7 @@ function centerHead(active) {
     <button class="btn" id="openSubs">开订阅</button>
     <button class="btn hot" id="openCards" ${st.active ? '' : 'disabled'}>开礼品卡</button>
   </div><div class="muted" style="margin-top:6px">今天还能开 ${st.dailyLimit - st.todayOpened} 份（订阅和礼品卡合计）</div></section>
-  <nav class="tabs"><button class="tab">订阅</button><button class="tab ${active === 'cards' ? 'on' : ''}" data-go="cards">礼品卡</button><button class="tab">统计</button><button class="tab ${active === 'settings' ? 'on' : ''}" data-go="settings">设置</button></nav>`
+  <nav class="tabs"><button class="tab">订阅</button><button class="tab ${active === 'cards' ? 'on' : ''}" data-go="cards">礼品卡</button><button class="tab" data-toast="统计是原来的功能，原型里不演示">统计</button><!-- --><button class="tab ${active === 'settings' ? 'on' : ''}" data-go="settings">设置</button></nav>`
 }
 
 function renderCards() {
@@ -120,7 +121,7 @@ function renderCards() {
       st.sel.size
         ? `<div class="row" style="position:sticky;top:8px;z-index:2;margin:0 0 8px;padding:8px 10px;background:#eef3ef;border-radius:10px;box-shadow:0 4px 12px -6px rgba(0,0,0,.25)">已选 ${st.sel.size} 张<span class="sp"></span>
       <button class="btn sm" id="selReveal" ${st.active && selStock + selOut ? '' : 'disabled'}>取卡密</button>
-      <button class="btn sm danger" id="selRefund" ${st.active && selStock ? '' : 'disabled'}>退款${selStock ? `（${selStock} 张没取出的）` : ''}</button>
+      <button class="btn sm danger" style="margin-left:18px" id="selRefund" ${st.active && selStock ? '' : 'disabled'}>退款${selStock ? `（${selStock} 张没取出的）` : ''}</button>
       <button class="btn sm" id="selClear">取消选择</button></div>`
         : ''
     }
@@ -132,7 +133,7 @@ function renderCards() {
         const when = s === 'used' ? `兑换于 ${c.redeemed}` : s === 'out' ? `取出于 ${c.revealed}` : s === 'void' ? `退款于 ${c.voided}` : `开于 ${c.opened}`
         const act =
           s === 'stock'
-            ? `<button class="btn sm" data-reveal="${c.id}" ${st.active ? '' : 'disabled'}>取出</button><button class="btn sm danger" data-refund="${c.id}" ${st.active ? '' : 'disabled'}>退款</button>`
+            ? `<button class="btn sm" data-reveal="${c.id}" ${st.active ? '' : 'disabled'}>取卡密</button><button class="btn sm danger" data-refund="${c.id}" ${st.active ? '' : 'disabled'}>退款</button>`
             : s === 'out'
               ? `<button class="btn sm" data-reveal="${c.id}" ${st.active ? '' : 'disabled'}>看卡密</button>`
               : ''
@@ -169,6 +170,7 @@ function renderCards() {
   $('#helpBuyer')?.addEventListener('click', () =>
     show(
       `<h2>买家来问怎么办</h2>
+      <p class="muted" style="margin-top:0">兑换页：<span class="mono">https://redeem.example.test/redeem</span></p>
       <dl class="kv"><dt>换手机、链接丢了</dt><dd>让买家打开兑换页，点「找回已兑换的」，用兑换时给他的管理编号和他设的密码找回链接；在那里也能换新链接，让旧手机不能再用。</dd>
       <dt>管理密码忘了</dt><dd>我们没法替他找回，也没法替他改。请他带上卡号末尾和购买记录提交工单，客服核实后处理。</dd>
       <dt>已取出、还没兑换的卡说用不了</dt><dd>先请买家核对是否输错。还不行，提交工单写明卡号末尾，客服核查。</dd></dl>
@@ -195,6 +197,7 @@ function renderCards() {
 }
 function bindCenter() {
   $('#openCards')?.addEventListener('click', openDialog)
+  app.querySelectorAll('[data-toast]').forEach((b) => b.addEventListener('click', () => toast(b.dataset.toast)))
   $('#openSubs')?.addEventListener('click', () => toast('开订阅是原来的功能，原型里不演示'))
   app.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)))
 }
@@ -210,7 +213,7 @@ function openDialog() {
   const left = st.dailyLimit - st.todayOpened
   show(
     `<h2>开礼品卡</h2>
-    <label class="f">套餐<select id="oPlan">${PLANS.map((p) => `<option value="${p.id}">${p.name}（${p.spec}）· 每张 ${yuan(p.price)}</option>`).join('')}</select></label>
+    <label class="f">套餐<select id="oPlan">${PLANS.map((p) => `<option value="${p.id}">${p.name} · 每张 ${yuan(p.price)}</option>`).join('')}</select></label>
     <label class="f">张数<input id="oN" type="number" min="1" max="200" value="10" inputmode="numeric"><small>一次 1–200 张，今天还能开 ${left} 份</small></label>
     <div class="kv"><dt>合计</dt><dd id="oTotal"></dd><dt>开完余额</dt><dd id="oLeft"></dd></div>
     <div class="ok" style="background:#f1f4f1;color:var(--text-2)">卡密永不过期。客户兑换后，第一次在 App 里更新才开始计时。礼品卡不能续费，到期后客户再买一张新卡。</div>
@@ -294,6 +297,7 @@ function refundDialog(cards) {
   const sum = cards.reduce((a, c) => a + c.plan.price, 0)
   show(
     `<h2>退款 ${cards.length} 张</h2>
+    <p class="muted">${[...new Set(cards.map((c) => c.plan.name))].map((n) => `${n} ${cards.filter((c) => c.plan.name === n).length} 张`).join('、')}：尾号 ${cards.map((c) => c.code.slice(-4)).join('、')}</p>
     <p>退回 <b>${yuan(sum)}</b> 到你的余额（开卡时付的钱原数退回）。</p>
     <div class="note">退款后这${cards.length > 1 ? '些' : '张'}卡作废，卡密不能再兑换。</div>
     <div class="row"><span class="sp"></span><button class="btn" data-close>取消</button><button class="btn danger" id="fGo">退款 ${yuan(sum)}</button></div>`,
@@ -317,13 +321,14 @@ function renderSettings() {
     <label class="f">品牌名<input id="sB" maxlength="40" value="${esc(st.brand)}"><small>也是客户 App 里这份订阅显示的名字，最多 40 个字</small></label>
     <label class="f">简介<input id="sT" maxlength="60" value="${esc(st.tagline)}"><small>一句话，最多 60 个字</small></label>
     <label class="f">介绍<textarea id="sI" rows="5" maxlength="500">${esc(st.intro)}</textarea><small>使用说明、售后方式，最多 500 个字。写的网址只显示文字，不能点</small></label>
-    <div class="row"><a class="btn" href="#s=imp&screen=import">看看客户看到的页面</a><span class="sp"></span><button class="btn hot" id="sSave" ${st.active ? '' : 'disabled'}>保存</button></div>
+    <div class="row"><a class="btn" href="#s=imp&screen=import&clean=1">看看客户看到的页面</a><span class="sp"></span><button class="btn hot" id="sSave" ${st.active ? '' : 'disabled'}>保存</button></div>
   </section>`
   bindCenter()
   $('#sSave')?.addEventListener('click', () => {
     st.brand = $('#sB').value.trim()
     st.tagline = $('#sT').value.trim()
     st.intro = $('#sI').value.trim()
+    localStorage.setItem('proto-gc-brand', JSON.stringify({ brand: st.brand, tagline: st.tagline, intro: st.intro }))
     toast('已保存')
   })
 }
@@ -417,7 +422,7 @@ function renderRedeemDone() {
     `<section class="card"><div class="ok" role="status"><b>兑换成功</b>。原卡密已失效。</div>
     <h2><span class="stepnum">1</span>把订阅链接添加到 App</h2>
     <div class="linkbox" id="lk">${esc(x.link)}</div>
-    <div class="row" style="margin:10px 0 4px"><button class="btn hot" id="dCopy">复制链接</button><a class="btn" href="#s=imp&screen=import">一键添加到 App</a></div>
+    <div class="row" style="margin:10px 0 4px"><button class="btn hot" id="dCopy">复制链接</button><a class="btn" href="#s=imp&screen=import&clean=1">添加到 App</a></div>
     <p class="muted">没装 App 或一键添加没反应：复制链接，在 App 里选「从剪贴板导入」。</p>
     <p class="muted">${x.plan.name} · ${x.plan.spec}。App 第一次连上后才开始计时。</p>
     <h2 style="margin-top:18px"><span class="stepnum">2</span>保存管理编号</h2>
@@ -440,15 +445,17 @@ function renderManage() {
       `<section class="card"><div class="muted">管理编号 <span class="mono">${m.id}</span></div>
       <dl class="kv"><dt>套餐</dt><dd>${a.plan.name}</dd><dt>状态</dt><dd>${a.pending ? '还没开始计时（App 第一次连上后开始）' : '可用到 01-12 21:05'}</dd><dt>流量</dt><dd>${a.pending ? '100 GB 未用' : '已用 12.4 GB / 100 GB'}</dd></dl>
       <h2 style="margin-top:12px">订阅链接</h2><div class="linkbox">${esc(a.link)}</div>
-      <div class="row" style="margin-top:10px"><button class="btn hot" id="mCopy">复制链接</button><a class="btn" href="#s=imp&screen=import">一键添加到 App</a></div>
-      <p class="muted">换手机：在新手机的 App 里添加这条链接就行，旧手机照常能用。</p>
+      <div class="row" style="margin-top:10px"><button class="btn hot" id="mCopy">复制链接</button><a class="btn" href="#s=imp&screen=import&clean=1">添加到 App</a></div>
+      <p class="muted">换手机：在新手机的 App 里添加这条链接就行。</p>
+      <div class="row" style="margin-top:6px"><button class="btn sm" id="mTxt">下载保存（TXT）</button></div>
       <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
-      <h2>链接被别人知道了？</h2><p class="muted" style="margin-top:0">换一条新链接，旧链接马上失效，所有设备都要重新添加新链接。</p>
+      <h2>手机丢了，或链接被别人知道了？</h2><p class="muted" style="margin-top:0">换一条新链接，旧链接马上失效：丢了的手机、别人的设备都不能再用。你自己的设备要重新添加新链接。</p>
       <button class="btn danger" id="mRot">换新链接</button>
       <p style="margin:14px 0 0"><button class="btn sm" id="mOut">退出</button></p></section>`,
       'manage',
     )
     $('#mCopy').addEventListener('click', () => toast('已复制订阅链接'))
+    $('#mTxt').addEventListener('click', () => toast('已下载 订阅凭证.txt（新链接）'))
     $('#mOut').addEventListener('click', () => ((rdState.mg = null), renderManage()))
     $('#mRot').addEventListener('click', () =>
       show(
@@ -459,7 +466,7 @@ function renderManage() {
             a.link = 'https://sub.example.test/s/n' + Math.random().toString(36).slice(2, 8)
             saveRedeem()
             dlg.close()
-            toast('已换新链接，旧链接已失效。请在 App 里重新添加。')
+            toast('已换新链接，旧链接已失效。请重新添加到 App，并重新下载保存。')
             renderManage()
           }),
       ),
