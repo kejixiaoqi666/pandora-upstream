@@ -15,6 +15,13 @@ describe('chain external import: multi-protocol outbounds', () => {
     }
   })
 
+  it('rejects security requirements that would disappear after normalization', () => {
+    expect(parseExternalLink(`vless://${ID}@v.example?security=reality&pbk=%20&sni=%20`).error).toMatch('公钥')
+    expect(parseExternalLink(`vless://${ID}@v.example?security=reality&pbk=${PK}&sni=%20`).error).toMatch('sni')
+    const pinned = btoa(JSON.stringify({ add: 'm.example', id: ID, port: 443, tls: 'tls', pinnedPeerCertificateChainSha256: 'pin' }))
+    expect(parseExternalLink(`vmess://${pinned}`).error).toMatch('不认识的字段')
+  })
+
   it('parses vless reality / tls links and rejects other transports', () => {
     const r = parseExternalLink(`vless://${ID}@v.example:443?type=tcp&security=reality&sni=www.example.com&fp=chrome&pbk=${PK}&sid=ab12&flow=xtls-rprx-vision#%E6%97%A5%E6%9C%AC`)
     expect(r.item).toEqual({

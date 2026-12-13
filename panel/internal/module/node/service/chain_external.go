@@ -154,7 +154,7 @@ func validateChainExternal(in ChainExternal) (string, error) {
 				return "", chainExternalErr(fmt.Sprintf("外部落地的 %s 太长或含非法字符", k))
 			}
 			if s == "" {
-				if required {
+				if required || k == "reality_public_key" {
 					return "", chainExternalErr(fmt.Sprintf("外部落地缺少 %s", k))
 				}
 				delete(m, k)

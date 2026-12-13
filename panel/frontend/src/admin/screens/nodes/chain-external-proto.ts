@@ -126,9 +126,9 @@ function buildProto(name: string, type: ChainExternalType, f: ProtoFields): Chai
     if (f.fingerprint) st.fingerprint = f.fingerprint.toLowerCase()
   }
   if (reality) {
-    if (!f.publicKey) return 'REALITY 缺少公钥（pbk）'
-    if (!f.sni) return 'REALITY 缺少 sni'
-    st.reality_public_key = f.publicKey
+    if (!f.publicKey?.trim()) return 'REALITY 缺少公钥（pbk）'
+    if (!f.sni?.trim()) return 'REALITY 缺少 sni'
+    st.reality_public_key = f.publicKey.trim()
     if (f.shortId) st.reality_short_id = f.shortId
   }
   if (type === 'vless' && f.flow) {
@@ -161,6 +161,9 @@ function vmessLink(raw: string): ChainExternalItem | string {
   } catch {
     return 'vmess 链接解不开'
   }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return 'vmess 链接解不开'
+  const known = ['v', 'ps', 'add', 'port', 'id', 'aid', 'scy', 'net', 'type', 'host', 'path', 'tls', 'sni', 'alpn', 'fp']
+  if (Object.keys(j).some((k) => !known.includes(k) && !insecureKeys.includes(k.toLowerCase()))) return '有入口节点不认识的字段，不能导入'
   const s = (k: string) => (j[k] === undefined || j[k] === null ? '' : String(j[k]))
   if (s('type') && s('type') !== 'none') return '伪装类型暂不支持'
   return buildProto(s('ps'), 'vmess', {

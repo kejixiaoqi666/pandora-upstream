@@ -50,6 +50,7 @@ func TestValidateChainExternal(t *testing.T) {
 		{"未知 flow", ChainExternal{"vless", json.RawMessage(`{"server":"a","server_port":1,"uuid":"0f8e2a54-1b2c-4d3e-8f9a-0b1c2d3e4f5a","flow":"xtls-rprx-direct","tls":true}`)}, "flow"},
 		{"传输方式", ChainExternal{"vless", json.RawMessage(`{"server":"a","server_port":1,"uuid":"0f8e2a54-1b2c-4d3e-8f9a-0b1c2d3e4f5a","network":"ws"}`)}, "不认识"},
 		{"reality 缺 sni", ChainExternal{"vless", json.RawMessage(`{"server":"a","server_port":1,"uuid":"0f8e2a54-1b2c-4d3e-8f9a-0b1c2d3e4f5a","reality_public_key":"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"}`)}, "sni"},
+		{"reality 公钥空白", ChainExternal{"vless", json.RawMessage(`{"server":"a","server_port":1,"uuid":"0f8e2a54-1b2c-4d3e-8f9a-0b1c2d3e4f5a","reality_public_key":" ","sni":" "}`)}, "reality_public_key"},
 		{"reality 公钥短", ChainExternal{"vless", json.RawMessage(`{"server":"a","server_port":1,"uuid":"0f8e2a54-1b2c-4d3e-8f9a-0b1c2d3e4f5a","reality_public_key":"AQID","sni":"x"}`)}, "32 字节"},
 		{"reality 与 tls", ChainExternal{"vless", json.RawMessage(`{"server":"a","server_port":1,"uuid":"0f8e2a54-1b2c-4d3e-8f9a-0b1c2d3e4f5a","reality_public_key":"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA","sni":"x","tls":true}`)}, "二选一"},
 		{"short_id 奇数位", ChainExternal{"trojan", json.RawMessage(`{"server":"a","server_port":1,"password":"p","reality_public_key":"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA","sni":"x","reality_short_id":"abc"}`)}, "short_id"},
