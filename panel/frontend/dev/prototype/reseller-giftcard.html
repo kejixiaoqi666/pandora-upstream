@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>分销礼品卡原型</title>
+<!-- 原型：分销礼品卡（功能来源 PR #228，决策见 12-13「分销礼品卡 决策调研」）。地址 #s=<场景>&screen=<页>&clean=1 -->
+<style>
+  :root {
+    --bg: #f4f5f2; --sh: 20, 40, 30; --ink: #141715; --text-2: #5f655f; --text-3: #8d928d;
+    --tint: #dfe8e1; --tint-line: #b4c8ba; --deep: #1f3d2b; --act: #2c5a3f; --mark: #4cbb72;
+    --line: rgba(var(--sh), 0.1); --warn: #7a5000; --warn-bg: #fbf1dc; --danger: #a3283a; --danger-bg: #f9e4e6;
+    --ok-bg: #e3f2e7; --sans: -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+    --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); }
+  button { font: inherit; }
+  .bar { position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; background: #222; color: #ddd; font-size: 12px; }
+  .bar select { font-size: 12px; }
+  .clean .bar { display: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 80px; }
+  .narrow { max-width: 460px; }
+  h1 { font-size: 22px; margin: 4px 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  .sub { color: var(--text-2); font-size: 14px; margin: 0 0 16px; }
+  .card { background: #fff; border-radius: 16px; padding: 18px; box-shadow: 0 0 0 1px var(--line), 0 12px 30px -22px rgba(var(--sh), .4); margin: 0 0 14px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .sp { flex: 1; }
+  .btn { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; border-radius: 11px; background: #fff; box-shadow: 0 0 0 1px var(--tint-line); font-weight: 600; font-size: 14px; }
+  .btn:hover { background: var(--tint); }
+  .btn:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+  .btn.hot { background: linear-gradient(180deg, #2c5a3f, #1f3d2b); color: #fff; box-shadow: 0 0 0 1px #10251a; }
+  .btn.danger { color: var(--danger); box-shadow: 0 0 0 1px #e4b5bc; }
+  .btn.full { display: flex; width: 100%; }
+  .btn[disabled] { opacity: .45; cursor: not-allowed; }
+  .btn.sm { padding: 6px 11px; font-size: 13px; border-radius: 9px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 6px 0 16px; overflow-x: auto; }
+  .tab { all: unset; cursor: pointer; padding: 10px 12px; color: var(--text-2); font-weight: 600; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .tab.on { color: var(--ink); border-color: var(--act); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
+  .chip { all: unset; cursor: pointer; padding: 5px 11px; border-radius: 999px; background: #fff; box-shadow: 0 0 0 1px var(--line); font-size: 13px; }
+  .chip.on { background: var(--deep); color: #fff; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .t-stock { background: var(--tint); color: var(--deep); }
+  .t-out { background: var(--warn-bg); color: var(--warn); }
+  .t-used { background: #e6ecf7; color: #2a4a86; }
+  .t-void { background: #eee; color: #777; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--text-3); font-weight: 500; font-size: 12.5px; padding: 6px 6px; border-bottom: 1px solid var(--line); }
+  td { padding: 9px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .mono { font-family: var(--mono); letter-spacing: .02em; }
+  .muted { color: var(--text-2); font-size: 13px; }
+  .note { padding: 10px 12px; border-radius: 11px; background: var(--warn-bg); color: var(--warn); font-size: 13.5px; margin: 10px 0; }
+  .ok { padding: 10px 12px; border-radius: 11px; background: var(--ok-bg); color: var(--deep); font-size: 13.5px; margin: 10px 0; }
+  .err { padding: 10px 12px; border-radius: 11px; background: var(--danger-bg); color: var(--danger); font-size: 13.5px; margin: 10px 0; }
+  label.f { display: block; margin: 0 0 12px; font-size: 13.5px; color: var(--text-2); }
+  label.f input, label.f select, label.f textarea { display: block; width: 100%; margin-top: 5px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--tint-line); font: inherit; color: var(--ink); background: #fff; }
+  label.f small { display: block; color: var(--text-3); margin-top: 4px; }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; margin: 8px 0 14px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; margin: 8px 0; }
+  .kv dt { color: var(--text-2); }
+  .kv dd { margin: 0; }
+  .big { font-size: 26px; font-weight: 700; }
+  .codebox { font-family: var(--mono); font-size: 14px; background: #f6f8f6; border-radius: 10px; padding: 10px 12px; max-height: 240px; overflow: auto; white-space: pre; box-shadow: inset 0 0 0 1px var(--line); }
+  .linkbox { font-family: var(--mono); font-size: 13px; word-break: break-all; background: #f6f8f6; border-radius: 10px; padding: 10px 12px; box-shadow: inset 0 0 0 1px var(--line); }
+  dialog { border: 0; border-radius: 18px; padding: 20px; width: min(440px, calc(100vw - 24px)); box-shadow: 0 30px 80px -30px rgba(0,0,0,.5); }
+  dialog::backdrop { background: rgba(10, 20, 15, .35); }
+  .stepnum { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--deep); color: #fff; font-size: 12px; align-items: center; justify-content: center; margin-right: 6px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1d2a22; color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; display: none; z-index: 99; }
+  .seg { display: flex; background: #e8ece8; border-radius: 12px; padding: 3px; margin: 0 0 16px; }
+  .seg button { all: unset; cursor: pointer; flex: 1; text-align: center; padding: 8px; border-radius: 9px; font-weight: 600; font-size: 14px; color: var(--text-2); }
+  .seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .imp-brand { font-size: 24px; font-weight: 800; margin: 0; }
+  .imp-tag { color: var(--text-2); margin: 2px 0 14px; }
+  .imp-intro { white-space: pre-wrap; font-size: 14px; color: var(--ink); background: #f6f8f6; border-radius: 12px; padding: 12px; }
+  .clist { list-style: none; margin: 0; padding: 0; }
+  .crow { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+  .cmain { flex: 1; min-width: 0; }
+  .cact { display: flex; gap: 6px; flex: none; }
+  .tag { white-space: nowrap; }
+  @media (max-width: 520px) { .hide-sm { display: none; } main { padding: 14px 12px 80px; } }
+</style>
+</head>
+<body>
+<div class="bar">
+  原型 · 场景 <select id="sSel"></select> 页 <select id="pSel"></select>
+  <span>（clean=1 隐藏此栏）</span>
+</div>
+<main id="app"></main>
+<dialog id="dlg"></dialog>
+<div class="toast" id="toast" role="status"></div>
+<script type="module" src="./reseller-giftcard.js"></script>
+</body>
+</html>
