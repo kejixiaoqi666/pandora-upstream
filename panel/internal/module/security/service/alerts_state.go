@@ -13,9 +13,11 @@ type alertTallies struct {
 	// cloudQ 是还没归类的放行来源（alerts_cloud.go）：订阅热路径只非阻塞入队，满了就丢；告警循环里再归类、计数。
 	// nil（没经 New 构造）时入队一律走丢弃分支
 	cloudQ chan cloudPull
+	// cloudPending 是判定放行、等订阅入口确认下发的机房来源候选（alerts_cloud.go），零值可用
+	cloudPending cloudPendingSet
 }
 
-// cloudPull 是一次放行的订阅拉取的来源，等后台归类。
+// cloudPull 是一次已下发订阅的拉取的来源，等后台归类。
 type cloudPull struct {
 	addr netip.Addr
 	ip   string

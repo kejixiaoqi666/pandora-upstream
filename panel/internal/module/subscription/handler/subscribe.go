@@ -128,6 +128,7 @@ func (h *Handler) subscribe(c *gin.Context) {
 	if res.ETag != "" {
 		c.Header("ETag", res.ETag)
 	}
+	h.notePulled(c)
 	if res.NotModified {
 		c.Status(http.StatusNotModified)
 		return

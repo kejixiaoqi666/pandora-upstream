@@ -84,6 +84,8 @@ type Guard interface {
 	CheckPull(ctx context.Context, ip, userAgent, token string) string
 	// NoteDenied 记一次令牌不存在或已失效的拉取（猜链接检测用）
 	NoteDenied(ctx context.Context, ip, token string)
+	// NotePulled 记一次真把订阅下发出去的拉取（200 / 304）；机房来源告警只认这一种，令牌无效的不告
+	NotePulled(ctx context.Context, ip, token string)
 	// NoteProbe 记一次打到订阅路径形状上的探测（前缀不是订阅前缀），只统计净化后的路径（探测路径统计用）
 	NoteProbe(ctx context.Context, ip, ua, rawPath string)
 }
@@ -284,6 +286,14 @@ func (h *Handler) noteDenied(c *gin.Context) {
 			return
 		}
 		h.guard.NoteDenied(c.Request.Context(), reqmeta.From(c.Request.Context()).IP, service.TrimTokenExt(c.Param("token")))
+	}
+}
+
+// notePulled 告诉防御中心这次拉取真下发了订阅（机房来源告警只认这种）。
+func (h *Handler) notePulled(c *gin.Context) {
+	if h.guard != nil {
+		ctx := c.Request.Context()
+		h.guard.NotePulled(ctx, reqmeta.From(ctx).IP, service.TrimTokenExt(c.Param("token")))
 	}
 }
 

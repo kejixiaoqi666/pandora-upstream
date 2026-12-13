@@ -633,6 +633,7 @@ func (g *blockGuard) Check(_ context.Context, _, _, _, token string) string  { r
 func (g *blockGuard) CheckPull(_ context.Context, _, _, token string) string { return g.decide(token) }
 func (g *blockGuard) NoteDenied(context.Context, string, string)             {}
 func (g *blockGuard) NoteProbe(context.Context, string, string, string)      {}
+func (g *blockGuard) NotePulled(context.Context, string, string)             {}
 
 // 拉黑的令牌加上客户端扩展名（.yaml、.json）也照样被拦：交给防御中心的令牌与认证一样先去掉扩展名，
 // 否则黑名单、每令牌额度与泄露检测按哈希算，加个扩展名就成了另一个令牌。
@@ -680,6 +681,47 @@ func TestImportClosedNotCountedAsGuess(t *testing.T) {
 		w := do(e, http.MethodGet, "/a1b2c3d4e5f6/"+tok, "")
 		if w.Code != http.StatusNotFound || g.denied != c.denied {
 			t.Fatalf("%v：状态 %d，猜令牌计数 %d，想要 404 与 %d", c.err, w.Code, g.denied, c.denied)
+		}
+	}
+}
+
+// pullCounter 记防御中心收到几次「真下发了订阅」与收到的令牌。
+type pullCounter struct {
+	blockGuard
+	pulled []string
+}
+
+func (g *pullCounter) NotePulled(_ context.Context, _, token string) {
+	g.pulled = append(g.pulled, token)
+}
+
+// 只有真把订阅下发出去（200 / 304）才报 NotePulled（机房来源告警只认这种）；令牌无效、导入窗外、拉取出错都不报。
+func TestNotePulledOnlyOnDelivery(t *testing.T) {
+	tok := strings.Repeat("ab", 16)
+	ok := service.PullResult{Body: []byte("x"), ContentType: "text/plain; charset=utf-8"}
+	for _, c := range []struct {
+		name   string
+		res    service.PullResult
+		err    error
+		code   int
+		pulled int
+	}{
+		{"下发 200", ok, nil, http.StatusOK, 1},
+		{"未变 304", service.PullResult{NotModified: true, ETag: `"e"`}, nil, http.StatusNotModified, 1},
+		{"令牌无效", service.PullResult{}, service.ErrPullDenied, http.StatusNotFound, 0},
+		{"导入窗外", service.PullResult{}, service.ErrImportClosed, http.StatusNotFound, 0},
+		{"拉取出错", service.PullResult{}, errors.New("boom"), http.StatusNotFound, 0},
+	} {
+		g := &pullCounter{}
+		gin.SetMode(gin.TestMode)
+		e := gin.New()
+		e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
+		h := New(&deliverySvc{pullRes: c.res, pullErr: c.err}, nil, 0)
+		h.UseGuard(g)
+		h.RegisterRoot(e)
+		w := do(e, http.MethodGet, "/a1b2c3d4e5f6/"+tok+".yaml", "")
+		if w.Code != c.code || len(g.pulled) != c.pulled || (c.pulled == 1 && g.pulled[0] != tok) {
+			t.Fatalf("%s：状态 %d，NotePulled %v，想要 %d 与 %d 次（令牌去掉扩展名）", c.name, w.Code, g.pulled, c.code, c.pulled)
 		}
 	}
 }

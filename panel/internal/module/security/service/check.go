@@ -196,9 +196,10 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 		}
 	}
 	if reason == "" {
-		// 阿里云 / 腾讯云 / 华为云机房拉到了订阅、又没命中任何规则：提醒管理员看一眼（alerts_cloud.go）
+		// 阿里云 / 腾讯云 / 华为云机房来拉、又没命中任何规则：先记成候选，等订阅入口真把订阅下发了（NotePulled）才算数、才提醒；
+		// 令牌不存在或已失效的拉取（爬虫撞上两段路径、猜链接）拿不到订阅，不告（alerts_cloud.go）
 		if pull && hash != "" && !allowed {
-			s.noteCloudPull(lc, ip)
+			s.markCloudPull(lc, ip, hash)
 		}
 		// 脚本类 UA 拉订阅：照常放行，只记一条观察（UA 可伪造，不拦、不预警）
 		if pull && hash != "" && !allowed && !uaTrusted {
