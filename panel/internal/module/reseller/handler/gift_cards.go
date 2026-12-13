@@ -96,6 +96,8 @@ type giftCardDTO struct {
 	RevealedAt *string `json:"revealed_at"`
 	RedeemedAt *string `json:"redeemed_at"`
 	VoidedAt   *string `json:"voided_at"`
+	// UnitPrice 是开卡时这张的实付（整数分；退款原数退回）
+	UnitPrice int64 `json:"unit_price"`
 }
 
 type giftCardsResponse struct {
@@ -127,12 +129,18 @@ func (h *Handler) giftCards(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	var cc cents
 	out := giftCardsResponse{Items: make([]giftCardDTO, 0, len(page.Items)), Total: page.Total, Counts: page.Counts, Prefix: page.Prefix, RedeemURL: page.RedeemURL}
 	for _, it := range page.Items {
 		out.Items = append(out.Items, giftCardDTO{
-			ID: it.ID.String(), PlanID: it.PlanID.String(), PlanName: it.PlanName, Tail: it.Tail, Status: it.Status,
+			UnitPrice: cc.of(it.UnitPrice),
+			ID:        it.ID.String(), PlanID: it.PlanID.String(), PlanName: it.PlanName, Tail: it.Tail, Status: it.Status,
 			CreatedAt: it.CreatedAt.UTC().Format(time.RFC3339), RevealedAt: optTime(it.RevealedAt), RedeemedAt: optTime(it.RedeemedAt), VoidedAt: optTime(it.VoidedAt),
 		})
+	}
+	if cc.err != nil {
+		httpx.Fail(c, errs.Wrap(errs.Internal, cc.err))
+		return
 	}
 	httpx.OK(c, out)
 }

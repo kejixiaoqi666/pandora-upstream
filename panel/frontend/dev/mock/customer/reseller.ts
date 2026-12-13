@@ -78,13 +78,16 @@ interface Application {
   reviewed_at: string | null
 }
 
-interface ResellerState {
+export interface ResellerState {
   enabled: boolean
   /** '' = 还不是分销商 */
   status: '' | 'active' | 'suspended'
   brand: string
   telegram: string
   customLines: string[]
+  /** 品牌简介与介绍（礼品卡兑换后的导入页显示） */
+  tagline: string
+  intro: string
   discountBP: number
   dailyLimit: number
   openedToday: number
@@ -129,6 +132,8 @@ function seed(): ResellerState {
     brand: '',
     telegram: '',
     customLines: [],
+    tagline: '',
+    intro: '',
     discountBP: 2000,
     dailyLimit: 200,
     openedToday: 0,
@@ -173,7 +178,7 @@ function seed(): ResellerState {
 }
 
 const states = new WeakMap<CustomerState, ResellerState>()
-function rs(userId: string): ResellerState {
+export function rs(userId: string): ResellerState {
   const base = customerState(userId)
   let s = states.get(base)
   if (!s) {
@@ -235,13 +240,13 @@ function linkAccounts(r: ResellerState, only?: readonly string[]): number {
 
 const unlinkedOf = (r: ResellerState) => r.subs.filter((s) => !s.account && !s.ended).length
 
-const unitPrice = (retail: number, bp: number) => Math.trunc((retail * (10000 - Math.min(Math.max(bp, 0), 9000))) / 10000)
+export const unitPrice = (retail: number, bp: number) => Math.trunc((retail * (10000 - Math.min(Math.max(bp, 0), 9000))) / 10000)
 
-const DISABLED = '分销暂未开放'
+export const DISABLED = '分销暂未开放'
 const NOT_RESELLER = '你还不是分销商，先提交申请'
 const SUSPENDED = '你的分销资格已暂停，请联系客服'
 
-class Refuse extends Error {
+export class Refuse extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
@@ -253,7 +258,7 @@ class Refuse extends Error {
 }
 const refuseResult = (e: Refuse) => ({ status: e.status, body: { error: { code: e.code, message: e.message, ...(e.fields ? { fields: e.fields } : {}), request_id: randomUUID().slice(0, 8) } } })
 
-function requireActive(r: ResellerState) {
+export function requireActive(r: ResellerState) {
   if (r.status === '') throw new Refuse(403, 'forbidden', NOT_RESELLER)
   if (r.status !== 'active') throw new Refuse(403, 'forbidden', SUSPENDED)
 }
@@ -275,7 +280,7 @@ function previewOf(s: ResellerSub): DestroyPreview {
 }
 
 /** 写接口统一外壳：Refuse 转错误信封；4xx 前不改状态（幂等只重放 2xx） */
-async function run(fn: () => { status: number; body?: unknown } | Promise<{ status: number; body?: unknown }>) {
+export async function run(fn: () => { status: number; body?: unknown } | Promise<{ status: number; body?: unknown }>) {
   try {
     return await fn()
   } catch (e) {
@@ -300,6 +305,8 @@ export const reseller: MockModule = {
         brand_name: isReseller ? r.brand : '',
         telegram_url: isReseller ? r.telegram : '',
         custom_lines: isReseller ? r.customLines : [],
+        tagline: isReseller ? r.tagline : '',
+        intro: isReseller ? r.intro : '',
         discount_bp: r.discountBP,
         daily_limit: r.dailyLimit,
         balance: isReseller ? customerState(ctx.user.userId).balance : 0,

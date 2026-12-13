@@ -17,6 +17,7 @@ import { wallet } from './wallet.ts'
 import { boost } from './boost.ts'
 import { reset } from './reset.ts'
 import { reseller } from './reseller.ts'
+import { resellerGift } from './reseller-gift.ts'
 
 export const CUSTOMER_MODULES: readonly MockModule[] = [
   overview,
@@ -37,4 +38,5 @@ export const CUSTOMER_MODULES: readonly MockModule[] = [
   boost,
   subdomains,
   reseller,
+  resellerGift,
 ]

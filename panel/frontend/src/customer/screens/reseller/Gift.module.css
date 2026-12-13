@@ -1,0 +1,98 @@
+/* 分销中心「礼品卡」标签与弹层 */
+
+/* 勾选后的操作条：卡多时滚动也一直在上面 */
+.bar {
+  position: sticky;
+  top: var(--space-8);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin: var(--space-12) 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-control);
+  background: var(--brand-tint);
+  box-shadow: var(--shadow);
+}
+
+.bar > span {
+  flex: 1;
+  font-size: var(--fs-body-sm);
+}
+
+.list {
+  margin: var(--space-8) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) 0;
+  border-top: 1px solid var(--border);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+}
+
+.acts {
+  display: flex;
+  flex: none;
+  gap: var(--space-8);
+}
+
+.codes {
+  max-height: 320px;
+  margin: var(--space-12) 0 0;
+  padding: var(--space-12);
+  overflow: auto;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm);
+  user-select: all;
+  white-space: pre;
+}
+
+.help {
+  margin: var(--space-8) 0 0;
+  font-size: var(--fs-body-sm);
+}
+
+.help dt {
+  margin-top: var(--space-12);
+  font-weight: var(--fw-semibold);
+}
+
+.help dd {
+  margin: var(--space-4) 0 0;
+  color: var(--text-2);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .acts {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* 说明、查找、筛选、全选竖着排，间距同表单 */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}

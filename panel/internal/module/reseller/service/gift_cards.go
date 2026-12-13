@@ -320,6 +320,7 @@ type GiftCardItem struct {
 	RevealedAt *time.Time
 	RedeemedAt *time.Time
 	VoidedAt   *time.Time
+	UnitPrice  decimal.Decimal
 }
 
 // GiftCardPage 是卡列表的一页，带各状态的张数与当前的卡密前缀。
@@ -343,8 +344,14 @@ func (s *Service) GiftCards(ctx context.Context, q GiftCardQuery) (GiftCardPage,
 	default:
 		return GiftCardPage{}, errs.Invalid(map[string]string{"status": "状态只能是 stock、revealed、redeemed、voided"})
 	}
-	tail := strings.ToUpper(strings.Join(strings.Fields(q.Tail), ""))
-	if utf8.RuneCountInString(tail) > giftTailLen {
+	// 与卡密规整同口径：只留字母数字、转大写，取最后 4 位（前端 gift-logic.ts 的 giftTailQuery 同样做）
+	tail := strings.Map(func(r rune) rune {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return -1
+	}, strings.ToUpper(q.Tail))
+	if len(tail) > giftTailLen {
 		tail = tail[len(tail)-giftTailLen:]
 	}
 	if q.Limit <= 0 || q.Limit > GiftCardPageMax {
@@ -379,7 +386,7 @@ func (s *Service) GiftCards(ctx context.Context, q GiftCardQuery) (GiftCardPage,
 		out.Total = r.Total
 		out.Items = append(out.Items, GiftCardItem{
 			ID: r.ID, PlanID: r.PlanID, PlanName: names[r.PlanID], Tail: r.CodeTail, Status: r.Status,
-			CreatedAt: r.CreatedAt, RevealedAt: r.RevealedAt, RedeemedAt: r.RedeemedAt, VoidedAt: r.VoidedAt,
+			CreatedAt: r.CreatedAt, RevealedAt: r.RevealedAt, RedeemedAt: r.RedeemedAt, VoidedAt: r.VoidedAt, UnitPrice: r.UnitPrice,
 		})
 	}
 	return out, nil

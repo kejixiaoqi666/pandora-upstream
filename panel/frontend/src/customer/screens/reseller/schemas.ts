@@ -102,3 +102,58 @@ export const statsSchema = z.object({
   days: z.array(statsTotalsSchema.extend({ date: z.string() })),
 })
 export type ResellerStats = z.output<typeof statsSchema>
+
+// ---- 礼品卡（Go reseller handler gift_cards.go）----
+
+// 卡的状态：stock 没取出（能退款）、revealed 已取出未兑换、redeemed 已兑换（归客户）、voided 已退款
+export const giftStatusSchema = z.enum(['stock', 'revealed', 'redeemed', 'voided'])
+export type GiftStatus = z.output<typeof giftStatusSchema>
+
+// GET v1/me/reseller/gift-cards：列表只有卡号末尾 4 位；redeem_url 是兑换页地址，分销专用域名没配时为空串
+export const giftCardsSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      plan_id: z.string(),
+      plan_name: z.string(),
+      tail: z.string(),
+      status: giftStatusSchema,
+      created_at: z.string(),
+      revealed_at: z.string().nullable(),
+      redeemed_at: z.string().nullable(),
+      voided_at: z.string().nullable(),
+      unit_price: z.number().int(),
+    }),
+  ),
+  total: z.number().int(),
+  counts: z.record(z.string(), z.number().int()),
+  prefix: z.string(),
+  redeem_url: z.string(),
+})
+export type GiftCardPage = z.output<typeof giftCardsSchema>
+export type GiftCard = GiftCardPage['items'][number]
+
+// GET v1/me/reseller/gift-card-batches：开卡记录（金额整数分），各状态现在的张数
+export const giftBatchesSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      plan_id: z.string(),
+      plan_name: z.string(),
+      count: z.number().int(),
+      unit_price: z.number().int(),
+      total: z.number().int(),
+      created_at: z.string(),
+      stock: z.number().int(),
+      revealed: z.number().int(),
+      redeemed: z.number().int(),
+      voided: z.number().int(),
+    }),
+  ),
+  total: z.number().int(),
+})
+export type GiftBatch = z.output<typeof giftBatchesSchema>['items'][number]
+
+export const giftOpenedSchema = z.object({ batch_id: z.string(), count: z.number().int(), unit_price: z.number().int(), total: z.number().int() })
+export const giftRevealedSchema = z.object({ cards: z.array(z.object({ id: z.string(), code: z.string() })) })
+export const giftRefundedSchema = z.object({ count: z.number().int(), total: z.number().int() })

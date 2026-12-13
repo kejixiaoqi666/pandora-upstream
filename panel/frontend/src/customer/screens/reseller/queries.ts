@@ -14,6 +14,12 @@ import {
   resellerListSchema,
   rotatedSchema,
   statsSchema,
+  giftBatchesSchema,
+  giftCardsSchema,
+  giftOpenedSchema,
+  giftRefundedSchema,
+  giftRevealedSchema,
+  type GiftStatus,
   type ResellerItem,
   type ListState,
 } from './schemas'
@@ -257,5 +263,81 @@ export function usePauseLink() {
     mutationFn: ({ id, pause }: { id: string; pause: boolean }) =>
       api.post(`v1/me/reseller/subscriptions/${encodeURIComponent(id)}/${pause ? 'pause' : 'resume'}`, noContent),
     onSettled: () => void client.invalidateQueries({ queryKey: LIST_KEY }),
+  })
+}
+
+// ---- 礼品卡 ----
+// 开卡、退款动钱，挂了幂等（reseller_gift_open / reseller_gift_refund）；取卡密不挂（响应里有完整卡密，不能录进幂等表）。
+
+const GIFT_KEY = ['customer', 'reseller', 'gift'] as const
+export const GIFT_PAGE = 200
+
+export function useGiftCards(filter: { status: GiftStatus | ''; tail: string }, enabled: boolean) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...GIFT_KEY, 'cards', filter],
+    queryFn: ({ signal }) =>
+      api.get('v1/me/reseller/gift-cards', giftCardsSchema, {
+        query: { limit: GIFT_PAGE, ...(filter.status ? { status: filter.status } : {}), ...(filter.tail ? { tail: filter.tail } : {}) },
+        signal,
+      }),
+    enabled,
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useGiftBatches(enabled: boolean) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...GIFT_KEY, 'batches'],
+    queryFn: ({ signal }) => api.get('v1/me/reseller/gift-card-batches', giftBatchesSchema, { query: { limit: 50 }, signal }),
+    enabled,
+  })
+}
+
+/** 动卡的写之后：卡列表、开卡记录；动钱的另刷总览与余额 */
+function useAfterGift(money: boolean) {
+  const client = useQueryClient()
+  const after = useAfterMoney()
+  return () => {
+    void client.invalidateQueries({ queryKey: GIFT_KEY })
+    if (money) after()
+  }
+}
+
+export function useGiftOpen() {
+  const api = useApi()
+  const after = useAfterGift(true)
+  return useMutation({
+    mutationFn: ({ body, key }: { body: { plan_id: string; price_id: string; count: number }; key: string }) =>
+      api.post('v1/me/reseller/gift-cards/open', giftOpenedSchema, { body, idempotencyKey: key }),
+    onSettled: after,
+  })
+}
+
+export function useGiftReveal() {
+  const api = useApi()
+  const after = useAfterGift(false)
+  return useMutation({
+    mutationFn: (ids: string[]) => api.post('v1/me/reseller/gift-cards/reveal', giftRevealedSchema, { body: { ids } }),
+    onSettled: after,
+  })
+}
+
+export function useGiftRefund() {
+  const api = useApi()
+  const after = useAfterGift(true)
+  return useMutation({
+    mutationFn: ({ ids, key }: { ids: string[]; key: string }) => api.post('v1/me/reseller/gift-cards/refund', giftRefundedSchema, { body: { ids }, idempotencyKey: key }),
+    onSettled: after,
+  })
+}
+
+export function useSetIntro() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { tagline: string; intro: string }) => api.post('v1/me/reseller/intro', noContent, { body }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: RESELLER_KEY, exact: true }),
   })
 }

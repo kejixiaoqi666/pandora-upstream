@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -146,6 +147,28 @@ func TestResellerGiftCardPath(t *testing.T) {
 	}](t, body)
 	if st != http.StatusOK || page.Total != 3 || page.Counts["stock"] != 3 || page.RedeemURL != "https://rsub.example.test/redeem" {
 		t.Fatalf("卡列表 %d %s", st, body)
+	}
+
+	// 按卡号末尾查找：输入里的横线、小写与前缀都不影响（与兑换的规整同口径）
+	var tailA string
+	s.scan(`SELECT code_tail FROM reseller_gift_cards WHERE id = ?`, []any{a}, &tailA)
+	st, body = s.api(s.pub, e.resTok, http.MethodGet, "/v1/me/reseller/gift-cards?tail="+url.QueryEscape("x-"+strings.ToLower(tailA)), "")
+	found := decode[struct {
+		Items []struct {
+			ID        string `json:"id"`
+			UnitPrice int64  `json:"unit_price"`
+		} `json:"items"`
+	}](t, body)
+	if st != http.StatusOK || len(found.Items) < 1 || found.Items[0].UnitPrice != unit {
+		t.Fatalf("按末尾找卡 %d %s", st, body)
+	}
+	if !slices.ContainsFunc(found.Items, func(it struct {
+		ID        string `json:"id"`
+		UnitPrice int64  `json:"unit_price"`
+	}) bool {
+		return it.ID == a
+	}) {
+		t.Fatalf("按末尾 %s 没找到卡", tailA)
 	}
 
 	// 礼品卡的订阅不出现在分销订阅列表里，旧入口对它一律当作不存在
@@ -377,7 +400,8 @@ func TestResellerGiftCardRaces(t *testing.T) {
 				t.Fatalf("同一人的两次兑换给了不同的结果：%s / %s", prev, r.body)
 			}
 			winners[i%2] = r.body
-		case http.StatusConflict:
+		case http.StatusConflict, http.StatusUnauthorized:
+			// 输家：同时到的回卡密用不了，后到的（卡已兑换）回管理密码不对
 		default:
 			t.Fatalf("并发兑换回 %d %s", r.st, r.body)
 		}

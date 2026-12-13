@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -133,7 +134,9 @@ type GiftCardRow struct {
 	RevealedAt *time.Time `gorm:"column:revealed_at"`
 	RedeemedAt *time.Time `gorm:"column:redeemed_at"`
 	VoidedAt   *time.Time `gorm:"column:voided_at"`
-	Total      int        `gorm:"column:total"`
+	// UnitPrice 是开卡时这张的实付（退款原数退回）
+	UnitPrice decimal.Decimal `gorm:"column:unit_price"`
+	Total     int             `gorm:"column:total"`
 }
 
 // GiftCards 列 owner 名下的卡（新开的在前），走 reseller_gift_cards_owner_idx。
@@ -150,7 +153,7 @@ func (r *Repo) GiftCards(ctx context.Context, owner uuid.UUID, f GiftCardFilter)
 	args = append(args, f.Limit, f.Offset)
 	var out []GiftCardRow
 	err := r.d.Conn(ctx).Raw(`SELECT c.id, b.plan_id, c.code_tail, `+giftStatusSQL+` AS status, c.created_at,
-		       c.revealed_at, c.redeemed_at, c.voided_at, count(*) OVER () AS total
+		       c.revealed_at, c.redeemed_at, c.voided_at, c.unit_price, count(*) OVER () AS total
 		  FROM reseller_gift_cards c JOIN reseller_gift_card_batches b ON b.id = c.batch_id
 		 WHERE c.reseller_id = ?`+cond+`
 		 ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?`, args...).Scan(&out).Error

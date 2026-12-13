@@ -12,6 +12,9 @@ import css from './Reseller.module.css'
 import { LinksSheet, OpenSheet } from './OpenSheets'
 import { BrandSheet, CustomLinesSheet, TelegramSheet } from './SettingsSheets'
 import { SubsTab } from './SubsTab'
+import { GiftTab } from './GiftTab'
+import { GiftOpenSheet } from './GiftSheets'
+import { IntroSheet } from './SettingsSheets'
 
 // 分销中心（#/reseller）：还不是分销商时是申请；是分销商时是总览（余额、折扣、今天还能开几份、各状态份数）、
 // 批量开、按链接续费、名下分销订阅列表（勾选续费、详情弹窗、重置链接、先预估再销毁）。
@@ -98,13 +101,13 @@ function Apply({ me }: { me: ResellerMe }) {
 // ---------------------------------------------------------------------------
 // 分销商的中心：顶上一张总览卡（余额、开、续），下面三个标签：订阅（默认，天天用）、统计、设置（品牌名、TG 群）
 // ---------------------------------------------------------------------------
-type Tab = 'subs' | 'stats' | 'settings'
+type Tab = 'subs' | 'gift' | 'stats' | 'settings'
 
 function Center({ me }: { me: ResellerMe }) {
   const active = me.status === 'active'
   const canSell = active && me.enabled
   const [tab, setTab] = useState<Tab>('subs')
-  const [sheet, setSheet] = useState<'open' | 'links' | 'brand' | 'tg' | 'lines' | null>(null)
+  const [sheet, setSheet] = useState<'open' | 'gift' | 'links' | 'brand' | 'tg' | 'lines' | 'intro' | null>(null)
   const [exporting, setExporting] = useState<ExportSource | null>(null)
   // 今天还能开：每日上限减去今天已开的（统计的 today.opened 与开通时数上限同口径：站点时区今天的新开份数）
   const stats = useResellerStats(true)
@@ -140,6 +143,9 @@ function Center({ me }: { me: ResellerMe }) {
           </Btn>
           <Btn tone="soft" disabled={!canSell} onClick={() => setSheet('links')}>
             按链接续费
+          </Btn>
+          <Btn tone="soft" disabled={!canSell} onClick={() => setSheet('gift')}>
+            开礼品卡
           </Btn>
         </div>
         <dl className={css.facts}>
@@ -177,6 +183,7 @@ function Center({ me }: { me: ResellerMe }) {
         onChange={setTab}
         items={[
           { value: 'subs', label: '我卖出的订阅' },
+          { value: 'gift', label: '礼品卡' },
           { value: 'stats', label: '统计' },
           { value: 'settings', label: '设置' },
         ]}
@@ -184,6 +191,7 @@ function Center({ me }: { me: ResellerMe }) {
 
       <div role="tabpanel" id={`reseller-${tab}`} aria-labelledby={`reseller-tab-${tab}`}>
         {tab === 'subs' && <SubsTab me={me} total={total} onExport={setExporting} />}
+        {tab === 'gift' && <GiftTab me={me} onOpen={() => setSheet('gift')} />}
         {tab === 'stats' && <StatsPanel />}
         {tab === 'settings' && (
           <Rows className={css.settings}>
@@ -198,12 +206,19 @@ function Center({ me }: { me: ResellerMe }) {
             ) : (
               <Row icon="link" title="自定义线路" sub="暂停期间不显示，也不能改" value={me.custom_lines.length ? `${me.custom_lines.length} 条` : '不显示'} />
             )}
+            {active ? (
+              <Row icon="edit" title="简介与介绍" sub="客户兑换礼品卡后的订阅页显示" value={me.tagline || me.intro ? '已填' : '不显示'} onClick={() => setSheet('intro')} />
+            ) : (
+              <Row icon="edit" title="简介与介绍" sub="暂停期间不显示，也不能改" value={me.tagline || me.intro ? '已填' : '不显示'} />
+            )}
           </Rows>
         )}
       </div>
 
       <OpenSheet open={sheet === 'open'} onClose={() => setSheet(null)} me={me} onOpened={(ids, sum) => setExporting({ kind: 'batch', ids, total: sum })} />
       <ExportSheet source={exporting} onClose={() => setExporting(null)} />
+      <GiftOpenSheet open={sheet === 'gift'} onClose={() => setSheet(null)} me={me} left={left} />
+      <IntroSheet open={sheet === 'intro'} onClose={() => setSheet(null)} tagline={me.tagline} intro={me.intro} />
       <LinksSheet open={sheet === 'links'} onClose={() => setSheet(null)} />
       <BrandSheet open={sheet === 'brand'} onClose={() => setSheet(null)} current={me.brand_name} />
       <TelegramSheet open={sheet === 'tg'} onClose={() => setSheet(null)} current={me.telegram_url} />

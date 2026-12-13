@@ -1,9 +1,10 @@
 // 分销中心「设置」里的品牌名、TG 群链接、自定义线路弹层（从 index.tsx 拆出）
 
 import { useState } from 'react'
-import { Input, useToast } from '../../../ui'
+import { Input, TextArea, useToast } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
-import { useSetBrand, useSetCustomLines, useSetTelegram } from './queries'
+import { useSetBrand, useSetCustomLines, useSetIntro, useSetTelegram } from './queries'
+import { INTRO_MAX, TAGLINE_MAX } from './gift-logic'
 import { BRAND_MAX, CUSTOM_LINE_MAX, CUSTOM_LINES_MAX, TG_MAX, customLinesBody } from './logic'
 import css from './Reseller.module.css'
 
@@ -183,6 +184,78 @@ export function CustomLinesSheet({ open, onClose, current }: { open: boolean; on
             error={i === 0 ? (error ?? undefined) : undefined}
           />
         ))}
+      </div>
+    </Sheet>
+  )
+}
+
+export function IntroSheet({ open, onClose, tagline, intro }: { open: boolean; onClose: () => void; tagline: string; intro: string }) {
+  const toast = useToast()
+  const save = useSetIntro()
+  const [t, setT] = useState(tagline)
+  const [body, setBody] = useState(intro)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  // 每次打开从当前值开始
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setT(tagline)
+      setBody(intro)
+      setErrors({})
+    }
+  }
+
+  function submit() {
+    save.mutate(
+      { tagline: t.trim(), intro: body.trim() },
+      {
+        onSuccess: () => {
+          toast('已保存')
+          onClose()
+        },
+        onError: (e) => {
+          const f = (e as { fields?: Record<string, string> }).fields
+          setErrors(f && Object.keys(f).length > 0 ? f : { form: e.message || '没保存成，请稍后再试' })
+        },
+      },
+    )
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="简介与介绍"
+      dismissible={!save.isPending}
+      actions={
+        <>
+          <Btn tone="soft" onClick={onClose}>
+            取消
+          </Btn>
+          <Btn busy={save.isPending} onClick={submit}>
+            保存
+          </Btn>
+        </>
+      }
+    >
+      <div className={css.form}>
+        <p className={css.p}>客户兑换礼品卡后、用浏览器打开订阅链接时看到的页面上显示这些内容，不填就不显示。改了以后，已经卖出的卡也显示新内容。</p>
+        <Input label="简介" hint={`一句话，最多 ${TAGLINE_MAX} 字`} value={t} maxLength={TAGLINE_MAX} onChange={(e) => setT(e.target.value)} error={errors.tagline} />
+        <TextArea
+          label="介绍"
+          hint={`使用说明、售后方式，最多 ${INTRO_MAX} 字。写的网址只显示文字，不能点`}
+          rows={5}
+          value={body}
+          maxLength={INTRO_MAX}
+          onChange={(e) => setBody(e.target.value)}
+          error={errors.intro}
+        />
+        {errors.form && (
+          <p className={css.error} role="alert">
+            {errors.form}
+          </p>
+        )}
       </div>
     </Sheet>
   )
