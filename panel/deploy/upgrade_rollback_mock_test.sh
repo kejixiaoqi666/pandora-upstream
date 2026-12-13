@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# upgrade.sh 出事时的自动发现与自动回滚（install 的观察窗口与自动回滚、观察窗口之后的守护期、自动回滚退不动迁移时不停服）。
+# upgrade.sh 出事时的自动发现与自动回滚（install 的观察窗口与自动回滚、稳定检查之后的后台严重故障检测、自动回滚退不动迁移时不停服）。
 # 桩在 upgrade_mock_lib.sh。每个场景断言应有的样子，失败时打印实际状态；对着 2026-12-08 之前的 upgrade.sh
 # （UPGRADE_SH=<那一版> bash upgrade_rollback_mock_test.sh）七个全红，这就是撤掉修复后的对照。
 # 场景（括号里是修之前的样子）：
 #   A install 装上的新版起来以后 readyz 503：应自动回到上一版（修之前：报「install 完成」，坏着）
 #   B install 中途迁移失败（真 install.sh 先停服再迁移）：应退掉已跑的迁移、回到上一版、服务在跑（修之前：停着服退出）
 #   C install 回滚要退的迁移被 Down 守卫拦住（同 00220 有退款先到的挂账案）：不能留着停服，应把服务起回来、退出码 3
-#   D upgrade 观察窗口（5 分钟）之后才开始崩溃重启，这一版验证过只换程序：守护期里应自动回滚（修之前：报成功，一直崩）
+#   D upgrade 两次稳定检查之后才开始崩溃重启，这一版验证过只换程序：后台检测应自动回滚（修之前：报成功，一直崩）
 #   E 同 D，但这一版回滚要退迁移：不自动退迁移（会丢数据），退出码 3 交运维（修之前：报成功）
-#   F 同 D，这一版没有迁移：守护期里自动回滚
+#   F 同 D，这一版没有迁移：后台检测自动回滚
+#   U 后台检测不占发布锁等待（锁被占退出码 4、下一分钟接着判）；旧检测不动后来的版本；装着的程序变了就作废
+#   V install 之后的后台检测：迁移没变跑上一版的 install.sh 回去；要退迁移就新版留着（3）
+#   W 取样之后、拿锁之前后来的部署换了版、记下了自己的检测：旧检测只作废自己，新部署的检测记录、计数与定时器都不动
 #   G upgrade 的自动回滚要退的迁移被 Down 守卫拦住：不能留着停服，应把服务起回来；起回来仍不健康不算恢复（修之前：停着服退出）
 #   K 升级中途被杀（断电、单元被杀，还没起新版）：upgrade.sh resume 回到快照（可以退迁移），服务在跑、开机自启恢复
 #   L 升级在观察期被杀（新版就绪过）：resume 不退迁移、不换程序，把新版起着、冻结 paused 等值班判
@@ -47,7 +50,7 @@ reset_install() { # 现在装着 v1（迁移 3），安装记录是同一份 ins
   realistic_install "$T/v1"
   cp "$T/v1/SHA256SUMS" "$SB/opt/pandora/install.sha256"
 }
-install_to() { local tree="$1"; shift; run PANDORA_UPGRADE_TREE="$tree" PANDORA_UPGRADE_GUARD_SECONDS=4 "$@" bash "$UP" install; }
+install_to() { local tree="$1"; shift; run PANDORA_UPGRADE_TREE="$tree" "$@" bash "$UP" install; }
 
 # A
 reset_install
@@ -74,30 +77,99 @@ echo "C 实际：$(state "$rc")"
 check C '回滚退不动迁移时不留着停服：把这一版的 install.sh 再跑一遍（单元与程序同一版）、服务在跑、退出码 3' \
   test "$rc/$([ -f "$T/running" ] && echo up)/$(grep -cx 'install v3.0.0' "$T/order.log")" = 3/up/2
 
-upgrade_guard() { local tree="$1"; shift; run PANDORA_UPGRADE_TREE="$tree" PANDORA_UPGRADE_GUARD_SECONDS=6 "$@" bash "$UP" upgrade; }
-# D：观察窗口 2 次检查（两个服务，第 1–6 次查 NRestarts），之后才崩
+# D–F：就绪后两次稳定检查就结束（退出码 0），之后才崩：交给后台检测（定时器每分钟一次 upgrade.sh monitor <id>）
+st="$SB/var/lib/pandora-upgrade"
+# D：观察窗口之后才崩，验证过只换程序
 reset
 make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0 LATECRASH=6
-rc=0; upgrade_guard "$T/v2" || rc=$?
+rc=0; upgrade_to "$T/v2" PANDORA_UPGRADE_UNIT=pandora-upgrade-D || rc=$?
+check D '升级两次检查过了就成功（退出码 0）、起了后台检测定时器、部署结果 ok' \
+  test "$rc/$(grep -c 'pandora-upgrade-monitor-' "$T/monitor-run.log")/$(sed -n 's/^result=//p' "$st/results/pandora-upgrade-D")" = 0/1/ok
+id="$(monitor_id)"
+rc=0; monitor_once "$id" || rc=$?
 echo "D 实际：$(state "$rc")；重启次数 $(cat "$T/restarts" 2>/dev/null || echo 0)"
-check D '窗口之后才崩、验证过只换程序：守护期里自动回滚，只换程序（程序 3、库留在 5、退出码 2）' \
-  test "$rc/$(bin_max)/$(db_top)/$([ -f "$T/running" ] && echo up)" = 2/3/5/up
+check D '后台检测发现重启：只换程序回到 v1（程序 3、库留在 5、退出码 2），冻结 rolled-back，结果另记在 -monitor、部署的 ok 不被覆盖' \
+  test "$rc/$(bin_max)/$(db_top)/$([ -f "$T/running" ] && echo up)/$(sed -n 's/^kind=//p' "$st/freeze")/$(sed -n 's/^result=//p' "$st/results/pandora-upgrade-D-monitor")/$(sed -n 's/^result=//p' "$st/results/pandora-upgrade-D")" \
+  = 2/3/5/up/rolled-back/rolled-back/ok
+rc=0; monitor_once "$id" || rc=$?
+check D '回滚之后同一个检测再跑：已作废，什么都不动' test "$rc/$(bin_max)/$(db_top)" = 0/3/5
 
-# E
+# E：同 D，回滚要退迁移：不退（库留在 5），新版留着、冻结 rollback-failed，退出码 3
 reset
 make_tree "$T/v2" v2.0.0 5 LATECRASH=6
-rc=0; upgrade_guard "$T/v2" || rc=$?
+rc=0; upgrade_to "$T/v2" || rc=$?
+rc=0; monitor_once "$(monitor_id)" || rc=$?
 echo "E 实际：$(state "$rc")"
-check E '窗口之后才崩、回滚要退迁移：不自动退（库留在 5），退出码 3 交运维' \
-  test "$rc/$(db_top)" = 3/5
+check E '后台检测发现崩溃、回滚要退迁移：不退、新版留着、退出码 3' \
+  test "$rc/$(bin_max)/$(db_top)/$(grep -c 'migrate down' "$T/out")/$(sed -n 's/^kind=//p' "$st/freeze")" = 3/5/5/0/rollback-failed
 
-# F
+# F：同 D，这一版没有迁移：后台检测自动回滚
 reset
 make_tree "$T/v2" v2.0.0 3 LATECRASH=6
-rc=0; upgrade_guard "$T/v2" || rc=$?
+rc=0; upgrade_to "$T/v2" || rc=$?
+rc=0; monitor_once "$(monitor_id)" || rc=$?
 echo "F 实际：$(state "$rc")"
-check F '窗口之后才崩、没有迁移：守护期里自动回滚（退出码 2）' \
-  test "$rc/$([ -f "$T/running" ] && echo up)" = 2/up
+check F '后台检测发现崩溃、没有迁移：自动回滚（退出码 2）' test "$rc/$(bin_max)/$([ -f "$T/running" ] && echo up)" = 2/3/up
+
+# U：后台检测不占发布锁等待；旧的检测不动后来的版本
+reset
+make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
+upgrade_to "$T/v2" || true
+id2="$(monitor_id)"
+rc=0; monitor_once "$id2" || rc=$?
+check U '健康时一次取样：退出码 0、什么都不动、检测还在' test "$rc/$(bin_max)/$([ -f "$st/monitor.env" ] && echo on)" = 0/5/on
+# 发布锁被别的变更拿着：确认了故障也不等，退出码 4，什么都不动，计数留给下一分钟
+make_bin "$SB/opt/pandora/bin/pandora" 5 LOGINBAD
+sed -i "s/^bin=.*/bin=$(sha256sum "$SB/opt/pandora/bin/pandora" | cut -c1-64)/" "$st/monitor.env"
+monitor_once "$id2" PANDORA_UPGRADE_SIGNAL_GRACE=0 || true
+mkdir -p "$SB/run"
+( exec 8>"$SB/run/pandora-upgrade.lock"; flock 8; touch "$T/locked"; sleep 30 ) & lpid=$!
+for i in $(seq 1 50); do [ -f "$T/locked" ] && break; sleep 0.1; done
+t0=$SECONDS; rc=0; monitor_once "$id2" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
+kill "$lpid" 2>/dev/null || true; wait "$lpid" 2>/dev/null || true; rm -f "$T/locked"
+check U '锁被占时确认了也不等锁（退出码 4、几秒内返回），什么都不动、检测还在' \
+  test "$rc/$(( SECONDS - t0 < 10 ))/$(db_top)/$([ -f "$st/freeze" ] && echo frozen)/$([ -f "$st/monitor.env" ] && echo on)" = 4/1/5//on
+rc=0; monitor_once "$id2" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
+check U '锁放了，下一分钟接着判、回到 v1（退出码 2）' test "$rc/$(bin_max)/$(db_top)" = 2/3/5
+# 旧检测：之后又升了别的版本（装着的程序换了），旧 id 的检测只作废自己，不回滚后来的版本
+reset
+make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
+upgrade_to "$T/v2" || true
+old="$(monitor_id)"
+make_tree "$T/v3" v3.0.0 6 SWAPFROM=v2.0.0 LOGINBAD
+upgrade_to "$T/v3" || true
+rc=0; monitor_once "$old" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
+monitor_once "$old" PANDORA_UPGRADE_SIGNAL_GRACE=0 || true
+check U '旧检测遇上后来的版本：退出码 0、程序与库都不动、新的检测还在' \
+  test "$rc/$(bin_max)/$(db_top)/$([ "$(sed -n 's/^id=//p' "$st/monitor.env")" != "$old" ] && echo newer)" = 0/6/6/newer
+# 检测盯的这一版被手动换掉（id 还在但程序不同）：作废、不动
+sed -i "s/^bin=.*/bin=0000/" "$st/monitor.env"
+rc=0; monitor_once "$(monitor_id)" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
+check U '装着的程序与检测记下的不同：作废、什么都不动' test "$rc/$(bin_max)/$([ -f "$st/monitor.env" ] && echo on)" = 0/6/
+
+# V：install 后台检测：回滚包还在、库在上一版最高号，回到上一版（不退迁移）；要退迁移就新版留着
+reset_install
+make_tree "$T/v3" v3.0.0 3 UNIT2; realistic_install "$T/v3"
+rc=0; install_to "$T/v3" || rc=$?
+make_bin "$SB/opt/pandora/bin/pandora" 3 UNIT2 LOGINBAD
+sed -i "s/^bin=.*/bin=$(sha256sum "$SB/opt/pandora/bin/pandora" | cut -c1-64)/" "$st/monitor.env"
+id="$(monitor_id)"
+monitor_once "$id" PANDORA_UPGRADE_SIGNAL_GRACE=0 || true
+rc=0; monitor_once "$id" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
+echo "V 实际：$(state "$rc")"
+check V 'install 之后后台检测确认故障、迁移没变：跑上一版的 install.sh 回到 v1（退出码 2）' \
+  test "$rc/$(grep -cx 'install v1.0.0' "$T/order.log")/$(sed -n 's/^kind=//p' "$st/freeze")" = 2/1/rolled-back
+reset_install
+make_tree "$T/v3" v3.0.0 5 UNIT2; realistic_install "$T/v3"
+install_to "$T/v3" || true
+make_bin "$SB/opt/pandora/bin/pandora" 5 UNIT2 LOGINBAD
+sed -i "s/^bin=.*/bin=$(sha256sum "$SB/opt/pandora/bin/pandora" | cut -c1-64)/" "$st/monitor.env"
+id="$(monitor_id)"
+monitor_once "$id" PANDORA_UPGRADE_SIGNAL_GRACE=0 || true
+rc=0; monitor_once "$id" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
+echo "V 实际：$(state "$rc")"
+check V 'install 之后确认故障、回去要退迁移：不退（库留在 5）、新版留着、退出码 3' \
+  test "$rc/$(db_top)/$(grep -c 'migrate down' "$T/out")/$(sed -n 's/^kind=//p' "$st/freeze")" = 3/5/0/rollback-failed
 
 # G：upgrade 观察窗口里不健康，这一版没验证过只换程序，自动回滚要退的迁移被 Down 守卫拦住
 reset
@@ -149,11 +221,10 @@ check H 'PANDORA_UPGRADE_NO_ROLLBACK=1：装上、发现不健康、不自动回
 # 每次结束都有 deploy.sh 读的结论行
 check '结论行' '最后一行是「结论：失败」' test "$(tail -n 1 "$T/out" | sed 's/.*结论：/结论：/')" = '结论：失败'
 
-st="$SB/var/lib/pandora-upgrade"
 # 在后台起一次升级，等到 <条件> 成立后整组杀掉（kill -9：不跑任何收尾，同断电）
 kill_upgrade_when() { # <条件命令> <upgrade 的环境变量…>
   local cond="$1" pid i; shift
-  setsid env PATH="$T/bin:$PATH" PANDORA_UPGRADE_SANDBOX="$SB" PANDORA_UPGRADE_WATCH_INTERVAL=1 PANDORA_UPGRADE_GUARD_SECONDS=0 \
+  setsid env PATH="$T/bin:$PATH" PANDORA_UPGRADE_SANDBOX="$SB" PANDORA_UPGRADE_WATCH_INTERVAL=1 \
     "$@" bash "$UP" upgrade >"$T/out.bg" 2>&1 &
   pid=$!
   for i in $(seq 1 100); do eval "$cond" && break; /bin/sleep 0.2; done
@@ -277,6 +348,44 @@ rc=0; run bash "$UP" resume || rc=$?
 echo "T 实际：$(state "$rc")"
 check T '快照不在：resume 用装着的程序起回来、冻结 rollback-failed、删续做记录、退出码 3' \
   test "$rc/$([ -f "$T/running" ] && echo up)/$(sed -n 's/^kind=//p' "$st/freeze")/$([ -f "$st/journal" ] && echo j)" = 3/up/rollback-failed/
+
+# W：取样确认之后、拿锁之前，后来的一次部署（v3）已换上并记下了它自己的检测：旧检测拿到锁后只作废自己，
+#    不删新部署的 monitor.env 与计数、不停它的定时器，程序与库都不动。假 flock 在拿锁那一刻把面板机换成那次部署之后的样子
+real_flock="$(command -v flock)"
+cat >"$T/bin/flock" <<FL
+#!/usr/bin/env bash
+if [ -f "$T/swap-on-lock" ]; then rm -f "$T/swap-on-lock"; bash "$T/swap.sh"; fi
+exec "$real_flock" "\$@"
+FL
+chmod 0755 "$T/bin/flock"
+race() { # <旧检测走哪一路：act（确认了故障）| stale（装着的程序已与记下的不同）>
+  reset
+  make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
+  upgrade_to "$T/v2" || true
+  old="$(monitor_id)"
+  make_bin "$SB/opt/pandora/bin/pandora" 5 LOGINBAD
+  if [ "$1" = act ]; then
+    sed -i "s/^bin=.*/bin=$(sha256sum "$SB/opt/pandora/bin/pandora" | cut -c1-64)/" "$st/monitor.env"
+    monitor_once "$old" PANDORA_UPGRADE_SIGNAL_GRACE=0 || true
+  fi
+  make_tree "$T/v3" v3.0.0 6 SWAPFROM=v2.0.0
+  printf 'id=20991231T000000Z-1\nkind=upgrade\nunit=pandora-upgrade-new\nversion=v3.0.0\nbin=%s\nrestarts=0\nfreeze=\nuntil=4102444800\n' \
+    "$(sha256sum "$T/v3/bin/pandora" | cut -c1-64)" >"$T/new-monitor.env"
+  printf 'id=20991231T000000Z-1\nREADY=0\nPROG_ERR=0\nONLINE_PROG=0\nEXT=0\nPROBE=1\nMONEY=0\n' >"$T/new-monitor-state"
+  cat >"$T/swap.sh" <<SW
+cp "$T/v3/bin/pandora" "$SB/opt/pandora/bin/pandora"
+cp "$T/v3/deploy/release-artifact.env" "$SB/opt/pandora/release.env"
+cp "$T/new-monitor.env" "$st/monitor.env"; cp "$T/new-monitor-state" "$st/monitor-state"
+SW
+  touch "$T/swap-on-lock"; : >"$T/ops.log"
+  rc=0; monitor_once "$old" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
+  check W "$1：拿锁时已换成后来的部署：旧检测退出码 0、新部署的检测记录与计数原样、新定时器没被停、程序库不动、没冻结" \
+    test "$rc/$([ ! -f "$T/swap-on-lock" ] && echo swapped)/$(cmp -s "$T/new-monitor.env" "$st/monitor.env" && echo same)/$(cmp -s "$T/new-monitor-state" "$st/monitor-state" && echo same)/$(grep -c 'pandora-upgrade-monitor-20991231\|pandora-upgrade-monitor-\*' "$T/ops.log")/$(grep -c "stop pandora-upgrade-monitor-$old.timer" "$T/ops.log")/$(bin_max)/$(db_top)/$([ -f "$st/freeze" ] && echo frozen)" \
+    = "0/swapped/same/same/0/1/6/5/"
+}
+race act
+race stale
+rm -f "$T/bin/flock"
 
 printf '%s\n' "${results[@]}"
 exit "$FAILED"

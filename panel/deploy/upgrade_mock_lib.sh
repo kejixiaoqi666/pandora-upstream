@@ -31,7 +31,8 @@ case "\$1" in
       for i in \$(seq 1 80); do printf '{"level":"error","ts":"%s","msg":"新的崩溃 %d"}\\n' "\$(date +%Y-%m-%dT%H:%M:%S.000%z)" "\$i"; done >>"$T/sb/var/log/pandora/serve.log"
     fi
     if grep -q ONLINEDROP "\$bin"; then echo 5 >"$T/online"; else echo 10 >"$T/online"; fi ;;
-  stop) [ ! -f "$T/stop_fail" ] || exit 1; echo stop >>"$T/order.log"; rm -f "$T/running" ;;
+  # 后台检测的定时器（pandora-upgrade-monitor-*）：只记下来，不碰两个服务
+  stop) case "\$*" in *pandora-upgrade-monitor*) exit 0 ;; esac; [ ! -f "$T/stop_fail" ] || exit 1; echo stop >>"$T/order.log"; rm -f "$T/running" ;;
   is-active) [ -f "$T/running" ] ;;
   show)
     case "\$*" in
@@ -88,6 +89,11 @@ cat >"$T/bin/runuser" <<'EOF'
 [ "$1 $2 $3" = "-u pandora --" ] || { echo "bad runuser args: $*" >&2; exit 9; }
 [ "${PANDORA_DATABASE_MIGRATION_URL:-}" = postgres://pandora_owner:test-only@127.0.0.1/pandora ] || { echo 'no migration url' >&2; exit 9; }
 shift 3; exec "$@"
+EOF
+# 假 systemd-run：只记下起后台检测定时器的命令行（用例自己按记下的 id 调 upgrade.sh monitor <id>）
+cat >"$T/bin/systemd-run" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$T/monitor-run.log"
 EOF
 # 假 nginx：缺省的面板机上有 nginx（用例 26 换成不含它的 PATH）
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/nginx"
@@ -266,7 +272,7 @@ chmod 0755 "$T/psql.sh"
 
 SB="$T/sb"
 reset() {
-  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,online,marker-seen,health.log,nodeport_down,alt.login,alt.online,probe.hdr,probe.argv}
+  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,online,marker-seen,health.log,nodeport_down,alt.login,alt.online,probe.hdr,probe.argv,monitor-run.log}
   mkdir -p "$SB/etc/pandora" "$SB/opt/pandora/deploy" "$SB/opt/pandora/pdnd-dist"
   : >"$SB/etc/pandora/config.yaml"
   printf 'PANDORA_DATABASE_URL=postgres://pandora_app:x@127.0.0.1/pandora\nPANDORA_SECRETS_OPS_TOKEN=test-only-ops-token-0123456789abcdef\n' >"$SB/etc/pandora/secrets.env"
@@ -298,15 +304,18 @@ installed_tree() {
     cmp -s "$d/bin/pandora" "$SB/opt/pandora/bin/pandora" && { printf '%s\n' "$d"; return 0; }
   done
 }
-# 守护期缺省关掉（用例要的时候自己给 PANDORA_UPGRADE_GUARD_SECONDS）；回滚包缺省是现在装着的那一版
+# 稳定检查缩到 2 秒；成功时起的后台检测定时器由假 systemd-run 记下（monitor_once 按 id 手动跑）；回滚包缺省是现在装着的那一版
 run() {
   local rc=0
   env PATH="$T/bin:$PATH" PANDORA_UPGRADE_SANDBOX="$SB" PANDORA_UPGRADE_WATCH_SECONDS=2 PANDORA_UPGRADE_WATCH_INTERVAL=1 \
-    PANDORA_UPGRADE_GUARD_SECONDS=0 PANDORA_UPGRADE_PREV_TREE="$(installed_tree)" \
+    PANDORA_UPGRADE_PREV_TREE="$(installed_tree)" \
     "$@" >"$T/out" 2>&1 || rc=$?
   return "$rc"
 }
 upgrade_to() { local tree="$1"; shift; run PANDORA_UPGRADE_TREE="$tree" "$@" bash "$UP" upgrade; }
+# 后台检测：最近一次起的定时器的 id；按它跑一次取样（定时器每分钟调的那条命令）
+monitor_id() { sed -n 's/.* monitor \([^ ]*\)$/\1/p' "$T/monitor-run.log" 2>/dev/null | tail -n 1; }
+monitor_once() { local id="$1"; shift; run "$@" bash "$UP" monitor "$id"; }
 db_top() { awk '$2 > m { m = $2 } END { print m + 0 }' "$T/db"; }
 # 别的程序（不经账表）在库上执行一个迁移 / 退掉最高的那个：goose 行照样加、删，账不动
 foreign_up() { local id; id=$(( $(cat "$T/db.seq") + 1 )); echo "$id" >"$T/db.seq"; echo "$id $1" >>"$T/db"; }
