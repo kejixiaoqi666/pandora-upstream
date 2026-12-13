@@ -353,18 +353,15 @@ cmd_skip() {
 # skip_apply <add|del> <id，一行一个> [线程] [原因]：持轮次锁调
 skip_apply() {
   touch "$DIR/skip.tsv" && [ -f "$DIR/skip.tsv" ] || return 1
-  if [ "$1" = add ]; then
-    # 人加的覆盖程序自动排除的（auto 的会自动放开，人排除的不能被放开）
-    if [ "${3:-}" != auto ]; then
-      awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !(($1 in d) && $3 == "auto")' <(printf '%s\n' "$2") "$DIR/skip.tsv" >"$DIR/skip.tsv.tmp"
-      mv -fT -- "$DIR/skip.tsv.tmp" "$DIR/skip.tsv"
-    fi
-    printf '%s\n' "$2" | skip_filter | awk -v t="$(now)" -v th="${3:-}" -v w="$(clean_why "${4:-}" 200)" '{ print $0 "\t" t "\t" th "\t" w }' >>"$DIR/skip.tsv"
-  else
-    awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' <(printf '%s\n' "$2") "$DIR/skip.tsv" >"$DIR/skip.tsv.tmp"
-    mv -f -- "$DIR/skip.tsv.tmp" "$DIR/skip.tsv"
-  fi
-  chmod 0644 "$DIR/skip.tsv"
+  # 人加的覆盖自动排除。写失败时必须保住原名单，包括同批之外的人工禁升。
+  printf '%s\n' "$2" | awk -F '\t' -v op="$1" -v t="$(now)" -v th="${3:-}" -v w="$(clean_why "${4:-}" 200)" '
+    FILENAME == "-" { if (!($1 in want)) order[++n]=$1; want[$1]=1; next }
+    ($1 in want) && (op == "del" || ($3 == "auto" && th != "auto")) { next }
+    { print; kept[$1]=1 }
+    END { if (op == "add") for (i=1; i<=n; i++) if (!(order[i] in kept)) print order[i] "\t" t "\t" th "\t" w }
+  ' - "$DIR/skip.tsv" >"$DIR/skip.tsv.tmp" || return 1
+  chmod 0644 "$DIR/skip.tsv.tmp" || return 1
+  mv -fT -- "$DIR/skip.tsv.tmp" "$DIR/skip.tsv"
 }
 
 skip_log() { # <add|recover> <id，一行一个> <原因>
@@ -1093,9 +1090,11 @@ FROM servers s WHERE s.deleted_at IS NULL AND s.status = 'ready' /* coverage */"
 holdback() { # <版本> <这一步的 id 文件> → 留下的 id，一行一个；查询出错返回 1（不能当成没有权限组而全升）
   psql_ro "SELECT DISTINCT m.pool_id, n.server_id FROM node_pool_members m JOIN nodes n ON n.id = m.node_id
 WHERE n.deleted_at IS NULL AND n.serving_status = 'active' AND n.server_id IS NOT NULL /* pools */" >"$DIR/.pools" || return 1
+  skip_ids >"$DIR/.holdback-skip" || return 1
   awk -F '\t' -v v="$1" '
-    FILENAME == ARGV[1] { if ($3 == "online" && $4 != v) old[$1] = 1; next }
-    FILENAME == ARGV[2] { want[$1] = 1; next }
+    FILENAME == ARGV[1] { skip[$1] = 1; next }
+    FILENAME == ARGV[2] { if ($3 == "online" && $4 != v && !($1 in skip)) old[$1] = 1; next }
+    FILENAME == ARGV[3] { want[$1] = 1; next }
     NF >= 2 { mem[$1, $2] = 1; pools[$1] = 1; srv[$2] = 1 }
     END {
       for (p in pools) {
@@ -1113,7 +1112,7 @@ WHERE n.deleted_at IS NULL AND n.serving_status = 'active' AND n.server_id IS NO
         picked[best] = 1; print best
         for (p in need) if ((p, best) in mem) delete need[p]
       }
-    }' "$DIR/.servers" "$2" "$DIR/.pools"
+    }' "$DIR/.holdback-skip" "$DIR/.servers" "$2" "$DIR/.pools"
 }
 
 # drive_send <n>：第 n 步还没下发的发出去，一次至多 SEND_BATCH 台，还有没发的返回 3。sent<n>.tsv 一行一台「id Tab sent|skip|no:<原因码>」，后写的算数。

@@ -500,7 +500,15 @@ tick; [ -n "$(kv "$G/round.env" WAVE1_DONE)" ] && [ ! -e "$M" ] || fail "14a: B 
 green 29; [ "$(kv "$G/round.env" WAVE)" = 1 ] || fail "14a: 绿不满 30 分钟不该开第 2 步"
 : >"$W/fleet/events"; tick
 [ "$(fev)" = "upgrade $A" ] && [ "$(kv "$G/round.env" WAVE)" = 2 ] || fail "14a: 第 2 步合计到一成（4 台里再升 1 台 A）：$(fev)；$(cat "$W/out")"
-: >"$W/fleet/events"; green 31
+: >"$W/fleet/events"; green 30
+# 在副本中只留 p2，D 暂缓，不能拿它当保底升掉 C。
+cp -a "$G" "$W/before-third"; cp "$W/pools" "$W/all-pools"
+grep '^p2' "$W/all-pools" >"$W/pools"
+printf '%s\t1\tauto\tscope\n' "$D" >"$G/skip.tsv"
+tick
+[ -z "$(fev)" ] && grep -qx "$C" "$G/.keep" || fail '14a: 暂缓的旧版不能当作保底'
+rm -rf "$G"; mv "$W/before-third" "$G"; mv "$W/all-pools" "$W/pools"
+tick
 # 第 3 步：每个权限组留一台旧版。p1 只有 C，p2 有 C、D：留 C 一台就顾到两组，只升 D
 [ "$(fev)" = "upgrade $D" ] && [ "$(kv "$G/round.env" WAVE)" = 3 ] || fail "14a: 第 3 步应留 C、只升 D：$(fev)；$(cat "$W/out")"
 grep -q '留 1 台旧版' "$W/out" || fail "14a: 应说明留了几台：$(cat "$W/out")"
@@ -823,6 +831,14 @@ grep -q "^$B" "$G/skip.tsv" || fail "16c: 探测站没连通过不该放开"
 printf '%s\t第二条\n' "$B" >>"$W/node_names"
 printf 'B 节点\t%s\tok\n' $((T - 500)) $((T - 300)) $((T - 100)) >"$W/probe/nodes.tsv"; tick
 grep -q "^$B" "$G/skip.tsv" || fail '16c: 一条连通三次，另一条缺样仍不可放开'
+printf '%s\t1\tT-x\t人工禁升\n' "$C" >>"$G/skip.tsv"
+cp "$G/skip.tsv" "$W/original-skip"
+# 模拟名单输出到一半失败，恢复调用方在条件分支里，不能依赖 errexit。
+mkdir -p "$W/fault"
+printf '%s\n' '#!/bin/bash' 'if [[ ${!#} == */skip.tsv && $(readlink /proc/$$/fd/1) == */skip.tsv.tmp ]]; then echo partial; exit 1; fi' 'exec /usr/bin/awk "$@"' >"$W/fault/awk"
+chmod +x "$W/fault/awk"
+printf '第二条\t%s\tok\n' "$T" >>"$W/probe/nodes.tsv"; PATH="$W/fault:$PATH" tick
+cmp "$G/skip.tsv" "$W/original-skip" && grep -q '自动放开出错' "$W/out" || fail '16c: 写入失败必须保留完整名单并报错'
 printf '第二条\t%s\tok\n' "$T" >>"$W/probe/nodes.tsv"; tick
 ! grep -q "^$B" "$G/skip.tsv" && grep -qx "$B" "$G/catchup-ids" && grep -q "	recover	$B	" "$G/skip-log.tsv" \
   || fail "16c: 恢复后应自动放开、记进 catchup-ids 与 skip-log：$(cat "$G/skip.tsv" "$G/catchup-ids" 2>/dev/null)"
