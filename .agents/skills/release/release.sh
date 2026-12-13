@@ -715,8 +715,22 @@ gaps_for() {
 unverified() {
   local found=0
   fetch || die "取不到 origin 的标签"
-  gaps_for panel || die "算面板一侧的核验缺口时出错"
-  gaps_for pdnd || die "算节点一侧的核验缺口时出错"
+  local gaps
+  gaps=$(gaps_for panel && gaps_for pdnd) || die '算核验缺口时出错'
+  if [ -n "$gaps" ]; then echo "$gaps"; found=1; fi
+  # main 上的 release-watch 只读 dev 脚本，按 sort -V 最后一行的首列给探测站去重。
+  # 只在该工作流附加排序在 v* 之后的唤醒键，旧线程手工查 unverified 的五列不变。
+  if [ "${GITHUB_WORKFLOW:-}" = 'Release watch' ]; then
+    local jobs key
+    shopt -s inherit_errexit
+    delivery_snapshot
+    jobs=$(pending)
+    if [ -n "$jobs" ]; then
+      key=$(printf '%s\n' "$jobs" "$gaps" | git hash-object --stdin)
+      echo "zasync.$(( $(date +%s) / 7200 )).${key:0:12}"
+      found=1
+    fi
+  fi
   (( found )) || idle "上线超过 $((VERIFY_AFTER / 60)) 分钟的改动无须接手（待自然验证不算通过）"
 }
 
@@ -765,9 +779,131 @@ push_record() {
 }
 thread_arg() { printf '%s' "$1" | grep -oE "$TID_RE" | head -n 1 || true; }
 
+# 只扫描显式 follow 的新任务。用远端快照，避免上一次 push 失败留下的本地回执吞掉提醒。
+delivery_snapshot() {
+  delivery_refs="$(git ls-remote --refs --tags origin 'follow/*' 'after/*' 'partial/*' | cut -f2 | sed 's#^refs/tags/##')"
+}
+
+delivery_commit() {
+  local c objects
+  c="$(git rev-parse --verify --end-of-options "$1^{commit}")"
+  git merge-base --is-ancestor "$c" origin/dev || die "$1 不在 dev"
+  objects="$(objects_of "$c")"
+  if [ -n "${2:-}" ]; then
+    grep -Fxq -- "$2" <<<"$objects" || die "提交没有这个核验对象"
+  fi
+  echo "$c"
+}
+
+# 按提交和对象等全部依赖。回执绑定这一次的核验记录，依赖回滚重验后会生成新编号。
+resume_token() {
+  local key="$1/$2" edge dep obj state evidence='' digest failed=''
+  while read -r edge; do
+    [[ $edge == "after/$key/"* ]] || continue
+    obj=${edge##*/}; dep=${edge%/*}; dep=${dep##*/}
+    [[ $dep =~ ^[0-9a-f]{12}$ && $obj =~ ^(panel|pdnd)$ ]] || die '依赖记录无效'
+    failed=''; if [ "$obj" = panel ]; then failed=$rollbacks; fi
+    state="$(check_state "$dep" "$obj")"
+    [ "$state" = ok ] || return 0
+    evidence+="$edge:$(git for-each-ref --format='%(objectname)' "refs/tags/checked/$dep/$obj/")"
+  done <<<"$delivery_refs"
+  [ -n "$evidence" ] || return 0
+  digest=$(git hash-object --stdin <<<"$evidence")
+  echo "resume-${digest:0:16}"
+}
+
+pending() {
+  local entries tag c short objects obj failed tags v at state token owner now rollbacks
+  now=$(date +%s); rollbacks=$(git tag -l 'prod-failed/*')
+  entries=$(git for-each-ref --format='%(refname:strip=2) %(*objectname)' refs/tags/follow/)
+  while read -r tag c; do
+    [ -n "$tag" ] || continue
+    grep -Fxq "$tag" <<<"$delivery_refs" || continue
+    short=${c:0:12}; [[ $tag == "follow/$short" && $c =~ ^[0-9a-f]{40}$ ]] || die '跟进记录无效'
+    objects=$(objects_of "$c")
+    for obj in $objects; do
+      failed=''; if [ "$obj" = panel ]; then failed=$rollbacks; fi
+      state=$(check_state "$c" "$obj")
+      [ "$state" != ok ] || continue
+      token=$(resume_token "$short" "$obj")
+      if [ -z "$token" ] && [ -n "$state" ]; then continue; fi
+      if [ "$obj" = panel ]; then
+        tags=$(git tag --contains "$c" -l 'prod/*' 'prod-guard/*' --sort=-version:refname)
+      else
+        tags=$(git tag --contains "$c" -l 'node/*' 'node-failed/*' --sort=-version:refname)
+      fi
+      # 同版收轮优先于停轮，面板在守护期就能核验。只针对最近的有效版本。
+      v=$(awk -F/ 'NR==FNR {bad[$2]=1; next} NF==2 && !($2 in bad) {print $2}' \
+        <(printf '%s\n' "$failed") - <<<"$tags" | sort -V | tail -1)
+      [ -n "$v" ] || continue
+      [[ $v =~ ^[a-zA-Z0-9.]{1,40}$ ]] || die '生效版本无效'
+      if [ "$obj" = pdnd ] && ! grep -Fxq "node/$v" <<<"$tags"; then
+        grep -Fxq "partial/$short/$v" <<<"$delivery_refs" && continue
+        state=partial; tag="node-failed/$v"
+      elif [ -n "$token" ]; then
+        local subjects
+        subjects=$(git for-each-ref --format='%(refname:strip=5) %(contents:subject)' "refs/tags/checked/$short/$obj/")
+        if awk -v token="$token" -v failed="$failed" '
+          BEGIN {split(failed, names, "\n"); for (i in names) bad[names[i]]=1}
+          $4 == token {split($1, path, "/"); if (!("prod-failed/" path[1] in bad)) seen=1}
+          END {exit !seen}' <<<"$subjects"; then continue; fi
+        state=$token
+      else
+        [ -z "$state" ] || continue
+        state=missing; tag="node/$v"
+        if [ "$obj" = panel ]; then
+          tag="prod/$v"; if grep -Fxq "prod-guard/$v" <<<"$tags"; then tag="prod-guard/$v"; fi
+        fi
+      fi
+      if [[ $state != resume-* ]]; then
+        at=$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$tag")
+        (( now - at >= VERIFY_AFTER )) || continue
+      fi
+      owner=$(owners_of "$c" | tail -1)
+      echo "$v $short $obj $state ${owner:--}"
+    done
+  done <<<"$entries"
+}
+
+delivery() {
+  local cmd=$1 c short dep tag rollbacks n jobs
+  shopt -s inherit_errexit
+  shift; fetch; delivery_snapshot
+  if [ "$cmd" = pending ]; then
+    jobs=$(pending); [ -n "$jobs" ] || exit 3
+    echo "$jobs"; return
+  fi
+  [ $# -ge 1 ] || die '缺少提交'
+  c=$(delivery_commit "$1"); short=${c:0:12}
+  if [ "$cmd" = follow ]; then
+    local objects
+    objects=$(objects_of "$c"); [ -n "$objects" ] || return 0
+    push_record "follow/$short" "$c" '异步交付'; return
+  fi
+  grep -Fxq "follow/$short" <<<"$delivery_refs" || die '未登记异步交付'
+  case "$cmd" in
+    after)
+      [ $# = 4 ] || die 'after <提交> <对象> <依赖提交> <依赖对象>'
+      delivery_commit "$c" "$2" >/dev/null
+      dep=$(delivery_commit "$3" "$4")
+      git merge-base --is-ancestor "$c" "$dep" && [ "$dep" != "$c" ] || die '只等后续修复，不能成环'
+      tag="after/$short/$2/${dep:0:12}/$4" ;;
+    partial)
+      [ $# = 6 ] && [[ $2 =~ ^[a-zA-Z0-9.]{1,40}$ ]] || die 'partial <提交> <版本> <总数> <仍新版> <退回> <未升>'
+      delivery_commit "$c" pdnd >/dev/null
+      git merge-base --is-ancestor "$c" "refs/tags/node-failed/$2^{commit}" || die '没有含该提交的停轮记录'
+      [ -z "$(git tag -l "node/$2")" ] || die '已收轮，走 verified'
+      for n in "${@:3}"; do [[ $n =~ ^(0|[1-9][0-9]{0,8})$ ]] || die '数量无效'; done
+      (( $3 > 0 && $3 == $4 + $5 + $6 )) || die '数量不符'
+      tag="partial/$short/$2" ;;
+  esac
+  push_record "$tag" "$c" "$tag"
+}
+
 # night 与 quiet 不连 GitHub 也能答（deploy.sh 每次升级都问；night 要读发布包时自己取仓库名）
 case "${1:-}" in night | quiet) ;; *) init_repo ;; esac
 case "${1:-}" in
+  follow|after|partial|pending) delivery "$@" ;;
   plan) shift; plan "$@" ;;
   version)
     [ $# -eq 2 ] || die "用法：release.sh version <提交>"
@@ -880,7 +1016,7 @@ thread=$t" || die "推不上 prod-wait/$2-$((n + 1))"
     echo "track ${sha:0:12} $t" ;;
   verified)
     # verified <提交> <panel|pdnd> <生效版本> <结果> <线程> <一句说明>：一个提交、一种对象、一个生效版本记一条
-    [ $# -eq 7 ] || die "用法：release.sh verified <提交> <panel|pdnd> <生效版本> <${CHECK_RESULTS//|/|}> <线程> <一句说明>"
+    [ $# -eq 7 ] || [ $# -eq 8 ] || die "用法：release.sh verified <提交> <panel|pdnd> <生效版本> <${CHECK_RESULTS//|/|}> <线程> <一句说明> [恢复编号]"
     obj="$3" ver="$4" res="$5"
     t="$(thread_arg "$6")"; [ -n "$t" ] || die "线程要写成 T-… 或线程链接"
     [[ "$res" =~ ^($CHECK_RESULTS)$ ]] || die "结果只认 ${CHECK_RESULTS//|/、}：$res"
@@ -897,9 +1033,15 @@ thread=$t" || die "推不上 prod-wait/$2-$((n + 1))"
         [ -z "$(git tag -l "prod-failed/$ver")" ] || die "$ver 已失败或回滚，不能登记面板核验" ;;
       pdnd) [ -n "$(git tag -l "node/$ver")" ] || die "$ver 的节点端还没收轮（没有 node/$ver），节点上没生效" ;;
     esac
+    if [ $# = 8 ]; then
+      shopt -s inherit_errexit
+      delivery_snapshot
+      jobs=$(pending)
+      [[ $8 =~ ^resume-[0-9a-f]{16}$ ]] && grep -Fxq "$ver ${sha:0:12} $obj $8 $t" <<<"$jobs" || die '恢复任务已变化，请重查 pending'
+    fi
     n="$(git tag -l "checked/${sha:0:12}/$obj/$ver/*" | wc -l)"
     tag="checked/${sha:0:12}/$obj/$ver/$((n + 1))-$res"
-    push_record "$tag" "$sha" "$res $t
+    push_record "$tag" "$sha" "$res $t${8:+ $8}
 $7"
     echo "verified ${sha:0:12} $obj $ver $res $t"
     if [ "$res" = no-traffic ]; then

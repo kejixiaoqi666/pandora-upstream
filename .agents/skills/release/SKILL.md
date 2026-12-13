@@ -111,6 +111,11 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 按 verify skill「合进 dev 之后」第 4 步用 `release.sh verified` 记 `checked/<提交前 12 位>/<panel|pdnd>/<生效版本>/<序号>-<结果>`。面板包改动看 `prod/` 或 `prod-guard/`，节点端改动看收轮的 `node/`，两边各记，按提交和对象取最新结果。已确认的故障只能由更晚的有效 `ok` 解除。回滚版本的记录不能抵掉重上线核验。`CHECK_V2_SINCE` 之前的提交只查面板，也认旧记录 `checked/<版本>/<线程>`。
 
+**异步接手（xiaobai 12-13 定）**：收到 `verify` 先用最新 `origin/dev` 的 `release.sh pending` 查显式 `follow` 的新任务（无项退出 3，查询失败按核验程序出错处理）。`unverified:zasync.…` 是每两小时换一次的重试标识，不能当作版本。按下面「核验接手」的负责人规则分组通知或接手，带完整五列。与普通 `unverified` 相同提交和对象只处理一次，重试时不重复叫醒无关的旧线程。发送消息不算回执。接收方动手前重查 `pending`，该项已消失或换人就不再做。
+
+- `missing` 按普通漏检核验。`resume-…` 表示依赖已通过，按 verify 重新核原任务，在 `release.sh verified` 的一句说明后追加完整恢复编号作为最后一个参数。回执和新核验一起登记，没收到回执且原任务未通过，下次巡检仍能找回。
+- `partial` 或新任务收到停轮通知时，按 verify「核验方法」读这一轮的 history.tsv，核对仍在新版的机器。已有 `node-failed/` 且没有同版 `node/` 时用 `release.sh partial <提交> <版本> <本轮总数> <仍新版数> <退回数> <未升数>` 核对总数，只登记已核对标记，数量和逐台证据留在生产。未知不能填零，异常照 verify 的故障流程处理。停轮标记不能登记整体通过，等正式收轮另核。
+
 **核验接手**（xiaobai 12-13 定）：`release-watch.yml` 每 30 分钟跑 `release.sh unverified`，查生效超过 2 小时的漏检、采集失败、缺陷和待重核项。`ok` 才算通过，`no-traffic` 待自然验证，二者都不接手。`none` 表示无须接手。`error`（重试 3 次仍错）或超过 2 小时没有成功运行，探测站推 `verify-error`，值班插件在开发项目开修复线程修脚本或工作流。只有 `unverified:<版本>` 推 `verify` 告警，由值班插件在开发项目开一次核验接手运行，用生产只读凭据处理：
 
 1. `git fetch -q origin --tags && git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh && bash /tmp/release.sh unverified`。退出码 3 就停下，1 照 ci-triage 查核验程序，在开发项目修。

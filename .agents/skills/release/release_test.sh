@@ -539,4 +539,59 @@ git push -q origin :refs/tags/prod/x8; git tag -d prod/x8 >/dev/null
 git tag v9.9.9 x2; git push -q origin v9.9.9
 got="$(bash "$RS" version x2 2>&1 | paste -sd' ')"
 if [ "$got" = v9.9.9 ]; then echo "PASS version：核验标签不混进版本号"; else echo "FAIL version 有核验标签时：$got"; FAILED=1; fi
+
+# 新任务才登记，不把现有的待自然验证项当作待办。独立检查待办，避免老任务被重复通知。
+rs() { bash "$RS" "$@"; }
+empty_queue() { local status=0; rs pending || status=$?; [ "$status" = 3 ]; }
+empty_queue
+parent=$(cm parent panel/internal/x/t.go "$(T a1)")
+agent=$(cm agent pdnd/node/t.go "$(T e1)")
+dep=$(cm dependency panel/internal/x/t.go "$(T c1)")
+git tag x10; git push -q origin dev x10
+for tag in prod/x10 node-failed/x10; do GIT_COMMITTER_DATE="$(ago 10800)" git tag -am test "$tag" x10; git push -q origin "$tag"; done
+empty_queue
+rs follow "$parent"
+rs follow "$agent"
+rs follow "$agent"
+rs pending | grep -Fx "x10 ${parent:0:12} panel missing $(T a1)"
+rs verified "$parent" panel x10 no-traffic "$(T a1)" 等依赖
+rs after "$parent" panel "$dep" panel
+rs verified "$dep" panel x10 no-traffic "$(T c1)" 未验证
+[ "$(rs pending)" = "x10 ${agent:0:12} pdnd partial $(T e1)" ]
+if rs partial "$agent" x10 100 10 2 90; then exit 1; fi
+rs partial "$agent" x10 100 10 0 90
+rs partial "$agent" x10 100 8 2 90
+rs partial "$agent" x10 100 8 2 90
+marker="partial/${agent:0:12}/x10"
+[ "$(git ls-remote --refs origin 'refs/tags/partial/*' | cut -f2)" = "refs/tags/$marker" ] || { echo 'FAIL 公开标签包含节点数量'; exit 1; }
+[ "$(git for-each-ref --format='%(contents:subject)' "refs/tags/$marker")" = "$marker" ]
+[ "$(vrc "$agent" pdnd x10 ok "$(T e1)" 仅部分)" = 1 ]
+empty_queue
+rs verified "$dep" panel x10 ok "$(T c1)" 依赖通过
+rs track "$parent" "$(T e9)" 换人
+ready=$(rs pending)
+[[ $ready == "x10 ${parent:0:12} panel resume-"*" $(T e9)" ]]
+[ "$(rs pending)" = "$ready" ]
+watch_key=$(GITHUB_WORKFLOW='Release watch' rs unverified | awk '{print $1}' | sort -V | tail -1)
+[[ $watch_key =~ ^zasync\.[0-9]+\.[a-f0-9]{12}$ ]]
+read -r _ _ _ token _ <<<"$ready"
+if rs receipt "$parent" panel "$token" >/dev/null 2>&1; then echo 'FAIL 未重核就能签收'; exit 1; fi
+[ "$(rs pending)" = "$ready" ]
+rs verified "$parent" panel x10 no-traffic "$(T e9)" 重核仍缺样本 "$token"
+empty_queue
+GIT_COMMITTER_DATE="$(ago 10800)" git tag -am test node/x10 x10; git push -q origin node/x10
+[ "$(rs pending)" = "x10 ${agent:0:12} pdnd missing $(T e1)" ]
+rs verified "$agent" pdnd x10 ok "$(T e1)" 已收轮
+empty_queue
+git tag prod-failed/x10 x10; git push -q origin prod-failed/x10
+if rs verified "$parent" panel x10 no-traffic "$(T e9)" 旧回执 "$token"; then exit 1; fi
+empty_queue
+git tag x11; git tag -am test prod/x11 x11; git push -q origin x11 prod/x11
+rs verified "$dep" panel x11 ok "$(T c1)" 重上
+again=$(rs pending)
+[[ $again == "x11 ${parent:0:12} panel resume-"*" $(T e9)" && $again != *"$token"* ]]
+if rs verified "$parent" panel x11 no-traffic "$(T e9)" 旧编号 "$token"; then exit 1; fi
+rs verified "$parent" panel x11 ok "$(T e9)" 重核通过
+empty_queue
+echo 'PASS 新任务按依赖恢复、重复投递直到回执、部分验收不能顶替收轮，旧任务不进队列'
 exit "$FAILED"
