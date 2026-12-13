@@ -267,7 +267,8 @@ probe_before() {
   probe_fetch '?scope=1' >"$DIR/.before-results" || return 1
   t="$(now)"
   # 明确排除不算成功。每台至少一个真连成功，其余可测节点一个也不能缺。
-  awk -F '\t' -v t="$t" -v pb="$PROBE_BEFORE" -v missing="$DIR/.before-missing" '
+  : >"$DIR/.before-excluded" || return 1
+  awk -F '\t' -v t="$t" -v pb="$PROBE_BEFORE" -v missing="$DIR/.before-missing" -v out="$DIR/.before-excluded" '
     FILENAME == ARGV[1] { servers[$1]=1; next }
     FILENAME == ARGV[2] {
       if ($2 > t) { uncertain[$1]=1; next }
@@ -278,11 +279,14 @@ probe_before() {
     }
     $1 in servers {
       if (uncertain[$2] || NF != 2) { incomplete[$1]=1; next }
-      if (excluded[$2] > ok[$2] && excluded[$2] > failed[$2]) next
+      if (excluded[$2] > ok[$2] && excluded[$2] > failed[$2]) { explicit[$1]=1; next }
       if (ok[$2] <= failed[$2]) incomplete[$1]=1
       else { print $2; covered[$1]=1 }
     }
-    END { for (s in servers) if (!covered[s] || incomplete[s]) print s > missing }
+    END { for (s in servers) if (!covered[s] || incomplete[s]) {
+      print s > missing
+      if (explicit[s] && !incomplete[s] && !covered[s]) print s > out
+    } }
   ' <(printf '%s\n' "$3") "$DIR/.before-results" "$DIR/.before-names" >"$DIR/probe-before$n.tsv"
 }
 probe_sync() { # <epoch>：记下升过的服务器在役节点的名字，请探测站测，取回结果
@@ -386,17 +390,50 @@ skip_auto() {
   local new cur total cap
   new="$(printf '%s\n' "$1" | grep -E "$UUID_RE" | skip_filter || true)"
   [ -n "$new" ] || return 0
-  cur="$(awk -F '\t' '$3 == "auto"' "$DIR/skip.tsv" 2>/dev/null | grep -c . || true)"
+  cur="$(awk -F '\t' '$3 == "auto" && $4 != "scope"' "$DIR/skip.tsv" 2>/dev/null | grep -c . || true)"
   total="$(grep -c . "$DIR/.servers" 2>/dev/null || true)"
   cap=$(( (total * SKIP_AUTO_PCT + 99) / 100 )); (( cap >= SKIP_AUTO_MIN )) || cap=$SKIP_AUTO_MIN
   if (( cur + $(printf '%s\n' "$new" | grep -c .) > cap )); then
-    drive_hold "要自动排除的服务器太多（已有 $cur 台，这次又 $(printf '%s\n' "$new" | grep -c .) 台：$(printf '%s\n' "$new" | names)，上限 $cap 台）：像是面板、网络或取样的问题，不像单台机器坏了，复核后再 resume" \
+    record_hold "要自动排除的服务器太多（已有 $cur 台，这次又 $(printf '%s\n' "$new" | grep -c .) 台：$(printf '%s\n' "$new" | names)，上限 $cap 台）：像是面板、网络或取样的问题，不像单台机器坏了，复核后再 resume" \
       "$(printf '%s\n' "$new" | paste -sd, -)"
     return 1
   fi
-  skip_apply add "$new" auto "自动：最近 30 分钟在线不到一半，持续不可达"
-  skip_log add "$new" "最近 30 分钟在线不到一半"
-  echo "推进：自动排除 $(printf '%s\n' "$new" | names)（持续不可达；恢复正常 30 分钟后自动放开、补升）"
+  local why=${2:-最近 30 分钟在线不到一半}
+  skip_apply add "$new" auto "$why" || return 1
+  skip_log add "$new" "$why"
+  echo "推进：自动排除 $(printf '%s\n' "$new" | names)（$why；恢复正常 30 分钟后自动放开、补升）"
+}
+
+# 选批前向探测站要全量样本。预检不用作升前基线，真正开步仍对本批重查。
+probe_preflight() {
+  local t ids unknown scope
+  t="$(now)"; ids="$(cat "$DIR/.targets")"
+  : >"$DIR/.before-missing" || return 1
+  if ! probe_before preflight "$t" "$ids"; then
+    record_hold '升前真连预检查询失败，未下发'
+    return 1
+  fi
+  if [ ! -s "$DIR/.before-missing" ]; then streak_clear PREFLIGHT; return 0; fi
+  [ $((t - $(streak PREFLIGHT "$t"))) -ge 600 ] || return 1
+  if [ ! -s "$DIR/probe-beforepreflight.tsv" ]; then
+    record_hold '升前真连预检等满 10 分钟，没有可用样本' "$(paste -sd, "$DIR/.before-missing")"
+    return 1
+  fi
+  # 只把新鲜、明确的整机排除当成探测范围限制。无映射、混合缺样和实测失败共用失联上限。
+  unknown="$(awk 'FILENAME==ARGV[1] {x[$1]=1; next} !($1 in x)' "$DIR/.before-excluded" "$DIR/.before-missing")" || return 1
+  scope="$(cat "$DIR/.before-excluded")" || return 1
+  awk 'FILENAME==ARGV[1] {x[$1]=1; next} !($1 in x)' "$DIR/.before-missing" "$DIR/.targets" >"$DIR/.ready" || return 1
+  if [ ! -s "$DIR/.ready" ]; then
+    record_hold '升前真连预检没有整机通过' "$(paste -sd, "$DIR/.before-missing")"
+    return 1
+  fi
+  [ -z "$unknown" ] || skip_auto "$unknown" '升前真连失败或缺样' || return 1
+  if [ -n "$scope" ]; then
+    skip_apply add "$scope" auto scope || return 1
+    skip_log add "$scope" '全部线路被探测站明确排除'
+  fi
+  mv -f -- "$DIR/.ready" "$DIR/.targets" || return 1
+  streak_clear PREFLIGHT
 }
 
 # auto_recover <epoch>：自动排除的服务器恢复了就放开（持轮次锁调）
@@ -415,10 +452,16 @@ auto_recover() {
     ($2 in want) { pts[$2]++; if ($3 == 1) up[$2]++ }
     END { for (id in want) if (pts[id] >= pmin && up[id] == pts[id] && pok[id] >= np && !pbad[id]) print id }')"
   [ -n "$ok" ] || return 0
-  skip_apply del "$ok"
+  # 同一条线路成功三次不代表整机恢复。先复核全部可测线路，再记补升，最后放开。
+  : >"$DIR/.before-missing" || return 1
+  probe_before recover "$t" "$ok" || return 1
+  ok="$(printf '%s\n' "$ok" | awk 'FILENAME==ARGV[1] {x[$1]=1; next} !($1 in x)' "$DIR/.before-missing" -)" || return 1
+  [ -n "$ok" ] || return 0
+  touch "$DIR/catchup-ids" || return 1
+  printf '%s\n' "$ok" | cat - "$DIR/catchup-ids" | grep -E "$UUID_RE" | awk '!seen[$0]++' >"$DIR/catchup-ids.tmp" || return 1
+  chmod 0644 "$DIR/catchup-ids.tmp" && mv -f -- "$DIR/catchup-ids.tmp" "$DIR/catchup-ids" || return 1
+  skip_apply del "$ok" || return 1
   skip_log recover "$ok" "连续 30 分钟在线、探测站连通"
-  printf '%s\n' "$ok" | cat - "$DIR/catchup-ids" 2>/dev/null | grep -E "$UUID_RE" | awk '!seen[$0]++' >"$DIR/catchup-ids.tmp"
-  chmod 0644 "$DIR/catchup-ids.tmp"; mv -f -- "$DIR/catchup-ids.tmp" "$DIR/catchup-ids"
   echo "推进：自动放开 $(printf '%s\n' "$ok" | names)（连续 30 分钟正常、探测站连通），等补升"
 }
 
@@ -1319,6 +1362,10 @@ cmd_drive() {
   daytime || return 0
   # 「节点先不动」（pause）：自动的轮次不开新的一步，已升的照判；点名升级不受它挡
   [ "$kind" = manual ] || [ ! -f "$DIR/pause.env" ] || return 0
+  # 固定试点不能被其他机器替换；点名和补升在上面已按原名单处理。
+  if [ -n "$(probe_base)" ] && ! { [ "$wave" = 0 ] && [ -s "$DIR/pilot-ids" ] && grep -qxF -f "$DIR/pilot-ids" "$DIR/.targets"; }; then
+    probe_preflight || return 0
+  fi
   case "$wave" in
     0) pick_first "$ver" >"$DIR/.next" || { drive_hold "读不出服务器的协议与在线用户（挑第 1 步用）"; return 0; }
        if [ ! -s "$DIR/.next" ]; then
@@ -1635,6 +1682,10 @@ cmd_status() {
   [ ! -s "$DIR/skip.tsv" ] || printf 'SKIP_IDS=%s\n' "$(cut -f1 "$DIR/skip.tsv" | paste -sd, -)"
   [ ! -s "$DIR/skip.tsv" ] || ! awk -F '\t' '$3 == "auto" { f = 1 } END { exit !f }' "$DIR/skip.tsv" \
     || printf 'SKIP_AUTO_IDS=%s\n' "$(awk -F '\t' '$3 == "auto" { print $1 }' "$DIR/skip.tsv" | paste -sd, -)"
+  if [ -s "$DIR/skip.tsv" ]; then
+    printf 'SKIP_SCOPE_IDS=%s\n' "$(awk -F '\t' '$3 == "auto" && $4 == "scope" { print $1 }' "$DIR/skip.tsv" | paste -sd, -)"
+    printf 'SKIP_PROBE_IDS=%s\n' "$(awk -F '\t' '$3 == "auto" && $4 == "升前真连失败或缺样" { print $1 }' "$DIR/skip.tsv" | paste -sd, -)"
+  fi
   [ ! -s "$DIR/catchup-ids" ] || printf 'CATCHUP_IDS=%s\n' "$(paste -sd, "$DIR/catchup-ids")"
   ! script_stale || echo "SCRIPT_STALE=1"
   # 待恢复清单：REVERT_IDS 全部，REVERT_GAVEUP 交了值班的（id:原因，分号分隔），REVERT_LOG 最近几条（epoch:id:ok|gaveup|add|clear）

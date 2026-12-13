@@ -189,7 +189,9 @@ print_round() {
   if [ -n "${R[PAUSE_AT]:-}" ]; then say "节点暂停自动开轮：是（$(bj "${R[PAUSE_AT]}") 起${R[PAUSE_WHY]:+，${R[PAUSE_WHY]}}）"
   else say "节点暂停自动开轮：否"; fi
   [ -z "${R[SKIP_IDS]:-}" ] || say "暂不升名单：$(names_of "${R[SKIP_IDS]}")"
-  [ -z "${R[SKIP_AUTO_IDS]:-}" ] || say "  其中程序自动排除（持续不可达，恢复正常 30 分钟后自动放开、补升）：$(names_of "${R[SKIP_AUTO_IDS]}")"
+  [ -z "${R[SKIP_AUTO_IDS]:-}" ] || say "  其中程序自动排除（恢复正常 30 分钟且真连复核通过后自动放开、补升）：$(names_of "${R[SKIP_AUTO_IDS]}")"
+  [ -z "${R[SKIP_SCOPE_IDS]:-}" ] || say "  全部线路被探测站明确排除：$(names_of "${R[SKIP_SCOPE_IDS]}")"
+  [ -z "${R[SKIP_PROBE_IDS]:-}" ] || say "  升前真连失败或缺样：$(names_of "${R[SKIP_PROBE_IDS]}")"
   [ -z "${R[CATCHUP_IDS]:-}" ] || say "等补升（已自动放开）：$(names_of "${R[CATCHUP_IDS]}")"
   [ -z "${R[SCRIPT_STALE]:-}" ] || say "节点轮次脚本比面板发布包里的旧：面板机在换（换上之前不开轮）"
   [ -z "${R[REVERT_IDS]:-}" ] || say "待恢复清单（面板机在定向退回、核对四项）：$(names_of "${R[REVERT_IDS]}")"

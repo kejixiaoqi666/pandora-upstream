@@ -457,6 +457,8 @@ done
 [ "$(fev)" = "upgrade $A" ] || fail "14: 预检应只下发 A，实际 $(fev) $(cat "$W/out")"
 [ "$(cut -f1 "$G/skip.tsv" | sort)" = "$(printf '%s\n' "$B" "$C" "$D" | sort)" ] || fail '14: 缺样名单不符'
 [ "$(cat "$G/probe-before1.tsv")" = a ] || fail '14: 基线只记本批'
+run status; grep -qx "SKIP_SCOPE_IDS=$B" "$W/out" || fail '14: 仅 B 属于明确排除'
+[ "$(sed -n 's/^SKIP_PROBE_IDS=//p' "$W/out" | tr ',' '\n' | sort)" = "$(printf '%s\n' "$C" "$D" | sort)" ] || fail '14: 缺样和实测失败计入异常'
 drive_fresh
 : >"$W/probe/nodes.tsv"; ticks 12
 [ -z "$(fev)" ] && [ "$(verdict)" = hold ] && [ ! -s "$G/skip.tsv" ] || fail '14: 全部缺样须整轮暂停'
@@ -818,7 +820,10 @@ awk -F '\t' -v b="$B" '$1 != b' "$G/skip.tsv" >"$W/s"; printf '%s\t1\tauto\tx\n'
 printf '%s\tB 节点\n' "$B" >"$W/node_names"; : >"$W/probe/nodes.tsv"
 rows "${ALL_OK[@]}"; ticks 31
 grep -q "^$B" "$G/skip.tsv" || fail "16c: 探测站没连通过不该放开"
+printf '%s\t第二条\n' "$B" >>"$W/node_names"
 printf 'B 节点\t%s\tok\n' $((T - 500)) $((T - 300)) $((T - 100)) >"$W/probe/nodes.tsv"; tick
+grep -q "^$B" "$G/skip.tsv" || fail '16c: 一条连通三次，另一条缺样仍不可放开'
+printf '第二条\t%s\tok\n' "$T" >>"$W/probe/nodes.tsv"; tick
 ! grep -q "^$B" "$G/skip.tsv" && grep -qx "$B" "$G/catchup-ids" && grep -q "	recover	$B	" "$G/skip-log.tsv" \
   || fail "16c: 恢复后应自动放开、记进 catchup-ids 与 skip-log：$(cat "$G/skip.tsv" "$G/catchup-ids" 2>/dev/null)"
 run status && grep -q "^SKIP_LOG=.*:recover:$B" "$W/out" || fail "16c: status 应列出自动放开：$(cat "$W/out")"
