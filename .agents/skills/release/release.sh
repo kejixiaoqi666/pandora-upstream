@@ -89,28 +89,9 @@ NO_RELEASE_PATHS=(
   ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*_test.sh' ':(exclude,glob)**/*.test.ts' ':(exclude,glob)**/*.test.tsx'
   ':(exclude).gitleaks.toml' ':(exclude).git-blame-ignore-revs' ':(exclude).gitignore'
 )
-# build-release.sh 从 skill 目录复制到面板包的运行程序，按面板改动发版、满守、核验。
+# build-release.sh 从 skill 目录复制到面板包的运行程序，按面板改动发版、核验。
 ROUND_SCRIPT=.agents/skills/prod-ops/node-round.sh
 RELEASE_INPUTS=(.github/workflows/release.yml .github/scripts/rollback-compat.sh "$ROUND_SCRIPT")
-
-# 守护期分三档（用户 2026-12-11 定，为缩短两版间隔），按这一版改到的、进发布包的路径机械判定（summary 用）：
-#   满守 25 分钟：碰到下面任何一条，或走 install，或改了 RELEASE_INPUTS；
-#   不守：只改了 panel/frontend（只有嵌进程序的页面变了，守护期的判据看不出页面坏没坏）；
-#   短守 10 分钟：其余。
-# panel/internal/module 下每个模块都要归进 GUARD_FULL_MODULES 或 GUARD_SHORT_MODULES（新增模块时归档，审查时查，
-# 见根 AGENTS.md「照样板做」与 reviewing-changes skill）；没归档的按满守算，新的钱或认证模块不会默认落到短守
-GUARD_FULL_MODULES=(
-  node fleet usage security                                              # 节点端与节点通道（security 的节点防御经通道下发）
-  auth identity idempotency                                              # 认证与会话、幂等缓存
-  payment order ledger commission giftcard promo reseller catalog        # 钱
-)
-GUARD_SHORT_MODULES=(access appearance audit clientlog content notify realtime report settings subscription support webhook)
-GUARD_FULL_PATHS=(
-  panel/db pdnd nodeapi proto                                            # 迁移、节点端
-  panel/internal/pkg/authn panel/internal/pkg/jwtx panel/internal/pkg/crypto panel/internal/pkg/ratelimit   # 认证
-  panel/internal/pkg/money panel/internal/pkg/db panel/internal/pkg/tx panel/internal/pkg/redisx          # 钱与它的库底座
-  panel/go.mod panel/go.sum                                              # 依赖升级
-)
 
 fetch() {
   if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow origin; fi
@@ -170,47 +151,12 @@ summary() {
   if [ -n "$migs" ]; then echo "新迁移："; sed 's/^/  - /' <<<"$migs"; else echo "新迁移：无"; fi
   MIGS="$migs" INSTALL="$install$geo"
   if [ -n "$install$geo" ]; then
-    echo "生产：走 deploy.sh install（出事自动装回上一版；观察 5 分钟，再按下面的守护期守）。原因："
+    echo "生产：走 deploy.sh install（出事自动装回上一版；启动后检查两次）。原因："
     { [ -z "$install" ] || sed 's/^/  - /' <<<"$install"; [ -z "$geo" ] || echo "  - ip2region 换了钉"; }
   else
-    echo "生产：走 deploy.sh upgrade（先加密备份，观察 5 分钟，再按下面的守护期守，不健康自动回滚）"
+    echo "生产：走 deploy.sh upgrade（先加密备份，启动后检查两次，不健康自动回滚）"
   fi
-  guard_tier "$base" "$sha" "$install$geo"
-}
-
-# 守护期哪一档（档位与判据见文件头 GUARD_*）。打印「守护期：…」一行与命中的路径，升级线程照它带 PANDORA_UPGRADE_GUARD_SECONDS
-guard_tier() {
-  local base="$1" sha="$2" install="$3" changed hits m
-  changed="$(git diff --name-only "${base}" "${sha}" -- . "${NO_RELEASE_PATHS[@]}")"
-  # .github 和 .agents 里影响发布包的文件单独算。
-  hits="$(git diff --name-only "${base}" "${sha}" -- "${RELEASE_INPUTS[@]}"
-    git diff --name-only "${base}" "${sha}" -- "${GUARD_FULL_PATHS[@]}" \
-      "${GUARD_FULL_MODULES[@]/#/panel/internal/module/}" "${NO_RELEASE_PATHS[@]}"
-    # 没归档的模块按满守算
-    for m in $(sed -nE 's#^panel/internal/module/([^/]+)/.*#\1#p' <<<"$changed" | sort -u); do
-      [[ " ${GUARD_FULL_MODULES[*]} ${GUARD_SHORT_MODULES[*]} " == *" $m "* ]] \
-        || echo "panel/internal/module/${m}/（没归进 release.sh 的守护期清单，按满守算）"
-    done)"
-  hits="$(sed '/^$/d' <<<"$hits")"
-  if [ -n "$install" ] || [ -n "$hits" ]; then
-    echo "守护期：满守 25 分钟（升级时不带 PANDORA_UPGRADE_GUARD_SECONDS）。命中满守清单："
-    [ -z "$install" ] || echo "  - 走 install"
-    [ -z "$hits" ] || list_paths "$hits"
-  elif ! grep -qv '^panel/frontend/' <<<"$changed"; then
-    echo "守护期：不守（只改了前端页面）：升级时带 PANDORA_UPGRADE_GUARD_SECONDS=0，只留 5 分钟观察窗口"
-  else
-    echo "守护期：短守 10 分钟（没碰满守清单）：升级时带 PANDORA_UPGRADE_GUARD_SECONDS=600"
-    # 前端以外的排前面：它们是不能「不守」的原因
-    [ -z "$changed" ] || list_paths "$(grep -v '^panel/frontend/' <<<"$changed"; grep '^panel/frontend/' <<<"$changed" || true)"
-  fi
-}
-
-# 路径列表，最多列 15 条
-list_paths() {
-  local n
-  n="$(wc -l <<<"$1")"
-  head -n 15 <<<"$1" | sed 's/^/  - /'
-  [ "$n" -le 15 ] || echo "  - …（另有 $((n - 15)) 个）"
+  echo "部署：启动检查通过即完成，后台独立监测"
 }
 
 # 带迁移的版本怎么升（用户 2026-12-08 定：出事有自动回滚兜底，不再先问；12-12 定：日常升级零人工确认，不在事务里的迁移
@@ -218,8 +164,7 @@ list_paths() {
 #   直接升，只换程序回滚   这一版的回滚兼容检查（发布包 release-artifact.env 的 PANDORA_ROLLBACK_SWAP_FROM）验证的就是生产版本
 #   按顺序先升 <版本>       生产跳过了版本（与目标之间还有别的已发布 Release）、而目标验证的不是生产版本或要走 install：先升紧挨着
 #                           生产的那一个（它的兼容检查验证的是生产版本），升完再对下一个出摘要；逐版升，每一步出事都尽量只换程序回滚
-#   直接升，回滚要退迁移    兼容检查没过、没结论或登记了 ROLLBACK-BREAKING，或走 install：5 分钟观察窗口里出事自动退迁移回去，
-#                           之后的守护期里出事不自动退（会丢数据），交运维
+#   直接升，回滚要退迁移    就绪后已可能接收写入，禁止自动退迁移。
 migration_verdict() {
   local old="$1" new="$2" tmp f from="" next=""
   [ -n "$MIGS" ] || return 0
@@ -243,9 +188,9 @@ migration_verdict() {
     return 0
   fi
   if [ -n "$INSTALL" ]; then
-    echo "迁移升级：直接升，回滚要退迁移（走 install：5 分钟内出事自动退迁移、装回 ${old}；之后的守护期里出事交运维）"; return 0
+    echo "迁移升级：直接升，回滚要退迁移（走 install：就绪前失败可自动退迁移，就绪后需要退迁移则交运维）"; return 0
   fi
-  echo "迁移升级：直接升，回滚要退迁移（回滚兼容检查没过、没结论或登记了要退库：5 分钟内出事自动退迁移，之后的守护期里出事交运维）"
+  echo "迁移升级：直接升，回滚要退迁移（回滚兼容检查没过、没结论或登记了要退库：就绪前失败可自动退迁移，就绪后需要退迁移则交运维）"
 }
 
 # summary 算出的新迁移（$MIGS）里不在一个事务里、或在 <提交或标签> 上读不到的，每行一个。第二个参数 unregistered 时
@@ -505,8 +450,11 @@ handoff() {
   [ -z "$(git tag -l "prod/${tag}" "prod-guard/${tag}" "prod-failed/${tag}")" ] || idle "${tag} 已有结果标签，不用交"
   f="$(frozen "$sha")"
   [ -z "$f" ] || idle "发布冻结：${f} 的升级出了事（freeze/${f}-<冻结号>，没有放行 ${tag} 的 unfreeze/${f}-<冻结号>：要么没解冻，要么 ${tag} 不含修复提交），不交（deploy.sh freeze-clear 解冻）"
-  base="$(git tag -l 'prod/*' --sort=-v:refname | head -n 1)"
-  base="${base#prod/}"
+  # 后台回滚会追加失败标签，原来的成功标签仍在。
+  base="$(git tag -l 'prod/*' 'prod-failed/*' --sort=-v:refname | awk -F/ '
+    $1 == "prod-failed" { failed[$2] = 1 }
+    $1 == "prod" { versions[++n] = $2 }
+    END { for (i = 1; i <= n; i++) if (!(versions[i] in failed)) { print versions[i]; break } }')"
   [ -n "$base" ] || die "没有 prod/ 标签，不知道生产是哪一版"
   # 比生产新、交出去了还没有 prod/、prod-failed/ 的（按版本号比，不按打标签的先后）：有就等它
   for start in $(git tag -l 'prod-start/*' --sort=-v:refname); do

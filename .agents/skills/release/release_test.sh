@@ -122,7 +122,11 @@ handoff 已有结果不交 12:00 3 '已有结果标签'
 git tag prod/v3 v3; git push -q origin prod/v3; echo v4 >"$W/last-release"
 handoff 夜里走install 23:30 5 '夜间：不升'
 [ -z "$(git ls-remote --tags origin prod-start/v4)" ] || { echo "FAIL handoff 夜里：打了 prod-start/v4"; FAILED=1; }
+# v3 已标记部署完成，后台随后回滚。新交接必须重算实际生产基准。
+GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git tag -a prod-failed/v3 -m rollback v3; git push -q origin prod-failed/v3
 handoff 白天走install 09:00 0 '^handoff v4 '
+grep -q '升级生产：v2 → v4' "$W/h.out" || { echo 'FAIL handoff：误用已回滚的生产版本'; FAILED=1; }
+git tag -d prod-failed/v3 >/dev/null; git push -q origin :refs/tags/prod-failed/v3
 # 人在运维线程里手动交的（说明不是 auto-release）：等它，不重交
 git tag -d prod-start/v4 >/dev/null; git push -q origin :refs/tags/prod-start/v4
 git tag -a prod-start/v4 -m '已交给升级：T-00000000-0000-0000-0000-000000000001' v4; git push -q origin prod-start/v4
@@ -250,8 +254,8 @@ if [ "$rc" = 4 ] && grep -q '已排队' "$W/plan.out"; then echo "PASS plan 上�
 else echo "FAIL plan 上一版还在路上：期望退出码 4，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
 git tag prod-guard/v9 v9; git push -q origin --tags
 rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
-if [ "$rc" = 0 ] && grep -q '守护期：短守' "$W/plan.out"; then echo "PASS plan 上一版在守护期：出下一版，改了清单外的 Go 短守"
-else echo "FAIL plan 上一版在守护期：期望退出码 0 与短守，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
+if [ "$rc" = 0 ] && grep -q '部署：启动检查' "$W/plan.out"; then echo "PASS plan 上一版在守护期：出下一版，改了清单外的 Go 统一启动检查"
+else echo "FAIL plan 上一版在守护期：期望退出码 0 与统一启动检查，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
 # 别的运行已推了标签 v10、release.yml 还在出包（Release 还没建出来，last_release 仍是 v9）：plan 与 ship 都排队，ship 什么都不推。
 # 12-10 两次发版相隔 3 分钟就是漏了这种
 # 标签日期放早：超过 15 分钟，「没有 run」不再算在路上，只剩 run 的状态说了算
@@ -282,46 +286,43 @@ if [ "$rc" = 0 ]; then echo "PASS plan 别的标签出包失败：照常出"
 else echo "FAIL plan 别的标签出包失败：期望退出码 0，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
 rm -f "$W/run-status"; git tag -d v10 >/dev/null; git push -q origin :refs/tags/v10
 git revert --no-edit HEAD >/dev/null; git revert --no-edit HEAD~2 >/dev/null; git push -q origin dev
-# 只改前端页面：不守；前端加 release.yml：满守；前端加清单外的 Go：短守
+# 只改前端页面：统一启动检查；前端加 release.yml：统一启动检查；前端加清单外的 Go：统一启动检查
 mkdir -p panel/frontend/src; echo x >>panel/frontend/src/a.tsx; git add -A; git commit -q -m fe; git push -q origin dev
 fe_commit="$(git rev-parse HEAD)"
 rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
-if [ "$rc" = 0 ] && grep -q '守护期：不守' "$W/plan.out"; then echo "PASS plan 只改前端：不守"
-else echo "FAIL plan 只改前端：期望退出码 0 与不守，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
+if [ "$rc" = 0 ] && grep -q '部署：启动检查' "$W/plan.out"; then echo "PASS plan 只改前端：统一启动检查"
+else echo "FAIL plan 只改前端：期望退出码 0 与统一启动检查，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
 mkdir -p .github/workflows; echo x >>.github/workflows/release.yml; git add -A; git commit -q -m fe-rel; git push -q origin dev
 rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
-if [ "$rc" = 0 ] && grep -q '守护期：满守' "$W/plan.out" && grep -q '  - .github/workflows/release.yml' "$W/plan.out"; then echo "PASS plan 前端加 release.yml：满守"
-else echo "FAIL plan 前端加 release.yml：期望满守并列出 release.yml，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
+if [ "$rc" = 0 ] && grep -q '部署：启动检查' "$W/plan.out"; then echo "PASS plan 前端加 release.yml：统一启动检查"
+else echo "FAIL plan 前端加 release.yml：期望统一启动检查，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
 git revert --no-edit HEAD >/dev/null; git push -q origin dev
 mkdir -p panel/internal/x; echo x >>panel/internal/x/b.go; git add -A; git commit -q -m fe-go; git push -q origin dev
 rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
-if [ "$rc" = 0 ] && grep -q '守护期：短守' "$W/plan.out"; then echo "PASS plan 前端加清单外的 Go：短守"
-else echo "FAIL plan 前端加清单外的 Go：期望短守，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
+if [ "$rc" = 0 ] && grep -q '部署：启动检查' "$W/plan.out"; then echo "PASS plan 前端加清单外的 Go：统一启动检查"
+else echo "FAIL plan 前端加清单外的 Go：期望统一启动检查，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
 git revert --no-edit HEAD >/dev/null; git revert --no-edit "$fe_commit" >/dev/null; git push -q origin dev
-# 守护期分档按路径清单（用户 2026-12-11 定）：每个用例在干净的 v9 之后改几个文件，看档位与列出的命中路径。
-# 期望列出的那一行按整行比对；钱的模块下只改测试不算命中
-tier() { # <用例> <期望档位> <期望列出的一行，空则不查> <文件…>
-  local name="$1" want="$2" line="$3" f got; shift 3
+# 路径只决定是否发版与安装方式，不能改变启动检查。
+check_plan() {
+  local name="$1" f; shift
   for f in "$@"; do mkdir -p "$(dirname "$f")"; echo x >>"$f"; done
   git add -A; git commit -q -m "$name"; git push -q origin dev
-  bash "$RS" plan >"$W/plan.out" 2>&1 || true
-  got="$(grep '^守护期：' "$W/plan.out" || true)"
-  if [[ "$got" == "守护期：${want}"* ]] && { [ -z "$line" ] || grep -qxF -- "  - $line" "$W/plan.out"; }; then echo "PASS 守护期 $name：$want"
-  else echo "FAIL 守护期 $name：期望「$want」与「$line」，实际「$got」：$(sed -n '/^守护期：/,$p' "$W/plan.out" | head -n 4 | paste -sd'|')"; FAILED=1; fi
+  if bash "$RS" plan >"$W/plan.out" 2>&1 && grep -q "^部署：启动检查" "$W/plan.out" && ! grep -q "^守护期：" "$W/plan.out"; then echo "PASS $name"
+  else echo "FAIL $name：$(tail -n 4 "$W/plan.out")"; FAILED=1; fi
   git revert --no-edit HEAD >/dev/null; git push -q origin dev
 }
-tier 钱的模块 满守 panel/internal/module/payment/service/a.go panel/internal/module/payment/service/a.go panel/frontend/src/b.tsx
-tier 认证模块整个算 满守 panel/internal/module/identity/service/ops_access.go panel/internal/module/identity/service/ops_access.go
-tier 迁移 满守 panel/db/migrations/00009_h.sql panel/db/migrations/00009_h.sql
-tier 节点端 满守 pdnd/kernel/a.go pdnd/kernel/a.go
-tier 库底座 满守 panel/internal/pkg/tx/tx.go panel/internal/pkg/tx/tx.go
-tier 依赖升级 满守 panel/go.sum panel/go.sum
-tier 走install 满守 '走 install' panel/deploy/install-lib.sh
-tier 没归档的模块 满守 'panel/internal/module/wallet/（没归进 release.sh 的守护期清单，按满守算）' panel/internal/module/wallet/service/a.go
-tier 钱模块里只改测试 短守 panel/internal/module/subscription/service/a.go panel/internal/module/payment/service/a_test.go panel/internal/module/subscription/service/a.go
-tier 短守模块加清单外的pkg 短守 panel/internal/pkg/httpx/mw.go panel/internal/module/clientlog/service/a.go panel/internal/pkg/httpx/mw.go panel/frontend/src/c.tsx
-tier 只改升级脚本 短守 panel/deploy/upgrade.sh panel/deploy/upgrade.sh
-tier 随包轮次脚本 满守 .agents/skills/prod-ops/node-round.sh .agents/skills/prod-ops/node-round.sh
+check_plan 钱的模块 panel/internal/module/payment/service/a.go panel/frontend/src/b.tsx
+check_plan 认证模块整个算 panel/internal/module/identity/service/ops_access.go
+check_plan 迁移 panel/db/migrations/00009_h.sql
+check_plan 节点端 pdnd/kernel/a.go
+check_plan 库底座 panel/internal/pkg/tx/tx.go
+check_plan 依赖升级 panel/go.sum
+check_plan 走install panel/deploy/install-lib.sh
+check_plan 新模块 panel/internal/module/wallet/service/a.go
+check_plan 钱模块里只改测试 panel/internal/module/payment/service/a_test.go panel/internal/module/subscription/service/a.go
+check_plan 短守模块加清单外的pkg panel/internal/module/clientlog/service/a.go panel/internal/pkg/httpx/mw.go panel/frontend/src/c.tsx
+check_plan 只改升级脚本 panel/deploy/upgrade.sh
+check_plan 随包轮次脚本 .agents/skills/prod-ops/node-round.sh
 mkdir -p panel/internal/x panel/frontend/src .github/workflows
 plan_rc() { local rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?; echo "$rc"; }
 only() { echo x >>"$1"; git add -A; git commit -q -m "$1"; git push -q origin dev; }

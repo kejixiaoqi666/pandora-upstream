@@ -40,7 +40,7 @@ gin、GORM + PostgreSQL 18、Redis（go-redis）、asynq、viper、zap + lumberj
 
 | 要做什么 | 照什么做 |
 |---|---|
-| 新模块的 handler / service / repo | `panel/internal/module/reseller/` 的 `model/model.go`、`repo/repo.go`、`service/service.go`（`New` 与 `Deps` 端口）、`handler/handler.go`；装配在 `panel/internal/app/wire.go`；加完跑 `go run ./tools/depguardgen`，并把模块名归进 `.agents/skills/release/release.sh` 的 `GUARD_FULL_MODULES`（碰认证、钱、节点）或 `GUARD_SHORT_MODULES` |
+| 新模块的 handler / service / repo | `panel/internal/module/reseller/` 的 `model/model.go`、`repo/repo.go`、`service/service.go`（`New` 与 `Deps` 端口）、`handler/handler.go`；装配在 `panel/internal/app/wire.go`；加完跑 `go run ./tools/depguardgen` |
 | PG 用例 | `panel/internal/module/reseller/service/service_pg_test.go` |
 | 给已有表加一列 | `panel/db/migrations/00216_reseller_telegram_url.sql`，做法见 new-migration skill |
 | 后台页面 | `panel/frontend/src/admin/screens/marketing/`（`Coupons.tsx` 与同目录 `queries.ts`、`schemas.ts`、`logic.ts`、`*.test.ts`），假后端 `panel/frontend/dev/mock/admin/marketing.ts` |

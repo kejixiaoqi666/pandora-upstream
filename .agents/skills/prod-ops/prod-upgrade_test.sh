@@ -3,7 +3,7 @@
 # 假 psql.sh），假 sleep 让面板机每次「等一会儿」就 tick 一下，不连生产。
 # 管：status 列出没升的与原因；plan nodes 按名字点名（含糊的拒绝）、--except 进暂不升名单、点到暂不升名单的阻塞、夜里阻塞；
 # 待恢复清单在 status 里列出、挡住节点计划，revert-clear 移出；apply 只认没过期、没执行过的计划，节点端与计划锁定的不同退出码 8、什么都不动；点名升级经面板机的同一个执行程序下发、
-# 逐台结果、绿 30 分钟前以 5 返回；--hold-rest 暂停自动开轮；resume 给没升全的出接着做的计划；unskip 移出名单。
+# 逐台结果、完成以 0 返回；--hold-rest 暂停自动开轮；resume 给没升全的出接着做的计划；unskip 移出名单。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 PU="${PROD_UPGRADE_SH:-$HERE/prod-upgrade.sh}"
@@ -23,10 +23,6 @@ export FAKE="$W" SB NR NODE_ROUND_NOW="$NOW" NODE_ROUND_PROBE_DIR="$W/probe" PAN
 printf 'AUTO_RELEASE=on\n' >"$W/auto-release.env"
 printf 'PANDORA_RELEASE_VERSION=v2\n' >"$SB/opt/pandora/release.env"
 printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
-# 取样：最近 30 分钟每分钟一点（开点名升级要 20 个点），四台都正常
-awk -v n="$NOW" -v a="$A" -v b="$B" -v c="$C" -v d="$D" -v g="$G/samples" 'BEGIN {
-  for (t = n - 1740; t <= n; t += 60) { f = g "/h" int(t / 3600) ".tsv"
-    printf "%d\t%s\t1\t2\t100\t500\t1000\t1\n%d\t%s\t1\t1\t80\t400\t800\t1\n%d\t%s\t1\t2\t100\t500\t1000\t1\n%d\t%s\t1\t1\t90\t450\t900\t1\n", t, a, t, b, t, c, t, d >> f } }'
 printf '%s\t1\t2\t100\t500\t1000\t1\n%s\t1\t1\t80\t400\t800\t1\n%s\t1\t2\t100\t500\t1000\t1\n%s\t1\t1\t90\t450\t900\t1\n' "$A" "$B" "$C" "$D" >"$W/rows"
 cat >"$SB/opt/pandora/deploy/psql.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -122,10 +118,10 @@ rc=0; run apply "$P1" || rc=$?
 cp "$W/man" "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
 rc=0; run apply "$P1" || rc=$?; [ "$rc" = 1 ] && grep -q '已经执行过' "$W/out" || fail "3: 执行过的计划不能再用：$rc"
 
-# 4. 点名升级：曼谷进暂不升名单，其余暂停自动开轮，一步下发三台，逐台结果，绿满之前以 5 返回
+# 4. 点名升级：曼谷进暂不升名单，其余暂停自动开轮，一步下发三台，逐台结果，安装完成以 0 返回
 run plan nodes 台湾 日本 香港 --except 曼谷 --hold-rest; P2="$(plan_id)"
 rc=0; run apply "$P2" || rc=$?
-[ "$rc" = 5 ] || fail "4: 都升上了应以 5 返回：$rc"
+[ "$rc" = 0 ] || fail "4: 都升上了应以 0 返回：$rc"
 [ "$(cat "$W/events")" = "upgrade $A $B $C" ] || fail "4: 应一步下发三台：$(cat "$W/events")"
 grep -q '台湾家宽1-bage：v9，在线，最近一次升级 succeeded' "$W/out" || fail "4: 应列逐台结果"
 grep -qx "$D.*" "$G/skip.tsv" && [ -f "$G/pause.env" ] && [ "$(awk -F= '$1 == "KIND" { print $2 }' "$G/round.env")" = manual ] \

@@ -12,7 +12,7 @@
 #                                           节点机上只在 .prev 的摘要等于目标时才装（通道退回过一次后 .prev 是换下来的坏版，不盲装）
 #   node-upgrade.sh round-start [--retry <为什么>]  手动开一轮：这个版本失败过一次、查明那次不是版本的错（误判、工具问题）时带
 #                                           --retry 写明原因，只许重试一次（平时面板机自己开轮，失败过的版本不自己开）
-#   node-upgrade.sh round-status            轮次、健康闸与推进；健康闸定时器没了（面板机重启过）或是旧版起的就重新起
+#   node-upgrade.sh round-status            轮次与推进；节点定时器没了（面板机重启过）或是旧版起的就重新起
 #   node-upgrade.sh round-resume [--note '<不归开发：现象>'] [服务器 id…]
 #                                           复核过暂停（hold）不是版本的错：解除暂停，面板机接着推进（健康闸暂停的那几台这一轮
 #                                           不再判影响用户的两项；推进暂停里没下发、没升成、等不到结局的那几台这一步不再等）。
@@ -355,15 +355,11 @@ cmd_round_start() {
 cmd_round_status() {
   load_round
   [ -z "${R[LAST_VERSION]:-}" ] || printf '上一轮：节点端 %s，%s 收轮\n' "${R[LAST_VERSION]}" "$(bj "${R[LAST_ENDED]:-0}")"
-  if [ "${R[ROUND]:-}" != active ]; then say "结论：没有在进行的轮次（取样到 ${R[SAMPLE_AT]:+$(bj "${R[SAMPLE_AT]}")}，攒了 ${R[SAMPLE_HOURS]:-0} 小时）"; exit 0; fi
+  if [ "${R[ROUND]:-}" != active ]; then say "结论：没有在进行的轮次"; exit 0; fi
   printf '节点端 %s（发版序号 %s%s），第 %s 步，开轮 %s\n' "${R[VERSION]}" "${R[SERIAL]}" "${R[RETRY]:+，重试：${R[RETRY]}}" "${R[WAVE]}" "$(bj "${R[STARTED]}")"
-  printf '健康闸：%s，%s 前；这一步升完后绿了 %s 分钟%s\n' "${R[GATE_VERDICT]:-没有结论}" \
-    "$( [ -n "${R[GATE_AT]:-}" ] && echo "$(minutes_since "${R[GATE_AT]}") 分钟" || echo '？')" "${R[GREEN]:-0}" \
-    "$( [ -z "${R[GATE_DUE_AT]:-}" ] || echo "，下一步 $(bj "${R[GATE_DUE_AT]}")")"
   [ -z "${R[GATE_PROBLEMS]:-}" ] || printf '问题：%s\n' "${R[GATE_PROBLEMS]}"
-  # 没到期的变更标记：面板的变更没完时硬故障只暂停，值班看这一行在不在（到期时刻是上限，面板的守护期一完就删）
   [ -z "${R[MARKER_KIND]:-}" ] || printf '变更标记：%s，最晚到 %s\n' "${R[MARKER_KIND]}" "$(bj "${R[MARKER_UNTIL]:-0}")"
-  [ -z "${R[GATE_TIMER]:-}" ] || say "健康闸定时器没在跑或是旧版起的，已重新起"
+  [ -z "${R[GATE_TIMER]:-}" ] || say "节点定时器没在跑或是旧版起的，已重新起"
   [ -n "${R[WAVE${R[WAVE]}_DONE]:-}" ] || [ "${R[WAVE]:-0}" = 0 ] || printf '第 %s 步正在下发、等每台的结局\n' "${R[WAVE]}"
   case "${R[GATE_VERDICT]:-}" in
     bad) say "结论：健康闸判坏，面板机负责定向退回和收轮"; exit 3 ;;
@@ -383,7 +379,7 @@ cmd_round_resume() {
   fi
   for id in "$@"; do [[ "$id" =~ $uuid_re ]] || die "不是服务器 id：$id" 64; done
   round_sh resume "$@" || die "解除暂停失败（node-round.sh resume，原因见上）"
-  say "结论：已解除暂停，面板机下一分钟接着推进；健康闸从 0 重新数绿灯分钟"
+  say "结论：已解除暂停，面板机下一分钟接着推进"
 }
 
 cmd_round_stop() {

@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 # 在 orb 里对生产面板机跑 panel/deploy/upgrade.sh：把本仓库里的 upgrade.sh 与 get.sh 传到面板机的
 # /var/lib/pandora-upgrade/tool/（root 0700），经 systemd-run 起成一个临时单元（SSH 断了也会跑完），
-# 再跟着它的日志，退出码与 upgrade.sh 相同（0 成功；2 出事、已自动回滚；3 守护期里不健康而回滚要退迁移，或自动回滚
-# 退不动迁移、服务已重新起来，交运维；4 忙：别的变更（节点的一波）还在进行或另一个升级在跑，什么都没动，20 分钟后再试；
+# 再跟着它的日志，退出码与 upgrade.sh 相同（0 已就绪；2 出事、已自动回滚；3 需要运维处理，如自动回滚
+# 退不动迁移、服务已重新起来，交运维；4 忙：别的变更（节点的一波）还在进行或另一个升级在跑，什么都没动，一分钟后再试；
 # 10 暂停：疑似外部故障或付款异常，新版留着、已冻结、已告警；11 冻结中：上次回滚或暂停之后还没放行，什么都没动；
-# 其余为失败），只多一个 5：观察窗口过了、守护期开始了（用户 2026-12-10 定，仿 Amp「不干等」）。守护期（缺省 25 分钟）由
-# 面板机上的单元自己盯、出事自己回滚，不用等它：upgrade 与 install 跑完就绪与 5 分钟观察窗口（约 7 分钟）就以 5 返回，
-# 之后用 wait 取最终结论。守护期设成 0（PANDORA_UPGRADE_GUARD_SECONDS=0）时跟到结束，不出现 5。
+# 其余为失败）。
 # 还有 8：带了 PANDORA_UPGRADE_EXPECT_FROM / PANDORA_UPGRADE_EXPECT_SUMS（prod-upgrade.sh apply 锁定的计划）而面板机上持锁核对时
 # 对不上（生产版本或发布包变了），什么都没动（upgrade.sh 的 expect_plan）。
 # 12：停止部署中（dev 上 .github/auto-release.env 有 DEPLOY_PAUSED=1），upgrade、install 新版本什么都没动；回滚照做。
@@ -16,11 +14,11 @@
 # （12-12 定：绕过夜间判定没有放行入口）。
 #
 #   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
-#   deploy.sh wait <单元名>              跟着退出码 5 时打出的那个单元到结束，按它的结论退出（0、2、3、4、其余）。不给单元名
+#   deploy.sh wait <单元名>              续接断线或旧版退出码 5 留下的单元，按最终结论退出。不给单元名
 #                                       取最近一次 pandora-upgrade-*（只给人工查看：之后可能又有别的升级、回滚，续接一定给单元名）
 #   deploy.sh rollback <快照名>          回到快照（要退迁移时另加环境变量 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）。必须给快照名与
 #                                       PANDORA_UPGRADE_EXPECT_FROM=<故障版本>：面板机持锁后再核，生产已换版、快照不是升到它时拍的就退 8
-#   deploy.sh judge                     只读判定（与升级时观察窗口同一套判据，按升级时存的基线看两次）：最后一行「判定：…」，
+#   deploy.sh judge                     只读判定（按升级时存的基线看两次）：最后一行「判定：…」，
 #                                       退出码 0 健康、1 程序故障（照 prod-ops 回滚）、10 疑似外部故障、11 付款异常、12 没有基线
 #   deploy.sh fault <版本> <原因>        确认了严重程序故障（业务复查、值班）：面板机持锁核对生产还是这一版，冻结，能无损回滚就回（2），
 #                                       不能就新版留着交运维（3）；生产已换版 8
@@ -149,26 +147,16 @@ if [ "$1" = ro-key ]; then
   exit 0
 fi
 
-# 跟着单元 $1 的日志。$2 是 upgrade 或 install 时，日志里出现守护期开始的那一行（upgrade.sh 的 guard_period）、单元还在跑
-# 就以 5 返回：守护期由单元自己盯、自己回滚，不在这里干等；别的情况跟到单元结束，按日志最后的「结论：」退出
+# 新旧单元都跟到结束，日志只给人看。
 follow() {
-  local unit="$1" mode="${2:-}" rc=0 code result
-  # 远端：后台跟日志，前台每 3 秒看单元还在不在跑、守护期开始没有（只在 upgrade、install 时看）
-  ssh prod "journalctl -u $unit -f -o cat --no-pager & jp=\$!; rc=0
-    while systemctl is-active --quiet $unit; do
-      if [ '$mode' = upgrade ] || [ '$mode' = install ]; then
-        journalctl -u $unit -o cat --no-pager | grep -q '守护期：再按观察窗口的口径盯' && { rc=10; break; }
-      fi
-      sleep 3
-    done; sleep 2; kill \$jp 2>/dev/null; wait \$jp 2>/dev/null; exit \$rc" || rc=$?
-  if [ "$rc" = 10 ]; then
-    echo "deploy: 观察窗口过了，守护期开始：由面板机上的单元 $unit 自己盯，出事自己回滚。取最终结论：deploy.sh wait $unit"
-    exit 5
-  fi
+  local unit="$1" rc=0 result
+  ssh prod "journalctl -u $unit -f -o cat --no-pager & jp=\$!
+    while systemctl is-active --quiet $unit; do sleep 3; done
+    kill \$jp 2>/dev/null; wait \$jp 2>/dev/null; exit 0" || rc=$?
   [ "$rc" = 0 ] || { echo "deploy: 跟日志的 ssh 断了（退出码 $rc）：单元照跑，用 deploy.sh wait $unit 接着跟" >&2; exit 1; }
   # 结论只认面板机上的结果记录 /var/lib/pandora-upgrade/result（upgrade.sh 每次结束写，unit 对得上才算）；读不到明确结论一律失败
   local res unit_got
-  res="$(ssh prod 'cat /var/lib/pandora-upgrade/result 2>/dev/null' || true)"
+  res="$(ssh prod "cat /var/lib/pandora-upgrade/results/$unit 2>/dev/null || cat /var/lib/pandora-upgrade/result 2>/dev/null" || true)"
   unit_got="$(sed -n 's/^unit=//p' <<<"$res")"
   result="$(sed -n 's/^result=//p' <<<"$res")"
   [ "$unit_got" = "$unit" ] || result=""
@@ -194,7 +182,7 @@ if [ "$1" = wait ]; then
   fi
   [[ "$unit" =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]] || { echo "deploy: 单元名不合规：$unit" >&2; exit 64; }
   echo "deploy: 跟着 $unit 到结束"
-  follow "$unit" wait
+  follow "$unit"
 fi
 
 # 传上面板机的 upgrade.sh、get.sh、node-round.sh 不能比要装的版本旧（12-12：运维检出落后于 dev，v2026.12.1797062349 的升级
@@ -305,4 +293,4 @@ for a in "${args[@]}"; do [[ "$a" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 参
 # 单元失败（被杀、出错退出）时 systemd 起续做单元：有续做记录就按实际状态做完，没有就什么都不做（pandora-upgrade-resume.service）
 ssh prod "systemd-run --unit=$unit --collect --quiet -p TimeoutStartSec=2h -p OnFailure=pandora-upgrade-resume.service --property=Type=exec ${envs[*]:-} bash $tool/upgrade.sh ${args[*]}"
 echo "deploy: 已起单元 $unit（面板机上 journalctl -u $unit 看完整输出）"
-follow "$unit" "$1"
+follow "$unit"

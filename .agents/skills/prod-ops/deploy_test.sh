@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # deploy.sh 的契约用例：假 ssh 把远端命令在本机的假面板机上跑（假 systemd-run、systemctl、journalctl），不连生产。
-# 管：upgrade、install 在观察窗口过了、守护期开始时以 5 返回，不等守护期跑完（用户 2026-12-10 定，仿 Amp「不干等」）；
-# 守护期为 0、观察窗口里就回滚时照旧跟到结束、按面板机上的结果记录（unit 对得上的）退出；wait 接着跟到结束（给单元名、或缺省取最近一次），按结论退出；
-# rollback 没有守护期，跟到结束；本检出比面板机上的 upgrade.sh 旧时拒绝、什么都不传（push-tool.sh）。
+# upgrade、install、rollback、wait 只认对应单元的最终结果，日志中旧的守护期提示不能提前结束。
 # 夜里只升回滚只换程序的版本（判据在 release.sh night，那边有用例），这里只测 deploy.sh 照它的结论退出码 6、不起单元。
 # DEPLOY_SH=<别的版本的 deploy.sh> 拿它对照跑（2026-12-10 之前的版本在 a、b、c、d 上红，不带 push-tool.sh 的在 j、k 上红，12-11 之前的在 n 上红）。
 set -euo pipefail
@@ -84,6 +82,7 @@ if [ "$n" -ge "$end" ] && [ ! -f "$d/done" ]; then
   # 手动回滚成功时 upgrade.sh 写 rolled-back（被回滚掉的那一版冻结），与自动回滚同一个结果
   [ "$r" != ok ] || ! grep -q 'upgrade.sh rollback ' "$FAKE_DIR/units/${*: -1}/argv" || r=rolled-back
   mkdir -p "$FAKE_DIR/remote"; printf 'unit=%s\nresult=%s\nreason=测试\n' "${*: -1}" "$r" >"$FAKE_DIR/remote/result"
+  mkdir -p "$FAKE_DIR/remote/results"; cp "$FAKE_DIR/remote/result" "$FAKE_DIR/remote/results/${*: -1}"
 fi
 [ "$n" -lt "$end" ]
 EOF
@@ -108,23 +107,22 @@ tick() { /bin/sleep 1.1; }
 last_unit() { ls "$W/units" | sort | tail -n 1; }
 step_of() { cat "$W/units/$1/step"; }
 
-# a 守护期开始就返回 5，单元还在跑（第 3 步出现守护期，第 50 步才结束）
+# 即使旧脚本打印了守护期，也只认最终结果
 scen '1|[t] 观察窗口' '3|[t] 守护期：再按观察窗口的口径盯 1500 秒' '50|[t] 结论：成功' 'END|50'
-run 5 'a upgrade 守护期开始就返回' upgrade v1
+run 0 'a upgrade 等单元成功' upgrade v1
 ua="$(last_unit)"
-if [ "$(step_of "$ua")" -lt 50 ] && grep -q "deploy.sh wait $ua" "$W/out"; then echo "PASS a：没等守护期，提示了 wait $ua"
-else echo "FAIL a：跟到了第 $(step_of "$ua") 步或没提示 wait：$(tail -n 2 "$W/out" | tr '\n' ' ')"; FAILED=1; fi
+[ "$(step_of "$ua")" -ge 50 ] || { echo "FAIL a：提前结束"; FAILED=1; }
 # b wait 接着跟到结束，按结论退出
 run 0 'b wait <单元> 跟到成功' wait "$ua"
 # c 守护期里回滚：wait 退 2
 tick
 scen '2|[t] 守护期：再按观察窗口的口径盯 1500 秒' '9|[t] 结论：已自动回滚' 'END|9'
-run 5 'c install 守护期开始就返回' install v2
+run 2 'c install 自动回滚' install v2
 run 2 'c wait（缺省最近一次）守护期里回滚' wait
 # d 守护期里不健康、要退迁移：交运维 3
 tick
 scen '2|[t] 守护期：再按观察窗口的口径盯 1500 秒' '9|[t] 结论：交运维' 'END|9'
-run 5 'd upgrade 守护期开始就返回' upgrade v3
+run 3 'd upgrade 交运维' upgrade v3
 run 3 'd wait 交运维' wait
 # e 守护期为 0（只改前端的版本）：没有守护期那一行，跟到结束
 tick
@@ -147,7 +145,7 @@ PANDORA_UPGRADE_EXPECT_FROM= run 64 'g2 rollback 不给故障版本' rollback 20
 # i 显式 wait 只看给的那个单元：A 在守护期回滚，之后 B 成功，wait A 仍是 2
 tick
 scen '2|[t] 守护期：再按观察窗口的口径盯 1500 秒' '9|[t] 结论：已自动回滚' 'END|9'
-run 5 'i upgrade A 守护期开始就返回' upgrade v7
+run 2 'i upgrade A 回滚' upgrade v7
 ui="$(last_unit)"
 tick
 scen '2|[t] 结论：成功' 'END|2'
@@ -168,6 +166,7 @@ run 0 'o fault 跟到结束' fault v10 '登录全挂 500'
 grep -q 'PANDORA_UPGRADE_FAULT_REASON_B64=' "$W/units/$(last_unit)/argv" && grep -q 'upgrade.sh fault v10$' "$W/units/$(last_unit)/argv" \
   || { echo "FAIL o：fault 的原因没经环境变量传：$(cat "$W/units/$(last_unit)/argv")"; FAILED=1; }
 ux="$(last_unit)"; printf 'unit=pandora-upgrade-other\nresult=ok\n' >"$W/remote/result"
+rm -f "$W/remote/results/$ux"
 run 1 'o 结果记录不是这个单元的：不认' wait "$ux"
 
 # n 夜里（用户 2026-12-11 定）：生产版本读不出来时判不了回滚会不会退迁移，不升，退出码 6、不起单元；PANDORA_UPGRADE_NIGHT_OK 已不放行（12-12 定：绕过安全检查没有放行入口）
