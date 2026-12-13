@@ -24,6 +24,8 @@ type Entry = (typeof APPS)[number] | (typeof DEV_ONLY)[number]
 
 // 订阅导入页（src/customer/import/）：只构建、不单独起开发服务（开发期由用户端的 vite serve 在 /import/import.html 下发）
 const IMPORT_PAGE = 'import'
+// 礼品卡兑换页（src/customer/redeem/）：同一套单文件构建，Go reseller handler 在 /redeem 下发（开发期 /redeem/redeem.html）
+const REDEEM_PAGE = 'redeem'
 
 const isApp = (mode: string): mode is (typeof APPS)[number] => (APPS as readonly string[]).includes(mode)
 const isDevOnly = (mode: string): mode is (typeof DEV_ONLY)[number] => (DEV_ONLY as readonly string[]).includes(mode)
@@ -141,9 +143,9 @@ export default defineConfig(({ mode, command }) => {
       },
     }
   }
-  if (mode === IMPORT_PAGE) {
-    if (command !== 'build') throw new Error(`mode "${IMPORT_PAGE}" only builds; open /import/import.html on the customer dev server instead`)
-    return importPageConfig()
+  if (mode === IMPORT_PAGE || mode === REDEEM_PAGE) {
+    if (command !== 'build') throw new Error(`mode "${mode}" only builds; open /${mode}/${mode}.html on the customer dev server instead`)
+    return singlePageConfig(mode)
   }
   if (isDevOnly(mode) && command === 'build') {
     throw new Error(`mode "${mode}" is dev-only and must never be built into the embedded bundle`)
@@ -204,12 +206,13 @@ export default defineConfig(({ mode, command }) => {
 // Go 每次请求换成随机 nonce，再把 __IMPORT_DATA__ 换成本页数据。产物 dist/customer/import.html 随用户端一起嵌入，
 // webapp 只下发入口与 /assets/*，这个文件不会被直接访问到。要在用户端构建之后跑（用户端构建会清空 dist/customer）。
 // ---------------------------------------------------------------------------
-function importPageConfig() {
+// 礼品卡兑换页（redeem.html）照同样的办法构建，Go 换掉的占位只有 __NONCE__。
+function singlePageConfig(page: string) {
   return {
-    root: here('./src/customer/import'),
+    root: here(`./src/customer/${page}`),
     base: './',
     publicDir: false as const,
-    plugins: [react(), inlineImportPage()],
+    plugins: [react(), inlineSinglePage(`${page}.html`)],
     build: {
       outDir: here('./dist/customer'),
       emptyOutDir: false,
@@ -217,38 +220,38 @@ function importPageConfig() {
       assetsInlineLimit: () => true,
       cssCodeSplit: false,
       modulePreload: false,
-      rolldownOptions: { input: here('./src/customer/import/import.html'), output: { codeSplitting: false } },
+      rolldownOptions: { input: here(`./src/customer/${page}/${page}.html`), output: { codeSplitting: false } },
     },
   }
 }
 
-function inlineImportPage(): Plugin {
+function inlineSinglePage(file: string): Plugin {
   return {
-    name: 'pandora-inline-import-page',
+    name: `pandora-inline-${file}`,
     apply: 'build',
     enforce: 'post',
     generateBundle(_, bundle) {
-      const page = bundle['import.html']
-      if (page?.type !== 'asset') throw new Error('import page: import.html missing from the bundle')
+      const page = bundle[file]
+      if (page?.type !== 'asset') throw new Error(`${file}: missing from the bundle`)
       let html = String(page.source)
       for (const [name, item] of Object.entries(bundle)) {
-        if (name === 'import.html') continue
+        if (name === file) continue
         if (item.type === 'chunk') {
           const tag = new RegExp(`<script type="module"[^>]*src="\\./${name.replace(/[.]/g, '\\.')}"[^>]*></script>`)
-          if (!tag.test(html)) throw new Error(`import page: no script tag for ${name}`)
+          if (!tag.test(html)) throw new Error(`${file}: no script tag for ${name}`)
           const code = item.code.replace(/<\/script/gi, '<\\/script')
           html = html.replace(tag, () => `<script type="module" nonce="__NONCE__">${code}</script>`)
         } else if (name.endsWith('.css')) {
           const tag = new RegExp(`<link rel="stylesheet"[^>]*href="\\./${name.replace(/[.]/g, '\\.')}"[^>]*>`)
-          if (!tag.test(html)) throw new Error(`import page: no stylesheet link for ${name}`)
+          if (!tag.test(html)) throw new Error(`${file}: no stylesheet link for ${name}`)
           const style = String(item.source).replace(/<\/style/gi, '<\\/style')
           html = html.replace(tag, () => `<style nonce="__NONCE__">${style}</style>`)
         } else {
-          throw new Error(`import page: unexpected file ${name}; everything must be inlined`)
+          throw new Error(`${file}: unexpected file ${name}; everything must be inlined`)
         }
         delete bundle[name]
       }
-      if (/\b(?:src|href)="\.\//.test(html)) throw new Error('import page: still references a file')
+      if (/\b(?:src|href)="\.\//.test(html)) throw new Error(`${file}: still references a file`)
       page.source = html
     },
   }

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { passwordProblem } from '../../../src/core/password.ts'
-import type { MockModule } from '../types.ts'
+import type { MockContext, MockModule } from '../types.ts'
 import { isUuid, moveBalance, readStrict } from './billing.ts'
 import { findPlan, findPrice, GIB, PLANS } from './catalog.ts'
 import { customerState, gate, linkUrl, newToken, type CustomerState } from './fixtures.ts'
 import { mockNow, mockDate } from '../clock.ts'
 import { customLinesCheck } from '../reseller-lines.ts'
+import { cardRoutes, type MockCard } from './reseller-cards.ts'
 
 // 分销中心（Go reseller handler 的 RegisterPublic）。形状、错误码、文案照 Go：
 //   GET  /v1/me/reseller                         总览 meResponse（外框只读 enabled）
@@ -21,6 +22,8 @@ import { customLinesCheck } from '../reseller-lines.ts'
 //   POST /v1/me/reseller/open|renew              批量开 / 续（幂等 reseller_open / reseller_renew）
 //   GET  /v1/me/reseller/stats                   统计 statsResponse（今天、近 7 天、本月、累计 + 近 30 天每天）
 //   POST /v1/me/reseller/accounts                给没挂靠账号的分销订阅补建账号 {created, remaining}
+//   POST /v1/me/reseller/intro 简介与介绍（204）；POST …/cards/open 批量开礼品卡（幂等 reseller_open_cards，不带卡密）
+//   GET  …/cards（卡密打码）、…/card-batches 开卡记录、…/card-batches/:id/codes 这批没兑换的完整卡密（reseller-cards.ts）
 //   GET  …/:id/destroy-preview、POST …/:id/destroy（幂等 reseller_destroy）、POST …/:id/rotate（幂等 reseller_rotate）
 // 演示账号缺省是 active 的分销商、总开关开着；名下三份固定 id 的分销订阅各演示一种退款情形（守卫 tests/mock-customer-reseller.test.ts）。
 // 只在假后端里：POST /v1/__mock/reseller {enabled?, status?: '' | 'active' | 'suspended' | 'pending' | 'rejected'} 切开关与身份，切场景复原。
@@ -85,6 +88,9 @@ interface ResellerState {
   brand: string
   telegram: string
   customLines: string[]
+  intro: string
+  about: string
+  cards: MockCard[]
   discountBP: number
   dailyLimit: number
   openedToday: number
@@ -129,6 +135,9 @@ function seed(): ResellerState {
     brand: '',
     telegram: '',
     customLines: [],
+    intro: '',
+    about: '',
+    cards: [],
     discountBP: 2000,
     dailyLimit: 200,
     openedToday: 0,
@@ -284,6 +293,52 @@ async function run(fn: () => { status: number; body?: unknown } | Promise<{ stat
   }
 }
 
+/** 读礼品卡的前置：登录、是分销商；不过时已回错误，返回 null */
+async function cardOwner(ctx: MockContext): Promise<{ cards: MockCard[] } | null> {
+  if (!(await gate(ctx))) return null
+  const r = rs(ctx.user.userId)
+  if (r.status === '') return (ctx.fail(403, 'forbidden', NOT_RESELLER), null)
+  return r
+}
+
+/** 批量开分销订阅（开通与开礼品卡共用，同 Go 的 OpenResellerBatch）：校验、扣余额、补挂靠账号；不合格抛 Refuse */
+function openBatch(userId: string, body: Record<string, unknown>, note: (n: number) => string) {
+  const r = rs(userId)
+  const state = customerState(userId)
+  requireActive(r)
+  if (!isUuid(body.plan_id) || !isUuid(body.price_id)) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { price_id: '请选择套餐与时长' })
+  const count = body.count
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > BATCH_MAX) {
+    throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { count: `一次开 1–${BATCH_MAX} 份` })
+  }
+  if (!r.enabled) throw new Refuse(403, 'forbidden', DISABLED)
+  const labels = (Array.isArray(body.labels) ? body.labels : []).slice(0, count).map((l) => (typeof l === 'string' ? l.trim() : ''))
+  const long = labels.findIndex((l) => [...l].length > LABEL_MAX)
+  if (long >= 0) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { labels: `第 ${long + 1} 份的备注不合格（最多 ${LABEL_MAX} 个字）` })
+  if (r.openedToday + count > r.dailyLimit) throw new Refuse(409, 'conflict', `每天最多开 ${r.dailyLimit} 份，今天还能开 ${Math.max(r.dailyLimit - r.openedToday, 0)} 份`)
+  const plan = PLANS.find((p) => p.id === body.plan_id)
+  const price = plan && findPrice(plan, body.price_id)
+  if (!plan || !price || !plan.allowNew) throw new Refuse(404, 'not_found', '资源不存在或无权访问')
+  const unit = unitPrice(price.unit_amount, r.discountBP)
+  const total = unit * count
+  if (state.balance < total) throw new Refuse(409, 'conflict', '余额不够，请先充值')
+  const now = mockDate().toISOString()
+  const ids: string[] = []
+  for (let i = 0; i < count; i++) {
+    const id = randomUUID()
+    ids.push(id)
+    r.subs.unshift({
+      id, label: labels[i] ?? '', planId: plan.id, priceId: price.id, periodEnd: null,
+      permanent: price.billing_interval === 'one_time' && price.validity_days === null,
+      activationPending: true, ended: false, token: newToken(), lastFetchedAt: null, trafficUsed: 0, createdAt: now, paid: unit, account: '', password: null, sessions: [],
+    })
+  }
+  r.openedToday += count
+  linkAccounts(r, ids)
+  moveBalance(state, 'balance_hold', -total, note(count))
+  return { ids, unit, total, plan, count }
+}
+
 export const reseller: MockModule = {
   routes: {
     'GET /v1/me/reseller': async (ctx) => {
@@ -300,6 +355,8 @@ export const reseller: MockModule = {
         brand_name: isReseller ? r.brand : '',
         telegram_url: isReseller ? r.telegram : '',
         custom_lines: isReseller ? r.customLines : [],
+        intro: isReseller ? r.intro : '',
+        about: isReseller ? r.about : '',
         discount_bp: r.discountBP,
         daily_limit: r.dailyLimit,
         balance: isReseller ? customerState(ctx.user.userId).balance : 0,
@@ -363,6 +420,40 @@ export const reseller: MockModule = {
       r.customLines = checked.lines
       ctx.send(204)
     },
+
+    'POST /v1/me/reseller/intro': async (ctx) => {
+      const body = await readStrict(ctx, ['intro', 'about'])
+      if (!body) return
+      const r = rs(ctx.user.userId)
+      const intro = typeof body.intro === 'string' ? body.intro.trim() : ''
+      const about = typeof body.about === 'string' ? body.about.trim() : ''
+      const fields: Record<string, string> = {}
+      if ([...intro].length > 30 || /[\r\n]/.test(intro)) fields.intro = '简介一行、最多 30 个字'
+      if ([...about].length > 500) fields.about = '介绍最多 500 个字'
+      if (Object.keys(fields).length > 0) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
+      if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
+      if (r.status !== 'active') return ctx.fail(403, 'forbidden', SUSPENDED)
+      r.intro = intro
+      r.about = about
+      ctx.send(204)
+    },
+
+    ...cardRoutes({
+      owner: cardOwner,
+      open: async (ctx, body) => {
+        try {
+          return openBatch(ctx.user.userId, body, (n) => `分销开礼品卡 ${n} 张`)
+        } catch (e) {
+          if (e instanceof Refuse) return refuseResult(e)
+          throw e
+        }
+      },
+      cards: (ctx) => rs(ctx.user.userId).cards,
+      subView: (ctx, id) => {
+        const sub = rs(ctx.user.userId).subs.find((x) => x.id === id)
+        return sub ? itemView(sub) : null
+      },
+    }),
 
     'GET /v1/me/reseller/plans-owned': async (ctx) => {
       if (!(await gate(ctx))) return
@@ -531,39 +622,7 @@ export const reseller: MockModule = {
         const body = await ctx.body()
         if (!body) return { status: 400, body: { error: { code: 'bad_request', message: '请求体不是合法的 JSON 对象' } } }
         return run(() => {
-          const r = rs(ctx.user.userId)
-          const state = customerState(ctx.user.userId)
-          requireActive(r)
-          if (!isUuid(body.plan_id) || !isUuid(body.price_id)) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { price_id: '请选择套餐与时长' })
-          const count = body.count
-          if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > BATCH_MAX) {
-            throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { count: `一次开 1–${BATCH_MAX} 份` })
-          }
-          if (!r.enabled) throw new Refuse(403, 'forbidden', DISABLED)
-          const labels = (Array.isArray(body.labels) ? body.labels : []).slice(0, count).map((l) => (typeof l === 'string' ? l.trim() : ''))
-          const long = labels.findIndex((l) => [...l].length > LABEL_MAX)
-          if (long >= 0) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { labels: `第 ${long + 1} 份的备注不合格（最多 ${LABEL_MAX} 个字）` })
-          if (r.openedToday + count > r.dailyLimit) throw new Refuse(409, 'conflict', `每天最多开 ${r.dailyLimit} 份，今天还能开 ${Math.max(r.dailyLimit - r.openedToday, 0)} 份`)
-          const plan = PLANS.find((p) => p.id === body.plan_id)
-          const price = plan && findPrice(plan, body.price_id)
-          if (!plan || !price || !plan.allowNew) throw new Refuse(404, 'not_found', '资源不存在或无权访问')
-          const unit = unitPrice(price.unit_amount, r.discountBP)
-          const total = unit * count
-          if (state.balance < total) throw new Refuse(409, 'conflict', '余额不够，请先充值')
-          const now = mockDate().toISOString()
-          const ids: string[] = []
-          for (let i = 0; i < count; i++) {
-            const id = randomUUID()
-            ids.push(id)
-            r.subs.unshift({
-              id, label: labels[i] ?? '', planId: plan.id, priceId: price.id, periodEnd: null,
-              permanent: price.billing_interval === 'one_time' && price.validity_days === null,
-              activationPending: true, ended: false, token: newToken(), lastFetchedAt: null, trafficUsed: 0, createdAt: now, paid: unit, account: '', password: null, sessions: [],
-            })
-          }
-          r.openedToday += count
-          linkAccounts(r, ids)
-          moveBalance(state, 'balance_hold', -total, `分销开通 ${count} 份`)
+          const { ids, unit, total } = openBatch(ctx.user.userId, body, (n) => `分销开通 ${n} 份`)
           return { status: 201, body: { subscription_ids: ids, unit_price: unit, total } }
         })
       }),

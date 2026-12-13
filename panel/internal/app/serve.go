@@ -313,6 +313,13 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	} else if err := subH.UseImportPage(shell); err != nil {
 		r.log.Error("嵌入的订阅导入页不能用", zap.Error(err))
 	}
+	// 礼品卡兑换页同样是用户端产物里的单页（redeem.html，vite --mode redeem）；没构建时 /redeem 回 404
+	resellerH := resellerh.New(svc.reseller, svc.limiter)
+	if shell, err := fs.ReadFile(web.CustomerApp, "redeem.html"); err != nil {
+		r.log.Info("没有嵌入礼品卡兑换页，/redeem 回 404", zap.Error(err))
+	} else if err := resellerH.UseRedeemPage(shell); err != nil {
+		r.log.Error("嵌入的礼品卡兑换页不能用", zap.Error(err))
+	}
 	mods := []route.Module{
 		settingsH,
 		audith.New(svc.audit),
@@ -332,7 +339,7 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 		securityh.New(svc.security, svc.limiter),
 		commissionh.New(svc.commission),
 		contenth.New(svc.content),
-		resellerh.New(svc.reseller, svc.limiter),
+		resellerH,
 		appearanceh.New(svc.appearance),
 		supporth.New(svc.support, svc.limiter),
 		webhookh.New(svc.webhook),

@@ -106,7 +106,8 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
 
   return (
     <main className={css.page}>
-      <h1 className={css.title}>{data.title}</h1>
+      <h1 className={data.intro ? css.titleTight : css.title}>{data.title}</h1>
+      {data.intro && <p className={css.intro}>{data.intro}</p>}
 
       <section className={css.status} aria-label="用量与到期">
         {data.plan && <span className={css.plan}>{data.plan}</span>}
@@ -199,6 +200,13 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
         ) : null}
       </p>
 
+      {data.about && (
+        <section className={css.about} aria-label="介绍">
+          <SectionTitle>介绍</SectionTitle>
+          {/* 纯文本：换行原样保留，不解析任何标记 */}
+          <p className={css.aboutText}>{data.about}</p>
+        </section>
+      )}
     </main>
   )
 }

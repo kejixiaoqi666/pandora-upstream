@@ -13,13 +13,16 @@ const base = {
   renew_url: '',
   shortlink_url: 'https://short.example.test/',
   telegram_url: 'https://t.me/example_group',
+  intro: '',
+  about: '',
 }
 
 const SCENES: Record<string, Partial<typeof base>> = {
   default: {},
   expired: { expired: true, renew_url: 'https://example.test/#/checkout?renew=x', used: 96 * 2 ** 30 },
   unlimited: { total: 0, title: '妈妈的 iPad', expire_text: '长期有效', shortlink_url: '', telegram_url: '' },
-  reseller: { title: '星河加速', profile: '星河加速', pending: true, expire_text: '第一次在 App 里更新后开始计时', shortlink_url: '' },
+  reseller: { title: '星河加速', profile: '星河加速', pending: true, expire_text: '第一次在 App 里更新后开始计时', shortlink_url: '',
+    intro: '稳定好用，晚高峰不掉线', about: '售后找群里客服，工作日 10 点到 22 点在线。\n换设备记得先在旧设备退出。' },
 }
 
 export function importFixture(scene: string | null) {

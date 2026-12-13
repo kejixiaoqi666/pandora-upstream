@@ -29,10 +29,14 @@ export interface SettingsForm {
   enabled: boolean
   discount: string
   dailyLimit: string
+  cardPrefix: string
 }
 
+/** 礼品卡前缀最多几位（Go settings.ResellerCardPrefixMax） */
+export const CARD_PREFIX_MAX = 8
+
 export function settingsToForm(s: ResellerSettings): SettingsForm {
-  return { enabled: s.enabled, discount: bpToPercent(s.discount_bp), dailyLimit: String(s.daily_limit) }
+  return { enabled: s.enabled, discount: bpToPercent(s.discount_bp), dailyLimit: String(s.daily_limit), cardPrefix: s.card_prefix }
 }
 
 /** 表单 → 整份请求体；不合法的项回字段错误（键与后端 422 同名） */
@@ -43,8 +47,10 @@ export function settingsBody(f: SettingsForm): { body: ResellerSettings } | { er
   const limitText = f.dailyLimit.trim()
   const limit = /^\d+$/.test(limitText) ? Number(limitText) : NaN
   if (!Number.isInteger(limit) || limit < 1 || limit > DAILY_LIMIT_MAX) errors.daily_limit = `每天上限要在 1 到 ${DAILY_LIMIT_MAX} 份之间`
+  const prefix = f.cardPrefix.trim().toUpperCase()
+  if (prefix.length > CARD_PREFIX_MAX || !/^[A-Z0-9]*$/.test(prefix)) errors.card_prefix = `前缀只能用大写字母和数字，最多 ${CARD_PREFIX_MAX} 位`
   if (Object.keys(errors).length > 0) return { errors }
-  return { body: { enabled: f.enabled, discount_bp: bp, daily_limit: limit } }
+  return { body: { enabled: f.enabled, discount_bp: bp, daily_limit: limit, card_prefix: prefix } }
 }
 
 /** 百分数文字 → 万分比；不合法回 NaN（与统一折扣同口径：最多两位小数） */

@@ -13,7 +13,7 @@
     "lint": "eslint . && knip",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p .storybook/tsconfig.json",
     "test": "vitest run",
-    "build": "vite build --mode admin && vite build --mode customer && vite build --mode import",
+    "build": "vite build --mode admin && vite build --mode customer && vite build --mode import && vite build --mode redeem",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
     "storybook": "storybook dev",
     "build-storybook": "storybook build -o storybook-static",

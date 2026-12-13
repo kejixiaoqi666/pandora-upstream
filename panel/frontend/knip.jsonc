@@ -9,6 +9,8 @@
     "src/showcase/main.tsx",
     // 订阅导入页（vite --mode import）：入口是同目录的 import.html，它只引 main.tsx
     "src/customer/import/main.tsx",
+    // 礼品卡兑换页（vite --mode redeem）：同上，入口是 redeem.html
+    "src/customer/redeem/main.tsx",
     // vite.config.ts 用 readFileSync 读它们、输出成经典脚本，不经 import
     "src/core/boot-guard.js",
     "src/core/theme-boot.js",

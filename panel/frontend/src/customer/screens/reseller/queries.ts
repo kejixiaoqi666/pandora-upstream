@@ -4,6 +4,10 @@ import { useApi } from '../../../shell/runtime'
 import { RESELLER_KEY, resellerApplicationSchema } from '../../queries'
 import {
   accountsSchema,
+  cardBatchPageSchema,
+  cardCodesSchema,
+  cardPageSchema,
+  openedCardsSchema,
   destroyedSchema,
   detailSchema,
   passwordSchema,
@@ -257,5 +261,63 @@ export function usePauseLink() {
     mutationFn: ({ id, pause }: { id: string; pause: boolean }) =>
       api.post(`v1/me/reseller/subscriptions/${encodeURIComponent(id)}/${pause ? 'pause' : 'resume'}`, noContent),
     onSettled: () => void client.invalidateQueries({ queryKey: LIST_KEY }),
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 礼品卡：批量开卡（动钱，幂等作用域 reseller_open_cards）、卡列表、开卡记录、取一批的卡密
+// ---------------------------------------------------------------------------
+const CARDS_KEY = ['customer', 'reseller', 'cards'] as const
+
+/** 卡列表筛选：全部、未兑换、已兑换 */
+export type CardFilter = '' | 'unredeemed' | 'redeemed'
+export const CARD_PAGE = 50
+
+export function useCards(filter: CardFilter, offset: number) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...CARDS_KEY, 'list', filter, offset],
+    queryFn: ({ signal }) =>
+      api.get('v1/me/reseller/cards', cardPageSchema, {
+        query: { limit: CARD_PAGE, offset, ...(filter === '' ? {} : { redeemed: filter === 'redeemed' ? '1' : '0' }) },
+        signal,
+      }),
+    placeholderData: keepPreviousData,
+    meta: { topics: ['subscriptions.changed', 'orders.changed'] },
+  })
+}
+
+export function useCardBatches(offset: number) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...CARDS_KEY, 'batches', offset],
+    queryFn: ({ signal }) => api.get('v1/me/reseller/card-batches', cardBatchPageSchema, { query: { limit: CARD_PAGE, offset }, signal }),
+    placeholderData: keepPreviousData,
+    meta: { topics: ['subscriptions.changed', 'orders.changed'] },
+  })
+}
+
+/** 取一批还没兑换的卡密（每次现取，不缓存：卡密不留在页面缓存里） */
+export function fetchCardCodes(api: ApiClient, batchId: string) {
+  return api.get(`v1/me/reseller/card-batches/${encodeURIComponent(batchId)}/codes`, cardCodesSchema)
+}
+
+export function useOpenCards() {
+  const api = useApi()
+  const after = useAfterMoney()
+  return useMutation({
+    mutationFn: ({ body, key }: { body: { plan_id: string; price_id: string; count: number }; key: string }) =>
+      api.post('v1/me/reseller/cards/open', openedCardsSchema, { body, idempotencyKey: key }),
+    // 总览键是前缀，连卡列表与开卡记录一起失效
+    onSettled: after,
+  })
+}
+
+export function useSetIntro() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { intro: string; about: string }) => api.post('v1/me/reseller/intro', noContent, { body }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: RESELLER_KEY, exact: true }),
   })
 }

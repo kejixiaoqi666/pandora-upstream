@@ -348,6 +348,10 @@ linters:
       - path: internal/module/subscription/handler/(subscribe|probe_frame)\.go$
         linters:
           - forbidigo
+      # 兑换站页面：单文件 HTML，按请求注入 nonce
+      - path: internal/module/reseller/handler/redeem_page\.go$
+        linters:
+          - forbidigo
       - path: internal/module/fleet/handler/pdnd_dist\.go$
         linters:
           - forbidigo

@@ -87,6 +87,8 @@ const accountsPerMinute = 6
 type Handler struct {
 	svc Service
 	lim *ratelimit.Limiter
+	// redeemShell 是构建出的礼品卡兑换页（redeem_page.go）；nil 时 /redeem 回 404
+	redeemShell []byte
 }
 
 // New 构造 Handler。

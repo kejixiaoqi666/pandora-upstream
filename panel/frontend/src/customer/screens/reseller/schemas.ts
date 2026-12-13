@@ -102,3 +102,37 @@ export const statsSchema = z.object({
   days: z.array(statsTotalsSchema.extend({ date: z.string() })),
 })
 export type ResellerStats = z.output<typeof statsSchema>
+
+// ---------------------------------------------------------------------------
+// 礼品卡（Go reseller/handler/cards.go）：一张卡对应一份待激活的分销订阅，客户在兑换站凭卡密兑换、查询、重置
+// ---------------------------------------------------------------------------
+
+// POST v1/me/reseller/cards/open（openedCardsResponse）：不带卡密（幂等重放会把响应存下来），卡密另经 card-batches/:id/codes 取
+export const openedCardsSchema = z.object({ batch_id: z.string(), count: z.number().int(), unit_price: z.number().int(), total: z.number().int() })
+
+// GET v1/me/reseller/cards（cardPageDTO）：code 是打了码的卡密；subscription 是这张卡的分销订阅（不带账号口令），查不到时为 null
+export const cardSchema = z.object({
+  id: z.string(),
+  batch_id: z.string(),
+  code: z.string(),
+  unit_price: z.number().int(),
+  redeemed_at: z.string().nullable(),
+  created_at: z.string(),
+  subscription: resellerItemSchema.nullable(),
+})
+export type ResellerCard = z.output<typeof cardSchema>
+export const cardPageSchema = z.object({ items: z.array(cardSchema), total: z.number().int() })
+
+// GET v1/me/reseller/card-batches（开卡记录）：每批张数、已兑换张数、单价
+export const cardBatchSchema = z.object({
+  batch_id: z.string(),
+  created_at: z.string(),
+  count: z.number().int(),
+  redeemed: z.number().int(),
+  unit_price: z.number().int(),
+  plan_id: z.string(),
+})
+export const cardBatchPageSchema = z.object({ items: z.array(cardBatchSchema), total: z.number().int() })
+
+// GET v1/me/reseller/card-batches/:id/codes：这批还没兑换的完整卡密
+export const cardCodesSchema = z.object({ codes: z.array(z.string()) })

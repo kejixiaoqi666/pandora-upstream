@@ -29,7 +29,7 @@ const ScopeOpenCards = "reseller_open_cards"
 const (
 	cardPerMinuteIP   = 10
 	cardPer10MinIP    = 40
-	cardPerMinuteCode = 5
+	cardPerMinuteCode = 10
 )
 
 // byCardCode 以卡密（规整后取摘要，不落明文）为限频键；读不到请求体时不按卡限。
@@ -206,6 +206,15 @@ func (h *Handler) cards(c *gin.Context) {
 	httpx.OK(c, out)
 }
 
+type cardBatchPageDTO struct {
+	Items []cardBatchDTO `json:"items"`
+	Total int            `json:"total"`
+}
+
+type cardCodesDTO struct {
+	Codes []string `json:"codes"`
+}
+
 type cardBatchDTO struct {
 	BatchID   string    `json:"batch_id"`
 	CreatedAt time.Time `json:"created_at"`
@@ -240,7 +249,7 @@ func (h *Handler) cardBatches(c *gin.Context) {
 		httpx.Fail(c, errs.Wrap(errs.Internal, cc.err))
 		return
 	}
-	httpx.OK(c, gin.H{"items": items, "total": total})
+	httpx.OK(c, cardBatchPageDTO{Items: items, Total: total})
 }
 
 func (h *Handler) cardCodes(c *gin.Context) {
@@ -253,7 +262,7 @@ func (h *Handler) cardCodes(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, gin.H{"codes": codes})
+	httpx.OK(c, cardCodesDTO{Codes: codes})
 }
 
 // cardViewDTO 是兑换站上一张卡的情况。流量单位字节；traffic_limit 为 null 是不限。

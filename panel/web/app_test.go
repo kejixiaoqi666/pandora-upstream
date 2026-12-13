@@ -75,6 +75,7 @@ func TestEmbeddedAppsHaveEntryForTheirDomain(t *testing.T) {
 		}
 		if domain == "customer" {
 			checkImportPage(t, app)
+			checkRedeemPage(t, app)
 		}
 	}
 }
@@ -239,5 +240,31 @@ func checkImportPage(t *testing.T, app fs.FS) {
 	}
 	if assetRef.MatchString(page) {
 		t.Fatal("customer: import.html must not reference any file")
+	}
+}
+
+// checkRedeemPage 守礼品卡兑换页（frontend 的 vite --mode redeem，reseller/handler/redeem_page.go 在 /redeem 下发）：
+// 兑换站可以是单独的域名、引不到 /assets/，所以同导入页：脚本与样式内联并带 nonce 占位，不引任何文件。
+func checkRedeemPage(t *testing.T, app fs.FS) {
+	t.Helper()
+	raw, err := fs.ReadFile(app, "redeem.html")
+	if err != nil {
+		t.Fatalf("customer: redeem.html missing from the build (npm run build must run vite build --mode redeem after customer): %v", err)
+	}
+	page := string(raw)
+	tags := scriptBody.ReplaceAllString(page, "<script$1></script>")
+	if strings.Contains(scriptBody.ReplaceAllString(page, ""), "</script") {
+		t.Fatal("customer: redeem.html has a stray </script> outside script bodies")
+	}
+	for _, m := range scriptTag.FindAllStringSubmatch(tags, -1) {
+		if !strings.Contains(m[1], `nonce="__NONCE__"`) {
+			t.Fatalf("customer: redeem.html script without the nonce placeholder: <script%s>", m[1])
+		}
+	}
+	if regexp.MustCompile(`<style\b[^>]*>`).FindAllString(page, -1) == nil || strings.Contains(page, `<style>`) {
+		t.Fatal("customer: redeem.html styles must be inlined with the nonce placeholder")
+	}
+	if assetRef.MatchString(page) {
+		t.Fatal("customer: redeem.html must not reference any file")
 	}
 }

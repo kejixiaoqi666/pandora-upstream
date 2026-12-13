@@ -110,5 +110,12 @@ describe('mock api · admin reseller', () => {
     expect(await bad.json()).toMatchObject({ error: { fields: { discount_bp: '折扣要在 0 到 90% 之间', daily_limit: '每天上限要在 1 到 2000 份之间' } } })
     const ok = await call('POST', '/v1/settings/reseller', { ...cur, discount_bp: 1500 })
     expect(resellerSettingsSchema.parse(await ok.json()).discount_bp).toBe(1500)
+    // 礼品卡前缀：转大写；不合规 422；不传保持原值（同 Go）
+    const pre = await call('POST', '/v1/settings/reseller', { ...cur, discount_bp: 1500, card_prefix: ' tq ' })
+    expect(resellerSettingsSchema.parse(await pre.json()).card_prefix).toBe('TQ')
+    const badPre = await call('POST', '/v1/settings/reseller', { ...cur, card_prefix: 'T-Q' })
+    expect(await badPre.json()).toMatchObject({ error: { fields: { card_prefix: '前缀只能用大写字母和数字，最多 8 位' } } })
+    const keep = await call('POST', '/v1/settings/reseller', { enabled: true, discount_bp: 1500, daily_limit: cur.daily_limit })
+    expect(resellerSettingsSchema.parse(await keep.json()).card_prefix).toBe('TQ')
   })
 })

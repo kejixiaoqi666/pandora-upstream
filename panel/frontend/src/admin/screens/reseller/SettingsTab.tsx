@@ -4,14 +4,14 @@ import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, Input, QueryView, Switch, useToast } from '../../../ui'
 import { resellerSettingsSchema, useFailure, useInvalidateReseller, useResellerSettings, type ResellerSettings } from './queries'
-import { discountText, settingsBody, settingsToForm, type SettingsForm } from './logic'
+import { CARD_PREFIX_MAX, discountText, settingsBody, settingsToForm, type SettingsForm } from './logic'
 import css from './reseller.module.css'
 
 export function SettingsTab() {
   const settings = useResellerSettings()
   return (
     <QueryView query={settings} rows={3} isEmpty={() => false} empty={null}>
-      {(s) => <SettingsCard key={`${s.enabled}-${s.discount_bp}-${s.daily_limit}`} saved={s} />}
+      {(s) => <SettingsCard key={`${s.enabled}-${s.discount_bp}-${s.daily_limit}-${s.card_prefix}`} saved={s} />}
     </QueryView>
   )
 }
@@ -85,6 +85,14 @@ function SettingsCard({ saved }: { saved: ResellerSettings }) {
               value={form.dailyLimit}
               onChange={(e) => setForm({ ...form, dailyLimit: e.target.value })}
               error={errors.daily_limit}
+            />
+            <Input
+              label="礼品卡前缀"
+              value={form.cardPrefix}
+              maxLength={CARD_PREFIX_MAX}
+              onChange={(e) => setForm({ ...form, cardPrefix: e.target.value.toUpperCase() })}
+              error={errors.card_prefix}
+              hint={form.cardPrefix.trim() ? `卡密形如 ${form.cardPrefix.trim().toUpperCase()}-XXXX-XXXX-XXXX` : '留空不加前缀；只影响之后开的卡'}
             />
           </div>
         </div>

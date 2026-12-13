@@ -60,7 +60,7 @@ let members: Member[] = [
   { user_id: u(5).id, status: 'active', brand_name: '星河加速', telegram_url: 'https://t.me/+StarDemo', custom_lines: ['官网 star.example.test', 'TG 群 @star_demo'], note: '月结，渠道稳定', discount_bp: 3000, daily_limit: 50, approved_at: dayAgo(19) },
   { user_id: u(9).id, status: 'suspended', brand_name: '', telegram_url: 'https://t.me/old_shop_group', custom_lines: [], note: '客户投诉多，先暂停', discount_bp: null, daily_limit: null, approved_at: dayAgo(39) },
 ]
-const settings = { enabled: true, discount_bp: 2000, daily_limit: 200 }
+const settings = { enabled: true, discount_bp: 2000, daily_limit: 200, card_prefix: 'QQ' }
 
 // 专属折扣的范围（同 Go 的 ownDiscountProblem）
 const OWN_DISCOUNT_RANGE = `折扣要在 0 到 ${DISCOUNT_BP_MAX / 100}% 之间`
@@ -270,7 +270,8 @@ export const reseller: MockModule = {
     },
     'POST /v1/settings/reseller': async (ctx) => {
       const body = await ctx.body()
-      if (!strictBody(ctx, body, ['enabled', 'discount_bp', 'daily_limit'])) return
+      if (!strictBody(ctx, body, ['enabled', 'discount_bp', 'daily_limit', 'card_prefix'])) return
+      if (body.card_prefix !== undefined && body.card_prefix !== null && typeof body.card_prefix !== 'string') return ctx.fail(400, 'bad_request', '字段 "card_prefix" 类型不正确')
       if (body.enabled !== undefined && body.enabled !== null && typeof body.enabled !== 'boolean') return ctx.fail(400, 'bad_request', '字段 "enabled" 类型不正确')
       for (const k of ['discount_bp', 'daily_limit'] as const) {
         const v = body[k]
@@ -283,8 +284,11 @@ export const reseller: MockModule = {
       const limit = body.daily_limit as number
       if (bp < 0 || bp > DISCOUNT_BP_MAX) fields.discount_bp = `折扣要在 0 到 ${DISCOUNT_BP_MAX / 100}% 之间`
       if (limit < 1 || limit > DAILY_LIMIT_MAX) fields.daily_limit = `每天上限要在 1 到 ${DAILY_LIMIT_MAX} 份之间`
+      // card_prefix 不传 = 保持原值（同 Go）；传了去空白转大写再校验
+      const prefix = typeof body.card_prefix === 'string' ? body.card_prefix.trim().toUpperCase() : settings.card_prefix
+      if (prefix.length > 8 || !/^[A-Z0-9]*$/.test(prefix)) fields.card_prefix = '前缀只能用大写字母和数字，最多 8 位'
       if (Object.keys(fields).length) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
-      const next = { enabled: body.enabled as boolean, discount_bp: bp, daily_limit: limit }
+      const next = { enabled: body.enabled as boolean, discount_bp: bp, daily_limit: limit, card_prefix: prefix }
       if (JSON.stringify(next) !== JSON.stringify(settings)) {
         Object.assign(settings, next)
         recordAdminAudit(ctx, { action: 'settings.reseller_updated', resource_type: null, resource_id: null })

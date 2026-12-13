@@ -180,3 +180,30 @@
     padding: var(--space-24) var(--space-16);
   }
 }
+
+/* 分销商的一句话简介：标题下面一行小字；有简介时标题下边距收紧 */
+.titleTight {
+  composes: title;
+  margin-bottom: var(--space-4);
+}
+
+.intro {
+  margin: 0 var(--space-4) var(--space-16);
+  color: var(--text-2);
+  font-size: var(--fs-body);
+  overflow-wrap: anywhere;
+}
+
+/* 分销商的介绍：页底一段纯文本，换行原样保留 */
+.about {
+  margin-top: var(--space-8);
+}
+
+.aboutText {
+  margin: 0 var(--space-4) var(--space-24);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-body);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

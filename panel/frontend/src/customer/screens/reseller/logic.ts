@@ -16,6 +16,9 @@ export const LABEL_MAX = 16
 export const BRAND_MAX = 40
 // TG_MAX 是 TG 群链接长度上限，和后端 tglink.MaxLen 一致
 export const TG_MAX = 200
+/** 导入页的简介、介绍最多几个字（Go service.IntroMaxRunes / AboutMaxRunes） */
+export const INTRO_MAX = 30
+export const ABOUT_MAX = 500
 /** 自定义线路最多几条、每条几个字（Go reseller customLinesMax、customLineMaxLen） */
 export const CUSTOM_LINES_MAX = 3
 export const CUSTOM_LINE_MAX = 30
@@ -77,6 +80,13 @@ export function parseOpen(countText: string, labelsText: string): { count: numbe
 }
 
 /** 按链接续费：每行一条（也认空格、逗号分隔），去重；最多 500 条 */
+/** 批量开卡的张数：1–BATCH_MAX 的整数 */
+export function parseCardCount(text: string): { count: number } | { error: string } {
+  const n = Number(text.trim())
+  if (!Number.isInteger(n) || n < 1 || n > BATCH_MAX) return { error: `填 1–${BATCH_MAX} 之间的整数` }
+  return { count: n }
+}
+
 export function parseLinks(text: string): { links: string[] } | { error: string } {
   const links = [...new Set(text.split(/[\s,，]+/).filter((l) => l !== ''))]
   if (links.length === 0) return { error: '贴上要续费的链接，每行一条' }

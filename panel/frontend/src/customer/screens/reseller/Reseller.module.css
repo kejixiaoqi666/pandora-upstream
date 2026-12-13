@@ -429,3 +429,66 @@
   display: flex;
   gap: var(--space-8);
 }
+
+/* 礼品卡标签：顶上一行「卡 / 开卡记录」与「批量开卡」，卡列表上面一行兑换状态筛选 */
+.cardsBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  margin-bottom: var(--space-12);
+}
+
+.cardsFilter {
+  margin-bottom: var(--space-12);
+}
+
+/* 礼品卡、开卡记录：一张白卡里一行一张（一批），左边卡密与说明，右边状态与操作 */
+.cardRows {
+  margin: 0 0 var(--space-16);
+  padding: 0 var(--space-16);
+  list-style: none;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.cardRows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+  padding: var(--space-12) 0;
+}
+
+.cardRows > li + li {
+  box-shadow: 0 -1px 0 var(--border);
+}
+
+.cardMain {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rowActs {
+  display: flex;
+  gap: var(--space-4);
+}
+
+/* 卡密：等宽、一行一个，能整段选中 */
+.codes {
+  max-height: 50vh;
+  margin: var(--space-12) 0 0;
+  padding: var(--space-12) var(--space-16);
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-body);
+  user-select: all;
+}

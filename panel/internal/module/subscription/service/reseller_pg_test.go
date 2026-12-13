@@ -34,11 +34,12 @@ func inServing(t *testing.T, e *env, ctx context.Context, subID uuid.UUID) bool 
 
 type fakeBrands struct {
 	name, telegram string
+	intro, about   string
 	lines          []string
 }
 
 func (f fakeBrands) Brand(context.Context, uuid.UUID) (ResellerBrand, error) {
-	return ResellerBrand{Name: f.name, CustomLines: f.lines}, nil
+	return ResellerBrand{Name: f.name, CustomLines: f.lines, Intro: f.intro, About: f.about}, nil
 }
 
 func (f fakeBrands) TelegramURL(context.Context, uuid.UUID) (string, error) { return f.telegram, nil }
@@ -134,9 +135,12 @@ func TestResellerPendingActivatesOnFirstPull(t *testing.T) {
 	if v.TelegramURL != "https://t.me/+ResellerGrp" || v.ShortlinkURL != "" {
 		t.Fatalf("分销导入页应用分销商的群链接、不带站点的短链：tg=%q shortlink=%q", v.TelegramURL, v.ShortlinkURL)
 	}
-	de.svc.UseResellerBrands(fakeBrands{name: "星河加速"})
-	if v, err := de.svc.ImportPage(ctx, ImportRequest{Prefix: testPrefix, Token: token}); err != nil || v.TelegramURL != "" {
-		t.Fatalf("分销商没填群链接时不该回落站点的：%q %v", v.TelegramURL, err)
+	if v.Intro != "" || v.About != "" {
+		t.Fatalf("分销商没写简介介绍时导入页不该有：%q %q", v.Intro, v.About)
+	}
+	de.svc.UseResellerBrands(fakeBrands{name: "星河加速", intro: "稳定好用", about: "售后找客服"})
+	if v, err := de.svc.ImportPage(ctx, ImportRequest{Prefix: testPrefix, Token: token}); err != nil || v.TelegramURL != "" || v.Intro != "稳定好用" || v.About != "售后找客服" {
+		t.Fatalf("分销商没填群链接时不该回落站点的、简介介绍照分销商的：%+v %v", v, err)
 	}
 	de.svc.UseResellerBrands(fakeBrands{name: "星河加速", telegram: "https://t.me/+ResellerGrp"})
 	if err := de.row(ctx, `SELECT activation_pending FROM subscriptions WHERE id = ?`, sub.ID).Scan(&pending); err != nil || !pending {

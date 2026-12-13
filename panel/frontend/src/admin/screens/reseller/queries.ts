@@ -58,6 +58,8 @@ export const resellerSettingsSchema = z.object({
   enabled: z.boolean(),
   discount_bp: z.number().int(),
   daily_limit: z.number().int(),
+  // 旧后端没有这一项，按空（不加前缀）
+  card_prefix: z.string().default(''),
 })
 export type ResellerSettings = z.output<typeof resellerSettingsSchema>
 
