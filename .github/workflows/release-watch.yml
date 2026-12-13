@@ -122,10 +122,14 @@ jobs:
       # 只发布等待条件。实际流量和匹配结果都留在探测站。每步最多四项，避免步骤名截断。
       - name: 读取样本等待项
         id: samples
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rows=$(bash .agents/skills/release/release.sh samples)
+          if ! rows=$(timeout 60 bash .agents/skills/release/release.sh samples 2>/dev/null); then
+            echo '::warning::本轮查不到样本等待项，下轮再查，保留发版和核验结论'
+            exit 0
+          fi
           if [ -n "$rows" ]; then
             awk -v n="$GITHUB_RUN_NUMBER" '{a[NR]=$0} END {
               start=(n % int((NR+15)/16))*16
