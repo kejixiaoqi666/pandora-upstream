@@ -19,6 +19,8 @@ const (
 	InfoHMACSubAudit = "pandora/hmac/sub-audit/v1"
 	InfoHMACNotify   = "pandora/hmac/notify/v1"
 	InfoHMACGiftCard = "pandora/hmac/giftcard/v1"
+	// InfoHMACResellerCard 是分销礼品卡卡密的查找摘要（与后台礼品卡分开，两边的码互不相认）
+	InfoHMACResellerCard = "pandora/hmac/reseller-card/v1"
 	// InfoHMACIdempotency 是幂等请求指纹（落库的请求体摘要）
 	InfoHMACIdempotency = "pandora/hmac/idempotency/v1"
 	// InfoHMACNodeDevice 是节点在线设备键（IPv4 地址 / IPv6 /64）：IPv4 只有 2^32 个，不加密钥的摘要可穷举还原

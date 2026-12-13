@@ -30,6 +30,8 @@ type ResellerFilter struct {
 	// NoAccount 只要还没挂靠客户账号的；Shared 只要近 7 天成功拉取来源超过 ResellerSharedSources 个的（疑似分享）
 	NoAccount bool
 	Shared    bool
+	// IDs 非空时只要这几份（分销礼品卡按卡找订阅用）
+	IDs []uuid.UUID
 	// Sort 排序：空或 "new" 新开的在前；"expire" 快到期的在前（待激活、永久排最后）；"traffic" 本期用量多的在前
 	Sort   string
 	Limit  int
@@ -125,6 +127,10 @@ func (r *Repo) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f Res
 	}
 	if f.NoAccount {
 		cond += " AND s.account_user_id IS NULL"
+	}
+	if len(f.IDs) > 0 {
+		cond += " AND s.id IN ?"
+		args = append(args, f.IDs)
 	}
 	if f.Shared {
 		cond += ` AND (SELECT count(DISTINCT f.ip_hash) FROM subscription_credentials c

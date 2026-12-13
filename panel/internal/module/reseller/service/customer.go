@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -58,10 +59,12 @@ type Me struct {
 	TelegramURL string
 	// CustomLines 是分销商的自定义线路，空 = 没填
 	CustomLines []string
-	DiscountBP  int
-	DailyLimit  int
-	Balance     decimal.Decimal
-	Counts      subsvc.ResellerCounts
+	// Intro、About 是导入页上的简介与介绍，空串 = 没填
+	Intro, About string
+	DiscountBP   int
+	DailyLimit   int
+	Balance      decimal.Decimal
+	Counts       subsvc.ResellerCounts
 }
 
 func toApplicationView(a model.Application) ApplicationView {
@@ -102,6 +105,7 @@ func (s *Service) MyReseller(ctx context.Context) (Me, error) {
 	// 分销商看到的是自己生效的折扣与每天上限（专属的优先），与开、续时扣钱、限量同一个口径
 	out.Status, out.BrandName, out.DiscountBP, out.DailyLimit = m.Status, m.BrandName, discountOf(m, cfg), dailyLimitOf(m, cfg)
 	out.TelegramURL, out.CustomLines = m.TelegramURL, m.CustomLines
+	out.Intro, out.About = m.Intro, m.About
 	if out.Balance, err = s.balances.Balance(ctx, p.UserID); err != nil {
 		return Me{}, err
 	}
@@ -238,6 +242,50 @@ func (s *Service) SetTelegram(ctx context.Context, raw string) error {
 			return err
 		}
 		return s.writeAudit(ctx, ActionTelegramChanged, resourceUser, p.UserID, map[string]any{"before": m.TelegramURL, "after": link})
+	})
+}
+
+// 简介、介绍的长度上限（与 00231 的 CHECK 一致）。
+const (
+	IntroMaxRunes = 30
+	AboutMaxRunes = 500
+)
+
+// SetIntro 改自己的简介与介绍（导入页上显示）：去掉首尾空白，超长 422；只给 active 的分销商。
+func (s *Service) SetIntro(ctx context.Context, intro, about string) error {
+	p, err := principal(ctx)
+	if err != nil {
+		return err
+	}
+	intro, about = strings.TrimSpace(intro), strings.TrimSpace(about)
+	fields := map[string]string{}
+	if utf8.RuneCountInString(intro) > IntroMaxRunes || strings.ContainsAny(intro, "\r\n\x00") {
+		fields["intro"] = "简介一行、最多 " + strconv.Itoa(IntroMaxRunes) + " 个字"
+	}
+	if utf8.RuneCountInString(about) > AboutMaxRunes || strings.ContainsRune(about, 0) {
+		fields["about"] = "介绍最多 " + strconv.Itoa(AboutMaxRunes) + " 个字"
+	}
+	if len(fields) > 0 {
+		return errs.Invalid(fields)
+	}
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		m, ok, err := s.repo.Reseller(ctx, p.UserID, true)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errNotReseller
+		}
+		if m.Status != StatusActive {
+			return errSuspended
+		}
+		if m.Intro == intro && m.About == about {
+			return nil
+		}
+		if err := s.repo.UpdateReseller(ctx, p.UserID, map[string]any{"intro": intro, "about": about}, s.clock()); err != nil {
+			return err
+		}
+		return s.writeAudit(ctx, ActionIntroChanged, resourceUser, p.UserID, map[string]any{"intro_changed": m.Intro != intro, "about_changed": m.About != about})
 	})
 }
 

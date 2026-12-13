@@ -70,6 +70,9 @@ type ResellerCounts = repo.ResellerCounts
 // TokenHash 由 ResellerSubscriptions 按 Q 自己算，调用方不填。
 type ResellerFilter = repo.ResellerFilter
 
+// ResellerStateEnded 是分销中心「已结束」状态（销毁、停用），给 reseller 模块判卡不能用。
+const ResellerStateEnded = repo.ResellerStateEnded
+
 // resellerBase 取分销专用组的稳定域名；没有组回 false。
 func (s *Service) resellerBase(ctx context.Context, d *Delivery) (string, bool, error) {
 	ex, err := s.extras.get(ctx, d.Extras, extrasSource{s}, s.clock())

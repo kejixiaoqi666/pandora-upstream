@@ -43,6 +43,7 @@ const (
 	ActionBrandChanged       = "reseller.brand_changed"
 	ActionTelegramChanged    = "reseller.telegram_changed"
 	ActionCustomLinesChanged = "reseller.custom_lines_changed"
+	ActionIntroChanged       = "reseller.intro_changed"
 	ActionDiscountChanged    = "reseller.discount_changed"
 	ActionDailyLimitChanged  = "reseller.daily_limit_changed"
 	resourceUser             = "user"
@@ -138,6 +139,8 @@ type Service struct {
 	balances Balances
 	idem     Idempotency
 	sessions Sessions
+	hasher   Hasher
+	sealer   Sealer
 	now      func() time.Time
 }
 
@@ -149,13 +152,16 @@ type Deps struct {
 	Subs     Subscriptions
 	Balances Balances
 	Idem     Idempotency
+	// Hasher、Sealer 给分销礼品卡：卡密的查找摘要与封存
+	Hasher Hasher
+	Sealer Sealer
 }
 
 // New 构造 reseller service。
 func New(r *repo.Repo, txm txRunner, audit auditWriter, d Deps) *Service {
 	return &Service{
 		repo: r, tx: txm, audit: audit, settings: d.Settings, users: d.Users, orders: d.Orders, subs: d.Subs,
-		balances: d.Balances, idem: d.Idem, now: time.Now,
+		balances: d.Balances, idem: d.Idem, hasher: d.Hasher, sealer: d.Sealer, now: time.Now,
 	}
 }
 
@@ -199,6 +205,7 @@ func (s *Service) Brand(ctx context.Context, userID uuid.UUID) (subsvc.ResellerB
 	out := subsvc.ResellerBrand{Name: m.BrandName}
 	if m.Status == StatusActive {
 		out.CustomLines = m.CustomLines
+		out.Intro, out.About = m.Intro, m.About
 	}
 	return out, nil
 }

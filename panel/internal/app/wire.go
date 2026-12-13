@@ -498,6 +498,7 @@ func buildServices(r *runtime) (*services, error) {
 	// 分销：看板待办要数待审申请，所以在 report 之前建（它不依赖 report）
 	resellerSvc := resellersvc.New(resellerrepo.New(r.db), txm, auditSvc, resellersvc.Deps{
 		Settings: settingsSvc, Users: identitySvc, Orders: orderSvc, Subs: subSvc, Balances: ledgerSvc, Idem: idemSvc,
+		Hasher: keys, Sealer: sealer,
 	})
 	reportSvc := reportsvc.New(reportrepo.New(r.db), txm, auditSvc, reportsvc.Deps{
 		Settings: settingsSvc, Users: identitySvc, Subscriptions: subSvc, Nodes: nodeSvc, Usage: usageSvc, Ledger: ledgerSvc,

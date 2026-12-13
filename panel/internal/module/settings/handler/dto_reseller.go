@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"strings"
+
 	"github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
@@ -9,19 +11,22 @@ import (
 
 // 分销设置（GET/POST v1/settings/reseller），整份写。
 type resellerSettingsResponse struct {
-	Enabled    bool `json:"enabled"`
-	DiscountBP int  `json:"discount_bp"`
-	DailyLimit int  `json:"daily_limit"`
+	Enabled    bool   `json:"enabled"`
+	DiscountBP int    `json:"discount_bp"`
+	DailyLimit int    `json:"daily_limit"`
+	CardPrefix string `json:"card_prefix"`
 }
 
 type setResellerSettingsRequest struct {
 	Enabled    *bool `json:"enabled"`
 	DiscountBP *int  `json:"discount_bp"`
 	DailyLimit *int  `json:"daily_limit"`
+	// CardPrefix 不传 = 保持原值（旧前端不带这一项）
+	CardPrefix *string `json:"card_prefix"`
 }
 
 func toResellerSettingsResponse(v service.ResellerSettings) resellerSettingsResponse {
-	return resellerSettingsResponse{Enabled: v.Enabled, DiscountBP: v.DiscountBP, DailyLimit: v.DailyLimit}
+	return resellerSettingsResponse{Enabled: v.Enabled, DiscountBP: v.DiscountBP, DailyLimit: v.DailyLimit, CardPrefix: v.CardPrefix}
 }
 
 func (h *Handler) getResellerSettings(c *gin.Context) {
@@ -54,9 +59,18 @@ func (h *Handler) setResellerSettings(c *gin.Context) {
 		httpx.Fail(c, errs.Invalid(fields))
 		return
 	}
-	if err := h.svc.SetResellerSettings(ctx, service.ResellerSettings{
-		Enabled: *req.Enabled, DiscountBP: *req.DiscountBP, DailyLimit: *req.DailyLimit,
-	}); err != nil {
+	next := service.ResellerSettings{Enabled: *req.Enabled, DiscountBP: *req.DiscountBP, DailyLimit: *req.DailyLimit}
+	if req.CardPrefix != nil {
+		next.CardPrefix = strings.ToUpper(strings.TrimSpace(*req.CardPrefix))
+	} else {
+		cur, err := h.svc.ResellerSettings(ctx)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		next.CardPrefix = cur.CardPrefix
+	}
+	if err := h.svc.SetResellerSettings(ctx, next); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

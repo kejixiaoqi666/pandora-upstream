@@ -14,6 +14,7 @@ const (
 	keyResellerEnabled    = "reseller.enabled"     // bool，缺省 false：关着时用户端不显示分销中心入口、不收申请，已通过的分销商也不能开、续
 	keyResellerDiscountBP = "reseller.discount_bp" // int，缺省 0（不打折），0–ResellerDiscountBPMax，万分比：2000 = 打八折
 	keyResellerDailyLimit = "reseller.daily_limit" // int，缺省 200，1–ResellerDailyLimitMax：每个分销商每天（站点时区）最多新开几份
+	keyResellerCardPrefix = "reseller.card_prefix" // string，缺省 ""：分销礼品卡卡密的前缀（大写字母与数字，最多 ResellerCardPrefixMax 位）
 
 	auditResellerChanged = "settings.reseller_updated"
 
@@ -23,15 +24,32 @@ const (
 	ResellerDailyLimitMax = 2000
 	// DefaultResellerDailyLimit 是每日新开上限的缺省值（用户 11-13 定「每天最多开两百份」）。
 	DefaultResellerDailyLimit = 200
+	// ResellerCardPrefixMax 是分销礼品卡前缀的最大位数。
+	ResellerCardPrefixMax = 8
 )
 
-var resellerKeys = []string{keyResellerEnabled, keyResellerDiscountBP, keyResellerDailyLimit}
+var resellerKeys = []string{keyResellerEnabled, keyResellerDiscountBP, keyResellerDailyLimit, keyResellerCardPrefix}
 
 // ResellerSettings 是分销设置。
 type ResellerSettings struct {
 	Enabled    bool
 	DiscountBP int
 	DailyLimit int
+	// CardPrefix 是分销礼品卡卡密的前缀；空 = 不加前缀
+	CardPrefix string
+}
+
+// validCardPrefix 报告前缀是否只含大写字母与数字且不超长。
+func validCardPrefix(p string) bool {
+	if len(p) > ResellerCardPrefixMax {
+		return false
+	}
+	for _, c := range p {
+		if (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // ResellerSettings 读分销设置。库里的值解不开按缺省值并 Warn（开通、续费路径上不能因为它失败）。
@@ -51,6 +69,9 @@ func ValidateResellerSettings(v ResellerSettings) error {
 	}
 	if v.DailyLimit < 1 || v.DailyLimit > ResellerDailyLimitMax {
 		fields["daily_limit"] = "每天上限要在 1 到 " + strconv.Itoa(ResellerDailyLimitMax) + " 份之间"
+	}
+	if !validCardPrefix(v.CardPrefix) {
+		fields["card_prefix"] = "前缀只能用大写字母和数字，最多 " + strconv.Itoa(ResellerCardPrefixMax) + " 位"
 	}
 	if len(fields) > 0 {
 		return errs.Invalid(fields)
@@ -93,6 +114,7 @@ func decodeResellerSettings(ctx context.Context, vals map[string]json.RawMessage
 		DailyLimit: decodePurchaseItem(ctx, vals, keyResellerDailyLimit, DefaultResellerDailyLimit, func(n int) bool {
 			return n >= 1 && n <= ResellerDailyLimitMax
 		}),
+		CardPrefix: decodePurchaseItem(ctx, vals, keyResellerCardPrefix, "", validCardPrefix),
 	}
 }
 
@@ -101,5 +123,6 @@ func resellerMap(v ResellerSettings) map[string]any {
 		keyResellerEnabled:    v.Enabled,
 		keyResellerDiscountBP: v.DiscountBP,
 		keyResellerDailyLimit: v.DailyLimit,
+		keyResellerCardPrefix: v.CardPrefix,
 	}
 }

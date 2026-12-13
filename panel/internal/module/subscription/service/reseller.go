@@ -33,6 +33,8 @@ type ResellerBrands interface {
 type ResellerBrand struct {
 	Name        string
 	CustomLines []string
+	// Intro、About 是导入页上的简介（顶部一句）与介绍（底部「关于我们」）；分销商暂停时为空
+	Intro, About string
 }
 
 // UseResellerBrands 只在启动装配时调用（不并发安全）。

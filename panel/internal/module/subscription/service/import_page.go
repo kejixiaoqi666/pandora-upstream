@@ -45,6 +45,8 @@ type ImportView struct {
 	ShortlinkURL string
 	// TelegramURL 是「一键加入 TG 群」的群链接，空就不显示：零售订阅用后台订阅附加设置里的，分销订阅用分销商自己填的（不回落站点的）
 	TelegramURL string
+	// Intro、About 只在分销订阅的导入页上有：分销商自己写的简介与介绍
+	Intro, About string
 }
 
 // ImportPage 认证后返回导入页内容。
@@ -138,8 +140,14 @@ func (s *Service) resellerImportPage(ctx context.Context, d *Delivery, req Impor
 	if err != nil {
 		return ImportView{}, err
 	}
+	brand, err := s.brands.Brand(ctx, row.UserID)
+	if err != nil {
+		return ImportView{}, err
+	}
 	info := userinfoOf(row)
 	v := ImportView{
+		Intro:       brand.Intro,
+		About:       brand.About,
 		TelegramURL: telegram,
 		SiteName:    name,
 		ProfileName: name,

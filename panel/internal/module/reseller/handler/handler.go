@@ -34,6 +34,14 @@ type Service interface {
 	SetBrand(ctx context.Context, brand string) error
 	SetTelegram(ctx context.Context, raw string) error
 	SetCustomLines(ctx context.Context, lines []string) error
+	SetIntro(ctx context.Context, intro, about string) error
+	OpenCards(ctx context.Context, in service.OpenCardsInput, reply func(service.OpenedCards) (idemsvc.Response, error)) (service.OpenedCards, error)
+	Cards(ctx context.Context, f service.CardListFilter) (service.CardPage, error)
+	CardBatches(ctx context.Context, limit, offset int) ([]service.CardBatch, error)
+	CardCodes(ctx context.Context, batchID uuid.UUID) ([]string, error)
+	RedeemCard(ctx context.Context, code string) (service.CardView, error)
+	QueryCard(ctx context.Context, code string) (service.CardView, error)
+	ResetCard(ctx context.Context, code string) (service.CardView, error)
 	UsageDigest(context.Context, uuid.UUID) (subsvc.UsageDigest, error)
 	PlanChoices(context.Context) ([]subsvc.ResellerChoice, error)
 	Subscriptions(ctx context.Context, f subsvc.ResellerFilter) (subsvc.ResellerPage, error)
@@ -109,6 +117,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/reseller/brand", k.RequireAuth, h.setBrand)
 	v1.POST("/me/reseller/telegram", k.RequireAuth, h.setTelegram)
 	v1.POST("/me/reseller/custom-lines", k.RequireAuth, h.setCustomLines)
+	v1.POST("/me/reseller/intro", k.RequireAuth, h.setIntro)
 	v1.GET("/me/reseller/stats", k.RequireAuth, h.stats)
 	v1.POST("/me/reseller/accounts", k.RequireAuth, h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_accounts", accountsPerMinute, time.Minute), Key: byAccount}), h.ensureAccounts)
 	v1.GET("/me/reseller/plans-owned", k.RequireAuth, h.planChoices)
@@ -125,6 +134,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	// 暂停 / 恢复订阅链接：同值重发回 409，不挂幂等
 	v1.POST("/me/reseller/subscriptions/:id/pause", k.RequireAuth, h.pause)
 	v1.POST("/me/reseller/subscriptions/:id/resume", k.RequireAuth, h.resume)
+	h.registerCards(v1, k)
 }
 
 // RegisterAdmin 注册后台「分销」路由（均需登录；不分权限）。
@@ -203,6 +213,8 @@ type meResponse struct {
 	Status      string          `json:"status"`
 	BrandName   string          `json:"brand_name"`
 	TelegramURL string          `json:"telegram_url"`
+	Intro       string          `json:"intro"`
+	About       string          `json:"about"`
 	CustomLines []string        `json:"custom_lines"`
 	DiscountBP  int             `json:"discount_bp"`
 	DailyLimit  int             `json:"daily_limit"`
@@ -218,7 +230,7 @@ func (h *Handler) me(c *gin.Context) {
 	}
 	var cc cents
 	out := meResponse{
-		Enabled: m.Enabled, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, CustomLines: linesOrEmpty(m.CustomLines),
+		Enabled: m.Enabled, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, Intro: m.Intro, About: m.About, CustomLines: linesOrEmpty(m.CustomLines),
 		DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit,
 		Balance: cc.of(m.Balance),
 		Counts:  countsDTO{Pending: m.Counts.Pending, Live: m.Counts.Live, Expired: m.Counts.Expired, Ended: m.Counts.Ended, Unlinked: m.Counts.Unlinked},
@@ -288,6 +300,24 @@ func (h *Handler) setTelegram(c *gin.Context) {
 	httpx.NoContent(c)
 }
 
+type introRequest struct {
+	Intro string `json:"intro"`
+	About string `json:"about"`
+}
+
+func (h *Handler) setIntro(c *gin.Context) {
+	var req introRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.svc.SetIntro(c.Request.Context(), req.Intro, req.About); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
+}
+
 type itemDTO struct {
 	ID            string  `json:"id"`
 	Label         string  `json:"label"`
@@ -335,26 +365,8 @@ func (h *Handler) subscriptions(c *gin.Context) {
 	out := listResponse{Items: make([]itemDTO, 0, len(page.Items)), Total: page.Total}
 	accIDs := make([]uuid.UUID, 0, len(page.Items))
 	for _, it := range page.Items {
-		d := itemDTO{
-			ID: it.ID.String(), Label: it.Label, PlanID: it.PlanID.String(), PlanName: it.PlanName, State: it.State,
-			Link: it.Link, TrafficLimit: it.TrafficLimit, TrafficUsed: it.TrafficUsed, CreatedAt: it.CreatedAt.UTC().Format(time.RFC3339), AccountEmail: it.AccountEmail,
-		}
-		if it.PausedBy != "" {
-			by := it.PausedBy
-			d.PausedBy = &by
-		}
-		// 待激活的期末是占位，不给；永久的也不给（前端写「长期有效」）
-		if it.State != "pending" && !it.Permanent {
-			s := it.PeriodEnd.UTC().Format(time.RFC3339)
-			d.PeriodEnd = &s
-		}
-		if it.LastFetchedAt != nil {
-			s := it.LastFetchedAt.UTC().Format(time.RFC3339)
-			d.LastFetchedAt = &s
-		}
+		d := itemFrom(it)
 		if it.AccountID != nil {
-			s := it.AccountID.String()
-			d.AccountID = &s
 			accIDs = append(accIDs, *it.AccountID)
 		}
 		out.Items = append(out.Items, d)
@@ -364,6 +376,32 @@ func (h *Handler) subscriptions(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, out)
+}
+
+// itemFrom 把一份分销订阅转成列表项（不含挂靠账号的口令与状态，那两项由 accountFields 另补）。
+func itemFrom(it subsvc.ResellerItem) itemDTO {
+	d := itemDTO{
+		ID: it.ID.String(), Label: it.Label, PlanID: it.PlanID.String(), PlanName: it.PlanName, State: it.State,
+		Link: it.Link, TrafficLimit: it.TrafficLimit, TrafficUsed: it.TrafficUsed, CreatedAt: it.CreatedAt.UTC().Format(time.RFC3339), AccountEmail: it.AccountEmail,
+	}
+	if it.PausedBy != "" {
+		by := it.PausedBy
+		d.PausedBy = &by
+	}
+	// 待激活的期末是占位，不给；永久的也不给（前端写「长期有效」）
+	if it.State != "pending" && !it.Permanent {
+		s := it.PeriodEnd.UTC().Format(time.RFC3339)
+		d.PeriodEnd = &s
+	}
+	if it.LastFetchedAt != nil {
+		s := it.LastFetchedAt.UTC().Format(time.RFC3339)
+		d.LastFetchedAt = &s
+	}
+	if it.AccountID != nil {
+		s := it.AccountID.String()
+		d.AccountID = &s
+	}
+	return d
 }
 
 type openRequest struct {
