@@ -26,7 +26,7 @@ const relStale = 2 * time.Hour
 
 // releaseVerdict 返回最近一次成功的 release-watch run 的 id、建立时间、发版结论与核验结论（没有核验步骤时空）；
 // 还没有成功的 run 时 id 为 0。
-func (p *prober) releaseVerdict(ctx context.Context) (int64, time.Time, string, string, error) {
+func (p *prober) releaseVerdict(ctx context.Context) (int64, time.Time, string, string, []string, error) {
 	base := p.cfg.GitHubAPI + "/repos/" + p.cfg.ReleaseRepo + "/actions"
 	var runs struct {
 		Runs []struct {
@@ -35,7 +35,7 @@ func (p *prober) releaseVerdict(ctx context.Context) (int64, time.Time, string, 
 		} `json:"workflow_runs"`
 	}
 	if err := p.getJSON(ctx, base+"/workflows/release-watch.yml/runs?status=success&per_page=1", &runs); err != nil || len(runs.Runs) == 0 {
-		return 0, time.Time{}, "", "", err
+		return 0, time.Time{}, "", "", nil, err
 	}
 	id, at := runs.Runs[0].ID, runs.Runs[0].CreatedAt
 	var jobs struct {
@@ -47,9 +47,10 @@ func (p *prober) releaseVerdict(ctx context.Context) (int64, time.Time, string, 
 		} `json:"jobs"`
 	}
 	if err := p.getJSON(ctx, fmt.Sprintf("%s/runs/%d/jobs", base, id), &jobs); err != nil {
-		return 0, time.Time{}, "", "", err
+		return 0, time.Time{}, "", "", nil, err
 	}
 	var verdict, verify string
+	var waits []string
 	for _, j := range jobs.Jobs {
 		for _, s := range j.Steps {
 			if s.Conclusion != "success" {
@@ -61,12 +62,15 @@ func (p *prober) releaseVerdict(ctx context.Context) (int64, time.Time, string, 
 			if v, ok := strings.CutPrefix(s.Name, "核验 "); ok && verifyVerdictRe.MatchString(v) {
 				verify = v
 			}
+			if v, ok := strings.CutPrefix(s.Name, "样本 "); ok {
+				waits = append(waits, strings.Split(v, ",")...)
+			}
 		}
 	}
 	if verdict == "" {
-		return id, at, "", "", fmt.Errorf("run %d 里没有结论", id)
+		return id, at, "", "", nil, fmt.Errorf("run %d 里没有结论", id)
 	}
-	return id, at, verdict, verify, nil
+	return id, at, verdict, verify, waits, nil
 }
 
 func (p *prober) getJSON(ctx context.Context, url string, v any) error {
@@ -149,7 +153,7 @@ func (s *store) staleWake(now time.Time) string {
 // checkRelease 读结论，该叫醒时推一条 release、verify 或 verify-error 告警。读不到只记日志，下一轮再读；连续读不到超过
 // relStale 推 verify-error（12-12 定：查不到不等于正常）。verify-error 归开发：值班插件开修复线程，不开核验接手。
 func (m *monitor) checkRelease(ctx context.Context, now time.Time) {
-	id, at, v, vv, err := m.p.releaseVerdict(ctx)
+	id, at, v, vv, waits, err := m.p.releaseVerdict(ctx)
 	if err != nil {
 		log.Printf("读不到发版兜底的结论：%v", err)
 	}
@@ -165,6 +169,9 @@ func (m *monitor) checkRelease(ctx context.Context, now time.Time) {
 			cs = append(cs, change{Check: "release", Kind: "release", Name: "发版兜底", State: stateDown, Previous: stateOK, Since: now, Message: w})
 		}
 		if newRun {
+			if !at.After(now) && now.Sub(at) <= relStale {
+				cs = append(cs, m.st.sampleChanges(now, waits)...)
+			}
 			switch w := m.st.verifyWake(now, vv); {
 			case w == "error":
 				cs = append(cs, change{Check: "verify-error", Kind: "verify-error", Name: "上线核验程序", State: stateDown, Previous: stateOK, Since: now,

@@ -812,6 +812,29 @@ resume_token() {
   echo "resume-${digest:0:16}"
 }
 
+# 登记时只保留约定的接口模板、任务或线路的摘要。用最新核验标签对象作为等待编号，重核即失效。
+sample_waits() {
+  local rows ref id at result owner key rest short obj ver failed rollbacks
+  rollbacks=$(git tag -l 'prod-failed/*')
+  rows=$(git for-each-ref --sort=version:refname --sort=creatordate \
+    --format='%(refname:strip=3) %(objectname) %(creatordate:unix) %(contents:subject)' refs/tags/checked/ |
+    awk -F/ 'NF>=4 {latest[$1 FS $2]=$0} END {for (i in latest) print latest[i]}' | sort)
+  while read -r ref id at result owner key rest; do
+    [[ $result == no-traffic && $key =~ ^sample-[0-9a-f]{16}$ && $at =~ ^[0-9]{10}$ ]] || continue
+    IFS=/ read -r short obj ver _ <<<"$ref"
+    [[ $short =~ ^[0-9a-f]{12}$ && $obj =~ ^(panel|pdnd)$ && $ver =~ ^[a-zA-Z0-9.]{1,40}$ ]] || continue
+    grep -Fxq "follow/$short" <<<"$delivery_refs" || continue
+    failed=''; if [ "$obj" = panel ]; then failed=$rollbacks; fi
+    [ "$(check_state "$short" "$obj")" = no-traffic ] || continue
+    if [ -z "${1:-}" ]; then
+      echo "${id:0:16}.${key#sample-}.$at"
+    elif [ "${id:0:16}" = "$1" ]; then
+      owner=$(owners_of "$short" | tail -1)
+      echo "$ver $short $obj sample.$1 ${owner:--}"
+    fi
+  done <<<"$rows"
+}
+
 pending() {
   local entries tag c short objects obj failed tags v at state token owner now rollbacks
   now=$(date +%s); rollbacks=$(git tag -l 'prod-failed/*')
@@ -869,6 +892,12 @@ delivery() {
   local cmd=$1 c short dep tag rollbacks n jobs
   shopt -s inherit_errexit
   shift; fetch; delivery_snapshot
+  if [ "$cmd" = samples ]; then
+    if [ $# = 0 ]; then sample_waits; return; fi
+    [[ $1 =~ ^[0-9a-f]{16}$ ]] || die '等待编号无效'
+    jobs=$(sample_waits "$1"); [ -n "$jobs" ] || exit 3
+    echo "$jobs"; return
+  fi
   if [ "$cmd" = pending ]; then
     jobs=$(pending); [ -n "$jobs" ] || exit 3
     echo "$jobs"; return
@@ -903,7 +932,7 @@ delivery() {
 # night 与 quiet 不连 GitHub 也能答（deploy.sh 每次升级都问；night 要读发布包时自己取仓库名）
 case "${1:-}" in night | quiet) ;; *) init_repo ;; esac
 case "${1:-}" in
-  follow|after|partial|pending) delivery "$@" ;;
+  follow|after|partial|pending|samples) delivery "$@" ;;
   plan) shift; plan "$@" ;;
   version)
     [ $# -eq 2 ] || die "用法：release.sh version <提交>"
@@ -1033,7 +1062,16 @@ thread=$t" || die "推不上 prod-wait/$2-$((n + 1))"
         [ -z "$(git tag -l "prod-failed/$ver")" ] || die "$ver 已失败或回滚，不能登记面板核验" ;;
       pdnd) [ -n "$(git tag -l "node/$ver")" ] || die "$ver 的节点端还没收轮（没有 node/$ver），节点上没生效" ;;
     esac
-    if [ $# = 8 ]; then
+    marker=${8:-}
+    if [[ $marker == sample ]]; then
+      [ "$res" = no-traffic ] || die '只对待自然验证登记样本'
+      delivery_snapshot
+      grep -Fxq "follow/${sha:0:12}" <<<"$delivery_refs" || die '只跟踪已登记的新任务'
+      IFS= read -r condition || die '从标准输入读一行样本条件'
+      [[ $condition =~ ^task:[a-z0-9_:.-]+$ || $condition =~ ^route:[A-Z]+:/(v1/|:)[a-zA-Z0-9_:/.-]+$ || $condition =~ ^node:[^[:cntrl:]]+$ ]] || die '样本条件无效'
+      digest=$(printf '%s' "$condition" | sha256sum)
+      marker=sample-${digest:0:16}
+    elif [ $# = 8 ]; then
       shopt -s inherit_errexit
       delivery_snapshot
       jobs=$(pending)
@@ -1041,10 +1079,12 @@ thread=$t" || die "推不上 prod-wait/$2-$((n + 1))"
     fi
     n="$(git tag -l "checked/${sha:0:12}/$obj/$ver/*" | wc -l)"
     tag="checked/${sha:0:12}/$obj/$ver/$((n + 1))-$res"
-    push_record "$tag" "$sha" "$res $t${8:+ $8}
+    push_record "$tag" "$sha" "$res $t${marker:+ $marker}
 $7"
     echo "verified ${sha:0:12} $obj $ver $res $t"
-    if [ "$res" = no-traffic ]; then
+    if [[ $marker == sample-* ]]; then
+      echo wait-sample
+    elif [ "$res" = no-traffic ]; then
       # 换版、换跟进线程都不重新给复查次数。回滚后首次重核仍由 check_state 保证。
       versions="$(git tag -l "checked/${sha:0:12}/$obj/*/*-no-traffic" --format='%(refname:strip=5)')"
       count=0

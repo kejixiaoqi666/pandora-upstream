@@ -190,6 +190,7 @@ func realProxies(body []byte) ([]map[string]any, error) {
 
 // beat 与 hb.go 里存的同形。
 type beat struct {
+	Samples    string    `json:"samples,omitempty"`
 	ReceivedAt time.Time `json:"received_at"`
 	Status     string    `json:"status"`
 	Problems   int       `json:"problems"`

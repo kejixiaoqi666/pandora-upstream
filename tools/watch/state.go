@@ -71,6 +71,7 @@ type store struct {
 	RelRun   int64                `json:"rel_run,omitempty"`
 	RelReady string               `json:"rel_ready,omitempty"`
 	RelWoken map[string]time.Time `json:"rel_woken,omitempty"`
+	Samples  map[string]int64     `json:"samples,omitempty"`
 	// RelSeen：最近一次读到「2 小时内的成功 run」的时间；超过 relStale 没读到就推 verify-error（兜底本身停了也是查不到）
 	RelSeen time.Time `json:"rel_seen,omitzero"`
 	path    string

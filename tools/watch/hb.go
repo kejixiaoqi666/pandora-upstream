@@ -112,6 +112,9 @@ func (s *hbServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n, Maint: maint, Gate: gate, GateServer: gateServer, GateCount: gc, Errs: errs, Round: round, Progress: progress,
 			Upgrade: upgrade, Freeze: freeze}
+		if samples := r.PostForm.Get("samples"); len(samples) <= 1680 && sampleList.MatchString(samples) {
+			s.last.Samples = samples
+		}
 		b, _ := json.Marshal(s.last)
 		s.mu.Unlock()
 		if err := os.WriteFile(s.path, b, 0o600); err != nil {

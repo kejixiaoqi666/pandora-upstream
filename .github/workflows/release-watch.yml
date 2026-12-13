@@ -119,3 +119,30 @@ jobs:
           echo "verdict=$verdict" >>"$GITHUB_OUTPUT"
       - name: 核验 ${{ steps.verify.outputs.verdict }}
         run: echo "${{ steps.verify.outputs.verdict }}"
+      # 只发布等待条件。实际流量和匹配结果都留在探测站。每步最多四项，避免步骤名截断。
+      - name: 读取样本等待项
+        id: samples
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rows=$(bash .agents/skills/release/release.sh samples)
+          if [ -n "$rows" ]; then
+            awk -v n="$GITHUB_RUN_NUMBER" '{a[NR]=$0} END {
+              start=(n % int((NR+15)/16))*16
+              for (i=start+1;i<=NR && i<=start+16;i++) {
+                j=int((i-start-1)/4); p[j]=p[j] (p[j] ? "," : "") a[i]
+              }
+              for (j in p) print "page" j "=" p[j]
+            }' <<<"$rows" >>"$GITHUB_OUTPUT"
+          fi
+      - name: 样本 ${{ steps.samples.outputs.page0 || 'none' }}
+        run: 'true'
+      - name: 样本 ${{ steps.samples.outputs.page1 }}
+        if: steps.samples.outputs.page1 != ''
+        run: 'true'
+      - name: 样本 ${{ steps.samples.outputs.page2 }}
+        if: steps.samples.outputs.page2 != ''
+        run: 'true'
+      - name: 样本 ${{ steps.samples.outputs.page3 }}
+        if: steps.samples.outputs.page3 != ''
+        run: 'true'

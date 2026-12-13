@@ -594,4 +594,22 @@ if rs verified "$parent" panel x11 no-traffic "$(T e9)" 旧编号 "$token"; then
 rs verified "$parent" panel x11 ok "$(T e9)" 重核通过
 empty_queue
 echo 'PASS 新任务按依赖恢复、重复投递直到回执、部分验收不能顶替收轮，旧任务不进队列'
+sample=$(cm sample panel/internal/x/t.go "$(T a1)")
+git tag x12; git tag -am test prod/x12 x12; git push -q origin dev x12 prod/x12
+wait_sample() { rs verified "$sample" panel x12 no-traffic "$(T a1)" 待样本 sample; }
+if wait_sample <<<task:notify:scan; then exit 1; fi
+rs follow "$sample"
+if wait_sample <<<'route:GET:/v1/test?token'; then exit 1; fi
+wait_sample <<<task:notify:scan | grep -Fx wait-sample
+row=$(rs samples); [[ $row =~ ^[a-f0-9]{16}\.de5eeb2f137f77ab\.[0-9]{10}$ ]]
+id=${row%%.*}
+[ "$(rs samples "$id")" = "x12 ${sample:0:12} panel sample.$id $(T a1)" ]
+wait_sample <<<route:GET:/v1/orders/:id
+[[ $(rs samples) == *.ea93f3d6ad230ff3.* ]]
+if rs samples "$id"; then exit 1; fi
+wait_sample <<<'node:fixture'
+[[ $(rs samples) == *.$(printf node:fixture | sha256sum | head -c16).* ]]
+git tag prod-failed/x12 x12; git push -q origin prod-failed/x12
+[ -z "$(rs samples)" ]
+echo 'PASS 仅新任务可等样本，核验更新和回滚后旧提醒失效'
 exit "$FAILED"
