@@ -3,6 +3,10 @@ package service
 import (
 	"bytes"
 	"encoding/base64"
+	"os"
+	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -240,5 +244,89 @@ func TestChainLinkReleasedWithLandingPG(t *testing.T) {
 		if m.LinkNodeID != nil || m.LinkPort != nil {
 			t.Fatalf("链路应置空：%+v", m)
 		}
+	}
+}
+
+// 节点轮次请探测站测的名字（prod-ops node-round.sh 的 PROBE_NAMES_SQL）要和订阅线路名对得上，否则探测站永远没有样本、
+// 轮次缺样暂停（12-13 生产：名下只有「链路-…」节点的落地服务器卡住放量）。链路节点不进订阅，要换成经它的成员线路：
+// 成员没起名时用落地的显示名，起了名用成员名；成员停用时没有线路，照旧给链路节点自己的名字（缺样暂停，不当通过）。
+// 普通节点取订阅里的写法（显示名优先）。重名要在全部在役节点上判：srvF 不在查询的服务器里，srvD 照样标重名。
+func TestRoundProbeNamesMatchSubscriptionPG(t *testing.T) {
+	script, err := os.ReadFile("../../../../../.agents/skills/prod-ops/node-round.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)\nPROBE_NAMES_SQL="([^"]*)"`).FindSubmatch(script)
+	if m == nil {
+		t.Fatal("node-round.sh 里没有 PROBE_NAMES_SQL")
+	}
+
+	e, ctx := newDeliveryEnv(t)
+	g := e.dGroup(t, ctx)
+	p := e.dPool(t, ctx, PoolActive, g)
+	srvE := e.dServer(t, ctx, "ready", ptrDur(time.Minute))
+	entry := e.dNode(t, ctx, &p, srvE, "active", 25000, "入口线")
+	srvO := e.dServer(t, ctx, "ready", ptrDur(time.Minute))
+	e.dNode(t, ctx, &p, srvO, "active", 25001, "普通线")
+	gid := e.insertID(t, ctx, `INSERT INTO chain_groups (name, entry_node_id) VALUES (?, ?) RETURNING id`, poolRandName(t, "cg"), entry)
+	// 落地服务器上只有链路节点在役（落地节点本身停用，与生产一样）
+	landingServer := func(code int, display, member string, enabled bool) (uuid.UUID, uuid.UUID) {
+		srv := e.dServer(t, ctx, "ready", ptrDur(time.Minute))
+		landing := e.dNode(t, ctx, nil, srv, "disabled", 25100+code, display)
+		link := e.dNode(t, ctx, nil, srv, "active", 211, "")
+		var name *string
+		if member != "" {
+			name = &member
+		}
+		e.mustExec(t, ctx, `INSERT INTO chain_members (group_id, code, landing_node_id, link_node_id, link_port, name, enabled) VALUES (?, ?, ?, ?, 211, ?, ?)`,
+			gid, code, landing, link, name, enabled)
+		return srv, link
+	}
+	srvA, _ := landingServer(1, "落地甲显示名", "", true)
+	srvB, _ := landingServer(2, "落地乙", "成员乙线", true)
+	srvC, linkC := landingServer(3, "落地丙", "", false)
+	// 跨服务器重名：成员线路与另一台的普通节点都叫「重名线」，两台都标成重名（缺样暂停，不借对方的样本）
+	srvD, _ := landingServer(4, "落地丁", "重名线", true)
+	srvF := e.dServer(t, ctx, "ready", ptrDur(time.Minute))
+	e.dNode(t, ctx, &p, srvF, "active", 25002, "重名线")
+	var linkCName string
+	if err := e.row(ctx, `SELECT name FROM nodes WHERE id = ?`, linkC).Scan(&linkCName); err != nil {
+		t.Fatal(err)
+	}
+
+	var raw string
+	if err := e.row(ctx, `SELECT coalesce(string_agg(q.server_id::text || chr(9) || q.probe_name, chr(10)), '') FROM (`+
+		string(m[1])+` n.server_id IN (?, ?, ?, ?, ?)) q`, srvO, srvA, srvB, srvC, srvD).Scan(&raw); err != nil {
+		t.Fatalf("PROBE_NAMES_SQL 跑不了：%v", err)
+	}
+	got := map[uuid.UUID][]string{}
+	for _, l := range strings.Split(raw, "\n") {
+		f := strings.Split(l, "\t")
+		if len(f) == 2 {
+			got[uuid.MustParse(f[0])] = append(got[uuid.MustParse(f[0])], f[1])
+		}
+	}
+	want := map[uuid.UUID][]string{srvO: {"普通线"}, srvA: {"落地甲显示名"}, srvB: {"成员乙线"}, srvC: {linkCName}, srvD: {"[重名]重名线"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("探测名 = %v，应为 %v", got, want)
+	}
+
+	// 对照真订阅：前三个名字都是订阅里的线路，停用成员的那个不是
+	v := e.dVersion(t, ctx, nil, nil, p)
+	nodes, err := e.svc.loadDeliverableNodes(ctx, v, &g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := map[string]bool{}
+	for _, n := range nodes {
+		lines[n.Name] = true
+	}
+	for _, name := range []string{"普通线", "落地甲显示名", "成员乙线"} {
+		if !lines[name] {
+			t.Fatalf("%q 不在订阅线路里：%v", name, lines)
+		}
+	}
+	if lines[linkCName] || lines["落地丙"] {
+		t.Fatalf("停用成员不该有线路：%v", lines)
 	}
 }

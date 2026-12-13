@@ -21,7 +21,8 @@ import (
 //   GET  /hb/<令牌>/watch  {"until":…,"nodes":[…]}                    监控应用每分钟读，到期前每 2 分钟测一轮这些节点
 //   POST /hb/<令牌>/nodes  results=<名字\tepoch\tok|fail，一行一个>      监控应用每测一轮（平时 30 分钟一轮也报）报上来
 //   GET  /hb/<令牌>/nodes  同样的 TSV，每个节点最近 3 小时、至多 40 条    node-round.sh 读，判「升前通、升后连续两次不通」
-// 名字是去掉协议前缀（「[vless]」）后的节点名，与库里 nodes.name 对得上；改了订阅的名字规则要一起看这里。
+// 名字是去掉协议前缀（「[vless]」）后的订阅线路名；面板机按 node-round.sh 的 PROBE_NAMES_SQL 从库里算出同样的名字
+// （显示名优先，落地服务器上的内部链路节点换成经它的成员线路），改了订阅的名字规则要一起看那里。
 
 const (
 	probeKeep    = 3 * time.Hour

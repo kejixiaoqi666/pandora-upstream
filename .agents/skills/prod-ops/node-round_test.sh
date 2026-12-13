@@ -24,7 +24,7 @@ cat >"$SB/opt/pandora/deploy/psql.sh" <<EOF
 [ ! -f "$W/psql_fail" ] || exit 2
 case "\$*" in
   *"/* gate evidence */"*) cat "$W/evidence" 2>/dev/null; exit 0 ;;
-  *"FROM nodes WHERE"*) cat "$W/node_names" 2>/dev/null; exit 0 ;;
+  *"/* probe names */"*) cat "$W/node_names" 2>/dev/null; exit 0 ;;
 esac
 cat "$W/rows"
 EOF
@@ -393,7 +393,7 @@ case "\$*" in
   *"/* gate evidence */"*) cat "$W/evidence" 2>/dev/null; exit 0 ;;
   *"/* revert target */"*) cat "$W/revert_target" 2>/dev/null; exit 0 ;;
   *"/* pools */"*) [ ! -f "$W/pools_fail" ] || exit 1; cat "$W/pools"; exit 0 ;;
-  *"FROM nodes WHERE"*) cat "$W/node_names" 2>/dev/null; exit 0 ;;
+  *"/* probe names */"*) cat "$W/node_names" 2>/dev/null; exit 0 ;;
 esac
 cat "$W/rows"
 EOF

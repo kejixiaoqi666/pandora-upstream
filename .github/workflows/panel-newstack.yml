@@ -37,6 +37,8 @@ on:
       - "pdnd/core/**"
       - "pdnd/node/**"
       - "pdnd/kernel/**"
+      # node 模块的 TestRoundProbeNamesMatchSubscriptionPG 拿节点轮次脚本里的探测名 SQL 对照订阅线路名
+      - ".agents/skills/prod-ops/node-round.sh"
       - "!**/*.md"
   pull_request:
     paths:
@@ -66,6 +68,8 @@ on:
       - "pdnd/core/**"
       - "pdnd/node/**"
       - "pdnd/kernel/**"
+      # node 模块的 TestRoundProbeNamesMatchSubscriptionPG 拿节点轮次脚本里的探测名 SQL 对照订阅线路名
+      - ".agents/skills/prod-ops/node-round.sh"
       - "!**/*.md"
 
 # 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev 按提交分组，每个提交都完整跑完、不被下一次推送取消

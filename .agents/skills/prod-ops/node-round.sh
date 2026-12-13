@@ -217,6 +217,26 @@ base_points() { recent $(($1 - 1800)) "$1" | cut -f1 | sort -u | wc -l; }
 
 #--- 探测站：升过的节点真连一次（经心跳接收端的 /watch 请它测，/nodes 读结果）---
 probe_base() { kv "$DEPLOY_ENV" PANDORA_HEARTBEAT_URL; }
+# 在役节点 → 探测站认的名字（服务器 id Tab 名字），调用方接上 n.server_id 的条件。探测站只按订阅线路名测（去掉协议前缀），
+# 名字取订阅里的写法：显示名优先。入口链式组在落地服务器上开的内部链路节点（「链路-…」）不进任何订阅，用户经它走的是
+# 入口上的成员线路，就测那条线路（名字与面板 repo/delivery.go 的成员线路同一写法）：落地升级后链路坏了，这条线路连不通。
+# 成员或组停用、入口不在役时没有这样的线路，照旧用链路节点自己的名字：探测站测不到，缺样就暂停，不当通过。
+# 显示名与成员名可以重名，探测站的结果只认名字：先在全部在役节点上算，被两台以上服务器认领的名字前面加「[重名]」
+# （探测站报来的名字已去掉开头的方括号前缀，对不上），这几台缺样暂停，不借别台的成功样本。
+# 守卫：面板 node 模块的 TestRoundProbeNamesMatchSubscriptionPG 拿这段 SQL 对照订阅线路名（SQL 里不要写双引号）
+PROBE_NAMES_SQL="WITH p AS (SELECT n.server_id, coalesce(l.line, nullif(n.display_name, ''), n.name) AS probe_name
+  FROM nodes n
+  LEFT JOIN LATERAL (SELECT coalesce(cm.name, nullif(ln.display_name, ''), ln.name, '#' || cm.code) AS line
+      FROM chain_members cm
+      JOIN chain_groups g ON g.id = cm.group_id AND g.enabled
+      JOIN nodes en ON en.id = g.entry_node_id AND en.deleted_at IS NULL AND en.serving_status = 'active'
+      JOIN nodes ln ON ln.id = cm.landing_node_id AND ln.deleted_at IS NULL AND ln.serving_status <> 'retired'
+     WHERE cm.link_node_id = n.id AND cm.enabled) l ON true
+ WHERE n.deleted_at IS NULL AND n.serving_status = 'active')
+SELECT /* probe names */ n.server_id,
+       CASE WHEN (SELECT count(DISTINCT o.server_id) FROM p o WHERE o.probe_name = n.probe_name) > 1
+            THEN '[重名]' || n.probe_name ELSE n.probe_name END AS probe_name
+  FROM p n WHERE"
 # probe_ask <到期 epoch> <名字文件>：请探测站在到期之前每 2 分钟测这些节点
 probe_ask() {
   if [ -n "$SB" ]; then [ -z "${NODE_ROUND_PROBE_DIR:-}" ] || { echo "until=$1"; cat -- "$2"; } >"$NODE_ROUND_PROBE_DIR/watch.txt"; return 0; fi
@@ -238,7 +258,7 @@ probe_fetch() {
 probe_before() {
   local n=$1 t=$2 in
   in="$(printf '%s\n' "$3" | sed "s/.*/'&'/" | paste -sd, -)"
-  psql_ro "SELECT server_id, name FROM nodes WHERE deleted_at IS NULL AND serving_status = 'active' AND server_id IN ($in)" >"$DIR/.before-names" || return 1
+  psql_ro "$PROBE_NAMES_SQL n.server_id IN ($in)" >"$DIR/.before-names" || return 1
   if [ -n "$(probe_base)" ]; then
     # /watch 整单替换。加测候选时保留已升级节点与旧版对照。
     { cut -f2 "$DIR/.before-names"; if [ -s "$DIR/probe-names.tsv" ]; then cut -f2 "$DIR/probe-names.tsv"; fi; } | sort -u >"$DIR/.probe-ask"
@@ -274,9 +294,9 @@ probe_sync() { # <epoch>：记下升过的服务器在役节点的名字，请�
   local version controls=''
   version="$(kv "$DIR/round.env" VERSION)"
   if [[ "$version" =~ ^[a-zA-Z0-9._+-]+$ ]]; then
-    controls="OR server_id IN (SELECT id FROM servers WHERE deleted_at IS NULL AND status = 'ready' AND agent_version <> '$version' AND agent_version <> '' AND last_heartbeat_at > now() - interval '90 seconds')"
+    controls="OR n.server_id IN (SELECT id FROM servers WHERE deleted_at IS NULL AND status = 'ready' AND agent_version <> '$version' AND agent_version <> '' AND last_heartbeat_at > now() - interval '90 seconds')"
   fi
-  psql_ro "SELECT server_id, name FROM nodes WHERE deleted_at IS NULL AND serving_status = 'active' AND (server_id IN ($ids) $controls)" \
+  psql_ro "$PROBE_NAMES_SQL (n.server_id IN ($ids) $controls)" \
     | awk -F '\t' 'NF == 2' >"$DIR/probe-names.tsv.tmp" 2>/dev/null && mv -f -- "$DIR/probe-names.tsv.tmp" "$DIR/probe-names.tsv" || {
       rm -f -- "$DIR/probe-names.tsv.tmp" "$DIR/probe-names.tsv" "$DIR/probe.tsv"
       return 1

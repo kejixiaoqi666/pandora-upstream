@@ -34,7 +34,7 @@ sandbox() {
   printf '{"version":"replay","serial":1}\n' >"$W/sb/opt/pandora/pdnd-dist/pdnd-manifest.json"
   cat >"$W/sb/opt/pandora/deploy/psql.sh" <<EOF
 #!/usr/bin/env bash
-case "\$*" in *"FROM nodes WHERE"*) exit 0 ;; esac
+case "\$*" in *"/* probe names */"* | *"FROM nodes WHERE"*) exit 0 ;; esac
 awk -F '\t' -v t="\$NODE_ROUND_NOW" '\$1 == t { o = \$2; for (i = 3; i <= NF; i++) o = o "\t" \$i; print o }' "$W/all.tsv"
 EOF
   chmod 0755 "$W/sb/opt/pandora/deploy/psql.sh"
