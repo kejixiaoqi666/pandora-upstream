@@ -116,6 +116,12 @@ export async function openRedeem(page: Page, width: number): Promise<void> {
   await openSingle(page, '/redeem/redeem.html', width)
 }
 
+/** 被比的这份页面里有没有兑换页：截图对比的 base 早于兑换页时没有，base 那一遍跳过，head 上记成新页面 */
+export async function hasRedeem(page: Page): Promise<boolean> {
+  const r = await page.request.get('/redeem/redeem.html')
+  return r.ok() && (await r.text()).includes('<title>兑换礼品卡</title>')
+}
+
 async function openSingle(page: Page, url: string, width: number): Promise<void> {
   await page.setViewportSize({ width, height: height(width) })
   await page.goto(url)
