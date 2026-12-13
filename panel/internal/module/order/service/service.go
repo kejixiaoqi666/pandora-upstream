@@ -130,6 +130,9 @@ type Subscriptions interface {
 	LockReseller(ctx context.Context, id, owner uuid.UUID) (subsvc.Subscription, error)
 	// ResellerDestroy 停掉 owner 名下的一份分销订阅（退款由 order 在同一事务里记）
 	ResellerDestroy(ctx context.Context, id, owner uuid.UUID, actor subsvc.Actor) error
+	// 分销礼品卡：没取出过的卡退款时锁住那份、按原价退，再停掉（见 reseller_gift_card.go）
+	LockGiftCard(ctx context.Context, id, owner uuid.UUID) (subsvc.Subscription, error)
+	GiftCardVoid(ctx context.Context, id, owner uuid.UUID, actor subsvc.Actor) error
 	// 删节点（node_sales.go）：节点上没收回的授权、每人上一条授权结束的时刻、一并收回
 	NodeGrantsOnNode(ctx context.Context, nodeID uuid.UUID) ([]subsvc.NodeGrant, error)
 	NodeGrantPriorEnds(ctx context.Context, nodeID uuid.UUID) (map[uuid.UUID]time.Time, error)

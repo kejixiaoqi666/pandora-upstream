@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/aegispanel/aegis/internal/module/subscription/model"
 	"github.com/aegispanel/aegis/internal/module/subscription/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
@@ -269,6 +270,14 @@ func (s *Service) ResellerRotate(ctx context.Context, id, owner uuid.UUID, actor
 	if err := validateActor(actor); err != nil {
 		return "", err
 	}
+	return s.rotateResellerLink(ctx, actor, "reseller", ActionResellerLinkRotated, func(ctx context.Context) (model.Subscription, error) {
+		return s.lockReseller(ctx, id, owner)
+	})
+}
+
+// rotateResellerLink 在一个事务里经 lock 锁住一份分销订阅（含礼品卡的那份），换掉链接、写审计，返回分销专用域名上的新链接。
+// 生效中与待激活的才能换（过期的回 ErrRotateWhileExpired）。
+func (s *Service) rotateResellerLink(ctx context.Context, actor Actor, source, action string, lock func(context.Context) (model.Subscription, error)) (string, error) {
 	d, err := s.needDelivery()
 	if err != nil {
 		return "", err
@@ -286,17 +295,17 @@ func (s *Service) ResellerRotate(ctx context.Context, id, owner uuid.UUID, actor
 	}
 	var token string
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
-		sub, err := s.lockReseller(ctx, id, owner)
+		sub, err := lock(ctx)
 		if err != nil {
 			return err
 		}
 		if StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, s.clock()) != StateLive {
 			return ErrRotateWhileExpired
 		}
-		if err := s.rotateLocked(ctx, sub, actor, "reseller"); err != nil {
+		if err := s.rotateLocked(ctx, sub, actor, source); err != nil {
 			return err
 		}
-		if err := s.writeAudit(ctx, ActionResellerLinkRotated, sub.ID, map[string]any{"old_revoked": true}); err != nil {
+		if err := s.writeAudit(ctx, action, sub.ID, map[string]any{"old_revoked": true}); err != nil {
 			return err
 		}
 		cred, ok, err := s.repo.ActiveCredential(ctx, sub.ID)

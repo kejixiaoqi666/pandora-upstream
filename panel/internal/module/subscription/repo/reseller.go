@@ -152,7 +152,7 @@ func (r *Repo) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f Res
 		         s.activation_pending, s.paused_by, s.created_at, s.account_user_id, count(*) OVER () AS total,
 		         row_number() OVER (ORDER BY `+order+`) AS ord
 		    FROM subscriptions s
-		   WHERE s.user_id = ? AND s.reseller`+cond+`
+		   WHERE s.user_id = ? AND s.reseller AND NOT s.gift_card`+cond+`
 		   ORDER BY ord
 		   LIMIT ? OFFSET ?)
 		SELECT p.*, au.email AS account_email, sc.token_encrypted, sc.last_fetched_at,
@@ -192,7 +192,7 @@ func (r *Repo) ResellerTokenOwners(ctx context.Context, owner uuid.UUID, hashes 
 		SELECT sc.token_hash, sc.subscription_id
 		  FROM subscription_credentials sc
 		  JOIN subscriptions s ON s.id = sc.subscription_id
-		 WHERE sc.token_hash IN ? AND sc.status = 'active' AND s.user_id = ? AND s.reseller`, hashes, owner).Scan(&rows).Error
+		 WHERE sc.token_hash IN ? AND sc.status = 'active' AND s.user_id = ? AND s.reseller AND NOT s.gift_card`, hashes, owner).Scan(&rows).Error
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -221,7 +221,7 @@ func (r *Repo) ResellerCountsByOwner(ctx context.Context, owner uuid.UUID, now t
 		       count(*) FILTER (WHERE renewal_closed_at IS NULL AND NOT activation_pending AND (status = 'expired' OR current_period_end <= ?)) AS expired,
 		       count(*) FILTER (WHERE renewal_closed_at IS NOT NULL) AS ended,
 		       count(*) FILTER (WHERE account_user_id IS NULL AND renewal_closed_at IS NULL) AS unlinked
-		  FROM subscriptions WHERE user_id = ? AND reseller`, now, now, owner).Scan(&c).Error
+		  FROM subscriptions WHERE user_id = ? AND reseller AND NOT gift_card`, now, now, owner).Scan(&c).Error
 	return c, mapErr(err)
 }
 
@@ -257,7 +257,7 @@ func (r *Repo) FindResellerIDs(ctx context.Context, q string) ([]ResellerMatch, 
 // ResellerUnlinked 取 owner 名下还没挂靠账号、也没停用的分销订阅 id（先开的在前），最多 limit 份；
 // only 非空时只在这几份里找。
 func (r *Repo) ResellerUnlinked(ctx context.Context, owner uuid.UUID, only []uuid.UUID, limit int) ([]uuid.UUID, error) {
-	q := `SELECT id FROM subscriptions WHERE user_id = ? AND reseller AND account_user_id IS NULL AND renewal_closed_at IS NULL`
+	q := `SELECT id FROM subscriptions WHERE user_id = ? AND reseller AND NOT gift_card AND account_user_id IS NULL AND renewal_closed_at IS NULL`
 	args := []any{owner}
 	if len(only) > 0 {
 		q += ` AND id IN ?`
@@ -273,7 +273,7 @@ func (r *Repo) ResellerUnlinked(ctx context.Context, owner uuid.UUID, only []uui
 // LinkResellerAccount 给 owner 名下一份还没挂靠的分销订阅挂上账号；已挂过或不是他的回 false。
 func (r *Repo) LinkResellerAccount(ctx context.Context, owner, subID, accountID uuid.UUID) (bool, error) {
 	res := r.d.Conn(ctx).Exec(`UPDATE subscriptions SET account_user_id = ?, updated_at = now()
-		 WHERE id = ? AND user_id = ? AND reseller AND account_user_id IS NULL`, accountID, subID, owner)
+		 WHERE id = ? AND user_id = ? AND reseller AND NOT gift_card AND account_user_id IS NULL`, accountID, subID, owner)
 	if res.Error != nil {
 		return false, mapErr(res.Error)
 	}
@@ -298,7 +298,7 @@ func (r *Repo) ResellerAccountOf(ctx context.Context, owner, subID uuid.UUID) (u
 	var row struct {
 		AccountUserID *uuid.UUID `gorm:"column:account_user_id"`
 	}
-	if err := r.d.Conn(ctx).Raw(`SELECT account_user_id FROM subscriptions WHERE id = ? AND user_id = ? AND reseller`, subID, owner).Scan(&row).Error; err != nil {
+	if err := r.d.Conn(ctx).Raw(`SELECT account_user_id FROM subscriptions WHERE id = ? AND user_id = ? AND reseller AND NOT gift_card`, subID, owner).Scan(&row).Error; err != nil {
 		return uuid.Nil, false, mapErr(err)
 	}
 	if row.AccountUserID == nil {
@@ -325,7 +325,7 @@ func (r *Repo) ResellerExpiredAccounts(ctx context.Context, before time.Time, af
 		SELECT s.id, s.user_id, s.account_user_id, u.email AS account_email, s.current_period_end AS period_end, s.renewal_closed_at
 		  FROM subscriptions s
 		  JOIN users u ON u.id = s.account_user_id AND u.status <> 'deleted'
-		 WHERE s.reseller AND NOT s.permanent AND NOT s.activation_pending AND s.current_period_end < ?`
+		 WHERE s.reseller AND NOT s.gift_card AND NOT s.permanent AND NOT s.activation_pending AND s.current_period_end < ?`
 	args := []any{before}
 	if after != nil {
 		q += ` AND (s.current_period_end, s.id) > (?, ?)`
@@ -355,7 +355,7 @@ func (r *Repo) ResellerFetches(ctx context.Context, owner, subID uuid.UUID, limi
 	err := r.d.Conn(ctx).Raw(`
 		SELECT f.fetched_at, f.ip_enc, f.ua_enc, f.ua_family, f.result
 		  FROM subscription_credentials c
-		  JOIN subscriptions s ON s.id = c.subscription_id AND s.user_id = ? AND s.reseller
+		  JOIN subscriptions s ON s.id = c.subscription_id AND s.user_id = ? AND s.reseller AND NOT s.gift_card
 		  JOIN subscription_fetch_log f ON f.credential_id = c.id AND NOT f.ops
 		 WHERE c.subscription_id = ?
 		 ORDER BY f.fetched_at DESC, f.id DESC LIMIT ?`, owner, subID, limit).Scan(&out).Error
@@ -367,7 +367,7 @@ func (r *Repo) ResellerFetches(ctx context.Context, owner, subID uuid.UUID, limi
 	err = r.d.Conn(ctx).Raw(`
 		SELECT count(DISTINCT f.ip_hash)::int
 		  FROM subscription_credentials c
-		  JOIN subscriptions s ON s.id = c.subscription_id AND s.user_id = ? AND s.reseller
+		  JOIN subscriptions s ON s.id = c.subscription_id AND s.user_id = ? AND s.reseller AND NOT s.gift_card
 		  JOIN subscription_fetch_log f ON f.credential_id = c.id AND f.result = 'ok' AND f.fetched_at > ? AND NOT f.ops
 		 WHERE c.subscription_id = ?`, owner, since, subID).Scan(&n).Error
 	return out, n, mapErr(err)

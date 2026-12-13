@@ -40,6 +40,8 @@ type Subscription struct {
 	Reseller bool `gorm:"column:reseller"`
 	// ActivationPending 为真是待激活：客户第一次拉取才开始算周期，在此之前期末只是占位（CHECK 只许分销且 active）
 	ActivationPending bool `gorm:"column:activation_pending"`
+	// GiftCard 为真是分销礼品卡的那份（00231）：分销商原有的订阅入口一律当作不存在，只经 gift_card.go 的入口改
+	GiftCard bool `gorm:"column:gift_card"`
 	// 不活跃暂停（迁移 00222）：PausedAt/PausedBy 同空同非空，来源 system / reseller / admin；暂停只挡拉取，到期照走
 	PausedAt *time.Time `gorm:"column:paused_at"`
 	PausedBy *string    `gorm:"column:paused_by"`

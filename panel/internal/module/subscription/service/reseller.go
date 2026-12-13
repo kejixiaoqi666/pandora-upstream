@@ -205,7 +205,8 @@ func (s *Service) lockReseller(ctx context.Context, id, owner uuid.UUID) (model.
 	if err != nil {
 		return model.Subscription{}, err
 	}
-	if m.UserID != owner || !m.Reseller {
+	// 礼品卡的那份归兑换的客户：分销商原有的入口（续、销毁、换链接、暂停、恢复、到期关闭）都碰不到
+	if m.UserID != owner || !m.Reseller || m.GiftCard {
 		return model.Subscription{}, ErrNotFound
 	}
 	return m, nil

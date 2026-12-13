@@ -48,9 +48,10 @@ CREATE TABLE reseller_gift_cards (
   revealed_at     timestamptz,
   redeemed_at     timestamptz,
   voided_at       timestamptz,
-  -- 客户的管理编号（HMAC）与管理密码（Argon2id PHC），兑换时写
-  holder_id_hash  bytea         UNIQUE,
-  holder_secret   text,
+  -- 客户的管理编号（HMAC 用来查、封存的原文在网络重试时原样还给客户）与管理密码（Argon2id PHC），兑换时写
+  holder_id_hash   bytea        UNIQUE,
+  holder_id_sealed bytea,
+  holder_secret    text,
   created_at      timestamptz   NOT NULL DEFAULT now(),
   -- 只有没取出、没兑换的才能作废；兑换前必有取出；兑换与管理凭证同生；兑换或作废后不留明文
   CONSTRAINT reseller_gift_cards_shape CHECK (
@@ -58,6 +59,7 @@ CREATE TABLE reseller_gift_cards (
     AND (redeemed_at IS NULL OR revealed_at IS NOT NULL)
     AND ((redeemed_at IS NULL) = (holder_id_hash IS NULL))
     AND ((redeemed_at IS NULL) = (holder_secret IS NULL))
+    AND ((redeemed_at IS NULL) = (holder_id_sealed IS NULL))
     AND ((redeemed_at IS NULL AND voided_at IS NULL) = (code_sealed IS NOT NULL)))
 );
 CREATE INDEX reseller_gift_cards_owner_idx ON reseller_gift_cards (reseller_id, created_at DESC);

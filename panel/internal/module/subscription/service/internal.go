@@ -48,6 +48,7 @@ func toSubscription(m model.Subscription) Subscription {
 		SourceOrderID:     m.SourceOrderID,
 		Reseller:          m.Reseller,
 		ActivationPending: m.ActivationPending,
+		GiftCard:          m.GiftCard,
 		PausedAt:          m.PausedAt,
 		PausedBy:          m.PausedBy,
 		InactivityExempt:  m.InactivityExempt,

@@ -179,6 +179,8 @@ type Subscription struct {
 	// Reseller 为真是分销订阅；ActivationPending 为真是还没被客户第一次拉取（周期没开始算，PeriodStart/End 是占位）
 	Reseller          bool
 	ActivationPending bool
+	// GiftCard 为真是分销礼品卡的那份（见 gift_card.go）
+	GiftCard bool
 	// PausedAt、PausedBy 是订阅链接暂停拉取的时刻与来源（system / reseller / admin），没暂停为 nil；InactivityExempt 是后台设的不活跃豁免
 	PausedAt         *time.Time
 	PausedBy         *string

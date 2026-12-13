@@ -326,7 +326,7 @@ func (s *Service) PreviewResellerDestroy(ctx context.Context, userID, subID uuid
 	if err != nil {
 		return ResellerDestroyPreview{}, err
 	}
-	if sub.UserID != userID || !sub.Reseller {
+	if sub.UserID != userID || !sub.Reseller || sub.GiftCard {
 		return ResellerDestroyPreview{}, subsvc.ErrNotFound
 	}
 	if sub.Status == subsvc.StatusExpired && sub.RenewalClosedAt != nil {
