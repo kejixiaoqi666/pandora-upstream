@@ -248,11 +248,18 @@ refute -Fq 'sub-b.example.test/privkey.pem' "$TEST_DIR/sub.conf"
 # 探测页、票据、上报只走用户端主域名，订阅域名上不放行
 refute -Fq 'sub-probe/' "$TEST_DIR/sub.conf"
 # 订阅拉取、私有 DoH、导入页点击上报三条正则 location；DoH 那条只放行 GET、POST，上报那条只放行 POST
-[[ "$(grep -cE 'location ~ \^/\[0-9a-f\]\{12\}/' "$TEST_DIR/sub.conf")" -eq 3 ]]
-[[ "$(grep -c '/e\$ {' "$TEST_DIR/sub.conf")" -eq 1 ]]
-# sub.conf 含主站：只数订阅域名多出来的那一条（上报）
-[[ "$(grep -c 'limit_except POST { deny all; }' "$TEST_DIR/sub.conf")" -eq "$(( $(grep -c 'limit_except POST { deny all; }' "$OUT") + 1 ))" ]]
-[[ "$(grep -c 'dns-query\$ {' "$TEST_DIR/sub.conf")" -eq 1 ]]
+[[ "$(grep -cE 'location ~ "\^/\[0-9a-f\]\{12\}/' "$TEST_DIR/sub.conf")" -eq 3 ]]
+[[ "$(grep -c '/e\$" {' "$TEST_DIR/sub.conf")" -eq 1 ]]
+# 带 {n} 量词的正则 location 必须加引号：不加时 nginx 把花括号当块边界，nginx -t 失败（订阅域名的三条曾经漏了）
+refute -E '^[[:space:]]*location ~\*? [^"].*\{[0-9]' "$OUT" "$TEST_DIR/sub.conf"
+# sub.conf 含主站：只数订阅域名多出来的两条（上报、兑换接口）
+[[ "$(grep -c 'limit_except POST { deny all; }' "$TEST_DIR/sub.conf")" -eq "$(( $(grep -c 'limit_except POST { deny all; }' "$OUT") + 2 ))" ]]
+# 分销礼品卡公共兑换：页面只放行 GET，接口只放行这四条路径的 POST；订阅域名上别的 /v1 照旧 404
+[[ "$(grep -c 'location = /redeem {' "$TEST_DIR/sub.conf")" -eq 1 ]]
+[[ "$(grep -cF 'location ~ ^/v1/redeem(/preview|/holder|/holder/rotate)?$ {' "$TEST_DIR/sub.conf")" -eq 1 ]]
+refute -Fq 'location /v1/' "$TEST_DIR/sub.conf"
+refute -Fq 'location ^~ /v1' "$TEST_DIR/sub.conf"
+[[ "$(grep -c 'dns-query\$" {' "$TEST_DIR/sub.conf")" -eq 1 ]]
 [[ "$(grep -c 'limit_except GET POST { deny all; }' "$TEST_DIR/sub.conf")" -eq 1 ]]
 
 [[ "$(grep -c "$path" "$TEST_DIR/sub.conf")" -eq "$(grep -c "$path" "$OUT")" ]]

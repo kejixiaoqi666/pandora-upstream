@@ -282,7 +282,8 @@ EOF
   if [[ "$has_cert" -eq 1 ]]; then
     cat <<EOF
 
-# 订阅域名 $d 的 443：只放行订阅拉取（GET /<12 位十六进制前缀>/<令牌>）、私有 DoH（<订阅链接>/dns-query）、导入页点击上报（POST <订阅链接>/e）与用户端探测接口 /v1/sub-probe（GET/HEAD 回 204），
+# 订阅域名 $d 的 443：只放行订阅拉取（GET /<12 位十六进制前缀>/<令牌>）、私有 DoH（<订阅链接>/dns-query）、导入页点击上报（POST <订阅链接>/e）、用户端探测接口 /v1/sub-probe（GET/HEAD 回 204），
+# 与分销礼品卡的公共兑换（GET /redeem 页、POST /v1/redeem 及其 preview、holder、holder/rotate；页面不带站点品牌，限频在面板里按 IP 与网段），
 # 用户端、后台、其余 API 一律 404（订阅域名不暴露后台前缀与登录入口）
 server {
     listen 0.0.0.0:443 ssl;
@@ -332,7 +333,7 @@ server {
         proxy_read_timeout 10s;
     }
 
-    location ~ ^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?$ {
+    location ~ "^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?$" {
         # limit_except GET 会同时放行 HEAD 请求（nginx 缺省语义）
         limit_except GET { deny all; }
         limit_req zone=pandora_api burst=60 nodelay;
@@ -349,7 +350,7 @@ server {
         proxy_buffering on;
     }
 
-    location ~ ^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?/dns-query$ {
+    location ~ "^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?/dns-query$" {
         # 私有 DoH（RFC 8484：GET ?dns= 或 POST 报文），订阅里的伪装域名靠它解析；认证与拉取同一条路径
         limit_except GET POST { deny all; }
         limit_req zone=pandora_api burst=60 nodelay;
@@ -364,7 +365,7 @@ server {
         proxy_read_timeout 10s;
     }
 
-    location ~ ^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?/e$ {
+    location ~ "^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?/e$" {
         # 订阅导入页脚本上报点击（POST，正文是「copy」或「open:<app>」，只记统计，回 204）
         limit_except POST { deny all; }
         limit_req zone=pandora_api burst=20 nodelay;
@@ -378,6 +379,37 @@ server {
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_connect_timeout 5s;
         proxy_read_timeout 5s;
+    }
+
+    location = /redeem {
+        # 分销礼品卡公共兑换页（自包含 HTML，免登录）；limit_except GET 会同时放行 HEAD
+        limit_except GET { deny all; }
+        limit_req zone=pandora_api burst=20 nodelay;
+        proxy_pass http://pandora_public;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              \$host;
+        proxy_set_header X-Real-IP         \$remote_addr;
+        proxy_set_header X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 10s;
+    }
+
+    location ~ ^/v1/redeem(/preview|/holder|/holder/rotate)?$ {
+        # 兑换页的四个接口，只收 POST 小 JSON；按 IP 与网段的严格限频在面板里
+        limit_except POST { deny all; }
+        limit_req zone=pandora_api burst=20 nodelay;
+        client_max_body_size 4k;
+        proxy_pass http://pandora_public;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              \$host;
+        proxy_set_header X-Real-IP         \$remote_addr;
+        proxy_set_header X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 15s;
     }
 
     location / {
