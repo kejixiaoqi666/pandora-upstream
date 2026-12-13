@@ -178,7 +178,9 @@ type ResellerView struct {
 	TelegramURL string
 	// CustomLines 是分销商自己填的自定义线路（他卖出的订阅里的占位节点），空 = 没填
 	CustomLines []string
-	Note        string
+	// Tagline、Intro 是分销商自己填的品牌简介与介绍（导入页显示），空串 = 没填
+	Tagline, Intro string
+	Note           string
 	// DiscountBP 是专属折扣；nil = 跟统一折扣（后台页面另读分销设置显示统一值）
 	DiscountBP *int
 	// DailyLimit 是专属每天上限；nil = 跟统一上限
@@ -218,6 +220,7 @@ func (s *Service) AdminResellers(ctx context.Context, status string, limit, offs
 	for _, m := range rows {
 		out.Items = append(out.Items, ResellerView{
 			UserID: m.UserID, Email: emails[m.UserID], Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, CustomLines: m.CustomLines, Note: m.Note,
+			Tagline: m.Tagline, Intro: m.Intro,
 			DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt,
 		})
 	}
@@ -286,6 +289,8 @@ type ResellerUpdate struct {
 	DailyLimit *DailyLimitUpdate
 	// ClearTelegram 是清掉分销商填的 TG 群链接（不合适的群，导入页随即不再显示）；后台只能清，不能代填
 	ClearTelegram bool
+	// ClearIntro 是清掉分销商填的品牌简介与介绍（不合适的内容，导入页随即不再显示）；同样只能清，不能代填
+	ClearIntro bool
 	// CustomLines 是改分销商的自定义线路（空 = 清掉）；nil 是不改。后台能看、能改、能清（用户 12-11 定）
 	CustomLines *[]string
 	// ConfirmAboveUnified 是管理员确认了「专属折扣比统一折扣更优惠」（见 aboveUnified）
@@ -366,6 +371,14 @@ func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in 
 		if in.ClearTelegram && m.TelegramURL != "" {
 			cols["telegram_url"] = ""
 			if err := s.writeAudit(ctx, ActionTelegramChanged, resourceUser, userID, map[string]any{"before": m.TelegramURL, "after": ""}); err != nil {
+				return err
+			}
+		}
+		if in.ClearIntro && (m.Tagline != "" || m.Intro != "") {
+			cols["tagline"], cols["intro"] = "", ""
+			if err := s.writeAudit(ctx, ActionIntroChanged, resourceUser, userID, map[string]any{
+				"tagline_before": m.Tagline, "tagline_after": "", "intro_before": m.Intro, "intro_after": "",
+			}); err != nil {
 				return err
 			}
 		}

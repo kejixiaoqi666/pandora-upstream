@@ -67,6 +67,7 @@ func TestRenderImportPage(t *testing.T) {
 		SiteName: `站点</script><script>alert(1)</script>__NONCE__`, ProfileName: "站点 · 年付", PlanName: "年付",
 		Link: `https://sub.example.test/0123456789ab/abcdefghijklmnop?x=1&y="2"`, Used: 5 << 30, Total: 10 << 30, ExpireText: "2027-01-02",
 		Expired: true, RenewURL: "https://example.test/#/checkout?renew=x", TelegramURL: "https://t.me/+AbCd_12",
+		Tagline: "稳定好用", Intro: "售后找店铺客服\n</script>换手机重新添加",
 	}
 	out, err := renderImportPage([]byte(importShellFixture), v, "NONCE123")
 	if err != nil {
@@ -83,6 +84,7 @@ func TestRenderImportPage(t *testing.T) {
 	want := map[string]any{
 		"title": v.SiteName, "plan": "年付", "profile": "站点 · 年付", "link": v.Link, "used": float64(5 << 30), "total": float64(10 << 30),
 		"expire_text": "2027-01-02", "expired": true, "pending": false, "paused": false, "renew_url": v.RenewURL, "shortlink_url": "", "telegram_url": v.TelegramURL,
+		"tagline": v.Tagline, "intro": v.Intro,
 	}
 	for k, w := range want {
 		if d[k] != w {

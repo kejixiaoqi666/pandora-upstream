@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
 // Application 是 reseller_applications 表的一行（分销申请；只追加，审核时改状态）。
@@ -33,7 +34,10 @@ type Reseller struct {
 	TelegramURL string `gorm:"column:telegram_url"`
 	// CustomLines 是分销商的自定义线路（00228）：他卖出的订阅里多出的同名占位节点，空 = 不加
 	CustomLines []string `gorm:"column:custom_lines;type:jsonb;serializer:json"`
-	Note        string   `gorm:"column:note"`
+	// Tagline、Intro 是品牌简介与介绍（00231）：他卖出的订阅的导入页显示，空 = 不显示
+	Tagline string `gorm:"column:tagline"`
+	Intro   string `gorm:"column:intro"`
+	Note    string `gorm:"column:note"`
 	// DiscountBP 是专属折扣（万分比，00150）；nil = 跟后台统一折扣
 	DiscountBP *int `gorm:"column:discount_bp"`
 	// DailyLimit 是专属每天上限（份，00193）；nil = 跟后台统一上限
@@ -45,3 +49,40 @@ type Reseller struct {
 
 // TableName 固定表名。
 func (Reseller) TableName() string { return "resellers" }
+
+// GiftCardBatch 是 reseller_gift_card_batches 表的一行（一次开卡，00231）。
+type GiftCardBatch struct {
+	ID         uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
+	ResellerID uuid.UUID       `gorm:"column:reseller_id;type:uuid"`
+	PlanID     uuid.UUID       `gorm:"column:plan_id;type:uuid"`
+	PriceID    uuid.UUID       `gorm:"column:price_id;type:uuid"`
+	Count      int             `gorm:"column:count"`
+	UnitPrice  decimal.Decimal `gorm:"column:unit_price"`
+	Total      decimal.Decimal `gorm:"column:total"`
+	CreatedAt  time.Time       `gorm:"column:created_at;autoCreateTime"`
+}
+
+// TableName 固定表名。
+func (GiftCardBatch) TableName() string { return "reseller_gift_card_batches" }
+
+// GiftCard 是 reseller_gift_cards 表的一行（一张分销礼品卡，一卡一份待激活的分销订阅）。
+type GiftCard struct {
+	ID             uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
+	ResellerID     uuid.UUID       `gorm:"column:reseller_id;type:uuid"`
+	BatchID        uuid.UUID       `gorm:"column:batch_id;type:uuid"`
+	SubscriptionID uuid.UUID       `gorm:"column:subscription_id;type:uuid"`
+	CodeHash       []byte          `gorm:"column:code_hash"`
+	CodeSealed     []byte          `gorm:"column:code_sealed"`
+	CodeTail       string          `gorm:"column:code_tail"`
+	UnitPrice      decimal.Decimal `gorm:"column:unit_price"`
+	RevealedAt     *time.Time      `gorm:"column:revealed_at"`
+	RedeemedAt     *time.Time      `gorm:"column:redeemed_at"`
+	VoidedAt       *time.Time      `gorm:"column:voided_at"`
+	HolderIDHash   []byte          `gorm:"column:holder_id_hash"`
+	HolderIDSealed []byte          `gorm:"column:holder_id_sealed"`
+	HolderSecret   *string         `gorm:"column:holder_secret"`
+	CreatedAt      time.Time       `gorm:"column:created_at;autoCreateTime"`
+}
+
+// TableName 固定表名。
+func (GiftCard) TableName() string { return "reseller_gift_cards" }

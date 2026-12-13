@@ -84,6 +84,22 @@ func (s *Service) resellerBase(ctx context.Context, d *Delivery) (string, bool, 
 	return stableBaseURL(g), true, nil
 }
 
+// ResellerRedeemURL 是分销礼品卡的公共兑换页地址（分销专用组的稳定域名 + /redeem）；没配分销专用组回 ErrResellerDomainMissing。
+func (s *Service) ResellerRedeemURL(ctx context.Context) (string, error) {
+	d, err := s.needDelivery()
+	if err != nil {
+		return "", err
+	}
+	base, ok, err := s.resellerBase(ctx, d)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", ErrResellerDomainMissing
+	}
+	return strings.TrimRight(base, "/") + "/redeem", nil
+}
+
 // ResellerReady 报告分销专用的订阅域名组配好了没有（开分销订阅前查；没配回 ErrResellerDomainMissing）。
 func (s *Service) ResellerReady(ctx context.Context) error {
 	d, err := s.needDelivery()

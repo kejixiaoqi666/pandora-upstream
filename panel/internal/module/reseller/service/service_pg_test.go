@@ -60,6 +60,10 @@ func (fakeUsers) Emails(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]strin
 
 func (fakeUsers) IsDeleted(context.Context, uuid.UUID) (bool, error) { return false, nil }
 
+// 礼品卡的用例在 app 层真栈里（卡连着真订阅与套餐），这里的替身只为满足端口。
+func (fakeUsers) HashHolderSecret(context.Context, string) (string, error)         { return "", nil }
+func (fakeUsers) VerifyHolderSecret(context.Context, string, string) (bool, error) { return false, nil }
+
 type fakeOrders struct {
 	opened  []ordersvc.ResellerBatch
 	renewed []ordersvc.ResellerRenewals
@@ -87,6 +91,10 @@ func (f *fakeOrders) DestroyReseller(context.Context, uuid.UUID, uuid.UUID, orde
 
 func (f *fakeOrders) PreviewResellerDestroy(context.Context, uuid.UUID, uuid.UUID) (ordersvc.ResellerDestroyPreview, error) {
 	return ordersvc.ResellerDestroyPreview{}, nil
+}
+
+func (f *fakeOrders) RefundResellerGiftCard(context.Context, uuid.UUID, uuid.UUID, ordersvc.Actor) (decimal.Decimal, error) {
+	return decimal.Zero, nil
 }
 
 type fakeSubs struct {
@@ -120,6 +128,14 @@ func (f *fakeSubs) ResellerPause(context.Context, uuid.UUID, uuid.UUID) error  {
 func (f *fakeSubs) ResellerResume(context.Context, uuid.UUID, uuid.UUID) error { return nil }
 func (f *fakeSubs) ResellerRotate(context.Context, uuid.UUID, uuid.UUID, subsvc.Actor) (string, error) {
 	return "https://sub.example.test/x/y", nil
+}
+func (f *fakeSubs) MarkGiftCard(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+func (f *fakeSubs) ResellerRedeemURL(context.Context) (string, error)        { return "", nil }
+func (f *fakeSubs) GiftCardView(context.Context, uuid.UUID, uuid.UUID) (subsvc.GiftCardView, error) {
+	return subsvc.GiftCardView{}, nil
+}
+func (f *fakeSubs) GiftCardRotate(context.Context, uuid.UUID, uuid.UUID) (string, error) {
+	return "", nil
 }
 
 type fakeBalances struct{}
@@ -257,7 +273,7 @@ func TestApplyApproveFlow(t *testing.T) {
 	if err := e.svc.SetTelegram(uctx, " https://T.me/+AbCd_12 "); err != nil {
 		t.Fatal(err)
 	}
-	if u, _ := e.svc.TelegramURL(e.ctx, user); u != "https://t.me/+AbCd_12" {
+	if u, _ := e.svc.ImportBrand(e.ctx, user); u.TelegramURL != "https://t.me/+AbCd_12" {
 		t.Fatalf("群链接 %q", u)
 	}
 	if me, _ := e.svc.MyReseller(uctx); me.TelegramURL != "https://t.me/+AbCd_12" {
@@ -269,7 +285,7 @@ func TestApplyApproveFlow(t *testing.T) {
 	if err := e.svc.SetTelegram(uctx, ""); err != nil {
 		t.Fatal(err)
 	}
-	if u, _ := e.svc.TelegramURL(e.ctx, user); u != "" {
+	if u, _ := e.svc.ImportBrand(e.ctx, user); u.TelegramURL != "" {
 		t.Fatalf("清空后 %q", u)
 	}
 
@@ -301,7 +317,7 @@ func TestApplyApproveFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 暂停后：公开导入页不再露群链接，分销商也改不了（后台可能刚清掉一条不合适的）
-	if u, _ := e.svc.TelegramURL(e.ctx, user); u != "" {
+	if u, _ := e.svc.ImportBrand(e.ctx, user); u.TelegramURL != "" {
 		t.Fatalf("暂停后导入页不该再有群链接，got %q", u)
 	}
 	if err := e.svc.SetTelegram(uctx, "https://t.me/other_group"); !errors.Is(err, errSuspended) {

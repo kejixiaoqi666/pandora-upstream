@@ -30,6 +30,11 @@ func TestClassify(t *testing.T) {
 		"/0123456789a/tok":                            Site,
 		"/0123456789ZZ/tok":                           Site,
 		"/0123456789ab/":                              Site,
+		"/redeem":                                     Subscription,
+		"/v1/redeem":                                  Subscription,
+		"/v1/redeem/holder/rotate":                    Subscription,
+		"/redeemx":                                    Site,
+		"/v1/redeemx":                                 Site,
 	}
 	for p, want := range cases {
 		if got := Classify(p); got != want {

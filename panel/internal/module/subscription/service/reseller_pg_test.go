@@ -41,7 +41,9 @@ func (f fakeBrands) Brand(context.Context, uuid.UUID) (ResellerBrand, error) {
 	return ResellerBrand{Name: f.name, CustomLines: f.lines}, nil
 }
 
-func (f fakeBrands) TelegramURL(context.Context, uuid.UUID) (string, error) { return f.telegram, nil }
+func (f fakeBrands) ImportBrand(context.Context, uuid.UUID) (ResellerImportBrand, error) {
+	return ResellerImportBrand{TelegramURL: f.telegram}, nil
+}
 
 func TestResellerPendingActivatesOnFirstPull(t *testing.T) {
 	de := newDeliveryEnv(t, true)

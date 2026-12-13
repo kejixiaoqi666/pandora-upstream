@@ -55,6 +55,7 @@ type Service interface {
 	Reject(ctx context.Context, id uuid.UUID, reason string) error
 	AdminResellers(ctx context.Context, status string, limit, offset int) (service.ResellerPage, error)
 	AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in service.ResellerUpdate) error
+	GiftService
 }
 
 var _ Service = (*service.Service)(nil)
@@ -79,6 +80,8 @@ const accountsPerMinute = 6
 type Handler struct {
 	svc Service
 	lim *ratelimit.Limiter
+	// redeemShell 是构建出的兑换页（gift_cards.go）；nil 时 GET /redeem 回 404
+	redeemShell []byte
 }
 
 // New 构造 Handler。
@@ -125,6 +128,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	// 暂停 / 恢复订阅链接：同值重发回 409，不挂幂等
 	v1.POST("/me/reseller/subscriptions/:id/pause", k.RequireAuth, h.pause)
 	v1.POST("/me/reseller/subscriptions/:id/resume", k.RequireAuth, h.resume)
+	h.registerGiftPublic(v1, k)
 }
 
 // RegisterAdmin 注册后台「分销」路由（均需登录；不分权限）。
@@ -204,6 +208,8 @@ type meResponse struct {
 	BrandName   string          `json:"brand_name"`
 	TelegramURL string          `json:"telegram_url"`
 	CustomLines []string        `json:"custom_lines"`
+	Tagline     string          `json:"tagline"`
+	Intro       string          `json:"intro"`
 	DiscountBP  int             `json:"discount_bp"`
 	DailyLimit  int             `json:"daily_limit"`
 	Balance     int64           `json:"balance"`
@@ -219,7 +225,7 @@ func (h *Handler) me(c *gin.Context) {
 	var cc cents
 	out := meResponse{
 		Enabled: m.Enabled, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, CustomLines: linesOrEmpty(m.CustomLines),
-		DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit,
+		Tagline: m.Tagline, Intro: m.Intro, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit,
 		Balance: cc.of(m.Balance),
 		Counts:  countsDTO{Pending: m.Counts.Pending, Live: m.Counts.Live, Expired: m.Counts.Expired, Ended: m.Counts.Ended, Unlinked: m.Counts.Unlinked},
 	}
@@ -654,6 +660,8 @@ type resellerDTO struct {
 	TelegramURL string `json:"telegram_url"`
 	// CustomLines 是分销商填的自定义线路，[] = 没填
 	CustomLines []string `json:"custom_lines"`
+	Tagline     string   `json:"tagline"`
+	Intro       string   `json:"intro"`
 	Note        string   `json:"note"`
 	// DiscountBP 是专属折扣（万分比）；null = 跟统一折扣
 	DiscountBP *int `json:"discount_bp"`
@@ -682,7 +690,7 @@ func (h *Handler) adminResellers(c *gin.Context) {
 	for _, m := range page.Items {
 		out.Items = append(out.Items, resellerDTO{
 			UserID: m.UserID.String(), Email: m.Email, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, CustomLines: linesOrEmpty(m.CustomLines),
-			Note: m.Note, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt.UTC().Format(time.RFC3339),
+			Tagline: m.Tagline, Intro: m.Intro, Note: m.Note, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt.UTC().Format(time.RFC3339),
 		})
 	}
 	httpx.OK(c, out)
@@ -696,6 +704,8 @@ type updateResellerRequest struct {
 	DailyLimit json.RawMessage `json:"daily_limit"`
 	// ClearTelegram 为 true 是清掉分销商的 TG 群链接（后台只能清，不能代填）
 	ClearTelegram bool `json:"clear_telegram_url"`
+	// ClearIntro 为 true 是清掉品牌简介与介绍（同样只能清）
+	ClearIntro bool `json:"clear_intro"`
 	// CustomLines 不传 = 不改，[] = 清掉
 	CustomLines *[]string `json:"custom_lines"`
 	// ConfirmAboveUnified 同 approveRequest
@@ -720,7 +730,7 @@ func optionalInt(raw json.RawMessage, field, problem string) (v *int, set bool, 
 // update 把请求解成 service 的改动；没传的项为 nil。
 func (r updateResellerRequest) update() (service.ResellerUpdate, error) {
 	out := service.ResellerUpdate{
-		Status: r.Status, Note: r.Note, ClearTelegram: r.ClearTelegram, CustomLines: r.CustomLines, ConfirmAboveUnified: r.ConfirmAboveUnified,
+		Status: r.Status, Note: r.Note, ClearTelegram: r.ClearTelegram, ClearIntro: r.ClearIntro, CustomLines: r.CustomLines, ConfirmAboveUnified: r.ConfirmAboveUnified,
 	}
 	bp, set, err := optionalInt(r.DiscountBP, "discount_bp", "折扣要填整数（万分比）或留空跟统一折扣")
 	if err != nil {

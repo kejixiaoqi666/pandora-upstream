@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
@@ -14,6 +15,8 @@ const (
 	keyResellerEnabled    = "reseller.enabled"     // bool，缺省 false：关着时用户端不显示分销中心入口、不收申请，已通过的分销商也不能开、续
 	keyResellerDiscountBP = "reseller.discount_bp" // int，缺省 0（不打折），0–ResellerDiscountBPMax，万分比：2000 = 打八折
 	keyResellerDailyLimit = "reseller.daily_limit" // int，缺省 200，1–ResellerDailyLimitMax：每个分销商每天（站点时区）最多新开几份
+	// string，缺省空：分销礼品卡卡密前面的前缀（只是显示，兑换时不看它，改了旧卡照常能兑），0–8 位大写字母与数字
+	keyResellerGiftCardPrefix = "reseller.gift_card_prefix"
 
 	auditResellerChanged = "settings.reseller_updated"
 
@@ -25,13 +28,31 @@ const (
 	DefaultResellerDailyLimit = 200
 )
 
-var resellerKeys = []string{keyResellerEnabled, keyResellerDiscountBP, keyResellerDailyLimit}
+var resellerKeys = []string{keyResellerEnabled, keyResellerDiscountBP, keyResellerDailyLimit, keyResellerGiftCardPrefix}
 
 // ResellerSettings 是分销设置。
 type ResellerSettings struct {
 	Enabled    bool
 	DiscountBP int
 	DailyLimit int
+	// GiftCardPrefix 是分销礼品卡卡密的前缀（已规整成大写，可以为空）
+	GiftCardPrefix string
+}
+
+// GiftCardPrefixMax 是卡密前缀的最多位数。
+const GiftCardPrefixMax = 8
+
+// validGiftCardPrefix 报告前缀是不是 0–GiftCardPrefixMax 位大写字母与数字。
+func validGiftCardPrefix(p string) bool {
+	if len(p) > GiftCardPrefixMax {
+		return false
+	}
+	for _, r := range p {
+		if (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // ResellerSettings 读分销设置。库里的值解不开按缺省值并 Warn（开通、续费路径上不能因为它失败）。
@@ -52,6 +73,9 @@ func ValidateResellerSettings(v ResellerSettings) error {
 	if v.DailyLimit < 1 || v.DailyLimit > ResellerDailyLimitMax {
 		fields["daily_limit"] = "每天上限要在 1 到 " + strconv.Itoa(ResellerDailyLimitMax) + " 份之间"
 	}
+	if !validGiftCardPrefix(v.GiftCardPrefix) {
+		fields["gift_card_prefix"] = "卡密前缀最多 " + strconv.Itoa(GiftCardPrefixMax) + " 位，只能是字母和数字"
+	}
 	if len(fields) > 0 {
 		return errs.Invalid(fields)
 	}
@@ -60,6 +84,7 @@ func ValidateResellerSettings(v ResellerSettings) error {
 
 // SetResellerSettings 在锁住本组各行的事务里整份写入分销设置；有改动才写 settings.reseller_updated 审计。
 func (s *Service) SetResellerSettings(ctx context.Context, v ResellerSettings) error {
+	v.GiftCardPrefix = strings.ToUpper(strings.TrimSpace(v.GiftCardPrefix))
 	if err := ValidateResellerSettings(v); err != nil {
 		return err
 	}
@@ -93,13 +118,15 @@ func decodeResellerSettings(ctx context.Context, vals map[string]json.RawMessage
 		DailyLimit: decodePurchaseItem(ctx, vals, keyResellerDailyLimit, DefaultResellerDailyLimit, func(n int) bool {
 			return n >= 1 && n <= ResellerDailyLimitMax
 		}),
+		GiftCardPrefix: decodePurchaseItem(ctx, vals, keyResellerGiftCardPrefix, "", validGiftCardPrefix),
 	}
 }
 
 func resellerMap(v ResellerSettings) map[string]any {
 	return map[string]any{
-		keyResellerEnabled:    v.Enabled,
-		keyResellerDiscountBP: v.DiscountBP,
-		keyResellerDailyLimit: v.DailyLimit,
+		keyResellerEnabled:        v.Enabled,
+		keyResellerDiscountBP:     v.DiscountBP,
+		keyResellerDailyLimit:     v.DailyLimit,
+		keyResellerGiftCardPrefix: v.GiftCardPrefix,
 	}
 }

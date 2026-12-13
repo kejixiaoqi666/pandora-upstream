@@ -22,10 +22,17 @@ import (
 )
 
 // ResellerBrands 给分销订阅取分销商自己的设置（reseller 模块实现，app 装配）：Brand 是拉取时用的品牌名与自定义线路，
-// TelegramURL 是导入页的 TG 群链接。没设回零值。
+// ImportBrand 是导入页上的 TG 群链接、品牌简介与介绍。没设回零值。
 type ResellerBrands interface {
 	Brand(ctx context.Context, userID uuid.UUID) (ResellerBrand, error)
-	TelegramURL(ctx context.Context, userID uuid.UUID) (string, error)
+	ImportBrand(ctx context.Context, userID uuid.UUID) (ResellerImportBrand, error)
+}
+
+// ResellerImportBrand 是分销导入页上分销商自己填的内容；分销商暂停时全空（公开页不再露他的内容）。
+type ResellerImportBrand struct {
+	TelegramURL string
+	Tagline     string
+	Intro       string
 }
 
 // ResellerBrand 是分销商的品牌设置：Name 是 App 里的配置名（空 = 用套餐名），CustomLines 是订阅里多出的占位节点名

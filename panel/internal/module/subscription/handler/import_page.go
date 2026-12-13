@@ -42,6 +42,9 @@ type importPageData struct {
 	RenewURL     string `json:"renew_url"`
 	ShortlinkURL string `json:"shortlink_url"`
 	TelegramURL  string `json:"telegram_url"`
+	// Tagline、Intro 是分销商的品牌简介与介绍（只有分销导入页有）
+	Tagline string `json:"tagline"`
+	Intro   string `json:"intro"`
 }
 
 // checkImportShell 确认构建出的页面每个占位恰好一处（数据一处、nonce 至少一处），且不引任何外部文件。
@@ -64,7 +67,7 @@ func renderImportPage(shell []byte, v service.ImportView, nonce string) ([]byte,
 	data, err := json.Marshal(importPageData{
 		Title: title, Plan: v.PlanName, Profile: v.ProfileName, Link: v.Link, Used: v.Used, Total: v.Total,
 		ExpireText: v.ExpireText, Expired: v.Expired, Paused: v.Paused, Pending: v.Pending, RenewURL: v.RenewURL,
-		ShortlinkURL: v.ShortlinkURL, TelegramURL: v.TelegramURL,
+		ShortlinkURL: v.ShortlinkURL, TelegramURL: v.TelegramURL, Tagline: v.Tagline, Intro: v.Intro,
 	})
 	if err != nil {
 		return nil, err

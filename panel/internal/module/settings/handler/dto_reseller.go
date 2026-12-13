@@ -12,16 +12,20 @@ type resellerSettingsResponse struct {
 	Enabled    bool `json:"enabled"`
 	DiscountBP int  `json:"discount_bp"`
 	DailyLimit int  `json:"daily_limit"`
+	// GiftCardPrefix 是分销礼品卡卡密的前缀（空 = 没有前缀）
+	GiftCardPrefix string `json:"gift_card_prefix"`
 }
 
 type setResellerSettingsRequest struct {
 	Enabled    *bool `json:"enabled"`
 	DiscountBP *int  `json:"discount_bp"`
 	DailyLimit *int  `json:"daily_limit"`
+	// GiftCardPrefix 不传 = 不改（整份写里唯一可省的一项，旧版后台页面不带它）
+	GiftCardPrefix *string `json:"gift_card_prefix"`
 }
 
 func toResellerSettingsResponse(v service.ResellerSettings) resellerSettingsResponse {
-	return resellerSettingsResponse{Enabled: v.Enabled, DiscountBP: v.DiscountBP, DailyLimit: v.DailyLimit}
+	return resellerSettingsResponse{Enabled: v.Enabled, DiscountBP: v.DiscountBP, DailyLimit: v.DailyLimit, GiftCardPrefix: v.GiftCardPrefix}
 }
 
 func (h *Handler) getResellerSettings(c *gin.Context) {
@@ -54,9 +58,18 @@ func (h *Handler) setResellerSettings(c *gin.Context) {
 		httpx.Fail(c, errs.Invalid(fields))
 		return
 	}
-	if err := h.svc.SetResellerSettings(ctx, service.ResellerSettings{
-		Enabled: *req.Enabled, DiscountBP: *req.DiscountBP, DailyLimit: *req.DailyLimit,
-	}); err != nil {
+	next := service.ResellerSettings{Enabled: *req.Enabled, DiscountBP: *req.DiscountBP, DailyLimit: *req.DailyLimit}
+	if req.GiftCardPrefix != nil {
+		next.GiftCardPrefix = *req.GiftCardPrefix
+	} else {
+		cur, err := h.svc.ResellerSettings(ctx)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		next.GiftCardPrefix = cur.GiftCardPrefix
+	}
+	if err := h.svc.SetResellerSettings(ctx, next); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

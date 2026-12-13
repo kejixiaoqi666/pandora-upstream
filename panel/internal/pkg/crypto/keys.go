@@ -37,6 +37,8 @@ const (
 	InfoHMACSubSNIMark = "pandora/hmac/sub-sni-mark/v1"
 	// InfoHMACSubSIDMark 是 Reality 专属 short_id 的凭据码：每份凭据 4 字节，接在节点原 short_id 后面，节点日志里的 short_id 据此查回账号
 	InfoHMACSubSIDMark = "pandora/hmac/sub-sid-mark/v1"
+	// InfoHMACResellerGiftCard 是分销礼品卡的卡密与客户管理编号的查找哈希（与平台礼品卡的 InfoHMACGiftCard 分开）
+	InfoHMACResellerGiftCard = "pandora/hmac/reseller-giftcard/v1"
 )
 
 const minMasterLen = 32
