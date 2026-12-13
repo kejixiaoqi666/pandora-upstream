@@ -1,17 +1,10 @@
 /**
  * 链式组「外部落地」的导入：把粘贴的分享链接或 Clash 配置里的 proxies 转成成员的外部出站（type + settings）。
- * 类型只有入口节点（pdnd/outbound）能拨的 shadowsocks、socks、http（含 HTTPS），与后端 node/service/chain_external.go 同口径；
- * 认得出但入口节点拨不了的协议（vless、vmess、trojan、hysteria2、tuic、anytls…）逐条报出来，不静默丢掉。
+ * 只接收入口节点能拨的类型；新增协议还需后台检查入口的 outbound_proto_v1 能力。
  */
+import { decodeBase64, parseProtoLink, PROTO_SCHEMES, protoFromClash, type ChainExternalItem, type ChainExternalType } from './chain-external-proto'
 
-export type ChainExternalType = 'shadowsocks' | 'socks' | 'http'
-
-export interface ChainExternalItem {
-  /** 订阅里的线路名（成员名） */
-  name: string
-  type: ChainExternalType
-  settings: Record<string, string | number | boolean>
-}
+export type { ChainExternalItem, ChainExternalType } from './chain-external-proto'
 
 /**
  * 一条解析结果：成功是 item，失败是 error。where 只用来对上是哪一条：序号、协议、地址:端口，
@@ -66,21 +59,21 @@ function privateHost(host: string): boolean {
   return h === '::' || h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h)
 }
 
-const UNSUPPORTED = ['vless', 'vmess', 'trojan', 'hysteria2', 'hy2', 'hysteria', 'tuic', 'anytls', 'wireguard', 'mieru', 'naive', 'ssr', 'snell']
+const UNSUPPORTED = ['hysteria2', 'hy2', 'hysteria', 'tuic', 'anytls', 'wireguard', 'mieru', 'naive', 'ssr', 'snell']
 
-export const CHAIN_EXTERNAL_LABEL: Record<ChainExternalType, string> = { shadowsocks: 'Shadowsocks', socks: 'SOCKS5', http: 'HTTP' }
+export const CHAIN_EXTERNAL_LABEL: Record<ChainExternalType, string> = { shadowsocks: 'Shadowsocks', socks: 'SOCKS5', http: 'HTTP', vless: 'VLESS', vmess: 'VMess', trojan: 'Trojan' }
 
 /** 列表里一行外部落地的摘要：「Shadowsocks · a.example:8388」 */
 export function externalSummary(ext: { type: string; settings: Record<string, unknown> }): string {
   const label = CHAIN_EXTERNAL_LABEL[ext.type as ChainExternalType] ?? ext.type
-  const tls = ext.type === 'http' && ext.settings.tls === true ? 'S' : ''
+  const tls = ext.type === 'http' && ext.settings.tls === true ? 'S' : ext.settings.reality_public_key ? '+REALITY' : ''
   const server = String(ext.settings.server ?? '')
   const host = server.includes(':') ? `[${server}]` : server
   return `${label}${tls} · ${host}:${String(ext.settings.server_port ?? '')}`
 }
 
 /** 报错定位里能显示的协议名：只收认得的；主机只收像域名、IP 的字面，别的（夹着 @、:// 的凭据或载荷）一律不显示 */
-const KNOWN_PROTOS = ['ss', 'socks', 'socks5', 'http', 'https', ...UNSUPPORTED]
+const KNOWN_PROTOS = ['ss', 'socks', 'socks5', 'http', 'https', ...PROTO_SCHEMES, ...UNSUPPORTED]
 // 域名至少两段（单段的 UUID、载荷不算），IPv6 必须带冒号
 const SAFE_HOST = /^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?$|^[0-9a-f]*:[0-9a-f:.]*$/i
 
@@ -103,16 +96,6 @@ function boolOf(v?: string): boolean | null {
   if (v === undefined) return false
   const t = v.toLowerCase()
   return t === 'true' ? true : t === 'false' ? false : null
-}
-
-function decodeBase64(s: string): string | null {
-  try {
-    const norm = s.replace(/-/g, '+').replace(/_/g, '/')
-    const bin = atob(norm + '='.repeat((4 - (norm.length % 4)) % 4))
-    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))
-  } catch {
-    return null
-  }
 }
 
 function portOf(raw: unknown): number | null {
@@ -176,12 +159,20 @@ const paramsWantTLS = (q: URLSearchParams) => anyParam(q, ['tls', 'security'], (
 const LINK_PARAMS = ['sni', 'peer', 'allowinsecure', 'insecure', 'skip-cert-verify', 'tls', 'security', 'plugin']
 const unknownParam = (q: URLSearchParams) => [...q.keys()].some((k) => !LINK_PARAMS.includes(k.toLowerCase()))
 
-/** 解析一条分享链接（ss / socks5 / socks / http / https）；n 是第几条（从 1 起，报错定位用） */
+/** 解析一条分享链接；n 是第几条（从 1 起，报错定位用） */
 export function parseExternalLink(raw: string, n?: number): ChainExternalParsed {
   const scheme = /^([a-z0-9+.-]+):\/\//i.exec(raw)?.[1]?.toLowerCase() ?? ''
   // 解析成功之前只给序号和协议：vless、vmess 一类的 userinfo、参数、BASE64 载荷里都可能有凭据
   const where = whereOf(n, scheme)
-  if (UNSUPPORTED.includes(scheme)) return { where, error: `入口节点暂不能拨 ${scheme} 出站，只支持 Shadowsocks、SOCKS5、HTTP(S)` }
+  if (UNSUPPORTED.includes(scheme)) return { where, error: `入口节点暂不能拨 ${scheme} 出站` }
+  if (PROTO_SCHEMES.includes(scheme)) {
+    try {
+      const got = parseProtoLink(raw, scheme)
+      return typeof got === 'string' ? { where, error: got } : { where, item: got }
+    } catch {
+      return { where, error: '链接格式不对' }
+    }
+  }
   if (scheme === 'ss') return parseSS(raw, n)
   if (!['socks5', 'socks', 'http', 'https'].includes(scheme)) return { where: whereOf(n, ''), error: '认不出的链接' }
   // 地址段（第一个 / ? # 之前）之后还有 @：多半是用户名或密码里有没转义的 / ? #，URL 会把凭据的一截当成主机，拒掉
@@ -302,6 +293,7 @@ function flowMap(text: string): Record<string, string> {
   let quoted = false // 刚收尾一个引号串，后面只能是空白、逗号、冒号或 }
   let cur = ''
   let closed = false
+  let reality = false
   const parts: string[] = []
   for (const [i, ch] of [...inner].entries()) {
     if (quote) {
@@ -319,6 +311,10 @@ function flowMap(text: string): Record<string, string> {
       const before = cur.trim()
       if (before !== '' && !/^(["']?)[\w-]+\1:$/.test(before)) unreadable.add(out)
       quote = ch
+    } else if (ch === '{' && !reality && /^\s*reality-opts:\s*$/.test(cur)) {
+      reality = true
+    } else if (ch === '}' && reality) {
+      reality = false
     } else if (ch === '}') {
       closed = true
       // 收尾之后只能是注释
@@ -327,7 +323,7 @@ function flowMap(text: string): Record<string, string> {
       break
     } else if (ch === '{' || ch === '[' || ch === ']') {
       unreadable.add(out) // 嵌套的映射或列表
-    } else if (ch === ',') {
+    } else if (ch === ',' && !reality) {
       parts.push(cur)
       cur = ''
       continue
@@ -407,6 +403,13 @@ export function fromClash(p: Record<string, string>, n?: number): ChainExternalP
   const insecure = boolOf(p['skip-cert-verify'])
   // 认不出的布尔写法不猜：跳过证书校验按「开了」拒，TLS 按「要加密」处理，都不会降级成明文或不校验
   if (insecure !== false) return { where, error: '不能跳过证书校验' }
+  if (PROTO_SCHEMES.includes(type)) {
+    if (tls === null) return { where, error: '认不出 tls 的取值，只收 true 或 false' }
+    const ro = p['reality-opts'] ? flowMap(p['reality-opts']) : undefined
+    if (ro && (unreadable.has(ro) || !ro['public-key'] || Object.keys(ro).some((k) => !['public-key', 'short-id'].includes(k)))) return { where, error: 'REALITY 参数认不出' }
+    const got = protoFromClash(p, ro)
+    return typeof got === 'string' ? { where, error: got } : { where, item: got }
+  }
   // 只认入口节点做得到的字段；别的（证书固定、客户端证书、混淆……）丢掉就等于悄悄去掉一条要求，带了就整条拒
   if (supported && Object.keys(p).some((k) => !CLASH_FIELDS.includes(k))) return { where, error: '有入口节点不认识的字段（如证书固定），不能导入' }
   if (type === 'ss') {
@@ -422,7 +425,7 @@ export function fromClash(p: Record<string, string>, n?: number): ChainExternalP
     const got = build(name, type === 'socks5' ? 'socks' : 'http', { server: p.server ?? '', port: p.port, username: p.username, password: p.password, tls, sni: p.sni })
     return typeof got === 'string' ? { where, error: got } : { where, item: got }
   }
-  return { where, error: `入口节点暂不能拨 ${KNOWN_PROTOS.includes(type) ? type : '这种'} 出站，只支持 Shadowsocks、SOCKS5、HTTP(S)` }
+  return { where, error: `入口节点暂不能拨 ${KNOWN_PROTOS.includes(type) ? type : '这种'} 出站` }
 }
 
 /** 解析粘贴的整段文本：Clash 配置取 proxies，否则按行当分享链接（整段 BASE64 订阅先解开） */

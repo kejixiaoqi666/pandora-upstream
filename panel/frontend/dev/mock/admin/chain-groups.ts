@@ -119,11 +119,20 @@ const strict = (body: Record<string, unknown> | null, allowed: string[]): MockRe
 }
 
 /** 外部出站（同 Go validateChainExternal 的粗校验：类型、地址、端口；细节以后端为准） */
-const EXTERNAL_TYPES: Record<string, string> = { shadowsocks: 'shadowsocks', ss: 'shadowsocks', socks: 'socks', socks5: 'socks', http: 'http' }
+const EXTERNAL_TYPES: Record<string, string> = {
+  shadowsocks: 'shadowsocks',
+  ss: 'shadowsocks',
+  socks: 'socks',
+  socks5: 'socks',
+  http: 'http',
+  vless: 'vless',
+  vmess: 'vmess',
+  trojan: 'trojan',
+}
 function parseExternal(v: unknown): Member['external'] | string {
   const o = v as { type?: unknown; settings?: unknown } | null
   const type = typeof o?.type === 'string' ? EXTERNAL_TYPES[o.type.toLowerCase()] : undefined
-  if (!type) return '类型不支持，入口节点只能拨 shadowsocks、socks、http'
+  if (!type) return '类型不支持，入口节点能拨 shadowsocks、socks、http、vless、vmess、trojan'
   const st = o!.settings as Record<string, unknown> | null
   if (!st || typeof st !== 'object' || Array.isArray(st)) return 'settings 要是 JSON 对象'
   if (typeof st.server !== 'string' || !st.server.trim()) return '缺少 server'

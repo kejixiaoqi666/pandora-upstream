@@ -1,7 +1,7 @@
 package service
 
 // 外部落地的能力门：入口节点所在服务器的全部在线机器都报了 chain_external_v1（节点端认 public_only，连外部落地只连公网）
-// 才下发外部落地成员。下发（chain_config.go）、订阅（node_source.go）、后台加改成员（chain.go）用同一个判断
+// 才下发外部落地成员；vless / vmess / trojan 还要报 outbound_proto_v1（节点端有这几种出站）。下发（chain_config.go）、订阅（node_source.go）、后台加改成员（chain.go）用同一个判断
 // chainExternalAllowed，不会出现订阅里有、入口节点却没有这条出站的线路。
 
 import (
@@ -23,8 +23,8 @@ const chainExternalUnsupportedMsg = "入口节点的节点端版本不支持外�
 
 // chainExternalAllowed 报告类型为 typ 的外部落地能不能经 serverID 上的入口节点下发、进订阅。服务器离线算不能。
 func (s *Service) chainExternalAllowed(serverID uuid.UUID, typ string) bool {
-	_ = typ // 各类型现在同一个能力；以后哪种类型要更高版本，在这里按类型加
-	return s.featureSupported(serverID, FeatureChainExternal)
+	return s.featureSupported(serverID, FeatureChainExternal) &&
+		(!chainExternalNeedsProto(typ) || s.featureSupported(serverID, FeatureOutboundProto))
 }
 
 // checkChainExternalGate 是后台加、改外部落地时的检查：入口所在服务器在线却不支持时拒绝。服务器离线或入口没绑服务器时

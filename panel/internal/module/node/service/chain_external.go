@@ -1,9 +1,11 @@
 package service
 
 // 链式组外部落地（迁移 00230）：成员不选自己的落地节点，直接填一个外部出站，入口节点认到这个成员的凭据就经它出去。
-// 类型只放节点端（pdnd/outbound 注册表）真能拨出去的 shadowsocks、socks、http，与 routingOutboundTypes 同一前提：
+// 类型只放节点端（pdnd/outbound 注册表）真能拨出去的，与 routingOutboundTypes 同一前提：
 // 放行节点端不认识的类型，面板能存、入口节点却会因「不支持的出站类型」把整份配置当坏版本。
-// settings 只收白名单里的键，键名与节点端 outbound 包一致（server / server_port / method / password / username / tls / sni / insecure）。
+// shadowsocks、socks、http 要入口节点报 chain_external_v1；vless / vmess / trojan 还要报 outbound_proto_v1
+// （能力门见 chain_external_gate.go，加成员、下发、订阅同一个判断）。
+// settings 只收白名单里的键，键名与节点端 outbound 包一致（平铺：server / server_port / uuid / password / tls / sni / alpn …）。
 // 值规则与节点端构造一致（chain_external_contract_test.go 对照）：面板收下的，入口节点必能构造；不收跳过证书校验，
 // 地址不收回环、内网、保留 IP 与 localhost（解析后的真实目标由节点端 public_only 再拦一道，见 chain_config.go）。
 // 外部落地没有内部链路，也就没有成员用量小时汇总（chain_usage.go 按落地上的链路节点记）；扣量照旧在入口节点按两级倍率记。
@@ -38,7 +40,16 @@ var chainExternalKeys = map[string]map[string]bool{
 	"socks":       {"server": true, "server_port": true, "username": false, "password": false},
 	"http": {"server": true, "server_port": true, "username": false, "password": false,
 		"tls": false, "sni": false, "insecure": false},
+	"vless": {"server": true, "server_port": true, "uuid": true, "flow": false, "tls": false, "sni": false,
+		"alpn": false, "insecure": false, "fingerprint": false, "reality_public_key": false, "reality_short_id": false},
+	"vmess": {"server": true, "server_port": true, "uuid": true, "security": false, "alter_id": false,
+		"tls": false, "sni": false, "alpn": false, "insecure": false, "fingerprint": false},
+	"trojan": {"server": true, "server_port": true, "password": true, "sni": false, "alpn": false,
+		"insecure": false, "fingerprint": false, "reality_public_key": false, "reality_short_id": false},
 }
+
+// chainExternalTypeAlias 是导入时常见的别名。
+var chainExternalTypeAlias = map[string]string{"socks5": "socks", "ss": "shadowsocks"}
 
 // chainExternalSSMethods 与节点端 outbound.secureShadowsocksMethods 同表：只收 AEAD 与 2022。
 var chainExternalSSMethods = map[string]bool{
@@ -58,15 +69,12 @@ func chainExternalErr(msg string) error { return inventoryInvalid("external", ms
 // validateChainExternal 校验外部出站并规范成存库的 JSON 文本（{"type","settings"}，settings 只留白名单键）。
 func validateChainExternal(in ChainExternal) (string, error) {
 	typ := strings.ToLower(strings.TrimSpace(in.Type))
-	if typ == "socks5" {
-		typ = "socks"
-	}
-	if typ == "ss" {
-		typ = "shadowsocks"
+	if a, ok := chainExternalTypeAlias[typ]; ok {
+		typ = a
 	}
 	keys, ok := chainExternalKeys[typ]
 	if !ok {
-		return "", chainExternalErr(fmt.Sprintf("外部落地的类型不支持：%s（入口节点只能拨 shadowsocks、socks、http）", in.Type))
+		return "", chainExternalErr(fmt.Sprintf("外部落地的类型不支持：%s（入口节点能拨 shadowsocks、socks、http、vless、vmess、trojan）", in.Type))
 	}
 	if len(in.Settings) > chainExternalMaxBytes {
 		return "", chainExternalErr("外部落地的配置太长")
@@ -99,6 +107,26 @@ func validateChainExternal(in ChainExternal) (string, error) {
 				return "", chainExternalErr("外部落地的端口要在 1 到 65535 之间")
 			}
 			m[k] = int(f)
+		case "alter_id":
+			f, ok := v.(float64)
+			if !ok || f != math.Trunc(f) || f < 0 || f > 65535 {
+				return "", chainExternalErr("外部落地的 alter_id 要是 0 到 65535 的整数")
+			}
+			if f == 0 {
+				delete(m, k)
+				continue
+			}
+			m[k] = int(f)
+		case "alpn":
+			list, err := chainExternalALPN(v)
+			if err != nil {
+				return "", err
+			}
+			if len(list) == 0 {
+				delete(m, k)
+				continue
+			}
+			m[k] = list
 		case "tls", "insecure":
 			b, ok := v.(bool)
 			if !ok {
@@ -169,6 +197,8 @@ func chainExternalCheckValues(typ string, m map[string]any) error {
 		if _, has := m["sni"]; has && m["tls"] != true {
 			return chainExternalErr("没开 TLS 时不能填 SNI")
 		}
+	case "vless", "vmess", "trojan":
+		return chainExternalCheckProto(typ, m)
 	}
 	return nil
 }

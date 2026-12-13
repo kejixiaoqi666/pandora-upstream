@@ -6,6 +6,7 @@ globs:
   - "pdnd/internal/nativewire/anytls/**"
   - "pdnd/internal/nativewire/hysteria2/**"
   - "pdnd/internal/nativewire/tuic/**"
+  - "pdnd/internal/nativewire/vlessvision/**"
 ---
 
 # pdnd 里 fork 来的第三方代码
@@ -22,6 +23,7 @@ globs:
 | `nativewire/anytls` | github.com/anytls/sing-anytls | **v0.0.11**（130d2e61b889）。go.mod 的对照客户端是 v0.0.13；v0.0.12 起上游把 `pipe/`、`skiplist/` 挪进 `internal/`，fork 仍是旧布局 | 9 行：`service.go` 口令查找加 `userAccess` 读写锁 |
 | `nativewire/hysteria2` | github.com/SagerNet/sing-quic 的 `hysteria2/` | v0.6.1（907fec5e8e6b，2026-03-30；与 go.mod 一致） | 11 行：`service.go` 用户表读写锁、import 排序。只保留服务端：上游的 `client*.go` 与 `internal/protocol` 里只给客户端用的函数已删，合上游时这部分 diff 跳过 |
 | `nativewire/tuic` | github.com/SagerNet/sing-quic 的 `tuic/` | v0.6.1（同上；单看 tuic 与相邻的 ec3b222、2afc335 并列，按 hysteria2 定） | 8 行：`service.go` 用户表读写锁 |
+| `nativewire/vlessvision` | [sing-vmess 上游 vless 目录](https://github.com/SagerNet/sing-vmess/tree/v0.2.8/vless) 的 vision.go 和 constant.go，只取出站侧 | v0.2.8（升级 go.mod 时同步对照） | `tlsRegistry` 换成显式列举的 `tlsInternals`，支持 REALITY 与 metacubex/utls；用 `reflect.NewAt` 和 `FieldByIndex` 取 `input`、`rawInput` 的地址并校验类型 |
 
 导入之后本仓库在基点之上的改动（合上游时要保住）：
 
