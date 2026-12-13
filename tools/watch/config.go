@@ -38,20 +38,21 @@ type fileConfig struct {
 	NodeExclude []string `json:"node_exclude"`
 }
 
+func nodeMatches(name string, words []string) bool {
+	for _, w := range words {
+		if w != "" && strings.Contains(name, w) {
+			return true
+		}
+	}
+	return false
+}
+
 // wantNode 按 node_include、node_exclude 判这个节点测不测。
 func (c *Config) wantNode(name string) bool {
-	has := func(ws []string) bool {
-		for _, w := range ws {
-			if w != "" && strings.Contains(name, w) {
-				return true
-			}
-		}
+	if len(c.NodeInclude) > 0 && !nodeMatches(name, c.NodeInclude) {
 		return false
 	}
-	if len(c.NodeInclude) > 0 && !has(c.NodeInclude) {
-		return false
-	}
-	return !has(c.NodeExclude)
+	return !nodeMatches(name, c.NodeExclude)
 }
 
 // configuredKeys 是配置里还在的页面、证书、订阅、webhook 检查；状态里别的同类项（配置删掉的）启动时清掉。

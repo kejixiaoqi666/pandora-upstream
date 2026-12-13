@@ -385,7 +385,7 @@ func TestProbeWatchAndResults(t *testing.T) {
 	if got := cfg.pickWatched(all, names); len(got) != 1 || got[0]["name"] != "[vless]香港 01" {
 		t.Fatalf("picked %v", got)
 	}
-	p.reportProbes(ctx, map[string]string{"[vless]香港 01": "", "日本 02": "连不通：超时"}, t0.Add(-time.Minute))
+	p.reportProbes(ctx, map[string]string{"[vless]香港 01": "", "日本 02": "连不通：超时"}, t0.Add(-time.Minute), "日本 02 IPv6", "订阅缺项")
 	resp, err := http.Get(srv.URL + "/hb/" + token + "/nodes")
 	if err != nil {
 		t.Fatal(err)
@@ -396,8 +396,22 @@ func TestProbeWatchAndResults(t *testing.T) {
 	if string(b) != want {
 		t.Fatalf("nodes tsv:\n%q\nwant\n%q", b, want)
 	}
+	checkScope := func(expected string) {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/hb/" + token + "/nodes?scope=1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil || string(body) != expected {
+			t.Fatalf("scope: %q, %v", body, err)
+		}
+	}
+	checkScope(fmt.Sprintf("日本 02 IPv6\t%d\texcluded\n", t0.Unix()) + want)
 	// 名单至多看 1 小时；过期后读到空
 	hb.now = func() time.Time { return t0.Add(61 * time.Minute) }
+	checkScope(want)
 	if names, _ := p.watchList(ctx); len(names) != 0 {
 		t.Fatalf("watch should expire after an hour: %v", names)
 	}

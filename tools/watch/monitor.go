@@ -329,7 +329,7 @@ func (m *monitor) runWatched(ctx context.Context, now time.Time) {
 			log.Printf("放量名单上的节点没测成：%v", err)
 			return
 		}
-		m.p.reportProbes(ctx, got, m.now())
+		m.p.reportProbes(ctx, got, m.now(), names...)
 	}()
 }
 

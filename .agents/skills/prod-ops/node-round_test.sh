@@ -24,7 +24,6 @@ cat >"$SB/opt/pandora/deploy/psql.sh" <<EOF
 [ ! -f "$W/psql_fail" ] || exit 2
 case "\$*" in
   *"/* gate evidence */"*) cat "$W/evidence" 2>/dev/null; exit 0 ;;
-  *"SELECT name FROM nodes"*) cut -f2 "$W/node_names" 2>/dev/null; exit 0 ;;
   *"FROM nodes WHERE"*) cat "$W/node_names" 2>/dev/null; exit 0 ;;
 esac
 cat "$W/rows"
@@ -394,7 +393,6 @@ case "\$*" in
   *"/* gate evidence */"*) cat "$W/evidence" 2>/dev/null; exit 0 ;;
   *"/* revert target */"*) cat "$W/revert_target" 2>/dev/null; exit 0 ;;
   *"/* pools */"*) [ ! -f "$W/pools_fail" ] || exit 1; cat "$W/pools"; exit 0 ;;
-  *"SELECT name FROM nodes"*) cut -f2 "$W/node_names" 2>/dev/null; exit 0 ;;
   *"FROM nodes WHERE"*) cat "$W/node_names" 2>/dev/null; exit 0 ;;
 esac
 cat "$W/rows"
@@ -411,6 +409,29 @@ day() { T=$(TZ=Asia/Shanghai date -d "$(TZ=Asia/Shanghai date +%F) $1" +%s); }
 drive_fresh() { rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state "${1:-}"; day 10:00; ticks 19; [ ! -e "$G/round.env" ] || fail "14: 取样不够不该开轮"
   tick; [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ -z "$(fev)" ] || fail "14: 第 20 个取样点开轮，这一分钟还不下发：$(fev)；$(cat "$W/out")"; }
 green() { local i; for ((i = 0; i < $1; i++)); do tick; done; }
+
+# 固定试点同时有普通线路和探测站明确排除的专线。没上报排除前不能猜。
+mkdir -p "$SB/etc/pandora"
+echo PANDORA_HEARTBEAT_URL=https://example.invalid >"$SB/etc/pandora/deploy.env"
+drive_fresh; echo "$B" >"$G/pilot-ids"
+printf '%s\tprivate\n%s\tnormal\n' "$B" "$B" >"$W/node_names"
+printf 'normal\t%s\tok\nprivate\t%s\texcluded\n' "$T" "$((T-400))" >"$W/probe/nodes.tsv"
+rm -f "$W/probe/watch.txt"; tick
+[ -z "$(fev)" ] && grep -qx private "$W/probe/watch.txt" || fail '14: 排除过期须加测，不能下发'
+printf 'private\t%s\texcluded\n' "$T" >>"$W/probe/nodes.tsv"; tick
+[ "$(fev)" = "upgrade $B" ] && [ "$(cat "$G/probe-before1.tsv")" = normal ] || fail '14: 排除的线路不算真连，保留普通线路'
+drive_fresh; echo "$B" >"$G/pilot-ids"
+printf 'private\t%s\texcluded\nnormal\t%s\tfail\nnormal\t%s\tok\n' "$T" "$T" "$((T-120))" >"$W/probe/nodes.tsv"
+tick
+[ -z "$(fev)" ] || fail '14: 旧成功不能掩盖最新失败'
+printf 'private\t%s\texcluded\n' "$T" >"$W/probe/nodes.tsv"
+printf '%s\tprivate\n' "$B" >"$W/node_names"
+tick
+[ -z "$(fev)" ] || fail '14: 整机全排除不能当作成功'
+printf '%s\tnormal\n' "$B" >>"$W/node_names"
+ticks 12
+[ -z "$(fev)" ] && [ "$(verdict)" = hold ] && [ "$(kv "$G/gate.env" HOLD)" = "$B" ] && [ ! -s "$G/failed-serials" ] || fail '14: 固定试点缺样不能无限重试或记失败'
+rm -f "$SB/etc/pandora/deploy.env" "$W/node_names" "$W/probe/nodes.tsv"
 
 drive_fresh
 [ "$(kv "$G/round.env" VERSION)" = v9 ] && [ "$(kv "$G/round.env" THREAD)" = auto ] || fail "14a: 取样够了应自动开轮：$(cat "$W/out")"

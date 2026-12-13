@@ -40,10 +40,12 @@ type probePoint struct {
 }
 
 type probeLog struct {
-	path    string
-	Until   time.Time               `json:"until"`
-	Nodes   []string                `json:"nodes"`
-	Results map[string][]probePoint `json:"results"`
+	path     string
+	excluded []string
+	scopeAt  time.Time
+	Until    time.Time               `json:"until"`
+	Nodes    []string                `json:"nodes"`
+	Results  map[string][]probePoint `json:"results"`
 }
 
 func (l *probeLog) load(path string) {
@@ -102,6 +104,12 @@ func (s *hbServer) serveProbe(w http.ResponseWriter, r *http.Request, sub string
 		_ = json.NewEncoder(w).Encode(map[string]any{"until": s.probe.Until.Unix(), "nodes": nodes})
 	case r.Method == http.MethodGet && sub == "nodes":
 		w.Header().Set("Content-Type", "text/tab-separated-values; charset=utf-8")
+		// 排除只在升前查询时返回，不写入真连历史，也不影响旧客户端。
+		if r.URL.Query().Get("scope") == "1" && now.Sub(s.probe.scopeAt) <= 6*time.Minute {
+			for _, name := range s.probe.excluded {
+				fmt.Fprintf(w, "%s\t%d\texcluded\n", name, s.probe.scopeAt.Unix())
+			}
+		}
 		names := make([]string, 0, len(s.probe.Results))
 		for n := range s.probe.Results {
 			names = append(names, n)
@@ -147,6 +155,10 @@ func (s *hbServer) serveProbe(w http.ResponseWriter, r *http.Request, sub string
 				}
 				s.probe.add(f[0], probePoint{At: time.Unix(at, 0).UTC(), OK: f[2] == "ok"}, now)
 			}
+			if r.PostForm.Has("excluded") {
+				s.probe.excluded = lines(r.PostForm.Get("excluded"))
+				s.probe.scopeAt = now
+			}
 		}
 		s.probe.save()
 		w.WriteHeader(http.StatusNoContent)
@@ -175,7 +187,7 @@ func (p *prober) watchList(ctx context.Context) ([]string, error) {
 }
 
 // reportProbes 把一轮真连的结果报给心跳接收端（名字去掉协议前缀）；报不上只记日志。
-func (p *prober) reportProbes(ctx context.Context, got map[string]string, at time.Time) {
+func (p *prober) reportProbes(ctx context.Context, got map[string]string, at time.Time, watched ...string) {
 	if p.cfg.HeartbeatBase == "" || len(got) == 0 {
 		return
 	}
@@ -188,6 +200,16 @@ func (p *prober) reportProbes(ctx context.Context, got map[string]string, at tim
 		fmt.Fprintf(&b, "%s\t%d\t%s\n", strings.ReplaceAll(probeName(name), "\t", " "), at.Unix(), res)
 	}
 	form := url.Values{"results": {b.String()}}
+	if len(watched) > 0 {
+		var excluded []string
+		for _, name := range watched {
+			// 只认配置明确排除的名字，订阅缺项或协议前缀不匹配不能推断为排除。
+			if nodeMatches(name, p.cfg.NodeExclude) && !strings.ContainsAny(name, "\t\r\n") {
+				excluded = append(excluded, name)
+			}
+		}
+		form.Set("excluded", strings.Join(excluded, "\n"))
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.HeartbeatBase+"/hb/"+p.cfg.HeartbeatToken+"/nodes", strings.NewReader(form.Encode()))
 	if err != nil {
 		return

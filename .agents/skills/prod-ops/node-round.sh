@@ -231,17 +231,36 @@ probe_fetch() {
   local url; url="$(probe_base)"
   [ -n "$url" ] || return 0
   case "$url" in *[\"\\]* | *[[:cntrl:]]*) return 0 ;; esac
-  printf 'url = "%s/nodes"\n' "$url" | curl -sS -f -m 10 -K - 2>/dev/null | awk -F '\t' 'NF == 3 && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "fail")' || true
+  printf 'url = "%s/nodes%s"\n' "$url" "${1:-}" | curl -sS -f -m 10 -K - 2>/dev/null | awk -F '\t' 'NF == 3 && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "fail" || $3 == "excluded")'
 }
 # probe_before <n> <epoch> <ids>：这一步开始这一刻，名下节点最近 3 小时里探测站连通过的，写进 probe-before<n>.tsv（名字一行一个），
 # 留到收轮：探测站只留每个节点最近 3 小时、至多 40 条，放量期间 2 分钟一条，升前的那条一个多小时后就被挤掉了
 probe_before() {
   local n=$1 t=$2 in
   in="$(printf '%s\n' "$3" | sed "s/.*/'&'/" | paste -sd, -)"
-  psql_ro "SELECT name FROM nodes WHERE deleted_at IS NULL AND serving_status = 'active' AND server_id IN ($in)" >"$DIR/.before-names" || return 1
-  probe_fetch | awk -F '\t' -v t="$t" -v pb="$PROBE_BEFORE" -v names="$DIR/.before-names" '
-    BEGIN { while ((getline l < names) > 0) want[l] = 1 }
-    $1 in want && $3 == "ok" && $2 >= t - pb && $2 < t && !seen[$1]++ { print $1 }' >"$DIR/probe-before$n.tsv"
+  psql_ro "SELECT server_id, name FROM nodes WHERE deleted_at IS NULL AND serving_status = 'active' AND server_id IN ($in)" >"$DIR/.before-names" || return 1
+  if [ -n "$(probe_base)" ]; then
+    # /watch 整单替换。加测候选时保留已升级节点与旧版对照。
+    { cut -f2 "$DIR/.before-names"; if [ -s "$DIR/probe-names.tsv" ]; then cut -f2 "$DIR/probe-names.tsv"; fi; } | sort -u >"$DIR/.probe-ask"
+    probe_ask $((t + 900)) "$DIR/.probe-ask"
+  fi
+  probe_fetch '?scope=1' >"$DIR/.before-results" || return 1
+  # 明确排除不算成功。每台至少一个真连成功，其余可测节点一个也不能缺。
+  awk -F '\t' -v t="$t" -v pb="$PROBE_BEFORE" -v missing="$DIR/.before-missing" '
+    FILENAME == ARGV[1] { servers[$1]=1; next }
+    FILENAME == ARGV[2] {
+      if ($2 > t) next
+      if ($3 == "excluded" && $2 >= t-360) excluded[$1]=1
+      if ($3 == "ok" && $2 >= t-pb && $2 < t && $2 > ok[$1]) ok[$1]=$2
+      if ($3 == "fail" && $2 > failed[$1]) failed[$1]=$2
+      next
+    }
+    ($1 in servers) && !excluded[$2] {
+      if (NF != 2 || ok[$2] <= failed[$2]) incomplete[$1]=1
+      else { print $2; covered[$1]=1 }
+    }
+    END { for (s in servers) if (!covered[s] || incomplete[s]) print s > missing }
+  ' <(printf '%s\n' "$3") "$DIR/.before-results" "$DIR/.before-names" >"$DIR/probe-before$n.tsv"
 }
 probe_sync() { # <epoch>：记下升过的服务器在役节点的名字，请探测站测，取回结果
   local t=$1 ids
@@ -262,7 +281,11 @@ probe_sync() { # <epoch>：记下升过的服务器在役节点的名字，请�
   [ -s "$DIR/probe-names.tsv" ] || return 0
   cut -f2 "$DIR/probe-names.tsv" | sort -u >"$DIR/.probe-ask"
   probe_ask $((t + 900)) "$DIR/.probe-ask"
-  probe_fetch >"$DIR/probe.tsv.tmp" && mv -f -- "$DIR/probe.tsv.tmp" "$DIR/probe.tsv"
+  if ! probe_fetch >"$DIR/probe.tsv.tmp"; then
+    rm -f -- "$DIR/probe.tsv.tmp" "$DIR/probe.tsv"
+    return 1
+  fi
+  mv -f -- "$DIR/probe.tsv.tmp" "$DIR/probe.tsv"
 }
 
 #--- 暂停自动开轮、暂不升名单 ---
@@ -657,9 +680,10 @@ cmd_wave() {
   # 基线：每台最近 30 分钟样本的平均（缺数据的不算），在跑的节点与在线机器取最新一点。取样点不够就不开
   points="$(base_points "$t")"
   [ "$points" -ge "$BASE_POINTS" ] || die "基线还在攒：最近 30 分钟只有 $points 个取样点（要 $BASE_POINTS 个），$(( BASE_POINTS - points + 1 )) 分钟后再开" 7
-  probe_before "$n" "$t" "$ids" || die "升前探测基线查询失败，下一分钟重试" 7
-  if [ -n "$(probe_base)" ] && grep -vxF -f "$DIR/probe-before$n.tsv" "$DIR/.before-names" >/dev/null; then
-    die "升前部分节点没有成功真连样本，下一分钟重试" 7
+  : >"$DIR/.before-missing"
+  probe_before "$n" "$t" "$ids" || die "升前探测基线查询失败" 8
+  if [ -n "$(probe_base)" ] && [ -s "$DIR/.before-missing" ]; then
+    die "升前真连样本不足，每台至少一条成功且可测节点应全部通过" 8
   fi
   printf '%s\n' "$ids" >"$DIR/wave$n"
   recent $((t - 1800)) "$t" | awk -F '\t' '
@@ -1201,9 +1225,18 @@ drive_wave() {
   if [ "$rc" != 0 ]; then
     rm -f -- "$DIR/sent$n.tsv"
     bash "$SELF" unlease >/dev/null 2>&1 || true
-    [ "$rc" = 7 ] || [ "$rc" = 6 ] || drive_hold "记不下第 $n 步（node-round.sh wave 退出码 $rc：$(head -c 200 "$DIR/.wave.out")）"
+    if [ "$rc" = 8 ]; then
+      local t; t="$(now)"
+      echo "推进：第 $n 步等待探测站加测：$(cat "$DIR/.wave.out")"
+      if [ $((t - $(streak PROBE "$t"))) -ge 600 ]; then
+        drive_hold "第 $n 步等待真连已满 10 分钟：$(cat "$DIR/.wave.out")" "$(paste -sd, "$DIR/.before-missing")"
+      fi
+    elif [ "$rc" != 7 ] && [ "$rc" != 6 ]; then
+      drive_hold "记不下第 $n 步（node-round.sh wave 退出码 $rc：$(head -c 200 "$DIR/.wave.out")）"
+    fi
     return 0
   fi
+  streak_clear PROBE
   echo "推进：第 $n 步：$(names <"$f")"
   drive_send "$n" || true
 }
