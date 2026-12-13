@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,12 +42,12 @@ func TestCloudPullAlertsWhenNoRuleHits(t *testing.T) {
 	ctx := context.Background()
 	s, al, now := cloudSvc()
 	for i := 0; i < 3; i++ {
-		if got := s.CheckPull(ctx, "203.0.113.10", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa"); got != DecisionPass {
+		if got := deliverCloudPull(s, ctx, "203.0.113.10", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa"); got != DecisionPass {
 			t.Fatalf("没命中规则应放行，得到 %s", got)
 		}
 	}
 	// 脚本 UA 也算没命中拦截规则（只记观察），照样提醒
-	s.CheckPull(ctx, "203.0.113.20", "curl/8.5.0", "tok-bbbbbbbbbbbb")
+	deliverCloudPull(s, ctx, "203.0.113.20", "curl/8.5.0", "tok-bbbbbbbbbbbb")
 	s.checkAlerts(ctx)
 	if len(al.got) != 2 {
 		t.Fatalf("应各告一次共 2 条，得到 %d：%+v", len(al.got), al.got)
@@ -57,13 +58,13 @@ func TestCloudPullAlertsWhenNoRuleHits(t *testing.T) {
 	if !strings.Contains(al.got[1].Title, "腾讯云") {
 		t.Fatalf("应认出腾讯云：%+v", al.got[1])
 	}
-	s.CheckPull(ctx, "203.0.113.10", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa")
+	deliverCloudPull(s, ctx, "203.0.113.10", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa")
 	s.checkAlerts(ctx)
 	if len(al.got) != 2 {
 		t.Fatal("同一天同一 IP 不应再告")
 	}
 	*now = now.Add(24 * time.Hour)
-	s.CheckPull(ctx, "203.0.113.10", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa")
+	deliverCloudPull(s, ctx, "203.0.113.10", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa")
 	s.checkAlerts(ctx)
 	if len(al.got) != 3 {
 		t.Fatalf("次日再出现应再告，得到 %d", len(al.got))
@@ -75,27 +76,65 @@ func TestCloudPullSkipsPreviewListedAndOthers(t *testing.T) {
 	ctx := context.Background()
 	s, al, _ := cloudSvc()
 	wechat := "Mozilla/5.0 (Linux; Android 16; 24117RK2CC) AppleWebKit/537.36 MicroMessenger/8.0.50"
-	if got := s.CheckPull(ctx, "203.0.113.20", wechat, "tok-aaaaaaaaaaaa"); got != DecisionBlock {
+	if got := deliverCloudPull(s, ctx, "203.0.113.20", wechat, "tok-aaaaaaaaaaaa"); got != DecisionBlock {
 		t.Fatalf("微信预览应拦，得到 %s", got)
 	}
-	if got := s.CheckPull(ctx, "203.0.113.10", "Mozilla/5.0 QQ/9.0.0", "tok-aaaaaaaaaaaa"); got != DecisionBlock {
+	if got := deliverCloudPull(s, ctx, "203.0.113.10", "Mozilla/5.0 QQ/9.0.0", "tok-aaaaaaaaaaaa"); got != DecisionBlock {
 		t.Fatalf("QQ 预览应拦，得到 %s", got)
 	}
 	evs := drainEvents(s)
 	if len(evs) != 2 || evs[0].Reason != ReasonLinkPreview || evs[0].Detail != "微信" || evs[1].Detail != "QQ" {
 		t.Fatalf("预览拦截应记下软件名：%+v", evs)
 	}
-	s.CheckPull(ctx, "203.0.113.30", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa")  // 名单里的
-	s.CheckPull(ctx, "198.51.100.40", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa") // 别家机房
-	s.CheckPull(ctx, "198.51.100.50", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa") // 家宽
-	s.Check(ctx, ScopeSite, "203.0.113.10", "Mozilla/5.0", "")                  // 网站入口
-	s.CheckPull(ctx, "203.0.113.20", "clash-verge/v2.0.0", "")                  // 不带令牌
-	s.Check(ctx, ScopeSubscription, "203.0.113.20", "", "tok-aaaaaaaaaaaa")     // 私有 DoH
+	deliverCloudPull(s, ctx, "203.0.113.30", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa")  // 名单里的
+	deliverCloudPull(s, ctx, "198.51.100.40", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa") // 别家机房
+	deliverCloudPull(s, ctx, "198.51.100.50", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa") // 家宽
+	s.Check(ctx, ScopeSite, "203.0.113.10", "Mozilla/5.0", "")                          // 网站入口
+	deliverCloudPull(s, ctx, "203.0.113.20", "clash-verge/v2.0.0", "")                  // 不带令牌
+	s.Check(ctx, ScopeSubscription, "203.0.113.20", "", "tok-aaaaaaaaaaaa")             // 私有 DoH
 	s.checkAlerts(ctx)
 	for _, a := range al.got {
 		if strings.Contains(a.Title, "机房来源") {
 			t.Fatalf("不该发云厂商告警：%+v", a)
 		}
+	}
+}
+
+func deliverCloudPull(s *Service, ctx context.Context, ip, ua, token string) string {
+	decision, delivered := s.CheckPull(ctx, ip, ua, token)
+	if decision == DecisionPass && delivered != nil {
+		delivered()
+	}
+	return decision
+}
+
+func TestCloudPullNeedsSameRequestDelivery(t *testing.T) {
+	ctx := context.Background()
+	s, al, _ := cloudSvc()
+	s.snap.Store(buildSnapshot(model.Settings{Mode: ModeMonitor}, []model.Rule{rule(KindUA, ActionDeny, ScopeAll, "badtool")}))
+	// 只打开导入页，随后同一链接命中监控规则。两次都不符合告警条件。
+	s.CheckPull(ctx, "203.0.113.10", "Mozilla/5.0", "tok-aaaaaaaaaaaa")
+	if got := deliverCloudPull(s, ctx, "203.0.113.10", "badtool/1.0", "tok-aaaaaaaaaaaa"); got != DecisionPass {
+		t.Fatalf("监控模式应放行，得到 %s", got)
+	}
+	s.checkAlerts(ctx)
+	for _, a := range al.got {
+		if strings.Contains(a.Title, "机房来源") {
+			t.Fatalf("未下发与监控命中不应触发：%s", a.Title)
+		}
+	}
+}
+
+func TestUndeliveredPullsDoNotCrowdOutCloudAlert(t *testing.T) {
+	ctx := context.Background()
+	s, al, _ := cloudSvc()
+	for i := range 5000 {
+		s.CheckPull(ctx, "198.51.100.50", "clash-verge/v2.0.0", "tok-undelivered-"+strconv.Itoa(i))
+	}
+	deliverCloudPull(s, ctx, "203.0.113.10", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa")
+	s.checkAlerts(ctx)
+	if len(al.got) != 1 || !strings.Contains(al.got[0].Title, "阿里云") {
+		t.Fatalf("未下发的请求不应挤掉真实拉取：%+v", al.got)
 	}
 }
 
@@ -133,7 +172,7 @@ func TestCloudPullDoesNotBlockOnClassifier(t *testing.T) {
 	bc := blockingClass{byAddr: s.class.(byAddr), release: make(chan struct{})}
 	s.UseIPClass(bc)
 	done := make(chan string, 1)
-	go func() { done <- s.CheckPull(ctx, "203.0.113.10", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa") }()
+	go func() { done <- deliverCloudPull(s, ctx, "203.0.113.10", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa") }()
 	select {
 	case got := <-done:
 		if got != DecisionPass {
@@ -158,7 +197,7 @@ func TestCloudPullQueueDropsWhenFull(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		s.CheckPull(context.Background(), "203.0.113.20", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa")
+		deliverCloudPull(s, context.Background(), "203.0.113.20", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa")
 		close(done)
 	}()
 	select {

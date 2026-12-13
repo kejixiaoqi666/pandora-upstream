@@ -130,9 +130,12 @@ func (h *Handler) subscribe(c *gin.Context) {
 	}
 	if res.NotModified {
 		c.Status(http.StatusNotModified)
-		return
+	} else {
+		c.Data(http.StatusOK, res.ContentType, res.Body)
 	}
-	c.Data(http.StatusOK, res.ContentType, res.Body)
+	if delivered, ok := c.Get(pullDeliveredKey{}); ok && len(c.Errors) == 0 {
+		delivered.(func())()
+	}
 }
 
 // dohMaxQuery 是 GET ?dns= 参数的长度上限（base64url，对应 512 字节的报文）。

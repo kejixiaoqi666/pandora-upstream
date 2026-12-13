@@ -56,7 +56,7 @@ func TestCheckRejectsLinkPreview(t *testing.T) {
 		{"TelegramBot (like TwitterBot)", "", DecisionPass},
 	}
 	for _, c := range cases {
-		if got := s.CheckPull(ctx, "198.51.100.7", c.ua, c.token); got != c.want {
+		if got, _ := s.CheckPull(ctx, "198.51.100.7", c.ua, c.token); got != c.want {
 			t.Fatalf("%q 令牌=%q：得到 %s，想要 %s", c.ua, c.token, got, c.want)
 		}
 	}
@@ -64,7 +64,7 @@ func TestCheckRejectsLinkPreview(t *testing.T) {
 		t.Fatalf("只管订阅范围，网站入口不拦: %s", got)
 	}
 	allow := newTestService(ModeEnforce, 0, nil, rule(KindUA, ActionAllow, ScopeAll, "telegrambot"))
-	if got := allow.CheckPull(ctx, "198.51.100.7", "TelegramBot (like TwitterBot)", goodToken); got != DecisionPass {
+	if got, _ := allow.CheckPull(ctx, "198.51.100.7", "TelegramBot (like TwitterBot)", goodToken); got != DecisionPass {
 		t.Fatalf("UA 放行名单应能豁免: %s", got)
 	}
 	// 私有 DoH 走 Check：客户端多不带 UA，空 UA、链接预览、脚本都不能拒也不记（11-29 曾误拦 DoH）
@@ -88,7 +88,7 @@ func TestCheckRejectsLinkPreview(t *testing.T) {
 		t.Fatalf("常规客户端不该记事件: %v", reasons)
 	}
 	mon, _, _, _ := blockReportService(t, true, ModeMonitor)
-	if got := mon.CheckPull(ctx, "198.51.100.7", "TelegramBot (like TwitterBot)", goodToken); got != DecisionPass {
+	if got, _ := mon.CheckPull(ctx, "198.51.100.7", "TelegramBot (like TwitterBot)", goodToken); got != DecisionPass {
 		t.Fatalf("监控模式只记不拦: %s", got)
 	}
 }
