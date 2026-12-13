@@ -248,4 +248,36 @@ awk '/^  for _ in 1 2 3; do$/ { f = NR } f && !s && /^    stamp="\$\(date -u \+%
 grep -Fq 'backup_dir="$(run_trusted_executable "$pandora_bin" backup dir)"' "$DEPLOY/backup-postgres.sh" || fail 'backup dir is not read from backup.dir'
 if grep -Eiq 'redis-cli|BGSAVE|dump\.rdb' "$DEPLOY/backup-postgres.sh"; then fail 'backup-postgres.sh backs up Redis'; fi
 
+# --- newest_archive：归档多时不因下游提前退出而失败（12-13 生产：82 份归档，sort -r | head 收到 SIGPIPE，升级前备份被拒）---
+# 抽出函数在 set -Eeuo pipefail 下真跑。sort 换成分两次写、中间停一下的替身：下游读到第一条就退出时，
+# 第二次写稳定撞上已关的管道，把原来几个百分点概率的竞态变成稳定复现
+fn="$(extract_fn backup-postgres.sh newest_archive)"
+[ -n "$fn" ] || fail 'backup-postgres.sh has no newest_archive'
+BK="$T/newest"; mkdir -p "$BK"
+for i in $(seq 1 300); do
+  # 时间戳乱序生成；最新的一份夹在中间，另有不匹配名字的文件干扰
+  : >"$BK/pandora-postgres-2026$(printf '%02d%02d' $((i % 12 + 1)) $((i * 7 % 28 + 1)))T$(printf '%06d' "$i")Z.dump.age"
+  if [ "$i" = 150 ]; then : >"$BK/pandora-postgres-20261231T235959Z.dump.age"; fi
+done
+: >"$BK/pandora-postgres-20991231T000000Z.dump.age.sha256"
+: >"$BK/zz-not-an-archive.dump.age"
+want="$BK/pandora-postgres-20261231T235959Z.dump.age"
+cat >"$T/newest.sh" <<EOF
+set -Eeuo pipefail
+$fn
+if [ "\${SLOW_SORT:-}" = 1 ]; then
+  sort() { command sort "\$@" >"$T/sorted"; head -c 4096 "$T/sorted"; sleep 0.3; tail -c +4097 "$T/sorted"; }
+fi
+newest_archive "$BK"
+EOF
+for slow in 0 1; do
+  got="$(SLOW_SORT=$slow bash "$T/newest.sh" 2>"$T/newest.err")" \
+    || fail "newest_archive failed with 300 archives (slow sort=$slow): $(cat "$T/newest.err")"
+  [ "$got" = "$want" ] || fail "newest_archive picked '$got', want '$want' (slow sort=$slow)"
+done
+[ "$(wc -c <"$T/sorted")" -gt 4096 ] || fail 'newest_archive test: sorted list does not exceed one pipe write'
+mkdir "$T/empty"
+got="$(bash -c "set -Eeuo pipefail; $fn"$'\n'"newest_archive \"\$1\"" _ "$T/empty")" || fail 'newest_archive failed on an empty directory'
+[ -z "$got" ] || fail 'newest_archive is not empty for an empty directory'
+
 printf 'backup-scripts mock: PASS\n'

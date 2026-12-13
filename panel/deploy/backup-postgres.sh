@@ -239,9 +239,11 @@ if [ "$mode" = full ] || [ -e "$full_dir" ]; then
     && (( (8#$(stat -c %a -- "$full_dir") & 0077) == 0 )) || die "full backup directory must be a root-owned 0700 directory: $full_dir"
 fi
 
-# 一个目录里最新一份归档（名字里是 UTC 时间戳，字典序即时间序）；没有输出空串
+# 一个目录里最新一份归档（名字里是 UTC 时间戳，字典序即时间序）；没有输出空串。
+# 取最后一条用 tail（读完整个流），不用 sort -r | head：head 读到第一条就退出，sort 后面的写收到 SIGPIPE，
+# pipefail 让脚本失败（12-13 生产 82 份归档时升级前备份因此被拒）
 newest_archive() {
-  find "$1" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' -print0 | sort -z -r | head -z -n 1 | tr -d '\0'
+  find "$1" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' -print0 | sort -z | tail -z -n 1 | tr -d '\0'
 }
 
 # 备份前按同一目录里上一份归档的大小估这一次（没有上一份时按库大小的五分之一估：实测整库归档约为库的 15%），
