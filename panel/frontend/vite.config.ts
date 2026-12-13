@@ -24,6 +24,8 @@ type Entry = (typeof APPS)[number] | (typeof DEV_ONLY)[number]
 
 // 订阅导入页（src/customer/import/）：只构建、不单独起开发服务（开发期由用户端的 vite serve 在 /import/import.html 下发）
 const IMPORT_PAGE = 'import'
+// 分销礼品卡的公共兑换页（src/customer/redeem/）：同导入页，只构建成自带脚本与样式的单页（开发期在 /redeem/redeem.html）
+const REDEEM_PAGE = 'redeem'
 
 const isApp = (mode: string): mode is (typeof APPS)[number] => (APPS as readonly string[]).includes(mode)
 const isDevOnly = (mode: string): mode is (typeof DEV_ONLY)[number] => (DEV_ONLY as readonly string[]).includes(mode)
@@ -141,9 +143,9 @@ export default defineConfig(({ mode, command }) => {
       },
     }
   }
-  if (mode === IMPORT_PAGE) {
-    if (command !== 'build') throw new Error(`mode "${IMPORT_PAGE}" only builds; open /import/import.html on the customer dev server instead`)
-    return importPageConfig()
+  if (mode === IMPORT_PAGE || mode === REDEEM_PAGE) {
+    if (command !== 'build') throw new Error(`mode "${mode}" only builds; open /${mode}/${mode}.html on the customer dev server instead`)
+    return singlePageConfig(mode)
   }
   if (isDevOnly(mode) && command === 'build') {
     throw new Error(`mode "${mode}" is dev-only and must never be built into the embedded bundle`)
@@ -204,12 +206,12 @@ export default defineConfig(({ mode, command }) => {
 // Go 每次请求换成随机 nonce，再把 __IMPORT_DATA__ 换成本页数据。产物 dist/customer/import.html 随用户端一起嵌入，
 // webapp 只下发入口与 /assets/*，这个文件不会被直接访问到。要在用户端构建之后跑（用户端构建会清空 dist/customer）。
 // ---------------------------------------------------------------------------
-function importPageConfig() {
+function singlePageConfig(page: typeof IMPORT_PAGE | typeof REDEEM_PAGE) {
   return {
-    root: here('./src/customer/import'),
+    root: here(`./src/customer/${page}`),
     base: './',
     publicDir: false as const,
-    plugins: [react(), inlineImportPage()],
+    plugins: [react(), inlineSinglePage(`${page}.html`)],
     build: {
       outDir: here('./dist/customer'),
       emptyOutDir: false,
@@ -217,22 +219,22 @@ function importPageConfig() {
       assetsInlineLimit: () => true,
       cssCodeSplit: false,
       modulePreload: false,
-      rolldownOptions: { input: here('./src/customer/import/import.html'), output: { codeSplitting: false } },
+      rolldownOptions: { input: here(`./src/customer/${page}/${page}.html`), output: { codeSplitting: false } },
     },
   }
 }
 
-function inlineImportPage(): Plugin {
+function inlineSinglePage(file: string): Plugin {
   return {
-    name: 'pandora-inline-import-page',
+    name: 'pandora-inline-single-page',
     apply: 'build',
     enforce: 'post',
     generateBundle(_, bundle) {
-      const page = bundle['import.html']
-      if (page?.type !== 'asset') throw new Error('import page: import.html missing from the bundle')
+      const page = bundle[file]
+      if (page?.type !== 'asset') throw new Error(`single page: ${file} missing from the bundle`)
       let html = String(page.source)
       for (const [name, item] of Object.entries(bundle)) {
-        if (name === 'import.html') continue
+        if (name === file) continue
         if (item.type === 'chunk') {
           const tag = new RegExp(`<script type="module"[^>]*src="\\./${name.replace(/[.]/g, '\\.')}"[^>]*></script>`)
           if (!tag.test(html)) throw new Error(`import page: no script tag for ${name}`)
