@@ -38,6 +38,8 @@ func (f *fakeAudit) Write(_ context.Context, e auditsvc.Event) error {
 
 type fakeSettings struct{ cfg settingssvc.ResellerSettings }
 
+func (f *fakeSettings) SwitchEnabled(context.Context, string) (bool, error) { return true, nil }
+
 func (f *fakeSettings) ResellerSettings(context.Context) (settingssvc.ResellerSettings, error) {
 	return f.cfg, nil
 }

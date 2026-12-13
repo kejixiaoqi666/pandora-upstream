@@ -73,6 +73,8 @@ type auditWriter interface {
 type Settings interface {
 	ResellerSettings(ctx context.Context) (settingssvc.ResellerSettings, error)
 	Site(ctx context.Context) (settingssvc.Site, error)
+	// SwitchEnabled 读降级与发布开关（礼品卡的 release.reseller.gift_cards）
+	SwitchEnabled(ctx context.Context, code string) (bool, error)
 }
 
 // Users 是 reseller 要的账号读取面；*identitysvc.Service 直接满足。

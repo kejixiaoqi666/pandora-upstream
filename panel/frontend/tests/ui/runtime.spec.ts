@@ -705,8 +705,8 @@ test('customer：筛选选中浅色、深色都看得出，比分段弱一级（
   expect(bad, bad.join('\n')).toEqual([])
 })
 
-// 订阅导入页（场景与宽度见 pages.ts 的 IMPORT_SCENES）。没有待改清单：一处违例都不许有
-test('customer：订阅导入页的间距、字号、字重、对比度在清单上（375 与 1280）', async ({ browser }) => {
+// 订阅导入页（场景与宽度见 pages.ts 的 IMPORT_SCENES）与礼品卡兑换页首屏（redeem）。没有待改清单：一处违例都不许有
+test('customer：订阅导入页与礼品卡兑换页的间距、字号、字重、对比度在清单上（375 与 1280）', async ({ browser }) => {
   const page = await browser.newPage({ baseURL: baseURL('customer') })
   const bad: string[] = []
   for (const width of IMPORT_WIDTHS) {
@@ -715,22 +715,12 @@ test('customer：订阅导入页的间距、字号、字重、对比度在清单
       const found = await collect(page, 'customer')
       for (const rule of RULES) for (const s of found[rule]) bad.push(`[${rule}] ${scene} ${width} ${s}`)
     }
+    await openRedeem(page, width)
+    const found = await collect(page, 'customer')
+    for (const rule of RULES) for (const s of found[rule]) bad.push(`[${rule}] redeem ${width} ${s}`)
   }
   await page.close()
   expect(bad, `导入页有违例（规则见 ${RULE_DOC}）：\n${bad.join('\n')}`).toEqual([])
-})
-
-// 分销礼品卡公共兑换页（首屏）。同导入页：没有待改清单
-test('customer：礼品卡兑换页的间距、字号、字重、对比度在清单上（375 与 1280）', async ({ browser }) => {
-  const page = await browser.newPage({ baseURL: baseURL('customer') })
-  const bad: string[] = []
-  for (const width of IMPORT_WIDTHS) {
-    await openRedeem(page, width)
-    const found = await collect(page, 'customer')
-    for (const rule of RULES) for (const s of found[rule]) bad.push(`[${rule}] ${width} ${s}`)
-  }
-  await page.close()
-  expect(bad, `兑换页有违例（规则见 ${RULE_DOC}）：\n${bad.join('\n')}`).toEqual([])
 })
 
 // 首屏品牌名（xiaobai 2026-12-06 生产反馈：刷新后侧栏先闪默认的「pandora」，再变成站点自己的「七七云」）。

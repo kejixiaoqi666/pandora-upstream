@@ -78,8 +78,16 @@ interface Application {
   reviewed_at: string | null
 }
 
+/** 名下有没有过礼品卡：reseller-gift.ts 登记（它 import 本文件，反向会成环） */
+let giftAny: (r: ResellerState) => boolean = () => false
+export function setGiftAny(f: (r: ResellerState) => boolean) {
+  giftAny = f
+}
+
 export interface ResellerState {
   enabled: boolean
+  /** 礼品卡发布开关（Go 的 release.reseller.gift_cards）；演示缺省开 */
+  giftReleased: boolean
   /** '' = 还不是分销商 */
   status: '' | 'active' | 'suspended'
   brand: string
@@ -128,6 +136,7 @@ function seed(): ResellerState {
   })
   return {
     enabled: true,
+    giftReleased: true,
     status: 'active',
     brand: '',
     telegram: '',
@@ -311,6 +320,8 @@ export const reseller: MockModule = {
         daily_limit: r.dailyLimit,
         balance: isReseller ? customerState(ctx.user.userId).balance : 0,
         counts,
+        gift_released: r.giftReleased,
+        gift_any: isReseller && giftAny(r),
       })
     },
 
@@ -699,9 +710,13 @@ export const reseller: MockModule = {
 
     // 只在假后端里：切分销总开关与演示账号的分销身份（'pending' / 'rejected' 是「还不是分销商、申请待审 / 被驳回」）
     'POST /v1/__mock/reseller': async (ctx) => {
-      const body = await readStrict(ctx, ['enabled', 'status'])
+      const body = await readStrict(ctx, ['enabled', 'status', 'gift_released'])
       if (!body) return
       const r = rs(ctx.user.userId)
+      if (body.gift_released !== undefined) {
+        if (typeof body.gift_released !== 'boolean') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { gift_released: '必须是布尔值' })
+        r.giftReleased = body.gift_released
+      }
       if (body.enabled !== undefined) {
         if (typeof body.enabled !== 'boolean') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { enabled: '必须是布尔值' })
         r.enabled = body.enabled

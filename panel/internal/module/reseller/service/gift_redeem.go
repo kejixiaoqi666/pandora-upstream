@@ -44,7 +44,8 @@ type GiftHolding struct {
 
 // attempt 占一次试错名额；超过上限回 429。Redis 故障时拒绝（宁可让客户稍后再试，也不放开猜密码）。
 func (s *Service) attempt(ctx context.Context, key string) error {
-	n, _, err := s.attempts.Incr(ctx, key, giftAttemptsWindow, giftAttemptsMax+1, giftAttemptsWindow)
+	// 第 giftAttemptsMax 次就把期限改成整段锁定：错满 5 次从那一刻起锁 15 分钟，不随第一次尝试的窗口提前解开
+	n, _, err := s.attempts.Incr(ctx, key, giftAttemptsWindow, giftAttemptsMax, giftAttemptsWindow)
 	if err != nil {
 		return errs.Wrap(errs.Unavailable, err)
 	}

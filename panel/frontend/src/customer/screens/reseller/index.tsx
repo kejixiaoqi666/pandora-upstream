@@ -144,9 +144,11 @@ function Center({ me }: { me: ResellerMe }) {
           <Btn tone="soft" disabled={!canSell} onClick={() => setSheet('links')}>
             按链接续费
           </Btn>
-          <Btn tone="soft" disabled={!canSell} onClick={() => setSheet('gift')}>
-            开礼品卡
-          </Btn>
+          {(me.gift_released || me.gift_any) && (
+            <Btn tone="soft" disabled={!canSell || !me.gift_released} onClick={() => setSheet('gift')}>
+              开礼品卡
+            </Btn>
+          )}
         </div>
         <dl className={css.facts}>
           <div>
@@ -183,7 +185,7 @@ function Center({ me }: { me: ResellerMe }) {
         onChange={setTab}
         items={[
           { value: 'subs', label: '我卖出的订阅' },
-          { value: 'gift', label: '礼品卡' },
+          ...(me.gift_released || me.gift_any ? [{ value: 'gift' as const, label: '礼品卡' }] : []),
           { value: 'stats', label: '统计' },
           { value: 'settings', label: '设置' },
         ]}

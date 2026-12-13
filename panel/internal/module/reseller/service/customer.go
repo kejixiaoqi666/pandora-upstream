@@ -64,6 +64,8 @@ type Me struct {
 	DailyLimit     int
 	Balance        decimal.Decimal
 	Counts         subsvc.ResellerCounts
+	// GiftReleased 是礼品卡的发布开关开着（能开新卡）；GiftAny 是名下有过礼品卡（开关关了也要能取卡密、退款）
+	GiftReleased, GiftAny bool
 }
 
 func toApplicationView(a model.Application) ApplicationView {
@@ -109,6 +111,14 @@ func (s *Service) MyReseller(ctx context.Context) (Me, error) {
 	}
 	if out.Counts, err = s.subs.ResellerCountsOf(ctx, p.UserID); err != nil {
 		return Me{}, err
+	}
+	out.GiftReleased = s.giftReleased(ctx)
+	gifts, err := s.repo.GiftCardCounts(ctx, p.UserID)
+	if err != nil {
+		return Me{}, err
+	}
+	for _, n := range gifts {
+		out.GiftAny = out.GiftAny || n > 0
 	}
 	return out, nil
 }

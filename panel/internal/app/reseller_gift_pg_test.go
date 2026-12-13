@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -36,7 +37,19 @@ func giftSetup(t *testing.T) *giftEnv {
 		t.Fatalf("分销域名 %d %s", st, b)
 	}
 	e.resUID, e.resTok = e.reseller(20000)
+	e.release(true)
 	return e
+}
+
+// release 在后台开关礼品卡的发布开关（release.reseller.gift_cards，迁移种成关）。
+func (e *giftEnv) release(on bool) {
+	body := `{"enabled":true,"reason":""}`
+	if !on {
+		body = `{"enabled":false,"reason":"测试关回去"}`
+	}
+	if st, b := e.s.api(e.s.adm, e.admTok, http.MethodPost, "/v1/switches/release.reseller.gift_cards", body); st != http.StatusOK {
+		e.s.t.Fatalf("礼品卡发布开关 %d %s", st, b)
+	}
 }
 
 // reseller 建一个审核通过、余额 cents 分的分销商。
@@ -413,4 +426,60 @@ func TestResellerGiftCardRaces(t *testing.T) {
 		t.Fatal("兑换后卡没有记成已兑换或卡密没清")
 	}
 	s.assertLedgerBalanced()
+}
+
+// 管理编号错 5 次就锁满 15 分钟（gift_redeem.go 的 attempt）：第五次错时才重设期限，
+// 所以错得慢的人在第一次尝试之后的 15 分钟窗口过了、第五次之后还没满 15 分钟时，仍然被拦。
+func TestResellerGiftHolderLockout(t *testing.T) {
+	e := giftSetup(t)
+	ids, _ := e.open(e.resTok, 1)
+	_, codes := e.reveal(e.resTok, ids[0])
+	st, body := e.redeem(codes[ids[0]], "redeem-pass-1")
+	if st != http.StatusOK {
+		t.Fatalf("兑换 %d %s", st, body)
+	}
+	h := decode[holding](t, body)
+	wrong := fmt.Sprintf(`{"holder_id":%q,"password":"nope-nope-1"}`, h.HolderID)
+	right := fmt.Sprintf(`{"holder_id":%q,"password":"redeem-pass-1"}`, h.HolderID)
+	for i := 1; i <= 5; i++ {
+		if i == 5 {
+			e.s.mr.FastForward(14 * time.Minute)
+		}
+		if st, _ := e.public("/v1/redeem/holder", wrong); st != http.StatusUnauthorized {
+			t.Fatalf("第 %d 次错密码回 %d", i, st)
+		}
+	}
+	e.s.mr.FastForward(2 * time.Minute)
+	if st, _ := e.public("/v1/redeem/holder", right); st != http.StatusTooManyRequests {
+		t.Fatalf("错 5 次后 2 分钟（离第一次已过 16 分钟）还能查：%d", st)
+	}
+	e.s.mr.FastForward(14 * time.Minute)
+	if st, _ := e.public("/v1/redeem/holder", right); st != http.StatusOK {
+		t.Fatalf("锁满 15 分钟后对的密码回 %d", st)
+	}
+}
+
+// 发布开关关着（迁移种成关）：不能开新卡、总览告诉页面；已开出的卡照常取卡密、退款。
+func TestResellerGiftReleaseSwitch(t *testing.T) {
+	e := giftSetup(t)
+	ids, _ := e.open(e.resTok, 2)
+	e.release(false)
+	if st, b := e.s.api(e.s.pub, e.resTok, http.MethodPost, "/v1/me/reseller/gift-cards/open",
+		fmt.Sprintf(`{"plan_id":%q,"price_id":%q,"count":1}`, e.planID, e.priceID)); st != http.StatusServiceUnavailable {
+		t.Fatalf("开关关着还能开卡：%d %s", st, b)
+	}
+	st, b := e.s.api(e.s.pub, e.resTok, http.MethodGet, "/v1/me/reseller", "")
+	me := decode[struct {
+		GiftReleased bool `json:"gift_released"`
+		GiftAny      bool `json:"gift_any"`
+	}](t, b)
+	if st != http.StatusOK || me.GiftReleased || !me.GiftAny {
+		t.Fatalf("总览 %d %s", st, b)
+	}
+	if st, _ := e.reveal(e.resTok, ids[0]); st != http.StatusOK {
+		t.Fatalf("开关关着取不了已开的卡：%d", st)
+	}
+	if st, b := e.refund(e.resTok, ids[1]); st != http.StatusOK {
+		t.Fatalf("开关关着退不了没取的卡：%d %s", st, b)
+	}
 }

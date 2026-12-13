@@ -385,9 +385,9 @@ describe('degradation switches', () => {
 
   it('orders switches by the dictionary order', () => {
     const views = switchViews([row('security.ip_intel_fetch'), row('notify.email'), row('billing.checkout'), row('auth.registration'), row('security.access_evidence'), row('marketing.giftcard.redeem'), row('admin.writes'), row('notify.defense_telegram'), row('security.device_probe'), row('release.security.insider_group'), row('release.security.watch_groups'), row('release.subscription.legacy_link'), row('node.geosite_fetch')])
-    // 没给行的三个发布开关按字典顺序排在最后（缺行）
-    expect(views.map((v) => v.code)).toEqual(['auth.registration', 'billing.checkout', 'marketing.giftcard.redeem', 'admin.writes', 'notify.email', 'notify.defense_telegram', 'release.security.insider_group', 'release.security.watch_groups', 'release.subscription.legacy_link', 'security.access_evidence', 'security.device_probe', 'security.ip_intel_fetch', 'node.geosite_fetch', 'release.billing.node_shop', 'release.billing.traffic_boost', 'release.billing.onchain'])
-    expect(views.filter((v) => !v.code.startsWith('release.billing.')).every((v) => v.kind === 'toggle')).toBe(true)
+    // 没给行的四个发布开关按字典顺序排在最后（缺行）
+    expect(views.map((v) => v.code)).toEqual(['auth.registration', 'billing.checkout', 'marketing.giftcard.redeem', 'admin.writes', 'notify.email', 'notify.defense_telegram', 'release.security.insider_group', 'release.security.watch_groups', 'release.subscription.legacy_link', 'security.access_evidence', 'security.device_probe', 'security.ip_intel_fetch', 'node.geosite_fetch', 'release.billing.node_shop', 'release.billing.traffic_boost', 'release.billing.onchain', 'release.reseller.gift_cards'])
+    expect(views.filter((v) => !/^release\.(billing|reseller)\./.test(v.code)).every((v) => v.kind === 'toggle')).toBe(true)
     expect(views.find((v) => v.code === 'notify.email')!.note).toContain('注册')
     // 旧版订阅地址：停用前要知道还拿着旧链接的用户会拉不到
     expect(views.find((v) => v.code === 'release.subscription.legacy_link')!.note).toContain('旧链接')
@@ -396,12 +396,12 @@ describe('degradation switches', () => {
   it('lists missing rows by their R58 default: new switches open, registration paused', () => {
     const views = switchViews([])
     const missing = Object.fromEntries(views.filter((v) => v.kind === 'missing').map((v) => [v.code, v.degraded]))
-    expect(missing).toEqual({ 'auth.registration': true, 'billing.checkout': false, 'marketing.giftcard.redeem': false, 'admin.writes': false, 'notify.email': false, 'notify.defense_telegram': false, 'release.security.insider_group': false, 'release.security.watch_groups': false, 'release.subscription.legacy_link': false, 'security.access_evidence': false, 'security.device_probe': false, 'security.ip_intel_fetch': false, 'node.geosite_fetch': false, 'release.billing.node_shop': false, 'release.billing.traffic_boost': false, 'release.billing.onchain': false })
+    expect(missing).toEqual({ 'auth.registration': true, 'billing.checkout': false, 'marketing.giftcard.redeem': false, 'admin.writes': false, 'notify.email': false, 'notify.defense_telegram': false, 'release.security.insider_group': false, 'release.security.watch_groups': false, 'release.subscription.legacy_link': false, 'security.access_evidence': false, 'security.device_probe': false, 'security.ip_intel_fetch': false, 'node.geosite_fetch': false, 'release.billing.node_shop': false, 'release.billing.traffic_boost': false, 'release.billing.onchain': false, 'release.reseller.gift_cards': false })
   })
 
   it('drops the three unwired switches from the dictionary (R102)', () => {
     for (const code of ['ops.bulk_export', 'ops.reports', 'node.autoscale']) expect(SWITCH_META[code]).toBeUndefined()
-    expect(Object.keys(SWITCH_META)).toHaveLength(16)
+    expect(Object.keys(SWITCH_META)).toHaveLength(17)
   })
 
   it('keeps unknown codes toggleable with the backend polarity', () => {

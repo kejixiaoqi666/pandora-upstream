@@ -23,6 +23,12 @@ globs:
 - 卡的形状由 `reseller_gift_cards_shape` 钉住：作废的从没取出也没兑换；兑换前必有取出；兑换与管理凭证（`holder_id_hash`、`holder_id_sealed`、`holder_secret`）同生；兑换或作废后 `code_sealed` 清空，库里不留可还原的卡密。
 - 卡密、管理编号只存 HMAC（`crypto.InfoHMACResellerGiftCard`，按用途加前缀做域分隔）与封存的明文；管理密码是 Argon2id（identity 的 `holder_secret.go`）。审计、日志、错误里都不出现卡密、管理编号和密码。
 
+## 发布开关（oracle 合入前审查定）
+
+- `release.reseller.gift_cards`（00231 种成关，`settingssvc.SwitchReleaseResellerGiftCards`，读出错按关）只管开新卡：关着时 `OpenGiftCards` 回 503「礼品卡暂未开放」，已开出的卡照常取卡密、退款、兑换。总览 `GET v1/me/reseller` 带 `gift_released` 与 `gift_any`，页面据此显示或置灰「开礼品卡」与礼品卡标签。
+- 为什么：不认识礼品卡的旧程序把礼品卡订阅当普通分销订阅（能看链接、换链、销毁），开关关着时新版不写礼品卡订阅，只换程序回滚不留缺口。上线验收后在后台「安全 → 开关」打开；之后只换程序回滚前先看库里有没有 `subscriptions.gift_card`，有就不能回到 00231 之前的程序（RUNBOOK 第 10 章）。
+- 00231 的 Down 在已有礼品卡时拒绝（丢管理凭证、把订阅交回分销商）。
+
 ## 分销商一侧（`service/gift_cards.go`）
 
 - 开卡 `OpenGiftCards`：经 order 的 `OpenResellerBatch` 开待激活的分销订阅（折扣、每天上限与开订阅合计、余额扣款、审计、幂等都复用），同一事务里 `MarkGiftCard`、生成卡密、记批次。路由挂幂等 `ScopeGiftOpen`。
@@ -39,7 +45,7 @@ globs:
 - 页面 `GET /redeem`（`src/customer/redeem/`，`vite --mode redeem` 构建成自包含的 `redeem.html`，nonce CSP，无站点品牌，免注册）；接口 `POST /v1/redeem`、`/preview`、`/holder`、`/holder/rotate`，按 IP 与网段严格限频（Redis 故障拒绝）。domainrole 把它们归订阅类；nginx 只在订阅域名上放行这几条（`deploy-scripts-nginx.md`）。
 - 兑换：卡密 + 客户自设的管理密码；成功后原卡密失效，当场给订阅链接与管理编号。同一卡密 + 同一密码重试原样给回同一份结果（换机、误关页、网络重试），密码不对回 401「管理密码不对」。
 - 卡密不存在、已退款、没取出过一律回同一句 `ErrGiftCodeUnusable`，不让人借报错探卡密。
-- 试错：每张卡、每个管理编号 15 分钟错 5 次锁 15 分钟（Redis 计数，故障时拒绝）。
+- 试错：每张卡、每个管理编号 15 分钟错 5 次，从第 5 次起锁满 15 分钟（`Counter.Incr` 的阈值是 `giftAttemptsMax`，第 5 次就改期限；Redis 故障时拒绝）。守卫 `TestResellerGiftHolderLockout`。
 - 卡密永不过期；那份订阅第一次 App 拉取才开始计时（与普通分销订阅同一条 `activateOnFirstUse`）。首版不续费，到期买新卡。
 
 ## 兑换后归客户
@@ -49,6 +55,6 @@ globs:
 
 ## 守卫
 
-- app 层真栈 `internal/app/reseller_gift_pg_test.go`：`TestResellerGiftCardPath`（开、取、退、兑、重试、查询换链、跨商户 404、旧入口 404、暂停规则、首次拉取才计时、审计不含凭证、账本平衡）与 `TestResellerGiftCardRaces`（同一张卡上取卡密与退款、兑换互斥；去掉锁会红）。
-- 前端：`customer/redeem/logic.test.ts`、`customer/screens/reseller/gift-logic.test.ts`、假后端守卫 `tests/mock-customer-reseller-gift.test.ts`；界面守卫带着兑换页首屏（`tests/ui/pages.ts` 的 `openRedeem`）；`web/app_test.go` 的 `checkSinglePage` 核 `redeem.html` 自包含。
+- app 层真栈 `internal/app/reseller_gift_pg_test.go`：`TestResellerGiftCardPath`（开、取、退、兑、重试、查询换链、跨商户 404、旧入口 404、暂停规则、首次拉取才计时、审计不含凭证、账本平衡）、`TestResellerGiftCardRaces`（同一张卡上取卡密与退款、兑换互斥；去掉锁会红）、`TestResellerGiftReleaseSwitch`（开关关着不能开卡、已开的照常）。
+- 前端：`customer/redeem/logic.test.ts`、`customer/screens/reseller/gift-logic.test.ts`、假后端守卫 `tests/mock-customer-reseller-gift.test.ts`；界面守卫带着兑换页首屏（`tests/ui/pages.ts` 的 `openRedeem`，运行时检查与导入页同一条）；`web/app_test.go` 的 `checkSinglePage` 核 `redeem.html` 自包含。
 - 兑换页文案不写「导入」（用户端叫法），说「在 App 里添加订阅时粘贴进去」。

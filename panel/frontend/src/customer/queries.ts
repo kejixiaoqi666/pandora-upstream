@@ -331,6 +331,9 @@ export const resellerMeSchema = z.object({
   daily_limit: z.number().int(),
   balance: z.number().int(),
   counts: z.object({ pending: z.number().int(), live: z.number().int(), expired: z.number().int(), ended: z.number().int(), unlinked: z.number().int().default(0) }),
+  // 礼品卡发布开关（release.reseller.gift_cards）开着才能开新卡；gift_any 是名下有过礼品卡（开关关了也照常取卡密、退款）
+  gift_released: z.boolean().default(false),
+  gift_any: z.boolean().default(false),
 })
 export type ResellerMe = z.output<typeof resellerMeSchema>
 

@@ -214,6 +214,9 @@ type meResponse struct {
 	DailyLimit  int             `json:"daily_limit"`
 	Balance     int64           `json:"balance"`
 	Counts      countsDTO       `json:"counts"`
+	// GiftReleased：礼品卡的发布开关开着（能开新卡）；GiftAny：名下有过礼品卡（开关关了也照常取卡密、退款）
+	GiftReleased bool `json:"gift_released"`
+	GiftAny      bool `json:"gift_any"`
 }
 
 func (h *Handler) me(c *gin.Context) {
@@ -226,8 +229,9 @@ func (h *Handler) me(c *gin.Context) {
 	out := meResponse{
 		Enabled: m.Enabled, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, CustomLines: linesOrEmpty(m.CustomLines),
 		Tagline: m.Tagline, Intro: m.Intro, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit,
-		Balance: cc.of(m.Balance),
-		Counts:  countsDTO{Pending: m.Counts.Pending, Live: m.Counts.Live, Expired: m.Counts.Expired, Ended: m.Counts.Ended, Unlinked: m.Counts.Unlinked},
+		Balance:      cc.of(m.Balance),
+		Counts:       countsDTO{Pending: m.Counts.Pending, Live: m.Counts.Live, Expired: m.Counts.Expired, Ended: m.Counts.Ended, Unlinked: m.Counts.Unlinked},
+		GiftReleased: m.GiftReleased, GiftAny: m.GiftAny,
 	}
 	if m.Application != nil {
 		a := toApplicationDTO(*m.Application, false)

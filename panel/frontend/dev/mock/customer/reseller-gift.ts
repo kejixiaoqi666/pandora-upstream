@@ -4,7 +4,7 @@ import { isUuid, moveBalance, readStrict } from './billing.ts'
 import { findPlan, findPrice, PLANS } from './catalog.ts'
 import { customerState, gate } from './fixtures.ts'
 import { mockDate } from '../clock.ts'
-import { DISABLED, Refuse, requireActive, rs, run, unitPrice, type ResellerState } from './reseller.ts'
+import { DISABLED, Refuse, requireActive, rs, run, setGiftAny, unitPrice, type ResellerState } from './reseller.ts'
 
 // 分销礼品卡（Go reseller handler gift_cards.go）。形状、错误码、文案照 Go：
 //   GET  /v1/me/reseller/gift-cards              卡列表（status、tail、limit）；只有卡号末尾，带 redeem_url
@@ -126,6 +126,8 @@ function holding(c: Card) {
 }
 
 const fail = (status: number, code: string, message: string) => ({ status, body: { error: { code, message, request_id: randomUUID().slice(0, 8) } } })
+
+setGiftAny((r) => giftsOf(r).cards.length > 0)
 
 export const resellerGift: MockModule = {
   routes: {

@@ -34,6 +34,8 @@ export const SWITCH_META: Readonly<Record<string, SwitchMeta>> = {
   'release.billing.node_shop': { title: '暂停用户端购买独立节点', desc: '用户端不能购买与续费独立节点', whenMissing: true },
   'release.billing.traffic_boost': { title: '暂停用户端购买流量加油包', desc: '用户端不能购买流量加油包', whenMissing: true },
   'release.billing.onchain': { title: '暂停链上 USDT 支付方式', desc: '用户端不显示 usdt 开头的支付方式', whenMissing: true },
+  // 分销礼品卡（迁移 00231 种成暂停）：只管开新卡，已开出的照常取卡密、退款、兑换
+  'release.reseller.gift_cards': { title: '暂停分销礼品卡开卡', desc: '分销商不能开新礼品卡，已开的照常', whenMissing: true },
 }
 
 type SwitchKind = 'toggle' | 'missing'

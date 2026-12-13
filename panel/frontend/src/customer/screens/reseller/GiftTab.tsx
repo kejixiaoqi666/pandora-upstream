@@ -50,7 +50,7 @@ export function GiftTab({ me, onOpen }: { me: ResellerMe; onOpen: () => void }) 
       <section className={css.card} aria-label="礼品卡">
         <h2 className={css.h}>还没有礼品卡</h2>
         <p className={css.p}>礼品卡是一张卡密：你开好卡，把卡密卖给客户；客户在兑换页自己兑换，拿到订阅链接。没取出过的卡可以随时退款，按开卡时付的钱原数退回余额。</p>
-        <Btn tone="hot" disabled={!active || !me.enabled} onClick={onOpen}>
+        <Btn tone="hot" disabled={!active || !me.enabled || !me.gift_released} onClick={onOpen}>
           开第一批礼品卡
         </Btn>
       </section>

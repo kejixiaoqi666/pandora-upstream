@@ -25,6 +25,7 @@ import (
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	"github.com/aegispanel/aegis/internal/module/reseller/model"
 	"github.com/aegispanel/aegis/internal/module/reseller/repo"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -53,7 +54,15 @@ var (
 	errGiftCardClosed   = errs.Newf(errs.Conflict, "已兑换或已退款的卡不能再取卡密")
 	errGiftCardRevealed = errs.Newf(errs.Conflict, "取出过卡密的卡不能自助退款，有问题请提交工单")
 	errGiftCardVoided   = errs.Newf(errs.Conflict, "这张卡已经退过款了")
+	errGiftNotReleased  = errs.Newf(errs.Unavailable, "礼品卡暂未开放")
 )
+
+// giftReleased 读礼品卡的发布开关（settings 的 release.reseller.gift_cards，00231 种成关）。只管开新卡：
+// 关着时新版也不写礼品卡订阅，只换程序回滚到不认识礼品卡的旧版时不会把客户的订阅交回分销商。读出错按关。
+func (s *Service) giftReleased(ctx context.Context) bool {
+	on, err := s.settings.SwitchEnabled(ctx, settingssvc.SwitchReleaseResellerGiftCards)
+	return err == nil && on
+}
 
 // giftHash 是卡密正文、管理编号正文的查找哈希（按用途加前缀做域分隔）。
 func (s *Service) giftHash(kind, body string) []byte {
@@ -90,6 +99,9 @@ func (s *Service) OpenGiftCards(ctx context.Context, in GiftOpenInput, reply fun
 	}
 	if !cfg.Enabled {
 		return GiftOpened{}, errDisabled
+	}
+	if !s.giftReleased(ctx) {
+		return GiftOpened{}, errGiftNotReleased
 	}
 	if err := s.subs.ResellerReady(ctx); err != nil {
 		return GiftOpened{}, err
