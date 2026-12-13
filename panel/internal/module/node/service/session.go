@@ -57,7 +57,7 @@ const UsersDeltaMax = 5000
 var panelFeatures = []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureRevertV1, FeatureDefenseV1, FeatureHy2Hop,
 	FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT, FeatureBandwidthLimit, FeatureRuleSets,
 	FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureConnLimit, FeatureSniff, FeatureRealitySIDMark,
-	FeatureChainExternal}
+	FeatureChainExternal, FeatureOutboundProto}
 
 // 会话结束的原因（传输层译成 gRPC 状态码）。
 var (

@@ -25,7 +25,7 @@ describe('chain external import', () => {
     expect(parseExternalLink('socks5://u:p@b.example:1080#jp').item).toEqual({ name: 'jp', type: 'socks', settings: { server: 'b.example', server_port: 1080, username: 'u', password: 'p' } })
     expect(parseExternalLink('https://c.example?sni=d.example#tls').item?.settings).toEqual({ server: 'c.example', server_port: 443, tls: true, sni: 'd.example' })
     expect(parseExternalLink('http://e.example:8080').item?.name).toBe('e.example:8080')
-    expect(parseExternalLink('vless://uuid@f.example:443').error).toMatch('暂不能拨 vless')
+    expect(parseExternalLink('vless://uuid@f.example:443').error).toMatch('UUID')
     expect(parseExternalLink('socks5://g.example:0').error).toMatch('端口')
     for (const q of ['allowInsecure=1', 'insecure=true', 'skip-cert-verify=true']) {
       expect(parseExternalLink(`https://c.example?${q}`).error).toMatch('证书校验')
@@ -57,7 +57,7 @@ describe('chain external import', () => {
     expect(got[0]!.item?.settings).toEqual({ server: 'h.example', server_port: 8388, method: 'aes-128-gcm', password: 'a,b' })
     expect(got[1]!.item).toEqual({ name: '日本', type: 'socks', settings: { server: 'j.example', server_port: 1080 } })
     expect(got[2]!.error).toMatch('证书校验')
-    expect(got[3]!.error).toMatch('暂不能拨 vmess')
+    expect(got[3]!.error).toMatch('UUID')
   })
 
   it('rejects SOCKS5 over TLS from Clash instead of downgrading it', () => {
@@ -186,7 +186,7 @@ describe('chain external import', () => {
     expect(parseExternalText('proxies:\n  - {type: http, server: h.example, port: 443, tls: true, fingerprint: ab}')[0]!.error).toMatch('不认识的字段')
     expect(parseExternalText('proxies:\n  - {type: http, server: h.example, port: 443, tls: true, ? fingerprint: ab}')[0]!.error).toBeTruthy()
     expect(parseExternalLink('ss://badmethod:pw@secret.example:1234#more@proxy.example:8388', 1).where).toBe('第 1 条 · ss')
-    expect(parseExternalText('proxies:\n  - {type: vmess, server: v.example, port: 443, uuid: 550e8400-e29b-41d4-a716-446655440000}')[0]!.error).toMatch('暂不能拨 vmess')
+    expect(parseExternalText('proxies:\n  - {type: vmess, server: v.example, port: 443, uuid: 550e8400-e29b-41d4-a716-446655440000}')[0]!.item?.type).toBe('vmess')
     const bs = parseExternalLink('socks5://alice.secret\\work:pass@proxy.example:1080?tls=true', 1)
     expect(bs.where).toBe('第 1 条 · socks5')
     expect(parseExternalLink('ss://aes-128-gcm:pw@a.example:8388?%70lugin=v2ray-plugin%3Btls').error).toMatch('plugin')

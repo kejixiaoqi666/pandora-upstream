@@ -42,6 +42,7 @@ linters:
       - internal/nativewire/anytls
       - internal/nativewire/hysteria2
       - internal/nativewire/tuic
+      - internal/nativewire/vlessvision
     rules:
       # 测试里的 xhttp / gRPC / naive 响应体是长连接流，由对端或辅助函数关，bodyclose 认不出这类写法
       - path: _test\.go

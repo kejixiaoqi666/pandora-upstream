@@ -102,7 +102,7 @@ func sessionFeatures(up node.Upgrader) []string {
 	features := []string{panel.FeatureUsersDelta, panel.FeatureCertACME, panel.FeatureDefense, panel.FeatureHy2Hop,
 		panel.FeatureProtoHY3, panel.FeatureProtoFless, panel.FeatureProtoFraw, panel.FeatureFrawMedia, panel.FeatureSSUoT, panel.FeatureBandwidthLimit, panel.FeatureRuleSets,
 		panel.FeatureOutboundGroup, panel.FeatureSendThrough, panel.FeatureListenIP, panel.FeatureAudit, panel.FeatureConnLimit, panel.FeatureSniff, panel.FeatureRealitySIDMark,
-		panel.FeatureChainExternal}
+		panel.FeatureChainExternal, panel.FeatureOutboundProto}
 	if up != nil {
 		features = append(features, panel.FeatureUpgrade, panel.FeatureRevert)
 	}

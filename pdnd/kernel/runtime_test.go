@@ -40,7 +40,7 @@ func TestBuildStrictRejectsUnknownTargetAndProtocol(t *testing.T) {
 		{
 			name: "unsupported outbound",
 			cfg: &core.Routing{Outbounds: []core.Outbound{{
-				Tag: "relay", Type: "vmess", Settings: map[string]any{},
+				Tag: "relay", Type: "wireguard", Settings: map[string]any{},
 			}}},
 			want: "不支持的出站",
 		},
