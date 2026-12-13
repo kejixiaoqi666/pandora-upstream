@@ -155,10 +155,9 @@ func (s *hbServer) serveProbe(w http.ResponseWriter, r *http.Request, sub string
 				}
 				s.probe.add(f[0], probePoint{At: time.Unix(at, 0).UTC(), OK: f[2] == "ok"}, now)
 			}
-			if r.PostForm.Has("excluded") {
-				s.probe.excluded = lines(r.PostForm.Get("excluded"))
-				s.probe.scopeAt = now
-			}
+			// 旧版或普通巡检不带排除项，也要撤销上一批的豁免。
+			s.probe.excluded = lines(r.PostForm.Get("excluded"))
+			s.probe.scopeAt = now
 		}
 		s.probe.save()
 		w.WriteHeader(http.StatusNoContent)

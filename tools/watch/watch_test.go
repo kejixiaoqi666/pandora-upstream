@@ -409,6 +409,9 @@ func TestProbeWatchAndResults(t *testing.T) {
 		}
 	}
 	checkScope(fmt.Sprintf("日本 02 IPv6\t%d\texcluded\n", t0.Unix()) + want)
+	p.reportProbes(ctx, map[string]string{"日本 02 IPv6": "超时"}, t0)
+	want = strings.Replace(want, "香港 01", fmt.Sprintf("日本 02 IPv6\t%d\tfail\n香港 01", t0.Unix()), 1)
+	checkScope(want)
 	// 名单至多看 1 小时；过期后读到空
 	hb.now = func() time.Time { return t0.Add(61 * time.Minute) }
 	checkScope(want)

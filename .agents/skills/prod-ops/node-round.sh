@@ -245,18 +245,21 @@ probe_before() {
     probe_ask $((t + 900)) "$DIR/.probe-ask"
   fi
   probe_fetch '?scope=1' >"$DIR/.before-results" || return 1
+  t="$(now)"
   # 明确排除不算成功。每台至少一个真连成功，其余可测节点一个也不能缺。
   awk -F '\t' -v t="$t" -v pb="$PROBE_BEFORE" -v missing="$DIR/.before-missing" '
     FILENAME == ARGV[1] { servers[$1]=1; next }
     FILENAME == ARGV[2] {
-      if ($2 > t) next
-      if ($3 == "excluded" && $2 >= t-360) excluded[$1]=1
+      if ($2 > t) { uncertain[$1]=1; next }
+      if ($3 == "excluded" && $2 >= t-360) excluded[$1]=$2
       if ($3 == "ok" && $2 >= t-pb && $2 < t && $2 > ok[$1]) ok[$1]=$2
       if ($3 == "fail" && $2 > failed[$1]) failed[$1]=$2
       next
     }
-    ($1 in servers) && !excluded[$2] {
-      if (NF != 2 || ok[$2] <= failed[$2]) incomplete[$1]=1
+    $1 in servers {
+      if (uncertain[$2] || NF != 2) { incomplete[$1]=1; next }
+      if (excluded[$2] > ok[$2] && excluded[$2] > failed[$2]) next
+      if (ok[$2] <= failed[$2]) incomplete[$1]=1
       else { print $2; covered[$1]=1 }
     }
     END { for (s in servers) if (!covered[s] || incomplete[s]) print s > missing }

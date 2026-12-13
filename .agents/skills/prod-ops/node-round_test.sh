@@ -418,7 +418,11 @@ printf '%s\tprivate\n%s\tnormal\n' "$B" "$B" >"$W/node_names"
 printf 'normal\t%s\tok\nprivate\t%s\texcluded\n' "$T" "$((T-400))" >"$W/probe/nodes.tsv"
 rm -f "$W/probe/watch.txt"; tick
 [ -z "$(fev)" ] && grep -qx private "$W/probe/watch.txt" || fail '14: 排除过期须加测，不能下发'
-printf 'private\t%s\texcluded\n' "$T" >>"$W/probe/nodes.tsv"; tick
+printf 'private\t%s\texcluded\nprivate\t%s\tfail\n' "$T" "$T" >>"$W/probe/nodes.tsv"; tick
+[ -z "$(fev)" ] || fail '14: 同刻真实失败优先于排除'
+printf 'private\t%s\texcluded\nnormal\t%s\tfail\n' "$T" "$((T+61))" >>"$W/probe/nodes.tsv"; tick
+[ -z "$(fev)" ] || fail '14: 查询期间的新失败不能丢弃'
+printf 'private\t%s\texcluded\nnormal\t%s\tok\n' "$T" "$T" >"$W/probe/nodes.tsv"; tick
 [ "$(fev)" = "upgrade $B" ] && [ "$(cat "$G/probe-before1.tsv")" = normal ] || fail '14: 排除的线路不算真连，保留普通线路'
 drive_fresh; echo "$B" >"$G/pilot-ids"
 printf 'private\t%s\texcluded\nnormal\t%s\tfail\nnormal\t%s\tok\n' "$T" "$T" "$((T-120))" >"$W/probe/nodes.tsv"
