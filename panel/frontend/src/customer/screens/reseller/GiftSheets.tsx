@@ -271,7 +271,7 @@ export function GiftRefundSheet({ cards, onClose }: { cards: GiftCard[] | null; 
             不退
           </Btn>
           <HoldButton variant="danger" onConfirm={go} confirmAgainLabel="再点一次确认退款" doneLabel="已退款">
-            {`按住退款 ${formatMoney(sum)}`}
+            按住退款
           </HoldButton>
         </>
       }

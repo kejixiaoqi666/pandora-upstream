@@ -29,6 +29,9 @@ interface Member {
   /** 分销商填的 TG 群链接，空串 = 没填 */
   telegram_url: string
   custom_lines: string[]
+  /** 分销商填的品牌简介与介绍（礼品卡导入页显示） */
+  tagline?: string
+  intro?: string
   note: string
   /** 专属折扣（万分比）；null = 跟统一折扣（同 Go 00150） */
   discount_bp: number | null
@@ -57,10 +60,10 @@ const apps: App[] = [
   { id: 'ae5e0000-0000-4000-8000-000000000005', user_id: u(9).id, contact: 'Telegram @old_shop', channel: '异次元发卡', expected_volume: '每天 20 份', status: 'approved', reject_reason: '', created_at: dayAgo(40), reviewed_at: dayAgo(39) },
 ]
 let members: Member[] = [
-  { user_id: u(5).id, status: 'active', brand_name: '星河加速', telegram_url: 'https://t.me/+StarDemo', custom_lines: ['官网 star.example.test', 'TG 群 @star_demo'], note: '月结，渠道稳定', discount_bp: 3000, daily_limit: 50, approved_at: dayAgo(19) },
+  { user_id: u(5).id, status: 'active', brand_name: '星河加速', telegram_url: 'https://t.me/+StarDemo', custom_lines: ['官网 star.example.test', 'TG 群 @star_demo'], tagline: '稳定好用，售后 24 小时在线', intro: '使用遇到问题请联系店铺客服。', note: '月结，渠道稳定', discount_bp: 3000, daily_limit: 50, approved_at: dayAgo(19) },
   { user_id: u(9).id, status: 'suspended', brand_name: '', telegram_url: 'https://t.me/old_shop_group', custom_lines: [], note: '客户投诉多，先暂停', discount_bp: null, daily_limit: null, approved_at: dayAgo(39) },
 ]
-const settings = { enabled: true, discount_bp: 2000, daily_limit: 200 }
+const settings = { enabled: true, discount_bp: 2000, daily_limit: 200, gift_card_prefix: 'PD' }
 
 // 专属折扣的范围（同 Go 的 ownDiscountProblem）
 const OWN_DISCOUNT_RANGE = `折扣要在 0 到 ${DISCOUNT_BP_MAX / 100}% 之间`
@@ -193,11 +196,11 @@ export const reseller: MockModule = {
       const p = page(ctx)
       if (!p) return
       const rows = members.filter((m) => !status || m.status === status).sort((a, b) => b.approved_at.localeCompare(a.approved_at))
-      ctx.send(200, { items: rows.slice(p.offset, p.offset + p.limit).map((m) => ({ ...m, email: emailOf(m.user_id) })), total: rows.length })
+      ctx.send(200, { items: rows.slice(p.offset, p.offset + p.limit).map((m) => ({ tagline: '', intro: '', ...m, email: emailOf(m.user_id) })), total: rows.length })
     },
     'PATCH /v1/resellers/:id': async (ctx) => {
       const body = await ctx.body()
-      if (!strictBody(ctx, body, ['status', 'note', 'discount_bp', 'daily_limit', 'clear_telegram_url', 'custom_lines', 'confirm_above_unified'])) return
+      if (!strictBody(ctx, body, ['status', 'note', 'discount_bp', 'daily_limit', 'clear_telegram_url', 'clear_intro', 'custom_lines', 'confirm_above_unified'])) return
       if (!confirmFlagOk(ctx, body)) return
       // discount_bp：不传不改、null 改回统一折扣、整数是专属折扣（同 Go 的 updateResellerRequest）
       const hasDiscount = Object.prototype.hasOwnProperty.call(body, 'discount_bp')
@@ -255,6 +258,11 @@ export const reseller: MockModule = {
         recordAdminAudit(ctx, { action: 'reseller.note_changed', resource_type: 'user', resource_id: m.user_id })
       }
       // 后台只能清掉，不能代填（同 Go 的 ClearTelegram）
+      if (body.clear_intro === true && (m.tagline || m.intro)) {
+        m.tagline = ''
+        m.intro = ''
+        recordAdminAudit(ctx, { action: 'reseller.intro_changed', resource_type: 'user', resource_id: m.user_id })
+      }
       if (body.clear_telegram_url === true && m.telegram_url !== '') {
         m.telegram_url = ''
         recordAdminAudit(ctx, { action: 'reseller.telegram_changed', resource_type: 'user', resource_id: m.user_id })
@@ -270,7 +278,7 @@ export const reseller: MockModule = {
     },
     'POST /v1/settings/reseller': async (ctx) => {
       const body = await ctx.body()
-      if (!strictBody(ctx, body, ['enabled', 'discount_bp', 'daily_limit'])) return
+      if (!strictBody(ctx, body, ['enabled', 'discount_bp', 'daily_limit', 'gift_card_prefix'])) return
       if (body.enabled !== undefined && body.enabled !== null && typeof body.enabled !== 'boolean') return ctx.fail(400, 'bad_request', '字段 "enabled" 类型不正确')
       for (const k of ['discount_bp', 'daily_limit'] as const) {
         const v = body[k]
@@ -284,7 +292,10 @@ export const reseller: MockModule = {
       if (bp < 0 || bp > DISCOUNT_BP_MAX) fields.discount_bp = `折扣要在 0 到 ${DISCOUNT_BP_MAX / 100}% 之间`
       if (limit < 1 || limit > DAILY_LIMIT_MAX) fields.daily_limit = `每天上限要在 1 到 ${DAILY_LIMIT_MAX} 份之间`
       if (Object.keys(fields).length) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
-      const next = { enabled: body.enabled as boolean, discount_bp: bp, daily_limit: limit }
+      // 卡密前缀可省（省了保留原值），同 Go setResellerSettingsRequest
+      const prefix = typeof body.gift_card_prefix === 'string' ? body.gift_card_prefix.trim().toUpperCase() : settings.gift_card_prefix
+      if (!/^[0-9A-Z]{0,8}$/.test(prefix)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { gift_card_prefix: '卡密前缀最多 8 位，只能是字母和数字' })
+      const next = { enabled: body.enabled as boolean, discount_bp: bp, daily_limit: limit, gift_card_prefix: prefix }
       if (JSON.stringify(next) !== JSON.stringify(settings)) {
         Object.assign(settings, next)
         recordAdminAudit(ctx, { action: 'settings.reseller_updated', resource_type: null, resource_id: null })

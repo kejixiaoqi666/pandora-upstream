@@ -29,10 +29,11 @@ export interface SettingsForm {
   enabled: boolean
   discount: string
   dailyLimit: string
+  prefix: string
 }
 
 export function settingsToForm(s: ResellerSettings): SettingsForm {
-  return { enabled: s.enabled, discount: bpToPercent(s.discount_bp), dailyLimit: String(s.daily_limit) }
+  return { enabled: s.enabled, discount: bpToPercent(s.discount_bp), dailyLimit: String(s.daily_limit), prefix: s.gift_card_prefix }
 }
 
 /** 表单 → 整份请求体；不合法的项回字段错误（键与后端 422 同名） */
@@ -43,8 +44,10 @@ export function settingsBody(f: SettingsForm): { body: ResellerSettings } | { er
   const limitText = f.dailyLimit.trim()
   const limit = /^\d+$/.test(limitText) ? Number(limitText) : NaN
   if (!Number.isInteger(limit) || limit < 1 || limit > DAILY_LIMIT_MAX) errors.daily_limit = `每天上限要在 1 到 ${DAILY_LIMIT_MAX} 份之间`
+  const prefix = f.prefix.trim().toUpperCase()
+  if (!/^[0-9A-Z]{0,8}$/.test(prefix)) errors.gift_card_prefix = '卡密前缀最多 8 位，只能是字母和数字'
   if (Object.keys(errors).length > 0) return { errors }
-  return { body: { enabled: f.enabled, discount_bp: bp, daily_limit: limit } }
+  return { body: { enabled: f.enabled, discount_bp: bp, daily_limit: limit, gift_card_prefix: prefix } }
 }
 
 /** 百分数文字 → 万分比；不合法回 NaN（与统一折扣同口径：最多两位小数） */
@@ -147,17 +150,18 @@ export const CUSTOM_LINES_MAX = 3
 export const CUSTOM_LINE_MAX = 30
 
 /** 地址里的筛选值：认不出的回空串（= 全部） */
-export type ResellerRowKey = 'note' | 'lines' | 'clearTg' | 'toggle'
+export type ResellerRowKey = 'note' | 'lines' | 'clearTg' | 'clearIntro' | 'toggle'
 
 /**
  * 分销商行末「⋯」：备注、自定义线路（看、改、清）、清 TG 群、暂停 / 恢复（暂停可在提示条里撤销，所以不弹确认）。行上只露「折扣」（最常改的那一项）。
  * 不能做的项照样列出，右侧写原因（不藏进悬停提示）。
  */
-export function resellerRowEntries(m: Pick<Reseller, 'status' | 'telegram_url' | 'note' | 'custom_lines'>): Array<{ key: ResellerRowKey; label: string; reason: string | null; danger?: true }> {
+export function resellerRowEntries(m: Pick<Reseller, 'status' | 'telegram_url' | 'note' | 'custom_lines' | 'tagline' | 'intro'>): Array<{ key: ResellerRowKey; label: string; reason: string | null; danger?: true }> {
   return [
     { key: 'note', label: m.note ? '改备注' : '写备注', reason: null },
     { key: 'lines', label: m.custom_lines.length ? '改自定义线路' : '加自定义线路', reason: null },
     { key: 'clearTg', label: '清掉 TG 群', reason: m.telegram_url ? null : '没填 TG 群' },
+    { key: 'clearIntro', label: '清掉简介与介绍', reason: m.tagline || m.intro ? null : '没填简介' },
     m.status === 'active' ? { key: 'toggle', label: '暂停', reason: null, danger: true } : { key: 'toggle', label: '恢复', reason: null },
   ]
 }

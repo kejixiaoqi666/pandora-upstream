@@ -4,7 +4,7 @@ import { aboveUnified, aboveUnifiedText, approveBody, discountText, memberDailyL
 
 describe('分销设置表单', () => {
   it('万分比与百分数互转；折扣说法', () => {
-    expect(settingsToForm({ enabled: true, discount_bp: 1250, daily_limit: 200 })).toEqual({ enabled: true, discount: '12.5', dailyLimit: '200' })
+    expect(settingsToForm({ enabled: true, discount_bp: 1250, daily_limit: 200, gift_card_prefix: 'PD' })).toEqual({ enabled: true, discount: '12.5', dailyLimit: '200', prefix: 'PD' })
     expect(discountText(0)).toBe('不打折')
     expect(discountText(2000)).toBe('打 8 折')
     expect(discountText(1250)).toBe('打 8.75 折')
@@ -12,16 +12,16 @@ describe('分销设置表单', () => {
   })
 
   it('整份请求体：合法时按万分比发', () => {
-    expect(settingsBody({ enabled: false, discount: '12.5', dailyLimit: '300' })).toEqual({ body: { enabled: false, discount_bp: 1250, daily_limit: 300 } })
-    expect(settingsBody({ enabled: true, discount: ' 0 ', dailyLimit: '1' })).toEqual({ body: { enabled: true, discount_bp: 0, daily_limit: 1 } })
+    expect(settingsBody({ enabled: false, discount: '12.5', dailyLimit: '300', prefix: ' gc9 ' })).toEqual({ body: { enabled: false, discount_bp: 1250, daily_limit: 300, gift_card_prefix: 'GC9' } })
+    expect(settingsBody({ enabled: true, discount: ' 0 ', dailyLimit: '1', prefix: '' })).toEqual({ body: { enabled: true, discount_bp: 0, daily_limit: 1, gift_card_prefix: '' } })
   })
 
   it('越界与格式错误标到与后端同名的键，文案同 Go', () => {
-    expect(settingsBody({ enabled: true, discount: '90.01', dailyLimit: '2001' })).toEqual({
-      errors: { discount_bp: '折扣要在 0 到 90% 之间', daily_limit: '每天上限要在 1 到 2000 份之间' },
+    expect(settingsBody({ enabled: true, discount: '90.01', dailyLimit: '2001', prefix: 'PD-1' })).toEqual({
+      errors: { discount_bp: '折扣要在 0 到 90% 之间', daily_limit: '每天上限要在 1 到 2000 份之间', gift_card_prefix: '卡密前缀最多 8 位，只能是字母和数字' },
     })
-    expect(settingsBody({ enabled: true, discount: '1.234', dailyLimit: '1.5' })).toMatchObject({ errors: { discount_bp: expect.any(String), daily_limit: expect.any(String) } })
-    expect(settingsBody({ enabled: true, discount: '', dailyLimit: '' })).toMatchObject({ errors: { discount_bp: expect.any(String), daily_limit: expect.any(String) } })
+    expect(settingsBody({ enabled: true, discount: '1.234', dailyLimit: '1.5', prefix: 'ABCDEFGHI' })).toMatchObject({ errors: { discount_bp: expect.any(String), daily_limit: expect.any(String), gift_card_prefix: expect.any(String) } })
+    expect(settingsBody({ enabled: true, discount: '', dailyLimit: '', prefix: '' })).toMatchObject({ errors: { discount_bp: expect.any(String), daily_limit: expect.any(String) } })
   })
 
   it('驳回原因与备注选填、最多 200 字', () => {
@@ -104,20 +104,22 @@ describe('通过申请时的条件', () => {
 
 describe('resellerRowEntries', () => {
   it('keeps every action in the menu and says why the unavailable ones cannot run', () => {
-    expect(resellerRowEntries({ status: 'active', telegram_url: '', note: '', custom_lines: [] }).map((e) => [e.label, e.reason])).toEqual([
+    expect(resellerRowEntries({ status: 'active', telegram_url: '', note: '', custom_lines: [], tagline: '', intro: '' }).map((e) => [e.label, e.reason])).toEqual([
       ['写备注', null],
       ['加自定义线路', null],
       ['清掉 TG 群', '没填 TG 群'],
+      ['清掉简介与介绍', '没填简介'],
       ['暂停', null],
     ])
-    const suspended = resellerRowEntries({ status: 'suspended', telegram_url: 'https://t.me/x', note: '月结', custom_lines: ['官网 a.example.test'] })
+    const suspended = resellerRowEntries({ status: 'suspended', telegram_url: 'https://t.me/x', note: '月结', custom_lines: ['官网 a.example.test'], tagline: '', intro: '周末也回消息' })
     expect(suspended.map((e) => [e.label, e.reason])).toEqual([
       ['改备注', null],
       ['改自定义线路', null],
       ['清掉 TG 群', null],
+      ['清掉简介与介绍', null],
       ['恢复', null],
     ])
-    expect(resellerRowEntries({ status: 'active', telegram_url: '', note: '', custom_lines: [] })[3]?.danger).toBe(true)
-    expect(suspended[3]?.danger).toBeUndefined()
+    expect(resellerRowEntries({ status: 'active', telegram_url: '', note: '', custom_lines: [], tagline: '', intro: '' })[4]?.danger).toBe(true)
+    expect(suspended[4]?.danger).toBeUndefined()
   })
 })

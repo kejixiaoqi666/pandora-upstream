@@ -24,6 +24,9 @@ export interface ImportData {
   renew_url: string
   shortlink_url: string
   telegram_url: string
+  /** 分销商的品牌简介与介绍（只有分销导入页有；纯文字，网址不变成链接） */
+  tagline: string
+  intro: string
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
@@ -46,6 +49,8 @@ export function readData(raw: unknown): ImportData {
     renew_url: httpsOnly(o.renew_url),
     shortlink_url: httpsOnly(o.shortlink_url),
     telegram_url: httpsOnly(o.telegram_url),
+    tagline: str(o.tagline),
+    intro: str(o.intro),
   }
 }
 

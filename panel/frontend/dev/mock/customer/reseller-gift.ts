@@ -237,7 +237,7 @@ export const resellerGift: MockModule = {
         const tagline = typeof body.tagline === 'string' ? body.tagline.trim() : ''
         const intro = typeof body.intro === 'string' ? body.intro.replace(/\r\n/g, '\n').trim() : ''
         const fields: Record<string, string> = {}
-        if ([...tagline].length > 60 || /[\x00-\x1f]/.test(tagline)) fields.tagline = '简介最多 60 个字，不能换行'
+        if ([...tagline].length > 60 || [...tagline].some((c) => c.charCodeAt(0) < 0x20)) fields.tagline = '简介最多 60 个字，不能换行'
         if ([...intro].length > 500) fields.intro = '介绍最多 500 个字'
         if (Object.keys(fields).length) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', fields)
         r.tagline = tagline

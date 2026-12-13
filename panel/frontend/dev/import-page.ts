@@ -13,6 +13,8 @@ const base = {
   renew_url: '',
   shortlink_url: 'https://short.example.test/',
   telegram_url: 'https://t.me/example_group',
+  tagline: '稳定好用，售后 24 小时在线',
+  intro: '使用遇到问题请联系店铺客服。\n换手机：在新手机的 App 里添加订阅链接即可。',
 }
 
 const SCENES: Record<string, Partial<typeof base>> = {

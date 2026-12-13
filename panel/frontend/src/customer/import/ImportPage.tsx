@@ -107,6 +107,7 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
   return (
     <main className={css.page}>
       <h1 className={css.title}>{data.title}</h1>
+      {data.tagline && <p className={css.tagline}>{data.tagline}</p>}
 
       <section className={css.status} aria-label="用量与到期">
         {data.plan && <span className={css.plan}>{data.plan}</span>}
@@ -166,6 +167,13 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
           <Icon name="send" />
           加入 Telegram 群
         </Btn>
+      )}
+
+      {data.intro && (
+        <section className={css.intro} aria-label="店家说明">
+          <SectionTitle>店家说明</SectionTitle>
+          <p>{data.intro}</p>
+        </section>
       )}
 
       <SectionTitle>一键导入</SectionTitle>

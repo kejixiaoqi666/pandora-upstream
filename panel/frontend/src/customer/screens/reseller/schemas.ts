@@ -152,7 +152,6 @@ export const giftBatchesSchema = z.object({
   ),
   total: z.number().int(),
 })
-export type GiftBatch = z.output<typeof giftBatchesSchema>['items'][number]
 
 export const giftOpenedSchema = z.object({ batch_id: z.string(), count: z.number().int(), unit_price: z.number().int(), total: z.number().int() })
 export const giftRevealedSchema = z.object({ cards: z.array(z.object({ id: z.string(), code: z.string() })) })

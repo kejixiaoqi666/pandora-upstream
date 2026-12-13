@@ -11,7 +11,7 @@ export function SettingsTab() {
   const settings = useResellerSettings()
   return (
     <QueryView query={settings} rows={3} isEmpty={() => false} empty={null}>
-      {(s) => <SettingsCard key={`${s.enabled}-${s.discount_bp}-${s.daily_limit}`} saved={s} />}
+      {(s) => <SettingsCard key={`${s.enabled}-${s.discount_bp}-${s.daily_limit}-${s.gift_card_prefix}`} saved={s} />}
     </QueryView>
   )
 }
@@ -85,6 +85,14 @@ function SettingsCard({ saved }: { saved: ResellerSettings }) {
               value={form.dailyLimit}
               onChange={(e) => setForm({ ...form, dailyLimit: e.target.value })}
               error={errors.daily_limit}
+            />
+            <Input
+              label="礼品卡卡密前缀"
+              maxLength={8}
+              value={form.prefix}
+              onChange={(e) => setForm({ ...form, prefix: e.target.value })}
+              error={errors.gift_card_prefix}
+              hint="只是显示，可留空"
             />
           </div>
         </div>

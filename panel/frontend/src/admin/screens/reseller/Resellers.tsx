@@ -29,6 +29,7 @@ export function Resellers() {
   const list = useResellers(filter, offset)
   const toggle = useToggleReseller()
   const clearTg = useClearTelegram()
+  const clearIntro = useClearIntro()
   const [noting, setNoting] = useState<Reseller | null>(null)
   const [lining, setLining] = useState<Reseller | null>(null)
   const [pricing, setPricing] = useState<Reseller | null>(null)
@@ -158,12 +159,13 @@ export function Resellers() {
                         key: e.key,
                         label: e.label,
                         danger: e.danger,
-                        disabled: e.reason !== null || toggle.busy === m.user_id || clearTg.busy === m.user_id,
+                        disabled: e.reason !== null || toggle.busy === m.user_id || clearTg.busy === m.user_id || clearIntro.busy === m.user_id,
                         hint: e.reason ?? undefined,
                         onSelect: () => {
                           if (e.key === 'note') setNoting(m)
                           else if (e.key === 'lines') setLining(m)
                           else if (e.key === 'clearTg') void clearTg.run(m)
+                          else if (e.key === 'clearIntro') void clearIntro.run(m)
                           else void toggle.run(m, m.status === 'active' ? 'suspended' : 'active')
                         },
                       }))}
@@ -220,6 +222,28 @@ function useClearTelegram() {
     try {
       await api.request(`v1/resellers/${r.user_id}`, z.undefined(), { method: 'PATCH', body: { clear_telegram_url: true } })
       toast(`已清掉 ${r.email} 的 TG 群链接，导入页不再显示加群`)
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(null)
+      void invalidate()
+    }
+  }
+  return { busy, run }
+}
+
+/** 清掉分销商填的简介与介绍（礼品卡导入页上不合适的内容）；同 TG 群，只能清不能代填 */
+function useClearIntro() {
+  const api = useApi()
+  const toast = useToast()
+  const fail = useFailure()
+  const invalidate = useInvalidateReseller()
+  const [busy, setBusy] = useState<string | null>(null)
+  const run = async (r: Reseller) => {
+    setBusy(r.user_id)
+    try {
+      await api.request(`v1/resellers/${r.user_id}`, z.undefined(), { method: 'PATCH', body: { clear_intro: true } })
+      toast(`已清掉 ${r.email} 的简介与介绍，导入页不再显示`)
     } catch (e) {
       fail(e)
     } finally {

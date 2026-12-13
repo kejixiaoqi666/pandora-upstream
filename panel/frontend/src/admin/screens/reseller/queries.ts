@@ -40,6 +40,9 @@ export const resellerSchema = z.object({
   telegram_url: z.string().default(''),
   // 分销商填的自定义线路（他卖出的订阅里只显示名字的占位线路）；老版本后端没有这一项，缺省当没填
   custom_lines: z.array(z.string()).default([]),
+  // 分销商填的品牌简介与介绍（礼品卡兑换后的导入页显示）；老版本后端没有，缺省当没填
+  tagline: z.string().default(''),
+  intro: z.string().default(''),
   note: z.string(),
   /** 专属折扣（万分比）；null = 跟统一折扣 */
   discount_bp: z.number().int().nullable(),
@@ -58,6 +61,8 @@ export const resellerSettingsSchema = z.object({
   enabled: z.boolean(),
   discount_bp: z.number().int(),
   daily_limit: z.number().int(),
+  // 礼品卡卡密前缀（只是显示）；老版本后端没有，缺省没有前缀
+  gift_card_prefix: z.string().default(''),
 })
 export type ResellerSettings = z.output<typeof resellerSettingsSchema>
 

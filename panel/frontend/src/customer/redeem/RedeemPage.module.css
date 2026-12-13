@@ -51,7 +51,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
-  padding: var(--space-24) var(--space-20);
+  padding: var(--pad-card);
   border-radius: var(--radius-card);
   background: var(--surface);
   box-shadow: var(--shadow);
@@ -59,7 +59,7 @@
 
 .h2 {
   margin: var(--space-8) 0 0;
-  font-size: var(--fs-h3);
+  font-size: var(--fs-body);
 }
 
 .field {
@@ -98,8 +98,8 @@
 .ok {
   padding: var(--space-12) var(--space-16);
   border-radius: var(--radius-control);
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+  background: var(--surface-2);
+  color: var(--text);
   font-size: var(--fs-body-sm);
 }
 
@@ -111,7 +111,7 @@
 
 .note {
   margin: 0;
-  color: var(--brand-ink);
+  color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
 
@@ -127,7 +127,7 @@
 
 .holder {
   font-family: var(--font-mono);
-  font-size: var(--fs-h2);
+  font-size: var(--fs-h1);
   font-weight: var(--fw-semibold);
   letter-spacing: 0.06em;
 }
@@ -177,9 +177,8 @@
   align-self: center;
   border: 0;
   background: none;
-  color: var(--text-2);
+  color: var(--link);
   font: inherit;
   font-size: var(--fs-body-sm);
-  text-decoration: underline;
   cursor: pointer;
 }
