@@ -433,6 +433,14 @@ ship() {
   echo "下一步：gh run watch ${run%% *} --exit-status"
 }
 
+# 后台回滚会追加失败标签，原来的成功标签仍在。交接、回滚兼容检查与发布巡检用同一基准。
+production_base() {
+  git tag -l 'prod/*' 'prod-failed/*' --sort=-v:refname | awk -F/ '
+    $1 == "prod-failed" { failed[$2] = 1 }
+    $1 == "prod" { versions[++n] = $2 }
+    END { for (i = 1; i <= n; i++) if (!(versions[i] in failed)) { print versions[i]; break } }'
+}
+
 # 把最新的 Release 交给升级（自动发版 auto-release.yml 用，release skill 第 3 节）。状态全在 origin 的标签里：
 #   这一版已有 prod/、prod-guard/、prod-failed/            → 3 不用交
 #   比生产新的 prod-start/ 那一版还没有 prod/、prod-failed/   → 4 等它（守护期也算没完）；是自动发版交出去的另打印
@@ -450,11 +458,7 @@ handoff() {
   [ -z "$(git tag -l "prod/${tag}" "prod-guard/${tag}" "prod-failed/${tag}")" ] || idle "${tag} 已有结果标签，不用交"
   f="$(frozen "$sha")"
   [ -z "$f" ] || idle "发布冻结：${f} 的升级出了事（freeze/${f}-<冻结号>，没有放行 ${tag} 的 unfreeze/${f}-<冻结号>：要么没解冻，要么 ${tag} 不含修复提交），不交（deploy.sh freeze-clear 解冻）"
-  # 后台回滚会追加失败标签，原来的成功标签仍在。
-  base="$(git tag -l 'prod/*' 'prod-failed/*' --sort=-v:refname | awk -F/ '
-    $1 == "prod-failed" { failed[$2] = 1 }
-    $1 == "prod" { versions[++n] = $2 }
-    END { for (i = 1; i <= n; i++) if (!(versions[i] in failed)) { print versions[i]; break } }')"
+  base="$(production_base)"
   [ -n "$base" ] || die "没有 prod/ 标签，不知道生产是哪一版"
   # 比生产新、交出去了还没有 prod/、prod-failed/ 的（按版本号比，不按打标签的先后）：有就等它
   for start in $(git tag -l 'prod-start/*' --sort=-v:refname); do
@@ -878,8 +882,9 @@ delivery() {
 }
 
 # night 与 quiet 不连 GitHub 也能答（deploy.sh 每次升级都问；night 要读发布包时自己取仓库名）
-case "${1:-}" in night | quiet) ;; *) init_repo ;; esac
+case "${1:-}" in night | quiet | production-base) ;; *) init_repo ;; esac
 case "${1:-}" in
+  production-base) production_base ;;
   follow|after|partial|pending|samples) delivery "$@" ;;
   plan) shift; plan "$@" ;;
   version)

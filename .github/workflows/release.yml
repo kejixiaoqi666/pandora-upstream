@@ -186,7 +186,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          base="$(git tag -l 'prod/*' --sort=-v:refname | head -n 1)"; base="${base#prod/}"
+          base="$(bash .agents/skills/release/release.sh production-base)"
           [ -z "$base" ] || echo "基准：生产在跑的 $base"
           verdict="" from=""
           for attempt in 1 2; do

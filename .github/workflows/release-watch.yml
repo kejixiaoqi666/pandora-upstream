@@ -57,7 +57,7 @@ jobs:
           # 升级有没有卡住、出包有没有人接：只看标签，不看 plan 的退出码（过了观察窗口 plan 就不排队了）
           now="$(date +%s)"
           ts() { git for-each-ref --format='%(creatordate:unix)' "refs/tags/$1"; }
-          base="$(git tag -l 'prod/*' --sort=-v:refname | head -n 1)"; base="${base#prod/}"
+          base="$(bash "$rs" production-base)"
           pending=""
           for t in $(git tag -l 'prod-start/*' --sort=-v:refname); do
             t="${t#prod-start/}"
