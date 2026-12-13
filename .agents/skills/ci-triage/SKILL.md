@@ -63,7 +63,7 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
 `triage.sh` 不解析这两个，在它存下的 `<id>.txt` 里自己找：`grep -n -E 'Test Storybook|UI guard|has timed out|Timed out|TimeoutError|exceeded' <输出目录>/<id>.txt`。
 
 - **Storybook**（frontend-checks 的「Test Storybook (headless Chromium)」，这一步限时 10 分钟）：看失败的 story 名和 `Error` 行。本地复现：先 `amp orb service stop storybook`，在 `panel/frontend/` 下跑 `npm run test-storybook`；2 核 orb 负载高时本身会超时，那不算 CI 失败的证据。
-- **界面守卫**（ui-guard job，限时 20 分钟；超时值看 `tests/ui/playwright.config.ts` 文件头）：截图不同而这次是有意改的，补 `UI-Changed: <端>` 尾注（`.agents/skills/verify/ci-jobs.md` 的 ui-guard 一行）；运行时检查红了按报错改页面或 `tests/ui/pages.ts`。产物：`gh run download <id> -n ui-guard -D <目录>`；本地复现：`UI_OUT=/tmp/pandora-ui tests/ui/run.sh <推送前的 dev 提交>`。
+- **界面守卫**（ui-guard job，限时 20 分钟；超时值看 `tests/ui/playwright.config.ts` 文件头）：截图不同而这次是有意改的，补 `UI-Changed: <端>` 尾注（`.agents/skills/verify/ci-jobs.md` 的 ui-guard 一行），红在 `dev` 上怎么补见 `panel/frontend/tests/ui/run.sh` 文件头；运行时检查红了按报错改页面或 `tests/ui/pages.ts`。产物：`gh run download <id> -n ui-guard -D <目录>`；本地复现：`UI_OUT=/tmp/pandora-ui tests/ui/run.sh <推送前的 dev 提交>`。
 
 ## 坑
 

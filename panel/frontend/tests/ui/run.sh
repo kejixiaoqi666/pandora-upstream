@@ -10,6 +10,8 @@
 #   UI_WORK      worktree 放哪（缺省临时目录，跑完删掉；给了就保留，已在对的提交上就直接复用）
 #   UI_PREPARE_ONLY=1  只准备 worktree 与依赖就退出（CI 在带令牌的步骤里先装好依赖）
 #   UI_ACK       额外声明的端（customer / admin），与提交尾注 UI-Changed: 合并
+# dev 上漏了尾注时，往前补的声明提交要碰到本 workflow 的 paths（如 panel/frontend 下的文件）：只改提交说明的空提交
+# 不会重跑本 workflow，发版绿灯闸看到的仍是红的那次；重跑红的那次也没用，它比的还是同一段提交。
 # 同目录的 compare.sh 用 source 借这里的函数（下面 main 只在直接执行时跑）。
 set -euo pipefail
 
