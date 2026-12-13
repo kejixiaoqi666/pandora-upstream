@@ -1349,7 +1349,10 @@ install_rollback() {
   (( floor <= prev_max )) || reinstall_target "$tree" "$why；上一版只认识到迁移 $prev_max，库在这次 install 之前就已是 $floor（之前只换程序回滚留下的），重装上一版要退掉早有数据的迁移"
   # rb=down：这里已确认新版没服务过，续做可以照退；keep：服务过，只有迁移没变时才走到这里
   # 停不下来就不退迁移、不换程序：还在跑的新程序会碰到退掉的表结构
-  journal_set step=install-rollback "rb=$([ -z "${STARTED:-}" ] && echo down || echo keep)"
+  # 后台检测触发回滚时，成功安装留下的续做记录已经清掉。
+  journal_set step=install-rollback action=install "rb=$([ -z "${STARTED:-}" ] && echo down || echo keep)" \
+    "prev_tree=$prev" "prev_max=$prev_max" "tree=$tree" "floor=$floor" "skip_nginx=$SKIP_NGINX" \
+    "from=$(label_version "$FROM_LABEL")" "to=$(label_version "$TO_LABEL")" "prev_sums=$(sha256sum "$prev/SHA256SUMS" | cut -c1-64)"
   if ! stop_services; then
     start_services || true
     record auto-rollback "$TO_LABEL" "$FROM_LABEL" "failed: stop services; nothing rolled back"
@@ -1470,8 +1473,16 @@ cmd_resume() {
     install-rollback)
       # rb=down：中断前已确认新版没服务过；keep：服务过（迁移没变才会走到这里）；没记的按服务过
       [ "$rb" = down ] && STARTED="" || STARTED=1
-      install_rollback "$(env_value "$JOURNAL" prev_tree)" "$(env_value "$JOURNAL" prev_max)" "install 中断（$step），续做回到上一版" \
-        "$tree" "$(env_value "$JOURNAL" floor)" ;;
+      local prev prev_max floor sums
+      prev="$(env_value "$JOURNAL" prev_tree)"; prev_max="$(env_value "$JOURNAL" prev_max)"
+      floor="$(env_value "$JOURNAL" floor)"; sums="$(env_value "$JOURNAL" prev_sums)"
+      if ! { [[ -n "$FROM_LABEL" && -n "$TO_LABEL" && -n "$prev" && -n "$tree" && "$prev_max" =~ ^[0-9]+$ && "$floor" =~ ^[0-9]+$ ]] \
+          && [ -f "$prev/deploy/install.sh" ] && [ -f "$tree/deploy/install.sh" ] \
+          && { [ -z "$sums" ] || [ "$(sha256sum "$prev/SHA256SUMS" | cut -c1-64)" = "$sums" ]; } \
+          && (cd "$prev" && sha256sum --quiet --strict -c SHA256SUMS); }; then
+        die "install 回滚续做记录不全或回滚包校验失败，未停服，请值班核对"
+      fi
+      install_rollback "$prev" "$prev_max" "install 中断（$step），续做回到上一版" "$tree" "$floor" ;;
     *) die "续做记录的步骤认不出：$step" ;;
   esac
 }
@@ -1642,15 +1653,15 @@ monitor_act() {
   prev="$(env_value "$MONITOR" prev)"; prev_max="$(env_value "$MONITOR" prev_max)"; prev_sums="$(env_value "$MONITOR" prev_sums)"
   floor="$(env_value "$MONITOR" floor)"; tree="$(env_value "$MONITOR" tree)"; SKIP_NGINX="$(env_value "$MONITOR" skip_nginx)"
   UNIT_NAME="$(env_value "$MONITOR" unit)-monitor"
+  FROM_LABEL="$(env_value "$MONITOR" from)"; TO_LABEL="$(env_value "$MONITOR" to)"
   RESULT_DONE=""; STARTED=1
   # 持锁、核过是自己：作废自己（之后 fault_settle、rollback_to 里的 monitor_disarm 什么都删不着别人的）
   monitor_drop "$id"; MONITOR_OFF=1
   case "$WATCH_VERDICT" in
-    external | money) FROM_LABEL="$(env_value "$MONITOR" from)"; TO_LABEL="$(env_value "$MONITOR" to)"; pause_new "后台检测发现异常" ;;
+    external | money) pause_new "后台检测发现异常" ;;
   esac
   if [ "$kind" = install ]; then
     # 回上一版要跑它的 install.sh：回滚包还在、没被改过，库还在上一版的最高号（不退迁移）才回
-    FROM_LABEL="$(env_value "$MONITOR" from)"; TO_LABEL="$(env_value "$MONITOR" to)"
     if [ -n "$prev" ] && [ -f "$prev/deploy/install.sh" ] && [ "$(sha256sum "$prev/SHA256SUMS" 2>/dev/null | cut -c1-64)" = "$prev_sums" ] \
         && (cd "$prev" && sha256sum --quiet --strict -c SHA256SUMS) >/dev/null 2>&1 \
         && [[ "$floor" =~ ^[0-9]+$ ]] && (( floor <= prev_max )) && [ "$(db_version)" = "$prev_max" ]; then

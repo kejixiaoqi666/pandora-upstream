@@ -159,6 +159,24 @@ rc=0; monitor_once "$id" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
 echo "V 实际：$(state "$rc")"
 check V 'install 之后后台检测确认故障、迁移没变：跑上一版的 install.sh 回到 v1（退出码 2）' \
   test "$rc/$(grep -cx 'install v1.0.0' "$T/order.log")/$(sed -n 's/^kind=//p' "$st/freeze")" = 2/1/rolled-back
+check V '冻结归到失败版' grep -qx version=v3.0.0 "$st/freeze"
+check V '心跳能识别失败版' grep -qx to=v3.0.0 "$st/result"
+check V '保留原版' grep -qx from=v1.0.0 "$st/result"
+# 后台回滚在第一次停服时中断，原来成功安装的续做记录早已清掉。
+reset_install
+make_tree "$T/v3" v3.0.0 3 UNIT2; realistic_install "$T/v3"
+install_to "$T/v3"
+make_bin "$SB/opt/pandora/bin/pandora" 3 UNIT2 LOGINBAD
+sed -i "s/^bin=.*/bin=$(sha256sum "$SB/opt/pandora/bin/pandora" | cut -c1-64)/" "$st/monitor.env"
+id="$(monitor_id)"
+monitor_once "$id" PANDORA_UPGRADE_SIGNAL_GRACE=0 || true
+cp "$T/bin/systemctl" "$T/systemctl.orig"
+sed -i '/^  stop) /i\  stop) if [[ "$*" != *pandora-upgrade-monitor* ]]; then kill -9 "$PPID"; exit 1; fi ;;&' "$T/bin/systemctl"
+monitor_once "$id" PANDORA_UPGRADE_SIGNAL_GRACE=0 || true
+mv "$T/systemctl.orig" "$T/bin/systemctl"
+check V '停服前已记下回滚包' grep -q '^prev_tree=.' "$st/journal"
+rc=0; run bash "$UP" resume || rc=$?
+check V '中断后装回原版，服务正常，库不退' test "$rc/$(grep -cx 'install v1.0.0' "$T/order.log")/$(db_top)/$([ -f "$T/running" ] && echo up)" = 2/1/3/up
 reset_install
 make_tree "$T/v3" v3.0.0 5 UNIT2; realistic_install "$T/v3"
 install_to "$T/v3" || true
