@@ -240,9 +240,16 @@ fi
 
 # 节点端两架构只构建一份，两个发布包放同样的字节。
 PDND_STAGE="$OUT/pdnd-dist"
+arches=(amd64 arm64)
+case "${2:-}" in
+  --compile) case "${3:-}" in amd64|arm64) arches=("$3");; *) exit 2;; esac ;;
+  --assemble|'') ;;
+  *) exit 2 ;;
+esac
+build_nodes() {
 rm -rf "$PDND_STAGE"
 mkdir -p "$PDND_STAGE"
-for node_arch in amd64 arm64; do
+for node_arch in "${arches[@]}"; do
   pdnd_name="pandora-native-linux-$node_arch"
   echo "building linux/$node_arch $pdnd_name"
   (cd "$PDND_ROOT" && GOTOOLCHAIN="$PDND_TOOLCHAIN" GOFLAGS='' CGO_ENABLED=0 GOOS=linux GOARCH="$node_arch" \
@@ -254,6 +261,8 @@ for node_arch in amd64 arm64; do
   }
   require_binary_toolchain "$PDND_TOOLCHAIN" "$PDND_STAGE/$pdnd_name"
 done
+}
+write_manifest() {
 # VERSION 已限制在 [A-Za-z0-9._-]+，写入 JSON 不需要转义。
 {
   printf '{\n'
@@ -279,6 +288,10 @@ if [ "${PANDORA_PDND_ONLY:-}" = 1 ]; then
   echo "pdnd-dist ready: $PDND_STAGE"
   exit 0
 fi
+}
+
+if [[ ${2:-} != --assemble ]]; then build_nodes; fi
+if [[ ${2:-} != --compile ]]; then write_manifest; fi
 
 # DB-IP 钉的月份（deploy/update-geoip.sh 的 DBIP_MONTH）不能早于构建月的上一个月：下载站只留最近两个月，
 # 再旧的话这份包新装的机器下不到 DB-IP。换钉见 RUNBOOK 第 20 章。PANDORA_BUILD_MONTH 只给桩测试固定「现在」。
@@ -296,8 +309,11 @@ fi
 
 resolve_geoip_source V4
 resolve_geoip_source V6
+build_panels() {
+if [[ ${arches[0]} == amd64 ]]; then
 ensure_geoip_cache V4
 ensure_geoip_cache V6
+fi
 
 # 面板前端经 go:embed 编进 pandora，必须先于 Go 构建同步进 web/{admin,customer}。
 command -v npm >/dev/null 2>&1 || {
@@ -322,6 +338,7 @@ done
 
 # 迁移清单：用本机工具链跑一次 pandora migrate manifest（与二进制里内嵌的 SQL 同源、同一段代码，两架构相同），
 # 随包放成 deploy/MIGRATE-MANIFEST。install.sh 核对它与 bin/pandora 的输出一致，再拿来核库里已执行的迁移（RUNBOOK 第 23 章）
+if [[ ${arches[0]} == amd64 ]]; then
 echo "generating deploy/MIGRATE-MANIFEST"
 MIGRATE_MANIFEST="$(cd "$ROOT" && GOTOOLCHAIN="$PANEL_TOOLCHAIN" GOFLAGS='' CGO_ENABLED=0 \
   go run -buildvcs=false -trimpath ./cmd/pandora migrate manifest)"
@@ -331,7 +348,8 @@ if [ -z "$MIGRATE_MANIFEST" ] \
   exit 1
 fi
 
-for arch in amd64 arm64; do
+fi
+for arch in "${arches[@]}"; do
   target="$OUT/pandora-panel_${VERSION}_linux_${arch}"
   rm -rf "$target"
   mkdir -p "$target/bin" "$target/pdnd-dist" "$target/geoip" "$target/deploy/systemd"
@@ -341,6 +359,37 @@ for arch in amd64 arm64; do
     go build -buildvcs=false -trimpath -ldflags="$PANEL_LDFLAGS" \
     -o "$target/bin/pandora" ./cmd/pandora)
   require_binary_toolchain "$PANEL_TOOLCHAIN" "$target/bin/pandora"
+done
+}
+
+if [[ ${2:-} == --assemble ]]; then
+  cmp "$PDND_STAGE/pdnd-manifest.json" "${3:?}/pdnd-manifest.json"
+  GEOIP_V4_CACHE_FILE="$OUT/v4.xdb"
+  GEOIP_V6_CACHE_FILE="$OUT/v6.xdb"
+  printf '%s  %s\n' "$GEOIP_V4_SHA256" "$GEOIP_V4_CACHE_FILE" "$GEOIP_V6_SHA256" "$GEOIP_V6_CACHE_FILE" | sha256sum --strict -c -
+  for arch in amd64 arm64; do
+    target="$OUT/pandora-panel_${VERSION}_linux_${arch}"
+    require_binary_toolchain "$PANEL_TOOLCHAIN" "$target/bin/pandora"
+    require_binary_toolchain "$PDND_TOOLCHAIN" "$PDND_STAGE/pandora-native-linux-$arch"
+    go version -m "$target/bin/pandora" | grep -E "[[:space:]]GOARCH=$arch$"
+  done
+  MIGRATE_MANIFEST="$(cat "$OUT/MIGRATE-MANIFEST")"
+else
+  build_panels
+  if [[ ${2:-} == --compile ]]; then
+    if [[ $3 == amd64 ]]; then
+      printf '%s\n' "$MIGRATE_MANIFEST" > "$OUT/MIGRATE-MANIFEST"
+      cp "$GEOIP_V4_CACHE_FILE" "$OUT/v4.xdb"
+      cp "$GEOIP_V6_CACHE_FILE" "$OUT/v6.xdb"
+    fi
+    exit 0
+  fi
+fi
+
+compressors=()
+for arch in amd64 arm64; do
+  target="$OUT/pandora-panel_${VERSION}_linux_${arch}"
+  mkdir -p "$target/pdnd-dist" "$target/geoip" "$target/deploy/systemd"
 
   cp -- "$PDND_STAGE/pandora-native-linux-amd64" "$PDND_STAGE/pandora-native-linux-arm64" \
     "$PDND_STAGE/pdnd-manifest.json" "$target/pdnd-dist/"
@@ -474,13 +523,17 @@ for arch in amd64 arm64; do
     --mode=0755 -rf "$archive_tar" "${tar_release_scripts[@]}"
   tar -C "$OUT" --owner=0 --group=0 --numeric-owner \
     --mode=0644 -rf "$archive_tar" "${tar_release_data[@]}" "${tar_release_units[@]}" "$target_base/SHA256SUMS"
-  gzip -n "$archive_tar"
   (
+    gzip -n "$archive_tar"
     cd "$OUT"
     sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256"
     printf '%s  SHA256SUMS\n' "$manifest_digest" \
       > "$(basename "$archive").manifest.sha256"
-  )
+  ) &
+  compressors+=("$!")
 done
+rc=0
+for pid in "${compressors[@]}"; do wait "$pid" || rc=$?; done
+if ((rc)); then exit "$rc"; fi
 
 echo "release artifacts written to $OUT"

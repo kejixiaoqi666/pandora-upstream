@@ -205,23 +205,20 @@ jobs:
                exit 1 ;;
           esac
 
-  build:
-    name: Build release packages
-    needs: [preflight, pdnd, rollback-compat]
+  compile:
+    name: Compile ${{ matrix.arch }}
+    needs: preflight
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    outputs:
-      version: ${{ needs.preflight.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           # 同 pdnd job：节点端的发版序号要完整历史，两边算出同一个值，清单才逐字节相同
           fetch-depth: 0
-      - uses: actions/download-artifact@v8
-        with:
-          name: pdnd-manifest-${{ needs.preflight.outputs.version }}
-          path: ${{ runner.temp }}/pdnd-signed
       # 发版构建不用缓存（setup-go 关掉 cache、setup-node 不开 npm 缓存）：发布物不吃可能被别的 run 写过的缓存
       - uses: actions/setup-go@v7
         with:
@@ -235,11 +232,54 @@ jobs:
           # Pro 图标包（@hugeicons-pro）走私有源：setup-node 写 .npmrc，令牌只在装依赖的步骤经 NODE_AUTH_TOKEN 传入
           registry-url: https://npm.collectui.pro/
           scope: '@hugeicons-pro'
-      - name: Build both architectures
+      - name: Build target
         env:
+          ARCH: ${{ matrix.arch }}
           PANDORA_VERSION: ${{ needs.preflight.outputs.version }}
           NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
-          # 节点端在这里重新构建，清单必须与 pdnd job 签过名的那份逐字节相同（演练没有 .sig，只核复现）
+        run: |
+          bash panel/deploy/build-release.sh "$RUNNER_TEMP/dist" --compile "$ARCH"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum "pandora-panel_${PANDORA_VERSION}_linux_${ARCH}/bin/pandora" > "$ARCH.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: compiled-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  build:
+    name: Build release packages
+    needs: [preflight, pdnd, rollback-compat, compile]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: panel/go.mod
+          cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: compiled-amd64
+          path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: compiled-arm64
+          path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: pdnd-manifest-${{ needs.preflight.outputs.version }}
+          path: ${{ runner.temp }}/pdnd-signed
+      - name: Assemble both architectures
+        env:
+          PANDORA_VERSION: ${{ needs.preflight.outputs.version }}
           PUBLISH: ${{ needs.preflight.outputs.publish }}
           PANDORA_ROLLBACK_SWAP_FROM: ${{ needs.rollback-compat.outputs.swap_from }}
         run: |
@@ -249,11 +289,8 @@ jobs:
             echo "::error::pdnd job 没交回 pdnd-manifest.json.sig"
             exit 1
           fi
-          bash panel/deploy/build-release.sh "$RUNNER_TEMP/dist"
-          if [ -z "${PDND_SIGNATURE_DIR:-}" ]; then
-            cmp -- "$RUNNER_TEMP/pdnd-signed/pdnd-manifest.json" "$RUNNER_TEMP/dist/pdnd-dist/pdnd-manifest.json" \
-              || { echo "::error::pdnd 没能复现构建：两个 job 构建出的清单不同"; exit 1; }
-          fi
+          (cd "$RUNNER_TEMP/dist" && sha256sum --strict -c amd64.sha256 arm64.sha256)
+          bash panel/deploy/build-release.sh "$RUNNER_TEMP/dist" --assemble "$RUNNER_TEMP/pdnd-signed"
       - name: Collect the release assets and write SHA256SUMS
         env:
           VERSION: ${{ needs.preflight.outputs.version }}

@@ -104,8 +104,9 @@ mkdir -p "$T/bin" "$T/logs"
 say "取出 $base_tag 的源码，编新旧两套 pandora 与 nodesim（CGO_ENABLED=0，-mod=readonly）"
 git worktree add --quiet --detach "$T/base" "refs/tags/${base_tag}^{commit}"
 build() { # <源码根> <后缀>
-  ( cd "$1/panel" && CGO_ENABLED=0 go build -mod=readonly -o "$T/bin/pandora-$2" ./cmd/pandora )
-  ( cd "$1/pdnd" && CGO_ENABLED=0 go build -mod=readonly -o "$T/bin/nodesim-$2" ./release/nodesim )
+  # 两份工作树路径不同，去掉路径才能在本次检查内复用未变化的包。
+  ( cd "$1/panel" && CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$T/bin/pandora-$2" ./cmd/pandora )
+  ( cd "$1/pdnd" && CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$T/bin/nodesim-$2" ./release/nodesim )
 }
 build "$ROOT" new
 build "$T/base" old
