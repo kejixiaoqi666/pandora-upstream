@@ -88,8 +88,6 @@ export const serverUpgradeCancelResponse = z.object({
   cancelled: z.number().int(),
 })
 
-export type ServerUpgradeCancelResponse = z.output<typeof serverUpgradeCancelResponse>
-
 export const bootstrapTokenResponse = z.object({ token: z.string(), expires_at: iso, install_command: z.string() })
 
 /** 服务器下的一台机器（同一份配置同时接入的多台里的一台）；主实例是存量与重新接入的那台 */
