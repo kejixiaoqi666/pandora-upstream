@@ -410,6 +410,40 @@ drive_fresh() { rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state "${1:-}"; day
   tick; [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ -z "$(fev)" ] || fail "14: 第 20 个取样点开轮，这一分钟还不下发：$(fev)；$(cat "$W/out")"; }
 green() { local i; for ((i = 0; i < $1; i++)); do tick; done; }
 
+# 试点每隔一阵掉一次线。每分钟仍能取样、选出同一台，始终发不出去。
+drive_fresh; echo "$B" >"$G/pilot-ids"
+for i in {0..29}; do
+  rows "${ALL_OK[@]}"
+  if (( i % 15 == 0 )); then rows "${ALL_OK[0]}" "$B 0 1 80 400 800000" "${ALL_OK[@]:2}"; fi
+  tick
+done
+[ -z "$(fev)$(kv "$G/round.env" HOLD_WHY)" ] || fail '未满 30 分钟不应下发或暂停'
+marker node-wave -60
+tick
+grep -q '30 分钟无进展' "$G/round.env" || fail '试点反复掉线满 30 分钟应暂停'
+[ -f "$M" ] || fail '停滞检测不能清理可能正由面板接管的标记'
+tick
+[ "$(verdict)" = hold ] && [ -z "$(fev)" ] && [ ! -s "$G/failed-serials" ] && [ ! -s "$G/revert.tsv" ] || fail '停滞只报暂停，不退回、不记失败'
+run resume; tick
+[ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail '恢复时不沿用停滞时间'
+
+# 列表暂不可读时也走同一兜底。合理等待打断连续计时，恢复后从头算。
+drive_fresh; fleet_state '{"rc":{"servers":4}}'; tick
+for reason in panel freeze pause night; do
+  case "$reason" in
+    panel) marker panel 600 ;;
+    freeze) touch "${M%/*}/freeze" ;;
+    pause) run pause set T-x ;;
+    night) day 23:00 ;;
+  esac
+  tick
+  [ -z "$(kv "$G/round.env" STREAK_STALL)" ] || fail "$reason 等待不计时"
+  rm -f "$M" "${M%/*}/freeze" "$G/pause.env"
+  if [ "$reason" = night ]; then day 08:00; T=$((T+86400)); fi
+  tick
+  [ "$(kv "$G/round.env" STREAK_STALL)" = "$T" ] || fail "$reason 结束应重新计时"
+done
+
 # 固定试点同时有普通线路和探测站明确排除的专线。没上报排除前不能猜。
 mkdir -p "$SB/etc/pandora"
 echo PANDORA_HEARTBEAT_URL=https://example.invalid >"$SB/etc/pandora/deploy.env"

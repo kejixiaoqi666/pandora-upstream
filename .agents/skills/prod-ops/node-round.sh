@@ -80,7 +80,7 @@
 # pandora fleet upgrade（每分钟至多 SEND_BATCH 台，发完为止），之后每分钟看 fleet servers 里每台的结局，都成功才 wave-done、放标记。
 # 出岔子记成暂停（HOLD_WHY，相关的服务器进 HOLD_WAVE，gate=hold 叫值班）：没下发（原因码）、没升成（failed、rolled_back、
 # timed_out）、20 分钟没结局、5 分钟连不上套接字（fleet 退 4：面板没在跑或正在重启，之前每分钟重试）、可升到的版本不是锁定的、
-# 读不出权限组。值班处理完那几台后 resume：这一步不再等它们，接着推。
+# 读不出权限组。允许推进却连续 30 分钟没有进展也暂停，不跳过任何机器，不派发退回。
 set -euo pipefail
 umask 022
 export LC_ALL=C
@@ -731,7 +731,7 @@ cmd_resume() {
   if [ -n "$hw" ] && [ -f "$DIR/sent$w.tsv" ] && [ -z "$(kv "$DIR/round.env" "WAVE${w}_DONE")" ]; then
     printf '%s\n' "$hw" | tr ',' '\n' | awk 'NF { print $0 "\tskip" }' >>"$DIR/sent$w.tsv"
   fi
-  kv_set "$DIR/round.env" HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= HOLD_LOST= HOLD_WAVE= HOLD_WHY= "EXEMPT=$ids" GREEN=0
+  kv_set "$DIR/round.env" HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= HOLD_LOST= HOLD_WAVE= HOLD_WHY= "EXEMPT=$ids" GREEN=0 STREAK_STALL=
   # 影响用户那两项的计数清零（硬故障的照留）
   if [ -f "$DIR/strikes.tsv" ]; then
     awk -F '\t' '$2 == "startup" || $2 == "lost"' "$DIR/strikes.tsv" >"$DIR/strikes.tsv.tmp"
@@ -893,12 +893,16 @@ held() { [ -n "$(kv "$DIR/round.env" BAD_IDS)$(kv "$DIR/round.env" HOLD_IDS)$(kv
 daytime() { local hm; hm="$(TZ=Asia/Shanghai date -d "@$(now)" +%H%M)"; [ "$((10#$hm))" -ge 800 ] && [ "$((10#$hm))" -lt 2240 ]; }
 ferr() { head -c 300 "$DIR/.fleet.err" 2>/dev/null | tr '\n\t' '  '; }
 
-drive_hold() { # <原因> [服务器 id，逗号分隔]
+record_hold() { # <原因> [服务器 id，逗号分隔]
   local why
   why="$(printf '%s' "$1" | tr -d '\n\t' | cut -c1-400)"
   kv_set "$DIR/round.env" "HOLD_WHY=推进暂停：$why" "HOLD_WAVE=$(merge_ids "$(kv "$DIR/round.env" HOLD_WAVE)" "${2:-}")" GREEN=0
-  bash "$SELF" unlease >/dev/null 2>&1 || true
   echo "推进：暂停：$why"
+}
+
+drive_hold() {
+  record_hold "$@"
+  bash "$SELF" unlease >/dev/null 2>&1 || true
 }
 
 # pandora fleet servers 的输出（12 列，见它的 --help）放进 $DIR/.servers；返回 fleet 的退出码（4：连不上套接字）
@@ -1315,6 +1319,29 @@ cmd_drive() {
   drive_wave $((wave + 1)) "$DIR/.next"
 }
 
+# 在推进后看实际结果。反复选试点、续租、绿灯超出观察期后继续累加都不算进展。
+watch_progress() {
+  local t=$1 verdict=$2 due=$3 wave sent=0 progress
+  [ -f "$DIR/round.env" ] && [ -x "$PANDORA" ] || return 0
+  if held || ! daytime || panel_changing || [ -f "$FREEZE" ] || [ "$verdict" = paused ] ||
+    { [ -f "$DIR/pause.env" ] && [ "$(kv "$DIR/round.env" KIND)" != manual ]; } ||
+    [ "${due:-0}" -gt "$t" ]; then
+    streak_clear STALL
+    return 0
+  fi
+  wave="$(kv "$DIR/round.env" WAVE)"
+  if [ -s "$DIR/sent$wave.tsv" ]; then
+    sent="$(awk -F '\t' '$2 == "sent" {seen[$1]=1} END {print length(seen)}' "$DIR/sent$wave.tsv")"
+  fi
+  progress="$wave:$sent:$(kv "$DIR/round.env" "WAVE${wave}_DONE")"
+  if [ "$progress" != "$(kv "$DIR/round.env" LAST_PROGRESS)" ]; then
+    kv_set "$DIR/round.env" "LAST_PROGRESS=$progress" "STREAK_STALL=$t" "STREAK_STALL_SEEN=$t"
+  elif [ $((t - $(streak STALL "$t"))) -ge 1800 ]; then
+    # 计时器不持有下发租约，不能清理可能正由面板接管的变更标记。
+    record_hold "轮次连续 30 分钟无进展（当前第 $wave 步，已下发 $sent 台），请复核推进日志"
+  fi
+}
+
 cmd_tick() {
   local t sampled=1
   install -d -m 0755 "$DIR"
@@ -1564,6 +1591,7 @@ cmd_tick() {
   fi
   revert_drive || echo "推进：待恢复清单出错"
   cmd_drive || echo "推进出错"
+  watch_progress "$t" "$verdict" "$due"
 }
 
 cmd_status() {
