@@ -81,10 +81,6 @@ rc=0
 bash "$ops/prod-upgrade.sh" apply "$plan" >"$dir/log" 2>&1 || rc=$?
 unit=$(sed -nE 's/^deploy: 已起单元 (pandora-upgrade-[0-9]{8}T[0-9]{6}Z)（.*/\1/p' "$dir/log")
 [[ $unit =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]] || exit 1
-if [[ $rc == 5 ]]; then
-  emit guard
-  rc=0; bash "$ops/deploy.sh" wait "$unit" >>"$dir/log" 2>&1 || rc=$?
-fi
 case $rc in
   0) emit ok ;;
   2|3|10) emit failed ;;

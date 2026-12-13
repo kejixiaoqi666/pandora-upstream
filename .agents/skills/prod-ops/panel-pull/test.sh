@@ -39,7 +39,7 @@ printf 'ROUND=active\nWAVE=0\nGREEN=0\n' >"$W/round.env"
 cp "$W/round.env" "$W/original"
 mkdir -p "$W/remote/tool"
 echo old >"$W/remote/tool/node-round.sh"
-printf '1\t观察\n2\t守护期：再按观察窗口的口径盯 600 秒\n8\t结论：成功\nEND\t8\n' >"$W/scenario"
+printf '1\t观察\n8\t结论：成功\nEND\t8\n' >"$W/scenario"
 echo 'echo launch >>"$FAKE_DIR/count"' >>"$W/bin/systemd-run"
 echo AUTO_RELEASE=on >"$W/pause"
 git init -q --bare "$W/origin"
@@ -77,20 +77,21 @@ test "$(wc -l <"$W/count")" = 1
 cmp "$W/original" "$W/round.env"
 cmp "$here/../node-round.sh" "$W/remote/tool/node-round.sh"
 grep -Fq " $sha " "$W/remote/tool/node-round.sh.src"
-test "$(cut -f4 events | paste -sd,)" = guard,ok
+test "$(cut -f4 events | paste -sd,)" = ok
 unit=$(head -1 events | cut -f3)
 grep -Fq 'PANDORA_UPGRADE_SIGNED_PULL=1' "$W/units/$unit/argv"
 mkdir -p "$W/pandora-upgrade"
 for result in ok rolled-back failed; do
   echo "$v v1.0.0" >"$v/pending"
-  sed -i '2,$d' events
+  # 模拟等待进程在写终态前退出，重复接手也只能补记一次。
+  : >events
   printf '2026-12-12T12:00:00Z\t%s\tupgrade\t%s\t%s\twhy\n' "$unit" "$v" "$result" >"$W/pandora-upgrade/results.log"
   run; run
   expected=failed; if [[ $result == ok ]]; then expected=ok; fi
-  test "$(cut -f4 events | paste -sd,)" = "guard,$expected"
+  test "$(cut -f4 events | paste -sd,)" = "$expected"
   test "$(wc -l <"$W/count")" = 1
 done
-echo 'PASS 签名认领、旧入口互斥、未启用、错公钥、错摘要、暂停、重复交接、守护与终态'
+echo 'PASS 签名认领、旧入口互斥、未启用、错公钥、错摘要、暂停、重复交接、直接返回终态与断线补记'
 
 # 安装器只替换系统路径和远端地址。用真实 git 与文件权限，systemctl 只记请求。
 mkdir "$W/stage" "$W/system"
