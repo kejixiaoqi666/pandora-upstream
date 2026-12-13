@@ -110,6 +110,7 @@ grep -q 'NRestarts' "$T/out" || fail '7: 应说明重启过'
 st="$SB/var/lib/pandora-upgrade"
 grep -qx 'result=rolled-back' "$st/result" && grep -qx 'unit=pandora-upgrade-20261212T000000Z' "$st/result" \
   && grep -qx 'to=v2.0.0' "$st/result" || fail "7: 结果不对：$(cat "$st/result" 2>/dev/null)"
+cmp -s "$st/result" "$st/results/pandora-upgrade-20261212T000000Z" || fail '7: 应按单元名再存一份同样的结果'
 grep -qx 'kind=rolled-back' "$st/freeze" && grep -qx 'version=v2.0.0' "$st/freeze" || fail '7: 应冻结 v2.0.0'
 [ ! -f "$st/journal" ] || fail '7: 回滚完续做记录应删掉'
 grep -q '^enable --quiet pandora-serve pandora-worker' "$T/ops.log" || fail '7: 应恢复开机自启'
@@ -117,18 +118,24 @@ grep -qx health "$T/health.log" || fail '7: 写完结果应叫一次巡检发心
 # 7b. 同样崩溃，但这一版没验证过只换程序：新版就绪过、可能已接收写入，不自动退迁移；新版留着、冻结 rollback-failed，退出码 3
 reset
 make_tree "$T/v2" v2.0.0 5 CRASHLOOP
-rc=0; upgrade_to "$T/v2" || rc=$?
+rc=0; upgrade_to "$T/v2" PANDORA_UPGRADE_UNIT=pandora-upgrade-7b || rc=$?
 [ "$rc" = 3 ] && [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] \
   || fail "7b: 应留着新版、不退迁移 rc=$rc bin=$(bin_max) db=$(db_top)"
 grep -qx 'kind=rollback-failed' "$st/freeze" && grep -qx 'result=operator' "$st/result" || fail '7b: 应冻结 rollback-failed、结果 operator'
 # 7c. 冻结中再升级：拒绝、什么都不动，退出码 11；带对的放行号照常升，成功后冻结归档
 : >"$T/order.log"
 make_tree "$T/v3" v3.0.0 6
-rc=0; upgrade_to "$T/v3" || rc=$?
+rc=0; upgrade_to "$T/v3" PANDORA_UPGRADE_UNIT=pandora-upgrade-7c || rc=$?
 [ "$rc" = 11 ] && [ "$(bin_max)" = 5 ] && [ ! -s "$T/order.log" ] && grep -q '结论：冻结中' "$T/out" \
   && grep -qx 'result=frozen' "$st/result" || fail "7c: 冻结中应拒绝 rc=$rc"
-rc=0; upgrade_to "$T/v3" PANDORA_UPGRADE_UNFREEZE=wrong || rc=$?
+# 部署交错：result 已是 7c 的，7b 的结局仍能按单元名取回
+grep -qx 'result=operator' "$st/results/pandora-upgrade-7b" && grep -qx 'result=frozen' "$st/results/pandora-upgrade-7c" \
+  || fail "7c: 按单元名的结果不对：$(cat "$st/results/pandora-upgrade-7b" 2>/dev/null)"
+# 单元名不合法（会拼出别的路径）：只写 result，不按单元名存
+rc=0; upgrade_to "$T/v3" PANDORA_UPGRADE_UNFREEZE=wrong PANDORA_UPGRADE_UNIT=../evil || rc=$?
 [ "$rc" = 11 ] || fail "7c: 放行号不对应拒绝 rc=$rc"
+grep -qx 'unit=../evil' "$st/result" && [ ! -e "$st/evil" ] && [ "$(ls "$st/results")" = "$(printf 'pandora-upgrade-7b\npandora-upgrade-7c')" ] \
+  || fail "7c: 不合法的单元名不该按单元名存：$(ls "$st" "$st/results")"
 id="$(sed -n 's/^id=//p' "$st/freeze")"
 upgrade_to "$T/v3" PANDORA_UPGRADE_UNFREEZE="$id" || fail '7c: 带对的放行号应能升'
 [ "$(bin_max)" = 6 ] && [ ! -f "$st/freeze" ] && [ -f "$st/freeze-history/$id" ] || fail '7c: 升级成功后冻结应归档'

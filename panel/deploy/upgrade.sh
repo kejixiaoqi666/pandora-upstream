@@ -167,8 +167,14 @@ result_write() {
   local why to from
   why="$(one_line "$2")"
   to="$(label_version "${3:-${TO_LABEL:-}}")"; from="$(label_version "${FROM_LABEL:-}")"
-  kv_write "$RESULT" "unit=$UNIT_NAME" "action=${ACTION0:-${ACTION:-?}}" "from=$from" "to=$to" "result=$1" \
-    "reason=$why" "at=$(date -u +%FT%TZ)" || true
+  local kv=("unit=$UNIT_NAME" "action=${ACTION0:-${ACTION:-?}}" "from=$from" "to=$to" "result=$1" "reason=$why" "at=$(date -u +%FT%TZ)")
+  kv_write "$RESULT" "${kv[@]}" || true
+  # 同一份再按单元名存一份 results/<单元>：部署交错时 result 已被下一次运行覆盖，deploy.sh wait 先读这份。
+  # 单元名只认 systemd 单元名里的字符、不以点开头（不会拼出别的路径）；不合法就只写 result。留 30 天
+  if [[ "$UNIT_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9_.@:-]{0,199}$ ]] && install -d -m 0755 "$STATE_DIR/results" 2>/dev/null; then
+    kv_write "$STATE_DIR/results/$UNIT_NAME" "${kv[@]}" || true
+    find "$STATE_DIR/results" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
+  fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$UNIT_NAME" "${ACTION0:-${ACTION:-?}}" "$to" "$1" "$why" \
     >>"$STATE_DIR/results.log" 2>/dev/null || true
   systemctl start --no-block pandora-health.service >/dev/null 2>&1 || true

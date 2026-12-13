@@ -822,7 +822,7 @@ bash .agents/skills/prod-ops/deploy.sh freeze-clear <版本> misjudge '<为什�
 
 之后 `deploy.sh upgrade|install <新版本>` 核对标签与新版本，核过才把冻结号交给面板机；修复版也含故障提交，照样放行。新版守护期过了，面板机把冻结记录挪进 `freeze-history/`。
 
-**结果**：每次结束写 `/var/lib/pandora-upgrade/result`（`unit`、`action`、`from`、`to`、`result`、`reason`、`at`；`result` 是 `ok|rolled-back|paused|operator|failed|refused|busy|plan-changed|frozen`），同一行进 `results.log`，并马上起一次巡检，心跳带 `upgrade=<单元>,<版本>,<结局>`，交接插件据此补 `prod/`、`prod-failed/` 标签（`refused`、`busy`、`plan-changed`、`frozen` 不补）。`deploy.sh wait` 只认这份记录。
+**结果**：每次结束写 `/var/lib/pandora-upgrade/result`（`unit`、`action`、`from`、`to`、`result`、`reason`、`at`；`result` 是 `ok|rolled-back|paused|operator|failed|refused|busy|plan-changed|frozen`），同样内容按单元名原子地再写一份 `/var/lib/pandora-upgrade/results/<单元>`（单元名只认字母、数字与 `_.@:-`、不以点开头，不合法就只写 `result`；留 30 天），同一行进 `results.log`，并马上起一次巡检，心跳带 `upgrade=<单元>,<版本>,<结局>`，交接插件据此补 `prod/`、`prod-failed/` 标签（`refused`、`busy`、`plan-changed`、`frozen` 不补）。`deploy.sh wait` 先读 `results/<单元>`（部署交错时 `result` 可能已被下一次运行覆盖），没有再读 `result`，都要单元对得上。
 
 **中途断电、单元被杀**：停服之前写续做记录 `/var/lib/pandora-upgrade/journal`，换版期间两个服务不开机自启。`pandora-upgrade-resume.service`（开机时、升级单元失败时）跑 `upgrade.sh resume`：新版还没起过就回到快照（可以退迁移）；起服务的命令发出去之后，或新版 serve 的 readyz 回过 200（worker 好没好都算，公开接口可能已接收写入），就绪过就不退迁移、把新版起着并冻结 `paused` 等值班 `deploy.sh judge`，起不来时只在回去不丢数据时才回；只换程序的回滚中途断电，照中断前定的「只换程序」做完；快照不在时用装着的程序迁满、起回来、冻结交运维。续做记录在时别的升级、回滚、install 一律「忙」（退出码 4）并拉起续做单元，不在半截状态上叠变更；续做记录在而没有变更在跑时巡检告警。
 
