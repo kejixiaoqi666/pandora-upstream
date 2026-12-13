@@ -11,6 +11,7 @@ globs:
   - "panel/frontend/src/customer/home.css"
   - "panel/frontend/src/customer/screens/subs/probe.ts"
   - "panel/frontend/src/customer/import/**"
+  - "panel/frontend/src/customer/redeem/**"
   - "panel/frontend/dev/import-page.ts"
   - "panel/internal/pkg/webapp/**"
   - "panel/internal/app/customer_csp.go"
@@ -37,6 +38,8 @@ globs:
 ## 订阅导入页（第三个构建）
 
 `src/customer/import/` 用 `vite build --mode import` 单独构建，开发期在用户端 vite 的 `/import/import.html?s=<场景>` 看（夹具 `dev/import-page.ts`）。它在订阅域名上下发、引不到 `/assets/`，所以脚本和样式内联（带 `__NONCE__` 占位，面板按请求换成 nonce）、图标内联成 data:，入口 CSP 那几条不适用。只直接引组件文件（`ui/Segmented`、`kit/Btn` 等），`ui/index.ts` 会连带出 worker 让构建失败。界面守卫带着它，场景在 `tests/ui/pages.ts` 的 `IMPORT_SCENES`。
+
+分销礼品卡兑换页 `src/customer/redeem/` 是第四个构建，同一套做法（`vite build --mode redeem`，vite.config.ts 的 `singlePageConfig` 与 `inlineSinglePage` 两页共用），开发期看 `/redeem/redeem.html`，没有数据占位；界面守卫经 `openRedeem` 带着它的首屏。
 
 ## 依赖清单
 

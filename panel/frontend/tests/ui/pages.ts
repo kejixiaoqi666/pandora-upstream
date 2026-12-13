@@ -108,8 +108,17 @@ export const IMPORT_WIDTHS = [NARROW, WIDE] as const
 
 /** 打开导入页的一个场景，等标题出来、字体载完、关掉动画 */
 export async function openImport(page: Page, scene: (typeof IMPORT_SCENES)[number], width: number): Promise<void> {
+  await openSingle(page, `/import/import.html?s=${scene}`, width)
+}
+
+/** 分销礼品卡的公共兑换页（src/customer/redeem）：同导入页，独立构建、不登录、平时点不到；只截首屏（输卡密），宽度同导入页 */
+export async function openRedeem(page: Page, width: number): Promise<void> {
+  await openSingle(page, '/redeem/redeem.html', width)
+}
+
+async function openSingle(page: Page, url: string, width: number): Promise<void> {
   await page.setViewportSize({ width, height: height(width) })
-  await page.goto(`/import/import.html?s=${scene}`)
+  await page.goto(url)
   await page.getByRole('heading', { level: 1 }).waitFor()
   await page.addStyleTag({ content: CALM })
   await page.evaluate(() => document.fonts.ready.then(() => undefined))

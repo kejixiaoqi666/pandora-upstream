@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { APPS, OUT, acked, type App } from './env.ts'
-import { IMPORT_SCENES, IMPORT_WIDTHS, openApp, openImport, openState, openStates, screenshotVisits, scrollOverlayToEnd, slug, visit, type Visit } from './pages.ts'
+import { IMPORT_SCENES, IMPORT_WIDTHS, openApp, openImport, openRedeem, openState, openStates, screenshotVisits, scrollOverlayToEnd, slug, visit, type Visit } from './pages.ts'
 
 // ============================================================================
 //  截图对比（两端，只浅色）：拦「改了共用组件（src/ui、src/shell、src/styles），另一端也跟着变了却没人发现」。
@@ -112,6 +112,13 @@ for (const part of ['pages', 'states'] as const) {
                 await shot(`${app}-import-${scene}-${width}.png`, label, true, other)
               })
             }
+          for (const width of IMPORT_WIDTHS) {
+            const label = `礼品卡兑换页（${width} 宽）`
+            await test.step(label, async () => {
+              await openRedeem(other, width)
+              await shot(`${app}-redeem-${width}.png`, label, true, other)
+            })
+          }
           await other.close()
         }
       } else {

@@ -20470,6 +20470,10 @@ linters:
       - path: internal/module/fleet/handler/pdnd_dist\.go$
         linters:
           - forbidigo
+      # 分销礼品卡的公共兑换页（自包含 HTML，nonce CSP）
+      - path: internal/module/reseller/handler/redeem_page\.go$
+        linters:
+          - forbidigo
       # CSV 下载、支付回调应答（渠道要求的正文）
       - path: internal/module/(identity|giftcard|audit)/handler/csv\.go$
         linters:

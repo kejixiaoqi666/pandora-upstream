@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { copyText } from '../../core/clipboard'
 import { saveFile } from '../../core/download'
+import { Segmented } from '../../ui/Segmented'
 import { Btn } from '../kit/Btn'
 import css from './RedeemPage.module.css'
 import { holdingText, normalize, passwordProblem, post, RedeemError, stateText, trafficText, type Holding, type Preview } from './logic'
@@ -17,14 +18,16 @@ export function RedeemPage() {
     <main className={css.page}>
       <h1 className={css.h1}>兑换礼品卡</h1>
       <p className={css.sub}>不用注册。兑换后直接拿到订阅链接。</p>
-      <div className={css.seg} role="tablist" aria-label="兑换或找回">
-        <button type="button" role="tab" aria-selected={tab === 'redeem'} onClick={() => setTab('redeem')}>
-          兑换卡密
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'manage'} onClick={() => setTab('manage')}>
-          找回已兑换的
-        </button>
-      </div>
+      <Segmented
+        className={css.seg}
+        label="兑换或找回"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'redeem', label: '兑换卡密' },
+          { value: 'manage', label: '找回已兑换的' },
+        ]}
+      />
       {tab === 'redeem' ? <Redeem /> : <Manage />}
     </main>
   )

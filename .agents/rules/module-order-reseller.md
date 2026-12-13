@@ -6,6 +6,8 @@ globs:
 
 # 订单模块：分销销毁
 
+礼品卡退款 `RefundResellerGiftCard`（`reseller_gift_card.go`）只退没取出过的卡、按开卡价原数退（即下面「待激活」那种），规则在 `module-reseller-gift.md`。
+
 - 分销销毁（`DestroyReseller`，退款算法 `resellerDestroyRefund`）：同一事务里先锁订阅、按销毁前的剩余价值算钱，再停订阅、记 `reseller_refund`（借 平台收入 / 贷 用户余额，来源是订阅，同一份只退一次）。退多少：
   - 待激活（客户还没拉过）：原数退回这一份本周期付过的钱，不按时间折；
   - 永久且不限流量的一次性套餐（`resellerFlatRefund`；按比例折时时间比与流量比都恒为 1，用了多久都全额退）：激活后 7 天内全额退，到 7 天整及以后不退（用户 11-30 定，`resellerFlatRefundWindow`）；激活时刻取周期起点（第一次拉取时周期整体平移到那一刻）；

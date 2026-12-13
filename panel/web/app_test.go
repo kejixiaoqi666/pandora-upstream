@@ -74,7 +74,8 @@ func TestEmbeddedAppsHaveEntryForTheirDomain(t *testing.T) {
 			t.Fatalf("customer: entry must contain exactly one <div id=\"root\"> for the home fragment")
 		}
 		if domain == "customer" {
-			checkImportPage(t, app)
+			checkSinglePage(t, app, "import.html", "import", "__IMPORT_DATA__")
+			checkSinglePage(t, app, "redeem.html", "redeem", "")
 		}
 	}
 }
@@ -211,33 +212,34 @@ func firstScreenAssetPaths(index string) []string {
 	return out
 }
 
-// checkImportPage 守订阅导入页（frontend 的 vite --mode import，subscription/handler/import_page.go 下发）：
-// 真产物里必须有它，否则浏览器打开订阅链接只会拿到配置；它在订阅域名上下发、引不到 /assets/，
-// 所以每个脚本与样式都内联并带 nonce 占位，数据占位恰好一处，不引任何文件。
-func checkImportPage(t *testing.T, app fs.FS) {
+// checkSinglePage 守订阅域名上下发的两个单页：订阅导入页（vite --mode import，subscription/handler/import_page.go 下发）
+// 与分销礼品卡兑换页（vite --mode redeem，reseller/handler/gift_cards.go 下发）。真产物里必须有它们，否则浏览器打开订阅链接
+// 只会拿到配置、GET /redeem 回 404；它们引不到 /assets/，所以每个脚本与样式都内联并带 nonce 占位，不引任何文件；
+// dataMark 非空时数据占位恰好一处。
+func checkSinglePage(t *testing.T, app fs.FS, name, mode, dataMark string) {
 	t.Helper()
-	raw, err := fs.ReadFile(app, "import.html")
+	raw, err := fs.ReadFile(app, name)
 	if err != nil {
-		t.Fatalf("customer: import.html missing from the build (npm run build must run vite build --mode import after customer): %v", err)
+		t.Fatalf("customer: %s missing from the build (npm run build must run vite build --mode %s after customer): %v", name, mode, err)
 	}
 	page := string(raw)
-	if strings.Count(page, "__IMPORT_DATA__") != 1 {
-		t.Fatal("customer: import.html must contain exactly one __IMPORT_DATA__ placeholder")
+	if dataMark != "" && strings.Count(page, dataMark) != 1 {
+		t.Fatalf("customer: %s must contain exactly one %s placeholder", name, dataMark)
 	}
 	// 只看真正的标签：内联的脚本正文里可能有 `<script>` 字样（React DOM 的 innerHTML 探测），浏览器把它当脚本文本
 	tags := scriptBody.ReplaceAllString(page, "<script$1></script>")
 	if strings.Contains(scriptBody.ReplaceAllString(page, ""), "</script") {
-		t.Fatal("customer: import.html has a stray </script> outside script bodies")
+		t.Fatal("customer: " + name + " has a stray </script> outside script bodies")
 	}
 	for _, m := range scriptTag.FindAllStringSubmatch(tags, -1) {
 		if !strings.Contains(m[1], `nonce="__NONCE__"`) && !strings.Contains(m[1], `type="application/json"`) {
-			t.Fatalf("customer: import.html script without the nonce placeholder: <script%s>", m[1])
+			t.Fatalf("customer: %s script without the nonce placeholder: <script%s>", name, m[1])
 		}
 	}
 	if regexp.MustCompile(`<style\b[^>]*>`).FindAllString(page, -1) == nil || strings.Contains(page, `<style>`) {
-		t.Fatal("customer: import.html styles must be inlined with the nonce placeholder")
+		t.Fatalf("customer: %s styles must be inlined with the nonce placeholder", name)
 	}
 	if assetRef.MatchString(page) {
-		t.Fatal("customer: import.html must not reference any file")
+		t.Fatalf("customer: %s must not reference any file", name)
 	}
 }
