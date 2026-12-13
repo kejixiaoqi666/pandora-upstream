@@ -259,7 +259,7 @@ func TestLegacyRulesExcludeOwnAndMediumDCCrossCountryAndCheckOwnExit(t *testing.
 	for i := 0; i < 6; i++ {
 		s.NoteDenied(context.Background(), "203.0.113.99", "bad-guess-"+string(rune('a'+i))+"-xxxxxxxx")
 	}
-	if got := s.CheckPull(context.Background(), "203.0.113.99", "clash.meta/1.18", "tok-own-aaaaaaaa"); got != DecisionBlock {
+	if got, _ := s.CheckPull(context.Background(), "203.0.113.99", "clash.meta/1.18", "tok-own-aaaaaaaa"); got != DecisionBlock {
 		t.Fatalf("自家出口高频枚举必须被 ReasonTokenEnum 拦截：got=%s", got)
 	}
 	enumEv := <-s.events

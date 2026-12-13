@@ -92,16 +92,20 @@ func (s *Service) distinctFromRedis(ctx context.Context, hash, ip string) int {
 // 最后（只订阅）风险评分。每个请求都计数，命中的另记一条事件。
 // 私有 DoH 与拉取同属订阅范围、也走这里；只看拉取的判定（空 UA、链接预览、脚本观察）不在这里做，见 CheckPull。
 func (s *Service) Check(ctx context.Context, scope, ip, userAgent, token string) string {
-	return s.check(ctx, scope, ip, userAgent, token, false)
+	return s.check(ctx, scope, ip, userAgent, token, nil)
 }
 
 // CheckPull 判定一次订阅拉取（GET 订阅链接）：在 Check 之上多看 UA——空 UA 与聊天软件链接预览拒收、脚本类记观察。
 // 私有 DoH 的客户端多数不带 UA，所以这几条只对拉取生效（11-29 曾因此误拦 DoH）。
-func (s *Service) CheckPull(ctx context.Context, ip, userAgent, token string) string {
-	return s.check(ctx, ScopeSubscription, ip, userAgent, token, true)
+// 返回的回调只在本次订阅成功下发（200 或 304）时调用，可能为 nil。
+func (s *Service) CheckPull(ctx context.Context, ip, userAgent, token string) (string, func()) {
+	var delivered func()
+	decision := s.check(ctx, ScopeSubscription, ip, userAgent, token, &delivered)
+	return decision, delivered
 }
 
-func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string, pull bool) string {
+func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string, delivered *func()) string {
+	pull := delivered != nil
 	// 我们自己的运维请求（带对了运维令牌）：不判、不计数、不进泄露与每日额度，总览与告警里都没有它
 	if reqmeta.From(ctx).Ops {
 		return DecisionPass
@@ -196,9 +200,9 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 		}
 	}
 	if reason == "" {
-		// 阿里云 / 腾讯云 / 华为云机房拉到了订阅、又没命中任何规则：提醒管理员看一眼（alerts_cloud.go）
+		// 此时还没验令牌。只把归类结果交给本次请求，未下发时不占告警队列。
 		if pull && hash != "" && !allowed {
-			s.noteCloudPull(lc, ip)
+			*delivered = func() { s.noteCloudPull(lc, ip) }
 		}
 		// 脚本类 UA 拉订阅：照常放行，只记一条观察（UA 可伪造，不拦、不预警）
 		if pull && hash != "" && !allowed && !uaTrusted {

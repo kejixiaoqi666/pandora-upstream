@@ -618,8 +618,9 @@ func TestAdminTerminate(t *testing.T) {
 
 // blockGuard 拦一个令牌，记下防御中心收到的令牌。
 type blockGuard struct {
-	blocked string
-	seen    []string
+	blocked    string
+	seen       []string
+	deliveries int
 }
 
 func (g *blockGuard) decide(token string) string {
@@ -629,10 +630,12 @@ func (g *blockGuard) decide(token string) string {
 	}
 	return ""
 }
-func (g *blockGuard) Check(_ context.Context, _, _, _, token string) string  { return g.decide(token) }
-func (g *blockGuard) CheckPull(_ context.Context, _, _, token string) string { return g.decide(token) }
-func (g *blockGuard) NoteDenied(context.Context, string, string)             {}
-func (g *blockGuard) NoteProbe(context.Context, string, string, string)      {}
+func (g *blockGuard) Check(_ context.Context, _, _, _, token string) string { return g.decide(token) }
+func (g *blockGuard) CheckPull(_ context.Context, _, _, token string) (string, func()) {
+	return g.decide(token), func() { g.deliveries++ }
+}
+func (g *blockGuard) NoteDenied(context.Context, string, string)        {}
+func (g *blockGuard) NoteProbe(context.Context, string, string, string) {}
 
 // 拉黑的令牌加上客户端扩展名（.yaml、.json）也照样被拦：交给防御中心的令牌与认证一样先去掉扩展名，
 // 否则黑名单、每令牌额度与泄露检测按哈希算，加个扩展名就成了另一个令牌。
@@ -650,6 +653,32 @@ func TestGuardSeesTokenWithoutExtension(t *testing.T) {
 		do(e, http.MethodGet, path, "")
 		if len(g.seen) != 1 || g.seen[0] != tok || f.pullReq.Token != "" {
 			t.Fatalf("%s：防御中心收到 %v，进了拉取 %q", path, g.seen, f.pullReq.Token)
+		}
+	}
+}
+
+func TestGuardDeliveryOnlyForSubscriptionResponses(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		result             service.PullResult
+		err                error
+		status, deliveries int
+	}{
+		{service.PullResult{Body: []byte("x"), ContentType: "text/plain"}, nil, 200, 1},
+		{service.PullResult{NotModified: true}, nil, 304, 1},
+		{service.PullResult{}, service.ErrImportClosed, 404, 0},
+		{service.PullResult{}, service.ErrPullDenied, 404, 0},
+		{service.PullResult{}, errors.New("pull failed"), 404, 0},
+	} {
+		g := &blockGuard{}
+		e := gin.New()
+		e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
+		h := New(&deliverySvc{pullRes: tc.result, pullErr: tc.err}, nil, 0)
+		h.UseGuard(g)
+		h.RegisterRoot(e)
+		w := do(e, http.MethodGet, "/a1b2c3d4e5f6/"+strings.Repeat("ab", 16)+".yaml", "")
+		if w.Code != tc.status || g.deliveries != tc.deliveries {
+			t.Fatalf("%v：响应 %d，确认 %d 次，想要 %d 和 %d 次", tc.err, w.Code, g.deliveries, tc.status, tc.deliveries)
 		}
 	}
 }
