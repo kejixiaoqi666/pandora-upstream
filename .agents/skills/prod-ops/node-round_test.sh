@@ -447,6 +447,19 @@ done
 # 固定试点同时有普通线路和探测站明确排除的专线。没上报排除前不能猜。
 mkdir -p "$SB/etc/pandora"
 echo PANDORA_HEARTBEAT_URL=https://example.invalid >"$SB/etc/pandora/deploy.env"
+# 自动选试点前先查全部候选。B 全排除、C 无映射、D 实测失败，只有 A 可升。
+drive_fresh
+printf '%s\ta\n%s\tb\n%s\td\n' "$A" "$B" "$D" >"$W/node_names"
+for i in {1..11}; do
+  printf 'a\t%s\tok\nb\t%s\texcluded\nd\t%s\tfail\n' "$T" "$T" "$T" >"$W/probe/nodes.tsv"
+  tick
+done
+[ "$(fev)" = "upgrade $A" ] || fail "14: 预检应只下发 A，实际 $(fev) $(cat "$W/out")"
+[ "$(cut -f1 "$G/skip.tsv" | sort)" = "$(printf '%s\n' "$B" "$C" "$D" | sort)" ] || fail '14: 缺样名单不符'
+[ "$(cat "$G/probe-before1.tsv")" = a ] || fail '14: 基线只记本批'
+drive_fresh
+: >"$W/probe/nodes.tsv"; ticks 12
+[ -z "$(fev)" ] && [ "$(verdict)" = hold ] && [ ! -s "$G/skip.tsv" ] || fail '14: 全部缺样须整轮暂停'
 drive_fresh; echo "$B" >"$G/pilot-ids"
 printf '%s\tprivate\n%s\tnormal\n' "$B" "$B" >"$W/node_names"
 printf 'normal\t%s\tok\nprivate\t%s\texcluded\n' "$T" "$((T-400))" >"$W/probe/nodes.tsv"
