@@ -38,7 +38,7 @@
 #                                 尾注），去重后每行一个线程 ID（T-…），发版流水线升级成功或失败后按它通知（release skill 第 3 节）。
 #                                 带 pdnd 时只看改了节点端的提交：节点轮次收轮或被停时按它通知改动的线程（release skill 第 4 节）。
 #   release.sh owners <旧> <新> [pdnd]  只读。同一区间逐个提交「<提交前 12 位> <跟进线程>」，改了发布包却没有线程的写 -。
-#   release.sh unverified         只读。面板（prod/）或节点（node/）上生效超过 2 小时、还没有 ok 核验结果的提交与对象，
+#   release.sh unverified         只读。面板或节点上生效超过 2 小时、需要接手的提交与对象（排除 ok 和 no-traffic），
 #                                 每行「<生效版本> <提交> <panel|pdnd> <missing 或最后的结果> <线程>」；有退出码 0，没有 3，出错 1。
 #   release.sh track <提交> <线程> <原因>     登记跟进线程：推 track/<提交前 12 位>/<线程>（合并外部 PR、接手时用）。
 #   release.sh verified <提交> <panel|pdnd> <生效版本> <结果> <线程> <说明>  记一条核验结果：
@@ -602,7 +602,7 @@ owners() {
 #   对象 panel：改了进面板发布包的东西（NO_RELEASE_PATHS 之外、pdnd/ 之外），生效版本是含它、有 prod/ 或 prod-guard/ 的版本
 #   对象 pdnd：改了节点端（口径同节点端发版序号：pdnd nodeapi，去掉测试与说明），生效版本是含它、有 node/（收轮）的版本
 #   结果：ok 已验证正常（唯一算通过的）、no-traffic 还没有有效业务、collect-failed 采集失败、minor-bug、severe-bug、
-#   superseded 已被后续版本替代（要在替代它的版本上再核）。同一提交与对象以最后记的一条（序号最大、时间最新）为准。
+#   superseded 已被后续版本替代（要在替代它的版本上再核）。同一提交与对象的结果由 check_state 判定。
 # 这套记法以前（CHECK_V2_SINCE）的提交按旧记法 checked/<版本>/<线程> 认面板一侧，节点一侧不查
 CHECK_V2_SINCE=1797052000
 CHECK_RESULTS='ok|no-traffic|collect-failed|minor-bug|severe-bug|superseded'
@@ -617,16 +617,26 @@ objects_of() {
   [ -z "$d" ] || echo pdnd
 }
 
-# <提交全号> <对象> → 最后记的结果（按创建时间，同一秒的按序号；没有就空）；读不到就失败
+# <提交全号> <对象> → 按登记时间取结果。只有更晚的有效 ok 能解除已确认的故障。
 check_state() {
-  local last version
-  last="$(git for-each-ref --sort=creatordate --format='%(refname:strip=5)' "refs/tags/checked/${1:0:12}/$2/")" || return 1
-  last="$(tail -n 1 <<<"$last")"
-  version=${last%/*}
-  # 守护期内已经登记的结果保留审计，但不能抵掉重新上线的核验。
-  if [ "$2" = panel ] && [ -n "$version" ] && grep -Fxq "prod-failed/$version" <<<"$failed"; then return 0; fi
-  last=${last##*/}
-  printf '%s' "${last#*-}"
+  local records time record version last='' bug='' bug_time=0
+  records="$(git for-each-ref --sort=version:refname --sort=creatordate --format='%(creatordate:unix) %(refname:strip=5)' "refs/tags/checked/${1:0:12}/$2/")" || return 1
+  while read -r time record; do
+    [ -n "$record" ] || continue
+    version=${record%/*}
+    if [ "$2" = panel ] && grep -Fxq "prod-failed/$version" <<<"$failed"; then
+      last='' # 回滚后重上必须重新核验
+      continue
+    fi
+    last=${record##*/}
+    last=${last#*-}
+    case "$last" in
+      severe-bug) bug=$last; bug_time=$time ;;
+      minor-bug) bug=${bug:-$last}; bug_time=$time ;;
+      ok) if (( time > bug_time )); then bug=''; fi ;;
+    esac
+  done <<<"$records"
+  printf '%s' "${bug:-$last}"
 }
 
 # 旧记法：有跟进线程在一个含这个提交的生产版本上记过 checked/<版本>/<线程>
@@ -655,7 +665,7 @@ gaps_in() {
     # 新记法（verified）对所有提交都认：新记法之前提交、之后才上生产的，线程只能用 verified 记，旧记法已没有命令能写
     (( ct >= CHECK_V2_SINCE )) || [ "$obj" = panel ] || continue
     st="$(check_state "$c" "$obj")" || return 1
-    [ "$st" != ok ] || continue
+    case "$st" in ok|no-traffic) continue ;; esac
     (( ct >= CHECK_V2_SINCE )) || ! legacy_ok "$c" || continue
     st="${st:-missing}"
     o="$(owners_of "$c" | tail -n 1)"
@@ -693,15 +703,14 @@ gaps_for() {
   done
 }
 
-# unverified：上了生产（面板 prod/、节点 node/）超过 VERIFY_AFTER 的版本里，要核的提交还没有 ok 的，每行
-# 「<生效版本> <提交前 12 位> <对象> <状态> <现在的跟进线程或 ->」，状态是 missing 或最后记的非 ok 结果；
-# 有缺口退出码 0，都核过了 3，读不到、算不出来一律 1（核验程序出错，release-watch 重试并单独告警）
+# unverified：超过 VERIFY_AFTER 仍需接手的每行「<生效版本> <提交前 12 位> <对象> <状态> <跟进线程或 ->」。
+# 需要接手退出码 0，无须接手 3，读不到、算不出来一律 1（release-watch 重试并单独告警）。
 unverified() {
   local found=0
   fetch || die "取不到 origin 的标签"
   gaps_for panel || die "算面板一侧的核验缺口时出错"
   gaps_for pdnd || die "算节点一侧的核验缺口时出错"
-  (( found )) || idle "上线超过 $((VERIFY_AFTER / 60)) 分钟的改动都核验过了（面板与节点各自生效的版本上）"
+  (( found )) || idle "上线超过 $((VERIFY_AFTER / 60)) 分钟的改动无须接手（待自然验证不算通过）"
 }
 
 # 发布冻结（面板机报来升级暂停、回滚失败、程序故障，值班插件打 freeze/<版本>-<冻结号>，冻结号是面板机冻结记录的 id）：
@@ -885,6 +894,16 @@ thread=$t" || die "推不上 prod-wait/$2-$((n + 1))"
     tag="checked/${sha:0:12}/$obj/$ver/$((n + 1))-$res"
     push_record "$tag" "$sha" "$res $t
 $7"
-    echo "verified ${sha:0:12} $obj $ver $res $t" ;;
+    echo "verified ${sha:0:12} $obj $ver $res $t"
+    if [ "$res" = no-traffic ]; then
+      # 换版、换跟进线程都不重新给复查次数。回滚后首次重核仍由 check_state 保证。
+      versions="$(git tag -l "checked/${sha:0:12}/$obj/*/*-no-traffic" --format='%(refname:strip=5)')"
+      count=0
+      while read -r entry; do
+        if [ "$obj" = panel ] && git show-ref --verify --quiet "refs/tags/prod-failed/${entry%/*}"; then continue; fi
+        count=$((count + 1))
+      done <<<"$versions"
+      if [ "$count" -eq 1 ]; then echo retry-once; else echo stop; fi
+    fi ;;
   *) sed -n '2,44p' "$0" >&2; exit 64 ;;
 esac

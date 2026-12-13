@@ -92,9 +92,9 @@ jobs:
       - name: 结论 ${{ steps.plan.outputs.verdict }}
         run: echo "${{ steps.plan.outputs.verdict }}"
       # 上线后的核验（xiaobai 12-12 定：外部 PR 与自己开发共用一条上线跟踪）：面板（prod/）或节点（node/）上生效超过 2 小时、
-      # 还没有 ok 核验结果的提交与对象（release skill「核验结果」）。结论三态，不混（12-12 定：查不到不等于正常）：
-      #   none              全部核过（release.sh unverified 退出码 3）
-      #   unverified:<版本> 有人没核验（退出码 0，版本取缺口里最新的）：探测站推 verify，值班插件开核验接手
+      # 仍需接手的提交与对象（release skill「核验结果」）。结论三态，不混（12-12 定：查不到不等于正常）：
+      #   none              无须接手（含已上线待自然验证，退出码 3）
+      #   unverified:<版本> 有漏检或异常（退出码 0，版本取缺口里最新的）：探测站推 verify，值班插件开核验接手
       #   error             核验程序出错（别的退出码），隔 20 秒重试，3 次都错才报：探测站推 verify-error，值班插件按归开发开修复线程
       # 本步骤自己不失败：探测站只读成功的 run，run 红了等于没有结论
       - name: release.sh unverified

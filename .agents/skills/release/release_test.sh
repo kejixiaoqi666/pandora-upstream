@@ -466,10 +466,26 @@ uv
 want="x2 ${c_b:0:12} panel missing $(T b2),x2 ${c_d:0:12} panel missing -,x2 ${c_f:0:12} panel missing $(T f1),x2 ${c_h:0:12} panel missing $(T a1)"
 if [ "$rc" = 0 ] && [ "$got" = "$want" ]; then echo "PASS unverified：按提交与对象报，同一线程核了 a 不顶替 h，旧记法照认"
 else echo "FAIL unverified：期望「$want」，实际 $rc「$got」"; FAILED=1; fi
+first="$(bash "$RS" verified "$c_b" panel x2 no-traffic "$(T b2)" '健康，缺样本')"
+uv
+if [ "$rc" = 0 ] && [[ "$got" = "${want#*,}" ]] && [[ "$first" = *'retry-once' ]]; then echo 'PASS 无样本不接手，仍报其他漏检'
+else echo "FAIL 无样本：$first $got"; FAILED=1; fi
+second="$(bash "$RS" verified "$c_b" panel x3 no-traffic "$(T b2)" '换版仍缺样本')"
+if [[ "$second" = *'stop' ]]; then echo 'PASS 换版不续约'; else echo "FAIL 换版：$second"; FAILED=1; fi
+sleep 1
+bash "$RS" verified "$c_b" panel x3 collect-failed "$(T b2)" '日志读不到' >/dev/null
+uv
+if grep -q "${c_b:0:12} panel collect-failed" <<<"$got"; then echo 'PASS 无样本后采集失败仍接手'; else echo "FAIL 采集失败：$got"; FAILED=1; fi
+sleep 1
 # 核出轻微缺陷不算通过，状态写最后记的结果；修好再记 ok 才清
 bash "$RS" verified "$c_b" panel x2 minor-bug "$(T b2)" '按钮文案错位' >/dev/null
 uv
 if grep -q "x2 ${c_b:0:12} panel minor-bug" <<<"$got"; then echo "PASS unverified：minor-bug 不算核过"; else echo "FAIL unverified minor-bug：$got"; FAILED=1; fi
+stamp="$(ago 0)"
+GIT_COMMITTER_DATE="$stamp" bash "$RS" verified "$c_b" panel x2 severe-bug "$(T b2)" '确认故障' >/dev/null
+GIT_COMMITTER_DATE="$stamp" bash "$RS" verified "$c_b" panel x3 no-traffic "$(T b1)" '迟到的无样本' >/dev/null
+uv
+if grep -q "${c_b:0:12} panel severe-bug" <<<"$got"; then echo 'PASS 跨版同秒无样本不能解除故障'; else echo "FAIL 故障被覆盖：$got"; FAILED=1; fi
 sleep 1
 bash "$RS" verified "$c_b" panel x2 ok "$(T b2)" '修了文案后正常' >/dev/null
 # 节点一侧：收轮（node/）2 小时后才查
@@ -488,6 +504,7 @@ GIT_COMMITTER_DATE="$(ago 10800)" git tag -a -m t prod-guard/x5 x5; git push -q 
 uv
 if [ "$rc" = 0 ] && grep -q "x5 ${c_q:0:12} panel missing" <<<"$got"; then echo "PASS unverified：只有 prod-guard/ 的版本照样查"
 else echo "FAIL unverified 只有 prod-guard：$rc「$got」"; FAILED=1; fi
+bash "$RS" verified "$c_q" panel x5 no-traffic "$(T a1)" '守护期中无样本' >/dev/null
 bash "$RS" verified "$c_q" panel x5 ok "$(T a1)" '守护期中正常' >/dev/null
 git tag prod-failed/x5 x5; git push -q origin refs/tags/prod-failed/x5
 uv
@@ -497,6 +514,8 @@ git tag x6; GIT_COMMITTER_DATE="$(ago 10000)" git tag -a -m t prod/x6 x6; git pu
 uv
 if [ "$rc" = 0 ] && grep -q "x6 ${c_q:0:12} panel missing" <<<"$got"; then echo 'PASS 回滚再上线必须重新核验'
 else echo "FAIL 回滚再上线漏核验 $rc「$got」"; FAILED=1; fi
+again="$(bash "$RS" verified "$c_q" panel x6 no-traffic "$(T a1)" '重新上线后首次无样本')"
+if [[ "$again" = *retry-once ]]; then echo 'PASS 回滚记录不占复查次数'; else echo "FAIL 回滚后复查：$again"; FAILED=1; fi
 # 旧格式同样不能抵掉下一次上线。x3 未满两小时，另补一个满两小时的后续版本。
 git tag prod-failed/x2 x2; git tag prod-failed/x3 x3
 git push -q origin refs/tags/prod-failed/x2 refs/tags/prod-failed/x3
