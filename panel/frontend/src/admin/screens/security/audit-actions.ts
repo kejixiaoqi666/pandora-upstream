@@ -216,6 +216,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['server.revert_requested', '请求节点程序退回上一版'],
   ['server.status_change', '服务器状态变更'],
   ['server.update', '改服务器'],
+  ['server.upgrade_cancelled', '取消节点程序升级'],
   ['server.upgrade_requested', '请求升级节点程序'],
   ['session.refresh_reuse', '凭据重放吊销会话'],
   ['session.revoked_by_user', '用户踢下线会话'],

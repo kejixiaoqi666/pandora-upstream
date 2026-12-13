@@ -88,8 +88,6 @@ export const serverUpgradeCancelResponse = z.object({
   cancelled: z.number().int(),
 })
 
-export type ServerUpgradeCancelResponse = z.output<typeof serverUpgradeCancelResponse>
-
 export const proxyRotationResponse = z.object({
   dry_run: z.boolean(),
   grace_hours: z.number().int(),
