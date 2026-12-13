@@ -5,27 +5,28 @@
 # fleet，不用后台账号；没有这个程序时只取样、判，不推进）。面板机上不一定有 jq：只用 bash、awk、curl 与 psql.sh。
 #
 #   node-round.sh tick                              每分钟一次（定时器调）：取样；没有轮次时看要不要开轮（发布包里的节点端有在线
-#                                                   服务器可升、08:00 到 22:40、面板的变更没在进行、这个序号没失败过也没升过一轮）；
-#                                                   轮次进行中跑健康闸，再推进一步（见下面「推进」）
+#                                                   服务器可升、08:00 到 22:40、面板的变更没在进行、这个序号没失败过；升过一轮的
+#                                                   只补升这个序号还没发过的在线可升服务器）；轮次进行中跑健康闸，再推进一步（见下面「推进」）
 #   node-round.sh lease <kind> <分钟> <版本> <线程>   写变更标记（/var/lib/pandora-upgrade/change-in-progress）；
 #                                                   别的变更没到期时退出码 6（忙）。kind 只认 node-wave
 #   node-round.sh unlease                           删掉 node-wave 的变更标记（别的 kind 不动）
-#   node-round.sh start <线程> [--retry <为什么>]    开一轮：锁定 /opt/pandora/pdnd-dist（拷进轮次目录），记版本与发版序号。取样不够
-#                                                   （30 分钟里不到 20 个点）退出码 7、不开轮。
+#   node-round.sh start <线程> [--retry <为什么>]    开一轮：锁定 /opt/pandora/pdnd-dist（拷进轮次目录），记版本与发版序号。
+#                                                   不要求攒历史取样（退出码 7 不再出现，调用方的分支留着无害）。
 #                                                   已有一轮、这个序号失败过两次：退出码 1；失败过一次要带 --retry 写明
 #                                                   为什么那次不是版本的错（误判、工具问题），只许重试这一次
 #   node-round.sh start <线程> [--retry <为什么>] [--pin <版本> <序号> <清单 sha256>] [--skip-ids …] [--unpause]
 #                                                   （选项见 parse_opts；--pin 是 prod-upgrade.sh 锁定的版本，不同退出码 8）
 #   node-round.sh manual <线程> <版本> <序号> <清单 sha256> [--skip-ids …] [--hold-rest]  点名升级（prod-upgrade.sh apply）：服务器 id 从标准输入读，开一轮只有一步的
-#                                                   轮次（KIND=manual），同一把锁、同一个健康闸，绿满 30 分钟收轮；发布包里的节点端与计划
-#                                                   锁定的不同退出码 8，点到暂不升名单里的退出码 1，取样不够 7，面板升级在跑 6
+#                                                   轮次（KIND=manual），同一把锁、同一个健康闸，连续两次有效检查后收轮；发布包里的节点端与计划
+#                                                   锁定的不同退出码 8，点到暂不升名单里的退出码 1，面板升级在跑 6
 #   node-round.sh note <文字>                         给进行中的这一轮记一笔（「不归开发：<现象>」），收轮时并进 history.tsv
 #   node-round.sh pause set <线程> [原因] | pause clear  「节点先不动」：不自己开轮、自动的轮次不开新的一步（点名升级不受挡）
 #   node-round.sh skip add <线程> [原因] | skip del  暂不升名单（服务器 id 从标准输入读）：自动的轮次一直跳过，点名点到就拒绝
 #   node-round.sh revert-add [原因]                 加进待恢复清单（服务器 id 从标准输入读；round-stop 处理过的交面板机复核、退回）
 #   node-round.sh revert-clear '<原因>'              移出待恢复清单（服务器 id 从标准输入读；值班查明不用再退的）
-#   node-round.sh wave <n>                          第 n 步（1 一台、2 到一成、3 其余、4 第 3 步时每个权限组留下的那台）的服务器 id
-#                                                   从标准输入读：按最近 30 分钟的样本记基线；不够 20 个取样点时退出码 7（取样刚起来，过一阵再开）
+#   node-round.sh wave <n>                          第 n 步（1 试点一台、2 其余在线可升的；3、4 只给中途上线的与上一版开的轮次）的服务器 id
+#                                                   从标准输入读：按最近 30 分钟里有的样本记基线（有几个算几个，不设门槛）；
+#                                                   升前真连缺样退出码 8，缺的服务器写在 .before-missing
 #   node-round.sh wave-done <n>                     第 n 步升完（推进等到每台都成功），健康闸从此开始判它们
 #   node-round.sh resume [服务器 id…]                复核过「暂停」（hold）不是版本的错：清掉暂停，给出的服务器（缺省是被暂停的
 #                                                   那几台）这一轮不再判影响用户的两项；绿灯分钟从 0 重新数。判坏（bad）的不能 resume
@@ -41,13 +42,13 @@
 #   skip-log.tsv 暂不升名单里程序做的事：epoch add|recover id 原因（留 500 行）；catchup-ids 自动放开、等补升的服务器
 #   revert.tsv、revert-probe.tsv、revert-log.tsv 待恢复清单（见下面「定向退回与待恢复清单」）
 #   manual-ids   点名升级的服务器；history.tsv 一轮一行：收轮 开轮 auto|manual 版本 序号 ok|failed 线程 服务器 原因（留 200 行）
-#   round.env    KIND（auto|manual，旧版开的没有，按 auto）VERSION SERIAL STARTED THREAD RETRY WAVE WAVE<n>_AT WAVE<n>_DONE GREEN BAD_IDS HOLD_IDS HOLD_SAMPLE HOLD_PANEL HOLD_LOST
-#                HOLD_WAVE HOLD_WHY EXEMPT（时间都是 epoch 秒；THREAD=auto 是面板机自己开的）
+#   round.env    KIND（auto|manual|catchup，旧版开的没有，按 auto）VERSION SERIAL STARTED THREAD RETRY WAVE WAVE<n>_AT WAVE<n>_DONE GREEN BAD_IDS HOLD_IDS HOLD_SAMPLE HOLD_PANEL HOLD_LOST
+#                HOLD_WAVE HOLD_WHY EXEMPT UNVERIFIED（升完 6 分钟还没有真连结果、没拦收轮的服务器）（时间都是 epoch 秒；THREAD=auto 是面板机自己开的）
 #   sent<n>.tsv  第 n 步每台的下发结果：id sent|skip|no:<原因码>（后写的算数；resume 给推进暂停的那几台补 skip）
 #   last.env     上一次收 ok 的轮次：VERSION SERIAL ENDED（healthcheck.sh 24 小时内带进心跳 round=）；idle.env 查过没有可升的序号与时刻
 #   pilot-ids    固定试点，一行一个服务器 id（node-upgrade.sh 照运维项目的 NODE_PILOT_IDS 写）
 #   wave<n>      第 n 步的服务器 id；base<n>.tsv 那一步开始时全部服务器的基线
-#   gate.env     AT VERDICT（ok|hold|bad|paused|upgrading）BAD HOLD PROBLEMS GREEN DUE_AT（下一步到点的时刻，空是没到时候说不准）
+#   gate.env     AT VERDICT（ok|hold|bad|paused|upgrading）BAD HOLD PROBLEMS GREEN（连续有效检查的次数）DUE_AT（下一步到点的时刻，空是说不准）
 #   strikes.tsv  每台每项连续不健康的分钟数；failed-serials 一轮失败一行：序号 时间 原因（Tab 分隔；同一轮只记一次；只有序号的是旧格式）
 #   probe-names.tsv 升过的服务器名下在役节点的名字；probe.tsv 探测站最近的真连结果（名字 epoch ok|fail）；
 #   probe-before<n>.tsv 第 n 步开始时、名下节点最近 3 小时里探测站连通过的（这一项只判它们）
@@ -70,17 +71,22 @@
 # bad 锁住轮次直至恢复。取样、失联、流量暂停随新证据复查，恢复后从头计绿。
 # 发送速率只用同一台机器的相邻两点（开机秒数之差与时间差对得上）：一个服务器 id 下多台机器交替上报时，两台的累计字节互减会算出
 # 每秒几 TB，这种记为缺数据（12-10 第 1 波就是这样误判的）。
-# 下一步到点：第 1、2、4 步升完后健康闸连续绿满 30 分钟；第 3 步升完后再盯 24 小时（DUE_AT 是这两个时刻）。轮次期间面板带来了
-# 更新的节点端也照旧盯满（12-12 审查：每一版都要过完整的晚高峰），收轮时才换上新包、下一分钟开下一轮。第 3 步时每个权限组
-# 留一台旧版过晚高峰，24 小时后作为第 4 步升；没有留下的就在第 3 步盯完收轮。
+# 有效检查：这一分钟取到了样、面板没在重启、要判的都过了（升完后最近两次真连都通；升完 6 分钟还没有真连结果的不拦别的机器，
+# 只要同一步里有别的服务器真连实际通过，就记进 UNVERIFIED；整步都没有一台真连成功的照旧暂停，第 1 步（试点、点名、补升）缺样
+# 照旧暂停：至少要有实际成功的证据才放行）。软的两项（用户、连接）要连续 10 分钟才报，
+# 两次有效检查就收轮时基本不起作用，留着给暂停、复核后拖长的轮次。
+# 下一步到点：每一步升完后连续 STEP_GREEN（2）次有效检查（每分钟一次）；DUE_AT 是这个时刻。轮次期间面板带来的更新节点端
+# 收在 pending-dist，收轮时换上、下一分钟开下一轮（包锁：一轮只升锁定的那一版）。
 # 判坏或暂停的那一刻起 pandora-health.service，心跳马上带上 gate=bad|hold（healthcheck.sh），探测站叫醒值班线程。
 #
-# 推进（cmd_drive，tick 判完健康闸后；判坏、暂停时不推）：开轮后马上开第 1 步；之后第 1、2、4 步绿满 30 分钟、第 3 步升完满
-# 24 小时开下一步（夜里不开），第 4 步绿满或没有可升的了收轮。一步：拿变更标记（面板的变更没完就下一分钟再试）、记基线、
-# pandora fleet upgrade（每分钟至多 SEND_BATCH 台，发完为止），之后每分钟看 fleet servers 里每台的结局，都成功才 wave-done、放标记。
-# 出岔子记成暂停（HOLD_WHY，相关的服务器进 HOLD_WAVE，gate=hold 叫值班）：没下发（原因码）、没升成（failed、rolled_back、
-# timed_out）、20 分钟没结局、5 分钟连不上套接字（fleet 退 4：面板没在跑或正在重启，之前每分钟重试）、可升到的版本不是锁定的、
-# 读不出权限组。允许推进却连续 30 分钟没有进展也暂停，不跳过任何机器，不派发退回。
+# 推进（cmd_drive，tick 判完健康闸后；判坏、暂停时不推）：开轮后马上开第 1 步（试点一台）；连续两次有效检查后开第 2 步（其余
+# 在线可升的全部，夜里不开）；再连续两次有效检查收轮。第 2 步期间新上线的（还没升、在线可升）照样再开一步，至多到第 4 步；
+# 收轮以后上线或恢复的由补升（KIND=catchup）升。一步：记基线、pandora fleet upgrade（每分钟至多 SEND_BATCH 台，发完为止），
+# 之后每分钟看 fleet servers 里每台的结局，都成功才 wave-done。变更标记只在调 fleet upgrade 的那几秒拿着，等结局时不挡面板升级。
+# 单台机器的事单独处理、不拖累别的：掉过线的、升前真连缺样或失败的、下发被拒（不在线、没就绪等）的自动排除（暂不升名单记 auto），
+# 恢复后自动放开、补升；一步里一台都没发出去就退回上一步重挑。出岔子记成暂停（HOLD_WHY，相关的服务器进 HOLD_WAVE，gate=hold
+# 叫值班）：发布包级的拒绝、没升成（failed、rolled_back、timed_out）、20 分钟没结局、5 分钟连不上套接字（fleet 退 4：面板没在跑
+# 或正在重启，之前每分钟重试）、可升到的版本不是锁定的、自动排除超过上限。允许推进却连续 30 分钟没有进展也暂停，不派发退回。
 set -euo pipefail
 umask 022
 export LC_ALL=C
@@ -98,12 +104,15 @@ DEPLOY_ENV="$SB/etc/pandora/deploy.env"
 SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 GATE_UNIT=pandora-node-gate
 MIN_USERS=10 MIN_CONNS=50 HARD_STRIKES=2 SOFT_STRIKES=10
-# 下发前的可达性与自动排除（12-12 审查）：最近 REACH 秒里在线不到一半的自动排除（暂不升名单里记 auto），掉过线的这一步先不升；
-# 一轮里自动排除的累计超过 max(SKIP_AUTO_MIN, 全部服务器的 SKIP_AUTO_PCT%) 就暂停放量（像是面板、网络的问题，不像单台坏了）。
+# 下发前的可达性与自动排除（12-12 审查）：最近 REACH 秒里有样本说它掉过线的自动排除（暂不升名单里记 auto；没有样本的按现在在线算，
+# 不要求攒历史）。掉线、下发被拒的自动排除累计超过 max(SKIP_AUTO_MIN, 全部服务器的 SKIP_AUTO_PCT%) 就暂停放量（像是面板、网络的
+# 问题，不像单台坏了）；升前真连缺样或失败的（PROBE_WHY）与线路全被探测站明确排除的（scope）不占这个上限：不升它们本身没有风险。
 # 自动排除的连续 RECOVER 秒在线、取样不缺（至少 RECOVER_POINTS 个点）、探测站至少 RECOVER_PROBES 次连通且没有不通，自动放开、记进
-# catchup-ids，这个序号的轮次收过之后由面板机开一次补升（KIND=catchup，一步、绿满 30 分钟收轮）
+# catchup-ids，这个序号的轮次收过之后由面板机开一次补升（KIND=catchup，一步、连续两次有效检查后收轮）
 REACH=1800 SKIP_AUTO_MIN=3 SKIP_AUTO_PCT=10 RECOVER=1800 RECOVER_POINTS=29 RECOVER_PROBES=3
-STEP_GREEN=30 WATCH_SECONDS=86400 BASE_POINTS=20 KEEP_HOURS=192 PROBE_BEFORE=10800 RESTART_GRACE=120
+PROBE_WHY='升前真连失败或缺样'
+# 每一步升完后要连续几次有效检查（每分钟一次）；选批时有缺真连样本的，先等 PREFLIGHT_WAIT 秒让探测站加测，再排除缺的、升通过的
+STEP_GREEN=2 PREFLIGHT_WAIT=180 KEEP_HOURS=192 PROBE_BEFORE=10800 RESTART_GRACE=120
 # 推进：开步后 5 分钟还发不出去（连不上套接字）、20 分钟还等不到每台的结局（面板 13 分钟判超时）就暂停
 SEND_WAIT=300 OUTCOME_WAIT=1200
 # 一步里每分钟至多发几台（12-12：一次发 36 台，面板 6 秒后被 512M 内存上限杀掉；同时发 4 台时没事）
@@ -369,41 +378,40 @@ skip_log() { # <add|recover> <id，一行一个> <原因>
   tail -n 500 "$DIR/skip-log.tsv" >"$DIR/skip-log.tsv.tmp"; chmod 0644 "$DIR/skip-log.tsv.tmp"; mv -f -- "$DIR/skip-log.tsv.tmp" "$DIR/skip-log.tsv"
 }
 
-# reach_split <n> <id 文件>：下发前按最近 REACH 秒的取样分「id Tab ok|flap|down」：没有样本或在线不到一半是持续不可达（down）；
-# 掉过线的（flap）这一步先不升，第 3 步以后没有后面的步，也算 down
+# reach_split <id 文件>：下发前按最近 REACH 秒的取样分「id Tab ok|down」：样本里掉过线的是 down（自动排除，恢复后补升）；
+# 没有样本的（取样刚起来）按现在在线算 ok：调用方给的都是 fleet servers 这一分钟在线的
 reach_split() {
   local t; t="$(now)"
-  recent $((t - REACH)) "$t" | awk -F '\t' -v n="$1" '
+  recent $((t - REACH)) "$t" | awk -F '\t' '
     FILENAME == ARGV[1] { if (!($1 in want)) order[++m] = $1; want[$1] = 1; next }
     ($2 in want) { pts[$2]++; if ($3 == 1) up[$2]++ }
-    END { for (i = 1; i <= m; i++) { id = order[i]
-      if (!pts[id] || up[id] * 2 < pts[id]) print id "\tdown"
-      else if (up[id] < pts[id]) print id "\t" (n >= 3 ? "down" : "flap")
-      else print id "\tok" } }' "$2" -
+    END { for (i = 1; i <= m; i++) { id = order[i]; print id "\t" (up[id] < pts[id] ? "down" : "ok") } }' "$1" -
 }
 
-# skip_auto <id，一行一个>：自动排除（持轮次锁调）。累计超过上限就暂停放量、什么都不加，返回 1
+# skip_auto <id，一行一个> [原因] [nocap]：自动排除（持轮次锁调）。不带 nocap 的累计超过上限就暂停放量、什么都不加，返回 1
 skip_auto() {
   local new cur total cap
   new="$(printf '%s\n' "$1" | grep -E "$UUID_RE" | skip_filter || true)"
   [ -n "$new" ] || return 0
-  cur="$(awk -F '\t' '$3 == "auto" && $4 != "scope"' "$DIR/skip.tsv" 2>/dev/null | grep -c . || true)"
+  cur="$(awk -F '\t' -v p="$PROBE_WHY" '$3 == "auto" && $4 != "scope" && $4 != p' "$DIR/skip.tsv" 2>/dev/null | grep -c . || true)"
   total="$(grep -c . "$DIR/.servers" 2>/dev/null || true)"
   cap=$(( (total * SKIP_AUTO_PCT + 99) / 100 )); (( cap >= SKIP_AUTO_MIN )) || cap=$SKIP_AUTO_MIN
-  if (( cur + $(printf '%s\n' "$new" | grep -c .) > cap )); then
+  if [ "${3:-}" != nocap ] && (( cur + $(printf '%s\n' "$new" | grep -c .) > cap )); then
     record_hold "要自动排除的服务器太多（已有 $cur 台，这次又 $(printf '%s\n' "$new" | grep -c .) 台：$(printf '%s\n' "$new" | names)，上限 $cap 台）：像是面板、网络或取样的问题，不像单台机器坏了，复核后再 resume" \
       "$(printf '%s\n' "$new" | paste -sd, -)"
     return 1
   fi
-  local why=${2:-最近 30 分钟在线不到一半}
+  local why=${2:-最近 30 分钟掉过线}
   skip_apply add "$new" auto "$why" || return 1
   skip_log add "$new" "$why"
   echo "推进：自动排除 $(printf '%s\n' "$new" | names)（$why；恢复正常 30 分钟后自动放开、补升）"
 }
 
-# 选批前向探测站要全量样本。预检不用作升前基线，真正开步仍对本批重查。
+# 选批前向探测站要全量样本（固定试点也查：试点缺样就换一台，不让一台卡住整轮）。预检不用作升前基线，真正开步仍对本批重查。
+# 有缺的先等 PREFLIGHT_WAIT 秒（探测站 2 分钟测一次）；之后缺的自动排除、升通过的，不拖累别的机器。
+# 一台都没通过时像是探测站的问题：等满 10 分钟暂停交值班，不排除任何一台
 probe_preflight() {
-  local t ids unknown scope
+  local t ids unknown scope waited
   t="$(now)"; ids="$(cat "$DIR/.targets")"
   : >"$DIR/.before-missing" || return 1
   if ! probe_before preflight "$t" "$ids"; then
@@ -411,20 +419,17 @@ probe_preflight() {
     return 1
   fi
   if [ ! -s "$DIR/.before-missing" ]; then streak_clear PREFLIGHT; return 0; fi
-  [ $((t - $(streak PREFLIGHT "$t"))) -ge 600 ] || return 1
-  if [ ! -s "$DIR/probe-beforepreflight.tsv" ]; then
-    record_hold '升前真连预检等满 10 分钟，没有可用样本' "$(paste -sd, "$DIR/.before-missing")"
+  awk 'FILENAME==ARGV[1] {x[$1]=1; next} !($1 in x)' "$DIR/.before-missing" "$DIR/.targets" >"$DIR/.ready" || return 1
+  waited=$((t - $(streak PREFLIGHT "$t")))
+  if [ ! -s "$DIR/.ready" ]; then
+    [ "$waited" -lt 600 ] || record_hold '升前真连预检等满 10 分钟，没有一台整机通过' "$(paste -sd, "$DIR/.before-missing")"
     return 1
   fi
-  # 只把新鲜、明确的整机排除当成探测范围限制。无映射、混合缺样和实测失败共用失联上限。
+  [ "$waited" -ge "$PREFLIGHT_WAIT" ] || return 1
+  # 新鲜、明确的整机排除记 scope；无映射、混合缺样和实测失败记 PROBE_WHY。两种都不占失联上限：不升它们本身没有风险
   unknown="$(awk 'FILENAME==ARGV[1] {x[$1]=1; next} !($1 in x)' "$DIR/.before-excluded" "$DIR/.before-missing")" || return 1
   scope="$(cat "$DIR/.before-excluded")" || return 1
-  awk 'FILENAME==ARGV[1] {x[$1]=1; next} !($1 in x)' "$DIR/.before-missing" "$DIR/.targets" >"$DIR/.ready" || return 1
-  if [ ! -s "$DIR/.ready" ]; then
-    record_hold '升前真连预检没有整机通过' "$(paste -sd, "$DIR/.before-missing")"
-    return 1
-  fi
-  [ -z "$unknown" ] || skip_auto "$unknown" '升前真连失败或缺样' || return 1
+  [ -z "$unknown" ] || skip_auto "$unknown" "$PROBE_WHY" nocap || return 1
   if [ -n "$scope" ]; then
     skip_apply add "$scope" auto scope || return 1
     skip_log add "$scope" '全部线路被探测站明确排除'
@@ -645,7 +650,7 @@ cmd_start() {
 }
 
 # manual <线程> <版本> <发版序号> <清单 sha256>：点名升级（prod-upgrade.sh apply），服务器 id 从标准输入读（至多 50 台）。
-# 与自动的轮次同一套：同一把锁与变更标记、锁定 pdnd-dist、tick 下发并等结局、健康闸判，只有一步，升完绿满 30 分钟收轮。
+# 与自动的轮次同一套：同一把锁与变更标记、锁定 pdnd-dist、tick 下发并等结局、健康闸判，只有一步，升完连续两次有效检查后收轮。
 # 面板发布包里的节点端与计划锁定的（版本、序号、清单摘要）不一样就退出码 8、什么都不动：不擅自换版。
 # 失败过的序号不拦（人当场点的名，计划里写明风险）；收 ok 不写 last.env（其余服务器照常由自动的轮次升）
 cmd_manual() {
@@ -668,7 +673,7 @@ cmd_manual() {
 # open_round <线程> <auto|manual> <重试原因> [<版本> <序号> <清单 sha256>]：开一轮（锁定 pdnd-dist）。给了后三个就核对
 # 面板发布包里的节点端是不是这一版（持着两把锁、拷包之前），不是退出码 8
 open_round() {
-  local thread="$1" kind="$2" retry="$3" man serial version fails points sha
+  local thread="$1" kind="$2" retry="$3" man serial version fails sha
   [[ "$thread" =~ ^[A-Za-z0-9._:/-]*$ ]] || die "线程不合规" 64
   retry="$(printf '%s' "$retry" | tr -d '\n\t=' | cut -c1-300)"
   install -d -m 0755 "$DIR"
@@ -692,8 +697,6 @@ open_round() {
     [ "$version $serial $sha" = "$4 $5 $6" ] \
       || die "面板发布包里的节点端变了：计划锁定的是 $4（发版序号 $5），现在是 $version（发版序号 $serial$([ "$serial" != "$5" ] || echo '，同一份节点端源码重新编的')）。什么都没动：重新出计划确认" 8
   fi
-  points="$(base_points "$(now)")"
-  [ "$points" -ge "$BASE_POINTS" ] || die "基线还在攒：最近 30 分钟只有 $points 个取样点（要 $BASE_POINTS 个），$(( BASE_POINTS - points + 1 )) 分钟后再开" 7
   fails=0
   [ ! -f "$DIR/failed-serials" ] || fails="$(awk -F '\t' -v s="$serial" '$1 == s' "$DIR/failed-serials" | wc -l)"
   if [ "$kind" = manual ]; then :
@@ -740,9 +743,9 @@ cmd_wave() {
   [ ! -f "$FREEZE" ] || die "冻结中（冻结号 $(kv "$FREEZE" id)），不开新的一步" 6
   ! held || die "健康闸判坏或暂停着，不开新的一步"
   t="$(now)"
-  # 基线：每台最近 30 分钟样本的平均（缺数据的不算），在跑的节点与在线机器取最新一点。取样点不够就不开
+  # 基线：每台最近 30 分钟里有的样本的平均（缺数据的不算），在跑的节点与在线机器取最新一点。不设取样点门槛：
+  # tick 先取样再推进，至少有这一分钟的一点；只用来判软的两项与在跑节点是否减少
   points="$(base_points "$t")"
-  [ "$points" -ge "$BASE_POINTS" ] || die "基线还在攒：最近 30 分钟只有 $points 个取样点（要 $BASE_POINTS 个），$(( BASE_POINTS - points + 1 )) 分钟后再开" 7
   : >"$DIR/.before-missing"
   probe_before "$n" "$t" "$ids" || die "升前探测基线查询失败" 8
   if [ -n "$(probe_base)" ] && [ -s "$DIR/.before-missing" ]; then
@@ -898,8 +901,11 @@ cmd_end() {
   # 记录：一轮一行（Tab 分隔，留最近 200 行）：收轮时刻 开轮时刻 auto|manual|catchup 版本 序号 ok|failed 线程 点名或升过的服务器（逗号分隔） 原因
   # 实际升了（装好的时刻 id:epoch，逗号分隔） 还在新版（id:epoch） 退回了（id） 没升（id）：后四列见 round_outcome。
   # prod-upgrade.sh 的 status、resume 读它（「继续上次没完成的」）
-  local outcome
+  local outcome unverified
   outcome="$(round_outcome)"
+  unverified="$(kv "$DIR/round.env" UNVERIFIED)"
+  # 仅缺样时追加第 14 列，保留原有列号。
+  [ -z "$unverified" ] || outcome+=$'\t'"$unverified"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "$(kv "$DIR/round.env" STARTED)" "$(kv "$DIR/round.env" KIND | sed 's/^$/auto/')" \
     "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" SERIAL)" "$how" "$(kv "$DIR/round.env" THREAD)" \
     "$(cat "$DIR/manual-ids" "$DIR"/wave[0-9] 2>/dev/null | grep -E "$UUID_RE" | awk '!seen[$0]++' | paste -sd, -)" \
@@ -987,7 +993,7 @@ manifest() {
 # 暂不升名单里的不算
 candidates() { awk -F '\t' -v v="$1" '$3 == "online" && $7 == "available" && $8 == v && $5 + 0 > 0 { print $1 }' "$DIR/.servers" | skip_filter; }
 
-# 没有轮次时：发布包里的节点端有服务器可升就开一轮（夜里等；面板的变更没完、取样不够由 cmd_start 拒，下一分钟再试）。
+# 没有轮次时：发布包里的节点端有服务器可升就开一轮（夜里等；面板的变更没完由 cmd_start 拒，下一分钟再试）。
 # 失败过的序号不自己开（失败一次的由值班查明后 round-start --retry，两次的等新版）；这个序号已经升过一轮的不再开
 # （之后上线的服务器等下一个节点端版本，或接入时就装当前版）；查过没有可升的，同一个序号一小时内不再查
 #--- 轮次脚本随面板发布包走（审查第三批：开轮前的就绪条件）---
@@ -1028,33 +1034,44 @@ auto_start() {
   m="$(manifest)" || return 0
   serial="${m%%$'\t'*}" version="${m#*$'\t'}"
   [ ! -f "$DIR/failed-serials" ] || ! awk -F '\t' -v s="$serial" '$1 == s { f = 1 } END { exit !f }' "$DIR/failed-serials" || return 0
-  # 这个序号升过一轮了：只看有没有恢复了的要补升
-  if [ "$(kv "$DIR/last.env" SERIAL)" = "$serial" ]; then catchup_start "$version"; return 0; fi
+  # 这个序号升过一轮了：只看有没有恢复了、重新上线的要补升
+  if [ "$(kv "$DIR/last.env" SERIAL)" = "$serial" ]; then catchup_start "$version" "$serial"; return 0; fi
   if [ "$(kv "$DIR/idle.env" SERIAL)" = "$serial" ] && [ $(( $(now) - $(kv "$DIR/idle.env" AT) )) -lt 3600 ]; then return 0; fi
   fleet_servers || return 0
   if [ -z "$(candidates "$version")" ]; then kv_set "$DIR/idle.env" "SERIAL=$serial" "AT=$(now)"; return 0; fi
   out="$(cmd_start auto 2>&1)" || rc=$?
-  # 面板的变更没完（6）、取样不够（7）是等，不打
-  [ "$rc" = 6 ] || [ "$rc" = 7 ] || echo "推进：${out:-开轮退出码 $rc}"
+  # 面板的变更没完（6）是等，不打
+  [ "$rc" = 6 ] || echo "推进：${out:-开轮退出码 $rc}"
 }
 
-# catchup_start <版本>：自动放开的（catchup-ids）里现在能升的开一次补升；不能升的（已是这一版、不在线）留着等下次
+# attempted <序号>：这个序号的各轮里发过升级的服务器（history.tsv：第 8 列名单减去第 13 列「没升」；没有第 13 列的旧记录
+# 整个名单都算发过，不重试）。发过的不论结局都不自动补：没升成的由值班处理，退回的不再升
+attempted() {
+  [ -f "$DIR/history.tsv" ] || return 0
+  awk -F '\t' -v s="$1" '$5 == s {
+    split("", nu); m = split($13, b, ","); for (i = 1; i <= m; i++) nu[b[i]] = 1
+    n = split($8, a, ","); for (i = 1; i <= n; i++) if (a[i] != "" && !(a[i] in nu)) print a[i] }' "$DIR/history.tsv" | sort -u
+}
+
+# catchup_start <版本> <序号>：这个序号的轮次收过之后，在线、可升、不在暂不升名单里、这个序号还没发过的服务器（自动放开的、
+# 收轮以后才上线的）开一次补升；没有就等下一分钟。catchup-ids 只留着给 status 看，已是这一版的移出
 catchup_start() {
   local ids rc=0 out
-  [ -s "$DIR/catchup-ids" ] || return 0
   fleet_servers || return 0
-  ids="$(candidates "$1" | grep -xF -f "$DIR/catchup-ids" || true)"
+  ids="$(candidates "$1" | grep -vxF -f <(attempted "$2"; echo x) || true)"
   # 已经是这一版的不用补
-  awk -F '\t' -v v="$1" '$4 == v { print $1 }' "$DIR/.servers" >"$DIR/.uptodate"
-  grep -vxF -f <(cat "$DIR/.uptodate"; echo x) "$DIR/catchup-ids" >"$DIR/catchup-ids.tmp" || true
-  mv -f -- "$DIR/catchup-ids.tmp" "$DIR/catchup-ids"
+  if [ -s "$DIR/catchup-ids" ]; then
+    awk -F '\t' -v v="$1" '$4 == v { print $1 }' "$DIR/.servers" >"$DIR/.uptodate"
+    grep -vxF -f <(cat "$DIR/.uptodate"; echo x) "$DIR/catchup-ids" >"$DIR/catchup-ids.tmp" || true
+    mv -f -- "$DIR/catchup-ids.tmp" "$DIR/catchup-ids"
+  fi
   [ -n "$ids" ] || return 0
   out="$(MANUAL_IDS="$ids" open_round auto catchup "" 2>&1)" || rc=$?
-  if [ "$rc" = 0 ]; then
+  if [ "$rc" = 0 ] && [ -f "$DIR/catchup-ids" ]; then
     grep -vxF -f <(printf '%s\n' "$ids") "$DIR/catchup-ids" >"$DIR/catchup-ids.tmp" || true
     mv -f -- "$DIR/catchup-ids.tmp" "$DIR/catchup-ids"
   fi
-  [ "$rc" = 6 ] || [ "$rc" = 7 ] || echo "推进：${out:-补升开轮退出码 $rc}"
+  [ "$rc" = 6 ] || echo "推进：${out:-补升开轮退出码 $rc}"
 }
 
 # 第 1 步的一台：固定试点（$DIR/pilot-ids，一行一个服务器 id，按顺序取第一台能升的；node-upgrade.sh 照运维项目的 NODE_PILOT_IDS 写）；没有就挑覆盖
@@ -1082,37 +1099,6 @@ FROM servers s WHERE s.deleted_at IS NULL AND s.status = 'ready' /* coverage */"
       }
       if (best != "") print best
     }'
-}
-
-# 第 3 步留下不升的：每个权限组（node_pool_members）在第 3 步之后要还剩一台在线、不是这一版、不在这一步里的服务器，这样晚高峰里
-# 新版出了毛病，每组的用户还连得上一台旧版。已经有这样一台的组不用留；组里的服务器都升过了或都离线的留不了。
-# 贪心挑：每次留能顾到最多还没顾到的组的那台（一样多取 id 小的），直到每组都顾到
-holdback() { # <版本> <这一步的 id 文件> → 留下的 id，一行一个；查询出错返回 1（不能当成没有权限组而全升）
-  psql_ro "SELECT DISTINCT m.pool_id, n.server_id FROM node_pool_members m JOIN nodes n ON n.id = m.node_id
-WHERE n.deleted_at IS NULL AND n.serving_status = 'active' AND n.server_id IS NOT NULL /* pools */" >"$DIR/.pools" || return 1
-  skip_ids >"$DIR/.holdback-skip" || return 1
-  awk -F '\t' -v v="$1" '
-    FILENAME == ARGV[1] { skip[$1] = 1; next }
-    FILENAME == ARGV[2] { if ($3 == "online" && $4 != v && !($1 in skip)) old[$1] = 1; next }
-    FILENAME == ARGV[3] { want[$1] = 1; next }
-    NF >= 2 { mem[$1, $2] = 1; pools[$1] = 1; srv[$2] = 1 }
-    END {
-      for (p in pools) {
-        ok = 0; has = 0
-        for (s in srv) if ((p, s) in mem) { if ((s in old) && !(s in want)) ok = 1; if (s in want) has = 1 }
-        if (!ok && has) need[p] = 1
-      }
-      while (1) {
-        best = ""; bn = 0
-        for (s in want) if (!(s in picked)) {
-          c = 0; for (p in need) if ((p, s) in mem) c++
-          if (c > bn || (c == bn && c > 0 && s < best)) { best = s; bn = c }
-        }
-        if (bn == 0) break
-        picked[best] = 1; print best
-        for (p in need) if ((p, best) in mem) delete need[p]
-      }
-    }' "$DIR/.holdback-skip" "$DIR/.servers" "$2" "$DIR/.pools"
 }
 
 # drive_send <n>：第 n 步还没下发的发出去，一次至多 SEND_BATCH 台，还有没发的返回 3。sent<n>.tsv 一行一台「id Tab sent|skip|no:<原因码>」，后写的算数。
@@ -1170,12 +1156,15 @@ drive_send() {
       return 3
     fi
     streak_clear MEM
-    rc=0; bash "$SELF" lease node-wave 25 "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" THREAD)" >/dev/null 2>"$DIR/.fleet.err" || rc=$?
+    # 变更标记只在下发这几秒拿着（5 分钟到期兜底：进程在中途没了也不会久挡面板）；发完马上放，等结局时不挡面板升级。
+    # pdnd-dist 由轮次锁定（包锁），面板中途升级换不了这一轮在发的包
+    rc=0; bash "$SELF" lease node-wave 5 "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" THREAD)" >/dev/null 2>"$DIR/.fleet.err" || rc=$?
     if [ "$rc" = 6 ]; then echo "推进：第 $n 步这一分钟不接着发（$(ferr)）"; return 3; fi
     [ "$rc" = 0 ] || { drive_hold "拿不到变更标记（node-round.sh lease 退出码 $rc：$(ferr)）"; return 0; }
     mapfile -t ids < <(printf '%s\n' "$todo" | head -n "$SEND_BATCH")
-    printf '%s\n' "${ids[@]}" >"$DIR/sending.tmp" && mv -f -- "$DIR/sending.tmp" "$DIR/sending" || return 3
+    printf '%s\n' "${ids[@]}" >"$DIR/sending.tmp" && mv -f -- "$DIR/sending.tmp" "$DIR/sending" || { cmd_unlease; return 3; }
     rc=0; out="$(fleet upgrade "${ids[@]}" 2>"$DIR/.fleet.err")" || rc=$?
+    cmd_unlease
     if [ "$rc" = 4 ]; then
       rm -f -- "$DIR/sending"
       # 面板没在跑或正在重启：下一分钟再发，连着 5 分钟发不出去才暂停
@@ -1195,8 +1184,20 @@ drive_send() {
       && { drive_hold "第 $n 步：面板的回应里少了几台（$(awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' "$DIR/sent$n.tsv" <(printf '%s\n' "${ids[@]}") | names)）"; return 0; }
   fi
   refused="$(awk -F '\t' '{ s[$1] = $2 } END { for (i in s) if (s[i] ~ /^no:/) print i "\t" substr(s[i], 4) }' "$DIR/sent$n.tsv")"
-  [ -z "$refused" ] || drive_hold "第 $n 步有 $(printf '%s\n' "$refused" | wc -l) 台没下发（$(printf '%s\n' "$refused" | awk -F '\t' '{ printf "%s%s %s", (k++ ? "、" : ""), substr($1, 1, 8), $2 }')）" \
-    "$(printf '%s\n' "$refused" | cut -f1 | paste -sd, -)"
+  # 单台被拒（没连着、没就绪、有一次没结束等）：自动排除这一台、这一步不再等它，恢复后补升；发布包级的原因（每台都会被拒）
+  # 与点名升级照旧暂停交值班。排除超过上限也暂停（skip_auto）
+  if [ -n "$refused" ]; then
+    local id code
+    if [ "$kind" = manual ] || awk -F '\t' '$2 ~ /^(manifest_missing|signature_missing|manifest_invalid|binary_mismatch)$/ { f = 1 } END { exit !f }' <<<"$refused"; then
+      drive_hold "第 $n 步有 $(printf '%s\n' "$refused" | wc -l) 台没下发（$(printf '%s\n' "$refused" | awk -F '\t' '{ printf "%s%s %s", (k++ ? "、" : ""), substr($1, 1, 8), $2 }')）" \
+        "$(printf '%s\n' "$refused" | cut -f1 | paste -sd, -)"
+    else
+      while IFS=$'\t' read -r id code; do
+        skip_auto "$id" "下发被拒：$code" || return 0
+        printf '%s\tskip\n' "$id" >>"$DIR/sent$n.tsv"
+      done <<<"$refused"
+    fi
+  fi
   # 这一步还有没发的：这一分钟不看结局
   if [ -n "$(awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' "$DIR/sent$n.tsv" "$DIR/wave$n")" ]; then
     echo "推进：第 $n 步已发 $(cut -f1 "$DIR/sent$n.tsv" | sort -u | wc -l)/$(grep -c . "$DIR/wave$n") 台，下一分钟接着发"; return 3
@@ -1255,9 +1256,17 @@ hold_bad() {
     "$(printf '%s\n' "$bad" | cut -f2 | paste -sd, -)"
 }
 
-# drive_wait <n>：等第 n 步发出去的每台的结局（servers 的最近一次升级）。都成功就记升完、放标记；有没成的、等太久的暂停
+# drive_wait <n>：等第 n 步发出去的每台的结局（servers 的最近一次升级）。都成功就记升完；有没成的、等太久的暂停。
+# 自动的轮次这一步一台都没发出去（都被排除或已是最新）：退回上一步，下一分钟重挑（试点那一步不能空着过去）；
+# 点名升级与补升照名单，没发出去的就当这一步升完，检查两次后收轮
 drive_wait() {
   local n=$1 res pending
+  if [ "$(kv "$DIR/round.env" KIND)" != manual ] && [ "$(kv "$DIR/round.env" KIND)" != catchup ] && ! awk -F '\t' '{ s[$1] = $2 } END { for (i in s) if (s[i] == "sent") f = 1; exit !f }' "$DIR/sent$n.tsv"; then
+    rm -f -- "$DIR/wave$n" "$DIR/sent$n.tsv" "$DIR/base$n.tsv" "$DIR/probe-before$n.tsv"
+    kv_set "$DIR/round.env" "WAVE=$((n - 1))" "WAVE${n}_AT=" "WAVE${n}_SENT=" "WAVE${n}_DONE="
+    echo "推进：第 $n 步一台都没发出去，下一分钟重挑"
+    return 0
+  fi
   res="$(wave_res "$n")"
   ! hold_bad "$n" "$res" || return 0
   pending="$(printf '%s\n' "$res" | awk -F '\t' '$1 == "pending" { print $2 }')"
@@ -1268,36 +1277,39 @@ drive_wait() {
     return 0
   fi
   ( cmd_wave_done "$n" ) || return 0
-  bash "$SELF" unlease >/dev/null 2>&1 || true
+  # 上一版脚本开的一步拿着 25 分钟的标记等结局：升完就放（只删 node-wave）
+  cmd_unlease
 }
 
-# drive_wave <n> <id 文件>：拿变更标记（面板升级在跑就下一分钟再试）、记这一步与基线（取样不够下一分钟再试）、下发
+# drive_wave <n> <id 文件>：记这一步与基线、下发。变更标记只在 drive_send 调 fleet upgrade 时拿
 drive_wave() {
-  local n=$1 rc=0 f=$2 down flap
-  # 自动的轮次下发前看可达性：持续不可达的自动排除，掉过线的这一步先不升（点名升级、补升照名单发）
-  case "$(kv "$DIR/round.env" KIND)" in manual | catchup) ;; *)
-    reach_split "$n" "$2" >"$DIR/.reach"
+  local n=$1 rc=0 f=$2 down kind
+  kind="$(kv "$DIR/round.env" KIND)"
+  # 自动的轮次与补升下发前看可达性：最近掉过线的自动排除（恢复后补升），不拖累别的；点名升级照名单发
+  if [ "$kind" != manual ]; then
+    reach_split "$2" >"$DIR/.reach"
     down="$(awk -F '\t' '$2 == "down" { print $1 }' "$DIR/.reach")"
     [ -z "$down" ] || skip_auto "$down" || return 0
-    flap="$(awk -F '\t' '$2 == "flap" { print $1 }' "$DIR/.reach")"
-    [ -z "$flap" ] || echo "推进：第 $n 步先不升 $(printf '%s\n' "$flap" | names)（最近 30 分钟掉过线）"
     awk -F '\t' '$2 == "ok" { print $1 }' "$DIR/.reach" >"$DIR/.reach-ok"
     [ -s "$DIR/.reach-ok" ] || { echo "推进：第 $n 步这一分钟没有稳定在线的服务器可升"; return 0; }
-    f="$DIR/.reach-ok" ;;
-  esac
-  bash "$SELF" lease node-wave 25 "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" THREAD)" >/dev/null 2>"$DIR/.fleet.err" || rc=$?
-  if [ "$rc" = 6 ]; then echo "推进：第 $n 步这一分钟不开（$(ferr)）"; return 0; fi
-  [ "$rc" = 0 ] || { drive_hold "拿不到变更标记（node-round.sh lease 退出码 $rc：$(ferr)）"; return 0; }
+    f="$DIR/.reach-ok"
+  fi
   # 下发记录先建好再记这一步：记下 WAVE=n 之后被打断时，下一分钟凭它接着发，不会把没发的一步当成发完
   : >"$DIR/sent$n.tsv"
   rc=0; ( cmd_wave "$n" ) <"$f" >"$DIR/.wave.out" 2>&1 || rc=$?
   if [ "$rc" != 0 ]; then
     rm -f -- "$DIR/sent$n.tsv"
-    bash "$SELF" unlease >/dev/null 2>&1 || true
-    if [ "$rc" = 8 ]; then
-      local t; t="$(now)"
+    if [ "$rc" = 8 ] && [ -s "$DIR/.before-missing" ]; then
+      local t miss; t="$(now)"
       echo "推进：第 $n 步等待探测站加测：$(cat "$DIR/.wave.out")"
-      if [ $((t - $(streak PROBE "$t"))) -ge 600 ]; then
+      miss="$(grep -xF -f "$DIR/.before-missing" "$f" || true)"
+      if [ "$kind" != manual ] && [ -n "$miss" ] && [ "$(grep -c . "$f")" -gt "$(grep -c . <<<"$miss")" ] \
+        && [ $((t - $(streak PROBE "$t"))) -ge "$PREFLIGHT_WAIT" ]; then
+        # 缺样的单独排除（不占失联上限），别的下一分钟照升
+        skip_auto "$miss" "$PROBE_WHY" nocap || return 0
+        [ "$kind" != catchup ] || { grep -vxF -f <(printf '%s\n' "$miss") "$DIR/manual-ids" >"$DIR/manual-ids.tmp" || true; mv -f -- "$DIR/manual-ids.tmp" "$DIR/manual-ids"; }
+        streak_clear PROBE
+      elif [ $((t - $(streak PROBE "$t"))) -ge 600 ]; then
         drive_hold "第 $n 步等待真连已满 10 分钟：$(cat "$DIR/.wave.out")" "$(paste -sd, "$DIR/.before-missing")"
       fi
     elif [ "$rc" != 7 ] && [ "$rc" != 6 ]; then
@@ -1310,11 +1322,18 @@ drive_wave() {
   drive_send "$n" || true
 }
 
+# end_ok：收轮（面板升级占着锁就下一分钟再收）
+end_ok() {
+  local rc=0
+  ( END_WAIT=0 cmd_end ok ) >"$DIR/.wave.out" 2>&1 || rc=$?
+  echo "推进：${1:+$1，}$(tr '\n' ' ' <"$DIR/.wave.out")"
+}
+
 cmd_drive() {
   [ -x "$PANDORA" ] && [ -f "$DIR/round.env" ] && ! held || return 0
-  local wave ver rc=0 want done_n total kind
-  wave="$(kv "$DIR/round.env" WAVE)"; ver="$(kv "$DIR/round.env" VERSION)"
-  # 这一步还没升完：没发完的接着发，发完的等结局
+  local wave ver rc=0 kind
+  wave="$(kv "$DIR/round.env" WAVE)"; ver="$(kv "$DIR/round.env" VERSION)"; kind="$(kv "$DIR/round.env" KIND)"
+  # 这一步还没升完：没发完的接着发，发完的等结局（上一版脚本开的、在途的第 3 步也走这里：已发的不重发，等结局）
   if [ "$wave" != 0 ] && [ -z "$(kv "$DIR/round.env" "WAVE${wave}_DONE")" ]; then
     # 没有下发记录（上一版脚本开的这一步没升完，或记录丢了）：发了哪几台说不准，不能当成发完
     [ -f "$DIR/sent$wave.tsv" ] || { drive_hold "第 $wave 步没有下发记录（上一版脚本开的这一步没升完，或中途被打断）：用 prod-upgrade.sh status 核对这一步的服务器，跑 round-stop 后交 xiaobai"; return 0; }
@@ -1326,11 +1345,9 @@ cmd_drive() {
     return 0
   fi
   [ ! -e "$DIR/dist-invalid" ] || { drive_hold "面板升级换节点升级包时中途失败过，pdnd-dist 是哪一版说不准：跑 round-stop 后交 xiaobai"; return 0; }
-  # 到没到点：第 1、2、4 步升完后健康闸连续绿满 30 分钟；第 3 步升完再盯 24 小时。开轮（第 0 步）马上开第 1 步
+  # 到没到点：每一步升完后连续 STEP_GREEN 次有效检查。开轮（第 0 步）马上开第 1 步
   if [ "$wave" != 0 ]; then
-    [ "$(kv "$DIR/gate.env" VERDICT)" = ok ] || return 0
-    if [ "$wave" = 3 ]; then [ $(( $(now) - $(kv "$DIR/round.env" WAVE3_DONE) )) -ge "$WATCH_SECONDS" ] || return 0
-    else [ "$(kv "$DIR/round.env" GREEN)" -ge "$STEP_GREEN" ] || return 0; fi
+    [ "$(kv "$DIR/gate.env" VERDICT)" = ok ] && [ "$(kv "$DIR/round.env" GREEN)" -ge "$STEP_GREEN" ] || return 0
   fi
   fleet_servers || rc=$?
   if [ "$rc" != 0 ]; then [ "$rc" = 4 ] || drive_hold "读不出服务器列表（pandora fleet servers 退出码 $rc：$(ferr)）"; return 0; fi
@@ -1340,48 +1357,41 @@ cmd_drive() {
     return 0
   fi
   awk -F '\t' -v v="$ver" '$3 == "online" && $7 == "available" && $8 == v { print $1 }' "$DIR/.servers" | skip_filter >"$DIR/.targets"
-  kind="$(kv "$DIR/round.env" KIND)"
-  # 点名升级：只有一步，就是开轮时记下的名单（不经 .targets、.next，免得名单丢了时拿上一轮的发），升完绿满 30 分钟收轮
-  if { [ "$kind" = manual ] || [ "$kind" = catchup ]; } && [ "$wave" = 0 ]; then
+  # 点名升级与补升：只有一步，就是开轮时记下的名单（不经 .targets、.next，免得名单丢了时拿上一轮的发），升完连续两次有效检查收轮
+  if [ "$kind" = manual ] || [ "$kind" = catchup ]; then
+    [ "$wave" = 0 ] || { end_ok; return 0; }
     # 补升照「节点先不动」：暂停着就不发（点名升级不受挡）
     [ "$kind" != catchup ] || [ ! -f "$DIR/pause.env" ] || return 0
+    if [ "$kind" = catchup ]; then
+      skip_filter <"$DIR/manual-ids" >"$DIR/manual-ids.tmp" || true; mv -f -- "$DIR/manual-ids.tmp" "$DIR/manual-ids"
+    fi
+    if [ "$kind" = catchup ] && [ ! -s "$DIR/manual-ids" ]; then end_ok '补升的服务器都被排除了，没有可升的'; return 0; fi
     [ -s "$DIR/manual-ids" ] && ! grep -vEq "$UUID_RE" "$DIR/manual-ids" \
       || { drive_hold "点名升级的名单（manual-ids）丢了或不对：什么都没发，跑 round-stop 后重新出计划"; return 0; }
     daytime || return 0
     drive_wave 1 "$DIR/manual-ids"
     return 0
   fi
-  # 第 4 步绿满、点名升级那一步绿满、或没有可升的了：收轮（面板升级占着锁就下一分钟再收；夜里照收，不动节点）
-  if [ "$wave" = 4 ] || [ ! -s "$DIR/.targets" ] || { { [ "$kind" = manual ] || [ "$kind" = catchup ]; } && [ "$wave" != 0 ]; }; then
+  # 没有可升的了、第 4 步检查过了、或夜里第 2 步以后：收轮（夜里不动节点，晚上线的由白天的补升升）
+  if [ "$wave" = 4 ] || [ ! -s "$DIR/.targets" ] || { [ "$wave" -ge 2 ] && ! daytime; }; then
     [ "$wave" != 0 ] || kv_set "$DIR/idle.env" "SERIAL=$(kv "$DIR/round.env" SERIAL)" "AT=$(now)"
-    rc=0; ( END_WAIT=0 cmd_end ok ) >"$DIR/.wave.out" 2>&1 || rc=$?
-    echo "推进：$(tr '\n' ' ' <"$DIR/.wave.out")"
-    return 0
+    end_ok; return 0
   fi
   daytime || return 0
-  # 「节点先不动」（pause）：自动的轮次不开新的一步，已升的照判；点名升级不受它挡
-  [ "$kind" = manual ] || [ ! -f "$DIR/pause.env" ] || return 0
-  # 固定试点不能被其他机器替换；点名和补升在上面已按原名单处理。
-  if [ -n "$(probe_base)" ] && ! { [ "$wave" = 0 ] && [ -s "$DIR/pilot-ids" ] && grep -qxF -f "$DIR/pilot-ids" "$DIR/.targets"; }; then
-    probe_preflight || return 0
+  # 「节点先不动」（pause）：自动的轮次不开新的一步，已升的照判
+  [ ! -f "$DIR/pause.env" ] || return 0
+  # 选批前查全部候选的升前真连（试点也查）：缺的等一会儿，再单独排除，不拖累别的
+  if [ -n "$(probe_base)" ]; then probe_preflight || return 0; fi
+  if [ "$wave" = 0 ]; then
+    pick_first "$ver" >"$DIR/.next" || { drive_hold "读不出服务器的协议与在线用户（挑第 1 步用）"; return 0; }
+    if [ ! -s "$DIR/.next" ]; then
+      kv_set "$DIR/idle.env" "SERIAL=$(kv "$DIR/round.env" SERIAL)" "AT=$(now)"
+      end_ok '挑不出第 1 步的服务器（能升、在线、有在跑节点的一台都没有）'; return 0
+    fi
+  else
+    # 试点过了：其余在线可升的一次全升（每分钟至多 SEND_BATCH 台）；之后几步只给这期间新上线的
+    cp -- "$DIR/.targets" "$DIR/.next"
   fi
-  case "$wave" in
-    0) pick_first "$ver" >"$DIR/.next" || { drive_hold "读不出服务器的协议与在线用户（挑第 1 步用）"; return 0; }
-       if [ ! -s "$DIR/.next" ]; then
-         kv_set "$DIR/idle.env" "SERIAL=$(kv "$DIR/round.env" SERIAL)" "AT=$(now)"
-         rc=0; ( END_WAIT=0 cmd_end ok ) >"$DIR/.wave.out" 2>&1 || rc=$?
-         echo "推进：挑不出第 1 步的服务器（能升、在线、有在跑节点的一台都没有），收轮"
-         return 0
-       fi ;;
-    1) done_n="$(grep -c . "$DIR/wave1" || true)"; total=$(( done_n + $(grep -c . "$DIR/.targets") ))
-       want=$(( (total + 9) / 10 - done_n )); (( want >= 1 )) || want=1
-       head -n "$want" "$DIR/.targets" >"$DIR/.next" ;;
-    2) holdback "$ver" "$DIR/.targets" >"$DIR/.keep" || { drive_hold "读不出权限组里有哪些服务器（第 3 步要每组留一台旧版）"; return 0; }
-       grep -vxF -f "$DIR/.keep" "$DIR/.targets" >"$DIR/.next" || true
-       [ ! -s "$DIR/.keep" ] || echo "推进：留 $(grep -c . "$DIR/.keep") 台旧版过晚高峰（每个权限组一台，第 4 步再升）：$(names <"$DIR/.keep")"
-       [ -s "$DIR/.next" ] || { drive_hold "第 3 步要升的服务器全被留下了（每个权限组都只剩这几台）：交 xiaobai 看要不要照旧全升"; return 0; } ;;
-    3) cp -- "$DIR/.targets" "$DIR/.next" ;;
-  esac
   drive_wave $((wave + 1)) "$DIR/.next"
 }
 
@@ -1436,7 +1446,7 @@ cmd_tick() {
   ! old_round || return 0
   round_lock
   [ -f "$DIR/round.env" ] || return 0
-  local wave green prev verdict bad="" hold="" problems="" checked="" due="" i at done wat="" wdone="" bad_ids hold_ids hold_sample hold_panel
+  local wave green prev verdict bad="" hold="" problems="" unverified="" checked="" due="" i at done wat="" wdone="" bad_ids hold_ids hold_sample hold_panel
   wave="$(kv "$DIR/round.env" WAVE)"; green="$(kv "$DIR/round.env" GREEN)"
   bad_ids="$(kv "$DIR/round.env" BAD_IDS)"; hold_ids="$(kv "$DIR/round.env" HOLD_IDS)"; hold_sample="$(kv "$DIR/round.env" HOLD_SAMPLE)"
   # 旧判据可能只凭两台失联就判坏，不能沿用它自动登记失败或派发退回。
@@ -1537,11 +1547,12 @@ cmd_tick() {
       function small(w, id) { return ((w, id, 1) in bv) && bv[w, id, 1] != "-" && bv[w, id, 1] + 0 < min[1] }
       # probe_bad <服务器> <步>：它名下某个节点在这一步开始时记下的「升前 3 小时内连通过」里、升完后最近两次都连不通
       function probe_bad(id, w,   nn, nm, j, k, x, f1, f2, a1, a2, ref) {
-        confirmed = missing = 0
+        confirmed = missing = had = 0
         nn = split(substr(pn[id], 2), nm, "\t")
         for (j = 1; j <= nn; j++) {
           x = nm[j]; f1 = f2 = -1; a1 = a2 = 0
           if (!((w, x) in pbefore)) continue
+          had++
           for (k = 1; k <= pc[x]; k++) {
             if (pt[x, k] > wd[w]) {
               if (pt[x, k] > a1) { a2 = a1; f2 = f1; a1 = pt[x, k]; f1 = po[x, k] }
@@ -1582,8 +1593,12 @@ cmd_tick() {
         }
         x = probe_bad(id,w)
         if (x != "") print "B\t" id "\t探测站经节点「" x "」连不通：" (confirmed ? "同轮旧版正常" : "探测站或旧版对照未通过") "\t" (hard == "" && confirmed && drops == 2 ? "crash" : "lost")
-        else if (missing) print (t-wd[w] > 360 ? "B" : "P") "\t" id "\t真连样本不足\tlost"
-      }')"
+        # 升完 6 分钟还没有真连结果：试点那一步（第 1 步）照旧暂停，试点必须有真连证据；之后几步只记 UNVERIFIED，不拖累别的
+        else if (missing) { if (t-wd[w] <= 360) print "P\t" id "\t真连样本不足\tlost"; else if (w == 1) print "B\t" id "\t真连样本不足\tlost"; else uw[id] = w }
+        else if (had) okw[w] = 1
+      }
+      # 缺样只在同一步里有别的服务器真连实际通过时才不拦（UNVERIFIED）；整批都缺样不能当成功，照旧暂停
+      END { for (id in uw) if (okw[uw[id]]) print "U\t" id; else print "B\t" id "\t真连样本不足（这一步没有一台真连成功）\tlost" }')"
     printf '%s\n' "$out" | awk -F '\t' '$1 == "S" { print $2 "\t" $3 "\t" $4 }' >"$DIR/strikes.tsv.tmp"
     mv -f -- "$DIR/strikes.tsv.tmp" "$DIR/strikes.tsv"; chmod 0644 "$DIR/strikes.tsv"
     # 数量下降也可能是停用、证书或端口冲突。先查本轮成功任务、当前摘要和明确的启动错误。
@@ -1610,6 +1625,7 @@ cmd_tick() {
     # 单台失联的暂停另记（HOLD_LOST）：resume 只解除，不进 EXEMPT，影响用户的两项之后照判
     hold_lost="$(printf '%s\n' "$out" | awk -F '\t' '$1 == "B" && $4 == "lost" && !seen[$2]++ {print $2}' | paste -sd, -)"
     hold_sample=''
+    unverified="$(printf '%s\n' "$out" | awk -F '\t' '$1 == "U" && !seen[$2]++ {print $2}' | paste -sd, -)"
     problems="$(printf '%s\n' "$out" | awk -F '\t' '$1 == "B" || $1 == "H" { printf "%s%s：%s", (n++ ? "；" : ""), substr($2, 1, 8), $3 }')"
     verdict=ok
     if grep -q $'^P\t' <<<"$out"; then verdict=paused; green=0; fi
@@ -1634,14 +1650,13 @@ cmd_tick() {
     ok) green=$((green + 1)) ;;
     bad | hold) green=0 ;;
   esac
-  # 下一步到点的时刻：第 1、2、4 步绿满 30 分钟；第 3 步升完再盯 24 小时
+  # 下一步到点的时刻：连续 STEP_GREEN 次有效检查
   done="$(kv "$DIR/round.env" "WAVE${wave}_DONE")"
   if [ "$verdict" = ok ] && [ -n "$done" ]; then
-    if [ "$wave" != 3 ]; then due=$(( green >= STEP_GREEN ? t : t + (STEP_GREEN - green) * 60 ))
-    else due=$((done + WATCH_SECONDS)); fi
+    due=$(( green >= STEP_GREEN ? t : t + (STEP_GREEN - green) * 60 ))
   fi
   [ "$verdict" != ok ] || problems=""
-  kv_set "$DIR/round.env" "GREEN=$green" "BAD_IDS=$bad_ids" "CONFIRMED=$bad_ids" "HOLD_IDS=$hold_ids" "HOLD_SAMPLE=$hold_sample" "HOLD_PANEL=$hold_panel" "HOLD_LOST=$hold_lost"
+  kv_set "$DIR/round.env" "UNVERIFIED=$(merge_ids "$(kv "$DIR/round.env" UNVERIFIED)" "$unverified")" "GREEN=$green" "BAD_IDS=$bad_ids" "CONFIRMED=$bad_ids" "HOLD_IDS=$hold_ids" "HOLD_SAMPLE=$hold_sample" "HOLD_PANEL=$hold_panel" "HOLD_LOST=$hold_lost"
   kv_set "$DIR/gate.env" "AT=$t" "VERDICT=$verdict" "BAD=$bad_ids" "HOLD=$(merge_ids "$(merge_ids "$(merge_ids "$hold_ids" "$hold_panel")" "$hold_lost")" "$hold_wave")" "PROBLEMS=$problems" \
     "GREEN=$green" "DUE_AT=$due"
   # 刚变坏或刚暂停：马上跑一轮巡检，心跳带上 gate=bad|hold，不等 10 分钟一次的定时器
@@ -1698,6 +1713,7 @@ cmd_status() {
   [ ! -s "$DIR/skip-log.tsv" ] || printf 'SKIP_LOG=%s\n' "$(tail -n 5 "$DIR/skip-log.tsv" | awk -F '\t' '{ print $1 ":" $2 ":" $3 }' | paste -sd, -)"
   # 最近一次收轮（history.tsv 的最后一行）
   [ ! -s "$DIR/history.tsv" ] || tail -n 1 "$DIR/history.tsv" | awk -F '\t' '{ printf "HIST_ENDED=%s\nHIST_STARTED=%s\nHIST_KIND=%s\nHIST_VERSION=%s\nHIST_SERIAL=%s\nHIST_RESULT=%s\nHIST_THREAD=%s\nHIST_IDS=%s\nHIST_WHY=%s\nHIST_INSTALLED=%s\nHIST_STILL_NEW=%s\nHIST_REVERTED=%s\nHIST_NOT_UPGRADED=%s\n", $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13 }'
+  [ ! -s "$DIR/history.tsv" ] || tail -n 1 "$DIR/history.tsv" | awk -F '\t' '$14 != "" { print "HIST_UNVERIFIED=" $14 }'
   if [ ! -f "$DIR/round.env" ]; then echo "ROUND=none"; return 0; fi
   ! old_round || echo "ROUND_OLD=1"
   echo "ROUND=active"

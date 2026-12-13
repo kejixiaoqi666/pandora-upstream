@@ -47,7 +47,7 @@ for ((s = first + 1800; s + MINUTES * 60 <= last; s += EVERY)); do
   sandbox
   # 开轮前 30 分钟逐点喂进去攒基线
   for t in "${TS[@]}"; do [ "$t" -lt $((s - 1800)) ] || [ "$t" -gt "$s" ] || nr "$t" tick >/dev/null; done
-  # 取样有空档（面板重启那几分钟）时开轮会说基线不够：跳过这一段，跟下面记不下这一步一样
+  # 开轮不再要求攒满基线；开不成（别的原因）就跳过这一段，跟下面记不下这一步一样
   if ! nr "$s" start T-replay >/dev/null 2>"$W/err"; then
     echo "跳过 $(TZ=Asia/Shanghai date -d "@$s" '+%m-%d %H:%M')：$(cat "$W/err")"; continue
   fi

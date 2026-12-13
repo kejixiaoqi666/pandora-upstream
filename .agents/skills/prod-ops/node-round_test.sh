@@ -2,7 +2,7 @@
 # node-round.sh 的契约用例：NODE_ROUND_SANDBOX 下造面板机的目录，假 psql.sh 按 $W/rows 答取样（每行：id 在线 在跑节点 在线用户 连接 发送
 # [在线机器数]），NODE_ROUND_NOW 换「现在」，探测站的结果放在 NODE_ROUND_PROBE_DIR/nodes.tsv。
 # 管：变更标记的租约；一直取样（按小时分文件、留 8 天）；开轮锁定 pdnd-dist、失败过一次要 --retry 写明原因、两次不再开；
-# 基线不够 20 个取样点不开步；健康闸只判已升完的步，失联、缺样或对照异常只暂停，程序故障有证据才定向退回。
+# 不要求攒历史取样；健康闸只判已升完的步，失联、缺样或对照异常只暂停，程序故障有证据才定向退回。
 # 面板升级时只有重启的那一段不计数，变更没完时的硬故障先只暂停；收轮 failed 记下序号与原因并换上轮次期间面板带来的新包。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
@@ -83,11 +83,8 @@ T=$((T - 60)); tick
 [ ! -e "$G/samples/h$old.tsv" ] && [ -e "$G/samples/h$(( T / 3600 - 100 )).tsv" ] || fail '2: 只删 8 天前的样本'
 run status && grep -q '^ROUND=none' "$W/out" && grep -q '^SAMPLE_AT=' "$W/out" || fail "2: status 应报取样：$(cat "$W/out")"
 
-# 3. 开轮：取样不够 20 个点不开（12-10 只有 2 个）；锁定 pdnd-dist、记版本与序号；不重复开；面板升级在跑不开
+# 3. 开轮：不要求攒历史取样（用户 12-13 定）；锁定 pdnd-dist、记版本与序号；不重复开；面板升级在跑不开
 rm -rf "$G"; rows "${ALL_OK[@]}"; tick
-rc=0; run start T-x || rc=$?
-[ "$rc" = 7 ] && grep -q '基线还在攒' "$W/out" && [ ! -e "$G/round.env" ] || fail "3: 取样点不够应退 7、不开轮，实际 $rc"
-ticks 20
 ( exec 9>"$SB/run/pandora-upgrade.lock"; flock 9; sleep 3 ) & sleep 0.5
 rc=0; run start T-x || rc=$?
 [ "$rc" = 6 ] && [ ! -e "$G/round.env" ] || fail "3: 面板升级在跑时不该开轮（应退 6），实际 $rc"
@@ -104,7 +101,7 @@ tick; [ "$(verdict)" = upgrading ] || fail "4: 没升完不该判：$(cat "$G/ga
 # 5. 都正常：ok，绿灯分钟往上数，DUE_AT 是绿满 30 分钟的时刻；开下一步、升完时清掉上一步的 DUE_AT 与绿灯分钟
 fresh
 tick; [ "$(verdict)" = ok ] && [ "$(kv "$G/round.env" GREEN)" = 1 ] || fail "5: 应 ok：$(cat "$G/gate.env")"
-[ "$(kv "$G/gate.env" DUE_AT)" = $((T + 29 * 60)) ] || fail "5: DUE_AT 应在 29 分钟后：$(cat "$G/gate.env")"
+[ "$(kv "$G/gate.env" DUE_AT)" = $((T + 60)) ] || fail "5: DUE_AT 应在再一次检查后：$(cat "$G/gate.env")"
 printf '%s\n' "$C" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$NR" wave 2 >"$W/out" 2>&1 || fail '5: 开第 2 步应成功'
 [ "$(kv "$G/gate.env" DUE_AT)" = "" ] && [ "$(kv "$G/gate.env" GREEN)" = 0 ] || fail "5: 开下一步应清掉 DUE_AT：$(cat "$G/gate.env")"
 # 上一版起的定时器调的是 gate：照样跑
@@ -134,7 +131,9 @@ run tick & first=$!; run tick; wait "$first"
 # 版本按每分钟现读的服务器列表（假 pandora 答 $W/live），.servers 里的旧快照不算；读不出照判
 mkdir -p "$SB/opt/pandora/bin"; printf '#!/usr/bin/env bash\n[ "$2" = servers ] && [ -f %q ] && cat %q\n' "$W/live" "$W/live" >"$SB/opt/pandora/bin/pandora"
 chmod 0755 "$SB/opt/pandora/bin/pandora"
-fresh; printf '%s\t甲\tonline\tv8\n%s\t乙\tonline\t%s\n' "$A" "$B" "$(kv "$G/round.env" VERSION)" >"$W/live"
+# C 还能升、节点先不动：轮次停在第 1 步，只看判
+fresh; printf '%s\t甲\tonline\tv8\n%s\t乙\tonline\t%s\n%s\t丙\tonline\tv8\t2\t2\tavailable\tv9\t-\t-\t-\t-\n' "$A" "$B" "$(kv "$G/round.env" VERSION)" "$C" >"$W/live"
+run pause set T-x
 printf '%s\t甲\tonline\tv8\n%s\t乙\tonline\tv8\n' "$A" "$B" >"$G/.servers"
 printf '%s\n%s\n' "$A" "$B" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$NR" skip add T-x '下线重装' >/dev/null || fail '6b: skip add 应成功'
 rows "$A 0 2 100 500 1000000" "${ALL_OK[@]:1}"; ticks 3
@@ -147,7 +146,7 @@ fresh; printf '%s\n' "$A" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$
 printf '%s\t甲\tonline\tv8\n' "$A" >"$G/.servers"; rm -f "$W/live"
 rows "$A 0 2 100 500 1000000" "${ALL_OK[@]:1}"; ticks 2
 [ "$(verdict)" = hold ] && [ "$(kv "$G/gate.env" HOLD)" = "$A" ] || fail "6b: 读不出服务器列表时应照判：$(cat "$G/gate.env")"
-rm -f "$SB/opt/pandora/bin/pandora" "$W/live"
+rm -f "$SB/opt/pandora/bin/pandora" "$W/live" "$G/pause.env"
 # 在跑的节点少了（人在线、程序没起来）：一台也判坏
 fresh; rows "$A 1 0 100 500 1000000" "$B 1 1 80 400 800000" "$C 1 2 100 500 1000000" "$D 1 1 90 450 900000"; ticks 2
 [ "$(verdict)" = hold ] && [ ! -s "$G/failed-serials" ] || fail '6: 数量减少没有版本证据只暂停'
@@ -158,7 +157,7 @@ printf '%s\t1\n' "$A" >"$W/evidence"; tick
 # （下载、备份、观察窗口、守护期）照判照数
 fresh
 ticks 3; marker panel 1200
-tick; [ "$(verdict)" = ok ] && [ "$(kv "$G/round.env" GREEN)" = 4 ] && [ "$(kv "$G/gate.env" DUE_AT)" = $((T + 26 * 60)) ] \
+tick; [ "$(verdict)" = ok ] && [ "$(kv "$G/round.env" GREEN)" = 4 ] && [ "$(kv "$G/gate.env" DUE_AT)" = "$T" ] \
   || fail "7: 面板守护期里（没在重启）应照数绿灯：$(cat "$G/gate.env")"
 # 停着：A 这时看着掉线（心跳没人收）也不判、不计数
 echo down >"$G/.serve_started"; rows "$A 0 2 100 500 1000000" "${ALL_OK[@]:1}"
@@ -270,6 +269,21 @@ grep -q '香港 01' "$W/probe/watch.txt" || fail '9: 应请探测站测升过的
 [ "$(probe ok fail ok)" = paused ] || fail "9: 再等一次成功：$(cat "$G/gate.env")"
 [ "$(probe - fail fail)" = ok ] || fail "9: 升级前没连通过（探测站本来连不到）不该判：$(cat "$G/gate.env")"
 rm -f "$W/node_names" "$W/probe/nodes.tsv"
+# 9b. 试点之后的步：升完 6 分钟还没有真连结果的，只要同一步里有别的实际真连通过就不拦（记 UNVERIFIED）；
+# 整步都没有一台真连成功不能当成功，照旧暂停（用户 12-13：至少有实际成功证据才放行）
+later() { # <A 的结果…> → 第 2 步 A、B 升完 7 分钟，B 一直没有结果，打印结论
+  printf '%s\ta\n%s\tb\n' "$A" "$B" >"$W/node_names"; : >"$W/probe/nodes.tsv"
+  fresh
+  sed -i 's/^WAVE=1$/WAVE=2/; s/^WAVE1_DONE=/WAVE2_DONE=/; s/^WAVE1_AT=/WAVE2_AT=/' "$G/round.env"
+  mv "$G/wave1" "$G/wave2"; mv "$G/base1.tsv" "$G/base2.tsv"; printf 'a\nb\n' >"$G/probe-before2.tsv"; rm -f "$G"/probe-before1.tsv
+  local d i=1 r; d="$(kv "$G/round.env" WAVE2_DONE)"
+  for r in "$@"; do printf 'a\t%s\t%s\n' $((d + i * 120)) "$r" >>"$W/probe/nodes.tsv"; i=$((i + 1)); done
+  T=$((d + 420)); tick; verdict
+}
+[ "$(later)" = hold ] && grep -q '没有一台真连成功' "$G/gate.env" && [ ! -s "$G/failed-serials" ] && [ ! -s "$G/revert.tsv" ] \
+  || fail "9b: 整步真连都缺样不能当成功：$(cat "$G/gate.env")"
+[ "$(later ok ok)" = ok ] && [ "$(kv "$G/round.env" UNVERIFIED)" = "$B" ] || fail "9b: 同一步 A 真连通过，B 缺样只记 UNVERIFIED：$(cat "$G/gate.env")；$(cat "$G/round.env")"
+rm -f "$W/node_names" "$W/probe/nodes.tsv"
 
 # 10. 取不到样本：暂停（判断不了，不当通过，也不退回）；之后取样恢复也留着，resume 才解除
 fresh
@@ -282,14 +296,13 @@ rm -rf "$G"; rows "${ALL_OK[@]}"; mkdir -p "$G"; printf 'VERSION=v9\nSERIAL=9\nW
 tick; [ ! -e "$G/gate.env" ] && [ -d "$G/samples" ] || fail "10b: 旧轮次不该判、照样取样"
 run status && grep -q '^ROUND_OLD=1' "$W/out" || fail "10b: status 应报旧轮次：$(cat "$W/out")"
 
-# 11. 第 3 步升完后再盯 24 小时：DUE_AT 是升完 + 24 小时
+# 11. 上一版开的轮次停在第 3 步（升完）：不再盯 24 小时，连续两次有效检查就到点；第 4 步照样能开、照样两次检查
 fresh
 sed -i 's/^WAVE=1$/WAVE=3/; s/^WAVE1_DONE=/WAVE3_DONE=/' "$G/round.env"; mv "$G/wave1" "$G/wave3"; mv "$G/base1.tsv" "$G/base3.tsv"
-tick; [ "$(kv "$G/gate.env" DUE_AT)" = $(( $(kv "$G/round.env" WAVE3_DONE) + 86400 )) ] || fail "11: 第 3 步应盯 24 小时：$(cat "$G/gate.env")"
-# 第 4 步（第 3 步时每个权限组留下的那台）：能开，升完后跟第 1、2 步一样绿满 30 分钟就到点，不再盯 24 小时
+tick; [ "$(kv "$G/gate.env" DUE_AT)" = $((T + 60)) ] || fail "11: 第 3 步不再盯 24 小时：$(cat "$G/gate.env")"
 printf '%s\n' "$C" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$NR" wave 4 >"$W/out" 2>&1 || fail "11: 第 4 步应能开：$(cat "$W/out")"
 run wave-done 4 || fail '11: 第 4 步 wave-done 应成功'
-tick; [ "$(verdict)" = ok ] && [ "$(kv "$G/gate.env" DUE_AT)" = $((T + 29 * 60)) ] || fail "11: 第 4 步应绿满 30 分钟到点：$(cat "$G/gate.env")"
+tick; [ "$(verdict)" = ok ] && [ "$(kv "$G/gate.env" DUE_AT)" = $((T + 60)) ] || fail "11: 第 4 步两次检查到点：$(cat "$G/gate.env")"
 run status && grep -qx "WAVE4_IDS=$C" "$W/out" || fail "11: status 应报第 4 步的服务器：$(cat "$W/out")"
 
 # 12. 面板升级换包中途失败（dist-invalid）：不开新的一步；收轮不换 pending-dist、提示重装
@@ -405,27 +418,29 @@ fleet_state() { # <json 片段>：A、B、C、D 都在线、在旧版 v8、可�
 fev() { cat "$W/fleet/events"; }
 # 推进只在北京时间 08:00 到 22:40 开轮、开步：「现在」放到今天 10:00
 day() { T=$(TZ=Asia/Shanghai date -d "$(TZ=Asia/Shanghai date +%F) $1" +%s); }
-# drive_fresh：清掉轮次与样本，攒够取样，自动开轮（取样不够 20 个点之前不开）
-drive_fresh() { rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state "${1:-}"; day 10:00; ticks 19; [ ! -e "$G/round.env" ] || fail "14: 取样不够不该开轮"
-  tick; [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ -z "$(fev)" ] || fail "14: 第 20 个取样点开轮，这一分钟还不下发：$(fev)；$(cat "$W/out")"; }
+# drive_fresh：清掉轮次与样本，第一分钟就自动开轮（不攒历史取样，用户 12-13 定），这一分钟还不下发
+drive_fresh() { rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state "${1:-}"; day 10:00
+  tick; [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ -z "$(fev)" ] || fail "14: 第一分钟就开轮，这一分钟还不下发：$(fev)；$(cat "$W/out")"; }
 green() { local i; for ((i = 0; i < $1; i++)); do tick; done; }
 
-# 试点每隔一阵掉一次线。每分钟仍能取样、选出同一台，始终发不出去。
-drive_fresh; echo "$B" >"$G/pilot-ids"
-for i in {0..29}; do
-  rows "${ALL_OK[@]}"
-  if (( i % 15 == 0 )); then rows "${ALL_OK[0]}" "$B 0 1 80 400 800000" "${ALL_OK[@]:2}"; fi
-  tick
-done
+# 允许推进却一直读不出服务器列表（面板套接字不通）：满 30 分钟暂停交值班，不清标记、不退回、不记失败
+drive_fresh; fleet_state '{"rc":{"servers":4}}'
+ticks 30
 [ -z "$(fev)$(kv "$G/round.env" HOLD_WHY)" ] || fail '未满 30 分钟不应下发或暂停'
 marker node-wave -60
 tick
-grep -q '30 分钟无进展' "$G/round.env" || fail '试点反复掉线满 30 分钟应暂停'
+grep -q '30 分钟无进展' "$G/round.env" || fail '满 30 分钟没有进展应暂停'
 [ -f "$M" ] || fail '停滞检测不能清理可能正由面板接管的标记'
 tick
 [ "$(verdict)" = hold ] && [ -z "$(fev)" ] && [ ! -s "$G/failed-serials" ] && [ ! -s "$G/revert.tsv" ] || fail '停滞只报暂停，不退回、不记失败'
 run resume; tick
 [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail '恢复时不沿用停滞时间'
+# 试点掉过线：自动排除（恢复后补升），换一台试点，不卡住整轮
+drive_fresh; echo "$B" >"$G/pilot-ids"
+rows "${ALL_OK[0]}" "$B 0 1 80 400 800000" "${ALL_OK[@]:2}"; tick
+[ -z "$(fev)" ] && awk -F '\t' -v b="$B" '$1 == b && $3 == "auto"' "$G/skip.tsv" | grep -q . || fail "试点掉过线应自动排除：$(fev)；$(cat "$W/out")"
+rows "${ALL_OK[@]}"; tick
+[ "$(fev)" = "upgrade $A" ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "应换 A 当试点：$(fev)；$(cat "$W/out")"
 
 # 列表暂不可读时也走同一兜底。合理等待打断连续计时，恢复后从头算。
 drive_fresh; fleet_state '{"rc":{"servers":4}}'; tick
@@ -452,13 +467,16 @@ drive_fresh
 printf '%s\ta\n%s\tb\n%s\td\n' "$A" "$B" "$D" >"$W/node_names"
 for i in {1..11}; do
   printf 'a\t%s\tok\nb\t%s\texcluded\nd\t%s\tfail\n' "$T" "$T" "$T" >"$W/probe/nodes.tsv"
-  tick
+  tick; [ -z "$(fev)" ] || break
 done
+[ "$i" -ge 4 ] || fail "14: 有缺样的先等 3 分钟再排除：第 $i 分钟就发了"
 [ "$(fev)" = "upgrade $A" ] || fail "14: 预检应只下发 A，实际 $(fev) $(cat "$W/out")"
 [ "$(cut -f1 "$G/skip.tsv" | sort)" = "$(printf '%s\n' "$B" "$C" "$D" | sort)" ] || fail '14: 缺样名单不符'
 [ "$(cat "$G/probe-before1.tsv")" = a ] || fail '14: 基线只记本批'
 run status; grep -qx "SKIP_SCOPE_IDS=$B" "$W/out" || fail '14: 仅 B 属于明确排除'
-[ "$(sed -n 's/^SKIP_PROBE_IDS=//p' "$W/out" | tr ',' '\n' | sort)" = "$(printf '%s\n' "$C" "$D" | sort)" ] || fail '14: 缺样和实测失败计入异常'
+[ "$(sed -n 's/^SKIP_PROBE_IDS=//p' "$W/out" | tr ',' '\n' | sort)" = "$(printf '%s\n' "$C" "$D" | sort)" ] || fail '14: 缺样和实测失败单独记'
+# 缺样排除不占失联上限：已有 3 台缺样排除，再掉线一台照样只排除那一台、不暂停
+grep -c . "$G/skip.tsv" | grep -qx 3 && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "14: 缺样排除不该触发上限：$(cat "$G/round.env")"
 drive_fresh
 : >"$W/probe/nodes.tsv"; ticks 12
 [ -z "$(fev)" ] && [ "$(verdict)" = hold ] && [ ! -s "$G/skip.tsv" ] || fail '14: 全部缺样须整轮暂停'
@@ -483,53 +501,49 @@ tick
 [ -z "$(fev)" ] || fail '14: 整机全排除不能当作成功'
 printf '%s\tnormal\n' "$B" >>"$W/node_names"
 ticks 12
-[ -z "$(fev)" ] && [ "$(verdict)" = hold ] && [ "$(kv "$G/gate.env" HOLD)" = "$B" ] && [ ! -s "$G/failed-serials" ] || fail '14: 固定试点缺样不能无限重试或记失败'
+[ -z "$(fev)" ] && [ "$(verdict)" = hold ] && grep -q "$B" <<<"$(kv "$G/gate.env" HOLD)" && [ ! -s "$G/failed-serials" ] || fail '14: 一台都没通过时不能无限重试或记失败'
 rm -f "$SB/etc/pandora/deploy.env" "$W/node_names" "$W/probe/nodes.tsv"
 
 drive_fresh
 [ "$(kv "$G/round.env" VERSION)" = v9 ] && [ "$(kv "$G/round.env" THREAD)" = auto ] || fail "14a: 取样够了应自动开轮：$(cat "$W/out")"
 tick
 [ "$(fev)" = "upgrade $B" ] && [ "$(kv "$G/round.env" WAVE)" = 1 ] || fail "14a: 第 1 步应只升覆盖最多的 B：$(fev)；$(cat "$W/out")"
-[ "$(kv "$M" kind)" = node-wave ] || fail "14a: 下发时应拿着变更标记"
+[ ! -e "$M" ] || fail "14a: 下发完就该放掉变更标记，等结局时不挡面板"
 # 模拟下发已提交，面板进程在收到回执前退出。下一分钟先核对，不能向 B 重发。
 printf '%s\n' "$B" >"$G/sending"; : >"$G/sent1.tsv"
 touch "$W/historical"; tick; rm "$W/historical"
 [ -z "$(kv "$G/round.env" WAVE1_DONE)" ] && [ "$(fev)" = "upgrade $B" ] || fail '14a: 仅有历史成功不能放行或重发'
 tick; [ -n "$(kv "$G/round.env" WAVE1_DONE)" ] && [ ! -e "$M" ] || fail "14a: B 成功后应记升完、放掉变更标记：$(cat "$G/round.env")"
 [ "$(fev)" = "upgrade $B" ] && grep -qx "$B"$'\tsent' "$G/sent1.tsv" || fail '14a: 回执丢失不应重发或丢失记录'
-green 29; [ "$(kv "$G/round.env" WAVE)" = 1 ] || fail "14a: 绿不满 30 分钟不该开第 2 步"
+green 1; [ "$(kv "$G/round.env" WAVE)" = 1 ] || fail "14a: 只有一次有效检查不该开第 2 步"
 : >"$W/fleet/events"; tick
-[ "$(fev)" = "upgrade $A" ] && [ "$(kv "$G/round.env" WAVE)" = 2 ] || fail "14a: 第 2 步合计到一成（4 台里再升 1 台 A）：$(fev)；$(cat "$W/out")"
-: >"$W/fleet/events"; green 30
-# 在副本中只留 p2，D 暂缓，不能拿它当保底升掉 C。
-cp -a "$G" "$W/before-third"; cp "$W/pools" "$W/all-pools"
-grep '^p2' "$W/all-pools" >"$W/pools"
-printf '%s\t1\tauto\tscope\n' "$D" >"$G/skip.tsv"
-tick
-[ -z "$(fev)" ] && grep -qx "$C" "$G/.keep" || fail '14a: 暂缓的旧版不能当作保底'
-rm -rf "$G"; mv "$W/before-third" "$G"; mv "$W/all-pools" "$W/pools"
-tick
-# 第 3 步：每个权限组留一台旧版。p1 只有 C，p2 有 C、D：留 C 一台就顾到两组，只升 D
-[ "$(fev)" = "upgrade $D" ] && [ "$(kv "$G/round.env" WAVE)" = 3 ] || fail "14a: 第 3 步应留 C、只升 D：$(fev)；$(cat "$W/out")"
-grep -q '留 1 台旧版' "$W/out" || fail "14a: 应说明留了几台：$(cat "$W/out")"
-: >"$W/fleet/events"; green 40; [ -z "$(fev)" ] || fail "14a: 第 3 步升完要盯 24 小时：$(fev)"
-sed -i "s/^WAVE3_DONE=.*/WAVE3_DONE=$((T - 86400))/" "$G/round.env"
-tick; [ "$(fev)" = "upgrade $C" ] && [ "$(kv "$G/round.env" WAVE)" = 4 ] || fail "14a: 盯满 24 小时升留下的 C（第 4 步）：$(fev)"
-green 31
-[ ! -e "$G/round.env" ] && [ "$(kv "$G/last.env" VERSION)" = v9 ] && [ "$(kv "$G/last.env" SERIAL)" = 9 ] \
-  || fail "14a: 第 4 步绿满应收轮并记下 last.env：$(cat "$W/out")"
+[ "$(fev)" = "upgrade $A $C $D" ] && [ "$(kv "$G/round.env" WAVE)" = 2 ] || fail "14a: 试点两次检查后应一次升其余全部（不再分一成、不留权限组保底）：$(fev)；$(cat "$W/out")"
+: >"$W/fleet/events"; tick; [ -n "$(kv "$G/round.env" WAVE2_DONE)" ] || fail "14a: 第 2 步应升完：$(cat "$G/round.env")"
+green 1; [ -e "$G/round.env" ] || fail "14a: 只有一次有效检查不该收轮"
+green 1
+[ ! -e "$G/round.env" ] && [ -z "$(fev)" ] && [ "$(kv "$G/last.env" VERSION)" = v9 ] && [ "$(kv "$G/last.env" SERIAL)" = 9 ] \
+  || fail "14a: 再两次有效检查应收轮并记下 last.env：$(cat "$W/out")"
 fleet_state '{"servers": []}'; jq --arg a "$A" '.servers = [{id: $a, ver: "v8", avail: "available"}]' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
-tick; [ ! -e "$G/round.env" ] || fail '14a: 这个序号升过一轮，之后上线的不再自动开轮'
+tick; [ ! -e "$G/round.env" ] || fail '14a: 这个序号发过的 A 不自动再补'
+# 收轮以后才上线的 E：这个序号没发过它，自动补升（KIND=catchup），只升 E，两次检查后收轮，不改 last.env
+E=0190a0b1-0000-7000-8000-00000000000e
+jq --arg e "$E" '.servers += [{id: $e, ver: "v8", avail: "available"}]' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
+rows "${ALL_OK[@]}" "$E 1 1 10 50 1000"; ended="$(kv "$G/last.env" ENDED)"; : >"$W/fleet/events"
+tick; [ "$(kv "$G/round.env" KIND)" = catchup ] && [ "$(cat "$G/manual-ids")" = "$E" ] || fail "14a: 新上线的应自动补升：$(cat "$W/out")"
+tick; [ "$(fev)" = "upgrade $E" ] || fail "14a: 补升只升 E：$(fev)"
+ticks 4; [ ! -e "$G/round.env" ] && [ "$(kv "$G/last.env" ENDED)" = "$ended" ] || fail "14a: 补升两次检查后收轮、不改 last.env：$(cat "$W/out")"
+tick; [ ! -e "$G/round.env" ] && [ "$(fev)" = "upgrade $E" ] || fail "14a: 补过的不再补：$(fev)"
+rows "${ALL_OK[@]}"
 run status && grep -qx 'LAST_VERSION=v9' "$W/out" || fail "14a: status 应打出上一轮：$(cat "$W/out")"
 
 # 14a2. 固定试点（pilot-ids，node-upgrade.sh 照运维项目的 NODE_PILOT_IDS 写）：第 1 步先挑它，不按覆盖挑
 drive_fresh; printf '%s\n%s\n' 0190a0b1-0000-7000-8000-0000000000ff "$D" >"$G/pilot-ids"; tick
 [ "$(fev)" = "upgrade $D" ] || fail "14a2: 第 1 步应升试点里第一台能升的 D：$(fev)"
 
-# 14b. 夜里不开轮；面板的变更没完不开轮、不开步；失败过的序号不自己开。primed：攒到 19 个取样点，下一分钟就够开轮
-primed() { rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; day "$1"; ticks 19; [ ! -e "$G/round.env" ] || fail "14b: 取样不够不该开轮"; }
-primed 22:21; ticks 3; [ ! -e "$G/round.env" ] || fail '14b: 22:40 以后不该开轮'
-primed 07:39; tick; [ ! -e "$G/round.env" ] || fail '14b: 08:00 以前不该开轮'
+# 14b. 夜里不开轮；面板的变更没完不开轮、不开步；失败过的序号不自己开。primed：清掉轮次，「现在」放到给定时刻，下一分钟就能开轮
+primed() { rm -rf "$G" "$M"; mkdir -p "$G"; rows "${ALL_OK[@]}"; fleet_state; day "$1"; }
+primed 22:39; ticks 3; [ ! -e "$G/round.env" ] || fail '14b: 22:40 以后不该开轮'
+primed 07:58; tick; [ ! -e "$G/round.env" ] || fail '14b: 08:00 以前不该开轮'
 ticks 2; [ -e "$G/round.env" ] || fail "14b: 08:00 起应开轮：$(cat "$W/out")"
 primed 10:00; marker panel 1200; tick; [ ! -e "$G/round.env" ] || fail '14b: 面板的变更没完不该开轮'
 rm -f "$M"; tick; [ -e "$G/round.env" ] || fail "14b: 面板的变更完了应开轮：$(cat "$W/out")"
@@ -550,29 +564,33 @@ printf 'kind=paused\nid=fz3\n' >"$F"; jq 'del(.rc)' "$W/fleet/state.json" >"$W/s
 if printf '%s\n' "$C" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$NR" wave 2 >"$W/out" 2>&1; then fail '14b: 冻结中单独开步应拒绝'; fi
 rm -f "$F"; tick; [ "$(fev)" = "upgrade $B" ] || fail "14b: 解冻后应补发：$(fev)；$(cat "$W/out")"
 drive_fresh; marker panel 1200; tick
-[ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ "$(kv "$M" kind)" = panel ] || fail "14b: 面板变更没完时不该开第 1 步：$(fev)"
+[ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 1 ] && [ "$(kv "$M" kind)" = panel ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "14b: 面板变更没完时第 1 步记下但不下发：$(fev)"
 rm -f "$M"; tick; [ "$(fev)" = "upgrade $B" ] || fail "14b: 面板变更完了下一分钟接着开第 1 步：$(fev)"
-# 一直走到夜里：第 2 步 22:23 前后升完，22:53 绿满时已过 22:40，不开第 3 步；已发出去的照等结局
-primed 21:30; tick; tick; tick; green 30
-[ "$(kv "$G/round.env" WAVE)" = 2 ] || fail "14b: 21:50 开轮应在 22:40 前走到第 2 步：$(cat "$G/round.env")"
-: >"$W/fleet/events"; green 40
-[ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 2 ] && [ -n "$(kv "$G/round.env" WAVE2_DONE)" ] && [ "$(kv "$G/round.env" GREEN)" -ge 30 ] \
-  || fail "14b: 夜里绿满也不开第 3 步、第 2 步照记升完：$(fev)；$(cat "$G/round.env")"
+# 一直走到夜里：试点 22:38 发出、22:39 升完，22:41 两次检查过了已过 22:40，不开第 2 步；早上 08:00 起接着升其余
+primed 22:36; tick; tick; tick; green 2
+[ "$(fev)" = "upgrade $B" ] && [ "$(kv "$G/round.env" WAVE)" = 1 ] && [ -n "$(kv "$G/round.env" WAVE1_DONE)" ] && [ "$(kv "$G/round.env" GREEN)" -ge 2 ] \
+  || fail "14b: 夜里检查过了也不开第 2 步、试点照记升完：$(fev)；$(cat "$G/round.env")"
+: >"$W/fleet/events"; green 20; [ -z "$(fev)" ] || fail "14b: 夜里不动节点：$(fev)"
+day 07:59; T=$((T + 86400)); tick
+[ "$(fev)" = "upgrade $A $C $D" ] || fail "14b: 早上 08:00 接着升其余：$(fev)；$(cat "$W/out")"
 
-# 14c. 下发被拒（没下发的原因码）：暂停、不推进，心跳的 HOLD 里有它；resume 后这一步不再等它，接着走
+# 14c. 下发被拒：单台的原因码（没连着等）自动排除这一台、不暂停，试点那一步一台都没发出去就重挑；
+# 发布包级的原因码（每台都会被拒）照旧暂停交值班
 drive_fresh "{\"refuse\": {\"$B\": \"not_connected\"}}"; tick
-[ "$(kv "$G/round.env" HOLD_WAVE)" = "$B" ] && grep -q 'not_connected' "$G/round.env" && [ ! -e "$M" ] || fail "14c: 没下发应暂停并放掉标记：$(cat "$G/round.env")"
-tick; [ "$(verdict)" = hold ] && [ "$(kv "$G/gate.env" HOLD)" = "$B" ] && grep -q '推进暂停' "$G/gate.env" || fail "14c: 健康闸应报暂停：$(cat "$G/gate.env")"
-[ "$(grep -c . "$W/fleet/events")" = 1 ] || fail "14c: 暂停时不该重发：$(fev)"
-run resume || fail '14c: resume 应成功'
-tick; [ -n "$(kv "$G/round.env" WAVE1_DONE)" ] && [ "$(grep -c . "$W/fleet/events")" = 1 ] || fail "14c: resume 后这一步不再等 B、不重发：$(cat "$G/round.env")"
+[ -z "$(kv "$G/round.env" HOLD_WHY)" ] && [ ! -e "$M" ] \
+  && awk -F '\t' -v b="$B" '$1 == b && $3 == "auto" && $4 ~ /not_connected/' "$G/skip.tsv" | grep -q . || fail "14c: 单台被拒应自动排除、退回重挑：$(cat "$G/round.env")；$(cat "$G/skip.tsv" 2>&1)"
+ticks 2; [ "$(fev)" = "upgrade $B
+upgrade $A" ] && [ "$(kv "$G/round.env" WAVE)" = 1 ] || fail "14c: 应换 A 当试点：$(fev)；$(cat "$W/out")"
+drive_fresh "{\"refuse\": {\"$B\": \"binary_mismatch\"}}"; tick
+[ "$(kv "$G/round.env" HOLD_WAVE)" = "$B" ] && grep -q 'binary_mismatch' "$G/round.env" && [ ! -s "$G/skip.tsv" ] || fail "14c: 发布包级的拒绝应暂停：$(cat "$G/round.env")"
+tick; [ "$(verdict)" = hold ] && [ "$(grep -c . "$W/fleet/events")" = 1 ] || fail "14c: 暂停时不该重发：$(fev)"
 
 # 14d. 升级没成（节点自己装回旧版）：暂停，B 进 HOLD；还在途的等，20 分钟没结局暂停
 drive_fresh "{\"outcome\": {\"$B\": \"rolled_back\"}}"; tick; tick
 [ "$(kv "$G/round.env" HOLD_WAVE)" = "$B" ] && grep -q 'rolled_back' "$G/round.env" && [ -z "$(kv "$G/round.env" WAVE1_DONE)" ] \
   || fail "14d: 没升成应暂停、不记升完：$(cat "$G/round.env")"
 drive_fresh "{\"outcome\": {\"$B\": \"stay\"}}"; tick; ticks 18
-[ -z "$(kv "$G/round.env" HOLD_WHY)" ] && [ "$(kv "$M" kind)" = node-wave ] || fail "14d: 在途 19 分钟应接着等、拿着标记：$(cat "$G/round.env")"
+[ -z "$(kv "$G/round.env" HOLD_WHY)" ] && [ ! -e "$M" ] || fail "14d: 在途 19 分钟应接着等，不拿标记挡面板：$(cat "$G/round.env")"
 ticks 2; grep -q '没有结局' "$G/round.env" && [ "$(kv "$G/round.env" HOLD_WAVE)" = "$B" ] || fail "14d: 20 分钟没结局应暂停：$(cat "$G/round.env")"
 
 # 14e. 连不上套接字（面板正在重启，fleet 退 4）：5 分钟内下一分钟再发，5 分钟还发不出去暂停
@@ -583,27 +601,43 @@ tick; tick; [ "$(fev)" = "upgrade $B" ] && [ -n "$(kv "$G/round.env" WAVE1_DONE)
 drive_fresh '{"rc": {"upgrade": 4}}'; tick; ticks 5
 grep -q '5 分钟没发出去' "$G/round.env" || fail "14e: 5 分钟还发不出去应暂停：$(cat "$G/round.env")"
 
-# 14f. 读权限组出错：不开第 3 步（不能当成没有权限组而全升）；可升到的不是锁定的版本：暂停
-drive_fresh; tick; green 31; touch "$W/pools_fail"; : >"$W/fleet/events"; green 31; rm -f "$W/pools_fail"
-[ -z "$(fev)" ] && grep -q '读不出权限组' "$G/round.env" || fail "14f: 读权限组出错不该升：$(fev)；$(cat "$G/round.env")"
+# 14f. 可升到的不是锁定的版本：暂停
 drive_fresh; tick
 jq --arg c "$C" '(.servers[] | select(.id == $c) | .tgt) = "v10"' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
-: >"$W/fleet/events"; green 31
+: >"$W/fleet/events"; green 4
 [ -z "$(fev)" ] && grep -q 'pdnd-dist 没锁住' "$G/round.env" || fail "14f: 版本没锁住应暂停：$(fev)；$(cat "$G/round.env")"
-# 14h. 连续发版也保留完整观察期（12-12 审查，xiaobai 同意；取代 12-11 的「第 3 步绿满 30 分钟就解锁新包」）：第 3 步升完后，
-# 轮次期间收着的不管是同一个节点端还是更新的，都照旧盯满 24 小时（过晚高峰）再走第 4 步、收轮，收轮时才换上新包
-drive_fresh; tick; tick; green 30; tick; green 30; tick
-[ "$(kv "$G/round.env" WAVE)" = 3 ] && [ -n "$(kv "$G/round.env" WAVE3_DONE)" ] || fail "14h: 应走到第 3 步升完：$(cat "$G/round.env")"
+# 14h. 包锁：轮次期间面板带来的更新节点端收在 pending-dist，这一轮只升锁定的那一版，收轮时才换上
+drive_fresh; tick; tick
 mkdir -p "$G/pending-dist"; printf '{"version":"v10","serial":10}\n' >"$G/pending-dist/pdnd-manifest.json"
-green 31; [ -e "$G/round.env" ] && [ "$(kv "$G/round.env" WAVE)" = 3 ] || fail "14h: 有更新的节点端也不该提前收轮：$(cat "$W/out")"
-[ "$(kv "$G/gate.env" DUE_AT)" = $(( $(kv "$G/round.env" WAVE3_DONE) + 86400 )) ] || fail "14h: 照旧盯 24 小时：$(cat "$G/gate.env")"
-grep -q '"serial":9' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" || fail '14h: 盯满之前不该换包'
-# 盯满 24 小时：照常往下走，收轮时换上新包、记下这一轮
-sed -i "s/^WAVE3_DONE=.*/WAVE3_DONE=$((T - 86400))/" "$G/round.env"
-for _ in $(seq 1 70); do [ -e "$G/round.env" ] || break; tick; done
+grep -q '"serial":9' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" || fail '14h: 收轮之前不该换包'
+for _ in $(seq 1 10); do [ -e "$G/round.env" ] || break; tick; done
 [ ! -e "$G/round.env" ] && grep -q '"serial":10' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" && [ "$(kv "$G/last.env" VERSION)" = v9 ] \
-  || fail "14h: 盯满后应收轮、换上新包、记下上一轮：$(cat "$W/out")；$(cat "$G/round.env" 2>/dev/null)"
+  || fail "14h: 应收轮、换上新包、记下上一轮：$(cat "$W/out")；$(cat "$G/round.env" 2>/dev/null)"
 printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
+
+# 14i. 上一版脚本开的、第 3 步在途的轮次（生产 12-13 的样子）：第 1、2 步已升完，第 3 步发了 D、还在等结局，C 当权限组保底留着；
+# 上一版拿着 25 分钟的 node-wave 标记；暂不升名单里有 auto/scope 与探测缺样的旧记录；有一个推进暂停没解除。
+# 换上新脚本：暂停不放开、不重发 D；resume 后等到 D 的结局、放掉标记，两次检查后升留下的 C（第 4 步），再两次检查收轮；
+# 旧的排除照留（不当成升过、不自动放开）
+drive_fresh; tick; tick
+jq --arg a "$A" --arg b "$B" --arg d "$D" '(.servers[] | select(.id == $a or .id == $b) | .ver) = "v9" | (.servers[] | select(.id == $a or .id == $b) | .avail) = "up_to_date"
+  | (.servers[] | select(.id == $d) | .last) = "sent" | .outcome[$d] = "stay"' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
+printf '%s\n' "$A" >"$G/wave2"; printf '%s\tsent\n' "$A" >"$G/sent2.tsv"; cp "$G/base1.tsv" "$G/base2.tsv"
+printf '%s\n' "$D" >"$G/wave3"; printf '%s\tsent\n' "$D" >"$G/sent3.tsv"; cp "$G/base1.tsv" "$G/base3.tsv"
+printf 'WAVE=3\nWAVE2_AT=%s\nWAVE2_DONE=%s\nWAVE3_AT=%s\nWAVE3_SENT=%s\nWAVE3_DONE=\nGREEN=31\nHOLD_WHY=推进暂停：升前真连预检等满 10 分钟\n' "$T" "$T" "$T" "$T" >>"$G/round.env"
+E1=0190a0b1-0000-7000-8000-0000000000e1 E2=0190a0b1-0000-7000-8000-0000000000e2
+printf '%s\t1\tauto\tscope\n%s\t1\tauto\t升前真连失败或缺样\n' "$E1" "$E2" >"$G/skip.tsv"
+run lease node-wave 25 v9 auto; : >"$W/fleet/events"
+ticks 3
+[ -z "$(fev)" ] && [ -n "$(kv "$G/round.env" HOLD_WHY)" ] && [ "$(verdict)" = hold ] && [ "$(kv "$M" kind)" = node-wave ] || fail "14i: 旧暂停不该自动放开、不该重发：$(fev)；$(cat "$G/round.env")"
+run resume || fail '14i: resume 应成功'
+tick; [ -z "$(fev)" ] && [ -z "$(kv "$G/round.env" WAVE3_DONE)" ] || fail "14i: D 还在途，不重发、不记升完：$(fev)"
+jq --arg d "$D" 'del(.outcome[$d])' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
+tick; [ -n "$(kv "$G/round.env" WAVE3_DONE)" ] && [ ! -e "$M" ] && [ -z "$(fev)" ] || fail "14i: D 有结局后应记升完、放掉旧标记：$(fev)；$(cat "$G/round.env")"
+ticks 3; [ "$(fev)" = "upgrade $C" ] && [ "$(kv "$G/round.env" WAVE)" = 4 ] || fail "14i: 两次检查后应升留下的 C：$(fev)；$(cat "$W/out")"
+for _ in $(seq 1 6); do [ -e "$G/round.env" ] || break; tick; done
+[ ! -e "$G/round.env" ] && [ "$(fev)" = "upgrade $C" ] && [ "$(kv "$G/last.env" VERSION)" = v9 ] || fail "14i: 第 4 步检查过应收轮：$(fev)；$(cat "$W/out")"
+grep -q "^$E1"$'\t1\tauto\tscope' "$G/skip.tsv" && grep -q "^$E2" "$G/skip.tsv" || fail "14i: 旧的排除应照留：$(cat "$G/skip.tsv")"
 
 # 14g. 记下这一步、还没有下发记录时被打断（或上一版脚本开的这一步没升完）：暂停，不把没发的一步记成升完（oracle 12-11）
 drive_fresh
@@ -725,11 +759,11 @@ sin "skip add T-x" "$C"; rc=0; sin "manual T-x v9 9 $SHA" "$A" "$C" || rc=$?
 sin "manual T-x v9 9 $SHA" "$A" "$D" "$A" || fail "15c: 点名升级应开：$(cat "$W/out")"
 [ "$(kv "$G/round.env" KIND)" = manual ] && [ "$(grep -c . "$G/manual-ids")" = 2 ] || fail "15c: 应记成点名、去重：$(cat "$G/round.env")"
 : >"$W/fleet/events"; tick
-[ "$(fev)" = "upgrade $A $D" ] && [ "$(kv "$M" kind)" = node-wave ] && [ "$(kv "$M" thread)" = T-x ] || fail "15c: 应一步下发点到的 A、D：$(fev)；$(cat "$W/out")"
+[ "$(fev)" = "upgrade $A $D" ] && [ ! -e "$M" ] || fail "15c: 应一步下发点到的 A、D：$(fev)；$(cat "$W/out")"
 tick; [ -n "$(kv "$G/round.env" WAVE1_DONE)" ] || fail "15c: 都成功应记升完：$(cat "$G/round.env")"
 run status && grep -q "^SENT=$A:sent,$D:sent" "$W/out" || fail "15c: status 应列每台的下发结果：$(cat "$W/out")"
-: >"$W/fleet/events"; green 29; [ -e "$G/round.env" ] || fail '15c: 绿不满 30 分钟不该收轮'
-green 2
+: >"$W/fleet/events"; green 1; [ -e "$G/round.env" ] || fail '15c: 只有一次有效检查不该收轮'
+green 1
 [ ! -e "$G/round.env" ] && [ -z "$(fev)" ] && [ ! -e "$G/last.env" ] || fail "15c: 绿满应收轮、不升别的、不写 last.env：$(fev)；$(cat "$W/out")"
 tail -n 1 "$G/history.tsv" | awk -F '\t' -v ids="$A,$D" '$3 == "manual" && $4 == "v9" && $6 == "ok" && $7 == "T-x" && $8 == ids { f = 1 } END { exit !f }' \
   || fail "15c: history 应记下这次点名升级：$(cat "$G/history.tsv")"
@@ -768,7 +802,7 @@ midstep; jq --arg a "$A" '.outcome[$a] = "failed"' "$W/fleet/state.json" >"$W/s"
 midstep; marker panel 1200; tick
 [ -z "$(fev)" ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "15c3: 面板的变更占着时不接着发、也不暂停：$(fev)；$(cat "$G/round.env")"
 rm -f "$M"; tick
-[ "$(fev)" = "upgrade $D" ] && [ "$(kv "$M" kind)" = node-wave ] || fail "15c3: 面板的变更完了应接着发 D，并重新拿变更标记：$(fev)；$(cat "$M" 2>&1)"
+[ "$(fev)" = "upgrade $D" ] && [ ! -e "$M" ] || fail "15c3: 面板的变更完了应接着发 D，发完放掉标记：$(fev)；$(cat "$M" 2>&1)"
 # 15c4. 面板 serve 内存到了上限的六成：这一分钟不发、不暂停，降下来接着发；连着 15 分钟都这样才暂停交值班
 CG="$SB/sys/fs/cgroup/system.slice/pandora-serve.service"; mkdir -p "$CG"; echo 536870912 >"$CG/memory.max"
 midstep; echo 330000000 >"$CG/memory.current"; tick
@@ -811,14 +845,13 @@ run status --ro && grep -q '^ROUND=none' "$W/out" || fail "15e: status --ro 应�
 drive_fresh; run note '不归开发：对照组一起掉，线路问题' || fail "15d: note 应成功：$(cat "$W/out")"
 run end ok; tail -n 1 "$G/history.tsv" | cut -f9 | grep -qx '不归开发：对照组一起掉，线路问题' || fail "15d: history 的原因应带上：$(tail -n 1 "$G/history.tsv")"
 rc=0; run note x || rc=$?; [ "$rc" = 1 ] || fail "15d: 没有轮次时 note 应退 1，实际 $rc"
-# 16. 下发前的可达性（12-12 审查）：掉过线的这一步先不升；30 分钟里在线不到一半的自动排除（记 auto），挑别的升
+# 16. 下发前的可达性：最近 30 分钟掉过线的马上自动排除（记 auto，恢复后补升），挑别的升，不拖累别的机器
 B_OFF=("$A 1 2 100 500 1000000" "$B 0 1 80 400 800000" "$C 1 2 100 500 1000000" "$D 1 1 90 450 900000")
 drive_fresh; rows "${B_OFF[@]}"; tick
-[ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 0 ] && grep -q '先不升' "$W/out" || fail "16a: B 刚掉过线，第 1 步先不升：$(fev)；$(cat "$W/out")"
-ticks 25
-awk -F '\t' -v b="$B" '$1 == b && $3 == "auto"' "$G/skip.tsv" | grep -q . || fail "16a: B 持续不可达应自动排除：$(cat "$G/skip.tsv" 2>/dev/null)"
+[ -z "$(fev)" ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] && awk -F '\t' -v b="$B" '$1 == b && $3 == "auto"' "$G/skip.tsv" | grep -q . \
+  || fail "16a: B 掉过线应自动排除、这一分钟不发：$(fev)；$(cat "$W/out")"
 grep -q "	add	$B	" "$G/skip-log.tsv" || fail "16a: 自动排除应记进 skip-log"
-fev | grep -q '^upgrade ' && ! fev | grep -q "$B" || fail "16a: 排除 B 后应挑别的升：$(fev)"
+tick; [ "$(fev)" = "upgrade $A" ] || fail "16a: 排除 B 后应挑别的升：$(fev)；$(cat "$W/out")"
 run status && grep -qx "SKIP_AUTO_IDS=$B" "$W/out" || fail "16a: status 应列出自动排除：$(cat "$W/out")"
 # 人再排除一次：覆盖自动排除（之后不会被自动放开）
 printf '%s\n' "$B" | run skip add T-x '人排除' && awk -F '\t' -v b="$B" '$1 == b { print $3 }' "$G/skip.tsv" | grep -qx T-x \
@@ -840,7 +873,7 @@ chmod +x "$W/fault/awk"
 printf '第二条\t%s\tok\n' "$T" >>"$W/probe/nodes.tsv"; PATH="$W/fault:$PATH" tick
 cmp "$G/skip.tsv" "$W/original-skip" && grep -q '自动放开出错' "$W/out" || fail '16c: 写入失败必须保留完整名单并报错'
 printf '第二条\t%s\tok\n' "$T" >>"$W/probe/nodes.tsv"; tick
-! grep -q "^$B" "$G/skip.tsv" && grep -qx "$B" "$G/catchup-ids" && grep -q "	recover	$B	" "$G/skip-log.tsv" \
+! grep -q "^$B" "$G/skip.tsv" && { grep -qx "$B" "$G/catchup-ids" || [ "$(cat "$G/manual-ids" 2>/dev/null)" = "$B" ]; } && grep -q "	recover	$B	" "$G/skip-log.tsv" \
   || fail "16c: 恢复后应自动放开、记进 catchup-ids 与 skip-log：$(cat "$G/skip.tsv" "$G/catchup-ids" 2>/dev/null)"
 run status && grep -q "^SKIP_LOG=.*:recover:$B" "$W/out" || fail "16c: status 应列出自动放开：$(cat "$W/out")"
 rm -f "$W/node_names" "$W/probe/nodes.tsv"
@@ -851,9 +884,11 @@ rows "${B_OFF[@]}"; ticks 25
 ! grep -q "^$B" "$G/skip.tsv" && [ "$(verdict)" = hold ] && grep -q '自动排除的服务器太多' "$G/round.env" \
   || fail "16b: 超过上限应暂停、不排除：$(cat "$G/round.env")"
 # 16d. 补升：这个序号收过轮，等补升的有能升的就开一轮补升（暂停自动开轮时不开），只升它，收 ok 不改 last.env，记录带装好时刻
+# history 记着这个序号发过 A、C：补升只挑没发过的 B、D
+hist() { printf '1\t1\tauto\tv9\t9\tok\tauto\t%s\t\t\t\t\t\n' "$1" >"$G/history.tsv"; }
 rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; day 10:00; mkdir -p "$G"
-printf 'VERSION=v9\nSERIAL=9\nENDED=123\n' >"$G/last.env"; ticks 19; [ ! -e "$G/round.env" ] || fail "16d: 升过一轮的序号不该再开"
-printf '%s\n%s\n' "$B" "$D" >"$G/catchup-ids"; printf 'PAUSE_AT=1\n' >"$G/pause.env"; tick
+printf 'VERSION=v9\nSERIAL=9\nENDED=123\n' >"$G/last.env"; hist "$A,$C"
+printf '%s\n%s\n' "$B" "$D" >"$G/catchup-ids"; printf 'PAUSE_AT=1\n' >"$G/pause.env"; ticks 3
 [ ! -e "$G/round.env" ] || fail "16d: 暂停自动开轮时不该补升"
 rm -f "$G/pause.env"; tick
 [ "$(kv "$G/round.env" KIND)" = catchup ] && [ "$(sort "$G/manual-ids" | paste -sd,)" = "$(printf '%s\n' "$B" "$D" | sort | paste -sd,)" ] && [ ! -s "$G/catchup-ids" ] \
@@ -871,12 +906,13 @@ tick; green 31
 tail -n 1 "$G/history.tsv" | awk -F '\t' -v b="$B" '$3 == "catchup" && $6 == "ok" && $10 ~ ("^" b ":[0-9]+$")' | grep -q . \
   || fail "16d: 记录应是补升、只带装好的 B：$(tail -n 1 "$G/history.tsv")"
 # 补升开了之后进了暂不升名单：不发
-rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; mkdir -p "$G"; printf 'VERSION=v9\nSERIAL=9\nENDED=123\n' >"$G/last.env"
-ticks 19; printf '%s\n' "$B" >"$G/catchup-ids"; tick; [ "$(kv "$G/round.env" KIND)" = catchup ] || fail "16d: 应开补升"
+rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; mkdir -p "$G"; printf 'VERSION=v9\nSERIAL=9\nENDED=123\n' >"$G/last.env"; hist "$A,$C,$D"
+tick; [ "$(kv "$G/round.env" KIND)" = catchup ] && [ "$(cat "$G/manual-ids")" = "$B" ] || fail "16d: 应只补升没发过的 B：$(cat "$W/out")"
 printf '%s\n' "$B" | run skip add T-x '人排除'; tick
-[ -z "$(fev)" ] && grep -qx "$B	skip" "$G/sent1.tsv" || fail "16d: 开轮后排除的补升不该发：$(fev)"
+[ -z "$(fev)" ] && [ ! -e "$G/round.env" ] || fail "16d: 开轮后排除的补升不该发、没有可升的就收轮：$(fev)"
+tick; [ ! -e "$G/round.env" ] || fail "16d: 排除着的不该再补"
 # 新的序号开自动的轮次：等补升的名单留着（那一轮里没升上的之后照补）
-rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; mkdir -p "$G"; printf '%s\n' "$B" >"$G/catchup-ids"; ticks 20
+rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; mkdir -p "$G"; printf '%s\n' "$B" >"$G/catchup-ids"; tick
 [ "$(kv "$G/round.env" KIND)" = auto ] && grep -qx "$B" "$G/catchup-ids" || fail "16d: 开新一轮不该清掉等补升的：$(cat "$W/out")"
 
 # 17. 开轮就绪条件：轮次脚本不比面板发布包里的旧（包带 deploy/node-round.sh 与来历 node-round.src）。
@@ -884,7 +920,7 @@ rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; mkdir -p "$G"; printf '%s\n'
 PKG="$SB/opt/pandora/deploy"; mkdir -p "$PKG"
 { cat "$NR"; echo '# 包里的新版'; } >"$PKG/node-round.sh"
 printf '%s c0ffee %s\n' "$((T + 999999))" "$(sha256sum "$PKG/node-round.sh" | cut -c1-64)" >"$PKG/node-round.src"
-primed 10:00; [ ! -e "$G/round.env" ] || fail "17: 脚本比包里的旧不该开轮：$(cat "$W/out")"
+primed 10:00; tick; [ ! -e "$G/round.env" ] || fail "17: 脚本比包里的旧不该开轮：$(cat "$W/out")"
 grep -q '比面板发布包里的旧' "$W/out" || fail "17: tick 应说明没就绪：$(cat "$W/out")"
 run status && grep -qx 'SCRIPT_STALE=1' "$W/out" || fail "17: status 应报 SCRIPT_STALE：$(cat "$W/out")"
 rc=0; run start T-x || rc=$?; [ "$rc" = 1 ] && grep -q '就绪条件没满足' "$W/out" && [ ! -e "$G/round.env" ] || fail "17: 手动开轮也应拒绝：$rc $(cat "$W/out")"

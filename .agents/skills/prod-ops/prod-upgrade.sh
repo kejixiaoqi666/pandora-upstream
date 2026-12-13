@@ -26,7 +26,7 @@
 #                                                       值班在节点机上退好的不用这个，面板机核过四项会自己移出
 #
 # 退出码：0 正常；1 出错；2、3、4、6、10、11、12 照 deploy.sh（面板；11 冻结中、12 停止部署中，都什么都没动）；4 也是节点这边忙（面板升级或回滚正在跑，什么都没动，一分钟后再 apply）；3 节点有没升成或健康闸判坏、暂停（值班照 prod-ops 处理）；
-# 6 夜里不开始（面板照 release.sh night，节点 22:40 到 08:00 不开新的一步）；7 节点取样不够 30 分钟（按输出的分钟数再 apply）；
+# 6 夜里不开始（面板照 release.sh night，节点 22:40 到 08:00 不开新的一步）；7 旧版节点脚本取样不足；
 # 8 计划锁定的版本变了，什么都没动：重新出计划给用户确认；9 计划有阻塞（打印了原因，没出计划号）；64 用法。
 #
 # 持续排除只有面板机上的暂不升名单一处（skip、unskip，或计划的 --except）。面板 apply 在 deploy.sh 之前先把本检出的 node-round.sh 推上面板机。
@@ -217,6 +217,8 @@ print_round() {
   [ -z "${R[HIST_ENDED]:-}" ] || printf '最近一次收轮：%s %s，%s，%s 台，%s%s\n' "$(kind_name "${R[HIST_KIND]}")" \
     "${R[HIST_VERSION]}" "$([ "${R[HIST_RESULT]}" = ok ] && echo 成功 || echo 失败)" "$(tr ',' '\n' <<<"${R[HIST_IDS]:-}" | grep -c . || true)" \
     "$(bj "${R[HIST_ENDED]}")" "${R[HIST_WHY]:+（${R[HIST_WHY]}）}"
+  [ -z "${R[UNVERIFIED]:-}" ] || say "本轮真连未核验：$(names_of "${R[UNVERIFIED]}")"
+  [ -z "${R[HIST_UNVERIFIED]:-}" ] || say "上轮真连未核验：$(names_of "${R[HIST_UNVERIFIED]}")"
   if [ -n "${R[HIST_ENDED]:-}" ] && [ -n "${R[HIST_STILL_NEW]+x}" ]; then
     local cnt; cnt() { case "$1" in '?') echo '读不出' ;; '') echo 0 ;; *) tr ',' '\n' <<<"$1" | grep -c . ;; esac; }
     say "  收轮时：实际升了 $(cnt "${R[HIST_INSTALLED]:-}") 台，还在新版 $(cnt "${R[HIST_STILL_NEW]}") 台，退回了 $(cnt "${R[HIST_REVERTED]:-}") 台$([ -z "${R[HIST_REVERTED]:-}" ] || [ "${R[HIST_REVERTED]}" = '?' ] || echo "（$(names_of "${R[HIST_REVERTED]}")）")，没升 $(cnt "${R[HIST_NOT_UPGRADED]:-}") 台"
@@ -498,7 +500,7 @@ apply_nodes() {
   case "$rc" in
     0) ;;
     8) changed "面板机上核对时节点端已经不是计划锁定的那一版" ;;
-    7) sed -i '/^APPLIED=/d' "$p"; say "结论：取样还不够 30 分钟（见上），什么都没动：按上面的分钟数再 apply"; exit 7 ;;
+    7) sed -i '/^APPLIED=/d' "$p"; say "结论：旧版节点脚本取样不足，未下发"; exit 7 ;;
     6) sed -i '/^APPLIED=/d' "$p"; say "结论：面板升级或回滚正在跑，什么都没动：一分钟后再 apply"; exit 4 ;;
     *) die "点名升级没开成（node-round.sh manual 退出码 $rc，原因见上）" ;;
   esac
@@ -533,7 +535,7 @@ apply_nodes_auto() {
   case "$rc" in
     0) ;;
     8) changed "面板机上持锁核对时节点端已经不是计划锁定的那一版" ;;
-    7) sed -i '/^APPLIED=/d' "$p"; say "结论：取样还不够 30 分钟（见上），什么都没动：按上面的分钟数再 apply"; exit 7 ;;
+    7) sed -i '/^APPLIED=/d' "$p"; say "结论：旧版节点脚本取样不足，未下发"; exit 7 ;;
     6) sed -i '/^APPLIED=/d' "$p"; say "结论：面板升级或回滚正在跑，什么都没动：一分钟后再 apply"; exit 4 ;;
     *) die "开轮失败（node-round.sh start 退出码 $rc，原因见上）" ;;
   esac
