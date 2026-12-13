@@ -253,7 +253,7 @@ func prepare(r Request) renderCtx {
 			nodes[i].Name = lineSafeName(nodes[i].Name)
 		}
 	}
-	groups := newRuleGroupSet(r.RuleGroups)
+	groups := newRuleGroupSet(r.clientRuleGroups())
 	switch r.Format {
 	case FormatClash:
 		nodes = uniqueNodeNames(nodes, append(groups.names(), "故障转移", "流媒体", "专属协议", "GLOBAL", "PASS", "COMPATIBLE", "REJECT-DROP")...)

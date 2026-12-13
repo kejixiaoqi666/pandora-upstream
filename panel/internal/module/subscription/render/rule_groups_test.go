@@ -7,6 +7,34 @@ import (
 	"testing"
 )
 
+func TestNextinSkipsOnlyIPASN(t *testing.T) {
+	groups := append(PresetRuleGroups(), RuleGroup{Name: "视频", Rules: []string{"IP-ASN,64500", "DOMAIN,video.example"}})
+	r := Request{Format: FormatClash, UA: "mihomo", Nodes: sampleNodes(), ProxyUUID: fixtureUUID, RuleGroups: groups}
+	base, _, _ := RenderRequest(r)
+	digest := ConfigDigest(r, nil, "", "")
+	want := string(base)
+	for _, line := range []string{"  - IP-ASN,399358,Claude,no-resolve\n", "  - IP-ASN,64500,视频,no-resolve\n"} {
+		if !strings.Contains(want, line) {
+			t.Fatalf("普通 mihomo 缺少 %q", line)
+		}
+		want = strings.ReplaceAll(want, line, "")
+	}
+	for _, ua := range []string{"clash/nextin", "meta/nextin", "Nextin/1.2 (iOS 18.1)"} {
+		r.UA, r.Format = ua, DetectFormat(ua, "")
+		body, _, _ := RenderRequest(r)
+		if string(body) != want {
+			t.Errorf("%s 应只去掉 IP-ASN，仍含 ASN=%t", ua, strings.Contains(string(body), "IP-ASN,"))
+		}
+		if ConfigDigest(r, nil, "", "") == digest {
+			t.Errorf("%s 不应复用带 ASN 的缓存", ua)
+		}
+	}
+	r.UA = "Clash-Verge"
+	if body, _, _ := RenderRequest(r); string(body) != string(base) {
+		t.Fatal("Nextin 请求影响了共用分流组的其他客户端")
+	}
+}
+
 // 分流组都关着（Request.RuleGroups 为空，新装的缺省）：任何格式里都不出现组、组的规则与预置组的特殊规则，
 // 文本格式的规则段也不留空行。
 func TestRuleGroupsOffWritesNothing(t *testing.T) {

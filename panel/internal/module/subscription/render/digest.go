@@ -143,7 +143,7 @@ func ConfigDigest(r Request, stableLines []string, wmMark, buildTag string) [32]
 	writeStr(string(r.Format))
 	writeStr(r.ProxyUUID)
 	if r.Format == FormatSingbox {
-		// 仅 sing-box 模板方言与特征开关看 UA 与 Options.Singbox
+		// sing-box 模板方言与特征开关看 UA 与 Options.Singbox
 		writeStr(r.UA)
 		writeStr(r.Options.Singbox.GeositeURLPrefix)
 		writeStr(r.Options.Singbox.GeoIPURLPrefix)
@@ -186,8 +186,9 @@ func ConfigDigest(r Request, stableLines []string, wmMark, buildTag string) [32]
 		}
 	}
 
-	writeU64(uint64(len(r.RuleGroups)))
-	for _, g := range r.RuleGroups {
+	groups := r.clientRuleGroups()
+	writeU64(uint64(len(groups)))
+	for _, g := range groups {
 		writeStr(g.Name)
 		writeStrSlice(g.Rules)
 		writeStrSlice(g.ExcludeCountries)

@@ -11,6 +11,7 @@ package render
 // 两组开着、内容没改时，各格式的输出与原来写死时逐字节相同（golden 用 preset_groups_test.go 的 PresetRuleGroups 渲染）。
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -26,6 +27,22 @@ type RuleGroup struct {
 	ExcludeCountries []string
 	// Preset 非空时带上该预置组的特殊规则（PresetClaude、PresetAntigravity）
 	Preset string
+}
+
+var nextinUA = regexp.MustCompile(`(?i)\bnextin\b`)
+
+// Nextin 首次连接会等 ASN 库下载，超过 10 秒就取消。正文与 ETag 用同一份规则口径，不能改共享快照。
+func (r Request) clientRuleGroups() []RuleGroup {
+	if r.Format != FormatClash || len(r.RuleGroups) == 0 || !nextinUA.MatchString(r.UA) {
+		return r.RuleGroups
+	}
+	groups := slices.Clone(r.RuleGroups)
+	for i, g := range groups {
+		groups[i].Rules = slices.DeleteFunc(slices.Clone(g.Rules), func(rule string) bool {
+			return strings.HasPrefix(rule, "IP-ASN,")
+		})
+	}
+	return groups
 }
 
 // 预置组的标识：带特殊规则的两组。
