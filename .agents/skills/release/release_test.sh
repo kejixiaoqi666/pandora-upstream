@@ -321,14 +321,22 @@ tier 没归档的模块 满守 'panel/internal/module/wallet/（没归进 releas
 tier 钱模块里只改测试 短守 panel/internal/module/subscription/service/a.go panel/internal/module/payment/service/a_test.go panel/internal/module/subscription/service/a.go
 tier 短守模块加清单外的pkg 短守 panel/internal/pkg/httpx/mw.go panel/internal/module/clientlog/service/a.go panel/internal/pkg/httpx/mw.go panel/frontend/src/c.tsx
 tier 只改升级脚本 短守 panel/deploy/upgrade.sh panel/deploy/upgrade.sh
+tier 随包轮次脚本 满守 .agents/skills/prod-ops/node-round.sh .agents/skills/prod-ops/node-round.sh
 mkdir -p panel/internal/x panel/frontend/src .github/workflows
 plan_rc() { local rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?; echo "$rc"; }
 only() { echo x >>"$1"; git add -A; git commit -q -m "$1"; git push -q origin dev; }
 only docs/a.md; only .agents/skills/x/SKILL.md; only README.md; only panel/AGENTS.md
+mkdir -p .agents/skills/prod-ops
+only .agents/skills/prod-ops/node-round_test.sh
 only panel/internal/x/x_test.go; only panel/frontend/src/a.test.ts; only .github/workflows/ci.yml
 rc="$(plan_rc)"
 if [ "$rc" = 3 ] && grep -q '只改了说明' "$W/plan.out"; then echo "PASS plan 只改说明与测试：退出码 3"
 else echo "FAIL plan 只改说明与测试：期望退出码 3，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+only .agents/skills/prod-ops/node-round.sh
+rc="$(plan_rc)"
+if [ "$rc" = 0 ] && grep -q '^ship ' "$W/plan.out"; then echo 'PASS plan 随包轮次脚本单独触发发版'
+else echo "FAIL plan 漏发轮次脚本：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+git revert --no-edit HEAD >/dev/null; git push -q origin dev
 only .github/workflows/release.yml
 rc="$(plan_rc)"
 if [ "$rc" = 0 ]; then echo "PASS plan 改了 release.yml：出 Release"
@@ -421,7 +429,7 @@ c_old="$(GIT_COMMITTER_DATE='2026-12-01T00:00:00Z' cm old panel/internal/x/t.go)
 c_a="$(cm a panel/internal/x/t.go "$(T a1)")"
 c_b="$(cm b panel/internal/x/t.go "$(T a2)")"
 c_c="$(cm c panel/internal/x/t.go)"
-c_d="$(cm d panel/internal/x/t.go)"
+c_d="$(cm d .agents/skills/prod-ops/node-round.sh)"
 c_e="$(cm e docs/t.md)"
 c_f="$(cm f panel/internal/x/t.go "$(T f1)")"
 c_l="$(GIT_COMMITTER_DATE='@1797050000 +0000' cm l panel/internal/x/t.go "$(T d1)")"

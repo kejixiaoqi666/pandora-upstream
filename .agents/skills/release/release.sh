@@ -89,10 +89,12 @@ NO_RELEASE_PATHS=(
   ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*_test.sh' ':(exclude,glob)**/*.test.ts' ':(exclude,glob)**/*.test.tsx'
   ':(exclude).gitleaks.toml' ':(exclude).git-blame-ignore-revs' ':(exclude).gitignore'
 )
-RELEASE_CI_PATHS=(.github/workflows/release.yml .github/scripts/rollback-compat.sh)
+# build-release.sh 从 skill 目录复制到面板包的运行程序，按面板改动发版、满守、核验。
+ROUND_SCRIPT=.agents/skills/prod-ops/node-round.sh
+RELEASE_INPUTS=(.github/workflows/release.yml .github/scripts/rollback-compat.sh "$ROUND_SCRIPT")
 
 # 守护期分三档（用户 2026-12-11 定，为缩短两版间隔），按这一版改到的、进发布包的路径机械判定（summary 用）：
-#   满守 25 分钟：碰到下面任何一条，或走 install，或改了 RELEASE_CI_PATHS；
+#   满守 25 分钟：碰到下面任何一条，或走 install，或改了 RELEASE_INPUTS；
 #   不守：只改了 panel/frontend（只有嵌进程序的页面变了，守护期的判据看不出页面坏没坏）；
 #   短守 10 分钟：其余。
 # panel/internal/module 下每个模块都要归进 GUARD_FULL_MODULES 或 GUARD_SHORT_MODULES（新增模块时归档，审查时查，
@@ -180,8 +182,8 @@ summary() {
 guard_tier() {
   local base="$1" sha="$2" install="$3" changed hits m
   changed="$(git diff --name-only "${base}" "${sha}" -- . "${NO_RELEASE_PATHS[@]}")"
-  # 出包用的 release.yml、rollback-compat.sh 在 NO_RELEASE_PATHS 排掉的 .github 里，单独算
-  hits="$(git diff --name-only "${base}" "${sha}" -- "${RELEASE_CI_PATHS[@]}"
+  # .github 和 .agents 里影响发布包的文件单独算。
+  hits="$(git diff --name-only "${base}" "${sha}" -- "${RELEASE_INPUTS[@]}"
     git diff --name-only "${base}" "${sha}" -- "${GUARD_FULL_PATHS[@]}" \
       "${GUARD_FULL_MODULES[@]/#/panel/internal/module/}" "${NO_RELEASE_PATHS[@]}"
     # 没归档的模块按满守算
@@ -383,7 +385,7 @@ plan() {
   # 只改了说明、skill、测试、CI、探测站的不出 Release（用户 2026-12-10 定）：发布包与线上行为都不变，
   # 下一个真改动的 Release 会一并带上。发布包里的 panel/deploy/RUNBOOK.md 不算说明
   [ -n "$(git diff --name-only "$base" "$sha" -- . "${NO_RELEASE_PATHS[@]}")" ] \
-    || ! git diff --quiet "$base" "$sha" -- "${RELEASE_CI_PATHS[@]}" \
+    || ! git diff --quiet "$base" "$sha" -- "${RELEASE_INPUTS[@]}" \
     || idle "没有新东西可发：${base_tag} 到 ${sha:0:9} 只改了说明、skill、测试或 CI，不出 Release"
   # 已经打过标签：release.yml 还在跑，或失败了。不再打新号，免得每小时给同一个提交发一个标签
   local tagged
@@ -584,7 +586,12 @@ owners_of() {
   git for-each-ref --sort=creatordate --format='%(refname:strip=4)' "refs/tags/track/${1:0:12}/" | grep -xE "$TID_RE" || true
 }
 # 这个提交改了进发布包、会改变线上行为的东西（口径同 plan 的 NO_RELEASE_PATHS）
-ships() { [ -n "$(git diff-tree --no-commit-id --name-only -r "$1" -- . "${NO_RELEASE_PATHS[@]}")" ]; }
+shipped_paths() {
+  local commit="$1"; shift
+  git diff-tree --no-commit-id --name-only -r "$commit" -- . "${NO_RELEASE_PATHS[@]}" "$@" || return 1
+  git diff-tree --no-commit-id --name-only -r "$commit" -- "$ROUND_SCRIPT"
+}
+ships() { [ -n "$(shipped_paths "$1")" ]; }
 
 # owners <旧> <新> [pdnd]：区间里每个提交一行「<提交前 12 位> <跟进线程>」，新的在前；没有线程又改了发布包的写 -，
 # 只改说明、skill、测试、CI 又没有线程的不列
@@ -611,7 +618,7 @@ PDND_PATHS=(pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':
 # <提交全号> → 要核的对象，一行一个（panel、pdnd）；读不到就失败（不能当成「什么都没改」）
 objects_of() {
   local p d
-  p="$(git diff-tree --no-commit-id --name-only -r "$1" -- . "${NO_RELEASE_PATHS[@]}" ':(exclude)pdnd')" || return 1
+  p="$(shipped_paths "$1" ':(exclude)pdnd')" || return 1
   d="$(git diff-tree --no-commit-id --name-only -r "$1" -- "${PDND_PATHS[@]}")" || return 1
   [ -z "$p" ] || echo panel
   [ -z "$d" ] || echo pdnd

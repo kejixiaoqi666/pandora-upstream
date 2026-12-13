@@ -63,4 +63,8 @@ out="$(bash "$VR" "$PD")"
 check c.节点端 "$out" "对象 pdnd 还没上" "类型 节点程序 缺陷修复" "验收 缺（从提交说明与关联线程补出原触发条件和修好后的预期，再核）"
 out="$(bash "$VR" "$DOC")"
 check d.只改说明 "$out" "对象 无（只改说明、skill、测试、CI，不用核验）"
+mkdir -p .agents/skills/prod-ops
+touch .agents/skills/prod-ops/node-round.sh
+git add .agents; git commit -qm round
+check e.轮次脚本随面板核验 "$(bash "$VR" HEAD)" '对象 panel 还没上'
 exit "$FAILED"

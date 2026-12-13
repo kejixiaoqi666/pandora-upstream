@@ -45,7 +45,13 @@ versions_with() {
 }
 objects=()
 if has 'pdnd/*' || has 'nodeapi/*'; then objects+=(pdnd); fi
-for p in "${FILES[@]}"; do case "$p" in pdnd/* | .agents/* | .github/* | docs/* | tools/* | tests/*) ;; *) objects=(panel "${objects[@]}"); break ;; esac; done
+for p in "${FILES[@]}"; do
+  case "$p" in
+    .agents/skills/prod-ops/node-round.sh) ;; # 随面板包安装
+    pdnd/* | .agents/* | .github/* | docs/* | tools/* | tests/*) continue ;;
+  esac
+  objects=(panel "${objects[@]}"); break
+done
 [ "${#objects[@]}" -gt 0 ] || { echo "对象 无（只改说明、skill、测试、CI，不用核验）"; exit 0; }
 for o in "${objects[@]}"; do
   if [ "$o" = panel ]; then mapfile -t vs < <(versions_with 'prod/*' 'prod-guard/*'); else mapfile -t vs < <(versions_with 'node/*'); fi
