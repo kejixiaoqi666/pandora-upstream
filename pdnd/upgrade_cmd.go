@@ -80,7 +80,7 @@ func (e upgradeEnv) upgradeUnsupported() string {
 }
 
 // newUpgrader 在本机满足前提时返回节点进程侧的 upgrade.Agent，否则返回 nil（接口零值，不是带类型的 nil 指针）。
-func newUpgrader(cfg *config, env upgradeEnv, binarySHA string, log *slog.Logger) node.Upgrader {
+func newUpgrader(cfg *config, env upgradeEnv, binarySHA string, draining func() bool, log *slog.Logger) node.Upgrader {
 	if why := env.upgradeUnsupported(); why != "" {
 		log.Info("本机不支持在线升级", "原因", why)
 		return nil
@@ -92,6 +92,7 @@ func newUpgrader(cfg *config, env upgradeEnv, binarySHA string, log *slog.Logger
 		GOARCH:       runtime.GOARCH,
 		BinarySHA256: binarySHA,
 		AllowHTTP:    cfg != nil && cfg.Upgrade.AllowHTTP,
+		Draining:     draining,
 		Log:          log,
 	}
 }

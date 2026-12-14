@@ -96,7 +96,7 @@ func TestNewUpgraderAndFeatures(t *testing.T) {
 	}
 
 	// 不满足前提：返回接口零值（不是带类型的 nil 指针），Hello 只声明 users_delta。
-	up := newUpgrader(cfg, upgradeEnv{}, "sha", log)
+	up := newUpgrader(cfg, upgradeEnv{}, "sha", nil, log)
 	if up != nil {
 		t.Fatalf("不支持时应返回 nil，得 %#v", up)
 	}
@@ -108,7 +108,7 @@ func TestNewUpgraderAndFeatures(t *testing.T) {
 	}
 
 	env := upgradeEnv{serial: 100, keyring: testKeyring(t), exe: upgrade.DefaultBinPath}
-	up = newUpgrader(cfg, env, "abc", log)
+	up = newUpgrader(cfg, env, "abc", nil, log)
 	agent, ok := up.(*upgrade.Agent)
 	if !ok || agent == nil {
 		t.Fatalf("支持时应返回 *upgrade.Agent，得 %#v", up)

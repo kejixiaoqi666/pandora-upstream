@@ -302,6 +302,38 @@ func TestAgentStageBusy(t *testing.T) {
 		}
 	})
 
+	// 上一代还在排空：推迟，不下载、不写 request（助手不会动二进制，也不会请求交接）；排空后同一台照常能升。
+	t.Run("draining", func(t *testing.T) {
+		var hits atomic.Int32
+		counted := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			_, _ = w.Write(binary)
+		}))
+		t.Cleanup(counted.Close)
+		var draining atomic.Bool
+		draining.Store(true)
+		a := newTestAgent(t, pub, counted, func(a *Agent) { a.Draining = draining.Load })
+		req := StageRequest{JobID: "550e8400-e29b-41d4-a716-446655440001", Manifest: manifest, Signature: sig, BinaryURL: counted.URL}
+		code, _ := ReasonOf(a.Stage(context.Background(), req), "")
+		if code != ReasonBusy {
+			t.Fatalf("排空中 code=%q", code)
+		}
+		code, _ = ReasonOf(a.Revert(context.Background(), req.JobID, 180), "")
+		if code != ReasonBusy {
+			t.Fatalf("排空中退回 code=%q", code)
+		}
+		if _, err := os.Stat(filepath.Join(a.Dir, FileRequest)); err == nil || hits.Load() != 0 {
+			t.Fatalf("排空中不该下载或写 request：下载 %d 次", hits.Load())
+		}
+		draining.Store(false)
+		if err := a.Stage(context.Background(), req); err != nil {
+			t.Fatalf("排空后应能升级：%v", err)
+		}
+		if _, err := os.Stat(filepath.Join(a.Dir, FileRequest)); err != nil {
+			t.Fatalf("排空后应写出 request：%v", err)
+		}
+	})
+
 	t.Run("applying", func(t *testing.T) {
 		a := newTestAgent(t, pub, srv, nil)
 		_ = os.WriteFile(filepath.Join(a.Dir, FileApplying), []byte(`{"job_id":"j","sha256":"`+strings.Repeat("c", 64)+`"}`), 0o644)

@@ -23,7 +23,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -214,8 +213,7 @@ var accessConfigPath string
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "reload" {
-		mainPID, _ := strconv.Atoi(os.Getenv("MAINPID")) // systemd 给 ExecReload 的环境变量
-		if err := requestReload(reloadPath, mainPID); err != nil {
+		if err := requestReload(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -402,7 +400,7 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 
 	binSHA := binarySHA256()
 	env := currentUpgradeEnv()
-	upgrader := newUpgrader(cfg, env, binSHA, log)
+	upgrader := newUpgrader(cfg, env, binSHA, kernel.Draining, log)
 	for _, t := range tenants {
 		// 在线升级会替换二进制并重启整个进程，影响所有面板：只许主面板触发，别的面板不声明 upgrade_v1。
 		var up node.Upgrader

@@ -98,7 +98,7 @@ func TestHy2HopMainAndExtraPanelHello(t *testing.T) {
 			defer server.Stop()
 			var up node.Upgrader
 			if primary {
-				up = newUpgrader(nil, upgradeEnv{serial: 100, keyring: testKeyring(t), exe: upgrade.DefaultBinPath}, "abc", slog.New(slog.DiscardHandler))
+				up = newUpgrader(nil, upgradeEnv{serial: 100, keyring: testKeyring(t), exe: upgrade.DefaultBinPath}, "abc", nil, slog.New(slog.DiscardHandler))
 			}
 			session, err := panel.NewSession(panel.SessionOptions{Address: "panel.example.test:9443", Identity: identity, Features: sessionFeatures(up), Applied: func() ([]*nodev1.AppliedConfig, []*nodev1.AppliedUsers) { return nil, nil }, Dialer: func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }, Logger: slog.New(slog.DiscardHandler)})
 			if err != nil {

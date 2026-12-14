@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -30,118 +29,9 @@ const reloadPath = upgrade.DefaultStateParent + "/reload.sock"
 const inheritKey = "PANDORA_LISTENERS"
 
 var errRetired = errors.New("已交接")
-var errPredecessor = errors.New("上一代仍有连接")
 
-// requestReload 是 ExecReload，跑的是助手刚换上的新二进制，systemd 给它 MAINPID。
-// 客户端的 QUIC 长连接一直保活时上一代永远排不空，运行中的进程（含已发布的旧版）
-// 会一直以 errPredecessor 拒绝交接。这时结束上一代、等它退出后再请求。
-// 时间预算：退出等 20 秒、暂态重试 15 秒、最后一次交接 40 秒，合计在 systemd
-// 缺省的 90 秒 reload 时限之内。
-func requestReload(path string, mainPID int) error {
-	err := askReload(path)
-	if err == nil || mainPID <= 1 || !strings.Contains(err.Error(), errPredecessor.Error()) {
-		return err
-	}
-	if err := retirePredecessor(mainPID, 20*time.Second); err != nil {
-		return fmt.Errorf("%s；结束上一代失败：%w", errPredecessor, err)
-	}
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		err = askReload(path)
-		if err == nil || !afterRetire(err) || time.Now().After(deadline) {
-			return err
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-}
-
-// afterRetire 判断上一代刚退出时的暂态，这几种都发生在起下一代之前，重试安全：
-// 主进程拒绝交接后要重建面板会话才重新监听 reload.sock（连不上）；控制通道 EOF
-// 先于各 UDP 监听读完转发队列（handoff.Export 报尚未排空）或先于 AttachDrain(nil)。
-// 连上之后的读超时不重试：交接可能已经提交。
-func afterRetire(err error) bool {
-	if errors.Is(err, unix.ECONNREFUSED) || errors.Is(err, unix.ENOENT) {
-		return true
-	}
-	msg := err.Error()
-	return strings.Contains(msg, errPredecessor.Error()) || strings.Contains(msg, "上一代尚未排空")
-}
-
-// retirePredecessor 给主进程的父进程发 SIGTERM 并等它退出。交接出来的新代是上一代
-// 的子进程，所以只认同一服务 cgroup、同一进程名的父进程；上一代收到 SIGTERM 后照常
-// 关停内核、落盘尾流量再退出。父进程已不是上一代（被收养）时什么都不做。
-func retirePredecessor(mainPID int, wait time.Duration) error {
-	ppid, err := parentPID(mainPID)
-	if err != nil || ppid <= 1 {
-		return err
-	}
-	for _, f := range []string{"cgroup", "comm"} {
-		a, err := os.ReadFile(fmt.Sprintf("/proc/%d/%s", mainPID, f))
-		if err != nil {
-			return err
-		}
-		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/%s", ppid, f))
-		if err != nil {
-			return err
-		}
-		if string(a) != string(b) {
-			return fmt.Errorf("主进程的父进程 %d 不是上一代节点端", ppid)
-		}
-	}
-	fd, err := unix.PidfdOpen(ppid, 0)
-	if errors.Is(err, unix.ESRCH) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer unix.Close(fd)
-	// 拿到 pidfd 后再核一次父子关系：PID 若已被复用，主进程早被收养，父进程号对不上。
-	if again, err := parentPID(mainPID); err != nil || again != ppid {
-		return err
-	}
-	if err := unix.PidfdSendSignal(fd, unix.SIGTERM, nil, 0); err != nil {
-		if errors.Is(err, unix.ESRCH) {
-			return nil
-		}
-		return err
-	}
-	deadline := time.Now().Add(wait)
-	for {
-		left := time.Until(deadline)
-		if left <= 0 {
-			return fmt.Errorf("上一代 %d 在 %s 内没有退出", ppid, wait)
-		}
-		n, err := unix.Poll([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}, int(left.Milliseconds())+1)
-		if errors.Is(err, unix.EINTR) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			return nil
-		}
-	}
-}
-
-func parentPID(pid int) (int, error) {
-	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return 0, err
-	}
-	// 进程名里可能有空格和括号，从最后一个 ')' 之后数：状态、父进程号。
-	s := string(raw)
-	i := strings.LastIndexByte(s, ')')
-	fields := strings.Fields(s[i+1:])
-	if i < 0 || len(fields) < 2 {
-		return 0, fmt.Errorf("读不懂 /proc/%d/stat", pid)
-	}
-	return strconv.Atoi(fields[1])
-}
-
-func askReload(path string) error {
-	c, err := net.DialTimeout("unix", path, time.Second)
+func requestReload() error {
+	c, err := net.DialTimeout("unix", reloadPath, time.Second)
 	if err != nil {
 		return err
 	}
@@ -347,7 +237,7 @@ func (c *channel) activate(ctx context.Context, k *kernel.NativeCore) error {
 }
 func replaceProcess(ctx context.Context, ts []*tenant, k *kernel.NativeCore, disconnect func(), request net.Conn) error {
 	if k.Draining() {
-		return errPredecessor
+		return errors.New("上一代仍有连接")
 	}
 	if !ts[0].spec.Primary {
 		return errors.New("主面板身份不可用")

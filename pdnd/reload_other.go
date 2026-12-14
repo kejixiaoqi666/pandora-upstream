@@ -12,14 +12,13 @@ import (
 )
 
 const inheritKey = "PANDORA_LISTENERS"
-const reloadPath = ""
 
 var errRetired = errors.New("已交接")
 var errNoReload = errors.New("节点热升级仅支持 Linux")
 
 type channel struct{}
 
-func requestReload(string, int) error                               { return errNoReload }
+func requestReload() error                                          { return errNoReload }
 func inheritListeners() (*channel, error)                           { return nil, nil }
 func (*channel) ready([]*tenant, *kernel.NativeCore) error          { return errNoReload }
 func (*channel) activate(context.Context, *kernel.NativeCore) error { return errNoReload }
