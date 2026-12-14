@@ -14,6 +14,8 @@ import (
 // 这个入口不登录，所以这里钉三件事：不带任何凭据就能用；用了审计记成系统（带伪造的来源头也一样）；
 // 套接字上到不了后台的其他接口，后台进了只读模式它的写也被拒。
 func TestOpsSocketFleetPath(t *testing.T) {
+	// 退回要锁安装目录，但不需要发布包；不依赖测试机装过面板。
+	t.Setenv("PANDORA_PDND_DIST_DIR", t.TempDir()+"/pdnd-dist")
 	s := newStack(t)
 	sock := serveOnSocket(t, s.ops)
 	srvID := uuid.Must(uuid.NewV7())
