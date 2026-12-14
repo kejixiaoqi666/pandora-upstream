@@ -5,6 +5,7 @@ package kernel
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -198,5 +199,37 @@ func TestHy2BatchWriterGSOFallbackOnKernelReject(t *testing.T) {
 		if !bytes.Equal(got[i], gsoPayload(i, 900)) {
 			t.Fatalf("第 %d 包不符", i)
 		}
+	}
+}
+
+// 一批里前面的包发出去了、后面的被内核拒（这里是发往端口 0，EINVAL）：sendmmsg 先返回已发条数，下一次返回 -1。flushBatch 要按出错收尾、
+// 报已写字节，不能拿 -1 去切消息（生产 panic：slice bounds out of range）。
+func TestHy2BatchWriterKernelErrorAfterPartialSend(t *testing.T) {
+	sink, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	upstream := hy2LoadRawPacketConn{conn}
+	writer := newHy2BatchWriter(upstream, newHy2UDPUpstream(upstream).batch)
+	if writer.batch == nil {
+		t.Fatal("Linux 裸 socket 应走批量")
+	}
+	resolver := &hy2UDPResolver{ctx: context.Background()}
+	writer.reset()
+	first := gsoPayload(0, 100)
+	writer.add(resolver, first, M.SocksaddrFromNet(sink.LocalAddr()), M.Socksaddr{})
+	writer.add(resolver, gsoPayload(1, 100), M.ParseSocksaddrHostPort("127.0.0.1", 0), M.Socksaddr{})
+	written, err := writer.flush()
+	if !errors.Is(err, syscall.EINVAL) || written != int64(len(first)) {
+		t.Fatalf("written=%d err=%v，期望 %d 与 EINVAL", written, err, len(first))
+	}
+	if got := readDatagrams(t, sink, 1); !bytes.Equal(got[0], first) {
+		t.Fatal("先发出的包内容不符")
 	}
 }

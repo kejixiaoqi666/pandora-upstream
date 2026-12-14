@@ -2,6 +2,7 @@ package outbound
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"os"
@@ -301,4 +302,20 @@ func BenchmarkGuardedUDPUplink(b *testing.B) {
 			sent += n
 		}
 	})
+}
+
+// 被拦的包之后，内核对后面的包报错（sendmmsg 首条即失败时返回 -1）：返回的
+// 已处理条数仍覆盖被拦的那条，不能是 start-1 或负数（调用方拿它切消息）。
+func TestGuardedUDPBatchKernelErrorKeepsProcessedCount(t *testing.T) {
+	withPrivatePrefixes(t, "10.0.0.0/8")
+	_, batch := guardedBatchFor(t)
+	ms := []ipv4.Message{
+		batchMessage("x0", &net.UDPAddr{IP: net.IPv4(10, 1, 2, 3), Port: 53}),
+		// 端口 0：内核报 EINVAL。
+		batchMessage("z1", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0}),
+	}
+	n, err := batch.WriteBatch(ms, 0)
+	if !errors.Is(err, syscall.EINVAL) || n != 1 {
+		t.Fatalf("n=%d err=%v，期望 1 与 EINVAL", n, err)
+	}
 }

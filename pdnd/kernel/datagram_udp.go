@@ -315,6 +315,11 @@ func (w *hy2BatchWriter) flushBatch(from int) (int64, error) {
 	var written int64
 	for sent := 0; sent < len(w.messages); {
 		n, err := w.batch.WriteBatch(w.messages[sent:], 0)
+		if n < 0 {
+			// x/net 的 WriteBatch 在 sendmmsg 出错时原样返回 -1（前一轮已发出几条、
+			// 这一轮首条就被拒时会走到）。
+			n = 0
+		}
 		for _, message := range w.messages[sent : sent+n] {
 			written += int64(message.N)
 		}

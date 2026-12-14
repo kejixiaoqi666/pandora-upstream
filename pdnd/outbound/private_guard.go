@@ -192,6 +192,10 @@ func (b *guardedUDPBatch) WriteBatch(ms []ipv4.Message, flags int) (int, error) 
 			end++
 		}
 		n, err := b.batch.WriteBatch(ms[start:end], flags)
+		if n < 0 {
+			// sendmmsg 首条即失败时 x/net 返回 -1：这一段一条都没发出。
+			n = 0
+		}
 		done = start + n
 		if err != nil {
 			return done, err
