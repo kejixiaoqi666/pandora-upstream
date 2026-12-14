@@ -63,6 +63,15 @@ round_sh() { ssh prod "bash $tool/node-round.sh $*"; }
 # 又因「面板机上的比检出新」被拒、退出
 push_round() {
   push_tool "$here/node-round.sh" || die "没传 node-round.sh（原因见上）：检出要正好在目标版本的标签上"
+  # 原子换脚本不影响已经加载旧函数的进程。等本次 tick 退出后，新启动的才一定读到新脚本。
+  ssh prod 'for i in $(seq 1 120); do
+    state=$(systemctl show -p ActiveState --value pandora-node-gate.service) || exit 1
+    case "$state" in
+      inactive|failed) exit 0 ;;
+      activating|active|deactivating|reloading) sleep 1 ;;
+      *) exit 1 ;;
+    esac
+  done; exit 1' || die '未能确认旧节点定时任务已退出，未部署面板'
 }
 
 #--- 生产现状：读进全局变量 ---

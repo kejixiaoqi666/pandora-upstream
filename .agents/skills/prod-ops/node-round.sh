@@ -162,6 +162,17 @@ cmd_lease() {
   if marker_live && [ "$(kv "$MARKER" kind)" != node-wave ]; then
     die "有别的变更在进行（$(kv "$MARKER" kind) $(kv "$MARKER" version)，到 $(kv "$MARKER" until)）：下一分钟再看" 6
   fi
+  # 每一批（包括续发）都在面板升级锁内核对，避免换包中断后把新候选发给旧名单。
+  if [ -f "$DIR/round.env" ]; then
+    local expected actual
+    [ ! -e "$DIR/dist-invalid" ] || die '换包中断，不能确认节点清单' 8
+    expected="$(kv "$DIR/round.env" MANIFEST_SHA)"
+    if [ -z "$expected" ]; then
+      expected="$(sha256sum "$DIR/dist/pdnd-manifest.json" | cut -c1-64)" || die '旧轮锁定清单不可读' 8
+    fi
+    actual="$(sha256sum "$INSTALL_DIR/pdnd-dist/pdnd-manifest.json" | cut -c1-64)" || die '节点清单不可读' 8
+    [[ $expected =~ ^[0-9a-f]{64}$ && $expected == "$actual" ]] || die '节点清单与轮次不符' 8
+  fi
   t="$(now)"
   printf 'kind=node-wave\nversion=%s\nstarted=%s\nuntil=%s\nthread=%s\n' "$version" "$(iso "$t")" "$(iso $((t + mins * 60)))" "$thread" >"$MARKER.tmp"
   chmod 0644 "$MARKER.tmp"; mv -f -- "$MARKER.tmp" "$MARKER"

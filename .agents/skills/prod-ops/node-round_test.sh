@@ -944,6 +944,13 @@ midstep() {
   jq --arg a "$A" '(.servers[] | select(.id == $a) | .last) = "sent" | .outcome[$a] = "stay"' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
   : >"$W/fleet/events"; export NODE_ROUND_SEND_BATCH=1
 }
+midstep; touch "$G/dist-invalid"; tick
+[ -z "$(fev)" ] && grep -q '换包' "$G/round.env" || fail "15c3: 换包中断不该续发：$(fev)"
+midstep; echo ' ' >>"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"; tick
+[ -z "$(fev)" ] && grep -q '清单' "$G/round.env" || fail "15c3: 清单改变不该续发：$(fev)"
+cp "$G/dist/pdnd-manifest.json" "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
+midstep; sed -i '/^MANIFEST_SHA=/d' "$G/round.env"; tick
+[ "$(fev)" = "upgrade $D" ] || fail '15c3: 旧轮锁定副本与现场相同时允许续发'
 midstep; run pause set T-x; tick
 [ -z "$(fev)" ] && [ "$(awk -F '\t' -v d="$D" '$1 == d { s = $2 } END { print s }' "$G/sent2.tsv")" = skip ] || fail "15c3: 先不动时不该接着发 D：$(fev)；$(cat "$G/sent2.tsv")"
 jq --arg a "$A" 'del(.outcome[$a])' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick

@@ -66,7 +66,8 @@ printf '[t] 开始\n' >"$FAKE_DIR/units/$u/log"
 EOF
 cat >"$W/bin/systemctl" <<'EOF'
 #!/usr/bin/env bash
-# 只认 is-active --quiet <单元>：每问一次往前走一步
+# 面板部署前没有旧节点任务在执行。升级单元每问一次往前走一步。
+if [[ $* = 'show -p ActiveState --value pandora-node-gate.service' ]]; then echo inactive; exit 0; fi
 [ "$1" = is-active ] || exit 1
 d="$FAKE_DIR/units/${*: -1}"
 [ -d "$d" ] || exit 3

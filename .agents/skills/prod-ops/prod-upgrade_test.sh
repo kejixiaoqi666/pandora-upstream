@@ -263,8 +263,20 @@ printf 'case "$1" in paused) echo DEPLOY_PAUSED=0 ;; *) echo "$*" >>"$FAKE/panel
 printf '#!/bin/sh\ncase "$3" in fetch) ;; rev-parse) echo abcdef ;; diff) exit 1 ;; *) exit 2 ;; esac\n' >"$W/bin/git"
 printf '#!/bin/sh\necho "%s  SHA256SUMS"\n' "$sha" >"$W/bin/gh"
 chmod 0755 "$W/bin/git"
+cat >"$W/bin/systemctl" <<'EOF'
+#!/bin/bash
+if [[ $* == *pandora-node-gate.service* ]]; then
+  echo tick-check >>"$FAKE/panel"
+  if [ -f "$FAKE/unknown" ]; then exit 1; fi
+  if [ -f "$FAKE/old-tick" ]; then rm "$FAKE/old-tick"; echo activating; else echo inactive; fi
+fi
+EOF
+touch "$W/unknown"
+run plan panel v3 || fail '应能出面板计划'
+if run apply "$(plan_id)" || grep -q upgrade "$W/panel"; then fail '无法确认旧 tick 退出时不能部署'; fi
+rm "$W/unknown"; : >"$W/panel"; touch "$W/old-tick"
 OLD_SCRIPT=missing run plan panel v3 && grep -q '只提供节点候选包，不授权开轮' "$W/out" || fail '面板计划只提供候选包'
-run apply "$(plan_id)" && [ "$(cat "$W/panel")" = $'push\nupgrade v3' ] && ! grep -Eq 'node-round.sh (publish|manual|start|pause) ' "$W/commands" \
+run apply "$(plan_id)" && [ "$(cat "$W/panel")" = $'push\ntick-check\ntick-check\nupgrade v3' ] && ! grep -Eq 'node-round.sh (publish|manual|start|pause) ' "$W/commands" \
   && [ ! -e "$G/round.env" ] && [ ! -e "$G/pause.env" ] || fail '面板升级只应更新轮次脚本并部署面板'
 run plan panel v3 --nodes hold && run apply "$(plan_id)" && [ -f "$G/pause.env" ] && [ ! -e "$G/round.env" ] || fail '显式 hold 仍要暂停'
 
