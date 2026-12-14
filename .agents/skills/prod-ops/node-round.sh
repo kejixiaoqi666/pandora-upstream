@@ -87,6 +87,8 @@
 # 恢复后自动放开、补升；一步里一台都没发出去就退回上一步重挑。出岔子记成暂停（HOLD_WHY，相关的服务器进 HOLD_WAVE，gate=hold
 # 叫值班）：发布包级的拒绝、没升成（failed、rolled_back、timed_out）、20 分钟没结局、5 分钟连不上套接字（fleet 退 4：面板没在跑
 # 或正在重启，之前每分钟重试）、可升到的版本不是锁定的、自动排除超过上限。允许推进却连续 30 分钟没有进展也暂停，不派发退回。
+# 推进暂停在「没升成」上、没有一台跑着这一版、又有序号更新的节点端收在 pending-dist 时，这一版算被取代：记失败、收轮、换包，
+# 下一分钟用新包从试点开轮（条件全在 superseded）。
 set -euo pipefail
 umask 022
 export LC_ALL=C
@@ -874,6 +876,36 @@ record_failure() {
     mv -f -- "$DIR/failed-serials.tmp" "$DIR/failed-serials"
   fi
   kv_set "$DIR/round.env" FAILED_LOGGED=1
+}
+
+# superseded：这一轮推不过去、又已有更新的节点端等着换上（12-14 生产：试点 apply_failed 推进暂停，修复在新节点端里，
+# 续轮只会把没修复的版本推给其余机器，round-stop 只确认判坏）。全部满足才返回 0，tick 就记这个序号失败、收轮、换上 pending-dist，
+# 下一分钟用新包从试点开轮。不退回任何机器、不碰健康闸判据：
+#   自动的轮次或补升（点名升级是人定的计划，不替人收）；只因推进出岔子暂停（HOLD_WHY），健康闸自己没有判坏或暂停、
+#   没在复查真连；待恢复清单空；没冻结、面板的变更没在进行；pending-dist 可信（没有 dist-invalid）且序号比锁定的大；
+#   这一轮的升级任务都有了确定的结局（超时不算）且至少一台没升成，这一轮的服务器没有一台机器跑着这一轮的版本（没有要退回的）。读不出就不收
+superseded() {
+  local kind serial started version ids m r
+  kind="$(kv "$DIR/round.env" KIND)"
+  [ "$kind" != manual ] && [ -n "$(kv "$DIR/round.env" HOLD_WHY)" ] || return 1
+  [ -z "$(kv "$DIR/round.env" BAD_IDS)$(kv "$DIR/round.env" HOLD_IDS)$(kv "$DIR/round.env" HOLD_SAMPLE)$(kv "$DIR/round.env" HOLD_PANEL)$(kv "$DIR/round.env" HOLD_LOST)$(kv "$DIR/round.env" PROBE_LOST)" ] || return 1
+  [ ! -s "$DIR/revert.tsv" ] && [ ! -f "$FREEZE" ] && [ ! -e "$DIR/dist-invalid" ] && ! panel_changing || return 1
+  serial="$(kv "$DIR/round.env" SERIAL)"; started="$(kv "$DIR/round.env" STARTED)"; version="$(kv "$DIR/round.env" VERSION)"
+  [[ "$serial" =~ ^[0-9]+$ && "$started" =~ ^[0-9]+$ && "$version" =~ ^[A-Za-z0-9._+-]+$ ]] || return 1
+  m="$(manifest "$DIR/pending-dist")" || return 1
+  [ "${m%%$'\t'*}" -gt "$serial" ] || return 1
+  ids="$(cat "$DIR/manual-ids" "$DIR"/wave[0-9] 2>/dev/null | grep -E "$UUID_RE" | sed "s/.*/'&'/" | paste -sd, - || true)"
+  [ -n "$ids" ] || return 1
+  # 三个数：还没结局或升成了的任务、没升成的任务、跑着这一轮版本的机器。timed_out 算没结局：面板只是判了超时，节点可能还在装，
+  # 迟到的 Hello 会把它翻成 succeeded（fleet 的 SucceedServerUpgradeBySHA）
+  r="$(psql_ro "SELECT /* superseded */
+    (SELECT count(*) FROM server_instance_upgrades u WHERE u.server_id IN ($ids) AND u.kind = 'upgrade' AND u.target_serial = $serial
+       AND u.created_at >= to_timestamp($started) AND u.status NOT IN ('failed', 'rolled_back')),
+    (SELECT count(*) FROM server_instance_upgrades u WHERE u.server_id IN ($ids) AND u.kind = 'upgrade' AND u.target_serial = $serial
+       AND u.created_at >= to_timestamp($started) AND u.status IN ('failed', 'rolled_back')),
+    (SELECT count(*) FROM server_instances i WHERE i.server_id IN ($ids) AND i.agent_version = '$version')")" || return 1
+  [[ "$r" =~ ^0$'\t'[1-9][0-9]*$'\t'0$ ]] || return 1
+  printf '%s\n' "${m#*$'\t'}（发版序号 ${m%%$'\t'*}）"
 }
 
 cmd_end() {
@@ -1697,6 +1729,14 @@ cmd_tick() {
     record_failure "$problems"
     revert_drive
     if [ ! -s "$DIR/revert.tsv" ]; then ( END_WAIT=0 cmd_end failed "$problems" ); fi
+    return 0
+  fi
+  # 推不过去、已有更新的节点端：记失败、收轮、换包，不再推进这一版（见 superseded；面板升级占着锁就下一分钟再收）
+  local newer
+  if [ "$verdict" = hold ] && newer="$(superseded)"; then
+    echo "推进：这一版推不过去，已有更新的节点端 $newer：记失败、收轮、换上新包"
+    # 不加 || true：那样子 shell 里的 set -e 失效，换包中途失败也会接着删旧包、收轮
+    ( END_WAIT=0 cmd_end failed "被更新的节点端 $newer 取代：$(kv "$DIR/round.env" HOLD_WHY)" )
     return 0
   fi
   revert_drive || echo "推进：待恢复清单出错"

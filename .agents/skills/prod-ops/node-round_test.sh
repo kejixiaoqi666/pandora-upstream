@@ -422,6 +422,7 @@ case "\$*" in
   *"/* revert target */"*) cat "$W/revert_target" 2>/dev/null; exit 0 ;;
   *"/* pools */"*) [ ! -f "$W/pools_fail" ] || exit 1; cat "$W/pools"; exit 0 ;;
   *"/* probe names */"*) cat "$W/node_names" 2>/dev/null; exit 0 ;;
+  *"/* superseded */"*) cat "$W/superseded" 2>/dev/null || printf '1\t0\t0\n'; exit 0 ;;
 esac
 cat "$W/rows"
 EOF
@@ -607,6 +608,50 @@ drive_fresh "{\"outcome\": {\"$B\": \"rolled_back\"}}"; tick; tick
 drive_fresh "{\"outcome\": {\"$B\": \"stay\"}}"; tick; ticks 18
 [ -z "$(kv "$G/round.env" HOLD_WHY)" ] && [ ! -e "$M" ] || fail "14d: 在途 19 分钟应接着等，不拿标记挡面板：$(cat "$G/round.env")"
 ticks 2; grep -q '没有结局' "$G/round.env" && [ "$(kv "$G/round.env" HOLD_WAVE)" = "$B" ] || fail "14d: 20 分钟没结局应暂停：$(cat "$G/round.env")"
+
+# 14j. 被取代（12-14 生产）：试点 B 装不上（apply_failed）推进暂停，修复在更新的节点端里、收在 pending-dist。
+# 推不过去、没有一台跑着这一版：记这个序号失败、收轮、换上新包，下一分钟用新包从试点开轮；旧包不再下发、不退回任何机器。
+# 缺一个条件就照旧暂停等值班（$W/superseded 是假库答的三个数：没结局或升成的任务、没升成的任务、跑着这一版的机器）
+superseded_setup() { # [round.env 追加的行]
+  drive_fresh "{\"outcome\": {\"$B\": \"failed\"}}"; echo "$B" >"$G/pilot-ids"; ticks 3
+  [ "$(verdict)" = hold ] && [ "$(kv "$G/round.env" HOLD_WAVE)" = "$B" ] && [ "$(fev)" = "upgrade $B" ] || fail "14j: 夹具：试点没升成应暂停：$(cat "$G/round.env")"
+  [ -z "${1:-}" ] || printf '%s\n' "$1" >>"$G/round.env"
+  printf '0\t1\t0\n' >"$W/superseded"
+}
+held_still() { # <用例名>：照旧暂停、没记失败、没换包、没再下发
+  ticks 3
+  [ -e "$G/round.env" ] && [ "$(verdict)" = hold ] && [ ! -s "$G/failed-serials" ] && [ "$(fev)" = "upgrade $B" ] \
+    && grep -q '"serial":9' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" || fail "14j: $1 应照旧暂停：$(cat "$W/out")；$(cat "$G/round.env" 2>/dev/null)"
+}
+superseded_setup; held_still '没有更新的节点端'
+superseded_setup; mkdir -p "$G/pending-dist"; printf '{"version":"v9b","serial":9}\n' >"$G/pending-dist/pdnd-manifest.json"; held_still 'pending-dist 序号不比锁定的大'
+superseded_setup; mkdir -p "$G/pending-dist"; printf '{"version":"v10","serial":10}\n' >"$G/pending-dist/pdnd-manifest.json"
+printf '1\t1\t0\n' >"$W/superseded"; held_still '还有任务在途或升成了'
+printf '0\t1\t1\n' >"$W/superseded"; held_still '有机器跑着这一版（要退回的）'
+printf '0\t0\t0\n' >"$W/superseded"; held_still '没有没升成的任务'
+rm -f "$W/superseded"; held_still '读不出任务'
+: >"$G/dist-invalid"; printf '0\t1\t0\n' >"$W/superseded"; held_still '换包中途失败过'; rm -f "$G/dist-invalid"
+printf 'HOLD_LOST=%s\n' "$C" >>"$G/round.env"; held_still '健康闸自己也暂停着'
+superseded_setup 'KIND=manual'; mkdir -p "$G/pending-dist"; printf '{"version":"v10","serial":10}\n' >"$G/pending-dist/pdnd-manifest.json"; held_still '点名升级'
+# 都满足、换包时拷到一半失败（磁盘满）：旧包、完整的 pending-dist、轮次都留着，下一分钟再收
+superseded_setup; mkdir -p "$G/pending-dist"; printf '{"version":"v10","serial":10}\n' >"$G/pending-dist/pdnd-manifest.json"
+mkdir -p "$W/fault"; printf '%s\n' '#!/bin/bash' 'if [[ $2 == */pending-dist ]]; then mkdir -p "$3"; exit 1; fi' 'exec /bin/cp "$@"' >"$W/fault/cp"; chmod +x "$W/fault/cp"
+T=$((T + 60)); PATH="$W/fault:$PATH" run tick || true
+[ -e "$G/round.env" ] && grep -q '"serial":9' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" && [ -f "$G/pending-dist/pdnd-manifest.json" ] \
+  || fail "14j: 换包失败不该删旧包、丢 pending-dist、收轮：$(cat "$W/out")"
+rm -rf "$W/fault" "$SB/opt/pandora/pdnd-dist.new"
+# 都满足：这一分钟记失败、收轮、换包
+tick
+[ ! -e "$G/round.env" ] && grep -q '"serial":10' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" && [ ! -e "$G/pending-dist" ] \
+  && awk -F '\t' '$1 == 9 && $3 ~ /^被更新的节点端 v10（发版序号 10） 取代：推进暂停：第 1 步有 1 台没升成/' "$G/failed-serials" | grep -q . \
+  && tail -n 1 "$G/history.tsv" | awk -F '\t' '$4 == "v9" && $6 == "failed"' | grep -q . && [ ! -e "$G/last.env" ] \
+  && [ "$(fev)" = "upgrade $B" ] && [ ! -s "$G/revert.tsv" ] || fail "14j: 被取代应记失败、收轮、换上新包、不退回：$(cat "$W/out")；$(cat "$G/failed-serials" 2>/dev/null)"
+# 下一分钟用新包开轮，再下一分钟从试点 B 开始升 v10
+jq '.target = "v10" | del(.outcome) | .servers |= map(.last = null | del(.last))' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; : >"$W/fleet/events"
+tick; [ "$(kv "$G/round.env" VERSION)" = v10 ] && [ "$(kv "$G/round.env" SERIAL)" = 10 ] && [ -z "$(fev)" ] || fail "14j: 应用新包开轮：$(cat "$W/out")"
+tick; [ "$(fev)" = "upgrade $B" ] && [ "$(cat "$G/wave1")" = "$B" ] || fail "14j: 新包应从试点开始：$(fev)；$(cat "$W/out")"
+rm -f "$W/superseded" "$G/pilot-ids"
+printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
 
 # 14e. 连不上套接字（面板正在重启，fleet 退 4）：5 分钟内下一分钟再发，5 分钟还发不出去暂停
 drive_fresh '{"rc": {"upgrade": 4}}'; tick; ticks 3
