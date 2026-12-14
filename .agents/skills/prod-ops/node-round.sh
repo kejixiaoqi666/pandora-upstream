@@ -343,7 +343,8 @@ cmd_pause() {
          printf 'PAUSE_AT=%s\nPAUSE_THREAD=%s\nPAUSE_WHY=%s\n' "$(now)" "${2:-}" "$(clean_why "${3:-}" 200)" >"$DIR/pause.env.tmp"
          chmod 0644 "$DIR/pause.env.tmp"; mv -f -- "$DIR/pause.env.tmp" "$DIR/pause.env"
          echo "节点暂停自动开轮" ;;
-    clear) rm -f -- "$DIR/pause.env"; echo "节点恢复自动开轮" ;;
+    clear) [ -z "$(kv "$DIR/round.env" CANCEL_WHY)" ] || die '主动收轮未完成，不能恢复放量' 3
+           rm -f -- "$DIR/pause.env"; echo "节点恢复自动开轮" ;;
     *) die "pause set <线程> [原因] | pause clear" 64 ;;
   esac
 }
@@ -784,6 +785,7 @@ cmd_resume() {
   for id in "$@"; do [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || die "不是服务器 id：$id" 64; done
   round_lock
   [ -f "$DIR/round.env" ] || die "没有在进行的轮次"
+  [ -z "$(kv "$DIR/round.env" CANCEL_WHY)" ] || die '主动收轮未完成，只能用 round-end 续做' 3
   [ -z "$(kv "$DIR/round.env" BAD_IDS)" ] || die "健康闸判坏（$(kv "$DIR/round.env" BAD_IDS)），不能 resume：跑 round-stop"
   # 失联的（HOLD_LOST）缺数据时影响用户的两项也会攒满：从自动豁免里扣掉，只认人当场点名的
   held="$(printf '%s\n' "$(kv "$DIR/round.env" HOLD_IDS)" | tr ',' '\n' | grep -vxF -f <(kv "$DIR/round.env" HOLD_LOST | tr ',' '\n' | grep . || echo x) | paste -sd, - || true)"
@@ -908,9 +910,23 @@ superseded() {
   printf '%s\n' "${m#*$'\t'}（发版序号 ${m%%$'\t'*}）"
 }
 
+# 核对面板安装记录。把清单、签名和两架构摘要一起锁定，中断后不能误换另一份包。
+cancel_package() {
+  local d=$1 serial=$2 pending arch digest
+  pending="$(manifest "$d")" || die '读不出候选包' 3
+  [ "${pending%%$'\t'*}" -gt "$serial" ] && [ "${pending#*$'\t'}" = "$(kv "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)" ] &&
+    [ -s "$d/pdnd-manifest.json.sig" ] || die '候选包未更新、与面板版本不符或缺签名' 3
+  for arch in amd64 arm64; do
+    digest="$(kv "$INSTALL_DIR/release.env" "PANDORA_NATIVE_ARTIFACT_${arch^^}_SHA256")"
+    [[ $digest =~ ^[a-f0-9]{64}$ ]] && printf '%s  %s\n' "$digest" "$d/pandora-native-linux-$arch" | sha256sum --status -c - || die "候选包 $arch 摘要不符" 3
+  done
+  (cd "$d" && sha256sum pdnd-manifest.json{,.sig} pandora-native-linux-{amd64,arm64}) | sha256sum | cut -c1-64
+}
+
 # 只取消已经完成一步且仍健康的自动轮。重试会复用版本和序号，开轮时刻也必须一致。
 cmd_cancel() {
-  local LC_ALL=C.UTF-8 why r="$DIR/round.env" g="$DIR/gate.env" wave at green t pending arch digest jobs outcome installed still
+  local LC_ALL=C.UTF-8 why r="$DIR/round.env" g="$DIR/gate.env" wave at green t jobs outcome installed still
+  local dist="$INSTALL_DIR/pdnd-dist" pending="$DIR/pending-dist" package=none intent live
   [[ $# == 4 && $1 =~ ^[A-Za-z0-9._+-]+$ && $2 =~ ^[1-9][0-9]*$ && $3 =~ ^[1-9][0-9]*$ && $4 =~ ^(T-[A-Za-z0-9-]+|-)$ ]] || die '轮次标识或线程不合规' 64
   IFS= read -r why && [[ $why =~ [^[:space:]] && $why != *[[:cntrl:]]* && ${#why} -le 200 ]] || die '要写明主动收轮原因' 64
   [ -d "$DIR" ] || die '没有在进行的轮次' 8
@@ -918,36 +934,51 @@ cmd_cancel() {
   [ "$(kv "$r" VERSION)" = "$1" ] && [ "$(kv "$r" SERIAL)" = "$2" ] && [ "$(kv "$r" STARTED)" = "$3" ] || die '轮次已变或已结束，重新核对 round-status' 8
   exec 9>"$LOCK"
   flock -n 9 || die '面板升级锁被占用，不收轮' 6
+  # apply 可能先推了脚本、面板还没升级。旧面板建任务不拿共享锁，不能只靠查库。
+  cmp -s "$SELF" "$PKG_ROUND" || die '轮次脚本与已装面板不一致，不收轮' 6
+  exec 7<"$INSTALL_DIR"
+  flock -n 7 || die '面板正在创建升级或退回任务，不收轮' 6
   [ ! -e "$MARKER" ] && [ ! -e "$FREEZE" ] && [ ! -e "$DIR/dist-invalid" ] || die '变更标记、冻结或换包异常，先复核' 6
   [ "$(kv "$r" KIND)" = auto ] && [ -s "$DIR/pause.env" ] || die '只允许结束已暂停放量的自动轮' 3
   [ ! -s "$DIR/revert.tsv" ] && [ ! -e "$DIR/sending" ] && ! held &&
-    [ -z "$(kv "$r" FAILED_LOGGED)$(kv "$r" CONFIRMED)$(kv "$r" HOLD_WAVE)$(kv "$r" PROBE_LOST)$(kv "$g" BAD)$(kv "$g" HOLD)$(kv "$g" AUTO_PROBE)" ] || die '存在未处理故障、下发或恢复任务' 3
+    [ -z "$(kv "$r" CONFIRMED)$(kv "$r" HOLD_WAVE)$(kv "$r" PROBE_LOST)$(kv "$g" BAD)$(kv "$g" HOLD)$(kv "$g" AUTO_PROBE)" ] || die '存在未处理故障、下发或恢复任务' 3
+  # 不按服务器汇总判断：一台服务器可有多个实例；本轮超时也可能迟到成功。
+  jobs="$(psql_ro "SELECT /* cancel */ count(*) FROM server_instance_upgrades
+    WHERE status IN ('sent','staged') OR (target_serial=$2 AND created_at >= to_timestamp($3) AND status='timed_out')")" || die '读不出在途任务' 3
+  [ "$jobs" = 0 ] || die '还有在途或结局不明的任务' 3
+  intent="$(kv "$r" CANCEL_WHY)"
+  if [ -n "$intent" ]; then
+    # 已作出决定，只续做换包和记账，不用重试时的原因或健康快照覆盖原决定。
+    if [ ! -e "$dist" ] && [ "$(manifest "$dist.old")" = "$2"$'\t'"$1" ]; then mv -- "$dist.old" "$dist"; fi
+    live="$(manifest)" || die '无法确认在用包' 8
+    if [ "$live" != "$2"$'\t'"$1" ]; then
+      package="$(cancel_package "$dist" "$2")"
+      [ "$package" = "$(kv "$r" CANCEL_PACKAGE)" ] || die '在用包不是本次收轮的候选包' 8
+      [ ! -e "$pending" ] || diff -qr "$pending" "$dist" >/dev/null || die '收轮期间候选包已变' 8
+      rm -rf -- "$dist.old" "$pending"
+    fi
+  fi
+  [ ! -e "$pending" ] || package="$(cancel_package "$pending" "$2")"
+  if [ -n "$intent" ]; then
+    [ "$package" = "$(kv "$r" CANCEL_PACKAGE)" ] || die '收轮期间候选包已变' 8
+    finish_round failed "$intent" "$(kv "$r" CANCEL_OUTCOME)"
+    return 0
+  fi
+  [ -z "$(kv "$r" FAILED_LOGGED)" ] || die '已经登记失败，不能主动结束' 3
   wave="$(kv "$r" WAVE)"; green="$(kv "$r" GREEN)"; at="$(kv "$g" AT)"; t="$(now)"
   [[ $wave =~ ^[1-4]$ && $(kv "$r" "WAVE${wave}_DONE") =~ ^[1-9][0-9]*$ && $(kv "$g" VERDICT) == ok &&
      $green =~ ^[1-9][0-9]*$ && $green -ge $STEP_GREEN && $(kv "$g" GREEN) == "$green" &&
      $at =~ ^[1-9][0-9]*$ && $at -le $t && $((t - at)) -lt 300 ]] || die '本步未完成或缺少近期连续健康记录' 3
 
-  # 与面板安装时留下的发布记录交叉核对，节点安装时仍须自己验签。
   [ "$(manifest)" = "$2"$'\t'"$1" ] || die '在用包与锁定版本不符' 8
-  if [ -e "$DIR/pending-dist" ]; then
-    pending="$(manifest "$DIR/pending-dist")" || die '读不出候选包' 3
-    [ "${pending%%$'\t'*}" -gt "$2" ] && [ "${pending#*$'\t'}" = "$(kv "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)" ] &&
-      [ -s "$DIR/pending-dist/pdnd-manifest.json.sig" ] || die '候选包未更新、与面板版本不符或缺签名' 3
-    for arch in amd64 arm64; do
-      digest="$(kv "$INSTALL_DIR/release.env" "PANDORA_NATIVE_ARTIFACT_${arch^^}_SHA256")"
-      [[ $digest =~ ^[a-f0-9]{64}$ ]] && printf '%s  %s\n' "$digest" "$DIR/pending-dist/pandora-native-linux-$arch" | sha256sum --status -c - || die "候选包 $arch 摘要不符" 3
-    done
-  fi
   # 已升记录按波次排列，面板返回的服务器顺序不一定相同。
   outcome="$(round_outcome)"
   installed="$(installed_at | tr ',' '\n' | sort)"
   still="$(tr ',' '\n' <<<"${outcome%%$'\t'*}" | sort)"
   [[ -n $installed && $still == "$installed" && $outcome == *$'\t\t'* ]] || die '无法确认本轮已升机器仍在新版' 3
-  # 不按服务器汇总判断：一台服务器可有多个实例；本轮超时也可能迟到成功。
-  jobs="$(psql_ro "SELECT /* cancel */ count(*) FROM server_instance_upgrades
-    WHERE status IN ('sent','staged') OR (target_serial=$2 AND created_at >= to_timestamp($3) AND status='timed_out')")" || die '读不出在途任务' 3
-  [ "$jobs" = 0 ] || die '还有在途或结局不明的任务' 3
-  finish_round failed "主动结束（$4）：$why" "$outcome"
+  intent="主动结束（$4）：$why"
+  kv_set "$r" "CANCEL_WHY=$intent" "CANCEL_OUTCOME=$outcome" "CANCEL_PACKAGE=$package"
+  finish_round failed "$intent" "$outcome"
   echo "已主动结束 $1（序号 $2，开轮 $3），保留暂停和排除，未下发或退回"
 }
 
@@ -958,6 +989,7 @@ cmd_end() {
   why="$(export LC_ALL=C.UTF-8; w="$(printf '%s' "${2:-}" | tr -d '\n\t')"; printf '%s' "${w:0:300}")"
   round_lock
   [ -f "$DIR/round.env" ] || { echo "没有在进行的轮次"; return 0; }
+  [ -z "$(kv "$DIR/round.env" CANCEL_WHY)" ] || die '主动收轮未完成，只能用 round-end 续做' 3
   # 失败先记（后面等锁超时、换包失败时轮次留着，之后被当成 ok 收掉也不漏），记过就在 round.env 标上 FAILED_LOGGED：
   # 同一轮再跑 end failed（等锁超时后重跑、两个 round-stop 撞车）不重复记。round.env 随收轮删掉，下一轮从头算
   if [ "$how" = failed ]; then record_failure "$why"; fi
@@ -980,12 +1012,12 @@ finish_round() {
   elif [ -d "$DIR/pending-dist" ]; then
     rm -rf -- "$INSTALL_DIR/pdnd-dist.new" "$INSTALL_DIR/pdnd-dist.old"
     cp -a "$DIR/pending-dist" "$INSTALL_DIR/pdnd-dist.new"
+    chmod 0755 "$INSTALL_DIR/pdnd-dist.new"
+    find "$INSTALL_DIR/pdnd-dist.new" -mindepth 1 -maxdepth 1 -type f -exec chmod 0644 {} +
+    [ -n "$SB" ] || chown -R root:root "$INSTALL_DIR/pdnd-dist.new"
     mv -- "$INSTALL_DIR/pdnd-dist" "$INSTALL_DIR/pdnd-dist.old"
     mv -- "$INSTALL_DIR/pdnd-dist.new" "$INSTALL_DIR/pdnd-dist" || { mv -- "$INSTALL_DIR/pdnd-dist.old" "$INSTALL_DIR/pdnd-dist"; die "换 pdnd-dist 失败"; }
     rm -rf -- "$INSTALL_DIR/pdnd-dist.old" "$DIR/pending-dist"
-    chmod 0755 "$INSTALL_DIR/pdnd-dist"
-    find "$INSTALL_DIR/pdnd-dist" -mindepth 1 -maxdepth 1 -type f -exec chmod 0644 {} +
-    [ -n "$SB" ] || chown -R root:root "$INSTALL_DIR/pdnd-dist"
     echo "换上了轮次期间面板升级带来的节点升级包"
   fi
   # 记录：一轮一行（Tab 分隔，留最近 200 行）：收轮时刻 开轮时刻 auto|manual|catchup 版本 序号 ok|failed 线程 点名或升过的服务器（逗号分隔） 原因
@@ -996,12 +1028,19 @@ finish_round() {
   unverified="$(kv "$DIR/round.env" UNVERIFIED)"
   # 仅缺样时追加第 14 列，保留原有列号。
   [ -z "$unverified" ] || outcome+=$'\t'"$unverified"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "$(kv "$DIR/round.env" STARTED)" "$(kv "$DIR/round.env" KIND | sed 's/^$/auto/')" \
-    "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" SERIAL)" "$how" "$(kv "$DIR/round.env" THREAD)" \
-    "$(cat "$DIR/manual-ids" "$DIR"/wave[0-9] 2>/dev/null | grep -E "$UUID_RE" | awk '!seen[$0]++' | paste -sd, -)" \
-    "$why$( n="$(kv "$DIR/round.env" NOTES)"; [ -z "$n" ] || printf '%s%s' "${why:+；}" "${n%; }")" \
-    "$(installed_at)" "$outcome" >>"$DIR/history.tsv"
-  tail -n 200 "$DIR/history.tsv" >"$DIR/history.tsv.tmp"; chmod 0644 "$DIR/history.tsv.tmp"; mv -f -- "$DIR/history.tsv.tmp" "$DIR/history.tsv"
+  # 历史先完整写到临时文件。主动收轮在改名后、删轮前中断，重试保留原记录和时刻。
+  local hist="$DIR/history.tsv" key
+  key="$(kv "$DIR/round.env" STARTED)"$'\t'"$(kv "$DIR/round.env" VERSION)"$'\t'"$(kv "$DIR/round.env" SERIAL)"
+  if [ -z "$(kv "$DIR/round.env" CANCEL_WHY)" ] || [ ! -s "$hist" ] || [ "$(tail -n 1 "$hist" | cut -f2,4,5)" != "$key" ]; then
+    : >"$hist.tmp"
+    [ ! -s "$hist" ] || tail -n 199 "$hist" >"$hist.tmp"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "$(kv "$DIR/round.env" STARTED)" "$(kv "$DIR/round.env" KIND | sed 's/^$/auto/')" \
+      "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" SERIAL)" "$how" "$(kv "$DIR/round.env" THREAD)" \
+      "$(cat "$DIR/manual-ids" "$DIR"/wave[0-9] 2>/dev/null | grep -E "$UUID_RE" | awk '!seen[$0]++' | paste -sd, -)" \
+      "$why$( n="$(kv "$DIR/round.env" NOTES)"; [ -z "$n" ] || printf '%s%s' "${why:+；}" "${n%; }")" \
+      "$(installed_at)" "$outcome" >>"$hist.tmp"
+    chmod 0644 "$hist.tmp"; mv -f -- "$hist.tmp" "$hist"
+  fi
   # 升过的一轮收 ok：记下版本与时刻，healthcheck.sh 的心跳带上 round=<版本>（24 小时内），探测站推一次「收轮」叫人通知。
   # 点名升级不记：只升了点到的几台，这个序号其余的服务器照常由自动的轮次升
   if [ "$how" = ok ] && [ "$(kv "$DIR/round.env" WAVE)" != 0 ] && { [ -z "$(kv "$DIR/round.env" KIND)" ] || [ "$(kv "$DIR/round.env" KIND)" = auto ]; }; then
@@ -1518,6 +1557,10 @@ cmd_tick() {
   [ "$(( ${previous:-0} / 60 ))" != "$(( t / 60 ))" ] || return 0
   kv_set "$DIR/tick.env" "AT=$t"
   take_sample "$t" || sampled=0
+  if [ -n "$(kv "$DIR/round.env" CANCEL_WHY)" ]; then
+    echo '主动收轮未完成，只取样，等原 round-end 续做'
+    return 0
+  fi
   export IN_TICK=1
   if [ ! -f "$DIR/round.env" ]; then
     round_lock

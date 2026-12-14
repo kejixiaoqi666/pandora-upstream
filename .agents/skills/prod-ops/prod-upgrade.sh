@@ -240,6 +240,7 @@ cmd_status() {
   [ -z "$UNIT" ] || say "面板升级在跑：$UNIT（resume 跟到结束）"
   print_nodes
   print_round
+  [ -z "${R[CANCEL_WHY]:-}" ] || die '主动收轮未完成，核对 round-status 后用原 round-end 续做' 3
   case "${R[GATE_VERDICT]:-}" in
     bad | hold) say "结论：健康闸$([ "${R[GATE_VERDICT]}" = bad ] && echo 判坏 || echo 暂停)了，值班线程照 prod-ops「节点在线升级」处理"; exit 3 ;;
   esac
@@ -573,6 +574,7 @@ cmd_resume() {
   fi
   if [ "${R[ROUND]:-}" = active ]; then
     print_round
+    [ -z "${R[CANCEL_WHY]:-}" ] || die '主动收轮未完成，核对 round-status 后用原 round-end 续做' 3
     case "${R[GATE_VERDICT]:-}" in bad | hold) say "结论：面板机暂停着，照 prod-ops「节点在线升级」复核后 round-resume 或 round-stop"; exit 3 ;; esac
     say "结论：面板机在推进，不用做什么"; exit 5
   fi

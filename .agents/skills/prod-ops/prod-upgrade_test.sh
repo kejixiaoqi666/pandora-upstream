@@ -132,6 +132,14 @@ run status; grep -q '轮次：点名升级，节点端 v9' "$W/out" && grep -q '
 echo "UNVERIFIED=$B" >>"$G/round.env"
 run status; grep -q '本轮真连未核验：日本家宽sonet' "$W/out" || fail '4: 未核验名单不可漏报'
 
+cp "$G/round.env" "$W/round"
+echo 'CANCEL_WHY=主动结束' >>"$G/round.env"
+for op in status resume; do
+  rc=0; run "$op" || rc=$?
+  [ "$rc" = 3 ] && grep -q '主动收轮未完成' "$W/out" || fail "$op 不可把收轮中断报成正常"
+done
+mv "$W/round" "$G/round.env"
+
 # 5. 一轮在进行时再出计划：阻塞；点到暂不升名单里的：阻塞
 rc=0; run plan nodes 曼谷 || rc=$?
 [ "$rc" = 9 ] && grep -q '已有一轮在进行' "$W/out" && grep -q '在暂不升名单里' "$W/out" || fail "5: 应列出两条阻塞：$rc"

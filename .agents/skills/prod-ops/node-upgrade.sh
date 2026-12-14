@@ -359,6 +359,7 @@ cmd_round_status() {
   if [ "${R[ROUND]:-}" != active ]; then say "结论：没有在进行的轮次"; exit 0; fi
   printf '节点端 %s（发版序号 %s%s），第 %s 步，开轮 %s\n' "${R[VERSION]}" "${R[SERIAL]}" "${R[RETRY]:+，重试：${R[RETRY]}}" "${R[WAVE]}" "$(bj "${R[STARTED]}")"
   printf '本轮标识：--expect %s %s %s\n' "${R[VERSION]}" "${R[SERIAL]}" "${R[STARTED]}"
+  if [ -n "${R[CANCEL_WHY]:-}" ]; then say '结论：主动收轮未完成，核对标识后用原 round-end 续做'; exit 3; fi
   [ -z "${R[GATE_PROBLEMS]:-}" ] || printf '问题：%s\n' "${R[GATE_PROBLEMS]}"
   [ -z "${R[MARKER_KIND]:-}" ] || printf '变更标记：%s，最晚到 %s\n' "${R[MARKER_KIND]}" "$(bj "${R[MARKER_UNTIL]:-0}")"
   [ -z "${R[GATE_TIMER]:-}" ] || say "节点定时器没在跑或是旧版起的，已重新起"

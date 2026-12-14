@@ -348,6 +348,11 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs, instanceIDs []
 	if s.pdnd.origin == "" {
 		return UpgradeBatch{}, errs.Wrap(errs.Unavailable, errors.New("节点端安装分发没有装配（UsePdndDist）"))
 	}
+	release, lockErr := s.lockJobCreation()
+	if lockErr != nil {
+		return UpgradeBatch{}, lockErr
+	}
+	defer release()
 	t := s.PdndTarget(ctx)
 	if !t.Available {
 		return UpgradeBatch{}, errs.Newf(errs.Conflict, "现在不能在线升级："+pdndTargetReasonText(t.Reason))

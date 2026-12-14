@@ -454,6 +454,9 @@ reject_cancel() {
     [ "$(fev)" = "upgrade $B" ] && grep -q '"serial":9' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" || fail "主动收轮：应拒绝 $want，实际 $rc"
 }
 reject_cancel 8 v8; reject_cancel 8 v9 10; reject_cancel 8 v9 9 "$((started-1))"
+reject_cancel 6 # 工具已更新，但面板尚未装入配套版本
+cp "$NR" "$SB/opt/pandora/deploy/node-round.sh"
+( exec 6<"$SB/opt/pandora"; flock -s 6; reject_cancel 6 )
 mv "$G/pause.env" "$W/pause"; reject_cancel 3; mv "$W/pause" "$G/pause.env"
 for f in "$M" "$SB/var/lib/pandora-upgrade/freeze" "$G/dist-invalid"; do touch "$f"; reject_cancel 6; rm "$f"; done
 ( exec 7>"$SB/run/pandora-upgrade.lock"; flock 7; reject_cancel 6 )
@@ -470,6 +473,36 @@ for arch in amd64 arm64; do
 done
 reject_cancel 3; echo fixture >"$p/pdnd-manifest.json.sig"
 echo amd64 >"$p/pandora-native-linux-arm64"; reject_cancel 3; echo arm64 >"$p/pandora-native-linux-arm64"
+
+# 另存一份现场验证正常收尾，不借助重试。
+(
+  cp -a "$SB" "$W/clean"; SB="$W/clean"; G="$SB/var/lib/pandora-node-round"
+  cancel && [ ! -e "$G/round.env" ] && [ "$(cut -f6 "$G/history.tsv")" = failed ] &&
+    grep -q '"serial":10' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" || fail '正常收轮应一次成功'
+)
+# 依次中断在两次改名之间、失败登记后、历史落盘后。定时器不能抢着收成功。
+mkdir "$W/cancel-bin"
+cat >"$W/cancel-bin/mv" <<'EOF'
+#!/usr/bin/env bash
+if [[ ${!#} == */"$FAIL_AFTER" ]]; then
+  /bin/mv "$@" || exit 1
+  exit 77
+fi
+exec /bin/mv "$@"
+EOF
+chmod +x "$W/cancel-bin/mv"
+for dest in pdnd-dist.old failed-serials history.tsv; do
+  rc=0; PATH="$W/cancel-bin:$PATH" FAIL_AFTER="$dest" cancel || rc=$?
+  [ "$rc" = 77 ] && [ -f "$G/round.env" ] || fail "未到中断点 $dest，退出 $rc"
+  tick
+  run pause clear && fail '主动收轮中断时不许解除暂停'
+  run end ok && fail '主动收轮中断时不能改收成功'
+  run resume && fail '主动收轮中断时不许续轮'
+  if [ "$dest" = pdnd-dist.old ]; then
+    echo different >"$p/pdnd-manifest.json.sig"; reject_cancel 8; echo fixture >"$p/pdnd-manifest.json.sig"
+  fi
+  [ -f "$G/round.env" ] && [ ! -e "$G/last.env" ] && [ "$(fev)" = "upgrade $B" ] || fail '主动结束中断后不许推进'
+done
 cancel || fail '健康试点应能主动收轮'
 rc=0; cancel || rc=$?; [ "$rc" = 8 ] || fail '重复操作必须拒绝'
 ticks 3
