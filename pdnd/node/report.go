@@ -30,7 +30,7 @@ import (
 //     最少留 3 天，再晚重发可能被当成新的一份重复扣量（宁少扣不多扣）。封好的时长按墙上时间与
 //     单调时钟各量一遍，任一个到时限就丢（见 expired）。
 //
-// 缓冲只在内存里：进程崩溃最多丢一个节拍的流量（是否落盘以后再评估）。
+// 普通缓冲只在内存里；跨进程移交的尾流量单独落盘，见 drain.go。
 
 // maxBufferedTrafficUsers 是待报缓冲的条目上限（普通条目约 60 字节，带入口链式成员的组 ID 后约 120 字节，13 万条至多约 16MB）。
 const maxBufferedTrafficUsers = 1 << 17
@@ -84,6 +84,10 @@ func (b *trafficBuffer) empty() bool { return b.size() == 0 }
 
 // add 把内核取出的增量按 (节点, uid, 成员) 合并进 pending，返回因超限丢掉的字节数。
 func (b *trafficBuffer) add(nodeID string, traffic []core.UserTraffic) (dropped int64) {
+	return b.addLimited(nodeID, traffic, maxBufferedTrafficUsers)
+}
+
+func (b *trafficBuffer) addLimited(nodeID string, traffic []core.UserTraffic, limit int) (dropped int64) {
 	if b.pending == nil {
 		b.pending = make(map[trafficKey]*nodev1.TrafficEntry)
 	}
@@ -95,7 +99,7 @@ func (b *trafficBuffer) add(nodeID string, traffic []core.UserTraffic) (dropped 
 		group, code := chainWire(t)
 		k := trafficKey{node: nodeID, uid: t.ID, group: group, chain: code}
 		cur, exists := b.pending[k]
-		if !exists && b.size() >= maxBufferedTrafficUsers {
+		if !exists && b.size() >= limit {
 			if b.inflight != nil {
 				dropped += b.dropInflight()
 			} else {
@@ -149,6 +153,15 @@ func (b *trafficBuffer) seal(wall time.Time, mono time.Duration) {
 	if b.inflight != nil || len(b.pending) == 0 {
 		return
 	}
+	all := b.sortedEntries()
+	out := all[:min(len(all), maxTrafficEntriesPerReport)]
+	for _, e := range out {
+		delete(b.pending, trafficKey{node: e.NodeId, uid: e.Uid, group: e.ChainGroup, chain: e.ChainCode})
+	}
+	b.inflight = &sealedReport{id: uuid.NewString(), entries: out, sealedWall: wall.Round(0), sealedMono: mono}
+}
+
+func (b *trafficBuffer) sortedEntries() []*nodev1.TrafficEntry {
 	all := make([]*nodev1.TrafficEntry, 0, len(b.pending))
 	for _, e := range b.pending {
 		all = append(all, e)
@@ -165,11 +178,7 @@ func (b *trafficBuffer) seal(wall time.Time, mono time.Duration) {
 		}
 		return all[i].ChainCode < all[j].ChainCode
 	})
-	out := all[:min(len(all), maxTrafficEntriesPerReport)]
-	for _, e := range out {
-		delete(b.pending, trafficKey{node: e.NodeId, uid: e.Uid, group: e.ChainGroup, chain: e.ChainCode})
-	}
-	b.inflight = &sealedReport{id: uuid.NewString(), entries: out, sealedWall: wall.Round(0), sealedMono: mono}
+	return all
 }
 
 // expired 判断 inflight 封好是否已满时限 age：墙上时间与单调时钟各量一遍，任一个到了就算到期。
@@ -214,6 +223,7 @@ func (s *Server) report() {
 		}
 	}
 	s.flushTraffic()
+	s.FlushDrain()
 	s.reportOnline()
 	s.reportDefense()
 	s.reportAccess()
@@ -265,6 +275,12 @@ func (s *Server) flushTraffic() {
 
 // onTrafficAck：面板已落库这一份。丢掉 inflight，pending 有东西就立刻封下一份发出。
 func (s *Server) onTrafficAck(reportID string) {
+	if s.drain.in != nil && s.drain.in.id == reportID {
+		if s.removeDrain() {
+			s.FlushDrain()
+		}
+		return
+	}
 	if s.traffic.inflight == nil || s.traffic.inflight.id != reportID {
 		s.log.Debug("收到对不上的流量回执，忽略", "report_id", reportID)
 		return

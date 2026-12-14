@@ -157,10 +157,14 @@ func TestHysteria2HopBatchHandoff(t *testing.T) {
 	if len(relays) != 2 {
 		t.Fatalf("转发端数 %d", len(relays))
 	}
-	if err := tr.Commit(); err != nil {
+	if err := tr.Commit(func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	defer tr.Finish()
+	defer func() {
+		if err := tr.Finish(); err != nil {
+			t.Error(err)
+		}
+	}()
 	for _, dst := range []net.PacketConn{extra, main} {
 		send(fresh, dst, 'N')
 		send(old, dst, 'B')

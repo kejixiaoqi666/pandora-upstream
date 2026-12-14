@@ -65,11 +65,8 @@ func (c *NativeCore) DrainSnapshot() (map[string][]core.UserTraffic, map[string]
 	}
 	return traffic, online
 }
-func (c *NativeCore) MergeDrain(traffic map[string][]core.UserTraffic, online map[string]map[int64][]string) {
+func (c *NativeCore) SetDrainOnline(online map[string]map[int64][]string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.drainOnline = online
-	for tag, ts := range traffic {
-		c.retiredTraffic[tag] = append(c.retiredTraffic[tag], ts...)
-	}
 }

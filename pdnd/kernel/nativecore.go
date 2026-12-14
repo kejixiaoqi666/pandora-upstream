@@ -409,6 +409,12 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 	keys := inboundPortKeys(cfg)
 	c.mu.RLock()
 	_, previousExists := c.inbounds[cfg.Tag]
+	// 跨代设备表和带宽桶只绑定在交接时的适配器和数据面上。重建会绕过两项限制，
+	// 所以在预装名单、修改连接配额之前拒绝替换，等排空结束由节点重试。
+	if previousExists && c.drainChange != nil {
+		c.mu.RUnlock()
+		return &core.ConfigApplyError{Err: fmt.Errorf("旧代排空期间不能替换入站 %q", cfg.Tag), PreviousPreserved: true}
+	}
 	conflict := c.portConflictLocked(keys, cfg.Tag)
 	c.mu.RUnlock()
 	if conflict != nil {

@@ -19,10 +19,10 @@ func Listen(network, address string) (net.Listener, error) { return net.Listen(n
 func ListenPacket(network, address string) (net.PacketConn, error) {
 	return net.ListenPacket(network, address)
 }
-func Export() (*Transfer, error) { return nil, unsupported }
-func Import(string) error        { return unsupported }
-func Ready() error               { return nil }
-func Activate() error            { return nil }
-func (*Transfer) Commit() error  { return unsupported }
-func (*Transfer) Abort()         {}
-func (*Transfer) Finish() error  { return unsupported }
+func Export() (*Transfer, error)            { return nil, unsupported }
+func Import(string) error                   { return unsupported }
+func Ready() error                          { return nil }
+func Activate() error                       { return nil }
+func (*Transfer) Commit(func() error) error { return unsupported }
+func (*Transfer) Abort()                    {}
+func (*Transfer) Finish() error             { return unsupported }

@@ -114,6 +114,7 @@ type Server struct {
 
 	// traffic 是还没被面板确认的流量，见 report.go。
 	traffic trafficBuffer
+	drain   drainQueue
 
 	appliedMu sync.Mutex
 	applied   appliedSnapshot
@@ -350,6 +351,7 @@ func (s *Server) onWelcome(w *nodev1.Welcome) {
 		}
 	}
 	s.flushTraffic()
+	s.FlushDrain()
 	s.sendHeartbeat()
 }
 

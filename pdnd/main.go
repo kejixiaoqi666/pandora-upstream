@@ -414,6 +414,9 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 			ServerID: t.identity.ServerID(), Kernel: kernelFor(kernel, t.view), Logger: t.log,
 			CacheDir: t.spec.StateDir, Upgrader: up, Certs: nodeCerts,
 		})
+		if err := t.srv.SetDrainDir(t.drainDir()); err != nil {
+			return fmt.Errorf("面板 %s 尾流量目录: %w", t.spec.Name, err)
+		}
 		// 先用落盘缓存把上次的节点装起来：面板不可达也照常服务，第一条 Hello 就带着这些版本。
 		// 各面板依次装，同机端口冲突时赢家固定（主面板在前，其余按配置顺序）。
 		t.srv.Start()

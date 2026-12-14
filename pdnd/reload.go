@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel"
+	"github.com/aegispanel/nodeagent/node"
 	"github.com/aegispanel/nodeagent/upgrade"
 	"golang.org/x/sys/unix"
 )
@@ -146,10 +148,31 @@ func (c *channel) ready(ts []*tenant, k *kernel.NativeCore) error {
 	return c.expect("connect")
 }
 
+func (t *tenant) drainDir() string {
+	return filepath.Join(t.spec.StateDir, "drain", fmt.Sprintf("%x", sha256.Sum256([]byte(t.identity.ServerID()))))
+}
+
+// 只在持久报告目录交接流量。控制通道断开时，新代仍能按原报告 ID 补报。
+func persistTraffic(ts []*tenant, traffic map[string][]core.UserTraffic) {
+	for _, t := range ts {
+		rows := traffic
+		if t.view != nil {
+			rows = t.view.Filter(traffic)
+		}
+		for {
+			err := node.PersistDrain(t.drainDir(), rows)
+			if err == nil {
+				break
+			}
+			t.log.Error("尾流量未落盘，保留原批次重试", "err", err)
+			time.Sleep(time.Second)
+		}
+	}
+}
+
 type drainFrame struct {
-	Traffic map[string][]core.UserTraffic
-	Online  map[string]map[int64][]string
-	Done    bool
+	Online map[string]map[int64][]string
+	Done   bool
 }
 type change struct {
 	Tag    string
@@ -165,6 +188,12 @@ func (c *channel) activate(ctx context.Context, k *kernel.NativeCore) error {
 		return err
 	}
 	if err := handoff.Activate(); err != nil {
+		return err
+	}
+	if err := c.out.Encode("active"); err != nil {
+		return err
+	}
+	if err := c.expect("promoted"); err != nil {
 		return err
 	}
 	c.SetDeadline(time.Time{})
@@ -183,7 +212,7 @@ func (c *channel) activate(ctx context.Context, k *kernel.NativeCore) error {
 			if err := c.in.Decode(&frame); err != nil {
 				return
 			}
-			k.MergeDrain(frame.Traffic, frame.Online)
+			k.SetDrainOnline(frame.Online)
 			if frame.Done {
 				return
 			}
@@ -276,20 +305,35 @@ func replaceProcess(ctx context.Context, ts []*tenant, k *kernel.NativeCore, dis
 		return err
 	}
 	defer notify.Close()
-	if err := tr.Commit(); err != nil {
+	if err := c.out.Encode("commit"); err != nil {
+		return err
+	}
+	if err := c.expect("active"); err != nil {
+		return err
+	}
+	if err := tr.Commit(func() error {
+		_, err := fmt.Fprintf(notify, "MAINPID=%d\n", cmd.Process.Pid)
+		return err
+	}); err != nil {
 		return err
 	}
 	committed = true
-	if _, err := fmt.Fprintf(notify, "MAINPID=%d\n", cmd.Process.Pid); err != nil {
-		return err
-	}
-	if err := c.out.Encode("commit"); err != nil {
-		return err
+	defer tr.Finish()
+	defer func() {
+		traffic, err := k.CloseAndDrainTraffic()
+		if err != nil {
+			slog.Error("旧代关闭异常", "err", err)
+		}
+		persistTraffic(ts, traffic)
+	}()
+	if err := c.out.Encode("promoted"); err != nil {
+		fmt.Fprintln(request, err)
+		request.Close()
+		return errRetired
 	}
 	c.SetDeadline(time.Time{})
 	fmt.Fprintln(request, "ok")
 	request.Close()
-	defer tr.Finish()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -321,10 +365,16 @@ func replaceProcess(ctx context.Context, ts []*tenant, k *kernel.NativeCore, dis
 				idle++
 			}
 			frame := drainFrame{Done: idle >= 4}
-			if frame.Done {
-				frame.Traffic, _ = k.CloseAndDrainTraffic()
+			if !frame.Done {
+				traffic, online := k.DrainSnapshot()
+				persistTraffic(ts, traffic)
+				frame.Online = online
 			} else {
-				frame.Traffic, frame.Online = k.DrainSnapshot()
+				traffic, err := k.CloseAndDrainTraffic()
+				if err != nil {
+					slog.Error("旧代关闭异常", "err", err)
+				}
+				persistTraffic(ts, traffic)
 			}
 			c.SetWriteDeadline(time.Now().Add(5 * time.Second))
 			if err := c.out.Encode(frame); err != nil || frame.Done {

@@ -143,7 +143,12 @@ func TestTransfer(t *testing.T) {
 	check(t, err)
 	probe(dial(ln.Addr()), 'P')
 	probe(oldUDP, 'P')
-	check(t, tr.Commit())
+	if !errors.Is(tr.Commit(func() error { return io.ErrClosedPipe }), io.ErrClosedPipe) {
+		t.Fatal("主进程切换失败却放弃监听")
+	}
+	probe(dial(ln.Addr()), 'P')
+	probe(oldUDP, 'P')
+	check(t, tr.Commit(func() error { return nil }))
 	defer tr.Finish()
 	if _, err = ln.Accept(); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("父代仍接客: %v", err)
@@ -174,7 +179,7 @@ func TestChangedSnapshot(t *testing.T) {
 	check(t, err)
 	defer tr.Abort()
 	check(t, l.Close())
-	if tr.Commit() == nil {
+	if tr.Commit(func() error { t.Fatal("监听已失效仍切换主进程"); return nil }) == nil {
 		t.Fatal("快照过期仍能切流")
 	}
 	tr.Abort()

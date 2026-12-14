@@ -94,7 +94,8 @@ func TestDeviceHandoffRace(t *testing.T) {
 		ch := make(chan bool, 2)
 		go func() { ch <- a.enter(u, "192.0.2.1") }()
 		go func() { ch <- b.enter(u, "192.0.2.2") }()
-		if (<-ch) == (<-ch) {
+		first, second := <-ch, <-ch
+		if first == second {
 			t.Fatal("两代竞争应恰好放行一台")
 		}
 		a.leave(u, "192.0.2.1")

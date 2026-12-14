@@ -214,7 +214,7 @@ func (t *Transfer) Abort() {
 		registry.pending = nil
 	}
 }
-func (t *Transfer) Commit() error {
+func (t *Transfer) Commit(promote func() error) error {
 	registry.Lock()
 	defer registry.Unlock()
 	if t.committed {
@@ -227,6 +227,10 @@ func (t *Transfer) Commit() error {
 		if !registry.live[s] {
 			return fmt.Errorf("handoff: 监听已关闭 %v", s.key)
 		}
+	}
+	// 在监听集合锁内完成最后一个可能失败的步骤，失败仍由旧代接客。
+	if err := promote(); err != nil {
+		return err
 	}
 	// 同组必须同时切流，否则新来源可能先被转发，再从另一端口登记为旧来源。
 	locked := make(map[*packetFlows]bool)
