@@ -166,12 +166,16 @@ jobs:
   # 重试一次仍不是 ok 就让这个 job 失败，build 不跑、这一版不出包，退回开发拆成扩展再收缩（panel-migrations.md）。
   # 还没有 prod/ 标签（从没上过生产）时退回到上一个已发布 Release；那也没有时 skipped，照常出包
   rollback-compat:
-    name: Production release on this schema
+    name: Production release on this schema (${{ matrix.arch }})
     needs: preflight
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 90
     outputs:
-      swap_from: ${{ steps.check.outputs.swap_from }}
+      amd64: ${{ steps.check.outputs.amd64 }}
+      arm64: ${{ steps.check.outputs.arm64 }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -185,9 +189,27 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
         run: |
           base="$(bash .agents/skills/release/release.sh production-base)"
-          [ -z "$base" ] || echo "基准：生产在跑的 $base"
+          if [ -z "$base" ]; then
+            base=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do
+              if git merge-base --is-ancestor "refs/tags/$tag" HEAD^; then echo "$tag"; break; fi
+            done)
+          fi
+          digest=""
+          if [ -n "$base" ]; then
+            [[ $base =~ ^v[0-9A-Za-z._-]+$ ]]
+            name="pandora-panel_${base}_linux_${ARCH}"
+            sum=$(gh release view "$base" --json assets --jq ".assets[] | select(.name==\"$name.tar.gz\") | .digest")
+            [[ $sum =~ ^sha256:[0-9a-f]{64}$ ]]
+            gh release download "$base" -p "$name.tar.gz" -D "$RUNNER_TEMP"
+            echo "${sum#sha256:}  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
+            export ROLLBACK_CANDIDATE_BIN="$RUNNER_TEMP/candidate"
+            tar xOzf "$RUNNER_TEMP/$name.tar.gz" "$name/bin/pandora" > "$ROLLBACK_CANDIDATE_BIN"
+            chmod 0555 "$ROLLBACK_CANDIDATE_BIN"
+            digest=$(sha256sum "$ROLLBACK_CANDIDATE_BIN" | cut -c1-64)
+          fi
           verdict="" from=""
           for attempt in 1 2; do
             rc=0; out="$RUNNER_TEMP/rollback-compat.$attempt.log"
@@ -200,7 +222,9 @@ jobs:
           done
           [ ! -f "$RUNNER_TEMP/rollback-compat.env" ] || from="$(sed -n 's/^PANDORA_ROLLBACK_SWAP_FROM=//p' "$RUNNER_TEMP/rollback-compat.env")"
           case "$verdict" in
-            ok | skipped) echo "swap_from=$from" >> "$GITHUB_OUTPUT" ;;
+            ok) [[ $rc == 0 && -n $digest && $from == "$base" ]]
+                echo "$ARCH=$from:$digest" >> "$GITHUB_OUTPUT" ;;
+            skipped) [[ $rc == 0 && -z $base ]] ;;
             *) echo "::error::回滚兼容检查结论 ${verdict:-出错}：生产的程序跑不了这一版的库，回滚要退迁移。这一版不出包，拆成扩展再收缩（先加新的、保留旧的，下一版再删）"
                exit 1 ;;
           esac
@@ -281,8 +305,12 @@ jobs:
         env:
           PANDORA_VERSION: ${{ needs.preflight.outputs.version }}
           PUBLISH: ${{ needs.preflight.outputs.publish }}
-          PANDORA_ROLLBACK_SWAP_FROM: ${{ needs.rollback-compat.outputs.swap_from }}
+          AMD64: ${{ needs.rollback-compat.outputs.amd64 }}
+          ARM64: ${{ needs.rollback-compat.outputs.arm64 }}
         run: |
+          [[ ${AMD64%:*} == "${ARM64%:*}" ]]
+          export PANDORA_ROLLBACK_SWAP_FROM="${AMD64%:*}"
+          export PANDORA_ROLLBACK_AMD64="${AMD64#*:}" PANDORA_ROLLBACK_ARM64="${ARM64#*:}"
           if [ -f "$RUNNER_TEMP/pdnd-signed/pdnd-manifest.json.sig" ]; then
             export PDND_SIGNATURE_DIR="$RUNNER_TEMP/pdnd-signed"
           elif [ "$PUBLISH" = true ]; then

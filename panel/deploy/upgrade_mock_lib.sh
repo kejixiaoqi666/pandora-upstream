@@ -106,7 +106,7 @@ chmod 0755 "$T/bin"/*
 #   THEIRS=n 迁移 n 是另一份（别人的同号迁移，内容不同）；NOVERIFY 像 P4b 之前或别人构建的程序（同实测的旧程序）：
 #   migrate --help 里没有 verify，verify 与 manifest 打印帮助、退 0，verify --upto 报 unknown flag、退 1，
 #   执行迁移不记账、不对账，down 不认 --to；HELPFAIL 别的子命令照常，只有 migrate --help 执行失败（退 126，同没有执行权限）；
-#   HANGAT=n migrate up 到 n 时卡住（等着被杀，扮断电）；DOWNGUARD=n 时 $T/guard 在就拒绝退迁移 n（像 00204 的 Down 守卫：已退掉的照常记账，停在 n）。
+#   HANGAT=n migrate up 到 n 时卡住（等着被杀，扮断电；$T/nohang 在时不卡）；DOWNGUARD=n 时 $T/guard 在就拒绝退迁移 n（像 00204 的 Down 守卫：已退掉的照常记账，停在 n）。
 #   verify 同真程序：结论打在 stdout，非零退出时再往 stderr 打一行错误
 cat >"$T/fakepandora.sh" <<'FAKE'
 self="$1"; shift
@@ -176,7 +176,7 @@ case "$1 $2" in
       has "$v" || continue
       awk -v v="$v" '$2 == v { f = 1 } END { exit !f }' "$db" && continue
       [ "$v" != "$failat" ] || exit 1
-      [ "$v" != "$hangat" ] || sleep 600
+      [ "$v" != "$hangat" ] || [ -f "$T/nohang" ] || sleep 600
       id=$(( $(cat "$T/db.seq") + 1 )); echo "$id" >"$T/db.seq"; echo "$id $v" >>"$db"
       [ "$old" = 1 ] || echo "$id $v $(sha "$v")" >>"$led"
     done ;;
@@ -255,6 +255,8 @@ cat >"$T/psql.sh" <<EOF
 # 假 psql.sh：只读事务才答
 [[ "\${PGOPTIONS:-}" == *default_transaction_read_only=on* ]] || { echo 'not read-only' >&2; exit 9; }
 case "\$*" in
+  *reseller_gift_cards*)
+    if [ -f "$T/late-card" ] && [ ! -f "$T/running" ]; then echo t; else cat "$T/cards"; fi ;;
   *"max(version_id)"*) awk '\$2 > m { m = \$2 } END { print m + 0 }' "$T/db" ;;
   *"version_id <= "*) n=\$(printf '%s' "\$*" | sed -n 's/.*version_id <= \([0-9]*\).*/\1/p'); awk -v n="\$n" '\$2 <= n' "$T/db" | grep -c . || true ;;
   *"count(DISTINCT"*) grep -c . "$T/db" || true ;;
@@ -272,7 +274,7 @@ chmod 0755 "$T/psql.sh"
 
 SB="$T/sb"
 reset() {
-  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,online,marker-seen,health.log,nodeport_down,alt.login,alt.online,probe.hdr,probe.argv,monitor-run.log}
+  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,online,marker-seen,health.log,nodeport_down,alt.login,alt.online,probe.hdr,probe.argv,monitor-run.log,nohang}
   mkdir -p "$SB/etc/pandora" "$SB/opt/pandora/deploy" "$SB/opt/pandora/pdnd-dist"
   : >"$SB/etc/pandora/config.yaml"
   printf 'PANDORA_DATABASE_URL=postgres://pandora_app:x@127.0.0.1/pandora\nPANDORA_SECRETS_OPS_TOKEN=test-only-ops-token-0123456789abcdef\n' >"$SB/etc/pandora/secrets.env"
@@ -331,4 +333,3 @@ unchanged() {
 # 现在的冻结号（放行时交给 PANDORA_UPGRADE_UNFREEZE）
 freeze_id() { sed -n 's/^id=//p' "$SB/var/lib/pandora-upgrade/freeze" 2>/dev/null; }
 hist_has() { grep -F -- "$1" "$SB/var/lib/pandora-upgrade/history" >/dev/null; }
-

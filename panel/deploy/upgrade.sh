@@ -258,6 +258,51 @@ db_version() {
   [[ "$v" =~ ^[0-9]+$ ]] || return 1
   printf '%s\n' "$v"
 }
+# 旧程序即使能读新库也可能把客户的订阅交回卖家。只信本次发版按架构实测的程序，
+# 不从候选文件自己的版本号、摘要或迁移最高号推断兼容。开关关回去不清除存量权益。
+gift_safe() { # 库版本 候选程序 经过验证的恢复摘要
+  local cards actual
+  (( $1 >= 231 )) || return 0
+  cards=$(db_query 'SELECT EXISTS (SELECT 1 FROM reseller_gift_cards) OR EXISTS (SELECT 1 FROM subscriptions WHERE gift_card)') || return 1
+  case "$cards" in f) return 0 ;; t) ;; *) return 1 ;; esac
+  [[ $3 =~ ^[0-9a-f]{64}$ ]] || return 1
+  actual=$(sha256sum "$2") || return 1
+  [ "${actual%% *}" = "$3" ]
+}
+# install/upgrade 也能装同一迁移号的历史版本。只认经过双向演练的一对程序，或原样重装。
+# 顺带定下 GIFT_RECOVERY：这次换版出事时回滚可以信的恢复摘要，换版前写进续做记录（换到一半时 release.env
+# 可能还是旧版的，反向安装时目标包自己的恢复摘要也不是现在装着的程序）。这一对核对过，就是现在装着的程序
+gift_pair_safe() {
+  local db="$1" tree="$2" current="$INSTALL_DIR/bin/pandora" next="$2/bin/pandora" expected cur_sum next_sum back
+  GIFT_RECOVERY=$(env_value "$tree/deploy/release-artifact.env" PANDORA_RECOVERY_SHA256)
+  cur_sum=$(sha256sum "$current" | cut -c1-64) && next_sum=$(sha256sum "$next" | cut -c1-64) || return 1
+  back=$(env_value "$INSTALL_DIR/release.env" PANDORA_RECOVERY_SHA256)
+  if [ "$cur_sum" = "$next_sum" ] || { [[ $GIFT_RECOVERY =~ ^[0-9a-f]{64}$ ]] && [ "$GIFT_RECOVERY" = "$cur_sum" ]; } \
+      || { [[ $back =~ ^[0-9a-f]{64}$ ]] && [ "$back" = "$next_sum" ]; }; then
+    GIFT_RECOVERY=$cur_sum
+  fi
+  (( db >= 231 )) || return 0
+  cmp -s "$current" "$next" && return 0
+  expected=$(env_value "$tree/deploy/release-artifact.env" PANDORA_RECOVERY_SHA256)
+  if [[ $expected =~ ^[0-9a-f]{64}$ ]] && [ "$(sha256sum "$current" | cut -c1-64)" = "$expected" ]; then
+    [ "$(sha256sum "$next" | cut -c1-64)" = "$(env_value "$tree/deploy/release-artifact.env" PANDORA_BINARY_SHA256)" ] || return 1
+    return 0
+  fi
+  gift_safe "$db" "$next" "$(env_value "$INSTALL_DIR/release.env" PANDORA_RECOVERY_SHA256)"
+}
+# 续做与后台检测只装 install 开始时核过的包：SHA256SUMS 的摘要与记下的相同，包里每个文件也与 SHA256SUMS 相符
+journal_tree() { # <发布目录> <记下的 SHA256SUMS 摘要>
+  [[ -n "$1" && $2 =~ ^[0-9a-f]{64}$ ]] && [ -f "$1/deploy/install.sh" ] \
+    && [ "$(sha256sum "$1/SHA256SUMS" 2>/dev/null | cut -c1-64)" = "$2" ] \
+    && (cd "$1" && sha256sum --quiet --strict -c SHA256SUMS) >/dev/null 2>&1
+}
+GIFT_REFUSAL='无法确认分销礼品卡安全：查库失败或目标程序未通过本版的客户权限与账务验证。禁止回退，暂停开新卡，保留客户管理，发布修复版'
+gift_freeze() {
+  NEW_LIVE=""
+  log "$GIFT_REFUSAL" >&2
+  healthy_now || start_services || true
+  recovered_or_frozen "$GIFT_REFUSAL"
+}
 db_applied_count() {
   local v
   v="$(db_query 'SELECT count(DISTINCT version_id) FROM goose_db_version WHERE is_applied AND version_id > 0')" || return 1
@@ -865,6 +910,14 @@ rollback_to() {
   fi
   db="$(db_version)" || die "读不出库里的迁移版本（数据库连不上？）；什么都没改"
   (( db >= target )) || die "库里的迁移是 $db，比快照时的 $target 还低：库被别的程序退过，换回快照里的程序会跑在缺迁移的库上。先按 RUNBOOK 第 23 章查 goose_db_version；什么都没改"
+  local recovery
+  recovery=$(env_value "$INSTALL_DIR/release.env" PANDORA_RECOVERY_SHA256)
+  # 换版前写下的恢复摘要优先：断电在换程序之后、写 release.env 之前时，release.env 还是旧版的
+  if [ -f "$JOURNAL" ] && grep -q '^recovery=' "$JOURNAL"; then recovery=$(env_value "$JOURNAL" recovery); fi
+  if ! gift_safe "$db" "$snap/bin/pandora" "$recovery"; then
+    [ "$mode" = auto ] || die "$GIFT_REFUSAL"
+    gift_freeze
+  fi
   swap=""
   if (( db > target )); then
     # 自动回滚时服务已经停了、程序可能已换
@@ -917,9 +970,10 @@ rollback_to() {
   else
     jf="$(label_version "$from")"; jt="$(label_version "$(current_label)")"
   fi
-  journal_set step=rollback "snap=$snap" "from=$jf" "to=$jt" "started=${STARTED:-}" "rb=$rb"
+  journal_set step=rollback "snap=$snap" "from=$jf" "to=$jt" "started=${STARTED:-}" "rb=$rb" "recovery=$recovery"
   autostart_off
   stop_services || die "停服务失败"
+  gift_safe "$db" "$snap/bin/pandora" "$recovery" || gift_freeze
   if (( db > target )) && [ -z "$swap" ]; then
     log "migrate down --to $target（从 $db）"
     # 自动回滚退不动（Down 守卫，如 00220 已有退款先到的挂账案）：不留着停服，把这一版重新迁满、起回来，交运维
@@ -974,6 +1028,7 @@ cmd_upgrade() {
   # 号对上了还要内容对上：库里已执行的每个号，新程序里都是同一份迁移（新程序的 migrate up 自己还会再对一次账）
   check_tree_manifest "$tree"
   require_verified refuse "$tree/bin/pandora" 这一版
+  gift_pair_safe "$db" "$tree" || die "$GIFT_REFUSAL"
   log "升级 $FROM_LABEL → $TO_LABEL；迁移 $db → $new_max"
 
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -987,11 +1042,13 @@ cmd_upgrade() {
 
   signals_baseline
   # 从这里起改了东西：失败就自动回滚。续做记录先写，换版期间两个服务不开机自启（中途断电不会起来一个与库对不上的程序）
-  journal_set step=swap action=upgrade "snap=$snap" "from=$(label_version "$FROM_LABEL")" "to=$(label_version "$TO_LABEL")"
+  journal_set step=swap action=upgrade "snap=$snap" "from=$(label_version "$FROM_LABEL")" "to=$(label_version "$TO_LABEL")" \
+    "recovery=$GIFT_RECOVERY"
   autostart_off
   rc=0
   log "停服务、换程序"
   stop_services || rc=1
+  if [ "$rc" = 0 ]; then gift_pair_safe "$db" "$tree" || gift_freeze; fi
   [ "$rc" != 0 ] || install_tree "$tree" || rc=2
   if [ "$rc" = 0 ]; then
     log "migrate up"
@@ -1232,6 +1289,7 @@ cmd_install() {
   # 迁移线：库里号不大于这一版最高号的已执行迁移，这一版程序都得认识；比它高的要先退掉（见头注释）
   db="$(db_version)" || die "读不出库里的迁移版本（数据库连不上？）"
   read -r new_max new_applied < <(binary_migrations "$tree/bin/pandora") || die "这一版程序读不出迁移状态"
+  gift_pair_safe "$db" "$tree" || die "$GIFT_REFUSAL"
   known="$(db_applied_count_upto "$new_max")" || die "读不出库里执行过的迁移个数"
   (( new_applied == known )) \
     || die "库里号不大于 $new_max 的迁移执行过 $known 个，这一版程序只认识其中 $new_applied 个：不是同一条迁移线。没有改任何东西"
@@ -1284,11 +1342,20 @@ cmd_install() {
   [ "$(systemctl show -p Result --value pandora-backup.service 2>/dev/null)" = success ] \
     || die "备份单元结果不是 success（journalctl -u pandora-backup -n 50）；没有改任何东西"
 
-  if (( db > new_max )); then
-    log "停服务，用当前程序把迁移从 $db 退到 $new_max"
-    journal_set step=install action=install "prev_tree=$prev" "prev_max=$prev_max" "tree=$tree" "skip_nginx=$SKIP_NGINX" \
-      "from=$(label_version "$FROM_LABEL")" "to=$(label_version "$TO_LABEL")"
+  # 续做只装这里核过的两份包（中断期间被换掉的包没经过礼品卡核对），出事回滚只信这里定下的恢复摘要
+  TREE_SUMS=$(sha256sum "$tree/SHA256SUMS" | cut -c1-64) || die "算不出这一版 SHA256SUMS 的摘要；没有改任何东西"
+  local prev_sums=""
+  [ -z "$prev" ] || prev_sums=$(sha256sum "$prev/SHA256SUMS" | cut -c1-64) || die "算不出回滚包 SHA256SUMS 的摘要；没有改任何东西"
+  if (( db > new_max || db >= 231 )); then
+    log "停服务，复核目标版本能否接手现有数据"
+    journal_set step=install-check action=install "prev_tree=$prev" "prev_max=$prev_max" "tree=$tree" "skip_nginx=$SKIP_NGINX" \
+      "from=$(label_version "$FROM_LABEL")" "to=$(label_version "$TO_LABEL")" \
+      "recovery=$GIFT_RECOVERY" "tree_sums=$TREE_SUMS" "prev_sums=$prev_sums"
     stop_services || die "停服务失败"
+    gift_pair_safe "$db" "$tree" || gift_freeze
+  fi
+  if (( db > new_max )); then
+    journal_set step=install
     log "migrate down --to $new_max（从 $db）"
     pandora_run "$INSTALL_DIR/bin/pandora" migrate down --to "$new_max" \
       || die "migrate down --to $new_max 失败（输出见上）；服务已停、程序没换。当前这一版能用就先用 install 当前版本把服务起回来：$(install_hint "${cur_ver:-<当前版本>}")，健康后再处理退不下去的原因（被迁移守卫拒绝的见 RUNBOOK 第 22 章），修好后重跑 install；当前这一版也不能用就保持停服交开发，或经用户同意恢复刚做的备份（RUNBOOK 第 9 章）"
@@ -1301,8 +1368,9 @@ cmd_install() {
   # floor：跑 install.sh 之前库的迁移号。上次只换程序回滚过时它比上一版程序的最高号高，自动回滚不能退到它以下（那是早就接收过写入的）。
   # live=1：install.sh 会起新版，断电后续做不知道它服务过没有，按服务过处理（不退迁移）
   local floor="$db"
-  if [ -n "$prev" ]; then
+  if [ -n "$prev" ] || [ -f "$JOURNAL" ]; then
     journal_set step=install action=install "prev_tree=$prev" "prev_max=$prev_max" "tree=$tree" "floor=$floor" live=1 \
+      "recovery=$GIFT_RECOVERY" "tree_sums=$TREE_SUMS" "prev_sums=$prev_sums" \
       "skip_nginx=$SKIP_NGINX" "from=$(label_version "$FROM_LABEL")" "to=$(label_version "$TO_LABEL")"
     NEW_LIVE=1
   fi
@@ -1330,7 +1398,7 @@ cmd_install() {
   freeze_archive
   journal_clear
   monitor_arm install "prev=$prev" "prev_max=$prev_max" "floor=$floor" "tree=$tree" \
-    "prev_sums=$([ -z "$prev" ] || sha256sum "$prev/SHA256SUMS" | cut -c1-64)"
+    "prev_sums=$prev_sums" "tree_sums=$TREE_SUMS" "recovery=$GIFT_RECOVERY"
   result_write ok "install 完成，就绪后两次稳定检查通过${MONITOR_NOTE:-，后台检测接着盯}"
   log "结论：成功"
 }
@@ -1350,7 +1418,11 @@ install_rollback() {
   # rb=down：这里已确认新版没服务过，续做可以照退；keep：服务过，只有迁移没变时才走到这里
   # 停不下来就不退迁移、不换程序：还在跑的新程序会碰到退掉的表结构
   # 后台检测触发回滚时，成功安装留下的续做记录已经清掉。
+  # 恢复摘要与目标包摘要由调用方从 install 开始时的记录带来（GIFT_RECOVERY、TREE_SUMS）：此刻的 release.env 是
+  # 出事的那一版的，反向安装时它的恢复摘要不是要回去的程序
+  local recovery="${GIFT_RECOVERY:-}"
   journal_set step=install-rollback action=install "rb=$([ -z "${STARTED:-}" ] && echo down || echo keep)" \
+    "recovery=$recovery" "tree_sums=${TREE_SUMS:-}" \
     "prev_tree=$prev" "prev_max=$prev_max" "tree=$tree" "floor=$floor" "skip_nginx=$SKIP_NGINX" \
     "from=$(label_version "$FROM_LABEL")" "to=$(label_version "$TO_LABEL")" "prev_sums=$(sha256sum "$prev/SHA256SUMS" | cut -c1-64)"
   if ! stop_services; then
@@ -1360,6 +1432,7 @@ install_rollback() {
     recovered_or_frozen "$why；回滚前停服务失败，没有退迁移、没有换程序"
   fi
   db="$(db_version)" || { start_services || true; wait_ready || true; die "读不出库里的迁移版本；已尝试把服务重新起来（$(healthy_now && echo 健康 || echo 仍不可用)）"; }
+  gift_safe "$db" "$prev/bin/pandora" "$recovery" || gift_freeze
   if (( db > prev_max )); then
     # 最后一道：新版服务过（可能已接收写入）就不自动退迁移
     [ -z "${STARTED:-}" ] || reinstall_target "$tree" "$why；新版服务过，回到上一版要把迁移从 $db 退到 $prev_max，会丢数据"
@@ -1462,24 +1535,32 @@ cmd_resume() {
       [ -n "$snap" ] && [ -f "$snap/snapshot.env" ] \
         || restart_current "续做记录里的快照 ${snap:-（空）} 不在，回不到 ${FROM_LABEL:-上一版}"
       resume_rollback "$snap" "升级中断（$step）" "$([ "$rb" = swap ] && echo swap)" ;;
+    install-check)
+      start_services || true
+      recovered_or_frozen '安装预检中断，尚未更换程序或迁移' ;;
     install)
       # 停在跑某一版的 install.sh：起新版之前（live 空，只有确认过的先退迁移那一步）回到上一版；之后把这一版装完、不退迁移
+      # 两份包都要与 install 开始时记下的一致：被换掉的包没经过礼品卡核对，不装
+      GIFT_RECOVERY="$(env_value "$JOURNAL" recovery)"; TREE_SUMS="$(env_value "$JOURNAL" tree_sums)"
+      journal_tree "$tree" "$TREE_SUMS" || die "这一版的包与 install 开始时核过的不一致（或续做记录没记它的摘要）：不装，未起服务，请值班核对"
       if [ "$live" = 1 ]; then
         STARTED=1
         reinstall_target "$tree" "install 中断，新版可能已起过、接收过写入，不退迁移"
       fi
+      journal_tree "$(env_value "$JOURNAL" prev_tree)" "$(env_value "$JOURNAL" prev_sums)" \
+        || die "回滚包与 install 开始时核过的不一致（或续做记录没记它的摘要）：不装，未起服务，请值班核对"
       install_rollback "$(env_value "$JOURNAL" prev_tree)" "$(env_value "$JOURNAL" prev_max)" "install 中断（$step），续做回到上一版" \
         "$tree" "$(env_value "$JOURNAL" floor)" ;;
     install-rollback)
       # rb=down：中断前已确认新版没服务过；keep：服务过（迁移没变才会走到这里）；没记的按服务过
       [ "$rb" = down ] && STARTED="" || STARTED=1
-      local prev prev_max floor sums
+      local prev prev_max floor
       prev="$(env_value "$JOURNAL" prev_tree)"; prev_max="$(env_value "$JOURNAL" prev_max)"
-      floor="$(env_value "$JOURNAL" floor)"; sums="$(env_value "$JOURNAL" prev_sums)"
-      if ! { [[ -n "$FROM_LABEL" && -n "$TO_LABEL" && -n "$prev" && -n "$tree" && "$prev_max" =~ ^[0-9]+$ && "$floor" =~ ^[0-9]+$ ]] \
-          && [ -f "$prev/deploy/install.sh" ] && [ -f "$tree/deploy/install.sh" ] \
-          && { [ -z "$sums" ] || [ "$(sha256sum "$prev/SHA256SUMS" | cut -c1-64)" = "$sums" ]; } \
-          && (cd "$prev" && sha256sum --quiet --strict -c SHA256SUMS); }; then
+      floor="$(env_value "$JOURNAL" floor)"
+      GIFT_RECOVERY="$(env_value "$JOURNAL" recovery)"; TREE_SUMS="$(env_value "$JOURNAL" tree_sums)"
+      # 回滚退不动迁移时会重装这一版：两份包都要与记下的一致
+      if ! { [[ -n "$FROM_LABEL" && -n "$TO_LABEL" && "$prev_max" =~ ^[0-9]+$ && "$floor" =~ ^[0-9]+$ ]] \
+          && journal_tree "$prev" "$(env_value "$JOURNAL" prev_sums)" && journal_tree "$tree" "$TREE_SUMS"; }; then
         die "install 回滚续做记录不全或回滚包校验失败，未停服，请值班核对"
       fi
       install_rollback "$prev" "$prev_max" "install 中断（$step），续做回到上一版" "$tree" "$floor" ;;
@@ -1652,6 +1733,7 @@ monitor_act() {
   kind="$(env_value "$MONITOR" kind)"; version="$(env_value "$MONITOR" version)"; snap="$(env_value "$MONITOR" snap)"
   prev="$(env_value "$MONITOR" prev)"; prev_max="$(env_value "$MONITOR" prev_max)"; prev_sums="$(env_value "$MONITOR" prev_sums)"
   floor="$(env_value "$MONITOR" floor)"; tree="$(env_value "$MONITOR" tree)"; SKIP_NGINX="$(env_value "$MONITOR" skip_nginx)"
+  GIFT_RECOVERY="$(env_value "$MONITOR" recovery)"; TREE_SUMS="$(env_value "$MONITOR" tree_sums)"
   UNIT_NAME="$(env_value "$MONITOR" unit)-monitor"
   FROM_LABEL="$(env_value "$MONITOR" from)"; TO_LABEL="$(env_value "$MONITOR" to)"
   RESULT_DONE=""; STARTED=1
@@ -1662,8 +1744,7 @@ monitor_act() {
   esac
   if [ "$kind" = install ]; then
     # 回上一版要跑它的 install.sh：回滚包还在、没被改过，库还在上一版的最高号（不退迁移）才回
-    if [ -n "$prev" ] && [ -f "$prev/deploy/install.sh" ] && [ "$(sha256sum "$prev/SHA256SUMS" 2>/dev/null | cut -c1-64)" = "$prev_sums" ] \
-        && (cd "$prev" && sha256sum --quiet --strict -c SHA256SUMS) >/dev/null 2>&1 \
+    if journal_tree "$prev" "$prev_sums" \
         && [[ "$floor" =~ ^[0-9]+$ ]] && (( floor <= prev_max )) && [ "$(db_version)" = "$prev_max" ]; then
       freeze_set paused "$version" "确认严重程序故障：后台检测 $WATCH_WHY（正在回到上一版）"
       install_rollback "$prev" "$prev_max" "后台检测确认严重程序故障：$WATCH_WHY" "$tree" "$floor"
@@ -1677,10 +1758,11 @@ monitor_act() {
 }
 
 cmd_status() {
-  local s rec swap_from
+  local s rec swap_from db
   MIGRATION_URL=""
   printf '程序：%s\n' "$(current_label)"
-  printf '迁移：%s\n' "$(db_version || echo '读不出')"
+  db=$(db_version) || db=''
+  printf '迁移：%s\n' "${db:-读不出}"
   for s in "${SERVICES[@]}"; do printf '%s：%s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || true)"; done
   if [ "$(install_record_sum)" = pending ]; then
     printf '安装记录：安装中（上一次 install 没完成，或回到了没有安装记录的旧版；下一次升级要走 install）\n'
@@ -1695,6 +1777,8 @@ cmd_status() {
     for s in $(ls -1 "$SNAP_ROOT" | sort -r); do
       rec="$(env_value "$SNAP_ROOT/$s/snapshot.env" INSTALL_RECORD)"
       if [ "$(install_record_sum)" = pending ]; then rec='安装记录是「安装中」，回去要走 install'
+      elif [ -z "$db" ] || ! gift_safe "$db" "$SNAP_ROOT/$s/bin/pandora" "$(env_value "$INSTALL_DIR/release.env" PANDORA_RECOVERY_SHA256)"; then
+        rec='禁止回退（礼品卡兼容性未确认）'
       elif [ "${rec:-none}" = "$(install_record_sum)" ]; then
         rec='能 rollback'
         # 当前这一版发版时验证过快照那一版的程序（RUNBOOK 第 10 章）：回去只换程序、不退迁移

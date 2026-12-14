@@ -240,10 +240,10 @@ check H 'PANDORA_UPGRADE_NO_ROLLBACK=1：装上、发现不健康、不自动回
 check '结论行' '最后一行是「结论：失败」' test "$(tail -n 1 "$T/out" | sed 's/.*结论：/结论：/')" = '结论：失败'
 
 # 在后台起一次升级，等到 <条件> 成立后整组杀掉（kill -9：不跑任何收尾，同断电）
-kill_upgrade_when() { # <条件命令> <upgrade 的环境变量…>
+kill_upgrade_when() { # <条件命令> <upgrade 的环境变量…>（KILL_CMD=install 杀的是 install）
   local cond="$1" pid i; shift
   setsid env PATH="$T/bin:$PATH" PANDORA_UPGRADE_SANDBOX="$SB" PANDORA_UPGRADE_WATCH_INTERVAL=1 \
-    "$@" bash "$UP" upgrade >"$T/out.bg" 2>&1 &
+    "$@" bash "$UP" "${KILL_CMD:-upgrade}" >"$T/out.bg" 2>&1 &
   pid=$!
   for i in $(seq 1 100); do eval "$cond" && break; /bin/sleep 0.2; done
   kill -9 -- "-$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
@@ -404,6 +404,107 @@ SW
 race act
 race stale
 rm -f "$T/bin/flock"
+
+# 已经开卡：库与快照版本相同也不能光凭版本放行。故意让快照记录的库比程序新。
+reset
+make_tree "$T/v2" v2.0.0 3 SWAPFROM=v1.0.0
+upgrade_to "$T/v2" || fail '开卡前升级'
+foreign_up 231
+snap=$(echo "$SB"/var/lib/pandora-upgrade/snapshots/*)
+sed -i 's/^DB_VERSION=.*/DB_VERSION=231/' "$snap/snapshot.env"
+echo t >"$T/cards"
+: >"$T/order.log"
+if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '礼品卡：旧程序不能接手'; fi
+grep -q '礼品卡' "$T/out" && ! grep -qx stop "$T/order.log" || fail '礼品卡：停服前应拒绝'
+echo unknown >"$T/cards"
+if run bash "$UP" rollback; then fail '礼品卡：未知结果不能放行'; fi
+echo f >"$T/cards"; touch "$T/late-card"
+rc=0; run bash "$UP" rollback || rc=$?
+[ "$rc" = 3 ] && [ -f "$T/running" ] && cmp -s "$SB/opt/pandora/bin/pandora" "$T/v2/bin/pandora" || fail '礼品卡：停服间隙写入应恢复当前程序并冻结'
+rm "$T/late-card"
+echo t >"$T/cards"
+if run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install; then fail '礼品卡：install 不得降级'; fi
+grep -q '礼品卡' "$T/out" || fail '礼品卡：install 应在退迁移之前拒绝'
+results+=('PASS 礼品卡：旧版、查询异常、停服间隙开卡、确认降级均不能绕过')
+
+# 模拟同一版号下替换了候选程序：故障恢复必须拒绝；恢复原文件后才允许接手。
+digest=$(sha256sum "$snap/bin/pandora" | cut -c1-64)
+echo "PANDORA_RECOVERY_SHA256=$digest" >>"$SB/opt/pandora/release.env"
+echo '# changed' >>"$snap/bin/pandora"
+rc=0; run bash "$UP" fault v2.0.0 '服务异常' || rc=$?
+[ "$rc" = 3 ] && grep -q '礼品卡' "$T/out" && [ -f "$T/running" ] || fail '礼品卡：文件变化必须冻结'
+cp "$T/v1/bin/pandora" "$snap/bin/pandora"
+rc=0; run bash "$UP" fault v2.0.0 '服务异常' || rc=$?
+[ "$rc" = 2 ] && [ -f "$T/running" ] && cmp -s "$snap/bin/pandora" "$SB/opt/pandora/bin/pandora" || fail '礼品卡：已验证文件应能恢复'
+results+=('PASS 礼品卡：故障回滚拒绝被替换的程序，原文件可恢复')
+
+# 换版中断与反向安装：回滚该信的恢复摘要是换版前核过的那一对，不是出事时 release.env 里的。
+# gift_meta <包> <恢复摘要>：发版时写进 release-artifact.env 的两项（同 build-release.sh），重算 SHA256SUMS
+gift_meta() {
+  printf 'PANDORA_RECOVERY_SHA256=%s\nPANDORA_BINARY_SHA256=%s\n' "$2" "$(sha256sum "$1/bin/pandora" | cut -c1-64)" >>"$1/deploy/release-artifact.env"
+  (cd "$1" && find bin deploy geoip pdnd-dist -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+}
+sum_of() { sha256sum "$1" | cut -c1-64; }
+# 装着 v2（迁移 232，开卡之前升上来的），之后开了卡；$1 是 v2 验证过、可以回去的旧程序（可空）
+gift_base() {
+  reset; echo f >"$T/cards"
+  make_tree "$T/v2" v2.0.0 232; gift_meta "$T/v2" "${1:-}"
+  upgrade_to "$T/v2" || fail '礼品卡：开卡前升到 v2'
+  echo t >"$T/cards"
+}
+
+# 升级断电在换完程序、写 release.env 之前：续做应回到快照里的 v2（v3 发版时验证过它），不能冻结在半装的 v3 上
+gift_base
+make_tree "$T/v3" v3.0.0 233 HANGAT=233; gift_meta "$T/v3" "$(sum_of "$T/v2/bin/pandora")"
+kill_upgrade_when 'grep -qx step=swap "$st/journal" 2>/dev/null && grep -q HANGAT "$SB/opt/pandora/bin/pandora"' PANDORA_UPGRADE_TREE="$T/v3"
+cp "$T/v2/deploy/release-artifact.env" "$SB/opt/pandora/release.env"
+rc=0; run bash "$UP" resume || rc=$?
+echo "礼品卡断电续做 实际：$(state "$rc")"
+check 礼品卡 '升级断电在写 release.env 之前：续做按换版前记下的恢复摘要回到 v2（退出码 2）' \
+  test "$rc/$(bin_max)/$(db_top)/$([ -f "$T/running" ] && echo up)" = 2/232/232/up
+
+# 反向 install（v2 回到它验证过的 v1.5）：v1.5 出事时应回到 v2，不能拿 v1.5 自己的恢复摘要把 v2 拒掉
+make_tree "$T/v15" v1.5.0 232 LOGINBAD; gift_meta "$T/v15" ''
+gift_base "$(sum_of "$T/v15/bin/pandora")"
+rc=0; install_to "$T/v15" PANDORA_UPGRADE_SIGNAL_GRACE=0 PANDORA_UPGRADE_SIGNAL_INTERVAL=0 || rc=$?
+echo "礼品卡反向 install 实际：$(state "$rc")"
+check 礼品卡 '反向 install 出事：回到装之前的 v2（退出码 2）' \
+  test "$rc/$(cmp -s "$SB/opt/pandora/bin/pandora" "$T/v2/bin/pandora" && echo v2)" = 2/v2
+# 同上，装完之后由后台检测发现：成功安装的续做记录已清掉，摘要要从后台检测的记录里来
+make_tree "$T/v15" v1.5.0 232; gift_meta "$T/v15" ''
+gift_base "$(sum_of "$T/v15/bin/pandora")"
+install_to "$T/v15" || fail '礼品卡：反向 install 应成功'
+make_bin "$SB/opt/pandora/bin/pandora" 232 LOGINBAD
+sed -i "s/^bin=.*/bin=$(sum_of "$SB/opt/pandora/bin/pandora")/" "$st/monitor.env"
+id="$(monitor_id)"
+monitor_once "$id" PANDORA_UPGRADE_SIGNAL_GRACE=0 || true
+rc=0; monitor_once "$id" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
+echo "礼品卡反向 install 后台检测 实际：$(state "$rc")"
+check 礼品卡 '反向 install 后台检测确认故障：回到 v2（退出码 2）' \
+  test "$rc/$(cmp -s "$SB/opt/pandora/bin/pandora" "$T/v2/bin/pandora" && echo v2)" = 2/v2
+
+# install 中途断电（v3 已起过），之后有人换掉了 v3 的包（连 SHA256SUMS 一起）：续做不能装换过的包；包没动时照常装完
+gift_install_killed() {
+  gift_base
+  make_tree "$T/v3" v3.0.0 233 HANGAT=233; gift_meta "$T/v3" "$(sum_of "$T/v2/bin/pandora")"
+  KILL_CMD=install kill_upgrade_when 'grep -qx live=1 "$st/journal" 2>/dev/null && grep -q HANGAT "$SB/opt/pandora/bin/pandora"' \
+    PANDORA_UPGRADE_TREE="$T/v3" PANDORA_UPGRADE_PREV_TREE="$T/v2"
+  touch "$T/nohang"
+}
+gift_install_killed
+make_bin "$T/v3/bin/pandora" 233 EVIL
+(cd "$T/v3" && find bin deploy geoip pdnd-dist -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+: >"$T/order.log"
+rc=0; run bash "$UP" resume || rc=$?
+echo "礼品卡 install 续做（包被换）实际：$(state "$rc")"
+check 礼品卡 'install 续做时包被换掉：拒绝（不跑它的 install.sh，冻结）' \
+  test "$([ "$rc" != 0 ] && echo refused)/$(grep -c '^install ' "$T/order.log")/$(grep -c EVIL "$SB/opt/pandora/bin/pandora")/$(sed -n 's/^kind=//p' "$st/freeze")" \
+  = refused/0/0/rollback-failed
+gift_install_killed
+rc=0; run bash "$UP" resume || rc=$?
+echo "礼品卡 install 续做（包没动）实际：$(state "$rc")"
+check 礼品卡 'install 续做时包没动：把 v3 装完（退出码 3 交运维，迁移 233）' \
+  test "$rc/$(bin_max)/$(db_top)/$([ -f "$T/running" ] && echo up)" = 3/233/233/up
 
 printf '%s\n' "${results[@]}"
 exit "$FAILED"

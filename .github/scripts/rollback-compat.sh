@@ -5,6 +5,7 @@
 # 要拆成两步（先发不再用旧列的代码，下一版再删），或经用户确认登记「这一版回滚要退库」（见下面 ROLLBACK-BREAKING）。
 #
 #   bash .github/scripts/rollback-compat.sh [基准标签]
+#   ROLLBACK_CANDIDATE_BIN 可传已核验的旧包程序绝对路径，只替代礼品卡专项的候选程序。
 #
 # 基准缺省是离 HEAD 最近的、是 HEAD 祖先的已发布（非草稿）Release，HEAD 自己身上的标签不算（与 release-gate.sh 同口径）；
 # 要 gh 能读 Releases（GH_TOKEN）。还没有这样的 Release 就跳过。要完整历史与标签（checkout 的 fetch-depth: 0）。
@@ -240,6 +241,20 @@ if [ "${#failed[@]}" -eq 0 ]; then
     failed+=("again:serve 起不来")
   fi
   stop
+fi
+
+# 单独造库，避免越权销毁等反例污染原有检查。testkit 从维护库另建进程专用库。
+# 只输出阶段结果，不转发夹具日志；测试被跳过或改名也不能签发兼容标记。
+say "礼品卡：新版开卡兑换、候选程序接手、新版再升"
+if PANDORA_TEST_DATABASE_URL="postgres://postgres:${super_pw}@127.0.0.1:${pg_port}/postgres?sslmode=disable" \
+   ROLLBACK_CANDIDATE_BIN="${ROLLBACK_CANDIDATE_BIN-$T/bin/pandora-old}" ROLLBACK_NEW_BIN="$T/bin/pandora-new" \
+   go -C panel test -mod=readonly -count=1 -v -run '^TestRollbackGiftCards$' ./internal/app 2>&1 |
+   awk '/^    --- (PASS|FAIL): TestRollbackGiftCards\/(candidate|again) / {print $2, $3}
+        /^--- PASS: TestRollbackGiftCards / {passed=1}
+        END {exit !passed}'; then
+  echo "礼品卡回滚兼容通过"
+else
+  failed+=("礼品卡回滚兼容：分销权限、客户管理、普通分销与账务")
 fi
 
 if [ "${#failed[@]}" -eq 0 ]; then

@@ -419,7 +419,13 @@ for arch in amd64 arm64; do
   arm64_digest="$(sha256sum "$target/pdnd-dist/pandora-native-linux-arm64" | awk '{print $1}')"
   geoip_digest="$(sha256sum "$target/geoip/ip2region_v4.xdb" | awk '{print $1}')"
   geoip6_digest="$(sha256sum "$target/geoip/ip2region_v6.xdb" | awk '{print $1}')"
+  recovery="${PANDORA_ROLLBACK_AMD64:-}"
+  [ "$arch" != arm64 ] || recovery="${PANDORA_ROLLBACK_ARM64:-}"
+  if [ -n "$recovery" ]; then
+    [[ -n "$ROLLBACK_SWAP_FROM" && "$recovery" =~ ^[0-9a-f]{64}$ ]] || exit 1
+  fi
   {
+    printf 'PANDORA_RECOVERY_SHA256=%s\n' "$recovery"
     printf 'PANDORA_RELEASE_VERSION=%s\n' "$VERSION"
     printf 'PANDORA_BINARY_SHA256=%s\n' "$pandora_digest"
     printf 'PANDORA_NATIVE_ARTIFACT_AMD64_SHA256=%s\n' "$amd64_digest"

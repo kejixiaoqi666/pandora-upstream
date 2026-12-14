@@ -228,8 +228,11 @@ grep -vq -- '-X example.test/panel/internal/app.buildCommit=0123456789abcdef0123
 # --- 1b. 回滚兼容：没给是空行；给了上一个 Release 就照写；不合规或等于这一版拒绝出包 ---
 grep -qx 'PANDORA_ROLLBACK_SWAP_FROM=' "$T/out/pandora-panel_toolchain-test_linux_amd64/deploy/release-artifact.env" \
   || fail 'release-artifact.env should carry an empty PANDORA_ROLLBACK_SWAP_FROM by default'
-run_build "${GEOIP_ENV[@]}" PANDORA_ROLLBACK_SWAP_FROM=toolchain-prev || { cat "$T/stderr" >&2; fail 'build with PANDORA_ROLLBACK_SWAP_FROM failed'; }
+amd64=$(printf amd64 | sha256sum | cut -c1-64)
+arm64=$(printf arm64 | sha256sum | cut -c1-64)
+run_build "${GEOIP_ENV[@]}" PANDORA_ROLLBACK_SWAP_FROM=toolchain-prev PANDORA_ROLLBACK_AMD64="$amd64" PANDORA_ROLLBACK_ARM64="$arm64" || { cat "$T/stderr" >&2; fail 'build with PANDORA_ROLLBACK_SWAP_FROM failed'; }
 for arch in amd64 arm64; do
+  grep -qx "PANDORA_RECOVERY_SHA256=${!arch}" "$T/out/pandora-panel_toolchain-test_linux_${arch}/deploy/release-artifact.env" || fail "wrong recovery digest ($arch)"
   grep -qx 'PANDORA_ROLLBACK_SWAP_FROM=toolchain-prev' "$T/out/pandora-panel_toolchain-test_linux_${arch}/deploy/release-artifact.env" \
     || fail "PANDORA_ROLLBACK_SWAP_FROM not written ($arch)"
 done
