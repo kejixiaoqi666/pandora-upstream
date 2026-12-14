@@ -113,7 +113,12 @@ jobs:
   # 截图对比：base 提交的页面先截一遍，再和这次的比。有意改的端在提交说明里写 `UI-Changed: customer` / `admin`，
   # 不同照样记进报告与 summary，只是不判红。编排都在 panel/frontend/tests/ui/run.sh
   ui-guard:
-    name: Panel UI guard (runtime styles and screenshots, both apps)
+    name: Panel UI guard (${{ matrix.check }}, both apps)
+    strategy:
+      fail-fast: false
+      matrix:
+        # 截图要先写 base 再比 HEAD；运行时检查独立登录。手动触发和首次推送没有 base。
+        check: ${{ fromJSON((github.event.pull_request.base.sha || (github.event.before && github.event.before != '0000000000000000000000000000000000000000')) && '["screens", "runtime"]' || '["runtime"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -142,11 +147,14 @@ jobs:
           restore-keys: npm-${{ runner.os }}-${{ runner.arch }}-
       # PR 比目标分支的 base，推送比推送前的提交；新分支的 before 是全 0，run.sh 当作没有 base（只跑运行时检查）
       - name: Pick base commit
+        if: matrix.check == 'screens'
         id: base
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
-        run: echo "sha=${PR_BASE:-$PUSH_BEFORE}" >> "$GITHUB_OUTPUT"
+        run: |
+          git rev-parse --verify "${PR_BASE:-$PUSH_BEFORE}^{commit}" > /dev/null
+          echo "sha=${PR_BASE:-$PUSH_BEFORE}" >> "$GITHUB_OUTPUT"
       # 令牌只在装依赖的步骤：当前检出 npm ci；base 的锁文件不同时它的 worktree 也在这一步装
       - name: Install locked dependencies
         env:
@@ -154,7 +162,7 @@ jobs:
           BASE_SHA: ${{ steps.base.outputs.sha }}
         run: |
           npm ci
-          UI_PREPARE_ONLY=1 tests/ui/run.sh "$BASE_SHA"
+          if [[ -n $BASE_SHA ]]; then UI_PREPARE_ONLY=1 tests/ui/run.sh "$BASE_SHA" HEAD; fi
       - name: Playwright version
         id: playwright
         run: |
@@ -178,16 +186,19 @@ jobs:
           BASE_SHA: ${{ steps.base.outputs.sha }}
         run: |
           npx playwright install --only-shell chromium
-          tests/ui/run.sh "$BASE_SHA"
+          if [[ '${{ matrix.check }}' == screens ]]; then
+            tests/ui/run.sh "$BASE_SHA" HEAD
+          else
+            tests/ui/run.sh
+          fi
       - name: Job summary
-        if: always()
-        run: |
-          if [ -f "$UI_OUT/summary.md" ]; then cat "$UI_OUT/summary.md"; else echo "### 界面守卫：没有 base，只跑了运行时检查"; fi >> "$GITHUB_STEP_SUMMARY"
+        if: always() && matrix.check == 'screens'
+        run: cat "$UI_OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ui-guard
+          name: ${{ matrix.check == 'screens' && 'ui-guard' || 'ui-guard-runtime' }}
           path: |
             ${{ runner.temp }}/ui/html
             ${{ runner.temp }}/ui/test-results
