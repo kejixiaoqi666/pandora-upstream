@@ -32,6 +32,8 @@ func TestGateEscalation(t *testing.T) {
 	check("bad", "", 1)
 	check("ok", "", 1)
 	check("hold", "a", 1)
+	check("bad", "", 1)
+	check("bad", "a", 1)
 }
 
 // 暂停或判坏的服务器多到几十台时心跳照收（12-12 生产：34 台暂停，整条心跳回 400，探测站误报生产机失联、也丢了 gate=hold）。

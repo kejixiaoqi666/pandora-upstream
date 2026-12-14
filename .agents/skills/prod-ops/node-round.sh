@@ -783,10 +783,6 @@ cmd_resume() {
   round_lock
   [ -f "$DIR/round.env" ] || die "没有在进行的轮次"
   [ -z "$(kv "$DIR/round.env" BAD_IDS)" ] || die "健康闸判坏（$(kv "$DIR/round.env" BAD_IDS)），不能 resume：跑 round-stop"
-  if [ "$(kv "$DIR/gate.env" AUTO_PROBE)" = 1 ]; then
-    echo '真连仍在自动复查，恢复后自动继续；没有解除暂停或豁免服务器'
-    return 0
-  fi
   # 失联的（HOLD_LOST）缺数据时影响用户的两项也会攒满：从自动豁免里扣掉，只认人当场点名的
   held="$(printf '%s\n' "$(kv "$DIR/round.env" HOLD_IDS)" | tr ',' '\n' | grep -vxF -f <(kv "$DIR/round.env" HOLD_LOST | tr ',' '\n' | grep . || echo x) | paste -sd, - || true)"
   ids="$( { printf '%s\n' "$held" | tr ',' '\n'; printf '%s\n' "$@"; kv "$DIR/round.env" EXEMPT | tr ',' '\n'; } | { grep -E '^[0-9a-f-]{36}$' || true; } | sort -u | paste -sd, -)"
@@ -797,6 +793,12 @@ cmd_resume() {
   w="$(kv "$DIR/round.env" WAVE)"; hw="$(kv "$DIR/round.env" HOLD_WAVE)"
   if [ -n "$hw" ] && [ -f "$DIR/sent$w.tsv" ] && [ -z "$(kv "$DIR/round.env" "WAVE${w}_DONE")" ]; then
     printf '%s\n' "$hw" | tr ',' '\n' | awk 'NF { print $0 "\tskip" }' >>"$DIR/sent$w.tsv"
+  fi
+  if [ -n "$(kv "$DIR/round.env" PROBE_LOST)" ]; then
+    # 只解除下发故障，不能把丢样或未恢复的真连写成正常。
+    kv_set "$DIR/round.env" HOLD_WAVE= HOLD_WHY= STREAK_STALL=
+    echo '真连仍在自动复查，恢复后自动继续；没有解除健康闸或豁免服务器'
+    return 0
   fi
   kv_set "$DIR/round.env" HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= HOLD_LOST= HOLD_WAVE= HOLD_WHY= "EXEMPT=$ids" GREEN=0 STREAK_STALL=
   # 影响用户那两项的计数清零（硬故障的照留）
@@ -1664,7 +1666,11 @@ cmd_tick() {
   fi
   [ "$verdict" != ok ] || problems=""
   # 只合并通知，不给绿灯。单台只有真连不通时先等一次加测，换对象、伴随别的异常或到期就报，不重新计时。
-  local auto_probe='' until='' old_until old_hold current_hold
+  local auto_probe='' until='' old_until old_hold current_hold probe_lost
+  probe_lost="$(kv "$DIR/round.env" PROBE_LOST)"
+  if [ -n "${out:-}" ]; then
+    probe_lost="$(awk -F '\t' '$1 == "B" && $5 == "probe" {print $2}' <<<"$out" | paste -sd, -)"
+  fi
   old_until="$(kv "$DIR/gate.env" RECHECK_UNTIL)"; old_hold="$(kv "$DIR/gate.env" HOLD)"
   current_hold="$(merge_ids "$(merge_ids "$(merge_ids "$hold_ids" "$hold_panel")" "$hold_lost")" "$hold_wave")"
   if [ "$verdict" = hold ] && [ -z "$hold_ids$hold_panel$hold_sample$hold_why$hold_wave" ] &&
@@ -1673,7 +1679,7 @@ cmd_tick() {
     if [ "$prev" != hold ]; then until=$((t + 180))
     elif [ "$old_hold" = "$current_hold" ] && [[ $old_until =~ ^[0-9]+$ ]] && (( t < old_until )); then until=$old_until; fi
   fi
-  kv_set "$DIR/round.env" "UNVERIFIED=$(merge_ids "$(kv "$DIR/round.env" UNVERIFIED)" "$unverified")" "GREEN=$green" "BAD_IDS=$bad_ids" "CONFIRMED=$bad_ids" "HOLD_IDS=$hold_ids" "HOLD_SAMPLE=$hold_sample" "HOLD_PANEL=$hold_panel" "HOLD_LOST=$hold_lost"
+  kv_set "$DIR/round.env" "UNVERIFIED=$(merge_ids "$(kv "$DIR/round.env" UNVERIFIED)" "$unverified")" "GREEN=$green" "BAD_IDS=$bad_ids" "CONFIRMED=$bad_ids" "HOLD_IDS=$hold_ids" "HOLD_SAMPLE=$hold_sample" "HOLD_PANEL=$hold_panel" "HOLD_LOST=$hold_lost" "PROBE_LOST=$probe_lost"
   local old_bad; old_bad="$(kv "$DIR/gate.env" BAD)"
   kv_set "$DIR/gate.env" "AT=$t" "VERDICT=$verdict" "BAD=$bad_ids" "HOLD=$current_hold" "PROBLEMS=$problems" \
     "GREEN=$green" "DUE_AT=$due" "AUTO_PROBE=$auto_probe" "RECHECK_UNTIL=$until" WAIT_PANEL=

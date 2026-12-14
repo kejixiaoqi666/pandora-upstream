@@ -294,7 +294,7 @@ func gateResult(b beat, prev string) (result, bool) {
 		return r, false
 	}
 	if r.State == stateDown {
-		r.Gate = &gateIncident{Bad: b.Gate == "bad", Stale: b.Gate == "bad" && b.GateServer == "", Count: b.GateCount}
+		r.Gate = &gateIncident{Bad: b.Gate == "bad" && b.GateServer != "", Stale: b.Gate == "bad" && b.GateServer == "", Count: b.GateCount}
 		if b.GateServer != "" {
 			r.Gate.Servers = strings.Split(b.GateServer, ",")
 		}

@@ -277,6 +277,8 @@ ticks 2
 [ "$(probe ok fail fail)" = hold ] || fail '9: 应暂停'
 T="$(kv "$G/gate.env" AT)"; touch "$W/psql_fail"; tick; rm -f "$W/psql_fail"
 [ "$(verdict)" = hold ] && [ -z "$(kv "$G/gate.env" RECHECK_UNTIL)" ] || fail '9: 自动复查期间丢样应立即报'
+run resume
+[ "$(verdict)" = hold ] && [ "$(kv "$G/round.env" HOLD_LOST)" = "$A" ] || fail '9: 丢样后续轮不能清除真连失败'
 [ "$(probe ok ok fail)" = paused ] || fail "9: 只不通一次不记绿：$(cat "$G/gate.env")"
 [ "$(probe ok fail ok)" = paused ] || fail "9: 再等一次成功：$(cat "$G/gate.env")"
 [ "$(probe - fail fail)" = ok ] || fail "9: 升级前没连通过（探测站本来连不到）不该判：$(cat "$G/gate.env")"
