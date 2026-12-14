@@ -24,6 +24,7 @@ type DefenseRuleRow struct {
 	CreatedBy   *uuid.UUID `gorm:"column:created_by"`
 	CreatedAt   time.Time  `gorm:"column:created_at"`
 	ExpiresAt   time.Time  `gorm:"column:expires_at"`
+	Permanent   bool       `gorm:"column:permanent"`
 	ActivatedAt *time.Time `gorm:"column:activated_at"`
 	ConfirmedBy *uuid.UUID `gorm:"column:confirmed_by"`
 	ConfirmedAt *time.Time `gorm:"column:confirmed_at"`
@@ -32,7 +33,7 @@ type DefenseRuleRow struct {
 }
 
 const defenseRuleCols = `id, prefix::text AS prefix, level, reason, origin, status, note, evidence::text AS evidence, strikes, ttl_seconds,
-	created_by, created_at, expires_at, activated_at, confirmed_by, confirmed_at, revoked_by, revoked_at`
+	created_by, created_at, expires_at, permanent, activated_at, confirmed_by, confirmed_at, revoked_by, revoked_at`
 
 // InsertDefenseRule 新增一条规则；同一前缀同一级别已有在途（待确认或生效）的规则时返回 inserted=false。
 func (r *Repo) InsertDefenseRule(ctx context.Context, in DefenseRuleRow) (id int64, inserted bool, err error) {
@@ -41,12 +42,12 @@ func (r *Repo) InsertDefenseRule(ctx context.Context, in DefenseRuleRow) (id int
 	}
 	err = r.d.Conn(ctx).Raw(`
 		INSERT INTO node_defense_rules
-		  (prefix, level, reason, origin, status, note, evidence, strikes, ttl_seconds, created_by, created_at, expires_at, activated_at, confirmed_by, confirmed_at)
-		VALUES (?::cidr, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?)
+		  (prefix, level, reason, origin, status, note, evidence, strikes, ttl_seconds, created_by, created_at, expires_at, permanent, activated_at, confirmed_by, confirmed_at)
+		VALUES (?::cidr, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (prefix, level) WHERE status IN ('pending', 'active') DO NOTHING
 		RETURNING id`,
 		in.Prefix, in.Level, in.Reason, in.Origin, in.Status, in.Note, in.Evidence, in.Strikes, in.TTLSeconds, in.CreatedBy,
-		in.CreatedAt, in.ExpiresAt, in.ActivatedAt, in.ConfirmedBy, in.ConfirmedAt).Scan(&out).Error
+		in.CreatedAt, in.ExpiresAt, in.Permanent, in.ActivatedAt, in.ConfirmedBy, in.ConfirmedAt).Scan(&out).Error
 	if err != nil || len(out) == 0 {
 		return 0, false, err
 	}

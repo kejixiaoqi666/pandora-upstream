@@ -27,13 +27,17 @@ export const originText = (r: DefenseRule): string => (r.origin === 'auto' ? '�
 const HOUR = 3600
 const DAY = 24 * HOUR
 
-/** 建规则时可选的有效期：L4 最长 24 小时，L5 最短 1 小时、最长 30 天（服务端同样校验） */
-export function ttlOptions(level: 4 | 5): ReadonlyArray<{ value: string; label: string }> {
+/** 有效期选「永久」时的取值（只有 L5、只在手工新建时可选） */
+export const TTL_PERMANENT = 'permanent'
+
+/** 建规则时可选的有效期：L4 最长 24 小时，L5 最短 1 小时、最长 30 天，新建 L5 还可选永久（服务端同样校验） */
+export function ttlOptions(level: 4 | 5, allowPermanent = false): ReadonlyArray<{ value: string; label: string }> {
   const opts =
     level === 4
       ? ([[600, '10 分钟'], [HOUR, '1 小时'], [6 * HOUR, '6 小时'], [DAY, '24 小时']] as const)
       : ([[DAY, '1 天'], [7 * DAY, '7 天'], [30 * DAY, '30 天']] as const)
-  return opts.map(([s, label]) => ({ value: String(s), label }))
+  const out = opts.map(([s, label]) => ({ value: String(s), label }))
+  return level === 5 && allowPermanent ? [...out, { value: TTL_PERMANENT, label: '永久' }] : out
 }
 
 export const defaultTTL = (level: 4 | 5): string => (level === 4 ? String(HOUR) : String(7 * DAY))
@@ -51,7 +55,7 @@ export function ruleExpiryText(r: DefenseRule, format: (iso: string) => string):
     case 'pending':
       return `提议有效至 ${format(r.expires_at)}`
     case 'active':
-      return `${format(r.expires_at)} 到期`
+      return r.permanent ? '永久' : `${format(r.expires_at)} 到期`
     case 'revoked':
       return r.revoked_at ? `${format(r.revoked_at)} 撤销` : '已撤销'
     default:
@@ -82,6 +86,8 @@ export interface RuleBody {
   prefix: string
   level: 4 | 5
   ttl_seconds: number
+  /** 永久（只有 L5）：true 时服务端忽略 ttl_seconds */
+  permanent?: boolean
   note: string
 }
 
@@ -96,6 +102,7 @@ export function buildRuleBody(form: RuleForm): BuiltRule {
   const note = form.note.trim()
   if ([...note].length > NOTE_MAX) errors.note = `备注最多 ${NOTE_MAX} 字`
   if (Object.keys(errors).length > 0) return { ok: false, errors }
+  if (form.level === 5 && form.ttl === TTL_PERMANENT) return { ok: true, body: { prefix, level: 5, ttl_seconds: 0, permanent: true, note } }
   return { ok: true, body: { prefix, level: form.level, ttl_seconds: Number(form.ttl), note } }
 }
 

@@ -27,7 +27,9 @@ type DefenseRuleInput struct {
 	Prefix string
 	Level  int
 	TTL    time.Duration
-	Note   string
+	// Permanent 只对 L5 有效：不到期，TTL 忽略。
+	Permanent bool
+	Note      string
 }
 
 // parseRulePrefix 接受 CIDR 或单个地址，返回规整后的前缀；太宽、不是公网地址报错。
@@ -108,8 +110,12 @@ func (s *Service) CreateDefenseRule(ctx context.Context, in DefenseRuleInput) (D
 	}
 	if in.Level != DefenseLevelTemp && in.Level != DefenseLevelLong {
 		fields["level"] = "级别只能是 4（临时丢弃）或 5（长期封禁）"
+	} else if in.Permanent {
+		if in.Level != DefenseLevelLong {
+			fields["ttl"] = "只有 L5（长期封禁）可以设为永久"
+		}
 	} else if lo, hi := ttlBounds(in.Level); in.TTL < lo || in.TTL > hi {
-		fields["ttl"] = "有效期超出范围：L4 为 1 分钟到 24 小时，L5 为 1 小时到 30 天"
+		fields["ttl"] = "有效期超出范围：L4 为 1 分钟到 24 小时，L5 为 1 小时到 30 天，或选永久"
 	}
 	// 原因选填（11-10 起），写了进审计；自动规则的原因由决策引擎给出，不经过这里。
 	note := strings.TrimSpace(in.Note)
@@ -122,6 +128,9 @@ func (s *Service) CreateDefenseRule(ctx context.Context, in DefenseRuleInput) (D
 	by := actorID(ctx)
 	now := s.clock().UTC().Truncate(time.Microsecond)
 	ttl := in.TTL.Truncate(time.Second)
+	if in.Permanent {
+		ttl = DefenseLongMaxTTL
+	}
 	var out DefenseRule
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		if _, err := s.repo.ExpireDefenseRules(ctx, now); err != nil {
@@ -138,10 +147,13 @@ func (s *Service) CreateDefenseRule(ctx context.Context, in DefenseRuleInput) (D
 			return errs.Invalid(map[string]string{"prefix": "与豁免重叠，不能封：" + reason})
 		}
 		exp := now.Add(ttl)
+		if in.Permanent {
+			exp = DefensePermanentExpiry
+		}
 		row := repo.DefenseRuleRow{
 			Prefix: p.String(), Level: int16(in.Level), Reason: RuleReasonManual, Origin: RuleOriginManual, Status: RuleStatusActive, //nolint:gosec // 上面已校验级别只能是 4 或 5
 			Note: note, Evidence: evidenceJSON(nil), Strikes: 1, TTLSeconds: int32(ttl / time.Second), CreatedBy: by, CreatedAt: now, //nolint:gosec // TTL 最长 30 天，秒数远小于 int32
-			ExpiresAt: exp, ActivatedAt: &now, ConfirmedBy: by, ConfirmedAt: &now,
+			ExpiresAt: exp, Permanent: in.Permanent, ActivatedAt: &now, ConfirmedBy: by, ConfirmedAt: &now,
 		}
 		id, ok, err := s.repo.InsertDefenseRule(ctx, row)
 		if err != nil {
@@ -154,7 +166,7 @@ func (s *Service) CreateDefenseRule(ctx context.Context, in DefenseRuleInput) (D
 		out, _ = ruleFromRow(row)
 		return s.audit.Write(ctx, auditsvc.Event{
 			Action: ActionDefenseRuleCreate, ResourceType: "node_defense_rule",
-			Data: map[string]any{"rule_id": id, "prefix": row.Prefix, "level": in.Level, "ttl_seconds": row.TTLSeconds, "note": note},
+			Data: map[string]any{"rule_id": id, "prefix": row.Prefix, "level": in.Level, "ttl_seconds": row.TTLSeconds, "permanent": in.Permanent, "note": note},
 		})
 	})
 	if err != nil {

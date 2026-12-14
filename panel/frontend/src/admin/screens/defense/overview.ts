@@ -138,6 +138,7 @@ export function remainText(untilIso: string, now: Date): string {
 export function dispositionOf(s: Pick<DefenseSource, 'rule' | 'max_level' | 'observe_only'>, now: Date): { label: string; tone: TagTone; title: string } {
   if (s.rule) {
     const kind = s.rule.level >= 5 ? 'L5 长期封禁' : 'L4 临时封禁'
+    if (s.rule.permanent) return { label: `${kind} · 永久`, tone: 'danger', title: '永久规则，不会自动解除；要放行请在规则列表里撤销' }
     return { label: `${kind} · 剩 ${remainText(s.rule.expires_at, now)}`, tone: 'danger', title: `规则在 ${formatDateTime(s.rule.expires_at)} 自动解除；节点上 L${s.rule.level} 不是「强制执行」时只记账` }
   }
   if (s.max_level === 0) return { label: '未处置', tone: 'neutral', title: '节点只记录了它，没有升级过' }

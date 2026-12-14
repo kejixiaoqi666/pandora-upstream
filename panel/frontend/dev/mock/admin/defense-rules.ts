@@ -37,6 +37,7 @@ interface Rule {
   evidence: Ev[]
   strikes: number
   ttl_seconds: number
+  permanent?: boolean
   created_at: string
   expires_at: string
   activated_at: string | null
@@ -197,18 +198,20 @@ export function activeRuleFor(source: string): { level: number; expires_at: stri
 async function create(ctx: MockContext): Promise<MockResult> {
   const body = await ctx.body()
   if (!body) return err(400, 'bad_request', '请求体不是合法 JSON')
-  const unknown = Object.keys(body).find((k) => !['prefix', 'level', 'ttl_seconds', 'note'].includes(k))
+  const unknown = Object.keys(body).find((k) => !['prefix', 'level', 'ttl_seconds', 'permanent', 'note'].includes(k))
   if (unknown) return err(400, 'bad_request', `未知字段 ${unknown}`)
-  if ((body.level !== undefined && typeof body.level !== 'number') || (body.ttl_seconds !== undefined && typeof body.ttl_seconds !== 'number')) {
+  if ((body.level !== undefined && typeof body.level !== 'number') || (body.ttl_seconds !== undefined && typeof body.ttl_seconds !== 'number') || (body.permanent !== undefined && typeof body.permanent !== 'boolean')) {
     return err(400, 'bad_request', '字段类型不对')
   }
   const fields: Record<string, string> = {}
   const checked = checkPrefix(typeof body.prefix === 'string' ? body.prefix : '')
   if ('msg' in checked) fields.prefix = checked.msg
   const level = body.level
-  const ttl = typeof body.ttl_seconds === 'number' ? body.ttl_seconds : 0
+  const permanent = body.permanent === true
+  const ttl = permanent ? TTL[5][1] : typeof body.ttl_seconds === 'number' ? body.ttl_seconds : 0
   if (level !== 4 && level !== 5) fields.level = '级别只能是 4（临时丢弃）或 5（长期封禁）'
-  else if (ttl < TTL[level][0] || ttl > TTL[level][1]) fields.ttl = '有效期超出范围：L4 为 1 分钟到 24 小时，L5 为 1 小时到 30 天'
+  else if (permanent && level !== 5) fields.ttl = '只有 L5（长期封禁）可以设为永久'
+  else if (ttl < TTL[level][0] || ttl > TTL[level][1]) fields.ttl = '有效期超出范围：L4 为 1 分钟到 24 小时，L5 为 1 小时到 30 天，或选永久'
   const note = typeof body.note === 'string' ? body.note.trim() : ''
   // 原因选填（11-10 起），只拦超长
   if ([...note].length > NOTE_MAX) fields.note = '备注最多 200 字'
@@ -220,8 +223,8 @@ async function create(ctx: MockContext): Promise<MockResult> {
   if (rules.some((r) => live(r) && r.prefix === prefix && r.level === level)) return err(409, 'conflict', '这个网段已经有一条同级别的在途规则')
   const nowIso = mockDate().toISOString()
   const r: Rule = {
-    id: nextId++, prefix, level, reason: 1, origin: 'manual', status: 'active', note, evidence: [], strikes: 1, ttl_seconds: ttl,
-    created_at: nowIso, expires_at: later(ttl * 1000), activated_at: nowIso, confirmed_at: nowIso, revoked_at: null,
+    id: nextId++, prefix, level, reason: 1, origin: 'manual', status: 'active', note, evidence: [], strikes: 1, ttl_seconds: ttl, permanent,
+    created_at: nowIso, expires_at: permanent ? '9999-12-31T00:00:00Z' : later(ttl * 1000), activated_at: nowIso, confirmed_at: nowIso, revoked_at: null,
   }
   rules.unshift(r)
   bump()

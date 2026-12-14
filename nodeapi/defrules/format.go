@@ -27,7 +27,7 @@ const (
 	MaxBundle    = 4 << 20 // 整包字节数
 	MaxRules     = 100_000 // 单个包的规则条数
 	MinTTL       = time.Minute
-	MaxTTL       = 30 * 24 * time.Hour // 没有永久规则，最长 30 天（I6）
+	MaxTTL       = 30 * 24 * time.Hour // 节点上每条规则最长 30 天（I6）；面板侧的永久 L5 靠定期重签续满
 	MinPrefix4   = 8
 	MinPrefix6   = 16
 	headerSize   = 36

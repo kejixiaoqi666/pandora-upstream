@@ -75,7 +75,7 @@ const sourceSchema = z.object({
   /** 读不到画像时为 null */
   risk: riskSchema.nullable(),
   /** 此刻把它封着的规则（4 临时 / 5 长期）；没有为 null */
-  rule: z.object({ level: z.number().int(), expires_at: z.string() }).nullable(),
+  rule: z.object({ level: z.number().int(), expires_at: z.string(), permanent: z.boolean().optional() }).nullable(),
 })
 
 /** 「按入站」一行：inbound 是节点 id，节点已删时 node_name 为空；strangers 是其中的陌生来源数 */
@@ -321,6 +321,8 @@ export const ruleSchema = z.object({
   /** 这个来源 30 天内被封的次数（含这次） */
   strikes: z.number().int(),
   ttl_seconds: z.number().int(),
+  /** 永久（只有 L5）：expires_at 是 9999-12-31，界面显示「永久」；旧服务端不带时为空，按非永久 */
+  permanent: z.boolean().optional(),
   created_at: z.string(),
   expires_at: z.string(),
   activated_at: z.string().nullable(),

@@ -217,7 +217,7 @@ func TestDefenseOverviewShape(t *testing.T) {
 		"kernel_fw", "kernel_fw_scan_flags", "pools", "desired_mode", "desired_levels")
 	src := m["top_sources"].([]any)[0].(map[string]any)
 	poolExpectKeys(t, poolSortedKeys(src), "source", "events", "max_level", "scenarios", "servers", "first_seen", "last_seen", "observe_only", "class", "risk", "rule")
-	poolExpectKeys(t, poolSortedKeys(src["rule"].(map[string]any)), "level", "expires_at")
+	poolExpectKeys(t, poolSortedKeys(src["rule"].(map[string]any)), "level", "expires_at", "permanent")
 	if m["top_sources"].([]any)[1].(map[string]any)["rule"] != nil {
 		t.Fatal("没有生效规则时 rule 应是 null")
 	}

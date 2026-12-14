@@ -87,6 +87,7 @@ type defenseSourceDTO struct {
 type defenseSourceRuleDTO struct {
 	Level     int       `json:"level"`
 	ExpiresAt time.Time `json:"expires_at"`
+	Permanent bool      `json:"permanent"`
 }
 
 // defenseInboundDTO 是「按入站」小表的一行：inbound 是节点 id 文本，node_name 节点已删时为空；strangers 是陌生来源数，
@@ -313,7 +314,7 @@ func defenseOverviewFrom(v service.DefenseOverviewView) defenseOverviewResponse 
 		}
 		var rule *defenseSourceRuleDTO
 		if s.Rule != nil {
-			rule = &defenseSourceRuleDTO{Level: s.Rule.Level, ExpiresAt: s.Rule.ExpiresAt.UTC()}
+			rule = &defenseSourceRuleDTO{Level: s.Rule.Level, ExpiresAt: s.Rule.ExpiresAt.UTC(), Permanent: s.Rule.Permanent}
 		}
 		out.TopSources = append(out.TopSources, defenseSourceDTO{
 			Source: src, Events: s.Events, MaxLevel: s.MaxLevel, Scenarios: scenarios, Servers: s.Servers,

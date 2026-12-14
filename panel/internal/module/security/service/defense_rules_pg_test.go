@@ -647,3 +647,40 @@ func TestPublishIgnoresAuthSourcesPG(t *testing.T) {
 		t.Fatalf("被豁免的规则不该下发：%+v", b.Rules)
 	}
 }
+
+// 永久 L5：面板上不到期（库里记 9999-12-31），节点包里仍按最长 30 天下发，过了多久重签都续满；L4 不能永久。
+func TestCreatePermanentL5RulePG(t *testing.T) {
+	svc, e, ctx, _ := newRulesEnv(t)
+	if f := exFields(t, errOf(svc.CreateDefenseRule(ctx, DefenseRuleInput{Prefix: "203.0.113.9", Level: 4, Permanent: true}))); f["ttl"] == "" {
+		t.Fatalf("L4 不能永久：%v", f)
+	}
+	r, err := svc.CreateDefenseRule(ctx, DefenseRuleInput{Prefix: "203.0.113.0/24", Level: 5, Permanent: true, Note: "永久"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Permanent || !r.ExpiresAt.Equal(DefensePermanentExpiry) || r.TTL != DefenseLongMaxTTL || r.Status != RuleStatusActive {
+		t.Fatalf("永久规则结果不对：%+v", r)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM node_defense_rules WHERE permanent AND level = 5`); n != 1 {
+		t.Fatalf("库里应记 permanent：%d", n)
+	}
+	if b, _ := currentBundle(t, svc, ctx); len(b.Rules) != 1 || b.Rules[0].TTL != defrules.MaxTTL {
+		t.Fatalf("节点包里应按最长 30 天下发：%+v", b.Rules)
+	}
+	// 400 天后：没到期，重签的包仍续满 30 天
+	clockAt(svc, svc.now().Add(400*24*time.Hour))
+	if _, err := svc.PublishDefenseRules(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM node_defense_rules WHERE status = 'active'`); n != 1 {
+		t.Fatalf("永久规则不该过期：%d", n)
+	}
+	if b, _ := currentBundle(t, svc, ctx); len(b.Rules) != 1 || b.Rules[0].TTL != defrules.MaxTTL {
+		t.Fatalf("重签后仍应是 30 天：%+v", b.Rules)
+	}
+	// 普通 L5 不带 permanent
+	r2, err := svc.CreateDefenseRule(ctx, DefenseRuleInput{Prefix: "198.51.100.0/24", Level: 5, TTL: 2 * time.Hour})
+	if err != nil || r2.Permanent {
+		t.Fatalf("普通 L5 不该是永久：%+v %v", r2, err)
+	}
+}

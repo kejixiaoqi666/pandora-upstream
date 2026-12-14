@@ -73,6 +73,7 @@ export function defenseUntilText(at: string, now: Date): string {
 export function defenseRuleText(s: Pick<ProfileDefenseSource, 'blocked' | 'level' | 'rule_expires_at'>, now: Date): string {
   if (!s.blocked) return defenseLevelText(s.level)
   const level = `L${s.level}`
+  if (s.rule_expires_at && new Date(s.rule_expires_at).getUTCFullYear() >= 9999) return `${level} · 永久`
   return s.rule_expires_at ? `${level} · 还有 ${defenseUntilText(s.rule_expires_at, now)}到期` : level
 }
 
