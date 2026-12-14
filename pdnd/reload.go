@@ -1,3 +1,5 @@
+//go:build linux
+
 package main
 
 import (
@@ -11,7 +13,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"time"
@@ -159,10 +160,6 @@ func (c *channel) ready(ts []*tenant, k *kernel.NativeCore) error {
 		return err
 	}
 	return c.expect("connect")
-}
-
-func (t *tenant) drainDir() string {
-	return filepath.Join(t.spec.StateDir, "drain", fmt.Sprintf("%x", sha256.Sum256([]byte(t.identity.ServerID()))))
 }
 
 // 只在持久报告目录交接流量。控制通道断开时，新代仍能按原报告 ID 补报。

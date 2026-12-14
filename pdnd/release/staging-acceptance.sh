@@ -47,6 +47,7 @@ grep -q '"kernel": "pandora-native"' "${STAGE_DIR}/capabilities.json" || {
 # installed, enabled or started.
 unit="${STAGE_DIR}/pandora-native-staging.service"
 sed -e "s#^ExecStart=.*#ExecStart=${STAGE_DIR}/bin/pandora-native -c ${STAGE_DIR}/etc/pandora-native/config.json#" \
+    -e "s#^ExecReload=/usr/local/bin/pandora-native #ExecReload=${STAGE_DIR}/bin/pandora-native #" \
     -e "s#^User=.*#User=root#" \
     -e "s#^Group=.*#Group=root#" \
     -e "s#/var/lib/pandora-native#${STAGE_DIR}/var/lib/pandora-native#g" \

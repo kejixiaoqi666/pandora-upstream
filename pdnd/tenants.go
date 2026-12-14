@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -15,6 +17,10 @@ import (
 	"github.com/aegispanel/nodeagent/node"
 	"github.com/aegispanel/nodeagent/panel"
 )
+
+func (t *tenant) drainDir() string {
+	return filepath.Join(t.spec.StateDir, "drain", fmt.Sprintf("%x", sha256.Sum256([]byte(t.identity.ServerID()))))
+}
 
 // tenant 是进程里接入的一个面板：自己的身份、会话、node.Server 与证书管理，和别的面板共用同一个内核。
 // 面板只有一个时（绝大多数部署）view 为空，Server 直接用内核，行为与多面板支持加入之前完全一致。
