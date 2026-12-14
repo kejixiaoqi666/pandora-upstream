@@ -84,7 +84,7 @@ sudo grep -h '<req_id>' /var/log/pandora/serve.log /var/log/pandora/worker.log
 
 | 告警文案 | 去哪一章 |
 |---|---|
-| `服务 pandora-serve 状态为 …`、`服务 pandora-worker 状态为 …` | [1. 面板 5xx / 服务起不来](#1-面板-5xx--服务起不来) |
+| `服务 pandora-serve 状态为 …`、`服务 pandora-worker 状态为 …`、`服务 … 最近自动重启` | [1. 面板 5xx / 服务起不来](#1-面板-5xx--服务起不来) |
 | `public 端口 9000 探活返回 …`、`admin 端口 9001 探活返回 …`（/readyz） | [1](#1-面板-5xx--服务起不来) |
 | `读不出 Redis 连接串`、`Redis 连不上` | [7. 数据库或 Redis 连不上、连接满、慢](#7-数据库或-redis-连不上连接满慢) |
 | `读不出 worker 心跳`、`worker 没有心跳`、`读不出定时任务调度器心跳`、`定时任务调度器没有心跳` | [1](#1-面板-5xx--服务起不来)（worker 一节） |
@@ -830,7 +830,9 @@ bash .agents/skills/prod-ops/deploy.sh freeze-clear <版本> misjudge '<为什�
 
 **中途断电、单元被杀**：停服之前写续做记录 `/var/lib/pandora-upgrade/journal`，换版期间两个服务不开机自启。`pandora-upgrade-resume.service`（开机时、升级单元失败时）跑 `upgrade.sh resume`：新版还没起过就回到快照（可以退迁移）；起服务的命令发出去之后，或新版 serve 的 readyz 回过 200（worker 好没好都算，公开接口可能已接收写入），就绪过就不退迁移、把新版起着并冻结 `paused` 等值班 `deploy.sh judge`，起不来时只在回去不丢数据时才回；只换程序的回滚中途断电，照中断前定的「只换程序」做完；快照不在时用装着的程序迁满、起回来、冻结交运维。续做记录在时别的升级、回滚、install 一律「忙」（退出码 4）并拉起续做单元，不在半截状态上叠变更；续做记录在而没有变更在跑时巡检告警。
 
-**升级到哪儿算完、之后谁盯**（用户 2026-12-13 定）：`upgrade`、`install` 就绪后每 15 秒查一次服务、两个 readyz 与重启次数，两次都好（约 30 秒）就写结果 `ok`、退出，不再同步守 30 分钟。成功时面板机记下 `/var/lib/pandora-upgrade/monitor.env`（这次部署的单元、版本、程序摘要、怎么回去），起临时定时器 `pandora-upgrade-monitor-<id>.timer`，每分钟跑一次 `upgrade.sh monitor <id>`，盯 `PANDORA_UPGRADE_MONITOR_SECONDS`（缺省 1800）秒：
+**部署完成与持续监控**：`upgrade`、`install` 就绪后每 15 秒查一次服务、两个 readyz 与重启次数，两次都好（约 30 秒）就写结果 `ok`、退出。业务核验和下一版都不用等后台保护结束。常驻巡检每 10 分钟查服务和就绪状态，服务已自行恢复也会报最近 15 分钟内的自动重启。值班查对应服务的 journal，确认版本责任后再处理，不按陈旧基线自动退版。
+
+**自动回滚保护**：成功时面板机记下 `/var/lib/pandora-upgrade/monitor.env`（这次部署的单元、版本、程序摘要、怎么回去），起临时定时器 `pandora-upgrade-monitor-<id>.timer`，每分钟跑一次 `upgrade.sh monitor <id>`，盯 `PANDORA_UPGRADE_MONITOR_SECONDS`（缺省 1800）秒：
 
 - 判据与上表同一套，每分钟取样一次，同一类连续两次才确认；取样不拿升级锁，节点轮次与别的变更照常。
 - 确认之后才 `flock -n` 拿锁，拿不到（别的变更在跑）就退出码 4、计数留着，下一分钟再判；不排队等锁。

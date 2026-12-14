@@ -26,19 +26,43 @@ type result struct {
 	Need            int
 	// QuietUntilOK：这一项从没通过时变 down 只记在状态页、不推送（从探测站这个位置本来就连不到的节点）
 	QuietUntilOK bool
+	Gate         *gateIncident
+}
+
+// 暂停和判坏都是 down。一次故障内只推新增的服务器、规模扩大和判坏，不因名单缩短、换序或反复抖动重推。
+type gateIncident struct {
+	Bad     bool
+	Stale   bool
+	Servers []string
+	Count   int
+}
+
+func (g *gateIncident) extend(next *gateIncident) bool {
+	worse := next.Bad && !g.Bad || next.Stale && !g.Stale || next.Count > g.Count
+	g.Bad = g.Bad || next.Bad
+	g.Stale = g.Stale || next.Stale
+	g.Count = max(g.Count, next.Count)
+	for _, id := range next.Servers {
+		if !slices.Contains(g.Servers, id) {
+			g.Servers = append(g.Servers, id)
+			worse = true
+		}
+	}
+	return worse
 }
 
 type checkState struct {
-	Kind      string      `json:"kind"`
-	Name      string      `json:"name"`
-	State     string      `json:"state"`
-	Fails     int         `json:"fails"`
-	Since     time.Time   `json:"since"`
-	Message   string      `json:"message"`
-	CheckedAt time.Time   `json:"checked_at"`
-	Failures  []time.Time `json:"failures_24h"`
-	EverOK    bool        `json:"ever_ok"`
-	Alerted   bool        `json:"alerted"` // 这一段 down 推送过
+	Kind      string        `json:"kind"`
+	Name      string        `json:"name"`
+	State     string        `json:"state"`
+	Fails     int           `json:"fails"`
+	Since     time.Time     `json:"since"`
+	Message   string        `json:"message"`
+	CheckedAt time.Time     `json:"checked_at"`
+	Failures  []time.Time   `json:"failures_24h"`
+	EverOK    bool          `json:"ever_ok"`
+	Alerted   bool          `json:"alerted"` // 这一段 down 推送过
+	Gate      *gateIncident `json:"gate_incident,omitempty"`
 }
 
 // change 是一次状态翻转：变 down 或从 down 恢复；只有它们会推送。
@@ -125,6 +149,7 @@ func (s *store) apply(now time.Time, rs []result) []change {
 				cs.State, cs.Since, cs.Alerted = stateUnknown, now, false
 			}
 		case stateOK:
+			cs.Gate = nil
 			cs.Fails, cs.Message, cs.EverOK = 0, r.Message, true
 			if cs.State != stateOK {
 				prev := cs.State
@@ -139,6 +164,14 @@ func (s *store) apply(now time.Time, rs []result) []change {
 			cs.Failures = append(cs.Failures, now)
 			cs.Message = r.Message
 			need := max(r.Need, 1)
+			if r.Gate != nil {
+				if cs.Gate == nil {
+					cs.Gate = &gateIncident{}
+				}
+				if cs.Gate.extend(r.Gate) && cs.State == stateDown {
+					out = append(out, change{r.Key, r.Kind, r.Name, stateDown, stateDown, now, r.Message})
+				}
+			}
 			if cs.State != stateDown && cs.Fails >= need {
 				prev := cs.State
 				cs.State, cs.Since = stateDown, now

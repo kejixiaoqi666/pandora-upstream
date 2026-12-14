@@ -190,6 +190,14 @@ PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-$(config_scalar "$CONFIG_FILE" public_base_u
 for s in pandora-serve pandora-worker; do
   st=$(systemctl is-active "$s" 2>/dev/null)
   [ "$st" = "active" ] || note "服务 $s 状态为 $st"
+  # 常驻巡检能看到两次探活之间已经自行拉起的服务。只告警，不用旧部署的基线决定回滚。
+  props=$(LC_ALL=C systemctl show "$s" -p NRestarts -p ActiveEnterTimestamp 2>/dev/null)
+  if [[ $st == active && $props =~ NRestarts=[1-9] ]]; then
+    started=$(sed -n 's/^ActiveEnterTimestamp=//p' <<<"$props")
+    if [ -n "$started" ] && epoch=$(date -d "$started" +%s 2>/dev/null) && (( $(date +%s) - epoch < 900 )); then
+      note "服务 $s 最近自动重启（$started），检查 journalctl -u $s"
+    fi
+  fi
 done
 
 #--- HTTP 就绪 ---
@@ -311,7 +319,7 @@ node_tool="${HEALTHCHECK_UPGRADE_STATE:-/var/lib/pandora-upgrade}/tool/node-roun
 if [ -f "$node_tool" ] && ! systemctl is-active pandora-node-gate.timer >/dev/null 2>&1; then
   timeout 10 bash "$node_tool" timer >/dev/null || note "节点放量暂停（健康闸定时器恢复失败）"
 fi
-MAINT="" GATE="" GATE_SERVER="" PROGRESS=""
+MAINT="" GATE="" GATE_SERVER="" PROGRESS="" RECHECK=""
 if [ -f "$CHANGE_MARKER" ]; then
   until_epoch="$(date -u -d "$(file_value "$CHANGE_MARKER" until)" +%s 2>/dev/null || echo 0)"
   if [ "$until_epoch" -gt "$(date +%s)" ]; then
@@ -334,7 +342,14 @@ if [ -f "$ROUND_DIR/round.env" ]; then
     GATE=hold
     GATE_SERVER="$(file_value "$ROUND_DIR/gate.env" HOLD)"
     [[ "$GATE_SERVER" =~ ^[0-9a-f,-]*$ ]] || GATE_SERVER=""
-    note "节点放量暂停：$(file_value "$ROUND_DIR/gate.env" PROBLEMS)（面板机持续复查）"
+    deadline="$(file_value "$ROUND_DIR/gate.env" RECHECK_UNTIL)"
+    if [[ $GATE_SERVER =~ ^[0-9a-f-]{36}$ && $deadline =~ ^[1-9][0-9]{9}$ ]] &&
+        (( deadline > $(date +%s) && deadline <= gate_at + 180 )) && [ "$(file_value "$ROUND_DIR/gate.env" AUTO_PROBE)" = 1 ]; then
+      RECHECK=1
+      echo "节点放量暂停，自动复查到 $deadline：$GATE_SERVER" >&2
+    else
+      note "节点放量暂停：$(file_value "$ROUND_DIR/gate.env" PROBLEMS)（面板机持续复查）"
+    fi
   else
     GATE=ok
   fi
@@ -481,6 +496,7 @@ send_heartbeat() {
   [ -z "$samples" ] || extra+=(--data-urlencode "samples=$samples")
   [ -z "$MAINT" ] || extra+=(--data-urlencode "maint=$MAINT")
   [ -z "$GATE" ] || extra+=(--data-urlencode "gate=$GATE")
+  if [ "$GATE" = hold ] && [ -n "$RECHECK" ]; then extra+=(--data-urlencode gate_recheck=1); fi
   [ -z "$ROUND_ENDED" ] || extra+=(--data-urlencode "round=$ROUND_ENDED")
   [ -z "$PROGRESS" ] || extra+=(--data-urlencode "progress=$PROGRESS")
   [ -z "$UPGRADE_RESULT" ] || extra+=(--data-urlencode "upgrade=$UPGRADE_RESULT")
@@ -488,6 +504,8 @@ send_heartbeat() {
   # 判坏、暂停的服务器只带前 5 个，超过 5 台另带 gate_count=<总台数>：本版之前的探测站只收 200 字符（约 5 个 UUID），
   # 整串几十台会让整条心跳回 400（误报生产机失联，gate 也丢）；全部名单 round-stop、round-status 在本机读 gate.env
   if [ "$GATE" = hold ] || [ "$GATE" = bad ]; then
+    # 只有健康闸这一个问题时，探测站只推 gate。旧探测站仍收到原来的 alert。
+    if [ "$2" = 1 ] && [ -z "$RECHECK" ]; then extra+=(--data-urlencode gate_only=1); fi
     local ids=()
     IFS=, read -ra ids <<<"$GATE_SERVER"
     extra+=(--data-urlencode "gate_server=$(IFS=,; printf '%s' "${ids[*]:0:5}")")

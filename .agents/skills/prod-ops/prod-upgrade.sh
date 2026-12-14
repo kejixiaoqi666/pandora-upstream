@@ -178,6 +178,8 @@ print_round() {
       say "  正在下发、等每台的结局：$(tr ',' '\n' <<<"${R[SENT]:-}" | awk -F: 'NF == 2' | while IFS=: read -r i s; do printf '%s %s；' "$(name_of "$i")" "$s"; done)"
     fi
     [ -z "${R[GATE_PROBLEMS]:-}" ] || say "  问题：${R[GATE_PROBLEMS]}"
+    [ "${R[GATE_AUTO_PROBE]:-}" != 1 ] || say '  单台真连不通，恢复后自动继续，无需 round-resume'
+    [ "${R[GATE_WAIT_PANEL]:-}" != 1 ] || say '  收轮等待面板释放升级锁，下一分钟自动重查'
   else
     say "轮次：没有在进行的"
   fi

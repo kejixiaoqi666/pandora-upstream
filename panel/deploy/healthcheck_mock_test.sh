@@ -182,6 +182,7 @@ echo 0
 PSQL
 cat >"$MF/bin/systemctl" <<STUB
 #!/usr/bin/env bash
+if [[ \$1 = show && \$* = *NRestarts* ]]; then [ ! -f "$MF/k/restarts.\$2" ] || cat "$MF/k/restarts.\$2"; exit 0; fi
 if [ "\$1" = show ]; then [ "\$2" = pandora-backup.service ] && [ -f "$MF/k/backup.result" ] && cat "$MF/k/backup.result"; exit 0; fi
 [ "\$1" = is-active ] || exit 0
 [ -f "$MF/k/inactive.\$2" ] && { echo failed; exit 3; }
@@ -480,6 +481,11 @@ sed -i "s/^until=.*/until=$(date -u -d '-1 minute' +%FT%TZ)/" "$MF/change-in-pro
 rm -f "$MF/hb.args"; main_flow ''
 if grep -q 'maint=' "$MF/hb.args"; then fail "expired marker still sent maint: $(cat "$MF/hb.args")"; fi
 rm -f "$MF/change-in-progress"
+# 就绪已恢复、部署专属检测已结束，常驻巡检仍看得见刚才的崩溃。旧重启不反复报。
+knob restarts.pandora-worker $'NRestarts=1\nActiveEnterTimestamp=@'"$(($(date +%s)-60))"
+expect_alert 'late restart' 'pandora-worker 最近自动重启'
+knob restarts.pandora-worker $'NRestarts=1\nActiveEnterTimestamp=@'"$(($(date +%s)-3600))"
+main_flow ''; [ "$rc" = 0 ] || fail "old restart: $out"; knobs
 # 收轮：24 小时内收轮的带 round=<版本>（探测站推一次叫值班通知改动的线程）；超过 24 小时、版本形状不对的不带
 mkdir -p "$MF/round"; printf 'VERSION=v9.1\nSERIAL=9\nENDED=%s\n' "$(( $(date +%s) - 3600 ))" >"$MF/round/last.env"
 rm -f "$MF/hb.args"; main_flow ''
@@ -548,6 +554,15 @@ rm -f "$MF/hb.args"; main_flow ''
 [ "$rc" -ne 0 ] && grep -q '节点放量暂停' <<<"$out" && grep -q 'gate=hold' "$MF/hb.args" \
   && grep -q 'gate_server=0190a0b1-0000-7000-8000-000000000002' "$MF/hb.args" \
   || fail "hold gate verdict (rc=$rc): $out $(cat "$MF/hb.args" 2>/dev/null)"
+printf 'AUTO_PROBE=1\nRECHECK_UNTIL=%s\n' "$(($(date +%s)+120))" >>"$MF/round/gate.env"
+rm -f "$MF/hb.args"; main_flow ''
+[ "$rc" = 0 ] && grep -q 'gate=hold' "$MF/hb.args" && grep -q 'gate_recheck=1' "$MF/hb.args" || fail "rechecking gate: $out"
+sed -i 's/^RECHECK_UNTIL=.*/RECHECK_UNTIL=1/' "$MF/round/gate.env"
+rm -f "$MF/hb.args"; expect_alert 'expired recheck' '节点放量暂停'
+! grep -q 'gate_recheck=' "$MF/hb.args" || fail '过期仍然静默'
+grep -q 'gate_only=1' "$MF/hb.args" || fail '单独的健康闸问题应合并通知'
+rm -f "$MF/hb.args"; knob inactive.pandora-worker; expect_alert 'other problem' '服务 pandora-worker 状态为 failed'
+! grep -q 'gate_only=' "$MF/hb.args" || fail '不能合并独立的服务异常'
 # 暂停几十台（12-12 生产 34 台，整串 1257 字符，探测站整条心跳回 400）：gate_server 只带前 5 个（旧探测站至多收 200 字符），另带总数
 many="$(for i in $(seq 1 34); do printf '0190a0b1-0000-7000-8000-%012d\n' "$i"; done | paste -sd, -)"
 printf 'AT=%s\nVERDICT=hold\nBAD=\nHOLD=%s\nPROBLEMS=推进暂停：34 台没升成\n' "$(date +%s)" "$many" >"$MF/round/gate.env"

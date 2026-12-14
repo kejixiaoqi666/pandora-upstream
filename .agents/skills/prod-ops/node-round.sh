@@ -77,7 +77,7 @@
 # 两次有效检查就收轮时基本不起作用，留着给暂停、复核后拖长的轮次。
 # 下一步到点：每一步升完后连续 STEP_GREEN（2）次有效检查（每分钟一次）；DUE_AT 是这个时刻。轮次期间面板带来的更新节点端
 # 收在 pending-dist，收轮时换上、下一分钟开下一轮（包锁：一轮只升锁定的那一版）。
-# 判坏或暂停的那一刻起 pandora-health.service，心跳马上带上 gate=bad|hold（healthcheck.sh），探测站叫醒值班线程。
+# 判坏或暂停时起 pandora-health.service。仅单台真连失败先自动复查，超时、异常扩大立即报，恢复后发心跳。
 #
 # 推进（cmd_drive，tick 判完健康闸后；判坏、暂停时不推）：开轮后马上开第 1 步（试点一台）；连续两次有效检查后开第 2 步（其余
 # 在线可升的全部，夜里不开）；再连续两次有效检查收轮。第 2 步期间新上线的（还没升、在线可升）照样再开一步，至多到第 4 步；
@@ -783,6 +783,10 @@ cmd_resume() {
   round_lock
   [ -f "$DIR/round.env" ] || die "没有在进行的轮次"
   [ -z "$(kv "$DIR/round.env" BAD_IDS)" ] || die "健康闸判坏（$(kv "$DIR/round.env" BAD_IDS)），不能 resume：跑 round-stop"
+  if [ "$(kv "$DIR/gate.env" AUTO_PROBE)" = 1 ]; then
+    echo '真连仍在自动复查，恢复后自动继续；没有解除暂停或豁免服务器'
+    return 0
+  fi
   # 失联的（HOLD_LOST）缺数据时影响用户的两项也会攒满：从自动豁免里扣掉，只认人当场点名的
   held="$(printf '%s\n' "$(kv "$DIR/round.env" HOLD_IDS)" | tr ',' '\n' | grep -vxF -f <(kv "$DIR/round.env" HOLD_LOST | tr ',' '\n' | grep . || echo x) | paste -sd, - || true)"
   ids="$( { printf '%s\n' "$held" | tr ',' '\n'; printf '%s\n' "$@"; kv "$DIR/round.env" EXEMPT | tr ',' '\n'; } | { grep -E '^[0-9a-f-]{36}$' || true; } | sort -u | paste -sd, -)"
@@ -883,7 +887,10 @@ cmd_end() {
   # 轮次期间面板升级带来的节点升级包现在换上：与 upgrade.sh 同一把锁，不和面板升级同时动 pdnd-dist
   exec 9>"$LOCK"
   # 推进（drive）收轮时不等：带 END_WAIT=0，面板升级占着锁就下一分钟再收
-  flock -w "${END_WAIT:-600}" 9 || die "面板升级还没完，pdnd-dist 没换；轮次状态保留，稍后再 end"
+  if ! flock -w "${END_WAIT:-600}" 9; then
+    kv_set "$DIR/gate.env" WAIT_PANEL=1 DUE_AT=
+    die '收轮等待面板释放升级锁，节点包未切换；保留轮次，下次重新检查'
+  fi
   if [ -e "$DIR/dist-invalid" ]; then
     echo "注意：面板升级换节点升级包时中途失败过，pending-dist 不可信，没换：用 deploy.sh install <面板现在的版本> 重装一次，pdnd-dist 才对得上面板" >&2
     rm -rf -- "$DIR/pending-dist" "$DIR/dist-invalid"
@@ -1592,7 +1599,7 @@ cmd_tick() {
           if (c >= ss && n[id,m] >= 4 && s[id,m]/n[id,m] < 0.5*b) drops++
         }
         x = probe_bad(id,w)
-        if (x != "") print "B\t" id "\t探测站经节点「" x "」连不通：" (confirmed ? "同轮旧版正常" : "探测站或旧版对照未通过") "\t" (hard == "" && confirmed && drops == 2 ? "crash" : "lost")
+        if (x != "") print "B\t" id "\t探测站经节点「" x "」连不通：" (confirmed ? "同轮旧版正常" : "探测站或旧版对照未通过") "\t" (hard == "" && confirmed && drops == 2 ? "crash" : "lost") "\tprobe"
         # 升完 6 分钟还没有真连结果：试点那一步（第 1 步）照旧暂停，试点必须有真连证据；之后几步只记 UNVERIFIED，不拖累别的
         else if (missing) { if (t-wd[w] <= 360) print "P\t" id "\t真连样本不足\tlost"; else if (w == 1) print "B\t" id "\t真连样本不足\tlost"; else uw[id] = w }
         else if (had) okw[w] = 1
@@ -1656,12 +1663,28 @@ cmd_tick() {
     due=$(( green >= STEP_GREEN ? t : t + (STEP_GREEN - green) * 60 ))
   fi
   [ "$verdict" != ok ] || problems=""
+  # 只合并通知，不给绿灯。单台只有真连不通时先等一次加测，换对象、伴随别的异常或到期就报，不重新计时。
+  local auto_probe='' until='' old_until old_hold current_hold
+  old_until="$(kv "$DIR/gate.env" RECHECK_UNTIL)"; old_hold="$(kv "$DIR/gate.env" HOLD)"
+  current_hold="$(merge_ids "$(merge_ids "$(merge_ids "$hold_ids" "$hold_panel")" "$hold_lost")" "$hold_wave")"
+  if [ "$verdict" = hold ] && [ -z "$hold_ids$hold_panel$hold_sample$hold_why$hold_wave" ] &&
+      awk -F '\t' '$1 == "B" && $4 == "lost" && $5 == "probe" { n++; next } $1 != "S" || $4 != 0 { other=1 } END {exit !(n == 1 && !other)}' <<<"${out:-}"; then
+    auto_probe=1
+    if [ "$prev" != hold ]; then until=$((t + 180))
+    elif [ "$old_hold" = "$current_hold" ] && [[ $old_until =~ ^[0-9]+$ ]] && (( t < old_until )); then until=$old_until; fi
+  fi
   kv_set "$DIR/round.env" "UNVERIFIED=$(merge_ids "$(kv "$DIR/round.env" UNVERIFIED)" "$unverified")" "GREEN=$green" "BAD_IDS=$bad_ids" "CONFIRMED=$bad_ids" "HOLD_IDS=$hold_ids" "HOLD_SAMPLE=$hold_sample" "HOLD_PANEL=$hold_panel" "HOLD_LOST=$hold_lost"
-  kv_set "$DIR/gate.env" "AT=$t" "VERDICT=$verdict" "BAD=$bad_ids" "HOLD=$(merge_ids "$(merge_ids "$(merge_ids "$hold_ids" "$hold_panel")" "$hold_lost")" "$hold_wave")" "PROBLEMS=$problems" \
-    "GREEN=$green" "DUE_AT=$due"
-  # 刚变坏或刚暂停：马上跑一轮巡检，心跳带上 gate=bad|hold，不等 10 分钟一次的定时器
-  if { [ "$verdict" = bad ] || [ "$verdict" = hold ]; } && [ "$prev" != "$verdict" ] && [ -z "$SB" ]; then
-    systemctl start --no-block pandora-health.service || true
+  local old_bad; old_bad="$(kv "$DIR/gate.env" BAD)"
+  kv_set "$DIR/gate.env" "AT=$t" "VERDICT=$verdict" "BAD=$bad_ids" "HOLD=$current_hold" "PROBLEMS=$problems" \
+    "GREEN=$green" "DUE_AT=$due" "AUTO_PROBE=$auto_probe" "RECHECK_UNTIL=$until" WAIT_PANEL=
+  if [ -z "$SB$until" ]; then
+    if [[ $verdict == hold || $verdict == bad ]]; then
+      if [[ $prev != "$verdict" || -n $old_until || $old_hold != "$current_hold" || $old_bad != "$bad_ids" ]]; then
+        systemctl start --no-block pandora-health.service || true
+      fi
+    elif [[ $verdict == ok && $green == "$STEP_GREEN" ]]; then
+      systemctl start --no-block pandora-health.service || true
+    fi
   fi
   echo "健康闸：$verdict${problems:+：$problems}"
   if [ "$verdict" = bad ]; then

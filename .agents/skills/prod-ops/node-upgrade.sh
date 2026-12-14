@@ -363,8 +363,12 @@ cmd_round_status() {
   [ -n "${R[WAVE${R[WAVE]}_DONE]:-}" ] || [ "${R[WAVE]:-0}" = 0 ] || printf '第 %s 步正在下发、等每台的结局\n' "${R[WAVE]}"
   case "${R[GATE_VERDICT]:-}" in
     bad) say "结论：健康闸判坏，面板机负责定向退回和收轮"; exit 3 ;;
-    hold) say "结论：健康闸暂停了放量，等复查。推进故障处理后用 round-resume"; exit 3 ;;
+    hold)
+      if [ "${R[GATE_AUTO_PROBE]:-}" = 1 ]; then say "结论：单台真连不通，面板机自动复查，恢复后自动继续，无需 round-resume"
+      else say "结论：健康闸暂停了放量，等复查。推进故障处理后用 round-resume"; fi
+      exit 3 ;;
   esac
+  if [ "${R[GATE_WAIT_PANEL]:-}" = 1 ]; then say '结论：收轮等待面板释放升级锁，下一分钟自动重查'; return 0; fi
   say "结论：正常"
 }
 
@@ -379,7 +383,7 @@ cmd_round_resume() {
   fi
   for id in "$@"; do [[ "$id" =~ $uuid_re ]] || die "不是服务器 id：$id" 64; done
   round_sh resume "$@" || die "解除暂停失败（node-round.sh resume，原因见上）"
-  say "结论：已解除暂停，面板机下一分钟接着推进"
+  say "结论：面板机下一分钟重新检查"
 }
 
 cmd_round_stop() {

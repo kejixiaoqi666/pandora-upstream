@@ -307,7 +307,10 @@ func TestMaintQuietsFlapsButNotGate(t *testing.T) {
 	if _, ok := gateResult(beat{}, stateOK); ok {
 		t.Fatal("no round and gate was not down: no result expected")
 	}
-	if g, ok := gateResult(beat{}, stateDown); !ok || g.State != stateOK {
+	if _, ok := gateResult(beat{}, stateDown); ok {
+		t.Fatal("读不到心跳不能报恢复")
+	}
+	if g, ok := gateResult(beat{ReceivedAt: time.Now()}, stateDown); !ok || g.State != stateOK {
 		t.Fatalf("round over after bad gate must recover: %+v", g)
 	}
 

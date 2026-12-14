@@ -265,6 +265,18 @@ probe() { # <升级前的结果> <升完后的两次结果…> → 打印结论
 [ "$(probe ok fail fail)" = hold ] && [ "$(kv "$G/gate.env" HOLD)" = "$A" ] && grep -q '探测站经节点「香港 01」连不通' "$G/gate.env" \
   || fail "9: 升前通、升后连续两次不通（只有一台）应暂停复核：$(cat "$G/gate.env")"
 grep -q '香港 01' "$W/probe/watch.txt" || fail '9: 应请探测站测升过的节点'
+T="$(kv "$G/gate.env" AT)"
+[ "$(kv "$G/gate.env" RECHECK_UNTIL)" = "$((T+180))" ] || fail '9: 单台真连暂停先自动复查三分钟'
+run resume || fail '9: 重复续轮应当无操作'
+[ "$(verdict)" = hold ] && [ "$(kv "$G/round.env" HOLD_LOST)" = "$A" ] || fail '9: 续轮不能把仍然连不通的线路标成正常'
+ticks 3
+[ "$(verdict)" = hold ] && [ -z "$(kv "$G/gate.env" RECHECK_UNTIL)" ] || fail '9: 到期要告警，不能续期'
+printf '香港 01\t%s\tok\n香港 01\t%s\tok\n' "$((T-60))" "$T" >>"$W/probe/nodes.tsv"
+ticks 2
+[ "$(verdict)" = ok ] && [ "$(kv "$G/round.env" GREEN)" = 2 ] || fail '9: 恢复后自动累计绿灯'
+[ "$(probe ok fail fail)" = hold ] || fail '9: 应暂停'
+T="$(kv "$G/gate.env" AT)"; touch "$W/psql_fail"; tick; rm -f "$W/psql_fail"
+[ "$(verdict)" = hold ] && [ -z "$(kv "$G/gate.env" RECHECK_UNTIL)" ] || fail '9: 自动复查期间丢样应立即报'
 [ "$(probe ok ok fail)" = paused ] || fail "9: 只不通一次不记绿：$(cat "$G/gate.env")"
 [ "$(probe ok fail ok)" = paused ] || fail "9: 再等一次成功：$(cat "$G/gate.env")"
 [ "$(probe - fail fail)" = ok ] || fail "9: 升级前没连通过（探测站本来连不到）不该判：$(cat "$G/gate.env")"
@@ -321,6 +333,7 @@ mkdir -p "$G/pending-dist"; printf '{"version":"v10","serial":10}\n' >"$G/pendin
 ( exec 9>"$SB/run/pandora-upgrade.lock"; flock 9; sleep 3 ) & sleep 0.5
 if END_WAIT=1 run end failed '健康闸判坏：掉线'; then fail '13: 等锁超时应失败'; fi
 wait
+[ "$(kv "$G/gate.env" WAIT_PANEL)" = 1 ] && [ -d "$G/pending-dist" ] || fail '13: 等锁应明示且不换包'
 [ -e "$G/round.env" ] && [ "$(wc -l <"$G/failed-serials")" = 1 ] || fail "13: 等锁超时应留着轮次、记一次失败：$(cat "$G/failed-serials" 2>/dev/null)"
 sed -i '/^FAILED_LOGGED=/d' "$G/round.env" # 日志已落盘，写回标记之前退出
 run end failed '健康闸判坏：掉线' || fail '13: 收轮应成功'

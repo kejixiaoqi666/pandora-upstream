@@ -111,7 +111,9 @@ func (s *hbServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.Lock()
 		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n, Maint: maint, Gate: gate, GateServer: gateServer, GateCount: gc, Errs: errs, Round: round, Progress: progress,
-			Upgrade: upgrade, Freeze: freeze}
+			Rechecking: gate == "hold" && gateServer != "" && !strings.Contains(gateServer, ",") && gc <= 1 && r.PostForm.Get("gate_recheck") == "1",
+			GateOnly:   (gate == "hold" || gate == "bad") && n == 1 && r.PostForm.Get("gate_only") == "1",
+			Upgrade:    upgrade, Freeze: freeze}
 		if samples := r.PostForm.Get("samples"); len(samples) <= 1680 && sampleList.MatchString(samples) {
 			s.last.Samples = samples
 		}

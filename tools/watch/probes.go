@@ -194,8 +194,10 @@ type beat struct {
 	ReceivedAt time.Time `json:"received_at"`
 	Status     string    `json:"status"`
 	Problems   int       `json:"problems"`
-	Maint      string    `json:"maint,omitempty"`       // 变更进行中（panel、node-wave）
-	Gate       string    `json:"gate,omitempty"`        // 节点轮次健康闸：ok、hold（暂停放量）、bad；没有轮次时空
+	Maint      string    `json:"maint,omitempty"` // 变更进行中（panel、node-wave）
+	Gate       string    `json:"gate,omitempty"`  // 节点轮次健康闸：ok、hold（暂停放量）、bad；没有轮次时空
+	Rechecking bool      `json:"rechecking,omitempty"`
+	GateOnly   bool      `json:"gate_only,omitempty"`
 	GateServer string    `json:"gate_server,omitempty"` // 判坏或暂停的服务器 id，逗号分隔，至多 5 个；健康闸没跑时空
 	GateCount  int       `json:"gate_count,omitempty"`  // 判坏或暂停的总台数，超过 5 台时才有
 	Errs       string    `json:"errs,omitempty"`        // 新出现或变多的报错标签 err-<12 位>，逗号分隔；没有时空
@@ -250,10 +252,13 @@ func (p *prober) heartbeatCheck(ctx context.Context) (result, beat) {
 		return r, beat{}
 	}
 	age := p.now().Sub(b.ReceivedAt)
+	if age >= 3*time.Minute {
+		b.Rechecking = false // 到期心跳漏送也不能把上一次的静默一直沿用下去
+	}
 	switch {
 	case age > heartbeatLate:
 		r.State, r.Message = stateDown, fmt.Sprintf("生产机 %.0f 分钟没发心跳（整机宕机、断网或巡检停了）", age.Minutes())
-	case b.Status != "ok":
+	case b.Status != "ok" && !b.GateOnly:
 		r.State, r.Message = stateDown, fmt.Sprintf("生产机内部巡检报 %d 个问题（详情用 check.sh 看）", b.Problems)
 	default:
 		r.State, r.Message = stateOK, fmt.Sprintf("%.0f 分钟前", age.Minutes())
@@ -274,6 +279,8 @@ func gateResult(b beat, prev string) (result, bool) {
 		r.State, r.Message = stateDown, "健康闸判坏：服务器 "+gateServers(b)+"（面板机负责定向退回，进度见 node-upgrade.sh round-status）"
 	case b.Gate == "bad":
 		r.State, r.Message = stateDown, "健康闸 5 分钟没跑（值班：node-upgrade.sh round-status，会重新拉起定时器）"
+	case b.Gate == "hold" && b.Rechecking && prev != stateDown:
+		r.State, r.Message = stateUnknown, "节点放量暂停：单台真连失败，面板机自动复查中"
 	case b.Gate == "hold":
 		r.State, r.Message = stateDown, "节点放量暂停：服务器 "+gateServers(b)+"（面板机持续复查，原因见 node-upgrade.sh round-status）"
 	case b.Gate == "ok":
@@ -281,10 +288,16 @@ func gateResult(b beat, prev string) (result, bool) {
 		if p := progressText(b.Progress); p != "" {
 			r.Message = p + "；健康闸正常"
 		}
-	case prev == stateDown:
+	case prev == stateDown && !b.ReceivedAt.IsZero():
 		r.State, r.Message = stateOK, "没有进行中的轮次"
 	default:
 		return r, false
+	}
+	if r.State == stateDown {
+		r.Gate = &gateIncident{Bad: b.Gate == "bad", Stale: b.Gate == "bad" && b.GateServer == "", Count: b.GateCount}
+		if b.GateServer != "" {
+			r.Gate.Servers = strings.Split(b.GateServer, ",")
+		}
 	}
 	return r, true
 }
