@@ -44,14 +44,17 @@ if m:
     # 面板机上的 node-round.sh：记下子命令，status 按轮次状态答，lease 按场景退出
     sub = m.group(1).split()
     extra = ""
-    if sub[0] in ("wave", "revert-add"):
+    if sub[0] in ("wave", "revert-add", "cancel"):
         extra = " " + " ".join(sys.stdin.read().split())
     event("round " + " ".join(sub) + extra)
+    if sub[0] == "cancel":
+        sys.exit(sc.get("cancel_rc", 0))
     if sub[0] == "status":
         import time
         if st.get("leased") and sc.get("status_rc"):
             sys.exit(sc["status_rc"])
         if st.get("round") or sc.get("round_active"):
+            print("STARTED=123")
             print("ROUND=active\nVERSION=v9\nSERIAL=9\nWAVE=%s\nWAVE1_DONE=1\nWAVE2_DONE=1\nWAVE3_DONE=%s\nWAVE4_DONE=1\nGREEN=%s\nWAVE1_IDS=%s" % (sc.get("wave", 1), sc.get("wave3_done", 1), sc.get("green", 0), sc.get("wave1_ids", "")))
             print("GATE_VERDICT=%s\nGATE_BAD=%s\nGATE_DUE_AT=%s\nGATE_AT=%d\nGATE_PROBLEMS=%s" % (sc.get("gate", "ok"), sc.get("gate_bad", ""), sc.get("due", ""), int(time.time()) - sc.get("gate_age", 0), sc.get("problems", "x")))
             if sc.get("revert_ids"):
@@ -364,7 +367,15 @@ check "n3 没收轮" bash -c '! grep -q "^round end" "$0"' "$W/run/events.log"
 setup "{\"round_active\": true, \"gate\": \"hold\"}"
 run 3 "n4 迟到的停止消息不能退暂停的轮次" round-stop
 run 64 "n5 不接受扩大回退名单" round-stop "$A"
+run 64 'n6 必须锁定开轮时刻' round-end --expect v9 9 --why 不再继续
+run 64 'n6 拒绝非法版本' round-end --expect 'v9;id' 9 123 --why 不再继续
+run 64 'n6 拒绝空理由' round-end --expect v9 9 123 --why '  '
+run 0 'n6 原因走标准输入，原样保留引号' round-end --expect v9 9 123 --why "不再继续 'v9'"
+check 'n6 只调用受保护入口' grep -Fxq "round cancel v9 9 123 T-test-thread 不再继续 'v9'" "$W/run/events.log"
+setup '{"round_active": true, "gate": "hold", "cancel_rc": 8}'
+run 8 'n6 轮次变了原样报错' round-end --expect v9 9 123 --why 不再继续
 run 3 "o round-status 遇到暂停：说要复核" round-status
+check 'o 显示可核对的本轮标识' grep -Fxq '本轮标识：--expect v9 9 123' "$W/run/out"
 check "o 提示 round-resume" grep -q 'round-resume' "$W/run/out"
 run 0 "o round-resume 交给面板机" round-resume $A
 check "o 面板机收到 resume" grep -qx "round resume $A" "$W/run/events.log"

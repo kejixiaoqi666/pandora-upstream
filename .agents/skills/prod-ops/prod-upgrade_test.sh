@@ -137,8 +137,9 @@ rc=0; run plan nodes 曼谷 || rc=$?
 [ "$rc" = 9 ] && grep -q '已有一轮在进行' "$W/out" && grep -q '在暂不升名单里' "$W/out" || fail "5: 应列出两条阻塞：$rc"
 
 # 6. 收轮后 resume：上一次点名升级里有一台没升上（日本），给它出接着做的计划；unskip 移出名单
-NODE_ROUND_SANDBOX="$SB" bash "$NR" end failed '测试' >/dev/null
+NODE_ROUND_SANDBOX="$SB" bash "$NR" end failed '主动结束（T-x）：测试' >/dev/null
 run status; grep -q '上轮真连未核验：日本家宽sonet' "$W/out" || fail '6: 收轮不能丢失未核验名单'
+grep -q '最近一次收轮：.*v9，主动结束，' "$W/out" || fail '6: 主动结束不能显示成升级故障'
 jq --arg b "$B" '(.servers[] | select(.id == $b)) |= (.ver = "v8" | .avail = "available" | .last = "rolled_back")' "$W/state.json" >"$W/s" && mv "$W/s" "$W/state.json"
 run resume || fail "6: resume 应出计划"
 grep -q '还有 1 台没升到 v9' "$W/out" && grep -q '范围：1 台：日本家宽sonet' "$W/out" && [ -n "$(plan_id)" ] || fail "6: resume 应只接着升日本"

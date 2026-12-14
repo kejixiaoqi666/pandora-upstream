@@ -216,8 +216,11 @@ print_round() {
     done
   fi
   [ -z "${R[FAILED_SERIALS]:-}" ] || say "失败过的节点端发版序号：${R[FAILED_SERIALS]}"
+  local result=失败
+  if [ "${R[HIST_RESULT]:-}" = ok ]; then result=成功
+  elif [[ ${R[HIST_WHY]:-} == 主动结束（* ]]; then result=主动结束; fi
   [ -z "${R[HIST_ENDED]:-}" ] || printf '最近一次收轮：%s %s，%s，%s 台，%s%s\n' "$(kind_name "${R[HIST_KIND]}")" \
-    "${R[HIST_VERSION]}" "$([ "${R[HIST_RESULT]}" = ok ] && echo 成功 || echo 失败)" "$(tr ',' '\n' <<<"${R[HIST_IDS]:-}" | grep -c . || true)" \
+    "${R[HIST_VERSION]}" "$result" "$(tr ',' '\n' <<<"${R[HIST_IDS]:-}" | grep -c . || true)" \
     "$(bj "${R[HIST_ENDED]}")" "${R[HIST_WHY]:+（${R[HIST_WHY]}）}"
   [ -z "${R[UNVERIFIED]:-}" ] || say "本轮真连未核验：$(names_of "${R[UNVERIFIED]}")"
   [ -z "${R[HIST_UNVERIFIED]:-}" ] || say "上轮真连未核验：$(names_of "${R[HIST_UNVERIFIED]}")"

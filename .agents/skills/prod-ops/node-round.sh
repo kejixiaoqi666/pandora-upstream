@@ -30,8 +30,7 @@
 #   node-round.sh wave-done <n>                     第 n 步升完（推进等到每台都成功），健康闸从此开始判它们
 #   node-round.sh resume [服务器 id…]                复核过「暂停」（hold）不是版本的错：清掉暂停，给出的服务器（缺省是被暂停的
 #                                                   那几台）这一轮不再判影响用户的两项；绿灯分钟从 0 重新数。判坏（bad）的不能 resume
-#   node-round.sh end ok|failed [原因]               收轮：failed 记下这个序号与原因；把轮次期间面板升级带来的节点升级包
-#                                                   （pending-dist）换上；删轮次状态（取样照旧）
+#   node-round.sh cancel <版本> <序号> <开轮秒> <线程>  主动结束暂停放量的健康自动轮，原因从标准输入读
 #   node-round.sh status                            打印轮次、健康闸与取样（KEY=VALUE），变更标记没到期时带 MARKER_KIND、
 #                                                   MARKER_UNTIL，收过轮时带 LAST_VERSION、LAST_ENDED；定时器没了或是旧版起的就重新起
 #
@@ -338,6 +337,7 @@ skip_filter() { awk -F '\t' 'FILENAME == ARGV[1] { s[$1] = 1; next } !($1 in s)'
 # 照判、照收轮）；点名升级（manual）不受它挡，那是人当场点的名
 cmd_pause() {
   install -d -m 0755 "$DIR"
+  round_lock
   case "${1:-}" in
     set) [[ "${2:-}" =~ ^[A-Za-z0-9._:/-]*$ ]] || die "线程不合规" 64
          printf 'PAUSE_AT=%s\nPAUSE_THREAD=%s\nPAUSE_WHY=%s\n' "$(now)" "${2:-}" "$(clean_why "${3:-}" 200)" >"$DIR/pause.env.tmp"
@@ -908,6 +908,49 @@ superseded() {
   printf '%s\n' "${m#*$'\t'}（发版序号 ${m%%$'\t'*}）"
 }
 
+# 只取消已经完成一步且仍健康的自动轮。重试会复用版本和序号，开轮时刻也必须一致。
+cmd_cancel() {
+  local LC_ALL=C.UTF-8 why r="$DIR/round.env" g="$DIR/gate.env" wave at green t pending arch digest jobs outcome installed still
+  [[ $# == 4 && $1 =~ ^[A-Za-z0-9._+-]+$ && $2 =~ ^[1-9][0-9]*$ && $3 =~ ^[1-9][0-9]*$ && $4 =~ ^(T-[A-Za-z0-9-]+|-)$ ]] || die '轮次标识或线程不合规' 64
+  IFS= read -r why && [[ $why =~ [^[:space:]] && $why != *[[:cntrl:]]* && ${#why} -le 200 ]] || die '要写明主动收轮原因' 64
+  [ -d "$DIR" ] || die '没有在进行的轮次' 8
+  round_lock
+  [ "$(kv "$r" VERSION)" = "$1" ] && [ "$(kv "$r" SERIAL)" = "$2" ] && [ "$(kv "$r" STARTED)" = "$3" ] || die '轮次已变或已结束，重新核对 round-status' 8
+  exec 9>"$LOCK"
+  flock -n 9 || die '面板升级锁被占用，不收轮' 6
+  [ ! -e "$MARKER" ] && [ ! -e "$FREEZE" ] && [ ! -e "$DIR/dist-invalid" ] || die '变更标记、冻结或换包异常，先复核' 6
+  [ "$(kv "$r" KIND)" = auto ] && [ -s "$DIR/pause.env" ] || die '只允许结束已暂停放量的自动轮' 3
+  [ ! -s "$DIR/revert.tsv" ] && [ ! -e "$DIR/sending" ] && ! held &&
+    [ -z "$(kv "$r" FAILED_LOGGED)$(kv "$r" CONFIRMED)$(kv "$r" HOLD_WAVE)$(kv "$r" PROBE_LOST)$(kv "$g" BAD)$(kv "$g" HOLD)$(kv "$g" AUTO_PROBE)" ] || die '存在未处理故障、下发或恢复任务' 3
+  wave="$(kv "$r" WAVE)"; green="$(kv "$r" GREEN)"; at="$(kv "$g" AT)"; t="$(now)"
+  [[ $wave =~ ^[1-4]$ && $(kv "$r" "WAVE${wave}_DONE") =~ ^[1-9][0-9]*$ && $(kv "$g" VERDICT) == ok &&
+     $green =~ ^[1-9][0-9]*$ && $green -ge $STEP_GREEN && $(kv "$g" GREEN) == "$green" &&
+     $at =~ ^[1-9][0-9]*$ && $at -le $t && $((t - at)) -lt 300 ]] || die '本步未完成或缺少近期连续健康记录' 3
+
+  # 与面板安装时留下的发布记录交叉核对，节点安装时仍须自己验签。
+  [ "$(manifest)" = "$2"$'\t'"$1" ] || die '在用包与锁定版本不符' 8
+  if [ -e "$DIR/pending-dist" ]; then
+    pending="$(manifest "$DIR/pending-dist")" || die '读不出候选包' 3
+    [ "${pending%%$'\t'*}" -gt "$2" ] && [ "${pending#*$'\t'}" = "$(kv "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)" ] &&
+      [ -s "$DIR/pending-dist/pdnd-manifest.json.sig" ] || die '候选包未更新、与面板版本不符或缺签名' 3
+    for arch in amd64 arm64; do
+      digest="$(kv "$INSTALL_DIR/release.env" "PANDORA_NATIVE_ARTIFACT_${arch^^}_SHA256")"
+      [[ $digest =~ ^[a-f0-9]{64}$ ]] && printf '%s  %s\n' "$digest" "$DIR/pending-dist/pandora-native-linux-$arch" | sha256sum --status -c - || die "候选包 $arch 摘要不符" 3
+    done
+  fi
+  # 已升记录按波次排列，面板返回的服务器顺序不一定相同。
+  outcome="$(round_outcome)"
+  installed="$(installed_at | tr ',' '\n' | sort)"
+  still="$(tr ',' '\n' <<<"${outcome%%$'\t'*}" | sort)"
+  [[ -n $installed && $still == "$installed" && $outcome == *$'\t\t'* ]] || die '无法确认本轮已升机器仍在新版' 3
+  # 不按服务器汇总判断：一台服务器可有多个实例；本轮超时也可能迟到成功。
+  jobs="$(psql_ro "SELECT /* cancel */ count(*) FROM server_instance_upgrades
+    WHERE status IN ('sent','staged') OR (target_serial=$2 AND created_at >= to_timestamp($3) AND status='timed_out')")" || die '读不出在途任务' 3
+  [ "$jobs" = 0 ] || die '还有在途或结局不明的任务' 3
+  finish_round failed "主动结束（$4）：$why" "$outcome"
+  echo "已主动结束 $1（序号 $2，开轮 $3），保留暂停和排除，未下发或退回"
+}
+
 cmd_end() {
   local how="${1:-}" why
   case "$how" in ok | failed) ;; *) die "end ok|failed [原因]" 64 ;; esac
@@ -925,6 +968,12 @@ cmd_end() {
     kv_set "$DIR/gate.env" WAIT_PANEL=1 DUE_AT=
     die '收轮等待面板释放升级锁，节点包未切换；保留轮次，下次重新检查'
   fi
+  finish_round "$how" "$why"
+}
+
+# 调用方持有轮次锁和升级锁。主动结束用锁内核实的快照，换包成功才记失败。
+finish_round() {
+  local how=$1 why=$2 outcome=${3:-} unverified
   if [ -e "$DIR/dist-invalid" ]; then
     echo "注意：面板升级换节点升级包时中途失败过，pending-dist 不可信，没换：用 deploy.sh install <面板现在的版本> 重装一次，pdnd-dist 才对得上面板" >&2
     rm -rf -- "$DIR/pending-dist" "$DIR/dist-invalid"
@@ -942,8 +991,8 @@ cmd_end() {
   # 记录：一轮一行（Tab 分隔，留最近 200 行）：收轮时刻 开轮时刻 auto|manual|catchup 版本 序号 ok|failed 线程 点名或升过的服务器（逗号分隔） 原因
   # 实际升了（装好的时刻 id:epoch，逗号分隔） 还在新版（id:epoch） 退回了（id） 没升（id）：后四列见 round_outcome。
   # prod-upgrade.sh 的 status、resume 读它（「继续上次没完成的」）
-  local outcome unverified
-  outcome="$(round_outcome)"
+  if [ "$how" = failed ]; then record_failure "$why"; fi
+  [ -n "$outcome" ] || outcome="$(round_outcome)"
   unverified="$(kv "$DIR/round.env" UNVERIFIED)"
   # 仅缺样时追加第 14 列，保留原有列号。
   [ -z "$unverified" ] || outcome+=$'\t'"$unverified"
@@ -1811,7 +1860,8 @@ case "${1:-}" in
   wave) shift; cmd_wave "$@" ;;
   wave-done) shift; cmd_wave_done "$@" ;;
   resume) shift; cmd_resume "$@" ;;
-  end) shift; cmd_end "$@" ;;
+  cancel) shift; cmd_cancel "$@" ;;
+  end) [ -n "$SB" ] || die '手动收轮请用 node-upgrade.sh round-end' 64; shift; cmd_end "$@" ;;
   status) shift; cmd_status "$@" ;;
   *) awk 'NR > 1 && !/^#/ {exit} NR > 1' "$0" >&2; exit 64 ;;
 esac

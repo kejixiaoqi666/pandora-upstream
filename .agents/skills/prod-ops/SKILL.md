@@ -240,11 +240,14 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/node-upgrade.sh rollback <服务器 id> [--to <摘要>]  # 回到升级前记下的那一版；先经通道退回（48 小时内、每台机器都行）；退不了再上节点机装回 .prev（RUNBOOK 17.3），口令取 NODE_SSH_PASSWORD
 bash .agents/skills/prod-ops/node-upgrade.sh round-start --retry '<为什么>'  # 手动开一轮：失败过一次的版本查明是误判后重试（平时面板机自己开）
-bash .agents/skills/prod-ops/node-upgrade.sh round-status                    # 轮次、健康闸与推进；定时器没了或是旧版起的就重新起（顺带把本检出的 node-round.sh 传上去）
+bash .agents/skills/prod-ops/node-upgrade.sh round-status                    # 轮次标识、健康闸与推进；只用面板机已部署的脚本
 bash .agents/skills/prod-ops/node-upgrade.sh round-resume [--note '不归开发：<现象>'] [<服务器 id>…]  # 复核过暂停（hold）不是版本的错：面板机接着推进
-bash .agents/skills/prod-ops/node-upgrade.sh round-stop [<服务器 id>…]        # 停下这一轮：退回判坏的与给出的，记这个版本失败与原因
+bash .agents/skills/prod-ops/node-upgrade.sh round-stop                      # 只确认面板机已经判坏、记失败的轮次，不接收服务器名单
+bash .agents/skills/prod-ops/node-upgrade.sh round-end --expect <版本> <序号> <开轮秒> --why '<原因>'  # 主动结束健康自动轮，保留暂停
 bash .agents/skills/prod-ops/node-gate-replay.sh <候选 node-round.sh> <取样目录> # 改健康闸之前：7 天正常数据重放，有误报不上线
 ```
+
+用户决定不再继续这个版本，且节点放量已暂停时，先用 `round-status` 核实目标，照抄本轮标识给 `round-end`。只收已完成当前步且连续健康的自动轮。退出 8 是目标变化，6 是面板变更或换包异常，3 是安全条件不满足；先查状态，不换命令绕过。成功后用 `prod-upgrade.sh status` 核对收轮原因、实装与退回名单、暂停和排除，按 release 第 4 节通知。
 
 `round-status` 显示「自动复查」时不用 `round-resume`，单台真连恢复后面板机自己继续。收到持续异常告警就查原因，同一故障只跟进一次；新增受影响服务器或判坏要重新核对。「收轮等待面板释放升级锁」时不动节点，等面板机下次重查。
 

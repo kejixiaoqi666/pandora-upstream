@@ -423,6 +423,7 @@ case "\$*" in
   *"/* pools */"*) [ ! -f "$W/pools_fail" ] || exit 1; cat "$W/pools"; exit 0 ;;
   *"/* probe names */"*) cat "$W/node_names" 2>/dev/null; exit 0 ;;
   *"/* superseded */"*) cat "$W/superseded" 2>/dev/null || printf '1\t0\t0\n'; exit 0 ;;
+  *"/* cancel */"*) cat "$W/open_jobs"; exit ;;
 esac
 cat "$W/rows"
 EOF
@@ -438,6 +439,46 @@ day() { T=$(TZ=Asia/Shanghai date -d "$(TZ=Asia/Shanghai date +%F) $1" +%s); }
 drive_fresh() { rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state "${1:-}"; day 10:00
   tick; [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ -z "$(fev)" ] || fail "14: 第一分钟就开轮，这一分钟还不下发：$(fev)；$(cat "$W/out")"; }
 green() { local i; for ((i = 0; i < $1; i++)); do tick; done; }
+
+# 试点成功，主动放弃本版。每次拒绝后仍须能用原来的标识收轮。
+drive_fresh; tick; tick; run pause set T-x 停止放量; green 2
+started="$(kv "$G/round.env" STARTED)"
+printf '%s\t%s\tT-x\t保留\n' "$D" "$T" >"$G/skip.tsv"
+sha256sum "$G/pause.env" "$G/skip.tsv" >"$W/keep"
+echo 0 >"$W/open_jobs"
+cancel() { run cancel "${1:-v9}" "${2:-9}" "${3:-$started}" T-ops <<<不继续本版; }
+reject_cancel() {
+  local want=$1 rc=0; shift
+  cancel "$@" || rc=$?
+  [ "$rc" = "$want" ] && [ -f "$G/round.env" ] && [ ! -s "$G/failed-serials" ] && [ ! -s "$G/history.tsv" ] &&
+    [ "$(fev)" = "upgrade $B" ] && grep -q '"serial":9' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" || fail "主动收轮：应拒绝 $want，实际 $rc"
+}
+reject_cancel 8 v8; reject_cancel 8 v9 10; reject_cancel 8 v9 9 "$((started-1))"
+mv "$G/pause.env" "$W/pause"; reject_cancel 3; mv "$W/pause" "$G/pause.env"
+for f in "$M" "$SB/var/lib/pandora-upgrade/freeze" "$G/dist-invalid"; do touch "$f"; reject_cancel 6; rm "$f"; done
+( exec 7>"$SB/run/pandora-upgrade.lock"; flock 7; reject_cancel 6 )
+for f in revert.tsv sending; do echo "$B" >"$G/$f"; reject_cancel 3; rm "$G/$f"; done
+cp "$G/gate.env" "$W/gate"
+for bad in VERDICT=bad VERDICT=hold AT=1; do echo "$bad" >>"$G/gate.env"; reject_cancel 3; cp "$W/gate" "$G/gate.env"; done
+touch "$W/psql_fail"; reject_cancel 3; rm "$W/psql_fail"
+echo 1 >"$W/open_jobs"; reject_cancel 3; echo 0 >"$W/open_jobs"
+p="$G/pending-dist"; mkdir "$p"; echo '{"version":"v10","serial":10}' >"$p/pdnd-manifest.json"
+echo PANDORA_RELEASE_VERSION=v10 >"$SB/opt/pandora/release.env"
+for arch in amd64 arm64; do
+  echo "$arch" >"$p/pandora-native-linux-$arch"
+  echo "PANDORA_NATIVE_ARTIFACT_${arch^^}_SHA256=$(echo "$arch" | sha256sum | cut -c1-64)" >>"$SB/opt/pandora/release.env"
+done
+reject_cancel 3; echo fixture >"$p/pdnd-manifest.json.sig"
+echo amd64 >"$p/pandora-native-linux-arm64"; reject_cancel 3; echo arm64 >"$p/pandora-native-linux-arm64"
+cancel || fail '健康试点应能主动收轮'
+rc=0; cancel || rc=$?; [ "$rc" = 8 ] || fail '重复操作必须拒绝'
+ticks 3
+sha256sum --status -c "$W/keep" && [ ! -e "$G/round.env" ] && [ ! -e "$G/last.env" ] && [ ! -d "$p" ] &&
+  [ "$(fev)" = "upgrade $B" ] && [ ! -s "$G/revert.tsv" ] && grep -q '"serial":10' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" &&
+  [ "$(wc -l <"$G/failed-serials")" = 1 ] && [ "$(wc -l <"$G/history.tsv")" = 1 ] &&
+  awk -F '\t' -v b="$B" '$4=="v9" && $6=="failed" && $9=="主动结束（T-ops）：不继续本版" && index($10,b ":")==1 && $11==$10 && $12==""' "$G/history.tsv" | grep -q . || fail '主动收轮应换包，保留暂停、试点和排除，记一次原因和实装结果'
+printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
+rm "$SB/opt/pandora/release.env"
 
 # 允许推进却一直读不出服务器列表（面板套接字不通）：满 30 分钟暂停交值班，不清标记、不退回、不记失败
 drive_fresh; fleet_state '{"rc":{"servers":4}}'

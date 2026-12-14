@@ -18,6 +18,7 @@
 #                                           不再判影响用户的两项；推进暂停里没下发、没升成、等不到结局的那几台这一步不再等）。
 #                                           --note 把复核结论记进这一轮（收轮时进记录）：机器、线路、配置的问题只记这里
 #   node-upgrade.sh round-stop  核对面板机已确认的失败。旧告警重送也不会触发第二次退回
+#   node-upgrade.sh round-end --expect <版本> <序号> <开轮秒> --why <原因>  主动结束已暂停放量的健康自动轮，不退回、不解除暂停
 #
 # 一个服务器 id 下可以有几台机器（后台「服务器 → 机器」）：server_instance_upgrades 一台机器一行，退回逐台核对。
 #
@@ -357,6 +358,7 @@ cmd_round_status() {
   [ -z "${R[LAST_VERSION]:-}" ] || printf '上一轮：节点端 %s，%s 收轮\n' "${R[LAST_VERSION]}" "$(bj "${R[LAST_ENDED]:-0}")"
   if [ "${R[ROUND]:-}" != active ]; then say "结论：没有在进行的轮次"; exit 0; fi
   printf '节点端 %s（发版序号 %s%s），第 %s 步，开轮 %s\n' "${R[VERSION]}" "${R[SERIAL]}" "${R[RETRY]:+，重试：${R[RETRY]}}" "${R[WAVE]}" "$(bj "${R[STARTED]}")"
+  printf '本轮标识：--expect %s %s %s\n' "${R[VERSION]}" "${R[SERIAL]}" "${R[STARTED]}"
   [ -z "${R[GATE_PROBLEMS]:-}" ] || printf '问题：%s\n' "${R[GATE_PROBLEMS]}"
   [ -z "${R[MARKER_KIND]:-}" ] || printf '变更标记：%s，最晚到 %s\n' "${R[MARKER_KIND]}" "$(bj "${R[MARKER_UNTIL]:-0}")"
   [ -z "${R[GATE_TIMER]:-}" ] || say "节点定时器没在跑或是旧版起的，已重新起"
@@ -394,11 +396,20 @@ cmd_round_stop() {
   say "结论：面板机已停止放量并记失败，定向退回与恢复进度看 round-status"
 }
 
+cmd_round_end() {
+  [[ $# == 6 && $1 == --expect && $2 =~ ^[A-Za-z0-9._+-]+$ && $3 =~ ^[1-9][0-9]*$ && $4 =~ ^[1-9][0-9]*$ &&
+     $5 == --why && $6 =~ [^[:space:]] && $6 != *[[:cntrl:]]* && ${#6} -le 200 ]] \
+    || die 'round-end --expect <版本> <序号> <开轮秒> --why <一行原因，最多 200 字>' 64
+  # 只传校验过的标识，原因不拼进远端命令，也不和其他值班线程共用文件。
+  printf '%s\n' "$6" | round_sh cancel "$2" "$3" "$4" "$thread_ref"
+}
+
 case "${1:-}" in
   round-start) shift; push_pilot; cmd_round_start "$@" ;;
   round-status) push_pilot; cmd_round_status ;;
   round-resume) shift; push_pilot; cmd_round_resume "$@" ;;
   round-stop) shift; push_pilot; cmd_round_stop "$@" ;;
+  round-end) shift; cmd_round_end "$@" ;;
   rollback) shift; cmd_rollback "$@" ;;
   *) awk 'NR > 1 && !/^#/ {exit} NR > 1' "$0" >&2; exit 64 ;;
 esac
