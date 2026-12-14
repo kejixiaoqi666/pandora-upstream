@@ -253,7 +253,8 @@ autostart() { tail -n 1 "$T/ops.log" | grep -q '^enable' || grep -q '^enable --q
 # K
 reset
 make_tree "$T/v2" v2.0.0 5 HANGAT=5
-kill_upgrade_when 'grep -qx "step=swap" "$st/journal" 2>/dev/null && [ "$(db_top)" = 4 ]' PANDORA_UPGRADE_TREE="$T/v2"
+# 桩分两次写版本和账，等迁移 4 完整落账再模拟断电，避免杀在两次写之间。
+kill_upgrade_when 'grep -qx "step=swap" "$st/journal" 2>/dev/null && [ "$(db_top)" = 4 ] && grep -q "^[0-9]* 4 " "$T/ledger"' PANDORA_UPGRADE_TREE="$T/v2"
 echo "K 被杀时：$(state -)；续做记录 $(sed -n 's/^step=//p' "$st/journal" 2>/dev/null)"
 rc=0; run bash "$UP" resume || rc=$?
 echo "K 实际：$(state "$rc")"

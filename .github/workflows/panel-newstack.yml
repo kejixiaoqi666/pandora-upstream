@@ -130,8 +130,12 @@ jobs:
         run: bash .github/scripts/deadcode.sh panel ./cmd/pandora ./tools/...
 
   test:
-    name: Tests on PostgreSQL 18 and Redis
+    name: Tests on PostgreSQL 18 and Redis (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [binary, app, services, rest]
     services:
       postgres:
         image: postgres:18
@@ -166,22 +170,39 @@ jobs:
         with:
           go-version-file: panel/go.mod
           cache: false
-      # -race 的编译产物与普通构建不通用，单独一个名字
+      # 普通构建复用 e2e 的缓存；race 分片各带独立的 PG 和 Redis。
       - uses: ./.github/actions/go-cache
         with:
-          name: panel-race
+          name: ${{ matrix.shard == 'binary' && 'panel-build' || 'panel-race' }}
           files: |
             panel/go.sum
       - name: Build pandora
+        if: matrix.shard == 'binary'
         run: go build -mod=readonly -o "$RUNNER_TEMP/pandora" ./cmd/pandora
-      # 各包并行（-p 4，公开仓库的 runner 是 4 核）：testkit 给每个测试进程从模板库复制一个自己的库；
-      # 迁移往返与 tx 包的测试直接用 DSN 那个库，两者不碰同一批表
+      # app 内有两次发布构建，identity 和 order 的连库测试也较重。其余包（含新包）自动进 rest。
       - name: Tests
-        run: go test -mod=readonly -race -p 4 -count=1 ./...
+        if: matrix.shard != 'binary'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          all=$(go list -mod=readonly -race -f '{{.Dir}}' ./...)
+          packages=()
+          while IFS= read -r dir; do
+            case "${dir#"$PWD"/}" in
+              internal/app) group=app ;;
+              internal/module/identity/service|internal/module/order/service) group=services ;;
+              *) group=rest ;;
+            esac
+            if [[ $group == "$SHARD" ]]; then packages+=("$dir"); fi
+          done <<< "$all"
+          (( ${#packages[@]} > 0 ))
+          go test -mod=readonly -race -p 4 -count=1 "${packages[@]}"
       # 开发构建专用的测试（/__dev 只在 env=development 挂、一键登录的分端与站内跳转）只在 -tags dev 下编译
       - name: Tests (dev build tag)
+        if: matrix.shard == 'binary'
         run: go test -mod=readonly -tags dev -count=1 -run 'TestDev' ./internal/app/ ./internal/module/auth/...
       - name: Migration round trip through the binary
+        if: matrix.shard == 'binary'
         env:
           PANDORA_DATABASE_MIGRATION_URL: ${{ env.PANDORA_TEST_DATABASE_URL }}
           PANDORA_DATABASE_URL: ${{ env.PANDORA_TEST_DATABASE_URL }}
@@ -197,6 +218,7 @@ jobs:
           "$bin" migrate down
           "$bin" migrate up
       - name: serve answers healthz and readyz
+        if: matrix.shard == 'binary'
         env:
           PANDORA_DATABASE_URL: ${{ env.PANDORA_TEST_DATABASE_URL }}
           PANDORA_REDIS_URL: ${{ env.PANDORA_TEST_REDIS_URL }}

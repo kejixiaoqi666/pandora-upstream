@@ -9,6 +9,13 @@ trap 'rm -rf -- "$T"' EXIT
 fail() { printf 'upgrade mock: FAIL %s\n' "$*" >&2; [ ! -f "$T/out" ] || tail -n 30 "$T/out" >&2; exit 1; }
 
 mkdir -p "$T/bin"
+# wait_ready 的 45 轮探测照跑。假服务一直按文件回 503，等两秒也不会变；
+# 观察窗口（1 秒）、锁竞争与断电用例的等待仍用真实时间。
+cat >"$T/bin/sleep" <<'EOF'
+#!/bin/sh
+if [ "$#" = 1 ] && [ "$1" = 2 ]; then exit 0; fi
+exec /bin/sleep "$@"
+EOF
 cat >"$T/bin/systemctl" <<EOF
 #!/usr/bin/env bash
 # 假 systemctl：服务在跑 = \$T/running 存在；NRestarts 在装着的程序带 CRASHLOOP 时每查一次加一；
