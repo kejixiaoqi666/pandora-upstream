@@ -235,6 +235,11 @@ func (s *stack) buyAndPay(token string, planID, priceID uuid.UUID, code string) 
 // epayCallback 按易支付规则签一笔成功回调，经真路由 GET /v1/webhooks/payments/<渠道> 推进来，回状态码与正文。
 func (s *stack) epayCallback(code, tradeNo, outTradeNo string, cents int64) (int, string) {
 	s.t.Helper()
+	return s.do(s.pub, http.MethodGet, epayCallbackPath(code, tradeNo, outTradeNo, cents), "", nil)
+}
+
+// epayCallbackPath 是一笔按易支付规则签好的成功回调的路径与查询串。
+func epayCallbackPath(code, tradeNo, outTradeNo string, cents int64) string {
 	params := map[string]string{
 		"pid": testEpayPID, "trade_no": tradeNo, "out_trade_no": outTradeNo, "type": "alipay",
 		"name": "测试订单", "money": money.FormatProvider(money.FromCents(cents)), "trade_status": "TRADE_SUCCESS",
@@ -245,7 +250,7 @@ func (s *stack) epayCallback(code, tradeNo, outTradeNo string, cents int64) (int
 	for k, v := range params {
 		q.Set(k, v)
 	}
-	return s.do(s.pub, http.MethodGet, "/v1/webhooks/payments/"+code+"?"+q.Encode(), "", nil)
+	return "/v1/webhooks/payments/" + code + "?" + q.Encode()
 }
 
 // asAdmin 是以该管理员身份直接调 service 用的 ctx（设置 Telegram 管理员群组这类不走 HTTP 的前置）。

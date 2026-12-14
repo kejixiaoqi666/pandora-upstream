@@ -18,15 +18,7 @@ import (
 
 // 只由 rollback-compat 单独运行。新版真路由造数，两次 serve 共用同一个进程专用库和会话。
 func TestRollbackGiftCards(t *testing.T) {
-	current := os.Getenv("ROLLBACK_NEW_BIN")
-	if current == "" {
-		t.Skip("仅回滚兼容检查运行")
-	}
-	candidate := os.Getenv("ROLLBACK_CANDIDATE_BIN")
-	dsn, err := url.Parse(os.Getenv("PANDORA_TEST_DATABASE_URL"))
-	if !filepath.IsAbs(current) || !filepath.IsAbs(candidate) || err != nil || dsn.Path == "" {
-		t.Fatal("需要两个程序的绝对路径与维护库")
-	}
+	current, candidate, dsn := rollbackBins(t)
 	e := giftSetup(t)
 	s := e.s
 	payload := fmt.Sprintf(`{"plan_id":"%s","price_id":"%s","count":1}`, e.planID, e.priceID)
@@ -34,8 +26,8 @@ func TestRollbackGiftCards(t *testing.T) {
 	if st, _ := s.api(s.pub, e.resTok, http.MethodPost, "/v1/me/reseller/open", payload); st != 201 && st != 200 {
 		t.Fatalf("普通开通 HTTP %d", st)
 	}
-	var ordinary, gift, db string
-	s.scan(`SELECT id::text,current_database() FROM subscriptions WHERE user_id=? AND reseller AND NOT gift_card`, []any{e.resUID}, &ordinary, &db)
+	var ordinary, gift string
+	s.scan(`SELECT id::text FROM subscriptions WHERE user_id=? AND reseller AND NOT gift_card`, []any{e.resUID}, &ordinary)
 	ids, unit := e.open(e.resTok, 1)
 	status, codes := e.reveal(e.resTok, ids[0])
 	if status != 200 || codes[ids[0]] == "" {
@@ -48,15 +40,12 @@ func TestRollbackGiftCards(t *testing.T) {
 		t.Fatalf("兑换 HTTP %d", status)
 	}
 	s.scan(`SELECT subscription_id::text FROM reseller_gift_cards WHERE id=? AND redeemed_at IS NOT NULL`, []any{ids[0]}, &gift)
-	if ordinary == "" || gift == "" || ordinary == gift || db == "" || unit != 800 || e.balance(e.resUID) != before-2*unit {
+	if ordinary == "" || gift == "" || ordinary == gift || unit != 800 || e.balance(e.resUID) != before-2*unit {
 		t.Fatal("普通订阅、礼品卡或两笔扣款不符")
 	}
 	e.release(false)
 	entries := s.count(`SELECT count(*) FROM ledger_entries`)
-	dsn.Path = "/" + db
-	t.Setenv("PANDORA_DATABASE_URL", dsn.String())
-	t.Setenv("PANDORA_DATABASE_MIGRATION_URL", "")
-	t.Setenv("PANDORA_REDIS_URL", "redis://"+s.mr.Addr()+"/0")
+	rollbackDB(t, s, dsn)
 	hb := fmt.Sprintf(`{"holder_id":%q,"password":%q}`, h.HolderID, pwd)
 	for _, phase := range []struct{ name, bin string }{{"candidate", candidate}, {"again", current}} {
 		t.Run(phase.name, func(t *testing.T) {
@@ -94,8 +83,59 @@ func TestRollbackGiftCards(t *testing.T) {
 	}
 }
 
-// 不打印子进程日志、请求或响应（含卡密和订阅链接）。每次请求只发送一种身份。
+// rollbackBins 回新版与候选（上一生产）程序的绝对路径与维护库；不是回滚兼容检查（.github/scripts/rollback-compat.sh）就跳过。
+func rollbackBins(t *testing.T) (current, candidate string, dsn *url.URL) {
+	t.Helper()
+	current = os.Getenv("ROLLBACK_NEW_BIN")
+	if current == "" {
+		t.Skip("仅回滚兼容检查运行")
+	}
+	candidate = os.Getenv("ROLLBACK_CANDIDATE_BIN")
+	dsn, err := url.Parse(os.Getenv("PANDORA_TEST_DATABASE_URL"))
+	if !filepath.IsAbs(current) || !filepath.IsAbs(candidate) || err != nil || dsn.Path == "" {
+		t.Fatal("需要两个程序的绝对路径与维护库")
+	}
+	return current, candidate, dsn
+}
+
+// rollbackDB 让之后起的 serve 连本栈的进程专用库与 miniredis（会话、幂等键与新版共用）。
+// 在 newStack 之后调：testConfig 的 t.Setenv 给了两边相同的 JWT 与封存密钥，这里只换库与 Redis。
+func rollbackDB(t *testing.T, s *stack, dsn *url.URL) {
+	t.Helper()
+	var db string
+	s.scan(`SELECT current_database()`, nil, &db)
+	u := *dsn
+	u.Path = "/" + db
+	t.Setenv("PANDORA_DATABASE_URL", u.String())
+	t.Setenv("PANDORA_DATABASE_MIGRATION_URL", "")
+	t.Setenv("PANDORA_REDIS_URL", "redis://"+s.mr.Addr()+"/0")
+}
+
+// serveRollbackGift：每次请求只发送一种身份，兑换接口走分销域名。
 func serveRollbackGift(t *testing.T, bin, token string) func(string, string, int) []byte {
+	t.Helper()
+	do := rollbackServe(t, bin)
+	return func(path, body string, want int) []byte {
+		t.Helper()
+		method := http.MethodGet
+		if body != "" {
+			method = http.MethodPost
+		}
+		hdr := map[string]string{"Authorization": "Bearer " + token}
+		if strings.HasPrefix(path, "/v1/redeem/") {
+			hdr = map[string]string{"Host": "rsub.example.test"}
+		}
+		st, data := do(false, method, path, body, hdr)
+		if st != want {
+			t.Errorf("%s HTTP %d，期望 %d", filepath.Base(path), st, want)
+		}
+		return data
+	}
+}
+
+// rollbackServe 起 bin serve（用户端 9000、后台 9001），回发请求的函数：admin 为真打后台；hdr 的 Host 设成请求的主机名；
+// 写请求自动带新的 Idempotency-Key。不打印子进程日志、请求或响应（含卡密、令牌和订阅链接）。
+func rollbackServe(t *testing.T, bin string) func(admin bool, method, path, body string, hdr map[string]string) (int, []byte) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), bin, "serve")
 	if err := cmd.Start(); err != nil {
@@ -105,36 +145,39 @@ func serveRollbackGift(t *testing.T, bin, token string) func(string, string, int
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
-	client := http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	t.Cleanup(client.CloseIdleConnections)
-	const base = "http://127.0.0.1:9000"
+	const pub, adm = "http://127.0.0.1:9000", "http://127.0.0.1:9001"
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("serve 未就绪")
 		}
-		if resp, err := client.Get(base + "/readyz"); err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == 200 {
-				break
-			}
+		if ready(&client, pub) && ready(&client, adm) {
+			break
 		}
 	}
-	return func(path, body string, want int) []byte {
+	return func(admin bool, method, path, body string, hdr map[string]string) (int, []byte) {
 		t.Helper()
-		method := http.MethodGet
-		if body != "" {
-			method = http.MethodPost
+		base := pub
+		if admin {
+			base = adm
 		}
 		req, err := http.NewRequestWithContext(t.Context(), method, base+path, strings.NewReader(body))
 		if err != nil {
 			t.Fatal("构造请求失败")
 		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Idempotency-Key", uuid.NewString())
-		if strings.HasPrefix(path, "/v1/redeem/") {
-			req.Host = "rsub.example.test"
-		} else {
-			req.Header.Set("Authorization", "Bearer "+token)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if method != http.MethodGet {
+			req.Header.Set("Idempotency-Key", uuid.NewString())
+		}
+		for k, v := range hdr {
+			if k == "Host" {
+				req.Host = v
+			} else {
+				req.Header.Set(k, v)
+			}
 		}
 		resp, err := client.Do(req)
 		if err != nil {
@@ -142,9 +185,18 @@ func serveRollbackGift(t *testing.T, bin, token string) func(string, string, int
 		}
 		defer resp.Body.Close()
 		data, err := io.ReadAll(resp.Body)
-		if err != nil || resp.StatusCode != want {
-			t.Errorf("%s HTTP %d，期望 %d", filepath.Base(path), resp.StatusCode, want)
+		if err != nil {
+			t.Fatal("读响应失败")
 		}
-		return data
+		return resp.StatusCode, data
 	}
+}
+
+func ready(c *http.Client, base string) bool {
+	resp, err := c.Get(base + "/readyz")
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }

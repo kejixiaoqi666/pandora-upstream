@@ -5,7 +5,7 @@
 # 要拆成两步（先发不再用旧列的代码，下一版再删），或经用户确认登记「这一版回滚要退库」（见下面 ROLLBACK-BREAKING）。
 #
 #   bash .github/scripts/rollback-compat.sh [基准标签]
-#   ROLLBACK_CANDIDATE_BIN 可传已核验的旧包程序绝对路径，只替代礼品卡专项的候选程序。
+#   ROLLBACK_CANDIDATE_BIN 可传已核验的旧包程序绝对路径，只替代第 4 步专项的候选程序（release.yml 传正式旧包里的，两个架构各跑一遍）。
 #
 # 基准缺省是离 HEAD 最近的、是 HEAD 祖先的已发布（非草稿）Release，HEAD 自己身上的标签不算（与 release-gate.sh 同口径）；
 # 要 gh 能读 Releases（GH_TOKEN）。还没有这样的 Release 就跳过。要完整历史与标签（checkout 的 fetch-depth: 0）。
@@ -18,6 +18,9 @@
 #     admin_e2e.sh 与小规模 node_smoke_e2e.sh（旧程序配旧脚本，接口形状对得上），再跑这一版的 invariants.sql；
 #     旧程序的日志里不许有 panic 与「列、表、函数不存在」「NOT NULL 违例」这几类 SQLSTATE；
 #   3 再换回新程序（回滚之后修好再升）：起新 serve 与 worker，跑这一版的 e2e.sh 与 invariants.sql。
+#   4 专项（Go 测试，另建一次性库）：新版真栈造数，候选程序接手同一笔业务，再换回新程序办完或重试，每段核对接口与库里的事实：
+#     分销礼品卡（TestRollbackGiftCards）；钱的六条路径（TestRollbackMoneyPaths）：支付回调与履约只一次、余额支付扣款与分录、
+#     取消后的迟到款、退款挂账与冲销重试、普通订阅归属与换链后旧链失效、节点授权付费段与准确退款。
 #
 # 登记：panel/db/ROLLBACK-BREAKING 的 base= 正是这个基准时，这一版回滚一律要退迁移，不跑检查。用在两种情况，都要用户确认：
 # 检查没过、又确实拆不成两步；或检查过得了、但旧程序回滚期间不写新版要的记录，回到新版也补不上（如 00205 的付费段，
@@ -243,19 +246,32 @@ if [ "${#failed[@]}" -eq 0 ]; then
   stop
 fi
 
-# 单独造库，避免越权销毁等反例污染原有检查。testkit 从维护库另建进程专用库。
-# 只输出阶段结果，不转发夹具日志；测试被跳过或改名也不能签发兼容标记。
-say "礼品卡：新版开卡兑换、候选程序接手、新版再升"
-if PANDORA_TEST_DATABASE_URL="postgres://postgres:${super_pw}@127.0.0.1:${pg_port}/postgres?sslmode=disable" \
-   ROLLBACK_CANDIDATE_BIN="${ROLLBACK_CANDIDATE_BIN-$T/bin/pandora-old}" ROLLBACK_NEW_BIN="$T/bin/pandora-new" \
-   go -C panel test -mod=readonly -count=1 -v -run '^TestRollbackGiftCards$' ./internal/app 2>&1 |
-   awk '/^    --- (PASS|FAIL): TestRollbackGiftCards\/(candidate|again) / {print $2, $3}
-        /^--- PASS: TestRollbackGiftCards / {passed=1}
-        END {exit !passed}'; then
-  echo "礼品卡回滚兼容通过"
-else
-  failed+=("礼品卡回滚兼容：分销权限、客户管理、普通分销与账务")
-fi
+# 单独造库，避免越权销毁等反例污染原有检查。testkit 从维护库另建进程专用库，两个测试在同一个进程里先后跑。
+# 只打印阶段结果，夹具输出留在 logs/ 之外（失败时上传的日志不带它）。go test 要退 0，且每个点名的阶段与组都要 PASS：
+# 父测试在子测试被跳过时照样 PASS，所以测试被跳过、改名、少了一组都不能签发兼容标记。
+say "专项：新版造数、候选程序接手同一笔业务、新版再升（礼品卡与钱的六条路径）"
+pg_out="$T/rollback-pg.out"
+go_rc=0
+PANDORA_TEST_DATABASE_URL="postgres://postgres:${super_pw}@127.0.0.1:${pg_port}/postgres?sslmode=disable" \
+  ROLLBACK_CANDIDATE_BIN="${ROLLBACK_CANDIDATE_BIN-$T/bin/pandora-old}" ROLLBACK_NEW_BIN="$T/bin/pandora-new" \
+  go -C panel test -mod=readonly -count=1 -v -run '^(TestRollbackGiftCards|TestRollbackMoneyPaths)$' ./internal/app > "$pg_out" 2>&1 || go_rc=$?
+grep -E '^ +--- (PASS|FAIL|SKIP): TestRollback(GiftCards|MoneyPaths)/' "$pg_out" | awk '{print $2, $3}' || true
+passed() { # <测试名> <子测试…>：顶层与每个点名的子测试都有 PASS 行
+  local name="$1" sub
+  shift
+  grep -q "^--- PASS: $name " "$pg_out" || return 1
+  for sub in "$@"; do grep -qE "^ +--- PASS: $name/$sub " "$pg_out" || return 1; done
+}
+money_subs=(candidate again)
+for p in candidate again; do
+  for g in callback_fulfil_once balance_debit_entries late_payment_after_cancel suspense_refund_retry node_paid_period_refund subscription_owner_rotate; do
+    money_subs+=("$p/$g")
+  done
+done
+gift_ok=0 money_ok=0
+if passed TestRollbackGiftCards candidate again; then echo "礼品卡回滚兼容通过"; gift_ok=1; else failed+=("礼品卡回滚兼容：分销权限、客户管理、普通分销与账务"); fi
+if passed TestRollbackMoneyPaths "${money_subs[@]}"; then echo "钱的六条路径跨版本接手通过"; money_ok=1; else failed+=("钱的六条路径跨版本接手：回调履约、余额扣款、迟到款、挂账冲销、换链、节点退款"); fi
+if [ "$go_rc" -ne 0 ] && [ "$gift_ok$money_ok" = 11 ]; then failed+=("专项 go test 退出码 $go_rc"); fi
 
 if [ "${#failed[@]}" -eq 0 ]; then
   result ok "$base_tag" "$base_tag 的程序在这一版迁移后的库上跑通了：这一版回滚只换程序、不退迁移。"
