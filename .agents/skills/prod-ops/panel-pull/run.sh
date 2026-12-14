@@ -15,22 +15,32 @@ emit() {
 }
 # 等待进程可能比升级单元先退出。联网前按原单元和目标版查结果，只补记，不再 apply。
 results=$root/../pandora-upgrade/results.log
+reconcile() {
+  local pending=$1 row at result stage epoch
+  [[ -s $results ]] || return 0
+  row=$(awk -F '\t' -v u="$unit" -v v="$v" '$2==u && ($3=="install" || $3=="upgrade") && $4==v {print $1,$5}' "$results")
+  [[ -n $row && $row != *$'\n'* ]] || return 0
+  read -r at result <<<"$row"
+  case $result in
+    ok|refused) stage=$result ;;
+    rolled-back|failed|operator|paused) stage=failed ;;
+    *) return 0 ;;
+  esac
+  if ! grep -Fq "$unit"$'\t'"$stage"$'\t' "$root/events"; then
+    epoch=$(date -d "$at" +%s)
+    emit "$stage" "$epoch"
+    # upgrade.sh 触发的心跳可能早于事件落盘。拒绝只叫接手，不打失败标签。
+    if [[ $stage == refused ]]; then systemctl start --no-block pandora-health.service || true; fi
+  fi
+  rm "$pending"
+}
 if [[ -s $results ]]; then
   for pending in "$root"/v*/pending; do
     [[ -f $pending ]] || continue
     read -r v from <"$pending"
     unit=$(sed -nE 's/^deploy: 已起单元 (pandora-upgrade-[0-9]{8}T[0-9]{6}Z)（.*/\1/p' "${pending%/*}/log")
     [[ $unit =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]] || continue
-    row=$(awk -F '\t' -v u="$unit" -v v="$v" '$2==u && ($3=="install" || $3=="upgrade") && $4==v {print $1,$5}' "$results")
-    [[ -n $row && $row != *$'\n'* ]] || continue
-    read -r at result <<<"$row"
-    case $result in
-      ok) stage=ok ;;
-      rolled-back|failed|operator|paused) stage=failed ;;
-      *) continue ;;
-    esac
-    if ! grep -Fq "$unit"$'\t'"$stage"$'\t' "$root/events"; then emit "$stage" "$(date -d "$at" +%s)"; fi
-    rm "$pending"
+    reconcile "$pending"
   done
 fi
 [[ -f enabled ]] || exit 0
@@ -84,6 +94,6 @@ unit=$(sed -nE 's/^deploy: 已起单元 (pandora-upgrade-[0-9]{8}T[0-9]{6}Z)（.
 case $rc in
   0) emit ok ;;
   2|3|10) emit failed ;;
-  *) exit "$rc" ;;
+  *) reconcile "$dir/pending"; exit "$rc" ;;
 esac
 rm "$dir/pending"

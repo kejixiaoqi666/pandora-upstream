@@ -81,16 +81,34 @@ test "$(cut -f4 events | paste -sd,)" = ok
 unit=$(head -1 events | cut -f3)
 grep -Fq 'PANDORA_UPGRADE_SIGNED_PULL=1' "$W/units/$unit/argv"
 mkdir -p "$W/pandora-upgrade"
-for result in ok rolled-back failed; do
+sed -i '2i if [[ $* == "start --no-block pandora-health.service" ]]; then echo wake >>"$FAKE_DIR/wakes"; exit 0; fi' "$W/bin/systemctl"
+for result in ok rolled-back failed refused; do
   echo "$v v1.0.0" >"$v/pending"
   # 模拟等待进程在写终态前退出，重复接手也只能补记一次。
   : >events
   printf '2026-12-12T12:00:00Z\t%s\tupgrade\t%s\t%s\twhy\n' "$unit" "$v" "$result" >"$W/pandora-upgrade/results.log"
-  run; run
+  run
+  echo "$v v1.0.0" >"$v/pending" # 事件已落盘、删除 pending 前崩溃
+  run
   expected=failed; if [[ $result == ok ]]; then expected=ok; fi
-  test "$(cut -f4 events | paste -sd,)" = "$expected"
+  if [[ $result == refused ]]; then expected=refused; fi
+  test "$(cut -f4 events | paste -sd,)" = "$expected" || { echo "missing $expected"; exit 1; }
+  test ! -e "$v/pending"
   test "$(wc -l <"$W/count")" = 1
 done
+test "$(wc -l <"$W/wakes")" = 1
+# 从干净的认领状态再走一次真实 apply。退出码 1 不足以判拒绝，假单元另写结果流水。
+mv "$v" previous
+mv "$W/units" "$W/previous-units"; mkdir "$W/units"
+: >events
+: >"$W/pandora-upgrade/results.log"
+sed -i '/^  mkdir -p .*remote"; printf/i\  r=refused; printf "%s\\t%s\\tupgrade\\tv1.0.1\\trefused\\twhy\\n" "$(date -u +%FT%TZ)" "${*: -1}" >>"$FAKE_DIR/pandora-upgrade/results.log"' "$W/bin/systemctl"
+if run; then exit 1; fi
+test "$(cut -f4 events)" = refused
+test ! -e "$v/pending"
+run
+test "$(wc -l <"$W/wakes")" = 2
+test "$(wc -l <"$W/count")" = 2
 echo 'PASS 签名认领、旧入口互斥、未启用、错公钥、错摘要、暂停、重复交接、直接返回终态与断线补记'
 
 # 安装器只替换系统路径和远端地址。用真实 git 与文件权限，systemctl 只记请求。

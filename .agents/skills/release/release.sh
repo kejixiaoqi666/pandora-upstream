@@ -731,6 +731,45 @@ push_record() {
 }
 thread_arg() { printf '%s' "$1" | grep -oE "$TID_RE" | head -n 1 || true; }
 
+# 先在面板机撤销原执行者，再用同一个下一号标签争认领。推送断线可重做，不能让旧计划复活。
+retire_claim() {
+  local v=$1 owner=$2
+  [[ $v =~ ^v[0-9]+(\.[0-9]+)*$ && ( $owner == pull || $owner =~ ^${TID_RE}$ ) ]] || return 1
+  SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}" ssh prod "bash -s -- $v $owner" <<'REMOTE'
+set -euo pipefail
+v=$1 owner=$2
+cd /var/lib/pandora-upgrade
+if [[ -d /var/lib/pandora-panel-pull ]]; then
+  exec 8>/var/lib/pandora-panel-pull/lock
+  flock -n 8
+fi
+exec 9>/run/pandora-upgrade.lock
+flock -n 9
+[[ ! -e freeze && ! -e journal && ! -e change-in-progress ]]
+units=$(systemctl list-units --no-legend --no-pager --plain --state=activating,active,reloading,deactivating 'pandora-upgrade-*.service')
+[[ -z $units ]]
+cur=$(sed -n 's/^PANDORA_RELEASE_VERSION=//p' /opt/pandora/release.env)
+[[ $cur =~ ^v[0-9]+(\.[0-9]+)*$ ]]
+field() { sed -n "s/^$1=//p" result; }
+[[ -s result ]]
+target=$(field to)
+status=$(field result)
+[[ $(field action) =~ ^(install|upgrade)$ && $(field unit) =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]]
+if [[ $target == "$v" ]]; then
+  if [[ $status == ok && $cur == "$v" ]]; then echo completed; exit 0; fi
+  [[ $status == refused && $(field from) == "$cur" ]]
+else
+  [[ $target == "$cur" && $status == ok ]]
+  [[ ! -e /var/lib/pandora-panel-pull/$v/pending ]]
+fi
+[[ $cur != "$v" && $(printf '%s\n' "$cur" "$v" | sort -V | tail -1) == "$v" ]]
+install -d -m 0700 retired
+touch "retired/$v-$owner"
+sync -f retired
+echo retired
+REMOTE
+}
+
 # 只扫描显式 follow 的新任务。用远端快照，避免上一次 push 失败留下的本地回执吞掉提醒。
 delivery_snapshot() {
   delivery_refs="$(git ls-remote --refs --tags origin 'follow/*' 'after/*' 'partial/*' | cut -f2 | sed 's#^refs/tags/##')"
@@ -901,8 +940,7 @@ case "${1:-}" in
   claim)
     # 认领升级这一版（xiaobai 12-12 定：升级状态按版本记在标签里，不靠插件宿主的本地文件）：prod-claim/<版本>-<n>，说明写线程。
     # 升级线程开工第一步认领：已有人认领退出码 4（打印是谁），已有结果 3。接手线程带 --takeover 认领下一号：只有 prod/、
-    # prod-failed/ 算完（过了观察窗口 prod-guard/ 却迟迟没有结局，正是要接手核实的），上一次认领（含接手）不到 30 分钟的不接（4），
-    # 免得两个接手线程先后都认领到。交接插件看到认领或结果就不再开升级线程
+    # prod-failed/ 算完。线程退出由运维核实到具体认领号，拉取任务由面板机上的锁与记录核实。
     [ $# -eq 3 ] || { [ $# -eq 4 ] && [ "$4" = --takeover ]; } || die "用法：release.sh claim <版本> <线程> [--takeover]"
     t="$(thread_arg "$3")"; [ -n "$t" ] || die "线程要写成 T-… 或线程链接"
     fetch
@@ -922,12 +960,20 @@ case "${1:-}" in
     [ -z "$f" ] || idle "发布冻结：${f}（freeze/${f}-<冻结号>，没有放行它的 unfreeze/${f}-<冻结号>），$2 含它，不认领"
     n="$(git tag -l "prod-claim/$2-*" | wc -l)"
     if [ "$n" -gt 0 ]; then
-      at="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$last")"
       w="$(waiting_until "$2")"
-      if [ "${4:-}" != --takeover ] || [ $(( $(date +%s) - at )) -lt 1800 ] || [ "$w" -gt "$(date +%s)" ]; then
+      subject=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$last")
+      owner=${subject#认领升级：}
+      if [[ $subject == 'panel-pull-v1 '* && $last == "prod-claim/$2-1" ]]; then owner=pull; fi
+      if [[ ${4:-} != --takeover || $w -gt $(date +%s) || ( $owner != pull && ${PANDORA_STOPPED_CLAIM:-} != "$last" ) ]]; then
         [ "$w" -le "$(date +%s)" ] || echo "release: $2 在正常等待，到 $(date -d "@$w" -Iseconds) 之前不接手" >&2
         echo "release: $2 已有线程认领：$(git for-each-ref --format='%(contents:subject)' "refs/tags/$last")" >&2; exit 4
       fi
+      verdict=$(retire_claim "$2" "$owner") || verdict=unknown
+      case $verdict in
+        completed) idle "$2 已升级成功，只补结果标签，不重复部署" ;;
+        retired) ;;
+        *) echo "release: 未确认 $last 可安全接手，查升级单元、冻结和续做记录" >&2; exit 4 ;;
+      esac
     fi
     c="prod-claim/$2-$((n + 1))"
     git tag -a "$c" -m "认领升级：$t" "refs/tags/$2^{commit}"

@@ -497,6 +497,10 @@ mkdir -p "$MF/pandora-panel-pull"
 printf 'v2.0.0\tv1.0.0\tpandora-upgrade-20261212T010203Z\tguard\t1\n' >"$MF/pandora-panel-pull/events"
 rm -f "$MF/hb.args"; main_flow ''
 grep -q 'upgrade=pandora-upgrade-20261212T010203Z,v2.0.0,guard' "$MF/hb.args" || fail 'guard heartbeat missing'
+printf 'v2.0.0\tv1.0.0\tpandora-upgrade-20261212T010203Z\trefused\t%s\n' "$(date +%s)" >"$MF/pandora-panel-pull/events"
+printf 'unit=pandora-upgrade-20261212T010203Z\naction=upgrade\nto=v2.0.0\nresult=refused\nat=%s\n' "$(date -u +%FT%TZ)" >"$MF/upgrade/result"
+rm -f "$MF/hb.args"; main_flow ''
+grep -q 'upgrade=pandora-upgrade-20261212T010203Z,v2.0.0,stuck' "$MF/hb.args" || fail 'stuck heartbeat missing'
 printf 'unit=pandora-upgrade-20261212T010203Z\naction=upgrade\nfrom=v1\nto=v2.0.0\nresult=rolled-back\nreason=x\nat=%s\n' "$(date -u -d '-1 hour' +%FT%TZ)" >"$MF/upgrade/result"
 rm -f "$MF/hb.args"; main_flow ''
 [ "$rc" -eq 0 ] && grep -q 'upgrade=pandora-upgrade-20261212T010203Z,v2.0.0,rolled-back' "$MF/hb.args" \

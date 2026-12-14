@@ -52,6 +52,14 @@ reset_install() { # 现在装着 v1（迁移 3），安装记录是同一份 ins
 }
 install_to() { local tree="$1"; shift; run PANDORA_UPGRADE_TREE="$tree" "$@" bash "$UP" install; }
 
+reset_install
+mkdir -p "$SB/var/lib/pandora-upgrade/retired"
+touch "$SB/var/lib/pandora-upgrade/retired/v3.0.0-T-old"
+for op in upgrade install; do
+  rc=0; run PANDORA_CHANGE_THREAD=T-old bash "$UP" "$op" v3.0.0 || rc=$?
+  check "$op" '交出去的计划不能恢复执行' test "$rc/$(order_lines)" = 4/0
+done
+
 # A
 reset_install
 make_tree "$T/v3" v3.0.0 5 UNIT2 BROKEN; realistic_install "$T/v3"

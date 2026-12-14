@@ -661,6 +661,13 @@ preflight() {
     flock -w 300 9 || busy "等了 5 分钟还有别的变更持着锁（$LOCK_DIR/pandora-upgrade.lock）；续做记录留着"
   else
     flock -n 9 || busy "已有一个升级、回滚或节点波次的开始在跑（$LOCK_DIR/pandora-upgrade.lock）"
+    # 与 release.sh 的接手共用此锁，防止旧线程恢复后拿原计划重新提交。
+    if [[ $ACTION == upgrade || $ACTION == install ]]; then
+      if [[ -f $STATE_DIR/retired/$TO_LABEL-${PANDORA_CHANGE_THREAD:-pull} ]]; then
+        log "升级已交给其他执行者，原任务停止"
+        exit 4
+      fi
+    fi
     # 上一次变更没做完：先做完它，不在半截状态上叠新的变更（新的续做记录会盖掉恢复依据）
     if [ -f "$JOURNAL" ]; then
       systemctl start --no-block pandora-upgrade-resume.service >/dev/null 2>&1 || true

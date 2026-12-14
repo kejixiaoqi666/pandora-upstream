@@ -170,7 +170,15 @@ func (m *monitor) tick(ctx context.Context) {
 		}
 		// 面板升级结果与发布冻结：交接插件据此补 prod/、prod-failed/ 标签、通知与认领前查冻结（message 就是心跳里的原值，
 		// 插件按逗号拆）。同 round，只有 down、没有恢复
-		if b.Upgrade != "" && b.Upgrade != m.st.UpgradeWoken {
+		if strings.HasSuffix(b.Upgrade, ",stuck") {
+			if parts := pullStuckRe.FindStringSubmatch(b.Upgrade); parts != nil && now.Sub(b.ReceivedAt) <= heartbeatLate && !b.ReceivedAt.After(now) {
+				if w := m.st.wakeVerdict(now, "stuck:"+parts[1]); w != "" {
+					c := change{Check: "release", Kind: "release", Name: "发版兜底", State: stateDown, Previous: stateOK, Since: now, Message: w}
+					m.st.Events = append(m.st.Events, c)
+					m.n.queue(m.st, now, []change{c})
+				}
+			}
+		} else if b.Upgrade != "" && b.Upgrade != m.st.UpgradeWoken {
 			m.st.UpgradeWoken = b.Upgrade
 			c := change{Check: "upgrade", Kind: "upgrade", Name: "面板升级结果", State: stateDown, Previous: stateOK, Since: now, Message: b.Upgrade}
 			m.st.Events = append(m.st.Events, c)

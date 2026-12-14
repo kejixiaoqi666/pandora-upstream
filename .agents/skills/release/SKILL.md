@@ -127,6 +127,8 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 节点这一侧同样要核验结果：改了节点端的提交在收轮或停下时由第 4 节「通知改动的线程」再通知一次，跟进线程看完节点那一侧记 `release.sh verified <提交> pdnd <收轮的版本> <结果> …`，接手条件同上。
 
+**接手前核实**（xiaobai 12-14 定）：收到 `stuck` 后按 prod-ops 连上面板机。查最新 `prod-claim/<版本>-<序号>`，签名拉取由脚本核实；认领者是线程时，先用 get_thread_status 和 list_schedules 确认它已停且没有恢复日程，才给下面的接手命令单次设置 `PANDORA_STOPPED_CLAIM=prod-claim/<版本>-<序号>`。运行中或查不清不接手。退出码 3 提示已升级成功就核对后只补结果；4 提示未确认就查原单元，续做优先，等原操作结束后重新核实。不要按认领时间强接。
+
 **兜底：接手**（值班插件为 `stuck`、`unclaimed` 开的运维项目线程）：先 `notify_user` 说哪一版的自动交升级断了、在接手（夜里也发）。再看标签：动手升之前跑 `release.sh claim <版本> <本线程链接> --takeover` 记下接手（退出码 4 且说「正常等待」的是原升级线程记了 `release.sh wait`、还没到恢复时刻：只回一行，不接手）。之后照「在运维项目里」做时那里的第一步 `claim` 对本线程是幂等的（同一线程再认领直接成功），接着从核对生产实际版本往下走。`unclaimed` 时 `release.sh handoff`（说明写本线程链接）交出这一版，退出码 0 就自己照下面「在运维项目里」升；`stuck` 时不再打 `prod-start/`，用 `deploy.sh status` 与升级单元的结论核实生产实际版本，已升上的照实补结果标签，没升的照常升（找得到还在跑的升级线程就不并行，等它）。查出断在哪（auto-release.yml 最近的 run、交接 webhook、插件日志、发版运行的线程）就在开发项目开修复线程，写进收尾的 `notify_user`。
 
 **发版时 dev 的 CI 红了**：红的是改动线程自己推的提交，由它修（verify skill）。auto-release.yml 只记一条警告，不提醒；下面是自动发版关着时发版运行的做法。发版运行是 fresh 的、每次一个新线程，记不住上一次运行做过什么，所以「同一个提交只提醒一次」靠线程标签 `ci-red-<提交前 7 位>` 记，跨运行可见：先用 find_thread 按 `label:ci-red-<提交前 7 位>` 查，已有线程（不论是被提醒的改动线程还是 ci-triage 线程）就只回一行「仍红，在 <线程> 修」，不再发。没有时，按红的那个提交的 `Amp-Thread-ID` 找到线程，用 get_thread_status 看它：还在、没归档就发一句「<提交> 的 <workflow> 红了，发版被挡住」，再用 update_thread 给它加上这个标签（`labels.add`）；找不到线程或已归档，才用 create_thread 在开发项目开一个线程按 ci-triage skill 修，`labels` 填这个标签。

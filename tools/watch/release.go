@@ -16,6 +16,7 @@ import (
 // 仓库公开，GitHub API 不带令牌（每小时 60 次；这里 15 分钟 2 次）。
 
 var releaseVerdictRe = regexp.MustCompile(`^(none|(ready|stuck|unclaimed):[0-9A-Za-z.]{1,40})$`)
+var pullStuckRe = regexp.MustCompile(`^pandora-upgrade-[0-9]{8}T[0-9]{6}Z,(v[0-9]+\.[0-9]+\.[0-9]+),stuck$`)
 
 // 上线核验的结论（同一个 run 的「核验 <结论>」步骤），三态：none 全部核过；unverified:<版本> 有人没核验；
 // error 核验程序出错（release-watch 重试 3 次仍错），单独推 verify-error，不当成 none
@@ -92,6 +93,11 @@ func (s *store) releaseWake(now time.Time, runID int64, verdict string) string {
 		return ""
 	}
 	s.RelRun = runID
+	return s.wakeVerdict(now, verdict)
+}
+
+// 心跳与定时兜底共用结论去重，心跳不占用 run 编号。
+func (s *store) wakeVerdict(now time.Time, verdict string) string {
 	if s.RelWoken == nil {
 		s.RelWoken = map[string]time.Time{}
 	}

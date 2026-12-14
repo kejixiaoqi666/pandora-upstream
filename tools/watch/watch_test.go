@@ -670,6 +670,13 @@ func TestHeartbeatUpgradeAndFreezeWake(t *testing.T) {
 	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "")
 	step("pandora-upgrade-20261212T020000Z,v2026.12.2,ok", f1,
 		"upgrade=pandora-upgrade-20261212T020000Z,v2026.12.2,ok", "freeze="+f1)
+	step("pandora-upgrade-20261212T030000Z,v2026.12.3,stuck", "", "release=stuck:v2026.12.3")
+	step("pandora-upgrade-20261212T030000Z,v2026.12.3,stuck", "")
+	step("pandora-upgrade-20261212T040000Z,v2026.12.3,stuck", "")
+	if m.st.RelRun != 0 || m.st.releaseWake(time.Now(), 1, "stuck:v2026.12.3") != "" {
+		t.Fatal("心跳不应占用 run 或让定时兜底重复接手")
+	}
+	step("pandora-upgrade-20261212T050000Z,v2026.12.3,ok", "", "upgrade=pandora-upgrade-20261212T050000Z,v2026.12.3,ok")
 	if m.st.Checks["upgrade"] != nil || m.st.Checks["freeze"] != nil {
 		t.Fatal("upgrade and freeze must not become checks on the status page")
 	}

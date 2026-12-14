@@ -166,12 +166,37 @@ rc=0; bash "$RS" wait v7 T-00000000-0000-0000-0000-00000000000b '夜里' '+2 hou
 [ "$rc" = 1 ] && echo "PASS wait 不是认领者不能记" || { echo "FAIL wait 不是认领者：$rc $(tail -n 1 "$W/c.out")"; FAILED=1; }
 rc=0; bash "$RS" wait v7 T-00000000-0000-0000-0000-00000000000a '夜里留到 08:00' '+2 hours' >"$W/c.out" 2>&1 || rc=$?
 [ "$rc" = 0 ] && grep -q '^wait v7 ' "$W/c.out" && echo "PASS wait 认领者记等待" || { echo "FAIL wait 认领者：$rc $(tail -n 1 "$W/c.out")"; FAILED=1; }
-claim 认领不到半小时不接手 4 'T-00000000-0000-0000-0000-00000000000a' v7 T-00000000-0000-0000-0000-00000000000b --takeover
-# 把第一个认领改成一小时前的，再接手；过了观察窗口（prod-guard/）也能接手核实，但普通认领不行
-git tag -d prod-claim/v7-1 >/dev/null; git push -q origin :refs/tags/prod-claim/v7-1
-GIT_COMMITTER_DATE="$(date -d '-1 hour' -Iseconds)" git tag -a prod-claim/v7-1 -m '认领升级：T-00000000-0000-0000-0000-00000000000a' v7; git push -q origin prod-claim/v7-1
+export HOST="$W/host"
+mkdir -p "$HOST"/{run,var/lib/pandora-upgrade,opt/pandora}
+cat >"$W/bin/ssh" <<'EOF'
+#!/usr/bin/env bash
+set -eo pipefail
+[[ $1 == prod ]]; shift
+sed "s|/var/lib/pandora-|$HOST/var/lib/pandora-|g;s|/run/pandora-|$HOST/run/pandora-|g;s|/opt/pandora/|$HOST/opt/pandora/|g" | bash -c "$*"
+EOF
+printf '%s\n' '#!/bin/bash' 'if [[ -e $HOST/active ]]; then echo running; fi' >"$W/bin/systemctl"
+chmod +x "$W/bin/ssh" "$W/bin/systemctl"
+export PANDORA_STOPPED_CLAIM=prod-claim/v7-1
 claim 正常等待中不接手 4 '正常等待' v7 T-00000000-0000-0000-0000-00000000000b --takeover
 git tag -d prod-wait/v7-1 >/dev/null; git push -q origin :refs/tags/prod-wait/v7-1
+state=$HOST/var/lib/pandora-upgrade
+echo PANDORA_RELEASE_VERSION=v7 >"$HOST/opt/pandora/release.env"
+printf '%s\n' unit=pandora-upgrade-20261214T123456Z action=upgrade from=v6 to=v7 result=ok >"$state/result"
+claim 成功只补结果 3 '只补结果' v7 T-00000000-0000-0000-0000-00000000000b --takeover
+rm "$state/result"
+echo PANDORA_RELEASE_VERSION=v6 >"$HOST/opt/pandora/release.env"
+claim 状态未知 4 '未确认' v7 T-00000000-0000-0000-0000-00000000000b --takeover
+printf '%s\n' unit=pandora-upgrade-20261214T123456Z action=upgrade from=v6 to=v7 result=refused >"$state/result"
+(
+  flock -n 8
+  claim 持锁中 4 '未确认' v7 T-00000000-0000-0000-0000-00000000000b --takeover
+  [[ $FAILED == 0 ]]
+) 8>"$HOST/run/pandora-upgrade.lock"
+for flag in "$HOST/active" "$state/journal" "$state/freeze" "$state/change-in-progress"; do
+  touch "$flag"
+  claim "拒绝接手 $flag" 4 '未确认' v7 T-00000000-0000-0000-0000-00000000000b --takeover
+  rm "$flag"
+done
 git tag prod-guard/v7 v7; git push -q origin prod-guard/v7
 claim 守护期里普通认领 3 '已有结果标签 prod-guard/v7' v7 T-00000000-0000-0000-0000-00000000000c
 claim 接手 0 '^claim prod-claim/v7-2 T-00000000-0000-0000-0000-00000000000b$' v7 T-00000000-0000-0000-0000-00000000000b --takeover
