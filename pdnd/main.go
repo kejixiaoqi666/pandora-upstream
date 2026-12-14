@@ -324,7 +324,8 @@ func main() {
 	defenseConfigPath = filepath.Join(filepath.Dir(path), "defense.json")
 	accessConfigPath = filepath.Join(filepath.Dir(path), "access.json")
 	cfg.Runtime.apply(log)
-	health := openProcessHealth(filepath.Join(cfg.stateDir(), processDirName), time.Now, hostBootTime(), log)
+	_, handoff := os.LookupEnv(inheritKey) // 在 run 的 inheritListeners 清掉它之前看
+	health := openProcessHealth(filepath.Join(cfg.stateDir(), processDirName), time.Now, hostBootTime(), handoff, log)
 	err = run(cfg, log, health)
 	if errors.Is(err, errRetired) {
 		return
@@ -522,6 +523,7 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 				return err
 			}
 			log.Error("热升级取消，继续运行原版本", "err", err)
+			health.Rearm()
 			fmt.Fprintln(request, err)
 			request.Close()
 			sessCancel()

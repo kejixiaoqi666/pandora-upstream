@@ -52,11 +52,14 @@ type processHealth struct {
 	mu    sync.Mutex
 	st    processState
 	crash *os.File
+	// started 是本进程的启动时间，Rearm 用；状态目录不可用时为 0
+	started int64
 }
 
 // openProcessHealth 读上一次的结局、记下这一次启动、接上 panic 输出。状态目录写不进去只记日志：不拦进程启动。
-// boot 是本机这次开机的时间（零值 = 读不到，不按主机重启判）。
-func openProcessHealth(dir string, now func() time.Time, boot time.Time, log *slog.Logger) *processHealth {
+// boot 是本机这次开机的时间（零值 = 读不到，不按主机重启判）。handoff 表示本进程是热升级交接出来的：上一个进程这时
+// 还在跑，交接完以 errRetired 退出、不清标记，所以它的标记不是非正常退出。
+func openProcessHealth(dir string, now func() time.Time, boot time.Time, handoff bool, log *slog.Logger) *processHealth {
 	p := &processHealth{dir: dir, now: now, log: log}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		log.Warn("进程健康记录不可用", "dir", dir, "err", err)
@@ -69,6 +72,12 @@ func openProcessHealth(dir string, now func() time.Time, boot time.Time, log *sl
 	if p.st.Started != 0 {
 		crashPath := filepath.Join(dir, "crash.txt")
 		reason, detail, at := exitKilled, "", t
+		if handoff {
+			// 上一个进程正把监听交给本进程，不是被杀。它之前的非正常退出已由它自己的 Hello 报过，本进程不再报（24 小时的
+			// 次数照留），否则每次热升级都把同一次退出再报一遍。crash.txt 有内容是上一次交接失败、交接出来的进程 panic 了，照报
+			reason = ""
+			p.st.LastAt, p.st.LastReason, p.st.LastDetail = 0, "", ""
+		}
 		if b, err := readHead(crashPath, maxCrashRead); err == nil && len(b) > 0 {
 			reason, detail = exitPanic, summarizeCrash(b)
 			if fi, err := os.Stat(crashPath); err == nil {
@@ -84,6 +93,7 @@ func openProcessHealth(dir string, now func() time.Time, boot time.Time, log *sl
 		}
 	}
 	p.st.Started = t.Unix()
+	p.started = p.st.Started
 	p.save()
 	f, err := os.OpenFile(filepath.Join(dir, "crash.txt"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -139,6 +149,24 @@ func (p *processHealth) Exit(err error) {
 	if p.crash != nil {
 		_ = p.crash.Close()
 	}
+}
+
+// Rearm 在热交接失败、本进程接着服务时调（交接出来的进程已被收掉）：那个进程启动时改写了标记，带错误退出时还清掉了，
+// 重新记上本进程在跑，否则本进程之后真被杀会漏报；它记下的非正常退出照留。
+func (p *processHealth) Rearm() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.started == 0 {
+		return
+	}
+	if b, err := os.ReadFile(filepath.Join(p.dir, "state.json")); err == nil {
+		var st processState
+		if json.Unmarshal(b, &st) == nil {
+			p.st = st
+		}
+	}
+	p.st.Started = p.started
+	p.save()
 }
 
 // Hello 是这次要随 Hello 报的进程健康；会话在自己的 goroutine 里调，持锁读。

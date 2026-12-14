@@ -11,6 +11,8 @@ import (
 	"github.com/aegispanel/nodeagent/kernel"
 )
 
+const inheritKey = "PANDORA_LISTENERS"
+
 var errRetired = errors.New("已交接")
 var errNoReload = errors.New("节点热升级仅支持 Linux")
 
