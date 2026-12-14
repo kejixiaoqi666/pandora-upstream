@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -213,7 +214,8 @@ var accessConfigPath string
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "reload" {
-		if err := requestReload(); err != nil {
+		mainPID, _ := strconv.Atoi(os.Getenv("MAINPID")) // systemd 给 ExecReload 的环境变量
+		if err := requestReload(reloadPath, mainPID); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
