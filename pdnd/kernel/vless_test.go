@@ -181,6 +181,9 @@ func TestVLESSAdapterRealityXrayInterop(t *testing.T) {
 	if body[0] != vlessVersion || body[1] != 0 || !bytes.Equal(body[2:], payload) {
 		t.Fatalf("reality vless response=%q", body)
 	}
+	if !adapterBusy(adapter) {
+		t.Fatal("升级检查漏掉 REALITY 会话")
+	}
 	_ = client.Close()
 	select {
 	case <-upstreamDone:
@@ -481,6 +484,9 @@ func TestVLESSAdapterXHTTPH3PacketReconnectBridge(t *testing.T) {
 	if _, err := io.ReadFull(resp.Body, body); err != nil {
 		_ = resp.Body.Close()
 		t.Fatal(err)
+	}
+	if !adapterBusy(adapter) {
+		t.Fatal("升级检查漏掉 XHTTP H3 会话")
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || body[0] != vlessVersion || body[1] != 0 || !bytes.Equal(body[2:], payload) {

@@ -365,7 +365,7 @@ func waitLimiter(ctx context.Context, limiter *rate.Limiter, n int) error {
 		if burst > 0 && k > burst {
 			k = burst
 		}
-		if err := limiter.WaitN(ctx, k); err != nil {
+		if err := WaitSpeed(ctx, limiter, k); err != nil {
 			return err
 		}
 		n -= k

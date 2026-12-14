@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"golang.org/x/net/ipv4"
 )
 
@@ -109,9 +110,75 @@ func TestHysteria2HopReadBatchAcrossPorts(t *testing.T) {
 	}
 }
 
+func TestHysteria2HopBatchHandoff(t *testing.T) {
+	listen := func() net.PacketConn {
+		pc, err := handoff.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = pc.Close() })
+		return pc
+	}
+	main, extra := listen(), listen()
+	hop := newHysteria2HopPacketConn(main, []net.PacketConn{extra})
+	defer hop.Close()
+	old, fresh := listenLoopbackUDP(t), listenLoopbackUDP(t)
+	send := func(client *net.UDPConn, dst net.PacketConn, tag byte) {
+		if _, err := client.WriteTo([]byte{tag}, dst.LocalAddr()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readOld := func(tag byte) {
+		t.Helper()
+		_ = hop.SetReadDeadline(time.Now().Add(2 * time.Second))
+		var b [1]byte
+		n, from, err := hop.ReadFrom(b[:])
+		if err != nil || n != 1 || b[0] != tag || from.String() != old.LocalAddr().String() {
+			t.Fatalf("父代应收到旧来源 %c，收到 %q from %v: %v", tag, b, from, err)
+		}
+	}
+	send(old, main, 'A')
+	readOld('A')
+	tr, err := handoff.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Abort()
+	// 保留两个转发接收端，不依赖导出顺序。
+	var relays []net.Conn
+	for i := 1; i < len(tr.Files); i += 2 {
+		in, err := net.FileConn(tr.Files[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer in.Close()
+		relays = append(relays, in)
+	}
+	if len(relays) != 2 {
+		t.Fatalf("转发端数 %d", len(relays))
+	}
+	if err := tr.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Finish()
+	for _, dst := range []net.PacketConn{extra, main} {
+		send(fresh, dst, 'N')
+		send(old, dst, 'B')
+		readOld('B')
+	}
+	for _, in := range relays {
+		_ = in.SetReadDeadline(time.Now().Add(2 * time.Second))
+		var b [512]byte
+		n, err := in.Read(b[:])
+		if err != nil || n == 0 || b[n-1] != 'N' {
+			t.Fatalf("新来源未转发: %q %v", b[:n], err)
+		}
+	}
+}
+
 type hopSockOpts struct{ recvTOS, mtuDiscover, pktinfo, rcvbuf, sndbuf int }
 
-func readHopSockOpts(t *testing.T, conn *net.UDPConn) hopSockOpts {
+func readHopSockOpts(t *testing.T, conn syscall.Conn) hopSockOpts {
 	t.Helper()
 	raw, err := conn.SyscallConn()
 	if err != nil {
@@ -139,7 +206,7 @@ func readHopSockOpts(t *testing.T, conn *net.UDPConn) hopSockOpts {
 }
 
 // hopSocketsOf 取出 hy2 入站聚合连接下的全部 socket（主端口在前）。
-func hopSocketsOf(t *testing.T, pc net.PacketConn) []*net.UDPConn {
+func hopSocketsOf(t *testing.T, pc net.PacketConn) []hopSocket {
 	t.Helper()
 	c, ok := pc.(*hysteria2HopBatchConn)
 	if !ok {

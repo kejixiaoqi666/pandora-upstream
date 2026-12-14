@@ -55,6 +55,8 @@ type NativeCore struct {
 	// retiredTraffic 是已退场入站（换代、删除、关停）还没交出去的流量，按 tag 记，
 	// 下一次 GetTraffic 一并取走。由 mu 保护。
 	retiredTraffic map[string][]core.UserTraffic
+	drainChange    func(string, []string, bool)
+	drainOnline    map[string]map[int64][]string
 	// limiters 按面板作用域（tag 前缀）共用的按用户限速桶：同一面板的各入站共用一份，
 	// 用户同时连多个入站也只有一个桶。由 mu 保护，见 limiter_scope.go。
 	limiters map[string]*core.SpeedLimiters
@@ -589,6 +591,7 @@ func (c *NativeCore) restoreInbound(ctx context.Context, previous *nativeInbound
 }
 
 func (c *NativeCore) DelInbound(tag string) error {
+	c.notifyDrain(tag, nil, true)
 	tagLock := c.inboundApplyLock(tag)
 	tagLock.Lock()
 	defer tagLock.Unlock()
@@ -634,6 +637,11 @@ func (c *NativeCore) AddUsers(tag string, users []core.User) error {
 }
 
 func (c *NativeCore) UpsertUsers(tag string, users []core.User) error {
+	for _, u := range users {
+		if u.SpeedLimit > 0 || u.DeviceLimit > 0 {
+			c.notifyDrain(tag, []string{u.UUID}, false)
+		}
+	}
 	in, err := c.getInbound(tag)
 	if err != nil {
 		return err
@@ -652,6 +660,7 @@ func (c *NativeCore) UpsertUsers(tag string, users []core.User) error {
 }
 
 func (c *NativeCore) DelUsers(tag string, uuids []string) error {
+	c.notifyDrain(tag, uuids, false)
 	in, err := c.getInbound(tag)
 	if err != nil {
 		return err
@@ -713,7 +722,7 @@ func (c *NativeCore) OnlineIPs(tag string) map[int64][]string {
 	if in.retired {
 		return nil
 	}
-	return in.adapter.OnlineIPs()
+	return c.mergeOnline(tag, in.adapter.OnlineIPs())
 }
 
 func (c *NativeCore) SetRouting(tag string, cfg *core.Routing) error {

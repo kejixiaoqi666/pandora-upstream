@@ -2,6 +2,7 @@ package mkcp
 
 import (
 	"fmt"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"strings"
@@ -238,7 +239,7 @@ func Listen(address string, raw map[string]any) (net.Listener, error) {
 		return nil, err
 	}
 
-	packet, err := net.ListenPacket("udp", address)
+	packet, err := handoff.ListenPacket("udp", address)
 	if err != nil {
 		return nil, err
 	}

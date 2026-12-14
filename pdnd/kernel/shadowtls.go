@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"net/netip"
@@ -89,7 +90,7 @@ func (a *shadowTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks
 	if listen == "" {
 		listen = "0.0.0.0"
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
+	ln, err := handoff.Listen("tcp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
 	if err != nil {
 		a.mu.Unlock()
 		return err
@@ -242,6 +243,12 @@ func (a *shadowTLSAdapter) UpsertUsers(users []core.User) error { return a.inner
 func (a *shadowTLSAdapter) DelUsers(ids []string) error         { return a.inner.DelUsers(ids) }
 func (a *shadowTLSAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.inner.SnapshotTraffic()
+}
+func (a *shadowTLSAdapter) deviceTracker() *onlineDevices {
+	if a.inner == nil {
+		return nil
+	}
+	return a.inner.deviceTracker()
 }
 func (a *shadowTLSAdapter) OnlineIPs() map[int64][]string { return a.inner.OnlineIPs() }
 func (a *shadowTLSAdapter) Close() error {

@@ -71,6 +71,9 @@ func runDeviceWiringUDP(t *testing.T, tc deviceUDPCase) {
 		t.Fatalf("UDP 会话：%v", err)
 	}
 	defer udp.Close()
+	if !c.UpgradeBusy() {
+		t.Fatal("已有 UDP 会话，升级检查却报告空闲")
+	}
 	var second io.Closer
 	if tc.openTCP != nil {
 		second, err = tc.openTCP(env)
@@ -435,6 +438,9 @@ func TestOnlineDevicesWiringSSUDP(t *testing.T) {
 	}
 	if cnt := ssUDPSessionCount(ss); cnt != 1 {
 		t.Fatalf("第 2 步：ssUDPSessionCount(ss)=%d，期望 1", cnt)
+	}
+	if !c.UpgradeBusy() {
+		t.Fatal("已有 SS UDP 会话，升级检查却报告空闲")
 	}
 	if live := liveSessionsOf(adapter); live != 1 {
 		t.Fatalf("第 2 步：liveSessionsOf(adapter)=%d，期望 1", live)

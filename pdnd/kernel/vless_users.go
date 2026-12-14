@@ -86,6 +86,8 @@ func (a *vlessAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.sessions.snapshot(), nil
 }
 
+func (a *vlessAdapter) deviceTracker() *onlineDevices { return &a.online }
+
 func (a *vlessAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 
 func (a *vlessAdapter) addTraffic(user core.User, upload, download int64) {

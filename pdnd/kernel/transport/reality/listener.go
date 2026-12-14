@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	ireality "github.com/aegispanel/nodeagent/internal/reality"
 )
 
@@ -150,7 +151,7 @@ func Listen(network, address string, spec ServerConfig, dial DialContext, host H
 	if err := ValidateServerConfig(spec); err != nil {
 		return nil, err
 	}
-	inner, err := net.Listen(network, address)
+	inner, err := handoff.Listen(network, address)
 	if err != nil {
 		return nil, fmt.Errorf("reality 监听 %s/%s: %w", network, address, err)
 	}

@@ -10,6 +10,9 @@ StartLimitBurst=10
 
 [Service]
 Type=simple
+NotifyAccess=main
+ExecReload=/usr/local/bin/pandora-native reload
+ExecStop=/bin/sh -c 'test "$${MAINPID:-0}" -gt 1 || exit 0; kill -TERM "$$MAINPID" || exit 0; while kill -0 "$$MAINPID" 2>/dev/null; do sleep 0.05; done'
 User=pandora
 Group=pandora
 ExecStart=/usr/local/bin/pandora-native -c /etc/pandora-native/config.json

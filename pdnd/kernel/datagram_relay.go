@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/internal/udprecv"
 
 	"github.com/sagernet/sing/common/buf"
@@ -165,16 +166,7 @@ func hy2AllowUplink(limiter *rate.Limiter, n int) bool {
 	if limiter == nil || n <= 0 {
 		return true
 	}
-	now := time.Now()
-	r := limiter.ReserveN(now, n)
-	if !r.OK() {
-		return false
-	}
-	if r.DelayFrom(now) > udpUplinkMaxDebt {
-		r.CancelAt(now)
-		return false
-	}
-	return true
+	return core.AllowSpeed(limiter, n, udpUplinkMaxDebt)
 }
 
 // hy2WaitTokens 等到用户桶里有 n 字节的令牌（下行用）；limiter 为空直接放行。一次最多等桶容量
@@ -186,7 +178,7 @@ func hy2WaitTokens(ctx context.Context, limiter *rate.Limiter, n int) bool {
 	burst := limiter.Burst()
 	for n > 0 {
 		step := min(n, burst)
-		if err := limiter.WaitN(ctx, step); err != nil {
+		if err := core.WaitSpeed(ctx, limiter, step); err != nil {
 			return false
 		}
 		n -= step

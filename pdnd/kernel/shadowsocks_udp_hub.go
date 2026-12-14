@@ -20,9 +20,15 @@ type ssUDPKey struct {
 	sid  uint64
 }
 
+type ssUDPSocket interface {
+	net.PacketConn
+	ReadFromUDPAddrPort([]byte) (int, netip.AddrPort, error)
+	WriteToUDPAddrPort([]byte, netip.AddrPort) (int, error)
+}
+
 // ssUDPHub 嵌入适配器（字段与方法被提升，a.udpMu 等写法照旧）。
 type ssUDPHub struct {
-	udpConn   *net.UDPConn                 // 入站 UDP socket，读循环与写回用
+	udpConn   ssUDPSocket                  // 入站 UDP socket，读循环与写回用
 	udpMu     sync.Mutex                   // 保护 udp、udpLive、udpClosed
 	udp       map[ssUDPKey][]*ssUDPSession // 会话表
 	udpLive   int                          // 会话总数
@@ -58,7 +64,7 @@ type ssUDPHubBinding struct {
 }
 
 // bindUDP 在 Start 里调用：记下入站 socket 与适配器的共用部件，建慢路径队列；udp 为 nil 时建表。
-func (h *ssUDPHub) bindUDP(conn *net.UDPConn, b ssUDPHubBinding) {
+func (h *ssUDPHub) bindUDP(conn ssUDPSocket, b ssUDPHubBinding) {
 	h.udpConn = conn
 	h.udpProto = b.proto
 	h.udpCtx = b.ctx

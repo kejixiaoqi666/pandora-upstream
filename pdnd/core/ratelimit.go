@@ -193,7 +193,7 @@ func SpeedLimitedCopy(dst io.Writer, src io.Reader, limiter *rate.Limiter) (int6
 		nr, readErr := src.Read(buf)
 		if nr > 0 {
 			// 先收下再等：数据已经在内核缓冲里，拖着不读只会让对端重传。
-			if waitErr := limiter.WaitN(context.Background(), nr); waitErr != nil {
+			if waitErr := WaitSpeed(context.Background(), limiter, nr); waitErr != nil {
 				return written, waitErr
 			}
 			nw, writeErr := dst.Write(buf[:nr])
@@ -238,7 +238,7 @@ func (c *SpeedLimitedConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if n > 0 {
 		// 先收下再等：数据已经在内核缓冲里，拖着不读只会让对端重传。
-		if waitErr := c.limiter.WaitN(context.Background(), n); waitErr != nil && err == nil {
+		if waitErr := WaitSpeed(context.Background(), c.limiter, n); waitErr != nil && err == nil {
 			err = waitErr
 		}
 	}
@@ -248,7 +248,7 @@ func (c *SpeedLimitedConn) Read(p []byte) (int, error) {
 func (c *SpeedLimitedConn) Write(p []byte) (int, error) {
 	// 写方向可以先等再发，不存在丢数据的问题。
 	if len(p) > 0 {
-		if err := c.limiter.WaitN(context.Background(), len(p)); err != nil {
+		if err := WaitSpeed(context.Background(), c.limiter, len(p)); err != nil {
 			return 0, err
 		}
 	}

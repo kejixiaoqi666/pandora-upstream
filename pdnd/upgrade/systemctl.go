@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"time"
 )
@@ -15,6 +16,22 @@ type ServiceManager interface {
 
 // Systemctl 调真的 systemctl。Bin 空即 "systemctl"。
 type Systemctl struct{ Bin string }
+
+// Reload 只有主进程尚未支持交接时才走一次旧式启动。交接失败禁止用 restart 兜底。
+func (s Systemctl) Reload(ctx context.Context, unit string) (bool, error) {
+	bin := s.Bin
+	if bin == "" {
+		bin = "systemctl"
+	}
+	if _, err := os.Lstat(DefaultStateParent + "/reload.sock"); os.IsNotExist(err) {
+		return false, nil
+	}
+	out, err := exec.CommandContext(ctx, bin, "reload", unit).CombinedOutput()
+	if err != nil {
+		return true, fmt.Errorf("systemctl reload: %w: %.200s", err, out)
+	}
+	return true, nil
+}
 
 // Restart：ctx 加 90 秒上限；先 `systemctl reset-failed <unit>`（结果忽略：主单元有 StartLimitBurst，
 // 崩溃循环撞了限制后不复位，restart 会被拒），再 `systemctl restart <unit>`，失败时错误里带退出原因与输出的前 200 字节。

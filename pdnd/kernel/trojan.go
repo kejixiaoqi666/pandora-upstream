@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 	"github.com/aegispanel/nodeagent/kernel/transport/mkcp"
@@ -172,7 +173,7 @@ func (a *trojanAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 		// 分片读写那些代码一行都不用改。
 		listener, err = mkcp.Listen(address, spec.Config.Raw)
 	} else {
-		listener, err = net.Listen("tcp", address)
+		listener, err = handoff.Listen("tcp", address)
 	}
 	if err != nil {
 		a.cancel()
@@ -684,6 +685,8 @@ func (a *trojanAdapter) DelUsers(ids []string) error {
 func (a *trojanAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.sessions.snapshot(), nil
 }
+
+func (a *trojanAdapter) deviceTracker() *onlineDevices { return &a.online }
 
 func (a *trojanAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 

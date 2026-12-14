@@ -1,0 +1,335 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/internal/handoff"
+	"github.com/aegispanel/nodeagent/kernel"
+	"github.com/aegispanel/nodeagent/upgrade"
+	"golang.org/x/sys/unix"
+)
+
+const reloadPath = upgrade.DefaultStateParent + "/reload.sock"
+const inheritKey = "PANDORA_LISTENERS"
+
+var errRetired = errors.New("已交接")
+
+func requestReload() error {
+	c, err := net.DialTimeout("unix", reloadPath, time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(40 * time.Second))
+	line, err := bufio.NewReader(c).ReadString('\n')
+	if err != nil {
+		return err
+	}
+	if line != "ok\n" {
+		return errors.New(line)
+	}
+	return nil
+}
+
+func waitReload(ctx context.Context, env upgradeEnv, log *slog.Logger) net.Conn {
+	if env.exe != upgrade.DefaultBinPath || os.Getenv("NOTIFY_SOCKET") == "" {
+		<-ctx.Done()
+		return nil
+	}
+	_ = os.Remove(reloadPath)
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: reloadPath, Net: "unix"})
+	if err != nil {
+		log.Error("热升级入口不可用", "err", err)
+		<-ctx.Done()
+		return nil
+	}
+	defer l.Close()
+	l.SetUnlinkOnClose(false)
+	stop := context.AfterFunc(ctx, func() { l.Close() })
+	defer stop()
+	c, err := l.Accept()
+	if err != nil {
+		<-ctx.Done()
+		return nil
+	}
+	return c
+}
+
+// 交接前只交换快照摘要。旧进程收到新进程已连上面板的确认，才停止接客。
+type channel struct {
+	net.Conn
+	detach func()
+	in     *json.Decoder
+	out    *json.Encoder
+}
+
+func control(f *os.File) (*channel, error) {
+	defer f.Close()
+	c, err := net.FileConn(f)
+	if err != nil {
+		return nil, err
+	}
+	c.SetDeadline(time.Now().Add(30 * time.Second))
+	return &channel{Conn: c, in: json.NewDecoder(c), out: json.NewEncoder(c)}, nil
+}
+func (c *channel) expect(want string) error {
+	var got string
+	if err := c.in.Decode(&got); err != nil {
+		return err
+	}
+	if got != want {
+		return errors.New("交接状态或配置名单不匹配")
+	}
+	return nil
+}
+func fingerprint(ts []*tenant) string {
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	for _, t := range ts {
+		cfg, users := t.srv.Applied()
+		enc.Encode(t.identity.ServerID())
+		enc.Encode(cfg)
+		enc.Encode(users)
+		ids := t.srv.HandoffUsers()
+		slices.Sort(ids)
+		enc.Encode(ids)
+		d, s := t.srv.HandoffLimits("")
+		enc.Encode(d)
+		enc.Encode(s)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+func inheritListeners() (*channel, error) {
+	manifest, ok := os.LookupEnv(inheritKey)
+	if !ok {
+		return nil, nil
+	}
+	os.Unsetenv(inheritKey)
+	if err := handoff.Import(manifest); err != nil {
+		return nil, err
+	}
+	return control(os.NewFile(3, "parent"))
+}
+func (c *channel) ready(ts []*tenant, k *kernel.NativeCore) error {
+	fd, err := strconv.Atoi(os.Getenv("PANDORA_QUOTA_FD"))
+	if err != nil || fd < 4 {
+		return errors.New("缺少连接名额表")
+	}
+	os.Unsetenv("PANDORA_QUOTA_FD")
+	f := os.NewFile(uintptr(fd), "quota")
+	defer f.Close()
+	devices := os.NewFile(uintptr(fd+1), "devices")
+	defer devices.Close()
+	c.detach, err = mapQuotas(k, ts, f, devices, false)
+	if err != nil {
+		return err
+	}
+	if err := handoff.Ready(); err != nil {
+		return err
+	}
+	if err := c.out.Encode(fingerprint(ts)); err != nil {
+		return err
+	}
+	return c.expect("connect")
+}
+
+type drainFrame struct {
+	Traffic map[string][]core.UserTraffic
+	Online  map[string]map[int64][]string
+	Done    bool
+}
+type change struct {
+	Tag    string
+	Remove []string
+	Stop   bool
+}
+
+func (c *channel) activate(ctx context.Context, k *kernel.NativeCore) error {
+	if err := c.out.Encode("welcome"); err != nil {
+		return err
+	}
+	if err := c.expect("commit"); err != nil {
+		return err
+	}
+	if err := handoff.Activate(); err != nil {
+		return err
+	}
+	c.SetDeadline(time.Time{})
+	k.AttachDrain(func(tag string, ids []string, stop bool) {
+		c.SetWriteDeadline(time.Now().Add(time.Second))
+		if err := c.out.Encode(change{tag, ids, stop}); err != nil {
+			c.Close()
+		}
+	})
+	go func() {
+		defer c.Close()
+		defer k.AttachDrain(nil)
+		defer c.detach()
+		for ctx.Err() == nil {
+			var frame drainFrame
+			if err := c.in.Decode(&frame); err != nil {
+				return
+			}
+			k.MergeDrain(frame.Traffic, frame.Online)
+			if frame.Done {
+				return
+			}
+		}
+	}()
+	return nil
+}
+func replaceProcess(ctx context.Context, ts []*tenant, k *kernel.NativeCore, disconnect func(), request net.Conn) error {
+	if k.Draining() {
+		return errors.New("上一代仍有连接")
+	}
+	if !ts[0].spec.Primary {
+		return errors.New("主面板身份不可用")
+	}
+	if k.HasNodeSpeedCap() {
+		return errors.New("节点限速不能跨代拆分")
+	}
+	for _, t := range ts {
+		if err := t.srv.PrepareHandoff(); err != nil {
+			return fmt.Errorf("面板 %s: %w", t.spec.Name, err)
+		}
+	}
+	tr, err := handoff.Export()
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			tr.Abort()
+		}
+	}()
+	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	child := os.NewFile(uintptr(pair[1]), "child")
+	defer child.Close()
+	c, err := control(os.NewFile(uintptr(pair[0]), "parent"))
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	cmd := exec.Command(upgrade.DefaultBinPath, os.Args[1:]...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Env = append(os.Environ(), inheritKey+"="+tr.Manifest)
+	cmd.ExtraFiles = append([]*os.File{child}, tr.Files...)
+	fd, err := unix.MemfdCreate("pdnd-quota", unix.MFD_CLOEXEC|unix.MFD_ALLOW_SEALING)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), "quota")
+	defer f.Close()
+	devFD, err := unix.MemfdCreate("pdnd-devices", unix.MFD_CLOEXEC|unix.MFD_ALLOW_SEALING)
+	if err != nil {
+		return err
+	}
+	devices := os.NewFile(uintptr(devFD), "devices")
+	defer devices.Close()
+	detach, err := mapQuotas(k, ts, f, devices, true)
+	if err != nil {
+		return err
+	}
+	defer detach()
+	cmd.Env = append(cmd.Env, fmt.Sprintf("PANDORA_QUOTA_FD=%d", 3+len(cmd.ExtraFiles)))
+	cmd.ExtraFiles = append(cmd.ExtraFiles, f, devices)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	child.Close()
+	defer func() {
+		if !committed {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+	}()
+	if err := c.expect(fingerprint(ts)); err != nil {
+		return err
+	}
+	disconnect()
+	if err := c.out.Encode("connect"); err != nil {
+		return err
+	}
+	if err := c.expect("welcome"); err != nil {
+		return err
+	}
+	notify, err := net.Dial("unixgram", os.Getenv("NOTIFY_SOCKET"))
+	if err != nil {
+		return err
+	}
+	defer notify.Close()
+	if err := tr.Commit(); err != nil {
+		return err
+	}
+	committed = true
+	if _, err := fmt.Fprintf(notify, "MAINPID=%d\n", cmd.Process.Pid); err != nil {
+		return err
+	}
+	if err := c.out.Encode("commit"); err != nil {
+		return err
+	}
+	c.SetDeadline(time.Time{})
+	fmt.Fprintln(request, "ok")
+	request.Close()
+	defer tr.Finish()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			var op change
+			if err := c.in.Decode(&op); err != nil {
+				return
+			}
+			if op.Stop {
+				_ = k.DelInbound(op.Tag)
+			} else {
+				_ = k.DelUsers(op.Tag, op.Remove)
+			}
+		}
+	}()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	idle := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return errRetired
+		case <-done:
+			return errRetired
+		case <-ticker.C:
+			if k.UpgradeBusy() {
+				idle = 0
+			} else {
+				idle++
+			}
+			frame := drainFrame{Done: idle >= 4}
+			if frame.Done {
+				frame.Traffic, _ = k.CloseAndDrainTraffic()
+			} else {
+				frame.Traffic, frame.Online = k.DrainSnapshot()
+			}
+			c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if err := c.out.Encode(frame); err != nil || frame.Done {
+				return errRetired
+			}
+		}
+	}
+}

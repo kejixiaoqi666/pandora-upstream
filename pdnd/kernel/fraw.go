@@ -13,6 +13,7 @@ import (
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/frawwire"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"github.com/pion/transport/v5"
 	"github.com/pion/transport/v5/stdnet"
@@ -104,7 +105,7 @@ func (a *frawAdapter) Start(parent context.Context, spec InboundSpec, hooks Adap
 	if host == "" {
 		host = "0.0.0.0"
 	}
-	listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(spec.Config.Port)))
+	listener, err := handoff.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(spec.Config.Port)))
 	if err != nil {
 		return err
 	}
@@ -245,6 +246,7 @@ func (a *frawAdapter) DelUsers(passwords []string) error {
 func (a *frawAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.sessions.snapshot(), nil
 }
+func (a *frawAdapter) deviceTracker() *onlineDevices   { return &a.online }
 func (a *frawAdapter) OnlineIPs() map[int64][]string   { return a.online.snapshot() }
 func (a *frawAdapter) userSessionTable() *userSessions { return &a.sessions }
 

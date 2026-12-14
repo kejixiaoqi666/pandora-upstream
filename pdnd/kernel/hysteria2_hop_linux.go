@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"golang.org/x/net/ipv4"
 )
 
@@ -39,6 +40,24 @@ const (
 
 var errHopRawIO = errors.New("hysteria2 跳跃入站不支持直接读写 fd，请走聚合连接的收发方法")
 
+type hopSocket interface {
+	net.PacketConn
+	syscall.Conn
+	SetReadBuffer(int) error
+	SetWriteBuffer(int) error
+	WriteMsgUDP([]byte, []byte, *net.UDPAddr) (int, int, error)
+	ReadBatch([]ipv4.Message, int) (int, error)
+}
+
+type hopUDP struct {
+	*net.UDPConn
+	batch *ipv4.PacketConn
+}
+
+func (u *hopUDP) ReadBatch(ms []ipv4.Message, flags int) (int, error) {
+	return u.batch.ReadBatch(ms, flags)
+}
+
 type hopBatchPacket struct {
 	buf   [hopPacketBufSize]byte
 	oob   [hopOOBSize]byte
@@ -46,29 +65,35 @@ type hopBatchPacket struct {
 	oobn  int
 	flags int
 	addr  *net.UDPAddr
-	conn  *net.UDPConn
+	conn  hopSocket
 }
 
 var hopBatchPacketPool = sync.Pool{New: func() any { return new(hopBatchPacket) }}
 
 type hysteria2HopBatchConn struct {
-	conns     []*net.UDPConn // conns[0] 是主端口
+	conns     []hopSocket // conns[0] 是主端口
 	readCh    chan *hopBatchPacket
 	done      chan struct{}
 	closeOnce sync.Once
 	deadline  hopReadDeadline
-	routes    hopRoutes[netip.AddrPort, *net.UDPConn]
+	routes    hopRoutes[netip.AddrPort, hopSocket]
 }
 
 // newHysteria2HopPacketConn 聚合主端口与跳跃端口：全是 UDP socket 时用批量实现，否则逐包。
 func newHysteria2HopPacketConn(mainConn net.PacketConn, extraConns []net.PacketConn) net.PacketConn {
-	conns := make([]*net.UDPConn, 0, 1+len(extraConns))
-	for _, pc := range append([]net.PacketConn{mainConn}, extraConns...) {
-		udp, ok := pc.(*net.UDPConn)
-		if !ok {
+	ports := append([]net.PacketConn{mainConn}, extraConns...)
+	handoff.GroupPacketFlows(ports)
+	conns := make([]hopSocket, 0, len(ports))
+	for _, pc := range ports {
+		switch s := pc.(type) {
+		case hopSocket:
+			// 必须由交接包装器读包；从 SyscallConn 重建批量读会绕过分流。
+			conns = append(conns, s)
+		case *net.UDPConn:
+			conns = append(conns, &hopUDP{s, ipv4.NewPacketConn(s)})
+		default:
 			return newHysteria2HopGenericConn(mainConn, extraConns)
 		}
-		conns = append(conns, udp)
 	}
 	c := &hysteria2HopBatchConn{
 		conns:    conns,
@@ -82,8 +107,7 @@ func newHysteria2HopPacketConn(mainConn net.PacketConn, extraConns []net.PacketC
 	return c
 }
 
-func (c *hysteria2HopBatchConn) readLoop(conn *net.UDPConn) {
-	reader := ipv4.NewPacketConn(conn)
+func (c *hysteria2HopBatchConn) readLoop(conn hopSocket) {
 	var pkts [hopReadBatchSize]*hopBatchPacket
 	ms := make([]ipv4.Message, hopReadBatchSize)
 	for i := range ms {
@@ -97,7 +121,7 @@ func (c *hysteria2HopBatchConn) readLoop(conn *net.UDPConn) {
 		}
 	}()
 	for {
-		n, err := reader.ReadBatch(ms, 0)
+		n, err := conn.ReadBatch(ms, 0)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return
@@ -194,7 +218,7 @@ func (c *hysteria2HopBatchConn) ReadFrom(b []byte) (int, net.Addr, error) {
 	return n, addr, nil
 }
 
-func (c *hysteria2HopBatchConn) route(addr *net.UDPAddr) *net.UDPConn {
+func (c *hysteria2HopBatchConn) route(addr *net.UDPAddr) hopSocket {
 	if addr != nil {
 		if conn, ok := c.routes.lookup(hopRouteKey(addr)); ok {
 			return conn
@@ -212,7 +236,7 @@ func (c *hysteria2HopBatchConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 	if !ok {
 		return c.conns[0].WriteTo(b, addr)
 	}
-	return c.route(udpAddr).WriteToUDP(b, udpAddr)
+	return c.route(udpAddr).WriteTo(b, udpAddr)
 }
 
 func (c *hysteria2HopBatchConn) SyscallConn() (syscall.RawConn, error) {
@@ -220,7 +244,7 @@ func (c *hysteria2HopBatchConn) SyscallConn() (syscall.RawConn, error) {
 }
 
 // eachConn 对每个 socket 执行 f，返回第一个错误。
-func (c *hysteria2HopBatchConn) eachConn(f func(*net.UDPConn) error) error {
+func (c *hysteria2HopBatchConn) eachConn(f func(hopSocket) error) error {
 	var firstErr error
 	for _, conn := range c.conns {
 		if err := f(conn); err != nil && firstErr == nil {
@@ -231,18 +255,18 @@ func (c *hysteria2HopBatchConn) eachConn(f func(*net.UDPConn) error) error {
 }
 
 func (c *hysteria2HopBatchConn) SetReadBuffer(bytes int) error {
-	return c.eachConn(func(conn *net.UDPConn) error { return conn.SetReadBuffer(bytes) })
+	return c.eachConn(func(conn hopSocket) error { return conn.SetReadBuffer(bytes) })
 }
 
 func (c *hysteria2HopBatchConn) SetWriteBuffer(bytes int) error {
-	return c.eachConn(func(conn *net.UDPConn) error { return conn.SetWriteBuffer(bytes) })
+	return c.eachConn(func(conn hopSocket) error { return conn.SetWriteBuffer(bytes) })
 }
 
 func (c *hysteria2HopBatchConn) Close() error {
 	var err error
 	c.closeOnce.Do(func() {
 		close(c.done)
-		err = c.eachConn(func(conn *net.UDPConn) error { return conn.Close() })
+		err = c.eachConn(func(conn hopSocket) error { return conn.Close() })
 	})
 	return err
 }
@@ -260,11 +284,11 @@ func (c *hysteria2HopBatchConn) SetReadDeadline(t time.Time) error {
 }
 
 func (c *hysteria2HopBatchConn) SetWriteDeadline(t time.Time) error {
-	return c.eachConn(func(conn *net.UDPConn) error { return conn.SetWriteDeadline(t) })
+	return c.eachConn(func(conn hopSocket) error { return conn.SetWriteDeadline(t) })
 }
 
 // hopRawConn 只开放 Control（对每个 socket 执行）；直接读写 fd 会绕过聚合与选路，一律报错。
-type hopRawConn []*net.UDPConn
+type hopRawConn []hopSocket
 
 func (r hopRawConn) Control(f func(fd uintptr)) error {
 	for _, conn := range r {

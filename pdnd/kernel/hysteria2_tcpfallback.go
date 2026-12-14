@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/hy3wire"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 )
 
@@ -100,7 +101,7 @@ func (c *hy3TCPFallbackConns) authenticated(remote net.Addr, user int) {
 
 // startTCPFallback 绑 TCP 端口、把汇聚连接交给服务端，起接客循环。失败时什么都不留。
 func (a *hysteria2Adapter) startTCPFallback(ctx context.Context, listen string, port int, stdTLS *tls.Config) error {
-	ln, err := net.Listen("tcp", net.JoinHostPort(listen, strconv.Itoa(port)))
+	ln, err := handoff.Listen("tcp", net.JoinHostPort(listen, strconv.Itoa(port)))
 	if err != nil {
 		return &PortInUseError{Port: port, L4: "tcp", Err: err}
 	}

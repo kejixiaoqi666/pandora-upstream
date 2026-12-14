@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aegispanel/nodeagent/core"
 	"github.com/sagernet/sing/common/buf"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -117,7 +118,7 @@ func (w ssUDPClientWriter) WritePacket(buffer *buf.Buffer, source M.Socksaddr) e
 	s := w.s
 	payload := buffer.Bytes()
 	if s.limiter != nil {
-		if err := s.limiter.WaitN(s.ctx, len(payload)); err != nil {
+		if err := core.WaitSpeed(s.ctx, s.limiter, len(payload)); err != nil {
 			if s.ctx.Err() != nil {
 				return s.ctx.Err()
 			}

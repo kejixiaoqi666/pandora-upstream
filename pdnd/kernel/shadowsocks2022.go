@@ -24,6 +24,7 @@ import (
 	"lukechampine.com/blake3"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 )
 
 const (
@@ -187,20 +188,20 @@ func (a *ss2022Adapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 		listenAddress = "0.0.0.0"
 	}
 	addr := net.JoinHostPort(listenAddress, strconv.Itoa(spec.Config.Port))
-	listener, err := net.Listen("tcp", addr)
+	listener, err := handoff.Listen("tcp", addr)
 	if err != nil {
 		a.cancel()
 		a.mu.Unlock()
 		return asExternalPortInUse([]portKey{{port: spec.Config.Port, l4: "tcp"}}, err)
 	}
-	packet, packetErr := net.ListenPacket("udp", addr)
+	packet, packetErr := handoff.ListenPacket("udp", addr)
 	if packetErr != nil {
 		_ = listener.Close()
 		a.cancel()
 		a.mu.Unlock()
 		return asExternalPortInUse([]portKey{{port: spec.Config.Port, l4: "udp"}}, packetErr)
 	}
-	udpConn, ok := packet.(*net.UDPConn)
+	udpConn, ok := packet.(ssUDPSocket)
 	if !ok {
 		_ = packet.Close()
 		_ = listener.Close()
@@ -349,6 +350,8 @@ func (a *ss2022Adapter) lookupUser(hash [16]byte) *ssUser {
 func (a *ss2022Adapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.sessions.snapshot(), nil
 }
+
+func (a *ss2022Adapter) deviceTracker() *onlineDevices { return &a.online }
 
 func (a *ss2022Adapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 

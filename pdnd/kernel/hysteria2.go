@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
@@ -393,7 +394,7 @@ func (a *hysteria2Adapter) Start(parent context.Context, spec InboundSpec, hooks
 	if listen == "" {
 		listen = "0.0.0.0"
 	}
-	packet, err := net.ListenPacket("udp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
+	packet, err := handoff.ListenPacket("udp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
 	if err != nil {
 		cancel()
 		return err
@@ -409,7 +410,7 @@ func (a *hysteria2Adapter) Start(parent context.Context, spec InboundSpec, hooks
 	if len(hopPorts) > 0 {
 		var extraConns []net.PacketConn
 		for _, port := range hopPorts {
-			pConn, pErr := net.ListenPacket("udp", net.JoinHostPort(listen, strconv.Itoa(port)))
+			pConn, pErr := handoff.ListenPacket("udp", net.JoinHostPort(listen, strconv.Itoa(port)))
 			if pErr != nil {
 				for _, opened := range extraConns {
 					_ = opened.Close()
@@ -586,6 +587,8 @@ func (a *hysteria2Adapter) DelUsers(ids []string) error {
 func (a *hysteria2Adapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.sessions.snapshot(), nil
 }
+
+func (a *hysteria2Adapter) deviceTracker() *onlineDevices { return &a.online }
 
 func (a *hysteria2Adapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 

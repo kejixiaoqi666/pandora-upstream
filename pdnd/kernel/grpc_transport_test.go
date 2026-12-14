@@ -135,8 +135,8 @@ func TestVLESSNativeGRPCH2CLoopback(t *testing.T) {
 	vlessHeader = append(vlessHeader, 0, vlessTCP, 0x01, 0xbb, 1, 127, 0, 0, 1)
 	go func() {
 		_ = writeCompressedGRPCFrame(pipeWriter, append(vlessHeader, payload...))
-		_ = pipeWriter.Close()
 	}()
+	defer pipeWriter.Close()
 	response, err := transport.RoundTrip(request)
 	if err != nil {
 		t.Fatal(err)
@@ -155,6 +155,9 @@ func TestVLESSNativeGRPCH2CLoopback(t *testing.T) {
 	}
 	if !bytes.Equal(append(first, second...), append([]byte{vlessVersion, 0}, payload...)) {
 		t.Fatalf("grpc vless response=%q", append(first, second...))
+	}
+	if !adapterBusy(adapter) {
+		t.Fatal("升级检查漏掉 gRPC 会话")
 	}
 }
 

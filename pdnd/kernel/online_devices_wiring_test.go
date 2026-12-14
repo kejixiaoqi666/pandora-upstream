@@ -97,6 +97,9 @@ func runDeviceWiring(t *testing.T, tc deviceWiringCase) {
 		t.Fatalf("第一条连接：%v", err)
 	}
 	defer c1.Close()
+	if !c.UpgradeBusy() {
+		t.Fatal("已有用户连接，升级检查却报告空闲")
+	}
 	c2, err := tc.open(env)
 	if err != nil {
 		t.Fatalf("同 IP 第二条连接被拒（同 IP 多连接不该额外占名额）：%v", err)

@@ -349,8 +349,20 @@ func (h *Helper) confirm(ctx context.Context, state *os.Root, rec workRecord, ru
 		return h.rollbackWith(ctx, state, rec, PhaseFailed, ReasonApplyFailed, fmt.Sprintf("写不了确认标记：%v", err), running)
 	}
 
-	if err := h.Service.Restart(ctx, h.unit()); err != nil {
-		return h.rollback(ctx, state, rec, PhaseFailed, ReasonApplyFailed, fmt.Sprintf("重启失败：%v", err))
+	var hot bool
+	if svc, ok := h.Service.(interface {
+		Reload(context.Context, string) (bool, error)
+	}); ok {
+		var err error
+		hot, err = svc.Reload(ctx, h.unit())
+		if err != nil {
+			return h.rollbackWith(ctx, state, rec, PhaseFailed, ReasonApplyFailed, err.Error(), running)
+		}
+	}
+	if !hot {
+		if err := h.Service.Restart(ctx, h.unit()); err != nil {
+			return h.rollback(ctx, state, rec, PhaseFailed, ReasonApplyFailed, fmt.Sprintf("重启失败：%v", err))
+		}
 	}
 
 	deadline := time.Unix(rec.StartedAt, 0).Add(ClampConfirm(rec.ConfirmWithinSec))

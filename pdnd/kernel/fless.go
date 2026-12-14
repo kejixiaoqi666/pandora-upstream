@@ -313,6 +313,7 @@ func (a *flessAdapter) DelUsers(passwords []string) error {
 func (a *flessAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.sessions.snapshot(), nil
 }
+func (a *flessAdapter) deviceTracker() *onlineDevices   { return &a.online }
 func (a *flessAdapter) OnlineIPs() map[int64][]string   { return a.online.snapshot() }
 func (a *flessAdapter) userSessionTable() *userSessions { return &a.sessions }
 

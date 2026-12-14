@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 	"github.com/aegispanel/nodeagent/kernel/transport/mkcp"
@@ -190,7 +191,7 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 				return fmt.Errorf("vless xhttp-h3 %w", certErr)
 			}
 		}
-		packet, listenErr := net.ListenPacket("udp", address)
+		packet, listenErr := handoff.ListenPacket("udp", address)
 		if listenErr != nil {
 			a.cancel()
 			a.mu.Unlock()
@@ -245,7 +246,7 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		// 分片读写那些代码一行都不用改。
 		listener, err = mkcp.Listen(address, spec.Config.Raw)
 	} else {
-		listener, err = net.Listen("tcp", address)
+		listener, err = handoff.Listen("tcp", address)
 	}
 	if err != nil {
 		a.cancel()

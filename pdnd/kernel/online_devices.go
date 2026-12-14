@@ -28,6 +28,13 @@ type onlineDevices struct {
 	mu sync.Mutex
 	// 用户 ID → 设备键（core.DeviceKey）→ 该设备上的在途连接数（恒 ≥ 1）
 	byUser map[int64]map[string]int
+	// 只在交接期间发布本代设备集合，引用计数和上报始终留在本地。
+	shared map[int64]deviceShare
+}
+
+type deviceShare interface {
+	claim(map[string]int, string) bool
+	release(map[string]int)
 }
 
 // enter 登记一条来自 ip 的连接。用户设了设备上限（DeviceLimit > 0）且这是一台
@@ -44,6 +51,9 @@ func (d *onlineDevices) enter(user core.User, ip string) bool {
 		return true
 	}
 	if user.DeviceLimit > 0 && len(ips) >= user.DeviceLimit {
+		return false
+	}
+	if s := d.shared[user.ID]; s != nil && !s.claim(ips, ip) {
 		return false
 	}
 	if ips == nil {
@@ -73,6 +83,9 @@ func (d *onlineDevices) leave(user core.User, ip string) {
 		return
 	}
 	delete(ips, ip)
+	if s := d.shared[user.ID]; s != nil {
+		s.release(ips)
+	}
 	if len(ips) == 0 {
 		delete(d.byUser, user.ID)
 	}

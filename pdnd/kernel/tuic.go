@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"strconv"
@@ -188,7 +189,7 @@ func (a *tuicAdapter) Start(parent context.Context, spec InboundSpec, hooks Adap
 	if listen == "" {
 		listen = "0.0.0.0"
 	}
-	packet, err := net.ListenPacket("udp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
+	packet, err := handoff.ListenPacket("udp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
 	if err != nil {
 		cancel()
 		return err
@@ -342,6 +343,8 @@ func (a *tuicAdapter) DelUsers(ids []string) error {
 func (a *tuicAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.sessions.snapshot(), nil
 }
+
+func (a *tuicAdapter) deviceTracker() *onlineDevices { return &a.online }
 
 func (a *tuicAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 

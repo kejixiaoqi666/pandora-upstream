@@ -138,6 +138,9 @@ func TestVMessNativeWebSocketLoopback(t *testing.T) {
 	if _, err := io.ReadFull(conn, got); err != nil {
 		t.Fatal(err)
 	}
+	if !adapterBusy(a) {
+		t.Fatal("升级检查漏掉 WebSocket 会话")
+	}
 	if string(got) != string(payload) {
 		t.Fatalf("echo=%q", got)
 	}

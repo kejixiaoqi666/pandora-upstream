@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"errors"
+	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"github.com/aegispanel/nodeagent/outbound"
 	"net"
@@ -25,16 +26,7 @@ func (s *ssUDPSession) allowUplink(n int) bool {
 	if s.limiter == nil {
 		return true
 	}
-	now := time.Now()
-	r := s.limiter.ReserveN(now, n)
-	if !r.OK() {
-		return false
-	}
-	if r.DelayFrom(now) > ssUDPUplinkMaxDebt {
-		r.CancelAt(now)
-		return false
-	}
-	return true
+	return core.AllowSpeed(s.limiter, n, ssUDPUplinkMaxDebt)
 }
 
 // holdDevice 确认会话占着在线设备；之前因上行空闲让出过就重新 enter。返回 false 表示占不到

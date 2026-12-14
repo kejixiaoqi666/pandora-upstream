@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
@@ -106,7 +107,7 @@ func (a *naiveAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 	if listen == "" {
 		listen = "0.0.0.0"
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
+	ln, err := handoff.Listen("tcp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
 	if err != nil {
 		a.mu.Unlock()
 		return err
@@ -321,6 +322,7 @@ func (a *naiveAdapter) DelUsers(ids []string) error {
 func (a *naiveAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.sessions.snapshot(), nil
 }
+func (a *naiveAdapter) deviceTracker() *onlineDevices { return &a.online }
 func (a *naiveAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 func (a *naiveAdapter) removeActive(conn net.Conn) {
 	a.mu.Lock()

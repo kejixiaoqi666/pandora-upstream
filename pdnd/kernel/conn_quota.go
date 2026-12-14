@@ -32,8 +32,21 @@ type connQuota struct {
 }
 
 type userConnQuota struct {
-	open  atomic.Int32
-	limit atomic.Int32 // 0 = 不限
+	mu     sync.RWMutex
+	shared *quotaSlot
+	open   atomic.Int32
+	limit  atomic.Int32 // 0 = 不限
+}
+
+type quotaSlot struct{ open, limit atomic.Int32 }
+
+func (e *userConnQuota) setLimit(n int32) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	e.limit.Store(n)
+	if e.shared != nil {
+		e.shared.limit.Store(n)
+	}
 }
 
 // entry 取用户的条目，没有就建。
@@ -55,11 +68,11 @@ func (q *connQuota) setUsers(users []core.User) {
 		limit := int32(min(max(u.ConnLimit, 0), math.MaxInt32)) //nolint:gosec // 已夹到 int32 范围
 		if limit == 0 {
 			if v, ok := q.users.Load(u.ID); ok {
-				v.(*userConnQuota).limit.Store(0)
+				v.(*userConnQuota).setLimit(0)
 			}
 			continue
 		}
-		q.entry(u.ID).limit.Store(limit)
+		q.entry(u.ID).setLimit(limit)
 	}
 }
 
@@ -70,12 +83,21 @@ func (q *connQuota) acquire(uid int64) (release func(), ok bool) {
 		return nil, true
 	}
 	e := q.entry(uid)
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	count, cap := &e.open, &e.limit
+	if e.shared != nil {
+		count, cap = &e.shared.open, &e.shared.limit
+	}
 	for {
-		n, limit := e.open.Load(), e.limit.Load()
+		n, limit := count.Load(), cap.Load()
 		if limit > 0 && n >= limit {
 			return nil, false
 		}
-		if e.open.CompareAndSwap(n, n+1) {
+		if count.CompareAndSwap(n, n+1) {
+			if e.shared != nil {
+				e.open.Add(1)
+			}
 			break
 		}
 	}
@@ -90,6 +112,8 @@ func (q *connQuota) acquire(uid int64) (release func(), ok bool) {
 // release 还一个名额。计数已是 0 还要还，说明某条路径还了两次（或没占就还）：不减成负数（负数会多放行），
 // 记一条 Debug，免得重复归还被悄悄掩盖。
 func (e *userConnQuota) release(uid int64) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
 	for {
 		n := e.open.Load()
 		if n <= 0 {
@@ -97,6 +121,9 @@ func (e *userConnQuota) release(uid int64) {
 			return
 		}
 		if e.open.CompareAndSwap(n, n-1) {
+			if e.shared != nil {
+				e.shared.open.Add(-1)
+			}
 			return
 		}
 	}

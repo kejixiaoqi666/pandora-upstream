@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 	"github.com/aegispanel/nodeagent/kernel/transport/mkcp"
@@ -190,7 +191,7 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		// Close 也关不到这个 mKCP 监听器。vless / trojan 一直是统一赋值。
 		a.listener = ln
 	} else if !strings.EqualFold(network, "xhttp-h3") {
-		ln, err = net.Listen("tcp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
+		ln, err = handoff.Listen("tcp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
 		if err != nil {
 			a.cancel()
 			a.mu.Unlock()
@@ -210,7 +211,7 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 			a.cancel()
 			return fmt.Errorf("vmess xhttp-h3 %w", certErr)
 		}
-		packet, listenErr := net.ListenPacket("udp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
+		packet, listenErr := handoff.ListenPacket("udp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
 		if listenErr != nil {
 			a.cancel()
 			return listenErr

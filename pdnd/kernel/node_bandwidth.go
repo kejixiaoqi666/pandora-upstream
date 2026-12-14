@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -73,6 +74,7 @@ type nodeBandwidth struct {
 	closeOnce sync.Once
 
 	mu     sync.Mutex
+	shared *atomic.Int64
 	tokens float64
 	// queue 是按到达顺序排队等额度的 TCP 读写（*bwTicket）；不空时 UDP 受 udpTokens 约束。
 	queue list.List
@@ -123,7 +125,7 @@ func (b *nodeBandwidth) allowPacket(n int) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.refillLocked(time.Now())
-	if b.tokens <= -b.debt || (b.udpTokens <= 0 && b.queue.Len() > 0) {
+	if b.tokens <= -b.debt || (b.udpTokens <= 0 && b.queue.Len() > 0) || b.sharedWait(n, b.debt) > 0 {
 		return false
 	}
 	b.tokens -= float64(n)
@@ -143,7 +145,7 @@ func (b *nodeBandwidth) enqueue(n int) *bwTicket {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.refillLocked(time.Now())
-	if b.queue.Len() == 0 && b.tokens >= 0 {
+	if b.queue.Len() == 0 && b.tokens >= 0 && b.sharedWait(n, 0) == 0 {
 		b.tokens -= float64(n)
 		return nil
 	}
@@ -164,6 +166,9 @@ func (b *nodeBandwidth) poll(t *bwTicket) (bool, time.Duration) {
 	}
 	b.refillLocked(time.Now())
 	if b.tokens >= 0 {
+		if wait := b.sharedWait(t.n, 0); wait > 0 {
+			return false, max(wait, time.Millisecond)
+		}
 		b.tokens -= float64(t.n)
 		b.removeLocked(t)
 		return true, 0

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
@@ -104,7 +105,7 @@ func (a *juicityAdapter) Start(parent context.Context, spec InboundSpec, hooks A
 	if listen == "" {
 		listen = "0.0.0.0"
 	}
-	packet, err := net.ListenPacket("udp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
+	packet, err := handoff.ListenPacket("udp", net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)))
 	if err != nil {
 		return err
 	}
@@ -377,6 +378,8 @@ func (a *juicityAdapter) DelUsers(ids []string) error {
 func (a *juicityAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.sessions.snapshot(), nil
 }
+
+func (a *juicityAdapter) deviceTracker() *onlineDevices { return &a.online }
 
 func (a *juicityAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 

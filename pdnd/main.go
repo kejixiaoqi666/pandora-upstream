@@ -212,6 +212,13 @@ var defenseConfigPath string
 var accessConfigPath string
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "reload" {
+		if err := requestReload(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "enroll" {
 		if err := enrollCommand(os.Args[2:], os.Stdin); err != nil {
 			fmt.Fprintln(os.Stderr, "enroll failed:", err)
@@ -319,6 +326,9 @@ func main() {
 	cfg.Runtime.apply(log)
 	health := openProcessHealth(filepath.Join(cfg.stateDir(), processDirName), time.Now, hostBootTime(), log)
 	err = run(cfg, log, health)
+	if errors.Is(err, errRetired) {
+		return
+	}
 	health.Exit(err)
 	if err != nil {
 		log.Error(err.Error())
@@ -331,6 +341,10 @@ func main() {
 // 接入多个面板时，每个面板各有身份、node.Server、会话与证书管理，共用同一个内核；只接一个面板
 // （绝大多数部署）时与多面板支持加入之前的行为完全一致：Server 直接用内核，没有 tag 前缀，日志不带 panel 字段。
 func run(cfg *config, log *slog.Logger, health *processHealth) error {
+	peer, err := inheritListeners()
+	if err != nil {
+		return err
+	}
 	tenants, err := loadTenantIdentities(cfg.panelSpecs(), log)
 	if err != nil {
 		return err
@@ -405,61 +419,128 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 		t.srv.Start()
 	}
 
-	// 会话比主循环活得久：关停时主循环先停，最后一轮流量还要经会话交给面板。
-	sessCtx, sessCancel := context.WithCancel(context.Background())
-	defer sessCancel()
-	var targets []shutdownTarget
-	for _, t := range tenants {
-		var up node.Upgrader
-		if t.spec.Primary {
-			up = upgrader
+	if peer != nil {
+		if err := peer.ready(tenants, kernel); err != nil {
+			return err
 		}
-		sess, err := panel.NewSession(panel.SessionOptions{
-			Address: t.spec.Address, Channels: t.spec.Channels, PolicyFile: t.spec.policyFile(),
-			Identity: t.identity, AgentVersion: buildVersion,
-			BinarySHA256: binSHA, BuildSerial: env.serial, LastUpgrade: t.srv.LastUpgrade,
-			Features: sessionFeatures(up), Applied: t.srv.Applied, RuleSets: t.srv.RuleSetsHave, Logger: t.log,
-			Process: health.Hello,
-		})
-		if err != nil {
-			if !multi {
+	}
+	for {
+		loopCtx, loopCancel := context.WithCancel(ctx)
+		// 会话比主循环活得久：关停时主循环先停，最后一轮流量还要经会话交给面板。
+		sessCtx, sessCancel := context.WithCancel(context.Background())
+		stopLoops := func() { loopCancel(); sessCancel() }
+		var targets []shutdownTarget
+		var startLoops []func()
+		for _, t := range tenants {
+			var up node.Upgrader
+			if t.spec.Primary {
+				up = upgrader
+			}
+			sess, err := panel.NewSession(panel.SessionOptions{
+				Address: t.spec.Address, Channels: t.spec.Channels, PolicyFile: t.spec.policyFile(),
+				Identity: t.identity, AgentVersion: buildVersion,
+				BinarySHA256: binSHA, BuildSerial: env.serial, LastUpgrade: t.srv.LastUpgrade,
+				Features: sessionFeatures(up), Applied: t.srv.Applied, RuleSets: t.srv.RuleSetsHave, Logger: t.log,
+				Process: health.Hello,
+			})
+			if err != nil {
+				if !multi || peer != nil {
+					stopLoops()
+					return err
+				}
+				t.log.Error("建立面板会话失败，这个面板不上线", "err", err)
+				continue
+			}
+			t.sessDone = make(chan struct{})
+			go func() {
+				defer close(t.sessDone)
+				// Tombstone 之后不再重连；节点端已停掉全部代理服务并清掉缓存（Server.stopAllForTombstone）。
+				_ = sess.Run(sessCtx)
+			}()
+			var first panel.Event
+			if peer != nil {
+				select {
+				case first = <-sess.Events():
+					if first.Kind != panel.EventWelcome {
+						stopLoops()
+						return errors.New("新进程未收到 Welcome")
+					}
+				case <-time.After(12 * time.Second):
+					stopLoops()
+					return errors.New("新进程连接面板超时")
+				}
+			}
+			t.loopDone = make(chan struct{})
+			startLoops = append(startLoops, func() {
+				defer close(t.loopDone)
+				if first.Welcome != nil {
+					t.srv.RunWelcomed(loopCtx, sess, first)
+				} else {
+					t.srv.Run(loopCtx, sess)
+				}
+			})
+			targets = append(targets, shutdownTarget{name: t.spec.Name, srv: t.srv, loopDone: t.loopDone, view: t.view})
+		}
+		if len(targets) == 0 {
+			stopLoops()
+			return errors.New("没有一个面板的会话建得起来")
+		}
+		// 所有面板完成握手才允许主面板确认升级，避免一部分面板先写缓存。
+		if peer != nil {
+			if err := peer.activate(ctx, kernel); err != nil {
+				stopLoops()
 				return err
 			}
-			t.log.Error("建立面板会话失败，这个面板不上线", "err", err)
-			continue
 		}
-		t.sessDone = make(chan struct{})
-		go func() {
-			defer close(t.sessDone)
-			// Tombstone 之后不再重连；节点端已停掉全部代理服务并清掉缓存（Server.stopAllForTombstone）。
-			_ = sess.Run(sessCtx)
-		}()
-		t.loopDone = make(chan struct{})
-		go func() {
-			defer close(t.loopDone)
-			t.srv.Run(ctx, sess)
-		}()
-		targets = append(targets, shutdownTarget{name: t.spec.Name, srv: t.srv, loopDone: t.loopDone, view: t.view})
-	}
-	if len(targets) == 0 {
-		return errors.New("没有一个面板的会话建得起来")
-	}
+		for _, start := range startLoops {
+			go start()
+		}
 
-	<-ctx.Done()
-	log.Info("收到退出信号，正在收尾")
-	shutdownTenants(log, kernel, targets)
-	sessCancel()
-	deadline := time.After(2 * time.Second)
-	for _, t := range tenants {
-		if t.sessDone == nil {
+		request := waitReload(ctx, env, log)
+		if request != nil {
+			loopCancel()
+			for _, target := range targets {
+				<-target.loopDone
+			}
+			err := replaceProcess(ctx, tenants, kernel, func() {
+				sessCancel()
+				for _, t := range tenants {
+					if t.sessDone != nil {
+						<-t.sessDone
+					}
+				}
+			}, request)
+			if errors.Is(err, errRetired) {
+				return err
+			}
+			log.Error("热升级取消，继续运行原版本", "err", err)
+			fmt.Fprintln(request, err)
+			request.Close()
+			sessCancel()
+			for _, t := range tenants {
+				if t.sessDone != nil {
+					<-t.sessDone
+				}
+			}
+			peer = nil
 			continue
 		}
-		select {
-		case <-t.sessDone:
-		case <-deadline:
+		log.Info("收到退出信号，正在收尾")
+		loopCancel()
+		shutdownTenants(log, kernel, targets)
+		sessCancel()
+		deadline := time.After(2 * time.Second)
+		for _, t := range tenants {
+			if t.sessDone == nil {
+				continue
+			}
+			select {
+			case <-t.sessDone:
+			case <-deadline:
+			}
 		}
+		return nil
 	}
-	return nil
 }
 
 // binarySHA256 是本进程二进制的 SHA-256（Hello 里自报，面板据此提示版本不一致）；读不到返回空串。

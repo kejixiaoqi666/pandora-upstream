@@ -388,6 +388,7 @@ func assertUnitsEqual(t *testing.T, script, packaged string) {
 // 安装器写的主 unit 与发布包里的 pdnd/release/pandora-native.service 逐行一致（顺序不计）。
 func TestInstallScriptUnitMatchesPackaged(t *testing.T) {
 	unit := strings.NewReplacer(
+		`\$`, `$`, // 未引用的 heredoc 由 shell 先解一层转义。
 		"${INSTALL_DIR}", "/usr/local/bin",
 		"${SERVICE}", "pandora-native",
 		"${CONFIG_DIR}", "/etc/pandora-native",

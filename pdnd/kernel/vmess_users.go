@@ -97,6 +97,8 @@ func (a *vmessAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.sessions.snapshot(), nil
 }
 
+func (a *vmessAdapter) deviceTracker() *onlineDevices { return &a.online }
+
 func (a *vmessAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 
 func (a *vmessAdapter) addTraffic(u core.User, up, down int64) {

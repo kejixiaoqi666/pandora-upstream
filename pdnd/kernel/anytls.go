@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
@@ -201,7 +202,7 @@ func (a *anyTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 		listener = realityListener
 	} else {
 		var listenErr error
-		listener, listenErr = net.Listen("tcp", address)
+		listener, listenErr = handoff.Listen("tcp", address)
 		if listenErr != nil {
 			cancel()
 			return listenErr
@@ -359,6 +360,8 @@ func (a *anyTLSAdapter) DelUsers(ids []string) error {
 func (a *anyTLSAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.sessions.snapshot(), nil
 }
+
+func (a *anyTLSAdapter) deviceTracker() *onlineDevices { return &a.online }
 
 func (a *anyTLSAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 

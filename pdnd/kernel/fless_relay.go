@@ -6,6 +6,7 @@ import (
 	"net/netip"
 
 	"github.com/aegispanel/nodeagent/flesswire"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 )
 
 // 调用方持有适配器锁；失败由startListeners统一关闭本次已经创建的资源。
@@ -27,7 +28,7 @@ func (a *flessAdapter) setupFlessRelay(ctx context.Context, scope [16]byte, cfg 
 	if err != nil {
 		return err
 	}
-	a.relayListener, err = net.Listen("tcp", cfg.Address)
+	a.relayListener, err = handoff.Listen("tcp", cfg.Address)
 	if err != nil {
 		endpoint, _ := netip.ParseAddrPort(cfg.Address)
 		return asExternalPortInUse([]portKey{{port: int(endpoint.Port()), l4: "tcp"}}, err)

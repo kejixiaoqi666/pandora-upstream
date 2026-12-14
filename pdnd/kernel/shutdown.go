@@ -97,6 +97,50 @@ func stopAcceptingAll(inbounds map[string]*nativeInbound) {
 	wg.Wait()
 }
 
+// UpgradeBusy 只取样，不关监听。多个面板共用进程，任一入站忙都要等。
+func (c *NativeCore) UpgradeBusy() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.closed || !c.started {
+		return true
+	}
+	for _, in := range c.inbounds {
+		if !in.mu.TryRLock() {
+			return true
+		}
+		busy := in.retired || adapterBusy(in.adapter)
+		in.mu.RUnlock()
+		if busy {
+			return true
+		}
+	}
+	return false
+}
+
+func adapterBusy(a Adapter) bool {
+	switch v := a.(type) {
+	case sessionTracker:
+		s := v.userSessionTable()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.live != 0 {
+			return true
+		}
+		// mux 外层已关，子流仍能持有计数器继续转发。
+		for _, counter := range s.traffic {
+			if counter.refs > 0 {
+				return true
+			}
+		}
+		return false
+	case interface{ innerAdapter() Adapter }:
+		return adapterBusy(v.innerAdapter())
+	default:
+		// 自管会话的适配器通过在线设备表报告活动。
+		return len(a.OnlineIPs()) != 0
+	}
+}
+
 // waitSessionsDrained 等所有入站的在途会话归零，最多 limit。返回剩余会话数。
 func waitSessionsDrained(inbounds map[string]*nativeInbound, limit time.Duration) int {
 	deadline := time.Now().Add(limit)

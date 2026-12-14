@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
@@ -9,6 +10,68 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/panel"
 )
+
+// PrepareHandoff 在主循环暂停后调用。未确认的报告保留在本进程，不能让新进程重新编号。
+func (s *Server) PrepareHandoff() error {
+	s.flushUsersCache()
+	if !s.traffic.empty() {
+		return errors.New("流量报告尚未确认")
+	}
+	for _, n := range s.nodes {
+		if n.usersDirty {
+			return errors.New("名单尚未落盘")
+		}
+	}
+	return nil
+}
+
+func (s *Server) HandoffLimits(prefix string) (map[string]map[int64]int, map[int64]int) {
+	devices := make(map[string]map[int64]int)
+	speeds := make(map[int64]int)
+	for _, n := range s.nodes {
+		if !n.started {
+			continue
+		}
+		tag := prefix + n.tag
+		for _, u := range n.known {
+			if u.DeviceLimit > 0 {
+				if devices[tag] == nil {
+					devices[tag] = make(map[int64]int)
+				}
+				devices[tag][u.ID] = u.DeviceLimit
+			}
+			if u.SpeedLimit > 0 {
+				speeds[u.ID] = u.SpeedLimit
+			}
+		}
+	}
+	return devices, speeds
+}
+
+// HandoffUsers 在主循环启动前或暂停后取快照。不限额用户也要迁移，升级期间可能收紧上限。
+func (s *Server) HandoffUsers() []int64 {
+	ids := make(map[int64]bool)
+	for _, n := range s.nodes {
+		for _, u := range n.known {
+			if u.ID > 0 {
+				ids[u.ID] = true
+			}
+		}
+	}
+	out := make([]int64, 0, len(ids))
+	for id := range ids {
+		out = append(out, id)
+	}
+	return out
+}
+
+// RunWelcomed 在交接成功后消费预先等到的首条 Welcome，随后恢复正常事件循环。
+func (s *Server) RunWelcomed(ctx context.Context, link Link, first panel.Event) {
+	s.link = link
+	s.runCtx = ctx
+	s.handleEvent(first)
+	s.Run(ctx, link)
+}
 
 // Start 是冷启动：在会话建立之前、主循环之前，把落盘缓存里的配置与名单装上。
 //
