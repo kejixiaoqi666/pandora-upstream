@@ -216,6 +216,33 @@ func TestDecideSkipsSharedExitsExemptAndAuthenticatedPG(t *testing.T) {
 	}
 }
 
+// 中转出口：24 小时画像窗口里只有认证失败（像爆破），但 3 天前认证成功过，不自动封；8 天前的成功不算。
+func TestDecideSkipsRecentlyAuthenticatedRelayPG(t *testing.T) {
+	svc, e, ctx, _ := newRulesEnv(t)
+	srv := seedTrafficServer(t, ctx, e)
+	now := svc.now()
+	seedScan(t, e, ctx, now, srv, "203.0.113.20", 100) // 3 天前成功过
+	seedScan(t, e, ctx, now, srv, "203.0.113.21", 100) // 8 天前成功过
+	// ç»åå¯¹ 30 å¤©åè®¤è¯æåè¿çæ¥æºåªæ£ 60 åï¼åå ä¸å°æ¶ SYN æ«æï¼ä¸¤ä¸ªæ¥æºæ£ååä»å¨ severeï¼åçº¿ä¸ä¸­è½¬åºå£è¢«å°æ¶çç»åä¸è´ã
+	for src, ago := range map[string]time.Duration{"203.0.113.20": 72 * time.Hour, "203.0.113.21": 8 * 24 * time.Hour} {
+		e.mustExec(t, ctx, `INSERT INTO node_defense_hourly (hour_start, server_id, source, scenario, event_count, max_level)
+			VALUES (date_trunc('hour', ?::timestamptz), ?, ?, 11, 50, 2)`, now, srv, src)
+		e.mustExec(t, ctx, `INSERT INTO node_defense_hourly (hour_start, server_id, source, scenario, event_count, max_level, authenticated)
+			VALUES (date_trunc('hour', ?::timestamptz), ?, ?, 6, 1, 0, true)`, now.Add(-ago), srv, src)
+	}
+	res, err := svc.DecideDefense(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Blocked != 1 || res.Trusted != 1 {
+		t.Fatalf("%+v", res)
+	}
+	var p string
+	if err := e.row(ctx, `SELECT prefix::text FROM node_defense_rules WHERE origin = 'auto'`).Scan(&p); err != nil || p != "203.0.113.21/32" {
+		t.Fatalf("只该封 8 天前成功过的那个：%q %v", p, err)
+	}
+}
+
 func TestDecideRespectsSwitchesPG(t *testing.T) {
 	svc, e, ctx, _ := newRulesEnv(t)
 	srv := seedTrafficServer(t, ctx, e)

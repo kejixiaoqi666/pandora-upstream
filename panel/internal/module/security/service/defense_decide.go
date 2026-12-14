@@ -5,7 +5,7 @@ package service
 //
 // 边界：
 //   - 总开关或 L4 开关是 off 时整个引擎不跑（off 就是真的 off）；
-//   - 与豁免重叠的来源不建规则；共享出口类网络（运营商、移动、教育网）不自动处置；
+//   - 与豁免重叠的来源不建规则；近 7 天在任一节点认证成功过的来源（多半是中转出口）不建规则；共享出口类网络（运营商、移动、教育网）不自动处置；
 //   - 一轮最多新建 decideMaxNew 条，在途规则总数不超过 DefenseRuleMax，两道上限都是防止评分误差被放大成大面积封禁；
 //   - 自动规则不带操作者，来源标「auto」，证据是画像里分数最高的几项。
 
@@ -35,6 +35,9 @@ const (
 	decideMaxNew    = 50
 	decideStrikeAge = 30 * 24 * time.Hour
 	decideEvidence  = 6 // 规则里留几条证据
+	// decideTrustAge 内在任一节点认证成功过的来源不自动封，只留给人看。中转出口（背后是大量真用户）
+	// 只在恰好有事件的那一小时留下成功记录，24 小时画像窗口一滑过就会被当成陌生来源误封。
+	decideTrustAge = 7 * 24 * time.Hour
 )
 
 // DecideResult 是一轮决策的统计。
@@ -45,6 +48,7 @@ type DecideResult struct {
 	Proposed   int // 新提议的 L5
 	Exempt     int // 因为豁免而跳过
 	Existing   int // 已经有在途规则
+	Trusted    int // 画像窗口外、decideTrustAge 内认证成功过，不自动封
 	Shared     int // 共享出口类网络，只留给人看
 	Capped     int // 超过本轮或总量上限而没处理
 }
@@ -102,6 +106,10 @@ func (s *Service) DecideDefense(ctx context.Context) (DecideResult, error) {
 	if len(srcs) == 0 {
 		return res, nil
 	}
+	trusted, err := s.repo.DefenseAuthenticatedSources(ctx, now.Add(-decideTrustAge), srcs)
+	if err != nil {
+		return res, err
+	}
 	profiles := s.ProfileSources(ctx, srcs)
 	sort.SliceStable(srcs, func(i, j int) bool { return profiles[srcs[i]].Score > profiles[srcs[j]].Score })
 	live, err := s.countLiveRules(ctx, now)
@@ -111,6 +119,10 @@ func (s *Service) DecideDefense(ctx context.Context) (DecideResult, error) {
 	for _, raw := range srcs {
 		prof, ok := profiles[raw]
 		if !ok || prof.Band != defprofile.AutoBand {
+			continue
+		}
+		if trusted[raw] {
+			res.Trusted++
 			continue
 		}
 		addr, err := netip.ParseAddr(trimSlash64(raw))

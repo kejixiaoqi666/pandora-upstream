@@ -303,6 +303,24 @@ func (r *Repo) DefenseStrangerSources(ctx context.Context, since time.Time, topN
 	return out, err
 }
 
+// DefenseAuthenticatedSources 从 sources 里挑出 since 之后在任一节点认证成功过的来源。
+// 决策引擎用它看比画像窗口更长的历史：中转出口背后是大量真用户，成功记录只在恰好同一小时有事件时才留下，
+// 画像窗口一滑过最后那条成功记录，整台中转就会被当成陌生来源。
+func (r *Repo) DefenseAuthenticatedSources(ctx context.Context, since time.Time, sources []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(sources) == 0 {
+		return out, nil
+	}
+	var rows []string
+	err := r.d.Conn(ctx).Raw(`
+		SELECT DISTINCT host(source) FROM node_defense_hourly
+		 WHERE hour_start >= ? AND authenticated AND host(source) IN ?`, since, sources).Scan(&rows).Error
+	for _, s := range rows {
+		out[s] = true
+	}
+	return out, err
+}
+
 // DefenseOverview 是总览页要的全部读数。
 type DefenseOverview struct {
 	Totals    DefenseTotalsRow
