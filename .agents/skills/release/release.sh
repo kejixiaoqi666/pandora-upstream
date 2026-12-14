@@ -537,6 +537,18 @@ owners_of() {
   git log -1 --format='%(trailers:key=Amp-Thread-ID,valueonly)' "$1" | grep -oE "$TID_RE" | head -n 1 || true
   git for-each-ref --sort=creatordate --format='%(refname:strip=4)' "refs/tags/track/${1:0:12}/" | grep -xE "$TID_RE" || true
 }
+
+# 节点按实际发布轮次交接，不改同一提交的面板负责人。旧轮次没有交接记录，沿用提交负责人。
+verification_owner() {
+  local ref subject
+  if [ "$2" = pdnd ]; then
+    ref="refs/tags/node/$3"
+    if ! git show-ref --verify --quiet "$ref"; then ref="refs/tags/node-failed/$3"; fi
+    subject=$(git for-each-ref --format='%(contents:subject)' "$ref") || return 1
+    if [[ $subject =~ ^节点验收：($TID_RE)$ ]]; then echo "${BASH_REMATCH[1]}"; return; fi
+  fi
+  owners_of "$1" | tail -1
+}
 # 这个提交改了进发布包、会改变线上行为的东西（口径同 plan 的 NO_RELEASE_PATHS）
 shipped_paths() {
   local commit="$1"; shift
@@ -627,7 +639,7 @@ gaps_in() {
     case "$st" in ok|no-traffic) continue ;; esac
     (( ct >= CHECK_V2_SINCE )) || ! legacy_ok "$c" || continue
     st="${st:-missing}"
-    o="$(owners_of "$c" | tail -n 1)"
+    o="$(verification_owner "$c" "$obj" "$to")" || return 1
     echo "$to ${c:0:12} $obj $st ${o:--}"; found=1
   done
 }
@@ -820,7 +832,7 @@ sample_waits() {
     if [ -z "${1:-}" ]; then
       echo "${id:0:16}.${key#sample-}.$at"
     elif [ "${id:0:16}" = "$1" ]; then
-      owner=$(owners_of "$short" | tail -1)
+      owner=$(verification_owner "$short" "$obj" "$ver")
       echo "$ver $short $obj sample.$1 ${owner:--}"
     fi
   done <<<"$rows"
@@ -873,7 +885,7 @@ pending() {
         at=$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$tag")
         (( now - at >= VERIFY_AFTER )) || continue
       fi
-      owner=$(owners_of "$c" | tail -1)
+      owner=$(verification_owner "$c" "$obj" "$v")
       echo "$v $short $obj $state ${owner:--}"
     done
   done <<<"$entries"

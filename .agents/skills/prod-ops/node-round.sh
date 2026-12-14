@@ -4,19 +4,18 @@
 # 它起的临时定时器 pandora-node-gate.timer 每分钟跑一次 `node-round.sh tick`。下发经本机运维套接字（/opt/pandora/bin/pandora
 # fleet，不用后台账号；没有这个程序时只取样、判，不推进）。面板机上不一定有 jq：只用 bash、awk、curl 与 psql.sh。
 #
-#   node-round.sh tick                              每分钟一次（定时器调）：取样；没有轮次时看要不要开轮（发布包里的节点端有在线
-#                                                   服务器可升、08:00 到 22:40、面板的变更没在进行、这个序号没失败过；升过一轮的
-#                                                   只补升这个序号还没发过的在线可升服务器）；轮次进行中跑健康闸，再推进一步（见下面「推进」）
+#   node-round.sh tick                              每分钟取样。没有轮次时只补升已明确全量发布且清单未变的节点版本；
+#                                                   轮次进行中跑健康闸，再推进一步（见下面「推进」）
 #   node-round.sh lease <kind> <分钟> <版本> <线程>   写变更标记（/var/lib/pandora-upgrade/change-in-progress）；
 #                                                   别的变更没到期时退出码 6（忙）。kind 只认 node-wave
 #   node-round.sh unlease                           删掉 node-wave 的变更标记（别的 kind 不动）
-#   node-round.sh start <线程> [--retry <为什么>]    开一轮：锁定 /opt/pandora/pdnd-dist（拷进轮次目录），记版本与发版序号。
+#   node-round.sh publish start <线程> --pin <版本> <序号> <清单 sha256> [--retry <为什么>] [--skip-ids …] [--unpause]
+#                                                   开一轮：锁定 /opt/pandora/pdnd-dist（拷进轮次目录），记版本与发版序号。
 #                                                   不要求攒历史取样（退出码 7 不再出现，调用方的分支留着无害）。
 #                                                   已有一轮、这个序号失败过两次：退出码 1；失败过一次要带 --retry 写明
 #                                                   为什么那次不是版本的错（误判、工具问题），只许重试这一次
-#   node-round.sh start <线程> [--retry <为什么>] [--pin <版本> <序号> <清单 sha256>] [--skip-ids …] [--unpause]
 #                                                   （选项见 parse_opts；--pin 是 prod-upgrade.sh 锁定的版本，不同退出码 8）
-#   node-round.sh manual <线程> <版本> <序号> <清单 sha256> [--skip-ids …] [--hold-rest]  点名升级（prod-upgrade.sh apply）：服务器 id 从标准输入读，开一轮只有一步的
+#   node-round.sh publish manual <线程> <版本> <序号> <清单 sha256> [--skip-ids …] [--hold-rest]  点名升级（prod-upgrade.sh apply）：服务器 id 从标准输入读，开一轮只有一步的
 #                                                   轮次（KIND=manual），同一把锁、同一个健康闸，连续两次有效检查后收轮；发布包里的节点端与计划
 #                                                   锁定的不同退出码 8，点到暂不升名单里的退出码 1，面板升级在跑 6
 #   node-round.sh note <文字>                         给进行中的这一轮记一笔（「不归开发：<现象>」），收轮时并进 history.tsv
@@ -44,7 +43,7 @@
 #   round.env    KIND（auto|manual|catchup，旧版开的没有，按 auto）VERSION SERIAL STARTED THREAD RETRY WAVE WAVE<n>_AT WAVE<n>_DONE GREEN BAD_IDS HOLD_IDS HOLD_SAMPLE HOLD_PANEL HOLD_LOST
 #                HOLD_WAVE HOLD_WHY EXEMPT UNVERIFIED（升完 6 分钟还没有真连结果、没拦收轮的服务器）（时间都是 epoch 秒；THREAD=auto 是面板机自己开的）
 #   sent<n>.tsv  第 n 步每台的下发结果：id sent|skip|no:<原因码>（后写的算数；resume 给推进暂停的那几台补 skip）
-#   last.env     上一次收 ok 的轮次：VERSION SERIAL ENDED（healthcheck.sh 24 小时内带进心跳 round=）；idle.env 查过没有可升的序号与时刻
+#   last.env     上一次全量收 ok 的轮次：VERSION SERIAL ENDED MANIFEST_SHA（没有摘要的旧记录不授权补升）
 #   pilot-ids    固定试点，一行一个服务器 id（node-upgrade.sh 照运维项目的 NODE_PILOT_IDS 写）
 #   wave<n>      第 n 步的服务器 id；base<n>.tsv 那一步开始时全部服务器的基线
 #   gate.env     AT VERDICT（ok|hold|bad|paused|upgrading）BAD HOLD PROBLEMS GREEN（连续有效检查的次数）DUE_AT（下一步到点的时刻，空是说不准）
@@ -75,7 +74,7 @@
 # 照旧暂停：至少要有实际成功的证据才放行）。软的两项（用户、连接）要连续 10 分钟才报，
 # 两次有效检查就收轮时基本不起作用，留着给暂停、复核后拖长的轮次。
 # 下一步到点：每一步升完后连续 STEP_GREEN（2）次有效检查（每分钟一次）；DUE_AT 是这个时刻。轮次期间面板带来的更新节点端
-# 收在 pending-dist，收轮时换上、下一分钟开下一轮（包锁：一轮只升锁定的那一版）。
+# 收在 pending-dist，收轮时换上作为候选，等另一次节点计划。
 # 判坏或暂停时起 pandora-health.service。仅单台真连失败先自动复查，超时、异常扩大立即报，恢复后发心跳。
 #
 # 推进（cmd_drive，tick 判完健康闸后；判坏、暂停时不推）：开轮后马上开第 1 步（试点一台）；连续两次有效检查后开第 2 步（其余
@@ -344,7 +343,7 @@ cmd_pause() {
          chmod 0644 "$DIR/pause.env.tmp"; mv -f -- "$DIR/pause.env.tmp" "$DIR/pause.env"
          echo "节点暂停自动开轮" ;;
     clear) [ -z "$(kv "$DIR/round.env" CANCEL_WHY)" ] || die '主动收轮未完成，不能恢复放量' 3
-           rm -f -- "$DIR/pause.env"; echo "节点恢复自动开轮" ;;
+           rm -f -- "$DIR/pause.env"; echo "已解除暂停，不发布新版本" ;;
     *) die "pause set <线程> [原因] | pause clear" 64 ;;
   esac
 }
@@ -620,7 +619,7 @@ OPT_PIN='' OPT_SKIP='' OPT_HOLD='' OPT_UNPAUSE='' OPT_RETRY=''
 parse_opts() {
   while [ $# -gt 0 ]; do
     case "$1" in
-      --pin) [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] && [[ "${3:-}" =~ ^[0-9]+$ ]] && [[ "${4:-}" =~ ^[0-9a-f]{64}$ ]] || die "--pin <版本> <序号> <清单 sha256>" 64
+      --pin) [[ -z $OPT_PIN && "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] && [[ "${3:-}" =~ ^[0-9]+$ ]] && [[ "${4:-}" =~ ^[0-9a-f]{64}$ ]] || die "--pin <版本> <序号> <清单 sha256>" 64
              OPT_PIN="$2 $3 $4"; shift 4 ;;
       --skip-ids) OPT_SKIP="$(printf '%s' "${2:-}" | tr ',' '\n' | grep -E "$UUID_RE" || true)"; [ -n "$OPT_SKIP" ] || die "--skip-ids 要服务器 id" 64; shift 2 ;;
       --hold-rest) OPT_HOLD=1; shift ;;
@@ -649,13 +648,14 @@ cmd_start() {
   shift || true
   parse_opts "$@"
   [ -z "$OPT_HOLD" ] || die "start 不认 --hold-rest" 64
+  [ -n "$OPT_PIN" ] || die '全量发布须由节点计划锁定版本、序号和清单摘要' 64
   open_round "$thread" auto "$OPT_RETRY" $OPT_PIN
 }
 
 # manual <线程> <版本> <发版序号> <清单 sha256>：点名升级（prod-upgrade.sh apply），服务器 id 从标准输入读（至多 50 台）。
 # 与自动的轮次同一套：同一把锁与变更标记、锁定 pdnd-dist、tick 下发并等结局、健康闸判，只有一步，升完连续两次有效检查后收轮。
 # 面板发布包里的节点端与计划锁定的（版本、序号、清单摘要）不一样就退出码 8、什么都不动：不擅自换版。
-# 失败过的序号不拦（人当场点的名，计划里写明风险）；收 ok 不写 last.env（其余服务器照常由自动的轮次升）
+# 失败过的序号不拦（人当场点的名，计划里写明风险）；收 ok 不写 last.env，不授权其他机器
 cmd_manual() {
   local ids thread="${1:-}"
   [[ "${3:-}" =~ ^[0-9]+$ ]] && [[ "${4:-}" =~ ^[0-9a-f]{64}$ ]] && [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] \
@@ -673,7 +673,7 @@ cmd_manual() {
   MANUAL_IDS="$ids" open_round "$thread" manual "" $OPT_PIN
 }
 
-# open_round <线程> <auto|manual> <重试原因> [<版本> <序号> <清单 sha256>]：开一轮（锁定 pdnd-dist）。给了后三个就核对
+# open_round <线程> <auto|manual|catchup> <重试原因> <版本> <序号> <清单 sha256>：开一轮（锁定 pdnd-dist）。核对
 # 面板发布包里的节点端是不是这一版（持着两把锁、拷包之前），不是退出码 8
 open_round() {
   local thread="$1" kind="$2" retry="$3" man serial version fails sha
@@ -695,11 +695,9 @@ open_round() {
   serial="$(grep -o '"serial"[[:space:]]*:[[:space:]]*[0-9]*' "$man" | grep -o '[0-9]*$' | head -n 1)"
   version="$(grep -o '"version"[[:space:]]*:[[:space:]]*"[^"]*"' "$man" | sed 's/.*"\([^"]*\)"$/\1/' | head -n 1)"
   [ -n "$serial" ] && [ -n "$version" ] || die "读不出 pdnd-manifest.json 的 version / serial"
-  if [ -n "${4:-}" ]; then
-    sha="$(sha256sum "$man" | cut -c1-64)"
-    [ "$version $serial $sha" = "$4 $5 $6" ] \
-      || die "面板发布包里的节点端变了：计划锁定的是 $4（发版序号 $5），现在是 $version（发版序号 $serial$([ "$serial" != "$5" ] || echo '，同一份节点端源码重新编的')）。什么都没动：重新出计划确认" 8
-  fi
+  sha="$(sha256sum "$man" | cut -c1-64)"
+  [ "$version $serial $sha" = "$4 $5 $6" ] \
+    || die "面板发布包里的节点端变了：计划锁定的是 $4（发版序号 $5），现在是 $version（发版序号 $serial$([ "$serial" != "$5" ] || echo '，同一份节点端源码重新编的')）。什么都没动：重新出计划确认" 8
   fails=0
   [ ! -f "$DIR/failed-serials" ] || fails="$(awk -F '\t' -v s="$serial" '$1 == s' "$DIR/failed-serials" | wc -l)"
   if [ "$kind" = manual ]; then :
@@ -717,12 +715,12 @@ open_round() {
   [ -z "${MANUAL_IDS:-}" ] || { printf '%s\n' "$MANUAL_IDS" >"$DIR/manual-ids"; chmod 0644 "$DIR/manual-ids"; }
   # 先以「开轮没做完」暂停着写 round.env：下面的排除、暂停写完才清掉。中途失败或被打断就一直暂停（推进不发、值班看得到），
   # 不会在排除还没写进去时就升了被排除的那台
-  kv_set "$DIR/round.env" "VERSION=$version" "SERIAL=$serial" "STARTED=$(now)" "THREAD=$thread" "RETRY=$retry" "KIND=$kind" \
+  kv_set "$DIR/round.env" "VERSION=$version" "SERIAL=$serial" "MANIFEST_SHA=$sha" "STARTED=$(now)" "THREAD=$thread" "RETRY=$retry" "KIND=$kind" \
     WAVE=0 GREEN=0 BAD_IDS= HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= HOLD_LOST= HOLD_WAVE= "HOLD_WHY=推进暂停：开轮没做完（排除、暂停没写成）：查明后 round-stop 再重新出计划" EXEMPT= NOTES=
   # 附带的选项在开成之后才改（开不成就什么都没改）；仍在轮次锁里
   [ -z "$OPT_SKIP" ] || { skip_apply add "$OPT_SKIP" "$thread" "用户排除"; echo "暂不升名单：加上 $(grep -c . <<<"$OPT_SKIP") 台"; }
   [ -z "$OPT_HOLD" ] || { cmd_pause set "$thread" "点名升级，其余先不动" >/dev/null; echo "节点暂停自动开轮"; }
-  [ -z "$OPT_UNPAUSE" ] || { rm -f -- "$DIR/pause.env"; echo "节点恢复自动开轮"; }
+  [ -z "$OPT_UNPAUSE" ] || { rm -f -- "$DIR/pause.env"; echo "已解除暂停，按本次计划放量"; }
   kv_set "$DIR/round.env" HOLD_WHY=
   gate_timer_start
   if [ "$kind" = catchup ]; then
@@ -912,10 +910,13 @@ superseded() {
 
 # 核对面板安装记录。把清单、签名和两架构摘要一起锁定，中断后不能误换另一份包。
 cancel_package() {
-  local d=$1 serial=$2 pending arch digest
+  local d=$1 serial=$2 pending arch digest expected
   pending="$(manifest "$d")" || die '读不出候选包' 3
-  [ "${pending%%$'\t'*}" -gt "$serial" ] && [ "${pending#*$'\t'}" = "$(kv "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)" ] &&
-    [ -s "$d/pdnd-manifest.json.sig" ] || die '候选包未更新、与面板版本不符或缺签名' 3
+  expected="$(kv "$INSTALL_DIR/release.env" PANDORA_NODE_VERSION)"
+  # 旧包只记面板版本，当时两者同版。
+  [ -n "$expected" ] || expected="$(kv "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)"
+  [ "${pending%%$'\t'*}" -gt "$serial" ] && [ "${pending#*$'\t'}" = "$expected" ] &&
+    [ -s "$d/pdnd-manifest.json.sig" ] || die '候选包未更新、与安装记录不符或缺签名' 3
   for arch in amd64 arm64; do
     digest="$(kv "$INSTALL_DIR/release.env" "PANDORA_NATIVE_ARTIFACT_${arch^^}_SHA256")"
     [[ $digest =~ ^[a-f0-9]{64}$ ]] && printf '%s  %s\n' "$digest" "$d/pandora-native-linux-$arch" | sha256sum --status -c - || die "候选包 $arch 摘要不符" 3
@@ -1042,9 +1043,9 @@ finish_round() {
     chmod 0644 "$hist.tmp"; mv -f -- "$hist.tmp" "$hist"
   fi
   # 升过的一轮收 ok：记下版本与时刻，healthcheck.sh 的心跳带上 round=<版本>（24 小时内），探测站推一次「收轮」叫人通知。
-  # 点名升级不记：只升了点到的几台，这个序号其余的服务器照常由自动的轮次升
+  # 只有全量计划授权同一份清单的后续补升。用轮次锁定的摘要，不能读刚换上的候选包。
   if [ "$how" = ok ] && [ "$(kv "$DIR/round.env" WAVE)" != 0 ] && { [ -z "$(kv "$DIR/round.env" KIND)" ] || [ "$(kv "$DIR/round.env" KIND)" = auto ]; }; then
-    printf 'VERSION=%s\nSERIAL=%s\nENDED=%s\n' "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" SERIAL)" "$(now)" >"$DIR/last.env.tmp"
+    printf 'VERSION=%s\nSERIAL=%s\nENDED=%s\nMANIFEST_SHA=%s\n' "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" SERIAL)" "$(now)" "$(kv "$DIR/round.env" MANIFEST_SHA)" >"$DIR/last.env.tmp"
     chmod 0644 "$DIR/last.env.tmp"; mv -f -- "$DIR/last.env.tmp" "$DIR/last.env"
   fi
   rm -f -- "$DIR/round.env" "$DIR/gate.env" "$DIR/strikes.tsv" "$DIR/probe-names.tsv" "$DIR/probe.tsv" "$DIR"/probe-before[0-9]*.tsv "$DIR/manual-ids"
@@ -1122,9 +1123,6 @@ manifest() {
 # 暂不升名单里的不算
 candidates() { awk -F '\t' -v v="$1" '$3 == "online" && $7 == "available" && $8 == v && $5 + 0 > 0 { print $1 }' "$DIR/.servers" | skip_filter; }
 
-# 没有轮次时：发布包里的节点端有服务器可升就开一轮（夜里等；面板的变更没完由 cmd_start 拒，下一分钟再试）。
-# 失败过的序号不自己开（失败一次的由值班查明后 round-start --retry，两次的等新版）；这个序号已经升过一轮的不再开
-# （之后上线的服务器等下一个节点端版本，或接入时就装当前版）；查过没有可升的，同一个序号一小时内不再查
 #--- 轮次脚本随面板发布包走（审查第三批：开轮前的就绪条件）---
 # 面板发布包带 deploy/node-round.sh 与它的来历 deploy/node-round.src（prod-ops push-tool.sh 的 .src 同一格式：
 # 「检出 HEAD 的提交时间 提交号 文件 sha256」）。本脚本（工具目录里那份，来历 <本脚本>.src）比包里的旧就是没就绪：
@@ -1157,20 +1155,15 @@ script_sync() {
   )
 }
 
-auto_start() {
+maybe_catchup() {
   [ -x "$PANDORA" ] && daytime && [ ! -f "$DIR/pause.env" ] || return 0
-  local m serial version rc=0 out
-  m="$(manifest)" || return 0
-  serial="${m%%$'\t'*}" version="${m#*$'\t'}"
+  local last="$DIR/last.env" serial version sha
+  sha="$(kv "$last" MANIFEST_SHA)"
+  [[ $sha =~ ^[a-f0-9]{64}$ ]] || return 0
+  serial="$(kv "$last" SERIAL)"; version="$(kv "$last" VERSION)"
+  [ "$(manifest)" = "$serial"$'\t'"$version" ] && [ "$(sha256sum "$INSTALL_DIR/pdnd-dist/pdnd-manifest.json" | cut -c1-64)" = "$sha" ] || return 0
   [ ! -f "$DIR/failed-serials" ] || ! awk -F '\t' -v s="$serial" '$1 == s { f = 1 } END { exit !f }' "$DIR/failed-serials" || return 0
-  # 这个序号升过一轮了：只看有没有恢复了、重新上线的要补升
-  if [ "$(kv "$DIR/last.env" SERIAL)" = "$serial" ]; then catchup_start "$version" "$serial"; return 0; fi
-  if [ "$(kv "$DIR/idle.env" SERIAL)" = "$serial" ] && [ $(( $(now) - $(kv "$DIR/idle.env" AT) )) -lt 3600 ]; then return 0; fi
-  fleet_servers || return 0
-  if [ -z "$(candidates "$version")" ]; then kv_set "$DIR/idle.env" "SERIAL=$serial" "AT=$(now)"; return 0; fi
-  out="$(cmd_start auto 2>&1)" || rc=$?
-  # 面板的变更没完（6）是等，不打
-  [ "$rc" = 6 ] || echo "推进：${out:-开轮退出码 $rc}"
+  catchup_start "$version" "$serial" "$sha"
 }
 
 # attempted <序号>：这个序号的各轮里发过升级的服务器（history.tsv：第 8 列名单减去第 13 列「没升」；没有第 13 列的旧记录
@@ -1182,7 +1175,7 @@ attempted() {
     n = split($8, a, ","); for (i = 1; i <= n; i++) if (a[i] != "" && !(a[i] in nu)) print a[i] }' "$DIR/history.tsv" | sort -u
 }
 
-# catchup_start <版本> <序号>：这个序号的轮次收过之后，在线、可升、不在暂不升名单里、这个序号还没发过的服务器（自动放开的、
+# catchup_start <版本> <序号> <清单摘要>：这个序号的轮次收过之后，在线、可升、不在暂不升名单里、这个序号还没发过的服务器（自动放开的、
 # 收轮以后才上线的）开一次补升；没有就等下一分钟。catchup-ids 只留着给 status 看，已是这一版的移出
 catchup_start() {
   local ids rc=0 out
@@ -1195,7 +1188,7 @@ catchup_start() {
     mv -f -- "$DIR/catchup-ids.tmp" "$DIR/catchup-ids"
   fi
   [ -n "$ids" ] || return 0
-  out="$(MANUAL_IDS="$ids" open_round auto catchup "" 2>&1)" || rc=$?
+  out="$(MANUAL_IDS="$ids" open_round auto catchup "" "$1" "$2" "$3" 2>&1)" || rc=$?
   if [ "$rc" = 0 ] && [ -f "$DIR/catchup-ids" ]; then
     grep -vxF -f <(printf '%s\n' "$ids") "$DIR/catchup-ids" >"$DIR/catchup-ids.tmp" || true
     mv -f -- "$DIR/catchup-ids.tmp" "$DIR/catchup-ids"
@@ -1573,7 +1566,7 @@ cmd_tick() {
       return 0
     fi
     # 退回的还没核对完不开新的一轮
-    [ -s "$DIR/revert.tsv" ] || { auto_start || echo "推进：开轮出错"; }
+    [ -s "$DIR/revert.tsv" ] || { maybe_catchup || echo "推进：补升出错"; }
     return 0
   fi
   ! old_round || return 0
@@ -1838,6 +1831,7 @@ cmd_tick() {
 
 cmd_status() {
   local last
+  echo RELEASE_MODE=explicit
   install -d -m 0755 "$DIR" "$SAMPLES"
   last="$(ls "$SAMPLES" 2>/dev/null | sed -n 's/^h\([0-9]*\)\.tsv$/\1/p' | sort -n | tail -n 1)"
   [ -z "$last" ] || last="$(tail -n 1 "$SAMPLES/h$last.tsv" | cut -f1)"
@@ -1893,8 +1887,14 @@ case "${1:-}" in
   tick | gate) cmd_tick ;;
   lease) shift; cmd_lease "$@" ;;
   unlease) cmd_unlease ;;
-  start) shift; cmd_start "$@" ;;
-  manual) shift; cmd_manual "$@" ;;
+  # 旧入口的 resume 能从暂停推导出锁版全量计划。双向拒绝混用，不能只看有没有 --pin。
+  publish)
+    case "${2:-}" in
+      start) shift 2; cmd_start "$@" ;;
+      manual) shift 2; cmd_manual "$@" ;;
+      *) die 'publish start | manual' 64 ;;
+    esac ;;
+  start|manual) die '旧版节点计划已失效，请更新 prod-upgrade.sh 并重新出计划' 64 ;;
   note) shift; cmd_note "$@" ;;
   pause) shift; cmd_pause "$@" ;;
   skip) shift; cmd_skip "$@" ;;

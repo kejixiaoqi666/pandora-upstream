@@ -10,9 +10,8 @@
 #                                           上节点机按 RUNBOOK 17.3 装回 .prev（root 口令取 secret NODE_SSH_PASSWORD），这一路一个服务器 id
 #                                           下有几台机器时只回退主机器（面板只记了它的地址），其余几台交人（退出码 3）。
 #                                           节点机上只在 .prev 的摘要等于目标时才装（通道退回过一次后 .prev 是换下来的坏版，不盲装）
-#   node-upgrade.sh round-start [--retry <为什么>]  手动开一轮：这个版本失败过一次、查明那次不是版本的错（误判、工具问题）时带
-#                                           --retry 写明原因，只许重试一次（平时面板机自己开轮，失败过的版本不自己开）
-#   node-upgrade.sh round-status            轮次与推进；节点定时器没了（面板机重启过）或是旧版起的就重新起
+#   开轮和重试只走 prod-upgrade.sh plan nodes 和 apply，锁定版本、序号和清单摘要。
+#   node-upgrade.sh round-status            轮次与推进；仅在支持显式发布的脚本上恢复节点定时器
 #   node-upgrade.sh round-resume [--note '<不归开发：现象>'] [服务器 id…]
 #                                           复核过暂停（hold）不是版本的错：解除暂停，面板机接着推进（健康闸暂停的那几台这一轮
 #                                           不再判影响用户的两项；推进暂停里没下发、没升成、等不到结局的那几台这一步不再等）。
@@ -24,7 +23,7 @@
 #
 # 退出码：0 正常；1 出错（参数、连不上、接口报错）；
 # 3 要处理（回退没成、多机服务器只回退了主机器、轮次判坏或暂停）；4 脚本登不进后台（两步验证、人机验证、账号口令不对、被拦）：
-# 停下问 xiaobai，不绕过（登录被限频 429 是 1，过 15 分钟再跑）；7 旧版节点脚本取样不足。
+# 停下问 xiaobai，不绕过（登录被限频 429 是 1，过 15 分钟再跑）；64 用法。
 #
 # 先跑 connect.sh（root）。后台账号取 secret PROD_ADMIN_EMAIL、PROD_ADMIN_PASSWORD：经环境交给 jq 拼请求体，经 ssh 的标准输入
 # 交给面板机上的 curl --config -，不进任何命令行参数；用完登出。回退的事实（二进制摘要）记在 PANDORA_NODE_UPGRADE_STATE
@@ -327,35 +326,23 @@ round_sh() { ssh prod "bash $tool/node-round.sh $*"; }
 load_round() {
   local out k v
   R=()
-  out="$(round_sh status)" || die "读不出轮次状态（node-round.sh status）"
+  out="$(round_sh status "$@")" || die "读不出轮次状态（node-round.sh status）"
   while IFS='=' read -r k v; do [ -z "$k" ] || R[$k]="$v"; done <<<"$out"
 }
 minutes_since() { echo $(( ($(date +%s) - ${1:-0}) / 60 )); }
 
 bj() { TZ=Asia/Shanghai date -d "@$1" '+%m-%d %H:%M'; }
 
-# 手动开一轮：失败过一次的版本查明是误判或工具问题后带 --retry 重试（平时面板机自己开轮，见 node-round.sh 的推进）
-cmd_round_start() {
-  local retry="" rc=0
-  if [ "${1:-}" = --retry ]; then
-    retry="${2:-}"; [ -n "$retry" ] || die "--retry 要写明上一次为什么不是版本的错" 64
-  fi
-  load_round
-  [ "${R[ROUND]:-}" = none ] || die "已有一轮在进行（${R[VERSION]:-?}，第 ${R[WAVE]:-?} 步）：面板机在推进，round-status 看"
-  if [ -n "$retry" ]; then
-    printf '%s' "$retry" | ssh prod "cat >$tool/.retry" || die "传不上重试原因"
-    round_sh start "$thread_ref" --retry '"$(cat '"$tool"'/.retry)"' || rc=$?
-  else
-    round_sh start "$thread_ref" || rc=$?
-  fi
-  [ "$rc" != 7 ] || exit 7
-  [ "$rc" = 0 ] || die "开轮失败（node-round.sh start 退出码 $rc，原因见上）"
-  say "结论：开轮${retry:+（重试）}；面板机下一分钟（北京时间 08:00 到 22:40）开第 1 步，之后自己推进，round-status 看"
-}
-
 cmd_round_status() {
-  load_round
-  [ -z "${R[LAST_VERSION]:-}" ] || printf '上一轮：节点端 %s，%s 收轮\n' "${R[LAST_VERSION]}" "$(bj "${R[LAST_ENDED]:-0}")"
+  # 旧脚本的非只读 status 会拉起可能自行开轮的定时器。
+  load_round --ro
+  if [ "${R[RELEASE_MODE]:-}" = explicit ]; then
+    push_pilot
+    load_round
+  else
+    say '轮次脚本未声明 RELEASE_MODE=explicit，只读查看，不重启定时器'
+  fi
+  [ -z "${R[LAST_VERSION]:-}" ] || printf '上次全量成功：节点端 %s，%s 收轮\n' "${R[LAST_VERSION]}" "$(bj "${R[LAST_ENDED]:-0}")"
   if [ "${R[ROUND]:-}" != active ]; then say "结论：没有在进行的轮次"; exit 0; fi
   printf '节点端 %s（发版序号 %s%s），第 %s 步，开轮 %s\n' "${R[VERSION]}" "${R[SERIAL]}" "${R[RETRY]:+，重试：${R[RETRY]}}" "${R[WAVE]}" "$(bj "${R[STARTED]}")"
   printf '本轮标识：--expect %s %s %s\n' "${R[VERSION]}" "${R[SERIAL]}" "${R[STARTED]}"
@@ -391,7 +378,7 @@ cmd_round_resume() {
 
 cmd_round_stop() {
   [ "$#" = 0 ] || die "不能经 round-stop 扩大退回范围，面板机只退确认故障的服务器" 64
-  load_round
+  load_round --ro
   [ "${R[ROUND]:-}" = active ] || { say "结论：没有在进行的轮次"; exit 0; }
   [ "${R[GATE_VERDICT]:-}" = bad ] && [ "${R[FAILED_LOGGED]:-}" = 1 ] || die "没有确认的版本故障，不退回、不收轮" 3
   say "结论：面板机已停止放量并记失败，定向退回与恢复进度看 round-status"
@@ -406,8 +393,7 @@ cmd_round_end() {
 }
 
 case "${1:-}" in
-  round-start) shift; push_pilot; cmd_round_start "$@" ;;
-  round-status) push_pilot; cmd_round_status ;;
+  round-status) cmd_round_status ;;
   round-resume) shift; push_pilot; cmd_round_resume "$@" ;;
   round-stop) shift; push_pilot; cmd_round_stop "$@" ;;
   round-end) shift; cmd_round_end "$@" ;;

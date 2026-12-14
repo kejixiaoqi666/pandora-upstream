@@ -3,7 +3,7 @@
 # 假 psql.sh），假 sleep 让面板机每次「等一会儿」就 tick 一下，不连生产。
 # 管：status 列出没升的与原因；plan nodes 按名字点名（含糊的拒绝）、--except 进暂不升名单、点到暂不升名单的阻塞、夜里阻塞；
 # 待恢复清单在 status 里列出、挡住节点计划，revert-clear 移出；apply 只认没过期、没执行过的计划，节点端与计划锁定的不同退出码 8、什么都不动；点名升级经面板机的同一个执行程序下发、
-# 逐台结果、完成以 0 返回；--hold-rest 暂停自动开轮；resume 给没升全的出接着做的计划；unskip 移出名单。
+# 逐台结果、完成以 0 返回；--hold-rest 暂停放量和补升；resume 不替人出计划；旧脚本不能执行节点计划；unskip 移出名单。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 PU="${PROD_UPGRADE_SH:-$HERE/prod-upgrade.sh}"
@@ -62,6 +62,12 @@ cat >"$W/bin/ssh" <<'EOF'
 #!/usr/bin/env bash
 while [ "${1:-}" != prod ]; do shift; done; shift
 cmd="$*"
+if [[ $cmd == *'/node-round.sh status --ro' && -n ${OLD_SCRIPT:-} ]]; then
+  echo ROUND=none
+  [ "$OLD_SCRIPT" = missing ] || echo "RELEASE_MODE=$OLD_SCRIPT"
+  exit 0
+fi
+[[ $cmd != *'/node-round.sh '* ]] || echo "$cmd" >>"$FAKE/commands"
 cmd="${cmd//\/var\/lib\/pandora-upgrade\/tool\/node-round.sh/$NR}"
 cmd="${cmd//\/var\/lib\/pandora-upgrade/$SB/var/lib/pandora-upgrade}"
 cmd="${cmd//\/opt\/pandora/$SB/opt/pandora}"
@@ -90,18 +96,44 @@ plan_id() { sed -n 's/^计划号：\(p[0-9a-f]*\).*/\1/p' "$W/out"; }
 
 fleet_state
 
+# 暂停不是全量授权。没有上一轮，哪怕全部可升也不出计划。
+printf 'PAUSE_AT=%s\n' "$NOW" >"$G/pause.env"
+run resume && [ -z "$(plan_id)" ] && [ -f "$G/pause.env" ] && ! grep -q 'plan nodes all' "$W/out" || fail '暂停不能推导出全量计划'
+rm "$G/pause.env"
+
 # 1. status：面板版本、节点按版本分组、还没升的逐台列出
 run status || fail "1: status 应正常"
 grep -q '面板：生产 v2；最新 Release v2，已是最新' "$W/out" && grep -q '还没升到 v9 的 4 台' "$W/out" && grep -q '华为曼谷（v8）：可升' "$W/out" \
   || fail "1: status 内容不对"
-grep -q '暂停：出包 照常；部署 照常；节点放量 照常' "$W/out" || fail "1: status 应列三档暂停"
+grep -q '暂停：出包 照常；部署 照常；节点放量 未暂停' "$W/out" || fail "1: status 应列三档暂停"
+grep -q '候选包' "$W/out" && grep -q '未授权补升' "$W/out" || fail '1: 没有全量成功记录不授权补升'
+printf 'VERSION=v9\nSERIAL=9\nENDED=%s\n' "$NOW" >"$G/last.env"
+run status && grep -q '未授权补升' "$W/out" || fail '1: 旧全量成功记录不能授权补升'
+sha="$(sha256sum "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" | cut -c1-64)"
+echo "MANIFEST_SHA=$sha" >>"$G/last.env"
+run status && grep -q '与上次显式全量成功的清单一致' "$W/out" || fail '1: 清单一致才授权补升'
+sed -i 's/^MANIFEST_SHA=.*/MANIFEST_SHA=invalid/' "$G/last.env"
+run status && grep -q '未授权补升' "$W/out" || fail '1: 同序号不同清单不能授权补升'
+rm "$G/last.env"
+OLD_SCRIPT=missing run status && grep -q 'RELEASE_MODE=explicit' "$W/out" || fail '1: 旧脚本仍可看状态，但要提示升级轮次脚本'
 printf 'RELEASE_PAUSED=1\nDEPLOY_PAUSED=1\n' >"$W/auto-release.env"
 run status; grep -q '暂停：出包 停着；部署 停着' "$W/out" || fail "1: 两档都停时 status 应写明"
 printf 'AUTO_RELEASE=on\n' >"$W/auto-release.env"
 
 # 2. plan nodes：名字含糊拒绝；点名三台、排除曼谷；夜里阻塞
+for scope in 台湾 all; do
+  rc=0; OLD_SCRIPT=missing run plan nodes "$scope" || rc=$?
+  [ "$rc" = 9 ] && [ -z "$(plan_id)" ] && grep -q 'RELEASE_MODE=explicit' "$W/out" || fail "2: 旧脚本不应出 $scope 计划"
+  run plan nodes "$scope" --except 曼谷 || fail "2: 新脚本应出 $scope 计划"
+  if [ "$scope" = 台湾 ]; then grep -q '不授权补升' "$W/out" || fail '2: 点名不能授权补升'; fi
+  rc=0; OLD_SCRIPT=auto run apply "$(plan_id)" || rc=$?
+  [ "$rc" = 8 ] && grep -q 'RELEASE_MODE=explicit' "$W/out" && ! grep -Eq 'node-round.sh (publish|manual|start) ' "$W/commands" \
+    && [ ! -e "$G/round.env" ] && [ ! -s "$G/skip.tsv" ] || fail "2: 换回旧轮次脚本后不能执行 $scope 计划"
+done
 rc=0; run plan nodes 家宽 || rc=$?
 [ "$rc" = 1 ] && grep -q '对上了 2 台' "$W/out" || fail "2: 含糊的名字应拒绝：$rc"
+rc=0; run plan nodes 台湾 --except 曼谷 台湾 || rc=$?
+[ "$rc" = 9 ] && grep -q '既被点名又在 --except 里' "$W/out" || fail '2: 多项排除也要检查点名冲突'
 PANDORA_RELEASE_BJ_TIME=23:10 run plan nodes 台湾 && fail "2: 夜里不该出计划" || true
 grep -q '夜里' "$W/out" && [ -z "$(plan_id)" ] || fail "2: 夜里应写明阻塞、不出计划号"
 run plan nodes 台湾 日本 香港 --except 曼谷 --hold-rest || fail "2: 点名三台应出计划"
@@ -118,15 +150,15 @@ rc=0; run apply "$P1" || rc=$?
 cp "$W/man" "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
 rc=0; run apply "$P1" || rc=$?; [ "$rc" = 1 ] && grep -q '已经执行过' "$W/out" || fail "3: 执行过的计划不能再用：$rc"
 
-# 4. 点名升级：曼谷进暂不升名单，其余暂停自动开轮，一步下发三台，逐台结果，安装完成以 0 返回
+# 4. 点名升级：曼谷进暂不升名单，暂停放量和补升，一步下发三台，逐台结果，安装完成以 0 返回
 run plan nodes 台湾 日本 香港 --except 曼谷 --hold-rest; P2="$(plan_id)"
 rc=0; run apply "$P2" || rc=$?
 [ "$rc" = 0 ] || fail "4: 都升上了应以 0 返回：$rc"
 [ "$(cat "$W/events")" = "upgrade $A $B $C" ] || fail "4: 应一步下发三台：$(cat "$W/events")"
 grep -q '台湾家宽1-bage：v9，在线，最近一次升级 succeeded' "$W/out" || fail "4: 应列逐台结果"
 grep -qx "$D.*" "$G/skip.tsv" && [ -f "$G/pause.env" ] && [ "$(awk -F= '$1 == "KIND" { print $2 }' "$G/round.env")" = manual ] \
-  || fail "4: 曼谷应进暂不升名单、暂停自动开轮、轮次是点名升级"
-run status; grep -q '轮次：点名升级，节点端 v9' "$W/out" && grep -q '暂不升名单：华为曼谷' "$W/out" && grep -q '节点暂停自动开轮：是' "$W/out" \
+  || fail "4: 曼谷应进暂不升名单、暂停放量和补升、轮次是点名升级"
+run status; grep -q '轮次：点名升级，节点端 v9' "$W/out" && grep -q '暂不升名单：华为曼谷' "$W/out" && grep -q '节点放量和补升已暂停' "$W/out" \
   || fail "4: status 应报点名升级、暂不升名单与暂停"
 
 echo "UNVERIFIED=$B" >>"$G/round.env"
@@ -144,13 +176,16 @@ mv "$W/round" "$G/round.env"
 rc=0; run plan nodes 曼谷 || rc=$?
 [ "$rc" = 9 ] && grep -q '已有一轮在进行' "$W/out" && grep -q '在暂不升名单里' "$W/out" || fail "5: 应列出两条阻塞：$rc"
 
-# 6. 收轮后 resume：上一次点名升级里有一台没升上（日本），给它出接着做的计划；unskip 移出名单
+# 6. 收轮后 resume：只报原点名里没升上的日本，不能扩大范围或换版重试；unskip 移出名单
 NODE_ROUND_SANDBOX="$SB" bash "$NR" end failed '主动结束（T-x）：测试' >/dev/null
 run status; grep -q '上轮真连未核验：日本家宽sonet' "$W/out" || fail '6: 收轮不能丢失未核验名单'
 grep -q '最近一次收轮：.*v9，主动结束，' "$W/out" || fail '6: 主动结束不能显示成升级故障'
 jq --arg b "$B" '(.servers[] | select(.id == $b)) |= (.ver = "v8" | .avail = "available" | .last = "rolled_back")' "$W/state.json" >"$W/s" && mv "$W/s" "$W/state.json"
-run resume || fail "6: resume 应出计划"
-grep -q '还有 1 台没升到 v9' "$W/out" && grep -q '范围：1 台：日本家宽sonet' "$W/out" && [ -n "$(plan_id)" ] || fail "6: resume 应只接着升日本"
+run resume || fail "6: resume 应报进度"
+grep -q '还有 1 台没升到 v9：日本家宽sonet' "$W/out" && [ -z "$(plan_id)" ] && ! grep -q 'plan nodes all' "$W/out" || fail '6: resume 只能报告日本'
+printf '{"version":"v10","serial":10}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
+run resume && grep -q '候选包已变' "$W/out" && [ -z "$(plan_id)" ] && [ -f "$G/pause.env" ] || fail '6: 换版后不能重试或解除暂停'
+cp "$W/man" "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
 run unskip 曼谷 && [ ! -s "$G/skip.tsv" ] || fail "6: unskip 应移出暂不升名单"
 # skip：不出计划直接写进暂不升名单，原因原样带上（带空格、引号、$ 也不被远端的 shell 拆开或执行）；没给原因退 64
 rc=0; run skip 曼谷 || rc=$?; [ "$rc" = 64 ] && [ ! -s "$G/skip.tsv" ] || fail "6: skip 没给原因应退 64：$rc"
@@ -189,8 +224,48 @@ rc=0; run plan nodes all || rc=$?
 rc=0; run revert-clear 曼谷 || rc=$?; [ "$rc" = 64 ] && grep -q "^$D" "$G/revert.tsv" || fail "10: revert-clear 没给原因应退 64：$rc"
 run revert-clear 曼谷 台湾 --why '机器重装了' && [ ! -s "$G/revert.tsv" ] || fail "10: revert-clear 应移出：$(cat "$G/revert.tsv")"
 run status || fail "10: 清单空了 status 应正常"
+
+# 上一轮失败仍要说明原因。之后独立测试点名，不让失败记录替点名挡住自动开轮。
+rc=0; run plan nodes all || rc=$?
+[ "$rc" = 9 ] && grep -q -- '--retry' "$W/out" || fail '失败后不能直接全量重试'
+rm "$G/failed-serials"
+# 点名不带 --hold-rest 也不扩大范围。收轮后再走定时器，不能升其他机器。
+run plan nodes 台湾 && run apply "$(plan_id)" || fail '点名一台应成功'
+NODE_ROUND_SANDBOX="$SB" bash "$NR" end ok >/dev/null
+sleep 1; sleep 1
+[ "$(cat "$W/events")" = "upgrade $A" ] && [ ! -e "$G/round.env" ] && [ ! -e "$G/pause.env" ] || fail '点名后不能自动升其余机器'
+
+# 全量计划 apply 才锁版开轮、解除暂停；旧脚本不能读懂新计划的 KIND，反过来旧计划也不能执行。
+printf 'PAUSE_AT=%s\n' "$NOW" >"$G/pause.env"
+run plan nodes all --except 曼谷 || fail '全量应出计划'
+P3="$(plan_id)"
+[ -f "$G/pause.env" ] && [ ! -e "$G/round.env" ] && ! grep -qx 'KIND=nodes-auto' "$W/plans/$P3.env" || fail '出计划不应开轮、解除暂停或兼容旧执行入口'
+sed 's/^KIND=.*/KIND=nodes-auto/' "$W/plans/$P3.env" >"$W/plans/pabcd.env"
+rc=0; run apply pabcd || rc=$?
+[ "$rc" = 8 ] && [ -f "$G/pause.env" ] && [ ! -e "$G/round.env" ] || fail '不能执行旧脚本可能由暂停推导出的计划'
+run apply "$P3" || fail '应能执行锁版全量计划'
+grep -Fq "publish start T-test --pin v9 9 $sha --skip-ids $D --unpause" "$W/commands" && [ ! -e "$G/pause.env" ] \
+  && grep -qx 'KIND=auto' "$G/round.env" && grep -q "^$D" "$G/skip.tsv" || fail '全量必须锁版、应用排除、解除暂停'
+
 # 11. 面板机上的 node-round.sh 只经发版换新：status、plan、节点的 apply、revert-clear 都不推本检出的脚本（12-12 停在 dev 的检出
 # 跑 status 把没发版的推上了生产）
 [ ! -s "$FAKE/scp.log" ] || fail "11: 面板升级以外的子命令不该推脚本：$(cat "$FAKE/scp.log")"
+
+# 面板带来新节点包：假标签、发布摘要和部署，跑真 plan/apply，旧轮次脚本不妨碍面板升级。
+NODE_ROUND_SANDBOX="$SB" bash "$NR" end ok >/dev/null
+: >"$W/commands"
+mkdir -p "$W/repo/.agents/skills/"{prod-ops,release}
+cp "$PU" "$W/repo/.agents/skills/prod-ops/prod-upgrade.sh"
+PU="$W/repo/.agents/skills/prod-ops/prod-upgrade.sh"
+printf 'push_tool() { echo push >>"$FAKE/panel"; }\n' >"${PU%/*}/push-tool.sh"
+printf 'echo 新迁移：无\n' >"${PU%/*}/../release/release.sh"
+printf 'case "$1" in paused) echo DEPLOY_PAUSED=0 ;; *) echo "$*" >>"$FAKE/panel" ;; esac\n' >"${PU%/*}/deploy.sh"
+printf '#!/bin/sh\ncase "$3" in fetch) ;; rev-parse) echo abcdef ;; diff) exit 1 ;; *) exit 2 ;; esac\n' >"$W/bin/git"
+printf '#!/bin/sh\necho "%s  SHA256SUMS"\n' "$sha" >"$W/bin/gh"
+chmod 0755 "$W/bin/git"
+OLD_SCRIPT=missing run plan panel v3 && grep -q '只提供节点候选包，不授权开轮' "$W/out" || fail '面板计划只提供候选包'
+run apply "$(plan_id)" && [ "$(cat "$W/panel")" = $'push\nupgrade v3' ] && ! grep -Eq 'node-round.sh (publish|manual|start|pause) ' "$W/commands" \
+  && [ ! -e "$G/round.env" ] && [ ! -e "$G/pause.env" ] || fail '面板升级只应更新轮次脚本并部署面板'
+run plan panel v3 --nodes hold && run apply "$(plan_id)" && [ -f "$G/pause.env" ] && [ ! -e "$G/round.env" ] || fail '显式 hold 仍要暂停'
 
 printf 'prod-upgrade test: PASS\n'

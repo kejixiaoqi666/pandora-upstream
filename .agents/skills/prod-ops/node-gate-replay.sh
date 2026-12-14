@@ -48,7 +48,7 @@ for ((s = first + 1800; s + MINUTES * 60 <= last; s += EVERY)); do
   # 开轮前 30 分钟逐点喂进去攒基线
   for t in "${TS[@]}"; do [ "$t" -lt $((s - 1800)) ] || [ "$t" -gt "$s" ] || nr "$t" tick >/dev/null; done
   # 开轮不再要求攒满基线；开不成（别的原因）就跳过这一段，跟下面记不下这一步一样
-  if ! nr "$s" start T-replay >/dev/null 2>"$W/err"; then
+  if ! nr "$s" publish start T-replay --pin replay 1 "$(sha256sum "$W/sb/opt/pandora/pdnd-dist/pdnd-manifest.json" | cut -c1-64)" >/dev/null 2>"$W/err"; then
     echo "跳过 $(TZ=Asia/Shanghai date -d "@$s" '+%m-%d %H:%M')：$(cat "$W/err")"; continue
   fi
   # 真开轮只挑在线的（node-upgrade.sh 的 round_targets）：只从开轮那一刻在线的里轮着取，不然离线的一台会被判成「掉线」误报

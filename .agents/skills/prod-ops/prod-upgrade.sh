@@ -2,23 +2,23 @@
 # 生产升级的统一入口（xiaobai 12-12 定）：面板升级与节点升级都从这里看、出计划、执行、继续。先出计划（只读）：目标版本、范围、
 # 排除项、风险、阻塞原因，给一个计划号；apply 才动生产，动之前重新核对计划锁定的版本，变了就拒绝（不擅自换版）。
 # 执行程序与别的路径共用：面板是 deploy.sh（面板机上的 upgrade.sh），节点是面板机上的 node-round.sh（点名升级是只有一步的轮次，
-# 与自动的轮次同一把锁、同一份记录）。
+# 与全量轮次同一把锁、同一份记录）。面板升级只提供候选包；开轮必须 plan nodes 再 apply。
 #
 #   prod-upgrade.sh status                              只读：面板生产版本与最新 Release；节点端按版本分组、哪些还没升与原因；
-#                                                       轮次与健康闸、暂停自动开轮、暂不升名单、最近一次收轮；在跑的面板升级
+#                                                       轮次与健康闸、放量暂停、补升授权、暂不升名单、最近一次收轮；在跑的面板升级
 #   prod-upgrade.sh plan panel <vX|latest> [--nodes hold]
-#                                                       面板升到这一版；--nodes hold 先暂停节点自动开轮（「节点先不动」）；
+#                                                       面板升到这一版；--nodes hold 先暂停节点放量和补升；
 #                                                       带不在事务里的迁移的版本不上线（计划有阻塞，退出码 9；xiaobai 12-12 定：
 #                                                       日常升级零人工确认，没有专项验证的就不上，不问用户）
 #   prod-upgrade.sh plan nodes <名字或 id>… [--except <名字或 id>…] [--hold-rest]
 #                                                       点名升这几台（名字取后台的服务器名，唯一包含就算）；--except 的写进暂不升名单
-#                                                       （自动的轮次也一直跳过，unskip 才放开）；--hold-rest 其余的先不动（暂停自动开轮）
+#                                                       （全量和补升也一直跳过，unskip 才放开）；--hold-rest 暂停放量和补升
 #   prod-upgrade.sh plan nodes all [--except …] [--retry '<为什么>']
-#                                                       全部交给面板机按轮次升（解除暂停自动开轮）；这个节点端失败过一次要 --retry
+#                                                       全量发布（开轮才解除暂停），成功后授权同一清单的补升；失败过一次要 --retry
 #   prod-upgrade.sh apply <计划号>                       执行计划（两小时内出的）
 #   prod-upgrade.sh resume                              继续上次没完成的：面板部署还在跑就跟到结束；节点在推进就报进度；
-#                                                       暂停着、点名升级没升全的出一份接着做的计划
-#   prod-upgrade.sh skip <名字或 id>… --why '<原因>'     写进暂不升名单（要下线、重装的机器）：自动的轮次与补升不挑，不计入自动
+#                                                       不解除暂停、不生成节点计划、不换版重试
+#   prod-upgrade.sh skip <名字或 id>… --why '<原因>'     写进暂不升名单（要下线、重装的机器）：全量和补升不挑，不计入自动
 #                                                       排除的上限，还没跑这一轮版本的健康闸不判；只停升级，不出计划直接写
 #   prod-upgrade.sh unskip <名字或 id>…                  移出暂不升名单
 #   prod-upgrade.sh revert-clear <名字或 id>… --why '<原因>'
@@ -71,7 +71,7 @@ SERVERS='' MAN_VER='' MAN_SERIAL='' MAN_SHA='' PANEL_VER='' UNIT=''
 load_round() {
   local out k v
   R=()
-  # --ro：只读，不顺手起节点定时器（出计划不能让自动的轮次先于用户同意跑起来；开轮时 node-round.sh 自己起）
+  # --ro：只读，不顺手起节点定时器（旧脚本可能自己开轮）
   out="$(round_sh status --ro)" || die "读不出轮次状态（node-round.sh status）"
   while IFS='=' read -r k v; do [ -z "$k" ] || R[$k]="$v"; done <<<"$out"
 }
@@ -99,7 +99,12 @@ load_prod() {
 name_of() { awk -F '\t' -v id="$1" '$1 == id { print $2; f = 1 } END { if (!f) print substr(id, 1, 8) }' <<<"$SERVERS"; }
 names_of() { local id out=(); for id in $(tr ',' ' ' <<<"$1"); do out+=("$(name_of "$id")"); done; local IFS='、'; printf '%s' "${out[*]}"; }
 skip_list() { tr ',' '\n' <<<"${R[SKIP_IDS]:-}" | grep -E "$uuid_re" || true; }
-kind_name() { case "$1" in manual) echo 点名升级 ;; catchup) echo 补升 ;; *) echo 自动放量 ;; esac; }
+kind_name() { case "$1" in manual) echo 点名升级 ;; catchup) echo 补升 ;; *) echo 全量发布 ;; esac; }
+mode_error='面板机的轮次脚本未声明 RELEASE_MODE=explicit，可能自动开轮：先随面板升级轮次脚本，再出节点计划'
+explicit_release() { [ "${R[RELEASE_MODE]:-}" = explicit ]; }
+last_full_matches() {
+  [ -n "$MAN_VER" ] && [ "${R[LAST_VERSION]:-}" = "$MAN_VER" ] && [ "${R[LAST_SERIAL]:-}" = "$MAN_SERIAL" ] && [ "${R[LAST_MANIFEST_SHA]:-}" = "$MAN_SHA" ]
+}
 freeze_desc() { printf '%s %s（冻结号 %s%s）' "${R[FREEZE_KIND]:-?}" "${R[FREEZE_VERSION]:-}" "${R[FREEZE_ID]:-?}" "${R[FREEZE_REASON]:+，${R[FREEZE_REASON]}}"; }
 
 # resolve <名字或 id>…：打印 id，一行一个（去重）。id 要在列表里；名字先全等、再按包含（不分大小写）只认唯一的一台
@@ -156,7 +161,17 @@ latest_release() { gh release view --json tagName -q .tagName 2>/dev/null || tru
 print_nodes() {
   local skips
   skips="$(skip_list | paste -sd, -)"
-  say "节点端：面板发布包里是 ${MAN_VER:-读不到}（发版序号 ${MAN_SERIAL:-?}）"
+  say "节点端：候选包 ${MAN_VER:-读不到}（发版序号 ${MAN_SERIAL:-?}，清单 ${MAN_SHA:0:12}）"
+  if ! explicit_release; then
+    say "注意：$mode_error"
+  else
+    say '面板升级不开节点轮次；发布节点须先 prod-upgrade.sh plan nodes，再 apply。点名不授权补升。'
+    if last_full_matches; then
+      say '候选包与上次显式全量成功的清单一致；仅在未暂停且满足安全条件时补升。'
+    else
+      say '当前候选包未授权补升：没有与此清单一致的显式全量成功记录。'
+    fi
+  fi
   awk -F '\t' '{ c[$4]++ } END { for (v in c) printf "  %s：%d 台\n", v, c[v] }' <<<"$SERVERS" | sort
   awk -F '\t' -v v="$MAN_VER" -v skips="$skips" '
     BEGIN { n = split(skips, s, ","); for (i = 1; i <= n; i++) sk[s[i]] = 1 }
@@ -185,13 +200,12 @@ print_round() {
   fi
   [ -z "${R[MARKER_KIND]:-}" ] || say "变更标记：${R[MARKER_KIND]}，最晚到 $(bj "${R[MARKER_UNTIL]:-0}")"
   [ -z "${R[FREEZE_ID]:-}" ] || say "冻结：$(freeze_desc)：面板不升新版、节点不开轮也不开新的一步，解冻照 prod-ops"
-  if [ -n "${R[PAUSE_AT]:-}" ]; then say "节点暂停自动开轮：是（$(bj "${R[PAUSE_AT]}") 起${R[PAUSE_WHY]:+，${R[PAUSE_WHY]}}）"
-  else say "节点暂停自动开轮：否"; fi
+  [ -z "${R[PAUSE_AT]:-}" ] || say "节点放量和补升已暂停（$(bj "${R[PAUSE_AT]}") 起${R[PAUSE_WHY]:+，${R[PAUSE_WHY]}}），不影响点名升级"
   [ -z "${R[SKIP_IDS]:-}" ] || say "暂不升名单：$(names_of "${R[SKIP_IDS]}")"
-  [ -z "${R[SKIP_AUTO_IDS]:-}" ] || say "  其中程序自动排除（恢复正常 30 分钟且真连复核通过后自动放开、补升）：$(names_of "${R[SKIP_AUTO_IDS]}")"
+  [ -z "${R[SKIP_AUTO_IDS]:-}" ] || say "  其中程序自动排除（恢复正常 30 分钟且真连复核通过后自动放开）：$(names_of "${R[SKIP_AUTO_IDS]}")"
   [ -z "${R[SKIP_SCOPE_IDS]:-}" ] || say "  全部线路被探测站明确排除：$(names_of "${R[SKIP_SCOPE_IDS]}")"
   [ -z "${R[SKIP_PROBE_IDS]:-}" ] || say "  升前真连失败或缺样：$(names_of "${R[SKIP_PROBE_IDS]}")"
-  [ -z "${R[CATCHUP_IDS]:-}" ] || say "等补升（已自动放开）：$(names_of "${R[CATCHUP_IDS]}")"
+  [ -z "${R[CATCHUP_IDS]:-}" ] || say "补升候选（已自动放开，不代表已授权）：$(names_of "${R[CATCHUP_IDS]}")"
   [ -z "${R[SCRIPT_STALE]:-}" ] || say "节点轮次脚本比面板发布包里的旧：面板机在换（换上之前不开轮）"
   [ -z "${R[REVERT_IDS]:-}" ] || say "待恢复清单（面板机在定向退回、核对四项）：$(names_of "${R[REVERT_IDS]}")"
   if [ -n "${R[REVERT_GAVEUP]:-}" ]; then
@@ -236,7 +250,7 @@ cmd_status() {
   latest="$(latest_release)"
   say "面板：生产 ${PANEL_VER:-读不出}；最新 Release ${latest:-读不到（gh 没登录？）}$([ -z "$latest" ] || [ "$latest" != "$PANEL_VER" ] || echo '，已是最新')"
   pf="$(pauses)"
-  say "暂停：出包 $(pause_word RELEASE_PAUSED "$pf")；部署 $(pause_word DEPLOY_PAUSED "$pf")；节点放量 $([ -n "${R[PAUSE_AT]:-}" ] && echo 停着 || echo 照常)"
+  say "暂停：出包 $(pause_word RELEASE_PAUSED "$pf")；部署 $(pause_word DEPLOY_PAUSED "$pf")；节点放量 $([ -n "${R[PAUSE_AT]:-}" ] && echo 停着 || echo 未暂停)"
   [ -z "$UNIT" ] || say "面板升级在跑：$UNIT（resume 跟到结束）"
   print_nodes
   print_round
@@ -257,6 +271,7 @@ pause_word() { case "$2" in *"$1=1"*) echo 停着 ;; *"$1=0"*) echo 照常 ;; *)
 #--- plan nodes ---
 # 节点计划共有的阻塞：读不到发布包、已有一轮在进行、面板正在升级
 node_blocks() {
+  explicit_release || BLOCKS+=("$mode_error")
   [ -n "$MAN_VER" ] && [ -n "$MAN_SERIAL" ] && [[ "$MAN_SHA" =~ ^[0-9a-f]{64}$ ]] || BLOCKS+=("面板发布包里读不出节点端（pdnd-manifest.json），不能在线升级（RUNBOOK 第 17 章）")
   if [ "${R[ROUND]:-}" = active ]; then
     BLOCKS+=("已有一轮在进行（$(kind_name "${R[KIND]:-auto}")$([ "${R[KIND]:-auto}" != auto ] || echo "第 ${R[WAVE]:-?} 步")，节点端 ${R[VERSION]:-?}）：等它收轮（status 看进度）")
@@ -269,7 +284,7 @@ node_blocks() {
 }
 failed_count() { tr ',' '\n' <<<"${R[FAILED_SERIALS]:-}" | grep -cx "$MAN_SERIAL" || true; }
 except_note() {
-  [ -z "$1" ] || printf '%s（写进暂不升名单：自动的轮次也一直跳过，unskip 才放开）' "$(names_of "$1")"
+  [ -z "$1" ] || printf '%s（写进暂不升名单：全量和补升一直跳过，unskip 才放开）' "$(names_of "$1")"
 }
 
 plan_nodes() {
@@ -298,15 +313,15 @@ plan_nodes() {
     if [ "$serial_fails" -ge 2 ]; then BLOCKS+=("这个节点端失败过 $serial_fails 次，不再升它：等修复发出更新的节点端")
     elif [ "$serial_fails" = 1 ] && [ -z "$retry" ]; then BLOCKS+=("这个节点端上一轮失败过：查明那次不是版本的错（误判、工具问题）后带 --retry '<为什么>' 重试一次")
     fi
-    [ "${R[LAST_SERIAL]:-}" != "$MAN_SERIAL" ] || BLOCKS+=("这个节点端已经升过一轮（${R[LAST_VERSION]:-}），面板机不再自己开：剩下的用点名升级")
+    [ "${R[LAST_SERIAL]:-}" != "$MAN_SERIAL" ] || BLOCKS+=("这个发版序号已经全量升过一轮（${R[LAST_VERSION]:-}），剩下的用点名升级")
     others="$(awk -F '\t' -v v="$MAN_VER" '$4 != v { print $1 }' <<<"$SERVERS" | grep -vxF -f <({ skip_list; tr ',' '\n' <<<"$except"; } | grep . || echo x) || true)"
     [ -n "$others" ] || BLOCKS+=("没有要升的服务器（除去暂不升名单都已是 $MAN_VER）")
     [ -z "$retry" ] || RISKS+=("重试上一轮失败过的节点端（$retry）：只许这一次")
     RISKS+=("试点一台，连续两次检查正常再升其余在线可升级服务器，逐台记录安装结果")
     node_night && RISKS+=("现在是夜里，面板机 08:00 以后才开第 1 步")
-    print_plan "全部节点交给面板机按轮次升" "$target" "$(grep -c . <<<"$others" || true) 台还没升：$(names_of "$(paste -sd, <<<"$others")")" \
-      "$(except_note "$except")" "$([ -z "${R[PAUSE_AT]:-}" ] || echo '解除节点暂停自动开轮')"
-    finish_plan KIND=nodes-auto "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "EXCEPT=$except" "RETRY=$(tr -d '\n=' <<<"$retry")"
+    print_plan "全量发布节点" "$target" "$(grep -c . <<<"$others" || true) 台还没升：$(names_of "$(paste -sd, <<<"$others")")" \
+      "$(except_note "$except")" 'apply 开轮时解除暂停；全量成功后只授权同一份清单的补升，暂停期间不补升'
+    finish_plan KIND=nodes-full "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "EXCEPT=$except" "RETRY=$(tr -d '\n=' <<<"$retry")"
     return
   fi
 
@@ -315,7 +330,7 @@ plan_nodes() {
   for id in $ids; do
     row="$(awk -F '\t' -v id="$id" '$1 == id' <<<"$SERVERS")"
     IFS=$'\t' read -r _ nm on ver _ _ avail tgt _ _ _ _ <<<"$row"
-    ! grep -qxF "$id" <<<"$except" || BLOCKS+=("$nm 既被点名又在 --except 里")
+    [[ ,$except, != *",$id,"* ]] || BLOCKS+=("$nm 既被点名又在 --except 里")
     ! skip_list | grep -qxF "$id" || BLOCKS+=("$nm 在暂不升名单里：用户确认要升就先 prod-upgrade.sh unskip $nm")
     [ "$on" = online ] || BLOCKS+=("$nm 离线")
     if [ "$ver" = "$MAN_VER" ]; then BLOCKS+=("$nm 已经是 $MAN_VER，从名单里去掉")
@@ -324,19 +339,17 @@ plan_nodes() {
     fi
   done
   node_night && BLOCKS+=("现在是北京时间夜里（22:40 到 08:00 不开新的一步）：08:00 以后再出计划")
-  [ "$serial_fails" = 0 ] || RISKS+=("这个节点端（发版序号 $MAN_SERIAL）在自动的轮次里失败过 $serial_fails 次：人点的名照升")
+  [ "$serial_fails" = 0 ] || RISKS+=("这个节点端（发版序号 $MAN_SERIAL）失败过 $serial_fails 次：人点的名照升")
   same="$(awk -F '\t' -v v="$MAN_VER" -v s="$MAN_SERIAL" '$4 != v && $4 != "-" { print $4 }' <<<"$SERVERS" | sort -u | paste -sd'、' -)"
   [ -z "$same" ] || RISKS+=("升完后节点端版本并存：点名的这几台 $MAN_VER，其余还有 $same")
   RISKS+=("一步下发这 $(grep -c . <<<"$ids") 台，等每台结局（至多 20 分钟），没升成的节点自己装回旧版")
-  others="$(awk -F '\t' -v v="$MAN_VER" '$4 != v { print $1 }' <<<"$SERVERS" | grep -vxF -f <({ printf '%s\n' "$ids"; skip_list; tr ',' '\n' <<<"$except"; } | grep .) || true)"
-  local after
-  if [ -z "$others" ]; then after="这之后全部服务器都是 $MAN_VER"
-  elif [ -n "$hold_rest" ] || [ -n "${R[PAUSE_AT]:-}" ]; then after="其余 $(grep -c . <<<"$others") 台先不动（节点暂停自动开轮，resume 或 plan nodes all 解除）"
-  elif [ "${R[LAST_SERIAL]:-}" = "$MAN_SERIAL" ] || [ "$serial_fails" != 0 ]; then after="其余 $(grep -c . <<<"$others") 台不会自己升（这个节点端已升过一轮或失败过），要升再点名"
-  else after="其余 $(grep -c . <<<"$others") 台：点名升级收轮后面板机照常自动开轮先升一台再升其余（不想动就加 --hold-rest）"; fi
+  local after='只升点名的服务器，不授权补升，不扩大到其余服务器'
+  if [ -n "$hold_rest" ]; then after+='；开轮时暂停放量和补升'
+  elif [ -n "${R[PAUSE_AT]:-}" ]; then after+='；保留现有暂停'
+  elif last_full_matches; then after+='；此前全量成功的补升授权仍有效（要暂停加 --hold-rest）'; fi
   print_plan "点名升级节点" "$target" "$(grep -c . <<<"$ids") 台：$(for id in $ids; do printf '%s（%s → %s）、' "$(name_of "$id")" "$(awk -F '\t' -v id="$id" '$1 == id { print $4 }' <<<"$SERVERS")" "$MAN_VER"; done | sed 's/、$//')" \
     "$(except_note "$except")" "$after"
-  finish_plan KIND=nodes "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "IDS=$(paste -sd, <<<"$ids")" "EXCEPT=$except" "HOLD_REST=$hold_rest"
+  finish_plan KIND=nodes-manual "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "IDS=$(paste -sd, <<<"$ids")" "EXCEPT=$except" "HOLD_REST=$hold_rest"
 }
 
 #--- plan panel ---
@@ -397,12 +410,11 @@ plan_panel() {
   [ "${R[MARKER_KIND]:-}" != node-wave ] || RISKS+=("节点的一步正在下发：面板升级在面板机上原地等它放标记，最多 5 分钟")
   node_changed=''
   git -C "$repo" diff --quiet "refs/tags/$PANEL_VER" "refs/tags/$target" -- pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md' 2>/dev/null || node_changed=1
-  local after
-  if [ -z "$node_changed" ]; then after="节点端没有改动，节点不用升"
-  elif [ -n "$hold" ]; then after="节点先不动：apply 先暂停节点自动开轮（resume 或 plan nodes all 解除）"
-  elif [ "${R[ROUND]:-}" = active ]; then after="节点端有改动：现在这一轮收轮后换上新包，面板机再自动开下一轮"
-  elif [ -n "${R[PAUSE_AT]:-}" ]; then after="节点端有改动，但节点暂停自动开轮着：resume 或 plan nodes all 才升"
-  else after="节点端有改动：面板升完后面板机自动开一轮，先升一台再升其余（不想动节点就加 --nodes hold）"; fi
+  local after='面板升级只提供节点候选包，不授权开轮；发布节点须另行 plan nodes 再 apply'
+  [ -z "$node_changed" ] || after="节点端有改动。$after"
+  [ "${R[ROUND]:-}" != active ] || after+='；当前轮次仍用原包，收轮后才换候选包'
+  if [ -n "$hold" ]; then after+='；apply 先暂停节点放量和补升'
+  elif [ -n "${R[PAUSE_AT]:-}" ]; then after+='；保留现有暂停'; fi
   # 没有新迁移时 diff 只有「新迁移：无」一行，下面的 grep 匹配不到：set -euo pipefail 下要兜住，否则 plan 静默退 1
   local mig
   mig="$( { grep '^新迁移' <<<"$diff" || true; } | head -n 1)$( { grep -A20 '^新迁移：$' <<<"$diff" || true; } | sed -n 's/^  - /；/p' | tr -d '\n')"
@@ -431,12 +443,11 @@ apply_panel() {
   [ "$sums" = "$(kv "$p" SUMS)" ] || changed "$v 的发布包摘要变了（${sums:-读不到}，计划里是 $(kv "$p" SUMS | cut -c1-12)）"
   # 旧脚本出的面板计划带着 NODE_SKIP_IDS 的排除（EXCEPT），新脚本不再替它写暂不升名单：重新出计划，免得静默漏排除
   [ -z "$(kv "$p" EXCEPT)" ] || changed "计划是旧脚本出的、带着运维项目的持续排除（NODE_SKIP_IDS 已删，排除改用 skip）"
-  # 面板升级之前先把本检出（目标版本）的 node-round.sh 推上面板机：面板一就绪，开轮的是新脚本，
-  # 认得暂不升名单与暂停（旧脚本不认，会把要跳过的也升了）。面板的变更标记在时谁都不开轮，在 deploy.sh 之前做完就来得及
+  # 先换上目标标签的轮次脚本，旧脚本可能把新候选包当成开轮授权。
   push_round
   if [ -n "$(kv "$p" HOLD)" ]; then
-    round_sh pause set "$thread_ref" "'面板先升，节点先不动'" >/dev/null || die "设不上节点暂停自动开轮"
-    say "节点暂停自动开轮：已设（resume 或 plan nodes all 解除）"
+    round_sh pause set "$thread_ref" "'面板先升，节点先不动'" >/dev/null || die "无法暂停节点放量和补升"
+    say "节点放量和补升已暂停，resume 不解除暂停"
   fi
   say "面板：deploy.sh $mode $v"
   # 交给面板机的只有计划定的：别的 PANDORA_UPGRADE_*（另给发布目录、硬升等）一律不带（夜里放行的开关也不带：绕过夜间判定没有放行入口）。
@@ -470,6 +481,7 @@ apply_panel() {
 # 节点计划锁定的节点端：版本、序号、清单摘要都要与现在面板发布包里的相同
 check_node_pin() {
   local p=$1 x
+  explicit_release || changed "$mode_error"
   # 计划文件里的排除名单同样要拼进命令：只认逗号分隔的服务器 id
   for x in $(kv "$p" EXCEPT | tr ',' ' ') $(kv "$p" IDS | tr ',' ' '); do [[ "$x" =~ $uuid_re ]] || die "计划里有不是服务器 id 的：$x"; done
   [ -n "$MAN_VER" ] || changed "面板发布包里读不出节点端"
@@ -501,7 +513,7 @@ apply_nodes() {
   load_prod; load_round
   check_node_pin "$p"
   # 排除与「其余先不动」交给面板机在同一次持锁开轮里做：版本核对、取样、锁都过了才改，开不成什么都不改
-  tr ',' '\n' <<<"$ids" | round_sh manual "$thread_ref" "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
+  tr ',' '\n' <<<"$ids" | round_sh publish manual "$thread_ref" "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
     ${except:+--skip-ids "$except"} ${hold:+--hold-rest} || rc=$?
   case "$rc" in
     0) ;;
@@ -524,7 +536,7 @@ apply_nodes() {
   exit 0
 }
 
-apply_nodes_auto() {
+apply_nodes_full() {
   local p=$1 retry except rc=0
   load_prod; load_round
   check_node_pin "$p"
@@ -533,10 +545,10 @@ apply_nodes_auto() {
   # 在面板机上持锁开轮、锁定计划的这一版（--pin），排除与解除暂停在开成之后才生效；夜里也开，面板机 08:00 以后开第 1 步
   if [ -n "$retry" ]; then
     printf '%s' "$retry" | ssh prod "cat >$tool/.retry" || die "传不上重试原因"
-    round_sh start "$thread_ref" --retry '"$(cat '"$tool"'/.retry)"' --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
+    round_sh publish start "$thread_ref" --retry '"$(cat '"$tool"'/.retry)"' --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
       ${except:+--skip-ids "$except"} --unpause || rc=$?
   else
-    round_sh start "$thread_ref" --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" ${except:+--skip-ids "$except"} --unpause || rc=$?
+    round_sh publish start "$thread_ref" --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" ${except:+--skip-ids "$except"} --unpause || rc=$?
   fi
   case "$rc" in
     0) ;;
@@ -558,8 +570,10 @@ cmd_apply() {
   printf 'APPLIED=%s\n' "$(date +%s)" >>"$p"
   case "$(kv "$p" KIND)" in
     panel) apply_panel "$p" ;;
-    nodes) apply_nodes "$p" ;;
-    nodes-auto) apply_nodes_auto "$p" ;;
+    # 新计划用新的 KIND，旧入口不认识，不能跳过 RELEASE_MODE 检查。旧计划可能是 resume 推导出来的。
+    nodes-manual) apply_nodes "$p" ;;
+    nodes-full) apply_nodes_full "$p" ;;
+    nodes | nodes-auto) changed '旧版节点计划不能执行' ;;
     *) die "计划 $id 认不出来" ;;
   esac
 }
@@ -576,21 +590,21 @@ cmd_resume() {
     print_round
     [ -z "${R[CANCEL_WHY]:-}" ] || die '主动收轮未完成，核对 round-status 后用原 round-end 续做' 3
     case "${R[GATE_VERDICT]:-}" in bad | hold) say "结论：面板机暂停着，照 prod-ops「节点在线升级」复核后 round-resume 或 round-stop"; exit 3 ;; esac
+    if [ -n "${R[PAUSE_AT]:-}" ] && [ "${R[KIND]:-auto}" != manual ]; then
+      say '结论：本轮仍在进行，暂停期间不再下发；resume 不解除暂停。'; exit 5
+    fi
     say "结论：面板机在推进，不用做什么"; exit 5
   fi
-  # 上一次点名升级没升全的：剩下的、现在能升到同一版的接着点名
-  if [ "${R[HIST_KIND]:-}" = manual ] && [ "${R[HIST_VERSION]:-}" = "$MAN_VER" ]; then
-    left="$(tr ',' '\n' <<<"${R[HIST_IDS]:-}" | grep -E "$uuid_re" | while read -r id; do
-      awk -F '\t' -v id="$id" -v v="$MAN_VER" '$1 == id && $4 != v { print $1 }' <<<"$SERVERS"; done)"
+  [ -z "${R[PAUSE_AT]:-}" ] || say '节点放量和补升已暂停；resume 不解除暂停，也不生成节点计划。'
+  # 历史没有原计划的清单摘要。只报原名单与原目标的差距，不用当前候选包代替原计划。
+  if [ "${R[HIST_KIND]:-}" = manual ] && [ -n "${R[HIST_VERSION]:-}" ]; then
+    left="$(awk -F '\t' -v ids=",${R[HIST_IDS]:-}," -v v="${R[HIST_VERSION]}" 'index(ids, "," $1 ",") && $4 != v { print $1 }' <<<"$SERVERS")"
     if [ -n "$left" ]; then
-      say "上一次点名升级（$(bj "${R[HIST_ENDED]}")）还有 $(grep -c . <<<"$left") 台没升到 $MAN_VER，接着点名："
-      # shellcheck disable=SC2046
-      plan_nodes $(printf '%s\n' "$left"); return
+      say "上一次点名升级还有 $(grep -c . <<<"$left") 台没升到 ${R[HIST_VERSION]}：$(names_of "$(paste -sd, <<<"$left")")"
+      [ "${R[HIST_VERSION]} ${R[HIST_SERIAL]:-}" = "$MAN_VER $MAN_SERIAL" ] || say '候选包已变或无法核对，不换版重试。'
+      say '结论：未生成计划。要重试请核对候选包，重新用 prod-upgrade.sh plan nodes 点名，再 apply。'
+      return
     fi
-  fi
-  if [ -n "${R[PAUSE_AT]:-}" ] && awk -F '\t' -v v="$MAN_VER" '$4 != v { f = 1 } END { exit !f }' <<<"$SERVERS"; then
-    say "节点暂停自动开轮着（$(bj "${R[PAUSE_AT]}") 起${R[PAUSE_WHY]:+，${R[PAUSE_WHY]}}），还有服务器没升到 $MAN_VER：交给面板机接着升"
-    plan_nodes all; return
   fi
   latest="$(latest_release)"
   if [ -n "$latest" ] && [ "$latest" != "$PANEL_VER" ]; then
@@ -611,7 +625,7 @@ cmd_skip() {
   load_prod; load_round
   ids="$(resolve "${a[@]}")"
   printf '%s\n' "$ids" | round_sh skip add "$(printf '%q' "$thread_ref")" "$(printf '%q' "$why")" >/dev/null || die "写不进暂不升名单"
-  say "结论：$(names_of "$(paste -sd, <<<"$ids")") 写进暂不升名单：自动的轮次、补升不再挑它们，不计入自动排除的上限；还没跑这一轮版本的健康闸不判（下线不算异常）。重新接入、核对在线与版本后 prod-upgrade.sh unskip"
+  say "结论：$(names_of "$(paste -sd, <<<"$ids")") 写进暂不升名单：全量和补升不再挑它们，不计入自动排除的上限；还没跑这一轮版本的健康闸不判（下线不算异常）。重新接入、核对在线与版本后 prod-upgrade.sh unskip"
 }
 
 cmd_unskip() {
@@ -620,7 +634,7 @@ cmd_unskip() {
   local ids
   ids="$(resolve "$@")"
   printf '%s\n' "$ids" | round_sh "skip del" >/dev/null || die "移不出暂不升名单"
-  say "结论：$(names_of "$(paste -sd, <<<"$ids")") 移出暂不升名单；自动的轮次以后照常挑它们"
+  say "结论：$(names_of "$(paste -sd, <<<"$ids")") 移出暂不升名单；解除排除不授权开轮或补升"
 }
 
 cmd_revert_clear() {

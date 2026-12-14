@@ -35,6 +35,8 @@ T=$(( ($(date +%s) / 3600) * 3600 ))   # 「现在」从整点起，一分钟一
 rows() { printf '%s\n' "$@" | tr ' ' '\t' >"$W/rows"; }
 run() { local rc=0; NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$NR" "$@" >"$W/out" 2>&1 || rc=$?; return "$rc"; }
 tick() { T=$((T + 60)); run tick; }
+manifest_sha() { sha256sum "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" | cut -c1-64; }
+start_plan() { run publish start T-x --pin v9 9 "$(manifest_sha)" "$@"; }
 ticks() { local i; for ((i = 0; i < $1; i++)); do tick; done; }
 verdict() { kv "$G/gate.env" VERDICT; }
 kv() { awk -v k="$2" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$1"; }
@@ -43,7 +45,7 @@ ALL_OK=("$A 1 2 100 500 1000000" "$B 1 1 80 400 800000" "$C 1 2 100 500 1000000"
 # fresh：清掉轮次与样本，按 ALL_OK 攒 30 分钟，开轮，A、B 记为第 1 步并升完
 fresh() {
   rm -rf "$G"; rows "${@:-${ALL_OK[@]}}"
-  ticks 30; run start T-x || fail "fresh: 开轮应成功"
+  ticks 30; start_plan || fail "fresh: 开轮应成功"
   printf '%s\n%s\n' "$A" "$B" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$NR" wave 1 >"$W/out" 2>&1 || fail 'fresh: 记第 1 步应成功'
   run wave-done 1 || fail 'fresh: wave-done 应成功'
 }
@@ -86,12 +88,16 @@ run status && grep -q '^ROUND=none' "$W/out" && grep -q '^SAMPLE_AT=' "$W/out" |
 # 3. 开轮：不要求攒历史取样（用户 12-13 定）；锁定 pdnd-dist、记版本与序号；不重复开；面板升级在跑不开
 rm -rf "$G"; rows "${ALL_OK[@]}"; tick
 ( exec 9>"$SB/run/pandora-upgrade.lock"; flock 9; sleep 3 ) & sleep 0.5
-rc=0; run start T-x || rc=$?
+rc=0; start_plan || rc=$?
 [ "$rc" = 6 ] && [ ! -e "$G/round.env" ] || fail "3: 面板升级在跑时不该开轮（应退 6），实际 $rc"
 wait
-run start T-x || fail '3: 开轮应成功'
+rc=0; run start T-x --pin v9 9 "$(manifest_sha)" --unpause || rc=$?
+[ "$rc" = 64 ] && [ ! -e "$G/round.env" ] || fail '旧版 resume 推导的计划不应开轮'
+rc=0; run publish start T-x || rc=$?
+[ "$rc" = 64 ] && [ ! -e "$G/round.env" ] || fail '未锁定节点计划不应开轮'
+start_plan || fail '3: 开轮应成功'
 [ "$(kv "$G/round.env" VERSION)" = v9 ] && [ "$(kv "$G/round.env" SERIAL)" = 9 ] && [ -f "$G/dist/pdnd-manifest.json" ] || fail "3: 轮次状态不对：$(cat "$G/round.env")"
-if run start T-x; then fail '3: 已有一轮时不该再开'; fi
+if start_plan; then fail '3: 已有一轮时不该再开'; fi
 
 # 4. 没升完时健康闸不判（upgrading）
 printf '%s\n%s\n' "$A" "$B" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$NR" wave 1 >"$W/out" 2>&1 || fail '4: 攒够了应能开第 1 步'
@@ -345,17 +351,17 @@ grep -q '"serial":10' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" || fail '13
 [ "$(stat -c %a "$SB/opt/pandora/pdnd-dist")" = 755 ] || fail '13: pdnd-dist 应收紧到 0755'
 [ -d "$G/samples" ] || fail '13: 收轮不该删样本'
 printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
-if run start T-x; then fail '13: 失败过一次、没带 --retry 不该开'; fi
+if start_plan; then fail '13: 失败过一次、没带 --retry 不该开'; fi
 grep -q -- '--retry' "$W/out" && grep -q '健康闸判坏：掉线' "$W/out" || fail '13: 应说明可以 --retry、上次的原因'
-if run start T-x --retry; then fail '13: --retry 不写原因不该开'; fi
-run start T-x --retry '重放证明是误判' || fail "13: 带 --retry 应能重试一次：$(cat "$W/out")"
+if start_plan --retry; then fail '13: --retry 不写原因不该开'; fi
+start_plan --retry '重放证明是误判' || fail "13: 带 --retry 应能重试一次：$(cat "$W/out")"
 [ "$(kv "$G/round.env" RETRY)" = 重放证明是误判 ] || fail '13: 应记下重试原因'
 run end failed '又坏了' || fail '13: 收轮应成功'
-if run start T-x --retry 'x'; then fail '13: 失败过两次不该再开'; fi
+if start_plan --retry 'x'; then fail '13: 失败过两次不该再开'; fi
 grep -q '失败过 2 次' "$W/out" || fail '13: 应说明失败过两次'
 # 旧格式（只有序号一行）照样认
 printf '8\n' >"$G/failed-serials"; printf '{"version":"v8","serial":8}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
-if run start T-x; then fail '13: 旧格式记下的失败也要认'; fi
+if run publish start T-x --pin v8 8 "$(manifest_sha)"; then fail '13: 旧格式记下的失败也要认'; fi
 rm -f "$G/failed-serials"; printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
 
 # 14. 推进：面板机自己开轮、开步、经 pandora fleet 下发、等结局、收轮。假 pandora 按 $W/fleet/state.json 答 fleet servers
@@ -435,9 +441,12 @@ fleet_state() { # <json 片段>：A、B、C、D 都在线、在旧版 v8、可�
 fev() { cat "$W/fleet/events"; }
 # 推进只在北京时间 08:00 到 22:40 开轮、开步：「现在」放到今天 10:00
 day() { T=$(TZ=Asia/Shanghai date -d "$(TZ=Asia/Shanghai date +%F) $1" +%s); }
-# drive_fresh：清掉轮次与样本，第一分钟就自动开轮（不攒历史取样，用户 12-13 定），这一分钟还不下发
+# 面板带来新候选包，没有暂停、服务器都可升，也不能替用户做发布决定。
+rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; day 10:00; ticks 3
+[ ! -e "$G/round.env" ] && [ -z "$(fev)" ] || fail "没有节点计划时不应开轮或下发：$(fev)"
+# drive_fresh：清掉轮次与样本，模拟执行已锁版的全量计划。
 drive_fresh() { rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state "${1:-}"; day 10:00
-  tick; [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ -z "$(fev)" ] || fail "14: 第一分钟就开轮，这一分钟还不下发：$(fev)；$(cat "$W/out")"; }
+  tick; start_plan; [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ -z "$(fev)" ] || fail "14: 开轮时还不下发：$(fev)；$(cat "$W/out")"; }
 green() { local i; for ((i = 0; i < $1; i++)); do tick; done; }
 
 # 试点成功，主动放弃本版。每次拒绝后仍须能用原来的标识收轮。
@@ -480,6 +489,10 @@ echo amd64 >"$p/pandora-native-linux-arm64"; reject_cancel 3; echo arm64 >"$p/pa
   cancel && [ ! -e "$G/round.env" ] && [ "$(cut -f6 "$G/history.tsv")" = failed ] &&
     grep -q '"serial":10' "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" || fail '正常收轮应一次成功'
 )
+# 新包按独立的节点版本核对，哪怕面板版本恰好等于错误的候选也不放行。
+echo PANDORA_NODE_VERSION=v11 >>"$SB/opt/pandora/release.env"
+reject_cancel 3
+sed -i 's/^PANDORA_RELEASE_VERSION=.*/PANDORA_RELEASE_VERSION=v12/;s/^PANDORA_NODE_VERSION=.*/PANDORA_NODE_VERSION=v10/' "$SB/opt/pandora/release.env"
 # 依次中断在两次改名之间、失败登记后、历史落盘后。定时器不能抢着收成功。
 mkdir "$W/cancel-bin"
 cat >"$W/cancel-bin/mv" <<'EOF'
@@ -595,7 +608,7 @@ ticks 12
 rm -f "$SB/etc/pandora/deploy.env" "$W/node_names" "$W/probe/nodes.tsv"
 
 drive_fresh
-[ "$(kv "$G/round.env" VERSION)" = v9 ] && [ "$(kv "$G/round.env" THREAD)" = auto ] || fail "14a: 取样够了应自动开轮：$(cat "$W/out")"
+[ "$(kv "$G/round.env" VERSION)" = v9 ] && [ "$(kv "$G/round.env" THREAD)" = T-x ] || fail "14a: 开轮应记录计划来源：$(cat "$W/out")"
 tick
 [ "$(fev)" = "upgrade $B" ] && [ "$(kv "$G/round.env" WAVE)" = 1 ] || fail "14a: 第 1 步应只升覆盖最多的 B：$(fev)；$(cat "$W/out")"
 [ ! -e "$M" ] || fail "14a: 下发完就该放掉变更标记，等结局时不挡面板"
@@ -619,6 +632,10 @@ tick; [ ! -e "$G/round.env" ] || fail '14a: 这个序号发过的 A 不自动再
 E=0190a0b1-0000-7000-8000-00000000000e
 jq --arg e "$E" '.servers += [{id: $e, ver: "v8", avail: "available"}]' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
 rows "${ALL_OK[@]}" "$E 1 1 10 50 1000"; ended="$(kv "$G/last.env" ENDED)"; : >"$W/fleet/events"
+man="$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
+cp "$man" "$W/published"; echo >>"$man"; ticks 2
+[ ! -e "$G/round.env" ] && [ -z "$(fev)" ] || fail '同版本同序号但清单不同，不得补升'
+mv "$W/published" "$man"
 tick; [ "$(kv "$G/round.env" KIND)" = catchup ] && [ "$(cat "$G/manual-ids")" = "$E" ] || fail "14a: 新上线的应自动补升：$(cat "$W/out")"
 tick; [ "$(fev)" = "upgrade $E" ] || fail "14a: 补升只升 E：$(fev)"
 ticks 4; [ ! -e "$G/round.env" ] && [ "$(kv "$G/last.env" ENDED)" = "$ended" ] || fail "14a: 补升两次检查后收轮、不改 last.env：$(cat "$W/out")"
@@ -634,15 +651,17 @@ drive_fresh; printf '%s\n%s\n' 0190a0b1-0000-7000-8000-0000000000ff "$D" >"$G/pi
 primed() { rm -rf "$G" "$M"; mkdir -p "$G"; rows "${ALL_OK[@]}"; fleet_state; day "$1"; }
 primed 22:39; ticks 3; [ ! -e "$G/round.env" ] || fail '14b: 22:40 以后不该开轮'
 primed 07:58; tick; [ ! -e "$G/round.env" ] || fail '14b: 08:00 以前不该开轮'
-ticks 2; [ -e "$G/round.env" ] || fail "14b: 08:00 起应开轮：$(cat "$W/out")"
+ticks 2; [ ! -e "$G/round.env" ] || fail '14b: 到白天不等于批准发布'
 primed 10:00; marker panel 1200; tick; [ ! -e "$G/round.env" ] || fail '14b: 面板的变更没完不该开轮'
-rm -f "$M"; tick; [ -e "$G/round.env" ] || fail "14b: 面板的变更完了应开轮：$(cat "$W/out")"
+if start_plan; then fail '面板变更期间不得开轮'; fi
+rm -f "$M"; tick; [ ! -e "$G/round.env" ] && start_plan || fail '14b: 面板变更结束后只按计划开轮'
 primed 10:00; printf '9\tx\t误判\n' >"$G/failed-serials"; tick; [ ! -e "$G/round.env" ] || fail '14b: 失败过的序号不该自己开轮'
 # 冻结（面板自动回滚后 upgrade.sh 写的 freeze）：不开轮、不开新的一步；status 列出来；解冻后下一分钟接着走
 F="$SB/var/lib/pandora-upgrade/freeze"; mkdir -p "${F%/*}"
 primed 10:00; printf 'kind=rolled-back\nversion=v2026.12.9\nid=fz1\n' >"$F"; tick; [ ! -e "$G/round.env" ] || fail '14b: 冻结中不该开轮'
 run status && grep -qx 'FREEZE_ID=fz1' "$W/out" || fail "14b: status 应列出冻结：$(cat "$W/out")"
-rm -f "$F"; tick; [ -e "$G/round.env" ] || fail "14b: 解冻后应开轮：$(cat "$W/out")"
+if start_plan; then fail '冻结期间不得开轮'; fi
+rm -f "$F"; tick; [ ! -e "$G/round.env" ] && start_plan || fail '14b: 解冻后只按计划开轮'
 printf 'kind=paused\nid=fz2\n' >"$F"; : >"$W/fleet/events"; tick
 [ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "14b: 冻结中不该开第 1 步、也不算出岔子：$(fev)；$(cat "$W/out")"
 rm -f "$F"; tick; [ "$(fev)" = "upgrade $B" ] || fail "14b: 解冻后下一分钟开第 1 步：$(fev)"
@@ -657,7 +676,7 @@ drive_fresh; marker panel 1200; tick
 [ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 1 ] && [ "$(kv "$M" kind)" = panel ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "14b: 面板变更没完时第 1 步记下但不下发：$(fev)"
 rm -f "$M"; tick; [ "$(fev)" = "upgrade $B" ] || fail "14b: 面板变更完了下一分钟接着开第 1 步：$(fev)"
 # 一直走到夜里：试点 22:38 发出、22:39 升完，22:41 两次检查过了已过 22:40，不开第 2 步；早上 08:00 起接着升其余
-primed 22:36; tick; tick; tick; green 2
+primed 22:36; tick; start_plan; tick; tick; green 2
 [ "$(fev)" = "upgrade $B" ] && [ "$(kv "$G/round.env" WAVE)" = 1 ] && [ -n "$(kv "$G/round.env" WAVE1_DONE)" ] && [ "$(kv "$G/round.env" GREEN)" -ge 2 ] \
   || fail "14b: 夜里检查过了也不开第 2 步、试点照记升完：$(fev)；$(cat "$G/round.env")"
 : >"$W/fleet/events"; green 20; [ -z "$(fev)" ] || fail "14b: 夜里不动节点：$(fev)"
@@ -720,9 +739,10 @@ tick
   && awk -F '\t' '$1 == 9 && $3 ~ /^被更新的节点端 v10（发版序号 10） 取代：推进暂停：第 1 步有 1 台没升成/' "$G/failed-serials" | grep -q . \
   && tail -n 1 "$G/history.tsv" | awk -F '\t' '$4 == "v9" && $6 == "failed"' | grep -q . && [ ! -e "$G/last.env" ] \
   && [ "$(fev)" = "upgrade $B" ] && [ ! -s "$G/revert.tsv" ] || fail "14j: 被取代应记失败、收轮、换上新包、不退回：$(cat "$W/out")；$(cat "$G/failed-serials" 2>/dev/null)"
-# 下一分钟用新包开轮，再下一分钟从试点 B 开始升 v10
+# 取代旧轮后没有新计划不发，有计划才从试点开始。
 jq '.target = "v10" | del(.outcome) | .servers |= map(.last = null | del(.last))' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; : >"$W/fleet/events"
-tick; [ "$(kv "$G/round.env" VERSION)" = v10 ] && [ "$(kv "$G/round.env" SERIAL)" = 10 ] && [ -z "$(fev)" ] || fail "14j: 应用新包开轮：$(cat "$W/out")"
+ticks 3; [ ! -e "$G/round.env" ] && [ -z "$(fev)" ] || fail '14j: 新包不能自动开轮'
+run publish start T-x --pin v10 10 "$(manifest_sha)"
 tick; [ "$(fev)" = "upgrade $B" ] && [ "$(cat "$G/wave1")" = "$B" ] || fail "14j: 新包应从试点开始：$(fev)；$(cat "$W/out")"
 rm -f "$W/superseded" "$G/pilot-ids"
 printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
@@ -830,7 +850,7 @@ run end failed '测试' >/dev/null
 # 四类登记：B 发过升级、收轮时已不是这一轮的版本（假 fleet 的 ver 还是 v9 时算还在新版）
 tail -n 1 "$G/history.tsv" | awk -F '\t' -v b="$B" 'NF == 13 && ($11 ~ b || $12 ~ b) && $13 !~ b' | grep -q . \
   || fail "14r: 收轮应登记 B（还在新版或退回了）、不算没升：$(tail -n 1 "$G/history.tsv")"
-rc=0; run start T-x || rc=$?
+rc=0; start_plan || rc=$?
 [ "$rc" = 1 ] && grep -q '待恢复清单' "$W/out" && [ ! -e "$G/round.env" ] || fail "14r: 清单不空不该开轮：$rc $(cat "$W/out")"
 # 退了没成：10 分钟一次，3 次还没回到旧版交值班
 revert_setup "{\"routcome\": {\"$B\": \"failed\"}}"
@@ -868,29 +888,29 @@ sin() { local i=$1; shift; printf '%s\n' "$@" | NODE_ROUND_SANDBOX="$SB" NODE_RO
 primed 10:00; run pause set T-x '面板先升' || fail '15a: pause set 应成功'
 ticks 3; [ ! -e "$G/round.env" ] || fail '15a: 暂停时不该自己开轮'
 run status && grep -qx 'PAUSE_WHY=面板先升' "$W/out" || fail "15a: status 应报暂停：$(cat "$W/out")"
-run pause clear; tick; [ "$(kv "$G/round.env" KIND)" = auto ] || fail "15a: 清掉暂停应开轮：$(cat "$W/out")"
+run pause clear; tick; [ ! -e "$G/round.env" ] && start_plan || fail '15a: 解除暂停不能代替节点计划'
 # 自动的一轮开了之后再暂停：不开新的一步，清掉后接着走
 drive_fresh; run pause set T-x; : >"$W/fleet/events"; ticks 3
 [ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 0 ] || fail "15a: 暂停时自动的轮次不该开新的一步：$(fev)"
 run pause clear; tick; [ "$(fev)" = "upgrade $B" ] || fail "15a: 清掉暂停应接着开第 1 步：$(fev)"
 # 15b. 暂不升名单：自动的轮次挑第 1 步时跳过 B（覆盖最多），各步都不挑它；status 列出来；del 之后照常
 primed 10:00; sin "skip add T-x 曼谷先别管" "$B" || fail "15b: skip add 应成功：$(cat "$W/out")"
-tick; tick; [ "$(fev)" = "upgrade $A" ] || fail "15b: 第 1 步不该挑暂不升名单里的 B：$(fev)"
+tick; start_plan; tick; [ "$(fev)" = "upgrade $A" ] || fail "15b: 第 1 步不该挑暂不升名单里的 B：$(fev)"
 run status && grep -qx "SKIP_IDS=$B" "$W/out" || fail "15b: status 应列暂不升名单：$(cat "$W/out")"
 : >"$W/fleet/events"; green 31; green 31
 ! grep -q "$B" "$W/fleet/events" || fail "15b: 之后各步也不该升 B：$(fev)"
 sin "skip del" "$B"; [ ! -s "$G/skip.tsv" ] || fail '15b: skip del 应移出名单'
 # 15c. 点名升级：锁定版本（版本、序号、清单摘要任一不对退 8、什么都不动），点到暂不升名单退 1；
-# 暂停自动开轮挡不住它；一步下发点到的几台，升完绿满 30 分钟收轮，不写 last.env（其余照常由自动的轮次升），记进 history
+# 暂停不挡点名；只发名单，不写 last.env，记进 history
 primed 10:00; run pause set T-x; tick
 SHA="$(sha256sum "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" | cut -c1-64)"
-rc=0; sin "manual T-x v8 9 $SHA" "$A" "$D" || rc=$?
+rc=0; sin "publish manual T-x v8 9 $SHA" "$A" "$D" || rc=$?
 [ "$rc" = 8 ] && [ ! -e "$G/round.env" ] && grep -q '变了' "$W/out" || fail "15c: 版本不对应退 8、不开：$rc $(cat "$W/out")"
-rc=0; sin "manual T-x v9 9 $(printf '%064d' 0)" "$A" || rc=$?
+rc=0; sin "publish manual T-x v9 9 $(printf '%064d' 0)" "$A" || rc=$?
 [ "$rc" = 8 ] && grep -q '同一份节点端源码重新编的' "$W/out" || fail "15c: 同序号重编的包也应退 8 并说明：$rc $(cat "$W/out")"
-sin "skip add T-x" "$C"; rc=0; sin "manual T-x v9 9 $SHA" "$A" "$C" || rc=$?
+sin "skip add T-x" "$C"; rc=0; sin "publish manual T-x v9 9 $SHA" "$A" "$C" || rc=$?
 [ "$rc" = 1 ] && [ ! -e "$G/round.env" ] || fail "15c: 点到暂不升名单里的应退 1：$rc $(cat "$W/out")"
-sin "manual T-x v9 9 $SHA" "$A" "$D" "$A" || fail "15c: 点名升级应开：$(cat "$W/out")"
+sin "publish manual T-x v9 9 $SHA" "$A" "$D" "$A" || fail "15c: 点名升级应开：$(cat "$W/out")"
 [ "$(kv "$G/round.env" KIND)" = manual ] && [ "$(grep -c . "$G/manual-ids")" = 2 ] || fail "15c: 应记成点名、去重：$(cat "$G/round.env")"
 : >"$W/fleet/events"; tick
 [ "$(fev)" = "upgrade $A $D" ] && [ ! -e "$M" ] || fail "15c: 应一步下发点到的 A、D：$(fev)；$(cat "$W/out")"
@@ -909,12 +929,12 @@ tick; [ ! -e "$G/round.env" ] || fail '15c: 暂停着，点名升级收轮后也
 
 # 15c2. 一步每分钟至多发 SEND_BATCH 台（12-12 一次发 36 台撑爆面板内存）：剩下的下一分钟接着发，发完才等结局
 fleet_state; export NODE_ROUND_SEND_BATCH=1
-sin "manual T-x v9 9 $SHA" "$A" "$D" || fail "15c2: 点名升级应开：$(cat "$W/out")"
+sin "publish manual T-x v9 9 $SHA" "$A" "$D" || fail "15c2: 点名升级应开：$(cat "$W/out")"
 tick; [ "$(fev)" = "upgrade $A" ] && [ -z "$(kv "$G/round.env" WAVE1_DONE)" ] || fail "15c2: 第一分钟只发 1 台：$(fev)；$(cat "$W/out")"
 tick; [ "$(fev)" = "upgrade $A
 upgrade $D" ] && [ -n "$(kv "$G/round.env" WAVE1_DONE)" ] || fail "15c2: 第二分钟发 D，都发完、都成功才记升完：$(fev)；$(cat "$G/round.env")"
 unset NODE_ROUND_SEND_BATCH; green 31; [ ! -e "$G/round.env" ] || fail "15c2: 绿满应收轮：$(cat "$W/out")"
-run pause clear; tick; [ "$(kv "$G/round.env" KIND)" = auto ] || fail "15c: 点名升级不写 last.env，清掉暂停后这个序号照常自动开轮：$(cat "$W/out")"
+run pause clear; ticks 3; [ ! -e "$G/round.env" ] && [ "$(wc -l <"$W/fleet/events")" = 2 ] || fail '15c: 点名升级后不能扩大范围'
 # 15c3. 自动的轮次第 2 步发了一半（A 已发、还在途，D 没发），每一批之前再看：
 # 「先不动」与暂不升名单挡住没发的（记成不发，A 照等结局）；A 明确没升成就暂停、不发 D；面板的变更占着就下一分钟再发，接着发时重新拿变更标记
 midstep() {
@@ -955,20 +975,20 @@ unset NODE_ROUND_SEND_BATCH
 # 15e. 排除、其余先不动、解除暂停跟着开轮在同一次持锁里做：版本不对（8）什么都不改；名单丢了不拿上一轮的 .next 发；
 # 自动开轮也能锁定版本（--pin）
 primed 10:00; run pause set T-x; tick; run pause clear; SHA="$(sha256sum "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" | cut -c1-64)"
-rc=0; sin "manual T-x v8 9 $SHA --skip-ids $D --hold-rest" "$A" || rc=$?
+rc=0; sin "publish manual T-x v8 9 $SHA --skip-ids $D --hold-rest" "$A" || rc=$?
 [ "$rc" = 8 ] && [ ! -s "$G/skip.tsv" ] && [ ! -e "$G/pause.env" ] || fail "15e: 版本不对应退 8、不排除、不暂停：$rc $(cat "$W/out")"
-sin "manual T-x v9 9 $SHA --skip-ids $D --hold-rest" "$A" || fail "15e: 点名升级应开：$(cat "$W/out")"
+sin "publish manual T-x v9 9 $SHA --skip-ids $D --hold-rest" "$A" || fail "15e: 点名升级应开：$(cat "$W/out")"
 grep -q "^$D" "$G/skip.tsv" && [ -e "$G/pause.env" ] || fail "15e: 开成之后应排除 D、暂停自动开轮"
 printf '%s\n' "$C" >"$G/.next"; rm -f "$G/manual-ids"; : >"$W/fleet/events"; tick
 [ -z "$(fev)" ] && grep -q '名单（manual-ids）丢了' "$G/round.env" || fail "15e: 名单丢了不该下发任何一台：$(fev)；$(cat "$G/round.env")"
 run end ok
-rc=0; run start T-x --pin v8 9 "$SHA" --unpause || rc=$?
+rc=0; run publish start T-x --pin v8 9 "$SHA" --unpause || rc=$?
 [ "$rc" = 8 ] && [ ! -e "$G/round.env" ] && [ -e "$G/pause.env" ] || fail "15e: 自动开轮锁定的版本不对应退 8、不解除暂停：$rc"
-run start T-x --pin v9 9 "$SHA" --skip-ids "$B" --unpause || fail "15e: 锁定版本开轮应成功：$(cat "$W/out")"
+run publish start T-x --pin v9 9 "$SHA" --skip-ids "$B" --unpause || fail "15e: 锁定版本开轮应成功：$(cat "$W/out")"
 [ "$(kv "$G/round.env" KIND)" = auto ] && [ ! -e "$G/pause.env" ] && grep -q "^$B" "$G/skip.tsv" || fail "15e: 开成后应解除暂停、排除 B"
 run end ok; sin "skip del" "$B" "$D"
 # 开轮的附带选项没写成（暂不升名单写不进去）：轮次留在「开轮没做完」的暂停里，推进一台都不发
-rm -f "$G/skip.tsv"; mkdir "$G/skip.tsv"; rc=0; sin "manual T-x v9 9 $SHA --skip-ids $D" "$A" || rc=$?
+rm -f "$G/skip.tsv"; mkdir "$G/skip.tsv"; rc=0; sin "publish manual T-x v9 9 $SHA --skip-ids $D" "$A" || rc=$?
 [ "$rc" != 0 ] && grep -q '开轮没做完' "$G/round.env" || fail "15e: 排除写不进去应失败并留着暂停：$rc $(cat "$G/round.env" 2>/dev/null)"
 : >"$W/fleet/events"; tick; tick; [ -z "$(fev)" ] || fail "15e: 开轮没做完不该下发：$(fev)"
 rmdir "$G/skip.tsv"; run end ok
@@ -1024,7 +1044,8 @@ rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; day 10:00; mkdir -p "$G"
 printf 'VERSION=v9\nSERIAL=9\nENDED=123\n' >"$G/last.env"; hist "$A,$C"
 printf '%s\n%s\n' "$B" "$D" >"$G/catchup-ids"; printf 'PAUSE_AT=1\n' >"$G/pause.env"; ticks 3
 [ ! -e "$G/round.env" ] || fail "16d: 暂停自动开轮时不该补升"
-rm -f "$G/pause.env"; tick
+rm -f "$G/pause.env"; tick; [ ! -e "$G/round.env" ] || fail '旧版历史没有锁定摘要，不得授权补升'
+printf 'MANIFEST_SHA=%s\n' "$(manifest_sha)" >>"$G/last.env"; tick
 [ "$(kv "$G/round.env" KIND)" = catchup ] && [ "$(sort "$G/manual-ids" | paste -sd,)" = "$(printf '%s\n' "$B" "$D" | sort | paste -sd,)" ] && [ ! -s "$G/catchup-ids" ] \
   || fail "16d: 应开补升：$(cat "$W/out")"
 # 记下这一步、还没发出去（套接字连不上）时「节点先不动」：补升不发；放开后再发
@@ -1041,12 +1062,14 @@ tail -n 1 "$G/history.tsv" | awk -F '\t' -v b="$B" '$3 == "catchup" && $6 == "ok
   || fail "16d: 记录应是补升、只带装好的 B：$(tail -n 1 "$G/history.tsv")"
 # 补升开了之后进了暂不升名单：不发
 rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; mkdir -p "$G"; printf 'VERSION=v9\nSERIAL=9\nENDED=123\n' >"$G/last.env"; hist "$A,$C,$D"
+printf 'MANIFEST_SHA=%s\n' "$(manifest_sha)" >>"$G/last.env"
 tick; [ "$(kv "$G/round.env" KIND)" = catchup ] && [ "$(cat "$G/manual-ids")" = "$B" ] || fail "16d: 应只补升没发过的 B：$(cat "$W/out")"
 printf '%s\n' "$B" | run skip add T-x '人排除'; tick
 [ -z "$(fev)" ] && [ ! -e "$G/round.env" ] || fail "16d: 开轮后排除的补升不该发、没有可升的就收轮：$(fev)"
 tick; [ ! -e "$G/round.env" ] || fail "16d: 排除着的不该再补"
 # 新的序号开自动的轮次：等补升的名单留着（那一轮里没升上的之后照补）
 rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; mkdir -p "$G"; printf '%s\n' "$B" >"$G/catchup-ids"; tick
+start_plan
 [ "$(kv "$G/round.env" KIND)" = auto ] && grep -qx "$B" "$G/catchup-ids" || fail "16d: 开新一轮不该清掉等补升的：$(cat "$W/out")"
 
 # 17. 开轮就绪条件：轮次脚本不比面板发布包里的旧（包带 deploy/node-round.sh 与来历 node-round.src）。
@@ -1057,14 +1080,15 @@ printf '%s c0ffee %s\n' "$((T + 999999))" "$(sha256sum "$PKG/node-round.sh" | cu
 primed 10:00; tick; [ ! -e "$G/round.env" ] || fail "17: 脚本比包里的旧不该开轮：$(cat "$W/out")"
 grep -q '比面板发布包里的旧' "$W/out" || fail "17: tick 应说明没就绪：$(cat "$W/out")"
 run status && grep -qx 'SCRIPT_STALE=1' "$W/out" || fail "17: status 应报 SCRIPT_STALE：$(cat "$W/out")"
-rc=0; run start T-x || rc=$?; [ "$rc" = 1 ] && grep -q '就绪条件没满足' "$W/out" && [ ! -e "$G/round.env" ] || fail "17: 手动开轮也应拒绝：$rc $(cat "$W/out")"
+rc=0; start_plan || rc=$?; [ "$rc" = 1 ] && grep -q '就绪条件没满足' "$W/out" && [ ! -e "$G/round.env" ] || fail "17: 手动开轮也应拒绝：$rc $(cat "$W/out")"
 TOOL="$SB/var/lib/pandora-upgrade/tool"; mkdir -p "$TOOL"; cp "$NR" "$TOOL/node-round.sh"
 printf '%s c0de %s\n' "$T" "$(sha256sum "$NR" | cut -c1-64)" >"$TOOL/node-round.sh.src"
 T=$((T + 60)); NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$TOOL/node-round.sh" tick >"$W/out" 2>&1 || true
 cmp -s "$PKG/node-round.sh" "$TOOL/node-round.sh" && cmp -s "$PKG/node-round.src" "$TOOL/node-round.sh.src" && [ ! -e "$G/round.env" ] \
   || fail "17: 工具目录里的应换成包里的、带来历、这一分钟不开轮：$(cat "$W/out")"
 T=$((T + 60)); NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" NODE_ROUND_PROBE_DIR="$W/probe" bash "$TOOL/node-round.sh" tick >"$W/out" 2>&1 || true
-[ "$(kv "$G/round.env" KIND)" = auto ] || fail "17: 换上后应照常开轮：$(cat "$W/out")"
+[ ! -e "$G/round.env" ] || fail '17: 换脚本不等于批准发布'
+NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$TOOL/node-round.sh" publish start T-x --pin v9 9 "$(manifest_sha)" || fail '17: 新脚本应接受锁版计划'
 # 工具目录里的比包里的新（开发检出传的）：不换、照常开
 rm -rf "$G" "$M"; cp "$NR" "$TOOL/node-round.sh"; printf '%s c0de %s\n' "$((T + 9999999))" "$(sha256sum "$NR" | cut -c1-64)" >"$TOOL/node-round.sh.src"
 NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$TOOL/node-round.sh" status --ro >"$W/out" 2>&1; ! grep -q SCRIPT_STALE "$W/out" || fail "17: 比包里新的不算旧"

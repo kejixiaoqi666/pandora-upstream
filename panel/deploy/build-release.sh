@@ -34,12 +34,22 @@ VERSION="${PANDORA_VERSION:-$(git -C "$ROOT" describe --tags --match 'v*' --alwa
 # 浅克隆里看不到上一次改动（git 会把最早那个提交当成改了所有文件），算出来的序号不对，直接拒绝。
 NODE_SERIAL_PATHS=(pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md')
 BUILD_SERIAL="${PANDORA_BUILD_SERIAL:-}"
+NODE_VERSION="$VERSION"
 if [ -z "$BUILD_SERIAL" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   if [ "$(git -C "$ROOT" rev-parse --is-shallow-repository)" = true ]; then
     echo "浅克隆算不出节点端的发版序号：先 git fetch --unshallow，或设 PANDORA_BUILD_SERIAL" >&2
     exit 1
   fi
-  BUILD_SERIAL="$(git -C "$ROOT/.." log -1 --first-parent --format=%ct HEAD -- "${NODE_SERIAL_PATHS[@]}")"
+  node_change="$(git -C "$ROOT/.." log -1 --first-parent --format='%H %ct' HEAD -- "${NODE_SERIAL_PATHS[@]}")"
+  BUILD_SERIAL="${node_change##* }"
+  # 复用这份节点代码首次进入的正式版本。只沿主线查到该提交（含），不拿旁支或未来的标签。
+  # 未打标签的首次构建仍用本次版本，演练不用创建标签。
+  if [ -n "$node_change" ]; then
+    distance="$(git -C "$ROOT" rev-list --first-parent --count "${node_change%% *}..HEAD")"
+    first_tag="$(git -C "$ROOT" log --first-parent -n "$((distance + 1))" --decorate=short --decorate-refs='refs/tags/v*' --format=%D HEAD |
+      awk -F ', ' '{for (i=1;i<=NF;i++) if ($i ~ /^tag: v[0-9]+\.[0-9]+\.[0-9]+$/) tag=substr($i,6)} END {print tag}')"
+    NODE_VERSION="${first_tag:-$VERSION}"
+  fi
 fi
 if [ -z "$BUILD_SERIAL" ]; then
   BUILD_SERIAL=0
@@ -253,7 +263,7 @@ for node_arch in "${arches[@]}"; do
   pdnd_name="pandora-native-linux-$node_arch"
   echo "building linux/$node_arch $pdnd_name"
   (cd "$PDND_ROOT" && GOTOOLCHAIN="$PDND_TOOLCHAIN" GOFLAGS='' CGO_ENABLED=0 GOOS=linux GOARCH="$node_arch" \
-    go build -buildvcs=false -mod=readonly -trimpath -ldflags="-s -w -buildid= -X main.buildVersion=$VERSION -X main.buildSerial=$BUILD_SERIAL" \
+    go build -buildvcs=false -mod=readonly -trimpath -ldflags="-s -w -buildid= -X main.buildVersion=$NODE_VERSION -X main.buildSerial=$BUILD_SERIAL" \
     -o "$PDND_STAGE/$pdnd_name" .)
   [ -s "$PDND_STAGE/$pdnd_name" ] || {
     echo "empty node binary: linux/$node_arch $pdnd_name" >&2
@@ -267,7 +277,7 @@ write_manifest() {
 {
   printf '{\n'
   printf '  "schema": 1,\n'
-  printf '  "version": "%s",\n' "$VERSION"
+  printf '  "version": "%s",\n' "$NODE_VERSION"
   printf '  "serial": %s,\n' "$BUILD_SERIAL"
   printf '  "artifacts": {\n'
   printf '    "linux-amd64": { "file": "pandora-native-linux-amd64", "sha256": "%s" },\n' \
@@ -427,6 +437,7 @@ for arch in amd64 arm64; do
   {
     printf 'PANDORA_RECOVERY_SHA256=%s\n' "$recovery"
     printf 'PANDORA_RELEASE_VERSION=%s\n' "$VERSION"
+    printf 'PANDORA_NODE_VERSION=%s\n' "$NODE_VERSION"
     printf 'PANDORA_BINARY_SHA256=%s\n' "$pandora_digest"
     printf 'PANDORA_NATIVE_ARTIFACT_AMD64_SHA256=%s\n' "$amd64_digest"
     printf 'PANDORA_NATIVE_ARTIFACT_ARM64_SHA256=%s\n' "$arm64_digest"

@@ -358,12 +358,22 @@ expect_serial() { # <期望> <情形>
 git -C "$T/tree" init -q -b main
 commit_at 1792000000 'first' pdnd/main.go nodeapi/api.go panel/main.go
 expect_serial 1792000000 'first build'
+git -C "$T/tree" tag v2026.10.1792000000
+run_build PANDORA_BUILD_SERIAL= PANDORA_VERSION=v2026.10.1792000000 PANDORA_PDND_ONLY=1 || fail 'first node release'
+cp "$T/out/pdnd-dist/pdnd-manifest.json" "$T/first-manifest"
 commit_at 1792100000 'panel only' panel/main.go panel/deploy/notes.txt
+git -C "$T/tree" tag v2026.10.1792100000
+run_build PANDORA_BUILD_SERIAL= PANDORA_VERSION=v2026.10.1792100000 PANDORA_PDND_ONLY=1 || fail 'panel-only release'
+cmp "$T/first-manifest" "$T/out/pdnd-dist/pdnd-manifest.json" || fail 'panel release changed node manifest'
+[ "$(grep -Fc 'main.buildVersion=v2026.10.1792000000 ' "$T/goargs.log")" = 2 ] || fail 'node binary changed version with panel'
 expect_serial 1792000000 'panel changed, node unchanged'
 commit_at 1792200000 'node tests and docs only' pdnd/kernel/x_test.go pdnd/tests/perf/a.txt pdnd/README.md
 expect_serial 1792000000 'node tests and docs changed'
+cmp "$T/first-manifest" "$T/out/pdnd-dist/pdnd-manifest.json" || fail 'tests or docs changed node manifest'
 commit_at 1792300000 'node code' pdnd/kernel/x.go
+git -C "$T/tree" tag v2026.10.1792300000
 expect_serial 1792300000 'node code changed'
+grep -Fq '"version": "v2026.10.1792300000"' "$T/out/pdnd-dist/pdnd-manifest.json" || fail 'new node code kept old version'
 commit_at 1792400000 'nodeapi' nodeapi/api.go
 expect_serial 1792400000 'nodeapi changed'
 # 旁支上更早的节点端改动合进主线：按合并的时间算，序号不倒退

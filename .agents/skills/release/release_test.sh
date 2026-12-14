@@ -588,7 +588,7 @@ parent=$(cm parent panel/internal/x/t.go "$(T a1)")
 agent=$(cm agent pdnd/node/t.go "$(T e1)")
 dep=$(cm dependency panel/internal/x/t.go "$(T c1)")
 git tag x10; git push -q origin dev x10
-for tag in prod/x10 node-failed/x10; do GIT_COMMITTER_DATE="$(ago 10800)" git tag -am test "$tag" x10; git push -q origin "$tag"; done
+for tag in prod/x10 node-failed/x10; do GIT_COMMITTER_DATE="$(ago 10800)" git tag -am "节点验收：$(T d1)" "$tag" x10; git push -q origin "$tag"; done
 empty_queue
 rs follow "$parent"
 rs follow "$agent"
@@ -597,7 +597,7 @@ rs pending | grep -Fx "x10 ${parent:0:12} panel missing $(T a1)"
 rs verified "$parent" panel x10 no-traffic "$(T a1)" 等依赖
 rs after "$parent" panel "$dep" panel
 rs verified "$dep" panel x10 no-traffic "$(T c1)" 未验证
-[ "$(rs pending)" = "x10 ${agent:0:12} pdnd partial $(T e1)" ]
+[ "$(rs pending)" = "x10 ${agent:0:12} pdnd partial $(T d1)" ]
 if rs partial "$agent" x10 100 10 2 90; then exit 1; fi
 rs partial "$agent" x10 100 10 0 90
 rs partial "$agent" x10 100 8 2 90
@@ -619,9 +619,10 @@ if rs receipt "$parent" panel "$token" >/dev/null 2>&1; then echo 'FAIL 未重�
 [ "$(rs pending)" = "$ready" ]
 rs verified "$parent" panel x10 no-traffic "$(T e9)" 重核仍缺样本 "$token"
 empty_queue
-GIT_COMMITTER_DATE="$(ago 10800)" git tag -am test node/x10 x10; git push -q origin node/x10
-[ "$(rs pending)" = "x10 ${agent:0:12} pdnd missing $(T e1)" ]
-rs verified "$agent" pdnd x10 ok "$(T e1)" 已收轮
+GIT_COMMITTER_DATE="$(ago 10800)" git tag -am "节点验收：$(T d2)" node/x10 x10; git push -q origin node/x10
+[ "$(rs pending)" = "x10 ${agent:0:12} pdnd missing $(T d2)" ]
+rs unverified | grep -Fx "x10 ${agent:0:12} pdnd missing $(T d2)"
+rs verified "$agent" pdnd x10 ok "$(T d2)" 已收轮
 empty_queue
 git tag prod-failed/x10 x10; git push -q origin prod-failed/x10
 if rs verified "$parent" panel x10 no-traffic "$(T e9)" 旧回执 "$token"; then exit 1; fi

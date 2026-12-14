@@ -26,7 +26,7 @@ description: Pandora 发版、升级生产、打标签、部署面板与节点�
   - 「直接升，回滚要退迁移」：兼容检查没过、没结论、登记了 `panel/db/ROLLBACK-BREAKING`，或走 install。头 5 分钟出事自动退迁移回去（会丢这几分钟写进新列的数据）；之后出事升级脚本不退，退出码 3 交运维。
 - **例外：带不在事务里、没登记专项验证的迁移的版本不上线**（12-12 定，代替原来的「先问用户」：问了也只是知情，保护不了什么；照根 AGENTS.md「什么时候问用户」第二档，程序直接拒绝、没有放行按钮）。`-- +goose NO TRANSACTION` 的迁移（或没有 `-- +goose Up` 的）中途失败会留下一半、自动回滚退不干净，所以**在合入与打标签之前就拦**：每个这种迁移都要在 `panel/db/NOTX-VERIFIED` 登记「文件名 sha256 验证用例」，验证用例证明中断后重跑能完成、可重复执行、上一个 Release 的程序跑得了（new-migration skill）；CI 的 `migrations-notx.sh`（panel-deploy 的迁移冻结 job）没登记、登记对不上就红，dev 红了 `plan` 不发、`pr-merge.sh` 不合。漏网的（登记前已发布的）由 `release.sh diff` 兜底判「迁移升级：不上线」：`prod-upgrade.sh plan` 退出码 9（计划有阻塞），升级线程打 `prod-failed/<版本>`（说明写「带不在事务里的迁移，不上线」），在开发项目开修复线程**补验证用例与登记，不改已发布的迁移**（`migrations-frozen.sh` 也不许改），`notify_user` 告诉用户哪条迁移、谁在修；补上登记的下一版照常升。登记过的白天照常升，夜里仍留到 08:00（`night`、`plan` 退出码 5）。
 
-- **节点跟着发版自动升，升完通知**（用户 2026-12-10 定，原话「ai 做吧，我觉得现在日常运维都交给 ai 了，那就直接让 ai 升级的时候升级会更方便」）：面板升级成功，节点端有新版本时按第 4 节由面板机自己分步升，不事先问；健康闸判坏就停、退回那台，暂停就复核，`notify_user` 告诉用户。
+- **面板升级只提供节点候选包**（xiaobai 2026-12-14 定）：有新版不代表要升级节点。只有单独的节点发布任务才按第 4 节开轮；签名、试点、健康闸、暂停复核和退回照旧。
 
 另外要单独问的只有：要退迁移的回滚、迁移对账要人确认（`needs-confirmation`）、在面板机上跑演练（`rehearse.sh`）、删远端标签或 Release。`dev`、`main` 都不强制推送（根 `AGENTS.md`「仓库约定」）。
 
@@ -43,7 +43,11 @@ App 的私钥与交接 webhook 只在 GitHub environment `auto-release` 里（�
 
 ### 自动发版的开关
 
-开关是 dev 上的 `.github/auto-release.env`：`AUTO_RELEASE=on` 才开，其余都算关。同一个文件里另有 `RELEASE_PAUSED=1` 是**发版暂停**（xiaobai 12-12 定）：`release.sh plan`、`ship` 退出码 3「发版暂停」，自动发版、发版运行、升级线程的「触发下一次」、探测站的 `ready` 都不出新版；已出的 Release 照常交升级、升级。开关仍是 on，所以 auto-release.yml 照常交升级；只写 off 挡不住（off 时由发版运行发）。要先补完再发的改动合进去、CI 绿了删掉这一行。**暂停分三档**（12-12 审查第三批，xiaobai 同意；各管还没执行的那一段，已在做的照常做完）：停止出包是上面的 `RELEASE_PAUSED=1`；停止部署是同一个文件里的 `DEPLOY_PAUSED=1`（prod-ops `deploy.sh` 不 upgrade、不 install 新版本，退出码 12、什么都没动，回滚照做；升级线程遇到 12 不打结果标签、`prod-start/` 留着，删掉那一行后重跑 apply）；停止节点放量是面板机上的暂停自动开轮（`prod-upgrade.sh plan panel … --nodes hold` 或点名升级 `--hold-rest` 设，`prod-upgrade.sh resume`、`plan nodes all` 解除）。三档都由 `prod-upgrade.sh status` 的「暂停：」一行列出。`release.sh auto` 退出码 0 表示开着：要 dev 上写着 on，并且 `main` 上已经有 auto-release.yml。开关关着时 auto-release.yml 什么都不做，照下面「发版运行」由 agent 发；开着时发版运行第 0 步就收尾，release-watch 不报 `ready`。打开前用户要先在 GitHub 上配好（「仓库设置」一节），然后在开发项目的线程里改这个文件为 on、照 verify skill 合进 dev，再手动触发一次只核不发的 `gh workflow run auto-release.yml -R shiheishan/pandora -f check=true`（App 令牌对 main `git push --dry-run`，往交接 webhook 发一个签名的 ping，插件记进值班插件 webhook 宿主那台机器的 `~/.config/prod-oncall/last-ping`），看 run 的摘要通不通；不通就改回 off，旧流程照常接着跑。
+开关是 dev 上的 `.github/auto-release.env`：`AUTO_RELEASE=on` 才开，其余都算关。同一个文件里另有 `RELEASE_PAUSED=1` 是**发版暂停**（xiaobai 12-12 定）：`release.sh plan`、`ship` 退出码 3「发版暂停」，自动发版、发版运行、升级线程的「触发下一次」、探测站的 `ready` 都不出新版；已出的 Release 照常交升级、升级。开关仍是 on，所以 auto-release.yml 照常交升级；只写 off 挡不住（off 时由发版运行发）。要先补完再发的改动合进去、CI 绿了删掉这一行。
+
+**暂停分三档**（12-12 审查第三批，xiaobai 同意；各管还没执行的那一段，已在做的照常做完）：停止出包是上面的 `RELEASE_PAUSED=1`；停止部署是同一个文件里的 `DEPLOY_PAUSED=1`（prod-ops `deploy.sh` 不 upgrade、不 install 新版本，退出码 12、什么都没动，回滚照做；升级线程遇到 12 不打结果标签、`prod-start/` 留着，删掉那一行后重跑 apply）；停止节点放量和补升见 prod-ops「暂停和发布分开」。三档都由 `prod-upgrade.sh status` 的「暂停：」一行列出。
+
+`release.sh auto` 退出码 0 表示开着：要 dev 上写着 on，并且 `main` 上已经有 auto-release.yml。开关关着时 auto-release.yml 什么都不做，照下面「发版运行」由 agent 发；开着时发版运行第 0 步就收尾，release-watch 不报 `ready`。打开前用户要先在 GitHub 上配好（「仓库设置」一节），然后在开发项目的线程里改这个文件为 on、照 verify skill 合进 dev，再手动触发一次只核不发的 `gh workflow run auto-release.yml -R shiheishan/pandora -f check=true`（App 令牌对 main `git push --dry-run`，往交接 webhook 发一个签名的 ping，插件记进值班插件 webhook 宿主那台机器的 `~/.config/prod-oncall/last-ping`），看 run 的摘要通不通；不通就改回 off，旧流程照常接着跑。
 
 **一次例外**：2026-12-11 打开开关时，main 没有等下一次 Release，而是用户同意直接快进到 dev 上已全绿的提交、不打 `v*` 标签，好让 auto-release.yml 当晚上 main 试跑。快进的那一段只改了 `.agents`、`.github` 与说明，不进发布包。之后 main 照旧只由 `release.sh ship` 快进。
 
@@ -125,7 +129,7 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 3. 接手用 `bash /tmp/release.sh track <提交> <本线程> '接手：<原因>'`，再照 verify skill「合进 dev 之后」第 2–5 步核验和登记。复查只按那里规定的条件安排，不额外设日程。
 4. 核出没好的照 verify skill 第 4 步「没好」：接着修，或在运维项目开一次性线程回滚；`notify_user` 说哪个提交、什么现象。干完停下，不归档、不 snooze（根 AGENTS.md「常驻任务与自动化」第 4 条）。
 
-节点这一侧同样要核验结果：改了节点端的提交在收轮或停下时由第 4 节「通知改动的线程」再通知一次，跟进线程看完节点那一侧记 `release.sh verified <提交> pdnd <收轮的版本> <结果> …`，接手条件同上。
+节点验收按第 4 节交给当次发布线程。`pending`、`unverified` 和 `samples` 读轮次标签上的负责人，旧标签没有才找原线程。接手节点验收直接按该轮核验，不写会改掉面板负责人的 `track/`。
 
 **接手前核实**（xiaobai 12-14 定）：收到 `stuck` 后按 prod-ops 连上面板机。查最新 `prod-claim/<版本>-<序号>`，签名拉取由脚本核实；认领者是线程时，先用 get_thread_status 和 list_schedules 确认它已停且没有恢复日程，才给下面的接手命令单次设置 `PANDORA_STOPPED_CLAIM=prod-claim/<版本>-<序号>`。运行中或查不清不接手。退出码 3 提示已升级成功就核对后只补结果；4 提示未确认就查原单元，续做优先，等原操作结束后重新核实。不要按认领时间强接。
 
@@ -147,7 +151,9 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 ## 4. 升级节点
 
-面板机按 `node-round.sh` 自动推进（xiaobai 2026-12-13 定）。试点一台，每分钟检查一次，连续两次正常再下发其余在线可升级机器，连续两次正常收轮。点名和补升只发名单。暂停、排除和待恢复的记录继续生效，缺样不当作成功。轮次锁定节点包，面板带来的新包收轮时再切换。
+节点发布任务先说明升级理由（如修复已确认的故障、安全更新或启用需要新节点的功能），按 prod-ops「升级入口」用 `prod-upgrade.sh plan nodes` 锁定目标和范围，再 `apply`。节点版本沿用最早包含这份节点代码的正式标签。没有独立发布任务就保留现状，不把面板上线、解除暂停或发现可升级机器当成发布指令。
+
+开轮后面板机按 `node-round.sh` 自动推进。试点一台，每分钟检查一次，连续两次正常再下发其余在线可升级机器，连续两次正常收轮。点名和补升只发名单。暂停、排除和待恢复的记录继续生效，缺样不当作成功。轮次锁定节点包，面板带来的新包收轮时再切换为候选。只有全量成功的原清单允许自动补升。
 
 一步的下发：拿变更标记、记这一步与基线、`pandora fleet upgrade`，之后每分钟看 `pandora fleet servers` 里每台的结局，都成功了才记这一步升完，健康闸从这时开始判它们。面板升级时健康闸照判、绿灯分钟照数（xiaobai 12-11 定，代替「面板的变更标记在就暂停」：12-11 九次面板升级，重启前 3 分钟到后 10 分钟在线服务器、在跑节点、在线用户、连接都没有下跌，而整段暂停让节点每一步白等一版面板）。只有面板真正重启的那一段（`pandora-serve` 停着，或起来不到 2 分钟，健康闸 `paused`）不判、不计数、不清零。夜里（22:40 到 08:00）不开轮、不开新的一步；已经发出去的照等结局，判、退回、收轮照常。离线、不支持在线升级、签名不对等「不能升」的不进；收轮的值班线程用 `prod-upgrade.sh status` 列出来写进通知（处理要重跑接入命令，RUNBOOK 17.4、17.5，问用户）。
 
@@ -161,14 +167,14 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 **主动结束**：用户明确放弃已暂停放量的健康自动轮，按 prod-ops「节点在线升级」用 `round-end`，不用 `round-stop`。沿用 `failed` 阻止这个序号自动重开，原因以「主动结束」开头，不代表健康闸判坏。保留暂停和排除，不退回、不重试、不另开轮。执行线程按下方「停下」口径通知，只核仍在新版的机器。
 
-**重试一次**（用户 2026-12-10 定）：非主动结束的版本查明是误判或工具问题（如拿记下的样本重放、健康闸照样误报），AI 直接 `round-start --retry '<为什么>'` 重试这一次，不用问；第二次失败就等更新的节点端。
+**重试一次**（用户 2026-12-10 定）：非主动结束的版本查明是误判或工具问题，用 `prod-upgrade.sh plan nodes all --retry '<为什么>'`，核对仍是原目标后再 `apply`；第二次失败就等更新的节点端。
 
-**通知改动的线程**（xiaobai 12-11 定，与第 3 节同名一段同一个道理；改动线程不再给节点轮次宿主发消息，宿主越用越长）：面板上了生产，节点端的改动还没在节点上生效。所以改了节点端的提交（`git diff --quiet <基准> <版本> -- pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md'` 退出 1 的那段，口径与节点端发版序号相同，见 `.agents/rules/deploy-scripts-release.md`）由值班线程找出来通知，时机有两个：面板机收了轮（心跳带 `round=<版本>`，探测站推一条「节点轮次收轮」告警，值班插件开一次性值班线程；它先 `notify_user`：版本、升了几台、用时、`prod-upgrade.sh status` 里没升的与原因），或这一轮被停下、退回（`round-stop`，值班线程跑）。做的线程照下面四步，不给宿主发消息：
+**通知改动的线程**：节点统一交接，不逐个叫醒开发线程。收到全量收轮告警的值班线程、执行停轮的线程负责当次节点验收。先 `notify_user` 报版本、用时、升了几台、未升原因及退回结果。点名和补升只核名单，不记全量成功。
 
 1. **版本与基准**：版本是这一轮的节点端版本（收轮的是告警里的版本，也是 `round-status` 的「上一轮」；停下时是 `round-status` 的 `VERSION`，停下的输出里也有，停完 `round.env` 就删了，先记下）。基准是已推的 `node/*` 标签里最新、且是这个版本祖先的那个（`git tag -l 'node/*' --sort=-creatordate`，逐个 `git merge-base --is-ancestor`）；一个都没有时用 `v2026.12.1796913503`（12-11 以前节点升到的最后一版）。
-2. **找线程**：`git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh && bash /tmp/release.sh threads <基准> <版本> pdnd` 列出这一段改了节点端的提交现在的跟进线程（第 3 节「核验结果」登记的 `track/`，没登记的看 `Amp-Thread-ID` 尾注；外部 PR 的 squash 合并也在里面）。
-3. **发**：每个线程 send_thread_message 一句。收轮：「你的节点端改动已随 <版本> 升到 <N> 台节点（<北京时间> 收轮），照 verify skill「合进 dev 之后」看节点那一侧」；停下：「<版本> 在第 <n> 步被停下：<原因>；收轮时还在新版 <A> 台、退回了 <B> 台、没升 <C> 台（`prod-upgrade.sh status` 的「收轮时」一行），照 verify skill 只核还在新版的那几台」（12-12 审查：停下不等于都退回了，不写「节点上没生效」）。报找不到或已归档就跳过，不重试。
-4. **记一次**：发之前 `git ls-remote --tags origin '<标签>'`，标签已在就是这一结局通知过，不再发；发完推附注标签，收轮是 `node/<版本>`，停下是 `node-failed/<版本>`（指向这一版的提交，普通推送，不移动、不删；不匹配 `v*`，不触发 workflow），说明写「已通知（节点）<线程>，…」。节点这一侧只看这两种标签；面板一侧的「已通知」记在 `prod*` 标签说明里，面板上线时通知过的线程，节点这一侧照样再发一次。停下后重试成功，收轮时照常发。
+2. **列提交**：用最新 `origin/dev` 的 `release.sh owners <基准> <版本> pdnd`，逐条读提交和验收条件，包括没有开发线程的提交。
+3. **登记交接**：查 `git ls-remote --tags origin 'refs/tags/<标签>'`，已有该结局不重复认领。核实真实结局后推附注标签，全量收轮用 `node/<版本>`，停轮用 `node-failed/<版本>`，指向这一版的提交，说明只写 `节点验收：<本线程 ID>`（T-…，不带链接），普通推送，不移动、不删。重试成功另记收轮。标签只记部署结局，不能代替业务核验。
+4. **逐提交核验**：照 verify「合进 dev 之后」只核仍在新版的机器，收轮逐条记 `release.sh verified <提交> pdnd <版本> <结果> …`，停轮照第 3 节 `partial`。核验中断由第 3 节的漏检流程接手。
 
 **改健康闸先重放**（用户 2026-12-10 定）：改 `node-round.sh` 的判据、门槛或取样之前，把面板机的 `samples/` 拉到 orb 里用 `node-gate-replay.sh` 重放 7 天正常数据，有误报的不上线（prod-ops「节点在线升级」）。
 

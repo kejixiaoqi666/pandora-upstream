@@ -53,7 +53,9 @@ if m:
         import time
         if st.get("leased") and sc.get("status_rc"):
             sys.exit(sc["status_rc"])
-        if st.get("round") or sc.get("round_active"):
+        if not sc.get("old_script"):
+            print("RELEASE_MODE=explicit")
+        if sc.get("round_active"):
             if sc.get("cancel_pending"):
                 print("CANCEL_WHY=主动结束")
             print("STARTED=123")
@@ -71,20 +73,12 @@ if m:
             print("MARKER_KIND=panel\nMARKER_UNTIL=%d" % (int(time.time()) + sc["marker_in"]))
     if sub[0] == "revert-add" and sc.get("revert_add_rc"):
         sys.exit(sc["revert_add_rc"])
-    if sub[0] == "start":
-        st["round"] = True; jsave("state.json", st)
     if sub[0] == "lease":
         st["leased"] = True; jsave("state.json", st)
         sys.exit(sc.get("lease_rc", 0))
     if sub[0] == "wave":
         sys.exit(sc.get("wave_rc", 0))
-    if sub[0] == "start" and sc.get("start_rc"):
-        sys.exit(sc["start_rc"])
-    if sub[0] == "start" and "--retry" in sub and "retry_file" not in st:
-        st["retry_file"] = True; jsave("state.json", st)
     sys.exit(0)
-if cmd.startswith("cat >") and ".retry" in cmd:
-    event("retry-reason " + sys.stdin.read()); sys.exit(0)
 if cmd.startswith("cat >") and ".note" in cmd:
     event("note-text " + sys.stdin.read()); sys.exit(0)
 if cmd.startswith("install -d"):
@@ -343,19 +337,18 @@ setup "{\"rollback_id\": \"$A\", \"machines\": 2, \"node_cur\": \"good\"}"
 jq --arg g "$GOOD" '.servers[0].binary_sha256 = $g' "$W/run/state.json" >"$W/run/s" && mv "$W/run/s" "$W/run/state.json"
 run 3 "k3 两台机器的服务器：主机器已是目标不算退完" rollback $A
 
-# 轮次：面板机上的 node-round.sh 自己推进（开步、下发、收轮），这里只有手动开轮、停轮、解除暂停、看状态
+# 轮次：这个入口不能开轮，连试点名单、重试原因都不能写。
 setup '{}'
-run 0 "l round-start：只在面板机上开轮，不登录、不下发" round-start
-check "l 开轮记下本线程" grep -qx "round start T-test-thread" "$W/run/events.log"
-check "l 没登录后台、没发起升级" bash -c '! grep -q "^login\|^upgrade\|^round lease\|^round wave" "$0"' "$W/run/events.log"
+NODE_PILOT_IDS="$A" run 64 'l 拒绝未锁版开轮' round-start
+run 64 'l 拒绝未锁版重试' round-start --retry '重放证明是误判'
+check 'l 提示走统一入口' grep -q 'prod-upgrade.sh plan nodes' "$W/run/out"
+check 'l 不连面板机' test ! -s "$W/run/argv.log"
+setup '{"old_script":true}'
+run 0 'm 旧脚本只读，不能顺手重启自动开轮的定时器' round-status
+check 'm 只读状态' test "$(events)" = 'round status --ro'
 setup '{}'
-run 0 "l2 --retry：原因经标准输入传上去、开轮带 --retry" round-start --retry '重放证明是误判'
-check "l2 原因传到面板机" grep -qx "retry-reason 重放证明是误判" "$W/run/events.log"
-check "l2 开轮带 --retry" grep -q "^round start T-test-thread --retry" "$W/run/events.log"
-setup '{"round_active": true}'
-run 1 "l3 已有一轮：不再开" round-start && check "l3 没开轮" bash -c '! grep -q "^round start" "$0"' "$W/run/events.log"
-setup '{"start_rc": 7}'
-run 7 "m 取样不够：开轮退 7" round-start
+run 0 'm 新脚本照常维护定时器' round-status
+check 'm 仍查非只读状态' grep -qx 'round status' "$W/run/events.log"
 setup "{\"round_active\": true, \"gate\": \"bad\", \"gate_bad\": \"$A\", \"rollback_id\": \"$A\", \"problems\": \"示例机：升后连着两次'不通'\"}"
 run 0 "n round-stop 只确认已停止的轮次" round-stop
 check "n 不再登录节点或重复收轮" bash -c '! grep -E "^(node-rollback|login|round (end|revert-add|unlease))" "$0"' "$W/run/events.log"
