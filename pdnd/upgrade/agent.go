@@ -36,7 +36,7 @@ type Agent struct {
 	BinPath      string           // 空即 DefaultBinPath；退回预检读旁边的 .prev
 	Now          func() time.Time // nil 即 time.Now
 	// Draining 为真表示上一代进程还在排空交接前的连接：这时再交接会被运行中的进程拒绝，
-	// 而结束上一代会断掉它手里的连接，所以在暂存之前就以 busy 推迟，排空后面板再发即可。
+	// 而结束上一代会断掉它手里的连接，所以在暂存之前就以 draining 推迟，排空后面板再发即可。
 	Draining func() bool
 	Log      *slog.Logger
 }
@@ -100,7 +100,7 @@ func (a *Agent) Stage(ctx context.Context, req StageRequest) error {
 		return Errorf(ReasonBusy, "已有一次升级在进行")
 	}
 	if a.Draining != nil && a.Draining() {
-		return Errorf(ReasonBusy, drainingDetail)
+		return Errorf(ReasonDraining, drainingDetail)
 	}
 
 	m, art, err := Check(a.Keyring, req.Manifest, req.Signature, a.BuildSerial, a.GOARCH)
@@ -181,7 +181,7 @@ func (a *Agent) Revert(_ context.Context, jobID string, confirmWithinSec uint32)
 		return Errorf(ReasonBusy, "已有一次升级在进行")
 	}
 	if a.Draining != nil && a.Draining() {
-		return Errorf(ReasonBusy, drainingDetail)
+		return Errorf(ReasonDraining, drainingDetail)
 	}
 
 	prev := a.binPath() + ".prev"

@@ -23,6 +23,7 @@ export const UPGRADE_REASON_TEXT: Readonly<Record<string, string>> = {
   sha256_mismatch: '下载的文件与发布清单的摘要不符',
   signature_invalid: '发布清单的签名验不过',
   busy: '这台已有一次升级在进行',
+  draining: '上一代节点端还在排空连接，这次已推迟，排空后再升',
   apply_failed: '替换程序或重启失败，已保持旧版',
   confirm_timeout: '新版本没能连上面板，已自动装回旧版',
   rollback_failed: '装回旧版失败，需要登录服务器处理',

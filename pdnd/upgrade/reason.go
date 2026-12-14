@@ -21,6 +21,7 @@ const (
 	ReasonManifestInvalid  = "manifest_invalid"
 	ReasonSerialNotNewer   = "serial_not_newer"
 	ReasonBusy             = "busy"
+	ReasonDraining         = "draining" // 上一代进程还在排空连接，这次没执行；排空后再发
 	ReasonApplyFailed      = "apply_failed"
 	ReasonConfirmTimeout   = "confirm_timeout"
 	ReasonRollbackFailed   = "rollback_failed"

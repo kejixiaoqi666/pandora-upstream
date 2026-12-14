@@ -96,7 +96,7 @@ func (s *Service) RequestReverts(ctx context.Context, serverIDs, instanceIDs []u
 		for _, m := range rows {
 			known[m.ID] = true
 		}
-		latestRows, err := s.repo.LatestInstanceUpgrades(ctx, ids)
+		latestRows, err := s.repo.LatestExecutedUpgrades(ctx, ids)
 		if err != nil {
 			return err
 		}

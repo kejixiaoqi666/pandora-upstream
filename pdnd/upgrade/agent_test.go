@@ -315,11 +315,11 @@ func TestAgentStageBusy(t *testing.T) {
 		a := newTestAgent(t, pub, counted, func(a *Agent) { a.Draining = draining.Load })
 		req := StageRequest{JobID: "550e8400-e29b-41d4-a716-446655440001", Manifest: manifest, Signature: sig, BinaryURL: counted.URL}
 		code, _ := ReasonOf(a.Stage(context.Background(), req), "")
-		if code != ReasonBusy {
+		if code != ReasonDraining {
 			t.Fatalf("排空中 code=%q", code)
 		}
 		code, _ = ReasonOf(a.Revert(context.Background(), req.JobID, 180), "")
-		if code != ReasonBusy {
+		if code != ReasonDraining {
 			t.Fatalf("排空中退回 code=%q", code)
 		}
 		if _, err := os.Stat(filepath.Join(a.Dir, FileRequest)); err == nil || hits.Load() != 0 {

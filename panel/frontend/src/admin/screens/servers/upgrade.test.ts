@@ -29,6 +29,7 @@ describe('在线升级', () => {
     'busy',
     'confirm_timeout',
     'download_failed',
+    'draining',
     'in_progress',
     'manifest_invalid',
     'manifest_missing',
