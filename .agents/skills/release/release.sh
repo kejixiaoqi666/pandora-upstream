@@ -958,8 +958,10 @@ case "${1:-}" in
     [ -z "$done_tag" ] || idle "$2 已有结果标签 ${done_tag}"
     f="$(frozen "$(git rev-parse "refs/tags/$2^{commit}")")"
     [ -z "$f" ] || idle "发布冻结：${f}（freeze/${f}-<冻结号>，没有放行它的 unfreeze/${f}-<冻结号>），$2 含它，不认领"
-    n="$(git tag -l "prod-claim/$2-*" | wc -l)"
-    if [ "$n" -gt 0 ]; then
+    n=0
+    if [[ -n $last ]]; then
+      n=${last##*-}
+      [[ $n =~ ^[1-9][0-9]{0,8}$ ]] || die "认领序号不合法"
       w="$(waiting_until "$2")"
       subject=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$last")
       owner=${subject#认领升级：}

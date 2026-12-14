@@ -672,9 +672,8 @@ func TestHeartbeatUpgradeAndFreezeWake(t *testing.T) {
 		"upgrade=pandora-upgrade-20261212T020000Z,v2026.12.2,ok", "freeze="+f1)
 	step("pandora-upgrade-20261212T030000Z,v2026.12.3,stuck", "", "release=stuck:v2026.12.3")
 	step("pandora-upgrade-20261212T030000Z,v2026.12.3,stuck", "")
-	step("pandora-upgrade-20261212T040000Z,v2026.12.3,stuck", "")
-	if m.st.RelRun != 0 || m.st.releaseWake(time.Now(), 1, "stuck:v2026.12.3") != "" {
-		t.Fatal("心跳不应占用 run 或让定时兜底重复接手")
+	if m.st.RelRun != 0 || m.st.releaseWake(time.Now().Add(31*time.Minute), 1, "stuck:v2026.12.3") != "stuck:v2026.12.3" {
+		t.Fatal("首次接手没完成时仍须定时兜底")
 	}
 	step("pandora-upgrade-20261212T050000Z,v2026.12.3,ok", "", "upgrade=pandora-upgrade-20261212T050000Z,v2026.12.3,ok")
 	if m.st.Checks["upgrade"] != nil || m.st.Checks["freeze"] != nil {

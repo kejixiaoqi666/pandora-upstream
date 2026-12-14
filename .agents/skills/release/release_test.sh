@@ -199,6 +199,20 @@ for flag in "$HOST/active" "$state/journal" "$state/freeze" "$state/change-in-pr
 done
 git tag prod-guard/v7 v7; git push -q origin prod-guard/v7
 claim 守护期里普通认领 3 '已有结果标签 prod-guard/v7' v7 T-00000000-0000-0000-0000-00000000000c
+# 读到 -1 后另一执行者已抢到 -2，不能根据新的总数跳到 -3。
+(
+  git() {
+    command git "$@"
+    if [[ $* == 'tag -l prod-claim/v7-* --sort=-v:refname' ]]; then
+      command git tag -a prod-claim/v7-2 -m '认领升级：T-00000000-0000-0000-0000-00000000000d' v7
+    fi
+  }
+  export -f git
+  if bash "$RS" claim v7 T-00000000-0000-0000-0000-00000000000b --takeover >"$W/race" 2>&1; then
+    echo 'FAIL 旧认领跳号'; exit 1
+  fi
+  command git tag -d prod-claim/v7-2 >/dev/null
+)
 claim 接手 0 '^claim prod-claim/v7-2 T-00000000-0000-0000-0000-00000000000b$' v7 T-00000000-0000-0000-0000-00000000000b --takeover
 claim 接手后照常规流程再认领 0 '^claim prod-claim/v7-2 T-00000000-0000-0000-0000-00000000000b$' v7 T-00000000-0000-0000-0000-00000000000b
 claim 刚接手的不再接手 4 'T-00000000-0000-0000-0000-00000000000b' v7 T-00000000-0000-0000-0000-00000000000c --takeover

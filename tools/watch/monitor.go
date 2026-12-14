@@ -172,7 +172,9 @@ func (m *monitor) tick(ctx context.Context) {
 		// 插件按逗号拆）。同 round，只有 down、没有恢复
 		if strings.HasSuffix(b.Upgrade, ",stuck") {
 			if parts := pullStuckRe.FindStringSubmatch(b.Upgrade); parts != nil && now.Sub(b.ReceivedAt) <= heartbeatLate && !b.ReceivedAt.After(now) {
-				if w := m.st.wakeVerdict(now, "stuck:"+parts[1]); w != "" {
+				if b.Upgrade != m.st.UpgradeWoken {
+					m.st.UpgradeWoken = b.Upgrade
+					w := "stuck:" + parts[1]
 					c := change{Check: "release", Kind: "release", Name: "发版兜底", State: stateDown, Previous: stateOK, Since: now, Message: w}
 					m.st.Events = append(m.st.Events, c)
 					m.n.queue(m.st, now, []change{c})

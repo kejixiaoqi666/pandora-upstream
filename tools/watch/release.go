@@ -93,11 +93,6 @@ func (s *store) releaseWake(now time.Time, runID int64, verdict string) string {
 		return ""
 	}
 	s.RelRun = runID
-	return s.wakeVerdict(now, verdict)
-}
-
-// 心跳与定时兜底共用结论去重，心跳不占用 run 编号。
-func (s *store) wakeVerdict(now time.Time, verdict string) string {
 	if s.RelWoken == nil {
 		s.RelWoken = map[string]time.Time{}
 	}
