@@ -35,7 +35,9 @@ func requestReload() error {
 		return err
 	}
 	defer c.Close()
-	c.SetDeadline(time.Now().Add(40 * time.Second))
+	if err := c.SetDeadline(time.Now().Add(40 * time.Second)); err != nil {
+		return err
+	}
 	line, err := bufio.NewReader(c).ReadString('\n')
 	if err != nil {
 		return err
@@ -89,7 +91,10 @@ func control(f *os.File) (*channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.SetDeadline(time.Now().Add(30 * time.Second))
+	if err := c.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		c.Close()
+		return nil, err
+	}
 	return &channel{Conn: c, in: json.NewDecoder(c), out: json.NewEncoder(c)}, nil
 }
 func (c *channel) expect(want string) error {
@@ -102,22 +107,21 @@ func (c *channel) expect(want string) error {
 	}
 	return nil
 }
-func fingerprint(ts []*tenant) string {
+func fingerprint(ts []*tenant) (string, error) {
 	h := sha256.New()
 	enc := json.NewEncoder(h)
 	for _, t := range ts {
 		cfg, users := t.srv.Applied()
-		enc.Encode(t.identity.ServerID())
-		enc.Encode(cfg)
-		enc.Encode(users)
 		ids := t.srv.HandoffUsers()
 		slices.Sort(ids)
-		enc.Encode(ids)
 		d, s := t.srv.HandoffLimits("")
-		enc.Encode(d)
-		enc.Encode(s)
+		for _, v := range []any{t.identity.ServerID(), cfg, users, ids, d, s} {
+			if err := enc.Encode(v); err != nil {
+				return "", err
+			}
+		}
 	}
-	return fmt.Sprintf("%x", h.Sum(nil))
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 func inheritListeners() (*channel, error) {
 	manifest, ok := os.LookupEnv(inheritKey)
@@ -147,7 +151,11 @@ func (c *channel) ready(ts []*tenant, k *kernel.NativeCore) error {
 	if err := handoff.Ready(); err != nil {
 		return err
 	}
-	if err := c.out.Encode(fingerprint(ts)); err != nil {
+	sum, err := fingerprint(ts)
+	if err != nil {
+		return err
+	}
+	if err := c.out.Encode(sum); err != nil {
 		return err
 	}
 	return c.expect("connect")
@@ -201,9 +209,14 @@ func (c *channel) activate(ctx context.Context, k *kernel.NativeCore) error {
 	if err := c.expect("promoted"); err != nil {
 		return err
 	}
-	c.SetDeadline(time.Time{})
+	if err := c.SetDeadline(time.Time{}); err != nil {
+		return err
+	}
 	k.AttachDrain(func(tag string, ids []string, stop bool) {
-		c.SetWriteDeadline(time.Now().Add(time.Second))
+		if err := c.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+			c.Close()
+			return
+		}
 		if err := c.out.Encode(change{tag, ids, stop}); err != nil {
 			c.Close()
 		}
@@ -288,11 +301,15 @@ func replaceProcess(ctx context.Context, ts []*tenant, k *kernel.NativeCore, dis
 	child.Close()
 	defer func() {
 		if !committed {
-			cmd.Process.Kill()
-			cmd.Wait()
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
 		}
 	}()
-	if err := c.expect(fingerprint(ts)); err != nil {
+	sum, err := fingerprint(ts)
+	if err != nil {
+		return err
+	}
+	if err := c.expect(sum); err != nil {
 		return err
 	}
 	disconnect()
@@ -320,7 +337,11 @@ func replaceProcess(ctx context.Context, ts []*tenant, k *kernel.NativeCore, dis
 		return err
 	}
 	committed = true
-	defer tr.Finish()
+	defer func() {
+		if err := tr.Finish(); err != nil {
+			slog.Error("结束交接失败", "err", err)
+		}
+	}()
 	defer func() {
 		traffic, err := k.CloseAndDrainTraffic()
 		if err != nil {
@@ -333,7 +354,7 @@ func replaceProcess(ctx context.Context, ts []*tenant, k *kernel.NativeCore, dis
 		request.Close()
 		return errRetired
 	}
-	c.SetDeadline(time.Time{})
+	_ = c.SetDeadline(time.Time{})
 	fmt.Fprintln(request, "ok")
 	request.Close()
 	done := make(chan struct{})
@@ -378,7 +399,9 @@ func replaceProcess(ctx context.Context, ts []*tenant, k *kernel.NativeCore, dis
 				}
 				persistTraffic(ts, traffic)
 			}
-			c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if err := c.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				return errRetired
+			}
 			if err := c.out.Encode(frame); err != nil || frame.Done {
 				return errRetired
 			}

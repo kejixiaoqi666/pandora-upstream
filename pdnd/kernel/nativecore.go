@@ -71,6 +71,7 @@ type nativeInbound struct {
 	spec    InboundSpec
 	routing *core.Routing
 	adapter Adapter
+	speeds  *core.SpeedLimiters
 	plane   *routedDataPlane
 	runtime *Runtime
 	// certs 是这一代登记的手填证书（InboundCertNotAfter 读）。
@@ -430,7 +431,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 	if err != nil {
 		return &core.ConfigApplyError{Err: err, PreviousPreserved: previousExists}
 	}
-	c.shareLimiters(adapter, cfg)
+	speeds := c.shareLimiters(adapter, cfg)
 	c.bindMeter(adapter, cfg.Tag)
 	// 名单装不上（某个用户凭据格式不对之类）不挡入站本身：与原先「装完入站再
 	// 同步用户」失败时一样，入站照起、名单留给下一轮同步，错误单独交回。
@@ -536,7 +537,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		usersErr = postloadUsers(adapter, users)
 	}
 	newInbound := &nativeInbound{
-		spec: spec, routing: routing, adapter: adapter, plane: plane, runtime: runtime, certs: certs,
+		spec: spec, routing: routing, adapter: adapter, speeds: speeds, plane: plane, runtime: runtime, certs: certs,
 	}
 	c.mu.Lock()
 	if c.closed || c.desired[cfg.Tag] != spec.Generation {
@@ -582,6 +583,7 @@ func (c *NativeCore) restoreInbound(ctx context.Context, previous *nativeInbound
 	if err != nil {
 		return nil, err
 	}
+	speeds := c.shareLimiters(adapter, &spec.Config)
 	c.bindMeter(adapter, spec.Config.Tag)
 	runtime, err := Build(previous.routing)
 	if err != nil {
@@ -596,7 +598,7 @@ func (c *NativeCore) restoreInbound(ctx context.Context, previous *nativeInbound
 		return nil, err
 	}
 	return &nativeInbound{
-		spec: spec, routing: previous.routing, adapter: adapter, plane: plane, runtime: runtime, certs: certs,
+		spec: spec, routing: previous.routing, adapter: adapter, speeds: speeds, plane: plane, runtime: runtime, certs: certs,
 	}, nil
 }
 

@@ -1,10 +1,34 @@
 package node
 
 import (
+	"testing"
+
 	"github.com/aegispanel/nodeagent/internal/meter"
 	"google.golang.org/protobuf/proto"
-	"testing"
 )
+
+func TestMeterBusyFirstBatch(t *testing.T) {
+	dir := t.TempDir()
+	w := meter.New(dir)
+	counts := map[int64]*meter.Counts{}
+	for id := int64(1); id <= maxTrafficEntriesPerReport+1; id++ {
+		c, err := w.Counter(meter.Key{Node: "n", ID: id})
+		must(t, err)
+		c.Up.Add(1)
+		counts[id] = c
+	}
+	s := drainServer(t, dir)
+	s.welcome()
+	first := s.link.trafficReports()[0]
+	for _, e := range first.Entries {
+		counts[e.Uid].Up.Add(1)
+	}
+	s.onTrafficAck(first.ReportId)
+	got := s.link.trafficReports()
+	if len(got) != 2 || len(got[1].Entries) != 1 || got[1].Entries[0].Upload != 1 {
+		t.Fatal("前一批持续传输时，未优先上报剩余用户")
+	}
+}
 
 func TestMeterRestartHalfConfirmed(t *testing.T) {
 	dir := t.TempDir()

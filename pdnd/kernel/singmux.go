@@ -135,6 +135,10 @@ func (h *singMuxHandler) NewConnectionEx(ctx context.Context, conn net.Conn, sou
 	}
 	defer upstream.Close()
 	counter := h.sess.owner.retain(h.user)
+	if counter == nil {
+		_ = N.CloseOnHandshakeFailure(conn, onClose, net.ErrClosed)
+		return
+	}
 	defer h.sess.owner.release(counter)
 	// 子流没有半关闭：一侧结束即两端全关（与 AnyTLS 子流同口径）。
 	core.Relay(conn, upstream, core.RelayOptions{Limiter: h.env.limiter, NoHalfClose: true, Up: counter.up, Down: counter.down})
@@ -161,6 +165,9 @@ func (h *singMuxHandler) NewPacketConnectionEx(ctx context.Context, conn N.Packe
 		}
 	}()
 	counter := h.sess.owner.retain(h.user)
+	if counter == nil {
+		return
+	}
 	defer h.sess.owner.release(counter)
 	up, down := counter.up, counter.down
 	// 计数器先占住、路由连接后建：收尾时先关上游、再放计数器，嗅探包装最后补记的上行落在占着的计数器上。

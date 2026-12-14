@@ -24,6 +24,7 @@ import (
 
 // drainQueue 与普通上报各自只有一份在途，不能把已封存的流量再并入 pending。
 type drainQueue struct {
+	after    meter.Mark
 	stopping bool
 	rows     []meter.Delta
 	dir      string
@@ -195,6 +196,11 @@ func (s *Server) removeDrain() bool {
 	if err := os.Remove(q.path); err != nil && !os.IsNotExist(err) {
 		s.log.Error("清理尾流量失败", "err", err)
 		return false
+	}
+	if len(q.rows) == maxTrafficEntriesPerReport {
+		q.after = q.rows[len(q.rows)-1].Mark
+	} else if len(q.rows) > 0 {
+		q.after = meter.Mark{}
 	}
 	q.rows = nil
 	q.in = nil

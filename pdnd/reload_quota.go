@@ -56,22 +56,22 @@ func mapQuotas(k *kernel.NativeCore, ts []*tenant, f, devices *os.File, owner bo
 	}
 	detach, err := k.BindQuotas(users, data[:quotaSize], owner)
 	if err != nil {
-		unix.Munmap(data)
+		_ = unix.Munmap(data)
 		return nil, err
 	}
 	stopSpeed, err := k.BindSpeeds(users, speeds, data[quotaSize:userSize], owner)
 	if err != nil {
 		detach()
-		unix.Munmap(data)
+		_ = unix.Munmap(data)
 		return nil, err
 	}
 	stopDevices, err := k.BindDevices(devices, limits, owner)
 	if err != nil {
 		stopSpeed()
 		detach()
-		unix.Munmap(data)
+		_ = unix.Munmap(data)
 		return nil, err
 	}
 	stopBandwidth := kernel.BindBandwidth(buckets, data[userSize:], owner)
-	return func() { stopBandwidth(); stopDevices(); stopSpeed(); detach(); unix.Munmap(data) }, nil
+	return func() { stopBandwidth(); stopDevices(); stopSpeed(); detach(); _ = unix.Munmap(data) }, nil
 }

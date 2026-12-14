@@ -28,7 +28,10 @@ func (s *Server) loadMeter() error {
 	data, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		r.Rows, err = meter.Pending(q.dir, maxTrafficEntriesPerReport)
+		r.Rows, err = meter.Pending(q.dir, maxTrafficEntriesPerReport, q.after)
+		if err == nil && len(r.Rows) == 0 {
+			q.after = meter.Mark{}
+		}
 		if err != nil || len(r.Rows) == 0 {
 			return err
 		}

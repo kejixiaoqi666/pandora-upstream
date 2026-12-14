@@ -120,6 +120,10 @@ func (a *frawAdapter) handleFrawStream(ctx context.Context, raw net.Conn, user c
 	}
 	user = current
 	counter := a.sessions.retain(user)
+	if counter == nil {
+		_, _ = streamframe.Accept(raw, false)
+		return
+	}
 	defer a.sessions.release(counter)
 	sess := &userSession{counter: counter}
 	meta := sourceMeta("fraw", user, source, "tcp")

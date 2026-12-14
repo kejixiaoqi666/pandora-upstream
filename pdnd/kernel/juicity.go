@@ -304,6 +304,10 @@ func (a *juicityAdapter) handleTCPStream(ctx context.Context, conn *quic.Conn, s
 	// 会话按整条 QUIC 连接登记，handleConn 不等流结束就注销：流在转发期间自己占住计数器，
 	// 否则注销后的那次快照把计数器删掉，流最后搬的字节就丢了（同 sing-mux 子流）。
 	counter := a.sessions.retain(user)
+	if counter == nil {
+		stream.CancelRead(0)
+		return
+	}
 	defer a.sessions.release(counter)
 	core.Relay(client, upstream, core.RelayOptions{Limiter: a.limiters.For(user), NoHalfClose: true, Up: counter.up, Down: counter.down})
 }

@@ -146,12 +146,12 @@ func visit(dir, name string, fn func([]slot, bool) error) error {
 	if err != nil {
 		return err
 	}
-	defer unix.Munmap(data)
-	return fn(slots, dead)
+	err = fn(slots, dead)
+	return errors.Join(err, unix.Munmap(data))
 }
 
 // Pending 和 Confirm 仅由同一面板的主动上报循环串行调用。
-func Pending(dir string, limit int) ([]Delta, error) {
+func Pending(dir string, limit int, after Mark) ([]Delta, error) {
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -159,7 +159,7 @@ func Pending(dir string, limit int) ([]Delta, error) {
 	var out []Delta
 	for _, f := range files {
 		name := f.Name()
-		if !strings.HasPrefix(name, "meter-.alloc-") {
+		if name < after.File || !strings.HasPrefix(name, "meter-.alloc-") {
 			continue
 		}
 		err = visit(dir, name, func(slots []slot, dead bool) error {
@@ -181,11 +181,14 @@ func Pending(dir string, limit int) ([]Delta, error) {
 				if du < 0 || dd < 0 {
 					return errors.New("计数水位回退")
 				}
+				empty = false
+				if name == after.File && i <= after.Index {
+					continue
+				}
 				var k Key
 				if err := json.Unmarshal(s.Key[:n], &k); err != nil {
 					return err
 				}
-				empty = false
 				out = append(out, Delta{k, du, dd, Mark{name, i, u, d}})
 				if len(out) == limit {
 					break

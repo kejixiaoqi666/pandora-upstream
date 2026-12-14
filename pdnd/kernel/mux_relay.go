@@ -17,6 +17,11 @@ import (
 // 上游按单向收尾计时收尾。
 func relayMuxTCP(sessions *userSessions, user core.User, opt core.RelayOptions, pipeR *io.PipeReader, w io.Writer, end func() error, upstream net.Conn) {
 	counter := sessions.retain(user)
+	if counter == nil {
+		_ = pipeR.CloseWithError(net.ErrClosed)
+		_ = end()
+		return
+	}
 	defer sessions.release(counter)
 	client := &muxRelayStream{r: pipeR, w: w, end: end}
 	opt.Up, opt.Down = counter.up, counter.down

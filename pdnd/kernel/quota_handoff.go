@@ -35,7 +35,8 @@ func (c *NativeCore) speedGroups(users map[string][]int64) []speedGroup {
 	}
 	slices.Sort(tags)
 	for _, tag := range tags {
-		groups = append(groups, speedGroup{tagScope(tag), c.limiters[nodePoolKey(tag)], nodeSpeedCapKbps(&c.inbounds[tag].spec.Config)})
+		in := c.inbounds[tag]
+		groups = append(groups, speedGroup{tagScope(tag), in.speeds, nodeSpeedCapKbps(&in.spec.Config)})
 	}
 	return groups
 }
