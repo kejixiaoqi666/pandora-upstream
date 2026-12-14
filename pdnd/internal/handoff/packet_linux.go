@@ -31,8 +31,17 @@ type packet struct {
 
 type packetFlows struct {
 	sync.Mutex
+	quic  *cidOwner
 	seen  map[netip.AddrPort]time.Time
 	sweep time.Time
+}
+
+func (p *packet) setOwner(o *cidOwner) {
+	f := p.flows
+	f.Lock()
+	defer f.Unlock()
+	f.quic = o
+	f.seen = nil
 }
 
 func newPacket(s *socket, c *net.UDPConn, in net.Conn) *packet {
@@ -40,7 +49,7 @@ func newPacket(s *socket, c *net.UDPConn, in net.Conn) *packet {
 }
 
 // GroupPacketFlows 在开始读包前调用。同一入站只换目的端口时仍属旧来源；
-// 客户端换源端口或 NAT 重绑定无法靠来源表识别，不能按 IP 合并不同用户。
+// 明文 QUIC 共用 CID 归属，其余协议共用来源表，不能按 IP 合并不同用户。
 func GroupPacketFlows(conns []net.PacketConn) {
 	registry.Lock()
 	defer registry.Unlock()
@@ -132,10 +141,16 @@ func (p *packet) ReadFrom(b []byte) (int, net.Addr, error) {
 // 切流后只续期旧地址；按监听组分表，限制未认证来源占用的内存。
 const idle = 10 * time.Minute
 
-func (p *packet) route(a netip.AddrPort) *os.File {
+func (p *packet) route(a netip.AddrPort, b []byte) *os.File {
 	f := p.flows
 	f.Lock()
 	defer f.Unlock()
+	if f.quic != nil {
+		if p.out != nil && !f.quic.owns(b) {
+			return p.out
+		}
+		return nil
+	}
 	a = netip.AddrPortFrom(a.Addr().Unmap(), a.Port())
 	now := time.Now()
 	last, ok := f.seen[a]
@@ -204,13 +219,14 @@ func (p *packet) ReadBatch(ms []ipv4.Message, flags int) (int, error) {
 		for i := range n {
 			m := &ms[i]
 			a := m.Addr.(*net.UDPAddr).AddrPort()
-			if out := p.route(a); out != nil {
-				p.send(out, a, m.Buffers[0][:min(m.N, len(m.Buffers[0]))], m.OOB[:m.NN], m.Flags)
+			data := m.Buffers[0][:min(m.N, len(m.Buffers[0]))]
+			if out := p.route(a, data); out != nil {
+				p.send(out, a, data, m.OOB[:m.NN], m.Flags)
 				continue
 			}
 			if keep != i {
 				dst := &ms[keep]
-				dst.N = copy(dst.Buffers[0], m.Buffers[0][:min(m.N, len(m.Buffers[0]))])
+				dst.N = copy(dst.Buffers[0], data)
 				dst.NN = copy(dst.OOB, m.OOB[:m.NN])
 				dst.Flags, dst.Addr = m.Flags, m.Addr
 			}
@@ -240,7 +256,7 @@ func (p *packet) ReadFromUDPAddrPort(b []byte) (int, netip.AddrPort, error) {
 		if err != nil {
 			return n, a, err
 		}
-		out := p.route(a)
+		out := p.route(a, b[:n])
 		if out == nil {
 			return n, a, nil
 		}
@@ -273,7 +289,7 @@ func (p *packet) receive(b, oob []byte) (int, netip.AddrPort, int, int, error) {
 	if n < start || a.UnmarshalBinary(p.buf[3:off]) != nil {
 		return 0, zero, 0, 0, errors.New("handoff: 无效转发包")
 	}
-	p.route(a)
+	p.route(a, p.buf[start:n])
 	return copy(b, p.buf[start:n]), a, copy(oob, p.buf[off:start]), int(p.buf[2]), nil
 }
 

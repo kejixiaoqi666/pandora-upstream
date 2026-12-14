@@ -6,17 +6,6 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 )
 
-func (c *NativeCore) HasNodeSpeedCap() bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	for _, in := range c.inbounds {
-		if nodeSpeedCapKbps(&in.spec.Config) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
 func (c *NativeCore) AttachDrain(f func(string, []string, bool)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

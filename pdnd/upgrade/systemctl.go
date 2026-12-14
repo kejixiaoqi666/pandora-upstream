@@ -17,14 +17,14 @@ type ServiceManager interface {
 // Systemctl 调真的 systemctl。Bin 空即 "systemctl"。
 type Systemctl struct{ Bin string }
 
-// Reload 只有主进程尚未支持交接时才走一次旧式启动。交接失败禁止用 restart 兜底。
+// Reload 交接失败禁止用 restart 兜底，包括预检后套接字消失的情况。
 func (s Systemctl) Reload(ctx context.Context, unit string) (bool, error) {
 	bin := s.Bin
 	if bin == "" {
 		bin = "systemctl"
 	}
-	if _, err := os.Lstat(DefaultStateParent + "/reload.sock"); os.IsNotExist(err) {
-		return false, nil
+	if fi, err := os.Lstat(DefaultStateParent + "/reload.sock"); err != nil || fi.Mode()&os.ModeSocket == 0 {
+		return true, fmt.Errorf("reload.sock 不可用，请检查 pandora-native 日志和 NotifyAccess=main")
 	}
 	out, err := exec.CommandContext(ctx, bin, "reload", unit).CombinedOutput()
 	if err != nil {

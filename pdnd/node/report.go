@@ -276,8 +276,12 @@ func (s *Server) flushTraffic() {
 // onTrafficAck：面板已落库这一份。丢掉 inflight，pending 有东西就立刻封下一份发出。
 func (s *Server) onTrafficAck(reportID string) {
 	if s.drain.in != nil && s.drain.in.id == reportID {
+		// 正常传输时等下一个上报节拍，不因 ACK 触发持续写盘。
+		more := len(s.drain.rows) == 0 || len(s.drain.rows) == maxTrafficEntriesPerReport || s.drain.stopping
 		if s.removeDrain() {
-			s.FlushDrain()
+			if more {
+				s.FlushDrain()
+			}
 		}
 		return
 	}

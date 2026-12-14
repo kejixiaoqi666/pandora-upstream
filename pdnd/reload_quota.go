@@ -25,8 +25,10 @@ func mapQuotas(k *kernel.NativeCore, ts []*tenant, f, devices *os.File, owner bo
 			limits[tag] = v
 		}
 		speeds[scope] = s
-		size += 16 * len(users[scope])
+		size += 8 * len(users[scope])
 	}
+	quotaSize := size
+	size += k.SpeedTableSize(users)
 	buckets := k.BandwidthBuckets()
 	userSize := size
 	size += 8 * len(buckets)
@@ -52,12 +54,12 @@ func mapQuotas(k *kernel.NativeCore, ts []*tenant, f, devices *os.File, owner bo
 	if err != nil {
 		return nil, err
 	}
-	detach, err := k.BindQuotas(users, data[:userSize/2], owner)
+	detach, err := k.BindQuotas(users, data[:quotaSize], owner)
 	if err != nil {
 		unix.Munmap(data)
 		return nil, err
 	}
-	stopSpeed, err := k.BindSpeeds(users, speeds, data[userSize/2:userSize], owner)
+	stopSpeed, err := k.BindSpeeds(users, speeds, data[quotaSize:userSize], owner)
 	if err != nil {
 		detach()
 		unix.Munmap(data)

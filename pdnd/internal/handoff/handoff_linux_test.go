@@ -149,7 +149,7 @@ func TestTransfer(t *testing.T) {
 	probe(dial(ln.Addr()), 'P')
 	probe(oldUDP, 'P')
 	check(t, tr.Commit(func() error { return nil }))
-	defer tr.Finish()
+	defer func() { check(t, tr.Finish()) }()
 	if _, err = ln.Accept(); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("父代仍接客: %v", err)
 	}

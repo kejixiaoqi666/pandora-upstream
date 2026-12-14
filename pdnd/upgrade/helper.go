@@ -295,6 +295,15 @@ func (h *Helper) take(ctx context.Context, state *os.Root) error {
 		return nil
 	}
 
+	// 只在两次校验均通过后迁移；失败不动二进制、.prev 或运行中的服务。
+	if svc, ok := h.Service.(interface {
+		PrepareReload(context.Context, string) error
+	}); ok {
+		if err := svc.PrepareReload(ctx, h.unit()); err != nil {
+			h.finish(state, nil, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonApplyFailed, Detail: err.Error()})
+			return nil
+		}
+	}
 	return h.install(ctx, state, req, art)
 }
 

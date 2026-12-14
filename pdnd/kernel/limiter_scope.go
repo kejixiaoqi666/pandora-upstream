@@ -41,9 +41,17 @@ func (c *NativeCore) shareLimiters(adapter Adapter, cfg *core.InboundConfig) {
 		l = &core.SpeedLimiters{}
 		c.limiters[scope] = l
 	}
+	cap := nodeSpeedCapKbps(cfg)
+	if cap > 0 {
+		l = core.NewNodeSpeedLimiters(l, cap)
+		c.limiters[nodePoolKey(cfg.Tag)] = l
+	}
 	c.mu.Unlock()
-	s.ShareLimiters(l, nodeSpeedCapKbps(cfg))
+	s.ShareLimiters(l, cap)
 }
+
+// 面板键为空或十六进制前缀，节点键用完整标签另分区。
+func nodePoolKey(tag string) string { return "node:" + tag }
 
 // nodeSpeedCapKbps 取面板配置文档里的节点级限速 speed_limit_kbps（每用户上限，kbps）；
 // 没给、不是 1 到 10000000 的整数都当不限（0），数字形态见 envelopeLimit。

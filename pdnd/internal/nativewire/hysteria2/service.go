@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/hy3wire"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/internal/nativewire/hysteria2/internal/protocol"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/congestion"
@@ -289,6 +290,7 @@ func (s *Service[U]) listen(conn net.PacketConn) (*quic.Listener, error) {
 	obfsEnabled := s.salamanderPassword != "" || s.obfs2 != nil
 	transport := &quic.Transport{Conn: conn, DisableVersionNegotiationPackets: obfsEnabled}
 	if !obfsEnabled {
+		transport.ConnectionIDGenerator = handoff.QUICIDs(conn, quic.ConnectionIDFromBytes)
 		transport.StatelessResetKey = new(quic.StatelessResetKey)
 		if _, err := rand.Read(transport.StatelessResetKey[:]); err != nil {
 			return nil, err

@@ -79,6 +79,9 @@ type hysteria2HopBatchConn struct {
 	routes    hopRoutes[netip.AddrPort, hopSocket]
 }
 
+// QUICPrimary 供 handoff 设置整个跳跃组共享的 CID 归属。
+func (c *hysteria2HopBatchConn) QUICPrimary() net.PacketConn { return c.conns[0] }
+
 // newHysteria2HopPacketConn 聚合主端口与跳跃端口：全是 UDP socket 时用批量实现，否则逐包。
 func newHysteria2HopPacketConn(mainConn net.PacketConn, extraConns []net.PacketConn) net.PacketConn {
 	ports := append([]net.PacketConn{mainConn}, extraConns...)

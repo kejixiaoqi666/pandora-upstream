@@ -19,7 +19,7 @@ func relayMuxTCP(sessions *userSessions, user core.User, opt core.RelayOptions, 
 	counter := sessions.retain(user)
 	defer sessions.release(counter)
 	client := &muxRelayStream{r: pipeR, w: w, end: end}
-	opt.Up, opt.Down = &counter.up, &counter.down
+	opt.Up, opt.Down = counter.up, counter.down
 	core.Relay(client, upstream, opt)
 	_ = client.CloseWrite()
 }

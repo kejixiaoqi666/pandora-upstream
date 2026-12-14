@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/sagernet/quic-go"
 	qtls "github.com/sagernet/sing-quic"
 	"github.com/sagernet/sing/common"
@@ -80,6 +81,7 @@ type Service[U comparable] struct {
 	handler           ServiceHandler
 
 	quicListener io.Closer
+	transport    *quic.Transport
 }
 
 func NewService[U comparable](options ServiceOptions) (*Service[U], error) {
@@ -133,54 +135,47 @@ func (s *Service[U]) UpdateUsers(userList []U, uuidList [][16]byte, passwordList
 }
 
 func (s *Service[U]) Start(conn net.PacketConn) error {
-	if !s.quicConfig.Allow0RTT {
-		listener, err := qtls.Listen(conn, s.tlsConfig, s.quicConfig)
-		if err != nil {
-			return err
-		}
-		s.quicListener = listener
-		go func() {
-			for {
-				connection, hErr := listener.Accept(s.ctx)
-				if hErr != nil {
-					if E.IsClosedOrCanceled(hErr) || errors.Is(hErr, quic.ErrServerClosed) {
-						s.logger.Debug(E.Cause(hErr, "listener closed"))
-					} else {
-						s.logger.Error(E.Cause(hErr, "listener closed"))
-					}
-					return
-				}
-				go s.handleConnection(connection)
-			}
-		}()
-	} else {
-		listener, err := qtls.ListenEarly(conn, s.tlsConfig, s.quicConfig)
-		if err != nil {
-			return err
-		}
-		s.quicListener = listener
-		go func() {
-			for {
-				connection, hErr := listener.Accept(s.ctx)
-				if hErr != nil {
-					if E.IsClosedOrCanceled(hErr) || errors.Is(hErr, quic.ErrServerClosed) {
-						s.logger.Debug(E.Cause(hErr, "listener closed"))
-					} else {
-						s.logger.Error(E.Cause(hErr, "listener closed"))
-					}
-					return
-				}
-				go s.handleConnection(connection)
-			}
-		}()
+	tlsConfig, err := s.tlsConfig.STDConfig()
+	if err != nil {
+		return err
 	}
+	transport := &quic.Transport{Conn: conn, ConnectionIDGenerator: handoff.QUICIDs(conn, quic.ConnectionIDFromBytes)}
+	var listener interface {
+		io.Closer
+		Accept(context.Context) (*quic.Conn, error)
+	}
+	if s.quicConfig.Allow0RTT {
+		listener, err = transport.ListenEarly(tlsConfig, s.quicConfig)
+	} else {
+		listener, err = transport.Listen(tlsConfig, s.quicConfig)
+	}
+	if err != nil {
+		_ = transport.Close()
+		return qtls.WrapError(err)
+	}
+	s.quicListener, s.transport = listener, transport
+	go func() {
+		for {
+			connection, hErr := listener.Accept(s.ctx)
+			if hErr != nil {
+				if E.IsClosedOrCanceled(hErr) || errors.Is(hErr, quic.ErrServerClosed) {
+					s.logger.Debug(E.Cause(hErr, "listener closed"))
+				} else {
+					s.logger.Error(E.Cause(hErr, "listener closed"))
+				}
+				return
+			}
+			go s.handleConnection(connection)
+		}
+	}()
 	return nil
 }
 
 func (s *Service[U]) Close() error {
-	return common.Close(
-		s.quicListener,
-	)
+	if s.transport == nil {
+		return nil
+	}
+	return common.Close(s.quicListener, s.transport)
 }
 
 func (s *Service[U]) handleConnection(connection *quic.Conn) {

@@ -47,6 +47,11 @@ func requestReload() error {
 }
 
 func waitReload(ctx context.Context, env upgradeEnv, log *slog.Logger) net.Conn {
+	if env.exe == upgrade.DefaultBinPath {
+		if err := upgrade.PrepareLegacyNotify(); err != nil {
+			log.Warn("旧单元无法启用热升级", "err", err)
+		}
+	}
 	if env.exe != upgrade.DefaultBinPath || os.Getenv("NOTIFY_SOCKET") == "" {
 		<-ctx.Done()
 		return nil
@@ -226,9 +231,6 @@ func replaceProcess(ctx context.Context, ts []*tenant, k *kernel.NativeCore, dis
 	}
 	if !ts[0].spec.Primary {
 		return errors.New("主面板身份不可用")
-	}
-	if k.HasNodeSpeedCap() {
-		return errors.New("节点限速不能跨代拆分")
 	}
 	for _, t := range ts {
 		if err := t.srv.PrepareHandoff(); err != nil {

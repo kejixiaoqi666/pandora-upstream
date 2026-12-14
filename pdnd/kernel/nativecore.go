@@ -13,6 +13,7 @@ import (
 
 	"github.com/aegispanel/nodeagent/access"
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/internal/meter"
 	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
@@ -55,6 +56,7 @@ type NativeCore struct {
 	// retiredTraffic 是已退场入站（换代、删除、关停）还没交出去的流量，按 tag 记，
 	// 下一次 GetTraffic 一并取走。由 mu 保护。
 	retiredTraffic map[string][]core.UserTraffic
+	meters         map[string]*meter.Writer
 	drainChange    func(string, []string, bool)
 	drainOnline    map[string]map[int64][]string
 	// limiters 按面板作用域（tag 前缀）共用的按用户限速桶：同一面板的各入站共用一份，
@@ -429,6 +431,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		return &core.ConfigApplyError{Err: err, PreviousPreserved: previousExists}
 	}
 	c.shareLimiters(adapter, cfg)
+	c.bindMeter(adapter, cfg.Tag)
 	// 名单装不上（某个用户凭据格式不对之类）不挡入站本身：与原先「装完入站再
 	// 同步用户」失败时一样，入站照起、名单留给下一轮同步，错误单独交回。
 	usersErr := preloadUsers(adapter, users)
@@ -579,6 +582,7 @@ func (c *NativeCore) restoreInbound(ctx context.Context, previous *nativeInbound
 	if err != nil {
 		return nil, err
 	}
+	c.bindMeter(adapter, spec.Config.Tag)
 	runtime, err := Build(previous.routing)
 	if err != nil {
 		_ = adapter.Close()

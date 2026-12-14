@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 	"io"
@@ -18,6 +19,7 @@ import (
 	realitytls "github.com/aegispanel/nodeagent/internal/reality"
 	realityquic "github.com/aegispanel/nodeagent/internal/realityquic"
 	realityhttp3 "github.com/aegispanel/nodeagent/internal/realityquic/http3"
+	"github.com/apernet/quic-go"
 	"github.com/apernet/quic-go/http3"
 )
 
@@ -291,7 +293,16 @@ func (s Server) ServeH3(packet net.PacketConn, tlsConfig *tls.Config) (*http3.Se
 		return nil, fmt.Errorf("xhttp h3 TLS 配置不能为空")
 	}
 	server := &http3.Server{Handler: rejectH3RequestTrailers(s), TLSConfig: http3.ConfigureTLSConfig(tlsConfig), MaxHeaderBytes: s.Config.ServerMaxHeaderBytes}
-	go func() { _ = server.Serve(packet) }()
+	transport := &quic.Transport{Conn: packet, ConnectionIDGenerator: handoff.QUICIDs(packet, quic.ConnectionIDFromBytes)}
+	ln, err := transport.ListenEarly(server.TLSConfig, &quic.Config{Allow0RTT: true})
+	if err != nil {
+		_ = transport.Close()
+		return nil, err
+	}
+	go func() {
+		defer transport.Close()
+		_ = server.ServeListener(ln)
+	}()
 	return server, nil
 }
 
@@ -338,7 +349,16 @@ func (s Server) ServeH3Reality(packet net.PacketConn, spec reality.ServerConfig,
 			return ctx
 		}
 	}
-	go func() { _ = server.Serve(packet) }()
+	transport := &realityquic.Transport{Conn: packet, ConnectionIDGenerator: handoff.QUICIDs(packet, realityquic.ConnectionIDFromBytes)}
+	ln, err := transport.ListenEarly(server.TLSConfig, &realityquic.Config{Allow0RTT: true})
+	if err != nil {
+		_ = transport.Close()
+		return nil, err
+	}
+	go func() {
+		defer transport.Close()
+		_ = server.ServeListener(ln)
+	}()
 	return server, nil
 }
 

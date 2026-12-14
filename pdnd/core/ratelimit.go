@@ -37,11 +37,19 @@ import (
 // 用户生效速度 = min(用户值, nodeCap)，用户本身不限速就取 nodeCap。桶按（用户, 生效速度）分，
 // 同速的入站共用一个桶，节点上限不同的入站各算各的。
 type SpeedLimiters struct {
+	// 节点桶另扣面板用户总桶，不能按生效速度把不同节点合并。
+	panel  *SpeedLimiters
 	mu     sync.RWMutex
 	m      map[int64][]*speedLimiterEntry
 	shared atomic.Pointer[SpeedLimiters]
 	// nodeCap 是本入站的节点级限速（kbps），0 = 不限。
 	nodeCap atomic.Int64
+}
+
+func NewNodeSpeedLimiters(panel *SpeedLimiters, kbps int) *SpeedLimiters {
+	s := &SpeedLimiters{panel: panel}
+	s.nodeCap.Store(int64(kbps))
+	return s
 }
 
 type speedLimiterEntry struct {
@@ -79,10 +87,24 @@ func (s *SpeedLimiters) effectiveKbps(userKbps int) int {
 //
 // 限速值变了就重建桶：面板随时可能改套餐，改完之后还按老速率跑就是错的。
 func (s *SpeedLimiters) For(user User) *rate.Limiter {
-	user.SpeedLimit = s.effectiveKbps(user.SpeedLimit)
 	if p := s.shared.Load(); p != nil {
+		if p.panel != nil {
+			return p.For(user)
+		}
+		user.SpeedLimit = s.effectiveKbps(user.SpeedLimit)
 		return p.forEffective(user)
 	}
+	if s.panel != nil {
+		total := s.panel.For(user)
+		if total != nil && user.SpeedLimit <= int(s.nodeCap.Load()) {
+			return total
+		}
+		user.SpeedLimit = int(s.nodeCap.Load())
+		l := s.forEffective(user)
+		linkTotal(l, total)
+		return l
+	}
+	user.SpeedLimit = s.effectiveKbps(user.SpeedLimit)
 	return s.forEffective(user)
 }
 

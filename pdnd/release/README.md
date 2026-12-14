@@ -139,6 +139,20 @@ CI 已覆盖的部分：`linux-race` job 在 x64 上跑全量 `go test -race` �
 
 Windows 交叉构建只能证明 `CGO_ENABLED=0` 编译产物可生成，不能替代 Linux race 或生产部署验收。
 
+## 旧安装启用热升级
+
+首次安装支持热升级的二进制仍由旧助手重启，会断开连接。下次在线升级验签、核摘要后，
+新助手检查运行中的服务。对于 `af7e253c` 发布包或默认安装器的原版主单元，助手经系统 D-Bus
+请求 systemd 跑一次隔离任务，排他创建 `pandora-native.service.d/50-pandora-reload.conf`，
+执行 `daemon-reload` 后再核对生效配置。原单元、属主、权限和助手的 `ProtectSystem=strict` 不变。
+
+如自动迁移失败，先用 `sudo systemctl cat pandora-native` 检查自定义单元、已有 drop-in 和路径。
+不要给助手开放 `/etc`。检查 `systemctl status dbus`、`systemd-run --version`；若机器不支持瞬态服务，
+或有自定义配置，用 `sudo systemctl edit pandora-native` 手工合并本版 `[Service]` 的 `NotifyAccess`、
+`ExecReload` 和 `ExecStop`（检查已有命令，避免重复），再执行 `sudo systemctl daemon-reload`。
+用 `systemctl show pandora-native -p NotifyAccess,CanReload,ExecReload,ExecStop` 确认 `main`、`yes` 和实际命令。
+若 `/var/lib/pandora-native/reload.sock` 仍不存在，在维护窗口重启主服务后再发升级。
+
 ## systemd 冷启动
 
 正式安装走面板生成的节点安装脚本：它建 `pandora` 系统用户、写配置，执行

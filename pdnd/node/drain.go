@@ -17,15 +17,18 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/internal/meter"
 	"github.com/aegispanel/nodeagent/panel"
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 )
 
 // drainQueue 与普通上报各自只有一份在途，不能把已封存的流量再并入 pending。
 type drainQueue struct {
-	dir  string
-	path string
-	in   *sealedReport
+	stopping bool
+	rows     []meter.Delta
+	dir      string
+	path     string
+	in       *sealedReport
 	// 同次移交的各份共用封存时间，不能每次换份就重置单调钟。
 	batch      string
 	sealedMono time.Duration
@@ -178,14 +181,22 @@ func (s *Server) loadDrain() {
 			return
 		}
 	}
+	if err := s.loadMeter(); err != nil {
+		s.log.Error("封存流量失败，下轮重试", "err", err)
+	}
 }
 
 func (s *Server) removeDrain() bool {
 	q := &s.drain
+	if err := q.confirmMeter(); err != nil {
+		s.log.Error("保存流量水位失败", "err", err)
+		return false
+	}
 	if err := os.Remove(q.path); err != nil && !os.IsNotExist(err) {
 		s.log.Error("清理尾流量失败", "err", err)
 		return false
 	}
+	q.rows = nil
 	q.in = nil
 	return true
 }

@@ -4,12 +4,14 @@ import (
 	"errors"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
+	"log/slog"
 	"net"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/internal/meter"
 )
 
 // 按用户的在途连接表与原子流量计数，每个适配器一份（userSessions）。
@@ -44,6 +46,8 @@ type trafficKey struct {
 }
 
 type userSessions struct {
+	meter   *meter.Writer
+	nodeID  string
 	mu      sync.Mutex
 	seq     uint64
 	conns   map[sessionKey]map[*userSession]struct{}
@@ -65,7 +69,8 @@ type revocation struct {
 // 加没有上限。这类路径用 addUp：先累加、再看 retired，看到已退役就在锁内把余额挪回表里
 // 同一个键的计数器（见 addUp、rehome）。与上报周期无关，不靠时间余量。
 type userCounter struct {
-	up, down atomic.Int64
+	up, down *atomic.Int64
+	mapped   bool
 	refs     int
 	key      trafficKey
 	// retired 只在快照的临界区里、从表里删掉之前置真，之后不再变回假；置真的计数器
@@ -131,7 +136,15 @@ func (s *userSessions) counterAtLocked(k trafficKey) *userCounter {
 	}
 	c := s.traffic[k]
 	if c == nil {
-		c = &userCounter{key: k}
+		c = &userCounter{key: k, up: new(atomic.Int64), down: new(atomic.Int64)}
+		if s.meter != nil {
+			m, err := s.meter.Counter(meter.Key{Node: s.nodeID, ID: k.id, Group: k.chainGroup, Code: k.chainCode})
+			if err != nil {
+				slog.Error("无法分配持久计数，暂用内存计数", "err", err)
+			} else {
+				c.up, c.down, c.mapped = &m.Up, &m.Down, true
+			}
+		}
 		s.traffic[k] = c
 	}
 	return c
@@ -160,8 +173,8 @@ func (sess *userSession) close() {
 }
 
 // up / down 是转发用的计数器。
-func (sess *userSession) up() *atomic.Int64   { return &sess.counter.up }
-func (sess *userSession) down() *atomic.Int64 { return &sess.counter.down }
+func (sess *userSession) up() *atomic.Int64   { return sess.counter.up }
+func (sess *userSession) down() *atomic.Int64 { return sess.counter.down }
 
 // addUp 记一笔可能落在 close 之后的上行（SS / SS2022 UDP 的读循环与慢路径 worker）。
 // 不丢也不重记：快照退役计数器的顺序是「retired 置真 → 从表里删 → Swap 取走」，这里是
@@ -171,7 +184,7 @@ func (sess *userSession) down() *atomic.Int64 { return &sess.counter.down }
 func (sess *userSession) addUp(n int64) {
 	c := sess.counter
 	c.up.Add(n)
-	if c.retired.Load() {
+	if !c.mapped && c.retired.Load() {
 		sess.owner.rehome(c)
 	}
 }
@@ -243,6 +256,9 @@ func (s *userSessions) snapshot() []core.UserTraffic {
 			c.retired.Store(true)
 			delete(s.traffic, k)
 		}
+		if c.mapped {
+			continue
+		} // 会话循环直接读累计值，只有回执推进水位。
 		up, down := c.up.Swap(0), c.down.Swap(0)
 		if up != 0 || down != 0 {
 			out = append(out, core.UserTraffic{ID: k.id, ChainCode: k.chainCode, ChainGroup: k.chainGroup, Upload: up, Download: down})

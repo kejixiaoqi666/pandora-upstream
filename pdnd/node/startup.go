@@ -156,9 +156,11 @@ func (s *Server) Shutdown(ctx context.Context, drained map[string][]core.UserTra
 	s.flushUsersCache()
 
 	if s.link != nil {
+		s.drain.stopping = true
 		s.flushTraffic()
+		s.FlushDrain()
 	wait:
-		for !s.traffic.empty() {
+		for !s.traffic.empty() || s.drain.in != nil {
 			select {
 			case <-ctx.Done():
 				break wait
@@ -167,6 +169,7 @@ func (s *Server) Shutdown(ctx context.Context, drained map[string][]core.UserTra
 				case panel.EventWelcome:
 					s.connected = true
 					s.flushTraffic()
+					s.FlushDrain()
 				case panel.EventTrafficAck:
 					s.onTrafficAck(ev.ReportID)
 				case panel.EventDisconnected, panel.EventTombstone:

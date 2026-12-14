@@ -111,7 +111,7 @@ func (a *juicityAdapter) Start(parent context.Context, spec InboundSpec, hooks A
 	}
 	ctx, cancel := context.WithCancel(parent)
 	tlsConfig := &tls.Config{GetCertificate: getCert, MinVersion: tls.VersionTLS13, NextProtos: []string{"h3"}}
-	transport := &quic.Transport{Conn: packet}
+	transport := &quic.Transport{Conn: packet, ConnectionIDGenerator: handoff.QUICIDs(packet, quic.ConnectionIDFromBytes)}
 	listener, err := transport.Listen(tlsConfig, &quic.Config{
 		MaxIncomingStreams:    100,
 		MaxIncomingUniStreams: 100,
@@ -305,7 +305,7 @@ func (a *juicityAdapter) handleTCPStream(ctx context.Context, conn *quic.Conn, s
 	// 否则注销后的那次快照把计数器删掉，流最后搬的字节就丢了（同 sing-mux 子流）。
 	counter := a.sessions.retain(user)
 	defer a.sessions.release(counter)
-	core.Relay(client, upstream, core.RelayOptions{Limiter: a.limiters.For(user), NoHalfClose: true, Up: &counter.up, Down: &counter.down})
+	core.Relay(client, upstream, core.RelayOptions{Limiter: a.limiters.For(user), NoHalfClose: true, Up: counter.up, Down: counter.down})
 }
 
 func (a *juicityAdapter) AddUsers(users []core.User) error {
