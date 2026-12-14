@@ -262,6 +262,30 @@ refute -Fq 'location ^~ /v1' "$TEST_DIR/sub.conf"
 [[ "$(grep -c 'dns-query\$" {' "$TEST_DIR/sub.conf")" -eq 1 ]]
 [[ "$(grep -c 'limit_except GET POST { deny all; }' "$TEST_DIR/sub.conf")" -eq 1 ]]
 
+# 外部反向代理照 RUNBOOK 第 21 章第 10 条手写订阅域名的放行清单（PANDORA_SKIP_NGINX=1），模板加了路径那份没跟上，
+# 生产的兑换页就 404 过：从渲染出的 443 块逐条取 location、方法（只放 GET 的也放 HEAD）、正文上限与 burst，与那份清单双向比对
+awk '/^# 订阅域名 sub-a\.example\.test 的 443/{f=1} f; f && /^}/{exit}' "$TEST_DIR/sub.conf" | awk '
+  function emit() {
+    if (arg == "" || arg == "/") return
+    n = split(methods, m, " "); out = ""
+    for (i = 1; i <= n; i++) { out = out (i > 1 ? "、" : "") m[i]; if (m[i] == "GET") out = out "、HEAD" }
+    printf "`%s`：只放 %s，正文上限 %s，burst %s\n", arg, out, body, burst
+  }
+  /^    client_max_body_size / { srv = $2; sub(/;$/, "", srv) }
+  /^    location / {
+    arg = $0; sub(/^    location /, "", arg); sub(/ \{$/, "", arg); gsub(/"/, "", arg)
+    methods = ""; body = srv; burst = ""
+  }
+  /^        limit_except / { methods = $0; sub(/^ *limit_except /, "", methods); sub(/ \{.*/, "", methods) }
+  /^        client_max_body_size / { body = $2; sub(/;$/, "", body) }
+  /^        limit_req / { burst = $0; sub(/.*burst=/, "", burst); sub(/[ ;].*/, "", burst) }
+  /^    }/ { emit(); arg = "" }
+' | sort >"$TEST_DIR/sub-allow.expected"
+awk '/^## 21\./{f=1; next} /^## /{f=0} f && /^ +- `[=~] /' "$SCRIPT_DIR/RUNBOOK.md" \
+  | sed -E 's/^ +- //; s/；.*$//' | sort >"$TEST_DIR/sub-allow.runbook"
+diff -u "$TEST_DIR/sub-allow.expected" "$TEST_DIR/sub-allow.runbook" \
+  || { printf 'RUNBOOK 第 21 章第 10 条（订阅域名放行清单）与 render-nginx.sh 的订阅域名 443 块不一致：照上面的差异改 RUNBOOK，第 14 章的路径与自检 curl 一并核对\n' >&2; exit 1; }
+
 [[ "$(grep -c "$path" "$TEST_DIR/sub.conf")" -eq "$(grep -c "$path" "$OUT")" ]]
 refute -Fq '__PANDORA_' "$TEST_DIR/sub.conf"
 assert_proxy_headers_per_location "$TEST_DIR/sub.conf"

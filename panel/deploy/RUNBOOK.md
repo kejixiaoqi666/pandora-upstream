@@ -970,28 +970,49 @@ ss -lntup | grep -E ':<端口>\b'     # 谁占着这个端口
 
 ## 14. 订阅域名打不开
 
-后台「节点与服务器 › 订阅下发」页的「订阅域名」管哪些用户拿到哪个域名的链接；nginx 只认 `/etc/pandora/deploy.env` 里 `PANDORA_SUB_DOMAINS` 登记过的订阅域名，且这些域名上只放行订阅拉取（`GET /<12位前缀>/<令牌>`）与用户端探测接口 `/v1/sub-probe`（回 204），其余路径一律 404。两边要一致：后台填了、部署没登记 → 链接打不开。
+后台「节点与服务器 › 订阅下发」页的「订阅域名」管哪些用户拿到哪个域名的链接；nginx 只认 `/etc/pandora/deploy.env` 里 `PANDORA_SUB_DOMAINS` 登记过的订阅域名。两边要一致：后台填了、部署没登记 → 链接打不开。分销专用组的域名也是订阅域名，同样要登记。
+
+订阅域名上只放行这几类路径，其余一律 404（完整清单、方法与正文上限见第 21 章「外部反向代理要做的事」第 10 条，与 `render-nginx.sh` 的订阅域名块一一对应）：
+
+- 订阅拉取 `GET /<12 位前缀>/<令牌>`（可带 `.yaml` 之类的后缀），以及挂在同一条链接后面的私有 DoH `<订阅链接>/dns-query`（GET、POST）与导入页点击上报 `<订阅链接>/e`（POST）；
+- 用户端探测接口 `/v1/sub-probe`（GET、HEAD，回 204）；
+- 分销礼品卡的公共兑换：兑换页 `GET /redeem`，接口 `POST /v1/redeem`、`/v1/redeem/preview`、`/v1/redeem/holder`、`/v1/redeem/holder/rotate`（正文上限 4k）。
+
+80/443 交给外部反向代理的面板机（`PANDORA_SKIP_NGINX=1`）上，这份清单要在反向代理里手工配；漏一类，那类功能在订阅域名上就是 404，面板日志里也看不到请求。
 
 ### 怎么确认
 
+下面每条都从外面打订阅域名，每类路径一条。`<订阅链接>` 用自己的一条订阅链接（换成这个订阅域名）。
+
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
-# 根路径应回 404（说明 443 块已生效、证书可用）
+# 根路径应回 404（说明 443 已生效、证书可用；回连接错误或证书报错先看下面「常见原因」）
 curl -s -o /dev/null -w '%{http_code}\n' https://<订阅域名>/
-# 用自己的一条订阅链接（换成订阅域名）应回 200
-curl -s -o /dev/null -w '%{http_code}\n' 'https://<订阅域名>/<前缀>/<令牌>'
+# 订阅拉取应回 200
+curl -s -o /dev/null -w '%{http_code}\n' '<订阅链接>'
+# 私有 DoH 不带 dns 参数应回 400（令牌认过了、报文为空；回 404 是代理没放行或链接不对）
+curl -s -o /dev/null -w '%{http_code}\n' '<订阅链接>/dns-query'
+# 导入页点击上报应回 204（正文不是认得的事件，不记统计）
+curl -s -o /dev/null -w '%{http_code}\n' -X POST --data x '<订阅链接>/e'
 # 用户端探测接口应回 204（用户端「我的套餐」页靠它判断这个域名连不连得上）
 curl -s -o /dev/null -w '%{http_code}\n' https://<订阅域名>/v1/sub-probe
-# 检查 nginx 生成的站点配置中该域名的 server 块个数：2 = 80 与 443 都有（证书已就绪），1 = 只有 80（缺证书）
+# 兑换页应回 200（只有分销专用组的域名会发给客户，但每个订阅域名都放行）
+curl -s -o /dev/null -w '%{http_code}\n' https://<订阅域名>/redeem
+# 兑换的四个接口发空 JSON：preview 与 redeem 应回 409（卡密用不了），holder 与 holder/rotate 应回 401（管理编号不对）
+for p in /v1/redeem/preview /v1/redeem /v1/redeem/holder /v1/redeem/holder/rotate; do
+  printf '%s ' "$p"; curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' --data '{}' "https://<订阅域名>$p"
+done
+# 面板自己的 nginx：检查该域名的 server 块个数，2 = 80 与 443 都有（证书已就绪），1 = 只有 80（缺证书）
 grep -c 'server_name <订阅域名>;' /etc/nginx/conf.d/pandora.conf
-# 重新应用查看是否有缺证书的告警
+# 面板自己的 nginx：重新应用查看是否有缺证书的告警
 sudo /opt/pandora/deploy/edge-tls.sh apply
 ```
 
-拉取链接不要用 `curl -I` 判断：它发 HEAD，拉取接口不处理 HEAD（会回 404）；`/v1/sub-probe` 的 HEAD 回 204。
+判读：上面哪一条回 404（兑换接口回 403 或 405 也算），就是那一类没放行；兑换接口每个来源 IP 每分钟合计 20 次，连着重跑回 429 是正常的。拉取链接与兑换页都不要用 `curl -I` 判断：它发 HEAD，拉取接口不处理 HEAD（会回 404），兑换页回 405；只有 `/v1/sub-probe` 的 HEAD 回 204。
 
 ### 常见原因
 
+- **外部反向代理漏了路径**（`PANDORA_SKIP_NGINX=1` 的面板机）：反向代理的订阅域名配置是照着清单手写的，模板后来加了路径（例如兑换页）没跟上，或新加的分销域名是从旧配置抄的。按第 21 章第 10 条补齐，再跑上面每一条。
 - **`deploy.env` 没登记或拼错**：未在 `PANDORA_SUB_DOMAINS` 中登记的域名，80 端口回 444（默认阻断未知 Host），443 落到面板主站的 server 块上、客户端报证书与域名不匹配。
 - **证书没放或文件名不对**：证书目录必须在 `/etc/pandora/tls/sub/<订阅域名>/`，文件必须叫 `fullchain.pem` 与 `privkey.pem`（缺证书时脚本只渲染 80，443 连不上）。
 - **证书续期后没 reload**：certbot 或其它工具续期后未重载 nginx（certbot 申请时须带 `--deploy-hook 'systemctl reload nginx'`）。
@@ -1913,6 +1934,13 @@ PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   #
 7. **请求体与长连接**：请求体缺省上限 2m，两边的工单图片上传路径 12m（只放 POST）；SSE（`/v1/events`、`/<前缀>/v1/events`）关缓冲、读写超时 1 小时。
 8. **访问日志不记请求路径**：订阅地址与支付回调的参数带凭据或签名，后台前缀也不能落进日志（模板的 `log_format pandora_safe` 只记方法、状态码、Host、耗时等）。
 9. **证书自己管**：`edge-tls.sh` 与 `pandora-tls-renew.timer` 不签、不续这台的证书，续期和续期失败的提醒要反向代理那边自己做。面板这边：`healthcheck.sh` 只查 `install.sh` 装的那套 nginx 的证书与续期结论（没有 `/etc/nginx/conf.d/pandora.conf` 就不查），不会报外部反向代理续期失败；后台系统状态的「域名与证书」仍从外面连各面板域名的 443，看剩余天数（不到 14 天或握手失败进告警中心），这是唯一一道兜底，提醒来时离到期已不到两周，不能代替反向代理自己的续期监控。节点不经反向代理：9443、9444 由 `pandora-serve` 直接对外。
+10. **订阅域名**（`deploy.env` 的 `PANDORA_SUB_DOMAINS` 里的每一个，分销专用组的域名也在内）：80 只给 `/.well-known/acme-challenge/`，其余 308 到 https；443 只放行下面几条，其余一律 404。不带后台前缀、不进 9001，用户端页面、登录与别的 `/v1` 都不放（探测页、票据只走面板主域名）。放行的都转到 `127.0.0.1:9000`，照第 2 条覆写 `X-Real-IP`，按地址限速 `pandora_api`（240r/m，超限回 429）、每地址 64 条连接，不带 JSON 错误页。下面每行是 nginx 的 location 写法（`=` 精确匹配，`~` 正则），只放 GET 的同时放 HEAD；与 `render-nginx.sh` 的订阅域名块逐条对应，改了模板不改这里 `render-nginx_test.sh` 判红。新加订阅域名或换反向代理后，照第 14 章「怎么确认」每条打一遍。
+    - `= /v1/sub-probe`：只放 GET、HEAD，正文上限 16k，burst 60；用户端探测，回 204。
+    - `~ ^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?$`：只放 GET、HEAD，正文上限 16k，burst 60；订阅拉取（浏览器打开是导入页），读超时 30 秒。
+    - `~ ^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?/dns-query$`：只放 GET、HEAD、POST，正文上限 16k，burst 60；私有 DoH，订阅里的伪装域名靠它解析。
+    - `~ ^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?/e$`：只放 POST，正文上限 128，burst 20；导入页点击上报（正文 128 字节以内）。
+    - `= /redeem`：只放 GET、HEAD，正文上限 16k，burst 20；分销礼品卡兑换页。
+    - `~ ^/v1/redeem(/preview|/holder|/holder/rotate)?$`：只放 POST，正文上限 4k，burst 20；兑换页的四个接口 `/v1/redeem`、`/preview`、`/holder`、`/holder/rotate`（更严的按 IP 与网段限频在面板里）。
 
 **网络**：`pandora-serve` 缺省只绑 `127.0.0.1:9000` / `127.0.0.1:9001`（production 下配置校验也要求绑回环，`panel/internal/pkg/config/validate.go`：面板只信 `X-Real-IP`，绑到别的地址谁都能伪造来源）。跑在容器里、接在 bridge 网络上的反向代理连不到主机的回环，要用 host 网络或同等办法，让它从本机回环连到面板；不要为此把面板改绑到非回环地址。
 
