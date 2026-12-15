@@ -44,7 +44,7 @@ func TestOpsEngineRoutes(t *testing.T) {
 		got = append(got, ri.Method+" "+ri.Path)
 	}
 	sort.Strings(got)
-	want := []string{"GET /v1/servers", "POST /v1/servers/revert", "POST /v1/servers/upgrade"}
+	want := []string{"GET /v1/servers", "POST /v1/servers/revert", "POST /v1/servers/upgrade", "POST /v1/servers/withdraw"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("本机运维套接字上的路由不对：\n有 %v\n应 %v", got, want)
 	}

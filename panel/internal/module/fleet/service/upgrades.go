@@ -227,6 +227,8 @@ func pdndTargetReasonText(code string) string {
 		return "发布清单格式不对"
 	case UpgradeBlockBinaryMismatch:
 		return "面板托管的节点端程序与发布清单不符"
+	case UpgradeBlockWithdrawn:
+		return "该节点版本已撤回"
 	default:
 		return code
 	}
@@ -369,9 +371,15 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs, instanceIDs []
 		return UpgradeBatch{}, lockErr
 	}
 	defer release()
+	s.publication.RLock()
+	defer s.publication.RUnlock()
 	t := s.PdndTarget(ctx)
 	if !t.Available {
 		return UpgradeBatch{}, errs.Newf(errs.Conflict, "现在不能在线升级："+pdndTargetReasonText(t.Reason))
+	}
+	manifestSHA, pinErr := s.pin(ctx, t)
+	if pinErr != nil {
+		return UpgradeBatch{}, errs.Wrap(errs.Unavailable, pinErr)
 	}
 	now := s.now()
 	var createdBy *uuid.UUID
@@ -486,13 +494,14 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs, instanceIDs []
 			Action:       "server.upgrade_requested",
 			ResourceType: "server_set",
 			Data: map[string]any{
-				"server_ids":     createdServers,
-				"instance_ids":   instStr,
-				"machine_filter": len(only) > 0,
-				"target_version": t.Version,
-				"target_serial":  t.Serial,
-				"requested":      len(ids),
-				"rejected":       len(ids) - len(createdServers),
+				"server_ids":      createdServers,
+				"instance_ids":    instStr,
+				"machine_filter":  len(only) > 0,
+				"target_version":  t.Version,
+				"manifest_sha256": manifestSHA,
+				"target_serial":   t.Serial,
+				"requested":       len(ids),
+				"rejected":        len(ids) - len(createdServers),
 			},
 		}); err != nil {
 			return err
@@ -515,7 +524,7 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs, instanceIDs []
 					JobID:            d.jobID,
 					Manifest:         t.Manifest,
 					Signature:        t.Signature,
-					BinaryURL:        base + "/pdnd/bin/" + d.file,
+					BinaryURL:        base + "/pdnd/bin/" + d.file + "?manifest=" + manifestSHA,
 					ConfirmWithinSec: UpgradeConfirmWithinSec,
 				}
 				fields := []zap.Field{zap.String("server_id", d.serverID.String()), zap.String("instance_id", d.instanceID.String()), zap.String("job_id", d.jobID.String())}

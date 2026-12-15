@@ -34,7 +34,7 @@ func (h *Handler) pdndInstallScript(c *gin.Context) {
 
 func (h *Handler) pdndBinary(c *gin.Context) {
 	name := c.Param("name")
-	a, err := h.svc.OpenPdndArtifact(c.Request.Context(), name)
+	a, err := h.svc.OpenPdndDownload(c.Request.Context(), name, c.Request.URL.RawQuery)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

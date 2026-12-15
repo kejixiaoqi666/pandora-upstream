@@ -11,6 +11,7 @@ export const UPGRADE_REASON_TEXT: Readonly<Record<string, string>> = {
   signature_missing: '面板上没有有效的发布清单签名',
   manifest_invalid: '发布清单格式不对',
   binary_mismatch: '面板托管的节点端程序与发布清单不符',
+  version_withdrawn: '该节点版本已撤回',
   in_progress: '正在升级',
   not_ready: '服务器不在服务中',
   not_connected: '节点端没有连着面板',

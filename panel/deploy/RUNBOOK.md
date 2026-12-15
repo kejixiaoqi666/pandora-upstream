@@ -1529,6 +1529,10 @@ pg -c "SELECT p.id, p.name, q.limit_value, q.period FROM plans p LEFT JOIN quota
 
 ## 17. 节点在线升级与签名密钥
 
+**停止分发**：在面板机用 `/opt/pandora/bin/pandora fleet withdraw <节点版本号>`，填清单里的完整 version。只接受当前或已归档版本，可重复执行。命令走本机运维套接字，记录 `server.version_withdrawn`。无需先发布修复版。该版本的新升级、新下载和安装校验和都会被拒绝，换包、重启后仍有效。已开始下载或安装的机器仍可能成功，用 `pandora fleet servers` 与后台机器列表核对结局。不会自动退回，已运行的问题版本按 17.3 单独评估。
+
+发起升级时，面板把清单、签名和可用架构的程序保存在 `/var/lib/pandora-node-packages/<清单 SHA-256>/`。反向代理须原样转发 `?manifest=…`，不得跳过源站验证。归档按摘要复用，留意磁盘用量。迁机一起保留该目录和其中的 `withdrawn/` 撤回记录。不要回滚到不识别撤回记录的面板程序后继续分发。
+
 后台勾选服务器点「升级到 vX」后，面板把签过名的发布清单 `pdnd-manifest.json`、签名 `pdnd-manifest.json.sig` 和本机架构的下载地址发给节点。节点进程验签、下载、核摘要后放进暂存区，root 侧助手（`pandora-native-upgrade.path` 触发的 `pandora-native upgrade-apply`）用**已安装二进制自己内置的公钥**再验一遍，留 `.prev`、换上新版、重启 `pandora-native`，180 秒内新进程连不上面板就自动装回旧版。设计见 `docs/architecture.md` 11.6。
 
 信任根是编进 pdnd 的公钥（`pdnd/upgrade/keys/*.pub`），不是面板：面板被攻破也签不出节点肯装的包。所以**签名私钥只放两处**：维护者的密码管理器，与 GitHub 仓库 environment `release-signing` 的 secret `PDND_SIGNING_KEY`。不放面板机、节点机、仓库、CI 日志，也不长期留在维护者的电脑上。

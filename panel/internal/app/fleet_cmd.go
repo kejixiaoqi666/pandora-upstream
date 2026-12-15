@@ -230,6 +230,18 @@ func newFleetCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(servers,
+		&cobra.Command{Use: "withdraw <节点版本号>", Short: "停止该版本的新下载与升级下发，不中断在途任务，不回滚", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+			body, err := newFleetClient(socket).do(c.Context(), http.MethodPost, "/v1/servers/withdraw", map[string]string{"version": args[0]})
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				_, err = fmt.Fprintln(c.OutOrStdout(), strings.TrimSpace(string(body)))
+			} else {
+				_, err = fmt.Fprintln(c.OutOrStdout(), args[0])
+			}
+			return err
+		}},
 		newFleetBatchCmd(&socket, &asJSON, "upgrade", "/v1/servers/upgrade",
 			"让所列服务器在线升级到面板发布包里的节点端（--instance 只升其中这几台机器）"),
 		newFleetBatchCmd(&socket, &asJSON, "revert", "/v1/servers/revert",

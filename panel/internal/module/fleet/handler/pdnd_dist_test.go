@@ -29,6 +29,13 @@ import (
 
 const pdndTestBinary = "amd64-bin\n"
 
+func TestPinnedDownloadNeverFallsBackToLive(t *testing.T) {
+	e := newPdndEngine(t, "https://panel.example.test")
+	for _, query := range []string{"manifest=" + strings.Repeat("a", 64), "manifest=", "manifest=../", "manifest=x&manifest=y", "manifest=%ZZ"} {
+		expectErr(t, doReq(e, http.MethodGet, "/pdnd/bin/"+service.PdndArtifactAMD64+"?"+query, ""), errs.NotFound, "")
+	}
+}
+
 // newPdndEngine 挂上 /pdnd 路由与一条模拟的订阅拉取路由；分发目录里只有 amd64。
 func newPdndEngine(t *testing.T, baseURL string) *gin.Engine {
 	t.Helper()

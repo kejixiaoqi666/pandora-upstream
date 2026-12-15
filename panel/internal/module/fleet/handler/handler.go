@@ -40,4 +40,5 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 func (h *Handler) RegisterOps(v1 *gin.RouterGroup) {
 	v1.POST("/servers/upgrade", h.upgradeServers)
 	v1.POST("/servers/revert", h.revertServers)
+	v1.POST("/servers/withdraw", h.withdraw)
 }

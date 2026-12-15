@@ -2,13 +2,51 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/google/uuid"
 )
+
+func TestOpsWithdrawBlocksPublicDownloads(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PANDORA_PDND_DIST_DIR", dir)
+	const name = "pandora-native-linux-amd64"
+	data := []byte("version B")
+	raw := fmt.Sprintf(`{"schema":1,"version":"B","serial":2,"artifacts":{"linux-amd64":{"file":"%s","sha256":"%x"}}}`, name, sha256.Sum256(data))
+	query := fmt.Sprintf("?manifest=%x", sha256.Sum256([]byte(raw)))
+	archive := dir + "-versions/" + strings.TrimPrefix(query, "?manifest=")
+	if err := os.MkdirAll(archive, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{dir, archive} {
+		for file, b := range map[string][]byte{name: data, "pdnd-manifest.json": []byte(raw)} {
+			if err := os.WriteFile(d+"/"+file, b, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	s := newStack(t)
+	sock := serveOnSocket(t, s.ops)
+	check := func(want int) {
+		t.Helper()
+		for _, path := range []string{"/pdnd/bin/" + name, "/pdnd/bin/" + name + query, "/pdnd/sha256/" + name} {
+			if st, body := s.api(s.pub, "", http.MethodGet, path, ""); st != want {
+				t.Fatalf("%s: %d %s", path, st, body)
+			}
+		}
+	}
+	check(200)
+	if out, err := runFleet(t, "withdraw", "--socket", sock, "B"); err != nil || strings.TrimSpace(out) != "B" {
+		t.Fatal(out, err)
+	}
+	check(404)
+}
 
 // 本机运维套接字的真实路径：真引擎跑在真套接字上，pandora fleet 经它读写，只看命令的输出与库里的事实。
 // 这个入口不登录，所以这里钉三件事：不带任何凭据就能用；用了审计记成系统（带伪造的来源头也一样）；

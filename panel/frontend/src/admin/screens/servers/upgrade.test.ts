@@ -47,6 +47,7 @@ describe('在线升级', () => {
     'signature_missing',
     'unknown',
     'up_to_date',
+    'version_withdrawn',
   ]
 
   it('upgradeReasonText maps every code and edge cases', () => {

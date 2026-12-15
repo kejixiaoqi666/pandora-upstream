@@ -218,7 +218,7 @@ func TestRequestUpgradesCreatesAndDispatches(t *testing.T) {
 		if sc.cmd.JobID != jobA {
 			t.Fatalf("JobID %v want %v", sc.cmd.JobID, jobA)
 		}
-		wantURL := "https://panel.example.test/pdnd/bin/" + fleetsvc.PdndArtifactAMD64
+		wantURL := "https://panel.example.test/pdnd/bin/" + fleetsvc.PdndArtifactAMD64 + "?manifest=" + distSum(sc.cmd.Manifest)
 		if sc.cmd.BinaryURL != wantURL {
 			t.Fatalf("BinaryURL=%q", sc.cmd.BinaryURL)
 		}

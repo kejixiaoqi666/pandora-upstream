@@ -56,6 +56,7 @@ type pdndFileCache struct {
 }
 
 type pdndFile struct {
+	info    os.FileInfo
 	size    int64
 	modTime time.Time
 	data    []byte
@@ -90,7 +91,7 @@ func (d pdndDist) readSmall(ctx context.Context, name string, maxBytes int64) (d
 		d.files.mu.Lock()
 		e, ok := d.files.entries[name]
 		d.files.mu.Unlock()
-		if ok && e.size == info.Size() && e.modTime.Equal(info.ModTime()) {
+		if ok && os.SameFile(e.info, info) && e.size == info.Size() && e.modTime.Equal(info.ModTime()) {
 			return e.data, true
 		}
 	}
@@ -107,7 +108,7 @@ func (d pdndDist) readSmall(ctx context.Context, name string, maxBytes int64) (d
 
 	if d.files != nil {
 		d.files.mu.Lock()
-		d.files.entries[name] = pdndFile{size: info.Size(), modTime: info.ModTime(), data: raw}
+		d.files.entries[name] = pdndFile{info: info, size: info.Size(), modTime: info.ModTime(), data: raw}
 		d.files.mu.Unlock()
 	}
 	return raw, true
@@ -186,9 +187,12 @@ func (s *Service) PdndTarget(ctx context.Context) PdndTarget {
 		return PdndTarget{Reason: UpgradeBlockManifestInvalid}
 	}
 
+	if s.pdnd.withdrawn(version) {
+		return PdndTarget{Version: version, Serial: serial, Reason: UpgradeBlockWithdrawn}
+	}
 	anyAvailable := false
 	for key, art := range arts {
-		a, err := s.OpenPdndArtifact(ctx, art.File)
+		a, err := s.pdnd.openArtifact(ctx, art.File)
 		if err != nil {
 			art.Available = false
 			art.Reason = UpgradeBlockBinaryMismatch

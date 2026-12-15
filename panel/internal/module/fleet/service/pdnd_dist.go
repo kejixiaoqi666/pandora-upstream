@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -43,6 +44,7 @@ var errPdndArtifactMissing = errs.Newf(errs.NotFound, "节点端安装包还没�
 var pdndOriginSafe = regexp.MustCompile(`^[A-Za-z0-9._~:/\[\]-]+$`)
 
 type pdndDist struct {
+	store     string
 	dir       string
 	origin    string // 规范化后的面板地址；originErr 非空时为空
 	originErr error
@@ -58,6 +60,7 @@ type pdndDigestCache struct {
 }
 
 type pdndDigest struct {
+	info    os.FileInfo
 	size    int64
 	modTime time.Time
 	hex     string
@@ -69,6 +72,10 @@ func (s *Service) UsePdndDist(dir, publicBaseURL string) {
 		dir:     dir,
 		digests: &pdndDigestCache{entries: map[string]pdndDigest{}},
 		files:   &pdndFileCache{entries: map[string]pdndFile{}},
+	}
+	d.store = filepath.Clean(dir) + "-versions"
+	if filepath.Clean(dir) == "/opt/pandora/pdnd-dist" || os.Getenv("STATE_DIRECTORY") == "/var/lib/pandora-node-packages" {
+		d.store = "/var/lib/pandora-node-packages"
 	}
 	d.origin, d.originErr = pdndOrigin(publicBaseURL)
 	s.pdnd = d
@@ -93,15 +100,19 @@ type PdndArtifact struct {
 
 // OpenPdndArtifact 打开白名单里的产物并带上（缓存的）摘要；文件读位置在开头。
 func (s *Service) OpenPdndArtifact(ctx context.Context, name string) (*PdndArtifact, error) {
+	return s.OpenPdndDownload(ctx, name, "")
+}
+
+func (d pdndDist) openArtifact(ctx context.Context, name string) (*PdndArtifact, error) {
 	if !PdndArtifactAllowed(name) {
 		return nil, errs.New(errs.NotFound)
 	}
 	// 没装配目录时不能落到相对路径（进程工作目录）上去
-	if s.pdnd.dir == "" {
+	if d.dir == "" {
 		return nil, errPdndArtifactMissing
 	}
 	// 名字已过白名单；OpenInRoot 再保证打开的文件跑不出分发目录（含符号链接）
-	f, err := os.OpenInRoot(s.pdnd.dir, name)
+	f, err := os.OpenInRoot(d.dir, name)
 	if err != nil {
 		// 不存在之外的原因（权限、指向目录外的符号链接）对外同样是 404，但要留日志给运维
 		if !errors.Is(err, os.ErrNotExist) {
@@ -110,14 +121,14 @@ func (s *Service) OpenPdndArtifact(ctx context.Context, name string) (*PdndArtif
 		return nil, errPdndArtifactMissing
 	}
 	info, err := f.Stat()
-	if err != nil || info.IsDir() {
+	if err != nil || !info.Mode().IsRegular() {
 		_ = f.Close()
 		if err != nil {
 			plog.From(ctx).Warn("读取节点端安装包信息失败", zap.String("artifact", name), zap.Error(err))
 		}
 		return nil, errPdndArtifactMissing
 	}
-	sum, err := s.pdnd.digest(name, f, info)
+	sum, err := d.digest(filepath.Join(d.dir, name), f, info)
 	if err != nil {
 		_ = f.Close()
 		return nil, errs.Wrap(errs.Internal, err)
@@ -131,7 +142,7 @@ func (d pdndDist) digest(name string, f *os.File, info os.FileInfo) (string, err
 		d.digests.mu.Lock()
 		e, ok := d.digests.entries[name]
 		d.digests.mu.Unlock()
-		if ok && e.size == info.Size() && e.modTime.Equal(info.ModTime()) {
+		if ok && os.SameFile(e.info, info) && e.size == info.Size() && e.modTime.Equal(info.ModTime()) {
 			return e.hex, nil
 		}
 	}
@@ -145,7 +156,7 @@ func (d pdndDist) digest(name string, f *os.File, info os.FileInfo) (string, err
 	sum := hex.EncodeToString(h.Sum(nil))
 	if d.digests != nil {
 		d.digests.mu.Lock()
-		d.digests.entries[name] = pdndDigest{size: info.Size(), modTime: info.ModTime(), hex: sum}
+		d.digests.entries[name] = pdndDigest{info: info, size: info.Size(), modTime: info.ModTime(), hex: sum}
 		d.digests.mu.Unlock()
 	}
 	return sum, nil

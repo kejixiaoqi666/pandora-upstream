@@ -5,6 +5,7 @@ package service
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
@@ -33,7 +34,9 @@ type Service struct {
 	servers Servers
 
 	// 节点端一键安装的分发（pdnd_dist.go 的 UsePdndDist）：二进制目录与写进安装脚本的面板地址
-	pdnd pdndDist
+	pdnd        pdndDist
+	publication sync.RWMutex // 撤回与建任务互斥；已打开的下载不持锁
+	archive     sync.Mutex   // 同一清单只发布一份副本
 }
 
 // New 构造 fleet service。

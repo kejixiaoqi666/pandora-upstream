@@ -19,6 +19,8 @@ ExecStart=/opt/pandora/bin/pandora serve
 # 目录与路径写在一起：没有这个目录就不该设路径。服务停下时 systemd 删掉目录，下次启动重建
 RuntimeDirectory=pandora
 RuntimeDirectoryMode=0750
+StateDirectory=pandora-node-packages
+StateDirectoryMode=0700
 Environment=PANDORA_HTTP_OPS_SOCKET=/run/pandora/ops.sock
 
 # 优雅退出：先停接新请求、等在途请求与节点会话收尾，再关库与 Redis

@@ -18,6 +18,21 @@ type serverUpgradeRequest struct {
 	InstanceIDs []string `json:"instance_ids"`
 }
 
+func (h *Handler) withdraw(c *gin.Context) {
+	var req struct {
+		Version string `json:"version"`
+	}
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.svc.WithdrawPdnd(c.Request.Context(), req.Version); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, req)
+}
+
 type serverUpgradeResultResponse struct {
 	ServerID uuid.UUID `json:"server_id"`
 	OK       bool      `json:"ok"`
