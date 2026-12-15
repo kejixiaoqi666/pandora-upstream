@@ -32,19 +32,11 @@ gin、GORM + PostgreSQL 18、Redis（go-redis）、asynq、viper、zap + lumberj
 - **程序直接拒绝，没有放行按钮**：绕过健康闸、强升异常机器、关安全检查、跳过备份或迁移对账、不带计划直接 `deploy.sh upgrade`；带 `NO TRANSACTION` 迁移且没做专项验证的版本不上线。被拒就改代码或走正规入口，不换写法绕。
 - **等本人按钮确认**（运维项目 prod-guard 插件弹框，只认 xiaobai 本人，绑定那一条命令和参数；他不在就 notify_user 后留着框等，不超时放行）：手改生产数据（走 data-repair skill）；确定丢数据的回滚或恢复旧备份；永久删生产配置、远端标签或 Release；改凭据与权限边界（运维项目的密钥、环境变量、项目设置）。
 
-只在对话里问的两种：产品规则没定、猜错就白做的（工程取舍自己定并说明理由）；外部贡献者的 PR 合不合（pr-intake skill）。
+只在对话里问的两种：产品规则没定、猜错就白做的（工程取舍自己定并说明理由）；外部贡献者的 PR 不满足 pr-intake skill 的四条自动合条件（xiaobai 12-12 定）。满足四条就按该流程自动合；无论谁批准，本地都只读不跑外部 PR 代码。
 
 ## 照样板做
 
-重复的改动先读样板和它的规则文件再动手。
-
-| 要做什么 | 照什么做 |
-|---|---|
-| 新模块的 handler / service / repo | `panel/internal/module/reseller/` 的 `model/model.go`、`repo/repo.go`、`service/service.go`（`New` 与 `Deps` 端口）、`handler/handler.go`；装配在 `panel/internal/app/wire.go`；加完跑 `go run ./tools/depguardgen` |
-| PG 用例 | `panel/internal/module/reseller/service/service_pg_test.go` |
-| 给已有表加一列 | `panel/db/migrations/00216_reseller_telegram_url.sql`，做法见 new-migration skill |
-| 后台页面 | `panel/frontend/src/admin/screens/marketing/`（`Coupons.tsx` 与同目录 `queries.ts`、`schemas.ts`、`logic.ts`、`*.test.ts`），假后端 `panel/frontend/dev/mock/admin/marketing.ts` |
-| 用户端页面 | `panel/frontend/src/customer/screens/referral/` |
+先读样板和对应规则：新模块与 PG 用例看 `panel/internal/module/reseller/`（装配见 `panel/internal/app/wire.go`，新增模块后在 panel 跑 `go run ./tools/depguardgen`）；迁移按 new-migration skill 选样板。后台看 `panel/frontend/src/admin/screens/marketing/Coupons.tsx` 与 `panel/frontend/dev/mock/admin/marketing.ts`，用户端看 `panel/frontend/src/customer/screens/referral/`。
 
 ## 协作
 

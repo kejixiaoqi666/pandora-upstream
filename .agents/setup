@@ -234,15 +234,9 @@ cat >"$tmp/block.md" <<'MD'
 <!-- pandora-dev:begin（.agents/setup 生成，重跑 setup 会整段替换，改内容去改 setup） -->
 # pandora：orb 里的开发环境
 
-- 真面板（serve、worker、两个前端 vite，/v1 与 /__dev 代理到真面板）：在仓库根跑 `bash .agents/skills/dev-server/ensure-dev-server.sh`。健康就复用、卡死就重起、没起就起；`… status` 看状态，`… stop` 全停。说明见 `.agents/skills/dev-server/SKILL.md`。
-- 前端假后端（不要数据库）照旧 `amp orb services ensure`（`.amp/services.yaml`）。两套互不干扰，端口不同。
-- 端口一律读 `.amp/dev-ports.json`（ensure 写，如 `jq -r .customer_web .amp/dev-ports.json`），不要猜、不要写死。
-- 种子账号（开发库，虚构数据，口令都是 `pandora-dev-pass1`）：`admin@example.test`（管理员）、`user@example.test`（普通用户，有生效、过期、一次性、待付几种订阅，余额 20 元）、`reseller@example.test`（分销商，已审核）。
-- 一键登录：浏览器打开 `http://127.0.0.1:<customer_web>/__dev/login`（用户端，缺省 user@example.test）或 `http://127.0.0.1:<admin_web>/__dev/login`（后台，缺省 admin@example.test）；换账号用 `/__dev/login/<邮箱>`，登录后去哪用 `?to=/#/...`。走真实会话，只有开发构建且 env=development 时才有。
-- 自检：`curl -s http://127.0.0.1:<public>/__dev/preflight | jq`，`ok=false` 时看 `checks[]` 里 `status=missing` 的 `fix`。接口清单：`/__dev`。
-- 日志：面板 serve、worker、vite 与浏览器控制台都追加进 `.amp/in/dev.log`，每行带 `[pandora-serve]`、`[pandora-worker]`、`[customer-web]`、`[admin-web]` 或 `[browser]`，直接 grep。
-- 构建与 lint 缓存（开发构建、Go 测试包、golangci-lint、前端 tsc 与 eslint）由 setup 预热进快照，新 orb 一开始基本是热的；dev 刚有大改动时 setup 限时只预热一部分，开机后在后台低优先级补完（`~/.cache/pandora-prewarm/pending` 在就是还没补完，约两三分钟）。切到别的提交后只重编改到的包。日志看 `~/.cache/amp/logs/prewarm.log`。
-- 数据基座在跑（docker，PG 18 + Redis）；进库、跑 PG 用例见 `.agents/skills/run-pandora`、`.agents/skills/verify`。库可以随时重建：删卷后重跑 `.agents/setup`。setup 的迁移或种子失败时（常见于迁移改号后快照里的旧开发库），orb 里会自动删卷重建一次：开发库、`make test-pg` 的维护库 `pandora_test`（同一个 PG 卷，下次 `make test-pg` 自己重建）与 Redis 一起清空，都是虚构数据。
+- 真面板跑 `bash .agents/skills/dev-server/ensure-dev-server.sh`，端口读 `.amp/dev-ports.json`，不要猜。种子账号、一键登录、自检和日志见 dev-server skill。
+- 只看页面用假后端 `amp orb services ensure`，见 run-pandora skill。两套端口不同。
+- PG 18 和 Redis 已启动，连库测试见 verify skill。setup 迁移或种子失败会自动删卷重建一次，清空开发库、维护库 pandora_test 和 Redis 的虚构数据。
 <!-- pandora-dev:end -->
 MD
 write_amp_md_block

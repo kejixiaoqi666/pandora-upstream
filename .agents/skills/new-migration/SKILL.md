@@ -25,11 +25,11 @@ description: pandora 新写或修改 goose 迁移（panel/db/migrations）：取
   - 改号后照 verify skill「从工作分支到 dev」合入；只改号不用重审。
   - 带迁移的改动一次只合一个：合之前 `dev` 又进了迁移，就再 rebase、再取号。
 - 文件名 `NNNNN_<模块>_<主题>.sql`（如 `00016_commission_review.sql`、`00024_node_alive_by_subscription.sql`）。一个迁移只动一个模块的表。
-- 进了主线的迁移号不改、Up 不改（已有部署的 `goose_db_version` 已经记着）；要改结构就再写一个迁移。
+- 改已有迁移前先按 `.agents/rules/panel-migrations.md`「迁移清单与账表」查是否已发布。已发布的整个文件冻结，连 Down、注释都不能改、不能删或改名；改行为只能追加更高号。仅进 `dev`、还没发布的可以修改，改后重做自证。
 
 ## 2. 套样板
 
-样板在 `templates/`，复制成新文件后替换所有 `<…>`：
+样板在 `templates/`，复制成新文件后替换所有 `<…>`。已有表加列参考 `panel/db/migrations/00216_reseller_telegram_url.sql`。
 
 | 场景 | 样板 | 参考的真迁移 |
 |---|---|---|
@@ -106,7 +106,7 @@ make down
 1. **先看红在哪一步**：up、down，还是第二次 up。
 2. **down 失败**：Down 漏了对象、删的顺序反了（先删依赖者），或数据守卫被触发（见「坑」第一条）。改函数体前用 `find-def.py <函数> --before <本迁移号> --body` 拿上一版原文逐字抄。
 3. **第二次 up 失败**：Down 没删干净（`IF EXISTS` 掩盖了漏删）、种子重复插入、约束名和上一版不一致。
-4. 已进主线的迁移只修 Down 和注释，Up 不改。
+4. 修之前按「取号」核对发布状态，别为修往返改动已发布文件。
 
 ## 坑
 

@@ -3,7 +3,15 @@ globs:
   - "panel/frontend/src/customer/screens/checkout/**"
   - "panel/frontend/src/customer/screens/orders/**"
   - "panel/frontend/src/customer/screens/wallet/**"
-  - "panel/frontend/src/customer/screens/common/**"
+  - "panel/frontend/src/customer/screens/common/Pay*"
+  - "panel/frontend/src/customer/screens/common/pay-*"
+  - "panel/frontend/src/customer/screens/common/Result*"
+  - "panel/frontend/src/customer/screens/common/order*"
+  - "panel/frontend/src/customer/screens/common/quote*"
+  - "panel/frontend/src/customer/screens/common/fee*"
+  - "panel/frontend/src/customer/screens/common/intent.ts"
+  - "panel/frontend/src/customer/screens/common/purchase*"
+  - "panel/frontend/src/customer/screens/common/common.test.ts"
 ---
 
 # 用户端 · 下单、支付与订单
