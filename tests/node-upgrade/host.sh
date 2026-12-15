@@ -12,7 +12,7 @@ native=/usr/local/bin/pandora-native
 "$native" enroll --panel "$1" --ca-sha256 "$2" --token-stdin --identity-dir "$PWD/identity"
 "$native" -c "$PWD/config.json" &
 while :; do
-  if [[ -f lib/pandora-native/upgrade/request ]]; then
+  if [[ -f lib/pandora-native/upgrade/request && ! -e delay-install ]]; then
     "$native" upgrade-apply
     sha256sum "$native" >>applied
   fi

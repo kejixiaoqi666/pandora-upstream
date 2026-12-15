@@ -205,6 +205,10 @@ def installed(*paths):
         row = rows[name]
         expected = hashes[version]
         home = Path('/mnt') / name
+        received = re.findall(r'^upgrade-received (\S+)$', (home / 'log').read_text(), re.M)
+        jobs = sql("SELECT u.id FROM server_instance_upgrades u JOIN servers s ON s.id=u.server_id "
+                   f"WHERE s.name='{name}' ORDER BY u.created_at").splitlines()
+        assert received == jobs, (name, received, jobs)
         assert row[2:6] == ['online', version, '1', '1'] and row[11] == expected, row
         assert hashlib.sha256((home / 'bin/pandora-native').read_bytes()).hexdigest() == expected
         if version == 'A':
@@ -251,6 +255,17 @@ def observe(user, flows, kind, members):
         out = sp.check_output(['bash', OPS / 'node-round.sh', 'tick'], text=True)
         print(f'{target} {kind} +{minute}m {out.strip()}')
         green = green + 1 if out.startswith('健康闸：ok') else 0
+        delayed = Path('/mnt/node-1/delay-install')
+        if delayed.exists() and target == 'B' and sql('SELECT count(*) FROM server_instance_upgrades') != '0':
+            wait(lambda: fleet()['node-1'][8] == 'staged' and fleet()['node-2'][3] == 'B', 'B 在途')
+            assert not history.exists() and not (ROUND / 'last.env').exists()
+            return
+        if delayed.exists() and target == 'C' and fleet()['node-3'][8] != '-':
+            wait(lambda: fleet()['node-3'][3] == 'C', '3 号试点')
+            assert fleet()['node-1'][8] == 'staged'
+            assert sql('SELECT count(*) FROM server_instance_upgrades') == '3'
+            print('[ OK ] 3 号已直升 C，1 号 B 仍在途，现在放行迟到安装')
+            delayed.unlink()
         # 模拟分钟不能跑在真实下载和热交接前面。只等已经下发的任务，不指定下发对象。
         def settled():
             rows = fleet()
@@ -304,21 +319,44 @@ def main():
     Path('/mnt/clock').mkdir()
     set_clock((int(time.time()) // 86400 - 1) * 86400 + 7200)
     flows = [Flow(i, user) for i in NODES]
+    Path('/mnt/node-1/delay-install').touch()
     apply = publish([f'node-{i}' for i in NODES])
     observe(user, flows, 'manual', (1, 2))
+    pending = shutil.copytree(BUILD / 'C', ROUND / 'pending-dist')
+    with (DIST.parent / 'release.env').open('a') as release:
+        print('PANDORA_NODE_VERSION=C', file=release)
+        for arch in ('amd64', 'arm64'):
+            binary = pending / f'pandora-native-linux-{arch}'
+            if not binary.exists():
+                binary.write_bytes(b'unused architecture fixture')
+            print(f'PANDORA_NATIVE_ARTIFACT_{arch.upper()}_SHA256={hashlib.sha256(binary.read_bytes()).hexdigest()}', file=release)
+    sp.run([*FLEET[:-1], 'withdraw', 'B'], check=True)
+    set_clock(int(os.environ['NODE_ROUND_NOW']) + 60)
+    sp.run(['bash', OPS / 'node-round.sh', 'tick'], check=True)
+    assert sql('SELECT count(*) FROM server_instance_upgrades') == '2'
+    assert 'VERSION=B\n' in (ROUND / 'round.env').read_text()
+    new = publish(['all'])
+    print(new.communicate(timeout=10)[0])
+    assert new.returncode == 0
     result = apply.communicate(timeout=10)[0]
     print(result)
-    assert apply.returncode == 3 and re.search('升前真连.*node-3', result)
-    installed('AB', 'AB', 'A')
+    assert apply.returncode == 3
+    assert (ROUND / 'history.tsv').read_text().split('\t')[2:6] == ['manual', 'B', '102', 'replaced']
+    assert not (ROUND / 'last.env').exists()
+    observe(user, flows, 'auto', (3,))
+    assert 'VERSION=C\n' in (ROUND / 'last.env').read_text()
+    installed('AB', 'AB', 'AC')
     print(f'[ OK ] node-1 主动结束 A 连接，连续回声 {flows[0].close()} 次')
     flows[0] = Flow(1, user)
-    shutil.copytree(BUILD / 'C', DIST, dirs_exist_ok=True)
     wait(lambda: fleet()['node-2'][6:8] == ['draining', 'C'], '旧连接排空中')
     wait(lambda: fleet()['node-1'][6:8] == ['available', 'C'], '1 号排空完成')
-    apply = publish(['all'])
-    print(apply.communicate(timeout=10)[0])
-    assert apply.returncode == 0
-    observe(user, flows, 'auto', (1, 3))
+    sp.run(['bash', OPS / 'node-round.sh', 'pause', 'set', 'T-test'], check=True)
+    set_clock(int(os.environ['NODE_ROUND_NOW']) + 60)
+    sp.run(['bash', OPS / 'node-round.sh', 'tick'], check=True)
+    assert not (ROUND / 'round.env').exists()
+    assert sql('SELECT count(*) FROM server_instance_upgrades') == '3'
+    sp.run(['bash', OPS / 'node-round.sh', 'pause', 'clear'], check=True)
+    observe(user, flows, 'catchup', (1,))
     installed('ABC', 'AB', 'AC')
     print(f'[ OK ] node-2 主动结束 A 连接，连续回声 {flows[1].close()} 次')
     flows[1] = Flow(2, user)

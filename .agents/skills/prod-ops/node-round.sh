@@ -85,8 +85,6 @@
 # 恢复后自动放开、补升；一步里一台都没发出去就退回上一步重挑。出岔子记成暂停（HOLD_WHY，相关的服务器进 HOLD_WAVE，gate=hold
 # 叫值班）：发布包级的拒绝、没升成（failed、rolled_back、timed_out）、20 分钟没结局、5 分钟连不上套接字（fleet 退 4：面板没在跑
 # 或正在重启，之前每分钟重试）、可升到的版本不是锁定的、自动排除超过上限。允许推进却连续 30 分钟没有进展也暂停，不派发退回。
-# 推进暂停在「没升成」上、没有一台跑着这一版、又有序号更新的节点端收在 pending-dist 时，这一版算被取代：记失败、收轮、换包，
-# 下一分钟用新包从试点开轮（条件全在 superseded）。
 set -euo pipefail
 umask 022
 export LC_ALL=C
@@ -629,7 +627,7 @@ cmd_revert_clear() { # 服务器 id 从标准输入读：值班查明不用再�
 #   --skip-ids <id,id>               加进暂不升名单（用户的排除）
 #   --hold-rest                      暂停自动开轮（点名升级时「其余先不动」）
 #   --unpause                        解除暂停自动开轮（「节点都升了吧」）
-OPT_PIN='' OPT_SKIP='' OPT_HOLD='' OPT_UNPAUSE='' OPT_RETRY=''
+OPT_PIN='' OPT_SKIP='' OPT_HOLD='' OPT_UNPAUSE='' OPT_RETRY='' OPT_REPLACE=''
 parse_opts() {
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -638,6 +636,7 @@ parse_opts() {
       --skip-ids) OPT_SKIP="$(printf '%s' "${2:-}" | tr ',' '\n' | grep -E "$UUID_RE" || true)"; [ -n "$OPT_SKIP" ] || die "--skip-ids 要服务器 id" 64; shift 2 ;;
       --hold-rest) OPT_HOLD=1; shift ;;
       --unpause) OPT_UNPAUSE=1; shift ;;
+      --replace) [[ ${2:-} =~ ^[a-f0-9]{64}$ ]] || die '接替标识无效' 64; OPT_REPLACE=$2; shift 2 ;;
       --retry) OPT_RETRY="${2:-}"; [ -n "$OPT_RETRY" ] || die "--retry 要写明为什么上一次不是版本的错" 64; shift 2 ;;
       *) die "不认识的参数：$1" 64 ;;
     esac
@@ -685,6 +684,30 @@ cmd_manual() {
     || die "点到的服务器在暂不升名单里：先 skip del 再点名" 1
   [ -z "$OPT_SKIP" ] || ! printf '%s\n' "$OPT_SKIP" | grep -qxF -f <(printf '%s\n' "$ids") || die "同一台既点名又排除" 64
   MANUAL_IDS="$ids" open_round "$thread" manual "" $OPT_PIN
+  echo "MANUAL_STARTED=$(kv "$DIR/round.env" STARTED)"
+}
+
+# 与 fleet 的撤回目录一致。撤回只停发；必须另有明确计划才能移交调度权。
+withdrawn() {
+  local store=/var/lib/pandora-node-packages
+  [ -z "$SB" ] || store="$INSTALL_DIR/pdnd-dist-versions"
+  [ -d "$store/withdrawn/version-$1" ]
+}
+
+replacement() {
+  local r="$DIR/round.env" old serial started m v s sha token
+  old=$(kv "$r" VERSION); serial=$(kv "$r" SERIAL); started=$(kv "$r" STARTED)
+  [[ $old =~ ^[A-Za-z0-9._+-]+$ && $serial =~ ^[0-9]+$ && $started =~ ^[0-9]+$ ]] || return 1
+  withdrawn "$old" && [ ! -e "$DIR/dist-invalid" ] && [ ! -e "$DIR/sending" ] || return 1
+  [ -z "$(kv "$r" CANCEL_WHY)$(kv "$r" BAD_IDS)$(kv "$r" HOLD_PANEL)$(kv "$r" HOLD_SAMPLE)$(kv "$r" HOLD_LOST)$(kv "$r" HOLD_IDS)$(kv "$r" PROBE_LOST)" ] || return 1
+  m=$(manifest "$DIR/pending-dist") || return 1
+  s=${m%%$'\t'*}; v=${m#*$'\t'}
+  [[ $v =~ ^[A-Za-z0-9._-]+$ && $s -gt $serial ]] && ! withdrawn "$v" || return 1
+  sha=$(sha256sum "$DIR/pending-dist/pdnd-manifest.json" | cut -c1-64) || return 1
+  local package
+  package=$(cancel_package "$DIR/pending-dist" "$serial") || return 1
+  token=$(printf '%s\n' "$old" "$serial" "$started" "$package" | sha256sum | cut -c1-64)
+  printf '%s %s %s %s\n' "$token" "$v" "$s" "$sha"
 }
 
 # open_round <线程> <auto|manual|catchup> <重试原因> <版本> <序号> <清单 sha256>：开一轮（锁定 pdnd-dist）。核对
@@ -695,7 +718,7 @@ open_round() {
   retry="$(printf '%s' "$retry" | tr -d '\n\t=' | cut -c1-300)"
   install -d -m 0755 "$DIR"
   round_lock
-  [ ! -f "$DIR/round.env" ] || die "已有一轮在进行（$(kv "$DIR/round.env" VERSION)，第 $(kv "$DIR/round.env" WAVE) 步）"
+  [ ! -f "$DIR/round.env" ] || [ -n "$OPT_REPLACE" ] || die "已有一轮在进行（$(kv "$DIR/round.env" VERSION)，第 $(kv "$DIR/round.env" WAVE) 步）"
   ! script_stale || die "开轮的就绪条件没满足：节点轮次脚本比面板发布包里的旧（$INSTALL_DIR/deploy/node-round.src），面板机下一分钟换上包里的再开" 1
   [ ! -s "$DIR/revert.tsv" ] || die "待恢复清单里还有 $(grep -c . "$DIR/revert.tsv") 台（退回了还没核对完，或退不回去交了值班）：恢复前不开新的一轮"
   # 读包、拷包、写 round.env 期间面板升级不能换 pdnd-dist：拿同一把升级锁（锁序与 end 相同：先轮次锁，再升级锁）
@@ -705,6 +728,11 @@ open_round() {
   [ ! -f "$FREEZE" ] || die "冻结中（$(kv "$FREEZE" kind) $(kv "$FREEZE" version)，冻结号 $(kv "$FREEZE" id)），这一轮不开：解冻后再开" 6
   if marker_live && [ "$(kv "$MARKER" kind)" = panel ]; then die "面板正在升级（变更标记没到期），这一轮不开：下一分钟再看" 6; fi
   man="$INSTALL_DIR/pdnd-dist/pdnd-manifest.json"
+  if [ -n "$OPT_REPLACE" ]; then
+    [ "$kind" != catchup ] && [ "$(replacement)" = "$OPT_REPLACE $4 $5 $6" ] || die '旧轮或候选包已变' 8
+    man="$DIR/pending-dist/pdnd-manifest.json"
+  fi
+  ! withdrawn "$4" || die '目标版本已撤回' 8
   [ -f "$man" ] || die "面板发布包里没有 pdnd-manifest.json，不能在线升级"
   serial="$(grep -o '"serial"[[:space:]]*:[[:space:]]*[0-9]*' "$man" | grep -o '[0-9]*$' | head -n 1)"
   version="$(grep -o '"version"[[:space:]]*:[[:space:]]*"[^"]*"' "$man" | sed 's/.*"\([^"]*\)"$/\1/' | head -n 1)"
@@ -719,6 +747,13 @@ open_round() {
     die "节点端 $version（发版序号 $serial）已经失败过 $fails 次，不再升它：等修复发出更新的节点端" 1
   elif [ "$fails" = 1 ] && [ -z "$retry" ]; then
     die "节点端 $version（发版序号 $serial）上一轮失败过（$(awk -F '\t' -v s="$serial" '$1 == s { print ($3 == "" ? "没记原因" : $3) }' "$DIR/failed-serials")）。查明那次是误判或工具问题、不是版本的错，才用 --retry '<为什么>' 重试这一次；否则等更新的节点端" 1
+  fi
+  if [ -n "$OPT_REPLACE" ]; then
+    # 旧任务留给 fleet 按实例和任务号对账。未决不计作退回，也不签发补升授权。
+    exec 7<"$INSTALL_DIR"
+    flock -n 7 || die '正在创建任务' 6
+    finish_round replaced "已撤回，由 $version 接替；在途结果查机器任务" $'?\t?\t?'
+    exec 7<&-
   fi
   rm -rf -- "$DIR/dist" "$DIR/dist.new" "$DIR/pending-dist" "$DIR/dist-invalid" "$DIR"/wave[0-9]* "$DIR"/base[0-9]*.tsv \
     "$DIR/strikes.tsv" "$DIR/gate.env" "$DIR/probe-names.tsv" "$DIR/probe.tsv" "$DIR/samples.tsv" "$DIR"/probe-before[0-9]*.tsv \
@@ -895,36 +930,6 @@ record_failure() {
     mv -f -- "$DIR/failed-serials.tmp" "$DIR/failed-serials"
   fi
   kv_set "$DIR/round.env" FAILED_LOGGED=1
-}
-
-# superseded：这一轮推不过去、又已有更新的节点端等着换上（12-14 生产：试点 apply_failed 推进暂停，修复在新节点端里，
-# 续轮只会把没修复的版本推给其余机器，round-stop 只确认判坏）。全部满足才返回 0，tick 就记这个序号失败、收轮、换上 pending-dist，
-# 下一分钟用新包从试点开轮。不退回任何机器、不碰健康闸判据：
-#   自动的轮次或补升（点名升级是人定的计划，不替人收）；只因推进出岔子暂停（HOLD_WHY），健康闸自己没有判坏或暂停、
-#   没在复查真连；待恢复清单空；没冻结、面板的变更没在进行；pending-dist 可信（没有 dist-invalid）且序号比锁定的大；
-#   这一轮的升级任务都有了确定的结局（超时不算）且至少一台没升成，这一轮的服务器没有一台机器跑着这一轮的版本（没有要退回的）。读不出就不收
-superseded() {
-  local kind serial started version ids m r
-  kind="$(kv "$DIR/round.env" KIND)"
-  [ "$kind" != manual ] && [ -n "$(kv "$DIR/round.env" HOLD_WHY)" ] || return 1
-  [ -z "$(kv "$DIR/round.env" BAD_IDS)$(kv "$DIR/round.env" HOLD_IDS)$(kv "$DIR/round.env" HOLD_SAMPLE)$(kv "$DIR/round.env" HOLD_PANEL)$(kv "$DIR/round.env" HOLD_LOST)$(kv "$DIR/round.env" PROBE_LOST)" ] || return 1
-  [ ! -s "$DIR/revert.tsv" ] && [ ! -f "$FREEZE" ] && [ ! -e "$DIR/dist-invalid" ] && ! panel_changing || return 1
-  serial="$(kv "$DIR/round.env" SERIAL)"; started="$(kv "$DIR/round.env" STARTED)"; version="$(kv "$DIR/round.env" VERSION)"
-  [[ "$serial" =~ ^[0-9]+$ && "$started" =~ ^[0-9]+$ && "$version" =~ ^[A-Za-z0-9._+-]+$ ]] || return 1
-  m="$(manifest "$DIR/pending-dist")" || return 1
-  [ "${m%%$'\t'*}" -gt "$serial" ] || return 1
-  ids="$(cat "$DIR/manual-ids" "$DIR"/wave[0-9] 2>/dev/null | grep -E "$UUID_RE" | sed "s/.*/'&'/" | paste -sd, - || true)"
-  [ -n "$ids" ] || return 1
-  # 三个数：还没结局或升成了的任务、没升成的任务、跑着这一轮版本的机器。timed_out 算没结局：面板只是判了超时，节点可能还在装，
-  # 迟到的 Hello 会把它翻成 succeeded（fleet 的 SucceedServerUpgradeBySHA）
-  r="$(psql_ro "SELECT /* superseded */
-    (SELECT count(*) FROM server_instance_upgrades u WHERE u.server_id IN ($ids) AND u.kind = 'upgrade' AND u.target_serial = $serial
-       AND u.created_at >= to_timestamp($started) AND u.status NOT IN ('failed', 'rolled_back')),
-    (SELECT count(*) FROM server_instance_upgrades u WHERE u.server_id IN ($ids) AND u.kind = 'upgrade' AND u.target_serial = $serial
-       AND u.created_at >= to_timestamp($started) AND u.status IN ('failed', 'rolled_back')),
-    (SELECT count(*) FROM server_instances i WHERE i.server_id IN ($ids) AND i.agent_version = '$version')")" || return 1
-  [[ "$r" =~ ^0$'\t'[1-9][0-9]*$'\t'0$ ]] || return 1
-  printf '%s\n' "${m#*$'\t'}（发版序号 ${m%%$'\t'*}）"
 }
 
 # 核对面板安装记录。把清单、签名和两架构摘要一起锁定，中断后不能误换另一份包。
@@ -1858,14 +1863,6 @@ cmd_tick() {
     if [ ! -s "$DIR/revert.tsv" ]; then ( END_WAIT=0 cmd_end failed "$problems" ); fi
     return 0
   fi
-  # 推不过去、已有更新的节点端：记失败、收轮、换包，不再推进这一版（见 superseded；面板升级占着锁就下一分钟再收）
-  local newer
-  if [ "$verdict" = hold ] && newer="$(superseded)"; then
-    echo "推进：这一版推不过去，已有更新的节点端 $newer：记失败、收轮、换上新包"
-    # 不加 || true：那样子 shell 里的 set -e 失效，换包中途失败也会接着删旧包、收轮
-    ( END_WAIT=0 cmd_end failed "被更新的节点端 $newer 取代：$(kv "$DIR/round.env" HOLD_WHY)" )
-    return 0
-  fi
   revert_drive || echo "推进：待恢复清单出错"
   cmd_drive || echo "推进出错"
   watch_progress "$t" "$verdict" "$due"
@@ -1914,6 +1911,8 @@ cmd_status() {
   if [ ! -f "$DIR/round.env" ]; then echo "ROUND=none"; return 0; fi
   ! old_round || echo "ROUND_OLD=1"
   echo "ROUND=active"
+  local candidate
+  if candidate=$(replacement); then echo "REPLACEMENT=$candidate"; fi
   cat -- "$DIR/round.env"
   [ ! -f "$DIR/gate.env" ] || sed 's/^/GATE_/' "$DIR/gate.env"
   local i

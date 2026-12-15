@@ -94,6 +94,10 @@ echo "$NOW" >"$W/clock"
 cat >"$W/bin/sleep" <<'EOF'
 #!/usr/bin/env bash
 read -r t <"$FAKE/clock"
+if [ -n "${REPLACED_BY:-}" ]; then
+  printf 'VERSION=v10\nSERIAL=10\nWAVE1_DONE=%s\n' "$t" >>"$SB/var/lib/pandora-node-round/round.env"
+  exit 0
+fi
 echo "$((t+60))" >"$FAKE/clock"
 if [ -f "$FAKE/probes" ]; then
   awk -v t="$t" '{print $1 "\t" t "\tok"}' "$FAKE/probes" >>"$FAKE/probe/nodes.tsv"
@@ -103,6 +107,12 @@ EOF
 chmod 0755 "$W/bin"/*
 run() { local rc=0; bash "$PU" "$@" >"$W/out" 2>&1 || rc=$?; return "$rc"; }
 plan_id() { sed -n 's/^计划号：\(p[0-9a-f]*\).*/\1/p' "$W/out"; }
+
+fleet_state
+run plan nodes 台湾
+rc=0; REPLACED_BY=v10 run apply "$(plan_id)" || rc=$?
+[ "$rc" = 3 ] || fail '同名单新轮完成不能让原计划报成功'
+rm -rf "$G"; mkdir -p "$G/samples"
 
 # 一次点名 43 台，另有两台可升但没点名。只给定探测输入，照常由 apply 等定时器推进。
 named_round() (

@@ -244,13 +244,14 @@ print_round() {
     result=成功
     if [ "${R[HIST_KIND]:-}" = manual ] && [ -n "${R[HIST_UNVERIFIED]:-}" ]; then result=部分完成; fi
   elif [ "${R[HIST_RESULT]:-}" = unsent ]; then result='未下发，需重新出计划'
+  elif [ "${R[HIST_RESULT]:-}" = replaced ]; then result='已接替，原任务独立对账'
   elif [[ ${R[HIST_WHY]:-} == 主动结束（* ]]; then result=主动结束; fi
   [ -z "${R[HIST_ENDED]:-}" ] || printf '最近一次收轮：%s %s，%s，%s 台，%s%s\n' "$(kind_name "${R[HIST_KIND]}")" \
     "${R[HIST_VERSION]}" "$result" "$(tr ',' '\n' <<<"${R[HIST_IDS]:-}" | grep -c . || true)" \
     "$(bj "${R[HIST_ENDED]}")" "${R[HIST_WHY]:+（${R[HIST_WHY]}）}"
   print_unverified 本轮
   print_unverified 上轮 HIST_
-  if [ -n "${R[HIST_ENDED]:-}" ] && [ -n "${R[HIST_STILL_NEW]+x}" ]; then
+  if [ "${R[HIST_RESULT]:-}" != replaced ] && [ -n "${R[HIST_ENDED]:-}" ] && [ -n "${R[HIST_STILL_NEW]+x}" ]; then
     local cnt; cnt() { case "$1" in '?') echo '读不出' ;; '') echo 0 ;; *) tr ',' '\n' <<<"$1" | grep -c . ;; esac; }
     say "  收轮时：实际升了 $(cnt "${R[HIST_INSTALLED]:-}") 台，还在新版 $(cnt "${R[HIST_STILL_NEW]}") 台，退回了 $(cnt "${R[HIST_REVERTED]:-}") 台$([ -z "${R[HIST_REVERTED]:-}" ] || [ "${R[HIST_REVERTED]}" = '?' ] || echo "（$(names_of "${R[HIST_REVERTED]}")）")，没升 $(cnt "${R[HIST_NOT_UPGRADED]:-}") 台"
   fi
@@ -299,11 +300,20 @@ pauses() { bash "$here/deploy.sh" paused 2>/dev/null || true; }
 pause_word() { case "$2" in *"$1=1"*) echo 停着 ;; *"$1=0"*) echo 照常 ;; *) echo 读不出 ;; esac; }
 
 #--- plan nodes ---
-# 节点计划共有的阻塞：读不到发布包、已有一轮在进行、面板正在升级
+replace=''
+node_target() {
+  replace=''
+  if [[ ${R[REPLACEMENT]:-} =~ ^([a-f0-9]{64})\ ([A-Za-z0-9._-]+)\ ([0-9]+)\ ([a-f0-9]{64})$ ]]; then
+    replace=${BASH_REMATCH[1]} MAN_VER=${BASH_REMATCH[2]} MAN_SERIAL=${BASH_REMATCH[3]} MAN_SHA=${BASH_REMATCH[4]}
+  fi
+}
+
 node_blocks() {
   explicit_release || BLOCKS+=("$mode_error")
   [ -n "$MAN_VER" ] && [ -n "$MAN_SERIAL" ] && [[ "$MAN_SHA" =~ ^[0-9a-f]{64}$ ]] || BLOCKS+=("面板发布包里读不出节点端（pdnd-manifest.json），不能在线升级（RUNBOOK 第 17 章）")
-  if [ "${R[ROUND]:-}" = active ]; then
+  if [ -n "$replace" ]; then
+    RISKS+=("接替已撤回的 ${R[VERSION]}，在途机器等原任务结束后再按新授权核对")
+  elif [ "${R[ROUND]:-}" = active ]; then
     BLOCKS+=("已有一轮在进行（$(kind_name "${R[KIND]:-auto}")$([ "${R[KIND]:-auto}" != auto ] || echo "第 ${R[WAVE]:-?} 步")，节点端 ${R[VERSION]:-?}）：等它收轮（status 看进度）")
   fi
   [ -z "${R[FREEZE_ID]:-}" ] || BLOCKS+=("冻结中：$(freeze_desc)：节点不开轮，解冻后再出计划")
@@ -334,6 +344,7 @@ plan_nodes() {
   load_prod; load_round
   except=''
   [ ${#excepts[@]} = 0 ] || except="$(resolve "${excepts[@]}" | paste -sd, -)"
+  node_target
   node_blocks
   serial_fails="$(failed_count)"
   local target="$MAN_VER（发版序号 $MAN_SERIAL，清单 ${MAN_SHA:0:12}）"
@@ -351,7 +362,7 @@ plan_nodes() {
     node_night && RISKS+=("现在是夜里，面板机 08:00 以后才开第 1 步")
     print_plan "全量发布节点" "$target" "$(grep -c . <<<"$others" || true) 台还没升：$(names_of "$(paste -sd, <<<"$others")")" \
       "$(except_note "$except")" 'apply 开轮时解除暂停；全量成功后只授权同一份清单的补升，暂停期间不补升'
-    finish_plan KIND=nodes-full "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "EXCEPT=$except" "RETRY=$(tr -d '\n=' <<<"$retry")"
+    finish_plan KIND=nodes-full "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "REPLACE=$replace" "EXCEPT=$except" "RETRY=$(tr -d '\n=' <<<"$retry")"
     return
   fi
 
@@ -364,6 +375,7 @@ plan_nodes() {
     ! skip_list | grep -qxF "$id" || BLOCKS+=("$nm 在暂不升名单里：用户确认要升就先 prod-upgrade.sh unskip $nm")
     [ "$on" = online ] || BLOCKS+=("$nm 离线")
     if [ "$ver" = "$MAN_VER" ]; then BLOCKS+=("$nm 已经是 $MAN_VER，从名单里去掉")
+    elif [ -n "$replace" ] && [ "$avail" = version_withdrawn ]; then :
     elif [ "$avail" != available ]; then BLOCKS+=("$nm 现在不能在线升级（$avail，原因码见 RUNBOOK 第 17 章）")
     elif [ "$tgt" != "$MAN_VER" ]; then BLOCKS+=("$nm 可升到的是 $tgt，不是发布包里的 $MAN_VER：pdnd-dist 不一致，交 xiaobai")
     fi
@@ -379,7 +391,7 @@ plan_nodes() {
   elif last_full_matches; then after+='；此前全量成功的补升授权仍有效（要暂停加 --hold-rest）'; fi
   print_plan "点名升级节点" "$target" "$(grep -c . <<<"$ids") 台：$(for id in $ids; do printf '%s（%s → %s）、' "$(name_of "$id")" "$(awk -F '\t' -v id="$id" '$1 == id { print $4 }' <<<"$SERVERS")" "$MAN_VER"; done | sed 's/、$//')" \
     "$(except_note "$except")" "$after"
-  finish_plan KIND=nodes-manual "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "IDS=$(paste -sd, <<<"$ids")" "EXCEPT=$except" "HOLD_REST=$hold_rest"
+  finish_plan KIND=nodes-manual "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "REPLACE=$replace" "IDS=$(paste -sd, <<<"$ids")" "EXCEPT=$except" "HOLD_REST=$hold_rest"
 }
 
 #--- plan panel ---
@@ -511,11 +523,19 @@ apply_panel() {
 # 节点计划锁定的节点端：版本、序号、清单摘要都要与现在面板发布包里的相同
 check_node_pin() {
   local p=$1 x
+  node_target
+  [ "$replace" = "$(kv "$p" REPLACE)" ] || changed '接替对象已变'
   explicit_release || changed "$mode_error"
   # 计划文件里的排除名单同样要拼进命令：只认逗号分隔的服务器 id
   for x in $(kv "$p" EXCEPT | tr ',' ' ') $(kv "$p" IDS | tr ',' ' '); do [[ "$x" =~ $uuid_re ]] || die "计划里有不是服务器 id 的：$x"; done
   [ -n "$MAN_VER" ] || changed "面板发布包里读不出节点端"
   [ "$MAN_VER $MAN_SERIAL $MAN_SHA" = "$(kv "$p" VERSION) $(kv "$p" SERIAL) $(kv "$p" SHA)" ] || changed "计划锁定节点端 $(kv "$p" VERSION)（发版序号 $(kv "$p" SERIAL)），面板发布包里现在是 ${MAN_VER:-读不到}（发版序号 ${MAN_SERIAL:-?}$([ "$MAN_SERIAL" != "$(kv "$p" SERIAL)" ] || echo '，同一份节点端源码重新编的')）"
+}
+
+same_manual() {
+  local prefix=$1
+  [ "${R[${prefix}KIND]:-}" = manual ] && [ "${R[${prefix}VERSION]:-}" = "$2" ] &&
+    [ "${R[${prefix}SERIAL]:-}" = "$3" ] && [ "${R[${prefix}STARTED]:-}" = "$4" ]
 }
 
 # 点名升级下发后等结局：面板机下一分钟下发、等每台的结局
@@ -524,7 +544,7 @@ wait_manual() {
   while :; do
     sleep "$poll"
     load_round
-    if [ "${R[ROUND]:-}" != active ] || [ "${R[KIND]:-}" != manual ]; then break; fi
+    same_manual '' "$2" "$3" "$4" || break
     case "${R[GATE_VERDICT]:-}" in bad | hold) break ;; esac
     [ -z "${R[HOLD_WHY]:-}" ] || break
     [ -z "${R[WAVE1_DONE]:-}" ] || break
@@ -538,13 +558,14 @@ wait_manual() {
 }
 
 apply_nodes() {
-  local p=$1 ids rc=0 except hold
+  local p=$1 ids rc=0 except hold opened started
   ids="$(kv "$p" IDS)" except="$(kv "$p" EXCEPT)" hold="$(kv "$p" HOLD_REST)"
   load_prod; load_round
   check_node_pin "$p"
   # 排除与「其余先不动」交给面板机在同一次持锁开轮里做：版本核对、取样、锁都过了才改，开不成什么都不改
-  tr ',' '\n' <<<"$ids" | round_sh publish manual "$thread_ref" "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
-    ${except:+--skip-ids "$except"} ${hold:+--hold-rest} || rc=$?
+  opened=$(tr ',' '\n' <<<"$ids" | round_sh publish manual "$thread_ref" "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
+    ${replace:+--replace "$replace"} ${except:+--skip-ids "$except"} ${hold:+--hold-rest}) || rc=$?
+  printf '%s\n' "$opened"
   case "$rc" in
     0) ;;
     8) changed "面板机上核对时节点端已经不是计划锁定的那一版" ;;
@@ -553,10 +574,14 @@ apply_nodes() {
     *) die "点名升级没开成（node-round.sh manual 退出码 $rc，原因见上）" ;;
   esac
   say "已交给面板机：下一分钟开始检查 $(names_of "$ids")，分批下发给通过检查的服务器"
-  wait_manual "$ids"
+  started=$(sed -n 's/^MANUAL_STARTED=//p' <<<"$opened")
+  [[ $started =~ ^[0-9]+$ ]] || die '无法确认开轮时刻，请核对 status，不要重复下发' 3
+  wait_manual "$ids" "$MAN_VER" "$MAN_SERIAL" "$started"
   local prefix=''
-  if [ "${R[KIND]:-}" != manual ] || [ "${R[MANUAL_IDS]:-}" != "$ids" ]; then
-    [ "${R[HIST_KIND]:-}" = manual ] && [ "${R[HIST_IDS]:-}" = "$ids" ] && [ "${R[HIST_RESULT]:-}" = ok ] \
+  local version serial
+  version=$(kv "$p" VERSION); serial=$(kv "$p" SERIAL)
+  if ! same_manual '' "$version" "$serial" "$started" || [ "${R[MANUAL_IDS]:-}" != "$ids" ]; then
+    same_manual HIST_ "$version" "$serial" "$started" && [ "${R[HIST_IDS]:-}" = "$ids" ] && [ "${R[HIST_RESULT]:-}" = ok ] \
       || die '未确认这次点名升级完成，请用 prod-upgrade.sh status 核对' 3
     prefix=HIST_
   fi
@@ -578,15 +603,15 @@ apply_nodes_full() {
   local p=$1 retry except rc=0
   load_prod; load_round
   check_node_pin "$p"
-  [ "${R[ROUND]:-}" != active ] || die "已有一轮在进行：status 看"
+  [ "${R[ROUND]:-}" != active ] || [ -n "$replace" ] || die "已有一轮在进行：status 看"
   retry="$(kv "$p" RETRY)" except="$(kv "$p" EXCEPT)"
   # 在面板机上持锁开轮、锁定计划的这一版（--pin），排除与解除暂停在开成之后才生效；夜里也开，面板机 08:00 以后开第 1 步
   if [ -n "$retry" ]; then
     printf '%s' "$retry" | ssh prod "cat >$tool/.retry" || die "传不上重试原因"
     round_sh publish start "$thread_ref" --retry '"$(cat '"$tool"'/.retry)"' --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
-      ${except:+--skip-ids "$except"} --unpause || rc=$?
+      ${replace:+--replace "$replace"} ${except:+--skip-ids "$except"} --unpause || rc=$?
   else
-    round_sh publish start "$thread_ref" --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" ${except:+--skip-ids "$except"} --unpause || rc=$?
+    round_sh publish start "$thread_ref" --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" ${replace:+--replace "$replace"} ${except:+--skip-ids "$except"} --unpause || rc=$?
   fi
   case "$rc" in
     0) ;;

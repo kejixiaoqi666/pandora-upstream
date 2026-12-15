@@ -10,7 +10,13 @@ const { publicKey, privateKey } = generateKeyPairSync('ed25519')
 const pub = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32)
 writeFileSync(`${work}/test.pub`, pub.toString('base64'))
 const key = resolve('pdnd/upgrade/keys/test-e2e.pub')
-writeFileSync(`${work}/overlay.json`, JSON.stringify({ Replace: { [key]: `${work}/test.pub` } }))
+// 在测试二进制收到命令、交给安装逻辑之前记任务号。即使节点去重也能发现通道重复投递。
+const session = resolve('pdnd/panel/session.go')
+const receive = 'if u := body.Command.GetUpgrade(); u != nil {'
+const source = readFileSync(session, 'utf8')
+if (source.split(receive).length !== 2) throw new Error('请核对节点升级接收入口')
+writeFileSync(`${work}/session.go`, source.replace(receive, `${receive}\nprintln("upgrade-received", u.GetJobId())`))
+writeFileSync(`${work}/overlay.json`, JSON.stringify({ Replace: { [key]: `${work}/test.pub`, [session]: `${work}/session.go` } }))
 const arch = execFileSync('go', ['env', 'GOARCH'], { encoding: 'utf8' }).trim()
 for (const [index, version] of [...'ABC'].entries()) {
   const serial = 101 + index
