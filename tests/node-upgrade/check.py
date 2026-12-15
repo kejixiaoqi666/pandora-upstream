@@ -393,7 +393,7 @@ def upgrade(hosts, user, flows):
     sp.run(['bash', OPS / 'node-round.sh', 'tick'], check=True)
     assert sql('SELECT count(*) FROM server_instance_upgrades') == '2'
     assert 'VERSION=B\n' in (ROUND / 'round.env').read_text()
-    new = publish(['all'])
+    new = publish(['all', '--paced'])
     print(new.communicate(timeout=10)[0])
     assert new.returncode == 0
     result = apply.communicate(timeout=10)[0]
@@ -414,6 +414,12 @@ def upgrade(hosts, user, flows):
     assert not (ROUND / 'round.env').exists()
     assert sql('SELECT count(*) FROM server_instance_upgrades') == '3'
     sp.run(['bash', OPS / 'node-round.sh', 'pause', 'clear'], check=True)
+    assert 'PACED=1\n' in (ROUND / 'last.env').read_text()
+    sp.run(['bash', OPS / 'node-round.sh', 'tick'], check=True)
+    assert not (ROUND / 'round.env').exists(), '排空完成但未到错峰时段'
+    assert sql('SELECT count(*) FROM server_instance_upgrades') == '3'
+    # 北京时间 22:00，所有机器均已到晚间时段。2 号仍有旧连接。
+    set_clock(int(os.environ['NODE_ROUND_NOW']) // 86400 * 86400 + 14 * 3600)
     observe(user, flows, 'catchup', (1,))
     installed('ABC', 'AB', 'AC')
     print(f'[ OK ] node-2 主动结束 A 连接，连续回声 {flows[1].close()} 次')
