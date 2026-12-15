@@ -898,6 +898,22 @@ pandora_install_host_files() {
   pandora_own root:root "$INSTALL_DIR/deploy"/*
 }
 
+# install.sh 自己启动 serve，轮中只把候选包放进 pending-dist，不能先公开再换回。
+pandora_stage_node_candidate() {
+  local rd="$SB/var/lib/pandora-node-round" candidate="$1"
+  [ -s "$rd/dist/pdnd-manifest.json" ] || die '节点轮次锁定包缺失，拒绝换包'
+  : >"$rd/dist-invalid"
+  rm -rf -- "$rd/pending-dist.new"
+  if diff -rq "$rd/dist" "$candidate" >/dev/null; then
+    rm -rf -- "$rd/pending-dist"
+  else
+    [ "$?" = 1 ] || die '无法核对节点轮次锁定包'
+    cp -a "$candidate" "$rd/pending-dist.new"
+    rm -rf -- "$rd/pending-dist"
+    mv -- "$rd/pending-dist.new" "$rd/pending-dist"
+  fi
+}
+
 pandora_install_program() {
   local root="$1" mode="$2" bin="$INSTALL_DIR/bin/pandora"
   [ -f "$root/bin/pandora" ] || die "发布目录缺少 bin/pandora"
@@ -905,12 +921,17 @@ pandora_install_program() {
   if [ "$mode" = upgrade ] && [ -f "$bin" ]; then cp -p "$bin" "$bin.prev"; fi
   mv -f -- "$bin.new" "$bin"
   pandora_own root:root "$bin"
+  local dist="$root/pdnd-dist" rd="$SB/var/lib/pandora-node-round"
+  if [ -f "$rd/round.env" ]; then
+    pandora_stage_node_candidate "$dist"
+    dist="$rd/dist"
+  fi
   install -d -m 0755 "$INSTALL_DIR/pdnd-dist"
   # 清单与签名先删：换成不带签名的包时不能留着上一版的 .sig（面板会显示可升级，节点全回 signature_invalid）
   rm -f -- "$INSTALL_DIR/pdnd-dist/pdnd-manifest.json" "$INSTALL_DIR/pdnd-dist/pdnd-manifest.json.sig"
   # 面板只把这些文件发给节点下载，从不在本机执行：一律 root 0644；目录收紧到 root 0755（别人改不了节点升级包）。
   # 旧安装或手工操作留下的宽权限一并收回
-  for f in "$root"/pdnd-dist/*; do
+  for f in "$dist"/*; do
     [ -e "$f" ] || continue
     install -m 0644 "$f" "$INSTALL_DIR/pdnd-dist/"
   done
@@ -924,6 +945,10 @@ pandora_install_program() {
   [ -f "$root/deploy/release-artifact.env" ] || die "发布目录缺少 deploy/release-artifact.env"
   install -m 0644 "$root/deploy/release-artifact.env" "$INSTALL_DIR/release.env"
   pandora_own root:root "$INSTALL_DIR/pdnd-dist" "$INSTALL_DIR"/pdnd-dist/* "$INSTALL_DIR/geoip" "$INSTALL_DIR/release.env"
+  if [ "$dist" = "$rd/dist" ]; then
+    diff -rq "$dist" "$INSTALL_DIR/pdnd-dist" || die '在用包与节点轮次锁定包不符'
+    rm -f -- "$rd/dist-invalid"
+  fi
 }
 
 pandora_install_units() {

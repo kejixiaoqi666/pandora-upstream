@@ -716,6 +716,15 @@ mig2_ln="$(lineno 'pandora migrate up')"
 
 # --- 用例 3：升级 ------------------------------------------------------------
 REL_ROOT2="$(make_release t2 '# build=t2')"
+# 轮中安装：install.sh 自己就会起 serve，不能等外层回来才恢复节点包。
+rd="$SB/var/lib/pandora-node-round"
+mkdir -p "$rd"; touch "$rd/round.env"; cp -a "$SB/opt/pandora/pdnd-dist" "$rd/dist"
+run_install "$REL_ROOT2" '' || fail '轮中安装失败'
+diff -rq "$rd/dist" "$SB/opt/pandora/pdnd-dist" || fail '轮中安装暴露了候选包'
+diff -rq "$rd/pending-dist" "$REL_ROOT2/pdnd-dist" || fail '没有保存候选包'
+run_install "$REL_ROOT" '' || fail '轮中回滚失败'
+[ ! -e "$rd/pending-dist" ] || fail '回滚到锁定版本仍有候选包'
+rm -rf "$rd"
 # 旧的升级前备份：一份明文（以前的写法），三份加密的（昨天、前天、很久以前）
 mkdir -p "$SB/var/backups/pandora/pre-upgrade"
 printf 'OLD\n' >"$SB/var/backups/pandora/pre-upgrade-20000101-000000.dump"

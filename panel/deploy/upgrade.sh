@@ -728,6 +728,12 @@ claim_marker() {
 # 节点轮次进行中：pdnd-dist 留在轮次锁定的那份（节点这一轮只升这一个版本），刚换上的这份收进 pending-dist，
 # 收轮时 node-round.sh 换上。pending-dist 总是现在装着的面板那一版的包（升级、回滚、install 之后都过这一步）
 # 中途失败时留下 dist-invalid：pdnd-dist 与 pending-dist 哪个是哪一版说不准，node-round.sh 不再开波次、收轮不换包，交运维重装
+# 新安装器启动前已经处理过候选包；再收一次会误删 pending-dist。旧版安装器仍需补做。
+hold_after_install() {
+  if grep -q '^pandora_stage_node_candidate()' "$1/deploy/install-lib.sh" 2>/dev/null; then return 0; fi
+  hold_dist
+}
+
 hold_dist() {
   [ -f "$ROUND_DIR/round.env" ] && [ -d "$ROUND_DIR/dist" ] || return 0
   : >"$ROUND_DIR/dist-invalid" || return 1
@@ -864,7 +870,7 @@ install_tree() {
       || install -m "$(case "$name" in *.sh) echo 0755 ;; *) echo 0644 ;; esac)" "$tree/deploy/$name" "$INSTALL_DIR/deploy/$name" || return 1
   done
   [ ! -f "$tree/deploy/release-artifact.env" ] || install -m 0644 "$tree/deploy/release-artifact.env" "$INSTALL_DIR/release.env" || return 1
-  hold_dist || log "注意：节点轮次进行中，没能把 pdnd-dist 换回轮次锁定的那份（见上）；node-upgrade.sh 开下一波前会核对版本"
+  hold_dist || return 1
 }
 
 # pdnd-dist 只是给节点下载的文件，面板不在本机执行：目录 root 0755、文件 root 0644，别人改不了节点升级包。
@@ -898,7 +904,7 @@ restore_snapshot() {
     cp -p "$f" "$INSTALL_DIR/deploy/${f##*/}" || return 1
   done
   if [ -f "$snap/release.env" ]; then cp -p "$snap/release.env" "$INSTALL_DIR/release.env" || return 1; fi
-  hold_dist || log "注意：节点轮次进行中，没能把 pdnd-dist 换回轮次锁定的那份（见上）；node-upgrade.sh 开下一波前会核对版本"
+  hold_dist || return 1
 }
 
 # 回到快照。mode=auto 是升级失败时的自动回滚；manual 时退迁移要 PANDORA_UPGRADE_CONFIRM_DOWN=1。
@@ -1385,7 +1391,7 @@ cmd_install() {
   local why=""
   # install.sh 自己的健康检查过不了就退非零：这时新版没有就绪过
   PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || { rc=$?; why="install.sh 退出码 $rc"; }
-  hold_dist || log "注意：节点轮次进行中，没能把 pdnd-dist 换回轮次锁定的那份（见上）"
+  hold_after_install "$tree" || why="不能恢复节点轮次锁定包"
   if [ -z "$why" ]; then
     if wait_ready; then STARTED=1; else why="装完 90 秒内不健康"; fi
   else
@@ -1451,7 +1457,7 @@ install_rollback() {
   fi
   mark_install_pending || die "作废不了安装记录；服务已停"
   PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$prev/deploy/install.sh" </dev/null || rc=$?
-  hold_dist || log "注意：节点轮次进行中，没能把 pdnd-dist 换回轮次锁定的那份（见上）"
+  hold_after_install "$prev" || die '不能恢复节点轮次锁定包'
   [ "$rc" = 0 ] || die "回滚时上一版的 install.sh 也失败了（退出码 $rc，输出见上）"
   wait_ready || die "回滚后 90 秒内没有健康"
   SIGNAL_T0="$(date +%s)"
@@ -1488,7 +1494,7 @@ reinstall_target() {
   log "$2（输出见上）：不留着停服，把这一版的 install.sh 再跑一遍" >&2
   mark_install_pending || true
   PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || rc=$?
-  hold_dist || true
+  hold_after_install "$tree" || rc=1
   if [ "$rc" != 0 ]; then
     start_services || true
     record auto-rollback "$TO_LABEL" "$FROM_LABEL" "failed: $2; reinstall target failed ($rc)"
