@@ -13,7 +13,8 @@
 #   prod-upgrade.sh plan nodes <名字或 id>… [--except <名字或 id>…] [--hold-rest]
 #                                                       点名升这几台（名字取后台的服务器名，唯一包含就算）；--except 的写进暂不升名单
 #                                                       （全量和补升也一直跳过，unskip 才放开）；--hold-rest 暂停放量和补升
-#   prod-upgrade.sh plan nodes all [--except …] [--retry '<为什么>']
+#   prod-upgrade.sh plan nodes all [--paced] [--except …] [--retry '<为什么>']
+#                                                       普通发布加 --paced，试点照常，其余按北京时间每天两个时段错峰更新；紧急修复不加
 #                                                       全量发布（开轮才解除暂停），成功后授权同一清单的补升；失败过一次要 --retry
 #   prod-upgrade.sh apply <计划号>                       执行计划（两小时内出的）
 #   prod-upgrade.sh resume                              继续上次没完成的：面板部署还在跑就跟到结束；节点在推进就报进度；
@@ -207,6 +208,15 @@ print_round() {
   else
     say "轮次：没有在进行的"
   fi
+  [ "${R[PACED]:-}" != 1 ] || say '本轮错峰更新'
+  [ "${R[LAST_PACED]:-}" != 1 ] || say '上次全量错峰更新'
+  if [ -n "${R[PACED_WAIT]:-}" ]; then
+    local server epoch
+    say '等待错峰，最早更新时间（北京时间）：'
+    while IFS=: read -r server epoch; do
+      printf '  %s：%s\n' "$(name_of "$server")" "$(bj "$epoch")"
+    done < <(tr ',' '\n' <<<"${R[PACED_WAIT]}")
+  fi
   [ -z "${R[MARKER_KIND]:-}" ] || say "变更标记：${R[MARKER_KIND]}，最晚到 $(bj "${R[MARKER_UNTIL]:-0}")"
   [ -z "${R[FREEZE_ID]:-}" ] || say "冻结：$(freeze_desc)：面板不升新版、节点不开轮也不开新的一步，解冻照 prod-ops"
   [ -z "${R[PAUSE_AT]:-}" ] || say "节点放量和补升已暂停（$(bj "${R[PAUSE_AT]}") 起${R[PAUSE_WHY]:+，${R[PAUSE_WHY]}}），不影响点名升级"
@@ -328,12 +338,13 @@ except_note() {
 }
 
 plan_nodes() {
-  local picks=() excepts=() hold_rest='' retry='' all='' ids except id row others serial_fails same
+  local picks=() excepts=() hold_rest='' retry='' all='' ids except id row others serial_fails same full_kind=nodes-full
   while [ $# -gt 0 ]; do
     case "$1" in
       --except) shift; while [ $# -gt 0 ] && [[ "$1" != --* ]]; do excepts+=("$1"); shift; done ;;
       --hold-rest) hold_rest=1; shift ;;
-      --retry) retry="${2:-}"; [ -n "$retry" ] || die "--retry 要写明上一次为什么不是版本的错" 64; shift 2 ;;
+      --paced) full_kind=nodes-paced; shift ;;
+      --retry) retry="${2:-}"; [[ -n $retry && $retry != --* ]] || die "--retry 要写明上一次为什么不是版本的错" 64; shift 2 ;;
       --*) die "不认识的参数：$1" 64 ;;
       all) all=1; shift ;;
       *) picks+=("$1"); shift ;;
@@ -341,6 +352,7 @@ plan_nodes() {
   done
   [ -n "$all" ] || [ ${#picks[@]} -gt 0 ] || die "要点名（名字或 id），或 all" 64
   [ -z "$all" ] || [ ${#picks[@]} = 0 ] || die "all 与点名不能一起用" 64
+  [ -n "$all" ] || [ "$full_kind" != nodes-paced ] || die '--paced 只用于 plan nodes all' 64
   load_prod; load_round
   except=''
   [ ${#excepts[@]} = 0 ] || except="$(resolve "${excepts[@]}" | paste -sd, -)"
@@ -359,10 +371,12 @@ plan_nodes() {
     [ -n "$others" ] || BLOCKS+=("没有要升的服务器（除去暂不升名单都已是 $MAN_VER）")
     [ -z "$retry" ] || RISKS+=("重试上一轮失败过的节点端（$retry）：只许这一次")
     RISKS+=("试点一台，连续两次检查正常再升其余在线可升级服务器，逐台记录安装结果")
+    if [ "$full_kind" = nodes-paced ]; then RISKS+=('试点照常，其余服务器按北京时间每天两个时段错峰更新')
+    else RISKS+=('紧急全量，不等错峰时段。普通发布建议加 --paced'); fi
     node_night && RISKS+=("现在是夜里，面板机 08:00 以后才开第 1 步")
     print_plan "全量发布节点" "$target" "$(grep -c . <<<"$others" || true) 台还没升：$(names_of "$(paste -sd, <<<"$others")")" \
       "$(except_note "$except")" 'apply 开轮时解除暂停；全量成功后只授权同一份清单的补升，暂停期间不补升'
-    finish_plan KIND=nodes-full "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "REPLACE=$replace" "EXCEPT=$except" "RETRY=$(tr -d '\n=' <<<"$retry")"
+    finish_plan "KIND=$full_kind" "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "REPLACE=$replace" "EXCEPT=$except" "RETRY=$(tr -d '\n=' <<<"$retry")"
     return
   fi
 
@@ -600,7 +614,7 @@ apply_nodes() {
 }
 
 apply_nodes_full() {
-  local p=$1 retry except rc=0
+  local p=$1 paced=${2:-} retry except rc=0 retry_args=()
   load_prod; load_round
   check_node_pin "$p"
   [ "${R[ROUND]:-}" != active ] || [ -n "$replace" ] || die "已有一轮在进行：status 看"
@@ -608,11 +622,10 @@ apply_nodes_full() {
   # 在面板机上持锁开轮、锁定计划的这一版（--pin），排除与解除暂停在开成之后才生效；夜里也开，面板机 08:00 以后开第 1 步
   if [ -n "$retry" ]; then
     printf '%s' "$retry" | ssh prod "cat >$tool/.retry" || die "传不上重试原因"
-    round_sh publish start "$thread_ref" --retry '"$(cat '"$tool"'/.retry)"' --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
-      ${replace:+--replace "$replace"} ${except:+--skip-ids "$except"} --unpause || rc=$?
-  else
-    round_sh publish start "$thread_ref" --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" ${replace:+--replace "$replace"} ${except:+--skip-ids "$except"} --unpause || rc=$?
+    retry_args=(--retry '"$(cat '"$tool"'/.retry)"')
   fi
+  round_sh publish start "$thread_ref" "${retry_args[@]}" --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
+    ${replace:+--replace "$replace"} ${except:+--skip-ids "$except"} --unpause ${paced:+--paced} || rc=$?
   case "$rc" in
     0) ;;
     8) changed "面板机上持锁核对时节点端已经不是计划锁定的那一版" ;;
@@ -620,7 +633,7 @@ apply_nodes_full() {
     6) sed -i '/^APPLIED=/d' "$p"; say "结论：面板升级或回滚正在跑，什么都没动：一分钟后再 apply"; exit 4 ;;
     *) die "开轮失败（node-round.sh start 退出码 $rc，原因见上）" ;;
   esac
-  say "结论：已开轮、锁定节点端 $(kv "$p" VERSION)；面板机在北京时间 08:00 到 22:40 内先升一台再升其余、核对安装结果、收轮，进度用 prod-upgrade.sh status 看"
+  say "结论：已开轮、锁定节点端 $(kv "$p" VERSION)；面板机在北京时间 08:00 到 22:40 内先升一台再${paced:+错峰}升其余、核对安装结果、收轮，进度用 prod-upgrade.sh status 看"
 }
 
 cmd_apply() {
@@ -636,6 +649,7 @@ cmd_apply() {
     # 新计划用新的 KIND，旧入口不认识，不能跳过 RELEASE_MODE 检查。旧计划可能是 resume 推导出来的。
     nodes-manual) apply_nodes "$p" ;;
     nodes-full) apply_nodes_full "$p" ;;
+    nodes-paced) apply_nodes_full "$p" --paced ;;
     nodes | nodes-auto) changed '旧版节点计划不能执行' ;;
     *) die "计划 $id 认不出来" ;;
   esac

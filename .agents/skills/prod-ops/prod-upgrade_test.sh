@@ -69,12 +69,17 @@ cat >"$W/bin/ssh" <<'EOF'
 #!/usr/bin/env bash
 while [ "${1:-}" != prod ]; do shift; done; shift
 cmd="$*"
+if [[ $cmd == *'/node-round.sh status --ro' && -n ${ROUND_STATUS:-} ]]; then
+  printf 'RELEASE_MODE=explicit\n%s\n' "$ROUND_STATUS"
+  exit 0
+fi
 if [[ $cmd == *'/node-round.sh status --ro' && -n ${OLD_SCRIPT:-} ]]; then
   echo ROUND=none
   [ "$OLD_SCRIPT" = missing ] || echo "RELEASE_MODE=$OLD_SCRIPT"
   exit 0
 fi
 [[ $cmd != *'/node-round.sh '* ]] || echo "$cmd" >>"$FAKE/commands"
+if [[ $cmd == *'/node-round.sh publish start '* && -n ${PUBLISH_BUSY:-} ]]; then exit 6; fi
 cmd="${cmd//\/var\/lib\/pandora-upgrade\/tool\/node-round.sh/$NR}"
 cmd="${cmd//\/var\/lib\/pandora-upgrade/$SB/var/lib/pandora-upgrade}"
 cmd="${cmd//\/opt\/pandora/$SB/opt/pandora}"
@@ -211,6 +216,11 @@ grep -q '面板：生产 v2；最新 Release v2，已是最新' "$W/out" && grep
   || fail "1: status 内容不对"
 grep -q '暂停：出包 照常；部署 照常；节点放量 未暂停' "$W/out" || fail "1: status 应列三档暂停"
 grep -q '候选包' "$W/out" && grep -q '未授权补升' "$W/out" || fail '1: 没有全量成功记录不授权补升'
+ROUND_STATUS=$'ROUND=active\nPACED=1\nPACED_WAIT='"$A:1704067200,$B:1704070800" run status && grep -q '本轮错峰' "$W/out" \
+  && grep -q '台湾家宽1-bage.*01-01 08:00' "$W/out" && grep -q '日本家宽sonet.*01-01 09:00' "$W/out" \
+  && ! grep -q '上次全量错峰' "$W/out" || fail '本轮应按服务器显示北京时间'
+ROUND_STATUS=$'ROUND=none\nLAST_PACED=1' run status && grep -q '上次全量错峰' "$W/out" && grep -q '未授权补升' "$W/out" \
+  && ! grep -Eq '本轮错峰|最早更新' "$W/out" || fail '上次错峰不代表本轮错峰或授权补升，无等待不列时间'
 printf 'VERSION=v9\nSERIAL=9\nENDED=%s\n' "$NOW" >"$G/last.env"
 run status && grep -q '未授权补升' "$W/out" || fail '1: 旧全量成功记录不能授权补升'
 sha="$(sha256sum "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json" | cut -c1-64)"
@@ -345,14 +355,24 @@ sleep 1; sleep 1
 
 # 全量计划 apply 才锁版开轮、解除暂停；旧脚本不能读懂新计划的 KIND，反过来旧计划也不能执行。
 printf 'PAUSE_AT=%s\n' "$NOW" >"$G/pause.env"
+rc=0; run plan nodes 日本 --paced || rc=$?
+[ "$rc" = 64 ] && [ -z "$(plan_id)" ] || fail '点名不接受错峰参数'
+run plan nodes all --paced --except 曼谷 && grep -q '每天两个时段错峰' "$W/out" || fail '应明确列出错峰计划'
+paced_plan=$(plan_id)
 run plan nodes all --except 曼谷 || fail '全量应出计划'
 P3="$(plan_id)"
+for attempt in 1 2; do
+  rc=0; PUBLISH_BUSY=1 run apply "$paced_plan" || rc=$?
+  [ "$rc" = 4 ] && [ "$(grep -Fc "publish start T-test --pin v9 9 $sha --skip-ids $D --unpause --paced" "$W/commands")" = "$attempt" ] \
+    || fail '错峰计划应独立保存，遇忙再执行仍按锁定清单错峰开轮'
+done
+: >"$W/commands"
 [ -f "$G/pause.env" ] && [ ! -e "$G/round.env" ] && ! grep -qx 'KIND=nodes-auto' "$W/plans/$P3.env" || fail '出计划不应开轮、解除暂停或兼容旧执行入口'
 sed 's/^KIND=.*/KIND=nodes-auto/' "$W/plans/$P3.env" >"$W/plans/pabcd.env"
 rc=0; run apply pabcd || rc=$?
 [ "$rc" = 8 ] && [ -f "$G/pause.env" ] && [ ! -e "$G/round.env" ] || fail '不能执行旧脚本可能由暂停推导出的计划'
 run apply "$P3" || fail '应能执行锁版全量计划'
-grep -Fq "publish start T-test --pin v9 9 $sha --skip-ids $D --unpause" "$W/commands" && [ ! -e "$G/pause.env" ] \
+grep -Fq "publish start T-test --pin v9 9 $sha --skip-ids $D --unpause" "$W/commands" && ! grep -q -- '--paced' "$W/commands" && [ ! -e "$G/pause.env" ] \
   && grep -qx 'KIND=auto' "$G/round.env" && grep -q "^$D" "$G/skip.tsv" || fail '全量必须锁版、应用排除、解除暂停'
 
 # 11. 面板机上的 node-round.sh 只经发版换新：status、plan、节点的 apply、revert-clear 都不推本检出的脚本（12-12 停在 dev 的检出

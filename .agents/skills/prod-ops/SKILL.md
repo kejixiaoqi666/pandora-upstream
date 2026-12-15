@@ -111,7 +111,8 @@ mkdir -p .amp/in/orb-backup/tickets && ssh prod-ro 'bash -s -- image <附件 id>
 | 现在生产是什么版本，哪些节点还没升？ | `prod-upgrade.sh status`（只读） |
 | 面板升到最新版，节点先不动 | `prod-upgrade.sh plan panel latest --nodes hold` |
 | 这三台先升，曼谷跳过 | `prod-upgrade.sh plan nodes 台湾 日本 香港 --except 曼谷`（其余也先别动加 `--hold-rest`） |
-| 节点都升了吧 | `prod-upgrade.sh plan nodes all` |
+| 节点都升了吧（普通发布） | `prod-upgrade.sh plan nodes all --paced` |
+| 紧急修复，节点不等错峰时段 | `prod-upgrade.sh plan nodes all` |
 | 继续上次没完成的升级 | `prod-upgrade.sh resume` |
 | 曼谷可以升了 | `prod-upgrade.sh unskip 曼谷`，要马上升再 `plan nodes 曼谷` |
 | 退不回来的那台处理好了（重装了、不用再退） | `prod-upgrade.sh revert-clear <名字> --why '<原因>'`（退好的不用，面板机核过自己移出） |
@@ -126,13 +127,14 @@ bash .agents/skills/prod-ops/prod-upgrade.sh apply <计划号>
 - **开轮前的就绪条件**（12-12 审查第三批）：节点轮次脚本 `node-round.sh` 随面板发布包走（包里 deploy 目录下的 node-round.sh 与来历 node-round.src，`upgrade.sh` 装进 `/opt/pandora/deploy/`）。面板机上跑的那份比包里的旧就不开轮：没有轮次时 tick 自己换上包里的（同 `push-tool.sh` 的锁与来历，旧检出之后盖不回去），下一分钟照常；`status` 列出「节点轮次脚本比面板发布包里的旧」，节点计划列为阻塞。自动排除、面板内存余量照旧在每一步下发前判。
 - **执行程序只有一套。** 面板 apply 调 `deploy.sh`（下面「发布」）；节点 apply 交给面板机上的 `node-round.sh`：点名升级是只有一步的轮次，与自动放量同一把锁和变更标记、同一个 `pandora fleet` 下发、同一个健康闸检查两次（判坏照样叫值班退回），记录在面板机的轮次目录（`history.tsv`，换 orb 不丢）。点名升级不用后台账号。
 - **名字**取后台的服务器名，全等或唯一包含就算；对上几台就拒绝，不猜。
+- **普通发布用 `--paced`**。试点照常，其他机器按北京时间每天两个错开的更新时段升级。`status` 分别标明本轮和上次全量是否用了错峰，有等待时列出每台最早更新时间。到时仍要通过安全检查，待补机器仍须符合下面的清单授权。点名不加 `--paced`。
 - **恢复后补升**：面板机按在线状态和探测结果暂缓异常机器。`status` 列出探测范围、真连失败、缺样和补升资格。只补升已明确全量成功、版本、序号和清单摘要都相同的包。人点名排除的（`skip`、`--except`）不自动放开。
 - **持续排除只有面板机上的暂不升名单一处**（12-12 审查，运维项目的 `NODE_SKIP_IDS` 已删）：`skip <名字> --why`、计划的 `--except` 写进去，自动的轮次、补升都不挑，`unskip` 才放开。
 - **面板 apply 先推新脚本**：`deploy.sh` 之前先把本检出（目标版本）的 `node-round.sh` 推上面板机、补上持续排除。面板部署时变更标记挡着开轮，部署完成后开轮的已是新脚本，认得暂不升名单与暂停。
 - **出计划只读**：`plan`、`status` 用 `node-round.sh status --ro`，不顺手起健康闸定时器。排除、暂停、解除暂停都跟着开轮在面板机的同一次持锁里做，开不成（版本变了、取样不够、忙）就什么都不改。`plan nodes all` 的 apply 当场开轮并锁定版本，夜里也开，面板机 08:00 以后开第 1 步。
 - **暂停和发布分开**（xiaobai 2026-12-14 定）：`--nodes hold`、`--hold-rest` 暂停放量和补升，不挡点名。`resume` 只跟进当前部署、报告进度，不解除暂停、不出节点计划。`plan nodes all` 成功执行 `apply` 开轮才解除暂停。旧脚本或旧计划拒绝发布，先按面板发版流程更新脚本，再重新出计划。
 - 计划号两小时内有效、只能 apply 一次；忙（4）、夜里（6）、取样不够（7）什么都没动，同一个计划号可以再 apply。
-- 节点 apply 等到每台都有结局就返回：安装成功返回 0，后续健康检查由面板机执行，有没升成或健康闸不健康是 3（照下面「节点在线升级」复核）。面板 apply 的退出码同 `deploy.sh`。
+- 全量 `apply` 返回 0 只代表开轮成功，用 `status` 看进度。点名 `apply` 等到每台都有结局就返回，安装成功返回 0，后续健康检查由面板机执行，有没升成或健康闸不健康是 3（照下面「节点在线升级」复核）。面板 apply 的退出码同 `deploy.sh`。
 - 退出码：0 正常，1 出错，2、3、4、6 见上，7 取样不够，8 计划锁定的变了，9 计划有阻塞（没出计划号），64 用法。
 
 ## 发布
@@ -239,7 +241,7 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/node-upgrade.sh rollback <服务器 id> [--to <摘要>]  # 回到升级前记下的那一版；先经通道退回（48 小时内、每台机器都行）；退不了再上节点机装回 .prev（RUNBOOK 17.3），口令取 NODE_SSH_PASSWORD
-bash .agents/skills/prod-ops/prod-upgrade.sh plan nodes all --retry '<为什么>'  # 只出计划，查明误判且仍是原目标才 apply
+bash .agents/skills/prod-ops/prod-upgrade.sh plan nodes all --paced --retry '<为什么>'  # 只出计划，查明误判且仍是原目标才 apply
 bash .agents/skills/prod-ops/node-upgrade.sh round-status                    # 轮次标识、健康闸与推进；只用面板机已部署的脚本
 bash .agents/skills/prod-ops/node-upgrade.sh round-resume [--note '不归开发：<现象>'] [<服务器 id>…]  # 复核过暂停（hold）不是版本的错：面板机接着推进
 bash .agents/skills/prod-ops/node-upgrade.sh round-stop                      # 只确认面板机已经判坏、记失败的轮次，不接收服务器名单
