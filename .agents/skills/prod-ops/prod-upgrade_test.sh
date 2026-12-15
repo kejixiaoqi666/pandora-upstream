@@ -26,7 +26,12 @@ printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest
 printf '%s\t1\t2\t100\t500\t1000\t1\n%s\t1\t1\t80\t400\t800\t1\n%s\t1\t2\t100\t500\t1000\t1\n%s\t1\t1\t90\t450\t900\t1\n' "$A" "$B" "$C" "$D" >"$W/rows"
 cat >"$SB/opt/pandora/deploy/psql.sh" <<'EOF'
 #!/usr/bin/env bash
-case "$*" in *"FROM nodes"*) exit 0 ;; esac
+if [[ $* == *'/* probe names */'* ]]; then
+  [ ! -f "$FAKE/names" ] || cat "$FAKE/names"; exit
+fi
+if [[ $* == *'/* wave jobs */'* ]]; then
+  jq -r '.servers[] | select(.last=="succeeded" and .ver=="v9") | .id' "$FAKE/state.json"; exit
+fi
 cat "$FAKE/rows"
 EOF
 chmod 0755 "$SB/opt/pandora/deploy/psql.sh"
@@ -45,6 +50,8 @@ if a[:2] == ["fleet", "servers"]:
                          s.get("last", "-"), "-", st["target"] if s.get("last") else "-", "-"]))
 elif a[:2] == ["fleet", "upgrade"]:
     open(os.environ["FAKE"] + "/events", "a").write("upgrade " + " ".join(a[2:]) + "\n")
+    with open(os.environ["FAKE"] + "/batches", "a") as log:
+        print(os.environ["NODE_ROUND_NOW"], *a[2:], file=log)
     for i in a[2:]:
         next(x for x in st["servers"] if x["id"] == i)["last"] = "sent"; print("%s\tsent\t%s" % (i, st["target"]))
 else: sys.exit("fake pandora: " + " ".join(a))
@@ -88,12 +95,77 @@ cat >"$W/bin/sleep" <<'EOF'
 #!/usr/bin/env bash
 read -r t <"$FAKE/clock"
 echo "$((t+60))" >"$FAKE/clock"
+if [ -f "$FAKE/probes" ]; then
+  awk -v t="$t" '{print $1 "\t" t "\tok"}' "$FAKE/probes" >>"$FAKE/probe/nodes.tsv"
+fi
 NODE_ROUND_NOW=$((t+60)) NODE_ROUND_SANDBOX="$SB" bash "$NR" tick >>"$FAKE/ticks.log" 2>&1
 EOF
 chmod 0755 "$W/bin"/*
 run() { local rc=0; bash "$PU" "$@" >"$W/out" 2>&1 || rc=$?; return "$rc"; }
 plan_id() { sed -n 's/^计划号：\(p[0-9a-f]*\).*/\1/p' "$W/out"; }
 
+# 一次点名 43 台，另有两台可升但没点名。只给定探测输入，照常由 apply 等定时器推进。
+named_round() (
+  local mode=$1 rc=0 expected=43
+  rm -rf "$G"; mkdir -p "$SB/etc/pandora" "$G/samples"
+  echo PANDORA_HEARTBEAT_URL=sandbox >"$SB/etc/pandora/deploy.env"
+  echo "$NOW" >"$W/clock"; : >"$W/ticks.log"; : >"$W/batches"; : >"$W/probe/nodes.tsv"
+  jq -n '{target:"v9", servers:[range(1;46) | ("0"+tostring)[-2:] as $n |
+    {id:("0190a0b1-0000-7000-8000-0000000000"+$n), name:("s"+$n), ver:"v8", avail:"available"}]}' >"$W/state.json"
+  jq -r '.servers[] | [.id,.name] | @tsv' "$W/state.json" >"$W/names"
+  awk '{print $1 "\t1\t1\t100\t500\t1000\t1"}' "$W/names" >"$W/rows"
+  case "$mode" in
+    mixed) awk 'NR%4!=1 {print $2}' "$W/names" >"$W/probes"; expected=32 ;;
+    empty) : >"$W/probes"; expected=0 ;;
+    error) rm "$W/probes" "$W/probe/nodes.tsv"; mkdir "$W/probe/nodes.tsv"; expected=0 ;;
+    full) cut -f2 "$W/names" >"$W/probes" ;;
+  esac
+  run plan nodes s{01..43} --except s45 || fail "$mode: 应出计划"
+  run apply "$(plan_id)" || rc=$?
+  echo "$mode: apply=$rc +$(( $(cat "$W/clock") - NOW ))s 下发 $(awk '{n+=NF-1} END {print n+0}' "$W/batches") 台"
+  awk -v t="$NOW" '{printf "+%ds", $1-t; for(i=2;i<=NF;i++)printf " s%s",substr($i,35); print ""}' "$W/batches"
+  tail -2 "$W/ticks.log"
+  if [ "$expected" = 0 ]; then
+    [ "$rc" = 3 ] && [ ! -s "$W/batches" ] || fail "$mode: 不应下发"
+    if [ "$mode" = error ]; then
+      rmdir "$W/probe/nodes.tsv"
+      grep -q '基线查询失败' "$G/round.env" || fail '探测出错应明确暂停'
+    else
+      grep -q '满 10 分钟' "$G/round.env" || fail '全缺样应等待后暂停'
+    fi
+    exit 0
+  fi
+  [ "$(wc -l <"$W/batches")" = "$(((expected+7)/8))" ] || fail "$mode: 应分批下发 $expected 台"
+  if [ "$mode" = mixed ]; then
+    [ "$rc" = 3 ] && grep -q '升前真连' "$W/out" || fail '缺样不能报全体成功'
+  else
+    [ "$rc" = 0 ] || fail '全合格应成功'
+  fi
+  [ -s "$G/round.env" ] && [ "$(wc -l <"$G/manual-ids")" = 43 ] || fail '保留原点名名单，等待升后检查'
+  for _ in {1..6}; do sleep 1; done
+  tail -4 "$W/ticks.log"
+  [ "$(grep -c '^健康闸：ok' "$W/ticks.log")" -ge 2 ] || fail '必须通过升后检查'
+  [ ! -e "$G/round.env" ] && [ ! -e "$G/last.env" ] && [ ! -s "$G/catchup-ids" ] && [ "$(cut -f1 "$G/skip.tsv")" = "$(tail -1 "$W/names" | cut -f1)" ] || fail '应自动收轮，保留排除，点名不授权补升'
+  awk -v t="$NOW" '{if ($1 != t+60*NR || NF>9) exit 1; for(i=2;i<=NF;i++) print $i}' "$W/batches" >"$W/sent" || fail '批次时间或数量不对'
+  [ "$(wc -l <"$W/sent")" = "$expected" ] || fail '下发数不对'
+  jq -r '.servers[] | [.id,.ver] | @tsv' "$W/state.json" | awk -v mixed="$mode" '
+    FILENAME==ARGV[1] {sent[$1]++; next}
+    {want=(FNR<=43 && (mixed!="mixed" || FNR%4!=1)); if (sent[$1]+0!=want || $2!=(want?"v9":"v8")) exit 1}' "$W/sent" - || fail '名单、次数或最终版本不对'
+  run status || fail '应能读收轮记录'
+  grep -E '最近一次收轮|收轮时：|升前真连' "$W/out"
+  if [ "$mode" = mixed ]; then
+    [ "$(cut -f13 "$G/history.tsv")" = "$(awk 'NR<=43 && NR%4==1 {print $1}' "$W/names" | paste -sd,)" ] &&
+      grep -q '升前真连.*s01.*s41' "$W/out" && ! grep -q '点名升级 v9，成功' "$W/out" || fail '收轮后应列出未下发名单和原因'
+  fi
+)
+cp "$W/rows" "$W/original"
+named_round mixed
+named_round empty
+named_round error
+named_round full
+rm -rf "$G"; mkdir -p "$G/samples"; echo "$NOW" >"$W/clock"
+rm "$W/commands" "$W/names" "$W/probes" "$W/probe/nodes.tsv" "$SB/etc/pandora/deploy.env"
+mv "$W/original" "$W/rows"
 fleet_state
 
 # 暂停不是全量授权。没有上一轮，哪怕全部可升也不出计划。
