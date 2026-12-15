@@ -203,6 +203,8 @@ def upgrade(user, flows, target, names, probe_ids):
     plan.check_returncode()
     plan_id = re.search(r'^计划号：(p[0-9a-f]+)', plan.stdout, re.M)[1]
     active = ROUND / 'round.env'
+    history = ROUND / 'history.tsv'
+    before = history.read_text().splitlines() if history.exists() else []
     apply = sp.Popen([*CLI, 'apply', plan_id], text=True, stdout=sp.PIPE)
     wait(lambda: active.exists() or apply.poll() is not None, '开轮', 15)
     green = 0
@@ -234,11 +236,21 @@ def upgrade(user, flows, target, names, probe_ids):
     assert not (ROUND / 'last.env').exists()
     catchup = ROUND / 'catchup-ids'
     assert not catchup.exists() or catchup.stat().st_size == 0
+    # apply 可在升后观察结束前返回，单独核对最终收轮及未升级名单。
+    after = history.read_text().splitlines()
+    assert after and after[:-1] == before, after
+    record = after[-1].split('\t')
+    rows = fleet()
+    serial = '102' if target == 'B' else '103'
+    assert record[2:6] == ['manual', target, serial, 'ok'], record
+    assert record[7] == ','.join(rows[name][0] for name in names), record
+    assert record[9] == record[10] and record[9].split(':')[0] == rows[f'node-{probe_ids[0]}'][0], record
     if target == 'B':
         assert apply.returncode == 3 and re.search('升前真连.*node-2', result)
-        assert (ROUND / 'history.tsv').read_text().splitlines()[-1].split('\t')[12] == fleet()['node-2'][0]
+        assert record[11:] == ['', rows['node-2'][0], rows['node-2'][0]], record
     else:
         assert apply.returncode == 0
+        assert record[11:] == ['', ''], record
     tasks = sql('''SELECT s.name, u.target_version, u.status, u.target_sha256=i.binary_sha256
                    FROM server_instance_upgrades u JOIN servers s ON s.id=u.server_id
                    JOIN server_instances i ON i.id=u.instance_id ORDER BY s.name''')
