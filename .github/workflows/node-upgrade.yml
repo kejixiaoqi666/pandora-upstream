@@ -1,0 +1,78 @@
+name: Node upgrade drill
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - ".github/workflows/node-upgrade.yml"
+      - "tests/node-upgrade/**"
+      - ".agents/skills/prod-ops/node-round*.sh"
+      - ".agents/skills/prod-ops/prod-upgrade*.sh"
+      - "panel/internal/app/fleet*.go"
+      - "panel/internal/module/fleet/**"
+      - "panel/internal/module/node/grpc/**"
+      - "panel/internal/module/node/service/session*.go"
+      - "panel/db/migrations/*upgrade*.sql"
+      - "proto/**"
+      - "nodeapi/pandora/**"
+      - "pdnd/*.go"
+      - "pdnd/node/**"
+      - "pdnd/panel/**"
+      - "pdnd/upgrade/**"
+  pull_request:
+    paths:
+      - ".github/workflows/node-upgrade.yml"
+      - "tests/node-upgrade/**"
+      - ".agents/skills/prod-ops/node-round*.sh"
+      - ".agents/skills/prod-ops/prod-upgrade*.sh"
+      - "panel/internal/app/fleet*.go"
+      - "panel/internal/module/fleet/**"
+      - "panel/internal/module/node/grpc/**"
+      - "panel/internal/module/node/service/session*.go"
+      - "panel/db/migrations/*upgrade*.sql"
+      - "proto/**"
+      - "nodeapi/pandora/**"
+      - "pdnd/*.go"
+      - "pdnd/node/**"
+      - "pdnd/panel/**"
+      - "pdnd/upgrade/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/dev' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  drill:
+    name: Three-node upgrade and connection handoff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: panel/go.mod
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          name: panel-build
+          files: |
+            panel/go.sum
+            pdnd/go.sum
+      # Ubuntu 24.04 默认限制非特权用户命名空间。只给一次性 runner 的 unshare 授权。
+      - name: Allow user namespaces for the drill
+        run: |
+          sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          profile node-upgrade-unshare /usr/bin/unshare flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          unshare -Urmpf --mount-proc true
+      # nsenter 恢复身份时只保留主组，确保隔离后的进程仍能访问 Docker 套接字。
+      - run: sg docker -c 'bash tests/node-upgrade/run.sh'
