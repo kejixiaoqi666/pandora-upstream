@@ -120,6 +120,22 @@ named_round() (
     error) rm "$W/probes" "$W/probe/nodes.tsv"; mkdir "$W/probe/nodes.tsv"; expected=0 ;;
     full) cut -f2 "$W/names" >"$W/probes" ;;
   esac
+  if [ "$mode" = mixed ]; then
+    # 旧调度器点名 43 台，11 台缺样，尚未下发就暂停。换脚本和收轮都不能重放旧授权。
+    local tool="$SB/var/lib/pandora-upgrade/tool/node-round.sh" pkg="$SB/opt/pandora/deploy/node-round"
+    head -43 "$W/names" | cut -f1 >"$G/manual-ids"
+    printf 'KIND=manual\nWAVE=0\nVERSION=v8\nSERIAL=8\nSTARTED=%s\nTHREAD=T-old\nHOLD_WHY=推进暂停：第 1 步等待真连已满 10 分钟：升前真连样本不足\nHOLD_WAVE=%s\n' \
+      "$((NOW-900))" "$(awk 'NR<=43 && NR%4==1 {print $1}' "$W/names" | paste -sd,)" >"$G/round.env"
+    cp "$NR" "$tool"; { cat "$NR"; echo '# 新版'; } >"$pkg.sh"
+    printf '%s c0ffee %s\n' "$NOW" "$(sha256sum "$pkg.sh" | cut -c1-64)" >"$pkg.src"
+    NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW=$((NOW-120)) bash "$tool" tick
+    cmp -s "$tool" "$pkg.sh" && [ -f "$G/round.env" ] || fail '旧轮次挡住脚本更新'
+    NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW=$((NOW-60)) bash "$tool" tick
+    [ ! -e "$G/round.env" ] && [ ! -s "$W/batches" ] && [ ! -s "$G/failed-serials" ] &&
+      [ "$(cut -f6 "$G/history.tsv")" = unsent ] && [ "$(cut -f13 "$G/history.tsv")" = "$(head -43 "$W/names" | cut -f1 | paste -sd,)" ] || fail '旧轮次应记为未下发并让出计划'
+    run status && grep -q '未下发' "$W/out" || fail '应说明旧轮未下发'
+    rm "$pkg.sh" "$pkg.src" "$tool" "$tool.src"
+  fi
   run plan nodes s{01..43} --except s45 || fail "$mode: 应出计划"
   run apply "$(plan_id)" || rc=$?
   echo "$mode: apply=$rc +$(( $(cat "$W/clock") - NOW ))s 下发 $(awk '{n+=NF-1} END {print n+0}' "$W/batches") 台"
@@ -154,7 +170,7 @@ named_round() (
   run status || fail '应能读收轮记录'
   grep -E '最近一次收轮|收轮时：|升前真连' "$W/out"
   if [ "$mode" = mixed ]; then
-    [ "$(cut -f13 "$G/history.tsv")" = "$(awk 'NR<=43 && NR%4==1 {print $1}' "$W/names" | paste -sd,)" ] &&
+    [ "$(tail -1 "$G/history.tsv" | cut -f13)" = "$(awk 'NR<=43 && NR%4==1 {print $1}' "$W/names" | paste -sd,)" ] &&
       grep -q '升前真连.*s01.*s41' "$W/out" && ! grep -q '点名升级 v9，成功' "$W/out" || fail '收轮后应列出未下发名单和原因'
   fi
 )
