@@ -15,16 +15,18 @@ import {
   UPGRADE_STATUS,
   installCommandWith,
   groupHealthLines,
+  instancePreflightLine,
   instanceUpgradeOffer,
   instanceUpgradeToast,
 } from './upgrade'
-import { serverSchema, UPGRADE_STATUSES } from './schemas'
+import { serverInstance, serverSchema, UPGRADE_STATUSES } from './schemas'
 import { server } from './testing'
 
 describe('在线升级', () => {
   const EXPECTED_REASON_CODES = [
     'apply_failed',
     'arch_unsupported',
+    'backup_invalid',
     'binary_mismatch',
     'busy',
     'confirm_timeout',
@@ -37,6 +39,7 @@ describe('在线升级', () => {
     'not_connected',
     'not_found',
     'not_ready',
+    'preflight_unknown',
     'rollback_failed',
     'serial_not_newer',
     'sha256_mismatch',
@@ -53,6 +56,9 @@ describe('在线升级', () => {
     expect(upgradeReasonText('no_upgrade_support')).toBe('节点端版本太旧或没装升级助手，重装一次后才能在线升级')
     expect(upgradeReasonText('signature_missing')).toBe('面板上没有有效的发布清单签名')
     expect(upgradeReasonText('rollback_failed')).toBe('装回旧版失败，需要登录服务器处理')
+    expect(upgradeReasonText('preflight_unknown')).toContain('没有最新的自检结果')
+    expect(upgradeReasonText('backup_invalid')).toContain('回退副本无效')
+    expect(upgradeReasonText('draining')).toContain('旧进程还在排空连接')
     expect(upgradeReasonText(null)).toBe('节点端没有给出原因')
     expect(upgradeReasonText('')).toBe('节点端没有给出原因')
     expect(upgradeReasonText('weird')).toBe('原因码 weird')
@@ -219,6 +225,40 @@ describe('groupHealthLines', () => {
 
 describe('单台机器升级', () => {
   const opt = (available: boolean, reason: string | null) => ({ available, target_version: 'v2026.12.2', reason })
+  const checked = '2026-12-02T10:00:00Z'
+  const schema = serverInstance.shape.upgrade
+
+  it('旧面板缺省自检，离线即使带着旧结果也不显示', () => {
+    const old = schema.parse(opt(true, null))
+    expect(instancePreflightLine({ online: true, upgrade: old })).toBe('旧进程与回退副本未核实')
+    const upgrade = schema.parse({ ...old, preflight: { process: 'clear', backup: 'verified', checked_at: checked } })
+    expect(upgrade.preflight?.checked_at).toBe(checked)
+    expect(instancePreflightLine({ online: false, upgrade })).toBeNull()
+    expect(instancePreflightLine({ online: true, upgrade })).toBe('无旧进程 · 回退副本匹配且在窗口内，不保证可退')
+  })
+
+  it('旧版节点提示人工核实，仍按面板给的升级选项显示按钮', () => {
+    const upgrade = schema.parse({ ...opt(true, null), preflight: { process: 'legacy', backup: 'unknown', checked_at: null } })
+    expect(instancePreflightLine({ online: true, upgrade })).toBe('旧版不支持自检，升级前请人工核实旧进程和回退副本')
+    expect(instanceUpgradeOffer({ identity_status: 'active', upgrade })).toBe('v2026.12.2')
+  })
+
+  it('没有新鲜结果不能算通过', () => {
+    const upgrade = schema.parse({ ...opt(false, 'preflight_unknown'), preflight: { process: 'unknown', backup: 'unknown', checked_at: null } })
+    expect(instancePreflightLine({ online: true, upgrade })).toBe('旧进程未核实 · 回退副本未核实')
+  })
+
+  it.each([
+    ['missing', '缺失'],
+    ['invalid', '无效'],
+    ['mismatch', '不匹配'],
+    ['unverified', '缺少比对记录'],
+    ['expired', '匹配，但回退窗口已过'],
+  ])('旧进程排空时也单独说明回退副本：%s', (backup, text) => {
+    const upgrade = schema.parse({ ...opt(false, 'draining'), preflight: { process: 'draining', backup, checked_at: checked } })
+    expect(instancePreflightLine({ online: true, upgrade })).toContain(`旧进程正在排空连接 · 回退副本${text}`)
+  })
+
   it('只有身份有效且自己能升的机器给按钮', () => {
     expect(instanceUpgradeOffer({ identity_status: 'active', upgrade: opt(true, null) })).toBe('v2026.12.2')
     expect(instanceUpgradeOffer({ identity_status: 'active', upgrade: opt(false, 'up_to_date') })).toBeNull()
@@ -230,4 +270,3 @@ describe('单台机器升级', () => {
     expect(instanceUpgradeToast({ target_version: 'v2', results: [{ server_id: id, ok: false, reason: 'in_progress' }] }, 'hk-2')).toEqual({ text: '「hk-2」没有发起升级：正在升级', tone: 'danger' })
   })
 })
-

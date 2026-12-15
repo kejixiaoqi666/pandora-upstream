@@ -46,18 +46,27 @@ func revertBlock(si SessionUpgradeInfo, latest *model.ServerUpgrade, now time.Ti
 		si.BinarySHA256 == nil || *si.BinarySHA256 != latest.TargetSHA256:
 		return nil, RevertBlockNothing
 	}
+	if si.PreflightV1 {
+		v := preflightView(si, latest, now)
+		if v.block != "" {
+			return nil, v.block
+		}
+		if v.Backup != "verified" {
+			return nil, RevertBlockNothing
+		}
+	}
 	return latest, ""
 }
 
-// revertRank 决定一台服务器的几台机器都不能退回时报哪个原因：正在升级的最要紧，其次是节点端不支持。
+// 所有机器都不能退时，不能让旧版的不支持盖掉自检拒绝，否则运维脚本会改走 SSH。
 func revertRank(reason string) int {
 	switch reason {
 	case UpgradeBlockInProgress:
 		return 0
 	case RevertBlockNoSupport:
-		return 1
+		return 2
 	}
-	return 2
+	return 1
 }
 
 // RequestReverts 批量发起经通道退回：参数与 RequestUpgrades 相同（instanceIDs 非空时只退这几台机器）。
@@ -115,6 +124,7 @@ func (s *Service) RequestReverts(ctx context.Context, serverIDs, instanceIDs []u
 			idx    int
 		}
 		var candidates []candidate
+		streams := make(map[uuid.UUID]string)
 		for i, id := range ids {
 			if !known[id] {
 				results[i].Reason = UpgradeBlockNotFound
@@ -133,6 +143,7 @@ func (s *Service) RequestReverts(ctx context.Context, serverIDs, instanceIDs []u
 					continue
 				}
 				reason = ""
+				streams[si.InstanceID] = si.SessionID
 				candidates = append(candidates, candidate{
 					insert: repo.ServerUpgradeInsert{
 						ServerID:      id,
@@ -208,7 +219,7 @@ func (s *Service) RequestReverts(ctx context.Context, serverIDs, instanceIDs []u
 			for _, d := range sends {
 				touched[d.serverID] = true
 				fields := []zap.Field{zap.String("server_id", d.serverID.String()), zap.String("instance_id", d.instanceID.String()), zap.String("job_id", d.jobID.String())}
-				cmd := UpgradeCommand{JobID: d.jobID, ConfirmWithinSec: UpgradeConfirmWithinSec, Revert: true}
+				cmd := UpgradeCommand{JobID: d.jobID, SessionID: streams[d.instanceID], ConfirmWithinSec: UpgradeConfirmWithinSec, Revert: true}
 				if s.servers.SendUpgrade(d.serverID, d.instanceID, cmd) {
 					sentAny[d.idx] = true
 					if err := s.repo.MarkServerUpgradeSent(ctx, d.jobID, s.now()); err != nil {

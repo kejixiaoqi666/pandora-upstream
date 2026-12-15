@@ -87,8 +87,9 @@ type Server struct {
 	connected bool
 
 	// 以下字段只在主循环 goroutine 里读写（LastUpgrade 除外，见 upgrade.go）。
-	upgrader          Upgrader
-	upgradeNegotiated bool // 当前流的 Welcome.features 含 upgrade_v1
+	upgrader            Upgrader
+	upgradeNegotiated   bool // 当前流的 Welcome.features 含 upgrade_v1
+	preflightNegotiated bool
 	// defenseNegotiated 为真表示当前流的 Welcome.features 含 defense_v1；defense 是待发的防御上报，跨流保留。
 	defenseNegotiated bool
 	defense           *defenseReporter
@@ -260,6 +261,7 @@ func (s *Server) handleEvent(ev panel.Event) {
 	case panel.EventWelcome:
 		s.onWelcome(ev.Welcome)
 		s.onWelcomeUpgrade(ev.Welcome, ev.HelloUpgrade)
+		s.sendHeartbeat()
 		s.onWelcomeDefense(ev.Welcome)
 		s.onWelcomeAccess(ev.Welcome)
 		s.onWelcomeAudit(ev.Welcome)
@@ -352,7 +354,6 @@ func (s *Server) onWelcome(w *nodev1.Welcome) {
 	}
 	s.flushTraffic()
 	s.FlushDrain()
-	s.sendHeartbeat()
 }
 
 // housekeeping 是内务节拍：到点的装失败重试、到点的 health_passed 回执、到点的 REALITY 目标站自测。

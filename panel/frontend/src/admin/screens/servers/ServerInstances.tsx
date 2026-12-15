@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
-import { Button, ConfirmModal, QueryView } from '../../../ui'
-import { Row, RowList, SectionTitle, StatusDot } from '../../kit'
+import { Button, ConfirmModal, QueryView, Time } from '../../../ui'
+import { Row, RowList, SectionTitle, StatusDot, useNow } from '../../kit'
 import { InstallModal } from './InstallModal'
-import { groupHealthLines, instanceUpgradeConfirmBody, instanceUpgradeOffer, lastUpgradeLine, type GroupHealthLine } from './upgrade'
+import { groupHealthLines, instancePreflightLine, instanceUpgradeConfirmBody, instanceUpgradeOffer, lastUpgradeLine, type GroupHealthLine } from './upgrade'
 import { instanceNodesLabel, missingCapabilities, transportLabel } from './logic'
 import { heartbeatLabel } from '../nodes/logic'
 import css from '../nodes/nodes.module.css'
@@ -66,22 +66,30 @@ function InstanceGroups({ lines }: { lines: GroupHealthLine[] }) {
 }
 
 /** 机器行的附加行：节点汇总与证书到期一行、这台机器最近一次在线升级（升级按机器下发，成功超过 24 小时不写），
- * 下面是能力清单与出站组健康；离线或没有会话的机器不写这两样 */
-function instanceExtra(i: ServerInstance) {
+ * 下面是升级自检、能力清单与出站组健康；离线机器不写这三样 */
+function instanceExtra(i: ServerInstance, now: Date) {
   const info = [
     i.online ? instanceNodesLabel(i.nodes) : '',
     i.identity_status === 'active' && i.identity_expires_at ? `证书到期 ${formatDateTime(i.identity_expires_at)}` : '',
   ]
     .filter(Boolean)
     .join(' · ')
-  const upgrade = lastUpgradeLine(i)
+  const upgrade = lastUpgradeLine(i, now)
+  const preflight = instancePreflightLine(i)
+  const checkedAt = i.upgrade.preflight?.checked_at
   const missing = missingCapabilities(i)
   const groups = groupHealthLines(i)
-  if (!info && !upgrade && missing === null && groups.length === 0) return undefined
+  if (!info && !upgrade && !preflight && missing === null && groups.length === 0) return undefined
   return (
     <>
       {info ? <div>{info}</div> : null}
       {upgrade ? <div>{upgrade.text}</div> : null}
+      {preflight ? (
+        <div>
+          {checkedAt ? <><Time at={checkedAt} now={now} />自检：</> : null}
+          {preflight}
+        </div>
+      ) : null}
       {missing !== null ? <InstanceCapabilities missing={missing} /> : null}
       {groups.length > 0 ? <InstanceGroups lines={groups} /> : null}
     </>
@@ -95,6 +103,7 @@ export function ServerInstances({ server: s }: { server: Pick<Server, 'id' | 'na
   const [upgrading, setUpgrading] = useState<{ instance: ServerInstance; version: string } | null>(null)
   const [showRevoked, setShowRevoked] = useState(false)
   const query = useServerInstances(s.id)
+  const now = useNow()
   const token = useIssueServerToken(setInstall)
   const revoke = useRevokeInstance()
   const upgrade = useUpgradeInstance()
@@ -128,7 +137,7 @@ export function ServerInstances({ server: s }: { server: Pick<Server, 'id' | 'na
                     </>
                   }
                   meta={`${instanceMeta(i)} · 心跳 ${heartbeatLabel(i.last_heartbeat_at)}`}
-                  extra={instanceExtra(i)}
+                  extra={instanceExtra(i, now)}
                   value={<StatusDot tone={state.tone}>{state.label}</StatusDot>}
                   actions={
                     i.identity_status === 'active' ? (

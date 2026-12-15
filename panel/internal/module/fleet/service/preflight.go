@@ -1,0 +1,104 @@
+package service
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/aegispanel/aegis/internal/module/fleet/model"
+)
+
+// UpgradePreflight 来自当前流最后一拍心跳，Received 用面板收包时间。
+type UpgradePreflight struct {
+	Process, Backup, PreviousSHA256 string
+	RemainingSec                    uint32
+	Received                        time.Time
+}
+
+type PreflightView struct {
+	Process, Backup string
+	CheckedAt       *time.Time
+	block           string
+}
+
+// 只有出现过未执行的推迟任务才另查一次，避免把它当成覆盖副本的那次升级。
+func (s *Service) checkedSessions(ctx context.Context, ids []uuid.UUID, rows []model.ServerUpgrade) (map[uuid.UUID][]SessionUpgradeInfo, error) {
+	for _, row := range rows {
+		if row.Status == UpgradeFailed && row.ReasonCode != nil && (*row.ReasonCode == "draining" || *row.ReasonCode == "busy") {
+			var err error
+			rows, err = s.repo.LatestExecutedUpgrades(ctx, ids)
+			if err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
+	latest := make(map[uuid.UUID]*model.ServerUpgrade, len(rows))
+	for i := range rows {
+		latest[rows[i].InstanceID] = &rows[i]
+	}
+	out := make(map[uuid.UUID][]SessionUpgradeInfo, len(ids))
+	for _, id := range ids {
+		for _, si := range s.servers.UpgradeSessions(id) {
+			si.check = preflightView(si, latest[si.InstanceID], s.now())
+			out[id] = append(out[id], si)
+		}
+	}
+	return out, nil
+}
+
+func preflightView(si SessionUpgradeInfo, last *model.ServerUpgrade, now time.Time) *PreflightView {
+	if !si.PreflightV1 {
+		// 旧节点仍须能安装首个带自检的版本，不能把兼容路径标成自检通过。
+		return &PreflightView{Process: "legacy", Backup: "unknown"}
+	}
+	r := si.Report
+	v := &PreflightView{Process: "unknown", Backup: "unknown", block: "preflight_unknown"}
+	if r.Received.IsZero() || now.Before(r.Received) || now.Sub(r.Received) >= 90*time.Second {
+		return v
+	}
+	v.CheckedAt = &r.Received
+	switch r.Process {
+	case "draining":
+		v.Process, v.block = "draining", "draining"
+	case "clear":
+		v.Process = "clear"
+	default:
+		return v
+	}
+	// 首装没有副本正常；不能拿过期副本退回，但不因此阻断下一次正常升级。
+	expect := last != nil && last.Kind == "upgrade" && last.Status == UpgradeSucceeded && last.FinishedAt != nil && si.BinarySHA256 != nil && last.TargetSHA256 == *si.BinarySHA256
+	switch r.Backup {
+	case "missing", "invalid":
+		if r.PreviousSHA256 != "" || r.RemainingSec != 0 {
+			return v
+		}
+		v.Backup = r.Backup
+	case "present":
+		if !sha256Hex.MatchString(r.PreviousSHA256) || time.Duration(r.RemainingSec)*time.Second > RevertWindow {
+			return v
+		}
+		switch {
+		case si.BinarySHA256 != nil && *si.BinarySHA256 == r.PreviousSHA256:
+			v.Backup = "invalid"
+		case !expect || last.FromSHA256 == nil:
+			v.Backup = "unverified"
+		case *last.FromSHA256 != r.PreviousSHA256:
+			v.Backup = "mismatch"
+		case now.Sub(*last.FinishedAt) >= RevertWindow || now.Sub(r.Received) >= time.Duration(r.RemainingSec)*time.Second:
+			v.Backup = "expired"
+		default:
+			v.Backup = "verified"
+		}
+	default:
+		return v
+	}
+	if v.Process == "clear" && si.BinarySHA256 != nil {
+		v.block = ""
+		if v.Backup == "invalid" || v.Backup == "mismatch" || (expect && v.Backup == "missing") {
+			v.block = "backup_invalid"
+		}
+	}
+	return v
+}

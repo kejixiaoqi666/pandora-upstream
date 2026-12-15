@@ -121,7 +121,14 @@ export const serverInstance = z.object({
   /** 最近一拍心跳报的出站组成员健康（只在面板内存）：up=false 表示节点连续检查失败、正跳过它。离线或没用出站组为空 */
   outbound_groups: list(z.object({ node_id: z.string(), group: z.string(), member: z.string(), up: z.boolean() })),
   /** 这台机器现在能不能在线升级（后台机器列表的「升级」按钮看它） */
-  upgrade: upgradeOptionSchema,
+  upgrade: upgradeOptionSchema.extend({
+    /** 断线或旧面板没有自检信息 */
+    preflight: z.object({
+      process: z.enum(['legacy', 'unknown', 'draining', 'clear']),
+      backup: z.enum(['unknown', 'missing', 'invalid', 'mismatch', 'unverified', 'expired', 'verified']),
+      checked_at: iso.nullable(),
+    }).optional(),
+  }),
   /** 这台机器最近一次在线升级任务（升级按机器下发）；没升过为 null */
   last_upgrade: lastUpgradeSchema,
 })

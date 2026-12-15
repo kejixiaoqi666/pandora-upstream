@@ -68,6 +68,8 @@ type UpgradeReport struct {
 // UpgradeCommand 是发往节点的 Command.upgrade。
 type UpgradeCommand struct {
 	JobID uuid.UUID
+	// 仅面板内使用：不把已核验的任务转发到重连后的另一条流。
+	SessionID string
 	// Manifest、Signature 是发布清单与签名文件的原字节
 	Manifest, Signature []byte
 	BinaryURL           string
@@ -76,8 +78,12 @@ type UpgradeCommand struct {
 	Revert bool
 }
 
-// SessionUpgradeInfo 是一台机器在途会话里与升级有关的 Hello 事实（建流时定下，会话期间不变）。
+// SessionUpgradeInfo 是这条流的 Hello 和最近一拍自检。
 type SessionUpgradeInfo struct {
+	SessionID   string
+	PreflightV1 bool
+	Report      UpgradePreflight
+	check       *PreflightView
 	// InstanceID 是这条会话所属的机器（server_instances 的 id；主实例的等于服务器 id）
 	InstanceID uuid.UUID
 	// UpgradeV1：双方协商出了 upgrade_v1
@@ -121,6 +127,7 @@ type PdndTargetArtifact struct {
 // 都不能时 Reason 取最要紧的那台的原因（serverUpgradeOption）。
 type ServerUpgradeOption struct {
 	Available bool
+	Preflight *PreflightView // 仅单台机器有，不把任一台的自检当成整台服务器的结果
 	// TargetVersion 是目标版本；清单读不出来时为空
 	TargetVersion string
 	// Reason 是不能升级时的 UpgradeBlock* 原因码；能升级时为空

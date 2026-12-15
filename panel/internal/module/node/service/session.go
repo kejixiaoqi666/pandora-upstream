@@ -39,6 +39,8 @@ const FeatureUsersDelta = "users_delta"
 // pdnd 只在 buildSerial > 0 且 root 侧助手已安装时声明。升级任务本身在 fleet 模块。
 const FeatureUpgradeV1 = "upgrade_v1"
 
+const FeatureUpgradePreflight = "upgrade_preflight_v1"
+
 // FeatureRevertV1 是「能收带 revert 的 Command.upgrade、经通道装回上一版」的能力名；pdnd 与 upgrade_v1 一起声明。
 // 退回任务本身在 fleet 模块（reverts.go）。
 const FeatureRevertV1 = "revert_v1"
@@ -54,7 +56,7 @@ const UsersChunkSize = 450
 const UsersDeltaMax = 5000
 
 // panelFeatures 是面板支持的可选能力。
-var panelFeatures = []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureRevertV1, FeatureDefenseV1, FeatureHy2Hop,
+var panelFeatures = []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureRevertV1, FeatureUpgradePreflight, FeatureDefenseV1, FeatureHy2Hop,
 	FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT, FeatureBandwidthLimit, FeatureRuleSets,
 	FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureConnLimit, FeatureSniff, FeatureRealitySIDMark,
 	FeatureChainExternal, FeatureOutboundProto}

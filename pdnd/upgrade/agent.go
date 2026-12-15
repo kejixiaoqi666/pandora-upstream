@@ -39,6 +39,7 @@ type Agent struct {
 	// 而结束上一代会断掉它手里的连接，所以在暂存之前就以 draining 推迟，排空后面板再发即可。
 	Draining func() bool
 	Log      *slog.Logger
+	previous backupCheck
 }
 
 const drainingDetail = "上一代进程还在排空连接，推迟这次升级"

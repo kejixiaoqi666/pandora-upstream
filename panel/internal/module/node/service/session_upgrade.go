@@ -1,6 +1,6 @@
 package service
 
-// 在线升级在会话层的部分：升级事实只取自建流时的 Hello，不另存；Command.upgrade 作为普通消息排队（计入队列上限）；
+// 在线升级在会话层的部分：升级事实只取自本条流的 Hello 和心跳；Command.upgrade 作为普通消息排队（计入队列上限）；
 // UpgradeReport 交数据面对账（upgrades.go）。
 
 import (
@@ -21,6 +21,10 @@ func (m *Sessions) UpgradeSessions(serverID uuid.UUID) []fleetsvc.SessionUpgrade
 			continue
 		}
 		info := s.upgrade
+		info.SessionID = s.id
+		s.mu.Lock()
+		info.Report = s.preflight
+		s.mu.Unlock()
 		info.InstanceID = s.instanceID
 		if s.instanceID == serverID {
 			out = append([]fleetsvc.SessionUpgradeInfo{info}, out...)
@@ -38,6 +42,9 @@ func (m *Sessions) SendUpgrade(serverID, instanceID uuid.UUID, cmd fleetsvc.Upgr
 	s := m.byServer[serverID][instanceID]
 	m.mu.Unlock()
 	if s == nil || !s.upgrade.UpgradeV1 || (cmd.Revert && !s.upgrade.RevertV1) {
+		return false
+	}
+	if cmd.SessionID != "" && cmd.SessionID != s.id {
 		return false
 	}
 	return s.enqueue(Outbound{Kind: OutUpgrade, Upgrade: cmd})

@@ -400,7 +400,11 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 
 	binSHA := binarySHA256()
 	env := currentUpgradeEnv()
-	upgrader := newUpgrader(cfg, env, binSHA, kernel.Draining, log)
+	// 热交接时旧进程就是父进程。通道关闭到它真正退出之间，仍不能再交接。
+	parent, inherited := os.Getppid(), peer != nil
+	upgrader := newUpgrader(cfg, env, binSHA, func() bool {
+		return kernel.Draining() || (inherited && parent > 1 && os.Getppid() == parent)
+	}, log)
 	for _, t := range tenants {
 		// 在线升级会替换二进制并重启整个进程，影响所有面板：只许主面板触发，别的面板不声明 upgrade_v1。
 		var up node.Upgrader

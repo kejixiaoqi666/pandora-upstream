@@ -109,6 +109,7 @@ type NodeRealityTarget struct {
 
 // Heartbeat 是一拍心跳。
 type Heartbeat struct {
+	Preflight fleetsvc.UpgradePreflight
 	// Metrics 为 nil 表示这拍没带指标
 	Metrics *HostMetrics
 	Nodes   []NodeRuntime

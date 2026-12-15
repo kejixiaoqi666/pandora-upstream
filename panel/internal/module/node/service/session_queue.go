@@ -35,7 +35,8 @@ type Session struct {
 	features   []string
 	delta      bool
 	// upgrade 是建流时由 Hello 定下的升级事实（session_upgrade.go），会话期间不变，读不加锁
-	upgrade fleetsvc.SessionUpgradeInfo
+	upgrade   fleetsvc.SessionUpgradeInfo
+	preflight fleetsvc.UpgradePreflight // 由 mu 保护，只在这条会话里有效
 	// transport 是这条流走的通道（Hello.Transport：TransportGRPC 等），会话期间不变，读不加锁
 	transport string
 	// configuredTransports 是建流时由 Hello 定下的节点已配置通道；会话期间不变，读不加锁。
@@ -128,6 +129,7 @@ func newSession(ctx context.Context, m *Sessions, serverID uuid.UUID, id string,
 	// InstanceID 在 UpgradeSessions 里按 s.instanceID 填（登记时才定下）
 	ai := agentInfo(h)
 	s.upgrade = fleetsvc.SessionUpgradeInfo{
+		PreflightV1:  slices.Contains(s.features, FeatureUpgradePreflight),
 		UpgradeV1:    slices.Contains(s.features, FeatureUpgradeV1),
 		RevertV1:     slices.Contains(s.features, FeatureRevertV1),
 		BuildSerial:  h.BuildSerial,

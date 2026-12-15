@@ -168,6 +168,9 @@ func instancesResponseFrom(in []service.InstanceView) instancesResponse {
 			Capabilities:   make([]capabilityResponse, len(v.Capabilities)),
 			OutboundGroups: make([]outboundGroupMemberResponse, len(v.OutboundGroups)),
 		}
+		if p := v.Upgrade.Preflight; p != nil {
+			out.Instances[i].Upgrade.Preflight = &preflightResponse{Process: p.Process, Backup: p.Backup, CheckedAt: p.CheckedAt}
+		}
 		if j := v.LastUpgrade; j != nil {
 			out.Instances[i].LastUpgrade = &serverLastUpgradeResponse{Status: j.Status, TargetVersion: j.TargetVersion, ReasonCode: j.ReasonCode, UpdatedAt: j.UpdatedAt.UTC()}
 		}

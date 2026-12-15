@@ -23,7 +23,9 @@ export const UPGRADE_REASON_TEXT: Readonly<Record<string, string>> = {
   sha256_mismatch: '下载的文件与发布清单的摘要不符',
   signature_invalid: '发布清单的签名验不过',
   busy: '这台已有一次升级在进行',
-  draining: '上一代节点端还在排空连接，这次已推迟，排空后再升',
+  preflight_unknown: '没有最新的自检结果，请等节点端重新上报',
+  backup_invalid: '回退副本无效，请先检查副本',
+  draining: '旧进程还在排空连接，排空后再升',
   apply_failed: '替换程序或重启失败，已保持旧版',
   confirm_timeout: '新版本没能连上面板，已自动装回旧版',
   rollback_failed: '装回旧版失败，需要登录服务器处理',
@@ -162,6 +164,28 @@ export function instanceUpgradeToast(r: ServerUpgradeResponse, label: string): {
 export function instanceUpgradeOffer(i: Pick<ServerInstance, 'upgrade' | 'identity_status'>): string | null {
   if (i.identity_status !== 'active' || !i.upgrade.available || !i.upgrade.target_version) return null
   return i.upgrade.target_version
+}
+
+type Preflight = NonNullable<ServerInstance['upgrade']['preflight']>
+
+const BACKUP_TEXT: Record<Preflight['backup'], string> = {
+  unknown: '未核实',
+  missing: '缺失',
+  invalid: '无效',
+  mismatch: '不匹配',
+  unverified: '缺少比对记录',
+  expired: '匹配，但回退窗口已过',
+  verified: '匹配且在窗口内，不保证可退',
+}
+
+/** 自检只说明当前机器的情况，是否能升级仍由面板决定。 */
+export function instancePreflightLine(i: Pick<ServerInstance, 'online' | 'upgrade'>): string | null {
+  if (!i.online) return null
+  const check = i.upgrade.preflight
+  if (!check) return '旧进程与回退副本未核实'
+  if (check.process === 'legacy') return '旧版不支持自检，升级前请人工核实旧进程和回退副本'
+  const process = { unknown: '旧进程未核实', draining: '旧进程正在排空连接', clear: '无旧进程' }
+  return `${process[check.process]} · 回退副本${BACKUP_TEXT[check.backup]}`
 }
 
 export function instanceUpgradeConfirmBody(version: string): string {

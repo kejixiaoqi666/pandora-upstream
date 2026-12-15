@@ -67,6 +67,14 @@ func upgradeBlock(t PdndTarget, f upgradeFacts) (PdndTargetArtifact, string) {
 	if f.Session.BuildSerial >= t.Serial {
 		return PdndTargetArtifact{}, UpgradeBlockSerialNotNewer
 	}
+	if f.Session.PreflightV1 {
+		if f.Session.check == nil {
+			return PdndTargetArtifact{}, "preflight_unknown"
+		}
+		if f.Session.check.block != "" {
+			return PdndTargetArtifact{}, f.Session.check.block
+		}
+	}
 	return art, ""
 }
 
@@ -288,11 +296,15 @@ func (s *Service) ServerUpgradeViews(ctx context.Context, servers []UpgradeServe
 		return nil, nil, err
 	}
 	byServer := upgradesByServer(rows)
+	sessions, err := s.checkedSessions(ctx, ids, rows)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, m := range servers {
 		if j, ok := rollupJobs(byServer[m.ID]); ok {
 			jobs[m.ID] = j
 		}
-		_, reason := serverUpgradePlan(t, m, s.servers.UpgradeSessions(m.ID), openInstances(byServer[m.ID]), nil)
+		_, reason := serverUpgradePlan(t, m, sessions[m.ID], openInstances(byServer[m.ID]), nil)
 		opts[m.ID] = ServerUpgradeOption{
 			Available:     reason == "",
 			TargetVersion: t.Version,
@@ -315,8 +327,12 @@ func (s *Service) InstanceUpgradeViews(ctx context.Context, m UpgradeServer, ins
 		jobs[r.InstanceID] = upgradeJobView(r)
 	}
 	open := openInstances(rows)
+	checked, err := s.checkedSessions(ctx, []uuid.UUID{m.ID}, rows)
+	if err != nil {
+		return nil, nil, err
+	}
 	sessions := make(map[uuid.UUID]SessionUpgradeInfo)
-	for _, si := range s.servers.UpgradeSessions(m.ID) {
+	for _, si := range checked[m.ID] {
 		sessions[si.InstanceID] = si
 	}
 	t := s.PdndTarget(ctx)
@@ -324,7 +340,7 @@ func (s *Service) InstanceUpgradeViews(ctx context.Context, m UpgradeServer, ins
 	for _, id := range instanceIDs {
 		si, online := sessions[id]
 		_, reason := upgradeBlock(t, upgradeFacts{Ready: m.Ready, Online: online, Session: si, OpenJob: open[id]})
-		opts[id] = ServerUpgradeOption{Available: reason == "", TargetVersion: t.Version, Reason: reason}
+		opts[id] = ServerUpgradeOption{Available: reason == "", TargetVersion: t.Version, Reason: reason, Preflight: si.check}
 	}
 	return opts, jobs, nil
 }
@@ -384,6 +400,11 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs, instanceIDs []
 			return err
 		}
 		byServer := upgradesByServer(latest)
+		sessions, err := s.checkedSessions(ctx, ids, latest)
+		if err != nil {
+			return err
+		}
+		streams := make(map[uuid.UUID]string)
 
 		// candidate 是一台要建任务的机器；idx 是它的服务器在 results 里的位置
 		type candidate struct {
@@ -398,12 +419,13 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs, instanceIDs []
 				results[i].Reason = UpgradeBlockNotFound
 				continue
 			}
-			plan, reason := serverUpgradePlan(t, m, s.servers.UpgradeSessions(id), openInstances(byServer[id]), only)
+			plan, reason := serverUpgradePlan(t, m, sessions[id], openInstances(byServer[id]), only)
 			if reason != "" {
 				results[i].Reason = reason
 				continue
 			}
 			for _, mu := range plan {
+				streams[mu.Session.InstanceID] = mu.Session.SessionID
 				candidates = append(candidates, candidate{
 					insert: repo.ServerUpgradeInsert{
 						ServerID:      id,
@@ -489,6 +511,7 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs, instanceIDs []
 			for _, d := range sends {
 				touched[d.serverID] = true
 				cmd := UpgradeCommand{
+					SessionID:        streams[d.instanceID],
 					JobID:            d.jobID,
 					Manifest:         t.Manifest,
 					Signature:        t.Signature,

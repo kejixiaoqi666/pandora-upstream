@@ -89,6 +89,9 @@ func runtimeStatusFromProto(s nodev1.RuntimeStatus) string {
 
 func HeartbeatFromProto(hb *nodev1.Heartbeat) service.Heartbeat {
 	var out service.Heartbeat
+	if p := hb.GetUpgradePreflight(); p != nil && len(p.Process) <= 8 && len(p.Backup) <= 8 && len(p.PreviousSha256) <= 64 {
+		out.Preflight = fleetsvc.UpgradePreflight{Process: p.Process, Backup: p.Backup, PreviousSHA256: p.PreviousSha256, RemainingSec: p.RemainingSec}
+	}
 	if m := hb.GetMetrics(); m != nil {
 		out.Metrics = &service.HostMetrics{
 			CPUBp:         m.GetCpuBp(),

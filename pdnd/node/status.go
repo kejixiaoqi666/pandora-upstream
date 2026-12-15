@@ -106,7 +106,7 @@ func (s *Server) sendHeartbeat() {
 	if !s.connected || s.link == nil {
 		return
 	}
-	hb := &nodev1.Heartbeat{Metrics: s.metric()}
+	hb := &nodev1.Heartbeat{Metrics: s.metric(), UpgradePreflight: s.upgradePreflight()}
 	for _, id := range s.order {
 		n := s.nodes[id]
 		if n == nil {

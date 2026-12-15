@@ -81,9 +81,16 @@ type serverCutoverRequest struct {
 
 // serverUpgradeOptionResponse 是这台现在能不能在线升级（serverSchema.upgrade）。
 type serverUpgradeOptionResponse struct {
-	Available     bool    `json:"available"`
-	TargetVersion *string `json:"target_version"` // 没有可用发布包时 null
-	Reason        *string `json:"reason"`         // 能升级时 null
+	Preflight     *preflightResponse `json:"preflight,omitempty"`
+	Available     bool               `json:"available"`
+	TargetVersion *string            `json:"target_version"` // 没有可用发布包时 null
+	Reason        *string            `json:"reason"`         // 能升级时 null
+}
+
+type preflightResponse struct {
+	Process   string     `json:"process"`
+	Backup    string     `json:"backup"`
+	CheckedAt *time.Time `json:"checked_at"`
 }
 
 // serverLastUpgradeResponse 是最近一次在线升级任务（serverSchema.last_upgrade）。

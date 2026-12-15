@@ -30,6 +30,7 @@ type upgradeOutcome struct {
 
 func (s *Server) onWelcomeUpgrade(w *nodev1.Welcome, sent *nodev1.UpgradeReport) {
 	s.upgradeNegotiated = s.upgrader != nil && slices.Contains(w.GetFeatures(), panel.FeatureUpgrade)
+	s.preflightNegotiated = s.upgradeNegotiated && slices.Contains(w.GetFeatures(), panel.FeatureUpgradePreflight)
 	if s.upgrader == nil {
 		return
 	}
@@ -52,6 +53,18 @@ func (s *Server) onWelcomeUpgrade(w *nodev1.Welcome, sent *nodev1.UpgradeReport)
 	if s.pendingUpgrade != nil {
 		s.flushPendingUpgrade()
 	}
+}
+
+func (s *Server) upgradePreflight() *nodev1.UpgradePreflight {
+	if !s.preflightNegotiated {
+		return nil
+	}
+	checker, ok := s.upgrader.(interface{ Preflight() upgrade.Preflight })
+	if !ok {
+		return nil
+	}
+	p := checker.Preflight()
+	return &nodev1.UpgradePreflight{Process: p.Process, Backup: p.Backup, PreviousSha256: p.PreviousSHA256, RemainingSec: p.RemainingSec}
 }
 
 func (s *Server) onUpgrade(u *nodev1.Upgrade) {

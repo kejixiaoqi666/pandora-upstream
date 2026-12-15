@@ -24,6 +24,12 @@ func (s *Session) log(ctx context.Context) *zap.Logger {
 func (s *Session) HandleHeartbeat(ctx context.Context, hb Heartbeat) {
 	ctx = withInstance(ctx, s.instanceID)
 	at := s.m.now()
+	if s.upgrade.PreflightV1 {
+		s.mu.Lock()
+		s.preflight = hb.Preflight
+		s.preflight.Received = at
+		s.mu.Unlock()
+	}
 	if err := s.m.b.RecordHeartbeat(ctx, s.serverID, hb.Nodes, hb.Metrics, at); err != nil {
 		s.log(ctx).Error("记录心跳失败", zap.Error(err))
 	}

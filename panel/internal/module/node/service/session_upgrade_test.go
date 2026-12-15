@@ -63,7 +63,7 @@ func TestUpgradeFeatureNegotiated(t *testing.T) {
 	if !ok {
 		t.Fatal("UpgradeInfo 应为 ok")
 	}
-	want := fleetsvc.SessionUpgradeInfo{InstanceID: serverID, UpgradeV1: true, BuildSerial: 42, Arch: "amd64"}
+	want := fleetsvc.SessionUpgradeInfo{SessionID: s.ID(), InstanceID: serverID, UpgradeV1: true, BuildSerial: 42, Arch: "amd64"}
 	if info != want {
 		t.Fatalf("UpgradeInfo 得 %+v，要 %+v", info, want)
 	}
