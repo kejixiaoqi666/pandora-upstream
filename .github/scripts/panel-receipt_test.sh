@@ -21,7 +21,7 @@ git -C repo -c gpg.format=ssh -c user.signingkey="$w/claim" tag -s "prod-claim/$
 git -C repo push -q origin main --tags
 git clone -qb main upstream receiver
 mkdir results
-sed -e "s|^root=.*|root=$w|;s|^results=.*|results=$w/results|;s|^release=.*|release=$w/release|" "$here/panel-result.sh" >sign
+sed -e "s|^root=.*|root=$w|;s|^results=.*|results=$w/results|;s|^release=.*|release=$w/release|" "$here/../../panel/deploy/panel-result.sh" >sign
 printf '%s\tv1.2.2\t%s\tok\t1790000090\n' "$v" "$unit" >events
 echo "PANDORA_RELEASE_VERSION=$v" >release
 printf 'unit=%s\naction=install\nfrom=v1.2.2\nto=%s\nresult=ok\n' "$unit" "$v" >"results/$unit"

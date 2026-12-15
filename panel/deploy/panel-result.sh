@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 面板机上的固定命令。只签本机结果，不接受调用方提供的内容、版本或路径。
+# 面板机定时签名。只签本机结果，不接受调用方提供的内容、版本或路径。
 set -euo pipefail
 root=/var/lib/pandora-panel-pull
 results=/var/lib/pandora-upgrade/results

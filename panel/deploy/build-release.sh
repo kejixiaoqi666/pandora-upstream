@@ -86,6 +86,7 @@ GEOIP_V6_SHA256_DEFAULT='1f0be1ffbbc3e4eeef10f354e01355f22f57ec649a496a17fd60253
 release_scripts=(
   install.sh install-lib.sh public-base-url.sh platform.sh admin-url.sh bootstrap.sh
   render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh
+  panel-result.sh panel-receipt-access.sh
   error-groups.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh
 )
 release_data=(
