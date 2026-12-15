@@ -243,6 +243,7 @@ print_round() {
   if [ "${R[HIST_RESULT]:-}" = ok ]; then
     result=成功
     if [ "${R[HIST_KIND]:-}" = manual ] && [ -n "${R[HIST_UNVERIFIED]:-}" ]; then result=部分完成; fi
+  elif [ "${R[HIST_RESULT]:-}" = unsent ]; then result='未下发，需重新出计划'
   elif [[ ${R[HIST_WHY]:-} == 主动结束（* ]]; then result=主动结束; fi
   [ -z "${R[HIST_ENDED]:-}" ] || printf '最近一次收轮：%s %s，%s，%s 台，%s%s\n' "$(kind_name "${R[HIST_KIND]}")" \
     "${R[HIST_VERSION]}" "$result" "$(tr ',' '\n' <<<"${R[HIST_IDS]:-}" | grep -c . || true)" \

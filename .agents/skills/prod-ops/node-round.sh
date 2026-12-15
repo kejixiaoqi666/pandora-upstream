@@ -1040,12 +1040,13 @@ finish_round() {
     rm -rf -- "$INSTALL_DIR/pdnd-dist.old" "$DIR/pending-dist"
     echo "换上了轮次期间面板升级带来的节点升级包"
   fi
-  # 记录：一轮一行（Tab 分隔，留最近 200 行）：收轮时刻 开轮时刻 auto|manual|catchup 版本 序号 ok|failed 线程 点名或升过的服务器（逗号分隔） 原因
+  # 记录：一轮一行（Tab 分隔，留最近 200 行）：收轮时刻 开轮时刻 auto|manual|catchup 版本 序号 ok|failed|unsent 线程 点名或升过的服务器（逗号分隔） 原因
   # 实际升了（装好的时刻 id:epoch，逗号分隔） 还在新版（id:epoch） 退回了（id） 没升（id）：后四列见 round_outcome。
   # prod-upgrade.sh 的 status、resume 读它（「继续上次没完成的」）
   if [ "$how" = failed ]; then record_failure "$why"; fi
   [ -n "$outcome" ] || outcome="$(round_outcome)"
   unverified="$(kv "$DIR/round.env" UNVERIFIED)"
+  if [ "$how" = unsent ]; then unverified="$(kv "$DIR/round.env" HOLD_WAVE)"; fi
   if [ -n "$unverified" ] && [ "$(kv "$DIR/round.env" KIND)" = manual ] && [ "$how" = ok ]; then
     why="点名未全部完成，仅已下发的服务器通过检查${why:+；$why}"
   fi
@@ -1054,7 +1055,7 @@ finish_round() {
   # 历史先完整写到临时文件。主动收轮在改名后、删轮前中断，重试保留原记录和时刻。
   local hist="$DIR/history.tsv" key
   key="$(kv "$DIR/round.env" STARTED)"$'\t'"$(kv "$DIR/round.env" VERSION)"$'\t'"$(kv "$DIR/round.env" SERIAL)"
-  if [ -z "$(kv "$DIR/round.env" CANCEL_WHY)" ] || [ ! -s "$hist" ] || [ "$(tail -n 1 "$hist" | cut -f2,4,5)" != "$key" ]; then
+  if { [ "$how" != unsent ] && [ -z "$(kv "$DIR/round.env" CANCEL_WHY)" ]; } || [ ! -s "$hist" ] || [ "$(tail -n 1 "$hist" | cut -f2,4,5)" != "$key" ]; then
     : >"$hist.tmp"
     [ ! -s "$hist" ] || tail -n 199 "$hist" >"$hist.tmp"
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "$(kv "$DIR/round.env" STARTED)" "$(kv "$DIR/round.env" KIND | sed 's/^$/auto/')" \
@@ -1148,7 +1149,7 @@ candidates() { awk -F '\t' -v v="$1" '$3 == "online" && $7 == "available" && $8 
 #--- 轮次脚本随面板发布包走（审查第三批：开轮前的就绪条件）---
 # 面板发布包带 deploy/node-round.sh 与它的来历 deploy/node-round.src（prod-ops push-tool.sh 的 .src 同一格式：
 # 「检出 HEAD 的提交时间 提交号 文件 sha256」）。本脚本（工具目录里那份，来历 <本脚本>.src）比包里的旧就是没就绪：
-# 不开轮（open_round 拒绝），tick 在没有轮次时把包里的换上来（同 push-tool 的上传锁，旧检出之后也盖不回去），下一分钟起用新的。
+# 不开轮（open_round 拒绝），tick 持锁把包里的换上来（同 push-tool 的上传锁，旧检出之后也盖不回去），下一分钟起用新的。
 # 包里没有、来历读不出或与文件对不上（P4 之前的包、手动拷的）时不判，照旧开。
 PKG_ROUND="$INSTALL_DIR/deploy/node-round.sh" PKG_ROUND_SRC="$INSTALL_DIR/deploy/node-round.src"
 src_time() { # <来历文件> <它说的那个文件>：来历与文件对得上就打出提交时间
@@ -1164,7 +1165,7 @@ script_stale() { # 本脚本比面板包里的旧（返回 0）
   mt="$(src_time "$SELF.src" "$SELF")" || return 0
   [ "$mt" -lt "$pt" ]
 }
-# script_sync：换上包里的（只在工具目录里换：测试与运维手里的检出不动）。持轮次锁、没有轮次时调
+# script_sync：换上包里的（只在工具目录里换：测试与运维手里的检出不动）。持轮次锁时调
 script_sync() {
   local tool="$SB/var/lib/pandora-upgrade/tool"
   [ "$(dirname "$SELF")" = "$(cd "$tool" 2>/dev/null && pwd -P)" ] || return 1
@@ -1562,6 +1563,18 @@ watch_progress() {
   fi
 }
 
+# 旧脚本会因部分缺样把整份点名名单暂停在开步前。只归档这种未下发的计划，不代人续发。
+unsent_manual() {
+  local r="$DIR/round.env" missing
+  [ "$(kv "$r" KIND)" = manual ] && [ "$(kv "$r" WAVE)" = 0 ] || return 1
+  [[ $(kv "$r" HOLD_WHY) == '推进暂停：第 1 步等待真连已满 10 分钟：'* ]] || return 1
+  [ ! -e "$DIR/dist-invalid" ] && [ ! -e "$DIR/sending" ] && [ ! -e "$DIR/wave1" ] && [ ! -e "$DIR/sent1.tsv" ] || return 1
+  [ -z "$(kv "$r" WAVE1_AT)$(kv "$r" BAD_IDS)$(kv "$r" HOLD_IDS)$(kv "$r" HOLD_SAMPLE)$(kv "$r" HOLD_PANEL)$(kv "$r" HOLD_LOST)$(kv "$r" PROBE_LOST)" ] || return 1
+  missing="$(kv "$r" HOLD_WAVE)"
+  [ -n "$missing" ] && awk -v ids="$missing" 'BEGIN {n=split(ids,a,","); for(i=1;i<=n;i++) miss[a[i]]=1}
+    $1 in miss {found++; next} {other++} END {exit !(found==n && other)}' "$DIR/manual-ids"
+}
+
 cmd_tick() {
   local t sampled=1
   install -d -m 0755 "$DIR"
@@ -1572,26 +1585,33 @@ cmd_tick() {
   [ "$(( ${previous:-0} / 60 ))" != "$(( t / 60 ))" ] || return 0
   kv_set "$DIR/tick.env" "AT=$t"
   take_sample "$t" || sampled=0
+  export IN_TICK=1
+  if [ ! -f "$DIR/round.env" ]; then
+    [ "$sampled" = 0 ] || { probe_sync "$t" || true; auto_recover "$t" || echo "推进：自动放开出错"; }
+    revert_drive || echo "推进：待恢复清单出错"
+  fi
+  if script_stale; then
+    if script_sync; then echo "推进：换上了面板发布包里的节点轮次脚本，下一分钟起用它"
+    else echo "推进：节点轮次脚本比面板发布包里的旧、换不上，不推进"; fi
+    return 0
+  fi
   if [ -n "$(kv "$DIR/round.env" CANCEL_WHY)" ]; then
     echo '主动收轮未完成，只取样，等原 round-end 续做'
     return 0
   fi
-  export IN_TICK=1
   if [ ! -f "$DIR/round.env" ]; then
-    round_lock
-    [ "$sampled" = 0 ] || { probe_sync "$t" || true; auto_recover "$t" || echo "推进：自动放开出错"; }
-    revert_drive || echo "推进：待恢复清单出错"
-    if script_stale; then
-      # 就绪条件：轮次脚本不比面板发布包里的旧。换上包里的，这一分钟不开轮
-      if script_sync; then echo "推进：换上了面板发布包里的节点轮次脚本，下一分钟起用它"
-      else echo "推进：节点轮次脚本比面板发布包里的旧、换不上，不开轮"; fi
-      return 0
-    fi
     # 退回的还没核对完不开新的一轮
     [ -s "$DIR/revert.tsv" ] || { maybe_catchup || echo "推进：补升出错"; }
     return 0
   fi
   ! old_round || return 0
+  if unsent_manual; then
+    exec 9>"$LOCK"
+    flock -n 9 || return 0
+    [ ! -e "$DIR/dist-invalid" ] || return 0
+    finish_round unsent "$(kv "$DIR/round.env" HOLD_WHY)"
+    return 0
+  fi
   round_lock
   [ -f "$DIR/round.env" ] || return 0
   local wave green prev verdict bad="" hold="" problems="" unverified="" checked="" due="" i at done wat="" wdone="" bad_ids hold_ids hold_sample hold_panel

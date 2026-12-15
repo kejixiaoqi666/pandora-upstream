@@ -128,12 +128,16 @@ named_round() (
       "$((NOW-900))" "$(awk 'NR<=43 && NR%4==1 {print $1}' "$W/names" | paste -sd,)" >"$G/round.env"
     cp "$NR" "$tool"; { cat "$NR"; echo '# 新版'; } >"$pkg.sh"
     printf '%s c0ffee %s\n' "$NOW" "$(sha256sum "$pkg.sh" | cut -c1-64)" >"$pkg.src"
-    NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW=$((NOW-120)) bash "$tool" tick
+    NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW=$((NOW-180)) bash "$tool" tick
     cmp -s "$tool" "$pkg.sh" && [ -f "$G/round.env" ] || fail '旧轮次挡住脚本更新'
+    : >"$G/sent1.tsv"
+    NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW=$((NOW-120)) bash "$tool" tick
+    [ -f "$G/round.env" ] && [ ! -s "$G/history.tsv" ] || fail '有下发记录不能自动收轮'
+    rm "$G/sent1.tsv"
     NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW=$((NOW-60)) bash "$tool" tick
     [ ! -e "$G/round.env" ] && [ ! -s "$W/batches" ] && [ ! -s "$G/failed-serials" ] &&
       [ "$(cut -f6 "$G/history.tsv")" = unsent ] && [ "$(cut -f13 "$G/history.tsv")" = "$(head -43 "$W/names" | cut -f1 | paste -sd,)" ] || fail '旧轮次应记为未下发并让出计划'
-    run status && grep -q '未下发' "$W/out" || fail '应说明旧轮未下发'
+    run status && grep -q '未下发，需重新出计划' "$W/out" && grep -q '升前真连.*s01.*s41' "$W/out" || fail '应说明旧轮未下发并保留缺样名单'
     rm "$pkg.sh" "$pkg.src" "$tool" "$tool.src"
   fi
   run plan nodes s{01..43} --except s45 || fail "$mode: 应出计划"
@@ -149,6 +153,8 @@ named_round() (
     else
       grep -q '满 10 分钟' "$G/round.env" || fail '全缺样应等待后暂停'
     fi
+    sleep 1
+    [ -f "$G/round.env" ] && [ ! -s "$W/batches" ] || fail "$mode: 暂停后不能自动收轮或下发"
     exit 0
   fi
   [ "$(wc -l <"$W/batches")" = "$(((expected+7)/8))" ] || fail "$mode: 应分批下发 $expected 台"
