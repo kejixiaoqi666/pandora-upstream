@@ -24,6 +24,18 @@ ln -s "$OPS/node-round.sh" /mnt/var/lib/pandora-upgrade/tool/node-round.sh
 export PSQL=/mnt/opt/pandora/deploy/psql.sh
 cat >"$PSQL" <<'EOF'
 #!/bin/bash
+set -eu
+# 调度器按模拟分钟查这一批的任务。把时间界线换回实际时刻，否则上一轮也会算进来。
+args=()
+for arg in "$@"; do
+  if [[ $arg =~ to_timestamp\(([0-9]+)\) ]]; then
+    epoch=${BASH_REMATCH[1]}
+    real=$(cat "/mnt/clock/$epoch")
+    arg=${arg//to_timestamp($epoch)/to_timestamp($real)}
+  fi
+  args+=("$arg")
+done
+set -- "${args[@]}"
 exec docker exec -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=20s' "$PG_CONTAINER" psql -U postgres -d pandora_upgrade_e2e "$@"
 EOF
 cat >/mnt/opt/pandora/bin/pandora <<'EOF'

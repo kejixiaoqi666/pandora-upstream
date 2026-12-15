@@ -24,6 +24,7 @@ cleanup() {
 }
 trap cleanup EXIT
 export TMPDIR=$work
+python3 -B "$here/test_check.py"
 env -i PATH="$PATH" HOME="$work" TMPDIR="$work" bash "$root/.agents/skills/prod-ops/prod-upgrade_test.sh"
 go -C "$root/panel" build -o "$work/pandora" ./cmd/pandora
 node "$here/build.mjs" "$work"

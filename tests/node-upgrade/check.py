@@ -23,6 +23,7 @@ ROUND = Path('/mnt/var/lib/pandora-node-round')
 PROBES = Path('/mnt/probes/nodes.tsv')
 CLI = ['bash', OPS / 'prod-upgrade.sh']
 FLEET = ['/mnt/opt/pandora/bin/pandora', 'fleet', 'servers']
+NODES = (1, 2, 3)
 
 
 def wait(condition, name, seconds=60):
@@ -60,7 +61,7 @@ def fixture():
 
     pool = admin('node-pools', code='upgrade', name='Upgrade')['id']
     hosts = []
-    for i in (1, 2):
+    for i in NODES:
         name = f'node-{i}'
         dns = f'{name}.example.test'
         server = admin('servers', name=name, hostname=dns, public_ipv4=f'203.0.113.{i}')['id']
@@ -181,81 +182,110 @@ def fleet():
     return {row[1]: row for row in (line.split('\t') for line in rows)}
 
 
-def installed(versions):
+def check_tasks(tasks, paths, hashes):
+    expected = []
+    for i, path in enumerate(paths, 1):
+        for old, new in zip(path, path[1:]):
+            serial = {'B': 102, 'C': 103}[new]
+            expected.append(f'node-{i}|{old}|{hashes[old]}|{new}|{serial}|{hashes[new]}|succeeded')
+    assert tasks == expected, (tasks, expected)
+
+
+def installed(*paths):
+    hashes = {v: hashlib.sha256(next((BUILD / v).glob('pandora-native-*')).read_bytes()).hexdigest()
+              for v in 'ABC'}
+    tasks = sql('''SELECT s.name, u.from_version, u.from_sha256, u.target_version, u.target_serial,
+                          u.target_sha256, u.status FROM server_instance_upgrades u
+                   JOIN servers s ON s.id=u.server_id ORDER BY s.name, u.created_at, u.id''')
+    check_tasks(tasks.splitlines(), paths, hashes)
     rows = fleet()
-    for i, version in enumerate(versions, 1):
+    for i, path in enumerate(paths, 1):
+        version = path[-1]
         name = f'node-{i}'
         row = rows[name]
-        expected = hashlib.sha256(next((BUILD / version).glob('pandora-native-*')).read_bytes()).hexdigest()
+        expected = hashes[version]
         home = Path('/mnt') / name
         assert row[2:6] == ['online', version, '1', '1'] and row[11] == expected, row
         assert hashlib.sha256((home / 'bin/pandora-native').read_bytes()).hexdigest() == expected
         if version == 'A':
             assert not (home / 'applied').exists()
         else:
-            assert (home / 'applied').read_text().split() == [expected, '/usr/local/bin/pandora-native']
-        print(f'[ OK ] {name} 已装及上报 {version} {expected[:12]}')
+            assert (home / 'applied').read_text().splitlines() == [
+                f'{hashes[v]}  /usr/local/bin/pandora-native' for v in path[1:]], name
+        print(f'[ OK ] {name} 任务、实装及上报 {path} {expected[:12]}')
 
 
-def upgrade(user, flows, target, names, probe_ids):
+def set_clock(t):
+    os.environ['NODE_ROUND_NOW'] = str(t)
+    (Path('/mnt/clock') / str(t)).write_text(str(time.time()))
+
+
+def publish(names):
     plan = sp.run([*CLI, 'plan', 'nodes', *names], text=True, stdout=sp.PIPE)
     print(plan.stdout)
     plan.check_returncode()
     plan_id = re.search(r'^计划号：(p[0-9a-f]+)', plan.stdout, re.M)[1]
+    apply = sp.Popen([*CLI, 'apply', plan_id], text=True, stdout=sp.PIPE)
+    wait(lambda: (ROUND / 'round.env').exists() or apply.poll() is not None, '开轮', 15)
+    return apply
+
+
+def observe(user, flows, kind, members):
+    target = 'B' if kind == 'manual' else 'C'
     active = ROUND / 'round.env'
     history = ROUND / 'history.tsv'
     before = history.read_text().splitlines() if history.exists() else []
-    apply = sp.Popen([*CLI, 'apply', plan_id], text=True, stdout=sp.PIPE)
-    wait(lambda: active.exists() or apply.poll() is not None, '开轮', 15)
     green = 0
-    for minute in range(1, 10):
-        if not active.exists():
+    for minute in range(1, 16):
+        if minute > 1 and not active.exists():
             break
         for flow in flows:
             flow.check()
         t = int(os.environ['NODE_ROUND_NOW']) + 60
-        os.environ['NODE_ROUND_NOW'] = str(t)
+        set_clock(t)
         with PROBES.open('a') as samples:
-            for i in probe_ids:
+            for i in NODES:
                 connect(i, user).close()
-                print(f'node-{i}\t{t-1}\tok', file=samples)
+                if target != 'B' or i != 3:
+                    print(f'node-{i}\t{t-1}\tok', file=samples)
         out = sp.check_output(['bash', OPS / 'node-round.sh', 'tick'], text=True)
-        print(f'{target} +{minute}m {out.strip()}')
+        print(f'{target} {kind} +{minute}m {out.strip()}')
         green = green + 1 if out.startswith('健康闸：ok') else 0
-        if minute == 1:
-            def finished():
-                row = fleet()[f'node-{probe_ids[0]}']
-                if row[8] == 'failed':
+        # 模拟分钟不能跑在真实下载和热交接前面。只等已经下发的任务，不指定下发对象。
+        def settled():
+            rows = fleet()
+            for row in rows.values():
+                if row[8] in ('failed', 'rolled_back', 'timed_out'):
                     raise RuntimeError(row)
-                return row[8] == 'succeeded' and row[3] == target
-            wait(finished, f'{target} 下发和安装', 45)
+            return all(row[8] not in ('sent', 'staged') for row in rows.values())
+
+        wait(settled, f'{target} 安装超时', 45)
+        if kind == 'auto':
+            row = fleet()['node-2']
+            assert row[3] == 'B' and row[6:8] == ['draining', 'C'], row
     assert not active.exists(), active.read_text()
-    result = apply.communicate(timeout=10)[0]
-    print(result)
     assert green >= 2, green
-    assert not (ROUND / 'last.env').exists()
-    catchup = ROUND / 'catchup-ids'
-    assert not catchup.exists() or catchup.stat().st_size == 0
     # apply 可在升后观察结束前返回，单独核对最终收轮及未升级名单。
     after = history.read_text().splitlines()
     assert after and after[:-1] == before, after
     record = after[-1].split('\t')
     rows = fleet()
     serial = '102' if target == 'B' else '103'
-    assert record[2:6] == ['manual', target, serial, 'ok'], record
-    assert record[7] == ','.join(rows[name][0] for name in names), record
-    assert record[9] == record[10] and record[9].split(':')[0] == rows[f'node-{probe_ids[0]}'][0], record
+    assert record[2:6] == [kind, target, serial, 'ok'], record
+    ids = sorted(rows[f'node-{i}'][0] for i in members)
+    installed_at = record[9].split(',')
+    assert sorted(installed_at) == sorted(record[10].split(',')), record
+    assert sorted(x.split(':')[0] for x in installed_at) == ids, record
     if target == 'B':
-        assert apply.returncode == 3 and re.search('升前真连.*node-2', result)
-        assert record[11:] == ['', rows['node-2'][0], rows['node-2'][0]], record
+        assert not (ROUND / 'last.env').exists()
+        catchup = ROUND / 'catchup-ids'
+        assert not catchup.exists() or catchup.stat().st_size == 0
+        missing = rows['node-3'][0]
+        assert sorted(record[7].split(',')) == sorted(ids + [missing]), record
+        assert record[11:] == ['', missing, missing], record
     else:
-        assert apply.returncode == 0
+        assert sorted(record[7].split(',')) == ids, record
         assert record[11:] == ['', ''], record
-    tasks = sql('''SELECT s.name, u.target_version, u.status, u.target_sha256=i.binary_sha256
-                   FROM server_instance_upgrades u JOIN servers s ON s.id=u.server_id
-                   JOIN server_instances i ON i.id=u.instance_id ORDER BY s.name''')
-    print(tasks)
-    assert tasks == 'node-1|B|succeeded|t' + ('\nnode-2|C|succeeded|t' if target == 'C' else '')
 
 
 def main():
@@ -266,21 +296,35 @@ def main():
     echo.daemon_threads = True
     threading.Thread(target=echo.serve_forever, daemon=True).start()
     hosts, user = fixture()
-    for i in (1, 2):
+    for i in NODES:
         wait(lambda: ready(i, user), f'节点 {i} 初次真连')
-    print('[ OK ] 两台 A 均已接入，订阅用户真连成功')
+    print('[ OK ] 三台 A 均已接入，订阅用户真连成功')
     wait(lambda: all(r[4:8] == ['1', '1', 'available', 'B'] for r in fleet().values()), '初始预检')
-    installed('AA')
-    # 只推进调度器时钟。用过去的北京时间 10:00，数据库里的真实任务时间仍在开轮之后。
-    os.environ['NODE_ROUND_NOW'] = str((int(time.time()) // 86400 - 1) * 86400 + 7200)
-    flows = [Flow(i, user) for i in (1, 2)]
-    upgrade(user, flows, 'B', ['node-1', 'node-2'], [1])
-    installed('BA')
+    installed('A', 'A', 'A')
+    Path('/mnt/clock').mkdir()
+    set_clock((int(time.time()) // 86400 - 1) * 86400 + 7200)
+    flows = [Flow(i, user) for i in NODES]
+    apply = publish([f'node-{i}' for i in NODES])
+    observe(user, flows, 'manual', (1, 2))
+    result = apply.communicate(timeout=10)[0]
+    print(result)
+    assert apply.returncode == 3 and re.search('升前真连.*node-3', result)
+    installed('AB', 'AB', 'A')
+    print(f'[ OK ] node-1 主动结束 A 连接，连续回声 {flows[0].close()} 次')
+    flows[0] = Flow(1, user)
     shutil.copytree(BUILD / 'C', DIST, dirs_exist_ok=True)
-    wait(lambda: fleet()['node-1'][6:8] == ['draining', 'C'], '旧连接排空中')
-    print('[ OK ] node-1 仍在排空 A 的旧连接，单独点名 node-2 升 C')
-    upgrade(user, flows, 'C', ['node-2'], [2, 1])
-    installed('BC')
+    wait(lambda: fleet()['node-2'][6:8] == ['draining', 'C'], '旧连接排空中')
+    wait(lambda: fleet()['node-1'][6:8] == ['available', 'C'], '1 号排空完成')
+    apply = publish(['all'])
+    print(apply.communicate(timeout=10)[0])
+    assert apply.returncode == 0
+    observe(user, flows, 'auto', (1, 3))
+    installed('ABC', 'AB', 'AC')
+    print(f'[ OK ] node-2 主动结束 A 连接，连续回声 {flows[1].close()} 次')
+    flows[1] = Flow(2, user)
+    wait(lambda: fleet()['node-2'][6:8] == ['available', 'C'], '2 号排空完成')
+    observe(user, flows, 'catchup', (2,))
+    installed('ABC', 'ABC', 'AC')
     assert all(host.poll() is None for host, _ in hosts)
     for i, flow in enumerate(flows, 1):
         connect(i, user).close()
