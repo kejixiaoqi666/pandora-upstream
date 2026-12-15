@@ -415,6 +415,8 @@ nginx 只反代用户端与后台的 HTTP；节点 gRPC（9443）由面板直接
 
 安装链的回归测试是 `panel/deploy/` 下的 `*_mock_test.sh`、`*_static_test.sh` 等：把 systemctl、apt、psql 等换成桩，不需要目标机器（个别项要 root 或 PostgreSQL，只在 CI 里跑），随 CI 的 `panel-deploy.yml` 跑。真机上的首装与原地升级要一台全新的 Linux 机器，发版时按需验证（release skill）。
 
+在 Linux 开发环境的仓库根目录运行 `bash tests/node-upgrade/run.sh`，可[演练节点在线升级](tests/node-upgrade/README.md)，复现部分机器缺样的场景，并用真实面板和两个节点检查升级前的连接能否持续传输。
+
 ### 上线前检查
 
 隐藏的后台路径挡不住公网扫描；来源、速率和端口最终要在云防火墙、安全组和反向代理层收住。

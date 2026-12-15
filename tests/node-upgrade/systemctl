@@ -1,0 +1,6 @@
+#!/bin/bash
+case "$1" in
+  show) printf '%s\n' CanReload=yes NotifyAccess=main NeedDaemonReload=no 'ExecReload=argv[]=/usr/local/bin/pandora-native reload ;' ExecStop=stop ;;
+  reload) exec /usr/local/bin/pandora-native reload ;;
+  *) echo "不应调用 systemctl $1" >&2; exit 1 ;;
+esac

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# 一次性 PG18 + Redis 共用一个只有回环的网络。测试在独立用户、挂载、PID 空间运行。
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+here=$root/tests/node-upgrade
+[[ $PWD == "$root" ]] || { echo '请在仓库根目录运行' >&2; exit 1; }
+if ! docker info >/dev/null 2>&1 && ! id -nG | grep -qw docker && getent group docker | grep -qw "$(id -un)"; then
+  exec sg docker -c 'bash tests/node-upgrade/run.sh'
+fi
+docker info >/dev/null
+umask 077
+mkdir -p "$root/.amp/in/orb-backup"
+work=$(mktemp -d "$root/.amp/in/orb-backup/upgrade.XXXXXXXX")
+pg='' redis=''
+cleanup() {
+  local failed=0
+  if [[ -n $redis ]]; then docker rm -fv "$redis" >/dev/null || failed=1; fi
+  if [[ -n $pg ]]; then docker rm -fv "$pg" >/dev/null || failed=1; fi
+  rm -rf -- "$work" || failed=1
+  if (( failed )); then exit 1; fi
+}
+trap cleanup EXIT
+export TMPDIR=$work
+env -i PATH="$PATH" HOME="$work" TMPDIR="$work" bash "$root/.agents/skills/prod-ops/prod-upgrade_test.sh"
+go -C "$root/panel" build -o "$work/pandora" ./cmd/pandora
+node "$here/build.mjs" "$work"
+pg=$(docker run --rm -d --network none -e POSTGRES_DB=pandora_upgrade_e2e -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18-alpine)
+redis=$(docker run --rm -d --network "container:$pg" redis:8-alpine)
+pid=$(docker inspect -f '{{.State.Pid}}' "$pg")
+[[ $pid -gt 1 ]]
+# 只用 sudo 进入一次性容器的网络，执行仓库代码前恢复调用者的身份并清空环境。
+sudo -n nsenter -t "$pid" -n --setgid "$(id -g)" --setuid "$(id -u)" \
+  /usr/bin/env -i PATH=/usr/bin:/bin HOME=/mnt TMPDIR=/mnt \
+  timeout -k 5 300 unshare -Urmpf --mount-proc bash "$here/stack.sh" "$work" "$pg"

@@ -193,6 +193,10 @@ run status; grep -q '暂停：出包 停着；部署 停着' "$W/out" || fail "1
 printf 'AUTO_RELEASE=on\n' >"$W/auto-release.env"
 
 # 2. plan nodes：名字含糊拒绝；点名三台、排除曼谷；夜里阻塞
+jq '.servers[0].ver="v7"' "$W/state.json" >"$W/mixed.json"
+mv "$W/mixed.json" "$W/state.json"
+run plan nodes 日本 && grep -q '其余还有 v7、v8' "$W/out" || fail '2: 混合版本的计划要保留完整顿号'
+fleet_state
 for scope in 台湾 all; do
   rc=0; OLD_SCRIPT=missing run plan nodes "$scope" || rc=$?
   [ "$rc" = 9 ] && [ -z "$(plan_id)" ] && grep -q 'RELEASE_MODE=explicit' "$W/out" || fail "2: 旧脚本不应出 $scope 计划"

@@ -369,7 +369,7 @@ plan_nodes() {
   done
   node_night && BLOCKS+=("现在是北京时间夜里（22:40 到 08:00 不开新的一步）：08:00 以后再出计划")
   [ "$serial_fails" = 0 ] || RISKS+=("这个节点端（发版序号 $MAN_SERIAL）失败过 $serial_fails 次：人点的名照升")
-  same="$(awk -F '\t' -v v="$MAN_VER" -v s="$MAN_SERIAL" '$4 != v && $4 != "-" { print $4 }' <<<"$SERVERS" | sort -u | paste -sd'、' -)"
+  same="$(awk -F '\t' -v v="$MAN_VER" '$4 != v && $4 != "-" { print $4 }' <<<"$SERVERS" | sort -u | awk '{printf "%s%s", (NR > 1 ? "、" : ""), $0}')"
   [ -z "$same" ] || RISKS+=("升完后节点端版本并存：点名的这几台 $MAN_VER，其余还有 $same")
   RISKS+=("分批下发，升前真连失败或缺样的暂不发。等安装结果（至多 20 分钟），没升成的节点自己装回旧版")
   local after='只升点名的服务器，不授权补升，不扩大到其余服务器'
