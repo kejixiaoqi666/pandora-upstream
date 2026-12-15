@@ -762,10 +762,13 @@ open_round() {
   : >"$DIR/strikes.tsv"
   # 点名的服务器先写好再写 round.env：round.env 一出现，tick 就会按它推进
   [ -z "${MANUAL_IDS:-}" ] || { printf '%s\n' "$MANUAL_IDS" >"$DIR/manual-ids"; chmod 0644 "$DIR/manual-ids"; }
+  if [ "$kind" = catchup ] && [ -n "${SPLIT_TARGETS:-}" ]; then
+    printf '%s\n' "${SPLIT_TARGETS:-}" >"$DIR/split.tsv" || return 1
+  fi
   # 先以「开轮没做完」暂停着写 round.env：下面的排除、暂停写完才清掉。中途失败或被打断就一直暂停（推进不发、值班看得到），
   # 不会在排除还没写进去时就升了被排除的那台
   kv_set "$DIR/round.env" "VERSION=$version" "SERIAL=$serial" "MANIFEST_SHA=$sha" "STARTED=$(now)" "THREAD=$thread" "RETRY=$retry" "KIND=$kind" \
-    WAVE=0 GREEN=0 BAD_IDS= HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= HOLD_LOST= HOLD_WAVE= "HOLD_WHY=推进暂停：开轮没做完（排除、暂停没写成）：查明后 round-stop 再重新出计划" EXEMPT= NOTES=
+    "SPLIT=${SPLIT_TARGETS:+1}" WAVE=0 GREEN=0 BAD_IDS= HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= HOLD_LOST= HOLD_WAVE= "HOLD_WHY=推进暂停：开轮没做完（排除、暂停没写成）：查明后 round-stop 再重新出计划" EXEMPT= NOTES=
   # 附带的选项在开成之后才改（开不成就什么都没改）；仍在轮次锁里
   [ -z "$OPT_SKIP" ] || { skip_apply add "$OPT_SKIP" "$thread" "用户排除"; echo "暂不升名单：加上 $(grep -c . <<<"$OPT_SKIP") 台"; }
   [ -z "$OPT_HOLD" ] || { cmd_pause set "$thread" "点名升级，其余先不动" >/dev/null; echo "节点暂停自动开轮"; }
@@ -1203,12 +1206,34 @@ attempted() {
     n = split($8, a, ","); for (i = 1; i <= n; i++) if (a[i] != "" && !(a[i] in nu)) print a[i] }' "$DIR/history.tsv" | sort -u
 }
 
+# 同一服务器可能只有一个实例先排空。只有已发实例仍全部运行目标包，才允许 fleet 再选未发实例。
+split_ready() {
+  local ids serial=$1 version=$2
+  ids=$(grep -E "$UUID_RE" | sed "s/.*/'&'/" | paste -sd, -) || return 1
+  [[ -n $ids && $serial =~ ^[0-9]+$ && $version =~ ^[A-Za-z0-9._+-]+$ ]] || return 1
+  psql_ro "SELECT /* split ready */ i.server_id, unnest(array_agg(i.id) FILTER (WHERE u.id IS NULL)) FROM server_instances i
+    LEFT JOIN server_instance_upgrades u ON u.instance_id=i.id AND u.target_serial=$serial
+    WHERE i.server_id IN ($ids)
+    GROUP BY i.server_id HAVING count(u.id)>0 AND bool_or(u.id IS NULL)
+      AND bool_and(u.id IS NULL OR coalesce(u.kind='upgrade' AND u.status='succeeded'
+        AND u.target_version='$version' AND i.agent_version=u.target_version
+        AND i.binary_sha256=u.target_sha256,false))"
+}
+
 # catchup_start <版本> <序号> <清单摘要>：这个序号的轮次收过之后，在线、可升、不在暂不升名单里、这个序号还没发过的服务器（自动放开的、
 # 收轮以后才上线的）开一次补升；没有就等下一分钟。catchup-ids 只留着给 status 看，已是这一版的移出
 catchup_start() {
   local ids rc=0 out
   fleet_servers || return 0
-  ids="$(candidates "$1" | grep -vxF -f <(attempted "$2"; echo x) || true)"
+  local eligible prior extra=
+  eligible=$(candidates "$1") || return 0
+  prior=$(attempted "$2") || return 0
+  ids=$(grep -vxF -f <(echo "$prior") <<<"$eligible" || true)
+  # --instance 对整批生效，错峰实例不能和首次下发的服务器混在一批。
+  if [ -z "$ids" ] && [ -n "$eligible" ]; then
+    extra=$(split_ready "$2" "$1" <<<"$eligible") || return 0
+    ids=$(cut -f1 <<<"$extra" | sort -u) || return 0
+  fi
   # 已经是这一版的不用补
   if [ -s "$DIR/catchup-ids" ]; then
     awk -F '\t' -v v="$1" '$4 == v { print $1 }' "$DIR/.servers" >"$DIR/.uptodate"
@@ -1216,7 +1241,7 @@ catchup_start() {
     mv -f -- "$DIR/catchup-ids.tmp" "$DIR/catchup-ids"
   fi
   [ -n "$ids" ] || return 0
-  out="$(MANUAL_IDS="$ids" open_round auto catchup "" "$1" "$2" "$3" 2>&1)" || rc=$?
+  out="$(SPLIT_TARGETS="$extra" MANUAL_IDS="$ids" open_round auto catchup "" "$1" "$2" "$3" 2>&1)" || rc=$?
   if [ "$rc" = 0 ] && [ -f "$DIR/catchup-ids" ]; then
     grep -vxF -f <(printf '%s\n' "$ids") "$DIR/catchup-ids" >"$DIR/catchup-ids.tmp" || true
     mv -f -- "$DIR/catchup-ids.tmp" "$DIR/catchup-ids"
@@ -1254,7 +1279,7 @@ FROM servers s WHERE s.deleted_at IS NULL AND s.status = 'ready' /* coverage */"
 # drive_send <n>：第 n 步还没下发的发出去，一次至多 SEND_BATCH 台，还有没发的返回 3。sent<n>.tsv 一行一台「id Tab sent|skip|no:<原因码>」，后写的算数。
 # 连不上套接字、还有没发出去的返回 3：这一分钟不看结局（已发的都成功不等于这一步升完）
 drive_send() {
-  local n=$1 todo rc out ids=() refused kind
+  local n=$1 todo rc out ids=() refused kind follow=${2:-} targets= flags=()
   kind="$(kv "$DIR/round.env" KIND)"
   # 请求发出后进程退出，回执可能没落盘。按这一批的名单和目标对账，已有任务只等结局。
   if [ -s "$DIR/sending" ]; then
@@ -1281,6 +1306,14 @@ drive_send() {
     echo "推进：冻结中，第 $n 步还没发出去的先不发"; return 3
   fi
   todo="$(awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' "$DIR/sent$n.tsv" "$DIR/wave$n")"
+  if [ -n "$follow" ]; then
+    [ "$kind" = catchup ] && [ ! -f "$FREEZE" ] && daytime || return 3
+    targets=$follow
+    todo=$(cut -f1 <<<"$follow" | sort -u | skip_filter) || return 3
+  elif [ "$kind" = catchup ] && [ -n "$todo" ] && [ "$(kv "$DIR/round.env" SPLIT)" = 1 ]; then
+    targets=$(cat "$DIR/split.tsv") || return 3
+    [ -n "$targets" ] || return 3
+  fi
   if [ -n "$todo" ]; then
     # 一分钟至多发 SEND_BATCH 台，剩下的下一分钟接着发（12-12 一次发 36 台后面板被内存上限杀掉、34 台没升成）；
     # 中间健康闸判坏或暂停时 cmd_drive 不再进来，后面的就不发了。接着发之前：已发的有明确没升成的就暂停、不再往下发；
@@ -1306,14 +1339,26 @@ drive_send() {
       return 3
     fi
     streak_clear MEM
+    mapfile -t ids < <(printf '%s\n' "$todo" | head -n "$SEND_BATCH")
+    if [ -n "$targets" ]; then
+      local ready server instance allowed=()
+      ready=$(printf '%s\n' "${ids[@]}" | split_ready "$(kv "$DIR/round.env" SERIAL)" "$(kv "$DIR/round.env" VERSION)") || return 3
+      while IFS=$'\t' read -r server instance; do
+        [[ $instance =~ $UUID_RE ]] || continue
+        grep -Fxq "$server"$'\t'"$instance" <<<"$targets" || continue
+        flags+=(--instance "$instance")
+        allowed+=("$server")
+      done <<<"$ready"
+      [ "${#flags[@]}" -gt 0 ] || return 3
+      mapfile -t ids < <(printf '%s\n' "${allowed[@]}" | sort -u)
+    fi
     # 变更标记只在下发这几秒拿着（5 分钟到期兜底：进程在中途没了也不会久挡面板）；发完马上放，等结局时不挡面板升级。
     # pdnd-dist 由轮次锁定（包锁），面板中途升级换不了这一轮在发的包
     rc=0; bash "$SELF" lease node-wave 5 "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" THREAD)" >/dev/null 2>"$DIR/.fleet.err" || rc=$?
     if [ "$rc" = 6 ]; then echo "推进：第 $n 步这一分钟不接着发（$(ferr)）"; return 3; fi
     [ "$rc" = 0 ] || { drive_hold "拿不到变更标记（node-round.sh lease 退出码 $rc：$(ferr)）"; return 0; }
-    mapfile -t ids < <(printf '%s\n' "$todo" | head -n "$SEND_BATCH")
     printf '%s\n' "${ids[@]}" >"$DIR/sending.tmp" && mv -f -- "$DIR/sending.tmp" "$DIR/sending" || { cmd_unlease; return 3; }
-    rc=0; out="$(fleet upgrade "${ids[@]}" 2>"$DIR/.fleet.err")" || rc=$?
+    rc=0; out="$(fleet upgrade "${ids[@]}" "${flags[@]}" 2>"$DIR/.fleet.err")" || rc=$?
     cmd_unlease
     if [ "$rc" = 4 ]; then
       rm -f -- "$DIR/sending"
@@ -1325,6 +1370,12 @@ drive_send() {
     fi
     streak_clear SOCK
     [ "$rc" = 0 ] || { drive_hold "第 $n 步下发失败（pandora fleet upgrade 退出码 $rc：$(ferr)）"; return 0; }
+    if [ -n "$follow" ]; then
+      # 保留第一次的 sent。新实例在复查和发出之间离线也不能抹去已安装的实例。
+      if grep -q $'\tsent\t' <<<"$out"; then kv_set "$DIR/round.env" "WAVE${n}_SENT=$(now)"; fi
+      rm -f -- "$DIR/sending"
+      return 0
+    fi
     printf '%s\n' "$out" | awk -F '\t' 'NF >= 2 && $1 ~ /^[0-9a-f-]{36}$/ {
       print $1 "\t" ($2 == "sent" ? "sent" : ($2 == "up_to_date" || $2 == "serial_not_newer" ? "skip" : "no:" $2)) }' >>"$DIR/sent$n.tsv"
     kv_set "$DIR/round.env" "WAVE${n}_SENT=$(now)"
@@ -1383,15 +1434,16 @@ wave_jobs() {
       AND i.binary_sha256=u.target_sha256,false))"
 }
 
-# wave_res <n>：第 n 步已发出去的每台的结局（「ok|pending|bad Tab id [Tab 结局]」）
+# 补升只核本步实际下发的实例。主实例还在排空时，副实例的成功不能代替主实例的任务。
 wave_res() {
-  awk -F '\t' -v v="$(kv "$DIR/round.env" VERSION)" '
+  awk -F '\t' -v v="$(kv "$DIR/round.env" VERSION)" -v kind="$(kv "$DIR/round.env" KIND)" '
     FILENAME == ARGV[1] { st[$1] = $2; next }
     FILENAME == ARGV[2] { verified[$1] = 1; next }
     ($1 in st) { seen[$1] = 1; s = st[$1]
       if (s == "skip" || s ~ /^no:/) next
       if ($11 != v) print "pending\t" $1
-      else if ($9 == "succeeded" && $4 == v && verified[$1]) print "ok\t" $1
+      else if (kind == "catchup" && $9 == "succeeded" && verified[$1] && $8 == v && ($7 == "available" || $7 == "draining")) print $7 "\t" $1
+      else if ($9 == "succeeded" && verified[$1] && $4 == v) print "ok\t" $1
       else if ($9 == "failed" || $9 == "rolled_back" || $9 == "timed_out") print "bad\t" $1 "\t" $9 ($10 == "-" ? "" : " " $10)
       else print "pending\t" $1 }
     END { for (i in st) if (st[i] == "sent" && !(i in seen)) print "bad\t" i "\t不在服务器列表里" }' "$DIR/sent$1.tsv" <(wave_jobs "$1") "$DIR/.servers"
@@ -1419,6 +1471,17 @@ drive_wait() {
   fi
   res="$(wave_res "$n")"
   ! hold_bad "$n" "$res" || return 0
+  if grep -q '^available' <<<"$res"; then
+    local follow
+    follow=$(awk -F '\t' '$1 == "available" {print $2}' <<<"$res" | skip_filter) || return 0
+    if [ -n "$follow" ]; then
+      [ "$(sent_at "$n")" != "$(now)" ] || return 0
+      follow=$(split_ready "$(kv "$DIR/round.env" SERIAL)" "$(kv "$DIR/round.env" VERSION)" <<<"$follow") || return 0
+      if [ -n "$follow" ]; then drive_send "$n" "$follow" || true; return 0; fi
+    fi
+  fi
+  # 给下一拍心跳一个预检窗口。仍在排空的实例等后续补升，不占住整轮。
+  if grep -q '^draining' <<<"$res" && [ $(( $(now) - $(sent_at "$n") )) -lt "$PREFLIGHT_WAIT" ]; then return 0; fi
   pending="$(printf '%s\n' "$res" | awk -F '\t' '$1 == "pending" { print $2 }')"
   if [ -n "$pending" ]; then
     [ $(( $(now) - $(sent_at "$n") )) -lt "$OUTCOME_WAIT" ] \

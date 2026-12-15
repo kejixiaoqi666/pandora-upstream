@@ -396,6 +396,7 @@ if a[1] == "servers":
 elif a[1] == "upgrade":
     open(F + "/events", "a").write("upgrade " + " ".join(a[2:]) + "\n")
     for i in a[2:]:
+        if i == "--instance": break
         r = st.get("refuse", {}).get(i)
         if r: print("%s\t%s\t%s" % (i, r, st["target"])); continue
         next(x for x in st["servers"] if x["id"] == i)["last"] = "sent"
@@ -424,6 +425,10 @@ cat >"$SB/opt/pandora/deploy/psql.sh" <<EOF
 case "\$*" in
   *"/* coverage */"*) cat "$W/coverage"; exit 0 ;;
   *"/* wave jobs */"*) [ -f "$W/historical" ] || cut -f1 "$W/rows"; exit 0 ;;
+  *"/* split ready */"*)
+    [ ! -f "$W/late-rollback" ] || exit 0
+    if [ -f "$W/split" ] && grep -qF -f <(cut -f1 "$W/split") <<<"\$*"; then cat "$W/split"; fi
+    exit 0 ;;
   *"/* gate evidence */"*) cat "$W/evidence" 2>/dev/null; exit 0 ;;
   *"/* revert target */"*) cat "$W/revert_target" 2>/dev/null; exit 0 ;;
   *"/* pools */"*) [ ! -f "$W/pools_fail" ] || exit 1; cat "$W/pools"; exit 0 ;;
@@ -1066,6 +1071,21 @@ tick; [ "$(kv "$G/round.env" KIND)" = catchup ] && [ "$(cat "$G/manual-ids")" = 
 printf '%s\n' "$B" | run skip add T-x '人排除'; tick
 [ -z "$(fev)" ] && [ ! -e "$G/round.env" ] || fail "16d: 开轮后排除的补升不该发、没有可升的就收轮：$(fev)"
 tick; [ ! -e "$G/round.env" ] || fail "16d: 排除着的不该再补"
+# A 的副实例已经成功，主实例稍后才可升。收轮历史不能挡住 A，也不能让 C、D 重发。
+printf '%s\t%s\n' "$A" "$B" >"$W/split"
+tick; [ "$(cat "$G/manual-ids")" = "$A" ] || fail '16d: 同一服务器还有未发实例'
+touch "$W/late-rollback"
+tick; [ -z "$(fev)" ] || fail '16d: 开轮后副实例退回，仍按整台下发'
+rm "$W/late-rollback"
+jq --arg a "$A" '.outcome[$a]="stay"' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
+tick
+jq '.servers[0].last="succeeded" | .servers[0].avail="draining"' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
+tick; [ "$(fev)" = "upgrade $A --instance $B" ] || fail '16d: 排空中不可重新下发'
+printf '%s\t%s\n' "$A" "$A" >"$W/split"
+jq 'del(.outcome) | .servers[0].avail="available"' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"
+tick; ticks 4
+[ "$(fev)" = "upgrade $A --instance $B"$'\n'"upgrade $A --instance $A" ] && [ ! -e "$G/round.env" ] || fail "16d: 错峰补升应只再发一次并收轮：$(fev)"
+rm "$W/split"
 # 新的序号开自动的轮次：等补升的名单留着（那一轮里没升上的之后照补）
 rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; mkdir -p "$G"; printf '%s\n' "$B" >"$G/catchup-ids"; tick
 start_plan
