@@ -33,7 +33,12 @@ jobs:
           printf '%s\n' "${KEY:?}" >"$dir/key"; unset KEY
           printf '%s\n' "${KNOWN:?}" >"$dir/known"
           ssh -F /dev/null -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known" \
-            -o BatchMode=yes -o IdentitiesOnly=yes -i "$dir/key" -T -n -- "${HOST:?}" result >"$RUNNER_TEMP/result"
+            -o BatchMode=yes -o IdentitiesOnly=yes -i "$dir/key" -T -n -- "${HOST:?}" result \
+            >"$RUNNER_TEMP/result" 2>"$dir/error" || {
+              rc=$?
+              echo '无法读取签名回执' >&2
+              exit "$rc"
+            }
       - name: Verify and append
         env:
           PANEL_CLAIM_PUB: ${{ secrets.PANEL_CLAIM_PUB }}

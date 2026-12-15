@@ -47,4 +47,13 @@ sed -i 's/paused/rolled-back/' "results/$unit-monitor"
 echo PANDORA_RELEASE_VERSION=v1.2.2 >release
 bash sign | receive
 [[ $(git -C upstream rev-parse "prod-failed/$v^{commit}") == "$sha" && $(git -C upstream rev-parse "prod/$v") == "$id" ]]
+sed -i 's/action=install/action=upgrade/' "results/$unit"
+sed -i "s/^from=.*/from=$v/" "results/$unit-monitor"
+bash sign | receive
+sed -i 's/^from=.*/from=v1.2.1/' "results/$unit-monitor"
+reject bash sign
+sed -n '/^          set -euo pipefail/,/^      - name: Verify and append/{ /^          /p; }' "$here/../workflows/panel-receipt.yml" >read-step
+rc=0
+RUNNER_TEMP=$w KEY=test KNOWN=test HOST=test@receipt.invalid bash read-step >log 2>&1 || rc=$?
+[[ $rc == 255 ]] && ! grep -Fq receipt.invalid log || { echo 'SSH 失败码丢失或地址泄漏'; exit 1; }
 echo 'PASS 无值班渠道：签名、原单元、推送失败重试、重复收件、暂停、后台回滚'

@@ -16,9 +16,12 @@ record=$(cat "$results/$unit")
 status=$(field result)
 if [[ -e $results/$unit-monitor ]]; then
   [[ $stage == ok && $status == ok ]]
+  # upgrade 的 fault_settle 从故障版回退；install_rollback 沿用安装时的起点。
+  monitor_from=$from
+  if [[ $(field action) == upgrade ]]; then monitor_from=$v; fi
   record=$(cat "$results/$unit-monitor")
   [[ $(field unit) == "$unit-monitor" && $(field action) == monitor ]]
-  [[ $(field from) == "$from" && $(field to) == "$v" ]]
+  [[ $(field from) == "$monitor_from" && $(field to) == "$v" ]]
   status=$(field result)
   stage=monitor
 fi
