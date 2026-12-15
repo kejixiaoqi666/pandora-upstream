@@ -453,6 +453,38 @@ drive_fresh() { rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state "${1:-}"; day
   tick; start_plan; [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ -z "$(fev)" ] || fail "14: 开轮时还不下发：$(fev)；$(cat "$W/out")"; }
 green() { local i; for ((i = 0; i < $1; i++)); do tick; done; }
 
+# 同一批机器上午连续批准三个版本。试点每次都验，其余机器只需在晚间追最后一版。
+continuous_release() (
+  rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; day 10:00; tick
+  local serial first='' wait ids
+  for serial in 9 10 11; do
+    printf '{"version":"v%s","serial":%s}\n' "$serial" "$serial" >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
+    jq --arg v "v$serial" '.target=$v | .servers[] |= (.avail="available" | del(.last))' "$W/fleet/state.json" >"$W/s"
+    mv "$W/s" "$W/fleet/state.json"
+    run publish start T-x --pin "v$serial" "$serial" "$(manifest_sha)" "$@" || fail '连续发版开轮失败'
+    ticks 3; [ ! -f "$G/last.env" ] || [ "$(kv "$G/last.env" SERIAL)" != "$serial" ] || fail '试点一次绿就放量'
+    ticks 5
+    [ ! -e "$G/round.env" ] && [ "$(kv "$G/last.env" SERIAL)" = "$serial" ] || fail '试点应能收轮'
+    if [ $# != 0 ]; then
+      run status --ro; wait=$(kv "$W/out" PACED_WAIT)
+      [ "$(kv "$W/out" LAST_PACED)" = 1 ] && [ -n "$wait" ] && [ "$wait" = "${first:-$wait}" ] || fail '连续发布重置了等待时间'
+      first=$wait
+      jq -e --arg b "$B" 'all(.servers[] | select(.id!=$b); .ver=="v8")' "$W/fleet/state.json" >/dev/null || fail '普通机器提前切换'
+    fi
+  done
+  run pause set T-x 暂停; day 22:00; ticks 2
+  [ ! -f "$G/round.env" ] || fail '暂停期间不能开补升'
+  run pause clear; ticks 8
+  jq -e 'all(.servers[]; .ver=="v11")' "$W/fleet/state.json" >/dev/null || fail '到期后没有追到最终版本'
+  ids=$(awk '{for(i=2;i<=NF;i++) print $i}' "$W/fleet/events")
+  echo "连续发布 ${1:-立即}：下发 $(wc -l <<<"$ids") 次，试点 $(grep -cx "$B" <<<"$ids") 次，最终版本 $(jq -r '[.servers[].ver]|join(",")' "$W/fleet/state.json")"
+  [ "$(grep -cx "$B" <<<"$ids")" = 3 ] || fail '试点次数不对'
+  for id in "$A" "$C" "$D"; do [ "$(grep -cx "$id" <<<"$ids")" = "$(( $# ? 1 : 3 ))" ] || fail '普通机器下发次数不对'; done
+)
+continuous_release
+continuous_release --paced
+printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
+
 # 试点成功，主动放弃本版。每次拒绝后仍须能用原来的标识收轮。
 drive_fresh; tick; tick; run pause set T-x 停止放量; green 2
 started="$(kv "$G/round.env" STARTED)"

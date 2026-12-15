@@ -627,10 +627,11 @@ cmd_revert_clear() { # 服务器 id 从标准输入读：值班查明不用再�
 #   --skip-ids <id,id>               加进暂不升名单（用户的排除）
 #   --hold-rest                      暂停自动开轮（点名升级时「其余先不动」）
 #   --unpause                        解除暂停自动开轮（「节点都升了吧」）
-OPT_PIN='' OPT_SKIP='' OPT_HOLD='' OPT_UNPAUSE='' OPT_RETRY='' OPT_REPLACE=''
+OPT_PIN='' OPT_SKIP='' OPT_HOLD='' OPT_UNPAUSE='' OPT_RETRY='' OPT_REPLACE='' OPT_PACED=''
 parse_opts() {
   while [ $# -gt 0 ]; do
     case "$1" in
+      --paced) OPT_PACED=1; shift ;;
       --pin) [[ -z $OPT_PIN && "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] && [[ "${3:-}" =~ ^[0-9]+$ ]] && [[ "${4:-}" =~ ^[0-9a-f]{64}$ ]] || die "--pin <版本> <序号> <清单 sha256>" 64
              OPT_PIN="$2 $3 $4"; shift 4 ;;
       --skip-ids) OPT_SKIP="$(printf '%s' "${2:-}" | tr ',' '\n' | grep -E "$UUID_RE" || true)"; [ -n "$OPT_SKIP" ] || die "--skip-ids 要服务器 id" 64; shift 2 ;;
@@ -674,6 +675,7 @@ cmd_manual() {
   [[ "${3:-}" =~ ^[0-9]+$ ]] && [[ "${4:-}" =~ ^[0-9a-f]{64}$ ]] && [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] \
     || die "manual <线程> <版本> <发版序号> <清单 sha256> [--skip-ids …] [--hold-rest]（服务器 id 从标准输入读）" 64
   parse_opts --pin "$2" "$3" "$4" "${@:5}"
+  [ -z "$OPT_PACED" ] || die '点名不能错峰' 64
   [ -z "$OPT_UNPAUSE$OPT_RETRY" ] || die "manual 不认 --unpause、--retry" 64
   ids="$(grep -E "$UUID_RE" | awk '!seen[$0]++' || true)"
   [ -n "$ids" ] || die "没有读到服务器 id" 64
@@ -770,6 +772,7 @@ open_round() {
   kv_set "$DIR/round.env" "VERSION=$version" "SERIAL=$serial" "MANIFEST_SHA=$sha" "STARTED=$(now)" "THREAD=$thread" "RETRY=$retry" "KIND=$kind" \
     "SPLIT=${SPLIT_TARGETS:+1}" WAVE=0 GREEN=0 BAD_IDS= HOLD_IDS= HOLD_SAMPLE= HOLD_PANEL= HOLD_LOST= HOLD_WAVE= "HOLD_WHY=推进暂停：开轮没做完（排除、暂停没写成）：查明后 round-stop 再重新出计划" EXEMPT= NOTES=
   # 附带的选项在开成之后才改（开不成就什么都没改）；仍在轮次锁里
+  if [ -n "$OPT_PACED" ]; then kv_set "$DIR/round.env" PACED=1; fi
   [ -z "$OPT_SKIP" ] || { skip_apply add "$OPT_SKIP" "$thread" "用户排除"; echo "暂不升名单：加上 $(grep -c . <<<"$OPT_SKIP") 台"; }
   [ -z "$OPT_HOLD" ] || { cmd_pause set "$thread" "点名升级，其余先不动" >/dev/null; echo "节点暂停自动开轮"; }
   [ -z "$OPT_UNPAUSE" ] || { rm -f -- "$DIR/pause.env"; echo "已解除暂停，按本次计划放量"; }
@@ -1077,6 +1080,9 @@ finish_round() {
   # 只有全量计划授权同一份清单的后续补升。用轮次锁定的摘要，不能读刚换上的候选包。
   if [ "$how" = ok ] && [ "$(kv "$DIR/round.env" WAVE)" != 0 ] && { [ -z "$(kv "$DIR/round.env" KIND)" ] || [ "$(kv "$DIR/round.env" KIND)" = auto ]; }; then
     printf 'VERSION=%s\nSERIAL=%s\nENDED=%s\nMANIFEST_SHA=%s\n' "$(kv "$DIR/round.env" VERSION)" "$(kv "$DIR/round.env" SERIAL)" "$(now)" "$(kv "$DIR/round.env" MANIFEST_SHA)" >"$DIR/last.env.tmp"
+    if [ "$(kv "$DIR/round.env" PACED)" = 1 ]; then
+      printf 'PACED=1\nSLOTS=%s\n' "$(kv "$DIR/round.env" SLOTS)" >>"$DIR/last.env.tmp"
+    fi
     chmod 0644 "$DIR/last.env.tmp"; mv -f -- "$DIR/last.env.tmp" "$DIR/last.env"
   fi
   rm -f -- "$DIR/round.env" "$DIR/gate.env" "$DIR/strikes.tsv" "$DIR/probe-names.tsv" "$DIR/probe.tsv" "$DIR"/probe-before[0-9]*.tsv "$DIR/manual-ids"
@@ -1186,6 +1192,36 @@ script_sync() {
   )
 }
 
+# 北京时间 08:00 和 20:00 起，每 15 分钟一组。只按服务器分组，与发布版本无关。
+# 旧目标还没发过的机器沿用原时间，错过时段的上线即补。这里只算时间，不授予下发权限。
+paced_slots() {
+  local last="$DIR/last.env" prior='' slots=''
+  if [ "$(kv "$last" PACED)" = 1 ]; then
+    prior=$(attempted "$(kv "$last" SERIAL)") || return 1
+    slots=$(kv "$last" SLOTS) || return 1
+  fi
+  awk -F '\t' -v t="$(kv "$DIR/round.env" STARTED)" -v prev="$slots" -v sent="$prior" '
+    BEGIN {
+      n=split(prev,a,","); for(i=1;i<=n;i++) {split(a[i],p,":"); due[p[1]]=p[2]}
+      n=split(sent,a,"\n"); for(i=1;i<=n;i++) delete due[a[i]]
+    }
+    $7!="up_to_date" {
+      at=due[$1]
+      if (!at) {
+        bucket=(index("0123456789abcdef",substr($1,length($1)))-1)%8
+        at=t-t%43200+bucket*900
+        if(at<t) at+=43200
+      }
+      printf "%s%s:%.0f", (k++ ? "," : ""), $1, at
+    }' "$DIR/.servers"
+}
+
+paced_due() {
+  awk -v slots="$1" -v t="$(now)" 'BEGIN {
+    n=split(slots,a,","); for(i=1;i<=n;i++) {split(a[i],p,":"); due[p[1]]=p[2]}
+  } due[$1]+0<=t'
+}
+
 maybe_catchup() {
   [ -x "$PANDORA" ] && daytime && [ ! -f "$DIR/pause.env" ] || return 0
   local last="$DIR/last.env" serial version sha
@@ -1227,6 +1263,9 @@ catchup_start() {
   fleet_servers || return 0
   local eligible prior extra=
   eligible=$(candidates "$1") || return 0
+  if [ "$(kv "$DIR/last.env" PACED)" = 1 ]; then
+    eligible=$(paced_due "$(kv "$DIR/last.env" SLOTS)" <<<"$eligible") || return 0
+  fi
   prior=$(attempted "$2") || return 0
   ids=$(grep -vxF -f <(echo "$prior") <<<"$eligible" || true)
   # --instance 对整批生效，错峰实例不能和首次下发的服务器混在一批。
@@ -1584,6 +1623,14 @@ cmd_drive() {
     daytime || return 0
     drive_wave 1 "$DIR/manual-ids"
     return 0
+  fi
+  # 试点检查通过才排普通机器。没到点的交给收轮后的同清单补升，不占着发布锁。
+  if [ "$wave" != 0 ] && [ "$(kv "$DIR/round.env" PACED)" = 1 ]; then
+    local slots
+    slots=$(paced_slots) || { drive_hold '无法计算错峰时间'; return 0; }
+    kv_set "$DIR/round.env" "SLOTS=$slots" || return 1
+    paced_due "$slots" <"$DIR/.targets" >"$DIR/.due" || return 1
+    mv -f -- "$DIR/.due" "$DIR/.targets" || return 1
   fi
   # 没有可升的了、第 4 步检查过了、或夜里第 2 步以后：收轮（夜里不动节点，晚上线的由白天的补升升）
   if [ "$wave" = 4 ] || [ ! -s "$DIR/.targets" ] || { [ "$wave" -ge 2 ] && ! daytime; }; then
@@ -1949,6 +1996,12 @@ cmd_status() {
     [ -z "${TIMER_RESTARTED:-}" ] || echo "GATE_TIMER=restarted"
   fi
   [ ! -f "$DIR/last.env" ] || sed 's/^/LAST_/' "$DIR/last.env"
+  if [ "$(kv "$DIR/last.env" PACED)" = 1 ]; then
+    awk -F= -v t="$(now)" '$1=="SLOTS" {
+      n=split($2,a,","); for(i=1;i<=n;i++) {split(a[i],p,":"); if(p[2]>t) printf "%s%s",(k++ ? "," : "PACED_WAIT="),a[i]}
+      if(k) print ""
+    }' "$DIR/last.env"
+  fi
   [ ! -f "$DIR/pause.env" ] || cat -- "$DIR/pause.env"
   [ ! -s "$DIR/skip.tsv" ] || printf 'SKIP_IDS=%s\n' "$(cut -f1 "$DIR/skip.tsv" | paste -sd, -)"
   [ ! -s "$DIR/skip.tsv" ] || ! awk -F '\t' '$3 == "auto" { f = 1 } END { exit !f }' "$DIR/skip.tsv" \
