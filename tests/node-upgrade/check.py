@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -141,6 +142,50 @@ def ready(i, user):
         return True
     except OSError:
         return False
+
+
+def new_echo(i, user):
+    with connect(i, user) as sock:
+        data = os.urandom(1024)
+        sock.sendall(data)
+        if exact(sock, len(data)) != data:
+            raise ConnectionError('新连接回声内容不符')
+
+
+def sample(i, user, stop):
+    samples = []
+    while not stop.is_set():
+        start = time.monotonic()
+        error = ''
+        try:
+            new_echo(i, user)
+        except OSError as e:
+            error = repr(e)
+        samples.append((start, time.monotonic(), error))
+        stop.wait(.01)
+    return samples
+
+
+def metrics(samples):
+    times = sorted((end - start) * 1000 for start, end, error in samples if not error)
+    result = f'新连 {len(samples)} 次，失败 {len(samples) - len(times)} 次'
+    if times:
+        result += f'，成功 p95 {times[-1-len(times)//20]:.2f} ms，最大 {times[-1]:.2f} ms'
+    return result
+
+
+def verify_samples(i, path, samples, windows):
+    name = f'node-{i}'
+    assert len(samples) >= 2 and len(windows) == len(path) - 1, (name, len(samples), windows)
+    gap = max(b[0] - a[0] for a, b in zip(samples, samples[1:]))
+    print(f'{name} 全程 {metrics(samples)}，最大发起间隔 {gap*1000:.2f} ms')
+    for old, new, (start, end) in zip(path, path[1:], windows):
+        during = [s for s in samples if start <= s[0] < end]
+        print(f'{name} {old}→{new} reload {(end-start)*1000:.2f} ms，{metrics(during)}')
+        assert samples[0][1] < start and during and samples[-1][0] >= end, (name, old, new, '未覆盖交接')
+    failures = [s for s in samples if s[2]]
+    assert not failures, (name, failures[:3])
+    assert gap <= .25, (name, '采样间隔过大', gap)
 
 
 class Flow:
@@ -319,6 +364,19 @@ def main():
     Path('/mnt/clock').mkdir()
     set_clock((int(time.time()) // 86400 - 1) * 86400 + 7200)
     flows = [Flow(i, user) for i in NODES]
+    stop = threading.Event()
+    with ThreadPoolExecutor(max_workers=len(NODES)) as pool:
+        probes = [pool.submit(sample, i, user, stop) for i in NODES]
+        try:
+            upgrade(hosts, user, flows)
+        finally:
+            stop.set()
+    for i, path, probe in zip(NODES, ('ABC', 'ABC', 'AC'), probes):
+        lines = Path(f'/mnt/node-{i}/reload-times').read_text().splitlines()
+        verify_samples(i, path, probe.result(), [tuple(map(float, line.split())) for line in lines])
+
+
+def upgrade(hosts, user, flows):
     Path('/mnt/node-1/delay-install').touch()
     apply = publish([f'node-{i}' for i in NODES])
     observe(user, flows, 'manual', (1, 2))

@@ -24,6 +24,29 @@ class ObserverTest(unittest.TestCase):
             with self.subTest(fault=fault), self.assertRaises(AssertionError):
                 check.check_tasks(records, paths, hashes)
 
+    @patch('builtins.print')
+    def test_new_connection_coverage(self, output):
+        samples = [(t, t + .001, '') for t in (1, 1.01, 1.02, 1.03)]
+        window = [(1.005, 1.025)]
+        check.verify_samples(1, 'AB', samples, window)
+        self.assertIn('新连 2 次，失败 0 次', output.call_args.args[0])
+        for fault, records, windows in [
+            ('漏记交接', samples, []),
+            ('窗口内没有发起', samples[:1] + samples[-1:], window),
+            ('采样停顿', samples + [(2, 2.001, '')], window),
+            ('失败后恢复', samples[:1] + [(1.01, 1.011, 'reset')] + samples[2:], window),
+        ]:
+            with self.subTest(fault=fault), self.assertRaises(AssertionError):
+                check.verify_samples(1, 'AB', records, windows)
+
+    def test_bad_new_echo(self):
+        client, peer = socket.socketpair()
+        with client, peer, patch.object(check, 'connect', return_value=client) as connect:
+            peer.sendall(bytes(1024))
+            with self.assertRaisesRegex(ConnectionError, '新连接'):
+                check.new_echo(1, None)
+            connect.assert_called_once()
+
     def test_interrupted_stream(self):
         client, peer = socket.socketpair()
         with client, peer, patch.object(check, 'connect', return_value=client) as connect:
