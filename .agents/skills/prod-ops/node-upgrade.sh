@@ -170,7 +170,7 @@ revert_channel() { # <服务器 id> <目标摘要>
   if [ "$(jq -r --arg id "$id" '.results[] | select(.server_id == $id) | .ok' <<<"$HTTP_BODY")" != true ]; then
     reason="$(jq -r --arg id "$id" '.results[] | select(.server_id == $id) | .reason // "unknown"' <<<"$HTTP_BODY")"
     case "$reason" in
-      no_revert_support|not_connected) say "$name：经通道退不了（$reason），改上节点机"; return 1 ;;
+      no_revert_support) say "$name：经通道退不了（$reason），改上节点机"; return 1 ;;
       *) die "$name：面板拒绝退回（$reason），先核实各机器自检，不登录节点机强退" 3 ;;
     esac
   fi
@@ -201,7 +201,7 @@ revert_channel() { # <服务器 id> <目标摘要>
     die "$name：主机器已经通道退回，但这台服务器 ${total:-?} 台机器里只有 $ok 台退回成功（见上表；没有任务的是没连着或没有可退的）。不要再登录节点机装回 .prev（主机器的 .prev 已是刚换下的新版）：其余几台经 Komari 或按 RUNBOOK 17.3 逐台处理，告诉 xiaobai" 3
   fi
   case "$main" in
-    "failed|apply_failed" | "failed|not_connected")
+    "failed|apply_failed")
       say "$name：主机器没经通道退回（${main:-没有任务}），改上节点机装回主机器"
       [ "$ok" = 0 ] || say "注意：这台服务器另有 $ok 台已经通道退回，不用再处理"
       return 1 ;;

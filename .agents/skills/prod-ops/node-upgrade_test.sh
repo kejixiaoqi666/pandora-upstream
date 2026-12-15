@@ -304,6 +304,8 @@ k2 "旧进程仍在：不经 SSH 强退" 3 no '"revert": "refuse", "reason": "dr
 k2 "自检过期：不经 SSH 强退" 3 no '"revert": "refuse", "reason": "preflight_unknown"'
 k2 "副本不符：不经 SSH 强退" 3 no '"revert": "refuse", "reason": "backup_invalid"'
 k2 "只有副机退回：不强退主机" 3 no '"revert": "ok", "machines": 2, "revert_rows": ["false|succeeded|-"]'
+k2 "主机排空、副机换流：不按失联重启主机" 3 no '"revert": "refuse", "machines": 2, "reason": "not_connected"'
+k2 "主机换流、副机已退：不按失联重启主机" 3 no '"revert": "ok", "machines": 2, "revert_rows": ["true|failed|not_connected", "false|succeeded|-"]'
 k2 "主机器被拒（没有 .prev 等）：改上节点机" 0 yes '"revert": "apply_failed", "revert_rows": ["true|failed|apply_failed"]'
 k2 "退回后旧版没连上：交人" 3 no '"revert": "timeout", "revert_rows": ["true|rolled_back|confirm_timeout"]'
 k2 "主机器退回了、另一台没建上任务：交人" 3 no '"revert": "ok", "machines": 2, "revert_rows": ["true|succeeded|-"]'
