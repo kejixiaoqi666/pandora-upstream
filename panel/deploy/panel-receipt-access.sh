@@ -50,7 +50,7 @@ touch "$home/managed"
 if [[ ! -e $root/result-key ]]; then
   ssh-keygen -q -t ed25519 -N '' -C receipt -f "$root/result-key"
 fi
-install -m 0700 "$here/panel-result.sh" "$home/sign"
+install -m 0755 "$here/panel-result.sh" "$home/sign"
 install -m 0700 "$0" "$home/manage"
 printf '%s\n' '[Service]' Type=oneshot "ExecStart=$home/manage publish" NoNewPrivileges=yes PrivateNetwork=yes >"$unit.service"
 printf '%s\n' '[Timer]' OnActiveSec=15s OnUnitActiveSec=60s '[Install]' WantedBy=timers.target >"$unit.timer"
@@ -58,6 +58,6 @@ chmod 0644 "$unit.service" "$unit.timer"
 systemctl daemon-reload
 systemctl start pandora-receipt.service
 systemctl enable --now pandora-receipt.timer
-printf 'restrict,command="/usr/bin/cat %s/result" %s %s\n' "$home" "$kind" "$key" >"$auth.new"
+printf 'restrict,command="%s/sign read" %s %s\n' "$home" "$kind" "$key" >"$auth.new"
 chmod 0644 "$auth.new"
 mv -T "$auth.new" "$auth"

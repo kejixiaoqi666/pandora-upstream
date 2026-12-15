@@ -4,6 +4,9 @@ set -euo pipefail
 root=/var/lib/pandora-panel-pull
 results=/var/lib/pandora-upgrade/results
 release=/opt/pandora/release.env
+if [[ ${1:-} == read ]]; then
+  cached=$(cat "$(dirname "$0")/result")
+fi
 row=$(tail -1 "$root/events")
 IFS=$'\t' read -r v from unit stage at extra <<<"$row"
 [[ $v =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -30,6 +33,13 @@ case $stage:$status in
   failed:rolled-back|monitor:rolled-back|failed:failed) [[ $current == "$from" ]] ;;
   *) echo '没有可自动确认的结局' >&2; exit 1 ;;
 esac
+if [[ ${1:-} == read ]]; then
+  # 定时器停掉或尚未重签时，按当前实装、原单元及后台结局拒绝旧缓存。
+  read -r _ _ old target _ _ original phase outcome <<<"$cached"
+  [[ $old == "$from" && $target == "$v" && $original == "$unit" && $phase == "$stage" && $outcome == "$status" ]]
+  printf '%s\n' "$cached"
+  exit 0
+fi
 claim=refs/tags/prod-claim/$v-1
 sha=$(git -C "$root/repo" rev-parse --verify "$claim^{commit}")
 oid=$(git -C "$root/repo" rev-parse --verify "$claim")

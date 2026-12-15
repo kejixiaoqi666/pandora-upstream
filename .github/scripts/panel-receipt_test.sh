@@ -28,6 +28,8 @@ printf 'unit=%s\naction=install\nfrom=v1.2.2\nto=%s\nresult=ok\n' "$unit" "$v" >
 receive() (cd receiver; bash "$here/panel-receipt.sh")
 reject() { if "$@"; then echo '应拒绝' >&2; exit 1; fi; }
 bash sign >receipt
+cp receipt result
+bash sign read | cmp - receipt
 sed '1s/ok/failed/' receipt | reject receive
 PANEL_CLAIM_PUB=$PANEL_RESULT_PUB reject receive <receipt
 sed -i 's/010203/010204/' "results/$unit"
@@ -45,6 +47,7 @@ sed 's/action=install/action=monitor/;s/result=ok/result=paused/;s/Z$/Z-monitor/
 reject bash sign
 sed -i 's/paused/rolled-back/' "results/$unit-monitor"
 echo PANDORA_RELEASE_VERSION=v1.2.2 >release
+reject bash sign read
 bash sign | receive
 [[ $(git -C upstream rev-parse "prod-failed/$v^{commit}") == "$sha" && $(git -C upstream rev-parse "prod/$v") == "$id" ]]
 sed -i 's/action=install/action=upgrade/' "results/$unit"
