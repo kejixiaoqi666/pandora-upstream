@@ -240,17 +240,37 @@ print_round() {
   fi
   [ -z "${R[FAILED_SERIALS]:-}" ] || say "失败过的节点端发版序号：${R[FAILED_SERIALS]}"
   local result=失败
-  if [ "${R[HIST_RESULT]:-}" = ok ]; then result=成功
+  if [ "${R[HIST_RESULT]:-}" = ok ]; then
+    result=成功
+    if [ "${R[HIST_KIND]:-}" = manual ] && [ -n "${R[HIST_UNVERIFIED]:-}" ]; then result=部分完成; fi
   elif [[ ${R[HIST_WHY]:-} == 主动结束（* ]]; then result=主动结束; fi
   [ -z "${R[HIST_ENDED]:-}" ] || printf '最近一次收轮：%s %s，%s，%s 台，%s%s\n' "$(kind_name "${R[HIST_KIND]}")" \
     "${R[HIST_VERSION]}" "$result" "$(tr ',' '\n' <<<"${R[HIST_IDS]:-}" | grep -c . || true)" \
     "$(bj "${R[HIST_ENDED]}")" "${R[HIST_WHY]:+（${R[HIST_WHY]}）}"
-  [ -z "${R[UNVERIFIED]:-}" ] || say "本轮真连未核验：$(names_of "${R[UNVERIFIED]}")"
-  [ -z "${R[HIST_UNVERIFIED]:-}" ] || say "上轮真连未核验：$(names_of "${R[HIST_UNVERIFIED]}")"
+  print_unverified 本轮
+  print_unverified 上轮 HIST_
   if [ -n "${R[HIST_ENDED]:-}" ] && [ -n "${R[HIST_STILL_NEW]+x}" ]; then
     local cnt; cnt() { case "$1" in '?') echo '读不出' ;; '') echo 0 ;; *) tr ',' '\n' <<<"$1" | grep -c . ;; esac; }
     say "  收轮时：实际升了 $(cnt "${R[HIST_INSTALLED]:-}") 台，还在新版 $(cnt "${R[HIST_STILL_NEW]}") 台，退回了 $(cnt "${R[HIST_REVERTED]:-}") 台$([ -z "${R[HIST_REVERTED]:-}" ] || [ "${R[HIST_REVERTED]}" = '?' ] || echo "（$(names_of "${R[HIST_REVERTED]}")）")，没升 $(cnt "${R[HIST_NOT_UPGRADED]:-}") 台"
   fi
+}
+
+print_unverified() {
+  local prefix=${2:-} id waiting='' unchecked=''
+  [ -n "${R[${prefix}UNVERIFIED]:-}" ] || return 0
+  for id in $(tr ',' ' ' <<<"${R[${prefix}UNVERIFIED]}"); do
+    # 升前没进批次的和升后尚未核验的分开列。收轮后用没升名单核对。
+    if [ "${R[${prefix}KIND]:-}" = manual ] && {
+      { [ -z "$prefix" ] && [[ ,${R[WAVE1_IDS]:-}, != *",$id,"* ]]; } ||
+      { [ -n "$prefix" ] && [[ ,${R[HIST_NOT_UPGRADED]:-}, == *",$id,"* ]]; }
+    }; then
+      waiting+="${waiting:+,}$id"
+    else
+      unchecked+="${unchecked:+,}$id"
+    fi
+  done
+  [ -z "$waiting" ] || say "${1}升前真连失败或缺样，未下发：$(names_of "$waiting")。本次点名不自动补升。"
+  [ -z "$unchecked" ] || say "${1}真连未核验：$(names_of "$unchecked")"
 }
 
 cmd_status() {
@@ -351,7 +371,7 @@ plan_nodes() {
   [ "$serial_fails" = 0 ] || RISKS+=("这个节点端（发版序号 $MAN_SERIAL）失败过 $serial_fails 次：人点的名照升")
   same="$(awk -F '\t' -v v="$MAN_VER" -v s="$MAN_SERIAL" '$4 != v && $4 != "-" { print $4 }' <<<"$SERVERS" | sort -u | paste -sd'、' -)"
   [ -z "$same" ] || RISKS+=("升完后节点端版本并存：点名的这几台 $MAN_VER，其余还有 $same")
-  RISKS+=("一步下发这 $(grep -c . <<<"$ids") 台，等每台结局（至多 20 分钟），没升成的节点自己装回旧版")
+  RISKS+=("分批下发，升前真连失败或缺样的暂不发。等安装结果（至多 20 分钟），没升成的节点自己装回旧版")
   local after='只升点名的服务器，不授权补升，不扩大到其余服务器'
   if [ -n "$hold_rest" ]; then after+='；开轮时暂停放量和补升'
   elif [ -n "${R[PAUSE_AT]:-}" ]; then after+='；保留现有暂停'
@@ -531,8 +551,15 @@ apply_nodes() {
     6) sed -i '/^APPLIED=/d' "$p"; say "结论：面板升级或回滚正在跑，什么都没动：一分钟后再 apply"; exit 4 ;;
     *) die "点名升级没开成（node-round.sh manual 退出码 $rc，原因见上）" ;;
   esac
-  say "已交给面板机：下一分钟下发 $(names_of "$ids")，等每台的结局"
+  say "已交给面板机：下一分钟开始检查 $(names_of "$ids")，分批下发给通过检查的服务器"
   wait_manual "$ids"
+  local prefix=''
+  if [ "${R[KIND]:-}" != manual ] || [ "${R[MANUAL_IDS]:-}" != "$ids" ]; then
+    [ "${R[HIST_KIND]:-}" = manual ] && [ "${R[HIST_IDS]:-}" = "$ids" ] && [ "${R[HIST_RESULT]:-}" = ok ] \
+      || die '未确认这次点名升级完成，请用 prod-upgrade.sh status 核对' 3
+    prefix=HIST_
+  fi
+  print_unverified 本次 "$prefix"
   if [ "${R[ROUND]:-}" = active ] && { [ -n "${R[HOLD_WHY]:-}" ] || [ "${R[GATE_VERDICT]:-}" = bad ] || [ "${R[GATE_VERDICT]:-}" = hold ]; }; then
     say "问题：${R[GATE_PROBLEMS]:-${R[HOLD_WHY]:-}}"
     say "结论：有服务器没升成或健康闸不健康，面板机已暂停；照 prod-ops「节点在线升级」复核：机器、线路的问题 round-resume --note '不归开发：<现象>'，版本的错 round-stop"
@@ -541,6 +568,7 @@ apply_nodes() {
   if [ "${R[ROUND]:-}" = active ] && [ -z "${R[WAVE1_DONE]:-}" ]; then
     say "结论：等了 $((wait_max / 60)) 分钟还没全部有结局，面板机照等：prod-upgrade.sh status 看"; exit 3
   fi
+  if [ -n "${R[${prefix}UNVERIFIED]:-}" ]; then say '结论：点名升级未全部完成，请用 prod-upgrade.sh status 查看后续检查。'; exit 3; fi
   say "结论：点名的服务器已升级，逐台结果见上"
   exit 0
 }

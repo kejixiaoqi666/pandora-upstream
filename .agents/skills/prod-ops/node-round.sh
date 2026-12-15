@@ -41,7 +41,7 @@
 #   revert.tsv、revert-probe.tsv、revert-log.tsv 待恢复清单（见下面「定向退回与待恢复清单」）
 #   manual-ids   点名升级的服务器；history.tsv 一轮一行：收轮 开轮 auto|manual 版本 序号 ok|failed 线程 服务器 原因（留 200 行）
 #   round.env    KIND（auto|manual|catchup，旧版开的没有，按 auto）VERSION SERIAL STARTED THREAD RETRY WAVE WAVE<n>_AT WAVE<n>_DONE GREEN BAD_IDS HOLD_IDS HOLD_SAMPLE HOLD_PANEL HOLD_LOST
-#                HOLD_WAVE HOLD_WHY EXEMPT UNVERIFIED（升完 6 分钟还没有真连结果、没拦收轮的服务器）（时间都是 epoch 秒；THREAD=auto 是面板机自己开的）
+#                HOLD_WAVE HOLD_WHY EXEMPT UNVERIFIED（点名时升前未通过的，或后续步升完 6 分钟仍缺真连结果的）（时间都是 epoch 秒；THREAD=auto 是面板机自己开的）
 #   sent<n>.tsv  第 n 步每台的下发结果：id sent|skip|no:<原因码>（后写的算数；resume 给推进暂停的那几台补 skip）
 #   last.env     上一次全量收 ok 的轮次：VERSION SERIAL ENDED MANIFEST_SHA（没有摘要的旧记录不授权补升）
 #   pilot-ids    固定试点，一行一个服务器 id（node-upgrade.sh 照运维项目的 NODE_PILOT_IDS 写）
@@ -267,7 +267,10 @@ probe_ask() {
 }
 # probe_fetch：探测站最近的结果，一行一个「名字 Tab epoch Tab ok|fail」；拿不到就是空（这一项不判）
 probe_fetch() {
-  if [ -n "$SB" ]; then [ -z "${NODE_ROUND_PROBE_DIR:-}" ] || cat -- "$NODE_ROUND_PROBE_DIR/nodes.tsv" 2>/dev/null || true; return 0; fi
+  if [ -n "$SB" ]; then
+    [ -n "${NODE_ROUND_PROBE_DIR:-}" ] && [ -e "$NODE_ROUND_PROBE_DIR/nodes.tsv" ] || return 0
+    cat -- "$NODE_ROUND_PROBE_DIR/nodes.tsv" 2>/dev/null; return $?
+  fi
   local url; url="$(probe_base)"
   [ -n "$url" ] || return 0
   case "$url" in *[\"\\]* | *[[:cntrl:]]*) return 0 ;; esac
@@ -744,7 +747,7 @@ open_round() {
 }
 
 cmd_wave() {
-  local n="${1:-}" ids t points
+  local n="${1:-}" ids t points missing=''
   [[ "$n" =~ ^[1234]$ ]] || die "只有第 1、2、3、4 步" 64
   ids="$(grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || true)"
   [ -n "$ids" ] || die "没有读到服务器 id" 64
@@ -761,7 +764,12 @@ cmd_wave() {
   : >"$DIR/.before-missing"
   probe_before "$n" "$t" "$ids" || die "升前探测基线查询失败" 8
   if [ -n "$(probe_base)" ] && [ -s "$DIR/.before-missing" ]; then
-    die "升前真连样本不足，每台至少一条成功且可测节点应全部通过" 8
+    # 点名只开一步。保留原名单作收轮对账，只把本次整机通过的写进 wave，不加入自动排除和补升。
+    if [ "$(kv "$DIR/round.env" KIND)" = manual ]; then
+      missing="$(grep -xF -f "$DIR/.before-missing" <<<"$ids" | paste -sd, -)" || die "读不出升前缺样名单" 8
+      ids="$(awk 'FILENAME == ARGV[1] { miss[$1]=1; next } !($1 in miss)' "$DIR/.before-missing" - <<<"$ids")" || die "读不出升前缺样名单" 8
+    fi
+    [ -n "$missing" ] && [ -n "$ids" ] || die "升前真连样本不足，每台至少一条成功且可测节点应全部通过" 8
   fi
   printf '%s\n' "$ids" >"$DIR/wave$n"
   recent $((t - 1800)) "$t" | awk -F '\t' '
@@ -775,7 +783,7 @@ cmd_wave() {
     END { for (id in seen) printf "%s\t%s\t%s\t%s\t%s\t%s\n", id, run[id],
             (nu[id] ? u[id] / nu[id] : "-"), (nk[id] ? k[id] / nk[id] : "-"), (nx[id] ? x[id] / nx[id] : "-"), mach[id] }
   ' >"$DIR/base$n.tsv"
-  kv_set "$DIR/round.env" "WAVE=$n" "WAVE${n}_AT=$t" "WAVE${n}_SENT=" "WAVE${n}_DONE=" GREEN=0
+  kv_set "$DIR/round.env" "WAVE=$n" "WAVE${n}_AT=$t" "WAVE${n}_SENT=" "WAVE${n}_DONE=" GREEN=0 ${missing:+"UNVERIFIED=$missing"}
   [ ! -f "$DIR/gate.env" ] || kv_set "$DIR/gate.env" DUE_AT= GREEN=0
   echo "第 $n 步：$(printf '%s\n' "$ids" | wc -l) 台，基线 $points 个取样点"
 }
@@ -1038,6 +1046,9 @@ finish_round() {
   if [ "$how" = failed ]; then record_failure "$why"; fi
   [ -n "$outcome" ] || outcome="$(round_outcome)"
   unverified="$(kv "$DIR/round.env" UNVERIFIED)"
+  if [ -n "$unverified" ] && [ "$(kv "$DIR/round.env" KIND)" = manual ] && [ "$how" = ok ]; then
+    why="点名未全部完成，仅已下发的服务器通过检查${why:+；$why}"
+  fi
   # 仅缺样时追加第 14 列，保留原有列号。
   [ -z "$unverified" ] || outcome+=$'\t'"$unverified"
   # 历史先完整写到临时文件。主动收轮在改名后、删轮前中断，重试保留原记录和时刻。
@@ -1451,7 +1462,7 @@ drive_wave() {
     return 0
   fi
   streak_clear PROBE
-  echo "推进：第 $n 步：$(names <"$f")"
+  echo "推进：第 $n 步：$(names <"$DIR/wave$n")"
   drive_send "$n" || true
 }
 
