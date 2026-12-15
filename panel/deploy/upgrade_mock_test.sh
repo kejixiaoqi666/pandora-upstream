@@ -29,8 +29,13 @@
 #       30 持续的报错暴增（新消息散在多个秒里）、节点在线少 20% 以上：观察窗口里自动回滚；一两秒的爆发、起来后宽限期里的、
 #          发布前就有的消息变多不算
 set -euo pipefail
+lib="$(cd "$(dirname "$0")" && pwd -P)/upgrade_mock_lib.sh"
+dist_tight() { [ "$(stat -c %a "$SB/opt/pandora/pdnd-dist")" = 755 ] && ! find "$SB/opt/pandora/pdnd-dist" -type f ! -perm 0644 | grep -q .; }
+
+# 各组在自己的子进程里建沙箱、注册清理钩子。共享发布包的场景留在同一组。
+(
 # shellcheck source=upgrade_mock_lib.sh
-source "$(cd "$(dirname "$0")" && pwd -P)/upgrade_mock_lib.sh"
+source "$lib"
 
 # 1. 正常升级：先备份再停服务，迁移 3 → 5，文件换成新版，留快照与历史
 reset
@@ -42,7 +47,6 @@ grep -q 'v2.0.0' "$SB/opt/pandora/deploy/error-groups.sh" && [ "$(stat -c %a "$S
   || fail '1: 新加进发布包的 error-groups.sh 没装上'
 [ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] || fail "1: 程序或迁移不对 bin=$(bin_max) db=$(db_top)"
 [ -f "$SB/opt/pandora/pdnd-dist/manifest-v2.0.0" ] && [ ! -f "$SB/opt/pandora/pdnd-dist/manifest-v1.0.0" ] || fail '1: pdnd-dist 没整体换掉'
-dist_tight() { [ "$(stat -c %a "$SB/opt/pandora/pdnd-dist")" = 755 ] && ! find "$SB/opt/pandora/pdnd-dist" -type f ! -perm 0644 | grep -q .; }
 dist_tight || fail '1: pdnd-dist 没收紧到 0755 / 0644'
 grep -q 'v2.0.0' "$SB/opt/pandora/deploy/configure-app-role.sql" || fail '1: 收权限脚本没换'
 [ "$(cat "$SB/opt/pandora/deploy/update-geoip.sh")" = only-on-host ] || fail '1: 不在发布包里的主机文件不该动'
@@ -171,6 +175,12 @@ done
 [ "$(ls "$SB/var/lib/pandora-upgrade/snapshots" | wc -l)" = 3 ] || fail "10: 快照个数 $(ls "$SB/var/lib/pandora-upgrade/snapshots" | wc -l)"
 run bash "$UP" status || fail '10: status 应成功'
 grep -q '迁移：7' "$T/out" || fail '10: status 应显示迁移 7'
+) &
+upgrade_pid=$!
+
+(
+# shellcheck source=upgrade_mock_lib.sh
+source "$lib"
 
 # 11. 新包改了 pandora-serve.service、多了一份 geoip：拒绝并列出这两个文件，什么都不动、不备份
 reset
@@ -312,6 +322,13 @@ rm -f "$SB/var/lib/pandora-upgrade/journal"
 if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '18: 安装中时 rollback 应拒绝'; fi
 grep -q '安装记录是「安装中」' "$T/out" && grep -q 'upgrade.sh install v1.0.0' "$T/out" || fail '18: 应说明安装中并给出回到 v1 的 install 命令'
 [ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] && [ -f "$T/running" ] && ! grep -qx stop "$T/order.log" || fail '18: 不该动'
+
+) &
+install_pid=$!
+
+(
+# shellcheck source=upgrade_mock_lib.sh
+source "$lib"
 
 # 19–23 迁移对账（RUNBOOK 第 23 章）。nothing_done <用例>：没停服、没备份
 nothing_done() {
@@ -604,6 +621,12 @@ done
 run "$NONGINX" PANDORA_SKIP_NGINX=0 PANDORA_UPGRADE_TREE="$T/v1old" bash "$UP" install || fail '26c: 定了 0 时不认开关的旧版应照常 install'
 [ "$(tail -n 1 "$T/install-env.log")" = skip=0 ] || fail "26c: 应把 0 交给旧版 install.sh：$(tail -n 1 "$T/install-env.log")"
 run PANDORA_UPGRADE_TREE="$T/v1old" bash "$UP" install || fail '26c: 有 nginx、没定时不认开关的旧版应照常 install'
+) &
+migration_pid=$!
+
+(
+# shellcheck source=upgrade_mock_lib.sh
+source "$lib"
 
 # 27. 只换程序的回滚（RUNBOOK 第 10 章）
 reset
@@ -773,4 +796,13 @@ sig "$T/v2" || fail "30b: 两类交替出现不该判：$(grep '连续' "$T/out"
 grep -q '登录接口回 5xx 或连不上（这一类连续 1 次）' "$T/out" && grep -q '少了 20% 以上.*（这一类连续 1 次）' "$T/out" \
   && [ "$(bin_max)" = 5 ] || fail '30b: 两类都应各记一次、新版留着'
 
+) &
+rollback_pid=$!
+
+# 即使一组失败也等其余组收尾，不能让最后一组的成功盖掉前面的失败。
+result=0
+for pid in "$upgrade_pid" "$install_pid" "$migration_pid" "$rollback_pid"; do
+  wait "$pid" || result=1
+done
+if (( result )); then exit 1; fi
 printf 'upgrade mock: PASS\n'

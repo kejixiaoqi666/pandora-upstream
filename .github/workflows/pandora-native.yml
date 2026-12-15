@@ -312,8 +312,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # ARM64 runner 少、排队长，不跟 x64 拆那么细：kernel 两片、其余包一片（.github/scripts/pdnd-race-shard.sh）
-        shard: [kernel-1of2, kernel-2of2, rest-1of1]
+        # kernel 与 x64 同分三片，其余包仍合跑，少占一台 ARM64 runner。
+        shard: [kernel-1of3, kernel-2of3, kernel-3of3, rest-1of1]
     defaults:
       run:
         shell: bash

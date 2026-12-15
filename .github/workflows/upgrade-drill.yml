@@ -68,6 +68,14 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
+          cache: false
+      # 与 panel-newstack 的面板编译参数相同，复用依赖缓存。六个演练版本仍从当前提交构建。
+      - uses: ./.github/actions/go-cache
+        with:
+          name: panel-build
+          files: |
+            panel/go.sum
+            pdnd/go.sum
       - name: Build the drill versions from this commit
         run: bash panel/deploy/upgrade-rollback_real_test.sh build "$RUNNER_TEMP/drill"
       - name: Download the latest published release (what production runs)
