@@ -653,4 +653,54 @@ wait_sample <<<'node:fixture'
 git tag prod-failed/x12 x12; git push -q origin prod-failed/x12
 [ -z "$(rs samples)" ]
 echo 'PASS 仅新任务可等样本，核验更新和回滚后旧提醒失效'
+
+# 原线程不再运行。只从远端历史重建交付清单，由新负责人接手。
+task=$(cm receipts panel/internal/x/t.go "$(T a1)")
+git tag x13; git tag -am handoff prod-start/x13 x13
+git push -q origin dev x13 prod-start/x13
+rs follow "$task"
+rs track "$task" "$(T e9)" 接手
+git clone -q -b dev "$W/origin.git" "$W/recovered"
+cd "$W/recovered"
+ledger() { rs panel-receipts | grep -F " ${task:0:12} "; }
+# 面板已认领且本机成功，值班关闭时 ok 和 stuck 都未入队。远端只有交接和认领。
+git tag -am 'panel-pull-v1 test/pandora x12 x13' prod-claim/x13-1 x13
+git push -q origin prod-claim/x13-1
+before=$(git ls-remote --refs origin)
+[ "$(ledger)" = "x13 ${task:0:12} unknown missing pending" ]
+[ "$(ledger)" = "x13 ${task:0:12} unknown missing pending" ]
+empty_queue
+[ "$before" = "$(git ls-remote --refs origin)" ]
+git tag -am ok prod/x13 x13; git push -q origin prod/x13
+[ "$(ledger)" = "x13 ${task:0:12} online missing pending" ]
+rs verified "$task" panel x13 no-traffic "$(T e9)" 待样本 sample <<<task:notify:scan
+row=$(rs samples); id=${row%%.*}
+[ "$(rs samples "$id")" = "x13 ${task:0:12} panel sample.$id $(T e9)" ]
+if rs verified "$task" panel x13 ok "$(T a1)" 迟到; then exit 1; fi
+[ "$(ledger)" = "x13 ${task:0:12} online received no-traffic" ]
+rs verified "$task" panel x13 ok "$(T e9)" 真实样本
+rs verified "$task" panel x13 ok "$(T e9)" 真实样本
+if rs verified "$task" panel x13 no-traffic "$(T e9)" 迟到的无样本; then exit 1; fi
+[ "$(ledger)" = "x13 ${task:0:12} online received ok" ]
+[ -z "$(rs samples)" ]
+git tag prod-failed/x13 x13; git push -q origin prod-failed/x13
+[ "$(ledger)" = "x13 ${task:0:12} failed invalid pending" ]
+git tag x14; git tag -am ok prod/x14 x14; git push -q origin x14 prod/x14
+[ "$(ledger)" = "x14 ${task:0:12} online missing pending" ]
+git tag x15; git tag -am ok prod/x15 x15; git push -q origin x15 prod/x15
+rs verified "$task" panel x15 no-traffic "$(T e9)" 仍缺样本 sample <<<task:notify:scan
+row=$(rs samples)
+local_ok="checked/${task:0:12}/panel/x15/2-ok"
+git tag -am "ok $(T e9)" "$local_ok" "$task"
+if [ "$(ledger)" != "x15 ${task:0:12} online received no-traffic" ] || [ "$(rs samples)" != "$row" ]; then echo 'FAIL 本地未推回执污染清单'; FAILED=1; fi
+git tag -d "$local_ok"
+if rs verified "$task" panel x14 collect-failed "$(T e9)" 旧版采集失败; then echo 'FAIL 旧版采集失败覆盖新回执'; FAILED=1; fi
+if rs verified "$task" panel x14 ok "$(T e9)" 旧版通过; then exit 1; fi
+# 模拟仍在用旧客户端的迟到写入。
+stale="checked/${task:0:12}/panel/x14/3-ok"
+GIT_COMMITTER_DATE="$(ago -60)" git tag -am "ok $(T e9)" "$stale" "$task"
+git push -q origin "$stale"
+[ "$(rs samples)" = "$row" ]
+[ "$(ledger)" = "x15 ${task:0:12} online received no-traffic" ]
+echo 'PASS 归档后重建，交接不算上线，回执不算通过，拒绝旧负责人，回滚撤销通过'
 exit "$FAILED"

@@ -590,8 +590,14 @@ objects_of() {
 
 # <提交全号> <对象> → 按登记时间取结果。只有更晚的有效 ok 能解除已确认的故障。
 check_state() {
-  local records time record version last='' bug='' bug_time=0
+  local records time record version='' last='' bug='' bug_time=0 bug_version=''
   records="$(git for-each-ref --sort=version:refname --sort=creatordate --format='%(creatordate:unix) %(refname:strip=5)' "refs/tags/checked/${1:0:12}/$2/")" || return 1
+  if [[ $2 == panel && -n $records ]] && git show-ref --verify --quiet "refs/tags/follow/${1:0:12}"; then
+    # 迟到的旧客户端也不能用普通回执覆盖新版。故障仍按时间保留。
+    local newest
+    newest=$(awk -F'[ /]' '{print $2}' <<<"$records" | sort -V | tail -1) || return 1
+    records=$(awk -F'[ /]' -v v="$newest" '$2==v || $3 ~ /-bug$/' <<<"$records") || return 1
+  fi
   while read -r time record; do
     [ -n "$record" ] || continue
     version=${record%/*}
@@ -602,12 +608,16 @@ check_state() {
     last=${record##*/}
     last=${last#*-}
     case "$last" in
-      severe-bug) bug=$last; bug_time=$time ;;
-      minor-bug) bug=${bug:-$last}; bug_time=$time ;;
+      severe-bug) bug=$last; bug_time=$time; bug_version=$version ;;
+      minor-bug) if [ -z "$bug" ]; then bug=$last; bug_version=$version; fi; bug_time=$time ;;
       ok) if (( time > bug_time )); then bug=''; fi ;;
     esac
   done <<<"$records"
   printf '%s' "${bug:-$last}"
+  if [ "${3:-}" = with-version ]; then
+    if [ -n "$bug" ]; then version=$bug_version; fi
+    printf ' %s' "$version"
+  fi
 }
 
 # 旧记法：有跟进线程在一个含这个提交的生产版本上记过 checked/<版本>/<线程>
@@ -679,6 +689,7 @@ gaps_for() {
 unverified() {
   local found=0
   fetch || die "取不到 origin 的标签"
+  read_snapshot
   local gaps
   gaps=$(gaps_for panel && gaps_for pdnd) || die '算核验缺口时出错'
   if [ -n "$gaps" ]; then echo "$gaps"; found=1; fi
@@ -687,7 +698,6 @@ unverified() {
   if [ "${GITHUB_WORKFLOW:-}" = 'Release watch' ]; then
     local jobs key
     shopt -s inherit_errexit
-    delivery_snapshot
     jobs=$(pending)
     if [ -n "$jobs" ]; then
       key=$(printf '%s\n' "$jobs" "$gaps" | git hash-object --stdin)
@@ -821,14 +831,19 @@ sample_waits() {
   rollbacks=$(git tag -l 'prod-failed/*')
   rows=$(git for-each-ref --sort=version:refname --sort=creatordate \
     --format='%(refname:strip=3) %(objectname) %(creatordate:unix) %(contents:subject)' refs/tags/checked/ |
-    awk -F/ 'NF>=4 {latest[$1 FS $2]=$0} END {for (i in latest) print latest[i]}' | sort)
+    awk -F/ 'NF>=4 {latest[$1 FS $2 FS ($2=="panel" ? $3 : "")]=$0} END {for (i in latest) print latest[i]}' | sort)
   while read -r ref id at result owner key rest; do
     [[ $result == no-traffic && $key =~ ^sample-[0-9a-f]{16}$ && $at =~ ^[0-9]{10}$ ]] || continue
     IFS=/ read -r short obj ver _ <<<"$ref"
     [[ $short =~ ^[0-9a-f]{12}$ && $obj =~ ^(panel|pdnd)$ && $ver =~ ^[a-zA-Z0-9.]{1,40}$ ]] || continue
     grep -Fxq "follow/$short" <<<"$delivery_refs" || continue
-    failed=''; if [ "$obj" = panel ]; then failed=$rollbacks; fi
-    [ "$(check_state "$short" "$obj")" = no-traffic ] || continue
+    failed=''
+    if [ "$obj" = panel ]; then
+      failed=$rollbacks
+      [ "$(check_state "$short" panel with-version)" = "no-traffic $ver" ] || continue
+    else
+      [ "$(check_state "$short" "$obj")" = no-traffic ] || continue
+    fi
     if [ -z "${1:-}" ]; then
       echo "${id:0:16}.${key#sample-}.$at"
     elif [ "${id:0:16}" = "$1" ]; then
@@ -836,6 +851,44 @@ sample_waits() {
       echo "$ver $short $obj sample.$1 ${owner:--}"
     fi
   done <<<"$rows"
+}
+
+# 每条面板跟进只显示一次，版本取实际核验版本，未核验时取首次有效上线。
+# 交接与认领不足以证明上线。待样本单列，不占漏回执队列，也不随原线程消失。
+panel_receipts() {
+  local entries tag c short objects tags failed v first last state
+  failed=$(git tag -l 'prod-failed/*')
+  entries=$(git for-each-ref --format='%(refname:strip=2) %(*objectname)' refs/tags/follow/)
+  while read -r tag c; do
+    [ -n "$tag" ] || continue
+    grep -Fxq "$tag" <<<"$delivery_refs" || continue
+    short=${c:0:12}; [[ $tag == "follow/$short" && $c =~ ^[0-9a-f]{40}$ ]] || die '跟进记录无效'
+    objects=$(objects_of "$c")
+    grep -Fxq panel <<<"$objects" || continue
+    tags=$(git tag --contains "$c" -l 'prod/*' 'prod-start/*' 'prod-failed/*' 'prod-guard/*')
+    first=$(awk -F/ '$1=="prod-failed" {bad[$2]=1} $1=="prod" || $1=="prod-guard" {seen[$2]=1}
+      END {for (v in seen) if (!bad[v]) print v}' <<<"$tags" | sort -V | sed -n '1p')
+    if [ -z "$first" ]; then
+      v=$(awk -F/ 'NF==2 {print $2}' <<<"$tags" | sort -V | tail -1)
+      [[ ${v:--} =~ ^([a-zA-Z0-9.]{1,40}|-)$ ]] || die '交接版本无效'
+      if grep -Fxq "prod-failed/$v" <<<"$failed"; then
+        echo "$v $short failed invalid pending"
+      else
+        echo "${v:--} $short unknown missing pending"
+      fi
+      continue
+    fi
+    [[ $first =~ ^[a-zA-Z0-9.]{1,40}$ ]] || die '生效版本无效'
+    state=$(check_state "$c" panel with-version)
+    last=${state#* }; state=${state%% *}
+    if [ -z "$state" ]; then
+      echo "$first $short online missing pending"
+      continue
+    fi
+    [[ $state =~ ^($CHECK_RESULTS)$ && $last =~ ^[a-zA-Z0-9.]{1,40}$ ]] || die '回执无效'
+    grep -Fxq -e "prod/$last" -e "prod-guard/$last" <<<"$tags" || die '回执缺上线记录'
+    echo "$last $short online received $state"
+  done <<<"$entries"
 }
 
 pending() {
@@ -891,10 +944,25 @@ pending() {
   done <<<"$entries"
 }
 
+# 查询只认 origin 的标签对象。用独立引用库共享已取回的对象，不删除工作区里未推的标签。
+read_snapshot() {
+  local refs objects
+  refs=$(git ls-remote --refs --tags origin)
+  objects=$(git rev-parse --path-format=absolute --git-path objects)
+  snapshot_dir=$(mktemp -d)
+  trap 'rm -rf -- "$snapshot_dir"' EXIT
+  git init -q --bare "$snapshot_dir"
+  export GIT_DIR="$snapshot_dir" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects"
+  awk 'NF {print "create",$2,$1}' <<<"$refs" | git update-ref --stdin
+  delivery_refs=$(git for-each-ref --format='%(refname:strip=2)' refs/tags/follow/ refs/tags/partial/ refs/tags/after/)
+}
+
 delivery() {
   local cmd=$1 c short dep tag rollbacks n jobs
   shopt -s inherit_errexit
-  shift; fetch; delivery_snapshot
+  shift; fetch
+  case "$cmd" in panel-receipts|pending|samples) read_snapshot ;; *) delivery_snapshot ;; esac
+  if [ "$cmd" = panel-receipts ]; then panel_receipts; return; fi
   if [ "$cmd" = samples ]; then
     if [ $# = 0 ]; then sample_waits; return; fi
     [[ $1 =~ ^[0-9a-f]{16}$ ]] || die '等待编号无效'
@@ -936,7 +1004,7 @@ delivery() {
 case "${1:-}" in night | quiet | production-base) ;; *) init_repo ;; esac
 case "${1:-}" in
   production-base) production_base ;;
-  follow|after|partial|pending|samples) delivery "$@" ;;
+  follow|after|partial|pending|samples|panel-receipts) delivery "$@" ;;
   plan) shift; plan "$@" ;;
   version)
     [ $# -eq 2 ] || die "用法：release.sh version <提交>"
@@ -1072,7 +1140,18 @@ thread=$t" || die "推不上 prod-wait/$2-$((n + 1))"
     case "$obj" in
       panel)
         [ -n "$(git tag -l "prod/$ver" "prod-guard/$ver")" ] || die "$ver 没在生产面板上生效过（没有 prod/、prod-guard/）"
-        [ -z "$(git tag -l "prod-failed/$ver")" ] || die "$ver 已失败或回滚，不能登记面板核验" ;;
+        [ -z "$(git tag -l "prod-failed/$ver")" ] || die "$ver 已失败或回滚，不能登记面板核验"
+        if git show-ref --verify --quiet "refs/tags/follow/${sha:0:12}"; then
+          owner=$(verification_owner "$sha" panel "$ver")
+          [[ -z $owner || $t == "$owner" ]] || die '跟进线程已变化，请重新核对负责人'
+          failed=$(git tag -l 'prod-failed/*')
+          previous=$(check_state "$sha" panel with-version)
+          if [[ $previous != ' '* && ${previous#* } != "$ver" && $res != *-bug ]]; then
+            newest=$(printf '%s\n' "${previous#* }" "$ver" | sort -V | tail -1)
+            [[ $newest == "$ver" ]] || die '已有更新版本的核验，请重查'
+          fi
+          if [[ $previous == "ok $ver" && $res == no-traffic ]]; then die '已有真实样本，不能退回待样本'; fi
+        fi ;;
       pdnd) [ -n "$(git tag -l "node/$ver")" ] || die "$ver 的节点端还没收轮（没有 node/$ver），节点上没生效" ;;
     esac
     marker=${8:-}

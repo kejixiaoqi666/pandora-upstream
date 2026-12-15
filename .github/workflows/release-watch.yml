@@ -150,3 +150,27 @@ jobs:
       - name: 样本 ${{ steps.samples.outputs.page3 }}
         if: steps.samples.outputs.page3 != ''
         run: 'true'
+      - name: 面板交付清单
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! rows=$(timeout 90 bash .agents/skills/release/release.sh panel-receipts); then
+            echo '::warning::面板交付清单读取失败，不能判断验收结果'
+            echo '面板交付清单读取失败，不能判断验收结果。' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo '### 面板交付（已登记跟进的提交）'
+            echo 'unknown 表示缺上线证据。先核对原升级单元和实际版本，不能据此重升。只有 ok 算业务通过。'
+            for group in 待核对上线证据 待真实样本 其他未通过 已通过; do
+              echo "#### $group"
+              echo '|版本|提交|上线|核验回执|业务结果|'
+              echo '|---|---|---|---|---|'
+              awk -v group="$group" 'NF==5 {
+                g=($5=="no-traffic" ? "待真实样本" : ($5=="ok" ? "已通过" : "其他未通过"))
+                if ($3=="unknown") g="待核对上线证据"
+                if (g==group) print "|" $1 "|" $2 "|" $3 "|" $4 "|" $5 "|"
+              }' <<<"$rows"
+              echo
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
