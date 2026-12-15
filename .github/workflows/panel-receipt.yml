@@ -1,0 +1,43 @@
+name: Panel receipt
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Release watch]
+    types: [completed]
+    branches: [main]
+
+concurrency: panel-receipt
+permissions:
+  contents: write
+
+jobs:
+  receive:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PANEL_RECEIPT == 'on')
+    runs-on: ubuntu-latest
+    environment: panel-receipt
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # 独立专用钥匙，服务端 restrict + 固定命令，不允许 shell、转发或部署。
+      - name: Read signed result
+        env:
+          KEY: ${{ secrets.RECEIPT_READ_KEY }}
+          HOST: ${{ secrets.RECEIPT_HOST }}
+          KNOWN: ${{ secrets.RECEIPT_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d); trap 'rm -rf -- "$dir"' EXIT
+          printf '%s\n' "${KEY:?}" >"$dir/key"; unset KEY
+          printf '%s\n' "${KNOWN:?}" >"$dir/known"
+          ssh -F /dev/null -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -i "$dir/key" -T -n -- "${HOST:?}" result >"$RUNNER_TEMP/result"
+      - name: Verify and append
+        env:
+          PANEL_CLAIM_PUB: ${{ secrets.PANEL_CLAIM_PUB }}
+          PANEL_RESULT_PUB: ${{ secrets.PANEL_RESULT_PUB }}
+          GIT_COMMITTER_NAME: panel-receipt
+          GIT_COMMITTER_EMAIL: panel-receipt@users.noreply.github.com
+        run: bash .github/scripts/panel-receipt.sh <"$RUNNER_TEMP/result"

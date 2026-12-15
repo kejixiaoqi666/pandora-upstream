@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+w=$(mktemp -d); trap 'rm -rf -- "$w"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=0
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
+cd "$w"
+for k in claim result-key; do ssh-keygen -q -t ed25519 -N '' -f "$k"; done
+export PANEL_CLAIM_PUB PANEL_RESULT_PUB
+PANEL_CLAIM_PUB=$(cat claim.pub); PANEL_RESULT_PUB=$(cat result-key.pub)
+git init -q --bare upstream
+git init -q -b main repo
+git -C repo remote add origin "$w/upstream"
+git -C repo commit -qm initial --allow-empty
+sha=$(git -C repo rev-parse HEAD)
+v=v1.2.3 unit=pandora-upgrade-20261001T010203Z
+git -C repo tag "$v"
+git -C repo tag -a -m start "prod-start/$v"
+git -C repo -c gpg.format=ssh -c user.signingkey="$w/claim" tag -s "prod-claim/$v-1" \
+  -m "panel-pull-v1 shiheishan/pandora v1.2.2 $v $sha amd64 $(printf '%064d' 1) 1790000000"
+git -C repo push -q origin main --tags
+git clone -qb main upstream receiver
+mkdir results
+sed -e "s|^root=.*|root=$w|;s|^results=.*|results=$w/results|;s|^release=.*|release=$w/release|" "$here/panel-result.sh" >sign
+printf '%s\tv1.2.2\t%s\tok\t1790000090\n' "$v" "$unit" >events
+echo "PANDORA_RELEASE_VERSION=$v" >release
+printf 'unit=%s\naction=install\nfrom=v1.2.2\nto=%s\nresult=ok\n' "$unit" "$v" >"results/$unit"
+receive() (cd receiver; bash "$here/panel-receipt.sh")
+reject() { if "$@"; then echo '应拒绝' >&2; exit 1; fi; }
+bash sign >receipt
+sed '1s/ok/failed/' receipt | reject receive
+PANEL_CLAIM_PUB=$PANEL_RESULT_PUB reject receive <receipt
+sed -i 's/010203/010204/' "results/$unit"
+reject bash sign
+sed -i 's/010204/010203/' "results/$unit"
+printf '#!/bin/sh\nexit 1\n' >upstream/hooks/pre-receive; chmod +x upstream/hooks/pre-receive
+reject receive <receipt
+rm upstream/hooks/pre-receive
+[[ -z $(git -C upstream tag -l 'prod*/*' | grep '^prod/' || :) ]]
+receive <receipt
+id=$(git -C upstream rev-parse "prod/$v")
+receive <receipt
+[[ $(git -C upstream rev-parse "prod/$v") == "$id" && $(git -C upstream rev-parse "prod/$v^{commit}") == "$sha" ]]
+sed 's/action=install/action=monitor/;s/result=ok/result=paused/;s/Z$/Z-monitor/' "results/$unit" >"results/$unit-monitor"
+reject bash sign
+sed -i 's/paused/rolled-back/' "results/$unit-monitor"
+echo PANDORA_RELEASE_VERSION=v1.2.2 >release
+bash sign | receive
+[[ $(git -C upstream rev-parse "prod-failed/$v^{commit}") == "$sha" && $(git -C upstream rev-parse "prod/$v") == "$id" ]]
+echo 'PASS 无值班渠道：签名、原单元、推送失败重试、重复收件、暂停、后台回滚'

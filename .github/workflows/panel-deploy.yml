@@ -38,6 +38,8 @@ on:
       - ".agents/skills/prod-ops/prod-upgrade.sh"
       - ".agents/skills/prod-ops/prod-upgrade_test.sh"
       - ".agents/skills/prod-ops/panel-pull/**"
+      - ".github/scripts/panel-*.sh"
+      - ".github/workflows/panel-receipt.yml"
       - ".agents/skills/prod-ops/node-gate-replay.sh"
       - ".agents/skills/prod-ops/node-gate-replay_test.sh"
       - ".agents/skills/prod-ops/check*.sh"
@@ -76,6 +78,8 @@ on:
       - ".agents/skills/prod-ops/prod-upgrade.sh"
       - ".agents/skills/prod-ops/prod-upgrade_test.sh"
       - ".agents/skills/prod-ops/panel-pull/**"
+      - ".github/scripts/panel-*.sh"
+      - ".github/workflows/panel-receipt.yml"
       - ".agents/skills/prod-ops/node-gate-replay.sh"
       - ".agents/skills/prod-ops/node-gate-replay_test.sh"
       - ".agents/skills/prod-ops/check*.sh"
@@ -287,6 +291,8 @@ jobs:
         run: bash .agents/skills/prod-ops/prod-upgrade_test.sh
       - name: Signed panel handoff
         run: bash .agents/skills/prod-ops/panel-pull/test.sh
+      - name: Signed panel receipt
+        run: bash .github/scripts/panel-receipt_test.sh
       # 改健康闸之前的重放关卡：虚构的正常数据上现在的判据不误报、过敏的判据被拦下
       - name: Run node-gate-replay_test.sh
         run: bash .agents/skills/prod-ops/node-gate-replay_test.sh

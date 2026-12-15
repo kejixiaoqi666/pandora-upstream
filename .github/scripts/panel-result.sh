@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# 面板机上的固定命令。只签本机结果，不接受调用方提供的内容、版本或路径。
+set -euo pipefail
+root=/var/lib/pandora-panel-pull
+results=/var/lib/pandora-upgrade/results
+release=/opt/pandora/release.env
+row=$(tail -1 "$root/events")
+IFS=$'\t' read -r v from unit stage at extra <<<"$row"
+[[ $v =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ $unit =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ && $at =~ ^[0-9]{10}$ && -z $extra ]]
+current=$(sed -n 's/^PANDORA_RELEASE_VERSION=//p' "$release")
+field() { sed -n "s/^$1=//p" <<<"$record"; }
+record=$(cat "$results/$unit")
+[[ $(field unit) == "$unit" && $(field action) =~ ^(install|upgrade)$ ]]
+[[ $(field from) == "$from" && $(field to) == "$v" ]]
+status=$(field result)
+if [[ -e $results/$unit-monitor ]]; then
+  [[ $stage == ok && $status == ok ]]
+  record=$(cat "$results/$unit-monitor")
+  [[ $(field unit) == "$unit-monitor" && $(field action) == monitor ]]
+  [[ $(field from) == "$from" && $(field to) == "$v" ]]
+  status=$(field result)
+  stage=monitor
+fi
+case $stage:$status in
+  ok:ok) [[ $current == "$v" ]] ;;
+  failed:rolled-back|monitor:rolled-back|failed:failed) [[ $current == "$from" ]] ;;
+  *) echo '没有可自动确认的结局' >&2; exit 1 ;;
+esac
+claim=refs/tags/prod-claim/$v-1
+sha=$(git -C "$root/repo" rev-parse --verify "$claim^{commit}")
+oid=$(git -C "$root/repo" rev-parse --verify "$claim")
+message="panel-result-v1 shiheishan/pandora $from $v $sha $oid $unit $stage $status"
+sig=$(ssh-keygen -Y sign -q -n pandora-result -f "$root/result-key" <<<"$message")
+printf '%s\n%s\n' "$message" "$sig"

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# 从固定命令收一份签名回执。每次重读，远端附注标签是唯一的消费记录。
+set -euo pipefail
+umask 077
+tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
+printf 'panel %s\n' "${PANEL_CLAIM_PUB:?}" >"$tmp/claims"
+printf 'result %s\n' "${PANEL_RESULT_PUB:?}" >"$tmp/results"
+IFS= read -r message
+cat >"$tmp/sig"
+ssh-keygen -Y verify -f "$tmp/results" -I result -n pandora-result -s "$tmp/sig" <<<"$message"
+read -r protocol repo from v sha oid unit stage status extra <<<"$message"
+[[ $protocol == panel-result-v1 && $repo == shiheishan/pandora && -z $extra ]]
+[[ $v =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ $sha =~ ^[a-f0-9]{40}$ && $oid =~ ^[a-f0-9]{40}$ && $unit =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]]
+case $stage:$status in
+  ok:ok) tag=prod/$v ;;
+  failed:rolled-back|monitor:rolled-back|failed:failed) tag=prod-failed/$v ;;
+  *) exit 1 ;;
+esac
+claim=prod-claim/$v-1
+# 独立命名空间，推送失败留下的本地标签不算回执。
+git fetch -q --no-tags origin '+refs/tags/*:refs/receipt/*' '+refs/heads/main:refs/remotes/origin/main'
+ref=refs/receipt/$claim
+[[ $(git rev-parse --verify "$ref") == "$oid" ]]
+git -c gpg.program=/bin/false -c gpg.x509.program=/bin/false -c gpg.ssh.allowedSignersFile="$tmp/claims" verify-tag "$ref"
+subject=$(git for-each-ref --format='%(contents:subject)' "$ref")
+[[ $subject == "panel-pull-v1 shiheishan/pandora $from $v $sha amd64 "* ]]
+for t in "$claim" "$v" "prod-start/$v"; do
+  [[ $(git rev-parse --verify "refs/receipt/$t^{commit}") == "$sha" ]]
+done
+git merge-base --is-ancestor "$sha" origin/main
+if git show-ref --verify --quiet "refs/receipt/$tag"; then
+  [[ $(git rev-parse "refs/receipt/$tag^{commit}") == "$sha" ]]
+  echo "$tag 已收件"; exit 0
+fi
+[[ $(git for-each-ref --sort=-v:refname --count=1 --format='%(refname)' refs/receipt/prod-claim/) == "$ref" ]]
+[[ -z $(git for-each-ref "refs/receipt/prod-guard/$v" "refs/receipt/prod-failed/$v") ]]
+if git show-ref --verify --quiet "refs/receipt/prod/$v"; then
+  [[ $stage == monitor && $(git for-each-ref --format='%(contents:subject)' "refs/receipt/prod/$v") == "面板回执 $oid $unit ok" ]]
+fi
+object=$(printf 'object %s\ntype commit\ntag %s\ntagger %s\n\n面板回执 %s %s %s\n' \
+  "$sha" "$tag" "$(git var GIT_COMMITTER_IDENT)" "$oid" "$unit" "$status" | git mktag)
+git push --no-follow-tags origin "$object:refs/tags/$tag"
