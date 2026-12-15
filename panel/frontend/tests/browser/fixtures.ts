@@ -37,7 +37,7 @@ export const test = base.extend<{ closeContexts: void; scrollbars: Browser }, { 
 const WIDE = { width: 1280, height: 900 }
 const NARROW = { width: 375, height: 812 }
 
-async function newContext(browser: Browser, baseURL: string): Promise<BrowserContext> {
+export async function newContext(browser: Browser, baseURL: string): Promise<BrowserContext> {
   const context = await browser.newContext({
     baseURL,
     viewport: WIDE,

@@ -1,4 +1,5 @@
 import type { Request } from '@playwright/test'
+import { registerBuyer, verifyPurchase } from './purchase.ts'
 import { expireOrderSql, newUser, setBalance, sql } from './api.ts'
 import { appArticles, backToSubs, card, expect, go, openCard, happened, monthsLater, nav, narrowShot, openCustomer, payByCashier, planCard, step, tailOf, test, text, submit } from './fixtures.ts'
 
@@ -9,8 +10,7 @@ import { appArticles, backToSubs, card, expect, go, openCard, happened, monthsLa
 
 test('A：新购、另买一份、续费', async ({ browser, world }) => {
   const { std } = world.plans
-  const u = await newUser('a')
-  const page = await openCustomer(browser, u)
+  const { page, u } = await registerBuyer(browser)
 
   await step(page, 'A1', async () => {
     await nav(page, '选购')
@@ -31,15 +31,20 @@ test('A：新购、另买一份、续费', async ({ browser, world }) => {
     expect(requoted, '下单后确认页又报了价').toBe(0)
     await expect(page.getByText('¥30.00', { exact: true })).toBeVisible()
     await narrowShot(page, 'A1-pay')
+    const order = page.url().split('#/checkout/pay/')[1]!.split('?')[0]!
     const paid = await payByCashier(page, world, '30.00')
     await expect(page.getByRole('heading', { name: '新的一份买好了' })).toBeVisible({ timeout: 20_000 })
     const doneTail = await tailOf(page.getByRole('main'))
+    await page.getByRole('main').getByRole('button', { name: '复制', exact: true }).click()
+    await expect(page.getByText(/^已复制「/).first()).toBeVisible()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
     const lines = await happened(page)
     await narrowShot(page, 'A1-done')
     await backToSubs(page)
     const subTail = await tailOf(card(page, std.name))
-    expect(subTail, '完成页的新链接就是我的套餐里那一份').toBe(doneTail)
-    return `确认页「要付 ¥30.00」、下单后没有再报价、付款页 ¥30.00；${paid}；完成页「新的一份买好了」「${lines[0]}」新链接 ····${doneTail}；我的套餐那一份 ····${subTail}`
+    expect(subTail === doneTail && copied.endsWith(doneTail), '复制、新链接与我的套餐尾号一致').toBe(true)
+    await verifyPurchase(order, u.id, std.id, copied)
+    return `页面注册；确认页「要付 ¥30.00」、下单后没有再报价、付款页 ¥30.00；${paid}；完成页「新的一份买好了」「${lines[0]}」；尾号一致，同单入账一次、权益一份，复制链接拉取与节点凭据核对通过`
   })
 
   await step(page, 'A2', async () => {
