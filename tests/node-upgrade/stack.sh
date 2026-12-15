@@ -72,5 +72,10 @@ for _ in {1..60}; do
   if curl -fs 127.0.0.1:9000/readyz >/dev/null && curl -fs 127.0.0.1:9001/readyz >/dev/null; then break; fi
   sleep .25
 done
+if [[ ${3:-normal} == faults ]]; then
+  python3 -Bu tests/node-upgrade/faults.py "$serve"
+  kill -0 "$worker"
+  exit 0
+fi
 python3 -u tests/node-upgrade/check.py
 kill -0 "$serve" "$worker"

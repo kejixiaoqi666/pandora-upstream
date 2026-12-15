@@ -11,6 +11,7 @@ if ! docker info >/dev/null 2>&1 && ! id -nG | grep -qw docker && getent group d
   exec sg docker -c 'bash tests/node-upgrade/run.sh'
 fi
 docker info >/dev/null
+case ${UPGRADE_DRILL:-normal} in normal|faults) ;; *) exit 64 ;; esac
 umask 077
 mkdir -p "$root/.amp/in/orb-backup"
 work=$(mktemp -d "$root/.amp/in/orb-backup/upgrade.XXXXXXXX")
@@ -35,4 +36,4 @@ pid=$(docker inspect -f '{{.State.Pid}}' "$pg")
 # 只用 sudo 进入一次性容器的网络，执行仓库代码前恢复调用者的身份并清空环境。
 sudo -n nsenter -t "$pid" -n --setgid "$(id -g)" --setuid "$(id -u)" \
   /usr/bin/env -i PATH=/usr/bin:/bin HOME=/mnt TMPDIR=/mnt DOCKER_HOST="$DOCKER_HOST" \
-  timeout -k 5 300 unshare -Urmpf --mount-proc bash "$here/stack.sh" "$work" "$pg"
+  timeout -k 5 300 unshare -Urmpf --mount-proc bash "$here/stack.sh" "$work" "$pg" "${UPGRADE_DRILL:-normal}"
