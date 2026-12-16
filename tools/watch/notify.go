@@ -30,9 +30,10 @@ type Alert struct {
 
 // outEvent 是待推送的一条告警：两个渠道各记各的，没送成的下一轮重试，24 小时后放弃。
 type outEvent struct {
-	Alert      Alert `json:"alert"`
-	TGPending  bool  `json:"tg_pending"`
-	AmpPending bool  `json:"amp_pending"`
+	Alert      Alert  `json:"alert"`
+	TGPending  bool   `json:"tg_pending"`
+	AmpPending bool   `json:"amp_pending"`
+	Direct     string `json:"direct,omitempty"` // 回执专用，核对过回滚后才重试
 }
 
 type notifier struct {
@@ -62,6 +63,14 @@ func (n *notifier) queue(s *store, now time.Time, cs []change) {
 		return
 	}
 	tg := n.cfg.TGToken != "" && n.cfg.TGChat != ""
+	// 日常成功等签名回执，异常保留心跳报警（回执本身可能故障）。
+	if n.cfg.ReleaseRepo != "" && len(cs) == 1 && cs[0].Kind == "upgrade" {
+		_, status, _ := strings.Cut(cs[0].Message, ",")
+		_, status, _ = strings.Cut(status, ",")
+		if status == "ok" {
+			tg = false
+		}
+	}
 	amp := n.cfg.WebhookURL != ""
 	if !tg && !amp {
 		return
@@ -73,6 +82,10 @@ func (n *notifier) queue(s *store, now time.Time, cs []change) {
 func (n *notifier) flush(ctx context.Context, s *store, now time.Time) int {
 	keep := s.Outbox[:0]
 	for _, e := range s.Outbox {
+		if e.Direct != "" {
+			keep = append(keep, e)
+			continue
+		}
 		if e.TGPending && n.sendTG(ctx, e.Alert) == nil {
 			e.TGPending = false
 		}
@@ -87,7 +100,40 @@ func (n *notifier) flush(ctx context.Context, s *store, now time.Time) int {
 	return len(keep)
 }
 
+func (n *notifier) direct(s *store, now time.Time, key, text string) {
+	s.Outbox = append(s.Outbox, &outEvent{Alert: newAlert(n.cfg, now, 0, []change{{Kind: "receipt", Message: text}}), TGPending: true, Direct: key})
+}
+
+func (n *notifier) flushDirect(ctx context.Context, s *store, now time.Time, refs map[string]string) {
+	s.Outbox = slices.DeleteFunc(s.Outbox, func(e *outEvent) bool {
+		if e.Direct == "" {
+			return false
+		}
+		if version, ok := strings.CutPrefix(e.Direct, "prod/"); ok {
+			if refs == nil {
+				return false
+			}
+			if refs["prod-failed/"+version] != "" || s.PanelTags["prod-failed/"+version] != "" {
+				return true
+			}
+			if quietPanel(now) {
+				return false
+			}
+		}
+		return n.sendTG(ctx, e.Alert) == nil
+	})
+}
+
 func tgText(a Alert) string {
+	if len(a.Changes) == 1 {
+		c := a.Changes[0]
+		switch c.Kind {
+		case "receipt":
+			return c.Message
+		case "release", "verify", "verify-error":
+			return "🔴 " + c.Name + "：" + c.Message
+		}
+	}
 	var b strings.Builder
 	if a.Down > 0 {
 		fmt.Fprintf(&b, "pandora 外部探测：现在 %d 项异常\n", a.Down)

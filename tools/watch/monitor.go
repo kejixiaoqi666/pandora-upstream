@@ -246,6 +246,9 @@ func (m *monitor) tick(ctx context.Context) {
 	}
 	if m.cfg.ReleaseRepo != "" && m.isDue("release", now) {
 		m.schedule("release", cadRelease, now, false)
+		if m.cfg.TGToken != "" && m.cfg.TGChat != "" {
+			m.checkReceipts(ctx, now)
+		}
 		m.checkRelease(ctx, now)
 	}
 	if m.cfg.NodeSubscription != "" && m.cfg.HeartbeatBase != "" && m.isDue("watch", now) {

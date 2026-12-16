@@ -5,7 +5,7 @@ description: Pandora 发版、升级生产、打标签、部署面板与节点�
 
 # 发版
 
-链路（仿 Amp 团队：主线绿了流水线就发，人只在后果大的地方点头，agent 自己盯发布）：`dev` 上过了绿灯闸的提交 → `main` 快进到它并推 `v*` 标签（自动发版开着时由 `.github/workflows/auto-release.yml` 做，见「自动发版」）→ `.github/workflows/release.yml` 再核一次绿灯闸、构建 amd64 / arm64、出来源证明、建 Release → 运维项目的升级线程用 prod-ops 的 `deploy.sh` 升级生产（先加密备份，观察 5 分钟，不健康自动回滚）→ 静默复查。部署者看的说明在 README「部署」一节。
+面板自动发布：`dev` 绿灯闸通过后快进 `main`、打 `v*` 标签，`release.yml` 复核并构建双架构 Release。`PANEL_PULL=on` 时机器按签名认领拉取部署，`Panel receipt` 验签登记结果。探测站独立发 Telegram，原开发线程按 verify「合进 dev 之后」主动核验。不要等升级线程消息。第 3 节的升级线程只用于人工发起、异常接手或未启用机器拉取的环境。
 
 夜里、要不要排队、要不要出版本、交不交升级这些判定都在 `release.sh` 里机械地做（`plan`、`ship`、`night`、`handoff`、`quiet` 的退出码），agent 与 workflow 只照退出码办，不临场判断。
 
@@ -14,7 +14,7 @@ description: Pandora 发版、升级生产、打标签、部署面板与节点�
 用户原话：「代码通过了检查，说明没有大问题，小问题可以修复处理，大问题有回滚。升级了以后通知我一下就行，让我知道有这个事情。」
 
 - **出 GitHub Release 不用问，dev 绿了就发**（用户 2026-12-10 定，仿 Amp「main 绿了就部署」；12-11 定改由 GitHub Actions 发）。触发是事件，不是钟点。自动发版开着时（`release.sh auto` 退出码 0，见「自动发版的开关」）由 `auto-release.yml` 在 dev 的 CI 跑完后 `plan`、`ship`，Release 出来后交升级，agent 什么都不用做；关着时照旧：改动线程推进 `dev` 后订阅这次提交的 CI（verify skill「合进 dev 之后」），全绿后照下面「开一次发版运行」开一个 fresh 的 Sonnet 线程跑 `plan`、`ship`。两种都不经过常驻线程（12-11 定：常驻的发版线程每醒一次都要重读很长的上下文，已撤）。改动线程和别的线程自己不 `ship`，除非用户当场在那个线程里说「发版」。
-  - **同一时间只有一版在路上**：最新的 Release 还没有 `prod/`、`prod-guard/`、`prod-failed/` 标签，或已推了更新的 `v*` 标签、release.yml 还在出包时，`plan` 退出码 4「已排队」，不发新的；`ship` 推之前再判一次，并且把 `main`、`v*` 标签与认领标签 `rel-claim/<提交>` 一次原子推上去（`main` 带租约），自动发版与运维线程里手动发版同时到也只推得上一路，另一路退出码 4。那一版升级有了结果后，升级线程触发下一次（第 3 节「在运维项目里」），这段时间合进来的提交一起进下一版。所以连着合几次只出一版。
+  - **同一时间只有一版在路上**：最新 Release 还没有 `prod/`、`prod-guard/`、`prod-failed/` 标签，或新标签仍在出包时，`plan` 退出码 4「已排队」。收件成功后重新 plan。`ship` 复查并原子推送 `main`（带租约）、`v*` 和 `rel-claim/<提交>`，并发只能推上一路。
   - **版本号以 git 为准**：回报、通知、交代里的版本号一律读 origin 上实际指向那个提交的 `v*` 标签（`release.sh version <提交>`；`ship` 最后打印的 `version <版本>` 也是从 origin 读回来的），不抄 `plan` 算出的号（12-11 发版运行报了 plan 的号，实际推上去的是另一个）。
   - **夜里照常发、照常升**（用户 2026-12-11 定，代替原来 21:15 截止与「夜里只许回滚」）：北京时间夜里照常出 Release、照常升级生产、照常按分档守护，前提是回滚只换程序：没有新迁移，或「迁移升级」是「直接升，只换程序回滚」。留到 08:00 以后的只有走 install、带不在事务里的迁移、「直接升，回滚要退迁移」这三种，由脚本判：`plan`、`ship` 从 21:15 起对走 install 与不在事务里的迁移退出码 5（还没有发布包，判不了兼容检查，带普通迁移的照常出包）；`release.sh night <生产版本> <版本>` 从 22:00 起对这三种退出码 5（`handoff` 据它不交，`deploy.sh upgrade`、`install` 起单元之前问它，退出码 6、什么都不动）；`install` 到比生产旧的版本是回滚，夜里照做。没有放行开关（12-12 定：绕过安全检查的没有放行入口，prod-guard 直接拒绝 `PANDORA_UPGRADE_NIGHT_OK`），用户在对话里叫升的也等到 08:00。节点仍只在白天开新的一步（22:40 到 08:00 不开，第 4 节）。
   - **兜底**：查得出来的先不叫 AI（xiaobai 12-11 同意）：`.github/workflows/release-watch.yml` 全天每 30 分钟只读地看一次，探测站读它的结论：自动发版关着时有可发的连续两次没发（`ready`），值班插件开一个独立的一次性发版运行（带 `rel-<提交前 12 位>` 标签）；交给升级 30 分钟还没过观察窗口、过了观察窗口 60 分钟还没结果（`stuck`），或最新 Release 出包超过 60 分钟没人接、夜里按规则也能升（`unclaimed`），探测站推 Telegram，值班插件在运维项目开接手线程，它先 `notify_user` 再照下面「兜底：接手」做（`tools/watch/README.md`「发版兜底」）。所以交升级这一步断了（交接 webhook 没送到、升级线程没开起来、发版运行开不了线程）一定有人知道，不会静默等到第二天。自动发版开着时 `auto-release.yml` 自己每 30 分钟也 `plan`、`handoff` 一次，交出去还没结果的再重交（插件看 origin 的标签去重：已有结果或已有升级线程认领 `prod-claim/<版本>-<n>` 就不再开，开了 15 分钟还没认领的下一次重交再开）。交接入口与告警入口挂在两个宿主线程上，探测站每 30 分钟各发一次签名 ping，收不到 2xx（宿主被归档）就直接推 Telegram，不经 Amp（`tools/watch/README.md`）。08:21 的每日定时已删（用户 2026-12-11 定，自动发版开着时它没有用处）；自动发版关着时，夜里留到早上的版本由探测站的 `ready` 接。
@@ -37,7 +37,8 @@ description: Pandora 发版、升级生产、打标签、部署面板与节点�
 1. 开关关着（见下一节）就什么都不做。
 2. 用 GitHub App 的短期令牌（只有本仓库的 contents 与 workflows 写权限）检出 dev，跑 `release.sh plan`：0 就 `ship`；3 没新东西、4 排队、5 夜里留到早上都只记进 run 的摘要；1（CI 红了、绿灯闸没过）记一条警告，由推那个提交的改动线程修（verify skill），不把每次运行弄红。GITHUB_TOKEN 推不了含 workflow 改动的 `main`，它推的标签也触发不了 release.yml，所以推送用 App 令牌；读 Actions 与 Release 用 GITHUB_TOKEN。
 3. 跑 `release.sh handoff`：最新的 Release 还没交给升级、没有别的升级在进行、夜里按规则也能升时，推 `prod-start/<版本>`（说明写「已交给升级：auto-release <run 链接>」），最后一行 `handoff <版本> <提交>`；「按顺序先升」交中间那一版；含上一次失败、没修的版本打 `prod-failed/` 不交（第 3 节同一条规矩）。
-4. 交得出去就带上摘要、签名后 POST 到值班插件 `prod-oncall` 的交接 webhook（`pandora-release-handoff`），插件在运维项目开升级线程（同一个版本只开一次），交代与第 3 节「从开发项目发起」相同。之前交出去还没结果的，`handoff` 打印「重交」，workflow 再敲一次。POST 失败这一步红，之后由兜底接住（「谁来点头」的「兜底」）。
+4. 机器拉取开启时，签发 `prod-claim/<版本>-1`，不敲交接 webhook。仓库变量 `PANEL_RECEIPT=on` 时只有首次签发才派发目标版本快查：每次最多等 15 秒读取，相隔 40 秒，最多 12 次。超时或验签失败保留队列，查 `Panel receipt` 和生产原单元，不手补成功。半小时巡检也会收件，处理迟到和后台回滚。主分支收件成功自动唤醒 `Auto release` 重算，成功运行不等于已上线，核对远端结果标签。通知和业务核验不阻塞发版。
+5. 未启用机器拉取时才由签名交接 webhook 在运维项目开升级线程，按第 3 节执行；手动 `check` 仍可探测旧入口。宿主不可用时靠探测站 Telegram 报警，按第 3 节接手，不能假定插件已开线程。
 
 App 的私钥与交接 webhook 只在 GitHub environment `auto-release` 里（部署分支只许 `main` 与 `dev`），别的分支上改出来的 workflow 拿不到。workflow_run 与定时只跑默认分支 `main` 上的 auto-release.yml，`release.sh` 与开关读 dev 上的；所以改了 auto-release.yml 要等下一次 Release 把它带上 `main` 才生效。
 
