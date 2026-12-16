@@ -98,6 +98,8 @@ jobs:
   pdnd:
     name: Build and sign the node binaries
     needs: [preflight, reproduce]
+    # 已验来源、内置公钥与当前清单时不再进入签名环境。
+    if: needs.reproduce.outputs.reused != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # 签名私钥只在这个 job 里出现：它只有 Go（不装 npm 依赖，没有第三方安装脚本能读到私钥），
@@ -113,24 +115,13 @@ jobs:
         with:
           go-version-file: pdnd/go.mod
           cache: false
-      - uses: actions/download-artifact@v8
-        if: needs.reproduce.outputs.reused == 'true'
-        with:
-          name: verified-node-manifest
-          path: ${{ runner.temp }}/pdnd-out/pdnd-dist
       - name: Verify previous signed manifest for unchanged node inputs
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
-          REUSED: ${{ needs.reproduce.outputs.reused }}
           REPRODUCED: ${{ needs.reproduce.outputs.digest }}
         run: |
-          if [[ $REUSED == true ]]; then
-            manifest="$RUNNER_TEMP/pdnd-out/pdnd-dist/pdnd-manifest.json"
-            printf '%s  %s\n' "$REPRODUCED" "$manifest" | sha256sum --strict -c -
-            (cd pdnd && GOFLAGS='' go run -mod=readonly ./release/signmanifest -verify "$manifest.sig" -in "$manifest")
-            echo 'reuse=true' >> "$GITHUB_OUTPUT"
-          elif bash .github/scripts/previous-node.sh "$RUNNER_TEMP/pdnd-out/pdnd-dist" "$REPRODUCED"; then
+          if bash .github/scripts/previous-node.sh "$RUNNER_TEMP/pdnd-out/pdnd-dist" "$REPRODUCED"; then
             echo 'reuse=true' >> "$GITHUB_OUTPUT"
           else
             echo '未取得可信旧清单，重新构建'
@@ -248,16 +239,9 @@ jobs:
           PANDORA_PDND_ONLY: '1'
           PANDORA_VERSION: ${{ needs.preflight.outputs.version }}
       - uses: actions/upload-artifact@v7
-        if: steps.manifest.outputs.reused == 'true'
-        with:
-          name: verified-node-manifest
-          path: ${{ runner.temp }}/reproduced/pdnd-dist/pdnd-manifest.json*
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v7
         with:
           name: node-binaries
-          path: ${{ runner.temp }}/reproduced/pdnd-dist/pandora-native-linux-*
+          path: ${{ runner.temp }}/reproduced/pdnd-dist/
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
@@ -318,6 +302,9 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
         run: |
           bash panel/deploy/build-release.sh "$RUNNER_TEMP/dist" --compile "$ARCH"
+          if [[ $ARCH == amd64 ]]; then
+            bash panel/deploy/build-web.sh "$RUNNER_TEMP/dist" "$PANDORA_VERSION"
+          fi
           cd "$RUNNER_TEMP/dist"
           sha256sum "pandora-panel_${PANDORA_VERSION}_linux_${ARCH}/bin/pandora" > "$ARCH.sha256"
       - uses: actions/upload-artifact@v7
@@ -330,6 +317,10 @@ jobs:
   build:
     name: Build release packages
     needs: [preflight, pdnd, reproduce, rollback-compat, compile]
+    if: >-
+      !cancelled() && needs.preflight.result == 'success' && needs.compile.result == 'success' &&
+      needs.rollback-compat.result == 'success' && needs.reproduce.result == 'success' &&
+      (needs.pdnd.result == 'success' || (needs.pdnd.result == 'skipped' && needs.reproduce.outputs.reused == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -345,17 +336,10 @@ jobs:
           cache: false
       - uses: actions/download-artifact@v8
         with:
-          name: compiled-amd64
-          path: ${{ runner.temp }}/dist
+          pattern: '{compiled-amd64,compiled-arm64,node-binaries}'
+          path: ${{ runner.temp }}/inputs
       - uses: actions/download-artifact@v8
-        with:
-          name: compiled-arm64
-          path: ${{ runner.temp }}/dist
-      - uses: actions/download-artifact@v8
-        with:
-          name: node-binaries
-          path: ${{ runner.temp }}/dist/pdnd-dist
-      - uses: actions/download-artifact@v8
+        if: needs.reproduce.outputs.reused != 'true'
         with:
           name: pdnd-manifest-${{ needs.preflight.outputs.version }}
           path: ${{ runner.temp }}/pdnd-signed
@@ -365,7 +349,19 @@ jobs:
           PUBLISH: ${{ needs.preflight.outputs.publish }}
           AMD64: ${{ needs.rollback-compat.outputs.amd64 }}
           ARM64: ${{ needs.rollback-compat.outputs.arm64 }}
+          REUSED: ${{ needs.reproduce.outputs.reused }}
+          DIGEST: ${{ needs.reproduce.outputs.digest }}
         run: |
+          inputs="$RUNNER_TEMP/inputs"
+          dist="$RUNNER_TEMP/dist"
+          mv "$inputs/compiled-amd64" "$dist"
+          mv "$inputs/compiled-arm64"/* "$dist/"
+          mv "$inputs/node-binaries" "$dist/pdnd-dist"
+          if [[ $REUSED == true ]]; then
+            mkdir "$RUNNER_TEMP/pdnd-signed"
+            mv "$dist/pdnd-dist"/pdnd-manifest.json{,.sig} "$RUNNER_TEMP/pdnd-signed/"
+          fi
+          printf '%s  %s\n' "$DIGEST" "$RUNNER_TEMP/pdnd-signed/pdnd-manifest.json" | sha256sum --strict -c -
           [[ ${AMD64%:*} == "${ARM64%:*}" ]]
           export PANDORA_ROLLBACK_SWAP_FROM="${AMD64%:*}"
           export PANDORA_ROLLBACK_AMD64="${AMD64#*:}" PANDORA_ROLLBACK_ARM64="${ARM64#*:}"
@@ -400,23 +396,26 @@ jobs:
                 || { echo "::error::发布包缺少 pdnd-manifest.json.sig: $pkg"; exit 1; }
             fi
           done
+          web="pandora-web_${VERSION}.tar.gz"
+          cp -- "$dist/$web" "$dist/$web.manifest.sha256" "$out/"
           cp -- panel/deploy/get.sh "$out/get.sh"
           cd "$out"
           sha256sum --strict -c -- *.tar.gz.sha256
-          # SHA256SUMS 覆盖其余全部附件（两个包、它们的 .sha256 与 .manifest.sha256、get.sh）
-          files=(get.sh pandora-panel_*)
-          [ "${#files[@]}" -eq 7 ] || { echo "::error::附件数不对：${files[*]}"; exit 1; }
+          files=(get.sh pandora-panel_* pandora-web_*)
+          [ "${#files[@]}" -eq 9 ] || { echo "::error::附件数不对：${files[*]}"; exit 1; }
           sha256sum -- "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
           name: pandora-panel-${{ needs.preflight.outputs.version }}
           path: ${{ runner.temp }}/assets/
+          compression-level: 0
           if-no-files-found: error
           retention-days: 14
   publish:
     name: Attest and publish the GitHub Release
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: >-
+      !cancelled() && needs.build.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -439,6 +438,9 @@ jobs:
         with:
           subject-path: |
             assets/pandora-panel_*.tar.gz
+            assets/pandora-panel_*.tar.gz.manifest.sha256
+            assets/pandora-web_*.tar.gz
+            assets/pandora-web_*.tar.gz.manifest.sha256
             assets/get.sh
             assets/SHA256SUMS
       - name: Create the GitHub Release
@@ -462,5 +464,5 @@ jobs:
           } > "$notes"
           gh release create "$TAG" \
             pandora-panel_*.tar.gz pandora-panel_*.tar.gz.sha256 pandora-panel_*.tar.gz.manifest.sha256 \
-            get.sh SHA256SUMS \
+            pandora-web_*.tar.gz pandora-web_*.tar.gz.manifest.sha256 get.sh SHA256SUMS \
             --verify-tag --title "$TAG" --notes-file "$notes" "${prerelease[@]}"

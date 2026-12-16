@@ -52,6 +52,9 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
         run: |
           bash panel/deploy/build-release.sh "$RUNNER_TEMP/dist" --compile "$ARCH"
+          if [[ $ARCH == amd64 ]]; then
+            bash panel/deploy/build-web.sh "$RUNNER_TEMP/dist" "$PANDORA_VERSION"
+          fi
           cd "$RUNNER_TEMP/dist"
           sha256sum "pandora-panel_${PANDORA_VERSION}_linux_${ARCH}/bin/pandora" > "$ARCH.sha256"
       - uses: actions/upload-artifact@v7

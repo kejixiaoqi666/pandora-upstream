@@ -10,6 +10,7 @@ run=$(gh api "$api/workflows/rollback-compat.yml/runs?event=push&branch=dev&head
     "\(.id) \(.run_attempt)"')
 read -r id attempt <<< "$run"
 [[ $id =~ ^[0-9]+$ && $attempt =~ ^[0-9]+$ ]]
-gh api "$api/runs/$id/artifacts" | jq -e --arg name "rollback-$attempt-${1:?}" '
-  any(.artifacts[]; .expired == false and .name == $name)' >/dev/null
-echo "复用 dev 双架构回滚验证：run $id，第 $attempt 次，$1"
+gh api "$api/runs/$id/artifacts" | jq -er --arg prefix "rollback-$attempt-${1:?}-" '
+  [.artifacts[] | select(.expired == false) | .name | select(startswith($prefix)) | ltrimstr($prefix)] |
+  select(length == 1) | .[0] | select(test("^[a-f0-9]{64}\\z"))'
+echo "复用 dev 回滚验证：run $id，第 $attempt 次，$1" >&2

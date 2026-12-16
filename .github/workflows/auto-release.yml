@@ -61,16 +61,14 @@ jobs:
     outputs:
       on: ${{ steps.switch.outputs.on }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: dev
-          persist-credentials: false
-          sparse-checkout: .github/auto-release.env
-          sparse-checkout-cone-mode: false
       - name: Read .github/auto-release.env on dev
         id: switch
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if grep -qx 'AUTO_RELEASE=on' .github/auto-release.env; then
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/.github/auto-release.env?ref=dev" > "$RUNNER_TEMP/switch"
+          if grep -qx 'AUTO_RELEASE=on' "$RUNNER_TEMP/switch"; then
             echo "on=true" >> "$GITHUB_OUTPUT"
           else
             echo "on=false" >> "$GITHUB_OUTPUT"
@@ -90,6 +88,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      attestations: read
     steps:
       # 只要这两项：contents 推 main 与标签，workflows 让 main 能快进到改过 .github/workflows 的提交
       - uses: actions/create-github-app-token@v3
@@ -117,7 +116,10 @@ jobs:
         if: inputs.check != true
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_READY: ${{ github.event.workflow_run.name == 'Release' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' }}
         run: |
+          # 新包就绪时先交接；下一版由回执唤醒。演练和失败仍重算队列。
+          if [[ ${RELEASE_READY:-} == true ]]; then exit 0; fi
           rs=.agents/skills/release/release.sh
           rc=0; out="$(bash "$rs" plan 2>&1)" || rc=$?
           printf '%s\n' "$out"
@@ -172,6 +174,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PANEL_SIGNING_KEY: ${{ secrets.PANEL_SIGNING_KEY }}
+          PANEL_WEB_PULL: ${{ vars.PANEL_WEB_PULL }}
           VERSION: ${{ steps.handoff.outputs.version }}
           SHA: ${{ steps.handoff.outputs.sha }}
         run: bash .agents/skills/prod-ops/panel-pull/sign.sh "$VERSION" "$SHA"

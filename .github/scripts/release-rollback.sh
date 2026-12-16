@@ -16,17 +16,19 @@ if [ -n "$base" ]; then
   name="pandora-panel_${base}_linux_${ARCH}"
   sum=$(gh release view "$base" --json assets --jq ".assets[] | select(.name==\"$name.tar.gz\") | .digest")
   [[ $sum =~ ^sha256:[0-9a-f]{64}$ ]]
+  # dev 已核过压缩包摘要并实跑包内程序。只有同一份压缩包才能沿用程序摘要。
+  proof="$ARCH-$base-$(git rev-parse "refs/tags/$base^{commit}")-${sum#sha256:}"
+  if [[ $1 == release ]] && digest=$(bash .github/scripts/release-proof.sh "$proof"); then
+    echo "$ARCH=$base:$digest" >> "$GITHUB_OUTPUT"
+    exit 0
+  fi
   gh release download "$base" -p "$name.tar.gz" -D "$RUNNER_TEMP"
   echo "${sum#sha256:}  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
   export ROLLBACK_CANDIDATE_BIN="$RUNNER_TEMP/candidate"
   tar xOzf "$RUNNER_TEMP/$name.tar.gz" "$name/bin/pandora" > "$ROLLBACK_CANDIDATE_BIN"
   chmod 0555 "$ROLLBACK_CANDIDATE_BIN"
   digest=$(sha256sum "$ROLLBACK_CANDIDATE_BIN" | cut -c1-64)
-  proof="$ARCH-$base-$(git rev-parse "refs/tags/$base^{commit}")-$digest"
-  if [[ $1 == release ]] && bash .github/scripts/release-proof.sh "$proof"; then
-    echo "$ARCH=$base:$digest" >> "$GITHUB_OUTPUT"
-    exit 0
-  fi
+  proof="$proof-$digest"
 fi
 verdict="" from=""
 for attempt in 1 2; do
