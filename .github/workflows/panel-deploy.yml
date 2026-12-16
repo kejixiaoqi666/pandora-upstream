@@ -371,8 +371,8 @@ jobs:
       - name: Render the panel site and probe API paths with no backend
         run: |
           # 每次都复现 runner 的 outbound-proxy 占用 443；已有监听就保留，不碰宿主代理。
-          sudo -n python3 - <<'PY'
-          import errno, socket, subprocess
+          sudo -n python3 - unshare --net bash nginx-error-pages_real_test.sh <<'PY'
+          import errno, socket, subprocess, sys
 
           try:
               listener = socket.create_server(('127.0.0.2', 443))
@@ -382,7 +382,7 @@ jobs:
               print('宿主 127.0.0.2:443 已被占用', flush=True)
           else:
               print('模拟代理持续监听宿主 127.0.0.2:443', flush=True)
-          subprocess.run(['unshare', '--net', 'bash', 'nginx-error-pages_real_test.sh'], check=True)
+          subprocess.run(sys.argv[1:], check=True)
           PY
       - name: Print nginx diagnostics on failure
         if: failure()
