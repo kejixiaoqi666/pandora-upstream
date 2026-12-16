@@ -28,8 +28,9 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
 只读和写分开放（用户 2026-12-10 定，仿 Amp 团队「生产只读给 agent，改东西走代码」）：
 
 - **只读在两个项目都能做。** 巡检账号的连接凭据（`PROD_SSH_HOST`、`PROD_RO_SSH_KEY` 等，见下面「连上」）在开发项目 `xiaobai/pandora` 和运维项目 `xiaobai/pandora-ops` 里都有。`connect.sh ro`、`check.sh`、`journalctl`、读日志、`error-groups.sh`，开发线程自己做：修了东西的线程上线后自己看生产（verify skill「合进 dev 之后」），每小时的报错分组也在开发项目里跑。
-- **写只在运维项目。** root 的钥匙、`PROD_ADMIN_*`、`NODE_SSH_PASSWORD`、Komari 只在运维项目（同一个仓库，基准分支 `main`，只有 xiaobai 能看到）。本 skill 的发布、回滚、演练、要 root 才读得到的库列，release skill 第 3 节「升级生产并复查」与第 4 节「升级节点」，节点重装，都在运维项目的线程里做：发版流水线开的升级线程、告警开的一次性值班线程、节点轮次线程。开发项目里跑不带参数的 `connect.sh` 会报「没有 PROD_ROOT_SSH_KEY」。
-- 值班没有常驻线程（xiaobai 12-11 定）：探测站的告警经值班插件 `prod-oncall` 每条开一个一次性值班线程（运维项目，挂在值班插件 webhook 宿主线程下，处理完停下，不归档，根 AGENTS.md「常驻任务与自动化」第 4 条）。webhook 宿主只挂 webhook，不设日程、不接别的活，不能归档（xiaobai 12-12 定：原宿主节点轮次线程被归档后，告警与交升级的 webhook 都 404 了）；单台节点连不通的 `node` 告警、只有恢复的告警不开线程，只上状态页（节点本身的配置、线路、停机不归这里管）。
+- **写只在运维项目。** root 的钥匙、`PROD_ADMIN_*`、`NODE_SSH_PASSWORD`、Komari 只在运维项目（同一个仓库，基准分支 `main`，只有 xiaobai 能看到）。本 skill 的发布、回滚、演练、要 root 才读得到的库列，release skill 第 3 节「升级生产并复查」与第 4 节「升级节点」，节点重装，都在运维项目的线程里做：人工升级线程、告警开的一次性值班线程、节点轮次线程。开发项目里跑不带参数的 `connect.sh` 会报「没有 PROD_ROOT_SSH_KEY」。
+- 面板自动交接由面板机按签名认领拉取，不开升级线程。人工发起、关闭自动发版后的升级和 `stuck`、`unclaimed` 异常接手照 release skill 第 3 节做。
+- 值班告警独立于发布。探测站经值班 webhook 通知 `prod-oncall`，需要运维处理的每条告警开一个一次性值班线程，处理完停下，不归档（根 AGENTS.md「常驻任务与自动化」第 4 条）。单台节点连不通的 `node` 告警、只有恢复的告警不开线程，只上状态页（节点本身的配置、线路、停机不归这里管）。
 - 开发线程要碰生产的写操作（比如看到要回滚）时，不在开发项目里想办法：用 create_thread 在运维项目里开一个一次性线程（`project` 填 `xiaobai/pandora-ops`），写明现象与对应的判据（回滚照本 skill「什么时候自动回滚」）、要做什么、回报到哪个线程，由它决定、执行、回告，做完停下（不归档）；要本人确认的那三类由运维线程里的按钮确认，交代里写清要做什么、为什么。
 - 运维线程不写代码：要修的回开发项目改，走 dev → Release。运维项目的 Ship 按钮不用。
 - 外部贡献者的 PR 线程开在没有项目 secret 的 `xiaobai/pandora-pr`，那里连只读凭据也没有。
@@ -215,7 +216,7 @@ bash .agents/skills/prod-ops/deploy.sh fault <故障版本> '<一行原因>'   #
 
 快照的迁移版本与当前相同、或这一版写明验证过快照那一版（只换程序）时直接回；**其余要退迁移的等本人按钮确认**（退迁移会丢新列、新表里的数据；带 `PANDORA_UPGRADE_CONFIRM_DOWN=1` 时 prod-guard 弹框），说明影响，等同意后加 `PANDORA_UPGRADE_CONFIRM_DOWN=1`。上线前的回滚兼容检查已经要求生产那一版的程序跑得了新库，这种情况极少。
 
-**回滚之后自动冻结**：回滚、回滚失败、暂停都在面板机写冻结记录，之后升级或 install 新版本退出码 11、什么都不动；放行要证据（`deploy.sh freeze-clear <版本> fix|revert <提交> | misjudge <理由>`），结果与冻结经心跳到探测站、交接插件补标签与通知。格式、放行与中途断电的续做见 RUNBOOK 第 10 章「冻结、暂停与放行」。
+**回滚之后自动冻结**：回滚、回滚失败、暂停都在面板机写冻结记录，之后升级或 install 新版本退出码 11、什么都不动；放行要证据（`deploy.sh freeze-clear <版本> fix|revert <提交> | misjudge <理由>`）。结果与冻结经心跳到探测站告警，自动部署结果由 `Panel receipt` 验签登记。格式、放行与中途断电的续做见 RUNBOOK 第 10 章「冻结、暂停与放行」。
 
 **这一版是用 `deploy.sh install` 装上来的**：`rollback` 会拒绝（只换回程序会和新的单元、nginx 对不上），提示里给出回到上一版的命令。改跑：
 
