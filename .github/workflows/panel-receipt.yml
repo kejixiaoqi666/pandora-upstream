@@ -20,7 +20,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PANEL_RECEIPT == 'on')
     runs-on: ubuntu-latest
     environment: panel-receipt
-    timeout-minutes: 12
+    # 收件窗口以外给检出、末次读取和验签推送留时间。
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,12 +43,13 @@ jobs:
           dir=$(mktemp -d); trap 'rm -rf -- "$dir"' EXIT
           printf '%s\n' "${KEY:?}" >"$dir/key"; unset KEY
           printf '%s\n' "${KNOWN:?}" >"$dir/known"
-          attempts=1
+          deadline=$SECONDS
           if [[ -n ${TARGET:-} ]]; then
             [[ $TARGET =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-            attempts=12
+            # 从认领到回执可读还包括机器轮询、备份、启动检查和签名。
+            deadline=$((SECONDS + 20 * 60))
           fi
-          for ((i=1; i<=attempts; i++)); do
+          while :; do
             rc=0
             timeout 15 ssh -F /dev/null -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known" \
               -o BatchMode=yes -o IdentitiesOnly=yes -i "$dir/key" -T -n -- "${HOST:?}" result \
@@ -60,11 +62,12 @@ jobs:
               fi
               rc=1
             fi
-            if ((i == attempts)); then
+            remaining=$((deadline - SECONDS))
+            if ((remaining <= 0)); then
               echo '未读到目标签名回执，保留队列，巡检继续查' >&2
               exit "$rc"
             fi
-            sleep 40
+            sleep "$((remaining < 40 ? remaining : 40))"
           done
       - name: Verify and append
         env:

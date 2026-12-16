@@ -23,12 +23,11 @@
 #   release.sh quiet              只读。升级有了结果要不要 notify_user（夜里顺利上线不推送，出事照推），打印一行「通知：…」。
 #   release.sh handoff            自动发版（auto-release.yml）用：最新的 Release 还没交给升级、没有别的升级在进行、
 #                                 夜里也能升时，推 prod-start/<版本> 认领并打印 `handoff <版本> <提交>`（退出码 0），
-#                                 由 workflow 经值班插件在运维项目开升级线程。不用交 3，等别的升级 4（卡住超过 90 分钟时
+#                                 由 workflow 签名认领，面板机拉取。不用交 3，等别的升级 4（卡住超过 90 分钟时
 #                                 打印「卡住：<版本>」），夜里留到早上 5。发布冻结着（这一版最新的 freeze/<版本>-<冻结号> 没有同一冻结号的 unfreeze/）而这一版含被冻结的
 #                                 那一版时不交（3）。
 #   release.sh claim <版本> <线程> [--takeover]  升级线程开工第一步：推 prod-claim/<版本>-<n> 认领（退出码 0）；已有人认领 4，
 #                                 已有结果标签 3。接手线程带 --takeover 再认领一次；同一线程重复认领同一版幂等成功。
-#                                 交接插件看认领与结果标签去重。
 #   release.sh wait <版本> <线程> <原因> <恢复时刻>  认领者正常等待（夜里、守护期、等变更释放）时推 prod-wait/<版本>-<n>，
 #                                 release-watch 与接手在恢复时刻加 30 分钟之前不当卡住。
 #   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
@@ -445,7 +444,7 @@ production_base() {
 # 把最新的 Release 交给升级（自动发版 auto-release.yml 用，release skill 第 3 节）。状态全在 origin 的标签里：
 #   这一版已有 prod/、prod-guard/、prod-failed/            → 3 不用交
 #   比生产新的 prod-start/ 那一版还没有 prod/、prod-failed/   → 4 等它（守护期也算没完）；是自动发版交出去的另打印
-#                                                          「重交：<版本> <提交>」，workflow 再敲一次交接（插件按版本去重）
+#                                                          「重交：<版本> <提交>」，workflow 补签尚未认领的版本
 #   含上一次失败的提交、又比失败标签早推（失败那一版守护期里出的包）→ 打 prod-failed/<版本>「含 <失败版>，没修，跳过」，3
 #   「迁移升级」说按顺序先升 <中间版>                       → 交中间版
 #   夜里不能升（night_check）                               → 5，08:00 以后的那次运行再交
@@ -475,8 +474,7 @@ handoff() {
       continue
     fi
     echo "release: ${start} 还在升级（有 prod-start/、还没有 prod/、prod-failed/），等它" >&2
-    # 自动发版交出去的（说明以「已交给升级：auto-release」开头）再打印一次「重交」：workflow 照样再敲一次交接，插件按版本去重，
-    # 前一次没送到的这次补上。人在运维线程里手动升的不重交。卡住了没有由 release-watch.yml 判、探测站告警
+    # prod-start 推送后若签名中断，下一次自动发版可补签。人工升级不重交。
     case "$(git for-each-ref --format='%(contents:subject)' "refs/tags/prod-start/${start}")" in
       已交给升级：auto-release*) echo "重交：${start} $(git rev-parse "refs/tags/${start}^{commit}")" ;;
     esac
