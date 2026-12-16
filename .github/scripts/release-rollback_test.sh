@@ -70,7 +70,9 @@ grep -Fxq "$ARCH=v1.0.1:$expected" output
 PROGRAM=v1.0.2 run release
 [[ $(cat downloads) == v1.0.2 ]]
 LOGICAL=v1.0.1 READY=late run inflight
-[[ $(cat checks) == v1.0.2 && $(cat waits) == wait ]]
+[[ ! -s waits && ! -s checks && ! -s output ]]
+LOGICAL=v1.0.1 run inflight
+[[ $(cat checks) == v1.0.2 ]]
 export NEXT=$(sed -n 's/^proof=//p' output)
 PROGRAM=v1.0.2 run release
 [[ ! -s downloads && ! -s checks ]]
@@ -86,7 +88,7 @@ PROGRAM=v1.0.2 run release
 run inflight
 [[ ! -s downloads && ! -s output ]] # 热切换的逻辑版本已上线
 LOGICAL=v1.0.1 READY=never run inflight
-[[ -s waits && ! -s downloads && ! -s output ]]
+[[ ! -s waits && ! -s downloads && ! -s output ]]
 export RUNNER_TEMP=$(mktemp -d "$t/run.XXXXXX")
 if LOGICAL=v1.0.1 DENY=yes bash "$scripts/release-rollback.sh" inflight; then exit 1; fi
 [[ ! -s checks && ! -s output ]]

@@ -32,14 +32,16 @@ if [ -n "$base" ]; then
   git merge-base --is-ancestor "refs/tags/$base" HEAD^
   name="pandora-panel_${base}_linux_${ARCH}"
   commit=$(git rev-parse --verify "refs/tags/$base^{commit}")
-  # 刚打标签时 Release 还不存在。只在预测那一路等，最多等十分钟。
-  for ((i=0; ; i++)); do
-    if sum=$(gh release view "$base" --json assets --jq ".assets[] | select(.name==\"$name.tar.gz\") | .digest") &&
-       [[ $sum =~ ^sha256:[0-9a-f]{64}$ ]]; then break; fi
-    [[ $1 == inflight ]] || { echo "::error::取不到 $name 的包摘要"; exit 1; }
-    (( i < 20 )) || { echo "::notice::$name 尚未就绪，正式发布按实际基准验证"; exit 0; }
-    sleep 30
-  done
+  # 预测与必跑验证共用工作流，等包会拖住整个 dev 绿灯。
+  if ! sum=$(gh release view "$base" --json assets --jq ".assets[] | select(.name==\"$name.tar.gz\") | .digest") ||
+     [[ ! $sum =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    if [[ $1 == inflight ]]; then
+      echo "::notice::$name 尚未就绪，正式发布按实际基准验证"
+      exit 0
+    fi
+    echo "::error::取不到 $name 的包摘要"
+    exit 1
+  fi
   # dev 已核过压缩包摘要并实跑包内程序。只有同一份压缩包才能沿用程序摘要。
   proof="$ARCH-$base-$commit-${sum#sha256:}"
   if [[ $1 == release ]] && digest=$(bash .github/scripts/release-proof.sh "$proof"); then
