@@ -253,7 +253,7 @@ func (h *Handler) giftOpen(c *gin.Context) {
 		return
 	}
 	if !req.PayOnRedeem {
-		httpx.Fail(c, errs.Newf(errs.Conflict, "礼品卡已改为兑换时扣款，请刷新页面后再生成"))
+		httpx.Fail(c, errs.Newf(errs.Conflict, "兑换码已改为兑换时扣款，请刷新页面后再生成"))
 		return
 	}
 	got, err := h.svc.OpenGiftCards(c.Request.Context(), service.GiftOpenInput{PlanID: req.PlanID, PriceID: req.PriceID, Count: req.Count}, giftOpenedReply)

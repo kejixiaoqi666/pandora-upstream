@@ -87,7 +87,7 @@ function SettingsCard({ saved }: { saved: ResellerSettings }) {
               error={errors.daily_limit}
             />
             <Input
-              label="礼品卡卡密前缀"
+              label="兑换码前缀"
               maxLength={8}
               value={form.prefix}
               onChange={(e) => setForm({ ...form, prefix: e.target.value })}

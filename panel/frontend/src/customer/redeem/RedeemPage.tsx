@@ -6,9 +6,7 @@ import { Btn } from '../kit/Btn'
 import css from './RedeemPage.module.css'
 import { holdingText, normalize, passwordProblem, post, RedeemError, shopDestination, shopRequest, stateText, trafficText, type Holding, type Preview } from './logic'
 
-// 礼品卡的公共兑换页（GET /redeem，在分销专用订阅域名上；无品牌、免注册）。
-// 兑换：输卡密 → 看套餐 → 设管理密码 → 当场拿链接与管理编号（原卡密失效）。卡已兑换过（误关页、换机）就输当时的密码取回。
-// 找回：管理编号 + 密码查看、复制、换新链接。网络断了只提示再点一次：服务端认同一卡密 + 同一密码，不会重复兑换。
+// 分销兑换页：店家管理的兑换码确认后直接导入；旧码保留密码和管理编号找回流程。
 
 type Tab = 'redeem' | 'manage'
 
@@ -17,7 +15,7 @@ export function RedeemPage() {
   const [shop, setShop] = useState<{ code: string; preview: Preview } | null>(null)
   return (
     <main className={css.page}>
-      <h1 className={css.h1}>兑换礼品卡</h1>
+      <h1 className={css.h1}>兑换订阅</h1>
       <p className={css.sub}>不用注册。兑换后直接拿到订阅链接。</p>
       {!shop && document.documentElement.dataset.shop !== '1' && (
         <Segmented
@@ -26,7 +24,7 @@ export function RedeemPage() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'redeem', label: '兑换卡密' },
+            { value: 'redeem', label: '输入兑换码' },
             { value: 'manage', label: '找回已兑换的' },
           ]}
         />
@@ -96,7 +94,7 @@ function ShopCard({ code, preview, reset }: { code: string; preview: Preview; re
   return (
     <section className={css.card}>
       {preview.redeemed ? (
-        <p role="status">这张卡已经兑换过了。要找回订阅链接，请联系卖家。</p>
+        <p role="status">这个兑换码已使用。要找回订阅链接，请联系卖家。</p>
       ) : (
         <>
           <h2 className={css.h2}>确认套餐</h2>
@@ -113,7 +111,7 @@ function ShopCard({ code, preview, reset }: { code: string; preview: Preview; re
         </>
       )}
       <Btn tone="text" disabled={busy} onClick={reset}>
-        换一张卡
+        换个兑换码
       </Btn>
     </section>
   )
@@ -130,7 +128,7 @@ function Redeem({ onShop }: { onShop: (card: { code: string; preview: Preview })
 
   async function next(e: FormEvent) {
     e.preventDefault()
-    if (normalize(code).length < 16) return setErr('卡密是 16 位字母和数字，请核对')
+    if (normalize(code).length < 16) return setErr('兑换码是 16 位字母和数字，请核对')
     setBusy(true)
     setErr(null)
     try {
@@ -164,7 +162,7 @@ function Redeem({ onShop }: { onShop: (card: { code: string; preview: Preview })
   if (!preview)
     return (
       <form className={css.card} onSubmit={next}>
-        <Field label="卡密" disabled={busy} className={css.mono} autoComplete="off" autoCapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} hint="空格、横线、大小写都没关系" />
+        <Field label="兑换码" disabled={busy} className={css.mono} autoComplete="off" autoCapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} hint="空格、横线、大小写都没关系" />
         <Err text={err} />
         <Btn tone="hot" full busy={busy} type="submit">
           下一步
@@ -180,7 +178,7 @@ function Redeem({ onShop }: { onShop: (card: { code: string; preview: Preview })
       </div>
       {preview.redeemed ? (
         <>
-          <h2 className={css.h2}>这张卡已经兑换过了</h2>
+          <h2 className={css.h2}>这个兑换码已使用</h2>
           <p className={css.muted}>如果是你兑换的（刚才关了页面、换了手机），输入当时设的管理密码，就能拿回链接和管理编号。</p>
           <Field label="管理密码" type="password" autoComplete="current-password" value={p1} onChange={(e) => setP1(e.target.value)} />
         </>
@@ -208,7 +206,7 @@ function Redeem({ onShop }: { onShop: (card: { code: string; preview: Preview })
           setP2('')
         }}
       >
-        换一张卡
+        换个兑换码
       </button>
     </form>
   )
@@ -228,7 +226,7 @@ function Done({ h, fresh }: { h: Holding; fresh: boolean }) {
   return (
     <section className={css.card}>
       <div className={css.ok} role="status">
-        <b>{fresh ? '兑换成功' : '已取回'}</b>。原卡密已失效。
+        <b>{fresh ? '兑换成功' : '已取回'}</b>。原兑换码已失效。
       </div>
       <h2 className={css.h2}>1 把订阅链接添加到 App</h2>
       <div className={css.linkbox}>{h.link}</div>
@@ -305,7 +303,7 @@ function Manage() {
         <Btn tone="hot" full busy={busy} type="submit">
           找回订阅
         </Btn>
-        <p className={css.muted}>还没兑换？在「兑换卡密」里输入卡密。管理密码忘了没法找回，请联系卖给你的店家。</p>
+        <p className={css.muted}>还没兑换？请切换到「输入兑换码」。忘记管理密码后无法自行找回，请联系卖家。</p>
       </form>
     )
   return (

@@ -74,7 +74,7 @@ export function GiftTab({ me, onOpen, onManage }: { me: ResellerMe; onOpen: () =
           lookup.mutate(code.trim(), { onSuccess: (r) => onManage(r.subscription_id) })
         }}>
           <div className={g.main}>
-            <Input aria-label="完整卡密" placeholder="输入完整卡密查已兑订阅" autoComplete="off" value={code} disabled={lookup.isPending} onChange={(e) => { setCode(e.target.value); lookup.reset() }} />
+            <Input aria-label="完整兑换码" placeholder="输入完整兑换码查订阅" autoComplete="off" value={code} disabled={lookup.isPending} onChange={(e) => { setCode(e.target.value); lookup.reset() }} />
           </div>
           <Btn type="submit" tone="soft" disabled={!code.trim()} busy={lookup.isPending}>查订阅</Btn>
         </form>
@@ -90,10 +90,10 @@ export function GiftTab({ me, onOpen, onManage }: { me: ResellerMe; onOpen: () =
           items={FILTERS.map((f) => ({ value: f, label: f ? GIFT_STATUS_TEXT[f] : '全部', count: f ? (page.counts[f] ?? 0) : all }))}
         />
         {picked.length > 0 && (
-          <div className={g.bar} role="toolbar" aria-label="勾选的卡">
+          <div className={g.bar} role="toolbar" aria-label="勾选的兑换码">
             <span>已选 {picked.length} 张 · {mode}</span>
             <Btn size="sm" disabled={!active} onClick={() => setRevealing(picked)}>
-              取卡密
+              取出兑换码
             </Btn>
             <Btn size="sm" tone="danger" disabled={!active || !picked.every(giftCanCancel)} onClick={() => setRefunding(picked)}>
               {picked[0]?.pay_on_redeem ? '作废' : '退款'}
@@ -104,7 +104,7 @@ export function GiftTab({ me, onOpen, onManage }: { me: ResellerMe; onOpen: () =
           </div>
         )}
         {page.items.length === 0 ? (
-          <Empty title="没有对得上的卡" description={tail ? `卡号末尾是 ${tail} 的卡不在这里。` : '换个状态看看。'} />
+          <Empty title="没有匹配的兑换码" description={tail ? `没有尾号为 ${tail} 的兑换码。` : '换个状态看看。'} />
         ) : (
           <>
             {[...new Set(pickable.map(giftGroup))].map((kind) => {
@@ -133,7 +133,7 @@ export function GiftTab({ me, onOpen, onManage }: { me: ResellerMe; onOpen: () =
                     )}
                     {giftPickable(c.status) && (
                       <Btn size="sm" tone="soft" disabled={!active} onClick={() => setRevealing([c])}>
-                        {c.status === 'stock' ? '取卡密' : '看卡密'}
+                        {c.status === 'stock' ? '取出兑换码' : '查看兑换码'}
                       </Btn>
                     )}
                     {giftCanCancel(c) && (
@@ -156,13 +156,13 @@ export function GiftTab({ me, onOpen, onManage }: { me: ResellerMe; onOpen: () =
         {help && (
           <dl className={g.help}>
             <dt>本店管理的订阅丢了链接</dt>
-            <dd>先核对购买记录，再用完整卡密查订阅或点「管理订阅」，把链接重新发给买家。</dd>
+            <dd>先核对购买记录，再用完整兑换码查订阅或点「管理订阅」，把链接重新发给买家。</dd>
             <dt>密码卡换手机、链接丢了</dt>
             <dd>密码卡只能在平台地址兑换，由买家用管理编号和密码自行找回或重置链接。</dd>
             <dt>密码卡管理密码忘了</dt>
             <dd>我们没法替他找回，也没法替他改。请他带上卡号末尾和购买记录提交工单，客服核实后处理。</dd>
-            <dt>已取出、还没兑换的卡说用不了</dt>
-            <dd>先请买家核对卡密。兑换时扣款的码还要检查你的余额、今日剩余额度和套餐是否在售。还不行，提交工单写明卡号末尾，客服核查。</dd>
+            <dt>已取出的兑换码用不了</dt>
+            <dd>先请买家核对兑换码。兑换时扣款的码还要检查你的余额、今日剩余额度和套餐是否在售。还不行，提交工单写明兑换码尾号，客服核查。</dd>
           </dl>
         )}
       </section>

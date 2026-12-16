@@ -35,7 +35,7 @@ const (
 
 var (
 	// ErrGiftCodeUnusable 是卡密用不了：输错、已兑换（密码对不上）、已退款、还没交到客户手里，一律这一句。
-	ErrGiftCodeUnusable = errs.Newf(errs.Conflict, "这个卡密用不了：可能输错了、已经兑换过或已退款。请核对后再试，或联系卖给你的店家。")
+	ErrGiftCodeUnusable = errs.Newf(errs.Conflict, "这个兑换码用不了：可能输错了、已经兑换过或已退款。请核对后再试，或联系卖家。")
 	// ErrGiftHolderInvalid 是管理编号或密码不对。
 	ErrGiftHolderInvalid = errs.Newf(errs.Unauthorized, "管理编号或密码不对")
 	// ErrGiftSecretWrong 是已兑换的卡拿卡密取回时管理密码不对。
@@ -252,7 +252,7 @@ func (s *Service) RedeemGiftCard(ctx context.Context, code, secret, retryToken s
 	return GiftHolding{ShopManaged: card.ShopManaged, HolderID: groupGift(holder), View: view}, nil
 }
 
-var errGiftUnavailable = errs.Newf(errs.Conflict, "店家暂时无法开通这份套餐，卡密未使用。请联系店家后重试。")
+var errGiftUnavailable = errs.Newf(errs.Conflict, "店家暂时无法开通这份套餐，兑换码未使用。请联系店家后重试。")
 
 func (s *Service) currentGiftQuote(ctx context.Context, c model.GiftCard, discount int) (ordersvc.GiftQuote, error) {
 	b, err := s.repo.GiftBatch(ctx, c)

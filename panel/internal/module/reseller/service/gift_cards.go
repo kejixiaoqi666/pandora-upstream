@@ -49,10 +49,10 @@ const (
 
 var (
 	errGiftCardMissing  = errs.Newf(errs.NotFound, "有的卡找不到，刷新后再试")
-	errGiftCardClosed   = errs.Newf(errs.Conflict, "已兑换或已退款的卡不能再取卡密")
-	errGiftCardRevealed = errs.Newf(errs.Conflict, "取出过卡密的卡不能自助退款，有问题请提交工单")
-	errGiftCardVoided   = errs.Newf(errs.Conflict, "这张卡已经退过款了")
-	errGiftNotReleased  = errs.Newf(errs.Unavailable, "礼品卡暂未开放")
+	errGiftCardClosed   = errs.Newf(errs.Conflict, "已使用或已退款的兑换码不能再取出")
+	errGiftCardRevealed = errs.Newf(errs.Conflict, "已取出的兑换码不能自助退款，有问题请提交工单")
+	errGiftCardVoided   = errs.Newf(errs.Conflict, "这个兑换码已经退过款了")
+	errGiftNotReleased  = errs.Newf(errs.Unavailable, "暂未开放生成兑换码")
 )
 
 // giftReleased 读礼品卡的发布开关（settings 的 release.reseller.gift_cards，00231 种成关）。只管开新卡：

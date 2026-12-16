@@ -75,7 +75,7 @@ func (s *Service) RefundResellerGiftCard(ctx context.Context, userID, subID uuid
 				Kind:       ledgersvc.KindResellerRefund,
 				SourceType: ledgersvc.SourceSubscription,
 				SourceID:   sub.ID,
-				Memo:       "分销礼品卡退款，开卡价退回余额",
+				Memo:       "分销兑换码退款，原价退回余额",
 				Legs: []ledgersvc.Leg{
 					{Account: ledgersvc.PlatformAccount(ledgersvc.PlatformRevenue, ledgersvc.RefMain), Direction: ledgersvc.Debit, Amount: refund},
 					{Account: ledgersvc.UserAccount(ledgersvc.UserBalance, userID), Direction: ledgersvc.Credit, Amount: refund},

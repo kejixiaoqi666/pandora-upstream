@@ -167,7 +167,7 @@ export function GiftRevealSheet({ cards, redeemUrl, onClose }: { cards: GiftCard
   }
 
   async function copy() {
-    if (codes && (await copyText(giftCodesText(codes, redeemUrl)))) toast(`已复制 ${codes.length} 张卡密${redeemUrl ? '，开头带兑换页地址' : ''}`)
+    if (codes && (await copyText(giftCodesText(codes, redeemUrl)))) toast(`已复制 ${codes.length} 个兑换码${redeemUrl ? '，开头带兑换页地址' : ''}`)
     else toast('复制失败，请手动选中复制', 'danger')
   }
 
@@ -180,7 +180,7 @@ export function GiftRevealSheet({ cards, redeemUrl, onClose }: { cards: GiftCard
     <Sheet
       open={cards !== null}
       onClose={onClose}
-      title={codes ? `${codes.length} 张卡密` : `取出 ${list.length} 张卡密`}
+      title={codes ? `${codes.length} 个兑换码` : `取出 ${list.length} 个兑换码`}
       size={520}
       dismissible={!reveal.isPending}
       actions={
@@ -202,7 +202,7 @@ export function GiftRevealSheet({ cards, redeemUrl, onClose }: { cards: GiftCard
               取消
             </Btn>
             <Btn tone="hot" busy={reveal.isPending} onClick={() => go()}>
-              取出卡密
+              取出兑换码
             </Btn>
           </>
         )
@@ -215,10 +215,10 @@ export function GiftRevealSheet({ cards, redeemUrl, onClose }: { cards: GiftCard
         </>
       ) : (
         list[0]?.pay_on_redeem ? (
-          <p className={css.p}>取出不扣款。未兑换前可以再看卡密，也可以作废。请只把卡密发给买家，兑换时会从你的余额扣款。</p>
+          <p className={css.p}>取出不扣款。未使用的兑换码可以再次查看或作废。请只把兑换码发给买家，兑换时会从你的余额扣款。</p>
         ) : fresh > 0 && (
           <p className={css.warn} role="status">
-            {fresh === list.length ? `这 ${fresh} 张` : `其中 ${fresh} 张还没取出过，`}取出后就<b>不能自助退款</b>了（我们没法确认卡密有没有给出去）。要卖几张取几张。
+            {fresh === list.length ? `这 ${fresh} 个兑换码` : `其中 ${fresh} 个还没取出过，`}取出后就<b>不能自助退款</b>了（我们没法确认兑换码有没有给出去）。要卖几个取几个。
           </p>
         )
       )}
@@ -281,9 +281,9 @@ export function GiftRefundSheet({ cards, onClose }: { cards: GiftCard[] | null; 
     >
       <p className={css.p}>{giftRefundSummary(list)}</p>
       {voidOnly ? (
-        <p className={css.warn}>这些卡还没扣款，作废不退款。卡密会立即失效，已收到卡密的买家也不能再兑换。作废后无法恢复。</p>
+        <p className={css.warn}>这些兑换码还没扣款，作废不退款。兑换码会立即失效，已收到的买家也不能再兑换。作废后无法恢复。</p>
       ) : (
-        <p className={css.p}>退回 <b>{formatMoney(sum)}</b> 到你的余额（开卡时付的钱原数退回）。退款后卡作废，卡密不能再兑换。</p>
+        <p className={css.p}>退回 <b>{formatMoney(sum)}</b> 到你的余额（生成时付的钱原数退回）。退款后兑换码立即失效。</p>
       )}
       {error && (
         <p className={css.error} role="alert">

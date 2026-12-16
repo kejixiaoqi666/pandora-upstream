@@ -21,7 +21,7 @@ import { DISABLED, linkAccounts, Refuse, requireActive, rs, run, setGiftAny, uni
 const ALPHA = '23456789ABCDEFGHJKMNPQRSTVWXYZ'
 const REDEEM_URL = 'https://rsub.example.test/redeem'
 const PREFIX = 'PD'
-const UNUSABLE = '这个卡密用不了：可能输错了、已经兑换过或已退款。请核对后再试，或联系卖给你的店家。'
+const UNUSABLE = '这个兑换码用不了：可能输错了、已经兑换过或已退款。请核对后再试，或联系卖家。'
 const STD = '6f1c2a10-0000-4000-8000-000000000001'
 const STD_MONTH = '6f1c2a10-0000-4000-8000-000000000011'
 const FOREVER = '6f1c2a10-0000-4000-8000-000000000005'
@@ -254,7 +254,7 @@ export const resellerGift: MockModule = {
         const r = rs(ctx.user.userId)
         requireActive(r)
         const cards = own(giftsOf(r).cards, pickIds(body.ids))
-        if (cards.some((c) => c.redeemedAt || c.voidedAt)) throw new Refuse(409, 'conflict', '已兑换或已退款的卡不能再取卡密')
+        if (cards.some((c) => c.redeemedAt || c.voidedAt)) throw new Refuse(409, 'conflict', '已使用或已退款的兑换码不能再取出')
         const at = mockDate().toISOString()
         for (const c of cards) {
           c.revealedAt ??= at
@@ -273,8 +273,8 @@ export const resellerGift: MockModule = {
           const r = rs(ctx.user.userId)
           requireActive(r)
           const cards = own(giftsOf(r).cards, pickIds(body.ids))
-          if (cards.some((c) => c.voidedAt)) throw new Refuse(409, 'conflict', '这张卡已经退过款了')
-          if (cards.some((c) => c.redeemedAt || (!c.settlement && c.revealedAt))) throw new Refuse(409, 'conflict', '取出过卡密的卡不能自助退款，有问题请提交工单')
+          if (cards.some((c) => c.voidedAt)) throw new Refuse(409, 'conflict', '这个兑换码已经退过款了')
+          if (cards.some((c) => c.redeemedAt || (!c.settlement && c.revealedAt))) throw new Refuse(409, 'conflict', '已取出的兑换码不能自助退款，有问题请提交工单')
           const at = mockDate().toISOString()
           let total = 0
           for (const c of cards) {
@@ -282,7 +282,7 @@ export const resellerGift: MockModule = {
             total += c.unit
           }
           if (total > 0) {
-            moveBalance(customerState(ctx.user.userId), 'refund', total, `礼品卡退款 ${cards.length} 张`)
+            moveBalance(customerState(ctx.user.userId), 'refund', total, `兑换码退款 ${cards.length} 个`)
             r.refunds.push({ at, amount: total })
           }
           return { status: 200, body: { count: cards.length, total } }
