@@ -55,7 +55,8 @@ ref=refs/tags/$claim
 message=$(git for-each-ref --format='%(contents:subject)' "$ref")
 [[ $message == 'panel-pull-v1 '* ]] || exit 0
 git -c gpg.program=/bin/false -c gpg.x509.program=/bin/false -c gpg.ssh.allowedSignersFile="$root/signers" verify-tag "$ref"
-read -r protocol repository from target sha arch sum issued extra <<<"$message"
+read -r protocol repository from target sha arch sum issued mode id digest extra <<<"$message"
+[[ -z $mode || ( $mode == web && $id =~ ^[a-f0-9]{64}$ && $digest =~ ^[a-f0-9]{64}$ ) ]]
 [[ $repository == shiheishan/pandora && $target == "$v" && $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $arch == amd64 ]]
 [[ $sha =~ ^[a-f0-9]{40}$ && $sum =~ ^[a-f0-9]{64}$ && $issued =~ ^[1-9][0-9]{9}$ && -z $extra ]]
 fresh() { (( issued <= EPOCHSECONDS && EPOCHSECONDS < issued + 900 )); }
@@ -73,19 +74,102 @@ export PANDORA_PROD_UPGRADE_STATE=$root/plans
 bash "$ops/prod-upgrade.sh" plan panel "$v" >"$root/plan"
 plan=$(sed -nE 's/^计划号：(p[0-9a-f]+)（.*/\1/p' "$root/plan")
 [[ $plan =~ ^p[0-9a-f]+$ ]]
-for pin in KIND=panel "FROM=$from" "VERSION=$v" "COMMIT=$sha" "SUMS=$sum" "ARCH=$arch"; do
+actual=$(sed -n 's/^FROM=//p' "$root/plans/$plan.env")
+[[ $actual =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+installer=/opt/pandora/deploy/install-web.sh
+previous=embedded
+# 只有上次前端切换成功才允许逻辑生产版本和程序版本分离。
+if [[ $actual != "$from" ]]; then
+  read -r prior_oid prior_base prior_mode previous _ <"$root/proof-$from"
+  [[ $prior_mode == web && $prior_base == "$actual" && $previous =~ ^[a-f0-9]{64}$ ]]
+  [[ $prior_oid == "$(git rev-parse "refs/tags/prod-claim/$from-1")" ]]
+  awk -F '\t' -v v="$from" '$1==v && $4=="ok" {found=1} END {exit !found}' "$root/events"
+fi
+for pin in KIND=panel "FROM=$actual" "VERSION=$v" "COMMIT=$sha" "SUMS=$sum" "ARCH=$arch"; do
   grep -Fxq "$pin" "$root/plans/$plan.env"
 done
+oid=$(git rev-parse "$ref")
+proof() {
+  printf '%s %s %s %s %s\n' "$oid" "$actual" "$1" "${id:--}" "$previous" >"$dir/proof"
+  chmod 644 "$dir/proof"
+  mv "$dir/proof" "$root/proof-$v"
+}
+healthy() {
+  local port headers code current
+  current=$(bash "$installer" status) || return 1
+  [[ $current == "$1" ]] || return 1
+  for port in 9000 9001; do
+    code=$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/readyz") || return 1
+    [[ $code == 200 ]] || return 1
+    headers=$(curl -sS --max-time 4 -o /dev/null -D - "http://127.0.0.1:$port/") || return 1
+    awk -v id="$1" '{sub(/\r$/,"")} NR==1 && $2==200 {ok=1}
+      tolower($1)=="x-pandora-web-delivery:" {d++; delivery=$2}
+      tolower($1)=="x-pandora-web-version:" {n++; version=$2}
+      END {exit !(ok && d==1 && delivery==1 && n==1 && "x"version=="x"id)}' <<<"$headers" || return 1
+  done
+}
+state=$root/../pandora-upgrade
+if [[ $mode == web && -f $installer ]] && grep -Fxq MODE=upgrade "$root/plans/$plan.env" &&
+   base_sha=$(git rev-parse --verify "refs/tags/$actual^{commit}") &&
+   build=$(/opt/pandora/bin/pandora version) && [[ $build == "pandora $actual"$'\n'"提交 $base_sha" ]] &&
+   git merge-base --is-ancestor "refs/tags/$actual" "$sha" &&
+   git diff --quiet --ignore-submodules=none --no-renames "refs/tags/$actual" "$sha" -- ':(exclude)panel/frontend/**' &&
+   healthy "$previous"; then
+  archive=pandora-web_${v}.tar.gz
+  tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
+  gh release download "$v" -p "$archive" -D "$tmp"
+  printf '%s  %s\n' "$digest" "$tmp/$archive" | sha256sum -c -
+else
+  mode=full
+fi
 # 一旦有可能起过单元就不再提交。崩溃时由原单元续做，未知结果留给 release-watch。
 latest=$(git ls-remote --refs origin "refs/tags/prod-claim/$v-*" "refs/tags/prod/$v" "refs/tags/prod-failed/$v" "refs/tags/prod-guard/$v")
-[[ $latest == "$(git rev-parse "$ref")"$'\t'"$ref" && -f $root/enabled ]]
+[[ $latest == "$oid"$'\t'"$ref" && -f $root/enabled ]]
 fresh
+if [[ $mode == web ]]; then
+  exec 8>/run/pandora-upgrade.lock
+  flock -n 8 || exit 0
+  [[ ! -e $state/freeze && ! -e $state/journal && ! -e $state/retired/$v-pull ]]
+  if [[ -e $state/change-in-progress ]]; then
+    until=$(sed -n 's/^until=//p' "$state/change-in-progress")
+    [[ -n $until ]]
+    expiry=$(date -d "$until" +%s)
+    (( expiry <= EPOCHSECONDS ))
+  fi
+  release=/opt/pandora/release.env
+  [[ $(sed -n 's/^PANDORA_RELEASE_VERSION=//p' "$release") == "$actual" ]]
+  binary=$(sed -n 's/^PANDORA_BINARY_SHA256=//p' "$release")
+  [[ $binary =~ ^[0-9a-f]{64}$ ]]
+  pid=$(systemctl show -p MainPID --value pandora-serve.service)
+  [[ $pid =~ ^[1-9][0-9]*$ ]]
+  printf '%s  /proc/%s/exe\n' "$binary" "$pid" | sha256sum -c -
+  [[ $(/opt/pandora/bin/pandora version) == "$build" ]]
+  bash "$ops/deploy.sh" paused | grep -Fx DEPLOY_PAUSED=0
+  healthy "$previous"
+  fresh
+  mkdir "$dir"
+  proof web
+  unit=pandora-upgrade-$(date -u +%Y%m%dT%H%M%SZ)
+  echo "$v $from" >"$dir/pending"
+  : >"$dir/log"
+  sync -f "$root"
+  if bash "$installer" install "$tmp/$archive" "$id" >"$dir/log" 2>&1 && healthy "$id"; then
+    emit ok
+  else
+    bash "$installer" rollback "$previous" >>"$dir/log" 2>&1
+    healthy "$previous"
+    emit failed
+  fi
+  rm "$dir/pending"
+  exit 0
+fi
 mkdir "$dir"
+proof full
 echo "$sum" >"$dir/sums"
 echo "$v $from" >"$dir/pending"
 : >"$dir/log"
 export PANDORA_PANEL_PULL=1
-if [[ -f $root/$from/sums ]]; then export PANDORA_PANEL_PREV_SUMS="$(cat "$root/$from/sums")"; fi
+if [[ -f $root/$actual/sums ]]; then export PANDORA_PANEL_PREV_SUMS="$(cat "$root/$actual/sums")"; fi
 sync -f "$root"
 rc=0
 bash "$ops/prod-upgrade.sh" apply "$plan" >"$dir/log" 2>&1 || rc=$?

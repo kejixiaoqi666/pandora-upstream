@@ -12,6 +12,7 @@ cp "$here"/../../../../panel/deploy/{upgrade,get}.sh "$W/src/panel/deploy/"
 # 复用 deploy_test 的假远端、日志和单元。选区结束于 PATH 设置。
 sed -n '/^# 假 ssh：/,/^export PATH=/p' "$here/../deploy_test.sh" >"$W/setup"
 source "$W/setup"
+cp "$W/bin/systemctl" "$W/original-systemctl"
 [[ $(command -v ssh) == "$W/bin/ssh" ]]
 mv "$W/bin/ssh" "$W/bin/test-ssh"
 cat >"$W/bin/ssh" <<'EOF'
@@ -31,7 +32,7 @@ case "$*" in
  'repo view'*) echo test/test;;
  'attestation verify '*)
    [[ ${*:4} == "--repo shiheishan/pandora --signer-workflow shiheishan/pandora/.github/workflows/release.yml --source-ref refs/tags/$VERSION --source-digest $SHA --deny-self-hosted-runners" && -f $3 && ${3##*/} != "${DENY:-}" ]];;
- 'release download'*'.tar.gz -D '*) echo archive >"$7/$5";;
+ 'release download'*'.tar.gz -D '*) echo "${ARCHIVE:-archive}" >"$7/$5";;
  'release download'*' -D '*) printf '%064d  SHA256SUMS\n' 1 >"$7/$5";;
  'release download'*) printf '%064d  SHA256SUMS\n' "$(cat "$FAKE_DIR/sum")";;
  *) exit 1;;
@@ -134,3 +135,91 @@ echo record >"$W/host/events"
 [[ ! -e $W/host/enabled && $(cat "$W/host/events") == record ]]
 diff -u <(printf '%s\n' daemon-reload 'enable --now pandora-panel-pull.timer' 'disable --now pandora-panel-pull.timer') "$W/actions"
 echo 'PASS 安装默认关闭，启停只动定时器，保留事件'
+
+# 真标签、计划与签名回执。替换主机路径、两个 HTTP 端口和安装器。
+cd "$W/src"
+git revert --no-edit HEAD >/dev/null
+mkdir -p panel/frontend
+publish() {
+  v=$1
+  echo "$v" >panel/frontend/ui
+  git add .; git commit -qm "$v"; sha=$(git rev-parse HEAD)
+  git tag "$v"; git tag -am start "prod-start/$v"
+  git push -q origin main HEAD:dev --tags
+}
+publish v1.0.2
+sign
+[[ $(git tag -l --format='%(contents:subject)' "prod-claim/$v-1") != *' web '* ]]
+export PANEL_WEB_PULL=on
+publish v1.0.3
+for name in "pandora-web_$v.tar.gz" "pandora-web_$v.tar.gz.manifest.sha256"; do
+  if DENY=$name sign; then exit 1; fi
+done
+sign
+id=$(printf '%064d' 1)
+[[ $(git tag -l --format='%(contents:subject)' "prod-claim/$v-1") == *" web $id "* ]]
+mkdir -p "$W/deploy" "$W/results"
+sed "s|/opt/pandora/|$W/|g;s|/run/pandora-upgrade.lock|$W/upgrade.lock|" "$here/run.sh" >"$W/run"
+sed "s|^root=.*|root=$W/state|;s|^results=.*|results=$W/results|;s|^release=.*|release=$W/release.env|" \
+  "$here/../../../../panel/deploy/panel-result.sh" >"$W/sign"
+cp "$W/other" "$W/state/result-key"
+printf '#!/bin/bash\necho pandora v1.0.0\necho 提交 %s\n' "$(git rev-parse v1.0.0)" >"$W/bin/pandora"
+chmod +x "$W/bin/pandora"
+printf 'PANDORA_RELEASE_VERSION=v1.0.0\nPANDORA_BINARY_SHA256=%s\n' "$(sha256sum /proc/$$/exe | cut -c1-64)" >"$W/release.env"
+printf '#!/bin/bash\necho %s\n' "$$" >"$W/bin/systemctl"
+cat >"$W/deploy/install-web.sh" <<'EOF'
+set -eu
+case $1 in
+  status) cat "$FAKE_DIR/live"; exit ;;
+  install|rollback) if flock -n "$FAKE_DIR/upgrade.lock" true; then exit 42; fi ;;
+  *) exit 1 ;;
+esac
+echo "$1 ${!#}" >>"$FAKE_DIR/web-actions"
+echo "${!#}" >"$FAKE_DIR/live"
+EOF
+cat >"$W/bin/curl" <<'EOF'
+#!/bin/bash
+live=$(cat "$FAKE_DIR/live")
+if [[ ${!#} == */readyz ]]; then echo 200; exit; fi
+if [[ ${!#} == *9001/ && $live != embedded && ${BAD:-} == yes ]]; then live=wrong; fi
+printf 'HTTP/1.1 200 OK\r\nX-Pandora-Web-Version: %s\r\nX-Pandora-Web-Delivery: %s\r\n' "$live" "${DELIVERY:-1}"
+EOF
+chmod +x "$W/bin/curl"
+pull() (cd "$W/state"; bash "$W/run")
+reject() { if "$@"; then echo "应拒绝：$*"; exit 1; fi; }
+echo embedded >"$W/live"
+ARCHIVE=changed reject pull
+(exec 7>"$W/upgrade.lock"; flock 7; pull)
+test ! -e "$W/state/$v"
+BAD=yes pull
+[[ $(cat "$W/live") == embedded && $(tail -1 "$W/web-actions") == 'rollback embedded' ]]
+bash "$W/sign" | grep '^panel-result-v1 .* failed rolled-back$'
+publish v1.0.4; sign; pull; pull
+[[ $(cat "$W/live") == "$id" && $(wc -l <"$W/web-actions") == 3 ]]
+bash "$W/sign" >"$W/result"
+bash "$W/sign" read | cmp - "$W/result"
+echo embedded >"$W/live"
+reject bash "$W/sign" read
+echo "$id" >"$W/live"
+git tag "prod/$v"
+publish v1.0.5; sign
+# 不支持热切换的进程走原整包。计划从程序版本开始，回执从上一逻辑版开始。
+mv "$W/units" "$W/old"; mkdir "$W/units"
+cp "$W/original-systemctl" "$W/bin/systemctl"
+DELIVERY=0 pull
+unit=$(tail -1 "$W/state/events" | cut -f3)
+grep -q ' full ' "$W/state/proof-$v"
+printf 'unit=%s\naction=upgrade\nfrom=v1.0.0\nto=%s\nresult=ok\n' "$unit" "$v" >"$W/results/$unit"
+echo "PANDORA_RELEASE_VERSION=$v" >"$W/release.env"
+reject bash "$W/sign"
+echo embedded >"$W/live"
+bash "$W/sign" | grep "^panel-result-v1 shiheishan/pandora v1.0.4 $v .* ok ok$"
+printf 'unit=%s-monitor\naction=monitor\nfrom=%s\nto=%s\nresult=rolled-back\n' "$unit" "$v" "$v" >"$W/results/$unit-monitor"
+echo PANDORA_RELEASE_VERSION=v1.0.0 >"$W/release.env"
+reject bash "$W/sign"
+echo "$id" >"$W/live"
+bash "$W/sign" | grep "^panel-result-v1 shiheishan/pandora v1.0.4 $v .* monitor rolled-back$"
+touch panel/backend.go
+publish v1.0.6; sign
+[[ $(git tag -l --format='%(contents:subject)' "prod-claim/$v-1") != *' web '* ]]
+echo 'PASS 默认关闭、双附件来源、篡改、互斥、双端核验回退、缓存失效、前端之后整包回执'
