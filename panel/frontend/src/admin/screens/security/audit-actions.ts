@@ -162,6 +162,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['payment_provider.create', '新建支付渠道'],
   ['payment_provider.delete', '删除支付渠道'],
   ['payment_provider.reorder', '支付渠道排序'],
+  ['payment_provider.routing_role', '修改支付渠道收款角色'],
   ['payment_provider.test', '测试支付渠道连通'],
   ['payment_provider.toggle', '支付渠道启停'],
   ['payment_provider.update', '改支付渠道'],

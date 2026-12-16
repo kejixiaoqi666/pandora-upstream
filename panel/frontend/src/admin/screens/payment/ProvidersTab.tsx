@@ -211,7 +211,7 @@ function ProviderTable({
   ]
   return (
     <div>
-      {rows.some(supportsRoutingRole) && <p className={css.muted}>收款角色只影响微信支付和支付宝。指定新主收后，原主收自动转为普通，收新单开关保持不变。</p>}
+      {rows.some(supportsRoutingRole) && <p className={css.routingHelp}>收款角色只影响微信支付和支付宝。指定新主收后，原主收自动转为普通，收新单开关保持不变。</p>}
       <Table label="支付渠道列表" columns={columns} rows={rows} rowKey={(p) => p.id} onRowClick={(p) => isEditableProvider(p) && onEdit(p)} />
     </div>
   )
