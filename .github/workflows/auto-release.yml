@@ -14,6 +14,7 @@ on:
       - Go vulnerability report
       - Node API (proto)
       - Pandora NativeCore
+      - Panel candidate
       - Panel deploy script contracts
       - Panel frontend checks
       - Panel new stack

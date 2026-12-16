@@ -236,6 +236,9 @@ jobs:
   compile:
     name: Compile ${{ matrix.arch }}
     needs: preflight
+    permissions:
+      contents: read
+      actions: read
     strategy:
       matrix:
         arch: [amd64, arm64]
@@ -245,14 +248,32 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          # 同 pdnd job：节点端的发版序号要完整历史，两边算出同一个值，清单才逐字节相同
           fetch-depth: 0
+      - name: Check the dev candidate before rebuilding
+        id: candidate
+        if: needs.preflight.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          if id=$(bash .github/scripts/panel-candidate.sh "$GITHUB_SHA" "$VERSION") &&
+             gh run download "$id" -n "candidate-1-$ARCH" -D "$RUNNER_TEMP/candidate" &&
+             (cd "$RUNNER_TEMP/candidate" && sha256sum --strict -c "$ARCH.sha256"); then
+            mv "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/dist"
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "复用 dev 构建 $id：$VERSION $ARCH"
+          else
+            echo "候选不可用，重新编译 $ARCH"
+          fi
       # 发版构建不用缓存（setup-go 关掉 cache、setup-node 不开 npm 缓存）：发布物不吃可能被别的 run 写过的缓存
       - uses: actions/setup-go@v7
+        if: steps.candidate.outputs.hit != 'true'
         with:
           go-version-file: panel/go.mod
           cache: false
       - uses: actions/setup-node@v7
+        if: steps.candidate.outputs.hit != 'true'
         with:
           node-version: 26
           # v5 起有 packageManager 字段时会自动开缓存；发版构建显式关掉
@@ -261,6 +282,7 @@ jobs:
           registry-url: https://npm.collectui.pro/
           scope: '@hugeicons-pro'
       - name: Build target
+        if: steps.candidate.outputs.hit != 'true'
         env:
           ARCH: ${{ matrix.arch }}
           PANDORA_VERSION: ${{ needs.preflight.outputs.version }}

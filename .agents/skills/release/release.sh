@@ -340,6 +340,14 @@ plan() {
 
   local version
   version="$(next_version)"
+  # 候选编译时已写入版本。若旧标签占号、时序倒置或查不到候选，按原流程取新号并完整编译。
+  local candidate latest
+  latest=$(git tag -l 'v[0-9]*' --sort=-v:refname | sed -n '1p')
+  if [[ -f .github/scripts/panel-candidate.sh ]] &&
+     candidate=$(GITHUB_REPOSITORY="$repo" bash .github/scripts/panel-candidate.sh "$sha" plan) &&
+     [[ $candidate != "$latest" ]] && printf '%s\n' "$latest" "$candidate" "$version" | sort -V -C; then
+    version=$candidate
+  fi
   echo
   echo "== 发版计划 =="
   echo "版本：${version}（上一个 Release ${base_tag}）"

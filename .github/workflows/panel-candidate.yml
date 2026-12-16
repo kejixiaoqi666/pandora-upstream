@@ -1,0 +1,63 @@
+name: Panel candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - 'panel/**'
+      - 'nodeapi/**'
+      - 'pdnd/**'
+      - 'go.work*'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/panel-candidate.yml'
+      - '.github/scripts/panel-candidate*.sh'
+      - '!**/*.md'
+      - '!**/*_test.go'
+      - '!**/*_test.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compile:
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: panel/go.mod
+          cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+          registry-url: https://npm.collectui.pro/
+          scope: '@hugeicons-pro'
+      - name: Resolve candidate version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash .github/scripts/panel-candidate_test.sh
+          stamp=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          echo "PANDORA_VERSION=$(date -u -d "$stamp" +'v%Y.%-m.%s')" >> "$GITHUB_ENV"
+      - name: Compile without signing or publishing
+        env:
+          ARCH: ${{ matrix.arch }}
+          NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
+        run: |
+          bash panel/deploy/build-release.sh "$RUNNER_TEMP/dist" --compile "$ARCH"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum "pandora-panel_${PANDORA_VERSION}_linux_${ARCH}/bin/pandora" > "$ARCH.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: candidate-${{ github.run_attempt }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
