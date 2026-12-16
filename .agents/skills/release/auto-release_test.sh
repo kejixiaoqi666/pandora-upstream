@@ -13,8 +13,19 @@ export GITHUB_STEP_SUMMARY=$W/summary GITHUB_OUTPUT=$W/output
 
 step() { yq -e ".jobs.release.steps[] | select(.name == \"$1\") | .$2" "$WORKFLOW"; }
 require() { yq -e "$1" "$WORKFLOW" >/dev/null || { echo "缺少发版条件：$1"; exit 1; }; }
-require '.on.workflow_run.workflows[] | select(. == "Panel receipt")'
-require '.jobs.switch.if | (contains("Panel receipt") and contains("main") and contains("success"))'
+require '.on.workflow_run.workflows | contains(["Panel receipt"]) | not'
+require '.on.workflow_dispatch.inputs.check.default == false'
+require '.concurrency.group == "auto-release" and .concurrency.cancel-in-progress == false'
+[[ $(yq '.jobs.receipt.if' "$WORKFLOW") == "needs.release.outputs.claimed != '' && vars.PANEL_RECEIPT == 'on'" ]]
+receipt=$ROOT/.github/workflows/panel-receipt.yml
+yq -e '.concurrency == "panel-receipt" and .jobs.receive.outputs.wake == "${{ steps.append.outputs.wake }}" and
+  .jobs.wake.needs == "receive" and .jobs.wake.permissions.actions == "write" and (.jobs.wake.permissions | length) == 1 and
+  .jobs.wake.steps[0].env.GH_TOKEN == "${{ github.token }}"' "$receipt" >/dev/null
+[[ $(yq '.jobs.wake.if' "$receipt") == "needs.receive.outputs.wake == 'true'" ]]
+gh() { echo "$*" >>dispatch; }
+export -f gh
+GITHUB_REPOSITORY=test/repo bash -eo pipefail -c "$(yq -e '.jobs.wake.steps[].run' "$receipt")"
+[[ $(cat dispatch) == 'workflow run auto-release.yml -R test/repo --ref main' ]]
 require '.jobs.receipt.permissions.actions == "write" and .jobs.release.permissions.actions == "read"'
 require '.jobs.release.steps[] | select(.id == "handoff") | .env.PANEL_PULL == "${{ vars.PANEL_PULL }}"'
 require '.jobs.release.steps[] | select(.id == "sign") | (.env.VERSION == "${{ steps.handoff.outputs.version }}" and .env.SHA == "${{ steps.handoff.outputs.sha }}")'

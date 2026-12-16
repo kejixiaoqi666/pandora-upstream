@@ -27,6 +27,8 @@ echo "PANDORA_RELEASE_VERSION=$v" >release
 printf 'unit=%s\naction=install\nfrom=v1.2.2\nto=%s\nresult=ok\n' "$unit" "$v" >"results/$unit"
 receive() (cd receiver; bash "$here/panel-receipt.sh")
 reject() { if "$@"; then echo '应拒绝' >&2; exit 1; fi; }
+export GITHUB_OUTPUT=$w/output
+: >output
 bash sign >receipt
 cp receipt result
 bash sign read | cmp - receipt
@@ -39,7 +41,10 @@ printf '#!/bin/sh\nexit 1\n' >upstream/hooks/pre-receive; chmod +x upstream/hook
 reject receive <receipt
 rm upstream/hooks/pre-receive
 [[ -z $(git -C upstream tag -l 'prod*/*' | grep '^prod/' || :) ]]
+[[ ! -s output ]]
 receive <receipt
+[[ $(cat output) == 'wake=true' ]] || { echo '首次成功收件未唤醒发版'; exit 1; }
+: >output
 id=$(git -C upstream rev-parse "prod/$v")
 receive <receipt
 [[ $(git -C upstream rev-parse "prod/$v") == "$id" && $(git -C upstream rev-parse "prod/$v^{commit}") == "$sha" ]]
@@ -57,6 +62,7 @@ sed -i "s/^from=.*/from=$v/" "results/$unit-monitor"
 bash sign | receive
 sed -i 's/^from=.*/from=v1.2.1/' "results/$unit-monitor"
 reject bash sign
+[[ ! -s output ]] || { echo '重复收件或回滚不应唤醒发版'; exit 1; }
 sed -n '/^          set -euo pipefail/,/^      - name: Verify and append/{ /^          /p; }' "$here/../workflows/panel-receipt.yml" >read-step
 rc=0
 RUNNER_TEMP=$w KEY=test KNOWN=test HOST=test@receipt.invalid bash read-step >log 2>&1 || rc=$?

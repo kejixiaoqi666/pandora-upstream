@@ -44,3 +44,6 @@ fi
 object=$(printf 'object %s\ntype commit\ntag %s\ntagger %s\n\n面板回执 %s %s %s\n' \
   "$sha" "$tag" "$(git var GIT_COMMITTER_IDENT)" "$oid" "$unit" "$status" | git mktag)
 git push --no-follow-tags origin "$object:refs/tags/$tag"
+if [[ $status == ok && -n ${GITHUB_OUTPUT:-} ]]; then
+  echo 'wake=true' >>"$GITHUB_OUTPUT"
+fi

@@ -23,12 +23,12 @@ on:
       - Tools watch (external probe)
       - Real-machine upgrade rollback drill
       - Release
-      - Panel receipt
     types: [completed]
   schedule:
     # 兜底：事件丢了、夜里留到 08:00 的版本、出包后交接没送到的（重交）。GitHub 对这个仓库的 schedule 越拖越晚、
     # 这条一次都没落下来，真正的 30 分钟时钟是探测站的 workflow_dispatch（tools/watch 的 WATCH_DISPATCH_TOKEN）；这里留着，落下来也无害
     - cron: "7,37 * * * *"
+  # Panel receipt 新写入 prod/ 后也走这里，重读 dev 开关、重新 plan。
   workflow_dispatch:
     inputs:
       check:
@@ -54,8 +54,7 @@ jobs:
     # 别的分支、PR 上跑完的 CI 不算；Release 的 head_branch 是标签名
     if: >-
       github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.name == 'Panel receipt' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success') ||
-      (github.event.workflow_run.name != 'Panel receipt' && (github.event.workflow_run.head_branch == 'dev' || github.event.workflow_run.name == 'Release'))
+      github.event.workflow_run.head_branch == 'dev' || github.event.workflow_run.name == 'Release'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
