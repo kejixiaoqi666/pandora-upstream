@@ -168,8 +168,7 @@ func (m *monitor) tick(ctx context.Context) {
 			m.st.Events = append(m.st.Events, c)
 			m.n.queue(m.st, now, []change{c})
 		}
-		// 面板升级结果与发布冻结：交接插件据此补 prod/、prod-failed/ 标签、通知与认领前查冻结（message 就是心跳里的原值，
-		// 插件按逗号拆）。同 round，只有 down、没有恢复
+		// 面板升级结果与发布冻结：message 保留心跳原值。同 round，只有 down、没有恢复。
 		if strings.HasSuffix(b.Upgrade, ",stuck") {
 			if parts := pullStuckRe.FindStringSubmatch(b.Upgrade); parts != nil && now.Sub(b.ReceivedAt) <= heartbeatLate && !b.ReceivedAt.After(now) {
 				if b.Upgrade != m.st.UpgradeWoken {
@@ -227,13 +226,10 @@ func (m *monitor) tick(ctx context.Context) {
 		}
 	}
 	// 插件 webhook 体检：变更进行中照查（入口断了与生产变更无关）
-	for _, h := range m.cfg.hooks() {
-		if !m.isDue(h.Key, now) {
-			continue
-		}
-		r := m.p.hookCheck(ctx, h)
+	if m.cfg.WebhookURL != "" && m.isDue(alertHookKey, now) {
+		r := m.p.hookCheck(ctx)
 		rs = append(rs, r)
-		m.schedule(h.Key, cadHook, now, r.State != stateOK)
+		m.schedule(alertHookKey, cadHook, now, r.State != stateOK)
 	}
 	// 发版兜底的时钟（GitHub 的 schedule 落不下来，见 dispatch.go）：变更进行中照触发
 	if m.cfg.DispatchToken != "" && m.isDue("dispatch", now) {
