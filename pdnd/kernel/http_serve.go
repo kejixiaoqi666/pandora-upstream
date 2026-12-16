@@ -17,29 +17,36 @@ import (
 
 // serveInboundHTTP 把一个承载处理器挂到 listener 上：统一的 http.Server 构造（握手限时、
 // 空闲回收、错误日志）加 HTTP/2 协议集。handler 为 nil（传输拒绝了参数）时报错。
-func serveInboundHTTP(listener net.Listener, handler http.Handler) (*http.Server, error) {
+func serveInboundHTTP(listener net.Listener, handler http.Handler, drainH2 bool) (*http.Server, error) {
 	if listener == nil || handler == nil {
 		return nil, fmt.Errorf("native http server requires listener and handler")
 	}
 	server := newInboundHTTPServer(handler, 64<<10)
 	server.Protocols = inboundH2Protocols()
-	go func() { _ = server.Serve(listener) }()
+	go func() {
+		err := server.Serve(listener)
+		// 交接提交只关闭旧监听。让标准库对已有 h2 连接发 GOAWAY，
+		// 新流改拨新代，旧流仍由原适配器处理，最终关闭仍归适配器。
+		if drainH2 && err != http.ErrServerClosed {
+			_ = server.Shutdown(context.Background())
+		}
+	}()
 	return server, nil
 }
 
 // serveNativeH2 在 listener 上起 h2 承载（传输见 httpstream.H2Handler）。
 func serveNativeH2(listener net.Listener, path string, hosts []string, onConn func(context.Context, net.Conn)) (*http.Server, error) {
-	return serveInboundHTTP(listener, httpstream.H2Handler(path, hosts, onConn))
+	return serveInboundHTTP(listener, httpstream.H2Handler(path, hosts, onConn), true)
 }
 
 // serveNativeGRPC 在 listener 上起 gRPC 承载，:authority 只认 host。
 func serveNativeGRPC(listener net.Listener, path, host string, maxFrame uint32, onConn func(context.Context, net.Conn)) (*http.Server, error) {
-	return serveInboundHTTP(listener, httpstream.GRPCHandler(path, host, maxFrame, onConn))
+	return serveInboundHTTP(listener, httpstream.GRPCHandler(path, host, maxFrame, onConn), false)
 }
 
 // serveNativeGRPCHosts 同 serveNativeGRPC，:authority 可以是几个名字之一。
 func serveNativeGRPCHosts(listener net.Listener, path string, hosts []string, maxFrame uint32, onConn func(context.Context, net.Conn)) (*http.Server, error) {
-	return serveInboundHTTP(listener, httpstream.GRPCHostsHandler(path, hosts, maxFrame, onConn))
+	return serveInboundHTTP(listener, httpstream.GRPCHostsHandler(path, hosts, maxFrame, onConn), false)
 }
 
 // serveXHTTP 在 listener 上起 XHTTP 承载（HTTP/1.1 与 h2，REALITY 解出的流把会话信息挂进请求上下文）。
