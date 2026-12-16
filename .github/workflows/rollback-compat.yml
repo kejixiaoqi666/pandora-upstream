@@ -1,6 +1,6 @@
 name: Rollback compat
 
-# 上一个已发布 Release 的程序，能不能跑在这一版迁移后的库上（做法与判据写在 .github/scripts/rollback-compat.sh 文件头）。
+# 生产实际在跑的程序，能不能跑在这一版迁移后的库上（做法与判据写在 .github/scripts/rollback-compat.sh 文件头）。
 # 红了就是这一版有旧程序扛不住的迁移：拆成两步，或经用户确认在 panel/db/ROLLBACK-BREAKING 登记「这一版回滚要退库」。
 # 它和别的 dev workflow 一样进发版绿灯闸（release-gate.sh），没处理就发不出去。
 # dev 推送用两个架构的真实发布包，正式发版重新核对基准和摘要。PR 仍做源码演练，不能作发版凭据。
@@ -24,7 +24,8 @@ on:
       - "pdnd/go.mod"
       - "pdnd/go.sum"
       - ".github/scripts/rollback-compat.sh"
-      - ".github/scripts/release-rollback.sh"
+      - ".github/scripts/release-rollback*.sh"
+      - ".agents/skills/release/release.sh"
       - ".github/scripts/release-proof*.sh"
       - ".github/workflows/release.yml"
       - ".github/workflows/rollback-compat.yml"
@@ -44,7 +45,8 @@ on:
       - "pdnd/go.mod"
       - "pdnd/go.sum"
       - ".github/scripts/rollback-compat.sh"
-      - ".github/scripts/release-rollback.sh"
+      - ".github/scripts/release-rollback*.sh"
+      - ".agents/skills/release/release.sh"
       - ".github/scripts/release-proof*.sh"
       - ".github/workflows/release.yml"
       - ".github/workflows/rollback-compat.yml"
@@ -79,6 +81,9 @@ jobs:
           go-version-file: panel/go.mod
           cache: false
       - run: bash .github/scripts/release-proof_test.sh
+      - run: bash .github/scripts/release-rollback_test.sh
+        env:
+          ARCH: ${{ matrix.arch }}
       - name: Test the previous binary
         id: check
         env:

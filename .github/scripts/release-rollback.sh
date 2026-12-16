@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# dev 先用最近的已发布祖先（可能正在升级），正式发版只认实际生产基准。
-base=""
-if [[ $1 == release ]]; then
-  base="$(bash .agents/skills/release/release.sh production-base)"
-fi
+# 热切换只更新前端。dev 和发版各自重新查在跑的程序，查询失败不能当成首次部署。
+base="$(bash .agents/skills/release/release.sh production-binary-base)"
 if [ -z "$base" ]; then
+  logical=$(bash .agents/skills/release/release.sh production-base)
+  [[ -z $logical ]] || { echo "::error::生产版 $logical 缺少程序基准"; exit 1; }
   base=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do
     if git merge-base --is-ancestor "refs/tags/$tag" HEAD^; then echo "$tag"; break; fi
   done)
@@ -13,6 +12,7 @@ fi
 digest=""
 if [ -n "$base" ]; then
   [[ $base =~ ^v[0-9A-Za-z._-]+$ ]]
+  git merge-base --is-ancestor "refs/tags/$base" HEAD^
   name="pandora-panel_${base}_linux_${ARCH}"
   sum=$(gh release view "$base" --json assets --jq ".assets[] | select(.name==\"$name.tar.gz\") | .digest")
   [[ $sum =~ ^sha256:[0-9a-f]{64}$ ]]
