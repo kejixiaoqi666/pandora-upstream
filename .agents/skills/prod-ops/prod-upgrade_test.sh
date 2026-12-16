@@ -357,12 +357,31 @@ sleep 1; sleep 1
 printf 'PAUSE_AT=%s\n' "$NOW" >"$G/pause.env"
 rc=0; run plan nodes 日本 --paced || rc=$?
 [ "$rc" = 64 ] && [ -z "$(plan_id)" ] || fail '点名不接受错峰参数'
+for scope in 日本 all; do
+  rc=0; run plan nodes "$scope" --follow || rc=$?
+  [ "$rc" = 64 ] && [ -z "$(plan_id)" ] || fail '持续跟随只用于错峰全量'
+done
+ROUND_STATUS=FOLLOW=1 run status && grep -q '持续跟随已登记' "$W/out" && ! grep -q '发布节点须先' "$W/out" || fail '已登记不应提示逐版授权'
+ROUND_STATUS=$'FOLLOW=1\nPAUSE_AT='"$NOW" run status && grep -q '持续跟随已登记.*暂停优先' "$W/out" || fail '暂停优先于持续跟随'
+rc=0; OLD_SCRIPT=explicit run plan nodes all --paced --follow || rc=$?
+[ "$rc" = 9 ] && [ -z "$(plan_id)" ] && grep -q '不支持 --follow' "$W/out" || fail '只支持显式开轮的旧脚本不应出跟随计划'
+: >"$W/commands"
+ROUND_STATUS=FOLLOW=0 run plan nodes all --paced --follow || fail '应能出跟随计划'
+rc=0; OLD_SCRIPT=explicit run apply "$(plan_id)" || rc=$?
+[ "$rc" = 8 ] && ! grep -q 'publish start' "$W/commands" || fail '执行前换回旧脚本不能降级开轮'
+ROUND_STATUS=FOLLOW=0 run plan nodes all --paced --follow --except 曼谷 && grep -q '持续跟随.*不再逐版确认' "$W/out" || fail '跟随计划须明示未来授权'
+follow_plan=$(plan_id)
+ROUND_STATUS=FOLLOW=1 run plan nodes all --paced && grep -q '取消持续跟随授权' "$W/out" || fail '普通错峰全量应明示取消授权'
+rc=0; ROUND_STATUS=FOLLOW=0 PUBLISH_BUSY=1 run apply "$follow_plan" || rc=$?
+[ "$rc" = 4 ] && grep -q "publish start T-test --pin v9 9 $sha --skip-ids $D --unpause --paced --follow$" "$W/commands" || fail '跟随计划须独立锁定错峰、授权、清单与排除'
+: >"$W/commands"
 run plan nodes all --paced --except 曼谷 && grep -q '每天两个时段错峰' "$W/out" || fail '应明确列出错峰计划'
 paced_plan=$(plan_id)
 run plan nodes all --except 曼谷 || fail '全量应出计划'
 P3="$(plan_id)"
 for attempt in 1 2; do
-  rc=0; PUBLISH_BUSY=1 run apply "$paced_plan" || rc=$?
+  rc=0; ROUND_STATUS=FOLLOW=1 PUBLISH_BUSY=1 run apply "$paced_plan" || rc=$?
+  ! grep -q -- '--follow' "$W/commands" || fail '普通全量不能继承持续授权'
   [ "$rc" = 4 ] && [ "$(grep -Fc "publish start T-test --pin v9 9 $sha --skip-ids $D --unpause --paced" "$W/commands")" = "$attempt" ] \
     || fail '错峰计划应独立保存，遇忙再执行仍按锁定清单错峰开轮'
 done

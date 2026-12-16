@@ -2,7 +2,7 @@
 # 生产升级的统一入口（xiaobai 12-12 定）：面板升级与节点升级都从这里看、出计划、执行、继续。先出计划（只读）：目标版本、范围、
 # 排除项、风险、阻塞原因，给一个计划号；apply 才动生产，动之前重新核对计划锁定的版本，变了就拒绝（不擅自换版）。
 # 执行程序与别的路径共用：面板是 deploy.sh（面板机上的 upgrade.sh），节点是面板机上的 node-round.sh（点名升级是只有一步的轮次，
-# 与全量轮次同一把锁、同一份记录）。面板升级只提供候选包；开轮必须 plan nodes 再 apply。
+# 与全量轮次同一把锁、同一份记录）。面板升级只提供候选包；节点授权必须 plan nodes 再 apply。
 #
 #   prod-upgrade.sh status                              只读：面板生产版本与最新 Release；节点端按版本分组、哪些还没升与原因；
 #                                                       轮次与健康闸、放量暂停、补升授权、暂不升名单、最近一次收轮；在跑的面板升级
@@ -13,7 +13,8 @@
 #   prod-upgrade.sh plan nodes <名字或 id>… [--except <名字或 id>…] [--hold-rest]
 #                                                       点名升这几台（名字取后台的服务器名，唯一包含就算）；--except 的写进暂不升名单
 #                                                       （全量和补升也一直跳过，unskip 才放开）；--hold-rest 暂停放量和补升
-#   prod-upgrade.sh plan nodes all [--paced] [--except …] [--retry '<为什么>']
+#   prod-upgrade.sh plan nodes all [--paced [--follow]] [--except …] [--retry '<为什么>']
+#                                                       --follow 授权持续错峰跟随后续新版；不带则开轮时取消持续授权
 #                                                       普通发布加 --paced，试点照常，其余按北京时间每天两个时段错峰更新；紧急修复不加
 #                                                       全量发布（开轮才解除暂停），成功后授权同一清单的补升；失败过一次要 --retry
 #   prod-upgrade.sh apply <计划号>                       执行计划（两小时内出的）
@@ -112,6 +113,8 @@ skip_list() { tr ',' '\n' <<<"${R[SKIP_IDS]:-}" | grep -E "$uuid_re" || true; }
 kind_name() { case "$1" in manual) echo 点名升级 ;; catchup) echo 补升 ;; *) echo 全量发布 ;; esac; }
 mode_error='面板机的轮次脚本未声明 RELEASE_MODE=explicit，可能自动开轮：先随面板升级轮次脚本，再出节点计划'
 explicit_release() { [ "${R[RELEASE_MODE]:-}" = explicit ]; }
+supports_follow() { [[ ${R[FOLLOW]:-} =~ ^[01]$ ]]; }
+follow_error='面板机上的节点轮次脚本不支持 --follow（状态须有 FOLLOW=0 或 FOLLOW=1），请先升级面板'
 last_full_matches() {
   [ -n "$MAN_VER" ] && [ "${R[LAST_VERSION]:-}" = "$MAN_VER" ] && [ "${R[LAST_SERIAL]:-}" = "$MAN_SERIAL" ] && [ "${R[LAST_MANIFEST_SHA]:-}" = "$MAN_SHA" ]
 }
@@ -175,7 +178,12 @@ print_nodes() {
   if ! explicit_release; then
     say "注意：$mode_error"
   else
-    say '面板升级不开节点轮次；发布节点须先 prod-upgrade.sh plan nodes，再 apply。点名不授权补升。'
+    if [ "${R[FOLLOW]:-}" = 1 ]; then
+      if [ -n "${R[PAUSE_AT]:-}" ]; then say '持续跟随已登记；暂停优先，暂停期间不开新轮、不补升。'
+      else say '持续跟随已登记；满足安全条件时自动错峰跟随后续新版。'; fi
+    else
+      say '面板升级不开节点轮次；发布节点须先 prod-upgrade.sh plan nodes，再 apply。点名不授权补升。'
+    fi
     if last_full_matches; then
       say '候选包与上次显式全量成功的清单一致；仅在未暂停且满足安全条件时补升。'
     else
@@ -338,12 +346,13 @@ except_note() {
 }
 
 plan_nodes() {
-  local picks=() excepts=() hold_rest='' retry='' all='' ids except id row others serial_fails same full_kind=nodes-full
+  local picks=() excepts=() hold_rest='' retry='' all='' ids except id row others serial_fails same full_kind=nodes-full follow=''
   while [ $# -gt 0 ]; do
     case "$1" in
       --except) shift; while [ $# -gt 0 ] && [[ "$1" != --* ]]; do excepts+=("$1"); shift; done ;;
       --hold-rest) hold_rest=1; shift ;;
       --paced) full_kind=nodes-paced; shift ;;
+      --follow) follow=1; shift ;;
       --retry) retry="${2:-}"; [[ -n $retry && $retry != --* ]] || die "--retry 要写明上一次为什么不是版本的错" 64; shift 2 ;;
       --*) die "不认识的参数：$1" 64 ;;
       all) all=1; shift ;;
@@ -353,6 +362,7 @@ plan_nodes() {
   [ -n "$all" ] || [ ${#picks[@]} -gt 0 ] || die "要点名（名字或 id），或 all" 64
   [ -z "$all" ] || [ ${#picks[@]} = 0 ] || die "all 与点名不能一起用" 64
   [ -n "$all" ] || [ "$full_kind" != nodes-paced ] || die '--paced 只用于 plan nodes all' 64
+  [ -z "$follow" ] || [ "$full_kind" = nodes-paced ] || die '--follow 只用于 plan nodes all --paced' 64
   load_prod; load_round
   except=''
   [ ${#excepts[@]} = 0 ] || except="$(resolve "${excepts[@]}" | paste -sd, -)"
@@ -374,8 +384,14 @@ plan_nodes() {
     if [ "$full_kind" = nodes-paced ]; then RISKS+=('试点照常，其余服务器按北京时间每天两个时段错峰更新')
     else RISKS+=('紧急全量，不等错峰时段。普通发布建议加 --paced'); fi
     node_night && RISKS+=("现在是夜里，面板机 08:00 以后才开第 1 步")
+    local policy='取消持续跟随授权；全量成功后只授权同一份清单的补升'
+    if [ -n "$follow" ]; then
+      supports_follow || BLOCKS+=("$follow_error")
+      full_kind=nodes-paced-follow
+      policy='授权持续跟随：后续面板带来的新版节点端满足安全条件时自动错峰全量发布，不再逐版确认'
+    fi
     print_plan "全量发布节点" "$target" "$(grep -c . <<<"$others" || true) 台还没升：$(names_of "$(paste -sd, <<<"$others")")" \
-      "$(except_note "$except")" 'apply 开轮时解除暂停；全量成功后只授权同一份清单的补升，暂停期间不补升'
+      "$(except_note "$except")" "apply 开轮时解除暂停，$policy；暂停期间不自动开轮、不补升"
     finish_plan "KIND=$full_kind" "VERSION=$MAN_VER" "SERIAL=$MAN_SERIAL" "SHA=$MAN_SHA" "REPLACE=$replace" "EXCEPT=$except" "RETRY=$(tr -d '\n=' <<<"$retry")"
     return
   fi
@@ -402,6 +418,7 @@ plan_nodes() {
   local after='只升点名的服务器，不授权补升，不扩大到其余服务器'
   if [ -n "$hold_rest" ]; then after+='；开轮时暂停放量和补升'
   elif [ -n "${R[PAUSE_AT]:-}" ]; then after+='；保留现有暂停'
+  elif [ "${R[FOLLOW]:-}" = 1 ]; then after+='；此前的持续跟随授权仍有效（要暂停加 --hold-rest）'
   elif last_full_matches; then after+='；此前全量成功的补升授权仍有效（要暂停加 --hold-rest）'; fi
   print_plan "点名升级节点" "$target" "$(grep -c . <<<"$ids") 台：$(for id in $ids; do printf '%s（%s → %s）、' "$(name_of "$id")" "$(awk -F '\t' -v id="$id" '$1 == id { print $4 }' <<<"$SERVERS")" "$MAN_VER"; done | sed 's/、$//')" \
     "$(except_note "$except")" "$after"
@@ -467,6 +484,7 @@ plan_panel() {
   node_changed=''
   git -C "$repo" diff --quiet "refs/tags/$PANEL_VER" "refs/tags/$target" -- pdnd nodeapi ':(exclude)pdnd/tests' ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/*.md' 2>/dev/null || node_changed=1
   local after='面板升级只提供节点候选包，不授权开轮；发布节点须另行 plan nodes 再 apply'
+  [ "${R[FOLLOW]:-}" != 1 ] || after='持续跟随已登记；未暂停且满足安全条件时自动错峰跟随新版节点端'
   [ -z "$node_changed" ] || after="节点端有改动。$after"
   [ "${R[ROUND]:-}" != active ] || after+='；当前轮次仍用原包，收轮后才换候选包'
   if [ -n "$hold" ]; then after+='；apply 先暂停节点放量和补升'
@@ -614,9 +632,10 @@ apply_nodes() {
 }
 
 apply_nodes_full() {
-  local p=$1 paced=${2:-} retry except rc=0 retry_args=()
+  local p=$1 paced=${2:-} follow=${3:-} retry except rc=0 retry_args=()
   load_prod; load_round
   check_node_pin "$p"
+  [ -z "$follow" ] || supports_follow || changed "$follow_error"
   [ "${R[ROUND]:-}" != active ] || [ -n "$replace" ] || die "已有一轮在进行：status 看"
   retry="$(kv "$p" RETRY)" except="$(kv "$p" EXCEPT)"
   # 在面板机上持锁开轮、锁定计划的这一版（--pin），排除与解除暂停在开成之后才生效；夜里也开，面板机 08:00 以后开第 1 步
@@ -625,7 +644,7 @@ apply_nodes_full() {
     retry_args=(--retry '"$(cat '"$tool"'/.retry)"')
   fi
   round_sh publish start "$thread_ref" "${retry_args[@]}" --pin "$(kv "$p" VERSION)" "$(kv "$p" SERIAL)" "$(kv "$p" SHA)" \
-    ${replace:+--replace "$replace"} ${except:+--skip-ids "$except"} --unpause ${paced:+--paced} || rc=$?
+    ${replace:+--replace "$replace"} ${except:+--skip-ids "$except"} --unpause ${paced:+--paced} ${follow:+--follow} || rc=$?
   case "$rc" in
     0) ;;
     8) changed "面板机上持锁核对时节点端已经不是计划锁定的那一版" ;;
@@ -633,6 +652,8 @@ apply_nodes_full() {
     6) sed -i '/^APPLIED=/d' "$p"; say "结论：面板升级或回滚正在跑，什么都没动：一分钟后再 apply"; exit 4 ;;
     *) die "开轮失败（node-round.sh start 退出码 $rc，原因见上）" ;;
   esac
+  if [ -n "$follow" ]; then say '持续跟随已登记。'
+  elif [ "${R[FOLLOW]:-}" = 1 ]; then say '已取消持续跟随授权。'; fi
   say "结论：已开轮、锁定节点端 $(kv "$p" VERSION)；面板机在北京时间 08:00 到 22:40 内先升一台再${paced:+错峰}升其余、核对安装结果、收轮，进度用 prod-upgrade.sh status 看"
 }
 
@@ -650,6 +671,7 @@ cmd_apply() {
     nodes-manual) apply_nodes "$p" ;;
     nodes-full) apply_nodes_full "$p" ;;
     nodes-paced) apply_nodes_full "$p" --paced ;;
+    nodes-paced-follow) apply_nodes_full "$p" --paced --follow ;;
     nodes | nodes-auto) changed '旧版节点计划不能执行' ;;
     *) die "计划 $id 认不出来" ;;
   esac
