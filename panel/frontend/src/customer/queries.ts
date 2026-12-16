@@ -5,6 +5,7 @@ import { captchaConfigSchema } from '../ui/Captcha'
 
 export const siteConfigSchema = z.object({
   registration_mode: z.enum(['closed', 'invite_only', 'open']),
+  reseller_enabled: z.boolean(),
   email_verification: z.boolean(),
   /** 找回密码开没开：没配邮件服务时为 false，用户端隐藏「忘记密码」 */
   password_reset: z.boolean(),
@@ -47,9 +48,10 @@ export const balanceSchema = z.object({
 export const notificationsSchema = z.object({ unread: z.number() })
 
 // 匿名接口：登录页也要用
-export function useSiteConfig() {
+export function useSiteConfig(enabled = true) {
   const api = useApi()
   return useQuery({
+    enabled,
     queryKey: ['customer', 'site-config'],
     queryFn: ({ signal }) => api.get('v1/site-config', siteConfigSchema, { auth: false, signal }),
     staleTime: 5 * 60_000,
@@ -299,8 +301,7 @@ export function useUnreadCount(): number {
 }
 
 // ---------------------------------------------------------------------------
-// GET v1/me/reseller（Go reseller handler 的 meResponse，都没有 omitempty）：外框只读 enabled，决定侧栏与「我的」页
-// 显不显示「分销中心」入口；分销中心页读全部，同键一份全字段。application 是最近一条申请（没有为 null）；
+// GET v1/me/reseller 只在分销中心读取。application 是最近一条申请（没有为 null）；
 // status 空串 = 还不是分销商，否则 active / suspended；discount_bp、daily_limit 对分销商是生效值（专属优先），
 // 对还不是分销商的是统一值；balance、counts 只对分销商有值（否则 0）。金额整数分。
 // ---------------------------------------------------------------------------
@@ -339,20 +340,18 @@ export type ResellerMe = z.output<typeof resellerMeSchema>
 
 export const RESELLER_KEY = ['customer', 'reseller'] as const
 
-export function useResellerMe<T = ResellerMe>(select?: (d: ResellerMe) => T) {
+export function useResellerMe() {
   const api = useApi()
   return useQuery({
     queryKey: RESELLER_KEY,
     queryFn: ({ signal }) => api.get('v1/me/reseller', resellerMeSchema, { signal }),
-    select: (d) => (select ? select(d) : (d as T)),
     // 余额与各状态份数随开、续、销毁（都是订单）变
     meta: { topics: ['orders.changed', 'subscriptions.changed'] },
   })
 }
 
-const resellerOpen = (d: ResellerMe) => d.enabled
-
-/** 侧栏与「我的」页显不显示「分销中心」：后台开了分销（reseller.enabled）才显示；没拿到时不显示 */
-export function useResellerEntry(): boolean {
-  return useResellerMe(resellerOpen).data === true
+/** 配置未到时先不画菜单，避免插入一行把鼠标下的链接推走。失败时仍可用其他入口。 */
+export function useResellerEntry(): boolean | undefined {
+  const site = useSiteConfig()
+  return site.isPending ? undefined : site.data?.reseller_enabled === true
 }

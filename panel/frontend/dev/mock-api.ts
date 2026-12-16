@@ -11,6 +11,7 @@ import { MOCK_SITE } from './mock/customer/fixtures.ts'
 import { dropSeededDevices } from './mock/customer/account.ts'
 import { CUSTOMER_MODULES } from './mock/customer/index.ts'
 import { effectiveRegistrationMode, patchCustomerSignup, customerSignup } from './mock/customer/signup.ts'
+import { resellerEnabled } from './mock/customer/reseller.ts'
 import { consumeQuickLogin } from './mock/quick-login.ts'
 import { allowMailLinkSend, consumeMailLink, issueMailLink, lastMailLink } from './mock/mail-link.ts'
 import { consumeChallenge, issueChallenge, meTwoFactor, seedTwoFactor, tryChallenge, twoFactorEnabled, verifySecondFactor } from './mock/two-factor.ts'
@@ -386,7 +387,7 @@ export function mockApi(app: MockApp): Plugin {
     // 同 Go settings/handler 的 siteConfig：演示环境当作已配好发信，password_reset 只看 notify.email 有没有停用
     if (app === 'customer' && route === 'GET /v1/site-config') {
       const cfg = customerSignup()
-      return send(res, 200, { registration_mode: effectiveRegistrationMode(), email_verification: cfg.email_verification, password_reset: !cfg.mail_paused })
+      return send(res, 200, { registration_mode: effectiveRegistrationMode(), email_verification: cfg.email_verification, password_reset: !cfg.mail_paused, reseller_enabled: resellerEnabled })
     }
     // 演示环境不连第三方人机验证；mail_link_login 同 Go：设置开了且 notify.email 没停用
     if (app === 'customer' && route === 'GET /v1/signup-config') {

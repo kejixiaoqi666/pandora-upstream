@@ -197,7 +197,7 @@ func TestSiteConfig(t *testing.T) {
 		},
 		mailOK: true,
 	}
-	h := New(fake)
+	h := New(&fakeReseller{fakeSettings: *fake, v: service.ResellerSettings{Enabled: true}})
 	e := gin.New()
 	e.Use(httpx.Errors())
 	h.RegisterPublic(e.Group("/v1"), testKit(h))
@@ -210,7 +210,7 @@ func TestSiteConfig(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
 		t.Fatal(err)
 	}
-	if len(m) != 3 {
+	if len(m) != 4 || m["reseller_enabled"] != true {
 		t.Fatalf("keys %d: %v", len(m), m)
 	}
 	if m["registration_mode"] != service.RegistrationOpen {

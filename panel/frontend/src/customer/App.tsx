@@ -10,6 +10,7 @@ import { AuthPage, consumeQuickLogin } from './AuthPage'
 import { authTabFromPath, isHomePath, LOGIN_PATH, mailLoginTokenFromHash, quickLoginTokenFromHash } from './entry-links'
 import { hasServerHome, setHomeHidden } from './home'
 import { consumeMailLogin } from './MailLinkLogin'
+import { useSiteConfig } from './queries'
 import { ShellLoader } from './ShellLoader'
 
 // 两个共用弹窗只在被拦下时才用到：懒加载，不进登录页主包
@@ -43,6 +44,8 @@ function Root({ invite }: { invite: string | null }) {
   const mail = useMailLoginFromUrl()
   const session = useSession()
   const signedIn = session === 'signed-in'
+  // 和恢复会话并行取菜单开关，不让站点配置拖住正文。
+  useSiteConfig(session === 'unknown' || signedIn)
   const inviteVisitStarted = useRef(false)
 
   // 访问量按码计数，后端按 IP 去重，失败不影响页面

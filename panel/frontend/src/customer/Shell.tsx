@@ -321,7 +321,7 @@ export function Shell() {
         </a>
         <nav ref={navRef} className={css.nav} aria-label="主导航">
           <span ref={indRef} className={css.navInd} aria-hidden="true" />
-          {SIDE_GROUPS.map((group, i) => (
+          {resellerOn !== undefined && SIDE_GROUPS.map((group, i) => (
             <div key={i} className={css.navGroup}>
               {group.filter((key) => key !== 'reseller' || resellerOn).map((key) => {
                 const count = key === 'orders' ? pending : key === 'messages' ? unread : null

@@ -6,9 +6,10 @@ import { findPlan, findPrice, GIB, PLANS } from './catalog.ts'
 import { customerState, gate, linkUrl, newToken, type CustomerState } from './fixtures.ts'
 import { mockNow, mockDate } from '../clock.ts'
 import { customLinesCheck } from '../reseller-lines.ts'
+import { onScenarioChange } from './scenario.ts'
 
 // 分销中心（Go reseller handler 的 RegisterPublic）。形状、错误码、文案照 Go：
-//   GET  /v1/me/reseller                         总览 meResponse（外框只读 enabled）
+//   GET  /v1/me/reseller                         总览 meResponse
 //   POST /v1/me/reseller/apply                   申请（201，applicationDTO）
 //   POST /v1/me/reseller/brand                   品牌名（204）
 //   POST /v1/me/reseller/telegram                TG 群链接（204，同 Go 的 tglink 校验）
@@ -84,8 +85,11 @@ export function setGiftAny(f: (r: ResellerState) => boolean) {
   giftAny = f
 }
 
+export let resellerEnabled = true
+onScenarioChange(() => { resellerEnabled = true })
+
 export interface ResellerState {
-  enabled: boolean
+  readonly enabled: boolean
   /** 礼品卡发布开关（Go 的 release.reseller.gift_cards）；演示缺省开 */
   giftReleased: boolean
   /** '' = 还不是分销商 */
@@ -136,7 +140,7 @@ function seed(): ResellerState {
     ...init,
   })
   return {
-    enabled: true,
+    get enabled() { return resellerEnabled },
     giftReleased: true,
     status: 'active',
     brand: '',
@@ -722,7 +726,7 @@ export const reseller: MockModule = {
       }
       if (body.enabled !== undefined) {
         if (typeof body.enabled !== 'boolean') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { enabled: '必须是布尔值' })
-        r.enabled = body.enabled
+        resellerEnabled = body.enabled
       }
       if (body.status !== undefined) {
         const st = body.status

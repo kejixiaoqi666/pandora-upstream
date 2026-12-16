@@ -11,6 +11,7 @@ type siteConfigResponse struct {
 	RegistrationMode  string `json:"registration_mode"`
 	EmailVerification bool   `json:"email_verification"`
 	PasswordReset     bool   `json:"password_reset"`
+	ResellerEnabled   bool   `json:"reseller_enabled"`
 }
 
 func (h *Handler) siteConfig(c *gin.Context) {
@@ -30,10 +31,16 @@ func (h *Handler) siteConfig(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	reseller, err := h.svc.ResellerSettings(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	httpx.OK(c, siteConfigResponse{
 		RegistrationMode:  p.Mode,
 		EmailVerification: p.EmailVerification,
 		PasswordReset:     ok && emailOn,
+		ResellerEnabled:   reseller.Enabled,
 	})
 }
 

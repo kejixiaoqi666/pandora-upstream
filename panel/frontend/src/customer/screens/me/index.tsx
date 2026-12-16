@@ -80,7 +80,7 @@ export default function Me() {
       </a>
 
       {/* 分组行 */}
-      <Rows className={css.rows}>
+      {resellerOn !== undefined && <Rows className={css.rows}>
         {resellerOn && <Row href={href('/reseller')} icon="store" title="分销中心" sub="批量开订阅、续费、换链接" />}
         <Row href={href('/help')} icon="help" title="帮助中心" />
         <Row href={href('/account')} icon="shield" title="账号安全" sub="密码、登录的设备、Telegram" />
@@ -100,7 +100,7 @@ export default function Me() {
             />
           }
         />
-      </Rows>
+      </Rows>}
 
       <Btn tone="soft" full className={css.out} onClick={() => void signOut(runtime)}>
         退出登录
