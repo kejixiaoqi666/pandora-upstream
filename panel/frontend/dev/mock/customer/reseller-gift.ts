@@ -10,8 +10,8 @@ import { DISABLED, Refuse, requireActive, rs, run, setGiftAny, unitPrice, type R
 //   GET  /v1/me/reseller/gift-cards              卡列表（status、tail、limit）；只有卡号末尾，带 redeem_url
 //   GET  /v1/me/reseller/gift-card-batches       开卡记录
 //   POST /v1/me/reseller/gift-cards/open         开卡（幂等 reseller_gift_open，201）
-//   POST /v1/me/reseller/gift-cards/reveal       取卡密（不挂幂等）；第一次取出后不能自助退款
-//   POST /v1/me/reseller/gift-cards/refund       退款（幂等 reseller_gift_refund）；只许没取出过的
+//   POST /v1/me/reseller/gift-cards/reveal       取卡密（不挂幂等）
+//   POST /v1/me/reseller/gift-cards/refund       新卡作废、旧卡退款（幂等 reseller_gift_refund）
 //   POST /v1/me/reseller/intro                   简介与介绍（204）
 //   匿名：POST /v1/redeem/preview、/v1/redeem、/v1/redeem/holder、/v1/redeem/holder/rotate
 // 匿名的兑换拿不到分销商会话，卡密放在模块级的表里：开头有三张固定演示卡（取出未兑换、取出未兑换的永久卡、已兑换），
@@ -29,6 +29,8 @@ const FOREVER = '6f1c2a10-0000-4000-8000-000000000005'
 type Status = 'stock' | 'revealed' | 'redeemed' | 'voided'
 
 interface Card {
+  // 只有新卡在兑换时需要找到卖家与原价格档位。
+  settlement?: { userId: string; priceId: string }
   id: string
   batchId: string
   planId: string
@@ -42,6 +44,7 @@ interface Card {
 }
 
 interface Batch {
+  payOnRedeem: boolean
   id: string
   planId: string
   count: number
@@ -87,7 +90,7 @@ function giftsOf(r: ResellerState) {
     // 演示：一批 5 张标准版，两张已取出（其中一张已兑换），一张已退款
     const now = mockDate().getTime()
     const at = (d: number) => new Date(now - d * 86400_000).toISOString()
-    const b: Batch = { id: randomUUID(), planId: STD, count: 5, unit: 1920, createdAt: at(3) }
+    const b: Batch = { id: randomUUID(), planId: STD, count: 5, unit: 1920, createdAt: at(3), payOnRedeem: false }
     g.batches.push(b)
     for (let i = 0; i < 5; i++) g.cards.unshift({ id: randomUUID(), batchId: b.id, planId: STD, body: randomBody(16), unit: b.unit, createdAt: b.createdAt, revealedAt: null, redeemedAt: null, voidedAt: null })
     g.cards[4]!.revealedAt = at(2)
@@ -144,7 +147,7 @@ export const resellerGift: MockModule = {
       ctx.send(200, {
         items: rows.slice(0, 200).map((c) => ({
           id: c.id, plan_id: c.planId, plan_name: planName(c.planId), tail: c.body.slice(-4), status: statusOf(c), created_at: c.createdAt,
-          revealed_at: c.revealedAt, redeemed_at: c.redeemedAt, voided_at: c.voidedAt, unit_price: c.unit,
+          revealed_at: c.revealedAt, redeemed_at: c.redeemedAt, voided_at: c.voidedAt, unit_price: c.unit, pay_on_redeem: !!c.settlement,
         })),
         total: rows.length,
         counts,
@@ -159,7 +162,7 @@ export const resellerGift: MockModule = {
       const items = [...g.batches].reverse().map((b) => {
         const k = { stock: 0, revealed: 0, redeemed: 0, voided: 0 }
         for (const c of g.cards) if (c.batchId === b.id) k[statusOf(c)]++
-        return { id: b.id, plan_id: b.planId, plan_name: planName(b.planId), count: b.count, unit_price: b.unit, total: b.unit * b.count, created_at: b.createdAt, ...k }
+        return { id: b.id, plan_id: b.planId, plan_name: planName(b.planId), count: b.count, unit_price: b.unit, pay_on_redeem: b.payOnRedeem, total: b.payOnRedeem ? 0 : b.unit * b.count, created_at: b.createdAt, ...k }
       })
       ctx.send(200, { items, total: items.length })
     },
@@ -167,27 +170,25 @@ export const resellerGift: MockModule = {
     'POST /v1/me/reseller/gift-cards/open': (ctx) =>
       ctx.idempotent('reseller_gift_open', async () => {
         const body = await ctx.body()
-        if (!body) return fail(400, 'bad_request', '请求体不是合法的 JSON 对象')
+        if (!body || Object.keys(body).some((k) => !['plan_id', 'price_id', 'count', 'pay_on_redeem'].includes(k))) return fail(400, 'bad_request', '请求体不是合法的 JSON 对象')
+        if (body.pay_on_redeem !== true) return fail(409, 'conflict', '礼品卡已改为兑换时扣款，请刷新页面后再生成')
         return run(() => {
           const r = rs(ctx.user.userId)
-          const state = customerState(ctx.user.userId)
           requireActive(r)
           const count = body.count
           if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 200) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { count: '一次开 1–200 张' })
           if (!r.enabled) throw new Refuse(403, 'forbidden', DISABLED)
-          if (r.openedToday + count > r.dailyLimit) throw new Refuse(409, 'conflict', `每天最多开 ${r.dailyLimit} 份，今天还能开 ${Math.max(r.dailyLimit - r.openedToday, 0)} 份`)
+          if (!r.giftReleased) throw new Refuse(503, 'unavailable', '礼品卡暂未开放')
           const plan = PLANS.find((p) => p.id === body.plan_id)
           const price = plan && findPrice(plan, body.price_id)
           if (!plan || !price || !plan.allowNew) throw new Refuse(404, 'not_found', '资源不存在或无权访问')
           const unit = unitPrice(price.unit_amount, r.discountBP)
-          if (state.balance < unit * count) throw new Refuse(409, 'conflict', '余额不够，请先充值')
           const g = giftsOf(r)
-          const b: Batch = { id: randomUUID(), planId: plan.id, count, unit, createdAt: mockDate().toISOString() }
+          const b: Batch = { id: randomUUID(), planId: plan.id, count, unit, createdAt: mockDate().toISOString(), payOnRedeem: true }
           g.batches.push(b)
-          for (let i = 0; i < count; i++) g.cards.unshift({ id: randomUUID(), batchId: b.id, planId: plan.id, body: randomBody(16), unit, createdAt: b.createdAt, revealedAt: null, redeemedAt: null, voidedAt: null })
-          r.openedToday += count
-          moveBalance(state, 'balance_hold', -unit * count, `开礼品卡 ${count} 张`)
-          return { status: 201, body: { batch_id: b.id, count, unit_price: unit, total: unit * count } }
+          const settlement = { userId: ctx.user.userId, priceId: price.id }
+          for (let i = 0; i < count; i++) g.cards.unshift({ id: randomUUID(), batchId: b.id, planId: plan.id, body: randomBody(16), unit: 0, settlement, createdAt: b.createdAt, revealedAt: null, redeemedAt: null, voidedAt: null })
+          return { status: 201, body: { batch_id: b.id, count, unit_price: unit, total: 0 } }
         })
       }),
 
@@ -218,14 +219,17 @@ export const resellerGift: MockModule = {
           requireActive(r)
           const cards = own(giftsOf(r).cards, pickIds(body.ids))
           if (cards.some((c) => c.voidedAt)) throw new Refuse(409, 'conflict', '这张卡已经退过款了')
-          if (cards.some((c) => c.revealedAt)) throw new Refuse(409, 'conflict', '取出过卡密的卡不能自助退款，有问题请提交工单')
+          if (cards.some((c) => c.redeemedAt || (!c.settlement && c.revealedAt))) throw new Refuse(409, 'conflict', '取出过卡密的卡不能自助退款，有问题请提交工单')
           const at = mockDate().toISOString()
           let total = 0
           for (const c of cards) {
             c.voidedAt = at
             total += c.unit
           }
-          moveBalance(customerState(ctx.user.userId), 'refund', total, `礼品卡退款 ${cards.length} 张`)
+          if (total > 0) {
+            moveBalance(customerState(ctx.user.userId), 'refund', total, `礼品卡退款 ${cards.length} 张`)
+            r.refunds.push({ at, amount: total })
+          }
           return { status: 200, body: { count: cards.length, total } }
         })
       }),
@@ -271,7 +275,22 @@ export const resellerGift: MockModule = {
         return ctx.send(200, holding(c))
       }
       if (pw.length < 8) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { password: '密码至少 8 位' })
-      c.redeemedAt = mockDate().toISOString()
+      const at = mockDate().toISOString()
+      if (c.settlement) {
+        const { userId, priceId } = c.settlement
+        const r = rs(userId)
+        const state = customerState(userId)
+        const plan = findPlan(c.planId)
+        const price = plan && findPrice(plan, priceId)
+        if (!plan?.allowNew || !price || !giftsOf(r).cards.includes(c)) return ctx.fail(409, 'conflict', UNUSABLE)
+        const unit = unitPrice(price.unit_amount, r.discountBP)
+        if (!r.enabled || r.status !== 'active' || r.openedToday >= r.dailyLimit || state.balance < unit) return ctx.fail(409, 'conflict', UNUSABLE)
+        moveBalance(state, 'balance_hold', -unit, '礼品卡兑换')
+        r.openedToday++
+        r.giftCharges.push({ at, amount: unit })
+        c.unit = unit
+      }
+      c.redeemedAt = at
       c.holder = { id: randomBody(12), secret: pw, link: linkOf(), pending: true }
       byHolder.set(c.holder.id, c)
       ctx.send(200, holding(c))

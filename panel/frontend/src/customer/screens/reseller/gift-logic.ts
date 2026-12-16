@@ -12,8 +12,10 @@ export const GIFT_STATUS_TEXT: Readonly<Record<GiftStatus, string>> = {
   stock: '没取出',
   revealed: '已取出',
   redeemed: '已兑换',
-  voided: '已退款',
+  voided: '已作废',
 }
+
+export const giftStatusText = (status: GiftStatus, payOnRedeem: boolean) => status === 'voided' && !payOnRedeem ? '已退款' : GIFT_STATUS_TEXT[status]
 
 export const GIFT_STATUS_TONE: Readonly<Record<GiftStatus, 'brand' | 'warn' | 'neutral' | 'danger'>> = {
   stock: 'brand',
@@ -26,15 +28,17 @@ export const GIFT_STATUS_TONE: Readonly<Record<GiftStatus, 'brand' | 'warn' | 'n
 export const giftMask = (prefix: string, tail: string) => `${prefix ? `${prefix}-` : ''}…-${tail}`
 
 /** 这张卡这一行的时间说明：兑换、取出、退款、开卡哪个最近说哪个 */
-export function giftWhen(c: Pick<GiftCard, 'status' | 'created_at' | 'revealed_at' | 'redeemed_at' | 'voided_at'>, fmt: (iso: string) => string): string {
+export function giftWhen(c: Pick<GiftCard, 'status' | 'created_at' | 'revealed_at' | 'redeemed_at' | 'voided_at' | 'pay_on_redeem'>, fmt: (iso: string) => string): string {
   if (c.status === 'redeemed' && c.redeemed_at) return `兑换于 ${fmt(c.redeemed_at)}`
-  if (c.status === 'voided' && c.voided_at) return `退款于 ${fmt(c.voided_at)}`
+  if (c.status === 'voided' && c.voided_at) return `${c.pay_on_redeem ? '作废' : '退款'}于 ${fmt(c.voided_at)}`
   if (c.status === 'revealed' && c.revealed_at) return `取出于 ${fmt(c.revealed_at)}`
   return `开于 ${fmt(c.created_at)}`
 }
 
-/** 能勾选的卡：没取出的（取卡密、退款）与已取出的（再看卡密） */
+/** 只选未兑换且未作废的卡。 */
 export const giftPickable = (s: GiftStatus) => s === 'stock' || s === 'revealed'
+
+export const giftCanCancel = (c: Pick<GiftCard, 'status' | 'pay_on_redeem'>) => c.status === 'stock' || (c.pay_on_redeem && c.status === 'revealed')
 
 /** 卡号末尾的查找词：只留字母数字、转大写、最多取最后 4 位（与 Go GiftCards 的 tail 同口径） */
 export function giftTailQuery(raw: string): string {

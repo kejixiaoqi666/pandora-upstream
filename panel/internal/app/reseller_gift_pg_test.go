@@ -13,6 +13,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/aegispanel/aegis/internal/pkg/crypto"
+	"github.com/aegispanel/aegis/internal/pkg/money"
 )
 
 type giftEnv struct {
@@ -23,7 +26,7 @@ type giftEnv struct {
 	planID, priceID uuid.UUID
 }
 
-// giftSetup 开分销、配分销专用域名，建一个余额 50 元、审核通过的分销商。
+// giftSetup 开分销、配分销专用域名，建一个余额 200 元、审核通过的分销商。
 func giftSetup(t *testing.T) *giftEnv {
 	s := newStack(t)
 	_, admTok := s.admin()
@@ -76,17 +79,63 @@ func (e *giftEnv) balance(uid uuid.UUID) int64 {
 	return cents
 }
 
-// open 开 n 张卡，回卡 id（新的在前）与单价（分）。
+// prepaid 复原旧版库存：普通分销开通真扣款，再标成礼品卡，沿用旧版封存格式和迁移的预付默认值。
+func (e *giftEnv) prepaid(n int) ([]string, int64) {
+	s := e.s
+	s.t.Helper()
+	st, b := s.api(s.pub, e.resTok, http.MethodPost, "/v1/me/reseller/open", fmt.Sprintf(`{"plan_id":"%s","price_id":"%s","count":%d}`, e.planID, e.priceID, n))
+	got := decode[struct {
+		IDs       []string `json:"subscription_ids"`
+		UnitPrice int64    `json:"unit_price"`
+		Total     int64    `json:"total"`
+	}](s.t, b)
+	if st != http.StatusCreated || len(got.IDs) != n || got.Total != int64(n)*got.UnitPrice {
+		s.t.Fatalf("预付开通 %d %s", st, b)
+	}
+	keys, err := crypto.NewKeys(s.cfg.Secrets.MasterKey.Reveal())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	batch := uuid.Must(uuid.NewV7())
+	s.exec(`INSERT INTO reseller_gift_card_batches (id,reseller_id,plan_id,price_id,count,unit_price,total)
+		VALUES (?,?,?,?,?,?,?)`, batch, e.resUID, e.planID, e.priceID, n, money.FromCents(got.UnitPrice), money.FromCents(got.Total))
+	ids := make([]string, n)
+	for i, sub := range got.IDs {
+		id := uuid.Must(uuid.NewV7()).String()
+		code := strings.NewReplacer("0", "X", "1", "Y").Replace(strings.ToUpper(randHex(16)))
+		sealed, err := s.svc.sealer.Seal([]byte(code), []byte("reseller-gift-code:"+id))
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		hash := keys.HMAC(crypto.InfoHMACResellerGiftCard, []byte("code:"+code))
+		s.exec(`UPDATE subscriptions SET gift_card=true WHERE id=? AND user_id=? AND reseller AND activation_pending`, sub, e.resUID)
+		s.exec(`INSERT INTO reseller_gift_cards (id,reseller_id,batch_id,subscription_id,code_hash,code_tail,code_sealed,unit_price)
+			VALUES (?,?,?,?,?,?,?,?)`, id, e.resUID, batch, sub, hash, code[12:], sealed, money.FromCents(got.UnitPrice))
+		ids[i] = id
+	}
+	return ids, got.UnitPrice
+}
+
+func (e *giftEnv) openBody(n int) string {
+	return fmt.Sprintf(`{"plan_id":"%s","price_id":"%s","count":%d,"pay_on_redeem":true}`, e.planID, e.priceID, n)
+}
+
+// open 开 n 张兑换时扣款的卡，回卡 id 与参考单价（分）。
 func (e *giftEnv) open(tok string, n int) ([]string, int64) {
 	s := e.s
-	st, b := s.api(s.pub, tok, http.MethodPost, "/v1/me/reseller/gift-cards/open", fmt.Sprintf(`{"plan_id":"%s","price_id":"%s","count":%d}`, e.planID, e.priceID, n))
+	s.t.Helper()
+	st, b := s.api(s.pub, tok, http.MethodPost, "/v1/me/reseller/gift-cards/open", e.openBody(n))
 	if st != http.StatusCreated {
 		s.t.Fatalf("开卡 %d %s", st, b)
 	}
 	got := decode[struct {
 		BatchID   string `json:"batch_id"`
 		UnitPrice int64  `json:"unit_price"`
+		Total     *int64 `json:"total"`
 	}](s.t, b)
+	if got.Total == nil || *got.Total != 0 {
+		s.t.Fatalf("新卡开卡总额应为 0：%s", b)
+	}
 	var ids []string
 	rows, err := s.db.Conn(s.t.Context()).Raw(`SELECT id::text FROM reseller_gift_cards WHERE batch_id = ? ORDER BY id`, got.BatchID).Rows()
 	if err != nil {
@@ -145,7 +194,7 @@ func TestResellerGiftCardPath(t *testing.T) {
 	e := giftSetup(t)
 	s := e.s
 	before := e.balance(e.resUID)
-	ids, unit := e.open(e.resTok, 3)
+	ids, unit := e.prepaid(3)
 	if unit != 800 || e.balance(e.resUID) != before-3*unit {
 		t.Fatalf("开卡按分销价扣款：单价 %d，余额 %d → %d", unit, before, e.balance(e.resUID))
 	}
@@ -247,6 +296,9 @@ func TestResellerGiftCardPath(t *testing.T) {
 	if st, other := e.redeem(codes[a], "redeem-pass-2"); st != http.StatusUnauthorized || strings.Contains(other, "rsub.example.test") {
 		t.Fatalf("别人拿旧卡密兑换 %d %s", st, other)
 	}
+	if got, want := e.balance(e.resUID), before-2*unit; got != want {
+		t.Fatalf("预付三张、退一张，兑换和重试不再扣款：余额 %d，期望 %d", got, want)
+	}
 	// 预览：兑换前看得到套餐，已兑换的标 redeemed，不给链接；输错的与没取出过的同一句话
 	if st, p := e.public("/v1/redeem/preview", fmt.Sprintf(`{"code":%q}`, codes[a])); st != http.StatusOK || !strings.Contains(p, `"redeemed":true`) || strings.Contains(p, "rsub.example.test") {
 		t.Fatalf("预览已兑换的卡 %d %s", st, p)
@@ -296,7 +348,7 @@ func TestResellerGiftCardPath(t *testing.T) {
 	if st, body := s.api(s.adm, e.admTok, http.MethodPatch, "/v1/resellers/"+e.resUID.String(), `{"status":"suspended"}`); st != http.StatusOK && st != http.StatusNoContent {
 		t.Fatalf("暂停 %d %s", st, body)
 	}
-	if st, _ := s.api(s.pub, e.resTok, http.MethodPost, "/v1/me/reseller/gift-cards/open", fmt.Sprintf(`{"plan_id":"%s","price_id":"%s","count":1}`, e.planID, e.priceID)); st != http.StatusForbidden {
+	if st, _ := s.api(s.pub, e.resTok, http.MethodPost, "/v1/me/reseller/gift-cards/open", e.openBody(1)); st != http.StatusForbidden {
 		t.Fatalf("暂停后开卡回 %d", st)
 	}
 	if st, _ := e.reveal(e.resTok, c); st != http.StatusForbidden {
@@ -339,7 +391,7 @@ func TestResellerGiftCardRaces(t *testing.T) {
 	e := giftSetup(t)
 	s := e.s
 	const n = 8
-	ids, unit := e.open(e.resTok, n)
+	ids, unit := e.prepaid(n)
 	afterOpen := e.balance(e.resUID)
 
 	// 1. 每张卡同时取卡密与退款：只能成一个，另一个 409
@@ -368,7 +420,7 @@ func TestResellerGiftCardRaces(t *testing.T) {
 	}
 
 	// 2. 同一批库存卡用不同幂等键并发退款：只退一次
-	more, _ := e.open(e.resTok, 2)
+	more, _ := e.prepaid(2)
 	base := e.balance(e.resUID)
 	codes := make([]int, 4)
 	for i := range codes {
@@ -390,8 +442,7 @@ func TestResellerGiftCardRaces(t *testing.T) {
 
 	// 3. 同一张取出的卡被两个人用不同密码同时兑换（各自还重试一次）：只有一人得到，他的两次拿到同一份
 	if len(revealed) == 0 {
-		st, c := e.reveal(e.resTok, more[0])
-		t.Fatalf("没有取出的卡可兑换（%d %v）", st, c)
+		revealed, _ = e.prepaid(1) // 退款可以赢下全部竞争。
 	}
 	_, cs := e.reveal(e.resTok, revealed[0])
 	code := cs[revealed[0]]
@@ -465,7 +516,7 @@ func TestResellerGiftReleaseSwitch(t *testing.T) {
 	ids, _ := e.open(e.resTok, 2)
 	e.release(false)
 	if st, b := e.s.api(e.s.pub, e.resTok, http.MethodPost, "/v1/me/reseller/gift-cards/open",
-		fmt.Sprintf(`{"plan_id":%q,"price_id":%q,"count":1}`, e.planID, e.priceID)); st != http.StatusServiceUnavailable {
+		e.openBody(1)); st != http.StatusServiceUnavailable {
 		t.Fatalf("开关关着还能开卡：%d %s", st, b)
 	}
 	st, b := e.s.api(e.s.pub, e.resTok, http.MethodGet, "/v1/me/reseller", "")

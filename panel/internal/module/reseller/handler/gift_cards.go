@@ -81,9 +81,10 @@ func (h *Handler) registerGiftPublic(v1 *gin.RouterGroup, k route.Kit) {
 // ---- 分销中心 ----
 
 type giftCardDTO struct {
-	ID       string `json:"id"`
-	PlanID   string `json:"plan_id"`
-	PlanName string `json:"plan_name"`
+	PayOnRedeem bool   `json:"pay_on_redeem"`
+	ID          string `json:"id"`
+	PlanID      string `json:"plan_id"`
+	PlanName    string `json:"plan_name"`
 	// Tail 是卡密末尾 4 位（列表里只有它，没有完整卡密）
 	Tail string `json:"tail"`
 	// Status：stock（没取出过，可退款）、revealed（取出过，未兑换）、redeemed、voided（已退款）
@@ -129,8 +130,8 @@ func (h *Handler) giftCards(c *gin.Context) {
 	out := giftCardsResponse{Items: make([]giftCardDTO, 0, len(page.Items)), Total: page.Total, Counts: page.Counts, Prefix: page.Prefix, RedeemURL: page.RedeemURL}
 	for _, it := range page.Items {
 		out.Items = append(out.Items, giftCardDTO{
-			UnitPrice: cc.of(it.UnitPrice),
-			ID:        it.ID.String(), PlanID: it.PlanID.String(), PlanName: it.PlanName, Tail: it.Tail, Status: it.Status,
+			UnitPrice: cc.of(it.UnitPrice), PayOnRedeem: it.PayOnRedeem,
+			ID: it.ID.String(), PlanID: it.PlanID.String(), PlanName: it.PlanName, Tail: it.Tail, Status: it.Status,
 			CreatedAt: it.CreatedAt.UTC().Format(time.RFC3339), RevealedAt: optTime(it.RevealedAt), RedeemedAt: optTime(it.RedeemedAt), VoidedAt: optTime(it.VoidedAt),
 		})
 	}
@@ -142,17 +143,18 @@ func (h *Handler) giftCards(c *gin.Context) {
 }
 
 type giftBatchDTO struct {
-	ID        string `json:"id"`
-	PlanID    string `json:"plan_id"`
-	PlanName  string `json:"plan_name"`
-	Count     int    `json:"count"`
-	UnitPrice int64  `json:"unit_price"`
-	Total     int64  `json:"total"`
-	CreatedAt string `json:"created_at"`
-	Stock     int    `json:"stock"`
-	Revealed  int    `json:"revealed"`
-	Redeemed  int    `json:"redeemed"`
-	Voided    int    `json:"voided"`
+	PayOnRedeem bool   `json:"pay_on_redeem"`
+	ID          string `json:"id"`
+	PlanID      string `json:"plan_id"`
+	PlanName    string `json:"plan_name"`
+	Count       int    `json:"count"`
+	UnitPrice   int64  `json:"unit_price"`
+	Total       int64  `json:"total"`
+	CreatedAt   string `json:"created_at"`
+	Stock       int    `json:"stock"`
+	Revealed    int    `json:"revealed"`
+	Redeemed    int    `json:"redeemed"`
+	Voided      int    `json:"voided"`
 }
 
 func (h *Handler) giftBatches(c *gin.Context) {
@@ -170,7 +172,7 @@ func (h *Handler) giftBatches(c *gin.Context) {
 	items := make([]giftBatchDTO, 0, len(rows))
 	for _, b := range rows {
 		items = append(items, giftBatchDTO{
-			ID: b.ID.String(), PlanID: b.PlanID.String(), PlanName: b.PlanName, Count: b.Count, UnitPrice: cc.of(b.UnitPrice), Total: cc.of(b.Total),
+			ID: b.ID.String(), PlanID: b.PlanID.String(), PlanName: b.PlanName, Count: b.Count, UnitPrice: cc.of(b.UnitPrice), Total: cc.of(b.Total), PayOnRedeem: b.PayOnRedeem,
 			CreatedAt: b.CreatedAt.UTC().Format(time.RFC3339), Stock: b.Stock, Revealed: b.Revealed, Redeemed: b.Redeemed, Voided: b.Voided,
 		})
 	}
@@ -187,9 +189,10 @@ type giftBatchesResponse struct {
 }
 
 type giftOpenRequest struct {
-	PlanID  uuid.UUID `json:"plan_id"`
-	PriceID uuid.UUID `json:"price_id"`
-	Count   int       `json:"count"`
+	PayOnRedeem bool      `json:"pay_on_redeem"`
+	PlanID      uuid.UUID `json:"plan_id"`
+	PriceID     uuid.UUID `json:"price_id"`
+	Count       int       `json:"count"`
 }
 
 type giftOpenedResponse struct {
@@ -227,6 +230,10 @@ func (h *Handler) giftOpen(c *gin.Context) {
 	}
 	if req.PlanID == uuid.Nil || req.PriceID == uuid.Nil {
 		httpx.Fail(c, errs.Invalid(map[string]string{"price_id": "请选择套餐与时长"}))
+		return
+	}
+	if !req.PayOnRedeem {
+		httpx.Fail(c, errs.Newf(errs.Conflict, "礼品卡已改为兑换时扣款，请刷新页面后再生成"))
 		return
 	}
 	got, err := h.svc.OpenGiftCards(c.Request.Context(), service.GiftOpenInput{PlanID: req.PlanID, PriceID: req.PriceID, Count: req.Count}, giftOpenedReply)

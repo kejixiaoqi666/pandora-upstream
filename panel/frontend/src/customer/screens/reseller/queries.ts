@@ -267,7 +267,7 @@ export function usePauseLink() {
 }
 
 // ---- 礼品卡 ----
-// 开卡、退款动钱，挂了幂等（reseller_gift_open / reseller_gift_refund）；取卡密不挂（响应里有完整卡密，不能录进幂等表）。
+// 开卡、作废与退款挂幂等；取卡密不挂（响应里有完整卡密，不能录进幂等表）。
 
 const GIFT_KEY = ['customer', 'reseller', 'gift'] as const
 export const GIFT_PAGE = 200
@@ -309,7 +309,7 @@ export function useGiftOpen() {
   const api = useApi()
   const after = useAfterGift(true)
   return useMutation({
-    mutationFn: ({ body, key }: { body: { plan_id: string; price_id: string; count: number }; key: string }) =>
+    mutationFn: ({ body, key }: { body: { plan_id: string; price_id: string; count: number; pay_on_redeem: true }; key: string }) =>
       api.post('v1/me/reseller/gift-cards/open', giftOpenedSchema, { body, idempotencyKey: key }),
     onSettled: after,
   })

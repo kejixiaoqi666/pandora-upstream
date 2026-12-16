@@ -11,9 +11,37 @@ import (
 	"github.com/shopspring/decimal"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
+
+// GiftQuote 是分销礼品卡的单份报价，不建单、不扣款。
+type GiftQuote struct {
+	PriceID      uuid.UUID
+	UnitPrice    decimal.Decimal
+	PlanName     string
+	TrafficLimit *int64
+	Permanent    bool
+}
+
+// GiftQuote 开卡时只认所选在售价；兑换时 current 为真，按原档报价，交 OpenResellerBatch 锁定复核。
+func (s *Service) GiftQuote(ctx context.Context, owner, planID, priceID uuid.UUID, discountBP int, current bool) (GiftQuote, error) {
+	offer, err := s.catalog.Offer(ctx, priceID, catalogsvc.OfferRequest{
+		Use: catalogsvc.UseNew, UserID: &owner, PlanID: &planID, CurrentTier: current, Now: s.clock(),
+	})
+	if err != nil {
+		return GiftQuote{}, err
+	}
+	p := offer.Price
+	return GiftQuote{
+		PriceID:      p.ID,
+		UnitPrice:    resellerPrice(p.UnitAmount, discountBP),
+		PlanName:     offer.Plan.Name,
+		TrafficLimit: offer.Version.TrafficLimit(),
+		Permanent:    p.BillingInterval == catalogsvc.IntervalOneTime && p.ValidityDays == nil,
+	}, nil
+}
 
 // ActionResellerGiftCardRefunded 是礼品卡退款的审计动作（订阅那边另记 subscription.gift_card_voided）。
 const ActionResellerGiftCardRefunded = "order.reseller_gift_card_refunded"

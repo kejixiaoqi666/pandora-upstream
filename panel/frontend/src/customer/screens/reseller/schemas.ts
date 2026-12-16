@@ -105,7 +105,7 @@ export type ResellerStats = z.output<typeof statsSchema>
 
 // ---- 礼品卡（Go reseller handler gift_cards.go）----
 
-// 卡的状态：stock 没取出（能退款）、revealed 已取出未兑换、redeemed 已兑换（归客户）、voided 已退款
+// voided 包括新卡作废与旧卡退款，按 pay_on_redeem 区分。
 export const giftStatusSchema = z.enum(['stock', 'revealed', 'redeemed', 'voided'])
 export type GiftStatus = z.output<typeof giftStatusSchema>
 
@@ -122,6 +122,7 @@ export const giftCardsSchema = z.object({
       revealed_at: z.string().nullable(),
       redeemed_at: z.string().nullable(),
       voided_at: z.string().nullable(),
+      pay_on_redeem: z.boolean(),
       unit_price: z.number().int(),
     }),
   ),
@@ -141,6 +142,7 @@ export const giftBatchesSchema = z.object({
       plan_id: z.string(),
       plan_name: z.string(),
       count: z.number().int(),
+      pay_on_redeem: z.boolean(),
       unit_price: z.number().int(),
       total: z.number().int(),
       created_at: z.string(),
@@ -153,6 +155,6 @@ export const giftBatchesSchema = z.object({
   total: z.number().int(),
 })
 
-export const giftOpenedSchema = z.object({ batch_id: z.string(), count: z.number().int(), unit_price: z.number().int(), total: z.number().int() })
+export const giftOpenedSchema = z.object({ batch_id: z.string(), count: z.number().int(), unit_price: z.number().int(), total: z.literal(0) })
 export const giftRevealedSchema = z.object({ cards: z.array(z.object({ id: z.string(), code: z.string() })) })
 export const giftRefundedSchema = z.object({ count: z.number().int(), total: z.number().int() })

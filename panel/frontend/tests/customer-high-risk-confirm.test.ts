@@ -66,6 +66,7 @@ const HIGH_RISK: Risk[] = [
   { op: '分销：改客户账号的密码', call: 'post v1/me/reseller/subscriptions/:x/password', confirmIn: 'screens/reseller/Detail.tsx', label: '按住改密码' },
   { op: '分销：销毁订阅', call: 'post v1/me/reseller/subscriptions/:x/destroy', confirmIn: 'screens/reseller/ItemSheets.tsx', label: '按住销毁' },
   { op: '分销：礼品卡退款', call: 'post v1/me/reseller/gift-cards/refund', confirmIn: 'screens/reseller/GiftSheets.tsx', label: '按住退款' },
+  { op: '分销：礼品卡作废', call: 'post v1/me/reseller/gift-cards/refund', confirmIn: 'screens/reseller/GiftSheets.tsx', label: '按住作废' },
 ]
 
 /** 路径看起来危险、但判定不算高风险的写调用（第 9 节「点一下就行的」）：每条写理由，改判时挪进 HIGH_RISK 并接长按 */

@@ -95,6 +95,10 @@ func (f *fakeOrders) PreviewResellerDestroy(context.Context, uuid.UUID, uuid.UUI
 	return ordersvc.ResellerDestroyPreview{}, nil
 }
 
+func (f *fakeOrders) GiftQuote(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, int, bool) (ordersvc.GiftQuote, error) {
+	return ordersvc.GiftQuote{}, nil
+}
+
 func (f *fakeOrders) RefundResellerGiftCard(context.Context, uuid.UUID, uuid.UUID, ordersvc.Actor) (decimal.Decimal, error) {
 	return decimal.Zero, nil
 }

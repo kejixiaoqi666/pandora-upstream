@@ -25,22 +25,9 @@ const (
 	GiftVoided   = "voided"
 )
 
-// giftStatusSQL 是状态的 SQL 表达式（与 GiftCardStatus 同口径）。
+// giftStatusSQL 是列表和统计共用的状态表达式。
 const giftStatusSQL = `CASE WHEN c.voided_at IS NOT NULL THEN 'voided' WHEN c.redeemed_at IS NOT NULL THEN 'redeemed'
 	WHEN c.revealed_at IS NOT NULL THEN 'revealed' ELSE 'stock' END`
-
-// GiftCardStatus 是一张卡的状态。
-func GiftCardStatus(c model.GiftCard) string {
-	switch {
-	case c.VoidedAt != nil:
-		return GiftVoided
-	case c.RedeemedAt != nil:
-		return GiftRedeemed
-	case c.RevealedAt != nil:
-		return GiftRevealed
-	}
-	return GiftStock
-}
 
 // InsertGiftCardBatch 插入一次开卡与这批卡。
 func (r *Repo) InsertGiftCardBatch(ctx context.Context, b *model.GiftCardBatch, cards []model.GiftCard) error {
@@ -50,7 +37,13 @@ func (r *Repo) InsertGiftCardBatch(ctx context.Context, b *model.GiftCardBatch, 
 	for i := range cards {
 		cards[i].BatchID = b.ID
 	}
-	return mapErr(r.d.Conn(ctx).CreateInBatches(cards, 200).Error)
+	return mapErr(r.d.Conn(ctx).Omit("SubscriptionID").CreateInBatches(cards, 200).Error)
+}
+
+func (r *Repo) GiftBatch(ctx context.Context, c model.GiftCard) (model.GiftCardBatch, error) {
+	var batch model.GiftCardBatch
+	err := r.d.Conn(ctx).Where("id = ? AND reseller_id = ? AND pay_on_redeem", c.BatchID, c.ResellerID).Take(&batch).Error
+	return batch, mapErr(err)
 }
 
 // LockGiftCards 按 id 升序锁住 owner 名下的这些卡（FOR UPDATE）；不是他的不在结果里。
@@ -103,16 +96,17 @@ func (r *Repo) MarkGiftCardsRevealed(ctx context.Context, ids []uuid.UUID, at ti
 // VoidGiftCard 把一张没取出、没兑换的卡作废并清掉封存的卡密；状态已变回 false。
 func (r *Repo) VoidGiftCard(ctx context.Context, id uuid.UUID, at time.Time) (bool, error) {
 	res := r.d.Conn(ctx).Exec(`UPDATE reseller_gift_cards SET voided_at = ?, code_sealed = NULL
-		 WHERE id = ? AND revealed_at IS NULL AND redeemed_at IS NULL AND voided_at IS NULL`, at, id)
+		 WHERE id = ? AND (pay_on_redeem OR revealed_at IS NULL) AND redeemed_at IS NULL AND voided_at IS NULL`, at, id)
 	return res.RowsAffected == 1, mapErr(res.Error)
 }
 
 // RedeemGiftCard 把一张已取出、没兑换、没退款的卡记成已兑换：写管理凭证、清掉封存的卡密；状态已变回 false。
-func (r *Repo) RedeemGiftCard(ctx context.Context, id uuid.UUID, at time.Time, holderHash, holderSealed []byte, secret string) (bool, error) {
+func (r *Repo) RedeemGiftCard(ctx context.Context, card model.GiftCard, at time.Time, holderHash, holderSealed []byte, secret string) (bool, error) {
 	res := r.d.Conn(ctx).Exec(`UPDATE reseller_gift_cards
-		   SET redeemed_at = ?, holder_id_hash = ?, holder_id_sealed = ?, holder_secret = ?, code_sealed = NULL
+		   SET redeemed_at = ?, holder_id_hash = ?, holder_id_sealed = ?, holder_secret = ?, code_sealed = NULL,
+		       subscription_id = ?, unit_price = ?
 		 WHERE id = ? AND revealed_at IS NOT NULL AND redeemed_at IS NULL AND voided_at IS NULL`,
-		at, holderHash, holderSealed, secret, id)
+		at, holderHash, holderSealed, secret, card.SubscriptionID, card.UnitPrice, card.ID)
 	return res.RowsAffected == 1, mapErr(res.Error)
 }
 
@@ -126,14 +120,15 @@ type GiftCardFilter struct {
 
 // GiftCardRow 是卡列表的一行（带开卡批次的套餐）。
 type GiftCardRow struct {
-	ID         uuid.UUID  `gorm:"column:id"`
-	PlanID     uuid.UUID  `gorm:"column:plan_id"`
-	CodeTail   string     `gorm:"column:code_tail"`
-	Status     string     `gorm:"column:status"`
-	CreatedAt  time.Time  `gorm:"column:created_at"`
-	RevealedAt *time.Time `gorm:"column:revealed_at"`
-	RedeemedAt *time.Time `gorm:"column:redeemed_at"`
-	VoidedAt   *time.Time `gorm:"column:voided_at"`
+	PayOnRedeem bool
+	ID          uuid.UUID  `gorm:"column:id"`
+	PlanID      uuid.UUID  `gorm:"column:plan_id"`
+	CodeTail    string     `gorm:"column:code_tail"`
+	Status      string     `gorm:"column:status"`
+	CreatedAt   time.Time  `gorm:"column:created_at"`
+	RevealedAt  *time.Time `gorm:"column:revealed_at"`
+	RedeemedAt  *time.Time `gorm:"column:redeemed_at"`
+	VoidedAt    *time.Time `gorm:"column:voided_at"`
 	// UnitPrice 是开卡时这张的实付（退款原数退回）
 	UnitPrice decimal.Decimal `gorm:"column:unit_price"`
 	Total     int             `gorm:"column:total"`
@@ -152,7 +147,7 @@ func (r *Repo) GiftCards(ctx context.Context, owner uuid.UUID, f GiftCardFilter)
 	}
 	args = append(args, f.Limit, f.Offset)
 	var out []GiftCardRow
-	err := r.d.Conn(ctx).Raw(`SELECT c.id, b.plan_id, c.code_tail, `+giftStatusSQL+` AS status, c.created_at,
+	err := r.d.Conn(ctx).Raw(`SELECT c.id, b.plan_id, c.pay_on_redeem, c.code_tail, `+giftStatusSQL+` AS status, c.created_at,
 		       c.revealed_at, c.redeemed_at, c.voided_at, c.unit_price, count(*) OVER () AS total
 		  FROM reseller_gift_cards c JOIN reseller_gift_card_batches b ON b.id = c.batch_id
 		 WHERE c.reseller_id = ?`+cond+`

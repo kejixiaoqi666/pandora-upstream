@@ -18,7 +18,7 @@ import css from './Reseller.module.css'
 import g from './Gift.module.css'
 import pick from './OpenSheets.module.css'
 
-export function GiftOpenSheet({ open, onClose, me, left }: { open: boolean; onClose: () => void; me: ResellerMe; left: number | null }) {
+export function GiftOpenSheet({ open, onClose, me }: { open: boolean; onClose: () => void; me: ResellerMe }) {
   const toast = useToast()
   const plans = usePlans()
   const mutation = useGiftOpen()
@@ -31,8 +31,6 @@ export function GiftOpenSheet({ open, onClose, me, left }: { open: boolean; onCl
   const plan = openable.find((p) => p.id === planId)
   const price = plan?.prices.find((pr) => pr.id === priceId)
   const parsed = parseGiftCount(count)
-  const unit = price ? resellerUnitPrice(price.unit_amount, me.discount_bp) : null
-  const sum = unit !== null && 'count' in parsed ? unit * parsed.count : null
 
   function close() {
     setErrors({})
@@ -44,19 +42,19 @@ export function GiftOpenSheet({ open, onClose, me, left }: { open: boolean; onCl
     if (!price) return setErrors({ price: '再选买多久' })
     if ('error' in parsed) return setErrors({ count: parsed.error })
     setErrors({})
-    const body = { plan_id: plan.id, price_id: price.id, count: parsed.count }
+    const body = { plan_id: plan.id, price_id: price.id, count: parsed.count, pay_on_redeem: true } as const
     mutation.mutate(
       { body, key: key.keyFor(body) },
       {
         onSuccess: (r) => {
           key.reset()
           close()
-          toast(`已开 ${r.count} 张${plan.name}，要卖的时候再取卡密`)
+          toast(`已开 ${r.count} 张${plan.name}，未扣款。当前参考价 ${formatMoney(r.unit_price)}/张`)
         },
         onError: (e) => {
           if (endsIntent(e)) key.reset()
           const f = (e as { fields?: Record<string, string> }).fields
-          setErrors({ count: f?.count, plan: f?.plan_id, price: f?.price_id, form: f && Object.keys(f).length > 0 ? undefined : e.message || '没开成，请稍后再试' })
+          setErrors({ count: f?.count, plan: f?.plan_id, price: f?.price_id, form: f?.count || f?.plan_id || f?.price_id ? undefined : f?.pay_on_redeem || e.message || '没开成，请稍后再试' })
         },
       },
     )
@@ -75,7 +73,7 @@ export function GiftOpenSheet({ open, onClose, me, left }: { open: boolean; onCl
             再想想
           </Btn>
           <Btn tone="hot" busy={mutation.isPending} onClick={submit}>
-            {sum !== null ? `付款开卡，扣 ${formatMoney(sum)}` : '付款开卡'}
+            确认开卡，不扣款
           </Btn>
         </>
       }
@@ -99,7 +97,7 @@ export function GiftOpenSheet({ open, onClose, me, left }: { open: boolean; onCl
         )}
         {plan && (
           <fieldset className={pick.period}>
-            <legend>买多久</legend>
+            <legend>买多久 · 每张当前参考价</legend>
             <div className={pick.tiers}>
               {plan.prices.map((pr) => (
                 <label key={pr.id} className={pick.tier}>
@@ -119,13 +117,14 @@ export function GiftOpenSheet({ open, onClose, me, left }: { open: boolean; onCl
         <Input
           label="开几张"
           inputMode="numeric"
-          hint={`一次 1–${GIFT_BATCH_MAX} 张${left !== null ? `，今天还能开 ${left} 份（订阅和礼品卡合计）` : ''}`}
+          hint={`一次 1–${GIFT_BATCH_MAX} 张`}
           value={count}
           onChange={(e) => setCount(e.target.value)}
           error={errors.count}
         />
+        <p className={css.p}>开卡不占额度。客户兑换时，按当时的套餐价格和你的折扣从余额扣款，占用兑换当天的开通额度。余额或额度不足、套餐停售时暂停兑换。</p>
         <Meta size="sm">
-          余额 <b>{formatMoney(me.balance)}</b>。卡密永不过期，客户兑换后 App 第一次连上才开始计时。礼品卡不能续费，到期后客户再买一张新卡。
+          卡密永不过期，客户兑换后 App 第一次连上才开始计时。礼品卡不能续费，到期后客户再买一张新卡。
         </Meta>
         {errors.form && (
           <p className={css.error} role="alert">
@@ -137,7 +136,7 @@ export function GiftOpenSheet({ open, onClose, me, left }: { open: boolean; onCl
   )
 }
 
-/** 取卡密：有没取出过的先提示「取出后不能自助退款」，再取；取到后显示、复制（开头带兑换页地址）、下载 TXT */
+/** 只有旧卡第一次取出会失去自助退款资格。 */
 export function GiftRevealSheet({ cards, redeemUrl, onClose }: { cards: GiftCard[] | null; redeemUrl: string; onClose: () => void }) {
   const toast = useToast()
   const reveal = useGiftReveal()
@@ -215,7 +214,9 @@ export function GiftRevealSheet({ cards, redeemUrl, onClose }: { cards: GiftCard
           <pre className={g.codes}>{codes.join('\n')}</pre>
         </>
       ) : (
-        fresh > 0 && (
+        list[0]?.pay_on_redeem ? (
+          <p className={css.p}>取出不扣款。未兑换前可以再看卡密，也可以作废。请只把卡密发给买家，兑换时会从你的余额扣款。</p>
+        ) : fresh > 0 && (
           <p className={css.warn} role="status">
             {fresh === list.length ? `这 ${fresh} 张` : `其中 ${fresh} 张还没取出过，`}取出后就<b>不能自助退款</b>了（我们没法确认卡密有没有给出去）。要卖几张取几张。
           </p>
@@ -230,13 +231,15 @@ export function GiftRevealSheet({ cards, redeemUrl, onClose }: { cards: GiftCard
   )
 }
 
-/** 退款没取出过的卡：写明套餐、尾号与退回的钱，长按确认 */
+/** 新卡作废、旧卡退款共用接口，确认前列出全部尾号。 */
 export function GiftRefundSheet({ cards, onClose }: { cards: GiftCard[] | null; onClose: () => void }) {
   const toast = useToast()
   const refund = useGiftRefund()
   const key = useIntentKey()
   const [error, setError] = useState<string | null>(null)
   const list = cards ?? []
+  const voidOnly = list[0]?.pay_on_redeem
+  const action = voidOnly ? '作废' : '退款'
   const sum = list.reduce((a, c) => a + c.unit_price, 0)
 
   function close() {
@@ -250,11 +253,11 @@ export function GiftRefundSheet({ cards, onClose }: { cards: GiftCard[] | null; 
     try {
       const r = await refund.mutateAsync({ ids, key: key.keyFor(ids) })
       key.reset()
-      toast(`已退 ${formatMoney(r.total)} 到余额`)
+      toast(voidOnly ? `已作废 ${r.count} 张，未扣款` : `已退 ${formatMoney(r.total)} 到余额`)
       close()
     } catch (e) {
       if (endsIntent(e)) key.reset()
-      setError((e instanceof Error && e.message) || '没退成，请稍后再试')
+      setError((e instanceof Error && e.message) || `${action}失败，请稍后再试`)
       throw e
     }
   }
@@ -263,23 +266,25 @@ export function GiftRefundSheet({ cards, onClose }: { cards: GiftCard[] | null; 
     <Sheet
       open={cards !== null}
       onClose={close}
-      title={`退款 ${list.length} 张`}
+      title={`${action} ${list.length} 张`}
       dismissible={!refund.isPending}
       actions={
         <>
           <Btn tone="soft" onClick={close} disabled={refund.isPending}>
-            不退
+            取消
           </Btn>
-          <HoldButton variant="danger" onConfirm={go} confirmAgainLabel="再点一次确认退款" doneLabel="已退款">
-            按住退款
+          <HoldButton variant="danger" onConfirm={go} confirmAgainLabel={`再点一次确认${action}`} doneLabel={`已${action}`}>
+            {voidOnly ? '按住作废' : '按住退款'}
           </HoldButton>
         </>
       }
     >
       <p className={css.p}>{giftRefundSummary(list)}</p>
-      <p className={css.p}>
-        退回 <b>{formatMoney(sum)}</b> 到你的余额（开卡时付的钱原数退回）。退款后{list.length > 1 ? '这些' : '这张'}卡作废，卡密不能再兑换。
-      </p>
+      {voidOnly ? (
+        <p className={css.warn}>这些卡还没扣款，作废不退款。卡密会立即失效，已收到卡密的买家也不能再兑换。作废后无法恢复。</p>
+      ) : (
+        <p className={css.p}>退回 <b>{formatMoney(sum)}</b> 到你的余额（开卡时付的钱原数退回）。退款后卡作废，卡密不能再兑换。</p>
+      )}
       {error && (
         <p className={css.error} role="alert">
           {error}

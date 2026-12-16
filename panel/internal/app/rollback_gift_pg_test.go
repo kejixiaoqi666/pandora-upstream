@@ -60,7 +60,12 @@ func TestRollbackGiftCards(t *testing.T) {
 				t.Error("分销列表应只含普通订阅，不能泄露客户数据")
 			}
 			call(root+"/"+ordinary+"/rotate", `{}`, 200)
-			call("/v1/me/reseller/gift-cards/open", payload, 503)
+			// 回滚候选可能仍是预付版，不认识新字段。按该程序的卡列表选择合法请求，验证发布开关。
+			giftPayload := payload
+			if phase.name == "again" || strings.Contains(string(call("/v1/me/reseller/gift-cards", "", 200)), `"pay_on_redeem"`) {
+				giftPayload = e.openBody(1)
+			}
+			call("/v1/me/reseller/gift-cards/open", giftPayload, 503)
 			for _, op := range []string{"rotate", "destroy"} {
 				call(root+"/"+gift+"/"+op, `{}`, 404)
 			}

@@ -14,8 +14,10 @@ package service
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"time"
 
+	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	"github.com/aegispanel/aegis/internal/module/reseller/model"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -80,6 +82,13 @@ func (s *Service) PreviewGiftCard(ctx context.Context, code string) (GiftPreview
 	if !found || card.VoidedAt != nil || card.RevealedAt == nil {
 		return GiftPreview{}, ErrGiftCodeUnusable
 	}
+	if card.PayOnRedeem && card.RedeemedAt == nil {
+		q, err := s.currentGiftQuote(ctx, card, 0)
+		if err != nil {
+			return GiftPreview{}, err
+		}
+		return GiftPreview{PlanName: q.PlanName, Permanent: q.Permanent, TrafficLimit: q.TrafficLimit}, nil
+	}
 	v, err := s.subs.GiftCardView(ctx, card.SubscriptionID, card.ResellerID)
 	if err != nil {
 		return GiftPreview{}, err
@@ -114,7 +123,18 @@ func (s *Service) RedeemGiftCard(ctx context.Context, code, secret string) (Gift
 		return GiftHolding{}, errs.Wrap(errs.Internal, err)
 	}
 	var again *model.GiftCard
+	var view subsvc.GiftCardView
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		var owner model.Reseller
+		if card.PayOnRedeem {
+			owner, err = s.lockActive(ctx, card.ResellerID)
+			if err != nil {
+				if errors.Is(err, errSuspended) || errors.Is(err, errNotReseller) {
+					return errGiftUnavailable
+				}
+				return err
+			}
+		}
 		c, ok, err := s.repo.LockGiftCardByCode(ctx, hash)
 		if err != nil {
 			return err
@@ -131,13 +151,22 @@ func (s *Service) RedeemGiftCard(ctx context.Context, code, secret string) (Gift
 		if err != nil {
 			return errs.Wrap(errs.Internal, err)
 		}
-		if ok, err := s.repo.RedeemGiftCard(ctx, c.ID, s.clock(), s.giftHash(giftHashHolder, holder), sealed, phc); err != nil {
+		if c.PayOnRedeem {
+			if err := s.settleGift(ctx, &c, owner); err != nil {
+				return err
+			}
+		}
+		if ok, err := s.repo.RedeemGiftCard(ctx, c, s.clock(), s.giftHash(giftHashHolder, holder), sealed, phc); err != nil {
 			return err
 		} else if !ok {
 			return ErrGiftCodeUnusable
 		}
-		card = c
+		view, err = s.subs.GiftCardView(ctx, c.SubscriptionID, c.ResellerID)
+		if err != nil {
+			return err
+		}
 		return s.writeAudit(ctx, ActionGiftCardRedeemed, resourceGiftCard, c.ID, map[string]any{
+			"pay_on_redeem": c.PayOnRedeem, "unit_price": c.UnitPrice.StringFixed(2),
 			"reseller_id": c.ResellerID.String(), "subscription_id": c.SubscriptionID.String(),
 		})
 	})
@@ -147,11 +176,56 @@ func (s *Service) RedeemGiftCard(ctx context.Context, code, secret string) (Gift
 	if again != nil {
 		return s.redeemAgain(ctx, *again, hash, secret)
 	}
-	view, err := s.subs.GiftCardView(ctx, card.SubscriptionID, card.ResellerID)
-	if err != nil {
-		return GiftHolding{}, err
-	}
 	return GiftHolding{HolderID: groupGift(holder), View: view}, nil
+}
+
+var errGiftUnavailable = errs.Newf(errs.Conflict, "店家暂时无法开通这份套餐，卡密未使用。请联系店家后重试。")
+
+func (s *Service) currentGiftQuote(ctx context.Context, c model.GiftCard, discount int) (ordersvc.GiftQuote, error) {
+	b, err := s.repo.GiftBatch(ctx, c)
+	if err != nil {
+		return ordersvc.GiftQuote{}, err
+	}
+	return s.orders.GiftQuote(ctx, c.ResellerID, b.PlanID, b.PriceID, discount, true)
+}
+
+// settleGift 只在锁住分销商和未兑新卡后调用。订阅、账本和卡密随外层事务一起提交。
+func (s *Service) settleGift(ctx context.Context, c *model.GiftCard, owner model.Reseller) error {
+	cfg, err := s.settings.ResellerSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if !cfg.Enabled {
+		return errGiftUnavailable
+	}
+	if err := s.subs.ResellerReady(ctx); err != nil {
+		return err
+	}
+	start, err := s.dayStart(ctx, s.clock())
+	if err != nil {
+		return err
+	}
+	b, err := s.repo.GiftBatch(ctx, *c)
+	if err != nil {
+		return err
+	}
+	discount := discountOf(owner, cfg)
+	q, err := s.orders.GiftQuote(ctx, c.ResellerID, b.PlanID, b.PriceID, discount, true)
+	if err != nil {
+		return err
+	}
+	got, err := s.orders.OpenResellerBatch(ctx, ordersvc.ResellerBatch{
+		UserID: c.ResellerID, PlanID: b.PlanID, PriceID: q.PriceID, Labels: []string{""},
+		DiscountBP: discount, DailyLimit: dailyLimitOf(owner, cfg), DayStart: start, Actor: ordersvc.Actor{Kind: ordersvc.ActorSystem},
+	})
+	if err != nil {
+		if errors.Is(err, ordersvc.ErrResellerBalance) {
+			return errGiftUnavailable
+		}
+		return err
+	}
+	c.SubscriptionID, c.UnitPrice = got.SubscriptionIDs[0], got.UnitPrice
+	return s.subs.MarkGiftCard(ctx, c.SubscriptionID, c.ResellerID)
 }
 
 // redeemAgain 是已兑换的卡又拿卡密来兑：密码对得上就是同一个客户重试，原样给回结果；对不上回卡密用不了。

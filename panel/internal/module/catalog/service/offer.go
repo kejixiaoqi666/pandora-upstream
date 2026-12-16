@@ -114,7 +114,20 @@ func (s *Service) Offer(ctx context.Context, priceID uuid.UUID, req OfferRequest
 	}
 	plan := plans[0]
 
-	if req.Lock {
+	if req.CurrentTier && price.Status == PriceArchived {
+		// 同套餐最多四档。没有匹配时保留已归档状态，交给 priceRefusal 拒绝。
+		active, err := s.repo.ActivePrices(ctx, []uuid.UUID{plan.ID}, priceLock(req))
+		if err != nil {
+			return Offer{}, catalogErr(err)
+		}
+		for _, p := range active {
+			if p.BillingInterval == price.BillingInterval && p.IntervalCount == price.IntervalCount &&
+				samePtr(p.ValidityDays, price.ValidityDays) {
+				price = priceFromModel(p)
+				break
+			}
+		}
+	} else if req.Lock {
 		mPrice, found, err = s.repo.PriceByID(ctx, priceID, priceLock(req))
 		if err != nil {
 			return Offer{}, catalogErr(err)

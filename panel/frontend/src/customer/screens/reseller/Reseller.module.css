@@ -411,11 +411,13 @@
 
   .acts {
     flex-direction: row;
+    flex-wrap: wrap;
     flex: 1 1 100%;
   }
 
   .acts > * {
     flex: 1;
+    padding-inline: var(--space-8);
   }
 
   .tabs > button {

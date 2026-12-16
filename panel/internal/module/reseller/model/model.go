@@ -52,14 +52,15 @@ func (Reseller) TableName() string { return "resellers" }
 
 // GiftCardBatch 是 reseller_gift_card_batches 表的一行（一次开卡，00231）。
 type GiftCardBatch struct {
-	ID         uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
-	ResellerID uuid.UUID       `gorm:"column:reseller_id;type:uuid"`
-	PlanID     uuid.UUID       `gorm:"column:plan_id;type:uuid"`
-	PriceID    uuid.UUID       `gorm:"column:price_id;type:uuid"`
-	Count      int             `gorm:"column:count"`
-	UnitPrice  decimal.Decimal `gorm:"column:unit_price"`
-	Total      decimal.Decimal `gorm:"column:total"`
-	CreatedAt  time.Time       `gorm:"column:created_at;autoCreateTime"`
+	PayOnRedeem bool
+	ID          uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
+	ResellerID  uuid.UUID       `gorm:"column:reseller_id;type:uuid"`
+	PlanID      uuid.UUID       `gorm:"column:plan_id;type:uuid"`
+	PriceID     uuid.UUID       `gorm:"column:price_id;type:uuid"`
+	Count       int             `gorm:"column:count"`
+	UnitPrice   decimal.Decimal `gorm:"column:unit_price"`
+	Total       decimal.Decimal `gorm:"column:total"`
+	CreatedAt   time.Time       `gorm:"column:created_at;autoCreateTime"`
 }
 
 // TableName 固定表名。
@@ -67,6 +68,7 @@ func (GiftCardBatch) TableName() string { return "reseller_gift_card_batches" }
 
 // GiftCard 是 reseller_gift_cards 表的一行（一张分销礼品卡，一卡一份待激活的分销订阅）。
 type GiftCard struct {
+	PayOnRedeem    bool
 	ID             uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
 	ResellerID     uuid.UUID       `gorm:"column:reseller_id;type:uuid"`
 	BatchID        uuid.UUID       `gorm:"column:batch_id;type:uuid"`

@@ -2,10 +2,8 @@ package service
 
 // 分销礼品卡：分销商这一侧（功能来源 PR #228，xiaobai 12-13 定，规则见 .agents/rules/module-reseller-gift.md）。
 //
-//   - 开卡 OpenGiftCards：按分销价批量开，一卡一份待激活的分销订阅（经 order 的 OpenResellerBatch，复用折扣、每日上限、
-//     余额扣款与审计），同一事务里标礼品卡、生成卡密（库里只存 HMAC 与封存的明文）、记开卡批次。
-//   - 取卡密 RevealGiftCards：按张取，第一次显示完整卡密就记 revealed_at，之后这张不能自助退款。
-//   - 退款 RefundGiftCards：只退从没取出过的卡，按开卡价原数退回余额，卡作废、卡密清掉。
+//   - 新卡只记套餐档位，兑换时才开订阅、扣款。未兑换可以作废。
+//   - 旧卡已付费，只有没取出过的才能退开卡价。
 //   - 取卡密、退款、兑换都先锁卡行（FOR UPDATE），同一张卡上三者互斥；锁序：用户行 → 分销商行 → 卡（按 id）→ 订阅 → 账务科目。
 //   - 暂停的分销商不能开卡、取卡密、退款（requireActive / lockActive）；已取出的卡照常能兑，已兑换的客户照常用。
 
@@ -84,7 +82,7 @@ type GiftOpened struct {
 	Total     decimal.Decimal
 }
 
-// OpenGiftCards 批量开礼品卡：总开关开着、分销专用域名配好了、余额够、没超每日上限（与开订阅合计）才开，整批一个事务。
+// OpenGiftCards 批量生成卡密，批次单价只作参考，生成不占开通额度。
 func (s *Service) OpenGiftCards(ctx context.Context, in GiftOpenInput, reply func(GiftOpened) (idemsvc.Response, error)) (GiftOpened, error) {
 	p, _, err := s.requireActive(ctx)
 	if err != nil {
@@ -106,10 +104,6 @@ func (s *Service) OpenGiftCards(ctx context.Context, in GiftOpenInput, reply fun
 	if err := s.subs.ResellerReady(ctx); err != nil {
 		return GiftOpened{}, err
 	}
-	start, err := s.dayStart(ctx, s.clock())
-	if err != nil {
-		return GiftOpened{}, err
-	}
 	bodies := make([]string, in.Count)
 	for i := range bodies {
 		if bodies[i], err = randomGiftBody(giftCodeLen); err != nil {
@@ -129,39 +123,33 @@ func (s *Service) OpenGiftCards(ctx context.Context, in GiftOpenInput, reply fun
 		if !cfg.Enabled {
 			return errDisabled
 		}
-		got, err := s.orders.OpenResellerBatch(ctx, ordersvc.ResellerBatch{
-			UserID: p.UserID, PlanID: in.PlanID, PriceID: in.PriceID, Labels: make([]string, in.Count),
-			DiscountBP: discountOf(locked, cfg), DailyLimit: dailyLimitOf(locked, cfg), DayStart: start, Actor: orderActor(p),
-		})
+		got, err := s.orders.GiftQuote(ctx, p.UserID, in.PlanID, in.PriceID, discountOf(locked, cfg), false)
 		if err != nil {
 			return err
 		}
 		batch := model.GiftCardBatch{
 			ID: uuid.Must(uuid.NewV7()), ResellerID: p.UserID, PlanID: in.PlanID, PriceID: in.PriceID,
-			Count: in.Count, UnitPrice: got.UnitPrice, Total: got.Total,
+			Count: in.Count, UnitPrice: got.UnitPrice, PayOnRedeem: true,
 		}
 		cards := make([]model.GiftCard, 0, in.Count)
-		for i, subID := range got.SubscriptionIDs {
-			if err := s.subs.MarkGiftCard(ctx, subID, p.UserID); err != nil {
-				return err
-			}
+		for i := range bodies {
 			id := uuid.Must(uuid.NewV7())
 			sealed, err := s.sealer.Seal([]byte(bodies[i]), giftCodeAAD(id))
 			if err != nil {
 				return errs.Wrap(errs.Internal, err)
 			}
 			cards = append(cards, model.GiftCard{
-				ID: id, ResellerID: p.UserID, SubscriptionID: subID, CodeHash: s.giftHash(giftHashCode, bodies[i]),
-				CodeSealed: sealed, CodeTail: bodies[i][giftCodeLen-giftTailLen:], UnitPrice: got.UnitPrice,
+				ID: id, ResellerID: p.UserID, PayOnRedeem: true, CodeHash: s.giftHash(giftHashCode, bodies[i]),
+				CodeSealed: sealed, CodeTail: bodies[i][giftCodeLen-giftTailLen:],
 			})
 		}
 		if err := s.repo.InsertGiftCardBatch(ctx, &batch, cards); err != nil {
 			return err
 		}
-		out = GiftOpened{BatchID: batch.ID, Count: in.Count, UnitPrice: got.UnitPrice, Total: got.Total}
+		out = GiftOpened{BatchID: batch.ID, Count: in.Count, UnitPrice: got.UnitPrice, Total: decimal.Zero}
 		return s.writeAudit(ctx, ActionGiftCardsOpened, resourceUser, p.UserID, map[string]any{
 			"batch_id": batch.ID.String(), "plan_id": in.PlanID.String(), "price_id": in.PriceID.String(),
-			"count": in.Count, "unit_price": got.UnitPrice.StringFixed(2), "total": got.Total.StringFixed(2),
+			"count": in.Count, "quoted_price": got.UnitPrice.StringFixed(2), "total": "0.00",
 		})
 	}, replyOf(reply, &out))
 	if err != nil {
@@ -285,15 +273,18 @@ func (s *Service) RefundGiftCards(ctx context.Context, ids []uuid.UUID, reply fu
 		out = GiftRefunded{Total: decimal.Zero}
 		now := s.clock()
 		for _, c := range cards {
-			switch repo.GiftCardStatus(c) {
-			case repo.GiftVoided:
+			switch {
+			case c.VoidedAt != nil:
 				return errGiftCardVoided
-			case repo.GiftRevealed, repo.GiftRedeemed:
+			case c.RedeemedAt != nil || (!c.PayOnRedeem && c.RevealedAt != nil):
 				return errGiftCardRevealed
 			}
-			refund, err := s.orders.RefundResellerGiftCard(ctx, p.UserID, c.SubscriptionID, orderActor(p))
-			if err != nil {
-				return err
+			if !c.PayOnRedeem {
+				refund, err := s.orders.RefundResellerGiftCard(ctx, p.UserID, c.SubscriptionID, orderActor(p))
+				if err != nil {
+					return err
+				}
+				out.Total = out.Total.Add(refund)
 			}
 			if ok, err := s.repo.VoidGiftCard(ctx, c.ID, now); err != nil {
 				return err
@@ -301,7 +292,6 @@ func (s *Service) RefundGiftCards(ctx context.Context, ids []uuid.UUID, reply fu
 				return errGiftCardRevealed
 			}
 			out.Count++
-			out.Total = out.Total.Add(refund)
 		}
 		return s.writeAudit(ctx, ActionGiftCardsRefunded, resourceUser, p.UserID, map[string]any{
 			"count": out.Count, "total": out.Total.StringFixed(2),
@@ -323,16 +313,17 @@ type GiftCardQuery struct {
 
 // GiftCardItem 是卡列表的一行：只有末尾 4 位，没有完整卡密，也没有兑换人的任何信息。
 type GiftCardItem struct {
-	ID         uuid.UUID
-	PlanID     uuid.UUID
-	PlanName   string
-	Tail       string
-	Status     string
-	CreatedAt  time.Time
-	RevealedAt *time.Time
-	RedeemedAt *time.Time
-	VoidedAt   *time.Time
-	UnitPrice  decimal.Decimal
+	PayOnRedeem bool
+	ID          uuid.UUID
+	PlanID      uuid.UUID
+	PlanName    string
+	Tail        string
+	Status      string
+	CreatedAt   time.Time
+	RevealedAt  *time.Time
+	RedeemedAt  *time.Time
+	VoidedAt    *time.Time
+	UnitPrice   decimal.Decimal
 }
 
 // GiftCardPage 是卡列表的一页，带各状态的张数与当前的卡密前缀。
@@ -397,7 +388,8 @@ func (s *Service) GiftCards(ctx context.Context, q GiftCardQuery) (GiftCardPage,
 	for _, r := range rows {
 		out.Total = r.Total
 		out.Items = append(out.Items, GiftCardItem{
-			ID: r.ID, PlanID: r.PlanID, PlanName: names[r.PlanID], Tail: r.CodeTail, Status: r.Status,
+			PayOnRedeem: r.PayOnRedeem,
+			ID:          r.ID, PlanID: r.PlanID, PlanName: names[r.PlanID], Tail: r.CodeTail, Status: r.Status,
 			CreatedAt: r.CreatedAt, RevealedAt: r.RevealedAt, RedeemedAt: r.RedeemedAt, VoidedAt: r.VoidedAt, UnitPrice: r.UnitPrice,
 		})
 	}
@@ -406,13 +398,14 @@ func (s *Service) GiftCards(ctx context.Context, q GiftCardQuery) (GiftCardPage,
 
 // GiftBatch 是开卡记录的一行。
 type GiftBatch struct {
-	ID        uuid.UUID
-	PlanID    uuid.UUID
-	PlanName  string
-	Count     int
-	UnitPrice decimal.Decimal
-	Total     decimal.Decimal
-	CreatedAt time.Time
+	PayOnRedeem bool
+	ID          uuid.UUID
+	PlanID      uuid.UUID
+	PlanName    string
+	Count       int
+	UnitPrice   decimal.Decimal
+	Total       decimal.Decimal
+	CreatedAt   time.Time
 	// Stock、Revealed、Redeemed、Voided 是这批卡现在各状态的张数
 	Stock, Revealed, Redeemed, Voided int
 }
@@ -442,7 +435,8 @@ func (s *Service) GiftBatches(ctx context.Context, limit, offset int) ([]GiftBat
 	for _, r := range rows {
 		total = r.All
 		out = append(out, GiftBatch{
-			ID: r.ID, PlanID: r.PlanID, PlanName: names[r.PlanID], Count: r.Count, UnitPrice: r.UnitPrice, Total: r.Total,
+			PayOnRedeem: r.PayOnRedeem,
+			ID:          r.ID, PlanID: r.PlanID, PlanName: names[r.PlanID], Count: r.Count, UnitPrice: r.UnitPrice, Total: r.Total,
 			CreatedAt: r.CreatedAt, Stock: r.Stock, Revealed: r.Revealed, Redeemed: r.Redeemed, Voided: r.Voided,
 		})
 	}

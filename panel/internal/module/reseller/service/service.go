@@ -96,6 +96,7 @@ type Users interface {
 
 // Orders 是分销单的入口；*ordersvc.Service 直接满足。
 type Orders interface {
+	GiftQuote(ctx context.Context, owner, planID, priceID uuid.UUID, discountBP int, current bool) (ordersvc.GiftQuote, error)
 	OpenResellerBatch(ctx context.Context, in ordersvc.ResellerBatch) (ordersvc.ResellerOpened, error)
 	RenewResellerBatch(ctx context.Context, in ordersvc.ResellerRenewals) (ordersvc.ResellerRenewed, error)
 	DestroyReseller(ctx context.Context, userID, subID uuid.UUID, actor ordersvc.Actor) (decimal.Decimal, error)

@@ -334,6 +334,8 @@ type OfferRequest struct {
 	Manual bool
 	// PlanID 是期望的套餐；非 nil 时 Offer 校验价格属于它（续费、叠加传订阅的套餐，防止拿别的套餐的价格）。
 	PlanID *uuid.UUID
+	// CurrentTier 让 Offer 按原价档找同套餐、同期限的在售价；默认只认传入的价格 ID。
+	CurrentTier bool
 	// Lock 为真时套餐行与价格行 FOR SHARE，锁到事务结束（建单时用）：与后台改目录互斥。
 	Lock bool
 	// Now 是调用方的业务时刻；目录本身不再按时间判断（没有上架与价格时间窗），可不填。

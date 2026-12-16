@@ -156,7 +156,7 @@ function Center({ me }: { me: ResellerMe }) {
             <dd>{discountText(me.discount_bp)}</dd>
           </div>
           <div>
-            <dt>今天还能开</dt>
+            <dt>今日剩余额度</dt>
             <dd>
               <Num>{left ?? '—'}</Num>
               <small>/ {me.daily_limit} 份</small>
@@ -219,7 +219,7 @@ function Center({ me }: { me: ResellerMe }) {
 
       <OpenSheet open={sheet === 'open'} onClose={() => setSheet(null)} me={me} onOpened={(ids, sum) => setExporting({ kind: 'batch', ids, total: sum })} />
       <ExportSheet source={exporting} onClose={() => setExporting(null)} />
-      <GiftOpenSheet open={sheet === 'gift'} onClose={() => setSheet(null)} me={me} left={left} />
+      <GiftOpenSheet open={sheet === 'gift'} onClose={() => setSheet(null)} me={me} />
       <IntroSheet open={sheet === 'intro'} onClose={() => setSheet(null)} tagline={me.tagline} intro={me.intro} />
       <LinksSheet open={sheet === 'links'} onClose={() => setSheet(null)} />
       <BrandSheet open={sheet === 'brand'} onClose={() => setSheet(null)} current={me.brand_name} />
