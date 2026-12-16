@@ -1,5 +1,4 @@
 name: Release
-
 # 发版：在默认分支（main）的提交上打 v* 标签并推送 → 构建 linux amd64 / arm64 两份发布包 → 对附件出来源证明
 # → 建 GitHub Release。
 # 部署者在目标机上用 Release 里的 get.sh 一条命令首装或升级（见 README「部署」）。
@@ -17,18 +16,14 @@ on:
         required: true
         default: v0.0.0-dryrun
         type: string
-
 permissions:
   contents: read
-
 defaults:
   run:
     shell: bash
-
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
-
 jobs:
   preflight:
     name: Resolve the version
@@ -100,7 +95,6 @@ jobs:
           GATE_WAIT_SECONDS: "3600"
           GATE_DISPATCH_REF: ${{ github.ref_name }}
         run: bash .github/scripts/release-gate.sh "$GITHUB_SHA"
-
   pdnd:
     name: Build and sign the node binaries
     needs: preflight
@@ -159,7 +153,6 @@ jobs:
           path: ${{ runner.temp }}/pdnd-signed/
           if-no-files-found: error
           retention-days: 14
-
   # 回滚兼容（RUNBOOK 第 10 章「只换程序的回滚」）：生产实际在跑的版本（版本号最大的 prod/* 标签）的程序在这一版迁移后的库上
   # 跑一遍。过了，发布包的 release-artifact.env 写 PANDORA_ROLLBACK_SWAP_FROM=<那一版>，生产回滚到它只换程序、不退迁移。
   # 用户 2026-12-12 定（独立审查）：证明不了能无损回滚的不上线。没过、登记了要退库（ROLLBACK-BREAKING）、检查出错或超时，
@@ -168,6 +161,9 @@ jobs:
   rollback-compat:
     name: Production release on this schema (${{ matrix.arch }})
     needs: preflight
+    permissions:
+      contents: read
+      actions: read
     strategy:
       matrix:
         arch: [amd64, arm64]
@@ -190,44 +186,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ARCH: ${{ matrix.arch }}
-        run: |
-          base="$(bash .agents/skills/release/release.sh production-base)"
-          if [ -z "$base" ]; then
-            base=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do
-              if git merge-base --is-ancestor "refs/tags/$tag" HEAD^; then echo "$tag"; break; fi
-            done)
-          fi
-          digest=""
-          if [ -n "$base" ]; then
-            [[ $base =~ ^v[0-9A-Za-z._-]+$ ]]
-            name="pandora-panel_${base}_linux_${ARCH}"
-            sum=$(gh release view "$base" --json assets --jq ".assets[] | select(.name==\"$name.tar.gz\") | .digest")
-            [[ $sum =~ ^sha256:[0-9a-f]{64}$ ]]
-            gh release download "$base" -p "$name.tar.gz" -D "$RUNNER_TEMP"
-            echo "${sum#sha256:}  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
-            export ROLLBACK_CANDIDATE_BIN="$RUNNER_TEMP/candidate"
-            tar xOzf "$RUNNER_TEMP/$name.tar.gz" "$name/bin/pandora" > "$ROLLBACK_CANDIDATE_BIN"
-            chmod 0555 "$ROLLBACK_CANDIDATE_BIN"
-            digest=$(sha256sum "$ROLLBACK_CANDIDATE_BIN" | cut -c1-64)
-          fi
-          verdict="" from=""
-          for attempt in 1 2; do
-            rc=0; out="$RUNNER_TEMP/rollback-compat.$attempt.log"
-            ROLLBACK_COMPAT_OUT="$RUNNER_TEMP/rollback-compat.env" timeout 35m \
-              bash .github/scripts/rollback-compat.sh ${base:+"$base"} 2>&1 | tee "$out" || rc=${PIPESTATUS[0]}
-            verdict="$(sed -n 's/^rollback-compat: \([a-z]*\) .*/\1/p' "$out" | tail -n 1)"
-            # broken 与 registered 是确定的结论，重试不会变；出错、超时（没有结论行）才重试
-            case "$verdict" in ok | skipped | broken | registered) break ;; esac
-            echo "::warning::回滚兼容检查第 $attempt 次没有结论（退出码 $rc），重试"
-          done
-          [ ! -f "$RUNNER_TEMP/rollback-compat.env" ] || from="$(sed -n 's/^PANDORA_ROLLBACK_SWAP_FROM=//p' "$RUNNER_TEMP/rollback-compat.env")"
-          case "$verdict" in
-            ok) [[ $rc == 0 && -n $digest && $from == "$base" ]]
-                echo "$ARCH=$from:$digest" >> "$GITHUB_OUTPUT" ;;
-            skipped) [[ $rc == 0 && -z $base ]] ;;
-            *) echo "::error::回滚兼容检查结论 ${verdict:-出错}：生产的程序跑不了这一版的库，回滚要退迁移。这一版不出包，拆成扩展再收缩（先加新的、保留旧的，下一版再删）"
-               exit 1 ;;
-          esac
+        run: bash .github/scripts/release-rollback.sh release
 
   compile:
     name: Compile ${{ matrix.arch }}
@@ -272,7 +231,6 @@ jobs:
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
-
   build:
     name: Build release packages
     needs: [preflight, pdnd, rollback-compat, compile]
@@ -356,7 +314,6 @@ jobs:
           path: ${{ runner.temp }}/assets/
           if-no-files-found: error
           retention-days: 14
-
   publish:
     name: Attest and publish the GitHub Release
     if: github.event_name == 'push' && github.ref_type == 'tag'
