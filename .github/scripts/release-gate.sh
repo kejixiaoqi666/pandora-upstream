@@ -33,7 +33,7 @@ dispatch_ref="${GATE_DISPATCH_REF:-}"
 missing_ok="${GATE_MISSING_OK:-}"
 sha="$(git rev-parse --verify "${sha}^{commit}")"
 here="$(cd "$(dirname "$0")" && pwd -P)"
-poll="${GATE_POLL_SECONDS:-30}"   # 只给测试调短
+poll="${GATE_POLL_SECONDS:-30}"
 deadline=$((SECONDS + wait_secs))
 
 # GitHub API 偶发 502：重试两次。--paginate 失败重试会重复输出前几页，下面按 id 去重或逐个核对，重复无害。
@@ -46,14 +46,18 @@ gh_api() {
   done
   return 1
 }
-# 还在等待时间内就睡一会（缺省 30 秒）返回 0；到时间了打印原因返回 1
+# main 上的检查常在第一轮查询后就结束。仅第一次等在跑的检查时提前看，长任务和 API 故障保持原频率。
+first_poll=1
 wait_more() { # <原因>
+  local delay=$poll
   if [ "${SECONDS}" -ge "${deadline}" ]; then
     echo "::error::$1（已等 ${wait_secs} 秒）；等它跑完或 GitHub 恢复后在这个 run 上 Re-run failed jobs"
     return 1
   fi
-  echo "$1，${poll} 秒后再看"
-  sleep "${poll}"
+  if [[ $first_poll == 1 && ${2:-} == pending && -z ${GATE_POLL_SECONDS:-} ]]; then delay=8; fi
+  first_poll=0
+  echo "$1，${delay} 秒后再看"
+  sleep "${delay}"
 }
 
 # ---- 1 区间里 dev 的 CI ----
@@ -141,7 +145,7 @@ while :; do
     exit 1
   fi
   if [ "${pending}" -eq 0 ] && [ -z "${missing}" ]; then break; fi
-  wait_more "还有 ${pending} 个没跑完、$(grep -c . <<<"${missing}" || true) 个必跑的补跑还没出结果" || exit 1
+  wait_more "还有 ${pending} 个没跑完、$(grep -c . <<<"${missing}" || true) 个必跑的补跑还没出结果" pending || exit 1
 done
 bad="$(printf '%s' "${latest}" | jq -r '.[] | select(.conclusion as $c | ["success","skipped","neutral"] | index($c) | not) | "\(.event) \(.name) @ \(.head_sha[0:9]): \(.conclusion) \(.html_url)"')"
 if [ -n "${bad}" ]; then
@@ -156,12 +160,11 @@ echo "区间里 dev 的 CI 全绿，必跑的都跑了"
 
 # ---- 2 ARM64 race 覆盖 ----
 paths=(pdnd nodeapi proto ':(exclude)*.md')
-arm_dispatched=""   # 这次发出去的补跑，每行「<workflow 文件名> <run id>」：只认这些 id 的结果（以前在这个标签上手动跑的不算）
-while :; do
-  if ! native="$(gh_api --paginate "repos/${repo}/actions/workflows/pandora-native.yml/runs?status=success&per_page=100" \
-      --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | "\(.id) \(.head_sha)"')"; then
-    wait_more "查不到 pandora-native 的 run" || exit 1; continue
-  fi
+arm_dispatched=""
+native_url="repos/${repo}/actions/workflows/pandora-native.yml/runs?status=success"
+native_query='.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | "\(.id) \(.head_sha)"'
+check_native() {
+  local id head ok
   while read -r id head; do
     [ -n "${id}" ] || continue
     git merge-base --is-ancestor "${head}" "${sha}" 2>/dev/null || continue
@@ -173,7 +176,17 @@ while :; do
       echo "ARM64 覆盖：pandora-native run ${id}（提交 ${head}）与标签提交的节点端代码逐字相同，ARM64 job 全部成功"
       exit 0
     fi
-  done <<<"${native}"
+  done <<<"$1"
+}
+while :; do
+  # 一次完全匹配的成功记录就够。最近十次不能证明覆盖时再翻完历史，补跑条件不变。
+  if native="$(gh_api "${native_url}&per_page=10" --jq "$native_query")"; then
+    check_native "$native"
+  fi
+  if ! native="$(gh_api --paginate "${native_url}&per_page=100" --jq "$native_query")"; then
+    wait_more "查不到 pandora-native 的 run" || exit 1; continue
+  fi
+  check_native "$native"
   if [ -n "${dispatch_ref}" ] && [ -z "${arm_dispatched}" ]; then
     echo "补跑 pandora-native.yml（${dispatch_ref}）：找不到覆盖标签提交节点端代码的成功 ARM64 race"
     for _ in 1 2 3; do gh workflow run pandora-native.yml -R "${repo}" --ref "${dispatch_ref}" && { arm_dispatched=1; break; }; sleep 5; done
