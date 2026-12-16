@@ -209,6 +209,7 @@ grep -q '^backup webdav-upload' "$WORK/tool.calls" && fail 'webdav-upload ran wi
 printf '{}\n' >"$WORK/etc/backup-webdav.json"; chmod 0600 "$WORK/etc/backup-webdav.json"
 : >"$WORK/tool.calls"
 run ./backup-postgres.sh >"$WORK/w.out" 2>"$WORK/w.err" || fail "backup with WebDAV failed: $(cat "$WORK/w.err")"
+grep -Eq '^backup timing: stage=webdav seconds=[0-9]+ rc=0$' "$WORK/w.err" || fail 'missing WebDAV timing'
 up="$(sed -n 's/^backup complete: //p' "$WORK/w.out")"
 [ -f "$up.seal" ] || fail 'the uploaded backup was not sealed'
 grep -qx "backup webdav-upload --webdav-config $WORK/etc/backup-webdav.json $up $up.sha256" "$WORK/tool.calls" \
@@ -283,6 +284,21 @@ run ./backup-postgres.sh >/dev/null 2>&1 || fail 'backup with offsite failed'
 if run ./backup-postgres.sh >/dev/null 2>&1; then fail 'failed upload reported as success'; fi
 [ -e "$WORK/backups/.offsite-failed" ] || fail 'no .offsite-failed after a failed upload'
 rm -f "$WORK/webdav.fail" "$WORK/etc/backup-webdav.json"
+
+# 远端 hook 同步等到结果，失败不能刷新成功标记。
+printf '#!/bin/sh\nsleep 1\ntest -f "$1.seal" && test -f "$2" && test ! -f "%s/hook.fail"\n' "$WORK" >"$WORK/bin/remote-hook"
+chmod 0755 "$WORK/bin/remote-hook"
+printf 'PANDORA_BACKUP_REMOTE_HOOK=%s/bin/remote-hook\n' "$WORK" >>"$WORK/etc/deploy.env"
+rm -f "$WORK/backups/.offsite-ok" "$WORK/backups/.offsite-failed"
+: >"$WORK/hook.fail"
+if run ./backup-postgres.sh >"$WORK/h.out" 2>"$WORK/h.err"; then fail 'remote hook failure ignored'; fi
+grep -Eq '^backup timing: stage=remote-hook seconds=[1-9][0-9]* rc=1$' "$WORK/h.err" || fail 'missing failed hook timing'
+[ -e "$WORK/backups/.offsite-failed" ] && [ ! -e "$WORK/backups/.offsite-ok" ] || fail 'wrong hook failure markers'
+rm -f "$WORK/hook.fail"
+run ./backup-postgres.sh >"$WORK/h.out" 2>"$WORK/h.err" || fail 'remote hook failed'
+grep -Eq '^backup timing: stage=remote-hook seconds=[1-9][0-9]* rc=0$' "$WORK/h.err" || fail 'missing successful hook timing'
+[ -e "$WORK/backups/.offsite-ok" ] || fail 'missing hook success marker'
+sed -i '/^PANDORA_BACKUP_REMOTE_HOOK=/d' "$WORK/etc/deploy.env"
 
 # --- ⑨ 留存按天：14 天以前的删（连同校验文件与封条）；别的文件不碰 -----------------
 mk_old() { local a="$WORK/backups/pandora-postgres-$1.dump.age"; printf 'x' >"$a"; printf 'x' >"$a.sha256"; printf 'x' >"$a.seal"; }

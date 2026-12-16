@@ -369,15 +369,23 @@ check_space "$backup_dir" .space-short
 make_archive "$backup_dir" "${exclude_args[@]}"
 rm -f -- "$backup_dir/.space-short"
 
+# 只记固定阶段名，不打印 hook 路径或参数。日志不能改变上传的退出码。
+time_offsite() {
+  local stage="$1" started=$SECONDS result=0; shift
+  "$@" || result=$?
+  printf 'backup timing: stage=%s seconds=%d rc=%d\n' "$stage" "$((SECONDS - started))" "$result" >&2
+  return "$result"
+}
+
 # 异地（WebDAV 或远端 hook）：只传已加密、已校验、已封条的文件，明文 dump 从不落盘。传失败时本地这份照常留着（已封条、可恢复），
 # 但本次备份记为失败（单元 failed、巡检与失败 hook 都看得见）。结果记成备份目录里两个空文件的修改时间：
 # 传成 .offsite-ok，没传成 .offsite-failed（面板只能列目录，系统状态页据它们判断「配了异地却几天没传成」）
 if [ "$local_only" = 0 ] && { [ -e "$webdav_config" ] || [ -n "$remote_hook" ]; }; then
-  if [ -e "$webdav_config" ] && ! run_trusted_executable "$pandora_bin" backup webdav-upload --webdav-config "$webdav_config" "$archive" "$checksum"; then
+  if [ -e "$webdav_config" ] && ! time_offsite webdav run_trusted_executable "$pandora_bin" backup webdav-upload --webdav-config "$webdav_config" "$archive" "$checksum"; then
     touch -- "$backup_dir/.offsite-failed"
     die "offsite WebDAV upload failed; the sealed local backup $archive is kept (details: journalctl -u pandora-backup.service)"
   fi
-  if [ -n "$remote_hook" ] && ! run_hook "$remote_hook" "$archive" "$checksum"; then
+  if [ -n "$remote_hook" ] && ! time_offsite remote-hook run_hook "$remote_hook" "$archive" "$checksum"; then
     touch -- "$backup_dir/.offsite-failed"
     die "PANDORA_BACKUP_REMOTE_HOOK failed; the sealed local backup $archive is kept"
   fi

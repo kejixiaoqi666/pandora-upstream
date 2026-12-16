@@ -599,7 +599,9 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 6. 本地核心备份留 `PANDORA_BACKUP_RETENTION_DAYS` 天（缺省 14），最新一份不删；
 7. 后台「设置 › 数据保留」开了「每周一份全量备份」（缺省关）时，最新一份全量满 6 天就再做一份全量，放 `full/`，只在本地，留最新 2 份。
 
-带 `--local-only` 跑（改库前用）只做 0–3 与 6：不传异地、不跑异地 hook、不做每周全量。异地一天只传定时那一次。带 `--full` 只做一份全量（0–3，放 `full/`）。
+带 `--local-only` 跑（改库前用）只做 0–3 与 6：不传异地、不跑异地 hook、不做每周全量。带 `--full` 只做一份全量（0–3，放 `full/`）。
+
+升级前也会等 `pandora-backup.service` 完成。备份慢时看 `journalctl -u pandora-backup --utc`：从单元启动到 `backup size` 是本地归档与封条；`backup timing` 分别记 `webdav` 和 `remote-hook` 返回时的耗时（整秒）与退出码。耗时包含远端等待，不能当作纯传输时间。两项都配置时须依次成功，任一失败就阻断升级；最后看 `backup complete` 和单元结果。
 
 **只用核心备份恢复的后果**：计费、余额、订阅、订单都完整；流量曲线、访问留证、拉取日志、风控评分、防御统计从空开始，在线设备数要重新攒。要整库回到某个时刻就用 `full/` 或 `pre-upgrade/` 里的全量。流量上报的去重键 `node_traffic_report_keys` 在核心备份里，恢复后节点重发确认丢失的那一份不会再扣。两个限制：
 - 带去重键的版本（迁移 00204）之前做的核心备份里没有去重键。升级后拿这样的旧备份恢复，节点 48 小时内的重发认不出来，每台服务器会多扣最后一份没确认的上报。
