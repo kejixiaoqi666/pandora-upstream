@@ -32,6 +32,14 @@ export GITHUB_OUTPUT=$w/output
 bash sign >receipt
 cp receipt result
 bash sign read | cmp - receipt
+grep -q '^panel-result-v1 ' receipt
+echo 'first_ready=1790816555' >>"results/$unit"
+reject bash sign read
+bash sign >receipt
+grep -q '^panel-result-v2 .* ok ok first_ready=1790816555$' receipt
+cp receipt result
+bash sign read | cmp - receipt
+sed '1s/1790816555/1790816556/' receipt | reject receive
 sed '1s/ok/failed/' receipt | reject receive
 PANEL_CLAIM_PUB=$PANEL_RESULT_PUB reject receive <receipt
 sed -i 's/010203/010204/' "results/$unit"
@@ -46,6 +54,7 @@ receive <receipt
 [[ $(cat output) == 'wake=true' ]] || { echo '首次成功收件未唤醒发版'; exit 1; }
 : >output
 id=$(git -C upstream rev-parse "prod/$v")
+[[ $(git -C upstream tag -l --format='%(contents:body)' "prod/$v") == first_ready=1790816555 ]]
 receive <receipt
 [[ $(git -C upstream rev-parse "prod/$v") == "$id" && $(git -C upstream rev-parse "prod/$v^{commit}") == "$sha" ]]
 sed 's/action=install/action=monitor/;s/result=ok/result=paused/;s/Z$/Z-monitor/' "results/$unit" >"results/$unit-monitor"

@@ -21,7 +21,8 @@ class TimingTest(unittest.TestCase):
         remote = ''.join(f't{i} refs/tags/prod/v1.2.{i}\na refs/tags/prod/v1.2.{i}^{{}}\n'
                          f'a refs/tags/v1.2.{i}\n' for i in (4, 3, 2, 1))
         git.side_effect = [remote + 'f refs/tags/prod-failed/v1.2.4\n',
-                           f't3\t1767226560\t{subject}\nt2\t1767226500\t{subject}\nt1\t1767226600\t补录\n']
+                           f't3\t1767226560\t{subject}\0\nt2\t1767226500\t{subject}\0\nt1\t1767226600\t补录\0\n',
+                           'a\t2026-01-01T00:00:00Z\tpush\n']
         runs = [self.release, self.dev, dict(self.dev, id=1, conclusion='failure'),
                 dict(self.dev, event='workflow_dispatch', id=3, conclusion='failure'),
                 dict(self.release, head_branch='v1.2.2'), dict(self.dev, head_sha='b', id=4),
@@ -31,6 +32,31 @@ class TimingTest(unittest.TestCase):
         api.assert_called_once_with('actions/runs?head_sha=a&event=push&per_page=100')
         self.assertIn('v1.2.3\ta\t30\t180\t60\t600\t270\t870\t未知', output.getvalue())
         self.assertIn('CI绿→首次ready\t未知\t未知\t未知\t1', output.getvalue())
+        self.assertIn('dev推送→prod\t960\t960', output.getvalue())
+
+    @patch('sys.argv', ['timing.py'])
+    @patch('timing.actions', side_effect=lambda *_: {})
+    @patch('timing.subprocess.check_output')
+    @patch('timing.api')
+    def test_ready(self, api, git, actions):
+        subject = f"面板回执 {'a'*40} pandora-upgrade-20260101T000600Z ok"
+        remote = 't refs/tags/prod/v1.2.3\na refs/tags/prod/v1.2.3^{}\na refs/tags/v1.2.3\n'
+        for body, expected in [('1767226500', '900'), ('1767225959', '未知'),
+                               ('1767226561', '未知'), ('oops', '未知')]:
+            message = f'{subject}\n\nfirst_ready={body}'
+            api.return_value = dict(tagger=dict(date='2026-01-01T00:16:00Z'), message=message)
+            for local in ('', f't\t1767226560\t{message}\n\0\n'):
+                git.side_effect = [remote, local, 'a\t2026-01-01T00:00:00Z\tpush\n']
+                with patch('sys.stdout', new_callable=io.StringIO) as output:
+                    timing.main()
+                self.assertIn(f'dev推送→首次ready\t{expected}\t', output.getvalue())
+                self.assertIn('dev推送→prod\t960\t', output.getvalue())
+
+    def test_ambiguous_push(self):
+        row = 'a\t2026-01-01T00:00:00Z\tpush\n'
+        for events in (row * 2, row.replace('push', 'force_push')):
+            with patch('timing.subprocess.check_output', return_value=events):
+                self.assertIsNone(timing.pushes()['a'])
 
     def test_unusable_ci(self):
         for dev in ([], [dict(self.dev, conclusion='skipped')],

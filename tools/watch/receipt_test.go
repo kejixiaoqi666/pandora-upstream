@@ -39,6 +39,9 @@ func TestReceiptPolling(t *testing.T) {
 			}
 			for tag, status := range refs {
 				if path == fmt.Sprintf("git/tags/%040x", []byte(tag)) {
+					if status == "ok" {
+						status += `\n\nfirst_ready=1797379201`
+					}
 					fmt.Fprintf(w, `{"tag":%q,"tagger":{"date":%q},"message":"面板回执 %040d pandora-upgrade-20261216T000000Z %s\n"}`, tag, now.Format(time.RFC3339), 1, status)
 					return
 				}

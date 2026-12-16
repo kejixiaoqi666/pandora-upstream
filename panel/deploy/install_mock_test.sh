@@ -565,7 +565,9 @@ REL_ROOT="$(make_release t1 '# build=t1')"
 # --- 用例 1：首装（带管理员） ------------------------------------------------
 ADMIN_PW="Mock-Admin-$(openssl rand -hex 8)"
 printf '%s\n' "$ADMIN_PW" >"$T/expected_admin_pw"
-run_install "$REL_ROOT" 'admin@example.test' || fail "case1 exit $?: $(tail -5 "$OUT")"
+mkdir -p "$SB/var/lib/pandora-upgrade"
+PANDORA_READY_STAMP=ready.abcdefgh run_install "$REL_ROOT" 'admin@example.test' || fail "case1 exit $?: $(tail -5 "$OUT")"
+grep -Exq '[0-9]{10}' "$SB/var/lib/pandora-upgrade/ready.abcdefgh" || fail 'case1 缺首次就绪时间'
 
 for want in 'env: production' 'public_base_url: https://panel.example.test' 'addr: 127.0.0.1:9000' \
   'addr: 127.0.0.1:9001' 'public_host: panel.example.test'; do

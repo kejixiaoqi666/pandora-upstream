@@ -42,6 +42,7 @@ reset
 make_tree "$T/v2" v2.0.0 5
 echo '# error-groups v2.0.0' >"$T/v2/deploy/error-groups.sh"
 upgrade_to "$T/v2" || fail '1: 正常升级应成功'
+grep -Exq 'first_ready=[0-9]{10}' "$SB/var/lib/pandora-upgrade/result" || fail '1: 缺首次就绪时间'
 # 后来才加进发布包的主机脚本（ADDED_DEPLOY_FILES）：装着的没有也装上，0755
 grep -q 'v2.0.0' "$SB/opt/pandora/deploy/error-groups.sh" && [ "$(stat -c %a "$SB/opt/pandora/deploy/error-groups.sh")" = 755 ] \
   || fail '1: 新加进发布包的 error-groups.sh 没装上'
@@ -116,6 +117,7 @@ grep -qx 'result=rolled-back' "$st/result" && grep -qx 'unit=pandora-upgrade-202
   && grep -qx 'to=v2.0.0' "$st/result" || fail "7: 结果不对：$(cat "$st/result" 2>/dev/null)"
 cmp -s "$st/result" "$st/results/pandora-upgrade-20261212T000000Z" || fail '7: 应按单元名再存一份同样的结果'
 grep -qx 'kind=rolled-back' "$st/freeze" && grep -qx 'version=v2.0.0' "$st/freeze" || fail '7: 应冻结 v2.0.0'
+if grep -q '^first_ready=' "$st/result"; then fail '7: 回滚不能报成功就绪'; fi
 [ ! -f "$st/journal" ] || fail '7: 回滚完续做记录应删掉'
 grep -q '^enable --quiet pandora-serve pandora-worker' "$T/ops.log" || fail '7: 应恢复开机自启'
 grep -qx health "$T/health.log" || fail '7: 写完结果应叫一次巡检发心跳'
@@ -249,6 +251,7 @@ if run PANDORA_UPGRADE_TREE="$T/v1" bash "$UP" install; then fail '15: 要退迁
 grep -q 'PANDORA_UPGRADE_CONFIRM_DOWN=1' "$T/out" || fail '15: 应提示确认变量'
 [ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] && [ -f "$T/running" ] && [ ! -s "$T/order.log" ] || fail '15: 没确认时不该动、不该备份'
 run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install || fail '15: 确认后 install 应成功'
+if grep -q '^first_ready=' "$SB/var/lib/pandora-upgrade/result"; then fail '15: 旧安装器不能推算首次就绪'; fi
 [ "$(bin_max)" = 3 ] && [ "$(db_top)" = 3 ] && [ -f "$T/running" ] || fail "15: 没回到 v1 bin=$(bin_max) db=$(db_top)"
 [ "$(tr '\n' ' ' <"$T/order.log")" = 'backup stop install v1.0.0 ' ] || fail "15: 顺序不对：$(tr '\n' ' ' <"$T/order.log")"
 cmp -s "$T/v1/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail '15: 安装记录应换成 v1 的'
@@ -259,7 +262,10 @@ upgrade_to "$T/v2" || fail '15: install 回来之后，同一组单元的版本 
 reset
 make_tree "$T/v3" v3.0.0 5 UNIT2
 : >"$T/order.log"
+touch "$T/emit-ready"
 run PANDORA_UPGRADE_TREE="$T/v3" bash "$UP" install || fail '16: install 新版应成功'
+grep -qx 'first_ready=1790000001' "$SB/var/lib/pandora-upgrade/result" || fail '16: 应保留内层就绪时间'
+rm "$T/emit-ready"
 [ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] || fail "16: 没装上 v3 bin=$(bin_max) db=$(db_top)"
 [ "$(tr '\n' ' ' <"$T/order.log")" = 'backup install v3.0.0 ' ] || fail "16: 顺序不对：$(tr '\n' ' ' <"$T/order.log")"
 make_tree "$T/v4" v4.0.0 6 UNIT2

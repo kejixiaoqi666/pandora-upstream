@@ -9,7 +9,14 @@ IFS= read -r message
 cat >"$tmp/sig"
 ssh-keygen -Y verify -f "$tmp/results" -I result -n pandora-result -s "$tmp/sig" <<<"$message"
 read -r protocol repo from v sha oid unit stage status extra <<<"$message"
-[[ $protocol == panel-result-v1 && $repo == shiheishan/pandora && -z $extra ]]
+[[ $repo == shiheishan/pandora ]]
+body=''
+if [[ $protocol == panel-result-v2 ]]; then
+  [[ $stage:$status == ok:ok && $extra =~ ^first_ready=[0-9]{10}$ ]]
+  body=$'\n\n'"$extra"
+else
+  [[ $protocol == panel-result-v1 && -z $extra ]]
+fi
 [[ $v =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 [[ $sha =~ ^[a-f0-9]{40}$ && $oid =~ ^[a-f0-9]{40}$ && $unit =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]]
 case $stage:$status in
@@ -41,8 +48,8 @@ if git show-ref --verify --quiet "refs/receipt/prod/$v"; then
 else
   [[ $(git for-each-ref --sort=-v:refname --count=1 --format='%(refname)' refs/receipt/prod-claim/) == "$ref" ]]
 fi
-object=$(printf 'object %s\ntype commit\ntag %s\ntagger %s\n\n面板回执 %s %s %s\n' \
-  "$sha" "$tag" "$(git var GIT_COMMITTER_IDENT)" "$oid" "$unit" "$status" | git mktag)
+object=$(printf 'object %s\ntype commit\ntag %s\ntagger %s\n\n面板回执 %s %s %s%s\n' \
+  "$sha" "$tag" "$(git var GIT_COMMITTER_IDENT)" "$oid" "$unit" "$status" "$body" | git mktag)
 git push --no-follow-tags origin "$object:refs/tags/$tag"
 if [[ $status == ok && -n ${GITHUB_OUTPUT:-} ]]; then
   echo 'wake=true' >>"$GITHUB_OUTPUT"

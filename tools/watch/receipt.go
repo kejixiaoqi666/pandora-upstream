@@ -13,7 +13,7 @@ import (
 
 var panelRef = regexp.MustCompile(`^refs/tags/prod(-failed)?/v[0-9]+\.[0-9]+\.[0-9]+$`)
 var tagSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
-var panelSubject = regexp.MustCompile(`^面板回执 [0-9a-f]{40} pandora-upgrade-[0-9]{8}T[0-9]{6}Z (ok|failed|rolled-back)$`)
+var panelSubject = regexp.MustCompile(`^面板回执 [0-9a-f]{40} pandora-upgrade-[0-9]{8}T[0-9]{6}Z (ok|failed|rolled-back)(\n\nfirst_ready=[0-9]{10})?$`)
 
 func quietPanel(at time.Time) bool {
 	h := at.UTC().Add(8 * time.Hour).Hour()
@@ -87,7 +87,7 @@ func (p *prober) panelResults(ctx context.Context, base string, seen map[string]
 			result.at = tag.Tagger.Date
 			result.status = "非回执"
 			parts := panelSubject.FindStringSubmatch(strings.TrimSpace(tag.Message))
-			if parts != nil && (parts[1] == "ok") == strings.HasPrefix(name, "prod/") {
+			if parts != nil && (parts[2] == "" || parts[1] == "ok") && (parts[1] == "ok") == strings.HasPrefix(name, "prod/") {
 				result.status = parts[1]
 			}
 		}

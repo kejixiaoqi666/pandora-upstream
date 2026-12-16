@@ -33,16 +33,25 @@ case $stage:$status in
   failed:rolled-back|monitor:rolled-back|failed:failed) [[ $current == "$from" ]] ;;
   *) echo '没有可自动确认的结局' >&2; exit 1 ;;
 esac
+protocol=panel-result-v1
+suffix=''
+if [[ $stage == ok ]]; then
+  ready=$(field first_ready)
+  if [[ $ready =~ ^[0-9]{10}$ ]]; then
+    protocol=panel-result-v2
+    suffix=" first_ready=$ready"
+  fi
+fi
 if [[ ${1:-} == read ]]; then
   # 定时器停掉或尚未重签时，按当前实装、原单元及后台结局拒绝旧缓存。
-  read -r _ _ old target _ _ original phase outcome <<<"$cached"
-  [[ $old == "$from" && $target == "$v" && $original == "$unit" && $phase == "$stage" && $outcome == "$status" ]]
+  read -r proto _ old target _ _ original phase outcome <<<"$cached"
+  [[ $proto == "$protocol" && $old == "$from" && $target == "$v" && $original == "$unit" && $phase == "$stage" && $outcome == "$status$suffix" ]]
   printf '%s\n' "$cached"
   exit 0
 fi
 claim=refs/tags/prod-claim/$v-1
 sha=$(git -C "$root/repo" rev-parse --verify "$claim^{commit}")
 oid=$(git -C "$root/repo" rev-parse --verify "$claim")
-message="panel-result-v1 shiheishan/pandora $from $v $sha $oid $unit $stage $status"
+message="$protocol shiheishan/pandora $from $v $sha $oid $unit $stage $status$suffix"
 sig=$(ssh-keygen -Y sign -q -n pandora-result -f "$root/result-key" <<<"$message")
 printf '%s\n%s\n' "$message" "$sig"

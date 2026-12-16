@@ -248,6 +248,9 @@ cp "\$root/bin/pandora" "$T/sb/opt/pandora/bin/pandora"
 cp "\$root/deploy/release-artifact.env" "$T/sb/opt/pandora/release.env"
 cp "\$root/SHA256SUMS" "$T/sb/opt/pandora/install.sha256"
 touch "$T/running"
+if [[ -n \${PANDORA_READY_STAMP:-} && -f '$T/emit-ready' ]]; then
+  echo 1790000001 >"$SB/var/lib/pandora-upgrade/\$PANDORA_READY_STAMP"
+fi
 FAKEINSTALL
   echo '[Service]' >"$d/deploy/systemd/pandora-serve.service"
   echo 'xdb-v4' >"$d/geoip/ip2region_v4.xdb"

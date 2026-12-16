@@ -166,6 +166,7 @@ kv_write() {
 # 插件按它补 prod/、prod-failed/ 标签），第三个参数可以改它。result 是 ok|rolled-back|paused|operator|failed|refused|busy|plan-changed|frozen；
 # 写完让 healthcheck 马上发一次心跳（带 upgrade=<单元>,<版本>,<结局>），不等 10 分钟
 RESULT_DONE=""
+FIRST_READY=""
 result_write() {
   [ -z "$RESULT_DONE" ] && [ -d "$STATE_DIR" ] || return 0
   RESULT_DONE=1
@@ -173,6 +174,7 @@ result_write() {
   why="$(one_line "$2")"
   to="$(label_version "${3:-${TO_LABEL:-}}")"; from="$(label_version "${FROM_LABEL:-}")"
   local kv=("unit=$UNIT_NAME" "action=${ACTION0:-${ACTION:-?}}" "from=$from" "to=$to" "result=$1" "reason=$why" "at=$(date -u +%FT%TZ)")
+  if [[ $1 == ok && $FIRST_READY =~ ^[0-9]{10}$ ]]; then kv+=("first_ready=$FIRST_READY"); fi
   kv_write "$RESULT" "${kv[@]}" || true
   # 同一份再按单元名存一份 results/<单元>：部署交错时 result 已被下一次运行覆盖，deploy.sh wait 先读这份。
   # 单元名只认 systemd 单元名里的字符、不以点开头（不会拼出别的路径）；不合法就只写 result。留 30 天
@@ -1076,6 +1078,7 @@ cmd_upgrade() {
   if [ "$rc" = 0 ]; then
     # 就绪了 note_served 已记下 STARTED：可能已经接收了业务写入，从这里起自动回滚绝不退迁移（只换程序，或留着新版交运维）
     wait_ready || rc=6
+    if [ "$rc" = 0 ]; then FIRST_READY=$(date +%s) || FIRST_READY=''; fi
   fi
   if [ "$rc" = 0 ]; then watch_window || rc=7; fi
   if [ "$rc" = 0 ]; then
@@ -1390,7 +1393,14 @@ cmd_install() {
   mark_install_pending || die "作废不了旧的安装记录 $INSTALL_RECORD；还没跑 install.sh"
   local why=""
   # install.sh 自己的健康检查过不了就退非零：这时新版没有就绪过
-  PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || { rc=$?; why="install.sh 退出码 $rc"; }
+  # 安装器先于外层 wait_ready 检查就绪。只读这一次的时间，旧包没写就留空。
+  local stamp
+  stamp=$(mktemp "$STATE_DIR/ready.XXXXXXXX") || stamp=''
+  PANDORA_READY_STAMP="${stamp##*/}" PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || { rc=$?; why="install.sh 退出码 $rc"; }
+  if [[ -n $stamp ]]; then
+    FIRST_READY=$(cat "$stamp") || FIRST_READY=''
+    rm -f -- "$stamp" || true
+  fi
   hold_after_install "$tree" || why="不能恢复节点轮次锁定包"
   if [ -z "$why" ]; then
     if wait_ready; then STARTED=1; else why="装完 90 秒内不健康"; fi

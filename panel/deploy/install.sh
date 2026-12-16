@@ -202,6 +202,9 @@ systemctl enable --now pandora-geoip.timer 2>/dev/null || say "  ! 未能启用 
 systemctl enable pandora-upgrade-resume.service 2>/dev/null || say "  ! 未能启用 pandora-upgrade-resume.service：可稍后 systemctl enable pandora-upgrade-resume.service"
 HEALTH_OK=1
 pandora_services_healthy || HEALTH_OK=0
+if [[ $HEALTH_OK == 1 && ${PANDORA_READY_STAMP:-} =~ ^ready\.[a-zA-Z0-9]{8}$ ]]; then
+  date +%s >"$SB/var/lib/pandora-upgrade/$PANDORA_READY_STAMP" || true
+fi
 for s in "${SERVICES[@]}"; do
   printf '  %s: %s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || echo inactive)"
 done
