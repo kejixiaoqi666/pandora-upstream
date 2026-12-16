@@ -73,8 +73,8 @@ export function ProvidersTab({ now }: { now: Date }) {
 }
 
 const roles = [
-  { value: 'primary', label: '主收' },
-  { value: 'normal', label: '普通' },
+  { value: 'primary', label: '优先' },
+  { value: 'normal', label: '自动' },
   { value: 'backup', label: '备用' },
 ] as const
 
@@ -102,7 +102,7 @@ function ProviderTable({
     mutationFn: ({ code, routing_role }: Pick<Provider, 'code' | 'routing_role'>) =>
       api.put(`v1/payment-providers/${encodeURIComponent(code)}/routing-role`, noContent, { body: { routing_role } }),
     onError: (error) => fail(error),
-    // 改主收也会改变原主收那一行，等整表刷新完再允许下一次切换。
+    // 更换优先渠道时，原渠道会转为自动，等整表刷新完再允许下一次切换。
     onSettled: () => invalidate(),
   })
   const run = (p: Provider, key: ProviderRowKey) => {
@@ -211,7 +211,7 @@ function ProviderTable({
   ]
   return (
     <div>
-      {rows.some(supportsRoutingRole) && <p className={css.routingHelp}>收款角色只影响微信支付和支付宝。指定新主收后，原主收自动转为普通，收新单开关保持不变。</p>}
+      {rows.some(supportsRoutingRole) && <p className={css.routingHelp}>仅适用于微信支付和支付宝。最多可选一个优先渠道，不指定时由系统自动分配。其他渠道都不可用时才启用备用渠道。</p>}
       <Table label="支付渠道列表" columns={columns} rows={rows} rowKey={(p) => p.id} onRowClick={(p) => isEditableProvider(p) && onEdit(p)} />
     </div>
   )
