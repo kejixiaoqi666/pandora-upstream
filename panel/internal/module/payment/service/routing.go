@@ -172,35 +172,54 @@ func (s *Service) routeMethods(ctx context.Context, methods []PaymentMethod, amo
 
 // 只回填本方式原有的位置；首选之外保持后台顺序。若停用会让这笔金额无路可付，保留兜底。
 func (m routeMap) rank(methods []PaymentMethod, slots []int, amount *decimal.Decimal, draw func(int) int) {
+	// 先看这笔钱能走哪些渠道。主收未达最低额时仍可比价，备用只在没有可付的常规渠道时出现。
+	eligible := func(p PaymentMethod) bool {
+		return amount == nil || !amount.IsPositive() || !amount.LessThan(p.MinAmount)
+	}
+	useBackup := true
+	for _, i := range slots {
+		p := methods[i]
+		if p.routingRole != "backup" && eligible(p) && m.health(routeKey{p.Provider, p.Method}).Weight > 0 {
+			useBackup = false
+			break
+		}
+	}
 	var candidates []PaymentMethod
 	var weights []int
+	primary := -1
 	total := 0
 	for _, i := range slots {
 		p := methods[i]
-		w := m.health(routeKey{p.Provider, p.Method}).Weight
-		if w == 0 {
+		h := m.health(routeKey{p.Provider, p.Method})
+		if h.Weight == 0 || (!useBackup && p.routingRole == "backup") {
 			continue
 		}
-		candidates = append(candidates, p)
-		if amount != nil && amount.IsPositive() && amount.LessThan(p.MinAmount) {
+		w := h.Weight
+		if !eligible(p) {
 			w = 0
+		} else if p.routingRole == "primary" && h.State == "healthy" {
+			primary = len(candidates)
 		}
+		candidates = append(candidates, p)
 		weights = append(weights, w)
 		total += w
 	}
 	if total == 0 {
 		return
 	}
-	ticket := draw(total)
-	for i, w := range weights {
-		ticket -= w
-		if ticket < 0 {
-			first := candidates[i]
-			copy(candidates[1:], candidates[:i])
-			candidates[0] = first
-			break
+	if primary < 0 {
+		ticket := draw(total)
+		for i, w := range weights {
+			ticket -= w
+			if ticket < 0 {
+				primary = i
+				break
+			}
 		}
 	}
+	first := candidates[primary]
+	copy(candidates[1:], candidates[:primary])
+	candidates[0] = first
 	for j, i := range slots {
 		methods[i] = PaymentMethod{}
 		if j < len(candidates) {

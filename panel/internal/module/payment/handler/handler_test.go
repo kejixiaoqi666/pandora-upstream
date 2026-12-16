@@ -34,6 +34,8 @@ type fakeSvc struct {
 	webhookAck    provider.AckOutput
 	webhookErr    error
 	providers     []service.ProviderView
+	roleCode      string
+	routingRole   string
 	createIn      service.CreateProviderInput
 	createRes     service.ProviderWriteResult
 	createErr     error
@@ -270,11 +272,26 @@ func TestWebhookNotFoundEnvelope(t *testing.T) {
 	}
 }
 
+func (f *fakeSvc) SetProviderRoutingRole(_ context.Context, code, role string) error {
+	f.roleCode, f.routingRole = code, role
+	return nil
+}
+
+func TestSetProviderRoutingRole(t *testing.T) {
+	f := &fakeSvc{}
+	p := &authn.Principal{UserID: uuid.New(), SessionID: "s", Audience: authn.AudienceAdmin}
+	w := doJSON(newAdminEngine(f, p, nil), http.MethodPut, "/v1/payment-providers/ep/routing-role", `{"routing_role":"backup"}`)
+	if w.Code != http.StatusNoContent || w.Body.Len() != 0 || f.roleCode != "ep" || f.routingRole != "backup" {
+		t.Fatalf("status=%d body=%s code=%q role=%q", w.Code, w.Body, f.roleCode, f.routingRole)
+	}
+}
+
 func TestListProvidersShape(t *testing.T) {
 	pid := uuid.MustParse("22222222-2222-4222-8222-222222222222")
 	f := &fakeSvc{providers: []service.ProviderView{{
 		ID: pid, Code: "ep", Adapter: "epay", DisplayName: "E",
-		Enabled: true, AcceptingNew: false, HasCredentials: true,
+		RoutingRole: "primary",
+		Enabled:     true, AcceptingNew: false, HasCredentials: true,
 		MinAmount: decimal.RequireFromString("1.00"),
 		Today:     decimal.RequireFromString("9.90"),
 		Methods:   nil,
@@ -285,6 +302,9 @@ func TestListProvidersShape(t *testing.T) {
 		t.Fatalf("status %d %s", w.Code, w.Body)
 	}
 	raw := w.Body.String()
+	if !strings.Contains(raw, `"routing_role":"primary"`) {
+		t.Fatalf("路由角色 %s", raw)
+	}
 	if !strings.Contains(raw, `"min_amount":100`) || !strings.Contains(raw, `"today":990`) {
 		t.Fatalf("金额 %s", raw)
 	}
@@ -317,7 +337,8 @@ func TestListProvidersResponseHasNoSecretFields(t *testing.T) {
 		t.Fatalf("响应 %s err=%v", w.Body, err)
 	}
 	allowed := map[string]bool{
-		"id": true, "code": true, "adapter": true, "display_name": true, "enabled": true, "accepting_new": true,
+		"routing_role": true,
+		"id":           true, "code": true, "adapter": true, "display_name": true, "enabled": true, "accepting_new": true,
 		"has_credentials": true, "has_webhook_secret": true, "merchant_id": true,
 		"base_url": true, "submit_path": true, "api_path": true, "methods": true, "default_method": true,
 		"allow_private_host": true, "min_amount": true, "fee_fixed": true, "fee_percent": true,

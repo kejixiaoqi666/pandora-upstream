@@ -159,12 +159,17 @@ type listProvidersResponse struct {
 	Providers []providerResponse `json:"providers"`
 }
 
+type routingRoleRequest struct {
+	RoutingRole string `json:"routing_role"`
+}
+
 // providerResponse 是后台渠道卡一行。密钥与 Webhook 密钥只写不读：只有 has_credentials、has_webhook_secret 两个标记与
 // key_info、webhook_secret_info（末 4 位与修改记录），
 // 没有明文字段（守卫：handler 的 TestListProvidersResponseHasNoSecretFields、service 的 TestListProvidersNeverReturnsSecrets）；
 // 商户号不是秘密，照常回显。
 type providerResponse struct {
 	Routes           []routeResponse `json:"routes,omitempty"`
+	RoutingRole      string          `json:"routing_role"`
 	ID               string          `json:"id"`
 	Code             string          `json:"code"`
 	Adapter          string          `json:"adapter"`
@@ -247,8 +252,9 @@ func providerFrom(v service.ProviderView) (providerResponse, error) {
 		routes = append(routes, routeResponse{Method: r.Method, State: r.State, Reason: r.Reason, Weight: r.Weight, Samples: r.Samples, Successes: r.Successes, LastIssueAt: r.LastIssueAt})
 	}
 	return providerResponse{
-		Routes: routes,
-		ID:     v.ID.String(), Code: v.Code, Adapter: v.Adapter, DisplayName: v.DisplayName,
+		RoutingRole: v.RoutingRole,
+		Routes:      routes,
+		ID:          v.ID.String(), Code: v.Code, Adapter: v.Adapter, DisplayName: v.DisplayName,
 		Enabled: v.Enabled, AcceptingNew: v.AcceptingNew, HasCredentials: v.HasCredentials,
 		BaseURL:    v.BaseURL,
 		SubmitPath: v.SubmitPath, APIPath: v.APIPath, Methods: methods,

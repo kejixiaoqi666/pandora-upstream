@@ -254,6 +254,7 @@ const providerSchema = z.object({
   display_name: z.string(),
   enabled: z.boolean(),
   accepting_new: z.boolean(),
+  routing_role: z.enum(['primary', 'normal', 'backup']),
   has_credentials: z.boolean(),
   base_url: z.string(),
   // 编辑表单回填用的配置

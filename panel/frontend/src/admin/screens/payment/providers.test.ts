@@ -12,6 +12,7 @@ import {
   commonMinAmount,
   rateLabel,
   routeView,
+  supportsRoutingRole,
   todayLabel,
   toggleBody,
 } from './providers'
@@ -44,6 +45,7 @@ describe('late payments, providers and adjustments', () => {
     display_name: '聚合收银台',
     enabled: true,
     accepting_new: true,
+    routing_role: 'normal',
     has_credentials: true,
     base_url: '',
     notify_domain: '',
@@ -77,6 +79,14 @@ describe('late payments, providers and adjustments', () => {
     expect(routeView({ ...route, method: 'custom', reason: '', last_issue_at: at, samples: 3 })).toMatchObject({
       method: 'custom', issue: `最近异常 ${formatDateTime(at)}`, sample: '近期独立用户 0/3 成功',
     })
+  })
+
+  it('仅微信或支付宝可选角色，暂停收新单不隐藏角色', () => {
+    expect(supportsRoutingRole(provider({ methods: ['qqpay', 'wxpay'] }))).toBe(true)
+    expect(supportsRoutingRole(provider({ methods: [], default_method: 'alipay', accepting_new: false }))).toBe(true)
+    expect(supportsRoutingRole(provider({ methods: ['qqpay'] }))).toBe(false)
+    expect(supportsRoutingRole(provider({ adapter: 'btcpay' }))).toBe(false)
+    expect(supportsRoutingRole(provider({ code: 'offline' }))).toBe(false)
   })
 
   it('maps the switch to accepting_new and full stop to enabled (PAY-009)', () => {

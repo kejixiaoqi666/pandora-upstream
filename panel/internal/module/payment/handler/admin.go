@@ -47,6 +47,19 @@ func (h *Handler) toggleProvider(c *gin.Context) {
 	httpx.OK(c, toggleProviderResponse{OK: true})
 }
 
+func (h *Handler) setProviderRoutingRole(c *gin.Context) {
+	var req routingRoleRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.svc.SetProviderRoutingRole(c.Request.Context(), c.Param("code"), req.RoutingRole); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
+}
+
 // createProvider 新建支付渠道。
 func (h *Handler) createProvider(c *gin.Context) {
 	var req createProviderRequest

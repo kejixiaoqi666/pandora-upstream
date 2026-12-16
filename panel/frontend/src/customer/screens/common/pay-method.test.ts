@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createAppRuntime, RuntimeProvider } from '../../../shell/runtime'
 import { alternate, belowMethodMinimum, confirmedMethod, methodRows, paymentQuery, usableMethods, type PaymentMethod } from './catalog'
 import { PayPanel } from './PayPanel'
-import { pickMethod } from './PayMethodPicker'
+import { PayMethodPicker, pickMethod } from './PayMethodPicker'
 import { Bill } from '../checkout/Bill'
 
 it('Bill 按钮显示含费实付', () => {
@@ -72,6 +72,32 @@ describe('聚合与已确认报价', () => {
   const backup = method({ provider: 'second', total: 500 })
   const tron = method({ method: 'usdt.tron', total: 500 })
   const bsc = method({ method: 'usdt.bsc', total: 500 })
+  const render = (data: PaymentMethod[], selected: PaymentMethod) => renderToStaticMarkup(createElement(PayMethodPicker, {
+    methods: { data, isPending: false, isError: false, refetch: () => {} }, selected, amount: 500, onSelect: () => {},
+  }))
+
+  it.each(['alipay', 'wxpay'])('%s 手选非首项后仍选中原报价，失效不回退', (code) => {
+    const a = { ...first, method: code }
+    const b = { ...backup, method: code, provider_name: '备用' }
+    const key = `second:${code}`
+    expect(pickMethod([a, b], key, 500)).toBe(b)
+    expect(pickMethod([a], key, 500)).toBeNull()
+    expect(pickMethod([a, { ...b, total: undefined }], key, 500)).toBeNull()
+    const html = render([a, b], b)
+    expect(html).toContain('更换通道')
+    expect(html).toContain('备用')
+    expect(html).toContain('aria-checked="true"')
+    expect(html).not.toContain('¥5.10')
+    const query = new URLSearchParams(paymentQuery(b))
+    expect(confirmedMethod([a, b], query, 500)).toBe(b)
+    expect(confirmedMethod([a, { ...b, total: 510 }], query, 500)).toBeUndefined()
+  })
+  it('缺报价、门槛不够、其他方式与链上网络都不算备用通道', () => {
+    const list = [method({ provider: 'missing' }), { ...backup, min_amount: 501 }, first, tron, bsc]
+    expect(pickMethod(list, '', 500)).toBe(first)
+    expect(render(list, first)).not.toContain('更换通道')
+    expect(render([first, backup, tron, { ...tron, provider: 'other' }], tron)).not.toContain('更换通道')
+  })
   it('取第一个能付的，备用不跨方式、不合并空代号', () => {
     const a = method({ method: '' })
     const b = method({ method: '', provider: 'other' })

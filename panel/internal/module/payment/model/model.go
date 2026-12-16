@@ -28,6 +28,7 @@ type Provider struct {
 	FeePercent        decimal.Decimal `gorm:"column:fee_percent;type:numeric(5,2)"`
 	Enabled           bool            `gorm:"column:enabled"`
 	AcceptingNew      bool            `gorm:"column:accepting_new"`
+	RoutingRole       string          `gorm:"column:routing_role;default:normal"`
 	CreatedAt         time.Time       `gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt         time.Time       `gorm:"column:updated_at;autoUpdateTime"`
 	DeletedAt         *time.Time      `gorm:"column:deleted_at"`

@@ -8,7 +8,7 @@ import { methodKey, usableMethods, usePaymentMethods } from '../common/catalog'
 import { endsIntent, recallPayable, useIntentKey, usePlacedOrder } from '../common/intent'
 import { useOrderPayable } from '../common/orders'
 import { PaymentModal, type PayState } from '../common/PayFlow'
-import { PayMethodPicker, pickMethod } from '../common/PayMethodPicker'
+import { PayMethodPicker, pickMethod, type PickerView } from '../common/PayMethodPicker'
 import { useTopup } from './queries'
 import { parseTopupAmount, TOPUP_PRESETS } from './logic'
 import css from './Wallet.module.css'
@@ -34,10 +34,10 @@ export function TopupSheet({ open, onClose }: { open: boolean; onClose: () => vo
   const settledAmount = useDebounced(amountText, FEE_QUOTE_DEBOUNCE_MS)
   const quotedAmount = parseTopupAmount(settledAmount)
   const methods = usePaymentMethods(!('error' in quotedAmount) ? quotedAmount.cents : undefined)
-  const [chains, setChains] = useState(false)
+  const [view, setView] = useState<PickerView>(null)
   const ready = amountCents !== undefined && amountText === settledAmount
   const method = ready ? pickMethod(methods.data, methodChoice, amountCents) : null
-  const picker = <PayMethodPicker methods={ready ? methods : { ...methods, data: undefined, isPending: true }} selected={method} onSelect={(m) => setMethodChoice(methodKey(m))} amount={amountCents} chainView={{ open: chains, setOpen: setChains }} />
+  const picker = <PayMethodPicker methods={ready ? methods : { ...methods, data: undefined, isPending: true }} selected={method} onSelect={(m) => setMethodChoice(methodKey(m))} amount={amountCents} sheet={{ view, setView }} />
   const list = methods.data ?? []
   const floor = list.length > 0 ? Math.max(100, Math.min(...list.map((m) => m.min_amount))) : 100
   const belowMin = !('error' in parsed) && list.length > 0 && usableMethods(list, amountCents).length === 0
@@ -70,8 +70,8 @@ export function TopupSheet({ open, onClose }: { open: boolean; onClose: () => vo
 
   return (
     <>
-      <Sheet open={open && pay === null} onClose={chains ? () => setChains(false) : onClose} title={chains ? '选择 USDT 网络' : '充值'} dismissible={!topup.isPending}>
-        {chains ? picker : <div className={css.topup}>
+      <Sheet open={open && pay === null} onClose={view ? () => setView(null) : onClose} title={view ?? '充值'} dismissible={!topup.isPending}>
+        {view ? picker : <div className={css.topup}>
           <div className={css.amtShow} aria-live="polite">
             <Num className={css.amtCur}>¥</Num>
             <Num className={css.amtVal}>{'error' in parsed ? amountText || '0' : (parsed.cents / 100).toString()}</Num>

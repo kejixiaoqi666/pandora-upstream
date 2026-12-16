@@ -5,7 +5,35 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
+
+func TestRoutingPreferencesPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	for i, role := range []string{"backup", "normal", "primary"} {
+		p := e.mkFakeProvider(t, ctx, "fake-"+role)
+		if err := e.exec(ctx, `UPDATE payment_providers SET routing_role=?, min_amount=?, fee_fixed=? WHERE id=?`, role, i*5, i, p.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(yuan int64, first string, total int64, count int) {
+		t.Helper()
+		amount := decimal.NewFromInt(yuan)
+		methods, err := e.svc.PaymentMethods(ctx, &amount)
+		if err != nil || len(methods) != count || methods[0].Provider != "fake-"+first || !methods[0].Total.Equal(decimal.NewFromInt(total)) {
+			t.Fatalf("应付 %d，期望 %s 实付 %d，得到 %+v，%v", yuan, first, total, methods, err)
+		}
+	}
+	check(10, "primary", 12, 2)
+	check(5, "normal", 6, 2)
+	check(3, "backup", 3, 3)
+	for _, role := range []string{"primary", "normal"} {
+		for range 2 {
+			e.svc.noteRouteFailure("fake-"+role, "alipay", uuid.New())
+		}
+	}
+	check(10, "backup", 10, 1)
+}
 
 func TestRoutingEvidencePG(t *testing.T) {
 	e, ctx := newEnv(t)

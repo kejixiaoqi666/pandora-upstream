@@ -178,6 +178,9 @@
 }
 
 .pickLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   margin: var(--space-8) var(--space-2) var(--space-8);
   font-size: var(--fs-body-sm);
   color: var(--text-2);
@@ -257,6 +260,7 @@
 
 .pt {
   flex: 1;
+  overflow-wrap: anywhere;
   font-size: var(--fs-body);
   color: var(--text);
 }

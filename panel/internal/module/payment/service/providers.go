@@ -254,6 +254,10 @@ func (s *Service) PaymentMethods(ctx context.Context, amount *decimal.Decimal) (
 				FeePercent:  m.FeePercent,
 				MinAmount:   m.MinAmount,
 			}
+			switch method {
+			case "alipay", "wxpay", "wechat":
+				pm.routingRole = m.RoutingRole
+			}
 			if amount != nil && amount.IsPositive() {
 				fee := Surcharge(*amount, m.FeeFixed, m.FeePercent)
 				total := amount.Add(fee)

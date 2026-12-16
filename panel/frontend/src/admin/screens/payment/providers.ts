@@ -11,6 +11,10 @@ import { adapterLabel, effectiveMethods, feeLabel, isEditableProvider } from './
 // ===========================================================================
 export type ProviderMode = 'on' | 'paused' | 'off'
 
+export function supportsRoutingRole(p: Provider): boolean {
+  return !isOffline(p) && p.adapter === 'epay' && effectiveMethods(p).some((method) => method === 'wxpay' || method === 'alipay')
+}
+
 export function providerMode(p: Pick<Provider, 'enabled' | 'accepting_new'>): ProviderMode {
   if (!p.enabled) return 'off'
   return p.accepting_new ? 'on' : 'paused'

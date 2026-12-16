@@ -1,6 +1,6 @@
 // 付款方式：单选列表、方式标记、改用余额（从 PayFlow.tsx 拆出）
 
-import { useId, useState, type KeyboardEvent } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { formatMoney } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { useBalance } from '../../queries'
@@ -8,6 +8,7 @@ import { Skeleton, useToast } from '../../../ui'
 import { Btn, cx, Icon, Num, Sheet } from '../../kit'
 import { isChain, methodKey, methodRows, usePaymentMethods, belowMethodMinimum, usableMethods, type PaymentMethod } from './catalog'
 import { minLine } from './fee'
+import { ChoiceList } from './Flow'
 import css from './PayFlow.module.css'
 import { orderTitle, rebuyQuery, useCancelOrder, useOrder, type OrderDetail } from './orders'
 import type { PayState } from './PayFlow'
@@ -18,8 +19,48 @@ import type { PayState } from './PayFlow'
 
 /** 仅首次默认选非链上方式；明确选过的渠道不可用时要求重选。 */
 export function pickMethod(list: readonly PaymentMethod[] | undefined, key: string, amount?: number): PaymentMethod | null {
-  const usable = usableMethods(methodRows(list ?? [], amount), amount)
+  const usable = usableMethods(list ?? [], amount)
   return usable.find((m) => (!amount || m.total !== undefined) && (key ? methodKey(m) === key : !isChain(m))) ?? null
+}
+
+export type PickerView = '选择 USDT 网络' | '更换通道' | null
+
+function moveRadio(e: KeyboardEvent<HTMLDivElement>) {
+  if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(e.key)) return
+  const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not([disabled])'))
+  const cur = buttons.findIndex((b) => b === e.target)
+  if (cur < 0) return
+  e.preventDefault()
+  const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1
+  const next = buttons[(cur + step + buttons.length) % buttons.length]
+  next?.focus()
+  if (!next?.hasAttribute('aria-haspopup')) next?.click()
+}
+
+function ChannelChoices({ channels, selected, onSelect, close }: {
+  channels: PaymentMethod[]
+  selected: PaymentMethod | null
+  onSelect: (m: PaymentMethod) => void
+  close: () => void
+}) {
+  const [draft, setDraft] = useState(selected)
+  const group = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const current = group.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')
+    current?.setAttribute('data-autofocus', '')
+    current?.focus()
+  }, [])
+  const choice = draft && channels.find((m) => methodKey(m) === methodKey(draft) && m.total === draft.total)
+  return (
+    <div className={css.sheetBody} ref={group} onKeyDown={moveRadio}>
+      <ChoiceList label="支付通道" selected={choice ? methodKey(choice) : null}
+        onSelect={(key) => setDraft(channels.find((m) => methodKey(m) === key) ?? null)}
+        items={channels.map((m, i) => ({ key: methodKey(m), label: m.provider_name, badge: i === 0 ? '推荐' : undefined, desc: `实付 ${formatMoney(m.total!)}` }))} />
+      {!choice && <p role="alert">报价已更新，请重新选择。</p>}
+      <Btn full disabled={!choice} onClick={() => { if (choice) { onSelect(choice); close() } }}>确认通道</Btn>
+      <Btn full tone="text" onClick={close}>取消</Btn>
+    </div>
+  )
 }
 
 interface MethodsQuery {
@@ -59,55 +100,50 @@ export function PayMethodPicker({
   label = '支付方式',
   /** 这单应付（分，不含手续费），给了就把低于最低额的方式置灰 */
   amount,
-  chainView,
+  sheet,
 }: {
   methods: MethodsQuery
   selected: PaymentMethod | null
   onSelect: (m: PaymentMethod) => void
   label?: string
   amount?: number
-  chainView?: { open: boolean; setOpen: (open: boolean) => void }
+  sheet?: { view: PickerView; setView: (view: PickerView) => void }
 }) {
   const labelId = useId()
-  const [open, setOpen] = useState(false)
-  const showChains = chainView?.setOpen ?? setOpen
-  const rows = methodRows(methods.data ?? [], amount)
+  const [localView, setLocalView] = useState<PickerView>(null)
+  const { view, setView } = sheet ?? { view: localView, setView: setLocalView }
+  const close = () => setView(null)
+  const data = methods.data ?? []
+  const channels = selected && ['wxpay', 'wechat', 'alipay'].includes(selected.method)
+    ? usableMethods(data, amount).filter((m) => m.method === selected.method && m.total !== undefined) : []
+  const rows = methodRows(data.filter((m) => !amount || m.total !== undefined || belowMethodMinimum(m, amount) || isChain(m)), amount)
   const chains = rows.filter(isChain)
-  const list = rows.filter((m) => !isChain(m))
+  const list = rows.filter((m) => !isChain(m)).map((m) => selected && selected.method && selected.method === m.method ? selected : m)
   const chainsBody = (
     <div className={css.sheetBody}>
       <p>请选择与转出钱包一致的网络，选错链可能无法到账。</p>
       {chains.map((m) => (
         <Btn key={methodKey(m)} full tone="soft" disabled={belowMethodMinimum(m, amount) || m.total === undefined}
-          onClick={() => { onSelect(m); showChains(false) }}>
+          onClick={() => { onSelect(m); close() }}>
           {m.label} · {belowMethodMinimum(m, amount) ? minLine(m) : m.total !== undefined ? `实付 ${formatMoney(m.total)}` : '等待报价'}
         </Btn>
       ))}
-      <Btn full tone="text" onClick={() => showChains(false)}>返回付款方式</Btn>
+      <Btn full tone="text" onClick={close}>返回付款方式</Btn>
     </div>
   )
-  if (chainView?.open) return chainsBody
-
-  const onRadiogroupKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const usable = usableMethods(list, amount)
-    if (usable.length === 0) return
-    const vertical = e.key === 'ArrowDown' || e.key === 'ArrowUp'
-    const horizontal = e.key === 'ArrowRight' || e.key === 'ArrowLeft'
-    if (!vertical && !horizontal) return
-    e.preventDefault()
-    const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not([disabled])')
-    const cur = Array.from(buttons).findIndex((b) => b === e.target)
-    const next =
-      e.key === 'ArrowDown' || e.key === 'ArrowRight' ? (cur + 1) % buttons.length : (cur - 1 + buttons.length) % buttons.length
-    buttons[next]?.focus()
-    if (usable[next]) onSelect(usable[next])
-  }
+  const body = view === '更换通道' ? <ChannelChoices channels={channels} selected={selected} onSelect={onSelect} close={close} /> : chainsBody
+  if (sheet && view) return body
 
   const firstUsableIdx = list.findIndex((m) => !belowMethodMinimum(m, amount))
 
   return (
     <div className={css.picker}>
-      <div className={css.pickLabel} id={labelId}>{label}</div>
+      <div className={css.pickLabel}>
+        <span id={labelId}>{label}</span>
+        {!methods.isPending && !methods.isError && channels.length > 1 && (
+          <Btn tone="text" size="sm" aria-haspopup="dialog" onClick={() => setView('更换通道')}>更换通道</Btn>
+        )}
+      </div>
       {methods.isPending ? (
         <Skeleton height={56} radius="14px" />
       ) : methods.isError ? (
@@ -120,7 +156,7 @@ export function PayMethodPicker({
       ) : rows.length === 0 ? (
         <div className={css.hint}>暂无可用的支付方式，请稍后再试。</div>
       ) : (
-        <div className={css.pays} role="radiogroup" aria-labelledby={labelId} onKeyDown={onRadiogroupKeyDown}>
+        <div className={css.pays} role="radiogroup" aria-labelledby={labelId} onKeyDown={moveRadio}>
           {list.map((m, i) => {
             const off = belowMethodMinimum(m, amount)
             const on = !off && selected !== null && methodKey(m) === methodKey(selected)
@@ -141,7 +177,7 @@ export function PayMethodPicker({
                 <MethodMark method={m.method} />
                 <span className={css.pt}>
                   {m.label}
-                  {line && <small>{line}</small>}
+                  {line && <small>{on && channels.length > 1 && `${m.provider_name} · `}{line}</small>}
                 </span>
                 <span className={css.dot} aria-hidden="true" />
               </button>
@@ -149,7 +185,7 @@ export function PayMethodPicker({
           })}
           {chains.length > 0 && (
             <button type="button" role="radio" aria-checked={!!selected && isChain(selected)} aria-haspopup="dialog"
-              className={cx(css.pay, selected && isChain(selected) && css.payOn)} onClick={() => showChains(true)}>
+              className={cx(css.pay, selected && isChain(selected) && css.payOn)} onClick={() => setView('选择 USDT 网络')}>
               <MethodMark method="usdt" />
               <span className={css.pt}>
                 {selected && isChain(selected) ? <>{selected.label}<small>实付 {formatMoney(selected.total!)} · 更换网络</small></> : 'USDT · 选择网络'}
@@ -159,7 +195,7 @@ export function PayMethodPicker({
           )}
         </div>
       )}
-      {!chainView && <Sheet open={open} title="选择 USDT 网络" onClose={() => setOpen(false)}>{chainsBody}</Sheet>}
+      {!sheet && <Sheet open={!!view} title={view ?? ''} onClose={close}>{body}</Sheet>}
     </div>
   )
 }
@@ -167,15 +203,14 @@ export function PayMethodPicker({
 // ---------------------------------------------------------------------------
 // 选支付方式：列当前可用的方式（GET v1/payment-methods，修订 R61）
 // ---------------------------------------------------------------------------
-export function Choose({ state, onPick, onLater }: { state: Extract<PayState, { phase: 'choose' }>; onPick: (m: PaymentMethod) => void; onLater: () => void }) {
+export function Choose({ state, onPick, onLater, view, setView }: { state: Extract<PayState, { phase: 'choose' }>; onPick: (m: PaymentMethod) => void; onLater: () => void; view: PickerView; setView: (view: PickerView) => void }) {
   const methods = usePaymentMethods(state.amount)
   const order = useOrder(state.orderId)
   const [key, setKey] = useState('')
-  const [chains, setChains] = useState(false)
   const method = pickMethod(methods.data, key, state.amount)
   const noUsable = methods.data !== undefined && methods.data.length > 0 && usableMethods(methods.data, state.amount).length === 0
-  const picker = <PayMethodPicker methods={methods} selected={method} amount={state.amount} onSelect={(m) => setKey(methodKey(m))} chainView={{ open: chains, setOpen: setChains }} />
-  if (chains) return picker
+  const picker = <PayMethodPicker methods={methods} selected={method} amount={state.amount} onSelect={(m) => setKey(methodKey(m))} sheet={{ view, setView }} />
+  if (view) return picker
   return (
     <div className={css.sheetBody}>
       <div className={css.ps}>

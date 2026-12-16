@@ -1,8 +1,10 @@
 import { copyText } from '../../../core/clipboard'
+import { noContent } from '../../../core/api'
+import { useMutation } from '@tanstack/react-query'
 import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, Empty, Menu, QueryView, Switch, Table, Tag, useToast, type TableColumn } from '../../../ui'
+import { Button, ConfirmModal, Empty, Menu, QueryView, Segmented, Switch, Table, Tag, useToast, type TableColumn } from '../../../ui'
 import { EmptyArt, PageActions, StatusDot } from '../../kit'
 import { useFailure } from '../../actions'
 import { toggledSchema, useInvalidateBilling, useProviders, useTestProvider, type Provider } from '../billing/queries'
@@ -16,6 +18,7 @@ import {
   providerTestText,
   rateLabel,
   routeView,
+  supportsRoutingRole,
   todayLabel,
   moveCode,
   toggleBody,
@@ -69,6 +72,12 @@ export function ProvidersTab({ now }: { now: Date }) {
   )
 }
 
+const roles = [
+  { value: 'primary', label: '主收' },
+  { value: 'normal', label: '普通' },
+  { value: 'backup', label: '备用' },
+] as const
+
 function ProviderTable({
   rows,
   now,
@@ -86,6 +95,16 @@ function ProviderTable({
   onTest: (p: Provider) => void
   onCopyUrl: (p: Provider) => void
 }) {
+  const api = useApi()
+  const fail = useFailure()
+  const invalidate = useInvalidateBilling()
+  const role = useMutation({
+    mutationFn: ({ code, routing_role }: Pick<Provider, 'code' | 'routing_role'>) =>
+      api.put(`v1/payment-providers/${encodeURIComponent(code)}/routing-role`, noContent, { body: { routing_role } }),
+    onError: (error) => fail(error),
+    // 改主收也会改变原主收那一行，等整表刷新完再允许下一次切换。
+    onSettled: () => invalidate(),
+  })
   const run = (p: Provider, key: ProviderRowKey) => {
     if (key === 'up') onMove(p, -1)
     else if (key === 'down') onMove(p, 1)
@@ -144,6 +163,24 @@ function ProviderTable({
       render: (p) => <span className="num">{rateLabel(p.success_rate_24h)}</span>,
     },
     {
+      key: 'routing_role',
+      header: '收款角色',
+      width: '190px',
+      render: (p) => supportsRoutingRole(p) && (
+        <div aria-busy={role.isPending} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <Segmented
+            label={`${p.display_name} 收款角色`}
+            size="sm"
+            options={roles}
+            value={p.routing_role}
+            onChange={(routing_role) => {
+              if (!role.isPending && routing_role !== p.routing_role) role.mutate({ code: p.code, routing_role })
+            }}
+          />
+        </div>
+      ),
+    },
+    {
       key: 'act',
       header: '收新单',
       width: '180px',
@@ -172,8 +209,12 @@ function ProviderTable({
       },
     },
   ]
-  // 整行点击打开编辑；系统内置的 offline 渠道只读，不响应
-  return <Table label="支付渠道列表" columns={columns} rows={rows} rowKey={(p) => p.id} onRowClick={(p) => isEditableProvider(p) && onEdit(p)} />
+  return (
+    <div>
+      {rows.some(supportsRoutingRole) && <p className={css.muted}>收款角色只影响微信支付和支付宝。指定新主收后，原主收自动转为普通，收新单开关保持不变。</p>}
+      <Table label="支付渠道列表" columns={columns} rows={rows} rowKey={(p) => p.id} onRowClick={(p) => isEditableProvider(p) && onEdit(p)} />
+    </div>
+  )
 }
 
 /** ⋯ 里「复制回调地址」：回调地址原来每行常驻一行长网址，只有去渠道后台填的那一刻才要用 */

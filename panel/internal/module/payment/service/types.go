@@ -212,6 +212,7 @@ type RouteHealth struct {
 // 本来就出现在付款链接、收银台地址或请求头里），照常回显，管理员据此核对配的是哪个商户。
 type ProviderView struct {
 	Routes           []RouteHealth
+	RoutingRole      string
 	ID               uuid.UUID
 	Code             string
 	Adapter          string
@@ -289,6 +290,7 @@ type PaymentMethod struct {
 	Provider    string
 	DisplayName string
 	Method      string
+	routingRole string
 	FeeFixed    decimal.Decimal
 	FeePercent  decimal.Decimal
 	// MinAmount 渠道的最低付款额（元）：订单应付低于它时这个方式付不了（发起支付回 below_method_minimum）。

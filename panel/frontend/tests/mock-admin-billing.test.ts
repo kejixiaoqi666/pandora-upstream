@@ -427,6 +427,24 @@ describe('mock api · admin billing', () => {
     expect(await again.json()).toMatchObject({ error: { message: '凭证号 ICBC-ENDED-1 已经入过账，不能重复标记' } })
   })
 
+  it('切换唯一主收会把原主收转为普通，不改变收新单开关', async () => {
+    const list = async () => providersSchema.parse(await json(await get(admin, 'payment-providers'))).providers
+    const assign = async (code: string, routing_role: string) => (await put(admin, `payment-providers/${code}/routing-role`, { routing_role })).status
+    const before = await list()
+    expect(await assign('epay_backup', 'primary')).toBe(204)
+    const after = await list()
+    expect(after.map((p) => p.routing_role)).toEqual(['normal', 'primary', 'normal', 'normal'])
+    expect(after.map((p) => p.accepting_new)).toEqual(before.map((p) => p.accepting_new))
+    expect(await assign('btcpay', 'primary')).toBe(409)
+    expect(await assign('epay', 'invalid')).toBe(422)
+    expect((await list())[1]?.routing_role).toBe('primary')
+    expect(await assign('epay_backup', 'normal')).toBe(204)
+    expect((await list())[1]?.routing_role).toBe('normal')
+    expect(await assign('epay_backup', 'backup')).toBe(204)
+    expect(await assign('epay', 'primary')).toBe(204)
+    expect((await list()).map((p) => p.routing_role)).toEqual(before.map((p) => p.routing_role))
+  })
+
   it('lists providers with card stats and toggles accepting_new (R66)', async () => {
     const list = providersSchema.parse(await json(await get(admin, 'payment-providers'))).providers
     expect(list.map((p) => p.code)).toEqual(['epay', 'epay_backup', 'btcpay', 'offline'])

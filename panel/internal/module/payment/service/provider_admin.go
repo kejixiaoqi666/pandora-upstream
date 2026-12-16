@@ -175,6 +175,7 @@ func (s *Service) buildProviderView(
 		DisplayName:      m.DisplayName,
 		Enabled:          m.Enabled,
 		AcceptingNew:     m.AcceptingNew,
+		RoutingRole:      m.RoutingRole,
 		HasCredentials:   len(m.CredentialsSealed) > 0,
 		BaseURL:          m.BaseURL,
 		SubmitPath:       m.SubmitPath,
@@ -307,6 +308,9 @@ func (s *Service) UpdateProvider(ctx context.Context, code string, in ProviderSe
 		if len(fields) > 0 {
 			return errs.Invalid(fields)
 		}
+		if m.RoutingRole != "normal" && !supportsRoutingRole(norm.methods, norm.defaultMethod) {
+			return errs.Invalid(map[string]string{"methods": "移除支付宝和微信支付前，请先将渠道改为普通"})
+		}
 		before, err := s.record(m)
 		if err != nil {
 			return errs.Wrap(errs.Internal, err)
@@ -427,6 +431,9 @@ func (s *Service) ToggleProvider(ctx context.Context, code string, enabled, acce
 // 必须恰好是现有全部没删除的渠道各出现一次，列表已被别人改过（多了、少了）回 422，让前端刷新后再排。
 func (s *Service) ReorderProviders(ctx context.Context, codes []string) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.LockProviderBatch(ctx); err != nil {
+			return err
+		}
 		rows, err := s.repo.ListProviders(ctx, false)
 		if err != nil {
 			return err

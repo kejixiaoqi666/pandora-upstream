@@ -9,7 +9,7 @@ import type { PaymentMethod } from './catalog'
 import css from './PayFlow.module.css'
 import { isPlanArchivedRefund, PAID_STATUSES, useOrder, type OrderDetail } from './orders'
 import { formatDate } from './traffic'
-import { Choose } from './PayMethodPicker'
+import { Choose, type PickerView } from './PayMethodPicker'
 import { PayPanel, archivedPaidText } from './PayPanel'
 
 export type PayState =
@@ -86,10 +86,11 @@ export function PaymentModal({
   const confirm = useConfirmation(state?.phase === 'confirm' ? state.orderId : undefined)
   // 付款面板里轮询到已付：就地换成成功态
   const [paidHere, setPaidHere] = useState<string | null>(null)
+  const [view, setView] = useState<PickerView>(null)
   const title = !state ? '' : (state.phase === 'confirm' && confirm.paid) || paidHere === stateOrder(state) ? '支付成功' : TITLES[state.phase]
   return (
-    <Sheet open={state !== null} onClose={close} title={title}>
-      {state?.phase === 'choose' && <Choose state={state} onPick={(method) => setPicked({ orderId: state.orderId, method })} onLater={close} />}
+    <Sheet open={state !== null} onClose={view ? () => setView(null) : close} title={view ?? title}>
+      {state?.phase === 'choose' && <Choose state={state} view={view} setView={setView} onPick={(method) => setPicked({ orderId: state.orderId, method })} onLater={close} />}
       {state?.phase === 'redirect' &&
         (paidHere === state.orderId ? (
           <Done orderId={state.orderId} onClose={close} />

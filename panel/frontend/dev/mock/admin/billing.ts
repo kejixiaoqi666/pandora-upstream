@@ -563,6 +563,24 @@ export const billing: MockModule = {
       ctx.send(200, { ok: true })
     },
 
+    'PUT /v1/payment-providers/:code/routing-role': async (ctx) => {
+      const body = await ctx.body()
+      if (!body) return ctx.send(BAD_JSON.status, BAD_JSON.body)
+      const bad = unknownField(body, ['routing_role'])
+      if (bad) return ctx.send(bad.status, bad.body)
+      const role = body.routing_role
+      if (role !== 'primary' && role !== 'normal' && role !== 'backup') return ctx.fail(422, 'validation_failed', '收款角色无效')
+      const p = providers.find((x) => x.code === ctx.params.code)
+      if (!p) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      const methods = p.methods.length ? p.methods : [p.default_method]
+      if (p.adapter !== 'epay' || !methods.some((m) => m === 'wxpay' || m === 'alipay')) return ctx.fail(409, 'conflict', '该渠道不支持收款角色')
+      if (role === 'primary') {
+        for (const other of providers) if (other.routing_role === 'primary') other.routing_role = 'normal'
+      }
+      p.routing_role = role
+      ctx.send(204)
+    },
+
     // 新建：幂等；建出来是「已启用、暂停收新单」，只回凭据是否变更
     'POST /v1/payment-providers': async (ctx) => {
       const body = await ctx.body()
@@ -589,6 +607,7 @@ export const billing: MockModule = {
           adapter,
           enabled: true,
           accepting_new: false,
+          routing_role: 'normal',
           has_credentials: true,
           ...parsed.ok.config,
           min_amount: parsed.ok.min_amount ?? 100,
