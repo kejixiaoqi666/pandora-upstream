@@ -62,14 +62,20 @@ rc=0
 RUNNER_TEMP=$w KEY=test KNOWN=test HOST=test@receipt.invalid bash read-step >log 2>&1 || rc=$?
 [[ $rc == 255 ]] && ! grep -Fq receipt.invalid log || { echo 'SSH 失败码丢失或地址泄漏'; exit 1; }
 mkdir mock
-printf '#!/bin/bash\necho tick >> ticks\n' >mock/sleep
-printf '#!/bin/bash\ncase $(wc -l <ticks) in 0) exit 255;; 1) echo "old old old v1.2.2";; *) cat receipt;; esac\n' >mock/ssh
+printf '%s\n' 'sleep() { echo "$1" >>ticks; SECONDS=$((SECONDS + $1)); }' >clock
+printf '%s\n' '#!/bin/bash' 'n=$(wc -l <ticks)' '((n)) || exit 255' \
+  'if ((n < READY)); then echo "old old old v1.2.2"; else cat receipt; fi' >mock/ssh
 chmod +x mock/*
-quick() { PATH="$w/mock:$PATH" TARGET="$1" RUNNER_TEMP=$w KEY=test KNOWN=test HOST=test bash read-step; }
+quick() { PATH="$w/mock:$PATH" READY="$2" TARGET="$1" RUNNER_TEMP=$w KEY=test KNOWN=test HOST=test bash -c 'source clock; source read-step'; }
 : >ticks
-quick "$v"
+quick "$v" 2
 cmp receipt result
 [[ $(wc -l <ticks) == 2 ]]
-reject quick v1.2.4
-[[ $(wc -l <ticks) == 13 ]]
+# 慢升级：前九分钟只有上一版，560 秒时才拿到目标回执。
+: >ticks
+quick "$v" 14
+cmp receipt result
+: >ticks
+reject quick v1.2.4 2
+awk '{s+=$1} END {exit !(s>=1195 && s<=1200)}' ticks
 echo 'PASS 无值班渠道：签名、原单元、推送失败重试、重复收件、暂停、后台回滚'
