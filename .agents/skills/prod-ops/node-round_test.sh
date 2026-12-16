@@ -456,14 +456,34 @@ green() { local i; for ((i = 0; i < $1; i++)); do tick; done; }
 # 同一批机器上午连续批准三个版本。试点每次都验，其余机器只需在晚间追最后一版。
 continuous_release() (
   rm -rf "$G" "$M"; rows "${ALL_OK[@]}"; fleet_state; day 10:00; tick
-  local serial first='' wait ids
-  for serial in 9 10 11; do
+  local serial first='' wait ids count=3
+  if [ "${2:-}" = --follow ]; then count=10; fi
+  for ((serial=9;serial<9+count;serial++)); do
     printf '{"version":"v%s","serial":%s}\n' "$serial" "$serial" >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
     jq --arg v "v$serial" '.target=$v | .servers[] |= (.avail="available" | del(.last))' "$W/fleet/state.json" >"$W/s"
     mv "$W/s" "$W/fleet/state.json"
-    run publish start T-x --pin "v$serial" "$serial" "$(manifest_sha)" "$@" || fail '连续发版开轮失败'
+    if [ "$count" = 10 ] && [ "$serial" != 9 ]; then
+      if [ "$serial" = 10 ]; then
+        run pause set T-x 暂停; tick; run status --ro
+        [ "$(kv "$W/out" FOLLOW)" = 1 ] && [ ! -e "$G/round.env" ] || fail '暂停不可开轮或丢授权'
+        run pause clear
+        local withdrawn="$SB/opt/pandora/pdnd-dist-versions/withdrawn/version-v10"
+        mkdir -p "$withdrawn"; tick; rmdir "$withdrawn"
+        [ ! -e "$G/round.env" ] || fail '撤回包不应试点'
+      fi
+      tick
+      [ "$(kv "$G/round.env" SERIAL)" = "$serial" ] || fail "没有自动试点 v$serial"
+    else
+      run publish start T-x --pin "v$serial" "$serial" "$(manifest_sha)" "$@" || fail '连续发版开轮失败'
+    fi
     ticks 3; [ ! -f "$G/last.env" ] || [ "$(kv "$G/last.env" SERIAL)" != "$serial" ] || fail '试点一次绿就放量'
-    ticks 5
+    if [ "$count" = 10 ]; then
+      ticks 8
+      [ "$(kv "$G/round.env" GREEN)" = 9 ] || fail '自动试点未观察满十次就已放行'
+      tick
+    else
+      ticks 5
+    fi
     [ ! -e "$G/round.env" ] && [ "$(kv "$G/last.env" SERIAL)" = "$serial" ] || fail '试点应能收轮'
     if [ $# != 0 ]; then
       run status --ro; wait=$(kv "$W/out" PACED_WAIT)
@@ -475,15 +495,23 @@ continuous_release() (
   run pause set T-x 暂停; day 22:00; ticks 2
   [ ! -f "$G/round.env" ] || fail '暂停期间不能开补升'
   run pause clear; ticks 8
-  jq -e 'all(.servers[]; .ver=="v11")' "$W/fleet/state.json" >/dev/null || fail '到期后没有追到最终版本'
+  jq -e --arg v "v$((8+count))" 'all(.servers[]; .ver==$v)' "$W/fleet/state.json" >/dev/null || fail '到期后没有追到最终版本'
   ids=$(awk '{for(i=2;i<=NF;i++) print $i}' "$W/fleet/events")
   echo "连续发布 ${1:-立即}：下发 $(wc -l <<<"$ids") 次，试点 $(grep -cx "$B" <<<"$ids") 次，最终版本 $(jq -r '[.servers[].ver]|join(",")' "$W/fleet/state.json")"
-  [ "$(grep -cx "$B" <<<"$ids")" = 3 ] || fail '试点次数不对'
+  [ "$(grep -cx "$B" <<<"$ids")" = "$count" ] || fail '试点次数不对'
   for id in "$A" "$C" "$D"; do [ "$(grep -cx "$id" <<<"$ids")" = "$(( $# ? 1 : 3 ))" ] || fail '普通机器下发次数不对'; done
 )
 continuous_release
 continuous_release --paced
+continuous_release --paced --follow
 printf '{"version":"v9","serial":9}\n' >"$SB/opt/pandora/pdnd-dist/pdnd-manifest.json"
+
+# 持续授权不允许降级。一次性计划失败不改变策略，成功才替换。
+tick; [ ! -e "$G/round.env" ] || fail '跟随不应自动降级'
+if start_plan --follow; then fail '不允许立即全量持续跟随'; fi
+run status --ro; [ "$(kv "$W/out" FOLLOW)" = 1 ] || fail '拒绝计划误取消授权'
+start_plan --paced; run status --ro
+[ "$(kv "$W/out" FOLLOW)" = 0 ] || fail '一次性全量未取消跟随'
 
 # 试点成功，主动放弃本版。每次拒绝后仍须能用原来的标识收轮。
 drive_fresh; tick; tick; run pause set T-x 停止放量; green 2

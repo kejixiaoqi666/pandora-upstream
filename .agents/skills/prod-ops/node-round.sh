@@ -4,7 +4,7 @@
 # 它起的临时定时器 pandora-node-gate.timer 每分钟跑一次 `node-round.sh tick`。下发经本机运维套接字（/opt/pandora/bin/pandora
 # fleet，不用后台账号；没有这个程序时只取样、判，不推进）。面板机上不一定有 jq：只用 bash、awk、curl 与 psql.sh。
 #
-#   node-round.sh tick                              每分钟取样。没有轮次时只补升已明确全量发布且清单未变的节点版本；
+#   node-round.sh tick                              每分钟取样。默认只补升同一清单；显式 --paced --follow 才自动试点更高序号。
 #                                                   轮次进行中跑健康闸，再推进一步（见下面「推进」）
 #   node-round.sh lease <kind> <分钟> <版本> <线程>   写变更标记（/var/lib/pandora-upgrade/change-in-progress）；
 #                                                   别的变更没到期时退出码 6（忙）。kind 只认 node-wave
@@ -627,11 +627,12 @@ cmd_revert_clear() { # 服务器 id 从标准输入读：值班查明不用再�
 #   --skip-ids <id,id>               加进暂不升名单（用户的排除）
 #   --hold-rest                      暂停自动开轮（点名升级时「其余先不动」）
 #   --unpause                        解除暂停自动开轮（「节点都升了吧」）
-OPT_PIN='' OPT_SKIP='' OPT_HOLD='' OPT_UNPAUSE='' OPT_RETRY='' OPT_REPLACE='' OPT_PACED=''
+OPT_PIN='' OPT_SKIP='' OPT_HOLD='' OPT_UNPAUSE='' OPT_RETRY='' OPT_REPLACE='' OPT_PACED='' OPT_FOLLOW=''
 parse_opts() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --paced) OPT_PACED=1; shift ;;
+      --follow) OPT_FOLLOW=1; shift ;;
       --pin) [[ -z $OPT_PIN && "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] && [[ "${3:-}" =~ ^[0-9]+$ ]] && [[ "${4:-}" =~ ^[0-9a-f]{64}$ ]] || die "--pin <版本> <序号> <清单 sha256>" 64
              OPT_PIN="$2 $3 $4"; shift 4 ;;
       --skip-ids) OPT_SKIP="$(printf '%s' "${2:-}" | tr ',' '\n' | grep -E "$UUID_RE" || true)"; [ -n "$OPT_SKIP" ] || die "--skip-ids 要服务器 id" 64; shift 2 ;;
@@ -662,6 +663,7 @@ cmd_start() {
   shift || true
   parse_opts "$@"
   [ -z "$OPT_HOLD" ] || die "start 不认 --hold-rest" 64
+  [ -z "$OPT_FOLLOW" ] || [ -n "$OPT_PACED" ] || die '持续跟随必须错峰' 64
   [ -n "$OPT_PIN" ] || die '全量发布须由节点计划锁定版本、序号和清单摘要' 64
   open_round "$thread" auto "$OPT_RETRY" $OPT_PIN
 }
@@ -675,7 +677,7 @@ cmd_manual() {
   [[ "${3:-}" =~ ^[0-9]+$ ]] && [[ "${4:-}" =~ ^[0-9a-f]{64}$ ]] && [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] \
     || die "manual <线程> <版本> <发版序号> <清单 sha256> [--skip-ids …] [--hold-rest]（服务器 id 从标准输入读）" 64
   parse_opts --pin "$2" "$3" "$4" "${@:5}"
-  [ -z "$OPT_PACED" ] || die '点名不能错峰' 64
+  [ -z "$OPT_PACED$OPT_FOLLOW" ] || die '点名不能错峰或持续跟随' 64
   [ -z "$OPT_UNPAUSE$OPT_RETRY" ] || die "manual 不认 --unpause、--retry" 64
   ids="$(grep -E "$UUID_RE" | awk '!seen[$0]++' || true)"
   [ -n "$ids" ] || die "没有读到服务器 id" 64
@@ -775,6 +777,15 @@ open_round() {
   if [ -n "$OPT_PACED" ]; then kv_set "$DIR/round.env" PACED=1; fi
   [ -z "$OPT_SKIP" ] || { skip_apply add "$OPT_SKIP" "$thread" "用户排除"; echo "暂不升名单：加上 $(grep -c . <<<"$OPT_SKIP") 台"; }
   [ -z "$OPT_HOLD" ] || { cmd_pause set "$thread" "点名升级，其余先不动" >/dev/null; echo "节点暂停自动开轮"; }
+  if [ "$kind" = auto ]; then
+    rm -f -- "$DIR/idle.env" || die '清理空轮记录失败'
+    if [ -n "$OPT_FOLLOW" ]; then
+      kv_set "$DIR/round.env" FOLLOW_PILOT=1 || die '写入试点策略失败'
+      kv_set "$DIR/follow.env" "SERIAL=$serial" "MANIFEST_SHA=$sha" || die '写入跟随授权失败'
+    else
+      rm -f -- "$DIR/follow.env" || die '取消跟随授权失败'
+    fi
+  fi
   [ -z "$OPT_UNPAUSE" ] || { rm -f -- "$DIR/pause.env"; echo "已解除暂停，按本次计划放量"; }
   kv_set "$DIR/round.env" HOLD_WHY=
   gate_timer_start
@@ -1222,12 +1233,34 @@ paced_due() {
   } due[$1]+0<=t'
 }
 
+# 跟随只授权新试点。序号只前进，同序号换包、回滚、撤回和失败过的包都不能借此重试。
+# 若开轮后尚未发出试点就无人可升，允许同一份清单等节点恢复后再试。
+maybe_follow() {
+  local policy="$DIR/follow.env" serial version sha floor out rc=0 ids
+  [ -f "$policy" ] && [ -x "$PANDORA" ] && daytime && [ ! -f "$DIR/pause.env" ] &&
+    [ ! -f "$FREEZE" ] && [ ! -e "$DIR/dist-invalid" ] && [ ! -d "$DIR/pending-dist" ] || return 0
+  floor=$(kv "$policy" SERIAL) || return 0
+  IFS=$'\t' read -r serial version < <(manifest) || return 0
+  [[ $floor =~ ^[1-9][0-9]{0,17}$ && $serial =~ ^[1-9][0-9]{0,17}$ && $version =~ ^[A-Za-z0-9._-]+$ ]] || return 0
+  (( serial >= floor )) && ! withdrawn "$version" || return 0
+  sha=$(sha256sum "$INSTALL_DIR/pdnd-dist/pdnd-manifest.json" | cut -c1-64) || return 0
+  if (( serial == floor )); then
+    [ "$sha" = "$(kv "$policy" MANIFEST_SHA)" ] && [ "$(kv "$DIR/idle.env" SERIAL)" = "$serial" ] || return 0
+  fi
+  [ ! -f "$DIR/failed-serials" ] || awk -F '\t' -v s="$serial" '$1==s {exit 1}' "$DIR/failed-serials" || return 0
+  fleet_servers || return 0
+  ids=$(candidates "$version") && [ -n "$ids" ] || return 0
+  out=$(OPT_FOLLOW=1 OPT_PACED=1 open_round auto auto '' "$version" "$serial" "$sha" 2>&1) || rc=$?
+  [ "$rc" = 6 ] || echo "推进：$out"
+}
+
 maybe_catchup() {
   [ -x "$PANDORA" ] && daytime && [ ! -f "$DIR/pause.env" ] || return 0
   local last="$DIR/last.env" serial version sha
   sha="$(kv "$last" MANIFEST_SHA)"
   [[ $sha =~ ^[a-f0-9]{64}$ ]] || return 0
   serial="$(kv "$last" SERIAL)"; version="$(kv "$last" VERSION)"
+  [ ! -f "$DIR/follow.env" ] || [ "$(kv "$DIR/follow.env" SERIAL)" = "$serial" ] || return 0
   [ "$(manifest)" = "$serial"$'\t'"$version" ] && [ "$(sha256sum "$INSTALL_DIR/pdnd-dist/pdnd-manifest.json" | cut -c1-64)" = "$sha" ] || return 0
   [ ! -f "$DIR/failed-serials" ] || ! awk -F '\t' -v s="$serial" '$1 == s { f = 1 } END { exit !f }' "$DIR/failed-serials" || return 0
   catchup_start "$version" "$serial" "$sha"
@@ -1354,6 +1387,7 @@ drive_send() {
     [ -n "$targets" ] || return 3
   fi
   if [ -n "$todo" ]; then
+    if withdrawn "$(kv "$DIR/round.env" VERSION)"; then drive_hold '当前版本已撤回，停止下发'; return 3; fi
     # 一分钟至多发 SEND_BATCH 台，剩下的下一分钟接着发（12-12 一次发 36 台后面板被内存上限杀掉、34 台没升成）；
     # 中间健康闸判坏或暂停时 cmd_drive 不再进来，后面的就不发了。接着发之前：已发的有明确没升成的就暂停、不再往下发；
     # 重新拿（续期）变更标记，面板的升级或回滚正占着就下一分钟再发（标记会在暂停、冻结、值班 resume 时放掉或到期）
@@ -1481,7 +1515,7 @@ wave_res() {
     ($1 in st) { seen[$1] = 1; s = st[$1]
       if (s == "skip" || s ~ /^no:/) next
       if ($11 != v) print "pending\t" $1
-      else if (kind == "catchup" && $9 == "succeeded" && verified[$1] && $8 == v && ($7 == "available" || $7 == "draining")) print $7 "\t" $1
+      else if (kind == "catchup" && $9 == "succeeded" && verified[$1] && $8 == v && ($7 == "available" || $7 == "draining" || $7 == "deferred")) print $7 "\t" $1
       else if ($9 == "succeeded" && verified[$1] && $4 == v) print "ok\t" $1
       else if ($9 == "failed" || $9 == "rolled_back" || $9 == "timed_out") print "bad\t" $1 "\t" $9 ($10 == "-" ? "" : " " $10)
       else print "pending\t" $1 }
@@ -1597,6 +1631,7 @@ cmd_drive() {
     return 0
   fi
   [ ! -e "$DIR/dist-invalid" ] || { drive_hold "面板升级换节点升级包时中途失败过，pdnd-dist 是哪一版说不准：跑 round-stop 后交 xiaobai"; return 0; }
+  if withdrawn "$ver"; then drive_hold '当前版本已撤回，停止放量'; return 0; fi
   # 到没到点：每一步升完后连续 STEP_GREEN 次有效检查。开轮（第 0 步）马上开第 1 步
   if [ "$wave" != 0 ]; then
     [ "$(kv "$DIR/gate.env" VERDICT)" = ok ] && [ "$(kv "$DIR/round.env" GREEN)" -ge "$STEP_GREEN" ] || return 0
@@ -1716,7 +1751,9 @@ cmd_tick() {
   fi
   if [ ! -f "$DIR/round.env" ]; then
     # 退回的还没核对完不开新的一轮
-    [ -s "$DIR/revert.tsv" ] || { maybe_catchup || echo "推进：补升出错"; }
+    [ ! -s "$DIR/revert.tsv" ] || return 0
+    if [ "$sampled" = 1 ]; then maybe_follow; fi
+    [ -f "$DIR/round.env" ] || { maybe_catchup || echo "推进：补升出错"; }
     return 0
   fi
   ! old_round || return 0
@@ -1731,6 +1768,8 @@ cmd_tick() {
   [ -f "$DIR/round.env" ] || return 0
   local wave green prev verdict bad="" hold="" problems="" unverified="" checked="" due="" i at done wat="" wdone="" bad_ids hold_ids hold_sample hold_panel
   wave="$(kv "$DIR/round.env" WAVE)"; green="$(kv "$DIR/round.env" GREEN)"
+  # 持续授权下，试点要覆盖用户数和连接数的十分钟异常窗口。
+  if [ "$wave" = 1 ] && [ "$(kv "$DIR/round.env" FOLLOW_PILOT)" = 1 ]; then STEP_GREEN=10; fi
   bad_ids="$(kv "$DIR/round.env" BAD_IDS)"; hold_ids="$(kv "$DIR/round.env" HOLD_IDS)"; hold_sample="$(kv "$DIR/round.env" HOLD_SAMPLE)"
   # 旧判据可能只凭两台失联就判坏，不能沿用它自动登记失败或派发退回。
   if [ -n "$bad_ids" ] && [ -z "$(kv "$DIR/round.env" CONFIRMED)" ]; then
@@ -1981,6 +2020,7 @@ cmd_tick() {
 cmd_status() {
   local last
   echo RELEASE_MODE=explicit
+  if [ -f "$DIR/follow.env" ]; then echo FOLLOW=1; else echo FOLLOW=0; fi
   install -d -m 0755 "$DIR" "$SAMPLES"
   last="$(ls "$SAMPLES" 2>/dev/null | sed -n 's/^h\([0-9]*\)\.tsv$/\1/p' | sort -n | tail -n 1)"
   [ -z "$last" ] || last="$(tail -n 1 "$SAMPLES/h$last.tsv" | cut -f1)"
