@@ -271,6 +271,16 @@ rm "$T/emit-ready"
 make_tree "$T/v4" v4.0.0 6 UNIT2
 upgrade_to "$T/v4" || fail '16: 单元没再变，upgrade.sh 应照常升'
 
+# 安装器看到过就绪，外层开始探测时新版已经崩溃：可能接收过写入，不能退库。
+reset
+make_tree "$T/v3" v3.0.0 5 UNIT2 BROKEN
+touch "$T/emit-ready"
+rc=0; run PANDORA_UPGRADE_TREE="$T/v3" PANDORA_UPGRADE_PREV_TREE="$T/v1" bash "$UP" install || rc=$?
+rm "$T/emit-ready"
+[[ $rc == 3 && $(bin_max) == 5 && $(db_top) == 5 ]] || fail "16b: 就绪后不应退迁移 rc=$rc bin=$(bin_max) db=$(db_top)"
+grep -qx 'kind=rollback-failed' "$SB/var/lib/pandora-upgrade/freeze" || fail '16b: 不能无损退回时应冻结'
+if grep -q 'migrate down' "$T/out" || grep -qx 'install v1.0.0' "$T/order.log"; then fail '16b: 不应退库或重装旧版'; fi
+
 # 17. install 回到 P4 之前的发布包（它的 install.sh 既不作废也不写记录）：upgrade.sh install 自己先写「安装中」，
 #     不然记录停在 v3，之后单元与 v3 相同的 v4 会被 upgrade.sh 放过、新程序跑在 v1 的单元上
 #     P4 之前的程序也给不出对账结论：没有 PANDORA_MIGRATIONS_VERIFIED=<库里的版本> 拒绝

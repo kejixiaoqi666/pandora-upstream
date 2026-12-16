@@ -1399,6 +1399,8 @@ cmd_install() {
   PANDORA_READY_STAMP="${stamp##*/}" PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || { rc=$?; why="install.sh 退出码 $rc"; }
   if [[ -n $stamp ]]; then
     FIRST_READY=$(cat "$stamp") || FIRST_READY=''
+    # 即使外层首次探测时程序已崩溃，内层就绪后也可能已有业务写入。
+    if [[ $FIRST_READY =~ ^[0-9]{10}$ ]]; then note_served ready; fi
     rm -f -- "$stamp" || true
   fi
   hold_after_install "$tree" || why="不能恢复节点轮次锁定包"
