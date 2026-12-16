@@ -24,7 +24,7 @@ var versionID = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var assetName = regexp.MustCompile(`^(admin|customer)/assets/([a-zA-Z0-9_-][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$`)
 
 // Current 每次取入口时读取原子替换的普通文件。只在明确没有指针时退回嵌入。
-func Current(dir string) (string, error) {
+func Current(dir, pointer string) (string, error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
 		return "", errors.New("前端目录必须是规范绝对路径")
 	}
@@ -32,7 +32,7 @@ func Current(dir string) (string, error) {
 	if err != nil || real != dir {
 		return "", errors.New("前端目录不可用或含软链接")
 	}
-	name := filepath.Join(dir, "current")
+	name := filepath.Join(dir, pointer)
 	info, err := os.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil

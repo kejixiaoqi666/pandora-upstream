@@ -156,7 +156,7 @@ assert_release_tree() {
   n_units="$(find "$root/deploy/systemd" -maxdepth 1 -type f | wc -l | tr -d ' ')"
   [ "$n_units" = 13 ] || fail "expected 13 systemd units ($arch), got $n_units"
   local script
-  for script in install.sh install-lib.sh public-base-url.sh platform.sh admin-url.sh bootstrap.sh \
+  for script in install.sh install-lib.sh install-web.sh public-base-url.sh platform.sh admin-url.sh bootstrap.sh \
     render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh \
     panel-result.sh panel-receipt-access.sh \
     error-groups.sh edge-tls.sh shop-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh node-round.sh; do

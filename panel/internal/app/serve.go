@@ -371,7 +371,7 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	// 开了人机验证时两个入口页的 CSP 都按设置追加那一家的来源（用户端的注册、找回、登录，后台的登录都要用）；
 	// 两个入口页的 <title>、描述与图标按站点名（系统设置）和生效主题的标语改写、图标用内置缺省（appearance 的进程内快照，不每次查库）；
 	// 用户端入口页还在 #root 前插入首页片段（customer_home.go，进程内快照）
-	releases := &webapp.Releases{Dir: os.Getenv("PANDORA_WEB_ROOT"), OnError: func(err error) {
+	releases := &webapp.Releases{Dir: os.Getenv("PANDORA_WEB_ROOT"), Build: webBuild(), OnError: func(err error) {
 		r.log.Warn("前端版本校验失败，沿用原入口", zap.Error(err))
 	}}
 	webapp.Mount(publicEng, web.CustomerApp, releases.For("customer"), webapp.WithExtraSources(customerCaptchaCSP(svc.settings)),

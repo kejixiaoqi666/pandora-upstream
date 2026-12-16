@@ -51,6 +51,7 @@ func Execute() int {
 	root.AddCommand(newResellerCmd(&configPath))
 	root.AddCommand(newFleetCmd())
 	root.AddCommand(newVersionCmd())
+	root.AddCommand(newWebCmd())
 	addDevCommands(root, &configPath)
 
 	if err := root.ExecuteContext(ctx); err != nil {

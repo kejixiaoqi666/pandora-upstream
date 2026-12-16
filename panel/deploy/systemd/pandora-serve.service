@@ -14,6 +14,7 @@ WorkingDirectory=/opt/pandora
 # 非秘密配置 pandora 缺省读 /etc/pandora/config.yaml；秘密只经环境变量（root:pandora 0640）
 EnvironmentFile=/etc/pandora/secrets.env
 Environment=PANDORA_LOG_FILE=/var/log/pandora/serve.log
+Environment=PANDORA_WEB_ROOT=/opt/pandora/web
 ExecStart=/opt/pandora/bin/pandora serve
 # 本机运维套接字（pandora fleet 用，不登录）：目录只有 root 与面板账号进得去，套接字文件由程序收成 0600。
 # 目录与路径写在一起：没有这个目录就不该设路径。服务停下时 systemd 删掉目录，下次启动重建

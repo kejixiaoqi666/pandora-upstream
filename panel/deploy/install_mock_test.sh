@@ -56,7 +56,7 @@ deploy_real_files() {
   local root="$1/deploy"
   mkdir -p "$root/systemd"
   local f
-  for f in install.sh install-lib.sh public-base-url.sh platform.sh bootstrap.sh admin-url.sh \
+  for f in install.sh install-lib.sh install-web.sh public-base-url.sh platform.sh bootstrap.sh admin-url.sh \
     render-nginx.sh configure-app-role.sql nginx-pandora.conf postgresql-pandora.conf \
     config.example.yaml secrets.env.example; do
     cp "$DEPLOY/$f" "$root/$f"
@@ -650,7 +650,7 @@ done
 [ -f "$SB/opt/pandora/geoip/ip2region_v4.xdb" ] || fail 'geoip'
 [ -f "$SB/opt/pandora/geoip/ip2region_v6.xdb" ] || fail 'geoip v6'
 [ -f "$SB/opt/pandora/release.env" ] || fail 'release.env'
-for f in admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh \
+for f in install-web.sh admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh \
   healthcheck.sh error-groups.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh node-round.sh node-round.src; do
   [ -f "$SB/opt/pandora/deploy/$f" ] || fail "host script $f"
 done

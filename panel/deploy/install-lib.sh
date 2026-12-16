@@ -32,7 +32,7 @@ UNITS=(pandora-serve.service pandora-worker.service pandora-backup.service pando
   pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer
   pandora-shop-tls.service pandora-shop-tls.timer
   pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service)
-HOST_SCRIPTS=(admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh
+HOST_SCRIPTS=(install-web.sh admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh
   healthcheck.sh error-groups.sh edge-tls.sh shop-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh node-round.sh)
 # node-round.src：node-round.sh 的来历（build-release.sh 写），面板机上的节点轮次开轮前拿它核自己不比包里的旧
 HOST_DATA=(configure-app-role.sql nginx-pandora.conf backup-webdav.example.json RUNBOOK.md node-round.src)
@@ -276,6 +276,15 @@ pandora_ensure_user() {
 }
 
 pandora_ensure_dirs() {
+  # 不接管可能已由其他账号填充的资源树，也不跟随链接。
+  local dir
+  for dir in "$INSTALL_DIR" "$INSTALL_DIR/web" "$INSTALL_DIR/web/releases"; do
+    if [[ ! -e $dir ]]; then mkdir -p -m 0755 "$dir"; fi
+    [[ -d $dir && ! -L $dir && $(stat -c %u "$dir") == "$EUID" && $(stat -c %a "$dir") == 755 ]] || die "前端目录属主或权限不安全：$dir"
+  done
+  local unsafe
+  unsafe=$(find "$INSTALL_DIR/web" \( ! -uid "$EUID" -o -perm /022 -o \( ! -type d ! -type f \) \) -print -quit) || die '检查前端目录失败'
+  [[ -z $unsafe ]] || die '前端目录存在非部署方独占的文件'
   install -d -m 0755 "$INSTALL_DIR/bin" "$INSTALL_DIR/deploy" "$INSTALL_DIR/pdnd-dist" "$INSTALL_DIR/geoip"
   pandora_own root:root "$INSTALL_DIR/bin" "$INSTALL_DIR/deploy" "$INSTALL_DIR/pdnd-dist" "$INSTALL_DIR/geoip"
   install -d -m 0750 "$ETC_DIR"

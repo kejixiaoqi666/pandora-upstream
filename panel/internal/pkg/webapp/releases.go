@@ -15,6 +15,7 @@ import (
 // Releases 两个引擎共用。只保留当前和最近使用的一个旧包；再早的标签页从保留目录重新校验加载。
 type Releases struct {
 	Dir         string
+	Build       string
 	OnError     func(error)
 	mu          sync.Mutex
 	active, old *snapshot
@@ -36,22 +37,30 @@ func (s *Releases) For(domain string) Option {
 	}
 }
 
-func (s *Releases) current() *snapshot {
+// 整包升级时新程序从嵌入版开始；恢复原程序就恢复原指针。旧标签页共用 releases。
+func (s *Releases) pointer() string {
+	if s.Build == "" {
+		return "current"
+	}
+	return "current." + s.Build
+}
+
+func (s *Releases) current() (*snapshot, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id, err := web.Current(s.Dir)
+	id, err := web.Current(s.Dir, s.pointer())
 	if err == nil && id == "" {
 		if s.active != nil {
 			s.old, s.active = s.active, nil
 		}
 		s.failed = ""
-		return nil
+		return nil, true
 	}
 	if err == nil && s.active != nil && s.active.ID == id {
-		return s.active
+		return s.active, true
 	}
 	if id == s.failed && time.Now().Before(s.retry) {
-		return s.active
+		return s.active, false
 	}
 	if err == nil {
 		var next *snapshot
@@ -59,7 +68,7 @@ func (s *Releases) current() *snapshot {
 		if err == nil {
 			s.old, s.active = s.active, next
 			s.failed = ""
-			return next
+			return next, true
 		}
 	}
 	// 坏包不能让每个匿名请求都重新读盘、刷日志。首次加载失败则沿用嵌入。
@@ -67,7 +76,7 @@ func (s *Releases) current() *snapshot {
 	if s.OnError != nil {
 		s.OnError(err)
 	}
-	return s.active
+	return s.active, false
 }
 
 func (s *Releases) asset(id, name string) []byte {

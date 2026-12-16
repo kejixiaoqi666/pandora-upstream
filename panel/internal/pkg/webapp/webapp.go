@@ -184,7 +184,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	if p == "/" {
 		if h.releases != nil {
-			if v := h.releases.current(); v != nil {
+			v, ok := h.releases.current()
+			if ok {
+				w.Header().Set("X-Pandora-Web-Delivery", "1")
+			}
+			if v != nil {
 				w.Header().Set("X-Pandora-Web-Version", v.ID)
 				h.serveIndex(w, r, v.pages[h.domain])
 				return
