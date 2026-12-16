@@ -1412,6 +1412,12 @@ drive_send() {
       return 3
     fi
     streak_clear MEM
+    # 名单可能来自上一分钟。发每批前重读心跳，忙的留到下一拍。
+    if [ "$kind" != manual ]; then
+      fleet_servers || return 3
+      todo=$(awk -F '\t' 'FILENAME==ARGV[1] {if ($7=="deferred" || $7=="draining") busy[$1]=1; next} !($1 in busy)' "$DIR/.servers" - <<<"$todo") || return 3
+      [ -n "$todo" ] || return 3
+    fi
     mapfile -t ids < <(printf '%s\n' "$todo" | head -n "$SEND_BATCH")
     if [ -n "$targets" ]; then
       local ready server instance allowed=()

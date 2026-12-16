@@ -213,7 +213,7 @@ func newFleetCmd() *cobra.Command {
 				if s.HeartbeatOnline {
 					online = "online"
 				}
-				if s.Upgrade.AutoDeferred {
+				if s.Upgrade.Available && s.Upgrade.AutoDeferred {
 					upgrade = "deferred"
 				} else if s.Upgrade.Available {
 					upgrade = "available"

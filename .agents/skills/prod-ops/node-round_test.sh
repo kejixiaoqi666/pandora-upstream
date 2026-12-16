@@ -1120,6 +1120,9 @@ rm -f "$G/pause.env"; tick; [ ! -e "$G/round.env" ] || fail '旧版历史没有�
 printf 'MANIFEST_SHA=%s\n' "$(manifest_sha)" >>"$G/last.env"; tick
 [ "$(kv "$G/round.env" KIND)" = catchup ] && [ "$(sort "$G/manual-ids" | paste -sd,)" = "$(printf '%s\n' "$B" "$D" | sort | paste -sd,)" ] && [ ! -s "$G/catchup-ids" ] \
   || fail "16d: 应开补升：$(cat "$W/out")"
+jq '.servers[].avail="deferred"' "$W/fleet/state.json" >"$W/s"; mv "$W/s" "$W/fleet/state.json"
+tick; [ -z "$(fev)" ] || fail '补升名单产生后变忙，不应下发'
+jq '.servers[].avail="available"' "$W/fleet/state.json" >"$W/s"; mv "$W/s" "$W/fleet/state.json"
 # 记下这一步、还没发出去（套接字连不上）时「节点先不动」：补升不发；放开后再发
 jq '.rc = {"upgrade": 4} | .outcome = {"'"$D"'": "rolled_back"}' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick
 printf 'PAUSE_AT=1\n' >"$G/pause.env"; jq 'del(.rc)' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick

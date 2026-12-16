@@ -229,7 +229,7 @@ func TestFleetServersDeferred(t *testing.T) {
 	if err != nil || len(lines) != 3 {
 		t.Fatal(out, err)
 	}
-	for i, want := range []string{"deferred", "deferred", "up_to_date"} {
+	for i, want := range []string{"deferred", "draining", "up_to_date"} {
 		cols := strings.Split(lines[i], "\t")
 		if len(cols) != 12 || cols[6] != want || cols[7] != "v2" {
 			t.Fatal(lines[i])
