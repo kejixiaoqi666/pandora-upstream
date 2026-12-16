@@ -160,6 +160,10 @@ func (s *Server) upgradeHousekeeping() {
 	if s.upgrader == nil || !s.connected {
 		return
 	}
+	// 排空结束后主动通知面板，不必等下一次定时心跳。是否下发仍由面板核准。
+	if s.reportedDraining && s.upgradePreflight().GetProcess() == "clear" {
+		s.sendHeartbeat()
+	}
 	s.flushPendingUpgrade()
 	r, err := s.upgrader.Result()
 	if err != nil {

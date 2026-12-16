@@ -90,6 +90,7 @@ type Server struct {
 	upgrader            Upgrader
 	upgradeNegotiated   bool // 当前流的 Welcome.features 含 upgrade_v1
 	preflightNegotiated bool
+	reportedDraining    bool
 	// defenseNegotiated 为真表示当前流的 Welcome.features 含 defense_v1；defense 是待发的防御上报，跨流保留。
 	defenseNegotiated bool
 	defense           *defenseReporter

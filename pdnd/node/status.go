@@ -126,5 +126,7 @@ func (s *Server) sendHeartbeat() {
 	}
 	if !s.link.SendHeartbeat(hb) {
 		s.log.Debug("心跳没发出去，等下个节拍")
+		return
 	}
+	s.reportedDraining = hb.GetUpgradePreflight().GetProcess() == "draining"
 }
