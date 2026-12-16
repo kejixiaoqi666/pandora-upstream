@@ -249,6 +249,9 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 // RegisterRoot 注册订阅链接拉取 GET /:prefix/:token：公开、不在 /v1 下（链接里出现 /v1/subscribe 这样的字样等于自带指纹）。
 // 前缀写在每条链接里、不是秘密，所以按来源 IP 与网段限流（限流键 pub_ip、pub_net），挡住拿前缀乱试令牌对库的放大。
 func (h *Handler) RegisterRoot(r gin.IRoutes) {
+	r.GET("/import", h.limit(
+		ratelimit.Dimension{Rule: ratelimit.PerMinute("shop_import_ip", h.pullPerMinPerIP), Key: ratelimit.ByIP},
+	), h.shopImport, h.guardCheck(true, h.blockDecoy, h.honeypot), h.importPage)
 	r.GET("/:prefix/:token", h.guardCheck(true, h.blockDecoy, h.honeypot), h.limit(
 		ratelimit.Dimension{Rule: ratelimit.PerMinute("sub_pull_ip", h.pullPerMinPerIP), Key: ratelimit.ByIP},
 		ratelimit.Dimension{Rule: ratelimit.PerMinute("sub_pull_net", 8*h.pullPerMinPerIP), Key: ratelimit.ByIPPrefix},

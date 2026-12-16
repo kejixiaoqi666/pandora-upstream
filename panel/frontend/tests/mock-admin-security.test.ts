@@ -220,8 +220,9 @@ describe('mock api · admin security and operations', () => {
   it('orders switches by code and refuses what the database constraints refuse', async () => {
     const raw = await json(await call('GET', '/v1/switches'))
     const list = switchesResponse.parse(raw).switches
-    expect(list).toHaveLength(17)
-    expect(list.map((s) => s.code)).toEqual(['admin.writes', 'auth.registration', 'billing.checkout', 'marketing.giftcard.redeem', 'node.geosite_fetch', 'notify.defense_telegram', 'notify.email', 'release.billing.node_shop', 'release.billing.onchain', 'release.billing.traffic_boost', 'release.reseller.gift_cards', 'release.security.insider_group', 'release.security.watch_groups', 'release.subscription.legacy_link', 'security.access_evidence', 'security.device_probe', 'security.ip_intel_fetch'])
+    expect(list).toHaveLength(18)
+    expect(list.map((s) => s.code)).toEqual(['admin.writes', 'auth.registration', 'billing.checkout', 'marketing.giftcard.redeem', 'node.geosite_fetch', 'notify.defense_telegram', 'notify.email', 'release.billing.node_shop', 'release.billing.onchain', 'release.billing.traffic_boost', 'release.reseller.gift_cards', 'release.reseller.shop_managed', 'release.security.insider_group', 'release.security.watch_groups', 'release.subscription.legacy_link', 'security.access_evidence', 'security.device_probe', 'security.ip_intel_fetch'])
+    expect(list.find((s) => s.code === 'release.reseller.shop_managed')).toMatchObject({ enabled: false })
     // 00209：会留下用户行踪或出网的三项，新装是暂停的
     expect(list.filter((s) => s.code.startsWith('security.')).every((s) => !s.enabled && s.reason)).toBe(true)
     // 00206：域名分类数据下载种成开

@@ -1,0 +1,15 @@
+[Unit]
+Description=Issue and renew verified Pandora shop certificates
+After=nginx.service postgresql.service
+ConditionPathExists=/etc/pandora/tls/acme.env
+
+[Service]
+Type=oneshot
+ExecStart=/opt/pandora/deploy/shop-tls.sh
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/etc/pandora/tls
+TimeoutStartSec=10min
+UMask=0022

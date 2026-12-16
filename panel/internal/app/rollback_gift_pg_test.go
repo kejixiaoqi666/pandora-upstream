@@ -86,6 +86,23 @@ func TestRollbackGiftCards(t *testing.T) {
 		}
 		s.assertLedgerBalanced()
 	}
+	t.Run("unredeemed", func(t *testing.T) {
+		// 新版开出但未兑的卡，旧程序必须能按持有人规则完成首兑。
+		e.release(true)
+		pending, price := e.open(e.resTok, 1)
+		_, revealed := e.reveal(e.resTok, pending[0])
+		e.release(false)
+		call := serveRollbackGift(t, candidate, e.resTok)
+		if !strings.Contains(string(call("/v1/me/reseller/gift-cards", "", 200)), `"pay_on_redeem"`) {
+			t.Skip("预付版不支持兑换结算")
+		}
+		var got holding
+		data := call("/v1/redeem", fmt.Sprintf(`{"code":%q,"password":%q}`, revealed[pending[0]], randHex(24)), 200)
+		if json.Unmarshal(data, &got) != nil || got.HolderID == "" || got.Link == "" || e.balance(e.resUID) != before-2*unit-price {
+			t.Fatal("回滚后未兑卡无法按持有人规则结算")
+		}
+		s.assertLedgerBalanced()
+	})
 }
 
 // rollbackBins 回新版与候选（上一生产）程序的绝对路径与维护库；不是回滚兼容检查（.github/scripts/rollback-compat.sh）就跳过。
@@ -127,7 +144,7 @@ func serveRollbackGift(t *testing.T, bin, token string) func(string, string, int
 			method = http.MethodPost
 		}
 		hdr := map[string]string{"Authorization": "Bearer " + token}
-		if strings.HasPrefix(path, "/v1/redeem/") {
+		if path == "/v1/redeem" || strings.HasPrefix(path, "/v1/redeem/") {
 			hdr = map[string]string{"Host": "rsub.example.test"}
 		}
 		st, data := do(false, method, path, body, hdr)

@@ -111,6 +111,9 @@ func TestSwitchEnabledMissingRowIsOpen(t *testing.T) {
 	if !enabled {
 		t.Fatal("expected true for missing row")
 	}
+	if on, err := s.SwitchEnabled(t.Context(), SwitchReleaseResellerShopManaged); err != nil || on {
+		t.Fatalf("缺行不能发店铺管理卡：%t %v", on, err)
+	}
 }
 
 func TestSwitchEnabledCachesForTTL(t *testing.T) {

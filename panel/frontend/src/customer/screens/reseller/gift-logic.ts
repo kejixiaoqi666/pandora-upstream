@@ -1,6 +1,13 @@
 import type { GiftCard, GiftStatus } from './schemas'
 
-// 分销礼品卡的纯逻辑（GiftTab、GiftSheets 用；规则见 .agents/rules/module-reseller-gift.md）。
+// 旧卡也可能是兑换时扣款，不能用扣款方式判断管理权或兑换域名。
+export function giftGroup(c: Pick<GiftCard, 'shop_managed' | 'pay_on_redeem'>) {
+  return c.shop_managed ? '本店管理' : c.pay_on_redeem ? '密码卡（兑换扣款）' : '密码卡（已预付）'
+}
+
+export function giftAddress(cards: readonly Pick<GiftCard, 'shop_managed'>[], current: string, platform: string) {
+  return cards.every((c) => c.shop_managed) ? current : platform
+}
 
 /** 一次开卡、取卡密、退款最多几张（Go ResellerBatchMax、GiftCardPickMax） */
 export const GIFT_BATCH_MAX = 200
@@ -51,10 +58,10 @@ export function giftCodesText(codes: readonly string[], redeemUrl: string): stri
   return [...(redeemUrl ? [`兑换页：${redeemUrl}`] : []), ...codes].join('\n') + '\n'
 }
 
-/** 下载的文件名：礼品卡-<套餐>-<张数>张.txt（套餐名里不能进文件名的字符换成 _） */
+/** 下载时替换套餐名里不能进文件名的字符 */
 export function giftFileName(planName: string, n: number): string {
-  const safe = planName.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || '礼品卡'
-  return `礼品卡-${safe}-${n}张.txt`
+  const safe = planName.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || '套餐'
+  return `兑换码-${safe}-${n}张.txt`
 }
 
 /** 开卡张数：1–200 的整数 */

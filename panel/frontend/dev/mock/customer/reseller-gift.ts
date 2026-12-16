@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto'
 import type { MockModule } from '../types.ts'
 import { isUuid, moveBalance, readStrict } from './billing.ts'
 import { findPlan, findPrice, PLANS } from './catalog.ts'
-import { customerState, gate } from './fixtures.ts'
+import { customerState, gate, linkUrl, newToken } from './fixtures.ts'
 import { mockDate } from '../clock.ts'
-import { DISABLED, Refuse, requireActive, rs, run, setGiftAny, unitPrice, type ResellerState } from './reseller.ts'
+import { DISABLED, linkAccounts, Refuse, requireActive, rs, run, setGiftAny, unitPrice, type ResellerState } from './reseller.ts'
 
 // 分销礼品卡（Go reseller handler gift_cards.go）。形状、错误码、文案照 Go：
 //   GET  /v1/me/reseller/gift-cards              卡列表（status、tail、limit）；只有卡号末尾，带 redeem_url
@@ -29,6 +29,8 @@ const FOREVER = '6f1c2a10-0000-4000-8000-000000000005'
 type Status = 'stock' | 'revealed' | 'redeemed' | 'voided'
 
 interface Card {
+  shopManaged?: boolean
+  redemption?: { subscriptionId: string; retryToken: string; link: string }
   // 只有新卡在兑换时需要找到卖家与原价格档位。
   settlement?: { userId: string; priceId: string }
   id: string
@@ -132,8 +134,59 @@ const fail = (status: number, code: string, message: string) => ({ status, body:
 
 setGiftAny((r) => giftsOf(r).cards.length > 0)
 
+const domains = new WeakMap<ResellerState, { host: string; txt: string; status: 'pending' | 'issuing' | 'active' | 'failed' }>()
+function domainOf(r: ResellerState) {
+  const d = domains.get(r)
+  return {
+    host: d?.host ?? '', status: d?.status ?? 'none', txt_name: d ? `_verify.${d.host}` : '', txt_value: d?.txt ?? '',
+    target: d ? 'rsub.example.test' : '', redeem_url: d?.status === 'active' ? `https://${d.host}/redeem` : REDEEM_URL,
+  }
+}
+
 export const resellerGift: MockModule = {
   routes: {
+    'GET /v1/me/reseller/domain': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const r = rs(ctx.user.userId)
+      const d = domains.get(r)
+      if (d?.status === 'issuing') d.status = 'active'
+      ctx.send(200, domainOf(r))
+    },
+    'POST /v1/me/reseller/domain': async (ctx) => {
+      const body = await readStrict(ctx, ['host'])
+      if (!body) return
+      const r = rs(ctx.user.userId)
+      if (r.status !== 'active') return ctx.fail(403, 'forbidden', '暂时不能绑定域名')
+      const host = typeof body.host === 'string' ? body.host.trim().toLowerCase() : ''
+      if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) return ctx.fail(422, 'validation_failed', '请填写域名，不带协议和路径')
+      if (domains.has(r)) return ctx.fail(409, 'conflict', '请先解绑已有域名')
+      domains.set(r, { host, txt: randomUUID(), status: 'pending' })
+      ctx.send(200, domainOf(r))
+    },
+    'POST /v1/me/reseller/domain/verify': async (ctx) => {
+      if (!(await readStrict(ctx, []))) return
+      const r = rs(ctx.user.userId)
+      if (r.status !== 'active') return ctx.fail(403, 'forbidden', '暂时不能验证域名')
+      const d = domains.get(r)
+      if (!d) return ctx.fail(409, 'conflict', '请先绑定域名')
+      if (d.status === 'pending' || d.status === 'failed') d.status = d.host === 'fail.example.test' ? 'failed' : 'issuing'
+      ctx.send(200, domainOf(r))
+    },
+    'DELETE /v1/me/reseller/domain': async (ctx) => {
+      const r = rs(ctx.user.userId)
+      if (r.status !== 'active') return ctx.fail(403, 'forbidden', '暂时不能解绑域名')
+      domains.delete(r)
+      ctx.send(200, domainOf(r))
+    },
+    'POST /v1/me/reseller/gift-cards/lookup': async (ctx) => {
+      const body = await readStrict(ctx, ['code'])
+      if (!body) return
+      const r = rs(ctx.user.userId)
+      const code = norm(body.code, 16)
+      const c = giftsOf(r).cards.find((card) => card.body === code)
+      if (!c?.shopManaged || !c.redemption) return ctx.fail(404, 'not_found', '没找到本店管理的已兑换订阅')
+      ctx.send(200, { subscription_id: c.redemption.subscriptionId })
+    },
     'GET /v1/me/reseller/gift-cards': async (ctx) => {
       if (!(await gate(ctx))) return
       const r = rs(ctx.user.userId)
@@ -148,11 +201,13 @@ export const resellerGift: MockModule = {
         items: rows.slice(0, 200).map((c) => ({
           id: c.id, plan_id: c.planId, plan_name: planName(c.planId), tail: c.body.slice(-4), status: statusOf(c), created_at: c.createdAt,
           revealed_at: c.revealedAt, redeemed_at: c.redeemedAt, voided_at: c.voidedAt, unit_price: c.unit, pay_on_redeem: !!c.settlement,
+          shop_managed: !!c.shopManaged, subscription_id: c.redemption?.subscriptionId,
         })),
         total: rows.length,
         counts,
         prefix: PREFIX,
-        redeem_url: REDEEM_URL,
+        redeem_url: domainOf(r).redeem_url,
+        platform_redeem_url: REDEEM_URL,
       })
     },
 
@@ -171,14 +226,14 @@ export const resellerGift: MockModule = {
       ctx.idempotent('reseller_gift_open', async () => {
         const body = await ctx.body()
         if (!body || Object.keys(body).some((k) => !['plan_id', 'price_id', 'count', 'pay_on_redeem'].includes(k))) return fail(400, 'bad_request', '请求体不是合法的 JSON 对象')
-        if (body.pay_on_redeem !== true) return fail(409, 'conflict', '礼品卡已改为兑换时扣款，请刷新页面后再生成')
+        if (body.pay_on_redeem !== true) return fail(409, 'conflict', '兑换码已改为兑换时扣款，请刷新页面后再生成')
         return run(() => {
           const r = rs(ctx.user.userId)
           requireActive(r)
           const count = body.count
           if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 200) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { count: '一次开 1–200 张' })
           if (!r.enabled) throw new Refuse(403, 'forbidden', DISABLED)
-          if (!r.giftReleased) throw new Refuse(503, 'unavailable', '礼品卡暂未开放')
+          if (!r.giftReleased) throw new Refuse(503, 'unavailable', '兑换码暂未开放')
           const plan = PLANS.find((p) => p.id === body.plan_id)
           const price = plan && findPrice(plan, body.price_id)
           if (!plan || !price || !plan.allowNew) throw new Refuse(404, 'not_found', '资源不存在或无权访问')
@@ -187,7 +242,7 @@ export const resellerGift: MockModule = {
           const b: Batch = { id: randomUUID(), planId: plan.id, count, unit, createdAt: mockDate().toISOString(), payOnRedeem: true }
           g.batches.push(b)
           const settlement = { userId: ctx.user.userId, priceId: price.id }
-          for (let i = 0; i < count; i++) g.cards.unshift({ id: randomUUID(), batchId: b.id, planId: plan.id, body: randomBody(16), unit: 0, settlement, createdAt: b.createdAt, revealedAt: null, redeemedAt: null, voidedAt: null })
+          for (let i = 0; i < count; i++) g.cards.unshift({ id: randomUUID(), batchId: b.id, planId: plan.id, body: randomBody(16), unit: 0, settlement, shopManaged: r.shopManaged, createdAt: b.createdAt, revealedAt: null, redeemedAt: null, voidedAt: null })
           return { status: 201, body: { batch_id: b.id, count, unit_price: unit, total: 0 } }
         })
       }),
@@ -261,7 +316,7 @@ export const resellerGift: MockModule = {
       const c = b ? byCode.get(b) : undefined
       if (!c || c.voidedAt || !c.revealedAt) return ctx.fail(409, 'conflict', UNUSABLE)
       const plan = findPlan(c.planId)
-      ctx.send(200, { plan_name: plan?.name ?? '', permanent: c.planId === FOREVER, traffic_limit: plan?.trafficBytes ?? null, redeemed: c.redeemedAt !== null })
+      ctx.send(200, { plan_name: plan?.name ?? '', permanent: c.planId === FOREVER, traffic_limit: plan?.trafficBytes ?? null, redeemed: c.redeemedAt !== null, shop_managed: !!c.shopManaged })
     },
 
     'POST /v1/redeem': async (ctx) => {
@@ -270,11 +325,17 @@ export const resellerGift: MockModule = {
       const c = b ? byCode.get(b) : undefined
       if (!c || c.voidedAt || !c.revealedAt) return ctx.fail(409, 'conflict', UNUSABLE)
       const pw = typeof body.password === 'string' ? body.password : ''
+      const retryToken = typeof body.retry_token === 'string' ? body.retry_token.trim() : ''
+      if (c.shopManaged && (!retryToken || pw)) return ctx.fail(422, 'validation_failed', '请重新发起兑换')
+      if (c.redemption) {
+        if (c.redemption.retryToken !== retryToken) return ctx.fail(409, 'conflict', UNUSABLE)
+        return ctx.send(200, { link: c.redemption.link, import_url: c.redemption.link })
+      }
       if (c.holder) {
         if (c.holder.secret !== pw) return ctx.fail(401, 'unauthorized', '管理密码不对')
         return ctx.send(200, holding(c))
       }
-      if (pw.length < 8) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { password: '密码至少 8 位' })
+      if (!c.shopManaged && pw.length < 8) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { password: '密码至少 8 位' })
       const at = mockDate().toISOString()
       if (c.settlement) {
         const { userId, priceId } = c.settlement
@@ -285,10 +346,24 @@ export const resellerGift: MockModule = {
         if (!plan?.allowNew || !price || !giftsOf(r).cards.includes(c)) return ctx.fail(409, 'conflict', UNUSABLE)
         const unit = unitPrice(price.unit_amount, r.discountBP)
         if (!r.enabled || r.status !== 'active' || r.openedToday >= r.dailyLimit || state.balance < unit) return ctx.fail(409, 'conflict', UNUSABLE)
-        moveBalance(state, 'balance_hold', -unit, '礼品卡兑换')
+        moveBalance(state, 'balance_hold', -unit, '兑换码兑换')
         r.openedToday++
-        r.giftCharges.push({ at, amount: unit })
         c.unit = unit
+        if (c.shopManaged) {
+          const id = randomUUID()
+          const token = newToken()
+          const link = linkUrl(token)
+          r.subs.unshift({
+            id, label: '', planId: plan.id, priceId, periodEnd: null,
+            permanent: price.billing_interval === 'one_time' && price.validity_days === null,
+            activationPending: true, ended: false, token, lastFetchedAt: null, trafficUsed: 0, createdAt: at, paid: unit, account: '', password: null, sessions: [],
+          })
+          linkAccounts(r, [id])
+          c.redemption = { subscriptionId: id, retryToken, link }
+          c.redeemedAt = at
+          return ctx.send(200, { link, import_url: link })
+        }
+        r.giftCharges.push({ at, amount: unit })
       }
       c.redeemedAt = at
       c.holder = { id: randomBody(12), secret: pw, link: linkOf(), pending: true }

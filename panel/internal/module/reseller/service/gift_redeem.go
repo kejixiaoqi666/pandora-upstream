@@ -2,7 +2,8 @@ package service
 
 // 分销礼品卡：客户这一侧（公共兑换页，免注册、不露站点品牌；xiaobai 12-13 定）。
 //
-//   - 兑换 RedeemGiftCard：卡密 + 客户自设的管理密码。成功后卡记成已兑换、封存的卡密清掉（原卡密失效），
+//   - 店铺管理的新卡免密码，兑换成普通分销订阅，只在短时间内允许原客户端重取原链接。
+//   - 以下是旧卡规则：卡密 + 客户自设的管理密码。成功后卡记成已兑换、封存的卡密清掉（原卡密失效），
 //     当场给订阅链接与管理编号。之后客户凭管理编号 + 密码查询、换链接（GiftHolder、GiftHolderRotate），分销商碰不到。
 //   - 网络重试、误关页：同一张已兑换的卡再拿同一个密码来兑，原样给回同一份结果（管理编号封存着），不算第二次兑换；
 //     密码不对回「管理密码不对」。卡密不存在、已退款、没取出过回同一句话，不让人借报错探卡密。
@@ -13,9 +14,13 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
 	"encoding/hex"
 	"errors"
+	"regexp"
 	"time"
+
+	"github.com/google/uuid"
 
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	"github.com/aegispanel/aegis/internal/module/reseller/model"
@@ -40,8 +45,9 @@ var (
 
 // GiftHolding 是客户手里的那一份：管理编号与订阅的当前样子（含链接）。
 type GiftHolding struct {
-	HolderID string
-	View     subsvc.GiftCardView
+	ShopManaged bool
+	HolderID    string
+	View        subsvc.GiftCardView
 }
 
 // attempt 占一次试错名额；超过上限回 429。Redis 故障时拒绝（宁可让客户稍后再试，也不放开猜密码）。
@@ -63,6 +69,7 @@ func giftAttemptKey(kind string, hash []byte) string {
 
 // GiftPreview 是兑换前看到的那张卡：套餐与流量；Redeemed 为真是已经兑换过（页面改让输当时的密码取回）。
 type GiftPreview struct {
+	ShopManaged  bool
 	PlanName     string
 	Permanent    bool
 	TrafficLimit *int64
@@ -79,7 +86,7 @@ func (s *Service) PreviewGiftCard(ctx context.Context, code string) (GiftPreview
 	if err != nil {
 		return GiftPreview{}, err
 	}
-	if !found || card.VoidedAt != nil || card.RevealedAt == nil {
+	if !found || !giftAccessible(ctx, card) {
 		return GiftPreview{}, ErrGiftCodeUnusable
 	}
 	if card.PayOnRedeem && card.RedeemedAt == nil {
@@ -87,17 +94,66 @@ func (s *Service) PreviewGiftCard(ctx context.Context, code string) (GiftPreview
 		if err != nil {
 			return GiftPreview{}, err
 		}
-		return GiftPreview{PlanName: q.PlanName, Permanent: q.Permanent, TrafficLimit: q.TrafficLimit}, nil
+		return GiftPreview{ShopManaged: card.ShopManaged, PlanName: q.PlanName, Permanent: q.Permanent, TrafficLimit: q.TrafficLimit}, nil
 	}
-	v, err := s.subs.GiftCardView(ctx, card.SubscriptionID, card.ResellerID)
+	v, err := s.subs.GiftCardView(ctx, card.SubscriptionID, card.ResellerID, card.ShopManaged)
 	if err != nil {
 		return GiftPreview{}, err
 	}
-	return GiftPreview{PlanName: v.PlanName, Permanent: v.Permanent, TrafficLimit: v.TrafficLimit, Redeemed: card.RedeemedAt != nil}, nil
+	return GiftPreview{ShopManaged: card.ShopManaged, PlanName: v.PlanName, Permanent: v.Permanent, TrafficLimit: v.TrafficLimit, Redeemed: card.RedeemedAt != nil}, nil
 }
 
-// RedeemGiftCard 用卡密兑换：设管理密码，拿到链接与管理编号。
-func (s *Service) RedeemGiftCard(ctx context.Context, code, secret string) (GiftHolding, error) {
+type shopOwnerKey struct{}
+
+// WithShopOwner 只由已核实店铺绑定的中间件设置。平台入口不设置。
+func WithShopOwner(ctx context.Context, owner ShopBinding) context.Context {
+	return context.WithValue(ctx, shopOwnerKey{}, owner)
+}
+
+func giftAccessible(ctx context.Context, card model.GiftCard) bool {
+	shop, bound := ctx.Value(shopOwnerKey{}).(ShopBinding)
+	return card.VoidedAt == nil && card.RevealedAt != nil && (!bound || (card.ShopManaged && card.ResellerID == shop.Owner))
+}
+
+func (s *Service) lockGiftShop(ctx context.Context) error {
+	shop, bound := ctx.Value(shopOwnerKey{}).(ShopBinding)
+	if !bound {
+		return nil
+	}
+	ok, err := s.repo.LockShopBinding(ctx, shop.Owner, shop.Challenge, shop.Host)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrGiftCodeUnusable
+	}
+	return nil
+}
+
+// GiftSubscriptionID 仅允许本店用完整卡密定位自己管理的订阅。
+func (s *Service) GiftSubscriptionID(ctx context.Context, code string) (uuid.UUID, error) {
+	p, err := s.requireReseller(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	body, ok := normalizeGift(code, giftCodeLen)
+	if !ok {
+		return uuid.Nil, errGiftCardMissing
+	}
+	c, found, err := s.repo.GiftCardByCode(ctx, s.giftHash(giftHashCode, body))
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if !found || !c.ShopManaged || c.ResellerID != p.UserID || c.RedeemedAt == nil {
+		return uuid.Nil, errGiftCardMissing
+	}
+	return c.SubscriptionID, nil
+}
+
+var retryTokenPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// RedeemGiftCard 兑换时锁卡，扣款、开订阅、清卡密与记录重试凭证一起提交。
+func (s *Service) RedeemGiftCard(ctx context.Context, code, secret, retryToken string) (GiftHolding, error) {
 	body, ok := normalizeGift(code, giftCodeLen)
 	if !ok {
 		return GiftHolding{}, ErrGiftCodeUnusable
@@ -107,20 +163,26 @@ func (s *Service) RedeemGiftCard(ctx context.Context, code, secret string) (Gift
 	if err != nil {
 		return GiftHolding{}, err
 	}
-	if !found || card.VoidedAt != nil || card.RevealedAt == nil {
+	if !found || !giftAccessible(ctx, card) {
 		return GiftHolding{}, ErrGiftCodeUnusable
 	}
+	if card.ShopManaged && !retryTokenPattern.MatchString(retryToken) {
+		return GiftHolding{}, errs.Newf(errs.ValidationFailed, "请刷新页面后重新兑换")
+	}
 	if card.RedeemedAt != nil {
-		return s.redeemAgain(ctx, card, hash, secret)
+		return s.redeemAgain(ctx, card, hash, secret, retryToken)
 	}
-	// 口令策略与 Argon2id 都在 identity；在事务外算好哈希再开事务
-	phc, err := s.users.HashHolderSecret(ctx, secret)
-	if err != nil {
-		return GiftHolding{}, err
-	}
-	holder, err := randomGiftBody(giftHolderLen)
-	if err != nil {
-		return GiftHolding{}, errs.Wrap(errs.Internal, err)
+	var holder, phc string
+	if !card.ShopManaged {
+		// 旧卡在事务外算好 Argon2id。
+		phc, err = s.users.HashHolderSecret(ctx, secret)
+		if err != nil {
+			return GiftHolding{}, err
+		}
+		holder, err = randomGiftBody(giftHolderLen)
+		if err != nil {
+			return GiftHolding{}, errs.Wrap(errs.Internal, err)
+		}
 	}
 	var again *model.GiftCard
 	var view subsvc.GiftCardView
@@ -135,11 +197,14 @@ func (s *Service) RedeemGiftCard(ctx context.Context, code, secret string) (Gift
 				return err
 			}
 		}
+		if err := s.lockGiftShop(ctx); err != nil {
+			return err
+		}
 		c, ok, err := s.repo.LockGiftCardByCode(ctx, hash)
 		if err != nil {
 			return err
 		}
-		if !ok || c.VoidedAt != nil || c.RevealedAt == nil {
+		if !ok || !giftAccessible(ctx, c) || c.ShopManaged != card.ShopManaged || c.ResellerID != card.ResellerID {
 			return ErrGiftCodeUnusable
 		}
 		if c.RedeemedAt != nil {
@@ -147,23 +212,31 @@ func (s *Service) RedeemGiftCard(ctx context.Context, code, secret string) (Gift
 			again = &c
 			return nil
 		}
-		sealed, err := s.sealer.Seal([]byte(holder), giftHolderAAD(c.ID))
-		if err != nil {
-			return errs.Wrap(errs.Internal, err)
-		}
 		if c.PayOnRedeem {
 			if err := s.settleGift(ctx, &c, owner); err != nil {
 				return err
 			}
 		}
-		if ok, err := s.repo.RedeemGiftCard(ctx, c, s.clock(), s.giftHash(giftHashHolder, holder), sealed, phc); err != nil {
+		view, err = s.subs.GiftCardView(ctx, c.SubscriptionID, c.ResellerID, c.ShopManaged)
+		if err != nil {
+			return err
+		}
+		if c.ShopManaged {
+			if view.Link == "" {
+				return errGiftUnavailable
+			}
+			c.RetryHash = s.retryHash(c, retryToken, view.Link)
+		} else {
+			c.HolderIDSealed, err = s.sealer.Seal([]byte(holder), giftHolderAAD(c.ID))
+			if err != nil {
+				return errs.Wrap(errs.Internal, err)
+			}
+			c.HolderIDHash, c.HolderSecret = s.giftHash(giftHashHolder, holder), &phc
+		}
+		if ok, err := s.repo.RedeemGiftCard(ctx, c, s.clock()); err != nil {
 			return err
 		} else if !ok {
 			return ErrGiftCodeUnusable
-		}
-		view, err = s.subs.GiftCardView(ctx, c.SubscriptionID, c.ResellerID)
-		if err != nil {
-			return err
 		}
 		return s.writeAudit(ctx, ActionGiftCardRedeemed, resourceGiftCard, c.ID, map[string]any{
 			"pay_on_redeem": c.PayOnRedeem, "unit_price": c.UnitPrice.StringFixed(2),
@@ -174,9 +247,9 @@ func (s *Service) RedeemGiftCard(ctx context.Context, code, secret string) (Gift
 		return GiftHolding{}, err
 	}
 	if again != nil {
-		return s.redeemAgain(ctx, *again, hash, secret)
+		return s.redeemAgain(ctx, *again, hash, secret, retryToken)
 	}
-	return GiftHolding{HolderID: groupGift(holder), View: view}, nil
+	return GiftHolding{ShopManaged: card.ShopManaged, HolderID: groupGift(holder), View: view}, nil
 }
 
 var errGiftUnavailable = errs.Newf(errs.Conflict, "店家暂时无法开通这份套餐，卡密未使用。请联系店家后重试。")
@@ -225,11 +298,39 @@ func (s *Service) settleGift(ctx context.Context, c *model.GiftCard, owner model
 		return err
 	}
 	c.SubscriptionID, c.UnitPrice = got.SubscriptionIDs[0], got.UnitPrice
+	if c.ShopManaged {
+		return nil
+	}
 	return s.subs.MarkGiftCard(ctx, c.SubscriptionID, c.ResellerID)
 }
 
-// redeemAgain 是已兑换的卡又拿卡密来兑：密码对得上就是同一个客户重试，原样给回结果；对不上回卡密用不了。
-func (s *Service) redeemAgain(ctx context.Context, card model.GiftCard, codeHash []byte, secret string) (GiftHolding, error) {
+// 重试绑定卡、令牌和当时实际返回的链接，店铺重置后即使在窗口内也拿不到新链接。
+func (s *Service) retryHash(card model.GiftCard, token, link string) []byte {
+	return s.giftHash("retry:", card.ID.String()+":"+token+":"+link)
+}
+
+func (s *Service) redeemAgain(ctx context.Context, card model.GiftCard, codeHash []byte, secret, retryToken string) (GiftHolding, error) {
+	if card.ShopManaged {
+		if !s.clock().Before(card.RedeemedAt.Add(5 * time.Minute)) {
+			return GiftHolding{}, ErrGiftCodeUnusable
+		}
+		var v subsvc.GiftCardView
+		err := s.tx.Do(ctx, func(ctx context.Context) error {
+			if err := s.lockGiftShop(ctx); err != nil {
+				return err
+			}
+			var err error
+			v, err = s.subs.GiftCardView(ctx, card.SubscriptionID, card.ResellerID, true)
+			return err
+		})
+		if err != nil {
+			return GiftHolding{}, err
+		}
+		if !hmac.Equal(card.RetryHash, s.retryHash(card, retryToken, v.Link)) {
+			return GiftHolding{}, ErrGiftCodeUnusable
+		}
+		return GiftHolding{ShopManaged: true, View: v}, nil
+	}
 	key := giftAttemptKey("code", codeHash)
 	if err := s.attempt(ctx, key); err != nil {
 		return GiftHolding{}, err
@@ -255,7 +356,7 @@ func (s *Service) holding(ctx context.Context, card model.GiftCard) (GiftHolding
 	if err != nil {
 		return GiftHolding{}, errs.Wrap(errs.Internal, err)
 	}
-	view, err := s.subs.GiftCardView(ctx, card.SubscriptionID, card.ResellerID)
+	view, err := s.subs.GiftCardView(ctx, card.SubscriptionID, card.ResellerID, false)
 	if err != nil {
 		return GiftHolding{}, err
 	}

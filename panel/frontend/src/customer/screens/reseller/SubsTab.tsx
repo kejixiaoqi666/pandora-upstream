@@ -77,11 +77,11 @@ function useScrolledPast(enabled: boolean) {
 }
 
 /** 订阅标签：补建账号提示、工具条（状态带份数、搜索、快捷筛选、显示与排序、导出；勾选后换成批量操作）、列表 */
-export function SubsTab({ me, total, onExport }: { me: ResellerMe; total: number; onExport: (s: ExportSource) => void }) {
+export function SubsTab({ me, total, onExport, initialSearch }: { me: ResellerMe; total: number; onExport: (s: ExportSource) => void; initialSearch: string }) {
   const active = me.status === 'active'
-  const [filter, setFilter] = useState<ListFilter>({ state: '', q: '', sort: 'new', quick: '', offset: 0 })
+  const [filter, setFilter] = useState<ListFilter>({ state: '', q: initialSearch, sort: 'new', quick: '', offset: 0 })
   const [view, setView] = useListView()
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch)
   const [sel, setSel] = useState<Selection>(NO_SELECTION)
   const [renewIds, setRenewIds] = useState<string[] | null>(null)
   const list = useResellerList(filter, true)

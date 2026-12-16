@@ -37,7 +37,7 @@ func Classify(path string) Role {
 		return Payment
 	case path == "/v1/sub-probe":
 		return Subscription
-	case path == "/redeem" || path == "/v1/redeem" || strings.HasPrefix(path, "/v1/redeem/"):
+	case path == "/import" || path == "/redeem" || path == "/v1/redeem" || strings.HasPrefix(path, "/v1/redeem/"):
 		// 分销礼品卡的公共兑换页与接口：在分销专用订阅域名上，不露站点品牌
 		return Subscription
 	case path == "/api/v1/client/subscribe":

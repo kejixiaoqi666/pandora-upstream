@@ -41,7 +41,7 @@ for f in nginx-pandora.conf logrotate-pandora RUNBOOK.md; do
   [ -f "$T/tree/panel/deploy/$f" ] || : >"$T/tree/panel/deploy/$f"
 done
 for u in pandora-backup.service pandora-backup.timer pandora-health.service pandora-health.timer \
-  pandora-tls-renew.service pandora-tls-renew.timer pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service; do
+  pandora-shop-tls.service pandora-shop-tls.timer pandora-tls-renew.service pandora-tls-renew.timer pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service; do
   [ -f "$T/tree/panel/deploy/systemd/$u" ] || : >"$T/tree/panel/deploy/systemd/$u"
 done
 
@@ -152,12 +152,12 @@ assert_release_tree() {
   done
   local n_units
   n_units="$(find "$root/deploy/systemd" -maxdepth 1 -type f | wc -l | tr -d ' ')"
-  [ "$n_units" = 11 ] || fail "expected 11 systemd units ($arch), got $n_units"
+  [ "$n_units" = 13 ] || fail "expected 13 systemd units ($arch), got $n_units"
   local script
   for script in install.sh install-lib.sh public-base-url.sh platform.sh admin-url.sh bootstrap.sh \
     render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh \
     panel-result.sh panel-receipt-access.sh \
-    error-groups.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh node-round.sh; do
+    error-groups.sh edge-tls.sh shop-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh node-round.sh; do
     [ -f "$root/deploy/$script" ] || fail "missing deploy/$script ($arch)"
   done
   # 节点轮次脚本的来历：第三列是包里那份的 sha256（面板机拿它核来历与文件对得上）

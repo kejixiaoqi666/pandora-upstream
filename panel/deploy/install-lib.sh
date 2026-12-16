@@ -30,9 +30,10 @@ REDIS_UNIT=redis-server
 SERVICES=(pandora-serve pandora-worker)
 UNITS=(pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer
   pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer
+  pandora-shop-tls.service pandora-shop-tls.timer
   pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service)
 HOST_SCRIPTS=(admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh
-  healthcheck.sh error-groups.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh node-round.sh)
+  healthcheck.sh error-groups.sh edge-tls.sh shop-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh node-round.sh)
 # node-round.src：node-round.sh 的来历（build-release.sh 写），面板机上的节点轮次开轮前拿它核自己不比包里的旧
 HOST_DATA=(configure-app-role.sql nginx-pandora.conf backup-webdav.example.json RUNBOOK.md node-round.src)
 DROPIN=pandora.conf
@@ -249,6 +250,7 @@ pandora_install_packages() {
   # PANDORA_SKIP_NGINX=1（pandora_load_skip_nginx_switch 定）：这台的 80/443 归别的反向代理，不装系统包 nginx，
   # 也不碰它的配置与证书。下面真装时同样要判：别的包缺了照样跑 apt，不能顺带把 nginx 装上
   [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || command -v nginx >/dev/null 2>&1 || need_apt=1
+  [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || command -v certbot >/dev/null 2>&1 || need_apt=1
   [ "$need_apt" = 1 ] || return 0
   DEBIAN_FRONTEND=noninteractive apt-get update -qq || die "apt-get update 失败"
   if [ ! -x "$SB/usr/lib/postgresql/18/bin/postgres" ] && [ ! -x /usr/lib/postgresql/18/bin/postgres ]; then
@@ -259,6 +261,8 @@ pandora_install_packages() {
     || die "安装 redis-server 失败"
   [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || command -v nginx >/dev/null 2>&1 \
     || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx || die "安装 nginx 失败"
+  [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || command -v certbot >/dev/null 2>&1 \
+    || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq certbot || die "安装 certbot 失败"
   command -v age-keygen >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq age \
     || die "安装 age 失败（备份加密要用）"
   command -v setfacl >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq acl \
@@ -1196,6 +1200,7 @@ pandora_admin_bootstrap() {
 pandora_setup_edge() {
   EDGE_STATE=failed
   if [ "${PANDORA_SKIP_NGINX:-}" = 1 ]; then
+    systemctl disable --now pandora-shop-tls.timer || die "无法停用店铺证书定时器"
     EDGE_STATE=skipped
     return 0
   fi
@@ -1205,6 +1210,9 @@ pandora_setup_edge() {
   fi
   local rc=0
   bash "$INSTALL_DIR/deploy/edge-tls.sh" setup || rc=$?
+  if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then
+    systemctl enable --now pandora-shop-tls.timer || die "无法启用店铺证书定时器"
+  fi
   case "$rc" in
     0) EDGE_STATE=trusted ;;
     3) EDGE_STATE=selfsigned ;;

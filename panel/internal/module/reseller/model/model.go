@@ -68,6 +68,8 @@ func (GiftCardBatch) TableName() string { return "reseller_gift_card_batches" }
 
 // GiftCard 是 reseller_gift_cards 表的一行（一张分销礼品卡，一卡一份待激活的分销订阅）。
 type GiftCard struct {
+	ShopManaged    bool
+	RetryHash      []byte
 	PayOnRedeem    bool
 	ID             uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
 	ResellerID     uuid.UUID       `gorm:"column:reseller_id;type:uuid"`

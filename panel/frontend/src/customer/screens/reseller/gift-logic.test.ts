@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { giftCanCancel, giftCodesText, giftFileName, giftRefundSummary, giftStatusText, giftTailQuery, giftWhen, parseGiftCount } from './gift-logic'
+import { giftAddress, giftGroup, giftCanCancel, giftCodesText, giftFileName, giftRefundSummary, giftStatusText, giftTailQuery, giftWhen, parseGiftCount } from './gift-logic'
 
 describe('gift-logic', () => {
+  it('旧卡即使兑换时扣款也不能跟新码一起取出，平台地址缺失不回退到自定义域名', () => {
+    const fresh = { shop_managed: true, pay_on_redeem: true }
+    const old = { shop_managed: false, pay_on_redeem: true }
+    expect(giftGroup(fresh)).not.toBe(giftGroup(old))
+    expect(giftGroup(old)).not.toBe(giftGroup({ ...old, pay_on_redeem: false }))
+    expect(giftAddress([fresh], 'custom', 'platform')).toBe('custom')
+    expect(giftAddress([old], 'custom', 'platform')).toBe('platform')
+    expect(giftAddress([fresh, old], 'custom', '')).toBe('')
+  })
   it('卡号末尾与 Go 同口径：去掉横线、空白、前缀，转大写，取最后 4 位', () => {
     expect(giftTailQuery(' pd-ab c9 ')).toBe('ABC9')
     expect(giftTailQuery('PD-7K3M-Q9XA-2BHC-w5rt')).toBe('W5RT')
@@ -19,7 +28,7 @@ describe('gift-logic', () => {
   })
 
   it('文件名换掉不能进文件名的字符', () => {
-    expect(giftFileName('月卡/100 G', 3)).toBe('礼品卡-月卡_100_G-3张.txt')
+    expect(giftFileName('月卡/100 G', 3)).toBe('兑换码-月卡_100_G-3张.txt')
   })
 
   it('新卡取出后仍可作废，旧卡只能退没取出的', () => {

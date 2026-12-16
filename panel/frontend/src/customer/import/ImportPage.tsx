@@ -24,7 +24,7 @@ const MISS_MS = 2000
 
 /** 报给服务端统计（只记数，任何情况都 204）：「copy」或「open:<App 代号>」 */
 function report(event: string) {
-  if (import.meta.env.DEV) return
+  if (import.meta.env.DEV || location.pathname === '/import') return
   try {
     navigator.sendBeacon(`${location.pathname.replace(/\/$/, '')}/e`, event)
   } catch {
@@ -107,6 +107,11 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
   return (
     <main className={css.page}>
       <h1 className={css.title}>{data.title}</h1>
+      {location.hash === '#redeemed' && data.link && (
+        <p role="status" className={css.tagline}>
+          兑换成功，请将订阅添加到 App。
+        </p>
+      )}
       {data.tagline && <p className={css.tagline}>{data.tagline}</p>}
 
       <section className={css.status} aria-label="用量与到期">

@@ -137,7 +137,7 @@ func (f *fakeSubs) ResellerRotate(context.Context, uuid.UUID, uuid.UUID, subsvc.
 }
 func (f *fakeSubs) MarkGiftCard(context.Context, uuid.UUID, uuid.UUID) error { return nil }
 func (f *fakeSubs) ResellerRedeemURL(context.Context) (string, error)        { return "", nil }
-func (f *fakeSubs) GiftCardView(context.Context, uuid.UUID, uuid.UUID) (subsvc.GiftCardView, error) {
+func (f *fakeSubs) GiftCardView(context.Context, uuid.UUID, uuid.UUID, bool) (subsvc.GiftCardView, error) {
 	return subsvc.GiftCardView{}, nil
 }
 func (f *fakeSubs) GiftCardRotate(context.Context, uuid.UUID, uuid.UUID) (string, error) {

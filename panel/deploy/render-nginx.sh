@@ -602,6 +602,8 @@ if [[ "$http2_directive" -eq 0 ]]; then
   http2_edit=(-e '/^[[:space:]]*http2 on;/d' -e 's/^\([[:space:]]*listen [^;]*:443 ssl\);/\1 http2;/')
 fi
 
+# 每个代理 location 都单独设置了请求头，不会继承 server 级清理规则。
+http2_edit+=(-e '/^[[:space:]]*proxy_set_header Host /a\        proxy_set_header X-Pandora-Shop "";')
 if [[ -n "$sub_blocks" ]]; then
   { cat "$TEMPLATE_FILE"; printf '\n%s\n' "$sub_blocks"; } | sed -e "s/__PANDORA_ADMIN_PATH__/${admin_path}/g" -e "s/__PANDORA_DOMAIN__/${domain}/g" \
     ${http2_edit[@]+"${http2_edit[@]}"} >"$tmp_file"
@@ -609,6 +611,7 @@ else
   sed -e "s/__PANDORA_ADMIN_PATH__/${admin_path}/g" -e "s/__PANDORA_DOMAIN__/${domain}/g" \
     ${http2_edit[@]+"${http2_edit[@]}"} "$TEMPLATE_FILE" >"$tmp_file"
 fi
+printf '\nserver_names_hash_bucket_size 256;\ninclude /etc/pandora/tls/shops/*.conf;\n' >>"$tmp_file"
 chmod 0644 "$tmp_file"
 mv -f -- "$tmp_file" "$OUTPUT_FILE"
 trap - EXIT

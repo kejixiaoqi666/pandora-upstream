@@ -240,7 +240,7 @@ export function IntroSheet({ open, onClose, tagline, intro }: { open: boolean; o
       }
     >
       <div className={css.form}>
-        <p className={css.p}>客户兑换礼品卡后、用浏览器打开订阅链接时看到的页面上显示这些内容，不填就不显示。改了以后，已经卖出的卡也显示新内容。</p>
+        <p className={css.p}>客户兑换后用浏览器打开订阅链接时会看到这些内容，不填就不显示。已售出的兑换码也会显示新内容。</p>
         <Input label="简介" hint={`一句话，最多 ${TAGLINE_MAX} 字`} value={t} maxLength={TAGLINE_MAX} onChange={(e) => setT(e.target.value)} error={errors.tagline} />
         <TextArea
           label="介绍"

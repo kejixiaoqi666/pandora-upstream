@@ -65,7 +65,8 @@ const HIGH_RISK: Risk[] = [
   { op: '分销：踢下线某份订阅的设备', call: 'post v1/me/reseller/subscriptions/:x/sessions/revoke', confirmIn: 'screens/reseller/Detail.tsx', label: '按住全部踢下线' },
   { op: '分销：改客户账号的密码', call: 'post v1/me/reseller/subscriptions/:x/password', confirmIn: 'screens/reseller/Detail.tsx', label: '按住改密码' },
   { op: '分销：销毁订阅', call: 'post v1/me/reseller/subscriptions/:x/destroy', confirmIn: 'screens/reseller/ItemSheets.tsx', label: '按住销毁' },
-  { op: '分销：礼品卡退款', call: 'post v1/me/reseller/gift-cards/refund', confirmIn: 'screens/reseller/GiftSheets.tsx', label: '按住退款' },
+  { op: '分销：解绑兑换域名', call: 'delete v1/me/reseller/domain', confirmIn: 'screens/reseller/GiftDomain.tsx', label: '按住解绑' },
+  { op: '分销：兑换码退款', call: 'post v1/me/reseller/gift-cards/refund', confirmIn: 'screens/reseller/GiftSheets.tsx', label: '按住退款' },
   { op: '分销：礼品卡作废', call: 'post v1/me/reseller/gift-cards/refund', confirmIn: 'screens/reseller/GiftSheets.tsx', label: '按住作废' },
 ]
 

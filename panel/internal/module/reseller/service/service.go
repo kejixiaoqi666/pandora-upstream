@@ -124,7 +124,7 @@ type Subscriptions interface {
 	ResellerCloseExpired(ctx context.Context, id, owner uuid.UUID) (bool, error)
 	MarkGiftCard(ctx context.Context, id, owner uuid.UUID) error
 	ResellerRedeemURL(ctx context.Context) (string, error)
-	GiftCardView(ctx context.Context, id, owner uuid.UUID) (subsvc.GiftCardView, error)
+	GiftCardView(ctx context.Context, id, owner uuid.UUID, shopManaged bool) (subsvc.GiftCardView, error)
 	GiftCardRotate(ctx context.Context, id, owner uuid.UUID) (string, error)
 }
 
@@ -162,40 +162,44 @@ type Balances interface {
 
 // Service 是 reseller 模块对外的业务入口。
 type Service struct {
-	repo     *repo.Repo
-	tx       txRunner
-	audit    auditWriter
-	settings Settings
-	users    Users
-	orders   Orders
-	subs     Subscriptions
-	balances Balances
-	idem     Idempotency
-	sessions Sessions
-	plans    Plans
-	keys     Hasher
-	sealer   Sealer
-	attempts Attempts
-	now      func() time.Time
+	platformHosts func(context.Context) ([]string, error)
+	probeShop     func(context.Context, ShopDomain) (bool, time.Time)
+	repo          *repo.Repo
+	tx            txRunner
+	audit         auditWriter
+	settings      Settings
+	users         Users
+	orders        Orders
+	subs          Subscriptions
+	balances      Balances
+	idem          Idempotency
+	sessions      Sessions
+	plans         Plans
+	keys          Hasher
+	sealer        Sealer
+	attempts      Attempts
+	now           func() time.Time
 }
 
 // Deps 是 reseller service 依赖的各模块 service（都在 app 里装配；*xxxsvc.Service 直接满足各自的接口）。
 type Deps struct {
-	Settings Settings
-	Users    Users
-	Orders   Orders
-	Subs     Subscriptions
-	Balances Balances
-	Idem     Idempotency
-	Plans    Plans
-	Keys     Hasher
-	Sealer   Sealer
-	Attempts Attempts
+	PlatformHosts func(context.Context) ([]string, error)
+	Settings      Settings
+	Users         Users
+	Orders        Orders
+	Subs          Subscriptions
+	Balances      Balances
+	Idem          Idempotency
+	Plans         Plans
+	Keys          Hasher
+	Sealer        Sealer
+	Attempts      Attempts
 }
 
 // New 构造 reseller service。
 func New(r *repo.Repo, txm txRunner, audit auditWriter, d Deps) *Service {
 	return &Service{
+		platformHosts: d.PlatformHosts, probeShop: probeShop,
 		repo: r, tx: txm, audit: audit, settings: d.Settings, users: d.Users, orders: d.Orders, subs: d.Subs,
 		balances: d.Balances, idem: d.Idem, plans: d.Plans, keys: d.Keys, sealer: d.Sealer, attempts: d.Attempts, now: time.Now,
 	}

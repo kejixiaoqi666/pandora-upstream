@@ -62,7 +62,7 @@ deploy_real_files() {
     cp "$DEPLOY/$f" "$root/$f"
   done
   for f in backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh error-groups.sh \
-    update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh backup-webdav.example.json RUNBOOK.md node-round.sh node-round.src; do
+    shop-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh backup-webdav.example.json RUNBOOK.md node-round.sh node-round.src; do
     printf '# p7-ops placeholder: %s\n' "$f" >"$root/$f"
   done
   printf '# logrotate placeholder\n' >"$root/logrotate-pandora"
@@ -80,7 +80,7 @@ EDGE
   chmod 0755 "$root/edge-tls.sh"
   cp "$DEPLOY/systemd/pandora-serve.service" "$DEPLOY/systemd/pandora-worker.service" "$root/systemd/"
   for u in pandora-backup.service pandora-backup.timer pandora-health.service pandora-health.timer \
-    pandora-tls-renew.service pandora-tls-renew.timer pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service; do
+    pandora-shop-tls.service pandora-shop-tls.timer pandora-tls-renew.service pandora-tls-renew.timer pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service; do
     printf '# placeholder %s\n' "$u" >"$root/systemd/$u"
   done
 }
@@ -396,6 +396,7 @@ case "$*" in
 esac
 exit 0
 S
+  ln -sf /bin/true "$STUB/certbot"
   cat >"$STUB/nginx" <<'S'
 #!/usr/bin/env bash
 if [ "${1:-}" = -v ]; then

@@ -18,7 +18,7 @@ func (r *Repo) MarkGiftCard(ctx context.Context, id, owner uuid.UUID) (bool, err
 }
 
 // GiftCardRow 读 owner 名下的一份礼品卡订阅：与分销列表同一套列（当前有效凭据密文、本期流量里最紧的一行）。没有回 ok=false。
-func (r *Repo) GiftCardRow(ctx context.Context, id, owner uuid.UUID, now time.Time) (ResellerRow, bool, error) {
+func (r *Repo) GiftCardRow(ctx context.Context, id, owner uuid.UUID, now time.Time, shopManaged bool) (ResellerRow, bool, error) {
 	wNow, wGrace := trafficQuotaWindow(now)
 	var out []ResellerRow
 	err := r.d.Conn(ctx).Raw(`
@@ -34,7 +34,7 @@ func (r *Repo) GiftCardRow(ctx context.Context, id, owner uuid.UUID, now time.Ti
 			 ORDER BY (qb.limit_value IS NULL), (qb.limit_value + qb.bonus_value - qb.consumed), qb.period_end DESC NULLS LAST
 			 LIMIT 1
 		  ) q ON true
-		 WHERE s.id = ? AND s.user_id = ? AND s.reseller AND s.gift_card`, wNow, wGrace, id, owner).Scan(&out).Error
+		 WHERE s.id = ? AND s.user_id = ? AND s.reseller AND s.gift_card = ?`, wNow, wGrace, id, owner, !shopManaged).Scan(&out).Error
 	if err != nil {
 		return ResellerRow{}, false, mapErr(err)
 	}

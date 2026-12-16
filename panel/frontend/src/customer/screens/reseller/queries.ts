@@ -14,6 +14,8 @@ import {
   resellerListSchema,
   rotatedSchema,
   statsSchema,
+  domainSchema,
+  giftLookupSchema,
   giftBatchesSchema,
   giftCardsSchema,
   giftOpenedSchema,
@@ -266,10 +268,46 @@ export function usePauseLink() {
   })
 }
 
-// ---- 礼品卡 ----
+// ---- 兑换码 ----
 // 开卡、作废与退款挂幂等；取卡密不挂（响应里有完整卡密，不能录进幂等表）。
 
 const GIFT_KEY = ['customer', 'reseller', 'gift'] as const
+const DOMAIN_KEY = [...RESELLER_KEY, 'domain'] as const
+
+export function useDomain() {
+  const api = useApi()
+  return useQuery({
+    queryKey: DOMAIN_KEY,
+    queryFn: ({ signal }) => api.get('v1/me/reseller/domain', domainSchema, { signal }),
+    refetchInterval: (q) => q.state.data?.status === 'issuing' ? 5000 : false,
+  })
+}
+
+export function useChangeDomain() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (action: { host: string } | 'verify' | 'remove') => {
+      if (action === 'remove') return api.delete('v1/me/reseller/domain', domainSchema)
+      if (action === 'verify') return api.post('v1/me/reseller/domain/verify', domainSchema, { body: {} })
+      return api.post('v1/me/reseller/domain', domainSchema, { body: action })
+    },
+    onSuccess: async (domain) => {
+      await client.cancelQueries({ queryKey: DOMAIN_KEY })
+      client.setQueryData(DOMAIN_KEY, domain)
+      void client.invalidateQueries({ queryKey: GIFT_KEY })
+    },
+  })
+}
+
+export function useGiftLookup() {
+  const api = useApi()
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (code: string) => api.post('v1/me/reseller/gift-cards/lookup', giftLookupSchema, { body: { code } }),
+  })
+}
+
 export const GIFT_PAGE = 200
 
 export function useGiftCards(filter: { status: GiftStatus | ''; tail: string }, enabled: boolean) {

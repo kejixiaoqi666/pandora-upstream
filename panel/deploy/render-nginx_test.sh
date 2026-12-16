@@ -22,6 +22,10 @@ assert_proxy_headers_per_location() {
     function flush() {
       if (!inloc) return
       if (buf ~ /proxy_pass/) {
+        if (buf !~ /proxy_set_header X-Pandora-Shop "";/) {
+          printf "location forwards untrusted shop header: %s\n", locline > "/dev/stderr"
+          exit 1
+        }
         if (buf !~ /proxy_set_header[[:space:]]+Host[[:space:]]+\$host;/) {
           printf "location missing Host: %s\n", locline > "/dev/stderr"
           exit 1

@@ -4,7 +4,7 @@ import { saveFile } from '../../core/download'
 import { Segmented } from '../../ui/Segmented'
 import { Btn } from '../kit/Btn'
 import css from './RedeemPage.module.css'
-import { holdingText, normalize, passwordProblem, post, RedeemError, stateText, trafficText, type Holding, type Preview } from './logic'
+import { holdingText, normalize, passwordProblem, post, RedeemError, shopDestination, shopRequest, stateText, trafficText, type Holding, type Preview } from './logic'
 
 // 礼品卡的公共兑换页（GET /redeem，在分销专用订阅域名上；无品牌、免注册）。
 // 兑换：输卡密 → 看套餐 → 设管理密码 → 当场拿链接与管理编号（原卡密失效）。卡已兑换过（误关页、换机）就输当时的密码取回。
@@ -14,21 +14,24 @@ type Tab = 'redeem' | 'manage'
 
 export function RedeemPage() {
   const [tab, setTab] = useState<Tab>('redeem')
+  const [shop, setShop] = useState<{ code: string; preview: Preview } | null>(null)
   return (
     <main className={css.page}>
       <h1 className={css.h1}>兑换礼品卡</h1>
       <p className={css.sub}>不用注册。兑换后直接拿到订阅链接。</p>
-      <Segmented
-        className={css.seg}
-        label="兑换或找回"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'redeem', label: '兑换卡密' },
-          { value: 'manage', label: '找回已兑换的' },
-        ]}
-      />
-      {tab === 'redeem' ? <Redeem /> : <Manage />}
+      {!shop && document.documentElement.dataset.shop !== '1' && (
+        <Segmented
+          className={css.seg}
+          label="兑换或找回"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'redeem', label: '兑换卡密' },
+            { value: 'manage', label: '找回已兑换的' },
+          ]}
+        />
+      )}
+      {shop ? <ShopCard {...shop} reset={() => setShop(null)} /> : tab === 'redeem' ? <Redeem onShop={setShop} /> : <Manage />}
     </main>
   )
 }
@@ -51,7 +54,72 @@ function Err({ text }: { text: string | null }) {
   ) : null
 }
 
-function Redeem() {
+function ShopCard({ code, preview, reset }: { code: string; preview: Preview; reset: () => void }) {
+  const [request] = useState(() => shopRequest(code))
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [done, setDone] = useState<ReturnType<typeof shopDestination> | null>(null)
+  const c = useCopy()
+
+  async function confirm() {
+    setBusy(true)
+    setErr(null)
+    try {
+      const result = shopDestination(await post('/v1/redeem', request))
+      setDone(result)
+      location.assign(result.href)
+    } catch (x) {
+      setErr((x as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (done)
+    return (
+      <section className={css.card}>
+        <h2 className={css.h2}>兑换成功</h2>
+        <p className={css.muted}>页面没打开？可以重新打开，或复制订阅链接到 App，无需再次兑换。</p>
+        <Btn full href={done.href}>
+          重新打开
+        </Btn>
+        <Btn full tone="soft" onClick={() => void c.copy(done.link, '订阅链接')}>
+          复制订阅链接
+        </Btn>
+        {c.note && (
+          <p role="status" className={css.note}>
+            {c.note}
+          </p>
+        )}
+      </section>
+    )
+  return (
+    <section className={css.card}>
+      {preview.redeemed ? (
+        <p role="status">这张卡已经兑换过了。要找回订阅链接，请联系卖家。</p>
+      ) : (
+        <>
+          <h2 className={css.h2}>确认套餐</h2>
+          <div className={css.ok}>
+            <b>{preview.plan_name}</b>
+            <br />
+            {preview.permanent ? '长期有效' : 'App 第一次连上后才开始计时'}
+          </div>
+          <p>卖家可以查看和重置你的订阅链接，也可以停止服务。链接丢失后，请联系卖家找回。</p>
+          <Err text={err} />
+          <Btn full busy={busy} onClick={() => void confirm()}>
+            {err ? '重试' : '确认兑换'}
+          </Btn>
+        </>
+      )}
+      <Btn tone="text" disabled={busy} onClick={reset}>
+        换一张卡
+      </Btn>
+    </section>
+  )
+}
+
+function Redeem({ onShop }: { onShop: (card: { code: string; preview: Preview }) => void }) {
   const [code, setCode] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [p1, setP1] = useState('')
@@ -66,7 +134,9 @@ function Redeem() {
     setBusy(true)
     setErr(null)
     try {
-      setPreview(await post<Preview>('/v1/redeem/preview', { code }))
+      const card = await post<Preview>('/v1/redeem/preview', { code })
+      if (card.shop_managed) onShop({ code, preview: card })
+      else setPreview(card)
     } catch (x) {
       setErr((x as RedeemError).message)
     } finally {
@@ -94,7 +164,7 @@ function Redeem() {
   if (!preview)
     return (
       <form className={css.card} onSubmit={next}>
-        <Field label="卡密" className={css.mono} autoComplete="off" autoCapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} hint="空格、横线、大小写都没关系" />
+        <Field label="卡密" disabled={busy} className={css.mono} autoComplete="off" autoCapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} hint="空格、横线、大小写都没关系" />
         <Err text={err} />
         <Btn tone="hot" full busy={busy} type="submit">
           下一步

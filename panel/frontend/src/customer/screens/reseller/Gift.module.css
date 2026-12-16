@@ -1,4 +1,11 @@
-/* 分销中心「礼品卡」标签与弹层 */
+/* 分销中心「兑换码」标签与弹层 */
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  overflow-wrap: anywhere;
+}
 
 /* 勾选后的操作条：卡多时滚动也一直在上面 */
 .bar {

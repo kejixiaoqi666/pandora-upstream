@@ -19,6 +19,7 @@ const TypeSweepExpired = "reseller:sweep_expired"
 
 // Service 是任务用到的 service 方法；*service.Service 实现。
 type Service interface {
+	RefreshShops(context.Context) error
 	SweepExpiredAccounts(ctx context.Context, dryRun bool) (service.SweepReport, error)
 }
 
@@ -32,12 +33,16 @@ func New(svc Service) *Module { return &Module{svc: svc} }
 
 // Register 把任务处理函数挂到 mux。
 func (m *Module) Register(mux *asynq.ServeMux) {
+	mux.HandleFunc("reseller:shops", func(ctx context.Context, _ *asynq.Task) error { return m.svc.RefreshShops(ctx) })
 	mux.HandleFunc(TypeSweepExpired, m.sweep)
 }
 
 // Periodic 声明每天一次的到期清理（一次最多一批，处理不完明天接着来）。
 func (m *Module) Periodic() []jobs.Periodic {
 	return []jobs.Periodic{{
+		Cronspec: "*/2 * * * *", Type: "reseller:shops",
+		Opts: []asynq.Option{asynq.Queue("low"), asynq.MaxRetry(0), asynq.Timeout(110 * time.Second), asynq.Unique(115 * time.Second)},
+	}, {
 		Cronspec: "17 4 * * *",
 		Type:     TypeSweepExpired,
 		Opts: []asynq.Option{

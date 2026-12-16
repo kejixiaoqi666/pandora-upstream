@@ -87,7 +87,7 @@ release_scripts=(
   install.sh install-lib.sh public-base-url.sh platform.sh admin-url.sh bootstrap.sh
   render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh
   panel-result.sh panel-receipt-access.sh
-  error-groups.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh
+  error-groups.sh edge-tls.sh shop-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh
 )
 release_data=(
   configure-app-role.sql nginx-pandora.conf postgresql-pandora.conf logrotate-pandora
@@ -96,6 +96,7 @@ release_data=(
 release_units=(
   pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer
   pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer
+  pandora-shop-tls.service pandora-shop-tls.timer
   pandora-geoip.service pandora-geoip.timer pandora-upgrade-resume.service
 )
 

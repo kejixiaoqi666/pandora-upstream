@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -497,6 +498,20 @@ func buildServices(r *runtime) (*services, error) {
 	inspector := asynq.NewInspector(redisOpt)
 	// 分销：看板待办要数待审申请，所以在 report 之前建（它不依赖 report）
 	resellerSvc := resellersvc.New(resellerrepo.New(r.db), txm, auditSvc, resellersvc.Deps{
+		PlatformHosts: func(ctx context.Context) ([]string, error) {
+			cb, err := settingsSvc.PaymentCallback(ctx)
+			if err != nil {
+				return nil, err
+			}
+			hosts := []string{cfg.PublicBaseURL, cfg.Subscription.DoHBaseURL, settingsSvc.NodeURL(ctx), cb.NotifyBaseURL}
+			hosts = append(hosts, cfg.Subscription.DoHBackupBaseURLs...)
+			hosts = append(hosts, settingsSvc.SiteURLAliases(ctx)...)
+			subs := subSvc.DomainBaseURLs(ctx)
+			if len(subs) == 0 {
+				return nil, subsvc.ErrResellerDomainMissing
+			}
+			return append(hosts, subs...), nil
+		},
 		Settings: settingsSvc, Users: identitySvc, Orders: orderSvc, Subs: subSvc, Balances: ledgerSvc, Idem: idemSvc,
 		Plans: catalogSvc, Keys: keys, Sealer: sealer, Attempts: ratelimit.NewCounter(r.redis),
 	})

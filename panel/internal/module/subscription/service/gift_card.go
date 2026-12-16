@@ -100,8 +100,8 @@ type GiftCardView struct {
 	Link         string
 }
 
-// GiftCardView 读 owner 名下的一份礼品卡订阅给兑换的客户看（reseller 核对过管理编号与密码才调）。
-func (s *Service) GiftCardView(ctx context.Context, id, owner uuid.UUID) (GiftCardView, error) {
+// GiftCardView 按卡的管理方式核对订阅归属，始终返回平台分销专用组的链接。
+func (s *Service) GiftCardView(ctx context.Context, id, owner uuid.UUID, shopManaged bool) (GiftCardView, error) {
 	d, err := s.needDelivery()
 	if err != nil {
 		return GiftCardView{}, err
@@ -115,7 +115,7 @@ func (s *Service) GiftCardView(ctx context.Context, id, owner uuid.UUID) (GiftCa
 		return GiftCardView{}, err
 	}
 	now := s.clock()
-	r, ok, err := s.repo.GiftCardRow(ctx, id, owner, now)
+	r, ok, err := s.repo.GiftCardRow(ctx, id, owner, now, shopManaged)
 	if err != nil {
 		return GiftCardView{}, subErr(err)
 	}

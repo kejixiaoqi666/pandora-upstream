@@ -29,6 +29,7 @@ import (
 
 // Service 是 handler 用到的 reseller service 方法；*service.Service 实现它。
 type Service interface {
+	ShopService
 	MyReseller(ctx context.Context) (service.Me, error)
 	Apply(ctx context.Context, in service.ApplyInput) (service.ApplicationView, error)
 	SetBrand(ctx context.Context, brand string) error
@@ -112,6 +113,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/reseller/brand", k.RequireAuth, h.setBrand)
 	v1.POST("/me/reseller/telegram", k.RequireAuth, h.setTelegram)
 	v1.POST("/me/reseller/custom-lines", k.RequireAuth, h.setCustomLines)
+	h.registerShop(v1, k)
 	v1.GET("/me/reseller/stats", k.RequireAuth, h.stats)
 	v1.POST("/me/reseller/accounts", k.RequireAuth, h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_accounts", accountsPerMinute, time.Minute), Key: byAccount}), h.ensureAccounts)
 	v1.GET("/me/reseller/plans-owned", k.RequireAuth, h.planChoices)

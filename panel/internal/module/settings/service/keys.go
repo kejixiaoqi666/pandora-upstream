@@ -128,6 +128,8 @@ const (
 	// SwitchReleaseResellerGiftCards 是分销礼品卡的发布开关（00231 种成关）：只管开新卡。关着时新版也不写礼品卡订阅，
 	// 回滚到不认识礼品卡的旧程序只换程序时，旧的分销入口里不会冒出客户的订阅；已开出的卡照常取卡密、退款、兑换。
 	SwitchReleaseResellerGiftCards = "release.reseller.gift_cards"
+	// SwitchReleaseResellerShopManaged 只决定本批新卡归谁管理，不改变已发卡。
+	SwitchReleaseResellerShopManaged = "release.reseller.shop_managed"
 	// SwitchReleaseLegacyLink 是旧版（Xboard）订阅地址 /api/v1/client/subscribe?token= 的发布开关：迁移 00186 按库里有没有从 Xboard 迁入的数据来种（有就开，新装的库关），之后在后台可改。
 	SwitchReleaseLegacyLink = "release.subscription.legacy_link"
 	// SwitchAdminWrites 关闭时后台进入只读模式。
@@ -157,6 +159,7 @@ var SeedSwitches = []string{
 	SwitchReleaseOnchain,
 	SwitchReleaseTrafficBoost,
 	SwitchReleaseResellerGiftCards,
+	SwitchReleaseResellerShopManaged,
 	SwitchReleaseInsiderGroup,
 	SwitchReleaseWatchGroups,
 	SwitchReleaseLegacyLink,

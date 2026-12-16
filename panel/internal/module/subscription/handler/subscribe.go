@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
 	"github.com/aegispanel/aegis/internal/module/subscription/service"
+	"github.com/aegispanel/aegis/internal/pkg/domainrole"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
@@ -204,8 +206,36 @@ func (h *Handler) honeypot(c *gin.Context) {
 // importPage 是浏览器打开订阅链接时的导入页（import_page.go）。失败与订阅拉取同一份伪装 404；
 // 页面不走 Pull，所以不渲染节点、不占拉取限流额度、不写拉取日志。
 func (h *Handler) importPage(c *gin.Context) {
+	shop, _ := domainrole.CurrentShop(c)
+	h.showImport(c, service.ImportRequest{Host: c.Request.Host, Prefix: c.Param("prefix"), Token: c.Param("token"), ShopOwner: shop.Owner})
+}
+
+func (h *Handler) shopImport(c *gin.Context) {
+	shop, ok := domainrole.CurrentShop(c)
+	if !ok || h.importShell == nil {
+		c.Abort()
+		writeDecoy(c)
+		return
+	}
+	u, err := url.Parse(shop.ImportLink(c))
+	if err != nil || u.Host == "" {
+		c.Abort()
+		writeDecoy(c)
+		return
+	}
+	prefix, token, ok := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+	if !ok || token == "" {
+		c.Abort()
+		writeDecoy(c)
+		return
+	}
+	c.AddParam("prefix", prefix)
+	c.AddParam("token", token)
+}
+
+func (h *Handler) showImport(c *gin.Context, req service.ImportRequest) {
 	ctx := c.Request.Context()
-	view, err := h.svc.ImportPage(ctx, service.ImportRequest{Host: c.Request.Host, Prefix: c.Param("prefix"), Token: c.Param("token")})
+	view, err := h.svc.ImportPage(ctx, req)
 	if err != nil {
 		if errors.Is(err, service.ErrDeliveryUnavailable) {
 			httpx.Fail(c, err)

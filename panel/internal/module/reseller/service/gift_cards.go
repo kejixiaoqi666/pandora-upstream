@@ -101,6 +101,9 @@ func (s *Service) OpenGiftCards(ctx context.Context, in GiftOpenInput, reply fun
 	if !s.giftReleased(ctx) {
 		return GiftOpened{}, errGiftNotReleased
 	}
+	// 每批只读一次。回滚目标还不认识店铺管理卡时，默认仍发持有人密码卡。
+	shopManaged, switchErr := s.settings.SwitchEnabled(ctx, settingssvc.SwitchReleaseResellerShopManaged)
+	shopManaged = switchErr == nil && shopManaged
 	if err := s.subs.ResellerReady(ctx); err != nil {
 		return GiftOpened{}, err
 	}
@@ -139,7 +142,7 @@ func (s *Service) OpenGiftCards(ctx context.Context, in GiftOpenInput, reply fun
 				return errs.Wrap(errs.Internal, err)
 			}
 			cards = append(cards, model.GiftCard{
-				ID: id, ResellerID: p.UserID, PayOnRedeem: true, CodeHash: s.giftHash(giftHashCode, bodies[i]),
+				ID: id, ResellerID: p.UserID, PayOnRedeem: true, ShopManaged: shopManaged, CodeHash: s.giftHash(giftHashCode, bodies[i]),
 				CodeSealed: sealed, CodeTail: bodies[i][giftCodeLen-giftTailLen:],
 			})
 		}
@@ -313,17 +316,19 @@ type GiftCardQuery struct {
 
 // GiftCardItem 是卡列表的一行：只有末尾 4 位，没有完整卡密，也没有兑换人的任何信息。
 type GiftCardItem struct {
-	PayOnRedeem bool
-	ID          uuid.UUID
-	PlanID      uuid.UUID
-	PlanName    string
-	Tail        string
-	Status      string
-	CreatedAt   time.Time
-	RevealedAt  *time.Time
-	RedeemedAt  *time.Time
-	VoidedAt    *time.Time
-	UnitPrice   decimal.Decimal
+	ShopManaged    bool
+	SubscriptionID *uuid.UUID
+	PayOnRedeem    bool
+	ID             uuid.UUID
+	PlanID         uuid.UUID
+	PlanName       string
+	Tail           string
+	Status         string
+	CreatedAt      time.Time
+	RevealedAt     *time.Time
+	RedeemedAt     *time.Time
+	VoidedAt       *time.Time
+	UnitPrice      decimal.Decimal
 }
 
 // GiftCardPage 是卡列表的一页，带各状态的张数与当前的卡密前缀。
@@ -388,6 +393,7 @@ func (s *Service) GiftCards(ctx context.Context, q GiftCardQuery) (GiftCardPage,
 	for _, r := range rows {
 		out.Total = r.Total
 		out.Items = append(out.Items, GiftCardItem{
+			ShopManaged: r.ShopManaged, SubscriptionID: r.SubscriptionID,
 			PayOnRedeem: r.PayOnRedeem,
 			ID:          r.ID, PlanID: r.PlanID, PlanName: names[r.PlanID], Tail: r.CodeTail, Status: r.Status,
 			CreatedAt: r.CreatedAt, RevealedAt: r.RevealedAt, RedeemedAt: r.RedeemedAt, VoidedAt: r.VoidedAt, UnitPrice: r.UnitPrice,

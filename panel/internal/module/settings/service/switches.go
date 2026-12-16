@@ -27,7 +27,7 @@ type switchEntry struct {
 	exp     time.Time
 }
 
-// SwitchEnabled 读一个降级开关；缺行视为开启。
+// SwitchEnabled 缺行沿用开启，唯独店铺管理必须显式打开，否则旧程序无法兑换新卡。
 func (s *Service) SwitchEnabled(ctx context.Context, code string) (bool, error) {
 	s.swMu.Lock()
 	if e, ok := s.swCache[code]; ok && s.now().Before(e.exp) {
@@ -47,7 +47,10 @@ func (s *Service) SwitchEnabled(ctx context.Context, code string) (bool, error) 
 		if err != nil {
 			return false, err
 		}
-		enabled := !ok || sw.Enabled
+		enabled := sw.Enabled
+		if !ok {
+			enabled = code != SwitchReleaseResellerShopManaged
+		}
 		s.swMu.Lock()
 		if s.swGen == gen {
 			s.swCache[code] = switchEntry{enabled: enabled, exp: s.now().Add(switchTTL)}

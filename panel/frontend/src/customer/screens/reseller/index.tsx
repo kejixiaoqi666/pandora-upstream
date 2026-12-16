@@ -107,6 +107,7 @@ function Center({ me }: { me: ResellerMe }) {
   const active = me.status === 'active'
   const canSell = active && me.enabled
   const [tab, setTab] = useState<Tab>('subs')
+  const [subscription, setSubscription] = useState('')
   const [sheet, setSheet] = useState<'open' | 'gift' | 'links' | 'brand' | 'tg' | 'lines' | 'intro' | null>(null)
   const [exporting, setExporting] = useState<ExportSource | null>(null)
   // 今天还能开：每日上限减去今天已开的（统计的 today.opened 与开通时数上限同口径：站点时区今天的新开份数）
@@ -146,7 +147,7 @@ function Center({ me }: { me: ResellerMe }) {
           </Btn>
           {(me.gift_released || me.gift_any) && (
             <Btn tone="soft" disabled={!canSell || !me.gift_released} onClick={() => setSheet('gift')}>
-              开礼品卡
+              生成兑换码
             </Btn>
           )}
         </div>
@@ -182,18 +183,18 @@ function Center({ me }: { me: ResellerMe }) {
         label="分销中心"
         idPrefix="reseller"
         value={tab}
-        onChange={setTab}
+        onChange={(next) => { setSubscription(''); setTab(next) }}
         items={[
           { value: 'subs', label: '我卖出的订阅' },
-          ...(me.gift_released || me.gift_any ? [{ value: 'gift' as const, label: '礼品卡' }] : []),
+          ...(me.gift_released || me.gift_any ? [{ value: 'gift' as const, label: '兑换码' }] : []),
           { value: 'stats', label: '统计' },
           { value: 'settings', label: '设置' },
         ]}
       />
 
       <div role="tabpanel" id={`reseller-${tab}`} aria-labelledby={`reseller-tab-${tab}`}>
-        {tab === 'subs' && <SubsTab me={me} total={total} onExport={setExporting} />}
-        {tab === 'gift' && <GiftTab me={me} onOpen={() => setSheet('gift')} />}
+        {tab === 'subs' && <SubsTab me={me} total={total} onExport={setExporting} initialSearch={subscription} />}
+        {tab === 'gift' && <GiftTab me={me} onOpen={() => setSheet('gift')} onManage={(id) => { setSubscription(id); setTab('subs') }} />}
         {tab === 'stats' && <StatsPanel />}
         {tab === 'settings' && (
           <Rows className={css.settings}>
@@ -209,7 +210,7 @@ function Center({ me }: { me: ResellerMe }) {
               <Row icon="link" title="自定义线路" sub="暂停期间不显示，也不能改" value={me.custom_lines.length ? `${me.custom_lines.length} 条` : '不显示'} />
             )}
             {active ? (
-              <Row icon="edit" title="简介与介绍" sub="客户兑换礼品卡后的订阅页显示" value={me.tagline || me.intro ? '已填' : '不显示'} onClick={() => setSheet('intro')} />
+              <Row icon="edit" title="简介与介绍" sub="客户兑换后的订阅页显示" value={me.tagline || me.intro ? '已填' : '不显示'} onClick={() => setSheet('intro')} />
             ) : (
               <Row icon="edit" title="简介与介绍" sub="暂停期间不显示，也不能改" value={me.tagline || me.intro ? '已填' : '不显示'} />
             )}

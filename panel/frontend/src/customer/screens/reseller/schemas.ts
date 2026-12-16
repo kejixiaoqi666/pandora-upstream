@@ -103,7 +103,16 @@ export const statsSchema = z.object({
 })
 export type ResellerStats = z.output<typeof statsSchema>
 
-// ---- 礼品卡（Go reseller handler gift_cards.go）----
+// ---- 兑换码 ----
+export const domainSchema = z.object({
+  host: z.string(),
+  status: z.enum(['none', 'pending', 'issuing', 'active', 'failed']),
+  txt_name: z.string(),
+  txt_value: z.string(),
+  target: z.string(),
+  redeem_url: z.string(),
+})
+export const giftLookupSchema = z.object({ subscription_id: z.string().min(1) })
 
 // voided 包括新卡作废与旧卡退款，按 pay_on_redeem 区分。
 export const giftStatusSchema = z.enum(['stock', 'revealed', 'redeemed', 'voided'])
@@ -122,6 +131,8 @@ export const giftCardsSchema = z.object({
       revealed_at: z.string().nullable(),
       redeemed_at: z.string().nullable(),
       voided_at: z.string().nullable(),
+      shop_managed: z.boolean(),
+      subscription_id: z.string().optional(),
       pay_on_redeem: z.boolean(),
       unit_price: z.number().int(),
     }),
@@ -130,6 +141,7 @@ export const giftCardsSchema = z.object({
   counts: z.record(z.string(), z.number().int()),
   prefix: z.string(),
   redeem_url: z.string(),
+  platform_redeem_url: z.string(),
 })
 export type GiftCardPage = z.output<typeof giftCardsSchema>
 export type GiftCard = GiftCardPage['items'][number]

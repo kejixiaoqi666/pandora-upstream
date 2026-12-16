@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/aegispanel/aegis/internal/pkg/domainrole"
 )
 
 // ---- 兑换页 ----
@@ -58,5 +60,9 @@ func (h *Handler) redeemPage(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Referrer-Policy", "no-referrer")
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(strings.ReplaceAll(string(h.redeemShell), redeemNonceMark, nonce)))
+	shell := strings.ReplaceAll(string(h.redeemShell), redeemNonceMark, nonce)
+	if _, ok := domainrole.CurrentShop(c); ok {
+		shell = strings.Replace(shell, "<html ", `<html data-shop="1" `, 1)
+	}
+	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(shell))
 }

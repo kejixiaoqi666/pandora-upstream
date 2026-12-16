@@ -20,9 +20,10 @@ import (
 
 // ImportRequest 是一次导入页请求。
 type ImportRequest struct {
-	Host   string
-	Prefix string
-	Token  string
+	Host      string
+	Prefix    string
+	Token     string
+	ShopOwner uuid.UUID
 }
 
 // ImportView 是导入页要显示的内容。
@@ -61,6 +62,9 @@ func (s *Service) ImportPage(ctx context.Context, req ImportRequest) (ImportView
 		return ImportView{}, err
 	}
 	row, owner := auth.row, auth.owner
+	if req.ShopOwner != uuid.Nil && (!row.Reseller || row.UserID != req.ShopOwner) {
+		return ImportView{}, ErrPullDenied
+	}
 	if row.Reseller {
 		return s.resellerImportPage(ctx, d, req, auth)
 	}

@@ -46,11 +46,15 @@ func giftSetup(t *testing.T) *giftEnv {
 
 // release 在后台开关礼品卡的发布开关（release.reseller.gift_cards，迁移种成关）。
 func (e *giftEnv) release(on bool) {
+	e.setGiftSwitch("release.reseller.gift_cards", on)
+}
+
+func (e *giftEnv) setGiftSwitch(code string, on bool) {
 	body := `{"enabled":true,"reason":""}`
 	if !on {
 		body = `{"enabled":false,"reason":"测试关回去"}`
 	}
-	if st, b := e.s.api(e.s.adm, e.admTok, http.MethodPost, "/v1/switches/release.reseller.gift_cards", body); st != http.StatusOK {
+	if st, b := e.s.api(e.s.adm, e.admTok, http.MethodPost, "/v1/switches/"+code, body); st != http.StatusOK {
 		e.s.t.Fatalf("礼品卡发布开关 %d %s", st, b)
 	}
 }
@@ -484,6 +488,9 @@ func TestResellerGiftCardRaces(t *testing.T) {
 func TestResellerGiftHolderLockout(t *testing.T) {
 	e := giftSetup(t)
 	ids, _ := e.open(e.resTok, 1)
+	// 开关打开不改变已发密码卡。
+	e.setGiftSwitch("release.reseller.shop_managed", true)
+	t.Cleanup(func() { e.setGiftSwitch("release.reseller.shop_managed", false) })
 	_, codes := e.reveal(e.resTok, ids[0])
 	st, body := e.redeem(codes[ids[0]], "redeem-pass-1")
 	if st != http.StatusOK {

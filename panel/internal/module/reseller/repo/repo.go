@@ -27,6 +27,7 @@ var ErrPendingExists = errors.New("reseller: 已有待审申请")
 // constraintErrs 把约束违例翻译成本模块哨兵（统一做法见 internal/pkg/db/constraint.go）。
 var constraintErrs = db.ConstraintErrors{ByName: map[string]error{
 	"reseller_applications_one_pending": ErrPendingExists,
+	"reseller_shop_claim":               ErrShopClaim,
 }}
 
 // mapErr 把约束违例翻译成本模块哨兵，并包住原错误。

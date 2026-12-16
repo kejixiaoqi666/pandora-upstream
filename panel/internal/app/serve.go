@@ -352,6 +352,7 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	svc.sub.OnDomainsChanged(domainRoles.invalidate)
 	roles := domainrole.Middleware(domainRoles.hosts, httpx.NoRoute)
 	publicEng = newEngine(r, r.cfg.HTTP.Public, httpm.Middleware("public"),
+		shopHost(svc.reseller.ShopHost, svc.sealer),
 		authH.Authenticate(authn.AudiencePublic),
 		authH.DomainGuard(authn.AudiencePublic),
 		requireIPv4(svc.security),
