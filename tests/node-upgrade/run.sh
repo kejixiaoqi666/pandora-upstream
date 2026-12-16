@@ -11,7 +11,7 @@ if ! docker info >/dev/null 2>&1 && ! id -nG | grep -qw docker && getent group d
   exec sg docker -c 'bash tests/node-upgrade/run.sh'
 fi
 docker info >/dev/null
-case ${UPGRADE_DRILL:-normal} in normal|faults) ;; *) exit 64 ;; esac
+case ${UPGRADE_DRILL:-normal} in normal|faults|rapid) ;; *) exit 64 ;; esac
 umask 077
 mkdir -p "$root/.amp/in/orb-backup"
 work=$(mktemp -d "$root/.amp/in/orb-backup/upgrade.XXXXXXXX")

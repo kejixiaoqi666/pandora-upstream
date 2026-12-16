@@ -16,7 +16,7 @@ const releases = {
 }
 
 function nodeSource(version) {
-  if (mode === 'current' || version === 'C') return resolve('pdnd')
+  if (mode === 'current' || !releases[version]) return resolve('pdnd')
   const [tag, commit] = releases[version]
   const root = `${work}/source-${version}`
   mkdirSync(root)
@@ -46,7 +46,8 @@ function overlay(pdnd, version) {
 }
 
 const arch = execFileSync('go', ['env', 'GOARCH'], { encoding: 'utf8' }).trim()
-for (const [index, version] of [...'ABC'].entries()) {
+const versions = process.env.UPGRADE_DRILL === 'rapid' ? 'ABCDE' : 'ABC'
+for (const [index, version] of [...versions].entries()) {
   const serial = 101 + index
   const dir = `${work}/${version}`
   const file = `pandora-native-linux-${arch}`

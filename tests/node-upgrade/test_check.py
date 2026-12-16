@@ -24,6 +24,16 @@ class ObserverTest(unittest.TestCase):
             with self.subTest(fault=fault), self.assertRaises(AssertionError):
                 check.check_tasks(records, paths, hashes)
 
+    def test_rejected_then_skipped(self):
+        hashes = {v: v.lower() for v in 'ABCDE'}
+        tasks = ['node-3|A|a|D|104|d|failed:signature_invalid', 'node-3|A|a|E|105|e|succeeded']
+        paths = ('A', 'A', 'AE')
+        check.check_tasks(tasks, paths, hashes, rejected=True)
+        for records in [tasks[1:], tasks[::-1], [tasks[0].replace('signature_invalid', 'download_failed'), tasks[1]],
+                        [tasks[0], tasks[1].replace('|A|a|', '|D|d|')]]:
+            with self.subTest(records=records), self.assertRaises(AssertionError):
+                check.check_tasks(records, paths, hashes, rejected=True)
+
     @patch('builtins.print')
     def test_new_connection_coverage(self, output):
         samples = [(t, t + .001, '') for t in (1, 1.01, 1.02, 1.03)]

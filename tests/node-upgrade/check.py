@@ -113,7 +113,7 @@ def fixture(meters=None):
 
     # 就绪重试与调度探测单独用一个账号，不混进确定成功的流量。
     if meters is not None:
-        for role in ('A', 'B', 'new'):
+        for role in ('A', 'middle', 'new'):
             meters[role] = member(role.lower())
     return hosts, member('member')
 
@@ -279,22 +279,25 @@ def fleet():
     return {row[1]: row for row in (line.split('\t') for line in rows)}
 
 
-def check_tasks(tasks, paths, hashes):
+def check_tasks(tasks, paths, hashes, rejected=False):
     expected = []
     for i, path in enumerate(paths, 1):
+        if rejected and i == 3:
+            expected.append(f'node-3|A|{hashes["A"]}|D|104|{hashes["D"]}|failed:signature_invalid')
         for old, new in zip(path, path[1:]):
-            serial = {'B': 102, 'C': 103}[new]
+            serial = {'B': 102, 'C': 103, 'E': 105}[new]
             expected.append(f'node-{i}|{old}|{hashes[old]}|{new}|{serial}|{hashes[new]}|succeeded')
     assert tasks == expected, (tasks, expected)
 
 
-def installed(*paths):
+def installed(*paths, rejected=False):
     hashes = {v: hashlib.sha256(next((BUILD / v).glob('pandora-native-*')).read_bytes()).hexdigest()
-              for v in 'ABC'}
+              for v in ('ABCDE' if rejected else 'ABC')}
     tasks = sql('''SELECT s.name, u.from_version, u.from_sha256, u.target_version, u.target_serial,
-                          u.target_sha256, u.status FROM server_instance_upgrades u
+                          u.target_sha256, CASE WHEN u.status='failed' AND u.staged_at IS NULL
+                          THEN u.status || ':' || u.reason_code ELSE u.status END FROM server_instance_upgrades u
                    JOIN servers s ON s.id=u.server_id ORDER BY s.name, u.created_at, u.id''')
-    check_tasks(tasks.splitlines(), paths, hashes)
+    check_tasks(tasks.splitlines(), paths, hashes, rejected)
     rows = fleet()
     for i, path in enumerate(paths, 1):
         version = path[-1]
@@ -421,10 +424,19 @@ def main():
     with ThreadPoolExecutor(max_workers=len(NODES)) as pool:
         probes = [pool.submit(sample, i, meters['new'], stop) for i in NODES]
         try:
-            expected = upgrade(hosts, user, flows, meters['B'])
+            if os.environ.get('UPGRADE_DRILL') == 'rapid':
+                paths = ('ABE', 'ACE', 'AE')
+                expected = rapid(flows, meters['middle'])
+            else:
+                paths = ('ABC', 'ABC', 'AC')
+                expected = upgrade(user, flows, meters['middle'])
+            assert all(host.poll() is None for host, _ in hosts)
+            for i in NODES:
+                connect(i, user).close()
+                finish(flows, expected, i, 'A' if i == 3 else 'middle')
         finally:
             stop.set()
-    for i, path, probe in zip(NODES, ('ABC', 'ABC', 'AC'), probes):
+    for i, path, probe in zip(NODES, paths, probes):
         lines = Path(f'/mnt/node-{i}/reload-times').read_text().splitlines()
         verify_samples(i, path, probe.result(), [tuple(map(float, line.split())) for line in lines])
         count = len(probe.result())
@@ -432,16 +444,53 @@ def main():
     verify_traffic(meters, expected)
 
 
-def upgrade(hosts, user, flows, b_user):
+def finish(flows, expected, i, role):
+    flow = flows[i-1]
+    count = flow.count
+    wait(lambda: flow.error or flow.count > count, '交接后原连接仍有数据', 5)
+    frames = flow.close()
+    expected[role, f'node-{i}'] = expected_bytes(1, frames)
+    print(f'[ OK ] node-{i} 主动结束 {role} 连接，连续回声 {frames} 次，重连 0 次')
+
+
+def rapid(flows, middle_user):
     expected = {}
 
-    def finish(i, version):
-        flow = flows[i-1]
-        count = flow.count
-        wait(lambda: flow.error or flow.count > count, '交接后原连接仍有数据', 5)
-        frames = flow.close()
-        expected[version, f'node-{i}'] = expected_bytes(1, frames)
-        print(f'[ OK ] node-{i} 主动结束 {version} 连接，连续回声 {frames} 次，重连 0 次')
+    def send(i, version):
+        name = f'node-{i}'
+        wait(lambda: fleet()[name][6:8] == ['available', version], name + ' 可升 ' + version)
+        sp.run([*FLEET[:-1], 'upgrade', fleet()[name][0]], check=True)
+        if version == 'D':
+            wait(lambda: fleet()[name][8:10] == ['failed', 'signature_invalid'], '拒绝坏签名')
+        else:
+            wait(lambda: fleet()[name][3] == version, name + ' 安装 ' + version)
+        for flow in flows:
+            flow.check()
+
+    send(1, 'B')
+    for version, i in [('C', 2), ('D', 3), ('E', 3)]:
+        # 用同一把密钥对另一份清单的合法签名，排除缺文件、格式错误或未知密钥。
+        candidate = shutil.copytree(BUILD / version, DIST.parent / version)
+        if version == 'D':
+            shutil.copy(BUILD / 'C' / 'pdnd-manifest.json.sig', candidate)
+        DIST.rename(DIST.parent / ('old-' + version))
+        candidate.rename(DIST)
+        send(i, version)
+        if version == 'D':
+            installed('AB', 'AC', 'A', rejected=True)
+            print('[ OK ] 3 号拒绝 D，未暂存、未安装，仍运行 A')
+    installed('AB', 'AC', 'AE', rejected=True)
+    for i in (1, 2):
+        wait(lambda: fleet()[f'node-{i}'][6:8] == ['draining', 'E'], f'{i} 号排空中')
+        finish(flows, expected, i, 'A')
+        flows[i-1] = Flow(i, middle_user)
+        send(i, 'E')
+    installed('ABE', 'ACE', 'AE', rejected=True)
+    return expected
+
+
+def upgrade(user, flows, b_user):
+    expected = {}
 
     Path('/mnt/node-1/delay-install').touch()
     apply = publish([f'node-{i}' for i in NODES])
@@ -470,7 +519,7 @@ def upgrade(hosts, user, flows, b_user):
     observe(user, flows, 'auto', (3,))
     assert 'VERSION=C\n' in (ROUND / 'last.env').read_text()
     installed('AB', 'AB', 'AC')
-    finish(1, 'A')
+    finish(flows, expected, 1, 'A')
     flows[0] = Flow(1, b_user)
     wait(lambda: fleet()['node-2'][6:8] == ['draining', 'C'], '旧连接排空中')
     wait(lambda: fleet()['node-1'][6:8] == ['available', 'C'], '1 号排空完成')
@@ -488,15 +537,11 @@ def upgrade(hosts, user, flows, b_user):
     set_clock(int(os.environ['NODE_ROUND_NOW']) // 86400 * 86400 + 14 * 3600)
     observe(user, flows, 'catchup', (1,))
     installed('ABC', 'AB', 'AC')
-    finish(2, 'A')
+    finish(flows, expected, 2, 'A')
     flows[1] = Flow(2, b_user)
     wait(lambda: fleet()['node-2'][6:8] == ['available', 'C'], '2 号排空完成')
     observe(user, flows, 'catchup', (2,))
     installed('ABC', 'ABC', 'AC')
-    assert all(host.poll() is None for host, _ in hosts)
-    for i in NODES:
-        connect(i, user).close()
-        finish(i, 'A' if i == 3 else 'B')
     return expected
 
 
