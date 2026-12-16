@@ -98,6 +98,9 @@ jobs:
   pdnd:
     name: Build and sign the node binaries
     needs: [preflight, reproduce]
+    permissions:
+      contents: read
+      actions: read
     # 已验来源、内置公钥与当前清单时不再进入签名环境。
     if: needs.reproduce.outputs.reused != 'true'
     runs-on: ubuntu-latest
@@ -120,14 +123,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPRODUCED: ${{ needs.reproduce.outputs.digest }}
+          CANDIDATE: ${{ needs.reproduce.outputs.candidate }}
+          PANDORA_VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           if bash .github/scripts/previous-node.sh "$RUNNER_TEMP/pdnd-out/pdnd-dist" "$REPRODUCED"; then
             echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          elif [[ -n $CANDIDATE ]] && bash .github/scripts/node-candidate.sh "$RUNNER_TEMP/pdnd-out" sign "$CANDIDATE" "$REPRODUCED"; then
+            echo 'candidate=true' >> "$GITHUB_OUTPUT"
           else
-            echo '未取得可信旧清单，重新构建'
+            echo '未取得可信清单，重新构建'
           fi
       - name: Build the node binaries and the release manifest
-        if: steps.previous.outputs.reuse != 'true'
+        if: steps.previous.outputs.reuse != 'true' && steps.previous.outputs.candidate != 'true'
         env:
           PANDORA_VERSION: ${{ needs.preflight.outputs.version }}
           PANDORA_PDND_ONLY: '1'
@@ -207,12 +214,14 @@ jobs:
     needs: preflight
     permissions:
       contents: read
+      actions: read
       attestations: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
       reused: ${{ steps.manifest.outputs.reused }}
+      candidate: ${{ steps.manifest.outputs.candidate }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -228,7 +237,7 @@ jobs:
           if bash .github/scripts/previous-node-binaries.sh "$RUNNER_TEMP/reproduced/pdnd-dist"; then
             echo 'reused=true' >> "$GITHUB_OUTPUT"
             echo '复用已验来源及签名的双架构节点程序'
-          else
+          elif ! bash .github/scripts/node-candidate.sh "$RUNNER_TEMP/reproduced" reproduce; then
             echo '未命中可信节点产物，重新构建双架构'
             bash panel/deploy/build-release.sh "$RUNNER_TEMP/reproduced"
           fi
