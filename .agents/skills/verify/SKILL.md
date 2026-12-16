@@ -108,7 +108,7 @@ git push origin HEAD:dev                                      # 快进进 dev；
 
 CI 只以 GitHub Actions 为准。
 
-- 工作分支先开 PR（见上一节），往 `dev` 推完也一样：用 `amp.create_github_subscription`（`filter_kind: 'ci'`，`commit_sha` 填推上去的那个提交）订阅这次提交的 CI，结果会回到线程里，不轮询。红了按 ci-triage 查。推 `dev` 的订阅参数固定为 `{ filter_kind: 'ci', automatic: true, branch: 'dev', commit_sha: '<推上去的提交>' }`，推完当场就订，再结束这一轮（下面「合进 dev 之后」靠它叫醒）。
+- 开 PR 或推 `dev` 后立即用 `amp.create_github_subscription` 订阅 CI，红了按 ci-triage 查。参数为 `{ filter_kind: 'ci', automatic: true, branch: '<推送分支>', commit_sha: '<推送头提交>' }`。推 `dev` 后同一轮做下面的登记和跟踪。
 - 每个 workflow 与 job 管什么、什么改动之后要特别看它、路径过滤和旧 run 被取消的规矩，在同目录的 `ci-jobs.md`：推送前想知道要等哪几个、或者有 job 红了时打开。
 
 ## 合进 dev 之后：跟到生产
@@ -118,6 +118,10 @@ CI 只以 GitHub Actions 为准。
 后续修复合进 dev 后，修复线程为已登记的原任务跑 `release.sh after <原提交> <原对象> <修复提交> <修复对象>`（对象是 `panel` 或 `pdnd`）。把原提交和对象交给专项线程，登记失败时直接联系原跟进线程，不许静默放下。各项修复都有有效 `ok` 后，按 release skill「异步接手」恢复原任务；修复通过本身不能证明原任务通过。节点停轮时也看该节。
 
 ### 原线程主动跟面板（xiaobai 12-16 定）
+
+登记后把本线程负责的面板提交并入下方「面板跟踪」，记下本批推送头 SHA，首次复查定在推送后 15 分钟。CI 提前返回就立即处理并更新同一项，不等到点，也不为纯节点或无需发布的提交定时。
+
+到点仍没收到 CI 汇总，先按第 1 步查生产，已上线就验收。另用 `gh run list --branch dev --event push --commit <推送头 SHA> --limit 100` 查本批工作流，分别报告上线、验收和 CI 结果。红了按 ci-triage 查；只在确认应跑的工作流全绿且仍未上线时进入第 0 步。缺结果或状态冲突不触发发版；仍在等待时按第 1 步复查，首次绿灯时间未知就从推送时算上限。
 
 0. `dev` CI 绿后从最新 `origin/dev` 取 `release.sh`，跑 `auto`。退出码 0 由 GitHub Actions 发，3 按 release skill「开一次发版运行」判断是否另开发版运行。两种都立即执行第 1 步。业务验收不挡下一版。
 1. 每次醒来刷新脚本，对本线程每个到期提交跑 `bash .agents/skills/release/release.sh panel-status <SHA>`（用最新 `origin/dev` 的脚本，传合入后的 SHA）。升级通知只触发提前查，不能代替查询。退出 0 输出 `状态 版本 核验结果 核验版本 负责人 登记`，缺项 `-`，非零是查询失败。按下列规则分别处理：
