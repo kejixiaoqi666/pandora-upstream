@@ -33,10 +33,13 @@ if git show-ref --verify --quiet "refs/receipt/$tag"; then
   [[ $(git rev-parse "refs/receipt/$tag^{commit}") == "$sha" ]]
   echo "$tag 已收件"; exit 0
 fi
-[[ $(git for-each-ref --sort=-v:refname --count=1 --format='%(refname)' refs/receipt/prod-claim/) == "$ref" ]]
 [[ -z $(git for-each-ref "refs/receipt/prod-guard/$v" "refs/receipt/prod-failed/$v") ]]
 if git show-ref --verify --quiet "refs/receipt/prod/$v"; then
+  # 下一版已认领时仍允许原单元的监控回滚纠正成功记录。
+  [[ $(git rev-parse "refs/receipt/prod/$v^{commit}") == "$sha" ]]
   [[ $stage == monitor && $(git for-each-ref --format='%(contents:subject)' "refs/receipt/prod/$v") == "面板回执 $oid $unit ok" ]]
+else
+  [[ $(git for-each-ref --sort=-v:refname --count=1 --format='%(refname)' refs/receipt/prod-claim/) == "$ref" ]]
 fi
 object=$(printf 'object %s\ntype commit\ntag %s\ntagger %s\n\n面板回执 %s %s %s\n' \
   "$sha" "$tag" "$(git var GIT_COMMITTER_IDENT)" "$oid" "$unit" "$status" | git mktag)

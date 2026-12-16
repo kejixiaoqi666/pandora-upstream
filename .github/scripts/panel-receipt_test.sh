@@ -48,6 +48,8 @@ reject bash sign
 sed -i 's/paused/rolled-back/' "results/$unit-monitor"
 echo PANDORA_RELEASE_VERSION=v1.2.2 >release
 reject bash sign read
+git -C repo tag prod-claim/v1.2.4-1
+git -C repo push -q origin prod-claim/v1.2.4-1
 bash sign | receive
 [[ $(git -C upstream rev-parse "prod-failed/$v^{commit}") == "$sha" && $(git -C upstream rev-parse "prod/$v") == "$id" ]]
 sed -i 's/action=install/action=upgrade/' "results/$unit"
