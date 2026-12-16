@@ -7,7 +7,7 @@ v=$1 sha=$2
 key=${PANEL_SIGNING_KEY:?}; unset PANEL_SIGNING_KEY
 git fetch -q origin --tags '+refs/heads/main:refs/remotes/origin/main'
 [[ -z $(git tag -l "prod-claim/$v-*" "prod/$v" "prod-guard/$v" "prod-failed/$v") ]] || exit 0
-base=$(git tag -l 'prod/*' --sort=-v:refname | sed -n '1s,^prod/,,p')
+base=$(bash "$(dirname "$0")/../../release/release.sh" production-base)
 [[ $base =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 for ref in "$v" "prod-start/$v"; do
   test "$(git rev-parse --verify "refs/tags/$ref^{commit}")" = "$sha"

@@ -129,6 +129,14 @@ fresh
 if [[ $mode == web ]]; then
   exec 8>/run/pandora-upgrade.lock
   flock -n 8 || exit 0
+  # 监控可能已在到期前开始采样，直到它持锁撤掉记录才算结束。
+  # 留给整包升级按原协议接替监控；先释放锁，让 upgrade.sh 自己拿。
+  if [[ -e $state/monitor.env ]]; then
+    exec 8>&-
+    mode=full
+  fi
+fi
+if [[ $mode == web ]]; then
   [[ ! -e $state/freeze && ! -e $state/journal && ! -e $state/retired/$v-pull ]]
   if [[ -e $state/change-in-progress ]]; then
     until=$(sed -n 's/^until=//p' "$state/change-in-progress")

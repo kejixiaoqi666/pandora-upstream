@@ -62,6 +62,7 @@ if [[ $stage == ok ]]; then
   if [[ $ready =~ ^[0-9]{10}$ ]]; then
     protocol=panel-result-v2
     suffix=" first_ready=$ready"
+    if [[ $mode == web ]]; then suffix+=" actual=$actual"; fi
   fi
 fi
 if [[ ${1:-} == read ]]; then

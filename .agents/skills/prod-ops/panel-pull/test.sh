@@ -219,7 +219,20 @@ echo PANDORA_RELEASE_VERSION=v1.0.0 >"$W/release.env"
 reject bash "$W/sign"
 echo "$id" >"$W/live"
 bash "$W/sign" | grep "^panel-result-v1 shiheishan/pandora v1.0.4 $v .* monitor rolled-back$"
-touch panel/backend.go
+git tag "prod/$v"; git tag "prod-failed/$v"
 publish v1.0.6; sign
+base=$(git tag -l --format='%(contents:subject)' "prod-claim/$v-1" | cut -d' ' -f3)
+echo "整包回滚后认领基准：$base"
+mv "$W/units" "$W/old2"; mkdir "$W/units"
+sed -i "2i if [[ \$* == 'show -p MainPID --value pandora-serve.service' ]]; then echo $$; exit; fi" "$W/bin/systemctl"
+printf 'PANDORA_BINARY_SHA256=%s\n' "$(sha256sum /proc/$$/exe | cut -c1-64)" >>"$W/release.env"
+printf 'id=test\nversion=v1.0.0\nuntil=%s\n' "$((EPOCHSECONDS+600))" >"$W/pandora-upgrade/monitor.env"
+[[ $base == v1.0.4 ]]
+pull
+grep ' full ' "$W/state/proof-$v"
+[[ $(wc -l <"$W/web-actions") == 3 ]]
+grep -E '^panel-result-v2 .* ok ok first_ready=[0-9]{10} actual=v1\.0\.0$' "$W/result"
+touch panel/backend.go
+publish v1.0.7; sign
 [[ $(git tag -l --format='%(contents:subject)' "prod-claim/$v-1") != *' web '* ]]
 echo 'PASS 默认关闭、双附件来源、篡改、互斥、双端核验回退、缓存失效、前端之后整包回执'
