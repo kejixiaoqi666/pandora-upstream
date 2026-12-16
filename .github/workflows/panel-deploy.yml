@@ -369,7 +369,21 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx
           nginx -v
       - name: Render the panel site and probe API paths with no backend
-        run: sudo -n bash nginx-error-pages_real_test.sh
+        run: |
+          # 每次都复现 runner 的 outbound-proxy 占用 443；已有监听就保留，不碰宿主代理。
+          sudo -n python3 - <<'PY'
+          import errno, socket, subprocess
+
+          try:
+              listener = socket.create_server(('127.0.0.2', 443))
+          except OSError as exc:
+              if exc.errno != errno.EADDRINUSE:
+                  raise
+              print('宿主 127.0.0.2:443 已被占用', flush=True)
+          else:
+              print('模拟代理持续监听宿主 127.0.0.2:443', flush=True)
+          subprocess.run(['unshare', '--net', 'bash', 'nginx-error-pages_real_test.sh'], check=True)
+          PY
       - name: Print nginx diagnostics on failure
         if: failure()
         run: |
