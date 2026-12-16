@@ -19,7 +19,9 @@ export -f gh
 export change=. proof
 check() { bash .github/scripts/release-proof.sh "$1"; }
 [[ $(check "$proof") == "$binary" ]]
-for artifacts in '.artifacts += .artifacts' '.artifacts[0].expired=true' '.artifacts[0].name+="x"'; do
+inflight='.artifacts[0].name |= sub("^rollback-"; "rollback-inflight-")'
+[[ $(artifacts="$inflight" check "$proof") == "$binary" ]]
+for artifacts in '.artifacts += .artifacts' ".artifacts += .artifacts | $inflight" '.artifacts[0].expired=true' '.artifacts[0].name+="x"'; do
   if export artifacts && check "$proof"; then exit 1; fi
 done
 unset artifacts

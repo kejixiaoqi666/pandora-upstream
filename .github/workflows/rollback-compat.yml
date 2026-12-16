@@ -19,10 +19,8 @@ on:
       - "panel/deploy/configure-app-role.sql"
       - "panel/tests/**"
       - "nodeapi/**"
-      - "pdnd/panel/**"
-      - "pdnd/release/nodesim/**"
-      - "pdnd/go.mod"
-      - "pdnd/go.sum"
+      - "pdnd/**"
+      - "go.work*"
       - ".github/scripts/rollback-compat.sh"
       - ".github/scripts/release-rollback*.sh"
       - ".agents/skills/release/release.sh"
@@ -66,9 +64,16 @@ defaults:
 jobs:
   candidate:
     if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      attestations: read
+    # 只有预测允许失败。实际程序仍是必跑闸，两路各用自己的 runner、端口和证明。
+    continue-on-error: ${{ matrix.mode == 'inflight' }}
     strategy:
+      fail-fast: false
       matrix:
         arch: [amd64, arm64]
+        mode: [candidate, inflight]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 90
     steps:
@@ -81,7 +86,9 @@ jobs:
           go-version-file: panel/go.mod
           cache: false
       - run: bash .github/scripts/release-proof_test.sh
+        if: matrix.mode == 'candidate'
       - run: bash .github/scripts/release-rollback_test.sh
+        if: matrix.mode == 'candidate'
         env:
           ARCH: ${{ matrix.arch }}
       - name: Test the previous binary
@@ -90,18 +97,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ARCH: ${{ matrix.arch }}
           ROLLBACK_COMPAT_LOGS: ${{ runner.temp }}/rollback-compat-logs
-        run: bash .github/scripts/release-rollback.sh candidate
+        run: bash .github/scripts/release-rollback.sh ${{ matrix.mode }}
       - uses: actions/upload-artifact@v7
-        if: steps.check.outputs.proof != ''
+        if: steps.check.outcome == 'success' && steps.check.outputs.proof != ''
         with:
-          name: rollback-${{ github.run_attempt }}-${{ steps.check.outputs.proof }}
+          name: rollback-${{ matrix.mode == 'inflight' && 'inflight-' || '' }}${{ github.run_attempt }}-${{ steps.check.outputs.proof }}
           path: ${{ runner.temp }}/rollback-compat.env
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: rollback-compat-logs-${{ matrix.arch }}
+          name: rollback-compat-logs-${{ matrix.arch }}-${{ matrix.mode }}
           path: ${{ runner.temp }}/rollback-compat-logs
           if-no-files-found: ignore
           retention-days: 14
