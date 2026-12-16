@@ -593,6 +593,7 @@ empty_queue
 rs follow "$parent"
 rs follow "$agent"
 rs follow "$agent"
+[ "$(rs panel-status "$agent")" = 'node-only - - - - -' ]
 rs pending | grep -Fx "x10 ${parent:0:12} panel missing $(T a1)"
 rs verified "$parent" panel x10 no-traffic "$(T a1)" 等依赖
 rs after "$parent" panel "$dep" panel
@@ -667,6 +668,8 @@ ledger() { rs panel-receipts | grep -F " ${task:0:12} "; }
 git tag -am 'panel-pull-v1 test/pandora x12 x13' prod-claim/x13-1 x13
 git push -q origin prod-claim/x13-1
 before=$(git ls-remote --refs origin)
+status_of_task() { rs panel-status "${task:0:12}"; }
+[ "$(status_of_task)" = "waiting x13 missing - $(T e9) follow" ]
 [ "$(ledger)" = "x13 ${task:0:12} unknown missing pending" ]
 [ "$(ledger)" = "x13 ${task:0:12} unknown missing pending" ]
 empty_queue
@@ -684,8 +687,10 @@ if rs verified "$task" panel x13 no-traffic "$(T e9)" 迟到的无样本; then e
 [ "$(ledger)" = "x13 ${task:0:12} online received ok" ]
 [ -z "$(rs samples)" ]
 git tag prod-failed/x13 x13; git push -q origin prod-failed/x13
+[ "$(status_of_task)" = "failed x13 missing - $(T e9) follow" ]
 [ "$(ledger)" = "x13 ${task:0:12} failed invalid pending" ]
 git tag x14; git tag -am ok prod/x14 x14; git push -q origin x14 prod/x14
+[ "$(status_of_task)" = "online x14 missing - $(T e9) follow" ]
 [ "$(ledger)" = "x14 ${task:0:12} online missing pending" ]
 git tag x15; git tag -am ok prod/x15 x15; git push -q origin x15 prod/x15
 rs verified "$task" panel x15 no-traffic "$(T e9)" 仍缺样本 sample <<<task:notify:scan
@@ -703,4 +708,18 @@ git push -q origin "$stale"
 [ "$(rs samples)" = "$row" ]
 [ "$(ledger)" = "x15 ${task:0:12} online received no-traffic" ]
 echo 'PASS 归档后重建，交接不算上线，回执不算通过，拒绝旧负责人，回滚撤销通过'
+[ "$(status_of_task)" = "online x15 no-traffic x15 $(T e9) follow" ]
+note=$(cm note docs/test.md)
+mixed=$(cm mixed nodeapi/message.proto "$(T a1)")
+if rs panel-status "$mixed"; then exit 1; fi
+git push -q origin dev
+[ "$(rs panel-status "$note")" = 'no-release - - - - -' ]
+[ "$(rs panel-status "$mixed")" = "waiting - missing - $(T a1) untracked" ]
+rs follow "$mixed"
+git tag x16; git tag prod-guard/x16; git push -q origin x16 prod-guard/x16
+rs verified "$mixed" panel x16 ok "$(T a1)" 真实样本
+[ "$(rs panel-status "$mixed")" = "online x16 ok x16 $(T a1) follow" ]
+git tag x17; git tag prod/x17; git push -q origin x17 prod/x17
+[ "$(rs panel-status "$mixed")" = "online x17 ok x16 $(T a1) follow" ]
+echo 'PASS 按提交查远端面板状态，区分实际候选与核验版本、节点和无需发布'
 exit "$FAILED"

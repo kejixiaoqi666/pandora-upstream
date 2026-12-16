@@ -1,6 +1,6 @@
 ---
 name: verify
-description: pandora 改完代码后本地跑什么、合进 dev 后等哪个 CI 结论才算完成、每个 CI job 管什么。改了面板、迁移、前端、pdnd、proto、部署脚本或 workflow，要验证、推送、等 CI 时使用；CI 红了用 ci-triage。
+description: pandora 本地检查、合入前真环境验收、CI 订阅与原线程跟踪面板上线。验证或推送面板、迁移、前端、pdnd、proto、部署脚本或 workflow，收到 CI 结果、面板跟踪日程或生产核验任务时使用；CI 红了用 ci-triage。
 ---
 
 # 验证 pandora 的改动
@@ -77,6 +77,12 @@ orb 里不跑的：
 - 部署脚本里 `db-roles_pg18_test.sh`、`redis-hardening_versions_docker_test.sh`、`backup-provenance_mock_test.sh`（要 root）、`nginx-error-pages_real_test.sh`（要 root 与系统 nginx）在 GitHub 的 `panel-deploy.yml` 跑。
 - `-race` 全量、ARM64、真机客户端互通。
 
+## 合入前的真环境验收
+
+面板行为变更在合进 dev 前，用 dev-server 起本次代码的真面板、worker、PG 和 Redis。页面按 flow-walk 从真实入口操作，接口或任务从请求或入队跑到最终可见结果。用种子数据跑成功路径和一条应拒绝或失败的路径，核对响应、落库和副作用（例如支付后订阅到账，重复回调不多记账）。修缺陷用同一触发条件对比修前修后。迁移另按 new-migration 往返，订阅按 subscription-e2e 真连。
+
+在原线程留提交、场景、预期、实测数字和脱敏证据（截图、请求与日志、只读查库结果或 CI run），写明生产能只读观察的成功条件。假后端、单测或服务启动不能代替业务验收。本地跑不了就先开草稿 PR，核对覆盖这个场景的真实 CI 结果；仍缺证据就报阻塞，不合入。纯说明、测试与工具改动跑对应检查，不造业务场景。
+
 ## 从工作分支到 dev
 
 ```bash
@@ -111,13 +117,24 @@ CI 只以 GitHub Actions 为准。
 
 后续修复合进 dev 后，修复线程为已登记的原任务跑 `release.sh after <原提交> <原对象> <修复提交> <修复对象>`（对象是 `panel` 或 `pdnd`）。把原提交和对象交给专项线程，登记失败时直接联系原跟进线程，不许静默放下。各项修复都有有效 `ok` 后，按 release skill「异步接手」恢复原任务；修复通过本身不能证明原任务通过。节点停轮时也看该节。
 
-`dev` 绿了以后线程不结束，也不轮询：
+### 原线程主动跟面板（xiaobai 12-16 定）
 
-- 推进 `dev` 后、结束这一轮之前，先用 `amp.create_github_subscription` 订阅这次推送提交的 CI（`filter_kind: 'ci'`，`automatic: true`，`branch: 'dev'`，`commit_sha` 填推上去的提交；用户 12-11 定：推完就结束这一轮的线程常忘了回来开发版运行）。CI 结果回到线程时：全绿就照第 0 步，红了就按 ci-triage 修（往前加提交、再推、再订阅新提交）。release skill「兜底」里的每小时检查与 08:21 定时照旧保留，接住订阅漏掉的。
+0. `dev` CI 绿后从最新 `origin/dev` 取 `release.sh`，跑 `auto`。退出码 0 由 GitHub Actions 发，3 按 release skill「开一次发版运行」判断是否另开发版运行。两种都立即执行第 1 步。业务验收不挡下一版。
+1. 每次醒来刷新脚本，对本线程每个到期提交跑 `bash .agents/skills/release/release.sh panel-status <SHA>`（用最新 `origin/dev` 的脚本，传合入后的 SHA）。升级通知只触发提前查，不能代替查询。退出 0 输出 `状态 版本 核验结果 核验版本 负责人 登记`，缺项 `-`，非零是查询失败。按下列规则分别处理：
 
-0. 发版（用户 2026-12-10 定，仿 Amp「main 绿了就部署」；12-11 定改由 GitHub Actions 发）：这次推送的 CI 全绿后先跑 `git fetch -q origin --tags && git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh && bash /tmp/release.sh auto`。退出码 0（自动发版开着）就什么都不做：`auto-release.yml` 在 CI 跑完时自己 `plan`、`ship`、交升级。退出码 3（关着）就照 release skill「发版运行」里的「开一次发版运行」做：先只读地跑一次 `plan`，有可发的、没有别的运行在发这一版，才开一个 fresh 的 Sonnet 线程，不等它；夜里照常开，留不留到早上由 `plan` 的退出码 5 定。只改说明、skill、测试的 `plan` 判不出 Release，就不开；连着几次合并由 `plan` 合成一版。
-1. 停着等：开完（或判出不用开）后结束这一轮，不归档、也不 snooze 本线程（根 AGENTS.md「常驻任务与自动化」第 4 条）。修 CI 的线程、报错修复线程同样。升级线程把含这次提交的版本升上生产后，会按提交登记的跟进线程（release skill「核验结果」的 `track/`，没登记就是提交里的 `Amp-Thread-ID` 尾注）给本线程发消息「已在生产 vX」，回滚另行通知。面板上线只说明节点候选包到了面板机。开发线程核面板这一侧，节点留给当次发布线程按 release 第 4 节统一核验，开发线程不用等待节点发布。
-2. 收到消息后先按改动匹配核验方法（xiaobai 12-12 定：发布成功和业务核验成功分开，程序起来只说明部署完成，验证了这次改动的业务效果才算完成）：`git fetch -q origin --tags && git show origin/dev:.agents/skills/verify/verify-release.sh > /tmp/verify-release.sh && bash /tmp/verify-release.sh <提交> --since <生效时间>`（生效时间看 check.sh「版本与对照窗口」一节，不给就按现在算）。它打印这个提交要核的对象（`panel`、`pdnd`）与含它的生产版本、改动类型与每类要拿到的证据（下面「核验方法」）、改到的模块里的定时任务和生效后第一次执行的时间、登记的验收条件、交给 check.sh 的参数 `args`，以及最慢的任务跑完以后的 `not-before`。
+   - `no-release` 无需上线；`node-only` 只交节点发布线程按 release 第 4 节核验。混合提交本线程只跟 panel，节点候选包到面板机不算节点生效。
+   - 面板负责人已变就交接并移除本项。新任务显示 `untracked` 或缺负责人，先核对尾注和 `track`，按归属补 `follow` 或登记接手，不能把无人跟进当完成。
+   - `waiting` 还没上线（出包、交接、认领均不算），15 分钟后查。查询失败也重查。自 CI 绿起最多 2 小时，重复事件不重置；到限、发布暂停或冻结、日程创建失败时，查 release 兜底和 `release.sh pending`，报明卡点、负责人和恢复条件，交给发布巡检与漏验接手，停止续约。`pending` 退出 3 只说明尚无到期待办，不能判通过；接手未落实就通知用户。
+   - `failed` 看 `prod-failed/<版本>` 原因，区分跳过、升级失败和回滚。停掉该版核验，不给失败版写通过。按职责归因，代码问题由原线程修，重上后重新查验；跳过或被替代的跟实际接替版，沿用原等待上限。
+   - `online` 给出含提交且未回滚的最新标签和有效 `checked` 结果。`missing` 立即做第 2 步，不等 `pending`。已有结果按第 4 步继续，不因重复消息重做 `ok` 或重启无样本次数；`pending` 指明本线程的 `resume-*` 时按 release「异步接手」复核。
+
+本节所有定时复查先加载 building-schedules。同线程只保留一条「面板跟踪」一次性日程（`run_mode: existing`）。先查已有日程，按 SHA 合并未完项，保留各自阶段、首次绿灯时间、截止时间、复查次数、验收条件和下次时间，按最早到期项设或更新。醒来只处理到期项，再为余项设下一次；空了取消本日程，不碰其他日程。每轮报未完项和下次时间，不在 shell 等，不另开跟踪线程。
+
+### 上线后只读验收
+
+2. 用 prod-ops 的 `connect.sh ro` 和下方 `check.sh`（先不带参数）读实际运行版本、生效时间和数据库迁移号。确认运行版与查询一致，`git merge-base --is-ancestor <提交> refs/tags/<运行版>` 成功，改动未被撤销；把数据库迁移号与该标签 `panel/db/migrations/` 的最大 SQL 版本号核对，涉及迁移还要核对目标迁移和业务数据效果。换版就刷新重查，不拿旧窗口作证。读不到按采集失败处理，确有不符先查异常，不记通过。
+
+   用 `git show origin/dev:.agents/skills/verify/verify-release.sh > .amp/in/orb-backup/verify-release.sh`（先建目录），跑 `bash .amp/in/orb-backup/verify-release.sh <提交> --since <实际生效时间>`。对照「核验方法」、`验收` 和合入前场景，逐类取证。`not-before` 是最慢任务预计跑完的时间。
 3. 用巡检只读账号跑 check.sh，带上 `args` 那一行（下面代码块第一条；连法照 prod-ops skill「连上」「看」两节，只用只读的那一路，不加载 root 的钥匙）。它每项给出正常、异常、采集失败、无样本，统计按版本生效时间切开、和紧挨着的等长一段比（不用笼统的最近 24 小时），最后一行 `结论 …`，退出码 0 正常、1 异常、2 采集失败、3 只差样本。check.sh 之外的证据（证据行里写的：探测站真连、只读查订单与账本、agent-browser 点页面、节点轮次指标）自己补齐。红线照 prod-ops：只读，不把主机地址、IP、邮箱、令牌贴进回复。
 4. 按下表定一个结果、记下来，只有 `ok` 算核验通过：
 
@@ -136,7 +153,7 @@ CI 只以 GitHub Actions 为准。
    bash .agents/skills/prod-ops/deploy.sh fault <故障版本> '<一行原因>'          # 只在运维项目的一次性线程里跑
    ```
 
-   从 `origin/dev` 取最新脚本（`git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh`），每个提交、每个对象分别跑 `bash /tmp/release.sh verified <提交> <panel|pdnd> <生效版本> <结果> <本线程> '<一句结论与数字>'`。漏检和异常走 release skill「核验结果」。
+   写回前重查 `panel-status` 和实际版本，换版、回滚或换负责人回第 1 步。开发线程只读生产，不下单、支付、发起写请求或造样本。承重改动和报错修复首次正常后，生效满一小时再查一次才记 `ok`。每个提交用最新脚本跑 `release.sh verified <提交> panel <实际版本> <结果> <本线程> '<脱敏结论与数字>'`。漏检和异常走 release skill「核验结果」。
 
    **等样本唤醒**：已 `follow` 的新任务只缺一次可识别的成功样本时，给上面的 `no-traffic` 命令末尾加 `sample`，从标准输入传一行 `task:<任务类型>`、`route:<大写方法>:<日志路由模板>` 或 `node:<去协议前缀的线路名>`。只选能直接复核目标的条件，不传请求参数、令牌、用户信息或敏感名称，公开摘要可被猜测。输出 `wait-sample` 就停，不设日程。收到 `sample.<编号>` 先用最新 `release.sh samples <编号>` 确认仍由自己跟进，再从第 2 步核实。新结论替换这次等待。若这个条件命中后仍不足以判断，不再重复登记相同条件。
 
@@ -159,8 +176,6 @@ verify-release.sh 按改到的路径判类型（一个提交可以有几类，�
 | 性能 | 提交标题是 `perf` | 同等请求量下改到的接口平均耗时、错误率达到提交说明里的预期 |
 
 验收条件登记在两处，verify-release.sh 都读：提交说明的尾注 `Accept: <原触发条件> → <修好后的预期>`（自己开发的缺陷修复写上），与 `track/` 标签说明里以「验收：」开头的行（外部 PR 合并时由 pr-intake 登记）。
-
-升级失败、被回滚时流水线同样发消息给本线程，这时照第 4 步 `minor-bug` 处理（被回滚的那一版不用再记结果）。
 
 ## 提交说明与 PR 描述
 

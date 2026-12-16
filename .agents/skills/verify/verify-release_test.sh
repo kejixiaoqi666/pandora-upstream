@@ -67,4 +67,7 @@ mkdir -p .agents/skills/prod-ops
 touch .agents/skills/prod-ops/node-round.sh
 git add .agents; git commit -qm round
 check e.轮次脚本随面板核验 "$(bash "$VR" HEAD)" '对象 panel 还没上'
+git tag prod/v1; git tag prod/v2; git tag prod-failed/v2; git tag node/v2
+check f.面板回滚不影响节点 "$(bash "$VR" "$FIX")" '对象 panel v1'
+check g.节点独立 "$(bash "$VR" "$PD")" '对象 pdnd v2'
 exit "$FAILED"

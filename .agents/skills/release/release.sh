@@ -40,6 +40,7 @@
 #   release.sh owners <旧> <新> [pdnd]  只读。同一区间逐个提交「<提交前 12 位> <跟进线程>」，改了发布包却没有线程的写 -。
 #   release.sh unverified         只读。面板或节点上生效超过 2 小时、需要接手的提交与对象（排除 ok 和 no-traffic），
 #                                 每行「<生效版本> <提交> <panel|pdnd> <missing 或最后的结果> <线程>」；有退出码 0，没有 3，出错 1。
+#   release.sh panel-status <提交>  只读：状态 版本 核验结果 核验版本 负责人 登记，缺项 -；详见 verify。
 #   release.sh track <提交> <线程> <原因>     登记跟进线程：推 track/<提交前 12 位>/<线程>（合并外部 PR、接手时用）。
 #   release.sh verified <提交> <panel|pdnd> <生效版本> <结果> <线程> <说明>  记一条核验结果：
 #                                 推 checked/<提交前 12 位>/<对象>/<版本>/<序号>-<结果>（结果见 CHECK_RESULTS，只有 ok 算通过）。
@@ -855,6 +856,43 @@ sample_waits() {
 
 # 每条面板跟进只显示一次，版本取实际核验版本，未核验时取首次有效上线。
 # 交接与认领不足以证明上线。待样本单列，不占漏回执队列，也不随原线程消失。
+panel_versions() {
+  awk -F/ '$1=="prod-failed" {bad[$2]=1} $1=="prod" || $1=="prod-guard" {seen[$2]=1}
+    END {for (v in seen) if (!bad[v]) print v}' | sort -V
+}
+
+panel_status() {
+  local c objects tags failed v owner state last registration=untracked
+  [ $# = 1 ] && [[ $1 =~ ^[0-9a-f]{7,40}$ ]] || die '用法：panel-status <dev 提交 SHA>'
+  c=$(delivery_commit "$1")
+  objects=$(objects_of "$c")
+  if [ -z "$objects" ]; then echo 'no-release - - - - -'; return; fi
+  if [ "$objects" = pdnd ]; then echo 'node-only - - - - -'; return; fi
+  read_snapshot
+  if grep -Fxq "follow/${c:0:12}" <<<"$delivery_refs"; then
+    [ "$(git rev-parse "refs/tags/follow/${c:0:12}^{commit}")" = "$c" ] || die '跟进记录无效'
+    registration=follow
+  fi
+  tags=$(git tag --contains "$c" -l 'prod/*' 'prod-start/*' 'prod-failed/*' 'prod-guard/*')
+  owner=$(verification_owner "$c" panel -)
+  v=$(panel_versions <<<"$tags" | tail -1)
+  if [ -z "$v" ]; then
+    v=$(awk -F/ 'NF==2 {print $2}' <<<"$tags" | sort -V | tail -1)
+    state=waiting
+    if grep -Fxq "prod-failed/$v" <<<"$tags"; then state=failed; fi
+    echo "$state ${v:--} missing - ${owner:--} $registration"
+    return
+  fi
+  failed=$(git tag -l 'prod-failed/*')
+  state=$(check_state "$c" panel with-version)
+  last=${state#* }; state=${state%% *}
+  if [ -z "$state" ]; then last=-
+  else
+    [[ $state =~ ^($CHECK_RESULTS)$ ]] && grep -Fxq -e "prod/$last" -e "prod-guard/$last" <<<"$tags" || die '面板回执无效'
+  fi
+  echo "online $v ${state:-missing} $last ${owner:--} $registration"
+}
+
 panel_receipts() {
   local entries tag c short objects tags failed v first last state
   failed=$(git tag -l 'prod-failed/*')
@@ -866,8 +904,7 @@ panel_receipts() {
     objects=$(objects_of "$c")
     grep -Fxq panel <<<"$objects" || continue
     tags=$(git tag --contains "$c" -l 'prod/*' 'prod-start/*' 'prod-failed/*' 'prod-guard/*')
-    first=$(awk -F/ '$1=="prod-failed" {bad[$2]=1} $1=="prod" || $1=="prod-guard" {seen[$2]=1}
-      END {for (v in seen) if (!bad[v]) print v}' <<<"$tags" | sort -V | sed -n '1p')
+    first=$(panel_versions <<<"$tags" | sed -n '1p')
     if [ -z "$first" ]; then
       v=$(awk -F/ 'NF==2 {print $2}' <<<"$tags" | sort -V | tail -1)
       [[ ${v:--} =~ ^([a-zA-Z0-9.]{1,40}|-)$ ]] || die '交接版本无效'
@@ -961,6 +998,7 @@ delivery() {
   local cmd=$1 c short dep tag rollbacks n jobs
   shopt -s inherit_errexit
   shift; fetch
+  if [ "$cmd" = panel-status ]; then panel_status "$@"; return; fi
   case "$cmd" in panel-receipts|pending|samples) read_snapshot ;; *) delivery_snapshot ;; esac
   if [ "$cmd" = panel-receipts ]; then panel_receipts; return; fi
   if [ "$cmd" = samples ]; then
@@ -1004,7 +1042,7 @@ delivery() {
 case "${1:-}" in night | quiet | production-base) ;; *) init_repo ;; esac
 case "${1:-}" in
   production-base) production_base ;;
-  follow|after|partial|pending|samples|panel-receipts) delivery "$@" ;;
+  follow|after|partial|pending|samples|panel-receipts|panel-status) delivery "$@" ;;
   plan) shift; plan "$@" ;;
   version)
     [ $# -eq 2 ] || die "用法：release.sh version <提交>"

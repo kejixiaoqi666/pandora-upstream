@@ -38,10 +38,11 @@ has() { local p; for p in "${FILES[@]}"; do [[ "$p" == $1 ]] && return 0; done; 
 # 含这个提交的版本：<标签前缀…>，最早的在前
 versions_with() {
   local t v
-  for t in $(git tag -l "$@" --sort=creatordate); do
+  for t in $(git tag --contains "$C" -l "$@"); do
     v="${t#*/}"
-    git merge-base --is-ancestor "$C" "refs/tags/$t^{commit}" 2>/dev/null && echo "$v"
-  done | awk '!seen[$0]++'
+    if [[ $t != node/* ]] && git show-ref --verify --quiet "refs/tags/prod-failed/$v"; then continue; fi
+    echo "$v"
+  done | sort -uV
 }
 objects=()
 if has 'pdnd/*' || has 'nodeapi/*'; then objects+=(pdnd); fi
