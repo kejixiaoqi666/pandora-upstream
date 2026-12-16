@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export GITHUB_REPOSITORY=example/panel GITHUB_SHA=$(git rev-parse HEAD)
-proof=amd64-v1.2.3-$(printf a%.0s {1..64})
+base=$(printf b%.0s {1..40})
+proof=amd64-v1.2.3-$base-$(printf a%.0s {1..64})
 gh() {
   case "$2" in
     */workflows/rollback-compat.yml/runs\?*)
@@ -17,7 +18,7 @@ export -f gh
 export change=. proof
 check() { bash .github/scripts/release-proof.sh "$1"; }
 check "$proof"
-for wrong in "${proof/amd64/arm64}" "${proof/v1/v2}" "${proof%?}b"; do
+for wrong in "${proof/amd64/arm64}" "${proof/v1/v2}" "${proof/$base/c${base:1}}" "${proof%?}b"; do
   if check "$wrong"; then exit 1; fi
 done
 for change in '.head_sha="old"' '.head_branch="main"' '.event="pull_request"' '.head_repository.full_name="fork/panel"' '.run_attempt=3' '.conclusion="failure"' '.status="in_progress"'; do
