@@ -494,7 +494,15 @@ continuous_release() (
   done
   run pause set T-x 暂停; day 22:00; ticks 2
   [ ! -f "$G/round.env" ] || fail '暂停期间不能开补升'
+  if [ "$count" = 10 ]; then
+    jq '.servers[0].avail="deferred"' "$W/fleet/state.json" >"$W/s"; mv "$W/s" "$W/fleet/state.json"
+  fi
   run pause clear; ticks 8
+  if [ "$count" = 10 ]; then
+    jq -e '.servers[0].ver=="v8" and all(.servers[1:][]; .ver=="v18")' "$W/fleet/state.json" >/dev/null || fail '忙碌机器应暂缓，但不阻塞其他机器'
+    jq '.servers[0].avail="available"' "$W/fleet/state.json" >"$W/s"; mv "$W/s" "$W/fleet/state.json"
+    ticks 8
+  fi
   jq -e --arg v "v$((8+count))" 'all(.servers[]; .ver==$v)' "$W/fleet/state.json" >/dev/null || fail '到期后没有追到最终版本'
   ids=$(awk '{for(i=2;i<=NF;i++) print $i}' "$W/fleet/events")
   echo "连续发布 ${1:-立即}：下发 $(wc -l <<<"$ids") 次，试点 $(grep -cx "$B" <<<"$ids") 次，最终版本 $(jq -r '[.servers[].ver]|join(",")' "$W/fleet/state.json")"
