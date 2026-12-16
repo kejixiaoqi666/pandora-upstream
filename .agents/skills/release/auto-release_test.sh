@@ -29,6 +29,30 @@ require '.jobs.switch.if | (contains("Panel receipt") and contains("main") and c
 require '.jobs.receipt.permissions.actions == "write" and .jobs.release.permissions.actions == "read"'
 [[ $hook_if == *"vars.PANEL_PULL != 'on'"* ]] || exit 1
 
+# 19:29:08 排队、19:29:28 收件。用真实步骤验证重算会发，新触发不重复发。
+step "release.sh plan, ship" run >"$W/plan.sh" || exit 2
+(
+  set -e
+  cd "$W"
+  mkdir -p .agents/skills/release
+  cat >.agents/skills/release/release.sh <<'STUB'
+case $1 in
+  plan)
+    if [[ ! -f received ]]; then echo '已排队：v1.2.3 还在路上'; exit 4; fi
+    [[ ! -f shipped ]] || exit 3
+    echo 'ship testsha v1.2.4' ;;
+  ship) echo "$2 $3" >>shipped; echo 'version v1.2.4' ;;
+esac
+STUB
+  export GITHUB_STEP_SUMMARY=$W/summary
+  bash -eo pipefail plan.sh
+  grep -q 'v1.2.3' summary && [[ ! -e shipped ]] || exit 1
+  touch received
+  bash -eo pipefail plan.sh
+  bash -eo pipefail plan.sh
+  [[ $(cat shipped) == 'testsha v1.2.4' ]]
+) || { echo 'FAIL 排队后收件重算'; exit 1; }
+
 # 交接 webhook：本机 HTTP 服务，每个请求的头与体各存一份，回 200
 mkdir -p "$W/req"
 python3 -I -c '
