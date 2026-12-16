@@ -23,14 +23,22 @@ verified_download() {
     --source-ref "refs/tags/$v" --source-digest "$sha" --deny-self-hosted-runners
 }
 manifest() {
-  verified_download "$1.manifest.sha256" >&2
+  if [[ $1 == "$panel" ]]; then
+    # 新旧整包都有总清单的来源证明，旧版未给子清单单独出证明。
+    verified_download SHA256SUMS >&2
+    gh release download "$v" -p "$1.manifest.sha256" -D "$tmp"
+    (cd "$tmp" && sha256sum -- "$1.manifest.sha256") | grep -Fx -f - "$tmp/SHA256SUMS" >&2
+  else
+    verified_download "$1.manifest.sha256" >&2
+  fi
   local line
   IFS= read -r line <"$tmp/$1.manifest.sha256"
   [[ $line =~ ^([a-f0-9]{64})'  SHA256SUMS'$ ]]
   echo "${BASH_REMATCH[1]}"
 }
 shopt -s inherit_errexit
-sum=$(manifest "$asset")
+panel=$asset
+sum=$(manifest "$panel")
 web=''
 base_sha=$(git rev-parse --verify "refs/tags/prod/$base^{commit}")
 [[ $(git rev-parse --verify "refs/tags/$base^{commit}") == "$base_sha" ]]
