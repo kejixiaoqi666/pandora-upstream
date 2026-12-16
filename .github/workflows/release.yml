@@ -113,13 +113,24 @@ jobs:
         with:
           go-version-file: pdnd/go.mod
           cache: false
+      - uses: actions/download-artifact@v8
+        if: needs.reproduce.outputs.reused == 'true'
+        with:
+          name: verified-node-manifest
+          path: ${{ runner.temp }}/pdnd-out/pdnd-dist
       - name: Verify previous signed manifest for unchanged node inputs
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
+          REUSED: ${{ needs.reproduce.outputs.reused }}
           REPRODUCED: ${{ needs.reproduce.outputs.digest }}
         run: |
-          if bash .github/scripts/previous-node.sh "$RUNNER_TEMP/pdnd-out/pdnd-dist" "$REPRODUCED"; then
+          if [[ $REUSED == true ]]; then
+            manifest="$RUNNER_TEMP/pdnd-out/pdnd-dist/pdnd-manifest.json"
+            printf '%s  %s\n' "$REPRODUCED" "$manifest" | sha256sum --strict -c -
+            (cd pdnd && GOFLAGS='' go run -mod=readonly ./release/signmanifest -verify "$manifest.sig" -in "$manifest")
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          elif bash .github/scripts/previous-node.sh "$RUNNER_TEMP/pdnd-out/pdnd-dist" "$REPRODUCED"; then
             echo 'reuse=true' >> "$GITHUB_OUTPUT"
           else
             echo '未取得可信旧清单，重新构建'
@@ -201,12 +212,16 @@ jobs:
         run: bash .github/scripts/release-rollback.sh release
 
   reproduce:
-    name: Reproduce both node binaries
+    name: Verify or reproduce both node binaries
     needs: preflight
+    permissions:
+      contents: read
+      attestations: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
+      reused: ${{ steps.manifest.outputs.reused }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -219,12 +234,26 @@ jobs:
       - run: bash .github/scripts/previous-node_test.sh
       - id: manifest
         run: |
-          bash panel/deploy/build-release.sh "$RUNNER_TEMP/reproduced"
+          if bash .github/scripts/previous-node-binaries.sh "$RUNNER_TEMP/reproduced/pdnd-dist"; then
+            echo 'reused=true' >> "$GITHUB_OUTPUT"
+            echo '复用已验来源及签名的双架构节点程序'
+          else
+            echo '未命中可信节点产物，重新构建双架构'
+            bash panel/deploy/build-release.sh "$RUNNER_TEMP/reproduced"
+          fi
           digest=$(sha256sum "$RUNNER_TEMP/reproduced/pdnd-dist/pdnd-manifest.json" | cut -c1-64)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
         env:
+          GH_TOKEN: ${{ github.token }}
           PANDORA_PDND_ONLY: '1'
           PANDORA_VERSION: ${{ needs.preflight.outputs.version }}
+      - uses: actions/upload-artifact@v7
+        if: steps.manifest.outputs.reused == 'true'
+        with:
+          name: verified-node-manifest
+          path: ${{ runner.temp }}/reproduced/pdnd-dist/pdnd-manifest.json*
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         with:
           name: node-binaries
