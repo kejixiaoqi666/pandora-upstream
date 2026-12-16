@@ -302,8 +302,11 @@ if [ "${PANDORA_PDND_ONLY:-}" = 1 ]; then
 fi
 }
 
-if [[ ${2:-} != --assemble ]]; then build_nodes; fi
-if [[ ${2:-} != --compile ]]; then write_manifest; fi
+case "${2:-}" in
+  --assemble) write_manifest ;;
+  --compile) ;; # 节点复现由独立的纯 Go 任务并行完成
+  '') build_nodes; write_manifest ;;
+esac
 
 # DB-IP 钉的月份（deploy/update-geoip.sh 的 DBIP_MONTH）不能早于构建月的上一个月：下载站只留最近两个月，
 # 再旧的话这份包新装的机器下不到 DB-IP。换钉见 RUNBOOK 第 20 章。PANDORA_BUILD_MONTH 只给桩测试固定「现在」。

@@ -113,13 +113,24 @@ jobs:
         with:
           go-version-file: pdnd/go.mod
           cache: false
+      - name: Verify previous signed manifest for unchanged node inputs
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if bash .github/scripts/previous-node.sh "$RUNNER_TEMP/pdnd-out/pdnd-dist"; then
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '未取得可信旧清单，重新构建'
+          fi
       - name: Build the node binaries and the release manifest
+        if: steps.previous.outputs.reuse != 'true'
         env:
           PANDORA_VERSION: ${{ needs.preflight.outputs.version }}
           PANDORA_PDND_ONLY: '1'
         run: bash panel/deploy/build-release.sh "$RUNNER_TEMP/pdnd-out"
       - name: Sign the release manifest
-        if: needs.preflight.outputs.publish == 'true'
+        if: needs.preflight.outputs.publish == 'true' && steps.previous.outputs.reuse != 'true'
         env:
           PDND_SIGNING_KEY: ${{ secrets.PDND_SIGNING_KEY }}
         working-directory: pdnd
@@ -188,6 +199,32 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: bash .github/scripts/release-rollback.sh release
 
+  reproduce:
+    name: Reproduce both node binaries
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: pdnd/go.mod
+          cache: false
+      - run: bash panel/deploy/build-release.sh "$RUNNER_TEMP/reproduced"
+        env:
+          PANDORA_PDND_ONLY: '1'
+          PANDORA_VERSION: ${{ needs.preflight.outputs.version }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: node-binaries
+          path: ${{ runner.temp }}/reproduced/pdnd-dist/pandora-native-linux-*
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
   compile:
     name: Compile ${{ matrix.arch }}
     needs: preflight
@@ -233,7 +270,7 @@ jobs:
           if-no-files-found: error
   build:
     name: Build release packages
-    needs: [preflight, pdnd, rollback-compat, compile]
+    needs: [preflight, pdnd, reproduce, rollback-compat, compile]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -255,6 +292,10 @@ jobs:
         with:
           name: compiled-arm64
           path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: node-binaries
+          path: ${{ runner.temp }}/dist/pdnd-dist
       - uses: actions/download-artifact@v8
         with:
           name: pdnd-manifest-${{ needs.preflight.outputs.version }}

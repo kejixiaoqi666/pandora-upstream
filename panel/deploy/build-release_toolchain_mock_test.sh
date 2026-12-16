@@ -121,6 +121,8 @@ chmod +x "$T/stub/go" "$T/stub/npm" "$T/stub/tar" "$T/stub/curl"
 DBIP_MONTH="$(sed -n "s/^DBIP_MONTH='\(.*\)'$/\1/p" "$DEPLOY/update-geoip.sh")"
 run_build() {
   local keep_out=0
+  local -a args=()
+  if [ "${1:-}" = --compile ]; then args=(--compile "$2"); shift 2; fi
   if [ "${1:-}" = --keep-out ]; then keep_out=1; shift; fi
   if [ "$keep_out" = 0 ]; then
     rm -rf "$T/out"
@@ -131,7 +133,7 @@ run_build() {
   env PATH="$T/stub:$PATH" FAKE_GO_LOG="$T/go.log" FAKE_CURL_LOG="$T/curl.log" \
     FAKE_GO_ARGS_LOG="$T/goargs.log" \
     PANDORA_BUILD_MONTH="$DBIP_MONTH" PANDORA_VERSION=toolchain-test PANDORA_BUILD_SERIAL=1792540800 PANDORA_COMMIT=0123456789abcdef0123456789abcdef01234567 GOTOOLCHAIN=local "$@" \
-    bash "$T/tree/panel/deploy/build-release.sh" "$T/out" >"$T/stdout" 2>"$T/stderr"
+    bash "$T/tree/panel/deploy/build-release.sh" "$T/out" "${args[@]}" >"$T/stdout" 2>"$T/stderr"
 }
 
 assert_release_tree() {
@@ -288,6 +290,12 @@ printf 'module example.test/panel\ngo 1.26\n' >"$T/tree/panel/go.mod"
 if run_build "${GEOIP_ENV[@]}"; then fail 'go directive without patch was accepted'; fi
 grep -q 'full x.y.z' "$T/stderr" || fail "directive message missing: $(cat "$T/stderr")"
 printf 'module example.test/panel\ngo %s\n' "$PANEL_TC_VERSION" >"$T/tree/panel/go.mod"
+
+for arch in amd64 arm64; do
+  run_build --compile "$arch" "${GEOIP_ENV[@]}" || { cat "$T/stderr" >&2; fail "panel compile failed ($arch)"; }
+  [[ -s $T/out/pandora-panel_toolchain-test_linux_$arch/bin/pandora ]] || fail "missing panel ($arch)"
+  [[ ! -e $T/out/pdnd-dist ]] || fail "panel job also built node ($arch)"
+done
 
 # --- 8. 只构建节点端；带外签名经 PDND_SIGNATURE_DIR 放进包里 ---
 run_build PANDORA_PDND_ONLY=1 || { cat "$T/stderr" >&2; fail 'pdnd-only build failed'; }
