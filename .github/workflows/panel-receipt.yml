@@ -67,7 +67,10 @@ jobs:
               echo '未读到目标签名回执，保留队列，巡检继续查' >&2
               exit "$rc"
             fi
-            sleep "$((remaining < 40 ? remaining : 40))"
+            # 上一版回执或签名尚未就绪（远端返回 1）时尽快再读；连接失败和超时仍退避。
+            interval=40
+            if ((rc == 1)); then interval=15; fi
+            sleep "$((remaining < interval ? remaining : interval))"
           done
       - name: Verify and append
         env:

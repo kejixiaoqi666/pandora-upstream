@@ -63,18 +63,19 @@ RUNNER_TEMP=$w KEY=test KNOWN=test HOST=test@receipt.invalid bash read-step >log
 [[ $rc == 255 ]] && ! grep -Fq receipt.invalid log || { echo 'SSH 失败码丢失或地址泄漏'; exit 1; }
 mkdir mock
 printf '%s\n' 'sleep() { echo "$1" >>ticks; SECONDS=$((SECONDS + $1)); }' >clock
-printf '%s\n' '#!/bin/bash' 'n=$(wc -l <ticks)' '((n)) || exit 255' \
+printf '%s\n' '#!/bin/bash' 'n=$(awk "{s+=\$1} END {print s+0}" ticks)' '((n)) || exit 255' \
   'if ((n < READY)); then echo "old old old v1.2.2"; else cat receipt; fi' >mock/ssh
 chmod +x mock/*
 quick() { PATH="$w/mock:$PATH" READY="$2" TARGET="$1" RUNNER_TEMP=$w KEY=test KNOWN=test HOST=test bash -c 'source clock; source read-step'; }
 : >ticks
-quick "$v" 2
+quick "$v" 42
 cmp receipt result
-[[ $(wc -l <ticks) == 2 ]]
-# 慢升级：前九分钟只有上一版，560 秒时才拿到目标回执。
+[[ $(head -1 ticks) == 40 ]]
+# 慢升级：签名在第 561 秒可读，不能等到第 600 秒才发现。
 : >ticks
-quick "$v" 14
+quick "$v" 561
 cmp receipt result
+awk '{s+=$1} END {print "签名收件时刻（秒）",s; exit !(s>=561 && s<=576)}' ticks
 : >ticks
 reject quick v1.2.4 2
 awk '{s+=$1} END {exit !(s>=1195 && s<=1200)}' ticks
