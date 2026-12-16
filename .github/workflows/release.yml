@@ -97,7 +97,7 @@ jobs:
         run: bash .github/scripts/release-gate.sh "$GITHUB_SHA"
   pdnd:
     name: Build and sign the node binaries
-    needs: preflight
+    needs: [preflight, reproduce]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # 签名私钥只在这个 job 里出现：它只有 Go（不装 npm 依赖，没有第三方安装脚本能读到私钥），
@@ -117,8 +117,9 @@ jobs:
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
+          REPRODUCED: ${{ needs.reproduce.outputs.digest }}
         run: |
-          if bash .github/scripts/previous-node.sh "$RUNNER_TEMP/pdnd-out/pdnd-dist"; then
+          if bash .github/scripts/previous-node.sh "$RUNNER_TEMP/pdnd-out/pdnd-dist" "$REPRODUCED"; then
             echo 'reuse=true' >> "$GITHUB_OUTPUT"
           else
             echo '未取得可信旧清单，重新构建'
@@ -204,6 +205,8 @@ jobs:
     needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -213,7 +216,12 @@ jobs:
         with:
           go-version-file: pdnd/go.mod
           cache: false
-      - run: bash panel/deploy/build-release.sh "$RUNNER_TEMP/reproduced"
+      - run: bash .github/scripts/previous-node_test.sh
+      - id: manifest
+        run: |
+          bash panel/deploy/build-release.sh "$RUNNER_TEMP/reproduced"
+          digest=$(sha256sum "$RUNNER_TEMP/reproduced/pdnd-dist/pdnd-manifest.json" | cut -c1-64)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
         env:
           PANDORA_PDND_ONLY: '1'
           PANDORA_VERSION: ${{ needs.preflight.outputs.version }}
