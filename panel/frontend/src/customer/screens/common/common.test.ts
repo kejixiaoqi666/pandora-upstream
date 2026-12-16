@@ -248,20 +248,22 @@ describe('subscriptions', () => {
     })
 
   it('主卡流量：剩余含送的，订阅套餐的送流量本期有效；一次性不清零', () => {
-    expect(heroTraffic(card())).toMatchObject({ big: { value: '60', unit: 'GB' }, ratio: 0.6, usedPct: 40, scope: '本期剩余', total: '100G', bonus: null, tail: '' })
-    expect(heroTraffic(card({ bonus_bytes: 30 * GIB, traffic_used: 92 * GIB }))).toMatchObject({ big: { value: '38', unit: 'GB' }, total: '130G', bonus: '30G', bonusNote: '本期有效', usedPct: 70 })
+    expect(heroTraffic(card())).toMatchObject({ big: { value: '60', unit: 'GB' }, ratio: 0.6, remainingPct: '60%', scope: '本期剩余流量', total: '100 GB', used: '40 GB', bonus: null, tail: '' })
+    expect(heroTraffic(card({ bonus_bytes: 30 * GIB, traffic_used: 92 * GIB }))).toMatchObject({ big: { value: '38', unit: 'GB' }, total: '130 GB', bonus: '30G', bonusNote: '本期有效', remainingPct: '29%' })
+    expect(heroTraffic(card({ traffic_used: 100 * GIB - 1 }))).toMatchObject({ big: { value: '<1', unit: 'MB' }, remainingPct: '<1%' })
+    expect(heroTraffic(card({ traffic_used: 100 * GIB }))).toMatchObject({ big: { value: '0', unit: 'GB' }, remainingPct: '0%' })
     const once = card({ plan_kind: 'one_time', bonus_bytes: 10 * GIB, traffic_used: 50 * GIB })
-    expect(heroTraffic(once)).toMatchObject({ scope: '剩余', bonus: '10G', bonusNote: '', tail: '不清零，用完为止' })
+    expect(heroTraffic(once)).toMatchObject({ scope: '剩余流量', bonus: '10G', bonusNote: '', tail: '不清零，用完为止' })
     expect(heroTraffic(card({ traffic_limit: null }))).toMatchObject({ big: null, ratio: null, total: null })
   })
 
   it('流量快用完的提示：过 80% 才有；下一期清零早于到期才说到下一期恢复', () => {
     const next = { next_reset_at: '2026-10-05T12:00:00Z' }
     expect(lowTip(card({ traffic_used: 79 * GIB, ...next }), NOW)).toBeNull()
-    expect(lowTip(card({ traffic_used: 85 * GIB, ...next }), NOW)).toEqual({ title: '流量快用完了', text: '本期已用 85%，用完会停，到下一期恢复' })
-    expect(lowTip(card({ traffic_used: 85 * GIB, next_reset_at: '2026-11-05T12:00:00Z' }), NOW)?.text).toBe('本期已用 85%，用完会停，续上后恢复')
-    expect(lowTip(card({ traffic_used: 100 * GIB, ...next }), NOW)).toEqual({ title: '流量用完了', text: '节点已经停了，到下一期恢复' })
-    expect(lowTip(card({ traffic_used: 90 * GIB, plan_kind: 'one_time', ...next }), NOW)?.text).toBe('已用 90%，用完会停')
+    expect(lowTip(card({ traffic_used: 85 * GIB, ...next }), NOW)).toEqual({ title: '流量快用完了', text: '用完后节点会暂停，到下一期恢复' })
+    expect(lowTip(card({ traffic_used: 85 * GIB, next_reset_at: '2026-11-05T12:00:00Z' }), NOW)?.text).toBe('用完后节点会暂停，续上后恢复')
+    expect(lowTip(card({ traffic_used: 100 * GIB, ...next }), NOW)).toEqual({ title: '本期流量已用完', text: '节点已经停了，到下一期恢复' })
+    expect(lowTip(card({ traffic_used: 90 * GIB, plan_kind: 'one_time', ...next }), NOW)?.text).toBe('用完后节点会暂停')
   })
 
   it('主卡文字：眉标、灰字行、续费按钮带价只在那档还在卖时', () => {

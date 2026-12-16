@@ -33,11 +33,10 @@ test('D：一次性新购、叠加、换成按时间的套餐', async ({ browser
     const lines = await happened(page)
     await backToSubs(page)
     const c = card(page, once.name)
-    // 主卡：大数字是剩余，下面一行「剩余 · 共 20G，不清零，用完为止」，进度条满格
-    await expect(c).toContainText('剩余 · 共 20G')
+    await expect(c).toContainText(/剩余流量\s*20\s*GB\s*剩余 100%\s*已用 0 GB\s*共 20 GB\s*不清零，用完为止/)
     await expect(c.getByRole('progressbar', { name: '剩余流量' })).toHaveAttribute('aria-valuenow', '100')
     tail = await tailOf(c)
-    return `确认页有效期「${validity}」「要付 ¥5.00」；${paid}；完成页「${lines[0]}」；卡片「剩余 · 共 20G」····${tail}`
+    return `确认页有效期「${validity}」「要付 ¥5.00」；${paid}；完成页「${lines[0]}」；卡片「共 20 GB」····${tail}`
   })
 
   await step(page, 'D2', async () => {
@@ -63,9 +62,9 @@ test('D：一次性新购、叠加、换成按时间的套餐', async ({ browser
     expect(lines[0]).toContain('总流量加上 20G')
     await backToSubs(page)
     const c = card(page, once.name)
-    await expect(c).toContainText('剩余 · 共 40G')
+    await expect(c).toContainText(/剩余流量\s*40\s*GB\s*剩余 100%\s*已用 0 GB\s*共 40 GB/)
     expect(await tailOf(c), '叠加链接不变').toBe(tail)
-    return `选项 ${options.map((o) => `「${o}」`).join('')} 不预选；选叠加后「${traffic}」；${paid}；完成页「${lines[0]}」；卡片「剩余 · 共 40G」，链接 ····${tail} 不变`
+    return `选项 ${options.map((o) => `「${o}」`).join('')} 不预选；选叠加后「${traffic}」；${paid}；完成页「${lines[0]}」；卡片「共 40 GB」，链接 ····${tail} 不变`
   })
 
   await step(page, 'D3', async () => {

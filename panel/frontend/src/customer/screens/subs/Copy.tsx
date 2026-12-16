@@ -110,31 +110,30 @@ export function Copy(props: {
             const t = heroTraffic(sub)
             return (
               <>
-                {t.big ? (
-                  <BigNumber size="lg" className={cx(css.big, isLow(sub) && css.bigLow)} value={t.big.value} unit={t.big.unit} />
+                {t.big && t.ratio !== null ? (
+                  <>
+                    <Meta className={css.big}><b>{t.scope}</b></Meta>
+                    <div className={css.trafficRow}>
+                      <BigNumber size="lg" className={cx(isLow(sub) && css.bigLow)} value={t.big.value} unit={t.big.unit} />
+                      <Meta>剩余 {t.remainingPct}</Meta>
+                    </div>
+                    <Bar value={t.ratio} low={isLow(sub)} label="剩余流量" />
+                    <Meta className={cx(css.trafficRow, css.scope)}>
+                      <span>已用 {t.used}</span>
+                      <span>共 {t.total}</span>
+                    </Meta>
+                    {(t.bonus || t.tail) && (
+                      <Meta className={css.scope}>
+                        {t.bonus && <>含送的 <b>{t.bonus}</b>，{t.bonusNote}</>}
+                        {t.tail}
+                      </Meta>
+                    )}
+                  </>
                 ) : (
-                  <BigNumber size="lg" className={css.big} value="不限" unit="流量" />
-                )}
-                <Meta className={css.scope}>
-                  {t.total !== null ? (
-                    <>
-                      {t.scope} · 共 <b>{t.total}</b>
-                      {t.bonus !== null && (
-                        <>
-                          ，含送的 <b>{t.bonus}</b>
-                        </>
-                      )}
-                      {t.bonusNote !== '' && <>，{t.bonusNote}</>}
-                      {t.tail !== '' && <>，{t.tail}</>}
-                    </>
-                  ) : sub.plan_kind === 'subscription' ? (
-                    '每期不限流量'
-                  ) : (
-                    '不限流量，不清零'
-                  )}
-                </Meta>
-                {t.ratio !== null && (
-                  <Bar value={t.ratio} low={isLow(sub)} label="剩余流量" />
+                  <>
+                    <BigNumber size="lg" className={css.big} value="不限" unit="流量" />
+                    <Meta className={css.scope}>{sub.plan_kind === 'subscription' ? '每期不限流量' : '不限流量，不清零'}</Meta>
+                  </>
                 )}
               </>
             )

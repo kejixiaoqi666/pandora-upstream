@@ -101,11 +101,10 @@ export interface HeroTraffic {
   big: { value: string; unit: string } | null
   /** 进度条：剩余占比 0–1（样稿画的是剩余）；不限流量为 null */
   ratio: number | null
-  /** 已用百分比（整数、向下取整、最多 100）；不限流量为 null */
-  usedPct: number | null
-  /** 大数字下面那行的开头：「本期剩余」/「剩余」 */
+  remainingPct: string | null
+  used: string
   scope: string
-  /** 总量「520G」（上限 + 送的）；不限流量为 null */
+  /** 总量（上限 + 送的）；不限流量为 null */
   total: string | null
   /** 送的流量「20G」；没有为 null */
   bonus: string | null
@@ -115,23 +114,36 @@ export interface HeroTraffic {
   tail: string
 }
 
+function trafficAmount(bytes: number) {
+  if (bytes === 0) return { value: '0', unit: 'GB' }
+  if (bytes < 1024 ** 2) return { value: '<1', unit: 'MB' }
+  return gbParts(bytes)
+}
+
+function amountText(bytes: number) {
+  const { value, unit } = trafficAmount(bytes)
+  return `${value} ${unit}`
+}
+
 /** 主卡的流量：剩余 = 上限 + 送的 − 已用（leftOf）；订阅套餐的送流量注明「本期有效」 */
 export function heroTraffic(sub: Pick<Subscription, 'plan_kind' | 'traffic_limit' | 'bonus_bytes' | 'traffic_used'>): HeroTraffic {
   const { left, total, used, bonus } = leftOf(sub)
   const once = sub.plan_kind === 'one_time'
   const base = {
-    scope: once ? '剩余' : '本期剩余',
+    scope: once ? '剩余流量' : '本期剩余流量',
+    used: amountText(used),
     bonus: bonus > 0 ? gb(bonus) : null,
     bonusNote: bonus > 0 && !once ? '本期有效' : '',
     tail: once ? '不清零，用完为止' : '',
   }
-  if (left === null || total === null) return { ...base, big: null, ratio: null, usedPct: null, total: null }
+  if (left === null || total === null) return { ...base, big: null, ratio: null, remainingPct: null, total: null }
+  const ratio = total > 0 ? left / total : 0
   return {
     ...base,
-    big: gbParts(left),
-    ratio: total > 0 ? left / total : 0,
-    usedPct: total > 0 ? Math.min(100, Math.floor((used / total) * 100)) : 100,
-    total: gb(total),
+    big: trafficAmount(left),
+    ratio,
+    remainingPct: ratio > 0 && ratio < 0.01 ? '<1%' : `${Math.round(ratio * 100)}%`,
+    total: amountText(total),
   }
 }
 
@@ -153,15 +165,14 @@ export function goneText(sub: Pick<Subscription, 'current_period_end'>, now: Dat
  */
 export function lowTip(sub: Subscription, now: Date = new Date()): { title: string; text: string } | null {
   if (isExpiredNow(sub, now) || !isLow(sub)) return null
-  const pct = heroTraffic(sub).usedPct ?? 100
   let recover = ''
   if (sub.plan_kind === 'subscription') {
     const nextInPeriod = sub.next_reset_at !== null && sub.current_period_end !== null && new Date(sub.next_reset_at) < new Date(sub.current_period_end)
     recover = nextInPeriod ? '到下一期恢复' : sub.renewable ? '续上后恢复' : ''
   }
   const scope = sub.plan_kind === 'one_time' ? '' : '本期'
-  if (pct >= 100) return { title: '流量用完了', text: `节点已经停了${recover ? `，${recover}` : ''}` }
-  return { title: '流量快用完了', text: `${scope}已用 ${pct}%，用完会停${recover ? `，${recover}` : ''}` }
+  if (leftOf(sub).left === 0) return { title: `${scope}流量已用完`, text: `节点已经停了${recover ? `，${recover}` : ''}` }
+  return { title: '流量快用完了', text: `用完后节点会暂停${recover ? `，${recover}` : ''}` }
 }
 
 /**

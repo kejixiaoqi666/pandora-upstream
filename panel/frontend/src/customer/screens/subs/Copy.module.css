@@ -47,6 +47,14 @@
   margin-top: var(--space-24);
 }
 
+.trafficRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
 /* 流量快用完：数字与进度条同用 low 色 */
 .bigLow > span {
   color: var(--warn);
