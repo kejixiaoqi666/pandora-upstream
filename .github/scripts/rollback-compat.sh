@@ -94,10 +94,13 @@ T="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rollback-compat.XXXXXX")"
 PG_C="pandora-rbc-pg-$$"
 REDIS_C="pandora-rbc-redis-$$"
 PIDS=()
+build_pid=""
 cleanup() {
   local p
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
   docker rm -f "$PG_C" "$REDIS_C" >/dev/null 2>&1 || true
+  # 容器或演练提前失败时，等编译退出再拆工作树，避免后台进程重建临时文件。
+  if [[ -n $build_pid ]]; then wait "$build_pid" || true; fi
   git worktree remove --force "$T/base" >/dev/null 2>&1 || true
   if [ -n "${ROLLBACK_COMPAT_LOGS:-}" ]; then mkdir -p "$ROLLBACK_COMPAT_LOGS"; cp "$T"/logs/*.log "$ROLLBACK_COMPAT_LOGS"/ 2>/dev/null || true; fi
   rm -rf -- "$T"
@@ -122,8 +125,11 @@ build() { # <源码根> <后缀>
   fi
   ( cd "$1/pdnd" && CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$T/bin/nodesim-$2" ./release/nodesim )
 }
-build "$ROOT" new
-build "$T/base" old
+(
+  build "$ROOT" new
+  build "$T/base" old
+) &
+build_pid=$!
 
 say "起一次性 PostgreSQL 18 与 Redis 8"
 rand() { openssl rand -hex 24; }
@@ -153,6 +159,11 @@ GRANT SET ON PARAMETER session_replication_role TO pandora_owner;
 SQL
 superpsql -d "$DB" -c 'ALTER SCHEMA public OWNER TO pandora_owner' >/dev/null
 
+wait "$build_pid"
+say "容器和程序已就绪，演练期间只编译专项，三阶段结束后才使用相同端口跑测试"
+CGO_ENABLED=0 go -C panel test -c -trimpath -mod=readonly -o "$T/bin/rollback.test" ./internal/app > "$T/compile.out" 2>&1 &
+build_pid=$!
+
 # e2e 脚本查库用 $PSQL：以超级用户进容器里的库（与 panel-newstack 的 e2e job 一样，脚本里有核对触发器、账本的查询）
 PSQL="$T/psql.sh"
 printf '#!/usr/bin/env bash\nexec docker exec -i %q psql -U postgres -d %q "$@"\n' "$PG_C" "$DB" > "$PSQL"
@@ -173,6 +184,8 @@ export ADMIN_PASS; ADMIN_PASS="Rbc!Admin-$(openssl rand -hex 12)"
 for v in AUTH_E2E E2E ADMIN_E2E NODE_SMOKE_E2E; do export "${v}_DISPOSABLE=YES_DELETE_FIXTURES"; done
 # 节点冒烟缩小规模：这里只证明节点能接入、拿名单、上报，负载的判据由 panel-newstack 的 node-e2e 管
 export SMOKE_USERS=20 SMOKE_SERVERS=2 SMOKE_SECONDS=12 SMOKE_ROUNDS=3
+# 仍等两次上报加两秒余量；缩短模拟器上报周期，不减用户、轮数或负载时长。
+export NODESIM_REPORT_INTERVAL=1s
 
 grants() { # <configure-app-role.sql>
   superpsql -d "$DB" < "$1" > "$T/logs/grants.log" 2>&1 || { cat "$T/logs/grants.log" >&2; return 1; }
@@ -257,16 +270,20 @@ if [ "${#failed[@]}" -eq 0 ]; then
 fi
 
 # 单独造库，避免越权销毁等反例污染原有检查。testkit 从维护库另建进程专用库，两个测试在同一个进程里先后跑。
-# 只打印阶段结果，夹具输出留在 logs/ 之外（失败时上传的日志不带它）。go test 要退 0，且每个点名的阶段与组都要 PASS：
+# 只打印阶段结果，夹具输出留在 logs/ 之外（失败时上传的日志不带它）。测试要退 0，且每个点名的阶段与组都要 PASS：
 # 父测试在子测试被跳过时照样 PASS，所以测试被跳过、改名、少了一组都不能签发兼容标记。
 say "专项：新版造数、候选程序接手同一笔业务、新版再升（礼品卡与钱的六条路径）"
 pg_out="$T/rollback-pg.out"
 go_rc=0
-# 与上面两套程序用同一组编译参数，复用本次构建的依赖。专项仍连真库，禁用测试结果缓存。
-CGO_ENABLED=0 \
-PANDORA_TEST_DATABASE_URL="postgres://postgres:${super_pw}@127.0.0.1:${pg_port}/postgres?sslmode=disable" \
-  ROLLBACK_CANDIDATE_BIN="$T/bin/pandora-old" ROLLBACK_NEW_BIN="$T/bin/pandora-new" \
-  go -C panel test -trimpath -mod=readonly -count=1 -v -run '^(TestRollbackGiftCards|TestRollbackMoneyPaths)$' ./internal/app > "$pg_out" 2>&1 || go_rc=$?
+wait "$build_pid" || { tail -30 "$T/compile.out" >&2; exit 1; }
+build_pid=""
+# 直接运行本次编出的测试，沿用 go test 的包目录与默认超时，不读测试结果缓存。
+(
+  cd panel/internal/app || exit 1
+  PANDORA_TEST_DATABASE_URL="postgres://postgres:${super_pw}@127.0.0.1:${pg_port}/postgres?sslmode=disable" \
+    ROLLBACK_CANDIDATE_BIN="$T/bin/pandora-old" ROLLBACK_NEW_BIN="$T/bin/pandora-new" \
+    "$T/bin/rollback.test" -test.paniconexit0 -test.timeout=10m -test.count=1 -test.v -test.run '^(TestRollbackGiftCards|TestRollbackMoneyPaths)$'
+) > "$pg_out" 2>&1 || go_rc=$?
 grep -E '^ +--- (PASS|FAIL|SKIP): TestRollback(GiftCards|MoneyPaths)/' "$pg_out" | awk '{print $2, $3}' || true
 passed() { # <测试名> <子测试…>：顶层与每个点名的子测试都有 PASS 行
   local name="$1" sub
