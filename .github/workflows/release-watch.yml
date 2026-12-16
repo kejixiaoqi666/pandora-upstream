@@ -5,7 +5,7 @@ name: Release watch
 #   none             没有要做的
 #   ready:<提交>     有可发的（plan 退出码 0）。只在自动发版关着时报：开着时 auto-release.yml 自己每 30 分钟 plan
 #   stuck:<版本>     交给升级 30 分钟还没过观察窗口（有 prod-start/、没有 prod-guard/；日常升级不再等用户点头，12-12 起不看 prod-asked/），
-#                    或过了观察窗口 60 分钟还没有 prod/、prod-failed/。交接 webhook 没送到、升级线程断了都落在这里
+#                    或过了观察窗口 60 分钟还没有 prod/、prod-failed/。认领签名失败、机器没拉取或升级中断都落在这里
 #   unclaimed:<版本> 最新的 Release 出包超过 60 分钟没人接（没有 prod-start/，也没有别的升级在进行），夜里按规则也能升；
 #                    发布冻结挡着（release.sh frozen）不算没人接，冻结由值班插件当场叫人。stuck 同样不算记了正常等待
 #                    （prod-wait/，release.sh wait）没到期与冻结挡着的
