@@ -4,11 +4,13 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from 'react'
 import control from './control.module.css'
 import { cx } from './cx'
@@ -20,6 +22,8 @@ import { moveActive, placeList, typeahead } from './select-logic'
 export interface SelectOption {
   value: string
   label: string
+  /** 多行选项与选中值的展示，label 仍用于键盘查找。 */
+  content?: ReactNode
   disabled?: boolean
 }
 
@@ -116,6 +120,17 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
   const typeaheadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const triggerPlaceholder = emptyOption == null && placeholder != null && !selectedOption
+
+  // 多行选项不能按固定行高推算。量实际高度再决定向上还是向下展开。
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const button = buttonRef.current
+    if (!open || !list || !button || !allOptions.some((o) => o.content)) return
+    const rect = button.getBoundingClientRect()
+    const pos = placeList(rect, window.innerHeight, allOptions.length, list.scrollHeight + 2)
+    list.style.top = `${pos.top}px`
+    list.style.maxHeight = `${pos.maxHeight}px`
+  }, [open, allOptions])
 
   const close = useCallback(() => {
     setOpen(false)
@@ -344,7 +359,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
         className={cx(control.control, size === 'sm' && control.sm, css.trigger, className)}
       >
         <span className={cx(css.text, triggerPlaceholder && css.placeholder)}>
-          {selectedOption ? selectedOption.label : placeholder ?? ''}
+          {selectedOption ? selectedOption.content ?? selectedOption.label : placeholder ?? ''}
         </span>
         <IconChevronDown
           className={cx(css.chevron, open && css.chevronOpen)}
@@ -391,12 +406,13 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
                 }}
                 className={cx(
                   css.option,
+                  !!opt.content && css.multiline,
                   isSelected && css.selected,
                   isActive && css.active,
                   opt.disabled && css.disabled,
                 )}
               >
-                <span className={css.optionLabel}>{opt.label}</span>
+                <span className={css.optionLabel}>{opt.content ?? opt.label}</span>
                 {isSelected && <IconCheck className={css.check} size={14} />}
               </div>
             )

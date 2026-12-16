@@ -131,6 +131,12 @@ describe('select-logic', () => {
       expect(pos.width).toBe(140) // 最小宽度 140
     })
 
+    it('多行内容按实高翻到上方，空间有限时只在浮层内滚动', () => {
+      const pos = placeList({ top: 240, bottom: 300, left: 20, width: 310 }, 480, 3, 320)
+      expect(pos.up).toBe(true)
+      expect(pos.top + pos.maxHeight).toBe(236)
+    })
+
     it('宽度至少 140', () => {
       const pos = placeList({ top: 50, bottom: 82, left: 20, width: 90 }, 600, 3)
       expect(pos.width).toBe(140)

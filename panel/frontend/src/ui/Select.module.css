@@ -93,6 +93,11 @@
   user-select: none;
 }
 
+.multiline.option {
+  height: auto;
+  padding-block: var(--space-8);
+}
+
 .optionLabel {
   flex: 1;
   min-width: 0;

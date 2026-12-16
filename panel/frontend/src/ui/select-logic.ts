@@ -49,9 +49,11 @@ export function placeList(
   rect: { top: number; bottom: number; left: number; width: number },
   viewportHeight: number,
   count: number,
+  height = count * 33 + 10,
 ): { top: number; left: number; width: number; maxHeight: number; up: boolean } {
-  const h = Math.min(280, count * 33 + 10)
+  const h = Math.min(280, height)
   const below = viewportHeight - rect.bottom
   const up = below < h + 8 && rect.top > below
-  return { top: up ? Math.max(8, rect.top - h - 4) : rect.bottom + 4, left: rect.left, width: Math.max(rect.width, 140), maxHeight: 280, up }
+  const maxHeight = Math.min(280, Math.max(0, (up ? rect.top : below) - 12))
+  return { top: up ? Math.max(8, rect.top - h - 4) : rect.bottom + 4, left: rect.left, width: Math.max(rect.width, 140), maxHeight, up }
 }

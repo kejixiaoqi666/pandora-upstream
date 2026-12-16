@@ -73,18 +73,23 @@ test('B3：换贵的', async ({ browser, world }) => {
   const before = await tailOf(card(page, std.name))
 
   await step(page, 'B3', async () => {
-    // 从选购页买别的套餐：有份时先问放到哪里（落点由用户选，不预选），选「把你的W9 标准换成W9 进阶」
+    // 只有一份可换，也要先选替换再核对，不能默认替换。
     await nav(page, '选购')
     await planCard(page, pro.name).getByRole('link', { name: `购买${pro.name}`, exact: true }).click()
     await expect(page.getByRole('heading', { level: 1, name: `买${pro.name}` })).toBeVisible()
-    const choices = page.getByRole('radiogroup', { name: `${pro.name}放到哪里` })
+    const choices = page.getByRole('radiogroup', { name: '购买方式' })
     // 落点选项要等 /v1/me/checkout/landings 回来才渲染（之前是骨架屏，h1 已经在了）。radiogroup 还没出来时
     // 「选中的 0 个」立刻成立、allInnerTexts 也不等待，会读到空表：先等到「另开一份」，再看预选、读全部选项。
     await expect(choices.getByRole('radio', { name: /^另开一份/ })).toBeVisible()
     await expect(choices.getByRole('radio', { checked: true })).toHaveCount(0)
     const options = (await choices.getByRole('radio').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
     await narrowShot(page, 'B3-landing')
-    await choices.getByRole('radio', { name: new RegExp(`^把你的${std.name}换成${pro.name}`) }).click()
+    const next = page.getByRole('button', { name: '下一步，核对订单' })
+    await expect(next).toBeDisabled()
+    await choices.getByRole('radio', { name: /^替换现有套餐/ }).click()
+    await expect(choices.getByText(std.name, { exact: true })).toBeVisible()
+    await expect(choices.getByText(pro.name, { exact: true })).toBeVisible()
+    await next.click()
     await expect(page.getByRole('heading', { level: 1, name: `换成${pro.name}` })).toBeVisible()
     const row = options.join(' / ')
     const formula = await seen(page, /^¥42\.00 − 原套餐没用完的 ¥[\d.]+ = 今天付 ¥[\d.]+$/)
@@ -101,6 +106,32 @@ test('B3：换贵的', async ({ browser, world }) => {
     const after = await tailOf(card(page, pro.name))
     expect(after, '换套餐链接不变').toBe(before)
     return `选购页买${pro.name}先选落点「${row}」；确认页「${formula}」；${paid}；完成页「${lines[0]}」；链接 ····${before} → ····${after}`
+  })
+})
+
+test('B3a：从两份里改选要替换的套餐', async ({ browser, world }) => {
+  const { std, mini, pro } = world.plans
+  const u = await newUser('b3a')
+  await grant(u, std)
+  await grant(u, mini)
+  const page = await openCustomer(browser, u)
+  await step(page, 'B3a', async () => {
+    await nav(page, '选购')
+    await planCard(page, pro.name).getByRole('link', { name: `购买${pro.name}`, exact: true }).click()
+    await page.getByRole('radio', { name: /^替换现有套餐/ }).click()
+    const next = page.getByRole('button', { name: '下一步，核对订单' })
+    await expect(next).toBeDisabled()
+    const pick = page.getByRole('combobox', { name: '选择要替换的套餐' })
+    const before = await next.boundingBox()
+    await pick.click()
+    await expect(page.getByRole('option')).toHaveCount(2)
+    expect(await next.boundingBox()).toEqual(before)
+    await page.getByRole('option').filter({ hasText: mini.name }).click()
+    await expect(pick).toContainText(mini.name)
+    await pick.click()
+    await page.getByRole('option').filter({ hasText: std.name }).click()
+    await expect(pick).toContainText(std.name)
+    return `改选后：${await text(pick)}，换成${pro.name}`
   })
 })
 

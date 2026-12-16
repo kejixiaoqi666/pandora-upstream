@@ -297,7 +297,57 @@
   font-weight: var(--fw-semibold);
 }
 
-/* 一个都选不了时列表下面的去处按钮 */
+.chevron {
+  position: absolute;
+  right: var(--space-16);
+  color: var(--brand);
+}
+
+.land [role='radio'] {
+  position: relative;
+}
+
+.land [aria-checked='true'] .chevron {
+  transform: rotate(180deg);
+}
+
+.picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+  padding: 0 var(--space-16) var(--space-16);
+}
+
+.picker .sourceControl {
+  height: auto;
+  min-height: var(--h-control);
+  padding-block: var(--space-8);
+  background: var(--surface-2);
+}
+
+.source, .destination {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: var(--fs-body);
+}
+
+.source {
+  justify-content: space-between;
+}
+
+.source small, .destination span {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.source > small, .destination span {
+  flex: none;
+}
+
 .landAct {
   margin-top: var(--space-16);
 }
