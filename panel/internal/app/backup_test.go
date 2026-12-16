@@ -41,6 +41,7 @@ func stubBackupRoot(t *testing.T, err error) {
 func TestBackupUsageExitCode(t *testing.T) {
 	stubBackupRoot(t, nil)
 	for _, args := range [][]string{
+		{"upload-pair"},
 		{"webdav-upload"},
 		{"webdav-upload", "/a.dump.age"},
 		{"webdav-upload", "/a", "/b", "/c"},
@@ -72,6 +73,7 @@ func TestBackupCommandsRequireRoot(t *testing.T) {
 		args []string
 		want string
 	}{
+		{[]string{"upload-pair", "/a", "/b"}, "backup pair failed: root_required"},
 		{[]string{"seal-local", "/nonexistent/pandora-postgres-20261010T011540Z.dump.age", "/nonexistent/x.sha256", "/nonexistent/key", "age1x"},
 			"local backup seal failed: root_required"},
 		{[]string{"verify-local-seal", "/nonexistent/a", "/nonexistent/b", "/nonexistent/c", "/nonexistent/d"},

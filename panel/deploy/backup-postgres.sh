@@ -161,7 +161,13 @@ esac
 
 remote_hook="${PANDORA_BACKUP_REMOTE_HOOK:-}"
 failure_hook="${PANDORA_BACKUP_FAILURE_HOOK:-}"
-validate_hook "$remote_hook" PANDORA_BACKUP_REMOTE_HOOK
+if [ "$remote_hook" = managed-pair ]; then
+  if [ -e "$webdav_config" ] || [ -L "$webdav_config" ]; then
+    die 'managed-pair cannot be combined with signed WebDAV'
+  fi
+else
+  validate_hook "$remote_hook" PANDORA_BACKUP_REMOTE_HOOK
+fi
 validate_hook "$failure_hook" PANDORA_BACKUP_FAILURE_HOOK
 require_command age
 pandora_pg_require pg_dump pg_restore psql
@@ -369,6 +375,13 @@ check_space "$backup_dir" .space-short
 make_archive "$backup_dir" "${exclude_args[@]}"
 rm -f -- "$backup_dir/.space-short"
 
+# 旧版可能只打印帮助就退出 0，不代表异地已收件。
+upload_pair() {
+  local receipt
+  receipt=$(run_trusted_executable "$pandora_bin" backup upload-pair "$archive" "$checksum") || return 1
+  [[ $receipt == 'backup-pair-v1 verified' ]]
+}
+
 # 只记固定阶段名，不打印 hook 路径或参数。日志不能改变上传的退出码。
 time_offsite() {
   local stage="$1" started=$SECONDS result=0; shift
@@ -381,11 +394,16 @@ time_offsite() {
 # 但本次备份记为失败（单元 failed、巡检与失败 hook 都看得见）。结果记成备份目录里两个空文件的修改时间：
 # 传成 .offsite-ok，没传成 .offsite-failed（面板只能列目录，系统状态页据它们判断「配了异地却几天没传成」）
 if [ "$local_only" = 0 ] && { [ -e "$webdav_config" ] || [ -n "$remote_hook" ]; }; then
-  if [ -e "$webdav_config" ] && ! time_offsite webdav run_trusted_executable "$pandora_bin" backup webdav-upload --webdav-config "$webdav_config" "$archive" "$checksum"; then
+  if [ "$remote_hook" != managed-pair ] && [ -e "$webdav_config" ] && ! time_offsite webdav run_trusted_executable "$pandora_bin" backup webdav-upload --webdav-config "$webdav_config" "$archive" "$checksum"; then
     touch -- "$backup_dir/.offsite-failed"
     die "offsite WebDAV upload failed; the sealed local backup $archive is kept (details: journalctl -u pandora-backup.service)"
   fi
-  if [ -n "$remote_hook" ] && ! time_offsite remote-hook run_hook "$remote_hook" "$archive" "$checksum"; then
+  if [ "$remote_hook" = managed-pair ]; then
+    if ! time_offsite managed-pair upload_pair; then
+      touch -- "$backup_dir/.offsite-failed"
+      die 'managed-pair upload failed; sealed local backup kept'
+    fi
+  elif [ -n "$remote_hook" ] && ! time_offsite remote-hook run_hook "$remote_hook" "$archive" "$checksum"; then
     touch -- "$backup_dir/.offsite-failed"
     die "PANDORA_BACKUP_REMOTE_HOOK failed; the sealed local backup $archive is kept"
   fi

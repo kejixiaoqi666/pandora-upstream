@@ -44,6 +44,12 @@ install -m 0755 "$TOOL" "$WORK/bin/pandora-real"
 cat >"$WORK/bin/pandora" <<WRAP
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >>"$WORK/tool.calls"
+if [ "\${1:-} \${2:-}" = "backup upload-pair" ]; then
+  [ -s "\$3.seal" ] && [ -s "\$4" ] && [ ! -e "$WORK/pair.fail" ] || exit 1
+  if [ -e "$WORK/pair.old" ]; then echo 'usage: backup'; exit 0; fi
+  echo 'backup-pair-v1 verified'
+  exit 0
+fi
 if [ "\${1:-} \${2:-}" = "backup webdav-upload" ]; then
   [ -f "$WORK/webdav.fail" ] && { echo "webdav backup upload failed: probe_failed" >&2; exit 1; }
   echo "webdav backup upload complete: archive=stub bytes=1 sha256=stub"
@@ -298,6 +304,24 @@ rm -f "$WORK/hook.fail"
 run ./backup-postgres.sh >"$WORK/h.out" 2>"$WORK/h.err" || fail 'remote hook failed'
 grep -Eq '^backup timing: stage=remote-hook seconds=[1-9][0-9]* rc=0$' "$WORK/h.err" || fail 'missing successful hook timing'
 [ -e "$WORK/backups/.offsite-ok" ] || fail 'missing hook success marker'
+sed -i '/^PANDORA_BACKUP_REMOTE_HOOK=/d' "$WORK/etc/deploy.env"
+
+echo 'PANDORA_BACKUP_REMOTE_HOOK=managed-pair' >>"$WORK/etc/deploy.env"
+: >"$WORK/tool.calls"
+touch "$WORK/etc/backup-webdav.json"
+if run ./backup-postgres.sh >"$WORK/h.out" 2>"$WORK/h.err"; then fail 'mixed upload modes accepted'; fi
+rm "$WORK/etc/backup-webdav.json" "$WORK/backups/.offsite-ok"
+touch "$WORK/pair.fail"
+if run ./backup-postgres.sh >"$WORK/h.out" 2>"$WORK/h.err"; then fail 'managed upload failure ignored'; fi
+[[ -e $WORK/backups/.offsite-failed && ! -e $WORK/backups/.offsite-ok ]] || fail 'managed upload failure markers'
+rm "$WORK/pair.fail"
+touch "$WORK/pair.old"
+if run ./backup-postgres.sh >"$WORK/h.out" 2>"$WORK/h.err"; then fail 'old binary help accepted'; fi
+[[ ! -e $WORK/backups/.offsite-ok ]] || fail 'old binary marked success'
+rm "$WORK/pair.old"
+run ./backup-postgres.sh >"$WORK/h.out" 2>"$WORK/h.err" || fail 'managed upload failed'
+[[ -e $WORK/backups/.offsite-ok && $(grep -c '^backup upload-pair ' "$WORK/tool.calls") == 3 ]] || fail 'managed upload count'
+grep -q '^backup webdav-upload ' "$WORK/tool.calls" && fail 'signed WebDAV also called'
 sed -i '/^PANDORA_BACKUP_REMOTE_HOOK=/d' "$WORK/etc/deploy.env"
 
 # --- ⑨ 留存按天：14 天以前的删（连同校验文件与封条）；别的文件不碰 -----------------

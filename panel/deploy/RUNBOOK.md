@@ -603,6 +603,12 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 
 升级前也会等 `pandora-backup.service` 完成。备份慢时看 `journalctl -u pandora-backup --utc`：从单元启动到 `backup size` 是本地归档与封条；`backup timing` 分别记 `webdav` 和 `remote-hook` 返回时的耗时（整秒）与退出码。耗时包含远端等待，不能当作纯传输时间。两项都配置时须依次成功，任一失败就阻断升级；最后看 `backup complete` 和单元结果。
 
+**替换只上传归档和校验文件的外部 hook**：新版不会自动切换。`managed-pair` 只适合原来就按两个文件恢复的公网 HTTPS WebDAV，不能替换带签名清单和检查点的 `webdav-upload`，不能与其配置共存。它不删除远端文件，也不提供异地来源证明；仍须另存可信摘要并验证恢复。先确认原目标目录、保留策略、基本认证和 HEAD 返回的长度符合要求。
+
+1. 由受控运维流程准备 `/etc/pandora/backup-pair.json`（root 独占、0600、单链接），只含四个字符串：`endpoint`（HTTPS 站点，不带目录）、`base_path`（完整目标目录，未编码绝对路径）、`username`、`password`。凭据不得经过命令行或日志。仅准备文件不会启用上传。
+2. 先用隔离目标验收，再经已审批的配置变更把 `deploy.env` 原来的 `PANDORA_BACKUP_REMOTE_HOOK` 路径替换为 `managed-pair`，保留旧配置用于回退。由备份脚本在本地封条成功后调用 `pandora backup upload-pair`。失败时阻断升级，不再调用旧脚本重传。退回不认识该值的版本前先恢复旧路径。
+3. 看 `backup pair:` 的 `mkdir`、`archive`、`checksum`、`verify`。`send_ms` 包含建连和发送，`wait_ms` 从写完请求到读完响应，`-1` 表示未采到发送完成。`reused=true` 表示复用了连接。每个 PUT 最多三次，间隔 15 秒；总时限 45 分钟。只有最终长度一致且 `backup timing: stage=managed-pair` 返回 0 才算成功。
+
 **只用核心备份恢复的后果**：计费、余额、订阅、订单都完整；流量曲线、访问留证、拉取日志、风控评分、防御统计从空开始，在线设备数要重新攒。要整库回到某个时刻就用 `full/` 或 `pre-upgrade/` 里的全量。流量上报的去重键 `node_traffic_report_keys` 在核心备份里，恢复后节点重发确认丢失的那一份不会再扣。两个限制：
 - 带去重键的版本（迁移 00204）之前做的核心备份里没有去重键。升级后拿这样的旧备份恢复，节点 48 小时内的重发认不出来，每台服务器会多扣最后一份没确认的上报。
 - 只用核心备份恢复后 3 天内，`pandora migrate down` 退不过 00204：留档表是空的、去重键还在，退回旧版就只剩空的留档表去重，节点重发会再扣一次，迁移会拒绝（报「拒绝回退 00204」，报错正文里写着最早什么时候能退）。脚本回退时这一步被拒，服务是停着的：**不要恢复升级前的备份**，按第 22 章「迁移 00204 退不回去」先把服务起回来，再等到时间或补空留档后重退。

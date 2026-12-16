@@ -91,6 +91,24 @@ func newBackupCmd(configPath *string) *cobra.Command {
 		},
 	})
 
+	cmd.AddCommand(&cobra.Command{
+		Use:   "upload-pair <archive> <checksum>",
+		Short: "兼容双文件异地备份，不操作签名清单和远端留存",
+		Args:  backupArgs(2, "pandora backup upload-pair <archive.dump.age> <archive.dump.age.sha256>"),
+		RunE: func(c *cobra.Command, args []string) error {
+			if err := backupRequireRoot(); err != nil {
+				return errors.New("backup pair failed: root_required")
+			}
+			ctx, cancel := context.WithTimeout(c.Context(), webdavUploadTimeout)
+			defer cancel()
+			if err := dbbackup.UploadPair(ctx, args[0], args[1], c.ErrOrStderr()); err != nil {
+				return err
+			}
+			_, err := fmt.Fprintln(c.OutOrStdout(), "backup-pair-v1 verified")
+			return err
+		},
+	})
+
 	var webdavConfig string
 	upload := &cobra.Command{
 		Use:   "webdav-upload <archive> <checksum>",
