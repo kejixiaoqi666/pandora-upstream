@@ -306,9 +306,18 @@ func (s *Service) ServerUpgradeViews(ctx context.Context, servers []UpgradeServe
 		if j, ok := rollupJobs(byServer[m.ID]); ok {
 			jobs[m.ID] = j
 		}
-		_, reason := serverUpgradePlan(t, m, sessions[m.ID], openInstances(byServer[m.ID]), nil)
+		plan, reason := serverUpgradePlan(t, m, sessions[m.ID], openInstances(byServer[m.ID]), nil)
+		// 按服务器下发会覆盖计划里的每台机器，有一台请求暂缓就等。已是目标版本的不参与。
+		deferred := reason == "draining"
+		for _, machine := range plan {
+			if machine.Session.Report.AutoDeferred {
+				deferred = true
+				break
+			}
+		}
 		opts[m.ID] = ServerUpgradeOption{
 			Available:     reason == "",
+			AutoDeferred:  deferred,
 			TargetVersion: t.Version,
 			Reason:        reason,
 		}

@@ -168,6 +168,7 @@ message UpgradePreflight {
   string backup = 2; // missing / invalid / checking / present
   string previous_sha256 = 3; // 仅 present，十六进制小写
   uint32 remaining_sec = 4; // 按本机文件时间算的剩余退回窗口，0 表示已过期
+  optional bool auto_upgrade_ready = 5; // 仅供自动择时，旧节点不带；不改变手动升级和退回资格
 }
 
 message HostMetrics {

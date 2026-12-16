@@ -40,6 +40,40 @@ func TestPreflightBelongsToOneStream(t *testing.T) {
 	}
 }
 
+func TestAutoDeferredOnlyAffectsPlannedMachines(t *testing.T) {
+	e, ctx := newInvEnvCommitted(t)
+	sessions := e.upgradeSessions(t, ctx)
+	target := upgradeDist(t, e.fleet)
+	srv := e.readyServer(t, ctx, "auto-window")
+	check := func(available, deferred bool, reason string, machines ...fleetsvc.SessionUpgradeInfo) {
+		t.Helper()
+		sessions.setMachines(srv.ID, machines...)
+		got, err := e.svc.GetServer(ctx, srv.ID)
+		if err != nil || got.Upgrade.Available != available || got.Upgrade.AutoDeferred != deferred || got.Upgrade.Reason != reason {
+			t.Fatalf("%+v %v", got.Upgrade, err)
+		}
+	}
+	legacy := upgradeOnlineInfo()
+	legacy.InstanceID = uuid.New()
+	si := upgradeOnlineInfo()
+	si.InstanceID, si.PreflightV1, si.BinarySHA256 = srv.ID, true, &target
+	si.Report = fleetsvc.UpgradePreflight{Process: "clear", Backup: "missing", Received: time.Now(), AutoDeferred: true}
+	check(false, false, "up_to_date", si)
+	check(true, false, "", si, legacy)
+	si.BinarySHA256 = new(strings.Repeat("c", 64))
+	check(true, true, "", legacy, si)
+	si.Report.Process = "draining"
+	check(false, true, "draining", si)
+	si.Report.Process, si.Report.AutoDeferred = "clear", false
+	check(true, false, "", si)
+	si.Report.AutoDeferred = true
+	check(true, true, "", si)
+	b, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{srv.ID}, nil)
+	if err != nil || !b.Results[0].OK || len(sessions.commands()) != 1 {
+		t.Fatalf("暂缓不应挡手动升级：%+v %v", b, err)
+	}
+}
+
 func TestPreflightGatesPerMachine(t *testing.T) {
 	e, ctx := newInvEnvCommitted(t)
 	sessions := e.upgradeSessions(t, ctx)

@@ -14,6 +14,7 @@ type UpgradePreflight struct {
 	Process, Backup, PreviousSHA256 string
 	RemainingSec                    uint32
 	Received                        time.Time
+	AutoDeferred                    bool // 只有节点明确要求暂缓才置位，旧节点仍可引导升级
 }
 
 type PreflightView struct {

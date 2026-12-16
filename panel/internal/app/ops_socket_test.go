@@ -217,6 +217,26 @@ func TestFleetServersOutput(t *testing.T) {
 	}
 }
 
+func TestFleetServersDeferred(t *testing.T) {
+	sock := serveOnSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"servers":[
+			{"upgrade":{"available":true,"auto_deferred":true,"target_version":"v2"}},
+			{"upgrade":{"available":false,"auto_deferred":true,"reason":"draining","target_version":"v2"}},
+			{"upgrade":{"available":false,"reason":"up_to_date","target_version":"v2"}}]}`)
+	}))
+	out, err := runFleet(t, "servers", "--socket", sock)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if err != nil || len(lines) != 3 {
+		t.Fatal(out, err)
+	}
+	for i, want := range []string{"deferred", "deferred", "up_to_date"} {
+		cols := strings.Split(lines[i], "\t")
+		if len(cols) != 12 || cols[6] != want || cols[7] != "v2" {
+			t.Fatal(lines[i])
+		}
+	}
+}
+
 func TestFleetUpgradeAndRevert(t *testing.T) {
 	type call struct {
 		path string

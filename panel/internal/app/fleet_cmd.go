@@ -121,6 +121,7 @@ type fleetServers struct {
 		ActiveNodeCount  int     `json:"active_node_count"`
 		Upgrade          struct {
 			Available     bool    `json:"available"`
+			AutoDeferred  bool    `json:"auto_deferred"`
 			TargetVersion *string `json:"target_version"`
 			Reason        *string `json:"reason"`
 		} `json:"upgrade"`
@@ -191,7 +192,7 @@ func newFleetCmd() *cobra.Command {
 		Use:   "servers",
 		Short: "列出服务器：能不能升、最近一次升级的结局",
 		Long: "各列：服务器 id、名称、online|offline、主机器的节点端版本、在跑的节点数、启用的节点数、\n" +
-			"available 或不能升的原因码、可升到的版本、最近一次升级的状态、它的原因码、它的目标版本、主机器的二进制摘要。",
+			"available、deferred（自动升级暂缓）或不能升的原因码、可升到的版本、最近一次升级的状态、它的原因码、它的目标版本、主机器的二进制摘要。",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			body, err := newFleetClient(socket).do(c.Context(), http.MethodGet, "/v1/servers", nil)
@@ -212,7 +213,9 @@ func newFleetCmd() *cobra.Command {
 				if s.HeartbeatOnline {
 					online = "online"
 				}
-				if s.Upgrade.Available {
+				if s.Upgrade.AutoDeferred {
+					upgrade = "deferred"
+				} else if s.Upgrade.Available {
 					upgrade = "available"
 				}
 				var lastStatus, lastReason, lastTarget string

@@ -127,8 +127,9 @@ type PdndTargetArtifact struct {
 // ServerUpgradeOption 是一台服务器现在能不能在线升级（后台列表与详情）：连着的机器里有一台能升就能升，
 // 都不能时 Reason 取最要紧的那台的原因（serverUpgradeOption）。
 type ServerUpgradeOption struct {
-	Available bool
-	Preflight *PreflightView // 仅单台机器有，不把任一台的自检当成整台服务器的结果
+	Available    bool
+	AutoDeferred bool           // 仅供自动调度，手动仍看 Available
+	Preflight    *PreflightView // 仅单台机器有，不把任一台的自检当成整台服务器的结果
 	// TargetVersion 是目标版本；清单读不出来时为空
 	TargetVersion string
 	// Reason 是不能升级时的 UpgradeBlock* 原因码；能升级时为空

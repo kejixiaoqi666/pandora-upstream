@@ -2,6 +2,7 @@ package node
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"time"
 
@@ -100,6 +101,14 @@ func splitPortReason(reason string) (code, nodeID string) {
 	return code, owner
 }
 
+// 自动升级要给新旧进程共存和暂存二进制留余量。采样不全就等下一拍，不影响手动升级。
+func autoUpgradeReady(m *nodev1.HostMetrics, process string) bool {
+	return process == "clear" && m != nil && !m.Partial &&
+		m.CpuBp < 8000 && m.Load1Cp < uint32(runtime.NumCPU())*100 &&
+		m.MemUsedBytes <= m.MemTotalBytes && m.MemTotalBytes-m.MemUsedBytes >= 128<<20 &&
+		m.DiskUsedBytes <= m.DiskTotalBytes && m.DiskTotalBytes-m.DiskUsedBytes >= 256<<20
+}
+
 // sendHeartbeat 报本机资源占用与各节点运行状态。面板拿它判断「这台机器还活着吗」与各节点健康。
 // 没连着就不采样（省掉 CPU 采样的 100ms）；失败不重试，下个节拍再来。
 func (s *Server) sendHeartbeat() {
@@ -107,6 +116,9 @@ func (s *Server) sendHeartbeat() {
 		return
 	}
 	hb := &nodev1.Heartbeat{Metrics: s.metric(), UpgradePreflight: s.upgradePreflight()}
+	if p := hb.UpgradePreflight; p != nil {
+		p.AutoUpgradeReady = new(autoUpgradeReady(hb.Metrics, p.Process))
+	}
 	for _, id := range s.order {
 		n := s.nodes[id]
 		if n == nil {

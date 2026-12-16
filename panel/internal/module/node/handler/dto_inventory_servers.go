@@ -82,6 +82,7 @@ type serverCutoverRequest struct {
 // serverUpgradeOptionResponse 是这台现在能不能在线升级（serverSchema.upgrade）。
 type serverUpgradeOptionResponse struct {
 	Preflight     *preflightResponse `json:"preflight,omitempty"`
+	AutoDeferred  bool               `json:"auto_deferred,omitempty"`
 	Available     bool               `json:"available"`
 	TargetVersion *string            `json:"target_version"` // 没有可用发布包时 null
 	Reason        *string            `json:"reason"`         // 能升级时 null
@@ -217,6 +218,7 @@ func serverFrom(s service.Server) serverResponse {
 		BinarySHA256:         s.BinarySHA256,
 		Upgrade: serverUpgradeOptionResponse{
 			Available:     s.Upgrade.Available,
+			AutoDeferred:  s.Upgrade.AutoDeferred,
 			TargetVersion: optString(s.Upgrade.TargetVersion),
 			Reason:        optString(s.Upgrade.Reason),
 		},

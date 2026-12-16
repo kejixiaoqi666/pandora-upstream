@@ -1254,13 +1254,14 @@ func (x *Heartbeat) GetUpgradePreflight() *UpgradePreflight {
 
 // 只报本机观察结果。面板按实例对照升级记录，实际退回仍由本机助手把关。
 type UpgradePreflight struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Process        string                 `protobuf:"bytes,1,opt,name=process,proto3" json:"process,omitempty"`                                     // clear / draining（上一代仍在）
-	Backup         string                 `protobuf:"bytes,2,opt,name=backup,proto3" json:"backup,omitempty"`                                       // missing / invalid / checking / present
-	PreviousSha256 string                 `protobuf:"bytes,3,opt,name=previous_sha256,json=previousSha256,proto3" json:"previous_sha256,omitempty"` // 仅 present，十六进制小写
-	RemainingSec   uint32                 `protobuf:"varint,4,opt,name=remaining_sec,json=remainingSec,proto3" json:"remaining_sec,omitempty"`      // 按本机文件时间算的剩余退回窗口，0 表示已过期
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Process          string                 `protobuf:"bytes,1,opt,name=process,proto3" json:"process,omitempty"`                                                    // clear / draining（上一代仍在）
+	Backup           string                 `protobuf:"bytes,2,opt,name=backup,proto3" json:"backup,omitempty"`                                                      // missing / invalid / checking / present
+	PreviousSha256   string                 `protobuf:"bytes,3,opt,name=previous_sha256,json=previousSha256,proto3" json:"previous_sha256,omitempty"`                // 仅 present，十六进制小写
+	RemainingSec     uint32                 `protobuf:"varint,4,opt,name=remaining_sec,json=remainingSec,proto3" json:"remaining_sec,omitempty"`                     // 按本机文件时间算的剩余退回窗口，0 表示已过期
+	AutoUpgradeReady *bool                  `protobuf:"varint,5,opt,name=auto_upgrade_ready,json=autoUpgradeReady,proto3,oneof" json:"auto_upgrade_ready,omitempty"` // 仅供自动择时，旧节点不带；不改变手动升级和退回资格
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *UpgradePreflight) Reset() {
@@ -1319,6 +1320,13 @@ func (x *UpgradePreflight) GetRemainingSec() uint32 {
 		return x.RemainingSec
 	}
 	return 0
+}
+
+func (x *UpgradePreflight) GetAutoUpgradeReady() bool {
+	if x != nil && x.AutoUpgradeReady != nil {
+		return *x.AutoUpgradeReady
+	}
+	return false
 }
 
 type HostMetrics struct {
@@ -4970,12 +4978,14 @@ const file_pandora_node_v1_node_proto_rawDesc = "" +
 	"\tHeartbeat\x126\n" +
 	"\ametrics\x18\x01 \x01(\v2\x1c.pandora.node.v1.HostMetricsR\ametrics\x122\n" +
 	"\x05nodes\x18\x02 \x03(\v2\x1c.pandora.node.v1.NodeRuntimeR\x05nodes\x12N\n" +
-	"\x11upgrade_preflight\x18\x03 \x01(\v2!.pandora.node.v1.UpgradePreflightR\x10upgradePreflight\"\x92\x01\n" +
+	"\x11upgrade_preflight\x18\x03 \x01(\v2!.pandora.node.v1.UpgradePreflightR\x10upgradePreflight\"\xdc\x01\n" +
 	"\x10UpgradePreflight\x12\x18\n" +
 	"\aprocess\x18\x01 \x01(\tR\aprocess\x12\x16\n" +
 	"\x06backup\x18\x02 \x01(\tR\x06backup\x12'\n" +
 	"\x0fprevious_sha256\x18\x03 \x01(\tR\x0epreviousSha256\x12#\n" +
-	"\rremaining_sec\x18\x04 \x01(\rR\fremainingSec\"\xe9\x03\n" +
+	"\rremaining_sec\x18\x04 \x01(\rR\fremainingSec\x121\n" +
+	"\x12auto_upgrade_ready\x18\x05 \x01(\bH\x00R\x10autoUpgradeReady\x88\x01\x01B\x15\n" +
+	"\x13_auto_upgrade_ready\"\xe9\x03\n" +
 	"\vHostMetrics\x12\x15\n" +
 	"\x06cpu_bp\x18\x01 \x01(\rR\x05cpuBp\x12$\n" +
 	"\x0emem_used_bytes\x18\x02 \x01(\x04R\fmemUsedBytes\x12&\n" +
@@ -5480,6 +5490,7 @@ func file_pandora_node_v1_node_proto_init() {
 		(*SessionRequest_AccessReport)(nil),
 		(*SessionRequest_AuditReport)(nil),
 	}
+	file_pandora_node_v1_node_proto_msgTypes[10].OneofWrappers = []any{}
 	file_pandora_node_v1_node_proto_msgTypes[25].OneofWrappers = []any{
 		(*SessionResponse_Welcome)(nil),
 		(*SessionResponse_Config)(nil),
