@@ -151,6 +151,56 @@ func TestInboundH2ActiveStreamOutlivesIdleTimeout(t *testing.T) {
 	requireH2IdleClose(t, "流结束后", conn, fr, time.Now())
 }
 
+func TestH2ListenerHandoff(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := probeTestCert(t, "localhost")
+	srv, err := serveNativeH2(tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2"}}), "/", nil,
+		func(_ context.Context, c net.Conn) { _, _ = io.Copy(c, c) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	conn, fr := openH2Client(t, ln.Addr().String())
+	defer conn.Close()
+	var block bytes.Buffer
+	enc := hpack.NewEncoder(&block)
+	for _, f := range [][2]string{{":method", "PUT"}, {":scheme", "https"}, {":path", "/"}, {":authority", "localhost"}} {
+		_ = enc.WriteField(hpack.HeaderField{Name: f[0], Value: f[1]})
+	}
+	if err := fr.WriteHeaders(http2.HeadersFrameParam{StreamID: 1, BlockFragment: block.Bytes(), EndHeaders: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readH2Until(conn, fr, 2*time.Second, func(f http2.Frame) bool {
+		_, ok := f.(*http2.HeadersFrame)
+		return ok
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟交接提交：只关旧监听，客户端应停止开新流，已接的流仍能双向传输。
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f, err := readH2Until(conn, fr, 2*time.Second, isGoAway)
+	if err != nil {
+		t.Fatalf("交接没有收到 GOAWAY: %v", err)
+	}
+	if g := f.(*http2.GoAwayFrame); g.ErrCode != http2.ErrCodeNo || g.LastStreamID != 1 {
+		t.Fatalf("交接 GOAWAY: %v", g)
+	}
+	if err := fr.WriteData(1, true, []byte("alive")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readH2Until(conn, fr, 2*time.Second, func(f http2.Frame) bool {
+		d, ok := f.(*http2.DataFrame)
+		return ok && d.StreamID == 1 && string(d.Data()) == "alive"
+	}); err != nil {
+		t.Fatalf("交接后旧流无法回声: %v", err)
+	}
+}
+
 func TestInboundHTTP1KeepAliveIdleClosed(t *testing.T) {
 	shortenInboundHTTPIdle(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
