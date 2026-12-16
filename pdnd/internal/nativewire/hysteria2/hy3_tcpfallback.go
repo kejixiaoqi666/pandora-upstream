@@ -31,7 +31,7 @@ func (s *Service[U]) ServeTCPFallback(pc net.PacketConn, authenticated func(remo
 		return qtls.WrapError(err)
 	}
 	s.fallbackListener, s.fallbackTransport = listener, transport
-	go s.loopConnections(listener)
+	s.connections.AcceptLoops.Go(func() { s.loopConnections(listener) })
 	return nil
 }
 

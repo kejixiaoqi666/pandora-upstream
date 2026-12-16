@@ -16,6 +16,7 @@ import (
 	"github.com/aegispanel/nodeagent/hy3wire"
 	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/internal/nativewire/hysteria2/internal/protocol"
+	"github.com/aegispanel/nodeagent/internal/nativewire/quiclife"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/congestion"
 	"github.com/sagernet/quic-go/http3"
@@ -119,6 +120,7 @@ type Service[U comparable] struct {
 	handler              ServerHandler
 	masqueradeHandler    http.Handler
 	quicListener         io.Closer
+	connections          quiclife.Group
 	quicTransport        io.Closer
 	// HY3 tcp-fallback 那一路（hy3_tcpfallback.go），没开时为 nil。
 	fallbackListener  io.Closer
@@ -269,7 +271,7 @@ func (s *Service[U]) Start(conn net.PacketConn) error {
 		return err
 	}
 	s.quicListener = listener
-	go s.loopConnections(listener)
+	s.connections.AcceptLoops.Go(func() { s.loopConnections(listener) })
 	return nil
 }
 
@@ -306,12 +308,8 @@ func (s *Service[U]) listen(conn net.PacketConn) (*quic.Listener, error) {
 }
 
 func (s *Service[U]) Close() error {
-	return common.Close(
-		s.quicListener,
-		s.quicTransport,
-		s.fallbackListener,
-		s.fallbackTransport,
-	)
+	return common.Close(s.quicListener, s.fallbackListener, &s.connections,
+		s.quicTransport, s.fallbackTransport)
 }
 
 func (s *Service[U]) loopConnections(listener qtls.Listener) {
@@ -325,6 +323,7 @@ func (s *Service[U]) loopConnections(listener qtls.Listener) {
 			}
 			return
 		}
+		s.connections.Track(connection)
 		go s.handleConnection(connection)
 	}
 }

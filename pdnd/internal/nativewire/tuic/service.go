@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/internal/handoff"
+	"github.com/aegispanel/nodeagent/internal/nativewire/quiclife"
 	"github.com/sagernet/quic-go"
 	qtls "github.com/sagernet/sing-quic"
 	"github.com/sagernet/sing/common"
@@ -81,6 +82,7 @@ type Service[U comparable] struct {
 	handler           ServiceHandler
 
 	quicListener io.Closer
+	connections  quiclife.Group
 	transport    *quic.Transport
 }
 
@@ -154,7 +156,7 @@ func (s *Service[U]) Start(conn net.PacketConn) error {
 		return qtls.WrapError(err)
 	}
 	s.quicListener, s.transport = listener, transport
-	go func() {
+	s.connections.AcceptLoops.Go(func() {
 		for {
 			connection, hErr := listener.Accept(s.ctx)
 			if hErr != nil {
@@ -165,9 +167,10 @@ func (s *Service[U]) Start(conn net.PacketConn) error {
 				}
 				return
 			}
+			s.connections.Track(connection)
 			go s.handleConnection(connection)
 		}
-	}()
+	})
 	return nil
 }
 
@@ -175,7 +178,7 @@ func (s *Service[U]) Close() error {
 	if s.transport == nil {
 		return nil
 	}
-	return common.Close(s.quicListener, s.transport)
+	return common.Close(s.quicListener, &s.connections, s.transport)
 }
 
 func (s *Service[U]) handleConnection(connection *quic.Conn) {
