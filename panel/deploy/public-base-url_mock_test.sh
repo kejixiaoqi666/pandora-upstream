@@ -77,7 +77,7 @@ for script in install.sh; do
     fail "$script keeps its own copy of the validator"
   fi
 done
-grep -Eq '^[[:space:]]*install\.sh install-lib\.sh public-base-url\.sh ' "$DEPLOY/build-release.sh" \
+sed -n '/^release_scripts=(/,/^)/p' "$DEPLOY/build-release.sh" | grep -Eq '(^|[[:space:]])public-base-url\.sh([[:space:]]|$)' \
   || fail 'build-release.sh release_scripts does not ship public-base-url.sh'
 
 # 5. install.sh：对外地址只在首装写进 config.yaml（升级不碰三个配置文件）

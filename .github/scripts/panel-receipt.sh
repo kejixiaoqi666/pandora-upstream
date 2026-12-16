@@ -8,14 +8,14 @@ printf 'result %s\n' "${PANEL_RESULT_PUB:?}" >"$tmp/results"
 IFS= read -r message
 cat >"$tmp/sig"
 ssh-keygen -Y verify -f "$tmp/results" -I result -n pandora-result -s "$tmp/sig" <<<"$message"
-read -r protocol repo from v sha oid unit stage status extra <<<"$message"
+read -r protocol repo from v sha oid unit stage status extra actual <<<"$message"
 [[ $repo == shiheishan/pandora ]]
 body=''
 if [[ $protocol == panel-result-v2 ]]; then
   [[ $stage:$status == ok:ok && $extra =~ ^first_ready=[0-9]{10}$ ]]
   body=$'\n\n'"$extra"
 else
-  [[ $protocol == panel-result-v1 && -z $extra ]]
+  [[ $protocol == panel-result-v1 && -z $extra && -z $actual ]]
 fi
 [[ $v =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 [[ $sha =~ ^[a-f0-9]{40}$ && $oid =~ ^[a-f0-9]{40}$ && $unit =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]]
@@ -32,6 +32,14 @@ ref=refs/receipt/$claim
 git -c gpg.program=/bin/false -c gpg.x509.program=/bin/false -c gpg.ssh.allowedSignersFile="$tmp/claims" verify-tag "$ref"
 subject=$(git for-each-ref --format='%(contents:subject)' "$ref")
 [[ $subject == "panel-pull-v1 shiheishan/pandora $from $v $sha amd64 "* ]]
+if [[ -n $actual ]]; then
+  [[ $subject == *' web '* && $actual =~ ^actual=v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  prior=refs/receipt/prod/$from
+  git rev-parse --verify "$prior^{commit}" >/dev/null
+  expected=$(git for-each-ref --format='%(contents:body)' "$prior" | sed -n '/^actual=/p')
+  [[ $actual == "${expected:-actual=$from}" ]]
+  body+=$'\n'"$actual"
+fi
 for t in "$claim" "$v" "prod-start/$v"; do
   [[ $(git rev-parse --verify "refs/receipt/$t^{commit}") == "$sha" ]]
 done

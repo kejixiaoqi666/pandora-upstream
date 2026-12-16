@@ -94,4 +94,32 @@ awk '{s+=$1} END {print "签名收件时刻（秒）",s; exit !(s>=561 && s<=576
 : >ticks
 reject quick v1.2.4 2
 awk '{s+=$1} END {exit !(s>=1195 && s<=1200)}' ticks
+
+# 连续两次只切前端，回滚凭据一直绑定原程序。
+rs=$here/../../.agents/skills/release/release.sh
+from=v1.2.2
+git -C repo tag "$from"
+git -C repo tag -a -m initial "prod/$from"
+sum=$(printf '%064d' 1)
+for next in v1.2.5 v1.2.6; do
+  git -C repo commit -qm web --allow-empty
+  sha=$(git -C repo rev-parse HEAD)
+  git -C repo tag "$next"
+  git -C repo tag -a -m start "prod-start/$next"
+  git -C repo -c gpg.format=ssh -c user.signingkey="$w/claim" tag -s "prod-claim/$next-1" \
+    -m "panel-pull-v1 shiheishan/pandora $from $next $sha amd64 $sum 1790000000 web $sum $sum"
+  git -C repo push -q origin main --tags
+  oid=$(git -C repo rev-parse "prod-claim/$next-1")
+  web_result() {
+    local msg="panel-result-v2 shiheishan/pandora $from $next $sha $oid $unit ok ok first_ready=1790816555 actual=$1"
+    echo "$msg"
+    ssh-keygen -Y sign -q -f result-key -n pandora-result <<<"$msg"
+  }
+  web_result v1.2.3 | reject receive
+  web_result v1.2.2 | receive
+  git -C receiver fetch -q origin --tags
+  [[ $(cd receiver; bash "$rs" production-base) == "$next" ]]
+  [[ $(cd receiver; bash "$rs" production-binary-base) == v1.2.2 ]]
+  from=$next
+done
 echo 'PASS 无值班渠道：签名、原单元、推送失败重试、重复收件、暂停、后台回滚'

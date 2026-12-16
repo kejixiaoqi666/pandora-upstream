@@ -1045,9 +1045,16 @@ delivery() {
 }
 
 # night 与 quiet 不连 GitHub 也能答（deploy.sh 每次升级都问；night 要读发布包时自己取仓库名）
-case "${1:-}" in night | quiet | production-base) ;; *) init_repo ;; esac
+case "${1:-}" in night | quiet | production-base | production-binary-base) ;; *) init_repo ;; esac
 case "${1:-}" in
   production-base) production_base ;;
+  production-binary-base)
+    base=$(production_base)
+    [[ -n $base ]] || exit 0
+    actual=$(git for-each-ref --format='%(contents:body)' "refs/tags/prod/$base" | sed -n '/^actual=/p')
+    if [[ -z $actual ]]; then echo "$base"; exit 0; fi
+    [[ $actual =~ ^actual=(v[0-9]+\.[0-9]+\.[0-9]+)$ ]] || die '生产程序版本记录异常'
+    echo "${BASH_REMATCH[1]}" ;;
   follow|after|partial|pending|samples|panel-receipts|panel-status) delivery "$@" ;;
   plan) shift; plan "$@" ;;
   version)
