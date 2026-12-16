@@ -49,6 +49,18 @@ func TestShopLifecycle(t *testing.T) {
 	}
 	v, err := s.ShopDomain(ctx)
 	check("none", v, err)
+	v, err = s.PrepareShop(ctx, " 兑换.Example.Test ")
+	check("pending", v, err)
+	if v.Host != "xn--e5q535b.example.test" || v.TXTName != "_pandora."+v.Host {
+		t.Fatal(v.Host, v.TXTName)
+	}
+	v, err = s.DeleteShop(ctx)
+	check("none", v, err)
+	for _, bad := range []string{"兑换.sub.example.test", "兑换.test/path", "兑换..test", strings.Repeat("兑", 60) + ".test"} {
+		if _, err := s.PrepareShop(ctx, bad); err == nil {
+			t.Fatal(bad)
+		}
+	}
 	for _, bad := range []string{"sub.example.test", "a.sub.example.test", "example.test", "127.0.0.1", "*.example.test", "host.test:443", "abc.test/", strings.Repeat("a", 64) + ".test"} {
 		if _, err := s.PrepareShop(ctx, bad); err == nil {
 			t.Fatal(bad)

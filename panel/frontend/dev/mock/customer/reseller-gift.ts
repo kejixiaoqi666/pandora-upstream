@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { domainToASCII } from 'node:url'
 import type { MockModule } from '../types.ts'
 import { isUuid, moveBalance, readStrict } from './billing.ts'
 import { findPlan, findPrice, PLANS } from './catalog.ts'
@@ -138,7 +139,7 @@ const domains = new WeakMap<ResellerState, { host: string; txt: string; status: 
 function domainOf(r: ResellerState) {
   const d = domains.get(r)
   return {
-    host: d?.host ?? '', status: d?.status ?? 'none', txt_name: d ? `_verify.${d.host}` : '', txt_value: d?.txt ?? '',
+    host: d?.host ?? '', status: d?.status ?? 'none', txt_name: d ? `_pandora.${d.host}` : '', txt_value: d?.txt ?? '',
     target: d ? 'rsub.example.test' : '', redeem_url: d?.status === 'active' ? `https://${d.host}/redeem` : REDEEM_URL,
   }
 }
@@ -157,8 +158,11 @@ export const resellerGift: MockModule = {
       if (!body) return
       const r = rs(ctx.user.userId)
       if (r.status !== 'active') return ctx.fail(403, 'forbidden', '暂时不能绑定域名')
-      const host = typeof body.host === 'string' ? body.host.trim().toLowerCase() : ''
-      if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) return ctx.fail(422, 'validation_failed', '请填写域名，不带协议和路径')
+      const raw = typeof body.host === 'string' ? body.host.trim() : ''
+      if (/[:/?#@\\]/.test(raw)) return ctx.fail(422, 'validation_failed', '请填写完整域名，不含协议、端口和路径')
+      const host = domainToASCII(raw)
+      if (host.length > 240 || host.split('.').some((part) => part.length > 63)) return ctx.fail(422, 'validation_failed', '域名转换后过长，请缩短域名')
+      if (!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?$/.test(host)) return ctx.fail(422, 'validation_failed', '请填写完整域名，例如 redeem.example.com')
       if (domains.has(r)) return ctx.fail(409, 'conflict', '请先解绑已有域名')
       domains.set(r, { host, txt: randomUUID(), status: 'pending' })
       ctx.send(200, domainOf(r))

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/net/idna"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/aegispanel/aegis/internal/module/reseller/repo"
@@ -109,10 +110,20 @@ func (s *Service) PrepareShop(ctx context.Context, raw string) (ShopDomain, erro
 	if _, _, err := s.requireActive(ctx); err != nil {
 		return ShopDomain{}, err
 	}
-	host := strings.ToLower(strings.TrimSpace(raw))
-	base, err := subsvc.NormalizeBaseURL("https://" + host)
-	if err != nil || base != "https://"+host || len(host) > 240 || slices.ContainsFunc(strings.Split(host, "."), func(label string) bool { return len(label) > 63 }) {
+	raw = strings.TrimSpace(raw)
+	if strings.ContainsAny(raw, ":/?#@\\") {
 		return ShopDomain{}, errs.Invalid(map[string]string{"host": "请填写完整域名，不含协议、端口和路径"})
+	}
+	host, err := idna.Lookup.ToASCII(raw)
+	if err != nil {
+		return ShopDomain{}, errs.Invalid(map[string]string{"host": "域名格式不正确，请检查字符和短横线的位置"})
+	}
+	base, err := subsvc.NormalizeBaseURL("https://" + host)
+	if len(host) > 240 || slices.ContainsFunc(strings.Split(host, "."), func(label string) bool { return len(label) > 63 }) {
+		return ShopDomain{}, errs.Invalid(map[string]string{"host": "域名转换后过长，请缩短域名"})
+	}
+	if err != nil || base != "https://"+host {
+		return ShopDomain{}, errs.Invalid(map[string]string{"host": "请填写完整域名，例如 redeem.example.com"})
 	}
 	ok, err := s.shopAllowed(ctx, host)
 	if err != nil {

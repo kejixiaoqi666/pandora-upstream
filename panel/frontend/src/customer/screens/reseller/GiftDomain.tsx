@@ -59,7 +59,7 @@ export function GiftDomain({ active, url, platform, query }: { active: boolean; 
         </> : <Btn busy={change.isPending} disabled={!host.trim()} onClick={() => change.mutate({ host: host.trim() })}>获取解析记录</Btn>
       }>
         <div className={g.stack}>
-          {!bound ? <Input label="自定义域名" placeholder="redeem.example.com" value={host} onChange={(e) => setHost(e.target.value)} hint="启用前仍用平台地址，密码卡始终在平台兑换。" /> : <>
+          {!bound ? <Input label="自定义域名" placeholder="redeem.example.com" value={host} onChange={(e) => { setHost(e.target.value); change.reset() }} disabled={change.isPending} hint="可直接填写中文域名，系统会自动转码。密码卡仍在平台兑换。" /> : <>
             <b className={g.mono}>{domain.host} · {labels[domain.status]}</b>
             {verify && <p className={css.p}>在域名服务商处添加以下两条 DNS 记录，等解析生效后再验证。</p>}
             {domain.status === 'issuing' && <p className={css.p}>证书签发后自动启用。现在请先发平台地址。</p>}

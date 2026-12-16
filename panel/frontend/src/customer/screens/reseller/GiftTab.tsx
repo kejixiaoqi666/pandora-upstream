@@ -67,14 +67,14 @@ export function GiftTab({ me, onOpen, onManage }: { me: ResellerMe; onOpen: () =
     <div className={css.page}>
       <section className={cx(css.card, g.stack)} aria-label="兑换码">
         {entry}
-        <p className={css.p}>密码卡由买家设密码管理。标有「本店管理」的码可免密码兑换一次，买家丢了链接可联系你找回。</p>
+        <p className={css.p}>仅限已兑换的「本店管理」码。密码卡由买家凭管理编号和密码找回链接。</p>
         <form className={g.line} onSubmit={(e) => {
           e.preventDefault()
           if (!code.trim() || lookup.isPending) return
           lookup.mutate(code.trim(), { onSuccess: (r) => onManage(r.subscription_id) })
         }}>
           <div className={g.main}>
-            <Input aria-label="完整兑换码" placeholder="输入完整兑换码查订阅" autoComplete="off" value={code} disabled={lookup.isPending} onChange={(e) => { setCode(e.target.value); lookup.reset() }} />
+            <Input aria-label="完整兑换码" placeholder="输入完整兑换码" autoComplete="off" value={code} disabled={lookup.isPending} onChange={(e) => { setCode(e.target.value); lookup.reset() }} />
           </div>
           <Btn type="submit" tone="soft" disabled={!code.trim()} busy={lookup.isPending}>查订阅</Btn>
         </form>
@@ -128,6 +128,7 @@ export function GiftTab({ me, onOpen, onManage }: { me: ResellerMe; onOpen: () =
                     </Meta>
                   </div>
                   <div className={g.acts}>
+                    {!c.shop_managed && c.status === 'redeemed' && <Meta>买家自行管理</Meta>}
                     {c.shop_managed && c.status === 'redeemed' && c.subscription_id && (
                       <Btn size="sm" tone="soft" onClick={() => onManage(c.subscription_id!)}>管理订阅</Btn>
                     )}
