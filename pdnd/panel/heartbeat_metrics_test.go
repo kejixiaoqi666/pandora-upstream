@@ -76,7 +76,8 @@ func TestProcParsers(t *testing.T) {
 
 // 真机采样也必须落在字段范围内；非 Linux 没有 /proc，必须标 partial。
 func TestCollectHostMetricsOnHost(t *testing.T) {
-	m := CollectHostMetrics()
+	collect := NewHostMetricsCollector()
+	m := collect()
 	if m.CpuBp > 10000 {
 		t.Errorf("cpu_bp = %d, outside 0–10000", m.CpuBp)
 	}

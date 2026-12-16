@@ -24,21 +24,24 @@ type hostCounters struct {
 	missingSource bool
 }
 
-// CollectHostMetrics 采一次本机资源，换算成心跳的 HostMetrics。
-//
-// 有数据源读不到（非 Linux 开发机，或被裁掉 /proc 的容器）时对应字段为零、partial 为真；
-// 取不到也照报而不是整组丢掉：心跳本身比指标重要，少一项只是曲线上那一格为零。
-// CPU 要两次采样求差（约 100ms），在主循环里调用即可，节拍是 30 秒。
-func CollectHostMetrics() *nodev1.HostMetrics {
-	s := CollectRuntimeStatus()
-	h := readHostCounters()
-	m := hostMetricsFrom(s, h)
-	m.Partial = h.missingSource || s.Mem.Total == 0
-	// 对端网段的重传增量；读不到（非 Linux、netlink 被禁）就不带这一项，不算 partial
-	if samples, err := collectPeerSamples(); err == nil {
-		m.PeerLoss = peerLoss.Update(samples)
+// NewHostMetricsCollector 每个 Server 建一个，由主循环串行调用，避免别的面板截短 CPU 窗口。
+func NewHostMetricsCollector() func() *nodev1.HostMetrics {
+	return newHostMetrics(cpuTimes)
+}
+
+func newHostMetrics(read func() cpuTicks) func() *nodev1.HostMetrics {
+	var prev cpuTicks
+	return func() *nodev1.HostMetrics {
+		s, cpuOK := prev.collectRuntimeStatus(read)
+		h := readHostCounters()
+		m := hostMetricsFrom(s, h)
+		m.Partial = !cpuOK || h.missingSource || s.Mem.Total == 0
+		// 对端网段的重传增量；读不到（非 Linux、netlink 被禁）就不带这一项，不算 partial
+		if samples, err := collectPeerSamples(); err == nil {
+			m.PeerLoss = peerLoss.Update(samples)
+		}
+		return m
 	}
-	return m
 }
 
 // peerLoss 记着上一节拍的连接计数，换算成增量。

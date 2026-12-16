@@ -6,9 +6,43 @@ import (
 	"testing"
 )
 
+func TestHeartbeatCPUWindow(t *testing.T) {
+	// 单核每秒 100 片。甲的 30 秒里只有最后 10 片全忙，乙只看到这 10 片。
+	ticks := []cpuTicks{{800, 1000}, {805, 1010}, {3790, 3990}, {3795, 4000}, {}, {3795, 4010}, {3795, 4010}}
+	read := func() cpuTicks {
+		v := ticks[0]
+		ticks = ticks[1:]
+		return v
+	}
+	a, b := newHostMetrics(read), newHostMetrics(read)
+	if a().CpuBp != 5000 || b().CpuBp != 5000 {
+		t.Fatal("各自首拍应短采样")
+	}
+	if !a().Partial {
+		t.Fatal("读失败不能当作空闲放行自动升级")
+	}
+	if got := a().CpuBp; got != 33 {
+		t.Fatalf("甲 CPU = %d，期望 33", got)
+	}
+	if got := b().CpuBp; got != 10000 {
+		t.Fatalf("乙 CPU = %d，期望 10000", got)
+	}
+	ticks = []cpuTicks{{3795, 4010}, {100, 200}, {105, 210}}
+	if !a().Partial {
+		t.Fatal("没有新增时间片时不能放行自动升级")
+	}
+	if !a().Partial {
+		t.Fatal("计数回退时不能放行自动升级")
+	}
+	if got := a().CpuBp; got != 5000 {
+		t.Fatalf("计数回退后应重新起算，CPU = %d", got)
+	}
+}
+
 // 采集出来的值必须自洽：已用不超过总量，CPU 在 0–100 之间。
 func TestCollectRuntimeStatusIsSelfConsistent(t *testing.T) {
-	s := CollectRuntimeStatus()
+	var prev cpuTicks
+	s, _ := prev.collectRuntimeStatus(cpuTimes)
 
 	if s.CPU < 0 || s.CPU > 100 {
 		t.Errorf("CPU = %v，面板只接受 0–100", s.CPU)

@@ -52,7 +52,7 @@ type Options struct {
 	// Mono 是单调时钟读数（从任一固定起点算的时长），只给测试替换，nil 即进程内 time.Since(启动时刻)：
 	// 流量报告的重发时限要同时量墙上时间与单调时钟（report.go 的 expired），测试要能让两者各走各的。
 	Mono func() time.Duration
-	// HostMetrics 只给测试替换，nil 即 panel.CollectHostMetrics。
+	// HostMetrics 只给测试替换，nil 时为本面板新建采样器。
 	HostMetrics func() *nodev1.HostMetrics
 	// Upgrader 在线升级助手；nil 表示本机不支持在线升级，收到指令一律忽略。
 	Upgrader Upgrader
@@ -141,7 +141,7 @@ func New(o Options) *Server {
 	}
 	metric := o.HostMetrics
 	if metric == nil {
-		metric = panel.CollectHostMetrics
+		metric = panel.NewHostMetricsCollector()
 	}
 	sum := sha256.Sum256([]byte("pandora-server\n" + o.ServerID))
 	s := &Server{

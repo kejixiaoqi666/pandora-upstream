@@ -24,18 +24,19 @@ type RuntimeStatus struct {
 	Disk ResourcePair `json:"disk"`
 }
 
-// CollectRuntimeStatus 采集本机的资源占用。
+// collectRuntimeStatus 采集本机的资源占用，另返回 CPU 是否可用。
 //
 // 只读 /proc 和 statfs，不依赖任何外部命令——节点端跑在各种精简镜像里，
 // 指望 top / df 存在是不安全的。取不到的值留零：面板那边对零值的处理是
 // 「显示为 0」，比整条上报失败强，至少心跳还在。
-func CollectRuntimeStatus() RuntimeStatus {
+func (prev *cpuTicks) collectRuntimeStatus(read func() cpuTicks) (RuntimeStatus, bool) {
 	var s RuntimeStatus
-	s.CPU = cpuPercent()
+	cpu, ok := prev.percent(read)
+	s.CPU = cpu
 	s.Mem.Total, s.Mem.Used = memoryBytes()
 	s.Swap.Total, s.Swap.Used = swapBytes()
 	s.Disk.Total, s.Disk.Used = diskBytes("/")
-	return s
+	return s, ok
 }
 
 // meminfo 读 /proc/meminfo 里的若干项，单位统一成字节。
@@ -88,47 +89,49 @@ func swapBytes() (total, used uint64) {
 	return total, used
 }
 
-// cpuPercent 是两次采样之间的 CPU 占用百分比。
-//
-// /proc/stat 给的是开机以来的累计时间，单次读取算不出「当前占用」，
-// 必须隔一小段再读一次求差。100ms 是权衡：再短了在负载低的机器上会因为
-// 时钟粒度得到 0 或 100 这种跳变，再长了每轮上报都要多等这么久。
-func cpuPercent() float64 {
-	idle1, total1, ok1 := cpuTimes()
-	if !ok1 {
-		return 0
+type cpuTicks struct{ idle, total uint64 }
+
+// 首拍短采样，之后用相邻有效读数求差。读失败保留基线，计数回退则重新起算。
+func (prev *cpuTicks) percent(read func() cpuTicks) (float64, bool) {
+	if prev.total == 0 {
+		*prev = read()
+		if prev.total == 0 {
+			return 0, false
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
-	time.Sleep(100 * time.Millisecond)
-	idle2, total2, ok2 := cpuTimes()
-	if !ok2 || total2 <= total1 {
-		return 0
+	cur := read()
+	if cur.total == 0 {
+		return 0, false
 	}
-	busy := (total2 - total1) - (idle2 - idle1)
-	pct := float64(busy) * 100 / float64(total2-total1)
-	if pct < 0 {
-		return 0
+	old := *prev
+	*prev = cur
+	if cur.total <= old.total || cur.idle < old.idle {
+		return 0, false
 	}
-	if pct > 100 {
-		return 100
+	total, idle := cur.total-old.total, cur.idle-old.idle
+	if idle > total {
+		return 0, false
 	}
-	return pct
+	return float64(total-idle) * 100 / float64(total), true
 }
 
 // cpuTimes 读 /proc/stat 第一行的累计时间片。
-func cpuTimes() (idle, total uint64, ok bool) {
+func cpuTimes() cpuTicks {
 	data, err := os.ReadFile("/proc/stat")
 	if err != nil {
-		return 0, 0, false
+		return cpuTicks{}
 	}
 	line, _, _ := strings.Cut(string(data), "\n")
 	fields := strings.Fields(line)
 	if len(fields) < 5 || fields[0] != "cpu" {
-		return 0, 0, false
+		return cpuTicks{}
 	}
+	var idle, total uint64
 	for i, f := range fields[1:] {
 		n, err := strconv.ParseUint(f, 10, 64)
 		if err != nil {
-			continue
+			return cpuTicks{}
 		}
 		total += n
 		// 第 4 项是 idle，第 5 项是 iowait——等 IO 的时间不算在忙里，
@@ -137,5 +140,5 @@ func cpuTimes() (idle, total uint64, ok bool) {
 			idle += n
 		}
 	}
-	return idle, total, total > 0
+	return cpuTicks{idle, total}
 }

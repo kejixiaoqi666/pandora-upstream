@@ -110,7 +110,7 @@ func autoUpgradeReady(m *nodev1.HostMetrics, process string) bool {
 }
 
 // sendHeartbeat 报本机资源占用与各节点运行状态。面板拿它判断「这台机器还活着吗」与各节点健康。
-// 没连着就不采样（省掉 CPU 采样的 100ms）；失败不重试，下个节拍再来。
+// 没连着就不采样；失败不重试，下个节拍再来。
 func (s *Server) sendHeartbeat() {
 	if !s.connected || s.link == nil {
 		return
