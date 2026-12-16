@@ -145,7 +145,35 @@ make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
 upgrade_to "$T/v2" || true
 old="$(monitor_id)"
 make_tree "$T/v3" v3.0.0 6 SWAPFROM=v2.0.0 LOGINBAD
-upgrade_to "$T/v3" || true
+# 旧检测已查过文件存在，awk 还没打开时尝试撤防；读完后取样时让下一版接手。
+cat >"$T/bin/awk" <<EOF
+#!/usr/bin/env bash
+if [[ "\$*" == *'k=until '* && \${!#} == '$st/monitor.env' ]]; then
+  touch "$T/read-until"
+  flock -n "$SB/run/pandora-monitor.lock" mv "$st/monitor.env" "$T/removed"
+fi
+exec "$(command -v awk)" "\$@"
+EOF
+chmod +x "$T/bin/awk"
+rc=0; monitor_once "$old" || rc=$?
+check U "读取期限时撤防不能拆掉正在读的记录（rc=$rc）" test "$rc/$([ -f "$T/read-until" ] && echo read)" = 0/read
+[ ! -f "$T/removed" ] || mv "$T/removed" "$st/monitor.env"
+rm "$T/bin/awk"
+mv "$T/bin/systemctl" "$T/bin/ctl"
+cat >"$T/bin/systemctl" <<EOF
+#!/usr/bin/env bash
+if [[ "\$*" == *NRestarts* ]] && mkdir "$T/once" 2>/dev/null; then
+  PANDORA_UPGRADE_TREE="$T/v3" bash "$UP" upgrade >"$T/next.log" 2>&1 && touch "$T/upgraded"
+  printf 'id=%s\nREADY=1\n' "\$(sed -n 's/^id=//p' '$st/monitor.env')" >"$st/monitor-state"
+  echo new >"$st/monitor-errors"
+fi
+exec "$T/bin/ctl" "\$@"
+EOF
+chmod +x "$T/bin/systemctl"
+rc=0; monitor_once "$old" || rc=$?
+mv "$T/bin/ctl" "$T/bin/systemctl"
+check U '取样中完成连续升级，旧检测不能覆盖新计数和报错' \
+  test "$rc/$([ -f "$T/upgraded" ] && echo up)/$(sed -n 's/^id=//p' "$st/monitor-state")/$(cat "$st/monitor-errors")" = "0/up/$(monitor_id)/new"
 rc=0; monitor_once "$old" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
 monitor_once "$old" PANDORA_UPGRADE_SIGNAL_GRACE=0 || true
 check U '旧检测遇上后来的版本：退出码 0、程序与库都不动、新的检测还在' \
@@ -154,6 +182,16 @@ check U '旧检测遇上后来的版本：退出码 0、程序与库都不动、
 sed -i "s/^bin=.*/bin=0000/" "$st/monitor.env"
 rc=0; monitor_once "$(monitor_id)" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
 check U '装着的程序与检测记下的不同：作废、什么都不动' test "$rc/$(bin_max)/$([ -f "$st/monitor.env" ] && echo on)" = 0/6/
+
+reset
+make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0
+upgrade_to "$T/v2" PANDORA_UPGRADE_UNIT=pandora-upgrade-ext
+id="$(monitor_id)"
+echo 1 >"$T/online"
+monitor_once "$id" PANDORA_UPGRADE_SIGNAL_GRACE=0
+rc=0; monitor_once "$id" PANDORA_UPGRADE_SIGNAL_GRACE=0 || rc=$?
+check U '连续两次在线骤降仍暂停并冻结，不回滚、不覆盖部署结果' \
+  test "$rc/$(bin_max)/$(db_top)/$(sed -n 's/^kind=//p' "$st/freeze")/$(sed -n 's/^result=//p' "$st/results/pandora-upgrade-ext")/$(sed -n 's/^result=//p' "$st/results/pandora-upgrade-ext-monitor")" = 10/5/5/paused/ok/paused
 
 # V：install 后台检测：回滚包还在、库在上一版最高号，回到上一版（不退迁移）；要退迁移就新版留着
 reset_install
@@ -381,7 +419,7 @@ check T '快照不在：resume 用装着的程序起回来、冻结 rollback-fai
 real_flock="$(command -v flock)"
 cat >"$T/bin/flock" <<FL
 #!/usr/bin/env bash
-if [ -f "$T/swap-on-lock" ]; then rm -f "$T/swap-on-lock"; bash "$T/swap.sh"; fi
+if [[ \${!#} == 9 && -f "$T/swap-on-lock" ]]; then rm -f "$T/swap-on-lock"; bash "$T/swap.sh"; fi
 exec "$real_flock" "\$@"
 FL
 chmod 0755 "$T/bin/flock"

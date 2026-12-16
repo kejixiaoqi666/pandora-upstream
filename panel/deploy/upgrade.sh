@@ -1195,10 +1195,14 @@ restart_current() {
 # （signals_once + tally_signals，连续计数存在 monitor-state 里）；取样不拿升级锁，确认故障才 flock -n 拿锁（拿不到就下一分钟再看），
 # 持锁后再核一次 id 与装着的程序，照 fault 的口径收尾：回去不丢数据才回（不退迁移），否则新版留着、冻结交运维；外部与付款只暂停。
 # 结果按 <部署单元>-monitor 另记，不覆盖部署自己那一份。开始动程序或库的变更（journal_set）、fault 都先作废它
+# 只串行化监控记录的读、撤防和写回。取样和申请升级锁前必须先释放，避免锁顺序倒置。
+monitor_data_lock() { exec 8>"$LOCK_DIR/pandora-monitor.lock"; flock 8; }
 monitor_disarm() {
   [ -z "${MONITOR_OFF:-}" ] || return 0
   MONITOR_OFF=1
+  monitor_data_lock
   rm -f -- "$MONITOR" "$MONITOR_STATE" "$MONITOR_ERRORS"
+  exec 8>&-
   systemctl stop "$MONITOR_UNIT-*.timer" >/dev/null 2>&1 || true
 }
 bin_sum() { sha256sum "$INSTALL_DIR/bin/pandora" 2>/dev/null | cut -c1-64; }
@@ -1218,7 +1222,9 @@ monitor_arm() {
       ${envs[@]+"${envs[@]}"} /bin/bash "$HERE/${0##*/}" monitor "$id" >/dev/null 2>&1; then
     log "后台严重故障检测：$MONITOR_UNIT-$id.timer 每分钟一次，盯 $((MONITOR_SECONDS / 60)) 分钟"
   else
+    monitor_data_lock
     rm -f -- "$MONITOR"
+    exec 8>&-
     log "注意：起不了后台严重故障检测的定时器（systemd-run），这一版没人盯；值班用 deploy.sh judge 看" >&2
     MONITOR_NOTE="；后台检测没起来"
   fi
@@ -1683,8 +1689,10 @@ monitor_stop_self() { [[ "${1:-}" =~ ^[0-9A-Z]+-[0-9]+$ ]] && systemctl stop "$M
 # 这一次检测作废：只删 id 还是自己的那份记录、只停自己的定时器。拿锁之前后来的部署可能已经记下了它自己的检测，
 # monitor_disarm（删全部、停全部）只给持锁、要动程序或库的变更（journal_set）、fault 与新部署的 monitor_arm 用
 monitor_drop() { # <id>
+  monitor_data_lock
   if [ "$(env_value "$MONITOR" id)" = "$1" ]; then rm -f -- "$MONITOR"; fi
   if [ "$(env_value "$MONITOR_STATE" id)" = "$1" ]; then rm -f -- "$MONITOR_STATE" "$MONITOR_ERRORS"; fi
+  exec 8>&-
   monitor_stop_self "$1"
 }
 # 盯的还是装着的这一版：id、版本、程序摘要都对得上，盯上之后没有别人冻结过
@@ -1696,19 +1704,24 @@ monitor_current() {
 # 只做收尾（作废、盯完）时拿锁：拿不到就下一分钟再说，不等
 monitor_lock() { mkdir -p "$LOCK_DIR" && exec 9>"$LOCK_DIR/pandora-upgrade.lock" && flock -n 9; }
 cmd_monitor() {
-  local id="${1:-}" k now
+  local id="${1:-}" k now restarts owner
   # 取样阶段什么都不写；结果只在持锁、再核过之后写（按 <部署单元>-monitor，不覆盖部署自己的那一份）
   RESULT_DONE=1
-  if [ -z "$id" ] || [ "$(env_value "$MONITOR" id)" != "$id" ]; then
+  monitor_data_lock
+  owner="$(env_value "$MONITOR" id)"
+  if [ -z "$id" ] || [ "$owner" != "$id" ]; then
+    exec 8>&-
     log "后台检测 $id 已被后来的部署取代或作废，停掉自己的定时器，别的什么都不动"; monitor_stop_self "$id"; exit 0
   fi
   if ! monitor_current "$id"; then
+    exec 8>&-
     monitor_lock || exit 0
     monitor_current "$id" || { log "后台检测 $id：盯的那一版已不是装着的（换过版、回滚过、冻结过或被后来的部署取代），作废自己，别的什么都不动"; monitor_drop "$id"; }
     exit 0
   fi
   now="$(env_value "$MONITOR" until)"; [[ "$now" =~ ^[0-9]+$ ]] || now=0
   if (( $(date +%s) >= now )); then
+    exec 8>&-
     monitor_lock || exit 0
     if monitor_current "$id"; then
       record monitor "$(env_value "$MONITOR" to)" - "ok: no severe fault"
@@ -1730,10 +1743,12 @@ cmd_monitor() {
   for k in READY PROG_ERR ONLINE_PROG EXT PROBE MONEY; do
     CNT[$k]=""; [ -z "$mine" ] || CNT[$k]="$(env_value "$MONITOR_STATE" "$k")"; [[ "${CNT[$k]}" =~ ^[0-9]+$ ]] || CNT[$k]=0
   done
+  restarts="$(env_value "$MONITOR" restarts)"
+  exec 8>&-
   WATCH_VERDICT="" WATCH_WHY=""
   now="$(restart_count)"
-  if [ "$now" != "$(env_value "$MONITOR" restarts)" ]; then
-    WATCH_VERDICT=program WATCH_WHY="服务被 systemd 重启过（NRestarts $(env_value "$MONITOR" restarts) → $now）"
+  if [ "$now" != "$restarts" ]; then
+    WATCH_VERDICT=program WATCH_WHY="服务被 systemd 重启过（NRestarts $restarts → $now）"
   else
     if healthy_now; then CNT[READY]=0; else
       CNT[READY]=$(( CNT[READY] + 1 )); log "后台检测：服务没在跑或 readyz 不是 200（连续 ${CNT[READY]} 次）"
@@ -1742,9 +1757,18 @@ cmd_monitor() {
     if [ -z "$WATCH_VERDICT" ]; then signals_once; tally_signals 后台检测 || true; fi
   fi
   # 计数与上一轮的新报错留给下一分钟（这一次的结论没收尾成也留着）
-  kv_write "$MONITOR_STATE" "id=$id" "READY=${CNT[READY]}" "PROG_ERR=${CNT[PROG_ERR]}" "ONLINE_PROG=${CNT[ONLINE_PROG]}" \
-    "EXT=${CNT[EXT]}" "PROBE=${CNT[PROBE]}" "MONEY=${CNT[MONEY]}" || true
-  printf '%s\n' "$previous_errors" >"$MONITOR_ERRORS" 2>/dev/null || true
+  monitor_data_lock
+  owner="$(env_value "$MONITOR" id)"
+  if [ "$owner" != "$id" ]; then
+    exec 8>&-
+    log "后台检测 $id：取样期间已交接，丢弃旧样本"; monitor_stop_self "$id"; exit 0
+  fi
+  if ! kv_write "$MONITOR_STATE" "id=$id" "READY=${CNT[READY]}" "PROG_ERR=${CNT[PROG_ERR]}" "ONLINE_PROG=${CNT[ONLINE_PROG]}" \
+      "EXT=${CNT[EXT]}" "PROBE=${CNT[PROBE]}" "MONEY=${CNT[MONEY]}" || ! printf '%s\n' "$previous_errors" >"$MONITOR_ERRORS"; then
+    log "后台检测 $id：保存取样失败" >&2
+    [ -n "$WATCH_VERDICT" ] || exit 1
+  fi
+  exec 8>&-
   [ -n "$WATCH_VERDICT" ] || exit 0
   log "后台检测确认（$WATCH_VERDICT）：$WATCH_WHY"
   monitor_act "$id"
