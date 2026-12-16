@@ -39,10 +39,35 @@ class ObserverTest(unittest.TestCase):
             with self.subTest(fault=fault), self.assertRaises(AssertionError):
                 check.verify_samples(1, 'AB', records, windows)
 
+    @patch('builtins.print')
+    @patch('check.time.sleep')
+    def test_traffic(self, sleep, output):
+        old, new = ('A', 'node-1'), ('new', 'node-1')
+        expected = {old: check.expected_bytes(1, 2), new: check.expected_bytes(2, 2)}
+        actual = {old: (2052, 2058, 4110), new: (2056, 2062, 4118),
+                  ('A', 'quota'): (0, 0, 4110), ('new', 'quota'): (0, 0, 4118)}
+
+        def run(first, last):
+            with patch('check.time.monotonic', side_effect=[0, 60, 140]), \
+                    patch('check.panel_bytes', side_effect=[first, last]):
+                check.verify_traffic({'A': None, 'new': None}, expected.copy())
+
+        run({}, actual)
+        for fault, diff in {
+            '旧连漏一帧': {old: (1028, 1031, 2059)},
+            '新连迟到重记': {new: (3084, 3093, 6177)},
+            '方向反了': {old: (2058, 2052, 4110)},
+            '新旧互抵': {old: actual[new], new: actual[old]},
+            '计费漏一字节': {new: (2056, 2062, 4117)},
+            '额度重复扣': {('A', 'quota'): (0, 0, 8220)},
+        }.items():
+            with self.subTest(fault=fault), self.assertRaises(AssertionError):
+                run(actual if fault == '新连迟到重记' else {}, actual | diff)
+
     def test_bad_new_echo(self):
         client, peer = socket.socketpair()
         with client, peer, patch.object(check, 'connect', return_value=client) as connect:
-            peer.sendall(bytes(1024))
+            peer.sendall(bytes(1024) + b'ack')
             with self.assertRaisesRegex(ConnectionError, '新连接'):
                 check.new_echo(1, None)
             connect.assert_called_once()
@@ -53,7 +78,7 @@ class ObserverTest(unittest.TestCase):
             peer.settimeout(3)
             flow = check.Flow(1, None)
             for _ in range(6):
-                peer.sendall(check.exact(peer, 1024))
+                peer.sendall(check.exact(peer, 1024) + b'ack')
             check.exact(peer, 1024)
             peer.shutdown(socket.SHUT_WR)
             flow.worker.join(3)

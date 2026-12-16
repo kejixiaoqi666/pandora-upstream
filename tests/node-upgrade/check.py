@@ -53,7 +53,7 @@ def post(path, body, token=None, public=False):
         raise RuntimeError(path, e.code, json.load(e).get('error')) from e
 
 
-def fixture():
+def fixture(meters=None):
     token = post('auth/login', {'email': os.environ['ADMIN_EMAIL'],
                                 'password': Path('/mnt/admin-pass').read_text().strip()})['access_token']
 
@@ -102,18 +102,29 @@ def fixture():
         admin(f"nodes/{node['id']}/activate", row_version=node['row_version'])
     plan = admin('plans', kind='subscription', name='E2E', visibility='public', traffic_bytes=10737418240,
                  pool_ids=[pool], publish=True, prices=[{'billing_interval': 'month', 'interval_count': 1, 'unit_amount': 1000}])['plan']
-    reg = post('auth/register/start', {'email': 'member@example.test'}, public=True)
-    user = post('auth/register/complete', {'registration_token': reg['registration_token'],
-                'code': reg.get('dev_code', ''), 'password': 'Test!' + uuid.uuid4().hex}, public=True)['user_id']
-    admin('orders/manual', user_id=user, plan_id=plan['id'], price_id=plan['prices'][0]['id'],
-          reason='upgrade e2e', settlement='grant')
-    return hosts, uuid.UUID(sql("SELECT proxy_uuid FROM subscriptions WHERE status='active'"))
+
+    def member(name):
+        reg = post('auth/register/start', {'email': f'{name}@example.test'}, public=True)
+        user = post('auth/register/complete', {'registration_token': reg['registration_token'],
+                    'code': reg.get('dev_code', ''), 'password': 'Test!' + uuid.uuid4().hex}, public=True)['user_id']
+        admin('orders/manual', user_id=user, plan_id=plan['id'], price_id=plan['prices'][0]['id'],
+              reason='upgrade e2e', settlement='grant')
+        return uuid.UUID(sql(f"SELECT proxy_uuid FROM subscriptions WHERE user_id='{uuid.UUID(user)}' AND status='active'"))
+
+    # 就绪重试与调度探测单独用一个账号，不混进确定成功的流量。
+    if meters is not None:
+        for role in ('A', 'B', 'new'):
+            meters[role] = member(role.lower())
+    return hosts, member('member')
 
 
-class Echo(socketserver.BaseRequestHandler):
+class Echo(socketserver.StreamRequestHandler):
     def handle(self):
-        while data := self.request.recv(4096):
-            self.request.sendall(data)
+        if self.rfile.read(4) != b'ping':
+            return
+        self.wfile.write(b'ping')
+        while data := self.rfile.read(1024):
+            self.wfile.write(data + b'ack')
 
 
 def exact(s, n):
@@ -148,7 +159,7 @@ def new_echo(i, user):
     with connect(i, user) as sock:
         data = os.urandom(1024)
         sock.sendall(data)
-        if exact(sock, len(data)) != data:
+        if exact(sock, len(data) + 3) != data + b'ack':
             raise ConnectionError('新连接回声内容不符')
 
 
@@ -202,7 +213,7 @@ class Flow:
             while not self.stop.is_set():
                 data = struct.pack('!Q', self.count) + os.urandom(1016)
                 self.sock.sendall(data)
-                if exact(self.sock, len(data)) != data:
+                if exact(self.sock, len(data) + 3) != data + b'ack':
                     raise ConnectionError('长连接断开或回声内容不符')
                 self.count += 1
                 self.stop.wait(.05)
@@ -220,6 +231,47 @@ class Flow:
         assert not self.worker.is_alive() and self.count > 5
         self.sock.close()
         return self.count
+
+
+def expected_bytes(connections, frames):
+    # VLESS 头不计费；每条连接首包 ping，随后每帧回声多带三个确认字节。倍率为 1。
+    up = 4 * connections + 1024 * frames
+    down = 4 * connections + 1027 * frames
+    return up, down, up + down
+
+
+def panel_bytes(meters):
+    roles = ','.join(f"('{role}', '{key}'::uuid)" for role, key in meters.items())
+    rows = sql(f'''WITH members AS (
+                       SELECT s.id, m.role FROM subscriptions s JOIN (VALUES {roles}) m(role, proxy)
+                       ON s.proxy_uuid=m.proxy)
+                   SELECT m.role, n.name, sum(t.upload_bytes), sum(t.download_bytes), sum(t.billed_bytes)
+                   FROM members m JOIN node_user_traffic_hourly t ON t.subscription_id=m.id
+                   JOIN nodes n ON n.id=t.node_id GROUP BY m.role, n.name
+                   UNION ALL
+                   SELECT m.role, 'quota', 0, 0, sum(q.consumed) FROM members m
+                   JOIN quota_balances q ON q.subscription_id=m.id WHERE q.metric='traffic.bytes'
+                   GROUP BY m.role''')
+    return {(role, node): tuple(map(int, values))
+            for role, node, *values in (row.split('|') for row in rows.splitlines())}
+
+
+def verify_traffic(meters, expected):
+    for role in meters:
+        total = sum(v[2] for (r, _), v in expected.items() if r == role)
+        expected[role, 'quota'] = (0, 0, total)
+    # Welcome 默认 60 秒 ±10%。停流后再跨两个周期，避免刚好追平时漏看下一轮重记。
+    end = time.monotonic() + 135
+    while True:
+        actual = panel_bytes(meters)
+        for key, values in actual.items():
+            assert key in expected and all(a <= e for a, e in zip(values, expected[key])), (key, values, expected.get(key))
+        if time.monotonic() >= end:
+            break
+        time.sleep(5)
+    assert actual == expected, {k: (actual.get(k), v) for k, v in expected.items() if actual.get(k) != v}
+    for key, values in sorted(actual.items()):
+        print('[ OK ]', *key, '上行、下行、计费（字节）', *values)
 
 
 def fleet():
@@ -355,7 +407,8 @@ def main():
     echo = socketserver.ThreadingTCPServer(('127.0.0.1', 19999), Echo)
     echo.daemon_threads = True
     threading.Thread(target=echo.serve_forever, daemon=True).start()
-    hosts, user = fixture()
+    meters = {}
+    hosts, user = fixture(meters)
     for i in NODES:
         wait(lambda: ready(i, user), f'节点 {i} 初次真连')
     print('[ OK ] 三台 A 均已接入，订阅用户真连成功')
@@ -363,20 +416,33 @@ def main():
     installed('A', 'A', 'A')
     Path('/mnt/clock').mkdir()
     set_clock((int(time.time()) // 86400 - 1) * 86400 + 7200)
-    flows = [Flow(i, user) for i in NODES]
+    flows = [Flow(i, meters['A']) for i in NODES]
     stop = threading.Event()
     with ThreadPoolExecutor(max_workers=len(NODES)) as pool:
-        probes = [pool.submit(sample, i, user, stop) for i in NODES]
+        probes = [pool.submit(sample, i, meters['new'], stop) for i in NODES]
         try:
-            upgrade(hosts, user, flows)
+            expected = upgrade(hosts, user, flows, meters['B'])
         finally:
             stop.set()
     for i, path, probe in zip(NODES, ('ABC', 'ABC', 'AC'), probes):
         lines = Path(f'/mnt/node-{i}/reload-times').read_text().splitlines()
         verify_samples(i, path, probe.result(), [tuple(map(float, line.split())) for line in lines])
+        count = len(probe.result())
+        expected['new', f'node-{i}'] = expected_bytes(count, count)
+    verify_traffic(meters, expected)
 
 
-def upgrade(hosts, user, flows):
+def upgrade(hosts, user, flows, b_user):
+    expected = {}
+
+    def finish(i, version):
+        flow = flows[i-1]
+        count = flow.count
+        wait(lambda: flow.error or flow.count > count, '交接后原连接仍有数据', 5)
+        frames = flow.close()
+        expected[version, f'node-{i}'] = expected_bytes(1, frames)
+        print(f'[ OK ] node-{i} 主动结束 {version} 连接，连续回声 {frames} 次，重连 0 次')
+
     Path('/mnt/node-1/delay-install').touch()
     apply = publish([f'node-{i}' for i in NODES])
     observe(user, flows, 'manual', (1, 2))
@@ -404,8 +470,8 @@ def upgrade(hosts, user, flows):
     observe(user, flows, 'auto', (3,))
     assert 'VERSION=C\n' in (ROUND / 'last.env').read_text()
     installed('AB', 'AB', 'AC')
-    print(f'[ OK ] node-1 主动结束 A 连接，连续回声 {flows[0].close()} 次')
-    flows[0] = Flow(1, user)
+    finish(1, 'A')
+    flows[0] = Flow(1, b_user)
     wait(lambda: fleet()['node-2'][6:8] == ['draining', 'C'], '旧连接排空中')
     wait(lambda: fleet()['node-1'][6:8] == ['available', 'C'], '1 号排空完成')
     sp.run(['bash', OPS / 'node-round.sh', 'pause', 'set', 'T-test'], check=True)
@@ -422,17 +488,16 @@ def upgrade(hosts, user, flows):
     set_clock(int(os.environ['NODE_ROUND_NOW']) // 86400 * 86400 + 14 * 3600)
     observe(user, flows, 'catchup', (1,))
     installed('ABC', 'AB', 'AC')
-    print(f'[ OK ] node-2 主动结束 A 连接，连续回声 {flows[1].close()} 次')
-    flows[1] = Flow(2, user)
+    finish(2, 'A')
+    flows[1] = Flow(2, b_user)
     wait(lambda: fleet()['node-2'][6:8] == ['available', 'C'], '2 号排空完成')
     observe(user, flows, 'catchup', (2,))
     installed('ABC', 'ABC', 'AC')
     assert all(host.poll() is None for host, _ in hosts)
-    for i, flow in enumerate(flows, 1):
+    for i in NODES:
         connect(i, user).close()
-        count = flow.count
-        wait(lambda: flow.error or flow.count > count, '交接后原连接仍有数据', 5)
-        print(f'[ OK ] node-{i} 新连接成功，原连接连续回声 {flow.close()} 次，重连 0 次')
+        finish(i, 'A' if i == 3 else 'B')
+    return expected
 
 
 if __name__ == '__main__':
