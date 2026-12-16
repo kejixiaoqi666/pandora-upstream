@@ -252,9 +252,11 @@ fi
 say "专项：新版造数、候选程序接手同一笔业务、新版再升（礼品卡与钱的六条路径）"
 pg_out="$T/rollback-pg.out"
 go_rc=0
+# 与上面两套程序用同一组编译参数，复用本次构建的依赖。专项仍连真库，禁用测试结果缓存。
+CGO_ENABLED=0 \
 PANDORA_TEST_DATABASE_URL="postgres://postgres:${super_pw}@127.0.0.1:${pg_port}/postgres?sslmode=disable" \
   ROLLBACK_CANDIDATE_BIN="${ROLLBACK_CANDIDATE_BIN-$T/bin/pandora-old}" ROLLBACK_NEW_BIN="$T/bin/pandora-new" \
-  go -C panel test -mod=readonly -count=1 -v -run '^(TestRollbackGiftCards|TestRollbackMoneyPaths)$' ./internal/app > "$pg_out" 2>&1 || go_rc=$?
+  go -C panel test -trimpath -mod=readonly -count=1 -v -run '^(TestRollbackGiftCards|TestRollbackMoneyPaths)$' ./internal/app > "$pg_out" 2>&1 || go_rc=$?
 grep -E '^ +--- (PASS|FAIL|SKIP): TestRollback(GiftCards|MoneyPaths)/' "$pg_out" | awk '{print $2, $3}' || true
 passed() { # <测试名> <子测试…>：顶层与每个点名的子测试都有 PASS 行
   local name="$1" sub

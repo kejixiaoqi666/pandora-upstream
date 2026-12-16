@@ -141,12 +141,15 @@ jobs:
         id: stack
         run: bash panel/deploy/run-smoke-stack.sh up panel "$RUNNER_TEMP/smoke"
       # 种子经后台与用户端接口造数；节点由种子拉起的 nodesim 走 gRPC 接入并上报
-      - name: Seed through pandora
-        run: node panel/frontend/tests/smoke/seed.ts "$RUNNER_TEMP/smoke"
-      # 冒烟自己的 tsconfig：页面模块会连带 .tsx，node 侧那份没开 jsx
-      - name: Typecheck the smoke tables
-        working-directory: panel/frontend
-        run: npx tsc -p tests/smoke/tsconfig.json
+      # 类型检查只读源码，不依赖种子。两边都收完退出码，再让页面测试读写这批数据。
+      - name: Seed through pandora and typecheck the smoke tables
+        run: |
+          (cd panel/frontend && npx tsc -p tests/smoke/tsconfig.json) &
+          types=$!
+          rc=0
+          node panel/frontend/tests/smoke/seed.ts "$RUNNER_TEMP/smoke" || rc=$?
+          wait "$types" || rc=$?
+          exit "$rc"
       # 前端调用的每个 GET 接口，用调用处那个页面 schema 解析真响应；
       # 写路径（writes.smoke.ts）由 vitest.config.ts 的 sequencer 固定排在两张读表之后
       - name: Parse real responses with the page schemas

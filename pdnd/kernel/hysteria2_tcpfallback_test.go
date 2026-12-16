@@ -33,6 +33,7 @@ func TestHY3TCPFallbackLooksLikeHTTPS(t *testing.T) {
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13}, ForceAttemptHTTP2: true,
 	}}
+	defer client.CloseIdleConnections()
 	resp, err := client.Get("https://127.0.0.1:" + strconv.Itoa(port) + "/")
 	if err != nil {
 		t.Fatal(err)

@@ -275,8 +275,16 @@ jobs:
       - name: Run release-gate_test.sh
         run: bash .github/scripts/release-gate_test.sh
 
-  # 节点在线升级脚本：登不进后台就停、各种结局的退出码、口令只走标准输入（假 ssh 扮面板机与节点机）；
-  # 节点轮次在面板机上的一半（变更标记、锁定节点升级包、健康闸的判据）
+  # 轮次用独立沙盒，不必阻塞其余脚本契约。
+  node-round-test:
+    name: Node round script contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run node-round_test.sh
+        run: bash .agents/skills/prod-ops/node-round_test.sh
+
+  # 节点在线升级脚本：登不进后台就停、各种结局的退出码、口令只走标准输入（假 ssh 扮面板机与节点机）
   node-upgrade-test:
     name: Node online upgrade script contract
     runs-on: ubuntu-latest
@@ -284,8 +292,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Run node-upgrade_test.sh
         run: bash .agents/skills/prod-ops/node-upgrade_test.sh
-      - name: Run node-round_test.sh
-        run: bash .agents/skills/prod-ops/node-round_test.sh
       # 升级的统一入口：计划锁定版本、点名与排除、暂停节点、继续上次的（假 ssh 把真 node-round.sh 跑在沙盒面板机上）
       - name: Run prod-upgrade_test.sh
         run: bash .agents/skills/prod-ops/prod-upgrade_test.sh
