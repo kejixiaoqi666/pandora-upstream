@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"sync"
@@ -274,6 +276,29 @@ func TestSimUsersFullAndDelta(t *testing.T) {
 	}, "等 version_mismatch")
 	if board.Snapshot().Errors != errBefore {
 		t.Fatalf("Errors 不应增加: before=%d after=%d", errBefore, board.Snapshot().Errors)
+	}
+}
+
+func TestReportUntilFileDrainsOnlyInflight(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ready")
+	s := NewSim(SimOptions{Name: simName, Board: NewBoard("", nil), ReportUntilFile: marker})
+	s.connected = true
+	s.order = []string{"n1"}
+	s.nodes["n1"] = &simNode{users: map[int64]*nodev1.User{1: {Uid: 1}}}
+	link := newFakeLink()
+	s.tickReport(link)
+	if s.inflight == nil {
+		t.Fatal("种子阶段没有上报")
+	}
+	id := s.inflight.GetReportId()
+	if err := os.WriteFile(marker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.tickReport(link)
+	s.onTrafficAck(id)
+	s.tickReport(link)
+	if reports := link.trafficReports(); len(reports) != 2 || reports[1].GetReportId() != id || len(link.onlineReports()) != 1 {
+		t.Fatal("浏览器阶段只能重传未确认的旧批次，不能产生新流量或在线记录")
 	}
 }
 

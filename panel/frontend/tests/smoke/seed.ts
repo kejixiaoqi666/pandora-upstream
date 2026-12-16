@@ -339,6 +339,9 @@ const sim = spawn(
     join(simDir, 'status.json'),
     '--report-interval',
     '5s',
+    // Playwright globalSetup 写完 WORLD_FILE 才跑购买路径。保留节点心跳与名单同步，不给浏览器用户造用量。
+    '--report-until-file',
+    join(stateDir, 'browser-world.json'),
   ],
   { detached: true, stdio: ['ignore', logFd, logFd] },
 )

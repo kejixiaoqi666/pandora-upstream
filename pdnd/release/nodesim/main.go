@@ -35,6 +35,7 @@ type serverParams struct {
 	channels        []panel.Channel
 	transportOrder  []panel.Transport
 	reportInterval  time.Duration
+	reportUntilFile string
 	trafficUsers    int
 	omitStatusUsers bool
 	spread          bool
@@ -62,6 +63,7 @@ func run(args []string) int {
 	tokensFile := fs.String("tokens-file", "", "服务器令牌文件（必填）")
 	stateDir := fs.String("state-dir", "", "身份目录根（必填），每台服务器 D/<名字>")
 	reportInterval := fs.Duration("report-interval", 10*time.Second, "流量与在线上报间隔")
+	reportUntilFile := fs.String("report-until-file", "", "指定文件出现后停止生成模拟流量和在线记录，保留会话与心跳")
 	trafficUsers := fs.Int("traffic-users", 5, "每节点每轮上报用户数")
 	statusFile := fs.String("status-file", "", "状态 JSON 路径（可空）")
 	duration := fs.Duration("duration", 0, "运行时长，0 表示直到 SIGINT/SIGTERM")
@@ -149,6 +151,7 @@ func run(args []string) int {
 		caSHA:           *caSHA,
 		stateDir:        *stateDir,
 		reportInterval:  *reportInterval,
+		reportUntilFile: *reportUntilFile,
 		trafficUsers:    *trafficUsers,
 		omitStatusUsers: !*statusUsers,
 		spread:          *spread,
@@ -219,6 +222,7 @@ func runServer(ctx context.Context, logger *slog.Logger, board *Board, p serverP
 		Name:            name,
 		Board:           board,
 		ReportInterval:  p.reportInterval,
+		ReportUntilFile: p.reportUntilFile,
 		TrafficUsers:    p.trafficUsers,
 		OmitStatusUsers: p.omitStatusUsers,
 		Spread:          p.spread,

@@ -10,6 +10,7 @@ import (
 	"hash/fnv"
 	"log/slog"
 	"math/rand/v2"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,7 +45,8 @@ type SimOptions struct {
 	Name  string // 服务器名（Board 的键）
 	Board *Board
 	// ReportInterval 是流量与在线的上报节拍（CI 用短的压缩时间），<=0 用 10 秒。面板 Welcome 里的 push_interval_sec 不采用。
-	ReportInterval time.Duration
+	ReportInterval  time.Duration
+	ReportUntilFile string
 	// TrafficUsers 是每个节点每轮上报几个用户，<=0 用 5。
 	TrafficUsers    int
 	Logger          *slog.Logger     // nil 用 slog.Default()
@@ -73,15 +75,16 @@ type simNode struct {
 
 // Sim 是一台模拟服务器的编排：全部状态只在 Run 的 goroutine 里改；Applied 的快照单独加锁。
 type Sim struct {
-	name           string
-	board          *Board
-	log            *slog.Logger
-	reportInterval time.Duration
-	trafficUsers   int
-	now            func() time.Time
-	omitUsers      bool
-	spread         bool
-	startedAt      time.Time
+	name            string
+	board           *Board
+	log             *slog.Logger
+	reportInterval  time.Duration
+	reportUntilFile string
+	trafficUsers    int
+	now             func() time.Time
+	omitUsers       bool
+	spread          bool
+	startedAt       time.Time
 
 	connected      bool
 	nodes          map[string]*simNode
@@ -117,17 +120,18 @@ func NewSim(o SimOptions) *Sim {
 		now = time.Now
 	}
 	return &Sim{
-		name:           o.Name,
-		board:          o.Board,
-		log:            log,
-		reportInterval: ri,
-		trafficUsers:   u,
-		now:            now,
-		omitUsers:      o.OmitStatusUsers,
-		spread:         o.Spread,
-		startedAt:      now(),
-		nodes:          make(map[string]*simNode),
-		heartbeatEvery: defaultHeartbeatEvery,
+		name:            o.Name,
+		board:           o.Board,
+		log:             log,
+		reportInterval:  ri,
+		reportUntilFile: o.ReportUntilFile,
+		trafficUsers:    u,
+		now:             now,
+		omitUsers:       o.OmitStatusUsers,
+		spread:          o.Spread,
+		startedAt:       now(),
+		nodes:           make(map[string]*simNode),
+		heartbeatEvery:  defaultHeartbeatEvery,
 	}
 }
 
@@ -430,6 +434,12 @@ func (s *Sim) tickReport(link Link) {
 			s.board.Update(s.name, func(st *ServerStatus) { st.TrafficSent++ })
 		}
 		return
+	}
+	// 已发出的批次仍按原协议重传；只停止给后续名单造用量。
+	if s.reportUntilFile != "" {
+		if _, err := os.Stat(s.reportUntilFile); !errors.Is(err, os.ErrNotExist) {
+			return
+		}
 	}
 	entries, online := s.buildTrafficAndOnline()
 	if len(entries) == 0 {
