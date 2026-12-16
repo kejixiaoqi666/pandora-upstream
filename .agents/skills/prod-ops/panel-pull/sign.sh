@@ -16,12 +16,36 @@ git merge-base --is-ancestor "$sha" origin/main
 git merge-base --is-ancestor "refs/tags/$base" "$sha"
 asset="pandora-panel_${v}_linux_amd64.tar.gz"
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
-gh release download "$v" -p "$asset.manifest.sha256" -D "$tmp"
-sum=$(awk 'NR==1 && $2=="SHA256SUMS" {print $1}' "$tmp/$asset.manifest.sha256")
-[[ $sum =~ ^[a-f0-9]{64}$ ]]
+verified_download() {
+  gh release download "$v" -p "$1" -D "$tmp"
+  gh attestation verify "$tmp/$1" --repo shiheishan/pandora \
+    --signer-workflow shiheishan/pandora/.github/workflows/release.yml \
+    --source-ref "refs/tags/$v" --source-digest "$sha" --deny-self-hosted-runners
+}
+manifest() {
+  verified_download "$1.manifest.sha256" >&2
+  local line
+  IFS= read -r line <"$tmp/$1.manifest.sha256"
+  [[ $line =~ ^([a-f0-9]{64})'  SHA256SUMS'$ ]]
+  echo "${BASH_REMATCH[1]}"
+}
+shopt -s inherit_errexit
+sum=$(manifest "$asset")
+web=''
+base_sha=$(git rev-parse --verify "refs/tags/prod/$base^{commit}")
+[[ $(git rev-parse --verify "refs/tags/$base^{commit}") == "$base_sha" ]]
+if [[ ${PANEL_WEB_PULL:-} == on ]] &&
+   git diff --quiet --no-renames --ignore-submodules=none "$base_sha" "$sha" -- ':(exclude)panel/frontend/**' &&
+   changed=$(git diff --name-only --no-renames "$base_sha" "$sha" -- panel/frontend/) && [[ -n $changed ]]; then
+  asset="pandora-web_${v}.tar.gz"
+  id=$(manifest "$asset")
+  verified_download "$asset"
+  digest=$(sha256sum "$tmp/$asset")
+  web=" web $id ${digest%% *}"
+fi
 printf '%s\n' "$key" >"$tmp/key"; unset key
 claim=prod-claim/$v-1
 git -c gpg.format=ssh -c user.signingkey="$tmp/key" tag -s "$claim" "$sha" \
-  -m "panel-pull-v1 shiheishan/pandora $base $v $sha amd64 $sum $(date +%s)"
+  -m "panel-pull-v1 shiheishan/pandora $base $v $sha amd64 $sum $(date +%s)$web"
 git push -q origin "refs/tags/$claim"
 if [[ -n ${GITHUB_OUTPUT:-} ]]; then echo "claimed=$v" >>"$GITHUB_OUTPUT"; fi

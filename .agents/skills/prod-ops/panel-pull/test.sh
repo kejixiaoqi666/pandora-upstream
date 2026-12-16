@@ -29,6 +29,9 @@ cat >"$W/bin/gh" <<'EOF'
 #!/bin/bash
 case "$*" in
  'repo view'*) echo test/test;;
+ 'attestation verify '*)
+   [[ ${*:4} == "--repo shiheishan/pandora --signer-workflow shiheishan/pandora/.github/workflows/release.yml --source-ref refs/tags/$VERSION --source-digest $SHA --deny-self-hosted-runners" && -f $3 && ${3##*/} != "${DENY:-}" ]];;
+ 'release download'*'.tar.gz -D '*) echo archive >"$7/$5";;
  'release download'*' -D '*) printf '%064d  SHA256SUMS\n' 1 >"$7/$5";;
  'release download'*) printf '%064d  SHA256SUMS\n' "$(cat "$FAKE_DIR/sum")";;
  *) exit 1;;
@@ -51,7 +54,8 @@ git add .; git commit -qm base; git tag v1.0.0; git tag prod/v1.0.0
 mkdir -p panel/internal; touch panel/internal/sample.go; git add .; git commit -qm target
 v=v1.0.1; sha=$(git rev-parse HEAD); git tag "$v"; git tag -a -m test prod-start/$v
 git push -q origin main HEAD:dev --tags
-sign() { PANEL_SIGNING_KEY="$(cat "$W/key")" bash "$here/sign.sh" "$v" "$sha"; }
+sign() { VERSION=$v SHA=$sha PANEL_SIGNING_KEY="$(cat "$W/key")" bash "$here/sign.sh" "$v" "$sha"; }
+if DENY=pandora-panel_${v}_linux_amd64.tar.gz.manifest.sha256 sign; then exit 1; fi
 GITHUB_OUTPUT="$W/output" sign; GITHUB_OUTPUT="$W/output" sign
 test "$(cat "$W/output")" = "claimed=$v"
 test "$(git tag -l 'prod-claim/*' | wc -l)" = 1
