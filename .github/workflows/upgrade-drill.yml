@@ -1,7 +1,7 @@
 name: Real-machine upgrade rollback drill
 
 # 真机回滚演练（panel/deploy/upgrade-rollback_real_test.sh）：在一次性的 runner 上用真 install.sh、systemd、PG18、Redis，
-# 从最新一个已发布的 Release 首装，再装起不来的新版、稳定检查之后才崩的新版（后台严重故障检测），核 upgrade.sh 真的自动回滚。约 15 分钟。
+# 从最新一个已发布的 Release 首装，再装起不来的新版、稳定检查之后才崩的新版（后台严重故障检测），核 upgrade.sh 真的自动回滚。
 # 只在改到升级、安装与它们直接依赖的文件时跑（用户 2026-12-08 定：平时的推送与发版不跑）。dev 上红了，发版绿灯闸
 # （release-gate.sh 看上一个 Release 以来 dev 各 workflow 最近一次的结论）就不放行，生产不会升到这个提交。
 
@@ -86,7 +86,7 @@ jobs:
         with:
           go-version-file: panel/go.mod
           cache: false
-      # 与 panel-newstack 的面板编译参数相同，复用依赖缓存。六个演练版本仍从当前提交构建。
+      # 复用 panel-newstack 的依赖缓存。各组从当前提交构建用到的版本，只有 good 两组都用。
       - uses: ./.github/actions/go-cache
         with:
           name: panel-build
@@ -94,7 +94,7 @@ jobs:
             panel/go.sum
             pdnd/go.sum
       - name: Build the drill versions from this commit
-        run: bash panel/deploy/upgrade-rollback_real_test.sh build "$RUNNER_TEMP/drill"
+        run: bash panel/deploy/upgrade-rollback_real_test.sh build "$RUNNER_TEMP/drill" "${{ matrix.suite }}"
       - name: Download the latest published release (what production runs)
         env:
           GH_TOKEN: ${{ github.token }}

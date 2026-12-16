@@ -5,6 +5,7 @@
 #
 #   bash upgrade-rollback_real_test.sh build <工作目录>                 不要 root：从当前源码编出各个版本的程序
 #   sudo bash upgrade-rollback_real_test.sh run <工作目录> <v1.tar.gz>  要 root：真装、真出事、真回滚
+# 两步末尾可加同一个场景组 install 或 upgrade；不加就构建并跑全套。
 #
 # v1 是一个已发布的 Release 包（生产跑的就是这种包，release.yml 出的），旁边要有 <包>.sha256。
 # 别的版本都由 v1 的包改出来：程序换成当前源码编的，deploy/ 下有同名源码的脚本换成当前源码的，重写清单与 SHA256SUMS。
@@ -35,8 +36,10 @@ fail() { printf 'upgrade-rollback real: FAIL %s\n' "$*" >&2; exit 1; }
 
 # ---- build：不要 root
 cmd_build() {
-  local W="$1" src max d1 d2 v
+  local W="$1" suite="${2-all}" src max d1 d2
+  case "$suite" in all|install|upgrade) ;; *) fail "未知场景组：$suite" ;; esac
   mkdir -p "$W/bin"
+  rm -f "$W/drill.env"
   src="$W/src"
   rm -rf "$src"; mkdir -p "$src"
   # 只拷 panel 与它的 go.mod 依赖到的目录（nodeapi 等），不动仓库本身
@@ -73,21 +76,24 @@ func init() {
 }
 EOF
     fi
-    (cd "$src/panel" && CGO_ENABLED=0 GOFLAGS='' go build -mod=readonly -o "$out" ./cmd/pandora)
+    # 同发布包去掉调试信息，避免每个故障版本重复生成、复制与校验这部分内容。
+    (cd "$src/panel" && CGO_ENABLED=0 GOFLAGS='' go build -mod=readonly -ldflags='-s -w' -o "$out" ./cmd/pandora)
     rm -f -- "$crash"
+    printf '%s ' "$1"; "$out" migrate manifest | tail -n 1
   }
   build_bin good ""
-  build_bin broken 0
-  build_bin late 75
+  if [ "$suite" != upgrade ]; then build_bin broken 0; fi
+  if [ "$suite" != install ]; then build_bin late 75; fi
   printf -- '-- +goose Up\nCREATE TABLE drill_probe_two (id int PRIMARY KEY);\n-- +goose Down\nDROP TABLE drill_probe_two;\n' \
     >"$src/panel/db/migrations/${d2}_drill_probe_two.sql"
-  build_bin upbroken 0
-  build_bin uplate 75
-  printf -- '-- +goose Up\nCREATE TABLE drill_probe_two (id int PRIMARY KEY);\nSELECT pg_sleep(60);\n-- +goose Down\nDROP TABLE drill_probe_two;\n' \
-    >"$src/panel/db/migrations/${d2}_drill_probe_two.sql"
-  build_bin upslow ""
-  printf 'D1=%s\nD2=%s\n' "$((10#$d1))" "$((10#$d2))" >"$W/drill.env"
-  for v in good broken late upbroken uplate upslow; do printf '%s ' "$v"; "$W/bin/pandora-$v" migrate manifest | tail -n 1; done
+  if [ "$suite" != install ]; then build_bin upbroken 0; fi
+  if [ "$suite" != upgrade ]; then
+    build_bin uplate 75
+    printf -- '-- +goose Up\nCREATE TABLE drill_probe_two (id int PRIMARY KEY);\nSELECT pg_sleep(60);\n-- +goose Down\nDROP TABLE drill_probe_two;\n' \
+      >"$src/panel/db/migrations/${d2}_drill_probe_two.sql"
+    build_bin upslow ""
+  fi
+  printf 'D1=%s\nD2=%s\nsuite=%s\n' "$((10#$d1))" "$((10#$d2))" "$suite" >"$W/drill.env"
 }
 
 # ---- run：要 root
@@ -217,6 +223,7 @@ cmd_run() {
   case "$suite" in all|install|upgrade) ;; *) fail "未知场景组：$suite" ;; esac
   [ "$(id -u)" = 0 ] || fail "run 要 root"
   [ ! -e /opt/pandora ] || fail "/opt/pandora 已存在：只在一次性的机器上跑"
+  grep -Fxq -e 'suite=all' -e "suite=$suite" "$W/drill.env" || fail "未完成场景组 $suite 的构建"
   D1="$(sed -n 's/^D1=//p' "$W/drill.env")"; D2="$(sed -n 's/^D2=//p' "$W/drill.env")"
   LOGS="$W/logs"; mkdir -p "$LOGS"; : >"$LOGS/timing.txt"
   t0="$(date +%s)"
@@ -235,12 +242,16 @@ cmd_run() {
 
   local GOOD BROKEN UPBROKEN LATE
   make_tree good "$W/bin/pandora-good" v9999.1.1 "$V1"; GOOD="$SB_OUT"
-  make_tree broken "$W/bin/pandora-broken" v9999.1.2 "$V1"; BROKEN="$SB_OUT"
-  make_tree upbroken "$W/bin/pandora-upbroken" v9999.1.3 "$GOOD"; UPBROKEN="$SB_OUT"
-  make_tree late "$W/bin/pandora-late" v9999.1.4 "$GOOD"; LATE="$SB_OUT"
   local UPSLOW UPLATE
-  make_tree upslow "$W/bin/pandora-upslow" v9999.1.5 "$GOOD"; UPSLOW="$SB_OUT"
-  make_tree uplate "$W/bin/pandora-uplate" v9999.1.6 "$GOOD"; UPLATE="$SB_OUT"
+  if [ "$suite" != upgrade ]; then
+    make_tree broken "$W/bin/pandora-broken" v9999.1.2 "$V1"; BROKEN="$SB_OUT"
+    make_tree upslow "$W/bin/pandora-upslow" v9999.1.5 "$GOOD"; UPSLOW="$SB_OUT"
+    make_tree uplate "$W/bin/pandora-uplate" v9999.1.6 "$GOOD"; UPLATE="$SB_OUT"
+  fi
+  if [ "$suite" != install ]; then
+    make_tree upbroken "$W/bin/pandora-upbroken" v9999.1.3 "$GOOD"; UPBROKEN="$SB_OUT"
+    make_tree late "$W/bin/pandora-late" v9999.1.4 "$GOOD"; LATE="$SB_OUT"
+  fi
   # 当前源码的 upgrade.sh（生产上 deploy.sh 传上去的就是它），观察窗口缩短；守护期按场景给
   local UP="$REPO/panel/deploy/upgrade.sh"
   local ENVS=(PANDORA_UPGRADE_WATCH_SECONDS=30 PANDORA_UPGRADE_WATCH_INTERVAL=5 PANDORA_SKIP_NGINX=1)
@@ -339,7 +350,7 @@ cmd_run() {
 }
 
 case "${1:-}" in
-  build) [ $# -eq 2 ] || fail "用法：build <工作目录>"; cmd_build "$2" ;;
+  build) [ $# -eq 2 ] || [ $# -eq 3 ] || fail "用法：build <工作目录> [install|upgrade|all]"; shift; cmd_build "$@" ;;
   run) [ $# -eq 3 ] || [ $# -eq 4 ] || fail "用法：run <工作目录> <v1.tar.gz> [install|upgrade|all]"; shift; cmd_run "$@" ;;
   *) sed -n '2,22p' "$0" >&2; exit 64 ;;
 esac
