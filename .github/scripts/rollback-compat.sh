@@ -5,7 +5,7 @@
 # 要拆成两步（先发不再用旧列的代码，下一版再删），或经用户确认登记「这一版回滚要退库」（见下面 ROLLBACK-BREAKING）。
 #
 #   bash .github/scripts/rollback-compat.sh [基准标签]
-#   ROLLBACK_CANDIDATE_BIN 可传已核验的旧包程序绝对路径，只替代第 4 步专项的候选程序（release.yml 传正式旧包里的，两个架构各跑一遍）。
+#   ROLLBACK_CANDIDATE_BIN 可传已核验的旧包程序绝对路径，第 2 步和专项都用它（release.yml 两个架构各跑一遍）。
 #
 # 基准缺省是离 HEAD 最近的、是 HEAD 祖先的已发布（非草稿）Release，HEAD 自己身上的标签不算（与 release-gate.sh 同口径）；
 # 要 gh 能读 Releases（GH_TOKEN）。还没有这样的 Release 就跳过。要完整历史与标签（checkout 的 fetch-depth: 0）。
@@ -105,11 +105,21 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$T/bin" "$T/logs"
 
-say "取出 $base_tag 的源码，编新旧两套 pandora 与 nodesim（CGO_ENABLED=0，-mod=readonly）"
+if [[ -v ROLLBACK_CANDIDATE_BIN ]]; then
+  [[ $ROLLBACK_CANDIDATE_BIN == /* && -f $ROLLBACK_CANDIDATE_BIN && -x $ROLLBACK_CANDIDATE_BIN ]] || {
+    echo 'ROLLBACK_CANDIDATE_BIN 必须是可执行文件的绝对路径' >&2
+    exit 1
+  }
+  say "旧程序用 $base_tag 已核验的发布包，仍编旧版 nodesim 并用旧版脚本"
+  ln -s "$ROLLBACK_CANDIDATE_BIN" "$T/bin/pandora-old"
+fi
+say "取出 $base_tag 的源码，编译演练程序（CGO_ENABLED=0，-mod=readonly）"
 git worktree add --quiet --detach "$T/base" "refs/tags/${base_tag}^{commit}"
 build() { # <源码根> <后缀>
   # 两份工作树路径不同，去掉路径才能在本次检查内复用未变化的包。
-  ( cd "$1/panel" && CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$T/bin/pandora-$2" ./cmd/pandora )
+  if [[ $2 == new || ! -v ROLLBACK_CANDIDATE_BIN ]]; then
+    ( cd "$1/panel" && CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$T/bin/pandora-$2" ./cmd/pandora )
+  fi
   ( cd "$1/pdnd" && CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$T/bin/nodesim-$2" ./release/nodesim )
 }
 build "$ROOT" new
@@ -255,7 +265,7 @@ go_rc=0
 # 与上面两套程序用同一组编译参数，复用本次构建的依赖。专项仍连真库，禁用测试结果缓存。
 CGO_ENABLED=0 \
 PANDORA_TEST_DATABASE_URL="postgres://postgres:${super_pw}@127.0.0.1:${pg_port}/postgres?sslmode=disable" \
-  ROLLBACK_CANDIDATE_BIN="${ROLLBACK_CANDIDATE_BIN-$T/bin/pandora-old}" ROLLBACK_NEW_BIN="$T/bin/pandora-new" \
+  ROLLBACK_CANDIDATE_BIN="$T/bin/pandora-old" ROLLBACK_NEW_BIN="$T/bin/pandora-new" \
   go -C panel test -trimpath -mod=readonly -count=1 -v -run '^(TestRollbackGiftCards|TestRollbackMoneyPaths)$' ./internal/app > "$pg_out" 2>&1 || go_rc=$?
 grep -E '^ +--- (PASS|FAIL|SKIP): TestRollback(GiftCards|MoneyPaths)/' "$pg_out" | awk '{print $2, $3}' || true
 passed() { # <测试名> <子测试…>：顶层与每个点名的子测试都有 PASS 行
