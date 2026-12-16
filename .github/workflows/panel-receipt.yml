@@ -1,6 +1,11 @@
 name: Panel receipt
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: 新认领的版本（留空只读一次）
+        type: string
+        required: false
   workflow_run:
     workflows: [Release watch]
     types: [completed]
@@ -15,7 +20,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PANEL_RECEIPT == 'on')
     runs-on: ubuntu-latest
     environment: panel-receipt
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,19 +31,34 @@ jobs:
           KEY: ${{ secrets.RECEIPT_READ_KEY }}
           HOST: ${{ secrets.RECEIPT_HOST }}
           KNOWN: ${{ secrets.RECEIPT_KNOWN_HOSTS }}
+          TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
           umask 077
           dir=$(mktemp -d); trap 'rm -rf -- "$dir"' EXIT
           printf '%s\n' "${KEY:?}" >"$dir/key"; unset KEY
           printf '%s\n' "${KNOWN:?}" >"$dir/known"
-          ssh -F /dev/null -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known" \
-            -o BatchMode=yes -o IdentitiesOnly=yes -i "$dir/key" -T -n -- "${HOST:?}" result \
-            >"$RUNNER_TEMP/result" 2>"$dir/error" || {
-              rc=$?
-              echo '无法读取签名回执' >&2
+          attempts=1
+          if [[ -n ${TARGET:-} ]]; then
+            [[ $TARGET =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            attempts=12
+          fi
+          for ((i=1; i<=attempts; i++)); do
+            rc=0
+            timeout 15 ssh -F /dev/null -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known" \
+              -o BatchMode=yes -o IdentitiesOnly=yes -i "$dir/key" -T -n -- "${HOST:?}" result \
+              >"$RUNNER_TEMP/result" 2>"$dir/error" || rc=$?
+            if ((rc == 0)); then
+              # 只用版本决定是否继续等。下一步仍须验签、核原始认领才能写标签。
+              if [[ -z ${TARGET:-} || $(awk 'NR==1 {print $4}' "$RUNNER_TEMP/result") == "$TARGET" ]]; then exit 0; fi
+              rc=1
+            fi
+            if ((i == attempts)); then
+              echo '未读到目标签名回执，保留队列，巡检继续查' >&2
               exit "$rc"
-            }
+            fi
+            sleep 40
+          done
       - name: Verify and append
         env:
           PANEL_CLAIM_PUB: ${{ secrets.PANEL_CLAIM_PUB }}

@@ -24,3 +24,4 @@ claim=prod-claim/$v-1
 git -c gpg.format=ssh -c user.signingkey="$tmp/key" tag -s "$claim" "$sha" \
   -m "panel-pull-v1 shiheishan/pandora $base $v $sha amd64 $sum $(date +%s)"
 git push -q origin "refs/tags/$claim"
+if [[ -n ${GITHUB_OUTPUT:-} ]]; then echo "claimed=$v" >>"$GITHUB_OUTPUT"; fi

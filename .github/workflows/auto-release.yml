@@ -3,8 +3,7 @@ name: Auto release
 # 自动发版（用户 2026-12-11 定，仿 Amp「CI 绿了流水线就发」，release skill「自动发版」）：dev 上的 CI 跑完、Release 跑完、
 # 每 30 分钟，或手动触发时，照 release.sh 的全部规则（绿灯闸、一次一版在路上、夜里的判定、只改说明不出版本）跑一次：
 #   plan → 有可发的就 ship（main 快进与 v* 标签，用 GitHub App 的短期令牌推：GITHUB_TOKEN 推不了含 workflow 改动的 main，
-#   它推的标签也触发不了 release.yml）→ handoff（最新的 Release 能交给升级就推 prod-start/<版本>）→ 敲值班插件的
-#   交接 webhook，插件在运维项目 xiaobai/pandora-ops 开升级线程。升级生产仍只在那个线程里做（要生产凭据）。
+#   它推的标签也触发不了 release.yml）→ handoff → 签名认领，机器拉取。回执完成时重算队列。
 # 开关是 dev 上的 .github/auto-release.env（AUTO_RELEASE=on）；关着时什么都不做，照旧由 agent 开发版运行。
 # workflow_run 与 schedule 只跑默认分支（main）上的这份文件，release.sh 与开关取 dev 上的。
 on:
@@ -24,6 +23,7 @@ on:
       - Tools watch (external probe)
       - Real-machine upgrade rollback drill
       - Release
+      - Panel receipt
     types: [completed]
   schedule:
     # 兜底：事件丢了、夜里留到 08:00 的版本、出包后交接没送到的（重交）。GitHub 对这个仓库的 schedule 越拖越晚、
@@ -54,8 +54,8 @@ jobs:
     # 别的分支、PR 上跑完的 CI 不算；Release 的 head_branch 是标签名
     if: >-
       github.event_name != 'workflow_run' ||
-      github.event.workflow_run.head_branch == 'dev' ||
-      github.event.workflow_run.name == 'Release'
+      (github.event.workflow_run.name == 'Panel receipt' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success') ||
+      (github.event.workflow_run.name != 'Panel receipt' && (github.event.workflow_run.head_branch == 'dev' || github.event.workflow_run.name == 'Release'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -85,6 +85,8 @@ jobs:
     timeout-minutes: 20
     # App 私钥与交接 webhook 只在这个 environment 里（部署分支只许 main 与 dev）：别的分支上改出来的 workflow 拿不到
     environment: auto-release
+    outputs:
+      claimed: ${{ steps.sign.outputs.claimed }}
     permissions:
       contents: read
       actions: read
@@ -122,7 +124,7 @@ jobs:
           case "$rc" in
             0) ;;
             3) echo "plan：没有新东西可发" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
-            4) echo "plan：上一版还在路上，排队" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+            4) echo "排队：$(tail -n 1 <<<"$out")，回执完成后重新检查" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
             5) echo "plan：夜里不发这一版，留到北京时间 08:00 以后" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
             # CI 红了由推它的改动线程修（verify skill），这里只记一笔，不把每次运行都弄红
             *) echo "::warning::release.sh plan 退出码 $rc：$(tail -n 1 <<<"$out")"
@@ -163,8 +165,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "交升级：${version}（${sha:0:9}）" >> "$GITHUB_STEP_SUMMARY"
-      # 签名认领与旧入口共用第一个认领号。照旧敲 webhook，它看到认领后只去重。
       - name: Sign the panel claim
+        id: sign
         if: steps.handoff.outputs.version != '' && vars.PANEL_PULL == 'on'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -182,7 +184,7 @@ jobs:
       # 交接失败（地址或签名不对、插件宿主归档了）这一步红；prod-start/ 已推，release-watch.yml 30 分钟后判「卡住」，
       # 探测站推 Telegram 与值班告警，值班开接手线程并 notify_user，不会静默；下一次运行也会再重交
       - name: Hand the upgrade to the ops project
-        if: steps.handoff.outputs.version != '' || inputs.check == true
+        if: (steps.handoff.outputs.version != '' && vars.PANEL_PULL != 'on') || inputs.check == true
         env:
           VERSION: ${{ steps.handoff.outputs.version }}
           SHA: ${{ steps.handoff.outputs.sha }}
@@ -207,3 +209,18 @@ jobs:
             -H 'Content-Type: application/json' -H "X-Release-Signature: sha256=$sig" -H "Idempotency-Key: handoff-$VERSION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             --data-binary "@$body" --config -
           echo "已敲交接 webhook：${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+
+  # 只有新认领才触发一次，重交、旧回执和回执引起的空转都不再派发。
+  receipt:
+    needs: release
+    if: needs.release.outputs.claimed != '' && vars.PANEL_RECEIPT == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Request bounded receipt check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ needs.release.outputs.claimed }}
+        run: gh workflow run panel-receipt.yml -R "$GITHUB_REPOSITORY" --ref main -f target="$TARGET"

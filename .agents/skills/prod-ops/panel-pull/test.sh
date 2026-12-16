@@ -52,7 +52,8 @@ mkdir -p panel/internal; touch panel/internal/sample.go; git add .; git commit -
 v=v1.0.1; sha=$(git rev-parse HEAD); git tag "$v"; git tag -a -m test prod-start/$v
 git push -q origin main HEAD:dev --tags
 sign() { PANEL_SIGNING_KEY="$(cat "$W/key")" bash "$here/sign.sh" "$v" "$sha"; }
-sign; sign
+GITHUB_OUTPUT="$W/output" sign; GITHUB_OUTPUT="$W/output" sign
+test "$(cat "$W/output")" = "claimed=$v"
 test "$(git tag -l 'prod-claim/*' | wc -l)" = 1
 rc=0; bash .agents/skills/release/release.sh claim "$v" T-00000000-0000-0000-0000-000000000001 || rc=$?
 test "$rc" = 4

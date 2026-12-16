@@ -59,4 +59,15 @@ sed -n '/^          set -euo pipefail/,/^      - name: Verify and append/{ /^   
 rc=0
 RUNNER_TEMP=$w KEY=test KNOWN=test HOST=test@receipt.invalid bash read-step >log 2>&1 || rc=$?
 [[ $rc == 255 ]] && ! grep -Fq receipt.invalid log || { echo 'SSH 失败码丢失或地址泄漏'; exit 1; }
+mkdir mock
+printf '#!/bin/bash\necho tick >> ticks\n' >mock/sleep
+printf '#!/bin/bash\ncase $(wc -l <ticks) in 0) exit 255;; 1) echo "old old old v1.2.2";; *) cat receipt;; esac\n' >mock/ssh
+chmod +x mock/*
+quick() { PATH="$w/mock:$PATH" TARGET="$1" RUNNER_TEMP=$w KEY=test KNOWN=test HOST=test bash read-step; }
+: >ticks
+quick "$v"
+cmp receipt result
+[[ $(wc -l <ticks) == 2 ]]
+reject quick v1.2.4
+[[ $(wc -l <ticks) == 13 ]]
 echo 'PASS 无值班渠道：签名、原单元、推送失败重试、重复收件、暂停、后台回滚'

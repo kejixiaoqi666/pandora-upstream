@@ -23,6 +23,11 @@ step "Hand the upgrade to the ops project" run >"$W/hook.sh" || { echo "工作�
 # 交接那一步只靠 handoff 的 version 输出触发；条件改了这里的串法也得跟着改
 hook_if="$(step "Hand the upgrade to the ops project" if)"
 [[ "$hook_if" == *"steps.handoff.outputs.version != ''"* ]] || { echo "交接那一步的 if 变了：$hook_if"; exit 2; }
+require() { yq -e "$1" "$WORKFLOW" >/dev/null || { echo "缺少发版条件：$1"; exit 1; }; }
+require '.on.workflow_run.workflows[] | select(. == "Panel receipt")'
+require '.jobs.switch.if | (contains("Panel receipt") and contains("main") and contains("success"))'
+require '.jobs.receipt.permissions.actions == "write" and .jobs.release.permissions.actions == "read"'
+[[ $hook_if == *"vars.PANEL_PULL != 'on'"* ]] || exit 1
 
 # 交接 webhook：本机 HTTP 服务，每个请求的头与体各存一份，回 200
 mkdir -p "$W/req"
