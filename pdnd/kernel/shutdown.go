@@ -104,17 +104,19 @@ func (c *NativeCore) UpgradeBusy() bool {
 	if c.closed || !c.started {
 		return true
 	}
+	// 每轮读完所有入站，避免把其他入站的历史活动拖到下一轮。
+	busy := false
 	for _, in := range c.inbounds {
 		if !in.mu.TryRLock() {
-			return true
+			busy = true
+			continue
 		}
-		busy := in.retired || adapterBusy(in.adapter)
+		if in.retired || adapterBusy(in.adapter) {
+			busy = true
+		}
 		in.mu.RUnlock()
-		if busy {
-			return true
-		}
 	}
-	return false
+	return busy
 }
 
 func adapterBusy(a Adapter) bool {
@@ -123,7 +125,8 @@ func adapterBusy(a Adapter) bool {
 		s := v.userSessionTable()
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.live != 0 {
+		if s.live != 0 || s.openedSinceSample {
+			s.openedSinceSample = false
 			return true
 		}
 		// mux 外层已关，子流仍能持有计数器继续转发。
@@ -160,10 +163,16 @@ func waitSessionsDrained(inbounds map[string]*nativeInbound, limit time.Duration
 
 // CloseAndDrainTraffic 关停内核并交出每个入站最后一轮流量。重复调用返回空表。
 func (c *NativeCore) CloseAndDrainTraffic() (map[string][]core.UserTraffic, error) {
+	traffic, _, err := c.CloseWithDrainCount()
+	return traffic, err
+}
+
+// CloseWithDrainCount 额外返回强关前仍登记在表的会话数，不代表客户端实际断线数。
+func (c *NativeCore) CloseWithDrainCount() (map[string][]core.UserTraffic, int, error) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return map[string][]core.UserTraffic{}, nil
+		return map[string][]core.UserTraffic{}, 0, nil
 	}
 	c.closed = true
 	inbounds := make(map[string]*nativeInbound, len(c.inbounds))
@@ -212,7 +221,7 @@ func (c *NativeCore) CloseAndDrainTraffic() (map[string][]core.UserTraffic, erro
 	out := c.retiredTraffic
 	c.retiredTraffic = make(map[string][]core.UserTraffic)
 	c.mu.Unlock()
-	return out, first
+	return out, left, first
 }
 
 // ============================================================

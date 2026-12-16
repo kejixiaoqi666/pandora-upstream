@@ -54,6 +54,8 @@ type userSessions struct {
 	traffic map[trafficKey]*userCounter
 	revoked map[sessionKey]revocation
 	live    int
+	// 旧代取样间隔内开过的短流，即使流量已经取走也算一次活动。
+	openedSinceSample bool
 }
 
 type revocation struct {
@@ -127,6 +129,7 @@ func (s *userSessions) open(user core.User, epoch uint64, closers ...io.Closer) 
 	sess.counter.refs++
 	set[sess] = struct{}{}
 	s.live++
+	s.openedSinceSample = true
 	s.mu.Unlock()
 	return sess
 }
@@ -213,6 +216,7 @@ func (s *userSessions) retain(user core.User) *userCounter {
 		return nil
 	}
 	c.refs++
+	s.openedSinceSample = true
 	return c
 }
 

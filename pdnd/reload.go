@@ -183,6 +183,8 @@ func persistTraffic(ts []*tenant, traffic map[string][]core.UserTraffic) {
 type drainFrame struct {
 	Online map[string]map[int64][]string
 	Done   bool
+	// 老版本只有 Done，不能据此认定旧代正常退出。
+	Outcome string `json:",omitempty"`
 }
 type change struct {
 	Tag    string
@@ -211,10 +213,12 @@ func (c *channel) activate(ctx context.Context, k *kernel.NativeCore) error {
 	}
 	k.AttachDrain(func(tag string, ids []string, stop bool) {
 		if err := c.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+			slog.Warn("旧代变更通道异常", "reason", "deadline")
 			c.Close()
 			return
 		}
 		if err := c.out.Encode(change{tag, ids, stop}); err != nil {
+			slog.Warn("旧代变更通道异常", "reason", "write")
 			c.Close()
 		}
 	})
@@ -225,10 +229,19 @@ func (c *channel) activate(ctx context.Context, k *kernel.NativeCore) error {
 		for ctx.Err() == nil {
 			var frame drainFrame
 			if err := c.in.Decode(&frame); err != nil {
+				slog.Warn("旧代排空结果缺失", "reason", "read")
 				return
 			}
 			k.SetDrainOnline(frame.Online)
 			if frame.Done {
+				switch frame.Outcome {
+				case "drained":
+					slog.Info("旧代排空验收通过")
+				case "":
+					slog.Info("旧版未提供排空结果")
+				default:
+					slog.Warn("旧代排空验收异常", "reason", frame.Outcome)
+				}
 				return
 			}
 		}
@@ -334,22 +347,43 @@ func replaceProcess(ctx context.Context, ts []*tenant, k *kernel.NativeCore, dis
 		return err
 	}
 	committed = true
-	defer func() {
-		if err := tr.Finish(); err != nil {
-			slog.Error("结束交接失败", "err", err)
+	start := time.Now()
+	reason := c.drainOld(ctx, ts, k, request)
+	traffic, left, closeErr := k.CloseWithDrainCount()
+	persistTraffic(ts, traffic)
+	finishErr := tr.Finish()
+	outcome := reason
+	if reason == "idle" {
+		switch {
+		case closeErr != nil || finishErr != nil:
+			outcome = "close_failed"
+		case left > 0:
+			outcome = "forced"
+		default:
+			outcome = "drained"
 		}
-	}()
-	defer func() {
-		traffic, err := k.CloseAndDrainTraffic()
-		if err != nil {
-			slog.Error("旧代关闭异常", "err", err)
+		if !c.sendDrain(drainFrame{Done: true, Outcome: outcome}) {
+			slog.Warn("旧代排空结果发送失败")
 		}
-		persistTraffic(ts, traffic)
-	}()
+	}
+	level := slog.LevelWarn
+	if outcome == "drained" {
+		level = slog.LevelInfo
+	}
+	slog.Log(ctx, level, "旧代交接结束", "reason", reason, "outcome", outcome, "remaining", left,
+		"close_failed", closeErr != nil, "finish_failed", finishErr != nil, "elapsed", time.Since(start))
+	return errRetired
+}
+
+func (c *channel) sendDrain(frame drainFrame) bool {
+	return c.SetWriteDeadline(time.Now().Add(5*time.Second)) == nil && c.out.Encode(frame) == nil
+}
+
+func (c *channel) drainOld(ctx context.Context, ts []*tenant, k *kernel.NativeCore, request net.Conn) string {
 	if err := c.out.Encode("promoted"); err != nil {
 		fmt.Fprintln(request, err)
 		request.Close()
-		return errRetired
+		return "promotion_write"
 	}
 	_ = c.SetDeadline(time.Time{})
 	fmt.Fprintln(request, "ok")
@@ -375,32 +409,22 @@ func replaceProcess(ctx context.Context, ts []*tenant, k *kernel.NativeCore, dis
 	for {
 		select {
 		case <-ctx.Done():
-			return errRetired
+			return "cancelled"
 		case <-done:
-			return errRetired
+			return "control_read"
 		case <-ticker.C:
 			if k.UpgradeBusy() {
 				idle = 0
 			} else {
 				idle++
 			}
-			frame := drainFrame{Done: idle >= 4}
-			if !frame.Done {
-				traffic, online := k.DrainSnapshot()
-				persistTraffic(ts, traffic)
-				frame.Online = online
-			} else {
-				traffic, err := k.CloseAndDrainTraffic()
-				if err != nil {
-					slog.Error("旧代关闭异常", "err", err)
-				}
-				persistTraffic(ts, traffic)
+			if idle >= 4 {
+				return "idle"
 			}
-			if err := c.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
-				return errRetired
-			}
-			if err := c.out.Encode(frame); err != nil || frame.Done {
-				return errRetired
+			traffic, online := k.DrainSnapshot()
+			persistTraffic(ts, traffic)
+			if !c.sendDrain(drainFrame{Online: online}) {
+				return "snapshot_write"
 			}
 		}
 	}

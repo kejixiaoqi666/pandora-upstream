@@ -13,6 +13,24 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 )
 
+func TestUpgradeBusyBetweenSamples(t *testing.T) {
+	a := &tuicAdapter{}
+	s := a.userSessionTable()
+	u := core.User{ID: 1}
+	if adapterBusy(a) {
+		t.Fatal("首次空闲取样误报")
+	}
+	s.open(u, s.epoch()).close()
+	s.snapshot()
+	if !adapterBusy(a) || adapterBusy(a) {
+		t.Fatal("两次采样之间完成的短流应打断一次连续空闲")
+	}
+	s.release(s.retain(u))
+	if !adapterBusy(a) || adapterBusy(a) {
+		t.Fatal("复用子流应打断一次连续空闲")
+	}
+}
+
 // 限时停机：大量活跃连接时关停在时限内完成（并行停 accept → 等排空 → 强制关），
 // 交出的最后一轮流量包含这些在途连接已搬过的全部字节。
 func TestCloseAndDrainWithManyActiveConnections(t *testing.T) {
@@ -80,7 +98,10 @@ func TestCloseAndDrainWithManyActiveConnections(t *testing.T) {
 	}
 
 	start := time.Now()
-	drained, err := c.CloseAndDrainTraffic()
+	drained, left, err := c.CloseWithDrainCount()
+	if left != n {
+		t.Fatalf("强关前在途=%d，期望 %d", left, n)
+	}
 	took := time.Since(start)
 	t.Logf("%d 条活跃连接，关停耗时 %s", n, took)
 	if err != nil {
