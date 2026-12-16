@@ -263,7 +263,7 @@ func (s *Service) PaymentMethods(ctx context.Context, amount *decimal.Decimal) (
 			out = append(out, pm)
 		}
 	}
-	return out, nil
+	return s.routeMethods(ctx, out, amount), nil
 }
 
 // MinPayment 返回在线支付最低额（元）；没有启用且收新单的在线渠道时为 0。

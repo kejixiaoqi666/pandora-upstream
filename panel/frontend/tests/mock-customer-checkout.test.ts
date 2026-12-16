@@ -268,6 +268,21 @@ describe('mock api · customer checkout (purchase model)', () => {
     expect(err.error.message).toBe('这个付款方式最低付 ¥20.00，请换一种付款方式')
     const second = await call('POST', `/v1/orders/${order.order_id}/pay`, { provider: 'epay', method: 'alipay', return_url: `${base}/#/x` })
     expect(second.status).toBe(201)
+    const { intent_id } = await second.json() as { intent_id: string }
+    const path = `/v1/orders/${order.order_id}/pay`
+    const replace = { provider: 'backup', method: 'alipay', replace_intent_id: intent_id, expected_total: 1555 }
+    const changed = await call('POST', path, { ...replace, expected_total: 1500 })
+    expect(changed.status).toBe(409)
+    expect(await changed.json()).toMatchObject({ error: { code: 'price_changed' } })
+    const switched = await call('POST', path, replace)
+    const receipt = await switched.json() as { intent_id: string }
+    expect(receipt).toMatchObject({ amount: 1555, reused: false, intent_id: expect.not.stringMatching(intent_id) })
+    const stale = await call('POST', path, replace)
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ error: { code: 'payment_unverified' } })
+    await fetch(`${base}/v1/__mock/cashier/complete?intent=${receipt.intent_id}`, { redirect: 'manual' })
+    const detail = await call('GET', `/v1/orders/${order.order_id}`)
+    expect(await detail.json()).toMatchObject({ order: { status: 'fulfilled', payable_amount: 1500, payments: [{ amount: 1555 }] } })
   })
 
   it('每人份数上限：落点新开那项带原因，报价与建单回 subscription_limit_reached；0 不限', async () => {

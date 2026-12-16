@@ -8,7 +8,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/google/uuid"
+
 	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
 // fakeEpayQuery 起一个假易支付查单服务：mode 0 = 未付，1 = 已付（10.00 元），2 = 服务故障（500）。
@@ -28,6 +31,58 @@ func fakeEpayQuery(t *testing.T, mode *atomic.Int32) *httptest.Server {
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func TestPayReplaceVerifiesOriginal(t *testing.T) {
+	for name, status := range map[string]int32{"unpaid": 0, "paid": 1, "down": 2, "unknown": 3} {
+		t.Run(name, func(t *testing.T) {
+			e, ctx := newEnv(t)
+			var mode atomic.Int32
+			mode.Store(status)
+			a, b := payCode(), payCode()
+			e.mkEpayProvider(t, ctx, a, fakeEpayQuery(t, &mode).URL)
+			e.mkPayProvider(t, ctx, b)
+			user := e.mkUser(t, ctx)
+			plan, _, price := e.mkPlan(t, ctx, 1000, "month")
+			order := e.buyNew(t, ctx, user, plan, price, Checkout{}).OrderID
+			total := int64(1000)
+			in := PayInput{OrderID: order, Provider: a, ExpectedTotalCents: &total}
+			first, err := e.svc.Pay(asUser(ctx, user), in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in.Provider, in.ReplaceIntentID = b, first.IntentID
+			if status == 2 {
+				// 订单列表重进时可能抽中另一个同名渠道，浏览器没有上一次的付款编号。
+				in.ReplaceIntentID = uuid.Nil
+			}
+			second, err := e.svc.Pay(asUser(ctx, user), in)
+			var wantIntents, wantPaid int64 = 1, 0
+			switch status {
+			case 0:
+				wantIntents = 2
+				if err != nil || second.IntentID == first.IntentID {
+					t.Fatalf("未付款应能切换：%v", err)
+				}
+			case 1:
+				wantPaid = 1
+				if !errors.Is(err, ErrNotPayable) || e.order(t, ctx, order).Status != StatusFulfilled {
+					t.Fatalf("已付款应补记并停止：%v", err)
+				}
+			default:
+				if codeOf(err) != errs.PaymentUnverified {
+					t.Fatalf("不能确认时应拒绝：%v", err)
+				}
+			}
+			if n := e.count(t, ctx, `SELECT count(*) FROM payment_intents WHERE order_id=?`, order); n != wantIntents {
+				t.Fatalf("支付意图数 %d", n)
+			}
+			if n := e.txnCount(t, ctx, ledgersvc.KindOrderPaid, order); n != wantPaid {
+				t.Fatalf("入账笔数 %d", n)
+			}
+			e.assertNoDrift(t, ctx)
+		})
+	}
 }
 
 // 用户取消前先向渠道查一次：渠道已收款（回调丢了或还没到）→ 按已付结清，取消被拒；订单不会被取消，也不会变成迟到付款。

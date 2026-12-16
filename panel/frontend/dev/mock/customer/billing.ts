@@ -178,12 +178,13 @@ export function setNodeFulfiller(f: NodeFulfiller) {
   fulfilNode = f
 }
 
-export function fulfill(state: CustomerState, order: OrderFixture, via?: { provider: string; method: string }) {
+export function fulfill(state: CustomerState, order: OrderFixture, via?: { provider: string; method: string; total: number }) {
   const now = mockNow()
   order.status = 'fulfilled'
   order.paid_at = new Date(now).toISOString()
   order.paid_amount = order.payable_amount
   if (via) {
+    order.payTotal = via.total
     order.payProvider = via.provider
     order.payMethod = via.method
   }
@@ -380,7 +381,7 @@ export function orderDetail(state: CustomerState, o: OrderFixture) {
       items: [{ name: o.item_name ?? o.plan_name ?? '余额充值', quantity: 1, unit_amount: o.subtotal, line_amount: o.subtotal, ...itemRefs(state, o) }],
       payments:
         o.paid_at && o.payable_amount > 0
-          ? [{ status: 'succeeded', amount: o.paid_amount, created_at: o.paid_at, provider_name: o.payProvider === 'epay' ? '易支付' : (o.payProvider ?? ''), ...(legacy ? {} : { method: o.payMethod }) }]
+          ? [{ status: 'succeeded', amount: o.payTotal ?? o.paid_amount, created_at: o.paid_at, provider_name: o.payProvider === 'epay' ? '易支付' : (o.payProvider ?? ''), ...(legacy ? {} : { method: o.payMethod }) }]
           : [],
       ...(!legacy && o.coupon_code ? { coupon_code: o.coupon_code } : {}),
       ...(!legacy && o.status === 'fulfilled' && sub ? { subscription_period_end: sub.current_period_end } : {}),

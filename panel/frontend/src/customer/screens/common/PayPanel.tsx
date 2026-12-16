@@ -8,9 +8,9 @@ import { formatMoney } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Btn, Num } from '../../kit'
-import type { PaymentMethod } from './catalog'
+import { alternate, isChain, usePaymentMethods, type PaymentMethod } from './catalog'
 import { detectDevice } from './clients'
-import { feeLine, surchargeNote, usdtTransferNote } from './fee'
+import { usdtTransferNote } from './fee'
 import { queryFailure, queryOutcome, useQueryOrderPayment, type QueryOutcome } from './order-query'
 import css from './PayFlow.module.css'
 import { archivedRefundText, isPlanArchivedRefund, PAID_STATUSES, useCancelOrder, useOrder, type OrderDetail } from './orders'
@@ -73,14 +73,19 @@ interface PayPanelProps {
   onUnpayable?: () => void
   /** 换个付款方式（确认页退回去重选、弹窗回到选方式） */
   onOtherMethod?: () => void
+  onReplaced?: (method: PaymentMethod) => void
   /** 稍后再付 */
   onLater?: () => void
   /** 订单过了付款期限、取消之后去哪（确认页的付款页回选购页） */
   afterCancel?: () => void
 }
 
-export function PayPanel({ orderId, amount, method, returnUrl, onPaid, onUnpayable, onOtherMethod, onLater, afterCancel }: PayPanelProps) {
+type Attempt = { method: PaymentMethod; replaceId?: string }
+
+export function PayPanel({ orderId, amount, method: initial, returnUrl, onPaid, onUnpayable, onOtherMethod, onReplaced, onLater, afterCancel }: PayPanelProps) {
   const cancel = useCancelOrder()
+  const methods = usePaymentMethods(amount)
+  const [proposal, setProposal] = useState<Attempt | null>(null)
   const api = useApi()
   const started = useRef(false)
   const [opened, setOpened] = useState(false)
@@ -99,15 +104,25 @@ export function PayPanel({ orderId, amount, method, returnUrl, onPaid, onUnpayab
     return d === 'ios' || d === 'android'
   })()
   const pay = useMutation({
-    mutationFn: () => api.post(`v1/orders/${encodeURIComponent(orderId)}/pay`, intentSchema, { body: { provider: method.provider, method: method.method, return_url: returnUrl } }),
-    onError: (e) => {
+    retry: false,
+    mutationFn: async ({ method, replaceId }: Attempt) => {
+      if (method.total === undefined) throw new Error('缺少付款金额，请刷新后重新选择。')
+      const result = await api.post(`v1/orders/${encodeURIComponent(orderId)}/pay`, intentSchema, {
+        body: { provider: method.provider, method: method.method, return_url: returnUrl, expected_total: method.total, replace_intent_id: replaceId },
+      })
+      if (result.amount !== method.total) throw new Error('实付金额已变，请刷新后重新选择。')
+      return result
+    },
+    onError: (e, attempt) => {
+      if (isApiError(e, 'price_changed')) void methods.refetch()
+      if (attempt.replaceId) return
       const action = payFailureAction(e, attemptsRef.current)
       if (action.kind === 'retry_later') {
         if (retryTimer.current) clearTimeout(retryTimer.current)
         retryTimer.current = setTimeout(() => {
           attemptsRef.current += 1
           setAttempts(attemptsRef.current)
-          pay.mutate()
+          pay.mutate(attempt)
         }, action.delayMs)
         return
       }
@@ -135,16 +150,19 @@ export function PayPanel({ orderId, amount, method, returnUrl, onPaid, onUnpayab
   useEffect(() => {
     if (started.current) return
     started.current = true
-    pay.mutate()
-  }, [pay])
+    pay.mutate({ method: initial })
+  }, [pay, initial])
 
   useEffect(() => {
     if (paid) onPaid()
   }, [paid]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const method = pay.variables?.method ?? initial
+  const replacing = !!pay.variables?.replaceId
+  const next = alternate(methods.data ?? [], method, amount)
   const redirect = pay.data?.http_method === 'GET' ? pay.data.redirect_url : null
   const unsupported = pay.data?.http_method === 'POST'
-  const inProgressWaiting = pay.isError && isApiError(pay.error, 'payment_in_progress') && attempts < PAY_IN_PROGRESS_MAX_RETRIES
+  const inProgressWaiting = !replacing && pay.isError && isApiError(pay.error, 'payment_in_progress') && attempts < PAY_IN_PROGRESS_MAX_RETRIES
   // below_method_minimum：换一种付款方式才能付，不给重试，靠「换个付款方式」；final 为真时不显示「重试」按钮，错误区走 payErrorText 显示后端原话
   const final =
     isApiError(pay.error) &&
@@ -157,7 +175,7 @@ export function PayPanel({ orderId, amount, method, returnUrl, onPaid, onUnpayab
     setAttempts(0)
     setSuperseded(false)
     setConflictRefreshFailed(false)
-    pay.mutate()
+    pay.mutate({ method })
   }
   const archived = order.data !== undefined && isPlanArchivedRefund(order.data)
   const toWallet = () => {
@@ -190,7 +208,20 @@ export function PayPanel({ orderId, amount, method, returnUrl, onPaid, onUnpayab
   }
 
   const finalAmount = pay.data?.amount ?? method.total ?? amount
-  const note = pay.data ? surchargeNote(pay.data.surcharge, pay.data.amount) : method.fee && method.fee > 0 ? feeLine(method) : ''
+  if (proposal && !closed && !paid) return (
+    <div className={css.body}>
+      <b>换一个支付通道？</b>
+      <p>仍用{proposal.method.label}，保留这张订单。实付从 {formatMoney(finalAmount)} 变为 {formatMoney(proposal.method.total!)}。</p>
+      <p className={css.caution}>如果已支付或不确定是否扣款，请返回点「我已付款」核实。更换后不要再用原来的付款链接或二维码。</p>
+      <Btn tone="hot" full onClick={() => {
+        setProposal(null)
+        setOutcome(null)
+        setOpened(false)
+        pay.mutate(proposal, { onSuccess: () => onReplaced?.(proposal.method) })
+      }}>我还没支付，换通道付 {formatMoney(proposal.method.total!)}</Btn>
+      <Btn tone="soft" full onClick={() => setProposal(null)}>返回</Btn>
+    </div>
+  )
 
   return (
     <div className={css.body} data-screen="pay">
@@ -198,7 +229,6 @@ export function PayPanel({ orderId, amount, method, returnUrl, onPaid, onUnpayab
       <div className={css.amount}>
         <Num>{formatMoney(finalAmount)}</Num>
       </div>
-      {note && <div className={css.hint}>{note}</div>}
       {onChain && <><div className={css.hint}>按人民币计价，实际 USDT 数量以收银台为准</div><p className={css.caution}>{usdtTransferNote(method)}</p></>}
       {inProgressWaiting ? (
         <div className={css.hint}>正在发起支付，请稍候…</div>
@@ -207,7 +237,7 @@ export function PayPanel({ orderId, amount, method, returnUrl, onPaid, onUnpayab
           <div className={css.error} role="alert">
             {error}
           </div>
-          {!closed && !unsupported && !final && (
+          {!closed && !unsupported && !final && !replacing && (
             <Btn tone="primary" full onClick={retryPay} busy={pay.isPending}>
               重试
             </Btn>
@@ -280,7 +310,10 @@ export function PayPanel({ orderId, amount, method, returnUrl, onPaid, onUnpayab
           去钱包看看
         </Btn>
       )}
-      {onOtherMethod && !closed && (
+      {!closed && !paid && next && pay.data?.intent_id && (
+        <Btn tone="soft" full disabled={query.isPending} onClick={() => setProposal({ method: next, replaceId: pay.data.intent_id })}>换一个支付通道</Btn>
+      )}
+      {onOtherMethod && !closed && !pay.isPending && (
         <button type="button" className={css.later} onClick={onOtherMethod}>
           换个付款方式
         </button>
@@ -297,7 +330,7 @@ export function PayPanel({ orderId, amount, method, returnUrl, onPaid, onUnpayab
 
 /** 链上 USDT（易支付接 GMPay 一类网关，方式代号 usdt.<链>，同 Go epay 的 onChainMethod）：付款在网关收银台上用钱包完成 */
 export function isOnChainMethod(method: Pick<PaymentMethod, 'method'>): boolean {
-  return method.method.startsWith('usdt')
+  return isChain(method)
 }
 
 /** 电脑上的次按钮写清它是干什么的：没带手机时直接在这台电脑上付（二维码仍是主路径） */
@@ -306,6 +339,8 @@ export function payHereNote(method: Pick<PaymentMethod, 'method' | 'label'>): st
 }
 
 function payErrorText(error: unknown): string {
+  if (isApiError(error, 'price_changed')) return '实付金额已变，请刷新后重新选择付款方式。'
+  if (isApiError(error, 'payment_unverified')) return '还不能确认上一笔是否已支付，请先核实付款记录，不要重复付款。'
   if (isApiError(error, 'network_error')) return '网络连接失败，检查网络后重试。'
   if (isApiError(error, 'internal_error')) return '支付渠道暂时不可用，稍后重试或换一种支付方式。'
   if (isApiError(error, 'payment_in_progress')) return '支付还在发起，请稍后点重试。'

@@ -58,6 +58,7 @@ export function Bill({
   onSubmit,
 }: BillProps) {
   const method = pickMethod(methods.data, methodChoice ?? '', amount)
+  const total = pay.needsMethod ? method?.total : undefined
 
   return (
     <aside className={billCss.bill} aria-label="账单">
@@ -99,7 +100,7 @@ export function Bill({
       )}
       <p className={billCss.due} id="pay-summary">
         {pay.sum.text}
-        {pay.sum.strong && <b>{pay.sum.strong}</b>}
+        {pay.sum.strong && <b>{total !== undefined ? money(total) : pay.sum.strong}</b>}
         {pay.sum.after}
         {updated && <span className={billCss.updated}>{updated === 'price' ? '原价格已调整' : '已更新'}</span>}
       </p>
@@ -119,16 +120,11 @@ export function Bill({
             label="付款方式"
             amount={amount}
           />
-          {method && method.fee !== undefined && method.fee > 0 && method.total !== undefined && (
-            <p className={billCss.dueN}>
-              选{method.label}另付手续费 {money(method.fee)}，合计 {money(method.total)}；用余额付不收手续费。
-            </p>
-          )}
         </>
       )}
       {refusal && <Refusal refusal={refusal} onCleared={onRefusalCleared} />}
       <Btn tone="hot" full className={billCss.submitBtn} busy={busy} disabled={blocked !== null} onClick={onSubmit} id="btn-submit">
-        {blocked ?? pay.button}
+        {blocked ?? (total !== undefined ? `${copy.verb}，付 ${money(total)}` : pay.button)}
       </Btn>
       {pay.tooSmall && (
         <a className={billCss.walletLink} href={href('/wallet')}>

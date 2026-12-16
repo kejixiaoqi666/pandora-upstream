@@ -633,10 +633,19 @@ export function lateView(c: LateCase) {
   }
 }
 
+// 方式健康按独立用户取样，不从包含未支付的渠道终态统计推算。
+const routeSamples = new Map([
+  ['epay:alipay', { state: 'healthy', reason: '', weight: 100, samples: 19, successes: 18 }],
+  ['epay:wxpay', { state: 'degraded', reason: '渠道响应超时', weight: 25, samples: 9, successes: 3, last_issue_at: iso(6 * MIN) }],
+  ['epay_backup:alipay', { state: 'paused', reason: '连续下单失败', weight: 0, samples: 5, successes: 0, last_issue_at: iso(15 * MIN) }],
+  ['btcpay:btc', { state: 'recovering', reason: '渠道暂时不可用', weight: 10, samples: 4, successes: 2, last_issue_at: iso(32 * MIN) }],
+])
+
 // ===========================================================================
 // 渠道卡统计（R66）：今日成交按币种、近 24 小时成功率、最近回调
 // ===========================================================================
 export function providerView(p: Provider) {
+  const methods = p.adapter === 'btcpay' ? ['btc'] : p.methods.length ? p.methods : [p.default_method]
   const today = todayLocal()
   const pays = orders.flatMap((o) => o.payments).filter((x) => x.provider_code === p.code)
   let todayTotal = 0
@@ -660,6 +669,10 @@ export function providerView(p: Provider) {
     today: todayTotal,
     success_rate_24h: terminal.length ? terminal.filter((i) => i.status === 'succeeded').length / terminal.length : null,
     last_callback_at: p.code === 'offline' ? null : last,
+    routes: p.adapter === 'offline' ? undefined : methods.filter(Boolean).map((method) => ({
+      method,
+      ...(routeSamples.get(`${p.code}:${method}`) ?? { state: 'healthy', reason: '', weight: 100, samples: 0, successes: 0 }),
+    })),
   }
 }
 

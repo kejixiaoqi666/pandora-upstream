@@ -3,7 +3,7 @@ import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, Empty, Menu, QueryView, Switch, Table, Tag, useToast, type TableColumn } from '../../../ui'
-import { EmptyArt, PageActions } from '../../kit'
+import { EmptyArt, PageActions, StatusDot } from '../../kit'
 import { useFailure } from '../../actions'
 import { toggledSchema, useInvalidateBilling, useProviders, useTestProvider, type Provider } from '../billing/queries'
 import css from '../billing/Billing.module.css'
@@ -15,6 +15,7 @@ import {
   providerTag,
   providerTestText,
   rateLabel,
+  routeView,
   todayLabel,
   moveCode,
   toggleBody,
@@ -97,7 +98,7 @@ function ProviderTable({
     {
       key: 'name',
       header: '渠道',
-      // 12-06：每行两行——名称（+ 最多一个标签）/ 类型 · 支付方式 · 不同于其他渠道的最低付款 · 最近回调
+      // 方式健康跟在渠道说明下，和渠道本身的收新单开关分开。
       render: (p) => {
         const note = providerNote(p, now, commonMin)
         const tag = providerTag(p)
@@ -114,6 +115,19 @@ function ProviderTable({
                 今日成交 {todayLabel(p.today)} · 成功率 {rateLabel(p.success_rate_24h)}
               </span>
             </div>
+            {p.routes?.map((route) => {
+              const view = routeView(route)
+              return (
+                <span key={route.method} className={css.providerLines}>
+                  <span className={css.routeStats}>
+                    <span>{view.method} <StatusDot tone={view.tone}>{view.label}</StatusDot></span>
+                    <span title="每位用户只计一次，单纯未支付不计入样本">{view.sample}</span>
+                    <span>相对权重 {route.weight}</span>
+                  </span>
+                  {view.issue && <span>{view.issue}</span>}
+                </span>
+              )
+            })}
           </span>
         )
       },

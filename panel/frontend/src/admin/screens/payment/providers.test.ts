@@ -11,6 +11,7 @@ import {
   providerTag,
   commonMinAmount,
   rateLabel,
+  routeView,
   todayLabel,
   toggleBody,
 } from './providers'
@@ -63,6 +64,19 @@ describe('late payments, providers and adjustments', () => {
     success_rate_24h: null,
     last_callback_at: null,
     ...over,
+  })
+
+  it('只省略已展示健康的方式，零样本不写成失败，原因与时间可独立出现', () => {
+    const route = { method: 'alipay', state: 'recovering', reason: '下单超时', samples: 0, successes: 0, weight: 10 } as const
+    const now = new Date('2026-09-24T12:00:00Z')
+    const note = providerNote(provider({ routes: [route] }), now).text
+    expect(note).toContain('微信支付')
+    expect(note).not.toContain('支付宝')
+    expect(routeView(route)).toMatchObject({ method: '支付宝', label: '恢复中', issue: '下单超时', sample: '近期暂无有效样本' })
+    const at = now.toISOString()
+    expect(routeView({ ...route, method: 'custom', reason: '', last_issue_at: at, samples: 3 })).toMatchObject({
+      method: 'custom', issue: `最近异常 ${formatDateTime(at)}`, sample: '近期独立用户 0/3 成功',
+    })
   })
 
   it('maps the switch to accepting_new and full stop to enabled (PAY-009)', () => {

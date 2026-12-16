@@ -132,6 +132,7 @@ func (s *Service) queryOrder(ctx context.Context, orderID uuid.UUID, hook record
 
 func (s *Service) queryRef(ctx context.Context, orderID uuid.UUID, ref repo.QueryRef, hook recordHook) (QueryResult, bool, error) {
 	out := QueryResult{
+		IntentID:     ref.IntentID,
 		OrderID:      orderID,
 		OrderNo:      ref.OrderNo,
 		ProviderCode: ref.ProviderCode,

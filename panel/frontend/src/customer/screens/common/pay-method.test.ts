@@ -2,9 +2,22 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { createAppRuntime, RuntimeProvider } from '../../../shell/runtime'
-import { belowMethodMinimum, methodGroups, usableMethods, type PaymentMethod } from './catalog'
+import { alternate, belowMethodMinimum, confirmedMethod, methodRows, paymentQuery, usableMethods, type PaymentMethod } from './catalog'
 import { PayPanel } from './PayPanel'
 import { pickMethod } from './PayMethodPicker'
+import { Bill } from '../checkout/Bill'
+
+it('Bill 按钮显示含费实付', () => {
+  const html = renderToStaticMarkup(createElement(Bill, {
+    copy: { title: '', rows: [], notes: [], verb: '续费', callout: [] },
+    pay: { balanceLine: null, sum: { text: '要付 ', strong: '¥20.00' }, needsMethod: true, button: '续费，付 ¥20.00', tooSmall: false },
+    methods: { data: [method({ fee: 55, total: 2055 })], isError: false, isPending: false, refetch: () => {} },
+    amount: 2000, coupon: null, methodChoice: null, refusal: null, updated: null, busy: false, blocked: null,
+    onUseBalance: () => {}, onMethodChoice: () => {}, onRefusalCleared: () => {}, onSubmit: () => {},
+  }))
+  expect(html.replace(/<[^>]*>/g, '')).toContain('续费，付 ¥20.55')
+  expect(html).not.toContain('手续费')
+})
 
 // 付不了这笔钱的方式不能被选成缺省（align-pay 审查必修）
 function method(over: Partial<PaymentMethod> = {}): PaymentMethod {
@@ -33,11 +46,12 @@ describe('belowMethodMinimum / usableMethods', () => {
 })
 
 describe('pickMethod 带应付', () => {
-  const high = method({ method: 'wxpay', label: '微信', min_amount: 1000 })
-  const low = method({ method: 'alipay', min_amount: 100 })
+  const high = method({ method: 'wxpay', label: '微信', min_amount: 1000, total: 1000 })
+  const low = method({ method: 'alipay', min_amount: 100, total: 500 })
 
-  it('key 指向付不了的方式时回第一个付得了的', () => {
-    expect(pickMethod([high, low], 'epay:wxpay', 500)).toBe(low)
+  it('首次取能付的方式，已选方式失效不静默替换', () => {
+    expect(pickMethod([high, low], '', 500)).toBe(low)
+    expect(pickMethod([high, low], 'epay:wxpay', 500)).toBeNull()
   })
 
   it('key 指向付得了的方式时照选', () => {
@@ -53,25 +67,30 @@ describe('pickMethod 带应付', () => {
   })
 })
 
-describe('methodGroups：先选渠道，再选渠道下的类型', () => {
-  it('同一渠道的方式归一组，渠道按接口给的顺序，名字用渠道显示名', () => {
-    const list = [
-      method({ provider: 'epay-momo', provider_name: 'momo支付', method: 'alipay', label: '支付宝' }),
-      method({ provider: 'epay-momo', provider_name: 'momo支付', method: 'wxpay', label: '微信支付' }),
-      method({ provider: 'epay-redzf', provider_name: '奈何桥支付', method: 'alipay', label: '支付宝' }),
-      method({ provider: 'epay-usdt', provider_name: 'USDT 收款（链上）', method: 'usdt.bsc', label: 'USDT（BSC）' }),
-      method({ provider: 'epay-usdt', provider_name: 'USDT 收款（链上）', method: 'usdt.polygon', label: 'USDT（Polygon）' }),
-    ]
-    const g = methodGroups(list)
-    expect(g.map((x) => [x.name, x.methods.map((m) => m.label)])).toEqual([
-      ['momo支付', ['支付宝', '微信支付']],
-      ['奈何桥支付', ['支付宝']],
-      ['USDT 收款（链上）', ['USDT（BSC）', 'USDT（Polygon）']],
-    ])
+describe('聚合与已确认报价', () => {
+  const first = method({ total: 510 })
+  const backup = method({ provider: 'second', total: 500 })
+  const tron = method({ method: 'usdt.tron', total: 500 })
+  const bsc = method({ method: 'usdt.bsc', total: 500 })
+  it('取第一个能付的，备用不跨方式、不合并空代号', () => {
+    const a = method({ method: '' })
+    const b = method({ method: '', provider: 'other' })
+    const list = [method({ provider: 'high', min_amount: 501 }), first, backup, a, b]
+    expect(methodRows(list, 500)).toEqual([first, a, b])
+    expect(alternate(list, first, 500)).toBe(backup)
+    expect(alternate(list, backup, 500)).toBe(first)
+    expect(alternate(list, a, 500)).toBeUndefined()
   })
-
-  it('渠道没有显示名时退回方式名', () => {
-    expect(methodGroups([method({ provider_name: '', label: '支付宝' })])[0]?.name).toBe('支付宝')
+  it('单链也不能默认选，付款页重排不换价、换链或换渠道', () => {
+    expect(pickMethod([tron], '', 500)).toBeNull()
+    expect(pickMethod([tron, first], '', 500)).toBe(first)
+    expect(alternate([tron, bsc], tron, 500)).toBeUndefined()
+    const q = new URLSearchParams(paymentQuery(tron))
+    expect(confirmedMethod([bsc, tron], q, 500)).toBe(tron)
+    expect(confirmedMethod([bsc], q, 500)).toBeUndefined()
+    expect(confirmedMethod([{ ...tron, total: 501 }], q, 500)).toBeUndefined()
+    q.delete('expected_total')
+    expect(confirmedMethod([tron], q, 500)).toBeUndefined()
   })
 })
 

@@ -111,11 +111,13 @@ func (s *Service) listProviders(ctx context.Context, deleted bool) ([]ProviderVi
 		todayByProvider[a.ProviderID] = todayByProvider[a.ProviderID].Add(a.Amount)
 	}
 	out := make([]ProviderView, 0, len(rows))
+	health := s.routeSnapshot(ctx)
 	for _, m := range rows {
 		v, err := s.buildProviderView(m, base, todayByProvider[m.ID], rates, lastEvents)
 		if err != nil {
 			return nil, err
 		}
+		v.Routes = health.providerRoutes(m)
 		out = append(out, v)
 	}
 	if err := s.fillSecretEditors(ctx, out); err != nil {

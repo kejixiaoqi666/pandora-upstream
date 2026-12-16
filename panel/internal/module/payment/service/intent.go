@@ -38,11 +38,17 @@ const completeIntentPersistTimeout = 3 * time.Second
 // refreshDisplayTimeout 是复用在途意图时重取页内付款信息的期限；取不到就退回收银台地址，不拦付款。
 const refreshDisplayTimeout = 5 * time.Second
 
+// VerifyRoute 要求调用方释放订单锁，查过这笔在途付款后再试一次。
+type VerifyRoute struct{ IntentID uuid.UUID }
+
+func (*VerifyRoute) Error() string { return "同一付款方式已有其他在途渠道" }
+
 // IntentDraft 是 BeginIntent 的结果：要么是可直接复用的在途意图，要么是刚占好、等 CompleteIntent 去渠道建单的占位意图。
 type IntentDraft struct {
 	reused   *IntentResult
 	intentID uuid.UUID
 	orderID  uuid.UUID
+	userID   uuid.UUID
 	provider string // 渠道 code，只用于日志
 	ad       provider.Provider
 	req      provider.CreateRequest
@@ -92,6 +98,9 @@ func (s *Service) BeginIntent(ctx context.Context, in CreateIntentInput) (Intent
 
 	surcharge := Surcharge(in.Amount, p.FeeFixed, p.FeePercent)
 	gross := in.Amount.Add(surcharge)
+	if in.ExpectedTotal != nil && !gross.Equal(*in.ExpectedTotal) {
+		return IntentDraft{}, errs.New(errs.PriceChanged)
+	}
 	if err := money.Check(gross); err != nil {
 		return IntentDraft{}, errs.Wrap(errs.Internal, err)
 	}
@@ -127,7 +136,14 @@ func (s *Service) BeginIntent(ctx context.Context, in CreateIntentInput) (Intent
 		if err != nil {
 			return err
 		}
+		// 只替换刚查过的那一笔，不能拿别的标签页或旧网络的查单结果换渠道。
+		if in.ReplaceIntentID != uuid.Nil && (!ok || active.ID != in.ReplaceIntentID || active.Method != method || active.ProviderID == p.ID || active.RedirectURL == "") {
+			return errs.New(errs.PaymentUnverified)
+		}
 		if ok {
+			if in.ReplaceIntentID == uuid.Nil && method != "" && active.Method == method && active.ProviderID != p.ID && active.RedirectURL != "" && (active.ExpiresAt == nil || active.ExpiresAt.After(now)) {
+				return &VerifyRoute{IntentID: active.ID}
+			}
 			if active.ProviderID == p.ID && active.Method == method &&
 				active.Amount.Equal(gross) && active.SurchargeAmount.Equal(surcharge) &&
 				active.RedirectURL != "" &&
@@ -210,6 +226,7 @@ func (s *Service) BeginIntent(ctx context.Context, in CreateIntentInput) (Intent
 		draft = IntentDraft{
 			intentID: intentID,
 			orderID:  in.OrderID,
+			userID:   in.UserID,
 			provider: p.Code,
 			ad:       ad,
 			req:      createReq,
@@ -272,6 +289,9 @@ func (s *Service) CompleteIntent(ctx context.Context, d IntentDraft) (IntentResu
 	}
 
 	if err != nil || badResp() {
+		if ctx.Err() == nil {
+			s.noteRouteFailure(d.provider, d.req.Method, d.userID)
+		}
 		logErr := err
 		if err == nil {
 			logErr = errors.New("payment: 渠道返回的收银台信息不合格")

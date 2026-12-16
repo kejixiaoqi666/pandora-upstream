@@ -376,10 +376,12 @@ type Quote struct {
 
 // PayInput 是用户端发起支付（POST /v1/orders/{id}/pay）。
 type PayInput struct {
-	OrderID   uuid.UUID
-	Provider  string
-	Method    string
-	ReturnURL string
+	ExpectedTotalCents *int64
+	ReplaceIntentID    uuid.UUID
+	OrderID            uuid.UUID
+	Provider           string
+	Method             string
+	ReturnURL          string
 }
 
 // CancelInput 是取消订单。用户端：Admin=false，取消自己的单，原因固定 user_cancelled；

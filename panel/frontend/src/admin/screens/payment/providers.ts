@@ -66,6 +66,23 @@ export function rateLabel(rate: number | null): string {
   return rate === null ? '—' : `${(rate * 100).toFixed(1)}%`
 }
 
+type Route = NonNullable<Provider['routes']>[number]
+const health = {
+  healthy: { label: '正常', tone: 'ok' },
+  degraded: { label: '已降级', tone: 'warn' },
+  paused: { label: '已暂停', tone: 'bad' },
+  recovering: { label: '恢复中', tone: 'warn' },
+} as const
+
+export function routeView(r: Route) {
+  return {
+    ...health[r.state],
+    method: methodLabel(r.method),
+    sample: r.samples ? `近期独立用户 ${r.successes}/${r.samples} 成功` : '近期暂无有效样本',
+    issue: [r.last_issue_at && `最近异常 ${formatDateTime(r.last_issue_at)}`, r.reason].filter(Boolean).join(' · '),
+  }
+}
+
 /** 渠道名后的标签：收单状态 + 缺的配置；offline 没有标签 */
 /**
  * 渠道行的状态标签，最多一个（12-06 列表行每件事只说一次）：常态不标；「停止收新单」开关已经看得出，不再标。
@@ -115,7 +132,7 @@ export function providerNote(p: Provider, now: Date, commonMin: number | null = 
   const parts: string[] = [providerKind(p)]
   if (mode === 'off') parts.push('回调也不处理')
   if (p.adapter === 'epay') {
-    const methods = effectiveMethods(p)
+    const methods = effectiveMethods(p).filter((m) => !p.routes?.some((r) => r.method === m))
     if (methods.length > 0) parts.push(methods.map(methodLabel).join(' / '))
   }
   if (p.min_amount > 0 && p.min_amount !== commonMin) parts.push(`最低付款 ${formatMoney(p.min_amount)}`)

@@ -25,8 +25,11 @@ test('A：新购、另买一份、续费', async ({ browser, world }) => {
       if (r.method() === 'POST' && r.url().includes('/v1/me/checkout/quote')) requoted++
     }
     page.on('request', onRequest)
+    const payment = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/pay'))
     await submit(page, page.getByRole('button', { name: `买${std.name}，付 ¥30.00` }))
     await expect(page).toHaveURL(/#\/checkout\/pay\//)
+    expect(new URLSearchParams(page.url().split('?')[1]).get('expected_total')).toBe('3000')
+    expect((await payment).postDataJSON()).toMatchObject({ expected_total: 3000 })
     page.off('request', onRequest)
     expect(requoted, '下单后确认页又报了价').toBe(0)
     await expect(page.getByText('¥30.00', { exact: true })).toBeVisible()

@@ -14,6 +14,7 @@ import (
 
 // QueryRef 是一次要查的「渠道 + 商户单号」。
 type QueryRef struct {
+	IntentID     uuid.UUID
 	ProviderID   uuid.UUID
 	ProviderCode string
 	OutTradeNo   string
@@ -203,7 +204,7 @@ func (r *Repo) CloseOrderIntents(ctx context.Context, orderID uuid.UUID, except 
 func (r *Repo) QueryRefs(ctx context.Context, orderID uuid.UUID) ([]QueryRef, error) {
 	var out []QueryRef
 	err := r.d.Conn(ctx).Raw(
-		`SELECT pi.provider_id, pp.code AS provider_code, pi.out_trade_no, pi.order_no
+		`SELECT pi.id AS intent_id, pi.provider_id, pp.code AS provider_code, pi.out_trade_no, pi.order_no
 		 FROM payment_intents pi
 		 JOIN payment_providers pp ON pp.id = pi.provider_id
 		 WHERE pi.order_id = ?

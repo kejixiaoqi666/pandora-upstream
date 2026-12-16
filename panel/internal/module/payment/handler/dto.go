@@ -164,23 +164,24 @@ type listProvidersResponse struct {
 // 没有明文字段（守卫：handler 的 TestListProvidersResponseHasNoSecretFields、service 的 TestListProvidersNeverReturnsSecrets）；
 // 商户号不是秘密，照常回显。
 type providerResponse struct {
-	ID               string   `json:"id"`
-	Code             string   `json:"code"`
-	Adapter          string   `json:"adapter"`
-	DisplayName      string   `json:"display_name"`
-	Enabled          bool     `json:"enabled"`
-	AcceptingNew     bool     `json:"accepting_new"`
-	HasCredentials   bool     `json:"has_credentials"`
-	BaseURL          string   `json:"base_url"`
-	SubmitPath       string   `json:"submit_path"`
-	APIPath          string   `json:"api_path"`
-	Methods          []string `json:"methods"`
-	DefaultMethod    string   `json:"default_method"`
-	AllowPrivateHost bool     `json:"allow_private_host"`
-	MinAmount        int64    `json:"min_amount"`
-	FeeFixed         int64    `json:"fee_fixed"`
-	FeePercent       string   `json:"fee_percent"`
-	HasWebhookSecret bool     `json:"has_webhook_secret"`
+	Routes           []routeResponse `json:"routes,omitempty"`
+	ID               string          `json:"id"`
+	Code             string          `json:"code"`
+	Adapter          string          `json:"adapter"`
+	DisplayName      string          `json:"display_name"`
+	Enabled          bool            `json:"enabled"`
+	AcceptingNew     bool            `json:"accepting_new"`
+	HasCredentials   bool            `json:"has_credentials"`
+	BaseURL          string          `json:"base_url"`
+	SubmitPath       string          `json:"submit_path"`
+	APIPath          string          `json:"api_path"`
+	Methods          []string        `json:"methods"`
+	DefaultMethod    string          `json:"default_method"`
+	AllowPrivateHost bool            `json:"allow_private_host"`
+	MinAmount        int64           `json:"min_amount"`
+	FeeFixed         int64           `json:"fee_fixed"`
+	FeePercent       string          `json:"fee_percent"`
+	HasWebhookSecret bool            `json:"has_webhook_secret"`
 	// KeyInfo、WebhookSecretInfo：已设置时给末 4 位与最近一次修改，没设为 null
 	KeyInfo           *secretInfoResponse `json:"key_info"`
 	WebhookSecretInfo *secretInfoResponse `json:"webhook_secret_info"`
@@ -214,6 +215,16 @@ type providerDeletePreviewResponse struct {
 	Fix            string `json:"fix"`
 }
 
+type routeResponse struct {
+	Method      string     `json:"method"`
+	State       string     `json:"state"`
+	Reason      string     `json:"reason"`
+	Weight      int        `json:"weight"`
+	Samples     int        `json:"samples"`
+	Successes   int        `json:"successes"`
+	LastIssueAt *time.Time `json:"last_issue_at,omitempty"`
+}
+
 func providerFrom(v service.ProviderView) (providerResponse, error) {
 	minAmt, err := money.ToCents(v.MinAmount)
 	if err != nil {
@@ -231,8 +242,13 @@ func providerFrom(v service.ProviderView) (providerResponse, error) {
 	if err != nil {
 		return providerResponse{}, err
 	}
+	routes := make([]routeResponse, 0, len(v.Routes))
+	for _, r := range v.Routes {
+		routes = append(routes, routeResponse{Method: r.Method, State: r.State, Reason: r.Reason, Weight: r.Weight, Samples: r.Samples, Successes: r.Successes, LastIssueAt: r.LastIssueAt})
+	}
 	return providerResponse{
-		ID: v.ID.String(), Code: v.Code, Adapter: v.Adapter, DisplayName: v.DisplayName,
+		Routes: routes,
+		ID:     v.ID.String(), Code: v.Code, Adapter: v.Adapter, DisplayName: v.DisplayName,
 		Enabled: v.Enabled, AcceptingNew: v.AcceptingNew, HasCredentials: v.HasCredentials,
 		BaseURL:    v.BaseURL,
 		SubmitPath: v.SubmitPath, APIPath: v.APIPath, Methods: methods,

@@ -278,6 +278,15 @@ const providerSchema = z.object({
   today: count,
   success_rate_24h: z.number().min(0).max(1).nullable(),
   last_callback_at: time.nullable(),
+  routes: z.array(z.object({
+    method: z.string(),
+    state: z.enum(['healthy', 'degraded', 'paused', 'recovering']),
+    reason: z.string(),
+    weight: count,
+    samples: count,
+    successes: count,
+    last_issue_at: time.optional(),
+  })).optional(),
 })
 export const providersSchema = z.object({ providers: z.array(providerSchema) })
 export type Provider = z.output<typeof providerSchema>

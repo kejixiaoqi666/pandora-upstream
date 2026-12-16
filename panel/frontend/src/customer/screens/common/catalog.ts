@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
@@ -36,7 +36,7 @@ export function usePlans() {
 // ---------------------------------------------------------------------------
 export const paymentMethodSchema = z.object({
   provider: z.string(),
-  /** 渠道的显示名（后台「显示名」）：收银台先按它分组选渠道，再选渠道下的支付类型 */
+  /** 渠道的显示名 */
   provider_name: z.string(),
   method: z.string(),
   label: z.string(),
@@ -50,20 +50,33 @@ export type PaymentMethod = z.output<typeof paymentMethodSchema>
 
 export const methodKey = (m: Pick<PaymentMethod, 'provider' | 'method'>) => `${m.provider}:${m.method}`
 
-/** 同一个渠道下的支付方式（保持接口给的顺序）：收银台先选渠道，渠道下有多个支付类型再选类型 */
-export interface MethodGroup {
-  provider: string
-  name: string
-  methods: PaymentMethod[]
-}
-export function methodGroups(list: readonly PaymentMethod[]): MethodGroup[] {
-  const out: MethodGroup[] = []
+/** 每种方式只展示第一个能付的渠道；都付不了时展示最低门槛。空代号只代表各自的渠道。 */
+export function methodRows(list: readonly PaymentMethod[], amount?: number): PaymentMethod[] {
+  const rows = new Map<string, PaymentMethod>()
   for (const m of list) {
-    const g = out.find((x) => x.provider === m.provider)
-    if (g) g.methods.push(m)
-    else out.push({ provider: m.provider, name: m.provider_name || m.label, methods: [m] })
+    const key = m.method || methodKey(m)
+    const first = rows.get(key)
+    if (!first || (belowMethodMinimum(first, amount) && m.min_amount < first.min_amount)) rows.set(key, m)
   }
-  return out
+  return [...rows.values()]
+}
+
+export const isChain = (m: Pick<PaymentMethod, 'method'>) => m.method.startsWith('usdt')
+
+export function alternate(list: readonly PaymentMethod[], current: PaymentMethod, amount: number) {
+  if (!current.method) return undefined
+  const channels = usableMethods(list, amount).filter((m) => m.method === current.method && m.total !== undefined)
+  const index = channels.findIndex((m) => m.provider === current.provider)
+  return channels[index + 1] ?? (index > 0 ? channels[0] : undefined)
+}
+
+export function paymentQuery(method: PaymentMethod | null): Record<string, string> {
+  return method?.total !== undefined ? { m: methodKey(method), expected_total: String(method.total) } : {}
+}
+
+/** 付款页只认已确认的精确报价，不能按新的渠道排序重新选。 */
+export function confirmedMethod(list: readonly PaymentMethod[], query: URLSearchParams, amount: number) {
+  return usableMethods(list, amount).find((m) => methodKey(m) === query.get('m') && m.total !== undefined && String(m.total) === query.get('expected_total'))
 }
 
 /** 这个方式付不了这笔钱：应付（分，不含手续费）低于它的最低额。应付未知或为 0 时不算付不了 */
@@ -84,7 +97,6 @@ export function usePaymentMethods(amount?: number) {
         signal,
       }),
     select: (d) => d.methods,
-    placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
   })
 }

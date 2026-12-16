@@ -109,6 +109,7 @@ export function useProviders() {
   return useQuery({
     queryKey: [...BK, 'providers'],
     queryFn: ({ signal }) => api.get('v1/payment-providers', providersSchema, { signal }).then((r) => r.providers),
+    refetchInterval: 60_000,
   })
 }
 

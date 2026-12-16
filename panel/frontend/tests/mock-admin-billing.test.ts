@@ -430,6 +430,12 @@ describe('mock api · admin billing', () => {
   it('lists providers with card stats and toggles accepting_new (R66)', async () => {
     const list = providersSchema.parse(await json(await get(admin, 'payment-providers'))).providers
     expect(list.map((p) => p.code)).toEqual(['epay', 'epay_backup', 'btcpay', 'offline'])
+    expect(list[0]!.routes).toMatchObject([
+      { method: 'alipay', state: 'healthy', successes: 18, samples: 19, weight: 100 },
+      { method: 'wxpay', state: 'degraded', successes: 3, samples: 9, weight: 25, reason: '渠道响应超时', last_issue_at: expect.any(String) },
+    ])
+    expect(list[1]!.routes).toMatchObject([{ method: 'alipay', state: 'paused', weight: 0 }])
+    expect(list[3]!.routes).toBeUndefined()
     const btcpay = list.find((p) => p.code === 'btcpay')!
     expect(btcpay).toMatchObject({ has_webhook_secret: true, fee_percent: '1.00' })
     expect(btcpay.notify_url.endsWith('/v1/webhooks/payments/btcpay')).toBe(true)

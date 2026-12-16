@@ -7,7 +7,7 @@ import { Empty, Skeleton } from '../../../ui'
 import { usePageHead } from '../../head'
 import { Btn, Sticker } from '../../kit'
 import { LoadError } from '../common/Blocks'
-import { methodKey, usableMethods, usePaymentMethods } from '../common/catalog'
+import { methodRows, paymentQuery, usableMethods, usePaymentMethods } from '../common/catalog'
 import { Callout, ChoiceList } from '../common/Flow'
 import { useHoldings, type Holdings } from '../common/holdings'
 import { endsIntent, recallPayable, useIntentKey } from '../common/intent'
@@ -132,8 +132,8 @@ function NodePriced({
   const methods = usePaymentMethods(split.payable > 0 ? split.payable : undefined)
   const methodList = methods.data ?? []
   const method = pickMethod(methodList, methodChoice ?? '', split.payable)
-  const pay = payCopy(quote, row, split, useBalance, copy.verb, usableMethods(methodList, split.payable).map((m) => m.label).join('、'))
-  const blocked = pay.tooSmall ? pay.button : choosing && !place ? '先要有一份在用的订阅' : pay.needsMethod && !method ? '暂时没有能用的付款方式' : null
+  const pay = payCopy(quote, row, split, useBalance, copy.verb, methodRows(usableMethods(methodList, split.payable)).map((m) => m.label).join('、'))
+  const blocked = pay.tooSmall ? pay.button : choosing && !place ? '先要有一份在用的订阅' : pay.needsMethod && !method ? '请选择付款方式' : null
 
   const create = useMutation({
     mutationFn: ({ body, key }: { body: Record<string, unknown>; key: string }) => api.post('v1/me/node-orders', orderCreatedSchema, { body, idempotencyKey: key }),
@@ -148,7 +148,7 @@ function NodePriced({
     const request = { path: 'v1/me/node-orders', body }
     const intent = intentOf(request)
     const ctx = doneQuery({ kind: 'node', subId: place?.id ?? null, was: row.previous_end, oldPlan: null, refund: 0, waived: 0, revive: false, stackBytes: 0, until: row.period_end })
-    const toPay = (orderId: string) => navigate(`/checkout/pay/${orderId}`, { query: { ...ctx, m: method ? methodKey(method) : '' } })
+    const toPay = (orderId: string) => navigate(`/checkout/pay/${orderId}`, { query: { ...ctx, ...paymentQuery(method) } })
     setBusy(true)
     try {
       const again = await recallPayable(placedOrders, intent, (p) => payable(p.orderId))

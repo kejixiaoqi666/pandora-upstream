@@ -4,10 +4,10 @@ import { Empty, Skeleton } from '../../../ui'
 import { usePageHead } from '../../head'
 import { Btn } from '../../kit'
 import { LoadError } from '../common/Blocks'
-import { usePaymentMethods } from '../common/catalog'
+import { confirmedMethod, paymentQuery, usePaymentMethods } from '../common/catalog'
 import { isPayable, PAID_STATUSES, useCancelOrder, useOrder } from '../common/orders'
 import { PayPanel } from '../common/PayPanel'
-import { pickMethod, SwitchToBalance } from '../common/PayMethodPicker'
+import { SwitchToBalance } from '../common/PayMethodPicker'
 import { placedOrders } from './logic'
 import css from './Pay.module.css'
 import { ReportNotice } from '../../../shell/ReportNotice'
@@ -16,6 +16,7 @@ import { ReportNotice } from '../../../shell/ReportNotice'
 function doneReturnUrl(orderId: string, query: URLSearchParams, base = window.location.href): string {
   const q = new URLSearchParams(query)
   q.delete('m')
+  q.delete('expected_total')
   const search = q.toString()
   return new URL(`./#/checkout/done/${encodeURIComponent(orderId)}${search ? `?${search}` : ''}`, base).href
 }
@@ -30,7 +31,7 @@ export function Pay({ orderId }: { orderId: string }) {
   const order = useOrder(orderId)
   const methods = usePaymentMethods(order.data?.payable_amount)
   const cancel = useCancelOrder()
-  const doneTo = () => navigate(`/checkout/done/${orderId}`, { query: Object.fromEntries([...query].filter(([k]) => k !== 'm')), replace: true })
+  const doneTo = () => navigate(`/checkout/done/${orderId}`, { query: Object.fromEntries([...query].filter(([k]) => k !== 'm' && k !== 'expected_total')), replace: true })
   const paid = order.data !== undefined && PAID_STATUSES.has(order.data.status)
   useEffect(() => {
     if (paid) doneTo()
@@ -45,7 +46,12 @@ export function Pay({ orderId }: { orderId: string }) {
   const failed = order.isError ? order : methods.isError ? methods : null
   if (failed) return <LoadError error={failed.error} onRetry={() => void failed.refetch()} what="订单" />
   const o = order.data!
-  const method = pickMethod(methods.data, query.get('m') ?? '', o.payable_amount) ?? undefined
+  const method = confirmedMethod(methods.data ?? [], query, o.payable_amount)
+  if (!method && isPayable(o)) return (
+    <div className={css.card}>
+      <Empty title="付款方式或实付金额已变" description="请回到订单刷新后重新选择付款方式。" action={<Btn href={href(`/orders/${orderId}`)}>回订单重选</Btn>} />
+    </div>
+  )
   if (!isPayable(o) || !method) {
     // 还挂着待支付、但过了付款期限：给「取消这张单」，取消后回选购页（A 路：发起支付会回 409）
     const lapsed = method !== undefined && o.status === 'pending_payment'
@@ -73,11 +79,13 @@ export function Pay({ orderId }: { orderId: string }) {
   return (
     <div className={css.card}>
       <PayPanel
+        key={orderId}
         orderId={orderId}
         amount={o.payable_amount}
         method={method}
         returnUrl={doneReturnUrl(orderId, query)}
         onPaid={doneTo}
+        onReplaced={(m) => navigate(`/checkout/pay/${orderId}`, { query: { ...Object.fromEntries(query), ...paymentQuery(m) }, replace: true })}
         onUnpayable={() => placedOrders.forget()}
         onOtherMethod={() => window.history.back()}
         afterCancel={() => navigate('/plans', { replace: true })}

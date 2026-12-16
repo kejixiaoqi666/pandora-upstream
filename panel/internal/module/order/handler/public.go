@@ -314,7 +314,17 @@ func (h *Handler) pay(c *gin.Context) {
 		httpx.Fail(c, errs.Invalid(map[string]string{"provider": "必填"}))
 		return
 	}
+	var replaceID uuid.UUID
+	if req.ReplaceIntentID != "" {
+		parsed, parseErr := uuid.Parse(req.ReplaceIntentID)
+		if parseErr != nil || parsed == uuid.Nil || req.ExpectedTotal == nil {
+			httpx.Fail(c, errs.Invalid(map[string]string{"replace_intent_id": "换通道需要原付款编号和确认金额"}))
+			return
+		}
+		replaceID = parsed
+	}
 	res, err := h.svc.Pay(ctx, service.PayInput{
+		ExpectedTotalCents: req.ExpectedTotal, ReplaceIntentID: replaceID,
 		OrderID:   id,
 		Provider:  strings.TrimSpace(req.Provider),
 		Method:    strings.TrimSpace(req.Method),

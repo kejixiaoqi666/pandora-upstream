@@ -375,6 +375,8 @@ func (p *Provider) QueryPayment(ctx context.Context, outTradeNo string) (provide
 	status := provider.StatusPending
 	if qr.Status.String() == "1" {
 		status = provider.StatusSucceeded
+	} else if qr.Status.String() != "0" {
+		return provider.QueryResult{}, fmt.Errorf("epay: 查单未返回明确的付款状态")
 	}
 
 	return provider.QueryResult{

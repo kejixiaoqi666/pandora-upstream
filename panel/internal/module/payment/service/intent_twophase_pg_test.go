@@ -61,6 +61,31 @@ func (e *env) intentInput(code string, orderID uuid.UUID, orderNo string, user u
 	}
 }
 
+func TestBeginIntentRequiresConfirmedPriceAndCurrentRoute(t *testing.T) {
+	e, ctx := newEnv(t)
+	user := e.mkUser(t, ctx)
+	code := "fake-quote-" + uuid.New().String()[:8]
+	e.mkFakeProvider(t, ctx, code)
+	orderID, orderNo := e.mkOrder(t, ctx, user)
+	in := e.intentInput(code, orderID, orderNo, user)
+	old := e.createIntent(t, ctx, code, orderID, orderNo, user, "9.90")
+	quote := dec("9.80")
+	in.ExpectedTotal = &quote
+	if _, err := e.svc.BeginIntent(ctx, in); err == nil {
+		t.Fatal("不能用 9.80 的确认价打开 9.90 的收银台")
+	}
+	quote = dec("9.90")
+	in.ReplaceIntentID = uuid.New()
+	if _, err := e.svc.BeginIntent(ctx, in); err == nil {
+		t.Fatal("不能用过时的查单结果换通道")
+	}
+	in.ReplaceIntentID = uuid.Nil
+	draft, err := e.svc.BeginIntent(ctx, in)
+	if err != nil || draft.reused == nil || draft.reused.IntentID != old.IntentID {
+		t.Fatalf("原收银台应仍可用: %v", err)
+	}
+}
+
 func TestBeginIntentLeavesPlaceholder(t *testing.T) {
 	e, ctx := newEnv(t)
 	user := e.mkUser(t, ctx)

@@ -34,7 +34,10 @@ export function TopupSheet({ open, onClose }: { open: boolean; onClose: () => vo
   const settledAmount = useDebounced(amountText, FEE_QUOTE_DEBOUNCE_MS)
   const quotedAmount = parseTopupAmount(settledAmount)
   const methods = usePaymentMethods(!('error' in quotedAmount) ? quotedAmount.cents : undefined)
-  const method = pickMethod(methods.data, methodChoice, amountCents)
+  const [chains, setChains] = useState(false)
+  const ready = amountCents !== undefined && amountText === settledAmount
+  const method = ready ? pickMethod(methods.data, methodChoice, amountCents) : null
+  const picker = <PayMethodPicker methods={ready ? methods : { ...methods, data: undefined, isPending: true }} selected={method} onSelect={(m) => setMethodChoice(methodKey(m))} amount={amountCents} chainView={{ open: chains, setOpen: setChains }} />
   const list = methods.data ?? []
   const floor = list.length > 0 ? Math.max(100, Math.min(...list.map((m) => m.min_amount))) : 100
   const belowMin = !('error' in parsed) && list.length > 0 && usableMethods(list, amountCents).length === 0
@@ -67,8 +70,8 @@ export function TopupSheet({ open, onClose }: { open: boolean; onClose: () => vo
 
   return (
     <>
-      <Sheet open={open && pay === null} onClose={onClose} title="充值" dismissible={!topup.isPending}>
-        <div className={css.topup}>
+      <Sheet open={open && pay === null} onClose={chains ? () => setChains(false) : onClose} title={chains ? '选择 USDT 网络' : '充值'} dismissible={!topup.isPending}>
+        {chains ? picker : <div className={css.topup}>
           <div className={css.amtShow} aria-live="polite">
             <Num className={css.amtCur}>¥</Num>
             <Num className={css.amtVal}>{'error' in parsed ? amountText || '0' : (parsed.cents / 100).toString()}</Num>
@@ -120,11 +123,11 @@ export function TopupSheet({ open, onClose }: { open: boolean; onClose: () => vo
               {error}
             </p>
           )}
-          <PayMethodPicker methods={methods} selected={method} onSelect={(m) => setMethodChoice(methodKey(m))} amount={amountCents} />
+          {amountCents !== undefined && picker}
           <Btn tone="hot" full busy={topup.isPending || reopening} disabled={!method} onClick={() => void recharge()}>
-            {belowMin ? `至少充 ${yuan(floor)}` : 'error' in parsed ? '充值' : <>充值 <Num>{formatMoney(parsed.cents)}</Num></>}
+            {belowMin ? `至少充 ${yuan(floor)}` : method ? <>充值 <Num>{formatMoney(method.total!)}</Num></> : '充值'}
           </Btn>
-        </div>
+        </div>}
       </Sheet>
       <PaymentModal
         state={pay}

@@ -201,10 +201,17 @@ var epayMethodPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*([.][a-z0-9_]+)?$`)
 // 渠道
 // ---------------------------------------------------------------------------
 
+type RouteHealth struct {
+	Method, State, Reason      string
+	Weight, Samples, Successes int
+	LastIssueAt                *time.Time
+}
+
 // ProviderView 是后台渠道卡的一行。密钥与 Webhook 密钥只写不读：读接口只给 HasCredentials、HasWebhookSecret 两个标记
 // 和两项的末 4 位与修改记录（Key、WebhookSecret），明文不出 service（编辑时留空表示不改）。商户号不是秘密（易支付的 pid、BTCPay 的 Store ID、CoinPayments 的 Client ID
 // 本来就出现在付款链接、收银台地址或请求头里），照常回显，管理员据此核对配的是哪个商户。
 type ProviderView struct {
+	Routes           []RouteHealth
 	ID               uuid.UUID
 	Code             string
 	Adapter          string
@@ -296,16 +303,18 @@ type PaymentMethod struct {
 
 // CreateIntentInput 是 order 发起支付的入参。order 已锁住订单行、核过订单可付；payment 不反查订单。
 type CreateIntentInput struct {
-	OrderID      uuid.UUID
-	OrderNo      string
-	UserID       uuid.UUID
-	Amount       decimal.Decimal // 订单应付（外部支付部分），> 0；手续费由 payment 按渠道配置加在上面
-	ProviderCode string
-	Method       string // 渠道内方式；空串取渠道默认
-	Title        string // 收银台商品名
-	ReturnURL    string // 付完回跳地址；不是本站地址时改用缺省
-	ClientIP     string
-	ExpiresAt    *time.Time // 订单付款期限；意图有效期取它与 30 分钟里较早的
+	ExpectedTotal   *decimal.Decimal
+	ReplaceIntentID uuid.UUID
+	OrderID         uuid.UUID
+	OrderNo         string
+	UserID          uuid.UUID
+	Amount          decimal.Decimal // 订单应付（外部支付部分），> 0；手续费由 payment 按渠道配置加在上面
+	ProviderCode    string
+	Method          string // 渠道内方式；空串取渠道默认
+	Title           string // 收银台商品名
+	ReturnURL       string // 付完回跳地址；不是本站地址时改用缺省
+	ClientIP        string
+	ExpiresAt       *time.Time // 订单付款期限；意图有效期取它与 30 分钟里较早的
 }
 
 // IntentResult 是收银台跳转信息。
@@ -351,6 +360,7 @@ type OfflineInput struct {
 
 // QueryResult 是一次主动查单的结果；订单状态由 order 自己补。
 type QueryResult struct {
+	IntentID        uuid.UUID
 	OrderID         uuid.UUID
 	OrderNo         string
 	ProviderCode    string

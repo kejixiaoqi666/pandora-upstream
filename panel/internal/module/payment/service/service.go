@@ -63,6 +63,7 @@ type sealer interface {
 
 // Service 是 payment 模块对外的唯一入口。
 type Service struct {
+	routing  routeTracker
 	repo     *repo.Repo
 	tx       txRunner
 	ledger   ledgerPoster

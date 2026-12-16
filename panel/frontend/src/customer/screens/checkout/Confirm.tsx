@@ -6,7 +6,7 @@ import { Empty, Input, Skeleton } from '../../../ui'
 import { usePageHead } from '../../head'
 import { Btn, Icon, Sticker } from '../../kit'
 import { LoadError } from '../common/Blocks'
-import { methodKey, usableMethods, usePaymentMethods, type Plan } from '../common/catalog'
+import { methodRows, paymentQuery, usableMethods, usePaymentMethods, type Plan } from '../common/catalog'
 import { Callout } from '../common/Flow'
 import type { Holdings } from '../common/holdings'
 import { endsIntent, recallPayable, useIntentKey } from '../common/intent'
@@ -264,8 +264,8 @@ function Priced({
   const copy = confirmCopy({ target, sub, plan, oldPlan, row, naming: h.naming, held: h.held, now: new Date() })
   const methodList = methods.data ?? []
   const method = pickMethod(methodList, methodChoice ?? '', split.payable)
-  const pay = payCopy(quote, row, split, useBalance, copy.verb, usableMethods(methodList, split.payable).map((m) => m.label).join('、'))
-  const blocked = pay.tooSmall ? pay.button : pay.needsMethod && !method ? '暂时没有能用的付款方式' : null
+  const pay = payCopy(quote, row, split, useBalance, copy.verb, methodRows(usableMethods(methodList, split.payable)).map((m) => m.label).join('、'))
+  const blocked = pay.tooSmall ? pay.button : pay.needsMethod && !method ? '请选择付款方式' : null
   const periods = target.kind !== 'reset' && tiers.length > 1
   const boosting = target.kind === 'boost'
 
@@ -289,7 +289,7 @@ function Priced({
       stackBytes: target.kind === 'stack' ? (plan?.traffic_bytes ?? 0) : target.kind === 'boost' ? (row.boost_bytes ?? 0) : 0,
       until: null,
     })
-    const toPay = (orderId: string) => navigate(`/checkout/pay/${orderId}`, { query: { ...ctx, m: method ? methodKey(method) : '' } })
+    const toPay = (orderId: string) => navigate(`/checkout/pay/${orderId}`, { query: { ...ctx, ...paymentQuery(method) } })
     setBusy(true)
     try {
       // 刚下过同样的单、还能付（付款页「换个付款方式」退回来）：重开它，不下第二张

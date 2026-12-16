@@ -435,9 +435,11 @@ func landingsFrom(l service.Landings) landingsResponse {
 
 // payRequest 是 POST /orders/:id/pay。
 type payRequest struct {
-	Provider  string `json:"provider"`
-	Method    string `json:"method"`
-	ReturnURL string `json:"return_url"`
+	ExpectedTotal   *int64 `json:"expected_total"`
+	ReplaceIntentID string `json:"replace_intent_id"`
+	Provider        string `json:"provider"`
+	Method          string `json:"method"`
+	ReturnURL       string `json:"return_url"`
 }
 
 // payResponse 是收银台跳转信息（201）。

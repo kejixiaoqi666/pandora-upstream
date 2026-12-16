@@ -28,6 +28,8 @@ export const SERVER_ERROR_CODES = [
   'order_pending',
   'order_lapsed',
   'payment_in_progress',
+  'payment_unverified',
+  'price_changed',
   // 409：发起支付时应付低于所选付款方式的最低额（换一种付款方式）/ 用户端新开一份时已到每人份数上限
   'below_method_minimum',
   'subscription_limit_reached',

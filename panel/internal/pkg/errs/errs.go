@@ -28,6 +28,8 @@ const (
 	OrderLapsed      Code = "order_lapsed"
 	// PaymentInProgress 是同一张单上一次发起支付还在去渠道建单（订单仍可付，稍后重发）。
 	PaymentInProgress Code = "payment_in_progress"
+	PaymentUnverified Code = "payment_unverified"
+	PriceChanged      Code = "price_changed"
 	// BelowMethodMinimum 是发起支付时应付低于所选付款方式的最低额（换一种付款方式还能付，不是「被新的发起取代」）。
 	BelowMethodMinimum Code = "below_method_minimum"
 	// SubscriptionLimitReached 是用户端新开一份时已到每人份数上限（settings 的 purchase.max_subscriptions）。
@@ -64,6 +66,8 @@ var specs = map[Code]spec{
 	OrderPending:             {http.StatusConflict, "已有一张待支付的订单", false},
 	OrderLapsed:              {http.StatusConflict, "订单已过付款期限", false},
 	PaymentInProgress:        {http.StatusConflict, "支付正在发起，请稍候", true},
+	PaymentUnverified:        {http.StatusConflict, "还不能确认上一笔付款状态，请先查单，不要重复付款", false},
+	PriceChanged:             {http.StatusConflict, "付款金额已变化，请重新选择付款方式并确认金额", false},
 	BelowMethodMinimum:       {http.StatusConflict, "支付金额低于这个付款方式的最低额，请换一种付款方式", false},
 	SubscriptionLimitReached: {http.StatusConflict, "套餐份数已到上限", false},
 	ValidationFailed:         {http.StatusUnprocessableEntity, "请求参数校验未通过", false},

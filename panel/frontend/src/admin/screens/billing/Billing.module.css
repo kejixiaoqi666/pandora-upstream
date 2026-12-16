@@ -305,6 +305,13 @@
   display: block;
 }
 
+.providerLines > .routeStats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-12);
+}
+
 .menuTrigger {
   padding: 0 var(--space-8);
   color: var(--text-2);
@@ -391,4 +398,3 @@
   flex-wrap: wrap;
   gap: var(--space-8);
 }
-

@@ -26,6 +26,7 @@ function guard(run: () => MockResult): MockResult {
 }
 
 interface MockIntent {
+  total: number
   userId: string
   orderId: string
   returnUrl: string
@@ -67,7 +68,7 @@ export const checkout: MockModule = {
         contentType: 'text/html; charset=utf-8',
         text: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>假收银台</title>
 <body style="font-family:sans-serif;max-width:360px;margin:48px auto;padding:0 16px;line-height:1.8">
-<h3>假收银台（仅开发环境）</h3><p>订单 ${order?.order_no ?? '?'} · ¥${((order?.payable_amount ?? 0) / 100).toFixed(2)} · ${intent.method}</p>
+<h3>假收银台（仅开发环境）</h3><p>订单 ${order?.order_no ?? '?'} · ¥${(intent.total / 100).toFixed(2)} · ${intent.method}</p>
 <p><a href="/${done}">模拟支付成功</a></p><p><a href="/${lost}">模拟支付成功但回调丢失</a></p><p><a href="${intent.returnUrl}">取消并返回商户</a></p></body>`,
       })
     },
@@ -76,7 +77,7 @@ export const checkout: MockModule = {
       if (!intent) return ctx.sendRaw(404, { contentType: 'text/html; charset=utf-8', text: '<p>收银台链接已失效</p>' })
       const state = customerState(intent.userId)
       const order = state.orders.find((o) => o.id === intent.orderId)
-      if (order && order.status === 'pending_payment') fulfill(state, order, { provider: intent.provider, method: intent.method })
+      if (order && order.status === 'pending_payment') fulfill(state, order, intent)
       ctx.res.statusCode = 302
       ctx.res.setHeader('Location', intent.returnUrl)
       ctx.res.end()
@@ -275,7 +276,7 @@ export const checkout: MockModule = {
     },
 
     'POST /v1/orders/:id/pay': async (ctx) => {
-      const body = await readStrict(ctx, ['provider', 'method', 'return_url'])
+      const body = await readStrict(ctx, ['provider', 'method', 'return_url', 'expected_total', 'replace_intent_id'])
       if (!body) return
       const state = customerState(ctx.user.userId)
       const order = state.orders.find((o) => o.id === ctx.params.id)
@@ -290,7 +291,17 @@ export const checkout: MockModule = {
       if (order.payable_amount < channel.min_amount) return ctx.fail(409, 'below_method_minimum', `这个付款方式最低付 ¥${(channel.min_amount / 100).toFixed(2)}，请换一种付款方式`)
       const origin = `http://${ctx.req.headers.host}`
       const returnUrl = typeof body.return_url === 'string' && body.return_url.startsWith(`${origin}/`) ? body.return_url : `${origin}/#orders`
-      const existing = [...intents.entries()].find(([, v]) => v.orderId === order.id && v.provider === channel.provider && v.method === channel.method)
+      const surcharge = surchargeOf(order.payable_amount, channel)
+      const total = order.payable_amount + surcharge
+      if (body.expected_total !== undefined && body.expected_total !== total) return ctx.fail(409, 'price_changed', '实付金额已变，请刷新后重新选择付款方式。')
+      const current = channelIntent(ctx.user.userId, order.id)
+      if (body.replace_intent_id !== undefined) {
+        const old = typeof body.replace_intent_id === 'string' && intents.get(body.replace_intent_id)
+        if (!old || old !== current || old.channelPaid || !old.method || old.method !== channel.method || old.provider === channel.provider) {
+          return ctx.fail(409, 'payment_unverified', '请先核实付款记录，不要重复付款。')
+        }
+      }
+      const existing = [...intents.entries()].find(([, v]) => v === current && v.provider === channel.provider && v.method === channel.method)
       const creating = creatingOf(state)
       if (channel.provider === 'btcpay' && existing === undefined && !creating.has(order.id)) {
         creating.add(order.id)
@@ -299,8 +310,8 @@ export const checkout: MockModule = {
       creating.delete(order.id)
       const intentId = existing?.[0] ?? randomUUID()
       order.hasIntent = true
-      intents.set(intentId, { userId: ctx.user.userId, orderId: order.id, returnUrl, provider: channel.provider, method: channel.method })
-      const surcharge = surchargeOf(order.payable_amount, channel)
+      if (typeof body.replace_intent_id === 'string') intents.delete(body.replace_intent_id)
+      intents.set(intentId, { ...existing?.[1], total, userId: ctx.user.userId, orderId: order.id, returnUrl, provider: channel.provider, method: channel.method })
       ctx.send(201, {
         intent_id: intentId,
         http_method: channel.httpMethod,
@@ -310,7 +321,7 @@ export const checkout: MockModule = {
         surcharge,
         reused: existing !== undefined,
         // 链上 USDT（Go epay onchain.go）：服务端替用户打开网关拿到的页内付款信息，omitempty；用户端现在只用 redirect_url（网关的收银台）
-        ...(channel.method.startsWith('usdt') ? { display: onChainDisplay(order.payable_amount + surcharge) } : {}),
+        ...(channel.method.startsWith('usdt') ? { display: onChainDisplay(total, channel.method.slice(5)) } : {}),
       })
     },
   },
@@ -318,12 +329,12 @@ export const checkout: MockModule = {
 
 /** Go payDisplay 的形状：数量是字符串、别当浮点；地址是不可用的占位串，汇率按 7.2 粗算，只为形状。
  *  Go 另带 qr（地址的 PNG 二维码 data URL，omitempty）；假后端不画 PNG，按「画不出来」让它缺席 */
-function onChainDisplay(cents: number) {
+function onChainDisplay(cents: number, network: string) {
   return {
     address: 'T' + 'X'.repeat(33),
     amount: (cents / 100 / 7.2).toFixed(2),
     token: 'USDT',
-    network: 'tron',
+    network,
     expires_at: new Date(mockNow() + 10 * 60_000).toISOString(),
     expired: false,
   }
@@ -337,4 +348,3 @@ function labelOf(raw: unknown): string | null {
   if ('error' in n) throw new BillingError(422, 'validation_failed', '参数不合法', { label: n.error })
   return n.ok || null
 }
-

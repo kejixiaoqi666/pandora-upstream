@@ -115,7 +115,7 @@ export const orders: MockModule = {
         })
       if (!intent.channelPaid) return view('unpaid', false, false)
       if (order.status === 'pending_payment') {
-        fulfill(state, order, { provider: intent.provider, method: intent.method })
+        fulfill(state, order, intent)
         return view('paid', true, false)
       }
       // 订单取消或超时后才到的款（Go payment afterSettleQuarantine）：挂账后同一事务自动转入余额（手续费不退），

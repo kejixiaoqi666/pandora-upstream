@@ -2,15 +2,18 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/module/order/model"
 	"github.com/aegispanel/aegis/internal/module/order/repo"
 	paymentsvc "github.com/aegispanel/aegis/internal/module/payment/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/money"
 	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
 )
 
@@ -25,8 +28,43 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (paymentsvc.IntentResult
 			return paymentsvc.IntentResult{}, err
 		}
 	}
+	res, err := s.payOnce(ctx, userID, in)
+	var verify *paymentsvc.VerifyRoute
+	if in.ReplaceIntentID == uuid.Nil && errors.As(err, &verify) {
+		in.ReplaceIntentID = verify.IntentID
+		return s.payOnce(ctx, userID, in)
+	}
+	return res, err
+}
+
+func (s *Service) payOnce(ctx context.Context, userID uuid.UUID, in PayInput) (paymentsvc.IntentResult, error) {
+	var expected *decimal.Decimal
+	if in.ExpectedTotalCents != nil {
+		total := money.FromCents(*in.ExpectedTotalCents)
+		expected = &total
+	}
+	if in.ReplaceIntentID != uuid.Nil {
+		// 查单可能补记付款，须在锁订单之前核对归属并查原单。
+		o, ok, err := s.repo.OrderForUser(ctx, in.OrderID, userID, repo.NoLock)
+		if err != nil {
+			return paymentsvc.IntentResult{}, err
+		}
+		if !ok {
+			return paymentsvc.IntentResult{}, ErrNotFound
+		}
+		if o.Status != StatusPending {
+			return paymentsvc.IntentResult{}, ErrNotPayable
+		}
+		result, err := s.payments.Query(ctx, in.OrderID)
+		if err == nil && result.ChannelStatus == paymentsvc.ChannelPaid {
+			return paymentsvc.IntentResult{}, ErrNotPayable
+		}
+		if err != nil || result.IntentID != in.ReplaceIntentID || result.ChannelStatus != paymentsvc.ChannelUnpaid {
+			return paymentsvc.IntentResult{}, errs.New(errs.PaymentUnverified)
+		}
+	}
 	var draft paymentsvc.IntentDraft
-	err = s.tx.Do(ctx, func(ctx context.Context) error {
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		o, ok, err := s.repo.OrderForUser(ctx, in.OrderID, userID, repo.ForNoKeyUpdate)
 		if err != nil {
 			return err
@@ -63,6 +101,7 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (paymentsvc.IntentResult
 		}
 		expires := o.ExpiresAt
 		draft, err = s.payments.BeginIntent(ctx, paymentsvc.CreateIntentInput{
+			ExpectedTotal: expected, ReplaceIntentID: in.ReplaceIntentID,
 			OrderID:      o.ID,
 			OrderNo:      o.OrderNo,
 			UserID:       o.UserID,

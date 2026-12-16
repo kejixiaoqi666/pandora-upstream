@@ -282,6 +282,9 @@ export const PAY_METHODS: readonly PayMethod[] = [
   { provider: 'epay', method: 'wxpay', provider_name: '易支付', label: '微信支付', httpMethod: 'GET', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
   // 易支付接 GMPay 这类链上 USDT 网关：「币.链」选择器，叫法照 Go payment handler 的 paymentMethodLabels；发起支付另回 display（checkout.ts）
   { provider: 'epay', method: 'usdt.tron', provider_name: '易支付', label: 'USDT（TRC20）', httpMethod: 'GET', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
+  { provider: 'epay', method: 'usdt.bsc', provider_name: '易支付', label: 'USDT（BSC）', httpMethod: 'GET', fee_fixed: 55, fee_percent: '0.00', min_amount: 100 },
+  { provider: 'backup', method: 'alipay', provider_name: '备用', label: '支付宝', httpMethod: 'GET', fee_fixed: 55, fee_percent: '0.00', min_amount: 100 },
+  { provider: 'backup', method: 'wxpay', provider_name: '备用', label: '微信支付', httpMethod: 'GET', fee_fixed: 30, fee_percent: '0.00', min_amount: 100 },
   { provider: 'legacy', method: 'qqpay', provider_name: '聚合收银台', label: 'QQ 钱包', httpMethod: 'POST', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
   { provider: 'btcpay', method: '', provider_name: 'BTCPay', label: 'BTCPay', httpMethod: 'GET', fee_fixed: 0, fee_percent: '1.00', min_amount: 2000 },
 ]
