@@ -15,7 +15,8 @@ set -Eeuo pipefail
 #      not resend them;
 #   4. stop the panel and cold start once more: the node must serve from its
 #      disk cache.
-# SIGTERM and port release are checked every time.
+# SIGTERM and port release are checked on each cold start.
+# Linux 还需 util-linux、iproute2 和可用的命名空间，另验真实 reload。
 #
 # The mock panel is built from this checkout with `go`; on a host without Go,
 # cross-build it elsewhere and pass it in:
@@ -241,6 +242,28 @@ wait "${panel_pid}" 2>/dev/null || true
 panel_pid=""
 # 面板停了再冷启动一次：入站必须靠落盘缓存照常起来。
 run_offline "${mode}" "${dir}" "${node_port}"
+
+# 只有标准安装路径才会开启 reload。隔离 PID、网络和挂载，临时目录随
+# 命名空间销毁。Ubuntu 托管 runner 可能限制非特权 userns，仍须执行验收。
+if [[ $(uname -s) == Linux ]]; then
+  isolate=(unshare -Ur)
+  if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]] && ! unshare -Urmpfn --mount-proc true 2>/dev/null; then
+    isolate=(sudo -n unshare)
+  fi
+  timeout -k 5 90 "${isolate[@]}" -mpfn --mount-proc --kill-child bash -eu -c '
+    mount --make-rprivate /
+    ip link set lo up
+    mount -t tmpfs tmpfs /var/lib
+    mount -t tmpfs tmpfs /usr/local/bin
+    mkdir -m 700 /var/lib/pandora-native
+    cp "$1" /usr/local/bin/pandora-native
+    cd /var/lib/pandora-native
+    exec "$2" handoff
+  ' bash "${BINARY}" "$(realpath "${PANEL_BIN}")" 2>"${STAGE}/handoff.log" || {
+    cat "${STAGE}/handoff.log" >&2
+    exit 1
+  }
+fi
 
 printf '{"mode_passed":"grpc","enroll":"ok","cold_starts":2,"channel_failover":["websocket","https"],"offline_cold_starts":1,"panel_observed":%s}\n' "${observed}"
 printf '{"status":"ok","modes":["grpc","websocket","https"],"cold_starts":2,"offline_cold_starts":1,"sigterm":"clean","port_released":true}\n'

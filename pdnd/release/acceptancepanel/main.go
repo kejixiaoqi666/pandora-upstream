@@ -515,6 +515,10 @@ func (p *fakePanel) saveLocked() {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "handoff" {
+		runHandoff()
+		return
+	}
 	listen := flag.String("listen", "127.0.0.1:0", "监听地址")
 	serverName := flag.String("server-name", "127.0.0.1", "面板证书的主机名或 IP")
 	nodePort := flag.Int("node-port", 0, "下发给节点的入站端口（必填）")
