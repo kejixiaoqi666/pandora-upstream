@@ -32,7 +32,7 @@ type Status = 'stock' | 'revealed' | 'redeemed' | 'voided'
 interface Card {
   shopManaged?: boolean
   redemption?: { subscriptionId: string; retryToken: string; link: string }
-  // 只有新卡在兑换时需要找到卖家与原价格档位。
+  // 兑换扣款的卡（含历史密码卡）需要找到卖家与原价格档位。
   settlement?: { userId: string; priceId: string }
   id: string
   batchId: string
@@ -101,6 +101,14 @@ function giftsOf(r: ResellerState) {
     g.cards[3]!.revealedAt = at(1)
     byCode.set(g.cards[3]!.body, g.cards[3]!)
     g.cards[0]!.voidedAt = at(1)
+    // 兑换扣款上线后、本店管理上线前的密码卡。
+    const legacy: Batch = { id: randomUUID(), planId: STD, count: 1, unit: 2320, createdAt: at(1), payOnRedeem: true }
+    g.batches.push(legacy)
+    g.cards.unshift({
+      id: randomUUID(), batchId: legacy.id, planId: STD, body: randomBody(16), unit: 0,
+      settlement: { userId: r.userId, priceId: STD_MONTH }, shopManaged: false,
+      createdAt: legacy.createdAt, revealedAt: null, redeemedAt: null, voidedAt: null,
+    })
   }
   return g
 }
@@ -246,7 +254,7 @@ export const resellerGift: MockModule = {
           const b: Batch = { id: randomUUID(), planId: plan.id, count, unit, createdAt: mockDate().toISOString(), payOnRedeem: true }
           g.batches.push(b)
           const settlement = { userId: ctx.user.userId, priceId: price.id }
-          for (let i = 0; i < count; i++) g.cards.unshift({ id: randomUUID(), batchId: b.id, planId: plan.id, body: randomBody(16), unit: 0, settlement, shopManaged: r.shopManaged, createdAt: b.createdAt, revealedAt: null, redeemedAt: null, voidedAt: null })
+          for (let i = 0; i < count; i++) g.cards.unshift({ id: randomUUID(), batchId: b.id, planId: plan.id, body: randomBody(16), unit: 0, settlement, shopManaged: true, createdAt: b.createdAt, revealedAt: null, redeemedAt: null, voidedAt: null })
           return { status: 201, body: { batch_id: b.id, count, unit_price: unit, total: 0 } }
         })
       }),

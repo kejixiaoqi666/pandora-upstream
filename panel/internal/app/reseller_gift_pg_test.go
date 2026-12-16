@@ -46,10 +46,7 @@ func giftSetup(t *testing.T) *giftEnv {
 
 // release 在后台开关礼品卡的发布开关（release.reseller.gift_cards，迁移种成关）。
 func (e *giftEnv) release(on bool) {
-	e.setGiftSwitch("release.reseller.gift_cards", on)
-}
-
-func (e *giftEnv) setGiftSwitch(code string, on bool) {
+	const code = "release.reseller.gift_cards"
 	body := `{"enabled":true,"reason":""}`
 	if !on {
 		body = `{"enabled":false,"reason":"测试关回去"}`
@@ -483,20 +480,28 @@ func TestResellerGiftCardRaces(t *testing.T) {
 	s.assertLedgerBalanced()
 }
 
+// 模拟切换前已发行、兑换时扣款的密码卡，后续取码、兑换和管理都走真实入口。
+func (e *giftEnv) legacyPasswordCard() (string, int64) {
+	ids, unit := e.open(e.resTok, 1)
+	e.s.exec(`UPDATE reseller_gift_cards SET shop_managed=false WHERE id=?`, ids[0])
+	return ids[0], unit
+}
+
 // 管理编号错 5 次就锁满 15 分钟（gift_redeem.go 的 attempt）：第五次错时才重设期限，
 // 所以错得慢的人在第一次尝试之后的 15 分钟窗口过了、第五次之后还没满 15 分钟时，仍然被拦。
 func TestResellerGiftHolderLockout(t *testing.T) {
 	e := giftSetup(t)
-	ids, _ := e.open(e.resTok, 1)
-	// 开关打开不改变已发密码卡。
-	e.setGiftSwitch("release.reseller.shop_managed", true)
-	t.Cleanup(func() { e.setGiftSwitch("release.reseller.shop_managed", false) })
-	_, codes := e.reveal(e.resTok, ids[0])
-	st, body := e.redeem(codes[ids[0]], "redeem-pass-1")
+	id, _ := e.legacyPasswordCard()
+	_, codes := e.reveal(e.resTok, id)
+	st, body := e.redeem(codes[id], "redeem-pass-1")
 	if st != http.StatusOK {
 		t.Fatalf("兑换 %d %s", st, body)
 	}
 	h := decode[holding](t, body)
+	e.open(e.resTok, 1)
+	if st, _ := e.s.api(e.s.pub, e.resTok, "POST", "/v1/me/reseller/gift-cards/lookup", fmt.Sprintf(`{"code":%q}`, codes[id])); st != 404 {
+		t.Fatalf("发新卡后卖家能查到旧密码卡订阅：%d", st)
+	}
 	wrong := fmt.Sprintf(`{"holder_id":%q,"password":"nope-nope-1"}`, h.HolderID)
 	right := fmt.Sprintf(`{"holder_id":%q,"password":"redeem-pass-1"}`, h.HolderID)
 	for i := 1; i <= 5; i++ {

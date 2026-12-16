@@ -36,7 +36,6 @@ export const SWITCH_META: Readonly<Record<string, SwitchMeta>> = {
   'release.billing.onchain': { title: '暂停链上 USDT 支付方式', desc: '用户端不显示 usdt 开头的支付方式', whenMissing: true },
   // 分销礼品卡（迁移 00231 种成暂停）：只管开新卡，已开出的照常取卡密、退款、兑换
   'release.reseller.gift_cards': { title: '暂停生成分销兑换码', desc: '分销商不能生成兑换码，已有的照常使用', whenMissing: true },
-  'release.reseller.shop_managed': { title: '暂停生成店家管理的兑换码', desc: '暂停后新码改用密码，已有的码不变', whenMissing: false },
 }
 
 type SwitchKind = 'toggle' | 'missing'

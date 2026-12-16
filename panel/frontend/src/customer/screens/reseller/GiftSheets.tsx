@@ -124,7 +124,7 @@ export function GiftOpenSheet({ open, onClose, me }: { open: boolean; onClose: (
         />
         <p className={css.p}>生成不占额度。客户兑换时，按当时的套餐价格和你的折扣从余额扣款，占用兑换当天的开通额度。余额或额度不足、套餐停售时暂停兑换。</p>
         <Meta size="sm">
-          兑换码永不过期，App 第一次连上才开始计时。生成后请看列表标注：「密码卡」由买家设密码管理，「本店管理」免密码兑换。
+          新生成的兑换码均由本店管理，买家无需设置密码。兑换码永不过期，App 第一次连上才开始计时。已有的密码卡仍由买家自行管理。
         </Meta>
         {errors.form && (
           <p className={css.error} role="alert">

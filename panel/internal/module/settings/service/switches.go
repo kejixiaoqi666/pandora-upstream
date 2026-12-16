@@ -27,7 +27,7 @@ type switchEntry struct {
 	exp     time.Time
 }
 
-// SwitchEnabled 缺行沿用开启，唯独店铺管理必须显式打开，否则旧程序无法兑换新卡。
+// SwitchEnabled 缺行沿用开启。
 func (s *Service) SwitchEnabled(ctx context.Context, code string) (bool, error) {
 	s.swMu.Lock()
 	if e, ok := s.swCache[code]; ok && s.now().Before(e.exp) {
@@ -47,10 +47,7 @@ func (s *Service) SwitchEnabled(ctx context.Context, code string) (bool, error) 
 		if err != nil {
 			return false, err
 		}
-		enabled := sw.Enabled
-		if !ok {
-			enabled = code != SwitchReleaseResellerShopManaged
-		}
+		enabled := !ok || sw.Enabled
 		s.swMu.Lock()
 		if s.swGen == gen {
 			s.swCache[code] = switchEntry{enabled: enabled, exp: s.now().Add(switchTTL)}
@@ -80,6 +77,9 @@ func (s *Service) Switches(ctx context.Context) ([]Switch, error) {
 	}
 	out := make([]Switch, 0, len(rows))
 	for _, sw := range rows {
+		if sw.Code == SwitchReleaseResellerShopManaged {
+			continue
+		}
 		out = append(out, Switch{
 			Code:    sw.Code,
 			Enabled: sw.Enabled,
@@ -91,6 +91,9 @@ func (s *Service) Switches(ctx context.Context) ([]Switch, error) {
 
 // SetSwitch 修改一个降级开关并写审计；提交后失效本进程缓存并广播。
 func (s *Service) SetSwitch(ctx context.Context, code string, enabled bool, reason string) error {
+	if code == SwitchReleaseResellerShopManaged {
+		return errs.New(errs.NotFound)
+	}
 	reason = strings.TrimSpace(reason)
 	if utf8.RuneCountInString(reason) > 500 {
 		return errs.Invalid(map[string]string{"reason": "超出上限"})

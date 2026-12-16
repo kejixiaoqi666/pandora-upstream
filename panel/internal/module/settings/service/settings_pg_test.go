@@ -308,13 +308,16 @@ func TestSwitchesListShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != len(SeedSwitches) {
-		t.Fatalf("count %d want %d", len(rows), len(SeedSwitches))
+	var got []string
+	for _, row := range rows {
+		got = append(got, row.Code)
 	}
-	for i := range rows {
-		if rows[i].Code != SeedSwitches[i] {
-			t.Fatalf("row[%d] code=%s want %s", i, rows[i].Code, SeedSwitches[i])
-		}
+	want := slices.DeleteFunc(slices.Clone(SeedSwitches), func(code string) bool { return code == SwitchReleaseResellerShopManaged })
+	if !slices.Equal(got, want) {
+		t.Fatalf("codes %v want %v", got, want)
+	}
+	if err := svc.SetSwitch(ctx, SwitchReleaseResellerShopManaged, true, ""); err == nil || errs.As(err).Code != errs.NotFound {
+		t.Fatalf("已停用的开关仍可修改: %v", err)
 	}
 }
 

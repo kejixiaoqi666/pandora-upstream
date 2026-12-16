@@ -92,7 +92,7 @@ export interface ResellerState {
   readonly enabled: boolean
   /** 礼品卡发布开关（Go 的 release.reseller.gift_cards）；演示缺省开 */
   giftReleased: boolean
-  shopManaged: boolean
+  readonly userId: string
   /** '' = 还不是分销商 */
   status: '' | 'active' | 'suspended'
   brand: string
@@ -121,7 +121,7 @@ const STD_MONTH = '6f1c2a10-0000-4000-8000-000000000011'
 const FOREVER = '6f1c2a10-0000-4000-8000-000000000005'
 const FOREVER_PRICE = '6f1c2a10-0000-4000-8000-000000000051'
 
-function seed(): ResellerState {
+function seed(userId: string): ResellerState {
   const now = mockNow()
   const iso = (t: number) => new Date(t).toISOString()
   const sub = (init: Partial<ResellerSub> & Pick<ResellerSub, 'id' | 'planId' | 'priceId'>): ResellerSub => ({
@@ -143,7 +143,7 @@ function seed(): ResellerState {
   return {
     get enabled() { return resellerEnabled },
     giftReleased: true,
-    shopManaged: false,
+    userId,
     status: 'active',
     brand: '',
     telegram: '',
@@ -199,7 +199,7 @@ export function rs(userId: string): ResellerState {
   const base = customerState(userId)
   let s = states.get(base)
   if (!s) {
-    s = seed()
+    s = seed(userId)
     states.set(base, s)
   }
   return s
@@ -719,13 +719,9 @@ export const reseller: MockModule = {
 
     // 只在假后端里：切分销总开关与演示账号的分销身份（'pending' / 'rejected' 是「还不是分销商、申请待审 / 被驳回」）
     'POST /v1/__mock/reseller': async (ctx) => {
-      const body = await readStrict(ctx, ['enabled', 'status', 'gift_released', 'shop_managed'])
+      const body = await readStrict(ctx, ['enabled', 'status', 'gift_released'])
       if (!body) return
       const r = rs(ctx.user.userId)
-      if (body.shop_managed !== undefined) {
-        if (typeof body.shop_managed !== 'boolean') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { shop_managed: '必须是布尔值' })
-        r.shopManaged = body.shop_managed
-      }
       if (body.gift_released !== undefined) {
         if (typeof body.gift_released !== 'boolean') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { gift_released: '必须是布尔值' })
         r.giftReleased = body.gift_released

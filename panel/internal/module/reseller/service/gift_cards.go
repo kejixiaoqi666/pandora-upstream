@@ -101,9 +101,6 @@ func (s *Service) OpenGiftCards(ctx context.Context, in GiftOpenInput, reply fun
 	if !s.giftReleased(ctx) {
 		return GiftOpened{}, errGiftNotReleased
 	}
-	// 每批只读一次。回滚目标还不认识店铺管理卡时，默认仍发持有人密码卡。
-	shopManaged, switchErr := s.settings.SwitchEnabled(ctx, settingssvc.SwitchReleaseResellerShopManaged)
-	shopManaged = switchErr == nil && shopManaged
 	if err := s.subs.ResellerReady(ctx); err != nil {
 		return GiftOpened{}, err
 	}
@@ -142,7 +139,7 @@ func (s *Service) OpenGiftCards(ctx context.Context, in GiftOpenInput, reply fun
 				return errs.Wrap(errs.Internal, err)
 			}
 			cards = append(cards, model.GiftCard{
-				ID: id, ResellerID: p.UserID, PayOnRedeem: true, ShopManaged: shopManaged, CodeHash: s.giftHash(giftHashCode, bodies[i]),
+				ID: id, ResellerID: p.UserID, PayOnRedeem: true, ShopManaged: true, CodeHash: s.giftHash(giftHashCode, bodies[i]),
 				CodeSealed: sealed, CodeTail: bodies[i][giftCodeLen-giftTailLen:],
 			})
 		}

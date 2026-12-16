@@ -28,18 +28,18 @@ func TestRollbackGiftCards(t *testing.T) {
 	}
 	var ordinary, gift string
 	s.scan(`SELECT id::text FROM subscriptions WHERE user_id=? AND reseller AND NOT gift_card`, []any{e.resUID}, &ordinary)
-	ids, unit := e.open(e.resTok, 1)
-	status, codes := e.reveal(e.resTok, ids[0])
-	if status != 200 || codes[ids[0]] == "" {
+	id, unit := e.legacyPasswordCard()
+	status, codes := e.reveal(e.resTok, id)
+	if status != 200 || codes[id] == "" {
 		t.Fatalf("取卡 HTTP %d", status)
 	}
 	pwd := randHex(24)
-	status, body := e.redeem(codes[ids[0]], pwd)
+	status, body := e.redeem(codes[id], pwd)
 	var h holding
 	if status != 200 || json.Unmarshal([]byte(body), &h) != nil || h.Link == "" || h.HolderID == "" {
 		t.Fatalf("兑换 HTTP %d", status)
 	}
-	s.scan(`SELECT subscription_id::text FROM reseller_gift_cards WHERE id=? AND redeemed_at IS NOT NULL`, []any{ids[0]}, &gift)
+	s.scan(`SELECT subscription_id::text FROM reseller_gift_cards WHERE id=? AND redeemed_at IS NOT NULL`, []any{id}, &gift)
 	if ordinary == "" || gift == "" || ordinary == gift || unit != 800 || e.balance(e.resUID) != before-2*unit {
 		t.Fatal("普通订阅、礼品卡或两笔扣款不符")
 	}
@@ -87,20 +87,25 @@ func TestRollbackGiftCards(t *testing.T) {
 		s.assertLedgerBalanced()
 	}
 	t.Run("unredeemed", func(t *testing.T) {
-		// 新版开出但未兑的卡，旧程序必须能按持有人规则完成首兑。
+		// 回滚后既能兑换旧密码卡，也能兑换新版发的店铺管理卡。
 		e.release(true)
+		legacy, oldPrice := e.legacyPasswordCard()
+		_, oldCodes := e.reveal(e.resTok, legacy)
 		pending, price := e.open(e.resTok, 1)
 		_, revealed := e.reveal(e.resTok, pending[0])
 		e.release(false)
 		call := serveRollbackGift(t, candidate, e.resTok)
-		if !strings.Contains(string(call("/v1/me/reseller/gift-cards", "", 200)), `"pay_on_redeem"`) {
-			t.Skip("预付版不支持兑换结算")
-		}
 		var got holding
-		data := call("/v1/redeem", fmt.Sprintf(`{"code":%q,"password":%q}`, revealed[pending[0]], randHex(24)), 200)
-		if json.Unmarshal(data, &got) != nil || got.HolderID == "" || got.Link == "" || e.balance(e.resUID) != before-2*unit-price {
+		data := call("/v1/redeem", fmt.Sprintf(`{"code":%q,"password":%q}`, oldCodes[legacy], randHex(24)), 200)
+		if json.Unmarshal(data, &got) != nil || got.HolderID == "" || got.Link == "" || e.balance(e.resUID) != before-2*unit-oldPrice {
 			t.Fatal("回滚后未兑卡无法按持有人规则结算")
 		}
+		var shop holding
+		data = call("/v1/redeem", fmt.Sprintf(`{"code":%q,"retry_token":%q}`, revealed[pending[0]], randHex(64)), 200)
+		if json.Unmarshal(data, &shop) != nil || shop.HolderID != "" || shop.Link == "" || e.balance(e.resUID) != before-2*unit-oldPrice-price {
+			t.Fatal("回滚后新卡无法按店铺管理规则结算")
+		}
+		call("/v1/me/reseller/gift-cards/lookup", fmt.Sprintf(`{"code":%q}`, revealed[pending[0]]), 200)
 		s.assertLedgerBalanced()
 	})
 }

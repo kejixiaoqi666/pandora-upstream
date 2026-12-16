@@ -73,32 +73,38 @@ describe('mock api · customer reseller gift cards', () => {
     expect(await batches()).toContainEqual(expect.objectContaining({ pay_on_redeem: false, total: 9600 }))
   })
 
-  it('默认生成密码卡，打开店家管理后已生成的卡仍须密码', async () => {
-    expect((await call('POST', `${path}/open`, { ...body, count: 1 }, 'password-card')).status).toBe(201)
-    const card = (await cards())[0]!
-    expect(card).toMatchObject({ pay_on_redeem: true, shop_managed: false })
-    expect((await call('POST', '/v1/__mock/reseller', { shop_managed: true })).status).toBe(200)
+  it('历史兑换扣款密码卡仍须密码，买家可找回、重置，店家不能代管', async () => {
+    const card = (await cards()).find((c) => c.pay_on_redeem && !c.shop_managed && c.status === 'stock')!
+    const before = customerState(userId).balance
     const code = await reveal(card.id)
     expect(await (await anon('/v1/redeem/preview', { code })).json()).toMatchObject({ shop_managed: false })
     expect((await anon('/v1/redeem', { code, retry_token: crypto.randomUUID() })).status).toBe(422)
-    expect(await (await anon('/v1/redeem', { code, password: 'buyer-pass-1' })).json()).toHaveProperty('holder_id')
+    const password = 'buyer-pass-1'
+    const held = await (await anon('/v1/redeem', { code, password })).json() as { holder_id: string; link: string }
+    expect(held.holder_id).toBeTruthy()
+    const credentials = { holder_id: held.holder_id, password }
+    expect(await (await anon('/v1/redeem/holder', credentials)).json()).toEqual(held)
+    const rotated = await (await anon('/v1/redeem/holder/rotate', credentials)).json() as { link: string }
+    expect(rotated.link).toBeTruthy()
+    expect(rotated.link).not.toBe(held.link)
+    expect(customerState(userId).balance).toBe(before - 2320)
     expect((await call('POST', `${path}/lookup`, { code })).status).toBe(404)
   })
 
   it('余额和额度用完仍能开卡；新卡取出可再看、未兑可批量作废，兑换只结算一次', async () => {
     const state = customerState(userId)
     const r = rs(userId)
-    expect((await call('POST', '/v1/__mock/reseller', { shop_managed: true })).status).toBe(200)
     state.balance = 0
     r.openedToday = r.dailyLimit
     const opened = await call('POST', `${path}/open`, body, 'gift-open-1')
     expect(opened.status).toBe(201)
     const result = giftOpenedSchema.parse(await opened.json())
     expect(result).toMatchObject({ count: 3, unit_price: 2320, total: 0 })
-    expect((await call('POST', '/v1/__mock/reseller', { shop_managed: false })).status).toBe(200)
     expect(await (await call('POST', `${path}/open`, body, 'gift-open-1')).json()).toEqual(result)
-    const [a, b, c] = await cards()
-    expect(a).toMatchObject({ pay_on_redeem: true, unit_price: 0, status: 'stock' })
+    const fresh = (await cards()).slice(0, result.count)
+    expect(fresh).toHaveLength(3)
+    for (const card of fresh) expect(card).toMatchObject({ shop_managed: true, pay_on_redeem: true, unit_price: 0, status: 'stock' })
+    const [a, b, c] = fresh
     const taken = await reveal(b!.id)
     expect(await reveal(b!.id)).toBe(taken)
     expect(await (await refund([b!.id, c!.id], 'void-pair')).json()).toEqual({ count: 2, total: 0 })
