@@ -14,6 +14,7 @@ export GITHUB_STEP_SUMMARY=$W/summary GITHUB_OUTPUT=$W/output
 step() { yq -e ".jobs.release.steps[] | select(.name == \"$1\") | .$2" "$WORKFLOW"; }
 require() { yq -e "$1" "$WORKFLOW" >/dev/null || { echo "缺少发版条件：$1"; exit 1; }; }
 require '.on.workflow_run.workflows | contains(["Panel receipt"]) | not'
+require '.on.workflow_run.workflows | contains(["Panel candidate", "Rollback compat"])'
 require '.on.workflow_dispatch.inputs.check.default == false'
 require '.concurrency.group == "auto-release" and .concurrency.cancel-in-progress == false'
 [[ $(yq '.jobs.receipt.if' "$WORKFLOW") == "needs.release.outputs.claimed != '' && vars.PANEL_RECEIPT == 'on'" ]]

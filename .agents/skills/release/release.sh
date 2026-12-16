@@ -341,12 +341,28 @@ plan() {
   local version
   version="$(next_version)"
   # 候选编译时已写入版本。若旧标签占号、时序倒置或查不到候选，按原流程取新号并完整编译。
-  local candidate latest
+  local candidate latest head
   latest=$(git tag -l 'v[0-9]*' --sort=-v:refname | sed -n '1p')
-  if [[ -f .github/scripts/panel-candidate.sh ]] &&
-     candidate=$(GITHUB_REPOSITORY="$repo" bash .github/scripts/panel-candidate.sh "$sha" plan) &&
-     [[ $candidate != "$latest" ]] && printf '%s\n' "$latest" "$candidate" "$version" | sort -V -C; then
-    version=$candidate
+  if [[ -f .github/scripts/panel-candidate.sh ]]; then
+    # 只把仓库说明留给下次快进。脚本、工作流和随包文档都不能跳，指定提交也不换。
+    head=$sha
+    if [[ -z ${1:-} ]]; then
+      head=$(git rev-list -1 --first-parent "$base..$sha" -- . ':(exclude,glob)docs/**/*.md' ':(exclude,glob)*.md')
+    fi
+    for c in "$sha" "$head"; do
+      if [[ $c != "$sha" ]]; then
+        [[ -n $c ]] && grep -qx "$c" <<<"$heads" && git merge-base --is-ancestor origin/main "$c" &&
+          [[ -z $(git tag --points-at "$c" -l 'v*') ]] || break
+      fi
+      if candidate=$(GITHUB_REPOSITORY="$repo" bash .github/scripts/panel-candidate.sh "$c" plan) &&
+         [[ $candidate != "$latest" ]] && printf '%s\n' "$latest" "$candidate" "$version" | sort -V -C &&
+         { [[ $c == "$sha" ]] || gate "$c"; }; then
+        sha=$c
+        version=$candidate
+        break
+      fi
+      [[ $head != "$sha" ]] || break
+    done
   fi
   echo
   echo "== 发版计划 =="

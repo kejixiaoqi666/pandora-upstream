@@ -21,7 +21,7 @@ case "\$1 \$2" in
     cp "$W/pkg/\$t.tar.gz" "\$d/pandora-panel_\${t}_linux_amd64.tar.gz" ;;
   "release view") [ -f "$W/pkg/\$3.tar.gz" ] && echo 1 ;;
   "api repos/test/pandora/releases"*) cat "$W/last-release" ;;
-  "api repos/test/pandora/actions/runs"*) git -C "$W/origin.git" rev-parse dev ;;
+  "api repos/test/pandora/actions/runs"*) git -C "$W/origin.git" rev-parse dev; echo "\${QUEUE_HEAD:-}" ;;
   "run list") [[ "\$*" != *databaseId* ]] || { echo "1 https://example.test/runs/1"; exit 0; }
     [ "\$(cat "$W/run-status" 2>/dev/null)" != fail ] || exit 1; cat "$W/run-status" 2>/dev/null || true ;;
   *) echo "假 gh 不认识：\$*" >&2; exit 9 ;;
@@ -331,6 +331,21 @@ fe_commit="$(git rev-parse HEAD)"
 rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] && grep -q '部署：启动检查' "$W/plan.out"; then echo "PASS plan 只改前端：统一启动检查"
 else echo "FAIL plan 只改前端：期望退出码 0 与统一启动检查，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
+# 上版排队时已编完前端，随后又推了说明。只复用同一提交的版本，不能跳过 main 需要的工作流。
+export QUEUE_HEAD=$fe_commit
+printf '[[ $1 == "$QUEUE_HEAD" ]] || exit 1\necho v2020.1.1\n' >.github/scripts/panel-candidate.sh
+echo note >docs/queue.md; git add docs/queue.md; git commit -qm docs; git push -q origin dev
+bash "$RS" plan >"$W/plan.out"
+if grep -qx "ship $fe_commit v2020.1.1" "$W/plan.out"; then echo 'PASS 说明尾提交复用前端候选'
+else echo "FAIL 说明尾提交重编：$(tail -1 "$W/plan.out")"; FAILED=1; fi
+bash "$RS" plan HEAD | grep -q "^ship $(git rev-parse HEAD) "
+printf 'if [[ $1 == "$QUEUE_HEAD" ]]; then echo "::error::候选红了"; exit 1; fi\n' >.github/scripts/release-gate.sh
+bash "$RS" plan | grep -q "^ship $(git rev-parse HEAD) "
+git restore .github/scripts/release-gate.sh
+mkdir -p .github/workflows; echo ci >.github/workflows/check.yml; git add .github/workflows/check.yml; git commit -qm ci; git push -q origin dev
+bash "$RS" plan | grep -q "^ship $(git rev-parse HEAD) "
+unset QUEUE_HEAD
+rm .github/scripts/panel-candidate.sh
 mkdir -p .github/workflows; echo x >>.github/workflows/release.yml; git add -A; git commit -q -m fe-rel; git push -q origin dev
 rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] && grep -q '部署：启动检查' "$W/plan.out"; then echo "PASS plan 前端加 release.yml：统一启动检查"
