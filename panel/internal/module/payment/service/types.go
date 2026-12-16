@@ -360,6 +360,7 @@ type OfflineInput struct {
 
 // QueryResult 是一次主动查单的结果；订单状态由 order 自己补。
 type QueryResult struct {
+	Unverified      bool // 任一历史付款无法核实，普通查单仍可展示最新结果，但不得换通道。
 	IntentID        uuid.UUID
 	OrderID         uuid.UUID
 	OrderNo         string

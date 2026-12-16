@@ -33,6 +33,52 @@ func fakeEpayQuery(t *testing.T, mode *atomic.Int32) *httptest.Server {
 	return srv
 }
 
+func TestPayReplaceHistory(t *testing.T) {
+	for _, scenario := range []string{"refresh", "history"} {
+		t.Run(scenario, func(t *testing.T) {
+			e, ctx := newCommitEnv(t)
+			var old, current atomic.Int32
+			a, b, c := payCode(), payCode(), payCode()
+			e.mkEpayProvider(t, ctx, a, fakeEpayQuery(t, &old).URL)
+			e.mkEpayProvider(t, ctx, b, fakeEpayQuery(t, &current).URL)
+			e.mkPayProvider(t, ctx, c)
+			user := e.mkUser(t, ctx)
+			plan, _, price := e.mkPlan(t, ctx, 1000, "month")
+			order := e.buyNew(t, ctx, user, plan, price, Checkout{}).OrderID
+			total := int64(1000)
+			in := PayInput{OrderID: order, Provider: a, ExpectedTotalCents: &total}
+			first, err := e.svc.Pay(asUser(ctx, user), in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in.Provider, in.ReplaceIntentID = b, first.IntentID
+			second, err := e.svc.Pay(asUser(ctx, user), in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in.Provider, in.ReplaceIntentID = a, uuid.Nil
+			if scenario == "history" {
+				old.Store(2)
+				in.Provider, in.ReplaceIntentID = c, second.IntentID
+			}
+			if _, err = e.svc.Pay(asUser(ctx, user), in); codeOf(err) != errs.PaymentUnverified {
+				t.Fatalf("不应创建第三笔：%v", err)
+			}
+			if e.count(t, ctx, `SELECT count(*) FROM payment_intents WHERE id=? AND status='requires_action'`, second.IntentID) != 1 {
+				t.Fatal("原付款被替换")
+			}
+			old.Store(1)
+			if _, err = e.svc.Query(asUser(ctx, user), order); err != nil {
+				t.Fatal(err)
+			}
+			if e.txnCount(t, ctx, ledgersvc.KindOrderPaid, order) != 1 {
+				t.Fatal("迟到款未正确入账")
+			}
+			e.assertNoDrift(t, ctx)
+		})
+	}
+}
+
 func TestPayReplaceVerifiesOriginal(t *testing.T) {
 	for name, status := range map[string]int32{"unpaid": 0, "paid": 1, "down": 2, "unknown": 3} {
 		t.Run(name, func(t *testing.T) {

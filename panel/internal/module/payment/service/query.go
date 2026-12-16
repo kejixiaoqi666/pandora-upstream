@@ -103,6 +103,7 @@ func (s *Service) queryOrder(ctx context.Context, orderID uuid.UUID, hook record
 	}
 
 	var answer *QueryResult
+	var unknown bool
 	var firstErr error
 	var firstNS bool
 	for _, ref := range refs {
@@ -120,11 +121,13 @@ func (s *Service) queryOrder(ctx context.Context, orderID uuid.UUID, hook record
 		if one.ChannelStatus == ChannelPaid {
 			return one, false, nil
 		}
+		unknown = unknown || one.ChannelStatus != ChannelUnpaid
 		if answer == nil {
 			answer = &one
 		}
 	}
 	if answer != nil {
+		answer.Unverified = unknown || firstErr != nil
 		return *answer, false, nil
 	}
 	return QueryResult{}, notSupported || firstNS, firstErr

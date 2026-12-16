@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/google/uuid"
@@ -28,16 +27,6 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (paymentsvc.IntentResult
 			return paymentsvc.IntentResult{}, err
 		}
 	}
-	res, err := s.payOnce(ctx, userID, in)
-	var verify *paymentsvc.VerifyRoute
-	if in.ReplaceIntentID == uuid.Nil && errors.As(err, &verify) {
-		in.ReplaceIntentID = verify.IntentID
-		return s.payOnce(ctx, userID, in)
-	}
-	return res, err
-}
-
-func (s *Service) payOnce(ctx context.Context, userID uuid.UUID, in PayInput) (paymentsvc.IntentResult, error) {
 	var expected *decimal.Decimal
 	if in.ExpectedTotalCents != nil {
 		total := money.FromCents(*in.ExpectedTotalCents)
@@ -59,12 +48,12 @@ func (s *Service) payOnce(ctx context.Context, userID uuid.UUID, in PayInput) (p
 		if err == nil && result.ChannelStatus == paymentsvc.ChannelPaid {
 			return paymentsvc.IntentResult{}, ErrNotPayable
 		}
-		if err != nil || result.IntentID != in.ReplaceIntentID || result.ChannelStatus != paymentsvc.ChannelUnpaid {
+		if err != nil || result.Unverified || result.IntentID != in.ReplaceIntentID || result.ChannelStatus != paymentsvc.ChannelUnpaid {
 			return paymentsvc.IntentResult{}, errs.New(errs.PaymentUnverified)
 		}
 	}
 	var draft paymentsvc.IntentDraft
-	err := s.tx.Do(ctx, func(ctx context.Context) error {
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		o, ok, err := s.repo.OrderForUser(ctx, in.OrderID, userID, repo.ForNoKeyUpdate)
 		if err != nil {
 			return err

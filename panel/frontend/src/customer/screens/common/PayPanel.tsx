@@ -208,6 +208,16 @@ export function PayPanel({ orderId, amount, method: initial, returnUrl, onPaid, 
   }
 
   const finalAmount = pay.data?.amount ?? method.total ?? amount
+  const previous = isApiError(pay.error, 'payment_unverified') ? pay.error.fields : undefined
+  if (previous?.replace_intent_id && !closed && !paid) return (
+    <div className={css.body}>
+      <b>这张订单已有另一笔待付款</b>
+      <p>原付款为 ¥{previous.current_total}，换通道后用{method.label}付 {formatMoney(finalAmount)}。换通道后请不要再使用原来的付款链接或二维码。</p>
+      <Btn tone="soft" full onClick={check} busy={query.isPending}>我已付款，核实结果</Btn>
+      {outcome && <p role="status">{outcome.text}</p>}
+      <Btn full disabled={query.isPending} onClick={() => pay.mutate({ method, replaceId: previous.replace_intent_id })}>我还没支付，换通道付 {formatMoney(finalAmount)}</Btn>
+    </div>
+  )
   if (proposal && !closed && !paid) return (
     <div className={css.body}>
       <b>换一个支付通道？</b>

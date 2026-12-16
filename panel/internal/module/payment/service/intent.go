@@ -38,11 +38,6 @@ const completeIntentPersistTimeout = 3 * time.Second
 // refreshDisplayTimeout 是复用在途意图时重取页内付款信息的期限；取不到就退回收银台地址，不拦付款。
 const refreshDisplayTimeout = 5 * time.Second
 
-// VerifyRoute 要求调用方释放订单锁，查过这笔在途付款后再试一次。
-type VerifyRoute struct{ IntentID uuid.UUID }
-
-func (*VerifyRoute) Error() string { return "同一付款方式已有其他在途渠道" }
-
 // IntentDraft 是 BeginIntent 的结果：要么是可直接复用的在途意图，要么是刚占好、等 CompleteIntent 去渠道建单的占位意图。
 type IntentDraft struct {
 	reused   *IntentResult
@@ -142,7 +137,9 @@ func (s *Service) BeginIntent(ctx context.Context, in CreateIntentInput) (Intent
 		}
 		if ok {
 			if in.ReplaceIntentID == uuid.Nil && method != "" && active.Method == method && active.ProviderID != p.ID && active.RedirectURL != "" && (active.ExpiresAt == nil || active.ExpiresAt.After(now)) {
-				return &VerifyRoute{IntentID: active.ID}
+				confirm := errs.New(errs.PaymentUnverified)
+				confirm.Fields = map[string]string{"replace_intent_id": active.ID.String(), "current_total": active.Amount.StringFixed(2)}
+				return confirm
 			}
 			if active.ProviderID == p.ID && active.Method == method &&
 				active.Amount.Equal(gross) && active.SurchargeAmount.Equal(surcharge) &&
