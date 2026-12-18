@@ -65,9 +65,10 @@ function ClientUARulesForm({ onClose }: { onClose: () => void }) {
         <p>加载中…</p>
       ) : (
         <div className={billingCss.dialogBody}>
+          <p>按 UA 认出下单的客户端：不分大小写，从上往下第一条命中的算数，最多 {CLIENT_UA_RULE_MAX} 条。</p>
           <TextArea
             label="UA 规则"
-            hint={`一行一条「名称=UA 关键字」，最多 ${CLIENT_UA_RULE_MAX} 条；不分大小写，从上往下第一条命中的算数`}
+            hint="每行一条：名称=UA 关键字"
             mono
             rows={8}
             spellCheck={false}
