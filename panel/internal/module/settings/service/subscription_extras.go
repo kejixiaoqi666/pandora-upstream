@@ -40,13 +40,14 @@ const (
 
 const auditSubscriptionExtrasChanged = "subscription.settings_changed"
 
-var subscriptionExtrasKeys = []string{keySubscriptionInfoNodes, keySubscriptionProtocolPrefix, keySubscriptionClashFakeIP, keySubscriptionHostRewrites, keySubscriptionImportShortlink, keySubscriptionImportTelegram, keySubscriptionImportGuard, keySubscriptionImportGuardMinutes}
+var subscriptionExtrasKeys = []string{keySubscriptionInfoNodes, keySubscriptionProtocolPrefix, keySubscriptionClashFakeIP, keySubscriptionClashMetaDNS, keySubscriptionHostRewrites, keySubscriptionImportShortlink, keySubscriptionImportTelegram, keySubscriptionImportGuard, keySubscriptionImportGuardMinutes}
 
 var subscriptionExtrasLockKeys = []string{
 	keySubscriptionFetchLimit,
 	keySubscriptionInfoNodes,
 	keySubscriptionProtocolPrefix,
 	keySubscriptionClashFakeIP,
+	keySubscriptionClashMetaDNS,
 	keySubscriptionHostRewrites,
 	keySubscriptionImportShortlink,
 	keySubscriptionImportTelegram,
@@ -59,6 +60,8 @@ type SubscriptionExtras struct {
 	InfoNodes      bool // 订阅开头插「剩余流量 / 距下次重置 / 到期」信息节点
 	ProtocolPrefix bool // 节点名前加协议前缀
 	ClashFakeIP    bool // Clash Meta 订阅改用 fake-ip 模板（全站一个开关）
+	// ClashMetaDNS 是 Clash Meta 自定义 dns 段（subscription_clash_dns.go），空 = 用内置模板
+	ClashMetaDNS string
 	// HostRewrites 是节点地址替换映射（subscription_rewrites.go），永不为 nil
 	HostRewrites []HostRewrite
 	// ImportShortlinkURL 是导入页失败提示里的短链转换网站，空表示不显示
@@ -72,9 +75,11 @@ type SubscriptionExtras struct {
 
 // SubscriptionExtrasUpdate 是部分更新：nil 字段保持原值。
 type SubscriptionExtrasUpdate struct {
-	InfoNodes         *bool
-	ProtocolPrefix    *bool
-	ClashFakeIP       *bool
+	InfoNodes      *bool
+	ProtocolPrefix *bool
+	ClashFakeIP    *bool
+	// ClashMetaDNS 非 nil 时替换（空串表示恢复内置模板）
+	ClashMetaDNS      *string
 	FetchLimitPerHour *int
 	// HostRewrites 非 nil 时整张表替换（空切片表示清空）
 	HostRewrites *[]HostRewrite
@@ -97,6 +102,10 @@ func decodeSubscriptionExtras(vals map[string]json.RawMessage) (SubscriptionExtr
 		return SubscriptionExtras{}, err
 	}
 	fakeIP, err := decodeOr(vals, keySubscriptionClashFakeIP, false)
+	if err != nil {
+		return SubscriptionExtras{}, err
+	}
+	metaDNS, err := decodeOr(vals, keySubscriptionClashMetaDNS, "")
 	if err != nil {
 		return SubscriptionExtras{}, err
 	}
@@ -126,6 +135,7 @@ func decodeSubscriptionExtras(vals map[string]json.RawMessage) (SubscriptionExtr
 		InfoNodes:          info,
 		ProtocolPrefix:     prefix,
 		ClashFakeIP:        fakeIP,
+		ClashMetaDNS:       metaDNS,
 		HostRewrites:       rewrites,
 		ImportShortlinkURL: shortlink,
 	}, nil
@@ -136,6 +146,7 @@ func subscriptionExtrasMap(e SubscriptionExtras) map[string]any {
 		keySubscriptionInfoNodes:          e.InfoNodes,
 		keySubscriptionProtocolPrefix:     e.ProtocolPrefix,
 		keySubscriptionClashFakeIP:        e.ClashFakeIP,
+		keySubscriptionClashMetaDNS:       e.ClashMetaDNS,
 		keySubscriptionHostRewrites:       e.HostRewrites,
 		keySubscriptionImportShortlink:    e.ImportShortlinkURL,
 		keySubscriptionImportTelegram:     e.ImportTelegramURL,
@@ -209,6 +220,13 @@ func (s *Service) SetSubscriptionExtras(ctx context.Context, u SubscriptionExtra
 	if u.ImportGuardMinutes != nil && (*u.ImportGuardMinutes < 1 || *u.ImportGuardMinutes > ImportGuardMinutesMax) {
 		return errs.Invalid(map[string]string{"import_guard_minutes": "导入时限要在 1 到 60 分钟之间"})
 	}
+	var metaDNS string
+	if u.ClashMetaDNS != nil {
+		var err error
+		if metaDNS, err = normalizeClashMetaDNS(*u.ClashMetaDNS); err != nil {
+			return err
+		}
+	}
 	var rewrites []HostRewrite
 	if u.HostRewrites != nil {
 		var err error
@@ -240,6 +258,9 @@ func (s *Service) SetSubscriptionExtras(ctx context.Context, u SubscriptionExtra
 		}
 		if u.ClashFakeIP != nil {
 			v.ClashFakeIP = *u.ClashFakeIP
+		}
+		if u.ClashMetaDNS != nil {
+			v.ClashMetaDNS = metaDNS
 		}
 		if u.HostRewrites != nil {
 			v.HostRewrites = rewrites
@@ -284,6 +305,17 @@ func (s *Service) SetSubscriptionExtras(ctx context.Context, u SubscriptionExtra
 					side.m[keySubscriptionHostRewrites+"_list_truncated"] = cut
 				}
 				side.m[keySubscriptionHostRewrites+"_sha256"] = hostRewritesDigest(side.rs)
+			}
+		}
+		if _, ok := a[keySubscriptionClashMetaDNS]; ok {
+			// 自定义 dns 段最长 16KB，前后两份原文会超过审计 data 的上限：只记长度与摘要
+			for _, side := range []struct {
+				m    map[string]any
+				text string
+			}{{b, old.ClashMetaDNS}, {a, v.ClashMetaDNS}} {
+				delete(side.m, keySubscriptionClashMetaDNS)
+				side.m[keySubscriptionClashMetaDNS+"_bytes"] = len(side.text)
+				side.m[keySubscriptionClashMetaDNS+"_sha256"] = clashMetaDNSDigest(side.text)
 			}
 		}
 		if err := s.writeAudit(ctx, auditSubscriptionExtrasChanged, auditResourceSettings, map[string]any{

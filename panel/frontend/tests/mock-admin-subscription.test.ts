@@ -20,7 +20,7 @@ describe('mock api · admin subscription', () => {
 
   it('reads subscription extras defaults and saves them; rejects link_base_urls as unknown field', async () => {
     const initial = subscriptionExtrasSchema.parse(await json(await call('GET', '/v1/settings/subscription')))
-    expect(initial).toEqual({ info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '', import_telegram_url: '', import_guard: 'off', import_guard_minutes: 5 })
+    expect(initial).toEqual({ info_nodes: false, protocol_prefix: false, clash_fake_ip: false, clash_meta_dns: '', fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '', import_telegram_url: '', import_guard: 'off', import_guard_minutes: 5 })
 
     const saved = subscriptionExtrasSchema.parse(
       await json(await call('POST', '/v1/settings/subscription', { info_nodes: true, protocol_prefix: true })),

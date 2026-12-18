@@ -26,10 +26,11 @@ async function decode(ctx: MockContext, shape: Record<string, 'boolean' | 'strin
 }
 
 // 订阅导入限时与用户端共用（customer 侧的链接列表、开导入窗口、换链接都看它）
-export const extras: { info_nodes: boolean; protocol_prefix: boolean; clash_fake_ip: boolean; fetch_limit_per_hour: number; host_rewrites: Json[]; import_shortlink_url: string; import_telegram_url: string; import_guard: 'off' | 'first' | 'window'; import_guard_minutes: number } = {
+export const extras: { info_nodes: boolean; protocol_prefix: boolean; clash_fake_ip: boolean; clash_meta_dns: string; fetch_limit_per_hour: number; host_rewrites: Json[]; import_shortlink_url: string; import_telegram_url: string; import_guard: 'off' | 'first' | 'window'; import_guard_minutes: number } = {
   info_nodes: false,
   protocol_prefix: false,
   clash_fake_ip: false,
+  clash_meta_dns: '',
   fetch_limit_per_hour: 60,
   host_rewrites: [],
   import_shortlink_url: '',
@@ -193,7 +194,7 @@ export const subscriptionModule: MockModule = {
       ctx.send(200, { ...extras })
     },
     'POST /v1/settings/subscription': async (ctx) => {
-      const d = await decode(ctx, { info_nodes: 'boolean', protocol_prefix: 'boolean', clash_fake_ip: 'boolean', fetch_limit_per_hour: 'int', host_rewrites: 'array', import_shortlink_url: 'string', import_telegram_url: 'string', import_guard: 'string', import_guard_minutes: 'int' })
+      const d = await decode(ctx, { info_nodes: 'boolean', protocol_prefix: 'boolean', clash_fake_ip: 'boolean', clash_meta_dns: 'string', fetch_limit_per_hour: 'int', host_rewrites: 'array', import_shortlink_url: 'string', import_telegram_url: 'string', import_guard: 'string', import_guard_minutes: 'int' })
       if (!d.ok) return reply(ctx, d.result)
       const b = d.body
       // 先校验完再改状态，4xx 时内存里的设置保持原样
@@ -242,6 +243,8 @@ export const subscriptionModule: MockModule = {
       if (b.info_nodes !== undefined) extras.info_nodes = b.info_nodes as boolean
       if (b.protocol_prefix !== undefined) extras.protocol_prefix = b.protocol_prefix as boolean
       if (b.clash_fake_ip !== undefined) extras.clash_fake_ip = b.clash_fake_ip as boolean
+      // 模拟只做去首尾空行；YAML 与键的校验在真后端
+      if (b.clash_meta_dns !== undefined) extras.clash_meta_dns = (b.clash_meta_dns as string).replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '').trim() === '' ? '' : (b.clash_meta_dns as string).replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '')
       if (b.fetch_limit_per_hour !== undefined) extras.fetch_limit_per_hour =b.fetch_limit_per_hour as number
       if (b.import_guard !== undefined) extras.import_guard = b.import_guard as 'off' | 'first' | 'window'
       if (b.import_guard_minutes !== undefined) extras.import_guard_minutes = b.import_guard_minutes as number

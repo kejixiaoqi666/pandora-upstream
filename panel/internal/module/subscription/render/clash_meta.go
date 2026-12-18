@@ -31,6 +31,18 @@ const clashMetaDNSCore = `  enhanced-mode: redir-host
   nameserver: ` + clashMetaDoH + `
   proxy-server-nameserver: ` + clashMetaDoH
 
+// indentClashMetaDNS 把后台填的自定义 dns 段（键顶格写）缩进两格放到 dns: 下；空行原样保留，末尾不留换行
+// （模板里 {{dns_core}} 后面紧跟换行与 {{dns_policy}}）。
+func indentClashMetaDNS(custom string) string {
+	lines := strings.Split(strings.TrimRight(custom, "\n"), "\n")
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = "  " + l
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // 国内 DoH：用 IP 写地址，免去先解析 DoH 域名；节点域名也用它们解析（不用 system，避免被本地网络污染）。
 // #DIRECT 显式固定直连出口，避免用户调整策略或网络环境后，公共 DoH 的查询绕经代理。
 const clashMetaDoH = `["https://223.5.5.5/dns-query#DIRECT", "https://doh.pub/dns-query#DIRECT"]`

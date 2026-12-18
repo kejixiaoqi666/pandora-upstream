@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { CLIENT_FORMATS, NO_DOH_FORMATS, REWRITE_CLIENTS, checkRewriteForm, extrasAutoBuild, extrasBody, extrasFormFrom, fetchLimitError, importMinutesError, subscriptionExtrasSchema, type SubscriptionExtras } from './subscription'
+import { CLASH_META_DNS_MAX_BYTES, CLIENT_FORMATS, clashMetaDNSError, NO_DOH_FORMATS, REWRITE_CLIENTS, checkRewriteForm, extrasAutoBuild, extrasBody, extrasFormFrom, fetchLimitError, importMinutesError, subscriptionExtrasSchema, type SubscriptionExtras } from './subscription'
 
 const saved: SubscriptionExtras = {
   info_nodes: false,
   protocol_prefix: true,
   clash_fake_ip: false,
+  clash_meta_dns: '',
   fetch_limit_per_hour: 60,
   host_rewrites: [],
   import_shortlink_url: '',
@@ -99,7 +100,7 @@ describe('CLIENT_FORMATS', () => {
 })
 
 describe('extrasAutoBuild', () => {
-  const s: SubscriptionExtras = { info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '', import_telegram_url: '', import_guard: 'off', import_guard_minutes: 5 }
+  const s: SubscriptionExtras = { info_nodes: false, protocol_prefix: false, clash_fake_ip: false, clash_meta_dns: '', fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '', import_telegram_url: '', import_guard: 'off', import_guard_minutes: 5 }
   const f = extrasFormFrom(s)
   it('没改动给 null，只带改了的键', () => {
     expect(extrasAutoBuild(f, s)).toBeNull()
@@ -137,5 +138,24 @@ describe('checkRewriteForm', () => {
   it('no-DoH preset only lists known clients', () => {
     const known = new Set(REWRITE_CLIENTS.map((c) => c.value))
     expect(NO_DOH_FORMATS.every((f) => known.has(f))).toBe(true)
+  })
+})
+
+describe('clashMetaDNSError', () => {
+  it('空白表示恢复内置，顶格的 YAML 通过', () => {
+    expect(clashMetaDNSError('')).toBeNull()
+    expect(clashMetaDNSError('\r\n  \n')).toBeNull()
+    expect(clashMetaDNSError('# 说明\nnameserver: ["https://223.5.5.5/dns-query"]\nfallback-filter:\n  geoip: true')).toBeNull()
+  })
+  it('挡掉常见的粘贴错误', () => {
+    expect(clashMetaDNSError('dns:\n  nameserver: []')).toContain('dns:')
+    expect(clashMetaDNSError('  nameserver: []')).toContain('顶格')
+    expect(clashMetaDNSError('nameserver:\n\t- a')).toContain('Tab')
+    expect(clashMetaDNSError('nameserver: ["' + 'x'.repeat(CLASH_META_DNS_MAX_BYTES) + '"]')).toContain('16 KB')
+  })
+  it('老版本后端没有这一项时缺省为空', () => {
+    const old: Partial<SubscriptionExtras> = { ...saved }
+    delete old.clash_meta_dns
+    expect(subscriptionExtrasSchema.parse(old).clash_meta_dns).toBe('')
   })
 })

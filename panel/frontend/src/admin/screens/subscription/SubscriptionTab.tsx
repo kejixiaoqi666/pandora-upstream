@@ -10,6 +10,7 @@ import {
   type SubscriptionExtras,
 } from './subscription'
 import { useFailure, useInvalidateSubscription, useSubscriptionExtras } from './subscription-queries'
+import { ClashMetaDNS } from './ClashMetaDNS'
 import { CoverHosts } from './CoverHosts'
 import { DohKeys } from './DohKeys'
 import { HostRewrites } from './HostRewrites'
@@ -28,6 +29,7 @@ export function SubscriptionTab({ tab }: { tab: string | null }) {
       return (
         <div className={css.stack}>
           <SubscriptionTemplates />
+          <ClashMetaDNS />
           <SubscriptionDomains />
         </div>
       )
@@ -99,7 +101,11 @@ function ExtrasFormView({ saved }: { saved: SubscriptionExtras }) {
       />
       <SettingRow
         title="Clash Meta 用 fake-ip"
-        description="防 DNS 泄漏，少数手机 App 可能联网异常"
+        description={
+          saved.clash_meta_dns !== ''
+            ? '已在「模板与域名」页填了自定义 DNS 段，这个开关对 Clash Meta 不起作用'
+            : '防 DNS 泄漏，少数手机 App 可能联网异常'
+        }
         {...auto.row('clashFakeIP')}
       />
       <div className={css.extrasField}>

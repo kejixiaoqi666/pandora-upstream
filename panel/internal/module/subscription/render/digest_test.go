@@ -301,7 +301,7 @@ func benchNodesForDigest(t *testing.T) []Node {
 // 这里钉住几个输入结构的字段清单，加字段时这里红，提醒去 digest.go 把它算进摘要（或写明为什么不算）。
 func TestConfigDigestCoversRenderInputs(t *testing.T) {
 	want := map[string]string{
-		"Request": "Format Nodes ProxyUUID UA Options Types Keywords ProtocolPrefix ClashFakeIP InfoLines Status SubscribeURL Covers DoHURL HostRewrites DoHBackups DNSBackups PandoraTypes NodeUID RuleGroups",
+		"Request": "Format Nodes ProxyUUID UA Options Types Keywords ProtocolPrefix ClashFakeIP ClashMetaDNS InfoLines Status SubscribeURL Covers DoHURL HostRewrites DoHBackups DNSBackups PandoraTypes NodeUID RuleGroups",
 		"Node":    "Name Type Host Port Config TrafficRate ECHConfigList Tags CountryCode RealitySIDMark ChainGroup ChainCode info",
 		"Options": "Singbox", "SingboxTemplate": "GeositeURLPrefix GeoIPURLPrefix BlockAds",
 		"Status": "Upload Download Total Expire Loc", "RuleGroup": "Name Rules ExcludeCountries Preset",

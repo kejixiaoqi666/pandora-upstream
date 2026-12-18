@@ -96,6 +96,14 @@
   gap: var(--space-16);
 }
 
+/* 自定义 DNS 卡底部的「恢复内置 / 保存」按钮组 */
+.dnsActions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-8);
+  justify-content: flex-end;
+}
+
 @media (max-width: 639px) {
   .inactInputs {
     grid-template-columns: 1fr;
