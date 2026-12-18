@@ -287,6 +287,29 @@ func (r *Repo) Referrer(ctx context.Context, refereeID uuid.UUID) (UserRef, bool
 	return ref, true, nil
 }
 
+// ReferrerEmails 批量取一批用户的邀请人邮箱（读生效视图，后台改过邀请人的以最新一条为准）；没有邀请人的用户不在结果里。
+func (r *Repo) ReferrerEmails(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	if len(ids) == 0 {
+		return map[uuid.UUID]string{}, nil
+	}
+	var rows []struct {
+		ID    uuid.UUID `gorm:"column:referee_user_id"`
+		Email string    `gorm:"column:email"`
+	}
+	err := r.d.Conn(ctx).Raw(
+		"SELECT r.referee_user_id, u.email::text AS email FROM effective_referrals r JOIN users u ON u.id = r.referrer_user_id WHERE r.referee_user_id = ANY(CAST(? AS uuid[]))",
+		uuidArray(ids),
+	).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]string, len(rows))
+	for _, row := range rows {
+		out[row.ID] = row.Email
+	}
+	return out, nil
+}
+
 // ReferralCount 统计某人邀请的人数（读生效视图：后台改过邀请人的以最新一条为准）。
 func (r *Repo) ReferralCount(ctx context.Context, referrerID uuid.UUID) (int64, error) {
 	var n int64

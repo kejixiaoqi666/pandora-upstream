@@ -32,7 +32,7 @@ func (h *Handler) createBoostOrder(c *gin.Context) {
 	created, err := h.svc.CreateBoostOrder(c.Request.Context(), service.BoostOrderInput{
 		SubscriptionID: subID,
 		BoostBytes:     req.BoostBytes,
-		Checkout:       req.checkout(),
+		Checkout:       req.checkout(requestOrigin(c)),
 		Reply:          createdReply,
 	})
 	if err != nil {

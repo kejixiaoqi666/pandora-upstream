@@ -133,14 +133,17 @@ type Service struct {
 	now      func() time.Time
 
 	// 跨模块端口由装配注入（ports.go 的 Use* 方法）；tg 是 Telegram Bot API 客户端
-	dir      Directory
-	regAt    RegisteredAts // 可选：工单提醒的注册时间
-	locator  IPLocator     // 可选：工单提醒的 IP 归属地
-	plans    Plans
-	subs     Subscriptions
-	orders   Orders
-	payments Payments
-	tg       telegramAPI
+	dir   Directory
+	regAt RegisteredAts // 可选：工单提醒的注册时间
+	// 可选：收款提醒的邀请人与当日累计（UsePaidExtras）
+	referrers  Referrers
+	dayRevenue DayRevenue
+	locator    IPLocator // 可选：工单提醒的 IP 归属地
+	plans      Plans
+	subs       Subscriptions
+	orders     Orders
+	payments   Payments
+	tg         telegramAPI
 
 	// xb-tg 的端口（ports_xb.go 的 Use* 方法）
 	summaries SubscriptionSummaries

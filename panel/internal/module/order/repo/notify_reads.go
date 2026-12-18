@@ -27,6 +27,33 @@ type PaidNoticeRow struct {
 	PaidAt         *time.Time      `gorm:"column:paid_at"`
 	Interval       *string         `gorm:"column:snapshot_interval"`
 	IntervalCount  *int            `gorm:"column:snapshot_interval_count"`
+	// 下单来源与优惠券（券码属 promo，由 service 经 promo 的 Codes 批量换成码）
+	Source       string     `gorm:"column:source"`
+	SourceDetail string     `gorm:"column:source_detail"`
+	CouponID     *uuid.UUID `gorm:"column:coupon_id"`
+}
+
+// FulfilledAmountRow 是一张零售已履约单的履约时间与总额（收款提醒算「今日第几单、今日累计」用）。
+type FulfilledAmountRow struct {
+	ID          uuid.UUID       `gorm:"column:id"`
+	FulfilledAt time.Time       `gorm:"column:fulfilled_at"`
+	TotalAmount decimal.Decimal `gorm:"column:total_amount"`
+}
+
+// FulfilledRetailBetween 取 fulfilled_at 在 [from, to] 内、仍是已履约的零售单（分销单不算：钱在分销商充值时收过），
+// 按 (fulfilled_at, id) 升序，至多 limit 行。走 orders_fulfilled_idx。
+func (r *Repo) FulfilledRetailBetween(ctx context.Context, from, to time.Time, limit int) ([]FulfilledAmountRow, error) {
+	var out []FulfilledAmountRow
+	err := r.d.Conn(ctx).Raw(`
+		SELECT o.id, o.fulfilled_at, o.total_amount
+		  FROM orders o
+		 WHERE o.fulfilled_at >= ? AND o.fulfilled_at <= ? AND o.status = 'fulfilled' AND o.channel = 'retail'
+		 ORDER BY o.fulfilled_at, o.id
+		 LIMIT ?`, from, to, limit).Scan(&out).Error
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return out, nil
 }
 
 // PaidForNotify 取 (fulfilled_at, id) 在 (afterAt, afterID) 之后、挂在订阅上的已履约订单（充值单没有订阅，2026-11-26 起也在内，SubscriptionID 为零值，只给管理员收款提醒），
@@ -37,6 +64,7 @@ func (r *Repo) PaidForNotify(ctx context.Context, afterAt time.Time, afterID uui
 	err := r.d.Conn(ctx).Raw(`
 		SELECT o.id, o.user_id, o.order_no, o.kind, COALESCE(o.subscription_id, '00000000-0000-0000-0000-000000000000'::uuid) AS subscription_id, o.fulfilled_at, o.total_amount,
 		       o.subtotal_amount, o.discount_amount, o.balance_applied, o.payable_amount, o.paid_at,
+		       o.source, o.source_detail, o.coupon_id,
 		       it.snapshot_interval, it.snapshot_interval_count
 		  FROM orders o
 		  LEFT JOIN LATERAL (

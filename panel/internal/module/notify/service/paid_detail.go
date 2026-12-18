@@ -19,13 +19,35 @@ type paidContext struct {
 	subs       map[uuid.UUID]*subsvc.Summary
 	balances   map[uuid.UUID]decimal.Decimal
 	registered map[uuid.UUID]time.Time
+	// inviters 是用户 → 邀请人邮箱；days 是订单 → 这单在站点时区当天的第几单与当天累计（含这单）
+	inviters map[uuid.UUID]string
+	days     map[uuid.UUID]dayStat
 }
 
-// loadPaidContext 批量读收款提醒用的用户上下文（订阅摘要、余额、注册时间）。
+// dayStat 是一张单履约那天（站点时区）截至它为止的零售已履约单数与总额合计。
+type dayStat struct {
+	count int
+	total decimal.Decimal
+}
+
+// dayStatsLimit 是算「今日累计」时一次最多读的订单数；读满说明那段时间单量异常，宁可写「—」也不给不准的数。
+const dayStatsLimit = 20000
+
+// loadPaidContext 批量读收款提醒用的上下文（订阅摘要、余额、注册时间、邀请人、当天累计）；paid 按 (履约时间, id) 升序。
 // 这些只是给管理员看的上下文，任何一项读失败只记 Warn、对应变量写「—」，不拦收款提醒本身。
-func (s *Service) loadPaidContext(ctx context.Context, uids []uuid.UUID) paidContext {
+func (s *Service) loadPaidContext(ctx context.Context, uids []uuid.UUID, paid []ordersvc.PaidNotice, loc *time.Location) paidContext {
 	lg := plog.From(ctx)
 	var pc paidContext
+	if s.referrers != nil {
+		if m, err := s.referrers.ReferrerEmails(ctx, uids); err != nil {
+			lg.Warn("notify: 收款提醒读邀请人失败", zap.Error(err))
+		} else {
+			pc.inviters = m
+		}
+	}
+	if s.dayRevenue != nil && len(paid) > 0 {
+		pc.days = s.loadDayStats(ctx, paid, loc)
+	}
 	if s.summaries != nil {
 		if m, err := s.summaries.SummariesByUsers(ctx, uids); err != nil {
 			lg.Warn("notify: 收款提醒读订阅摘要失败", zap.Error(err))
@@ -53,6 +75,32 @@ func (s *Service) loadPaidContext(ctx context.Context, uids []uuid.UUID) paidCon
 		}
 	}
 	return pc
+}
+
+// loadDayStats 读这一页订单最早那天零点（站点时区）到最后一单履约时刻之间的零售已履约单，按天累计出每单「当天第几单、当天累计」。
+func (s *Service) loadDayStats(ctx context.Context, paid []ordersvc.PaidNotice, loc *time.Location) map[uuid.UUID]dayStat {
+	first := paid[0].FulfilledAt.In(loc)
+	from := time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, loc)
+	rows, err := s.dayRevenue.FulfilledRetailBetween(ctx, from, paid[len(paid)-1].FulfilledAt, dayStatsLimit)
+	if err != nil {
+		plog.From(ctx).Warn("notify: 收款提醒读当日累计失败", zap.Error(err))
+		return nil
+	}
+	if len(rows) >= dayStatsLimit {
+		plog.From(ctx).Warn("notify: 收款提醒当日订单超过上限，今日累计不写", zap.Int("limit", dayStatsLimit))
+		return nil
+	}
+	out := make(map[uuid.UUID]dayStat, len(rows))
+	day, cur := "", dayStat{}
+	for _, r := range rows {
+		if d := r.FulfilledAt.In(loc).Format("2006-01-02"); d != day {
+			day, cur = d, dayStat{}
+		}
+		cur.count++
+		cur.total = cur.total.Add(r.Total)
+		out[r.OrderID] = cur
+	}
+	return out
 }
 
 // paidVars 拼一张订单的收款提醒变量（email 为管理员群组看的完整邮箱，用户 11-26 定）。
@@ -84,6 +132,10 @@ func paidVars(p ordersvc.PaidNotice, plan, email string, pc paidContext, loc *ti
 	if !p.PaidAt.IsZero() {
 		paidAt = noticeTime(p.PaidAt, loc)
 	}
+	today := "—"
+	if d, ok := pc.days[p.OrderID]; ok {
+		today = "第 " + strconv.Itoa(d.count) + " 单，累计 " + d.total.StringFixed(2) + " 元"
+	}
 	return map[string]string{
 		"order_no":      p.OrderNo,
 		"amount":        paidAmount(p),
@@ -99,7 +151,36 @@ func paidVars(p ordersvc.PaidNotice, plan, email string, pc paidContext, loc *ti
 		"traffic":       traffic,
 		"balance":       balance,
 		"registered_at": registered,
+		"source":        paidSourceLabel(p.Source, p.SourceDetail),
+		"coupon":        dash(p.CouponCode),
+		"inviter":       dash(pc.inviters[p.UserID]),
+		"today_revenue": today,
 	}
+}
+
+// paidSourceLabel 是下单来源的中文名（与后台订单列表的「来源」一致）：客户端与网页带上认出的名称或域名；早于记来源的旧单写「—」。
+func paidSourceLabel(source, detail string) string {
+	with := func(name string) string {
+		if detail == "" {
+			return name
+		}
+		return name + "（" + detail + "）"
+	}
+	switch source {
+	case ordersvc.SourceWeb:
+		return with("网页")
+	case ordersvc.SourceClient:
+		return with("客户端")
+	case ordersvc.SourceAPI:
+		return "接口"
+	case ordersvc.SourceAdmin:
+		return "后台"
+	case ordersvc.SourceReseller:
+		return with("分销")
+	case ordersvc.SourceUnknown:
+		return "—"
+	}
+	return source
 }
 
 // paidKindLabel 是订单种类的中文名（与后台订单列表的「类型」一致）。

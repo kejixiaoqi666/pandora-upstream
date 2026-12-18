@@ -16,6 +16,7 @@ type ListParams struct {
 	UserID        *uuid.UUID
 	Statuses      []string    // 空 = 不按状态过滤
 	Kinds         []string    // 空 = 不按种类过滤
+	Sources       []string    // 空 = 不按下单来源过滤
 	ByAmount      bool        // 按订单总额排序，缺省按创建时间
 	Asc           bool        // 升序，缺省降序
 	OrderNoLike   string      // 非空时与 UserIDs 组成 (order_no ILIKE 包含 OR user_id IN UserIDs)
@@ -51,6 +52,9 @@ func applyListFilters(q *gorm.DB, p ListParams) *gorm.DB {
 	}
 	if len(p.Kinds) > 0 {
 		q = q.Where("kind IN ?", p.Kinds)
+	}
+	if len(p.Sources) > 0 {
+		q = q.Where("source IN ?", p.Sources)
 	}
 	if p.From != nil {
 		q = q.Where("created_at >= ?", *p.From)

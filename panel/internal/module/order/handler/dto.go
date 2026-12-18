@@ -115,9 +115,10 @@ type checkoutReq struct {
 	Expect     *expectReq `json:"expect,omitempty"`
 }
 
-// checkout 转成 service 的 Checkout；没带 expect 时 as_of 也不用。
-func (r checkoutReq) checkout() service.Checkout {
+// checkout 转成 service 的 Checkout，带上请求的来源线索；没带 expect 时 as_of 也不用。
+func (r checkoutReq) checkout(origin service.RequestOrigin) service.Checkout {
 	out := service.Checkout{
+		Origin:     origin,
 		UseBalance: money.FromCents(r.UseBalance),
 		CouponCode: r.CouponCode,
 	}

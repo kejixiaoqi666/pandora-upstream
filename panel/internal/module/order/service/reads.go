@@ -53,6 +53,8 @@ func toRow(o model.Order) OrderRow {
 		CancelledAt:       o.CancelledAt,
 		ExpiredAt:         o.ExpiredAt,
 		CancelReason:      o.CancelReason,
+		Source:            o.Source,
+		SourceDetail:      o.SourceDetail,
 		CreatedAt:         o.CreatedAt,
 		UpdatedAt:         o.UpdatedAt,
 	}
@@ -353,6 +355,10 @@ func (s *Service) AdminOrders(ctx context.Context, f ListFilter) (AdminOrderList
 	if err != nil {
 		return AdminOrderList{}, err
 	}
+	sources, err := normalizeAmong(f.Sources, FilterSources, ErrUnknownSource)
+	if err != nil {
+		return AdminOrderList{}, err
+	}
 	if f.Sort != "" && f.Sort != SortCreated && f.Sort != SortAmount {
 		return AdminOrderList{}, ErrUnknownSort
 	}
@@ -365,6 +371,7 @@ func (s *Service) AdminOrders(ctx context.Context, f ListFilter) (AdminOrderList
 		UserID:   f.UserID,
 		Statuses: statuses,
 		Kinds:    kinds,
+		Sources:  sources,
 		ByAmount: f.Sort == SortAmount,
 		Asc:      f.Asc,
 		From:     f.From,

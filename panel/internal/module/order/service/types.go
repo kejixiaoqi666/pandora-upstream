@@ -45,6 +45,9 @@ var FilterStatuses = []string{
 // FilterKinds 是后台列表按类型筛选接受的订单种类（库里的 7 种）。
 var FilterKinds = []string{KindNew, KindRenewal, KindUpgrade, KindStack, KindTopup, KindTrafficReset, KindNode, KindBoost}
 
+// FilterSources 是后台订单列表可筛的下单来源（历史单的空来源不单独筛）。
+var FilterSources = []string{SourceWeb, SourceClient, SourceAPI, SourceAdmin, SourceReseller}
+
 // 订单列表的排序键：缺省按创建时间，也可按订单总额。
 const (
 	SortCreated = "created"
@@ -141,6 +144,7 @@ var (
 	ErrMarkPaidZero       = errs.Newf(errs.Conflict, "这张订单不需要支付")
 	ErrUnknownStatus      = errs.Newf(errs.BadRequest, "不支持的订单状态")
 	ErrUnknownKind        = errs.Newf(errs.BadRequest, "不支持的订单类型")
+	ErrUnknownSource      = errs.Newf(errs.BadRequest, "不支持的下单来源")
 	ErrUnknownSort        = errs.Newf(errs.BadRequest, "不支持的排序方式")
 	ErrPlanChangeSamePlan = errs.Newf(errs.Conflict, "与当前套餐相同，请使用续费或叠加")
 	// ErrResetNotSold 是这份订阅的套餐不卖流量重置（Plan.ResetPrice 为空）
@@ -185,6 +189,8 @@ type Checkout struct {
 	UseBalance decimal.Decimal
 	CouponCode string
 	Expect     *Expect
+	// Origin 是请求自带的来源线索（UA、Origin、Referer），建单时归类成订单的下单来源（source.go）
+	Origin RequestOrigin
 }
 
 // Created 是建单的结果（用户端 201 响应的内容）。Status 为 pending_payment，或零元单、线下已收款当场履约后的 fulfilled。
@@ -270,6 +276,7 @@ type BoostOrderInput struct {
 // TopupInput 是用户端充值（POST /v1/me/topups）。
 type TopupInput struct {
 	Amount decimal.Decimal
+	Origin RequestOrigin
 	Reply  TopupReply
 }
 
@@ -462,8 +469,11 @@ type OrderRow struct {
 	CancelledAt       *time.Time
 	ExpiredAt         *time.Time
 	CancelReason      *string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// Source、SourceDetail 是下单来源（source.go）；历史单为空串
+	Source       string
+	SourceDetail string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // ItemRow 是一条订单行快照。Entitlements、Quotas 是快照的 JSON 数组原文。
@@ -490,6 +500,7 @@ type ItemRow struct {
 type ListFilter struct {
 	Statuses []string
 	Kinds    []string // 只后台列表用：按订单种类筛选
+	Sources  []string // 只后台列表用：按下单来源筛选（FilterSources）
 	Sort     string   // 只后台列表用：SortCreated（缺省）或 SortAmount
 	Asc      bool     // 升序；缺省降序
 	UserID   *uuid.UUID

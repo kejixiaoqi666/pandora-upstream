@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -50,12 +51,85 @@ func TestPaidVarsSoftFailure(t *testing.T) {
 	uid := uuid.New()
 	p := ordersvc.PaidNotice{UserID: uid, OrderNo: "N1", Kind: ordersvc.KindRenewal, Total: decimal.RequireFromString("20")}
 	v := paidVars(p, "套餐A", "", paidContext{}, time.UTC)
-	for _, k := range []string{"email", "traffic", "expires_at", "balance", "registered_at", "paid_at", "channel", "channel_no", "cycle"} {
+	for _, k := range []string{"email", "traffic", "expires_at", "balance", "registered_at", "paid_at", "channel", "channel_no", "cycle",
+		"source", "coupon", "inviter", "today_revenue"} {
 		if v[k] != "—" {
 			t.Errorf("%s 应为「—」，实际 %q", k, v[k])
 		}
 	}
 	if v["amount"] != "20.00 元" || v["kind"] != "续费" || v["order_no"] != "N1" || v["plan"] != "套餐A" {
 		t.Errorf("基础变量不对：%v", v)
+	}
+}
+
+func TestPaidSourceLabel(t *testing.T) {
+	cases := []struct{ source, detail, want string }{
+		{ordersvc.SourceWeb, "shop.example.com", "网页（shop.example.com）"},
+		{ordersvc.SourceWeb, "", "网页"},
+		{ordersvc.SourceClient, "Clash Verge", "客户端（Clash Verge）"},
+		{ordersvc.SourceAPI, "", "接口"},
+		{ordersvc.SourceAdmin, "", "后台"},
+		{ordersvc.SourceReseller, "Clash Verge", "分销（Clash Verge）"},
+		{ordersvc.SourceUnknown, "", "—"},
+	}
+	for _, c := range cases {
+		if got := paidSourceLabel(c.source, c.detail); got != c.want {
+			t.Errorf("paidSourceLabel(%q,%q)=%q，期望 %q", c.source, c.detail, got, c.want)
+		}
+	}
+}
+
+func TestPaidVarsExtras(t *testing.T) {
+	uid, oid := uuid.New(), uuid.New()
+	p := ordersvc.PaidNotice{OrderID: oid, UserID: uid, Source: ordersvc.SourceClient, SourceDetail: "Clash Verge", CouponCode: "SPRING"}
+	pc := paidContext{
+		inviters: map[uuid.UUID]string{uid: "boss@example.com"},
+		days:     map[uuid.UUID]dayStat{oid: {count: 3, total: decimal.RequireFromString("59.8")}},
+	}
+	v := paidVars(p, "套餐A", "u@example.com", pc, time.UTC)
+	want := map[string]string{"source": "客户端（Clash Verge）", "coupon": "SPRING", "inviter": "boss@example.com", "today_revenue": "第 3 单，累计 59.80 元"}
+	for k, w := range want {
+		if v[k] != w {
+			t.Errorf("%s=%q，期望 %q", k, v[k], w)
+		}
+	}
+}
+
+type fakeDayRevenue struct {
+	rows     []ordersvc.FulfilledAmount
+	from, to time.Time
+	err      error
+}
+
+func (f *fakeDayRevenue) FulfilledRetailBetween(_ context.Context, from, to time.Time, _ int) ([]ordersvc.FulfilledAmount, error) {
+	f.from, f.to = from, to
+	return f.rows, f.err
+}
+
+func TestLoadDayStatsPerDay(t *testing.T) {
+	// 站点时区东八区：UTC 15:30 已是次日 23:30 之后……这里取跨零点的两天，累计按站点时区的日子重置
+	loc := time.FixedZone("CST", 8*3600)
+	d := func(s string) decimal.Decimal { return decimal.RequireFromString(s) }
+	a, b, c := uuid.New(), uuid.New(), uuid.New()
+	t1 := time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)  // 东八区 12-18 23:00
+	t2 := time.Date(2026, 12, 18, 15, 30, 0, 0, time.UTC) // 东八区 12-18 23:30
+	t3 := time.Date(2026, 12, 18, 16, 10, 0, 0, time.UTC) // 东八区 12-19 00:10
+	f := &fakeDayRevenue{rows: []ordersvc.FulfilledAmount{{OrderID: a, FulfilledAt: t1, Total: d("10")}, {OrderID: b, FulfilledAt: t2, Total: d("20")}, {OrderID: c, FulfilledAt: t3, Total: d("5")}}}
+	s := &Service{dayRevenue: f}
+	paid := []ordersvc.PaidNotice{{OrderID: b, FulfilledAt: t2}, {OrderID: c, FulfilledAt: t3}}
+	got := s.loadDayStats(context.Background(), paid, loc)
+	if wantFrom := time.Date(2026, 12, 18, 0, 0, 0, 0, loc); !f.from.Equal(wantFrom) || !f.to.Equal(t3) {
+		t.Fatalf("读的区间 [%v, %v]，期望 [%v, %v]", f.from, f.to, wantFrom, t3)
+	}
+	if got[b].count != 2 || !got[b].total.Equal(d("30")) {
+		t.Errorf("b=%+v，期望第 2 单累计 30", got[b])
+	}
+	if got[c].count != 1 || !got[c].total.Equal(d("5")) {
+		t.Errorf("c=%+v，期望次日第 1 单累计 5", got[c])
+	}
+	// 读满上限不给数
+	f.rows = make([]ordersvc.FulfilledAmount, dayStatsLimit)
+	if got := s.loadDayStats(context.Background(), paid, loc); got != nil {
+		t.Errorf("读满上限应不给数，实际 %d 项", len(got))
 	}
 }

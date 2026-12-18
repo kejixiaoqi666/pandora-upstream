@@ -277,29 +277,35 @@ var templateDefs = []templateDef{
 		Body:        "{{body}}",
 	},
 	// ---- 管理员群组提醒：发到后台「管理员群组 chat id」，不进用户偏好，只看后台开关（admin_notice.go）；
-	// 默认内容与迁移 00044_xb_tg.sql 的种子逐字一致 ----
+	// 默认内容与迁移种子逐字一致（00044 建、00173/00176/00238 改） ----
 	{
 		Code:        TemplateAdminOrderPaid,
 		Channel:     ChannelTelegram,
 		Category:    categoryTransactional,
 		Description: "订单支付成功后发一条到管理员群组（后台「Telegram · 机器人与群组」的收款提醒开着时；随支付成功通知的扫描写入）",
 		Allowed: []string{"order_no", "amount", "plan", "email", "kind", "cycle", "channel", "channel_no",
-			"paid_at", "breakdown", "expires_at", "traffic", "balance", "registered_at"},
+			"paid_at", "breakdown", "expires_at", "traffic", "balance", "registered_at",
+			"source", "coupon", "inviter", "today_revenue"},
 		Subject: "💰 收款通知",
 		Body: `💵 收款 {{amount}}
 🧾 订单：{{order_no}}
 🏷️ 类型：{{kind}} · {{cycle}}
 📦 套餐：{{plan}}
+🧭 来源：{{source}}
 💳 渠道：{{channel}}
 🔖 渠道单号：{{channel_no}}
 🕒 支付时间：{{paid_at}}
 📋 明细：{{breakdown}}
+🎟️ 优惠券：{{coupon}}
 
 👤 用户：{{email}}
+🤝 邀请人：{{inviter}}
 ⏰ 到期：{{expires_at}}
 📊 流量：{{traffic}}
 👛 余额：{{balance}}
-📅 注册：{{registered_at}}`,
+📅 注册：{{registered_at}}
+
+📈 今日：{{today_revenue}}`,
 	},
 	{
 		Code:        TemplateAdminTicketOpened,

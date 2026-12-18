@@ -184,6 +184,8 @@ func (s *Service) place(ctx context.Context, d draft) (Created, model.Order, err
 	}
 	waived := bal.Waived
 
+	source, sourceDetail := s.resolveSource(ctx, d)
+
 	orderNo, err := newOrderNo(now)
 	if err != nil {
 		return Created{}, model.Order{}, err
@@ -210,6 +212,8 @@ func (s *Service) place(ctx context.Context, d draft) (Created, model.Order, err
 		StateVersion:          1,
 		ExpiresAt:             now.Add(PaymentWindow),
 		Channel:               ChannelRetail,
+		Source:                source,
+		SourceDetail:          sourceDetail,
 	}
 	if d.Reseller {
 		o.Channel = ChannelReseller
