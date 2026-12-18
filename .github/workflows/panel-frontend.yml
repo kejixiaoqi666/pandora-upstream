@@ -51,9 +51,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 26
-          # CVE-2026-143945：runner 缓存里可能是 26.15.1 之前的版本，每次都取 26.x 最新版
-          check-latest: true
+          node-version: 26.15.1
+          # CVE-2026-143945：写完整版本。只写 26 时会用 runner 缓存或 GitHub 版本清单里的旧版（12-18 取到 26.15.0）。
+          # .agents/setup 从这里读主版本和最低版本，几处一起改
           # v5 起有 packageManager 字段时会自动开缓存，这里显式关掉，缓存由下一步管
           package-manager-cache: false
           # Pro 图标包（@hugeicons-pro）走私有源：setup-node 写 .npmrc，令牌只在装依赖的步骤经 NODE_AUTH_TOKEN 传入
@@ -137,9 +137,9 @@ jobs:
         run: printf 'UI_OUT=%s/ui\nUI_WORK=%s/ui-work\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v7
         with:
-          node-version: 26
-          # CVE-2026-143945：runner 缓存里可能是 26.15.1 之前的版本，每次都取 26.x 最新版
-          check-latest: true
+          node-version: 26.15.1
+          # CVE-2026-143945：写完整版本。只写 26 时会用 runner 缓存或 GitHub 版本清单里的旧版（12-18 取到 26.15.0）。
+          # .agents/setup 从这里读主版本和最低版本，几处一起改
           package-manager-cache: false
           registry-url: https://npm.collectui.pro/
           scope: '@hugeicons-pro'

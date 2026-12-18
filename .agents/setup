@@ -83,11 +83,11 @@ sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
 step "Go $(go env GOVERSION)"
 
 # 1b. Node：与 CI 同一个大版本（panel-frontend.yml 的 setup-node node-version，三个 workflow 一致），
-#     orb 自带的大版本不对、或低于 node_floor 时，装这个大版本当前最新的一版，按官方 SHASUMS256 校验。
-#     node_floor：26.15.0 及以下有 CVE-2026-143945（JSON.parse 内存破坏），26.15.1 修复。
-node_want=$(awk '$1 == "node-version:" {print $2; exit}' .github/workflows/panel-frontend.yml)
-[ -n "$node_want" ] || { echo "setup: panel-frontend.yml 里找不到 node-version" >&2; exit 1; }
-node_floor=26.15.1
+#     CI 写的是完整版本（如 26.15.1，CVE-2026-143945 之后的最低安全版本），这里把它当最低版本：
+#     orb 自带的大版本不对、或低于它时，装这个大版本当前最新的一版，按官方 SHASUMS256 校验。
+node_floor=$(awk '$1 == "node-version:" {print $2; exit}' .github/workflows/panel-frontend.yml)
+[ -n "$node_floor" ] || { echo "setup: panel-frontend.yml 里找不到 node-version" >&2; exit 1; }
+node_want=${node_floor%%.*}
 node_have=$(node -p 'process.versions.node' 2>/dev/null || true)
 if [ "${node_have%%.*}" != "$node_want" ] || [ "$(printf '%s\n%s\n' "$node_floor" "$node_have" | sort -V | head -1)" != "$node_floor" ]; then
   case "$arch" in amd64) n_arch=x64 ;; arm64) n_arch=arm64 ;; *) echo "setup: 不认识的架构 $arch" >&2; exit 1 ;; esac
