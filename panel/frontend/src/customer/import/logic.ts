@@ -12,6 +12,8 @@ export interface ImportData {
   /** App 里显示的配置名 */
   profile: string
   link: string
+  /** Shadowrocket 完整 .conf 链接；普通订阅仍使用 link */
+  shadowrocket_config_link: string
   used: number
   /** 0 = 不限量 */
   total: number
@@ -40,6 +42,7 @@ export function readData(raw: unknown): ImportData {
     plan: str(o.plan),
     profile: str(o.profile),
     link: str(o.link),
+    shadowrocket_config_link: httpsOnly(o.shadowrocket_config_link),
     used: num(o.used),
     total: num(o.total),
     expire_text: str(o.expire_text),

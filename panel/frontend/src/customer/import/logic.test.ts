@@ -7,7 +7,9 @@ const allApps = (d: Device) => [...CLIENTS[d].top, ...CLIENTS[d].rest]
 describe('订阅导入页', () => {
   it('读服务端数据：页面上会变成链接的地址只收 http(s)', () => {
     const d = readData({ title: 'x', renew_url: 'javascript:alert(1)', telegram_url: 'https://t.me/g', shortlink_url: 'data:text/html,x', used: -1, total: 'big' })
-    expect(d).toMatchObject({ title: 'x', renew_url: '', telegram_url: 'https://t.me/g', shortlink_url: '', used: 0, total: 0, expired: false })
+    expect(d).toMatchObject({ title: 'x', renew_url: '', telegram_url: 'https://t.me/g', shortlink_url: '', shadowrocket_config_link: '', used: 0, total: 0, expired: false })
+    expect(readData({ shadowrocket_config_link: 'javascript:alert(1)' }).shadowrocket_config_link).toBe('')
+    expect(readData({ shadowrocket_config_link: 'https://sub.example.test/a/b?target=shadowrocket-config' }).shadowrocket_config_link).toContain('target=shadowrocket-config')
     expect(readData(null).link).toBe('')
   })
 

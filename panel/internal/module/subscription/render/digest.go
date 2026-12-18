@@ -55,6 +55,7 @@ func computeBuiltinAssetsDigest() [32]byte {
 		defaultSurgeTemplate,
 		defaultLoonTemplate,
 		defaultSurfboardTemplate,
+		defaultShadowrocketConfigTemplate,
 		antigravityGroup,
 		antigravityDomainRegex,
 		claudeProcessRegex,
@@ -169,11 +170,11 @@ func ConfigDigest(r Request, stableLines []string, wmMark, buildTag string) [32]
 	writeStr(wmMark)
 	writeStrSlice(stableLines)
 
-	if r.Format == FormatShadowrocket || r.Format == FormatSIP008 {
+	if r.Format == FormatShadowrocket || r.Format == FormatShadowrocketConfig || r.Format == FormatSIP008 {
 		writeU64(uint64(r.Status.Upload))   //nolint:gosec // G115：只取位模式参与摘要
 		writeU64(uint64(r.Status.Download)) //nolint:gosec // G115：只取位模式参与摘要
 		writeU64(uint64(r.Status.Total))    //nolint:gosec // G115：只取位模式参与摘要
-		if r.Format == FormatShadowrocket {
+		if r.Format == FormatShadowrocket || r.Format == FormatShadowrocketConfig {
 			if !r.Status.Expire.IsZero() {
 				writeU64(uint64(r.Status.Expire.UnixNano()))
 			} else {

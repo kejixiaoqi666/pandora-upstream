@@ -29,19 +29,20 @@ func importPageCSP(nonce string) string {
 
 // importPageData 是写进页面的数据；键名与前端 customer/import/logic.ts 的 ImportData 一致。
 type importPageData struct {
-	Title        string `json:"title"`
-	Plan         string `json:"plan"`
-	Profile      string `json:"profile"`
-	Link         string `json:"link"`
-	Used         int64  `json:"used"`
-	Total        int64  `json:"total"`
-	ExpireText   string `json:"expire_text"`
-	Expired      bool   `json:"expired"`
-	Paused       bool   `json:"paused"`
-	Pending      bool   `json:"pending"`
-	RenewURL     string `json:"renew_url"`
-	ShortlinkURL string `json:"shortlink_url"`
-	TelegramURL  string `json:"telegram_url"`
+	Title                  string `json:"title"`
+	Plan                   string `json:"plan"`
+	Profile                string `json:"profile"`
+	Link                   string `json:"link"`
+	ShadowrocketConfigLink string `json:"shadowrocket_config_link"`
+	Used                   int64  `json:"used"`
+	Total                  int64  `json:"total"`
+	ExpireText             string `json:"expire_text"`
+	Expired                bool   `json:"expired"`
+	Paused                 bool   `json:"paused"`
+	Pending                bool   `json:"pending"`
+	RenewURL               string `json:"renew_url"`
+	ShortlinkURL           string `json:"shortlink_url"`
+	TelegramURL            string `json:"telegram_url"`
 	// Tagline、Intro 是分销商的品牌简介与介绍（只有分销导入页有）
 	Tagline string `json:"tagline"`
 	Intro   string `json:"intro"`
@@ -65,7 +66,7 @@ func renderImportPage(shell []byte, v service.ImportView, nonce string) ([]byte,
 		title = v.Label
 	}
 	data, err := json.Marshal(importPageData{
-		Title: title, Plan: v.PlanName, Profile: v.ProfileName, Link: v.Link, Used: v.Used, Total: v.Total,
+		Title: title, Plan: v.PlanName, Profile: v.ProfileName, Link: v.Link, ShadowrocketConfigLink: v.ShadowrocketConfigLink, Used: v.Used, Total: v.Total,
 		ExpireText: v.ExpireText, Expired: v.Expired, Paused: v.Paused, Pending: v.Pending, RenewURL: v.RenewURL,
 		ShortlinkURL: v.ShortlinkURL, TelegramURL: v.TelegramURL, Tagline: v.Tagline, Intro: v.Intro,
 	})

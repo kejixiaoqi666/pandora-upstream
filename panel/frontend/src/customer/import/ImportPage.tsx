@@ -21,6 +21,7 @@ const iconOf = (key: string | null) => (key ? (ICONS[`./icons/${key}.webp`] ?? n
 
 const DEVICE_LABEL: Readonly<Record<Device, string>> = { ios: 'iPhone', android: '安卓', mac: 'Mac', windows: 'Windows' }
 const MISS_MS = 2000
+const SHADOWROCKET_CONFIG_IMPORT = 'shadowrocket-config'
 
 /** 报给服务端统计（只记数，任何情况都 204）：「copy」或「open:<App 代号>」 */
 function report(event: string) {
@@ -35,6 +36,7 @@ function report(event: string) {
 export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
   const [device, setDevice] = useState<Device>(here)
   const [miss, setMiss] = useState<string | null>(null)
+  const [shadowrocketChoices, setShadowrocketChoices] = useState(false)
   const timer = useRef(0)
   const ratio = usageRatio(data)
 
@@ -75,7 +77,16 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
   const apps = CLIENTS[device]
   const row = (app: ClientApp, first: boolean) => {
     const link = appLink(app.name, data.link, data.profile, device)
+    const isShadowrocket = app.name === 'Shadowrocket' && device === 'ios'
     const icon = iconOf(appKey(app.name))
+    const importButtons = isShadowrocket && shadowrocketChoices ? (
+      <span className={css.importChoices}>
+        {link && <Btn size="sm" tone="soft" href={link} onClick={() => opened('Shadowrocket')}>导入节点订阅</Btn>}
+        {data.shadowrocket_config_link && (
+          <Btn size="sm" tone="soft" href={appLink('Shadowrocket', data.shadowrocket_config_link, data.profile, device) ?? data.shadowrocket_config_link} onClick={() => opened(`Shadowrocket:${SHADOWROCKET_CONFIG_IMPORT}`)}>导入完整配置</Btn>
+        )}
+      </span>
+    ) : null
     return (
       <Row
         key={app.name}
@@ -92,13 +103,26 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
         // 「复制链接后手动粘贴」与右边的「复制」说的是同一件事，只留按钮
         sub={(link && app.note) || undefined}
         end={
-          link ? (
-            <Btn size="sm" tone={first && !data.expired ? 'primary' : 'soft'} href={link} onClick={() => opened(app.name)} aria-label={`导入到 ${app.name}`}>
-              导入
+          importButtons || (link ? (
+            <Btn
+              size="sm"
+              tone={first && !data.expired ? 'primary' : 'soft'}
+              href={isShadowrocket ? undefined : link}
+              onClick={(e) => {
+                if (isShadowrocket) {
+                  e.preventDefault()
+                  setShadowrocketChoices((v) => !v)
+                } else {
+                  opened(app.name)
+                }
+              }}
+              aria-label={`导入到 ${app.name}`}
+            >
+              {isShadowrocket ? '一键导入' : '导入'}
             </Btn>
           ) : (
             <CopyButton link={data.link} label={`复制链接，到 ${app.name} 里粘贴`} />
-          )
+          ))
         }
       />
     )

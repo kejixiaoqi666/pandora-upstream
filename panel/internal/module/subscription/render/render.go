@@ -40,6 +40,8 @@ const (
 	FormatStash Format = "stash"
 	// FormatShadowrocket 是 URI 列表开头加一行 STATUS（已用、总量、到期），Shadowrocket 把它显示在订阅上。
 	FormatShadowrocket Format = "shadowrocket"
+	// FormatShadowrocketConfig 是 Shadowrocket 的完整 .conf 配置，和 URI 节点订阅保持独立。
+	FormatShadowrocketConfig Format = "shadowrocket-config"
 	// FormatLoon 是 Loon 的节点订阅：一行一个节点（loon.go）。
 	FormatLoon Format = "loon"
 	// FormatSurfboard 是 Surfboard 的整份配置（surfboard.go）。
@@ -129,6 +131,8 @@ func DetectFormat(ua, explicit string) Format {
 		return FormatClashPremium
 	case "singbox", "sing-box", "singbox-json", "hiddify", "karing":
 		return FormatSingbox
+	case "shadowrocket-config", "shadowrocket-conf", "shadowrocket-full":
+		return FormatShadowrocketConfig
 	case "shadowrocket":
 		return FormatShadowrocket
 	case "loon":
@@ -275,6 +279,8 @@ func RenderRequest(r Request) ([]byte, string, int) {
 		return renderSIP008(rc)
 	case FormatShadowrocket:
 		return renderURI(rc, true)
+	case FormatShadowrocketConfig:
+		return renderShadowrocketConfig(rc)
 	default:
 		return renderURI(rc, false)
 	}

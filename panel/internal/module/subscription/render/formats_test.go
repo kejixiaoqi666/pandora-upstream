@@ -299,6 +299,8 @@ func TestDetectFormatEveryBranch(t *testing.T) {
 		{"", "v2rayn", FormatURI},
 		{"", "v2rayng", FormatURI},
 		{"", "shadowrocket", FormatShadowrocket},
+		{"", "shadowrocket-config", FormatShadowrocketConfig},
+		{"", "shadowrocket-conf", FormatShadowrocketConfig},
 		{"", "loon", FormatLoon},
 		{"", "surfboard", FormatSurfboard},
 		{"", "surge", FormatSurge},
@@ -324,6 +326,7 @@ func TestDetectFormatEveryBranch(t *testing.T) {
 		{"Karing/1.0", "", FormatSingbox},
 		// UA 专有格式子串
 		{"Shadowrocket/1.0", "", FormatShadowrocket},
+		{"", "shadowrocket-full", FormatShadowrocketConfig},
 		{"Loon/1.0", "", FormatLoon},
 		{"Surfboard/1.0", "", FormatSurfboard},
 		{"Stash/1.0", "", FormatStash},

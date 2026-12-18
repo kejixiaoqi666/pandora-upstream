@@ -33,7 +33,7 @@ func MarkFromDigest(sum []byte) string {
 // WatermarkFormat 报告这个格式是否会带水印。
 func WatermarkFormat(f Format) bool {
 	switch f {
-	case FormatClash, FormatClashPremium, FormatStash, FormatSurge, FormatSurfboard, FormatSingbox:
+	case FormatClash, FormatClashPremium, FormatStash, FormatSurge, FormatSurfboard, FormatSingbox, FormatShadowrocketConfig:
 		return true
 	}
 	return false

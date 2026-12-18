@@ -145,6 +145,20 @@
   margin: 0;
 }
 
+.importChoices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+
+@media (max-width: 639px) {
+  .importChoices {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
 .copy {
   display: flex;
   flex-direction: column;

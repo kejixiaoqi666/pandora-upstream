@@ -60,6 +60,8 @@ func RenderExpired(f Format, notice string) ([]byte, string) {
 		return renderExpiredSurfboard(notice), "text/plain; charset=utf-8"
 	case FormatQuantumultX:
 		return renderExpiredQuantumultX(notice), "text/plain; charset=utf-8"
+	case FormatShadowrocketConfig:
+		return renderExpiredSurfboard(notice), "text/plain; charset=utf-8"
 	case FormatSIP008:
 		return renderExpiredSIP008(notice), "application/json; charset=utf-8"
 	default:
