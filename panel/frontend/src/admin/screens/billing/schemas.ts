@@ -7,6 +7,9 @@ import { z } from 'zod'
 const ORDER_STATUSES = ['pending_payment', 'paid', 'fulfilled', 'cancelled', 'expired'] as const
 // 库里 8 种（00052、00108、00119）
 const ORDER_KINDS = ['new', 'renewal', 'upgrade', 'topup', 'traffic_reset', 'stack', 'node', 'boost'] as const
+// 下单来源（00237）：空串是记来源之前的旧单
+const ORDER_SOURCES = ['', 'web', 'client', 'api', 'admin', 'reseller'] as const
+export type OrderSource = (typeof ORDER_SOURCES)[number]
 const INTENT_STATUSES = ['requires_action', 'succeeded', 'cancelled', 'expired'] as const
 const PAYMENT_STATUSES = ['succeeded'] as const
 const LATE_STATUSES = ['suspense', 'applied', 'refunded'] as const
@@ -44,6 +47,9 @@ export const orderRowSchema = z.object({
   item_count: int,
   // R95 / R114：manual_reason 非空即人工单（开单人仍只在详情里）
   manual: z.boolean(),
+  // 下单来源与明细（客户端是 UA 规则名、网页是来源页域名；其余为空）
+  source: z.enum(ORDER_SOURCES),
+  source_detail: z.string(),
 })
 export const ordersSchema = z.object({ orders: z.array(orderRowSchema), total: count })
 export type OrderRow = z.output<typeof orderRowSchema>
@@ -324,3 +330,9 @@ export type Adjustment = z.output<typeof adjustmentSchema>
 // 购买限制（GET/POST v1/settings/purchase）：0 = 不限
 export const purchaseLimitsSchema = z.object({ max_unpaid_orders: z.number().int(), max_subscriptions: z.number().int() })
 export type PurchaseLimits = z.output<typeof purchaseLimitsSchema>
+
+// 客户端 UA 规则（GET/POST v1/settings/order-source）：按顺序不分大小写包含匹配，第一条命中为准
+export const clientUARuleSchema = z.object({ name: z.string(), keyword: z.string() })
+export const orderSourceSettingsSchema = z.object({ client_ua_rules: z.array(clientUARuleSchema) })
+export type ClientUARule = z.output<typeof clientUARuleSchema>
+export type OrderSourceSettings = z.output<typeof orderSourceSettingsSchema>

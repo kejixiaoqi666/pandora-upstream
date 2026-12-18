@@ -12,6 +12,7 @@ import {
   orderQueriedSchema,
   orderResponseSchema,
   ordersSchema,
+  orderSourceSettingsSchema,
   paymentHistorySchema,
   providersSchema,
   providerTestSchema,
@@ -637,5 +638,24 @@ describe('mock api · admin billing', () => {
     expect(list.find((a) => a.id === created.id)!.reversed).toBe(true)
     expect(await json(await post(admin, `revenue/adjustments/${created.id}/reverse`, { reason: '再冲销一次试试' }, 'rev-2'))).toMatchObject({ error: { message: '该调整已撤销' } })
     expect(await json(await post(admin, `revenue/adjustments/${reversal.id}/reverse`, { reason: '冲销反向记录' }, 'rev-3'))).toMatchObject({ error: { message: '反向记录不能再次撤销' } })
+  })
+
+  it('lists orders by source and reads/writes the client UA rules (12-18)', async () => {
+    const all = ordersSchema.parse(await json(await get(admin, 'orders?limit=100'))).orders
+    expect(all.some((o) => o.source === 'client' && o.source_detail !== '')).toBe(true)
+    const clients = ordersSchema.parse(await json(await get(admin, 'orders?source=client,api&limit=100'))).orders
+    expect(clients.length).toBeGreaterThan(0)
+    expect(clients.every((o) => o.source === 'client' || o.source === 'api')).toBe(true)
+    expect((await get(admin, 'orders?source=bogus')).status).toBe(400)
+
+    const before = orderSourceSettingsSchema.parse(await json(await get(admin, 'settings/order-source')))
+    expect(before.client_ua_rules.length).toBeGreaterThan(0)
+    const saved = orderSourceSettingsSchema.parse(await json(await post(admin, 'settings/order-source', { client_ua_rules: [{ name: ' 示例 ', keyword: 'demo-ua' }] })))
+    expect(saved.client_ua_rules).toEqual([{ name: '示例', keyword: 'demo-ua' }])
+    const dup = await post(admin, 'settings/order-source', { client_ua_rules: [{ name: 'A', keyword: 'Demo' }, { name: 'B', keyword: 'demo' }] })
+    expect(dup.status).toBe(422)
+    expect(await json(dup)).toMatchObject({ error: { fields: { 'client_ua_rules.1.keyword': 'UA 关键字重复了' } } })
+    expect((await post(admin, 'settings/order-source', { client_ua_rules: [], extra: 1 })).status).toBe(400)
+    await post(admin, 'settings/order-source', before)
   })
 })

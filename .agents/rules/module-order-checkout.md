@@ -1,5 +1,7 @@
 ---
 globs:
+  - "panel/internal/module/order/service/source*.go"
+  - "panel/internal/module/order/handler/source.go"
   - "panel/internal/module/order/service/create*.go"
   - "panel/internal/module/order/service/checkout*.go"
   - "panel/internal/module/order/service/limits*.go"
@@ -46,3 +48,4 @@ globs:
   - 后台开单落点由人选（`planPlacements` / `candidatesFrom` 最多 50 份，生效中优先、新的优先）：同款订阅套餐是续费、同款一次性是叠加（`PlacementStack`），换掉生效中的永不自动默认。
   - 人工开单（`CreateManualOrder`）：原因必填 5–500 字，审计 `order.manual_created`；结算方式收 `grant`（赠送履约）、`pending`、`offline`（同一事务调 `RecordOffline`），不接受 `balance`。
     - `pending` 开单后在同一事务里调 `PendingNotifier.ManualPendingCreated`（`service/manual_notify.go`，app 适配到 notify 的 `NotifyOrderPending`，模板 `order.pending_created`：订单号、应付、付款期限、订单页链接），返回错误时开单一起回滚；`grant`、`offline` 不通知（用户 10-21 定）。`PendingNotifier` 在 `MissingPorts` 里。
+- 下单来源（12-18，`service/source.go`，迁移 00237 的 `orders.source` / `source_detail`）：handler 只把 User-Agent、Origin、Referer 三个请求头原样（各截 512 字节）塞进 `Checkout.Origin` / `TopupInput.Origin`（`handler/source.go` 的 `requestOrigin`），不读设置；`place()` 插单前调 `resolveSource` 归类：人工单 `admin`；先按 settings 的客户端 UA 规则（端口 `OrderSourceRules`，`UseOrderSourceRules` 注入、进 `MissingPorts`，每次建单现查）认客户端 → `client`（明细是规则名），认不出取 Origin（没有再取 Referer）的 http(s) 主机名 → `web`（明细是域名），都没有 → `api`；分销单改记 `reseller`、明细保留。读规则失败只 Warn、按没有规则，不拦下单。请求头可伪造，只作统计与排查，不参与金额、履约与权限。

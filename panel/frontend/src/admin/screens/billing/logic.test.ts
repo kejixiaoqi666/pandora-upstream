@@ -140,6 +140,8 @@ describe('orders', () => {
       interval_count: 1,
       item_count: 1,
       manual: true,
+      source: 'admin',
+      source_detail: '',
       user_id: 'u1',
       state_version: 3,
       subtotal_amount: 4500,
@@ -537,7 +539,7 @@ describe('订单详情的三块（基本信息、金额信息、时间信息）'
     id: 'o1', order_no: 'PD2609230001', user_email: 'user@example.test', kind: 'renewal', status: 'fulfilled',
     total_amount: 4500, payable_amount: 4500, paid_amount: 4500, balance_applied: 0,
     created_at: '2026-09-23T10:00:00Z', paid_at: '2026-09-23T10:02:00Z', provider_code: 'p', provider_name: '支付宝', method: 'alipay',
-    plan_name: '专业版', interval: 'quarter', interval_count: 1, item_count: 1, manual: false,
+    plan_name: '专业版', interval: 'quarter', interval_count: 1, item_count: 1, manual: false, source: 'client', source_detail: 'Clash Verge',
     user_id: 'u1', state_version: 4, subtotal_amount: 4500, discount_amount: 0, coupon_id: null, manual_reason: null,
     created_by: null, created_by_email: null, subscription_id: 's1', expires_at: null,
     fulfilled_at: '2026-09-23T10:02:05Z', cancelled_at: null, expired_at: null, cancel_reason: null,
@@ -548,6 +550,8 @@ describe('订单详情的三块（基本信息、金额信息、时间信息）'
     const facts = orderBasicFacts(base)
     expect(facts.map((f) => f.k)).toEqual(['类型', '周期', '用户', '渠道', '来源'])
     expect(facts.find((f) => f.k === '用户')?.userLink).toBe(true)
+     expect(facts.find((f) => f.k === '来源')?.v).toBe('用户端下单 · 客户端 · Clash Verge')
+    expect(orderBasicFacts({ ...base, source: '', source_detail: '' }).find((f) => f.k === '来源')?.v).toBe('用户端下单')
   })
 
   it('时间信息按先后列：下单、支付、开通、最后更新；没发生的不列', () => {

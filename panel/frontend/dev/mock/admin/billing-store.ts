@@ -164,6 +164,9 @@ export interface Order {
   created_by: string | null
   created_by_email: string | null
   subscription_id: string | null
+  /** 下单来源（00237）：'' 是旧单 */
+  source: string
+  source_detail: string
   created_at: string
   updated_at: string
   paid_at: string | null
@@ -200,6 +203,8 @@ function blank(u: User, over: Partial<Order>): Order {
     created_by: null,
     created_by_email: null,
     subscription_id: null,
+    source: '',
+    source_detail: '',
     created_at: at,
     updated_at: at,
     paid_at: null,
@@ -403,6 +408,28 @@ export const subscriptionEnded = new Set<string>([endedRenewal.id])
 /** 仪表盘 orders_pending_stale 的口径（契约后台-01）：pending_payment 且创建超过 thresholdMs 仍未被过期作业处理 */
 export const stalePendingCount = (thresholdMs: number, now = mockNow()) => orders.filter((o) => o.status === 'pending_payment' && now - Date.parse(o.created_at) > thresholdMs).length
 
+// ---- 种子的下单来源：人工单记后台；其余按序轮到网页、客户端、接口，最早的几张当记来源之前的旧单 ----
+{
+  const looks: Array<[string, string]> = [
+    ['web', 'panel.example.com'],
+    ['client', 'Clash Verge'],
+    ['web', 'panel.example.com'],
+    ['client', 'Shadowrocket'],
+    ['api', ''],
+  ]
+  const byTime = [...orders].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  byTime.forEach((o, i) => {
+    if (o.manual_reason !== null) {
+      o.source = 'admin'
+      return
+    }
+    if (i < 3) return
+    const [source, detail] = looks[i % looks.length]!
+    o.source = source
+    o.source_detail = detail
+  })
+}
+
 export const findOrder = (id: string | undefined) => (isUuid(id) ? orders.find((o) => o.id === id) : undefined)
 
 // ---------------------------------------------------------------------------
@@ -433,6 +460,8 @@ export function orderRow(o: Order) {
     item_count: o.items.length,
     // R95 / R114：manual_reason 非空即人工单，与详情「来源」同口径
     manual: o.manual_reason !== null,
+    source: o.source,
+    source_detail: o.source_detail,
   }
 }
 

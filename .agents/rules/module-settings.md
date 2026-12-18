@@ -19,3 +19,4 @@ globs:
 - `UseSubscriptionExtrasListener`：subscription 清拉取快照。
 - `UseHomeChangeListener`：app 层 `customer_home.go` 清用户端首页快照；home 组、注册方式（`SetRegistration`）与注册总闸 `auth.registration`（`SetSwitch`，值变了才调）提交后调。套餐变动只靠 30 秒 TTL，站点名走 appearance 的快照、不重复失效。
 - `UseSiteURLChangeListener`：主域名改了以后 notify 重新注册 Telegram webhook；settings 自己的主域名快照在同一个提交后钩子里先失效。
+- 客户端 UA 规则（12-18，`order_source` 组，`service/order_source.go`，`GET/POST /v1/settings/order-source` 只挂 `RequireAuth`）：键 `order_source.client_ua_rules`，至多 50 条 `{name, keyword}`，名称 1–32 字、关键字 2–64 字、不能有控制字符、关键字不分大小写去重；整份提交，没变不写不审计，变了写 `settings.order_source_updated`。库里值非法时 Warn 后按空表。`MatchClientUA` 不分大小写包含匹配、第一条命中为准。消费方只有 order 建单记来源。

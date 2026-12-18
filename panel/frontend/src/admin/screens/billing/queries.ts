@@ -17,6 +17,8 @@ interface OrdersParams {
   status?: string
   /** 逗号分隔的订单种类 */
   kind?: string
+  /** 逗号分隔的下单来源 */
+  source?: string
   /** created（缺省）或 amount；dir 缺省 desc */
   sort?: string
   dir?: string

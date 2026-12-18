@@ -1,7 +1,7 @@
 import { adminMeSchema } from '../../src/admin/me'
 import { setupSchema } from '../../src/admin/screens/setup/schemas'
 import { tasksSchema } from '../../src/admin/tasks'
-import { adjustmentsSchema, latePaymentsSchema, orderResponseSchema, ordersSchema, paymentHistorySchema, providersSchema } from '../../src/admin/screens/billing/schemas'
+import { adjustmentsSchema, latePaymentsSchema, orderResponseSchema, ordersSchema, orderSourceSettingsSchema, paymentHistorySchema, providersSchema } from '../../src/admin/screens/billing/schemas'
 import { announcementsResponse, pageResponse, pagesResponse, planCatalogResponse, siteSettingsSchema, slotsResponse, themesResponse } from '../../src/admin/screens/content/schemas'
 import { diagnosticsSchema, activitySchema, backlogSchema, nodeTrafficSchema, overviewSchema, revenueSchema, systemStatusSchema, userTrafficSchema } from '../../src/admin/screens/dash/queries'
 import {
@@ -150,6 +150,7 @@ const rows: Row[] = [
   // ---- 财务 ----
   { at: 'billing/queries.ts', seed: '用户端下单三张', path: 'v1/orders', query: { limit: 25, offset: 0 }, schema: ordersSchema },
   { at: 'billing/queries.ts', path: `v1/orders/${s.order_id}`, schema: orderResponseSchema },
+  { at: 'billing/ClientUARulesDialog.tsx', path: 'v1/settings/order-source', schema: orderSourceSettingsSchema },
   { at: 'billing/queries.ts', seed: '易支付回调两笔', path: `v1/orders/${s.order_id}/payments`, schema: paymentHistorySchema },
   { at: 'billing/queries.ts', path: 'v1/users', query: { filter: JSON.stringify({ q: 'smoke' }), limit: 8, offset: 0 }, schema: usersSchema },
   { at: 'billing/queries.ts', seed: '对已付订单再送一笔易支付回调（挂账）', path: 'v1/late-payments', query: { limit: 25, offset: 0 }, schema: latePaymentsSchema },
