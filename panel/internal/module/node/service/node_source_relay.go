@@ -73,3 +73,22 @@ func cfgEmpty(cfg map[string]any, key string) bool {
 	v, _ := cfg[key].(string)
 	return strings.TrimSpace(v) == ""
 }
+
+// chainEntryBase 是链式成员线路的一个入口地址：入口节点自身或它的一条中转；suffix 是多条地址时附在成员名后的区分字。
+type chainEntryBase struct {
+	node   render.Node
+	suffix string
+}
+
+// chainEntryBases 返回链式成员线路要走的入口地址，规矩与普通节点相同：
+// 只出中转线且有启用的中转时只出中转；否则入口自身一条、每条中转各一条。中转线经 relayRenderNode 换地址、端口与 SNI。
+func chainEntryBases(parent render.Node, relayOnly bool, relays []repo.DeliveryRelay) []chainEntryBase {
+	out := make([]chainEntryBase, 0, len(relays)+1)
+	if !relayOnly || len(relays) == 0 {
+		out = append(out, chainEntryBase{node: parent, suffix: parent.Name})
+	}
+	for _, rel := range relays {
+		out = append(out, chainEntryBase{node: relayRenderNode(parent, rel), suffix: rel.Name})
+	}
+	return out
+}

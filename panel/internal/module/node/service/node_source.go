@@ -235,15 +235,23 @@ func deliverableFromRows(rows []repo.DeliveryNodeRow, userGroupID *uuid.UUID, no
 
 		// 入口链式组：入口节点只出成员线路，一个落地一条，凭据在渲染时按（用户、组、编号）派生；
 		// Config 与父节点共享（只读），倍率 = 入口倍率 × 成员倍率（这里只作展示；计费在流量入账时按同一乘法，见 traffic_ingest.go）
+		// 入口节点挂了启用的中转（如入口机 443 前有按 SNI 分流的四层转发）时，成员线路与普通节点同规矩：
+		// 只出中转线时每个成员只走中转地址，否则入口自身地址一条、每条中转各一条。
 		if row.Chain != nil && len(row.Chain.Members) > 0 {
+			bases := chainEntryBases(parentNode, row.RelayOnly, row.Relays)
 			for _, m := range row.Chain.Members {
-				n := parentNode
-				n.Name = m.Name
-				n.CountryCode = m.CountryCode // 落地未标注时也不能继承入口国家。
-				n.TrafficRate = parentNode.TrafficRate * m.Factor.InexactFloat64()
-				n.ChainGroup = row.Chain.GroupID.String()
-				n.ChainCode = m.Code
-				cands = append(cands, deliveryCandidate{node: n, fresh: row.HeartbeatFresh, degraded: row.Degraded})
+				for _, b := range bases {
+					n := b.node
+					n.Name = m.Name
+					if len(bases) > 1 && b.suffix != "" {
+						n.Name = m.Name + " · " + b.suffix
+					}
+					n.CountryCode = m.CountryCode // 落地未标注时也不能继承入口国家。
+					n.TrafficRate = parentNode.TrafficRate * m.Factor.InexactFloat64()
+					n.ChainGroup = row.Chain.GroupID.String()
+					n.ChainCode = m.Code
+					cands = append(cands, deliveryCandidate{node: n, fresh: row.HeartbeatFresh, degraded: row.Degraded})
+				}
 			}
 			continue
 		}

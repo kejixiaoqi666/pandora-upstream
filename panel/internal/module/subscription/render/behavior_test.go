@@ -117,6 +117,17 @@ func TestAnyTLSWithACMECertificateIsRendered(t *testing.T) {
 	}
 }
 
+// 自签证书的 AnyTLS（cert_mode=self，保存校验放行、节点端照常起 TLS）也要进订阅，不能被当成明文跳过。
+func TestAnyTLSWithSelfCertificateIsRendered(t *testing.T) {
+	node := Node{Name: "self-anytls", Type: "anytls", Host: fixtureHost, Port: 1,
+		Config: map[string]any{"cert_mode": "self", "cert_fingerprint": "ab12"}}
+	for _, f := range []Format{FormatClash, FormatSingbox, FormatURI, FormatLoon, FormatSurfboard, FormatSurge} {
+		if _, _, count := renderPlain(f, []Node{node}, fixtureUUID, "", Options{}); count != 1 {
+			t.Errorf("%s skipped an AnyTLS node with a self-signed certificate (count=%d)", f, count)
+		}
+	}
+}
+
 func TestContentDispositionIsASCIISafe(t *testing.T) {
 	cases := map[string]string{
 		"Pandora":               `attachment; filename="Pandora"; filename*=UTF-8''Pandora`,

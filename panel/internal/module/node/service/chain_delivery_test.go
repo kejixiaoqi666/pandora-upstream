@@ -38,3 +38,52 @@ func TestDeliverableFromRowsChainExpandsMembers(t *testing.T) {
 		t.Fatalf("第二条编号或倍率不对：%+v", got[1])
 	}
 }
+
+func TestDeliverableFromRowsChainFollowsEntryRelays(t *testing.T) {
+	gid := uuid.New()
+	sni := "front.example.net"
+	base := repo.DeliveryNodeRow{
+		ID: uuid.New(), Name: "入口", NodeType: "vless", Host: "entry.example.com", Port: 24490,
+		ProtocolConfig: `{"security":"reality","reality_settings":{"server_name":["origin.example.net"]}}`,
+		TrafficRate:    decimal.NewFromInt(1), RateSchedule: "[]",
+		Relays: []repo.DeliveryRelay{{Name: "前置", Host: "entry.example.com", Port: 443, SNI: &sni}},
+		Chain: &repo.DeliveryChain{GroupID: gid, Members: []repo.DeliveryChainMember{
+			{Code: 1, Name: "落地一", Factor: decimal.NewFromInt(1)},
+			{Code: 2, Name: "落地二", Factor: decimal.NewFromInt(1)},
+		}},
+	}
+
+	only := base
+	only.RelayOnly = true
+	got, err := deliverableFromRows([]repo.DeliveryNodeRow{only}, nil, time.Now(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("只出中转时每个成员应只有一条中转线，得 %d", len(got))
+	}
+	for _, n := range got {
+		if n.Port != 443 || n.ChainCode == 0 {
+			t.Fatalf("成员线路应走中转端口并保留链式编号：%+v", n)
+		}
+		names, _ := n.Config["server_names"].([]any)
+		if len(names) != 1 || names[0] != sni {
+			t.Fatalf("成员线路应用中转的 SNI，得 %v", n.Config["server_names"])
+		}
+	}
+	if got[0].Name != "落地一" || got[1].Name != "落地二" {
+		t.Fatalf("单一地址时成员名不应加后缀：%q、%q", got[0].Name, got[1].Name)
+	}
+
+	both := base
+	got, err = deliverableFromRows([]repo.DeliveryNodeRow{both}, nil, time.Now(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 {
+		t.Fatalf("不限只出中转时每个成员应有入口与中转各一条，得 %d", len(got))
+	}
+	if got[0].Port != 24490 || got[1].Port != 443 || got[0].Name == got[1].Name {
+		t.Fatalf("两条地址的端口或名称不对：%+v / %+v", got[0], got[1])
+	}
+}
