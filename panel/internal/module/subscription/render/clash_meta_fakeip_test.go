@@ -27,7 +27,7 @@ func TestClashMetaFakeIPOnlySwapsDNSCore(t *testing.T) {
 		"enhanced-mode: fake-ip",
 		"fake-ip-range: 198.18.0.1/16",
 		"fake-ip-filter:",
-		`"+.stun.*.*", "+.stun.*.*.*", "*.mcdn.bilivideo.cn"`,
+		`"+.stun.*.*", "+.stun.*.*.*", "+.srv.nintendo.net", "+.stun.playstation.net", "+.xboxlive.com", "xbox.*.microsoft.com", "*.mcdn.bilivideo.cn"`,
 		`"+.meituan.com", "+.meituan.net", "+.dianping.com", "+.sankuai.com"`,
 		`"+.qq.com", "+.wechat.com", "+.weixin.com", "+.gtimg.com", "+.qpic.cn", "+.tencent.com", "+.qcloud.com", "+.myqcloud.com"]`,
 		`"+.sankuai.com": ["https://223.5.5.5/dns-query#DIRECT"`,
@@ -41,6 +41,12 @@ func TestClashMetaFakeIPOnlySwapsDNSCore(t *testing.T) {
 	} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("模板 B 缺 %q", want)
+		}
+	}
+	// 这些过滤项只影响 fake-ip 的 DNS 返回，不改变普通 Clash/Mihomo 的模板。
+	for _, domain := range []string{"*.arpa", "+.pool.ntp.org", "+.srv.nintendo.net", "+.stun.playstation.net", "+.xboxlive.com", "xbox.*.microsoft.com"} {
+		if !strings.Contains(b, domain) {
+			t.Fatalf("模板 B 缺兼容性过滤项 %q", domain)
 		}
 	}
 	// 去掉 dns 段后两份应相同

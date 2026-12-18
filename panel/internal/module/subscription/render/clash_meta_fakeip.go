@@ -22,9 +22,9 @@ const clashMetaForeignDoH = `["https://1.1.1.1/dns-query#节点选择", "https:/
 
 // fake-ip 不接管的域名：局域网、时间同步、各系统的联网检测（返回假地址会让系统判成没网）、STUN（P2P 打洞要真地址），
 // 以及拿到假地址容易出错的国内长连接 App：B 站 MCDN、美团系、腾讯系（微信、QQ）。
-const clashMetaFakeIPFilter = `["*.lan", "*.local", "time.*.com", "time.*.gov", "time.*.edu.cn", "ntp.*.com", "+.pool.ntp.org", ` +
+const clashMetaFakeIPFilter = `["*.lan", "*.local", "*.arpa", "time.*.com", "time.*.gov", "time.*.edu.cn", "ntp.*.com", "+.pool.ntp.org", ` +
 	`"+.msftconnecttest.com", "+.msftncsi.com", "captive.apple.com", "connectivitycheck.gstatic.com", "connectivitycheck.android.com", ` +
-	`"+.stun.*.*", "+.stun.*.*.*", "*.mcdn.bilivideo.cn", ` +
+	`"+.stun.*.*", "+.stun.*.*.*", "+.srv.nintendo.net", "+.stun.playstation.net", "+.xboxlive.com", "xbox.*.microsoft.com", "*.mcdn.bilivideo.cn", ` +
 	`"+.meituan.com", "+.meituan.net", "+.dianping.com", "+.sankuai.com", ` +
 	`"+.qq.com", "+.wechat.com", "+.weixin.com", "+.gtimg.com", "+.qpic.cn", "+.tencent.com", "+.qcloud.com", "+.myqcloud.com"]`
 
