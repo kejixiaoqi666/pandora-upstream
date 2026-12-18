@@ -80,7 +80,7 @@ describe('列表排序', () => {
   })
 
   it('下拉的每一项都能还原成排序，下拉外的值不接受', () => {
-    expect(SORT_OPTIONS).toHaveLength(14)
+    expect(SORT_OPTIONS).toHaveLength(16)
     for (const o of SORT_OPTIONS) {
       const back = sortFromOption(o.value)
       expect(back && `${back.key}:${back.dir}`).toBe(o.value)

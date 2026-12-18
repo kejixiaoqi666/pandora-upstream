@@ -96,10 +96,25 @@ const subscriptionSchema = z.object({
   paused_by: z.enum(['system', 'reseller', 'admin']).nullish(),
   inactivity_exempt: z.boolean().optional(),
 })
+/**
+ * 同一套餐、都没起备注名的多份，按创建先后编号：第一份不编号，后面的记 2、3…（界面显示「标准版 (2)」）。
+ * 订阅 id 是 uuidv7，字典序就是创建顺序，所以续费、到期改变排列时编号不跳；起了备注名的不参与编号。
+ */
+export function numberUnnamed<T extends { id: string; label: string | null; plan_id: string }>(subs: readonly T[]): Array<T & { ordinal?: number }> {
+  const seen = new Map<string, number>()
+  const nth = new Map<string, number>()
+  for (const s of [...subs].filter((x) => !x.label).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const n = (seen.get(s.plan_id) ?? 0) + 1
+    seen.set(s.plan_id, n)
+    if (n > 1) nth.set(s.id, n)
+  }
+  return subs.map((s) => (nth.has(s.id) ? { ...s, ordinal: nth.get(s.id) } : s))
+}
+const subscriptionsSchema = z.array(subscriptionSchema).transform(numberUnnamed)
 export const userDetailSchema = z.object({
   ...userRowShape,
   email_verified: z.boolean(),
-  subscriptions: z.array(subscriptionSchema),
+  subscriptions: subscriptionsSchema,
   recent_orders: z.array(orderRowSchema),
   is_admin: z.boolean(),
   // 10-16 起只有人民币：实收是一个数（分）
@@ -116,7 +131,8 @@ export const userDetailSchema = z.object({
   two_factor: z.boolean(),
 })
 export type UserDetail = z.output<typeof userDetailSchema>
-export type SubscriptionRow = z.output<typeof subscriptionSchema>
+// ordinal：同款没备注时的编号（见 numberUnnamed），只在前端算
+export type SubscriptionRow = z.output<typeof subscriptionSchema> & { ordinal?: number }
 
 // POST v1/subscriptions/{id}/traffic-reset 的回执
 export const resetDoneSchema = z.object({ reset: z.literal(true), freed_bytes: count })

@@ -91,7 +91,7 @@ export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
         key={s.id}
         title={
           <>
-            {s.label ?? s.plan_name}
+            {s.label ?? subName(s)}
             <span className={css.planVer}> · v{s.plan_version}</span>
             {s.is_trial && (
               <Tag tone="outline" className={css.trial}>
@@ -393,7 +393,7 @@ function usePauseActions(done: () => void) {
   const dialog = (
     <ConfirmModal
       open={confirm !== null}
-      title={confirm ? `${confirm.kind === 'pause' ? '暂停' : '恢复'}「${confirm.s.label ?? confirm.s.plan_name}」的订阅链接？` : ''}
+      title={confirm ? `${confirm.kind === 'pause' ? '暂停' : '恢复'}「${confirm.s.label ?? subName(confirm.s)}」的订阅链接？` : ''}
       body={
         confirm?.kind === 'pause'
           ? '用户 App 更新订阅只会拿到一条「已暂停」提示，到期日不变；这类暂停只有后台能恢复。'

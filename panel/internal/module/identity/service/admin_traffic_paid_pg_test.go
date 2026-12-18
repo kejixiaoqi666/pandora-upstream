@@ -56,8 +56,9 @@ func TestPGListUsersTrafficAndPaidFilters(t *testing.T) {
 
 func TestPGListUsersTrafficAndPaidSort(t *testing.T) {
 	_, f, u, list := sortEnv(t)
-	a, c, d := u[0], u[2], u[3]
+	a, b, c, d := u[0], u[1], u[2], u[3]
 	f.subs.trafficUsed = map[uuid.UUID]int64{a.ID: 5, c.ID: 900, d.ID: 100}
+	f.subs.online = map[uuid.UUID]int{b.ID: 2, d.ID: 7}
 	f.orders.stats = map[uuid.UUID]OrderStat{
 		a.ID: {Paid: decimal.RequireFromString("100")},
 		c.ID: {Paid: decimal.RequireFromString("250.50")},
@@ -72,6 +73,8 @@ func TestPGListUsersTrafficAndPaidSort(t *testing.T) {
 		{"已用流量从少到多，没有订阅的仍排最后", UserSort{Key: SortTraffic}, "adcb"},
 		{"累计付款从多到少，没订单的按 0", UserSort{Key: SortPaid, Desc: true}, "cadb"},
 		{"累计付款从少到多，没订单的按 0 排最前", UserSort{Key: SortPaid}, "bdac"},
+		{"在线设备从多到少，没有在线的按 0、并列按注册时间倒序", UserSort{Key: SortOnline, Desc: true}, "dbca"},
+		{"在线设备从少到多", UserSort{Key: SortOnline}, "cabd"},
 	} {
 		rows, total, err := list(UserFilter{}, tc.srt, 50, 0)
 		if err != nil {

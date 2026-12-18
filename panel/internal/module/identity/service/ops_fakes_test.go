@@ -28,6 +28,7 @@ type fakeOpsSubs struct {
 	historyErr  error
 	sources     int
 	admin       map[uuid.UUID]AdminUserSubs
+	online      map[uuid.UUID]int
 	adminCalls  int
 	adminIDs    [][]uuid.UUID
 	nodeUIDs    map[uuid.UUID][]int64
@@ -67,6 +68,16 @@ func (f *fakeOpsSubs) TrafficUsed(_ context.Context, ids []uuid.UUID) (map[uuid.
 	out := make(map[uuid.UUID]int64)
 	for _, id := range ids {
 		if n, ok := f.trafficUsed[id]; ok {
+			out[id] = n
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeOpsSubs) OnlineDevices(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error) {
+	out := make(map[uuid.UUID]int)
+	for _, id := range ids {
+		if n, ok := f.online[id]; ok {
 			out[id] = n
 		}
 	}

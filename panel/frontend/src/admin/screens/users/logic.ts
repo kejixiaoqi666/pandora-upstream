@@ -54,6 +54,8 @@ export const USER_SORTS = [
   { key: 'invitees', label: '邀请人数', desc: '多的在前', asc: '少的在前' },
   { key: 'traffic', label: '已用流量', desc: '多的在前', asc: '少的在前' },
   { key: 'paid', label: '累计付款', desc: '多的在前', asc: '少的在前' },
+  // 生效订阅（不含分销）的在线设备数相加，没有在线设备的算 0
+  { key: 'online', label: '在线设备', desc: '多的在前', asc: '少的在前' },
 ] as const
 
 export type UserSortKey = (typeof USER_SORTS)[number]['key']
@@ -310,13 +312,14 @@ export function pips(online: number, limit: number): Array<'on' | 'over' | 'off'
 // 手动重置本期流量（按份：订阅卡上点哪份重置哪份）
 // ===========================================================================
 
-/** 这一份怎么称呼：有备注名写「备注名」套餐名，没有就只写套餐名 */
-export function subName(s: Pick<SubscriptionRow, 'label' | 'plan_name'>): string {
-  return s.label ? `「${s.label}」${s.plan_name}` : s.plan_name
+/** 这一份怎么称呼：有备注名写「备注名」套餐名；没有就写套餐名，同款多份的后几份带编号「标准版 (2)」 */
+export function subName(s: Pick<SubscriptionRow, 'label' | 'plan_name' | 'ordinal'>): string {
+  if (s.label) return `「${s.label}」${s.plan_name}`
+  return s.ordinal ? `${s.plan_name} (${s.ordinal})` : s.plan_name
 }
 
 /** 下拉与对话框里一份订阅的完整名字：称呼 · 版本 · 状态 */
-export function subLabel(s: Pick<SubscriptionRow, 'label' | 'plan_name' | 'plan_version' | 'status'>): string {
+export function subLabel(s: Pick<SubscriptionRow, 'label' | 'plan_name' | 'ordinal' | 'plan_version' | 'status'>): string {
   return `${subName(s)} · v${s.plan_version} · ${SUB_STATUS_VIEW[s.status].label}`
 }
 

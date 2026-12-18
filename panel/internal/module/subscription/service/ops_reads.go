@@ -12,7 +12,9 @@ import (
 	"github.com/aegispanel/aegis/internal/module/subscription/repo"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 var _ identitysvc.OpsSubscriptions = (*Service)(nil)
@@ -237,6 +239,38 @@ func (s *Service) TrafficUsed(ctx context.Context, userIDs []uuid.UUID) (map[uui
 	out := make(map[uuid.UUID]int64, len(rows))
 	for _, r := range rows {
 		out[r.UserID] = r.Consumed
+	}
+	return out, nil
+}
+
+// OnlineDevices 实现 identity 的 OpsSubscriptions：批量取用户名下生效订阅的在线设备数之和（每份订阅是跨节点去重的设备数，
+// 窗口与设备限制同一个）。没有在线设备的用户不在结果里；在线计数没装配时全部按没有。给后台用户列表「按在线设备排序」找共享账号。
+func (s *Service) OnlineDevices(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	if s.online == nil || len(userIDs) == 0 {
+		return map[uuid.UUID]int{}, nil
+	}
+	refs, err := s.repo.ActiveSubsByUsers(ctx, userIDs)
+	if err != nil {
+		return nil, subErr(err)
+	}
+	if len(refs) == 0 {
+		return map[uuid.UUID]int{}, nil
+	}
+	ids := make([]uuid.UUID, len(refs))
+	for i, r := range refs {
+		ids[i] = r.ID
+	}
+	counts, err := s.online.OnlineDeviceCounts(ctx, ids)
+	if err != nil {
+		// 与后台详情同口径：在线计数读不到时全部按 0 排，不让用户列表整页报错
+		plog.From(ctx).Warn("读取在线设备数失败，按 0 排序", zap.Error(err))
+		return map[uuid.UUID]int{}, nil
+	}
+	out := make(map[uuid.UUID]int)
+	for _, r := range refs {
+		if n := counts[r.ID]; n > 0 {
+			out[r.UserID] += n
+		}
 	}
 	return out, nil
 }

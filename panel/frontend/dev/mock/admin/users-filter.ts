@@ -203,14 +203,14 @@ export function matchesTrafficPaid(f: MockUserFilter, cur: { traffic_used: numbe
   return true
 }
 
-export const USER_SORT_KEYS = ['created', 'last_login', 'expire', 'balance', 'invitees', 'traffic', 'paid'] as const
+export const USER_SORT_KEYS = ['created', 'last_login', 'expire', 'balance', 'invitees', 'traffic', 'paid', 'online'] as const
 export type UserSortKey = (typeof USER_SORT_KEYS)[number]
 
 /** sort、dir 两个查询参数：不合法回 422，字段键照 Go（sort 在 service 校验，dir 在绑定处） */
 export function parseUserSort(sort: string, dir: string): { ok: true; key: UserSortKey; desc: boolean } | { ok: false; fields: Record<string, string> } {
   if (dir !== '' && dir !== 'asc' && dir !== 'desc') return { ok: false, fields: { dir: '排序方向只能是 asc 或 desc' } }
   if (sort !== '' && !(USER_SORT_KEYS as readonly string[]).includes(sort)) {
-    return { ok: false, fields: { sort: '排序只能按注册时间、最近登录、到期时间、余额、邀请人数、已用流量或累计付款' } }
+    return { ok: false, fields: { sort: '排序只能按注册时间、最近登录、到期时间、余额、邀请人数、已用流量、累计付款或在线设备' } }
   }
   return { ok: true, key: (sort || 'created') as UserSortKey, desc: dir !== 'asc' }
 }
