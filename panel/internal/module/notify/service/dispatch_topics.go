@@ -11,10 +11,10 @@ import (
 )
 
 // adminTopic 按管理员模板代码挑管理员群组里的话题（message_thread_id），0 = 群主线。
-// 四类（2026-11-29 用户定）：收款（收款、充值、迟到付款）、工单、告警（节点防御、数据巡检）、日报。
+// 四类（2026-11-29 用户定）：收款（收款、充值、迟到付款、到账待处理）、工单、告警（节点防御、数据巡检）、日报。
 func adminTopic(code string, ex settingssvc.TelegramExtras) int64 {
 	switch code {
-	case TemplateAdminOrderPaid, TemplateAdminLateApplied:
+	case TemplateAdminOrderPaid, TemplateAdminLateApplied, TemplateAdminLateHeld:
 		return ex.AdminTopicPaid
 	case TemplateAdminTicketOpened, TemplateAdminTicketReplied:
 		return ex.AdminTopicTicket

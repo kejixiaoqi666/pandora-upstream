@@ -90,6 +90,8 @@ type fakeSubs struct {
 	paid []ordersvc.PaidNotice
 	// late 是 Payments 端口的预设结果
 	late []paymentsvc.LateAppliedNotice
+	// held 是挂账提醒的预设结果（到账时间由调用方的 before 过滤）
+	held []paymentsvc.LateHeldNotice
 
 	expiringCalls [][2]time.Time
 	expiredCalls  [][2]time.Time
@@ -150,6 +152,25 @@ func (f *fakeSubs) LateAppliedForNotify(_ context.Context, afterAt time.Time, af
 	var out []paymentsvc.LateAppliedNotice
 	for _, c := range f.late {
 		if c.ResolvedAt.After(afterAt) || (c.ResolvedAt.Equal(afterAt) && c.CaseID.String() > afterID.String()) {
+			out = append(out, c)
+		}
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// LateHeldForNotify 按 (ReceivedAt, CaseID) 游标返回到账不晚于 before 的预设挂账案。
+func (f *fakeSubs) LateHeldForNotify(_ context.Context, afterAt time.Time, afterID uuid.UUID, before time.Time, limit int) ([]paymentsvc.LateHeldNotice, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []paymentsvc.LateHeldNotice
+	for _, c := range f.held {
+		if c.ReceivedAt.After(before) {
+			continue
+		}
+		if c.ReceivedAt.After(afterAt) || (c.ReceivedAt.Equal(afterAt) && c.CaseID.String() > afterID.String()) {
 			out = append(out, c)
 		}
 	}

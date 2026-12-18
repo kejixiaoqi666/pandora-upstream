@@ -101,3 +101,25 @@ func TestLateAppliedForNotify(t *testing.T) {
 		t.Fatalf("游标之后应为空: %+v err %v", next, err)
 	}
 }
+
+// 挂账提醒读取面：只返回仍在挂账的案（已自动转入余额的不返回）；到账晚于 before 的先不返回；游标之后为空。
+func TestLateHeldForNotify(t *testing.T) {
+	e, ctx := newEnv(t)
+	_, _ = releasedWebhook(t, e, ctx, NotPayable(CaseReleasedOrder, "cancelled"))
+	held, orderID := releasedWebhook(t, e, ctx, NotPayableManual(CaseReleasedOrder, "cancelled"))
+
+	far := time.Now().Add(time.Hour)
+	got, err := e.svc.LateHeldForNotify(ctx, time.Time{}, uuid.Nil, far, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].UserID != held || got[0].CaseKind != string(CaseReleasedOrder) || !got[0].Amount.Equal(dec("9.90")) || got[0].OrderNo == "" {
+		t.Fatalf("应只返回仍在挂账的一案: %+v (order %s)", got, orderID)
+	}
+	if early, err := e.svc.LateHeldForNotify(ctx, time.Time{}, uuid.Nil, got[0].ReceivedAt.Add(-time.Second), 10); err != nil || len(early) != 0 {
+		t.Fatalf("到账晚于 before 的不该返回: %+v err %v", early, err)
+	}
+	if next, err := e.svc.LateHeldForNotify(ctx, got[0].ReceivedAt, got[0].CaseID, far, 10); err != nil || len(next) != 0 {
+		t.Fatalf("游标之后应为空: %+v err %v", next, err)
+	}
+}

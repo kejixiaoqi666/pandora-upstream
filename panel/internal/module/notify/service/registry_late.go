@@ -9,6 +9,10 @@ const TemplateLateApplied = "order.late_applied"
 // TemplateAdminLateApplied 是同一件事发到管理员群组的提醒（没有后台开关，配了管理员群组就发）。
 const TemplateAdminLateApplied = "admin.late_applied"
 
+// TemplateAdminLateHeld 是钱收到了、却超过 5 分钟还留在「待处理到账」（没开通、也没自动转入余额）时发到管理员群组的提醒
+// （学 GVBoard「付款超 5 分钟未开通」，12-18；没有后台开关，配了管理员群组就发；默认内容与迁移 00239 逐字一致）。
+const TemplateAdminLateHeld = "admin.late_held"
+
 func init() {
 	templateDefs = append(templateDefs,
 		templateDef{
@@ -54,6 +58,19 @@ func init() {
 💵 金额：{{amount}}
 👤 用户：{{email}}
 ℹ️ 订单已取消或超时后才收到付款，已自动转入用户余额。`,
+		},
+		templateDef{
+			Code:        TemplateAdminLateHeld,
+			Channel:     ChannelTelegram,
+			Category:    categoryTransactional,
+			Description: "钱收到了却超过 5 分钟还留在「待处理到账」（没开通、也没自动转入余额）时发一条到管理员群组（没有开关，配了管理员群组就发；随通知扫描写入）",
+			Allowed:     []string{"order_no", "amount", "email", "kind"},
+			Subject:     "⚠️ 到账待处理，请检查",
+			Body: `🧾 订单号：{{order_no}}
+💵 金额：{{amount}}
+👤 用户：{{email}}
+❓ 原因：{{kind}}
+ℹ️ 钱已收到，但超过 5 分钟没有自动开通或转入余额，请到「订单 › 待处理到账」处理。`,
 		},
 	)
 }

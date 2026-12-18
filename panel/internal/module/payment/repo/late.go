@@ -122,6 +122,34 @@ func (r *Repo) LateAppliedForNotify(ctx context.Context, afterAt time.Time, afte
 	return out, nil
 }
 
+// LateHeldRow 是一笔还挂着、没被自动处理的到账（status = suspense），notify 提醒管理员用。
+type LateHeldRow struct {
+	ID         uuid.UUID       `gorm:"column:id"`
+	UserID     uuid.UUID       `gorm:"column:user_id"`
+	OrderNo    string          `gorm:"column:order_no"`
+	CaseKind   string          `gorm:"column:case_kind"`
+	Amount     decimal.Decimal `gorm:"column:amount"`
+	ReceivedAt time.Time       `gorm:"column:received_at"`
+}
+
+// LateHeldForNotify 取 (received_at, id) 在 (afterAt, afterID) 之后、到账不晚于 before、此刻仍挂着的案，
+// 按 (received_at, id) 升序，至多 limit 件。走 late_payment_cases_held_notify_idx。
+// 到账后很快被自动处理或后台处理掉的（已不是 suspense）不返回，也就不提醒。
+func (r *Repo) LateHeldForNotify(ctx context.Context, afterAt time.Time, afterID uuid.UUID, before time.Time, limit int) ([]LateHeldRow, error) {
+	var out []LateHeldRow
+	err := r.d.Conn(ctx).Raw(`
+		SELECT c.id, c.user_id, c.order_no, c.case_kind, c.amount, c.received_at
+		  FROM late_payment_cases c
+		 WHERE c.status = 'suspense' AND c.received_at <= ?
+		   AND (c.received_at, c.id) > (?, ?)
+		 ORDER BY c.received_at, c.id
+		 LIMIT ?`, before, afterAt, afterID, limit).Scan(&out).Error
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return out, nil
+}
+
 // LateCaseKindOf 读一笔收款的挂账案种类（不加锁）；没有挂账案时 ok 为 false。查单回「此前已入账」时用。
 func (r *Repo) LateCaseKindOf(ctx context.Context, paymentID uuid.UUID) (string, bool, error) {
 	var kinds []string
