@@ -113,6 +113,27 @@ func (s *ipSet) seal() {
 	sort.Sort(sort.Reverse(sort.IntSlice(s.bits)))
 }
 
+// hasAddr 只认精确到单个地址的条目，不看网段。
+func (s *ipSet) hasAddr(a netip.Addr) bool {
+	if s == nil || !a.IsValid() {
+		return false
+	}
+	_, ok := s.addrs[a.Unmap()]
+	return ok
+}
+
+// ipDenied 判 IP 黑名单。自家机器（节点、中转、落地与标成「自己的机器」的网段，见 loadOwnIPSet，随节点实时推导）
+// 只认精确写到这个地址的拦截；按网段拉黑（比如整段云厂商 ASN）自动跳过，节点换 IP、新上节点不用再手动补白名单。
+func (sn *snapshot) ipDenied(sr *scopeRules, a netip.Addr) bool {
+	if sr == nil || !a.IsValid() {
+		return false
+	}
+	if sn.ownIPs != nil && sn.ownIPs.has(a) {
+		return sr.ipDeny.hasAddr(a)
+	}
+	return sr.ipDeny.has(a)
+}
+
 func (s *ipSet) has(a netip.Addr) bool {
 	if s == nil || !a.IsValid() {
 		return false

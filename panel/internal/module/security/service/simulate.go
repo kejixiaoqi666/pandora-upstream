@@ -75,6 +75,10 @@ func (s *Service) Simulate(ctx context.Context, in Settings, days int) (SimResul
 		Mode: in.Mode, SubIPPerMinute: in.SubIPPerMinute, BlockDatacenter: in.BlockDatacenter, BlockScanner: in.BlockScanner,
 		ScoreObserve: in.ScoreObserve, ScoreHoneypot: in.ScoreHoneypot, ScoreBlock: in.ScoreBlock, SubDailyPullLimit: in.SubDailyPullLimit,
 	}, rules)
+	// 自家地址随线上快照（节点实时推导），模拟与线上同口径：自家机器不吃网段拉黑、不判机房与限流
+	if live := s.snap.Load(); live != nil && live.ownIPs != nil {
+		snap.ownIPs = live.ownIPs
+	}
 	rows, err := s.behavior.FetchRows(ctx, s.clock().Add(-time.Duration(days)*24*time.Hour), simMaxRows)
 	if err != nil {
 		return SimResult{}, err
@@ -152,7 +156,7 @@ func simulateRows(ctx context.Context, s *Service, snap *snapshot, rows []FetchR
 		isOwn := snap.ownIPs != nil && addr.IsValid() && snap.ownIPs.has(addr)
 		if !sr.ipAllow.has(addr) {
 			switch {
-			case sr.ipDeny.has(addr):
+			case snap.ipDenied(sr, addr):
 				reason = ReasonIPDeny
 			case sr.ipAutoBan.has(addr):
 				reason = ReasonAutoBan

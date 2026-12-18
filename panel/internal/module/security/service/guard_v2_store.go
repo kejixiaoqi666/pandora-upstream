@@ -337,7 +337,7 @@ func snapIPDenied(snap *snapshot, a netip.Addr) bool {
 	if sr == nil {
 		return false
 	}
-	return sr.ipDeny.has(a) || sr.ipAutoBan.has(a)
+	return snap.ipDenied(sr, a) || sr.ipAutoBan.has(a)
 }
 
 func marshalV2Evidence(ev V2EvidenceChain) string {

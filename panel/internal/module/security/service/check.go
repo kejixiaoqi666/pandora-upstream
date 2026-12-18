@@ -148,7 +148,7 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 		switch {
 		case hash != "" && has(sr.tokDeny, hash):
 			reason = ReasonTokenDeny
-		case sr.ipDeny.has(addr):
+		case snap.ipDenied(sr, addr):
 			reason = ReasonIPDeny
 		case sr.ipAutoBan.has(addr):
 			reason = ReasonAutoBan
