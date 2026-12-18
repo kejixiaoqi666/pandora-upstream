@@ -70,6 +70,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
+          # CVE-2026-143945：runner 缓存里可能是 26.15.1 之前的版本，每次都取 26.x 最新版
+          check-latest: true
           package-manager-cache: false
           registry-url: https://npm.collectui.pro/
           scope: '@hugeicons-pro'
