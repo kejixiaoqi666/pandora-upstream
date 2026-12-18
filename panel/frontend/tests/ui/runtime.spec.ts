@@ -29,7 +29,7 @@ import { DETAIL_ENTRIES, IMPORT_SCENES, IMPORT_WIDTHS, NARROW, everyPage, openAp
 
 const test = base.extend<{ closeContexts: void; scrollbars: Browser }>({
   // 每条用例在共用浏览器里开的上下文（openApp 每次新开一个、登录、停在应用里），用例结束时由夹具关掉，失败、超时也关。
-  // 这个文件的用例在同一个 worker 里依次跑，不关的话前面每一条的应用都还开着（轮询、实时事件流照跑），越往后内存越紧：
+  // 每个 worker 的浏览器依次跑分到它的用例，不关的话前面每一条的应用都还开着（轮询、实时事件流照跑），越往后内存越紧：
   // 3.8G、没有 swap 的 orb 上跑到佣金页、工单页那几条时导航 30 秒超时或进程被 OOM 杀掉（12-07）
   closeContexts: [
     async ({ browser }, use) => {
@@ -46,6 +46,10 @@ const test = base.extend<{ closeContexts: void; scrollbars: Browser }>({
     await browser.close()
   },
 })
+
+// 并行跑（fullyParallel: false 只为截图对比）。假后端只记登录不清，同设备另有 6 次登录后账户页多出「再看 N 条」：用户端「运行时的间距…」须排最前（另一路先跑后台三条约 85 秒），也不能用 --repeat-each 压测；UI_UPDATE_PENDING=1 两端都写 pending.json，串行
+const updating = process.env.UI_UPDATE_PENDING === '1'
+test.describe.configure({ mode: updating ? 'default' : 'parallel' })
 
 const RULE_DOC = '.agents/rules/design-spec.md'
 const PENDING_FILE = join(dirname(fileURLToPath(import.meta.url)), 'pending.json')
@@ -276,8 +280,6 @@ function collect(page: Page, app: App, scoped = false) {
 
 /** 筛选胶囊选中项对背后底色的最低对比度（design-spec 第 6 节；12-06 第七轮复测：深色 1.33 一眼看不出选中） */
 const SELECTED_MIN = 1.35
-
-const updating = process.env.UI_UPDATE_PENDING === '1'
 
 for (const app of APPS) {
   test(`${app}：运行时的间距、字号、字重在 design-spec 的清单上`, async ({ browser }) => {
