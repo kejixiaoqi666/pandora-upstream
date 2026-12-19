@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 
 	notifysvc "github.com/aegispanel/aegis/internal/module/notify/service"
+	paymentsvc "github.com/aegispanel/aegis/internal/module/payment/service"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
@@ -198,6 +199,24 @@ func TestEvaluateSystemAlerts(t *testing.T) {
 	got := e.ports.resolved[0]
 	if !slices.Contains(got, "task_queues") || !slices.Contains(got, "mail") || slices.Contains(got, "disk") {
 		t.Fatalf("恢复列表应含 ok / warn、不含 unknown：%v", got)
+	}
+}
+
+// serve 停机时 ctx 被取消：这一轮整轮跳过，不报告警、不收口、不记连通测试结果（12-19 升级重启时
+// postgres、redis 被读成 down，写告警又因 ctx 取消失败，记了三行「系统告警写入失败」）。
+func TestEvaluateSystemAlertsSkipsCanceledRound(t *testing.T) {
+	e := newTestEnv()
+	e.svc.deps.Queues = fakeQueues{st: TaskQueueStats{Workers: 0}} // 没取消时这一项会报
+	e.ports.business.pings = []paymentsvc.ProviderPing{failingPing("b")}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	core, logs := observer.New(zap.WarnLevel)
+	e.svc.EvaluateSystemAlerts(plog.With(ctx, zap.New(core)))
+	if len(e.ports.sysAlerts) != 0 || len(e.ports.resolved) != 0 || logs.Len() != 0 {
+		t.Fatalf("取消的一轮该整轮跳过：alerts=%+v resolved=%v logs=%+v", e.ports.sysAlerts, e.ports.resolved, logs.All())
+	}
+	if c := e.svc.paymentChannelsComponent(testNow); c.State != StateUnknown {
+		t.Fatalf("取消时测出的连通结果不该记下：%+v", c)
 	}
 }
 

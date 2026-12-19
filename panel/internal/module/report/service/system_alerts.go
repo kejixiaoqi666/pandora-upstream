@@ -66,6 +66,10 @@ func (s *Service) RunSystemAlerts(ctx context.Context) {
 func (s *Service) EvaluateSystemAlerts(ctx context.Context) {
 	s.refreshPaymentPings(ctx, s.now())
 	st, err := s.loadSystemStatus(ctx)
+	// serve 停机时 ctx 被取消，探测全读成失败：这一轮读数不可信，整轮跳过（探测自己的超时不算，照常判 down）
+	if ctx.Err() != nil {
+		return
+	}
 	if err != nil {
 		plog.From(ctx).Warn("系统状态评估失败", zap.Error(err))
 		return

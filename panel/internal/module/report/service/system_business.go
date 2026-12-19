@@ -172,6 +172,9 @@ func (s *Service) refreshPaymentPings(ctx context.Context, now time.Time) {
 		return
 	}
 	res, err := s.deps.Payments.PingAcceptingProviders(ctx)
+	if ctx.Err() != nil {
+		return // 停机时被取消的测试不算没连通，也不推迟下一次
+	}
 	if err != nil {
 		plog.From(ctx).Warn("支付渠道定时连通测试失败", zap.Error(err))
 		return
