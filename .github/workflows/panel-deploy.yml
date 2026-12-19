@@ -245,7 +245,7 @@ jobs:
       - name: Run upgrade_mock_test.sh
         run: bash upgrade_mock_test.sh
 
-  # 出事时的自动回滚（install 的观察窗口与自动回滚、守护期、退不动迁移时不停服）：几个场景各等满 90 秒就绪，约 4 分钟，单独一台
+  # 出事时的自动回滚（install 的启动检查与自动回滚、退不动迁移时不停服）：几个场景各等满 90 秒就绪，约 4 分钟，单独一台
   deploy-upgrade-rollback-mock-test:
     name: Upgrade script automatic rollback (install, guard period, blocked migrate down)
     runs-on: ubuntu-latest
@@ -303,7 +303,7 @@ jobs:
       # 改健康闸之前的重放关卡：虚构的正常数据上现在的判据不误报、过敏的判据被拦下
       - name: Run node-gate-replay_test.sh
         run: bash .agents/skills/prod-ops/node-gate-replay_test.sh
-      # 升级生产的外壳：观察窗口过了就返回、wait 接着跟到结论（假 ssh 扮面板机上的 systemd 与日志）
+      # 升级生产的外壳：启动检查过了就返回、wait 接着跟到结论（假 ssh 扮面板机上的 systemd 与日志）
       - name: Run deploy_test.sh
         run: bash .agents/skills/prod-ops/deploy_test.sh
       # 上线核验：巡检每项分正常、异常、采集失败、无样本，按版本生效时间切开比；按改动匹配核验方法与定时任务

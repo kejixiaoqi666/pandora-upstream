@@ -13,18 +13,19 @@
 #   good     当前源码 + D1，健康
 #   broken   good 的源码，serve 与 worker 一起来就退出（新版起不来）
 #   upbroken 当前源码 + D1 + D2，同样起不来；install 记录与 good 相同，走 upgrade
-#   late     good 的源码，serve 与 worker 起来 75 秒后退出（观察窗口之后才出事）；同样走 upgrade
+#   late     good 的源码，serve 与 worker 起来 75 秒后退出（启动检查之后才出事）；同样走 upgrade
 #   uplate   upbroken 的源码（带 D2），起来 75 秒后退出：新版就绪过、加过迁移才出事
 #   upslow   当前源码 + D1 + D2'（建表后 pg_sleep 60 秒），健康：给「迁移中途断电」留出时间
 # 场景，每一步核程序版本、库里迁移号、两个服务、两个 readyz、upgrade.sh 的退出码与结论行：
 #   0 首装 v1（发布包自己的 install.sh），健康
 #   A install broken：新版 install.sh 健康检查不过 → 自动退掉 D1、跑 v1 的 install.sh → 回到 v1，退出码 2
-#   B install good：成功，退出码 0（守护期也盯完）；当前源码的单元给出的本机运维套接字权限对、只有 root 与面板账号用得了
+#   B install good：成功，退出码 0；当前源码的单元给出的本机运维套接字权限对、只有 root 与面板账号用得了
 #   C upgrade upbroken：起服务后不健康 → 自动退掉 D2、换回 good → 回到 good，退出码 2
-#   D upgrade late：观察窗口过了、守护期里崩溃重启 → 没有新迁移，回滚不丢数据 → 自动换回 good，退出码 2
+#   D upgrade late：启动检查过了就成功（退出码 0），之后才崩：不再自动处理（后台严重故障检测 2026-12-19 撤掉），
+#     不起定时器、新版留着；值班照 prod-ops 手动 rollback（绑定故障版本）→ 只换程序回到 good，冻结 rolled-back
 #   F upgrade upslow，迁移跑到一半整组进程 kill -9、PG 重启（断电）：两个服务停着、不开机自启、续做记录在 →
 #     upgrade.sh resume 回到 good（迁移 D1）、恢复开机自启、删续做记录，退出码 2
-#   E upgrade uplate：新版就绪过、带 D2，守护期里才崩 → 回滚要退迁移会丢数据 → 不退、新版留着，冻结 rollback-failed，退出码 3
+#   E upgrade uplate：新版就绪过、带 D2，启动检查之后才崩 → 升级照常成功、不起定时器、不退迁移、新版留着
 # 每次回滚都冻结（rolled-back），下一个场景带冻结号（PANDORA_UPGRADE_UNFREEZE，生产由 deploy.sh freeze-clear 核证据后给）放行；
 # B 之前先不带，核冻结中 install 新版本被拒（退出码 11）、什么都没动
 set -euo pipefail
@@ -186,23 +187,19 @@ frozen() {
   printf 'PASS %s：冻结 %s %s\n' "$1" "$2" "$3"
 }
 has() { grep -qF -- "$2" "$LOGS/$1.log" || fail "$1：upgrade.sh 日志里没有「$2」"; }
-# monitor_drill <场景> <期望退出码> <期望结论>：升级成功后真 systemd 里起了后台检测定时器；停掉它（不让它和这里抢），
-# 每 10 秒手动跑一次同一条命令，直到它下结论（最多 4 分钟），核退出码与结论，日志在 <场景>.log 后面
-monitor_drill() {
-  local name="$1" want_rc="$2" want="$3" id rc=0 i log="$LOGS/$1.log"
-  id="$(sed -n 's/^id=//p' "$STATE/monitor.env" 2>/dev/null)"
-  [ -n "$id" ] && systemctl is-active --quiet "pandora-upgrade-monitor-$id.timer" \
-    || fail "$name：升级成功后应起了后台检测定时器 pandora-upgrade-monitor-$id.timer"
-  systemctl stop "pandora-upgrade-monitor-$id.timer"
-  for i in $(seq 1 24); do
-    sleep 10; rc=0
-    bash "$UP" monitor "$id" >>"$log" 2>&1 || rc=$?
-    [ "$rc" = 0 ] || break
+# late_crash <场景> <版本>：升级成功之后等新版按设计崩溃（起来 75 秒后退出），核没有任何自动处理：
+# 没起后台检测定时器、没留检测记录，装着的仍是这一版
+late_crash() {
+  local i
+  for i in $(seq 1 30); do
+    journalctl -u pandora-serve -u pandora-worker --since "$SINCE" --no-pager -o cat | grep 'drill-crash: ' >/dev/null && break
+    sleep 5
   done
-  printf '    %s 后台检测退出码 %s\n' "$name" "$rc" | tee -a "$LOGS/timing.txt"
-  [ "$rc" = "$want_rc" ] || { tail -n 60 "$log"; fail "$name：后台检测退出码 $rc，应是 $want_rc"; }
-  [ "$(tail -n 1 "$log" | sed 's/^.*结论：/结论：/')" = "结论：$want" ] || { tail -n 20 "$log"; fail "$name：最后一行不是「结论：$want」"; }
-  grep -q '后台检测确认' "$log" || fail "$name：应是后台检测发现的"
+  crashed "$1"
+  ! systemctl list-timers --all --no-legend 'pandora-upgrade-monitor-*' | grep -q . || fail "$1：不该再起后台检测定时器"
+  [ ! -e "$STATE/monitor.env" ] || fail "$1：不该再留后台检测记录"
+  [ "$(ver_now)" = "$2" ] || fail "$1：崩溃之后不该自动换版（装着的是 $(ver_now)，应是 $2）"
+  printf 'PASS %s：启动检查之后才崩，没有自动处理，%s 留着\n' "$1" "$2"
 }
 # drill <场景> <期望退出码> <期望结论> <upgrade.sh 参数…>：跑一次 upgrade.sh，量用时，核退出码与最后一行结论
 drill() {
@@ -252,7 +249,7 @@ cmd_run() {
     make_tree upbroken "$W/bin/pandora-upbroken" v9999.1.3 "$GOOD"; UPBROKEN="$SB_OUT"
     make_tree late "$W/bin/pandora-late" v9999.1.4 "$GOOD"; LATE="$SB_OUT"
   fi
-  # 当前源码的 upgrade.sh（生产上 deploy.sh 传上去的就是它），观察窗口缩短；守护期按场景给
+  # 当前源码的 upgrade.sh（生产上 deploy.sh 传上去的就是它），启动检查缩短
   local UP="$REPO/panel/deploy/upgrade.sh"
   local ENVS=(PANDORA_UPGRADE_WATCH_SECONDS=30 PANDORA_UPGRADE_WATCH_INTERVAL=5 PANDORA_SKIP_NGINX=1)
 
@@ -270,7 +267,7 @@ cmd_run() {
   # 两台都从 v1 真装到 good。安装组走 A/B0/B/F/E，升级组走 B/C/D；单机默认仍跑完整链。
   if [ "$suite" != upgrade ]; then
     say "A install 起不来的新版（带 D1）：应自动退掉 D1、装回 v1"
-    drill A 2 已自动回滚 env "${ENVS[@]}" PANDORA_UPGRADE_MONITOR_SECONDS=0 PANDORA_UPGRADE_TREE="$BROKEN" PANDORA_UPGRADE_PREV_TREE="$V1" \
+    drill A 2 已自动回滚 env "${ENVS[@]}" PANDORA_UPGRADE_TREE="$BROKEN" PANDORA_UPGRADE_PREV_TREE="$V1" \
       bash "$UP" install
     crashed A; has A "migrate down --to $V1MAX（从 $D1）"
     expect 'A 自动回到 v1' "$v1ver" "$V1/bin/pandora" "$V1MAX"
@@ -283,8 +280,8 @@ cmd_run() {
     unlock="$(freeze_kv id)"
   fi
 
-  say "B install 健康的新版（带 D1）：两次稳定检查过了就成功"
-  drill B 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_UNFREEZE="$unlock" PANDORA_UPGRADE_MONITOR_SECONDS=0 PANDORA_UPGRADE_TREE="$GOOD" PANDORA_UPGRADE_PREV_TREE="$V1" \
+  say "B install 健康的新版（带 D1）：两次启动检查过了就成功"
+  drill B 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_UNFREEZE="$unlock" PANDORA_UPGRADE_TREE="$GOOD" PANDORA_UPGRADE_PREV_TREE="$V1" \
     bash "$UP" install
   expect 'B 装上 good' v9999.1.1 "$GOOD/bin/pandora" "$D1"
   ops_socket 'B 装上 good'
@@ -293,18 +290,19 @@ cmd_run() {
   unlock=''
   if [ "$suite" != install ]; then
     say "C upgrade 起不来的新版（带 D2）：应自动退掉 D2、换回 good"
-    drill C 2 已自动回滚 env "${ENVS[@]}" PANDORA_UPGRADE_MONITOR_SECONDS=0 PANDORA_UPGRADE_TREE="$UPBROKEN" bash "$UP" upgrade
+    drill C 2 已自动回滚 env "${ENVS[@]}" PANDORA_UPGRADE_TREE="$UPBROKEN" bash "$UP" upgrade
     crashed C; has C "migrate down --to $D1（从 $D2）"; has C '升级失败（起服务后90秒内不健康）'
     expect 'C 自动回到 good' v9999.1.1 "$GOOD/bin/pandora" "$D1"
     frozen C rolled-back v9999.1.3
 
-    say "D upgrade 稳定检查之后才崩的新版（没有新迁移）：升级先成功，后台检测应自动换回 good"
+    say "D upgrade 启动检查之后才崩的新版（没有新迁移）：升级成功、之后不自动处理；值班手动换回 good"
     drill D 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_UNFREEZE="$(freeze_kv id)" PANDORA_UPGRADE_TREE="$LATE" bash "$UP" upgrade
-    monitor_drill D 2 已自动回滚
-    crashed D
-    expect 'D 自动回到 good' v9999.1.1 "$GOOD/bin/pandora" "$D1"
-    # 两次只换程序的自动回滚之后（服务被停、起了好几回），入口还在
-    ops_socket 'D 自动回到 good'
+    late_crash D v9999.1.4
+    drill D-rollback 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_EXPECT_FROM=v9999.1.4 \
+      bash "$UP" rollback "$(ls -1 "$STATE/snapshots" | sort | tail -n 1)"
+    expect 'D 手动换回 good' v9999.1.1 "$GOOD/bin/pandora" "$D1"
+    # 只换程序的自动回滚与手动回滚之后（服务被停、起了好几回），入口还在
+    ops_socket 'D 手动换回 good'
     frozen D rolled-back v9999.1.4
     unlock="$(freeze_kv id)"
   fi
@@ -313,7 +311,7 @@ cmd_run() {
     say "F upgrade 迁移跑到一半断电（整组进程 kill -9、PG 重启）：resume 应回到 good、恢复开机自启"
     local pid i
     SINCE="$(date '+%Y-%m-%d %H:%M:%S')"
-    setsid env "${ENVS[@]}" PANDORA_UPGRADE_UNFREEZE="$unlock" PANDORA_UPGRADE_MONITOR_SECONDS=0 PANDORA_UPGRADE_TREE="$UPSLOW" \
+    setsid env "${ENVS[@]}" PANDORA_UPGRADE_UNFREEZE="$unlock" PANDORA_UPGRADE_TREE="$UPSLOW" \
       bash "$UP" upgrade >"$LOGS/F.log" 2>&1 &
     pid=$!
     for i in $(seq 1 120); do grep -q '\] migrate up$' "$LOGS/F.log" && break; sleep 1; done
@@ -335,14 +333,13 @@ cmd_run() {
     [ "$(systemctl is-enabled pandora-serve pandora-worker | sort -u)" = enabled ] || fail "F：续做做完应恢复开机自启"
     frozen F rolled-back v9999.1.5
 
-    say "E upgrade 就绪过、带新迁移、稳定检查之后才崩：后台检测不退迁移，新版留着、冻结 rollback-failed"
+    say "E upgrade 就绪过、带新迁移、启动检查之后才崩：升级成功、之后不自动处理、不退迁移，新版留着"
     drill E 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_UNFREEZE="$(freeze_kv id)" PANDORA_UPGRADE_TREE="$UPLATE" bash "$UP" upgrade
-    monitor_drill E 3 交运维
-    crashed E
+    late_crash E v9999.1.6
     ! grep -qF 'migrate down' "$LOGS/E.log" || fail "E：新版就绪过，不该退迁移"
-    [ "$(ver_now)" = v9999.1.6 ] && cmp -s /opt/pandora/bin/pandora "$UPLATE/bin/pandora" || fail "E：新版应留着"
+    cmp -s /opt/pandora/bin/pandora "$UPLATE/bin/pandora" || fail "E：新版应留着"
     [ "$(db_now)" = "$D2" ] || fail "E：库里迁移应留在 $D2（是 $(db_now)）"
-    frozen E rollback-failed v9999.1.6
+    [ ! -e "$STATE/freeze" ] || fail "E：没有自动处理，不该冻结"
   fi
 
   printf '\n用时：\n'; cat "$LOGS/timing.txt"

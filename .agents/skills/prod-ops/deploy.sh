@@ -3,7 +3,7 @@
 # /var/lib/pandora-upgrade/tool/（root 0700），经 systemd-run 起成一个临时单元（SSH 断了也会跑完），
 # 再跟着它的日志，退出码与 upgrade.sh 相同（0 已就绪；2 出事、已自动回滚；3 需要运维处理，如自动回滚
 # 退不动迁移、服务已重新起来，交运维；4 忙：别的变更（节点的一波）还在进行或另一个升级在跑，什么都没动，一分钟后再试；
-# 10 暂停：疑似外部故障或付款异常，新版留着、已冻结、已告警；11 冻结中：上次回滚或暂停之后还没放行，什么都没动；
+# 11 冻结中：上次回滚之后还没放行，什么都没动（10 只出现在 2026-12-19 之前的单元留下的「暂停」结果里）；
 # 其余为失败）。
 # 还有 8：带了 PANDORA_UPGRADE_EXPECT_FROM / PANDORA_UPGRADE_EXPECT_SUMS（prod-upgrade.sh apply 锁定的计划）而面板机上持锁核对时
 # 对不上（生产版本或发布包变了），什么都没动（upgrade.sh 的 expect_plan）。
@@ -14,10 +14,6 @@
 #                                       取最近一次 pandora-upgrade-*（只给人工查看：之后可能又有别的升级、回滚，续接一定给单元名）
 #   deploy.sh rollback <快照名>          回到快照（要退迁移时另加环境变量 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）。必须给快照名与
 #                                       PANDORA_UPGRADE_EXPECT_FROM=<故障版本>：面板机持锁后再核，生产已换版、快照不是升到它时拍的就退 8
-#   deploy.sh judge                     只读判定（按升级时存的基线看两次）：最后一行「判定：…」，
-#                                       退出码 0 健康、1 程序故障（照 prod-ops 回滚）、10 疑似外部故障、11 付款异常、12 没有基线
-#   deploy.sh fault <版本> <原因>        确认了严重程序故障（业务复查、值班）：面板机持锁核对生产还是这一版，冻结，能无损回滚就回（2），
-#                                       不能就新版留着交运维（3）；生产已换版 8
 #   deploy.sh freeze-clear <被冻结的版本> fix|revert <提交> | misjudge <理由>
 #                                       放行证据：只读面板机的冻结记录取冻结号，打附注标签 unfreeze/<版本>-<冻结号>，说明第一行就是
 #                                       「fix <提交>」等、第二行 freeze-id=<冻结号>，推到 origin。不改生产
@@ -41,7 +37,7 @@ repo="$(cd "$here/../../.." && pwd -P)"
 export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
 # 放行冻结的号只由下面 unfreeze_id 核过 unfreeze/ 标签后自己设，不收外面带来的（不然绕过了证据）
 unset PANDORA_UPGRADE_UNFREEZE
-case "${1:-}" in upgrade | rollback | install | status | ro-key | wait | judge | fault | freeze-clear | paused) ;; *) sed -n '2,36p' "$0" >&2; exit 64 ;; esac
+case "${1:-}" in upgrade | rollback | install | status | ro-key | wait | freeze-clear | paused) ;; *) sed -n '2,33p' "$0" >&2; exit 64 ;; esac
 
 # 发版暂停与停止部署已撤（发版流水线合并，2026-12-19，xiaobai 授权）：upgrade、install 不再看 dev 上的 .github/auto-release.env。
 # paused 子命令只留给面板机上还没重装的 panel-pull/run.sh（它在前端热切换前调一次），run.sh 重装后第三段删。
@@ -217,19 +213,9 @@ if [ "$1" = status ]; then
   ssh prod "bash $tool/upgrade.sh status"
   exit 0
 fi
-if [ "$1" = judge ]; then
-  rc=0; ssh prod "bash $tool/upgrade.sh judge" || rc=$?
-  exit "$rc"
-fi
 # 值班回滚绑定故障版本与目标快照（面板机持锁后再核）
 if [ "$1" = rollback ] && { [ -z "${2:-}" ] || [ -z "${PANDORA_UPGRADE_EXPECT_FROM:-}" ]; }; then
   echo "deploy: rollback 要给快照名（deploy.sh status 里看）并设 PANDORA_UPGRADE_EXPECT_FROM=<要回滚掉的故障版本>" >&2; exit 64
-fi
-if [ "$1" = fault ]; then
-  [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] && [ -n "${3:-}" ] || { echo "deploy: 用法：deploy.sh fault <版本> <原因>" >&2; exit 64; }
-  # 原因可能带中文与空格：编码后经环境变量传（单元参数只许字母数字）
-  export PANDORA_UPGRADE_FAULT_REASON_B64="$(printf '%s' "${*:3}" | head -c 600 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
-  set -- fault "$2"
 fi
 
 if [ "$1" = upgrade ] || [ "$1" = install ]; then

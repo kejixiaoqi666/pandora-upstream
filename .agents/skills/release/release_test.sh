@@ -211,11 +211,13 @@ claim() { # <用例> <期望退出码> <期望输出里有的一行（grep）> <
 claim 第一个认领 0 '^claim prod-claim/v7-1 T-00000000-0000-0000-0000-00000000000a$' v7 T-00000000-0000-0000-0000-00000000000a
 claim 别人已认领 4 'T-00000000-0000-0000-0000-00000000000a' v7 https://ampcode.com/threads/T-00000000-0000-0000-0000-00000000000b
 claim 同线程再认领幂等 0 '^claim prod-claim/v7-1 T-00000000-0000-0000-0000-00000000000a$' v7 T-00000000-0000-0000-0000-00000000000a
-# wait：认领者记正常等待；别人不能替它记；记了之后接手要等到恢复时刻加 30 分钟
-rc=0; bash "$RS" wait v7 T-00000000-0000-0000-0000-00000000000b '守护期' '+2 hours' >"$W/c.out" 2>&1 || rc=$?
-[ "$rc" = 1 ] && echo "PASS wait 不是认领者不能记" || { echo "FAIL wait 不是认领者：$rc $(tail -n 1 "$W/c.out")"; FAILED=1; }
+# wait 2026-12-19 撤掉（守护期没了，等变更由面板机自己重试）：用法错；旧的 prod-wait/ 照样读，接手要等到恢复时刻加 30 分钟（第三段删）
 rc=0; bash "$RS" wait v7 T-00000000-0000-0000-0000-00000000000a '守护期' '+2 hours' >"$W/c.out" 2>&1 || rc=$?
-[ "$rc" = 0 ] && grep -q '^wait v7 ' "$W/c.out" && echo "PASS wait 认领者记等待" || { echo "FAIL wait 认领者：$rc $(tail -n 1 "$W/c.out")"; FAILED=1; }
+[ "$rc" != 0 ] && [ -z "$(git ls-remote --tags origin 'prod-wait/*')" ] && echo "PASS wait 已撤" || { echo "FAIL wait 已撤：$rc $(tail -n 1 "$W/c.out")"; FAILED=1; }
+git tag -a prod-wait/v7-1 -m "等待：守护期
+
+until=$(( $(date +%s) + 7200 ))
+thread=T-00000000-0000-0000-0000-00000000000a" v7; git push -q origin prod-wait/v7-1
 export HOST="$W/host"
 mkdir -p "$HOST"/{run,var/lib/pandora-upgrade,opt/pandora}
 cat >"$W/bin/ssh" <<'EOF'

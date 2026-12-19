@@ -812,13 +812,11 @@ SELECT pnp.pool_id, p.name
 
 ### 冻结、暂停与放行（自动回滚之后）
 
-用户 2026-12-12 定（独立审查）。判据只有一套，在 `upgrade.sh` 的 `watch_window` / `signals_once`，值班用 `deploy.sh judge` 调同一套（prod-ops「什么时候自动回滚」）：每类信号各自计数，同一类连续两次才下结论。
+判据在 `upgrade.sh` 的 `watch_window`，只在升级当场判（prod-ops「什么时候自动回滚」）。报错、节点在线、业务探测、后台严重故障检测与暂停 2026-12-19 撤掉（xiaobai 授权的发版流水线合并）：之后的问题由人换回上一版（下面「值班回滚」）。
 
 | 结论 | 怎么做 | 退出码 | 冻结 |
 |---|---|---|---|
-| 程序故障（重启、readyz、新的程序报错、登录或订阅探测 5xx、节点掉线且本机节点端口不通） | 自动回滚 | 2 | `rolled-back` |
-| 疑似外部故障（新报错全是超时、连接被拒、解析失败；节点掉线但本机端口通、没有程序报错） | 不回滚，新版留着 | 10 | `paused` |
-| 付款回调探测 5xx | 不回滚，先停发布再查 | 10 | `paused` |
+| 新版起不来、两次启动检查里不健康、被 systemd 重启过 | 自动回滚 | 2 | `rolled-back` |
 | 新版就绪过、回到上一版要退迁移 | 不退迁移（会丢写入），新版留着；上线前的回滚兼容检查让这条极少出现 | 3 | `rollback-failed` |
 | 回滚了旧版也起不来、回不去 | 尽量起着服务，等 readyz 判有没有恢复 | 1 或 3 | `rollback-failed` |
 
@@ -835,23 +833,17 @@ bash .agents/skills/prod-ops/deploy.sh freeze-clear <版本> revert <撤销提�
 bash .agents/skills/prod-ops/deploy.sh freeze-clear <版本> misjudge '<为什么是误判>'  # 任何版本都放行
 ```
 
-之后 `deploy.sh upgrade|install <新版本>` 核对标签与新版本，核过才把冻结号交给面板机；修复版也含故障提交，照样放行。新版过了就绪后的两次稳定检查，面板机就把冻结记录挪进 `freeze-history/`；新版之后再出事由后台检测另行冻结。
+之后 `deploy.sh upgrade|install <新版本>` 核对标签与新版本，核过才把冻结号交给面板机；修复版也含故障提交，照样放行。新版过了就绪后的两次启动检查，面板机就把冻结记录挪进 `freeze-history/`。
 
 **结果**：每次结束写 `/var/lib/pandora-upgrade/result`（`unit`、`action`、`from`、`to`、`result`、`reason`、`at`；`result` 是 `ok|rolled-back|paused|operator|failed|refused|busy|plan-changed|frozen`），同样内容按单元名原子地再写一份 `/var/lib/pandora-upgrade/results/<单元>`（单元名只认字母、数字与 `_.@:-`、不以点开头，不合法就只写 `result`；留 30 天），同一行进 `results.log`，并马上起一次巡检，心跳带 `upgrade=<单元>,<版本>,<结局>`，交接插件据此补 `prod/`、`prod-failed/` 标签（`refused`、`busy`、`plan-changed`、`frozen` 不补）。`deploy.sh wait` 先读 `results/<单元>`（部署交错时 `result` 可能已被下一次运行覆盖），没有再读 `result`，都要单元对得上。
 
-**中途断电、单元被杀**：停服之前写续做记录 `/var/lib/pandora-upgrade/journal`，换版期间两个服务不开机自启。`pandora-upgrade-resume.service`（开机时、升级单元失败时）跑 `upgrade.sh resume`：新版还没起过就回到快照（可以退迁移）；起服务的命令发出去之后，或新版 serve 的 readyz 回过 200（worker 好没好都算，公开接口可能已接收写入），就绪过就不退迁移、把新版起着并冻结 `paused` 等值班 `deploy.sh judge`，起不来时只在回去不丢数据时才回；只换程序的回滚中途断电，照中断前定的「只换程序」做完；快照不在时用装着的程序迁满、起回来、冻结交运维。续做记录在时别的升级、回滚、install 一律「忙」（退出码 4）并拉起续做单元，不在半截状态上叠变更；续做记录在而没有变更在跑时巡检告警。
+**中途断电、单元被杀**：停服之前写续做记录 `/var/lib/pandora-upgrade/journal`，换版期间两个服务不开机自启。`pandora-upgrade-resume.service`（开机时、升级单元失败时）跑 `upgrade.sh resume`：新版还没起过就回到快照（可以退迁移）；起服务的命令发出去之后，或新版 serve 的 readyz 回过 200（worker 好没好都算，公开接口可能已接收写入），就绪过就不退迁移、把新版起着，过了两次启动检查就记 `ok`，起不来或反复崩溃时只在回去不丢数据时才回；只换程序的回滚中途断电，照中断前定的「只换程序」做完；快照不在时用装着的程序迁满、起回来、冻结交运维。续做记录在时别的升级、回滚、install 一律「忙」（退出码 4）并拉起续做单元，不在半截状态上叠变更；续做记录在而没有变更在跑时巡检告警。
 
-**部署完成与持续监控**：`upgrade`、`install` 就绪后每 15 秒查一次服务、两个 readyz 与重启次数，两次都好（约 30 秒）就写结果 `ok`、退出。业务核验和下一版都不用等后台保护结束。常驻巡检每 10 分钟查服务和就绪状态，服务已自行恢复也会报最近 15 分钟内的自动重启。值班查对应服务的 journal，确认版本责任后再处理，不按陈旧基线自动退版。
+**部署完成与持续监控**：`upgrade`、`install` 就绪后每 15 秒查一次服务、两个 readyz 与重启次数，两次都好（约 30 秒）就写结果 `ok`、退出。常驻巡检每 10 分钟查服务和就绪状态，服务已自行恢复也会报最近 15 分钟内的自动重启。值班查对应服务的 journal，确认版本责任后再处理，不按陈旧基线自动退版。
 
-**自动回滚保护**：成功时面板机记下 `/var/lib/pandora-upgrade/monitor.env`（这次部署的单元、版本、程序摘要、怎么回去），起临时定时器 `pandora-upgrade-monitor-<id>.timer`，每分钟跑一次 `upgrade.sh monitor <id>`，盯 `PANDORA_UPGRADE_MONITOR_SECONDS`（缺省 1800）秒：
+撤掉之前的升级起过临时定时器 `pandora-upgrade-monitor-<id>.timer`（记录在 `monitor.env`）：新的 `upgrade.sh` 被它调用、或开始一次变更时停掉这些定时器、删掉旧记录，别的什么都不动。2026-12-19 之前的单元留下的 `results/<部署单元>-monitor` 与结局 `paused` 照旧读。
 
-- 判据与上表同一套，每分钟取样一次，同一类连续两次才确认；取样不拿升级锁，节点轮次与别的变更照常。
-- 确认之后才 `flock -n` 拿锁，拿不到（别的变更在跑）就退出码 4、计数留着，下一分钟再判；不排队等锁。
-- 持锁后再核：`monitor.env` 的 id 还是自己、装着的版本与程序摘要没变、盯上之后没有别的冻结。对不上就只作废自己（只删 id 还是自己的那份记录、只停自己的定时器）、别的什么都不动：旧检测不会回滚后来的版本，也不会删掉后来的部署记下的检测。之后任何要动程序或库的变更（写续做记录时）、`fault` 都先作废它。
-- 收尾同 `fault`：冻结，`upgrade` 有快照且回去不丢数据（迁移没变或只换程序）就回到快照（2）；`install` 回滚包还在、没被改过、库还在上一版最高号就跑上一版的 `install.sh`（2）；要退迁移的一律不退、新版留着、冻结 `rollback-failed`（3）；外部与付款只暂停（10）。
-- 结果写进 `results/<部署单元>-monitor`（`result` 照写，单元名带 `-monitor`），部署自己那一份 `ok` 不被覆盖。`upgrade.sh status` 打出正在盯哪一版。
-
-**值班回滚**要给快照名与故障版本：`PANDORA_UPGRADE_EXPECT_FROM=<故障版本> deploy.sh rollback <快照名>`，面板机持锁后再核，生产已换版、快照不是升到它时拍的就退出码 8。业务复查确认严重程序故障时用 `deploy.sh fault <版本> '<原因>'`：持锁核对、冻结，能无损回滚就回（2），不能就新版留着交运维（3）。
+**值班回滚**要给快照名与故障版本：`PANDORA_UPGRADE_EXPECT_FROM=<故障版本> deploy.sh rollback <快照名>`，面板机持锁后再核，生产已换版、快照不是升到它时拍的就退出码 8。
 
 ### 带节点付费段记录（迁移 00205）的版本，只回滚程序、不退迁移时
 
@@ -1884,7 +1876,7 @@ grep -E '^DBIP_(MONTH|CITY_SHA256|ASN_SHA256)=' /opt/pandora/deploy/update-geoip
 
 ## 21. 用 install.sh 升级与回到上一版
 
-平时升级、回滚用 prod-ops 的 `deploy.sh upgrade` / `rollback`（`upgrade.sh`：快照、观察窗口、不健康自动回滚）。下面两种情况 `upgrade.sh` 会拒绝、什么都不改，要走 install：
+平时升级、回滚用 prod-ops 的 `deploy.sh upgrade` / `rollback`（`upgrade.sh`：快照、启动检查、不健康自动回滚）。下面两种情况 `upgrade.sh` 会拒绝、什么都不改，要走 install：
 
 - **新版改了只有 `install.sh` 才装的东西**（systemd 单元、nginx 模板与渲染器、PostgreSQL 调参、logrotate、geoip、安装器本身），或者面板机上的安装记录 `/opt/pandora/install.sha256` 不能用：没有（P4 之前的安装），或者是一行 `incomplete`，即「安装中」（上一次 `install.sh` 中途失败、HTTPS 边缘没配好、用 install 回到了 P4 之前的版本）。现有的面板机下一次升级都属于这种。
 - **安装记录是「安装中」时，`upgrade.sh rollback` 对所有快照都拒绝**：单元、nginx、geoip 是哪一版说不准，只换回程序可能对不上。要回到哪一版就 install 哪一版。
@@ -1920,7 +1912,7 @@ PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   #
 5. 要退迁移时：停服务，用现在装着的程序逐个 `migrate down` 到这一版的最高号。中途失败服务停着、程序没换，修好后重跑 install，或从刚做的备份恢复（第 9 章）；想回到原来的版本，就 install 原来的版本（迁移只会往上走，不用确认）。
 6. 先把安装记录换成「安装中」，再用 `PANDORA_ASSUME_YES=1` 跑这一版发布包里的 `install.sh`（按升级处理：停服、它自己的升级前转储、换程序与单元、`migrate up`、收权限、起服务、健康检查、HTTPS 边缘、写安装记录）。
 
-7. 90 秒内两个 readyz 200 → 两次稳定检查（约 30 秒）→ 交给后台严重故障检测（第 10 章），口径与 `upgrade` 相同。
+7. 90 秒内两个 readyz 200 → 两次启动检查（约 30 秒），口径与 `upgrade` 相同。
 
 **出事自动装回上一版**（2026-12-08 起）：`install.sh` 失败、装完 90 秒内不健康或稳定检查里不健康，`upgrade.sh` 停服，库比上一版新就用现在装着的程序 `migrate down --to <上一版最高号>`（不要确认：新版刚上线几分钟，刚做过备份），再跑上一版自己的 `install.sh`、等就绪、观察，退出码 2。退迁移被 Down 守卫拦住（第 22 章）时不留着停服：用现在装着的程序重新 `migrate up`、收权限、起服务，退出码 3，交运维按第 22 章处理。守护期里不健康：迁移没变就同样自动装回上一版；要退迁移的不自动退（会丢守护期里写进新列、新表的数据），退出码 3。上一版的 `install.sh` 也失败时停下（退出码 1），按它的提示处理（第 10 章迁移失败、第 1 章服务起不来）。
 

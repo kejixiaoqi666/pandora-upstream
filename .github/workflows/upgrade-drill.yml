@@ -1,7 +1,7 @@
 name: Real-machine upgrade rollback drill
 
 # 真机回滚演练（panel/deploy/upgrade-rollback_real_test.sh）：在一次性的 runner 上用真 install.sh、systemd、PG18、Redis，
-# 从最新一个已发布的 Release 首装，再装起不来的新版、稳定检查之后才崩的新版（后台严重故障检测），核 upgrade.sh 真的自动回滚。
+# 从最新一个已发布的 Release 首装，再装起不来的新版，核 upgrade.sh 真的自动回滚；启动检查之后才崩的新版不再自动处理，核值班手动回滚。
 # 只在改到升级、安装与它们直接依赖的文件时跑（用户 2026-12-08 定：平时的推送与发版不跑）。dev 上红了，发版绿灯闸
 # （release-gate.sh 看上一个 Release 以来 dev 各 workflow 最近一次的结论）就不放行，生产不会升到这个提交。
 

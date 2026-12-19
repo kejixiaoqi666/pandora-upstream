@@ -19,7 +19,7 @@ EOF
 cat >"$T/bin/systemctl" <<EOF
 #!/usr/bin/env bash
 # 假 systemctl：服务在跑 = \$T/running 存在；NRestarts 在装着的程序带 CRASHLOOP 时每查一次加一；
-# \$T/stop_fail 在时 stop 失败、服务照跑；带 LATECRASH=n 时，起服务之后 NRestarts 被查过 n 次以后才开始每查一次加一（观察窗口之后才崩）
+# \$T/stop_fail 在时 stop 失败、服务照跑；带 LATECRASH=n 时，起服务之后 NRestarts 被查过 n 次以后才开始每查一次加一（启动检查之后才崩）
 printf '%s\n' "\$*" >>"$T/ops.log"
 case "\$1" in
   start)
@@ -27,16 +27,8 @@ case "\$1" in
     if [ "\$2" = --no-block ]; then echo health >>"$T/health.log"; exit 0; fi
     # 升级前备份不再经这个单元（它可能正在传异地）：经它就记下来，让顺序断言变红
     if [ "\$2" = pandora-backup.service ]; then echo backup-unit >>"$T/order.log"; exit 0; fi
-    echo start >>"$T/order.log"; touch "$T/running"; rm -f "$T/nq"
-    # 装着的程序带 ERRBURST：起来那一秒往 serve.log 写 80 条 error（消息「新的崩溃 N」，一次短暂爆发）；
-    # 带 ONLINEDROP：节点在线从 10 台掉到 5 台（ERRSPIKE 的持续报错由假 curl 写）
-    bin="$T/sb/opt/pandora/bin/pandora"
-    if grep -q ERRBURST "\$bin"; then
-      mkdir -p "$T/sb/var/log/pandora"
-      for i in \$(seq 1 80); do printf '{"level":"error","ts":"%s","msg":"新的崩溃 %d"}\\n' "\$(date +%Y-%m-%dT%H:%M:%S.000%z)" "\$i"; done >>"$T/sb/var/log/pandora/serve.log"
-    fi
-    if grep -q ONLINEDROP "\$bin"; then echo 5 >"$T/online"; else echo 10 >"$T/online"; fi ;;
-  # 后台检测的定时器（pandora-upgrade-monitor-*）：只记下来，不碰两个服务
+    echo start >>"$T/order.log"; touch "$T/running"; rm -f "$T/nq" ;;
+  # 撤掉之前的后台检测定时器（pandora-upgrade-monitor-*）：只记下来，不碰两个服务
   stop) case "\$*" in *pandora-upgrade-monitor*) exit 0 ;; esac; [ ! -f "$T/stop_fail" ] || exit 1; echo stop >>"$T/order.log"; rm -f "$T/running" ;;
   is-active) [ -f "$T/running" ] ;;
   show)
@@ -55,37 +47,10 @@ EOF
 cat >"$T/bin/curl" <<EOF
 #!/usr/bin/env bash
 # 假 curl：只答 readyz；服务没在跑回 000，装着的程序带 BROKEN 回 503。
-# 装着的程序带 ERRSPIKE 时每被问一次往 serve.log 写 10 条 error（消息「新的崩溃 N」）：每次检查都有，是持续的报错
 bin="$T/sb/opt/pandora/bin/pandora"
-if [ -f "$T/running" ] && grep -q ERRSPIKE "\$bin"; then
-  mkdir -p "$T/sb/var/log/pandora"
-  for i in \$(seq 1 10); do printf '{"level":"error","ts":"%s","msg":"新的崩溃 %d"}\\n' "\$(date +%Y-%m-%dT%H:%M:%S.000%z)" "\$i"; done >>"$T/sb/var/log/pandora/serve.log"
-fi
-# ERREXT：同样持续，但全是对外连接类（上游超时）
-if [ -f "$T/running" ] && grep -q ERREXT "\$bin"; then
-  mkdir -p "$T/sb/var/log/pandora"
-  for i in \$(seq 1 10); do printf '{"level":"error","ts":"%s","msg":"查单失败 %d","error":"dial tcp: i/o timeout"}\\n' "\$(date +%Y-%m-%dT%H:%M:%S.000%z)" "\$i"; done >>"$T/sb/var/log/pandora/serve.log"
-fi
-# 业务探测：装着的程序带 MONEYBAD 时付款回调回 500，带 LOGINBAD 时登录回 500
-case "\$*" in
-  */v1/webhooks/payments/*) [ -f "$T/running" ] && grep -q MONEYBAD "\$bin" && { printf 500; exit 0; } ;;
-  # 登录探测：记下经 stdin 交来的请求头与命令行参数（运维令牌只许走前者）。
-  # ALT：登录第 1、3、5… 次回 500（与假 psql 的节点在线交替，每一类都只连续一次）
-  */v1/auth/login*) cat >>"$T/probe.hdr"; printf '%s\n' "\$*" >>"$T/probe.argv"
-    [ -f "$T/running" ] && grep -q LOGINBAD "\$bin" && { printf 500; exit 0; }
-    if [ -f "$T/running" ] && grep -q ALT "\$bin"; then
-      n=\$(( \$(cat "$T/alt.login" 2>/dev/null || echo 0) + 1 )); echo "\$n" >"$T/alt.login"
-      [ \$((n % 2)) = 0 ] || { printf 500; exit 0; }
-    fi ;;
-esac
 # WORKERBAD：serve 的 readyz 正常（公开接口在服务），只有 worker 的 readyz 一直 503
 case "\$*" in *:9001/readyz*) [ -f "$T/running" ] && grep -q WORKERBAD "\$bin" && { printf 503; exit 0; } ;; esac
 if [ ! -f "$T/running" ]; then printf 000; elif grep -q BROKEN "\$bin"; then printf 503; else printf 200; fi
-EOF
-# 假 nc：本机节点端口在服务在跑、且没有 \$T/nodeport_down 时通
-cat >"$T/bin/nc" <<EOF
-#!/usr/bin/env bash
-[ -f "$T/running" ] && [ ! -f "$T/nodeport_down" ]
 EOF
 cat >"$T/bin/runuser" <<'EOF'
 #!/usr/bin/env bash
@@ -94,7 +59,7 @@ cat >"$T/bin/runuser" <<'EOF'
 [ "${PANDORA_DATABASE_MIGRATION_URL:-}" = postgres://pandora_owner:test-only@127.0.0.1/pandora ] || { echo 'no migration url' >&2; exit 9; }
 shift 3; exec "$@"
 EOF
-# 假 systemd-run：只记下起后台检测定时器的命令行（用例自己按记下的 id 调 upgrade.sh monitor <id>）
+# 假 systemd-run：只记下命令行（后台检测撤掉之后，升级不该再起任何定时器）
 cat >"$T/bin/systemd-run" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >>"$T/monitor-run.log"
@@ -267,13 +232,6 @@ case "\$*" in
   *"max(version_id)"*) awk '\$2 > m { m = \$2 } END { print m + 0 }' "$T/db" ;;
   *"version_id <= "*) n=\$(printf '%s' "\$*" | sed -n 's/.*version_id <= \([0-9]*\).*/\1/p'); awk -v n="\$n" '\$2 <= n' "$T/db" | grep -c . || true ;;
   *"count(DISTINCT"*) grep -c . "$T/db" || true ;;
-  *"interval '90 seconds'"*) [ -f "$T/online" ] || exit 9
-    # 装着的程序带 ALT：第 2、4、6… 次查节点在线少一半
-    if [ -f "$T/running" ] && grep -q ALT "$T/sb/opt/pandora/bin/pandora"; then
-      n=\$(( \$(cat "$T/alt.online" 2>/dev/null || echo 0) + 1 )); echo "\$n" >"$T/alt.online"
-      [ \$((n % 2)) = 1 ] || { echo 5; exit 0; }
-    fi
-    cat "$T/online" ;;
   *) exit 9 ;;
 esac
 EOF
@@ -281,7 +239,7 @@ chmod 0755 "$T/psql.sh"
 
 SB="$T/sb"
 reset() {
-  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,online,marker-seen,health.log,nodeport_down,alt.login,alt.online,probe.hdr,probe.argv,monitor-run.log,nohang}
+  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,marker-seen,health.log,monitor-run.log,nohang}
   mkdir -p "$SB/etc/pandora" "$SB/opt/pandora/deploy" "$SB/opt/pandora/pdnd-dist"
   : >"$SB/etc/pandora/config.yaml"
   printf 'PANDORA_DATABASE_URL=postgres://pandora_app:x@127.0.0.1/pandora\nPANDORA_SECRETS_OPS_TOKEN=test-only-ops-token-0123456789abcdef\n' >"$SB/etc/pandora/secrets.env"
@@ -312,7 +270,6 @@ FAKEBACKUP
   # install.sh 装 v1 时留下的安装记录
   cp "$T/v1/SHA256SUMS" "$SB/opt/pandora/install.sha256"
   touch "$T/running"
-  echo 10 >"$T/online"
 }
 # 现在装着的那一版的发布目录（install 出事时回滚用的包，生产上 upgrade.sh 自己下载）：$T 下版本号相同、程序逐字节相同的那个
 installed_tree() {
@@ -325,7 +282,7 @@ installed_tree() {
     cmp -s "$d/bin/pandora" "$SB/opt/pandora/bin/pandora" && { printf '%s\n' "$d"; return 0; }
   done
 }
-# 稳定检查缩到 2 秒；成功时起的后台检测定时器由假 systemd-run 记下（monitor_once 按 id 手动跑）；回滚包缺省是现在装着的那一版
+# 启动检查缩到 2 秒；回滚包缺省是现在装着的那一版
 run() {
   local rc=0
   env PATH="$T/bin:$PATH" PANDORA_UPGRADE_SANDBOX="$SB" PANDORA_UPGRADE_WATCH_SECONDS=2 PANDORA_UPGRADE_WATCH_INTERVAL=1 \
@@ -334,9 +291,6 @@ run() {
   return "$rc"
 }
 upgrade_to() { local tree="$1"; shift; run PANDORA_UPGRADE_TREE="$tree" "$@" bash "$UP" upgrade; }
-# 后台检测：最近一次起的定时器的 id；按它跑一次取样（定时器每分钟调的那条命令）
-monitor_id() { sed -n 's/.* monitor \([^ ]*\)$/\1/p' "$T/monitor-run.log" 2>/dev/null | tail -n 1; }
-monitor_once() { local id="$1"; shift; run "$@" bash "$UP" monitor "$id"; }
 db_top() { awk '$2 > m { m = $2 } END { print m + 0 }' "$T/db"; }
 # 别的程序（不经账表）在库上执行一个迁移 / 退掉最高的那个：goose 行照样加、删，账不动
 foreign_up() { local id; id=$(( $(cat "$T/db.seq") + 1 )); echo "$id" >"$T/db.seq"; echo "$id $1" >>"$T/db"; }

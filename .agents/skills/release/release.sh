@@ -27,8 +27,6 @@
 #                                 那一版时不交（3）。
 #   release.sh claim <版本> <线程> [--takeover]  升级线程开工第一步：推 prod-claim/<版本>-<n> 认领（退出码 0）；已有人认领 4，
 #                                 已有结果标签 3。接手线程带 --takeover 再认领一次；同一线程重复认领同一版幂等成功。
-#   release.sh wait <版本> <线程> <原因> <恢复时刻>  认领者正常等待（守护期、等变更释放）时推 prod-wait/<版本>-<n>，
-#                                 release-watch 与接手在恢复时刻加 30 分钟之前不当卡住。
 #   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
 #                                 升级生产前的摘要（旧版本取 prod-ops 的 deploy.sh status），最后一行「迁移升级：」说带迁移的版本
 #                                 怎么升（见 migration_verdict）。
@@ -1160,26 +1158,6 @@ case "${1:-}" in
     c="$(git rev-parse -q --verify "refs/tags/$2^{commit}")" || die "没有标签 $2"
     f="$(frozen "$c")"; [ -n "$f" ] || idle "$2 没被冻结挡住"
     echo "$f" ;;
-  wait)
-    # 升级线程正常等待时记一笔（xiaobai 12-12 定：守护期、等别的变更释放、计划里的暂停，都不是卡住）：
-    # prod-wait/<版本>-<n>，说明第一行「等待：<原因>」，后面 until=<epoch> 与 thread=<线程>。只有这一版现在的认领者能记，
-    # 最多记 24 小时以后。release-watch 与 claim --takeover 在 until 加 30 分钟之前都不把它当卡住
-    [ $# -eq 5 ] || die "用法：release.sh wait <版本> <线程> <原因> <恢复时刻（date -d 认得的，如 08:05、+25 minutes）>"
-    t="$(thread_arg "$3")"; [ -n "$t" ] || die "线程要写成 T-… 或线程链接"
-    [[ "$4" != *$'\n'* ]] && [ -n "$4" ] || die "原因写一行"
-    until="$(TZ=Asia/Shanghai date -d "$5" +%s 2>/dev/null)" || die "认不出恢复时刻：$5"
-    now="$(date +%s)"
-    [ "$until" -gt "$now" ] && [ $((until - now)) -le 86400 ] || die "恢复时刻要在现在到 24 小时以内：$5"
-    fetch
-    last="$(git tag -l "prod-claim/$2-*" --sort=-v:refname | head -n 1)"
-    [ -n "$last" ] && [ "$(git for-each-ref --format='%(contents:subject)' "refs/tags/$last")" = "认领升级：$t" ] \
-      || die "$2 现在的认领者不是 $t，不能替它记等待"
-    n="$(git tag -l "prod-wait/$2-*" | wc -l)"
-    push_record "prod-wait/$2-$((n + 1))" "refs/tags/$2^{commit}" "等待：$4
-
-until=$until
-thread=$t" || die "推不上 prod-wait/$2-$((n + 1))"
-    echo "wait $2 $(date -d "@$until" -Iseconds) $t" ;;
   auto)
     # 自动发版开着没有（release skill「自动发版的开关」）：dev 上 .github/auto-release.env 写 AUTO_RELEASE=on，
     # 且 main 上已有 auto-release.yml（workflow_run 与定时只跑默认分支上的那份）。开着退出码 0，关着 3

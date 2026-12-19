@@ -150,7 +150,7 @@ rc=0; upgrade_to "$T/v2" || rc=$?
 grep -q '迁移失败' "$T/out" || fail '6: 应说明迁移失败'
 [ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail "6: 没回到 v1 bin=$(bin_max) db=$(db_top)"
 
-# 7. 观察窗口里服务被 systemd 重启：新版就绪过，自动回滚只换程序（这一版验证过 v1 跑得了新库），迁移留着；
+# 7. 启动检查里服务被 systemd 重启：新版就绪过，自动回滚只换程序（这一版验证过 v1 跑得了新库），迁移留着；
 #    结果记 rolled-back、冻结 rolled-back、续做记录删掉、两个服务恢复开机自启
 reset
 make_tree "$T/v2" v2.0.0 5 CRASHLOOP SWAPFROM=v1.0.0
@@ -802,61 +802,6 @@ rc=0; upgrade_to "$T/v3" || rc=$?
   || fail "29: 回滚到 v2 后 pending-dist 应是 v2 的：$(ls "$RD/pending-dist" 2>/dev/null)"
 run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback "$(ls -1 "$SB/var/lib/pandora-upgrade/snapshots" | sort | head -n 1)" || fail '29: 手动回滚到 v1 应成功'
 [ -f "$SB/opt/pandora/pdnd-dist/manifest-v1.0.0" ] && [ ! -e "$RD/pending-dist" ] || fail '29: 回到开轮时的版本后 pending-dist 应清掉'
-
-# 30. 判据按类别各自计数（起来后宽限 0 秒，观察 14 秒、每秒看一次）。v2 写明验证过 v1（回滚只换程序）：
-#     新版持续冒出大量新的程序报错 → 自动回滚；起来那一秒的一次爆发（12-10 PG 崩溃恢复那 1.5 秒）不回滚；同样多但发布前
-#     24 小时就有这条消息 → 不回滚；起来后宽限期里的报错不数；新报错全是对外连接类（上游超时）→ 只暂停（10，新版留着、冻结 paused）；
-#     节点在线少一半而本机节点端口通、没有程序报错 → 只暂停；端口也不通 → 回滚；登录接口 500 → 回滚；付款回调 500 → 停发布（10）
-sig() { local tree="$1"; shift; upgrade_to "$tree" PANDORA_UPGRADE_SIGNAL_INTERVAL=0 PANDORA_UPGRADE_WATCH_SECONDS=14 PANDORA_UPGRADE_SIGNAL_GRACE=0 "$@"; }
-log_seed() { mkdir -p "$SB/var/log/pandora"; printf '{"level":"%s","ts":"%s","msg":"%s"}\n' "$1" "$(date -d "${3:-now}" +%Y-%m-%dT%H:%M:%S.000%z)" "$2" >"$SB/var/log/pandora/serve.log"; }
-st="$SB/var/lib/pandora-upgrade"
-reset; log_seed info 起来了
-make_tree "$T/v2" v2.0.0 5 ERRSPIKE SWAPFROM=v1.0.0
-rc=0; sig "$T/v2" || rc=$?
-[ "$rc" = 2 ] && grep -q '新出现的散在 [0-9]* 个不同的秒里：「新的崩溃 N」' "$T/out" && [ "$(bin_max)" = 3 ] && [ -f "$T/running" ] \
-  || fail "30: 持续的新报错应自动回滚，退出码 $rc"
-reset; log_seed info 起来了
-make_tree "$T/v2" v2.0.0 5 ERRBURST SWAPFROM=v1.0.0
-sig "$T/v2" || fail '30: 一两秒的报错爆发不该回滚'
-# 业务探测带运维令牌（访问行记 ops，报错分组与接口统计不把探测当用户；12-12 生产一次升级 30 条空体登录的 422 被列成新的碰壁），
-# 令牌经 stdin 交给 curl、不进命令行参数
-grep -qx 'X-Pandora-Ops: test-only-ops-token-0123456789abcdef' "$T/probe.hdr" && ! grep -q 'test-only-ops-token' "$T/probe.argv" \
-  || fail "30: 登录探测没经 stdin 带运维令牌（$(grep -c . "$T/probe.hdr" 2>/dev/null) 行头）"
-grep -q '算一次短暂爆发、不判' "$T/out" && [ "$(bin_max)" = 5 ] || fail '30: 爆发应记一笔、新版留着'
-reset; log_seed error '新的崩溃 7' '-1 hour'
-make_tree "$T/v2" v2.0.0 5 ERRSPIKE SWAPFROM=v1.0.0
-sig "$T/v2" || fail '30: 发布前就有的报错变多不该回滚'
-reset; log_seed info 起来了
-make_tree "$T/v2" v2.0.0 5 ERRSPIKE SWAPFROM=v1.0.0
-sig "$T/v2" PANDORA_UPGRADE_SIGNAL_GRACE=60 || fail '30: 起来后宽限期里的报错不该数'
-reset; log_seed info 起来了
-make_tree "$T/v2" v2.0.0 5 ERREXT SWAPFROM=v1.0.0
-rc=0; sig "$T/v2" || rc=$?
-[ "$rc" = 10 ] && [ "$(bin_max)" = 5 ] && grep -q '全是对外连接类' "$T/out" && grep -qx 'kind=paused' "$st/freeze" \
-  && grep -qx 'result=paused' "$st/result" || fail "30: 上游超时类报错应只暂停、新版留着，退出码 $rc bin=$(bin_max)"
-reset
-make_tree "$T/v2" v2.0.0 5 ONLINEDROP SWAPFROM=v1.0.0
-rc=0; sig "$T/v2" || rc=$?
-[ "$rc" = 10 ] && [ "$(bin_max)" = 5 ] && grep -q '本机节点端口通' "$T/out" || fail "30: 节点掉线而本机端口通应只暂停，退出码 $rc"
-reset; touch "$T/nodeport_down"
-make_tree "$T/v2" v2.0.0 5 ONLINEDROP SWAPFROM=v1.0.0
-rc=0; sig "$T/v2" || rc=$?
-[ "$rc" = 2 ] && grep -q '就绪服务器 5 台，发布前 10 台' "$T/out" && [ "$(bin_max)" = 3 ] || fail "30: 节点掉线且本机端口不通应自动回滚，退出码 $rc"
-reset
-make_tree "$T/v2" v2.0.0 5 LOGINBAD SWAPFROM=v1.0.0
-rc=0; sig "$T/v2" || rc=$?
-[ "$rc" = 2 ] && grep -q '登录接口回 5xx' "$T/out" && [ "$(bin_max)" = 3 ] || fail "30: 登录接口 500 应自动回滚，退出码 $rc"
-reset
-make_tree "$T/v2" v2.0.0 5 MONEYBAD SWAPFROM=v1.0.0
-rc=0; sig "$T/v2" || rc=$?
-[ "$rc" = 10 ] && [ "$(bin_max)" = 5 ] && grep -q '付款异常' "$st/freeze" || fail "30: 付款回调 500 应停发布、新版留着，退出码 $rc"
-# 30b. 各类各自计数：登录探测失败与节点掉线轮流出现（每一类都只连续一次）凑不成「连续两次」，不判；
-#      共用一个计数时（12-12 之前）第二次检查就判了
-reset
-make_tree "$T/v2" v2.0.0 5 ALT SWAPFROM=v1.0.0
-sig "$T/v2" || fail "30b: 两类交替出现不该判：$(grep '连续' "$T/out" | tail -n 2)"
-grep -q '登录接口回 5xx 或连不上（这一类连续 1 次）' "$T/out" && grep -q '少了 20% 以上.*（这一类连续 1 次）' "$T/out" \
-  && [ "$(bin_max)" = 5 ] || fail '30b: 两类都应各记一次、新版留着'
 
 ) &
 rollback_pid=$!

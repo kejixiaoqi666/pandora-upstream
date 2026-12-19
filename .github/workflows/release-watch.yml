@@ -64,7 +64,7 @@ jobs:
             [ -n "$base" ] && [ "$(printf '%s\n%s\n' "$base" "$t" | sort -V | tail -n 1)" = "$t" ] && [ "$t" != "$base" ] || break
             [ -z "$(git tag -l "prod/$t" "prod-failed/$t")" ] || continue
             pending="$t"
-            # 正常等待（升级线程用 release.sh wait 记的：守护期、等变更释放）与发布冻结里等放行的不算卡住
+            # 正常等待（2026-12-19 之前升级线程用 release.sh wait 记的 prod-wait/，只读旧标签）与发布冻结里等放行的不算卡住
             wt="$(git tag -l "prod-wait/$t-*" --sort=-v:refname | head -n 1)"; w=""
             [ -z "$wt" ] || w="$(git for-each-ref --format='%(contents:body)' "refs/tags/$wt" | sed -n 's/^until=\([0-9]\{9,\}\)$/\1/p' | head -n 1)"
             if { [ -n "$w" ] && [ "$now" -lt $((w + 1800)) ]; } || bash "$rs" frozen "$t" >/dev/null 2>&1; then break; fi

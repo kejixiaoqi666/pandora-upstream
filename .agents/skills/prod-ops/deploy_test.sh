@@ -156,15 +156,13 @@ tick
 scen '1|[t] 结论：忙' 'END|1'
 run 4 'h upgrade 忙' upgrade v6
 run 64 'h wait 单元名不合规' wait 'pandora-upgrade-x;rm'
-# o 新的结局：疑似外部故障只暂停 10，冻结中拒绝 11；结果记录不是这个单元的（别的升级写的）不认，记失败
-tick; scen '2|[t] 观察窗口' '4|[t] 结论：已暂停' 'END|4'
-run 10 'o 观察窗口里疑似外部故障：暂停' upgrade v10
+# o 冻结中拒绝 11；judge、fault 2026-12-19 撤掉（用法错 64）；结果记录不是这个单元的（别的升级写的）不认，记失败
 tick; scen '1|[t] 结论：冻结中' 'END|1'
 run 11 'o 冻结中：拒绝' upgrade v10
+run 64 'o fault 已撤' fault v10 '登录全挂 500'
+run 64 'o judge 已撤' judge
 tick; scen '1|[t] 结论：成功' 'END|1'
-run 0 'o fault 跟到结束' fault v10 '登录全挂 500'
-grep -q 'PANDORA_UPGRADE_FAULT_REASON_B64=' "$W/units/$(last_unit)/argv" && grep -q 'upgrade.sh fault v10$' "$W/units/$(last_unit)/argv" \
-  || { echo "FAIL o：fault 的原因没经环境变量传：$(cat "$W/units/$(last_unit)/argv")"; FAILED=1; }
+run 0 'o 升级跟到结束' upgrade v10
 ux="$(last_unit)"; printf 'unit=pandora-upgrade-other\nresult=ok\n' >"$W/remote/result"
 rm -f "$W/remote/results/$ux"
 run 1 'o 结果记录不是这个单元的：不认' wait "$ux"
