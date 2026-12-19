@@ -316,15 +316,11 @@ mkdir -p .github/scripts .github/workflows panel/deploy docs .agents/skills/x pa
 printf '#!/usr/bin/env bash\nexit 0\n' >.github/scripts/release-gate.sh
 printf "DBIP_MONTH='%s'\n" "$(date -u +%Y-%m)" >panel/deploy/update-geoip.sh
 git add -A; git commit -q -m 'gate'; git tag -f v9 >/dev/null; git push -q -f origin dev dev:main --tags
-# 同一时间只有一版在路上：v9 还没有 prod/、prod-guard/、prod-failed/ 时排队（退出码 4）；过了观察窗口（prod-guard/）就能出下一版
+# 不等上一版上线（xiaobai 2026-12-19 定）：v9 已发布、还没有任何结果标签，照样出下一版
 echo x >>panel/internal/x/a.go; git add -A; git commit -q -m go; git push -q origin dev
 rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
-if [ "$rc" = 4 ] && grep -q '已排队' "$W/plan.out"; then echo "PASS plan 上一版还在路上：排队"
-else echo "FAIL plan 上一版还在路上：期望退出码 4，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
-git tag prod-guard/v9 v9; git push -q origin --tags
-rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
-if [ "$rc" = 0 ] && grep -q '部署：启动检查' "$W/plan.out"; then echo "PASS plan 上一版在守护期：出下一版，改了清单外的 Go 统一启动检查"
-else echo "FAIL plan 上一版在守护期：期望退出码 0 与统一启动检查，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
+if [ "$rc" = 0 ] && grep -q '部署：启动检查' "$W/plan.out"; then echo "PASS plan 上一版还没上线：照样出下一版，改了清单外的 Go 统一启动检查"
+else echo "FAIL plan 上一版还没上线：期望退出码 0 与统一启动检查，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
 # 别的运行已推了标签 v10、release.yml 还在出包（Release 还没建出来，last_release 仍是 v9）：plan 与 ship 都排队，ship 什么都不推。
 # 12-10 两次发版相隔 3 分钟就是漏了这种
 # 标签日期放早：超过 15 分钟，「没有 run」不再算在路上，只剩 run 的状态说了算
@@ -386,6 +382,25 @@ rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] && grep -q '部署：启动检查' "$W/plan.out"; then echo "PASS plan 前端加清单外的 Go：统一启动检查"
 else echo "FAIL plan 前端加清单外的 Go：期望统一启动检查，实际 $rc：$(tail -n 3 "$W/plan.out")"; FAILED=1; fi
 git revert --no-edit HEAD >/dev/null; git revert --no-edit "$fe_commit" >/dev/null; git push -q origin dev
+# 带新迁移、预测基准取决于一个只改前端还没结果的 Release（oracle 审查 2026-12-19）：它热切还是整包升级定不了回滚基准，
+# 等它有结果；不带迁移的照样出。生产 v9.4，v9.5 只改前端、已发布
+git tag v9.4; git tag -a prod/v9.4 -m ok v9.4; mkdir -p panel/frontend/src; echo f >>panel/frontend/src/f.tsx; git add -A; git commit -q -m fe-only
+GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' git tag -a v9.5 -m v9.5 HEAD; cp "$W/pkg/v7.tar.gz" "$W/pkg/v9.5.tar.gz"; echo v9.5 >"$W/last-release"
+mkdir -p panel/internal/x; echo x >>panel/internal/x/c.go; git add -A; git commit -q -m go-after-fe; git push -q origin dev --tags
+rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
+if [ "$rc" = 0 ]; then echo "PASS plan 只改前端的上一版没结果、这一版不带迁移：照样出"
+else echo "FAIL plan 只改前端的上一版没结果、不带迁移：期望 0，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+mkdir -p panel/db/migrations; echo m >panel/db/migrations/00010_fe.sql; git add -A; git commit -q -m mig-after-fe; git push -q origin dev
+rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
+if [ "$rc" = 4 ] && grep -q '只改前端的 v9.5 还没有结果' "$W/plan.out"; then echo "PASS plan 带迁移、只改前端的上一版没结果：等它"
+else echo "FAIL plan 带迁移、只改前端的上一版没结果：期望 4，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+git tag -a prod/v9.5 -m ok v9.5; git push -q origin prod/v9.5
+rc=0; bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?
+if [ "$rc" = 0 ]; then echo "PASS plan 只改前端的上一版有了结果：出带迁移的下一版"
+else echo "FAIL plan 只改前端的上一版有了结果：期望 0，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+git push -q origin :refs/tags/v9.4 :refs/tags/prod/v9.4 :refs/tags/prod/v9.5 :refs/tags/v9.5; git tag -d v9.4 prod/v9.4 prod/v9.5 v9.5 >/dev/null
+rm "$W/pkg/v9.5.tar.gz"; echo v9 >"$W/last-release"
+git revert --no-edit HEAD HEAD~1 HEAD~2 >/dev/null; git push -q origin dev
 # 路径只决定是否发版与安装方式，不能改变启动检查。
 check_plan() {
   local name="$1" f; shift
