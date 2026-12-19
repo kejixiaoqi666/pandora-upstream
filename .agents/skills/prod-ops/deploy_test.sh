@@ -175,22 +175,17 @@ before="$(ls "$W/units" | wc -l)"
 PANDORA_RELEASE_BJ_TIME=23:30 run 0 'n 夜里照常升' upgrade v9
 [ "$(ls "$W/units" | wc -l)" -gt "$before" ] && echo "PASS n：起了单元" || { echo "FAIL n：没起单元：$(tail -n 2 "$W/out" | tr '\n' ' ')"; FAILED=1; }
 
-# n2 停止部署（三档暂停的第二档，dev 上 DEPLOY_PAUSED=1）：upgrade、install 新版本退 12、不起单元；paused 打两档；读不到退 4
+# n2 停止部署已撤（2026-12-19）：dev 上留着旧的 DEPLOY_PAUSED=1、或开关文件读不到，upgrade 都照常起单元；
+# paused 子命令只留给面板机上还没重装的 run.sh，照旧打两档
 printf 'AUTO_RELEASE=on\nDEPLOY_PAUSED=1\n' >"$W/auto-release.env"
+tick; scen '1|[t] 结论：成功' 'END|1'
 before="$(ls "$W/units" | wc -l)"
-run 12 'n2 停止部署：不升' upgrade v9
-run 12 'n2 停止部署：不 install 新版本' install v9
-if [ "$(ls "$W/units" | wc -l)" = "$before" ] && grep -q 'DEPLOY_PAUSED=1' "$W/out"; then echo "PASS n2：没起单元"
-else echo "FAIL n2：起了单元或没说清：$(tail -n 2 "$W/out" | tr '\n' ' ')"; FAILED=1; fi
+run 0 'n2 停止部署已撤：照常升' upgrade v9
+[ "$(ls "$W/units" | wc -l)" -gt "$before" ] && echo "PASS n2：起了单元" || { echo "FAIL n2：没起单元：$(tail -n 2 "$W/out" | tr '\n' ' ')"; FAILED=1; }
+tick; scen '1|[t] 结论：成功' 'END|1'
+PANDORA_DEPLOY_PAUSE_ENV="$W/nonexist" run 0 'n2 读不到开关也照常升' upgrade v9
 run 0 'n2 paused 打两档' paused
 grep -qx 'DEPLOY_PAUSED=1' "$W/out" && grep -qx 'RELEASE_PAUSED=0' "$W/out" && echo "PASS n2：paused" || { echo "FAIL n2：paused 输出 $(cat "$W/out")"; FAILED=1; }
-PANDORA_DEPLOY_PAUSE_ENV="$W/nonexist" run 4 'n2 读不到暂停开关：算忙' upgrade v9
-# install 回到比生产旧的是回滚：停止部署、读不到开关都不挡，并把生产版本交给面板机持锁再核
-printf '程序：v10(x)\n' >"$W/status_out"; tick; scen '1|[t] 结论：成功' 'END|1'
-PANDORA_DEPLOY_PAUSE_ENV="$W/nonexist" bash "$DS" install v9 >"$W/out" 2>&1 || true
-grep -q '是回滚，不看停止部署' "$W/out" && grep -q 'PANDORA_UPGRADE_EXPECT_FROM=v10' "$W/units/$(last_unit)/argv" \
-  && echo "PASS n2：回滚不受停止部署挡、带上生产版本" || { echo "FAIL n2：回滚被挡或没带生产版本：$(tail -n 3 "$W/out" | tr '\n' ' ')"; FAILED=1; }
-rm -f "$W/status_out"
 : >"$W/auto-release.env"
 
 # n3 检出不含要装的版本（运维检出落后）：在 /tmp 的 worktree 里切到那个标签、用它的 deploy.sh 重跑，不拿旧检出的 upgrade.sh 去升

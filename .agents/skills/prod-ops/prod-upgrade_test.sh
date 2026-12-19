@@ -214,7 +214,7 @@ rm "$G/pause.env"
 run status || fail "1: status 应正常"
 grep -q '面板：生产 v2；最新 Release v2，已是最新' "$W/out" && grep -q '还没升到 v9 的 4 台' "$W/out" && grep -q '华为曼谷（v8）：可升' "$W/out" \
   || fail "1: status 内容不对"
-grep -q '暂停：出包 照常；部署 照常；节点放量 未暂停' "$W/out" || fail "1: status 应列三档暂停"
+grep -q '暂停：节点放量 未暂停' "$W/out" && ! grep -q '出包' "$W/out" || fail "1: status 只列节点放量的暂停"
 grep -q '候选包' "$W/out" && grep -q '未授权补升' "$W/out" || fail '1: 没有全量成功记录不授权补升'
 ROUND_STATUS=$'ROUND=active\nPACED=1\nPACED_WAIT='"$A:1704067200,$B:1704070800" run status && grep -q '本轮错峰' "$W/out" \
   && grep -q '台湾家宽1-bage.*01-01 08:00' "$W/out" && grep -q '日本家宽sonet.*01-01 09:00' "$W/out" \
@@ -230,9 +230,6 @@ sed -i 's/^MANIFEST_SHA=.*/MANIFEST_SHA=invalid/' "$G/last.env"
 run status && grep -q '未授权补升' "$W/out" || fail '1: 同序号不同清单不能授权补升'
 rm "$G/last.env"
 OLD_SCRIPT=missing run status && grep -q 'RELEASE_MODE=explicit' "$W/out" || fail '1: 旧脚本仍可看状态，但要提示升级轮次脚本'
-printf 'RELEASE_PAUSED=1\nDEPLOY_PAUSED=1\n' >"$W/auto-release.env"
-run status; grep -q '暂停：出包 停着；部署 停着' "$W/out" || fail "1: 两档都停时 status 应写明"
-printf 'AUTO_RELEASE=on\n' >"$W/auto-release.env"
 
 # 2. plan nodes：名字含糊拒绝；点名三台、排除曼谷；夜里阻塞
 jq '.servers[0].ver="v7"' "$W/state.json" >"$W/mixed.json"

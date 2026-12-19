@@ -516,17 +516,12 @@ echo x >>panel/internal/x/a.go; git add -A; git commit -q -m go3; git push -q or
 rc=0; bash "$RS" ship HEAD v2099.1.3 >"$W/ship.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] && grep -qx 'version v2099.1.3' "$W/ship.out" && [ "$(git -C "$W/origin.git" rev-parse main)" = "$(git rev-parse HEAD)" ]; then echo "PASS ship：推上 main 与标签"
 else echo "FAIL ship：$rc：$(tail -n 3 "$W/ship.out" | paste -sd'|')"; FAILED=1; fi
-# 发版暂停（RELEASE_PAUSED=1）：plan、ship 都退 3、什么都不推
+# 发版暂停已撤（2026-12-19）：开关文件里留着旧的 RELEASE_PAUSED=1 也照常 plan
 echo x >>panel/internal/x/a.go; mkdir -p .github; printf 'AUTO_RELEASE=on\nRELEASE_PAUSED=1\n' >.github/auto-release.env; git add -A; git commit -q -m paused; git push -q origin dev
-main0="$(git -C "$W/origin.git" rev-parse main)"
 rc=0; bash "$RS" plan >"$W/p.out" 2>&1 || rc=$?
-rc2=0; bash "$RS" ship HEAD v2099.1.4 >"$W/ship.out" 2>&1 || rc2=$?
-if [ "$rc:$rc2" = 3:3 ] && grep -q '发版暂停' "$W/p.out" && grep -q '发版暂停' "$W/ship.out" && [ "$(git -C "$W/origin.git" rev-parse main)" = "$main0" ] \
-  && [ -z "$(git ls-remote --tags origin v2099.1.4)" ]; then echo "PASS 发版暂停：plan、ship 都不发"
-else echo "FAIL 发版暂停：$rc:$rc2：$(tail -n 1 "$W/p.out")｜$(tail -n 1 "$W/ship.out")"; FAILED=1; fi
+if [ "$rc" != 3 ] && ! grep -q '发版暂停' "$W/p.out"; then echo "PASS 发版暂停已撤：plan 照常（退出码 $rc）"
+else echo "FAIL 发版暂停已撤：$rc：$(tail -n 1 "$W/p.out")"; FAILED=1; fi
 echo AUTO_RELEASE=on >.github/auto-release.env; git add -A; git commit -q -m off; git push -q origin dev
-rc=0; bash "$RS" plan >"$W/p.out" 2>&1 || rc=$?
-if ! grep -q '发版暂停' "$W/p.out"; then echo "PASS 发版暂停：删掉那一行就恢复"; else echo "FAIL 发版暂停：删掉那一行还暂停着"; FAILED=1; fi
 # 跟进线程与核验结果（track/、checked/ 标签，xiaobai 12-12 定）：x1 → x2 → x3 三个版本，
 #   old 在 TRACK_SINCE 之前；a 尾注 a1、x2 上核验过；b 尾注 a2 后登记接手 b2，没核验；c 是没尾注的 squash 合并、登记 c1、
 #   在更新的 x3 上核验过；d 改了发布包却没有线程；e 只改说明、没有线程；f 尾注 f1、只在不含它的 x1 上「核验过」；

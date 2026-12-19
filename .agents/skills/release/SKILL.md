@@ -45,9 +45,7 @@ App 的私钥只在 GitHub environment `auto-release` 里（部署分支只许 `
 
 ### 自动发版的开关
 
-开关是 dev 上的 `.github/auto-release.env`：`AUTO_RELEASE=on` 才开，其余都算关。同一个文件里另有 `RELEASE_PAUSED=1` 是**发版暂停**（xiaobai 12-12 定）：`release.sh plan`、`ship` 退出码 3「发版暂停」，自动发版、发版运行、升级线程的「触发下一次」、探测站的 `ready` 都不出新版；已出的 Release 照常交升级、升级。开关仍是 on，所以 auto-release.yml 照常交升级；只写 off 挡不住（off 时由发版运行发）。要先补完再发的改动合进去、CI 绿了删掉这一行。
-
-**暂停分三档**（12-12 审查第三批，xiaobai 同意；各管还没执行的那一段，已在做的照常做完）：停止出包是上面的 `RELEASE_PAUSED=1`；停止部署是同一个文件里的 `DEPLOY_PAUSED=1`（prod-ops `deploy.sh` 不 upgrade、不 install 新版本，退出码 12、什么都没动，回滚照做；升级线程遇到 12 不打结果标签、`prod-start/` 留着，删掉那一行后重跑 apply）；停止节点放量和补升见 prod-ops「暂停和发布分开」。三档都由 `prod-upgrade.sh status` 的「暂停：」一行列出。
+开关是 dev 上的 `.github/auto-release.env`：`AUTO_RELEASE=on` 才开，其余都算关。发版暂停（`RELEASE_PAUSED=1`）与停止部署（`DEPLOY_PAUSED=1`）2026-12-19 撤掉（xiaobai 授权的发版流水线合并：检查绿了就上，出问题靠快速换回上一版）。要挡住的改动不合进 `dev`；已上线的出问题照 verify skill「严重缺陷」换回上一版。停止节点放量和补升见 prod-ops「暂停和发布分开」。
 
 `release.sh auto` 退出码 0 表示开着：要 dev 上写着 on，并且 `main` 上已经有 auto-release.yml。开关关着时 auto-release.yml 什么都不做，照下面「发版运行」由 agent 发；开着时发版运行第 0 步就收尾，release-watch 不报 `ready`。打开前用户要先在 GitHub 上配好（「仓库设置」一节），然后在开发项目的线程里改这个文件为 on、照 verify skill 合进 dev，再手动触发 `gh workflow run auto-release.yml -R shiheishan/pandora -f check=true`。`check` 只用 App 令牌对 `main` 做 `git push --dry-run`，不验证交接或收件。看 run 摘要，失败就改回 off，照「发版运行」做。
 
@@ -148,7 +146,7 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 - 0：立即打实际生效版本的 `prod/` 附注标签并触发下一次发布（顺利上线不通知改动线程）。再跑 `check.sh` 对照升级前、`node-upgrade.sh round-status` 确认定时器。按夜间通知规则报版本、用时、迁移与异常。
 - 2、3、10：按 prod-ops「发布后复查」处置。确认失败或回滚时追加 `prod-failed/`，保留已有 `prod/`，通知用户和跟进线程。暂停且版本仍在线时不记成回滚。后台告警同样按实际版本处理。
-- 4：变更冲突，按上面的正常等待登记，一分钟后重试。12：停止部署，按暂停策略处理。SSH 断线或旧单元返回 5 时，用 `deploy.sh wait <原单元名>` 取最终结果，不重新发起升级。
+- 4：变更冲突，按上面的正常等待登记，一分钟后重试。SSH 断线或旧单元返回 5 时，用 `deploy.sh wait <原单元名>` 取最终结果，不重新发起升级。
 
 ## 4. 升级节点
 

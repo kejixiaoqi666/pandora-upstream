@@ -7,7 +7,6 @@
 # 其余为失败）。
 # 还有 8：带了 PANDORA_UPGRADE_EXPECT_FROM / PANDORA_UPGRADE_EXPECT_SUMS（prod-upgrade.sh apply 锁定的计划）而面板机上持锁核对时
 # 对不上（生产版本或发布包变了），什么都没动（upgrade.sh 的 expect_plan）。
-# 12：停止部署中（dev 上 .github/auto-release.env 有 DEPLOY_PAUSED=1），upgrade、install 新版本什么都没动；回滚照做。
 # 不分白天夜里（xiaobai 2026-12-18 定，取代 12-11 的夜里退出码 6）：upgrade、install 随时照做。
 #
 #   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
@@ -26,7 +25,7 @@
 #   deploy.sh install <vX.Y.Z>          用这一版发布包的 install.sh 装它：改了单元、nginx、geoip 的新版（出事自动装回上一版），
 #                                       以及用 install.sh 升上来之后回到上一版（要退迁移时另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
 #   deploy.sh status                    当前程序、迁移版本、安装记录、快照（能不能 rollback）与历史
-#   deploy.sh paused                    只读：dev 上 .github/auto-release.env 的两档暂停，打 RELEASE_PAUSED=0|1、DEPLOY_PAUSED=0|1；读不到退 4
+#   deploy.sh paused                    只读，只留给面板机上还没重装的 panel-pull/run.sh：打 RELEASE_PAUSED=0|1、DEPLOY_PAUSED=0|1
 #   deploy.sh ro-key                    把运维项目 secret PROD_RO_SSH_KEY 的公钥装成巡检只读账号 pandora-ro 唯一的 authorized_keys
 #                                       （带 restrict：不给端口转发、agent 转发、pty）。换钥后重跑；账号由 install.sh 建，先装带它的版本
 #
@@ -44,10 +43,9 @@ export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
 unset PANDORA_UPGRADE_UNFREEZE
 case "${1:-}" in upgrade | rollback | install | status | ro-key | wait | judge | fault | freeze-clear | paused) ;; *) sed -n '2,36p' "$0" >&2; exit 64 ;; esac
 
-# 三档暂停（12-12 审查第三批，各管还没执行的那一段）：停止出包 RELEASE_PAUSED=1（release.sh 不 plan、ship）、停止部署 DEPLOY_PAUSED=1
-# （这里不 upgrade、不 install 新版本；rollback、fault、install 回到比生产旧的照做）都写在 dev 的 .github/auto-release.env；
-# 停止节点放量是面板机上的暂停自动开轮（prod-upgrade.sh plan panel … --nodes hold，resume 解除）。
-# 读的是现取的 origin/dev，取不到算忙（退 4、什么都没动）：不拿旧的当没暂停。PANDORA_DEPLOY_PAUSE_ENV 只给测试，指一份本地文件代替
+# 发版暂停与停止部署已撤（发版流水线合并，2026-12-19，xiaobai 授权）：upgrade、install 不再看 dev 上的 .github/auto-release.env。
+# paused 子命令只留给面板机上还没重装的 panel-pull/run.sh（它在前端热切换前调一次），run.sh 重装后第三段删。
+# PANDORA_DEPLOY_PAUSE_ENV 只给测试，指一份本地文件代替
 pause_flags() {
   local f
   if [ -n "${PANDORA_DEPLOY_PAUSE_ENV:-}" ]; then f="$(cat -- "$PANDORA_DEPLOY_PAUSE_ENV")" || return 4
@@ -238,21 +236,6 @@ if [ "$1" = upgrade ] || [ "$1" = install ]; then
   [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 版本号不合规：${2:-}" >&2; exit 64; }
   # 冻结中：有放行证据就把冻结号交给面板机（它持锁后自己再判；没有证据就由它拒绝、退 11）
   if uid="$(unfreeze_id "$2")"; then export PANDORA_UPGRADE_UNFREEZE="$uid"; echo "deploy: 冻结 $uid 有放行证据，这次放行"; fi
-  prc=0; pf="$(pause_flags)" || prc=$?
-  if [ "$prc" != 0 ] || grep -qx 'DEPLOY_PAUSED=1' <<<"$pf"; then
-    # install 回到比生产旧的是回滚：停止部署与读不到开关都不挡。判断所依的生产版本交给面板机持锁再核（expect_plan），
-    # 这期间生产换了版就退 8，不会变成升级
-    pcur="$(ssh prod "bash $tool/upgrade.sh status" 2>/dev/null | sed -n 's/^程序：\(v[^(]*\)(.*/\1/p' | head -n 1)" || pcur=""
-    if [ "$1" = install ] && [ -n "$pcur" ] && [ "$pcur" != "$2" ] && [ "$(printf '%s\n%s\n' "$pcur" "$2" | sort -V | head -n 1)" = "$2" ] \
-      && { [ -z "${PANDORA_UPGRADE_EXPECT_FROM:-}" ] || [ "$PANDORA_UPGRADE_EXPECT_FROM" = "$pcur" ]; }; then
-      export PANDORA_UPGRADE_EXPECT_FROM="$pcur"
-      echo "deploy: install $2 比生产的 $pcur 旧，是回滚，不看停止部署，照做"
-    elif [ "$prc" != 0 ]; then
-      echo "deploy: 取不到 origin/dev 的 .github/auto-release.env，判不了是不是停止部署，什么都没动（忙，过一会儿再跑）" >&2; exit 4
-    else
-      echo "deploy: 停止部署中（dev 上 .github/auto-release.env 有 DEPLOY_PAUSED=1），不升 $2，什么都没动；删掉那一行才恢复（回滚照做）" >&2; exit 12
-    fi
-  fi
 fi
 
 envs=()

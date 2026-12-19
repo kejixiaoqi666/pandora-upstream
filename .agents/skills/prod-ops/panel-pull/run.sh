@@ -156,7 +156,6 @@ if [[ $mode == web ]]; then
   [[ $pid =~ ^[1-9][0-9]*$ ]]
   printf '%s  /proc/%s/exe\n' "$binary" "$pid" | sha256sum -c -
   [[ $(/opt/pandora/bin/pandora version) == "$build" ]]
-  bash "$ops/deploy.sh" paused | grep -Fx DEPLOY_PAUSED=0
   healthy "$previous"
   fresh
   mkdir "$dir"

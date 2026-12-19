@@ -27,7 +27,7 @@
 #                                                       移出待恢复清单（面板机定向退回的）：读不出退回目标、机器重装等查明不用再退的；
 #                                                       值班在节点机上退好的不用这个，面板机核过四项会自己移出
 #
-# 退出码：0 正常；1 出错；2、3、4、10、11、12 照 deploy.sh（面板；11 冻结中、12 停止部署中，都什么都没动）；4 也是节点这边忙（面板升级或回滚正在跑，什么都没动，一分钟后再 apply）；3 节点有没升成或健康闸判坏、暂停（值班照 prod-ops 处理）；
+# 退出码：0 正常；1 出错；2、3、4、10、11 照 deploy.sh（面板；11 冻结中，什么都没动）；4 也是节点这边忙（面板升级或回滚正在跑，什么都没动，一分钟后再 apply）；3 节点有没升成或健康闸判坏、暂停（值班照 prod-ops 处理）；
 # 7 旧版节点脚本取样不足；8 计划锁定的版本变了，什么都没动：重新出计划给用户确认；9 计划有阻塞（打印了原因，没出计划号）；64 用法。
 #
 # 持续排除只有面板机上的暂不升名单一处（skip、unskip，或计划的 --except）。面板 apply 在 deploy.sh 之前先把本检出的 node-round.sh 推上面板机。
@@ -293,12 +293,11 @@ print_unverified() {
 }
 
 cmd_status() {
-  local latest pf
+  local latest
   load_prod; load_round
   latest="$(latest_release)"
   say "面板：生产 ${PANEL_VER:-读不出}；最新 Release ${latest:-读不到（gh 没登录？）}$([ -z "$latest" ] || [ "$latest" != "$PANEL_VER" ] || echo '，已是最新')"
-  pf="$(pauses)"
-  say "暂停：出包 $(pause_word RELEASE_PAUSED "$pf")；部署 $(pause_word DEPLOY_PAUSED "$pf")；节点放量 $([ -n "${R[PAUSE_AT]:-}" ] && echo 停着 || echo 未暂停)"
+  say "暂停：节点放量 $([ -n "${R[PAUSE_AT]:-}" ] && echo 停着 || echo 未暂停)"
   [ -z "$UNIT" ] || say "面板升级在跑：$UNIT（resume 跟到结束）"
   print_nodes
   print_round
@@ -312,9 +311,6 @@ cmd_status() {
 
 # 控制接口版本：本检出 deploy.sh 的 CONTROL_API（计划记下，apply 前与面板机持锁后各核一次）
 control_api() { sed -n 's/^CONTROL_API=\([0-9][0-9]*\)$/\1/p' "$here/deploy.sh" | head -n 1; }
-# 三档暂停里的两档（出包、部署）读 dev 上的 .github/auto-release.env（deploy.sh paused 现取）；读不到打空
-pauses() { bash "$here/deploy.sh" paused 2>/dev/null || true; }
-pause_word() { case "$2" in *"$1=1"*) echo 停着 ;; *"$1=0"*) echo 照常 ;; *) echo 读不出 ;; esac; }
 
 #--- plan nodes ---
 replace=''
@@ -471,10 +467,6 @@ plan_panel() {
   if grep -q '^生产：走 deploy.sh install' <<<"$diff"; then mode=install; else mode=upgrade; fi
   [[ "$verdict" != 迁移升级：不上线* ]] || BLOCKS+=("${verdict#迁移升级：}")
   [ -z "$UNIT" ] || BLOCKS+=("面板升级 $UNIT 还在跑：等它结束（resume 跟着）")
-  case "$(pauses)" in
-    *DEPLOY_PAUSED=1*) BLOCKS+=("停止部署中（dev 上 .github/auto-release.env 有 DEPLOY_PAUSED=1）：删掉那一行之后再出计划") ;;
-    '') BLOCKS+=("取不到 origin/dev 的 .github/auto-release.env，判不了是不是停止部署：过一会儿再出计划") ;;
-  esac
   [ -z "${R[FREEZE_ID]:-}" ] || RISKS+=("冻结中：$(freeze_desc)：没有对应的 unfreeze 标签时 apply 退出码 11、什么都不动（面板机持锁后核）")
   [ "${R[MARKER_KIND]:-}" != node-wave ] || RISKS+=("节点的一步正在下发：面板升级在面板机上原地等它放标记，最多 5 分钟")
   node_changed=''
@@ -538,12 +530,11 @@ apply_panel() {
     4) say "结论：忙（别的变更在进行，或上一次变更没做完、面板机已自己续做），什么都没动：一分钟后再 apply 同一个计划号" ;;
     10) say "结论：新版留在线上，但面板机判定暂停、已冻结并告警（deploy.sh 退出码 10）：照 prod-ops「发布后复查」处理" ;;
     11) say "结论：冻结中，面板机拒绝升级，什么都没动：解冻照 prod-ops，之后重新出计划" ;;
-    12) say "结论：停止部署中（dev 上 DEPLOY_PAUSED=1），什么都没动：删掉那一行后再 apply 同一个计划号" ;;
     8) say "结论：面板机持锁核对时，生产版本或发布包与计划锁定的不同：什么都没动，重新出计划给用户确认" ;;
     *) say "结论：失败（deploy.sh 退出码 $rc）" ;;
   esac
-  # 忙、停止部署中什么都没动，计划还能再用
-  [ "$rc" != 4 ] && [ "$rc" != 12 ] || sed -i '/^APPLIED=/d' "$p"
+  # 忙时什么都没动，计划还能再用
+  [ "$rc" != 4 ] || sed -i '/^APPLIED=/d' "$p"
   exit "$rc"
 }
 
