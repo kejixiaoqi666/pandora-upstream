@@ -256,8 +256,9 @@ else
   if [ -z "$newest" ]; then
     note "备份目录 $BK 里没有任何备份"
   else
+    # 每小时一次（xiaobai 2026-12-19 定），本地这份在传异地之前就写好：满 3 小时没有新的就是连着两次没出来
     age_h=$(( ($(date +%s) - $(stat -c %Y "$newest")) / 3600 ))
-    [ "$age_h" -lt 36 ] || note "最新备份已经是 ${age_h} 小时前的（$(basename "$newest")）"
+    [ "$age_h" -lt 3 ] || note "最新备份已经是 ${age_h} 小时前的（$(basename "$newest")）"
     sz=$(stat -c %s "$newest")
     [ "$sz" -gt 10240 ] || note "最新备份只有 ${sz} 字节，疑似空文件"
   fi
@@ -269,7 +270,7 @@ else
   fi
 fi
 
-# 上次备份跑失败（脚本出错、没空间、加密失败）：旧文件还新鲜时上面看不出来，要等 36 小时；systemd 记着结果，当轮就报。
+# 上次备份跑失败（脚本出错、没空间、加密失败）：旧文件还新鲜时上面看不出来，要等 3 小时；systemd 记着结果，当轮就报。
 # 还没跑过（新装）时 Result 是 success，读不出来不报
 bk_result="$(systemctl show pandora-backup.service -p Result --value 2>/dev/null)"
 [ -z "$bk_result" ] || [ "$bk_result" = success ] || note "上次备份失败（pandora-backup.service 结果 $bk_result：journalctl -u pandora-backup）"

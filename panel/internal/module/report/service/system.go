@@ -19,8 +19,8 @@ import (
 
 // 备份判定。
 const (
-	backupStaleAfter = 48 * time.Hour // 正常每天一次，超过 48 小时没有新备份多半是定时器坏了
-	backupRecent     = 14             // 本地核心备份留 14 天，系统状态页列出全部，看大小的走势
+	backupStaleAfter = 3 * time.Hour // 每小时一次（xiaobai 2026-12-19 定），超过 3 小时没有新备份就是连着两次没出来，多半是定时器坏了
+	backupRecent     = 14            // 系统状态页列出最新 14 份，看大小的走势
 	probeTimeout     = 5 * time.Second
 )
 

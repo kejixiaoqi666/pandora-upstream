@@ -56,7 +56,7 @@ export function BackupDrawer({ open, onClose, backup }: { open: boolean; onClose
                 )}
               </dd>
               <dt>是否过期</dt>
-              <dd>{yesNo(backup.stale, '已过期（超过 48 小时没有新备份）', '正常')}</dd>
+              <dd>{yesNo(backup.stale, '已过期（超过 3 小时没有新备份）', '正常')}</dd>
               <dt>缺校验文件</dt>
               <dd>{backup.missing_checksum === undefined ? '—' : backup.missing_checksum > 0 ? `${backup.missing_checksum} 份` : '无'}</dd>
               <dt>缺封条</dt>

@@ -149,7 +149,7 @@ func TestProbeBackupStale(t *testing.T) {
 	e := newTestEnv()
 	e.svc.opt.BackupDir = dir
 
-	mod := testNow.Add(-50 * time.Hour)
+	mod := testNow.Add(-210 * time.Minute) // 每小时一次：3.5 小时没有新的就算旧（门槛放到 4 小时或按每天一次的 48 小时都不算）
 	name := "old.dump.age"
 	if err := os.WriteFile(filepath.Join(dir, name), []byte("data"), 0o644); err != nil {
 		t.Fatal(err)

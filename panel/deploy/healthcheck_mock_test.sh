@@ -305,8 +305,9 @@ knob bkdf.use 90
 main_flow ''
 [ "$rc" -eq 0 ] || fail "backup dir on / at 90% (root itself at 10%) should not alert twice: $out"
 knobs
-# 50.5 小时：healthcheck 先取 date 再取 stat，两次跨秒时整 50 小时会被除成 49（10-21 CI 偶发），留半小时余量
-knob bk.age_s 181800;         expect_alert 'stale backup' '最新备份已经是 50 小时前的'
+# 3.5 小时（每小时一次的备份连着三次没出来；门槛放到 4 小时或退回 36 小时都不报）：healthcheck 先取 date 再取 stat，
+# 两次跨秒时整 3 小时会被除成 2（10-21 CI 偶发），留半小时余量
+knob bk.age_s 12600;          expect_alert 'stale backup' '最新备份已经是 3 小时前的'
 knob bk.size 512;             expect_alert 'tiny backup' '最新备份只有 512 字节，疑似空文件'
 mv "$MF/backups/pandora-postgres-20261010T000000Z.dump.age" "$MF/backup.keep"
 expect_alert 'no backup at all' "备份目录 $MF/backups 里没有任何备份"
