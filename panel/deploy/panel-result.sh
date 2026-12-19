@@ -7,7 +7,9 @@ release=/opt/pandora/release.env
 if [[ ${1:-} == read ]]; then
   cached=$(cat "$(dirname "$0")/result")
 fi
-row=$(tail -1 "$root/events")
+# 取时间最新的一行，不取文件最后一行：run.sh 的 reconcile 会把断线前没记上的旧结局补记到末尾
+# （12-19 生产：补记一条 12-13 的 refused 后签不出当前版本，收件每分钟失败）。时间相同取靠后的
+row=$(awk -F '\t' '$5 + 0 >= max { max = $5 + 0; row = $0 } END { print row }' "$root/events")
 IFS=$'\t' read -r v from unit stage at extra <<<"$row"
 [[ $v =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 [[ $unit =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ && $at =~ ^[0-9]{10}$ && -z $extra ]]

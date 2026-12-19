@@ -39,6 +39,11 @@ bash sign >receipt
 grep -q '^panel-result-v2 .* ok ok first_ready=1790816555$' receipt
 cp receipt result
 bash sign read | cmp - receipt
+# reconcile 补记到末尾的旧结局（更早的版本与时间）不能顶掉当前版本的结局
+printf 'v1.2.1\tv1.2.0\tpandora-upgrade-20260901T010203Z\trefused\t1789000000\n' >>events
+bash sign | head -1 | cmp - <(head -1 receipt)
+bash sign read | cmp - receipt
+sed -i '$d' events
 sed '1s/1790816555/1790816556/' receipt | reject receive
 sed '1s/ok/failed/' receipt | reject receive
 PANEL_CLAIM_PUB=$PANEL_RESULT_PUB reject receive <receipt
