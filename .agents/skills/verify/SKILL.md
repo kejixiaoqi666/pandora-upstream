@@ -124,7 +124,7 @@ CI 只以 GitHub Actions 为准。
 到点仍没收到 CI 汇总，先按第 1 步查生产，已上线就验收。另用 `gh run list --branch dev --event push --commit <推送头 SHA> --limit 100` 查本批工作流，分别报告上线、验收和 CI 结果。红了按 ci-triage 查；只在确认应跑的工作流全绿且仍未上线时进入第 0 步。缺结果或状态冲突不触发发版；仍在等待时按第 1 步复查，首次绿灯时间未知就从推送时算上限。
 
 0. `dev` CI 绿后从最新 `origin/dev` 取 `release.sh`，跑 `auto`。退出码 0 由 GitHub Actions 发，3 按 release skill「开一次发版运行」判断是否另开发版运行。两种都立即执行第 1 步。业务验收不挡下一版。
-1. 每次醒来刷新脚本，对本线程每个到期提交跑 `bash .agents/skills/release/release.sh panel-status <SHA>`（用最新 `origin/dev` 的脚本，传合入后的 SHA）。升级通知只触发提前查，不能代替查询。退出 0 输出 `状态 版本 核验结果 核验版本 负责人 登记`，缺项 `-`，非零是查询失败。按下列规则分别处理：
+1. 每次醒来刷新脚本，对本线程每个到期提交跑 `bash .agents/skills/release/release.sh panel-status <SHA>`（用最新 `origin/dev` 的脚本，传合入后的 SHA）。顺利上线不再有通知（xiaobai 2026-12-19 定），失败或回滚的通知只触发提前查，不能代替查询。退出 0 输出 `状态 版本 核验结果 核验版本 负责人 登记`，缺项 `-`，非零是查询失败。按下列规则分别处理：
 
    - `no-release` 无需上线；`node-only` 只交节点发布线程按 release 第 4 节核验。混合提交本线程只跟 panel，节点候选包到面板机不算节点生效。
    - 面板负责人已变就交接并移除本项。新任务显示 `untracked` 或缺负责人，先核对尾注和 `track`，按归属补 `follow` 或登记接手，不能把无人跟进当完成。
