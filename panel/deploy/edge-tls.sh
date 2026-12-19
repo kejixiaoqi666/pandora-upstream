@@ -6,7 +6,7 @@
 #   edge-tls.sh setup  [deploy.env]   放行防火墙 → 确保有证书（没有就先自签）→ 渲染 nginx 并生效
 #                               → 申请 Let's Encrypt 正规证书 → 启用续期 timer
 #   edge-tls.sh issue  [deploy.env]   只申请正规证书并换上（nginx 已在 80 上提供校验目录）
-#   edge-tls.sh renew  [deploy.env]   timer 入口：续期、自签兜底时重试申请、证书换了就 reload、到期告警
+#   edge-tls.sh renew  [deploy.env]   timer 入口：续期、自签兜底时重试申请、证书换了就 reload、结论写进 status
 #   edge-tls.sh status [deploy.env]   打印当前证书来源、主机、到期时间与上次续期结论
 #   edge-tls.sh ensure [deploy.env]   只确保 live 下有一张覆盖面板主机的证书（setup 的第一步）
 #   edge-tls.sh apply  [deploy.env]   只渲染 nginx 配置 → nginx -t → reload（setup 的第二步）
@@ -32,8 +32,7 @@
 #   renew：0 正常（含 PANDORA_ACME=0 的自签）；1 续期失败、证书快到期 / 已过期、或该申请却还在自签，
 #          续期单元记为 failed，结论写进 /var/lib/pandora/tls/status
 #
-# [deploy.env] 是部署脚本的变量文件（缺省 /etc/pandora/deploy.env）：告警渠道 PANDORA_ALERT_TG_TOKEN / PANDORA_ALERT_TG_CHAT
-# 从这里读，也原样交给 render-nginx.sh（它从里面读后台路径前缀）。
+# [deploy.env] 是部署脚本的变量文件（缺省 /etc/pandora/deploy.env），原样交给 render-nginx.sh（它从里面读后台路径前缀）。
 set -Eeuo pipefail
 umask 022
 
@@ -714,33 +713,17 @@ write_status() {
   mv -f -- "$tmp" "$STATUS_FILE"
 }
 
-# 走巡检同一个告警渠道（deploy.env 的 PANDORA_ALERT_TG_TOKEN / PANDORA_ALERT_TG_CHAT，可选）。
-# 只在结论变了、或正规证书快到期 / 已过期时推，不每次都推
-alert() {
-  local text="$1" token chat
-  token="$(file_value "$ENV_FILE" PANDORA_ALERT_TG_TOKEN)"
-  chat="$(file_value "$ENV_FILE" PANDORA_ALERT_TG_CHAT)"
-  [[ -n "$token" && -n "$chat" ]] || return 0
-  # 令牌在 URL 里：经 curl 的标准输入配置（-K -）传，不进命令行参数
-  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" \
-    | curl -sS -m 15 -K - -X POST \
-        --data-urlencode "chat_id=${chat}" --data-urlencode "text=${text}" >/dev/null 2>&1 \
-    || warn "告警推送失败"
-}
-
 #------------------------------------------------------------------------------
 # renew：timer 入口
 #------------------------------------------------------------------------------
 cmd_renew() {
-  local mode result=ok message="证书正常" now end start left life threshold urgent=0 prev_result prev_message
+  local mode result=ok message="证书正常" now end start left life threshold
   if [[ ! -e "$LIVE" ]]; then
     say "还没有配 nginx 边缘（$LIVE 不存在），没有要续期的证书"
     return 0
   fi
   read_host
   load_acme_config
-  prev_result="$(file_value "$STATUS_FILE" RESULT)"
-  prev_message="$(file_value "$STATUS_FILE" MESSAGE)"
   REASON=""
   case "$(live_mode)" in
     lego)
@@ -778,7 +761,7 @@ cmd_renew() {
         # 约剩 2.2 天才报；90 天的域名证书 certbot 剩 30 天续，按 14 天报
         threshold=$(( life / 3 )); (( threshold < 14 * 86400 )) || threshold=$(( 14 * 86400 ))
         if (( left < threshold )) && [[ "$mode" = certbot && "$ACME_ENABLED" = 1 ]] && command -v certbot >/dev/null 2>&1; then
-          # 失败不能吞掉：原因记进 status 并告警（certbot 的报错在 stderr，进续期单元的日志）
+          # 失败不能吞掉：原因记进 status，巡检据此告警（certbot 的报错在 stderr，进续期单元的日志）
           if ! certbot renew --cert-name "$(certbot_lineage)" --non-interactive -q; then
             REASON="${REASON:+$REASON；}certbot 续期失败（报错见 journalctl -u pandora-tls-renew 与 /var/log/letsencrypt/letsencrypt.log）"
             result=error message="$REASON"
@@ -789,14 +772,14 @@ cmd_renew() {
           left=$(( ${end:-0} - now ))
         fi
         if (( left <= 0 )); then
-          result=error urgent=1 message="证书已过期（$(cert_not_after "$LIVE/fullchain.pem")）${REASON:+：$REASON}"
+          result=error message="证书已过期（$(cert_not_after "$LIVE/fullchain.pem")）${REASON:+：$REASON}"
         elif (( left < threshold )); then
-          result=error urgent=1 message="证书还剩 $(( left / 3600 )) 小时到期，续期没成功${REASON:+：$REASON}"
+          result=error message="证书还剩 $(( left / 3600 )) 小时到期，续期没成功${REASON:+：$REASON}"
         fi
       fi
     fi
     if ! cert_covers_host "$LIVE/fullchain.pem"; then
-      result=error urgent=1
+      result=error
       message="在用的证书不覆盖面板地址 $HOST（对外地址改过？）：重跑安装脚本或 $SCRIPT_DIR/edge-tls.sh setup"
     fi
   fi
@@ -805,10 +788,7 @@ cmd_renew() {
   fi
   write_status "$result" "$message"
   say "$result：$message"
-  # 告警只在结论变了、或正规证书快到期 / 已过期时推；首次就正常不推
-  if [[ "$urgent" = 1 || "$result" != "$prev_result" || ( "$result" != ok && "$message" != "$prev_message" ) ]]; then
-    [[ "$result" = ok && -z "$prev_result" ]] || alert "潘多拉面板 HTTPS 证书（$HOST）：$message"
-  fi
+  # 不自己推告警：healthcheck.sh 读这份结论，error 随巡检心跳交给外部探测站与值班（xiaobai 2026-12-19 定，去掉 Telegram）
   case "$result" in
     ok) return 0 ;;
     warn) return 0 ;;

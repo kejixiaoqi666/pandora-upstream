@@ -3,14 +3,15 @@
 #   - 版本与摘要钉在下面：月份 + 下载包 dbip-<city|asn>-lite-<月份>.mmdb.gz 的 SHA-256，随发布包更新。install.sh、upgrade.sh
 #     换上新版本的本脚本后，下一次定时运行就装新钉的那一版。换钉的做法见 RUNBOOK 第 20 章。
 #   - 已装的就是钉住的那一版（库目录里 .dbip-<city|asn>.sha256 记的摘要与钉的相同、库文件在）就跳过，不联网。
-#   - 先下到临时目录，SHA-256 与钉的不一致就不装、保留旧库、推一条告警（deploy.env 的 PANDORA_ALERT_TG_TOKEN /
-#     PANDORA_ALERT_TG_CHAT，可选）；下载失败（网络，或 DB-IP 已下架这个月份：它只留最近两个月）保留旧库、只记日志。
+#   - 先下到临时目录，SHA-256 与钉的不一致就不装、保留旧库，原因写进库目录的 .dbip-mismatch，healthcheck.sh 读它
+#     告警、随心跳交给探测站与值班（xiaobai 2026-12-19 定，去掉 Telegram）；两份都装成钉的版本后删掉。下载失败（网络，
+#     或 DB-IP 已下架这个月份：它只留最近两个月）保留旧库、只记日志，记号原样留着。
 #     有任何一份没装上本脚本退非零（systemd 把单元记成 failed）。
 #   - ip2region 的 IPv4 / IPv6 xdb 不在这里更新：发布包带着 build-release.sh 钉住提交与摘要的那一版，由 install.sh 装。
 #   - 纯真库（qqwry.dat）官方版要登记取密钥，没有免费自动来源，不管它。
 # 面板进程每 5 分钟看一次库文件，换了就自己加载，不用重启。
 #
-#   update-geoip.sh [库目录] [deploy.env]     （参数给测试用；缺省 /opt/pandora/geoip 与 /etc/pandora/deploy.env）
+#   update-geoip.sh [库目录]     （参数给测试用；缺省 /opt/pandora/geoip。旧版单元还会多传一个 deploy.env，不再读）
 #   测试可成对覆盖下载地址与摘要：PANDORA_GEOIP_DBIP_CITY_URL 与 PANDORA_GEOIP_DBIP_CITY_SHA256（ASN 同理，只给一个就失败），
 #   PANDORA_GEOIP_CURL_PROTO 放行 file://。
 set -uo pipefail
@@ -24,7 +25,6 @@ DBIP_ASN_SHA256='36a8c45136877d8df48ad371de6c9c97c861dedd356277f30de730c16fc0f92
 DBIP_BASE='https://download.db-ip.com/free'
 
 GEOIP_DIR="${1:-/opt/pandora/geoip}"
-ENV_FILE="${2:-/etc/pandora/deploy.env}"
 CURL_PROTO="${PANDORA_GEOIP_CURL_PROTO:-=https}"
 
 say() { printf 'update-geoip: %s\n' "$*"; }
@@ -53,22 +53,6 @@ trap 'rm -rf -- "$WORK_DIR"' EXIT
 FAILURES=()
 MISMATCHES=()
 fail() { FAILURES+=("$1"); say "失败：$1" >&2; }
-
-file_value() {
-  [[ -f "$1" ]] || return 0
-  awk -F= -v key="$2" '$1 == key { sub(/^[^=]*=/, ""); sub(/\r$/, ""); v = $0 } END { print v }' "$1"
-}
-
-alert() {
-  local token chat
-  token="$(file_value "$ENV_FILE" PANDORA_ALERT_TG_TOKEN)"
-  chat="$(file_value "$ENV_FILE" PANDORA_ALERT_TG_CHAT)"
-  [[ -n "$token" && -n "$chat" ]] || return 0
-  # 令牌在 URL 里：经 curl 的标准输入配置（-K -）传，不进命令行参数
-  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" \
-    | curl -sS -m 15 -K - -X POST \
-        --data-urlencode "chat_id=${chat}" --data-urlencode "text=$1" >/dev/null 2>&1 || true
-}
 
 # 校验过的新文件原子放进库目录，旧文件留作 .prev（回滚：mv .prev 回去，面板 5 分钟内自动换回）
 install_new() { # install_new <新文件> <目标名>
@@ -108,9 +92,14 @@ update_dbip() { # update_dbip <city|asn> <地址> <摘要>
 update_dbip city "$CITY_URL" "$CITY_SHA256"
 update_dbip asn "$ASN_URL" "$ASN_SHA256"
 
+MISMATCH_MARK="$GEOIP_DIR/.dbip-mismatch"
 if (( ${#MISMATCHES[@]} > 0 )); then
   # 摘要对不上说明下载到的不是钉住的那份文件（来源被换过或被篡改）：要人看。下载失败不告警，每天会重试
-  alert "潘多拉面板 IP 库：$(IFS='、'; printf '%s' "${MISMATCHES[*]}") 下载到的文件与钉住的 SHA-256 不一致，没有安装（旧库保留）"
+  install -d -m 0755 "$GEOIP_DIR"
+  printf '%s 下载到的文件与钉住的 SHA-256 不一致，没有安装（旧库保留）\n' "$(IFS='、'; printf '%s' "${MISMATCHES[*]}")" >"$MISMATCH_MARK" \
+    || say "写不进 $MISMATCH_MARK" >&2
+elif (( ${#FAILURES[@]} == 0 )); then
+  rm -f -- "$MISMATCH_MARK"
 fi
 if (( ${#FAILURES[@]} > 0 )); then
   say "有 ${#FAILURES[@]} 份没装上（旧库保留不动）：$(IFS='；'; printf '%s' "${FAILURES[*]}")" >&2

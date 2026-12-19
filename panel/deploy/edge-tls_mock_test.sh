@@ -4,12 +4,12 @@
 # nginx / systemctl / ufw / certbot / lego / apt-get / curl 换成记账的桩（certbot 与 lego 的桩
 # 用 openssl 现签一张覆盖目标主机的证书），路径都指到临时目录，逐个验证：
 #   ① 只有公网 IP：lego webroot + shortlived 申请 IP 证书，live 指向它，渲染 nginx、启用续期 timer；
-#   ② 申请失败：自签兜底（覆盖该 IP），退出 3 并给出补救命令；renew 重试成功即无缝换上并告警一次；
+#   ② 申请失败：自签兜底（覆盖该 IP），退出 3 并给出补救命令；renew 重试成功即无缝换上；
 #   ③ lego 不够新：Debian 上启用官方 backports 装 lego；非 Debian、续期 timer 不装包；
 #   ④ 域名：certbot webroot；升级时接管已有的 Let's Encrypt 证书，不再申请；
 #   ⑤ PANDORA_ACME=0：不联系 CA，只用自签；设置记进 acme.env，renew 沿用；
 #   ⑥ 渲染 → nginx -t → reload，失败把站点文件与 nginx.conf 一起换回；渲染器拒绝时不动 nginx；
-#   ⑦ renew：证书变了才 reload；证书过期、不覆盖面板地址都报错并告警；运维自己的证书不替换；
+#   ⑦ renew：证书变了才 reload；证书过期、不覆盖面板地址都记 error（续期自己不往外推）；运维自己的证书不替换；
 #   ⑧ 接管的 certbot 证书：续期配置的 webroot 改到 ACME_WEBROOT（备份、已正确不动、多域名只改面板主机、
 #     非 webroot 不碰、renew 自愈），续期配置缺失与 certbot 续期失败都记进 status。
 set -euo pipefail
@@ -78,13 +78,13 @@ unset PANDORA_ACME PANDORA_CERTBOT PANDORA_ACME_EMAIL PANDORA_CERTBOT_EMAIL PAND
 ip=203.0.113.10
 domain=panel.example.test
 admin_path=ops_0123456789abcdef0123456789abcdef
-# 每个场景一对文件：<名>.env 是 deploy.env（后台前缀、告警渠道），<名>.yaml 是 config.yaml（public_base_url）；
+# 每个场景一对文件：<名>.env 是 deploy.env（后台前缀），<名>.yaml 是 config.yaml（public_base_url）；
 # edge() / rc_of 按 env 文件名找同名的 yaml 交给 PANDORA_CONFIG_FILE
 site() { # <名> <public_base_url> [deploy.env 内容]
   printf 'env: production\npublic_base_url: "%s"\n' "$2" >"$T/$1.yaml"
   printf '%s\n' "${3-}" >"$T/$1.env"
 }
-site ip "https://$ip" "$(printf 'PANDORA_ADMIN_PATH=%s\nPANDORA_ALERT_TG_TOKEN=tok\nPANDORA_ALERT_TG_CHAT=42\n' "$admin_path")"
+site ip "https://$ip" "$(printf 'PANDORA_ADMIN_PATH=%s\n' "$admin_path")"
 site domain "https://$domain/" "$(printf 'PANDORA_ADMIN_PATH=%s\n' "$admin_path")"
 
 fresh() {
@@ -140,20 +140,19 @@ grep -Fq "$DEPLOY/edge-tls.sh issue" "$T/out" || fail "fallback does not give th
 grep -q '80/tcp' "$T/out" && grep -q '自动重试' "$T/out" || fail 'fallback does not explain the cause and the retry'
 grep -Fq "server_name $ip;" "$T/nginx/conf.d/pandora.conf" || fail 'nginx not rendered on the self-signed fallback'
 [ "$(status_of RESULT)" = warn ] || fail "fallback status: $(cat "$T/state/status")"
-# renew 仍失败：退出 1，结论写进 status；告警只在结论变化时推
+# renew 仍失败：退出 1，结论写进 status（巡检读它告警）；续期自己不往外推（xiaobai 2026-12-19 去掉 Telegram）
 reset_calls
 [ "$(rc_of renew "$T/ip.env")" = 1 ] || fail 'renew on a failing fallback should exit 1'
 grep -q '仍在用自签证书' "$T/state/status" || fail "renew status: $(cat "$T/state/status")"
-[ "$(calls | grep -c '^curl')" = 1 ] || fail "status change did not alert exactly once: $(calls | grep '^curl')"
+refute -q '^curl' "$T/calls.log"
 reset_calls
 edge renew "$T/ip.env" || true
 refute -q '^curl' "$T/calls.log"
-# 80 修好了：renew 申请成功，无缝换上并 reload，推一条恢复
+# 80 修好了：renew 申请成功，无缝换上并 reload
 rm -f "$T/lego.fail"; reset_calls
 [ "$(rc_of renew "$T/ip.env")" = 0 ] || fail "renew after the fix failed: $(cat "$T/out")"
 [ "$(live_target)" = "$T/tls/lego" ] || fail 'renew did not switch to the Let'\''s Encrypt certificate'
 calls | grep -qx 'systemctl reload nginx' || fail 'switch was not followed by a reload'
-calls | grep -q '^curl' || fail 'recovery was not reported'
 [ "$(status_of RESULT)" = ok ] || fail "status after recovery: $(cat "$T/state/status")"
 refute -q '^apt-get' "$T/calls.log"
 
@@ -307,24 +306,24 @@ touch "$T/lego.renew"; reset_calls
 rm -f "$T/lego.renew"; reset_calls
 edge renew "$T/ip.env" || true
 refute -q 'reload' "$T/calls.log"
-# 续期失败本身：退出 1，告警
+# 续期失败本身：退出 1，结论 error
 touch "$T/lego.fail"; reset_calls
 [ "$(rc_of renew "$T/ip.env")" = 1 ] || fail 'failed lego renew should exit 1'
-grep -q 'lego 续期失败' "$T/state/status" && calls | grep -q '^curl' || fail 'failed renew not recorded / alerted'
+grep -q 'lego 续期失败' "$T/state/status" && [ "$(status_of RESULT)" = error ] || fail 'failed renew not recorded'
 rm -f "$T/lego.fail"
-# 快到期（6 天证书只剩约 1 天，低于寿命的 1/3）而续期没成功：报错并告警，每次都推
+# 快到期（6 天证书只剩约 1 天，低于寿命的 1/3）而续期没成功：每次都记 error
 mkcert "$T/tls/acme/certificates/$ip.crt" "$T/tls/acme/certificates/$ip.key" "$ip" "IP:$ip" window "$(utc_days -5)" "$(utc_days 1)"
 reset_calls
 [ "$(rc_of renew "$T/ip.env")" = 1 ] || fail "expiring certificate not reported: $(cat "$T/out")"
-grep -q '小时到期' "$T/state/status" && calls | grep -q '^curl' || fail "expiring: $(cat "$T/state/status")"
+grep -q '小时到期' "$T/state/status" && [ "$(status_of RESULT)" = error ] || fail "expiring: $(cat "$T/state/status")"
 reset_calls
-edge renew "$T/ip.env" || true
-calls | grep -q '^curl' || fail 'an expiring certificate must alert on every run'
+[ "$(rc_of renew "$T/ip.env")" = 1 ] && [ "$(status_of RESULT)" = error ] || fail 'an expiring certificate must stay an error on every run'
 # 已过期：同样
 mkcert "$T/tls/acme/certificates/$ip.crt" "$T/tls/acme/certificates/$ip.key" "$ip" "IP:$ip" window "$(utc_days -7)" "$(utc_days -1)"
 reset_calls
 [ "$(rc_of renew "$T/ip.env")" = 1 ] || fail 'expired certificate not reported'
-grep -q '已过期' "$T/state/status" && calls | grep -q '^curl' || fail "expired: $(cat "$T/state/status")"
+grep -q '已过期' "$T/state/status" && [ "$(status_of RESULT)" = error ] || fail "expired: $(cat "$T/state/status")"
+refute -q '^curl' "$T/calls.log"
 # 对外地址改了、证书不覆盖：报错，不自己联系 CA
 mkcert "$T/tls/acme/certificates/$ip.crt" "$T/tls/acme/certificates/$ip.key" "$ip" "IP:$ip" 6
 site moved https://198.51.100.7 "PANDORA_ADMIN_PATH=$admin_path"

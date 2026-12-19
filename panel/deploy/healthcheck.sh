@@ -7,10 +7,11 @@
 # 查的：pandora-serve / pandora-worker 两个服务、用户端与后台的 /readyz、worker 与定时任务调度器的 asynq 心跳、
 # Redis、PostgreSQL、磁盘、备份新鲜度、面板 HTTPS 证书剩余天数与续期结论、通知积压、节点集体失联。
 #
-# 配了告警渠道的话还会推一条消息：在 /etc/pandora/deploy.env 里设 PANDORA_ALERT_TG_TOKEN 和 PANDORA_ALERT_TG_CHAT 即可。
-# 刻意和面板给用户发通知用的那个 bot 分开 —— 面板挂了的时候，恰恰是它自己的通知链路最不可信。
+# 本脚本不自己推消息：每一轮的结论作为心跳发给外部探测站（PANDORA_HEARTBEAT_URL，见 send_heartbeat），探测站推值班插件，
+# 值班线程跑 prod-ops 的 check.sh 读这里的原文（xiaobai 2026-12-19 定，去掉 Telegram 告警渠道）。不靠面板自己的通知链路：
+# 面板挂了的时候，恰恰是它最不可信。
 #
-# 口令只经环境变量交给单个客户端（psql 的 PGPASSWORD、redis-cli 的 REDISCLI_AUTH），Telegram 令牌经 curl 的
+# 口令只经环境变量交给单个客户端（psql 的 PGPASSWORD、redis-cli 的 REDISCLI_AUTH），心跳地址（含令牌）经 curl 的
 # 标准输入配置传：都不进命令行参数。
 set -u
 
@@ -276,6 +277,13 @@ bk_result="$(systemctl show pandora-backup.service -p Result --value 2>/dev/null
 #--- 证书到期与续期（见上面 check_tls） ---
 check_tls
 
+#--- IP 库 ---
+# update-geoip.sh 下载到的文件与钉住的 SHA-256 不一致（来源被换过或被篡改）时写这个记号，两份都装成钉的版本后删掉
+GEOIP_MISMATCH="${HEALTHCHECK_GEOIP_DIR:-$ROOT/geoip}/.dbip-mismatch"
+if [ -s "$GEOIP_MISMATCH" ]; then
+  note "IP 库：$(head -c 300 "$GEOIP_MISMATCH" | tr -d '\r\n')（journalctl -u pandora-geoip；换钉见 RUNBOOK 第 20 章）"
+fi
+
 #--- 通知积压 ---
 # 队列涨起来通常意味着 SMTP 挂了，而这件事本身不会让任何服务变成 inactive。
 if db_count q "通知积压" \
@@ -429,7 +437,7 @@ fi
 # 只带标签 err-<12 位>（日志内容不出机器），按条数从多到少最多 20 个；探测站见到 24 小时内没报过的标签才叫醒报错分组。
 # 脚本还没装（升级前的版本）、超时或输出不对都不带，心跳照发。低优先级跑（平时 20 多秒），限时取 60 秒与剩余预算
 # 的较小值：单元的 TimeoutStartSec 是 120 秒，扫描最晚在开跑后第 HEALTHCHECK_SCAN_DEADLINE（缺省 90）秒结束，
-# 给心跳（curl -m 10）与 Telegram 推送（-m 15）留够；前面的检查已经很慢、剩不到 15 秒就不扫。
+# 给心跳（curl -m 10）留够；前面的检查已经很慢、剩不到 15 秒就不扫。
 # timeout 给整个进程组发信号（zcat、awk 一起停），-k 3 兜住不理 TERM 的
 error_labels() {
   local eg="$ROOT/deploy/error-groups.sh" budget
@@ -532,17 +540,5 @@ MSG="潘多拉面板巡检发现 ${#PROBLEMS[@]} 个问题："
 for p in "${PROBLEMS[@]}"; do MSG="$MSG"$'\n'"· $p"; done
 echo "$TS ALERT ${PROBLEMS[*]}" >> "$LOG" 2>/dev/null || true
 echo "$MSG" >&2
-
-tg_token="$(file_value "$DEPLOY_ENV" PANDORA_ALERT_TG_TOKEN)"
-tg_chat="$(file_value "$DEPLOY_ENV" PANDORA_ALERT_TG_CHAT)"
-if [ -n "$tg_token" ] && [ -n "$tg_chat" ]; then
-  # 令牌在 URL 里：经 curl 的标准输入配置（-K -）传，不进命令行参数
-  if ! printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$tg_token" \
-      | curl -sS -m 15 -K - -X POST \
-          --data-urlencode "chat_id=${tg_chat}" \
-          --data-urlencode "text=${MSG}" >/dev/null 2>&1; then
-    echo "$TS 告警推送失败" >> "$LOG" 2>/dev/null || true
-  fi
-fi
 
 exit 1

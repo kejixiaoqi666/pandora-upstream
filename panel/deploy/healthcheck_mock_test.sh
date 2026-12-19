@@ -9,7 +9,7 @@
 # ③ 主流程整体跑（桩掉 systemctl、curl、df、stat、timeout、psql、redis-cli 与 pandora）：全部正常记 OK；
 #   每个告警分支各跑一遍——服务不在、/readyz 不通、Redis 连接串读不出 / 连不上、worker 与调度器没心跳或读不出、
 #   数据库连不上（只报一条、后面不再去连）、磁盘、备份目录读不出 / 没备份 / 太旧 / 太小、计数查询超时或答非所问、
-#   通知积压与失败、节点集体失联；告警经 Telegram 推送时令牌不进命令行参数。
+#   通知积压与失败、节点集体失联、IP 库摘要不符；告警只随心跳出去，deploy.env 里留着的旧 Telegram 键不再推。
 # ④ 每条告警文案都能在 RUNBOOK.md 的「巡检告警索引」里找到。
 set -euo pipefail
 
@@ -188,7 +188,7 @@ if [ "\$1" = show ]; then [ "\$2" = pandora-backup.service ] && [ -f "$MF/k/back
 [ -f "$MF/k/inactive.\$2" ] && { echo failed; exit 3; }
 echo active
 STUB
-# curl：-K 的是 Telegram 推送或心跳（配置从标准输入读，地址含 /hb/ 的是心跳），记下参数与标准输入；
+# curl：-K 的是心跳（配置从标准输入读，地址含 /hb/），记下参数与标准输入；别的 -K（旧版的 Telegram 推送）记进 tg.args；
 # 心跳在 k/hb.fail 存在时失败。其余是 /readyz 探测
 cat >"$MF/bin/curl" <<STUB
 #!/usr/bin/env bash
@@ -384,16 +384,17 @@ fi
 cp "$DEPLOY/healthcheck.sh" "$MF/deploy/healthcheck.sh"
 knobs
 
-# Telegram 推送：令牌经 curl 的标准输入配置（-K -），不进命令行参数
+# 生产 deploy.env 可能还留着旧的 PANDORA_ALERT_TG_*：不再读，告警只随心跳出去（xiaobai 2026-12-19 定）
 printf 'PANDORA_ALERT_TG_TOKEN=123456:tg-token-fixture\nPANDORA_ALERT_TG_CHAT=42\n' >>"$MF/etc/deploy.env"
 rm -f "$MF/tg.args" "$MF/tg.stdin"
-knob inactive.pandora-worker; expect_alert 'alert with Telegram' '服务 pandora-worker 状态为 failed'
-grep -Fq 'url = "https://api.telegram.org/bot123456:tg-token-fixture/sendMessage"' "$MF/tg.stdin" || fail "Telegram config not passed on stdin: $(cat "$MF/tg.stdin" 2>/dev/null)"
-grep -q 'chat_id=42' "$MF/tg.args" && grep -q 'pandora-worker' "$MF/tg.args" || fail "Telegram message: $(cat "$MF/tg.args" 2>/dev/null)"
-if grep -q 'tg-token-fixture' "$MF/tg.args"; then fail 'the Telegram token reached the curl command line'; fi
-# 正常时不推
-rm -f "$MF/tg.args"; main_flow ''
-[ "$rc" -eq 0 ] && [ ! -e "$MF/tg.args" ] || fail "a healthy run pushed an alert (rc=$rc)"
+knob inactive.pandora-worker; expect_alert 'alert with leftover Telegram keys' '服务 pandora-worker 状态为 failed'
+[ ! -e "$MF/tg.args" ] || fail "leftover Telegram keys still pushed: $(cat "$MF/tg.args")"
+
+# IP 库摘要不符：update-geoip.sh 写的记号进告警，记号删掉就不报
+mkdir -p "$MF/geoip"; printf 'DB-IP city 下载到的文件与钉住的 SHA-256 不一致，没有安装（旧库保留）\n' >"$MF/geoip/.dbip-mismatch"
+expect_alert 'geoip mismatch' 'IP 库：DB-IP city 下载到的文件与钉住的 SHA-256 不一致'
+rm -f "$MF/geoip/.dbip-mismatch"; main_flow ''
+[ "$rc" -eq 0 ] || fail "geoip marker removed but still alerting (rc=$rc): $out"
 
 # 心跳：没设 PANDORA_HEARTBEAT_URL 时（上面所有场景）一次都不发
 [ ! -e "$MF/hb.args" ] || fail "heartbeat sent without PANDORA_HEARTBEAT_URL: $(cat "$MF/hb.args")"
