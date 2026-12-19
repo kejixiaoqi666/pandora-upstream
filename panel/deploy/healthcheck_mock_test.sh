@@ -410,6 +410,16 @@ rm -f "$MF/hb.args"; knob inactive.pandora-worker; knob readyz.9001 503; expect_
 grep -q 'status=alert' "$MF/hb.args" && grep -q 'problems=2' "$MF/hb.args" || fail "alert heartbeat body: $(cat "$MF/hb.args" 2>/dev/null)"
 if grep -Eq 'maint=|gate=' "$MF/hb.args"; then fail "heartbeat carried maint/gate without a marker or round: $(cat "$MF/hb.args")"; fi
 grep -q 'errs=' "$MF/hb.args" && fail "heartbeat carried errs without error-groups.sh installed: $(cat "$MF/hb.args")"
+# 告警带问题集合的摘要（不含原文）：数字变了（备份隔了几小时）不算变，多了一个问题才变；正常时不带
+digest_of() { rm -f "$MF/hb.args"; main_flow ''; grep -o 'digest=[0-9a-f]*' "$MF/hb.args" | tail -1; knobs; }
+grep -Eq 'digest=[0-9a-f]{12}( |$)' "$MF/hb.args" || fail "alert heartbeat has no digest: $(cat "$MF/hb.args")"
+if grep -q 'pandora-worker' "$MF/hb.args"; then fail "heartbeat carried alert text: $(cat "$MF/hb.args")"; fi
+knob bk.age_s 181800; d1="$(digest_of)"
+knob bk.age_s 185400; d2="$(digest_of)"
+knob bk.age_s 185400; knob readyz.9001 503; d3="$(digest_of)"
+[ -n "$d1" ] && [ "$d1" = "$d2" ] && [ "$d3" != "$d1" ] || fail "digest: 50h=$d1 51h=$d2 51h+readyz=$d3"
+rm -f "$MF/hb.args"; main_flow ''
+if grep -q 'digest=' "$MF/hb.args"; then fail "healthy heartbeat carried a digest: $(cat "$MF/hb.args")"; fi
 # 乱序、跨时区、后来的失败与运维探测都不能改写最近成功时刻。
 at=$(($(date +%s) - 60))
 stamp() { date -u -d "@$1" +%FT%T.123Z; }

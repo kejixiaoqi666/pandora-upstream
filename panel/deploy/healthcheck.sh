@@ -488,6 +488,14 @@ print(','.join(hashlib.sha256(k.encode()).hexdigest()[:16]+':'+str(latest[k])
 PY
 }
 
+# 这一轮问题集合的摘要（12 位十六进制），告警原文不出本机。探测站在心跳已经是 alert 时见到摘要变了就再推一次
+# （xiaobai 2026-12-19 定：告警持续期间问题集合变了也要叫醒值班），同一组问题持续不变时不重复推。
+# 先去掉括号里的处理提示、服务器 id 这类长串十六进制和所有数字：备份隔了几小时、积压几条、暂停的是哪台都不算变了
+problems_digest() {
+  printf '%s\n' "${PROBLEMS[@]}" \
+    | LC_ALL=C sed -E 's/（.*$//; s/[0-9a-f-]{8,}//g; s/[0-9]+//g' | LC_ALL=C sort -u | sha256sum | cut -c1-12
+}
+
 send_heartbeat() {
   local url
   url="$(file_value "$DEPLOY_ENV" PANDORA_HEARTBEAT_URL)"
@@ -509,6 +517,7 @@ send_heartbeat() {
   [ -z "$PROGRESS" ] || extra+=(--data-urlencode "progress=$PROGRESS")
   [ -z "$UPGRADE_RESULT" ] || extra+=(--data-urlencode "upgrade=$UPGRADE_RESULT")
   [ -z "$FREEZE" ] || extra+=(--data-urlencode "freeze=$FREEZE")
+  [ "$1" != alert ] || extra+=(--data-urlencode "digest=$(problems_digest)")
   # 判坏、暂停的服务器只带前 5 个，超过 5 台另带 gate_count=<总台数>：本版之前的探测站只收 200 字符（约 5 个 UUID），
   # 整串几十台会让整条心跳回 400（误报生产机失联，gate 也丢）；全部名单 round-stop、round-status 在本机读 gate.env
   if [ "$GATE" = hold ] || [ "$GATE" = bad ]; then

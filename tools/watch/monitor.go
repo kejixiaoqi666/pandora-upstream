@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -149,6 +150,21 @@ func (m *monitor) tick(ctx context.Context) {
 		rs = append(rs, r)
 		m.mu.Lock()
 		m.maint, m.maintAt = b.Maint, b.ReceivedAt
+		// 心跳已经是异常（之前推过）时问题集合又变了：再推一次，值班才知道有新问题。变更进行中心跳异常本来就不推，这里也不推；
+		// 同一组问题持续不变不重复推。旧版巡检不带摘要时 Digest 为空，照旧只在翻转时推
+		// 变更进行中不记摘要：期间冒出、结束后还在的问题，结束后照样推
+		if r.State == stateDown && b.Status == "alert" && !b.GateOnly && b.Digest != "" && b.Maint == "" {
+			prev := m.st.Checks["heartbeat"]
+			if prev != nil && prev.State == stateDown && m.st.HbDigest != "" && m.st.HbDigest != b.Digest {
+				c := change{Check: "heartbeat", Kind: "heartbeat", Name: r.Name, State: stateDown, Previous: stateDown, Since: now,
+					Message: fmt.Sprintf("生产机内部巡检的问题变了，现在 %d 个（详情用 check.sh 看）", b.Problems)}
+				m.st.Events = append(m.st.Events, c)
+				m.n.queue(m.st, now, []change{c})
+			}
+			m.st.HbDigest = b.Digest
+		} else if r.State == stateOK {
+			m.st.HbDigest = ""
+		}
 		if now.Sub(b.ReceivedAt) <= heartbeatLate && !b.ReceivedAt.After(now) {
 			m.st.recordSamples(b.Samples, now)
 		}

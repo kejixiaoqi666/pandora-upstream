@@ -205,6 +205,7 @@ type beat struct {
 	Progress   string    `json:"progress,omitempty"`    // 轮次进度：版本,第几步,绿灯分钟,下一步 epoch 秒；没有轮次时空
 	Upgrade    string    `json:"upgrade,omitempty"`     // 24 小时内面板升级或回滚的结果：单元名,版本,结局；没有时空
 	Freeze     string    `json:"freeze,omitempty"`      // 面板发布冻结：种类,版本,冻结号；没冻结时空
+	Digest     string    `json:"digest,omitempty"`      // alert 时这一轮问题集合的摘要（12 位十六进制，不含原文）；旧版巡检不带
 }
 
 // progressText 把心跳里的轮次进度写成状态页上的一句；形状不对（hb 已校验过）或没有时空。

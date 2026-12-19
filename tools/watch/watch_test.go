@@ -541,6 +541,83 @@ func TestHeartbeatErrorsWakeOnlyOnNewLabels(t *testing.T) {
 	}
 }
 
+// 心跳已经异常时问题集合摘要变了再推一次；同一摘要不重复推，变更进行中不推，恢复后清空；旧版巡检不带摘要照旧只推翻转；
+// 形状不对的摘要整条心跳拒收
+func TestHeartbeatRepushesWhenProblemsChange(t *testing.T) {
+	token := strings.Repeat("d", 40)
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	hb := newHBServer(token, t.TempDir())
+	hb.now = func() time.Time { return now }
+	hbs := httptest.NewServer(hb)
+	defer hbs.Close()
+	post := func(v url.Values) int {
+		resp, err := http.PostForm(hbs.URL+"/hb/"+token, v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, bad := range []string{"ABCDEF012345", "0123", "0123456789abc"} {
+		if c := post(url.Values{"status": {"alert"}, "problems": {"1"}, "digest": {bad}}); c != 400 {
+			t.Fatalf("digest %q got %d", bad, c)
+		}
+	}
+	var pushed []string
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if isPing(body) {
+			return
+		}
+		var a Alert
+		_ = json.Unmarshal(body, &a)
+		for _, c := range a.Changes {
+			pushed = append(pushed, c.Check+" "+c.Previous+"→"+c.State)
+		}
+	}))
+	defer hook.Close()
+	ctl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer ctl.Close()
+	m, err := newMonitor(&Config{ControlURL: ctl.URL, HeartbeatBase: hbs.URL, HeartbeatToken: token, WebhookURL: hook.URL, WebhookSecret: "s", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.now = func() time.Time { return now }
+	m.p.now = m.now
+	step := func(v url.Values, want ...string) {
+		t.Helper()
+		if c := post(v); c != 204 {
+			t.Fatalf("heartbeat %v got %d", v, c)
+		}
+		pushed = nil
+		m.due = map[string]time.Time{}
+		m.tick(context.Background())
+		if !slices.Equal(pushed, want) {
+			t.Fatalf("heartbeat %v: pushed %v, want %v", v, pushed, want)
+		}
+		now = now.Add(10 * time.Minute)
+	}
+	alert := func(n, digest string) url.Values {
+		return url.Values{"status": {"alert"}, "problems": {n}, "digest": {digest}}
+	}
+	a, b := strings.Repeat("a", 12), strings.Repeat("b", 12)
+	step(url.Values{"status": {"ok"}, "problems": {"0"}})
+	step(alert("1", a), "heartbeat ok→down")
+	step(alert("1", a))
+	step(alert("2", b), "heartbeat down→down") // 条数变不变都看摘要：新问题叫醒值班
+	step(alert("2", b))
+	v := alert("3", a)
+	v.Set("maint", "panel")
+	step(v)                                    // 变更进行中：心跳异常本来就不记不推
+	step(alert("3", a), "heartbeat down→down") // 变更期间冒出、结束后还在的问题，结束后推
+	step(url.Values{"status": {"ok"}, "problems": {"0"}}, "heartbeat down→ok")
+	if m.st.HbDigest != "" {
+		t.Fatalf("recovery must clear the digest: %q", m.st.HbDigest)
+	}
+	step(url.Values{"status": {"alert"}, "problems": {"1"}}, "heartbeat ok→down")
+	step(url.Values{"status": {"alert"}, "problems": {"2"}}) // 旧版巡检不带摘要
+}
+
 // 心跳带收轮的节点端版本：每个版本推一次 round 告警（面板机自己推进节点轮次，靠它叫值班去通知改动的线程）；形状不对整个心跳拒收
 func TestHeartbeatRoundWakesOncePerVersion(t *testing.T) {
 	token := strings.Repeat("r", 40)

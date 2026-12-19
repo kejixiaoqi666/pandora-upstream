@@ -85,6 +85,8 @@ type store struct {
 	ErrSeen    map[string]time.Time `json:"err_seen,omitempty"`
 	ErrPending []string             `json:"err_pending,omitempty"`
 	ErrWokeAt  time.Time            `json:"err_woke_at,omitzero"`
+	// HbDigest：心跳异常期间最近一次见到的问题集合摘要；变了就再推一次心跳告警，恢复正常时清空
+	HbDigest string `json:"hb_digest,omitempty"`
 	// RoundWoken：推过「收轮」的最近一个节点端版本，同一个版本只推一次
 	RoundWoken string `json:"round_woken,omitempty"`
 	// UpgradeWoken：推过的最近一个面板升级结果（单元名每次不同，所以每个单元推一次）；FreezeWoken：推过的冻结，
