@@ -62,7 +62,7 @@ spawner 为每个新开的 PR 开一个线程，这个线程以 xiaobai 的身�
 
 ### 有问题谁来修
 
-xiaobai 说由我们修以后（12-19 定），一律在 dev 上重做，不往贡献者的分支推：先 `bash /tmp/pr-merge.sh takeover <号> <H> --redo` 留接手评论，再 `create_thread` 在开发项目开重做线程（`project` 填 `xiaobai/pandora`，`intent` 填 `delegation`），prompt 写明：PR 号与 H、要修的问题、读懂 diff 后自己写，不 checkout、不 cherry-pick、不 `git apply`；提交带 `Co-authored-by: <作者> <<数字 id>+<作者>@users.noreply.github.com>`（数字 id 用 `gh api users/<作者> --jq .id`）；照 verify skill 合进 `dev` 后在开发项目里 `bash .agents/skills/pr-intake/pr-merge.sh close <号> redo <dev 上的提交>` 关原 PR。之后贡献者再推新提交，只把和上次报告不同的地方转告重做线程。
+xiaobai 说由我们修以后（12-19 定），一律在 dev 上重做，不往贡献者的分支推：先 `bash /tmp/pr-merge.sh takeover <号> <H> --redo` 留接手评论，再 `create_thread` 在开发项目开重做线程（`project` 填 `xiaobai/pandora`，`intent` 填 `delegation`），prompt 写明：PR 号与 H、要修的问题、读懂 diff 后自己写，不 checkout、不 cherry-pick、不 `git apply`；提交带 `Co-authored-by: <作者> <<数字 id>+<作者>@users.noreply.github.com>`（数字 id 用 `gh api users/<作者> --jq .id`）；照 verify skill 合进 `dev`，它自己就是这个提交的跟进线程（提交尾注带它的 `Amp-Thread-ID`，照「合进 dev 之后」跟到生产）；合进去后取 `dev` 上的脚本（同上）跑 `bash /tmp/pr-merge.sh close <号> redo <dev 上的提交>` 关原 PR。之后贡献者再推新提交，只把和上次报告不同的地方转告重做线程。
 
 **关闭**：只有两种，都用 `close`。重做合进 `dev` 后用 `close <号> redo <提交>`（脚本核对提交在 `dev` 上、署了贡献者的名）；xiaobai 说了不合以后用 `close <号> reject '<一句原因>'`，原因不放线程链接、部署的值（仓库公开）。
 
@@ -77,4 +77,4 @@ xiaobai 说由我们修以后（12-19 定），一律在 dev 上重做，不往�
 
 他说「挑着合」「先改再合」「不合」或别的，照他的原话做；「不合」用 `close <号> reject`，不用别的方式在 GitHub 上评论或关 PR。
 
-不满足自动合四条时，合不合要他拍板，这是唯一要停下问的地方。他说合以后，这个 PR 带来的后续活（推个人插件并重新加载、重新部署探测站、改 Box secret 或 webhook 地址、加改定时复查、合进 `dev`）都在根 AGENTS.md「什么时候问用户」的「直接做」那一档，本线程或跟进线程直接做、做完报结果，不再回来问。
+不满足自动合四条时，功能要不要、谁来修要他拍板，这是唯一要停下问的地方。他说合以后，这个 PR 带来的后续活（推个人插件并重新加载、重新部署探测站、改 Box secret 或 webhook 地址、加改定时复查、合进 `dev`）都在根 AGENTS.md「什么时候问用户」的「直接做」那一档，本线程或跟进线程直接做、做完报结果，不再回来问。

@@ -128,16 +128,20 @@ reconcile() {
 has_comment() {
   local ids
   ids="$(gh api --paginate "repos/$REPO/issues/$1/comments?per_page=100" \
-    --jq ".[] | select(.user.login == \"${REPO%%/*}\")
+    --jq ".[] | select((.user.login | ascii_downcase) == (\"${REPO%%/*}\" | ascii_downcase))
           | select(.body | contains(\"<!-- pandora-pr:$2 -->\")) | .id")" || die "读不到 #$1 的评论"
   [ -n "$ids" ]
 }
 
 # 每种评论只留一次（<PR号> <种类> <正文>）
 comment_once() {
+  # 查和写在同一把锁里，同一台机器上并发跑也只留一条
+  exec 9>"${TMPDIR:-/tmp}/pr-merge-comment-${REPO//\//_}-$1-$2.lock"
+  flock 9
   if has_comment "$1" "$2"; then echo "pr-merge: #$1 已有「$2」评论，不重复留" >&2; return 0; fi
   printf '%s\n\n<!-- pandora-pr:%s -->\n' "$3" "$2" >"$BODY"
   gh pr comment "$1" -R "$REPO" --body-file "$BODY" >/dev/null || die "#$1 的「$2」评论没留上，重跑同一条命令"
+  exec 9>&-
 }
 
 case "${1:-}" in

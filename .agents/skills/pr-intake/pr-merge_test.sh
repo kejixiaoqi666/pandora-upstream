@@ -23,7 +23,7 @@ case "\$1 \$2" in
       \"headRepositoryOwner\":{\"login\":\"\$(cat "\$st/owner" 2>/dev/null || echo fork)\"},\"headRepository\":{\"name\":\"pandora\"},\"headRefName\":\"fix\",\"changedFiles\":\$(cat "\$st/changed" 2>/dev/null || grep -c . "\$st/files")}"
     q=""; while [ \$# -gt 0 ]; do [ "\$1" != --jq ] || q="\$2"; shift; done
     printf '%s' "\$j" | jq -r "\$q" ;;
-  "pr comment") n="\$3"; b=""; while [ \$# -gt 0 ]; do [ "\$1" != --body-file ] || b="\$2"; shift; done
+  "pr comment") [ ! -f "\$st/comment-slow" ] || sleep 1; n="\$3"; b=""; while [ \$# -gt 0 ]; do [ "\$1" != --body-file ] || b="\$2"; shift; done
     jq -cn --rawfile body "\$b" '{author_association: "OWNER", user: {login: "test"}, body: \$body, id: 1}' >>"\$st/comments-\$n" ;;
   "pr close") echo CLOSED >"\$st/state" ;;
   "pr list") q=""; while [ \$# -gt 0 ]; do [ "\$1" != --jq ] || q="\$2"; shift; done
@@ -174,7 +174,11 @@ if [ "$rc" = 2 ] && [ "$(nc 12 takeover)" = 0 ]; then echo "PASS takeover：头�
 run takeover 12 "$PH" /tmp/x
 if [ "$rc" = 1 ] && [ "$(nc 12 takeover)" = 0 ]; then echo "PASS takeover：只接受 --redo"; else echo "FAIL takeover 非重做：$rc：$out"; FAILED=1; fi
 pr OPEN dev "$PH"; run takeover 12 "$PH" --redo; run takeover 12 "$PH" --redo
-if [ "$rc" = 0 ] && [ "$(nc 12 takeover)" = 1 ] && grep -q '在 dev 上重做一份' "$W/pr/comments-12"; then echo "PASS takeover --redo：只留一次重做评论"
+if [ "$rc" = 0 ] && [ "$(nc 12 takeover)" = 1 ]; then echo "PASS takeover --redo：重跑只留一次"; else echo "FAIL takeover --redo 重跑：$rc：$out"; FAILED=1; fi
+pr OPEN dev "$PH"; touch "$W/pr/comment-slow"
+bash .agents/skills/pr-intake/pr-merge.sh takeover 12 "$PH" --redo >/dev/null 2>&1 & bash .agents/skills/pr-intake/pr-merge.sh takeover 12 "$PH" --redo >/dev/null 2>&1 & wait
+rm -f "$W/pr/comment-slow"; rc=0
+if [ "$rc" = 0 ] && [ "$(nc 12 takeover)" = 1 ] && grep -q '在 dev 上重做一份' "$W/pr/comments-12"; then echo "PASS takeover --redo：并发也只留一次重做评论"
 else echo "FAIL takeover --redo：$rc：$out"; FAILED=1; fi
 
 # 关闭：不合并要一句不带链接的原因；重做要提交在 dev 上并署了贡献者的名；已合并的不关；重跑不重复评论
