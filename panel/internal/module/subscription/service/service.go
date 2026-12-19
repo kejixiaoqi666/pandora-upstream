@@ -64,11 +64,13 @@ type Users interface {
 	IsDeleted(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 
-// SiteSettings 是站点设置的读取面（配置名里的站点名、旧版订阅地址的发布开关）；*settingssvc.Service 直接满足。
+// SiteSettings 是站点设置的读取面（配置名里的站点名、旧版订阅地址与加油包的发布开关）；*settingssvc.Service 直接满足。
 type SiteSettings interface {
 	Site(ctx context.Context) (settingssvc.Site, error)
-	// SwitchEnabled 读一个降级开关（settings 进程内缓存，不是每次查库）。
+	// SwitchEnabled 读一个开关的全站值（settings 进程内缓存，不是每次查库）。旧版订阅地址按令牌拉取、没有登录用户，只看它。
 	SwitchEnabled(ctx context.Context, code string) (bool, error)
+	// SwitchEnabledFor 带当前用户读发布开关：全站关着时名单里的账号照样算开（加油包档位用）。
+	SwitchEnabledFor(ctx context.Context, code string, userID uuid.UUID) (bool, error)
 }
 
 // Sealer 封存与解开订阅链接令牌的原文（AAD 是 CredentialAAD：用途前缀加订阅 id），也封存拉取日志里的 IP 与 UA；

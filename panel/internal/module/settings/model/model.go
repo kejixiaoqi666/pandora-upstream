@@ -34,3 +34,14 @@ type FeatureSwitch struct {
 
 // TableName 固定表名。
 func (FeatureSwitch) TableName() string { return "feature_switches" }
+
+// FeatureSwitchAccount 是 feature_switch_accounts 表的一行：发布开关全站关着时先给这个账号开（00237）。
+type FeatureSwitchAccount struct {
+	SwitchCode string     `gorm:"column:switch_code;primaryKey"`
+	UserID     uuid.UUID  `gorm:"column:user_id;type:uuid;primaryKey"`
+	CreatedBy  *uuid.UUID `gorm:"column:created_by;type:uuid"`
+	CreatedAt  time.Time  `gorm:"column:created_at;autoCreateTime"`
+}
+
+// TableName 固定表名。
+func (FeatureSwitchAccount) TableName() string { return "feature_switch_accounts" }

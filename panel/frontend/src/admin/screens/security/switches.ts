@@ -1,6 +1,6 @@
 // 降级开关：中文名与说明、列表视图、原因校验与请求体（12-07 从 logic.ts 拆出，只搬不改）
 
-import type { SwitchRow } from './schemas'
+import type { SwitchAccount, SwitchRow } from './schemas'
 
 // ---------------------------------------------------------------------------
 // 降级开关（enabled = 功能可用；设计稿的「开启『暂停…』」= enabled=false）
@@ -50,6 +50,9 @@ export interface SwitchView {
   degraded: boolean
   reason: string | null
   status: string
+  /** 收账号名单的发布开关：暂停时名单里的账号照样能用 */
+  accountScoped: boolean
+  accounts: SwitchAccount[]
 }
 
 const metaOrder = (code: string) => {
@@ -60,7 +63,7 @@ const metaOrder = (code: string) => {
 export function switchViews(rows: readonly SwitchRow[]): SwitchView[] {
   const views: SwitchView[] = rows.map((r) => {
     const meta = SWITCH_META[r.code]
-    const base = { code: r.code, title: meta?.title ?? r.code, desc: meta?.desc ?? '暂无说明', note: meta?.note, reason: r.reason }
+    const base = { code: r.code, title: meta?.title ?? r.code, desc: meta?.desc ?? '暂无说明', note: meta?.note, reason: r.reason, accountScoped: r.account_scoped, accounts: r.accounts }
     return { ...base, kind: 'toggle', degraded: !r.enabled, status: r.enabled ? '关闭' : '已开启' }
   })
   const present = new Set(rows.map((r) => r.code))
@@ -76,6 +79,8 @@ export function switchViews(rows: readonly SwitchRow[]): SwitchView[] {
       degraded,
       reason: null,
       status: degraded ? '已开启' : '关闭',
+      accountScoped: false,
+      accounts: [],
     })
   }
   return views.sort((a, b) => metaOrder(a.code) - metaOrder(b.code) || a.code.localeCompare(b.code))
@@ -89,4 +94,38 @@ export function validateSwitchReason(degrade: boolean, reason: string): string {
 /** 切换请求体：degrade = 要进入降级（enabled=false） */
 export function switchBody(degrade: boolean, reason: string): { enabled: boolean; reason: string } {
   return { enabled: !degrade, reason: reason.trim() }
+}
+
+// ---------------------------------------------------------------------------
+// 发布开关的账号名单：全站暂停时先给名单里的账号开（settings/service switch_accounts.go）
+// ---------------------------------------------------------------------------
+
+/** 每个开关最多几个账号，与后端 settings/service/switch_accounts.go 的 SwitchAccountsMax 一致 */
+export const SWITCH_ACCOUNTS_MAX = 50
+
+/** 名单里还算数的账号（停用、注销的留在名单里但不算） */
+export function liveAccounts(v: SwitchView): number {
+  return v.accounts.filter((a) => a.active).length
+}
+
+/** 行里那句名单摘要：暂停中写名单里几个账号能用；没暂停时有名单才写「暂不起作用」，没名单不写 */
+export function accountsSummary(v: SwitchView): string {
+  const n = liveAccounts(v)
+  if (!v.degraded) return v.accounts.length === 0 ? '' : `全站已开放，名单暂不起作用`
+  return n === 0 ? '全站暂停，还没有先用的账号' : `全站暂停，名单里 ${n} 个账号可以先用`
+}
+
+/** 暂停确认框里的提醒：名单里的人暂停后照样能用 */
+export function pauseAccountsNote(v: SwitchView): string {
+  const n = liveAccounts(v)
+  return n === 0 ? '' : `名单里的 ${n} 个账号暂停后仍能使用，要一起停掉先在名单里移出`
+}
+
+/** 加入前的邮箱校验（后端还会查账号在不在、停没停用，同 fields.email） */
+export function validateAccountEmail(email: string, count: number): string {
+  const e = email.trim()
+  if (!e) return '必填'
+  if (!/^[^\s@]+@[^\s@]+$/.test(e)) return '邮箱格式不对'
+  if (count >= SWITCH_ACCOUNTS_MAX) return `每个开关最多 ${SWITCH_ACCOUNTS_MAX} 个账号`
+  return ''
 }

@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
-	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +13,8 @@ import (
 
 	"github.com/aegispanel/aegis/internal/module/payment/provider"
 	"github.com/aegispanel/aegis/internal/module/payment/provider/epay"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
+	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/google/uuid"
 )
@@ -258,13 +260,21 @@ func TestEpayFreeFormMethods(t *testing.T) {
 	if gotType != "" {
 		t.Fatalf("开关关着时不该去渠道建单，却发了 type=%q", gotType)
 	}
-	if err := e.exec(ctx, `UPDATE feature_switches SET enabled = true, reason = NULL WHERE code = ?`, settingssvc.SwitchReleaseOnchain); err != nil {
+	// 全站关着、后台名单里有这个账号：他列得出、发得起；没登录（拿不到账号）的照旧只看全站值
+	e.settings.UseAccountDirectory(activeAccounts{user})
+	if err := e.exec(ctx, `INSERT INTO feature_switch_accounts (switch_code, user_id) VALUES (?, ?)`, settingssvc.SwitchReleaseOnchain, user); err != nil {
 		t.Fatal(err)
 	}
 	e.settings.InvalidateSwitches()
-	if n := listed(); n != 2 {
-		t.Fatalf("开关打开后应列出两种链上方式，列了 %d 个", n)
+	if n := listed(); n != 0 {
+		t.Fatalf("没登录时只看全站值，却列了 %d 个链上方式", n)
 	}
+	uctx := ctx
+	ctx = authn.With(ctx, authn.Principal{UserID: user, Audience: authn.AudiencePublic})
+	if n := listed(); n != 2 {
+		t.Fatalf("名单里的账号应列出两种链上方式，列了 %d 个", n)
+	}
+	ctx = uctx
 	res, err := e.svc.CreateIntent(ctx, in)
 	if err != nil {
 		t.Fatal(err)
@@ -308,4 +318,21 @@ func TestValidEpayMethod(t *testing.T) {
 			t.Errorf("%q 应不合法", bad)
 		}
 	}
+}
+
+// activeAccounts 是 settings 账号查找的替身：列出的账号都是 active。
+type activeAccounts []uuid.UUID
+
+func (a activeAccounts) AccountByEmail(context.Context, string) (settingssvc.SwitchAccount, bool, error) {
+	return settingssvc.SwitchAccount{}, false, nil
+}
+
+func (a activeAccounts) Accounts(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]settingssvc.SwitchAccount, error) {
+	out := map[uuid.UUID]settingssvc.SwitchAccount{}
+	for _, id := range ids {
+		if slices.Contains(a, id) {
+			out[id] = settingssvc.SwitchAccount{UserID: id, Active: true}
+		}
+	}
+	return out, nil
 }

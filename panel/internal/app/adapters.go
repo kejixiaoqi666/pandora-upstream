@@ -759,3 +759,37 @@ func (a accessSwitchListener) SwitchChanged(_ context.Context, code string, enab
 }
 
 var _ settingssvc.SwitchChangeListener = accessSwitchListener{}
+
+// switchAccountDirectory 让 settings 的发布开关名单经 identity 按邮箱找账号、批量读账号；只有 active 账号算在名单里。
+type switchAccountDirectory struct{ id *identitysvc.Service }
+
+func toSwitchAccount(u identitysvc.User) settingssvc.SwitchAccount {
+	return settingssvc.SwitchAccount{UserID: u.ID, Email: u.Email, Active: u.Status == identitysvc.StatusActive}
+}
+
+// AccountByEmail 实现 settingssvc.AccountDirectory。
+func (d switchAccountDirectory) AccountByEmail(ctx context.Context, email string) (settingssvc.SwitchAccount, bool, error) {
+	u, err := d.id.FindByEmail(ctx, email)
+	if errs.As(err).Code == errs.NotFound {
+		return settingssvc.SwitchAccount{}, false, nil
+	}
+	if err != nil {
+		return settingssvc.SwitchAccount{}, false, err
+	}
+	return toSwitchAccount(u), true, nil
+}
+
+// Accounts 实现 settingssvc.AccountDirectory。
+func (d switchAccountDirectory) Accounts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]settingssvc.SwitchAccount, error) {
+	users, err := d.id.GetMany(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]settingssvc.SwitchAccount, len(users))
+	for id, u := range users {
+		out[id] = toSwitchAccount(u)
+	}
+	return out, nil
+}
+
+var _ settingssvc.AccountDirectory = switchAccountDirectory{}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +22,53 @@ type fakeStore struct {
 	rows   map[string]model.FeatureSwitch
 	gets   int
 	getErr error
+	accts  []model.FeatureSwitchAccount
+	// acctLoads 数 SwitchAccountIDs 被调的次数（验名单缓存）
+	acctLoads int
+}
+
+func (f *fakeStore) ListSwitchAccounts(context.Context) ([]model.FeatureSwitchAccount, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.accts), nil
+}
+
+func (f *fakeStore) SwitchAccountIDs(_ context.Context, code string) ([]uuid.UUID, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.acctLoads++
+	var out []uuid.UUID
+	for _, a := range f.accts {
+		if a.SwitchCode == code {
+			out = append(out, a.UserID)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) CountSwitchAccounts(ctx context.Context, code string) (int64, error) {
+	ids, err := f.SwitchAccountIDs(ctx, code)
+	return int64(len(ids)), err
+}
+
+func (f *fakeStore) InsertSwitchAccount(_ context.Context, code string, userID uuid.UUID, by *uuid.UUID) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, a := range f.accts {
+		if a.SwitchCode == code && a.UserID == userID {
+			return false, nil
+		}
+	}
+	f.accts = append(f.accts, model.FeatureSwitchAccount{SwitchCode: code, UserID: userID, CreatedBy: by})
+	return true, nil
+}
+
+func (f *fakeStore) DeleteSwitchAccount(_ context.Context, code string, userID uuid.UUID) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := len(f.accts)
+	f.accts = slices.DeleteFunc(f.accts, func(a model.FeatureSwitchAccount) bool { return a.SwitchCode == code && a.UserID == userID })
+	return len(f.accts) < n, nil
 }
 
 func (f *fakeStore) Values(context.Context, []string) (map[string]json.RawMessage, error) {

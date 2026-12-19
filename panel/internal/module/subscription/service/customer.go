@@ -49,9 +49,9 @@ func (s *Service) MySubscriptions(ctx context.Context) (MySubscriptions, error) 
 	if err != nil {
 		return MySubscriptions{}, err
 	}
-	// 加油包开关（release.billing.traffic_boost）关着时不给档位：用户端三处入口按 boosts 是否为空显示，
-	// 报价与建单同样由 order 按这个开关拒绝，这里不给就不会出现点进去才被拒的死路
-	boostOn, err := s.settings.SwitchEnabled(ctx, settingssvc.SwitchReleaseTrafficBoost)
+	// 加油包开关（release.billing.traffic_boost）对这个账号关着时不给档位：用户端三处入口按 boosts 是否为空显示，
+	// 报价与建单同样由 order 按这个开关（同样带账号）拒绝，这里不给就不会出现点进去才被拒的死路
+	boostOn, err := s.settings.SwitchEnabledFor(ctx, settingssvc.SwitchReleaseTrafficBoost, p.UserID)
 	if err != nil {
 		return MySubscriptions{}, err
 	}

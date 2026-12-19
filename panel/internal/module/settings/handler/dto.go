@@ -2,8 +2,10 @@ package handler
 
 import (
 	"github.com/aegispanel/aegis/internal/module/settings/service"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 // siteConfigResponse 是用户端站点能力开关；password_reset 同时要求 SMTP 已配置且 notify.email 未暂停。
@@ -120,6 +122,23 @@ type switchItem struct {
 	Code    string  `json:"code"`
 	Enabled bool    `json:"enabled"`
 	Reason  *string `json:"reason"`
+	// AccountScoped 为真的发布开关收账号名单：全站关着时只对 Accounts 里 active 的账号开
+	AccountScoped bool                `json:"account_scoped"`
+	Accounts      []switchAccountItem `json:"accounts"`
+}
+
+type switchAccountItem struct {
+	UserID string `json:"user_id"`
+	Email  string `json:"email"`
+	Active bool   `json:"active"`
+}
+
+func toSwitchItem(r service.Switch) switchItem {
+	accounts := make([]switchAccountItem, len(r.Accounts))
+	for i, a := range r.Accounts {
+		accounts[i] = switchAccountItem{UserID: a.UserID.String(), Email: a.Email, Active: a.Active}
+	}
+	return switchItem{Code: r.Code, Enabled: r.Enabled, Reason: r.Reason, AccountScoped: r.AccountScoped, Accounts: accounts}
 }
 
 type switchesResponse struct {
@@ -135,11 +154,7 @@ func (h *Handler) listSwitches(c *gin.Context) {
 	}
 	items := make([]switchItem, len(rows))
 	for i, r := range rows {
-		items[i] = switchItem{
-			Code:    r.Code,
-			Enabled: r.Enabled,
-			Reason:  r.Reason,
-		}
+		items[i] = toSwitchItem(r)
 	}
 	httpx.OK(c, switchesResponse{Switches: items})
 }
@@ -166,4 +181,55 @@ func (h *Handler) setSwitch(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, setSwitchResponse{OK: true, Enabled: req.Enabled})
+}
+
+type addSwitchAccountRequest struct {
+	Email string `json:"email"`
+}
+
+// addSwitchAccount 把账号加进发布开关的名单，回这个开关的最新状态。
+func (h *Handler) addSwitchAccount(c *gin.Context) {
+	ctx := c.Request.Context()
+	var req addSwitchAccountRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	code := c.Param("code")
+	if err := h.svc.AddSwitchAccount(ctx, code, req.Email); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	h.replySwitch(c, code)
+}
+
+// removeSwitchAccount 把账号移出发布开关的名单，回这个开关的最新状态。
+func (h *Handler) removeSwitchAccount(c *gin.Context) {
+	ctx := c.Request.Context()
+	userID, err := uuid.Parse(c.Param("user_id"))
+	if err != nil {
+		httpx.Fail(c, errs.New(errs.NotFound))
+		return
+	}
+	code := c.Param("code")
+	if err := h.svc.RemoveSwitchAccount(ctx, code, userID); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	h.replySwitch(c, code)
+}
+
+func (h *Handler) replySwitch(c *gin.Context, code string) {
+	rows, err := h.svc.Switches(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	for _, r := range rows {
+		if r.Code == code {
+			httpx.OK(c, toSwitchItem(r))
+			return
+		}
+	}
+	httpx.Fail(c, errs.New(errs.NotFound))
 }

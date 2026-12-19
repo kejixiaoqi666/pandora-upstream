@@ -1,6 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
+import { userStore } from '../dev/mock/admin/users'
 import { accessResponse, auditResponse, clusterDisabled, clustersResponse, switchesResponse, type Cluster } from '../src/admin/screens/security/schemas'
 import { overseasResponse } from '../src/admin/screens/security/overseas'
 import { ringsResponse } from '../src/admin/screens/security/rings'
@@ -226,9 +227,9 @@ describe('mock api · admin security and operations', () => {
     // 00209：会留下用户行踪或出网的三项，新装是暂停的
     expect(list.filter((s) => s.code.startsWith('security.')).every((s) => !s.enabled && s.reason)).toBe(true)
     // 00206：域名分类数据下载种成开
-    expect(list.find((s) => s.code === 'node.geosite_fetch')).toEqual({ code: 'node.geosite_fetch', enabled: true, reason: null })
+    expect(list.find((s) => s.code === 'node.geosite_fetch')).toEqual({ code: 'node.geosite_fetch', enabled: true, reason: null, account_scoped: false, accounts: [] })
     // 00171：防御告警发 Telegram 种成关
-    expect(list.find((s) => s.code === 'notify.defense_telegram')).toEqual({ code: 'notify.defense_telegram', enabled: false, reason: '缺省关闭，管理员确认后在后台打开' })
+    expect(list.find((s) => s.code === 'notify.defense_telegram')).toEqual({ code: 'notify.defense_telegram', enabled: false, reason: '缺省关闭，管理员确认后在后台打开', account_scoped: false, accounts: [] })
     // 00064 取消 essential：原始响应里也不该有这个键（zod 解析会丢掉多余的键，所以看 raw）
     expect(JSON.stringify(raw)).not.toContain('essential')
     // R102：三个没有代码读取的开关已从种子删除
@@ -245,5 +246,36 @@ describe('mock api · admin security and operations', () => {
     expect(await json(await call('POST', '/v1/switches/billing.checkout', { enabled: true, reason: '' }))).toEqual({ ok: true, enabled: true })
     expect(switchesResponse.parse(await json(await call('GET', '/v1/switches'))).switches.find((s) => s.code === 'billing.checkout')).toMatchObject({ enabled: true, reason: null })
     expect((await audit('?action=feature_switch.toggle')).events.slice(0, 2).map((e) => e.reason)).toEqual([null, '渠道故障'])
+  })
+
+  it('keeps release-switch account lists with the same rules and messages as Go', async () => {
+    const one = async (code: string) => switchesResponse.parse(await json(await call('GET', '/v1/switches'))).switches.find((s) => s.code === code)!
+    const scoped = (await switchesResponse.parse(await json(await call('GET', '/v1/switches'))).switches).filter((s) => s.account_scoped).map((s) => s.code)
+    expect(scoped).toEqual(['release.billing.node_shop', 'release.billing.onchain', 'release.billing.traffic_boost', 'release.reseller.gift_cards'])
+    // 种子：独立节点名单里一个正常账号、一个已停用的
+    expect((await one('release.billing.node_shop')).accounts.map((a) => a.active)).toEqual([true, false])
+
+    const add = (code: string, body: unknown) => call('POST', `/v1/switches/${code}/accounts`, body)
+    const fieldOf = async (res: Response) => ((await json(res)).error as { fields?: Record<string, string> }).fields?.email
+    expect(await fieldOf(await add('release.billing.onchain', { email: ' ' }))).toBe('必填')
+    expect(await fieldOf(await add('release.billing.onchain', { email: 'nobody@example.test' }))).toBe('没有这个邮箱的账号')
+    const suspended = userStore.find((u) => u.status === 'suspended')!.email
+    expect(await fieldOf(await add('release.billing.onchain', { email: suspended }))).toBe('这个账号已停用或注销，不能加入')
+    for (const code of ['release.subscription.legacy_link', 'billing.checkout']) {
+      expect(await json(await add(code, { email: 'x@example.test' }))).toMatchObject({ error: { code: 'conflict', message: '这个开关只能全站开或关，不能按账号开放' } })
+    }
+    expect((await add('release.billing.onchain', { email: 'a@example.test', note: 1 })).status).toBe(400)
+
+    const target = userStore.filter((u) => u.status === 'active')[3]!
+    const added = await json(await add('release.billing.onchain', { email: target.email.toUpperCase() }))
+    expect(added).toMatchObject({ code: 'release.billing.onchain', account_scoped: true, accounts: [{ user_id: target.id, email: target.email, active: true }] })
+    // 重复加入不多一行、不多一条审计
+    await add('release.billing.onchain', { email: target.email })
+    expect((await one('release.billing.onchain')).accounts).toHaveLength(1)
+    expect((await audit('?action=feature_switch.account_added')).events.filter((e) => e.occurred_at >= new Date(Date.now() - 60_000).toISOString())).toHaveLength(1)
+
+    expect((await call('DELETE', `/v1/switches/release.billing.onchain/accounts/not-a-uuid`)).status).toBe(404)
+    expect(await json(await call('DELETE', `/v1/switches/release.billing.onchain/accounts/${target.id}`))).toMatchObject({ accounts: [] })
+    expect((await audit('?action=feature_switch.account_removed')).events.length).toBeGreaterThan(0)
   })
 })

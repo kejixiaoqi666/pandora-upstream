@@ -38,7 +38,7 @@ func (s *Service) NodeShop(ctx context.Context) ([]NodeShopItem, error) {
 		return nil, err
 	}
 	// 发布开关关着：用户端什么都不卖，列表为空
-	if on, err := s.released(ctx, settingssvc.SwitchReleaseNodeShop); err != nil || !on {
+	if on, err := s.released(ctx, settingssvc.SwitchReleaseNodeShop, userID); err != nil || !on {
 		return []NodeShopItem{}, err
 	}
 	products, err := s.catalog.ListNodeProducts(ctx)

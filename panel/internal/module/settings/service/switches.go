@@ -66,12 +66,17 @@ func (s *Service) InvalidateSwitches() {
 	s.swMu.Lock()
 	s.swGen++
 	clear(s.swCache)
+	clear(s.swAccts)
 	s.swMu.Unlock()
 }
 
-// Switches 返回全部降级开关。
+// Switches 返回全部降级与发布开关，收名单的发布开关带上名单。
 func (s *Service) Switches(ctx context.Context) ([]Switch, error) {
 	rows, err := s.store.ListSwitches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	lists, err := s.switchAccountLists(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -80,11 +85,16 @@ func (s *Service) Switches(ctx context.Context) ([]Switch, error) {
 		if sw.Code == SwitchReleaseResellerShopManaged {
 			continue
 		}
-		out = append(out, Switch{
-			Code:    sw.Code,
-			Enabled: sw.Enabled,
-			Reason:  sw.Reason,
-		})
+		item := Switch{
+			Code:          sw.Code,
+			Enabled:       sw.Enabled,
+			Reason:        sw.Reason,
+			AccountScoped: AccountScoped(sw.Code),
+		}
+		if item.AccountScoped {
+			item.Accounts = lists[sw.Code]
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }

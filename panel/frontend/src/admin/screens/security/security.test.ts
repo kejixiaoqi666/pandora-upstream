@@ -40,7 +40,7 @@ import {
   withDisabled,
   withReview,
 } from './clusters'
-import { SWITCH_META, switchBody, switchViews, validateSwitchReason } from './switches'
+import { SWITCH_ACCOUNTS_MAX, SWITCH_META, accountsSummary, pauseAccountsNote, switchBody, switchViews, validateAccountEmail, validateSwitchReason } from './switches'
 import { accessResponse, auditResponse, clustersResponse, type Cluster, type SwitchRow } from './schemas'
 
 const cluster: Cluster = {
@@ -374,7 +374,7 @@ describe('risk clusters', () => {
 })
 
 describe('degradation switches', () => {
-  const row = (code: string, enabled = true, reason: string | null = null): SwitchRow => ({ code, enabled, reason })
+  const row = (code: string, enabled = true, reason: string | null = null): SwitchRow => ({ code, enabled, reason, account_scoped: false, accounts: [] })
 
   it('flips the polarity: enabled=false means the pause is on', () => {
     const [reg] = switchViews([row('auth.registration', false, '机器注册潮')])
@@ -407,6 +407,29 @@ describe('degradation switches', () => {
   it('keeps unknown codes toggleable with the backend polarity', () => {
     const [v] = switchViews([row('customer.maintenance', false)]).filter((x) => x.kind === 'toggle' && x.code === 'customer.maintenance')
     expect(v).toMatchObject({ title: 'customer.maintenance', degraded: true })
+  })
+
+  it('summarises the account list by whether the switch is paused, counting only active accounts', () => {
+    const acct = (email: string, active = true) => ({ user_id: email, email, active })
+    const scoped = (enabled: boolean, accounts: ReturnType<typeof acct>[]) => switchViews([{ ...row('release.billing.node_shop', enabled, enabled ? null : '灰度'), account_scoped: true, accounts }]).find((v) => v.code === 'release.billing.node_shop')!
+    // 暂停中：只数 active 的；停用的留在名单里但不算
+    const paused = scoped(false, [acct('a@x.test'), acct('b@x.test'), acct('gone@x.test', false)])
+    expect(accountsSummary(paused)).toBe('全站暂停，名单里 2 个账号可以先用')
+    expect(pauseAccountsNote(paused)).toContain('2 个账号')
+    expect(accountsSummary(scoped(false, [acct('gone@x.test', false)]))).toBe('全站暂停，还没有先用的账号')
+    expect(pauseAccountsNote(scoped(true, [acct('gone@x.test', false)]))).toBe('')
+    // 全站开着：有名单写「暂不起作用」，没名单不写
+    expect(accountsSummary(scoped(true, [acct('a@x.test')]))).toBe('全站已开放，名单暂不起作用')
+    expect(accountsSummary(scoped(true, []))).toBe('')
+    // 缺行的开关不收名单
+    expect(switchViews([]).find((v) => v.code === 'release.billing.node_shop')).toMatchObject({ kind: 'missing', accountScoped: false, accounts: [] })
+  })
+
+  it('checks the email and the 50-account cap before asking the backend', () => {
+    expect(validateAccountEmail('  ', 0)).toBe('必填')
+    expect(validateAccountEmail('not-an-email', 0)).toBe('邮箱格式不对')
+    expect(validateAccountEmail(' a@x.test ', SWITCH_ACCOUNTS_MAX - 1)).toBe('')
+    expect(validateAccountEmail('a@x.test', SWITCH_ACCOUNTS_MAX)).toBe('每个开关最多 50 个账号')
   })
 
   it('requires a reason only when pausing and sends enabled with the backend polarity', () => {

@@ -548,6 +548,8 @@ func buildServices(r *runtime) (*services, error) {
 	settingsSvc.UseHomeChangeListener(homeSnap)
 	// 后台切换访问留证开关，提交后让节点会话重连、按新值重新协商 access_v1（只断控制流，不影响用户连接）
 	settingsSvc.UseSwitchChangeListener(accessSwitchListener{node: nodeSvc})
+	// 发布开关的账号名单按邮箱找账号、只认 active 账号（identity）
+	settingsSvc.UseAccountDirectory(switchAccountDirectory{id: identitySvc})
 	// 用户端建单查购买限制（每人未支付订单数、每人订阅数），每次现查 settings
 	orderSvc.UsePurchaseLimits(settingsSvc)
 	// 独立节点、流量加油包的用户端售卖入口看发布开关（release.billing.*，迁移种为关闭）

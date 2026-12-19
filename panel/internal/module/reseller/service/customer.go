@@ -112,7 +112,7 @@ func (s *Service) MyReseller(ctx context.Context) (Me, error) {
 	if out.Counts, err = s.subs.ResellerCountsOf(ctx, p.UserID); err != nil {
 		return Me{}, err
 	}
-	out.GiftReleased = s.giftReleased(ctx)
+	out.GiftReleased = s.giftReleased(ctx, p.UserID)
 	gifts, err := s.repo.GiftCardCounts(ctx, p.UserID)
 	if err != nil {
 		return Me{}, err

@@ -121,11 +121,20 @@ export type ClusterDisabled = z.output<typeof clusterDisabled>
 
 // ---------------------------------------------------------------------------
 // 降级开关（settings/service Switch、handler switchItem；enabled = 功能可用）
+// account_scoped 的发布开关带账号名单：全站暂停时只对名单里 active 的账号开（POST v1/switches/:code/accounts、DELETE …/accounts/:user_id，都回这一项）
 // ---------------------------------------------------------------------------
-const switchSchema = z.object({
+const switchAccountSchema = z.object({
+  user_id: z.string(),
+  email: z.string(),
+  active: z.boolean(),
+})
+export type SwitchAccount = z.output<typeof switchAccountSchema>
+export const switchSchema = z.object({
   code: z.string(),
   enabled: z.boolean(),
   reason: z.string().nullable(),
+  account_scoped: z.boolean(),
+  accounts: z.array(switchAccountSchema),
 })
 export type SwitchRow = z.output<typeof switchSchema>
 export const switchesResponse = z.object({ switches: z.array(switchSchema) })

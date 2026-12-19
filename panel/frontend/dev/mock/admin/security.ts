@@ -18,7 +18,7 @@ import {
   record,
 } from './security-audit.ts'
 import { NORMAL_TTL, clusterBy, clusterJson, computeClusters, disableAccounts, reviews } from './security-clusters.ts'
-import { ADMIN_IP, NOT_FOUND, decode, err, geoOf, invalid, reply, runes } from './security-shared.ts'
+import { ADMIN_IP, NOT_FOUND, UUID, decode, err, geoOf, invalid, reply, runes } from './security-shared.ts'
 
 // ---------------------------------------------------------------------------
 // 降级开关（feature_switches：code 与 settings/service SeedSwitches 一致）
@@ -27,6 +27,65 @@ interface Switch {
   code: string
   enabled: boolean
   reason: string | null
+}
+
+// 收账号名单的发布开关（与 settings/service/switch_accounts.go 的 accountScopedSwitches 一致）：全站暂停时只对名单里 active 的账号开
+const ACCOUNT_SCOPED = new Set(['release.billing.node_shop', 'release.billing.traffic_boost', 'release.billing.onchain', 'release.reseller.gift_cards'])
+const SWITCH_ACCOUNTS_MAX = 50
+const NOT_SCOPED = err(409, 'conflict', '这个开关只能全站开或关，不能按账号开放')
+/** 名单按开关存用户 id（加入先后）；种子：独立节点给一个正常账号和一个已停用的账号先开 */
+const switchAccounts = new Map<string, string[]>([
+  ['release.billing.node_shop', [userStore.find((u) => u.status === 'active')?.id, userStore.find((u) => u.status === 'suspended')?.id].filter((x): x is string => !!x)],
+])
+
+/** GET v1/switches 的一项（handler switchItem）：邮箱与 active 读时从用户表现查，同 Go 经 identity 现查 */
+function switchJson(s: Switch) {
+  const scoped = ACCOUNT_SCOPED.has(s.code)
+  const ids = scoped ? (switchAccounts.get(s.code) ?? []) : []
+  const accounts = ids.map((id) => {
+    const u = userStore.find((x) => x.id === id)
+    return { user_id: id, email: u?.email ?? '', active: u?.status === 'active' }
+  })
+  return { ...s, account_scoped: scoped, accounts }
+}
+
+/** POST v1/switches/:code/accounts：与 settings/service AddSwitchAccount 同规则同文案 */
+async function addSwitchAccount(ctx: MockContext): Promise<MockResult> {
+  const d = await decode(ctx, { email: 'string' })
+  if (!d.ok) return d.result
+  // Go 先判收不收名单（不认识的码也是 409），再锁开关行
+  if (!ACCOUNT_SCOPED.has(ctx.params.code ?? '')) return NOT_SCOPED
+  const s = switches.find((x) => x.code === ctx.params.code)
+  if (!s) return NOT_FOUND
+  const email = typeof d.body.email === 'string' ? d.body.email.trim() : ''
+  if (!email) return invalid({ email: '必填' })
+  const u = userStore.find((x) => x.email.toLowerCase() === email.toLowerCase())
+  if (!u) return invalid({ email: '没有这个邮箱的账号' })
+  if (u.status !== 'active') return invalid({ email: '这个账号已停用或注销，不能加入' })
+  const ids = switchAccounts.get(s.code) ?? []
+  if (!ids.includes(u.id)) {
+    if (ids.length >= SWITCH_ACCOUNTS_MAX) return invalid({ email: `每个开关最多 ${SWITCH_ACCOUNTS_MAX} 个账号` })
+    switchAccounts.set(s.code, [...ids, u.id])
+    record({ actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, action: 'feature_switch.account_added', resource_type: 'feature_switch', resource_id: null, resource_label: null, api_domain: 'admin', outcome: 'success', reason: null, auth_context: 'session', source_ip: ADMIN_IP, user_agent: BROWSER, data: { code: s.code, user_id: u.id, email: u.email } })
+    switchListeners.forEach((fn) => fn({ code: s.code, enabled: s.enabled }))
+  }
+  return { status: 200, body: switchJson(s) }
+}
+
+/** DELETE v1/switches/:code/accounts/:user_id：按 user_id 移出，不在名单里什么都不做 */
+function removeSwitchAccount(ctx: MockContext): MockResult {
+  if (!ACCOUNT_SCOPED.has(ctx.params.code ?? '')) return NOT_SCOPED
+  const s = switches.find((x) => x.code === ctx.params.code)
+  const id = ctx.params.user_id ?? ''
+  if (!s || !UUID.test(id)) return NOT_FOUND
+  const ids = switchAccounts.get(s.code) ?? []
+  if (ids.includes(id)) {
+    switchAccounts.set(s.code, ids.filter((x) => x !== id))
+    const email = userStore.find((x) => x.id === id)?.email ?? ''
+    record({ actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, action: 'feature_switch.account_removed', resource_type: 'feature_switch', resource_id: null, resource_label: null, api_domain: 'admin', outcome: 'success', reason: null, auth_context: 'session', source_ip: ADMIN_IP, user_agent: BROWSER, data: { code: s.code, user_id: id, email } })
+    switchListeners.forEach((fn) => fn({ code: s.code, enabled: s.enabled }))
+  }
+  return { status: 200, body: switchJson(s) }
 }
 
 const switches: Switch[] = [
@@ -177,10 +236,16 @@ export const security: MockModule = {
 
     'GET /v1/switches': (ctx) => {
       const rows = [...switches].sort((a, b) => a.code.localeCompare(b.code))
-      ctx.send(200, { switches: rows })
+      ctx.send(200, { switches: rows.map(switchJson) })
     },
     'POST /v1/switches/:code': async (ctx) => {
       reply(ctx, await setSwitch(ctx))
+    },
+    'POST /v1/switches/:code/accounts': async (ctx) => {
+      reply(ctx, await addSwitchAccount(ctx))
+    },
+    'DELETE /v1/switches/:code/accounts/:user_id': (ctx) => {
+      reply(ctx, removeSwitchAccount(ctx))
     },
   },
 }

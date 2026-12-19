@@ -36,9 +36,19 @@ func (f *fakeAudit) Write(_ context.Context, e auditsvc.Event) error {
 	return nil
 }
 
-type fakeSettings struct{ cfg settingssvc.ResellerSettings }
+// fakeSettings 的开关一律开着，只有 giftOff 时礼品卡的发布开关全站关着、只对 giftAllow 开。
+type fakeSettings struct {
+	cfg       settingssvc.ResellerSettings
+	giftOff   bool
+	giftAllow uuid.UUID
+}
 
-func (f *fakeSettings) SwitchEnabled(context.Context, string) (bool, error) { return true, nil }
+func (f *fakeSettings) SwitchEnabledFor(_ context.Context, code string, userID uuid.UUID) (bool, error) {
+	if code == settingssvc.SwitchReleaseResellerGiftCards && f.giftOff {
+		return userID != uuid.Nil && userID == f.giftAllow, nil
+	}
+	return true, nil
+}
 
 func (f *fakeSettings) ResellerSettings(context.Context) (settingssvc.ResellerSettings, error) {
 	return f.cfg, nil
@@ -421,4 +431,30 @@ func (f *fakeSubs) ResellerUsage(context.Context, uuid.UUID, uuid.UUID) (subsvc.
 }
 func (f *fakeSubs) ResellerPlanChoices(context.Context, uuid.UUID) ([]subsvc.ResellerChoice, error) {
 	return nil, nil
+}
+
+// 礼品卡的发布开关全站关着时，不在名单里的分销商看到「不能开卡」、开卡被拒；名单里的看到能开。
+func TestGiftCardsFollowSwitchAccounts(t *testing.T) {
+	e := newEnv(t)
+	user, admin := e.newUser(), e.newUser()
+	uctx := asUser(e.ctx, user)
+	app, err := e.svc.Apply(uctx, ApplyInput{Contact: "tg @test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Approve(asAdmin(e.ctx, admin), app.ID, ApproveInput{}); err != nil {
+		t.Fatal(err)
+	}
+
+	e.settings.giftOff, e.settings.giftAllow = true, admin
+	if me, err := e.svc.MyReseller(uctx); err != nil || me.GiftReleased {
+		t.Fatalf("不在名单里：GiftReleased %v err %v", me.GiftReleased, err)
+	}
+	if _, err := e.svc.OpenGiftCards(uctx, GiftOpenInput{Count: 1}, nil); !errors.Is(err, errGiftNotReleased) {
+		t.Fatalf("不在名单里开卡应拒绝，got %v", err)
+	}
+	e.settings.giftAllow = user
+	if me, err := e.svc.MyReseller(uctx); err != nil || !me.GiftReleased {
+		t.Fatalf("在名单里：GiftReleased %v err %v", me.GiftReleased, err)
+	}
 }

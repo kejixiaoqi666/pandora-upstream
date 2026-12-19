@@ -173,6 +173,9 @@ type Switch struct {
 	Code    string
 	Enabled bool
 	Reason  *string
+	// AccountScoped 为真的发布开关收账号名单；Accounts 是名单（按加入先后），别的开关为空
+	AccountScoped bool
+	Accounts      []SwitchAccount
 }
 
 // 审计动作。
@@ -182,6 +185,8 @@ const (
 	auditRegistrationChanged = "registration.settings_changed"
 	auditMailChanged         = "mail.settings_changed"
 	auditSwitchToggle        = "feature_switch.toggle"
+	auditSwitchAccountAdd    = "feature_switch.account_added"
+	auditSwitchAccountRemove = "feature_switch.account_removed"
 
 	auditResourceSettings = "settings"
 	auditResourceSwitch   = "feature_switch"

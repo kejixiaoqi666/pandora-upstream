@@ -134,6 +134,7 @@ export const HIGH_RISK: Risk[] = [
 /** 路径看起来危险、但判定不算高风险的写调用：每条写理由，改判时挪进 HIGH_RISK */
 export const NOT_HIGH_RISK: Record<string, string> = {
   'delete v1/me/telegram': '只解绑管理员自己的 Telegram，随时能再绑',
+  'delete v1/switches/:x/accounts/:x': '把一个账号移出发布开关的先用名单，随时能再加回',
   'delete v1/dashboard/integrity/:x/ack': '只是把巡检告警标成已知，不改数据',
   'post v1/dashboard/integrity/:x/ack': '同上',
   'post v1/coupons/:x/status': '停用优惠券可以再启用，已用掉的不受影响',

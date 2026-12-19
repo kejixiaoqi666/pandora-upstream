@@ -25,7 +25,7 @@ globs:
 
 ## 发布开关（oracle 合入前审查定）
 
-- `release.reseller.gift_cards`（00231 种成关，`settingssvc.SwitchReleaseResellerGiftCards`，读出错按关）只管开新卡：关着时 `OpenGiftCards` 回 503「礼品卡暂未开放」，已开出的卡照常取卡密、退款、兑换。总览 `GET v1/me/reseller` 带 `gift_released` 与 `gift_any`，页面据此显示或置灰「开礼品卡」与礼品卡标签。
+- `release.reseller.gift_cards`（00231 种成关，`settingssvc.SwitchReleaseResellerGiftCards`，读出错按关）只管开新卡，按分销商账号读（全站关着时后台名单里的分销商照样能开，见 `module-settings.md`「发布开关按账号先开」）：关着时 `OpenGiftCards` 回 503「礼品卡暂未开放」，已开出的卡照常取卡密、退款、兑换。总览 `GET v1/me/reseller` 带 `gift_released` 与 `gift_any`，页面据此显示或置灰「开礼品卡」与礼品卡标签。
 - 为什么：不认识礼品卡的旧程序把礼品卡订阅当普通分销订阅（能看链接、换链、销毁），开关关着时新版不写礼品卡订阅，只换程序回滚不留缺口。上线验收后在后台「安全 → 开关」打开；之后只换程序回滚前先看库里有没有 `subscriptions.gift_card`，有就不能回到 00231 之前的程序（RUNBOOK 第 10 章）。
 - 00231 的 Down 在已有礼品卡时拒绝（丢管理凭证、把订阅交回分销商）。
 

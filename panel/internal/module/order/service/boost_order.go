@@ -139,7 +139,7 @@ func quoteBoostLines(ctx context.Context, s *Service, userID uuid.UUID, in Quote
 		return nil, errs.Invalid(map[string]string{"subscription_id": "必填"})
 	}
 	// 发布开关关着：与这份不卖加油包一样回空切片
-	if on, err := s.released(ctx, settingssvc.SwitchReleaseTrafficBoost); err != nil || !on {
+	if on, err := s.released(ctx, settingssvc.SwitchReleaseTrafficBoost, userID); err != nil || !on {
 		return []Quote{}, err
 	}
 	sub, err := s.subs.Get(ctx, *in.SubscriptionID, &userID)
@@ -205,7 +205,7 @@ func (s *Service) CreateBoostOrder(ctx context.Context, in BoostOrderInput) (Cre
 	if err := rejectNUL("coupon_code", in.CouponCode); err != nil {
 		return Created{}, err
 	}
-	if err := s.requireReleased(ctx, settingssvc.SwitchReleaseTrafficBoost); err != nil {
+	if err := s.requireReleased(ctx, settingssvc.SwitchReleaseTrafficBoost, userID); err != nil {
 		return Created{}, err
 	}
 

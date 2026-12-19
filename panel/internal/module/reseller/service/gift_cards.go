@@ -55,10 +55,10 @@ var (
 	errGiftNotReleased  = errs.Newf(errs.Unavailable, "暂未开放生成兑换码")
 )
 
-// giftReleased 读礼品卡的发布开关（settings 的 release.reseller.gift_cards，00231 种成关）。只管开新卡：
-// 关着时新版也不写礼品卡订阅，只换程序回滚到不认识礼品卡的旧版时不会把客户的订阅交回分销商。读出错按关。
-func (s *Service) giftReleased(ctx context.Context) bool {
-	on, err := s.settings.SwitchEnabled(ctx, settingssvc.SwitchReleaseResellerGiftCards)
+// giftReleased 读礼品卡的发布开关对这个分销商开没开（settings 的 release.reseller.gift_cards，00231 种成关；全站关着时
+// 后台名单里的分销商照样能开）。只管开新卡：关着时新版也不写礼品卡订阅，只换程序回滚到不认识礼品卡的旧版时不会把客户的订阅交回分销商。读出错按关。
+func (s *Service) giftReleased(ctx context.Context, userID uuid.UUID) bool {
+	on, err := s.settings.SwitchEnabledFor(ctx, settingssvc.SwitchReleaseResellerGiftCards, userID)
 	return err == nil && on
 }
 
@@ -98,7 +98,7 @@ func (s *Service) OpenGiftCards(ctx context.Context, in GiftOpenInput, reply fun
 	if !cfg.Enabled {
 		return GiftOpened{}, errDisabled
 	}
-	if !s.giftReleased(ctx) {
+	if !s.giftReleased(ctx, p.UserID) {
 		return GiftOpened{}, errGiftNotReleased
 	}
 	if err := s.subs.ResellerReady(ctx); err != nil {

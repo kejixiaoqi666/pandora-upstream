@@ -7,13 +7,17 @@ import (
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/google/uuid"
 )
 
-// fakeSwitches 是开关的替身：on 里为真的开关码打开，其余关闭。
-type fakeSwitches struct{ on map[string]bool }
+// fakeSwitches 是开关的替身：on 里为真的开关码全站打开；全站关着时只对 allow 名单里的账号开。
+type fakeSwitches struct {
+	on    map[string]bool
+	allow map[string]uuid.UUID
+}
 
-func (f *fakeSwitches) SwitchEnabled(_ context.Context, code string) (bool, error) {
-	return f.on[code], nil
+func (f *fakeSwitches) SwitchEnabledFor(_ context.Context, code string, userID uuid.UUID) (bool, error) {
+	return f.on[code] || (userID != uuid.Nil && f.allow[code] == userID), nil
 }
 
 // TestNodeShopReleaseSwitch：独立节点的发布开关关着时用户端列表为空、报价与建单 503、不落订单；
@@ -52,17 +56,30 @@ func TestNodeShopReleaseSwitch(t *testing.T) {
 		t.Fatalf("开关关着不该落订单，落了 %d 张", n)
 	}
 
-	sw.on[settingssvc.SwitchReleaseNodeShop] = true
+	// 全站关着、名单里是别人：照样不卖
+	sw.allow = map[string]uuid.UUID{settingssvc.SwitchReleaseNodeShop: e.mkUser(t, ctx)}
+	if items, err = e.svc.NodeShop(uctx); err != nil || len(items) != 0 {
+		t.Fatalf("名单里是别人时列表应为空，得到 %d 项 %v", len(items), err)
+	}
+	// 全站关着、名单里有他：列表、报价、建单都按买家放行
+	sw.allow[settingssvc.SwitchReleaseNodeShop] = user
 	if items, err = e.svc.NodeShop(uctx); err != nil || len(items) != 1 {
-		t.Fatalf("开关打开应列出商品，得到 %d 项 %v", len(items), err)
+		t.Fatalf("名单里的账号应列出商品，得到 %d 项 %v", len(items), err)
 	}
 	res, err := e.svc.Quote(uctx, QuoteInput{Action: QuoteNode, NodeProductID: &prod.ID})
 	if err != nil || len(res.Quotes) != 1 {
-		t.Fatalf("开关打开应有一条报价，得到 %+v %v", res, err)
+		t.Fatalf("名单里的账号应有一条报价，得到 %+v %v", res, err)
 	}
 	c, err := e.svc.CreateNodeOrder(uctx, NodeOrderInput{PriceID: prod.Prices[0].ID})
 	if err != nil || c.Status != StatusPending {
-		t.Fatalf("开关打开应能建单，得到 %+v %v", c, err)
+		t.Fatalf("名单里的账号应能建单，得到 %+v %v", c, err)
+	}
+
+	// 全站打开：不在名单里的也能看到
+	sw.allow = nil
+	sw.on[settingssvc.SwitchReleaseNodeShop] = true
+	if items, err = e.svc.NodeShop(uctx); err != nil || len(items) != 1 {
+		t.Fatalf("开关打开应列出商品，得到 %d 项 %v", len(items), err)
 	}
 }
 
@@ -88,12 +105,18 @@ func TestBoostReleaseSwitch(t *testing.T) {
 		t.Fatalf("开关关着不该落加油包订单，落了 %d 张", n)
 	}
 
-	sw.on[settingssvc.SwitchReleaseTrafficBoost] = true
+	// 全站关着、名单里是别人：照样不卖
+	sw.allow = map[string]uuid.UUID{settingssvc.SwitchReleaseTrafficBoost: e.mkUser(t, ctx)}
+	if res, err = e.svc.Quote(uctx, QuoteInput{Action: QuoteBoost, SubscriptionID: &sub.ID}); err != nil || len(res.Quotes) != 0 {
+		t.Fatalf("名单里是别人时报价应为空，得到 %+v %v", res, err)
+	}
+	// 全站关着、名单里有他：报价与建单按买家放行
+	sw.allow[settingssvc.SwitchReleaseTrafficBoost] = user
 	if res, err = e.svc.Quote(uctx, QuoteInput{Action: QuoteBoost, SubscriptionID: &sub.ID}); err != nil || len(res.Quotes) != 1 {
-		t.Fatalf("开关打开应有一档报价，得到 %+v %v", res, err)
+		t.Fatalf("名单里的账号应有一档报价，得到 %+v %v", res, err)
 	}
 	c, err := e.svc.CreateBoostOrder(uctx, BoostOrderInput{SubscriptionID: sub.ID, BoostBytes: 10 * gib})
 	if err != nil || c.Status != StatusPending {
-		t.Fatalf("开关打开应能建单，得到 %+v %v", c, err)
+		t.Fatalf("名单里的账号应能建单，得到 %+v %v", c, err)
 	}
 }

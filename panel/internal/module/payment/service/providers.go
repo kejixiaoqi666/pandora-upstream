@@ -15,6 +15,7 @@ import (
 	coinpayments "github.com/aegispanel/aegis/internal/module/payment/provider/coinpayments"
 	"github.com/aegispanel/aegis/internal/module/payment/provider/epay"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
+	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -195,9 +196,10 @@ func providerMethods(p providerRecord, onChain bool) []string {
 	})
 }
 
-// onChainReleased 读链上 USDT 方式的发布开关（迁移 00210 按当时是否已在用来种，没用过的种成关，要卖时在管理后台打开）。
-func (s *Service) onChainReleased(ctx context.Context) (bool, error) {
-	return s.settings.SwitchEnabled(ctx, settingssvc.SwitchReleaseOnchain)
+// onChainReleased 读链上 USDT 方式对付款人的发布开关（迁移 00210 按当时是否已在用来种，没用过的种成关，要卖时在管理后台打开；
+// 全站关着时后台名单里的账号照样能选）。
+func (s *Service) onChainReleased(ctx context.Context, userID uuid.UUID) (bool, error) {
+	return s.settings.SwitchEnabledFor(ctx, settingssvc.SwitchReleaseOnchain, userID)
 }
 
 func resolveMethod(p providerRecord, requested string, onChain bool) (string, error) {
@@ -228,7 +230,12 @@ func (s *Service) PaymentMethods(ctx context.Context, amount *decimal.Decimal) (
 	if err != nil {
 		return nil, err
 	}
-	onChain, err := s.onChainReleased(ctx)
+	// 用户端登录后才能列（路由挂 RequireAuth）；拿不到登录用户时只看全站值
+	var userID uuid.UUID
+	if p, ok := authn.From(ctx); ok {
+		userID = p.UserID
+	}
+	onChain, err := s.onChainReleased(ctx, userID)
 	if err != nil {
 		return nil, err
 	}

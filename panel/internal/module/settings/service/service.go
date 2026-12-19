@@ -51,6 +51,13 @@ type store interface {
 	LockSwitch(ctx context.Context, code string) (sw model.FeatureSwitch, ok bool, err error)
 	// UpdateSwitch 改 enabled、reason、changed_by。
 	UpdateSwitch(ctx context.Context, code string, enabled bool, reason *string, by *uuid.UUID) error
+
+	// 发布开关的账号名单（switch_accounts.go）
+	ListSwitchAccounts(ctx context.Context) ([]model.FeatureSwitchAccount, error)
+	SwitchAccountIDs(ctx context.Context, code string) ([]uuid.UUID, error)
+	CountSwitchAccounts(ctx context.Context, code string) (int64, error)
+	InsertSwitchAccount(ctx context.Context, code string, userID uuid.UUID, by *uuid.UUID) (bool, error)
+	DeleteSwitchAccount(ctx context.Context, code string, userID uuid.UUID) (bool, error)
 }
 
 // txRunner 是 *tx.Manager 的事务入口。
@@ -72,6 +79,10 @@ type Service struct {
 	swCache map[string]switchEntry
 	swGen   uint64
 	swGroup singleflight.Group
+	// swAccts 是发布开关名单里还 active 的账号，与 swCache 同锁、同纪元、同时长，见 switch_accounts.go。
+	swAccts map[string]accountsEntry
+	// accounts 按邮箱找账号、读账号是否 active（identity，app 层适配）
+	accounts AccountDirectory
 
 	// rt 实时推送（realtime.go 的 UseRealtime）；nil 时不推
 	rt *realtime.Publisher
@@ -109,6 +120,7 @@ func newService(st store, txr txRunner, sealer *crypto.Sealer, rdb *redis.Client
 		audit:   audit,
 		now:     time.Now,
 		swCache: map[string]switchEntry{},
+		swAccts: map[string]accountsEntry{},
 	}
 }
 
@@ -180,6 +192,9 @@ func (s *Service) MissingPorts() []string {
 	}
 	if s.switchListener == nil {
 		out = append(out, "SwitchChangeListener")
+	}
+	if s.accounts == nil {
+		out = append(out, "AccountDirectory")
 	}
 	if s.su.listener == nil {
 		out = append(out, "SiteURLChangeListener")

@@ -179,6 +179,54 @@
   color: var(--danger);
 }
 
+/* 发布开关的账号名单：行里一句摘要 + 入口，弹窗里加入框与列表 */
+.swtAccts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-2);
+}
+
+.acctHead {
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.acctList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.acctRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  border-bottom: 1px solid var(--border);
+}
+
+.acctRow:last-child {
+  border-bottom: 0;
+}
+
+.acctEmail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acctOff {
+  color: var(--text-2);
+  text-decoration: line-through;
+}
+
 /* ---- 告警中心 ------------------------------------------------------------ */
 .alertList {
   display: grid;

@@ -46,8 +46,8 @@ type settingsReader interface {
 	SiteURLAliases(ctx context.Context) []string
 	PaymentCallback(ctx context.Context) (settingssvc.PaymentCallback, error)
 	SetPaymentCallback(ctx context.Context, notifyBaseURL string) error
-	// SwitchEnabled 读降级与发布开关：链上 USDT 方式卖不卖看 release.billing.onchain
-	SwitchEnabled(ctx context.Context, code string) (bool, error)
+	// SwitchEnabledFor 读发布开关：链上 USDT 方式对这个账号卖不卖看 release.billing.onchain（全站关着时名单里的账号照样能选）
+	SwitchEnabledFor(ctx context.Context, code string, userID uuid.UUID) (bool, error)
 }
 
 // auditWriter 是 audit service 的写入面。

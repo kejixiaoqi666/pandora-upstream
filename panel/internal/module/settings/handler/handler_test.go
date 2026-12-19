@@ -13,15 +13,19 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 	"github.com/aegispanel/aegis/internal/pkg/route"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type fakeSettings struct {
-	site       service.Site
-	policy     service.Registration
-	mailOK     bool
-	switches   []service.Switch
-	enabled    map[string]bool
-	enabledErr error
+	site     service.Site
+	policy   service.Registration
+	mailOK   bool
+	switches []service.Switch
+	// 名单改动：记下最后一次调用，accountErr 是要回的错
+	addedAccount, removedAccount string
+	accountErr                   error
+	enabled                      map[string]bool
+	enabledErr                   error
 
 	setSiteVal      service.Site
 	setSwitchCode   string
@@ -93,6 +97,16 @@ func (f *fakeSettings) RegistrationPolicy(ctx context.Context) (service.Registra
 
 func (f *fakeSettings) MailConfigured(ctx context.Context) (bool, error) {
 	return f.mailOK, nil
+}
+
+func (f *fakeSettings) AddSwitchAccount(ctx context.Context, code, email string) error {
+	f.addedAccount = code + " " + email
+	return f.accountErr
+}
+
+func (f *fakeSettings) RemoveSwitchAccount(ctx context.Context, code string, userID uuid.UUID) error {
+	f.removedAccount = code + " " + userID.String()
+	return f.accountErr
 }
 
 func (f *fakeSettings) Switches(ctx context.Context) ([]service.Switch, error) {
@@ -629,5 +643,49 @@ func TestSupportRules(t *testing.T) {
 	rec = do(e, http.MethodPost, "/v1/settings/support", `{"wait_for_reply":false,"max_open_tickets":6,"form_notice":""}`, hdrs)
 	if rec.Code != http.StatusOK || fake.supportRules.FormNotice != "" {
 		t.Fatalf("clear notice status %d rules %+v", rec.Code, fake.supportRules)
+	}
+}
+
+// 名单接口：加入按邮箱、移出按 user_id，都回这个开关的最新状态；名单永远是数组。
+func TestSwitchAccountRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	uid := uuid.New()
+	fake := &fakeSettings{switches: []service.Switch{
+		{Code: service.SwitchReleaseNodeShop, AccountScoped: true, Accounts: []service.SwitchAccount{{UserID: uid, Email: "a@example.test", Active: true}}},
+		{Code: service.SwitchBillingCheckout, Enabled: true},
+	}}
+	h := New(fake)
+	e := gin.New()
+	e.Use(httpx.Errors())
+	h.RegisterAdmin(e.Group("/v1"), testKit(h))
+	hdrs := map[string]string{"X-Test-Auth": "1"}
+
+	rec := do(e, http.MethodPost, "/v1/switches/release.billing.node_shop/accounts", `{"email":"a@example.test"}`, hdrs)
+	want := `{"code":"release.billing.node_shop","enabled":false,"reason":null,"account_scoped":true,"accounts":[{"user_id":"` + uid.String() + `","email":"a@example.test","active":true}]}`
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want || fake.addedAccount != "release.billing.node_shop a@example.test" {
+		t.Fatalf("add %d %s %q", rec.Code, rec.Body.String(), fake.addedAccount)
+	}
+	rec = do(e, http.MethodDelete, "/v1/switches/release.billing.node_shop/accounts/"+uid.String(), "", hdrs)
+	if rec.Code != http.StatusOK || fake.removedAccount != "release.billing.node_shop "+uid.String() {
+		t.Fatalf("remove %d %q", rec.Code, fake.removedAccount)
+	}
+	if rec = do(e, http.MethodDelete, "/v1/switches/release.billing.node_shop/accounts/nope", "", hdrs); rec.Code != http.StatusNotFound {
+		t.Fatalf("bad uuid %d", rec.Code)
+	}
+	if rec = do(e, http.MethodPost, "/v1/switches/release.billing.node_shop/accounts", `{"email":"a@example.test","x":1}`, hdrs); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown field %d", rec.Code)
+	}
+	if rec = do(e, http.MethodPost, "/v1/switches/release.billing.node_shop/accounts", `{"email":"a@example.test"}`, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no auth %d", rec.Code)
+	}
+	fake.accountErr = errs.Invalid(map[string]string{"email": "没有这个邮箱的账号"})
+	rec = do(e, http.MethodPost, "/v1/switches/release.billing.node_shop/accounts", `{"email":"x@example.test"}`, hdrs)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "没有这个邮箱的账号") {
+		t.Fatalf("invalid %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = do(e, http.MethodGet, "/v1/switches", "", hdrs)
+	if !strings.Contains(rec.Body.String(), `"code":"billing.checkout","enabled":true,"reason":null,"account_scoped":false,"accounts":[]`) {
+		t.Fatalf("list %s", rec.Body.String())
 	}
 }

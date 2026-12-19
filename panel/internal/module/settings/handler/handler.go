@@ -7,6 +7,7 @@ import (
 	"github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/route"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 // Settings 是 handler 用到的 settings service 方法；*service.Service 实现它。
@@ -27,6 +28,8 @@ type Settings interface {
 	Switches(ctx context.Context) ([]service.Switch, error)
 	SetSwitch(ctx context.Context, code string, enabled bool, reason string) error
 	SwitchEnabled(ctx context.Context, code string) (bool, error)
+	AddSwitchAccount(ctx context.Context, code, email string) error
+	RemoveSwitchAccount(ctx context.Context, code string, userID uuid.UUID) error
 	// SignupWithoutSecret 不解封人机验证 secret：本 handler 只回 has_captcha_secret
 	SignupWithoutSecret(ctx context.Context) (service.Signup, error)
 	SetSignup(ctx context.Context, u service.SignupUpdate) error
@@ -76,6 +79,8 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/settings/domains", k.RequireAuth, h.setDomains)
 	v1.GET("/switches", k.RequireAuth, h.listSwitches)
 	v1.POST("/switches/:code", k.RequireAuth, h.setSwitch)
+	v1.POST("/switches/:code/accounts", k.RequireAuth, h.addSwitchAccount)
+	v1.DELETE("/switches/:code/accounts/:user_id", k.RequireAuth, h.removeSwitchAccount)
 	v1.GET("/settings/signup", k.RequireAuth, h.getSignup)
 	v1.POST("/settings/signup", k.RequireAuth, h.setSignup)
 	v1.GET("/settings/subscription", k.RequireAuth, h.getSubscriptionExtras)

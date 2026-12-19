@@ -17,7 +17,8 @@ globs:
 - 审计搜索框占位 `AUDIT_SEARCH_PLACEHOLDER`（邮箱、动作代号或对象 ID）与 Go 搜索口径一致：邮箱命中操作人或「对象是这个用户」，名称搜不到，空结果的说明里写明。操作者类型只有库里的四种（`ACTOR_KINDS`：user / admin / system / anonymous），订阅拉取结果只有迁移 00017 的五种（`FETCH_RESULT`）。
 - 访问日志行本身不可点，不加悬停底色（只有账号链接可点）。术语就地解释：表头与风险标签用 `TERM_HINT` 作 `title`，表头文字套 `.term`（点线下划线）；页面说明里同名 `{ term, text }` 条目口径一致。
 - 风控是三段筛选（待处理 / 已标记正常 / 全部，带计数）：待处理取默认列表，另两段取 `include_reviewed=1` 的列表再按有效的「标记正常」过滤（`clusterViews`），两个查询同时发；「标记正常」先确认再提交；成员不显示「最近出现」（后端没有）；成员行末尾「登录记录」链到访问日志的登录分段。三段筛选右侧有「按账号看：溯源总览 › 账号综合排行 →」（`#/security/trace?view=accounts`；风控只按 IP 聚，按账号不另做）。风控列表下方挂用户块的 `DevicePolicy`，「注册防护」页签挂 `SignupSecurity`（组件归 users/，这里只接线）。
-- 降级开关页没有顶部说明与只读横幅。没有关不掉的开关（没有 essential 项），`GET v1/switches` 每项只有 code、enabled、reason，按 code 升序。
+- 降级开关页没有顶部说明与只读横幅。没有关不掉的开关（没有 essential 项），`GET v1/switches` 每项 code、enabled、reason、`account_scoped`、`accounts`，按 code 升序。
+- 收名单的发布开关（`account_scoped`）行里多一行：名单摘要（`switches.ts` 的 `accountsSummary`，只数 active 的）加「先给指定账号开放」/「账号名单（N）」，点开 `AccountsModal`：一句现状、邮箱输入框加「加入」（`field-action`，前端先查格式与 50 个上限，后端 422 的 `fields.email` 标到框下）、名单列表（停用的划线加「已停用，不算」，「移出」是 danger 文字按钮，不长按，登记在 `NOT_HIGH_RISK`）。暂停这类开关的确认框里提醒名单里的人仍能用（`pauseAccountsNote`）。规则见 `module-settings.md`「发布开关按账号先开」。
 - av4（样稿 admin-v4）：
   - 访问日志是亮底白框（不是深色终端）：头部两行——第一行 `StatusDot`（监控中 / 已暂停 / 查看更早的记录）+ 说明 + 第一页的「暂停 / 继续」，第二行 `FilterTabs` 分段；事件行是 5 列 grid（时间、分类标签、结果、IP · 归属地（最宽 240）、账号 · 动作；时间列 104 放得下跨天的「MM-DD HH:mm:ss」），手机（≤639）分两行：时间、分类、结果、IP 一行，账号 · 动作占满第二行；页脚常显，「回到最新」第一页置灰。结果色档在 `security/access.ts` 的 `accessTone`：成功绿、订阅拉取 `rate_limited` 黄、其余非成功红、无结果灰。
   - 风控每个聚类一张卡：一行头部（IP、归属地、风险标签、账号数、「标记正常」「禁用账号…」）+ 成员行（四格：邮箱链接、状态、套餐、「登录记录」；手机分两行：邮箱 + 状态 / 套餐 + 登录记录），复核结论（如「已标记为正常，MM-DD 前不再提示」）在卡片最下一行；有效标记正常的卡整张淡显。

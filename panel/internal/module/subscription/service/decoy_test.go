@@ -8,6 +8,7 @@ import (
 
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
+	"github.com/google/uuid"
 )
 
 type decoySite struct{}
@@ -16,6 +17,9 @@ func (decoySite) Site(context.Context) (settingssvc.Site, error) {
 	return settingssvc.Site{Name: "示例站", Timezone: "UTC"}, nil
 }
 func (decoySite) SwitchEnabled(context.Context, string) (bool, error) { return true, nil }
+func (decoySite) SwitchEnabledFor(context.Context, string, uuid.UUID) (bool, error) {
+	return true, nil
+}
 
 // 假订阅与真订阅同形：站点开着分流组时，假订阅的 Clash 里也有这些组；关着时两边都没有。
 func TestDecoyCarriesRuleGroups(t *testing.T) {

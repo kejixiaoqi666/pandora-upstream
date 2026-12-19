@@ -18,3 +18,4 @@ globs:
   - 读访问日志、聚类列表、用户画像都不记 `security.source_ip_viewed`（照 Go，用户 10-21 定），只有溯源「显示」记
   - 用户画像照 Go 的 `userProfileResponse` 仍带 `events`（本人作为操作者的审计），后台页面不读它；要删得先删 Go 的字段，假后端跟着删
   - 守卫：`tests/mock-admin-security.test.ts`、`tests/mock-admin-security-profile.test.ts`
+- 发布开关的账号名单（`admin/security.ts` 的 `switchAccounts` 与 `ACCOUNT_SCOPED`）照 settings `switch_accounts.go`：只有四个收名单的发布开关能改，别的码 409；邮箱不区分大小写在 `userStore` 里找，不存在、不是 active 的回 422 `fields.email`，上限 50；已在 / 不在名单里不记审计；邮箱与 active 读时现查用户表。种子：独立节点的名单里一个正常账号、一个已停用的。守卫 `tests/mock-admin-security.test.ts`

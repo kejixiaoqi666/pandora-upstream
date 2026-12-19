@@ -95,7 +95,7 @@ func quoteNodeLines(ctx context.Context, s *Service, userID uuid.UUID, in QuoteI
 	if in.NodeProductID == nil || *in.NodeProductID == uuid.Nil {
 		return nil, errs.Invalid(map[string]string{"node_product_id": "必填"})
 	}
-	if err := s.requireReleased(ctx, settingssvc.SwitchReleaseNodeShop); err != nil {
+	if err := s.requireReleased(ctx, settingssvc.SwitchReleaseNodeShop, userID); err != nil {
 		return nil, err
 	}
 	if err := s.requireLiveSubscription(ctx, userID); err != nil {
@@ -168,7 +168,7 @@ func (s *Service) CreateNodeOrder(ctx context.Context, in NodeOrderInput) (Creat
 	if err := rejectNUL("coupon_code", in.CouponCode); err != nil {
 		return Created{}, err
 	}
-	if err := s.requireReleased(ctx, settingssvc.SwitchReleaseNodeShop); err != nil {
+	if err := s.requireReleased(ctx, settingssvc.SwitchReleaseNodeShop, userID); err != nil {
 		return Created{}, err
 	}
 	var created Created

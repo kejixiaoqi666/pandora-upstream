@@ -79,7 +79,7 @@ func (s *Service) BeginIntent(ctx context.Context, in CreateIntentInput) (Intent
 	if err != nil {
 		return IntentDraft{}, err
 	}
-	onChain, err := s.onChainReleased(ctx)
+	onChain, err := s.onChainReleased(ctx, in.UserID)
 	if err != nil {
 		return IntentDraft{}, err
 	}

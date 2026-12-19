@@ -86,7 +86,8 @@ func (fakeSite) Site(context.Context) (settingssvc.Site, error) {
 	return settingssvc.Site{Name: "测试站", Timezone: "UTC"}, nil
 }
 
-func (fakeSite) SwitchEnabled(context.Context, string) (bool, error) { return true, nil }
+func (fakeSite) SwitchEnabled(context.Context, string) (bool, error)               { return true, nil }
+func (fakeSite) SwitchEnabledFor(context.Context, string, uuid.UUID) (bool, error) { return true, nil }
 
 // spyRoster 记下名单通知。
 type spyRoster struct {
