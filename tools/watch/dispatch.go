@@ -12,7 +12,7 @@ import (
 // 发版兜底的时钟：GitHub 对这个仓库的 schedule 触发越拖越晚（cache-gc 每天 03:23 的 cron 12-11 晚了 16 个半小时），
 // 每 30 分钟一次的 auto-release.yml、release-watch.yml 一次都没落下来，重交与 stuck、unclaimed、ready、核验的兜底都形同虚设。
 // 所以由探测站每 30 分钟用 workflow_dispatch 在 main 上各触发一次（token 只给这个仓库 Actions: write），
-// 触发不了就记成一项检查、走 Telegram 与值班告诉人，不再悄悄断掉。workflow 里的 schedule 留着，落下来也无害。
+// 触发不了就记成一项检查、经值班告诉人，不再悄悄断掉。workflow 里的 schedule 留着，落下来也无害。
 
 var cadDispatch = cadence{30 * time.Minute, 5 * time.Minute}
 

@@ -1,6 +1,6 @@
 // watch 是 pandora 生产的外部探测站，跑在 Amp Box 上，用法见 README.md。
 //
-//	watch monitor  探测、状态页（私有应用）、推 Telegram 与值班线程的 webhook
+//	watch monitor  探测、状态页（私有应用）、推值班插件的 webhook
 //	watch hb       心跳接收端（公开应用，令牌鉴权）
 package main
 

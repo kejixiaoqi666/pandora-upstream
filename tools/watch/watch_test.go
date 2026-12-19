@@ -335,7 +335,7 @@ func TestMaintQuietsFlapsButNotGate(t *testing.T) {
 
 // 单台节点翻转只上状态页、不推送；同一轮里别的项照推，推出去的告警里也不带节点项
 func TestNodeFlipsNotPushed(t *testing.T) {
-	cfg := &Config{TGToken: "t", TGChat: "c", WebhookURL: "http://127.0.0.1:1/hook"}
+	cfg := &Config{WebhookURL: "http://127.0.0.1:1/hook"}
 	n := &notifier{cfg: cfg}
 	s := &store{Checks: map[string]*checkState{}}
 	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)

@@ -48,7 +48,7 @@ func (m *monitor) snapshot() statusDoc {
 	}
 	for i := len(m.st.Events) - 1; i >= 0 && len(doc.Events) < 50; i-- {
 		e := m.st.Events[i]
-		if e.Kind == "hook" && e.Check != alertHookKey {
+		if e.Kind == "hook" && e.Check != alertHookKey && e.Check != fallbackHookKey {
 			continue
 		}
 		doc.Events = append(doc.Events, e)

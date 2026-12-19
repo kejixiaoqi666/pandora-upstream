@@ -10,9 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
-	"slices"
-	"strings"
 	"time"
 )
 
@@ -28,12 +25,11 @@ type Alert struct {
 	Changes   []change  `json:"changes"`
 }
 
-// outEvent 是待推送的一条告警：两个渠道各记各的，没送成的下一轮重试，24 小时后放弃。
+// outEvent 是待推送的一条告警：主入口、备用入口各记各的，没送成的下一轮重试，24 小时后放弃。
 type outEvent struct {
-	Alert      Alert  `json:"alert"`
-	TGPending  bool   `json:"tg_pending"`
-	AmpPending bool   `json:"amp_pending"`
-	Direct     string `json:"direct,omitempty"` // 回执专用，核对过回滚后才重试
+	Alert           Alert `json:"alert"`
+	AmpPending      bool  `json:"amp_pending"`
+	FallbackPending bool  `json:"fallback_pending,omitempty"`
 }
 
 type notifier struct {
@@ -54,45 +50,45 @@ func newAlert(cfg *Config, now time.Time, down int, cs []change) Alert {
 	}
 }
 
-// queue 把一批翻转放进待推送；没配的渠道不排。单台节点的翻转（kind node）只记状态页与事件、不推送：
+// queue 把一批翻转放进待推送；没配的入口不排。单台节点的翻转（kind node）只记状态页与事件、不推送：
 // 节点机器停机、断网、线路与后台填的配置不归开发管（xiaobai 12-12 定，根 AGENTS.md「职责划分」）；
 // 版本弄坏节点由节点轮次的健康闸（gate）与面板机上的集体失联告警报。
+// 主入口（hook:alerts）自己的翻转推给备用入口（主入口不通时推给它也收不到，见 hook.go）；没配备用入口时照旧推主入口。
+// 备用入口的翻转单独一条推主入口：插件对只含入口翻转的告警只 notify_user，和别的项合在一起会被当成普通告警开值班线程。
 func (n *notifier) queue(s *store, now time.Time, cs []change) {
-	cs = slices.DeleteFunc(slices.Clone(cs), func(c change) bool { return c.Kind == "node" })
-	if len(cs) == 0 {
-		return
-	}
-	tg := n.cfg.TGToken != "" && n.cfg.TGChat != ""
-	// 日常成功等签名回执，异常保留心跳报警（回执本身可能故障）。
-	if n.cfg.ReleaseRepo != "" && len(cs) == 1 && cs[0].Kind == "upgrade" {
-		_, status, _ := strings.Cut(cs[0].Message, ",")
-		_, status, _ = strings.Cut(status, ",")
-		if status == "ok" {
-			tg = false
+	var main, hooks, fallback []change
+	for _, c := range cs {
+		switch {
+		case c.Kind == "node":
+		case c.Check == alertHookKey && n.cfg.FallbackURL != "":
+			fallback = append(fallback, c)
+		case c.Kind == "hook":
+			hooks = append(hooks, c)
+		default:
+			main = append(main, c)
 		}
 	}
-	amp := n.cfg.WebhookURL != ""
-	if !tg && !amp {
-		return
+	for _, group := range [][]change{main, hooks} {
+		if len(group) > 0 && n.cfg.WebhookURL != "" {
+			s.Outbox = append(s.Outbox, &outEvent{Alert: newAlert(n.cfg, now, s.downCount(), group), AmpPending: true})
+		}
 	}
-	s.Outbox = append(s.Outbox, &outEvent{Alert: newAlert(n.cfg, now, s.downCount(), cs), TGPending: tg, AmpPending: amp})
+	if len(fallback) > 0 {
+		s.Outbox = append(s.Outbox, &outEvent{Alert: newAlert(n.cfg, now, s.downCount(), fallback), FallbackPending: true})
+	}
 }
 
 // flush 逐条送；送成或过期的移出。返回还剩几条。
 func (n *notifier) flush(ctx context.Context, s *store, now time.Time) int {
 	keep := s.Outbox[:0]
 	for _, e := range s.Outbox {
-		if e.Direct != "" {
-			keep = append(keep, e)
-			continue
-		}
-		if e.TGPending && n.sendTG(ctx, e.Alert) == nil {
-			e.TGPending = false
-		}
-		if e.AmpPending && n.sendAmp(ctx, e.Alert) == nil {
+		if e.AmpPending && n.sendAmp(ctx, n.cfg.WebhookURL, e.Alert) == nil {
 			e.AmpPending = false
 		}
-		if (e.TGPending || e.AmpPending) && now.Sub(e.Alert.At) < 24*time.Hour {
+		if e.FallbackPending && n.sendAmp(ctx, n.cfg.FallbackURL, e.Alert) == nil {
+			e.FallbackPending = false
+		}
+		if (e.AmpPending || e.FallbackPending) && now.Sub(e.Alert.At) < 24*time.Hour {
 			keep = append(keep, e)
 		}
 	}
@@ -100,78 +96,14 @@ func (n *notifier) flush(ctx context.Context, s *store, now time.Time) int {
 	return len(keep)
 }
 
-func (n *notifier) direct(s *store, now time.Time, key, text string) {
-	s.Outbox = append(s.Outbox, &outEvent{Alert: newAlert(n.cfg, now, 0, []change{{Kind: "receipt", Message: text}}), TGPending: true, Direct: key})
-}
-
-func (n *notifier) flushDirect(ctx context.Context, s *store, now time.Time, refs map[string]string) {
-	s.Outbox = slices.DeleteFunc(s.Outbox, func(e *outEvent) bool {
-		if e.Direct == "" {
-			return false
-		}
-		if version, ok := strings.CutPrefix(e.Direct, "prod/"); ok {
-			if refs == nil {
-				return false
-			}
-			if refs["prod-failed/"+version] != "" || s.PanelTags["prod-failed/"+version] != "" {
-				return true
-			}
-			if quietPanel(now) {
-				return false
-			}
-		}
-		return n.sendTG(ctx, e.Alert) == nil
-	})
-}
-
-func tgText(a Alert) string {
-	if len(a.Changes) == 1 {
-		c := a.Changes[0]
-		switch c.Kind {
-		case "receipt":
-			return c.Message
-		case "release", "verify", "verify-error":
-			return "🔴 " + c.Name + "：" + c.Message
-		}
-	}
-	var b strings.Builder
-	if a.Down > 0 {
-		fmt.Fprintf(&b, "pandora 外部探测：现在 %d 项异常\n", a.Down)
-	} else {
-		b.WriteString("pandora 外部探测：全部恢复\n")
-	}
-	for _, c := range a.Changes {
-		if c.State == stateDown {
-			fmt.Fprintf(&b, "🔴 %s：%s\n", c.Name, c.Message)
-		} else {
-			fmt.Fprintf(&b, "🟢 恢复：%s\n", c.Name)
-		}
-	}
-	if a.StatusURL != "" {
-		b.WriteString("状态页：" + a.StatusURL)
-	}
-	return b.String()
-}
-
-func (n *notifier) sendTG(ctx context.Context, a Alert) error {
-	form := url.Values{"chat_id": {n.cfg.TGChat}, "text": {tgText(a)}, "disable_web_page_preview": {"true"}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		"https://api.telegram.org/bot"+n.cfg.TGToken+"/sendMessage", strings.NewReader(form.Encode()))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return n.do(req)
-}
-
-// sendAmp 发给值班线程的插件 webhook：Idempotency-Key 用告警 id（重试不重复），
+// sendAmp 发给值班插件的一个 webhook：Idempotency-Key 用告警 id（重试不重复），
 // X-Watch-Signature 是 sha256=hex(HMAC-SHA256(WATCH_AMP_WEBHOOK_SECRET, 正文))，插件验过再用。
-func (n *notifier) sendAmp(ctx context.Context, a Alert) error {
+func (n *notifier) sendAmp(ctx context.Context, url string, a Alert) error {
 	body, err := json.Marshal(a)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.cfg.WebhookURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

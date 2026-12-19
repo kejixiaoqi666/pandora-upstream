@@ -117,6 +117,115 @@ func TestHookPingSignedAndFlipsAfterTwo(t *testing.T) {
 	}
 }
 
+// 主入口与备用入口互相看护：主入口不通的翻转只推备用入口（推主入口它也收不到），备用入口不通的翻转与别的告警只推主入口；
+// 两个入口用同一把签名密钥。备用入口必须和主入口一起配。
+func TestHooksWatchEachOther(t *testing.T) {
+	const secret = "alerts-secret-fixture"
+	type hookSrv struct {
+		srv    *httptest.Server
+		mu     sync.Mutex
+		down   bool
+		checks []string // 收到的告警里的 check，按收到的先后
+	}
+	newHook := func() *hookSrv {
+		h := &hookSrv{}
+		h.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if r.Header.Get("X-Watch-Signature") != sign(secret, body) {
+				t.Errorf("bad X-Watch-Signature")
+			}
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if h.down {
+				http.NotFound(w, r)
+				return
+			}
+			if isPing(body) {
+				return
+			}
+			var a Alert
+			_ = json.Unmarshal(body, &a)
+			for _, c := range a.Changes {
+				h.checks = append(h.checks, c.Check+" "+c.State)
+			}
+		}))
+		return h
+	}
+	got := func(h *hookSrv) []string {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return slices.Clone(h.checks)
+	}
+	setDown := func(h *hookSrv, v bool) {
+		h.mu.Lock()
+		h.down = v
+		h.mu.Unlock()
+	}
+	main, fb := newHook(), newHook()
+	defer main.srv.Close()
+	defer fb.srv.Close()
+	ctl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer ctl.Close()
+	if (&Config{FallbackURL: fb.srv.URL}).validate() == nil {
+		t.Fatal("fallback without the main webhook accepted")
+	}
+	cfg := &Config{ControlURL: ctl.URL, WebhookURL: main.srv.URL, FallbackURL: fb.srv.URL, WebhookSecret: secret, DataDir: t.TempDir()}
+	if err := cfg.validate(); err != nil {
+		t.Fatal(err)
+	}
+	m, err := newMonitor(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	m.p.now = m.now
+	m.tick(context.Background())
+	if m.st.Checks[alertHookKey] == nil || m.st.Checks[fallbackHookKey] == nil {
+		t.Fatalf("both entries must be pinged: %+v", m.st.Checks)
+	}
+
+	// 主入口宿主被归档：两次 404 后翻转只到备用入口
+	setDown(main, true)
+	for range 2 {
+		now = now.Add(30 * time.Minute)
+		m.tick(context.Background())
+	}
+	if g := got(fb); !slices.Equal(g, []string{"hook:alerts down"}) {
+		t.Fatalf("fallback must get the main entry's flip: %v", g)
+	}
+	// 主入口恢复：恢复同样只到备用入口，主入口这边什么都没收到
+	setDown(main, false)
+	now = now.Add(5 * time.Minute)
+	m.tick(context.Background())
+	if g := got(fb); !slices.Equal(g, []string{"hook:alerts down", "hook:alerts ok"}) || len(got(main)) != 0 {
+		t.Fatalf("main recovery: fallback %v main %v", g, got(main))
+	}
+
+	// 备用入口宿主被归档：翻转推主入口；别的告警也只推主入口
+	setDown(fb, true)
+	for range 2 {
+		now = now.Add(30 * time.Minute)
+		m.tick(context.Background())
+	}
+	if g := got(main); !slices.Equal(g, []string{"hook:fallback down"}) {
+		t.Fatalf("main must get the fallback entry's flip: %v", g)
+	}
+	m.record(context.Background(), []result{{Key: "http:user", Kind: "http", Name: "用户端", State: stateDown, Need: 1}})
+	if g := got(main); !slices.Equal(g, []string{"hook:fallback down", "http:user down"}) || len(got(fb)) != 2 {
+		t.Fatalf("other alerts go to the main entry only: main %v fallback %v", g, got(fb))
+	}
+	if len(m.st.Outbox) != 0 {
+		t.Fatalf("nothing should be left undelivered: %+v", m.st.Outbox)
+	}
+	// 同一轮里备用入口与页面一起翻转：分成两条，插件才能对入口那条只 notify_user
+	s := &store{Checks: map[string]*checkState{}}
+	m.n.queue(s, now, []change{{Check: fallbackHookKey, Kind: "hook", State: stateOK}, {Check: "http:user", Kind: "http", State: stateOK}})
+	if len(s.Outbox) != 2 || len(s.Outbox[0].Alert.Changes) != 1 || len(s.Outbox[1].Alert.Changes) != 1 || s.Outbox[1].Alert.Changes[0].Kind != "hook" {
+		t.Fatalf("hook flips must be their own alert: %+v", s.Outbox)
+	}
+}
+
 func TestSnapshotDropsRetiredHooks(t *testing.T) {
 	cfg := &Config{WebhookURL: "https://hook.example.test/alerts", DataDir: t.TempDir()}
 	s := loadStore(cfg.DataDir)

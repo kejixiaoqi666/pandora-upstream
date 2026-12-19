@@ -225,11 +225,13 @@ func (m *monitor) tick(ctx context.Context) {
 			m.mu.Unlock()
 		}
 	}
-	// 插件 webhook 体检：变更进行中照查（入口断了与生产变更无关）
-	if m.cfg.WebhookURL != "" && m.isDue(alertHookKey, now) {
-		r := m.p.hookCheck(ctx)
-		rs = append(rs, r)
-		m.schedule(alertHookKey, cadHook, now, r.State != stateOK)
+	// 值班入口与备用入口互相体检（见 hook.go）：变更进行中照查（入口断了与生产变更无关）
+	for _, h := range m.cfg.hooks() {
+		if m.isDue(h.key, now) {
+			r := m.p.hookCheck(ctx, h)
+			rs = append(rs, r)
+			m.schedule(h.key, cadHook, now, r.State != stateOK)
+		}
 	}
 	// 发版兜底的时钟（GitHub 的 schedule 落不下来，见 dispatch.go）：变更进行中照触发
 	if m.cfg.DispatchToken != "" && m.isDue("dispatch", now) {
@@ -242,9 +244,6 @@ func (m *monitor) tick(ctx context.Context) {
 	}
 	if m.cfg.ReleaseRepo != "" && m.isDue("release", now) {
 		m.schedule("release", cadRelease, now, false)
-		if m.cfg.TGToken != "" && m.cfg.TGChat != "" {
-			m.checkReceipts(ctx, now)
-		}
 		m.checkRelease(ctx, now)
 	}
 	if m.cfg.NodeSubscription != "" && m.cfg.HeartbeatBase != "" && m.isDue("watch", now) {

@@ -61,6 +61,9 @@ func (c *Config) configuredKeys() map[string]bool {
 	if c.WebhookURL != "" {
 		keep[alertHookKey] = true
 	}
+	if c.FallbackURL != "" {
+		keep[fallbackHookKey] = true
+	}
 	if c.DispatchToken != "" {
 		keep["dispatch"] = true
 	}
@@ -81,10 +84,9 @@ type Config struct {
 	HeartbeatBase  string // 心跳接收应用的地址（公开应用），如 https://watch-hb--ns.onamp.dev
 	HeartbeatToken string
 	ControlURL     string // 判断探测站自己能不能出网
-	TGToken        string
-	TGChat         string
 	WebhookURL     string // Amp 插件 webhook（值班线程）
-	WebhookSecret  string // 给 webhook 正文签 HMAC-SHA256
+	WebhookSecret  string // 给 webhook 正文签 HMAC-SHA256（备用入口同一把）
+	FallbackURL    string // 值班备用入口：另一个宿主线程上的插件 webhook，只收主入口不通的翻转，见 hook.go
 	StatusURL      string // 本应用的地址，写进告警
 	DataDir        string
 	Mihomo         string
@@ -104,10 +106,9 @@ func loadConfig() (*Config, error) {
 		HeartbeatBase:  strings.TrimRight(env("WATCH_HB_BASE"), "/"),
 		HeartbeatToken: env("WATCH_HEARTBEAT_TOKEN"),
 		ControlURL:     env("WATCH_CONTROL_URL"),
-		TGToken:        env("WATCH_TG_TOKEN"),
-		TGChat:         env("WATCH_TG_CHAT"),
 		WebhookURL:     env("WATCH_AMP_WEBHOOK_URL"),
 		WebhookSecret:  env("WATCH_AMP_WEBHOOK_SECRET"),
+		FallbackURL:    env("WATCH_AMP_FALLBACK_URL"),
 		StatusURL:      env("AMP_DEPLOYMENT_URL"),
 		DataDir:        env("AMP_DEPLOYMENT_DATA_DIRECTORY"),
 		Mihomo:         env("WATCH_MIHOMO"),
@@ -140,6 +141,9 @@ func (c *Config) validate() error {
 	}
 	if c.DispatchToken != "" && c.ReleaseRepo == "" {
 		return errors.New("配了 WATCH_DISPATCH_TOKEN 却没有 WATCH_RELEASE_REPO：不知道触发哪个仓库")
+	}
+	if c.FallbackURL != "" && (c.WebhookURL == "" || !validURL(c.FallbackURL)) {
+		return errors.New("WATCH_AMP_FALLBACK_URL 要是 http(s) 地址，且要和 WATCH_AMP_WEBHOOK_URL 一起配（只在主入口不通时用）")
 	}
 	seen := map[string]bool{}
 	name := func(kind, n string) error {
@@ -205,7 +209,7 @@ func validURL(s string) bool {
 
 // secrets 是要从任何对外文字（告警、状态页）里抹掉的值：订阅链接、令牌。
 func (c *Config) secrets() []string {
-	out := []string{c.OpsToken, c.HeartbeatToken, c.TGToken, c.WebhookURL, c.WebhookSecret, c.ProbeSubURL, c.DispatchToken}
+	out := []string{c.OpsToken, c.HeartbeatToken, c.WebhookURL, c.WebhookSecret, c.FallbackURL, c.ProbeSubURL, c.DispatchToken}
 	for _, s := range c.Subscriptions {
 		out = append(out, s.URL)
 		if u, err := url.Parse(s.URL); err == nil {
