@@ -146,6 +146,27 @@ func (n *testNodes) DefenseInfraAddrs(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// DefenseInfraExactAddrs 同上，但填了 DDNS 域名的服务器不列（测试不解析域名，等于解析失败）。
+func (n *testNodes) DefenseInfraExactAddrs(ctx context.Context) ([]string, error) {
+	rows, err := n.r.ServerPublicAddrs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, r := range rows {
+		if r.DDNSHost != "" {
+			continue
+		}
+		if r.IPv4 != "" {
+			out = append(out, r.IPv4)
+		}
+		if r.IPv6 != "" {
+			out = append(out, r.IPv6)
+		}
+	}
+	return out, nil
+}
+
 func (n *testNodes) MarkConfigChanged(ctx context.Context) {
 	tx.AfterCommit(ctx, "node:config_changed", func(context.Context) { n.configBumps.Add(1) })
 }

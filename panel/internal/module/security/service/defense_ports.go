@@ -27,6 +27,9 @@ type DefenseNodes interface {
 	DefenseGreyListSet(ctx context.Context, name string) *ipintel.PrefixSet
 	// DefenseInfraAddrs 是自家服务器与面板的地址（豁免与规则冲突检查用）。
 	DefenseInfraAddrs(ctx context.Context) ([]string, error)
+	// DefenseInfraExactAddrs 同 DefenseInfraAddrs，但填了 DDNS 域名、解析不出来的服务器不退回库里记的旧 IP：
+	// 只列能确定现在还是自家的地址，名单按网段拉黑时豁免用。
+	DefenseInfraExactAddrs(ctx context.Context) ([]string, error)
 	// MarkConfigChanged 让会话层下一轮把防御开关与规则包重新推给节点。
 	MarkConfigChanged(ctx context.Context)
 	// DefenseServerNames 是这些服务器里在役的那些的名字（草稿、已退役、已删除与服务器表里没有的都不出现）。

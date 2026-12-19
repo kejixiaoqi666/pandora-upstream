@@ -75,6 +75,11 @@ func (s *Service) Simulate(ctx context.Context, in Settings, days int) (SimResul
 		Mode: in.Mode, SubIPPerMinute: in.SubIPPerMinute, BlockDatacenter: in.BlockDatacenter, BlockScanner: in.BlockScanner,
 		ScoreObserve: in.ScoreObserve, ScoreHoneypot: in.ScoreHoneypot, ScoreBlock: in.ScoreBlock, SubDailyPullLimit: in.SubDailyPullLimit,
 	}, rules)
+	// 名单拦截与线上同口径：自家精确地址沿用线上快照的。宽的 ownIPs 不带过来，模拟里自家来源照常判机房与限流
+	// （线上对自家出口按 2 倍额度限流，模拟没有这一档，宁可多算拦截量也不少算）
+	if live := s.snap.Load(); live != nil {
+		snap.ownExact = live.ownExact
+	}
 	rows, err := s.behavior.FetchRows(ctx, s.clock().Add(-time.Duration(days)*24*time.Hour), simMaxRows)
 	if err != nil {
 		return SimResult{}, err
@@ -152,7 +157,7 @@ func simulateRows(ctx context.Context, s *Service, snap *snapshot, rows []FetchR
 		isOwn := snap.ownIPs != nil && addr.IsValid() && snap.ownIPs.has(addr)
 		if !sr.ipAllow.has(addr) {
 			switch {
-			case sr.ipDeny.has(addr):
+			case snap.ipDenied(sr, addr):
 				reason = ReasonIPDeny
 			case sr.ipAutoBan.has(addr):
 				reason = ReasonAutoBan

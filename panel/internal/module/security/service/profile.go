@@ -214,11 +214,12 @@ func (s *Service) IPProfileOf(ctx context.Context, ip string) (IPProfile, error)
 		return IPProfile{}, err
 	}
 	out.Events = evs
-	sr := s.snap.Load().scopes[ScopeSubscription]
+	snap := s.snap.Load()
+	sr := snap.scopes[ScopeSubscription]
 	switch {
 	case sr.ipAllow.has(addr):
 		out.Listed = ActionAllow
-	case sr.ipDeny.has(addr) || sr.ipAutoBan.has(addr):
+	case snap.ipDenied(sr, addr) || sr.ipAutoBan.has(addr):
 		out.Listed = ActionDeny
 	}
 	return out, nil

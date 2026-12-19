@@ -110,30 +110,45 @@ func (s *Service) OwnAddrs(ctx context.Context, addrs []netip.Addr) (map[netip.A
 }
 
 // loadOwnIPSet 把自有服务器公网地址与手动标记的「自己的机器」前缀装配进不可变 ipSet，供实时判定热路径与批作业使用。
-func (s *Service) loadOwnIPSet(ctx context.Context) (*ipSet, error) {
-	set := newIPSet()
+// exact 只放能确定是某一台自家机器的单个地址：服务器的实际地址（不扩成 IPv6 /64，DDNS 解析不出来时不用库里的旧 IP）
+// 与单地址的标记，按网段拉黑时只豁免它们（xiaobai 12-19 定）；网段标记里可能有别人的机器，不进 exact。
+func (s *Service) loadOwnIPSet(ctx context.Context) (*ipSet, *ipSet, error) {
+	set, exact := newIPSet(), newIPSet()
 	if s.repo != nil {
 		own, err := s.listOwnSources(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, o := range own {
 			set.add(o.Prefix.String())
+			if o.Prefix.IsSingleIP() {
+				exact.add(o.Prefix.Addr().String())
+			}
 		}
 	}
 	if s.nodes != nil {
 		raw, err := s.nodes.DefenseInfraAddrs(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, a := range raw {
 			if ip, perr := netip.ParseAddr(a); perr == nil {
 				set.add(sourcePrefix(ip.Unmap()).String())
 			}
 		}
+		raw, err = s.nodes.DefenseInfraExactAddrs(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, a := range raw {
+			if ip, perr := netip.ParseAddr(a); perr == nil {
+				exact.add(ip.Unmap().WithZone("").String())
+			}
+		}
 	}
 	set.seal()
-	return set, nil
+	exact.seal()
+	return set, exact, nil
 }
 
 // IsOwnAddr 报告一个地址是不是自家的（口径同 OwnAddrs）。

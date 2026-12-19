@@ -100,7 +100,13 @@ func (s *Service) DefenseGreyListSet(ctx context.Context, name string) *ipintel.
 	return nil
 }
 
-func (s *Service) DefenseInfraAddrs(ctx context.Context) ([]string, error) { return s.infraAddrs(ctx) }
+func (s *Service) DefenseInfraAddrs(ctx context.Context) ([]string, error) {
+	return s.infraAddrs(ctx, true)
+}
+
+func (s *Service) DefenseInfraExactAddrs(ctx context.Context) ([]string, error) {
+	return s.infraAddrs(ctx, false)
+}
 
 func (s *Service) DefenseServerNames(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
 	return s.repo.DefenseServerNames(ctx, ids)

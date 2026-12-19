@@ -149,6 +149,10 @@ func TestInfraAddrsFollowDDNSPG(t *testing.T) {
 	if got, err = svc.DefenseInfraAddrs(ctx); err != nil || !slices.Contains(got, "198.51.100.7") {
 		t.Fatalf("解析失败应退回库里的地址：%v %v", got, err)
 	}
+	// 名单拉黑的精确豁免不信旧 IP：解析失败的服务器整台不列
+	if got, err = svc.DefenseInfraExactAddrs(ctx); err != nil || slices.Contains(got, "198.51.100.7") {
+		t.Fatalf("解析失败时精确地址不该有库里的旧 IP：%v %v", got, err)
+	}
 }
 
 func greyListText(n int, base string) []byte {

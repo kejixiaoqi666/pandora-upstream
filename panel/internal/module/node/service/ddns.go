@@ -62,7 +62,8 @@ func (s *Service) resolveDDNS(ctx context.Context, host string) []netip.Addr {
 }
 
 // infraAddrs 列出自家服务器当前的公网地址：填了 DDNS 域名的按域名解析，解析不出来才用库里记的；其余用库里记的。
-func (s *Service) infraAddrs(ctx context.Context) ([]string, error) {
+// fallback 为假时，DDNS 解析不出来的服务器整台不列：库里记的是接入时的旧 IP，可能已经换给了别人。
+func (s *Service) infraAddrs(ctx context.Context, fallback bool) ([]string, error) {
 	rows, err := s.repo.ServerPublicAddrs(ctx)
 	if err != nil {
 		return nil, err
@@ -74,6 +75,9 @@ func (s *Service) infraAddrs(ctx context.Context) ([]string, error) {
 				for _, a := range addrs {
 					out = append(out, a.String())
 				}
+				continue
+			}
+			if !fallback {
 				continue
 			}
 		}

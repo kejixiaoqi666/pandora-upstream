@@ -92,6 +92,12 @@ func newIPSet() *ipSet {
 func (s *ipSet) add(value string) {
 	if p, err := netip.ParsePrefix(value); err == nil {
 		p = p.Masked()
+		// /32、/128 就是单个地址：与裸 IP 存在一处，hasAddr 才能把它们当成同一条精确规则。
+		// 不做 Unmap：::ffff:a.b.c.d/128 以前从不命中（查询先 Unmap），照旧不命中，免得一条沉睡的放行规则突然生效
+		if p.IsSingleIP() {
+			s.addrs[p.Addr()] = struct{}{}
+			return
+		}
 		m := s.nets[p.Bits()]
 		if m == nil {
 			m = map[netip.Prefix]struct{}{}
@@ -111,6 +117,27 @@ func (s *ipSet) seal() {
 		s.bits = append(s.bits, b)
 	}
 	sort.Sort(sort.Reverse(sort.IntSlice(s.bits)))
+}
+
+// hasAddr 只认精确到单个地址的条目（裸 IP、/32、/128），不看网段。
+func (s *ipSet) hasAddr(a netip.Addr) bool {
+	if s == nil || !a.IsValid() {
+		return false
+	}
+	_, ok := s.addrs[a.Unmap()]
+	return ok
+}
+
+// ipDenied 判 IP 黑名单。自家机器的精确地址（ownExact）只认精确写到这个地址的拦截，按网段拉黑跳过它；
+// 同网段的其他地址照拦。「自己的机器」里的网段标记和节点 IPv6 的 /64 不在 ownExact 里，照吃网段拉黑。
+func (sn *snapshot) ipDenied(sr *scopeRules, a netip.Addr) bool {
+	if sr == nil {
+		return false
+	}
+	if sn.ownExact.hasAddr(a) {
+		return sr.ipDeny.hasAddr(a)
+	}
+	return sr.ipDeny.has(a)
 }
 
 func (s *ipSet) has(a netip.Addr) bool {
@@ -180,8 +207,10 @@ type snapshot struct {
 	insiderGroupSNI bool
 	requireIPv4     bool
 	ownIPs          *ipSet
-	policy          map[string]scopePolicy
-	scopes          map[string]*scopeRules
+	// ownExact 是能确定是某一台自家机器的单个地址（只用 addrs），按网段拉黑时放行；见 loadOwnIPSet
+	ownExact *ipSet
+	policy   map[string]scopePolicy
+	scopes   map[string]*scopeRules
 }
 
 func buildSnapshot(st model.Settings, rules []model.Rule) *snapshot {
@@ -189,7 +218,7 @@ func buildSnapshot(st model.Settings, rules []model.Rule) *snapshot {
 		mode: st.Mode, scoreObserve: st.ScoreObserve, scoreHoneypot: st.ScoreHoneypot, scoreBlock: st.ScoreBlock,
 		alertHitsPerHour: st.AlertHitsPerHour, alertLeakIPs: st.AlertLeakIPs, enumLimit: st.SubEnumLimit, watermark: st.SubWatermark, insiderGroupSNI: st.InsiderGroupSNI, requireIPv4: st.SiteRequireIPv4,
 		dailyPullLimit: st.SubDailyPullLimit, autoBan: st.AutoBan, autoBanHits: st.AutoBanHits, autoBanFor: time.Duration(st.AutoBanMinutes) * time.Minute, blockReport: st.BlockReport,
-		ownIPs: newIPSet(),
+		ownIPs: newIPSet(), ownExact: newIPSet(),
 		policy: map[string]scopePolicy{
 			ScopeSubscription: {ipPerMin: st.SubIPPerMinute, blockDC: st.BlockDatacenter, blockScanner: st.BlockScanner},
 			ScopeSite:         {ipPerMin: st.SiteIPPerMinute, blockDC: st.SiteBlockDatacenter, blockScanner: st.SiteBlockScanner, challenge: st.SiteChallenge},
@@ -214,10 +243,12 @@ func buildSnapshot(st model.Settings, rules []model.Rule) *snapshot {
 
 func (s *Service) storeSnapshotWithOwn(ctx context.Context, st model.Settings, rules []model.Rule) {
 	snap := buildSnapshot(st, rules)
-	if ownSet, oerr := s.loadOwnIPSet(ctx); oerr == nil {
-		snap.ownIPs = ownSet
+	if ownSet, exact, oerr := s.loadOwnIPSet(ctx); oerr == nil {
+		snap.ownIPs, snap.ownExact = ownSet, exact
 	} else {
-		plog.From(ctx).Warn("重读守卫快照加载自有地址集合失败，本轮保留旧快照自有集", zap.Error(oerr))
+		// 旧自有集只用于评分、限流这些放宽；放过网段拉黑的 ownExact 不沿用（留空），
+		// 免得读库一直失败时已退役的机器一直免拦，代价是读库失败的这一轮自家机器照吃网段拉黑
+		plog.From(ctx).Warn("重读守卫快照加载自有地址集合失败，本轮保留旧快照自有集、不豁免网段拉黑", zap.Error(oerr))
 		if prev := s.snap.Load(); prev != nil && prev.ownIPs != nil {
 			snap.ownIPs = prev.ownIPs
 		}
