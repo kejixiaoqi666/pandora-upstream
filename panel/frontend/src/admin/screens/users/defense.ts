@@ -1,6 +1,7 @@
 import type { TagTone } from '../../../ui'
 import type { ProfileDefenseSource } from './queries'
 import { NETWORK_KIND_LABEL } from '../../network-kind'
+import { isPermanentUntil } from '../defense/rules'
 
 // 用户详情「节点防御」区块的展示口径：纯函数，组件只负责摆放。
 // 归类与档位的名字、颜色与节点防御模块（screens/defense）同一套说法，运维在两处看到的是同一个词；
@@ -73,6 +74,7 @@ export function defenseUntilText(at: string, now: Date): string {
 export function defenseRuleText(s: Pick<ProfileDefenseSource, 'blocked' | 'level' | 'rule_expires_at'>, now: Date): string {
   if (!s.blocked) return defenseLevelText(s.level)
   const level = `L${s.level}`
+  if (s.rule_expires_at && isPermanentUntil(s.rule_expires_at)) return `${level} · 永久`
   return s.rule_expires_at ? `${level} · 还有 ${defenseUntilText(s.rule_expires_at, now)}到期` : level
 }
 

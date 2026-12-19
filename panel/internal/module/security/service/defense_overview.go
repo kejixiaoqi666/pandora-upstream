@@ -91,6 +91,7 @@ type DefenseScenarioView struct {
 type DefenseSourceRuleView struct {
 	Level     int
 	ExpiresAt time.Time
+	Permanent bool
 }
 
 // DefenseSourceView 是来源排行里的一行。
@@ -237,7 +238,7 @@ func (s *Service) rankDefenseSources(ctx context.Context, rows []repo.DefenseSou
 		for _, r := range rules[views[i].Source] {
 			cur := views[i].Rule
 			if cur == nil || int(r.Level) > cur.Level || (int(r.Level) == cur.Level && r.ExpiresAt.After(cur.ExpiresAt)) {
-				views[i].Rule = &DefenseSourceRuleView{Level: int(r.Level), ExpiresAt: r.ExpiresAt.UTC()}
+				views[i].Rule = &DefenseSourceRuleView{Level: int(r.Level), ExpiresAt: r.ExpiresAt.UTC(), Permanent: r.Permanent}
 			}
 		}
 		if views[i].Rule == nil && views[i].Risk != nil && (views[i].Risk.Band == defprofile.BandHigh || views[i].Risk.Band == defprofile.BandSevere) {

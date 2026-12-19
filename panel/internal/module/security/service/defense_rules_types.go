@@ -4,7 +4,8 @@ package service
 //
 // 规则分两类：
 //   - 显式规则（node_defense_rules）：管理员手工建，或决策引擎按画像建。每条带原因、证据、到期时间；
-//     L4 临时丢弃最长 24 小时，L5 长期封禁最长 30 天，没有永久规则。自动只到 L4，L5 必须有人确认。
+//     L4 临时丢弃最长 24 小时，L5 长期封禁最长 30 天，或永久（只能管理员手工建，xiaobai 12-19 定）。自动只到 L4，L5 必须有人确认。
+//     永久只在面板侧：节点包里每条规则仍最长 30 天（defrules.MaxTTL），面板每 6 小时重签时续满；面板停了，节点最多 30 天后放行。
 //   - 策略规则（node_defense_policies）：由 ASN 数据编译出来的一大批前缀，现在只有「国内机房」一项，
 //     编译时把豁免（自家服务器、人工豁免、最近认证成功的来源）整段切掉。
 // 两类合在一起编译成一个签名的规则包整包下发（defense_compile.go）。
@@ -55,6 +56,9 @@ const (
 	ActionDefensePolicy      = "node.defense_policy.update"
 )
 
+// DefensePermanentExpiry 是永久规则在库里的到期时刻（迁移 00238）：远到不会到，现有「expires_at > now」的查询照常命中。
+var DefensePermanentExpiry = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+
 // 容量与时间界限。
 const (
 	DefenseRuleMax = 2000 // 同时在途（待确认 + 生效）的显式规则上限
@@ -101,6 +105,7 @@ type DefenseRule struct {
 	Evidence    []RuleEvidence
 	Strikes     int
 	TTL         time.Duration
+	Permanent   bool // 永久（只有 L5）：ExpiresAt 是 DefensePermanentExpiry，TTL 记 L5 上限
 	CreatedBy   *uuid.UUID
 	CreatedAt   time.Time
 	ExpiresAt   time.Time
@@ -117,7 +122,7 @@ func ruleFromRow(r repo.DefenseRuleRow) (DefenseRule, bool) {
 	}
 	out := DefenseRule{
 		ID: r.ID, Prefix: p, Level: int(r.Level), Reason: int(r.Reason), Origin: r.Origin, Status: r.Status, Note: r.Note,
-		Strikes: int(r.Strikes), TTL: time.Duration(r.TTLSeconds) * time.Second, CreatedBy: r.CreatedBy,
+		Strikes: int(r.Strikes), TTL: time.Duration(r.TTLSeconds) * time.Second, Permanent: r.Permanent, CreatedBy: r.CreatedBy,
 		CreatedAt: r.CreatedAt.UTC(), ExpiresAt: r.ExpiresAt.UTC(), ConfirmedBy: r.ConfirmedBy,
 	}
 	if json.Unmarshal([]byte(r.Evidence), &out.Evidence) != nil {

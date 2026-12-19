@@ -100,7 +100,8 @@ func (s *Service) gatherCompileInputs(ctx context.Context, now time.Time) (compi
 
 // contentHash 是编译结果的指纹：只看真正会下发给节点的规则，输入里与结果无关的变化（比如新认证成功的来源落在
 // 策略覆盖范围之外）不会让指纹变，也就不会出新包。显式规则的 TTL 是「到期时刻减现在」，每分钟都在变，
-// 所以指纹里用绝对到期时刻；策略与灰名单规则的 TTL 是常量，直接用。签名密钥进指纹，换钥后必须出新包。
+// 所以指纹里用绝对到期时刻；永久规则下发时截到 30 天，「现在 + 30 天」每次都变，指纹里只记「永久」，
+// 否则每次编译都重签整包（6 小时一次的续满由 bundleReissue 管）。策略与灰名单规则的 TTL 是常量，直接用。签名密钥进指纹，换钥后必须出新包。
 func (cb compiledBundle) contentHash(keyID string, now time.Time) []byte {
 	h := sha256.New()
 	var b8 [8]byte
@@ -113,7 +114,10 @@ func (cb compiledBundle) contentHash(keyID string, now time.Time) []byte {
 	w(keyID)
 	for _, r := range cb.rules {
 		ttl := strconv.FormatInt(int64(r.TTL), 10)
-		if r.ID < policyRuleIDBase {
+		switch {
+		case cb.permanent[r.ID]:
+			ttl = "permanent"
+		case r.ID < policyRuleIDBase:
 			ttl = "at:" + strconv.FormatInt(now.Add(r.TTL).UnixNano(), 10)
 		}
 		w(strconv.Itoa(int(r.Op)) + "|" + strconv.Itoa(int(r.Level)) + "|" + r.Prefix.String() + "|" + ttl + "|" + strconv.FormatUint(r.ID, 10) + "|" + strconv.Itoa(int(r.Reason)))
@@ -123,13 +127,14 @@ func (cb compiledBundle) contentHash(keyID string, now time.Time) []byte {
 
 // compiledBundle 是编译结果。
 type compiledBundle struct {
-	rules   []defrules.Rule
-	manual  int
-	auto    int
-	policy  int
-	grey    int
-	skipped int
-	notes   []string
+	rules     []defrules.Rule
+	permanent map[uint64]bool // 永久规则的 ID
+	manual    int
+	auto      int
+	policy    int
+	grey      int
+	skipped   int
+	notes     []string
 }
 
 func matchCNDatacenter(i ipintel.Info) bool {
@@ -192,6 +197,12 @@ func (s *Service) compile(ctx context.Context, in compileInputs, now time.Time) 
 		ttl = min(ttl, defrules.MaxTTL)
 		out.rules = append(out.rules, defrules.Rule{Op: defrules.Deny, Level: uint8(r.Level), Prefix: p, TTL: ttl, ID: uint64(r.ID), Reason: uint16(r.Reason)}) //nolint:gosec // 库里 CHECK 限定级别 4/5
 		explicit[p] = struct{}{}
+		if r.Permanent {
+			if out.permanent == nil {
+				out.permanent = map[uint64]bool{}
+			}
+			out.permanent[uint64(r.ID)] = true //nolint:gosec // 自增 id 为正
+		}
 		if r.Origin == RuleOriginManual {
 			out.manual++
 		} else {

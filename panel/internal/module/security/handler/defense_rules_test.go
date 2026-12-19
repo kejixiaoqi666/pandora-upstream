@@ -117,7 +117,7 @@ func TestDefenseRulesOverviewShape(t *testing.T) {
 	poolExpectKeys(t, poolSortedKeys(b), "seq", "key_id", "issued_at", "rules", "manual", "auto", "policy", "skipped", "policy_mode", "notes")
 	poolExpectKeys(t, poolSortedKeys(full["policy"].(map[string]any)), "key", "mode", "revision", "note", "updated_at", "intel_loaded", "gate_ok", "gate_reasons", "risk_level")
 	r := full["rules"].([]any)[0].(map[string]any)
-	poolExpectKeys(t, poolSortedKeys(r), "id", "prefix", "level", "reason", "origin", "status", "note", "evidence", "strikes", "ttl_seconds",
+	poolExpectKeys(t, poolSortedKeys(r), "id", "prefix", "level", "reason", "origin", "status", "note", "evidence", "strikes", "ttl_seconds", "permanent",
 		"created_at", "expires_at", "activated_at", "confirmed_at", "revoked_at")
 	if r["prefix"] != "203.0.113.9/32" || r["ttl_seconds"].(float64) != 3600 || r["expires_at"] != "2026-10-12T09:00:00Z" || r["activated_at"] != nil {
 		t.Fatalf("规则 %v", r)

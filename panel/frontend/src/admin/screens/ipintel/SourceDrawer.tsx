@@ -5,6 +5,7 @@ import { Button, Drawer, Tag } from '../../../ui'
 import { NETWORK_KIND_LABEL } from '../../network-kind'
 import { kindTone } from '../defense/sources'
 import { scenarioLabel } from '../defense/overview'
+import { isPermanentUntil } from '../defense/rules'
 import { CAT_LABEL, formatSpan, ORIGIN_LABEL, OWNER_FROM_LABEL, sparkHeights, STATUS_LABEL, statusTone, traceQuery } from './logic'
 import type { IPSource } from './schemas'
 import css from './ipintel.module.css'
@@ -56,7 +57,7 @@ function Body({ s }: { s: IPSource }) {
         <Row k="实际累计">{formatSpan(s.eff_seconds)}</Row>
         <Row k="首次被封">{formatDateTime(s.first_ban)}</Row>
         <Row k="最近被封">{`${formatDateTime(s.last_ban)}（${agoText(relativeTime(s.last_ban))}）`}</Row>
-        {s.status === 'live' && s.live_until && <Row k="解封时间">{formatDateTime(s.live_until)}</Row>}
+        {s.status === 'live' && s.live_until && <Row k="解封时间">{isPermanentUntil(s.live_until) ? '永久，要手动撤销' : formatDateTime(s.live_until)}</Row>}
       </Section>
       <Section title="做了什么">
         <Row k="最近出现">{s.last_seen ? `${formatDateTime(s.last_seen)}（${agoText(relativeTime(s.last_seen))}）` : '近 30 天没有记录'}</Row>

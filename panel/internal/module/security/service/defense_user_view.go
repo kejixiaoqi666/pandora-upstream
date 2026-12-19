@@ -117,10 +117,10 @@ func (s *Service) UserDefense(ctx context.Context, ips []string) UserDefenseView
 			}
 		}
 		if rs := rules[k]; len(rs) > 0 {
-			// 取级别最高的那条，同时把到期时间一起带出来（运维最常问「什么时候解封」）
+			// 取级别最高的那条，同级取到期最晚的（与来源排行一致），同时把到期时间一起带出来（运维最常问「什么时候解封」）
 			best := rs[0]
 			for _, r := range rs[1:] {
-				if r.Level > best.Level {
+				if r.Level > best.Level || (r.Level == best.Level && r.ExpiresAt.After(best.ExpiresAt)) {
 					best = r
 				}
 			}

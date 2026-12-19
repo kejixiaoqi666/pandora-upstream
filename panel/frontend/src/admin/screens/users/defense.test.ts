@@ -112,6 +112,7 @@ describe('处置级别', () => {
   it('被封时写级别与「还有多久到期」，没封时只写级别', () => {
     expect(defenseRuleText(src({ blocked: true, level: 4, rule_expires_at: inMinutes(37) }), NOW)).toBe('L4 · 还有 37 分钟到期')
     expect(defenseRuleText(src({ blocked: true, level: 5, rule_expires_at: inMinutes(3 * 24 * 60) }), NOW)).toBe('L5 · 还有 3 天到期')
+    expect(defenseRuleText(src({ blocked: true, level: 5, rule_expires_at: '9999-12-31T00:00:00Z' }), NOW)).toBe('L5 · 永久')
     expect(defenseRuleText(src({ blocked: true, level: 4, rule_expires_at: null }), NOW)).toBe('L4')
     expect(defenseRuleText(src({ blocked: false, level: 2 }), NOW)).toBe('L2 降级')
   })

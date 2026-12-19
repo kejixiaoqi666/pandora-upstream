@@ -24,6 +24,7 @@ type DefenseRuleRow struct {
 	CreatedBy   *uuid.UUID `gorm:"column:created_by"`
 	CreatedAt   time.Time  `gorm:"column:created_at"`
 	ExpiresAt   time.Time  `gorm:"column:expires_at"`
+	Permanent   bool       `gorm:"column:permanent"`
 	ActivatedAt *time.Time `gorm:"column:activated_at"`
 	ConfirmedBy *uuid.UUID `gorm:"column:confirmed_by"`
 	ConfirmedAt *time.Time `gorm:"column:confirmed_at"`
@@ -32,7 +33,7 @@ type DefenseRuleRow struct {
 }
 
 const defenseRuleCols = `id, prefix::text AS prefix, level, reason, origin, status, note, evidence::text AS evidence, strikes, ttl_seconds,
-	created_by, created_at, expires_at, activated_at, confirmed_by, confirmed_at, revoked_by, revoked_at`
+	created_by, created_at, expires_at, permanent, activated_at, confirmed_by, confirmed_at, revoked_by, revoked_at`
 
 // InsertDefenseRule 新增一条规则；同一前缀同一级别已有在途（待确认或生效）的规则时返回 inserted=false。
 func (r *Repo) InsertDefenseRule(ctx context.Context, in DefenseRuleRow) (id int64, inserted bool, err error) {
@@ -41,12 +42,12 @@ func (r *Repo) InsertDefenseRule(ctx context.Context, in DefenseRuleRow) (id int
 	}
 	err = r.d.Conn(ctx).Raw(`
 		INSERT INTO node_defense_rules
-		  (prefix, level, reason, origin, status, note, evidence, strikes, ttl_seconds, created_by, created_at, expires_at, activated_at, confirmed_by, confirmed_at)
-		VALUES (?::cidr, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?)
+		  (prefix, level, reason, origin, status, note, evidence, strikes, ttl_seconds, created_by, created_at, expires_at, permanent, activated_at, confirmed_by, confirmed_at)
+		VALUES (?::cidr, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (prefix, level) WHERE status IN ('pending', 'active') DO NOTHING
 		RETURNING id`,
 		in.Prefix, in.Level, in.Reason, in.Origin, in.Status, in.Note, in.Evidence, in.Strikes, in.TTLSeconds, in.CreatedBy,
-		in.CreatedAt, in.ExpiresAt, in.ActivatedAt, in.ConfirmedBy, in.ConfirmedAt).Scan(&out).Error
+		in.CreatedAt, in.ExpiresAt, in.Permanent, in.ActivatedAt, in.ConfirmedBy, in.ConfirmedAt).Scan(&out).Error
 	if err != nil || len(out) == 0 {
 		return 0, false, err
 	}
@@ -62,14 +63,19 @@ func (r *Repo) GetDefenseRule(ctx context.Context, id int64) (DefenseRuleRow, bo
 	return out[0], true, nil
 }
 
-// ListDefenseRules 列出在途（待确认、生效）的规则，以及 since 之后撤销或到期的，最多 limit 条；在途的在前。
-func (r *Repo) ListDefenseRules(ctx context.Context, since time.Time, limit int) ([]DefenseRuleRow, error) {
+// ListDefenseRules 列出全部在途（待确认、生效）的规则（条数受 DefenseRuleMax 约束），以及 since 之后撤销或到期的最近
+// historyLimit 条；在途的在前。在途的不截断：截断会让管理员看不到、撤不掉还在下发的规则（永久规则尤其不会自己消失）。
+func (r *Repo) ListDefenseRules(ctx context.Context, since time.Time, historyLimit int) ([]DefenseRuleRow, error) {
 	var out []DefenseRuleRow
 	err := r.d.Conn(ctx).Raw(`
-		SELECT `+defenseRuleCols+` FROM node_defense_rules
-		 WHERE status IN ('pending', 'active') OR coalesce(revoked_at, expires_at) >= ?
-		 ORDER BY (status IN ('pending', 'active')) DESC, (status = 'pending') DESC, created_at DESC, id DESC
-		 LIMIT ?`, since, limit).Scan(&out).Error
+		SELECT * FROM (
+		  SELECT `+defenseRuleCols+` FROM node_defense_rules WHERE status IN ('pending', 'active')
+		  UNION ALL
+		  (SELECT `+defenseRuleCols+` FROM node_defense_rules
+		    WHERE status NOT IN ('pending', 'active') AND coalesce(revoked_at, expires_at) >= ?
+		    ORDER BY created_at DESC, id DESC LIMIT ?)
+		) r
+		 ORDER BY (status IN ('pending', 'active')) DESC, (status = 'pending') DESC, created_at DESC, id DESC`, since, historyLimit).Scan(&out).Error
 	return out, err
 }
 

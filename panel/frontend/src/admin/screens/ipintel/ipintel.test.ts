@@ -83,6 +83,7 @@ describe('ipintel logic', () => {
     expect(traceQuery('203.0.113.0/24')).toEqual({ ip: '203.0.113.0/24' })
     expect(untilText({ status: 'live', live_until: '2026-11-21T00:00:00Z' }, () => 'X')).toBe('至 X')
     expect(untilText({ status: 'expired', live_until: null }, () => 'X')).toBe('')
+    expect(untilText({ status: 'live', live_until: '9999-12-31T00:00:00Z' }, () => 'X')).toBe('永久')
   })
 })
 

@@ -1,5 +1,6 @@
 import { formatCount } from '../../../core/format'
 import type { TagTone } from '../../../ui'
+import { isPermanentUntil } from '../defense/rules'
 import { IP_CATS, type IPCat, type IPSource, type IPSummary, type IPTopEntry } from './schemas'
 
 // 页面上的纯函数：文案、时长、图形几何。组件只负责摆放。
@@ -131,7 +132,8 @@ export function banSpanText(s: Pick<IPSource, 'eff_seconds' | 'set_seconds'>): s
 
 /** 当前状态列的第二行：生效中写到什么时候，其余写上次被封是什么时候由组件给 */
 export function untilText(s: Pick<IPSource, 'status' | 'live_until'>, fmt: (iso: string) => string): string {
-  return s.status === 'live' && s.live_until ? `至 ${fmt(s.live_until)}` : ''
+  if (s.status !== 'live' || !s.live_until) return ''
+  return isPermanentUntil(s.live_until) ? '永久' : `至 ${fmt(s.live_until)}`
 }
 
 export type TopMetric = 'bans' | 'events'

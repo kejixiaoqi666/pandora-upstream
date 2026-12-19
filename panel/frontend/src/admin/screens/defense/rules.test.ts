@@ -18,6 +18,7 @@ import {
   reasonText,
   rejectedNote,
   ruleExpiryText,
+  TTL_PERMANENT,
   statusTone,
   ttlOptions,
   ttlText,
@@ -41,6 +42,7 @@ const rule = (over: Partial<DefenseRule> = {}): DefenseRule => ({
   ],
   strikes: 1,
   ttl_seconds: 600,
+  permanent: false,
   created_at: '2026-10-30T08:00:00Z',
   expires_at: '2026-10-30T08:10:00Z',
   activated_at: '2026-10-30T08:00:00Z',
@@ -101,6 +103,15 @@ describe('ttl options mirror the server bounds', () => {
     expect(Math.min(...l5)).toBeGreaterThanOrEqual(3600)
     expect(Math.max(...l5)).toBeLessThanOrEqual(30 * 86400)
   })
+  it('offers 永久 only for a new L5 rule, and builds its body with permanent and no ttl', () => {
+    expect(ttlOptions(4, true).map((o) => o.value)).not.toContain(TTL_PERMANENT)
+    expect(ttlOptions(5).map((o) => o.value)).not.toContain(TTL_PERMANENT)
+    expect(ttlOptions(5, true).at(-1)).toEqual({ value: TTL_PERMANENT, label: '永久' })
+    expect(buildRuleBody({ ...emptyRuleForm, prefix: '203.0.113.0/24', level: 5, ttl: TTL_PERMANENT })).toEqual({
+      ok: true,
+      body: { prefix: '203.0.113.0/24', level: 5, ttl_seconds: 0, permanent: true, note: '' },
+    })
+  })
   it('the default is always one of the options', () => {
     for (const level of [4, 5] as const) expect(ttlOptions(level).map((o) => o.value)).toContain(defaultTTL(level))
   })
@@ -110,6 +121,7 @@ describe('ruleExpiryText', () => {
   it('describes each status', () => {
     expect(ruleExpiryText(rule({ status: 'pending' }), fmt)).toBe('提议有效至 <08:10>')
     expect(ruleExpiryText(rule({ status: 'active' }), fmt)).toBe('<08:10> 到期')
+    expect(ruleExpiryText(rule({ status: 'active', level: 5, permanent: true, expires_at: '9999-12-31T00:00:00Z' }), fmt)).toBe('永久')
     expect(ruleExpiryText(rule({ status: 'expired' }), fmt)).toBe('<08:10> 已到期')
     expect(ruleExpiryText(rule({ status: 'revoked', revoked_at: '2026-10-30T08:05:00Z' }), fmt)).toBe('<08:05> 撤销')
     expect(ruleExpiryText(rule({ status: 'revoked', revoked_at: null }), fmt)).toBe('已撤销')

@@ -90,6 +90,14 @@ describe('mock api · admin node defense rules and policy', () => {
     expect(revoked.events[0]).toMatchObject({ action: 'node.defense_rule.revoke', reason: '联调结束' })
   })
 
+  it('creates a permanent L5 only: far expiry shown as 永久 in the sources ranking, permanent L4 refused', async () => {
+    expect((await errorOf(await post({ prefix: '198.18.8.9', level: 4, ttl_seconds: 0, permanent: true, note: '' }, 'p-l4'))).fields).toHaveProperty('ttl')
+    const res = await post({ prefix: '198.18.8.0/24', level: 5, ttl_seconds: 0, permanent: true, note: '' }, 'p-l5')
+    expect(res.status).toBe(201)
+    const r = ruleSchema.parse(await json(res))
+    expect(r).toMatchObject({ level: 5, permanent: true, ttl_seconds: 30 * 86400, expires_at: '9999-12-31T00:00:00Z' })
+  })
+
   it('confirms a pending L5 proposal once, with an optional ttl and an optional (capped) reason, and refuses a second time', async () => {
     const pending = (await overview()).rules.find((r) => r.status === 'pending')!
     expect((await errorOf(await call('POST', `/v1/node-defense/rules/${pending.id}/confirm`, { ttl_seconds: 10, note: '确认' }, 'c-bad'))).fields).toHaveProperty('ttl')

@@ -13,6 +13,7 @@ import {
   defaultTTL,
   emptyRuleForm,
   evidenceBrief,
+  TTL_PERMANENT,
   ttlOptions,
   ttlText,
   type PolicyForm,
@@ -93,7 +94,10 @@ export function RuleModal({ onClose }: { onClose: () => void }) {
           onChange={(e) => set('prefix', e.target.value)}
         />
         <Select label="级别" options={LEVEL_OPTIONS} value={String(form.level)} onChange={(e) => setLevel(e.target.value)} />
-        <Select label="有效期" options={ttlOptions(form.level)} value={form.ttl} error={errors.ttl} onChange={(e) => set('ttl', e.target.value)} />
+        <Select label="有效期" options={ttlOptions(form.level, true)} value={form.ttl} error={errors.ttl} onChange={(e) => set('ttl', e.target.value)} />
+        {form.level === 5 && form.ttl === TTL_PERMANENT && (
+          <div className={css.noteQuiet}>永久规则不会自己解除，要放行得在规则列表里手动撤销。</div>
+        )}
         <Input label="原因（选填）" placeholder="为什么封这个来源" value={form.note} error={errors.note} onChange={(e) => set('note', e.target.value)} />
         <button type="submit" hidden />
       </form>

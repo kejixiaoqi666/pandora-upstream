@@ -37,6 +37,7 @@ interface Rule {
   evidence: Ev[]
   strikes: number
   ttl_seconds: number
+  permanent: boolean
   created_at: string
   expires_at: string
   activated_at: string | null
@@ -54,11 +55,11 @@ const SCAN_EVIDENCE: Ev[] = [
 
 let nextId = 6
 const rules: Rule[] = [
-  { id: 5, prefix: '198.51.100.23/32', level: 4, reason: 4, origin: 'auto', status: 'active', note: '', evidence: SCAN_EVIDENCE, strikes: 2, ttl_seconds: HOUR, created_at: ago(20 * 60_000), expires_at: later(40 * 60_000), activated_at: ago(20 * 60_000), confirmed_at: null, revoked_at: null },
-  { id: 4, prefix: '203.0.113.88/32', level: 5, reason: 4, origin: 'auto', status: 'pending', note: '', evidence: SCAN_EVIDENCE, strikes: 4, ttl_seconds: 7 * DAY, created_at: ago(35 * 60_000), expires_at: later(PROPOSAL_LIFE_MS - 35 * 60_000), activated_at: null, confirmed_at: null, revoked_at: null },
-  { id: 3, prefix: '203.0.113.250/32', level: 4, reason: 1, origin: 'manual', status: 'active', note: '联调时发现的爆破源', evidence: [], strikes: 1, ttl_seconds: 6 * HOUR, created_at: ago(2 * 3600_000), expires_at: later(4 * 3600_000), activated_at: ago(2 * 3600_000), confirmed_at: ago(2 * 3600_000), revoked_at: null },
-  { id: 2, prefix: '192.0.2.171/32', level: 4, reason: 2, origin: 'auto', status: 'expired', note: '', evidence: SCAN_EVIDENCE, strikes: 1, ttl_seconds: 600, created_at: ago(5 * 3600_000), expires_at: ago(5 * 3600_000 - 600_000), activated_at: ago(5 * 3600_000), confirmed_at: null, revoked_at: null },
-  { id: 1, prefix: '192.0.2.250/32', level: 4, reason: 1, origin: 'manual', status: 'revoked', note: '误封，已撤销', evidence: [], strikes: 1, ttl_seconds: HOUR, created_at: ago(30 * 3600_000), expires_at: ago(29 * 3600_000), activated_at: ago(30 * 3600_000), confirmed_at: ago(30 * 3600_000), revoked_at: ago(29.5 * 3600_000) },
+  { id: 5, prefix: '198.51.100.23/32', level: 4, reason: 4, origin: 'auto', status: 'active', note: '', evidence: SCAN_EVIDENCE, strikes: 2, ttl_seconds: HOUR, permanent: false, created_at: ago(20 * 60_000), expires_at: later(40 * 60_000), activated_at: ago(20 * 60_000), confirmed_at: null, revoked_at: null },
+  { id: 4, prefix: '203.0.113.88/32', level: 5, reason: 4, origin: 'auto', status: 'pending', note: '', evidence: SCAN_EVIDENCE, strikes: 4, ttl_seconds: 7 * DAY, permanent: false, created_at: ago(35 * 60_000), expires_at: later(PROPOSAL_LIFE_MS - 35 * 60_000), activated_at: null, confirmed_at: null, revoked_at: null },
+  { id: 3, prefix: '203.0.113.250/32', level: 4, reason: 1, origin: 'manual', status: 'active', note: '联调时发现的爆破源', evidence: [], strikes: 1, ttl_seconds: 6 * HOUR, permanent: false, created_at: ago(2 * 3600_000), expires_at: later(4 * 3600_000), activated_at: ago(2 * 3600_000), confirmed_at: ago(2 * 3600_000), revoked_at: null },
+  { id: 2, prefix: '192.0.2.171/32', level: 4, reason: 2, origin: 'auto', status: 'expired', note: '', evidence: SCAN_EVIDENCE, strikes: 1, ttl_seconds: 600, permanent: false, created_at: ago(5 * 3600_000), expires_at: ago(5 * 3600_000 - 600_000), activated_at: ago(5 * 3600_000), confirmed_at: null, revoked_at: null },
+  { id: 1, prefix: '192.0.2.250/32', level: 4, reason: 1, origin: 'manual', status: 'revoked', note: '误封，已撤销', evidence: [], strikes: 1, ttl_seconds: HOUR, permanent: false, created_at: ago(30 * 3600_000), expires_at: ago(29 * 3600_000), activated_at: ago(30 * 3600_000), confirmed_at: ago(30 * 3600_000), revoked_at: ago(29.5 * 3600_000) },
 ]
 
 const policy = { key: 'cn_datacenter', mode: 'monitor', revision: 1, note: '', updated_at: ago(3 * DAY * 1000) }
@@ -183,7 +184,7 @@ export function ruleCounts(sinceMs: number): { pending: number; active: number; 
 }
 
 /** 来源此刻生效的规则（同 rankDefenseSources：取级别最高、同级到期最晚的一条）；source 是总览里的来源键 */
-export function activeRuleFor(source: string): { level: number; expires_at: string } | null {
+export function activeRuleFor(source: string): { level: number; expires_at: string; permanent: boolean } | null {
   sweep()
   const key = source.includes('/') ? source : `${source}/32`
   let best: Rule | null = null
@@ -191,24 +192,26 @@ export function activeRuleFor(source: string): { level: number; expires_at: stri
     if (r.status !== 'active' || r.prefix !== key) continue
     if (!best || r.level > best.level || (r.level === best.level && Date.parse(r.expires_at) > Date.parse(best.expires_at))) best = r
   }
-  return best ? { level: best.level, expires_at: best.expires_at } : null
+  return best ? { level: best.level, expires_at: best.expires_at, permanent: best.permanent } : null
 }
 
 async function create(ctx: MockContext): Promise<MockResult> {
   const body = await ctx.body()
   if (!body) return err(400, 'bad_request', '请求体不是合法 JSON')
-  const unknown = Object.keys(body).find((k) => !['prefix', 'level', 'ttl_seconds', 'note'].includes(k))
+  const unknown = Object.keys(body).find((k) => !['prefix', 'level', 'ttl_seconds', 'permanent', 'note'].includes(k))
   if (unknown) return err(400, 'bad_request', `未知字段 ${unknown}`)
-  if ((body.level !== undefined && typeof body.level !== 'number') || (body.ttl_seconds !== undefined && typeof body.ttl_seconds !== 'number')) {
+  if ((body.level !== undefined && typeof body.level !== 'number') || (body.ttl_seconds !== undefined && typeof body.ttl_seconds !== 'number') || (body.permanent !== undefined && typeof body.permanent !== 'boolean')) {
     return err(400, 'bad_request', '字段类型不对')
   }
   const fields: Record<string, string> = {}
   const checked = checkPrefix(typeof body.prefix === 'string' ? body.prefix : '')
   if ('msg' in checked) fields.prefix = checked.msg
   const level = body.level
-  const ttl = typeof body.ttl_seconds === 'number' ? body.ttl_seconds : 0
+  const permanent = body.permanent === true
+  const ttl = permanent ? TTL[5][1] : typeof body.ttl_seconds === 'number' ? body.ttl_seconds : 0
   if (level !== 4 && level !== 5) fields.level = '级别只能是 4（临时丢弃）或 5（长期封禁）'
-  else if (ttl < TTL[level][0] || ttl > TTL[level][1]) fields.ttl = '有效期超出范围：L4 为 1 分钟到 24 小时，L5 为 1 小时到 30 天'
+  else if (permanent && level !== 5) fields.ttl = '只有 L5（长期封禁）可以设为永久'
+  else if (!permanent && (ttl < TTL[level][0] || ttl > TTL[level][1])) fields.ttl = '有效期超出范围：L4 为 1 分钟到 24 小时，L5 为 1 小时到 30 天，或选永久'
   const note = typeof body.note === 'string' ? body.note.trim() : ''
   // 原因选填（11-10 起），只拦超长
   if ([...note].length > NOTE_MAX) fields.note = '备注最多 200 字'
@@ -220,8 +223,8 @@ async function create(ctx: MockContext): Promise<MockResult> {
   if (rules.some((r) => live(r) && r.prefix === prefix && r.level === level)) return err(409, 'conflict', '这个网段已经有一条同级别的在途规则')
   const nowIso = mockDate().toISOString()
   const r: Rule = {
-    id: nextId++, prefix, level, reason: 1, origin: 'manual', status: 'active', note, evidence: [], strikes: 1, ttl_seconds: ttl,
-    created_at: nowIso, expires_at: later(ttl * 1000), activated_at: nowIso, confirmed_at: nowIso, revoked_at: null,
+    id: nextId++, prefix, level, reason: 1, origin: 'manual', status: 'active', note, evidence: [], strikes: 1, ttl_seconds: ttl, permanent,
+    created_at: nowIso, expires_at: permanent ? '9999-12-31T00:00:00Z' : later(ttl * 1000), activated_at: nowIso, confirmed_at: nowIso, revoked_at: null,
   }
   rules.unshift(r)
   bump()

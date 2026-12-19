@@ -82,8 +82,9 @@ describe('来源一句话原因与处置', () => {
   })
 
   it('prefers a live rule over the node level, and marks observe-only levels', () => {
-    expect(dispositionOf({ rule: { level: 4, expires_at: later(40 * 60_000) }, max_level: 2, observe_only: false }, NOW)).toMatchObject({ label: 'L4 临时封禁 · 剩 40 分钟', tone: 'danger' })
-    expect(dispositionOf({ rule: { level: 5, expires_at: later(10 * 86400_000) }, max_level: 0, observe_only: true }, NOW).label).toBe('L5 长期封禁 · 剩 10 天')
+    expect(dispositionOf({ rule: { level: 4, expires_at: later(40 * 60_000), permanent: false }, max_level: 2, observe_only: false }, NOW)).toMatchObject({ label: 'L4 临时封禁 · 剩 40 分钟', tone: 'danger' })
+    expect(dispositionOf({ rule: { level: 5, expires_at: later(10 * 86400_000), permanent: false }, max_level: 0, observe_only: true }, NOW).label).toBe('L5 长期封禁 · 剩 10 天')
+    expect(dispositionOf({ rule: { level: 5, expires_at: '9999-12-31T00:00:00Z', permanent: true }, max_level: 5, observe_only: false }, NOW).label).toBe('L5 长期封禁 · 永久')
     expect(dispositionOf({ rule: null, max_level: 3, observe_only: false }, NOW)).toMatchObject({ label: 'L3 拖延', tone: 'danger' })
     expect(dispositionOf({ rule: null, max_level: 1, observe_only: true }, NOW)).toMatchObject({ label: 'L1 关注 · 仅观察', tone: 'neutral' })
     expect(dispositionOf({ rule: null, max_level: 0, observe_only: true }, NOW)).toMatchObject({ label: '未处置', tone: 'neutral' })

@@ -43,6 +43,7 @@ type defenseRuleDTO struct {
 	Evidence    []ruleEvidenceDTO `json:"evidence"`
 	Strikes     int               `json:"strikes"`
 	TTLSeconds  int64             `json:"ttl_seconds"`
+	Permanent   bool              `json:"permanent"` // 永久（只有 L5）：expires_at 是 9999-12-31，界面显示「永久」
 	CreatedAt   time.Time         `json:"created_at"`
 	ExpiresAt   time.Time         `json:"expires_at"`
 	ActivatedAt *time.Time        `json:"activated_at"`
@@ -57,7 +58,7 @@ func ruleFrom(r service.DefenseRule) defenseRuleDTO {
 	}
 	return defenseRuleDTO{
 		ID: r.ID, Prefix: r.Prefix.String(), Level: r.Level, Reason: r.Reason, Origin: r.Origin, Status: r.Status, Note: r.Note,
-		Evidence: ev, Strikes: r.Strikes, TTLSeconds: int64(r.TTL / time.Second), CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt,
+		Evidence: ev, Strikes: r.Strikes, TTLSeconds: int64(r.TTL / time.Second), Permanent: r.Permanent, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt,
 		ActivatedAt: utcPtr(r.ActivatedAt), ConfirmedAt: utcPtr(r.ConfirmedAt), RevokedAt: utcPtr(r.RevokedAt),
 	}
 }
@@ -222,6 +223,7 @@ type ruleRequest struct {
 	Prefix     string `json:"prefix"`
 	Level      int    `json:"level"`
 	TTLSeconds int64  `json:"ttl_seconds"`
+	Permanent  bool   `json:"permanent"` // 只对 L5：true 时忽略 ttl_seconds
 	Note       string `json:"note"`
 }
 
@@ -232,7 +234,7 @@ func (h *Handler) createDefenseRule(c *gin.Context) {
 		return
 	}
 	r, err := h.svc.CreateDefenseRule(c.Request.Context(), service.DefenseRuleInput{
-		Prefix: req.Prefix, Level: req.Level, TTL: ttlFromSeconds(req.TTLSeconds), Note: req.Note,
+		Prefix: req.Prefix, Level: req.Level, TTL: ttlFromSeconds(req.TTLSeconds), Permanent: req.Permanent, Note: req.Note,
 	})
 	if err != nil {
 		httpx.Fail(c, err)
