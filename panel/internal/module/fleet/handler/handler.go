@@ -41,4 +41,9 @@ func (h *Handler) RegisterOps(v1 *gin.RouterGroup) {
 	v1.POST("/servers/upgrade", h.upgradeServers)
 	v1.POST("/servers/revert", h.revertServers)
 	v1.POST("/servers/withdraw", h.withdraw)
+	// 节点端收敛的设置与结论只在这里（servers_rollout.go），后台没有
+	v1.GET("/servers/rollout", h.getRollout)
+	v1.PATCH("/servers/rollout", h.patchRollout)
+	v1.PUT("/servers/rollout/excluded/:id", h.excludeRollout)
+	v1.DELETE("/servers/rollout/excluded/:id", h.includeRollout)
 }

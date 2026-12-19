@@ -25,7 +25,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// 本机运维套接字不登录，所以上面能调什么就是全部的权限：恰好这三条，多一条少一条都红。
+// 本机运维套接字不登录，所以上面能调什么就是全部的权限：恰好这几条，多一条少一条都红。
 // 要加路由先想清楚「root 与面板账号不登录就能做」对不对，再改这张表。
 func TestOpsEngineRoutes(t *testing.T) {
 	cfg := testConfig(t)
@@ -44,7 +44,10 @@ func TestOpsEngineRoutes(t *testing.T) {
 		got = append(got, ri.Method+" "+ri.Path)
 	}
 	sort.Strings(got)
-	want := []string{"GET /v1/servers", "POST /v1/servers/revert", "POST /v1/servers/upgrade", "POST /v1/servers/withdraw"}
+	want := []string{
+		"DELETE /v1/servers/rollout/excluded/:id", "GET /v1/servers", "GET /v1/servers/rollout", "PATCH /v1/servers/rollout",
+		"POST /v1/servers/revert", "POST /v1/servers/upgrade", "POST /v1/servers/withdraw", "PUT /v1/servers/rollout/excluded/:id",
+	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("本机运维套接字上的路由不对：\n有 %v\n应 %v", got, want)
 	}

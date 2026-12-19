@@ -3,12 +3,12 @@ globs:
   - "panel/internal/module/fleet/**"
 ---
 
-# 机群模块（fleet）：节点 CA、一键安装分发、在线升级
+# 机群模块（fleet）：节点 CA、一键安装分发、在线升级、收敛
 
-服务器、机器（实例）、接入身份、会话、心跳与在线升级的会话收发仍在 node；fleet 只管下面三件事。
+服务器、机器（实例）、接入身份、会话、心跳与在线升级的会话收发仍在 node；fleet 只管下面四件事。
 
 ## 属主与端口
-- 表：`node_ca`（单行，id 恒为 1）与 `server_instance_upgrades`（迁移 00226：一行是一台机器的一次在线升级任务，`instance_id` 外键到 node 的 `server_instances`；`repo/repo.go`）。旧表 `server_upgrades`（00060，一台服务器一条）原样留给上一个 Release 的程序（只换程序的回滚后它照常能发起升级），这一版不读写它；下一个 Release 发出去之后写迁移删掉。别的模块不读写这几张表。
+- 表：`node_ca`（单行，id 恒为 1）与 `server_instance_upgrades`（迁移 00226：一行是一台机器的一次在线升级任务，`instance_id` 外键到 node 的 `server_instances`；`repo/repo.go`）。旧表 `server_upgrades`（00060，一台服务器一条）原样留给上一个 Release 的程序（只换程序的回滚后它照常能发起升级），这一版不读写它；下一个 Release 发出去之后写迁移删掉。收敛的设置在 `fleet_rollout`（单行，id 恒为 1）与 `fleet_rollout_excluded`（迁移 00242；`repo/rollout.go`）。别的模块不读写这几张表。
 - fleet 不 import node。要的服务器事实、会话收发、实时推送与下载地址只经 `Servers` 端口（`service/ports.go`），由 node 的 `service/fleet_port.go` 实现；node 反过来经同文件的 `Fleet` 接口调 fleet。升级与 CA 的类型都定义在 fleet。端口加方法时两边接口与 `fleet_port.go` 里的编译期断言一起改。装配在 `app/wire.go`（`UseServers` / `UseFleet` / `UsePdndDist`）；`MissingPorts` 只要求 `Servers`（`UsePdndDist` 是配置值）。
 
 ## 节点 CA（`service/ca.go`、`service/ca_store.go`）
@@ -35,3 +35,15 @@ globs:
 - 经通道退回（`service/reverts.go`，`POST /v1/servers/revert`，幂等作用域 `server_revert`，请求与响应同升级）：退回任务与升级任务同表（`kind = revert`，迁移 00229；上一版程序插的行取缺省 `upgrade`），同一套状态、对账、超时。`revertBlock` 逐台判：有未结束任务 `in_progress` → 没协商 `revert_v1`（`SessionUpgradeInfo.RevertV1`）`no_revert_support` → 最近一次任务不是 48 小时（`RevertWindow`，与 pdnd 同值）内成功的升级、没记 `from_*`、现在跑的不是那次的目标 `nothing_to_revert`；目标是那次任务的 `from_version` / `from_sha256`，`target_serial` 照抄只供显示。每次（建没建上任务）写审计 `server.revert_requested`。下发同样经 `Servers.SendUpgrade`（`UpgradeCommand.Revert`），node 侧另核会话协商了 `revert_v1`。这几个原因码只给运维脚本（prod-ops `node-upgrade.sh rollback` 先走它、退不了再登录节点机），后台页面不调。
 - 本机运维套接字（`handler.RegisterOps`，`panel-app.md`「本机运维套接字」）：升级与退回同样的 handler 再挂一份，不登录、不挂幂等，给面板机上的 `pandora fleet upgrade / revert` 用。没有主体，任务的 `created_by` 为空、审计记成系统；重复发起靠 `server_instance_upgrades_open_key` 挡成 `in_progress`，调用方照原因码处理，不靠幂等键重放。
 - 期限 `UpgradeDeadline` = 建任务时刻 + 180 秒确认窗 + 10 分钟。超时巡检的任务仍挂在 node：`node:upgrade_watch`（每分钟，node `task/task.go`）→ node `WatchUpgrades` → fleet `WatchUpgrades`，每轮最多 500 条，`SKIP LOCKED`。任务下发后、送达前流断了，会一直停在 sent，等超时后才能重发。`server_instance_upgrades` 暂无保留期清理。
+
+## 收敛（`service/rollout_plan.go`、`service/rollout.go`、`handler/servers_rollout.go`）
+面板记一个目标版本，serve 每分钟看一遍所有机器，判定给谁发升级（2026-12-19 重构节点升级，替换面板机上的轮次脚本）。
+- **这一版只判定、不下发**：`UpdateRollout` 拒绝 `mode = on`（库里的 CHECK 留着 `on` 给下一步），一拍里不建任务、不调 `Servers.SendUpgrade`。守卫 `TestRolloutTickObserveCreatesNoJobs`、`TestUpdateRolloutValidation`。
+- 判定是纯函数 `planRollout`，不读库、不发任务；`rollout.go` 只收集事实、落设置、记日志。改规则改 `rollout_plan.go` 并补 `rollout_plan_test.go`，不把判断写进收集那一层。
+- 每台机器的进度不另存：重试、退避、是否稳定都从它对当前目标的任务算（`kind = upgrade`、`target_serial` = 目标序号、`created_at >= target_since`）。所以重新指定同一个包（`--target current`）会刷新 `target_since`，等于把失败与退避记录清零；自动跟随只在序号更高时换目标，不刷新。
+- `follow` 缺省开（xiaobai 12-19：节点像 Amp runner 那样自己跟上新版本）：一拍开头看面板托管的包，可用且序号比当前目标高（或还没有目标）就定为目标；锁住设置行后再核一遍（`changeRollout` 的 `follow`），期间有人关了跟随或另定了目标就不改。`mode = off` 时不跟。
+- 目标定下后只认归档目录 `store/<清单摘要>`（`archivedTarget`），安装目录换版不影响它，撤回照样生效。定目标要先 `pin` 归档，持的锁同 `RequestUpgrades`（`lockJobCreation` 加 `publication` 读锁）。
+- 事实来路：在役机器 `Servers.RolloutInstances`（node 一条 SQL，下线口径同 `RetiredInstances`；`FailedNodes` 按服务器数，多机服务器每台同值），会话 `checkedSessions`，任务 `repo.RolloutJobs` / `LastSucceededUpgrades`。读一遍共 7 条 SQL、与机器数无关（守卫 node 的 `TestRolloutStatusStatementCountPG`），加事实时不逐台查。
+- 整体暂缓的两样可注入（`rolloutRuntime`）：旧轮次的 `round.env` 在（或查不了）时结论是 blocked、原因码 `old_round`，这是过渡期的互斥，轮次脚本删掉后一起删；本进程 cgroup 内存用到上限 60% 时 `mem_busy`，读不出当不忙。
+- 循环 `RunRollout` 只在装了节点通道的 serve 里跑（`app/node_channel.go` 的 `run`；会话事实只在那个进程），启动后先等 2 分钟让节点重连。日志「节点收敛」只在结论摘要变了时记一行，改摘要的组成会改变日志量。
+- 入口只挂本机运维套接字（`pandora fleet rollout`），后台没有。设置、跟随、暂不升名单的修改都记审计 `server.rollout_changed`（自动跟随带 `source = follow`）。`--porcelain` 的键与顺序是面板机上脚本的契约（守卫 `app/fleet_rollout_cmd_test.go`）。

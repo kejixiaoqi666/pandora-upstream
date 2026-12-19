@@ -37,6 +37,9 @@ type Service struct {
 	pdnd        pdndDist
 	publication sync.RWMutex // 撤回与建任务互斥；已打开的下载不持锁
 	archive     sync.Mutex   // 同一清单只发布一份副本
+
+	// 节点端收敛（rollout.go）：一拍用的可注入件与上一拍的摘要，零值即生产缺省
+	rollout rolloutRuntime
 }
 
 // New 构造 fleet service。

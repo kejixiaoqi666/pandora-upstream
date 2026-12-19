@@ -21,6 +21,8 @@ type nodeChannel struct {
 	sessions *nodesvc.Sessions
 	server   *nodegrpc.Server
 	channel  *nodechannel.Server
+	// rollout 是节点端收敛的循环（fleet 的 RunRollout）：它要的会话事实只在装了节点通道的 serve 进程里，worker 不跑
+	rollout func(context.Context)
 }
 
 // setupNodeChannel 加载（首次启动时生成）节点 CA，注入接入与会话，构造 gRPC 与 WebSocket / HTTPS 服务端（不监听）。
@@ -39,7 +41,7 @@ func setupNodeChannel(ctx context.Context, r *runtime, svc *services, reg promet
 	sess := svc.node.NewSessions(nodesvc.SessionOptions{})
 	svc.node.UseSessions(sess)
 	registerSessionsGauge(reg, sess)
-	nc := &nodeChannel{sessions: sess}
+	nc := &nodeChannel{sessions: sess, rollout: svc.fleet.RunRollout}
 	if gc.PublicHost == "" {
 		r.log.Warn("grpc.node.public_host 为空，节点 gRPC 与 WebSocket / HTTPS 通道不启动")
 		return nc, nil
@@ -72,10 +74,14 @@ func setupNodeChannel(ctx context.Context, r *runtime, svc *services, reg promet
 	return nc, nil
 }
 
-// run 跑会话管理器（纪元轮次）与各通道的监听，直到 ctx 结束或监听失败。
+// run 跑会话管理器（纪元轮次）、节点端收敛与各通道的监听，直到 ctx 结束或监听失败。
 func (nc *nodeChannel) run(ctx context.Context, goFn func(func() error)) {
 	goFn(func() error {
 		nc.sessions.Run(ctx)
+		return nil
+	})
+	goFn(func() error {
+		nc.rollout(ctx)
 		return nil
 	})
 	if nc.server != nil {

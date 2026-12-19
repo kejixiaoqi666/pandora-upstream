@@ -120,6 +120,22 @@ func (s *Service) RetiredInstances(ctx context.Context, instanceIDs []uuid.UUID)
 	return out, nil
 }
 
+// RolloutInstances 是每台未删除服务器下每台在役机器的事实（fleetsvc.Servers；一条 SQL），给节点端收敛。
+func (s *Service) RolloutInstances(ctx context.Context) ([]fleetsvc.RolloutInstance, error) {
+	rows, err := s.repo.RolloutInstances(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]fleetsvc.RolloutInstance, len(rows))
+	for i, m := range rows {
+		out[i] = fleetsvc.RolloutInstance{
+			ServerID: m.ServerID, InstanceID: m.InstanceID, ServerName: m.ServerName,
+			Ready: m.ServerStatus == ServerReady, LastSeen: m.LastHeartbeatAt, FailedNodes: m.FailedNodes,
+		}
+	}
+	return out, nil
+}
+
 // UpgradeSessions 是这台服务器每台连着的机器的升级事实（fleetsvc.Servers）；节点通道没装配（worker）时为空。
 func (s *Service) UpgradeSessions(serverID uuid.UUID) []fleetsvc.SessionUpgradeInfo {
 	if s.sessions == nil {

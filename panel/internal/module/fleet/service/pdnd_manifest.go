@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -172,12 +173,31 @@ func parsePdndManifest(raw []byte) (version string, serial uint64, arts map[stri
 
 // PdndTarget 读发布包里的清单与签名，给出目标版本；不验签，信任根在节点。
 // 后台列表每次请求调一次，文件与二进制摘要都有缓存。
-func (s *Service) PdndTarget(ctx context.Context) PdndTarget {
-	manifest, ok := s.pdnd.readSmall(ctx, PdndManifestFile, pdndManifestMaxBytes)
+func (s *Service) PdndTarget(ctx context.Context) PdndTarget { return s.pdnd.target(ctx) }
+
+// archivedTarget 对归档目录 store/<清单摘要> 做同样的判定（节点端收敛的目标定下后只认归档，安装目录换版不影响它）；撤回照样生效。
+// 目录不在是 manifest_missing；目录里的清单摘要对不上目录名按 manifest_invalid。
+func (s *Service) archivedTarget(ctx context.Context, manifestSHA string) PdndTarget {
+	d := s.pdnd
+	if d.dir == "" || !sha256Hex.MatchString(manifestSHA) {
+		return PdndTarget{Reason: UpgradeBlockManifestMissing}
+	}
+	d.dir = filepath.Join(d.store, manifestSHA)
+	d.files = nil
+	t := d.target(ctx)
+	if len(t.Manifest) > 0 && manifestID(t.Manifest) != manifestSHA {
+		return PdndTarget{Reason: UpgradeBlockManifestInvalid}
+	}
+	return t
+}
+
+// target 对 d.dir 这个目录求目标版本（PdndTarget 与 archivedTarget 共用）。
+func (d pdndDist) target(ctx context.Context) PdndTarget {
+	manifest, ok := d.readSmall(ctx, PdndManifestFile, pdndManifestMaxBytes)
 	if !ok || len(manifest) == 0 {
 		return PdndTarget{Reason: UpgradeBlockManifestMissing}
 	}
-	sig, ok := s.pdnd.readSmall(ctx, PdndSignatureFile, pdndSignatureMaxBytes)
+	sig, ok := d.readSmall(ctx, PdndSignatureFile, pdndSignatureMaxBytes)
 	if !ok || !pdndSignatureWellFormed(sig) {
 		return PdndTarget{Reason: UpgradeBlockSignatureMissing}
 	}
@@ -187,12 +207,12 @@ func (s *Service) PdndTarget(ctx context.Context) PdndTarget {
 		return PdndTarget{Reason: UpgradeBlockManifestInvalid}
 	}
 
-	if s.pdnd.withdrawn(version) {
+	if d.withdrawn(version) {
 		return PdndTarget{Version: version, Serial: serial, Reason: UpgradeBlockWithdrawn}
 	}
 	anyAvailable := false
 	for key, art := range arts {
-		a, err := s.pdnd.openArtifact(ctx, art.File)
+		a, err := d.openArtifact(ctx, art.File)
 		if err != nil {
 			art.Available = false
 			art.Reason = UpgradeBlockBinaryMismatch

@@ -87,3 +87,39 @@ func (r *Repo) InstanceServerID(ctx context.Context, instanceID uuid.UUID) (*uui
 	}
 	return &rows[0].ServerID, nil
 }
+
+// RolloutInstanceRow 是节点端收敛（fleet）要的一台在役机器的事实。
+type RolloutInstanceRow struct {
+	ServerID   uuid.UUID `gorm:"column:server_id"`
+	InstanceID uuid.UUID `gorm:"column:instance_id"`
+	ServerName string    `gorm:"column:server_name"`
+	// ServerStatus 是服务器的状态（是否就绪由 service 判）
+	ServerStatus    string     `gorm:"column:server_status"`
+	LastHeartbeatAt *time.Time `gorm:"column:last_heartbeat_at"`
+	// FailedNodes 是服务器名下启用的节点里因程序原因没起来的个数
+	FailedNodes int `gorm:"column:failed_nodes"`
+}
+
+// RolloutInstances 列出每台未删除服务器下每台在役机器（已下线的口径同 RetiredInstances），按服务器 id、机器 id。
+// 「因程序原因没起来」：未删除、启用、runtime_status 是 degraded 或 down、runtime_reason 以 not_started 或 config_apply_failed 开头。
+func (r *Repo) RolloutInstances(ctx context.Context) ([]RolloutInstanceRow, error) {
+	var rows []RolloutInstanceRow
+	err := r.d.Conn(ctx).Raw(
+		`SELECT s.id AS server_id, si.id AS instance_id, s.name AS server_name, s.status AS server_status,
+		        si.last_heartbeat_at, COALESCE(f.failed_nodes, 0) AS failed_nodes
+		   FROM servers s
+		   JOIN server_instances si ON si.server_id = s.id
+		   LEFT JOIN (
+		     SELECT n.server_id, count(*) AS failed_nodes FROM nodes n
+		      WHERE n.deleted_at IS NULL AND n.serving_status = 'active'
+		        AND n.runtime_status IN ('degraded', 'down')
+		        AND (starts_with(n.runtime_reason, 'not_started') OR starts_with(n.runtime_reason, 'config_apply_failed'))
+		      GROUP BY n.server_id
+		   ) f ON f.server_id = s.id
+		  WHERE s.deleted_at IS NULL
+		    AND NOT (EXISTS (SELECT 1 FROM server_identities i WHERE i.instance_id = si.id AND i.status = 'revoked')
+		             AND NOT EXISTS (SELECT 1 FROM server_identities i WHERE i.instance_id = si.id AND i.status IN ('active', 'pending')))
+		  ORDER BY s.id, si.id`,
+	).Scan(&rows).Error
+	return rows, err
+}

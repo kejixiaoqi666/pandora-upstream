@@ -225,6 +225,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['server.instance.revoke', '吊销服务器实例'],
   ['server.proxy_identities.rotate', '按服务器换代理身份'],
   ['server.revert_requested', '请求节点程序退回上一版'],
+  ['server.rollout_changed', '改节点收敛设置'],
   ['server.status_change', '服务器状态变更'],
   ['server.update', '改服务器'],
   ['server.upgrade_requested', '请求升级节点程序'],

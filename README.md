@@ -50,7 +50,7 @@ public HTTP     admin HTTP                          |
 | `pandora migrate verify` | 只读对账：库里已执行的迁移是不是本程序的同一批（RUNBOOK 第 23 章） |
 | `pandora admin …` | create、reset-password、grant、revoke、list、has-admin；口令只从标准输入读 |
 | `pandora backup …` | 备份脚本用的本地工具：封条、核验、WebDAV 异地上传与签名清单 |
-| `pandora fleet …` | servers、upgrade、revert：在面板机本机看服务器、下发节点端在线升级与经通道退回；经本机运维套接字调正在跑的 `serve`，不用后台账号 |
+| `pandora fleet …` | servers、upgrade、revert、withdraw、rollout：在面板机本机看服务器、下发节点端在线升级与经通道退回、撤回一个节点版本、看与改节点端收敛（目标版本、是否跟随新包、试点与暂不升的服务器）；经本机运维套接字调正在跑的 `serve`，不用后台账号 |
 
 生产上 `serve` 与 `worker` 是两个 systemd 服务（`pandora-serve`、`pandora-worker`），以专用用户 `pandora` 运行。
 

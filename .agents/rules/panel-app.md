@@ -9,9 +9,9 @@ globs:
 # 进程装配、配置与后台任务
 
 ## 一个二进制
-- `panel/cmd/pandora` 只调 `app`；子命令在 `panel/internal/app/root.go` 注册：`serve`、`worker`、`migrate`（up / down [--to N] / status / manifest / verify [--upto N]：up、down 先按账表对账，见 `panel-migrations.md`；manifest 只读、不读配置不连库；verify 只读，最后一行 `verify-result: …` 与退出码 0 / 3 / 4 是部署脚本的契约；确认变量 `PANDORA_MIGRATIONS_VERIFIED` 只从环境读）、`admin`（create、reset-password、grant、revoke、list、has-admin）、`backup`、`fleet`（servers、upgrade、revert，见下「本机运维套接字」）。
+- `panel/cmd/pandora` 只调 `app`；子命令在 `panel/internal/app/root.go` 注册：`serve`、`worker`、`migrate`（up / down [--to N] / status / manifest / verify [--upto N]：up、down 先按账表对账，见 `panel-migrations.md`；manifest 只读、不读配置不连库；verify 只读，最后一行 `verify-result: …` 与退出码 0 / 3 / 4 是部署脚本的契约；确认变量 `PANDORA_MIGRATIONS_VERIFIED` 只从环境读）、`admin`（create、reset-password、grant、revoke、list、has-admin）、`backup`、`fleet`（servers、upgrade、revert、withdraw、rollout，见下「本机运维套接字」）。
 - `serve`：public（缺省 127.0.0.1:9000）、admin（127.0.0.1:9001）两个 HTTP 监听加节点 gRPC（`grpc.node.addr` 缺省 `:9443`，面板自己终结 mTLS，不经 nginx）。SSE hub、节点会话、心跳都在进程内，按单实例设计。
-- 本机运维套接字（`http.ops.socket`，缺省空 = 不监听；`app/ops_socket.go`）：serve 在一个 unix 套接字上另起第三个引擎，只挂 `route.OpsModule` 注册的三条（`GET /v1/servers`、`POST /v1/servers/upgrade`、`POST /v1/servers/revert`），给面板机上的 `pandora fleet` 用（节点会话只在 serve 进程里，命令行直连库下发不了；后台管理员的口令也不放面板机，用户 12-11 定）。
+- 本机运维套接字（`http.ops.socket`，缺省空 = 不监听；`app/ops_socket.go`）：serve 在一个 unix 套接字上另起第三个引擎，只挂 `route.OpsModule` 注册的几条（`GET /v1/servers`、`POST /v1/servers/upgrade`、`POST /v1/servers/revert`、`POST /v1/servers/withdraw`，节点端收敛的 `GET` / `PATCH /v1/servers/rollout` 与 `PUT` / `DELETE /v1/servers/rollout/excluded/:id`；全表由 `TestOpsEngineRoutes` 钉着），给面板机上的 `pandora fleet` 用（节点会话只在 serve 进程里，命令行直连库下发不了；后台管理员的口令也不放面板机，用户 12-11 定）。
   - 鉴权只有「连得上」：文件 0600、属主面板账号（`listenOpsSocket`），目录由 serve 单元的 `RuntimeDirectory=pandora`（0750）给，路径由同一个单元的 `PANDORA_HTTP_OPS_SOCKET` 给，所以只有 root 与面板账号能用。引擎上没有 `Authenticate`，不挂 `RequireAuth` 与按账号认领的幂等；后台只读模式（`AdminWritesGate`）照样拦它的写。
   - 来源地址恒为空（`localOrigin`）：gin 对 unix 套接字上的请求一律信任转发头，不清空的话本机进程带个 `X-Forwarded-For` 审计就记成匿名访客；清空后审计的 `fillActor` 记成系统。
   - 往套接字上加路由先改 `TestOpsEngineRoutes` 那张表（它列全了：上面能调什么就是全部权限）。守卫：`ops_socket_test.go`（路由表、来源地址、文件权限与残留文件、命令的输出与退出码）、`ops_socket_pg_test.go`（真引擎真套接字：审计记成系统、到不了别的接口、只读模式）、`config/ops_socket_test.go`（单元的路径、运行目录与 `config.DefaultOpsSocket` 同值）。

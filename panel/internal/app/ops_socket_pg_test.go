@@ -120,7 +120,7 @@ func TestOpsSocketFleetPath(t *testing.T) {
 		t.Fatalf("升级应到业务层：%v", err)
 	}
 
-	// 套接字上只有那三条：后台别的接口（哪怕只读的）在这里不存在
+	// 套接字上只有登记的那几条（TestOpsEngineRoutes）：后台别的接口（哪怕只读的）在这里不存在
 	for _, p := range []string{"/v1/users", "/v1/audit", "/v1/servers/" + srvID.String(), "/healthz"} {
 		if _, err := newFleetClient(sock).do(context.Background(), http.MethodGet, p, nil); err == nil || !strings.Contains(err.Error(), "404") {
 			t.Errorf("GET %s 在本机运维套接字上应是 404：%v", p, err)

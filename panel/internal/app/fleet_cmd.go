@@ -179,7 +179,7 @@ func newFleetCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "fleet",
-		Short: "在面板机本机看服务器、下发节点端在线升级与经通道退回（servers、upgrade、revert）",
+		Short: "在面板机本机看服务器、下发节点端在线升级与经通道退回、撤回版本、看与改节点端收敛（servers、upgrade、revert、withdraw、rollout）",
 		Long: "经本机运维套接字调正在跑的面板（pandora-serve），不用后台账号：连得上套接字的只有 root 与面板账号。\n" +
 			"发起的升级与退回在审计里记成系统。\n" +
 			"输出缺省是制表符分列、一行一条、没有表头，空值写 -；--json 原样打出面板的响应。\n" +
@@ -249,6 +249,7 @@ func newFleetCmd() *cobra.Command {
 			"让所列服务器在线升级到面板发布包里的节点端（--instance 只升其中这几台机器）"),
 		newFleetBatchCmd(&socket, &asJSON, "revert", "/v1/servers/revert",
 			"经通道让所列服务器装回上一次在线升级之前的那一版（--instance 只退其中这几台机器）"),
+		newFleetRolloutCmd(&socket, &asJSON),
 	)
 	return cmd
 }
