@@ -3,7 +3,7 @@
 # 生产跳过了版本时逐版升，每一步都能只换程序回滚）。在一次性的 git 仓库与假 gh 上跑，不连 GitHub：
 # 七个 Release，v(n) 的发布包写明回滚兼容检查验证过 v(n-1)（v7 没有结论）：
 #   v2、v3 各一条迁移；v4 一条迁移且改了安装器（走 install）；v5 两条迁移；v6 一条 NO TRANSACTION 迁移；v7 一条迁移
-# RELEASE_SH=<别的版本的 release.sh> 拿它对照跑（2026-12-08 之前的版本在 b、c、d、f 上红；2026-12-10 之前的在排队与守护期几条上红；2026-12-11 之前的在「别的标签还在出包」两条上红；改成自动发版之前的在 night、quiet、handoff、夜里 plan、ship 同时到上红）。
+# RELEASE_SH=<别的版本的 release.sh> 拿它对照跑（2026-12-08 之前的版本在 b、c、d、f 上红；2026-12-10 之前的在排队与守护期几条上红；2026-12-11 之前的在「别的标签还在出包」两条上红；改成自动发版之前的在 night、quiet、handoff、夜里 plan、ship 同时到上红；2026-12-18 之前的在夜里 plan、handoff 上红）。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 RS="${RELEASE_SH:-$HERE/release.sh}"
@@ -66,8 +66,7 @@ check c v3 v4 '迁移升级：直接升，回滚要退迁移（走 install'
 check d v4 v5 '迁移升级：直接升，只换程序回滚'
 check e v5 v6 '迁移升级：不上线（00007_f.sql 不在一个事务里'
 check f v6 v7 '迁移升级：直接升，回滚要退迁移（回滚兼容检查没过'
-# 已发布的 00007_f 不改，后来的提交在 panel/db/NOTX-VERIFIED 补登记（12-12 定：不要求改历史迁移）：那一版起白天照常升，
-# 夜里仍留到 08:00；登记的 sha256 对不上（等于没验证这一份）照样不上线。在旁支上做，不动 dev
+# 已发布的 00007_f 不改，后来的提交在 panel/db/NOTX-VERIFIED 补登记（12-12 定：不要求改历史迁移）：那一版起照常升；登记的 sha256 对不上（等于没验证这一份）照样不上线。在旁支上做，不动 dev
 git checkout -q -b notx v6
 printf '00007_f.sql %s TestNotx\n' "$(sha256sum panel/db/migrations/00007_f.sql | awk '{print $1}')" >panel/db/NOTX-VERIFIED
 release v6b v5
@@ -76,28 +75,10 @@ release v6c v5
 git checkout -q dev
 check e2 v5 v6b '迁移升级：直接升，只换程序回滚'
 check e3 v5 v6c '迁移升级：不上线（00007_f.sql'
-# 夜里（用户 2026-12-11 定）：只有回滚只换程序的（没有新迁移、或兼容检查验证过生产那一版）照常升，其余留到 08:00 以后（退出码 5）
-night() { # <用例> <钟点> <生产> <目标> <期望退出码> <期望的开头>
-  local rc=0 got
-  got="$(PANDORA_RELEASE_BJ_TIME="$2" bash "$RS" night "$3" "$4" 2>&1)" || rc=$?
-  got="$(tail -n 1 <<<"$got")"
-  if [ "$rc" = "$5" ] && [[ "$got" == "$6"* ]]; then echo "PASS night $1：$got"
-  else echo "FAIL night $1：期望 $5「$6…」，实际 $rc「$got」"; FAILED=1; fi
-}
-night 只换程序 23:30 v1 v2 0 '夜间：可以升'
-night 先升中间版不能直接升目标 02:00 v1 v3 5 '夜间：不升，留到 08:00 以后（按顺序先升 v2'
-night 先升的那个中间版 02:00 v1 v2 0 '夜间：可以升'
-night 生产标签不在 23:30 v-missing v2 5 '夜间：不升，留到 08:00 以后（读不到'
-night 目标标签不在 23:30 v1 v-missing 5 '夜间：不升，留到 08:00 以后（读不到'
-night 走install 22:10 v3 v4 5 '夜间：不升，留到 08:00 以后（v4 要走 install）'
-night 不在事务里 07:59 v5 v6 5 '夜间：不升，留到 08:00 以后（不上线'
-night 登记过的不在事务里 23:30 v5 v6b 5 '夜间：不升，留到 08:00 以后（带不在事务里的迁移'
-night 回滚要退迁移 23:30 v6 v7 5 '夜间：不升，留到 08:00 以后（直接升，回滚要退迁移'
-night 白天走install 08:00 v3 v4 0 '夜间：白天'
-night 不知道生产版本 23:30 '' v2 5 '夜间：不升'
-# 绕过夜间判定的开关已删（xiaobai 12-12 定：绕过安全检查的没有放行入口）：带着 PANDORA_UPGRADE_NIGHT_OK 也照样留到 08:00
-rc=0; got="$(PANDORA_UPGRADE_NIGHT_OK=1 PANDORA_RELEASE_BJ_TIME=23:30 bash "$RS" night v3 v4 2>&1)" || rc=$?
-if [ "$rc" = 5 ]; then echo "PASS night 夜间开关不再放行"; else echo "FAIL night 夜间开关不再放行：$rc $got"; FAILED=1; fi
+# 面板不分白天夜里（xiaobai 2026-12-18 定）：night 只剩给 main 上旧 release-watch.yml 的过渡入口，夜里走 install 也放行
+rc=0; got="$(PANDORA_RELEASE_BJ_TIME=23:30 bash "$RS" night v3 v4 2>&1)" || rc=$?
+if [ "$rc" = 0 ]; then echo "PASS night 过渡入口恒定放行"; else echo "FAIL night 过渡入口：$rc $got"; FAILED=1; fi
+# 夜里只剩不推顺利上线
 q="$(PANDORA_RELEASE_BJ_TIME=23:10 bash "$RS" quiet)"; q2="$(PANDORA_RELEASE_BJ_TIME=22:50 bash "$RS" quiet)"
 if [[ "$q" == 通知：夜里* && "$q2" == 通知：白天* ]]; then echo "PASS quiet：23:00 起不推顺利上线"; else echo "FAIL quiet：$q / $q2"; FAILED=1; fi
 # handoff：把最新的 Release 交给升级。生产 v1、最新 v3：v3 只验证过 v2，按顺序先交 v2（推 prod-start/v2）；再跑一次等它（4）
@@ -118,13 +99,10 @@ git tag prod/v2 v2; git push -q origin prod/v2
 handoff 交最新的 23:30 0 '^handoff v3 '
 git tag prod-guard/v3 v3; git push -q origin prod-guard/v3
 handoff 已有结果不交 12:00 3 '已有结果标签'
-# 最新 v4 走 install：夜里不交、不打 prod-start/；白天交
+# 最新 v4 走 install：夜里照样交（2026-12-18 起不分白天夜里）。v3 已标记部署完成，后台随后回滚：新交接必须重算实际生产基准
 git tag prod/v3 v3; git push -q origin prod/v3; echo v4 >"$W/last-release"
-handoff 夜里走install 23:30 5 '夜间：不升'
-[ -z "$(git ls-remote --tags origin prod-start/v4)" ] || { echo "FAIL handoff 夜里：打了 prod-start/v4"; FAILED=1; }
-# v3 已标记部署完成，后台随后回滚。新交接必须重算实际生产基准。
 GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git tag -a prod-failed/v3 -m rollback v3; git push -q origin prod-failed/v3
-handoff 白天走install 09:00 0 '^handoff v4 '
+handoff 夜里走install也交 23:30 0 '^handoff v4 '
 grep -q '升级生产：v2 → v4' "$W/h.out" || { echo 'FAIL handoff：误用已回滚的生产版本'; FAILED=1; }
 git tag -d prod-failed/v3 >/dev/null; git push -q origin :refs/tags/prod-failed/v3
 # 人在运维线程里手动交的（说明不是 auto-release）：等它，不重交
@@ -162,9 +140,9 @@ claim 第一个认领 0 '^claim prod-claim/v7-1 T-00000000-0000-0000-0000-000000
 claim 别人已认领 4 'T-00000000-0000-0000-0000-00000000000a' v7 https://ampcode.com/threads/T-00000000-0000-0000-0000-00000000000b
 claim 同线程再认领幂等 0 '^claim prod-claim/v7-1 T-00000000-0000-0000-0000-00000000000a$' v7 T-00000000-0000-0000-0000-00000000000a
 # wait：认领者记正常等待；别人不能替它记；记了之后接手要等到恢复时刻加 30 分钟
-rc=0; bash "$RS" wait v7 T-00000000-0000-0000-0000-00000000000b '夜里' '+2 hours' >"$W/c.out" 2>&1 || rc=$?
+rc=0; bash "$RS" wait v7 T-00000000-0000-0000-0000-00000000000b '守护期' '+2 hours' >"$W/c.out" 2>&1 || rc=$?
 [ "$rc" = 1 ] && echo "PASS wait 不是认领者不能记" || { echo "FAIL wait 不是认领者：$rc $(tail -n 1 "$W/c.out")"; FAILED=1; }
-rc=0; bash "$RS" wait v7 T-00000000-0000-0000-0000-00000000000a '夜里留到 08:00' '+2 hours' >"$W/c.out" 2>&1 || rc=$?
+rc=0; bash "$RS" wait v7 T-00000000-0000-0000-0000-00000000000a '守护期' '+2 hours' >"$W/c.out" 2>&1 || rc=$?
 [ "$rc" = 0 ] && grep -q '^wait v7 ' "$W/c.out" && echo "PASS wait 认领者记等待" || { echo "FAIL wait 认领者：$rc $(tail -n 1 "$W/c.out")"; FAILED=1; }
 export HOST="$W/host"
 mkdir -p "$HOST"/{run,var/lib/pandora-upgrade,opt/pandora}
@@ -401,20 +379,18 @@ only panel/deploy/RUNBOOK.md
 rc="$(plan_rc)"
 if [ "$rc" = 0 ] && tail -n 1 "$W/plan.out" | grep -q '^ship '; then echo "PASS plan 改了发布包里的 RUNBOOK：出 Release"
 else echo "FAIL plan 改了 RUNBOOK：期望退出码 0 与 ship 行，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
-# 夜里不 ship 要走 install、带不在事务里的迁移的（退出码 5，什么都不发）；普通迁移夜里照发，升不升出包后由 night 判
+# 不分白天夜里（xiaobai 2026-12-18 定）：夜里要走 install、带不在事务里的迁移的也照发（不在事务里而没登记的由 CI 与 diff 挡）
 plan_at() { local rc=0; PANDORA_RELEASE_BJ_TIME="$1" bash "$RS" plan >"$W/plan.out" 2>&1 || rc=$?; echo "$rc"; }
 only panel/deploy/install-lib.sh
 rc="$(plan_at 21:20)"
-if [ "$rc" = 5 ] && grep -q '夜里不发这一版.*install' "$W/plan.out"; then echo "PASS plan 夜里走 install：留到早上"
-else echo "FAIL plan 夜里走 install：期望退出码 5，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
-rc="$(plan_at 08:00)"
-if [ "$rc" = 0 ]; then echo "PASS plan 早上走 install：照发"; else echo "FAIL plan 早上走 install：$rc"; FAILED=1; fi
+if [ "$rc" = 0 ] && tail -n 1 "$W/plan.out" | grep -q '^ship '; then echo "PASS plan 夜里走 install：照发"
+else echo "FAIL plan 夜里走 install：期望退出码 0 与 ship 行，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
 git revert --no-edit HEAD >/dev/null; git push -q origin dev
 mig 00010_i '-- +goose NO TRANSACTION
 '; git add -A; git commit -q -m notx; git push -q origin dev
 rc="$(plan_at 03:00)"
-if [ "$rc" = 5 ] && grep -q '不在事务里的迁移 00010_i.sql' "$W/plan.out"; then echo "PASS plan 夜里不在事务里的迁移：留到早上"
-else echo "FAIL plan 夜里不在事务里的迁移：期望 5，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
+if [ "$rc" = 0 ] && tail -n 1 "$W/plan.out" | grep -q '^ship '; then echo "PASS plan 夜里不在事务里的迁移：照发"
+else echo "FAIL plan 夜里不在事务里的迁移：期望 0 与 ship 行，实际 $rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi
 git revert --no-edit HEAD >/dev/null; mig 00010_i; git add -A; git commit -q -m mig; git push -q origin dev
 rc="$(plan_at 03:00)"
 if [ "$rc" = 0 ]; then echo "PASS plan 夜里普通迁移：照发"; else echo "FAIL plan 夜里普通迁移：$rc：$(tail -n 2 "$W/plan.out")"; FAILED=1; fi

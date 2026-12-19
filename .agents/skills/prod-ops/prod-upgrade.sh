@@ -27,9 +27,8 @@
 #                                                       移出待恢复清单（面板机定向退回的）：读不出退回目标、机器重装等查明不用再退的；
 #                                                       值班在节点机上退好的不用这个，面板机核过四项会自己移出
 #
-# 退出码：0 正常；1 出错；2、3、4、6、10、11、12 照 deploy.sh（面板；11 冻结中、12 停止部署中，都什么都没动）；4 也是节点这边忙（面板升级或回滚正在跑，什么都没动，一分钟后再 apply）；3 节点有没升成或健康闸判坏、暂停（值班照 prod-ops 处理）；
-# 6 夜里不开始（面板照 release.sh night，节点 22:40 到 08:00 不开新的一步）；7 旧版节点脚本取样不足；
-# 8 计划锁定的版本变了，什么都没动：重新出计划给用户确认；9 计划有阻塞（打印了原因，没出计划号）；64 用法。
+# 退出码：0 正常；1 出错；2、3、4、10、11、12 照 deploy.sh（面板；11 冻结中、12 停止部署中，都什么都没动）；4 也是节点这边忙（面板升级或回滚正在跑，什么都没动，一分钟后再 apply）；3 节点有没升成或健康闸判坏、暂停（值班照 prod-ops 处理）；
+# 7 旧版节点脚本取样不足；8 计划锁定的版本变了，什么都没动：重新出计划给用户确认；9 计划有阻塞（打印了原因，没出计划号）；64 用法。
 #
 # 持续排除只有面板机上的暂不升名单一处（skip、unskip，或计划的 --except）。面板 apply 在 deploy.sh 之前先把本检出的 node-round.sh 推上面板机。
 # 先跑 connect.sh（root）。面板升级照 prod-ops「发布」先把检出切到目标版本的标签。计划存在本 orb 的
@@ -436,7 +435,7 @@ sums_digest() { # <版本> <架构>
 }
 
 plan_panel() {
-  local want="${1:-}" hold='' target tag_commit diff verdict mode sums arch node_changed nrc=0 night_line
+  local want="${1:-}" hold='' target tag_commit diff verdict mode sums arch node_changed
   shift || true
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -471,9 +470,6 @@ plan_panel() {
     || BLOCKS+=("检出不在 $target：先 git fetch -q origin --tags && git checkout -q --detach $target（prod-ops「发布」），再出计划")
   if grep -q '^生产：走 deploy.sh install' <<<"$diff"; then mode=install; else mode=upgrade; fi
   [[ "$verdict" != 迁移升级：不上线* ]] || BLOCKS+=("${verdict#迁移升级：}")
-  night_line="$(bash "$RELEASE_SH" night "$PANEL_VER" "$target" 2>&1)" || nrc=$?
-  # 夜里不升的不算阻塞：apply 交给 deploy.sh，它退出码 6、什么都不动（升级线程照旧设 08:05 的日程再 apply 同一个计划号）
-  [ "$nrc" = 0 ] || RISKS+=("$(tail -n 1 <<<"$night_line")：现在 apply 会退出码 6、什么都不动，北京时间 08:00 以后再 apply")
   [ -z "$UNIT" ] || BLOCKS+=("面板升级 $UNIT 还在跑：等它结束（resume 跟着）")
   case "$(pauses)" in
     *DEPLOY_PAUSED=1*) BLOCKS+=("停止部署中（dev 上 .github/auto-release.env 有 DEPLOY_PAUSED=1）：删掉那一行之后再出计划") ;;
@@ -524,7 +520,7 @@ apply_panel() {
     say "节点放量和补升已暂停，resume 不解除暂停"
   fi
   say "面板：deploy.sh $mode $v"
-  # 交给面板机的只有计划定的：别的 PANDORA_UPGRADE_*（另给发布目录、硬升等）一律不带（夜里放行的开关也不带：绕过夜间判定没有放行入口）。
+  # 交给面板机的只有计划定的：别的 PANDORA_UPGRADE_*（另给发布目录、硬升等）一律不带。
   # 生产版本与发布包摘要由面板机持锁后再核（upgrade.sh 的 expect_plan），对不上退出码 8
   local e
   for e in $(compgen -e | grep '^PANDORA_UPGRADE_' || true); do unset "$e"; done
@@ -540,15 +536,14 @@ apply_panel() {
     2) say "结论：面板出事、已自动回滚（deploy.sh 退出码 2），照 prod-ops「发布后复查」处理" ;;
     3) say "结论：要处理（deploy.sh 退出码 3），照 prod-ops「发布后复查」" ;;
     4) say "结论：忙（别的变更在进行，或上一次变更没做完、面板机已自己续做），什么都没动：一分钟后再 apply 同一个计划号" ;;
-    6) say "结论：夜里不升这一版，什么都没动：08:00 以后再 apply" ;;
     10) say "结论：新版留在线上，但面板机判定暂停、已冻结并告警（deploy.sh 退出码 10）：照 prod-ops「发布后复查」处理" ;;
     11) say "结论：冻结中，面板机拒绝升级，什么都没动：解冻照 prod-ops，之后重新出计划" ;;
     12) say "结论：停止部署中（dev 上 DEPLOY_PAUSED=1），什么都没动：删掉那一行后再 apply 同一个计划号" ;;
     8) say "结论：面板机持锁核对时，生产版本或发布包与计划锁定的不同：什么都没动，重新出计划给用户确认" ;;
     *) say "结论：失败（deploy.sh 退出码 $rc）" ;;
   esac
-  # 忙、夜里什么都没动，计划还能再用
-  [ "$rc" != 4 ] && [ "$rc" != 6 ] && [ "$rc" != 12 ] || sed -i '/^APPLIED=/d' "$p"
+  # 忙、停止部署中什么都没动，计划还能再用
+  [ "$rc" != 4 ] && [ "$rc" != 12 ] || sed -i '/^APPLIED=/d' "$p"
   exit "$rc"
 }
 

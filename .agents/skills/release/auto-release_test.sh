@@ -88,7 +88,7 @@ for attempt in "0|handoff $target" "4|重交：$target"; do
   [[ $(cat signed) == "$target" ]]
 done
 
-for rc in 3 4 5; do
+for rc in 3 4; do
   : >output; : >summary
   echo 'release: 暂不交接' >result
   PANEL_PULL=on RC=$rc bash -eo pipefail handoff.sh

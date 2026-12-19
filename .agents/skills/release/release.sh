@@ -10,25 +10,24 @@
 #                                 prod-failed/ 标签（出了包、还没升到生产或还在观察窗口里），或已推了更新的 v* 标签、
 #                                 release.yml 还在出包时退出码 4「已排队」，什么都不发；
 #                                 那一版有了结果后再 plan，这段时间合进来的提交一起进下一版。
-#                                 夜里（见下面 NIGHT_*）要走 install 或带不在事务里的迁移的退出码 5「留到 08:00 以后」。
-#   release.sh ship <提交> <版本> 再过一次绿灯闸，推之前再判一次「已排队」（是就退出码 4、什么都不推）与夜里（5），
+#                                 不分白天夜里（xiaobai 2026-12-18 定，见下面 NIGHT_QUIET_FROM）。
+#   release.sh ship <提交> <版本> 再过一次绿灯闸，推之前再判一次「已排队」（是就退出码 4、什么都不推），
 #                                 main 快进到这个提交、推附注标签与认领标签 rel-claim/<提交>（一次原子推送：同一个提交
 #                                 两路同时 ship 只推得上一路，另一路退出码 4），打印实际推上去的标签（从 origin 读）与
 #                                 release.yml 这次 run 的地址与 id。不签名、不建 Release，那些由 release.yml 做。
 #   release.sh version <提交>     只读。origin 上指向这个提交的 v* 标签（回报版本号一律用它，不抄 plan 算出的号）；没有退出码 3。
-#   release.sh night <旧版本> <新版本>  只读。夜里能不能开始把生产从旧版本升到新版本：能升退出码 0，留到 08:00 以后 5，
-#                                 打印一行「夜间：…」（判据见 night_check）。deploy.sh upgrade、install 先跑它。
+#   release.sh night <旧版本> <新版本>  过渡用，恒定退出码 0：只给 main 上还没换新的 release-watch.yml 调（见文件末尾 night 一段）。
 #   release.sh auto               只读。自动发版的开关开着退出码 0，关着 3（见文件末尾 auto 一段）。
 #                                 开关文件另有 RELEASE_PAUSED=1 是发版暂停：plan、ship 退出码 3，什么都不发（见 paused_check）。
 #   release.sh quiet              只读。升级有了结果要不要 notify_user（夜里顺利上线不推送，出事照推），打印一行「通知：…」。
 #   release.sh handoff            自动发版（auto-release.yml）用：最新的 Release 还没交给升级、没有别的升级在进行、
-#                                 夜里也能升时，推 prod-start/<版本> 认领并打印 `handoff <版本> <提交>`（退出码 0），
+#                                 推 prod-start/<版本> 认领并打印 `handoff <版本> <提交>`（退出码 0），
 #                                 由 workflow 签名认领，面板机拉取。不用交 3，等别的升级 4（卡住超过 90 分钟时
-#                                 打印「卡住：<版本>」），夜里留到早上 5。发布冻结着（这一版最新的 freeze/<版本>-<冻结号> 没有同一冻结号的 unfreeze/）而这一版含被冻结的
+#                                 打印「卡住：<版本>」）。发布冻结着（这一版最新的 freeze/<版本>-<冻结号> 没有同一冻结号的 unfreeze/）而这一版含被冻结的
 #                                 那一版时不交（3）。
 #   release.sh claim <版本> <线程> [--takeover]  升级线程开工第一步：推 prod-claim/<版本>-<n> 认领（退出码 0）；已有人认领 4，
 #                                 已有结果标签 3。接手线程带 --takeover 再认领一次；同一线程重复认领同一版幂等成功。
-#   release.sh wait <版本> <线程> <原因> <恢复时刻>  认领者正常等待（夜里、守护期、等变更释放）时推 prod-wait/<版本>-<n>，
+#   release.sh wait <版本> <线程> <原因> <恢复时刻>  认领者正常等待（守护期、等变更释放）时推 prod-wait/<版本>-<n>，
 #                                 release-watch 与接手在恢复时刻加 30 分钟之前不当卡住。
 #   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
 #                                 升级生产前的摘要（旧版本取 prod-ops 的 deploy.sh status），最后一行「迁移升级：」说带迁移的版本
@@ -57,16 +56,11 @@ die() { echo "release: $*" >&2; exit 1; }
 # 没有新东西可发：退出码 3，与出错（1）分开，定时任务据此只回一行
 idle() { echo "release: $*" >&2; exit 3; }
 
-# 夜里（北京时间，用户 2026-12-11 定）：照常出 Release、照常升级生产、照常按分档守护，只有回滚会退迁移、退不干净的
-# 留到 08:00 以后：走 install、带不在事务里的迁移、带迁移而发布包的回滚兼容检查没验证过生产那一版（「直接升，回滚要退迁移」）。
-# 判定只由这里机械地做（plan、ship、night、handoff），不靠 agent 临场判断：
-#   NIGHT_SHIP_FROM     这以后不 ship 这种版本（出包十来分钟，赶在 NIGHT_UPGRADE_FROM 之前交升级）
-#   NIGHT_UPGRADE_FROM  这以后不开始升这种版本（观察窗口加满守 25 分钟在 23:00 前结束）
-NIGHT_SHIP_FROM=$((21 * 60 + 15))
-NIGHT_UPGRADE_FROM=$((22 * 60))
-NIGHT_UNTIL=$((8 * 60))
-#   NIGHT_QUIET_FROM    这以后到 08:00 顺利上线不 notify_user，只在出事时发（quiet 子命令）
+# 面板发版与升级不分白天夜里（xiaobai 2026-12-18 定，取代 12-11 的「夜里照常发，三种情况留到 08:00」）：通过检查就出包、
+# 交升级、升级，走 install、带不在事务里的迁移、回滚要退迁移的也一样。夜里只剩一条：
+#   NIGHT_QUIET_FROM 到 NIGHT_UNTIL（北京时间）顺利上线不 notify_user，只在出事时发（quiet 子命令）
 NIGHT_QUIET_FROM=$((23 * 60))
+NIGHT_UNTIL=$((8 * 60))
 # PANDORA_RELEASE_BJ_TIME=HH:MM 只给测试固定钟点
 bj_minutes() {
   local hm="${PANDORA_RELEASE_BJ_TIME:-}"
@@ -168,7 +162,7 @@ summary() {
 migration_verdict() {
   local old="$1" new="$2" tmp f from="" next=""
   [ -n "$MIGS" ] || return 0
-  f="$(notx_migrations "refs/tags/${new}" unregistered | head -n 1)"
+  f="$(notx_migrations "refs/tags/${new}" | head -n 1)"
   if [ -n "$f" ]; then
     echo "迁移升级：不上线（${f} 不在一个事务里或读不到，也没有在 panel/db/NOTX-VERIFIED 登记专项验证，中途失败会留下一半、自动回滚退不干净；在开发项目补登记与验证用例再发，不改已发布的迁移）"; return 0
   fi
@@ -193,9 +187,8 @@ migration_verdict() {
   echo "迁移升级：直接升，回滚要退迁移（回滚兼容检查没过、没结论或登记了要退库：就绪前失败可自动退迁移，就绪后需要退迁移则交运维）"
 }
 
-# summary 算出的新迁移（$MIGS）里不在一个事务里、或在 <提交或标签> 上读不到的，每行一个。第二个参数 unregistered 时
-# 只打印没有在那个提交的 panel/db/NOTX-VERIFIED 登记专项验证（文件名与 sha256 都对上）的：登记过的由 CI 的
-# migrations-notx.sh 核过有验证用例，白天照常升（夜里仍留到 08:00，night_hold_ship、night_check 看全部）
+# summary 算出的新迁移（$MIGS）里不在一个事务里、或在 <提交或标签> 上读不到，又没有在那个提交的 panel/db/NOTX-VERIFIED
+# 登记专项验证（文件名与 sha256 都对上）的，每行一个：登记过的由 CI 的 migrations-notx.sh 核过有验证用例，照常升
 notx_migrations() {
   local ref="$1" f sql reg sum
   [ -n "$MIGS" ] || return 0
@@ -203,50 +196,12 @@ notx_migrations() {
   while read -r f; do
     sql="$(git show "${ref}:panel/db/migrations/${f}" 2>/dev/null)" || sql=""
     [[ -z "$sql" || "$sql" != *"+goose Up"* || "$sql" == *"goose NO TRANSACTION"* ]] || continue
-    if [ "${2:-}" = unregistered ] && [ -n "$sql" ]; then
+    if [ -n "$sql" ]; then
       sum="$(git show "${ref}:panel/db/migrations/${f}" | sha256sum | awk '{print $1}')"
       awk -v f="$f" -v s="$sum" '$1 == f && $2 == s { ok = 1 } END { exit !ok }' <<<"$reg" && continue
     fi
     printf '%s\n' "$f"
   done <<<"$MIGS"
-}
-
-# ship 之前（还没有发布包、回滚兼容检查还没结论）夜里就能判的：要走 install、带不在事务里的迁移。
-# 是就打印原因、返回 0（这一版留到 08:00 以后再 ship）；带普通迁移的照常 ship，出包后由 night_check 按回滚兼容结论判要不要升
-night_hold_ship() { # <基准提交> <提交>
-  local notx
-  in_night "$NIGHT_SHIP_FROM" || return 1
-  summary "$1" "$2" >/dev/null
-  notx="$(notx_migrations "$2" | paste -sd, -)"
-  if [ -n "$INSTALL" ]; then echo "要走 install（回滚要装回上一版、可能退迁移）"; return 0; fi
-  if [ -n "$notx" ]; then echo "带不在事务里的迁移 ${notx}（中途失败退不干净，不上线）"; return 0; fi
-  return 1
-}
-
-# 夜里能不能开始把生产从 <旧版本> 升到 <新版本>（都是已发布的 Release）。能升返回 0，留到 08:00 以后返回 5；都打印一行「夜间：…」。
-# 夜里能升的只有：没有新迁移且不走 install，或「迁移升级」是「直接升，只换程序回滚」（回滚兼容检查验证过生产那一版）。
-# 只判传进来的这个目标：「按顺序先升 <中间版>」不能直接升 <新版本>（handoff 先选出中间版再来问）。
-# 读不出来（标签不在、git 出错）一律不放行：读失败不能当成「没有新迁移」
-night_check() {
-  local old="$1" new="$2" oc nc out v
-  if ! in_night "$NIGHT_UPGRADE_FROM"; then echo "夜间：白天，照常升"; return 0; fi
-  [ -n "$old" ] || { echo "夜间：不升，留到 08:00 以后（不知道生产现在是哪一版，判不了回滚会不会退迁移）"; return 5; }
-  oc="$(git rev-parse -q --verify "refs/tags/${old}^{commit}")" && nc="$(git rev-parse -q --verify "refs/tags/${new}^{commit}")" \
-    && git merge-base --is-ancestor "$oc" "$nc" \
-    || { echo "夜间：不升，留到 08:00 以后（读不到 ${old}、${new} 的标签或 ${new} 不在 ${old} 之后，判不了）"; return 5; }
-  [ -n "$repo" ] || init_repo
-  out="$(mktemp)"
-  # 不进子 shell：migration_verdict 要用 summary 设的 MIGS、INSTALL
-  { summary "$oc" "$nc"; migration_verdict "$old" "$new"; } >"$out" 2>&1 || { rm -f -- "$out"; echo "夜间：不升，留到 08:00 以后（出摘要失败）"; return 5; }
-  v="$(tail -n 1 "$out")"
-  rm -f -- "$out"
-  if [ -n "$INSTALL" ]; then echo "夜间：不升，留到 08:00 以后（${new} 要走 install）"; return 5; fi
-  if [ -z "$MIGS" ]; then echo "夜间：可以升（${old} → ${new} 没有新迁移，回滚只换程序）"; return 0; fi
-  if [[ "$v" != 迁移升级：不上线* ]] && [ -n "$(notx_migrations "refs/tags/${new}")" ]; then echo "夜间：不升，留到 08:00 以后（带不在事务里的迁移）"; return 5; fi
-  case "$v" in
-    迁移升级：直接升，只换程序回滚*) echo "夜间：可以升（${v#迁移升级：}）"; return 0 ;;
-    *) echo "夜间：不升，留到 08:00 以后（${v#迁移升级：}）"; return 5 ;;
-  esac
 }
 
 # origin 上指向 <提交> 的 v* 标签（附注标签按它指向的提交算），每行一个
@@ -369,11 +324,6 @@ plan() {
   echo "版本：${version}（上一个 Release ${base_tag}）"
   echo "提交：${sha:0:9} $(git log -1 --format=%s "$sha")，dev 的 CI 与 ARM64 覆盖已过绿灯闸"
   summary "$base" "$sha"
-  local night
-  if night="$(night_hold_ship "$base" "$sha")"; then
-    echo "release: 夜里不发这一版，留到北京时间 08:00 以后：${night}" >&2
-    exit 5
-  fi
   local dbip floor
   dbip="$(git show "${sha}:panel/deploy/update-geoip.sh" | sed -nE "s/^DBIP_MONTH='?([0-9]{4}-[0-9]{2})'?.*/\1/p")"
   floor="$(date -u -d "$(date -u +%Y-%m-01) -1 month" +%Y-%m)"
@@ -410,11 +360,6 @@ ship() {
   if [ "$rc" = 0 ]; then
     echo "release: 已排队：${busy}，不推 ${version}" >&2
     exit 4
-  fi
-  local night
-  if night="$(night_hold_ship "$(git rev-parse --verify "refs/tags/${base_tag}^{commit}")" "$sha")"; then
-    echo "release: 夜里不发这一版，留到北京时间 08:00 以后：${night}；不推 ${version}" >&2
-    exit 5
   fi
   if git rev-parse -q --verify "refs/tags/${version}" >/dev/null; then
     [ "$(git rev-parse "refs/tags/${version}^{commit}")" = "$sha" ] || die "本地标签 ${version} 指向别的提交，先 git tag -d ${version}"
@@ -471,7 +416,6 @@ production_base() {
 #                                                          「重交：<版本> <提交>」，workflow 补签尚未认领的版本
 #   含上一次失败的提交、又比失败标签早推（失败那一版守护期里出的包）→ 打 prod-failed/<版本>「含 <失败版>，没修，跳过」，3
 #   「迁移升级」说按顺序先升 <中间版>                       → 交中间版
-#   夜里不能升（night_check）                               → 5，08:00 以后的那次运行再交
 # 能交就推 prod-start/<版本>（附注，说明写 HANDOFF_BY；推不上说明别的运行刚交了，4），打印摘要与最后一行 `handoff <版本> <提交>`
 handoff() {
   fetch
@@ -523,11 +467,7 @@ handoff() {
   verdict="$(tail -n 1 "$out")"
   target="$tag"
   if [[ "$verdict" == 迁移升级：按顺序先升\ * ]]; then target="${verdict#迁移升级：按顺序先升 }"; target="${target%%（*}"; fi
-  local rc=0
-  night_check "$base" "$target" >>"$out" || rc=$?
   cat -- "$out"; rm -f -- "$out"
-  [ "$rc" != 5 ] || { echo "release: 夜里不交 ${target}，留到北京时间 08:00 以后" >&2; exit 5; }
-  [ "$rc" = 0 ] || die "判不了夜里能不能升 ${target}"
   git tag -a "prod-start/${target}" -m "已交给升级：${HANDOFF_BY:-release.sh handoff}" "refs/tags/${target}^{commit}"
   if ! git push --quiet origin "refs/tags/prod-start/${target}"; then
     git tag -d "prod-start/${target}" >/dev/null 2>&1 || true
@@ -1060,7 +1000,7 @@ delivery() {
   push_record "$tag" "$c" "$tag"
 }
 
-# night 与 quiet 不连 GitHub 也能答（deploy.sh 每次升级都问；night 要读发布包时自己取仓库名）
+# night 与 quiet 不连 GitHub 也能答
 case "${1:-}" in night | quiet | production-base | production-binary-base) ;; *) init_repo ;; esac
 case "${1:-}" in
   production-base) production_base ;;
@@ -1079,9 +1019,9 @@ case "${1:-}" in
     [ -n "$v" ] || idle "origin 上没有指向 ${2} 的 v* 标签"
     printf '%s\n' "$v" ;;
   night)
-    [ $# -eq 3 ] || die "用法：release.sh night <生产当前版本> <要升级到的版本>"
-    in_night "$NIGHT_UPGRADE_FROM" && [ -n "$2" ] && fetch
-    rc=0; night_check "$2" "$3" || rc=$?; exit "$rc" ;;
+    # 过渡：main 上旧的 release-watch.yml 拿它判 unclaimed，读的是 dev 上这一份。夜里不再限制（xiaobai 2026-12-18 定），
+    # 恒定放行；main 换上不调它的 release-watch.yml（下一次 ship）之后删掉这一段
+    echo "夜间：不分白天夜里，照常升" ;;
   quiet) quiet ;;
   handoff) handoff ;;
   claim)
@@ -1140,7 +1080,7 @@ case "${1:-}" in
     f="$(frozen "$c")"; [ -n "$f" ] || idle "$2 没被冻结挡住"
     echo "$f" ;;
   wait)
-    # 升级线程正常等待时记一笔（xiaobai 12-12 定：夜里留到 08:00、守护期、等别的变更释放、计划里的暂停，都不是卡住）：
+    # 升级线程正常等待时记一笔（xiaobai 12-12 定：守护期、等别的变更释放、计划里的暂停，都不是卡住）：
     # prod-wait/<版本>-<n>，说明第一行「等待：<原因>」，后面 until=<epoch> 与 thread=<线程>。只有这一版现在的认领者能记，
     # 最多记 24 小时以后。release-watch 与 claim --takeover 在 until 加 30 分钟之前都不把它当卡住
     [ $# -eq 5 ] || die "用法：release.sh wait <版本> <线程> <原因> <恢复时刻（date -d 认得的，如 08:05、+25 minutes）>"

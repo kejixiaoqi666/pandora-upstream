@@ -8,10 +8,7 @@
 # 还有 8：带了 PANDORA_UPGRADE_EXPECT_FROM / PANDORA_UPGRADE_EXPECT_SUMS（prod-upgrade.sh apply 锁定的计划）而面板机上持锁核对时
 # 对不上（生产版本或发布包变了），什么都没动（upgrade.sh 的 expect_plan）。
 # 12：停止部署中（dev 上 .github/auto-release.env 有 DEPLOY_PAUSED=1），upgrade、install 新版本什么都没动；回滚照做。
-# 再多一个 6：夜里不升（用户 2026-12-11 定）。upgrade、install 起单元之前先问 release skill 的 `release.sh night <生产版本> <版本>`：
-# 北京时间 22:00 到 08:00 只 upgrade 回滚只换程序的版本（没有新迁移、或回滚兼容检查验证过生产那一版），带不在事务里
-# 的迁移、回滚要退迁移的退出码 6、什么都没动，留到 08:00 以后；install 只许回到比生产旧的版本（回滚），新版本一律 6。没有放行开关
-# （12-12 定：绕过夜间判定没有放行入口）。
+# 不分白天夜里（xiaobai 2026-12-18 定，取代 12-11 的夜里退出码 6）：upgrade、install 随时照做。
 #
 #   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
 #   deploy.sh wait <单元名>              续接断线或旧版退出码 5 留下的单元，按最终结论退出。不给单元名
@@ -237,8 +234,6 @@ if [ "$1" = fault ]; then
   set -- fault "$2"
 fi
 
-# 夜里能不能升：先不问生产版本（白天直接放行，不多连一次）；不放行再取生产版本重问。
-# install 夜里只许回到比生产旧的版本（回滚）：install 失败的回滚要退迁移，不能套用 upgrade「只换程序回滚」的结论
 if [ "$1" = upgrade ] || [ "$1" = install ]; then
   [[ "${2:-}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 版本号不合规：${2:-}" >&2; exit 64; }
   # 冻结中：有放行证据就把冻结号交给面板机（它持锁后自己再判；没有证据就由它拒绝、退 11）
@@ -256,22 +251,6 @@ if [ "$1" = upgrade ] || [ "$1" = install ]; then
       echo "deploy: 取不到 origin/dev 的 .github/auto-release.env，判不了是不是停止部署，什么都没动（忙，过一会儿再跑）" >&2; exit 4
     else
       echo "deploy: 停止部署中（dev 上 .github/auto-release.env 有 DEPLOY_PAUSED=1），不升 $2，什么都没动；删掉那一行才恢复（回滚照做）" >&2; exit 12
-    fi
-  fi
-  night() { bash "$repo/.agents/skills/release/release.sh" night "$1" "$2"; }
-  nrc=0; night '' "$2" >/dev/null 2>&1 || nrc=$?
-  if [ "$nrc" != 0 ]; then
-    cur="$(ssh prod "bash $tool/upgrade.sh status" 2>/dev/null | sed -n 's/^程序：\(v[^(]*\)(.*/\1/p' | head -n 1)" || cur=""
-    if [ "$1" = install ]; then
-      if [ -n "$cur" ] && [ "$cur" != "$2" ] && [ "$(printf '%s\n%s\n' "$cur" "$2" | sort -V | head -n 1)" = "$2" ]; then
-        echo "deploy: install $2 比生产的 $cur 旧，是回滚，夜里照做"
-      else
-        echo "deploy: 夜里不 install 新版本 $2（生产 ${cur:-读不出}；install 出事要退迁移），留到北京时间 08:00 以后；什么都没动" >&2; exit 6
-      fi
-    else
-      nrc=0; night "$cur" "$2" || nrc=$?
-      [ "$nrc" != 5 ] || { echo "deploy: 夜里不升 $2（见上一行），留到北京时间 08:00 以后；什么都没动" >&2; exit 6; }
-      [ "$nrc" = 0 ] || { echo "deploy: 判不了夜里能不能升 $2（release.sh night 退出码 $nrc），什么都没动" >&2; exit 1; }
     fi
   fi
 fi

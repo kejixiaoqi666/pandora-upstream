@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # deploy.sh 的契约用例：假 ssh 把远端命令在本机的假面板机上跑（假 systemd-run、systemctl、journalctl），不连生产。
 # upgrade、install、rollback、wait 只认对应单元的最终结果，日志中旧的守护期提示不能提前结束。
-# 夜里只升回滚只换程序的版本（判据在 release.sh night，那边有用例），这里只测 deploy.sh 照它的结论退出码 6、不起单元。
-# DEPLOY_SH=<别的版本的 deploy.sh> 拿它对照跑（2026-12-10 之前的版本在 a、b、c、d 上红，不带 push-tool.sh 的在 j、k 上红，12-11 之前的在 n 上红）。
+# 不分白天夜里（xiaobai 2026-12-18 定）：夜里照常起单元。
+# DEPLOY_SH=<别的版本的 deploy.sh> 拿它对照跑（2026-12-10 之前的版本在 a、b、c、d 上红，不带 push-tool.sh 的在 j、k 上红，12-11 之前的在 n 上红，12-18 之前的也在 n 上红）。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 DS="${DEPLOY_SH:-$HERE/deploy.sh}"
@@ -24,8 +24,7 @@ cleanup() {
 trap cleanup EXIT
 FAILED=0
 mkdir -p "$W/bin" "$W/units" "$W/home"
-# 钟点固定在北京时间中午（release.sh night 的 PANDORA_RELEASE_BJ_TIME），夜里的用例自己改
-export FAKE_DIR="$W" HOME="$W/home" PANDORA_RELEASE_BJ_TIME=12:00 PANDORA_DEPLOY_PAUSE_ENV="$W/auto-release.env"
+export FAKE_DIR="$W" HOME="$W/home" PANDORA_DEPLOY_PAUSE_ENV="$W/auto-release.env"
 : >"$W/auto-release.env"
 
 # 假 ssh：远端命令交给 bash 在本机跑（PATH 里是下面的假命令），面板机的 /var/lib/pandora-upgrade 换成 $FAKE_DIR/remote；
@@ -170,14 +169,11 @@ ux="$(last_unit)"; printf 'unit=pandora-upgrade-other\nresult=ok\n' >"$W/remote/
 rm -f "$W/remote/results/$ux"
 run 1 'o 结果记录不是这个单元的：不认' wait "$ux"
 
-# n 夜里（用户 2026-12-11 定）：生产版本读不出来时判不了回滚会不会退迁移，不升，退出码 6、不起单元；PANDORA_UPGRADE_NIGHT_OK 已不放行（12-12 定：绕过安全检查没有放行入口）
+# n 不分白天夜里（xiaobai 2026-12-18 定，12-11 起夜里这里退 6、不起单元）：北京时间 23:30 照常升，生产版本读不出来也不挡
 tick; scen '1|[t] 结论：成功' 'END|1'
 before="$(ls "$W/units" | wc -l)"
-PANDORA_RELEASE_BJ_TIME=23:30 run 6 'n 夜里判不了：不升' upgrade v9
-if [ "$(ls "$W/units" | wc -l)" = "$before" ] && grep -q '夜里不升 v9' "$W/out"; then echo "PASS n：没起单元"
-else echo "FAIL n：起了单元或没说清：$(tail -n 2 "$W/out" | tr '\n' ' ')"; FAILED=1; fi
-PANDORA_RELEASE_BJ_TIME=23:30 run 6 'n 夜里 install 新版本：不装' install v9
-PANDORA_RELEASE_BJ_TIME=23:30 PANDORA_UPGRADE_NIGHT_OK=1 run 6 'n 夜里带放行开关也不升' upgrade v9
+PANDORA_RELEASE_BJ_TIME=23:30 run 0 'n 夜里照常升' upgrade v9
+[ "$(ls "$W/units" | wc -l)" -gt "$before" ] && echo "PASS n：起了单元" || { echo "FAIL n：没起单元：$(tail -n 2 "$W/out" | tr '\n' ' ')"; FAILED=1; }
 
 # n2 停止部署（三档暂停的第二档，dev 上 DEPLOY_PAUSED=1）：upgrade、install 新版本退 12、不起单元；paused 打两档；读不到退 4
 printf 'AUTO_RELEASE=on\nDEPLOY_PAUSED=1\n' >"$W/auto-release.env"

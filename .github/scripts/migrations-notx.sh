@@ -8,7 +8,7 @@
 # 有一行「<文件名> <sha256> <Go 测试名>」：sha256 与文件逐字节对上（改了就要重新验证、重新登记），测试名是
 # panel/db/migrations/*_test.go 里的一个 func Test…（panel-newstack 的 go test 真跑它，证明中断后重跑 Up 能完成、可重复执行、
 # 上一个 Release 的程序跑得了，写法见 new-migration skill「不在事务里的迁移」）。登记表里的文件不在了或不是这种迁移，也判红。
-# release.sh 的 migration_verdict 按同一张表判：登记过的照常升（夜里仍留到 08:00），没登记的「迁移升级：不上线」。
+# release.sh 的 migration_verdict 按同一张表判：登记过的照常升，没登记的「迁移升级：不上线」。
 # 已发布的这种迁移：不改它，在之后的提交里补验证用例与登记，下一版就能升。
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"

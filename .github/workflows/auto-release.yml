@@ -1,7 +1,8 @@
 name: Auto release
 
 # 自动发版（用户 2026-12-11 定，仿 Amp「CI 绿了流水线就发」，release skill「自动发版」）：dev 上的 CI 跑完、Release 跑完、
-# 每 30 分钟，或手动触发时，照 release.sh 的全部规则（绿灯闸、一次一版在路上、夜里的判定、只改说明不出版本）跑一次：
+# 每 30 分钟，或手动触发时，照 release.sh 的全部规则（绿灯闸、一次一版在路上、只改说明不出版本）跑一次：
+# 面板不分白天夜里（xiaobai 2026-12-18 定），release.sh 不再有「夜里留到早上」的退出码。
 #   plan → 有可发的就 ship（main 快进与 v* 标签，用 GitHub App 的短期令牌推：GITHUB_TOKEN 推不了含 workflow 改动的 main，
 #   它推的标签也触发不了 release.yml）→ handoff → 签名认领，机器拉取。回执完成时重算队列。
 # 开关是 dev 上的 .github/auto-release.env（AUTO_RELEASE=on）；关着时什么都不做，照旧由 agent 开发版运行。
@@ -26,7 +27,7 @@ on:
       - Release
     types: [completed]
   schedule:
-    # 兜底：事件丢了、夜里留到 08:00 的版本、出包后交接没送到的（重交）。GitHub 对这个仓库的 schedule 越拖越晚、
+    # 兜底：事件丢了、出包后交接没送到的（重交）。GitHub 对这个仓库的 schedule 越拖越晚、
     # 这条一次都没落下来，真正的 30 分钟时钟是探测站的 workflow_dispatch（tools/watch 的 WATCH_DISPATCH_TOKEN）；这里留着，落下来也无害
     - cron: "7,37 * * * *"
   # Panel receipt 新写入 prod/ 后也走这里，重读 dev 开关、重新 plan。
@@ -127,7 +128,6 @@ jobs:
             0) ;;
             3) echo "plan：没有新东西可发" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
             4) echo "排队：$(tail -n 1 <<<"$out")，回执完成后重新检查" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
-            5) echo "plan：夜里不发这一版，留到北京时间 08:00 以后" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
             # CI 红了由推它的改动线程修（verify skill），这里只记一笔，不把每次运行都弄红
             *) echo "::warning::release.sh plan 退出码 $rc：$(tail -n 1 <<<"$out")"
                echo "plan 退出码 $rc：$(tail -n 1 <<<"$out")" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
@@ -139,7 +139,7 @@ jobs:
           case "$rc" in
             0) pushed="$(sed -n 's/^version //p' <<<"$out")"
                echo "已发：main → ${sha:0:9}，标签 ${pushed}（release.yml 出完包后再交升级）" >> "$GITHUB_STEP_SUMMARY" ;;
-            4|5) echo "ship 退出码 $rc：$(tail -n 1 <<<"$out")" >> "$GITHUB_STEP_SUMMARY" ;;
+            4) echo "ship 退出码 $rc：$(tail -n 1 <<<"$out")" >> "$GITHUB_STEP_SUMMARY" ;;
             *) echo "::error::release.sh ship 退出码 $rc"; exit 1 ;;
           esac
       - name: release.sh handoff
@@ -161,7 +161,7 @@ jobs:
           case "$rc:$last" in
             0:handoff\ *) read -r _ version sha <<<"$last" ;;
             4:重交：*) read -r version sha <<<"${last#重交：}" ;;
-            3:*|4:*|5:*) echo "handoff 退出码 $rc：$last" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+            3:*|4:*) echo "handoff 退出码 $rc：$last" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
             *) echo "::error::release.sh handoff 退出码 $rc：$last"; exit 1 ;;
           esac
           [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::handoff 的输出不对：$last"; exit 1; }
