@@ -417,6 +417,8 @@ type OpsSubscriptions interface {
 	UserIDsByTraffic(ctx context.Context, f TrafficFilter) ([]uuid.UUID, error)
 	// TrafficUsed 批量取用户当前订阅主流量配额行的已用字节；没有订阅或没有流量配额行的不在结果里（按流量排序用）。
 	TrafficUsed(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]int64, error)
+	// OnlineDevices 批量取用户名下生效订阅（不含分销）的在线设备数之和；没有在线设备的不在结果里（按在线设备排序用）。
+	OnlineDevices(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]int, error)
 	// TrialUserIDs 是领过注册试用的全部用户 id（后台用户列表的「领过试用」筛选）。
 	TrialUserIDs(ctx context.Context) ([]uuid.UUID, error)
 	// CurrentSubs 批量取用户的当前订阅；没有订阅的用户不在结果里。

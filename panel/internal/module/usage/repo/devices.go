@@ -4,6 +4,7 @@ package repo
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -90,6 +91,8 @@ HAVING count(DISTINCT ip_hash) > ?`, since, minCount).Scan(&rows).Error
 }
 
 // DeviceCounts 返回给定订阅在窗口内的跨节点去重设备数（排除自家出口与共用中转 IP）；没有在线记录的订阅不在结果里。subIDs 为空不查库。
+// 订阅 id 作为一个 uuid 数组参数传（= ANY），不用 IN ?：GORM 把 IN ? 展开成逐个参数，后台按在线设备排序一次会交上万用户的全部订阅，
+// 超过 PG 单条语句 65535 个参数会直接报错。
 func (r *Repo) DeviceCounts(ctx context.Context, subIDs []uuid.UUID, since time.Time) (map[uuid.UUID]int, error) {
 	out := make(map[uuid.UUID]int)
 	if len(subIDs) == 0 {
@@ -99,9 +102,9 @@ func (r *Repo) DeviceCounts(ctx context.Context, subIDs []uuid.UUID, since time.
 	err := r.d.Conn(ctx).Raw(`
 SELECT subscription_id, count(DISTINCT ip_hash) AS online
   FROM node_alive_ips
- WHERE subscription_id IN ? AND last_seen_at > ?
+ WHERE subscription_id = ANY(CAST(? AS uuid[])) AND last_seen_at > ?
    AND source_kind NOT IN ('own', 'relay')
- GROUP BY subscription_id`, subIDs, since).Scan(&rows).Error
+ GROUP BY subscription_id`, uuidArray(subIDs), since).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -109,4 +112,19 @@ SELECT subscription_id, count(DISTINCT ip_hash) AS online
 		out[row.SubscriptionID] = row.Online
 	}
 	return out, nil
+}
+
+// uuidArray 把 uuid 切片编成 PostgreSQL uuid 数组字面量（一个参数）。
+func uuidArray(ids []uuid.UUID) string {
+	var b strings.Builder
+	b.Grow(2 + 37*len(ids))
+	b.WriteByte('{')
+	for i, id := range ids {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(id.String())
+	}
+	b.WriteByte('}')
+	return b.String()
 }

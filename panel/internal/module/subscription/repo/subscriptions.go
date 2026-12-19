@@ -61,6 +61,23 @@ func (r *Repo) SubscriptionsByUsers(ctx context.Context, userIDs []uuid.UUID) ([
 	return out, mapErr(err)
 }
 
+// UserSubRef 是一份订阅与它的主人。
+type UserSubRef struct {
+	ID     uuid.UUID `gorm:"column:id"`
+	UserID uuid.UUID `gorm:"column:user_id"`
+}
+
+// ActiveSubsByUsers 批量取一组用户自己用的（不含分销）、status 为 active 的订阅 id。
+func (r *Repo) ActiveSubsByUsers(ctx context.Context, userIDs []uuid.UUID) ([]UserSubRef, error) {
+	if len(userIDs) == 0 {
+		return []UserSubRef{}, nil
+	}
+	var out []UserSubRef
+	err := r.d.Conn(ctx).Raw(`SELECT id, user_id FROM subscriptions WHERE user_id = ANY(?) AND status = 'active' AND NOT reseller`,
+		uuidArray(userIDs)).Scan(&out).Error
+	return out, mapErr(err)
+}
+
 // SubscriptionsByUserPlan 读一个用户在某个套餐下自己用的订阅（不含分销订阅），创建时间倒序。
 func (r *Repo) SubscriptionsByUserPlan(ctx context.Context, userID, planID uuid.UUID) ([]model.Subscription, error) {
 	var out []model.Subscription

@@ -176,6 +176,8 @@ const (
 	SortInvitees  = "invitees"
 	SortTraffic   = "traffic"
 	SortPaid      = "paid"
+	// SortOnline 是名下生效订阅（不含分销）的在线设备数之和，找共享账号用
+	SortOnline = "online"
 )
 
 // UserSort 是用户列表的排序：Key 空按注册时间；Desc 为 true 从大到小（注册时间即新的在前）。

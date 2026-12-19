@@ -35,6 +35,8 @@ type fakeOpsSubs struct {
 	trafficIDs  []uuid.UUID
 	lastTraffic TrafficFilter
 	trafficUsed map[uuid.UUID]int64
+	online      map[uuid.UUID]int
+	onlineErr   error
 	holdings    map[uuid.UUID]PurgeHoldings
 	tokenOwners map[string]uuid.UUID
 	tokenCalls  []string
@@ -67,6 +69,19 @@ func (f *fakeOpsSubs) TrafficUsed(_ context.Context, ids []uuid.UUID) (map[uuid.
 	out := make(map[uuid.UUID]int64)
 	for _, id := range ids {
 		if n, ok := f.trafficUsed[id]; ok {
+			out[id] = n
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeOpsSubs) OnlineDevices(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error) {
+	if f.onlineErr != nil {
+		return nil, f.onlineErr
+	}
+	out := make(map[uuid.UUID]int)
+	for _, id := range ids {
+		if n, ok := f.online[id]; ok {
 			out[id] = n
 		}
 	}

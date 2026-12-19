@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -129,5 +130,44 @@ func TestSubscriptionsByIDsPG(t *testing.T) {
 	}
 	if sub.UserID != a.UserID || sub.PlanID != a.PlanID || sub.PlanVersionID != a.PlanVersionID {
 		t.Fatalf("字段: %+v vs %+v", sub, a)
+	}
+}
+
+// 后台按在线设备排序的取值：名下生效订阅的设备数相加；过期的、分销的订阅不问、不算；计数读失败照实报错；没装配在线计数时全部按没有。
+func TestOpsOnlineDevicesPG(t *testing.T) {
+	e := newEnv(t)
+	ctx := e.txCtx()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	plan, ver := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(1000)})
+
+	if got, err := e.svc.OnlineDevices(ctx, []uuid.UUID{uuid.New()}); err != nil || len(got) != 0 {
+		t.Fatalf("没装配在线计数应返回空：%v %v", got, err)
+	}
+
+	a, b, c := newUser(t, e, ctx), newUser(t, e, ctx), newUser(t, e, ctx)
+	a1 := provision(t, e, ctx, a, plan, ver, "A1")
+	a2 := provision(t, e, ctx, a, plan, ver, "A2")
+	aRes := provision(t, e, ctx, a, plan, ver, "A-分销")
+	e.exec(t, ctx, `UPDATE subscriptions SET reseller = true WHERE id = ?`, aRes.ID)
+	bOld := provision(t, e, ctx, b, plan, ver, "B-旧")
+	expireSetPeriod(t, e, ctx, bOld.ID, StatusExpired, now.Add(-48*time.Hour))
+	// c 没有订阅
+
+	fo := &fakeOnline{counts: map[uuid.UUID]int{a1.ID: 3, a2.ID: 4, aRes.ID: 50, bOld.ID: 9}}
+	e.svc.UseOnlineDeviceCounter(fo)
+	got, err := e.svc.OnlineDevices(ctx, []uuid.UUID{a, b, c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[a] != 7 || len(got) != 1 {
+		t.Fatalf("应只有 a，两份自用生效订阅 3+4=7；得到 %v", got)
+	}
+	if fo.calls != 1 || len(fo.got) != 2 {
+		t.Fatalf("应一次只问 a 的两份自用生效订阅：调用 %d 次，问了 %v", fo.calls, fo.got)
+	}
+
+	fo.err = errors.New("在线计数读失败")
+	if _, err := e.svc.OnlineDevices(ctx, []uuid.UUID{a}); err == nil {
+		t.Fatal("在线计数读失败应照实返回错误，不能当成全部为 0")
 	}
 }

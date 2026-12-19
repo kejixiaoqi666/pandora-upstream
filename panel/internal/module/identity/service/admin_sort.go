@@ -20,10 +20,10 @@ func normalizeSort(s UserSort) (UserSort, error) {
 	switch s.Key {
 	case "":
 		return UserSort{Key: SortCreated, Desc: true}, nil
-	case SortCreated, SortLastLogin, SortExpire, SortBalance, SortInvitees, SortTraffic, SortPaid:
+	case SortCreated, SortLastLogin, SortExpire, SortBalance, SortInvitees, SortTraffic, SortPaid, SortOnline:
 		return s, nil
 	}
-	return UserSort{}, errs.Invalid(map[string]string{"sort": "排序只能按注册时间、最近登录、到期时间、余额、邀请人数、已用流量或累计付款"})
+	return UserSort{}, errs.Invalid(map[string]string{"sort": "排序只能按注册时间、最近登录、到期时间、余额、邀请人数、已用流量、累计付款或在线设备"})
 }
 
 // sortsInSQL 报告这个键能不能直接在 users 表上排。
@@ -126,6 +126,18 @@ func (s *Service) orderIDs(ctx context.Context, ids []uuid.UUID, srt UserSort) (
 		}
 		for _, id := range ids {
 			vals[id] = sortVal{ok: true, n: stats[id].Paid} // 没有订单按 0，不算「没有值」
+		}
+	case SortOnline:
+		subs, err := s.needSubs()
+		if err != nil {
+			return nil, err
+		}
+		online, err := subs.OnlineDevices(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			vals[id] = sortVal{ok: true, n: decimal.NewFromInt(int64(online[id]))} // 没有在线设备按 0，不算「没有值」
 		}
 	case SortInvitees:
 		counts, err := s.repo.InviteeCounts(ctx, ids)

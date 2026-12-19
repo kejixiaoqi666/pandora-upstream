@@ -564,6 +564,8 @@ const users_: MockModule = {
         invitees: (u: User) => inviteeCount(u.id),
         traffic: (u: User) => current(u)?.traffic_used ?? null,
         paid: (u: User) => paidOf(u),
+        // 与 Go 的 OnlineDevices 同口径：名下生效订阅的在线设备相加，没有在线的算 0
+        online: (u: User) => u.subs.filter(isLiveSub).reduce((n, s) => n + s.online_devices, 0),
       }[order.key]
       const sorted = sortUsers(hits, sortValue, order.desc)
       const listRow = (u: User) => {

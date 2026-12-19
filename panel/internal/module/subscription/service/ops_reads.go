@@ -240,3 +240,34 @@ func (s *Service) TrafficUsed(ctx context.Context, userIDs []uuid.UUID) (map[uui
 	}
 	return out, nil
 }
+
+// OnlineDevices 实现 identity 的 OpsSubscriptions：批量取用户名下生效订阅（status active、不含分销）的在线设备数之和，
+// 每份是跨节点去重的设备数、窗口与设备限制同一个。没有在线设备的用户不在结果里；在线计数没装配时全部按没有。
+// 在线计数读失败照实返回错误：这是后台列表「按在线设备排序」的取值，吞掉会让列表悄悄退回注册时间排序。
+func (s *Service) OnlineDevices(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	if s.online == nil || len(userIDs) == 0 {
+		return map[uuid.UUID]int{}, nil
+	}
+	refs, err := s.repo.ActiveSubsByUsers(ctx, userIDs)
+	if err != nil {
+		return nil, subErr(err)
+	}
+	if len(refs) == 0 {
+		return map[uuid.UUID]int{}, nil
+	}
+	ids := make([]uuid.UUID, len(refs))
+	for i, r := range refs {
+		ids[i] = r.ID
+	}
+	counts, err := s.online.OnlineDeviceCounts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]int)
+	for _, r := range refs {
+		if n := counts[r.ID]; n > 0 {
+			out[r.UserID] += n
+		}
+	}
+	return out, nil
+}

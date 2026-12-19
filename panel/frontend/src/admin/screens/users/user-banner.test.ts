@@ -73,6 +73,11 @@ describe('userBanner', () => {
     expect(b.body).toContain('流量')
   })
 
+  it('横幅与订阅页签同一个称呼：同款没备注的带编号，有备注名的写备注名', () => {
+    expect(userBanner(user({}, [sub({ ordinal: 2 })]), NOW).body).toContain('「月付100G (2)」')
+    expect(userBanner(user({}, [sub({ current_period_end: days(3), label: '公司' })]), NOW).body).toBe('「公司」月付100G到期后订阅连接会停止。')
+  })
+
   it('优先级：停用压过过期，过期压过快到期', () => {
     expect(userBanner(user({ status: 'banned' }, [sub({ status: 'expired', current_period_end: days(-1) })]), NOW).title).toBe('账号已封禁')
     expect(userBanner(user({}, [sub({ status: 'expired', current_period_end: days(-1), quotas: quota(99 * GiB) })]), NOW).title).toBe('套餐已过期')

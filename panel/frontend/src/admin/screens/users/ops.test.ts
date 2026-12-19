@@ -3,6 +3,7 @@ import { localDate } from '../../../core/format'
 import { banSkippedText, hasAnyFilter } from './BulkBanForm'
 import { filterParam } from './user-filter'
 import { jobFilename, jobFinished, jobPercent, jobResultView } from './jobs'
+import { numberUnnamed } from './schemas'
 import { bulkPreviewSchema, devicesSchema, generationJobSchema, resetDoneSchema, trafficGrantedSchema, userGroupsSchema, type OnlineDevice } from './queries'
 import {
   assignableGroups,
@@ -191,6 +192,15 @@ describe('选填原因', () => {
     expect(subName({ label: null, plan_name: '标准版' })).toBe('标准版')
     expect(subName({ label: '妈妈的 iPad', plan_name: '标准版' })).toBe('「妈妈的 iPad」标准版')
     expect(subLabel({ label: '妈妈的 iPad', plan_name: '标准版', plan_version: 2, status: 'active' })).toBe('「妈妈的 iPad」标准版 · v2 · 生效中')
+  })
+
+  it('同一套餐没起备注名的多份按创建先后编号：第一份不编号，起了备注名的不占号', () => {
+    // id 是 uuidv7，字典序即创建先后；传入顺序故意打乱（后端按当前订阅优先排）
+    const s = (id: string, plan_id: string, label: string | null = null) => ({ id, plan_id, label, plan_name: plan_id === 'p1' ? '标准版' : '进阶版' })
+    const out = numberUnnamed([s('0193-c', 'p1'), s('0193-a', 'p1'), s('0193-b', 'p1', '妈妈的 iPad'), s('0193-d', 'p2'), s('0193-e', 'p1')])
+    expect(out.map((x) => subName(x))).toEqual(['标准版 (2)', '标准版', '「妈妈的 iPad」标准版', '进阶版', '标准版 (3)'])
+    expect(subLabel({ ...out[0]!, plan_version: 1, status: 'expired' })).toBe('标准版 (2) · v1 · 已过期')
+    expect(numberUnnamed([s('0193-a', 'p1')])[0]).not.toHaveProperty('ordinal')
   })
 
   it('「给这份开单」只对还在用或还能续的订阅有意义', () => {

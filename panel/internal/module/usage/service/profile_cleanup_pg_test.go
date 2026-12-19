@@ -107,6 +107,18 @@ func TestOnlineSourceKindFilteringAndDisconnectFloorPG(t *testing.T) {
 	if counts[f.subA] != 4 || counts[f.subB] != 1 {
 		t.Fatalf("DeviceCounts 应剔除 own/relay：%+v", counts)
 	}
+	// 后台按在线设备排序一次交上万用户的全部订阅：超过 PG 单条语句 65535 个参数也要照常算（展开的 IN ? 会报错）
+	many := []uuid.UUID{f.subA, f.subB}
+	for range 70000 {
+		many = append(many, uuid.New())
+	}
+	counts, err = e.svc.DeviceCounts(ctx, many, since)
+	if err != nil {
+		t.Fatalf("7 万份订阅一起问应照常返回：%v", err)
+	}
+	if len(counts) != 2 || counts[f.subA] != 4 || counts[f.subB] != 1 {
+		t.Fatalf("7 万份订阅一起问的结果应与只问两份相同：%+v", counts)
+	}
 
 	above, err := e.svc.DeviceCountsAbove(ctx, since, 2)
 	if err != nil {
