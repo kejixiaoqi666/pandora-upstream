@@ -2,8 +2,9 @@
 set -euo pipefail
 # 回滚兼容检查跑在哪个程序上：dev 推送（candidate）与正式发版（release）用同一个预测基准（release.sh predicted-base），
 # 凭据按「架构-基准-基准提交」记，后面跟实跑的程序摘要。查询失败不能当成首次部署。
-#   candidate：基准已发布就用发布包里的程序（先核来源证明）；基准还在出包（--pending，连续发版时的基准漂移，2026-12-19）
-#              就用它的 dev 候选程序。候选没有签名，凭据只记它的摘要
+#   candidate：基准已发布就用发布包里的程序（先核来源证明）；基准还在出包或还没打标签（--pending，连续发版时的基准漂移，
+#              2026-12-19）就用它的 dev 候选程序。候选没有签名，凭据只记它的摘要。还没打标签的基准只在本机打一个
+#              轻量标签给检查用（不推送），版本号是候选构建定的、出包时会打的那个
 #   release：  基准必须已发布。核过发布包的来源证明后取程序算摘要，等于凭据里的摘要才复用（候选与发布包是同一个
 #              程序时才成立）；对不上、没有凭据就原地完整验证
 mode=${1:?用法：release-rollback.sh <candidate|release>}
@@ -11,6 +12,15 @@ mode=${1:?用法：release-rollback.sh <candidate|release>}
 pending=""
 if [[ $mode == candidate ]]; then pending=--pending; fi
 base="$(bash .agents/skills/release/release.sh predicted-base HEAD $pending)"
+read -r base base_commit extra <<<"$base"
+[[ -z ${extra:-} ]]
+if [[ -n ${base_commit:-} ]]; then
+  # 只有 --pending 会给出还没打标签的基准；标签已经有了就必须指向同一个提交
+  [[ $mode == candidate && $base =~ ^v[0-9][0-9.]*$ && $base_commit =~ ^[0-9a-f]{40}$ ]]
+  git merge-base --is-ancestor "$base_commit" HEAD^
+  if ! git rev-parse -q --verify "refs/tags/$base" >/dev/null; then git tag "$base" "$base_commit"; fi
+  [[ $(git rev-parse "refs/tags/$base^{commit}") == "$base_commit" ]]
+fi
 if [ -z "$base" ]; then
   logical=$(bash .agents/skills/release/release.sh production-base)
   [[ -z $logical ]] || { echo "::error::生产版 $logical 缺少程序基准"; exit 1; }

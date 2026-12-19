@@ -21,6 +21,7 @@ case "\$1 \$2" in
     cp "$W/pkg/\$t.tar.gz" "\$d/pandora-panel_\${t}_linux_amd64.tar.gz" ;;
   "release view") [ -f "$W/pkg/\$3.tar.gz" ] && echo 1 ;;
   "api repos/test/pandora/releases"*) cat "$W/last-release" ;;
+  "api repos/test/pandora/actions/runs/80/artifacts"*) cat "$W/artifacts" ;;
   "api repos/test/pandora/actions/runs"*) git -C "$W/origin.git" rev-parse dev; echo "\${QUEUE_HEAD:-}" ;;
   "run list") [[ "\$*" != *databaseId* ]] || { echo "1 https://example.test/runs/1"; exit 0; }
     [ "\$(cat "$W/run-status" 2>/dev/null)" != fail ] || exit 1; cat "$W/run-status" 2>/dev/null || true ;;
@@ -185,6 +186,26 @@ echo completed >"$W/run-status"
 got="$(bash "$RS" predicted-base v5 --pending 2>&1)" || got="退出码 $?"
 [ "$got" = v3 ] && echo 'PASS predicted-base --pending 出包跑完没发布的不算' || { echo "FAIL predicted-base --pending 出包跑完：$got"; FAILED=1; }
 rm -f "$W/run-status"
+# --pending：上一个提交还没打标签（它的 CI 还没绿），dev 候选构建已成功，就以它为基准、版本号取候选定的号，打印「<版本> <提交>」
+# （12-19 连推时三版出包都因上一个提交还没标签而对错基准、整套重跑）。候选没成功的不算，往前找
+git checkout -q -b untagged v4
+echo u >panel/u.go; git add -A; git commit -q -m u1; u1=$(git rev-parse HEAD)
+git commit -q --allow-empty -m u2
+mkdir -p .github/scripts
+printf '[[ $1 == %s && -z ${CAND_FAIL:-} ]] || exit 1; [[ $2 == plan ]] && echo v4.5 || { [[ $2 == v4.5 ]] && echo 80; }\n' "$u1" >.github/scripts/panel-candidate.sh
+echo '{"artifacts":[{"name":"candidate-1-amd64","expired":false},{"name":"candidate-1-arm64","expired":false}]}' >"$W/artifacts"
+got="$(bash "$RS" predicted-base HEAD --pending 2>&1)" || got="退出码 $?"
+[ "$got" = "v4.5 $u1" ] && echo 'PASS predicted-base --pending 没打标签、候选已成功的上一个提交算' || { echo "FAIL predicted-base --pending 没打标签的上一个提交：$got"; FAILED=1; }
+got="$(bash "$RS" predicted-base HEAD 2>&1)" || got="退出码 $?"
+[ "$got" = v3 ] && echo 'PASS predicted-base 出包时不认没打标签的提交' || { echo "FAIL predicted-base 出包时没打标签的：$got"; FAILED=1; }
+got="$(CAND_FAIL=1 bash "$RS" predicted-base HEAD --pending 2>&1)" || got="退出码 $?"
+[ "$got" = v3 ] && echo 'PASS predicted-base --pending 候选没成功的不算' || { echo "FAIL predicted-base --pending 候选没成功：$got"; FAILED=1; }
+# 候选成功记录还在、产物已过期（只留 1 天）：下载不到，不算，往前找
+echo '{"artifacts":[{"name":"candidate-1-amd64","expired":true},{"name":"candidate-1-arm64","expired":false}]}' >"$W/artifacts"
+got="$(bash "$RS" predicted-base HEAD --pending 2>&1)" || got="退出码 $?"
+[ "$got" = v3 ] && echo 'PASS predicted-base --pending 候选产物过期的不算' || { echo "FAIL predicted-base --pending 候选产物过期：$got"; FAILED=1; }
+rm -f "$W/artifacts"
+rm -rf .github; git checkout -q dev; git branch -q -D untagged
 mv "$W/v4.held" "$W/pkg/v4.tar.gz"
 git tag prod-failed/v4 v4
 pb 在途那一版失败了 v5 v3

@@ -120,6 +120,26 @@ PREDICTED=v1.0.2 run release
 : >attested; PREDICTED=v1.0.2 DENY=yes fails release
 [[ -s attested && ! -s checks ]]
 PREDICTED=v1.0.2 UNPUBLISHED=v1.0.2 fails release
+# 基准还没打标签（上一个提交的 CI 还没绿，12-19 连推时三版因此对错基准）：predicted-base --pending 给出「<版本> <提交>」，
+# 本机打轻量标签给检查用，候选程序实跑，凭据键里是候选定的版本号与那个提交；出包时它已发布，复用
+git -c user.name=test -c user.email=test@example.invalid commit --allow-empty -qm next
+u=$(git rev-parse HEAD^)
+mkdir -p cand/pandora-panel_v1.0.4_linux_$ARCH/bin
+echo v1.0.4 >cand/pandora-panel_v1.0.4_linux_$ARCH/bin/pandora
+(cd cand && sha256sum pandora-panel_v1.0.4_linux_$ARCH/bin/pandora >"$ARCH.sha256")
+printf '[[ $1 == %s && $2 == v1.0.4 ]] && echo 80\n' "$u" >.github/scripts/panel-candidate.sh
+export GITHUB_SHA=$(git rev-parse HEAD)
+PREDICTED="v1.0.4 $u" UNPUBLISHED=v1.0.4 run candidate
+[[ $(cat checks) == v1.0.4 && ! -s attested && $(cat downloads) == 80 && $(git rev-parse v1.0.4) == "$u" ]]
+export PROOF=$(sed -n 's/^proof=//p' output)
+[[ $PROOF == "$ARCH-v1.0.4-$u-$(echo v1.0.4 | sha256sum | cut -c1-64)" ]]
+name=pandora-panel_v1.0.4_linux_${ARCH}
+mkdir -p "$name/bin"; echo v1.0.4 >"$name/bin/pandora"; tar czf "$name.tar.gz" "$name"
+PREDICTED=v1.0.4 run release
+[[ $(cat downloads) == v1.0.4 && ! -s checks && -s attested ]]
+# 出包时不会有没打标签的基准；本机已有同名标签却指向别的提交：都不交凭据
+PREDICTED="v1.0.4 $u" fails release
+PREDICTED="v1.0.4 $(git rev-parse v1.0.1)" UNPUBLISHED=v1.0.4 fails candidate; [[ ! -s checks ]]
 rm .github/scripts/panel-candidate.sh
 PREDICTED=v1.0.2 UNPUBLISHED=v1.0.2 fails candidate; [[ ! -s checks ]]
 echo '回滚兼容基准：预测基准、凭据复用与失效通过'

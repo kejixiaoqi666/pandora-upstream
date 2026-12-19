@@ -16,7 +16,7 @@
 #                                 两路同时 ship 只推得上一路，另一路退出码 4），打印实际推上去的标签（从 origin 读）与
 #                                 release.yml 这次 run 的地址与 id。不签名、不建 Release，那些由 release.yml 做。
 #   release.sh predicted-base [提交] [--pending]  只读。回滚兼容检查对哪个版本的程序验证（见 predicted_base），缺省 HEAD；
-#                                 还没有 prod/ 标签时什么都不打印。
+#                                 还没有 prod/ 标签时什么都不打印。--pending 预测到还没打标签的提交时打印「<版本> <提交>」。
 #   release.sh version <提交>     只读。origin 上指向这个提交的 v* 标签（回报版本号一律用它，不抄 plan 算出的号）；没有退出码 3。
 #   release.sh auto               只读。自动发版的开关开着退出码 0，关着 3（见文件末尾 auto 一段）。
 #   release.sh quiet              只读。升级有了结果要不要 notify_user（夜里顺利上线不推送，出事照推），打印一行「通知：…」。
@@ -454,49 +454,83 @@ unfixed_failure() {
 # 凭据按基准记，基准不同就不复用。排队还在时出包那一刻最新的 Release 已有结果，这里等于 production_binary_base。
 # 只换前端的 Release 预测仍跑生产的程序（与 panel-pull/sign.sh 的前端热切换同一判据：和生产版只差 panel/frontend）。
 # --pending（dev 上的预验证用）：已推了标签、release.yml 正在出包的版本也算，它出完包就是出包时的基准（连续发版时
-# 基准漂移，2026-12-19）。它的程序取 dev 候选构建，出包时核对发布包里的程序摘要，对不上就重跑（release-rollback.sh）
+# 基准漂移，2026-12-19）。还没打标签、dev 候选构建已成功的提交也算：dev 上的检查跑的时候上一个提交的 CI 多半还没绿、
+# 标签还没推（12-19 连推六个提交，三版出包都因此重跑约 4 分钟），它的版本号由候选构建定（panel-candidate.sh plan，
+# plan 出包用同一个号）。这时打印「<版本> <提交>」。程序取 dev 候选构建，出包时核对发布包里的程序摘要，对不上就重跑
+# （release-rollback.sh）
 predicted_base() {
-  local head="$1" pending="${2:-}" prod prod_c t
+  local head="$1" pending="${2:-}" prod prod_c t c
   prod=$(production_base)
   [[ -n $prod ]] || return 0
   prod_c=$(git rev-parse --verify "refs/tags/$prod^{commit}")
-  t=$(newest_pending "$head" "$prod_c" "$pending")
-  if [[ -n $t ]] && ! frontend_only "$prod_c" "$t"; then echo "$t"; return 0; fi
+  t=$(newest_pending "$head" "$prod_c" "$pending"); read -r t c <<<"$t"
+  if [[ -n $t ]] && ! frontend_only "$prod_c" "$c"; then
+    if [[ -n $(git tag -l "$t") ]]; then echo "$t"; else echo "$t $c"; fi
+    return 0
+  fi
   production_binary_base
 }
 
-# <提交> 之前最新一个比生产（<生产提交>）新、已发布、不含没修的失败版的 Release；没有就空。第 3 个参数非空时，
-# release.yml 正在出包（排队或运行中）的标签也算
+# <提交> 之前最新一个比生产（<生产提交>）新、已发布、不含没修的失败版的 Release，打印「<版本> <提交>」；没有就空。
+# 第 3 个参数非空时，release.yml 正在出包（排队或运行中）的标签，与还没打标签、dev 候选构建已成功的提交也算
 newest_pending() {
-  local head="$1" prod_c="$2" pending="${3:-}" t c st
-  for t in $(git tag -l 'v*' --merged "$head^" --sort=-v:refname); do
-    # 预发布（带连字符）不会被交接
-    [[ $t =~ ^v[0-9][0-9.]*$ ]] || continue
-    c=$(git rev-parse "refs/tags/$t^{commit}")
-    [[ $c != "$prod_c" ]] && git merge-base --is-ancestor "$prod_c" "$c" || continue
-    ! unfixed_failure "$t" "$prod_c" || continue
-    if ! gh release view "$t" -R "$repo" --json isDraft --jq 'select(.isDraft | not) | 1' 2>/dev/null | grep -qx 1; then
-      [[ -n $pending ]] || continue
-      st=$(gh run list -R "$repo" --workflow release.yml --branch "$t" --limit 1 --json status --jq '.[0].status // ""' 2>/dev/null) || continue
-      [[ $st == queued || $st == in_progress ]] || continue
+  local head="$1" prod_c="$2" pending="${3:-}" t c
+  if [[ -z $pending ]]; then
+    for t in $(git tag -l 'v*' --merged "$head^" --sort=-v:refname); do
+      c=$(git rev-parse "refs/tags/$t^{commit}")
+      ! pending_tag "$t" "$c" "$prod_c" "" || { echo "$t $c"; return 0; }
+    done
+    return 0
+  fi
+  # dev 只 rebase、不合并，提交按时间从新到旧；只看最近 30 个
+  for c in $(git rev-list --max-count=30 "$head^" "^$prod_c"); do
+    git merge-base --is-ancestor "$prod_c" "$c" || continue
+    t=$(git tag --points-at "$c" -l 'v*' --sort=-v:refname | sed -n 1p)
+    if [[ -n $t ]]; then
+      ! pending_tag "$t" "$c" "$prod_c" "$pending" || { echo "$t $c"; return 0; }
+    elif [[ -f .github/scripts/panel-candidate.sh ]] &&
+         t=$(GITHUB_REPOSITORY="$repo" bash .github/scripts/panel-candidate.sh "$c" plan 2>/dev/null) &&
+         [[ $t =~ ^v[0-9][0-9.]*$ && -z $(git tag -l "$t") ]] &&
+         candidate_ready "$(GITHUB_REPOSITORY="$repo" bash .github/scripts/panel-candidate.sh "$c" "$t" 2>/dev/null)"; then
+      echo "$t $c"; return 0
     fi
-    echo "$t"; return 0
   done
 }
 
-frontend_only() { git diff --quiet --no-renames "$1" "refs/tags/$2^{commit}" -- ':(exclude)panel/frontend/**'; }
+# 候选构建 <run id> 两个架构的程序都还能下载（产物只留 1 天：成功记录还在、产物过期了的不能当基准，oracle 审查 12-19）
+candidate_ready() {
+  [[ $1 =~ ^[0-9]+$ ]] || return 1
+  gh api "repos/$repo/actions/runs/$1/artifacts?per_page=100" 2>/dev/null |
+    jq -e '[.artifacts[] | select(.expired | not) | .name] | index("candidate-1-amd64") and index("candidate-1-arm64")' >/dev/null
+}
+
+# 标签 <版本>（指向 <提交>）会成为预测基准：已发布、不含没修的失败版；第 4 个参数非空时 release.yml 正在出包的也算
+pending_tag() {
+  local t="$1" c="$2" prod_c="$3" pending="$4" st
+  # 预发布（带连字符）不会被交接
+  [[ $t =~ ^v[0-9][0-9.]*$ ]] || return 1
+  [[ $c != "$prod_c" ]] && git merge-base --is-ancestor "$prod_c" "$c" || return 1
+  ! unfixed_failure "$t" "$prod_c" || return 1
+  if ! gh release view "$t" -R "$repo" --json isDraft --jq 'select(.isDraft | not) | 1' 2>/dev/null | grep -qx 1; then
+    [[ -n $pending ]] || return 1
+    st=$(gh run list -R "$repo" --workflow release.yml --branch "$t" --limit 1 --json status --jq '.[0].status // ""' 2>/dev/null) || return 1
+    [[ $st == queued || $st == in_progress ]] || return 1
+  fi
+}
+
+frontend_only() { git diff --quiet --no-renames "$1" "$2" -- ':(exclude)panel/frontend/**'; }
 
 # 撤掉排队后唯一还要等的一种（oracle 审查 2026-12-19）：<提交> 带新迁移，而它的预测基准取决于一个只改前端、还没有结果的
 # Release（predicted_base 按热切前端、程序不变来猜）。那一版若退回整包升级，面板机快照的版本就和新包写的回滚基准对不上
 # （upgrade.sh 要求逐字相等），出事时不能只换程序。是就打印那一版，返回 0
 frontend_pending() {
-  local head="$1" prod prod_c t
+  local head="$1" prod prod_c t c
   prod=$(production_base)
   [[ -n $prod ]] || return 1
   prod_c=$(git rev-parse --verify "refs/tags/$prod^{commit}")
   [[ -n $(git diff --name-only --diff-filter=A "$prod_c" "$head" -- ':(glob)panel/db/migrations/*.sql') ]] || return 1
-  t=$(newest_pending "$head" "$prod_c")
-  [[ -n $t ]] && frontend_only "$prod_c" "$t" && [[ -z $(git tag -l "prod/$t" "prod-guard/$t" "prod-failed/$t") ]] || return 1
+  t=$(newest_pending "$head" "$prod_c"); read -r t c <<<"$t"
+  [[ -n $t ]] && frontend_only "$prod_c" "$c" && [[ -z $(git tag -l "prod/$t" "prod-guard/$t" "prod-failed/$t") ]] || return 1
   echo "$t"
 }
 
