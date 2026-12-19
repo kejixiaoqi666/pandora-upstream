@@ -3,7 +3,9 @@ import { useMemo, useState } from 'react'
 import { isApiError } from '../../../core/api-error'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Input, Menu, QueryView, Select, Table, useToast } from '../../../ui'
+import { Callout } from '../../kit'
 import {
+  NEW_RESELLER_SCOPE,
   addDomainBody,
   defaultScopeValue,
   domainConfigSchema,
@@ -76,6 +78,8 @@ function DomainsFlatView({ saved, userGroups }: { saved: DomainConfig; userGroup
   })
 
   const disabled = save.isPending
+  // 分销商的自定义兑换域名指向分销专用组的域名：开了 CDN 代理就签不出证书
+  const resellerHint = scope === NEW_RESELLER_SCOPE || saved.groups.some((g) => g.is_reseller)
 
   const onSaveError = (e: unknown) => {
     if (isApiError(e) && (e.status === 422 || e.status === 409)) {
@@ -175,6 +179,13 @@ function DomainsFlatView({ saved, userGroups }: { saved: DomainConfig; userGroup
           添加
         </Button>
       </div>
+      {resellerHint && (
+        <div className={css.alertWrap}>
+          <Callout>
+            分销专用域名要直接解析到面板机，不要开 Cloudflare 等 CDN 的代理（橙色云朵）。分销商绑定的兑换域名会指向它，开了代理就签不出证书，一直停在「证书签发中」。
+          </Callout>
+        </div>
+      )}
       {alert && (
         <div className={css.alertWrap}>
           <div className={nodesCss.errorBox} role="alert">

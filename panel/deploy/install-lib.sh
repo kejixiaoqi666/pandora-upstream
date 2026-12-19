@@ -1209,7 +1209,13 @@ pandora_admin_bootstrap() {
 pandora_setup_edge() {
   EDGE_STATE=failed
   if [ "${PANDORA_SKIP_NGINX:-}" = 1 ]; then
-    systemctl disable --now pandora-shop-tls.timer || die "无法停用店铺证书定时器"
+    # 外部反代配了调用命令才由 shop-tls.sh 给它出店铺站点（RUNBOOK「店铺自定义兑换域名」）
+    if [ -n "$(pandora_env_value "$DEPLOY_ENV" PANDORA_SHOP_EDGE_NGINX)" ]; then
+      install -d -m 0755 "$ETC_DIR/tls"
+      systemctl enable --now pandora-shop-tls.timer || die "无法启用店铺证书定时器"
+    else
+      systemctl disable --now pandora-shop-tls.timer || die "无法停用店铺证书定时器"
+    fi
     EDGE_STATE=skipped
     return 0
   fi

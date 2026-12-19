@@ -1,7 +1,6 @@
 [Unit]
 Description=Issue and renew verified Pandora shop certificates
 After=nginx.service postgresql.service
-ConditionPathExists=/etc/pandora/tls/acme.env
 
 [Service]
 Type=oneshot

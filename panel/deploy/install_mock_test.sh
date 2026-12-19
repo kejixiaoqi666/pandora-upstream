@@ -886,6 +886,14 @@ run_install "$REL_C9B" '' || fail "case9b persisted rerun exit $?: $(tail -5 "$O
 grep -q '^apt-get' "$EV" && fail "case9b persisted switch ignored, ran apt-get: $(grep '^apt-get' "$EV" | head -3)"
 grep -q 'edge-tls' "$EV" && fail 'case9b persisted switch ignored, ran edge-tls'
 grep -qE 'ufw allow (80|443)/tcp' "$ARGV" && fail 'case9b persisted switch ignored, opened 80/443'
+grep -q 'disable --now pandora-shop-tls.timer' "$EV" || fail 'case9b external proxy without PANDORA_SHOP_EDGE_NGINX should keep the shop timer off'
+# 外部反代配了调用命令：店铺定时器开着，shop-tls.sh 要写的 tls 目录先建好（单元里 /etc 只读）
+echo 'PANDORA_SHOP_EDGE_NGINX=nginx' >>"$SB/etc/pandora/deploy.env"
+run_install "$REL_C9B" '' || fail "case9b shop edge rerun exit $?: $(tail -5 "$OUT")"
+grep -q 'enable --now pandora-shop-tls.timer' "$EV" && ! grep -q 'disable --now pandora-shop-tls.timer' "$EV" \
+  || fail "case9b PANDORA_SHOP_EDGE_NGINX should enable the shop timer: $(grep shop-tls "$EV")"
+[ -d "$SB/etc/pandora/tls" ] || fail 'case9b PANDORA_SHOP_EDGE_NGINX should create etc/pandora/tls'
+sed -i '/^PANDORA_SHOP_EDGE_NGINX=/d' "$SB/etc/pandora/deploy.env"
 # 显式 0：改记 0，装 nginx 包
 PANDORA_SKIP_NGINX=0 run_install "$REL_C9B" '' || fail "case9b explicit 0 exit $?: $(tail -5 "$OUT")"
 grep -q '^apt-get install .*nginx' "$EV" || fail 'case9b PANDORA_SKIP_NGINX=0 should install the nginx package'

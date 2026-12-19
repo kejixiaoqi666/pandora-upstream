@@ -2218,7 +2218,16 @@ SELECT s.id AS subscription_id, s.user_id, s.renewal_closed_at
 
 内置 nginx 用 `install.sh` 安装。`pandora-shop-tls.timer` 每分钟根据最近通过验证的域名生成 `/etc/pandora/tls/shops/edge.conf`，80 仅提供 ACME HTTP-01 文件。`shop-tls.sh` 继承面板 ACME 开关、邮箱和服务器，使用独立的 certbot 目录，剩 30 天内尝试续期，签发失败一小时后再试。用 `journalctl -u pandora-shop-tls.service` 查看原因。worker 每两分钟检查 TXT、指向和所有地址的 HTTPS；DNS 失效需重新验证，证书未就绪时继续等签发，检查中断最多 10 分钟后回退。重启或回滚到不支持店铺的版本前，先解绑并确认边缘已撤下对应站点。
 
-**外部反代（`PANDORA_SKIP_NGINX=1`）必须自行签发、续期并同步站点**，安装器不接管。按 `shop-tls.sh` 的 `render` 配置逐域名精确匹配，拒绝 SNI 与 Host 不同的请求。仅向用户端转发 GET `/redeem`、GET `/import`、POST `/v1/redeem` 和 POST `/v1/redeem/preview`，上限 4k，保留查询串、Cookie 和 Set-Cookie；HEAD `/redeem` 由边缘直接回 405 和响应头 `X-Pandora-Shop: $host`，供 worker 确认站点就绪。店铺请求必须用 `$host` 覆盖 Host 和 X-Pandora-Shop，**所有其他入口**（含后台、官网、通信和普通订阅）逐个代理位置清空 `X-Pandora-Shop`，禁止透传。普通订阅域名不放行 `/import`。
+分销专用组的域名必须直接解析到面板机（Cloudflare 等 CDN 不开代理）：店主的域名指向它，开了代理的话请求落在 CDN 上，证书签不下来，店铺一直停在「证书签发中」。后台「订阅域名」选到分销专用组时有同样的提示。
+
+**外部反代（`PANDORA_SKIP_NGINX=1`）可以交给 `shop-tls.sh` 接管**，条件是那台 nginx 和面板在同一台机器上。一次性做四件事：
+
+1. 在 `deploy.env` 里加 `PANDORA_SHOP_EDGE_NGINX=<调用那台 nginx 的命令>`，由脚本在后面加 `-t` 检查、`-s reload` 重载。命令只能是空格分隔的命令与参数，不经 shell 解释（例如那台 nginx 跑在容器里，就写进容器执行 nginx 的那条命令）。它只听某个地址时，加 `PANDORA_SHOP_EDGE_LISTEN=<IPv4 或 [IPv6]，逗号分隔>`，与它现有的 `listen` 写成一样的地址。不写就是 `0.0.0.0,[::]`：只听某个地址的 nginx 会因此改成监听全部地址。
+2. 让那台 nginx 在同一路径下读到 `/etc/pandora/tls/shops`（容器就按原路径只读挂进去），并在 http 级 `include /etc/pandora/tls/shops/edge.conf;`。站点配置自带上游 `pandora_shop_public`（`127.0.0.1:9000`）和限流区 `pandora_shop_api`、`pandora_shop_conn`，不依赖面板模板；ACME 文件放在 `/etc/pandora/tls/shops/acme`（目录 0711，ACME 子目录 0755，证书目录由 certbot 设 0700）。主机名较长时那台 nginx 要有 `server_names_hash_bucket_size 256;`，不然 `-t` 失败、整份店铺配置不生效。
+3. 照下一段最后几句，确认它的其他入口都清掉了 `X-Pandora-Shop`。
+4. 跑一次 `install.sh`（升级也行）：配了 `PANDORA_SHOP_EDGE_NGINX` 时安装器建 `/etc/pandora/tls`、启用 `pandora-shop-tls.timer`，没配就停用。没有 `acme.env` 时按开启、不带邮箱申请。`-t` 不过时脚本换回上一份配置并失败退出，原因看 `journalctl -u pandora-shop-tls.service`。
+
+不接管的外部反代必须自行签发、续期并同步站点。按 `shop-tls.sh` 的 `render` 配置逐域名精确匹配，拒绝 SNI 与 Host 不同的请求。仅向用户端转发 GET `/redeem`、GET `/import`、POST `/v1/redeem` 和 POST `/v1/redeem/preview`，上限 4k，保留查询串、Cookie 和 Set-Cookie；HEAD `/redeem` 由边缘直接回 405 和响应头 `X-Pandora-Shop: $host`，供 worker 确认站点就绪。店铺请求必须用 `$host` 覆盖 Host 和 X-Pandora-Shop，**所有其他入口**（含后台、官网、通信和普通订阅）逐个代理位置清空 `X-Pandora-Shop`，禁止透传。普通订阅域名不放行 `/import`。
 
 ## 22. 数据保留与整理大表
 
