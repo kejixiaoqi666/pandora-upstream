@@ -51,6 +51,9 @@ func (f *fakeExtras) SetSubscriptionExtras(ctx context.Context, u service.Subscr
 	if u.ProtocolPrefix != nil {
 		v.ProtocolPrefix = *u.ProtocolPrefix
 	}
+	if u.ClashMetaDNS != nil {
+		v.ClashMetaDNS = *u.ClashMetaDNS
+	}
 	if u.FetchLimitPerHour != nil {
 		f.fetchLimit = *u.FetchLimitPerHour
 	}
@@ -185,5 +188,31 @@ func TestAdminWritesGateSubscriptionExtras(t *testing.T) {
 	rec := do(e, http.MethodPost, "/admin-x/v1/settings/subscription", `{"info_nodes":true}`, hdrs)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("只读模式下保存订阅附加设置该被挡：status %d", rec.Code)
+	}
+}
+
+// Clash Meta 自定义 dns 段原样传给 service（规范化在 service），响应里带回，其它字段不动。
+func TestSetSubscriptionExtrasClashMetaDNS(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	fake := &fakeExtras{fetchLimit: 60}
+	h := New(fake)
+	e := gin.New()
+	e.Use(httpx.Errors())
+	h.RegisterAdmin(e.Group("/v1"), testKit(h))
+	hdrs := map[string]string{"X-Test-Auth": "1"}
+
+	rec := do(e, http.MethodPost, "/v1/settings/subscription", `{"clash_meta_dns":"nameserver: [a]"}`, hdrs)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	if fake.got == nil || fake.got.ClashMetaDNS == nil || *fake.got.ClashMetaDNS != "nameserver: [a]" || fake.got.ClashFakeIP != nil {
+		t.Fatalf("got %+v", fake.got)
+	}
+	var resp subscriptionExtrasResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.ClashMetaDNS != "nameserver: [a]" {
+		t.Fatalf("resp %+v", resp)
 	}
 }

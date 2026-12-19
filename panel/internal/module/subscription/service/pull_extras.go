@@ -200,12 +200,13 @@ func liveRequest(in liveInput) render.Request {
 		infoLines = render.InfoLines(st, in.Row.TrafficPeriodEnd, in.Now)
 	}
 	infoLines = append(infoLines, in.CustomLines...)
-	prefix, fakeIP := false, false
+	prefix, fakeIP, metaDNS := false, false, ""
 	var rewrites map[string]string
 	var ruleGroups []render.RuleGroup
 	if in.Extras != nil {
 		prefix = in.Extras.settings.ProtocolPrefix
 		fakeIP = in.Extras.settings.ClashFakeIP
+		metaDNS = in.Extras.settings.ClashMetaDNS
 		rewrites = hostRewritesFor(in.Format, in.Extras.settings.HostRewrites)
 		ruleGroups = in.Extras.ruleGroups
 	}
@@ -219,6 +220,7 @@ func liveRequest(in liveInput) render.Request {
 		Keywords:       render.ParseKeywords(in.Filter),
 		ProtocolPrefix: prefix,
 		ClashFakeIP:    fakeIP,
+		ClashMetaDNS:   metaDNS,
 		InfoLines:      infoLines,
 		Status:         st,
 		SubscribeURL:   in.SubscribeURL,

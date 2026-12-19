@@ -154,6 +154,7 @@ func ConfigDigest(r Request, stableLines []string, wmMark, buildTag string) [32]
 	writeBool(r.ProtocolPrefix)
 	if r.Format == FormatClash {
 		writeBool(r.ClashFakeIP)
+		writeStr(r.ClashMetaDNS)
 	}
 	if r.Format == FormatSurge || r.Format == FormatSurfboard {
 		writeStr(r.SubscribeURL)

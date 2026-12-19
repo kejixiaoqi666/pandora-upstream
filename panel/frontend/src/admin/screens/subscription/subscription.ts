@@ -13,6 +13,8 @@ export const subscriptionExtrasSchema = z.object({
   info_nodes: z.boolean(),
   protocol_prefix: z.boolean(),
   clash_fake_ip: z.boolean(),
+  // Clash Meta 自定义 dns 段（后端整理后的写法），空 = 用内置模板；老版本后端没有这一项，缺省当空
+  clash_meta_dns: z.string().default(''),
   fetch_limit_per_hour: z.number().int(),
   host_rewrites: z.array(hostRewriteSchema),
   import_shortlink_url: z.string(),
@@ -100,6 +102,19 @@ export function extrasBody(form: ExtrasForm, saved: SubscriptionExtras): { body:
     body.import_guard_minutes = minutes
   }
   return { body }
+}
+
+/** Clash Meta 自定义 dns 段的长度上限，与后端 settings/service/subscription_clash_dns.go 的 ClashMetaDNSMaxBytes 一致 */
+export const CLASH_META_DNS_MAX_BYTES = 16 * 1024
+
+/** 自定义 dns 段的本地检查，文案与后端同字（完整的 YAML 与键校验在后端）：空白表示恢复内置模板，合法回 null */
+export function clashMetaDNSError(text: string): string | null {
+  const t = text.replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '')
+  if (t.trim() === '') return null
+  if (new TextEncoder().encode(t).length > CLASH_META_DNS_MAX_BYTES) return '自定义 DNS 段不能超过 16 KB'
+  if (t.includes('\t')) return 'YAML 不能用 Tab 缩进，请改成空格'
+  if (/^dns:\s*$/m.test(t)) return '不要写 dns: 这一行，直接写它下面的键'
+  return null
 }
 
 /** 与后端 render.DetectFormat 同口径，后端改了这里跟着改 */

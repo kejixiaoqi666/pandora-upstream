@@ -48,6 +48,9 @@ type Request struct {
 	ProtocolPrefix bool
 	// ClashFakeIP 为真时 Clash Meta 用 fake-ip 模板（clash_meta_fakeip.go），其余格式不受影响（后台全站开关，缺省关）
 	ClashFakeIP bool
+	// ClashMetaDNS 非空时 Clash Meta dns 段里 enable、ipv6 之后到节点私有 DoH 策略之前的部分整段换成它，A/B 开关不再起作用；
+	// 内容是 settings 校验并规范过的 YAML（顶层块式映射、键顶格），这里统一缩进两格。其余格式不受影响
+	ClashMetaDNS string
 	// InfoLines 是信息节点的名字（InfoLines 的结果），按顺序插在最前；空不插
 	InfoLines []string
 	Status    Status
@@ -87,6 +90,7 @@ type renderCtx struct {
 	pandoraTypes []string
 	nodeUID      int64
 	clashFakeIP  bool
+	clashMetaDNS string
 	// ruleGroups 是去掉坏组之后的分流组（newRuleGroupSet）
 	ruleGroups []RuleGroup
 }
@@ -276,6 +280,7 @@ func prepare(r Request) renderCtx {
 		pandoraTypes: r.PandoraTypes,
 		nodeUID:      r.NodeUID,
 		clashFakeIP:  r.ClashFakeIP,
+		clashMetaDNS: r.ClashMetaDNS,
 		ruleGroups:   groups.groups,
 	}
 }

@@ -20,7 +20,7 @@ describe('mock api · admin subscription', () => {
 
   it('reads subscription extras defaults and saves them; rejects link_base_urls as unknown field', async () => {
     const initial = subscriptionExtrasSchema.parse(await json(await call('GET', '/v1/settings/subscription')))
-    expect(initial).toEqual({ info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '', import_telegram_url: '', import_guard: 'off', import_guard_minutes: 5 })
+    expect(initial).toEqual({ info_nodes: false, protocol_prefix: false, clash_fake_ip: false, clash_meta_dns: '', fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '', import_telegram_url: '', import_guard: 'off', import_guard_minutes: 5 })
 
     const saved = subscriptionExtrasSchema.parse(
       await json(await call('POST', '/v1/settings/subscription', { info_nodes: true, protocol_prefix: true })),
@@ -56,6 +56,20 @@ describe('mock api · admin subscription', () => {
     expect(await json(bad)).toMatchObject({ error: { fields: { import_shortlink_url: '要填 https:// 开头的网址，不带 ? 和 #' } } })
     const ok = subscriptionExtrasSchema.parse(await json(await call('POST', '/v1/settings/subscription', { import_shortlink_url: ' https://short.example.test/ ' })))
     expect(ok.import_shortlink_url).toBe('https://short.example.test/')
+  })
+
+  it('validates clash_meta_dns like Go (common paste mistakes, blank restores built-in)', async () => {
+    const bad = await call('POST', '/v1/settings/subscription', { clash_meta_dns: 'dns:\n  nameserver: [a]' })
+    expect(bad.status).toBe(422)
+    expect(await json(bad)).toMatchObject({ error: { fields: { clash_meta_dns: '不要写 dns: 这一行，直接写它下面的键' } } })
+    const missing = await call('POST', '/v1/settings/subscription', { clash_meta_dns: 'enhanced-mode: fake-ip' })
+    expect(await json(missing)).toMatchObject({ error: { fields: { clash_meta_dns: '必须写 nameserver（不写时部分客户端会改用明文的境外 DNS）' } } })
+    const noProxy = await call('POST', '/v1/settings/subscription', { clash_meta_dns: 'nameserver: [a]' })
+    expect(await json(noProxy)).toMatchObject({ error: { fields: { clash_meta_dns: '必须写 proxy-server-nameserver（节点域名用它解析）' } } })
+    const ok = subscriptionExtrasSchema.parse(await json(await call('POST', '/v1/settings/subscription', { clash_meta_dns: '\r\nnameserver: [a]\nproxy-server-nameserver: [a]\r\n' })))
+    expect(ok.clash_meta_dns).toBe('nameserver: [a]\nproxy-server-nameserver: [a]')
+    const cleared = subscriptionExtrasSchema.parse(await json(await call('POST', '/v1/settings/subscription', { clash_meta_dns: ' \n' })))
+    expect(cleared.clash_meta_dns).toBe('')
   })
 
   it('validates import_telegram_url like Go (https://t.me only)', async () => {

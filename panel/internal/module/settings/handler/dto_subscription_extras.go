@@ -27,6 +27,7 @@ type subscriptionExtrasResponse struct {
 	InfoNodes         bool             `json:"info_nodes"`
 	ProtocolPrefix    bool             `json:"protocol_prefix"`
 	ClashFakeIP       bool             `json:"clash_fake_ip"`
+	ClashMetaDNS      string           `json:"clash_meta_dns"`
 	FetchLimitPerHour int              `json:"fetch_limit_per_hour"`
 	HostRewrites      []hostRewriteDTO `json:"host_rewrites"`
 	ImportShortlink   string           `json:"import_shortlink_url"`
@@ -39,6 +40,7 @@ type setSubscriptionExtrasRequest struct {
 	InfoNodes         *bool             `json:"info_nodes"`
 	ProtocolPrefix    *bool             `json:"protocol_prefix"`
 	ClashFakeIP       *bool             `json:"clash_fake_ip"`
+	ClashMetaDNS      *string           `json:"clash_meta_dns"`
 	FetchLimitPerHour *int              `json:"fetch_limit_per_hour"`
 	HostRewrites      *[]hostRewriteDTO `json:"host_rewrites"`
 	ImportShortlink   *string           `json:"import_shortlink_url"`
@@ -56,6 +58,7 @@ func subscriptionExtrasToResponse(e service.SubscriptionExtras, fetchLimit int) 
 		InfoNodes:         e.InfoNodes,
 		ProtocolPrefix:    e.ProtocolPrefix,
 		ClashFakeIP:       e.ClashFakeIP,
+		ClashMetaDNS:      e.ClashMetaDNS,
 		FetchLimitPerHour: fetchLimit,
 		HostRewrites:      rewrites,
 		ImportShortlink:   e.ImportShortlinkURL,
@@ -91,6 +94,7 @@ func (h *Handler) setSubscriptionExtras(c *gin.Context) {
 		InfoNodes:          req.InfoNodes,
 		ProtocolPrefix:     req.ProtocolPrefix,
 		ClashFakeIP:        req.ClashFakeIP,
+		ClashMetaDNS:       req.ClashMetaDNS,
 		FetchLimitPerHour:  req.FetchLimitPerHour,
 		ImportShortlinkURL: req.ImportShortlink,
 		ImportTelegramURL:  req.ImportTelegram,
