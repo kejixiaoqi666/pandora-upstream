@@ -116,7 +116,7 @@ if [[ ! "$VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || [ "$VERSION" = . ] || [ "$VERSION"
   exit 1
 fi
 
-# 回滚兼容（RUNBOOK 第 10 章「只换程序的回滚」）：release.yml 的 rollback-compat job 验证过上一个 Release 的程序跑得了这一版
+# 回滚兼容（RUNBOOK 第 10 章「只换程序的回滚」）：release.yml 的 rollback-compat job 验证过预测基准（release.sh predicted-base，一般是上一个已发布 Release）的程序跑得了这一版
 # 迁移后的库时，把那个版本号交进来，写进 release-artifact.env（装到 /opt/pandora/release.env）。upgrade.sh 回滚到那一版时
 # 只换程序、不退迁移；空着（没验证、没过或登记了要退库）就照旧退迁移
 ROLLBACK_SWAP_FROM="${PANDORA_ROLLBACK_SWAP_FROM:-}"
