@@ -1,7 +1,7 @@
 package service
 
 // 节点端收敛（rollout）的接线：读写设置（fleet_rollout、fleet_rollout_excluded）、收集一拍的事实交给 planRollout（rollout_plan.go）、
-// 每分钟一拍。这一版只判定、不下发（observe）：不建任务、不调 Servers.SendUpgrade。规格见 .agents/rules/module-fleet.md「收敛」。
+// 每分钟一拍。mode = observe 只判定；mode = on 时按结论建任务、下发（rollout_dispatch.go）。规格见 .agents/rules/module-fleet.md「收敛」。
 
 import (
 	"context"
@@ -116,11 +116,20 @@ func (s *Service) RolloutStatus(ctx context.Context) (RolloutView, error) {
 	return RolloutView{Config: cfg, Plan: plan}, nil
 }
 
-// rolloutPlan 按设置收集事实并调 planRollout。关着或没有目标时不读任何事实（结论是 idle）。
+// rolloutPlan 按设置收集事实并调 planRollout。
 func (s *Service) rolloutPlan(ctx context.Context, cfg RolloutConfig) (RolloutPlan, error) {
+	in, err := s.rolloutFacts(ctx, cfg)
+	if err != nil {
+		return RolloutPlan{}, err
+	}
+	return planRollout(in), nil
+}
+
+// rolloutFacts 按设置收集一拍的事实。关着或没有目标时不读任何事实（结论是 idle）。
+func (s *Service) rolloutFacts(ctx context.Context, cfg RolloutConfig) (rolloutInput, error) {
 	in := rolloutInput{Now: s.now(), Config: cfg}
 	if (cfg.Mode != RolloutObserve && cfg.Mode != RolloutOn) || cfg.TargetManifestSHA == "" {
-		return planRollout(in), nil
+		return in, nil
 	}
 	in.Target = s.archivedTarget(ctx, cfg.TargetManifestSHA)
 	in.MemBusy = s.rolloutMemBusy()
@@ -128,7 +137,7 @@ func (s *Service) rolloutPlan(ctx context.Context, cfg RolloutConfig) (RolloutPl
 
 	instances, err := s.servers.RolloutInstances(ctx)
 	if err != nil {
-		return RolloutPlan{}, err
+		return rolloutInput{}, err
 	}
 	serverIDs := make([]uuid.UUID, 0, len(instances))
 	for _, m := range instances {
@@ -138,11 +147,11 @@ func (s *Service) rolloutPlan(ctx context.Context, cfg RolloutConfig) (RolloutPl
 	// 自检（SessionUpgradeInfo.check）要对着每台机器最近一次任务算，口径同后台列表
 	latest, err := s.liveInstanceUpgrades(ctx, serverIDs)
 	if err != nil {
-		return RolloutPlan{}, err
+		return rolloutInput{}, err
 	}
 	checked, err := s.checkedSessions(ctx, serverIDs, latest)
 	if err != nil {
-		return RolloutPlan{}, err
+		return rolloutInput{}, err
 	}
 	sessions := make(map[uuid.UUID]SessionUpgradeInfo)
 	for _, list := range checked {
@@ -152,11 +161,11 @@ func (s *Service) rolloutPlan(ctx context.Context, cfg RolloutConfig) (RolloutPl
 	}
 	jobs, err := s.repo.RolloutJobs(ctx, int64(cfg.TargetSerial), cfg.TargetSince) //nolint:gosec // 来自库里的 bigint
 	if err != nil {
-		return RolloutPlan{}, err
+		return rolloutInput{}, err
 	}
 	upgraded, err := s.repo.LastSucceededUpgrades(ctx)
 	if err != nil {
-		return RolloutPlan{}, err
+		return rolloutInput{}, err
 	}
 
 	in.Machines = make([]rolloutMachine, 0, len(instances))
@@ -166,7 +175,14 @@ func (s *Service) rolloutPlan(ctx context.Context, cfg RolloutConfig) (RolloutPl
 			Ready: m.Ready, LastSeen: m.LastSeen, FailedNodes: m.FailedNodes,
 		}
 		rm.Session, rm.Online = sessions[m.InstanceID]
-		for _, j := range jobs[m.InstanceID] {
+		for i, j := range jobs[m.InstanceID] {
+			if j.Kind == "revert" {
+				// 新的在前。只有它是这台对这个目标最新的一条任务时才算数：退回之后又被升上来的，以后来那次升级为准
+				if i == 0 {
+					rm.RevertStatus = j.Status
+				}
+				continue
+			}
 			rm.Jobs = append(rm.Jobs, rolloutJob{Status: j.Status, ReasonCode: j.ReasonCode, FinishedAt: j.FinishedAt})
 		}
 		if at, ok := upgraded[m.InstanceID]; ok {
@@ -174,10 +190,10 @@ func (s *Service) rolloutPlan(ctx context.Context, cfg RolloutConfig) (RolloutPl
 		}
 		in.Machines = append(in.Machines, rm)
 	}
-	return planRollout(in), nil
+	return in, nil
 }
 
-// UpdateRollout 改收敛的设置，每次修改写一条审计。这一版 mode 只收 off 与 observe：on（下发）留给下一步。
+// UpdateRollout 改收敛的设置，每次修改写一条审计。
 func (s *Service) UpdateRollout(ctx context.Context, p RolloutPatch) error {
 	fields := map[string]string{}
 	if p.Mode == nil && p.Follow == nil && p.Pilots == nil && p.Target == nil {
@@ -185,9 +201,7 @@ func (s *Service) UpdateRollout(ctx context.Context, p RolloutPatch) error {
 	}
 	if p.Mode != nil {
 		switch *p.Mode {
-		case RolloutOff, RolloutObserve:
-		case RolloutOn:
-			fields["mode"] = "这一版还不能下发"
+		case RolloutOff, RolloutObserve, RolloutOn:
 		default:
 			fields["mode"] = "只能是 off、observe 或 on"
 		}
@@ -325,8 +339,8 @@ func (s *Service) IncludeRollout(ctx context.Context, serverID uuid.UUID) error 
 	})
 }
 
-// RolloutTick 是收敛的一拍：跟随打开时把面板带来的序号更高的包定为目标，然后算结论；结论的摘要与上一拍不同才记一行日志。
-// 这一版不建任务、不下发。跟随失败不挡这一拍的判定，错误在最后返回。
+// RolloutTick 是收敛的一拍：跟随打开时把面板带来的序号更高的包定为目标，然后算结论；结论的摘要与上一拍不同才记一行日志；
+// mode = on 时按结论建任务、下发（actRollout）。跟随失败不挡这一拍的判定与下发，错误在最后一起返回。
 func (s *Service) RolloutTick(ctx context.Context) error {
 	followErr := s.followRollout(ctx)
 	view, err := s.RolloutStatus(ctx)
@@ -334,7 +348,7 @@ func (s *Service) RolloutTick(ctx context.Context) error {
 		return err
 	}
 	s.logRollout(ctx, view)
-	return followErr
+	return errors.Join(followErr, s.actRollout(ctx, view))
 }
 
 // followRollout：跟随打开、面板现在托管的包可用、它的序号比当前目标高（或还没有目标）时，把它定为目标。
@@ -352,7 +366,8 @@ func (s *Service) followRollout(ctx context.Context) error {
 	return s.changeRollout(ctx, RolloutPatch{Target: &current}, true)
 }
 
-// logRollout 在结论的摘要（状态、原因、各计数、要发的机器集合）与上一拍不同时记一行 Info。
+// logRollout 在结论的摘要（状态、原因、各计数、要发的机器集合）与上一拍不同时记一行 Info；
+// 开着下发时停发（halted）记 Error：有证据指向这个版本有问题，要开发来看（报错分组见 error 就开线程）。
 func (s *Service) logRollout(ctx context.Context, v RolloutView) {
 	p := v.Plan
 	sends := p.Sends()
@@ -377,13 +392,18 @@ func (s *Service) logRollout(ctx context.Context, v RolloutView) {
 	if !changed {
 		return
 	}
-	plog.From(ctx).Info("节点收敛",
+	fields := []zap.Field{
 		zap.String("mode", v.Config.Mode), zap.String("state", p.State), zap.String("reason", p.Reason),
 		zap.String("target_version", v.Config.TargetVersion),
 		zap.Int("total", p.Total), zap.Int("on_target", p.OnTarget), zap.Int("soaked", p.Soaked), zap.Int("open", p.Open),
 		zap.Int("limit", p.Limit), zap.Int("attention", attention), zap.Int("faulty", faulty),
 		zap.Int("send", len(sends)), zap.Strings("send_server_ids", servers),
-	)
+	}
+	if v.Config.Mode == RolloutOn && p.State == RolloutHalted {
+		plog.From(ctx).Error("节点收敛停发", fields...)
+		return
+	}
+	plog.From(ctx).Info("节点收敛", fields...)
 }
 
 // RunRollout 在 serve 里跑收敛：启动后先等一会儿（节点在重连），之后每分钟一拍，出错记 Warn 接着跑；ctx 结束就返回。

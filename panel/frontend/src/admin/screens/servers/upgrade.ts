@@ -25,7 +25,6 @@ export const UPGRADE_REASON_TEXT: Readonly<Record<string, string>> = {
   signature_invalid: '发布清单的签名验不过',
   busy: '这台已有一次升级在进行',
   preflight_unknown: '没有最新的自检结果，请等节点端重新上报',
-  backup_invalid: '回退副本无效，请先检查副本',
   draining: '旧进程还在排空连接，排空后再升',
   apply_failed: '替换程序或重启失败，已保持旧版',
   confirm_timeout: '新版本没能连上面板，已自动装回旧版',

@@ -100,8 +100,6 @@ func TestPreflightGatesPerMachine(t *testing.T) {
 		{"clear", "present", prev, now.Add(-91 * time.Second), "unknown", "preflight_unknown"},
 		{"clear", "present", "bad", now, "unknown", "preflight_unknown"},
 		{"clear", "checking", "", now, "unknown", "preflight_unknown"},
-		{"clear", "present", strings.Repeat("d", 64), now, "mismatch", "backup_invalid"},
-		{"clear", "missing", "", now, "missing", "backup_invalid"},
 	} {
 		si.Report = fleetsvc.UpgradePreflight{Process: tc.process, Backup: tc.backup, PreviousSHA256: tc.sha, Received: tc.at}
 		if tc.sha != "" {
@@ -133,5 +131,49 @@ func TestPreflightGatesPerMachine(t *testing.T) {
 	cmds := sessions.commands()
 	if err != nil || !b.Results[0].OK || len(cmds) != 1 || cmds[0].instanceID != srv.ID {
 		t.Fatalf("%+v %v: %v", b, err, cmds)
+	}
+}
+
+// 回退副本无效、对不上、该有却没有：只拦退回，不拦升级。助手换装时总是用现装覆盖 .prev，旧副本好坏不影响这次升级；
+// 拦升级的话，旧版节点升级失败一次（.prev 变成与现装相同）就再也升不上修了这个问题的版本（12-16 生产卡住的那台）。
+func TestBackupInvalidBlocksRevertNotUpgrade(t *testing.T) {
+	e, ctx := newInvEnvCommitted(t)
+	sessions := e.upgradeSessions(t, ctx)
+	upgradeDist(t, e.fleet)
+	srv := e.readyServer(t, ctx, "backup-bad")
+	ids := []uuid.UUID{srv.ID}
+	cur, prev := strings.Repeat("b", 64), strings.Repeat("a", 64)
+	si := upgradeOnlineInfo()
+	si.PreflightV1, si.RevertV1, si.BinarySHA256, si.InstanceID = true, true, &cur, srv.ID
+	sessions.setOnline(srv.ID, si)
+	if err := e.exec(ctx, `INSERT INTO server_instance_upgrades
+		(server_id,instance_id,target_version,target_serial,target_sha256,from_version,from_sha256,status,created_at,finished_at,deadline_at)
+		VALUES (?,?,'v-old',1,?,'v-prev',?,'succeeded',now()-interval '1 hour',now()-interval '50 minutes',now())`, srv.ID, srv.ID, cur, prev); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ backup, sha, want string }{
+		{"invalid", "", "invalid"},
+		{"present", cur, "invalid"}, // 副本与现装相同
+		{"present", strings.Repeat("d", 64), "mismatch"},
+		{"missing", "", "missing"},
+	} {
+		si.Report = fleetsvc.UpgradePreflight{Process: "clear", Backup: tc.backup, PreviousSHA256: tc.sha, Received: time.Now()}
+		if tc.sha != "" {
+			si.Report.RemainingSec = 3600
+		}
+		sessions.setOnline(srv.ID, si)
+		views, _, err := e.fleet.InstanceUpgradeViews(ctx, fleetsvc.UpgradeServer{ID: srv.ID, Ready: true}, ids)
+		v := views[srv.ID]
+		if err != nil || !v.Available || v.Reason != "" || v.Preflight == nil || v.Preflight.Backup != tc.want {
+			t.Fatalf("%+v：应能升级、副本状态照实给：%+v %+v %v", tc, v, v.Preflight, err)
+		}
+		b, err := e.fleet.RequestReverts(ctx, ids, nil)
+		if err != nil || b.Results[0].OK || b.Results[0].Reason != fleetsvc.RevertBlockBackupInvalid || len(sessions.commands()) != 0 {
+			t.Fatalf("%+v：退回应被拦成 backup_invalid：%+v %v", tc, b, err)
+		}
+	}
+	b, err := e.fleet.RequestUpgrades(ctx, ids, nil)
+	if cmds := sessions.commands(); err != nil || !b.Results[0].OK || len(cmds) != 1 || cmds[0].instanceID != srv.ID {
+		t.Fatalf("副本无效不该挡升级：%+v %v：%v", b, err, cmds)
 	}
 }

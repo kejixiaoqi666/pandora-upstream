@@ -20,7 +20,12 @@ type UpgradePreflight struct {
 type PreflightView struct {
 	Process, Backup string
 	CheckedAt       *time.Time
-	block           string
+	// block 非空时升级和退回都拦（自检还没到、上一代没排空）
+	block string
+	// backupBad：回退副本无效、对不上，或该有却没有。只拦退回，不拦升级：助手换装时总是用现装覆盖 .prev
+	// （pdnd/upgrade/helper.go 的 install），旧副本好坏不影响这次升级，升完副本就是对的。
+	// 拦升级的话，旧版节点升级失败一次（.prev 变成与现装相同）就再也升不上修了这个问题的版本。
+	backupBad bool
 }
 
 // 只有出现过未执行的推迟任务才另查一次，避免把它当成覆盖副本的那次升级。
@@ -68,7 +73,7 @@ func preflightView(si SessionUpgradeInfo, last *model.ServerUpgrade, now time.Ti
 	default:
 		return v
 	}
-	// 首装没有副本正常；不能拿过期副本退回，但不因此阻断下一次正常升级。
+	// 首装没有副本正常；不能拿过期或无效的副本退回，但不因此阻断下一次正常升级。
 	expect := last != nil && last.Kind == "upgrade" && last.Status == UpgradeSucceeded && last.FinishedAt != nil && si.BinarySHA256 != nil && last.TargetSHA256 == *si.BinarySHA256
 	switch r.Backup {
 	case "missing", "invalid":
@@ -97,9 +102,7 @@ func preflightView(si SessionUpgradeInfo, last *model.ServerUpgrade, now time.Ti
 	}
 	if v.Process == "clear" && si.BinarySHA256 != nil {
 		v.block = ""
-		if v.Backup == "invalid" || v.Backup == "mismatch" || (expect && v.Backup == "missing") {
-			v.block = "backup_invalid"
-		}
+		v.backupBad = v.Backup == "invalid" || v.Backup == "mismatch" || (expect && v.Backup == "missing")
 	}
 	return v
 }

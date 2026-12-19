@@ -76,3 +76,5 @@ jobs:
           unshare -Urmpf --mount-proc true
       # nsenter 恢复身份时只保留主组，确保隔离后的进程仍能访问 Docker 套接字。
       - run: sg docker -c 'bash tests/node-upgrade/run.sh'
+      - name: Rollout drill (panel upgrades the pilot on its own)
+        run: sg docker -c 'UPGRADE_DRILL=rollout bash tests/node-upgrade/run.sh'

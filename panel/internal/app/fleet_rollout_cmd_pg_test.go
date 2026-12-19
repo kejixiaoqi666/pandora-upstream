@@ -13,7 +13,7 @@ import (
 )
 
 // 节点端收敛的真实路径：真引擎跑在真套接字上，pandora fleet rollout 经它读写，只看命令的输出与库里的事实。
-// 钉住：种下的缺省（observe、跟随、没有目标）；这一版拒绝 mode=on；指定目标、暂不升名单真落库并留记成系统的审计。
+// 钉住：种下的缺省（observe、跟随、没有目标）；写错的模式被拒、on 与 observe 能来回切；指定目标、暂不升名单真落库并留记成系统的审计。
 func TestOpsSocketRolloutPath(t *testing.T) {
 	dist := filepath.Join(t.TempDir(), "pdnd-dist")
 	if err := os.Mkdir(dist, 0o700); err != nil {
@@ -75,15 +75,26 @@ func TestOpsSocketRolloutPath(t *testing.T) {
 		t.Fatalf("缺省应是 observe、跟随、没有目标：%v", p)
 	}
 
-	// 这一版还不能下发：on 被面板拒掉，库里不变
+	// 写错的模式被面板拒掉，库里不变
 	base := audits()
-	if _, err := runFleet(t, "rollout", "set", "--socket", sock, "--mode", "on"); err == nil || exitCode(err) != 1 ||
-		!strings.Contains(err.Error(), "422") || !strings.Contains(err.Error(), "这一版还不能下发") {
-		t.Fatalf("mode=on 应被拒：%v", err)
+	if _, err := runFleet(t, "rollout", "set", "--socket", sock, "--mode", "auto"); err == nil || exitCode(err) != 1 ||
+		!strings.Contains(err.Error(), "422") || !strings.Contains(err.Error(), "只能是 off、observe 或 on") {
+		t.Fatalf("写错的模式应被拒：%v", err)
 	}
 	if p := porcelain(); p["MODE"] != "observe" || audits() != base {
 		t.Fatalf("被拒的修改不该落库、不留审计：%v", p)
 	}
+	// 打开下发再拨回只判定：都落库、各留一条审计（没有目标，什么都不会发）
+	if out, err := runFleet(t, "rollout", "set", "--socket", sock, "--mode", "on"); err != nil || !strings.HasPrefix(out, "mode\ton\tfollow\ttrue\n") {
+		t.Fatalf("mode=on 应生效：%q %v", out, err)
+	}
+	if _, err := runFleet(t, "rollout", "set", "--socket", sock, "--mode", "observe"); err != nil {
+		t.Fatal(err)
+	}
+	if p := porcelain(); p["MODE"] != "observe" || audits() != base+2 {
+		t.Fatalf("on 与 observe 来回切应各留一条审计：%v，审计 %d → %d", p, base, audits())
+	}
+	base = audits()
 
 	// 指定目标：面板现在托管的包。服务器没连着，判成 skip / not_connected
 	out, err := runFleet(t, "rollout", "set", "--socket", sock, "--follow=false", "--target", "current")

@@ -26,7 +26,6 @@ describe('在线升级', () => {
   const EXPECTED_REASON_CODES = [
     'apply_failed',
     'arch_unsupported',
-    'backup_invalid',
     'binary_mismatch',
     'busy',
     'confirm_timeout',
@@ -58,7 +57,6 @@ describe('在线升级', () => {
     expect(upgradeReasonText('signature_missing')).toBe('面板上没有有效的发布清单签名')
     expect(upgradeReasonText('rollback_failed')).toBe('装回旧版失败，需要登录服务器处理')
     expect(upgradeReasonText('preflight_unknown')).toContain('没有最新的自检结果')
-    expect(upgradeReasonText('backup_invalid')).toContain('回退副本无效')
     expect(upgradeReasonText('draining')).toContain('旧进程还在排空连接')
     expect(upgradeReasonText(null)).toBe('节点端没有给出原因')
     expect(upgradeReasonText('')).toBe('节点端没有给出原因')

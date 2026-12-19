@@ -31,6 +31,8 @@ const RevertWindow = 48 * time.Hour
 const (
 	RevertBlockNoSupport = "no_revert_support" // 节点端没协商 revert_v1（版本不带这项功能，或不能在线升级）
 	RevertBlockNothing   = "nothing_to_revert" // 最近一次任务不是 48 小时内成功的升级、没记下升级前的版本，或现在跑的不是那次升级的目标
+	// RevertBlockBackupInvalid：节点自检报回退副本无效、与那次升级之前的版本对不上，或该有却没有
+	RevertBlockBackupInvalid = "backup_invalid"
 )
 
 // revertBlock 判一台连着的机器能不能退回：能退回时返回它最近一次成功的升级任务（退回到它的 from_*）。
@@ -50,6 +52,9 @@ func revertBlock(si SessionUpgradeInfo, latest *model.ServerUpgrade, now time.Ti
 		v := preflightView(si, latest, now)
 		if v.block != "" {
 			return nil, v.block
+		}
+		if v.backupBad {
+			return nil, RevertBlockBackupInvalid
 		}
 		if v.Backup != "verified" {
 			return nil, RevertBlockNothing
@@ -89,6 +94,14 @@ func (s *Service) RequestReverts(ctx context.Context, serverIDs, instanceIDs []u
 		return UpgradeBatch{}, lockErr
 	}
 	defer release()
+	return s.createReverts(ctx, ids, only, "")
+}
+
+// createReverts 给 ids 里每台服务器能退回的机器各建一条 revert 任务，提交后经会话下发（only 非空时只看这几台机器）。
+// 不限台数；调用方持着建任务的锁。ctx 里已有事务时加入它（下发仍在最外层提交之后）。
+// source 非空时是程序发起的（rollout：收敛停发时自动退回，rollout_dispatch.go）：记进审计，一条任务都没建上时不留审计
+// （人发起的没建上也记，看得出有人试过；程序每拍都会来，退不了的不每拍记一条）。
+func (s *Service) createReverts(ctx context.Context, ids []uuid.UUID, only map[uuid.UUID]bool, source string) (UpgradeBatch, error) {
 	now := s.now()
 	var createdBy *uuid.UUID
 	if p, ok := authn.From(ctx); ok && p.UserID != uuid.Nil {
@@ -195,19 +208,22 @@ func (s *Service) RequestReverts(ctx context.Context, serverIDs, instanceIDs []u
 				results[i].Reason = UpgradeBlockInProgress
 			}
 		}
-		// 每次退回都留审计（xiaobai 批准时的条件之一「用一次记一次」）；没建上任务的也记，看得出有人试过
-		if err := s.audit.Write(ctx, auditsvc.Event{
-			Action:       "server.revert_requested",
-			ResourceType: "server_set",
-			Data: map[string]any{
-				"machines":       audited,
-				"machine_filter": len(only) > 0,
-				"requested":      len(ids),
-			},
-		}); err != nil {
+		batch = UpgradeBatch{Results: results}
+		if len(sends) == 0 && source != "" {
+			return nil
+		}
+		// 每次退回都留审计（xiaobai 批准时的条件之一「用一次记一次」）；人发起的没建上任务也记，看得出有人试过
+		data := map[string]any{
+			"machines":       audited,
+			"machine_filter": len(only) > 0,
+			"requested":      len(ids),
+		}
+		if source != "" {
+			data["source"] = source
+		}
+		if err := s.audit.Write(ctx, auditsvc.Event{Action: "server.revert_requested", ResourceType: "server_set", Data: data}); err != nil {
 			return err
 		}
-		batch = UpgradeBatch{Results: results}
 		if len(sends) == 0 {
 			return nil
 		}

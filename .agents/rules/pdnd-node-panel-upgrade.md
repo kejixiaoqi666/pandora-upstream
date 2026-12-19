@@ -27,7 +27,7 @@ globs:
 - root 助手（`upgrade-apply`，`upgrade.Helper`）：单元平时跑装着的二进制，工作区有 `applying`（被打断要续做）且 `.prev` 可执行时改跑 `.prev`——续做时装着的是还没确认的新版，它一启动就崩的话回退跑不起来（10-21 真机测出）。所以续做与回退的逻辑以旧版为准：新版里对续做、回退的修复要到再下一次升级才生效。不收参数，路径全用固定值，不信 request 里的任何路径。暂存目录一律经 `os.Root`；每个文件 Lstat 只认普通文件、大小上限、
   `O_NOFOLLOW|O_NONBLOCK` 打开后 `SameFile` 核对、链接数必须为 1（防硬链接），先拷进 root 0700 工作区 `/var/lib/pandora-native-upgrade/` 再验，验过的那份才装。
   工作区 `applying` 记 installing / installed / rolling_back，被打断后按当前二进制摘要续做；只补一次确认窗口（`Resumed`），回退不来回循环；记录最后删。
-  换装前给更早的 `.prev` 留硬链接 `.prev.keep`；普通升级没装成、二进制已是换装前那一版时 `finish` 放回它（摘要、修改时间不变），原来没有的删掉换装时拷的那份；先删工作区记录再放回（记录还在时 path 单元改跑 `.prev` 续做），两步之间被打断由下次助手启动的 `settleKeep` 收拾。否则 `.prev` 与现装相同，自检报 `invalid`，面板判 `backup_invalid` 挡住下一次升级（守卫 `TestHelper_RollbackKeepsMachineUpgradeable`）。这是助手的逻辑，从装着这版的机器再升级时才生效。
+  换装前给更早的 `.prev` 留硬链接 `.prev.keep`；普通升级没装成、二进制已是换装前那一版时 `finish` 放回它（摘要、修改时间不变），原来没有的删掉换装时拷的那份；先删工作区记录再放回（记录还在时 path 单元改跑 `.prev` 续做），两步之间被打断由下次助手启动的 `settleKeep` 收拾。否则 `.prev` 与现装相同，自检报 `invalid`，面板判 `backup_invalid`：12-19 之前的面板连下一次升级也挡，之后只拦退回（module-fleet.md「收敛」），这台仍然退不回去（守卫 `TestHelper_RollbackKeepsMachineUpgradeable`）。这是助手的逻辑，从装着这版的机器再升级时才生效。
   重启前必须写成暂存 `applying` 并删掉旧 `healthy`（`prepareMarker`）：写不了就不重启、直接装回 `.prev`，结局 `apply_failed`（否则新进程写不出 healthy、面板却在新 Hello 上记成功、随后必然回退）。删不掉暂存 `request` 时报错退出，免得 path 单元空转。
   节点安装器重跑时先停助手、清掉工作区与暂存件（`pandora_reset_upgrade`，`result` 留着），免得续做把 `.prev` 装回来盖掉新装的版本。
 - 编排（`node/upgrade.go`）：只有本条流 Welcome 协商到 `upgrade_v1` 才接指令；暂存在 goroutine 里跑，结局经 `upgradeDone` 回主循环，主循环仍单 goroutine 无锁。

@@ -143,7 +143,7 @@ func TestRolloutJobQueriesPG(t *testing.T) {
 	done := func(min int) *time.Time { v := at(min); return &v }
 	why := func(s string) *string { return &s }
 
-	// a：目标定下之前的一条（不算）、之后失败两次再成功一次，另有一条别的序号的、一条退回任务（都不算）
+	// a：目标定下之前的一条（不算）、之后失败两次再成功一次、再从这个目标退回一次，另有一条别的序号的（不算）
 	e.job(a, "upgrade", 9, "failed", why("verify_failed"), at(-10), done(-9))
 	e.job(a, "upgrade", 9, "failed", why("download_failed"), at(0), done(1))
 	e.job(a, "upgrade", 9, "timed_out", nil, at(20), done(40))
@@ -162,10 +162,11 @@ func TestRolloutJobQueriesPG(t *testing.T) {
 		t.Fatal(err)
 	}
 	ja := jobs[a]
-	if len(ja) != 3 || ja[0].Status != "succeeded" || ja[1].Status != "timed_out" || ja[2].Status != "failed" ||
-		ja[2].ReasonCode == nil || *ja[2].ReasonCode != "download_failed" || ja[0].FinishedAt == nil || !ja[0].FinishedAt.Equal(at(62)) ||
+	if len(ja) != 4 || ja[0].Kind != "revert" || ja[0].Status != "succeeded" || ja[1].Kind != "upgrade" || ja[1].Status != "succeeded" ||
+		ja[2].Status != "timed_out" || ja[3].Status != "failed" || ja[3].Kind != "upgrade" ||
+		ja[3].ReasonCode == nil || *ja[3].ReasonCode != "download_failed" || ja[1].FinishedAt == nil || !ja[1].FinishedAt.Equal(at(62)) ||
 		ja[0].InstanceID != a {
-		t.Fatalf("a 对这个目标的任务应是 3 条、新的在前（建于 since 那一刻的也算）：%+v", ja)
+		t.Fatalf("a 对这个目标的任务应是 4 条（3 条升级、1 条退回）、新的在前（建于 since 那一刻的也算）：%+v", ja)
 	}
 	if jb := jobs[b]; len(jb) != 1 || jb[0].Status != "sent" || jb[0].FinishedAt != nil {
 		t.Fatalf("b 的在途任务：%+v", jb)

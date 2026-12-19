@@ -424,24 +424,35 @@ def main():
     with ThreadPoolExecutor(max_workers=len(NODES)) as pool:
         probes = [pool.submit(sample, i, meters['new'], stop) for i in NODES]
         try:
-            if os.environ.get('UPGRADE_DRILL') == 'rapid':
+            drill = os.environ.get('UPGRADE_DRILL')
+            roles = ('middle', 'middle', 'A')
+            if drill == 'rapid':
                 paths = ('ABE', 'ACE', 'AE')
                 expected = rapid(flows, meters['middle'])
+            elif drill == 'rollout':
+                paths, roles = ('A', 'AB', 'A'), ('A', 'middle', 'A')
+                expected = rollout(flows, meters['middle'])
             else:
                 paths = ('ABC', 'ABC', 'AC')
                 expected = upgrade(user, flows, meters['middle'])
             assert all(host.poll() is None for host, _ in hosts)
-            for i in NODES:
+            for i, role in zip(NODES, roles):
                 connect(i, user).close()
-                finish(flows, expected, i, 'A' if i == 3 else 'middle')
+                finish(flows, expected, i, role)
         finally:
             stop.set()
     for i, path, probe in zip(NODES, paths, probes):
-        lines = Path(f'/mnt/node-{i}/reload-times').read_text().splitlines()
+        # 没交接过的机器没有这个文件
+        times = Path(f'/mnt/node-{i}/reload-times')
+        lines = times.read_text().splitlines() if times.exists() else []
         verify_samples(i, path, probe.result(), [tuple(map(float, line.split())) for line in lines])
         count = len(probe.result())
         expected['new', f'node-{i}'] = expected_bytes(count, count)
     verify_traffic(meters, expected)
+    if drill == 'rollout':
+        # 停流后又过了两拍以上：试点没稳定满 10 分钟，面板没有给另外两台发
+        installed(*paths)
+        print('[ OK ] 试点稳定之前，收敛没有给其余两台下发')
 
 
 def finish(flows, expected, i, role):
@@ -451,6 +462,29 @@ def finish(flows, expected, i, role):
     frames = flow.close()
     expected[role, f'node-{i}'] = expected_bytes(1, frames)
     print(f'[ OK ] node-{i} 主动结束 {role} 连接，连续回声 {frames} 次，重连 0 次')
+
+
+def rollout(flows, middle_user):
+    """打开节点端收敛的下发：面板自己把托管的 B 定为目标，只给试点 2 号发，其余两台等它稳定。"""
+    expected = {}
+    cli = [*FLEET[:-1], 'rollout']
+    out = sp.check_output([*cli, 'set', '--mode', 'on', '--pilot', fleet()['node-2'][0]], text=True)
+    assert out.startswith('mode\ton\t'), out
+    # serve 起来两分钟后才有第一拍：跟随把 B 定为目标，开着下发的那一拍给试点建任务并下发
+    wait(lambda: fleet()['node-2'][3] == 'B', '收敛给试点下发并装好 B', 240)
+    for flow in flows:
+        flow.check()
+    installed('A', 'AB', 'A')
+    assert sql('SELECT count(*), count(created_by) FROM server_instance_upgrades') == '1|0', '任务应只有一条、没有发起人'
+    status = dict(line.split('=', 1) for line in sp.check_output([*cli, '--porcelain'], text=True).splitlines())
+    want = {'MODE': 'on', 'TARGET_VERSION': 'B', 'TARGET_SERIAL': '102', 'STATE': 'soaking', 'REASON': 'limit',
+            'TOTAL': '3', 'ON_TARGET': '1', 'OPEN': '0', 'WAITING': '2', 'ATTENTION': ''}
+    assert {k: status.get(k) for k in want} == want, status
+    print('[ OK ] 收敛只给试点 node-2 下发并装好 B，另外两台在等它稳定')
+    # 交接没有断开试点上原来的长连接；新一代上再建一条
+    finish(flows, expected, 2, 'A')
+    flows[1] = Flow(2, middle_user)
+    return expected
 
 
 def rapid(flows, middle_user):

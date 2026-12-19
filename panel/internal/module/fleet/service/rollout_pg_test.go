@@ -25,7 +25,14 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/tx"
 )
 
-// rolloutServers 是收敛用例的 Servers 桩：给机器与会话事实；这一版不该下发，SendUpgrade 被调到就判失败。
+// rolloutSent 是桩收到的一条下发。
+type rolloutSent struct {
+	serverID, instanceID uuid.UUID
+	cmd                  UpgradeCommand
+}
+
+// rolloutServers 是收敛用例的 Servers 桩：给机器与会话事实；dispatch 为假（只判定的用例）时 SendUpgrade 被调到就判失败，
+// 为真时记下指令并回成功。
 type rolloutServers struct {
 	t  *testing.T
 	mu sync.Mutex
@@ -36,6 +43,8 @@ type rolloutServers struct {
 	// onInstances 非 nil 时每次读机器事实先调它（第几次，从 1 起），返回的错误原样给出去
 	onInstances func(n int) error
 	calls       int
+	dispatch    bool
+	sent        []rolloutSent
 }
 
 func (f *rolloutServers) RolloutInstances(context.Context) ([]RolloutInstance, error) {
@@ -72,9 +81,15 @@ func (f *rolloutServers) UpgradeSessions(serverID uuid.UUID) []SessionUpgradeInf
 	return append([]SessionUpgradeInfo(nil), f.sessions[serverID]...)
 }
 
-func (f *rolloutServers) SendUpgrade(serverID, _ uuid.UUID, _ UpgradeCommand) bool {
-	f.t.Errorf("这一版只判定：不该给 %s 下发升级", serverID)
-	return false
+func (f *rolloutServers) SendUpgrade(serverID, instanceID uuid.UUID, cmd UpgradeCommand) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.dispatch {
+		f.t.Errorf("只判定的用例不该给 %s 下发", serverID)
+		return false
+	}
+	f.sent = append(f.sent, rolloutSent{serverID: serverID, instanceID: instanceID, cmd: cmd})
+	return true
 }
 
 func (f *rolloutServers) ServerChanged(context.Context, uuid.UUID) {}
@@ -123,6 +138,12 @@ type rolloutEnv struct {
 // newRolloutEnv 跑在回滚事务里：fleet_rollout 那一行改了什么，用例结束都还原。
 func newRolloutEnv(t *testing.T) (*rolloutEnv, context.Context) {
 	t.Helper()
+	return buildRolloutEnv(t, false)
+}
+
+// buildRolloutEnv：committed 为假时 ctx 带一个用例结束就回滚的事务；为真时不带（真提交，清理由调用方负责）。
+func buildRolloutEnv(t *testing.T, committed bool) (*rolloutEnv, context.Context) {
+	t.Helper()
 	d := testkit.DB(t)
 	root := t.TempDir()
 	e := &rolloutEnv{
@@ -145,6 +166,9 @@ func newRolloutEnv(t *testing.T) (*rolloutEnv, context.Context) {
 	e.svc.UsePdndDist(e.dist, "https://panel.example.test")
 	e.svc.rollout.roundEnv = e.round
 	e.svc.rollout.memUsage = func() (uint64, uint64, bool) { return 0, 0, false }
+	if committed {
+		return e, context.Background()
+	}
 	return e, testkit.TxCtx(t, d)
 }
 
@@ -397,7 +421,7 @@ func TestRolloutTickLogsOnlyOnChange(t *testing.T) {
 	}
 }
 
-// 这一版 mode 只收 off 与 observe：on 被拒、库里不变、不留审计。别的校验一并钉住。
+// 设置的校验：写错的模式、目标、试点被拒，库里不变、不留审计；合法的修改只动给出的字段。
 func TestUpdateRolloutValidation(t *testing.T) {
 	e, ctx := newRolloutEnv(t)
 	// invalid 断言这次修改被校验拒绝，返回那个字段的说明。
@@ -408,9 +432,6 @@ func TestUpdateRolloutValidation(t *testing.T) {
 			t.Fatalf("%s：应是 %s 的校验错误，实际 %v", step, field, err)
 		}
 		return errs.As(err).Fields[field]
-	}
-	if got := invalid("on", "mode", RolloutPatch{Mode: rolloutPtr(RolloutOn)}); got != "这一版还不能下发" {
-		t.Fatalf("拒绝 on 的文案不对：%q", got)
 	}
 	invalid("写错的模式", "mode", RolloutPatch{Mode: rolloutPtr("auto")})
 	invalid("写错的目标", "target", RolloutPatch{Target: rolloutPtr("latest")})

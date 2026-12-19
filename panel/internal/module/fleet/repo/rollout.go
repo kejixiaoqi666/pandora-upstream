@@ -126,21 +126,23 @@ func (r *Repo) DeleteRolloutExcluded(ctx context.Context, serverID uuid.UUID) (b
 	return res.RowsAffected > 0, res.Error
 }
 
-// RolloutJob 是一台机器对当前目标的一次升级任务里收敛要看的几列。
+// RolloutJob 是一台机器对当前目标的一次任务里收敛要看的几列。Kind 是 upgrade（升到这个目标）或 revert（从这个目标退回）。
 type RolloutJob struct {
 	InstanceID uuid.UUID  `gorm:"column:instance_id"`
+	Kind       string     `gorm:"column:kind"`
 	Status     string     `gorm:"column:status"`
 	ReasonCode *string    `gorm:"column:reason_code"`
 	FinishedAt *time.Time `gorm:"column:finished_at"`
 }
 
-// RolloutJobs 取对这个目标的升级任务（kind = upgrade、target_serial = serial、建于 since 及之后），按机器分组，每台新的在前。
+// RolloutJobs 取对这个目标的任务（target_serial = serial、建于 since 及之后），按机器分组，每台新的在前。
+// 退回任务的 target_serial 记的是被退回的那次升级的目标序号（service 的 RequestReverts），所以同一个条件取到的就是「从这个目标退回」。
 func (r *Repo) RolloutJobs(ctx context.Context, serial int64, since time.Time) (map[uuid.UUID][]RolloutJob, error) {
 	var rows []RolloutJob
 	err := r.d.Conn(ctx).Raw(
-		`SELECT u.instance_id, u.status, u.reason_code, u.finished_at
+		`SELECT u.instance_id, u.kind, u.status, u.reason_code, u.finished_at
 		   FROM server_instance_upgrades u
-		  WHERE u.kind = 'upgrade' AND u.target_serial = ? AND u.created_at >= ?
+		  WHERE u.target_serial = ? AND u.created_at >= ?
 		  ORDER BY u.instance_id, u.created_at DESC, u.id DESC`, serial, since,
 	).Scan(&rows).Error
 	if err != nil {

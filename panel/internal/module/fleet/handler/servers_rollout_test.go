@@ -47,15 +47,14 @@ func TestRolloutRoutesOnlyOnOps(t *testing.T) {
 	}
 }
 
-// 请求在到库之前就能判的：字段格式、未知字段、这一版不收的 mode=on。
+// 请求在到库之前就能判的：字段格式、未知字段、写错的取值。
 func TestRolloutRequestValidation(t *testing.T) {
 	e := newOpsEngine()
-	w := doReq(e, http.MethodPatch, "/v1/servers/rollout", `{"mode":"on"}`)
+	w := doReq(e, http.MethodPatch, "/v1/servers/rollout", `{"mode":"auto"}`)
 	expectErr(t, w, errs.ValidationFailed, "mode")
-	if !strings.Contains(w.Body.String(), "这一版还不能下发") {
-		t.Fatalf("拒绝 on 的话应带给调用方：%s", w.Body)
+	if !strings.Contains(w.Body.String(), "只能是 off、observe 或 on") {
+		t.Fatalf("拒绝的话应带给调用方：%s", w.Body)
 	}
-	expectErr(t, doReq(e, http.MethodPatch, "/v1/servers/rollout", `{"mode":"auto"}`), errs.ValidationFailed, "mode")
 	expectErr(t, doReq(e, http.MethodPatch, "/v1/servers/rollout", `{"target":"latest"}`), errs.ValidationFailed, "target")
 	expectErr(t, doReq(e, http.MethodPatch, "/v1/servers/rollout", `{"pilots":["nope"]}`), errs.ValidationFailed, "pilots")
 	expectErr(t, doReq(e, http.MethodPatch, "/v1/servers/rollout", `{}`), errs.ValidationFailed, "rollout")

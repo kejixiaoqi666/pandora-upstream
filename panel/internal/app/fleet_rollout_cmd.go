@@ -134,7 +134,9 @@ func newFleetRolloutCmd(socket *string, asJSON *bool) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rollout",
 		Short: "看节点端收敛的现状：目标版本、结论、不在目标上的每台机器（set、exclude、include 改设置）",
-		Long: "面板记一个目标版本，每分钟看一遍所有机器，判定给谁发升级。这一版只判定、不下发（mode 只有 off 与 observe）。\n" +
+		Long: "面板记一个目标版本，每分钟看一遍所有机器，判定给谁发升级。mode 是总开关：off 不动，observe 只判定、不下发，on 按判定下发。\n" +
+			"下发先给试点一台，升上去稳定满 10 分钟才放开下一批；有证据指向这个版本有问题（升完装回旧版、掉线没回来、节点起不来）就停发（state halted）。\n" +
+			"查明是某台机器自己的事，用 exclude 把它排除就接着发。\n" +
 			"缺省跟随：面板机上出现序号更高的节点包时自动把它定为目标；不想自动跟就 set --follow=false，之后要人 set --target current 指定。\n" +
 			"输出先是四行摘要（制表符分列）：mode <模式> follow <是否跟随>；target <版本> <序号> <定下的时刻>；state <结论> <原因>；\n" +
 			"total <就绪且没排除的台数> on_target <已在目标> open <任务在途> waiting <在等的> attention <要人处理的服务器数>。\n" +
@@ -160,7 +162,7 @@ func newFleetRolloutCmd(socket *string, asJSON *bool) *cobra.Command {
 		Short: "改收敛的设置：总开关、是否跟随、目标、试点服务器（只改给出的几项）",
 		Long: "改完打出新的现状，格式同 pandora fleet rollout。\n" +
 			"--target current 把面板现在托管的节点包定为目标（重新指定同一个包会把这个目标的失败与退避记录清零重来），none 清空目标。\n" +
-			"--pilot 整份替换试点名单，给空串清空。--mode on 这一版会被面板拒绝。",
+			"--pilot 整份替换试点名单，给空串清空。--mode off 是回滚开关：立刻不再发新的升级，已经发出去的任务照常走完。",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			req := map[string]any{}

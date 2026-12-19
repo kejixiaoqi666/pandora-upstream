@@ -36,14 +36,19 @@ globs:
 - 本机运维套接字（`handler.RegisterOps`，`panel-app.md`「本机运维套接字」）：升级与退回同样的 handler 再挂一份，不登录、不挂幂等，给面板机上的 `pandora fleet upgrade / revert` 用。没有主体，任务的 `created_by` 为空、审计记成系统；重复发起靠 `server_instance_upgrades_open_key` 挡成 `in_progress`，调用方照原因码处理，不靠幂等键重放。
 - 期限 `UpgradeDeadline` = 建任务时刻 + 180 秒确认窗 + 10 分钟。超时巡检的任务仍挂在 node：`node:upgrade_watch`（每分钟，node `task/task.go`）→ node `WatchUpgrades` → fleet `WatchUpgrades`，每轮最多 500 条，`SKIP LOCKED`。任务下发后、送达前流断了，会一直停在 sent，等超时后才能重发。`server_instance_upgrades` 暂无保留期清理。
 
-## 收敛（`service/rollout_plan.go`、`service/rollout.go`、`handler/servers_rollout.go`）
-面板记一个目标版本，serve 每分钟看一遍所有机器，判定给谁发升级（2026-12-19 重构节点升级，替换面板机上的轮次脚本）。
-- **这一版只判定、不下发**：`UpdateRollout` 拒绝 `mode = on`（库里的 CHECK 留着 `on` 给下一步），一拍里不建任务、不调 `Servers.SendUpgrade`。守卫 `TestRolloutTickObserveCreatesNoJobs`、`TestUpdateRolloutValidation`。
-- 判定是纯函数 `planRollout`，不读库、不发任务；`rollout.go` 只收集事实、落设置、记日志。改规则改 `rollout_plan.go` 并补 `rollout_plan_test.go`，不把判断写进收集那一层。
-- 每台机器的进度不另存：重试、退避、是否稳定都从它对当前目标的任务算（`kind = upgrade`、`target_serial` = 目标序号、`created_at >= target_since`）。所以重新指定同一个包（`--target current`）会刷新 `target_since`，等于把失败与退避记录清零；自动跟随只在序号更高时换目标，不刷新。
+## 收敛（`service/rollout_plan.go`、`service/rollout.go`、`service/rollout_dispatch.go`、`handler/servers_rollout.go`）
+面板记一个目标版本，serve 每分钟看一遍所有机器，判定给谁发升级，开着下发时照判定发（2026-12-19 重构节点升级，替换面板机上的轮次脚本）。
+- **总开关 `mode`**：`off` 不动；`observe` 只判定，一拍里不建任务、不调 `Servers.SendUpgrade`（守卫 `TestRolloutTickObserveCreatesNoJobs`）；`on` 按判定下发。回滚开关是 `set --mode off`：不再发新的，已发出的任务照常走完。
+- 判定是纯函数 `planRollout`，不读库、不发任务；`rollout.go` 只收集事实（`rolloutFacts`）、落设置、记日志。改规则改 `rollout_plan.go` 并补 `rollout_plan_test.go`，不把判断写进收集或下发那一层。
+- 每台机器的进度不另存：重试、退避、是否稳定、有没有退回过都从它对当前目标的任务算（`target_serial` = 目标序号、`created_at >= target_since`；`kind = upgrade` 是升到这个目标，`kind = revert` 是从这个目标退回，只有它是这台最新的一条时才算数）。所以重新指定同一个包（`--target current`）会刷新 `target_since`，等于把失败、退避与证据清零；自动跟随只在序号更高时换目标，不刷新。
+- **故障证据与停发**（xiaobai 12-19：试点、放量上限、停发暂时留着）：升完被助手装回旧版（`rolled_back`）、经通道退回过（`reverted`，在途的也算）、升完 30 分钟内掉线且到现在没回来（`offline`，不随时间作废：作废的话试点升完就失联时每过一个观察期会再送一台）、升完 30 分钟内节点起不来（`nodes_failed`）。还没有一台稳定时一台有证据就停，否则累计两台。暂不升的服务器不算证据：人查明是那台机器自己的事，`exclude` 它就接着发，这是停发唯一的人工放行口。开着下发时停发记一行 error「节点收敛停发」，由报错分组开线程。
+- **执行结论**（`applyRollout`，mode = on 且这一拍有要发或要退的才进）：持的锁同 `RequestUpgrades`（`lockJobCreation` 加 `publication` 读锁），在事务里锁住设置行、重读事实重算一遍，再建升级任务和退回任务，所以关总开关、换目标与建任务互斥，别的入口刚建的任务也算进去。升级和退回都只认锁里重算的结论，不用锁外那份的名单（12-19 审查：退回原来用锁外的结论，关了开关的瞬间仍会退）。守卫 `TestRolloutActRechecksBeforeRevert`。
+- **下发**：发的是归档里的目标包（`createUpgrades` 收目标与清单摘要），不是安装目录里现在那份；审计 `server.upgrade_requested` 带 `source = rollout`。守卫 `TestRolloutTickSendsWhenOn`。
+- **停发时的退回**：只退节点起不来、在目标上、对这个目标最新的一条任务不是退回的机器，所以一台只自动退一次；退回之后又被人升上来的，以后来那次升级为准。走 `createReverts`（不限台数，12-19 审查：原来超过 50 台会被截掉；`source = rollout` 时一条都没建上就不留审计，退不了的不每拍记一条），它逐台按 `revertBlock` 再核。守卫 `TestRolloutTickRevertsBrokenPilotWhenHalted`、`TestRolloutRevertsMoreThanOneBatch`。
+- **回退副本无效只拦退回、不拦升级**（`preflight.go` 的 `backupBad`）：助手换装时总是用现装覆盖 `.prev`，旧副本好坏不影响这次升级；拦升级会让升级失败过一次的旧版机器再也升不上去（12-16 生产卡住的那台）。守卫 node 的 `TestBackupInvalidBlocksRevertNotUpgrade`。
 - `follow` 缺省开（xiaobai 12-19：节点像 Amp runner 那样自己跟上新版本）：一拍开头看面板托管的包，可用且序号比当前目标高（或还没有目标）就定为目标；锁住设置行后再核一遍（`changeRollout` 的 `follow`），期间有人关了跟随或另定了目标就不改。`mode = off` 时不跟。
-- 目标定下后只认归档目录 `store/<清单摘要>`（`archivedTarget`），安装目录换版不影响它，撤回照样生效。定目标要先 `pin` 归档，持的锁同 `RequestUpgrades`（`lockJobCreation` 加 `publication` 读锁）。
+- 目标定下后只认归档目录 `store/<清单摘要>`（`archivedTarget`），安装目录换版不影响它，撤回照样生效。定目标要先 `pin` 归档，持的锁同 `RequestUpgrades`。
 - 事实来路：在役机器 `Servers.RolloutInstances`（node 一条 SQL，下线口径同 `RetiredInstances`；`FailedNodes` 按服务器数，多机服务器每台同值），会话 `checkedSessions`，任务 `repo.RolloutJobs` / `LastSucceededUpgrades`。读一遍共 7 条 SQL、与机器数无关（守卫 node 的 `TestRolloutStatusStatementCountPG`），加事实时不逐台查。
 - 整体暂缓的两样可注入（`rolloutRuntime`）：旧轮次的 `round.env` 在（或查不了）时结论是 blocked、原因码 `old_round`，这是过渡期的互斥，轮次脚本删掉后一起删；本进程 cgroup 内存用到上限 60% 时 `mem_busy`，读不出当不忙。
-- 循环 `RunRollout` 只在装了节点通道的 serve 里跑（`app/node_channel.go` 的 `run`；会话事实只在那个进程），启动后先等 2 分钟让节点重连。日志「节点收敛」只在结论摘要变了时记一行，改摘要的组成会改变日志量。
+- 循环 `RunRollout` 只在装了节点通道的 serve 里跑（`app/node_channel.go` 的 `run`；会话事实只在那个进程），启动后先等 2 分钟让节点重连。日志「节点收敛」只在结论摘要变了时记一行，改摘要的组成会改变日志量；真发了记「节点收敛已下发升级」。
 - 入口只挂本机运维套接字（`pandora fleet rollout`），后台没有。设置、跟随、暂不升名单的修改都记审计 `server.rollout_changed`（自动跟随带 `source = follow`）。`--porcelain` 的键与顺序是面板机上脚本的契约（守卫 `app/fleet_rollout_cmd_test.go`）。

@@ -390,6 +390,13 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs, instanceIDs []
 	if pinErr != nil {
 		return UpgradeBatch{}, errs.Wrap(errs.Unavailable, pinErr)
 	}
+	return s.createUpgrades(ctx, t, manifestSHA, ids, only, "")
+}
+
+// createUpgrades 给 ids 里每台服务器能升到 t 的机器各建一条任务，提交后经会话下发（only 非空时只看这几台机器）。
+// t 是已归档的目标、manifestSHA 是它的清单摘要；调用方持着建任务的锁与 publication 读锁，并已核过 s.pdnd.origin。
+// ctx 里已有事务时加入它（下发仍在最外层提交之后）。source 非空时记进审计：rollout 是收敛自动发的（rollout_dispatch.go）。
+func (s *Service) createUpgrades(ctx context.Context, t PdndTarget, manifestSHA string, ids []uuid.UUID, only map[uuid.UUID]bool, source string) (UpgradeBatch, error) {
 	now := s.now()
 	var createdBy *uuid.UUID
 	if p, ok := authn.From(ctx); ok && p.UserID != uuid.Nil {
@@ -499,20 +506,20 @@ func (s *Service) RequestUpgrades(ctx context.Context, serverIDs, instanceIDs []
 		for i, d := range sends {
 			instStr[i] = d.instanceID.String()
 		}
-		if err := s.audit.Write(ctx, auditsvc.Event{
-			Action:       "server.upgrade_requested",
-			ResourceType: "server_set",
-			Data: map[string]any{
-				"server_ids":      createdServers,
-				"instance_ids":    instStr,
-				"machine_filter":  len(only) > 0,
-				"target_version":  t.Version,
-				"manifest_sha256": manifestSHA,
-				"target_serial":   t.Serial,
-				"requested":       len(ids),
-				"rejected":        len(ids) - len(createdServers),
-			},
-		}); err != nil {
+		data := map[string]any{
+			"server_ids":      createdServers,
+			"instance_ids":    instStr,
+			"machine_filter":  len(only) > 0,
+			"target_version":  t.Version,
+			"manifest_sha256": manifestSHA,
+			"target_serial":   t.Serial,
+			"requested":       len(ids),
+			"rejected":        len(ids) - len(createdServers),
+		}
+		if source != "" {
+			data["source"] = source
+		}
+		if err := s.audit.Write(ctx, auditsvc.Event{Action: "server.upgrade_requested", ResourceType: "server_set", Data: data}); err != nil {
 			return err
 		}
 

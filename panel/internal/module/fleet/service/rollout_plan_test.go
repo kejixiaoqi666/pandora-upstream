@@ -263,7 +263,8 @@ func TestRolloutHaltsOnVersionEvidence(t *testing.T) {
 	}
 }
 
-func TestRolloutOfflineAfterUpgradeIsEvidenceOnlyWhileWatching(t *testing.T) {
+// 升完观察期内掉线、到现在没回来的机器一直是证据：不随观察期过去而作废，否则试点阶段每半小时会再送一台。
+func TestRolloutOfflineAfterUpgradeIsEvidenceUntilBack(t *testing.T) {
 	reached := func(ago, lastSeenAgo time.Duration) rolloutMachine {
 		return oldMachine(1, onTarget(ago), offline(lastSeenAgo))
 	}
@@ -274,13 +275,67 @@ func TestRolloutOfflineAfterUpgradeIsEvidenceOnlyWhileWatching(t *testing.T) {
 	}{
 		{"升完 5 分钟、掉线 3 分钟", reached(5*time.Minute, 3*time.Minute), RolloutDecisionFaulty, "offline"},
 		{"升完 5 分钟、掉线 1 分钟（重连抖动）", reached(5*time.Minute, time.Minute), RolloutDecisionSkip, UpgradeBlockNotConnected},
-		{"升完 31 分钟、掉线 3 分钟（过了观察期，机器自己的事）", reached(31*time.Minute, 3*time.Minute), RolloutDecisionSkip, UpgradeBlockNotConnected},
+		{"升完 3 小时、升完 5 分钟就掉线再没回来", reached(3*time.Hour, 175*time.Minute), RolloutDecisionFaulty, "offline"},
+		{"升完 3 小时、观察期最后一刻掉线再没回来", reached(3*time.Hour, 151*time.Minute), RolloutDecisionFaulty, "offline"},
+		{"升完 3 小时、过了观察期才掉线（机器自己的事）", reached(3*time.Hour, 149*time.Minute), RolloutDecisionSkip, UpgradeBlockNotConnected},
 	}
 	for _, c := range cases {
 		p := planRollout(rolloutIn(c.m, oldMachine(2)))
 		if d, r := decisionOf(t, p, 1); d != c.decision || r != c.why {
 			t.Fatalf("%s：得到 %s/%s，要 %s/%s", c.name, d, r, c.decision, c.why)
 		}
+	}
+	// 试点升完就掉线、40 分钟了还没回来：一直停着，不给下一台发
+	p := planRollout(rolloutIn(reached(40*time.Minute, 35*time.Minute), oldMachine(2)))
+	if p.State != RolloutHalted || len(p.Sends()) != 0 {
+		t.Fatalf("试点掉线没回来应一直停发：state=%s sends=%d", p.State, len(p.Sends()))
+	}
+	// 它回来了（在目标上、在线）：不再是证据
+	p = planRollout(rolloutIn(oldMachine(1, onTarget(40*time.Minute)), oldMachine(2)))
+	wantDecision(t, p, 1, RolloutDecisionOnTarget, "")
+	if len(p.Sends()) != 1 {
+		t.Fatalf("试点回来并稳定后接着发：%+v", p.Sends())
+	}
+}
+
+// 经通道退回过这个目标（任务在途或成功）是证据，而且不再给它发；退回没成的不算。
+func TestRolloutRevertedIsEvidence(t *testing.T) {
+	reverted := func(status string) rolloutMachine {
+		return oldMachine(1, withJobs(job(UpgradeSucceeded, "", 3*time.Hour)), func(m *rolloutMachine) { m.RevertStatus = status })
+	}
+	for _, status := range []string{UpgradeSucceeded, UpgradeSent} {
+		p := planRollout(rolloutIn(reverted(status), oldMachine(2)))
+		wantDecision(t, p, 1, RolloutDecisionFaulty, "reverted")
+		if p.State != RolloutHalted || len(p.Sends()) != 0 || p.OnTarget != 0 {
+			t.Fatalf("退回 %s：试点退回过应停发、不算在目标上：state=%s sends=%d on_target=%d", status, p.State, len(p.Sends()), p.OnTarget)
+		}
+	}
+	// 退回没成（节点拒绝）：机器还在原样，不凭这条任务当证据
+	p := planRollout(rolloutIn(reverted(UpgradeFailed), oldMachine(2)))
+	if d, _ := decisionOf(t, p, 1); d == RolloutDecisionFaulty {
+		t.Fatalf("退回没成不该算证据：%+v", p.Machines)
+	}
+	// 节点起不来的机器只自动退一次：退过（不论成没成）就不再标退回
+	broken := oldMachine(1, onTarget(5*time.Minute), func(m *rolloutMachine) { m.FailedNodes, m.RevertStatus = 1, UpgradeFailed })
+	p = planRollout(rolloutIn(broken, oldMachine(2)))
+	if f := p.Faulty(); p.State != RolloutHalted || len(f) != 1 || f[0].Reason != "nodes_failed" || f[0].Revert {
+		t.Fatalf("退回失败过的不再自动退：state=%s faulty=%+v", p.State, f)
+	}
+}
+
+// 暂不升的服务器不算证据：人查明是那台机器自己的事，把它排除就能接着发。
+func TestRolloutExcludedMachineIsNotEvidence(t *testing.T) {
+	in := rolloutIn(oldMachine(1, withJobs(job(UpgradeRolledBack, "confirm_timeout", 5*time.Minute))),
+		oldMachine(3, onTarget(3*time.Hour), offline(175*time.Minute)), oldMachine(2))
+	if p := planRollout(in); p.State != RolloutHalted {
+		t.Fatalf("两台有证据应停发：state=%s", p.State)
+	}
+	in.Config.Excluded = map[uuid.UUID]string{rolloutID(1): "机器自己的事", rolloutID(3): "机房断网"}
+	p := planRollout(in)
+	wantDecision(t, p, 1, RolloutDecisionSkip, "excluded")
+	wantDecision(t, p, 3, RolloutDecisionSkip, "excluded")
+	if s := p.Sends(); p.State != RolloutRolling || len(s) != 1 || s[0].InstanceID != rolloutID(2) {
+		t.Fatalf("排除后接着发：state=%s sends=%+v", p.State, s)
 	}
 }
 

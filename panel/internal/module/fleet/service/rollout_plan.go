@@ -32,7 +32,7 @@ const (
 const (
 	// rolloutSoak：升到目标后在线、节点都在跑满这么久才算「稳定」，计入放开下一批的依据
 	rolloutSoak = 10 * time.Minute
-	// rolloutWatch：升到目标后这么久之内掉线或节点起不来，算这个版本的故障证据
+	// rolloutWatch：升到目标后这么久之内掉线（到现在没回来）或节点起不来，算这个版本的故障证据
 	rolloutWatch = 30 * time.Minute
 	// rolloutOfflineGrace：掉线超过这么久才算证据（重连抖动不算）
 	rolloutOfflineGrace = 2 * time.Minute
@@ -112,6 +112,9 @@ type rolloutMachine struct {
 	Jobs []rolloutJob
 	// LastUpgradedAt 是它最近一次成功升级（不论目标）的完成时刻
 	LastUpgradedAt *time.Time
+	// RevertStatus：它对当前目标最新的一条任务是退回（kind = revert、同一个目标序号、建于 TargetSince 之后）时，是那条任务的状态；
+	// 没退回过，或退回之后又有升级任务，为空
+	RevertStatus string
 }
 
 // rolloutInput 是一拍的全部事实。
@@ -143,11 +146,11 @@ type RolloutMachineView struct {
 	ServerName           string
 	Decision             string
 	// Reason 是原因码：UpgradeBlock* 之一，或 excluded、deferred、backoff、interval、limit、mem_busy、
-	// 任务的原因码（attention）、rolled_back / offline / nodes_failed（faulty）
+	// 任务的原因码（attention）、rolled_back / reverted / offline / nodes_failed（faulty）
 	Reason string
 	// Until 是 backoff、interval 到点的时刻
 	Until *time.Time
-	// Revert：停发时要把它经通道退回上一版（在目标上、在线、节点起不来）
+	// Revert：停发时要把它经通道退回上一版（在目标上、在线、节点起不来、还没退过）
 	Revert bool
 }
 
@@ -224,16 +227,26 @@ func planRollout(in rolloutInput) RolloutPlan {
 			}
 		}
 		open := upgradeOpen(latest.Status)
-		// 刚升到目标、还在观察期内的机器才把掉线与节点起不来算到这个版本头上
+		// 刚升到目标、还在观察期内才起不来的节点算到这个版本头上（之后才坏的多半是后来改的配置）
 		watching := reached != nil && in.Now.Sub(*reached) < rolloutWatch
+		// 升到目标后观察期内掉线、到现在没回来：最后一次心跳在观察期结束之前。不随观察期过去而作废，
+		// 否则试点升完就失联的话，每过一个观察期会再送一台；它回来（或被排除）才不算
+		lost := reached != nil && !m.Online &&
+			(m.LastSeen == nil || (m.LastSeen.Before(reached.Add(rolloutWatch)) && in.Now.Sub(*m.LastSeen) > rolloutOfflineGrace))
+		// 暂不升的服务器不算证据：人查明是那台机器自己的事，排除它就能接着发
+		evidence := !excluded
 
 		switch {
-		case hasRolledBack(m.Jobs):
+		case evidence && hasRolledBack(m.Jobs):
 			v.Decision, v.Reason = RolloutDecisionFaulty, UpgradeRolledBack
-		case watching && !m.Online && (m.LastSeen == nil || in.Now.Sub(*m.LastSeen) > rolloutOfflineGrace):
+		case evidence && (upgradeOpen(m.RevertStatus) || m.RevertStatus == UpgradeSucceeded):
+			// 经通道退回过这个目标（在途的也算：已经有人或上一拍判它要退）
+			v.Decision, v.Reason = RolloutDecisionFaulty, "reverted"
+		case evidence && lost:
 			v.Decision, v.Reason = RolloutDecisionFaulty, "offline"
-		case watching && onTargetNow && m.FailedNodes > 0:
-			v.Decision, v.Reason, v.Revert = RolloutDecisionFaulty, "nodes_failed", m.Session.RevertV1
+		case evidence && watching && onTargetNow && m.FailedNodes > 0:
+			// 只自动退一次：退回任务没成的交人处理，不每拍重发
+			v.Decision, v.Reason, v.Revert = RolloutDecisionFaulty, "nodes_failed", m.Session.RevertV1 && m.RevertStatus == ""
 		case open:
 			v.Decision = RolloutDecisionOpen
 		case onTargetNow:
@@ -253,7 +266,7 @@ func planRollout(in rolloutInput) RolloutPlan {
 		switch v.Decision {
 		case RolloutDecisionFaulty:
 			faulty++
-			if v.Reason != UpgradeRolledBack {
+			if v.Reason != UpgradeRolledBack && v.Reason != "reverted" {
 				plan.OnTarget++
 			}
 		case RolloutDecisionOpen:
@@ -380,7 +393,7 @@ func rolloutEligibility(in rolloutInput, m rolloutMachine, v RolloutMachineView)
 		case "draining", "preflight_unknown":
 			// 节点自己说现在不能切（上一代没排空、自检还没到）：等它
 			v.Decision = RolloutDecisionWait
-		case UpgradeBlockNoSupport, UpgradeBlockArchUnsupported, "backup_invalid":
+		case UpgradeBlockNoSupport, UpgradeBlockArchUnsupported:
 			v.Decision = RolloutDecisionAttention
 		}
 		return v
