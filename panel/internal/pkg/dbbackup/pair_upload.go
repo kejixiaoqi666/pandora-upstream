@@ -83,14 +83,20 @@ func (c *WebDAVClient) uploadPair(ctx context.Context, archive, checksum string,
 
 func (c *WebDAVClient) pairRequest(ctx context.Context, log io.Writer, stage string, attempt int, method string, ref ArtifactRef, body io.Reader) bool {
 	start := time.Now()
-	// 回调可能晚于 Do 返回；未完成发送时不以首字节时间（可能是 100 Continue）代替。
+	// 写完回调可能晚于 Do 返回（HTTP/1.1 响应带 Connection: close 时传输层不等写完），
+	// 所以判断前要等它；未完成发送时不以首字节时间（可能是 100 Continue）代替。
 	var written atomic.Int64
 	var reused atomic.Bool
+	wrote := make(chan struct{}, 1)
 	trace := &httptrace.ClientTrace{
 		GotConn: func(info httptrace.GotConnInfo) { reused.Store(info.Reused) },
 		WroteRequest: func(info httptrace.WroteRequestInfo) {
 			if info.Err == nil {
 				written.Store(time.Since(start).Nanoseconds())
+			}
+			select {
+			case wrote <- struct{}{}:
+			default:
 			}
 		},
 	}
@@ -105,9 +111,15 @@ func (c *WebDAVClient) pairRequest(ctx context.Context, log io.Writer, stage str
 	resp, err := c.http.Do(req)
 	status := 0
 	if err == nil {
-		defer resp.Body.Close()
 		status = resp.StatusCode
 		_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		// 先关响应体：服务器提前回应又不再读请求体时，关闭会中止连接或流，卡住的写入以出错结束、回调照样到。
+		resp.Body.Close()
+		select {
+		case <-wrote:
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
 	}
 	sent := time.Duration(written.Load())
 	total := time.Since(start)
