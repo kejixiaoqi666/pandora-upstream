@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -113,6 +114,63 @@ func TestAnyTLSWithACMECertificateIsRendered(t *testing.T) {
 	for _, f := range []Format{FormatClash, FormatSingbox, FormatURI, FormatLoon, FormatSurfboard, FormatSurge} {
 		if _, _, count := renderPlain(f, []Node{node}, fixtureUUID, "", Options{}); count != 1 {
 			t.Errorf("%s skipped an AnyTLS node whose certificate is issued automatically (count=%d)", f, count)
+		}
+	}
+}
+
+// 自签证书的 AnyTLS（cert_mode=self）带着面板下发的证书指纹才进订阅：Clash 钉指纹，不能钉扎的格式跳过证书校验。
+// 没有指纹时客户端只能按 CA 校验自签证书，连不上，一律跳过。Clash Premium、SIP008、Quantumult X 没有 AnyTLS 写法，有指纹也跳过。
+func TestAnyTLSWithSelfCertificate(t *testing.T) {
+	fp := strings.Repeat("ab", 32)
+	pinned := Node{Name: "self-anytls", Type: "anytls", Host: fixtureHost, Port: 1,
+		Config: map[string]any{"cert_mode": "self", "cert_fingerprint": fp}}
+	want := map[Format][]string{
+		FormatClash:        {`type: "anytls"`, `fingerprint: "` + fp + `"`, `skip-cert-verify: true`},
+		FormatStash:        {`type: "anytls"`, `fingerprint: "` + fp + `"`, `skip-cert-verify: true`},
+		FormatSingbox:      {`"type":"anytls"`, `"insecure":true`},
+		FormatURI:          {"anytls://", "insecure=1"},
+		FormatShadowrocket: {"anytls://", "insecure=1"},
+		FormatLoon:         {"= AnyTLS", "skip-cert-verify=true"},
+		FormatSurfboard:    {"= anytls", "skip-cert-verify=true"},
+		FormatSurge:        {"= anytls", "skip-cert-verify=true"},
+	}
+	for f, fields := range want {
+		body, _, count := renderPlain(f, []Node{pinned}, fixtureUUID, "", Options{})
+		switch f {
+		case FormatURI, FormatShadowrocket:
+			dec, err := base64.StdEncoding.DecodeString(string(body))
+			if err != nil {
+				t.Fatalf("%s: %v", f, err)
+			}
+			body = dec
+		case FormatSingbox:
+			var buf bytes.Buffer
+			if err := json.Compact(&buf, body); err != nil {
+				t.Fatal(err)
+			}
+			body = buf.Bytes()
+		}
+		if count != 1 {
+			t.Errorf("%s skipped a self-signed AnyTLS node that has a fingerprint (count=%d)", f, count)
+			continue
+		}
+		for _, s := range fields {
+			if !bytes.Contains(body, []byte(s)) {
+				t.Errorf("%s output lacks %q for a self-signed AnyTLS node", f, s)
+			}
+		}
+	}
+	for _, f := range []Format{FormatClashPremium, FormatSIP008, FormatQuantumultX} {
+		if _, _, count := renderPlain(f, []Node{pinned}, fixtureUUID, "", Options{}); count != 0 {
+			t.Errorf("%s has no AnyTLS syntax but rendered the node", f)
+		}
+	}
+
+	unpinned := pinned
+	unpinned.Config = map[string]any{"cert_mode": "self"}
+	for f := range want {
+		if _, _, count := renderPlain(f, []Node{unpinned}, fixtureUUID, "", Options{}); count != 0 {
+			t.Errorf("%s rendered a self-signed AnyTLS node without a fingerprint, which clients cannot verify", f)
 		}
 	}
 }

@@ -233,36 +233,39 @@ func deliverableFromRows(rows []repo.DeliveryNodeRow, userGroupID *uuid.UUID, no
 			RealitySIDMark: row.RealitySIDMark,
 		}
 
-		// 入口链式组：入口节点只出成员线路，一个落地一条，凭据在渲染时按（用户、组、编号）派生；
-		// Config 与父节点共享（只读），倍率 = 入口倍率 × 成员倍率（这里只作展示；计费在流量入账时按同一乘法，见 traffic_ingest.go）
+		// 用户连进来的地址：节点自己一条、每条启用的中转各一条。只出中转线：入口转发在别的面板做，
+		// 节点自己的线（落地地址）不进订阅；没有启用的中转时照常出，免得节点整条消失
+		lines := make([]render.Node, 0, len(row.Relays)+1)
+		if !row.RelayOnly || len(row.Relays) == 0 {
+			lines = append(lines, parentNode)
+		}
+		for _, rel := range row.Relays {
+			lines = append(lines, relayRenderNode(parentNode, rel))
+		}
+
+		// 入口链式组：入口节点只出成员线路，每个落地在上面每个地址各一条（与普通节点同规矩），凭据在渲染时按（用户、组、编号）派生，
+		// 不随地址变；地址多于一个时名称加「 · 入口名/中转名」区分。Config 与对应地址那条共享（只读），
+		// 倍率 = 入口倍率 × 成员倍率（这里只作展示；计费在流量入账时按同一乘法，见 traffic_ingest.go）
 		if row.Chain != nil && len(row.Chain.Members) > 0 {
 			for _, m := range row.Chain.Members {
-				n := parentNode
-				n.Name = m.Name
-				n.CountryCode = m.CountryCode // 落地未标注时也不能继承入口国家。
-				n.TrafficRate = parentNode.TrafficRate * m.Factor.InexactFloat64()
-				n.ChainGroup = row.Chain.GroupID.String()
-				n.ChainCode = m.Code
-				cands = append(cands, deliveryCandidate{node: n, fresh: row.HeartbeatFresh, degraded: row.Degraded})
+				for _, line := range lines {
+					n := line
+					n.Name = m.Name
+					if len(lines) > 1 {
+						n.Name = m.Name + " · " + line.Name
+					}
+					n.CountryCode = m.CountryCode // 落地未标注时也不能继承入口国家。
+					n.TrafficRate = parentNode.TrafficRate * m.Factor.InexactFloat64()
+					n.ChainGroup = row.Chain.GroupID.String()
+					n.ChainCode = m.Code
+					cands = append(cands, deliveryCandidate{node: n, fresh: row.HeartbeatFresh, degraded: row.Degraded})
+				}
 			}
 			continue
 		}
 
-		// 只出中转线：入口转发在别的面板做，节点自己的线（落地地址）不进订阅；没有启用的中转时照常出，免得节点整条消失
-		if !row.RelayOnly || len(row.Relays) == 0 {
-			cands = append(cands, deliveryCandidate{
-				node:     parentNode,
-				fresh:    row.HeartbeatFresh,
-				degraded: row.Degraded,
-			})
-		}
-
-		for _, rel := range row.Relays {
-			cands = append(cands, deliveryCandidate{
-				node:     relayRenderNode(parentNode, rel),
-				fresh:    row.HeartbeatFresh,
-				degraded: row.Degraded,
-			})
+		for _, line := range lines {
+			cands = append(cands, deliveryCandidate{node: line, fresh: row.HeartbeatFresh, degraded: row.Degraded})
 		}
 	}
 	return preferFresh(cands), nil
