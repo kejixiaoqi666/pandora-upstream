@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A 装整包，B 只换前端，C 出包时只能用 A 的程序证明回滚兼容。
+# dev 推送与正式发版都对 release.sh predicted-base 给的基准验证；凭据只在基准、标签提交与包摘要都相同时复用。
 set -euo pipefail
 scripts=$(realpath "$(dirname "$0")")
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
@@ -9,8 +9,8 @@ mkdir -p .agents/skills/release .github/scripts
 cp "$scripts"/release-proof.sh .github/scripts/
 cat >.agents/skills/release/release.sh <<'SH'
 case $1 in
-  production-base) echo "${LOGICAL-v1.0.2}" ;;
-  production-binary-base) echo "${PROGRAM-v1.0.1}"; exit "${RC:-0}" ;;
+  production-base) echo "${LOGICAL-v1.0.1}" ;;
+  predicted-base) echo "${PREDICTED-v1.0.1}"; exit "${RC:-0}" ;;
   *) exit 1 ;;
 esac
 SH
@@ -32,20 +32,17 @@ for v in v1.0.1 v1.0.2 v1.0.3; do
   tar czf "$name.tar.gz" "$name"
 done
 export GITHUB_SHA=$(git rev-parse HEAD)
-git update-ref refs/remotes/origin/main refs/tags/v1.0.2
-sleep() { echo wait >>waits; }
-export -f sleep
 gh() {
   case "$1 $2" in
     'release list') echo v1.0.2 ;;
-    'release view')
-      if [[ ${READY:-now} == never || ( ${READY:-now} == late && ! -s waits ) ]]; then return 1; fi
+    'release view') [[ ${READY:-yes} == yes ]] || return 1
       echo "sha256:$(sha256sum "pandora-panel_${3}_linux_${ARCH}.tar.gz" | cut -c1-64)" ;;
-    'attestation verify')
-      [[ ${DENY:-} != yes && $* == *"--repo test/panel --signer-workflow test/panel/.github/workflows/release.yml --source-ref refs/tags/v1.0.2 --source-digest $(git rev-parse v1.0.2) --deny-self-hosted-runners" ]] ;;
+    'attestation verify') echo "$*" >>attested
+      [[ $3 =~ pandora-panel_(v[0-9.]+)_linux_ ]] || return 1
+      local v=${BASH_REMATCH[1]}
+      [[ ${DENY:-} != yes && $* == *"--repo test/panel --signer-workflow test/panel/.github/workflows/release.yml --source-ref refs/tags/$v --source-digest $(git rev-parse "$v") --deny-self-hosted-runners" ]] ;;
     'release download') echo "$3" >>downloads; cp "$5" "$7/" ;;
-    api*/runs/75/artifacts) jq -n --arg name "rollback-1-$PROOF" --arg next "rollback-inflight-1-${NEXT:-}" \
-      '{artifacts:[{name:$name,expired:false},{name:$next,expired:false}]}' ;;
+    api*/runs/75/artifacts) jq -n --arg name "rollback-1-$PROOF" '{artifacts:[{name:$name,expired:false}]}' ;;
     api*/workflows/*) jq -n --arg sha "$GITHUB_SHA" '{workflow_runs:[{id:75,run_attempt:1,path:".github/workflows/rollback-compat.yml",
       head_repository:{full_name:"test/panel"},head_branch:"dev",event:"push",head_sha:$sha,status:"completed",conclusion:"success"}]}' ;;
     *) return 1 ;;
@@ -53,54 +50,44 @@ gh() {
 }
 export -f gh
 run() {
-  : >output
-  : >downloads
-  : >checks
-  : >waits
+  : >output; : >downloads; : >checks; : >attested
   RUNNER_TEMP=$(mktemp -d "$t/run.XXXXXX") bash "$scripts/release-rollback.sh" "$1"
   cat output
 }
+fails() {
+  : >output; : >checks
+  if RUNNER_TEMP=$(mktemp -d "$t/run.XXXXXX") bash "$scripts/release-rollback.sh" "$1"; then echo "应当失败：$*"; exit 1; fi
+  [[ ! -s output ]]
+}
+# dev 推送对预测基准实跑，执行旧程序之前核来源证明，交出凭据。
 run candidate
+[[ $(cat checks) == v1.0.1 && -s attested ]]
 export PROOF=$(sed -n 's/^proof=//p' output)
-run release
 expected=$(echo v1.0.1 | sha256sum | cut -c1-64)
-[[ $PROOF == "$ARCH-v1.0.1-"*"-$expected" && ! -s downloads ]]
-grep -Fxq "$ARCH=v1.0.1:$expected" output
-# dev 到发版之间真正换过程序，旧凭据不能命中。
-PROGRAM=v1.0.2 run release
-[[ $(cat downloads) == v1.0.2 ]]
-LOGICAL=v1.0.1 READY=late run inflight
-[[ ! -s waits && ! -s checks && ! -s output ]]
-LOGICAL=v1.0.1 run inflight
-[[ $(cat checks) == v1.0.2 ]]
-export NEXT=$(sed -n 's/^proof=//p' output)
-PROGRAM=v1.0.2 run release
-[[ ! -s downloads && ! -s checks ]]
-grep -Fxq "$ARCH=v1.0.2:$(echo v1.0.2 | sha256sum | cut -c1-64)" output
+[[ $PROOF == "$ARCH-v1.0.1-$(git rev-parse v1.0.1)-"*"-$expected" ]]
+# 发版时基准没变：复用凭据，不下载、不重跑。
 run release
 [[ ! -s downloads && ! -s checks ]]
-# 同一标签的包内容变了，不能沿用原证明。
-name=pandora-panel_v1.0.2_linux_${ARCH}
+grep -Fxq "$ARCH=v1.0.1:$expected" output
+# dev 之后基准变了（在途那一版先上了生产）：旧凭据不能命中，原地验证新基准。
+PREDICTED=v1.0.2 run release
+[[ $(cat downloads) == v1.0.2 && $(cat checks) == v1.0.2 ]]
+grep -Fxq "$ARCH=v1.0.2:$(echo v1.0.2 | sha256sum | cut -c1-64)" output
+# 同一标签的包内容变了，不能沿用原凭据。
+name=pandora-panel_v1.0.1_linux_${ARCH}
 echo changed >"$name/metadata"
 tar czf "$name.tar.gz" "$name"
-PROGRAM=v1.0.2 run release
-[[ $(cat checks) == v1.0.2 ]]
-run inflight
-[[ ! -s downloads && ! -s output ]] # 热切换的逻辑版本已上线
-LOGICAL=v1.0.1 READY=never run inflight
-[[ ! -s waits && ! -s downloads && ! -s output ]]
-export RUNNER_TEMP=$(mktemp -d "$t/run.XXXXXX")
-if LOGICAL=v1.0.1 DENY=yes bash "$scripts/release-rollback.sh" inflight; then exit 1; fi
-[[ ! -s checks && ! -s output ]]
-if BROKEN=v1.0.2 PROGRAM=v1.0.2 bash "$scripts/release-rollback.sh" release; then exit 1; fi
-[[ $(cat checks) == v1.0.2 && ! -s output ]]
-git tag prod-failed/v1.0.2
-LOGICAL=v1.0.1 run inflight
-[[ ! -s downloads && ! -s output ]]
+run release
+[[ $(cat checks) == v1.0.1 ]]
+# 来源证明不过、取不到包摘要、检查不过、算不出基准：都不交凭据。
+DENY=yes fails candidate; [[ ! -s checks ]]
+READY=no fails candidate; [[ ! -s checks ]]
+BROKEN=v1.0.1 fails release; [[ $(cat checks) == v1.0.1 ]]
 for mode in candidate release; do
-  export RUNNER_TEMP=$(mktemp -d "$t/run.XXXXXX")
-  if RC=1 bash "$scripts/release-rollback.sh" "$mode"; then exit 1; fi
-  if PROGRAM='' bash "$scripts/release-rollback.sh" "$mode"; then exit 1; fi
-  PROGRAM='' LOGICAL='' run "$mode"
+  RC=1 fails "$mode"
+  PREDICTED='' fails "$mode"
+  # 从没上过生产：退回离这次提交最近的已发布 Release
+  PREDICTED='' LOGICAL='' run "$mode"
   grep -q "^$ARCH=v1.0.2:" output
 done
+echo '回滚兼容基准：预测基准、凭据复用与失效通过'

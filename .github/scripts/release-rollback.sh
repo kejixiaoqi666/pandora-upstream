@@ -1,24 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# 热切换只更新前端。dev 和发版各自重新查在跑的程序，查询失败不能当成首次部署。
-if [[ $1 == inflight ]]; then
-  # 发布队列一次交接一版。只猜逻辑生产版之后、已进 main 且在本提交之前的最新正式标签。
-  logical=$(bash .agents/skills/release/release.sh production-base)
-  [[ -n $logical ]] || exit 0
-  base=''
-  tags=$(git tag -l 'v*' --merged HEAD^ --sort=-v:refname)
-  while read -r tag; do
-    [[ $tag != "$logical" ]] || break
-    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
-    git show-ref --verify --quiet "refs/tags/prod-failed/$tag" && continue
-    git merge-base --is-ancestor "refs/tags/$tag" refs/remotes/origin/main || continue
-    base=$tag
-    break
-  done <<< "$tags"
-  [[ -n $base ]] || { echo '没有在途整包'; exit 0; }
-else
-  base="$(bash .agents/skills/release/release.sh production-binary-base)"
-fi
+# 回滚兼容检查跑在哪个程序上：dev 推送（candidate）与正式发版（release）用同一个预测基准（release.sh predicted-base），
+# 凭据按「架构-基准-基准提交-包摘要」记，发版时基准不同就不复用、原地完整验证。查询失败不能当成首次部署。
+mode=${1:?用法：release-rollback.sh <candidate|release>}
+[[ $mode == candidate || $mode == release ]]
+base="$(bash .agents/skills/release/release.sh predicted-base)"
 if [ -z "$base" ]; then
   logical=$(bash .agents/skills/release/release.sh production-base)
   [[ -z $logical ]] || { echo "::error::生产版 $logical 缺少程序基准"; exit 1; }
@@ -32,29 +18,23 @@ if [ -n "$base" ]; then
   git merge-base --is-ancestor "refs/tags/$base" HEAD^
   name="pandora-panel_${base}_linux_${ARCH}"
   commit=$(git rev-parse --verify "refs/tags/$base^{commit}")
-  # 预测与必跑验证共用工作流，等包会拖住整个 dev 绿灯。
   if ! sum=$(gh release view "$base" --json assets --jq ".assets[] | select(.name==\"$name.tar.gz\") | .digest") ||
      [[ ! $sum =~ ^sha256:[0-9a-f]{64}$ ]]; then
-    if [[ $1 == inflight ]]; then
-      echo "::notice::$name 尚未就绪，正式发布按实际基准验证"
-      exit 0
-    fi
     echo "::error::取不到 $name 的包摘要"
     exit 1
   fi
-  # dev 已核过压缩包摘要并实跑包内程序。只有同一份压缩包才能沿用程序摘要。
+  # 只有同一份压缩包才能沿用 dev 实跑出来的程序摘要。
   proof="$ARCH-$base-$commit-${sum#sha256:}"
-  if [[ $1 == release ]] && digest=$(bash .github/scripts/release-proof.sh "$proof"); then
+  if [[ $mode == release ]] && digest=$(bash .github/scripts/release-proof.sh "$proof"); then
     echo "$ARCH=$base:$digest" >> "$GITHUB_OUTPUT"
     exit 0
   fi
   gh release download "$base" -p "$name.tar.gz" -D "$RUNNER_TEMP"
   echo "${sum#sha256:}  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
-  if [[ $1 == inflight ]]; then
-    gh attestation verify "$RUNNER_TEMP/$name.tar.gz" --repo "$GITHUB_REPOSITORY" \
-      --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-      --source-ref "refs/tags/$base" --source-digest "$commit" --deny-self-hosted-runners
-  fi
+  # 预测基准可能是还没上生产的 Release：执行它的程序之前核来源证明。
+  gh attestation verify "$RUNNER_TEMP/$name.tar.gz" --repo "$GITHUB_REPOSITORY" \
+    --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+    --source-ref "refs/tags/$base" --source-digest "$commit" --deny-self-hosted-runners
   export ROLLBACK_CANDIDATE_BIN="$RUNNER_TEMP/candidate"
   tar xOzf "$RUNNER_TEMP/$name.tar.gz" "$name/bin/pandora" > "$ROLLBACK_CANDIDATE_BIN"
   chmod 0555 "$ROLLBACK_CANDIDATE_BIN"

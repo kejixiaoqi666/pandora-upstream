@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 回滚兼容检查：生产在跑的程序（release.yml 传实际程序版本；不给时上一个已发布 Release），能不能跑在这一版迁移后的库上（RUNBOOK 第 21 章「只换程序的回滚」）。
+# 回滚兼容检查：生产在跑或即将在跑的程序（dev 推送与 release.yml 经 release-rollback.sh 传 release.sh predicted-base 的预测基准；不给时上一个已发布 Release），能不能跑在这一版迁移后的库上（RUNBOOK 第 21 章「只换程序的回滚」）。
 # 过了，这一版出事时回滚只换回旧程序、不退迁移（upgrade.sh 读发布包里的 deploy/ROLLBACK-COMPAT）；
 # 没过，就是这一版有旧程序扛不住的迁移（删列、改名、加没有缺省值的 NOT NULL、收紧约束、旧版收权脚本不认的新函数等），
 # 要拆成两步（先发不再用旧列的代码，下一版再删），或经用户确认登记「这一版回滚要退库」（见下面 ROLLBACK-BREAKING）。

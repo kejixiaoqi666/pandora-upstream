@@ -11,10 +11,13 @@
 #                                 release.yml 还在出包时退出码 4「已排队」，什么都不发；
 #                                 那一版有了结果后再 plan，这段时间合进来的提交一起进下一版。
 #                                 不分白天夜里（xiaobai 2026-12-18 定，见下面 NIGHT_QUIET_FROM）。
-#   release.sh ship <提交> <版本> 再过一次绿灯闸，推之前再判一次「已排队」（是就退出码 4、什么都不推），
+#   release.sh ship <提交> <版本> 推之前再判一次「已排队」（是就退出码 4、什么都不推）；绿灯闸不再重跑：plan 刚跑过，
+#                                 签名之前 release.yml 还有一道（发版流水线合并第 1 步，2026-12-19），
 #                                 main 快进到这个提交、推附注标签与认领标签 rel-claim/<提交>（一次原子推送：同一个提交
 #                                 两路同时 ship 只推得上一路，另一路退出码 4），打印实际推上去的标签（从 origin 读）与
 #                                 release.yml 这次 run 的地址与 id。不签名、不建 Release，那些由 release.yml 做。
+#   release.sh predicted-base [提交]  只读。回滚兼容检查对哪个版本的程序验证（见 predicted_base），缺省 HEAD；
+#                                 还没有 prod/ 标签时什么都不打印。
 #   release.sh version <提交>     只读。origin 上指向这个提交的 v* 标签（回报版本号一律用它，不抄 plan 算出的号）；没有退出码 3。
 #   release.sh night <旧版本> <新版本>  过渡用，恒定退出码 0：只给 main 上还没换新的 release-watch.yml 调（见文件末尾 night 一段）。
 #   release.sh auto               只读。自动发版的开关开着退出码 0，关着 3（见文件末尾 auto 一段）。
@@ -336,7 +339,7 @@ plan() {
 }
 
 ship() {
-  local sha version why
+  local sha version
   sha="${1:?用法：release.sh ship <提交> <版本>}"
   version="${2:?用法：release.sh ship <提交> <版本>}"
   [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "版本号不合规：$version"
@@ -349,9 +352,8 @@ ship() {
   tagged="$(git tag --points-at "$sha" -l 'v*' | grep -vx "$version" | paste -sd' ' - || true)"
   [ -z "$tagged" ] || die "${sha:0:9} 已打过标签 ${tagged}，不再打 ${version}"
   [ -z "$(git ls-remote --tags origin "refs/tags/${version}")" ] || die "远端已有标签 ${version}：重跑 plan 取新版本号"
-  why="$(gate "$sha")" || die "${sha:0:9} 过不了绿灯闸：$why"
   # 推之前再看一次有没有别的版本在路上：几路发版运行可能同时到这里（自动发版、改动线程、运维线程、探测站），
-  # 绿灯闸要跑一会儿，先重新取标签
+  # plan 之后可能隔了一会儿，先重新取标签
   local busy base_tag rc=0
   git fetch --quiet --tags origin
   base_tag="$(last_release)" || die "取不到最新的 Release，不推 ${version}"
@@ -408,6 +410,47 @@ production_base() {
     $1 == "prod-failed" { failed[$2] = 1 }
     $1 == "prod" { versions[++n] = $2 }
     END { for (i = 1; i <= n; i++) if (!(versions[i] in failed)) { print versions[i]; break } }'
+}
+
+# 生产在跑的程序：只换过前端时 prod/ 说明里的 actual= 记着原程序的版本
+production_binary_base() {
+  local base actual
+  base=$(production_base)
+  [[ -n $base ]] || return 0
+  actual=$(git for-each-ref --format='%(contents:body)' "refs/tags/prod/$base" | sed -n '/^actual=/p')
+  if [[ -z $actual ]]; then echo "$base"; return 0; fi
+  [[ $actual =~ ^actual=(v[0-9]+\.[0-9]+\.[0-9]+)$ ]] || die '生产程序版本记录异常'
+  echo "${BASH_REMATCH[1]}"
+}
+
+# 回滚兼容检查的预测基准（发版流水线合并设计，2026-12-19）：<提交> 之前最新一个已发布、不含没修的失败版的 Release
+# 将来在面板机上跑的程序；生产之后没有这样的 Release 时就是生产在跑的程序。dev 上的预验证与 release.yml 都用它，
+# 凭据按基准记，基准不同就不复用。排队还在时出包那一刻最新的 Release 已有结果，这里等于 production_binary_base。
+# 只换前端的 Release 预测仍跑生产的程序（与 panel-pull/sign.sh 的前端热切换同一判据：和生产版只差 panel/frontend）。
+predicted_base() {
+  local head="$1" prod prod_c t c f fc
+  prod=$(production_base)
+  [[ -n $prod ]] || return 0
+  prod_c=$(git rev-parse --verify "refs/tags/$prod^{commit}")
+  for t in $(git tag -l 'v*' --merged "$head^" --sort=-v:refname); do
+    # 预发布（带连字符）不会被交接
+    [[ $t =~ ^v[0-9][0-9.]*$ && $t != "$prod" ]] || continue
+    c=$(git rev-parse "refs/tags/$t^{commit}")
+    git merge-base --is-ancestor "$prod_c" "$c" || continue
+    [[ -z $(git tag -l "prod-failed/$t") ]] || continue
+    # 失败版之后、修好之前出的包（标签不晚于失败标签）交接时会被跳过，不会上生产
+    for f in $(git tag -l 'prod-failed/*'); do
+      fc=$(git rev-parse "refs/tags/$f^{commit}")
+      if git merge-base --is-ancestor "$fc" "$c" && ! git merge-base --is-ancestor "$fc" "$prod_c" &&
+         (( $(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$t") <= $(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$f") )); then
+        continue 2
+      fi
+    done
+    gh release view "$t" -R "$repo" --json isDraft --jq 'select(.isDraft | not) | 1' 2>/dev/null | grep -qx 1 || continue
+    if git diff --quiet --no-renames "$prod_c" "$c" -- ':(exclude)panel/frontend/**'; then break; fi
+    echo "$t"; return 0
+  done
+  production_binary_base
 }
 
 # 把最新的 Release 交给升级（自动发版 auto-release.yml 用，release skill 第 3 节）。状态全在 origin 的标签里：
@@ -1004,13 +1047,8 @@ delivery() {
 case "${1:-}" in night | quiet | production-base | production-binary-base) ;; *) init_repo ;; esac
 case "${1:-}" in
   production-base) production_base ;;
-  production-binary-base)
-    base=$(production_base)
-    [[ -n $base ]] || exit 0
-    actual=$(git for-each-ref --format='%(contents:body)' "refs/tags/prod/$base" | sed -n '/^actual=/p')
-    if [[ -z $actual ]]; then echo "$base"; exit 0; fi
-    [[ $actual =~ ^actual=(v[0-9]+\.[0-9]+\.[0-9]+)$ ]] || die '生产程序版本记录异常'
-    echo "${BASH_REMATCH[1]}" ;;
+  production-binary-base) production_binary_base ;;
+  predicted-base) predicted_base "$(git rev-parse --verify "${2:-HEAD}^{commit}")" ;;
   follow|after|partial|pending|samples|panel-receipts|panel-status) delivery "$@" ;;
   plan) shift; plan "$@" ;;
   version)

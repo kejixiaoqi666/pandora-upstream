@@ -12,7 +12,6 @@ read -r id attempt <<< "$run"
 [[ $id =~ ^[0-9]+$ && $attempt =~ ^[0-9]+$ ]]
 gh api "$api/runs/$id/artifacts" | jq -er --arg key "$attempt-${1:?}-" '
   [.artifacts[] | select(.expired == false) | .name |
-    ("rollback-" + $key, "rollback-inflight-" + $key) as $prefix |
-    select(startswith($prefix)) | ltrimstr($prefix)] |
+    select(startswith("rollback-" + $key)) | ltrimstr("rollback-" + $key)] |
   select(length == 1) | .[0] | select(test("^[a-f0-9]{64}\\z"))'
 echo "复用 dev 回滚验证：run $id，第 $attempt 次，$1" >&2

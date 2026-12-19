@@ -32,7 +32,7 @@ description: Pandora 发版、升级生产、打标签、部署面板与节点�
 
 ## 自动发版
 
-`dev` 的 `Rollback compat` 在其他 CI 和上一版部署期间并行验证双架构旧发布包。正式发版重新读取生产基准和程序摘要，只复用同仓、同提交、同架构、同版本、同标签提交和同程序摘要的成功推送验证；凭据缺失或基准改变就完整重跑。正式出包与生产升级仍一次一版。用 `python3 tools/deploy-timing/timing.py -n 10` 看分段耗时，回执时间不能代替首次就绪时间。
+凡是会出 Release 的 `dev` 推送，`Rollback compat` 都在其他 CI 期间对预测基准（`release.sh predicted-base`：这个提交之前最新一个已发布、不含没修的失败版的 Release 将来跑的程序，出包排队时就是生产在跑的程序）验证双架构发布包。正式发版用同一个函数重算基准，只复用同仓、同提交、同架构、同版本、同标签提交和同程序摘要的成功推送验证；凭据缺失或基准改变就完整重跑。`release.yml` 的绿灯闸单独一个 job，与编译、回滚兼容并行，签名与组包等它过（发版流水线合并第 1 步，2026-12-19）。正式出包与生产升级仍一次一版。用 `python3 tools/deploy-timing/timing.py -n 10` 看分段耗时，回执时间不能代替首次就绪时间。
 
 `.github/workflows/auto-release.yml`（用户 2026-12-11 定，仿 Amp「CI 绿了流水线就发」）在 dev 上的 CI 跑完、Release 跑完、每 30 分钟和手动触发（`gh workflow run auto-release.yml -R shiheishan/pandora`）时跑一次，`concurrency` 组 `auto-release` 保证同一时间只跑一个：
 
@@ -94,7 +94,7 @@ bash .agents/skills/release/release.sh ship <提交> <版本>    # plan 最后�
 gh run watch <run-id> --exit-status                       # ship 打印的 run，约 9 分钟
 ```
 
-`ship` 再过一次绿灯闸、再判一次排队，本地打附注标签，`git push --atomic` 带 `main` 的租约一次推上 `main` 快进、`v*` 标签与认领标签 `rel-claim/<提交>`（几路同时到只推得上一路，另一路退出码 4），从 origin 读回实际的标签打印 `version <版本>`，然后打印 release.yml 的 run。不能快进时它拒绝：有人直接往 `main` 提交过，先把 `main` 合回 `dev`（工作分支 → `dev`、等绿），再从新的绿提交发。之后不逐步汇报，升级生产后的通知见第 3 节。
+`ship` 不再重跑绿灯闸（`plan` 刚跑过，签名之前 `release.yml` 还有一道），再判一次排队，本地打附注标签，`git push --atomic` 带 `main` 的租约一次推上 `main` 快进、`v*` 标签与认领标签 `rel-claim/<提交>`（几路同时到只推得上一路，另一路退出码 4），从 origin 读回实际的标签打印 `version <版本>`，然后打印 release.yml 的 run。不能快进时它拒绝：有人直接往 `main` 提交过，先把 `main` 合回 `dev`（工作分支 → `dev`、等绿），再从新的绿提交发。之后不逐步汇报，升级生产后的通知见第 3 节。
 
 推 `main` 与标签：agent 用 orb 里用户自己的 GitHub 身份；auto-release.yml 用 GitHub App 的短期令牌（Actions 自带的令牌推不了含 workflow 改动的 `main`，它推的标签也触发不了 release.yml）。
 

@@ -3,31 +3,41 @@ name: Rollback compat
 # 生产实际在跑的程序，能不能跑在这一版迁移后的库上（做法与判据写在 .github/scripts/rollback-compat.sh 文件头）。
 # 红了就是这一版有旧程序扛不住的迁移：拆成两步，或经用户确认在 panel/db/ROLLBACK-BREAKING 登记「这一版回滚要退库」。
 # 它和别的 dev workflow 一样进发版绿灯闸（release-gate.sh），没处理就发不出去。
-# dev 推送用两个架构的真实发布包，正式发版重新核对基准和摘要。PR 仍做源码演练，不能作发版凭据。
+# dev 推送对预测基准（release.sh predicted-base）的两个架构真实发布包实跑，正式发版用同一基准时直接复用凭据，基准变了重跑。
+# dev 推送的触发范围照 release.sh 的 NO_RELEASE_PATHS 取反：凡是会出 Release 的改动都先在这里验证（发版流水线合并第 1 步，
+# 2026-12-19；之前只改部署脚本、前端或 proto 的版本在出包时重跑 4 到 5 分钟），另加回滚兼容自己用到的测试与脚本。
+# PR 仍做源码演练，不能作发版凭据。
 
 on:
   workflow_dispatch:
   push:
     # 同 panel-newstack：工作分支只靠 pull_request 跑，push 只在 dev 上触发
     branches: [dev]
+    # 顺序有意义：后面的条目覆盖前面的。和 NO_RELEASE_PATHS 不同的是 panel/tests 与 *_test.go 照样触发（这里要跑它们）
     paths:
-      - "panel/db/**"
-      - "panel/internal/**"
-      - "panel/cmd/**"
-      - "panel/go.mod"
-      - "panel/go.sum"
-      - "panel/deploy/configure-app-role.sql"
-      - "panel/tests/**"
-      - "nodeapi/**"
-      - "pdnd/**"
-      - "go.work*"
-      - ".github/scripts/rollback-compat.sh"
-      - ".github/scripts/release-rollback*.sh"
+      - "**"
+      - "!docs/**"
+      - "!.agents/**"
+      - "!.github/**"
+      - "!.githooks/**"
+      - "!.amp/**"
+      - "!tests/**"
+      - "!tools/**"
+      - "!pdnd/tests/**"
+      - "!panel/frontend/tests/**"
+      - "!*.md"
+      - "!**/AGENTS.md"
+      - "!**/README.md"
+      - "!.gitleaks.toml"
+      - "!.git-blame-ignore-revs"
+      - "!.gitignore"
+      - ".agents/skills/prod-ops/node-round.sh"
       - ".agents/skills/release/release.sh"
-      - ".github/scripts/release-proof*.sh"
       - ".github/workflows/release.yml"
       - ".github/workflows/rollback-compat.yml"
-      - "!**/*.md"
+      - ".github/scripts/rollback-compat.sh"
+      - ".github/scripts/release-rollback*.sh"
+      - ".github/scripts/release-proof*.sh"
   pull_request:
     paths:
       - "panel/db/**"
@@ -67,13 +77,10 @@ jobs:
     permissions:
       contents: read
       attestations: read
-    # 只有预测允许失败。实际程序仍是必跑闸，两路各用自己的 runner、端口和证明。
-    continue-on-error: ${{ matrix.mode == 'inflight' }}
     strategy:
       fail-fast: false
       matrix:
         arch: [amd64, arm64]
-        mode: [candidate, inflight]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 90
     steps:
@@ -86,9 +93,7 @@ jobs:
           go-version-file: panel/go.mod
           cache: false
       - run: bash .github/scripts/release-proof_test.sh
-        if: matrix.mode == 'candidate'
       - run: bash .github/scripts/release-rollback_test.sh
-        if: matrix.mode == 'candidate'
         env:
           ARCH: ${{ matrix.arch }}
       - name: Test the previous binary
@@ -97,18 +102,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ARCH: ${{ matrix.arch }}
           ROLLBACK_COMPAT_LOGS: ${{ runner.temp }}/rollback-compat-logs
-        run: bash .github/scripts/release-rollback.sh ${{ matrix.mode }}
+        run: bash .github/scripts/release-rollback.sh candidate
       - uses: actions/upload-artifact@v7
         if: steps.check.outcome == 'success' && steps.check.outputs.proof != ''
         with:
-          name: rollback-${{ matrix.mode == 'inflight' && 'inflight-' || '' }}${{ github.run_attempt }}-${{ steps.check.outputs.proof }}
+          name: rollback-${{ github.run_attempt }}-${{ steps.check.outputs.proof }}
           path: ${{ runner.temp }}/rollback-compat.env
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: rollback-compat-logs-${{ matrix.arch }}-${{ matrix.mode }}
+          name: rollback-compat-logs-${{ matrix.arch }}
           path: ${{ runner.temp }}/rollback-compat-logs
           if-no-files-found: ignore
           retention-days: 14

@@ -129,6 +129,33 @@ if grep -q '发布冻结' "$W/h.out"; then echo "FAIL handoff 解冻后仍拦：
 # 收拾：删掉这几个用例打的 prod* 标签
 for t in $(git ls-remote --tags origin 'prod*' 'freeze/*' 'unfreeze/*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
 git tag -l 'prod*' 'freeze/*' 'unfreeze/*' | xargs -r git tag -d >/dev/null
+# predicted-base（发版流水线合并第 1 步，2026-12-19）：回滚兼容检查对 <提交> 之前最新一个已发布、不含没修的失败版的 Release 验证
+pb() { # <用例> <提交> <期望>
+  local got; got="$(bash "$RS" predicted-base "$2" 2>&1)" || got="退出码 $?：$got"
+  if [ "$got" = "$3" ]; then echo "PASS predicted-base $1：$got"; else echo "FAIL predicted-base $1：期望 $3，实际 $got"; FAILED=1; fi
+}
+pb 没有生产版 v5 ''
+git tag prod/v2 v2
+pb 在途那一版已发布 v5 v4
+pb 生产就是前一版 v3 v2
+mv "$W/pkg/v4.tar.gz" "$W/v4.held"
+pb 在途那一版还没发布 v5 v3
+mv "$W/v4.held" "$W/pkg/v4.tar.gz"
+git tag prod-failed/v4 v4
+pb 在途那一版失败了 v5 v3
+GIT_COMMITTER_DATE=2099-01-01T00:00:00Z git tag -f -a prod-failed/v3 -m rollback v3 >/dev/null
+pb 失败前出的包也含它 v5 v2
+git tag -d prod-failed/v4 >/dev/null
+GIT_COMMITTER_DATE=2000-01-01T00:00:00Z git tag -f -a prod-failed/v3 -m rollback v3 >/dev/null
+pb 失败后修好的包 v6 v5
+git tag -d prod-failed/v3 >/dev/null
+# 只差前端的在途版本会热切换前端，程序仍是生产那一版（生产记 actual= 的情形见 panel-receipt_test.sh）
+git checkout -q -b web v7
+mkdir -p panel/frontend/src; echo w >panel/frontend/src/w.tsx; git add -A; git commit -q -m web; git tag vw; cp "$W/pkg/v7.tar.gz" "$W/pkg/vw.tar.gz"
+git commit -q --allow-empty -m next
+git tag prod/v7 v7
+pb 在途版本只改前端 HEAD v7
+git checkout -q dev; git branch -q -D web; git tag -d vw prod/v7 prod/v2 >/dev/null; rm "$W/pkg/vw.tar.gz"
 # claim：升级线程认领，第二个线程认领不到（4，打印先认领的线程）；接手带 --takeover 认领下一号；有结果标签就 3
 claim() { # <用例> <期望退出码> <期望输出里有的一行（grep）> <claim 的参数…>
   local rc=0 name="$1" want="$2" pat="$3"; shift 3
