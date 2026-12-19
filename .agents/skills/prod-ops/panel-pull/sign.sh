@@ -16,11 +16,27 @@ git merge-base --is-ancestor "$sha" origin/main
 git merge-base --is-ancestor "refs/tags/$base" "$sha"
 asset="pandora-panel_${v}_linux_amd64.tar.gz"
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
+# 刚出的包，GitHub 的证明查询要几分钟才查得到（12-16 有一版出包 3 分多钟后还是 HTTP 404）：只有「查不到」才退避重试，
+# 所有附件合计至多等 10 分钟（记在 $tmp/waited：manifest 在子 shell 里跑），留在 job 的 20 分钟里；
+# 查得到但对不上（签发流程、标签、提交不符等）照旧立即失败
 verified_download() {
   gh release download "$v" -p "$1" -D "$tmp"
-  gh attestation verify "$tmp/$1" --repo shiheishan/pandora \
-    --signer-workflow shiheishan/pandora/.github/workflows/release.yml \
-    --source-ref "refs/tags/$v" --source-digest "$sha" --deny-self-hosted-runners
+  local out wait=15 waited
+  while :; do
+    if out=$(gh attestation verify "$tmp/$1" --repo shiheishan/pandora \
+      --signer-workflow shiheishan/pandora/.github/workflows/release.yml \
+      --source-ref "refs/tags/$v" --source-digest "$sha" --deny-self-hosted-runners 2>&1); then
+      printf '%s\n' "$out"
+      return 0
+    fi
+    printf '%s\n' "$out" >&2
+    waited=$(cat "$tmp/waited" 2>/dev/null || echo 0)
+    [[ $out == *'HTTP 404: Not Found'* ]] && ((waited + wait <= 600)) || return 1
+    echo $((waited + wait)) >"$tmp/waited"
+    echo "sign: $1 的来源证明还查不到，${wait} 秒后重试" >&2
+    sleep "$wait"
+    ((wait = wait >= 60 ? 120 : wait * 2))
+  done
 }
 manifest() {
   if [[ $1 == "$panel" ]]; then

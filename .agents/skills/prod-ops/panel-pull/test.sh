@@ -31,6 +31,9 @@ cat >"$W/bin/gh" <<'EOF'
 case "$*" in
  'repo view'*) echo test/test;;
  'attestation verify '*)
+   # PENDING=<n>：前 n 次像刚出包那样查不到证明
+   n=$(cat "$FAKE_DIR/pending" 2>/dev/null || echo 0)
+   if ((n < ${PENDING:-0})); then echo $((n + 1)) >"$FAKE_DIR/pending"; echo 'Error: HTTP 404: Not Found (https://api.github.com/repos/shiheishan/pandora/attestations/sha256:0)'; exit 1; fi
    [[ ${*:4} == "--repo shiheishan/pandora --signer-workflow shiheishan/pandora/.github/workflows/release.yml --source-ref refs/tags/$VERSION --source-digest $SHA --deny-self-hosted-runners" && -f $3 && ${3##*/} != "${DENY:-}" ]];;
  'release download'*' -p SHA256SUMS -D '*)
    hash=$(printf '%064d  SHA256SUMS\n' 1 | sha256sum)
@@ -59,9 +62,19 @@ git add .; git commit -qm base; git tag v1.0.0; git tag prod/v1.0.0
 mkdir -p panel/internal; touch panel/internal/sample.go; git add .; git commit -qm target
 v=v1.0.1; sha=$(git rev-parse HEAD); git tag "$v"; git tag -a -m test prod-start/$v
 git push -q origin main HEAD:dev --tags
-sign() { VERSION=$v SHA=$sha PANEL_SIGNING_KEY="$(cat "$W/key")" bash "$here/sign.sh" "$v" "$sha"; }
+# 签名用的 sleep 只记下等了多久
+mkdir -p "$W/signbin"; printf '#!/bin/bash\necho "$1" >>"$FAKE_DIR/sleeps"\n' >"$W/signbin/sleep"; /bin/chmod +x "$W/signbin/sleep"
+sign() { PATH="$W/signbin:$PATH" VERSION=$v SHA=$sha PANEL_SIGNING_KEY="$(cat "$W/key")" bash "$here/sign.sh" "$v" "$sha"; }
+# 证明对不上立即失败，不重试；一直查不到的重试完照样失败、不认领
 if DENY=SHA256SUMS sign || MANIFEST=2 sign; then exit 1; fi
-DENY=pandora-panel_${v}_linux_amd64.tar.gz.manifest.sha256 GITHUB_OUTPUT="$W/output" sign
+test ! -e "$W/sleeps"
+if PENDING=99 sign; then exit 1; fi
+test "$(paste -sd, "$W/sleeps")" = 15,30,60,120,120,120,120
+test -z "$(git ls-remote origin 'refs/tags/prod-claim/*')"
+# 前两次查不到，同一次运行里重试到查得到就认领
+rm "$W/sleeps" "$W/pending"
+PENDING=2 DENY=pandora-panel_${v}_linux_amd64.tar.gz.manifest.sha256 GITHUB_OUTPUT="$W/output" sign
+test "$(paste -sd, "$W/sleeps")" = 15,30
 GITHUB_OUTPUT="$W/output" sign; GITHUB_OUTPUT="$W/output" sign
 test "$(cat "$W/output")" = "claimed=$v"
 test "$(git tag -l 'prod-claim/*' | wc -l)" = 1
