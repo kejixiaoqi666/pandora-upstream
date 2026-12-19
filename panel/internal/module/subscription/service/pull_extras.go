@@ -169,6 +169,9 @@ type liveInput struct {
 
 // hostRewritesFor 挑出对这个格式启用的替换，做成「小写原地址 → 新地址」；同一地址有多条时取表里靠前的。
 func hostRewritesFor(format render.Format, rules []settingssvc.HostRewrite) map[string]string {
+	if format == render.FormatShadowrocketConfig {
+		format = render.FormatShadowrocket
+	}
 	var out map[string]string
 	for _, r := range rules {
 		if !r.Enabled || !slices.Contains(r.Formats, string(format)) {
@@ -209,6 +212,9 @@ func liveRequest(in liveInput) render.Request {
 		metaDNS = in.Extras.settings.ClashMetaDNS
 		rewrites = hostRewritesFor(in.Format, in.Extras.settings.HostRewrites)
 		ruleGroups = in.Extras.ruleGroups
+	}
+	if in.Format == render.FormatShadowrocketConfig {
+		in.SubscribeURL = shadowrocketConfigURL(in.SubscribeURL)
 	}
 	return render.Request{
 		Format:         in.Format,

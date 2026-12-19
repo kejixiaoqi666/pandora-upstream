@@ -10,6 +10,8 @@ package service
 
 import (
 	"context"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,17 +30,18 @@ type ImportRequest struct {
 
 // ImportView 是导入页要显示的内容。
 type ImportView struct {
-	SiteName    string
-	ProfileName string
-	PlanName    string
-	Label       string // 订阅备注；有就当页面标题，没有才显示站点名
-	Link        string // 订阅链接（按用户组的订阅域名生成，与用户端里复制到的一致）
-	SiteURL     string
-	RenewURL    string // 过期且还能续费时才有
-	Used, Total int64  // Total = 0 表示不限量
-	Expire      time.Time
-	ExpireText  string
-	Expired     bool
+	SiteName               string
+	ProfileName            string
+	PlanName               string
+	Label                  string // 订阅备注；有就当页面标题，没有才显示站点名
+	Link                   string // 订阅链接（按用户组的订阅域名生成，与用户端里复制到的一致）
+	ShadowrocketConfigLink string // Shadowrocket 完整 .conf 配置链接；与普通 URI 订阅分开
+	SiteURL                string
+	RenewURL               string // 过期且还能续费时才有
+	Used, Total            int64  // Total = 0 表示不限量
+	Expire                 time.Time
+	ExpireText             string
+	Expired                bool
 	// Paused 订阅处于不活跃暂停（迁移 00222）：导入页提示去用户端恢复，不当作过期
 	Paused  bool
 	Pending bool // 分销订阅待激活：ExpireText 是「从什么时候开始计时」，不是到期日
@@ -94,19 +97,21 @@ func (s *Service) ImportPage(ctx context.Context, req ImportRequest) (ImportView
 	}
 	info := userinfoOf(row)
 	loc := siteLocation(site.Timezone)
+	link := subscribeURLFor(ex, false, owner.UserGroupID, d.siteBase(ctx), req.Prefix, auth.token)
 	v := ImportView{
-		SiteName:    site.Name,
-		ProfileName: render.ProfileName(site.Name, label, plans[row.PlanID].Name),
-		PlanName:    plans[row.PlanID].Name,
-		Label:       label,
-		Link:        subscribeURLFor(ex, false, owner.UserGroupID, d.siteBase(ctx), req.Prefix, auth.token),
-		SiteURL:     d.siteBase(ctx),
-		Used:        info.Download,
-		Total:       info.Total,
-		Expire:      shownEnd(row.PeriodEnd, row.Permanent),
-		ExpireText:  expireText(row.PeriodEnd, row.Permanent, loc),
-		Expired:     auth.verdict == pullExpired,
-		Paused:      auth.verdict == pullPaused,
+		SiteName:               site.Name,
+		ProfileName:            render.ProfileName(site.Name, label, plans[row.PlanID].Name),
+		PlanName:               plans[row.PlanID].Name,
+		Label:                  label,
+		Link:                   link,
+		ShadowrocketConfigLink: shadowrocketConfigURL(link),
+		SiteURL:                d.siteBase(ctx),
+		Used:                   info.Download,
+		Total:                  info.Total,
+		Expire:                 shownEnd(row.PeriodEnd, row.Permanent),
+		ExpireText:             expireText(row.PeriodEnd, row.Permanent, loc),
+		Expired:                auth.verdict == pullExpired,
+		Paused:                 auth.verdict == pullPaused,
 
 		ShortlinkURL: ex.settings.ImportShortlinkURL,
 		TelegramURL:  ex.settings.ImportTelegramURL,
@@ -147,24 +152,38 @@ func (s *Service) resellerImportPage(ctx context.Context, d *Delivery, req Impor
 	}
 	info := userinfoOf(row)
 	v := ImportView{
-		TelegramURL: brand.TelegramURL,
-		Tagline:     brand.Tagline,
-		Intro:       brand.Intro,
-		SiteName:    name,
-		ProfileName: name,
-		PlanName:    plans[row.PlanID].Name,
-		Link:        link,
-		Used:        info.Download,
-		Total:       info.Total,
-		Expire:      shownEnd(row.PeriodEnd, row.Permanent),
-		ExpireText:  expireText(row.PeriodEnd, row.Permanent, siteLocation(site.Timezone)),
-		Expired:     auth.verdict == pullExpired,
-		Paused:      auth.verdict == pullPaused,
+		TelegramURL:            brand.TelegramURL,
+		Tagline:                brand.Tagline,
+		Intro:                  brand.Intro,
+		SiteName:               name,
+		ProfileName:            name,
+		PlanName:               plans[row.PlanID].Name,
+		Link:                   link,
+		ShadowrocketConfigLink: shadowrocketConfigURL(link),
+		Used:                   info.Download,
+		Total:                  info.Total,
+		Expire:                 shownEnd(row.PeriodEnd, row.Permanent),
+		ExpireText:             expireText(row.PeriodEnd, row.Permanent, siteLocation(site.Timezone)),
+		Expired:                auth.verdict == pullExpired,
+		Paused:                 auth.verdict == pullPaused,
 	}
 	if row.ActivationPending {
 		v.Expire, v.ExpireText, v.Pending = time.Time{}, resellerPendingExpireText, true
 	}
 	return v, nil
+}
+
+// shadowrocketConfigURL 与托管刷新共用，认证前由 TrimTokenExt 去掉 .conf。
+func shadowrocketConfigURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.Path == "" {
+		return ""
+	}
+	u.Path = strings.TrimSuffix(u.Path, ".conf") + ".conf"
+	q := u.Query()
+	q.Set("target", "shadowrocket-config")
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 // resellerPendingExpireText 是待激活分销订阅在导入页上的到期说法：占位期末不是真的到期日。

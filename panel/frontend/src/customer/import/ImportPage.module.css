@@ -145,6 +145,60 @@
   margin: 0;
 }
 
+.importSheet {
+  width: 440px;
+}
+
+.importSheet button[aria-label='关闭'] {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.importChoices {
+  display: grid;
+  gap: var(--space-12);
+}
+
+.importChoices a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+  padding: var(--space-16);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: var(--radius-control);
+  text-decoration: none;
+}
+
+.importChoices a::after {
+  content: '';
+  grid-area: 1 / 2 / 3;
+  width: 8px;
+  height: 8px;
+  border: solid var(--text-2);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+.importChoices a:hover,
+.importChoices a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.importChoices strong {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+}
+
+.importChoices span,
+.importChoices p {
+  margin: 0;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
 .copy {
   display: flex;
   flex-direction: column;

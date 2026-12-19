@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 // 直接引组件文件：ui/index.ts（kit 的 Sheet 也经它）连带工单图片压缩的 worker，单页构建不能多出文件
 import { Segmented } from '../../ui/Segmented'
+import { useModalDialog } from '../../ui/useModalDialog'
+import modal from '../../ui/Modal.module.css'
+import sheet from '../kit/Sheet.module.css'
 import { Btn } from '../kit/Btn'
 import { Icon } from '../kit/Icon'
 import { Bar, Meta } from '../kit/Hero'
@@ -9,7 +12,7 @@ import { copyText } from '../../core/clipboard'
 import { appLink, CLIENTS, type ClientApp, DEVICES, type Device } from '../screens/common/clients'
 import css from './ImportPage.module.css'
 import { compactBytes as bytes } from '../screens/common/traffic'
-import { appKey, expiryText, isPhone, linkHost, linkTail, missHint, usageRatio, type ImportData } from './logic'
+import { appKey, expiryText, isPhone, linkHost, linkTail, missHint, shadowrocketConfigScheme, usageRatio, type ImportData } from './logic'
 
 // ---------------------------------------------------------------------------
 // 订阅导入页，一屏看完：套餐与用量（一张卡）→ 订阅链接与复制 → 加群 → 选设备、每个 App 一行「导入」。
@@ -21,6 +24,7 @@ const iconOf = (key: string | null) => (key ? (ICONS[`./icons/${key}.webp`] ?? n
 
 const DEVICE_LABEL: Readonly<Record<Device, string>> = { ios: 'iPhone', android: '安卓', mac: 'Mac', windows: 'Windows' }
 const MISS_MS = 2000
+
 
 /** 报给服务端统计（只记数，任何情况都 204）：「copy」或「open:<App 代号>」 */
 function report(event: string) {
@@ -35,6 +39,9 @@ function report(event: string) {
 export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
   const [device, setDevice] = useState<Device>(here)
   const [miss, setMiss] = useState<string | null>(null)
+  const [choices, setChoices] = useState<{ nodes: string; config: string } | null>(null)
+  const closeChoices = () => setChoices(null)
+  const dialog = useModalDialog(choices !== null, closeChoices, true)
   const timer = useRef(0)
   const ratio = usageRatio(data)
 
@@ -71,10 +78,16 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
     }, MISS_MS)
   }
 
+  const openShadowrocket = () => {
+    setChoices(null)
+    opened('Shadowrocket')
+  }
+
   const hint = miss ? missHint(miss, here) : null
   const apps = CLIENTS[device]
   const row = (app: ClientApp, first: boolean) => {
     const link = appLink(app.name, data.link, data.profile, device)
+    const config = app.name === 'Shadowrocket' && device === 'ios' ? shadowrocketConfigScheme(data.shadowrocket_config_link) : null
     const icon = iconOf(appKey(app.name))
     return (
       <Row
@@ -93,8 +106,15 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
         sub={(link && app.note) || undefined}
         end={
           link ? (
-            <Btn size="sm" tone={first && !data.expired ? 'primary' : 'soft'} href={link} onClick={() => opened(app.name)} aria-label={`导入到 ${app.name}`}>
-              导入
+            <Btn
+              size="sm"
+              tone={first && !data.expired ? 'primary' : 'soft'}
+              href={config ? undefined : link}
+              aria-haspopup={config ? 'dialog' : undefined}
+              onClick={() => config ? setChoices({ nodes: link, config }) : opened(app.name)}
+              aria-label={`导入到 ${app.name}`}
+            >
+              {config ? '一键导入' : '导入'}
             </Btn>
           ) : (
             <CopyButton link={data.link} label={`复制链接，到 ${app.name} 里粘贴`} />
@@ -189,6 +209,7 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
         onChange={(d) => {
           unwatch()
           setMiss(null)
+          setChoices(null)
           setDevice(d)
         }}
         options={DEVICES.map((d) => ({ value: d, label: DEVICE_LABEL[d] }))}
@@ -212,6 +233,29 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
         ) : null}
       </p>
 
+      <dialog {...dialog} className={modal.overlay} aria-labelledby="import-title">
+        <div data-dialog-panel="" tabIndex={-1} className={`${modal.panel} ${css.importSheet}`}>
+          <div className={modal.head}>
+            <div className={modal.titleRow}>
+              <h2 id="import-title" className={modal.title}>导入到 Shadowrocket</h2>
+              <button type="button" className={sheet.close} aria-label="关闭" onClick={closeChoices}>×</button>
+            </div>
+          </div>
+          {choices && (
+            <div className={`${modal.body} ${css.importChoices}`}>
+              <a href={choices.nodes} onClick={openShadowrocket}>
+                <strong>导入节点订阅</strong>
+                <span>只添加节点，保留当前 DNS 和分流规则。</span>
+              </a>
+              <a href={choices.config} onClick={openShadowrocket}>
+                <strong>导入完整配置</strong>
+                <span>启用后使用订阅提供的 DoH 和分流规则。</span>
+              </a>
+              <p>若仅限导入一次，请重新开放导入后再添加另一项。</p>
+            </div>
+          )}
+        </div>
+      </dialog>
     </main>
   )
 }

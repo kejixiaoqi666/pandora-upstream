@@ -9,7 +9,7 @@ import (
 
 var fakeAllFormats = []Format{
 	FormatClash, FormatClashPremium, FormatStash, FormatSingbox, FormatLoon,
-	FormatSurfboard, FormatSurge, FormatQuantumultX, FormatSIP008, FormatShadowrocket, FormatURI,
+	FormatSurfboard, FormatSurge, FormatQuantumultX, FormatSIP008, FormatShadowrocket, FormatShadowrocketConfig, FormatURI,
 }
 
 // collectSecrets 收集节点里所有「该被换掉的」真值：秘密键下的字符串（≥8 字符免得和普通词撞上）与真服务器地址。

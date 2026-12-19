@@ -55,6 +55,7 @@ func computeBuiltinAssetsDigest() [32]byte {
 		defaultSurgeTemplate,
 		defaultLoonTemplate,
 		defaultSurfboardTemplate,
+		defaultShadowrocketConfigTemplate,
 		antigravityGroup,
 		antigravityDomainRegex,
 		claudeProcessRegex,
@@ -156,7 +157,7 @@ func ConfigDigest(r Request, stableLines []string, wmMark, buildTag string) [32]
 		writeBool(r.ClashFakeIP)
 		writeStr(r.ClashMetaDNS)
 	}
-	if r.Format == FormatSurge || r.Format == FormatSurfboard {
+	if r.Format == FormatSurge || r.Format == FormatSurfboard || r.Format == FormatShadowrocketConfig {
 		writeStr(r.SubscribeURL)
 	}
 	writeSortedMapStr(r.Covers)

@@ -88,6 +88,10 @@ func (s *Service) fetchLogRow(ctx context.Context, d *Delivery, e fetchEntry) *m
 	}
 	if e.format != "" {
 		f := string(e.format)
+		// 两种小火箭导入共用现有拉取日志分类，配置格式仅用于渲染。
+		if e.format == render.FormatShadowrocketConfig {
+			f = string(render.FormatShadowrocket)
+		}
 		row.Format = &f
 	}
 	if meta.RequestID != "" {

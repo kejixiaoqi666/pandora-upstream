@@ -14,6 +14,8 @@ globs:
 - 夹具：`nodeapi/vectors/subscription/nodes.json`（金样在同目录 `golden/`）的 form 组是表单形状；legacy 组是翻译后的内核形状。新增跳过必须在 `render/matrix_test.go` 的 `renderMatrix()` 登记
 
 ## 格式与 UA
+
+- Shadowrocket 默认仍是 URI + STATUS。显式 `target=shadowrocket-config` 才输出带 DoH 的 `.conf`（`shadowrocket_config.go`）；配置用 `shadowrocket://config/add/{url}`，刷新保留 target。两种入口共用原日志分类与导入保护；私有 DoH 仅写到实际使用的入口域名，不作为全局 DNS。
 - 拉取路径：`render.DetectFormat(ua, target)` → `render.RenderRequest`（`service/pull.go` 经 `liveRequest` 组 `render.Request`）；sing-box 模板选项来自装配时的 `render.Options`（配置 `subscription.singbox`），渲染包内不读环境变量
 - 格式：Clash Meta、Clash Premium、Stash、sing-box、Loon、Surfboard、Surge（整份托管配置，`surge.go`，骨架与 Surfboard 共用）、Quantumult X（一行一个节点、不含分流，`quantumultx.go`）、SIP008、Shadowrocket（URI + 开头 STATUS 行）、URI。Surge 与 Quantumult X 只按各自手册或官方示例写过的组合出节点，没写过的组合跳过（两个文件的头注释）
 - 分派顺序（`DetectFormat`）：显式 `target`/`flag` 先认（`clash` 遇 Stash UA 给 Stash）；UA 按 sing-box 家族 → shadowrocket → loon → surfboard → surge → quantumult → stash → shadowsocks（不含 shadowsocksx/shadowsocksr，给 SIP008）→ URI 名单 → clash 家族（`clashFlavor`）→ URI。分支全在 `formats_test.go`
@@ -22,7 +24,7 @@ globs:
 - 前处理（`render/request.go` 的 `prepare`）只改副本：`types`（超过 200 字不过滤）/`filter`（超过 20 字不过滤）参数过滤 → 协议前缀（后台开关；照 Xboard 与名字之间不加空格，如 `[vless]香港 01`）→ 信息节点插最前（后台开关；地址 127.0.0.1:1，Shadowsocks）→ Loon/Surfboard 名字（`lineSafeName`）去掉 `= , " [ ]`、换行与行首注释符 `#`、`;`、`//` → 去重名。一个真实节点都写不出时信息节点也不写，返回的节点数只算真实节点。单测在 `render/request_test.go`
 - Loon/Surfboard 一行里其它字段（路径、SNI、密码等）含换行时跳过该节点（`nodeToLoon`/`nodeToSurfboard` 包的一层）；逗号未处理，这些值只由后台填写
 - SS 的 udp：Loon `udp=true`、Surfboard `udp-relay=true`，与 Clash 的 `udp: true`、sing-box 不写 `network` 同一口径；ShadowTLS 只承载 TCP，Loon 仍 `udp=false`
-- 共享节点缓存不被改：`render/shared_test.go` 覆盖全部 11 种格式与带前处理（前缀、信息节点、types/filter）的 `RenderRequest`，CI 的 race 跑它
+- 共享节点缓存不被改：`render/shared_test.go` 覆盖全部 12 种格式与带前处理（前缀、信息节点、types/filter）的 `RenderRequest`，CI 的 race 跑它
 
 ## 内置模板与占位替换
 - 没有后台自定义模板（表 `subscription_templates` 已随迁移 00068 删）；订阅一律用内置模板，URI、Shadowrocket、SIP008 本来就没有模板

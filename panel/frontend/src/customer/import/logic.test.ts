@@ -1,13 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import { appLink, CLIENTS, type Device } from '../screens/common/clients'
-import { appKey, expiryText, linkHost, linkTail, missHint, readData, usageRatio } from './logic'
+import { appKey, expiryText, linkHost, linkTail, missHint, readData, shadowrocketConfigScheme, usageRatio } from './logic'
 
 const allApps = (d: Device) => [...CLIENTS[d].top, ...CLIENTS[d].rest]
+
+it('小火箭配置与节点订阅分开，缺少 HTTPS 配置时只保留原入口', () => {
+  const url = 'https://example.test/sub/demo.conf?target=shadowrocket-config'
+  expect(shadowrocketConfigScheme(url)).toBe(`shadowrocket://config/add/${url}`)
+  expect(appLink('Shadowrocket', 'https://example.test/sub/demo', 'Demo', 'ios')).toMatch(/^shadowrocket:\/\/add\/sub:\/\//)
+  for (const bad of ['', 'bad', 'javascript:alert(1)', url.replace('https:', 'http:'), url.slice(0, url.indexOf('?')), url + '#fragment']) {
+    expect(shadowrocketConfigScheme(bad)).toBeNull()
+  }
+})
 
 describe('订阅导入页', () => {
   it('读服务端数据：页面上会变成链接的地址只收 http(s)', () => {
     const d = readData({ title: 'x', renew_url: 'javascript:alert(1)', telegram_url: 'https://t.me/g', shortlink_url: 'data:text/html,x', used: -1, total: 'big' })
-    expect(d).toMatchObject({ title: 'x', renew_url: '', telegram_url: 'https://t.me/g', shortlink_url: '', used: 0, total: 0, expired: false })
+    expect(d).toMatchObject({ title: 'x', renew_url: '', telegram_url: 'https://t.me/g', shortlink_url: '', shadowrocket_config_link: '', used: 0, total: 0, expired: false })
+    expect(readData({ shadowrocket_config_link: 'javascript:alert(1)' }).shadowrocket_config_link).toBe('')
+    expect(readData({ shadowrocket_config_link: 'https://sub.example.test/a/b?target=shadowrocket-config' }).shadowrocket_config_link).toContain('target=shadowrocket-config')
     expect(readData(null).link).toBe('')
   })
 

@@ -67,6 +67,10 @@ func renderManagedProfile(rc renderCtx, tmpl string, format Format, nodeLine fun
 	var proxyGroups string
 	if len(realNames) == 0 {
 		proxyGroups = "节点选择 = select, DIRECT"
+		if format == FormatShadowrocketConfig {
+			// 没有兼容节点时不能把本应代理的请求静默改成直连。
+			proxyGroups = "节点选择 = select, REJECT"
+		}
 	} else {
 		auto := "自动选择 = url-test, " + strings.Join(realNames, ", ") + ", url=http://www.gstatic.com/generate_204, interval=600"
 		selectNames := append([]string{"自动选择"}, infoNames...)

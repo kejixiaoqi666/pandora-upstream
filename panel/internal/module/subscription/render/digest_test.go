@@ -169,7 +169,7 @@ func TestConfigDigestEquivalence(t *testing.T) {
 	formats := []Format{
 		FormatClash, FormatClashPremium, FormatStash, FormatSingbox,
 		FormatLoon, FormatSurfboard, FormatSurge, FormatQuantumultX,
-		FormatSIP008, FormatShadowrocket, FormatURI,
+		FormatSIP008, FormatShadowrocket, FormatShadowrocketConfig, FormatURI,
 	}
 	locs := []*time.Location{nil, time.UTC, time.FixedZone("CST", 8*3600)}
 
@@ -264,7 +264,7 @@ func TestConfigDigestEquivalence(t *testing.T) {
 		if f != FormatClash {
 			reqB.ClashFakeIP = !reqA.ClashFakeIP
 		}
-		if f != FormatSurge && f != FormatSurfboard {
+		if f != FormatSurge && f != FormatSurfboard && f != FormatShadowrocketConfig {
 			reqB.SubscribeURL = "https://other.example.test/" + strconv.Itoa(i)
 		}
 

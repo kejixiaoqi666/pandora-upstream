@@ -144,6 +144,9 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 	if err != nil {
 		return fail(err)
 	}
+	if format == render.FormatShadowrocketConfig {
+		profile = strings.TrimSuffix(profile, ".conf") + ".conf"
+	}
 	res := PullResult{
 		Userinfo:           userinfoOf(row),
 		ContentDisposition: render.ContentDisposition(profile),

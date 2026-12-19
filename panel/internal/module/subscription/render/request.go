@@ -54,7 +54,7 @@ type Request struct {
 	// InfoLines 是信息节点的名字（InfoLines 的结果），按顺序插在最前；空不插
 	InfoLines []string
 	Status    Status
-	// SubscribeURL 是这份订阅的链接，Surfboard 与 Surge 的 #!MANAGED-CONFIG 用；空串时去掉含它的行
+	// SubscribeURL 是这份订阅的链接，Surfboard、Surge 与 Shadowrocket 完整配置的 #!MANAGED-CONFIG 用；空串时去掉含它的行
 	SubscribeURL string
 	// Covers 是「入口 IPv4 → 伪装域名」，DoHURL 是这个用户专属的私有 DoH 地址；两者都有时，
 	// Clash Meta 把地址命中的节点的 server 写成伪装域名，并带上 DoH 解析配置（clash.go）。只读。
@@ -261,7 +261,7 @@ func prepare(r Request) renderCtx {
 	switch r.Format {
 	case FormatClash:
 		nodes = uniqueNodeNames(nodes, append(groups.names(), "故障转移", "流媒体", "专属协议", "GLOBAL", "PASS", "COMPATIBLE", "REJECT-DROP")...)
-	case FormatClashPremium, FormatStash, FormatSurge, FormatSurfboard, FormatSingbox:
+	case FormatClashPremium, FormatStash, FormatSurge, FormatSurfboard, FormatShadowrocketConfig, FormatSingbox:
 		nodes = uniqueNodeNames(nodes, groups.names()...)
 	default:
 		nodes = uniqueNodeNames(nodes)
@@ -352,7 +352,7 @@ func infoNode(name string) Node {
 // lineFormat 报告 f 是不是「一行一个节点、字段用逗号分隔」的格式（节点名要先过 lineSafeName）。
 func lineFormat(f Format) bool {
 	switch f {
-	case FormatLoon, FormatSurfboard, FormatSurge, FormatQuantumultX:
+	case FormatLoon, FormatSurfboard, FormatSurge, FormatShadowrocketConfig, FormatQuantumultX:
 		return true
 	}
 	return false

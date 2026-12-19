@@ -12,6 +12,8 @@ export interface ImportData {
   /** App 里显示的配置名 */
   profile: string
   link: string
+  /** Shadowrocket 完整 .conf 链接；普通订阅仍使用 link */
+  shadowrocket_config_link: string
   used: number
   /** 0 = 不限量 */
   total: number
@@ -29,6 +31,18 @@ export interface ImportData {
   intro: string
 }
 
+// 配置是远程 .conf，不使用节点订阅的 sub:// 与 base64 包装。
+export function shadowrocketConfigScheme(raw: string): string | null {
+  if (!raw) return null
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.searchParams.get('target') !== 'shadowrocket-config') return null
+    return `shadowrocket://config/add/${url.href}`
+  } catch {
+    return null
+  }
+}
+
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
 
@@ -40,6 +54,7 @@ export function readData(raw: unknown): ImportData {
     plan: str(o.plan),
     profile: str(o.profile),
     link: str(o.link),
+    shadowrocket_config_link: httpsOnly(o.shadowrocket_config_link),
     used: num(o.used),
     total: num(o.total),
     expire_text: str(o.expire_text),
