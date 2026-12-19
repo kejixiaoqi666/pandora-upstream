@@ -163,14 +163,15 @@ func (m *Module) defensePublish(ctx context.Context, _ *asynq.Task) error {
 	return nil
 }
 
-// defenseDecide 跑一轮决策引擎；出错包装返回，有新建或提议时记一条信息日志。
+// defenseDecide 跑一轮决策引擎；出错包装返回，有新建、提议或因近期在线而放过的来源时记一条信息日志。
 func (m *Module) defenseDecide(ctx context.Context, _ *asynq.Task) error {
 	res, err := m.svc.DecideDefense(ctx)
 	if err != nil {
 		return fmt.Errorf("防御决策: %w", err)
 	}
-	if res.Blocked > 0 || res.Proposed > 0 {
-		plog.From(ctx).Info("defense decisions", zap.Int("blocked", res.Blocked), zap.Int("proposed", res.Proposed), zap.Int("exempt", res.Exempt), zap.Int("capped", res.Capped))
+	if res.Blocked > 0 || res.Proposed > 0 || res.Trusted > 0 {
+		plog.From(ctx).Info("defense decisions", zap.Int("blocked", res.Blocked), zap.Int("proposed", res.Proposed), zap.Int("trusted", res.Trusted),
+			zap.Int("exempt", res.Exempt), zap.Int("capped", res.Capped))
 	}
 	return nil
 }

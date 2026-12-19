@@ -266,3 +266,127 @@ func TestDecideCapsPG(t *testing.T) {
 		t.Fatalf("总量满了不该再建：%+v %v", res, err)
 	}
 }
+
+// trustChecker 是共用出口端口的假实现：按来源给出近 days 天在线用过它的订阅，记下被问的天数。
+type trustChecker struct {
+	holders map[string][]uuid.UUID
+	days    int
+	err     error
+}
+
+func (c *trustChecker) SharedSourceHolders(_ context.Context, ips []string, days int) (map[string][]uuid.UUID, error) {
+	c.days = days
+	if c.err != nil {
+		return nil, c.err
+	}
+	out := map[string][]uuid.UUID{}
+	for _, ip := range ips {
+		if subs, ok := c.holders[ip]; ok {
+			out[ip] = subs
+		}
+	}
+	return out, nil
+}
+
+// 中转出口误封（PR #250）：近 7 天有用户经它在线（在线历史有记录，防御小时表里不必有认证标记）的来源，画像再 severe 也不自动封；
+// IPv6 按 /64 问；没有在线记录的照封。
+func TestDecideSparesSourcesOnlineWithin7DaysPG(t *testing.T) {
+	svc, e, ctx, _ := newRulesEnv(t)
+	srv := seedTrafficServer(t, ctx, e)
+	now := svc.now()
+	for _, src := range []string{"203.0.113.20", "203.0.113.22", "2001:db8:1::/64"} {
+		seedScan(t, e, ctx, now, srv, src, 100)
+	}
+	chk := &trustChecker{holders: map[string][]uuid.UUID{"203.0.113.20": {uuid.New()}, "2001:db8:1::": {uuid.New()}}}
+	svc.UseSharedExitChecker(chk)
+
+	// 查不到在线记录时整轮不封：宁可这一轮不动，也不在不知道是不是真用户的情况下封
+	chk.err = context.DeadlineExceeded
+	if _, err := svc.DecideDefense(ctx); err == nil {
+		t.Fatal("在线记录查询失败应让这一轮报错")
+	}
+	if n := autoRuleCount(t, e, ctx, `true`); n != 0 {
+		t.Fatalf("查询失败时不该建规则：%d", n)
+	}
+	chk.err = nil
+
+	res, err := svc.DecideDefense(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chk.days != 7 {
+		t.Fatalf("应查近 7 天的在线记录，查的是 %d 天", chk.days)
+	}
+	var got string
+	if err := e.row(ctx, `SELECT string_agg(prefix::text, ',' ORDER BY prefix) FROM node_defense_rules WHERE origin = 'auto'`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != "203.0.113.22/32" {
+		t.Fatalf("只该封没有在线记录的来源，得 %v（%+v）", got, res)
+	}
+	if res.Blocked != 1 || res.Trusted != 2 {
+		t.Fatalf("%+v", res)
+	}
+}
+
+// 近 7 天在线过的来源不自动封 L4，但已经被封过 3 次以上又判为 severe 的，L5 提议照出，等人看了再定。
+func TestDecideTrustedRepeatOffenderStillProposedPG(t *testing.T) {
+	svc, e, ctx, _ := newRulesEnv(t)
+	srv := seedTrafficServer(t, ctx, e)
+	at := svc.now()
+	for i, adv := range []time.Duration{0, 11 * time.Minute, 61 * time.Minute} {
+		at = at.Add(adv)
+		clockAt(svc, at)
+		seedScan(t, e, ctx, at, srv, "203.0.113.30", 100)
+		if res, err := svc.DecideDefense(ctx); err != nil || res.Blocked != 1 {
+			t.Fatalf("第 %d 次：%+v %v", i+1, res, err)
+		}
+	}
+	svc.UseSharedExitChecker(&trustChecker{holders: map[string][]uuid.UUID{"203.0.113.30": {uuid.New()}}})
+	at = at.Add(24*time.Hour + time.Minute)
+	clockAt(svc, at)
+	seedScan(t, e, ctx, at, srv, "203.0.113.30", 100)
+	res, err := svc.DecideDefense(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Blocked != 0 || res.Trusted != 1 || res.Proposed != 1 {
+		t.Fatalf("%+v", res)
+	}
+	if n := autoRuleCount(t, e, ctx, `level = 4 AND status = 'active'`); n != 0 {
+		t.Fatalf("在线过的来源不该再有生效的 L4：%d", n)
+	}
+	var status string
+	var strikes int
+	if err := e.row(ctx, `SELECT status, strikes FROM node_defense_rules WHERE level = 5`).Scan(&status, &strikes); err != nil ||
+		status != RuleStatusPending || strikes != 3 {
+		t.Fatalf("L5 应是待确认的提议、封禁次数记已有的 3 次：%s %d %v", status, strikes, err)
+	}
+	res, err = svc.DecideDefense(ctx)
+	if err != nil || res.Proposed != 0 || res.Existing != 1 {
+		t.Fatalf("已有提议不重复：%+v %v", res, err)
+	}
+}
+
+// 在途规则只差 1 条到上限时，重犯够数的来源要同时建 L4 与 L5 提议，放不下就整个不建，不能冲过 DefenseRuleMax。
+func TestDecideRespectsRuleMaxWithProposalPG(t *testing.T) {
+	svc, e, ctx, _ := newRulesEnv(t)
+	srv := seedTrafficServer(t, ctx, e)
+	now := svc.now()
+	e.mustExec(t, ctx, `INSERT INTO node_defense_rules (prefix, level, reason, origin, status, note, evidence, strikes, ttl_seconds, created_at, expires_at, activated_at)
+		VALUES ('203.0.113.40/32', 4, 4, 'auto', 'expired', '', '[]', 3, 86400, ?::timestamptz - interval '2 days', ?::timestamptz - interval '1 day', ?::timestamptz - interval '2 days')`, now, now, now)
+	e.mustExec(t, ctx, `INSERT INTO node_defense_rules (prefix, level, reason, origin, status, note, evidence, strikes, ttl_seconds, created_at, expires_at, activated_at)
+		SELECT ('10.' || (i / 250) || '.' || (i % 250) || '.0/24')::cidr, 4, 1, 'manual', 'active', '', '[]', 1, 3600, ?::timestamptz, ?::timestamptz + interval '1 hour', ?::timestamptz
+		  FROM generate_series(1, ?) i`, now, now, now, DefenseRuleMax-1)
+	seedScan(t, e, ctx, now, srv, "203.0.113.40", 100)
+	res, err := svc.DecideDefense(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Blocked != 0 || res.Proposed != 0 || res.Capped != 1 {
+		t.Fatalf("放不下 L4 加 L5 应整个跳过：%+v", res)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM node_defense_rules WHERE status IN ('pending', 'active')`); n != DefenseRuleMax-1 {
+		t.Fatalf("在途规则不该超过上限：%d", n)
+	}
+}
