@@ -61,9 +61,13 @@ read -r protocol repository from target sha arch sum issued mode id digest extra
 [[ $sha =~ ^[a-f0-9]{40}$ && $sum =~ ^[a-f0-9]{64}$ && $issued =~ ^[1-9][0-9]{9}$ && -z $extra ]]
 fresh() { (( issued <= EPOCHSECONDS && EPOCHSECONDS < issued + 900 )); }
 fresh || exit 0
-for tag in "$claim" "$v" "prod-start/$v"; do
+for tag in "$claim" "$v"; do
   test "$(git rev-parse --verify "refs/tags/$tag^{commit}")" = "$sha"
 done
+# 发版流水线合并（2026-12-19）：签名认领就是交接记录，prod-start/ 之后不再推；还有的必须指向同一提交
+if git rev-parse -q --verify "refs/tags/prod-start/$v" >/dev/null; then
+  test "$(git rev-parse --verify "refs/tags/prod-start/$v^{commit}")" = "$sha"
+fi
 git merge-base --is-ancestor "$sha" origin/main
 git merge-base --is-ancestor "refs/tags/$from" "$sha"
 test "$from" != "$v" && test "$(printf '%s\n' "$from" "$v" | sort -V | tail -1)" = "$v" || exit 1

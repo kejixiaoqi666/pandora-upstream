@@ -40,9 +40,13 @@ if [[ -n $actual ]]; then
   [[ $actual == "${expected:-actual=$from}" ]]
   body+=$'\n'"$actual"
 fi
-for t in "$claim" "$v" "prod-start/$v"; do
+for t in "$claim" "$v"; do
   [[ $(git rev-parse --verify "refs/receipt/$t^{commit}") == "$sha" ]]
 done
+# 签名认领就是交接记录，prod-start/ 之后不再推（发版流水线合并，2026-12-19）；还有的必须指向同一提交
+if git rev-parse -q --verify "refs/receipt/prod-start/$v" >/dev/null; then
+  [[ $(git rev-parse --verify "refs/receipt/prod-start/$v^{commit}") == "$sha" ]]
+fi
 git merge-base --is-ancestor "$sha" origin/main
 if git show-ref --verify --quiet "refs/receipt/$tag"; then
   [[ $(git rev-parse "refs/receipt/$tag^{commit}") == "$sha" ]]

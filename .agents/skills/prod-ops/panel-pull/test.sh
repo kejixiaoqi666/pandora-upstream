@@ -96,6 +96,12 @@ echo DEPLOY_PAUSED=1 >>"$W/pause"
 if run; then exit 1; fi
 test ! -e "$W/count"
 echo AUTO_RELEASE=on >"$W/pause"
+# prod-start/ 撤掉之后只认签名认领；还有的指向别的提交就拒绝
+git -C "$W/src" tag -f -a -m wrong "prod-start/$v" v1.0.0 >/dev/null; git -C "$W/src" push -q -f origin "refs/tags/prod-start/$v"
+git -C repo tag -d "prod-start/$v" >/dev/null
+if run; then exit 1; fi
+test ! -e "$W/count"
+git -C "$W/src" push -q origin ":refs/tags/prod-start/$v"; git -C repo tag -d "prod-start/$v" >/dev/null
 run; run
 test "$(wc -l <"$W/count")" = 1
 cmp "$W/original" "$W/round.env"

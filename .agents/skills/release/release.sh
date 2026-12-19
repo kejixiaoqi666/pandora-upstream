@@ -168,17 +168,11 @@ migration_verdict() {
   if [ -n "$f" ]; then
     echo "迁移升级：不上线（${f} 不在一个事务里或读不到，也没有在 panel/db/NOTX-VERIFIED 登记专项验证，中途失败会留下一半、自动回滚退不干净；在开发项目补登记与验证用例再发，不改已发布的迁移）"; return 0
   fi
-  tmp="$(mktemp -d)"
-  if gh release download "$new" -R "$repo" -p "pandora-panel_${new}_linux_amd64.tar.gz" -D "$tmp" >/dev/null 2>&1; then
-    # 包读不完整（tar 失败）就当没有结论，不用失败前已经读出来的那一行
-    from="$(tar -xzOf "$tmp/pandora-panel_${new}_linux_amd64.tar.gz" --wildcards '*/deploy/release-artifact.env' 2>/dev/null \
-      | sed -n 's/^PANDORA_ROLLBACK_SWAP_FROM=//p')" || from=""
-  fi
-  rm -rf "$tmp"
+  from="$(swap_from "$new")"
   if [ -z "$INSTALL" ] && [ -n "$from" ] && [ "$from" = "$old" ]; then
     echo "迁移升级：直接升，只换程序回滚（回滚兼容检查验证过 ${old} 的程序跑得了新表结构，出事不丢数据）"; return 0
   fi
-  next="$(next_release "$old" "$new")"
+  next="$(qualifying_release "$old" "$new")"
   if [ -n "$next" ]; then
     echo "迁移升级：按顺序先升 ${next}（生产 ${old} 与 ${new} 之间还有别的 Release，${new} 的回滚兼容检查验证的是 ${from:-（没有结论）}；逐版升，每一步出事都尽量只换程序回滚）"
     return 0
@@ -214,14 +208,46 @@ remote_versions() {
     END { for (t in peeled) print t; for (t in light) if (!(t in other) && !(t in peeled)) print t }' | sort
 }
 
+# <版本> 发布包里回滚兼容检查验证过的程序版本（PANDORA_ROLLBACK_SWAP_FROM）；读不到、包不完整都打印空
+swap_from() {
+  local tmp from=""
+  tmp="$(mktemp -d)"
+  if gh release download "$1" -R "$repo" -p "pandora-panel_${1}_linux_amd64.tar.gz" -D "$tmp" >/dev/null 2>&1; then
+    # 包读不完整（tar 失败）就当没有结论，不用失败前已经读出来的那一行
+    from="$(tar -xzOf "$tmp/pandora-panel_${1}_linux_amd64.tar.gz" --wildcards '*/deploy/release-artifact.env' 2>/dev/null \
+      | sed -n 's/^PANDORA_ROLLBACK_SWAP_FROM=//p')" || from=""
+  fi
+  rm -rf "$tmp"
+  printf '%s\n' "$from"
+}
+
+# 生产 <旧> 与目标 <新> 之间先升哪一个（发版流水线合并第 2 步，2026-12-19）：从新到旧挑第一个已发布、没失败、
+# 且从生产升过去回滚只换程序的 Release：两者之间没有新迁移，或它的回滚兼容检查验证的正是 <旧>。
+# 一个都不满足时退回紧挨着生产的那一个（next_release）。出包排队时中间最多一个 Release，结果与 next_release 相同
+qualifying_release() {
+  local old="$1" new="$2" c t
+  while read -r c; do
+    for t in $(git tag --points-at "$c" -l 'v*'); do
+      [ "$t" != "$new" ] || continue
+      ! unfixed_failure "$t" "$(git rev-parse "refs/tags/${old}^{commit}")" || continue
+      gh release view "$t" -R "$repo" --json isDraft --jq 'select(.isDraft | not) | 1' 2>/dev/null | grep -qx 1 || continue
+      if [ -z "$(git diff --name-only --diff-filter=A "refs/tags/${old}" "refs/tags/${t}" -- ':(glob)panel/db/migrations/*.sql')" ] \
+        || [ "$(swap_from "$t")" = "$old" ]; then
+        printf '%s\n' "$t"; return 0
+      fi
+    done
+  done < <(git rev-list --ancestry-path "refs/tags/${old}..refs/tags/${new}")
+  next_release "$old" "$new"
+}
+
 # 生产版本与目标之间、紧挨着生产版本的那个已发布 Release（在两者之间的提交线上，标签提交离生产最近）；没有就空
 next_release() {
   local old="$1" new="$2" c t
   while read -r c; do
     for t in $(git tag --points-at "$c" -l 'v*'); do
       [ "$t" != "$new" ] || continue
-      # 升级失败、回滚了的版本不再升（打了 prod-failed/）：跳过它，按实际生产版本算怎么升
-      [ -z "$(git tag -l "prod-failed/${t}")" ] || continue
+      # 升级失败、回滚了的版本不再升（打了 prod-failed/），含没修的失败版的也不升：跳过它，按实际生产版本算怎么升
+      ! unfixed_failure "$t" "$(git rev-parse "refs/tags/${old}^{commit}")" || continue
       gh release view "$t" -R "$repo" --json isDraft --jq 'select(.isDraft | not) | 1' 2>/dev/null | grep -qx 1 || continue
       printf '%s\n' "$t"; return 0
     done
@@ -422,12 +448,27 @@ production_binary_base() {
   echo "${BASH_REMATCH[1]}"
 }
 
+# <版本> 不会被交给升级：它自己失败了，或含一个比 <生产提交> 新、在它出包之后才失败的版本（失败版之后、修好之前出的包，
+# 标签不晚于失败标签）。handoff、预测基准和先升哪一版共用这一个判定
+unfixed_failure() {
+  local t="$1" prod_c="$2" c f fc
+  c=$(git rev-parse "refs/tags/$t^{commit}")
+  for f in $(git tag -l 'prod-failed/*'); do
+    fc=$(git rev-parse "refs/tags/$f^{commit}")
+    if git merge-base --is-ancestor "$fc" "$c" && ! git merge-base --is-ancestor "$fc" "$prod_c" &&
+       (( $(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$t") <= $(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$f") )); then
+      return 0
+    fi
+  done
+  [ -n "$(git tag -l "prod-failed/$t")" ]
+}
+
 # 回滚兼容检查的预测基准（发版流水线合并设计，2026-12-19）：<提交> 之前最新一个已发布、不含没修的失败版的 Release
 # 将来在面板机上跑的程序；生产之后没有这样的 Release 时就是生产在跑的程序。dev 上的预验证与 release.yml 都用它，
 # 凭据按基准记，基准不同就不复用。排队还在时出包那一刻最新的 Release 已有结果，这里等于 production_binary_base。
 # 只换前端的 Release 预测仍跑生产的程序（与 panel-pull/sign.sh 的前端热切换同一判据：和生产版只差 panel/frontend）。
 predicted_base() {
-  local head="$1" prod prod_c t c f fc
+  local head="$1" prod prod_c t c
   prod=$(production_base)
   [[ -n $prod ]] || return 0
   prod_c=$(git rev-parse --verify "refs/tags/$prod^{commit}")
@@ -436,15 +477,7 @@ predicted_base() {
     [[ $t =~ ^v[0-9][0-9.]*$ && $t != "$prod" ]] || continue
     c=$(git rev-parse "refs/tags/$t^{commit}")
     git merge-base --is-ancestor "$prod_c" "$c" || continue
-    [[ -z $(git tag -l "prod-failed/$t") ]] || continue
-    # 失败版之后、修好之前出的包（标签不晚于失败标签）交接时会被跳过，不会上生产
-    for f in $(git tag -l 'prod-failed/*'); do
-      fc=$(git rev-parse "refs/tags/$f^{commit}")
-      if git merge-base --is-ancestor "$fc" "$c" && ! git merge-base --is-ancestor "$fc" "$prod_c" &&
-         (( $(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$t") <= $(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$f") )); then
-        continue 2
-      fi
-    done
+    ! unfixed_failure "$t" "$prod_c" || continue
     gh release view "$t" -R "$repo" --json isDraft --jq 'select(.isDraft | not) | 1' 2>/dev/null | grep -qx 1 || continue
     if git diff --quiet --no-renames "$prod_c" "$c" -- ':(exclude)panel/frontend/**'; then break; fi
     echo "$t"; return 0

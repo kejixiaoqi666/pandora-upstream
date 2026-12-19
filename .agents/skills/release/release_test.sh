@@ -75,6 +75,34 @@ release v6c v5
 git checkout -q dev
 check e2 v5 v6b '迁移升级：直接升，只换程序回滚'
 check e3 v5 v6c '迁移升级：不上线（00007_f.sql'
+# 生产跳过了好几版时，先升「从生产过去回滚只换程序」的最新一版（发版流水线合并第 2 步，2026-12-19），不再总是紧挨着生产那一个：
+# vs1、vs2 没有迁移，vs3 带迁移、只验证过 vs2。生产 v1 → vs3 先升 vs2；vs2 失败了就退回 vs1
+git checkout -q -b skip v1
+echo 1 >s.txt; release vs1 v1
+echo 2 >s.txt; release vs2 vs1
+mig 00002_s; release vs3 vs2
+git checkout -q dev
+check i v1 vs3 '迁移升级：按顺序先升 vs2'
+git tag prod-failed/vs2 vs2
+check j v1 vs3 '迁移升级：按顺序先升 vs1'
+git tag -d prod-failed/vs2 vs1 vs2 vs3 >/dev/null; git branch -q -D skip; rm "$W/pkg"/vs*.tar.gz
+# 带迁移、验证的正是生产那一版的中间版优先于更早的无迁移版本：vt1 无迁移，vt2 带迁移验证 v1，vt3 带迁移验证 vt2
+git checkout -q -b skip v1
+echo 1 >t.txt; release vt1 v1
+mig 00002_t; release vt2 v1
+mig 00003_t; release vt3 vt2
+git checkout -q dev
+check k v1 vt3 '迁移升级：按顺序先升 vt2'
+git tag -d vt1 vt2 vt3 >/dev/null; git branch -q -D skip; rm "$W/pkg"/vt*.tar.gz
+# 中间版含一个它出包之后才失败、没修的版本（vf3 含 vf2，标签早于 prod-failed/vf2）：不先升它，也不退回它
+git checkout -q -b skip v1
+echo 2 >f.txt; release vf2 v1
+echo 3 >f.txt; release vf3 vf2
+mig 00002_f; release vf4 vf3
+git checkout -q dev
+GIT_COMMITTER_DATE=2099-01-01T00:00:00Z git tag -a prod-failed/vf2 -m rollback vf2
+check l v1 vf4 '迁移升级：直接升，回滚要退迁移'
+git tag -d prod-failed/vf2 vf2 vf3 vf4 >/dev/null; git branch -q -D skip; rm "$W/pkg"/vf*.tar.gz
 # 面板不分白天夜里（xiaobai 2026-12-18 定），夜里只剩不推顺利上线
 q="$(PANDORA_RELEASE_BJ_TIME=23:10 bash "$RS" quiet)"; q2="$(PANDORA_RELEASE_BJ_TIME=22:50 bash "$RS" quiet)"
 if [[ "$q" == 通知：夜里* && "$q2" == 通知：白天* ]]; then echo "PASS quiet：23:00 起不推顺利上线"; else echo "FAIL quiet：$q / $q2"; FAILED=1; fi

@@ -50,6 +50,12 @@ reject receive <receipt
 rm upstream/hooks/pre-receive
 [[ -z $(git -C upstream tag -l 'prod*/*' | grep '^prod/' || :) ]]
 [[ ! -s output ]]
+# prod-start/ 撤掉之后只认签名认领；还有的指向别的提交就拒绝
+other=$(git -C repo commit-tree -m other "$(git -C repo rev-parse HEAD^{tree})")
+git -C repo tag -f -a -m wrong "prod-start/$v" "$other" >/dev/null; git -C repo push -q -f origin "refs/tags/prod-start/$v"
+reject receive <receipt
+git -C repo push -q origin ":refs/tags/prod-start/$v"; git -C repo tag -d "prod-start/$v" >/dev/null
+git -C receiver update-ref -d "refs/receipt/prod-start/$v"
 receive <receipt
 [[ $(cat output) == 'wake=true' ]] || { echo '首次成功收件未唤醒发版'; exit 1; }
 : >output
