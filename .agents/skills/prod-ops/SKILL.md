@@ -105,7 +105,7 @@ mkdir -p .amp/in/orb-backup/tickets && ssh prod-ro 'bash -s -- image <附件 id>
 
 ## 升级入口（面板与节点）
 
-面板和节点的升级都从 `prod-upgrade.sh` 一个入口走（xiaobai 12-12 定）：用户的话照下表换成命令，**先出计划，再 apply**：不等用户同意（12-12 定：日常升级零人工确认）；用户在对话里点名要升的照他说的范围出计划。计划写明目标版本、范围、排除项、风险、阻塞原因与之后会怎样，并锁定版本：面板锁 Release 包的 SHA256SUMS 摘要与标签提交，节点锁面板发布包里节点端的版本、发版序号与清单摘要。apply 前在 orb 里核一次，执行程序在面板机上持锁后再核一次（面板：`upgrade.sh` 核生产版本与包内 SHA256SUMS；节点：`node-round.sh` 开轮时核清单），变了就退出码 8、什么都不动，重新出计划给用户确认（同一份节点端源码重新编的也算变了，输出里写明「源码相同」，方便用户很快重新点头），不擅自换版。
+面板和节点的升级都从 `prod-upgrade.sh` 一个入口走（xiaobai 12-12 定）：用户的话照下表换成命令，**先出计划，再 apply**：不等用户同意（12-12 定：日常升级零人工确认）；用户在对话里点名要升的照他说的范围出计划。计划写明目标版本、范围、排除项、风险、阻塞原因与之后会怎样，并锁定版本：面板锁 Release 包的 SHA256SUMS 摘要与标签提交，节点锁面板发布包里节点端的版本、发版序号与清单摘要。apply 前在 orb 里核一次，执行程序在面板机上持锁后再核一次（面板：`upgrade.sh` 核生产版本与包内 SHA256SUMS；节点：`node-round.sh` 开轮时核清单），变了就退出码 8、什么都不动，重新出计划再 apply（同一份节点端源码重新编的也算变了，输出里写明「源码相同」），不沿用旧计划换版。
 
 | 用户说 | 跑 |
 |---|---|
@@ -178,7 +178,7 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 5. 停服务 → 换程序与 pdnd-dist、更新已有的 deploy 脚本 → `migrate up`（属主角色）→ `bootstrap.sh grants` → 起服务 → 90 秒内两个 readyz 200 → 两次启动检查。
 6. 就绪前失败按快照回滚。新版就绪后可能已有写入，只允许无损自动回滚，需要退迁移时交运维。
 
-**迁移对账**：`upgrade`、要退迁移的 `rollback`、`install` 在改任何东西之前用 `pandora migrate verify` 按库里的账表核已执行的迁移（goose 只记号）。拒绝时输出逐行列出 goose 行（版本、id、执行时间），结论是 `verify-result: mismatch` 或 `needs-confirmation <V>`，都指向 RUNBOOK 第 23 章：`mismatch`（同号不同内容、库里有这一版没有的号）交用户与维护者定，不设任何变量；`needs-confirmation`（没有账）的按第 23 章只读核对、把结果报告用户，用户同意后才加 `PANDORA_MIGRATIONS_VERIFIED=<V>` 重跑。
+**迁移对账**：`upgrade`、要退迁移的 `rollback`、`install` 在改任何东西之前用 `pandora migrate verify` 按库里的账表核已执行的迁移（goose 只记号）。拒绝时输出逐行列出 goose 行（版本、id、执行时间），结论是 `verify-result: mismatch` 或 `needs-confirmation <V>`，都指向 RUNBOOK 第 23 章：`mismatch`（同号不同内容、库里有这一版没有的号）交用户与维护者定，不设任何变量；`needs-confirmation`（没有账）的按第 23 章只读核对、把结果报告用户，同样不设变量：带 `PANDORA_MIGRATIONS_VERIFIED` 的命令 prod-guard 直接拒绝（根 AGENTS.md「什么时候问用户」第二档），不向用户要同意。
 
 `upgrade.sh` 只动面板自己的程序与脚本，不碰系统包、PostgreSQL / Redis / nginx 配置、systemd 单元、防火墙；这些变了走 `deploy.sh install`。快照留最近 3 个，历史在 `/var/lib/pandora-upgrade/history`。
 
