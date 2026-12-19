@@ -599,11 +599,14 @@ func TestHelper_RollbackKeepsMachineUpgradeable(t *testing.T) {
 		reloadErr error
 		prior     bool
 		phase     string
+		blockNew  bool // 现装已拷成 .prev 之后、换装之前失败（写不了 .new）
 	}{
-		{"交接失败/有更早副本", errors.New("systemctl reload: exit status 1"), true, PhaseFailed},
-		{"交接失败/首次升级", errors.New("systemctl reload: exit status 1"), false, PhaseFailed},
-		{"确认超时/有更早副本", nil, true, PhaseRolledBack},
-		{"确认超时/首次升级", nil, false, PhaseRolledBack},
+		{"交接失败/有更早副本", errors.New("systemctl reload: exit status 1"), true, PhaseFailed, false},
+		{"交接失败/首次升级", errors.New("systemctl reload: exit status 1"), false, PhaseFailed, false},
+		{"确认超时/有更早副本", nil, true, PhaseRolledBack, false},
+		{"确认超时/首次升级", nil, false, PhaseRolledBack, false},
+		{"换装前失败/有更早副本", nil, true, PhaseFailed, true},
+		{"换装前失败/首次升级", nil, false, PhaseFailed, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newHelperEnv(t)
@@ -626,6 +629,12 @@ func TestHelper_RollbackKeepsMachineUpgradeable(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if tc.blockNew {
+				// .new.tmp 是非空目录：拷 .new 时建不了临时文件
+				if err := os.MkdirAll(filepath.Join(e.bin+".new.tmp", "x"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
 			e.stage()
 			if err := e.helper.Run(context.Background()); err != nil {
 				t.Fatal(err)
@@ -635,7 +644,7 @@ func TestHelper_RollbackKeepsMachineUpgradeable(t *testing.T) {
 			if err != nil || res.Phase != tc.phase || strings.Contains(res.Detail, stale) {
 				t.Fatalf("result %+v %v", res, err)
 			}
-			if tc.reloadErr != nil && strings.Contains(res.Detail, why) != tc.prior {
+			if tc.reloadErr != nil && !tc.blockNew && strings.Contains(res.Detail, why) != tc.prior {
 				t.Fatalf("详情没带上交接失败的原因：%q", res.Detail)
 			}
 			a := &Agent{Dir: e.upgradeDir(), BinPath: e.bin, BinarySHA256: sha256HexOf(helperOldBin)}
@@ -656,5 +665,39 @@ func TestHelper_RollbackKeepsMachineUpgradeable(t *testing.T) {
 				t.Fatalf(".prev.keep 应已清掉：%v", err)
 			}
 		})
+	}
+}
+
+// finish 先删工作区记录、再放回 .prev；在两步之间被打断时，下一次助手启动先把 .prev.keep 放回去。
+func TestHelper_SettlesKeepLeftByInterruptedFinish(t *testing.T) {
+	e := newHelperEnv(t)
+	prev := e.bin + ".prev"
+	if err := copyFileSync(e.bin, prev, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(prev+".keep", []byte("older-binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.helper.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(prev); err != nil || string(b) != "older-binary" {
+		t.Fatalf(".prev %q %v", b, err)
+	}
+	if _, err := os.Lstat(prev + ".keep"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	// 装成了（.prev 与现装不同）：只删 .keep，不动 .prev
+	if err := os.WriteFile(prev+".keep", []byte("stale"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.helper.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(prev); string(b) != "older-binary" {
+		t.Fatalf(".prev %q", b)
+	}
+	if _, err := os.Lstat(prev + ".keep"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
 	}
 }

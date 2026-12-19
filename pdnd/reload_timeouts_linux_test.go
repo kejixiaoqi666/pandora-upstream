@@ -7,12 +7,11 @@ import (
 	"time"
 )
 
-// 交接各层的期限一层套一层（见 handoverWelcomeWithin）：里层先到点才能把「卡在哪」报出来，
+// 交接各层的期限一层套一层（见 handoverWithin）：里层先到点才能把「卡在哪」报出来，
 // 外层先到点只会看到控制通道超时或 reload 超时。
 func TestHandoverTimeoutsNest(t *testing.T) {
-	const startup = 5 * time.Second // 新进程起内核、对快照摘要；生产成功的交接从暂存到建会 0.7–2.4 秒
-	if handoverWelcomeWithin+startup > handoverControlTimeout {
-		t.Fatalf("等 Welcome %s + 启动 %s 超过控制通道期限 %s", handoverWelcomeWithin, startup, handoverControlTimeout)
+	if handoverWithin+handoverCommitMargin > handoverControlTimeout {
+		t.Fatalf("新进程期限 %s + 提交余量 %s 超过控制通道期限 %s", handoverWithin, handoverCommitMargin, handoverControlTimeout)
 	}
 	if handoverControlTimeout >= reloadWait {
 		t.Fatalf("控制通道期限 %s 不小于 reload 等待 %s", handoverControlTimeout, reloadWait)

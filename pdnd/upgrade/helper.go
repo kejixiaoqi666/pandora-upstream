@@ -72,6 +72,7 @@ func (h *Helper) Run(ctx context.Context) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	h.settleKeep()
 
 	state, err := openStateDir(h.stateParent())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -316,22 +317,6 @@ func (h *Helper) install(ctx context.Context, state *os.Root, req Request, art A
 		h.finish(state, nil, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonApplyFailed, Detail: "读不到现有二进制"})
 		return nil
 	}
-	// 更早的 .prev 先留一个硬链接：这次没装成、装回旧版后 finish 把它放回去（restorePrev）。
-	// 留不下只少一份退回副本，不挡升级。
-	_ = os.Remove(h.keepPath())
-	if err := os.Link(h.prevPath(), h.keepPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		h.log().Warn("保留上一版副本失败，这次没装成时不放回", "job_id", req.JobID, "err", err)
-	}
-	if err := copyFileSync(h.binPath(), h.prevPath(), 0o755); err != nil {
-		h.finish(state, nil, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonApplyFailed, Detail: err.Error()})
-		return nil
-	}
-	if err := copyFileSync(h.workFile(FileNext), h.newPath(), 0o755); err != nil {
-		_ = os.Remove(h.newPath())
-		h.finish(state, nil, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonApplyFailed, Detail: err.Error()})
-		return nil
-	}
-
 	rec := workRecord{
 		JobID:            req.JobID,
 		TargetSHA256:     art.SHA256,
@@ -340,15 +325,28 @@ func (h *Helper) install(ctx context.Context, state *os.Root, req Request, art A
 		StartedAt:        h.now().Unix(),
 		Stage:            stageInstalling,
 	}
-	if err := h.saveRecord(rec); err != nil {
+	// 下面的失败都带 rec 交给 finish：二进制还是换装前那一版时，它把更早的 .prev 放回去（restorePrev）
+	fail := func(err error) error {
 		_ = os.Remove(h.newPath())
-		h.finish(state, nil, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonApplyFailed, Detail: err.Error()})
+		h.finish(state, &rec, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonApplyFailed, Detail: err.Error()})
 		return nil
 	}
+	// 更早的 .prev 先留一个硬链接 .prev.keep：这次没装成时 finish 把它放回去。留不下只少一份退回副本，不挡升级。
+	_ = os.Remove(h.keepPath())
+	if err := os.Link(h.prevPath(), h.keepPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		h.log().Warn("保留上一版副本失败，这次没装成时不放回", "job_id", req.JobID, "err", err)
+	}
+	if err := copyFileSync(h.binPath(), h.prevPath(), 0o755); err != nil {
+		return fail(err)
+	}
+	if err := copyFileSync(h.workFile(FileNext), h.newPath(), 0o755); err != nil {
+		return fail(err)
+	}
+	if err := h.saveRecord(rec); err != nil {
+		return fail(err)
+	}
 	if err := renameSync(h.newPath(), h.binPath()); err != nil {
-		_ = os.Remove(h.newPath())
-		h.finish(state, nil, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonApplyFailed, Detail: err.Error()})
-		return nil
+		return fail(err)
 	}
 
 	rec.Stage = stageInstalled
@@ -529,11 +527,6 @@ func (h *Helper) finish(state *os.Root, rec *workRecord, res *Result) {
 		}
 		h.log().Warn("升级未成功结束", "job_id", res.JobID, "phase", res.Phase, "reason", res.ReasonCode)
 	}
-	if res != nil && rec != nil && !rec.Revert {
-		if cur, err := sha256File(h.binPath()); err == nil && cur == rec.PrevSHA256 {
-			h.restorePrev(cur)
-		}
-	}
 	if state != nil {
 		_ = removeState(state, FileApplying)
 		_ = removeState(state, FileHealthy)
@@ -542,11 +535,38 @@ func (h *Helper) finish(state *os.Root, rec *workRecord, res *Result) {
 	for _, name := range []string{FileRequest, FileNext, FileManifest, FileSignature} {
 		_ = os.Remove(h.workFile(name))
 	}
-	_ = os.Remove(h.workApplyingPath())
+	// 工作区记录删掉之后才动 .prev：记录还在时 path 单元改跑 .prev 续做，先放回更早的那版，
+	// 被打断后就由更早那版的助手续做（rolling_back 会重启服务、断流）。记录删不掉就不动，.prev.keep 留给下次 settleKeep。
+	if err := os.Remove(h.workApplyingPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		h.log().Warn("删工作区 applying 失败，.prev 留到下次再放回", "err", err)
+	} else {
+		if res != nil && rec != nil && !rec.Revert {
+			if cur, err := sha256File(h.binPath()); err == nil && cur == rec.PrevSHA256 {
+				h.restorePrev(cur)
+			}
+		}
+		_ = os.Remove(h.keepPath())
+	}
 	// 提前结束的路径可能留下半截的 .new / .tmp；.prev 留着给下次回退
-	for _, p := range []string{h.newPath(), h.newPath() + ".tmp", h.prevPath() + ".tmp", h.keepPath()} {
+	for _, p := range []string{h.newPath(), h.newPath() + ".tmp", h.prevPath() + ".tmp"} {
 		_ = os.Remove(p)
 	}
+}
+
+// settleKeep 在没有工作区记录时收拾上一次留下的 .prev.keep（finish 在删记录与放回之间被打断）：
+// .prev 不在或与现装相同（这次没装成）就放回它，否则（装成了）删掉。
+func (h *Helper) settleKeep() {
+	if _, err := os.Lstat(h.keepPath()); err != nil {
+		return
+	}
+	cur, err := sha256File(h.binPath())
+	if err != nil {
+		return
+	}
+	if sum, err := sha256File(h.prevPath()); err != nil || sum == cur {
+		h.restorePrev(cur)
+	}
+	_ = os.Remove(h.keepPath())
 }
 
 // restorePrev：普通升级没装成、二进制已是换装前那一版时，把换装前的 .prev 放回去（摘要与修改时间不变，

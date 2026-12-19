@@ -345,6 +345,7 @@ func main() {
 // 接入多个面板时，每个面板各有身份、node.Server、会话与证书管理，共用同一个内核；只接一个面板
 // （绝大多数部署）时与多面板支持加入之前的行为完全一致：Server 直接用内核，没有 tag 前缀，日志不带 panel 字段。
 func run(cfg *config, log *slog.Logger, health *processHealth) error {
+	started := time.Now() // 热交接的总期限从这里算：旧进程的控制通道期限在拉起本进程之前就开始计时
 	peer, err := inheritListeners()
 	if err != nil {
 		return err
@@ -441,10 +442,10 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 		}
 	}
 	for {
-		// 交接出来的新进程等各面板 Welcome 的期限（几个面板共用一个）
+		// 交接出来的新进程连上各面板的期限（几个面板共用一个，启动用掉的时间也算在里面）
 		var handoverBy time.Time
 		if peer != nil {
-			handoverBy = time.Now().Add(handoverWelcomeWithin)
+			handoverBy = started.Add(handoverWithin)
 		}
 		loopCtx, loopCancel := context.WithCancel(ctx)
 		// 会话比主循环活得久：关停时主循环先停，最后一轮流量还要经会话交给面板。
@@ -489,7 +490,7 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 				case <-time.After(time.Until(handoverBy)):
 					report := sess.HandoverReport()
 					stopLoops()
-					return fmt.Errorf("新进程 %s 内没连上面板 %s：%s", handoverWelcomeWithin, t.spec.Name, report)
+					return fmt.Errorf("新进程启动后 %s 内没连上面板 %s：%s", handoverWithin, t.spec.Name, report)
 				}
 			}
 			t.loopDone = make(chan struct{})
@@ -567,12 +568,15 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 	}
 }
 
-// handoverWelcomeWithin 是热交接里新进程等面板 Welcome 的期限。各层要一层套一层（TestHandoverTimeoutsNest）：
-// 单次建流是它的 1/4（panel.SessionOptions.HandoverWithin），期限内至少试三次、换到备用通道；
-// 它加新进程启动的几秒要小于两边控制通道的期限 handoverControlTimeout（已发布的旧版同为 30 秒，交接时旧进程是旧版）；
-// 后者小于 `pandora-native reload` 的等待 reloadWait；再小于 systemd 给 ExecReload 的缺省上限 90 秒；
-// 升级助手调 systemctl reload 不另设上限（助手单元 TimeoutStartSec=600）。
-const handoverWelcomeWithin = 20 * time.Second
+// handoverWithin 是热交接里新进程从启动到连上面板的期限。各层要一层套一层（TestHandoverTimeoutsNest）：
+// 启动后剩下的时间交给会话（panel.SessionOptions.HandoverWithin），单次建流是它的 1/4，期限内至少试三次、换到备用通道；
+// 它要比两边控制通道的期限 handoverControlTimeout（已发布的旧版同为 30 秒，交接时旧进程是旧版，在拉起新进程之前就开始计时）
+// 留出 handoverCommitMargin 给拉起进程与拿到 Welcome 之后的提交；控制通道期限小于 `pandora-native reload` 的等待 reloadWait，
+// 再小于 systemd 给 ExecReload 的缺省上限 90 秒；升级助手调 systemctl reload 不另设上限（助手单元 TimeoutStartSec=600）。
+const (
+	handoverWithin       = 25 * time.Second
+	handoverCommitMargin = 5 * time.Second
+)
 
 // untilHandover 是交给会话的交接期限：不在交接（by 为零值）时为 0。
 func untilHandover(by time.Time) time.Duration {

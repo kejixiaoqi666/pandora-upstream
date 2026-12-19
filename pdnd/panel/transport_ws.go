@@ -108,7 +108,11 @@ func (t *wsTransport) Open(ctx context.Context, requestID string) (wireStream, e
 		_ = c.CloseNow()
 		return nil, fmt.Errorf("WebSocket 内层 TLS 握手: %w", err)
 	}
+	// 流的 ctx 一结束就直接关掉底层连接：卡住的写（对端不收、窗口为零）不看 ctx，tls.Conn.Close 也会排在它后面等，
+	// 只有这样单次建流的上限（session_handover.go）才能把卡在发 Hello 上的流结束掉、换下一条通道。
+	stop := context.AfterFunc(ctx, func() { _ = c.CloseNow() })
 	return &frameStream{rw: tc, close: func() error {
+		stop()
 		_ = tc.Close()
 		return c.CloseNow()
 	}}, nil

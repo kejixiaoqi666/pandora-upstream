@@ -29,7 +29,7 @@ import (
 const reloadPath = upgrade.DefaultStateParent + "/reload.sock"
 const inheritKey = "PANDORA_LISTENERS"
 
-// 交接各层的期限，怎么套见 main.go 的 handoverWelcomeWithin。
+// 交接各层的期限，怎么套见 main.go 的 handoverWithin。
 const (
 	handoverControlTimeout = 30 * time.Second
 	reloadWait             = 40 * time.Second

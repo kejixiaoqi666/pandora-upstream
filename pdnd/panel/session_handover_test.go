@@ -113,3 +113,71 @@ func TestHandoverRetriesGRPCWithoutChannels(t *testing.T) {
 		t.Fatal(h)
 	}
 }
+
+// stallConn 在 stall 置位后的写一直卡着，直到连接被关掉（对端不收、TCP 窗口为零时就是这样）。
+type stallConn struct {
+	net.Conn
+	stall  *atomic.Bool
+	closed chan struct{}
+	once   func()
+}
+
+func (c *stallConn) Write(p []byte) (int, error) {
+	if c.stall.Load() {
+		<-c.closed
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(p)
+}
+
+func (c *stallConn) Close() error { c.once(); return c.Conn.Close() }
+
+// WebSocket 两层握手都过了、写 Hello 卡住：流的 ctx 一取消（单次建流到点）写就要返回，否则交接期限被这一次耗光、轮不到下一条通道。
+func TestWebSocketSendUnblocksOnCancel(t *testing.T) {
+	pki := newTestPKI(t)
+	id := newTestIdentity(t, pki, newServerID(), time.Now().Add(30*24*time.Hour))
+	_, addr := startFakeChannel(t, pki, newHandoffControl())
+	var stall atomic.Bool
+	s, err := NewSession(SessionOptions{
+		Address: testGRPCAddr, Identity: id, Channels: []Channel{{Kind: TransportWebSocket, Address: testChannelAddr}},
+		Applied: func() ([]*nodev1.AppliedConfig, []*nodev1.AppliedUsers) { return nil, nil },
+		Dialer: func(ctx context.Context, _ string) (net.Conn, error) {
+			c, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr.String())
+			if err != nil {
+				return nil, err
+			}
+			closed := make(chan struct{})
+			var done atomic.Bool
+			return &stallConn{Conn: c, stall: &stall, closed: closed, once: func() {
+				if done.CompareAndSwap(false, true) {
+					close(closed)
+				}
+			}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stream, err := s.transports[TransportWebSocket].Open(ctx, "req-stall")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	stall.Store(true)
+	sent := make(chan error, 1)
+	go func() {
+		sent <- stream.Send(&nodev1.SessionRequest{Body: &nodev1.SessionRequest_Hello{Hello: &nodev1.Hello{}}})
+	}()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-sent:
+		if err == nil {
+			t.Fatal("写卡住时 Send 不应成功")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("流的 ctx 取消后 Send 仍卡着")
+	}
+}
