@@ -11,7 +11,7 @@ cp "$scripts"/../workflows/rollback-compat.yml .github/workflows/
 cat >.agents/skills/release/release.sh <<'SH'
 case $1 in
   production-base) echo "${LOGICAL-v1.0.1}" ;;
-  predicted-base) echo "${PREDICTED-v1.0.1}"; exit "${RC:-0}" ;;
+  predicted-base) echo "$*" >>pb-args; echo "${PREDICTED-v1.0.1}"; exit "${RC:-0}" ;;
   *) exit 1 ;;
 esac
 SH
@@ -36,13 +36,14 @@ export GITHUB_SHA=$(git rev-parse HEAD)
 gh() {
   case "$1 $2" in
     'release list') echo v1.0.2 ;;
-    'release view') [[ ${READY:-yes} == yes ]] || return 1
+    'release view') [[ ${READY:-yes} == yes && $3 != "${UNPUBLISHED:-}" ]] || return 1
       echo "sha256:$(sha256sum "pandora-panel_${3}_linux_${ARCH}.tar.gz" | cut -c1-64)" ;;
     'attestation verify') echo "$*" >>attested
       [[ $3 =~ pandora-panel_(v[0-9.]+)_linux_ ]] || return 1
       local v=${BASH_REMATCH[1]}
       [[ ${DENY:-} != yes && $* == *"--repo test/panel --signer-workflow test/panel/.github/workflows/release.yml --source-ref refs/tags/$v --source-digest $(git rev-parse "$v") --deny-self-hosted-runners" ]] ;;
     'release download') echo "$3" >>downloads; cp "$5" "$7/" ;;
+    'run download') [[ $3 == 80 && $5 == "candidate-1-$ARCH" ]] || return 1; echo "$3" >>downloads; cp -r cand/. "$7/" ;;
     api*/runs/75/artifacts) jq -n --arg name "rollback-1-$PROOF" '{artifacts:[{name:$name,expired:false}]}' ;;
     api*/workflows/*) jq -n --arg sha "$GITHUB_SHA" '{workflow_runs:[{id:75,run_attempt:1,path:".github/workflows/rollback-compat.yml",
       head_repository:{full_name:"test/panel"},head_branch:"dev",event:"push",head_sha:$sha,status:"completed",conclusion:"success"}]}' ;;
@@ -65,25 +66,37 @@ run candidate
 [[ $(cat checks) == v1.0.1 && -s attested ]]
 export PROOF=$(sed -n 's/^proof=//p' output)
 expected=$(echo v1.0.1 | sha256sum | cut -c1-64)
-[[ $PROOF == "$ARCH-v1.0.1-$(git rev-parse v1.0.1)-"*"-$expected" ]]
-# 发版时基准没变：复用凭据，不下载、不重跑。
+[[ $PROOF == "$ARCH-v1.0.1-$(git rev-parse v1.0.1)-$expected" ]]
+grep -qx 'predicted-base HEAD --pending' pb-args
+# 发版时基准没变、发布包里的程序正是凭据记的那个：核过包的来源证明后复用凭据，不重跑、不执行
+: >pb-args
 run release
-[[ ! -s downloads && ! -s checks ]]
+[[ $(cat downloads) == v1.0.1 && ! -s checks && -s attested ]]
 grep -Fxq "$ARCH=v1.0.1:$expected" output
+grep -qx 'predicted-base HEAD' pb-args
+# 凭据记的程序摘要不是发布包里这个（候选与发布包不是同一个程序）：不复用，核来源证明后原地验证
+PROOF="${PROOF%-*}-$(printf 0%.0s {1..64})" run release
+[[ $(cat checks) == v1.0.1 && -s attested ]]
 # dev 之后基准变了（在途那一版先上了生产）：旧凭据不能命中，原地验证新基准。
 PREDICTED=v1.0.2 run release
 [[ $(cat downloads) == v1.0.2 && $(cat checks) == v1.0.2 ]]
 grep -Fxq "$ARCH=v1.0.2:$(echo v1.0.2 | sha256sum | cut -c1-64)" output
-# 同一标签的包内容变了，不能沿用原凭据。
+# 凭据绑在程序上：包里别的文件变了、程序没变照样复用（检查只执行包里的程序，脚本与收权 SQL 取自基准标签的源码）；
+# 程序变了就不能沿用原凭据
 name=pandora-panel_v1.0.1_linux_${ARCH}
 echo changed >"$name/metadata"
 tar czf "$name.tar.gz" "$name"
 run release
-[[ $(cat checks) == v1.0.1 ]]
+[[ ! -s checks ]]
+echo v1.0.1 >>"$name/bin/pandora"
+tar czf "$name.tar.gz" "$name"
+: >attested; fails release
+[[ -s attested ]]
+printf 'v1.0.1\n' >"$name/bin/pandora"; tar czf "$name.tar.gz" "$name"
 # 来源证明不过、取不到包摘要、检查不过、算不出基准：都不交凭据。
 DENY=yes fails candidate; [[ ! -s checks ]]
 READY=no fails candidate; [[ ! -s checks ]]
-BROKEN=v1.0.1 fails release; [[ $(cat checks) == v1.0.1 ]]
+PROOF=none BROKEN=v1.0.1 fails release; [[ $(cat checks) == v1.0.1 ]]
 for mode in candidate release; do
   RC=1 fails "$mode"
   PREDICTED='' fails "$mode"
@@ -91,4 +104,22 @@ for mode in candidate release; do
   PREDICTED='' LOGICAL='' run "$mode"
   grep -q "^$ARCH=v1.0.2:" output
 done
+# 基准还在出包（v1.0.2 有标签、还没发布）：dev 用它的候选程序实跑，不核来源证明（候选没有签名），凭据记候选的摘要；
+# 它发布后包里正是这个程序，出包时复用。候选取不到就报错、不交凭据
+mkdir -p cand/pandora-panel_v1.0.2_linux_$ARCH/bin .github/scripts
+echo v1.0.2 >cand/pandora-panel_v1.0.2_linux_$ARCH/bin/pandora
+(cd cand && sha256sum pandora-panel_v1.0.2_linux_$ARCH/bin/pandora >"$ARCH.sha256")
+printf '[[ $1 == %s && $2 == v1.0.2 ]] && echo 80\n' "$(git rev-parse v1.0.2)" >.github/scripts/panel-candidate.sh
+PREDICTED=v1.0.2 UNPUBLISHED=v1.0.2 run candidate
+[[ $(cat checks) == v1.0.2 && ! -s attested && $(cat downloads) == 80 ]]
+export PROOF=$(sed -n 's/^proof=//p' output)
+[[ $PROOF == "$ARCH-v1.0.2-$(git rev-parse v1.0.2)-$(echo v1.0.2 | sha256sum | cut -c1-64)" ]]
+PREDICTED=v1.0.2 run release
+[[ $(cat downloads) == v1.0.2 && ! -s checks && -s attested ]]
+# 发布包的来源证明不过：凭据再对也不复用（候选上实跑的结论只能算在有来源证明的同一个程序上）
+: >attested; PREDICTED=v1.0.2 DENY=yes fails release
+[[ -s attested && ! -s checks ]]
+PREDICTED=v1.0.2 UNPUBLISHED=v1.0.2 fails release
+rm .github/scripts/panel-candidate.sh
+PREDICTED=v1.0.2 UNPUBLISHED=v1.0.2 fails candidate; [[ ! -s checks ]]
 echo '回滚兼容基准：预测基准、凭据复用与失效通过'

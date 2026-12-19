@@ -15,7 +15,7 @@
 #                                 main 快进到这个提交、推附注标签与认领标签 rel-claim/<提交>（一次原子推送：同一个提交
 #                                 两路同时 ship 只推得上一路，另一路退出码 4），打印实际推上去的标签（从 origin 读）与
 #                                 release.yml 这次 run 的地址与 id。不签名、不建 Release，那些由 release.yml 做。
-#   release.sh predicted-base [提交]  只读。回滚兼容检查对哪个版本的程序验证（见 predicted_base），缺省 HEAD；
+#   release.sh predicted-base [提交] [--pending]  只读。回滚兼容检查对哪个版本的程序验证（见 predicted_base），缺省 HEAD；
 #                                 还没有 prod/ 标签时什么都不打印。
 #   release.sh version <提交>     只读。origin 上指向这个提交的 v* 标签（回报版本号一律用它，不抄 plan 算出的号）；没有退出码 3。
 #   release.sh auto               只读。自动发版的开关开着退出码 0，关着 3（见文件末尾 auto 一段）。
@@ -466,26 +466,33 @@ unfixed_failure() {
 # 将来在面板机上跑的程序；生产之后没有这样的 Release 时就是生产在跑的程序。dev 上的预验证与 release.yml 都用它，
 # 凭据按基准记，基准不同就不复用。排队还在时出包那一刻最新的 Release 已有结果，这里等于 production_binary_base。
 # 只换前端的 Release 预测仍跑生产的程序（与 panel-pull/sign.sh 的前端热切换同一判据：和生产版只差 panel/frontend）。
+# --pending（dev 上的预验证用）：已推了标签、release.yml 正在出包的版本也算，它出完包就是出包时的基准（连续发版时
+# 基准漂移，2026-12-19）。它的程序取 dev 候选构建，出包时核对发布包里的程序摘要，对不上就重跑（release-rollback.sh）
 predicted_base() {
-  local head="$1" prod prod_c t
+  local head="$1" pending="${2:-}" prod prod_c t
   prod=$(production_base)
   [[ -n $prod ]] || return 0
   prod_c=$(git rev-parse --verify "refs/tags/$prod^{commit}")
-  t=$(newest_pending "$head" "$prod_c")
+  t=$(newest_pending "$head" "$prod_c" "$pending")
   if [[ -n $t ]] && ! frontend_only "$prod_c" "$t"; then echo "$t"; return 0; fi
   production_binary_base
 }
 
-# <提交> 之前最新一个比生产（<生产提交>）新、已发布、不含没修的失败版的 Release；没有就空
+# <提交> 之前最新一个比生产（<生产提交>）新、已发布、不含没修的失败版的 Release；没有就空。第 3 个参数非空时，
+# release.yml 正在出包（排队或运行中）的标签也算
 newest_pending() {
-  local head="$1" prod_c="$2" t c
+  local head="$1" prod_c="$2" pending="${3:-}" t c st
   for t in $(git tag -l 'v*' --merged "$head^" --sort=-v:refname); do
     # 预发布（带连字符）不会被交接
     [[ $t =~ ^v[0-9][0-9.]*$ ]] || continue
     c=$(git rev-parse "refs/tags/$t^{commit}")
     [[ $c != "$prod_c" ]] && git merge-base --is-ancestor "$prod_c" "$c" || continue
     ! unfixed_failure "$t" "$prod_c" || continue
-    gh release view "$t" -R "$repo" --json isDraft --jq 'select(.isDraft | not) | 1' 2>/dev/null | grep -qx 1 || continue
+    if ! gh release view "$t" -R "$repo" --json isDraft --jq 'select(.isDraft | not) | 1' 2>/dev/null | grep -qx 1; then
+      [[ -n $pending ]] || continue
+      st=$(gh run list -R "$repo" --workflow release.yml --branch "$t" --limit 1 --json status --jq '.[0].status // ""' 2>/dev/null) || continue
+      [[ $st == queued || $st == in_progress ]] || continue
+    fi
     echo "$t"; return 0
   done
 }
@@ -1101,7 +1108,9 @@ case "${1:-}" in quiet | production-base | production-binary-base) ;; *) init_re
 case "${1:-}" in
   production-base) production_base ;;
   production-binary-base) production_binary_base ;;
-  predicted-base) predicted_base "$(git rev-parse --verify "${2:-HEAD}^{commit}")" ;;
+  predicted-base) if [[ ${2:-} == --pending ]]; then set -- "$1" HEAD --pending; fi
+    [[ ${3:-} == '' || $3 == --pending ]] || die "用法：release.sh predicted-base [<提交>] [--pending]"
+    predicted_base "$(git rev-parse --verify "${2:-HEAD}^{commit}")" "${3:-}" ;;
   follow|after|partial|pending|samples|panel-receipts|panel-status) delivery "$@" ;;
   plan) shift; plan "$@" ;;
   version)

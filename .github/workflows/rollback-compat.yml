@@ -74,8 +74,10 @@ defaults:
 jobs:
   candidate:
     if: github.event_name != 'pull_request'
+    # actions: read 给基准还在出包时查它的 release.yml 与下载它的 dev 候选程序（release-rollback.sh）
     permissions:
       contents: read
+      actions: read
       attestations: read
     strategy:
       fail-fast: false

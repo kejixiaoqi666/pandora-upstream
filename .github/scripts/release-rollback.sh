@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # 回滚兼容检查跑在哪个程序上：dev 推送（candidate）与正式发版（release）用同一个预测基准（release.sh predicted-base），
-# 凭据按「架构-基准-基准提交-包摘要」记，发版时基准不同就不复用、原地完整验证。查询失败不能当成首次部署。
+# 凭据按「架构-基准-基准提交」记，后面跟实跑的程序摘要。查询失败不能当成首次部署。
+#   candidate：基准已发布就用发布包里的程序（先核来源证明）；基准还在出包（--pending，连续发版时的基准漂移，2026-12-19）
+#              就用它的 dev 候选程序。候选没有签名，凭据只记它的摘要
+#   release：  基准必须已发布。核过发布包的来源证明后取程序算摘要，等于凭据里的摘要才复用（候选与发布包是同一个
+#              程序时才成立）；对不上、没有凭据就原地完整验证
 mode=${1:?用法：release-rollback.sh <candidate|release>}
 [[ $mode == candidate || $mode == release ]]
-base="$(bash .agents/skills/release/release.sh predicted-base)"
+pending=""
+if [[ $mode == candidate ]]; then pending=--pending; fi
+base="$(bash .agents/skills/release/release.sh predicted-base HEAD $pending)"
 if [ -z "$base" ]; then
   logical=$(bash .agents/skills/release/release.sh production-base)
   [[ -z $logical ]] || { echo "::error::生产版 $logical 缺少程序基准"; exit 1; }
@@ -12,33 +18,41 @@ if [ -z "$base" ]; then
     if git merge-base --is-ancestor "refs/tags/$tag" HEAD^; then echo "$tag"; break; fi
   done)
 fi
-digest=""
+digest="" proof=""
 if [ -n "$base" ]; then
   [[ $base =~ ^v[0-9A-Za-z._-]+$ ]]
   git merge-base --is-ancestor "refs/tags/$base" HEAD^
   name="pandora-panel_${base}_linux_${ARCH}"
   commit=$(git rev-parse --verify "refs/tags/$base^{commit}")
-  if ! sum=$(gh release view "$base" --json assets --jq ".assets[] | select(.name==\"$name.tar.gz\") | .digest") ||
-     [[ ! $sum =~ ^sha256:[0-9a-f]{64}$ ]]; then
-    echo "::error::取不到 $name 的包摘要"
+  proof="$ARCH-$base-$commit"
+  export ROLLBACK_CANDIDATE_BIN="$RUNNER_TEMP/candidate"
+  if sum=$(gh release view "$base" --json assets --jq ".assets[] | select(.name==\"$name.tar.gz\") | .digest" 2>/dev/null) &&
+     [[ $sum =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    gh release download "$base" -p "$name.tar.gz" -D "$RUNNER_TEMP"
+    echo "${sum#sha256:}  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
+    # 先核来源证明再取程序：执行它要靠它（预测基准可能是还没上生产的 Release），复用凭据也要靠它——凭据可能是在
+    # 未签名的候选上实跑的，只有这份有来源证明的包里正是同一个程序，结论才算在它身上（12-19 审查）
+    gh attestation verify "$RUNNER_TEMP/$name.tar.gz" --repo "$GITHUB_REPOSITORY" \
+      --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+      --source-ref "refs/tags/$base" --source-digest "$commit" --deny-self-hosted-runners
+    tar xOzf "$RUNNER_TEMP/$name.tar.gz" "$name/bin/pandora" > "$ROLLBACK_CANDIDATE_BIN"
+    digest=$(sha256sum "$ROLLBACK_CANDIDATE_BIN" | cut -c1-64)
+    # 凭据只在它记的程序摘要正是发布包里这个程序时复用
+    if [[ $mode == release ]] && reused=$(bash .github/scripts/release-proof.sh "$proof") && [[ $reused == "$digest" ]]; then
+      echo "$ARCH=$base:$digest" >> "$GITHUB_OUTPUT"
+      exit 0
+    fi
+  elif [[ $mode == candidate ]] && id=$(bash .github/scripts/panel-candidate.sh "$commit" "$base") &&
+       gh run download "$id" -n "candidate-1-$ARCH" -D "$RUNNER_TEMP/base" &&
+       (cd "$RUNNER_TEMP/base" && sha256sum --strict -c "$ARCH.sha256"); then
+    # 基准还在出包：它出包时复用的就是这个候选程序
+    cp "$RUNNER_TEMP/base/$name/bin/pandora" "$ROLLBACK_CANDIDATE_BIN"
+    digest=$(sha256sum "$ROLLBACK_CANDIDATE_BIN" | cut -c1-64)
+  else
+    echo "::error::取不到 $base 的程序：没有发布包，也没有它的 dev 候选"
     exit 1
   fi
-  # 只有同一份压缩包才能沿用 dev 实跑出来的程序摘要。
-  proof="$ARCH-$base-$commit-${sum#sha256:}"
-  if [[ $mode == release ]] && digest=$(bash .github/scripts/release-proof.sh "$proof"); then
-    echo "$ARCH=$base:$digest" >> "$GITHUB_OUTPUT"
-    exit 0
-  fi
-  gh release download "$base" -p "$name.tar.gz" -D "$RUNNER_TEMP"
-  echo "${sum#sha256:}  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
-  # 预测基准可能是还没上生产的 Release：执行它的程序之前核来源证明。
-  gh attestation verify "$RUNNER_TEMP/$name.tar.gz" --repo "$GITHUB_REPOSITORY" \
-    --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-    --source-ref "refs/tags/$base" --source-digest "$commit" --deny-self-hosted-runners
-  export ROLLBACK_CANDIDATE_BIN="$RUNNER_TEMP/candidate"
-  tar xOzf "$RUNNER_TEMP/$name.tar.gz" "$name/bin/pandora" > "$ROLLBACK_CANDIDATE_BIN"
   chmod 0555 "$ROLLBACK_CANDIDATE_BIN"
-  digest=$(sha256sum "$ROLLBACK_CANDIDATE_BIN" | cut -c1-64)
   proof="$proof-$digest"
 fi
 verdict="" from=""

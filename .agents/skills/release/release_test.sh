@@ -165,6 +165,14 @@ pb 在途那一版已发布 v5 v4
 pb 生产就是前一版 v3 v2
 mv "$W/pkg/v4.tar.gz" "$W/v4.held"
 pb 在途那一版还没发布 v5 v3
+# --pending（dev 预验证）：还没发布、release.yml 正在出包的算基准；出包跑完了还没发布（失败、取消）的不算
+echo in_progress >"$W/run-status"
+got="$(bash "$RS" predicted-base v5 --pending 2>&1)" || got="退出码 $?"
+[ "$got" = v4 ] && echo 'PASS predicted-base --pending 正在出包的算' || { echo "FAIL predicted-base --pending 正在出包：$got"; FAILED=1; }
+echo completed >"$W/run-status"
+got="$(bash "$RS" predicted-base v5 --pending 2>&1)" || got="退出码 $?"
+[ "$got" = v3 ] && echo 'PASS predicted-base --pending 出包跑完没发布的不算' || { echo "FAIL predicted-base --pending 出包跑完：$got"; FAILED=1; }
+rm -f "$W/run-status"
 mv "$W/v4.held" "$W/pkg/v4.tar.gz"
 git tag prod-failed/v4 v4
 pb 在途那一版失败了 v5 v3
