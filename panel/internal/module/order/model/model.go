@@ -41,9 +41,12 @@ type Order struct {
 	ExpiredAt         *time.Time      `gorm:"column:expired_at"`
 	CancelReason      *string         `gorm:"column:cancel_reason"`
 	// Channel 是销售渠道（00149）：retail 用户端与后台的普通订单；reseller 分销中心开的新购与续费（不收券、余额全额付、不计佣、不通知）
-	Channel   string    `gorm:"column:channel"`
-	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt time.Time `gorm:"column:updated_at;autoUpdateTime"`
+	Channel string `gorm:"column:channel"`
+	// Source、SourceDetail 是下单来源与明细（service/source.go）；记来源之前的历史单为空串
+	Source       string    `gorm:"column:source"`
+	SourceDetail string    `gorm:"column:source_detail"`
+	CreatedAt    time.Time `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt    time.Time `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName 固定表名。

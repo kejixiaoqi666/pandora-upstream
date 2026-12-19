@@ -222,6 +222,7 @@ func (s *Service) placeRepurchase(ctx context.Context, o model.Order, it model.I
 		Label:        o.SubscriptionLabel,
 		Item:         item,
 		Checkout:     checkout,
+		SourceOf:     &o,
 		Actor:        actor,
 		AuditAction:  ActionOrderCreated,
 		AuditData: map[string]any{

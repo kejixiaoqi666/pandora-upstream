@@ -26,3 +26,9 @@ globs:
 - 收名单的只有判断时有登录用户的四个（`service/switch_accounts.go` 的 `accountScopedSwitches`）：`release.billing.node_shop`、`traffic_boost`、`onchain`、`release.reseller.gift_cards`。旧版订阅地址按令牌拉取、没有登录用户（为它先查令牌会让未登录请求在关着时也打到库），内鬼组与观察组是管理员对别人用的，三者只看全站值。新的发布开关要收名单就加进这张表，并让消费方带上用户。
 - 读：消费方有当前用户时调 `SwitchEnabledFor(ctx, code, userID)`，名单与开关值同一套进程缓存（3 秒、同纪元、改名单提交后经 `SwitchChannel` 失效并广播）；没有当前用户的地方（回调、后台任务、已建订单的结算与履约、订阅拉取）照旧 `SwitchEnabled`。读出错返回错误，调用方按关。
 - 写：后台「安全 → 开关」，`POST v1/switches/:code/accounts {email}`、`DELETE v1/switches/:code/accounts/:user_id`，都回这一项的最新状态；不收名单的码回 409。账号按邮箱经 identity 找（app 层 `switchAccountDirectory`，`AccountDirectory` 进 `MissingPorts`），不存在、不是 active 的回 422 `fields.email`。加入、移出各写一条审计（`feature_switch.account_added` / `account_removed`，带 code、user_id、email），已在 / 不在名单里不写。不在只读模式豁免表里。
+
+## 客户端识别规则（`service/order_source.go`，`order_source.client_ua_rules`）
+
+- 后台订单列表页头「客户端识别」，`GET/POST v1/settings/order-source`（只挂 `RequireAuth`），`client_ua_rules` 必填、整份写；每条 `{name, keyword}`，先去首尾空白再校验：最多 50 条，名称 1–32 字、关键字 2–64 字、都不能有控制字符，关键字不分大小写不重复；`fields` 键是 JSON 路径（`client_ua_rules.<i>.name` / `.keyword`）。有改动才写并记审计 `settings.order_source_updated`。
+- 消费方只有 order 建单（`MatchClientUA`：按先后不分大小写包含匹配、第一条为准），每次现查、没有快照；库里的值解不开或不合规时 Warn 后按空表，不让下单失败。
+

@@ -25,7 +25,7 @@ func (h *Handler) createResetOrder(c *gin.Context) {
 	}
 	created, err := h.svc.CreateResetOrder(c.Request.Context(), service.ResetOrderInput{
 		SubscriptionID: subID,
-		Checkout:       req.checkout(),
+		Checkout:       req.checkout(requestOrigin(c)),
 		Reply:          createdReply,
 	})
 	if err != nil {

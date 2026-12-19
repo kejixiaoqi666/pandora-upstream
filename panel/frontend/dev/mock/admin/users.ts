@@ -388,6 +388,9 @@ export function seedOrders(u: User) {
     item_count: 1,
     // R95 / R114：manual_reason 非空即人工单；种子订单都不是
     manual: false,
+    // 没登记订单表时的兜底；登记后来源以 billing-store.ts 的种子为准
+    source: 'web' as string,
+    source_detail: '',
     // 以下不是列表行字段：billing.ts 建订单表时用，详情响应前剥掉
     sub_id: s.id,
     plan_id: s.plan_id,

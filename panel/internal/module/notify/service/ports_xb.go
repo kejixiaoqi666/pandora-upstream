@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/aegis/internal/module/notify/model"
+	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -61,6 +62,25 @@ type RegisteredAts interface {
 	RegisteredAt(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error)
 }
 
+// Referrers 是收款提醒要的邀请人邮箱（属 identity）；*identitysvc.Service 直接满足。
+type Referrers interface {
+	// ReferrerEmails 批量取邀请人邮箱；没有邀请人的用户不在结果里。
+	ReferrerEmails(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
+}
+
+// DayRevenue 是收款提醒算「今日第几单、今日累计」要的零售已履约单（属 order）；*ordersvc.Service 直接满足。
+type DayRevenue interface {
+	// FulfilledRetailUpTo 取履约时间不早于 from、(履约时间, id) 不超过 (toAt, toID) 的零售已履约单，按 (履约时间, id) 升序，至多 limit 张。
+	FulfilledRetailUpTo(ctx context.Context, from, toAt time.Time, toID uuid.UUID, limit int) ([]ordersvc.FulfilledAmount, error)
+}
+
+// UsePaidExtras 装配收款提醒的邀请人与当日累计两个端口；只在启动装配时调用（不并发安全）。
+// 进 MissingPorts：漏装配时提醒照发、两项写「—」，没人会发现少了，所以启动就拒。
+func (s *Service) UsePaidExtras(r Referrers, d DayRevenue) {
+	s.referrers = r
+	s.dayRevenue = d
+}
+
 // IPLocator 把 IP 查成一行归属地文本（如「中国 北京 电信」），由 app 适配器包 geoip 实现。
 // 可选端口：没装配时提醒里只写 IP、不带归属地。
 type IPLocator interface {
@@ -105,6 +125,12 @@ func (s *Service) missingXBPorts() []string {
 	}
 	if s.replier == nil {
 		out = append(out, "TicketReplier")
+	}
+	if s.referrers == nil {
+		out = append(out, "Referrers")
+	}
+	if s.dayRevenue == nil {
+		out = append(out, "DayRevenue")
 	}
 	return out
 }

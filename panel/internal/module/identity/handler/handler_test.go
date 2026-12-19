@@ -446,6 +446,7 @@ func TestAdminUserJSONKeys(t *testing.T) {
 		"id", "order_no", "user_email", "kind", "status", "total_amount", "payable_amount",
 		"paid_amount", "balance_applied", "created_at", "paid_at", "provider_code",
 		"provider_name", "method", "plan_name", "interval", "interval_count", "item_count", "manual",
+		"source", "source_detail",
 	}
 	ro, _ := det["recent_orders"].([]any)[0].(map[string]any)
 	assertKeys(t, ro, ordKeys...)

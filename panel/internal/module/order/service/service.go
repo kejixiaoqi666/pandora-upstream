@@ -172,26 +172,27 @@ type auditWriter interface {
 
 // Service 是 order 模块对外的业务入口；同时实现 paymentsvc.Settler。
 type Service struct {
-	repo       *repo.Repo
-	tx         txRunner
-	events     webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
-	catalog    Catalog
-	ledger     Ledger
-	promo      Promo
-	subs       Subscriptions
-	payments   Payments
-	users      Users
-	idem       idempotency
-	audit      auditWriter
-	hook       PaidHook           // UsePaidHook 注入，可为 nil
-	limits     PurchaseLimits     // UsePurchaseLimits 注入；nil 时不限（测试）
-	switches   FeatureSwitches    // UseSwitches 注入（feature_release.go）；nil 时发布开关按打开（测试）
-	pending    PendingNotifier    // UsePendingNotifier 注入（manual_notify.go）
-	alerts     paymentsvc.Alerter // UseAlerts 注入（node_refund.go）：单买节点履约为空退款后记告警中心
-	refunds    CommissionRefunds  // UseCommissionRefunds 注入（node_refund.go）：退款后把这单的佣金转复核
-	nodeRefund NodeRefundNotifier // UseNodeRefundNotifier 注入（node_sales.go）；nil 时不通知（测试）
-	now        func() time.Time
-	rt         *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
+	repo        *repo.Repo
+	tx          txRunner
+	events      webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
+	catalog     Catalog
+	ledger      Ledger
+	promo       Promo
+	subs        Subscriptions
+	payments    Payments
+	users       Users
+	idem        idempotency
+	audit       auditWriter
+	hook        PaidHook           // UsePaidHook 注入，可为 nil
+	limits      PurchaseLimits     // UsePurchaseLimits 注入；nil 时不限（测试）
+	sourceRules OrderSourceRules   // UseOrderSourceRules 注入（source.go）；nil 时来源不认客户端（测试）
+	switches    FeatureSwitches    // UseSwitches 注入（feature_release.go）；nil 时发布开关按打开（测试）
+	pending     PendingNotifier    // UsePendingNotifier 注入（manual_notify.go）
+	alerts      paymentsvc.Alerter // UseAlerts 注入（node_refund.go）：单买节点履约为空退款后记告警中心
+	refunds     CommissionRefunds  // UseCommissionRefunds 注入（node_refund.go）：退款后把这单的佣金转复核
+	nodeRefund  NodeRefundNotifier // UseNodeRefundNotifier 注入（node_sales.go）；nil 时不通知（测试）
+	now         func() time.Time
+	rt          *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
 }
 
 var _ paymentsvc.Settler = (*Service)(nil)
@@ -282,6 +283,7 @@ func (s *Service) MissingPorts() []string {
 	}{
 		{"PaidHook", s.hook != nil},
 		{"PurchaseLimits", s.limits != nil},
+		{"OrderSourceRules", s.sourceRules != nil},
 		{"FeatureSwitches", s.switches != nil},
 		{"PendingNotifier", s.pending != nil},
 		{"Alerter", s.alerts != nil},

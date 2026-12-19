@@ -148,6 +148,9 @@ type Service struct {
 	balances  Balances
 	admins    Admins
 	replier   TicketReplier
+	// 收款提醒的邀请人与当日累计（UsePaidExtras）
+	referrers  Referrers
+	dayRevenue DayRevenue
 
 	// rt 实时推送（realtime.go 的 UseRealtime）；nil 时不推
 	rt *realtime.Publisher

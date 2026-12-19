@@ -433,7 +433,7 @@ func (s *Service) CreateTopup(ctx context.Context, in TopupInput) (TopupCreated,
 			Kind:        KindTopup,
 			UserID:      userID,
 			Subtotal:    in.Amount,
-			Checkout:    Checkout{},
+			Checkout:    Checkout{Origin: in.Origin},
 			Actor:       actor,
 			AuditAction: ActionTopupCreated,
 		})

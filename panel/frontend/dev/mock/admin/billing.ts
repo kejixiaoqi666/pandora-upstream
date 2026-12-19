@@ -44,6 +44,7 @@ const STATUSES = ['pending_payment', 'paid', 'fulfilled', 'cancelled', 'expired'
 
 // 照 Go 的 order service `FilterKinds`
 const KINDS = ['new', 'renewal', 'upgrade', 'stack', 'topup', 'traffic_reset', 'node', 'boost']
+const SOURCES = ['web', 'client', 'api', 'admin', 'reseller']
 
 const LATE = ['', 'suspense', 'applied', 'refunded']
 
@@ -134,6 +135,8 @@ export const billing: MockModule = {
         .map((s) => s.trim())
         .filter(Boolean)
       if (kinds.some((k) => !KINDS.includes(k))) return ctx.fail(400, 'bad_request', '不支持的订单类型')
+      const sources = (qs.get('source') ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+      if (sources.some((k) => !SOURCES.includes(k))) return ctx.fail(400, 'bad_request', '不支持的下单来源')
       const sortKey = qs.get('sort') ?? ''
       if (sortKey !== '' && sortKey !== 'created' && sortKey !== 'amount') return ctx.fail(400, 'bad_request', '不支持的排序方式')
       const asc = qs.get('dir') === 'asc'
@@ -149,6 +152,7 @@ export const billing: MockModule = {
             (!q || o.order_no.toLowerCase().includes(q) || o.user_email.toLowerCase().includes(q)) &&
             (!statuses.length || statuses.includes(o.status)) &&
             (!kinds.length || kinds.includes(o.kind)) &&
+            (!sources.length || sources.includes(o.source)) &&
             (!userId || o.user_id === userId) &&
             (from === null || Date.parse(o.created_at) >= from) &&
             (to === null || Date.parse(o.created_at) < to),
@@ -323,6 +327,8 @@ export const billing: MockModule = {
           paid_amount: 0,
           state_version: 1,
           manual_reason: reason,
+          source: 'admin',
+          source_detail: '',
           created_by: ctx.user.userId,
           created_by_email: ctx.user.email,
           subscription_id: targetSub?.id ?? null,

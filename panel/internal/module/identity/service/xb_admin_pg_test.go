@@ -346,6 +346,10 @@ func TestPGAdminSetReferrer(t *testing.T) {
 	if err := e.svc.AdminSetReferrer(actx, c.ID, &a.ID, reason); err != nil {
 		t.Fatal(err)
 	}
+	// 收款提醒的邀请人读生效视图：C 改绑后是 A，不是注册时的 B；没有邀请人的 A 不在结果里
+	if m, err := e.svc.ReferrerEmails(ctx, []uuid.UUID{a.ID, b.ID, c.ID}); err != nil || len(m) != 2 || m[b.ID] != a.Email || m[c.ID] != a.Email {
+		t.Fatalf("ReferrerEmails=%v err=%v，期望 B、C 都是 %s", m, err, a.Email)
+	}
 	var effRef uuid.UUID
 	var effFlag string
 	if err := e.row(ctx, `SELECT referrer_user_id, risk_flag FROM effective_referrals WHERE referee_user_id = ?`, c.ID).Scan(&effRef, &effFlag); err != nil || effRef != a.ID || effFlag != "suspicious" {

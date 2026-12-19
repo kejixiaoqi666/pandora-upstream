@@ -35,3 +35,5 @@ globs:
 - 人工开单（落点、最低付款额、赠送 / 线下已收款）的页面文字或结构改了，同改 `panel/frontend/tests/browser/admin.spec.ts`（按角色与可见文字选元素、按页面文字断言，见 `frontend-browser-e2e.md`），否则要等 CI 的浏览器步骤红了才发现。
 - 只有人民币：schema、页面、假后端都没有 `currency` / `currencies`，`formatMoney` 只传一个参数；收入调整不按币种筛。
 - 订单详情的 `discount_amount` 是全部减免（券与赠送），没有会员折扣。
+- 下单来源（`source` / `source_detail`，只作记录）：列表多一列「来源」（`orderSourceName` 短名，悬停 `orderSourceText` 全称，窄屏收起），筛选下拉 `ORDER_SOURCE_FILTERS` 写进地址 `so`（「全部来源」不带）；详情右栏「来源」由 `sourceLabel` 出：人工单「人工开单 · 开单人」，分销单「分销 · 明细」，其余「用户端下单 · 网页 / 客户端 / 接口 · 明细」，记来源之前的旧单只写「用户端下单」。页头次要按钮「客户端识别」开 `ClientUARulesDialog.tsx`（`v1/settings/order-source`）：一行一条「名称=关键字」，前端校验 `parseClientUARules` 与后端同文案、按原文行号报，后端 422 按「第 N 条」报（`clientUARuleServerError`）。
+

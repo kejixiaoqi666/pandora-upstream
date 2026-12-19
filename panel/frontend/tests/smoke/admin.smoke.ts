@@ -1,7 +1,7 @@
 import { adminMeSchema } from '../../src/admin/me'
 import { setupSchema } from '../../src/admin/screens/setup/schemas'
 import { tasksSchema } from '../../src/admin/tasks'
-import { adjustmentsSchema, latePaymentsSchema, orderResponseSchema, ordersSchema, paymentHistorySchema, providersSchema } from '../../src/admin/screens/billing/schemas'
+import { adjustmentsSchema, latePaymentsSchema, orderResponseSchema, orderSourceSettingsSchema, ordersSchema, paymentHistorySchema, providersSchema } from '../../src/admin/screens/billing/schemas'
 import { announcementsResponse, pageResponse, pagesResponse, planCatalogResponse, siteSettingsSchema, slotsResponse, themesResponse } from '../../src/admin/screens/content/schemas'
 import { diagnosticsSchema, activitySchema, backlogSchema, nodeTrafficSchema, overviewSchema, revenueSchema, systemStatusSchema, userTrafficSchema } from '../../src/admin/screens/dash/queries'
 import {
@@ -156,6 +156,7 @@ const rows: Row[] = [
   // 每个渠道带最低付款额 min_amount（分，非负整数；易支付没配时是 100），购买模型统一 2.6；页面 schema 已收这一项
   { at: 'billing/queries.ts', seed: '迁移种子 offline + 后台建的 smokepay', path: 'v1/payment-providers', schema: providersSchema },
   { at: 'billing/queries.ts', seed: '后台 POST revenue/adjustments', path: 'v1/revenue/adjustments', schema: adjustmentsSchema },
+  { at: 'billing/ClientUARulesDialog.tsx', path: 'v1/settings/order-source', schema: orderSourceSettingsSchema },
 
   // ---- 非 JSON：两个 CSV 导出与事件流，只验状态与内容类型 ----
   { at: 'security/AuditTab.tsx', path: 'v1/audit/export', query: { from: '2026-01-01', to: '2099-12-31' }, kind: 'raw' },

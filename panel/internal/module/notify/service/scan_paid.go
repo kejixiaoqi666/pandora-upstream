@@ -55,7 +55,7 @@ func (s *Service) scanPaid(ctx context.Context, now time.Time, loc *time.Locatio
 					uids = append(uids, p.UserID)
 				}
 			}
-			pc = s.loadPaidContext(ctx, uids)
+			pc = s.loadPaidContext(ctx, uids, paid, loc)
 			emails, err = s.dir.Emails(ctx, uids)
 			if err != nil {
 				return 0, err

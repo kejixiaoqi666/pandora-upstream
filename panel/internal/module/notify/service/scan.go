@@ -339,6 +339,16 @@ func (s *Service) Scan(ctx context.Context) (int, error) {
 		log.Warn("notify: 迟到付款通知扫描失败，下一轮从游标处接着写", zap.Error(err))
 	}
 
+	// 到账满 5 分钟还留在「待处理到账」的钱：只提醒管理员，同样单独计额度、读失败只记日志
+	writtenHeld, err := s.scanLateHeld(ctx, now)
+	written += writtenHeld
+	if err != nil {
+		if ctx.Err() != nil {
+			return written, ctx.Err()
+		}
+		log.Warn("notify: 到账待处理提醒扫描失败，下一轮从游标处接着写", zap.Error(err))
+	}
+
 	items, err := s.collectScanItems(ctx, now, loc)
 	if err != nil {
 		return written, err

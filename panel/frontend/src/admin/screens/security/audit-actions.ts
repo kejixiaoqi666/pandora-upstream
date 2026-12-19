@@ -232,6 +232,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['session.refresh_reuse', '凭据重放吊销会话'],
   ['session.revoked_by_user', '用户踢下线会话'],
   ['session.revoked_others_by_user', '用户登出其他设备'],
+  ['settings.order_source_updated', '改客户端识别规则'],
   ['settings.payment_updated', '改支付回调设置'],
   ['settings.purchase_updated', '改购买限制'],
   ['settings.reseller_updated', '改分销设置'],

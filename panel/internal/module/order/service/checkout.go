@@ -37,6 +37,8 @@ type draft struct {
 	// Reseller 为真是分销中心的单（channel = reseller）：不过购买限制、不收券、必须余额全额付清（当场履约），
 	// 开出来的订阅是分销订阅。单价已由调用方按分销折扣算好写在 Subtotal 与订单行上
 	Reseller bool
+	// SourceOf 非 nil 时新单的下单来源照抄这张单（迟到款按原单重买），不看 Checkout.Origin（source.go）
+	SourceOf *model.Order
 }
 
 // manualDraft 是人工单的部分：赠送全额减免；线下已收款不受最低额限制（建单后由调用方在同一事务里结清）。
@@ -183,6 +185,7 @@ func (s *Service) place(ctx context.Context, d draft) (Created, model.Order, err
 		return Created{}, model.Order{}, err
 	}
 	waived := bal.Waived
+	source, sourceDetail := s.resolveSource(ctx, d)
 
 	orderNo, err := newOrderNo(now)
 	if err != nil {
@@ -210,6 +213,8 @@ func (s *Service) place(ctx context.Context, d draft) (Created, model.Order, err
 		StateVersion:          1,
 		ExpiresAt:             now.Add(PaymentWindow),
 		Channel:               ChannelRetail,
+		Source:                source,
+		SourceDetail:          sourceDetail,
 	}
 	if d.Reseller {
 		o.Channel = ChannelReseller

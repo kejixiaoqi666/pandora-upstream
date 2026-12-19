@@ -4,7 +4,13 @@ import { classifyFailure } from '../../actions'
 import type { PlanRow, PriceRow } from '../plans/schemas'
 import { LATE_KIND_LABELS, ageDays, lateFilterOf, lateFilterQuery, lateKindLabel, lateReason } from './arrears'
 import {
+  clientUARuleServerError,
+  formatClientUARules,
   isOrderKindFilter,
+  isOrderSourceFilter,
+  orderSourceName,
+  orderSourceText,
+  parseClientUARules,
   nextOrderSort,
   channelLines,
   orderPlanText,
@@ -140,6 +146,8 @@ describe('orders', () => {
       interval_count: 1,
       item_count: 1,
       manual: true,
+      source: 'admin',
+      source_detail: '',
       user_id: 'u1',
       state_version: 3,
       subtotal_amount: 4500,
@@ -183,6 +191,14 @@ describe('orders', () => {
     )
     const customerMap = new Map(customerSide.map((f) => [f.k, f.v]))
     expect(customerMap.get('来源')).toBe('用户端下单')
+    const sourceOf = (over: Partial<OrderDetail>) =>
+      new Map(sideOf(detail({ manual_reason: null, created_by_email: null, ...over }), now).map((f) => [f.k, f.v])).get('来源')
+    expect(sourceOf({ source: 'client', source_detail: 'Clash Verge' })).toBe('用户端下单 · 客户端 · Clash Verge')
+    expect(sourceOf({ source: 'web', source_detail: 'panel.example.com' })).toBe('用户端下单 · 网页 · panel.example.com')
+    expect(sourceOf({ source: 'api', source_detail: '' })).toBe('用户端下单 · 接口')
+    // 分销单不是用户自己下的，只写分销与明细；记来源之前的旧单不带明细
+    expect(sourceOf({ source: 'reseller', source_detail: 'panel.example.com' })).toBe('分销 · panel.example.com')
+    expect(sourceOf({ source: '', source_detail: 'stale' })).toBe('用户端下单')
     expect(customerMap.get('渠道')).toBe('—')
     const deadline = customerSide.find((f) => f.k === '支付截止')
     expect(deadline).toBeDefined()
@@ -538,6 +554,7 @@ describe('订单详情的三块（基本信息、金额信息、时间信息）'
     total_amount: 4500, payable_amount: 4500, paid_amount: 4500, balance_applied: 0,
     created_at: '2026-09-23T10:00:00Z', paid_at: '2026-09-23T10:02:00Z', provider_code: 'p', provider_name: '支付宝', method: 'alipay',
     plan_name: '专业版', interval: 'quarter', interval_count: 1, item_count: 1, manual: false,
+    source: 'web', source_detail: 'panel.example.com',
     user_id: 'u1', state_version: 4, subtotal_amount: 4500, discount_amount: 0, coupon_id: null, manual_reason: null,
     created_by: null, created_by_email: null, subscription_id: 's1', expires_at: null,
     fulfilled_at: '2026-09-23T10:02:05Z', cancelled_at: null, expired_at: null, cancel_reason: null,
@@ -553,5 +570,36 @@ describe('订单详情的三块（基本信息、金额信息、时间信息）'
   it('时间信息按先后列：下单、支付、开通、最后更新；没发生的不列', () => {
     const keys = orderTimeFacts(base, new Date('2026-09-23T11:00:00Z')).map((f) => f.k)
     expect(keys).toEqual(['下单时间', '支付时间', '开通时间', '最后更新'])
+  })
+})
+
+describe('下单来源与客户端识别规则', () => {
+  it('列表短名与全称：旧单写「—」且不带明细', () => {
+    expect(orderSourceName({ source: 'client' })).toBe('客户端')
+    expect(orderSourceText({ source: 'client', source_detail: 'Clash Verge' })).toBe('客户端 · Clash Verge')
+    expect(orderSourceText({ source: 'api', source_detail: '' })).toBe('接口')
+    expect(orderSourceText({ source: '', source_detail: 'x' })).toBe('—')
+    expect(isOrderSourceFilter('reseller')).toBe(true)
+    expect(isOrderSourceFilter('')).toBe(false)
+  })
+
+  it('一行一条：在第一个「=」处分开，两边去空白，空行跳过', () => {
+    const { rules, error } = parseClientUARules(' Clash Verge = clash-verge \n\nSing=sing-box=1.9\r\n')
+    expect(error).toBe('')
+    expect(rules).toEqual([
+      { name: 'Clash Verge', keyword: 'clash-verge' },
+      { name: 'Sing', keyword: 'sing-box=1.9' },
+    ])
+    expect(parseClientUARules(formatClientUARules(rules)).rules).toEqual(rules)
+  })
+
+  it('错误按原文行号报，最多三处；关键字不分大小写去重', () => {
+    const { error } = parseClientUARules('A=clash\n\nB=CLASH\nnoeq\nC=x\nD=')
+    expect(error).toBe('第 3 行：UA 关键字重复了；第 4 行：要写成「名称=关键字」；第 5 行：UA 关键字至少 2 个字')
+    expect(parseClientUARules(Array.from({ length: 51 }, (_, i) => `n${i}=kw${i}`).join('\n')).error).toBe('客户端识别规则最多 50 条')
+  })
+
+  it('后端 fields 按条数报（下标从 0 起）', () => {
+    expect(clientUARuleServerError({ 'client_ua_rules.2.keyword': 'UA 关键字重复了' })).toBe('第 3 条：UA 关键字重复了')
   })
 })

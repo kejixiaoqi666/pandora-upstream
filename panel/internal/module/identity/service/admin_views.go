@@ -99,6 +99,9 @@ type AdminOrderRow struct {
 	IntervalCount int
 	ItemCount     int
 	Manual        bool
+	// Source、SourceDetail 是订单的下单来源与明细（同 order 后台列表的 source、source_detail）
+	Source       string
+	SourceDetail string
 }
 
 // ---- Telegram ----

@@ -54,3 +54,26 @@ func (s *Service) LateAppliedForNotify(ctx context.Context, afterAt time.Time, a
 	}
 	return out, nil
 }
+
+// LateHeldNotice 是一笔收到了、却留在「待处理到账」等人工处理的钱（没开通、也没自动转入余额），notify 提醒管理员用。
+type LateHeldNotice struct {
+	CaseID     uuid.UUID
+	UserID     uuid.UUID
+	OrderNo    string
+	CaseKind   string
+	Amount     decimal.Decimal
+	ReceivedAt time.Time
+}
+
+// LateHeldForNotify 按 (ReceivedAt, CaseID) 游标翻页取到账不晚于 before、此刻仍挂着的案，取 (afterAt, afterID) 之后的至多 limit 件。
+func (s *Service) LateHeldForNotify(ctx context.Context, afterAt time.Time, afterID uuid.UUID, before time.Time, limit int) ([]LateHeldNotice, error) {
+	rows, err := s.repo.LateHeldForNotify(ctx, afterAt, afterID, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LateHeldNotice, len(rows))
+	for i, r := range rows {
+		out[i] = LateHeldNotice{CaseID: r.ID, UserID: r.UserID, OrderNo: r.OrderNo, CaseKind: r.CaseKind, Amount: r.Amount, ReceivedAt: r.ReceivedAt}
+	}
+	return out, nil
+}

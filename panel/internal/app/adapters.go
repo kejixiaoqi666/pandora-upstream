@@ -105,6 +105,8 @@ func (a opsOrderAdapter) RecentOrders(ctx context.Context, userID uuid.UUID, lim
 			Method:         v.Method,
 			ItemCount:      v.ItemCount,
 			Manual:         v.Manual,
+			Source:         v.Source,
+			SourceDetail:   v.SourceDetail,
 		}
 		if v.PlanName != nil {
 			row.PlanName = *v.PlanName

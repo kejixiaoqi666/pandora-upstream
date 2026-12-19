@@ -95,6 +95,8 @@ type admOrderRowResponse struct {
 	IntervalCount  int        `json:"interval_count"`
 	ItemCount      int        `json:"item_count"`
 	Manual         bool       `json:"manual"`
+	Source         string     `json:"source"`
+	SourceDetail   string     `json:"source_detail"`
 }
 
 type admTelegramResponse struct {
@@ -220,5 +222,7 @@ func admOrderRowFrom(cc *admCents, o service.AdminOrderRow) admOrderRowResponse 
 		IntervalCount:  o.IntervalCount,
 		ItemCount:      o.ItemCount,
 		Manual:         o.Manual,
+		Source:         o.Source,
+		SourceDetail:   o.SourceDetail,
 	}
 }

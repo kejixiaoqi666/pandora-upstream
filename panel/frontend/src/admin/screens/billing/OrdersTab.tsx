@@ -5,6 +5,7 @@ import { href, navigate, useHashLocation, type RouteQuery } from '../../../core/
 import { Button, Empty, FilterTabs, IconClose, Menu, Pager, QueryView, SearchField, Select, Table, Tag, Toolbar, type TableColumn } from '../../../ui'
 import { AccountLink, CopyButton, EmptyArt, PageActions } from '../../kit'
 import { ORDERS_PAGE, useOrders, type OrderRow } from './queries'
+import { ClientUARulesDialog } from './ClientUARulesDialog'
 import { LegacyOrdersList } from './LegacyOrdersList'
 import { ManualOrder } from './ManualOrder'
 import { OrderRowDialogs, type OrderRowAction } from './OrderActions'
@@ -20,13 +21,18 @@ import {
   filterCreatedBefore,
   isOrderFilter,
   isOrderKindFilter,
+  isOrderSourceFilter,
   nextOrderSort,
   ORDER_FILTERS,
   ORDER_KIND_FILTERS,
+  ORDER_SOURCE_FILTERS,
   orderPlanText,
+  orderSourceName,
+  orderSourceText,
   parseOrderSort,
   type OrderFilter,
   type OrderKindFilter,
+  type OrderSourceFilter,
   type OrderSort,
 } from './logic'
 import { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat } from './order-view'
@@ -40,6 +46,8 @@ interface ListState {
   tab: OrdersTabKey
   filter: OrderFilter
   kind: OrderKindFilter
+  /** 下单来源；地址参数 so（src 已给「迁移前订单」用了） */
+  source: OrderSourceFilter
   sort: OrderSort
   q: string
   offset: number
@@ -52,6 +60,7 @@ function query(st: ListState, extra: RouteQuery = {}): RouteQuery {
   return {
     s: st.filter === 'all' ? undefined : st.filter,
     k: st.kind === 'all' || st.tab === 'nodes' ? undefined : st.kind,
+    so: st.source === 'all' ? undefined : st.source,
     sort: sorted ? st.sort.key : undefined,
     dir: sorted ? st.sort.dir : undefined,
     q: st.q || undefined,
@@ -66,11 +75,13 @@ export function OrdersTab({ rest, now, tab }: { rest: string[]; now: Date; tab: 
   const location = useHashLocation()
   const s = location.query.get('s')
   const k = location.query.get('k')
+  const so = location.query.get('so')
   const userParam = (location.query.get('user_id') ?? '').trim()
   const state: ListState = {
     tab,
     filter: isOrderFilter(s) ? s : 'all',
     kind: tab === 'nodes' ? 'node' : isOrderKindFilter(k) ? k : 'all',
+    source: isOrderSourceFilter(so) ? so : 'all',
     sort: parseOrderSort(location.query.get('sort'), location.query.get('dir')),
     q: location.query.get('q') ?? '',
     offset: Math.max(0, Number.parseInt(location.query.get('o') ?? '', 10) || 0),
@@ -121,14 +132,15 @@ function OrdersList({
   const change = useCallback(
     (next: Partial<ListState>) => navigate(path(state.tab, null), { replace: true, query: query({ ...state, ...next }) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- state 由地址派生，按其原始值比较
-    [state.tab, state.filter, state.kind, state.sort.key, state.sort.dir, state.q, state.offset, state.userId],
+    [state.tab, state.filter, state.kind, state.source, state.sort.key, state.sort.dir, state.q, state.offset, state.userId],
   )
 
-  const orders = useOrders({ q: state.q.trim() || undefined, status: filterStatuses(state.filter), kind: state.kind === 'all' ? undefined : state.kind, sort: state.sort.key, dir: state.sort.dir, user_id: state.userId || undefined, to: filterCreatedBefore(state.filter, now), offset: state.offset })
+  const orders = useOrders({ q: state.q.trim() || undefined, status: filterStatuses(state.filter), kind: state.kind === 'all' ? undefined : state.kind, source: state.source === 'all' ? undefined : state.source, sort: state.sort.key, dir: state.sort.dir, user_id: state.userId || undefined, to: filterCreatedBefore(state.filter, now), offset: state.offset })
   const total = orders.data?.total ?? 0
   const nodesTab = state.tab === 'nodes'
-  const filtered = state.q !== '' || state.filter !== 'all' || (!nodesTab && state.kind !== 'all') || state.userId !== ''
+  const filtered = state.q !== '' || state.filter !== 'all' || (!nodesTab && state.kind !== 'all') || state.source !== 'all' || state.userId !== ''
   const [limitsOpen, setLimitsOpen] = useState(false)
+  const [uaOpen, setUaOpen] = useState(false)
   // 行末「标记已支付 / 取消」点开的那一张（2026-11-10 后台 UI 第 3 批）
   const [rowAct, setRowAct] = useState<{ id: string; action: OrderRowAction } | null>(null)
   const closeRowAct = useCallback(() => setRowAct(null), [])
@@ -140,6 +152,7 @@ function OrdersList({
       {!nodesTab && (
         <PageActions>
           <Button onClick={() => navigate(path('orders', null), { query: { src: 'legacy' } })}>迁移前订单</Button>
+          <Button onClick={() => setUaOpen(true)}>客户端识别</Button>
           <Button onClick={() => setLimitsOpen(true)}>购买限制</Button>
           <Button
             variant="primary"
@@ -166,6 +179,12 @@ function OrdersList({
             onChange={(e) => change({ kind: e.target.value as OrderKindFilter, offset: 0 })}
           />
         )}
+        <Select
+          aria-label="下单来源"
+          options={ORDER_SOURCE_FILTERS.map(([value, label]) => ({ value, label }))}
+          value={state.source}
+          onChange={(e) => change({ source: e.target.value as OrderSourceFilter, offset: 0 })}
+        />
         {state.userId && (
           <span className={css.chip}>
             只看 {userLabel}
@@ -235,6 +254,7 @@ function OrdersList({
         />
       )}
       {!nodesTab && <PurchaseLimitsDialog open={limitsOpen} onClose={() => setLimitsOpen(false)} />}
+      {!nodesTab && <ClientUARulesDialog open={uaOpen} onClose={() => setUaOpen(false)} />}
       {rowAct && <OrderRowDialogs key={`${rowAct.id}:${rowAct.action}`} id={rowAct.id} action={rowAct.action} onClose={closeRowAct} />}
     </div>
   )
@@ -244,6 +264,7 @@ function OrdersList({
 // 用户与套餐两列分剩下的宽度、超出写省略号悬停看全文；「人工」标签挪到类型格，订单号格只放号码与复制。
 // 12-06：原来定宽列合计 1058px，比 1280 宽屏幕的内容区（约 984px）还宽，用户、套餐两列被挤成一个字、右侧一列被裁掉。
 // 做减法收窄：周期并进套餐格，渠道并成一行、≤1339 宽时收起（详情里有），创建时间去掉年份（悬停看全），订单号省略（复制照样是全号）。
+// 「来源」列（12-19，外部 PR #279 重做）只写短名、≤1339 宽与渠道一起收起，悬停看域名或客户端名，详情「来源」一行写全。
 // 行末「⋯」（12-06 xiaobai：高风险操作不常驻在行上）：待支付单的「标记已支付」「取消订单」（红字）收进菜单，点了弹长按确认、不进详情
 export function orderColumns(onAct: (id: string, action: OrderRowAction) => void, planHeader: string): TableColumn<OrderRow>[] {
   return [
@@ -319,6 +340,18 @@ export function orderColumns(onAct: (id: string, action: OrderRowAction) => void
             <Tag tone={ORDER_STATUS_VIEW[o.status].tone}>{ORDER_STATUS_VIEW[o.status].label}</Tag>
           </small>
         </>
+      ),
+    },
+    {
+      key: 'source',
+      header: '来源',
+      width: '72px',
+      hideOnMobile: true,
+      hideBelow: 'tight',
+      render: (o) => (
+        <span className={`${css.ellipsisBlock} ${o.source === '' ? css.muted : ''}`} title={orderSourceText(o)}>
+          {orderSourceName(o)}
+        </span>
       ),
     },
     {

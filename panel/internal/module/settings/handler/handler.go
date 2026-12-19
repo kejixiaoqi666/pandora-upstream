@@ -39,6 +39,8 @@ type Settings interface {
 	SetSupportRules(ctx context.Context, u service.SupportRulesUpdate) error
 	PurchaseLimits(ctx context.Context) (service.PurchaseLimits, error)
 	SetPurchaseLimits(ctx context.Context, v service.PurchaseLimits) error
+	OrderSource(ctx context.Context) (service.OrderSource, error)
+	SetOrderSource(ctx context.Context, v service.OrderSource) error
 	Retention(ctx context.Context) (service.Retention, error)
 	SetRetention(ctx context.Context, v service.Retention) error
 	ResellerSettings(ctx context.Context) (service.ResellerSettings, error)
@@ -91,6 +93,9 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/settings/support", k.RequireAuth, h.setSupportRules)
 	v1.GET("/settings/purchase", k.RequireAuth, h.getPurchaseLimits)
 	v1.POST("/settings/purchase", k.RequireAuth, h.setPurchaseLimits)
+	// 客户端识别规则：建单时按它认下单的客户端，只影响订单的来源记录
+	v1.GET("/settings/order-source", k.RequireAuth, h.getOrderSource)
+	v1.POST("/settings/order-source", k.RequireAuth, h.setOrderSource)
 	v1.GET("/settings/reseller", k.RequireAuth, h.getResellerSettings)
 	v1.POST("/settings/reseller", k.RequireAuth, h.setResellerSettings)
 	v1.GET("/settings/home", k.RequireAuth, h.getHome)

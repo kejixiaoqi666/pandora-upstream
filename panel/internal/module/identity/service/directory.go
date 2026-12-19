@@ -21,6 +21,11 @@ func (s *Service) RegisteredAt(ctx context.Context, ids []uuid.UUID) (map[uuid.U
 	return s.repo.RegisteredAt(ctx, ids)
 }
 
+// ReferrerEmails 批量取一批用户的邀请人邮箱（一条 SQL），给管理员群组的收款提醒用；没有邀请人的用户不在结果里。
+func (s *Service) ReferrerEmails(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	return s.repo.ReferrerEmails(ctx, ids)
+}
+
 // IsDeleted 报告用户是否已注销；用户不存在返回 false（由调用方按自己的口径处理不存在）。
 // 别的模块对用户的写入口在自己的事务里先调它（排在锁自己的行之前）：读时给用户行加共享锁并持有到提交，
 // 与注销（先锁用户行，再取消待付订单、停订阅）互斥，注销提交前进来的写入要等，提交后读到 deleted 被拒。

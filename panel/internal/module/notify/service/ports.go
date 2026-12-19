@@ -62,6 +62,8 @@ type Orders interface {
 // Payments 是 notify 读迟到付款的端口（payment 实现）：扫描给已自动转入余额的迟到付款补写通知。
 type Payments interface {
 	LateAppliedForNotify(ctx context.Context, afterAt time.Time, afterID uuid.UUID, limit int) ([]paymentsvc.LateAppliedNotice, error)
+	// LateHeldForNotify 是到账不晚于 before、此刻仍留在「待处理到账」的案（到账待处理提醒，scan_late_held.go）
+	LateHeldForNotify(ctx context.Context, afterAt time.Time, afterID uuid.UUID, before time.Time, limit int) ([]paymentsvc.LateHeldNotice, error)
 }
 
 var (

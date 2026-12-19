@@ -15,6 +15,7 @@ func TestAdminTopic(t *testing.T) {
 	cases := map[string]int64{
 		TemplateAdminOrderPaid:      11,
 		TemplateAdminLateApplied:    11,
+		TemplateAdminLateHeld:       11,
 		TemplateAdminTicketOpened:   22,
 		TemplateAdminTicketReplied:  22,
 		TemplateAdminIntegrityAlert: 33,

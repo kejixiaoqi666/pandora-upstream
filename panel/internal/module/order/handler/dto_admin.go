@@ -105,6 +105,9 @@ type adminOrderRowResponse struct {
 	IntervalCount  int        `json:"interval_count"`
 	ItemCount      int        `json:"item_count"`
 	Manual         bool       `json:"manual"`
+	// Source 是下单来源（web / client / api / admin / reseller，历史单为空串），SourceDetail 是域名或客户端名
+	Source       string `json:"source"`
+	SourceDetail string `json:"source_detail"`
 }
 
 // adminOrdersResponse 是 GET /orders（后台）。
@@ -179,6 +182,8 @@ func adminOrderRowFrom(cc *cents, v service.AdminOrderView) adminOrderRowRespons
 		IntervalCount:  intOrZero(v.IntervalCount),
 		ItemCount:      v.ItemCount,
 		Manual:         v.Manual,
+		Source:         v.Source,
+		SourceDetail:   v.SourceDetail,
 	}
 }
 

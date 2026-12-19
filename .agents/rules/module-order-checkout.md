@@ -6,6 +6,8 @@ globs:
   - "panel/internal/module/order/service/landings*.go"
   - "panel/internal/module/order/service/placement*.go"
   - "panel/internal/module/order/service/quote*.go"
+  - "panel/internal/module/order/service/source*.go"
+  - "panel/internal/module/order/handler/source*.go"
   - "panel/internal/module/order/service/stack*.go"
   - "panel/internal/module/order/service/change*.go"
   - "panel/internal/module/order/service/reset_order*.go"
@@ -46,3 +48,7 @@ globs:
   - 后台开单落点由人选（`planPlacements` / `candidatesFrom` 最多 50 份，生效中优先、新的优先）：同款订阅套餐是续费、同款一次性是叠加（`PlacementStack`），换掉生效中的永不自动默认。
   - 人工开单（`CreateManualOrder`）：原因必填 5–500 字，审计 `order.manual_created`；结算方式收 `grant`（赠送履约）、`pending`、`offline`（同一事务调 `RecordOffline`），不接受 `balance`。
     - `pending` 开单后在同一事务里调 `PendingNotifier.ManualPendingCreated`（`service/manual_notify.go`，app 适配到 notify 的 `NotifyOrderPending`，模板 `order.pending_created`：订单号、应付、付款期限、订单页链接），返回错误时开单一起回滚；`grant`、`offline` 不通知（用户 10-21 定）。`PendingNotifier` 在 `MissingPorts` 里。
+
+- 下单来源（`service/source.go`，迁移 00240，xiaobai 12-19 收 #279）：`orders.source` / `source_detail` 只作记录，不参与金额、履约、权限与限购。`place` 里由 `resolveSource` 定：人工单 `admin`（明细空）；迟到款按原单重买（`draft.SourceOf`）照抄原单；其余先按 settings 的「客户端识别」规则（`OrderSourceRules`，`UseOrderSourceRules` 注入、进 `MissingPorts`，每次建单现查）不分大小写匹配 UA，命中记 `client`、明细是规则名；认不出取 Origin、再取 Referer 的 http(s) 主机名（小写不带端口）记 `web`；都没有记 `api`。分销单记 `reseller`，明细照上面认出的来。明细截到 64 字（与库 CHECK 一致）。读规则失败只 Warn、按没有规则，不让下单失败。
+  - 三个请求头由 handler 的 `requestOrigin`（`handler/source.go`）各截 512 字节后放进 `Checkout.Origin` / `TopupInput.Origin`；都是客户端自己填的，只用来统计，不能拿来做判断。历史单是空串（后台写「—」）。用例 `service/source_test.go`、`source_pg_test.go`。
+

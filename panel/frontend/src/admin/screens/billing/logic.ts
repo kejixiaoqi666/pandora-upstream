@@ -1,7 +1,7 @@
 import { agoText, formatDateTime, formatMoney, relativeTime } from '../../../core/format'
 import { REASON_MIN, type Tone } from '../users/logic'
 import { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat } from './order-view'
-import type { OrderQueried, OrderDetail, OrderRow, OrderStatus, PaymentHistory, Provider, PurchaseLimits } from './schemas'
+import type { ClientUARule, OrderQueried, OrderDetail, OrderRow, OrderSource, OrderStatus, PaymentHistory, Provider, PurchaseLimits } from './schemas'
 import { LATE_KIND_LABELS } from './arrears'
 
 export type Fields = Record<string, string>
@@ -61,6 +61,35 @@ export type OrderKindFilter = (typeof ORDER_KIND_FILTERS)[number][0]
 
 export function isOrderKindFilter(v: string | null): v is OrderKindFilter {
   return ORDER_KIND_FILTERS.some(([k]) => k === v)
+}
+
+/** 来源下拉：「全部来源」不带参数；值与后端 FilterSources 一致（旧单的空来源不单列） */
+export const ORDER_SOURCE_FILTERS = [
+  ['all', '全部来源'],
+  ['web', '网页'],
+  ['client', '客户端'],
+  ['api', '接口'],
+  ['admin', '后台'],
+  ['reseller', '分销'],
+] as const
+
+export type OrderSourceFilter = (typeof ORDER_SOURCE_FILTERS)[number][0]
+
+export function isOrderSourceFilter(v: string | null): v is OrderSourceFilter {
+  return ORDER_SOURCE_FILTERS.some(([k]) => k === v)
+}
+
+const SOURCE_NAMES: Record<OrderSource, string> = { '': '—', web: '网页', client: '客户端', api: '接口', admin: '后台', reseller: '分销' }
+
+/** 列表「来源」一格的短名（记来源之前的旧单写「—」） */
+export function orderSourceName(o: Pick<OrderRow, 'source'>): string {
+  return SOURCE_NAMES[o.source]
+}
+
+/** 来源全称：短名后接明细（网页域名、客户端名），悬停与详情用 */
+export function orderSourceText(o: Pick<OrderRow, 'source' | 'source_detail'>): string {
+  const name = SOURCE_NAMES[o.source]
+  return o.source !== '' && o.source_detail ? `${name} · ${o.source_detail}` : name
 }
 
 /** 列表排序：缺省按创建时间新的在前；可改按金额。地址上只写偏离缺省的部分 */
@@ -131,10 +160,13 @@ export function channelLabel(
   return manual ? '人工' : '—'
 }
 
-/** 来源：人工单按 manual_reason 判断（不是 kind），开单人账号删掉后 email 为 null */
-function sourceLabel(o: Pick<OrderDetail, 'manual_reason' | 'created_by_email'>): string {
-  if (o.manual_reason === null) return '用户端下单'
-  return `人工开单 · ${o.created_by_email ?? '已删除的管理员'}`
+/** 来源：人工单按 manual_reason 判断（不是 kind），开单人账号删掉后 email 为 null；
+ *  分销中心的单写「分销」，用户端的单后接下单来源（网页 · 域名 / 客户端 · 名称 / 接口），记来源之前的旧单只写「用户端下单」 */
+function sourceLabel(o: Pick<OrderDetail, 'manual_reason' | 'created_by_email' | 'source' | 'source_detail'>): string {
+  if (o.manual_reason !== null) return `人工开单 · ${o.created_by_email ?? '已删除的管理员'}`
+  if (o.source === 'reseller') return orderSourceText(o)
+  if (o.source === '' || o.source === 'admin') return '用户端下单'
+  return `用户端下单 · ${orderSourceText(o)}`
 }
 
 const PENDING: readonly OrderStatus[] = ['pending_payment']
@@ -394,4 +426,70 @@ export function purchaseLimitErrors(form: PurchaseLimitsForm): Record<string, st
 /** 校验通过后转成请求体（两个键整份提交） */
 export function purchaseLimitsBody(form: PurchaseLimitsForm): PurchaseLimits {
   return { max_unpaid_orders: Number(form.max_unpaid_orders.trim()), max_subscriptions: Number(form.max_subscriptions.trim()) }
+}
+
+// ---------------------------------------------------------------------------
+// 客户端识别规则（v1/settings/order-source）：弹窗里一行一条「名称=关键字」，限制与文案同后端 settings/service/order_source.go
+// ---------------------------------------------------------------------------
+export const CLIENT_UA_RULE_MAX = 50
+const UA_NAME_MAX = 32
+const UA_KEYWORD_MIN = 2
+const UA_KEYWORD_MAX = 64
+// eslint-disable-next-line no-control-regex -- 就是要找控制字符
+const CONTROL = /[\u0000-\u001f\u007f]/
+
+/** 规则 → 文本框原文（一行一条） */
+export function formatClientUARules(rules: readonly ClientUARule[]): string {
+  return rules.map((r) => `${r.name}=${r.keyword}`).join('\n')
+}
+
+/**
+ * 文本框原文 → 规则与错误：空行跳过；每行在第一个「=」处分成名称与关键字（关键字里还能有「=」），两边去空白。
+ * 错误写成「第 N 行：原因」，最多报前三处，免得提示比内容还长
+ */
+export function parseClientUARules(text: string): { rules: ClientUARule[]; error: string } {
+  const rules: ClientUARule[] = []
+  const problems: string[] = []
+  const seen = new Set<string>()
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.trim()
+    if (line === '') return
+    const at = line.indexOf('=')
+    if (at < 0) {
+      problems.push(`第 ${i + 1} 行：要写成「名称=关键字」`)
+      return
+    }
+    const rule = { name: line.slice(0, at).trim(), keyword: line.slice(at + 1).trim() }
+    const why = clientUARuleProblem(rule, seen)
+    if (why) problems.push(`第 ${i + 1} 行：${why}`)
+    rules.push(rule)
+  })
+  if (rules.length > CLIENT_UA_RULE_MAX) problems.unshift(`客户端识别规则最多 ${CLIENT_UA_RULE_MAX} 条`)
+  return { rules, error: problems.slice(0, 3).join('；') }
+}
+
+function clientUARuleProblem(r: ClientUARule, seen: Set<string>): string {
+  const n = [...r.name].length
+  if (n === 0) return '名称必填'
+  if (n > UA_NAME_MAX) return `名称最多 ${UA_NAME_MAX} 个字`
+  if (CONTROL.test(r.name)) return '名称里不能有控制字符'
+  const k = [...r.keyword].length
+  if (k < UA_KEYWORD_MIN) return `UA 关键字至少 ${UA_KEYWORD_MIN} 个字`
+  if (k > UA_KEYWORD_MAX) return `UA 关键字最多 ${UA_KEYWORD_MAX} 个字`
+  if (CONTROL.test(r.keyword)) return 'UA 关键字里不能有控制字符'
+  const low = r.keyword.toLowerCase()
+  if (seen.has(low)) return 'UA 关键字重复了'
+  seen.add(low)
+  return ''
+}
+
+/** 后端 422 的 fields（键形如 client_ua_rules.3.keyword）→「第 N 条：原因」；N 数的是去掉空行后的第几条，所以写「条」不写「行」 */
+export function clientUARuleServerError(fields: Record<string, string>): string {
+  return Object.entries(fields)
+    .map(([key, msg]) => {
+      const m = /^client_ua_rules\.(\d+)\./.exec(key)
+      return m ? `第 ${Number(m[1]) + 1} 条：${msg}` : msg
+    })
+    .slice(0, 3)
+    .join('；')
 }

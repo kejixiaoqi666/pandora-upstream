@@ -7,6 +7,7 @@ import {
   cancelledSchema,
   latePaymentsSchema,
   manualCreatedSchema,
+  orderSourceSettingsSchema,
   manualPreviewSchema,
   markedPaidSchema,
   orderQueriedSchema,
@@ -84,6 +85,26 @@ describe('mock api · admin billing', () => {
     expect((await get(admin, 'orders/not-a-uuid')).status).toBe(404)
   })
 
+  it('filters orders by source and validates client UA rules like the Go handler', async () => {
+    const all = ordersSchema.parse(await json(await get(admin, 'orders?limit=100'))).orders
+    expect(new Set(all.map((o) => o.source))).toEqual(new Set(['', 'web', 'client', 'api', 'admin']))
+    expect(all.filter((o) => o.manual).every((o) => o.source === 'admin')).toBe(true)
+    const picked = ordersSchema.parse(await json(await get(admin, 'orders?source=client,api&limit=100'))).orders
+    expect(picked.length).toBe(all.filter((o) => o.source === 'client' || o.source === 'api').length)
+    expect((await get(admin, 'orders?source=legacy')).status).toBe(400)
+    // 旧单的空来源不能单独筛
+    expect((await get(admin, 'orders?source=')).status).toBe(200)
+
+    const saved = orderSourceSettingsSchema.parse(await json(await post(admin, 'settings/order-source', { client_ua_rules: [{ name: ' Hiddify ', keyword: 'hiddify' }] })))
+    expect(saved.client_ua_rules).toEqual([{ name: 'Hiddify', keyword: 'hiddify' }])
+    expect(orderSourceSettingsSchema.parse(await json(await get(admin, 'settings/order-source')))).toEqual(saved)
+    const dup = [{ name: 'A', keyword: 'Clash' }, { name: 'B', keyword: 'clash' }]
+    expect(await json(await post(admin, 'settings/order-source', { client_ua_rules: dup }))).toMatchObject({
+      error: { code: 'validation_failed', fields: { 'client_ua_rules.1.keyword': 'UA 关键字重复了' } },
+    })
+    expect((await post(admin, 'settings/order-source', { rules: [] })).status).toBe(400)
+  })
+
   it('creates manual orders, replays the 201, and refuses balance and reused receipts', async () => {
     const { plan_id, price_id } = await firstPlan()
     // 种子用户已有别的套餐的订阅：落点不止一个，必须带 target（这里选另开一份）
@@ -99,6 +120,7 @@ describe('mock api · admin billing', () => {
 
     const detail = orderResponseSchema.parse(await json(await get(admin, `orders/${created.order_id}`))).order
     expect(detail.manual_reason).toBe(body.reason)
+    expect(detail.source).toBe('admin')
     expect(detail.created_by_email).toBe(MOCK_ACCOUNTS.admin.email)
     const user = await json<{ recent_orders: Array<{ id: string }> }>(await get(admin, `users/${SEED_USER}`))
     expect(user.recent_orders.some((o) => o.id === created.order_id)).toBe(true)

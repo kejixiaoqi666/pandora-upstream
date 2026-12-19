@@ -2,6 +2,7 @@ import type { MockModule } from '../types.ts'
 import { alertsModule } from './alerts.ts'
 import { auditRulesModule } from './audit-rules.ts'
 import { billing } from './billing.ts'
+import { orderSourceSettings } from './billing-order-source.ts'
 import { chainGroupsModule } from './chain-groups.ts'
 import { content } from './content.ts'
 import { dash } from './dash.ts'
@@ -34,6 +35,7 @@ export const ADMIN_MODULES: readonly MockModule[] = [
   users,
   plans,
   billing,
+  orderSourceSettings,
   marketing,
   reseller,
   nodes,

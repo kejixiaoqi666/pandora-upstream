@@ -469,6 +469,8 @@ func buildServices(r *runtime) (*services, error) {
 	notifySvc.UseSubscribeLinks(notifySubscribeLinks{s: subSvc})
 	notifySvc.UseBalances(notifyBalances{l: ledgerSvc})
 	notifySvc.UseTicketExtras(identitySvc, ticketIPLocator{r: geo})
+	// 收款提醒的邀请人（identity）与今日第几单、今日累计（order）
+	notifySvc.UsePaidExtras(identitySvc, orderSvc)
 	notifySvc.UseAdmins(authSvc)
 	notifySvc.UseTicketReplier(notifyTicketReplier{support: supportSvc, switches: settingsSvc})
 	// 工单规则（须等客服回复、自动关闭）在 settings；建单与用户回复时经 notify 往管理员群组排提醒
@@ -552,6 +554,8 @@ func buildServices(r *runtime) (*services, error) {
 	settingsSvc.UseAccountDirectory(switchAccountDirectory{id: identitySvc})
 	// 用户端建单查购买限制（每人未支付订单数、每人订阅数），每次现查 settings
 	orderSvc.UsePurchaseLimits(settingsSvc)
+	// 建单记下单来源时按后台「客户端识别」规则认客户端，每次现查 settings
+	orderSvc.UseOrderSourceRules(settingsSvc)
 	// 独立节点、流量加油包的用户端售卖入口看发布开关（release.billing.*，迁移种为关闭）
 	orderSvc.UseSwitches(settingsSvc)
 	// 分销中心：分销商与申请归 reseller；开、续、退款走 order，订阅列表与换链接走 subscription，设置每次现查 settings；
