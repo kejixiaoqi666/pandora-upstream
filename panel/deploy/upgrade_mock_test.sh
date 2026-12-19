@@ -26,6 +26,7 @@
 #          在停服之前拒绝；再升回新版照常
 #       28 变更标记：别的变更没到期是忙（退出码 4），过期的当没有，升级期间写 kind=panel、结束删掉
 #       29 节点轮次进行中 pdnd-dist 不换、新包收进 pending-dist，回滚后跟着对
+#       1r 回执的 sign 与 manage 随升级换成发布包里的；没装过回执不装；换不上保留旧文件、升级照样成功
 #       30 持续的报错暴增（新消息散在多个秒里）、节点在线少 20% 以上：观察窗口里自动回滚；一两秒的爆发、起来后宽限期里的、
 #          发布前就有的消息变多不算
 set -euo pipefail
@@ -58,6 +59,39 @@ ls "$SB/var/lib/pandora-upgrade/snapshots/"*/snapshot.env >/dev/null || fail '1:
 grep -qx 'DB_VERSION=3' "$SB"/var/lib/pandora-upgrade/snapshots/*/snapshot.env || fail '1: 快照没记升级前的迁移版本'
 grep -qx 'verify 0  v2' "$T/verify.log" || fail "1: 停服前应先让新程序对账：$(cat "$T/verify.log" 2>/dev/null)"
 [ "$(awk '{ print $2 }' "$T/ledger" | tr '\n' ' ')" = '1 2 3 4 5 ' ] || fail "1: 新执行的迁移应记账：$(cat "$T/ledger")"
+
+# 1r. 回执脚本随升级换成发布包里的（xiaobai 12-19 定，不再手工重装）：装过回执的只换 sign 与 manage 的内容、权限照旧，
+#     读取授权不动；没装过回执的不装；换不上只记一笔、保留旧文件，升级照样成功
+rh="$SB/var/lib/pandora-receipt"
+receipt_tree() {
+  make_tree "$T/v2" v2.0.0 5
+  echo '# sign v2' >"$T/v2/deploy/panel-result.sh"; echo '# manage v2' >"$T/v2/deploy/panel-receipt-access.sh"
+  (cd "$T/v2" && find bin deploy geoip pdnd-dist -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+}
+receipt_home() {
+  mkdir -p "$rh/.ssh"; chmod 0755 "$rh"; touch "$rh/managed"; echo key >"$rh/.ssh/authorized_keys"
+  echo '# sign v1' >"$rh/sign"; echo '# manage v1' >"$rh/manage"; chmod 0755 "$rh/sign"; chmod 0700 "$rh/manage"
+}
+reset; receipt_tree; receipt_home
+upgrade_to "$T/v2" || fail '1r: 带回执的升级应成功'
+cmp -s "$T/v2/deploy/panel-result.sh" "$rh/sign" && cmp -s "$T/v2/deploy/panel-receipt-access.sh" "$rh/manage" || fail '1r: 回执脚本没换上'
+[ "$(stat -c %a "$rh/sign") $(stat -c %a "$rh/manage")" = '755 700' ] || fail '1r: 回执脚本权限不对'
+[ "$(cat "$rh/.ssh/authorized_keys")" = key ] || fail '1r: 读取授权不该动'
+reset; receipt_tree
+upgrade_to "$T/v2" || fail '1r: 没装过回执的升级应成功'
+[ ! -e "$rh" ] || fail '1r: 没装过回执不该装'
+# 残留的同名链接（sign.new → 读取授权）：不能顺着它写
+reset; receipt_tree; receipt_home; ln -s "$rh/.ssh/authorized_keys" "$rh/sign.new"
+upgrade_to "$T/v2" || fail '1r: 有残留链接时升级应成功'
+[ "$(cat "$rh/.ssh/authorized_keys")" = key ] && cmp -s "$T/v2/deploy/panel-result.sh" "$rh/sign" || fail '1r: 不能顺着残留链接写到别的文件'
+# 换不上（sign 被换成了目录）：保留原样、记一笔，manage 照换，升级照样成功
+reset; receipt_tree; receipt_home; rm "$rh/sign"; mkdir -p "$rh/sign/x"
+upgrade_to "$T/v2" || fail '1r: 回执脚本换不上时升级照样应成功'
+[ -d "$rh/sign/x" ] && cmp -s "$T/v2/deploy/panel-receipt-access.sh" "$rh/manage" || fail '1r: 换不上的应保留原样、别的照换'
+[ -z "$(find "$rh" -maxdepth 1 -name '.refresh.*')" ] || fail '1r: 换不上时临时文件应清掉'
+grep -qx 'result=ok' "$SB/var/lib/pandora-upgrade/result" && grep -q '回执脚本没换上：sign' "$SB/var/lib/pandora-upgrade/result" \
+  || fail "1r: 结果应是成功并记下没换上：$(cat "$SB/var/lib/pandora-upgrade/result")"
+[ "$(bin_max)" = 5 ] || fail '1r: 不该回滚'
 
 # 2. 库里有新程序不认识的迁移（另一条代码线）：拒绝，什么都不动，也不备份
 reset

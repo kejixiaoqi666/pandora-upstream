@@ -126,6 +126,8 @@ MONITOR="$STATE_DIR/monitor.env"
 MONITOR_STATE="$STATE_DIR/monitor-state"
 MONITOR_ERRORS="$STATE_DIR/monitor-errors"
 MONITOR_UNIT=pandora-upgrade-monitor
+# 回执（panel-receipt-access.sh install 装的）：签名脚本 sign 与管理脚本 manage，升级成功后换成发布包里的版本
+RECEIPT_HOME="$SB/var/lib/pandora-receipt"
 PUBLIC_URL="http://127.0.0.1:9000"
 
 log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*"; }
@@ -891,6 +893,31 @@ install_tree() {
   hold_dist || return 1
 }
 
+# 回执的签名与管理脚本随升级换成发布包里的版本（xiaobai 2026-12-19 定：不再去运维项目一个个手工重装）。只换这两个文件的
+# 内容，读取授权、result-key、账号与定时器不动；没装过回执（没有 managed）不装。换不上只记一笔、保留旧文件，不影响这次升级
+refresh_receipt() {
+  local tree="$1" pair src dst mode tmp failed=""
+  [ -f "$RECEIPT_HOME/managed" ] || return 0
+  # 与 panel-receipt-access.sh 同一个前提：目录是本程序的属主（生产是 root）、0755、不是链接
+  if [ -L "$RECEIPT_HOME" ] || [ "$(stat -c %u:%a -- "$RECEIPT_HOME" 2>/dev/null)" != "$(id -u):755" ]; then
+    RECEIPT_NOTE="；回执脚本没换：$RECEIPT_HOME 的属主或权限不对"; log "注意：${RECEIPT_NOTE#；}"; return 0
+  fi
+  for pair in panel-result.sh:sign:0755 panel-receipt-access.sh:manage:0700; do
+    IFS=: read -r src dst mode <<<"$pair"
+    src="$tree/deploy/$src"; dst="$RECEIPT_HOME/$dst"
+    [ -f "$src" ] || continue
+    ! cmp -s -- "$src" "$dst" || continue
+    # 同目录新建随机名的文件写好再改名：正在跑的旧脚本与回执读取看到的要么是旧的、要么是新的整份；不用固定的 .new
+    # 文件名，残留的同名链接会让 root 顺着它写到别的文件（12-19 审查）
+    if tmp=$(mktemp -p "$RECEIPT_HOME" .refresh.XXXXXX) && cp -- "$src" "$tmp" && chmod "$mode" -- "$tmp" \
+      && mv -fT -- "$tmp" "$dst"; then log "回执：换上了发布包里的 ${dst##*/}"
+    else rm -f -- "${tmp:-}" 2>/dev/null || true; failed+=" ${dst##*/}"; fi
+    tmp=""
+  done
+  if [ -n "$failed" ]; then RECEIPT_NOTE="；回执脚本没换上：${failed# }，旧的留着"; log "注意：${RECEIPT_NOTE#；}"; fi
+  return 0
+}
+
 # pdnd-dist 只是给节点下载的文件，面板不在本机执行：目录 root 0755、文件 root 0644，别人改不了节点升级包。
 # 换上新版与回滚换回快照都过这一步，旧安装留下的宽权限（777 之类）随之收回
 tighten_dist() {
@@ -1102,7 +1129,8 @@ cmd_upgrade() {
     freeze_archive
     journal_clear
     monitor_arm upgrade "snap=$snap"
-    result_write ok "升级完成，就绪后两次稳定检查通过${MONITOR_NOTE:-，后台检测接着盯}"
+    refresh_receipt "$tree"
+    result_write ok "升级完成，就绪后两次稳定检查通过${MONITOR_NOTE:-，后台检测接着盯}${RECEIPT_NOTE:-}"
     log "结论：成功"
     return 0
   fi
@@ -1440,7 +1468,8 @@ cmd_install() {
   journal_clear
   monitor_arm install "prev=$prev" "prev_max=$prev_max" "floor=$floor" "tree=$tree" \
     "prev_sums=$prev_sums" "tree_sums=$TREE_SUMS" "recovery=$GIFT_RECOVERY"
-  result_write ok "install 完成，就绪后两次稳定检查通过${MONITOR_NOTE:-，后台检测接着盯}"
+  refresh_receipt "$tree"
+  result_write ok "install 完成，就绪后两次稳定检查通过${MONITOR_NOTE:-，后台检测接着盯}${RECEIPT_NOTE:-}"
   log "结论：成功"
 }
 
