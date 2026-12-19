@@ -106,7 +106,7 @@ git tag -d prod-failed/vf2 vf2 vf3 vf4 >/dev/null; git branch -q -D skip; rm "$W
 # 面板不分白天夜里（xiaobai 2026-12-18 定），夜里只剩不推顺利上线
 q="$(PANDORA_RELEASE_BJ_TIME=23:10 bash "$RS" quiet)"; q2="$(PANDORA_RELEASE_BJ_TIME=22:50 bash "$RS" quiet)"
 if [[ "$q" == 通知：夜里* && "$q2" == 通知：白天* ]]; then echo "PASS quiet：23:00 起不推顺利上线"; else echo "FAIL quiet：$q / $q2"; FAILED=1; fi
-# handoff：把最新的 Release 交给升级。生产 v1、最新 v3：v3 只验证过 v2，按顺序先交 v2（推 prod-start/v2）；再跑一次等它（4）
+# handoff：把最新的 Release 交给升级。生产 v1、最新 v3：v3 只验证过 v2，按顺序先交 v2；签了认领后再跑一次等它（4）
 git tag prod/v1 v1; git push -q origin prod/v1
 echo v3 >"$W/last-release"
 handoff() { # <用例> <钟点> <期望退出码> <期望输出里有的一行（grep）>
@@ -116,10 +116,14 @@ handoff() { # <用例> <钟点> <期望退出码> <期望输出里有的一行�
   else echo "FAIL handoff $1：期望 $3 与「$4」，实际 $rc：$(tail -n 2 "$W/h.out" | paste -sd'|')"; FAILED=1; fi
 }
 handoff 先交中间版 12:00 0 "^handoff v2 $(git rev-parse v2)$"
-[ -n "$(git ls-remote --tags origin prod-start/v2)" ] || { echo "FAIL handoff：origin 上没有 prod-start/v2"; FAILED=1; }
-handoff 在升级就等、自动交的重交 12:00 4 "^重交：v2 $(git rev-parse v2)$"
+# 交接不再推 prod-start/（撤 prod-start/ 第二段，2026-12-19）：认领没签上就再交一次，签上了就等它
+[ -z "$(git ls-remote --tags origin prod-start/v2)" ] || { echo "FAIL handoff：又推了 prod-start/v2"; FAILED=1; }
+handoff 没签上认领再交一次 12:00 0 "^handoff v2 $(git rev-parse v2)$"
+git tag -a prod-claim/v2-1 -m 'panel-pull-v1 test' v2; git push -q origin prod-claim/v2-1
+handoff 签了认领就等 12:00 4 '还在升级'
+grep -q '^重交' "$W/h.out" && { echo "FAIL handoff 签了认领就等：打印了重交"; FAILED=1; }
 git tag prod-guard/v2 v2; git push -q origin prod-guard/v2
-handoff 守护期也等 12:00 4 '^重交：v2 '
+handoff 守护期也等 12:00 4 '还在升级'
 git tag prod/v2 v2; git push -q origin prod/v2
 handoff 交最新的 23:30 0 '^handoff v3 '
 git tag prod-guard/v3 v3; git push -q origin prod-guard/v3
@@ -130,13 +134,16 @@ GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git tag -a prod-failed/v3 -m rollback v3
 handoff 夜里走install也交 23:30 0 '^handoff v4 '
 grep -q '升级生产：v2 → v4' "$W/h.out" || { echo 'FAIL handoff：误用已回滚的生产版本'; FAILED=1; }
 git tag -d prod-failed/v3 >/dev/null; git push -q origin :refs/tags/prod-failed/v3
-# 交出去的记录只有签名认领 prod-claim/（撤 prod-start/ 第一段，2026-12-19）：同样等它，不再交一次
-git tag -d prod-start/v4 >/dev/null; git push -q origin :refs/tags/prod-start/v4
+# 交出去的记录只有签名认领 prod-claim/：同样等它，不再交一次
+[ -z "$(git ls-remote --tags origin prod-start/v4)" ] || { echo "FAIL handoff：又推了 prod-start/v4"; FAILED=1; }
 git tag -a prod-claim/v4-1 -m 'panel-pull-v1 test' v4; git push -q origin prod-claim/v4-1
 handoff 只有认领也等 12:00 4 '还在升级'
 [ -z "$(git ls-remote --tags origin prod-start/v4)" ] || { echo "FAIL handoff 只有认领：又打了 prod-start/v4"; FAILED=1; }
 git tag -d prod-claim/v4-1 >/dev/null; git push -q origin :refs/tags/prod-claim/v4-1
-# 人在运维线程里手动交的（说明不是 auto-release）：等它，不重交
+# 旧标签兼容（第三段删）：自动发版推过 prod-start/、没签认领的重交；人在运维线程里手动交的（说明不是 auto-release）等它，不重交
+git tag -a prod-start/v4 -m '已交给升级：auto-release test' v4; git push -q origin prod-start/v4
+handoff 旧的自动交接重交 12:00 4 "^重交：v4 $(git rev-parse v4)$"
+git tag -d prod-start/v4 >/dev/null; git push -q origin :refs/tags/prod-start/v4
 git tag -a prod-start/v4 -m '已交给升级：T-00000000-0000-0000-0000-000000000001' v4; git push -q origin prod-start/v4
 handoff 手动升的不重交 12:00 4 '还在升级'
 grep -q '^重交' "$W/h.out" && { echo "FAIL handoff 手动升的不重交：打印了重交"; FAILED=1; }

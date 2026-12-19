@@ -66,7 +66,7 @@ bash -eo pipefail plan.sh
 bash -eo pipefail plan.sh
 [[ $(cat shipped) == 'testsha v1.2.4' ]]
 
-# handoff 会推 prod-start/，开关未明确开启时连这一步也不能调用。
+# handoff 之后会签名认领，开关未明确开启时连这一步也不能调用。
 target='v2026.12.1 0123456789abcdef0123456789abcdef01234567'
 echo "handoff $target" >result
 for pull in '' off ON; do

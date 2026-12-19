@@ -22,7 +22,7 @@
 #                                 开关文件另有 RELEASE_PAUSED=1 是发版暂停：plan、ship 退出码 3，什么都不发（见 paused_check）。
 #   release.sh quiet              只读。升级有了结果要不要 notify_user（夜里顺利上线不推送，出事照推），打印一行「通知：…」。
 #   release.sh handoff            自动发版（auto-release.yml）用：最新的 Release 还没交给升级、没有别的升级在进行、
-#                                 推 prod-start/<版本> 认领并打印 `handoff <版本> <提交>`（退出码 0），
+#                                 打印 `handoff <版本> <提交>`（退出码 0），不推标签，
 #                                 由 workflow 签名认领，面板机拉取。不用交 3，等别的升级 4（卡住超过 90 分钟时
 #                                 打印「卡住：<版本>」）。发布冻结着（这一版最新的 freeze/<版本>-<冻结号> 没有同一冻结号的 unfreeze/）而这一版含被冻结的
 #                                 那一版时不交（3）。
@@ -515,11 +515,11 @@ frontend_pending() {
 
 # 把最新的 Release 交给升级（自动发版 auto-release.yml 用，release skill 第 3 节）。状态全在 origin 的标签里：
 #   这一版已有 prod/、prod-guard/、prod-failed/            → 3 不用交
-#   比生产新的 prod-start/ 那一版还没有 prod/、prod-failed/   → 4 等它（守护期也算没完）；是自动发版交出去的另打印
-#                                                          「重交：<版本> <提交>」，workflow 补签尚未认领的版本
+#   比生产新的 prod-claim/（或旧的 prod-start/）那一版还没有 prod/、prod-failed/ → 4 等它；旧的自动发版 prod-start/
+#                                                          没有认领的另打印「重交：<版本> <提交>」，workflow 补签
 #   含上一次失败的提交、又比失败标签早推（失败那一版守护期里出的包）→ 打 prod-failed/<版本>「含 <失败版>，没修，跳过」，3
 #   「迁移升级」说按顺序先升 <中间版>                       → 交中间版
-# 能交就推 prod-start/<版本>（附注，说明写 HANDOFF_BY；推不上说明别的运行刚交了，4），打印摘要与最后一行 `handoff <版本> <提交>`
+# 能交就打印摘要与最后一行 `handoff <版本> <提交>`，由 sign.sh 签认领（不推任何标签）
 handoff() {
   fetch
   local tag sha start base last f target out verdict
@@ -545,7 +545,7 @@ handoff() {
       continue
     fi
     echo "release: ${start} 还在升级（有 prod-start/ 或 prod-claim/、还没有 prod/、prod-failed/），等它" >&2
-    # prod-start 推送后若签名中断，下一次自动发版可补签。人工升级不重交。
+    # 旧的 prod-start 推送后签名中断的，补签；人工升级不重交（第三段删掉对 prod-start/ 的读取）
     case "$(git for-each-ref --format='%(contents:subject)' "refs/tags/prod-start/${start}")" in
       已交给升级：auto-release*) echo "重交：${start} $(git rev-parse "refs/tags/${start}^{commit}")" ;;
     esac
@@ -571,12 +571,8 @@ handoff() {
   target="$tag"
   if [[ "$verdict" == 迁移升级：按顺序先升\ * ]]; then target="${verdict#迁移升级：按顺序先升 }"; target="${target%%（*}"; fi
   cat -- "$out"; rm -f -- "$out"
-  git tag -a "prod-start/${target}" -m "已交给升级：${HANDOFF_BY:-release.sh handoff}" "refs/tags/${target}^{commit}"
-  if ! git push --quiet origin "refs/tags/prod-start/${target}"; then
-    git tag -d "prod-start/${target}" >/dev/null 2>&1 || true
-    echo "release: 推不上 prod-start/${target}：别的运行刚交了，等它" >&2
-    exit 4
-  fi
+  # 不再推 prod-start/（撤 prod-start/ 第二段，2026-12-19）：交接记录就是 sign.sh 签的 prod-claim/<版本>-1。没签上的下一次
+  # 自动发版照常再交一次；同时跑的两次由 auto-release.yml 的 concurrency 排开，sign.sh 推同名认领也只有一个推得上
   echo "handoff ${target} $(git rev-parse "refs/tags/${target}^{commit}")"
 }
 

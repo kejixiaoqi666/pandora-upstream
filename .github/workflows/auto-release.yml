@@ -148,9 +148,9 @@ jobs:
           PANEL_PULL: ${{ vars.PANEL_PULL }}
           HANDOFF_BY: auto-release ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # handoff 会推 prod-start/，必须先确认允许自动交接。
+          # handoff 之后要签名认领交给面板机，必须先确认允许自动交接。
           if [ "${PANEL_PULL:-}" != on ]; then
-            echo '::error::PANEL_PULL 未设为 on，拒绝自动交接，不登记 prod-start/、不签名。'
+            echo '::error::PANEL_PULL 未设为 on，拒绝自动交接，不签名。'
             exit 1
           fi
           rc=0; out="$(bash .agents/skills/release/release.sh handoff 2>&1)" || rc=$?
