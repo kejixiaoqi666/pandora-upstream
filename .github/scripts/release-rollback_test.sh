@@ -5,8 +5,9 @@ scripts=$(realpath "$(dirname "$0")")
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 cd "$t"
 git init -q
-mkdir -p .agents/skills/release .github/scripts
+mkdir -p .agents/skills/release .github/scripts .github/workflows
 cp "$scripts"/release-proof.sh .github/scripts/
+cp "$scripts"/../workflows/rollback-compat.yml .github/workflows/
 cat >.agents/skills/release/release.sh <<'SH'
 case $1 in
   production-base) echo "${LOGICAL-v1.0.1}" ;;
