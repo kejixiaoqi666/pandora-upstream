@@ -55,6 +55,10 @@ const (
 	FileHealthy   = "healthy"
 	FileResult    = "result"
 	FileReverted  = "reverted" // 只在 WorkDir：最近一次退回换下来的版本（revertedRecord）
+	// FileHandoverError 只在 StateDir：热交接为什么没成（纯文本，新进程先写，旧进程没人写过时补上），助手 reload 失败时读进详情
+	FileHandoverError = "handover-error"
+	// MaxHandoverErrorBytes 是 FileHandoverError 的大小上限（面板把详情截到 1024 字节）
+	MaxHandoverErrorBytes = 1024
 )
 
 // RevertWindow 是「装回上一版」的时限：.prev 的修改时间（上一次在线升级装新版时写的）必须在这么久之内。

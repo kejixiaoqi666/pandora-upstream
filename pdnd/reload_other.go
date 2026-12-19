@@ -22,6 +22,7 @@ func requestReload() error                                          { return err
 func inheritListeners() (*channel, error)                           { return nil, nil }
 func (*channel) ready([]*tenant, *kernel.NativeCore) error          { return errNoReload }
 func (*channel) activate(context.Context, *kernel.NativeCore) error { return errNoReload }
+func recordHandoverFailure(error, bool)                             {}
 func waitReload(ctx context.Context, _ upgradeEnv, _ *slog.Logger) net.Conn {
 	<-ctx.Done()
 	return nil

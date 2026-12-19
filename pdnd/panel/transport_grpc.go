@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 	"google.golang.org/grpc"
@@ -22,22 +23,22 @@ type grpcTransport struct {
 func (t *grpcTransport) Kind() Transport { return TransportGRPC }
 func (t *grpcTransport) Address() string { return t.s.hostport }
 
-func (t *grpcTransport) dialOptions() []grpc.DialOption {
-	opts := []grpc.DialOption{
-		grpc.WithTransportCredentials(credentials.NewTLS(t.s.o.Identity.ClientTLSConfig(t.s.host))),
+// dialOptions：a 非 nil 时把拨号与 TLS 握手的用时记进去（gRPC 拨号的 ctx 不是流的 ctx，只能这样带）。
+func (t *grpcTransport) dialOptions(a *attemptTrace) []grpc.DialOption {
+	return []grpc.DialOption{
+		grpc.WithTransportCredentials(tracedCreds{credentials.NewTLS(t.s.o.Identity.ClientTLSConfig(t.s.host)), a}),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{
 			Time: keepaliveTime, Timeout: keepaliveTimeout, PermitWithoutStream: true,
 		}),
+		grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
+			return t.s.dial(context.WithValue(ctx, traceKey{}, a), addr)
+		}),
 	}
-	if t.s.o.Dialer != nil {
-		opts = append(opts, grpc.WithContextDialer(t.s.o.Dialer))
-	}
-	return opts
 }
 
 // Open 每次新建连接（续期之后的握手因此一定用新证书）。
 func (t *grpcTransport) Open(ctx context.Context, requestID string) (wireStream, error) {
-	conn, err := grpc.NewClient("passthrough:///"+t.s.hostport, t.dialOptions()...)
+	conn, err := grpc.NewClient("passthrough:///"+t.s.hostport, t.dialOptions(traceFrom(ctx))...)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +53,7 @@ func (t *grpcTransport) Open(ctx context.Context, requestID string) (wireStream,
 
 // Probe 建一次连接并等它进入 Ready（TLS 握手完成），不开流。
 func (t *grpcTransport) Probe(ctx context.Context) error {
-	conn, err := grpc.NewClient("passthrough:///"+t.s.hostport, t.dialOptions()...)
+	conn, err := grpc.NewClient("passthrough:///"+t.s.hostport, t.dialOptions(nil)...)
 	if err != nil {
 		return err
 	}

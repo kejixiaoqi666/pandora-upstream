@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -28,6 +29,15 @@ import (
 const reloadPath = upgrade.DefaultStateParent + "/reload.sock"
 const inheritKey = "PANDORA_LISTENERS"
 
+// 交接各层的期限，怎么套见 main.go 的 handoverWelcomeWithin。
+const (
+	handoverControlTimeout = 30 * time.Second
+	reloadWait             = 40 * time.Second
+)
+
+// handoverErrorPath 记热交接为什么没成；升级助手 reload 失败时读进回报的详情（upgrade.FileHandoverError）。
+const handoverErrorPath = upgrade.DefaultStateDir + "/" + upgrade.FileHandoverError
+
 var errRetired = errors.New("已交接")
 
 func requestReload() error {
@@ -36,7 +46,7 @@ func requestReload() error {
 		return err
 	}
 	defer c.Close()
-	if err := c.SetDeadline(time.Now().Add(40 * time.Second)); err != nil {
+	if err := c.SetDeadline(time.Now().Add(reloadWait)); err != nil {
 		return err
 	}
 	line, err := bufio.NewReader(c).ReadString('\n')
@@ -78,6 +88,28 @@ func waitReload(ctx context.Context, env upgradeEnv, log *slog.Logger) net.Conn 
 	return c
 }
 
+// recordHandoverFailure 记下交接为什么没成，写不了不影响交接本身。新进程知道卡在哪一步，覆盖着写；
+// 旧进程只在没人写过时补上自己看到的原因（新进程先写好再退出，旧进程随后才读到控制通道断开，
+// 先后反过来时新进程覆盖掉）。助手 reload 之前删掉旧的，所以这里不必清。
+func recordHandoverFailure(err error, child bool) {
+	flag := os.O_WRONLY | os.O_CREATE | unix.O_NOFOLLOW
+	if child {
+		flag |= os.O_TRUNC
+	} else {
+		flag |= os.O_EXCL
+	}
+	f, ferr := os.OpenFile(handoverErrorPath, flag, 0o600)
+	if ferr != nil {
+		return
+	}
+	defer f.Close()
+	msg := err.Error()
+	if len(msg) > upgrade.MaxHandoverErrorBytes {
+		msg = strings.ToValidUTF8(msg[:upgrade.MaxHandoverErrorBytes], "")
+	}
+	_, _ = f.WriteString(msg)
+}
+
 // 交接前只交换快照摘要。旧进程收到新进程已连上面板的确认，才停止接客。
 type channel struct {
 	net.Conn
@@ -92,7 +124,7 @@ func control(f *os.File) (*channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+	if err := c.SetDeadline(time.Now().Add(handoverControlTimeout)); err != nil {
 		c.Close()
 		return nil, err
 	}

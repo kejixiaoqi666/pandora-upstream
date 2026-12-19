@@ -71,7 +71,7 @@ type SessionOptions struct {
 	BuildSerial uint64
 	// LastUpgrade 每次 Hello 取一次上一次升级的结局；nil 或返回 nil 就不带；会话在自己的 goroutine 里调它，实现必须并发安全。
 	LastUpgrade func() *nodev1.UpgradeReport
-	Process func() *nodev1.ProcessHealth // 每次 Hello 取一次进程健康（上一次是不是非正常退出）；nil 不报，必须并发安全
+	Process     func() *nodev1.ProcessHealth // 每次 Hello 取一次进程健康（上一次是不是非正常退出）；nil 不报，必须并发安全
 	// Features 是本端支持的可选能力，nil 即 [users_delta]。
 	Features []string
 	// Host 每次 Hello 取一次机器信息，nil 即 CollectHostInfo。
@@ -88,6 +88,9 @@ type SessionOptions struct {
 	// PolicyFile 是面板下发的通道优先序的落盘位置（空即不落盘，只在内存里）；启动时先读它，
 	// 面板不可达时也按上次的优先序尝试。
 	PolicyFile string
+	// HandoverWithin 非零表示这是热升级交接出来的新进程、交接最多等这么久：拿到第一个 Welcome 之前
+	// 每次建流最多 HandoverWithin/handoverAttempts，失败一次就换下一条通道（session_handover.go）。
+	HandoverWithin time.Duration
 
 	// 测试：时钟、等 Welcome 的上限、续期检查间隔、发送队列长度、退避随机源、初始优先序、探主用通道的间隔。
 	Now            func() time.Time
@@ -124,6 +127,10 @@ type Session struct {
 
 	// expiredLoggedAt 是上次记「证书已过期」的时刻（只在 Run 的 goroutine 里读写）。
 	expiredLoggedAt time.Time
+	// handover 为真表示还在交接、没拿到过 Welcome（只在 Run 的 goroutine 里读写）；
+	// handoverTried 是交接中每次建流的记录，受 mu 保护给 HandoverReport 读。
+	handover      bool
+	handoverTried []*attemptTrace
 	// probeAt 是在备用通道上下一次探优先通道的时刻，按会话记、不随新流清零（B13：面板要求重连会把
 	// 按流计时整个推迟一个周期）；回到优先通道时清零。只在 Run 的 goroutine 里读写。
 	probeAt time.Time
@@ -143,6 +150,8 @@ type streamResult struct {
 	err        error
 	reconnect  *nodev1.Reconnect
 	tombstone  bool
+	// trace 是这条流建流时走过的步骤与用时
+	trace *attemptTrace
 }
 
 // NewSession 校验参数并建会话（不拨号，Run 才拨）。
@@ -189,6 +198,7 @@ func NewSession(o SessionOptions) (*Session, error) {
 		log:        o.Logger.With("panel", hostport, "server", o.Identity.ServerID()),
 		events:     make(chan Event, eventBuffer),
 		transports: map[Transport]transport{},
+		handover:   o.HandoverWithin > 0,
 	}
 	s.transports[TransportGRPC] = &grpcTransport{s: s}
 	for _, ch := range o.Channels {
@@ -421,9 +431,18 @@ func (s *Session) Run(ctx context.Context) error {
 			continue
 		}
 		s.noteStreamEnd(tr, res)
-		delay := s.reconnectDelay(&bo, res)
-		// 连不上很常见（面板重启、网络抖动），记 Info：记成 Error 会把真正的问题埋掉。
-		s.log.Info("会话断开，稍后重连", "transport", tr.Kind(), "err", res.err, "等待", delay.Round(time.Millisecond))
+		var steps string
+		if !res.welcomed {
+			steps = res.trace.String()
+		}
+		delay := handoverRetryDelay
+		if s.handover {
+			s.log.Warn("交接中连面板没成，换通道重试", "transport", tr.Kind(), "err", res.err, "steps", steps, "next", s.Transport())
+		} else {
+			delay = s.reconnectDelay(&bo, res)
+			// 连不上很常见（面板重启、网络抖动），记 Info：记成 Error 会把真正的问题埋掉。
+			s.log.Info("会话断开，稍后重连", "transport", tr.Kind(), "err", res.err, "steps", steps, "等待", delay.Round(time.Millisecond))
+		}
 		t := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
@@ -443,7 +462,8 @@ func (s *Session) noteStreamEnd(tr transport, res streamResult) {
 		return
 	}
 	s.fails++
-	if s.fails < switchAfterFailures {
+	// 交接中时间只够每条通道试一次
+	if s.fails < switchAfterFailures && !s.handover {
 		return
 	}
 	next := s.firstUsable(s.using + 1)
@@ -534,11 +554,15 @@ func (s *Session) runStream(ctx context.Context, tr transport) (res streamResult
 	sctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	s.warnIfExpired()
+	trace, stopLimit := s.startAttempt(tr, cancel)
+	defer stopLimit()
+	defer func() { trace.stop(); res.trace = trace }()
+	sctx = withTrace(sctx, trace)
 
 	requestID := uuid.NewString()
 	stream, err := tr.Open(sctx, requestID)
 	if err != nil {
-		res.err = err
+		res.err = attemptErr(sctx, err)
 		return res
 	}
 	defer stream.Close()
@@ -549,8 +573,9 @@ func (s *Session) runStream(ctx context.Context, tr transport) (res streamResult
 		return stream.Send(req)
 	}
 	h := s.hello(tr.Kind())
+	trace.mark("发 Hello")
 	if err := send(&nodev1.SessionRequest{Body: &nodev1.SessionRequest_Hello{Hello: h}}); err != nil {
-		err = helloSendError(err, stream)
+		err = attemptErr(sctx, helloSendError(err, stream))
 		if r, ok := s.reenrollResult(ctx, err); ok {
 			return r
 		}
@@ -575,16 +600,20 @@ func (s *Session) runStream(ctx context.Context, tr transport) (res streamResult
 		}
 	}()
 
+	trace.mark("等 Welcome")
 	welcome, early := s.awaitWelcome(sctx, recv, recvErr)
 	if welcome == nil {
 		return early
 	}
+	stopLimit()
+	trace.finish()
+	s.handover = false
 	res.welcomed = true
 	res.welcomedAt = s.o.Now()
 	live := &liveStream{q: make(chan *nodev1.SessionRequest, s.o.QueueSize), cancel: cancel}
 	s.setLive(live)
 	defer s.setLive(nil)
-	s.log.Info("会话已建立", "transport", tr.Kind(), "request_id", requestID, "session_id", welcome.GetSessionId(),
+	s.log.Info("会话已建立", "transport", tr.Kind(), "steps", trace, "request_id", requestID, "session_id", welcome.GetSessionId(),
 		"push_interval_sec", welcome.GetPushIntervalSec(), "heartbeat_interval_sec", welcome.GetHeartbeatIntervalSec())
 	if order := orderFromPolicy(welcome.GetTransportPolicy()); len(order) > 0 {
 		s.setOrder(order)
@@ -745,56 +774,4 @@ func (s *Session) handle(ctx context.Context, m *nodev1.SessionResponse, users *
 		s.log.Warn("收到不认识的面板消息，忽略", "seq", m.GetSeq())
 	}
 	return nil
-}
-
-// pendingRenew 是一条流上待配对的续期私钥：只在内存里，收到证书后才和证书一起落盘。
-type pendingRenew struct {
-	key    []byte
-	sentAt time.Time
-}
-
-// maybeRenew 在证书剩余不到 RenewBefore 且没有在途申请时，生成新私钥并在会话里发 RenewRequest。
-// 面板只在 active 证书剩余不到 RenewBefore + 1 天（11 天）时受理续期（service/identity_session.go 的
-// renewEarliestRemaining），两边阈值一起改；同一台服务器 1 分钟内不重复签发。
-// 在途申请超过 renewTimeoutChecks 个检查周期还没回证书，就丢掉那把私钥重新申请（面板续期时
-// 不立刻作废旧证书，重新申请是安全的）。
-func (s *Session) maybeRenew(send func(*nodev1.SessionRequest) error, p *pendingRenew) error {
-	now := s.o.Now()
-	if p.key != nil {
-		if now.Sub(p.sentAt) < renewTimeoutChecks*s.o.RenewCheck {
-			return nil
-		}
-		s.log.Warn("续期申请迟迟没有回证书，丢掉待配对私钥重新申请", "申请于", p.sentAt)
-		p.key = nil
-	}
-	notAfter := s.o.Identity.NotAfter()
-	if notAfter.Sub(now) >= RenewBefore {
-		return nil
-	}
-	keyPEM, csr, err := newKeyAndCSR(s.o.Identity.ServerID())
-	if err != nil {
-		s.log.Error("生成续期私钥失败，下次检查再试", "err", err)
-		return nil
-	}
-	if err := send(&nodev1.SessionRequest{Body: &nodev1.SessionRequest_Renew{Renew: &nodev1.RenewRequest{CsrDer: csr}}}); err != nil {
-		return err
-	}
-	p.key, p.sentAt = keyPEM, now
-	s.log.Info("客户端证书即将到期，已在会话里申请续期", "到期", notAfter)
-	return nil
-}
-
-// finishRenew 把面板签回的证书与待配对的私钥原子换上；不管装没装上都清掉这把私钥，下次检查再申请。
-func (s *Session) finishRenew(c *nodev1.Certificate, p *pendingRenew) {
-	key := p.key
-	p.key = nil
-	if key == nil {
-		s.log.Warn("收到没有申请过的证书，忽略")
-		return
-	}
-	if err := s.o.Identity.Replace(c.GetCertChainPem(), c.GetCaBundlePem(), key); err != nil {
-		s.log.Error("续期证书装不上，下次检查再申请", "err", err)
-		return
-	}
-	s.log.Info("客户端证书已续期，下次建流使用新证书", "到期", s.o.Identity.NotAfter())
 }

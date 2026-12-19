@@ -1,6 +1,7 @@
 package upgrade
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -369,10 +371,11 @@ func (h *Helper) confirm(ctx context.Context, state *os.Root, rec workRecord, ru
 	if svc, ok := h.Service.(interface {
 		Reload(context.Context, string) (bool, error)
 	}); ok {
+		_ = removeState(state, FileHandoverError) // 别的 reload 留下的不算这一次
 		var err error
 		hot, err = svc.Reload(ctx, h.unit())
 		if err != nil {
-			return h.rollbackWith(ctx, state, rec, PhaseFailed, ReasonApplyFailed, err.Error(), running)
+			return h.rollbackWith(ctx, state, rec, PhaseFailed, ReasonApplyFailed, handoverDetail(state, err), running)
 		}
 	}
 	if !hot {
@@ -396,6 +399,20 @@ func (h *Helper) confirm(ctx context.Context, state *os.Root, rec workRecord, ru
 	sec := int(ClampConfirm(rec.ConfirmWithinSec).Seconds())
 	return h.rollback(ctx, state, rec, PhaseRolledBack, ReasonConfirmTimeout,
 		fmt.Sprintf("新进程 %d 秒内没连上面板，已装回旧版", sec))
+}
+
+// handoverDetail：reload 失败时 systemctl 只说控制进程退出了，交接为什么没成（卡在哪一步）由节点进程写在
+// FileHandoverError 里，读到就放在详情前面（面板截断时先截掉后面的 systemctl 输出）。
+func handoverDetail(state *os.Root, err error) string {
+	if state == nil {
+		return err.Error()
+	}
+	raw, rerr := readState(state, FileHandoverError, MaxHandoverErrorBytes)
+	_ = removeState(state, FileHandoverError)
+	if rerr != nil || len(bytes.TrimSpace(raw)) == 0 {
+		return err.Error()
+	}
+	return fmt.Sprintf("热交接没成：%s；%v", strings.ToValidUTF8(string(bytes.TrimSpace(raw)), "?"), err)
 }
 
 // prepareMarker 写暂存 applying 并删掉旧的 healthy；暂存目录打不开时同样算失败。

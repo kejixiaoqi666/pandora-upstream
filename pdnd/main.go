@@ -330,6 +330,9 @@ func main() {
 	if errors.Is(err, errRetired) {
 		return
 	}
+	if handoff && err != nil {
+		recordHandoverFailure(err, true)
+	}
 	health.Exit(err)
 	if err != nil {
 		log.Error(err.Error())
@@ -438,6 +441,11 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 		}
 	}
 	for {
+		// 交接出来的新进程等各面板 Welcome 的期限（几个面板共用一个）
+		var handoverBy time.Time
+		if peer != nil {
+			handoverBy = time.Now().Add(handoverWelcomeWithin)
+		}
 		loopCtx, loopCancel := context.WithCancel(ctx)
 		// 会话比主循环活得久：关停时主循环先停，最后一轮流量还要经会话交给面板。
 		sessCtx, sessCancel := context.WithCancel(context.Background())
@@ -454,7 +462,7 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 				Identity: t.identity, AgentVersion: buildVersion,
 				BinarySHA256: binSHA, BuildSerial: env.serial, LastUpgrade: t.srv.LastUpgrade,
 				Features: sessionFeatures(up), Applied: t.srv.Applied, RuleSets: t.srv.RuleSetsHave, Logger: t.log,
-				Process: health.Hello,
+				Process: health.Hello, HandoverWithin: untilHandover(handoverBy),
 			})
 			if err != nil {
 				if !multi || peer != nil {
@@ -476,11 +484,12 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 				case first = <-sess.Events():
 					if first.Kind != panel.EventWelcome {
 						stopLoops()
-						return errors.New("新进程未收到 Welcome")
+						return fmt.Errorf("新进程连面板 %s 的第一个事件不是 Welcome（%d）：%s", t.spec.Name, first.Kind, sess.HandoverReport())
 					}
-				case <-time.After(12 * time.Second):
+				case <-time.After(time.Until(handoverBy)):
+					report := sess.HandoverReport()
 					stopLoops()
-					return errors.New("新进程连接面板超时")
+					return fmt.Errorf("新进程 %s 内没连上面板 %s：%s", handoverWelcomeWithin, t.spec.Name, report)
 				}
 			}
 			t.loopDone = make(chan struct{})
@@ -527,6 +536,7 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 				return err
 			}
 			log.Error("热升级取消，继续运行原版本", "err", err)
+			recordHandoverFailure(err, false)
 			health.Rearm()
 			fmt.Fprintln(request, err)
 			request.Close()
@@ -555,6 +565,21 @@ func run(cfg *config, log *slog.Logger, health *processHealth) error {
 		}
 		return nil
 	}
+}
+
+// handoverWelcomeWithin 是热交接里新进程等面板 Welcome 的期限。各层要一层套一层（TestHandoverTimeoutsNest）：
+// 单次建流是它的 1/4（panel.SessionOptions.HandoverWithin），期限内至少试三次、换到备用通道；
+// 它加新进程启动的几秒要小于两边控制通道的期限 handoverControlTimeout（已发布的旧版同为 30 秒，交接时旧进程是旧版）；
+// 后者小于 `pandora-native reload` 的等待 reloadWait；再小于 systemd 给 ExecReload 的缺省上限 90 秒；
+// 升级助手调 systemctl reload 不另设上限（助手单元 TimeoutStartSec=600）。
+const handoverWelcomeWithin = 20 * time.Second
+
+// untilHandover 是交给会话的交接期限：不在交接（by 为零值）时为 0。
+func untilHandover(by time.Time) time.Duration {
+	if by.IsZero() {
+		return 0
+	}
+	return max(time.Until(by), time.Millisecond)
 }
 
 // binarySHA256 是本进程二进制的 SHA-256（Hello 里自报，面板据此提示版本不一致）；读不到返回空串。

@@ -57,17 +57,11 @@ func (s *Session) outerTLS(ch Channel, host string) *tls.Config {
 
 // httpClient 构造只连 addr 的 HTTP/1.1 客户端（WebSocket 升级与长轮询都用它）。
 func (s *Session) httpClient(addr string, cfg *tls.Config) *http.Client {
-	dial := s.o.Dialer
-	if dial == nil {
-		dial = func(ctx context.Context, a string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "tcp", a)
-		}
-	}
 	return &http.Client{Transport: &http.Transport{
 		TLSClientConfig:   cfg,
 		ForceAttemptHTTP2: false,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dial(ctx, addr)
+			return s.dial(ctx, addr)
 		},
 		// 每条流一个客户端，不留闲置连接
 		DisableKeepAlives: true,
@@ -109,6 +103,7 @@ func (t *wsTransport) Open(ctx context.Context, requestID string) (wireStream, e
 	// NetConn 的 ctx 只管它内部读写的取消：连接的结束靠 Close
 	nc := websocket.NetConn(context.Background(), c, websocket.MessageBinary)
 	tc := tls.Client(nc, t.s.o.Identity.ClientTLSConfig(t.host))
+	traceFrom(ctx).mark("内层 TLS")
 	if err := tc.HandshakeContext(hctx); err != nil {
 		_ = c.CloseNow()
 		return nil, fmt.Errorf("WebSocket 内层 TLS 握手: %w", err)

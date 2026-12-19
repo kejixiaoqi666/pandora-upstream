@@ -571,13 +571,22 @@ func TestHelper_MarkerWriteFailsRollsBackWithoutRestart(t *testing.T) {
 	e.assertWorkEmpty()
 }
 
-// reloadService 走热交接：Reload 返回 err（模拟 systemctl reload 退出 1），Restart 仍记在 fakeService 上。
+// reloadService 走热交接：Reload 返回 err（模拟 systemctl reload 退出 1），Restart 仍记在 fakeService 上；
+// why 非空时像节点进程那样在交接失败时把原因写进 dir 下的 FileHandoverError。
 type reloadService struct {
 	*fakeService
-	err error
+	err      error
+	dir, why string
 }
 
-func (r reloadService) Reload(context.Context, string) (bool, error) { return true, r.err }
+func (r reloadService) Reload(context.Context, string) (bool, error) {
+	if r.why != "" {
+		if err := os.WriteFile(filepath.Join(r.dir, FileHandoverError), []byte(r.why), 0o600); err != nil {
+			return true, err
+		}
+	}
+	return true, r.err
+}
 
 // 交接失败或确认超时装回旧版后，这台机器要马上能再升：节点自检不能把 .prev 报成 invalid
 // （面板 preflightView 见 invalid 就判 backup_invalid 挡住下一次）。更早的 .prev 原样放回（摘要与修改时间都不变，
@@ -598,7 +607,16 @@ func TestHelper_RollbackKeepsMachineUpgradeable(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newHelperEnv(t)
-			e.helper.Service = reloadService{fakeService: e.fake, err: tc.reloadErr}
+			// 交接失败的原因进详情；上一次 reload 留下的旧原因不能混进来
+			const why, stale = "新进程 20s 内没连上面板 primary：第 1 次 grpc …（卡在这一步）", "上一次留下的"
+			svc := reloadService{fakeService: e.fake, err: tc.reloadErr, dir: e.upgradeDir()}
+			if tc.prior {
+				svc.why = why
+			}
+			e.helper.Service = svc
+			if err := os.WriteFile(filepath.Join(e.upgradeDir(), FileHandoverError), []byte(stale), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			prev := e.bin + ".prev"
 			if tc.prior {
 				if err := os.WriteFile(prev, []byte(older), 0o755); err != nil {
@@ -613,8 +631,12 @@ func TestHelper_RollbackKeepsMachineUpgradeable(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.assertBinWant(helperOldBin)
-			if res, err := e.readResult(); err != nil || res.Phase != tc.phase {
+			res, err := e.readResult()
+			if err != nil || res.Phase != tc.phase || strings.Contains(res.Detail, stale) {
 				t.Fatalf("result %+v %v", res, err)
+			}
+			if tc.reloadErr != nil && strings.Contains(res.Detail, why) != tc.prior {
+				t.Fatalf("详情没带上交接失败的原因：%q", res.Detail)
 			}
 			a := &Agent{Dir: e.upgradeDir(), BinPath: e.bin, BinarySHA256: sha256HexOf(helperOldBin)}
 			p := readPreflight(t, a)
