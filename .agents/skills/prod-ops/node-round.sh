@@ -94,9 +94,6 @@ INSTALL_DIR="$SB/opt/pandora"
 DIR="$SB/var/lib/pandora-node-round"
 SAMPLES="$DIR/samples"
 MARKER="$SB/var/lib/pandora-upgrade/change-in-progress"
-# 面板自动回滚后的冻结（upgrade.sh 写，KEY=VALUE：kind version reason at unit id）：文件在就是冻结中，不开轮、不开新的一步，
-# 已发出去的一步照等结局、照判、照退回。只看文件在不在（回滚时 pdnd-dist 已换回旧包），在持着升级锁之后看
-FREEZE="$SB/var/lib/pandora-upgrade/freeze"
 LOCK="$SB/run/pandora-upgrade.lock"
 DEPLOY_ENV="$SB/etc/pandora/deploy.env"
 SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
@@ -156,7 +153,6 @@ cmd_lease() {
   mkdir -p "${LOCK%/*}" "${MARKER%/*}"
   exec 9>"$LOCK"
   flock -n 9 || die "面板升级或回滚正在跑（$LOCK），这一步不开：下一分钟再看" 6
-  [ ! -f "$FREEZE" ] || die "冻结中（$(kv "$FREEZE" kind) $(kv "$FREEZE" version)，冻结号 $(kv "$FREEZE" id)），这一步不开：解冻后再开" 6
   if marker_live && [ "$(kv "$MARKER" kind)" != node-wave ]; then
     die "有别的变更在进行（$(kv "$MARKER" kind) $(kv "$MARKER" version)，到 $(kv "$MARKER" until)）：下一分钟再看" 6
   fi
@@ -573,7 +569,7 @@ revert_drive() {
           else
           rc=0; out="$(
             exec 9>"$LOCK" || exit 4
-            flock -n 9 && ! panel_changing && [ ! -f "$FREEZE" ] || exit 4
+            flock -n 9 && ! panel_changing || exit 4
             fleet revert "$id" --instance "$id" </dev/null 2>"$DIR/.fleet.err"
           )" || rc=$?
           if [ "$rc" != 4 ]; then
@@ -729,7 +725,6 @@ open_round() {
   mkdir -p "${LOCK%/*}"
   exec 9>"$LOCK"
   flock -n 9 || die "面板升级或回滚正在跑，这一轮不开：下一分钟再看" 6
-  [ ! -f "$FREEZE" ] || die "冻结中（$(kv "$FREEZE" kind) $(kv "$FREEZE" version)，冻结号 $(kv "$FREEZE" id)），这一轮不开：解冻后再开" 6
   if marker_live && [ "$(kv "$MARKER" kind)" = panel ]; then die "面板正在升级（变更标记没到期），这一轮不开：下一分钟再看" 6; fi
   man="$INSTALL_DIR/pdnd-dist/pdnd-manifest.json"
   if [ -n "$OPT_REPLACE" ]; then
@@ -807,7 +802,6 @@ cmd_wave() {
   [ -f "$DIR/round.env" ] || die "没有在进行的轮次"
   [ "$(kv "$DIR/round.env" WAVE)" = $((n - 1)) ] || die "现在是第 $(kv "$DIR/round.env" WAVE) 步，不能开第 $n 步"
   [ ! -e "$DIR/dist-invalid" ] || die "面板升级换节点升级包时中途失败过（$DIR/dist-invalid），pdnd-dist 是哪一版说不准：不开新的一步，跑 round-stop 后交 xiaobai"
-  [ ! -f "$FREEZE" ] || die "冻结中（冻结号 $(kv "$FREEZE" id)），不开新的一步" 6
   ! held || die "健康闸判坏或暂停着，不开新的一步"
   t="$(now)"
   # 基线：每台最近 30 分钟里有的样本的平均（缺数据的不算），在跑的节点与在线机器取最新一点。不设取样点门槛：
@@ -980,7 +974,7 @@ cmd_cancel() {
   cmp -s "$SELF" "$PKG_ROUND" || die '轮次脚本与已装面板不一致，不收轮' 6
   exec 7<"$INSTALL_DIR"
   flock -n 7 || die '面板正在创建升级或退回任务，不收轮' 6
-  [ ! -e "$MARKER" ] && [ ! -e "$FREEZE" ] && [ ! -e "$DIR/dist-invalid" ] || die '变更标记、冻结或换包异常，先复核' 6
+  [ ! -e "$MARKER" ] && [ ! -e "$DIR/dist-invalid" ] || die '变更标记或换包异常，先复核' 6
   [ "$(kv "$r" KIND)" = auto ] && [ -s "$DIR/pause.env" ] || die '只允许结束已暂停放量的自动轮' 3
   [ ! -s "$DIR/revert.tsv" ] && [ ! -e "$DIR/sending" ] && ! held &&
     [ -z "$(kv "$r" CONFIRMED)$(kv "$r" HOLD_WAVE)$(kv "$r" PROBE_LOST)$(kv "$g" BAD)$(kv "$g" HOLD)$(kv "$g" AUTO_PROBE)" ] || die '存在未处理故障、下发或恢复任务' 3
@@ -1238,7 +1232,7 @@ paced_due() {
 maybe_follow() {
   local policy="$DIR/follow.env" serial version sha floor out rc=0 ids
   [ -f "$policy" ] && [ -x "$PANDORA" ] && daytime && [ ! -f "$DIR/pause.env" ] &&
-    [ ! -f "$FREEZE" ] && [ ! -e "$DIR/dist-invalid" ] && [ ! -d "$DIR/pending-dist" ] || return 0
+    [ ! -e "$DIR/dist-invalid" ] && [ ! -d "$DIR/pending-dist" ] || return 0
   floor=$(kv "$policy" SERIAL) || return 0
   IFS=$'\t' read -r serial version < <(manifest) || return 0
   [[ $floor =~ ^[1-9][0-9]{0,17}$ && $serial =~ ^[1-9][0-9]{0,17}$ && $version =~ ^[A-Za-z0-9._-]+$ ]] || return 0
@@ -1373,13 +1367,9 @@ drive_send() {
       echo "推进：节点先不动，第 $n 步还没发的不发了"
     fi
   fi
-  # 冻结中不补发这一步还没发出去的（已发的照等结局）：返回 3，这一分钟不看结局
-  if [ -f "$FREEZE" ] && [ -n "$(awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' "$DIR/sent$n.tsv" "$DIR/wave$n")" ]; then
-    echo "推进：冻结中，第 $n 步还没发出去的先不发"; return 3
-  fi
   todo="$(awk -F '\t' 'FILENAME == ARGV[1] { d[$1] = 1; next } !($1 in d)' "$DIR/sent$n.tsv" "$DIR/wave$n")"
   if [ -n "$follow" ]; then
-    [ "$kind" = catchup ] && [ ! -f "$FREEZE" ] && daytime || return 3
+    [ "$kind" = catchup ] && daytime || return 3
     targets=$follow
     todo=$(cut -f1 <<<"$follow" | sort -u | skip_filter) || return 3
   elif [ "$kind" = catchup ] && [ -n "$todo" ] && [ "$(kv "$DIR/round.env" SPLIT)" = 1 ]; then
@@ -1390,7 +1380,7 @@ drive_send() {
     if withdrawn "$(kv "$DIR/round.env" VERSION)"; then drive_hold '当前版本已撤回，停止下发'; return 3; fi
     # 一分钟至多发 SEND_BATCH 台，剩下的下一分钟接着发（12-12 一次发 36 台后面板被内存上限杀掉、34 台没升成）；
     # 中间健康闸判坏或暂停时 cmd_drive 不再进来，后面的就不发了。接着发之前：已发的有明确没升成的就暂停、不再往下发；
-    # 重新拿（续期）变更标记，面板的升级或回滚正占着就下一分钟再发（标记会在暂停、冻结、值班 resume 时放掉或到期）
+    # 重新拿（续期）变更标记，面板的升级或回滚正占着就下一分钟再发（标记会在暂停、值班 resume 时放掉或到期）
     if grep -q $'\tsent$' "$DIR/sent$n.tsv"; then
       rc=0; fleet_servers || rc=$?
       # 连不上套接字（面板正在重启）：下一分钟再看，面板一直起不来由心跳的面板健康告警
@@ -1487,7 +1477,7 @@ drive_send() {
 
 # sent_at <n>：第 n 步最后一批发出的时刻，还没发过就是开步时刻（发不出去、等结局的时限都从这里算）
 # streak <键> <epoch>：某个情况连续出现的起点（round.env 的 STREAK_<键>，上一次见到超过 2 分钟算中断、从这次重算）；
-# streak_clear <键>：情况没了。冻结、暂停、夜里这些不跑到那一步的分钟会让它中断，不会把「隔了很久的两次」算成连续
+# streak_clear <键>：情况没了。暂停、夜里这些不跑到那一步的分钟会让它中断，不会把「隔了很久的两次」算成连续
 streak() {
   local s l
   s="$(kv "$DIR/round.env" "STREAK_$1")"; l="$(kv "$DIR/round.env" "STREAK_${1}_SEEN")"
@@ -1700,7 +1690,7 @@ cmd_drive() {
 watch_progress() {
   local t=$1 verdict=$2 due=$3 wave sent=0 progress
   [ -f "$DIR/round.env" ] && [ -x "$PANDORA" ] || return 0
-  if held || ! daytime || panel_changing || [ -f "$FREEZE" ] || [ "$verdict" = paused ] ||
+  if held || ! daytime || panel_changing || [ "$verdict" = paused ] ||
     { [ -f "$DIR/pause.env" ] && [ "$(kv "$DIR/round.env" KIND)" != manual ]; } ||
     [ "${due:-0}" -gt "$t" ]; then
     streak_clear STALL
@@ -2033,8 +2023,6 @@ cmd_status() {
   printf 'SAMPLE_AT=%s\nSAMPLE_HOURS=%s\n' "${last:-}" "$(ls "$SAMPLES" 2>/dev/null | grep -c '^h[0-9]*\.tsv$' || true)"
   [ ! -f "$DIR/failed-serials" ] || printf 'FAILED_SERIALS=%s\n' "$(cut -f1 "$DIR/failed-serials" | paste -sd, -)"
   # 没到期的变更标记（面板升级或节点的一步）：MARKER_UNTIL 是到期的 epoch 秒，是上限，upgrade.sh 守护期一完就删掉标记
-  [ ! -f "$FREEZE" ] || printf 'FREEZE_KIND=%s\nFREEZE_VERSION=%s\nFREEZE_ID=%s\nFREEZE_AT=%s\nFREEZE_REASON=%s\n' \
-    "$(kv "$FREEZE" kind)" "$(kv "$FREEZE" version)" "$(kv "$FREEZE" id)" "$(kv "$FREEZE" at)" "$(kv "$FREEZE" reason | tr -d '\t')"
   if marker_live; then printf 'MARKER_KIND=%s\nMARKER_UNTIL=%s\n' "$(kv "$MARKER" kind)" "$(epoch_of "$(kv "$MARKER" until)")"; fi
   # 定时器没了（面板机重启过）或是旧版起的：重新起。status --ro（prod-upgrade.sh 出计划、看现状）只读，不起
   if [ -z "$SB" ] && [ "$(id -u)" = 0 ] && [ "${1:-}" != --ro ]; then

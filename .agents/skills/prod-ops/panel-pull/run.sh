@@ -141,7 +141,7 @@ if [[ $mode == web ]]; then
   fi
 fi
 if [[ $mode == web ]]; then
-  [[ ! -e $state/freeze && ! -e $state/journal && ! -e $state/retired/$v-pull ]]
+  [[ ! -e $state/journal && ! -e $state/retired/$v-pull ]]
   if [[ -e $state/change-in-progress ]]; then
     until=$(sed -n 's/^until=//p' "$state/change-in-progress")
     [[ -n $until ]]

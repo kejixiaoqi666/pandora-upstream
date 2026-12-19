@@ -684,9 +684,9 @@ func TestHeartbeatRoundWakesOncePerVersion(t *testing.T) {
 	}
 }
 
-// 心跳带面板升级结果与发布冻结：每个单元的结果推一次 upgrade 告警，冻结变化时推一次 freeze 告警（解冻后再冻同一版还推）；
-// 形状不对整个心跳拒收
-func TestHeartbeatUpgradeAndFreezeWake(t *testing.T) {
+// 心跳带面板升级结果：每个单元的结果推一次 upgrade 告警，形状不对整个心跳拒收。还没升级的面板机另带的 freeze=
+// （冻结 2026-12-19 撤掉）照收、不推
+func TestHeartbeatUpgradeWake(t *testing.T) {
 	token := strings.Repeat("u", 40)
 	hbs := httptest.NewServer(newHBServer(token, t.TempDir()))
 	defer hbs.Close()
@@ -698,7 +698,7 @@ func TestHeartbeatUpgradeAndFreezeWake(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	for _, bad := range [][2]string{{"u1,v1", ""}, {"u1,v1,Rolled", ""}, {"u 1,v1,ok", ""}, {"", "paused"}, {"", "paused,v1"}, {"", "paused,v1;x,1"}, {"", "paused,v1,a_b"}, {"", "paused,v1,1,2"}} {
+	for _, bad := range [][2]string{{"u1,v1", ""}, {"u1,v1,Rolled", ""}, {"u 1,v1,ok", ""}} {
 		if c := post(bad[0], bad[1]); c != 400 {
 			t.Fatalf("upgrade %q freeze %q got %d", bad[0], bad[1], c)
 		}
@@ -740,16 +740,12 @@ func TestHeartbeatUpgradeAndFreezeWake(t *testing.T) {
 	step("", "")
 	f1, f2 := "rolled-back,v2026.12.1,20261212T010000Z-11", "rolled-back,v2026.12.1,20261212T030000Z-22"
 	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", f1,
-		"upgrade=pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "freeze="+f1)
+		"upgrade=pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back")
 	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", f1)
-	// 同一版换了冻结号（解冻后再冻，中间的心跳没赶上）：再推
-	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", f2, "freeze="+f2)
-	// 同一个冻结号只改了种类（fault 先 paused 再 rollback-failed）：再推
-	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "rollback-failed,v2026.12.1,20261212T030000Z-22",
-		"freeze=rollback-failed,v2026.12.1,20261212T030000Z-22")
+	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", f2)
 	step("pandora-upgrade-20261212T010000Z,v2026.12.1,rolled-back", "")
 	step("pandora-upgrade-20261212T020000Z,v2026.12.2,ok", f1,
-		"upgrade=pandora-upgrade-20261212T020000Z,v2026.12.2,ok", "freeze="+f1)
+		"upgrade=pandora-upgrade-20261212T020000Z,v2026.12.2,ok")
 	step("pandora-upgrade-20261212T030000Z,v2026.12.3,stuck", "", "release=stuck:v2026.12.3")
 	step("pandora-upgrade-20261212T030000Z,v2026.12.3,stuck", "")
 	if m.st.RelRun != 0 || m.st.releaseWake(time.Now().Add(31*time.Minute), 1, "stuck:v2026.12.3") != "stuck:v2026.12.3" {
@@ -757,7 +753,7 @@ func TestHeartbeatUpgradeAndFreezeWake(t *testing.T) {
 	}
 	step("pandora-upgrade-20261212T050000Z,v2026.12.3,ok", "", "upgrade=pandora-upgrade-20261212T050000Z,v2026.12.3,ok")
 	if m.st.Checks["upgrade"] != nil || m.st.Checks["freeze"] != nil {
-		t.Fatal("upgrade and freeze must not become checks on the status page")
+		t.Fatal("upgrade and old freeze fields must not become checks on the status page")
 	}
 }
 

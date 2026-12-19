@@ -184,7 +184,7 @@ func (m *monitor) tick(ctx context.Context) {
 			m.st.Events = append(m.st.Events, c)
 			m.n.queue(m.st, now, []change{c})
 		}
-		// 面板升级结果与发布冻结：message 保留心跳原值。同 round，只有 down、没有恢复。
+		// 面板升级结果：message 保留心跳原值。同 round，只有 down、没有恢复。
 		if strings.HasSuffix(b.Upgrade, ",stuck") {
 			if parts := pullStuckRe.FindStringSubmatch(b.Upgrade); parts != nil && now.Sub(b.ReceivedAt) <= heartbeatLate && !b.ReceivedAt.After(now) {
 				if b.Upgrade != m.st.UpgradeWoken {
@@ -200,14 +200,6 @@ func (m *monitor) tick(ctx context.Context) {
 			c := change{Check: "upgrade", Kind: "upgrade", Name: "面板升级结果", State: stateDown, Previous: stateOK, Since: now, Message: b.Upgrade}
 			m.st.Events = append(m.st.Events, c)
 			m.n.queue(m.st, now, []change{c})
-		}
-		if b.Freeze != m.st.FreezeWoken && !b.ReceivedAt.IsZero() {
-			m.st.FreezeWoken = b.Freeze
-			if b.Freeze != "" {
-				c := change{Check: "freeze", Kind: "freeze", Name: "面板发布冻结", State: stateDown, Previous: stateOK, Since: now, Message: b.Freeze}
-				m.st.Events = append(m.st.Events, c)
-				m.n.queue(m.st, now, []change{c})
-			}
 		}
 		m.mu.Unlock()
 		if g, ok := gateResult(b, m.checkState("gate")); ok {

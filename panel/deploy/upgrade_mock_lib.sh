@@ -303,6 +303,4 @@ unchanged() {
   [ -f "$T/running" ] || fail "$1: 服务被停了"
   ! grep -qx stop "$T/order.log" 2>/dev/null || fail "$1: 不该停服务"
 }
-# 现在的冻结号（放行时交给 PANDORA_UPGRADE_UNFREEZE）
-freeze_id() { sed -n 's/^id=//p' "$SB/var/lib/pandora-upgrade/freeze" 2>/dev/null; }
 hist_has() { grep -F -- "$1" "$SB/var/lib/pandora-upgrade/history" >/dev/null; }

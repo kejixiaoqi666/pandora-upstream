@@ -316,14 +316,14 @@ rc=0; run apply p1234 || rc=$?; [ "$rc" = 8 ] && grep -q '出计划时生产是 
 printf 'CREATED=%s\nKIND=panel\n' "$(( $(date +%s) - 8000 ))" >"$W/plans/p5678.env"
 rc=0; run apply p5678 || rc=$?; [ "$rc" = 1 ] && grep -q '超过两小时' "$W/out" || fail "7: 过期的计划应拒绝：$rc"
 
-# 9. 冻结（面板自动回滚后 upgrade.sh 写的 freeze）：status 列出来；节点计划阻塞
+# 9. 冻结 2026-12-19 撤掉：面板机上留着的旧冻结记录 status 不再列、不挡节点计划
 NODE_ROUND_SANDBOX="$SB" bash "$NR" end ok >/dev/null 2>&1 || true
 rm -f "$G/skip.tsv" "$G/pause.env"; fleet_state
 mkdir -p "$SB/var/lib/pandora-upgrade"; printf 'kind=rolled-back\nversion=v2026.12.9\nid=fz1\nreason=示例\n' >"$SB/var/lib/pandora-upgrade/freeze"
 run status || fail "9: status 应正常"
-grep -q '冻结：rolled-back v2026.12.9（冻结号 fz1，示例）' "$W/out" || fail "9: status 应列出冻结"
+! grep -q '冻结' "$W/out" || fail "9: status 不该再列冻结"
 rc=0; run plan nodes all || rc=$?
-[ "$rc" = 9 ] && grep -q '冻结中' "$W/out" || fail "9: 冻结中节点计划应阻塞：$rc"
+! grep -q '冻结中' "$W/out" || fail "9: 旧冻结记录不该挡节点计划：$rc"
 rm -f "$SB/var/lib/pandora-upgrade/freeze"
 
 # 10. 待恢复清单（面板机定向退回）：status 列出、有交值班的以 3 结束；清单不空节点计划阻塞；revert-clear 要原因、移出后照常

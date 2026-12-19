@@ -72,23 +72,17 @@ def main():
     for _ in range(5):
         tick(user)
         assert lab.sql(jobs) == job, '暂停期间新增任务'
-    freeze = Path('/mnt/var/lib/pandora-upgrade/freeze')
-    freeze.write_text('kind=rolled-back\nversion=v1\nid=test\n')
-    control('pause', 'clear')
-    for _ in range(4):
-        tick(user)
-        assert lab.sql(jobs) == job, '冻结期间新增任务'
     lab.installed('AB', 'A', 'A')
-    freeze.unlink()
+    control('pause', 'clear')
     for _ in range(12):
         tick(user)
         if not (lab.ROUND / 'round.env').exists():
             break
-        lab.wait(lambda: not any(r[8] in ('sent', 'staged') for r in lab.fleet().values()), '解除冻结后安装')
+        lab.wait(lambda: not any(r[8] in ('sent', 'staged') for r in lab.fleet().values()), '解除暂停后安装')
     assert not (lab.ROUND / 'round.env').exists()
     lab.installed('AB', 'AB', 'A')
     assert panel.poll() is None and all(host.poll() is None for host, _ in hosts)
-    print('[ OK ] 失联期间安装，重启对账，暂停与冻结零新增，恢复只升仍获授权的 2 号')
+    print('[ OK ] 失联期间安装，重启对账，暂停零新增，恢复只升仍获授权的 2 号')
 
 
 if __name__ == '__main__':

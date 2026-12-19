@@ -23,8 +23,7 @@
 #   release.sh handoff            自动发版（auto-release.yml）用：最新的 Release 还没交给升级、没有别的升级在进行、
 #                                 打印 `handoff <版本> <提交>`（退出码 0），不推标签，
 #                                 由 workflow 签名认领，面板机拉取。不用交 3，等别的升级 4（卡住超过 90 分钟时
-#                                 打印「卡住：<版本>」）。发布冻结着（这一版最新的 freeze/<版本>-<冻结号> 没有同一冻结号的 unfreeze/）而这一版含被冻结的
-#                                 那一版时不交（3）。
+#                                 打印「卡住：<版本>」）。
 #   release.sh claim <版本> <线程> [--takeover]  升级线程开工第一步：推 prod-claim/<版本>-<n> 认领（退出码 0）；已有人认领 4，
 #                                 已有结果标签 3。接手线程带 --takeover 再认领一次；同一线程重复认领同一版幂等成功。
 #   release.sh diff <旧版本> <新版本>  只读。两个已发布版本之间的提交、新迁移、生产走 upgrade 还是 install，
@@ -543,13 +542,11 @@ frontend_pending() {
 # 能交就打印摘要与最后一行 `handoff <版本> <提交>`，由 sign.sh 签认领（不推任何标签）
 handoff() {
   fetch
-  local tag sha start base last f target out verdict
+  local tag sha start base target out verdict
   tag="$(last_release)"
   [ -n "$tag" ] && [ "$tag" != null ] || die "取不到最新的 Release"
   sha="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
   [ -z "$(git tag -l "prod/${tag}" "prod-guard/${tag}" "prod-failed/${tag}")" ] || idle "${tag} 已有结果标签，不用交"
-  f="$(frozen "$sha")"
-  [ -z "$f" ] || idle "发布冻结：${f} 的升级出了事（freeze/${f}-<冻结号>，没有放行 ${tag} 的 unfreeze/${f}-<冻结号>：要么没解冻，要么 ${tag} 不含修复提交），不交（deploy.sh freeze-clear 解冻）"
   base="$(production_base)"
   [ -n "$base" ] || die "没有 prod/ 标签，不知道生产是哪一版"
   # 比生产新、交出去了还没有 prod/、prod-failed/ 的（按版本号比，不按打标签的先后）：有就等它。交出去的记录认 prod-start/
@@ -557,14 +554,6 @@ handoff() {
   for start in $(git tag -l 'prod-start/*' 'prod-claim/*' | sed -E 's#^prod-(start|claim)/##; s#-[0-9]+$##' | sort -urV); do
     [ "$(printf '%s\n%s\n' "$base" "$start" | sort -V | tail -n 1)" = "$start" ] && [ "$start" != "$base" ] || break
     [ -z "$(git tag -l "prod/${start}" "prod-failed/${start}")" ] || continue
-    # 交出去后才冻结、执行时被面板机拦下（退出码 11）的：最新的 Release 已不被冻结挡住（修复版、或判了误报）时，记成被它取代、
-    # 不再等这一版，往下交最新的；最新的也被挡着就照常等放行
-    if [ -n "$(frozen "$(git rev-parse "refs/tags/${start}^{commit}")")" ] && [ "$start" != "$tag" ] && [ -z "$(frozen "$sha")" ]; then
-      push_record "prod-failed/${start}" "refs/tags/${start}^{commit}" "发布冻结中没升，被 ${tag} 取代（${HANDOFF_BY:-release.sh handoff}）" \
-        || die "推不上 prod-failed/${start}"
-      echo "release: ${start} 冻结中没升，由 ${tag} 取代" >&2
-      continue
-    fi
     echo "release: ${start} 还在升级（有 prod-start/ 或 prod-claim/、还没有 prod/、prod-failed/），等它" >&2
     # 旧的 prod-start 推送后签名中断的，补签；人工升级不重交（第三段删掉对 prod-start/ 的读取）
     case "$(git for-each-ref --format='%(contents:subject)' "refs/tags/prod-start/${start}")" in
@@ -573,16 +562,12 @@ handoff() {
     exit 4
   done
   [ "$base" != "$tag" ] || idle "${tag} 已在生产"
-  # 上一次的结局是失败，而这一版是失败那一版守护期里出的包（带着同样的提交、没修）：不交，记成失败
-  last="$(git for-each-ref --sort=-creatordate --count=1 --format='%(refname:strip=2)' refs/tags/prod/ refs/tags/prod-failed/)"
-  if [[ "$last" == prod-failed/* ]]; then
-    f="${last#prod-failed/}"
-    if [ "$f" != "$tag" ] && git merge-base --is-ancestor "refs/tags/${f}^{commit}" "$sha" 2>/dev/null \
-      && [ "$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/${tag}")" -le "$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/${last}")" ]; then
-      git tag -a "prod-failed/${tag}" -m "含 ${f}，没修，跳过（${HANDOFF_BY:-release.sh handoff}）" "$sha"
-      git push --quiet origin "refs/tags/prod-failed/${tag}" || die "推 prod-failed/${tag} 失败"
-      idle "${tag} 含升级失败的 ${f}、没修，打了 prod-failed/${tag}，不交"
-    fi
+  # 含没修的失败版（失败版之后、修好之前出的包）：不交，记成失败。冻结撤掉后只靠这一道，不能只看最近一个结果标签
+  # （失败之后别的版本又有了 prod/ 时会漏，12-19 审查）
+  if unfixed_failure "$tag" "$(git rev-parse "refs/tags/${base}^{commit}")"; then
+    git tag -a "prod-failed/${tag}" -m "含没修的失败版，跳过（${HANDOFF_BY:-release.sh handoff}）" "$sha"
+    git push --quiet origin "refs/tags/prod-failed/${tag}" || die "推 prod-failed/${tag} 失败"
+    idle "${tag} 含升级失败、没修的版本，打了 prod-failed/${tag}，不交"
   fi
   out="$(mktemp)"
   { echo "== 升级生产：${base} → ${tag} =="
@@ -791,33 +776,6 @@ unverified() {
   (( found )) || idle "上线超过 $((VERIFY_AFTER / 60)) 分钟的改动无须接手（待自然验证不算通过）"
 }
 
-# 发布冻结（面板机报来升级暂停、回滚失败、程序故障，值班插件打 freeze/<版本>-<冻结号>，冻结号是面板机冻结记录的 id）：
-# 打印挡住 <提交> 的那个被冻结版本，没有就空。被冻结的版本是 <提交> 的祖先（或就是它）才算挡。只看这一版最新的冻结：
-# 放行证据是附注标签 unfreeze/<版本>-<同一冻结号>（deploy.sh freeze-clear 写），正文有 freeze-id=<冻结号>；说明第一行
-# misjudge <理由> 任何版本都放行，fix <提交>、revert <提交> 只放行含那个提交的版本（修复版也含故障提交，照样能进）。
-# 同一版解冻后再冻是新的冻结号，旧证据放不行
-frozen() {
-  local f fc t id u why c
-  for f in $(git tag -l 'freeze/*' | sed 's#^freeze/##; s#-.*##' | sort -u); do
-    fc="$(git rev-parse -q --verify "refs/tags/${f}^{commit}")" || continue
-    git merge-base --is-ancestor "$fc" "$1" 2>/dev/null || continue
-    t="$(git for-each-ref --sort=-creatordate --count=1 --format='%(refname:strip=2)' "refs/tags/freeze/${f}-*")"
-    [ -n "$t" ] || continue
-    id="${t#freeze/"${f}"-}"; u="refs/tags/unfreeze/${f}-${id}"
-    if [ "$(git cat-file -t "$u" 2>/dev/null)" = tag ] \
-      && git for-each-ref --format='%(contents:body)' "$u" | grep -qx "freeze-id=${id}"; then
-      why="$(git for-each-ref --format='%(contents:subject)' "$u")"
-      case "$why" in
-        misjudge\ ?*) continue ;;
-        fix\ * | revert\ *)
-          c="$(git rev-parse -q --verify "${why#* }^{commit}" 2>/dev/null)" || c=""
-          [ -n "$c" ] && git merge-base --is-ancestor "$c" "$1" 2>/dev/null && continue ;;
-      esac
-    fi
-    echo "$f"; return 0
-  done
-}
-
 # 这一版最后一次记的正常等待到什么时候（epoch，再加 30 分钟宽限）；没有记过是 0
 waiting_until() {
   local w u
@@ -850,7 +808,7 @@ if [[ -d /var/lib/pandora-panel-pull ]]; then
 fi
 exec 9>/run/pandora-upgrade.lock
 flock -n 9
-[[ ! -e freeze && ! -e journal && ! -e change-in-progress ]]
+[[ ! -e journal && ! -e change-in-progress ]]
 units=$(systemctl list-units --no-legend --no-pager --plain --state=activating,active,reloading,deactivating 'pandora-upgrade-*.service')
 [[ -z $units ]]
 cur=$(sed -n 's/^PANDORA_RELEASE_VERSION=//p' /opt/pandora/release.env)
@@ -1156,8 +1114,11 @@ case "${1:-}" in
     if [ "${4:-}" = --takeover ]; then done_tag="$(git tag -l "prod/$2" "prod-failed/$2" | head -n 1)"
     else done_tag="$(git tag -l "prod/$2" "prod-guard/$2" "prod-failed/$2" | head -n 1)"; fi
     [ -z "$done_tag" ] || idle "$2 已有结果标签 ${done_tag}"
-    f="$(frozen "$(git rev-parse "refs/tags/$2^{commit}")")"
-    [ -z "$f" ] || idle "发布冻结：${f}（freeze/${f}-<冻结号>，没有放行它的 unfreeze/${f}-<冻结号>），$2 含它，不认领"
+    # 与 handoff 同一判定：含没修的失败版的包不认领（冻结撤掉后由 prod-failed/ 挡，12-19 审查）
+    base="$(production_base)"
+    if [ -n "$base" ] && unfixed_failure "$2" "$(git rev-parse "refs/tags/${base}^{commit}")"; then
+      idle "$2 含升级失败、没修的版本（prod-failed/），不认领"
+    fi
     n=0
     if [[ -n $last ]]; then
       n=${last##*-}
@@ -1174,7 +1135,7 @@ case "${1:-}" in
       case $verdict in
         completed) idle "$2 已升级成功，只补结果标签，不重复部署" ;;
         retired) ;;
-        *) echo "release: 未确认 $last 可安全接手，查升级单元、冻结和续做记录" >&2; exit 4 ;;
+        *) echo "release: 未确认 $last 可安全接手，查升级单元和续做记录" >&2; exit 4 ;;
       esac
     fi
     c="prod-claim/$2-$((n + 1))"
@@ -1185,13 +1146,6 @@ case "${1:-}" in
       echo "release: 推不上 ${c}：别的线程刚认领了" >&2; exit 4
     fi
     echo "claim $c $t" ;;
-  frozen)
-    # 只读：<版本> 被发布冻结挡住就打印挡它的版本、退出码 0；没被挡 3（判据见 frozen()）。release-watch 与出计划用
-    [ $# -eq 2 ] || die "用法：release.sh frozen <版本>"
-    fetch
-    c="$(git rev-parse -q --verify "refs/tags/$2^{commit}")" || die "没有标签 $2"
-    f="$(frozen "$c")"; [ -n "$f" ] || idle "$2 没被冻结挡住"
-    echo "$f" ;;
   auto)
     # 自动发版开着没有（release skill「自动发版的开关」）：dev 上 .github/auto-release.env 写 AUTO_RELEASE=on，
     # 且 main 上已有 auto-release.yml（workflow_run 与定时只跑默认分支上的那份）。开着退出码 0，关着 3

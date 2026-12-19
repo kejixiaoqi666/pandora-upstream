@@ -384,12 +384,12 @@ if [ -f "$ROUND_DIR/last.env" ]; then
   [[ "$ended" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - ended )) -lt 86400 ] && [[ "$ROUND_ENDED" =~ ^v[0-9A-Za-z._-]{1,40}$ ]] || ROUND_ENDED=""
 fi
 
-# 面板升级的结局与冻结（upgrade.sh 写，KEY=VALUE；upgrade.sh 写完结果会马上起一次本巡检，不等 10 分钟）：
-#   24 小时内的结果带 upgrade=<单元>,<版本>,<结局>（探测站每个单元推一次，交接插件据此补 prod/、prod-failed/ 标签）；
-#   冻结中带 freeze=<kind>,<版本>,<冻结号>（交接插件按冻结号打 freeze/<版本>-<号>） 并记一条告警（回滚了、回滚失败、暂停都要人看见；放行见 prod-ops「冻结与放行」）。
+# 面板升级的结局（upgrade.sh 写，KEY=VALUE；upgrade.sh 写完结果会马上起一次本巡检，不等 10 分钟）：
+#   24 小时内的结果带 upgrade=<单元>,<版本>,<结局>（探测站每个单元推一次，交接插件据此补 prod/、prod-failed/ 标签，回滚了、
+#   交运维、失败都开值班线程叫人；回滚后的冻结 2026-12-19 撤掉）。
 #   续做记录在却没有升级在跑（变更标记过期或没了）：上一次变更没做完、续做单元也没做完，记一条告警
 UPGRADE_STATE="${HEALTHCHECK_UPGRADE_STATE:-/var/lib/pandora-upgrade}"
-UPGRADE_RESULT="" FREEZE=""
+UPGRADE_RESULT=""
 if [ -f "$UPGRADE_STATE/result" ]; then
   at_epoch="$(date -u -d "$(file_value "$UPGRADE_STATE/result" at)" +%s 2>/dev/null || echo 0)"
   UPGRADE_RESULT="$(file_value "$UPGRADE_STATE/result" unit),$(file_value "$UPGRADE_STATE/result" to),$(file_value "$UPGRADE_STATE/result" result)"
@@ -409,12 +409,6 @@ if [ -s "$panel_events" ]; then
     fi
   fi
 fi
-if [ -f "$UPGRADE_STATE/freeze" ]; then
-  FREEZE="$(file_value "$UPGRADE_STATE/freeze" kind),$(file_value "$UPGRADE_STATE/freeze" version),$(file_value "$UPGRADE_STATE/freeze" id)"
-  [[ "$FREEZE" =~ ^[a-z-]{1,20},[0-9A-Za-z._-]{1,40},[A-Za-z0-9-]{1,60}$ ]] || FREEZE="unknown,unknown,unknown"
-  IFS=, read -r fz_kind fz_ver _ <<<"$FREEZE"
-  note "面板发布冻结中（$fz_kind $fz_ver）：$(file_value "$UPGRADE_STATE/freeze" reason)"
-fi
 if [ -f "$UPGRADE_STATE/journal" ] && [ -z "$MAINT" ]; then
   note "面板上一次变更没做完（续做记录 $UPGRADE_STATE/journal 在、没有变更在跑）：值班跑 deploy.sh status 看，续做单元 pandora-upgrade-resume.service"
 fi
@@ -430,7 +424,7 @@ fi
 
 #--- 心跳 ---
 # deploy.env 设了 PANDORA_HEARTBEAT_URL 时，每一轮（OK 与告警都发）给外部探测站报一次「我还活着」：
-# 正文 status=ok|alert&problems=<条数>，另带上面的 maint、gate、gate_server（与 gate_count）、round、progress、upgrade、freeze（有才带），不带告警文案。探测站超过约 25 分钟没收到就报「生产机失联」，
+# 正文 status=ok|alert&problems=<条数>，另带上面的 maint、gate、gate_server（与 gate_count）、round、progress、upgrade（有才带），不带告警文案。探测站超过约 25 分钟没收到就报「生产机失联」，
 # 补上整机宕机、断网时本巡检自己发不出告警的那个洞。地址里带令牌：经 curl 的标准输入配置（-K -）传，
 # 不进命令行参数。发不出去只往 journal 写一行（不进 health.log：check.sh 看它的末行是不是 OK），
 # 不改本轮结论与退出码；探测站那边会因为收不到而报
@@ -517,7 +511,6 @@ send_heartbeat() {
   [ -z "$ROUND_ENDED" ] || extra+=(--data-urlencode "round=$ROUND_ENDED")
   [ -z "$PROGRESS" ] || extra+=(--data-urlencode "progress=$PROGRESS")
   [ -z "$UPGRADE_RESULT" ] || extra+=(--data-urlencode "upgrade=$UPGRADE_RESULT")
-  [ -z "$FREEZE" ] || extra+=(--data-urlencode "freeze=$FREEZE")
   [ "$1" != alert ] || extra+=(--data-urlencode "digest=$(problems_digest)")
   # 判坏、暂停的服务器只带前 5 个，超过 5 台另带 gate_count=<总台数>：本版之前的探测站只收 200 字符（约 5 个 UUID），
   # 整串几十台会让整条心跳回 400（误报生产机失联，gate 也丢）；全部名单 round-stop、round-status 在本机读 gate.env

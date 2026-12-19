@@ -539,7 +539,7 @@ reject_cancel 6 # 工具已更新，但面板尚未装入配套版本
 cp "$NR" "$SB/opt/pandora/deploy/node-round.sh"
 ( exec 6<"$SB/opt/pandora"; flock -s 6; reject_cancel 6 )
 mv "$G/pause.env" "$W/pause"; reject_cancel 3; mv "$W/pause" "$G/pause.env"
-for f in "$M" "$SB/var/lib/pandora-upgrade/freeze" "$G/dist-invalid"; do touch "$f"; reject_cancel 6; rm "$f"; done
+for f in "$M" "$G/dist-invalid"; do touch "$f"; reject_cancel 6; rm "$f"; done
 ( exec 7>"$SB/run/pandora-upgrade.lock"; flock 7; reject_cancel 6 )
 for f in revert.tsv sending; do echo "$B" >"$G/$f"; reject_cancel 3; rm "$G/$f"; done
 cp "$G/gate.env" "$W/gate"
@@ -619,16 +619,15 @@ rows "${ALL_OK[@]}"; tick
 
 # 列表暂不可读时也走同一兜底。合理等待打断连续计时，恢复后从头算。
 drive_fresh; fleet_state '{"rc":{"servers":4}}'; tick
-for reason in panel freeze pause night; do
+for reason in panel pause night; do
   case "$reason" in
     panel) marker panel 600 ;;
-    freeze) touch "${M%/*}/freeze" ;;
     pause) run pause set T-x ;;
     night) day 23:00 ;;
   esac
   tick
   [ -z "$(kv "$G/round.env" STREAK_STALL)" ] || fail "$reason 等待不计时"
-  rm -f "$M" "${M%/*}/freeze" "$G/pause.env"
+  rm -f "$M" "$G/pause.env"
   if [ "$reason" = night ]; then day 08:00; T=$((T+86400)); fi
   tick
   [ "$(kv "$G/round.env" STREAK_STALL)" = "$T" ] || fail "$reason 结束应重新计时"
@@ -728,22 +727,17 @@ primed 10:00; marker panel 1200; tick; [ ! -e "$G/round.env" ] || fail '14b: 面
 if start_plan; then fail '面板变更期间不得开轮'; fi
 rm -f "$M"; tick; [ ! -e "$G/round.env" ] && start_plan || fail '14b: 面板变更结束后只按计划开轮'
 primed 10:00; printf '9\tx\t误判\n' >"$G/failed-serials"; tick; [ ! -e "$G/round.env" ] || fail '14b: 失败过的序号不该自己开轮'
-# 冻结（面板自动回滚后 upgrade.sh 写的 freeze）：不开轮、不开新的一步；status 列出来；解冻后下一分钟接着走
+# 面板回滚后的冻结 2026-12-19 撤掉：面板机上留着的旧冻结记录不挡开轮、不挡开第 1 步，status 不再列
 F="$SB/var/lib/pandora-upgrade/freeze"; mkdir -p "${F%/*}"
-primed 10:00; printf 'kind=rolled-back\nversion=v2026.12.9\nid=fz1\n' >"$F"; tick; [ ! -e "$G/round.env" ] || fail '14b: 冻结中不该开轮'
-run status && grep -qx 'FREEZE_ID=fz1' "$W/out" || fail "14b: status 应列出冻结：$(cat "$W/out")"
-if start_plan; then fail '冻结期间不得开轮'; fi
-rm -f "$F"; tick; [ ! -e "$G/round.env" ] && start_plan || fail '14b: 解冻后只按计划开轮'
-printf 'kind=paused\nid=fz2\n' >"$F"; : >"$W/fleet/events"; tick
-[ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 0 ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "14b: 冻结中不该开第 1 步、也不算出岔子：$(fev)；$(cat "$W/out")"
-rm -f "$F"; tick; [ "$(fev)" = "upgrade $B" ] || fail "14b: 解冻后下一分钟开第 1 步：$(fev)"
-# 这一步记下了、还没发出去（套接字连不上）时冻结：不补发；解冻后接着发。冻结中单独开步也拒绝
+primed 10:00; printf 'kind=rolled-back\nversion=v2026.12.9\nid=fz1\n' >"$F"; tick; [ ! -e "$G/round.env" ] && start_plan || fail '14b: 旧冻结记录不该挡开轮'
+run status && ! grep -q '^FREEZE_' "$W/out" || fail "14b: status 不该再列冻结：$(cat "$W/out")"
+: >"$W/fleet/events"; tick; [ "$(fev)" = "upgrade $B" ] || fail "14b: 旧冻结记录不该挡第 1 步：$(fev)；$(cat "$W/out")"
+rm -f "$F"
+# 这一步记下了、还没发出去（套接字连不上）：连上后下一分钟补发
 drive_fresh; jq '.rc = {"upgrade": 4}' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick
 [ "$(kv "$G/round.env" WAVE)" = 1 ] && [ -z "$(fev)" ] || fail "14b: 套接字连不上时第 1 步应记下、没发出去：$(fev)"
-printf 'kind=paused\nid=fz3\n' >"$F"; jq 'del(.rc)' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick
-[ -z "$(fev)" ] || fail "14b: 冻结中不该补发：$(fev)"
-if printf '%s\n' "$C" | NODE_ROUND_SANDBOX="$SB" NODE_ROUND_NOW="$T" bash "$NR" wave 2 >"$W/out" 2>&1; then fail '14b: 冻结中单独开步应拒绝'; fi
-rm -f "$F"; tick; [ "$(fev)" = "upgrade $B" ] || fail "14b: 解冻后应补发：$(fev)；$(cat "$W/out")"
+jq 'del(.rc)' "$W/fleet/state.json" >"$W/s" && mv "$W/s" "$W/fleet/state.json"; tick
+[ "$(fev)" = "upgrade $B" ] || fail "14b: 连上后应补发：$(fev)；$(cat "$W/out")"
 drive_fresh; marker panel 1200; tick
 [ -z "$(fev)" ] && [ "$(kv "$G/round.env" WAVE)" = 1 ] && [ "$(kv "$M" kind)" = panel ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "14b: 面板变更没完时第 1 步记下但不下发：$(fev)"
 rm -f "$M"; tick; [ "$(fev)" = "upgrade $B" ] || fail "14b: 面板变更完了下一分钟接着开第 1 步：$(fev)"
@@ -1038,10 +1032,10 @@ echo 300000000 >"$CG/memory.current"; tick
 midstep; echo 330000000 >"$CG/memory.current"; ticks 14
 [ -z "$(fev)" ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "15c4: 15 分钟内只等、不暂停：$(fev)；$(cat "$G/round.env")"
 ticks 2; [ -z "$(fev)" ] && grep -q '内存一直在上限' "$G/round.env" || fail "15c4: 连着 15 分钟内存高应暂停：$(fev)；$(cat "$G/round.env")"
-# 冻结了 16 分钟（这期间不跑到下发），解冻后第一次碰到内存高：只等、不暂停（连续超限从第一次碰到算，不从上一批算）
-echo 200000000 >"$CG/memory.current"; midstep; printf 'kind=rolled-back\nid=fz\n' >"$F"; ticks 16
-rm -f "$F"; echo 330000000 >"$CG/memory.current"; tick
-[ -z "$(fev)" ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "15c4: 解冻后第一次内存高不该暂停：$(fev)；$(cat "$G/round.env")"
+# 面板变更了 16 分钟（这期间不跑到下发），变更完后第一次碰到内存高：只等、不暂停（连续超限从第一次碰到算，不从上一批算）
+echo 200000000 >"$CG/memory.current"; midstep; marker panel 1200; ticks 16
+rm -f "$M"; echo 330000000 >"$CG/memory.current"; tick
+[ -z "$(fev)" ] && [ -z "$(kv "$G/round.env" HOLD_WHY)" ] || fail "15c4: 面板变更完后第一次内存高不该暂停：$(fev)；$(cat "$G/round.env")"
 rm -rf "$SB/sys"
 unset NODE_ROUND_SEND_BATCH
 # 15e. 排除、其余先不动、解除暂停跟着开轮在同一次持锁里做：版本不对（8）什么都不改；名单丢了不拿上一轮的 .next 发；

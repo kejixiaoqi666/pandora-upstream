@@ -22,12 +22,11 @@
 #   B install good：成功，退出码 0；当前源码的单元给出的本机运维套接字权限对、只有 root 与面板账号用得了
 #   C upgrade upbroken：起服务后不健康 → 自动退掉 D2、换回 good → 回到 good，退出码 2
 #   D upgrade late：启动检查过了就成功（退出码 0），之后才崩：不再自动处理（后台严重故障检测 2026-12-19 撤掉），
-#     不起定时器、新版留着；值班照 prod-ops 手动 rollback（绑定故障版本）→ 只换程序回到 good，冻结 rolled-back
+#     不起定时器、新版留着；值班照 prod-ops 手动 rollback（绑定故障版本）→ 只换程序回到 good，结果 rolled-back
 #   F upgrade upslow，迁移跑到一半整组进程 kill -9、PG 重启（断电）：两个服务停着、不开机自启、续做记录在 →
 #     upgrade.sh resume 回到 good（迁移 D1）、恢复开机自启、删续做记录，退出码 2
 #   E upgrade uplate：新版就绪过、带 D2，启动检查之后才崩 → 升级照常成功、不起定时器、不退迁移、新版留着
-# 每次回滚都冻结（rolled-back），下一个场景带冻结号（PANDORA_UPGRADE_UNFREEZE，生产由 deploy.sh freeze-clear 核证据后给）放行；
-# B 之前先不带，核冻结中 install 新版本被拒（退出码 11）、什么都没动
+# 每次回滚结果记 rolled-back、不冻结（冻结 2026-12-19 撤掉），下一个场景直接接着升
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
@@ -179,12 +178,11 @@ crashed() {
          fail "$1：journal 里没有新版按设计崩溃的标记（故障不是出在新版起服务之后）"; }
 }
 STATE=/var/lib/pandora-upgrade
-freeze_kv() { sed -n "s/^$1=//p" "$STATE/freeze" 2>/dev/null; }
-# frozen <场景> <种类> <版本>：冻结记录在、种类与版本对
-frozen() {
-  [ "$(freeze_kv kind)" = "$2" ] && [ "$(freeze_kv version)" = "$3" ] \
-    || { cat "$STATE/freeze" 2>/dev/null || true; fail "$1：冻结应是 $2 $3"; }
-  printf 'PASS %s：冻结 %s %s\n' "$1" "$2" "$3"
+# outcome <场景> <结局> <版本>：这次运行的结果记录是这个结局、关于这一版，没有冻结记录
+outcome() {
+  [ "$(sed -n 's/^result=//p' "$STATE/result")" = "$2" ] && [ "$(sed -n 's/^to=//p' "$STATE/result")" = "$3" ] && [ ! -e "$STATE/freeze" ] \
+    || { cat "$STATE/result" "$STATE/freeze" 2>/dev/null || true; fail "$1：结果应是 $2 $3、不冻结"; }
+  printf 'PASS %s：结果 %s %s\n' "$1" "$2" "$3"
 }
 has() { grep -qF -- "$2" "$LOGS/$1.log" || fail "$1：upgrade.sh 日志里没有「$2」"; }
 # late_crash <场景> <版本>：升级成功之后等新版按设计崩溃（起来 75 秒后退出），核没有任何自动处理：
@@ -216,7 +214,7 @@ drill() {
 
 cmd_run() {
   local W="$1" pkg="$2" D1 D2 v1ver t0
-  local suite="${3-all}" unlock=''
+  local suite="${3-all}"
   case "$suite" in all|install|upgrade) ;; *) fail "未知场景组：$suite" ;; esac
   [ "$(id -u)" = 0 ] || fail "run 要 root"
   [ ! -e /opt/pandora ] || fail "/opt/pandora 已存在：只在一次性的机器上跑"
@@ -264,7 +262,7 @@ cmd_run() {
   (( (8#$(stat -c %a /opt/pandora) & 0022) == 0 )) \
     || { ls -ld /opt /opt/pandora; getfacl -p /opt /opt/pandora 2>/dev/null || true; fail "0：/opt/pandora 组或他人可写，这台机器的 /opt 与生产机不一样"; }
 
-  # 两台都从 v1 真装到 good。安装组走 A/B0/B/F/E，升级组走 B/C/D；单机默认仍跑完整链。
+  # 两台都从 v1 真装到 good。安装组走 A/B/F/E，升级组走 B/C/D；单机默认仍跑完整链。
   if [ "$suite" != upgrade ]; then
     say "A install 起不来的新版（带 D1）：应自动退掉 D1、装回 v1"
     drill A 2 已自动回滚 env "${ENVS[@]}" PANDORA_UPGRADE_TREE="$BROKEN" PANDORA_UPGRADE_PREV_TREE="$V1" \
@@ -272,46 +270,38 @@ cmd_run() {
     crashed A; has A "migrate down --to $V1MAX（从 $D1）"
     expect 'A 自动回到 v1' "$v1ver" "$V1/bin/pandora" "$V1MAX"
     cmp -s "$V1/SHA256SUMS" /opt/pandora/install.sha256 || fail "A：安装记录应是 v1 的"
-    frozen A rolled-back v9999.1.2
-
-    say "B0 冻结中 install 新版本：拒绝，什么都不动"
-    drill B0 11 冻结中 env "${ENVS[@]}" PANDORA_UPGRADE_TREE="$GOOD" PANDORA_UPGRADE_PREV_TREE="$V1" bash "$UP" install
-    expect 'B0 冻结中没动' "$v1ver" "$V1/bin/pandora" "$V1MAX"
-    unlock="$(freeze_kv id)"
+    outcome A rolled-back v9999.1.2
   fi
 
   say "B install 健康的新版（带 D1）：两次启动检查过了就成功"
-  drill B 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_UNFREEZE="$unlock" PANDORA_UPGRADE_TREE="$GOOD" PANDORA_UPGRADE_PREV_TREE="$V1" \
+  drill B 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_TREE="$GOOD" PANDORA_UPGRADE_PREV_TREE="$V1" \
     bash "$UP" install
   expect 'B 装上 good' v9999.1.1 "$GOOD/bin/pandora" "$D1"
   ops_socket 'B 装上 good'
-  [ ! -e "$STATE/freeze" ] || fail "B：放行后成功了，冻结记录应归档"
 
-  unlock=''
   if [ "$suite" != install ]; then
     say "C upgrade 起不来的新版（带 D2）：应自动退掉 D2、换回 good"
     drill C 2 已自动回滚 env "${ENVS[@]}" PANDORA_UPGRADE_TREE="$UPBROKEN" bash "$UP" upgrade
     crashed C; has C "migrate down --to $D1（从 $D2）"; has C '升级失败（起服务后90秒内不健康）'
     expect 'C 自动回到 good' v9999.1.1 "$GOOD/bin/pandora" "$D1"
-    frozen C rolled-back v9999.1.3
+    outcome C rolled-back v9999.1.3
 
     say "D upgrade 启动检查之后才崩的新版（没有新迁移）：升级成功、之后不自动处理；值班手动换回 good"
-    drill D 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_UNFREEZE="$(freeze_kv id)" PANDORA_UPGRADE_TREE="$LATE" bash "$UP" upgrade
+    drill D 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_TREE="$LATE" bash "$UP" upgrade
     late_crash D v9999.1.4
     drill D-rollback 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_EXPECT_FROM=v9999.1.4 \
       bash "$UP" rollback "$(ls -1 "$STATE/snapshots" | sort | tail -n 1)"
     expect 'D 手动换回 good' v9999.1.1 "$GOOD/bin/pandora" "$D1"
     # 只换程序的自动回滚与手动回滚之后（服务被停、起了好几回），入口还在
     ops_socket 'D 手动换回 good'
-    frozen D rolled-back v9999.1.4
-    unlock="$(freeze_kv id)"
+    outcome D rolled-back v9999.1.4
   fi
 
   if [ "$suite" != upgrade ]; then
     say "F upgrade 迁移跑到一半断电（整组进程 kill -9、PG 重启）：resume 应回到 good、恢复开机自启"
     local pid i
     SINCE="$(date '+%Y-%m-%d %H:%M:%S')"
-    setsid env "${ENVS[@]}" PANDORA_UPGRADE_UNFREEZE="$unlock" PANDORA_UPGRADE_TREE="$UPSLOW" \
+    setsid env "${ENVS[@]}" PANDORA_UPGRADE_TREE="$UPSLOW" \
       bash "$UP" upgrade >"$LOGS/F.log" 2>&1 &
     pid=$!
     for i in $(seq 1 120); do grep -q '\] migrate up$' "$LOGS/F.log" && break; sleep 1; done
@@ -331,15 +321,15 @@ cmd_run() {
     expect 'F 续做回到 good' v9999.1.1 "$GOOD/bin/pandora" "$D1"
     [ ! -e "$STATE/journal" ] || fail "F：续做做完应删掉续做记录"
     [ "$(systemctl is-enabled pandora-serve pandora-worker | sort -u)" = enabled ] || fail "F：续做做完应恢复开机自启"
-    frozen F rolled-back v9999.1.5
+    outcome F rolled-back v9999.1.5
 
     say "E upgrade 就绪过、带新迁移、启动检查之后才崩：升级成功、之后不自动处理、不退迁移，新版留着"
-    drill E 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_UNFREEZE="$(freeze_kv id)" PANDORA_UPGRADE_TREE="$UPLATE" bash "$UP" upgrade
+    drill E 0 成功 env "${ENVS[@]}" PANDORA_UPGRADE_TREE="$UPLATE" bash "$UP" upgrade
     late_crash E v9999.1.6
     ! grep -qF 'migrate down' "$LOGS/E.log" || fail "E：新版就绪过，不该退迁移"
     cmp -s /opt/pandora/bin/pandora "$UPLATE/bin/pandora" || fail "E：新版应留着"
     [ "$(db_now)" = "$D2" ] || fail "E：库里迁移应留在 $D2（是 $(db_now)）"
-    [ ! -e "$STATE/freeze" ] || fail "E：没有自动处理，不该冻结"
+    [ ! -e "$STATE/freeze" ] || fail "E：不该冻结"
   fi
 
   printf '\n用时：\n'; cat "$LOGS/timing.txt"

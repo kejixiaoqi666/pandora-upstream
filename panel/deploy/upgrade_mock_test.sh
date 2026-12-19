@@ -162,35 +162,30 @@ st="$SB/var/lib/pandora-upgrade"
 grep -qx 'result=rolled-back' "$st/result" && grep -qx 'unit=pandora-upgrade-20261212T000000Z' "$st/result" \
   && grep -qx 'to=v2.0.0' "$st/result" || fail "7: 结果不对：$(cat "$st/result" 2>/dev/null)"
 cmp -s "$st/result" "$st/results/pandora-upgrade-20261212T000000Z" || fail '7: 应按单元名再存一份同样的结果'
-grep -qx 'kind=rolled-back' "$st/freeze" && grep -qx 'version=v2.0.0' "$st/freeze" || fail '7: 应冻结 v2.0.0'
+[ ! -e "$st/freeze" ] || fail '7: 回滚后不再冻结'
 if grep -q '^first_ready=' "$st/result"; then fail '7: 回滚不能报成功就绪'; fi
 [ ! -f "$st/journal" ] || fail '7: 回滚完续做记录应删掉'
 grep -q '^enable --quiet pandora-serve pandora-worker' "$T/ops.log" || fail '7: 应恢复开机自启'
 grep -qx health "$T/health.log" || fail '7: 写完结果应叫一次巡检发心跳'
-# 7b. 同样崩溃，但这一版没验证过只换程序：新版就绪过、可能已接收写入，不自动退迁移；新版留着、冻结 rollback-failed，退出码 3
+# 7b. 同样崩溃，但这一版没验证过只换程序：新版就绪过、可能已接收写入，不自动退迁移；新版留着、交运维，退出码 3
 reset
 make_tree "$T/v2" v2.0.0 5 CRASHLOOP
 rc=0; upgrade_to "$T/v2" PANDORA_UPGRADE_UNIT=pandora-upgrade-7b || rc=$?
 [ "$rc" = 3 ] && [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] \
   || fail "7b: 应留着新版、不退迁移 rc=$rc bin=$(bin_max) db=$(db_top)"
-grep -qx 'kind=rollback-failed' "$st/freeze" && grep -qx 'result=operator' "$st/result" || fail '7b: 应冻结 rollback-failed、结果 operator'
-# 7c. 冻结中再升级：拒绝、什么都不动，退出码 11；带对的放行号照常升，成功后冻结归档
-: >"$T/order.log"
+[ ! -e "$st/freeze" ] && grep -qx 'result=operator' "$st/result" || fail '7b: 应交运维（结果 operator）、不冻结'
+# 7c. 交运维之后修好的下一版照常升（冻结 2026-12-19 撤掉）；撤之前留下的冻结记录（面板机上没重装的拉取任务见到它
+#     就不拉）在开始变更时挪进 freeze-history/
+printf 'kind=rollback-failed\nversion=v2.0.0\nid=old-1\n' >"$st/freeze"
 make_tree "$T/v3" v3.0.0 6
-rc=0; upgrade_to "$T/v3" PANDORA_UPGRADE_UNIT=pandora-upgrade-7c || rc=$?
-[ "$rc" = 11 ] && [ "$(bin_max)" = 5 ] && [ ! -s "$T/order.log" ] && grep -q '结论：冻结中' "$T/out" \
-  && grep -qx 'result=frozen' "$st/result" || fail "7c: 冻结中应拒绝 rc=$rc"
-# 部署交错：result 已是 7c 的，7b 的结局仍能按单元名取回
-grep -qx 'result=operator' "$st/results/pandora-upgrade-7b" && grep -qx 'result=frozen' "$st/results/pandora-upgrade-7c" \
-  || fail "7c: 按单元名的结果不对：$(cat "$st/results/pandora-upgrade-7b" 2>/dev/null)"
 # 单元名不合法（会拼出别的路径）：只写 result，不按单元名存
-rc=0; upgrade_to "$T/v3" PANDORA_UPGRADE_UNFREEZE=wrong PANDORA_UPGRADE_UNIT=../evil || rc=$?
-[ "$rc" = 11 ] || fail "7c: 放行号不对应拒绝 rc=$rc"
-grep -qx 'unit=../evil' "$st/result" && [ ! -e "$st/evil" ] && [ "$(ls "$st/results")" = "$(printf 'pandora-upgrade-7b\npandora-upgrade-7c')" ] \
+rc=0; upgrade_to "$T/v3" PANDORA_UPGRADE_UNIT=../evil || rc=$?
+[ "$rc" = 0 ] && [ "$(bin_max)" = 6 ] && [ ! -e "$st/freeze" ] && ls "$st/freeze-history"/retired-* >/dev/null 2>&1 \
+  || fail "7c: 交运维之后应照常升、旧冻结记录挪走 rc=$rc bin=$(bin_max)"
+grep -qx 'unit=../evil' "$st/result" && [ ! -e "$st/evil" ] && [ "$(ls "$st/results")" = pandora-upgrade-7b ] \
   || fail "7c: 不合法的单元名不该按单元名存：$(ls "$st" "$st/results")"
-id="$(sed -n 's/^id=//p' "$st/freeze")"
-upgrade_to "$T/v3" PANDORA_UPGRADE_UNFREEZE="$id" || fail '7c: 带对的放行号应能升'
-[ "$(bin_max)" = 6 ] && [ ! -f "$st/freeze" ] && [ -f "$st/freeze-history/$id" ] || fail '7c: 升级成功后冻结应归档'
+# 部署交错：result 已是这一次的，7b 的结局仍能按单元名取回
+grep -qx 'result=operator' "$st/results/pandora-upgrade-7b" || fail "7c: 按单元名的结果不对：$(cat "$st/results/pandora-upgrade-7b" 2>/dev/null)"
 
 # 8. 手动回滚：要退迁移时没确认就拒绝且不停服务；确认后回到 v1
 reset
@@ -324,7 +319,7 @@ touch "$T/emit-ready"
 rc=0; run PANDORA_UPGRADE_TREE="$T/v3" PANDORA_UPGRADE_PREV_TREE="$T/v1" bash "$UP" install || rc=$?
 rm "$T/emit-ready"
 [[ $rc == 3 && $(bin_max) == 5 && $(db_top) == 5 ]] || fail "16b: 就绪后不应退迁移 rc=$rc bin=$(bin_max) db=$(db_top)"
-grep -qx 'kind=rollback-failed' "$SB/var/lib/pandora-upgrade/freeze" || fail '16b: 不能无损退回时应冻结'
+grep -qx 'result=operator' "$SB/var/lib/pandora-upgrade/result" || fail '16b: 不能无损退回时应交运维'
 if grep -q 'migrate down' "$T/out" || grep -qx 'install v1.0.0' "$T/order.log"; then fail '16b: 不应退库或重装旧版'; fi
 
 # 17. install 回到 P4 之前的发布包（它的 install.sh 既不作废也不写记录）：upgrade.sh install 自己先写「安装中」，
@@ -594,11 +589,11 @@ if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '24: 守卫
 grep -q 'upgrade.sh install v2.0.0' "$T/out" || fail '24: 应给出 install 当前版本（v2.0.0）把服务起回来的命令'
 grep -q 'upgrade.sh install v1.0.0' "$T/out" || fail '24: 应给出之后回到 v1.0.0 的 install 命令（rollback 会拒绝）'
 ! grep -q '或恢复升级前的备份' "$T/out" || fail '24: 不该叫人恢复升级前的备份'
-# 生产上升级单元失败后续做单元接着做：退不动就用装着的 v2 迁满、起回来，冻结的是出事的 v2，交运维
+# 生产上升级单元失败后续做单元接着做：退不动就用装着的 v2 迁满、起回来，交运维
 rc=0; run bash "$UP" resume || rc=$?
 [ "$rc" = 3 ] && [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] \
-  && [ "$(sed -n 's/^version=//p' "$SB/var/lib/pandora-upgrade/freeze")" = v2.0.0 ] \
-  || fail "24: resume 应用 v2 起回来、冻结 v2（rc=$rc bin=$(bin_max) db=$(db_top)）"
+  && grep -qx 'result=operator' "$SB/var/lib/pandora-upgrade/result" \
+  || fail "24: resume 应用 v2 起回来、交运维（rc=$rc bin=$(bin_max) db=$(db_top)）"
 run PANDORA_UPGRADE_TREE="$T/v2" bash "$UP" install || fail '24: install 当前版本应把服务起回来'
 [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] || fail "24: install 当前版本后 bin=$(bin_max) db=$(db_top)"
 if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '24: install 之后 rollback 应拒绝'; fi
@@ -709,9 +704,7 @@ grep -q '当前程序只认识到迁移 3，库里是 5' "$T/out" && grep -q '�
 [ -f "$T/running" ] && ! grep -qx stop "$T/order.log" || fail '27: 拒绝时不该停服务'
 # 修好后再升回新版：迁移已在 5，照常。这次的快照记的是迁移 5、程序只认识到 3（只换程序回滚之后跑在新表结构上）：
 # 再回滚到它不退迁移，只问快照里的程序它认识的那几号
-# 回滚冻结了 v2：修好后再升要带放行号（deploy.sh 核过 unfreeze/ 标签才给）
-if upgrade_to "$T/v2"; then fail '27: 回滚后冻结中，再升应拒绝'; fi
-upgrade_to "$T/v2" PANDORA_UPGRADE_UNFREEZE="$(freeze_id)" || fail '27: 只换程序回滚之后再升回新版应成功'
+upgrade_to "$T/v2" || fail '27: 只换程序回滚之后再升回新版应成功'
 [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] || fail "27: 应升回 v2 bin=$(bin_max) db=$(db_top)"
 : >"$T/verify.log"
 run bash "$UP" rollback || fail '27: 回到只换程序回滚之后留的快照应成功'

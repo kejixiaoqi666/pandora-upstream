@@ -19,14 +19,14 @@
 #                                 nginx、geoip 时的升级，和用 install.sh 升上来之后的回滚，都走这一条。install.sh 失败、
 #                                 装完不健康：自动回到装之前的那一版（必要时用现在装着的程序退迁移，再跑那一版的 install.sh），
 #                                 退不动迁移时把现在装着的程序重新迁满、起服务，退出码 3
-#   upgrade.sh status             当前程序、迁移版本、安装记录、快照（能不能 rollback）、冻结、续做记录、最近一次结果与历史
+#   upgrade.sh status             当前程序、迁移版本、安装记录、快照（能不能 rollback）、续做记录、最近一次结果与历史
 #   upgrade.sh resume             做完上一次中断的变更（pandora-upgrade-resume.service 调）
 #   upgrade.sh monitor <id>       只给撤掉之前起的后台检测定时器：停掉自己、删掉旧记录，别的什么都不动（见 retire_monitor）
 #
-# 冻结、结果与续做（RUNBOOK 第 10 章「冻结、暂停与放行」）：新版就绪过之后自动回滚绝不退迁移；回滚、回滚失败都冻结
-# （/var/lib/pandora-upgrade/freeze），之后升级、install 新版本退出码 11；每次结束写 result；停服前写 journal。
-# 退出码另有 11：冻结中，什么都没动。升级后的程序自动判断（报错、节点在线、业务探测、后台严重故障检测、暂停）
-# 2026-12-19 撤掉（xiaobai 授权的发版流水线合并）：新版起不来或反复崩溃就换回上一版，之后出问题由人换回
+# 结果与续做（RUNBOOK 第 10 章）：新版就绪过之后自动回滚绝不退迁移；每次结束写 result；停服前写 journal。
+# 升级后的程序自动判断（报错、节点在线、业务探测、后台严重故障检测、暂停）与回滚后的冻结 2026-12-19 撤掉（xiaobai
+# 授权的发版流水线合并）：新版起不来或反复崩溃就换回上一版，之后出问题由人换回；出事那一版由结果标签 prod-failed/
+# 挡住（release.sh 不再交接含它、又在它失败前出的包），修好的新版照常上
 #
 # 生产同一时间只做一件变更：upgrade、rollback、install 拿到锁 /run/pandora-upgrade.lock 之后，看变更标记
 # /var/lib/pandora-upgrade/change-in-progress（KEY=VALUE：kind=panel|node-wave、version、started、until、thread）：
@@ -106,7 +106,8 @@ WATCH_INTERVAL="${PANDORA_UPGRADE_WATCH_INTERVAL:-15}"
 MARKER="$STATE_DIR/change-in-progress"
 ROUND_DIR="$SB/var/lib/pandora-node-round"
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
-# 面板机上留给别的程序读的状态（都是 KEY=VALUE、0644，巡检账号读得到；见头注释「冻结、结果与续做」）
+# 面板机上留给别的程序读的状态（都是 KEY=VALUE、0644，巡检账号读得到；见头注释「结果与续做」）
+# freeze 是撤掉的冻结记录，只剩 retire_monitor 把旧的挪走（面板机上没重装的拉取任务见到它就不拉，第三段删）
 FREEZE="$STATE_DIR/freeze"
 RESULT="$STATE_DIR/result"
 JOURNAL="$STATE_DIR/journal"
@@ -119,17 +120,13 @@ MONITOR_UNIT=pandora-upgrade-monitor
 RECEIPT_HOME="$SB/var/lib/pandora-receipt"
 
 log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*"; }
-# 失败退出。改动做到一半（有续做记录）时：服务已停或程序与库对不上，冻结并告警（rollback-failed），续做单元接着做
+# 失败退出。改动做到一半（有续做记录）时：服务已停或程序与库对不上，结果记 failed（告警），续做单元接着做
 die() {
   log "失败：$*" >&2
   record "${ACTION:-?}" "${FROM_LABEL:--}" "${TO_LABEL:--}" "failed: $*"
   # 没写续做记录之前（预检、核对、下载、备份）什么都没改：结果是 refused，不打失败标签
   if [ -f "$JOURNAL" ] && [ -n "${MY_JOURNAL:-}" ]; then
-    # 冻结的是出事的那一版：手动回滚是要回滚掉的那一版（FROM），其余是要升上去的那一版（TO）
-    local bad="${TO_LABEL:-}"
-    [ "${ACTION0:-}" != rollback ] || bad="${FROM_LABEL:-}"
-    freeze_set rollback-failed "$(label_version "$bad")" "$*（变更没做完，续做单元会接着做）"
-    result_write failed "$*"
+    result_write failed "$*（变更没做完，续做单元会接着做）"
   else
     result_write refused "$*"
   fi
@@ -153,7 +150,7 @@ kv_write() {
   { printf '%s\n' "$@" >"$tmp" && chmod 0644 "$tmp" && mv -f -- "$tmp" "$f"; } || { rm -f -- "$tmp"; return 1; }
 }
 # 这次运行的结局，写一次（后写的不覆盖先写的）。to 是这次关于的版本（升级、install 是目标版本，手动回滚是被回滚的那一版：
-# 插件按它补 prod/、prod-failed/ 标签），第三个参数可以改它。result 是 ok|rolled-back|paused|operator|failed|refused|busy|plan-changed|frozen；
+# 插件按它补 prod/、prod-failed/ 标签），第三个参数可以改它。result 是 ok|rolled-back|operator|failed|refused|busy|plan-changed；
 # 写完让 healthcheck 马上发一次心跳（带 upgrade=<单元>,<版本>,<结局>），不等 10 分钟
 RESULT_DONE=""
 FIRST_READY=""
@@ -174,15 +171,6 @@ result_write() {
   fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$UNIT_NAME" "${ACTION0:-${ACTION:-?}}" "$to" "$1" "$why" \
     >>"$STATE_DIR/results.log" 2>/dev/null || true
-  systemctl start --no-block pandora-health.service >/dev/null 2>&1 || true
-}
-# 冻结：kind 是 rolled-back（自动回滚了）、rollback-failed（回滚失败、旧版也起不来，或回不去又不能无损退迁移）、paused（疑似外部
-# 故障或付款异常，新版留着）。冻结期间 upgrade、install 新版本一律拒绝（退出码 11），回滚照做；放行见 cmd_unfreeze
-freeze_set() { # <kind> <版本> <原因>
-  [ -d "$STATE_DIR" ] || return 0
-  kv_write "$FREEZE" "kind=$1" "version=${2:-unknown}" "reason=$(one_line "$3")" "at=$(date -u +%FT%TZ)" \
-    "unit=$UNIT_NAME" "id=$(date -u +%Y%m%dT%H%M%SZ)-$$" || true
-  log "冻结（$1 ${2:-unknown}）：$3。之后的升级与 install 新版本拒绝，直到 deploy.sh freeze-clear 带证据放行"
   systemctl start --no-block pandora-health.service >/dev/null 2>&1 || true
 }
 # 续做记录：停服之前写、结束时删。步骤 step：swap（停了服、在换程序与迁移，新版还没起过）、started（新版起过服务）、
@@ -293,7 +281,7 @@ gift_freeze() {
   NEW_LIVE=""
   log "$GIFT_REFUSAL" >&2
   healthy_now || start_services || true
-  recovered_or_frozen "$GIFT_REFUSAL"
+  recovered_or_operator "$GIFT_REFUSAL"
 }
 db_applied_count() {
   local v
@@ -499,7 +487,7 @@ preflight() {
   done
   MIGRATION_URL="$(env_value "$ETC_DIR/deploy.env" PANDORA_DATABASE_MIGRATION_URL)"
   [ -n "$MIGRATION_URL" ] || die "$ETC_DIR/deploy.env 缺 PANDORA_DATABASE_MIGRATION_URL（迁移要以属主角色 pandora_owner 跑，见 install.sh）"
-  # 状态目录 0711：巡检只读账号按名字读得到 result、freeze、journal、history（0644），列不出目录；快照目录仍只给 root
+  # 状态目录 0711：巡检只读账号按名字读得到 result、journal、history（0644），列不出目录；快照目录仍只给 root
   install -d -m 0711 "$STATE_DIR"
   install -d -m 0700 "$SNAP_ROOT"
   mkdir -p "$LOCK_DIR"
@@ -888,7 +876,6 @@ cmd_upgrade() {
   TO_LABEL="${version:-$PANDORA_UPGRADE_TREE}"
   preflight
   FROM_LABEL="$(current_label)"
-  freeze_gate
   if ! healthy_now && [ "${PANDORA_UPGRADE_FORCE:-}" != 1 ]; then
     die "升级前就不健康（服务没在跑或 readyz 不是 200），启动检查没法判断新版好坏；先查清楚，确要升级加 PANDORA_UPGRADE_FORCE=1"
   fi
@@ -948,7 +935,6 @@ cmd_upgrade() {
     record upgrade "$FROM_LABEL" "$TO_LABEL" ok
     prune_snapshots
     log "升级完成：$TO_LABEL，迁移 $(db_version || echo '?')"
-    freeze_archive
     journal_clear
     refresh_receipt "$tree"
     result_write ok "升级完成，就绪后两次启动检查通过${RECEIPT_NOTE:-}"
@@ -966,7 +952,6 @@ upgrade_rollback() { # <快照> <原因>
   ACTION=auto-rollback
   rollback_to "$1" auto
   record auto-rollback "$TO_LABEL" "$FROM_LABEL" ok
-  freeze_set rolled-back "$(label_version "$TO_LABEL")" "$2${WATCH_WHY:+：$WATCH_WHY}；已自动回到 $(label_version "$FROM_LABEL")"
   result_write rolled-back "$2${WATCH_WHY:+：$WATCH_WHY}"
   log "已回滚到升级前（$FROM_LABEL）；升级记为失败"
   log "结论：已自动回滚"
@@ -987,35 +972,10 @@ keep_new() {
   healthy_now || { start_services || true; wait_ready || log "新版也没有健康（journalctl -u pandora-serve -n 50）" >&2; }
   autostart_on
   record guard "$TO_LABEL" - "unhealthy; rollback needs migrate down, left for operator"
-  freeze_set rollback-failed "$(label_version "$TO_LABEL")" "$1${WATCH_WHY:+：$WATCH_WHY}；回到上一版要退迁移会丢数据，新版留着运行"
   journal_clear
   result_write operator "$1${WATCH_WHY:+：$WATCH_WHY}；回滚要退迁移，没有自动退"
   log "结论：交运维"
   exit 3
-}
-
-# 冻结闸：冻结时 upgrade、install 新版本拒绝，什么都不动（退出码 11）。PANDORA_UPGRADE_UNFREEZE 等于冻结号时放行：
-# deploy.sh 在 orb 里核过放行证据（unfreeze/<被冻结的版本>-<冻结号> 标签：修复或撤销的提交要在这一版里，或误判说明）才给它
-UNFREEZE_OK=""
-freeze_gate() {
-  [ -f "$FREEZE" ] || return 0
-  local id ver
-  id="$(env_value "$FREEZE" id)"; ver="$(env_value "$FREEZE" version)"
-  if [ -n "${PANDORA_UPGRADE_UNFREEZE:-}" ] && [ "$PANDORA_UPGRADE_UNFREEZE" = "$id" ]; then
-    log "冻结 $id（$(env_value "$FREEZE" kind) $ver）带了放行证据，这次照常；升级成功后归档冻结记录"
-    UNFREEZE_OK=1; return 0
-  fi
-  log "冻结中（$(env_value "$FREEZE" kind) $ver：$(env_value "$FREEZE" reason)）：不升级，什么都没动。放行要证据：deploy.sh freeze-clear（RUNBOOK 第 10 章）"
-  record "${ACTION:-?}" "${FROM_LABEL:--}" "${TO_LABEL:--}" "refused: frozen $id"
-  result_write frozen "冻结中：$(env_value "$FREEZE" kind) $ver"
-  log "结论：冻结中"
-  exit 11
-}
-# 放行后的升级过了启动检查：冻结记录挪进 freeze-history/（冻结的是上一个出事的版本）
-freeze_archive() {
-  [ -n "$UNFREEZE_OK" ] && [ -f "$FREEZE" ] || return 0
-  install -d -m 0755 "$STATE_DIR/freeze-history"
-  mv -f -- "$FREEZE" "$STATE_DIR/freeze-history/$(env_value "$FREEZE" id)" && log "冻结已解除（证据见 unfreeze/ 标签）"
 }
 
 # 自动回滚半路退不动迁移时：用现在装着的程序把迁移重新迁满、收权、起服务（不健康也比停着强），退出码 3 交运维
@@ -1028,7 +988,6 @@ restart_current() {
   wait_ready || die "$1，用现在装着的程序重新起来也 90 秒内没有健康：仍不可用"
   autostart_on
   record auto-rollback "${TO_LABEL:--}" "${FROM_LABEL:--}" "failed: $1; restarted current"
-  freeze_set rollback-failed "$(label_version "${TO_LABEL:-}")" "$1；回不去，现在装着的这一版已重新起来、健康"
   journal_clear
   result_write operator "$1；回不去，现在装着的这一版已重新起来、健康"
   log "结论：交运维"
@@ -1043,6 +1002,11 @@ retire_monitor() {
   MONITOR_OFF=1
   rm -f -- "$MONITOR" "$MONITOR_STATE" "$MONITOR_ERRORS"
   systemctl stop "$MONITOR_UNIT-*.timer" >/dev/null 2>&1 || true
+  # 旧检测单元失败留下的 failed 记录（巡检一直报「单元：failed」）与撤掉的冻结记录一起清
+  systemctl reset-failed "$MONITOR_UNIT-*.service" >/dev/null 2>&1 || true
+  if [ -f "$FREEZE" ] && install -d -m 0755 "$STATE_DIR/freeze-history"; then
+    mv -f -- "$FREEZE" "$STATE_DIR/freeze-history/retired-$(date -u +%Y%m%dT%H%M%SZ)" || true
+  fi
 }
 
 # 回到快照会不会丢数据：库还在快照时的迁移版本，或者 rollback_to 会选只换程序（与它的判据相同）
@@ -1077,7 +1041,6 @@ cmd_rollback() {
   fi
   rollback_to "$snap" manual
   record rollback "$FROM_LABEL" "$TO_LABEL" ok
-  [ -f "$FREEZE" ] || freeze_set rolled-back "$(label_version "$FROM_LABEL")" "值班手动回滚到 $(label_version "$TO_LABEL")"
   result_write rolled-back "手动回滚到 $(label_version "$TO_LABEL")" "$FROM_LABEL"
   log "结论：成功"
 }
@@ -1118,11 +1081,6 @@ cmd_install() {
   fi
   TO_LABEL="$(env_value "$tree/deploy/release-artifact.env" PANDORA_RELEASE_VERSION)"
   TO_LABEL="${TO_LABEL:-$version}(sha256:$(sha256sum "$tree/bin/pandora" | cut -c1-12))"
-  # 冻结时只挡比现在新的版本：回到旧版（回滚）、重装现在这一版（把服务起回来）照做
-  local cur_v to_v
-  cur_v="$(label_version "$FROM_LABEL")"; to_v="$(label_version "$TO_LABEL")"
-  if [ "$cur_v" != "$to_v" ] && [ "$(printf '%s\n%s\n' "$cur_v" "$to_v" | sort -V | tail -n 1)" = "$to_v" ]; then freeze_gate; fi
-
   # 迁移线：库里号不大于这一版最高号的已执行迁移，这一版程序都得认识；比它高的要先退掉（见头注释）
   db="$(db_version)" || die "读不出库里的迁移版本（数据库连不上？）"
   read -r new_max new_applied < <(binary_migrations "$tree/bin/pandora") || die "这一版程序读不出迁移状态"
@@ -1237,7 +1195,6 @@ cmd_install() {
   fi
   record install "$FROM_LABEL" "$TO_LABEL" ok
   log "install 完成：$(current_label)，迁移 $(db_version || echo '?')"
-  freeze_archive
   journal_clear
   refresh_receipt "$tree"
   result_write ok "install 完成，就绪后两次启动检查通过${RECEIPT_NOTE:-}"
@@ -1270,7 +1227,7 @@ install_rollback() {
     start_services || true
     record auto-rollback "$TO_LABEL" "$FROM_LABEL" "failed: stop services; nothing rolled back"
     log "回滚前停服务失败（journalctl -u pandora-serve -u pandora-worker），没有退迁移、没有换程序，已把服务重新起来" >&2
-    recovered_or_frozen "$why；回滚前停服务失败，没有退迁移、没有换程序"
+    recovered_or_operator "$why；回滚前停服务失败，没有退迁移、没有换程序"
   fi
   db="$(db_version)" || { start_services || true; wait_ready || true; die "读不出库里的迁移版本；已尝试把服务重新起来（$(healthy_now && echo 健康 || echo 仍不可用)）"; }
   gift_safe "$db" "$prev/bin/pandora" "$recovery" || gift_freeze
@@ -1291,19 +1248,17 @@ install_rollback() {
   watch_window || die "回滚后启动检查里不健康：$WATCH_WHY"
   autostart_on; journal_clear
   record auto-rollback "$TO_LABEL" "$FROM_LABEL" ok
-  freeze_set rolled-back "$(label_version "$TO_LABEL")" "$why；已自动回到 $(label_version "$FROM_LABEL")"
   result_write rolled-back "$why"
   log "已回到 install 之前的版本：$(current_label)，迁移 $(db_version || echo '?')"
   log "结论：已自动回滚"
   exit 2
 }
 
-# 回不去时把服务起回来之后：等 readyz 判真的恢复了没有，都冻结、交运维（退出码 3）
-recovered_or_frozen() { # <原因>
+# 回不去时把服务起回来之后：等 readyz 判真的恢复了没有，都交运维（退出码 3）
+recovered_or_operator() { # <原因>
   local state
   if wait_ready; then state="现在装着的程序已重新起来、健康"; else state="已尝试起服务，仍不可用"; fi
   autostart_on
-  freeze_set rollback-failed "$(label_version "${TO_LABEL:-}")" "$1；$state"
   journal_clear
   result_write operator "$1；$state"
   log "$state"
@@ -1323,10 +1278,10 @@ reinstall_target() {
     start_services || true
     record auto-rollback "$TO_LABEL" "$FROM_LABEL" "failed: $2; reinstall target failed ($rc)"
     log "这一版的 install.sh 再跑也失败了（退出码 $rc，输出见上）：已尽量把服务起起来，程序与单元可能不是同一版，按 RUNBOOK 第 21 章处理" >&2
-    recovered_or_frozen "$2；这一版的 install.sh 再跑也失败了，程序与单元可能不是同一版"
+    recovered_or_operator "$2；这一版的 install.sh 再跑也失败了，程序与单元可能不是同一版"
   fi
   record auto-rollback "$TO_LABEL" "$FROM_LABEL" "failed: $2; target reinstalled"
-  recovered_or_frozen "$2；把这一版重新装上了"
+  recovered_or_operator "$2；把这一版重新装上了"
 }
 
 # 续做（pandora-upgrade-resume.service：开机时在两个服务之前跑，升级单元失败时由 deploy.sh 起的单元的 OnFailure 跑）：
@@ -1377,14 +1332,14 @@ cmd_resume() {
       if [ -n "$snap" ] && [ -f "$snap/snapshot.env" ] && rollback_keeps_data "$snap"; then
         resume_rollback "$snap" "升级中断，新版起不来"
       fi
-      recovered_or_frozen "升级中断，新版起过（不退迁移）" ;;
+      recovered_or_operator "升级中断，新版起过（不退迁移）" ;;
     swap | rollback)
       [ -n "$snap" ] && [ -f "$snap/snapshot.env" ] \
         || restart_current "续做记录里的快照 ${snap:-（空）} 不在，回不到 ${FROM_LABEL:-上一版}"
       resume_rollback "$snap" "升级中断（$step）" "$([ "$rb" = swap ] && echo swap)" ;;
     install-check)
       start_services || true
-      recovered_or_frozen '安装预检中断，尚未更换程序或迁移' ;;
+      recovered_or_operator '安装预检中断，尚未更换程序或迁移' ;;
     install)
       # 停在跑某一版的 install.sh：起新版之前（live 空，只有确认过的先退迁移那一步）回到上一版；之后把这一版装完、不退迁移
       # 两份包都要与 install 开始时记下的一致：被换掉的包没经过礼品卡核对，不装
@@ -1418,7 +1373,6 @@ resume_rollback() { # <快照> <原因> [swap]
   ACTION=auto-rollback
   rollback_to "$1" auto "${3:-}"
   record auto-rollback "$TO_LABEL" "$FROM_LABEL" "ok (resumed)"
-  freeze_set rolled-back "$TO_LABEL" "$2，续做回到了 $FROM_LABEL"
   result_write rolled-back "$2，续做回到了 $FROM_LABEL"
   log "结论：已自动回滚"; exit 2
 }
@@ -1454,10 +1408,6 @@ cmd_status() {
       printf '  %s  %s  迁移 %s  %s\n' "$s" "$(env_value "$SNAP_ROOT/$s/snapshot.env" FROM)" "$(env_value "$SNAP_ROOT/$s/snapshot.env" DB_VERSION)" "$rec"
     done
   fi
-  if [ -f "$FREEZE" ]; then
-    printf '冻结：%s %s（%s，%s）号 %s\n' "$(env_value "$FREEZE" kind)" "$(env_value "$FREEZE" version)" \
-      "$(env_value "$FREEZE" reason)" "$(env_value "$FREEZE" at)" "$(env_value "$FREEZE" id)"
-  else printf '冻结：没有\n'; fi
   [ ! -f "$JOURNAL" ] || printf '续做记录：有（%s 停在 %s，续做单元会接着做）\n' "$(env_value "$JOURNAL" action)" "$(env_value "$JOURNAL" step)"
   [ ! -f "$RESULT" ] || printf '最近一次结果：%s %s %s → %s %s（%s）\n' "$(env_value "$RESULT" unit)" "$(env_value "$RESULT" action)" \
     "$(env_value "$RESULT" from)" "$(env_value "$RESULT" to)" "$(env_value "$RESULT" result)" "$(env_value "$RESULT" reason)"

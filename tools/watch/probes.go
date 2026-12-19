@@ -204,7 +204,6 @@ type beat struct {
 	Round      string    `json:"round,omitempty"`       // 24 小时内收轮（升完）的节点端版本；没有时空
 	Progress   string    `json:"progress,omitempty"`    // 轮次进度：版本,第几步,绿灯分钟,下一步 epoch 秒；没有轮次时空
 	Upgrade    string    `json:"upgrade,omitempty"`     // 24 小时内面板升级或回滚的结果：单元名,版本,结局；没有时空
-	Freeze     string    `json:"freeze,omitempty"`      // 面板发布冻结：种类,版本,冻结号；没冻结时空
 	Digest     string    `json:"digest,omitempty"`      // alert 时这一轮问题集合的摘要（12 位十六进制，不含原文）；旧版巡检不带
 }
 

@@ -100,9 +100,9 @@ make_tree "$T/v2" v2.0.0 5 BROKEN DOWNGUARD=5
 touch "$T/guard"
 rc=0; run PANDORA_UPGRADE_TREE="$T/v2" bash "$UP" upgrade || rc=$?
 echo "G 实际：$(state "$rc")"
-# 新版本身起不来：重新起来也不健康，「执行了启动命令」不算恢复，记失败、冻结 rollback-failed（旧版也回不去）
-check G '自动回滚退不动迁移时不留着停服：服务起着；新版重新起来也不健康，不算恢复，退出码 1、冻结 rollback-failed' \
-  test "$rc/$([ -f "$T/running" ] && echo up)/$(sed -n 's/^kind=//p' "$SB/var/lib/pandora-upgrade/freeze")" = 1/up/rollback-failed
+# 新版本身起不来：重新起来也不健康，「执行了启动命令」不算恢复，结果记失败（旧版也回不去）、不留冻结记录
+check G '自动回滚退不动迁移时不留着停服：服务起着；新版重新起来也不健康，不算恢复，退出码 1、结果 failed、不冻结' \
+  test "$rc/$([ -f "$T/running" ] && echo up)/$(sed -n 's/^result=//p' "$SB/var/lib/pandora-upgrade/result")/$([ -e "$SB/var/lib/pandora-upgrade/freeze" ] && echo frozen)" = 1/up/failed/
 
 # I：install 装完不健康，回滚时停服务失败（一个服务还在跑）：不退迁移、不跑上一版的 install.sh，服务起着，退出码 3
 reset_install
@@ -164,8 +164,8 @@ kill_upgrade_when 'grep -qx "step=swap" "$st/journal" 2>/dev/null && [ "$(db_top
 echo "K 被杀时：$(state -)；续做记录 $(sed -n 's/^step=//p' "$st/journal" 2>/dev/null)"
 rc=0; run bash "$UP" resume || rc=$?
 echo "K 实际：$(state "$rc")"
-check K '中途被杀后 resume 回到 v1（退掉已跑的 4）、服务在跑、续做记录删掉、冻结 rolled-back、恢复开机自启' \
-  test "$rc/$(bin_max)/$(db_top)/$([ -f "$T/running" ] && echo up)/$([ -f "$st/journal" ] && echo j)/$(sed -n 's/^kind=//p' "$st/freeze")/$(grep -c '^enable --quiet' "$T/ops.log")" \
+check K '中途被杀后 resume 回到 v1（退掉已跑的 4）、服务在跑、续做记录删掉、结果 rolled-back、恢复开机自启' \
+  test "$rc/$(bin_max)/$(db_top)/$([ -f "$T/running" ] && echo up)/$([ -f "$st/journal" ] && echo j)/$(sed -n 's/^result=//p' "$st/result")/$(grep -c '^enable --quiet' "$T/ops.log")" \
   = 2/3/3/up//rolled-back/1
 # 自动回滚的结局也按原部署单元与 upgrade 记，面板机拉取任务（run.sh reconcile）按「单元、upgrade、目标版本」找到它
 check K '续做回滚的结局记在原部署单元名下（upgrade/rolled-back），results.log 按单元与目标版本找得到' \
@@ -182,8 +182,8 @@ kill_upgrade_when 'grep -qx "step=started" "$st/journal" 2>/dev/null' PANDORA_UP
 rm -f "$T/running"   # 断电：服务也没了
 rc=0; run bash "$UP" resume || rc=$?
 echo "L 实际：$(state "$rc")"
-check L '启动检查期被杀：resume 不退迁移、新版起着、过了启动检查记成功、不冻结、退出码 0' \
-  test "$rc/$(bin_max)/$(db_top)/$([ -f "$T/running" ] && echo up)/$([ -f "$st/freeze" ] && echo frozen)/$(sed -n 's/^result=//p' "$st/result")" = 0/5/5/up//ok
+check L '启动检查期被杀：resume 不退迁移、新版起着、过了启动检查记成功、退出码 0' \
+  test "$rc/$(bin_max)/$(db_top)/$([ -f "$T/running" ] && echo up)/$(sed -n 's/^result=//p' "$st/result")" = 0/5/5/up/ok
 # 结果按原部署单元与 upgrade 记：面板机的拉取任务（run.sh reconcile）与签名回执按单元名、动作找它
 check L '续做的成功结果记在原部署单元名下（action=upgrade）' \
   test "$(sed -n 's/^result=//p;s/^action=//p' "$st/results/pandora-upgrade-L" 2>/dev/null | paste -sd/)" = upgrade/ok
@@ -214,8 +214,8 @@ reset
 make_tree "$T/v2" v2.0.0 5 WORKERBAD
 rc=0; upgrade_to "$T/v2" || rc=$?
 echo "Q 实际：$(state "$rc")"
-check Q 'serve 服务过、worker 不健康：不退迁移、新版留着、冻结 rollback-failed、退出码 3' \
-  test "$rc/$(bin_max)/$(db_top)/$(grep -c 'migrate down' "$T/out")/$(sed -n 's/^kind=//p' "$st/freeze")" = 3/5/5/0/rollback-failed
+check Q 'serve 服务过、worker 不健康：不退迁移、新版留着、结果 operator、退出码 3' \
+  test "$rc/$(bin_max)/$(db_top)/$(grep -c 'migrate down' "$T/out")/$(sed -n 's/^result=//p' "$st/result")" = 3/5/5/0/operator
 
 # R：上次只换程序回滚过（v1 的程序跑在迁移 5 的库上，5 早就接收过写入），再 install 新版失败：自动回滚不能退到 v1 的 3
 reset
@@ -224,7 +224,7 @@ upgrade_to "$T/v2" || true
 run PANDORA_UPGRADE_EXPECT_FROM=v2.0.0 bash "$UP" rollback "$(ls -1 "$st/snapshots" | sort | tail -n 1)" || true
 [ "$(bin_max)/$(db_top)" = 3/5 ] || echo "R 前提不对：$(state -)"
 make_tree "$T/v3" v3.0.0 6 UNIT2 FAILAT=6; realistic_install "$T/v3"
-rc=0; install_to "$T/v3" PANDORA_UPGRADE_UNFREEZE="$(freeze_id)" || rc=$?
+rc=0; install_to "$T/v3" || rc=$?
 echo "R 实际：$(state "$rc")"
 check R 'install 失败回滚：库不低于这次 install 之前的 5、没有退到 3、服务在跑、退出码 3' \
   test "$rc/$(db_top)/$(grep -c 'migrate down --to 3' "$T/out")/$([ -f "$T/running" ] && echo up)" = 3/5/0/up
@@ -252,8 +252,8 @@ check T '有续做记录时 upgrade 拒绝（忙）、什么都不动、续做�
 rm -f "$T/running"
 rc=0; run bash "$UP" resume || rc=$?
 echo "T 实际：$(state "$rc")"
-check T '快照不在：resume 用装着的程序起回来、冻结 rollback-failed、删续做记录、退出码 3' \
-  test "$rc/$([ -f "$T/running" ] && echo up)/$(sed -n 's/^kind=//p' "$st/freeze")/$([ -f "$st/journal" ] && echo j)" = 3/up/rollback-failed/
+check T '快照不在：resume 用装着的程序起回来、结果 operator、删续做记录、退出码 3' \
+  test "$rc/$([ -f "$T/running" ] && echo up)/$(sed -n 's/^result=//p' "$st/result")/$([ -f "$st/journal" ] && echo j)" = 3/up/operator/
 
 # 已经开卡：库与快照版本相同也不能光凭版本放行。故意让快照记录的库比程序新。
 reset
@@ -334,9 +334,9 @@ make_bin "$T/v3/bin/pandora" 233 EVIL
 : >"$T/order.log"
 rc=0; run bash "$UP" resume || rc=$?
 echo "礼品卡 install 续做（包被换）实际：$(state "$rc")"
-check 礼品卡 'install 续做时包被换掉：拒绝（不跑它的 install.sh，冻结）' \
-  test "$([ "$rc" != 0 ] && echo refused)/$(grep -c '^install ' "$T/order.log")/$(grep -c EVIL "$SB/opt/pandora/bin/pandora")/$(sed -n 's/^kind=//p' "$st/freeze")" \
-  = refused/0/0/rollback-failed
+check 礼品卡 'install 续做时包被换掉：拒绝（不跑它的 install.sh，结果 failed）' \
+  test "$([ "$rc" != 0 ] && echo refused)/$(grep -c '^install ' "$T/order.log")/$(grep -c EVIL "$SB/opt/pandora/bin/pandora")/$(sed -n 's/^result=//p' "$st/result")" \
+  = refused/0/0/failed
 gift_install_killed
 rc=0; run bash "$UP" resume || rc=$?
 echo "礼品卡 install 续做（包没动）实际：$(state "$rc")"

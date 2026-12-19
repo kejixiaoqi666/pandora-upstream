@@ -20,7 +20,7 @@ import (
 // 心跳接收端：单独一个公开应用（私有应用收不到生产机发来的请求）。只认 /hb/<令牌>：
 //   POST status=ok|alert&problems=<条数>  记下这一次（生产 healthcheck.sh 每轮发）；可选 maint=<变更种类>（变更标记没到期时）、
 //        gate=ok|hold|bad 与 gate_server=<服务器 id,…>、gate_count=<总台数>（节点轮次进行中时）、errs=<报错标签,…>（有新出现或变多的报错时），
-//        upgrade=<单元名>,<版本>,<结局>（24 小时内的面板升级结果）、freeze=<种类>,<版本>,<冻结号>（面板发布冻结中）、
+//        upgrade=<单元名>,<版本>,<结局>（24 小时内的面板升级结果；还没升级的面板机另带的 freeze= 不看，冻结 2026-12-19 撤掉）、
 //        digest=<12 位十六进制>（alert 时问题集合的摘要，不含原文），
 //        见 panel/deploy/healthcheck.sh
 //   GET                                   回最后一次（监控应用每分钟读；从没收到过回 {"received_at":"0001-…"}）
@@ -40,9 +40,8 @@ var (
 	beatRound = regexp.MustCompile(`^(v[0-9A-Za-z._-]{1,40})?$`)
 	// progress 是轮次进度：<节点端版本>,<第几步>,<这一步绿了几分钟>,<下一步到点的 epoch 秒，可空>
 	beatProgress = regexp.MustCompile(`^(v[0-9A-Za-z._-]{1,40},[0-4],[0-9]{1,5},[0-9]{0,11})?$`)
-	// upgrade 是 24 小时内面板升级或回滚的结果：<单元名>,<版本>,<结局>；freeze 是发布冻结：<种类>,<版本>,<冻结号>（与 healthcheck.sh 同形）
+	// upgrade 是 24 小时内面板升级或回滚的结果：<单元名>,<版本>,<结局>（与 healthcheck.sh 同形）
 	beatUpgrade = regexp.MustCompile(`^([A-Za-z0-9-]{1,60},[0-9A-Za-z._-]{1,40},[a-z-]{1,20})?$`)
-	beatFreeze  = regexp.MustCompile(`^([a-z-]{1,20},[0-9A-Za-z._-]{1,40},[A-Za-z0-9-]{1,60})?$`)
 	beatDigest  = regexp.MustCompile(`^([0-9a-f]{12})?$`)
 )
 
@@ -98,12 +97,12 @@ func (s *hbServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		n, err := strconv.Atoi(r.PostForm.Get("problems"))
 		maint, gate, gateServer := r.PostForm.Get("maint"), r.PostForm.Get("gate"), r.PostForm.Get("gate_server")
 		errs, round, progress := r.PostForm.Get("errs"), r.PostForm.Get("round"), r.PostForm.Get("progress")
-		upgrade, freeze, gateCount := r.PostForm.Get("upgrade"), r.PostForm.Get("freeze"), r.PostForm.Get("gate_count")
+		upgrade, gateCount := r.PostForm.Get("upgrade"), r.PostForm.Get("gate_count")
 		digest := r.PostForm.Get("digest")
 		if (status != "ok" && status != "alert") || err != nil || n < 0 || n > 10000 ||
 			!beatWord.MatchString(maint) || (gate != "" && gate != "ok" && gate != "hold" && gate != "bad") || !beatIDs.MatchString(gateServer) || len(gateServer) > 4000 || !beatCount.MatchString(gateCount) ||
 			!beatErrs.MatchString(errs) || !beatRound.MatchString(round) || !beatProgress.MatchString(progress) ||
-			!beatUpgrade.MatchString(upgrade) || !beatFreeze.MatchString(freeze) || !beatDigest.MatchString(digest) {
+			!beatUpgrade.MatchString(upgrade) || !beatDigest.MatchString(digest) {
 			http.Error(w, "bad heartbeat", http.StatusBadRequest)
 			return
 		}
@@ -116,7 +115,7 @@ func (s *hbServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.last = beat{ReceivedAt: s.now().UTC(), Status: status, Problems: n, Maint: maint, Gate: gate, GateServer: gateServer, GateCount: gc, Errs: errs, Round: round, Progress: progress,
 			Rechecking: gate == "hold" && gateServer != "" && !strings.Contains(gateServer, ",") && gc <= 1 && r.PostForm.Get("gate_recheck") == "1",
 			GateOnly:   (gate == "hold" || gate == "bad") && n == 1 && r.PostForm.Get("gate_only") == "1",
-			Upgrade:    upgrade, Freeze: freeze, Digest: digest}
+			Upgrade:    upgrade, Digest: digest}
 		if samples := r.PostForm.Get("samples"); len(samples) <= 1680 && sampleList.MatchString(samples) {
 			s.last.Samples = samples
 		}

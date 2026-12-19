@@ -154,16 +154,20 @@ GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' git tag -f -a v6 -m v6 v6 >/dev/null; 
 echo v6 >"$W/last-release"
 handoff 含没修的失败版 12:00 3 '不交'
 [ -n "$(git ls-remote --tags origin prod-failed/v6)" ] || { echo "FAIL handoff：没打 prod-failed/v6"; FAILED=1; }
-# 发布冻结：面板机报 v4 出事、打了 freeze/v4-<冻结号>，v7 含 v4：不交；有了同一冻结号的 unfreeze/v4-<冻结号> 才不再因冻结拦下
+# 发布冻结 2026-12-19 撤掉：远端留着的旧 freeze/ 标签（没有 unfreeze/）不再拦交接，出事的版本只由 prod-failed/ 挡
 echo v7 >"$W/last-release"
 git tag -a freeze/v4-id1 -m paused v4; git push -q origin freeze/v4-id1
-handoff 冻结着不交 12:00 3 '发布冻结：v4'
-[ -z "$(git ls-remote --tags origin prod-start/v7)" ] || { echo "FAIL handoff 冻结着：打了 prod-start/v7"; FAILED=1; }
-git tag -a unfreeze/v4-id1 -m 'misjudge 测试
-
-freeze-id=id1' v4; git push -q origin unfreeze/v4-id1
 rc=0; PANDORA_RELEASE_BJ_TIME=12:00 HANDOFF_BY='auto-release test' bash "$RS" handoff >"$W/h.out" 2>&1 || rc=$?
-if grep -q '发布冻结' "$W/h.out"; then echo "FAIL handoff 解冻后仍拦：$(tail -n 1 "$W/h.out")"; FAILED=1; else echo "PASS handoff 解冻后不再因冻结拦下"; fi
+if grep -q '发布冻结' "$W/h.out"; then echo "FAIL handoff 旧 freeze/ 标签仍拦：$(tail -n 1 "$W/h.out")"; FAILED=1; else echo "PASS handoff 旧 freeze/ 标签不再拦"; fi
+# 冻结撤掉后只靠 prod-failed/ 挡：v5 失败之后最近的结果标签是别的版本的 prod/（v3），失败前出的、含 v5 的 v7
+# 照样不能认领、不交（只看最近一个结果标签会漏，12-19 审查）
+for t in prod-failed/v6 prod-failed/v7; do git push -q origin ":refs/tags/$t" 2>/dev/null || true; git tag -d "$t" >/dev/null 2>&1 || true; done
+GIT_COMMITTER_DATE=2099-01-01T00:00:00Z git tag -f -a prod-failed/v5 -m rollback v5 >/dev/null
+GIT_COMMITTER_DATE=2099-06-01T00:00:00Z git tag -f -a prod/v3 -m ok v3 >/dev/null
+git push -q -f origin prod-failed/v5 prod/v3
+rc=0; bash "$RS" claim v7 T-00000000-0000-0000-0000-00000000000e >"$W/c.out" 2>&1 || rc=$?
+if [ "$rc" = 3 ] && grep -q '不认领' "$W/c.out"; then echo "PASS claim 含没修的失败版不认领"; else echo "FAIL claim 含没修的失败版：$rc $(tail -n 1 "$W/c.out")"; FAILED=1; fi
+handoff 最近结果不是失败也挡 12:00 3 '不交'
 # 收拾：删掉这几个用例打的 prod* 标签
 for t in $(git ls-remote --tags origin 'prod*' 'freeze/*' 'unfreeze/*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
 git tag -l 'prod*' 'freeze/*' 'unfreeze/*' | xargs -r git tag -d >/dev/null
@@ -265,7 +269,7 @@ printf '%s\n' unit=pandora-upgrade-20261214T123456Z action=upgrade from=v6 to=v7
   claim 持锁中 4 '未确认' v7 T-00000000-0000-0000-0000-00000000000b --takeover
   [[ $FAILED == 0 ]]
 ) 8>"$HOST/run/pandora-upgrade.lock"
-for flag in "$HOST/active" "$state/journal" "$state/freeze" "$state/change-in-progress"; do
+for flag in "$HOST/active" "$state/journal" "$state/change-in-progress"; do
   touch "$flag"
   claim "拒绝接手 $flag" 4 '未确认' v7 T-00000000-0000-0000-0000-00000000000b --takeover
   rm "$flag"
@@ -292,27 +296,6 @@ claim 刚接手的不再接手 4 'T-00000000-0000-0000-0000-00000000000b' v7 T-0
 git tag prod/v7 v7; git push -q origin prod/v7
 claim 已有结果 3 '已有结果标签 prod' v7 T-00000000-0000-0000-0000-00000000000c
 claim 已有结果也不接手 3 '已有结果标签 prod/v7' v7 T-00000000-0000-0000-0000-00000000000d --takeover
-# frozen：v4 冻结，v7 含它就被挡、不认领；unfreeze 写 fix <提交>，含那个提交的才放行；misjudge 全放行
-GIT_COMMITTER_DATE="$(date -d '-2 hours' -Iseconds)" git tag -a freeze/v4-id1 -m paused v4; git push -q origin freeze/v4-id1
-fz() { local rc=0; bash "$RS" frozen "$2" >"$W/f.out" 2>&1 || rc=$?; [ "$rc" = "$3" ] && echo "PASS frozen $1" || { echo "FAIL frozen $1：期望 $3 实际 $rc $(tail -n 1 "$W/f.out")"; FAILED=1; }; }
-fz 含冻结版被挡 v6 0
-fz 冻结版之前的不挡 v3 3
-claim 冻结着不认领 3 '发布冻结：v4' v6 T-00000000-0000-0000-0000-00000000000e
-git tag -a unfreeze/v4-id1 -m "fix $(git rev-parse v6)
-
-freeze-id=id1" v4; git push -q origin unfreeze/v4-id1
-fz 含修复提交的放行 v6 3
-fz 冻结版本身还挡着 v4 0
-# 解冻后同一版再冻（新冻结号 id2）：旧证据 unfreeze/v4-id1 放不行，补上 id2 的证据才放行；正文冻结号对不上的不算
-git tag -a freeze/v4-id2 -m rollback-failed v4; git push -q origin freeze/v4-id2
-fz 再冻后旧证据不放行 v6 0
-git tag -a unfreeze/v4-id2 -m 'misjudge 健康闸误报' v4; git push -q origin unfreeze/v4-id2
-fz 证据正文没有冻结号不算 v6 0
-git tag -d unfreeze/v4-id2 >/dev/null; git push -q origin :refs/tags/unfreeze/v4-id2
-git tag -a unfreeze/v4-id2 -m 'misjudge 健康闸误报
-
-freeze-id=id2' v4; git push -q origin unfreeze/v4-id2
-fz 误报全放行 v4 3
 for t in $(git ls-remote --tags origin 'prod*' 'freeze/*' 'unfreeze/*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
 git tag -l 'prod*' 'freeze/*' 'unfreeze/*' | xargs -r git tag -d >/dev/null
 # threads：只列区间里的提交带的线程，去重，不带区间外的（v2 之前那个）

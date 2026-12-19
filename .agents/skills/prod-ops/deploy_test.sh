@@ -156,7 +156,7 @@ tick
 scen '1|[t] 结论：忙' 'END|1'
 run 4 'h upgrade 忙' upgrade v6
 run 64 'h wait 单元名不合规' wait 'pandora-upgrade-x;rm'
-# o 冻结中拒绝 11；judge、fault 2026-12-19 撤掉（用法错 64）；结果记录不是这个单元的（别的升级写的）不认，记失败
+# o 2026-12-19 之前的单元留下的「冻结中」照旧读成 11；judge、fault 2026-12-19 撤掉（用法错 64）；结果记录不是这个单元的（别的升级写的）不认，记失败
 tick; scen '1|[t] 结论：冻结中' 'END|1'
 run 11 'o 冻结中：拒绝' upgrade v10
 run 64 'o fault 已撤' fault v10 '登录全挂 500'
