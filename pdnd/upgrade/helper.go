@@ -155,6 +155,7 @@ func (h *Helper) log() *slog.Logger {
 }
 
 func (h *Helper) prevPath() string { return h.binPath() + ".prev" }
+func (h *Helper) keepPath() string { return h.prevPath() + ".keep" }
 func (h *Helper) newPath() string  { return h.binPath() + ".new" }
 
 func (h *Helper) workApplyingPath() string {
@@ -312,6 +313,12 @@ func (h *Helper) install(ctx context.Context, state *os.Root, req Request, art A
 	if err != nil {
 		h.finish(state, nil, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonApplyFailed, Detail: "读不到现有二进制"})
 		return nil
+	}
+	// 更早的 .prev 先留一个硬链接：这次没装成、装回旧版后 finish 把它放回去（restorePrev）。
+	// 留不下只少一份退回副本，不挡升级。
+	_ = os.Remove(h.keepPath())
+	if err := os.Link(h.prevPath(), h.keepPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		h.log().Warn("保留上一版副本失败，这次没装成时不放回", "job_id", req.JobID, "err", err)
 	}
 	if err := copyFileSync(h.binPath(), h.prevPath(), 0o755); err != nil {
 		h.finish(state, nil, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonApplyFailed, Detail: err.Error()})
@@ -505,6 +512,11 @@ func (h *Helper) finish(state *os.Root, rec *workRecord, res *Result) {
 		}
 		h.log().Warn("升级未成功结束", "job_id", res.JobID, "phase", res.Phase, "reason", res.ReasonCode)
 	}
+	if res != nil && rec != nil && !rec.Revert {
+		if cur, err := sha256File(h.binPath()); err == nil && cur == rec.PrevSHA256 {
+			h.restorePrev(cur)
+		}
+	}
 	if state != nil {
 		_ = removeState(state, FileApplying)
 		_ = removeState(state, FileHealthy)
@@ -515,7 +527,21 @@ func (h *Helper) finish(state *os.Root, rec *workRecord, res *Result) {
 	}
 	_ = os.Remove(h.workApplyingPath())
 	// 提前结束的路径可能留下半截的 .new / .tmp；.prev 留着给下次回退
-	for _, p := range []string{h.newPath(), h.newPath() + ".tmp", h.prevPath() + ".tmp"} {
+	for _, p := range []string{h.newPath(), h.newPath() + ".tmp", h.prevPath() + ".tmp", h.keepPath()} {
 		_ = os.Remove(p)
+	}
+}
+
+// restorePrev：普通升级没装成、二进制已是换装前那一版时，把换装前的 .prev 放回去（摘要与修改时间不变，
+// 退回窗口不被续期）；原来没有 .prev 的，删掉换装时拷的那份。否则 .prev 与现装相同，节点自检报 invalid，
+// 面板判 backup_invalid，挡住下一次升级。
+func (h *Helper) restorePrev(cur string) {
+	if err := renameSync(h.keepPath(), h.prevPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		h.log().Warn("放回上一版副本失败", "err", err)
+	}
+	if sum, err := sha256File(h.prevPath()); err == nil && sum == cur {
+		if err := os.Remove(h.prevPath()); err != nil {
+			h.log().Warn("删掉与现装相同的 .prev 失败", "err", err)
+		}
 	}
 }

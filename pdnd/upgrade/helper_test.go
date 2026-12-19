@@ -570,3 +570,69 @@ func TestHelper_MarkerWriteFailsRollsBackWithoutRestart(t *testing.T) {
 	}
 	e.assertWorkEmpty()
 }
+
+// reloadService 走热交接：Reload 返回 err（模拟 systemctl reload 退出 1），Restart 仍记在 fakeService 上。
+type reloadService struct {
+	*fakeService
+	err error
+}
+
+func (r reloadService) Reload(context.Context, string) (bool, error) { return true, r.err }
+
+// 交接失败或确认超时装回旧版后，这台机器要马上能再升：节点自检不能把 .prev 报成 invalid
+// （面板 preflightView 见 invalid 就判 backup_invalid 挡住下一次）。更早的 .prev 原样放回（摘要与修改时间都不变，
+// 退回窗口不被续期）；原来没有 .prev 的，回退后也不留一份与现装相同的副本。
+func TestHelper_RollbackKeepsMachineUpgradeable(t *testing.T) {
+	const older = "older-binary"
+	olderAt := time.Now().Add(-10 * time.Hour).Truncate(time.Second)
+	for _, tc := range []struct {
+		name      string
+		reloadErr error
+		prior     bool
+		phase     string
+	}{
+		{"交接失败/有更早副本", errors.New("systemctl reload: exit status 1"), true, PhaseFailed},
+		{"交接失败/首次升级", errors.New("systemctl reload: exit status 1"), false, PhaseFailed},
+		{"确认超时/有更早副本", nil, true, PhaseRolledBack},
+		{"确认超时/首次升级", nil, false, PhaseRolledBack},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newHelperEnv(t)
+			e.helper.Service = reloadService{fakeService: e.fake, err: tc.reloadErr}
+			prev := e.bin + ".prev"
+			if tc.prior {
+				if err := os.WriteFile(prev, []byte(older), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(prev, olderAt, olderAt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.stage()
+			if err := e.helper.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			e.assertBinWant(helperOldBin)
+			if res, err := e.readResult(); err != nil || res.Phase != tc.phase {
+				t.Fatalf("result %+v %v", res, err)
+			}
+			a := &Agent{Dir: e.upgradeDir(), BinPath: e.bin, BinarySHA256: sha256HexOf(helperOldBin)}
+			p := readPreflight(t, a)
+			if !tc.prior {
+				if p.Backup != "missing" {
+					t.Fatalf("没有更早副本时回退后应报 missing，得到 %+v", p)
+				}
+				return
+			}
+			if p.Backup != "present" || p.PreviousSHA256 != sha256HexOf(older) {
+				t.Fatalf("回退后应放回更早的副本，得到 %+v", p)
+			}
+			if fi, err := os.Stat(prev); err != nil || !fi.ModTime().Equal(olderAt) {
+				t.Fatalf(".prev 修改时间被改动：%v %v", fi, err)
+			}
+			if _, err := os.Lstat(prev + ".keep"); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf(".prev.keep 应已清掉：%v", err)
+			}
+		})
+	}
+}

@@ -105,6 +105,13 @@ func TestHelperResume_InstallingStillOld(t *testing.T) {
 		JobID: e.jobID, TargetSHA256: e.newSHA, PrevSHA256: prevSHA,
 		ConfirmWithinSec: 180, StartedAt: e.now.Unix(), Stage: stageInstalling,
 	})
+	// 打断在 .prev 已拷成现装之后：换装前的那份只剩 .prev.keep，结束时要放回去
+	if err := copyFileSync(e.bin, e.bin+".prev", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.bin+".prev.keep", []byte("older-binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.helper.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +122,9 @@ func TestHelperResume_InstallingStillOld(t *testing.T) {
 	res, _ := e.readResult()
 	if res == nil || res.ReasonCode != ReasonApplyFailed {
 		t.Fatalf("result %+v", res)
+	}
+	if b, err := os.ReadFile(e.bin + ".prev"); err != nil || string(b) != "older-binary" {
+		t.Fatalf(".prev %q %v，应放回换装前那份", b, err)
 	}
 	e.assertWorkEmpty()
 }
