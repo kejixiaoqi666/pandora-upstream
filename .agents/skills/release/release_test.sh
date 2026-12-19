@@ -75,10 +75,7 @@ release v6c v5
 git checkout -q dev
 check e2 v5 v6b '迁移升级：直接升，只换程序回滚'
 check e3 v5 v6c '迁移升级：不上线（00007_f.sql'
-# 面板不分白天夜里（xiaobai 2026-12-18 定）：night 只剩给 main 上旧 release-watch.yml 的过渡入口，夜里走 install 也放行
-rc=0; got="$(PANDORA_RELEASE_BJ_TIME=23:30 bash "$RS" night v3 v4 2>&1)" || rc=$?
-if [ "$rc" = 0 ]; then echo "PASS night 过渡入口恒定放行"; else echo "FAIL night 过渡入口：$rc $got"; FAILED=1; fi
-# 夜里只剩不推顺利上线
+# 面板不分白天夜里（xiaobai 2026-12-18 定），夜里只剩不推顺利上线
 q="$(PANDORA_RELEASE_BJ_TIME=23:10 bash "$RS" quiet)"; q2="$(PANDORA_RELEASE_BJ_TIME=22:50 bash "$RS" quiet)"
 if [[ "$q" == 通知：夜里* && "$q2" == 通知：白天* ]]; then echo "PASS quiet：23:00 起不推顺利上线"; else echo "FAIL quiet：$q / $q2"; FAILED=1; fi
 # handoff：把最新的 Release 交给升级。生产 v1、最新 v3：v3 只验证过 v2，按顺序先交 v2（推 prod-start/v2）；再跑一次等它（4）

@@ -19,7 +19,6 @@
 #   release.sh predicted-base [提交]  只读。回滚兼容检查对哪个版本的程序验证（见 predicted_base），缺省 HEAD；
 #                                 还没有 prod/ 标签时什么都不打印。
 #   release.sh version <提交>     只读。origin 上指向这个提交的 v* 标签（回报版本号一律用它，不抄 plan 算出的号）；没有退出码 3。
-#   release.sh night <旧版本> <新版本>  过渡用，恒定退出码 0：只给 main 上还没换新的 release-watch.yml 调（见文件末尾 night 一段）。
 #   release.sh auto               只读。自动发版的开关开着退出码 0，关着 3（见文件末尾 auto 一段）。
 #                                 开关文件另有 RELEASE_PAUSED=1 是发版暂停：plan、ship 退出码 3，什么都不发（见 paused_check）。
 #   release.sh quiet              只读。升级有了结果要不要 notify_user（夜里顺利上线不推送，出事照推），打印一行「通知：…」。
@@ -1043,8 +1042,8 @@ delivery() {
   push_record "$tag" "$c" "$tag"
 }
 
-# night 与 quiet 不连 GitHub 也能答
-case "${1:-}" in night | quiet | production-base | production-binary-base) ;; *) init_repo ;; esac
+# quiet 不连 GitHub 也能答
+case "${1:-}" in quiet | production-base | production-binary-base) ;; *) init_repo ;; esac
 case "${1:-}" in
   production-base) production_base ;;
   production-binary-base) production_binary_base ;;
@@ -1056,10 +1055,6 @@ case "${1:-}" in
     v="$(remote_versions "$(git rev-parse --verify "$2^{commit}")")"
     [ -n "$v" ] || idle "origin 上没有指向 ${2} 的 v* 标签"
     printf '%s\n' "$v" ;;
-  night)
-    # 过渡：main 上旧的 release-watch.yml 拿它判 unclaimed，读的是 dev 上这一份。夜里不再限制（xiaobai 2026-12-18 定），
-    # 恒定放行；main 换上不调它的 release-watch.yml（下一次 ship）之后删掉这一段
-    echo "夜间：不分白天夜里，照常升" ;;
   quiet) quiet ;;
   handoff) handoff ;;
   claim)
