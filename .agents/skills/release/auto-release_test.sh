@@ -15,6 +15,14 @@ step() { yq -e ".jobs.release.steps[] | select(.name == \"$1\") | .$2" "$WORKFLO
 require() { yq -e "$1" "$WORKFLOW" >/dev/null || { echo "缺少发版条件：$1"; exit 1; }; }
 require '.on.workflow_run.workflows | contains(["Panel receipt"]) | not'
 require '.on.workflow_run.workflows | contains(["Panel candidate", "Rollback compat"])'
+# 绿灯闸等 dev 上每个 push 触发的 workflow 跑完，所以谁跑完都要重新 plan；漏了的只能等 30 分钟的时钟
+# （2026-12-19 漏了最慢的 Node upgrade drill，带节点改动的版本晚发）。
+for f in "$ROOT"/.github/workflows/*.yml; do
+  yq -e '.on.push.branches // [] | any_c(. == "dev")' "$f" >/dev/null 2>&1 || continue
+  name=$(yq '.name' "$f")
+  NAME=$name yq -e '.on.workflow_run.workflows | any_c(. == strenv(NAME))' "$WORKFLOW" >/dev/null 2>&1 ||
+    { echo "dev 的 CI「$name」跑完不会触发自动发版，加进 workflow_run.workflows"; exit 1; }
+done
 require '.on.workflow_dispatch.inputs.check.default == false'
 require '.concurrency.group == "auto-release" and .concurrency.cancel-in-progress == false'
 [[ $(yq '.jobs.receipt.if' "$WORKFLOW") == "needs.release.outputs.claimed != '' && vars.PANEL_RECEIPT == 'on'" ]]
