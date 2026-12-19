@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 外部 PR 合进 dev 与登记跟进线程一步做完（pr-intake skill「合」；xiaobai 12-12 定：外部贡献与自己开发共用一条上线跟踪，
+# 外部 PR 合进 dev，合并说明末行写跟进线程尾注（pr-intake skill「合」；xiaobai 12-12 定：外部贡献与自己开发共用一条上线跟踪，
 # 不再靠 AI 逐条写尾注、补名单）。只读 PR 的元数据、不 checkout、不跑 PR 里的任何东西。
 #
 #   pr-merge.sh merge <PR号> <头 sha H> <跟进线程> <一句话说明> <审查记录文件> [--owner-ok]
@@ -13,14 +13,14 @@
 #         - 改到权限边界或执行环境（SENSITIVE_RE：CI、钩子、skill 与规则、部署脚本、认证与权限模块、密钥）的，
 #           只有本人在线程里说了「合」才带 --owner-ok 合。
 #       然后 squash 合并（--match-head-commit），正文末行写跟进线程的 Amp-Thread-ID；
-#       合完用 release.sh track 推 track/<合并提交前 12 位>/<线程> 登记（尾注丢了也找得到），再跑一次 reconcile。
-#       登记后在 PR 上留「已合并」评论：合并提交，加上这个 PR 里作者不是 PR 作者的提交逐条短 sha 与标题。
-#       已经合过的（上次中途断了）跳过合并、照样登记与评论。最后一行 `merged <合并提交> <线程>`。
-#       退出码：0 合了、登记好、评论好；2 头不是 H、不指向 dev 或已关闭；4 必跑的 CI 不齐、没跑完或没过；5 审查记录不对、
+#       合完不再推 track/（核验登记精简，2026-12-19：跟进只认尾注；GitHub 丢了尾注时提示把合并提交发给跟进线程），
+#       在 PR 上留「已合并」评论：合并提交，加上这个 PR 里作者不是 PR 作者的提交逐条短 sha 与标题。
+#       已经合过的（上次中途断了）跳过合并、照样评论。最后再跑一次 reconcile。最后一行 `merged <合并提交> <线程>`。
+#       退出码：0 合了、评论好；2 头不是 H、不指向 dev 或已关闭；4 必跑的 CI 不齐、没跑完或没过；5 审查记录不对、
 #       或碰了敏感位置又没有 --owner-ok（2、4、5 都什么都没做）；1 出错；3 都做好了，但 reconcile 查出别的缺口。
 #   pr-merge.sh reconcile
-#       只读对账：dev 上 track 记法以来（release.sh 的 TRACK_SINCE）改了发布包、却既没有 Amp-Thread-ID 尾注也没有 track/
-#       登记的提交，每行「<提交前 12 位> <PR 号或 -> <标题>」。有缺口退出码 3，没有 0。
+#       只读对账：dev 上 track 记法以来（release.sh 的 TRACK_SINCE）改了发布包、却既没有 Amp-Thread-ID 尾注、也没有旧的
+#       track/ 登记、又不是经本脚本合的（PR 上没有「已合并」评论）的提交，每行「<提交前 12 位> <PR 号或 -> <标题>」。有缺口退出码 3，没有 0。
 #   pr-merge.sh takeover <PR号> <头 sha H> --redo
 #       由我们在 dev 上重做（xiaobai 12-19 定）：PR 还开着、头仍是 H，才留「接手（重做）」评论。
 #       退出码：0 评论好（已有就不重复）；2 PR 不开着或头不是 H；1 出错。
@@ -118,6 +118,8 @@ reconcile() {
     c="$(git rev-parse --verify "$1^{commit}")"
     (( $(git log -1 --format=%ct "$c") >= since )) || continue
     pr="$(gh api "repos/$REPO/commits/$c/pulls" --jq '.[0].number // "-"' 2>/dev/null || echo -)"
+    # 经 pr-merge.sh 合的（PR 上有它的「已合并」评论）已把合并提交交给跟进线程，尾注丢了也不算缺（2026-12-19 起不推 track/）
+    [ "$pr" = - ] || ! has_comment "$pr" merged || continue
     t="$(git log -1 --format=%s "$c")"
     echo "缺跟进线程：$1 ${pr} ${t:0:80}"; rc=3
   done < <(bash "$RS" owners "$base" origin/dev)
@@ -154,7 +156,7 @@ case "${1:-}" in
     [[ "$pr" =~ ^[0-9]+$ ]] || die "PR 号要是数字"
     [[ "$h" =~ ^[0-9a-f]{40}$ ]] || die "头 sha 要写全 40 位"
     [ -n "$t" ] || die "跟进线程要写成 T-… 或线程链接"
-    # 第二行可以是「验收：<原触发条件> → <修好后的预期>」（pr-intake skill 第 5 步），原样进合并说明与 track/ 登记
+    # 第二行可以是「验收：<原触发条件> → <修好后的预期>」（pr-intake skill 第 5 步），原样进合并说明（verify-release.sh 从提交说明读它）
     [ -n "$note" ] && [ "${#note}" -le 400 ] || die "说明要一句话，可另起一行写验收条件（共 400 字以内）"
     read -r state base head merged < <(gh pr view "$pr" -R "$REPO" --json state,baseRefName,headRefOid,mergeCommit \
       --jq '"\(.state) \(.baseRefName) \(.headRefOid) \(.mergeCommit.oid // "-")"')
@@ -181,17 +183,16 @@ case "${1:-}" in
     git fetch -q origin dev --tags
     # 两次读之间被改了指向、合进了别的分支：撤不回来，马上报（合进 main 的，release.sh ship 会因 main 不能快进而拒绝发版）
     git merge-base --is-ancestor "$merged" origin/dev \
-      || die "#$pr 的合并提交 $merged 不在 dev 上（合并时被改了指向？）：马上告诉 xiaobai，不要登记"
+      || die "#$pr 的合并提交 $merged 不在 dev 上（合并时被改了指向？）：马上告诉 xiaobai，不要接着做"
+    # 跟进只认提交尾注（核验登记精简，2026-12-19：不再推 track/）；GitHub 没照正文写尾注时跟进线程照样拿着合并提交跟到生产
     git log -1 --format='%(trailers:key=Amp-Thread-ID,valueonly)' "$merged" | grep -q "$t" \
-      || echo "pr-merge: 合并提交里没有 Amp-Thread-ID 尾注，靠 track/ 登记找跟进线程" >&2
-    bash "$RS" track "$merged" "$t" "外部 PR #$pr：$note" >/dev/null
-    [ "$(bash "$RS" owners "$merged^" "$merged" | awk '{print $2}')" = "$t" ] || die "登记后 owners 仍查不到 $t"
+      || echo "pr-merge: 合并提交里没有 Amp-Thread-ID 尾注：把合并提交 $merged 发给跟进线程 $t" >&2
     # 作者不是 PR 作者的提交（xiaobai 12-19 定：合并时只说结果）。已评论过的不再读，重跑不受接口影响
     if ! has_comment "$pr" merged; then
-      author="$(gh pr view "$pr" -R "$REPO" --json author --jq .author.login)" || die "合好、登记好，但读不到 #$pr 的作者、评论没留：重跑同一条命令"
+      author="$(gh pr view "$pr" -R "$REPO" --json author --jq .author.login)" || die "合好了，但读不到 #$pr 的作者、评论没留：重跑同一条命令"
       ours="$(gh api --paginate "repos/$REPO/pulls/$pr/commits?per_page=100" \
         --jq '.[] | [(.author.login // ""), .sha[0:12], (.commit.message | split("\n")[0] | .[0:100])] | @tsv')" \
-        || die "合好、登记好，但读不到 #$pr 的提交、评论没留：重跑同一条命令"
+        || die "合好了，但读不到 #$pr 的提交、评论没留：重跑同一条命令"
       ours="$(awk -F'\t' -v a="$author" '$1 != a { printf "- %s %s\n", $2, $3 }' <<<"$ours")"
       msg="已合进 dev，合并提交 ${merged:0:12}，会随之后的版本发布。谢谢！"
       [ -z "$ours" ] || msg+=$'\n\n'"这个 PR 里作者不是你的提交："$'\n'"$ours"

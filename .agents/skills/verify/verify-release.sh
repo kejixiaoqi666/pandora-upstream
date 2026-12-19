@@ -9,7 +9,7 @@
 #   类型 <类型…>
 #   证据 <类型>：<要拿到的证据>                          每类一行，check.sh 之外要自己看的也在这里
 #   任务 <类型> <周期> 生效后第一次 <UTC 时间>           改到的模块里的定时任务
-#   验收 <复现条件与预期>                               登记的（track/ 标签说明或提交尾注 Accept:）；缺陷修复没有时打印「验收 缺」
+#   验收 <复现条件与预期>                               提交说明里的「验收：」行、旧 track/ 标签说明或提交尾注 Accept:；缺陷修复没有时打印「验收 缺」
 #   args <check.sh 的参数>                              原样交给 check.sh
 #   not-before <UTC 时间>                               最慢的任务第一次执行完以后才能核完；之前核记 no-traffic
 # 退出码 0；1 出错；64 用法不对。VERIFY_NO_FETCH=1 不 fetch（测试用）。
@@ -135,8 +135,10 @@ for x in "${tasks[@]}"; do
   echo "任务 $ty $cs 生效后第一次 $(date -u -d "@$fr" +%FT%TZ)"
 done
 
-# 验收条件：track/ 标签说明里以「验收」开头的行（pr-merge.sh 登记），与提交尾注 Accept:
-acc="$( { git for-each-ref --format='%(contents)' "refs/tags/track/${C:0:12}/" | grep -E '^验收' | sed -E 's/^验收[:：]?[ ]*//; s/）$//'
+# 验收条件：提交说明里以「验收」开头的行（外部 PR 由 pr-merge.sh 写进合并说明）、2026-12-19 之前登记的 track/ 标签说明，
+# 与提交尾注 Accept:
+acc="$( { { git log -1 --format=%B "$C"; git for-each-ref --format='%(contents)' "refs/tags/track/${C:0:12}/"; } \
+            | grep -E '^验收' | sed -E 's/^验收[:：]?[ ]*//; s/）$//'
           git log -1 --format='%(trailers:key=Accept,valueonly)' "$C"; } | awk 'NF && !seen[$0]++')"
 if [ -n "$acc" ]; then printf '%s\n' "$acc" | sed 's/^/验收 /'
 elif [[ " ${types[*]} " == *" 缺陷修复 "* ]]; then echo "验收 缺（从提交说明与关联线程补出原触发条件和修好后的预期，再核）"; fi

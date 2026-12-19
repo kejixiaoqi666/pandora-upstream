@@ -108,27 +108,9 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 - **发版运行**：见上面「发版运行」的收尾。
 - **升级线程**在部署返回后处理结果，通知跟进线程并触发下一次发布。断线后按原单元名续接。不要等待节点收轮或业务核验。
 
-**通知改动的线程**（用户 2026-12-10 定；xiaobai 2026-12-19 精简为只在出事时通知）：顺利上线不通知，改动线程照 verify skill「合进 dev 之后」每 15 分钟自己跑 `panel-status`。升级失败、回滚了（打 `prod-failed/` 时），`bash .agents/skills/release/release.sh threads <旧基准> <那个版本>` 列出这一段提交现在的跟进线程（下面「核验结果」登记的 `track/`，没登记的看 `Amp-Thread-ID` 尾注；外部 PR 的 squash 合并合的时候就登记了，也在里面），对每个线程用 send_thread_message 发一句「<版本> 升级失败或回滚了：<原因>，请复核当前生效版本」。发版运行自己、已经归档的线程跳过（send_thread_message 报找不到或已归档就跳过，不重试）。
+**通知改动的线程**（用户 2026-12-10 定；xiaobai 2026-12-19 精简为只在出事时通知）：顺利上线不通知，改动线程照 verify skill「合进 dev 之后」每 15 分钟自己跑 `panel-status`。升级失败、回滚了（打 `prod-failed/` 时），`bash .agents/skills/release/release.sh threads <旧基准> <那个版本>` 列出这一段提交现在的跟进线程（看 `Amp-Thread-ID` 尾注，外部 PR 的合并说明里也有；2026-12-19 之前登记的 `track/` 照读），对每个线程用 send_thread_message 发一句「<版本> 升级失败或回滚了：<原因>，请复核当前生效版本」。发版运行自己、已经归档的线程跳过（send_thread_message 报找不到或已归档就跳过，不重试）。
 
-**核验结果**（xiaobai 12-12 定）：外部 PR 与自己开发共用 origin 的只追加附注标签，普通推送，不移动、不删。`release.sh track <提交> <线程> <原因>` 登记 `track/<提交前 12 位>/<线程>`，外部 PR 由 pr-intake 的 `pr-merge.sh` 登记，接手时再登记，最后登记的算数。`release.sh owners <旧> <新>` 逐个提交列跟进线程，没人跟的写 `-`。
-
-按 verify skill「合进 dev 之后」第 4 步用 `release.sh verified` 记 `checked/<提交前 12 位>/<panel|pdnd>/<生效版本>/<序号>-<结果>`。面板包改动看 `prod/` 或 `prod-guard/`，节点端改动看收轮的 `node/`，两边各记，按提交和对象取最新结果。已确认的故障只能由更晚的有效 `ok` 解除。回滚版本的记录不能抵掉重上线核验。`CHECK_V2_SINCE` 之前的提交只查面板，也认旧记录 `checked/<版本>/<线程>`。
-
-**样本接手**：收到 `unverified:sample.<编号>` 时只处理这个编号，跳过下面的 `pending` 和 `unverified`。用最新 `origin/dev` 的 `release.sh samples <编号>` 查五列，退出 3 表示已失效，直接停，其他查询错误按核验程序出错处理。按「核验接手」第 2–4 步通知当前跟进线程或接手，带完整五列，请接收方动手前重查编号和负责人。只读核验实际生效版本，不能凭这条通知记 `ok`。探测站看到同一等待项且仍有样本时，至少隔两小时再通知。
-
-**异步接手（xiaobai 12-13 定）**：收到其他 `verify` 先用最新 `origin/dev` 的 `release.sh pending` 查显式 `follow` 的新任务（无项退出 3，查询失败按核验程序出错处理）。`unverified:zasync.…` 是每两小时换一次的重试标识，不能当作版本。按下面「核验接手」的负责人规则分组通知或接手，带完整五列。与普通 `unverified` 相同提交和对象只处理一次，重试时不重复叫醒无关的旧线程。发送消息不算回执。接收方动手前重查 `pending`，该项已消失或换人就不再做。
-
-- `missing` 按普通漏检核验。`resume-…` 表示依赖已通过，按 verify 重新核原任务，在 `release.sh verified` 的一句说明后追加完整恢复编号作为最后一个参数。回执和新核验一起登记，没收到回执且原任务未通过，下次巡检仍能找回。
-- `partial` 或新任务收到停轮通知时，按 verify「核验方法」读这一轮的 history.tsv，核对仍在新版的机器。已有 `node-failed/` 且没有同版 `node/` 时用 `release.sh partial <提交> <版本> <本轮总数> <仍新版数> <退回数> <未升数>` 核对总数，只登记已核对标记，数量和逐台证据留在生产。未知不能填零，异常照 verify 的故障流程处理。停轮标记不能登记整体通过，等正式收轮另核。
-
-**核验接手**（xiaobai 12-13 定）：`release-watch.yml` 每 30 分钟跑 `release.sh unverified`，查生效超过 2 小时的漏检、采集失败、缺陷和待重核项。`ok` 才算通过，`no-traffic` 待自然验证，二者都不接手。`none` 表示无须接手。`error`（重试 3 次仍错）或超过 2 小时没有成功运行，探测站推 `verify-error`，值班插件在开发项目开修复线程修脚本或工作流。只有 `unverified:<版本>` 推 `verify` 告警，由值班插件在开发项目开一次核验接手运行，用生产只读凭据处理：
-
-1. `git fetch -q origin --tags && git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh && bash /tmp/release.sh unverified`。退出码 3 就停下，1 照 ci-triage 查核验程序，在开发项目修。
-2. 每行「<生效版本> <提交> <对象> <状态> <线程>」。线程是 `-`、get_thread_status 查不到、已归档或出错停着，直接接手。其余按线程合并发一次 send_thread_message，带上版本、提交、对象和实际状态，请它按 verify 处理。仅对 `missing` 用 building-schedules 设一次 2 小时后的检查，重跑 `unverified`，只接手原来仍漏检的项。
-3. 接手用 `bash /tmp/release.sh track <提交> <本线程> '接手：<原因>'`，再照 verify skill「合进 dev 之后」第 2–5 步核验和登记。复查只按那里规定的条件安排，不额外设日程。
-4. 核出没好的照 verify skill 第 4 步「没好」：接着修，或在运维项目开一次性线程回滚；`notify_user` 说哪个提交、什么现象。干完停下，不归档、不 snooze（根 AGENTS.md「常驻任务与自动化」第 4 条）。
-
-节点验收按第 4 节交给当次发布线程。`pending`、`unverified` 和 `samples` 读轮次标签上的负责人，旧标签没有才找原线程。接手节点验收直接按该轮核验，不写会改掉面板负责人的 `track/`。
+**核验结果**（xiaobai 2026-12-19 同意的核验登记精简）：跟进线程只看提交的 `Amp-Thread-ID` 尾注（外部 PR 由 pr-intake 的 `pr-merge.sh` 写进合并说明），核验结论写在跟进线程里，不再登记 `checked/`、`follow/`、`after/`、`partial/`，`track/` 只剩 pr-intake 对账补跟进线程一处，release-watch 不再查漏检、不再推样本等待，也没有核验接手运行。远端已有的这些旧标签不删，`release.sh owners`、`threads` 照读旧的 `track/`。
 
 **接手前核实**（xiaobai 12-14 定）：收到 `stuck` 后按 prod-ops 连上面板机。查最新 `prod-claim/<版本>-<序号>`，签名拉取由脚本核实；认领者是线程时，先用 get_thread_status 和 list_schedules 确认它已停且没有恢复日程，才给下面的接手命令单次设置 `PANDORA_STOPPED_CLAIM=prod-claim/<版本>-<序号>`。运行中或查不清不接手。退出码 3 提示已升级成功就核对后只补结果；4 提示未确认就查原单元，续做优先，等原操作结束后重新核实。不要按认领时间强接。
 
@@ -173,7 +155,7 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 1. **版本与基准**：版本是这一轮的节点端版本（收轮的是告警里的版本，也是 `round-status` 的「上一轮」；停下时是 `round-status` 的 `VERSION`，停下的输出里也有，停完 `round.env` 就删了，先记下）。基准是已推的 `node/*` 标签里最新、且是这个版本祖先的那个（`git tag -l 'node/*' --sort=-creatordate`，逐个 `git merge-base --is-ancestor`）；一个都没有时用 `v2026.12.1796913503`（12-11 以前节点升到的最后一版）。
 2. **列提交**：用最新 `origin/dev` 的 `release.sh owners <基准> <版本> pdnd`，逐条读提交和验收条件，包括没有开发线程的提交。
 3. **登记交接**：查 `git ls-remote --tags origin 'refs/tags/<标签>'`，已有该结局不重复认领。核实真实结局后推附注标签，全量收轮用 `node/<版本>`，停轮用 `node-failed/<版本>`，指向这一版的提交，说明只写 `节点验收：<本线程 ID>`（T-…，不带链接），普通推送，不移动、不删。重试成功另记收轮。标签只记部署结局，不能代替业务核验。
-4. **逐提交核验**：照 verify「合进 dev 之后」只核仍在新版的机器，收轮逐条记 `release.sh verified <提交> pdnd <版本> <结果> …`，停轮照第 3 节 `partial`。核验中断由第 3 节的漏检流程接手。
+4. **逐提交核验**：照 verify「合进 dev 之后」只核仍在新版的机器，按 verify-release.sh 的「对象」行与验收条件逐条核，结论写在本线程（不再登记）。停轮的只核仍在新版的机器，不写整体通过，等正式收轮另核。
 
 **改健康闸先重放**（用户 2026-12-10 定）：改 `node-round.sh` 的判据、门槛或取样之前，把面板机的 `samples/` 拉到 orb 里用 `node-gate-replay.sh` 重放 7 天正常数据，有误报的不上线（prod-ops「节点在线升级」）。
 

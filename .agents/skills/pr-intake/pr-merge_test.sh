@@ -28,13 +28,13 @@ case "\$1 \$2" in
   "pr close") echo CLOSED >"\$st/state" ;;
   "pr list") q=""; while [ \$# -gt 0 ]; do [ "\$1" != --jq ] || q="\$2"; shift; done
     jq -r "\$q" "\$st/list" ;;
-  "pr merge") b=""; h=""; while [ \$# -gt 0 ]; do case "\$1" in --body-file) b="\$2" ;; --match-head-commit) h="\$2" ;; esac; shift; done
+  "pr merge") n="\$3"; b=""; h=""; while [ \$# -gt 0 ]; do case "\$1" in --body-file) b="\$2" ;; --match-head-commit) h="\$2" ;; esac; shift; done
     [ "\$h" = "\$(cat "\$st/head")" ] || exit 1
     d="\$(mktemp -d)"; git clone -q -b dev "$W/origin.git" "\$d"; mkdir -p "\$d/panel/internal/x"; echo pr >>"\$d/panel/internal/x/pr.go"
     msg="\$(cat "\$b")"; [ "\$(cat "\$st/keep-trailer" 2>/dev/null)" != 0 ] || msg="\$(head -n 1 "\$b")"
     git -C "\$d" add -A; git -C "\$d" commit -q -m "外部 PR (#7)" -m "\$msg"; git -C "\$d" push -q origin "HEAD:\$(cat "\$st/into" 2>/dev/null || echo dev)"
-    git -C "\$d" rev-parse HEAD >"\$st/merged"; echo MERGED >"\$st/state"; rm -rf -- "\$d" ;;
-  "api repos/test/pandora/commits/"*) echo 9 ;;
+    git -C "\$d" rev-parse HEAD >"\$st/merged"; echo "\$n" >"\$st/pr-of-\$(cat "\$st/merged")"; echo MERGED >"\$st/state"; rm -rf -- "\$d" ;;
+  "api repos/test/pandora/commits/"*) s="\${2#repos/test/pandora/commits/}"; cat "\$st/pr-of-\${s%%/*}" 2>/dev/null || echo 9 ;;
   "api repos/test/pandora/pulls?"*) cat "\$st/same" 2>/dev/null || echo 1 ;;
   "api --paginate") url="\$3"; q=""; while [ \$# -gt 0 ]; do [ "\$1" != --jq ] || q="\$2"; shift; done
     case "\$url" in
@@ -51,7 +51,7 @@ esac
 EOF
 chmod 0755 "$W/bin/gh"
 export PATH="$W/bin:$PATH" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
-pr() { mkdir -p "$W/pr"; echo "$1" >"$W/pr/state"; echo "$2" >"$W/pr/base"; echo "$3" >"$W/pr/head"; rm -f "$W/pr/merged" "$W/pr/keep-trailer" "$W/pr/into" "$W/pr/runs-fail" "$W/pr/same" "$W/pr/timeline" "$W/pr/changed" "$W/pr/owner" "$W/pr/commits" "$W/pr"/comments-*
+pr() { mkdir -p "$W/pr"; echo "$1" >"$W/pr/state"; echo "$2" >"$W/pr/base"; echo "$3" >"$W/pr/head"; rm -f "$W/pr/merged" "$W/pr/keep-trailer" "$W/pr/into" "$W/pr/runs-fail" "$W/pr/same" "$W/pr/timeline" "$W/pr/changed" "$W/pr/owner" "$W/pr/commits"
   echo panel/internal/x/pr.go >"$W/pr/files"; ci "$3" success success; printf 'review %s ok\nrule RUNBOOK 第 3 章：订阅到期后链接失效\n' "$3" >"$W/review"; }
 run1() { # <workflow> <结论> [pull_requests 的 JSON] [建立时间]
   jq -cn --arg f "$1" --arg c "$2" --argjson prs "${3:-[]}" --arg at "${4:-2026-12-12T00:00:00Z}" \
@@ -113,7 +113,7 @@ pr OPEN dev "$H"; echo '[{"event":"base_ref_changed","created_at":"2026-12-12T01
 run merge 7 "$H" "$T1" '修了 x' "$W/review"
 if [ "$rc" = 0 ]; then echo "PASS merge：改目标分支后重跑的、本 PR 的 run 都认"; else echo "FAIL merge 改目标分支后：$rc：$out"; FAILED=1; fi
 
-# 正常合：尾注在、track/ 登记在，owners 查得到；PR 上留一条「已合并」评论，只列作者不是 PR 作者的提交（没关联账号的也算）。
+# 正常合：尾注在，不再推 track/（核验登记精简，2026-12-19）；PR 上留一条「已合并」评论，只列作者不是 PR 作者的提交（没关联账号的也算）。
 # 贡献者自己贴的同样记号不算数
 pr OPEN dev "$H"
 jq -cn '[{sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", author: {login: "contrib"}, commit: {message: "fix: 贡献者的修复\n\n正文"}},
@@ -124,8 +124,8 @@ run merge 7 "$H" "https://ampcode.com/threads/$T1" '修了 x' "$W/review"
 m="$(cat "$W/pr/merged")"
 git fetch -q origin dev --tags
 c7="$(jq -sr 'map(select(.user.login == "test")) | .[].body' "$W/pr/comments-7")"
-if [ "$rc" = 0 ] && [ "$(tail -n 1 <<<"$out")" = "merged $m $T1" ] && [ -n "$(git ls-remote --tags origin "track/${m:0:12}/$T1")" ] \
-  && git log -1 --format=%B "$m" | grep -qx "Amp-Thread-ID: https://ampcode.com/threads/$T1"; then echo "PASS merge：合并、尾注、登记一步做完"
+if [ "$rc" = 0 ] && [ "$(tail -n 1 <<<"$out")" = "merged $m $T1" ] && [ -z "$(git ls-remote --tags origin "track/${m:0:12}/*")" ] \
+  && git log -1 --format=%B "$m" | grep -qx "Amp-Thread-ID: https://ampcode.com/threads/$T1"; then echo "PASS merge：合并带尾注、不推 track/"
 else echo "FAIL merge：$rc：$out"; FAILED=1; fi
 if grep -qx "已合进 dev，合并提交 ${m:0:12}，会随之后的版本发布。谢谢！" <<<"$c7" && grep -qx -- '- bbbbbbbbbbbb fix: 我们补的校验' <<<"$c7" \
   && grep -qx -- '- cccccccccccc test: 没关联账号的提交' <<<"$c7" && ! grep -q 'aaaaaaaa\|贡献者的修复\|正文\|ampcode\|T-0' <<<"$c7" \
@@ -136,11 +136,11 @@ touch "$W/pr/commits-fail"; run merge 7 "$H" "$T1" '修了 x' "$W/review"; rm -f
 if [ "$rc" = 0 ] && [ "$(tail -n 1 <<<"$out")" = "merged $m $T1" ] && [ "$(jq -s 'map(select(.user.login == "test")) | length' "$W/pr/comments-7")" = 1 ]
 then echo "PASS merge：重跑不出错、不重复评论"; else echo "FAIL merge 重跑：$rc：$out"; FAILED=1; fi
 
-# GitHub 没照正文写尾注：靠 track/ 登记照样找得到
+# GitHub 没照正文写尾注：提示把合并提交发给跟进线程，不推 track/
 pr OPEN dev "$H"; echo 0 >"$W/pr/keep-trailer"
 run merge 8 "$H" "$T1" '修了 y' "$W/review"
 m2="$(cat "$W/pr/merged")"
-if [ "$rc" = 0 ] && grep -q '没有 Amp-Thread-ID 尾注' <<<"$out" && [ -n "$(git ls-remote --tags origin "track/${m2:0:12}/$T1")" ]; then echo "PASS merge：没有尾注也登记上"
+if [ "$rc" = 0 ] && grep -q "没有 Amp-Thread-ID 尾注：把合并提交 $m2 发给跟进线程 $T1" <<<"$out" && [ -z "$(git ls-remote --tags origin "track/${m2:0:12}/*")" ]; then echo "PASS merge：没有尾注就提示发给跟进线程"
 else echo "FAIL merge 没尾注：$rc：$out"; FAILED=1; fi
 
 # 读完指向、合并的那一刻被改成指向 main：合进了 main，报错、不登记

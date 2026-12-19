@@ -38,6 +38,10 @@ echo 'x' >panel/internal/module/shop/service/fix.go
 git add -A && git commit -qm 'fix(shop): 清理翻页'
 FIX="$(git rev-parse HEAD)"
 git tag -a "track/${FIX:0:12}/T-00000000-0000-0000-0000-000000000001" -m $'跟进线程：T-00000000-0000-0000-0000-000000000001（外部 PR #9：清理翻页\n验收：有到期满 30 天的分销订阅时清理任务处理完一页以上 → 预期 purged 等于到期数）' "$FIX"
+# 2026-12-19 起外部 PR 的验收条件只在合并说明里（pr-merge.sh 不再推 track/）
+echo 'y' >panel/internal/module/shop/service/fix.go
+git add -A && git commit -qm 'fix(shop): 再修一次 (#10)' -m $'修了 z\n验收：连点两次购买 → 只建一个订单' -m 'Amp-Thread-ID: https://ampcode.com/threads/T-00000000-0000-0000-0000-000000000001'
+FIX2="$(git rev-parse HEAD)"
 echo 'x' >pdnd/main.go; git add -A && git commit -qm 'fix(pdnd): 收掉子流'
 PD="$(git rev-parse HEAD)"
 echo 'x' >docs/a.md; git add -A && git commit -qm 'docs: 说明'
@@ -59,6 +63,7 @@ check a.缺陷修复与每日任务 "$out" \
   "not-before 2026-12-13T04:27:00Z"
 out="$(bash "$VR" "$FIX" --since 2026-12-12T03:00:00Z)"
 check b.当天还没到点 "$out" "任务 shop:sweep 17 4 * * * 生效后第一次 2026-12-12T04:17:00Z"
+check b2.合并说明里的验收 "$(bash "$VR" "$FIX2")" "验收 连点两次购买 → 只建一个订单"
 out="$(bash "$VR" "$PD")"
 check c.节点端 "$out" "对象 pdnd 还没上" "类型 节点程序 缺陷修复" "验收 缺（从提交说明与关联线程补出原触发条件和修好后的预期，再核）"
 out="$(bash "$VR" "$DOC")"
