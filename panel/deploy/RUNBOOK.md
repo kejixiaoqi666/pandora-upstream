@@ -100,7 +100,7 @@ sudo grep -h '<req_id>' /var/log/pandora/serve.log /var/log/pandora/worker.log
 | `通知积压查询失败或超时（每条查询限 10 秒）`、`通知发送失败查询失败或超时（每条查询限 10 秒）`、`节点心跳（最近 30 分钟）查询失败或超时（每条查询限 10 秒）`、`节点心跳（7 天内）查询失败或超时（每条查询限 10 秒）` | [7](#7-数据库或-redis-连不上连接满慢)（锁等待、DDL 或 VACUUM FULL 卡住某张表时会出现） |
 | `IP 库：DB-IP … 下载到的文件与钉住的 SHA-256 不一致` | [20. IP 归属地库](#20-ip-归属地库钉住的版本回滚日期)（摘要不符不装、旧库保留；换钉照本章） |
 
-另外两个告警源也指到第 4 章：续期单元 `pandora-tls-renew.service` 记为 failed，以及 Telegram 上的 `潘多拉面板 HTTPS 证书（…）：…`。
+续期单元 `pandora-tls-renew.service` 记为 failed 也指到第 4 章。续期自己不往外推告警：结论由巡检读，随心跳交给值班（xiaobai 2026-12-19 定，去掉 Telegram）。
 
 面板自己的数据巡检（worker 的 `report:integrity`，每 30 分钟）不走 `healthcheck.sh`：告警发到后台配置的 Telegram 管理员群组，文案以 `数据巡检发现异常` 开头，后台仪表盘「要处理」出红色的「数据巡检」格，见 [16. 数据巡检告警](#16-数据巡检告警)。
 
@@ -111,7 +111,7 @@ sudo grep -h '<req_id>' /var/log/pandora/serve.log /var/log/pandora/worker.log
 **巡检怎么跑。**
 
 - `healthcheck.sh` 与 `pandora-health.service` / `pandora-health.timer` 随安装器装好，首装与升级都 `enable --now`。看它在不在跑：`systemctl list-timers pandora-health.timer`。
-- 以 root 跑、只读；唯一写的是 `/var/log/pandora/health.log`。没问题只追一行 `OK`；有问题单元记为 failed（`systemctl --failed` 看得见），`deploy.env` 设了 `PANDORA_ALERT_TG_TOKEN` 与 `PANDORA_ALERT_TG_CHAT` 时再推一条 Telegram（令牌经 curl 的标准输入传，不进命令行）。
+- 以 root 跑、只读；唯一写的是 `/var/log/pandora/health.log`。没问题只追一行 `OK`；有问题单元记为 failed（`systemctl --failed` 看得见）。告警只随心跳交给外部探测站（下一条），值班线程跑 prod-ops 的 `check.sh` 读 `health.log` 里的原文；生产 `deploy.env` 里留着的 `PANDORA_ALERT_TG_*` 不再读（xiaobai 2026-12-19 定，去掉 Telegram）。
 - `deploy.env` 设了 `PANDORA_HEARTBEAT_URL`（外部探测站的心跳地址，形如 `https://<探测站心跳应用>/hb/<令牌>`，见 `tools/watch/README.md`）时，每一轮不论结论都 POST 一次 `status=ok|alert&problems=<条数>`，不带告警文案；地址同样只经标准输入。探测站约 25 分钟收不到就报「生产机失联」：整机宕机、断网、巡检 timer 停了，本巡检自己发不出告警的情况由它报。发送失败只往 journal 写「心跳发送失败」（`journalctl -u pandora-health -n 20`），不改本轮结论。
 - 查库直接以 `postgres` 经 `127.0.0.1:POSTGRES_PORT` 连（口令取 `deploy.env`），连库 5 秒放弃、每条查询限 10 秒；第一条 `SELECT 1` 失败后其余查库项跳过，只记一条「数据库连不上」。
 - Redis 连接串取 `secrets.env` 的 `PANDORA_REDIS_URL`；worker 心跳看 asynq 写在 Redis 里的服务器与调度器心跳（每 5 秒一次，10 秒过期）。
@@ -1836,7 +1836,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 - ip2region 两份随发布包走：`build-release.sh` 按钉住的提交下载、核 SHA-256，与程序里的 ip2region 读取库是同一个提交；`install.sh` 装上包里的这两份（装着的哪怕更新，也换回包里的）。`upgrade.sh` 不碰 geoip，包里的 xdb 变了它会拒绝、提示走 install（第 21 章）。
 - DB-IP 两份由 `pandora-geoip.timer`（每天 04:20 起、随机延迟最多 1 小时；首装或开机启用后 10–70 分钟内先跑一次）跑 `deploy/update-geoip.sh` 装：脚本里钉着月份和两个 `.mmdb.gz` 的 SHA-256。已是钉住的版本（库目录里 `.dbip-city.sha256`、`.dbip-asn.sha256` 记的摘要相同）就跳过、不联网；否则下到临时目录，摘要相同才原子替换（旧文件留作 `*.prev`）。发布包换了钉住的版本，`install.sh` 或 `upgrade.sh` 换上新脚本后一天内装上。
-- 下载到的文件摘要与钉的不一致：不装、保留旧库、本单元记为 failed、推告警（`deploy.env` 的 `PANDORA_ALERT_TG_TOKEN` / `PANDORA_ALERT_TG_CHAT`，可选）。这说明下载源给的不是钉住的那份文件，要人看。
+- 下载到的文件摘要与钉的不一致：不装、保留旧库、本单元记为 failed、原因写进库目录的 `.dbip-mismatch`，巡检读它报「IP 库：…」（上面「巡检告警索引」），两份都装成钉的版本后删掉。这说明下载源给的不是钉住的那份文件，要人看。
 - 下载失败（网络，或 DB-IP 已经下架了这个月份）：保留旧库、本单元记为 failed、不告警，第二天再试。**DB-IP 的下载站只留最近两个月**，钉住的月份过了两个月就下不到：已经装上的机器照常用旧库，新装的机器没有 DB-IP 两份库（相应字段留空），要等升级到钉了新月份的版本。
 
 面板进程每 5 分钟看一次这些库文件（大小或修改时间变了就换新并清缓存），**不用重启服务**。新文件打不开会保留旧库并记 Warn。
