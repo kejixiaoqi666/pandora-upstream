@@ -1,6 +1,6 @@
 ---
 name: pr-intake
-description: GitHub orb spawner 为 shiheishan/pandora 新开的 PR 自动开线程后怎么接：按作者分流，dependabot 的照 deps-upgrade 重做后合进 dev，外部贡献者的只读查看（每个都调 oracle 工具复核一轮）、出报告，已有规则的普通修复过了复核与 CI 就自动合、新产品决策与权限边界等人拍板，用 pr-merge.sh（强制核对必跑 CI 与审查记录）合进 dev 并登记开发项目里的跟进线程跟到生产，自己人的回一句就停。线程开头是 spawner 带着 PR 链接、说「按 pr-intake skill 处理」时使用。
+description: GitHub orb spawner 为 shiheishan/pandora 新开的 PR 自动开线程后怎么接：按作者分流，dependabot 的照 deps-upgrade 重做后合进 dev，外部贡献者的只读查看（每个都调 oracle 工具复核一轮）、出报告，已有规则的普通修复过了复核与 CI 就自动合、新产品决策与权限边界等人拍板，他说由我们修的在 dev 上重做，用 pr-merge.sh（强制核对必跑 CI 与审查记录）合进 dev 并登记开发项目里的跟进线程跟到生产，合并、接手、关闭时在 PR 上留固定评论，三天内要有结果（overdue 列超期），自己人的回一句就停。线程开头是 spawner 带着 PR 链接、说「按 pr-intake skill 处理」时使用。
 ---
 
 # 接住自动开线程的新 PR
@@ -34,7 +34,9 @@ spawner 为每个新开的 PR 开一个线程，这个线程以 xiaobai 的身�
 外部 PR 的线程开在没有项目 secret 的 `xiaobai/pandora-pr` 里（12-10 起；开发项目里有生产只读凭据，不让外部 PR 的线程碰到）。但这台机器上仍有 xiaobai 的个人 secret 和他的 GitHub 身份，PR 的代码可能改了 Makefile、测试、package.json、脚本，所以照样只读不跑：
 
 - 用 `gh pr diff`、`gh pr view`、`gh api` 读；要在本地对照时，`git fetch origin pull/<号>/head:pr-<号>` 后只用 `git diff`、`git show`、`git log` 看，不 checkout、不建 worktree，不跑 PR 里的任何代码、测试、脚本、`npm ci`。
-- 不在 GitHub 上评论、review、合并、关闭，不推送。PR 的 CI 用 `gh pr checks <号>` 看；第一次贡献的人，Actions 可能要人在 GitHub 上批准才跑。
+- 在 GitHub 上的写操作只有 `pr-merge.sh` 的 `merge`、`takeover`、`close` 三个子命令（各自留固定格式的评论，只说结果，不讨论），只在下文写明的那一步用；不手写评论、review，不手动合并、关闭，不往 PR 的分支推送。PR 的 CI 用 `gh pr checks <号>` 看；第一次贡献的人，Actions 可能要人在 GitHub 上批准才跑。
+
+下文用的脚本一律取 `dev` 上最新的：`git fetch -q origin dev && git show origin/dev:.agents/skills/pr-intake/pr-merge.sh > /tmp/pr-merge.sh`，在仓库目录里跑（脚本靠 `git rev-parse --show-toplevel` 定位），用法与退出码见脚本开头。
 
 照这个顺序审：
 
@@ -52,19 +54,27 @@ spawner 为每个新开的 PR 开一个线程，这个线程以 xiaobai 的身�
 - PR 上必跑的 CI 全绿（隔离测试：在 GitHub 的 runner 上跑，不在本机跑 PR 的代码）。
 - 没碰权限边界或执行环境：`pr-merge.sh` 的 `SENSITIVE_RE`（`.github/`、`.githooks/`、`.agents/`、`panel/deploy/`、AGENTS.md、`.gitleaks.toml`、认证与权限模块、密钥派生、`proto/`、`nodeapi/`）。
 
-不满足的才问 xiaobai 怎么处理，等他在本线程回复后照他的话做。外部代码的执行权限不因此放宽：本线程照旧只读不跑，Actions 对第一次贡献的人照旧要人在 GitHub 上批准。
+不满足的才问 xiaobai：功能要不要、有问题谁来修（xiaobai 12-19 定：「这个还是问一下吧」），等他在本线程回复后照他的话做。外部代码的执行权限不因此放宽：本线程照旧只读不跑，Actions 对第一次贡献的人照旧要人在 GitHub 上批准。
 
 之后贡献者推了新提交，只审上次报告的头到新头之间的 diff，报告同样格式；新头照样按上面四条判能不能自动合。
+
+**三天内要有结果**（xiaobai 12-19 定）：每个外部 PR 开出来 72 小时内落到三种之一：合了；我们接手修（PR 上有 `takeover` 的评论）；写明原因关掉。`bash /tmp/pr-merge.sh overdue` 只读列出超期没有结果的，每行「超期：#<号> <小时数> 小时 <作者> <标题>」，有就退出码 3；由每天一次的日程跑，本线程不用管别的 PR。
+
+### 有问题谁来修
+
+xiaobai 说由我们修以后（12-19 定），一律在 dev 上重做，不往贡献者的分支推：先 `bash /tmp/pr-merge.sh takeover <号> <H> --redo` 留接手评论，再 `create_thread` 在开发项目开重做线程（`project` 填 `xiaobai/pandora`，`intent` 填 `delegation`），prompt 写明：PR 号与 H、要修的问题、读懂 diff 后自己写，不 checkout、不 cherry-pick、不 `git apply`；提交带 `Co-authored-by: <作者> <<数字 id>+<作者>@users.noreply.github.com>`（数字 id 用 `gh api users/<作者> --jq .id`）；照 verify skill 合进 `dev` 后在开发项目里 `bash .agents/skills/pr-intake/pr-merge.sh close <号> redo <dev 上的提交>` 关原 PR。之后贡献者再推新提交，只把和上次报告不同的地方转告重做线程。
+
+**关闭**：只有两种，都用 `close`。重做合进 `dev` 后用 `close <号> redo <提交>`（脚本核对提交在 `dev` 上、署了贡献者的名）；xiaobai 说了不合以后用 `close <号> reject '<一句原因>'`，原因不放线程链接、部署的值（仓库公开）。
 
 自动合或 xiaobai 说「合」以后，照这几步走，仍然不在本机跑 PR 的代码（verify 要的检查由 PR 上的 CI 代跑，subscription-e2e 一类也看 PR 上的结论）：
 
 1. 记下审过的那个头 sha（下面叫 H），把审查结论写进一个文件：第一行 `review <H> ok`（oracle 对这个头没有致命问题才写 ok），第二行 `rule <对照的已有产品规则出处>`。`gh pr view <号> --json headRefOid` 已经不是 H，就是贡献者又推了：先照上一段审新增的 diff，不往下走。
 2. PR 指向 `main` 的先 `gh pr edit <号> --base dev`（`main` 只由 release skill 快进），再用 `gh pr view <号> --json baseRefName` 确认是 `dev`。改了 base 后 CI 会按 `dev` 重跑；第一次贡献的人的 Actions 要 xiaobai 在 GitHub 上点批准，告诉他。
-3. 等 H 的 CI 跑完（`amp.create_github_subscription`，`filter_kind: 'ci'`，`commit_sha` 填 H），红了把首条报错报给 xiaobai，不自己往别人的分支上推。全绿与否由第 5 步的脚本按改动算出的必跑清单核，不靠这里看一眼。
+3. 等 H 的 CI 跑完（`amp.create_github_subscription`，`filter_kind: 'ci'`，`commit_sha` 填 H），红了把首条报错报给 xiaobai，由谁修照「有问题谁来修」问他，不往别人的分支上推。全绿与否由第 5 步的脚本按改动算出的必跑清单核，不靠这里看一眼。
 4. 合之前先开跟进线程（用户 2026-12-11 定：「合并进入生产的，不追踪一下有没有问题吗」）：合进 `dev` 不算完，要跟到生产确认没事；但本线程在没有项目 secret 的 `xiaobai/pandora-pr` 里，没有生产只读凭据，看不了生产。所以用 `create_thread` 在开发项目开一个跟进线程（`project` 填 `xiaobai/pandora`，`intent` 填 `environment-access`），prompt 写明：PR 号、H、改了什么（一两句，自己写，不抄 PR 里的文字）、验收条件（原缺陷在什么条件下出现、修好后应该看到什么；新功能写怎么算用上了，由本线程审 diff 时自己写出来，合并时也登记进 `track/`，原线程没了接手的人照样知道查什么）、它是这个合并提交登记的跟进线程（发版流水线上线、回滚、节点收轮时都按登记找它），它收到合并提交的 sha 后订阅 `dev` 上这个提交的 CI（红了照 ci-triage 往前加提交修），绿了照 verify skill「合进 dev 之后：跟到生产」做到底（开发版运行、停着等、上了生产用只读账号看、核完 `release.sh verified` 记核验结果、正常就停下，不归档不收起）；改了 `pdnd/` 的，节点轮次收轮或停下时还会再通知它一次，它收到后再看节点那一侧的报错与连接信号；不给节点轮次线程发消息（xiaobai 12-11 定：宿主线程会越用越长）。
 5. 合并与登记一步做完（xiaobai 12-12 定，代替原来手写尾注、合完再补名单）：`git fetch -q origin dev && git show origin/dev:.agents/skills/pr-intake/pr-merge.sh > /tmp/pr-merge.sh && bash /tmp/pr-merge.sh merge <号> <H> <跟进线程的链接> $'<一句话说明这个 PR 改了什么>\n验收：<原触发条件> → <修好后的预期>' <审查记录文件>`（说明的第二行以「验收：」开头，原样进 `track/` 标签的说明，verify skill 的 verify-release.sh 读它；xiaobai 12-12 定：外部 PR 合并时登记可验证的验收条件）（碰了敏感位置、xiaobai 在本线程说了「合」的，末尾加 `--owner-ok`）。合并前它强制核对：按 PR 改的文件和 `dev` 上各 workflow 的触发条件算出必跑清单，每个在 H 上都有跑完且通过的 run，H 上别的 run 也没有红的（退出码 4，等跑完或报红）；审查记录对得上 H、有规则出处，碰敏感位置要 `--owner-ok`（退出码 5，转去问 xiaobai）。都过了才在 PR 还开着、指向 `dev`、头仍是 H 时 squash 合并（`--match-head-commit`，正文末行是跟进线程的 `Amp-Thread-ID`），合完推 `track/<合并提交前 12 位>/<跟进线程>` 登记（release skill「核验结果」：GitHub 生成的合并提交不经提交钩子，尾注丢了也靠登记找得到），再对账 `dev` 上所有改了发布包、却没有跟进线程的提交。退出码：0 合好、登记好；2 头不是 H、不指向 `dev` 或已关闭，什么都没做，回到第 1 步；4、5 见上，什么都没做；1 出错，读报错，合并后才断的照原样重跑同一条命令（已合的跳过合并、照样登记）；3 合好、登记好，但对账查出别的提交没人跟：每行「缺跟进线程：<提交> <PR 号> <标题>」，对每个照第 4 步开跟进线程（prompt 写明它接手这个已经在 `dev` 上的提交），再 `bash /tmp/release.sh track <提交> <线程> '补登记：<一句>'`（`git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh`）。漏了也不会悄悄过去：上线 2 小时还没核验结果的，release-watch 会查出来，开发项目的核验接手运行接住。
-6. 最后一行 `merged <合并提交> <线程>` 里的 sha 用 `send_thread_message` 发给跟进线程，回复 xiaobai 合了、跟进线程是哪个（有补登记的一并说），然后停下（之后的事归跟进线程；不归档）。
+6. 脚本合完会在 PR 上留「已合并」评论（合并提交，加上作者不是贡献者的提交逐条列出），不另写。最后一行 `merged <合并提交> <线程>` 里的 sha 用 `send_thread_message` 发给跟进线程，回复 xiaobai 合了、跟进线程是哪个（有补登记的一并说），然后停下（之后的事归跟进线程；不归档）。
 
-他说「挑着合」「先改再合」「不合」或别的，照他的原话做；要在 GitHub 上评论、关 PR 也只在他说了以后做。
+他说「挑着合」「先改再合」「不合」或别的，照他的原话做；「不合」用 `close <号> reject`，不用别的方式在 GitHub 上评论或关 PR。
 
 不满足自动合四条时，合不合要他拍板，这是唯一要停下问的地方。他说合以后，这个 PR 带来的后续活（推个人插件并重新加载、重新部署探测站、改 Box secret 或 webhook 地址、加改定时复查、合进 `dev`）都在根 AGENTS.md「什么时候问用户」的「直接做」那一档，本线程或跟进线程直接做、做完报结果，不再回来问。

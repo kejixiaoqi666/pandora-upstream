@@ -19,9 +19,15 @@ case "\$1 \$2" in
   "repo view") echo test/pandora ;;
   "pr view") m="\$(cat "\$st/merged" 2>/dev/null || echo -)"
     j="{\"state\":\"\$(cat "\$st/state")\",\"baseRefName\":\"\$(cat "\$st/base")\",\"headRefOid\":\"\$(cat "\$st/head")\",\"mergeCommit\":{\"oid\":\"\$m\"},
+      \"author\":{\"login\":\"contrib\"},
       \"headRepositoryOwner\":{\"login\":\"\$(cat "\$st/owner" 2>/dev/null || echo fork)\"},\"headRepository\":{\"name\":\"pandora\"},\"headRefName\":\"fix\",\"changedFiles\":\$(cat "\$st/changed" 2>/dev/null || grep -c . "\$st/files")}"
     q=""; while [ \$# -gt 0 ]; do [ "\$1" != --jq ] || q="\$2"; shift; done
     printf '%s' "\$j" | jq -r "\$q" ;;
+  "pr comment") n="\$3"; b=""; while [ \$# -gt 0 ]; do [ "\$1" != --body-file ] || b="\$2"; shift; done
+    jq -cn --rawfile body "\$b" '{author_association: "OWNER", user: {login: "test"}, body: \$body, id: 1}' >>"\$st/comments-\$n" ;;
+  "pr close") echo CLOSED >"\$st/state" ;;
+  "pr list") q=""; while [ \$# -gt 0 ]; do [ "\$1" != --jq ] || q="\$2"; shift; done
+    jq -r "\$q" "\$st/list" ;;
   "pr merge") b=""; h=""; while [ \$# -gt 0 ]; do case "\$1" in --body-file) b="\$2" ;; --match-head-commit) h="\$2" ;; esac; shift; done
     [ "\$h" = "\$(cat "\$st/head")" ] || exit 1
     d="\$(mktemp -d)"; git clone -q -b dev "$W/origin.git" "\$d"; mkdir -p "\$d/panel/internal/x"; echo pr >>"\$d/panel/internal/x/pr.go"
@@ -34,6 +40,8 @@ case "\$1 \$2" in
     case "\$url" in
       */pulls/*/files*) jq -R -s -c 'split("\\n") | map(select(length > 0) | split(" ") | {filename: .[0], previous_filename: .[1]})' "\$st/files" | jq -r "\$q" ;;
       */timeline*) { cat "\$st/timeline" 2>/dev/null || echo '[]'; } | jq -r "\$q" ;;
+      */issues/*/comments*) n="\${url#*/issues/}"; n="\${n%%/*}"; { cat "\$st/comments-\$n" 2>/dev/null || true; } | jq -s . | jq -r "\$q" ;;
+      */pulls/*/commits*) [ ! -f "\$st/commits-fail" ] || exit 1; { cat "\$st/commits" 2>/dev/null || echo '[{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":{"login":"contrib"},"commit":{"message":"fix: 贡献者的修复"}}]'; } | jq -r "\$q" ;;
       *actions/runs*) [ ! -f "\$st/runs-fail" ] || exit 1; jq -c '{workflow_runs: .}' "\$st/runs" | jq -r "\$q" ;;
       *) echo "假 gh 不认识：\$url" >&2; exit 9 ;;
     esac ;;
@@ -43,7 +51,7 @@ esac
 EOF
 chmod 0755 "$W/bin/gh"
 export PATH="$W/bin:$PATH" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
-pr() { mkdir -p "$W/pr"; echo "$1" >"$W/pr/state"; echo "$2" >"$W/pr/base"; echo "$3" >"$W/pr/head"; rm -f "$W/pr/merged" "$W/pr/keep-trailer" "$W/pr/into" "$W/pr/runs-fail" "$W/pr/same" "$W/pr/timeline" "$W/pr/changed" "$W/pr/owner"
+pr() { mkdir -p "$W/pr"; echo "$1" >"$W/pr/state"; echo "$2" >"$W/pr/base"; echo "$3" >"$W/pr/head"; rm -f "$W/pr/merged" "$W/pr/keep-trailer" "$W/pr/into" "$W/pr/runs-fail" "$W/pr/same" "$W/pr/timeline" "$W/pr/changed" "$W/pr/owner" "$W/pr/commits" "$W/pr"/comments-*
   echo panel/internal/x/pr.go >"$W/pr/files"; ci "$3" success success; printf 'review %s ok\nrule RUNBOOK 第 3 章：订阅到期后链接失效\n' "$3" >"$W/review"; }
 run1() { # <workflow> <结论> [pull_requests 的 JSON] [建立时间]
   jq -cn --arg f "$1" --arg c "$2" --argjson prs "${3:-[]}" --arg at "${4:-2026-12-12T00:00:00Z}" \
@@ -105,17 +113,28 @@ pr OPEN dev "$H"; echo '[{"event":"base_ref_changed","created_at":"2026-12-12T01
 run merge 7 "$H" "$T1" '修了 x' "$W/review"
 if [ "$rc" = 0 ]; then echo "PASS merge：改目标分支后重跑的、本 PR 的 run 都认"; else echo "FAIL merge 改目标分支后：$rc：$out"; FAILED=1; fi
 
-# 正常合：尾注在、track/ 登记在，owners 查得到
+# 正常合：尾注在、track/ 登记在，owners 查得到；PR 上留一条「已合并」评论，只列作者不是 PR 作者的提交（没关联账号的也算）。
+# 贡献者自己贴的同样记号不算数
 pr OPEN dev "$H"
+jq -cn '[{sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", author: {login: "contrib"}, commit: {message: "fix: 贡献者的修复\n\n正文"}},
+         {sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", author: {login: "test"}, commit: {message: "fix: 我们补的校验\n\n正文"}},
+         {sha: "cccccccccccccccccccccccccccccccccccccccc", author: null, commit: {message: "test: 没关联账号的提交"}}]' >"$W/pr/commits"
+echo '{"author_association":"COLLABORATOR","user":{"login":"contrib"},"body":"<!-- pandora-pr:merged -->","id":9}' >"$W/pr/comments-7"
 run merge 7 "$H" "https://ampcode.com/threads/$T1" '修了 x' "$W/review"
 m="$(cat "$W/pr/merged")"
 git fetch -q origin dev --tags
+c7="$(jq -sr 'map(select(.user.login == "test")) | .[].body' "$W/pr/comments-7")"
 if [ "$rc" = 0 ] && [ "$(tail -n 1 <<<"$out")" = "merged $m $T1" ] && [ -n "$(git ls-remote --tags origin "track/${m:0:12}/$T1")" ] \
   && git log -1 --format=%B "$m" | grep -qx "Amp-Thread-ID: https://ampcode.com/threads/$T1"; then echo "PASS merge：合并、尾注、登记一步做完"
 else echo "FAIL merge：$rc：$out"; FAILED=1; fi
-# 重跑（上次中途断了）：不再合，照样成功
-run merge 7 "$H" "$T1" '修了 x' "$W/review"
-if [ "$rc" = 0 ] && [ "$(tail -n 1 <<<"$out")" = "merged $m $T1" ]; then echo "PASS merge：重跑不出错"; else echo "FAIL merge 重跑：$rc：$out"; FAILED=1; fi
+if grep -qx "已合进 dev，合并提交 ${m:0:12}，会随之后的版本发布。谢谢！" <<<"$c7" && grep -qx -- '- bbbbbbbbbbbb fix: 我们补的校验' <<<"$c7" \
+  && grep -qx -- '- cccccccccccc test: 没关联账号的提交' <<<"$c7" && ! grep -q 'aaaaaaaa\|贡献者的修复\|正文\|ampcode\|T-0' <<<"$c7" \
+  && grep -qx '<!-- pandora-pr:merged -->' <<<"$c7"; then echo "PASS merge：评论写合并提交与我们补的提交、不带线程"
+else echo "FAIL merge 评论：$c7"; FAILED=1; fi
+# 重跑（上次中途断了）：不再合，照样成功，不重复评论；评论已留过的不再读提交，接口出错也不影响
+touch "$W/pr/commits-fail"; run merge 7 "$H" "$T1" '修了 x' "$W/review"; rm -f "$W/pr/commits-fail"
+if [ "$rc" = 0 ] && [ "$(tail -n 1 <<<"$out")" = "merged $m $T1" ] && [ "$(jq -s 'map(select(.user.login == "test")) | length' "$W/pr/comments-7")" = 1 ]
+then echo "PASS merge：重跑不出错、不重复评论"; else echo "FAIL merge 重跑：$rc：$out"; FAILED=1; fi
 
 # GitHub 没照正文写尾注：靠 track/ 登记照样找得到
 pr OPEN dev "$H"; echo 0 >"$W/pr/keep-trailer"
@@ -146,4 +165,52 @@ else echo "FAIL reconcile：$rc：$out"; FAILED=1; fi
 bash .agents/skills/release/release.sh track "$c" "$T1" '补登记' >/dev/null
 run reconcile
 if [ "$rc" = 0 ]; then echo "PASS reconcile：补登记后清零"; else echo "FAIL reconcile 补登记后：$rc：$out"; FAILED=1; fi
+
+# 接手（重做）：头不是审过的不评论；评论只留一次
+nc() { { cat "$W/pr/comments-$1" 2>/dev/null || true; } | jq -s --arg k "<!-- pandora-pr:$2 -->" 'map(select(.user.login == "test" and (.body | contains($k)))) | length'; }
+PH=2222222222222222222222222222222222222222
+pr OPEN dev "$PH"; run takeover 12 "$H" --redo
+if [ "$rc" = 2 ] && [ "$(nc 12 takeover)" = 0 ]; then echo "PASS takeover：头不是审过的不接手"; else echo "FAIL takeover 头变了：$rc：$out"; FAILED=1; fi
+run takeover 12 "$PH" /tmp/x
+if [ "$rc" = 1 ] && [ "$(nc 12 takeover)" = 0 ]; then echo "PASS takeover：只接受 --redo"; else echo "FAIL takeover 非重做：$rc：$out"; FAILED=1; fi
+pr OPEN dev "$PH"; run takeover 12 "$PH" --redo; run takeover 12 "$PH" --redo
+if [ "$rc" = 0 ] && [ "$(nc 12 takeover)" = 1 ] && grep -q '在 dev 上重做一份' "$W/pr/comments-12"; then echo "PASS takeover --redo：只留一次重做评论"
+else echo "FAIL takeover --redo：$rc：$out"; FAILED=1; fi
+
+# 关闭：不合并要一句不带链接的原因；重做要提交在 dev 上并署了贡献者的名；已合并的不关；重跑不重复评论
+pr OPEN dev "$H"; run close 13 reject '详见 https://ampcode.com/threads/T-01a28858-3fab-7592-9806-090f41267d47'
+if [ "$rc" = 1 ] && [ "$(nc 13 closed)" = 0 ] && [ "$(cat "$W/pr/state")" = OPEN ]; then echo "PASS close：原因带链接不关"; else echo "FAIL close 带链接：$rc：$out"; FAILED=1; fi
+run close 13 reject '和现有的封禁规则冲突。'; run close 13 reject '和现有的封禁规则冲突。'
+if [ "$rc" = 0 ] && [ "$(cat "$W/pr/state")" = CLOSED ] && [ "$(nc 13 closed)" = 1 ] \
+  && jq -r .body "$W/pr/comments-13" | grep -qx '不合并：和现有的封禁规则冲突。这个 PR 就关掉了，谢谢你的贡献。'
+then echo "PASS close reject：评论一次、关掉"; else echo "FAIL close reject：$rc：$out"; FAILED=1; fi
+git fetch -q origin dev; git checkout -q -B dev origin/dev
+echo r1 >>panel/internal/x/pr.go; git commit -q -am 'feat: 重做（没署名）'; r1="$(git rev-parse HEAD)"
+echo r2 >>panel/internal/x/pr.go; git commit -q -am 'feat: 重做' -m 'Co-authored-by: contrib <194041947+contrib@users.noreply.github.com>'; r2="$(git rev-parse HEAD)"
+git push -q origin "$r1:refs/heads/dev"
+pr OPEN dev "$H"; run close 14 redo "$r2"
+if [ "$rc" = 5 ] && [ "$(nc 14 closed)" = 0 ]; then echo "PASS close redo：重做还没进 dev 不关"; else echo "FAIL close redo 不在 dev：$rc：$out"; FAILED=1; fi
+run close 14 redo "$r1"
+if [ "$rc" = 5 ] && [ "$(nc 14 closed)" = 0 ] && grep -q '没署贡献者的名' <<<"$out"; then echo "PASS close redo：没署名不关"; else echo "FAIL close redo 没署名：$rc：$out"; FAILED=1; fi
+git push -q origin "$r2:refs/heads/dev"; run close 14 redo "$r2"
+if [ "$rc" = 0 ] && [ "$(cat "$W/pr/state")" = CLOSED ] && jq -r .body "$W/pr/comments-14" | grep -qx "已由 ${r2:0:12} 重做并合进 dev（提交里署了你的名），这个 PR 就关掉了。谢谢！"
+then echo "PASS close redo：评论写重做提交、关掉"; else echo "FAIL close redo：$rc：$out"; FAILED=1; fi
+pr MERGED dev "$H"; run close 15 reject '和现有的封禁规则冲突'
+if [ "$rc" = 2 ] && [ "$(nc 15 closed)" = 0 ]; then echo "PASS close：已合并的不关"; else echo "FAIL close 已合并：$rc：$out"; FAILED=1; fi
+
+# 超期：开了 72 小时以上、外部作者、没有维护者留的接手评论（贡献者自己贴的记号不算）
+pr OPEN dev "$H"
+jq -n '[{number: 20, author: {login: "contrib"}, createdAt: (now - 100*3600 | todate), title: "老的"},
+        {number: 21, author: {login: "contrib"}, createdAt: (now - 100*3600 | todate), title: "接手了"},
+        {number: 22, author: {login: "contrib"}, createdAt: (now - 73*3600 | todate), title: "自己贴记号"},
+        {number: 23, author: {login: "contrib"}, createdAt: (now - 71*3600 | todate), title: "还没到"},
+        {number: 24, author: {login: "test"}, createdAt: (now - 100*3600 | todate), title: "自己人"},
+        {number: 25, author: {login: "app/dependabot"}, createdAt: (now - 100*3600 | todate), title: "升级"}]' >"$W/pr/list"
+jq -cn '{author_association: "OWNER", user: {login: "test"}, body: "x\n\n<!-- pandora-pr:takeover -->\n", id: 1}' >"$W/pr/comments-21"
+jq -cn '{author_association: "MEMBER", user: {login: "contrib"}, body: "<!-- pandora-pr:takeover -->", id: 2}' >"$W/pr/comments-22"
+run overdue
+if [ "$rc" = 3 ] && [ "$out" = $'超期：#20 100 小时 contrib 老的\n超期：#22 73 小时 contrib 自己贴记号' ]; then echo "PASS overdue：只列超期没人接手的外部 PR"
+else echo "FAIL overdue：$rc：$out"; FAILED=1; fi
+echo '[]' >"$W/pr/list"; run overdue
+if [ "$rc" = 0 ] && [ -z "$out" ]; then echo "PASS overdue：没有就不输出"; else echo "FAIL overdue 空：$rc：$out"; FAILED=1; fi
 exit "$FAILED"

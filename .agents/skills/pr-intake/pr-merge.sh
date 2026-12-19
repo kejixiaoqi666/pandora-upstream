@@ -14,13 +14,26 @@
 #           只有本人在线程里说了「合」才带 --owner-ok 合。
 #       然后 squash 合并（--match-head-commit），正文末行写跟进线程的 Amp-Thread-ID；
 #       合完用 release.sh track 推 track/<合并提交前 12 位>/<线程> 登记（尾注丢了也找得到），再跑一次 reconcile。
-#       已经合过的（上次中途断了）跳过合并、照样登记。最后一行 `merged <合并提交> <线程>`。
-#       退出码：0 合了并登记好；2 头不是 H、不指向 dev 或已关闭；4 必跑的 CI 不齐、没跑完或没过；5 审查记录不对、
-#       或碰了敏感位置又没有 --owner-ok（2、4、5 都什么都没做）；1 出错；3 合了、登记好，但 reconcile 查出别的缺口。
+#       登记后在 PR 上留「已合并」评论：合并提交，加上这个 PR 里作者不是 PR 作者的提交逐条短 sha 与标题。
+#       已经合过的（上次中途断了）跳过合并、照样登记与评论。最后一行 `merged <合并提交> <线程>`。
+#       退出码：0 合了、登记好、评论好；2 头不是 H、不指向 dev 或已关闭；4 必跑的 CI 不齐、没跑完或没过；5 审查记录不对、
+#       或碰了敏感位置又没有 --owner-ok（2、4、5 都什么都没做）；1 出错；3 都做好了，但 reconcile 查出别的缺口。
 #   pr-merge.sh reconcile
 #       只读对账：dev 上 track 记法以来（release.sh 的 TRACK_SINCE）改了发布包、却既没有 Amp-Thread-ID 尾注也没有 track/
 #       登记的提交，每行「<提交前 12 位> <PR 号或 -> <标题>」。有缺口退出码 3，没有 0。
+#   pr-merge.sh takeover <PR号> <头 sha H> --redo
+#       由我们在 dev 上重做（xiaobai 12-19 定）：PR 还开着、头仍是 H，才留「接手（重做）」评论。
+#       退出码：0 评论好（已有就不重复）；2 PR 不开着或头不是 H；1 出错。
+#   pr-merge.sh close <PR号> redo <dev 上的重做提交>
+#   pr-merge.sh close <PR号> reject <一句原因>
+#       留「关闭」评论再关 PR。redo 要求提交在 dev 上、带 PR 作者 noreply 地址的 Co-authored-by（不满足退出码 5）；reject 的原因
+#       一行、200 字内，不带链接、线程号、IP（仓库公开）。已合并的不关（退出码 2）；重跑不重复评论。
+#   pr-merge.sh overdue
+#       只读：开着超过 72 小时、作者不是仓库主人也不是 dependabot、没有「接手」评论的 PR，
+#       每行「超期：#<号> <小时数> 小时 <作者> <标题>」。有就退出码 3，没有 0、不输出。
 #
+# 评论都带一行看不见的记号 <!-- pandora-pr:<种类> -->，只认仓库主人账号留的，所以重跑不重复、
+# 别人贴同样的记号也顶替不了。评论里不放线程链接与部署的值。
 # 读的 release.sh 一律取 origin/dev 上的那份（pandora-pr 的工作区可能是旧的）。要 gh 已登录、origin 是 GitHub 上的本仓库。
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -111,6 +124,22 @@ reconcile() {
   return "$rc"
 }
 
+# 仓库主人（这些脚本以他的身份评论）在 PR 上留过带这个记号的评论没有；只认账号，不认 author_association（<PR号> <种类>）
+has_comment() {
+  local ids
+  ids="$(gh api --paginate "repos/$REPO/issues/$1/comments?per_page=100" \
+    --jq ".[] | select(.user.login == \"${REPO%%/*}\")
+          | select(.body | contains(\"<!-- pandora-pr:$2 -->\")) | .id")" || die "读不到 #$1 的评论"
+  [ -n "$ids" ]
+}
+
+# 每种评论只留一次（<PR号> <种类> <正文>）
+comment_once() {
+  if has_comment "$1" "$2"; then echo "pr-merge: #$1 已有「$2」评论，不重复留" >&2; return 0; fi
+  printf '%s\n\n<!-- pandora-pr:%s -->\n' "$3" "$2" >"$BODY"
+  gh pr comment "$1" -R "$REPO" --body-file "$BODY" >/dev/null || die "#$1 的「$2」评论没留上，重跑同一条命令"
+}
+
 case "${1:-}" in
   merge)
     [ $# -eq 6 ] || { [ $# -eq 7 ] && [ "$7" = --owner-ok ]; } \
@@ -153,9 +182,68 @@ case "${1:-}" in
       || echo "pr-merge: 合并提交里没有 Amp-Thread-ID 尾注，靠 track/ 登记找跟进线程" >&2
     bash "$RS" track "$merged" "$t" "外部 PR #$pr：$note" >/dev/null
     [ "$(bash "$RS" owners "$merged^" "$merged" | awk '{print $2}')" = "$t" ] || die "登记后 owners 仍查不到 $t"
+    # 作者不是 PR 作者的提交（xiaobai 12-19 定：合并时只说结果）。已评论过的不再读，重跑不受接口影响
+    if ! has_comment "$pr" merged; then
+      author="$(gh pr view "$pr" -R "$REPO" --json author --jq .author.login)" || die "合好、登记好，但读不到 #$pr 的作者、评论没留：重跑同一条命令"
+      ours="$(gh api --paginate "repos/$REPO/pulls/$pr/commits?per_page=100" \
+        --jq '.[] | [(.author.login // ""), .sha[0:12], (.commit.message | split("\n")[0] | .[0:100])] | @tsv')" \
+        || die "合好、登记好，但读不到 #$pr 的提交、评论没留：重跑同一条命令"
+      ours="$(awk -F'\t' -v a="$author" '$1 != a { printf "- %s %s\n", $2, $3 }' <<<"$ours")"
+      msg="已合进 dev，合并提交 ${merged:0:12}，会随之后的版本发布。谢谢！"
+      [ -z "$ours" ] || msg+=$'\n\n'"这个 PR 里作者不是你的提交："$'\n'"$ours"
+      comment_once "$pr" merged "$msg"
+    fi
     rc=0; reconcile || rc=$?
     echo "merged $merged $t"
     exit "$rc" ;;
   reconcile) reconcile ;;
-  *) sed -n '2,25p' "$0" >&2; exit 64 ;;
+  takeover)
+    [ $# -eq 4 ] && [ "$4" = --redo ] || die "用法：pr-merge.sh takeover <PR号> <头 sha> --redo"
+    pr="$2" h="$3"
+    [[ "$pr" =~ ^[0-9]+$ ]] || die "PR 号要是数字"
+    [[ "$h" =~ ^[0-9a-f]{40}$ ]] || die "头 sha 要写全 40 位"
+    read -r state head < <(gh pr view "$pr" -R "$REPO" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"')
+    [ -n "${state:-}" ] || die "读不到 #$pr"
+    [ "$state" = OPEN ] || { echo "pr-merge: #$pr 是 $state，不接手" >&2; exit 2; }
+    [ "$head" = "$h" ] || { echo "pr-merge: #$pr 的头已是 $head，不是审过的 $h：先审新增的 diff" >&2; exit 2; }
+    comment_once "$pr" takeover "这个 PR 由我们接手：会参照它在 dev 上重做一份（提交里署你的名），合进去后关掉这个 PR 并贴出提交。"
+    echo "takeover #$pr redo"; exit 0 ;;
+  close)
+    [ $# -eq 4 ] && { [ "$3" = redo ] || [ "$3" = reject ]; } \
+      || die "用法：pr-merge.sh close <PR号> redo <dev 上的重做提交> | close <PR号> reject <一句原因>"
+    pr="$2" kind="$3" arg="$4"
+    [[ "$pr" =~ ^[0-9]+$ ]] || die "PR 号要是数字"
+    read -r state author < <(gh pr view "$pr" -R "$REPO" --json state,author --jq '"\(.state) \(.author.login)"')
+    [ -n "${state:-}" ] || die "读不到 #$pr"
+    [ "$state" != MERGED ] || { echo "pr-merge: #$pr 已合并，不关" >&2; exit 2; }
+    if [ "$kind" = redo ]; then
+      c="$(git rev-parse --verify -q "$arg^{commit}")" || die "找不到提交 $arg"
+      git merge-base --is-ancestor "$c" origin/dev || { echo "pr-merge: $c 不在 dev 上，等重做合进 dev 再关" >&2; exit 5; }
+      [[ "$author" =~ ^[A-Za-z0-9-]+$ ]] || die "PR 作者 $author 不像 GitHub 用户名"
+      git log -1 --format='%(trailers:key=Co-authored-by,valueonly)' "$c" | grep -qiE "[<+]$author@users\.noreply\.github\.com>" \
+        || { echo "pr-merge: $c 没有 Co-authored-by: $author <…+$author@users.noreply.github.com>，没署贡献者的名不关" >&2; exit 5; }
+      msg="已由 ${c:0:12} 重做并合进 dev（提交里署了你的名），这个 PR 就关掉了。谢谢！"
+    else
+      [ "${#arg}" -ge 4 ] && [ "${#arg}" -le 200 ] && [[ "$arg" != *$'\n'* ]] || die "原因写一句话（4 到 200 字、不换行）"
+      ! grep -qiE 'ampcode\.com|T-[0-9a-f]{8}-|https?://|([0-9]{1,3}\.){3}[0-9]{1,3}' <<<"$arg" \
+        || die "原因里不放链接、线程号、IP（仓库公开）"
+      msg="不合并：${arg%。}。这个 PR 就关掉了，谢谢你的贡献。"
+    fi
+    comment_once "$pr" closed "$msg"
+    [ "$state" != OPEN ] || gh pr close "$pr" -R "$REPO" >/dev/null || die "评论留了、#$pr 没关上，重跑同一条命令"
+    echo "closed #$pr"; exit 0 ;;
+  overdue)
+    [ $# -eq 1 ] || die "用法：pr-merge.sh overdue"
+    list="$(gh pr list -R "$REPO" --state open --limit 1000 --json number,author,createdAt,title \
+      --jq ".[] | select(.author.login != \"${REPO%%/*}\" and .author.login != \"app/dependabot\" and .author.login != \"dependabot[bot]\")
+            | [.number, ((now - (.createdAt | fromdateiso8601)) / 3600 | floor), .author.login, .title[0:80]]
+            | select(.[1] >= 72) | @tsv")" || die "读不到开着的 PR（查不到不等于没有超期）"
+    rc=0
+    while IFS=$'\t' read -r n age a t; do
+      [ -n "$n" ] || continue
+      has_comment "$n" takeover && continue
+      echo "超期：#$n $age 小时 $a $t"; rc=3
+    done <<<"$list"
+    exit "$rc" ;;
+  *) sed -n '2,37p' "$0" >&2; exit 64 ;;
 esac
