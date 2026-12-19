@@ -11,7 +11,7 @@
 
 **先只读，后动手。** 每章的「怎么确认」只看状态、日志和库，不改任何东西。「处理」里会改状态的步骤标了 **【写】**：
 
-- 改库之前先备份：`sudo /opt/pandora/deploy/backup-postgres.sh --local-only`（只存本地、不传异地，几十秒；输出里有 `backup complete: <路径>`）。它是核心备份：遥测明细（流量曲线、访问留证、拉取日志、风控与防御统计）只带表结构。要整库回退点（例如整理大表、动遥测表之前）用 `--full`，放在备份目录的 `full/` 里。异地备份由每天一次的 `pandora-backup.timer` 负责，不要为了改库去手动起 `pandora-backup.service`（它会连异地一起传，慢得多）。
+- 改库之前先备份：`sudo /opt/pandora/deploy/backup-postgres.sh --local-only`（只存本地、不传异地，几十秒；输出里有 `backup complete: <路径>`）。它是核心备份：遥测明细（流量曲线、访问留证、拉取日志、风控与防御统计）只带表结构。要整库回退点（例如整理大表、动遥测表之前）用 `--full`，放在备份目录的 `full/` 里。异地备份由每小时一次的 `pandora-backup.timer` 负责，不要为了改库去手动起 `pandora-backup.service`（它会连异地一起传，慢得多）。
 - 先想清楚影响面：重启 `pandora-serve` 会断开正在进行的请求、实时推送和全部节点的 gRPC 会话（节点几秒内自己重连）；重启 PostgreSQL 或 Redis 期间整个面板不可用。
 - 不手改订单、支付、账本、审计这几类表。它们有守卫触发器和只追加约束，绕过去会让账对不上。
 - 会改状态的命令块第一行是防误执行头：shell 块是 `exit 1  # 示例，勿执行：…`，SQL 块是 `\quit  -- 示例，勿执行：…`（psql 读到 `\quit` 就退出；`exit 1` 在 psql 里只是一句语法错，后面照跑）。整块被误当成脚本跑时在第一行就停下。照着做时把要跑的那一条单独拿出来、换掉 `<…>`；只读的块不带头。从 orb 经 ssh 连面板机（主机别名 prod）的块不论读写都带头（prod-ops skill）。守卫：`.github/scripts/docs-check.sh` 第 5 项，按写法认（停起服务、恢复备份、迁移、写库、删、挪、换文件、改配置等），认不出的新写法靠评审，并补进它的 `HOST_WRITE`。
@@ -568,7 +568,7 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 
 ### 常见原因
 
-- **备份堆积。** 备份都会自己清：每天的核心备份留 `deploy.env` 的 `PANDORA_BACKUP_RETENTION_DAYS` 天（缺省 14），`full/` 里的全量留最新 2 份，`pre-upgrade/` 里的升级前备份留最新 2 份、超过 7 天的也删（安装器在新的一份核过之后删）。以前的版本留下的明文 `pre-upgrade-*.dump` 在下一次升级时删掉。还占得多就看是不是有人手工往备份目录里放了别的文件。
+- **备份堆积。** 备份都会自己清：核心备份 2 天内的每份都留，再往前每天留最新一份，留 `deploy.env` 的 `PANDORA_BACKUP_RETENTION_DAYS` 天（缺省 14），`full/` 里的全量留最新 2 份，`pre-upgrade/` 里的升级前备份留最新 2 份、超过 7 天的也删（安装器在新的一份核过之后删）。以前的版本留下的明文 `pre-upgrade-*.dump` 在下一次升级时删掉。还占得多就看是不是有人手工往备份目录里放了别的文件。
 - **库变大导致备份变大。** 后台系统状态页的「数据库备份」列着最近 14 份的大小；最新一份比上一份大三成以上会进告警中心（「备份大小」）。各类数据占多少在后台「设置 › 数据保留」。
 - **`/tmp` 满。** 它常是一块小的 tmpfs；根分区却还有空间。
 - **日志。** serve 与 worker 的日志由进程按 config 的 `log.*` 滚动；`health.log` 由 logrotate（`/etc/logrotate.d/pandora`）每周轮转；nginx、journal、PostgreSQL 与 Redis 的日志按发行版设置。
@@ -576,7 +576,7 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 
 ### 处理
 
-1. **【写】** 备份目录不够：先调短 `PANDORA_BACKUP_RETENTION_DAYS`，或删 `full/` 里不要的全量（连同 `.sha256`、`.seal`）。不要删最新一份核心备份，也不要在没有更新的备份核过之前删 `pre-upgrade/`。备份前空闲不到预估的 1.5 倍时脚本不开始，后台告警中心报「备份空间」；腾出空间后手动跑一次 `backup-postgres.sh` 就收口。只是每周全量（`full/`）没空间时告警写的是「每周全量备份没有做」，每天的核心备份照常；腾出空间后跑 `backup-postgres.sh --full`，或在「设置 › 数据保留」关掉每周全量，都会收口。
+1. **【写】** 备份目录不够：先调短 `PANDORA_BACKUP_RETENTION_DAYS`，或删 `full/` 里不要的全量（连同 `.sha256`、`.seal`）。不要删最新一份核心备份，也不要在没有更新的备份核过之前删 `pre-upgrade/`。备份前空闲不到预估的 1.5 倍时脚本不开始，后台告警中心报「备份空间」；腾出空间后手动跑一次 `backup-postgres.sh` 就收口。只是每周全量（`full/`）没空间时告警写的是「每周全量备份没有做」，每小时的核心备份照常；腾出空间后跑 `backup-postgres.sh --full`，或在「设置 › 数据保留」关掉每周全量，都会收口。
 2. **【写】** `journalctl --vacuum-size=200M`。
 3. 不要手动删 PostgreSQL 数据目录里的任何文件，包括 `pg_wal`；也不要删 Redis 的 AOF 文件。
 4. 库本身太大：确认 worker 在跑、`worker.log` 里没有清理失败；积压会在之后几轮里分批清掉（连续 3 天删到批数上限，告警中心报「保留期清理跟不上：<任务>」）。保留期在后台「设置 › 数据保留」调。删掉的行不会把磁盘还给系统，要还就按第 22 章整理一次。
@@ -589,20 +589,20 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 
 ## 9. 备份、校验与恢复
 
-`pandora-backup.timer` 每天 03:17 UTC 附近（随机延后最多 45 分钟）以 root 跑 `deploy/backup-postgres.sh`：
+`pandora-backup.timer` 每小时 17 分附近（随机延后最多 5 分钟）以 root 跑 `deploy/backup-postgres.sh`（xiaobai 2026-12-19 定：每小时自动异地备份不占用发版时间，每次更新前进行本地备份；原来每天一次）：
 
 0. 按备份目录里上一份的大小估这一次（没有上一份按库大小的五分之一估），空闲不到估值的 1.5 倍就不开始：留 `.space-short`（全量留 `.full-space-short`，告警说的是全量没做）、记为失败，后台告警中心报「备份空间」；
 1. `pg_dump`（custom 格式，带属主与权限，zstd 压缩），边导出边让 `pg_restore --list` 核一遍目录。这是**核心备份**：账号、订阅、订单、账本、支付、套餐、节点与服务器配置、设置、审计、工单、流量余额、每订阅每天用量都带数据；遥测明细（清单是 `pandora backup telemetry-tables`：流量上报与小时汇总、机器指标、在线来源、访问留证、拉取日志、风控与防御统计、投递记录、IP 情报数据包）只带表结构；
 2. 用 `age` 加密成 `pandora-postgres-<时间>.dump.age`，先发布校验文件 `.sha256` 再发布归档（都不覆盖已有文件）；
 3. `pandora backup seal-local` 写本地封条 `.seal`（用这台安装的 age 私钥派生的签名），封不上就撤掉这一份、记为失败；
-4. `/etc/pandora/backup-webdav.json` 在时，`pandora backup webdav-upload` 把归档、校验文件和签名清单传到 WebDAV，再写可信检查点；传完按「每天的留 14 天、每周的留 8 周、每月的留 12 个月，最新一份不删」清理远端（只删本工具上传的三种文件，一次最多删 200 份；清理失败不算上传失败，结果行写 `prune=failed`）。传失败时本地这一份留着（已封条、可恢复），但这次备份记为失败；
-5. 可选的 `PANDORA_BACKUP_REMOTE_HOOK`。异地（4 或 5）传成就 touch 备份目录里的 `.offsite-ok`，没传成 touch `.offsite-failed`；
-6. 本地核心备份留 `PANDORA_BACKUP_RETENTION_DAYS` 天（缺省 14），最新一份不删；
-7. 后台「设置 › 数据保留」开了「每周一份全量备份」（缺省关）时，最新一份全量满 6 天就再做一份全量，放 `full/`，只在本地，留最新 2 份。
+4. 本地核心备份：2 天内的每份都留，再往前每天（UTC 日）留最新一份，留 `PANDORA_BACKUP_RETENTION_DAYS` 天（缺省 14），最新一份不删；缺校验文件或封条的（断电留下的）不算那天的一份，只按天数留。到这里为止拿着备份与恢复共用的维护锁（几秒），做完就放；
+5. `/etc/pandora/backup-webdav.json` 在时，`pandora backup webdav-upload` 把归档、校验文件和签名清单传到 WebDAV，再写可信检查点；传完按「2 天内的每份都留、14 天内每天留最新一份、每周的留 8 周、每月的留 12 个月，最新一份不删」清理远端（三种文件齐全的才算一份，上传中途失败的残件留 14 天；只删本工具上传的三种文件，一次最多删 200 份；清理失败不算上传失败，结果行写 `prune=failed`）。传失败时本地这一份留着（已封条、可恢复），但这次备份记为失败；
+6. 可选的 `PANDORA_BACKUP_REMOTE_HOOK`。异地（5 或 6）传成就 touch 备份目录里的 `.offsite-ok`，没传成 touch `.offsite-failed`；
+7. 后台「设置 › 数据保留」开了「每周一份全量备份」（缺省关）时，最新一份全量满 7 天（差半小时以内也算）就重新拿维护锁再做一份全量，放 `full/`，只在本地，留最新 2 份。
 
-带 `--local-only` 跑（改库前用）只做 0–3 与 6：不传异地、不跑异地 hook、不做每周全量。带 `--full` 只做一份全量（0–3，放 `full/`）。
+带 `--local-only` 跑（升级换程序前、改库前用）只做 0–4：不传异地、不跑异地 hook、不做每周全量。带 `--full` 只做一份全量（0–3，放 `full/`）。维护锁被占着（另一次备份正在导出，或在恢复）时等它放，最多 30 分钟。
 
-升级前也会等 `pandora-backup.service` 完成。备份慢时看 `journalctl -u pandora-backup --utc`：从单元启动到 `backup size` 是本地归档与封条；`backup timing` 分别记 `webdav` 和 `remote-hook` 返回时的耗时（整秒）与退出码。耗时包含远端等待，不能当作纯传输时间。两项都配置时须依次成功，任一失败就阻断升级；最后看 `backup complete` 和单元结果。
+升级不再等 `pandora-backup.service`：`upgrade.sh` 的 upgrade 与 install 换程序前直接跑装着的 `backup-postgres.sh --local-only`，只写一份本地核心备份（几秒），失败就拒绝升级；这时每小时那次正在传异地也不用等（它传之前已放锁）。备份慢时看 `journalctl -u pandora-backup --utc`：从单元启动到 `backup size` 是本地归档与封条；`backup timing` 分别记 `webdav` 和 `remote-hook` 返回时的耗时（整秒）与退出码。耗时包含远端等待，不能当作纯传输时间。两项都配置时须依次成功，任一失败这次备份就记为失败；最后看 `backup complete` 和单元结果。
 
 **替换只上传归档和校验文件的外部 hook**：新版不会自动切换。`managed-pair` 只适合原来就按两个文件恢复的公网 HTTPS WebDAV，不能替换带签名清单和检查点的 `webdav-upload`，不能与其配置共存。它不删除远端文件，也不提供异地来源证明；仍须另存可信摘要并验证恢复。先确认原目标目录、保留策略、基本认证和 HEAD 返回的长度符合要求。
 
@@ -614,7 +614,7 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 - 带去重键的版本（迁移 00204）之前做的核心备份里没有去重键。升级后拿这样的旧备份恢复，节点 48 小时内的重发认不出来，每台服务器会多扣最后一份没确认的上报。
 - 只用核心备份恢复后 3 天内，`pandora migrate down` 退不过 00204：留档表是空的、去重键还在，退回旧版就只剩空的留档表去重，节点重发会再扣一次，迁移会拒绝（报「拒绝回退 00204」，报错正文里写着最早什么时候能退）。脚本回退时这一步被拒，服务是停着的：**不要恢复升级前的备份**，按第 22 章「迁移 00204 退不回去」先把服务起回来，再等到时间或补空留档后重退。
 
-**升级前备份。** 安装器（`install.sh` 升级时的 [4/8]）停服后写一份整库备份到 `pre-upgrade/`，走同一套 zstd、age 加密、解开核目录、校验文件、封条，不传异地，没有明文落盘；新的一份核过之后才清旧的（留最新 2 份、超过 7 天的删），以前的明文 `pre-upgrade-*.dump` 一并删掉。恢复与校验同下面，`--archive` 指向 `pre-upgrade/` 里那份。
+**升级前备份。** `upgrade.sh` 换程序前写的那份本地核心备份在顶层，和定时的一样。安装器（`install.sh` 升级时的 [4/8]）另在停服后写一份整库备份到 `pre-upgrade/`，走同一套 zstd、age 加密、解开核目录、校验文件、封条，不传异地，没有明文落盘；新的一份核过之后才清旧的（留最新 2 份、超过 7 天的删），以前的明文 `pre-upgrade-*.dump` 一并删掉。恢复与校验同下面，`--archive` 指向 `pre-upgrade/` 里那份。
 
 **异地是可选的。** 没配异地（`/etc/pandora/backup-webdav.json` 不在、也没有远端 hook）是正常状态：系统状态页显示「未启用」，不告警。配了之后，从配上的时刻或最近一次传成起超过 3 天没有新的一次传成，告警中心报「异地备份」（停了，或连续几天没传成）。
 
@@ -645,7 +645,7 @@ ls -lt "$(sudo /opt/pandora/bin/pandora backup dir)" | head
 ### 处理
 
 1. 按日志里的原因修 `deploy.env` 或环境。
-2. **【写】** 启用每日备份：`systemctl enable --now pandora-backup.timer`。
+2. **【写】** 启用每小时备份：`systemctl enable --now pandora-backup.timer`。
 3. **【写】** 立即补一份（要连异地一起传）：`systemctl start pandora-backup.service`，再看 `journalctl -u pandora-backup`；只要本地的用 `deploy/backup-postgres.sh --local-only`。
 4. 校验最新一份（以 root 跑，读 `/etc/pandora/deploy.env`）：
 
@@ -976,7 +976,7 @@ ss -lntup | grep -E ':<端口>\b'     # 谁占着这个端口
 ## 12. 系统服务的约束
 
 - `pandora-serve`、`pandora-worker` 以专用用户 `pandora` 跑，单元带 `MemoryMax` 与相应的 `GOMEMLIMIT`、常规沙箱加固；被 OOM 杀掉后 systemd 自己拉起。
-- `pandora-backup`、`pandora-health`、`pandora-tls-renew` 以 root 跑，但都在沙箱里：备份只写备份目录与 WebDAV 检查点目录，巡检只写 `/var/log/pandora`，续期只写证书相关的目录。备份单元的系统调用过滤不许改文件属主，备份目录由安装器建成 `root:pandora` 0750（面板的系统状态页要列目录），文件本身都是 0600。
+- `pandora-backup`、`pandora-health`、`pandora-tls-renew` 以 root 跑，但都在沙箱里：备份只写备份目录与 WebDAV 检查点目录，巡检只写 `/var/log/pandora`，续期只写证书相关的目录。升级换程序前那份本地备份由 `upgrade.sh` 在它自己的单元里直接跑 `backup-postgres.sh --local-only`，不在备份单元的沙箱里（和安装器的升级前转储一样）。备份单元的系统调用过滤不许改文件属主，备份目录由安装器建成 `root:pandora` 0750（面板的系统状态页要列目录），文件本身都是 0600。
 - PostgreSQL 与 Redis 的加固（systemd drop-in、Redis 配置块）由安装器写，开关是 `deploy.env` 的 `PANDORA_SYSTEMD_HARDENING`；被挡的系统调用一律返回 EPERM。想临时去掉某项排查：删掉对应的 drop-in，再 `systemctl daemon-reload && systemctl restart <单元>`，下次安装会再加回来；真有功能被挡住，带着 `journalctl -u <单元> -n 50` 报上来。
 
 ---
@@ -1916,7 +1916,7 @@ PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   #
 2. 迁移线：库里号不大于这一版最高号的已执行迁移，这一版程序都要认识，否则拒绝（不是同一条代码线，交用户定）。
 2a. 回滚包：下载并核对现在装着的那一版的发布包，程序要与装着的逐字节相同；拿不到或对不上就拒绝，什么都不改（装上了出事回不去）。
 3. 库比这一版新：没有 `PANDORA_UPGRADE_CONFIRM_DOWN=1` 就拒绝，什么都不改。**【写】要退迁移先问用户**：退迁移会丢掉这些迁移加的列和表里的数据。
-4. `pandora-backup.service` 加密备份，失败就停。
+4. 本地加密备份（装着的 `backup-postgres.sh --local-only`，不传异地），失败就停。
 5. 要退迁移时：停服务，用现在装着的程序逐个 `migrate down` 到这一版的最高号。中途失败服务停着、程序没换，修好后重跑 install，或从刚做的备份恢复（第 9 章）；想回到原来的版本，就 install 原来的版本（迁移只会往上走，不用确认）。
 6. 先把安装记录换成「安装中」，再用 `PANDORA_ASSUME_YES=1` 跑这一版发布包里的 `install.sh`（按升级处理：停服、它自己的升级前转储、换程序与单元、`migrate up`、收权限、起服务、健康检查、HTTPS 边缘、写安装记录）。
 
@@ -1978,7 +1978,7 @@ ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10
 ssh prod 'ls -l /opt/pandora/deploy/bootstrap.sh /opt/pandora/deploy/configure-app-role.sql && grep -c grants /opt/pandora/deploy/bootstrap.sh'
 ```
 
-**【写】挪走旧的明文整库备份（先问用户）**：旧装法在备份目录顶层留下的明文转储 `pre-upgrade-*.dump`（`check.sh` 报「旧版留下的明文升级前转储 N 份」），`install.sh` 写完新的加密升级前备份后会把它们删掉。要留着就在升级前挪到旁边单独的目录 `/var/backups/pandora-legacy-plain/`（root 0700；不在备份目录里，`install.sh` 与每天备份的留存都不碰它）。只挪不删，加密备份的代码与目录不动。先只读列一遍，记下份数 N（应与 `check.sh` 报的一致），并核两个目录在同一个文件系统（同一个文件系统上 `mv` 只是改名，不复制、不占空间）：
+**【写】挪走旧的明文整库备份（先问用户）**：旧装法在备份目录顶层留下的明文转储 `pre-upgrade-*.dump`（`check.sh` 报「旧版留下的明文升级前转储 N 份」），`install.sh` 写完新的加密升级前备份后会把它们删掉。要留着就在升级前挪到旁边单独的目录 `/var/backups/pandora-legacy-plain/`（root 0700；不在备份目录里，`install.sh` 与定时备份的留存都不碰它）。只挪不删，加密备份的代码与目录不动。先只读列一遍，记下份数 N（应与 `check.sh` 报的一致），并核两个目录在同一个文件系统（同一个文件系统上 `mv` 只是改名，不复制、不占空间）：
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
@@ -2030,7 +2030,7 @@ echo "没有、已跳过：$(tr '\n' ' ' <"$d/MISSING")"; sha256sum /opt/pandora
 REMOTE
 ```
 
-**【写】升级**：`deploy.sh install` 先跑 `pandora-backup.service`（每日的核心备份），`install.sh` 停服后再写一份整库的到备份目录的 `pre-upgrade/`。80/443 归别的反向代理的机器带 `PANDORA_SKIP_NGINX=1`。
+**【写】升级**：`deploy.sh install` 先写一份本地核心备份（`backup-postgres.sh --local-only`），`install.sh` 停服后再写一份整库的到备份目录的 `pre-upgrade/`。80/443 归别的反向代理的机器带 `PANDORA_SKIP_NGINX=1`。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
@@ -2151,7 +2151,7 @@ REMOTE
 
 `install.sh` 改过的 PostgreSQL 调参（`conf.d/pandora.conf` 与 `postgresql@18-main` 的 drop-in）、Redis 配置块、`/etc/pandora` 里的配置、logrotate 一般不用退，旧程序照样能用；确认是它们出的问题（比如连接数不够、Redis 认证对不上）才从快照的 `etc/` 拷回，`systemctl daemon-reload` 后重启 `postgresql@18-main` 或 `redis-server`（PG 重启会断开面板所有连接，先停面板两个服务）。
 
-**(c) 【写】最坏情况：整库恢复升级前的加密备份**（会丢掉备份之后的全部订单、支付、扣量与节点重新接入；**先问用户**）。在 (a) **之前**跑，新程序与新部署脚本还在（封条由新程序写，要新的 `restore-postgres.sh` 认）。用 `install.sh` 写在 `/var/backups/pandora/pre-upgrade/` 的那份：整库，最贴近升级的时刻。没有它才退而用 `deploy.sh install` 先跑的那份每日备份，那是**核心备份**：节点与客户端上报的遥测明细（访问留证、流量上报留档等，`dbbackup` 的 `TelemetryTables`）只有表结构，恢复后从空开始，升级前留着的 7～31 天上报一并没了；计费、余额、订阅与每订阅每天用量在核心里，不受影响。用它之前把这个后果告诉用户，等同意。
+**(c) 【写】最坏情况：整库恢复升级前的加密备份**（会丢掉备份之后的全部订单、支付、扣量与节点重新接入；**先问用户**）。在 (a) **之前**跑，新程序与新部署脚本还在（封条由新程序写，要新的 `restore-postgres.sh` 认）。用 `install.sh` 写在 `/var/backups/pandora/pre-upgrade/` 的那份：整库，最贴近升级的时刻。没有它才退而用 `deploy.sh install` 先写的那份本地备份，那是**核心备份**：节点与客户端上报的遥测明细（访问留证、流量上报留档等，`dbbackup` 的 `TelemetryTables`）只有表结构，恢复后从空开始，升级前留着的 7～31 天上报一并没了；计费、余额、订阅与每订阅每天用量在核心里，不受影响。用它之前把这个后果告诉用户，等同意。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑

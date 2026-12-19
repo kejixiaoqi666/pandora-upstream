@@ -25,10 +25,8 @@ case "\$1" in
   start)
     # 结果写完叫一次巡检（--no-block pandora-health.service）：只记下来
     if [ "\$2" = --no-block ]; then echo health >>"$T/health.log"; exit 0; fi
-    if [ "\$2" = pandora-backup.service ]; then
-      cp "$T/sb/var/lib/pandora-upgrade/change-in-progress" "$T/marker-seen" 2>/dev/null || true
-      [ ! -f "$T/backup_fail" ] && echo backup >>"$T/order.log" && exit 0; exit 1
-    fi
+    # 升级前备份不再经这个单元（它可能正在传异地）：经它就记下来，让顺序断言变红
+    if [ "\$2" = pandora-backup.service ]; then echo backup-unit >>"$T/order.log"; exit 0; fi
     echo start >>"$T/order.log"; touch "$T/running"; rm -f "$T/nq"
     # 装着的程序带 ERRBURST：起来那一秒往 serve.log 写 80 条 error（消息「新的崩溃 N」，一次短暂爆发）；
     # 带 ONLINEDROP：节点在线从 10 台掉到 5 台（ERRSPIKE 的持续报错由假 curl 写）
@@ -43,7 +41,6 @@ case "\$1" in
   is-active) [ -f "$T/running" ] ;;
   show)
     case "\$*" in
-      *Result*) [ -f "$T/backup_fail" ] && echo failed || echo success ;;
       *ActiveEnterTimestamp*) if [ -f "$T/running" ]; then echo "@\$(stat -c %Y "$T/running")"; fi ;;
       *NRestarts*)
         bin="$T/sb/opt/pandora/bin/pandora"
@@ -292,6 +289,18 @@ reset() {
   make_tree "$T/v1" v1.0.0 3
   cp -a "$T/v1/bin" "$SB/opt/pandora/"
   cp "$T/v1/deploy/"{bootstrap.sh,configure-app-role.sql,psql.sh,healthcheck.sh} "$SB/opt/pandora/deploy/"
+  # 装着的备份脚本（像 12-19 之前的那样抢不到维护锁就失败）：只认 --local-only；backup_fail 在时失败。
+  # 记下当时的变更标记，以及环境里有没有漏进来的变量
+  cat >"$SB/opt/pandora/deploy/backup-postgres.sh" <<FAKEBACKUP
+#!/usr/bin/env bash
+cp "$T/sb/var/lib/pandora-upgrade/change-in-progress" "$T/marker-seen" 2>/dev/null || true
+[ "\$*" = --local-only ] || { echo "backup-args \$*" >>"$T/order.log"; exit 1; }
+[ -z "\${PANDORA_UPGRADE_SANDBOX:-}" ] || { echo backup-env >>"$T/order.log"; exit 1; }
+lock="$T/sb/run/pandora-maintenance/database-maintenance.lock"
+[ ! -f "\$lock" ] || flock -n "\$lock" true || { echo backup-locked >>"$T/order.log"; exit 1; }
+[ ! -f "$T/backup_fail" ] && echo backup >>"$T/order.log"
+FAKEBACKUP
+  chmod 0755 "$SB/opt/pandora/deploy/backup-postgres.sh"
   echo "only-on-host" >"$SB/opt/pandora/deploy/update-geoip.sh"
   cp "$T/v1/pdnd-dist/"* "$SB/opt/pandora/pdnd-dist/"
   # 旧安装留下的宽权限：升级、回滚之后都要收回

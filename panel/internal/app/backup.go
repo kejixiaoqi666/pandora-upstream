@@ -44,7 +44,7 @@ func newBackupCmd(configPath *string) *cobra.Command {
 		},
 	})
 
-	// 每天的核心备份只带结构、不带数据的表：backup-postgres.sh 逐个给 pg_dump --exclude-table-data
+	// 核心备份只带结构、不带数据的表：backup-postgres.sh 逐个给 pg_dump --exclude-table-data
 	cmd.AddCommand(&cobra.Command{
 		Use:   "telemetry-tables",
 		Short: "打印核心备份不带数据的表（每行一个）",
@@ -216,7 +216,7 @@ func runWebDAVUpload(ctx context.Context, configPath, archive, checksum string) 
 		runtimeConfig.ManifestCheckpointFile); err != nil {
 		return "", fail("checkpoint_replication_failed")
 	}
-	// 远端留存（每天 14 天、每周 8 周、每月 12 个月，最新一份不删）：这一份已传好，删旧的失败不算上传失败，只在结果里写明
+	// 远端留存（2 天内每份、14 天内每天一份、每周 8 周、每月 12 个月，最新一份不删）：这一份已传好，删旧的失败不算上传失败，只在结果里写明
 	prune := "prune=failed"
 	if n, err := client.PruneRemote(ctx, time.Now().UTC()); err == nil {
 		prune = fmt.Sprintf("pruned=%d", n)

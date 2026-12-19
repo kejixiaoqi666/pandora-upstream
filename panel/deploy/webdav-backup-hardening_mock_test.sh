@@ -68,9 +68,9 @@ need "$RESTORE" 'maintenance_lock=/run/pandora-maintenance/database-maintenance.
 backup_lock="$(grep -F 'maintenance_lock=/run/pandora-maintenance/' "$BACKUP" | head -n1)"
 restore_lock="$(grep -F 'maintenance_lock=/run/pandora-maintenance/' "$RESTORE" | head -n1)"
 [ "$backup_lock" = "$restore_lock" ] || fail maintenance_lock_mismatch
-need "$BACKUP" 'flock -n 9' backup_exclusion_lock_missing
+need "$BACKUP" 'flock -w 1800 9' backup_exclusion_lock_missing
 need "$BACKUP" 'exec 9>"$maintenance_lock"' backup_lock_variable_not_used
-before "$BACKUP" 'flock -n 9' 'stamp="$(date -u' backup_lock_after_timestamp
+before "$BACKUP" 'flock -w 1800 9' 'stamp="$(date -u' backup_lock_after_timestamp
 need "$BACKUP" 'ln -- "$tmp_checksum" "$checksum"' checksum_no_clobber_missing
 need "$BACKUP" 'ln -- "$tmp" "$archive"' archive_no_clobber_missing
 need "$BACKUP" '"/proc/self/fd/$hook_fd"' fd_bound_hook_execution_missing

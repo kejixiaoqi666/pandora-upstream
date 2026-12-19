@@ -238,6 +238,8 @@ grep -qx 'ReadWritePaths=/var/backups/pandora -/var/lib/pandora/backup-webdav' "
 if grep -vE '^[[:space:]]*#' "$DEPLOY/backup-postgres.sh" | grep -E '(^|[[:space:]])(chown|install [^#]*-o )'; then fail 'backup-postgres.sh changes ownership (blocked by the unit seccomp filter)'; fi
 grep -qx 'Unit=pandora-backup.service' "$DEPLOY/systemd/pandora-backup.timer" || fail 'pandora-backup.timer does not start the backup service'
 grep -qx 'Persistent=true' "$DEPLOY/systemd/pandora-backup.timer" || fail 'pandora-backup.timer does not catch up after downtime'
+# 每小时一次（xiaobai 2026-12-19 定）：异地备份不再由升级前那次带
+grep -Eqx 'OnCalendar=\*-\*-\* \*:[0-5][0-9]:00 UTC' "$DEPLOY/systemd/pandora-backup.timer" || fail 'pandora-backup.timer is not hourly'
 if grep -Eq -- '--no-owner|--no-acl' "$DEPLOY/backup-postgres.sh"; then fail 'backup-postgres.sh drops owners or privileges'; fi
 # 归档名精确到秒：同一秒已有一份时等到下一秒再取（连跑两次不报「已存在」）
 awk '/^  for _ in 1 2 3; do$/ { f = NR } f && !s && /^    stamp="\$\(date -u \+%Y%m%dT%H%M%SZ\)"$/ { s = NR }

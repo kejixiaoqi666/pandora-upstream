@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# 面板数据库的加密备份（pandora-backup.timer 每天一次，以 root 跑）：
+# 面板数据库的加密备份（pandora-backup.timer 每小时一次，以 root 跑；xiaobai 2026-12-19 定，原来每天一次）：
 #   核心备份：pg_dump（custom 格式，带属主与权限，zstd；遥测明细表只带结构）→ 流式让 pg_restore --list 核一遍目录
 #   → age 加密 → 先发布校验文件再发布归档 → pandora backup seal-local 写本地封条
+#   → 本地留存（2 天内的每份都留，再往前每天留最新一份，留 PANDORA_BACKUP_RETENTION_DAYS 天，缺省 14）→ 放掉维护锁
 #   → 配了 /etc/pandora/backup-webdav.json 就 pandora backup webdav-upload 传异地 → 可选的 PANDORA_BACKUP_REMOTE_HOOK
-#   → 本地核心备份留 PANDORA_BACKUP_RETENTION_DAYS 天（缺省 14）→ 后台开了「每周一份全量」时再做一份全量（只在本地）。
+#   → 后台开了「每周一份全量」、最新一份全量满 7 天时重新拿锁再做一份全量（只在本地）。
 # 开始前按上一份的大小估这一次，备份目录空闲不到估值的 1.5 倍就不开始。
-# 带 --local-only 只做本地这一份核心备份（不传异地、不跑异地 hook、不做每周全量）：手工改库前用它，
-# 定时单元（pandora-backup.timer，每天一次）不带，异地一天只传这一次。
+# 带 --local-only 只做本地这一份核心备份（不传异地、不跑异地 hook、不做每周全量）：升级换程序前（upgrade.sh）
+# 与手工改库前用它；定时单元不带，异地由每小时这一次传。
 # 带 --full 只做一份全量（不排除任何表，放 full/，只在本地，留最新 2 份）：整理大表等要整库回退点的操作前用它。
 # 升级前备份由安装器写（install-lib.sh 的 pandora_pre_upgrade_dump，同样加密、校验、封条），放 pre-upgrade/。
 # Redis 不备份（会话丢了只需重新登录，任务丢了靠对账补）。
@@ -194,7 +195,9 @@ if [ "$mode" = core ]; then
 fi
 
 # 维护锁：备份与恢复共用。放在只归备份单元的运行目录里（RuntimeDirectory=pandora-maintenance），
-# 不与面板服务的运行目录共用：服务停下时 systemd 会删它们的运行目录，恢复正是先停服务再动库
+# 不与面板服务的运行目录共用：服务停下时 systemd 会删它们的运行目录，恢复正是先停服务再动库。
+# 只在读库与清理本地归档时拿着（几秒；每周全量另拿一次），传异地前放掉：升级前的 --local-only 不用等上传。
+# 被占着就等，最多 30 分钟（每小时这一次与升级前那一次撞上时，后到的等几秒，不失败）
 maintenance_lock_dir=/run/pandora-maintenance
 maintenance_lock=/run/pandora-maintenance/database-maintenance.lock
 install -d -m 0700 -- "$maintenance_lock_dir"
@@ -204,8 +207,11 @@ require_trusted_parent_chain "$maintenance_lock"
 state_mode=$((8#$(stat -c %a -- "$maintenance_lock_dir")))
 # 掩码是 0077 而不是 0177：目录必须保留属主的执行位，否则连自己都进不去
 (( (state_mode & 0077) == 0 )) || die "database maintenance lock directory mode must be 0700"
-exec 9>"$maintenance_lock"
-flock -n 9 || die "database backup or restore is already running"
+take_maintenance_lock() {
+  exec 9>"$maintenance_lock"
+  flock -w 1800 9 || die "database backup or restore is still running after 30 minutes"
+}
+take_maintenance_lock
 
 workdir=""
 tmp=""
@@ -375,6 +381,33 @@ check_space "$backup_dir" .space-short
 make_archive "$backup_dir" "${exclude_args[@]}"
 rm -f -- "$backup_dir/.space-short"
 
+# 留存只动本脚本在这个目录里写出的文件，按归档名里的 UTC 时间（xiaobai 2026-12-19 定）：2 天内的每份都留，
+# 再往前每天（UTC 日）留最新一份，留到 retention_days 天；最新一份不管多旧都留。从新到旧走一遍，每天先遇到的就是那天最新的
+#（2 天内留下的也占住它那一天，过了 2 天它仍是那天最新的，照留）。只有校验文件与封条都在的才算一份、占名额：
+# 断电留下的没封条的归档恢复不了（verify-backup.sh 拒绝），也可能是另一个进程正在封的，它只按 retention_days 留
+hourly_cutoff="$(date -u -d '-2 days' +%Y%m%dT%H%M%SZ)"
+cutoff="$(date -u -d "-$retention_days days" +%Y%m%dT%H%M%SZ)"
+first=1
+declare -A kept_days=()
+while IFS= read -r -d '' old; do
+  name="$(basename "$old")"
+  stamp="${name#pandora-postgres-}"
+  stamp="${stamp%.dump.age}"
+  day="${stamp:0:8}"
+  if [ ! -f "$old.sha256" ] || [ ! -f "$old.seal" ]; then
+    [[ "$stamp" < "$cutoff" ]] && drop_archive "$old"
+    continue
+  fi
+  keep="$first"
+  if [[ ! "$stamp" < "$cutoff" ]] && { [[ ! "$stamp" < "$hourly_cutoff" ]] || [ -z "${kept_days[$day]:-}" ]; }; then keep=1; fi
+  [ "$keep" = 1 ] || drop_archive "$old"
+  first=0
+  kept_days[$day]=1
+done < <(find "$backup_dir" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' -print0 | sort -z -r)
+
+# 读库与清理做完了：放掉维护锁，再传异地（几分钟），这期间升级前备份与恢复都不用等
+exec 9>&-
+
 # 旧版可能只打印帮助就退出 0，不代表异地已收件。
 upload_pair() {
   local receipt
@@ -410,22 +443,19 @@ if [ "$local_only" = 0 ] && { [ -e "$webdav_config" ] || [ -n "$remote_hook" ]; 
   touch -- "$backup_dir/.offsite-ok"
 fi
 
-# 留存只动本脚本在这个目录里写出的文件：核心备份留 retention_days 天（按归档名里的 UTC 时间），最新一份不管多旧都留
-cutoff="$(date -u -d "-$retention_days days" +%Y%m%dT%H%M%SZ)"
-newest="$(newest_archive "$backup_dir")"
-while IFS= read -r -d '' old; do
-  name="$(basename "$old")"
-  stamp="${name#pandora-postgres-}"
-  stamp="${stamp%.dump.age}"
-  if [ "$old" != "$newest" ] && [[ "$stamp" < "$cutoff" ]]; then drop_archive "$old"; fi
-done < <(find "$backup_dir" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' -print0)
-
-# 每周一份全量（后台「数据保留」里的开关，缺省关）：最新一份全量满 6 天才做；读不到开关当成关，不影响核心备份
+# 每周一份全量（后台「数据保留」里的开关，缺省关）：最新一份全量满 7 天就做（每小时都看一次，做完之后一周内都不满足，
+# 不会多做；差半小时以内也算：定时器有几分钟随机延迟，免得每周往后漂一小时）；读不到开关当成关，不影响核心备份。
+# 全量要读库，重新拿维护锁
 weekly="$(pandora_pg psql -d "$POSTGRES_DB" -Atc "SELECT value::text FROM settings WHERE key = 'retention.backup_weekly_full'" 2>/dev/null)" || weekly=""
-if [ "$local_only" = 0 ] && [ "$weekly" = true ]; then
+full_due() {
+  local last_full last_stamp
   last_full="$( [ -d "$full_dir" ] && newest_archive "$full_dir" )" || last_full=""
   last_stamp="${last_full##*/pandora-postgres-}"
-  if [ -z "$last_full" ] || [[ "${last_stamp%.dump.age}" < "$(date -u -d '-6 days' +%Y%m%dT%H%M%SZ)" ]]; then
+  [ -z "$last_full" ] || [[ "${last_stamp%.dump.age}" < "$(date -u -d '-7 days +30 minutes' +%Y%m%dT%H%M%SZ)" ]]
+}
+if [ "$local_only" = 0 ] && [ "$weekly" = true ]; then
+  # 拿到锁后再判一次：等锁期间可能有人手动做了 --full
+  if full_due && take_maintenance_lock && full_due; then
     core_archive="$archive"
     make_full
     echo "weekly full backup complete: $full_archive"

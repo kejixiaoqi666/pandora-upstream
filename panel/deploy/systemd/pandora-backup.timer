@@ -1,9 +1,11 @@
 [Unit]
-Description=Run the Pandora panel encrypted PostgreSQL backup daily
+Description=Run the Pandora panel encrypted PostgreSQL backup hourly
 
+# 每小时一次核心备份并传异地（xiaobai 2026-12-19 定：每小时自动异地备份不占用发版时间，原来每天一次）。
+# 上一次还没传完时这一次不另起（同一个单元还在跑，定时器不会再启动它）
 [Timer]
-OnCalendar=*-*-* 03:17:00 UTC
-RandomizedDelaySec=45m
+OnCalendar=*-*-* *:17:00 UTC
+RandomizedDelaySec=5m
 Persistent=true
 AccuracySec=1m
 Unit=pandora-backup.service

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # upgrade.sh 桩测试：PANDORA_UPGRADE_SANDBOX 下造 /opt/pandora 与 /etc/pandora，PATH 前放假的 systemctl、curl、runuser；
 # 假 pandora 按文本文件当 goose_db_version（每行「id 版本」）与账表，假 psql.sh 读同一个文件。
-# 覆盖：1 正常升级 2 迁移线不符拒绝 3 降级拒绝 4 备份失败不动程序 5 新版不健康自动回滚（退迁移、换回文件）
+# 覆盖：1 正常升级 2 迁移线不符拒绝 3 降级拒绝 4 备份失败不动程序 4b 维护锁被占着时等它放了再备份（只跑装着的 backup-postgres.sh --local-only）5 新版不健康自动回滚（退迁移、换回文件）
 #       （1、5 另核 pdnd-dist 收紧到 0755 / 0644）6 迁移中途失败自动回滚 7 观察窗口里崩溃重启自动回滚 8 手动回滚要确认才退迁移 9 升级前不健康拒绝 10 快照只留 3 个
 #       11 新包改了只有 install.sh 才装的文件（单元、geoip）拒绝 12 没有 install.sh 的安装记录拒绝
 #       13 快照之后用 install.sh 升过，手动回滚拒绝并给出 install 的命令；status 标出这个快照要走 install
@@ -82,6 +82,18 @@ touch "$T/backup_fail"
 if upgrade_to "$T/v2"; then fail '4: 备份失败应失败'; fi
 grep -q '备份失败' "$T/out" || fail '4: 应说明备份失败'
 unchanged 4
+
+# 4b. 维护锁被占着（装着的旧版备份脚本正在传异地，抢不到锁就失败）：等它放锁再备份，不失败
+reset
+make_tree "$T/v2" v2.0.0 5
+mkdir -p "$SB/run/pandora-maintenance"; : >"$SB/run/pandora-maintenance/database-maintenance.lock"
+flock "$SB/run/pandora-maintenance/database-maintenance.lock" sleep 2 &
+holder=$!
+sleep 0.3
+upgrade_to "$T/v2" || fail "4b: 锁放了之后应照常升级：$(tr '\n' ' ' <"$T/order.log")"
+wait "$holder"
+[ "$(tr '\n' ' ' <"$T/order.log")" = 'backup stop grants v2.0.0 start ' ] || fail "4b: 顺序不对：$(tr '\n' ' ' <"$T/order.log")"
+grep -q '本地备份用时' "$T/out" || fail '4b: 应记下本地备份用时'
 
 # 5. 新版起来后 readyz 503：自动回滚，迁移退回 3，程序与 pdnd-dist 换回，服务在跑，退出码 2
 reset

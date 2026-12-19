@@ -52,6 +52,8 @@ if [ "\${1:-} \${2:-}" = "backup upload-pair" ]; then
 fi
 if [ "\${1:-} \${2:-}" = "backup webdav-upload" ]; then
   [ -f "$WORK/webdav.fail" ] && { echo "webdav backup upload failed: probe_failed" >&2; exit 1; }
+  # webdav.hold 在时像一次慢上传：一直等到它被删（最多 30 秒）
+  for _ in \$(seq 1 300); do [ -e "$WORK/webdav.hold" ] || break; sleep 0.1; done
   echo "webdav backup upload complete: archive=stub bytes=1 sha256=stub"
   exit 0
 fi
@@ -324,17 +326,32 @@ run ./backup-postgres.sh >"$WORK/h.out" 2>"$WORK/h.err" || fail 'managed upload 
 grep -q '^backup webdav-upload ' "$WORK/tool.calls" && fail 'signed WebDAV also called'
 sed -i '/^PANDORA_BACKUP_REMOTE_HOOK=/d' "$WORK/etc/deploy.env"
 
-# --- ⑨ 留存按天：14 天以前的删（连同校验文件与封条）；别的文件不碰 -----------------
+# --- ⑨ 留存：2 天内的每份都留，再往前每天（UTC 日）留最新一份、留到 14 天（连同校验文件与封条删）；别的文件不碰 ---
 mk_old() { local a="$WORK/backups/pandora-postgres-$1.dump.age"; printf 'x' >"$a"; printf 'x' >"$a.sha256"; printf 'x' >"$a.seal"; }
-mk_old 20200101T000000Z; mk_old "$(date -u -d '-13 days' +%Y%m%dT%H%M%SZ)"
+has() { [ -e "$WORK/backups/pandora-postgres-$1.dump.age" ]; }
+gone() { [ ! -e "$WORK/backups/pandora-postgres-$1.dump.age" ] && [ ! -e "$WORK/backups/pandora-postgres-$1.dump.age.seal" ]; }
+# d4 用 4 天前：3 天前会在 UTC 午夜第一分钟与下面 2 天分界那两份落在同一天
+d13="$(date -u -d '-13 days' +%Y%m%d)"; d4="$(date -u -d '-4 days' +%Y%m%d)"
+in1="$(date -u -d '-1 day' +%Y%m%dT%H%M%SZ)"; in2="$(date -u -d '-1 day -1 hour' +%Y%m%dT%H%M%SZ)"
+# 2 天分界前后各一份：分界后那份占住了这一天，分界前同一天的那份要删（两份不在同一个 UTC 日时不核这一条）
+edge_in="$(date -u -d '-2 days +1 minute' +%Y%m%dT%H%M%SZ)"; edge_out="$(date -u -d '-2 days -1 minute' +%Y%m%dT%H%M%SZ)"
+for x in 20200101T000000Z "${d13}T060000Z" "${d13}T180000Z" "${d4}T010000Z" "${d4}T020000Z" "$in1" "$in2" "$edge_in" "$edge_out"; do mk_old "$x"; done
+# 没有封条的归档（断电留下的）不占当天的名额：同一天较早的完整备份照留；它自己按 14 天留，更旧的删
+mk_part() { local a="$WORK/backups/pandora-postgres-$1.dump.age"; printf 'x' >"$a"; printf 'x' >"$a.sha256"; }
+mk_part "${d4}T030000Z"; mk_part 20200102T000000Z
 : >"$WORK/backups/unrelated.txt"
 run ./backup-postgres.sh >/dev/null 2>&1 || fail 'backup for retention failed'
-[ ! -e "$WORK/backups/pandora-postgres-20200101T000000Z.dump.age" ] && [ ! -e "$WORK/backups/pandora-postgres-20200101T000000Z.dump.age.seal" ] \
-  || fail 'an archive older than 14 days was kept'
-ls "$WORK/backups"/pandora-postgres-"$(date -u -d '-13 days' +%Y%m%d)"*.dump.age >/dev/null 2>&1 || fail 'a 13-day-old archive was deleted'
+gone 20200101T000000Z || fail 'an archive older than 14 days was kept'
+has "${d13}T180000Z" && gone "${d13}T060000Z" || fail "13 days ago: only the newest of the day should stay: $(ls "$WORK/backups")"
+has "${d4}T020000Z" && gone "${d4}T010000Z" || fail "4 days ago: only the newest sealed archive of the day should stay: $(ls "$WORK/backups")"
+has "${d4}T030000Z" && gone 20200102T000000Z || fail "unsealed archives: keep within 14 days, drop older: $(ls "$WORK/backups")"
+has "$in1" && has "$in2" && has "$edge_in" || fail "an archive within 2 days was deleted: $(ls "$WORK/backups")"
+if [ "${edge_in:0:8}" = "${edge_out:0:8}" ]; then
+  gone "$edge_out" || fail "just past 2 days, on a day that already has a newer archive: should be deleted: $(ls "$WORK/backups")"
+fi
 [ -e "$WORK/backups/unrelated.txt" ] || fail 'retention removed a file it did not write'
 
-# --- ⑩ 每周全量：后台开关开着、最新一份全量满 6 天才做；--local-only 不做 ---------------------------
+# --- ⑩ 每周全量：后台开关开着、最新一份全量满 7 天（差半小时以内也算）才做；--local-only 不做 ---------------------------
 find "$WORK/backups/full" -name 'pandora-postgres-*' -delete
 : >"$WORK/weekly.on"
 run ./backup-postgres.sh --local-only >/dev/null 2>&1 || fail 'local-only with weekly on failed'
@@ -343,7 +360,16 @@ run ./backup-postgres.sh >"$WORK/wk.out" 2>&1 || fail "weekly full failed: $(cat
 grep -q '^weekly full backup complete: ' "$WORK/wk.out" || fail "no weekly full: $(cat "$WORK/wk.out")"
 grep -q "^backup complete: $WORK/backups/pandora-postgres-" "$WORK/wk.out" || fail 'the reported archive is not the core one'
 run ./backup-postgres.sh >"$WORK/wk2.out" 2>&1 || fail 'second run failed'
-grep -q '^weekly full' "$WORK/wk2.out" && fail 'a weekly full was made again within 6 days'
+grep -q '^weekly full' "$WORK/wk2.out" && fail 'a weekly full was made again right after one'
+# 每小时都跑：6 天 22 小时前的全量还不到一周，不做（按每天一次时的 6 天算就会多做）；6 天 23 时 45 分前的做
+find "$WORK/backups/full" -name 'pandora-postgres-*' -delete
+head -c 1000 /dev/zero >"$WORK/backups/full/pandora-postgres-$(date -u -d '-6 days -22 hours' +%Y%m%dT%H%M%SZ).dump.age"
+run ./backup-postgres.sh >"$WORK/wk5.out" 2>&1 || fail "run with a 6d22h-old full failed: $(cat "$WORK/wk5.out")"
+grep -q '^weekly full' "$WORK/wk5.out" && fail 'a weekly full was made although the last one is under 7 days old'
+find "$WORK/backups/full" -name 'pandora-postgres-*' -delete
+head -c 1000 /dev/zero >"$WORK/backups/full/pandora-postgres-$(date -u -d '-6 days -23 hours -45 minutes' +%Y%m%dT%H%M%SZ).dump.age"
+run ./backup-postgres.sh >"$WORK/wk6.out" 2>&1 || fail "run with a 6d23h45m-old full failed: $(cat "$WORK/wk6.out")"
+grep -q '^weekly full backup complete: ' "$WORK/wk6.out" || fail "no weekly full 15 minutes before the week is up: $(cat "$WORK/wk6.out")"
 # 每周全量没空间：核心备份照常写出、不留 .space-short，全量留 .full-space-short，整次以失败退出；开关关掉后标记清掉
 # 留一份 8 天前的全量（100 KB）：该做新的一份，且按它估大小（full/ 空着时按库大小估，桩库估出 0）
 find "$WORK/backups/full" -name 'pandora-postgres-*' -delete
@@ -357,4 +383,23 @@ rm -f "$WORK/df.low.full"
 rm -f "$WORK/weekly.on"
 run ./backup-postgres.sh >"$WORK/wk3.out" 2>&1 || fail 'run with weekly off failed'
 [ ! -e "$WORK/backups/.full-space-short" ] || fail '.full-space-short kept after the weekly switch was turned off'
+
+# --- ⑪ 维护锁：传异地期间不拿锁，升级前的 --local-only 不用等上传；锁被占着时等，不失败 --------------------
+printf '{}\n' >"$WORK/etc/backup-webdav.json"; chmod 0600 "$WORK/etc/backup-webdav.json"
+: >"$WORK/webdav.hold"; : >"$WORK/tool.calls"
+run ./backup-postgres.sh >"$WORK/slow.out" 2>&1 &
+slow=$!
+for _ in $(seq 1 100); do grep -q '^backup webdav-upload' "$WORK/tool.calls" && break; sleep 0.1; done
+grep -q '^backup webdav-upload' "$WORK/tool.calls" || fail 'the slow upload did not start'
+started=$SECONDS
+run ./backup-postgres.sh --local-only >"$WORK/lo2.out" 2>&1 || fail "--local-only failed while an upload was running: $(cat "$WORK/lo2.out")"
+[ -e "$WORK/webdav.hold" ] && (( SECONDS - started < 20 )) || fail '--local-only waited for the upload to finish'
+rm -f "$WORK/webdav.hold"
+wait "$slow" || fail "the slow upload run failed: $(cat "$WORK/slow.out")"
+rm -f "$WORK/etc/backup-webdav.json"
+flock /run/pandora-maintenance/database-maintenance.lock sleep 3 &
+holder=$!
+sleep 0.5
+run ./backup-postgres.sh --local-only >"$WORK/lo3.out" 2>&1 || fail "--local-only failed instead of waiting for the lock: $(cat "$WORK/lo3.out")"
+wait "$holder"
 echo "backup provenance mock: PASS"

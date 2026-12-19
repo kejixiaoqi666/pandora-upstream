@@ -617,10 +617,10 @@ pandora_db_has_schema() {
   [ "$out" = 1 ]
 }
 
-# 升级前备份（合并待拍板第 53–55 项）：整库，和每天的备份同一套——pg_dump（zstd）→ age 加密 → 解开让 pg_restore --list
+# 升级前备份（合并待拍板第 53–55 项）：整库，和定时的核心备份同一套——pg_dump（zstd）→ age 加密 → 解开让 pg_restore --list
 # 读一遍 → 校验文件 → 用新版本的 pandora backup seal-local 写封条，放备份目录的 pre-upgrade/（root 0700，只在本机、不传异地），
 # 不再有明文 .dump 落盘。新的一份核过之后才清旧的：留最新 2 份，超过 7 天的也删；以前留下的明文 pre-upgrade-*.dump 一并删掉。
-# 恢复：restore-postgres.sh --archive <这份>（与每天的备份一样，verify-backup.sh 凭封条认它）。库里还没有迁移表就跳过。
+# 恢复：restore-postgres.sh --archive <这份>（与定时的核心备份一样，verify-backup.sh 凭封条认它）。库里还没有迁移表就跳过。
 pandora_pre_upgrade_dump() {
   local port="$1" dir f ts n=0 old cutoff stamp fail="升级前备份失败，什么都还没改（服务已停）"
   PANDORA_PRE_UPGRADE_DUMP=""
@@ -1254,7 +1254,7 @@ pandora_print_summary() {
     todo+=("创建管理员（下面这条整行复制）：" "    $create_cmd")
   fi
   if [ "${BACKUP_TIMER:-}" != enabled ]; then
-    todo+=("开每日备份：sudo $d/backup-postgres.sh，再 systemctl enable --now pandora-backup.timer")
+    todo+=("开每小时备份：sudo $d/backup-postgres.sh，再 systemctl enable --now pandora-backup.timer")
   fi
   todo+=("把备份解密私钥 $BACKUP_AGE_KEY_PATH 另存到别处：机器整体丢失时，没有它解不开任何备份")
 

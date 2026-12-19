@@ -2,7 +2,7 @@
 # 面板一键升级与回滚。在面板机上以 root 跑；agent 用 .agents/skills/prod-ops/deploy.sh 把它（连同 get.sh）上传到
 # /var/lib/pandora-upgrade/tool/ 后经 systemd-run 起，SSH 断了也会跑完，输出在 journalctl -u <单元名>。
 #
-#   upgrade.sh upgrade <vX.Y.Z>   预检 → 下载并核对发布包 → 核对迁移线 → 留快照 → 加密备份（pandora-backup.service）
+#   upgrade.sh upgrade <vX.Y.Z>   预检 → 下载并核对发布包 → 核对迁移线 → 留快照 → 本地加密备份（backup-postgres.sh --local-only）
 #                                 → 停服换程序 → migrate up → 收敛权限 → 起服务 → 就绪后两次稳定检查（约 30 秒）即完成，
 #                                 之后交给后台严重故障检测（monitor，见下）；停服之后任何一步失败、两次检查里不健康，自动回滚到
 #                                 刚留的快照。自动回滚退迁移被 Down 守卫拦住时不留着停服：当前程序重新迁满、起服务，退出码 3
@@ -14,7 +14,7 @@
 #   upgrade.sh install <vX.Y.Z>   用这一版发布包自己的 install.sh 装它（升或回都行）：预检（含 80/443 归谁，见下面的
 #                                 PANDORA_SKIP_NGINX）→ 下载并核对发布包 → 核对迁移线
 #                                 → 下载并核对现在装着的那一版的包（出事回滚用，拿不到就不装）
-#                                 → 加密备份 → 库比这一版新就先用当前程序退迁移（要 PANDORA_UPGRADE_CONFIRM_DOWN=1）
+#                                 → 本地加密备份 → 库比这一版新就先用当前程序退迁移（要 PANDORA_UPGRADE_CONFIRM_DOWN=1）
 #                                 → PANDORA_ASSUME_YES=1 跑包里的 install.sh → 等就绪 → 两次稳定检查 → 交给后台检测。新版改了单元、
 #                                 nginx、geoip 时的升级，和用 install.sh 升上来之后的回滚，都走这一条。install.sh 失败、
 #                                 装完不健康：自动回到装之前的那一版（必要时用现在装着的程序退迁移，再跑那一版的 install.sh），
@@ -635,6 +635,22 @@ watch_window() {
   return 0
 }
 
+# 换程序前的备份（xiaobai 2026-12-19 定：每小时自动异地备份不占用发版时间，每次更新前进行本地备份）：跑装着的
+# backup-postgres.sh --local-only（加密、校验、封条，放备份目录顶层，约两秒），输出进本单元的日志；失败就拒绝，$1 说明没改什么。
+# 不经 pandora-backup.service：每小时那次正在传异地时，systemctl start 会排在它后面等它传完。
+# 维护锁：现在的脚本只在导出、清理时拿锁，传异地前就放，自己也会等锁；12-19 之前装的脚本上传期间一直拿着锁、
+# 抢不到就失败，所以先在这里等锁空出来（最多 30 分钟，等不到照样拒绝）。
+pre_change_backup() {
+  local lock="$SB/run/pandora-maintenance/database-maintenance.lock" started=$SECONDS
+  log "本地加密备份（backup-postgres.sh --local-only；异地交给每小时的定时备份）"
+  if [ -f "$lock" ]; then
+    flock -w 1800 "$lock" true || die "等了 30 分钟维护锁还被占着（备份或恢复在跑）；$1"
+  fi
+  env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin "$INSTALL_DIR/deploy/backup-postgres.sh" --local-only \
+    || die "本地备份失败（上面 backup: 开头的那行）；$1"
+  log "本地备份用时 $((SECONDS - started)) 秒"
+}
+
 stop_services() { systemctl stop "${SERVICES[@]}"; }
 start_services() { systemctl start "${SERVICES[@]}"; }
 grants() { PANDORA_ETC_DIR="$ETC_DIR" bash "$INSTALL_DIR/deploy/bootstrap.sh" grants; }
@@ -1050,10 +1066,7 @@ cmd_upgrade() {
   snap="$(take_snapshot "$ts" "$db" "$TO_LABEL")"
   log "快照：$snap"
 
-  log "加密备份（pandora-backup.service，含配置了的异地上传）"
-  systemctl start pandora-backup.service || die "备份失败（journalctl -u pandora-backup -n 50）；没有改程序"
-  [ "$(systemctl show -p Result --value pandora-backup.service 2>/dev/null)" = success ] \
-    || die "备份单元结果不是 success（journalctl -u pandora-backup -n 50）；没有改程序"
+  pre_change_backup 没有改程序
 
   signals_baseline
   # 从这里起改了东西：失败就自动回滚。续做记录先写，换版期间两个服务不开机自启（中途断电不会起来一个与库对不上的程序）
@@ -1359,10 +1372,7 @@ cmd_install() {
   log "走 install：$FROM_LABEL → $TO_LABEL；库里迁移 $db，这一版最高 $new_max；出事回到 ${cur_ver:-$prev}（迁移 $prev_max）"
   signals_baseline
 
-  log "加密备份（pandora-backup.service，含配置了的异地上传）"
-  systemctl start pandora-backup.service || die "备份失败（journalctl -u pandora-backup -n 50）；没有改任何东西"
-  [ "$(systemctl show -p Result --value pandora-backup.service 2>/dev/null)" = success ] \
-    || die "备份单元结果不是 success（journalctl -u pandora-backup -n 50）；没有改任何东西"
+  pre_change_backup 没有改任何东西
 
   # 续做只装这里核过的两份包（中断期间被换掉的包没经过礼品卡核对），出事回滚只信这里定下的恢复摘要
   TREE_SUMS=$(sha256sum "$tree/SHA256SUMS" | cut -c1-64) || die "算不出这一版 SHA256SUMS 的摘要；没有改任何东西"
