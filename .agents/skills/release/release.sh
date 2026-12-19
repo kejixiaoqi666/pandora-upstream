@@ -531,9 +531,9 @@ handoff() {
   [ -z "$f" ] || idle "发布冻结：${f} 的升级出了事（freeze/${f}-<冻结号>，没有放行 ${tag} 的 unfreeze/${f}-<冻结号>：要么没解冻，要么 ${tag} 不含修复提交），不交（deploy.sh freeze-clear 解冻）"
   base="$(production_base)"
   [ -n "$base" ] || die "没有 prod/ 标签，不知道生产是哪一版"
-  # 比生产新、交出去了还没有 prod/、prod-failed/ 的（按版本号比，不按打标签的先后）：有就等它
-  for start in $(git tag -l 'prod-start/*' --sort=-v:refname); do
-    start="${start#prod-start/}"
+  # 比生产新、交出去了还没有 prod/、prod-failed/ 的（按版本号比，不按打标签的先后）：有就等它。交出去的记录认 prod-start/
+  # 与签名认领 prod-claim/<版本>-<n> 两种（撤 prod-start/ 第一段，2026-12-19：先让读的一方认认领，之后停写 prod-start/）
+  for start in $(git tag -l 'prod-start/*' 'prod-claim/*' | sed -E 's#^prod-(start|claim)/##; s#-[0-9]+$##' | sort -urV); do
     [ "$(printf '%s\n%s\n' "$base" "$start" | sort -V | tail -n 1)" = "$start" ] && [ "$start" != "$base" ] || break
     [ -z "$(git tag -l "prod/${start}" "prod-failed/${start}")" ] || continue
     # 交出去后才冻结、执行时被面板机拦下（退出码 11）的：最新的 Release 已不被冻结挡住（修复版、或判了误报）时，记成被它取代、
@@ -544,7 +544,7 @@ handoff() {
       echo "release: ${start} 冻结中没升，由 ${tag} 取代" >&2
       continue
     fi
-    echo "release: ${start} 还在升级（有 prod-start/、还没有 prod/、prod-failed/），等它" >&2
+    echo "release: ${start} 还在升级（有 prod-start/ 或 prod-claim/、还没有 prod/、prod-failed/），等它" >&2
     # prod-start 推送后若签名中断，下一次自动发版可补签。人工升级不重交。
     case "$(git for-each-ref --format='%(contents:subject)' "refs/tags/prod-start/${start}")" in
       已交给升级：auto-release*) echo "重交：${start} $(git rev-parse "refs/tags/${start}^{commit}")" ;;

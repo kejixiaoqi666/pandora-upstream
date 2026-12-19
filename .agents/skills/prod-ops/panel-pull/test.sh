@@ -65,6 +65,11 @@ git push -q origin main HEAD:dev --tags
 # 签名用的 sleep 只记下等了多久
 mkdir -p "$W/signbin"; printf '#!/bin/bash\necho "$1" >>"$FAKE_DIR/sleeps"\n' >"$W/signbin/sleep"; /bin/chmod +x "$W/signbin/sleep"
 sign() { PATH="$W/signbin:$PATH" VERSION=$v SHA=$sha PANEL_SIGNING_KEY="$(cat "$W/key")" bash "$here/sign.sh" "$v" "$sha"; }
+# prod-start/ 要撤掉（2026-12-19）：指向别的提交就拒签；删掉之后下面照常签（没有也签）
+git tag -f -a -m wrong "prod-start/$v" v1.0.0 >/dev/null; git push -q -f origin "refs/tags/prod-start/$v"
+if sign; then exit 1; fi
+test -z "$(git ls-remote origin 'refs/tags/prod-claim/*')"
+git push -q origin ":refs/tags/prod-start/$v"; git tag -d "prod-start/$v" >/dev/null
 # 证明对不上立即失败，不重试；一直查不到的重试完照样失败、不认领
 if DENY=SHA256SUMS sign || MANIFEST=2 sign; then exit 1; fi
 test ! -e "$W/sleeps"
@@ -80,6 +85,8 @@ test "$(cat "$W/output")" = "claimed=$v"
 test "$(git tag -l 'prod-claim/*' | wc -l)" = 1
 rc=0; bash .agents/skills/release/release.sh claim "$v" T-00000000-0000-0000-0000-000000000001 || rc=$?
 test "$rc" = 4
+# 后面 run.sh 的用例从有 prod-start/ 的旧状态开始
+git tag -a -m test "prod-start/$v"; git push -q origin "refs/tags/prod-start/$v"
 cd "$W/state"
 touch events
 git clone -qb main "$W/origin" repo

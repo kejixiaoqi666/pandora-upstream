@@ -130,8 +130,13 @@ GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git tag -a prod-failed/v3 -m rollback v3
 handoff 夜里走install也交 23:30 0 '^handoff v4 '
 grep -q '升级生产：v2 → v4' "$W/h.out" || { echo 'FAIL handoff：误用已回滚的生产版本'; FAILED=1; }
 git tag -d prod-failed/v3 >/dev/null; git push -q origin :refs/tags/prod-failed/v3
-# 人在运维线程里手动交的（说明不是 auto-release）：等它，不重交
+# 交出去的记录只有签名认领 prod-claim/（撤 prod-start/ 第一段，2026-12-19）：同样等它，不再交一次
 git tag -d prod-start/v4 >/dev/null; git push -q origin :refs/tags/prod-start/v4
+git tag -a prod-claim/v4-1 -m 'panel-pull-v1 test' v4; git push -q origin prod-claim/v4-1
+handoff 只有认领也等 12:00 4 '还在升级'
+[ -z "$(git ls-remote --tags origin prod-start/v4)" ] || { echo "FAIL handoff 只有认领：又打了 prod-start/v4"; FAILED=1; }
+git tag -d prod-claim/v4-1 >/dev/null; git push -q origin :refs/tags/prod-claim/v4-1
+# 人在运维线程里手动交的（说明不是 auto-release）：等它，不重交
 git tag -a prod-start/v4 -m '已交给升级：T-00000000-0000-0000-0000-000000000001' v4; git push -q origin prod-start/v4
 handoff 手动升的不重交 12:00 4 '还在升级'
 grep -q '^重交' "$W/h.out" && { echo "FAIL handoff 手动升的不重交：打印了重交"; FAILED=1; }

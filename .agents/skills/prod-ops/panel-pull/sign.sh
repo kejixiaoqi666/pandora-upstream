@@ -9,9 +9,11 @@ git fetch -q origin --tags '+refs/heads/main:refs/remotes/origin/main'
 [[ -z $(git tag -l "prod-claim/$v-*" "prod/$v" "prod-guard/$v" "prod-failed/$v") ]] || exit 0
 base=$(bash "$(dirname "$0")/../../release/release.sh" production-base)
 [[ $base =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-for ref in "$v" "prod-start/$v"; do
-  test "$(git rev-parse --verify "refs/tags/$ref^{commit}")" = "$sha"
-done
+test "$(git rev-parse --verify "refs/tags/$v^{commit}")" = "$sha"
+# prod-start/ 要撤掉（2026-12-19），没有也签；还有的必须指向同一提交（与 run.sh 同一规则）
+if git rev-parse -q --verify "refs/tags/prod-start/$v" >/dev/null; then
+  test "$(git rev-parse --verify "refs/tags/prod-start/$v^{commit}")" = "$sha"
+fi
 git merge-base --is-ancestor "$sha" origin/main
 git merge-base --is-ancestor "refs/tags/$base" "$sha"
 asset="pandora-panel_${v}_linux_amd64.tar.gz"

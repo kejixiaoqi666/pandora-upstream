@@ -59,8 +59,8 @@ jobs:
           ts() { git for-each-ref --format='%(creatordate:unix)' "refs/tags/$1"; }
           base="$(bash "$rs" production-base)"
           pending=""
-          for t in $(git tag -l 'prod-start/*' --sort=-v:refname); do
-            t="${t#prod-start/}"
+          # 交出去的记录认 prod-start/ 与签名认领 prod-claim/<版本>-<n> 两种（撤 prod-start/ 第一段，2026-12-19）
+          for t in $(git tag -l 'prod-start/*' 'prod-claim/*' | sed -E 's#^prod-(start|claim)/##; s#-[0-9]+$##' | sort -urV); do
             [ -n "$base" ] && [ "$(printf '%s\n%s\n' "$base" "$t" | sort -V | tail -n 1)" = "$t" ] && [ "$t" != "$base" ] || break
             [ -z "$(git tag -l "prod/$t" "prod-failed/$t")" ] || continue
             pending="$t"
@@ -69,9 +69,11 @@ jobs:
             [ -z "$wt" ] || w="$(git for-each-ref --format='%(contents:body)' "refs/tags/$wt" | sed -n 's/^until=\([0-9]\{9,\}\)$/\1/p' | head -n 1)"
             if { [ -n "$w" ] && [ "$now" -lt $((w + 1800)) ]; } || bash "$rs" frozen "$t" >/dev/null 2>&1; then break; fi
             guard="$(ts "prod-guard/$t")"
+            started="$(ts "prod-start/$t")"
+            [ -n "$started" ] || started="$(ts "$(git tag -l "prod-claim/$t-*" --sort=v:refname | head -n 1)")"
             if [ -n "$guard" ]; then
               [ $((now - guard)) -le 3600 ] || verdict="stuck:$t"
-            elif [ $((now - $(ts "prod-start/$t"))) -gt 1800 ]; then
+            elif [ $((now - ${started:-now})) -gt 1800 ]; then
               verdict="stuck:$t"
             fi
             break
@@ -82,7 +84,7 @@ jobs:
             tag="${last% *}"; created="$(date -d "${last#* }" +%s)"
             frozen=""
             bash "$rs" frozen "$tag" >/dev/null 2>&1 && frozen=1
-            if [ "$tag" != "$base" ] && [ -z "$frozen" ] && [ -z "$(git tag -l "prod/$tag" "prod-guard/$tag" "prod-failed/$tag" "prod-start/$tag")" ] \
+            if [ "$tag" != "$base" ] && [ -z "$frozen" ] && [ -z "$(git tag -l "prod/$tag" "prod-guard/$tag" "prod-failed/$tag" "prod-start/$tag" "prod-claim/$tag-*")" ] \
               && [ $((now - created)) -gt 3600 ]; then
               verdict="unclaimed:$tag"
             fi
