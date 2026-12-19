@@ -276,6 +276,35 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
       servers.push(s)
       ctx.send(201, serverOut(s, nodes))
     },
+    // 按服务器换代理身份：校验顺序与文案照 Go（服务器 1–20 台、宽限 0–72 小时、有一台不存在就 404）；人数是假的，按在役节点数给
+    'POST /v1/servers/rotate-proxy-identities': async (ctx) => {
+      const body = await ctx.body()
+      if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
+      const extra = unknownField(body, ['server_ids', 'dry_run', 'grace_hours'])
+      if (extra) return ctx.fail(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
+      const raw = body.server_ids ?? []
+      const dryRun = body.dry_run ?? false
+      const grace = body.grace_hours ?? 0
+      if (!Array.isArray(raw) || !raw.every((id) => typeof id === 'string') || typeof dryRun !== 'boolean' || !Number.isInteger(grace)) {
+        return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
+      }
+      if (!(raw as string[]).every((id) => UUID.test(id))) return reply(ctx, invalid({ server_ids: '服务器 ID 格式不正确' }))
+      const ids = [...new Set(raw as string[])]
+      if (ids.length < 1 || ids.length > 20) return reply(ctx, invalid({ server_ids: '一次选 1–20 台服务器' }))
+      if ((grace as number) < 0 || (grace as number) > 72) return reply(ctx, invalid({ grace_hours: '宽限期是 0–72 小时' }))
+      if (!ids.every((id) => findServer(id))) return ctx.fail(404, 'not_found', '有服务器不存在或已删除')
+      const serving = live().filter((n) => n.server_id !== null && ids.includes(n.server_id) && n.serving_status === 'active').length
+      const subscriptions = serving * 6
+      ctx.send(200, {
+        dry_run: dryRun,
+        grace_hours: grace,
+        nodes: serving,
+        subscriptions,
+        users: serving * 5,
+        on_roster: serving * 4,
+        rotated: dryRun ? 0 : subscriptions,
+      })
+    },
     'POST /v1/servers/upgrade': async (ctx) => {
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')

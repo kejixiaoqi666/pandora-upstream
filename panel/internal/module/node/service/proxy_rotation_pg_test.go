@@ -54,10 +54,10 @@ func TestRotateServerProxyIdentitiesPG(t *testing.T) {
 		return p
 	}
 
-	_, err := e.svc.RotateServerProxyIdentities(ctx, []uuid.UUID{sHit, uuid.New()}, false)
+	_, err := e.svc.RotateServerProxyIdentities(ctx, []uuid.UUID{sHit, uuid.New()}, false, 0)
 	_ = invWantCode(t, err, errs.NotFound)
 
-	dry, err2 := e.svc.RotateServerProxyIdentities(ctx, []uuid.UUID{sHit}, true)
+	dry, err2 := e.svc.RotateServerProxyIdentities(ctx, []uuid.UUID{sHit}, true, 0)
 	if err2 != nil {
 		t.Fatal(err2)
 	}
@@ -71,7 +71,7 @@ func TestRotateServerProxyIdentitiesPG(t *testing.T) {
 		}
 	}
 
-	got, err := e.svc.RotateServerProxyIdentities(ctx, []uuid.UUID{sHit}, false)
+	got, err := e.svc.RotateServerProxyIdentities(ctx, []uuid.UUID{sHit}, false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

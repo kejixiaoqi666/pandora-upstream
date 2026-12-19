@@ -84,6 +84,19 @@ export const serverUpgradeResponse = z.object({
 
 export type ServerUpgradeResponse = z.output<typeof serverUpgradeResponse>
 
+/** 按服务器换代理身份（预览与真换同形）；grace_hours 是旧凭据在没选的服务器上的宽限小时数 */
+export const proxyRotationResponse = z.object({
+  dry_run: z.boolean(),
+  grace_hours: z.number().int(),
+  nodes: z.number().int(),
+  subscriptions: z.number().int(),
+  users: z.number().int(),
+  on_roster: z.number().int(),
+  rotated: z.number().int(),
+})
+
+export type ProxyRotationResponse = z.output<typeof proxyRotationResponse>
+
 export const bootstrapTokenResponse = z.object({ token: z.string(), expires_at: iso, install_command: z.string() })
 
 /** 服务器下的一台机器（同一份配置同时接入的多台里的一台）；主实例是存量与重新接入的那台 */

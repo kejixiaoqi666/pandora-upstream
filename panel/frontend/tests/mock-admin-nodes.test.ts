@@ -5,7 +5,7 @@ import { storedProtocolConfig } from '../dev/mock/admin/nodes-rules'
 import { activeNodesInPool } from '../dev/mock/admin/nodes-infra'
 import { adminNodeSchema, nodeDetailResponse, nodesResponse, poolsResponse } from '../src/admin/screens/nodes/schemas'
 import { globalRoutingSchema } from '../src/admin/screens/nodes/routing-schemas'
-import { serverCutoverResponse, serverSchema, serverInstancesResponse, serversResponse } from '../src/admin/screens/servers/schemas'
+import { proxyRotationResponse, serverCutoverResponse, serverSchema, serverInstancesResponse, serversResponse } from '../src/admin/screens/servers/schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin nodes', () => {
@@ -612,6 +612,20 @@ describe('mock api · admin nodes · phase 4 step 3 (R104 R105 R106 R107 R108)',
     const early = await call('POST', `/v1/nodes/${pending.id}/activate`, { row_version: pending.row_version }, 'act-7')
     expect(early.status).toBe(409)
     expect(await early.json()).toMatchObject({ error: { message: '服务器还没接入：先到「服务器」页签发安装令牌，在机器上用 root 执行安装命令', fields: { server_id: '服务器还没接入：先到「服务器」页签发安装令牌，在机器上用 root 执行安装命令' } } })
+  })
+
+  it('rotates proxy identities by server: grace 0–72 hours, preview does not rotate', async () => {
+    const target = serversResponse.parse(await (await call('GET', '/v1/servers')).json()).servers.find((s) => s.status === 'ready')!
+    const rotate = (body: object) => call('POST', '/v1/servers/rotate-proxy-identities', { server_ids: [target.id], ...body })
+    expect(proxyRotationResponse.parse(await (await rotate({ dry_run: true })).json())).toMatchObject({ dry_run: true, grace_hours: 0, rotated: 0 })
+    const done = proxyRotationResponse.parse(await (await rotate({ grace_hours: 24 })).json())
+    expect(done.grace_hours).toBe(24)
+    expect(done.rotated).toBe(done.subscriptions)
+    for (const grace_hours of [-1, 73]) {
+      const bad = await rotate({ grace_hours })
+      expect(bad.status).toBe(422)
+      expect(await bad.json()).toMatchObject({ error: { fields: { grace_hours: '宽限期是 0–72 小时' } } })
+    }
   })
 
   it('seeds an unbound draft: no identity, no tokens, cannot go live', async () => {

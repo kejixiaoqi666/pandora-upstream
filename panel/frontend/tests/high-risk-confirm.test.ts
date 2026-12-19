@@ -99,6 +99,7 @@ export const HIGH_RISK: Risk[] = [
   { op: '吊销机器', call: 'post v1/servers/:x/instances/:x/revoke', confirmIn: ['screens/servers/ServerInstances.tsx'], label: '吊销' },
   { op: '停用 / 退役服务器', call: 'post v1/servers/:x/status', confirmIn: ['screens/servers/ServersTab.tsx', 'screens/servers/ServerDetailPage.tsx'] },
   { op: '切换服务器机器', call: 'post v1/servers/:x/cutover', confirmIn: ['screens/servers/ServerCutoverModal.tsx'] },
+  { op: '按服务器换代理身份', call: 'post v1/servers/rotate-proxy-identities', confirmIn: ['screens/servers/ServerProxyRotateModal.tsx'] },
   { op: '吊销 DoH 密钥', call: 'post v1/doh-keys/:x/revoke', confirmIn: ['screens/subscription/DohKeys.tsx'], label: '吊销' },
   { op: '停用 ECH', call: 'delete v1/nodes/:x/ech', confirmIn: ['screens/nodes/NodeECH.tsx'], label: '确认停用' },
   { op: '轮换 ECH 密钥', call: 'post v1/nodes/:x/ech', confirmIn: ['screens/nodes/NodeECH.tsx'], label: '确认轮换' },

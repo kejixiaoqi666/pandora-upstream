@@ -35,6 +35,7 @@ import {
   upgradeTarget,
 } from './upgrade'
 import { InstallModal } from './InstallModal'
+import { ServerProxyRotateModal } from './ServerProxyRotateModal'
 import x from '../nodes/infra.module.css'
 import serversCss from './ServersTab.module.css'
 import { heartbeatLabel } from '../nodes/logic'
@@ -61,6 +62,8 @@ export function ServersTab() {
   const [adding, setAdding] = useState(false)
   const [install, setInstall] = useState<InstallSecret | null>(null)
   const [removing, setRemoving] = useState<Server | null>(null)
+  // 换代理身份：从哪台服务器的菜单打开（弹窗里还能多选别的）
+  const [rotating, setRotating] = useState<string | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   // 升级哪些：勾选的（批量栏）或全部能升级的（页顶「一键升级」）
   const [confirmUpgrade, setConfirmUpgrade] = useState<'picked' | 'all' | null>(null)
@@ -196,6 +199,7 @@ export function ServersTab() {
                     onOpen={() => navigate(`/servers/${s.id}`)}
                     onToken={() => token.mutate(s)}
                     onToggle={(t) => status.mutate({ server: s, to: t.to, done: t.done })}
+                    onRotate={() => setRotating(s.id)}
                     onRemove={() => setRemoving(s)}
                   />
                 )
@@ -206,6 +210,7 @@ export function ServersTab() {
       </QueryView>
 
       {install && <InstallModal secret={install} onClose={() => setInstall(null)} />}
+      {rotating && <ServerProxyRotateModal servers={list} initial={rotating} onClose={() => setRotating(null)} />}
       <AddServer
         open={adding}
         onClose={() => setAdding(false)}
@@ -269,6 +274,7 @@ function ServerRow({
   onOpen,
   onToken,
   onToggle,
+  onRotate,
   onRemove,
 }: {
   server: Server
@@ -284,6 +290,7 @@ function ServerRow({
   onOpen: () => void
   onToken: () => void
   onToggle: (t: NonNullable<ReturnType<typeof quickToggle>>) => void
+  onRotate: () => void
   onRemove: () => void
 }) {
   const toggle = quickToggle(s.status)
@@ -377,6 +384,7 @@ function ServerRow({
             ...(s.status !== 'retired' && !needsToken ? [{ key: 'token', label: '安装令牌', disabled: busy, onSelect: onToken }] : []),
             ...(canCreateNode ? [] : s.status === 'ready' ? [{ key: 'node', label: '新建节点', onSelect: goNewNode }] : []),
             ...(toggle ? [{ key: 'toggle', label: toggle.label, disabled: busy, onSelect: () => onToggle(toggle) }] : []),
+            { key: 'rotate', label: '换代理身份', onSelect: onRotate },
             { kind: 'separator' as const, key: 'sep' },
             { key: 'delete', label: '删除', danger: true, disabled: busy, onSelect: onRemove },
           ]}

@@ -38,13 +38,18 @@ SELECT s.id AS subscription_id, s.user_id, s.node_uid, s.reseller,
 	return rows, mapErr(err)
 }
 
-// SubscriptionsByUID 按订阅号取订阅事实；没找到的不返回。
+// SubscriptionsByUID 按订阅号（node_uid 或宽限的 grace_node_uid）取订阅事实，UID 是查的那个号；没找到的不返回。
 func (r *Repo) SubscriptionsByUID(ctx context.Context, uids []int64) ([]WatchSubRec, error) {
 	var rows []WatchSubRec
 	if len(uids) == 0 {
 		return rows, nil
 	}
-	err := r.d.Conn(ctx).Raw(`SELECT id AS subscription_id, user_id, node_uid, reseller FROM subscriptions WHERE node_uid IN ?`, uids).Scan(&rows).Error
+	err := r.d.Conn(ctx).Raw(`
+		SELECT id AS subscription_id, user_id, node_uid, reseller FROM subscriptions WHERE node_uid IN ?
+		UNION ALL
+		SELECT s.id, s.user_id, g.grace_node_uid, s.reseller
+		  FROM subscription_proxy_graces g JOIN subscriptions s ON s.id = g.subscription_id
+		 WHERE g.grace_node_uid IN ?`, uids, uids).Scan(&rows).Error
 	return rows, mapErr(err)
 }
 

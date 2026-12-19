@@ -156,11 +156,12 @@ func (m *Module) expire(ctx context.Context, _ *asynq.Task) error {
 	ctx, cancel := context.WithTimeout(ctx, expireTimeout)
 	defer cancel()
 	stats, err := m.svc.ExpireDue(ctx)
-	if stats.Expired > 0 || stats.Closed > 0 {
+	if stats.Expired > 0 || stats.Closed > 0 || stats.EndedProxyGraces > 0 {
 		plog.From(ctx).Info("subscription expire done",
 			zap.Int("expired", stats.Expired),
 			zap.Int("renewal_closed", stats.Closed),
-			zap.Int("revoked_credentials", stats.RevokedCredentials))
+			zap.Int("revoked_credentials", stats.RevokedCredentials),
+			zap.Int("ended_proxy_graces", stats.EndedProxyGraces))
 	}
 	if err != nil {
 		return fmt.Errorf("订阅到期扫描: %w", err)

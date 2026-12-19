@@ -1,11 +1,13 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { isApiError } from '../../../core/api-error'
 import { useApi } from '../../../shell/runtime'
 import { useToast } from '../../../ui'
 import { instanceUpgradeToast, upgradeResultToast } from './upgrade'
+import { proxyRotationToast } from './proxy-rotation'
 import { useFailure, useIntentKey, useInvalidateNodes } from '../nodes/queries'
 import {
   bootstrapTokenResponse,
+  proxyRotationResponse,
   serverCutoverResponse,
   serverDeleted,
   serverSchema,
@@ -194,5 +196,35 @@ export function useUpgradeInstance() {
       fail(error, { intent })
       if (isApiError(error, 'conflict')) void invalidate()
     },
+  })
+}
+
+/** 按服务器换代理身份的预览（dry_run：只数要换几份，人数与宽限无关） */
+export function useProxyRotationPreview(serverIds: readonly string[]) {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['admin', 'servers', 'proxy-rotation-preview', serverIds],
+    enabled: serverIds.length > 0,
+    queryFn: () => api.post('v1/servers/rotate-proxy-identities', proxyRotationResponse, { body: { server_ids: serverIds, dry_run: true } }),
+  })
+}
+
+/** 按服务器换代理身份（节点机疑似泄露名单时）；graceHours 是旧凭据在没选的服务器上再放行的小时数，0 = 全部随即失效 */
+export function useRotateProxyIdentities(onDone: () => void) {
+  const api = useApi()
+  const toast = useToast()
+  const fail = useFailure()
+  const invalidate = useInvalidateNodes()
+  return useMutation({
+    mutationFn: (v: { serverIds: readonly string[]; graceHours: number }) =>
+      api.post('v1/servers/rotate-proxy-identities', proxyRotationResponse, {
+        body: { server_ids: [...v.serverIds], grace_hours: v.graceHours },
+      }),
+    onSuccess: (r) => {
+      toast(proxyRotationToast(r))
+      void invalidate()
+      onDone()
+    },
+    onError: (error) => fail(error),
   })
 }

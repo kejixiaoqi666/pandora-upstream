@@ -20,6 +20,10 @@ type ServingRow struct {
 	DeviceLimit          *int      `gorm:"column:device_limit"`
 	ThrottleKbpsOverride *int      `gorm:"column:throttle_kbps_override"`
 	PeriodEnd            time.Time `gorm:"column:period_end"`
+	// GraceNodeUID、GraceProxyUUID 是未到期的旧凭据宽限（没有为空）；GraceExcluded 是不下发它的服务器 id，逗号分隔
+	GraceNodeUID   *int64     `gorm:"column:grace_node_uid"`
+	GraceProxyUUID *uuid.UUID `gorm:"column:grace_proxy_uuid"`
+	GraceExcluded  string     `gorm:"column:grace_excluded"`
 	// GrantOnly 为真表示这份订阅本身不服务（已过期，或生效中但套餐流量用完），只因绑着能用的独立节点授权才进名单（只放行授权节点）
 	GrantOnly bool `gorm:"column:grant_only"`
 }
@@ -34,18 +38,21 @@ type ServingRow struct {
 // 为空时与没有管理员一样，SQL 里不带这个条件。
 //
 // 计划：subscriptions 按 status 过滤（生效中的几乎就是全部在用订阅，顺序扫或 subscriptions_active_end_idx），
-// 每行的配额走 quota_balances_sub_metric_period_key 前缀探测；不需要新索引。
+// 每行的配额走 quota_balances_sub_metric_period_key 前缀探测；宽限左联走 subscription_proxy_graces_open_sub_uidx。
+// 宽限只带未结束、没到期、且订阅此后没再换过身份的（proxy_uuid 还是宽限换成的那个；只回滚程序期间旧程序换的也算）。
 func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs []uuid.UUID) ([]ServingRow, error) {
 	var out []ServingRow
 	served, servedArgs := servedCond(now, adminIDs)
 	grantOnly, grantOnlyArgs := grantOnlyCond(now, adminIDs)
-	args := append(append([]any{}, servedArgs...), servedArgs...)
-	args = append(args, grantOnlyArgs...)
+	args := append(append([]any{}, servedArgs...), now)
+	args = append(append(args, servedArgs...), grantOnlyArgs...)
 	err := r.d.Conn(ctx).Raw(`
 		SELECT s.id, s.user_id, s.plan_id, s.plan_version_id, s.node_uid, s.proxy_uuid, s.device_limit, s.throttle_kbps_override,
 		       s.current_period_end AS period_end,
-		       NOT `+served+` AS grant_only
+		       NOT `+served+` AS grant_only,
+		       g.grace_node_uid, g.grace_proxy_uuid, coalesce(array_to_string(g.excluded_server_ids, ','), '') AS grace_excluded
 		  FROM subscriptions s
+		  LEFT JOIN subscription_proxy_graces g ON g.subscription_id = s.id AND g.ended_at IS NULL AND g.expires_at > ? AND g.rotated_to = s.proxy_uuid
 		 WHERE NOT s.activation_pending
 		   AND (`+served+` OR (`+grantOnly+`))
 		 ORDER BY s.node_uid`, args...).Scan(&out).Error

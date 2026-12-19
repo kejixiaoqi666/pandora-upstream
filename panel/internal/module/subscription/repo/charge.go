@@ -31,7 +31,7 @@ type UsageAdd struct {
 	Bytes          int64     `json:"bytes"`
 }
 
-// SubscriptionIDsByNodeUIDs 批量把 node_uid 换成订阅 id；找不到的 uid 不在结果里。
+// SubscriptionIDsByNodeUIDs 批量把 node_uid 或宽限的 grace_node_uid（含已结束的，迟到的上报照样归回）换成订阅 id；找不到的 uid 不在结果里。
 func (r *Repo) SubscriptionIDsByNodeUIDs(ctx context.Context, uids []int64) (map[int64]uuid.UUID, error) {
 	out := make(map[int64]uuid.UUID, len(uids))
 	if len(uids) == 0 {
@@ -41,9 +41,11 @@ func (r *Repo) SubscriptionIDsByNodeUIDs(ctx context.Context, uids []int64) (map
 		NodeUID int64     `gorm:"column:node_uid"`
 		ID      uuid.UUID `gorm:"column:id"`
 	}
-	err := r.d.Conn(ctx).Raw(
-		"SELECT node_uid, id FROM subscriptions WHERE node_uid IN ?",
-		uids,
+	err := r.d.Conn(ctx).Raw(`
+		SELECT node_uid, id FROM subscriptions WHERE node_uid IN ?
+		UNION ALL
+		SELECT grace_node_uid, subscription_id FROM subscription_proxy_graces WHERE grace_node_uid IN ?`,
+		uids, uids,
 	).Scan(&rows).Error
 	if err != nil {
 		return nil, mapErr(err)

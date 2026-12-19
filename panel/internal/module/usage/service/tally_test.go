@@ -163,7 +163,7 @@ func TestTallyTrafficChainFactors(t *testing.T) {
 		{NodeID: n2, UID: 10, Upload: 10},                                // 编号 0 不乘（哪怕 factors 里有零值成员）：10
 		{NodeID: n2, UID: 10, ChainGroup: g2, ChainCode: 2, Upload: 10},  // n2 的成员倍率 3：30
 		{NodeID: n2, UID: 10, ChainGroup: gOld, ChainCode: 2, Upload: 7}, // 同编号的旧组（已删）：7 × 1 = 7
-	}, rates, factors, m)
+	}, rates, factors, m, nil)
 	want := map[trafficKey]int64{
 		{NodeID: n1, UID: 10}: 150, {NodeID: n1, UID: 10, Member: ChainMember{g1, 2}}: 4, {NodeID: n1, UID: 10, Member: ChainMember{g1, 7}}: 15,
 		{NodeID: n1, UID: 10, Member: ChainMember{g2, 2}}: 30,
@@ -231,7 +231,7 @@ func TestTallyTraffic(t *testing.T) {
 		{NodeID: n1, UID: 11, Upload: maxTrafficEntryBytes + 1}, // 超上限
 		{NodeID: n1, UID: 11, Upload: 0, Download: 0},           // 名单内但没有字节
 	}
-	tl := tallyTraffic(entries, rates, nil, m)
+	tl := tallyTraffic(entries, rates, nil, m, nil)
 	if tl.Invalid != 4 || tl.Unlisted != 1 {
 		t.Fatalf("Invalid=%d Unlisted=%d", tl.Invalid, tl.Unlisted)
 	}
@@ -273,7 +273,7 @@ func TestTallyTraffic(t *testing.T) {
 	if len(users) != 0 || nodes[0].Billed != 0 || nodes[0].Upload != 100 {
 		t.Fatalf("没有订阅时 %v %v", nodes, users)
 	}
-	empty := tallyTraffic([]TrafficEntry{{NodeID: n1, UID: 10}}, rates, nil, m)
+	empty := tallyTraffic([]TrafficEntry{{NodeID: n1, UID: 10}}, rates, nil, m, nil)
 	if nodes, _ := empty.hourlyRows(nil); len(nodes) != 0 {
 		t.Fatalf("全 0 的节点不该出行：%v", nodes)
 	}
@@ -295,7 +295,7 @@ func TestTallyTrafficMergedCap(t *testing.T) {
 		{NodeID: n1, UID: 10, Upload: half},
 		{NodeID: n1, UID: 10, Upload: half},
 		{NodeID: n1, UID: 11, Download: 5},
-	}, rates, nil, m)
+	}, rates, nil, m, nil)
 	if tl.Invalid != 1 {
 		t.Fatalf("Invalid=%d，应为 1", tl.Invalid)
 	}
@@ -304,6 +304,34 @@ func TestTallyTrafficMergedCap(t *testing.T) {
 	}
 	if u := tl.Users[trafficKey{NodeID: n1, UID: 11}]; u == nil || u.Billed != 5 {
 		t.Fatalf("正常的键照扣：%+v", u)
+	}
+}
+
+// 按服务器换代理身份的宽限期里一份订阅有两个用户号：两个号各在上限内、合计超限，整份不计费；
+// 合计在上限内照扣；别的订阅的号不并进来。
+func TestTallyTrafficCapAcrossGraceUIDs(t *testing.T) {
+	n1, sub, other := tid(1), tid(50), tid(51)
+	rates := map[uuid.UUID]decimal.Decimal{n1: decimal.RequireFromString("1")}
+	m := fakeMembers{{NodeID: n1, UID: 10}: true, {NodeID: n1, UID: 20}: true, {NodeID: n1, UID: 11}: true}
+	owners := map[int64]uuid.UUID{10: sub, 20: sub, 11: other}
+	half := maxTrafficEntryBytes/2 + 1
+	over := tallyTraffic([]TrafficEntry{
+		{NodeID: n1, UID: 10, Upload: half},
+		{NodeID: n1, UID: 20, Upload: half},
+		{NodeID: n1, UID: 11, Upload: half},
+	}, rates, nil, m, owners)
+	if over.Invalid != 1 || over.Users[trafficKey{NodeID: n1, UID: 10}] != nil || over.Users[trafficKey{NodeID: n1, UID: 20}] != nil {
+		t.Fatalf("两个号合计超限应整份不计费：Invalid=%d %+v", over.Invalid, over.Users)
+	}
+	if u := over.Users[trafficKey{NodeID: n1, UID: 11}]; u == nil || u.Billed != int64(half) {
+		t.Fatalf("别的订阅照扣：%+v", u)
+	}
+	under := tallyTraffic([]TrafficEntry{
+		{NodeID: n1, UID: 10, Upload: half - 2},
+		{NodeID: n1, UID: 20, Upload: half - 2},
+	}, rates, nil, m, owners)
+	if under.Invalid != 0 || len(under.Users) != 2 {
+		t.Fatalf("合计在上限内应照扣：Invalid=%d %+v", under.Invalid, under.Users)
 	}
 }
 
@@ -318,7 +346,7 @@ func TestTallyTrafficCapAcrossChainMembers(t *testing.T) {
 		{NodeID: n1, UID: 10, ChainGroup: g, ChainCode: 2, Upload: maxTrafficEntryBytes},
 		{NodeID: n1, UID: 10, Download: 3},
 		{NodeID: n1, UID: 11, ChainGroup: g, ChainCode: 1, Upload: maxTrafficEntryBytes},
-	}, rates, nil, m)
+	}, rates, nil, m, nil)
 	if tl.Invalid != 1 {
 		t.Fatalf("Invalid=%d，应为 1", tl.Invalid)
 	}

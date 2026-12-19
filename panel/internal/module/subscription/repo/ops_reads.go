@@ -25,6 +25,17 @@ func uuidArray(ids []uuid.UUID) string {
 	return b.String()
 }
 
+// NodeUIDsByUser 是用户全部订阅的 node_uid 与宽限用过的 grace_node_uid（含已结束的），升序去重。
+func (r *Repo) NodeUIDsByUser(ctx context.Context, userID uuid.UUID) ([]int64, error) {
+	out := []int64{}
+	err := r.d.Conn(ctx).Raw(`
+		SELECT node_uid FROM subscriptions WHERE user_id = ?
+		UNION
+		SELECT g.grace_node_uid FROM subscription_proxy_graces g JOIN subscriptions s ON s.id = g.subscription_id WHERE s.user_id = ?
+		ORDER BY 1`, userID, userID).Scan(&out).Error
+	return out, mapErr(err)
+}
+
 // liveCond 是「生效订阅」的 SQL 片段；? 占位为 now（timestamptz）。
 const liveCond = `(s.status = 'active' AND s.current_period_end > CAST(? AS timestamptz) AND s.renewal_closed_at IS NULL)`
 

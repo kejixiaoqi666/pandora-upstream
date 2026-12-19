@@ -1,7 +1,9 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -45,17 +47,25 @@ func (g guardAudit) AuditRules(ctx context.Context, days int) ([]securitysvc.Aud
 	out := make([]securitysvc.AuditRuleFacts, 0, len(rules))
 	for _, r := range rules {
 		top := make([]securitysvc.AuditSubHits, 0, len(r.Top))
+		// 宽限期里一份订阅有两个用户号，排行里并成一行再按命中数重排
+		at := make(map[uuid.UUID]int, len(r.Top))
 		for _, t := range r.Top {
 			sub, ok := subs[ids[t.NodeUID]]
 			if !ok {
 				continue
 			}
+			if i, dup := at[sub.ID]; dup {
+				top[i].Hits += t.Hits
+				continue
+			}
+			at[sub.ID] = len(top)
 			label := ""
 			if sub.Label != nil {
 				label = *sub.Label
 			}
 			top = append(top, securitysvc.AuditSubHits{SubscriptionID: sub.ID, Label: label, UserID: sub.UserID, Hits: t.Hits})
 		}
+		slices.SortStableFunc(top, func(a, b securitysvc.AuditSubHits) int { return cmp.Compare(b.Hits, a.Hits) })
 		out = append(out, securitysvc.AuditRuleFacts{Name: r.Name, Hits: r.Hits, Subs: r.UIDs, Top: top})
 	}
 	return out, nil

@@ -36,6 +36,7 @@ import x from '../nodes/infra.module.css'
 import { InstallModal } from './InstallModal'
 import { serverBanner } from './server-banner'
 import { ServerCutoverModal } from './ServerCutoverModal'
+import { ServerProxyRotateModal } from './ServerProxyRotateModal'
 import { ServerInstances } from './ServerInstances'
 import { ServerPeerLoss } from './ServerPeerLoss'
 import { addressLabel, heartbeatLabel, nodeState, protocolLabel, type Tone } from '../nodes/logic'
@@ -259,6 +260,7 @@ function ServerDetailBody({
 }) {
   const [editing, setEditing] = useState(false)
   const [cutover, setCutover] = useState(false)
+  const [rotating, setRotating] = useState(false)
   const [install, setInstall] = useState<InstallSecret | null>(null)
   const [confirm, setConfirm] = useState<'delete' | null>(null)
   const token = useIssueServerToken(setInstall)
@@ -315,6 +317,9 @@ function ServerDetailBody({
                   更换机器
                 </Button>
               ) : null}
+              <Button size="sm" variant="secondary" onClick={() => setRotating(true)}>
+                换代理身份
+              </Button>
               <Button size="sm" icon={PencilEdit01Icon} onClick={() => setEditing(true)}>
                 编辑
               </Button>
@@ -425,6 +430,7 @@ function ServerDetailBody({
       </DetailPage>
 
       {cutover ? <ServerCutoverModal server={s} nodes={nodes} onClose={() => setCutover(false)} /> : null}
+      {rotating ? <ServerProxyRotateModal servers={[s]} initial={s.id} onClose={() => setRotating(false)} /> : null}
 
       <Modal open={editing} onClose={() => setEditing(false)} size="md" title={`编辑服务器 · ${s.name}`}>
         <ServerDetailEdit server={s} onCancel={() => setEditing(false)} onSaved={() => setEditing(false)} />

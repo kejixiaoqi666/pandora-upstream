@@ -138,7 +138,20 @@ type TrafficResult struct {
 // 倍率 decimal 向零截断（每个节点上每个用户的每个成员一次）。名单外（m）与不合规的条目照样留档、计入留档的计数，不扣费。
 func (s *Service) RecordTraffic(ctx context.Context, serverID uuid.UUID, p PreparedTraffic, rates map[uuid.UUID]decimal.Decimal,
 	factors ChainFactors, m Membership, now time.Time) (TrafficResult, error) {
-	t := tallyTraffic(p.entries, rates, factors, m)
+	// 上限按订阅合计判，先把用户号换成订阅（宽限期里一份订阅有两个号）
+	var uids []int64
+	seen := make(map[int64]bool, len(p.entries))
+	for _, e := range p.entries {
+		if e.UID > 0 && !seen[e.UID] {
+			seen[e.UID] = true
+			uids = append(uids, e.UID)
+		}
+	}
+	owners, err := s.charger.SubscriptionIDsByNodeUIDs(ctx, uids)
+	if err != nil {
+		return TrafficResult{}, err
+	}
+	t := tallyTraffic(p.entries, rates, factors, m, owners)
 
 	inserted, err := s.repo.InsertTrafficReport(ctx, repo.TrafficReportRow{
 		ServerID: serverID, ReportID: p.reportID, ReceivedAt: now,

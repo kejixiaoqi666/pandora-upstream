@@ -35,7 +35,7 @@ var coreTables = []string{
 	"route_group_members", "route_groups", "server_identities", "server_instance_nodes", "server_instance_upgrades", "server_instances",
 	"server_upgrades", "servers", "settings", "site_slots", "site_themes", "subscription_credentials",
 	"subscription_doh_keys", "subscription_domain_group_user_groups", "subscription_domain_groups",
-	"subscription_domains", "subscription_events", "subscription_trials", "subscription_usage_daily",
+	"subscription_domains", "subscription_events", "subscription_proxy_graces", "subscription_trials", "subscription_usage_daily",
 	"subscriptions", "telegram_bind_codes", "telegram_bindings", "telegram_ticket_messages",
 	"ticket_attachment_blobs", "ticket_attachments", "ticket_macros", "ticket_message_revisions",
 	"ticket_messages", "tickets", "traffic_reset_logs", "user_device_probes", "user_generation_jobs",

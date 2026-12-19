@@ -70,11 +70,20 @@ func (s *Service) ChargeTraffic(ctx context.Context, charges []TrafficCharge) (m
 		if err != nil {
 			return err
 		}
+		// 宽限期里一份订阅有两个用户号（node_uid 与 grace_node_uid），按订阅并成一项：同一条 upsert 不能两次碰同一行
 		items := make([]chargeItem, 0, len(uids))
+		at := make(map[uuid.UUID]int, len(uids))
 		for _, uid := range uids {
-			if subID, ok := subs[uid]; ok && merged[uid] > 0 {
-				items = append(items, chargeItem{SubID: subID, Bytes: merged[uid]})
+			subID, ok := subs[uid]
+			if !ok || merged[uid] <= 0 {
+				continue
 			}
+			if i, dup := at[subID]; dup {
+				items[i].Bytes = satAdd(items[i].Bytes, merged[uid])
+				continue
+			}
+			at[subID] = len(items)
+			items = append(items, chargeItem{SubID: subID, Bytes: merged[uid]})
 		}
 		if len(items) == 0 {
 			return nil

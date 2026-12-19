@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,6 +22,8 @@ type ServingSubscription struct {
 	NodeUID int64
 	// ProxyUUID 是协议层的用户标识
 	ProxyUUID uuid.UUID
+	// Grace 非空时这一份还有旧凭据在宽限期内（按服务器换代理身份时留的），名单把它当另一个用户号并进来
+	Grace *ProxyGrace
 	// DeviceLimit 是管理员在这一份上的设备数覆盖：nil = 沿用套餐版本，0 = 不限
 	DeviceLimit *int
 	// ThrottleOverride 是后台设的限速覆盖（kbps）：nil = 沿用套餐版本，0 = 不限速（overrides.go）
@@ -32,6 +35,13 @@ type ServingSubscription struct {
 	// GrantOnly 为真表示订阅本身已过期，只因绑着有效的独立节点授权才在这里：名单只把它并进授权节点，不进任何池；
 	// 流量按冻住的最后一期判，用完就不在这里（repo 的 trafficQuotaSubCond）
 	GrantOnly bool
+}
+
+// ProxyGrace 是一份订阅在宽限期内的旧凭据：用自己的用户号，限速、设备数与连接数同主凭据；不发给 Excluded 里的服务器。
+type ProxyGrace struct {
+	NodeUID   int64
+	ProxyUUID uuid.UUID
+	Excluded  []uuid.UUID
 }
 
 // ServingSubscriptions 一次取全部订阅侧可服务的订阅，按 NodeUID 升序，永不为 nil；一条 SQL，外加一次管理员名单。节点名单（node 模块）用。
@@ -62,6 +72,15 @@ func (s *Service) ServingSubscriptions(ctx context.Context) ([]ServingSubscripti
 			ThrottleOverride: r.ThrottleKbpsOverride,
 			PeriodEnd:        r.PeriodEnd,
 			GrantOnly:        r.GrantOnly,
+		}
+		if r.GraceNodeUID != nil && r.GraceProxyUUID != nil {
+			g := &ProxyGrace{NodeUID: *r.GraceNodeUID, ProxyUUID: *r.GraceProxyUUID}
+			for _, id := range strings.Split(r.GraceExcluded, ",") {
+				if sid, err := uuid.Parse(id); err == nil {
+					g.Excluded = append(g.Excluded, sid)
+				}
+			}
+			out[i].Grace = g
 		}
 		if r.GrantOnly {
 			out[i].Admin = false

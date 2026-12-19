@@ -42,6 +42,8 @@ type ExpireStats struct {
 	Expired            int
 	Closed             int
 	RevokedCredentials int
+	// EndedProxyGraces 是这一轮结束的到期宽限（按服务器换代理身份留的旧凭据）
+	EndedProxyGraces int
 }
 
 // ExpireDue 跑一轮到期扫描（见文件头）。
@@ -74,7 +76,34 @@ func (s *Service) ExpireDue(ctx context.Context) (ExpireStats, error) {
 			break
 		}
 	}
+	for batch := 0; batch < expireMaxBatches; batch++ {
+		if err := ctx.Err(); err != nil {
+			return st, err
+		}
+		ended, err := s.endGraceBatch(ctx)
+		if err != nil {
+			return st, fmt.Errorf("结束到期的代理身份宽限: %w", err)
+		}
+		st.EndedProxyGraces += ended
+		if ended < expireBatchSize {
+			break
+		}
+	}
 	return st, nil
+}
+
+// endGraceBatch 在一个事务里结束一批已到期的代理身份宽限（只写 ended_at，行留着做归属），提交后通知名单撤掉旧凭据。
+func (s *Service) endGraceBatch(ctx context.Context) (ended int, err error) {
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		ids, err := s.repo.EndDueProxyGraces(ctx, s.clock(), expireBatchSize)
+		if err != nil {
+			return subErr(err)
+		}
+		ended = len(ids)
+		s.notifyRosterBatch(ctx, ids)
+		return nil
+	})
+	return ended, err
 }
 
 // expireBatch 在一个事务里锁一批到期的 active 订阅并改成 expired；返回选中数与改到的数（出错时整批回滚，计数作废）。

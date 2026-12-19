@@ -141,9 +141,11 @@ func classifyAliveRows(
 ) []repo.AliveRow {
 	var uniqueIPs []netip.Addr
 	seenIP := map[netip.Addr]bool{}
-	uidsByKey := map[string]map[int64]struct{}{}
+	// 按订阅数共用：宽限期里一份订阅有两个用户号，同一台设备新旧凭据都连着不算两份
+	subsByKey := map[string]map[uuid.UUID]struct{}{}
 	for _, e := range entries {
-		if _, ok := subs[e.UID]; !ok {
+		subID, ok := subs[e.UID]
+		if !ok {
 			continue
 		}
 		for _, rawIP := range e.IPs {
@@ -156,12 +158,12 @@ func classifyAliveRows(
 				uniqueIPs = append(uniqueIPs, ip)
 			}
 			dk := DeviceKey(ip)
-			uSet := uidsByKey[dk]
-			if uSet == nil {
-				uSet = map[int64]struct{}{}
-				uidsByKey[dk] = uSet
+			set := subsByKey[dk]
+			if set == nil {
+				set = map[uuid.UUID]struct{}{}
+				subsByKey[dk] = set
 			}
-			uSet[e.UID] = struct{}{}
+			set[subID] = struct{}{}
 		}
 	}
 	if len(uniqueIPs) == 0 {
@@ -183,16 +185,16 @@ func classifyAliveRows(
 		}
 	}
 
-	kindByKey := make(map[string]string, len(uidsByKey))
+	kindByKey := make(map[string]string, len(subsByKey))
 	for _, ip := range uniqueIPs {
 		dk := DeviceKey(ip)
-		kind := ClassifyOnlineSource(ip, ownMap[ip], len(uidsByKey[dk]), classes[ip])
+		kind := ClassifyOnlineSource(ip, ownMap[ip], len(subsByKey[dk]), classes[ip])
 		if cur, exists := kindByKey[dk]; !exists || sourceKindPriority(kind) > sourceKindPriority(cur) {
 			kindByKey[dk] = kind
 		}
 	}
 
-	hashByKey := make(map[string]string, len(uidsByKey))
+	hashByKey := make(map[string]string, len(subsByKey))
 	idxByRow := map[aliveKey]int{}
 	var out []repo.AliveRow
 	for _, e := range entries {

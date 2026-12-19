@@ -171,10 +171,19 @@ type trafficKey struct {
 	Member ChainMember
 }
 
-// nodeUser 是一个节点上的一个用户（不分成员），单键上限按它合计判。
+// nodeUser 是一个节点上的一个用户（不分成员），单键上限按它合计判：用户号认得出订阅的按订阅算
+// （按服务器换代理身份的宽限期里一份订阅有两个号），认不出的按号算。
 type nodeUser struct {
 	node uuid.UUID
+	sub  uuid.UUID
 	uid  int64
+}
+
+func capKey(node uuid.UUID, uid int64, owners map[int64]uuid.UUID) nodeUser {
+	if sub, ok := owners[uid]; ok {
+		return nodeUser{node: node, sub: sub}
+	}
+	return nodeUser{node: node, uid: uid}
 }
 
 // trafficUsage 是一个节点（或节点上一个用户）的实际字节与计费字节。
@@ -198,8 +207,9 @@ type trafficTally struct {
 //   - 合规的计入合计与节点合计；其中 m.Has(NodeID, UID) 为假的算名单外（Unlisted），不计费；
 //   - 名单内且字节 > 0 的按 (节点, uid, 成员) 合并，每个键按 billedBytes(上行 + 下行, 倍率) 折算一次。
 //     倍率是节点倍率；编号非 0 且 factors[节点][(组, 编号)] 有值时再乘成员倍率，查不到（成员或组已删、老数据）按 1。
-//   - 同一 (节点, uid) 跨成员合计任一方向超过 maxTrafficEntryBytes 的，这个用户在这个节点上的全部键都不计费、记一次不合规。
-func tallyTraffic(entries []TrafficEntry, rates map[uuid.UUID]decimal.Decimal, factors ChainFactors, m Membership) trafficTally {
+//   - 同一 (节点, 订阅) 跨成员、跨用户号合计任一方向超过 maxTrafficEntryBytes 的，这份订阅在这个节点上的全部键都不计费、记一次不合规；
+//     owners 是 uid → 订阅（认不出的 uid 单独算）。
+func tallyTraffic(entries []TrafficEntry, rates map[uuid.UUID]decimal.Decimal, factors ChainFactors, m Membership, owners map[int64]uuid.UUID) trafficTally {
 	t := trafficTally{Nodes: map[uuid.UUID]*trafficUsage{}, Users: map[trafficKey]*trafficUsage{}}
 	perUser := map[nodeUser]*trafficUsage{}
 	for _, e := range entries {
@@ -232,7 +242,7 @@ func tallyTraffic(entries []TrafficEntry, rates map[uuid.UUID]decimal.Decimal, f
 			t.Users[k] = u
 		}
 		u.Upload, u.Download = satAdd(u.Upload, up), satAdd(u.Download, down)
-		nu := nodeUser{e.NodeID, e.UID}
+		nu := capKey(e.NodeID, e.UID, owners)
 		if perUser[nu] == nil {
 			perUser[nu] = &trafficUsage{}
 		}
@@ -240,8 +250,8 @@ func tallyTraffic(entries []TrafficEntry, rates map[uuid.UUID]decimal.Decimal, f
 	}
 	over := map[nodeUser]bool{}
 	for k, u := range t.Users {
-		// 同一 (节点, uid) 拆成多条或多个成员可以绕过单条上限：跨成员合计后再判一次，超限的这个用户在这个节点上整个不计费、记一次不合规
-		nu := nodeUser{k.NodeID, k.UID}
+		// 同一 (节点, 订阅) 拆成多条、多个成员或两个用户号可以绕过单条上限：合计后再判一次，超限的整个不计费、记一次不合规
+		nu := capKey(k.NodeID, k.UID, owners)
 		if tot := perUser[nu]; tot.Upload > int64(maxTrafficEntryBytes) || tot.Download > int64(maxTrafficEntryBytes) {
 			delete(t.Users, k)
 			if !over[nu] {

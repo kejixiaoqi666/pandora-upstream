@@ -108,10 +108,10 @@ func (h *Handler) rotateServerProxyIdentities(c *gin.Context) {
 		}
 		ids = append(ids, id)
 	}
-	r, err := h.svc.RotateServerProxyIdentities(c.Request.Context(), ids, req.DryRun)
+	r, err := h.svc.RotateServerProxyIdentities(c.Request.Context(), ids, req.DryRun, req.GraceHours)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, proxyRotationResponse{DryRun: req.DryRun, Nodes: r.Nodes, Subscriptions: r.Subscriptions, Users: r.Users, OnRoster: r.OnRoster, Rotated: r.Rotated})
+	httpx.OK(c, proxyRotationResponse{DryRun: req.DryRun, GraceHours: r.GraceHours, Nodes: r.Nodes, Subscriptions: r.Subscriptions, Users: r.Users, OnRoster: r.OnRoster, Rotated: r.Rotated})
 }

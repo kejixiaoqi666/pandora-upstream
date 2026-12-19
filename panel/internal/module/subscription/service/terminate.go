@@ -130,7 +130,11 @@ func (s *Service) terminateLocked(ctx context.Context, sub model.Subscription, a
 	if err != nil {
 		return false, 0, 0, subErr(err)
 	}
-	if wasActive || unbound > 0 {
+	graces, err := s.repo.EndProxyGraces(ctx, []uuid.UUID{sub.ID}, now)
+	if err != nil {
+		return false, 0, 0, subErr(err)
+	}
+	if wasActive || unbound > 0 || graces > 0 {
 		// 已过期、只因授权留在名单里的订阅（grant_only）原来不算生效中，解绑后同样要通知名单把它移出
 		s.notifyRoster(ctx, sub.ID)
 	}

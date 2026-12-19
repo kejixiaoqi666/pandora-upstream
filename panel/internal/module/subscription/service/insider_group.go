@@ -51,17 +51,16 @@ func fakeProxyUUID(userID uuid.UUID) uuid.UUID {
 }
 
 // RotateNodeIdentities 换掉账号名下全部订阅（含分销）的节点身份，在事务里调用（入内鬼组时）：
-// 他手里缓存的旧真配置在节点名单更新后立即连不上。订阅令牌不动，旧订阅链接继续有效（拉到的是假线路），
+// 他手里缓存的旧真配置在节点名单更新后立即连不上（按服务器换身份留下的旧凭据宽限也一并结束）。订阅令牌不动，旧订阅链接继续有效（拉到的是假线路），
 // 所以不走 rotateLocked，也不写用户可见的换链接记录；审计由调用方写。返回换了几份订阅。
 func (s *Service) RotateNodeIdentities(ctx context.Context, userID uuid.UUID) (int, error) {
 	ids, err := s.repo.AllSubscriptionIDsByUser(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
-	for _, id := range ids {
-		if _, err := s.repo.RotateProxyUUID(ctx, id); err != nil {
-			return 0, err
-		}
+	// 按 id 升序先锁行再换（同按服务器换身份）：并发的带宽限换身份刚提交的宽限行也看得到，一起结束
+	if _, err := s.repo.RotateProxyUUIDs(ctx, ids, s.clock(), nil, nil); err != nil {
+		return 0, subErr(err)
 	}
 	s.notifyRoster(ctx, ids...)
 	return len(ids), nil
