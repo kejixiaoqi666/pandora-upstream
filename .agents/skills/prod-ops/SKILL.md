@@ -12,6 +12,7 @@ description: pandora 生产面板机的观察、发布与回滚：在运维项�
 
 - **只看不改。** 日常只跑本目录的 `check.sh`、`journalctl`、`systemctl status`、`ls`、`df`、只读事务里的 `SELECT`。
   不手改生产上的配置、数据、文件，不重启服务，不 `systemctl start pandora-backup`（备份由升级脚本触发）。
+- **派下来要手改面板机的活，一件事合成一条命令**（xiaobai 12-19 定：派了活就不让他一条条点）。prod-guard 按工具调用弹框，传文件、解包、执行、清理各发一条就弹几次；写进同一条连面板机的命令（3000 字以内）只弹一次，框里是全部步骤。弹框只有他看得到，线程看到的只是命令多等了一会，回报里不写「没有弹框」。同一种手工活出现第二次，就回开发项目把它做成随升级包自动装或仓库里的脚本入口。
 - **机器上还有别的业务**（Xboard、komari、另一个 PostgreSQL 集群 17-sevenboard 等）：一律不碰，不读它们的配置与库。
   查日志用 `journalctl -u pandora-serve -u pandora-worker …` 这样点名单元，不翻整机日志。
 - **升级生产不事先问**：谁在什么时候点头只看 release skill「谁来点头」（唯一的一份）。升完、回滚了、交运维与复查有告警时用 `notify_user` 通知用户。
