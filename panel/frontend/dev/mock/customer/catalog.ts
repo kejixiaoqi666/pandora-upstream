@@ -19,6 +19,8 @@ export interface CatalogPlan {
   recommended: boolean
   /** 订阅 = 每期流量，一次性 = 总流量；null = 不限 */
   trafficBytes: number | null
+  /** 流量多久清零；缺省随付款时长（每期一份） */
+  trafficReset?: 'month'
   max_devices: number | null
   throttle_kbps: number | null
   prices: CatalogPrice[]
@@ -55,6 +57,7 @@ export const PLANS: readonly CatalogPlan[] = [
     kind: 'subscription',
     recommended: false,
     trafficBytes: 200 * GIB,
+    trafficReset: 'month',
     max_devices: 3,
     throttle_kbps: null,
     prices: [
@@ -80,6 +83,7 @@ export const PLANS: readonly CatalogPlan[] = [
     kind: 'subscription',
     recommended: true,
     trafficBytes: 500 * GIB,
+    trafficReset: 'month',
     max_devices: 5,
     throttle_kbps: null,
     prices: [
@@ -104,6 +108,7 @@ export const PLANS: readonly CatalogPlan[] = [
     kind: 'subscription',
     recommended: false,
     trafficBytes: 300 * GIB,
+    trafficReset: 'month',
     max_devices: 6,
     throttle_kbps: 100_000,
     prices: [
@@ -229,7 +234,7 @@ export function planView(p: CatalogPlan) {
     allow_new_purchase: p.allowNew,
     allow_renewal: p.allowRenewal,
     traffic_bytes: p.trafficBytes,
-    traffic_reset: 'cycle' as const,
+    traffic_reset: p.trafficReset ?? 'cycle',
     max_devices: p.max_devices,
     throttle_kbps: p.throttle_kbps,
     prices: [...p.prices].sort((a, b) => priceSortKey(a) - priceSortKey(b)),

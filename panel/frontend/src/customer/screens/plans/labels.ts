@@ -166,16 +166,29 @@ export interface CardPrice {
   unit: string
   /** 价格下的小字：长于一个月的档「折合 ¥49.17 / 月」；别的为 null */
   perMonth: string | null
+  /** 价格旁的「省 ¥109」：比按月付满同样时长少付的钱；没有月付价、没省、或两种买法给的流量不一样时为 null */
+  save: string | null
 }
 
 /** 按所选时长取卡上的价；period 为 null（没有可选时长）或套餐没有这一档时用主价格 */
 export function cardPrice(plan: Plan, period: PeriodKey | null): CardPrice {
-  if (plan.kind === 'one_time') return { price: headlinePrice(plan), unit: '/ 一次', perMonth: null }
+  if (plan.kind === 'one_time') return { price: headlinePrice(plan), unit: '/ 一次', perMonth: null, save: null }
   const price = (period ? priceFor(plan, period) : undefined) ?? headlinePrice(plan)
-  if (!price) return { price: null, unit: '', perMonth: null }
+  if (!price) return { price: null, unit: '', perMonth: null, save: null }
   const months = periodMonths(periodOf(price))
   const perMonth = months !== null && months > 1 ? `折合 ${moneyShort(Math.round(price.unit_amount / months))} / 月` : null
-  return { price, unit: periodUnit(periodOf(price)), perMonth }
+  return { price, unit: periodUnit(periodOf(price)), perMonth, save: saveText(plan, price, months) }
+}
+
+/**
+ * 只在流量也一样时才说省：按月重置或不限流量的，年付与月付 12 次用到的流量相同；
+ * 随付款时长重置的（traffic_reset = cycle），年付整年只给一份流量，月付给 12 份，比价钱会误导。
+ */
+function saveText(plan: Plan, price: Price, months: number | null): string | null {
+  const monthly = priceFor(plan, '1m')
+  if (!monthly || months === null || (plan.traffic_reset !== 'month' && plan.traffic_bytes !== null)) return null
+  const saved = monthly.unit_amount * months - price.unit_amount
+  return saved > 0 ? `省 ${moneyShort(saved)}` : null
 }
 
 /** 卡片标题旁的角标：在用（绿字浅底）、推荐（深绿底） */

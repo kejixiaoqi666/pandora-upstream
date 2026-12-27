@@ -19,7 +19,7 @@ export function TimeList({ plans, h, period }: { plans: readonly Plan[]; h: Hold
             plan={v.shown}
             badge={cardBadge(v.tag)}
             current={v.current}
-            pricing={{ amount: cp.price?.unit_amount ?? null, unit: cp.unit, alt: cp.perMonth }}
+            pricing={{ amount: cp.price?.unit_amount ?? null, unit: cp.unit, alt: cp.perMonth, save: cp.save }}
             factsNote={v.nextUsage}
             action={
               <OfferAction href={v.href} primary={v.primary} id={`btn-plan-${plan.id}`} aria-label={`${v.cta}${plan.name}`}>

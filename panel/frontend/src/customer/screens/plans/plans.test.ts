@@ -135,9 +135,22 @@ describe('付款时长分段', () => {
   })
 
   it('选中年付：大价格换年付、单位 / 年', () => {
-    expect(cardPrice(STD, '12m')).toEqual({ price: STD.prices[2], unit: '/ 年', perMonth: '折合 ¥25 / 月' })
+    expect(cardPrice(STD, '12m')).toEqual({ price: STD.prices[2], unit: '/ 年', perMonth: '折合 ¥25 / 月', save: null })
     expect(cardPrice(STD, '3m').perMonth).toBe('折合 ¥28 / 月')
-    expect(cardPrice(STD, '1m')).toEqual({ price: STD.prices[0], unit: '/ 月', perMonth: null })
+    expect(cardPrice(STD, '1m')).toEqual({ price: STD.prices[0], unit: '/ 月', perMonth: null, save: null })
+  })
+
+  it('「省 ¥X」比的是按月付满同样时长：流量给得一样才写', () => {
+    const monthly = { ...STD, traffic_reset: 'month' as const }
+    expect(cardPrice(monthly, '12m').save).toBe('省 ¥60')
+    expect(cardPrice(monthly, '3m').save).toBe('省 ¥6')
+    expect(cardPrice(monthly, '1m').save).toBeNull()
+    // 随付款时长重置：年付整年只给一份流量，不能说省；不限流量的没有这回事
+    expect(cardPrice(STD, '12m').save).toBeNull()
+    expect(cardPrice({ ...STD, traffic_bytes: null }, '12m').save).toBe('省 ¥60')
+    // 没有月付价可比；长的比按月付还贵
+    expect(cardPrice({ ...monthly, prices: monthly.prices.slice(1) }, '12m').save).toBeNull()
+    expect(cardPrice({ ...monthly, prices: [monthly.prices[0]!, { ...monthly.prices[2]!, unit_amount: 36000 }] }, '12m').save).toBeNull()
   })
 
   it('按所选时长筛：没有这一档的套餐不列（选年付时只有季付的那款要去掉）', () => {
@@ -147,7 +160,7 @@ describe('付款时长分段', () => {
   })
 
   it('一档价都没有：不报错，价格为空', () => {
-    expect(cardPrice({ ...STD, prices: [] }, '1m')).toEqual({ price: null, unit: '', perMonth: null })
+    expect(cardPrice({ ...STD, prices: [] }, '1m')).toEqual({ price: null, unit: '', perMonth: null, save: null })
   })
 })
 

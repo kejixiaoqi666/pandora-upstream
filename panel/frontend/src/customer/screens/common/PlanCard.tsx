@@ -120,7 +120,7 @@ export interface PlanCardProps {
   note?: ReactNode
   factsNote?: ReactNode
   /** 卡上显示的价（选购页按付款时长换档）；不给就是主价格，小字列其余时长 */
-  pricing?: { amount: number | null; unit: string; alt: ReactNode }
+  pricing?: { amount: number | null; unit: string; alt: ReactNode; save?: string | null }
   /** 要点里不写的项（已写在价格下小字里的，如一次性的有效期） */
   factsSkip?: readonly PlanFactKey[]
 }
@@ -143,6 +143,7 @@ export function PlanCard({ plan, badge, current, action, note, factsNote, pricin
       description={plan.description ? <RichText source={plan.description} /> : null}
       price={{ amount: pricing.amount === null ? null : moneyShort(pricing.amount).replace(/^¥/, ''), unit: pricing.unit }}
       alt={pricing.alt}
+      save={pricing.save}
       facts={planFacts(plan, factsSkip)}
       factsNote={factsNote}
       action={action}

@@ -5,7 +5,7 @@ import { Icon } from '../../kit'
 
 // ---------------------------------------------------------------------------
 // 选购卡：按时间、一次性、独立节点三个页签，和「再买一份」页，卖的东西都用这一种卡（design-spec 第 5 节）。
-// 桌面并排成网格，各卡的名称、价格、按钮、要点四行对齐（子网格）；手机一列，价格提到名字右边、要点折成一行，省高度。
+// 桌面并排成网格，各卡的名称、价格、按钮、要点四行对齐（子网格）；手机一列，从上到下同一条左边线：名称、价格、要点、按钮。
 // ---------------------------------------------------------------------------
 
 export interface OfferBadge {
@@ -29,6 +29,8 @@ export interface OfferCardProps {
   price: { amount: string | null; unit: string } | null
   /** 价格下的一行小字：折合每月、有效期、用到哪天 */
   alt?: ReactNode
+  /** 价格旁的省钱标签，如「省 ¥109」；没省为 null */
+  save?: string | null
   /** 按钮（OfferAction）；不能买也不能续的不给 */
   action?: ReactNode
   /** 按钮下的小字 */
@@ -59,51 +61,53 @@ export function OfferGrid({ children, className, still = false }: { children: Re
   )
 }
 
-export function OfferCard({ id, title, badge, description, price, alt, action, note, facts, factsNote, current = false }: OfferCardProps) {
+export function OfferCard({ id, title, badge, description, price, alt, save, action, note, facts, factsNote, current = false }: OfferCardProps) {
   const hasAction = Boolean(action) || Boolean(note)
   return (
     <section
       id={id}
       className={cn(
-        'mb-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-4 rounded-2xl border bg-card p-5 transition-[translate,box-shadow] duration-200',
-        'sm:row-span-4 sm:mb-4 sm:grid-cols-1 sm:gap-y-5 sm:p-6 sm:hover:-translate-y-0.5 sm:hover:shadow-[var(--shadow)] sm:supports-[grid-template-rows:subgrid]:grid-rows-subgrid',
+        'mb-3 grid grid-cols-1 gap-y-4 rounded-2xl border bg-card p-5 transition-[translate,box-shadow] duration-200',
+        'sm:row-span-4 sm:mb-4 sm:gap-y-5 sm:p-6 sm:hover:-translate-y-0.5 sm:hover:shadow-[var(--shadow)] sm:supports-[grid-template-rows:subgrid]:grid-rows-subgrid',
         current ? 'border-primary ring-1 ring-primary' : 'border-border',
       )}
     >
-      {/* 手机上这一层不成盒（contents）：名字与价格同一行，描述另起一行占满宽度，不被价格挤成窄列 */}
-      <div className="contents sm:block sm:min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 self-center sm:self-auto">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h3 className="text-lg font-semibold">{title}</h3>
           {badge && <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', BADGE_TONE[badge.tone])}>{badge.text}</span>}
         </div>
-        {description && <div className="col-span-full -mt-2 text-sm text-muted-foreground sm:mt-1">{description}</div>}
+        {description && <div className="mt-1 text-sm text-muted-foreground">{description}</div>}
       </div>
 
-      <div className="col-start-2 row-start-1 self-center text-right sm:col-start-auto sm:row-start-auto sm:self-auto sm:text-left">
+      <div>
         {price ? (
           <>
-            <Price amount={price.amount} unit={price.unit} />
-            {alt && <div className="mt-0.5 text-sm text-muted-foreground sm:mt-1">{alt}</div>}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Price amount={price.amount} unit={price.unit} />
+              {save && <span className="num rounded-md bg-brand-soft px-2 py-0.5 text-label font-semibold whitespace-nowrap text-brand">{save}</span>}
+            </div>
+            {alt && <div className="mt-1 text-sm text-muted-foreground">{alt}</div>}
           </>
         ) : (
           // 没有价（后台直接给的、长期有效的）：状态顶在价格的位置上，字号小一档
-          alt && <div className="text-base font-semibold sm:text-2xl sm:leading-10">{alt}</div>
+          alt && <div className="text-xl font-semibold sm:text-2xl sm:leading-10">{alt}</div>
         )}
       </div>
 
       {/* 手机上按钮排到要点后面（先看清再点），桌面在价格下面 */}
       {hasAction && (
-        <div className="order-last col-span-full sm:order-none sm:col-span-1">
+        <div className="order-last sm:order-none">
           {action}
           {note && <p className={cn('text-xs text-muted-foreground', action ? 'mt-2 text-center' : 'sm:pt-1')}>{note}</p>}
         </div>
       )}
 
       {/* 没有按钮的卡：要点顶上来占掉按钮那一行，空白留在卡片底部 */}
-      <div className={cn('col-span-full border-t border-border pt-4 sm:col-span-1 sm:pt-5', !hasAction && 'sm:row-span-2')}>
-        <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm sm:flex-col sm:gap-y-2.5">
+      <div className={cn('border-t border-border pt-4 sm:pt-5', !hasAction && 'sm:row-span-2')}>
+        <ul className="flex flex-col gap-y-2 text-sm sm:gap-y-2.5">
           {facts.map((f) => (
-            <li key={f.key} className="flex items-start gap-1.5 sm:gap-2 [&_b]:font-semibold">
+            <li key={f.key} className="flex items-start gap-2 [&_b]:font-semibold">
               <Icon name="check" size={16} className="mt-0.5 text-brand" />
               {f.content}
             </li>
@@ -120,9 +124,9 @@ export function OfferCard({ id, title, badge, description, price, alt, action, n
  */
 function Price({ amount, unit }: { amount: string | null; unit: string }) {
   return (
-    <div className="flex items-baseline justify-end gap-1 sm:justify-start">
-      <span className="text-base font-semibold sm:text-xl">¥</span>
-      <span key={amount ?? '—'} className="num inline-block animate-enter text-2xl font-semibold tracking-tight sm:text-4xl">
+    <div className="flex items-baseline gap-1">
+      <span className="text-lg font-semibold sm:text-xl">¥</span>
+      <span key={amount ?? '—'} className="num inline-block animate-enter text-3xl font-semibold tracking-tight sm:text-4xl">
         {amount ?? '—'}
       </span>
       <span className="text-sm whitespace-nowrap text-muted-foreground">{unit}</span>
