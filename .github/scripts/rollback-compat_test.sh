@@ -53,10 +53,18 @@ check() {
   local rc=0
   rm -f builds programs started compiled
   bash "$script" v1 >log 2>&1 || rc=$?
-  [[ $rc == "$1" ]] || { cat log; exit 1; }
+  [[ $rc == "$1" ]] || { cat log; echo "预期退出 $1，实际 $rc"; exit 1; }
 }
+# PR 直接用退出码判定。命中基准必须失败，过期的登记不能挡住正常演练。
+mkdir -p panel/db
+echo 'base=v1' >panel/db/ROLLBACK-BREAKING
+ROLLBACK_COMPAT_OUT="$w/result" check 3
+grep -Fxq 'rollback-compat: registered v1' log
+grep -Fxq 'PANDORA_ROLLBACK_SWAP_FROM=' result
+echo 'base=v0' >panel/db/ROLLBACK-BREAKING
 check 1
 diff -u <(printf '%s\n' panel-old pdnd-new pdnd-old) programs
+rm panel/db/ROLLBACK-BREAKING
 export ROLLBACK_CANDIDATE_BIN="$w/old package"
 check 1
 diff -u <(printf '%s\n' panel-new pdnd-new pdnd-old) builds
