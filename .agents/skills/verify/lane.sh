@@ -27,8 +27,9 @@ heavy_re='^(panel/db/migrations/'\
 # 轻：只改说明、样式、测试与故事，不改程序行为
 light_re='(\.md$|^docs/|^\.agents/(rules|skills)/.*\.md$|\.css$|\.stories\.tsx?$|\.test\.tsx?$|_test\.go$|_test\.sh$|^panel/frontend/tests/)'
 
-heavy=() front=0 light=1
+heavy=() front=0 light=1 back=0
 for f in "${files[@]}"; do
+  [[ $f == panel/frontend/* || $f =~ $light_re ]] || back=1
   [[ $f =~ $heavy_re ]] && ! [[ $f =~ (_test\.go|_test\.sh|\.md)$ ]] && heavy+=("$f")
   [[ $f == panel/frontend/* && $f != *.md ]] && front=1
   [[ $f =~ $light_re ]] || light=0
@@ -48,6 +49,9 @@ if [[ ${#heavy[@]} -gt 0 ]]; then
   echo '关 合入前审查：整批调一次 oracle（reviewing-changes）'
   echo '关 真环境验收：面板行为变更照 verify「合入前的真环境验收」'
   echo '关 上线跟踪：照 verify「合进 dev 之后」，首次正常后满一小时再查一次'
+elif [[ $light == 0 && $back == 0 ]]; then
+  echo '关 改前改后截图：只改前端时用假后端截图对比（run-pandora skill）；改了接口调用或数据流才起真面板'
+  echo '关 上线跟踪：只核含提交的版本上线、页面起得来'
 elif [[ $light == 0 ]]; then
   echo '关 真环境验收：面板行为变更照 verify「合入前的真环境验收」；纯工具与脚本跑对应检查'
   echo '关 上线跟踪：照 verify「合进 dev 之后」'

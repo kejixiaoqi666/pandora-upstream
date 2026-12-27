@@ -13,7 +13,8 @@ check() { # 名字 期望通道 期望含有(可空) 期望不含(可空) 路径
 }
 check 说明 轻 docs-check 草稿 AGENTS.md docs/glossary.md .agents/skills/verify/SKILL.md
 check 样式 轻 草稿 审查 panel/frontend/src/styles/tokens.css
-check 前端页面 普通 草稿 审查 panel/frontend/src/customer/screens/subs/List.tsx
+check 前端页面 普通 假后端截图 真环境 panel/frontend/src/customer/screens/subs/List.tsx
+check 前后端一起 普通 真环境 假后端 panel/frontend/src/a.tsx panel/internal/module/notify/service/send.go
 check 普通后端 普通 真环境 审查 panel/internal/module/notify/service/send.go
 check 迁移 承重 oracle '' panel/db/migrations/00300_x.sql
 check 钱加样式 承重 草稿 '' panel/frontend/src/a.css panel/internal/module/ledger/service/post.go
