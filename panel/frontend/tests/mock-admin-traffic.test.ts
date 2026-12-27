@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { nodeTrafficSchema, userTrafficSchema } from '../src/admin/traffic/schemas'
+import { nodeTrafficSchema, siteTrafficSchema, userTrafficSchema } from '../src/admin/traffic/schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · 流量统计', () => {
@@ -35,6 +35,15 @@ describe('mock api · 流量统计', () => {
     const last = await nodes('period=last_month')
     const one = await nodes(`period=last_month&node_id=${last.items[0]!.node_id}`)
     expect(one.items).toEqual([last.items[0]])
+  })
+
+  it('网站排行：访问留证关着时是空的，打开后有数据', async () => {
+    const sites = async () => siteTrafficSchema.parse(await (await get('sites?period=7d')).json())
+    expect(await sites()).toMatchObject({ enabled: false, since: null, users: 0, items: [] })
+    await mockFetch(base, auth, 'POST', '/v1/switches/security.access_evidence', { enabled: true, reason: '' })
+    const on = await sites()
+    expect(on.enabled).toBe(true)
+    expect(on.items[0]!.users).toBeLessThanOrEqual(on.users)
   })
 
   it('用户排行按同一套时间段；自定义日期不对回 422 并标出是哪一头', async () => {

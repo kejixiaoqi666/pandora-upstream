@@ -43,7 +43,7 @@ const RETENTION_ITEMS: { field: string; default: number; min: number; max: numbe
   { field: 'user_traffic_daily_days', default: 90, min: 30, max: 400, tables: ['node_user_traffic_hourly'] },
   { field: 'traffic_rollup_days', default: 400, min: 90, max: 800, tables: ['node_traffic_hourly', 'subscription_usage_daily', 'chain_member_usage_hourly'] },
   { field: 'fetch_log_days', default: 31, min: 7, max: 90, tables: ['subscription_fetch_log'] },
-  { field: 'access_days', default: 90, min: 7, max: 180, tables: ['access_daily', 'access_packed_daily', 'access_relay_daily', 'access_gaps'] },
+  { field: 'access_days', default: 90, min: 7, max: 180, tables: ['access_daily', 'access_packed_daily', 'access_relay_daily', 'access_gaps', 'access_site_daily'] },
   { field: 'profile_days', default: 31, min: 7, max: 90, tables: ['node_usage_daily', 'node_alive_ips'] },
   { field: 'guard_events_days', default: 30, min: 7, max: 90, tables: ['guard_events', 'guard_probe_daily'] },
   { field: 'defense_hourly_days', default: 30, min: 30, max: 365, tables: ['node_defense_hourly'] },

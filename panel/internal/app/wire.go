@@ -531,7 +531,7 @@ func buildServices(r *runtime) (*services, error) {
 	reportSvc := reportsvc.New(reportrepo.New(r.db), txm, auditSvc, reportsvc.Deps{
 		Settings: settingsSvc, Users: identitySvc, Subscriptions: subSvc, Nodes: nodeSvc, Usage: usageSvc, Ledger: ledgerSvc,
 		Orders: orderSvc, Payments: paymentSvc, Plans: catalogSvc, Commissions: commissionSvc, Resellers: resellerSvc, Giftcards: giftcardSvc, Tickets: supportSvc,
-		Notices: notifySvc, Activity: auditSvc, Redis: reportRedis{c: r.redis}, Domains: reportDomains{st: settingsSvc, sub: subSvc}, Access: reportAccess{a: accessSvc}, GeoDBs: reportGeoDBs{geo: geo, qq: qq},
+		Notices: notifySvc, Activity: auditSvc, Redis: reportRedis{c: r.redis}, Domains: reportDomains{st: settingsSvc, sub: subSvc}, Access: reportAccess{a: accessSvc}, Sites: accessSvc, GeoDBs: reportGeoDBs{geo: geo, qq: qq},
 		Queues: reportQueues{in: inspector, rdb: r.redis}, Fallbacks: reportFallbacks{l: limiter, p: rt},
 	}, reportsvc.Options{BackupDir: cfg.Backup.Dir})
 	reportSvc.UseCache(r.redis)
@@ -579,6 +579,7 @@ func buildServices(r *runtime) (*services, error) {
 	securitySvc.UseRetention(settingsSvc)
 	subSvc.UseRetention(settingsSvc)
 	accessSvc.UseRetention(settingsSvc)
+	accessSvc.UseSite(settingsSvc)
 
 	// 装配自检：所有带 Use* 注入的 service 在这里统一检查必需端口（各自的 MissingPorts），缺了就拒绝启动
 	if err := checkPorts([]portCheck{

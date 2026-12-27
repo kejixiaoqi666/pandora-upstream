@@ -18,6 +18,8 @@ const (
 	ownerChunk = 5000
 	// userTrafficTop 是用户流量排行给出的名次数。
 	userTrafficTop = 10
+	// siteTrafficTop 是网站排行给出的名次数。
+	siteTrafficTop = 50
 	// trafficDayUnitMax 是按天画的最长区间（天），再长按月。
 	trafficDayUnitMax = 92
 )
@@ -90,7 +92,7 @@ func (s *Service) loadNodeTraffic(ctx context.Context, q TrafficQuery) (NodeTraf
 	for _, id := range ids {
 		it := byNode[id]
 		l := labels[id]
-		it.Name, it.DisplayName, it.Deleted = l.Name, l.DisplayName, l.Deleted
+		it.Name, it.DisplayName, it.CountryCode, it.Deleted = l.Name, l.DisplayName, l.CountryCode, l.Deleted
 		out.Items = append(out.Items, *it)
 	}
 	sort.Slice(out.Items, func(i, j int) bool {
@@ -192,6 +194,48 @@ func (s *Service) loadUserTraffic(ctx context.Context, q TrafficQuery) (UserTraf
 		if e, ok := emails[out.Items[i].UserID]; ok {
 			out.Items[i].EmailMasked = maskEmail(e)
 		}
+	}
+	return out, nil
+}
+
+// SiteTraffic 给一段时间里访问的订阅最多的网站。
+func (s *Service) SiteTraffic(ctx context.Context, q TrafficQuery) (SiteTraffic, error) {
+	key := fmt.Sprintf("report:v2:traffic:sites:%s:%s:%s", q.Period, q.From, q.To)
+	return cached(ctx, s, key, func(ctx context.Context) (SiteTraffic, error) {
+		return s.loadSiteTraffic(ctx, q)
+	})
+}
+
+func (s *Service) loadSiteTraffic(ctx context.Context, q TrafficQuery) (SiteTraffic, error) {
+	loc, err := s.location(ctx)
+	if err != nil {
+		return SiteTraffic{}, err
+	}
+	day, err := s.deps.Sites.OldestSiteDay(ctx)
+	if err != nil {
+		return SiteTraffic{}, err
+	}
+	var since time.Time
+	if day != "" {
+		if since, err = time.ParseInLocation(time.DateOnly, day, loc); err != nil {
+			return SiteTraffic{}, err
+		}
+	}
+	w, err := s.trafficWindow(q, loc, since, day != "")
+	if err != nil {
+		return SiteTraffic{}, err
+	}
+	enabled, err := s.deps.Sites.Enabled(ctx)
+	if err != nil {
+		return SiteTraffic{}, err
+	}
+	top, err := s.deps.Sites.TopSites(ctx, w.From, w.To, siteTrafficTop)
+	if err != nil {
+		return SiteTraffic{}, err
+	}
+	out := SiteTraffic{TrafficRange: w.TrafficRange, Enabled: enabled, Users: top.Users, Items: make([]SiteTrafficItem, 0, len(top.Items))}
+	for _, it := range top.Items {
+		out.Items = append(out.Items, SiteTrafficItem(it))
 	}
 	return out, nil
 }

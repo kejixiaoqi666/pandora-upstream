@@ -287,6 +287,7 @@ type nodeTrafficItemResponse struct {
 	NodeID      string  `json:"node_id"`
 	Name        string  `json:"name"`
 	DisplayName *string `json:"display_name"`
+	CountryCode *string `json:"country_code"` // 两位地区代码，没设为 null
 	Deleted     bool    `json:"deleted"`
 	trafficBytesResponse
 }
@@ -302,6 +303,19 @@ type userTrafficItemResponse struct {
 	EmailMasked       string `json:"email_masked"`
 	SubscriptionCount int64  `json:"subscription_count"`
 	trafficBytesResponse
+}
+
+// siteTrafficResponse 是网站排行：users 按天去重后相加，外层 users 是每天有访问记录的订阅数之和。
+type siteTrafficResponse struct {
+	trafficRangeResponse
+	Enabled bool                      `json:"enabled"`
+	Users   int64                     `json:"users"`
+	Items   []siteTrafficItemResponse `json:"items"`
+}
+
+type siteTrafficItemResponse struct {
+	Site  string `json:"site"`
+	Users int64  `json:"users"`
 }
 
 func decBytes(v int64) string { return strconv.FormatInt(v, 10) }
@@ -499,7 +513,7 @@ func nodeTrafficFrom(t service.NodeTraffic) nodeTrafficResponse {
 	items := make([]nodeTrafficItemResponse, 0, len(t.Items))
 	for _, it := range t.Items {
 		items = append(items, nodeTrafficItemResponse{
-			NodeID: it.NodeID.String(), Name: it.Name, DisplayName: it.DisplayName, Deleted: it.Deleted,
+			NodeID: it.NodeID.String(), Name: it.Name, DisplayName: it.DisplayName, CountryCode: it.CountryCode, Deleted: it.Deleted,
 			trafficBytesResponse: trafficBytesFrom(it.Upload, it.Download),
 		})
 	}
@@ -520,6 +534,14 @@ func userTrafficFrom(t service.UserTraffic) userTrafficResponse {
 	return userTrafficResponse{
 		trafficRangeResponse: trafficRangeFrom(t.TrafficRange), trafficBytesResponse: trafficBytesFrom(t.Upload, t.Download), Items: items,
 	}
+}
+
+func siteTrafficFrom(t service.SiteTraffic) siteTrafficResponse {
+	items := make([]siteTrafficItemResponse, 0, len(t.Items))
+	for _, it := range t.Items {
+		items = append(items, siteTrafficItemResponse(it))
+	}
+	return siteTrafficResponse{trafficRangeResponse: trafficRangeFrom(t.TrafficRange), Enabled: t.Enabled, Users: t.Users, Items: items}
 }
 
 func activityTimeseriesFrom(pts []service.ActivityPoint) activityTimeseriesResponse {

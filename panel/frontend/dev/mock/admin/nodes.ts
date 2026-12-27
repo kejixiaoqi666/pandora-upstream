@@ -493,9 +493,9 @@ export function certAttentionSummary(limit: number): {
 }
 
 /** 未删除且 24h 流量 > 0，按 traffic_bytes_24h 降序 */
-export function nodeTrafficRows(): Array<{ node_id: string; name: string; display_name: string | null; bytes_24h: number }> {
+export function nodeTrafficRows(): Array<{ node_id: string; name: string; display_name: string | null; country_code: string | null; bytes_24h: number }> {
   return store
     .filter((n) => !n.deleted && n.traffic_bytes_24h > 0)
     .sort((a, b) => b.traffic_bytes_24h - a.traffic_bytes_24h)
-    .map((n) => ({ node_id: n.id, name: n.name, display_name: n.display_name, bytes_24h: n.traffic_bytes_24h }))
+    .map((n) => ({ node_id: n.id, name: n.name, display_name: n.display_name, country_code: n.country_code, bytes_24h: n.traffic_bytes_24h }))
 }

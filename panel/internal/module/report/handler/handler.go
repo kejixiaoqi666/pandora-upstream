@@ -22,6 +22,7 @@ type Service interface {
 	ReverseAdjustment(ctx context.Context, id uuid.UUID, reason string) (service.Adjustment, error)
 	NodeTraffic(ctx context.Context, q service.TrafficQuery) (service.NodeTraffic, error)
 	UserTraffic(ctx context.Context, q service.TrafficQuery) (service.UserTraffic, error)
+	SiteTraffic(ctx context.Context, q service.TrafficQuery) (service.SiteTraffic, error)
 	NotificationBacklog(ctx context.Context) (service.NotificationBacklog, error)
 	Tasks(ctx context.Context) (service.Tasks, error)
 	AckIntegrity(ctx context.Context, code string) error
@@ -63,6 +64,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/revenue/adjustments/:id/reverse", k.RequireAuth, k.Idempotency(ReverseAdjustmentScope), h.reverseAdjustment)
 	v1.GET("/dashboard/traffic/nodes", k.RequireAuth, h.nodeTraffic)
 	v1.GET("/dashboard/traffic/users", k.RequireAuth, h.userTraffic)
+	v1.GET("/dashboard/traffic/sites", k.RequireAuth, h.siteTraffic)
 	v1.GET("/dashboard/backlog/notifications", k.RequireAuth, h.notificationBacklog)
 	v1.GET("/dashboard/tasks", k.RequireAuth, h.tasks)
 	// 数据巡检「已确认」：确认 / 取消确认一项；本身幂等（重复确认不重写），不挂幂等中间件
@@ -202,6 +204,20 @@ func (h *Handler) userTraffic(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, userTrafficFrom(t))
+}
+
+func (h *Handler) siteTraffic(c *gin.Context) {
+	q, err := bindTrafficQuery(c)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	t, err := h.svc.SiteTraffic(c.Request.Context(), q)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, siteTrafficFrom(t))
 }
 
 func (h *Handler) notificationBacklog(c *gin.Context) {

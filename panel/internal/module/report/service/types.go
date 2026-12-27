@@ -133,6 +133,7 @@ type NodeTrafficItem struct {
 	NodeID           uuid.UUID
 	Name             string
 	DisplayName      *string
+	CountryCode      *string // 两位地区代码，没设为 nil
 	Deleted          bool
 	Upload, Download int64
 }
@@ -160,6 +161,21 @@ type UserTraffic struct {
 	TrafficRange
 	Upload, Download int64
 	Items            []UserTrafficItem
+}
+
+// SiteTraffic 是网站排行（前 siteTrafficTop 个），数据来自访问留证，只有订阅数、没有字节。
+// Users 按天去重后相加：一份订阅一天去过同一个网站算一次；外层的 Users 是每天有访问记录的订阅数之和。
+type SiteTraffic struct {
+	TrafficRange
+	Enabled bool // 访问留证开关此刻开没开
+	Users   int64
+	Items   []SiteTrafficItem
+}
+
+// SiteTrafficItem 是一个网站（可注册域名）。
+type SiteTrafficItem struct {
+	Site  string
+	Users int64
 }
 
 // ---------------------------------------------------------------------------

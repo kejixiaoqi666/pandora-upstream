@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useApi } from '../../shell/runtime'
 import type { TrafficPeriod } from './model'
-import { nodeTrafficSchema, userTrafficSchema } from './schemas'
+import { nodeTrafficSchema, siteTrafficSchema, userTrafficSchema } from './schemas'
 
 const REFRESH = 5 * 60_000
 
@@ -22,6 +22,17 @@ export function useUserTraffic(period: TrafficPeriod, enabled: boolean) {
   return useQuery({
     queryKey: ['admin', 'traffic', 'users', period],
     queryFn: ({ signal }) => api.get('v1/dashboard/traffic/users', userTrafficSchema, { signal, query: { ...period } }),
+    enabled,
+    refetchInterval: REFRESH,
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useSiteTraffic(period: TrafficPeriod, enabled: boolean) {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['admin', 'traffic', 'sites', period],
+    queryFn: ({ signal }) => api.get('v1/dashboard/traffic/sites', siteTrafficSchema, { signal, query: { ...period } }),
     enabled,
     refetchInterval: REFRESH,
     placeholderData: keepPreviousData,

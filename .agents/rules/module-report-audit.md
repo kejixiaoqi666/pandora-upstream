@@ -11,7 +11,7 @@ globs:
 - `panel/internal/module/report/service/service.go` 包注释：`report` 只拥有 `revenue_report_adjustments`、`activity_daily`、`integrity_checks`；看板其余数字一律经 `Deps` 里各属主 `service` 的聚合读，**不读别人的表**。
 - 切日、营收按日、行为趋势一律用 `Service.location` → `settings` 的 `site.timezone`（`time.LoadLocation`）；解析失败回 500，**不悄悄退回 UTC**（`service.go` 的 `location`）。
 - 站点时区写入校验在 `panel/internal/module/settings/service/site.go` 的 `validTimezone`：拒空串、`Local`、无法 `LoadLocation` 的名字。
-- 流量统计（`service/traffic.go`，`GET v1/dashboard/traffic/{nodes,users}`）：只收 `period`（today / 7d / month / last_month / all / custom，缺省 month；custom 带 `from`、`to` 两个日期，首尾都含），节点那条另收 `node_id`。按站点时区切天。节点流量经 usage 的 `NodeTrafficBuckets` 一条 SQL 取（节点 × 桶），合计、走势、每节点三处从同一份结果加出来，互相对得上；名字经 node 的 `NodeLabels` 补（含已删除的，带 `deleted`）。用户排行经 `TrafficBySubscription`。都是实际字节，不乘倍率，不解析原始上报。
+- 流量统计（`service/traffic.go`，`GET v1/dashboard/traffic/{nodes,users,sites}`）：只收 `period`（today / 7d / month / last_month / all / custom，缺省 month；custom 带 `from`、`to` 两个日期，首尾都含），节点那条另收 `node_id`。按站点时区切天。节点流量经 usage 的 `NodeTrafficBuckets` 一条 SQL 取（节点 × 桶），合计、走势、每节点三处从同一份结果加出来，互相对得上；名字与地区代码经 node 的 `NodeLabels` 补（含已删除的，带 `deleted`）；地区是节点现在的地区，改了历史流量跟着走。用户排行经 `TrafficBySubscription`。网站排行经 access 的 `TopSites`（前 50，只有人次，见 `module-access.md`「网站汇总」），带访问留证开关状态 `enabled`。都是实际字节，不乘倍率，不解析原始上报。
   - `since` 是还留着数据的最早一天（节点流量缺省留 400 天、用户明细 90 天，跟后台「数据保留」走）：「累计」只到这一天，走势也从这一天起，没有记录的日子不画成 0。
   - 用户明细超过「按小时」天数后并进北京零点那一行，站点时区不是东八区时，这部分的边界那天会差几个小时。
 

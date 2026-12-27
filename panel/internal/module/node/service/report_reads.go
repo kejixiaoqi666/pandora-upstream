@@ -154,10 +154,11 @@ func (s *Service) ConfigLaggingCount(ctx context.Context) (int64, error) {
 type NodeLabel struct {
 	Name        string
 	DisplayName *string
-	Deleted     bool // 节点已删除：历史流量还在，详情页打不开
+	CountryCode *string // 两位地区代码，没设为 nil
+	Deleted     bool    // 节点已删除：历史流量还在，详情页打不开
 }
 
-// NodeLabels 批量取节点的名称与展示名，含已删除的节点；不存在的 id 不在结果里（一条 SQL）。给只有节点 id 的用量聚合补名字。
+// NodeLabels 批量取节点的名称、展示名与地区，含已删除的节点；不存在的 id 不在结果里（一条 SQL）。给只有节点 id 的用量聚合补名字。
 func (s *Service) NodeLabels(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]NodeLabel, error) {
 	rows, err := s.repo.NodeLabels(ctx, ids)
 	if err != nil {
@@ -165,7 +166,7 @@ func (s *Service) NodeLabels(ctx context.Context, ids []uuid.UUID) (map[uuid.UUI
 	}
 	out := make(map[uuid.UUID]NodeLabel, len(rows))
 	for _, r := range rows {
-		out[r.ID] = NodeLabel{Name: r.Name, DisplayName: r.DisplayName, Deleted: r.Deleted}
+		out[r.ID] = NodeLabel{Name: r.Name, DisplayName: r.DisplayName, CountryCode: r.CountryCode, Deleted: r.Deleted}
 	}
 	return out, nil
 }

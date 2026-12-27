@@ -174,7 +174,7 @@ func TestShapeReverseAdjustmentResponse(t *testing.T) {
 }
 
 func TestShapeTrafficNodes(t *testing.T) {
-	dn := "显示名"
+	dn, hk := "显示名", "HK"
 	id := uuid.New()
 	f := &fakeSvc{nodeTraffic: service.NodeTraffic{
 		TrafficRange: service.TrafficRange{Period: "custom", From: "2026-03-01", To: "2026-03-02", Since: "2026-02-01"},
@@ -182,7 +182,7 @@ func TestShapeTrafficNodes(t *testing.T) {
 		Points: []service.TrafficPoint{{At: "2026-03-01", Upload: 1, Download: 2}},
 		Items: []service.NodeTrafficItem{
 			{NodeID: id, Name: "n1", Upload: 10, Download: 20},
-			{NodeID: uuid.New(), Name: "n2", DisplayName: &dn, Deleted: true},
+			{NodeID: uuid.New(), Name: "n2", DisplayName: &dn, CountryCode: &hk, Deleted: true},
 		},
 	}}
 	w := do(newAdminEngine(f, nil, nil), http.MethodGet, "/v1/dashboard/traffic/nodes?period=custom&from=2026-03-01&to=2026-03-02&node_id="+id.String(), "")
@@ -201,7 +201,10 @@ func TestShapeTrafficNodes(t *testing.T) {
 	point := root["points"].([]any)[0].(map[string]any)
 	wantKeys(t, "point", point, "at", "upload_bytes", "download_bytes", "total_bytes")
 	item0 := root["items"].([]any)[0].(map[string]any)
-	wantKeys(t, "node item", item0, "node_id", "name", "display_name", "deleted", "upload_bytes", "download_bytes", "total_bytes")
+	wantKeys(t, "node item", item0, "node_id", "name", "display_name", "country_code", "deleted", "upload_bytes", "download_bytes", "total_bytes")
+	if item0["country_code"] != nil || root["items"].([]any)[1].(map[string]any)["country_code"] != "HK" {
+		t.Fatalf("地区 %v", root["items"])
+	}
 	if item0["display_name"] != nil || item0["total_bytes"] != "30" || root["items"].([]any)[1].(map[string]any)["deleted"] != true {
 		t.Fatalf("items %v", root["items"])
 	}
@@ -233,6 +236,21 @@ func TestShapeTrafficUsers(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &root)
 	wantKeys(t, "user traffic", root, "period", "from", "to", "since", "upload_bytes", "download_bytes", "total_bytes", "items")
 	wantKeys(t, "user item", root["items"].([]any)[0].(map[string]any), "user_id", "email_masked", "subscription_count", "upload_bytes", "download_bytes", "total_bytes")
+}
+
+func TestShapeTrafficSites(t *testing.T) {
+	f := &fakeSvc{siteTraffic: service.SiteTraffic{
+		TrafficRange: service.TrafficRange{Period: "7d", From: "2026-03-04", To: "2026-03-10"},
+		Enabled:      true, Users: 9, Items: []service.SiteTrafficItem{{Site: "example.com", Users: 7}},
+	}}
+	w := do(newAdminEngine(f, nil, nil), http.MethodGet, "/v1/dashboard/traffic/sites?period=7d", "")
+	if w.Code != http.StatusOK || f.lastTraffic.Period != "7d" {
+		t.Fatalf("status %d，查询 %+v", w.Code, f.lastTraffic)
+	}
+	var root map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &root)
+	wantKeys(t, "site traffic", root, "period", "from", "to", "since", "enabled", "users", "items")
+	wantKeys(t, "site item", root["items"].([]any)[0].(map[string]any), "site", "users")
 }
 
 func TestShapeBacklog(t *testing.T) {

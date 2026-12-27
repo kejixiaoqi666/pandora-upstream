@@ -33,7 +33,7 @@ import { traceAccountsResponse, traceIPsResponse, traceSubscribersResponse } fro
 import { deliveriesResponse, hooksResponse, mailSettingsSchema, retentionSchema, tableSizesSchema, telegramExtrasSchema, telegramSettingsSchema, templatesResponse as mailTemplatesResponse } from '../../src/admin/screens/system/schemas'
 import { macrosSchema, queueSchema, ticketDetailSchema } from '../../src/admin/screens/tickets/queries'
 import { devicesSchema, planOptionsSchema, profileSchema, userDetailSchema, userGroupsSchema, usersSchema } from '../../src/admin/screens/users/queries'
-import { nodeTrafficSchema, userTrafficSchema } from '../../src/admin/traffic/schemas'
+import { nodeTrafficSchema, siteTrafficSchema, userTrafficSchema } from '../../src/admin/traffic/schemas'
 import { rawGet, runTable, state, type Row } from './harness'
 
 const s = state.seed
@@ -55,6 +55,7 @@ const rows: Row[] = [
   { at: 'dash/queries.ts', path: 'v1/revenue/timeseries', query: { days: 30 }, schema: revenueSchema },
   { at: 'traffic/schemas.ts', seed: 'nodesim 经会话上报流量', path: 'v1/dashboard/traffic/nodes', query: { period: 'today' }, schema: nodeTrafficSchema },
   { at: 'traffic/schemas.ts', seed: 'nodesim 经会话上报流量', path: 'v1/dashboard/traffic/users', query: { period: 'today' }, schema: userTrafficSchema },
+  { at: 'traffic/schemas.ts', seed: '访问留证缺省关，只核对空形状', path: 'v1/dashboard/traffic/sites', query: { period: 'today' }, schema: siteTrafficSchema },
   { at: 'dash/queries.ts', path: 'v1/system/status', schema: systemStatusSchema },
   { at: 'dash/queries.ts', path: 'v1/system/diagnostics', schema: diagnosticsSchema },
   { at: 'setup/queries.ts', path: 'v1/dashboard/setup', schema: setupSchema },

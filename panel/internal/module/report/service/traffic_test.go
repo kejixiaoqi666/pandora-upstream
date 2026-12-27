@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	accesssvc "github.com/aegispanel/aegis/internal/module/access/service"
 	nodesvc "github.com/aegispanel/aegis/internal/module/node/service"
 	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -95,7 +96,7 @@ func TestNodeTrafficDSTDay(t *testing.T) {
 func TestNodeTrafficSumsAndRanks(t *testing.T) {
 	e := newTestEnv()
 	small, big, gone := uuid.New(), uuid.New(), uuid.New()
-	shown := "东京 01"
+	shown, jp := "东京 01", "JP"
 	day := func(d int) time.Time { return time.Date(2026, 3, d, 0, 0, 0, 0, time.UTC) } // 库里给的是不带时区的当地日期
 	e.ports.nodeSince = time.Date(2025, 1, 5, 0, 0, 0, 0, time.UTC)
 	e.ports.nodeTraffic = []usagesvc.NodeTrafficBucket{
@@ -105,7 +106,7 @@ func TestNodeTrafficSumsAndRanks(t *testing.T) {
 		{NodeID: gone, At: day(9), Upload: 7, Download: 70},
 	}
 	e.ports.nodeLabels = map[uuid.UUID]nodesvc.NodeLabel{
-		small: {Name: "s"}, big: {Name: "b", DisplayName: &shown}, gone: {Name: "g", Deleted: true},
+		small: {Name: "s"}, big: {Name: "b", DisplayName: &shown, CountryCode: &jp}, gone: {Name: "g", Deleted: true},
 	}
 	out, err := e.svc.NodeTraffic(context.Background(), TrafficQuery{NodeID: &big})
 	if err != nil {
@@ -129,7 +130,7 @@ func TestNodeTrafficSumsAndRanks(t *testing.T) {
 	if len(out.Items) != 3 || out.Items[0].NodeID != big || out.Items[1].NodeID != gone || out.Items[2].NodeID != small {
 		t.Fatalf("排序 %+v", out.Items)
 	}
-	if out.Items[0].Upload != 110 || out.Items[0].Download != 220 || *out.Items[0].DisplayName != shown || !out.Items[1].Deleted {
+	if out.Items[0].Upload != 110 || out.Items[0].Download != 220 || *out.Items[0].DisplayName != shown || out.Items[0].CountryCode != &jp || !out.Items[1].Deleted {
 		t.Fatalf("条目 %+v", out.Items)
 	}
 }
@@ -237,5 +238,26 @@ func TestMaskEmail(t *testing.T) {
 		if got := maskEmail(tc.in); got != tc.want {
 			t.Fatalf("%q -> %q want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+// 网站排行：时间段按站点时区换成日期交给 access；还没有数据时没有「最早一天」，开关状态照实带出。
+func TestSiteTraffic(t *testing.T) {
+	e := newTestEnv()
+	e.ports.sitesOn, e.ports.siteSince = true, "2026-03-05"
+	e.ports.sites = accesssvc.SiteVisits{Users: 9, Items: []accesssvc.SiteVisit{{Site: "example.com", Users: 7}}}
+	out, err := e.svc.SiteTraffic(context.Background(), TrafficQuery{Period: "last_month"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ports.siteRange != [2]string{"2026-02-01", "2026-02-28"} || out.From != "2026-02-01" || out.To != "2026-02-28" || out.Since != "2026-03-05" {
+		t.Fatalf("区间 %v，%+v", e.ports.siteRange, out.TrafficRange)
+	}
+	if !out.Enabled || out.Users != 9 || len(out.Items) != 1 || out.Items[0] != (SiteTrafficItem{Site: "example.com", Users: 7}) {
+		t.Fatalf("%+v", out)
+	}
+	out, err = newTestEnv().svc.SiteTraffic(context.Background(), TrafficQuery{Period: "all"})
+	if err != nil || out.Enabled || out.Since != "" || out.Items == nil {
+		t.Fatalf("空数据 %+v %v", out, err)
 	}
 }

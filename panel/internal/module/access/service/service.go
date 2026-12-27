@@ -102,6 +102,8 @@ type Service struct {
 	switches SwitchReader
 	// 后台「数据保留」设置（retention.go 的 UseRetention）；没接上（单测）按缺省值
 	retention settingssvc.RetentionSource
+	// 站点时区（sites.go）：网站汇总按它切天
+	site SiteReader
 }
 
 // New 构造 Service。

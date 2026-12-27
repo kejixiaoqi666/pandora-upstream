@@ -36,16 +36,17 @@ type NodeLabelRow struct {
 	ID          uuid.UUID `gorm:"column:id"`
 	Name        string    `gorm:"column:name"`
 	DisplayName *string   `gorm:"column:display_name"`
+	CountryCode *string   `gorm:"column:country_code"`
 	Deleted     bool      `gorm:"column:deleted"`
 }
 
-// NodeLabels 批量取节点的名称与展示名，含已删除的节点（usage 的流量与用量聚合只有节点 id，名字在这里补）。一条 SQL。
+// NodeLabels 批量取节点的名称、展示名与地区，含已删除的节点（usage 的流量与用量聚合只有节点 id，名字在这里补）。一条 SQL。
 func (r *Repo) NodeLabels(ctx context.Context, ids []uuid.UUID) ([]NodeLabelRow, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
 	var rows []NodeLabelRow
-	err := r.d.Conn(ctx).Raw(`SELECT id, name, display_name, deleted_at IS NOT NULL AS deleted FROM nodes WHERE id IN ?`, ids).Scan(&rows).Error
+	err := r.d.Conn(ctx).Raw(`SELECT id, name, display_name, country_code, deleted_at IS NOT NULL AS deleted FROM nodes WHERE id IN ?`, ids).Scan(&rows).Error
 	return rows, err
 }
 

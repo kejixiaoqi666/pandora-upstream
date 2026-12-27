@@ -41,6 +41,8 @@ func (f *fakeSvc) PackOld(context.Context, time.Time) (service.PackResult, error
 	return service.PackResult{}, nil
 }
 
+func (f *fakeSvc) RefreshSites(context.Context, time.Time) error { return nil }
+
 func (f *fakeSvc) EvaluateHealth(context.Context) (service.HealthResult, error) {
 	return service.HealthResult{}, nil
 }

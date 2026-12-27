@@ -45,6 +45,7 @@ type fakeSvc struct {
 
 	nodeTraffic service.NodeTraffic
 	userTraffic service.UserTraffic
+	siteTraffic service.SiteTraffic
 	trafficErr  error
 	lastTraffic service.TrafficQuery
 
@@ -92,6 +93,11 @@ func (f *fakeSvc) ReverseAdjustment(_ context.Context, id uuid.UUID, reason stri
 func (f *fakeSvc) NodeTraffic(_ context.Context, q service.TrafficQuery) (service.NodeTraffic, error) {
 	f.lastTraffic = q
 	return f.nodeTraffic, f.trafficErr
+}
+
+func (f *fakeSvc) SiteTraffic(_ context.Context, q service.TrafficQuery) (service.SiteTraffic, error) {
+	f.lastTraffic = q
+	return f.siteTraffic, f.trafficErr
 }
 
 func (f *fakeSvc) UserTraffic(_ context.Context, q service.TrafficQuery) (service.UserTraffic, error) {
@@ -359,6 +365,7 @@ func TestRoutesRegistered(t *testing.T) {
 		"GET /v1/dashboard/sources",
 		"GET /v1/dashboard/tasks",
 		"GET /v1/dashboard/traffic/nodes",
+		"GET /v1/dashboard/traffic/sites",
 		"GET /v1/dashboard/traffic/users",
 		"GET /v1/overview",
 		"GET /v1/revenue/adjustments",

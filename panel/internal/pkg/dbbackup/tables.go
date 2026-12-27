@@ -15,6 +15,7 @@ var TelemetryTables = []string{
 	"access_origins",
 	"access_packed_daily",
 	"access_relay_daily",
+	"access_site_daily",
 	"access_windows",
 	// 分流规则审计的上报去重与命中日汇总（00178；审计名登记 audit_names 是人工维护的配置、node_routes 有外键指向它，归核心）
 	"audit_daily",

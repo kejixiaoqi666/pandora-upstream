@@ -119,6 +119,9 @@ export const adminWritesEnabled = () => switches.find((s) => s.code === 'admin.w
 /** 防御总览的 ip_intel_fetch_paused 读它：降级开关「下载外部 IP 情报」关着（enabled=false）时为真 */
 export const ipIntelFetchPaused = () => !(switches.find((s) => s.code === 'security.ip_intel_fetch')?.enabled ?? true)
 
+/** 仪表盘网站排行读它：访问留证开没开 */
+export const accessEvidenceEnabled = () => switches.find((s) => s.code === 'security.access_evidence')?.enabled ?? false
+
 /** 切换成功后通知外壳，外壳向后台所有 SSE 连接推 switches.changed { code, enabled }（只发管理端，与 Go 一致） */
 const switchListeners = new Set<(payload: { code: string; enabled: boolean }) => void>()
 

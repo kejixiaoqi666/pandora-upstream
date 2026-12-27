@@ -41,8 +41,8 @@ var RetentionItems = []RetentionItem{
 	{"retention.traffic_rollup_days", "traffic_rollup_days", 400, 90, 800, []string{"node_traffic_hourly", "subscription_usage_daily", "chain_member_usage_hourly"}},
 	// 订阅拉取日志
 	{"retention.fetch_log_days", "fetch_log_days", 31, 7, 90, []string{"subscription_fetch_log"}},
-	// 访问留证明细（逐行、打包、中转、缺口）
-	{"retention.access_days", "access_days", 90, 7, 180, []string{"access_daily", "access_packed_daily", "access_relay_daily", "access_gaps"}},
+	// 访问留证明细（逐行、打包、中转、缺口、网站汇总）
+	{"retention.access_days", "access_days", 90, 7, 180, []string{"access_daily", "access_packed_daily", "access_relay_daily", "access_gaps", "access_site_daily"}},
 	// 设备与来源画像、在线来源
 	{"retention.profile_days", "profile_days", 31, 7, 90, []string{"node_usage_daily", "node_alive_ips"}},
 	// 风控事件（拦截、探测）

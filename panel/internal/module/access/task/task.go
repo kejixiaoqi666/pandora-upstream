@@ -21,6 +21,9 @@ const TypeHealth = "access:health"
 // TypePack 是旧日打包任务类型：把早于热窗口的 access_daily 逐行数据打包进 access_packed_daily（无损，见 service/pack.go）。
 const TypePack = "access:pack"
 
+// TypeSites 是网站汇总任务类型：从逐行留证重算今天与昨天各网站的访问订阅数（service/sites.go）。
+const TypeSites = "access:sites"
+
 // TypeRetention 是访问留证保留期清理任务类型。
 const TypeRetention = "retention:access"
 
@@ -34,6 +37,8 @@ type Service interface {
 	PurgeRetention(ctx context.Context, table string, now time.Time, batch int) (int64, error)
 	// PackOld：旧日逐行数据打包（可被打断、可重跑）
 	PackOld(ctx context.Context, now time.Time) (service.PackResult, error)
+	// RefreshSites：重算今天与昨天的网站汇总（整份替换，可重跑）
+	RefreshSites(ctx context.Context, now time.Time) error
 	// EvaluateHealth：评估记录器健康并经 notify 排给管理员群组；同一次事件只发一次。
 	EvaluateHealth(ctx context.Context) (service.HealthResult, error)
 }
@@ -54,9 +59,10 @@ func (m *Module) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(TypeRetention, m.retention)
 	mux.HandleFunc(TypeHealth, m.health)
 	mux.HandleFunc(TypePack, m.pack)
+	mux.HandleFunc(TypeSites, m.sites)
 }
 
-// Periodic 声明访问留证保留期清理（每天凌晨）与记录器健康评估（每 10 分钟；告警自带去重键，重复评估不重发）。
+// Periodic 声明访问留证保留期清理与旧日打包（每天凌晨）、网站汇总（每半小时）与记录器健康评估（每 10 分钟；告警自带去重键，重复评估不重发）。
 func (m *Module) Periodic() []jobs.Periodic {
 	return []jobs.Periodic{
 		{
@@ -81,6 +87,16 @@ func (m *Module) Periodic() []jobs.Periodic {
 			},
 		},
 		{
+			Cronspec: "13,43 * * * *",
+			Type:     TypeSites,
+			Opts: []asynq.Option{
+				asynq.Queue("low"),
+				asynq.MaxRetry(0),
+				asynq.Timeout(10 * time.Minute),
+				asynq.Unique(29 * time.Minute),
+			},
+		},
+		{
 			Cronspec: "@every 10m",
 			Type:     TypeHealth,
 			Opts: []asynq.Option{
@@ -91,6 +107,14 @@ func (m *Module) Periodic() []jobs.Periodic {
 			},
 		},
 	}
+}
+
+// sites 重算一轮网站汇总；出错包装返回（MaxRetry 0，下一轮再来）。
+func (m *Module) sites(ctx context.Context, _ *asynq.Task) error {
+	if err := m.svc.RefreshSites(ctx, m.now()); err != nil {
+		return fmt.Errorf("访问留证%w", err)
+	}
+	return nil
 }
 
 // health 评估一轮记录器健康；有告警成立时记一条信息日志，出错包装返回（MaxRetry 0，下一轮再来）。

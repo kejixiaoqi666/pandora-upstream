@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	accesssvc "github.com/aegispanel/aegis/internal/module/access/service"
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	commissionsvc "github.com/aegispanel/aegis/internal/module/commission/service"
 	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
@@ -246,7 +247,11 @@ type fakePorts struct {
 	nodeTraffic   []usagesvc.NodeTrafficBucket
 	nodeSince     time.Time // 零值表示没有数据
 	userSince     time.Time
-	trafficUnit   string // NodeTrafficBuckets 收到的单位
+	sitesOn       bool
+	siteSince     string // 空表示没有数据
+	sites         accesssvc.SiteVisits
+	siteRange     [2]string // TopSites 收到的起止日期
+	trafficUnit   string    // NodeTrafficBuckets 收到的单位
 	trafficNode   *uuid.UUID
 	subTraffic    []usagesvc.SubscriptionTraffic
 	trafficCalls  [][2]time.Time // NodeTrafficBuckets / TrafficBySubscription 收到的 [from, to)
@@ -412,6 +417,17 @@ func (f *fakePorts) NodeLabels(context.Context, []uuid.UUID) (map[uuid.UUID]node
 	return f.nodeLabels, f.err("NodeLabels")
 }
 
+func (f *fakePorts) Enabled(context.Context) (bool, error) { return f.sitesOn, f.err("Enabled") }
+
+func (f *fakePorts) OldestSiteDay(context.Context) (string, error) {
+	return f.siteSince, f.err("OldestSiteDay")
+}
+
+func (f *fakePorts) TopSites(_ context.Context, from, to string, _ int) (accesssvc.SiteVisits, error) {
+	f.siteRange = [2]string{from, to}
+	return f.sites, f.err("TopSites")
+}
+
 func (f *fakePorts) NodeTrafficBuckets(_ context.Context, from, to time.Time, unit, _ string, nodeID *uuid.UUID) ([]usagesvc.NodeTrafficBucket, error) {
 	f.trafficCalls = append(f.trafficCalls, [2]time.Time{from, to})
 	f.trafficUnit, f.trafficNode = unit, nodeID
@@ -511,7 +527,7 @@ func newTestEnv() *testEnv {
 	tx := &fakeTx{}
 	rd := &fakeRedis{}
 	deps := Deps{
-		Settings: p, Users: p, Subscriptions: p, Nodes: p, Usage: p, Ledger: p, Orders: p, Payments: p, Plans: p,
+		Settings: p, Users: p, Subscriptions: p, Nodes: p, Usage: p, Sites: p, Ledger: p, Orders: p, Payments: p, Plans: p,
 		Commissions: p, Resellers: p, Giftcards: p, Tickets: p, Notices: p, Activity: p, Redis: rd,
 	}
 	svc := newService(st, tx, au, deps, Options{})

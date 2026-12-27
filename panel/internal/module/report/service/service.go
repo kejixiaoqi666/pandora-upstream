@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	accesssvc "github.com/aegispanel/aegis/internal/module/access/service"
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	commissionsvc "github.com/aegispanel/aegis/internal/module/commission/service"
@@ -157,6 +158,13 @@ type Usage interface {
 	OldestUserTraffic(ctx context.Context) (time.Time, bool, error)
 }
 
+// Sites 是 access 的网站汇总读（访问留证按天汇总，不带账号）；*accesssvc.Service 直接满足。
+type Sites interface {
+	Enabled(ctx context.Context) (bool, error)
+	OldestSiteDay(ctx context.Context) (string, error)
+	TopSites(ctx context.Context, from, to string, limit int) (accesssvc.SiteVisits, error)
+}
+
 // Ledger 是 ledger 的聚合读；*ledgersvc.Service 直接满足。
 type Ledger interface {
 	RevenueByDay(ctx context.Context, from, to time.Time) ([]ledgersvc.RevenueDay, error)
@@ -265,6 +273,7 @@ type Deps struct {
 	Subscriptions Subscriptions
 	Nodes         Nodes
 	Usage         Usage
+	Sites         Sites
 	Ledger        Ledger
 	Orders        Orders
 	Payments      Payments
@@ -340,6 +349,7 @@ func (s *Service) MissingPorts() []string {
 		{"Subscriptions", d.Subscriptions != nil},
 		{"Nodes", d.Nodes != nil},
 		{"Usage", d.Usage != nil},
+		{"Sites", d.Sites != nil},
 		{"Ledger", d.Ledger != nil},
 		{"Orders", d.Orders != nil},
 		{"Payments", d.Payments != nil},

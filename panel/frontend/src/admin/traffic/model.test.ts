@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barPct, byteAxis, chartView, monthFigures, periodFromQuery, periodToQuery, rangeText, sharePct, sinceNote, withDay } from './model'
+import { barPct, byteAxis, chartView, monthFigures, periodFromQuery, periodToQuery, rangeText, regionTraffic, sharePct, sinceNote, withDay } from './model'
 import { nodeTrafficSchema, type NodeTraffic } from './schemas'
 
 const GiB = 1024 ** 3
@@ -101,4 +101,15 @@ describe('排行', () => {
 it('字节是数字而不是十进制字符串时不收', () => {
   expect(nodeTrafficSchema.safeParse(traffic()).success).toBe(true)
   expect(nodeTrafficSchema.safeParse({ ...traffic(), total_bytes: 30 }).success).toBe(false)
+})
+
+it('按地区合并节点流量：从大到小，没设地区的垫底，合计不丢精度', () => {
+  const node = (country_code: string | null, total: string) => ({
+    node_id: total, name: 'n', display_name: null, country_code, deleted: false, upload_bytes: '0', download_bytes: total, total_bytes: total,
+  })
+  expect(regionTraffic([node('JP', '5'), node(null, '99'), node('HK', '9007199254740993'), node('JP', '7'), node('HK', '1')])).toEqual([
+    { code: 'HK', nodes: 2, total: 9007199254740994n },
+    { code: 'JP', nodes: 2, total: 12n },
+    { code: null, nodes: 1, total: 99n },
+  ])
 })

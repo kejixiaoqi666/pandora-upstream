@@ -136,3 +136,20 @@ export function monthFigures(all: NodeTraffic): { month: string; last: string | 
 export function sinceText(all: Pick<NodeTraffic, 'since' | 'to'>): string | null {
   return all.since === null ? null : `${dayText(all.since, all.to.slice(0, 4))}起`
 }
+
+export interface RegionTraffic {
+  /** 两位地区代码；没设地区的节点归在 null */
+  code: string | null
+  nodes: number
+  total: bigint
+}
+
+/** 按节点所在地区合并，流量从大到小；没设地区的排最后 */
+export function regionTraffic(items: NodeTraffic['items']): RegionTraffic[] {
+  const by = new Map<string | null, RegionTraffic>()
+  for (const n of items) {
+    const row = by.get(n.country_code) ?? { code: n.country_code, nodes: 0, total: 0n }
+    by.set(n.country_code, { ...row, nodes: row.nodes + 1, total: row.total + BigInt(n.total_bytes) })
+  }
+  return [...by.values()].sort((a, b) => Number(a.code === null) - Number(b.code === null) || (a.total === b.total ? 0 : a.total > b.total ? -1 : 1))
+}

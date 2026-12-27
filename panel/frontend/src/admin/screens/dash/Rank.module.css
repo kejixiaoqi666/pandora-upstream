@@ -1,4 +1,4 @@
-/* 仪表盘的条形排行：「流量」的节点与用户排行、「收入构成」的套餐 */
+/* 仪表盘的条形排行：「流量」的节点、地区、用户与网站排行、「收入构成」的套餐 */
 
 /* 表头行（样稿 .lh.rk-g，34 高、12px --text-3、下边线） */
 .headerRow {
@@ -52,6 +52,15 @@
 
 .rankItem:last-child .rowLink {
   border-bottom: 0;
+}
+
+/* 没有去处的行（已删除的节点、网站） */
+div.rowLink {
+  cursor: default;
+}
+
+div.rowLink:hover {
+  background: none;
 }
 
 /* 名字格（样稿 .bn：相对定位、28 高、左缩 -8px、内边距 0 8px） */
