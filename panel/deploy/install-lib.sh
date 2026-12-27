@@ -1032,13 +1032,22 @@ pandora_start_services() {
 
 # 两个 readyz（用户端 9000、后台 9001）都 200 且 worker 在跑才算健康；最多约一分钟。
 pandora_services_healthy() {
-  local _ code
+  local _ stamp=''
+  if [[ ${PANDORA_READY_STAMP:-} =~ ^ready\.[a-zA-Z0-9]{8}$ ]]; then
+    stamp="$SB/var/lib/pandora-upgrade/$PANDORA_READY_STAMP"
+  fi
   for _ in $(seq 1 30); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:9000/readyz 2>/dev/null)"
-    [ "$code" = 200 ] || { sleep 2; continue; }
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:9001/readyz 2>/dev/null)"
-    [ "$code" = 200 ] || { sleep 2; continue; }
-    systemctl is-active --quiet pandora-worker && return 0
+    ADMIN_READYZ=未探测
+    PUBLIC_READYZ="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:9000/readyz 2>/dev/null)"
+    [ "$PUBLIC_READYZ" = 200 ] || { sleep 2; continue; }
+    # 先告诉 upgrade.sh 可能有写入，不能等管理接口和 worker。写失败用退出码 75 通知外层不退库。
+    if [[ -n $stamp && ! -s $stamp ]]; then printf 'served\n' >"$stamp" || exit 75; fi
+    ADMIN_READYZ="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:9001/readyz 2>/dev/null)"
+    [ "$ADMIN_READYZ" = 200 ] || { sleep 2; continue; }
+    if systemctl is-active --quiet pandora-worker; then
+      if [[ -n $stamp ]]; then date +%s >"$stamp" || exit 75; fi
+      return 0
+    fi
     sleep 2
   done
   return 1

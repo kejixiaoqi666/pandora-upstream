@@ -154,6 +154,7 @@ kv_write() {
 # 写完让 healthcheck 马上发一次心跳（带 upgrade=<单元>,<版本>,<结局>），不等 10 分钟
 RESULT_DONE=""
 FIRST_READY=""
+INSTALL_STAMP=""
 result_write() {
   [ -z "$RESULT_DONE" ] && [ -d "$STATE_DIR" ] || return 0
   RESULT_DONE=1
@@ -392,9 +393,12 @@ check_tree_manifest() {
 
 readyz_code() { curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$1" 2>/dev/null || true; }
 healthy_now() {
-  local s u
+  local s
+  # 每轮只探测一次公开接口。在检查 worker 和管理接口之前就记下这次 200。
+  [ "$(readyz_code "${READYZ[0]}")" = 200 ] || return 1
+  note_served ready
   for s in "${SERVICES[@]}"; do systemctl is-active --quiet "$s" || return 1; done
-  for u in "${READYZ[@]}"; do [ "$(readyz_code "$u")" = 200 ] || return 1; done
+  [ "$(readyz_code "${READYZ[1]}")" = 200 ]
 }
 restart_count() {
   local s n t=0
@@ -411,17 +415,15 @@ note_served() {
   [ -n "${NEW_LIVE:-}" ] && [ -z "${STARTED:-}" ] || return 0
   [ "${1:-}" = ready ] || [ "$(readyz_code "${READYZ[0]}")" = 200 ] || return 0
   STARTED=1; journal_set step=started
-  log "新版 serve 已就绪：可能已接收写入，之后的自动回滚不退迁移"
+  log "新版可能已接收写入，之后的自动回滚不退迁移"
 }
 # 起服务后最多 90 秒内要健康
 wait_ready() {
   local i
   for i in $(seq 1 45); do
-    note_served
-    healthy_now && { note_served ready; return 0; }
+    healthy_now && return 0
     sleep 2
   done
-  note_served
   return 1
 }
 # ---- 启动检查（prod-ops「什么时候自动回滚」只引用这里）：就绪后每 WATCH_INTERVAL 秒看一次服务与两个 readyz、systemd 重启次数。
@@ -554,7 +556,7 @@ claim_marker() {
     "$(date -u -d "@$t" +%FT%TZ)" "$(date -u -d "@$((t + mins * 60))" +%FT%TZ)" "${PANDORA_CHANGE_THREAD:-}" >"$MARKER.tmp"
   chmod 0644 "$MARKER.tmp"
   mv -f -- "$MARKER.tmp" "$MARKER"
-  trap 'rm -f -- "$MARKER"' EXIT
+  trap 'rm -f -- "$MARKER" ${INSTALL_STAMP:+"$INSTALL_STAMP"}' EXIT
 }
 
 # 撤掉的节点轮次脚本（node-round.sh）留下的东西：它用 systemd-run 起的临时定时器与服务、运维传到工具目录的脚本与来历
@@ -953,16 +955,18 @@ upgrade_rollback() { # <快照> <原因>
 }
 
 # 新版不健康时怎么办：
-#   新版就绪过、回到上一版要退迁移（会丢写进新列新表的数据）→ 不退，新版留着、冻结、告警（keep_new，退出码 3）
+#   新版可能已接收写入、回到上一版要退迁移（会丢写进新列新表的数据）→ 不退，新版留着交运维（keep_new，退出码 3）
 #   其余 → 自动回滚（后面的命令，退出码 2）
 settle_failure() { # <原因> <keeps|空：回到上一版丢不丢数据> <回滚命令…>
   local why="$1" keeps="$2"; shift 2
+  # 两个服务一起启动时，即使启动命令失败，公开接口也可能已在服务。回退前最后查一次。
+  note_served
   [ -z "${STARTED:-}" ] || [ "$keeps" = keeps ] || keep_new "$why"
   "$@"
 }
 # 最后一道保护（极少走到：上线前的回滚兼容检查已经要求旧程序跑得了新库）。新版留着运行，服务停了就起回来
 keep_new() {
-  log "$1${WATCH_WHY:+：$WATCH_WHY}；新版就绪过、可能已接收写入，回到上一版要退迁移（会丢写进新列、新表的数据），不自动退：新版留着" >&2
+  log "$1${WATCH_WHY:+：$WATCH_WHY}；新版可能已接收写入，回到上一版要退迁移（会丢写进新列、新表的数据），不自动退：新版留着" >&2
   healthy_now || { start_services || true; wait_ready || log "新版也没有健康（journalctl -u pandora-serve -n 50）" >&2; }
   autostart_on
   record guard "$TO_LABEL" - "unhealthy; rollback needs migrate down, left for operator"
@@ -1131,6 +1135,7 @@ cmd_install() {
   TREE_SUMS=$(sha256sum "$tree/SHA256SUMS" | cut -c1-64) || die "算不出这一版 SHA256SUMS 的摘要；没有改任何东西"
   local prev_sums=""
   [ -z "$prev" ] || prev_sums=$(sha256sum "$prev/SHA256SUMS" | cut -c1-64) || die "算不出回滚包 SHA256SUMS 的摘要；没有改任何东西"
+  INSTALL_STAMP=$(mktemp "$STATE_DIR/ready.XXXXXXXX") || die "无法创建安装就绪记录；还没停服务"
   if (( db > new_max || db >= 231 )); then
     log "停服务，复核目标版本能否接手现有数据"
     journal_set step=install-check action=install "unit=$UNIT_NAME" "prev_tree=$prev" "prev_max=$prev_max" "tree=$tree" "skip_nginx=$SKIP_NGINX" \
@@ -1160,24 +1165,16 @@ cmd_install() {
     NEW_LIVE=1
   fi
   mark_install_pending || die "作废不了旧的安装记录 $INSTALL_RECORD；还没跑 install.sh"
-  local why=""
-  # install.sh 自己的健康检查过不了就退非零：这时新版没有就绪过
-  # 安装器先于外层 wait_ready 检查就绪。只读这一次的时间，旧包没写就留空。
-  local stamp
-  stamp=$(mktemp "$STATE_DIR/ready.XXXXXXXX") || stamp=''
-  PANDORA_READY_STAMP="${stamp##*/}" PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || { rc=$?; why="install.sh 退出码 $rc"; }
-  if [[ -n $stamp ]]; then
-    FIRST_READY=$(cat "$stamp") || FIRST_READY=''
-    # 即使外层首次探测时程序已崩溃，内层就绪后也可能已有业务写入。
-    if [[ $FIRST_READY =~ ^[0-9]{10}$ ]]; then note_served ready; fi
-    rm -f -- "$stamp" || true
-  fi
+  local why="" observed
+  PANDORA_READY_STAMP="${INSTALL_STAMP##*/}" PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || { rc=$?; why="install.sh 退出码 $rc"; }
+  # served 只证明公开接口响应过。只有完整就绪才有时间，旧包没写就留空。
+  # 记录读写出错（安装器写失败退 75）或安装器被信号打断，也不能据此退迁移。
+  observed=$(cat "$INSTALL_STAMP") || observed=unknown
+  if [[ $observed =~ ^[0-9]{10}$ ]]; then FIRST_READY=$observed; fi
+  if [[ -n $observed || $rc == 75 || $rc -gt 128 ]]; then note_served ready; fi
   retire_node_round || why="清不掉撤掉的节点轮次留下的东西"
   if [ -z "$why" ]; then
     if wait_ready; then STARTED=1; else why="装完 90 秒内不健康"; fi
-  else
-    # install.sh 自己的健康检查过了、后面的步骤（边缘、安装记录）才失败时，新版 serve 还在服务：按服务过算
-    note_served
   fi
   [ -n "$why" ] || watch_window || why="启动检查里不健康"
   if [ -n "$why" ]; then

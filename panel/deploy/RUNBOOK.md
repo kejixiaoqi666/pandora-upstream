@@ -823,14 +823,14 @@ PR 用最近已发布的祖先版本做源码演练。`dev` 按预计的回滚�
 | 结论 | 怎么做 | 退出码 | 结果 |
 |---|---|---|---|
 | 启动失败且可安全回退，上一版恢复健康 | 自动回滚 | 2 | `rolled-back` |
-| 新版就绪过、回到上一版要退迁移 | 不退迁移（会丢写入），新版留着；上线前的回滚兼容检查让这条极少出现 | 3 | `operator` |
+| 新版可能已接收写入、回到上一版要退迁移 | 不退迁移，保留新版，交运维处理 | 3 | `operator` |
 | 回滚了旧版也起不来、回不去 | 尽量起着服务，等 readyz 判有没有恢复 | 1 或 3 | `failed` 或 `operator` |
 
-**公开接口就绪过，自动回滚就不退迁移**。即使 worker 没起来，serve 的 readyz 回过 200 就可能已有写入。新版还没服务过时，可以回退本次新增的迁移。
+**安装器或升级脚本探测到一次新版公开接口 readyz 返回 200，自动回滚就不退迁移**。即使管理接口或 worker 没起来，用户端也可能已有写入。安装器用 `served` 报告这一点，等整套服务就绪才改写成时间。就绪记录读写失败或安装器被信号打断，也按可能有写入处理。探测看不到两次检查之间的请求，旧安装器也可能只报告完整就绪。
 
 **出事之后怎么挡住那一版**：不再冻结。结果经心跳到值班插件，`rolled-back`、`operator`、`failed` 补 `prod-failed/<版本>` 并开值班线程；`release.sh` 不交接这一版、也不交接含它又在它失败之前出的包，修好之后出的新版照常上。面板机上 2026-12-19 之前留下的冻结记录 `/var/lib/pandora-upgrade/freeze` 在下一次变更开始时挪进 `freeze-history/`；远端旧的 `freeze/`、`unfreeze/` 标签留着、不再读。
 
-**结果**：每次结束写 `/var/lib/pandora-upgrade/result`（`unit`、`action`、`from`、`to`、`result`、`reason`、`at`；`result` 是 `ok|rolled-back|operator|failed|refused|busy|plan-changed`，2026-12-19 之前的单元还可能有 `paused`、`frozen`），同样内容按单元名原子地再写一份 `/var/lib/pandora-upgrade/results/<单元>`（单元名只认字母、数字与 `_.@:-`、不以点开头，不合法就只写 `result`；留 30 天），同一行进 `results.log`，并马上起一次巡检，心跳带 `upgrade=<单元>,<版本>,<结局>`，交接插件据此补 `prod/`、`prod-failed/` 标签（`refused`、`busy`、`plan-changed`、`frozen` 不补）。`deploy.sh wait` 先读 `results/<单元>`（部署交错时 `result` 可能已被下一次运行覆盖），没有再读 `result`，都要单元对得上。
+**结果**：每次结束写 `/var/lib/pandora-upgrade/result`（`unit`、`action`、`from`、`to`、`result`、`reason`、`at`；`result` 是 `ok|rolled-back|operator|failed|refused|busy|plan-changed`，旧单元还可能有 `paused`、`frozen`）。只有成功且知道完整就绪时间才附 `first_ready`。同样内容按单元名原子地再写一份 `/var/lib/pandora-upgrade/results/<单元>`（单元名只认字母、数字与 `_.@:-`、不以点开头，不合法就只写 `result`；留 30 天），另记入 `results.log`，马上起一次巡检。`deploy.sh wait` 先读 `results/<单元>`，没有再读 `result`，都要单元对得上。自动部署的 `refused` 表示没改生产：签名回执没人接手就记 `prod-failed/<版本>`，已有接手认领或结果时不另记失败。
 
 **中途断电、单元被杀**：停服之前写续做记录 `/var/lib/pandora-upgrade/journal`，换版期间两个服务不开机自启。`pandora-upgrade-resume.service`（开机时、升级单元失败时）跑 `upgrade.sh resume`：新版还没起过就回到快照（可以退迁移）；起服务的命令发出去之后，或新版 serve 的 readyz 回过 200（worker 好没好都算，公开接口可能已接收写入），就绪过就不退迁移、把新版起着，过了两次启动检查就记 `ok`，起不来或反复崩溃时只在回去不丢数据时才回；只换程序的回滚中途断电，照中断前定的「只换程序」做完；快照不在时用装着的程序迁满、起回来、交运维。续做记录在时别的升级、回滚、install 一律「忙」（退出码 4）并拉起续做单元，不在半截状态上叠变更；续做记录在而没有变更在跑时巡检告警。
 
@@ -1921,7 +1921,7 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
 
 7. 90 秒内两个 readyz 200 → 两次启动检查（约 30 秒），口径与 `upgrade` 相同。
 
-**安装失败时先判断能否无损回退**。`install.sh` 失败、装完 90 秒内未就绪或启动检查失败时，按第 10 章处理。公开接口就绪过（包括安装器已探测到就绪），只有库的迁移号等于上一版最高号才自动重装上一版；否则保留新版，交运维（退出码 3）。备份不包含之后的写入。
+**安装失败时先判断能否无损回退**。`install.sh` 失败、装完 90 秒内未就绪或启动检查失败时，按第 10 章处理。若新版可能已接收写入，只有库的迁移号等于上一版最高号才自动重装上一版；否则保留新版，交运维（退出码 3）。备份不包含之后的写入。
 
 新版没服务过时，可用当前程序退掉本次新增的迁移。若运行 `install.sh` 前库就比上一版程序新（上次只换程序回滚留下的），或 Down 守卫拒绝（第 22 章），不继续退，尝试重装目标版、交运维。上一版装回且启动检查通过退出 2；上一版安装或启动失败退出 1，按提示处理（第 10 章迁移失败、第 1 章服务起不来）。
 

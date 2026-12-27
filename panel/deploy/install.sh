@@ -202,14 +202,12 @@ systemctl enable --now pandora-geoip.timer 2>/dev/null || say "  ! 未能启用 
 systemctl enable pandora-upgrade-resume.service 2>/dev/null || say "  ! 未能启用 pandora-upgrade-resume.service：可稍后 systemctl enable pandora-upgrade-resume.service"
 HEALTH_OK=1
 pandora_services_healthy || HEALTH_OK=0
-if [[ $HEALTH_OK == 1 && ${PANDORA_READY_STAMP:-} =~ ^ready\.[a-zA-Z0-9]{8}$ ]]; then
-  date +%s >"$SB/var/lib/pandora-upgrade/$PANDORA_READY_STAMP" || true
-fi
 for s in "${SERVICES[@]}"; do
   printf '  %s: %s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || echo inactive)"
 done
-printf '  公开 readyz :9000 → %s\n' "$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:9000/readyz 2>/dev/null || echo 000)"
-printf '  管理 readyz :9001 → %s\n' "$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:9001/readyz 2>/dev/null || echo 000)"
+# 直接显示最后一轮检查的结果，避免诊断又探测到一次未记下的公开 200。
+printf '  公开 readyz :9000 → %s\n' "${PUBLIC_READYZ:-000}"
+printf '  管理 readyz :9001 → %s\n' "${ADMIN_READYZ:-000}"
 pandora_open_firewall
 if [ -n "$HARDEN_FAILED" ]; then
   die "程序已装好，服务已按新版本起来，但 ${HARDEN_FAILED# } 的加固或调参没生效（已撤回、核实在跑；原因见上）。用 deploy.env 的 PANDORA_SYSTEMD_HARDENING=0 关掉隔离后重跑，或修好主机能力后重跑本脚本（按升级处理）"
