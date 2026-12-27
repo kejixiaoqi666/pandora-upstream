@@ -200,10 +200,9 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 		}
 	}
 	if reason == "" {
-		// 此时还没验令牌。只把归类结果交给本次请求，未下发时不占告警队列。
-		// 自家机器的精确地址不告云厂商来源：那是用户挂着自家节点更新订阅，不是有人在云上测活。
-		if pull && hash != "" && !allowed && !snap.ownExact.hasAddr(addr) {
-			*delivered = func() { s.noteCloudPull(lc, ip) }
+		// 只在本次成功下发后登记，沿用判定时的自家地址快照。未下发的请求不占队列，也不计入跳过次数。
+		if pull && hash != "" && !allowed {
+			*delivered = func() { s.noteCloudPull(snap, lc, ip) }
 		}
 		// 脚本类 UA 拉订阅：照常放行，只记一条观察（UA 可伪造，不拦、不预警）
 		if pull && hash != "" && !allowed && !uaTrusted {

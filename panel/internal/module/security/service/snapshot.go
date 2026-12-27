@@ -209,8 +209,10 @@ type snapshot struct {
 	ownIPs          *ipSet
 	// ownExact 是能确定是某一台自家机器的单个地址（只用 addrs），按网段拉黑时放行；见 loadOwnIPSet
 	ownExact *ipSet
-	policy   map[string]scopePolicy
-	scopes   map[string]*scopeRules
+	// 只用于云来源告警汇总，不能据此放行或跳过告警。nil 表示这轮没能加载自家地址。
+	ownNets map[netip.Prefix]bool
+	policy  map[string]scopePolicy
+	scopes  map[string]*scopeRules
 }
 
 func buildSnapshot(st model.Settings, rules []model.Rule) *snapshot {
@@ -245,6 +247,10 @@ func (s *Service) storeSnapshotWithOwn(ctx context.Context, st model.Settings, r
 	snap := buildSnapshot(st, rules)
 	if ownSet, exact, oerr := s.loadOwnIPSet(ctx); oerr == nil {
 		snap.ownIPs, snap.ownExact = ownSet, exact
+		snap.ownNets = make(map[netip.Prefix]bool, len(exact.addrs))
+		for a := range exact.addrs {
+			snap.ownNets[cloudNetwork(a)] = true
+		}
 	} else {
 		// 旧自有集只用于评分、限流这些放宽；放过网段拉黑的 ownExact 不沿用（留空），
 		// 免得读库一直失败时已退役的机器一直免拦，代价是读库失败的这一轮自家机器照吃网段拉黑

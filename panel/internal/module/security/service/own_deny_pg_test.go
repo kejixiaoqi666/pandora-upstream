@@ -5,10 +5,14 @@ import (
 	"errors"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/aegispanel/aegis/internal/module/security/repo"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
 // failingInfra 让读自家服务器地址失败，其余端口照旧。
@@ -71,5 +75,57 @@ func TestIPDenyOwnExactFromTablesPG(t *testing.T) {
 	}
 	if !svc.snap.Load().ownIPs.has(netip.MustParseAddr("198.51.100.7")) {
 		t.Fatal("宽的自家集合（评分、限流用）读失败时照旧沿用上一份")
+	}
+}
+
+// 判定后自家地址换了，也按当时的地址算。未下发、归属不明和同一来源当天重复拉取不能充当成功样本。
+func TestCloudPullSummaryPG(t *testing.T) {
+	e, ctx := newTrafficEnv(t)
+	s := e.svc
+	alerts := &fakeAlerter{}
+	s.UseAlerter(alerts)
+	core, logs := observer.New(zap.InfoLevel)
+	ctx = plog.With(ctx, zap.New(core))
+	now := s.clock().Add(5 * time.Second)
+	s.now = func() time.Time { return now }
+	srv := seedTrafficServer(t, ctx, e)
+	e.mustExec(t, ctx, `UPDATE servers SET public_ipv4 = '203.0.113.7', public_ipv6 = '2001:db8:1::7' WHERE id = ?`, srv)
+	e.loadIntel(t, "203.0.113.0\t203.0.113.255\t64501\tCN\tTENCENT\n"+
+		"2001:db8:1::8\t2001:db8:1:1::8\t64502\tCN\tALIBABA\n")
+	if err := s.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s.checkAlerts(ctx)
+	logs.TakeAll()
+	const ua, token = "clash.meta/1.18", "tok-aaaaaaaaaaaa"
+	s.CheckPull(ctx, "203.0.113.7", ua, token) // 没下发
+	_, delivered := s.CheckPull(ctx, "203.0.113.7", ua, token)
+	for _, ip := range []string{"2001:db8:1::7", "203.0.113.8", "203.0.113.8", "2001:db8:1::8", "2001:db8:1:1::8"} {
+		deliverCloudPull(s, ctx, ip, ua, token)
+	}
+	e.mustExec(t, ctx, `UPDATE servers SET public_ipv4 = '192.0.2.1', public_ipv6 = NULL WHERE id = ?`, srv)
+	if err := s.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if delivered != nil {
+		delivered()
+	}
+	s.checkAlerts(ctx)
+	if len(alerts.got) != 3 {
+		t.Fatalf("同段两条、异段一条，自家不告，得到 %d 条", len(alerts.got))
+	}
+	// 第一轮稍晚，下一分钟不能因为距上一轮不足 60 秒就跳过。
+	for range 2 {
+		now = now.Truncate(time.Minute).Add(time.Minute)
+		s.checkAlerts(ctx)
+	}
+	rows := logs.FilterMessage("云来源告警汇总").All()
+	if len(rows) != 2 {
+		t.Fatalf("有样本和空窗口应各有一份汇总，得到 %d 份", len(rows))
+	}
+	for key, want := range map[string]int64{"own_cloud_skipped": 1, "own_unknown": 1, "near_recorded": 2, "recorded": 3} {
+		if rows[0].ContextMap()[key] != want || rows[1].ContextMap()[key] != int64(0) {
+			t.Errorf("%s 应为 %d、0，得到 %v、%v", key, want, rows[0].ContextMap()[key], rows[1].ContextMap()[key])
+		}
 	}
 }

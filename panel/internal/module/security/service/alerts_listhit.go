@@ -20,7 +20,8 @@ const (
 type listHit struct {
 	ip, scope string
 	// vendor 只给云厂商来源告警用：阿里云 / 腾讯云 / 华为云
-	vendor string
+	vendor  string
+	nearOwn bool // 同段标记随当天第一次命中的来源走，不参与去重
 }
 
 // listHitTally 是待发的来源告警（热路径只动内存），零值可用。
