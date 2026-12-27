@@ -41,6 +41,8 @@ fi
 case $stage:$status in
   ok:ok) [[ $current == "$v" ]] ;;
   failed:rolled-back|monitor:rolled-back|failed:failed) [[ $current == "$from" ]] ;;
+  # 交运维：新版接过流量、回滚要退迁移或回不去，upgrade.sh 留着（或重新起来）新版，收件方记成失败
+  failed:operator) [[ $current == "$v" ]] ;;
   # 拒绝：改任何东西之前停下，生产没变，收件方记成失败（12-21 生产：签不出回执，收件每分钟失败，交接停到 stuck 兜底）。
   # 结局是这个单元自己记的，不看现在装着什么：接手线程之后可能已经升了别的版本，回执照签，收件方见到接手的认领就不记
   refused:refused) ;;

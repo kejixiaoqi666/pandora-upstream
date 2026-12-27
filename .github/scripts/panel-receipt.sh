@@ -21,7 +21,7 @@ fi
 [[ $sha =~ ^[a-f0-9]{40}$ && $oid =~ ^[a-f0-9]{40}$ && $unit =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]]
 case $stage:$status in
   ok:ok) tag=prod/$v ;;
-  failed:rolled-back|monitor:rolled-back|failed:failed|refused:refused) tag=prod-failed/$v ;;
+  failed:rolled-back|monitor:rolled-back|failed:failed|failed:operator|refused:refused) tag=prod-failed/$v ;;
   *) exit 1 ;;
 esac
 claim=prod-claim/$v-1

@@ -677,6 +677,12 @@ handoff() {
   target="$tag"
   if [[ "$verdict" == 迁移升级：按顺序先升\ * ]]; then target="${verdict#迁移升级：按顺序先升 }"; target="${target%%（*}"; fi
   cat -- "$out"; rm -f -- "$out"
+  # 不上线的不交：面板机出计划会退 9、不写结果，认领过期后要等 release-watch 报 stuck。直接记成失败，补了登记的下一版照常交
+  if [[ "$verdict" == 迁移升级：不上线* ]]; then
+    git tag -a "prod-failed/${tag}" -m "带不在事务里、没登记专项验证的迁移，不上线（${HANDOFF_BY:-release.sh handoff}）" "$sha"
+    git push --quiet origin "refs/tags/prod-failed/${tag}" || die "推 prod-failed/${tag} 失败"
+    idle "${tag} 不上线，打了 prod-failed/${tag}，不交"
+  fi
   # 不再推 prod-start/（撤 prod-start/ 第二段，2026-12-19）：交接记录就是 sign.sh 签的 prod-claim/<版本>-1。没签上的下一次
   # 自动发版照常再交一次；同时跑的两次由 auto-release.yml 的 concurrency 排开，sign.sh 推同名认领也只有一个推得上
   echo "handoff ${target} $(git rev-parse "refs/tags/${target}^{commit}")"

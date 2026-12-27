@@ -206,6 +206,14 @@ handoff 最近结果不是失败也挡 12:00 3 '不交'
 # 收拾：删掉这几个用例打的 prod* 标签
 for t in $(git ls-remote --tags origin 'prod*' 'freeze/*' 'unfreeze/*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
 git tag -l 'prod*' 'freeze/*' 'unfreeze/*' | xargs -r git tag -d >/dev/null
+# 带没登记的不在事务里迁移的版本（迁移升级：不上线）：交接不签认领，直接打 prod-failed/（之前照样交，面板机出计划退 9
+# 后中断、不写结果，认领过期，30 分钟后 release-watch 才报 stuck）
+git tag prod/v5 v5; git push -q origin prod/v5; echo v6 >"$W/last-release"
+handoff 不上线的不交 12:00 3 '不上线'
+grep -q '^handoff ' "$W/h.out" && { echo "FAIL handoff 不上线的不交：仍打印了 handoff"; FAILED=1; }
+[ -n "$(git ls-remote --tags origin prod-failed/v6)" ] || { echo "FAIL handoff 不上线的不交：没打 prod-failed/v6"; FAILED=1; }
+for t in $(git ls-remote --tags origin 'prod*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
+git tag -l 'prod*' | xargs -r git tag -d >/dev/null
 # predicted-base（发版流水线合并第 1 步，2026-12-19）：回滚兼容检查对 <提交> 之前最新一个已发布、不含没修的失败版的 Release 验证
 pb() { # <用例> <提交> <期望>
   local got; got="$(bash "$RS" predicted-base "$2" 2>&1)" || got="退出码 $?：$got"

@@ -168,6 +168,27 @@ sed -i 's/^to=.*/to=v1.3.0/' results/pandora-upgrade-20261221T052000Z
 reject bash sign
 echo 'PASS 拒绝：没人接手记 prod-failed/，接手后只确认收到'
 
+# 交运维（upgrade.sh 退出码 3：新版接过流量、回滚要退迁移，留着新版）：生产在跑新版，回执照签，收件记 prod-failed/、不唤醒发版
+# （之前签不出，回执服务每分钟失败，只能等仓库外的值班插件补标签）
+git -C repo commit -qm v1.3.2 --allow-empty
+sha=$(git -C repo rev-parse HEAD)
+git -C repo tag v1.3.2
+git -C repo -c gpg.format=ssh -c user.signingkey="$w/claim" tag -s prod-claim/v1.3.2-1 \
+  -m "panel-pull-v1 shiheishan/pandora v1.3.1 v1.3.2 $sha amd64 $sum 1790000000"
+git -C repo push -q origin main --tags
+unit=pandora-upgrade-20261227T010203Z
+printf 'v1.3.2\tv1.3.1\t%s\tfailed\t1790900200\n' "$unit" >>events
+printf 'unit=%s\naction=upgrade\nfrom=v1.3.1\nto=v1.3.2\nresult=operator\nreason=x\n' "$unit" >"results/$unit"
+echo PANDORA_RELEASE_VERSION=v1.3.2 >release
+bash sign >receipt || { echo 'FAIL 交运维签不出回执'; exit 1; }
+grep -q "^panel-result-v1 shiheishan/pandora v1.3.1 v1.3.2 $sha .* $unit failed operator$" receipt
+: >output
+receive <receipt
+[[ $(git -C upstream rev-parse "prod-failed/v1.3.2^{commit}") == "$sha" && ! -s output ]] || { echo 'FAIL 交运维没记成 prod-failed/ 或唤醒了发版'; exit 1; }
+echo PANDORA_RELEASE_VERSION=v1.3.1 >release
+reject bash sign   # 交运维时生产留在新版；装着的是旧版就对不上
+echo 'PASS 交运维：签得出回执，记 prod-failed/'
+
 # 定时签名（manage publish）：升级进行中签不出不算失败，没有升级在跑时照样失败
 mkdir -p "$w/rh" "$w/bin" "$w/pull"
 sed -e "s|^home=.*|home=$w/rh|;s|^root=.*|root=$w/pull|;s|^\[\[ \$EUID == 0 \]\]$|true|" "$here/../../panel/deploy/panel-receipt-access.sh" >manage
