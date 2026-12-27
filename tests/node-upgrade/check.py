@@ -447,11 +447,11 @@ def converge(flows, middle_user):
     installed('AD', 'AB', 'A')
     print('[ OK ] 收敛跳过撤回的 C，给 1 号下发并装好 D')
 
-    # 结束试点上跨过 A→B 交接的连接，排空后它就能升了；收敛按同一台 12 小时只升一次等着，点名升级照发
+    # 结束试点上跨过 A→B 交接的连接，排空后它就能升了；1 号刚装好 D 还没稳定满 10 分钟，收敛按放量上限等着，点名升级照发
     finish(flows, expected, 2, 'A')
     flows[1] = Flow(2, middle_user)
     wait(lambda: fleet()['node-2'][6:8] == ['available', 'D'], '试点排空完成')
-    assert rollout_view()[1]['node-2'] == ('wait', 'interval')
+    assert rollout_view()[1]['node-2'] == ('wait', 'limit')
     assert upgrade_now('node-2') == 'sent'
     wait(lambda: fleet()['node-2'][3] == 'D', '试点装好 D')
     for flow in flows:
