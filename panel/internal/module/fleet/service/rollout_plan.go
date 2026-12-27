@@ -38,8 +38,6 @@ const (
 	rolloutOfflineGrace = 2 * time.Minute
 	// rolloutOpenMax：同时在途的升级任务上限（12-12 一次发 36 台，面板 6 秒后触内存上限被杀）
 	rolloutOpenMax = 8
-	// rolloutMinInterval：同一台机器两次升级至少隔这么久
-	rolloutMinInterval = 12 * time.Hour
 	// rolloutHaltFaulty：累计这么多台有故障证据就停发；还没有一台稳定时（试点阶段）一台就停
 	rolloutHaltFaulty = 2
 )
@@ -110,8 +108,6 @@ type rolloutMachine struct {
 	FailedNodes int
 	// Jobs 是它对当前目标的任务，新的在前
 	Jobs []rolloutJob
-	// LastUpgradedAt 是它最近一次成功升级（不论目标）的完成时刻
-	LastUpgradedAt *time.Time
 	// RevertStatus：它对当前目标最新的一条任务是退回（kind = revert、同一个目标序号、建于 TargetSince 之后）时，是那条任务的状态；
 	// 没退回过，或退回之后又有升级任务，为空
 	RevertStatus string
@@ -143,10 +139,10 @@ type RolloutMachineView struct {
 	ServerID, InstanceID uuid.UUID
 	ServerName           string
 	Decision             string
-	// Reason 是原因码：UpgradeBlock* 之一，或 excluded、deferred、backoff、interval、limit、mem_busy、
+	// Reason 是原因码：UpgradeBlock* 之一，或 excluded、deferred、backoff、limit、mem_busy、
 	// 任务的原因码（attention）、rolled_back / reverted / offline / nodes_failed（faulty）
 	Reason string
-	// Until 是 backoff、interval 到点的时刻
+	// Until 是 backoff 到点的时刻
 	Until *time.Time
 	// Revert：停发时要把它经通道退回上一版（在目标上、在线、节点起不来、还没退过）
 	Revert bool
@@ -404,12 +400,6 @@ func rolloutEligibility(in rolloutInput, m rolloutMachine, v RolloutMachineView)
 	if fails > 0 && m.Jobs[0].FinishedAt != nil {
 		if until := m.Jobs[0].FinishedAt.Add(rolloutBackoff(fails)); in.Now.Before(until) {
 			v.Decision, v.Reason, v.Until = RolloutDecisionWait, "backoff", &until
-			return v
-		}
-	}
-	if m.LastUpgradedAt != nil {
-		if until := m.LastUpgradedAt.Add(rolloutMinInterval); in.Now.Before(until) {
-			v.Decision, v.Reason, v.Until = RolloutDecisionWait, "interval", &until
 			return v
 		}
 	}

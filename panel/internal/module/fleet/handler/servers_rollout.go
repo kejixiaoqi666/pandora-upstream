@@ -34,7 +34,7 @@ type rolloutMachineResponse struct {
 	// Decision 是这一拍的处置：send、on_target、open、wait、skip、attention、faulty
 	Decision string     `json:"decision"`
 	Reason   *string    `json:"reason"` // 没有原因时 null
-	Until    *time.Time `json:"until"`  // backoff、interval 到点的时刻，其余 null
+	Until    *time.Time `json:"until"`  // backoff 到点的时刻，其余 null
 	Revert   bool       `json:"revert"`
 }
 

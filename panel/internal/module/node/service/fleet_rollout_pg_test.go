@@ -127,7 +127,7 @@ func TestRolloutInstancesPG(t *testing.T) {
 	}
 }
 
-// 收敛一拍读事实的 SQL 条数：机器事实 1 条（不逐台查），连同设置、名单、任务共 7 条。
+// 收敛一拍读事实的 SQL 条数：机器事实 1 条（不逐台查），连同设置、名单、任务共 6 条。
 func TestRolloutStatusStatementCountPG(t *testing.T) {
 	e, ctx := newInvEnvCommitted(t)
 	sess := e.upgradeSessions(t, ctx)
@@ -154,9 +154,9 @@ func TestRolloutStatusStatementCountPG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 设置、名单、机器事实、各台最近任务、已下线的机器、对这个目标的任务、最近一次成功升级
-	if n := stats.SQLCount(); n != 7 {
-		t.Errorf("收敛读一遍事实用了 %d 条 SQL，应是 7 条（与机器数无关）", n)
+	// 设置、名单、机器事实、各台最近任务、已下线的机器、对这个目标的任务
+	if n := stats.SQLCount(); n != 6 {
+		t.Errorf("收敛读一遍事实用了 %d 条 SQL，应是 6 条（与机器数无关）", n)
 	}
 	decisions := map[uuid.UUID]string{}
 	for _, m := range view.Plan.Machines {

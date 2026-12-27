@@ -376,8 +376,6 @@ func TestRolloutSendsAtAnyHour(t *testing.T) {
 
 func TestRolloutWaitReasons(t *testing.T) {
 	soaked := oldMachine(1, onTarget(time.Hour))
-	recent := rolloutNoon.Add(-11 * time.Hour)
-	longAgo := rolloutNoon.Add(-13 * time.Hour)
 	cases := []struct {
 		name          string
 		m             rolloutMachine
@@ -387,8 +385,6 @@ func TestRolloutWaitReasons(t *testing.T) {
 		{"上一代没排空", oldMachine(2, func(m *rolloutMachine) {
 			m.Session.PreflightV1, m.Session.check = true, &PreflightView{block: "draining"}
 		}), RolloutDecisionWait, "draining"},
-		{"11 小时前刚升过", oldMachine(2, func(m *rolloutMachine) { m.LastUpgradedAt = &recent }), RolloutDecisionWait, "interval"},
-		{"13 小时前升过", oldMachine(2, func(m *rolloutMachine) { m.LastUpgradedAt = &longAgo }), RolloutDecisionSend, ""},
 		{"服务器没就绪", oldMachine(2, func(m *rolloutMachine) { m.Ready = false }), RolloutDecisionSkip, UpgradeBlockNotReady},
 		{"不支持在线升级", oldMachine(2, func(m *rolloutMachine) { m.Session.UpgradeV1 = false }), RolloutDecisionAttention, UpgradeBlockNoSupport},
 		{"比目标还新", oldMachine(2, func(m *rolloutMachine) { m.Session.BuildSerial = 200 }), RolloutDecisionSkip, UpgradeBlockSerialNotNewer},

@@ -154,27 +154,3 @@ func (r *Repo) RolloutJobs(ctx context.Context, serial int64, since time.Time) (
 	}
 	return out, nil
 }
-
-type lastSucceededRow struct {
-	InstanceID uuid.UUID `gorm:"column:instance_id"`
-	FinishedAt time.Time `gorm:"column:finished_at"`
-}
-
-// LastSucceededUpgrades 取每台机器最近一次成功的升级（不论目标；退回任务不算）的完成时刻。
-func (r *Repo) LastSucceededUpgrades(ctx context.Context) (map[uuid.UUID]time.Time, error) {
-	var rows []lastSucceededRow
-	err := r.d.Conn(ctx).Raw(
-		`SELECT u.instance_id, max(u.finished_at) AS finished_at
-		   FROM server_instance_upgrades u
-		  WHERE u.kind = 'upgrade' AND u.status = 'succeeded'
-		  GROUP BY u.instance_id`,
-	).Scan(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[uuid.UUID]time.Time, len(rows))
-	for _, row := range rows {
-		out[row.InstanceID] = row.FinishedAt
-	}
-	return out, nil
-}

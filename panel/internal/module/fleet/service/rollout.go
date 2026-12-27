@@ -156,10 +156,6 @@ func (s *Service) rolloutFacts(ctx context.Context, cfg RolloutConfig) (rolloutI
 	if err != nil {
 		return rolloutInput{}, err
 	}
-	upgraded, err := s.repo.LastSucceededUpgrades(ctx)
-	if err != nil {
-		return rolloutInput{}, err
-	}
 
 	in.Machines = make([]rolloutMachine, 0, len(instances))
 	for _, m := range instances {
@@ -177,9 +173,6 @@ func (s *Service) rolloutFacts(ctx context.Context, cfg RolloutConfig) (rolloutI
 				continue
 			}
 			rm.Jobs = append(rm.Jobs, rolloutJob{Status: j.Status, ReasonCode: j.ReasonCode, FinishedAt: j.FinishedAt})
-		}
-		if at, ok := upgraded[m.InstanceID]; ok {
-			rm.LastUpgradedAt = &at
 		}
 		in.Machines = append(in.Machines, rm)
 	}

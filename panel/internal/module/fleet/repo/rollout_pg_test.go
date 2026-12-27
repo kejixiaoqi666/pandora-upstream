@@ -175,18 +175,4 @@ func TestRolloutJobQueriesPG(t *testing.T) {
 		t.Fatalf("c 对这个目标没有任务：%+v", jobs[c])
 	}
 
-	last, err := e.repo.LastSucceededUpgrades(e.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 不论目标、只看升级：a 是序号 9 那次（退回任务完成得更晚也不算），c 取较晚的一次，b 没有成功过
-	if got, ok := last[a]; !ok || !got.Equal(at(62)) {
-		t.Fatalf("a 最近一次成功升级应是 %s：%v", at(62), got)
-	}
-	if got, ok := last[c]; !ok || !got.Equal(at(-290)) {
-		t.Fatalf("c 最近一次成功升级应是 %s：%v", at(-290), got)
-	}
-	if _, ok := last[b]; ok {
-		t.Fatal("b 没有成功的升级")
-	}
 }

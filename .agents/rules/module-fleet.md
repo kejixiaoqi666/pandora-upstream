@@ -48,7 +48,7 @@ globs:
 - **回退副本无效只拦退回、不拦升级**（`preflight.go` 的 `backupBad`）：助手换装时总是用现装覆盖 `.prev`，旧副本好坏不影响这次升级；拦升级会让升级失败过一次的旧版机器再也升不上去（12-16 生产卡住的那台）。守卫 node 的 `TestBackupInvalidBlocksRevertNotUpgrade`。
 - `follow` 缺省开（xiaobai 12-19：节点像 Amp runner 那样自己跟上新版本）：一拍开头看面板托管的包，可用且序号比当前目标高（或还没有目标）就定为目标；锁住设置行后再核一遍（`changeRollout` 的 `follow`），期间有人关了跟随或另定了目标就不改。`mode = off` 时不跟。
 - 目标定下后只认归档目录 `store/<清单摘要>`（`archivedTarget`），安装目录换版不影响它，撤回照样生效。定目标要先 `pin` 归档，持的锁同 `RequestUpgrades`。
-- 事实来路：在役机器 `Servers.RolloutInstances`（node 一条 SQL，下线口径同 `RetiredInstances`；`FailedNodes` 按服务器数，多机服务器每台同值），会话 `checkedSessions`，任务 `repo.RolloutJobs` / `LastSucceededUpgrades`。读一遍共 7 条 SQL、与机器数无关（守卫 node 的 `TestRolloutStatusStatementCountPG`），加事实时不逐台查。
+- 事实来路：在役机器 `Servers.RolloutInstances`（node 一条 SQL，下线口径同 `RetiredInstances`；`FailedNodes` 按服务器数，多机服务器每台同值），会话 `checkedSessions`，任务 `repo.RolloutJobs`。读一遍共 6 条 SQL、与机器数无关（守卫 node 的 `TestRolloutStatusStatementCountPG`），加事实时不逐台查。
 - 整体暂缓只有一样，可注入（`rolloutRuntime`）：本进程 cgroup 内存用到上限 60% 时 `mem_busy`，读不出当不忙。用量是 `memory.current` 减去 `memory.stat` 的 `inactive_file` 与 `active_file`：能回收的文件缓存不算，否则面板读升级包留下的页缓存会把放量挡到下次重启（12-20 生产停了一个多小时；守卫 `TestReadCgroupMemory`）。结论 blocked 只来自目标包不可用（撤回、清单或签名读不出）。
 - 循环 `RunRollout` 只在装了节点通道的 serve 里跑（`app/node_channel.go` 的 `run`；会话事实只在那个进程），启动后先等 2 分钟让节点重连。日志「节点收敛」只在结论摘要变了时记一行，改摘要的组成会改变日志量；真发了记「节点收敛已下发升级」。
 - 入口只挂本机运维套接字（`pandora fleet rollout`），后台没有。设置、跟随、暂不升名单的修改都记审计 `server.rollout_changed`（自动跟随带 `source = follow`）。`--porcelain` 的键与顺序是面板机上脚本的契约（守卫 `app/fleet_rollout_cmd_test.go`）。
