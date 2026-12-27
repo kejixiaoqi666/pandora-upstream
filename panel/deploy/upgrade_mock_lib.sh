@@ -51,6 +51,11 @@ cat >"$T/bin/curl" <<EOF
 #!/usr/bin/env bash
 # 假 curl：只答 readyz；服务没在跑回 000，装着的程序带 BROKEN 回 503。
 bin="$T/sb/opt/pandora/bin/pandora"
+# 回滚受阻后第二次起服务才健康。公开接口已回 200，卡在管理接口探测上等模拟断电。
+if [ -f "$T/running" ] && [ -f "$T/interrupt-recovery" ] && [ "\$(grep -Ec '^(start|install )' "$T/order.log")" -ge 2 ]; then
+  if [[ \$* == *:9001/readyz && ! -f "$T/recovered" ]]; then touch "$T/recovered"; sleep 600; fi
+  printf 200; exit 0
+fi
 # FLASH：新版只有第二次公开探测回 200，管理接口从未成功。
 if [ -f "$T/running" ] && grep -q FLASH "\$bin"; then
   if [[ \$* == *:9000/readyz ]]; then
@@ -253,7 +258,7 @@ chmod 0755 "$T/psql.sh"
 
 SB="$T/sb"
 reset() {
-  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,marker-seen,health.log,monitor-run.log,nohang,public-probes}
+  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,marker-seen,health.log,monitor-run.log,nohang,public-probes,interrupt-recovery,recovered}
   mkdir -p "$SB/etc/pandora" "$SB/opt/pandora/deploy" "$SB/opt/pandora/pdnd-dist"
   : >"$SB/etc/pandora/config.yaml"
   printf 'PANDORA_DATABASE_URL=postgres://pandora_app:x@127.0.0.1/pandora\nPANDORA_SECRETS_OPS_TOKEN=test-only-ops-token-0123456789abcdef\n' >"$SB/etc/pandora/secrets.env"

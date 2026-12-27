@@ -155,6 +155,23 @@ kill_upgrade_when() { # <条件命令> <upgrade 的环境变量…>（KILL_CMD=i
 }
 autostart() { tail -n 1 "$T/ops.log" | grep -q '^enable' || grep -q '^enable --quiet' "$T/ops.log"; }
 
+# C、G、I 的恢复途中断电：第二次起新版时公开接口已响应。续做时即使先前的阻碍消失也不能再退库。
+for fault in upgrade install stop; do
+  reset
+  make_tree "$T/v2" v2.0.0 5 BROKEN DOWNGUARD=5
+  touch "$T/interrupt-recovery"
+  if [ "$fault" = stop ]; then touch "$T/stop_fail"; else touch "$T/guard"; fi
+  cmd=install; [ "$fault" != upgrade ] || cmd=upgrade
+  KILL_CMD=$cmd kill_upgrade_when '[ -f "$T/recovered" ]' PANDORA_UPGRADE_TREE="$T/v2" PANDORA_UPGRADE_PREV_TREE="$T/v1"
+  [ -f "$T/recovered" ] && [ "$(db_top)" = 5 ] || fail "$fault：没有在新版重新响应后中断"
+  rm -f "$T/running" "$T/guard" "$T/stop_fail"
+  rc=0; run bash "$UP" resume || rc=$?
+  echo "恢复中断 $fault 实际：$(state "$rc")"
+  check "恢复中断 $fault" '续做不再退库，起回新版交运维，不把失败报成成功' \
+    test "$rc/$(bin_max)/$(db_top)/$(grep -c 'migrate down' "$T/out")/$([ -f "$T/running" ] && echo up)/$(sed -n 's/^result=//p' "$st/result")/$([ -f "$st/journal" ] && echo j)" \
+    = 3/5/5/0/up/operator/
+done
+
 # K
 reset
 make_tree "$T/v2" v2.0.0 5 HANGAT=5
