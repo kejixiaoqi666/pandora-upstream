@@ -11,7 +11,7 @@
 #   类型 <类型…>
 #   证据 <类型>：<要拿到的证据>                          每类一行，check.sh 之外要自己看的也在这里
 #   任务 <类型> <周期> 生效后第一次 <UTC 时间>           改到的模块里的定时任务
-#   验收 <复现条件与预期>                               提交说明里的「验收：」行、旧 track/ 标签说明或提交尾注 Accept:；缺陷修复没有时打印「验收 缺」
+#   验收 <触发条件与预期>                               提交说明里的「验收：」行、旧 track/ 标签说明或提交尾注 Accept:；新功能和缺陷修复没有时打印「验收 缺」
 #   args <check.sh 的参数>                              原样交给 check.sh
 #   not-before <UTC 时间>                               最慢的任务第一次执行完以后才能核完；之前核记 no-traffic
 # 退出码 0；1 出错；64 用法不对。VERIFY_NO_FETCH=1 不 fetch（测试用）。
@@ -50,7 +50,7 @@ objects=()
 if has 'pdnd/*' || has 'nodeapi/*'; then objects+=(pdnd); fi
 for p in "${FILES[@]}"; do
   case "$p" in
-    pdnd/* | .agents/* | .github/* | docs/* | tools/* | tests/*) continue ;;
+    pdnd/* | .agents/* | .github/* | .githooks/* | .amp/* | .gitleaks.toml | .git-blame-ignore-revs | .gitignore | docs/* | tools/* | tests/*) continue ;;
   esac
   objects=(panel "${objects[@]}"); break
 done
@@ -82,6 +82,7 @@ for p in "${FILES[@]}"; do
     panel/internal/module/*/*) m="${p#panel/internal/module/}"; m="${m%%/*}"; [[ " ${mods[*]} " == *" $m "* ]] || mods+=("$m") ;;
   esac
 done
+case "$SUBJ" in feat:* | feat\(* | feat!:*) add 新功能 ;; esac
 case "$SUBJ" in fix* | *修*) add 缺陷修复 ;; esac
 case "$SUBJ" in perf*) add 性能 ;; esac
 
@@ -130,7 +131,8 @@ for t in "${types[@]}"; do
     前端) echo "证据 前端：用户端起得来（/v1/site-config 有升级后的请求），前端报错没有新的「启动失败」；改了的页面用 agent-browser 在正式域名上点一遍关键交互" ;;
     定时任务) echo "证据 定时任务：下面每个任务生效后第一次真实执行成功（task done），处理结果符合预期，失败不比对照多" ;;
     节点程序) echo "证据 节点程序：节点由面板自己收敛，不等人升；巡检账号读 servers 的 agent_version 与心跳，节点端不低于「对象 pdnd」那一版的服务器才算（一台都没有是无样本），它们在线、启用的节点都 running，serve 日志里这一版没有「节点收敛停发」，探测站真连通；只核已在新版上的服务器（verify skill「核验方法」）" ;;
-    缺陷修复) echo "证据 缺陷修复：原触发条件在升级后再次出现（下面的验收条件），原错误没有复发，行为符合预期；触发条件没出现就是无样本，能安全地自己触发（只读接口、测试账号）就自己触发" ;;
+    新功能) echo "证据 新功能：核对开放范围，按验收条件只读确认目标用户能完成操作，检查不应受影响的场景。部署成功不代表已开放或有人使用" ;;
+    缺陷修复) echo "证据 缺陷修复：只读确认原触发条件再次出现，原错误没有复发，行为符合预期。能观察却没触发才是无样本；看不到触发条件或结果是采集失败" ;;
     性能) echo "证据 性能：同等请求量下改到的接口平均耗时（check.sh 接口一节的毫秒）、错误率达到提交说明里的预期" ;;
   esac
 done
@@ -147,7 +149,8 @@ acc="$( { { git log -1 --format=%B "$C"; git for-each-ref --format='%(contents)'
             | grep -E '^验收' | sed -E 's/^验收[:：]?[ ]*//; s/）$//'
           git log -1 --format='%(trailers:key=Accept,valueonly)' "$C"; } | awk 'NF && !seen[$0]++')"
 if [ -n "$acc" ]; then printf '%s\n' "$acc" | sed 's/^/验收 /'
-elif [[ " ${types[*]} " == *" 缺陷修复 "* ]]; then echo "验收 缺（从提交说明与关联线程补出原触发条件和修好后的预期，再核）"; fi
+elif [[ " ${types[*]} " == *" 缺陷修复 "* ]]; then echo "验收 缺（从提交说明与关联线程补出原触发条件和修好后的预期，再核）"
+elif [[ " ${types[*]} " == *" 新功能 "* ]]; then echo "验收 缺（从需求和关联线程补出谁做什么、应看到什么结果，再核）"; fi
 
 # check.sh 参数：类型对应的关键接口，加上这个提交在 handler 里新增、改动的接口注册行
 routes=()

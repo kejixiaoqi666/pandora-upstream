@@ -68,6 +68,16 @@ out="$(bash "$VR" "$PD")"
 check c.节点端 "$out" "对象 pdnd 还没上" "类型 节点程序 缺陷修复" "验收 缺（从提交说明与关联线程补出原触发条件和修好后的预期，再核）"
 out="$(bash "$VR" "$DOC")"
 check d.只改说明 "$out" "对象 无（只改说明、skill、测试、CI，不用核验）"
+mkdir -p .githooks .amp
+touch .githooks/pre-push .amp/services.yaml
+git add -A && git commit -qm 'ci: 合入前检查'
+check d2.开发工具不用等发版 "$(bash "$VR" HEAD)" '对象 无（只改说明、skill、测试、CI，不用核验）'
+echo 'x' >panel/main.go; echo 'x' >.githooks/pre-push
+git add -A && git commit -qm 'feat(shop): 增加搜索'
+check e.混合提交仍验新功能 "$(bash "$VR" HEAD)" '对象 panel 还没上' '类型 新功能' '验收 缺（从需求和关联线程补出谁做什么、应看到什么结果，再核）'
+echo 'y' >panel/main.go
+git add -A && git commit -qm 'feat(shop): 搜索无结果时给提示' -m 'Accept: 顾客搜索不存在的商品 → 显示无结果'
+check e2.新功能带出预期 "$(bash "$VR" HEAD)" '验收 顾客搜索不存在的商品 → 显示无结果'
 # 节点端版本号是最早含它的 v 标签（v2 被跳过没上生产，v3 带着同一份节点包上了），面板回滚了的版本不算上了生产
 git tag v1 "$FIX2"; git tag prod/v1 "$FIX2"
 git tag v2 "$PD"; git tag v3 "$DOC"; git tag prod/v3 "$DOC"; git tag prod/v4 "$DOC"; git tag prod-failed/v4 "$DOC"
