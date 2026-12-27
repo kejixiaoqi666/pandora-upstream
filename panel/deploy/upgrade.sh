@@ -175,7 +175,8 @@ result_write() {
   systemctl start --no-block pandora-health.service >/dev/null 2>&1 || true
 }
 # 续做记录：停服之前写、结束时删。步骤 step：swap（停了服、在换程序与迁移，新版还没起过）、started（新版起过服务）、
-# rollback（在回到快照）、install（在跑某一版的 install.sh）、install-rollback（install 出事在回到上一版）。
+# rollback（在回到快照）、install（在跑某一版的 install.sh）、install-rollback（install 出事在回到上一版）、
+# recover（回滚受阻，只起回装着的程序，不能再退迁移）。
 # 中途断电、单元被杀时开机或单元失败后由 pandora-upgrade-resume.service 跑 upgrade.sh resume 按实际状态做完
 journal_set() { # KEY=VALUE…（与已有的合并）
   local kv i old=()
@@ -282,6 +283,7 @@ GIFT_REFUSAL='无法确认分销礼品卡安全：查库失败或目标程序未
 gift_freeze() {
   NEW_LIVE=""
   log "$GIFT_REFUSAL" >&2
+  journal_set step=recover rb=keep
   healthy_now || start_services || true
   recovered_or_operator "$GIFT_REFUSAL"
 }
@@ -827,8 +829,10 @@ rollback_to() {
   else
     log "回滚到快照 ${snap##*/}（$(env_value "$snap/snapshot.env" FROM)，迁移 $target）"
   fi
-  local rb=same
+  local rb=same step=rollback
   if [ -n "$swap" ]; then rb=swap; elif (( db > target )); then rb=down; fi
+  # 起过新版却停不下来，它仍可能开始接收写入。停稳之前不能给续做留下退库许可。
+  if [ "$rb" = down ] && [ -n "${NEW_LIVE:-}" ]; then step=recover; rb=keep; fi
   NEW_LIVE=""
   # 续做记录的 from 一律是要回到的旧版、to 是出事的那一版：upgrade 的自动回滚已经这样记了；手动回滚第一次写
   #（它的 FROM_LABEL 是现在装着的坏版），续做时按它冻结坏版、说回到了哪一版
@@ -838,11 +842,12 @@ rollback_to() {
   else
     jf="$(label_version "$from")"; jt="$(label_version "$(current_label)")"
   fi
-  journal_set step=rollback "snap=$snap" "from=$jf" "to=$jt" "started=${STARTED:-}" "rb=$rb" "recovery=$recovery"
+  journal_set "step=$step" "snap=$snap" "from=$jf" "to=$jt" "started=${STARTED:-}" "rb=$rb" "recovery=$recovery"
   autostart_off
   stop_services || die "停服务失败"
   gift_safe "$db" "$snap/bin/pandora" "$recovery" || gift_freeze
   if (( db > target )) && [ -z "$swap" ]; then
+    [ "$step" != recover ] || journal_set step=rollback rb=down
     log "migrate down --to $target（从 $db）"
     # 自动回滚退不动（Down 守卫，如 00220 已有退款先到的挂账案）：不留着停服，把这一版重新迁满、起回来，交运维
     if [ "$mode" = auto ] && ! pandora_run "$INSTALL_DIR/bin/pandora" migrate down --to "$target"; then
@@ -981,7 +986,9 @@ restart_current() {
   log "$1（输出见上）：不留着停服，用现在装着的程序重新迁满、起服务" >&2
   pandora_run "$INSTALL_DIR/bin/pandora" migrate up || die "重新迁满也失败；服务已停"
   grants || die "收敛运行角色权限失败；服务已停"
-  start_services || die "起服务失败；服务已停"
+  # 在启动命令之前撤销退库许可。即使只启动了公开接口，断电后也不能按旧记录再退一次。
+  journal_set step=recover rb=keep
+  start_services || die "重新起服务失败，请核对两个服务的状态"
   # 执行了启动命令不算恢复：等 readyz
   wait_ready || die "$1，用现在装着的程序重新起来也 90 秒内没有健康：仍不可用"
   autostart_on
@@ -1192,9 +1199,8 @@ cmd_install() {
   log "结论：成功"
 }
 
-# install 出事时回到装之前的那一版：停服 → 库比它新就用现在装着的程序退迁移（与 upgrade 的自动回滚同口径，不要确认：
-# 新版刚上线几分钟，且刚做过备份）→ 跑那一版自己的 install.sh → 等健康、启动检查。退不动迁移时不留着停服：把服务起回来，
-# 退出码 3 交运维
+# install 出事时回到装之前的那一版：停服 → 确认可以退迁移才退 → 跑那一版的 install.sh → 等健康、启动检查。
+# 退不动迁移时把服务起回来，退出码 3 交运维。
 install_rollback() {
   local prev="$1" prev_max="$2" why="$3" tree="$4" floor="${5:-0}" db cur_max rc=0
   log "install 失败（$why），自动回到 $FROM_LABEL"
@@ -1204,28 +1210,33 @@ install_rollback() {
   [[ "$floor" =~ ^[0-9]+$ ]] || floor=0
   # 库在这次 install 之前就比上一版程序新（上次只换程序回滚留下的）：重装上一版要退掉早就接收过写入的迁移，不做
   (( floor <= prev_max )) || reinstall_target "$tree" "$why；上一版只认识到迁移 $prev_max，库在这次 install 之前就已是 $floor（之前只换程序回滚留下的），重装上一版要退掉早有数据的迁移"
-  # rb=down：这里已确认新版没服务过，续做可以照退；keep：服务过，只有迁移没变时才走到这里
-  # 停不下来就不退迁移、不换程序：还在跑的新程序会碰到退掉的表结构
-  # 后台检测触发回滚时，成功安装留下的续做记录已经清掉。
+  # 先记 keep。只有停稳、读到库版本且新版没服务过，才允许续做退库。
   # 恢复摘要与目标包摘要由调用方从 install 开始时的记录带来（GIFT_RECOVERY、TREE_SUMS）：此刻的 release.env 是
   # 出事的那一版的，反向安装时它的恢复摘要不是要回去的程序
   local recovery="${GIFT_RECOVERY:-}"
-  journal_set step=install-rollback action=install "rb=$([ -z "${STARTED:-}" ] && echo down || echo keep)" \
+  journal_set step=install-rollback action=install rb=keep \
     "recovery=$recovery" "tree_sums=${TREE_SUMS:-}" \
     "prev_tree=$prev" "prev_max=$prev_max" "tree=$tree" "floor=$floor" "skip_nginx=$SKIP_NGINX" \
     "from=$(label_version "$FROM_LABEL")" "to=$(label_version "$TO_LABEL")" "prev_sums=$(sha256sum "$prev/SHA256SUMS" | cut -c1-64)"
   if ! stop_services; then
+    journal_set step=recover
     start_services || true
     record auto-rollback "$TO_LABEL" "$FROM_LABEL" "failed: stop services; nothing rolled back"
-    log "回滚前停服务失败（journalctl -u pandora-serve -u pandora-worker），没有退迁移、没有换程序，已把服务重新起来" >&2
+    log "回滚前停服务失败（journalctl -u pandora-serve -u pandora-worker），没有退迁移、没有换程序，已尝试重新起服务" >&2
     recovered_or_operator "$why；回滚前停服务失败，没有退迁移、没有换程序"
   fi
-  db="$(db_version)" || { start_services || true; wait_ready || true; die "读不出库里的迁移版本；已尝试把服务重新起来（$(healthy_now && echo 健康 || echo 仍不可用)）"; }
+  if ! db="$(db_version)"; then
+    journal_set step=recover
+    start_services || true
+    wait_ready || true
+    die "读不出库里的迁移版本；已尝试把服务重新起来（$(healthy_now && echo 健康 || echo 仍不可用)）"
+  fi
   gift_safe "$db" "$prev/bin/pandora" "$recovery" || gift_freeze
   if (( db > prev_max )); then
     # 最后一道：新版服务过（可能已接收写入）就不自动退迁移
     [ -z "${STARTED:-}" ] || reinstall_target "$tree" "$why；新版服务过，回到上一版要把迁移从 $db 退到 $prev_max，会丢数据"
     read -r cur_max _ < <(binary_migrations "$INSTALL_DIR/bin/pandora") || cur_max=0
+    journal_set rb=down
     log "migrate down --to $prev_max（从 $db）"
     if (( cur_max < db )) || ! pandora_run "$INSTALL_DIR/bin/pandora" migrate down --to "$prev_max"; then
       reinstall_target "$tree" "回滚要把迁移从 $db 退到 $prev_max，退不动"
@@ -1262,6 +1273,8 @@ recovered_or_operator() { # <原因>
 reinstall_target() {
   local tree="$1" rc=0
   log "$2（输出见上）：不留着停服，把这一版的 install.sh 再跑一遍" >&2
+  # 安装器自己会起服务。再次中断只能核包、重装目标版，不能再按上次的 rb=down 回退。
+  journal_set step=install live=1 rb=keep
   mark_install_pending || true
   PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || rc=$?
   retire_node_round || rc=1
@@ -1282,8 +1295,8 @@ reinstall_target() {
 #                                反复崩溃时回到快照不丢数据才回，否则新版留着交运维
 #   install                      还没起新版（live 空）回到上一版；起过就把这一版的 install.sh 再跑完、不退迁移
 #   install-rollback             照中断前的结论（rb=down 才退迁移）回到上一版
-#   快照不在                     用现在装着的程序迁满、起回来，冻结交运维
-# 做完都写结果、发心跳；回不去就冻结（rollback-failed）
+#   recover                      不再尝试回滚，只起服务、检查健康、交运维
+#   快照不在                     用现在装着的程序迁满、起回来，交运维
 cmd_resume() {
   [ -f "$JOURNAL" ] || { log "没有续做记录，不用做什么"; exit 0; }
   ACTION=resume
@@ -1328,6 +1341,9 @@ cmd_resume() {
       [ -n "$snap" ] && [ -f "$snap/snapshot.env" ] \
         || restart_current "续做记录里的快照 ${snap:-（空）} 不在，回不到 ${FROM_LABEL:-上一版}"
       resume_rollback "$snap" "升级中断（$step）" "$([ "$rb" = swap ] && echo swap)" ;;
+    recover)
+      start_services || true
+      recovered_or_operator '回滚受阻，续做只起回当前程序，不退迁移' ;;
     install-check)
       start_services || true
       recovered_or_operator '安装预检中断，尚未更换程序或迁移' ;;
@@ -1345,7 +1361,7 @@ cmd_resume() {
       install_rollback "$(env_value "$JOURNAL" prev_tree)" "$(env_value "$JOURNAL" prev_max)" "install 中断（$step），续做回到上一版" \
         "$tree" "$(env_value "$JOURNAL" floor)" ;;
     install-rollback)
-      # rb=down：中断前已确认新版没服务过；keep：服务过（迁移没变才会走到这里）；没记的按服务过
+      # 只有明确记着 rb=down 才能继续退迁移，其余情况按可能服务过处理。
       [ "$rb" = down ] && STARTED="" || STARTED=1
       local prev prev_max floor
       prev="$(env_value "$JOURNAL" prev_tree)"; prev_max="$(env_value "$JOURNAL" prev_max)"
