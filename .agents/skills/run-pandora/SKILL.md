@@ -45,7 +45,7 @@ amp orb services ensure      # 起 .amp/services.yaml 声明的 customer-mock（
 
 ### 给用户一条登录好的预览链接
 
-（xiaobai 12-25 定）给用户看页面，一律给一个点开就登录好、直接停在那一页的链接，不让他先登录再自己找页面：
+给用户看页面，一律给一个点开就登录好、直接停在那一页的链接，不让他先登录再自己找页面：
 
 ```text
 <预览地址>/__mock/login?to=<# 后面的地址，URL 编码>[&email=<别的演示账号>]

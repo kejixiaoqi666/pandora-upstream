@@ -18,7 +18,7 @@ globs:
   - `#/messages?tab=announcements`：消息页公告标签
   - `#/tickets/new?order=<订单 id>`：新建工单预填关联订单；`#/tickets/<id>`、`#/help/<slug>`
 - 页头只有标题，没有副标题（10-16 设计稿）：标题默认取 `pages.ts` 的 `PAGES`（页面键 → 标题字符串）；子页经 `customer/head.tsx` 的 `usePageHead(标题, 返回落点)` 覆盖标题并给「‹ 返回」（应用内有上一页就退回，直接打开的地址退到落点）
-- 叫法（用户 12-01 定）：店里卖的叫「套餐」，买下的叫「订阅」，「一份」只作量词；地址叫「链接」或「订阅链接」，客户端叫「App」，导入叫「添加」，周期说「买多久」。分销中心用「重置链接」（用户 12-04 定）。禁词和例外范围以 `panel/frontend/tests/mock-customer-wording.test.ts` 为准；引用第三方 App 含禁词的按钮名时，每篇第一次出现补半句我们的叫法。
+- 叫法：店里卖的叫「套餐」，买下的叫「订阅」，「一份」只作量词；地址叫「链接」或「订阅链接」，客户端叫「App」，导入叫「添加」，周期说「买多久」。分销中心用「重置链接」。禁词和例外范围以 `panel/frontend/tests/mock-customer-wording.test.ts` 为准；引用第三方 App 含禁词的按钮名时，每篇第一次出现补半句我们的叫法。
 - 页面数据只经 `common/` 与外框 `customer/queries.ts` 的查询取，同一接口同一查询键；外框 schema 不够用时在 `queries.ts` 里写全，外框经 `select` 取自己的部分（订阅列表、佣金概况即如此），不另起查询键。
 - `common/` 只放多个用户端页面共用的东西；只有一个页面用的放回该页面目录，后台也要用的提升到 `core/` 或 `ui/`，不让后台引用 `customer/screens/common`。
 - schema 按 Go 实际编码写严：无 omitempty 的字段必填（指针 / 可空列 nullable），只有 omitempty 的字段可选；页面对缺席做降级，而不是放宽 schema。实时失效只靠查询的 `meta.topics`。

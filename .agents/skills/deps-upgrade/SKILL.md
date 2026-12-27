@@ -165,7 +165,7 @@ pdnd 里共有 6 处 fork。上游基点、导入时的差异和本仓库在基�
 
 给客户的 App 安装包地址在 `panel/frontend/src/customer/screens/common/apps.ts` 的 `APPS`（订阅导入页、「添加到 App」、帮助中心的 App 教程都读这一张表），带版本号的几个（Clash Meta for Android、Clash Mi、Clash Verge、v2rayNG、sing-box、FlClash）写死，处理每周的 dependabot PR 时顺手换成各仓库最新的正式版：文件名会跟着版本变，换完逐条请求确认拿得到文件（`curl -sL -r 0-15 -o /dev/null -w '%{http_code}'` 回 206）。
 
-**FlClash 例外：停在 0.9.5，不跟最新版**（xiaobai 12-25 定）：0.9.6 起换了新内核，社区反馈不稳。换它的版本要先问 xiaobai；换时仓库在 `concord-net/FlClash`（从 `chen08209/FlClash` 改名过去），核对它发布页的 `SHA256SUMS`。
+**FlClash 例外：停在 0.9.5，不跟最新版**：0.9.6 起换了新内核，社区反馈不稳。dependabot 或例行升级都不动它；xiaobai 点名要换时，仓库在 `concord-net/FlClash`（从 `chen08209/FlClash` 改名过去），核对它发布页的 `SHA256SUMS`。
 
 ## 8. dependabot PR
 

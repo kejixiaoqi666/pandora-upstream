@@ -10,7 +10,7 @@ globs:
 - 状态六种（`StatusOpen`、`StatusPendingUser`、`StatusPendingAgent`、`StatusEscalated`、`StatusResolved`、`StatusClosed`）。转换走 `panel/internal/module/support/service/rules.go` 的转换表 `CanTransition`，写库带 `WHERE status = 旧状态`。
   - 客服能直接设的状态见 `agentSettable`；`pending_user` 只由客服公开回复驱动，手工设成「等待用户」却没有回复，用户会一直等。
   - 撤回不是新状态，是 closed 加原因。关闭原因四种（`ClosedByUser`、`ClosedWithdrawn`、`ClosedByAgent`、`ClosedAuto`），用户端展示与解决率统计都靠它；转出 closed 时清空原因与说明。改状态时各列怎么写统一在 `agentStatusCols`，新增改状态的路径照它写，不要各写一份。
-- 用户端建单不带标题（xiaobai 12-24 定）：`subjectFromBody` 取正文首个非空行，截到 120 字，不足 4 字的前面加「用户咨询：」。`subject` 照样必有值，后台列表、搜索、站内通知、Telegram 提醒都读它；接口仍收选填的 `subject`（升级前打开的旧页面还会带）
+- 用户端建单不带标题：`subjectFromBody` 取正文首个非空行，截到 120 字，不足 4 字的前面加「用户咨询：」。`subject` 照样必有值，后台列表、搜索、站内通知、Telegram 提醒都读它；接口仍收选填的 `subject`（升级前打开的旧页面还会带）
 - 用户端「我的工单」列表带 `last_message_author_kind`（最后一条非系统消息是谁发的，不含内部备注），只用来显示「客服已回复」；建单响应与详情不带。
 - 优先级由分类推导（`priorityFor`），用户不能自选；分类是封闭枚举。SLA 截止时间建单时按优先级算好（`slaDue`，首次响应时限必须小于解决时限）。
 - SLA 升级是 asynq 定时任务 `support:escalate_sla`（每 5 分钟），只做「首次响应已超时且未响应 → escalated」这一件幂等的事，审计记 system；后台手动触发走同一个 `escalateOverdue`。

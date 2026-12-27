@@ -17,7 +17,7 @@ globs:
 
 `module-payment.md` 的子领域（全模块共用的安全与查单约定、索引在那份）。
 
-- 用户端聚合同一种付款方式，微信、支付宝各一个入口，USDT 由用户选网络；优先成功率而非低价，付款区只显示含手续费的实付总额（xiaobai 12-16 定）。不要把未付款、缺回调或重复点击当渠道故障。换同方式的通道先在事务外核对原付款，锁内再核对原意图和确认金额；不要自动换链或涨价。原渠道查回「没有这笔单」（`ChannelNotFound`，易支付 code≠1）与未付一样放行，更早已取消的意图查回没有也不挡（xiaobai 12-25 定：渠道没建单就不可能已收款，漏网的迟到款照旧进挂账）；查单出错、状态不明（易支付 status 不是 0/1、回了别的商户单号）照旧拒绝。守卫 `TestPayReplaceVerifiesOriginal`、`TestPayReplaceOlderNotFound`、`TestRoutingCooldown`。
+- 用户端聚合同一种付款方式，微信、支付宝各一个入口，USDT 由用户选网络；优先成功率而非低价，付款区只显示含手续费的实付总额。不要把未付款、缺回调或重复点击当渠道故障。换同方式的通道先在事务外核对原付款，锁内再核对原意图和确认金额；不要自动换链或涨价。原渠道查回「没有这笔单」（`ChannelNotFound`，易支付 code≠1）与未付一样放行，更早已取消的意图查回没有也不挡（xiaobai 12-25 定：渠道没建单就不可能已收款，漏网的迟到款照旧进挂账）；查单出错、状态不明（易支付 status 不是 0/1、回了别的商户单号）照旧拒绝。守卫 `TestPayReplaceVerifiesOriginal`、`TestPayReplaceOlderNotFound`、`TestRoutingCooldown`。
 - 用户手续费（代码里叫 surcharge，区别于渠道成本 `Fee`）：
   - 每个在线渠道「固定 + 比例」（`fee_fixed` 元、`fee_percent` 百分比），缺省 0；线下渠道库里 CHECK 不许设。公式 `Surcharge(应付) = 应付 × 比例 / 100 + 固定`，向上取整到分（`service/surcharge.go`）。
   - 发起支付时意图金额 = 订单应付 + surcharge，`surcharge_amount` 记在意图和收款上；最低付款额按应付判断。入账时 `SettleInput.Amount = 实收 − surcharge`（等于订单应付，订单那边的核对不变），`SettleInput.Surcharge` 交给账本单独贷记 `platform_revenue / payment_surcharge`，不计入佣金基数、不改订单总额。

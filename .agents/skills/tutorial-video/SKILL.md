@@ -83,5 +83,5 @@ amp orb service logs tutorial-rec     # 录完 amp orb service stop tutorial-rec
 ## 5. 看，再给 xiaobai 看
 
 1. 在用户端假后端打开教程页，手机宽和宽屏各看一遍：能放、点步骤跳得对、文字和画面对得上。
-2. 给他一条点开就登录好、直达这篇的链接，写法见 run-pandora skill「给用户一条登录好的预览链接」，`to` 是 `%2Fhelp%3Ftutorial%3D<代号>`。做完先给他看，他说可以再推 `dev`（xiaobai 12-25 定）。
+2. 给他一条点开就登录好、直达这篇的链接，写法见 run-pandora skill「给用户一条登录好的预览链接」，`to` 是 `%2Fhelp%3Ftutorial%3D<代号>`。做完先给他看，他说可以再推 `dev`。
 3. 产物在 `panel/frontend/` 下，照 verify skill 先过草稿 PR。上线后核正式域名上 mp4 回 206、CSP 有 `media-src 'self'`。

@@ -23,7 +23,7 @@ globs:
 - 卡的形状由 `reseller_gift_cards_shape` 钉住（00234）：兑换前必有取出；本店管理码一定是兑换时扣款，兑换后有 `retry_hash`（12-20 起只为满足约束照写、不再核对，删列与约束要另写迁移）；兑换或作废后 `code_sealed` 清空，库里不留可还原的卡密。
 - 卡密只存 HMAC（`crypto.InfoHMACResellerGiftCard`，按用途加前缀做域分隔）与封存的明文。审计、日志、错误里都不出现卡密。
 
-## 旧密码卡已下线（xiaobai 12-19 定）
+## 旧密码卡已下线
 
 - 00234 之前发的卡 `shop_managed` 为假：兑换时客户设管理密码、凭管理编号查询与换链接，兑换出的订阅标 `gift_card`。12-19 生产上只剩两张测试卡且已在后台终止，整套流程删掉：兑换页不认它（预览、兑换都回 `ErrGiftCodeUnusable`），`/v1/redeem/holder` 两个接口、管理密码哈希、试错计数、旧卡退款一并删除。
 - 分销商名下的旧卡只剩历史记录（列表、开卡记录照常显示，作废记录按 `pay_on_redeem` 显示成「已退款」）；取卡密、作废碰到旧卡整批回 409「旧密码卡已停用」（`lockOwnGiftCards`），repo 的作废、兑换也只认 `shop_managed`。

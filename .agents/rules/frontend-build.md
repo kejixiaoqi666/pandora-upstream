@@ -43,7 +43,7 @@ globs:
 
 ## 依赖清单
 
-加依赖不用问（xiaobai 12-24 定），条件在 `panel/frontend/AGENTS.md`「CSP」。现有的几类：数据（react、react-dom、@tanstack/react-query、zod）；设计系统（`tailwindcss` 与 `@tailwindcss/vite` 全站启用，`@base-ui/react`、`class-variance-authority`、`clsx`、`tailwind-merge`、`tw-animate-css`，见 `design-spec.md` 第 2 节）；动效 `motion`（整套可用）；图标 Hugeicons Pro（`@hugeicons/react`、`@hugeicons-pro/core-stroke-rounded`，构建时打进产物）；`@jsquash/webp`（工单图片压缩，只在 worker 里用）。
+加依赖不用问，条件在 `panel/frontend/AGENTS.md`「CSP」。现有的几类：数据（react、react-dom、@tanstack/react-query、zod）；设计系统（`tailwindcss` 与 `@tailwindcss/vite` 全站启用，`@base-ui/react`、`class-variance-authority`、`clsx`、`tailwind-merge`、`tw-animate-css`，见 `design-spec.md` 第 2 节）；动效 `motion`（整套可用）；图标 Hugeicons Pro（`@hugeicons/react`、`@hugeicons-pro/core-stroke-rounded`，构建时打进产物）；`@jsquash/webp`（工单图片压缩，只在 worker 里用）。
 
 - Pro 包走私有源 `npm.collectui.pro`，令牌 `HUGEICONS_NPM_TOKEN`：CI 只在装依赖那一步经 `NODE_AUTH_TOKEN` 传；orb 里是同名项目 secret，`~/.npmrc` 只写变量引用。
 - 版本全部精确锁定，不写 `^` 或 `~`；装依赖只走 `npm ci`。

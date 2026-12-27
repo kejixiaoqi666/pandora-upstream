@@ -35,7 +35,7 @@ globs:
 - `BeginManifestTransaction`：在检查点 `.lock` 上准备签名清单；`Commit` 原子写本地可信检查点；上传顺序见 `runWebDAVUpload`（探测 → 归档 → checksum → manifest → `Commit` → `ReplicateTrustedCheckpoint`）。
 - `WebDAVClient`：对象名只接受 `pandora-postgres-*.dump.age` / `.sha256` / `.manifest.json` 后缀；发布用临时 `.partial.<uuid>` 再 `MOVE`，`Overwrite: F`；上传后按摘要回读校验（`webdav.go`）。
 - 全量与升级前备份同名（`pandora-postgres-<时间>.dump.age`），放在备份目录的 `full/`、`pre-upgrade/` 子目录里，`VerifyLocalPair` 与封条照样认；只有顶层的核心备份上传异地。
-- 远端留存（`remote_retention.go`）：`webdav-upload` 在检查点复制之后调 `PruneRemote`——PROPFIND Depth 1 列目录，`RemoteRetention`（纯函数）按「2 天内每份都留、再往前每个 UTC 日最新一份留到 14 天（xiaobai 2026-12-19 定）、再往前每 ISO 周最新一份留 8 周、每月最新一份留 12 个月」挑出要删的，最新一份不管多旧都留；只有三种对象齐全的才进 `RemoteRetention`、占名额，上传中途失败的残件（`partialDrops`）留 14 天后删，远端一份完整的都没有时不删；只认本工具的三种对象，别的文件不碰；一次最多删 `remoteDeleteMax`（200）份，先删最旧的，余下的下一次接着删。清理失败不算上传失败，结果行写 `prune=failed`（成功写 `pruned=N`）。
+- 远端留存（`remote_retention.go`）：`webdav-upload` 在检查点复制之后调 `PruneRemote`——PROPFIND Depth 1 列目录，`RemoteRetention`（纯函数）按「2 天内每份都留、再往前每个 UTC 日最新一份留到 14 天、再往前每 ISO 周最新一份留 8 周、每月最新一份留 12 个月」挑出要删的，最新一份不管多旧都留；只有三种对象齐全的才进 `RemoteRetention`、占名额，上传中途失败的残件（`partialDrops`）留 14 天后删，远端一份完整的都没有时不删；只认本工具的三种对象，别的文件不碰；一次最多删 `remoteDeleteMax`（200）份，先删最旧的，余下的下一次接着删。清理失败不算上传失败，结果行写 `prune=failed`（成功写 `pruned=N`）。
 
 ## 签名清单链
 

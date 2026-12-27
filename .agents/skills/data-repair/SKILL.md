@@ -56,7 +56,7 @@ description: pandora 数据巡检报警或钱对不上时怎么修脏数据：�
 
 - **时间点**：`failing_since` 前后发生了什么。样例记录的创建、更新时间；同一来源的账本交易（`ledger_transactions` 按 `source_type`、`source_id`）；`audit_events` 里同一资源的动作。
 - **请求**：审计或日志里的 `req_id`，`sudo grep -h '<req_id>' /var/log/pandora/serve.log /var/log/pandora/worker.log`。
-- **有没有人手改过库**：问用户；看有没有不经面板的改动痕迹（`updated_at` 变了却没有对应的审计或事件）。
+- **有没有人手改过库**：看有没有不经面板的改动痕迹（`updated_at` 变了却没有对应的审计或事件）；查不出就在结论里写「不能排除手改」，不停下问。
 - **代码**：这段时间部署了哪个版本，属主模块那条写路径最近改过什么（`git log -- panel/internal/module/<属主>/service/`）。照规则文件里写的锁序与「同一事务」约定，找哪一步没在同一事务里、或被绕过了。
 
 结论写成一句话：「<代号> 的 N 条，是 <哪条写路径> 在 <什么情况> 下只写了一半 / 被手改」，带上依据。
