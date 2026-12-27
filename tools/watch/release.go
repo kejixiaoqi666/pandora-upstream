@@ -12,10 +12,10 @@ import (
 )
 
 // 发版兜底的纯查询：读 .github/workflows/release-watch.yml 最近一次成功的 run 的结论（最后一步叫「结论 <结论>」，
-// 结论的含义见那份 workflow），该叫醒时推一条 release 告警，值班插件据此开一次发版运行或接手线程。
+// 结论的含义见那份 workflow），该叫醒时推一条 release 告警，值班插件据此开接手线程。
 // 仓库公开，GitHub API 不带令牌（每小时 60 次；这里 15 分钟 2 次）。
 
-var releaseVerdictRe = regexp.MustCompile(`^(none|(ready|stuck|unclaimed):[0-9A-Za-z.]{1,40})$`)
+var releaseVerdictRe = regexp.MustCompile(`^(none|(stuck|unclaimed):[0-9A-Za-z.]{1,40})$`)
 var pullStuckRe = regexp.MustCompile(`^pandora-upgrade-[0-9]{8}T[0-9]{6}Z,(v[0-9]+\.[0-9]+\.[0-9]+),stuck$`)
 
 // relStale：release-watch 每 30 分钟跑一次，最近一次成功的 run 超过 2 小时，就是兜底自己停了或一直失败
@@ -74,8 +74,7 @@ func (p *prober) getJSON(ctx context.Context, url string, v any) error {
 	return json.Unmarshal(body, v)
 }
 
-// releaseWake 记下一次 run 的结论，返回这一次该叫醒发版运行的结论（不叫醒时空）：同一个 run 只看一次；
-// ready 要连续两次 run 都是同一个提交（自动发版或改动线程开的发版运行是主路，兜底晚一个小时）；stuck、unclaimed 一次就叫；
+// releaseWake 记下一次 run 的结论，返回这一次该叫醒接手的结论（不叫醒时空）：同一个 run 只看一次；stuck、unclaimed 一次就叫；
 // 同一个结论 7 天内只叫一次（叫醒的运行接不住就会 notify_user，不靠再叫）。
 func (s *store) releaseWake(now time.Time, runID int64, verdict string) string {
 	if runID == 0 || runID == s.RelRun {
@@ -90,18 +89,9 @@ func (s *store) releaseWake(now time.Time, runID int64, verdict string) string {
 			delete(s.RelWoken, v)
 		}
 	}
-	ready := strings.HasPrefix(verdict, "ready:")
-	switch {
-	case verdict == "" || verdict == "none":
-		s.RelReady = ""
-		return ""
-	case !s.RelWoken[verdict].IsZero():
-		return ""
-	case ready && s.RelReady != verdict:
-		s.RelReady = verdict
+	if verdict == "" || verdict == "none" || !s.RelWoken[verdict].IsZero() {
 		return ""
 	}
-	s.RelReady = ""
 	s.RelWoken[verdict] = now
 	return verdict
 }

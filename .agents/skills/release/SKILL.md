@@ -5,144 +5,94 @@ description: Pandora 发版、升级生产、打标签、部署面板与节点�
 
 # 发版
 
-面板自动发布：`dev` 绿灯闸通过后快进 `main`、打 `v*` 标签，`release.yml` 复核并构建双架构 Release。面板机按签名认领拉取部署，`Panel receipt` 验签登记结果。面板升级结果由面板机心跳的 `upgrade=` 交给值班插件（补结果标签、`notify_user`），原开发线程按 verify「合进 dev 之后」主动核验，不等升级线程消息。第 3 节的升级线程只用于人工发起、关闭自动发版后的发版运行或异常接手。
+面板发版全自动：`dev` 上的 CI 跑完，`auto-release.yml` 跑 `release.sh plan`、`ship`，快进 `main`、打 `v*` 标签；`release.yml` 再核一次绿灯闸、编双架构包、建 Release；Release 出来后 `auto-release.yml` 跑 `handoff` 并签名认领 `prod-claim/<版本>-1`；面板机的拉取定时器验签后自己升级，`Panel receipt` 验签回执写 `prod/` 或 `prod-failed/`。节点不经发版，由面板自己收敛（第 4 节）。从推送 dev 到生产首次就绪中位约 10 分钟；dev CI 全绿之后的分段中位是出包约 2 分钟、Release 到面板机认领 33 秒、认领到升级单元启动 22 秒、启动到就绪 13 秒、就绪到 `prod/` 55 秒，`python3 tools/deploy-timing/timing.py -n 10` 看最近几次。
 
-要不要排队、要不要出版本、交不交升级、夜里推不推通知这些判定都在 `release.sh` 里机械地做（`plan`、`ship`、`handoff`、`quiet` 的退出码），agent 与 workflow 只照退出码办，不临场判断。
+要不要出包、排不排队、交哪一版、夜里通不通知都由 `release.sh` 的退出码定（`plan`、`ship`、`handoff`、`quiet`），agent 与 workflow 只照退出码办。
 
-## 谁来点头（用户 2026-12-08 定；12-12 定日常零人工确认，三档见根 AGENTS.md「什么时候问用户」）
+## 谁确认
 
-用户原话：「代码通过了检查，说明没有大问题，小问题可以修复处理，大问题有回滚。升级了以后通知我一下就行，让我知道有这个事情。」
+- **出包、升级、回滚都不问人。** 检查绿了就出包、升级，夜里也一样；保护在发布前的检查和升级脚本里，不在确认里。顺利上线不通知任何人；回滚、交运维（`deploy.sh` 退出码 2、3）、复查有告警时 `notify_user`。北京时间 23:00 到 08:00 顺利上线连人工升级也不通知（`release.sh quiet` 打印「通知：夜里」），出事照发。
+- **要本人在 prod-guard 弹框里按的**：手动退迁移的回滚（`PANDORA_UPGRADE_CONFIRM_DOWN=1`）、恢复旧备份、删远端标签或 Release。
+- **程序直接拒绝的**：带不在事务里、没在 `panel/db/NOTX-VERIFIED` 登记验证的迁移（CI 的 `migrations-notx.sh` 让 dev 变红；漏网的由 `handoff` 记 `prod-failed/`、不交）；回滚兼容检查没过、出错或 `panel/db/ROLLBACK-BREAKING` 命中基准（`release.yml` 不出包，按 new-migration 分版上线）；迁移对账 `mismatch` 或 `needs-confirmation`（`upgrade.sh` 拒绝，照 prod-ops「迁移对账」只读核对）；带 `PANDORA_MIGRATIONS_VERIFIED`、绕过健康闸或不带计划的 `deploy.sh upgrade`（prod-guard 拒绝）。
+- **只改不影响发布包的说明、skill、测试、CI** 不出 Release（`plan` 退出码 3，清单是 `release.sh` 的 `NO_RELEASE_PATHS`），下一个真改动一并带上。
 
-- **出 GitHub Release 不用问，dev 绿了就发**（用户 2026-12-10 定，仿 Amp「main 绿了就部署」；12-11 定改由 GitHub Actions 发）。触发是事件，不是钟点。自动发版开着时（`release.sh auto` 退出码 0，见「自动发版的开关」）由 `auto-release.yml` 在 dev 的 CI 跑完后 `plan`、`ship`，Release 出来后交升级，agent 什么都不用做；关着时照旧：改动线程推进 `dev` 后订阅这次提交的 CI（verify skill「合进 dev 之后」），全绿后照下面「开一次发版运行」开一个 fresh 的 Sonnet 线程跑 `plan`、`ship`。两种都不经过常驻线程（12-11 定：常驻的发版线程每醒一次都要重读很长的上下文，已撤）。改动线程和别的线程自己不 `ship`，除非用户当场在那个线程里说「发版」。
-  - **一次只有一版在路上**（xiaobai 2026-12-24 同意，取代 12-19「最新通过检查的版本直接上、不等上一版」，回到 12-10 的做法）：比生产新、没失败的 `v*` 标签还在出包，或最新的 Release 已发布而生产还没有结果（`prod/`、`prod-failed/`）时，`plan` 与 `ship` 退出码 4「已排队」，不打新标签。它有结果后重新 `plan`（`Panel receipt` 写 `prod/` 后派发 `Auto release`），取那一刻最新的绿提交，期间推进 `dev` 的提交并进这一版：要出的包数跟着时间走，不跟着推送次数走。原因是每个发布包都记着出包时生产在跑的程序（恢复程序，面板机的礼品卡闸核对它），几版同时在路上就只能逐版出包、逐版升，推得密时队只涨不消（12-24 12:15Z 起 27 分钟打了 13 个版本，3 版等基准等了约 27 分钟后失败、没出包，排在后面的版本从推送到上线 24 到 87 分钟，不堵时约 10 分钟）。出包失败的（`release.yml` 跑完、没有 Release）、含没修的失败版的、比最新 Release 更早而交接不会再交的遗留 Release 都不算在路上；查不到（`gh`、`git` 出错）退出码 1，这次不发；还没有 `prod/` 标签时不排队。要发的提交自己（或它之前那个编过候选的标签提交，见「自动发版」）已打标签、还在出包、之后没有会出 Release 的新提交时也是退出码 4。`handoff` 交最新的 Release；生产落后不止一版时（这条规矩之前出的包、人工回退之后）由「迁移升级」一行定先升哪一版。`ship` 复查并原子推送 `main`（带租约）、`v*` 和 `rel-claim/<提交>`，并发只能推上一路。
-  - **版本号以 git 为准**：回报、通知、交代里的版本号一律读 origin 上实际指向那个提交的 `v*` 标签（`release.sh version <提交>`，给 `ship` 的那个提交也读得到；`ship` 最后打印的 `version <版本>` 也是从 origin 读回来的），不抄 `plan` 算出的号（12-11 发版运行报了 plan 的号，实际推上去的是另一个）。
-  - **不分白天夜里**（xiaobai 2026-12-18 定，取代 12-11 的「夜里照常发，走 install、带不在事务里的迁移、回滚要退迁移的留到 08:00」与 21:15、22:00 两个时间点）：通过检查就出包、交升级、升级，这三种夜里也照常走。夜里只剩一条：北京时间 23:00 到 08:00 顺利上线不 `notify_user`（`release.sh quiet`）。节点也不分白天夜里（第 4 节）。
-  - **兜底**：`.github/workflows/release-watch.yml` 每 30 分钟只读巡检。自动发版关着时连续两次有可发的没发（`ready`），值班插件开一次性发版运行（带 `rel-<提交前 12 位>` 标签）。交给升级 30 分钟还没有结果（`stuck`），或最新 Release 出包超过 60 分钟没人接（`unclaimed`），探测站推值班 webhook，值班插件在运维项目开线程照第 3 节「兜底：接手」做。探测站每 30 分钟 ping 值班告警入口与备用入口，一个不通就经另一个 `notify_user`（`tools/watch/README.md`）。
-- **只改不影响发布包的说明、skill、测试、CI**：`plan` 退出码 3，下次发版一并带上。随包说明和构建输入的例外见第 1 节。
-- **升级生产不事先问，出事才推送**：Release 出来后按第 3 节升级。自动发版顺利上线不推送、不通知改动线程；回滚、交运维或复查有告警时 `notify_user`。手动升级在运维线程报版本、用时、告警，通知照第 3 节的夜里规则。
-- **自动回滚只在升级当场判**：upgrade 与 install 都先做本地加密备份，就绪后默认每 15 秒查一次，共两次。只要新版可能已接收写入，自动回滚就不退迁移；无法无损恢复时交运维。之后发现严重故障照 prod-ops「什么时候自动回滚」处理。
-- **新迁移要先证明回滚兼容**：有基准时，兼容检查失败、出错或 `panel/db/ROLLBACK-BREAKING` 命中基准都不出包。确认不兼容就按 new-migration 分版上线。对已发布的包，照 `release.sh diff` 摘要末行「迁移升级」选目标；通知时写明带了哪些迁移、出事怎么回滚：
-  - 「直接升，只换程序回滚」：发布包的 `PANDORA_ROLLBACK_SWAP_FROM` 记着验证过的旧程序版本，回滚到匹配的快照时可保留新表结构。
-  - 「按顺序先升 <版本>」：生产跳过了版本，目标的回滚兼容检查验证的又不是生产那一版。先升中间最新的、从生产升过去回滚只换程序的那个 Release（两者之间没有新迁移，或它验证的正是生产那一版；一个都没有就升紧挨着生产的那一个），升完再对下一个出摘要（发版流水线合并第 2 步，2026-12-19）。没有新迁移也会出这一行：目标发布包记的恢复程序（`PANDORA_RECOVERY_SHA256`）不是生产在跑的程序时，面板机的礼品卡闸会拒绝直接升（12-21 生产 1102 → 1333），中间版也要过同一道（恢复程序是生产的）。
-  - 「直接升，回滚要退迁移」：例如走 install 且迁移有变化。新版就绪前失败可自动退本次迁移；就绪过就不自动退，需退迁移时退出码 3，交运维。
-- **例外：带不在事务里、没登记专项验证的迁移的版本不上线**（12-12 定，代替原来的「先问用户」：问了也只是知情，保护不了什么；照根 AGENTS.md「什么时候问用户」第二档，程序直接拒绝、没有放行按钮）。`-- +goose NO TRANSACTION` 的迁移（或没有 `-- +goose Up` 的）中途失败会留下一半、自动回滚退不干净，所以**在合入与打标签之前就拦**：每个这种迁移都要在 `panel/db/NOTX-VERIFIED` 登记「文件名 sha256 验证用例」，验证用例证明中断后重跑能完成、可重复执行、上一个 Release 的程序跑得了（new-migration skill）；CI 的 `migrations-notx.sh`（panel-deploy 的迁移冻结 job）没登记、登记对不上就红，dev 红了 `plan` 不发、`pr-merge.sh` 不合。漏网的（登记前已发布的）由 `release.sh diff` 兜底判「迁移升级：不上线」：`prod-upgrade.sh plan` 退出码 9（计划有阻塞），升级线程打 `prod-failed/<版本>`（说明写「带不在事务里的迁移，不上线」），在开发项目开修复线程**补验证用例与登记，不改已发布的迁移**（`migrations-frozen.sh` 也不许改），`notify_user` 告诉用户哪条迁移、谁在修；补上登记的下一版照常升。
+## 一次只有一版在路上
 
-- **面板发版不碰节点**（xiaobai 2026-12-19 定，取代 12-14「面板升级只提供节点候选包」）：面板发版只把节点包带到面板机上，节点由面板自己收敛（第 4 节）。
+比生产新、还在出包或已发布还没有结果的 `v*` 在路上时，`plan`、`ship` 退出码 4，不打新标签。它有结果后 `Panel receipt` 写 `prod/` 时派发 `Auto release`，取那一刻最新的绿提交，期间推进 dev 的提交并进这一版。原因：每个发布包记着出包时生产在跑的程序（礼品卡闸核它），几版同时在途只能逐版出包、逐版升，推得密时队只涨不消（12-24 实测排在后面的版本 24 到 87 分钟才上线）。
 
-手动退迁移、恢复旧备份、删除远端标签或 Release 要等本人按钮确认。迁移对账返回 `needs-confirmation` 时停止，照 prod-ops「迁移对账」只读核对，不设置确认变量。临时库演练按 prod-ops 执行。`dev`、`main` 都不强制推送（根 `AGENTS.md`「仓库约定」）。
+版本号是 `v<年>.<月>.<Unix 秒>`，只往前走。回报和通知里的版本号读 origin 上实际的标签（`release.sh version <提交>`，或 `ship` 最后打印的 `version <版本>`），不抄 `plan` 算出的号。
 
 ## 自动发版
 
-凡是会出 Release 的 `dev` 推送，`Rollback compat` 都在其他 CI 期间对回滚基准（`release.sh predicted-base --pending`）验证双架构发布包。基准是这个提交出包时生产会在跑的程序：有版本在路上（已打标签，在出包或已发布、还没有结果）就是它，没有就是生产在跑的那一版；还没打标签的提交不当基准。在路上的那一版还没发布时用它的 dev 候选程序验，候选取不到就改对已发布的基准验（不让 dev 变红，只是出包时复用不上）。正式发版时前面没有别的版本在路上，基准就是生产在跑的程序，不用等也不用猜；只复用本仓库 dev 上的成功验证（推送触发的，与打完标签后补跑的），要同架构、同基准版本与标签提交，出包时从发布包里取出的程序摘要等于凭据记的摘要，验证的那个提交与标签提交之间改的文件都不触发 `Rollback compat`（`release-proof.sh`）；凭据缺失、基准不同（在路上的那一版失败了）或摘要对不上就完整重跑（各架构 3.5 到 5 分钟）。
+`auto-release.yml` 在 dev 的 CI 跑完、Release 跑完、每 30 分钟和手动触发（`gh workflow run auto-release.yml -R shiheishan/pandora`）时跑，`concurrency` 组 `auto-release` 保证同时只有一个。开关是 dev 上 `.github/auto-release.env` 的 `AUTO_RELEASE=on`；`release.sh auto` 退出码 0 表示开着。
 
-**打完标签补验一次**（2026-12-25）：提交推上来时对着的是那一刻的基准，推得密时它出包前又发了一版，凭据的基准就差一版（12-25 00:44Z 到 01:42Z 连发 7 版，5 版因此在出包时整套重跑，各多 4 分钟多）。所以 `ship` 推完标签后，dev 上还有没进这一版、会出 Release 的改动，而这一版的程序已经有了（标签提交的候选）时，打印一行 `preverify dev`，`auto-release.yml` 的 `preverify` job 据此在 dev 头上再跑一次 `Rollback compat`（`workflow_dispatch`），对着刚打标签的这一版验；下一版出包时认这次的凭据，它还差一点没跑完（已跑 3 到 7 分钟）就等它，不另起一遍。补跑不进绿灯闸，派不出去或没过只是下一版照旧原地验证。手动 `ship` 时看到这一行自己跑 `gh workflow run rollback-compat.yml -R shiheishan/pandora --ref dev`。`release.yml` 的绿灯闸单独一个 job，与编译、回滚兼容并行，签名与组包等它过（发版流水线合并第 1 步，2026-12-19）。候选构建与 `Rollback compat` 的触发范围都盖住会出 Release 的全部文件（`release_test.sh` 核对）：没有候选的版本出包时取新号、完整重编。**标签打在编过候选的提交上**（2026-12-25，`release.sh` 的 `tag_commit`）：最新的绿提交常是只改说明、skill、测试或 CI 的尾提交，它没编过候选（12-25 连发的 8 版里 5 版如此，出包各重编 2 到 3 分钟）。这时标签打在它之前最后一个改了发布输入的提交上、用那个提交的候选号，`main` 照样快进到最新的绿提交：尾提交不进这一版的发布包（本来也不改它），但随 `main` 上去，`main` 上跑的工作流和新线程读到的 skill、说明不落后。所以 `main` 可以比最新的 `v*` 标签多出几个不出 Release 的提交。用 `python3 tools/deploy-timing/timing.py -n 10` 看分段耗时，回执时间不能代替首次就绪时间。
+1. 用 GitHub App 的短期令牌（只有本仓库 contents 与 workflows 写权限）检出 dev，跑 `plan`：0 就 `ship`；3、4 只记摘要；1（CI 红、绿灯闸没过）记一条警告，由推那个提交的改动线程修（verify skill）。
+2. 同一次运行接着 `handoff`：最新 Release 还没交、没有别的升级在进行时打印 `handoff <版本> <提交>`，`panel-pull/sign.sh` 核来源证明后签 `prod-claim/<版本>-1`。要仓库变量 `PANEL_PULL=on`。
+3. `PANEL_RECEIPT=on` 时首次签发派发目标版本快查：最多等 20 分钟读回执，验签后写结果标签；写了 `prod/` 再派发下一次 `Auto release`。
 
-`.github/workflows/auto-release.yml`（用户 2026-12-11 定，仿 Amp「CI 绿了流水线就发」）在 dev 上的 CI 跑完、Release 跑完、每 30 分钟和手动触发（`gh workflow run auto-release.yml -R shiheishan/pandora`）时跑一次，`concurrency` 组 `auto-release` 保证同一时间只跑一个（写在 job 上：PR、别的分支、fork 的 CI 跑完触发的运行在 job 的 `if` 就被跳过，不进队列，顶不掉排着的真运行；开关是这个 job 的第一步，不另起 runner，2026-12-24）：
+回滚兼容检查：每次会出 Release 的 dev 推送，`Rollback compat` 都用预测的回滚基准（`release.sh predicted-base --pending`：在路上的那一版，没有就是生产那一版）的程序在新库上实跑，凭据给出包时复用（`release-proof.sh`，基准、架构、摘要都对上才复用，否则在 `release.yml` 里整套重跑，各架构约 4 分钟）。`ship` 打印 `preverify dev` 时 `preverify` job 对刚打标签的这一版补验一次，让下一版出包能复用。标签打在最后一个改了发布输入、编过候选的提交上，`main` 照样快进到最新绿提交。
 
-1. 开关关着（见下一节）就什么都不做。
-2. 用 GitHub App 的短期令牌（只有本仓库的 contents 与 workflows 写权限）检出 dev，跑 `release.sh plan`：0 就 `ship`（它打印 `preverify dev` 时由单独的 `preverify` job 派发补验，那个 job 只有 actions 写权限）；3 没新东西、4 已排队都只记进 run 的摘要；同一次运行接着 `handoff`，Release 出完包时也是先 plan、ship 再交接；1（CI 红了、绿灯闸没过）记一条警告，由推那个提交的改动线程修（verify skill），不把每次运行弄红。GITHUB_TOKEN 推不了含 workflow 改动的 `main`，它推的标签也触发不了 release.yml，所以推送用 App 令牌；读 Actions 与 Release 用 GITHUB_TOKEN。
-3. 自动交接必须设置仓库变量 `PANEL_PULL=on`，否则报错，不转交升级线程。`release.sh handoff` 在最新 Release 还没交给升级、没有别的升级在进行时打印最后一行 `handoff <版本> <提交>`，由 `panel-pull/sign.sh` 签 `prod-claim/<版本>-1`，这个认领就是交接记录（2026-12-19 起不再推 `prod-start/`，没签上的下一次再交）；「按顺序先升」交中间那一版；含上一次失败、没修的版本打 `prod-failed/` 不交。
-4. 签发 `prod-claim/<版本>-1` 供面板机拉取。仓库变量 `PANEL_RECEIPT=on` 时，只有首次签发才派发目标版本快查。最多等 20 分钟，目标未就绪隔 15 秒再读，连接失败退避 40 秒，单次 SSH 超时 15 秒。超时或验签失败保留队列，查 `Panel receipt` 和生产原单元，不手补成功。每 30 分钟的巡检仍会收件，处理迟到和后台回滚。快查或巡检首次写入 `prod/` 后由独立 job 显式派发 `Auto release` 重算；重复、失败和回滚不派发。派发失败重跑失败的 job 或等巡检。核对远端结果标签，通知和业务核验不阻塞发版。
-
-App 的私钥只在 GitHub environment `auto-release` 里（部署分支只许 `main` 与 `dev`），别的分支上改出来的 workflow 拿不到。workflow_run 与定时只跑默认分支 `main` 上的 auto-release.yml，`release.sh` 与开关读 dev 上的；所以改了 auto-release.yml 要等下一次 Release 把它带上 `main` 才生效。
-
-### 自动发版的开关
-
-开关是 dev 上的 `.github/auto-release.env`：`AUTO_RELEASE=on` 才开，其余都算关。发版暂停（`RELEASE_PAUSED=1`）与停止部署（`DEPLOY_PAUSED=1`）2026-12-19 撤掉（xiaobai 授权的发版流水线合并：检查绿了就上，出问题靠快速换回上一版）。要挡住的改动不合进 `dev`；已上线的出问题照 verify skill「严重缺陷」换回上一版。停止节点升级见 prod-ops「节点在线升级」的「关掉」。
-
-`release.sh auto` 退出码 0 表示开着：要 dev 上写着 on，并且 `main` 上已经有 auto-release.yml。开关关着时 auto-release.yml 什么都不做，照下面「发版运行」由 agent 发；开着时发版运行第 0 步就收尾，release-watch 不报 `ready`。打开前用户要先在 GitHub 上配好（「仓库设置」一节），然后在开发项目的线程里改这个文件为 on、照 verify skill 合进 dev，再手动触发 `gh workflow run auto-release.yml -R shiheishan/pandora -f check=true`。`check` 只用 App 令牌对 `main` 做 `git push --dry-run`，不验证交接或收件。看 run 摘要，失败就改回 off，照「发版运行」做。
-
-**一次例外**：2026-12-11 打开开关时，main 没有等下一次 Release，而是用户同意直接快进到 dev 上已全绿的提交、不打 `v*` 标签，好让 auto-release.yml 当晚上 main 试跑。快进的那一段只改了 `.agents`、`.github` 与说明，不进发布包。之后 main 照旧只由 `release.sh ship` 快进。
-
-## 发版运行
-
-只在自动发版关着时用（`release.sh auto` 退出码 3）。发版运行是一个 fresh 的 Sonnet 线程，只做一次 `plan` 加它引出的 `ship` 或交运维，干完就停下（不归档，根 AGENTS.md「常驻任务与自动化」第 4 条）。开它的有三路：改动线程（dev 绿了）、升级线程（升级有结果）、探测站（值班插件）。去重靠线程标签 `rel-<提交前 12 位>`，提交是这次要发或要交升级的那个，几路开的运行都用它，跨线程用 find_thread 看得到。
-
-**开一次发版运行**（改动线程、升级线程照这个开）：
-
-1. 先只读地判一次，没东西就不开：`git fetch -q origin --tags && git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh && bash /tmp/release.sh plan`。先跑 `bash /tmp/release.sh auto`，退出码 0（自动发版开着）就不开，交给 auto-release.yml。`plan` 退出码 0 时提交取最后一行 `ship <提交> <版本>` 里的；4（已排队：有版本在路上）不开，它有结果后升级线程收尾时开的下一次运行会接；改动线程 3、1 不开，升级线程收尾时 3 也开（交下一版）（1 由探测站的 `ready` 接）。
-2. find_thread 查 `label:rel-<提交前 12 位>`，结果里有 `created` 在 2 小时内的就不开，它会做这一版（不加 `archived:false`：干完的运行不归档，看的是建线程的时间）。
-3. 没有就 create_thread：`project` 填 `xiaobai/pandora`，`model` 填 `anthropic/claude-sonnet-5-5`，`labels` 填 `["rel-<提交前 12 位>"]`，prompt 写「发版运行：照 origin/dev 上 release skill「发版运行」做（git fetch -q origin --tags && git show origin/dev:.agents/skills/release/SKILL.md）。由 <本线程链接> 开：<一句原因>」。不等它，也不要它回消息。
-
-**发版运行怎么跑**（不管谁开的）：状态都在 origin 的标签里（`v*`、`prod/`、`prod-start/`、`prod-guard/`、`prod-claim/`、`prod-failed/`；旧的 `prod-asked/` 不再打，`freeze/`、`unfreeze/` 2026-12-19 撤掉、留着不读），不靠聊天记录。
-
-0. `git fetch -q origin --tags && git show origin/dev:.agents/skills/release/release.sh > /tmp/release.sh && bash /tmp/release.sh auto`：退出码 0（自动发版开着）就回一行「自动发版开着，交给 auto-release.yml」收尾。
-1. `bash /tmp/release.sh plan`，按退出码：
-   - **0**：先去重：find_thread 查 `label:rel-<提交前 12 位>`，有比本线程早建、`created` 在 2 小时内的别的线程，就回一行「<那个线程> 在发这一版」收尾；没有就用 update_thread 给本线程加这个标签（`labels.add`，已有就跳过）。再照第 2 节 `ship`、看 release.yml、核附件；`ship` 退出码 4 就回一行收尾，之后说到版本号都用 `ship` 打印的 `version <版本>`。出好包后看有没有升级在进行：最新的 `prod-start/` 那一版还没有 `prod/`、`prod-failed/` 就只出包，那个升级线程收尾时会开下一次运行，由 `handoff` 交最新可上的那一版；没有就照第 3 节「从开发项目发起」交运维。
-   - **4**：已排队（有版本在路上：还在出包，或已发布、生产还没有结果），只回一行。
-   - **3**：没有新东西。再看最新 Release 有没有结果标签（`prod/`、`prod-guard/`、`prod-failed/`），有就回一句收尾；没有就看有没有人接：find_thread 查 `label:rel-<那一版提交前 12 位>`（不加 `archived:false`，干完的线程不归档），算「有人在接」的只有三种：比本线程早建、`created` 在 2 小时内的发版运行；`agentState` 正在干活的升级线程（运维项目的）；升级线程挂着还没跑的日程（`list_schedules` 里目标是它、已启用、`nextRunAt` 在将来：等变更锁释放），或这一版已有 `prod-claim/` 而认领它的升级线程还在干活。有就只回一行等它。升级线程停着、没日程却没打结果标签，算断了。都没有，就给本线程加这个标签，再分两种：没有 `prod-start/`（手动发的、出包后发起线程断了），`git ls-remote --tags origin 'prod-start/<版本>'` 仍为空就照第 3 节交运维；已有 `prod-start/`（升级线程断了、停下却没打结果标签），同样照第 3 节开升级线程，不再打 `prod-start/`，交代里写明「接手：先用 `deploy.sh status` 与升级单元的结论核实生产实际版本，已升上的照实补结果标签，没升的照常升」。
-   - **1**：照本 skill 处理（CI 红了按第 3 节「发版时 dev 的 CI 红了」）。
-2. 探测站开的另看一眼：有 `prod-claim/` 超过 90 分钟没结果、升级线程不在跑，就 `notify_user`。
-3. 不分白天夜里（xiaobai 2026-12-18 定）。本线程不连生产、不改代码、不提交。
-4. 收尾：回完一行、或出好包（并交了运维、认领好）就算干完，不等升级。交运维时 create_thread 失败（工具里没有、报错）不算干完：`notify_user` 说清哪一版没交出去（12-11 有发版运行开不了线程，改发消息又被退回，没人知道，这一版晚了一夜）。干完就停下：不归档本线程，也不 snooze 本线程，由用户自己处理（根 AGENTS.md「常驻任务与自动化」第 4 条）。
+App 私钥只在 environment `auto-release` 里（部署分支只许 `main`、`dev`）。workflow_run 与定时只跑 `main` 上的 auto-release.yml，所以改了它要等下一个 Release 带上 `main` 才生效。
 
 ## 1. plan：挑提交、出摘要（只读）
 
 ```bash
-bash .agents/skills/release/release.sh plan            # 或 plan <提交>，指定 dev 上某个推送头
+bash .agents/skills/release/release.sh plan            # 或 plan <提交>
 ```
 
-它从 `dev` 最新的推送头往回找第一个能过绿灯闸（`.github/scripts/release-gate.sh`，与 release.yml 同一个）的提交：上一个 Release 以来 dev 各 workflow 最近一次都绿、有覆盖节点端代码的 ARM64 race。最新的还没跑完 CI 就发前一个绿的，不用等；都不过时它打印原因（红了按 ci-triage skill 修，ARM64 因故没跑用 `gh workflow run pandora-native.yml --ref dev` 补）。退出码 0 是有可发的，4 是已排队（有版本在路上，见上面「一次只有一版在路上」），3 是没有新东西（包括上个 Release 以来只改了说明、skill、测试、CI 与探测站，清单是 `release.sh` 的 `NO_RELEASE_PATHS`；发布包里的 `panel/deploy/RUNBOOK.md` 不算说明，出包用的 `release.yml` 与 `rollback-compat.sh` 不算 CI），1 是出错或被拦（包括这个提交已打过标签、release.yml 失败了：不再给它打新号；标签打在它之前那个编过候选的提交上、失败后没有新提交也一样）。摘要里有：版本号（`v<年>.<月>.<Unix 秒>`，用户 2026-12-08 定，仿 Amp 的时间戳版本号：机器按出摘要那一刻算，不用人取号；按语义化版本比较只往前走，比以前按当月序号取的 `v2026.12.17` 等都大；节点在线升级比的是节点端的发版序号 serial，不看版本号）、提交列表、新迁移、生产走 upgrade 还是 install、DB-IP 钉过期时直接阻断（换钉见 RUNBOOK 第 20 章）。
+从 dev 最新的推送头往回找第一个过绿灯闸（`.github/scripts/release-gate.sh`，与 `release.yml` 同一个）的提交：上一个 Release 以来 dev 各 workflow 最近一次都绿、有覆盖节点端代码的 ARM64 race。最新的还没跑完就发前一个绿的；都不过时打印原因（红了按 ci-triage skill 修，ARM64 没跑用 `gh workflow run pandora-native.yml --ref dev` 补）。退出码 0 有可发的，4 已排队，3 没有新东西，1 出错或被拦（含这个提交已打过标签、`release.yml` 失败了：不再给它打新号）。摘要里有版本号、提交列表、新迁移、走 upgrade 还是 install、DB-IP 钉过期（直接阻断，换钉见 RUNBOOK 第 20 章）。
 
-**部署与核验分开**：启动检查通过即完成面板部署。值班和巡检跟进异常，改动线程按 verify 核验实际效果，后续版本不等节点收敛或业务核验。
-
-改了热路径的，发版说明里写上改前改后的数字（`perf-compare.yml`，见 `panel/tests/perf/gate/README.md`）或「没比」；认证、钱、迁移、节点通道的改动合 dev 前已走过 reviewing-changes skill 的合入前审查。
+改了热路径的，发版说明写改前改后的数字（`perf-compare.yml`）或「没比」。
 
 ## 2. ship：推 main 与标签
 
 ```bash
 bash .agents/skills/release/release.sh ship <提交> <版本>    # plan 最后一行原样照抄
-gh run watch <run-id> --exit-status                       # ship 打印的 run，约 9 分钟
+gh run watch <run-id> --exit-status                       # ship 打印的 run，中位约 2 分钟
 ```
 
-`ship` 不再重跑绿灯闸（`plan` 刚跑过，签名之前 `release.yml` 还有一道），再判一次排队，本地打附注标签，`git push --atomic` 带 `main` 的租约一次推上 `main` 快进（到 `<提交>`）、`v*` 标签（打在 `<提交>` 自己，或它之前最后一个改了发布输入、候选号正是这一版的提交上，见「自动发版」）与认领标签 `rel-claim/<提交>`（几路同时到只推得上一路，另一路退出码 4），从 origin 读回实际的标签打印 `version <版本>`，然后打印 release.yml 的 run。打印了 `preverify dev` 就照「自动发版」的「打完标签补验一次」补跑。不能快进时它拒绝：有人直接往 `main` 提交过，先把 `main` 合回 `dev`（工作分支 → `dev`、等绿），再从新的绿提交发。之后不逐步汇报，升级生产后的通知见第 3 节。
-
-推 `main` 与标签：agent 用 orb 里用户自己的 GitHub 身份；auto-release.yml 用 GitHub App 的短期令牌（Actions 自带的令牌推不了含 workflow 改动的 `main`，它推的标签也触发不了 release.yml）。
-
-run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.assets | length'` 是 8（两个架构各一个包、`.sha256`、`.manifest.sha256`，加 `get.sh`、`SHA256SUMS`）。校验和、来源证明、清单签名 release.yml 里都核过了。
+`ship` 再判一次排队，`git push --atomic` 带 `main` 的租约一次推 `main` 快进、`v*` 标签与 `rel-claim/<提交>`（几路同时到只推得上一路，另一路退出码 4），打印 `version <版本>` 与 `release.yml` 的 run。打印了 `preverify dev` 就 `gh workflow run rollback-compat.yml -R shiheishan/pandora --ref dev`。不能快进时拒绝：有人直接往 `main` 提交过，先合回 dev 再从新的绿提交发。run 绿了 `gh release view <版本> --json assets --jq '.assets | length'` 应是 8。
 
 ## 3. 升级生产并复查
 
-人工升级与异常接手要生产凭据，只在运维项目 `xiaobai/pandora-ops` 的线程里做（prod-ops skill「在哪个项目里做」）。`plan`、`ship` 不要生产凭据，开发项目、运维项目里都能做（用 orb 里用户自己的 GitHub 身份）。自动发版开着时由 `auto-release.yml` 签发机器拉取认领，下面「从开发项目发起」只在自动发版关着时由发版运行做。
+自动发版下升级不经任何线程：面板机拉取认领、出计划、`upgrade.sh` 升级，结局经回执与心跳回来。只有两种情况在运维项目 `xiaobai/pandora-ops` 开线程（要生产凭据，prod-ops skill「在哪个项目里做」）：值班插件为 `stuck`、`unclaimed` 开的接手线程，和 xiaobai 在运维线程里说「发版」。
 
-**从开发项目发起**（发版运行；自动发版开着时是 `handoff`）：拿不到生产当前版本，基准取排除已有同版 `prod-failed/` 后版本号最大的 `prod/<版本>` 标签，再用 `release.sh diff <基准> <版本>` 出摘要。升级状态都记在只追加的附注标签里，不靠聊天记录：`prod/` 表示已升级，`prod-claim/<版本>-<n>` 表示已交给升级、在升（自动交接是 `sign.sh` 签的 `-1`，线程是 `release.sh claim`，接手的 n 递增；旧的 `prod-start/` 2026-12-19 起不再打，只兼容读），`freeze/`、`unfreeze/` 是 2026-12-19 撤掉的发布冻结留下的，不再打、不再读，`prod-guard/` 仅兼容旧版的观察记录，`prod-failed/` 表示失败或回滚。这些标签普通推送，不移动、不删；它们不匹配 `v*`，不触发 workflow。`prod-claim/`、`prod/`、`prod-failed/` 由签名任务或升级线程打（`prod/`、`prod-failed/` 也可能由值班插件按面板机报来的升级结局先补上，已有的不重复打）（下面「在运维项目里」）。没有新迁移、或「迁移升级」一行说直接升的，直接交给运维项目升级；说「按顺序先升 <版本>」的，交的是那个版本，它升完下一轮再对最新的 Release 出摘要；说「不上线」的照样交，升级线程照上面「例外」处理。交之前 `git fetch --tags` 再看一次：最近一次结果是 `prod-failed/<失败版>`，而要交的那一版标签比它早推（回滚前出的包，带着同样的提交），就给它打 `prod-failed/<版本>`（说明写「含 <失败版>，没修，跳过」）、不交；修复的提交绿了会出新的一版。交的做法：用 create_thread 在运维项目里开一个线程（`project` 填 `xiaobai/pandora-ops`，`labels` 填 `["rel-<那一版提交前 12 位>"]`，发版运行凭它看出这一版有人在升），交代版本号（`release.sh version <提交>` 读到的）、摘要（走 upgrade 还是 install、有没有新迁移），以及「照 origin/dev 上 release skill 第 3 节「在运维项目里」做：结果标签自己打、改动的线程自己通知、收尾时自己触发下一次，不给开你的发版运行发消息」。同一时间只交一个升级：最新的 `prod-start/` 那一版还没有 `prod/`、`prod-failed/`，就不开新的，那个升级线程收尾时开的下一次运行会用最新的 Release 再交。
+升级状态只在 origin 的附注标签里：`prod-claim/<版本>-<n>` 已交给升级（签名拉取是 `-1`，线程用 `release.sh claim` 认领，接手时 n 递增），`prod/` 已上线，`prod-failed/` 失败、回滚、被拒或不上线。标签普通推送，不移动、不删。远端还留着 12-19 之前的 `prod-start/`、`prod-guard/`、`prod-wait/`、`freeze/`，脚本不再读。
 
-**线程怎么收尾**（通用规矩在根 AGENTS.md「常驻任务与自动化」第 4 条，这里只写发版这几类什么时候算干完）：
-- **发版运行**：见上面「发版运行」的收尾。
-- **升级线程**在部署返回后处理结果，通知跟进线程并触发下一次发布。断线后按原单元名续接。不要等待节点收敛或业务核验。
+### 在运维项目里
 
-**通知改动的线程**（用户 2026-12-10 定；xiaobai 2026-12-19 精简为只在出事时通知）：顺利上线不通知，改动线程照 verify skill「合进 dev 之后」每 15 分钟自己跑 `panel-status`。升级失败、回滚了（打 `prod-failed/` 时），`bash .agents/skills/release/release.sh threads <旧基准> <那个版本>` 列出这一段提交现在的跟进线程（看 `Amp-Thread-ID` 尾注，外部 PR 的合并说明里也有；2026-12-19 之前登记的 `track/` 照读），对每个线程用 send_thread_message 发一句「<版本> 升级失败或回滚了：<原因>，请复核当前生效版本」。发版运行自己、已经归档的线程跳过（send_thread_message 报找不到或已归档就跳过，不重试）。
+1. `bash <(git show origin/dev:.agents/skills/release/release.sh) claim <版本> <本线程链接>`：退出码 4 别人在升、3 已有结果，回一句就停。本线程先前认领过的再跑直接成功。
+2. `deploy.sh status`（prod-ops）看生产实际版本，`release.sh diff <生产版本> <版本>` 出摘要。末行「迁移升级」：
+   - 「直接升，只换程序回滚」：发布包的 `PANDORA_ROLLBACK_SWAP_FROM` 就是生产那一版，出事换回旧程序、不退迁移。
+   - 「按顺序先升 <版本>」：生产跳过了版本，目标验证的不是生产那一版，或目标记的恢复程序不是生产在跑的（礼品卡闸会拒）。升那一版，结果标签与通知都按实际升的那一版，升完再对下一个出摘要。
+   - 「直接升，回滚要退迁移」：例如走 install 且迁移有变化。就绪前失败可自动退本次迁移；就绪过就不自动退，退出码 3 交运维。
+   - 「不上线」：打 `prod-failed/<版本>`，在开发项目开修复线程补 `NOTX-VERIFIED` 登记与验证用例（不改已发布的迁移），`notify_user`。
+3. `prod-upgrade.sh plan panel <版本>` 出计划，接着 `prod-upgrade.sh apply <计划号>`（prod-ops「升级入口」）。按退出码：
+   - 0：打 `prod/<实际版本>`，跑 `check.sh` 对照升级前，照夜里规则报版本、用时、迁移与异常，再触发下一次（`gh workflow run auto-release.yml -R shiheishan/pandora`，失败不重试）。
+   - 2、3：照 prod-ops「发布后复查」处置，打 `prod-failed/<版本>`（已有的 `prod/` 保留），`notify_user`，再照下面通知改动的线程。
+   - 4：变更冲突，一分钟后重试。8：包或生产版本变了，重新出计划。SSH 断线时 `deploy.sh wait <原单元名>` 取最终结果，不重新发起。
 
-**核验结果**（xiaobai 2026-12-19 同意的核验登记精简）：跟进线程只看提交的 `Amp-Thread-ID` 尾注（外部 PR 由 pr-intake 的 `pr-merge.sh` 写进合并说明），核验结论写在跟进线程里，不再登记 `checked/`、`follow/`、`after/`、`partial/`，`track/` 只剩 pr-intake 对账补跟进线程一处，release-watch 不再查漏检、不再推样本等待，也没有核验接手运行；`release.sh` 里登记与查询核验的命令（`verified`、`unverified`、`follow`、`after`、`partial`、`pending`、`samples`、`panel-receipts`）已删，面板机心跳也不再带成功样本。远端已有的这些旧标签不删，`release.sh owners`、`threads` 照读旧的 `track/`。
+**通知改动的线程**：只在打 `prod-failed/` 时。`release.sh threads <旧基准> <那个版本>` 列出这一段提交的跟进线程（`Amp-Thread-ID` 尾注），各发一句「<版本> 升级失败或回滚了：<原因>，请复核当前生效版本」；找不到或已归档就跳过。顺利上线不通知，改动线程照 verify skill「合进 dev 之后」自己查 `panel-status`。自动路径上 `handoff` 记「不上线」、`Panel receipt` 记失败时都不发消息，由改动线程查到 `failed` 后照 verify skill 处理（不上线的就是补登记的修复线程）。
 
-**接手前核实**（xiaobai 12-14 定）：收到 `stuck` 后按 prod-ops 连上面板机。查最新 `prod-claim/<版本>-<序号>`，签名拉取由脚本核实；认领者是线程时，先用 get_thread_status 和 list_schedules 确认它已停且没有恢复日程，才给下面的接手命令单次设置 `PANDORA_STOPPED_CLAIM=prod-claim/<版本>-<序号>`。运行中或查不清不接手。退出码 3 提示已升级成功就核对后只补结果；4 提示未确认就查原单元，续做优先，等原操作结束后重新核实。不要按认领时间强接。
+### 兜底：接手
 
-**兜底：接手**（值班插件为 `stuck`、`unclaimed` 开的运维项目线程）：先 `notify_user` 说哪一版交升级断了、在接手（夜里也发）。`unclaimed` 时用 `release.sh handoff`（说明写本线程链接）交出这一版，退出码 0 才照「在运维项目里」做。`stuck` 时不再打 `prod-start/`，按「接手前核实」确认后跑 `release.sh claim <版本> <本线程链接> --takeover`，退出码 4 且提示「正常等待」就不接手。认领成功后用 `deploy.sh status` 与原升级单元的结论核实生产实际版本，已升上的照实补结果标签，没升的照「在运维项目里」做，不与原操作并行。查 `Auto release`、`Panel receipt` 的运行记录、签名认领和原单元，人工发版时查发版运行线程。查明原因后在开发项目开修复线程，写进收尾的 `notify_user`。
+`release-watch.yml`（探测站每 30 分钟派发）只读地算两件事：交给升级 30 分钟还没有结果（`stuck`），最新 Release 出包超过 60 分钟没人接（`unclaimed`）。探测站推值班 webhook，值班插件在运维项目开线程照这里做。
 
-**发版时 dev 的 CI 红了**：红的是改动线程自己推的提交，由它修（verify skill）。auto-release.yml 只记一条警告，不提醒；下面是自动发版关着时发版运行的做法。发版运行是 fresh 的、每次一个新线程，记不住上一次运行做过什么，所以「同一个提交只提醒一次」靠线程标签 `ci-red-<提交前 7 位>` 记，跨运行可见：先用 find_thread 按 `label:ci-red-<提交前 7 位>` 查，已有线程（不论是被提醒的改动线程还是 ci-triage 线程）就只回一行「仍红，在 <线程> 修」，不再发。没有时，按红的那个提交的 `Amp-Thread-ID` 找到线程，用 get_thread_status 看它：还在、没归档就发一句「<提交> 的 <workflow> 红了，发版被挡住」，再用 update_thread 给它加上这个标签（`labels.add`）；找不到线程或已归档，才用 create_thread 在开发项目开一个线程按 ci-triage skill 修，`labels` 填这个标签。
+1. 先 `notify_user` 说哪一版交升级断了、在接手（夜里也发）。
+2. `unclaimed`：`release.sh handoff`（说明写本线程链接），退出码 0 才照「在运维项目里」做。
+3. `stuck`：连上面板机，查最新 `prod-claim/<版本>-<序号>`。认领者是线程时先用 get_thread_status 和 list_schedules 确认它已停且没有恢复日程，再给接手命令单次设 `PANDORA_STOPPED_CLAIM=prod-claim/<版本>-<序号>`，跑 `release.sh claim <版本> <本线程链接> --takeover`。还在跑或查不清就不接手。退出码 3 提示已升级成功就核对后只补结果；4 提示未确认就查原单元，续做优先。
+4. 认领成功后用 `deploy.sh status` 与原单元的结论核实生产实际版本：已升上的照实补结果标签，没升的照「在运维项目里」做，不与原操作并行。查 `Auto release`、`Panel receipt` 的运行记录找原因，在开发项目开修复线程，写进收尾的 `notify_user`。
 
-**用户直接在运维线程里说「发版」**：没有发起线程，这一个线程从头做到尾：第 1、2 节的 `plan`、`ship`，再照下一段升级。开始升级前看有没有别的升级在进行（最新的 `prod-claim/` 那一版还没有 `prod/`、`prod-failed/`，且认领它的面板机拉取或升级线程还在跑），有就等它，不并行升；没有就 `release.sh claim <版本> <本线程链接>`（认领就是交接记录，不再打 `prod-start/`）。按**实际升到的版本**打 `prod/<版本>`（「按顺序先升」时是那个中间版本），失败或回滚了打 `prod-failed/<版本>`，免得发版运行拿错基准。打完标签同样照上面「通知改动的线程」发消息，其余照下一段。
-
-**触发下一次**（升级线程在下面几处收尾时做）：`bash .agents/skills/release/release.sh auto` 退出码 0（自动发版开着）就 `gh workflow run auto-release.yml -R shiheishan/pandora`（失败了不重试，它每 30 分钟自己也跑）；关着就照「发版运行」里的「开一次发版运行」开一次。
-
-**夜里的通知**：要 `notify_user` 报顺利上线之前先跑 `release.sh quiet`，打印「通知：夜里」就不发（早上看得到就行）；回滚、交运维、`deploy.sh` 退出码 2、3、复查有告警、交接断了这些出事的照发。
-
-**在运维项目里**：第一步 `release.sh claim <版本> <本线程链接>` 认领（用 origin/dev 上那一份：`bash <(git show origin/dev:.agents/skills/release/release.sh) claim …`）：退出码 4 是别的线程已认领、3 是已有结果，都只回一句是谁在升或结果是什么就停下，不升级。本线程先前认领过的（含接手时的 `--takeover`）再跑直接成功。等变更锁这类正常等待（下面的忙退出码 4）只有几分钟，不再记 `prod-wait/`（`release.sh wait` 2026-12-19 撤掉，旧标签照读）。再用 `deploy.sh status`（prod-ops skill）看生产实际版本，`bash .agents/skills/release/release.sh diff <生产当前版本> <版本>` 重出摘要。「迁移升级」说「不上线」的照上面「例外」处理，不升级；说「按顺序先升 <版本>」就升那个版本（不用问），结果标签与通知都按实际升的那一版；其余用统一入口（prod-ops「升级入口」）：`prod-upgrade.sh plan panel <版本>` 出计划（照摘要定走 upgrade 还是 install、生产跳过了版本时先升哪一版，锁定 Release 包的摘要），不等谁同意，接着 `prod-upgrade.sh apply <计划号>`，退出码照 `deploy.sh`（apply 前包或生产版本变了是 8：重新出计划）。部署按以下结果处理。
-
-- 0：立即打实际生效版本的 `prod/` 附注标签并触发下一次发布（顺利上线不通知改动线程）。再跑 `check.sh` 对照升级前。按夜间通知规则报版本、用时、迁移与异常。
-- 2、3、10：按 prod-ops「发布后复查」处置。确认失败或回滚时追加 `prod-failed/`，保留已有 `prod/`，通知用户和跟进线程。暂停且版本仍在线时不记成回滚。后台告警同样按实际版本处理。
-- 4：变更冲突，一分钟后重试。SSH 断线或旧单元返回 5 时，用 `deploy.sh wait <原单元名>` 取最终结果，不重新发起升级。
+面板机拉取遇到升级「忙」（4）或「计划变了」（8）时会卡到认领过期，靠这里接手（拉取脚本不随发版更新，见 prod-ops「面板机上的拉取脚本与定时器」）。
 
 ## 4. 节点版本
 
-**节点不用发版的人管**（xiaobai 2026-12-19 定，像 Amp runner 那样自己跟上新版本；取代 12-14「节点要单独的发布任务、按轮次开轮」）：面板发版只把节点包带到面板机上；跟随开着时序号更高的包自动成为目标，节点端代码没改的面板版本不产生新目标（节点版本沿用最早包含这份节点代码的正式标签，节点在线升级比的是发版序号 serial）。面板每分钟收敛：试点一台、稳定后逐步放开、凭硬证据停发，没有时间窗口。发版运行、升级线程不出节点计划、不等节点、不为节点通知谁。怎么看进度、停发了怎么查和放行、怎么关掉、单台退回，都在 prod-ops「节点在线升级」；规则在 `.agents/rules/module-fleet.md`「收敛」。
-
-改了节点端的线程自己跟到生产（verify skill「合进 dev 之后」，「核验方法」里节点程序那一行）。
+面板发版只把节点包带到面板机上，节点端代码改了才有更高的序号；跟随开着时它自动成为目标，面板每分钟收敛：先升一台试点，稳定满 10 分钟后按 1 + 4 ×（已稳定台数）放开，同时在途至多 8 个，失败退避重试，凭硬证据停发。节点自己判断能不能切（上一代没排空、资源不够就暂缓）。发版和升级线程不出节点计划、不等节点。看进度、停发了怎么查和放行、关掉、单台退回在 prod-ops「节点在线升级」，规则在 `.agents/rules/module-fleet.md`「收敛」。改了节点端的线程自己跟到生产（verify skill「合进 dev 之后」）。
 
 ## 演练与实装验收（按需）
 
 - 演练：`gh workflow run release.yml --ref <分支> -f version=v0.0.0-dryrun`，只构建、上传 artifact，不建 Release。改过 `release.yml`、`build-release.sh`、`get.sh` 时先演练一次。
-- 实装验收要用户给一台全新的 Linux 机器（orb 连不到服务器）：`curl -fsSL https://github.com/shiheishan/pandora/releases/download/<版本>/get.sh | sudo bash` 首装，看 `systemctl status pandora-serve pandora-worker`、`pandora migrate status`、两个前端能打开、节点能接入；有上一版时先装旧版再验升级。只用虚构数据，IP、后台前缀、口令不进仓库。没有机器就不做，安装链路的证据是 CI 的 `panel-deploy.yml` 与 release workflow。
+- 实装验收要一台全新的 Linux 机器：`curl -fsSL https://github.com/shiheishan/pandora/releases/download/<版本>/get.sh | sudo bash`，看 `systemctl status pandora-serve pandora-worker`、`pandora migrate status`、两个前端、节点接入。没有机器就以 CI 的 `panel-deploy.yml` 与 release workflow 为证据。
 - 部署者核来源证明：
   ```bash
   gh attestation verify pandora-panel_<版本>_linux_amd64.tar.gz --repo shiheishan/pandora \
@@ -151,22 +101,17 @@ run 绿了核一眼附件：`gh release view <版本> --json assets --jq '.asset
 
 ## 发错了怎么办
 
-- **绿灯闸没过、偶发失败**（runner、网络、GitHub 502）：等没跑完的 workflow 跑完或补跑 ARM64，在同一个 run 上 Re-run failed jobs，不用重打标签。
-- **workflow 失败、Release 没建出来，要改代码**：在 `dev` 上往前修，等绿，重新 `plan`。它会给一个新的时间戳版本号，旧标签留着不碍事（绿灯闸只认已发布的 Release）；要删旧标签单独问用户（`git push origin :refs/tags/<版本>`）。
-- **Release 已建出来但包有问题**：不覆盖附件、不重用版本号（部署者可能已经装了，`get.sh` 遇到同版本目录内容不同会停下）。发一个新版本；问题严重时把坏版本改成 prerelease（能改回，直接做，做完告诉用户），新版本说明里写明；删 Release 在根 AGENTS.md「什么时候问用户」的本人按钮那一档。已发布的迁移文件不能改（包里的 `deploy/MIGRATE-MANIFEST` 安装时核，RUNBOOK 第 23 章）。
-- **部署者要回退**：不能用 `get.sh` 装旧版本（新迁移已经跑过，旧二进制的 goose 遇到更高号迁移不报错，会跑在新 schema 上）。用 `upgrade.sh install <旧版本>`（prod-ops 的 `deploy.sh install`），它先用当前程序退迁移再装旧包，见 `panel/deploy/RUNBOOK.md` 第 21 章。
+- **绿灯闸没过、偶发失败**：等没跑完的 workflow 或补跑 ARM64，在同一个 run 上 Re-run failed jobs，不重打标签。
+- **`release.yml` 失败、没出 Release**：在 dev 上往前修，绿了下一次 `plan` 取新号。旧标签留着不碍事；删它要本人按钮。
+- **Release 有问题**：不覆盖附件、不重用版本号，发新版本；严重的把坏版本改成 prerelease（能改回，直接做）。已发布的迁移文件不能改（`migrations-frozen.sh`）。
+- **部署者要回退**：不用 `get.sh` 装旧版本（旧程序遇到更高号迁移不报错）。用 `deploy.sh install <旧版本>`，它先用当前程序退迁移再装旧包，见 RUNBOOK 第 21 章。
 
 ## 仓库设置（在本仓库以外，交给用户）
 
-**自动发版要的 GitHub App 与 environment**（用户在 GitHub 网页上做，agent 没有权限，也不该有）：
+自动发版要一个 GitHub App 与 environment，用户在 GitHub 网页上建，agent 没有也不该有权限：
 
-1. 建 App：GitHub 右上角头像 → Settings → Developer settings → GitHub Apps → New GitHub App。名字随意（如 `pandora-release-<你的用户名>`），Homepage URL 填仓库地址，Webhook 一栏取消勾选 Active。Repository permissions 只给两项：Contents 选 Read and write，Workflows 选 Read and write（Metadata 会自动变成 Read-only）；别的都不给。Where can this GitHub App be installed 选 Only on this account。点 Create GitHub App。
-2. 在 App 页面记下 App ID；往下 Private keys → Generate a private key，浏览器会下载一个 `.pem` 文件。
-3. 同一页左侧 Install App → 你的账号旁 Install → Only select repositories 选 `shiheishan/pandora` → Install。
-4. 仓库 Settings → Environments → New environment，名字 `auto-release`。Deployment branches and tags 选 Selected branches and tags，加 `main` 与 `dev` 两条。不要加 Required reviewers（会让每次发版等人点）。
-5. 在这个 environment 的 Environment secrets 里加 `RELEASE_APP_ID`（第 2 步的 App ID）和 `RELEASE_APP_PRIVATE_KEY`（`.pem` 文件的全部内容，含首尾两行；存好后删掉本地文件）。按「自动发版」核对机器拉取与签名收件的仓库变量。
-6. 告诉开发项目里的 agent「App 配好了」：它等 `main` 上有了 auto-release.yml，按「自动发版的开关」打开开关并触发一次核对。
+1. GitHub App：只给 Repository permissions 的 Contents 与 Workflows 读写，Webhook 不勾 Active，只装到本账号，只选 `shiheishan/pandora`。记下 App ID，生成私钥（`.pem`）。
+2. 仓库 Settings → Environments → `auto-release`，部署分支只加 `main` 与 `dev`，不加 Required reviewers。Environment secrets 加 `RELEASE_APP_ID` 与 `RELEASE_APP_PRIVATE_KEY`（`.pem` 全文，存好后删本地文件）。
+3. 仓库变量 `PANEL_PULL=on`、`PANEL_RECEIPT=on`，dev 上 `.github/auto-release.env` 写 `AUTO_RELEASE=on`，再 `gh workflow run auto-release.yml -R shiheishan/pandora -f check=true` 核一次 App 令牌能推 `main`。
 
-App 令牌一小时就过期、只对本仓库、只有这两项权限；私钥只在需要部署分支是 `main` 或 `dev` 的 environment 里。能往 `dev` 推代码的人本来就能发版，这把钥匙没给他们更多权限。
-
-建议在 GitHub 仓库设置里打开 **Immutable releases**（发布后附件与标签不能再改）和限制谁能创建 `v*` 标签的 **Rulesets**。这些不在代码里，没开之前在给用户的发版说明里提醒一次。
+建议打开 **Immutable releases** 和限制谁能建 `v*` 标签的 **Rulesets**。

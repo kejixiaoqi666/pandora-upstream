@@ -65,9 +65,8 @@ type store struct {
 	HbDigest string `json:"hb_digest,omitempty"`
 	// UpgradeWoken：推过的最近一个面板升级结果（单元名每次不同，所以每个单元推一次）
 	UpgradeWoken string `json:"upgrade_woken,omitempty"`
-	// 发版兜底（release.go）：看过的最近一次 run、上一次 run 的 ready 结论、叫醒过的结论
+	// 发版兜底（release.go）：看过的最近一次 run、叫醒过的结论
 	RelRun   int64                `json:"rel_run,omitempty"`
-	RelReady string               `json:"rel_ready,omitempty"`
 	RelWoken map[string]time.Time `json:"rel_woken,omitempty"`
 	// RelSeen：最近一次读到「2 小时内的成功 run」的时间；超过 relStale 没读到就推 verify-error（兜底本身停了也是查不到）
 	RelSeen time.Time `json:"rel_seen,omitzero"`

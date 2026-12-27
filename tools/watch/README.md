@@ -34,7 +34,7 @@
 
 **定时运行打卡**：prod-ops skill 的 `patrol.sh` 跑到结论后 `POST /run/<打卡令牌>`，表单 `job=<名字>&every=<分钟>`（地址在开发项目的 secret `PATROL_CHECKIN_URL` 里，周期写在脚本里，和日程一起改）；`every=0` 表示这条日程撤掉了，接收端删掉记录，监控把这一项从状态页删掉、不算恢复。打卡令牌和心跳令牌是两把：开发项目的 orb 拿到的那把不能冒充生产机心跳。翻转推 `run` 告警，值班插件只 `notify_user`、不开值班线程。
 
-**发版兜底**：每 15 分钟读一次 `.github/workflows/release-watch.yml`（全天每 30 分钟只读地看一次标签与 `release.sh plan`）最近一次成功 run 的结论步骤「结论 <结论>」。`ready:<提交>`（只在自动发版关着时有）连续两次 run 是同一个提交、`stuck:<版本>`（交给升级 30 分钟还没过观察窗口，或过了观察窗口 60 分钟还没结果）或 `unclaimed:<版本>`（出包超过 60 分钟没人接）一次，就推一条 `release` 告警：值班插件对 `ready` 开一个独立的一次性发版运行，对 `stuck`、`unclaimed` 在运维项目开接手线程，它先 `notify_user` 再接手（release skill「兜底：接手」）；同一个结论 7 天内只推一次。最近一次成功的 run 超过 2 小时（兜底停了或一直失败）推一条 `verify-error`（种类沿用旧名），同一段停摆一次，值班插件在开发项目开修复线程。2026-12-19 之前的 run 里的「核验」「样本」步骤不再读（核验登记撤掉）。仓库公开，GitHub API 不带令牌。
+**发版兜底**：每 15 分钟读一次 `.github/workflows/release-watch.yml`（全天每 30 分钟只读地看一次标签）最近一次成功 run 的结论步骤「结论 <结论>」。`stuck:<版本>`（交给升级 30 分钟还没有结果）或 `unclaimed:<版本>`（出包超过 60 分钟没人接）一次，就推一条 `release` 告警：值班插件在运维项目开接手线程，它先 `notify_user` 再接手（release skill「兜底：接手」）；同一个结论 7 天内只推一次。最近一次成功的 run 超过 2 小时（兜底停了或一直失败）推一条 `verify-error`（种类沿用旧名），同一段停摆一次，值班插件在开发项目开修复线程。仓库公开，GitHub API 不带令牌。
 
 **面板升级结果**由心跳的 `upgrade=` 推 `upgrade` 告警（下面「心跳」），值班插件补结果标签并 `notify_user`；`Panel receipt` 工作流失败时结果标签补不上，由发版兜底的 `stuck` 接手。探测站不再自己读 `prod/`、`prod-failed/` 标签直发消息（xiaobai 2026-12-19 定，去掉 Telegram）。
 

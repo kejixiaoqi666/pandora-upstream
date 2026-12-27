@@ -52,7 +52,7 @@ gin、GORM + PostgreSQL 18、Redis（go-redis）、asynq、viper、zap + lumberj
 
 ## 生产环境
 
-生产只读，改东西一律走代码 → `main` → Release → 发布脚本（用户 11-30、12-10 定）。开发线程可以用只读账号（`connect.sh ro`）看生产，把改动跟到确认生产没事；root 钥匙、生产后台管理员、节点机凭据只在运维项目 `xiaobai/pandora-ops`，升级、回滚、节点操作只在那里做（开发线程要回滚就在运维项目开一次性线程）。xiaobai 要的「管理员在后台点的事」是唯一不走代码的改动，由运维线程经 prod-admin skill 的入口替他做（12-24 授权）。外部 PR 在没有 secret 的 `xiaobai/pandora-pr` 里审。做法与红线见 prod-ops skill。
+生产只读，改东西一律走代码 → `main` → Release → 发布脚本。开发线程可以用只读账号（`connect.sh ro`）看生产，把改动跟到确认生产没事；root 钥匙、生产后台管理员、节点机凭据只在运维项目 `xiaobai/pandora-ops`，升级、回滚、节点操作只在那里做（开发线程要回滚就在运维项目开一次性线程）。xiaobai 要的「管理员在后台点的事」是唯一不走代码的改动，由运维线程经 prod-admin skill 的入口替他做。外部 PR 在没有 secret 的 `xiaobai/pandora-pr` 里审。做法与红线见 prod-ops skill。
 
 ## 常驻任务与自动化
 

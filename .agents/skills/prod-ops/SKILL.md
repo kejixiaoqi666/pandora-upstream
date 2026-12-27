@@ -15,7 +15,7 @@ description: pandora 生产巡检、升级与回滚。开发和运维项目都�
 - **派下来要手改面板机的活，整条线程放行一次**（xiaobai 12-19 定：派了活就把做这件事的工具给线程，不一条条点）。第一条手改面板机的命令弹框时，他选「本线程之后的手改面板机都放行」，之后这个线程在面板机上改文件、配置与服务，往面板机传文件，执行看不到内容的脚本都不再问；放行只记在 prod-guard 插件内存里，2 小时或插件重新加载后失效，再弹就再选一次。放行不覆盖改库、退迁移、删面板机上非临时目录的文件、在面板机上直接跑发布回滚脚本，这些照样每条点：清理只删临时目录里自己建的东西，要删别处的单独一条命令、写清删什么。弹框只有他看得到，线程看到的只是命令多等了一会，回报里不写「没有弹框」。同一种手工活出现第二次，就回开发项目把它做成随升级包自动装或仓库里的脚本入口。
 - **机器上还有别的业务**（Xboard、komari、另一个 PostgreSQL 集群 17-sevenboard 等）：一律不碰，不读它们的配置与库。
   查日志用 `journalctl -u pandora-serve -u pandora-worker …` 这样点名单元，不翻整机日志。
-- **升级生产不事先问**：谁在什么时候点头只看 release skill「谁来点头」（唯一的一份）。升完、回滚了、交运维与复查有告警时用 `notify_user` 通知用户。
+- **升级生产不事先问**：哪些要本人按钮、哪些程序直接拒绝只看 release skill「谁确认」（唯一的一份）。升完、回滚了、交运维与复查有告警时用 `notify_user` 通知用户。
 - **面板不分白天夜里**（xiaobai 2026-12-18 定，取代 12-08「夜里只许回滚」与 12-11「夜里只升回滚只换程序的版本」）：通过检查就出包、交升级、升级，走 install、带不在事务里的迁移、回滚要退迁移的夜里也照常走；`deploy.sh` 不再有夜里的退出码 6。节点也没有时间窗口（xiaobai 12-19 定），什么钟点都发。夜里顺利上线不 `notify_user`（`release.sh quiet`），回滚、交运维、复查告警、开了修复照发。
 - **三档照根 AGENTS.md「什么时候问用户」**：等本人按钮的只有手动的要退迁移的回滚（或恢复旧备份）、改库里数据（走 data-repair skill）、永久删生产配置、删远端标签或 Release、改凭据与权限边界，运维项目里由 prod-guard 弹框、每条都点，他不在就 notify_user 后留着等，不靠对话里的同意。手改面板机也弹框，但可以整条线程放行一次（上面一条）。绕过健康闸、强升异常机器、跳过备份或迁移对账、不带计划直接 `deploy.sh upgrade` 被 prod-guard 直接拒绝，没有按钮。
   其余直接做、做完报：升级脚本自己的自动回滚（已就绪后不自动退迁移）、下面「什么时候自动回滚」列的情况、按已定流程的升级与只换程序的回滚、在面板机上跑演练（临时库，不碰线上数据）。
@@ -128,7 +128,7 @@ bash .agents/skills/prod-ops/prod-upgrade.sh apply <计划号>
 
 ## 发布
 
-前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；不事先问（release skill「谁来点头」）。
+前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；不事先问（release skill「谁确认」）。
 
 `deploy.sh` 传到面板机的是本地检出里的 `upgrade.sh` 与 `get.sh`，运维 orb 的检出可能落后，也可能停在刚 `ship`、Release 还没建成的提交。检出按下面切（`git fetch -q origin --tags && git checkout -q --detach <标签>`，`gh release view <标签>` 能看到附件才算建成），不跟 `origin/main`：
 
@@ -217,7 +217,7 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
 
 ## 节点在线升级
 
-**平时不用人管**（xiaobai 12-19 定，像 Amp runner 那样自己跟上新版本）：面板发版只把节点包带到面板机上，不碰节点；跟随开着（缺省）时序号更高的包自动成为目标，节点端代码没改的面板版本不产生新目标。面板 serve 每分钟看一遍所有机器，给还没到目标、现在能安全切换的发升级：先发试点一台（优先 `--pilot` 指定的），升上去稳定满 10 分钟才放开，同时在新版上的台数上限是 1 + 4 ×（已稳定的台数）；同时在途至多 8 个，面板内存用到上限 60% 时不发；每台 12 小时至多升一次，失败按 15 分钟、1 小时、4 小时、之后每 12 小时退避重试。没有时间窗口，什么钟点都发；能不能切由节点自己看（上一代连接没排空、资源不够就暂缓）。上一代排空有时限（xiaobai 12-20 定）：满 24 小时断开超过 5 分钟没有数据的连接，满 72 小时由新一代让它退出，所以一台机器等排空最多等三天；规则在 `.agents/rules/pdnd-node-panel-upgrade.md`「热升级与上一代」。新目标直接取代旧目标，没升完的直接追最新的。规则的事实来源是 `.agents/rules/module-fleet.md`「收敛」，判定在 `panel/internal/module/fleet/service/rollout_plan.go`。
+**平时不用人管**（xiaobai 12-19 定，像 Amp runner 那样自己跟上新版本）：面板发版只把节点包带到面板机上，不碰节点；跟随开着（缺省）时序号更高的包自动成为目标，节点端代码没改的面板版本不产生新目标。面板 serve 每分钟看一遍所有机器，给还没到目标、现在能安全切换的发升级：先发试点一台（优先 `--pilot` 指定的），升上去稳定满 10 分钟才放开，同时在新版上的台数上限是 1 + 4 ×（已稳定的台数）；同时在途至多 8 个，面板内存用到上限 60% 时不发；失败按 15 分钟、1 小时、4 小时、之后每 12 小时退避重试。没有时间窗口，什么钟点都发；能不能切由节点自己看（上一代连接没排空、资源不够就暂缓）。上一代排空有时限（xiaobai 12-20 定）：满 24 小时断开超过 5 分钟没有数据的连接，满 72 小时由新一代让它退出，所以一台机器等排空最多等三天；规则在 `.agents/rules/pdnd-node-panel-upgrade.md`「热升级与上一代」。新目标直接取代旧目标，没升完的直接追最新的。规则的事实来源是 `.agents/rules/module-fleet.md`「收敛」，判定在 `panel/internal/module/fleet/service/rollout_plan.go`。
 
 面板换回上一版不退节点：目标只认面板机上的归档，已定的目标照常收敛；要停就关掉（下面）。
 
@@ -241,7 +241,7 @@ ssh prod-ro 'bash -s -- failed 24' < .agents/skills/prod-ops/fleet-jobs.sh      
 bash .agents/skills/prod-ops/node-upgrade.sh rollback <服务器 id> [--to <摘要>]   # 单台退回，见下面「单台退回」
 ```
 
-**看进度**：`prod-upgrade.sh status` 或 `pandora fleet rollout`。结论（`state`）是 `idle` 不动（关着或没有目标）、`rolling` 在发、`soaking` 等已升的机器稳定后放开下一批、`halted` 停发、`done` 在线的机器都到目标、`blocked` 整体暂缓（`mem_busy` 是面板内存紧）。每台机器的处置：`send` 这一拍发、`open` 任务在途、`wait` 在等（`backoff` 失败退避、`interval` 12 小时内升过、`limit` 放量上限、`deferred` 与 `draining` 是节点自己暂缓）、`skip` 现在不该升（离线、暂不升、已是最新等）、`attention` 要人处理、`faulty` 有故障证据。巡检账号（开发项目也能）读不了运维套接字，看 `check.sh` 的「节点」一节（服务器在线、`agent_version` 分布、节点运行状态）和 serve 日志：`ssh prod-ro "grep -h '\"msg\":\"节点收敛' /var/log/pandora/serve.log | tail -n 5"`。「节点收敛」只在结论变了时记一行（`mode`、`state`、`reason`、`target_version`、各台数）；「节点收敛已下发升级」带这一拍发给的 `server_ids`；「节点收敛停发」是 error；「节点收敛停发，已把节点起不来的机器经通道退回上一版」带退回的 `server_ids`。
+**看进度**：`prod-upgrade.sh status` 或 `pandora fleet rollout`。结论（`state`）是 `idle` 不动（关着或没有目标）、`rolling` 在发、`soaking` 等已升的机器稳定后放开下一批、`halted` 停发、`done` 在线的机器都到目标、`blocked` 整体暂缓（`mem_busy` 是面板内存紧）。每台机器的处置：`send` 这一拍发、`open` 任务在途、`wait` 在等（`backoff` 失败退避、`limit` 放量上限、`deferred` 与 `draining` 是节点自己暂缓）、`skip` 现在不该升（离线、暂不升、已是最新等）、`attention` 要人处理、`faulty` 有故障证据。巡检账号（开发项目也能）读不了运维套接字，看 `check.sh` 的「节点」一节（服务器在线、`agent_version` 分布、节点运行状态）和 serve 日志：`ssh prod-ro "grep -h '\"msg\":\"节点收敛' /var/log/pandora/serve.log | tail -n 5"`。「节点收敛」只在结论变了时记一行（`mode`、`state`、`reason`、`target_version`、各台数）；「节点收敛已下发升级」带这一拍发给的 `server_ids`；「节点收敛停发」是 error；「节点收敛停发，已把节点起不来的机器经通道退回上一版」带退回的 `server_ids`。
 
 **要人处理（`attention`）**：签名不认、清单不对、装回旧版失败、不支持在线升级、架构不支持，重试没用，这台对这个目标不再发。要重跑接入命令（RUNBOOK 17.4、17.5），交 xiaobai；机器重装好、连上之后面板下一拍自己接着判。
 

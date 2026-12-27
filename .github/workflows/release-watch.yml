@@ -1,13 +1,11 @@
 name: Release watch
 
-# 发版兜底里的纯查询（xiaobai 12-11 同意：查得出来的事不叫醒 AI）。全天每 30 分钟只读地看一次（面板不分白天夜里，
-# xiaobai 2026-12-18 定），把结论写进最后一步的名字「结论 <结论>」：
+# 发版兜底里的纯查询（xiaobai 12-11 同意：查得出来的事不叫醒 AI）。全天每 30 分钟只读地看一次标签，把结论写进最后一步的名字「结论 <结论>」：
 #   none             没有要做的
-#   ready:<提交>     有可发的（plan 退出码 0）。只在自动发版关着时报：开着时 auto-release.yml 自己每 30 分钟 plan
 #   stuck:<版本>     交给升级（最早的签名认领 prod-claim/<版本>-<n>）30 分钟还没有 prod/、prod-failed/。
 #                    认领签名失败、机器没拉取或升级中断都落在这里
 #   unclaimed:<版本> 最新的 Release 出包超过 60 分钟没人接（没有 prod-claim/，也没有别的升级在进行）
-# 探测站（tools/watch）读最近一次成功的 run：ready 连续两次、stuck 与 unclaimed 一次，就推值班告警，值班插件
+# 探测站（tools/watch）读最近一次成功的 run：stuck 与 unclaimed 一次，就推值班告警，值班插件
 # 开线程接手并 notify_user（release skill「兜底」）。上线核验的漏检查询与样本等待 2026-12-19 撤掉（核验登记精简：
 # 改动线程自己定时回看，不再登记、不再有人接手）。本 workflow 不发版、不打标签、不推送。
 on:
@@ -34,25 +32,14 @@ jobs:
           ref: dev
           fetch-depth: 0
           persist-credentials: false
-      - name: release.sh plan
+      - name: 看标签
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           rs=.agents/skills/release/release.sh
-          set +e
-          out="$(bash "$rs" plan 2>&1)"
-          code=$?
-          bash "$rs" auto >/dev/null 2>&1
-          auto=$?
-          set -e
-          printf '%s\n' "$out"
           verdict=none
-          if [ "$code" = 0 ] && [ "$auto" != 0 ]; then
-            sha="$(awk '$1 == "ship" { print $2 }' <<<"$out" | tail -n 1)"
-            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && verdict="ready:${sha:0:12}"
-          fi
-          # 升级有没有卡住、出包有没有人接：只看标签，不看 plan 的退出码（过了观察窗口 plan 就不排队了）
+          # 升级有没有卡住、出包有没有人接：只看标签
           now="$(date +%s)"
           ts() { git for-each-ref --format='%(creatordate:unix)' "refs/tags/$1"; }
           base="$(bash "$rs" production-base)"
