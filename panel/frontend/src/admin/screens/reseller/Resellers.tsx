@@ -7,7 +7,7 @@ import { Button, FilterTabs, Menu, Modal, Pager, QueryView, SearchField, Table, 
 import { KvList, KvRow } from '../../kit'
 import { formatShortDateTime } from '../marketing/logic'
 import { PAGE, useFailure, useInvalidateReseller, useResellerSettings, useResellers, type Reseller } from './queries'
-import { memberDailyLimit, memberDiscount, noteProblem, resellerRowEntries, parseFilter } from './logic'
+import { memberDailyLimit, memberDiscount, memberIncome, memberSold, noteProblem, resellerRowEntries, parseFilter, incomeDetail, soldDetail } from './logic'
 import { DiscountDialog } from './DiscountDialog'
 import { LinesDialog } from './LinesDialog'
 import css from './reseller.module.css'
@@ -84,24 +84,35 @@ export function Resellers() {
                         </a>
                         <span>{m.status === 'suspended' && <Tag tone="warn">已暂停</Tag>}</span>
                       </span>
-                      {m.brand_name && <span className={`${css.sub} m-only`}>{m.brand_name}</span>}
+                      {/* 品牌名接在邮箱下面（不单占一列，给卖出与收益腾地方）；没设就不写 */}
+                      {m.brand_name && (
+                        <span className={`${css.sub} ${css.clip}`} title={m.brand_name}>
+                          {m.brand_name}
+                        </span>
+                      )}
                       <span className={`${css.sub} m-only`}>
                         {discount.value}（{discount.from}）· 每天 {limit.value}
+                      </span>
+                      <span className={`${css.sub} m-only`}>
+                        卖出 {memberSold(m.sales).value} · 收益 {memberIncome(m.sales).value}
                       </span>
                     </span>
                   )
                 },
               },
               {
-                key: 'brand',
-                header: '品牌名',
-                width: '14%',
+                key: 'sold',
+                header: '卖出',
+                width: '96px',
                 hideOnMobile: true,
-                render: (m) => (
-                  <span className={css.clip} title={m.brand_name || '没设，客户看到的是套餐名'}>
-                    {m.brand_name || <span className={css.muted}>—</span>}
-                  </span>
-                ),
+                render: (m) => <Term {...memberSold(m.sales)} />,
+              },
+              {
+                key: 'income',
+                header: '收益',
+                width: '128px',
+                hideOnMobile: true,
+                render: (m) => <Term {...memberIncome(m.sales)} />,
               },
               {
                 key: 'discount',
@@ -180,7 +191,7 @@ function Term({ value, from }: { value: string; from: string }) {
   return (
     <span className={css.cell}>
       <span>{value}</span>
-      <span className={css.sub}>{from}</span>
+      {from && <span className={css.sub}>{from}</span>}
     </span>
   )
 }
@@ -203,6 +214,10 @@ function ResellerDetail({ reseller: m, onClose }: { reseller: Reseller | null; o
         <div className={css.stack}>
           <KvList labelWidth={88}>
             <KvRow label="品牌名">{m.brand_name || '没设，客户看到的是套餐名'}</KvRow>
+            <KvRow label="累计卖出">{soldDetail(m.sales.all)}</KvRow>
+            <KvRow label="累计收益">{incomeDetail(m.sales.all)}</KvRow>
+            <KvRow label="本月卖出">{soldDetail(m.sales.month)}</KvRow>
+            <KvRow label="本月收益">{incomeDetail(m.sales.month)}</KvRow>
             {m.telegram_url && (
               <KvRow label="TG 群">
                 <a href={m.telegram_url} target="_blank" rel="noopener noreferrer">

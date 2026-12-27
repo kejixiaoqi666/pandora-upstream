@@ -80,3 +80,55 @@ func (r *Repo) ResellerDaily(ctx context.Context, userID uuid.UUID, since time.T
 	err := r.d.Conn(ctx).Raw(resellerDailySQL, tz, userID, since, tz, since, userID, tz, userID, since).Scan(&out).Error
 	return out, mapErr(err)
 }
+
+// ResellerTotal 是一个分销商的累计与 since 起的分销单份数、花费与销毁退回的余额（后台分销商列表用）。
+type ResellerTotal struct {
+	UserID        uuid.UUID       `gorm:"column:user_id"`
+	Opened        int             `gorm:"column:opened"`
+	Renewed       int             `gorm:"column:renewed"`
+	Spent         decimal.Decimal `gorm:"column:spent"`
+	Refunded      decimal.Decimal `gorm:"column:refunded"`
+	SinceOpened   int             `gorm:"column:since_opened"`
+	SinceRenewed  int             `gorm:"column:since_renewed"`
+	SinceSpent    decimal.Decimal `gorm:"column:since_spent"`
+	SinceRefunded decimal.Decimal `gorm:"column:since_refunded"`
+}
+
+// resellerTotalsSQL 是 ResellerTotals 的语句；口径同 resellerDailySQL（已付、已履约的分销单；reseller_refund 记到余额的贷方）。
+const resellerTotalsSQL = `
+		WITH o AS (
+		  SELECT user_id,
+		         count(*) FILTER (WHERE kind = 'new') AS opened,
+		         count(*) FILTER (WHERE kind = 'renewal') AS renewed,
+		         sum(total_amount) AS spent,
+		         count(*) FILTER (WHERE kind = 'new' AND created_at >= ?) AS since_opened,
+		         count(*) FILTER (WHERE kind = 'renewal' AND created_at >= ?) AS since_renewed,
+		         sum(total_amount) FILTER (WHERE created_at >= ?) AS since_spent
+		    FROM orders
+		   WHERE user_id IN (?) AND channel = 'reseller' AND status IN ('paid', 'fulfilled')
+		   GROUP BY user_id),
+		f AS (
+		  SELECT a.owner_user_id AS user_id, sum(e.amount) AS refunded,
+		         sum(e.amount) FILTER (WHERE e.created_at >= ?) AS since_refunded
+		    FROM ledger_accounts a
+		    JOIN ledger_entries e ON e.account_id = a.id AND e.direction = 'credit'
+		    JOIN ledger_transactions t ON t.id = e.transaction_id AND t.kind = 'reseller_refund'
+		   WHERE a.owner_user_id IN (?) AND a.account_type = 'user_balance'
+		   GROUP BY a.owner_user_id)
+		SELECT coalesce(o.user_id, f.user_id) AS user_id,
+		       coalesce(o.opened, 0) AS opened, coalesce(o.renewed, 0) AS renewed,
+		       coalesce(o.spent, 0) AS spent, coalesce(f.refunded, 0) AS refunded,
+		       coalesce(o.since_opened, 0) AS since_opened, coalesce(o.since_renewed, 0) AS since_renewed,
+		       coalesce(o.since_spent, 0) AS since_spent, coalesce(f.since_refunded, 0) AS since_refunded
+		  FROM o FULL JOIN f ON f.user_id = o.user_id`
+
+// ResellerTotals 一条语句汇总这几个分销商的分销单与销毁退款（累计，外加 since 起的一段）；没有记录的人不出行。
+// 分销单走 orders_reseller_user_created_idx；退款走 ledger_accounts_owner_idx 再按科目走 ledger_entries_account_idx。
+func (r *Repo) ResellerTotals(ctx context.Context, userIDs []uuid.UUID, since time.Time) ([]ResellerTotal, error) {
+	out := []ResellerTotal{}
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	err := r.d.Conn(ctx).Raw(resellerTotalsSQL, since, since, since, userIDs, since, userIDs).Scan(&out).Error
+	return out, mapErr(err)
+}

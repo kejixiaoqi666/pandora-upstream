@@ -31,6 +31,15 @@ export const applicationsSchema = z.object({
   pending: z.number().int(),
 })
 
+/** 一段时间里卖出的份数与金额（分）：spent 是他付给平台的，refunded 是销毁退给他的 */
+const salesTotalsSchema = z.object({
+  opened: z.number().int(),
+  renewed: z.number().int(),
+  spent: z.number().int(),
+  refunded: z.number().int(),
+})
+export type SalesTotals = z.output<typeof salesTotalsSchema>
+
 export const resellerSchema = z.object({
   user_id: z.string(),
   email: z.string(),
@@ -53,6 +62,8 @@ export const resellerSchema = z.object({
   /** 专属每天上限（份）；null = 跟统一上限 */
   daily_limit: z.number().int().nullable(),
   approved_at: z.string(),
+  /** 卖出与收入：累计、本月（站点时区） */
+  sales: z.object({ all: salesTotalsSchema, month: salesTotalsSchema }),
 })
 export type Reseller = z.output<typeof resellerSchema>
 

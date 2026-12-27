@@ -643,6 +643,8 @@ type resellerDTO struct {
 	// DailyLimit 是专属每天上限（份）；null = 跟统一上限
 	DailyLimit *int   `json:"daily_limit"`
 	ApprovedAt string `json:"approved_at"`
+	// Sales 是他卖出的份数与带来的收入（金额单位：分），累计与本月（站点时区）
+	Sales resellerSalesDTO `json:"sales"`
 }
 
 type resellersResponse struct {
@@ -661,12 +663,18 @@ func (h *Handler) adminResellers(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	var cc cents
 	out := resellersResponse{Items: make([]resellerDTO, 0, len(page.Items)), Total: page.Total}
 	for _, m := range page.Items {
 		out.Items = append(out.Items, resellerDTO{
 			UserID: m.UserID.String(), Email: m.Email, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, TelegramLabel: m.TelegramLabel, RenewURL: m.RenewURL, CustomLines: linesOrEmpty(m.CustomLines),
 			Tagline: m.Tagline, Intro: m.Intro, Note: m.Note, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt.UTC().Format(time.RFC3339),
+			Sales: resellerSalesDTO{All: cc.sales(m.Sales.All), Month: cc.sales(m.Sales.Month)},
 		})
+	}
+	if cc.err != nil {
+		httpx.Fail(c, errs.Wrap(errs.Internal, cc.err))
+		return
 	}
 	httpx.OK(c, out)
 }

@@ -70,3 +70,20 @@ func (h *Handler) stats(c *gin.Context) {
 	}
 	httpx.OK(c, out)
 }
+
+type resellerSalesDTO struct {
+	All   salesTotalsDTO `json:"all"`
+	Month salesTotalsDTO `json:"month"`
+}
+
+// salesTotalsDTO 的 spent 是他付给平台的，refunded 是销毁退给他的；实收 = spent − refunded，由页面算
+type salesTotalsDTO struct {
+	Opened   int   `json:"opened"`
+	Renewed  int   `json:"renewed"`
+	Spent    int64 `json:"spent"`
+	Refunded int64 `json:"refunded"`
+}
+
+func (cc *cents) sales(t service.SalesTotals) salesTotalsDTO {
+	return salesTotalsDTO{Opened: t.Opened, Renewed: t.Renewed, Spent: cc.of(t.Spent), Refunded: cc.of(t.Refunded)}
+}

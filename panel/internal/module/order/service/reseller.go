@@ -479,3 +479,11 @@ type ResellerDay = repo.ResellerDay
 func (s *Service) ResellerDaily(ctx context.Context, userID uuid.UUID, since time.Time, tz string) ([]ResellerDay, error) {
 	return s.repo.ResellerDaily(ctx, userID, since, tz)
 }
+
+// ResellerTotal 是一个分销商的分销单汇总（累计与 since 起）。
+type ResellerTotal = repo.ResellerTotal
+
+// ResellerTotals 汇总这几个分销商的分销开通、续费（份数与花费）与销毁退款，累计外加 since 起的一段（只读，后台列表用）。
+func (s *Service) ResellerTotals(ctx context.Context, userIDs []uuid.UUID, since time.Time) ([]ResellerTotal, error) {
+	return s.repo.ResellerTotals(ctx, userIDs, since)
+}

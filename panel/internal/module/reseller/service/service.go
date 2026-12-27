@@ -101,6 +101,7 @@ type Orders interface {
 	DestroyReseller(ctx context.Context, userID, subID uuid.UUID, actor ordersvc.Actor) (decimal.Decimal, error)
 	PreviewResellerDestroy(ctx context.Context, userID, subID uuid.UUID) (ordersvc.ResellerDestroyPreview, error)
 	ResellerDaily(ctx context.Context, userID uuid.UUID, since time.Time, tz string) ([]ordersvc.ResellerDay, error)
+	ResellerTotals(ctx context.Context, userIDs []uuid.UUID, since time.Time) ([]ordersvc.ResellerTotal, error)
 }
 
 // Subscriptions 是分销中心要的订阅读写面；*subsvc.Service 直接满足。

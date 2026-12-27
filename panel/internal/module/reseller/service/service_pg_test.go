@@ -81,6 +81,7 @@ type fakeOrders struct {
 	quoted  []ordersvc.ResellerRenewals
 	openIDs []uuid.UUID // 设了就当开通结果返回
 	days    []ordersvc.ResellerDay
+	totals  []ordersvc.ResellerTotal
 }
 
 func (f *fakeOrders) OpenResellerBatch(_ context.Context, in ordersvc.ResellerBatch) (ordersvc.ResellerOpened, error) {

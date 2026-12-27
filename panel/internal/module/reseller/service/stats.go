@@ -20,10 +20,10 @@ var statsEpoch = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // StatsTotals 是一段时间的合计。
 type StatsTotals struct {
-	Opened   int
-	Renewed  int
-	Spent    decimal.Decimal
-	Refunded decimal.Decimal
+	Opened    int
+	Renewed   int
+	Spent     decimal.Decimal
+	Refunded  decimal.Decimal
 	Destroyed int
 }
 
@@ -56,19 +56,28 @@ func (s *Service) MyStats(ctx context.Context) (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
-	site, err := s.settings.Site(ctx)
+	loc, err := s.siteLocation(ctx)
 	if err != nil {
 		return Stats{}, err
-	}
-	loc, err := time.LoadLocation(site.Timezone)
-	if err != nil || site.Timezone == "" {
-		loc = time.UTC
 	}
 	rows, err := s.orders.ResellerDaily(ctx, p.UserID, statsEpoch, loc.String())
 	if err != nil {
 		return Stats{}, err
 	}
 	return buildStats(rows, s.clock().In(loc)), nil
+}
+
+// siteLocation 是站点时区；没设或认不出按 UTC。
+func (s *Service) siteLocation(ctx context.Context) (*time.Location, error) {
+	site, err := s.settings.Site(ctx)
+	if err != nil {
+		return nil, err
+	}
+	loc, err := time.LoadLocation(site.Timezone)
+	if err != nil || site.Timezone == "" {
+		return time.UTC, nil
+	}
+	return loc, nil
 }
 
 // buildStats 把按天的汇总折成各时间段合计与近 30 天序列；now 已在站点时区。

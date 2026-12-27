@@ -196,3 +196,7 @@ func countAction(actions []string, want string) int {
 	}
 	return n
 }
+
+func (f *fakeOrders) ResellerTotals(context.Context, []uuid.UUID, time.Time) ([]ordersvc.ResellerTotal, error) {
+	return f.totals, nil
+}

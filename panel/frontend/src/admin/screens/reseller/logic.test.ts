@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../../core/api-error'
-import { aboveUnified, aboveUnifiedText, approveBody, discountText, memberDailyLimit, memberDiscount, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, resellerRowEntries, settingsBody, settingsToForm, unifiedFromConflict } from './logic'
+import { aboveUnified, aboveUnifiedText, approveBody, discountText, memberDailyLimit, memberDiscount, memberIncome, memberSold, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, incomeDetail, resellerRowEntries, settingsBody, soldDetail, settingsToForm, unifiedFromConflict } from './logic'
 
 describe('分销设置表单', () => {
   it('万分比与百分数互转；折扣说法', () => {
@@ -123,5 +123,22 @@ describe('resellerRowEntries', () => {
     ])
     expect(resellerRowEntries({ status: 'active', telegram_url: '', renew_url: '', note: '', custom_lines: [], tagline: '', intro: '' })[5]?.danger).toBe(true)
     expect(suspended[5]?.danger).toBeUndefined()
+  })
+})
+
+describe('分销商卖出与收益', () => {
+  const t = (opened: number, renewed: number, spent: number, refunded: number) => ({ opened, renewed, spent, refunded })
+  it('份数是开通加续费；收益是付款减销毁退回，本月可以是负的', () => {
+    const sales = { all: t(12, 5, 4080, 300), month: t(0, 1, 240, 720) }
+    expect(memberSold(sales)).toEqual({ value: '17 份', from: '本月 1 份' })
+    expect(memberIncome(sales)).toEqual({ value: '¥37.80', from: '本月 -¥4.80' })
+    expect(soldDetail(sales.all)).toBe('17 份（开通 12、续费 5）')
+    expect(incomeDetail(sales.all)).toBe('¥37.80（付款 ¥40.80，退回 ¥3.00）')
+    expect(incomeDetail(t(2, 0, 4800, 0))).toBe('¥48.00')
+  })
+  it('从没卖过只写横线', () => {
+    const none = { all: t(0, 0, 0, 0), month: t(0, 0, 0, 0) }
+    expect(memberSold(none)).toEqual({ value: '—', from: '' })
+    expect(memberIncome(none)).toEqual({ value: '—', from: '' })
   })
 })

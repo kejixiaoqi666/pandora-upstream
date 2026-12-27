@@ -42,7 +42,16 @@ interface Member {
   /** 专属每天上限（份）；null = 跟统一上限（同 Go 00193） */
   daily_limit: number | null
   approved_at: string
+  /** 卖出的份数与花费、销毁退回（分），累计与本月；没卖过的不写，列表按全零给（同 Go 的 sales） */
+  sales?: { all: SalesTotals; month: SalesTotals }
 }
+interface SalesTotals {
+  opened: number
+  renewed: number
+  spent: number
+  refunded: number
+}
+const NO_SALES = { all: { opened: 0, renewed: 0, spent: 0, refunded: 0 }, month: { opened: 0, renewed: 0, spent: 0, refunded: 0 } }
 
 const DISCOUNT_BP_MAX = 9000
 const DAILY_LIMIT_MAX = 2000
@@ -64,8 +73,10 @@ const apps: App[] = [
   { id: 'ae5e0000-0000-4000-8000-000000000005', user_id: u(9).id, contact: 'Telegram @old_shop', channel: '异次元发卡', expected_volume: '每天 20 份', status: 'approved', reject_reason: '', created_at: dayAgo(40), reviewed_at: dayAgo(39) },
 ]
 let members: Member[] = [
-  { user_id: u(5).id, status: 'active', brand_name: '星河加速', telegram_url: 'https://t.me/+StarDemo', telegram_label: '进群领教程，售后找群主', renew_url: 'https://shop.example.test/renew?gid=5', custom_lines: ['官网 star.example.test', 'TG 群 @star_demo'], tagline: '稳定好用，售后 24 小时在线', intro: '使用遇到问题请联系店铺客服。', note: '月结，渠道稳定', discount_bp: 3000, daily_limit: 50, approved_at: dayAgo(19) },
-  { user_id: u(9).id, status: 'suspended', brand_name: '', telegram_url: 'https://t.me/old_shop_group', telegram_label: '', renew_url: '', custom_lines: [], note: '客户投诉多，先暂停', discount_bp: null, daily_limit: null, approved_at: dayAgo(39) },
+  { user_id: u(5).id, status: 'active', brand_name: '星河加速', telegram_url: 'https://t.me/+StarDemo', telegram_label: '进群领教程，售后找群主', renew_url: 'https://shop.example.test/renew?gid=5', custom_lines: ['官网 star.example.test', 'TG 群 @star_demo'], tagline: '稳定好用，售后 24 小时在线', intro: '使用遇到问题请联系店铺客服。', note: '月结，渠道稳定', discount_bp: 3000, daily_limit: 50, approved_at: dayAgo(19),
+    sales: { all: { opened: 1268, renewed: 342, spent: 3381600, refunded: 12600 }, month: { opened: 186, renewed: 57, spent: 510300, refunded: 2100 } } },
+  { user_id: u(9).id, status: 'suspended', brand_name: '', telegram_url: 'https://t.me/old_shop_group', telegram_label: '', renew_url: '', custom_lines: [], note: '客户投诉多，先暂停', discount_bp: null, daily_limit: null, approved_at: dayAgo(39),
+    sales: { all: { opened: 75, renewed: 4, spent: 189600, refunded: 48000 }, month: { opened: 0, renewed: 0, spent: 0, refunded: 4800 } } },
 ]
 const settings = { enabled: true, discount_bp: 2000, daily_limit: 200, gift_card_prefix: 'PD' }
 
@@ -200,7 +211,7 @@ export const reseller: MockModule = {
       const p = page(ctx)
       if (!p) return
       const rows = members.filter((m) => !status || m.status === status).sort((a, b) => b.approved_at.localeCompare(a.approved_at))
-      ctx.send(200, { items: rows.slice(p.offset, p.offset + p.limit).map((m) => ({ tagline: '', intro: '', ...m, email: emailOf(m.user_id) })), total: rows.length })
+      ctx.send(200, { items: rows.slice(p.offset, p.offset + p.limit).map((m) => ({ tagline: '', intro: '', sales: NO_SALES, ...m, email: emailOf(m.user_id) })), total: rows.length })
     },
     'PATCH /v1/resellers/:id': async (ctx) => {
       const body = await ctx.body()

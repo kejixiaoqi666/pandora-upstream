@@ -9,7 +9,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
+	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	"github.com/aegispanel/aegis/internal/module/reseller/model"
 	"github.com/aegispanel/aegis/internal/module/reseller/repo"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
@@ -190,6 +192,15 @@ type ResellerView struct {
 	// DailyLimit 是专属每天上限；nil = 跟统一上限
 	DailyLimit *int
 	ApprovedAt time.Time
+	// Sales 是他卖出的份数与带来的收入：累计（All）与本月（Month，站点时区）
+	Sales struct{ All, Month SalesTotals }
+}
+
+// SalesTotals 是一段时间里分销商卖出的份数（开通、续费）与带来的收入：花费是付给平台的余额，退回是销毁退给他的，
+// 实收 = 花费 − 退回（按退款时刻计入那一段，所以某一段可以是负的）。
+type SalesTotals struct {
+	Opened, Renewed int
+	Spent, Refunded decimal.Decimal
 }
 
 // ResellerPage 是后台分销商列表的一页。
@@ -220,6 +231,10 @@ func (s *Service) AdminResellers(ctx context.Context, status string, limit, offs
 	if err != nil {
 		return ResellerPage{}, err
 	}
+	sales, err := s.salesOf(ctx, ids)
+	if err != nil {
+		return ResellerPage{}, err
+	}
 	out := ResellerPage{Items: make([]ResellerView, 0, len(rows)), Total: total}
 	for _, m := range rows {
 		out.Items = append(out.Items, ResellerView{
@@ -227,6 +242,32 @@ func (s *Service) AdminResellers(ctx context.Context, status string, limit, offs
 			Tagline: m.Tagline, Intro: m.Intro,
 			DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt,
 		})
+		v := &out.Items[len(out.Items)-1]
+		v.Sales.All, v.Sales.Month = zeroSales(), zeroSales()
+		if t, ok := sales[m.UserID]; ok {
+			v.Sales.All = SalesTotals{Opened: t.Opened, Renewed: t.Renewed, Spent: t.Spent, Refunded: t.Refunded}
+			v.Sales.Month = SalesTotals{Opened: t.SinceOpened, Renewed: t.SinceRenewed, Spent: t.SinceSpent, Refunded: t.SinceRefunded}
+		}
+	}
+	return out, nil
+}
+
+func zeroSales() SalesTotals { return SalesTotals{Spent: decimal.Zero, Refunded: decimal.Zero} }
+
+// salesOf 一次取这一页分销商的累计与本月（站点时区的本月 1 日零点起）销售汇总。
+func (s *Service) salesOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ordersvc.ResellerTotal, error) {
+	loc, err := s.siteLocation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := s.clock().In(loc)
+	rows, err := s.orders.ResellerTotals(ctx, ids, time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]ordersvc.ResellerTotal, len(rows))
+	for _, r := range rows {
+		out[r.UserID] = r
 	}
 	return out, nil
 }
