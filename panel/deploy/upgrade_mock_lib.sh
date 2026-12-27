@@ -27,7 +27,9 @@ case "\$1" in
     if [ "\$2" = --no-block ]; then echo health >>"$T/health.log"; exit 0; fi
     # 升级前备份不再经这个单元（它可能正在传异地）：经它就记下来，让顺序断言变红
     if [ "\$2" = pandora-backup.service ]; then echo backup-unit >>"$T/order.log"; exit 0; fi
-    echo start >>"$T/order.log"; touch "$T/running"; rm -f "$T/nq" ;;
+    echo start >>"$T/order.log"; touch "$T/running"; rm -f "$T/nq"
+    # 两个服务一起启动，serve 已起来但 worker 启动失败。
+    if grep -q STARTFAIL "$T/sb/opt/pandora/bin/pandora"; then exit 1; fi ;;
   # 撤掉之前的后台检测定时器（pandora-upgrade-monitor-*）与节点轮次的定时器（pandora-node-gate）：只记下来，不碰两个服务
   stop) case "\$*" in *pandora-upgrade-monitor*|*pandora-node-gate*) exit 0 ;; esac; [ ! -f "$T/stop_fail" ] || exit 1; echo stop >>"$T/order.log"; rm -f "$T/running" ;;
   # 节点轮次的定时器（pandora-node-gate）停过就不在
@@ -49,7 +51,15 @@ cat >"$T/bin/curl" <<EOF
 #!/usr/bin/env bash
 # 假 curl：只答 readyz；服务没在跑回 000，装着的程序带 BROKEN 回 503。
 bin="$T/sb/opt/pandora/bin/pandora"
-# WORKERBAD：serve 的 readyz 正常（公开接口在服务），只有 worker 的 readyz 一直 503
+# FLASH：新版只有第二次公开探测回 200，管理接口从未成功。
+if [ -f "$T/running" ] && grep -q FLASH "\$bin"; then
+  if [[ \$* == *:9000/readyz ]]; then
+    echo hit >>"$T/public-probes"
+    if [ "\$(wc -l <"$T/public-probes")" = 2 ]; then printf 200; exit 0; fi
+  fi
+  printf 503; exit 0
+fi
+# WORKERBAD：公开接口在服务，管理接口一直 503。
 case "\$*" in *:9001/readyz*) [ -f "$T/running" ] && grep -q WORKERBAD "\$bin" && { printf 503; exit 0; } ;; esac
 if [ ! -f "$T/running" ]; then printf 000; elif grep -q BROKEN "\$bin"; then printf 503; else printf 200; fi
 EOF
@@ -213,6 +223,9 @@ cp "\$root/SHA256SUMS" "$T/sb/opt/pandora/install.sha256"
 touch "$T/running"
 if [[ -n \${PANDORA_READY_STAMP:-} && -f '$T/emit-ready' ]]; then
   echo 1790000001 >"$SB/var/lib/pandora-upgrade/\$PANDORA_READY_STAMP"
+elif grep -q PUBLICONLY "\$root/bin/pandora"; then
+  echo served >"$SB/var/lib/pandora-upgrade/\$PANDORA_READY_STAMP"
+  exit 1
 fi
 FAKEINSTALL
   echo '[Service]' >"$d/deploy/systemd/pandora-serve.service"
@@ -240,7 +253,7 @@ chmod 0755 "$T/psql.sh"
 
 SB="$T/sb"
 reset() {
-  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,marker-seen,health.log,monitor-run.log,nohang}
+  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,nq,stop_fail,backup_fail,guard,order.log,ops.log,out,install-env.log,marker-seen,health.log,monitor-run.log,nohang,public-probes}
   mkdir -p "$SB/etc/pandora" "$SB/opt/pandora/deploy" "$SB/opt/pandora/pdnd-dist"
   : >"$SB/etc/pandora/config.yaml"
   printf 'PANDORA_DATABASE_URL=postgres://pandora_app:x@127.0.0.1/pandora\nPANDORA_SECRETS_OPS_TOKEN=test-only-ops-token-0123456789abcdef\n' >"$SB/etc/pandora/secrets.env"

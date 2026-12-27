@@ -474,6 +474,7 @@ T='__T__'
 printf '%s\n' "curl $*" >>"$T/argv.log"
 out=''; code='200'
 [ -f "$T/flags/readyz_fail" ] && code='503'
+if [[ $* == *:9000/readyz && -f $T/flags/public_once ]]; then touch "$T/flags/readyz_fail"; fi
 args=("$@")
 i=0
 while [ $i -lt ${#args[@]} ]; do
@@ -856,9 +857,20 @@ prepare_sandbox
 reset_flags
 REL_C7="$(make_release t1-c7 '# build=t1-c7')"
 touch "$T/flags/readyz_fail"
-rc=0; run_install "$REL_C7" '' || rc=$?
+mkdir -p "$SB/var/lib/pandora-upgrade"
+stamp="$SB/var/lib/pandora-upgrade/ready.abcdefgh"
+: >"$stamp"
+rc=0; PANDORA_READY_STAMP=ready.abcdefgh run_install "$REL_C7" '' || rc=$?
 [ "$rc" -ne 0 ] || fail 'case7 should fail'
 grep -q 'journalctl' "$OUT" || fail 'case7 no journalctl hint'
+[ ! -s "$stamp" ] || fail 'case7 从未就绪却报了服务过'
+
+# 公开接口只在第一次探测时返回 200，管理接口一直失败。能写入过，不等于整套服务就绪。
+reset_flags
+touch "$T/flags/public_once"
+rc=0; PANDORA_READY_STAMP=ready.abcdefgh run_install "$REL_C7" '' || rc=$?
+[ "$rc" -ne 0 ] && grep -q '健康检查没通过' "$OUT" || fail 'case7 只公开接口就绪不能报安装成功'
+grep -qx served "$stamp" || fail 'case7 漏报公开接口短暂就绪，或误报了完整就绪时间'
 
 # --- 用例 7b：已有的 pandora-ro 不是专用账号（在 pandora 组里，能读 secrets.env）：拒绝接管，不改口令、不装钥匙文件 ------
 prepare_sandbox

@@ -209,13 +209,21 @@ rc=0; run PANDORA_UPGRADE_EXPECT_FROM=v2.0.0 bash "$UP" rollback "$snapn" || rc=
 check P '对得上就回滚，结果记 rolled-back、to 是被回滚掉的 v2.0.0' \
   test "$rc/$(bin_max)/$(sed -n 's/^result=//p' "$st/result")/$(sed -n 's/^to=//p' "$st/result")" = 0/3/rolled-back/v2.0.0
 
-# Q：新版 serve 已在服务（公开接口 200，可能接收了写入），只有 worker 一直起不来：不能当没就绪过而退迁移
-reset
-make_tree "$T/v2" v2.0.0 5 WORKERBAD
-rc=0; upgrade_to "$T/v2" || rc=$?
-echo "Q 实际：$(state "$rc")"
-check Q 'serve 服务过、worker 不健康：不退迁移、新版留着、结果 operator、退出码 3' \
-  test "$rc/$(bin_max)/$(db_top)/$(grep -c 'migrate down' "$T/out")/$(sed -n 's/^result=//p' "$st/result")" = 3/5/5/0/operator
+# Q：管理接口失败、公开接口只好过一次、两个服务只启动了一个，或只有安装器看到过公开接口就绪。
+for fault in WORKERBAD FLASH STARTFAIL PUBLICONLY; do
+  reset
+  rc=0
+  if [ "$fault" = PUBLICONLY ]; then
+    make_tree "$T/v2" v2.0.0 5 UNIT2 BROKEN PUBLICONLY
+    install_to "$T/v2" || rc=$?
+  else
+    make_tree "$T/v2" v2.0.0 5 "$fault"
+    upgrade_to "$T/v2" || rc=$?
+  fi
+  echo "Q $fault 实际：$(state "$rc")"
+  check "Q $fault" '公开接口服务过：不退迁移、新版留着、交运维、不报完整就绪时间' \
+    test "$rc/$(bin_max)/$(db_top)/$(grep -c 'migrate down' "$T/out")/$(sed -n 's/^result=//p' "$st/result")/$(grep -c '^first_ready=' "$st/result")" = 3/5/5/0/operator/0
+done
 
 # R：上次只换程序回滚过（v1 的程序跑在迁移 5 的库上，5 早就接收过写入），再 install 新版失败：自动回滚不能退到 v1 的 3
 reset
