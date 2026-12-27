@@ -195,7 +195,7 @@ run
 PATROL_CHECKIN_URL="$CHECKIN" run
 expect m1.巡检打卡 0 "：生产正常"
 lines m1.巡检打卡 1
-grep -q -- '--data job=patrol --data every=30$' "$W/curl.log" || { echo "FAIL m1：打卡没带 job=patrol、every=30：$(cat "$W/curl.log")"; FAILED=1; }
+grep -q -- '--data job=patrol --data every=240$' "$W/curl.log" || { echo "FAIL m1：打卡没带 job=patrol、every=240：$(cat "$W/curl.log")"; FAILED=1; }
 grep -qxF "url = \"$CHECKIN\"" "$W/curl.stdin" || { echo "FAIL m1：地址没经标准输入给 curl"; FAILED=1; }
 ! grep -qF 'hb.invalid' "$W/curl.log" || { echo "FAIL m1：打卡地址进了命令行"; FAILED=1; }
 PATROL_CHECKIN_URL="$CHECKIN" FAKE_GH_AGE_MIN=91 run
@@ -203,7 +203,7 @@ expect m2.有问题照打 1 "：1 个问题没报过"
 [ "$(grep -c . "$W/curl.log")" = 1 ] || { echo "FAIL m2：有问题时没打卡"; FAILED=1; }
 PATROL_CHECKIN_URL="$CHECKIN" run errors
 expect m3.报错分组打卡 0 "：没有新报错"
-grep -q -- '--data job=errors --data every=60$' "$W/curl.log" || { echo "FAIL m3：打卡没带 job=errors、every=60：$(cat "$W/curl.log")"; FAILED=1; }
+grep -q -- '--data job=errors --data every=360$' "$W/curl.log" || { echo "FAIL m3：打卡没带 job=errors、every=360：$(cat "$W/curl.log")"; FAILED=1; }
 PATROL_CHECKIN_URL="$CHECKIN" FAKE_CURL_RC=22 run
 expect m4.打不上 0 "：生产正常" "没打上卡"
 PATROL_CHECKIN_URL="$CHECKIN" PROD_SSH_HOST='' FAKE_CONNECT_RC=1 run

@@ -23,9 +23,9 @@ HERE="$(cd "$(dirname "$0")" && pwd -P)"
 ROOT="$(cd "$HERE/../../.." && pwd -P)"
 REPO="${PATROL_REPO:-shiheishan/pandora}"
 OUT="${PATROL_OUT:-/tmp/patrol-check.out}"
-# 两条日程各隔多少分钟跑一次，打卡时带给探测站。改日程的频率时改这里和 SKILL.md「定时巡检」
-EVERY_PATROL_MIN=30
-EVERY_ERRORS_MIN=60
+# 两条日程各隔多少分钟跑一次，打卡时带给探测站。改日程的频率时改这里、patrol_test.sh 和 error-groups.md「每 6 小时轮询」
+EVERY_PATROL_MIN=240
+EVERY_ERRORS_MIN=360
 WATCH_STALE_MIN=90 # 探测站每 30 分钟触发一次 release-watch，失败后 5 分钟重试；连着三次没触发才算停了
 SELF="${AMP_THREAD_ID:-${AMP_CURRENT_THREAD_ID:-}}"
 now_bj() { TZ=Asia/Shanghai date '+%m-%d %H:%M'; }

@@ -47,6 +47,7 @@ on:
       - ".agents/skills/prod-ops/check*.sh"
       - ".agents/skills/prod-ops/patrol*.sh"
       - ".agents/skills/verify/verify-release*.sh"
+      - ".agents/skills/verify/lane*.sh"
       - ".agents/skills/ci-triage/scripts/**"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
@@ -91,6 +92,7 @@ on:
       - ".agents/skills/prod-ops/check*.sh"
       - ".agents/skills/prod-ops/patrol*.sh"
       - ".agents/skills/verify/verify-release*.sh"
+      - ".agents/skills/verify/lane*.sh"
       - ".agents/skills/ci-triage/scripts/**"
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
@@ -313,6 +315,9 @@ jobs:
         run: bash .agents/skills/prod-ops/patrol_test.sh
       - name: Run verify-release_test.sh
         run: bash .agents/skills/verify/verify-release_test.sh
+      # 改动走哪条路：按路径判轻、普通、承重与要不要草稿 PR
+      - name: Run lane_test.sh
+        run: bash .agents/skills/verify/lane_test.sh
       # CI 排查脚本：红是这次改动新弄的，还是接着别人的（一次性 git 仓库与假 gh）
       - name: Run triage_test.sh
         run: bash .agents/skills/ci-triage/scripts/triage_test.sh

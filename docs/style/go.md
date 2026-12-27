@@ -279,7 +279,7 @@
 
 ## 13. 不留死代码
 
-没有调用方的代码、只剩测试在用的函数、被替换的旧做法，当场删掉，不注释掉、不留着备用；换掉一种做法就删掉旧的，不留双轨。守卫是 golangci 的 `unused` 和 `.github/scripts/deadcode.sh`（误报登记在 `panel/.deadcode-ignore`、`pdnd/.deadcode-ignore`，写明理由）。出处：根 `AGENTS.md`「架构规矩」第 6 条、「取舍原则」最后一条。
+没有调用方的代码、只剩测试在用的函数、被替换的旧做法，当场删掉，不注释掉、不留着备用；换掉一种做法就删掉旧的，不留双轨。守卫是 golangci 的 `unused` 和 `.github/scripts/deadcode.sh`（误报登记在 `panel/.deadcode-ignore`、`pdnd/.deadcode-ignore`，写明理由）。出处：根 `AGENTS.md`「架构规矩」第 6 条。
 
 ## 本文没写的
 
