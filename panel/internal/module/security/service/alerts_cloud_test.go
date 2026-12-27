@@ -100,6 +100,26 @@ func TestCloudPullSkipsPreviewListedAndOthers(t *testing.T) {
 	}
 }
 
+// 自家机器开在这三家云上时，挂着自家节点更新订阅的用户来源就是它：不告警；同网段的其他地址照告。
+func TestCloudPullSkipsOwnMachines(t *testing.T) {
+	ctx := context.Background()
+	s, al, _ := cloudSvc()
+	snap := s.snap.Load()
+	// 宽的网段标记不算「确定是自家机器」，只有 ownExact 里的精确地址不告警
+	snap.ownIPs.add("203.0.113.0/24")
+	snap.ownIPs.seal()
+	snap.ownExact.add("203.0.113.20")
+	snap.ownExact.seal()
+	if got := deliverCloudPull(s, ctx, "203.0.113.20", "clash-verge/v2.0.0", "tok-aaaaaaaaaaaa"); got != DecisionPass {
+		t.Fatalf("自家出口应放行，得到 %s", got)
+	}
+	deliverCloudPull(s, ctx, "203.0.113.10", "clash-verge/v2.0.0", "tok-bbbbbbbbbbbb")
+	s.checkAlerts(ctx)
+	if len(al.got) != 1 || !strings.Contains(al.got[0].Title, "阿里云") {
+		t.Fatalf("只该告阿里云那一条，自家机器不告：%+v", al.got)
+	}
+}
+
 func deliverCloudPull(s *Service, ctx context.Context, ip, ua, token string) string {
 	decision, delivered := s.CheckPull(ctx, ip, ua, token)
 	if decision == DecisionPass && delivered != nil {
