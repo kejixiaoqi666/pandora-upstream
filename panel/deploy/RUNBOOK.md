@@ -828,9 +828,9 @@ PR 用最近已发布的祖先版本做源码演练。`dev` 按预计的回滚�
 
 **安装器或升级脚本探测到一次新版公开接口 readyz 返回 200，自动回滚就不退迁移**。即使管理接口或 worker 没起来，用户端也可能已有写入。安装器用 `served` 报告这一点，等整套服务就绪才改写成时间。就绪记录读写失败或安装器被信号打断，也按可能有写入处理。探测看不到两次检查之间的请求，旧安装器也可能只报告完整就绪。
 
-**出事之后怎么挡住那一版**：不再冻结。结果经心跳到值班插件，`rolled-back`、`operator`、`failed` 补 `prod-failed/<版本>` 并开值班线程；`release.sh` 不交接这一版、也不交接含它又在它失败之前出的包，修好之后出的新版照常上。面板机上 2026-12-19 之前留下的冻结记录 `/var/lib/pandora-upgrade/freeze` 在下一次变更开始时挪进 `freeze-history/`；远端旧的 `freeze/`、`unfreeze/` 标签留着、不再读。
+**出事之后怎么挡住那一版**：不再冻结。结果经心跳到值班插件，`rolled-back`、`operator`、`failed` 补 `prod-failed/<版本>` 并开值班线程；`release.sh` 不交接这一版、也不交接含它又在它失败之前出的包，修好之后出的新版照常上。远端旧的 `freeze/`、`unfreeze/` 标签留着、不再读。
 
-**结果**：每次结束写 `/var/lib/pandora-upgrade/result`（`unit`、`action`、`from`、`to`、`result`、`reason`、`at`；`result` 是 `ok|rolled-back|operator|failed|refused|busy|plan-changed`，旧单元还可能有 `paused`、`frozen`）。只有成功且知道完整就绪时间才附 `first_ready`。同样内容按单元名原子地再写一份 `/var/lib/pandora-upgrade/results/<单元>`（单元名只认字母、数字与 `_.@:-`、不以点开头，不合法就只写 `result`；留 30 天），另记入 `results.log`，马上起一次巡检。`deploy.sh wait` 先读 `results/<单元>`，没有再读 `result`，都要单元对得上。自动部署的 `refused` 表示没改生产：签名回执没人接手就记 `prod-failed/<版本>`，已有接手认领或结果时不另记失败。
+**结果**：每次结束写 `/var/lib/pandora-upgrade/result`（`unit`、`action`、`from`、`to`、`result`、`reason`、`at`；`result` 是 `ok|rolled-back|operator|failed|refused|busy|plan-changed`）。只有成功且知道完整就绪时间才附 `first_ready`。同样内容按单元名原子地再写一份 `/var/lib/pandora-upgrade/results/<单元>`（单元名只认字母、数字与 `_.@:-`、不以点开头，不合法就只写 `result`；留 30 天），另记入 `results.log`，马上起一次巡检。`deploy.sh wait` 先读 `results/<单元>`，没有再读 `result`，都要单元对得上。自动部署的 `refused` 表示没改生产：签名回执没人接手就记 `prod-failed/<版本>`，已有接手认领或结果时不另记失败。
 
 **中途断电、单元被杀**：停服前写续做记录 `/var/lib/pandora-upgrade/journal`。开机时或升级单元失败时，`pandora-upgrade-resume.service` 跑 `upgrade.sh resume`。记录还在时，其他变更一律返回「忙」（退出码 4）并拉起续做单元；有记录却没有变更在跑时，巡检告警。
 
@@ -839,8 +839,6 @@ PR 用最近已发布的祖先版本做源码演练。`dev` 按预计的回滚�
 - 已决定只换程序的回滚，续做仍只换程序。自动回滚退库受阻后，在重启当前程序或重装新版之前，脚本先撤销续做的退库许可。再次中断时，`recover` 只起当前服务，`install` 重验原包再装，均不再退库。看到 `operator` 要看结果里的健康状态，不能当成已经恢复。
 
 **部署完成与持续监控**：`upgrade`、`install` 就绪后默认每 15 秒查一次服务、两个 readyz 与重启次数，共两次。未触发上述判据就写结果 `ok`、退出。常驻巡检每 10 分钟查服务和就绪状态，服务已自行恢复也会报最近 15 分钟内的自动重启。值班查对应服务的 journal，确认版本责任后再处理，不按陈旧基线自动退版。
-
-撤掉之前的升级起过临时定时器 `pandora-upgrade-monitor-<id>.timer`（记录在 `monitor.env`）：新的 `upgrade.sh` 被它调用、或开始一次变更时停掉这些定时器、删掉旧记录，别的什么都不动。2026-12-19 之前的单元留下的 `results/<部署单元>-monitor` 与结局 `paused` 照旧读。
 
 **值班回滚**要给快照名与故障版本：`PANDORA_UPGRADE_EXPECT_FROM=<故障版本> deploy.sh rollback <快照名>`，面板机持锁后再核，生产已换版、快照不是升到它时拍的就退出码 8。
 

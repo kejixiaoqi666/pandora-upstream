@@ -115,16 +115,14 @@ for pull in '' off ON; do
   [[ ! -e called && ! -s output ]]
 done
 
-for attempt in "0|handoff $target" "4|重交：$target"; do
-  : >output; : >signed
-  printf 'release: 测试\n%s\n' "${attempt#*|}" >result
-  PANEL_PULL=on RC=${attempt%%|*} bash -eo pipefail handoff.sh
-  VERSION=$(sed -n 's/^version=//p' output)
-  SHA=$(sed -n 's/^sha=//p' output)
-  [[ -n $VERSION ]]
-  VERSION=$VERSION SHA=$SHA bash -eo pipefail sign.sh
-  [[ $(cat signed) == "$target" ]]
-done
+: >output; : >signed
+printf 'release: 测试\nhandoff %s\n' "$target" >result
+PANEL_PULL=on RC=0 bash -eo pipefail handoff.sh
+VERSION=$(sed -n 's/^version=//p' output)
+SHA=$(sed -n 's/^sha=//p' output)
+[[ -n $VERSION ]]
+VERSION=$VERSION SHA=$SHA bash -eo pipefail sign.sh
+[[ $(cat signed) == "$target" ]]
 
 for rc in 3 4; do
   : >output; : >summary

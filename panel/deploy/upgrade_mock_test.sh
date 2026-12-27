@@ -174,14 +174,12 @@ rc=0; upgrade_to "$T/v2" PANDORA_UPGRADE_UNIT=pandora-upgrade-7b || rc=$?
 [ "$rc" = 3 ] && [ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] \
   || fail "7b: 应留着新版、不退迁移 rc=$rc bin=$(bin_max) db=$(db_top)"
 [ ! -e "$st/freeze" ] && grep -qx 'result=operator' "$st/result" || fail '7b: 应交运维（结果 operator）、不冻结'
-# 7c. 交运维之后修好的下一版照常升（冻结 2026-12-19 撤掉）；撤之前留下的冻结记录（面板机上没重装的拉取任务见到它
-#     就不拉）在开始变更时挪进 freeze-history/
-printf 'kind=rollback-failed\nversion=v2.0.0\nid=old-1\n' >"$st/freeze"
+# 7c. 交运维之后修好的下一版照常升（冻结 2026-12-19 撤掉）
 make_tree "$T/v3" v3.0.0 6
 # 单元名不合法（会拼出别的路径）：只写 result，不按单元名存
 rc=0; upgrade_to "$T/v3" PANDORA_UPGRADE_UNIT=../evil || rc=$?
-[ "$rc" = 0 ] && [ "$(bin_max)" = 6 ] && [ ! -e "$st/freeze" ] && ls "$st/freeze-history"/retired-* >/dev/null 2>&1 \
-  || fail "7c: 交运维之后应照常升、旧冻结记录挪走 rc=$rc bin=$(bin_max)"
+[ "$rc" = 0 ] && [ "$(bin_max)" = 6 ] && [ ! -e "$st/freeze" ] \
+  || fail "7c: 交运维之后应照常升、不冻结 rc=$rc bin=$(bin_max)"
 grep -qx 'unit=../evil' "$st/result" && [ ! -e "$st/evil" ] && [ "$(ls "$st/results")" = pandora-upgrade-7b ] \
   || fail "7c: 不合法的单元名不该按单元名存：$(ls "$st" "$st/results")"
 # 部署交错：result 已是这一次的，7b 的结局仍能按单元名取回
@@ -768,61 +766,6 @@ rc=0; upgrade_to "$T/v2" PANDORA_UPGRADE_EXPECT_API=999 PANDORA_UPGRADE_EXPECT_F
 unchanged 28b
 upgrade_to "$T/v2" PANDORA_UPGRADE_EXPECT_API="$(sed -n 's/^CONTROL_API=//p' "$UP")" PANDORA_UPGRADE_EXPECT_FROM="$cur" PANDORA_UPGRADE_EXPECT_SUMS="$sums" \
   || fail '28b: 计划对得上应照常升'
-
-# 29. 撤掉的节点轮次（2026-12-19）留下的：轮次进行中升过面板（装着轮次锁定的旧包 v0，这一版 v1 的包在 pending-dist）、
-#     定时器、工具目录与 deploy/ 里的脚本。升级失败自动回滚、升级成功、手动回滚之后都清干净，pdnd-dist 是那一版自己的
-RD="$SB/var/lib/pandora-node-round"
-leftover_round() {
-  local up="$SB/var/lib/pandora-upgrade/tool"
-  rm -rf "$RD"; mkdir -p "$RD/samples" "$up"
-  printf 'VERSION=v0\nSERIAL=1\n' >"$RD/round.env"; : >"$RD/samples/h1.tsv"; : >"$RD/pause.env"
-  cp -a "$SB/opt/pandora/pdnd-dist" "$RD/pending-dist"
-  mkdir -p "$RD/dist"; echo v0 >"$RD/dist/manifest-v0"
-  rm -rf "$SB/opt/pandora/pdnd-dist"; cp -a "$RD/dist" "$SB/opt/pandora/pdnd-dist"
-  touch "$up/node-round.sh" "$up/node-round.sh.src" "$up/.note" "$SB/opt/pandora/deploy/node-round.sh" "$SB/opt/pandora/deploy/node-round.src"
-  : >"$T/ops.log"
-}
-round_gone() { # <用例> <装着的版本>
-  [ ! -e "$RD" ] || fail "$1: 轮次目录应删掉：$(ls -A "$RD")"
-  [ -z "$(find "$SB/var/lib/pandora-upgrade/tool" "$SB/opt/pandora/deploy" -name 'node-round*' -o -name .note 2>/dev/null)" ] \
-    || fail "$1: 节点轮次脚本应删掉：$(find "$SB" -name 'node-round*' -o -name .note)"
-  grep -q '^stop pandora-node-gate.timer pandora-node-gate.service$' "$T/ops.log" || fail "$1: 应停掉节点轮次的定时器：$(cat "$T/ops.log")"
-  [ "$(ls "$SB/opt/pandora/pdnd-dist")" = "manifest-$2" ] || fail "$1: pdnd-dist 应是 $2 的：$(ls "$SB/opt/pandora/pdnd-dist")"
-  dist_tight || fail "$1: pdnd-dist 应收紧"
-}
-reset
-make_tree "$T/v2" v2.0.0 5 BROKEN
-leftover_round
-rc=0; upgrade_to "$T/v2" || rc=$?
-[ "$rc" = 2 ] || fail "29: 新版不健康应自动回滚，退出码 $rc"
-round_gone 29-auto v1.0.0
-make_tree "$T/v2" v2.0.0 5
-leftover_round
-upgrade_to "$T/v2" || fail '29: 升级应成功'
-round_gone 29-upgrade v2.0.0
-snap="$(ls -1 "$SB/var/lib/pandora-upgrade/snapshots" | sort | tail -n 1)"
-[ "$(ls "$SB/var/lib/pandora-upgrade/snapshots/$snap/pdnd-dist")" = manifest-v1.0.0 ] || fail '29: 快照里应是 v1 自己的节点升级包'
-# 上一版的快照里带着 deploy/node-round.sh（以前的包装过）：换回来之后也删掉
-touch "$SB/var/lib/pandora-upgrade/snapshots/$snap/deploy/node-round.sh" "$SB/var/lib/pandora-upgrade/snapshots/$snap/deploy/node-round.src"
-: >"$T/ops.log"
-run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback "$snap" || fail '29: 手动回滚到 v1 应成功'
-round_gone 29-rollback v1.0.0
-# 删轮次目录删到一半被杀（pending-dist 已删空）：重试不能把残缺的 pending-dist 再换进 pdnd-dist（先删 round.env 再删目录）
-reset
-leftover_round
-mkdir -p "$T/killrm"
-cat >"$T/killrm/rm" <<KILLRM
-#!/usr/bin/env bash
-if [ "\$*" = "-rf -- $RD" ]; then find "$RD/pending-dist" -mindepth 1 -delete; exit 137; fi
-exec /bin/rm "\$@"
-KILLRM
-chmod 0755 "$T/killrm/rm"
-make_tree "$T/v2" v2.0.0 5 BROKEN
-rc=0; upgrade_to "$T/v2" PATH="$T/killrm:$T/bin:$PATH" || rc=$?
-[ "$rc" = 1 ] && [ "$(ls "$SB/opt/pandora/pdnd-dist")" = manifest-v1.0.0 ] || fail "29-killed: 删不掉轮次目录应在停服前拒绝，退出码 $rc"
-rc=0; upgrade_to "$T/v2" || rc=$?
-[ "$rc" = 2 ] || fail "29-killed: 重试时新版不健康应自动回滚，退出码 $rc"
-round_gone 29-killed v1.0.0
 
 ) &
 rollback_pid=$!

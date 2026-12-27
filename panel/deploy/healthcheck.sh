@@ -350,15 +350,12 @@ if [ -f "$UPGRADE_STATE/result" ]; then
   UPGRADE_RESULT="$(file_value "$UPGRADE_STATE/result" unit),$(file_value "$UPGRADE_STATE/result" to),$(file_value "$UPGRADE_STATE/result" result)"
   [ $(( $(date +%s) - at_epoch )) -lt 86400 ] && [[ "$UPGRADE_RESULT" =~ ^[A-Za-z0-9-]{1,60},[0-9A-Za-z._-]{1,40},[a-z-]{1,20}$ ]] || UPGRADE_RESULT=""
 fi
-# 签名认领的升级过了观察窗口就叫醒开发线程。只在同一单元仍在跑时发，终态优先。
+# 签名认领的升级被拒绝时叫醒开发线程：只把拒绝转成交接信号，不覆盖其他单元或已到的终态。
 panel_events="$UPGRADE_STATE/../pandora-panel-pull/events"
 if [ -s "$panel_events" ]; then
   IFS=$'\t' read -r pv _ pu stage event_at < <(tail -1 "$panel_events") || stage=''
   if [[ $pv =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $pu =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]]; then
-    if [[ $stage == guard && $UPGRADE_RESULT != "$pu,"* ]] && systemctl is-active --quiet "$pu"; then
-      UPGRADE_RESULT="$pu,$pv,guard"
-    # 只把签名认领的拒绝转成交接信号，不覆盖其他单元或已到的终态。
-    elif [[ $stage == refused && $event_at =~ ^[1-9][0-9]{9}$ && ( -z $UPGRADE_RESULT || $UPGRADE_RESULT == "$pu,$pv,refused" ) ]] &&
+    if [[ $stage == refused && $event_at =~ ^[1-9][0-9]{9}$ && ( -z $UPGRADE_RESULT || $UPGRADE_RESULT == "$pu,$pv,refused" ) ]] &&
          (( event_at <= EPOCHSECONDS && EPOCHSECONDS - event_at < 86400 )); then
       UPGRADE_RESULT="$pu,$pv,stuck"
     fi

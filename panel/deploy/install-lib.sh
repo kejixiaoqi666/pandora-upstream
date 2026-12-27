@@ -903,7 +903,7 @@ pandora_install_host_files() {
     [ -d "$LOGROTATE_DIR" ] || install -d -m 0755 "$LOGROTATE_DIR"
     install -m 0644 "$root/deploy/logrotate-pandora" "$LOGROTATE_DIR/pandora"
   fi
-  # 节点轮次脚本 2026-12-19 撤掉（面板自己收敛），以前的包装过它与来历；面板机上的定时器与轮次目录由 upgrade.sh 清
+  # 节点轮次脚本 2026-12-19 撤掉（面板自己收敛），以前的包装过它与来历；面板机上的定时器与轮次目录已由 12-19 至 12-27 的版本清掉
   rm -f -- "$INSTALL_DIR/deploy/node-round.sh" "$INSTALL_DIR/deploy/node-round.src"
   # 前端热切换 2026-12-24 撤掉（前端只随整包里的程序走），以前的包装过它的切换脚本、建过存前端包的目录。
   # 这里服务已停（install.sh 第 4 步）；装回旧版时旧版的 install.sh 会重建

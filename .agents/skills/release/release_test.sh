@@ -157,15 +157,12 @@ handoff 先交中间版 12:00 0 "^handoff v2 $(git rev-parse v2)$"
 handoff 没签上认领再交一次 12:00 0 "^handoff v2 $(git rev-parse v2)$"
 git tag -a prod-claim/v2-1 -m 'panel-pull-v1 test' v2; git push -q origin prod-claim/v2-1
 handoff 签了认领就等 12:00 4 '还在升级'
-grep -q '^重交' "$W/h.out" && { echo "FAIL handoff 签了认领就等：打印了重交"; FAILED=1; }
-git tag prod-guard/v2 v2; git push -q origin prod-guard/v2
-handoff 守护期也等 12:00 4 '还在升级'
 git tag prod/v2 v2; git push -q origin prod/v2
 handoff 交最新的 23:30 0 '^handoff v3 '
-git tag prod-guard/v3 v3; git push -q origin prod-guard/v3
+git tag prod/v3 v3; git push -q origin prod/v3
 handoff 已有结果不交 12:00 3 '已有结果标签'
 # 最新 v4 走 install：夜里照样交（2026-12-18 起不分白天夜里）。v3 已标记部署完成，后台随后回滚：新交接必须重算实际生产基准
-git tag prod/v3 v3; git push -q origin prod/v3; echo v4 >"$W/last-release"
+echo v4 >"$W/last-release"
 GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git tag -a prod-failed/v3 -m rollback v3; git push -q origin prod-failed/v3
 handoff 夜里走install也交 23:30 0 '^handoff v4 '
 grep -q '升级生产：v2 → v4' "$W/h.out" || { echo 'FAIL handoff：误用已回滚的生产版本'; FAILED=1; }
@@ -176,24 +173,13 @@ git tag -a prod-claim/v4-1 -m 'panel-pull-v1 test' v4; git push -q origin prod-c
 handoff 只有认领也等 12:00 4 '还在升级'
 [ -z "$(git ls-remote --tags origin prod-start/v4)" ] || { echo "FAIL handoff 只有认领：又打了 prod-start/v4"; FAILED=1; }
 git tag -d prod-claim/v4-1 >/dev/null; git push -q origin :refs/tags/prod-claim/v4-1
-# 旧标签兼容（第三段删）：自动发版推过 prod-start/、没签认领的重交；人在运维线程里手动交的（说明不是 auto-release）等它，不重交
-git tag -a prod-start/v4 -m '已交给升级：auto-release test' v4; git push -q origin prod-start/v4
-handoff 旧的自动交接重交 12:00 4 "^重交：v4 $(git rev-parse v4)$"
-git tag -d prod-start/v4 >/dev/null; git push -q origin :refs/tags/prod-start/v4
-git tag -a prod-start/v4 -m '已交给升级：T-00000000-0000-0000-0000-000000000001' v4; git push -q origin prod-start/v4
-handoff 手动升的不重交 12:00 4 '还在升级'
-grep -q '^重交' "$W/h.out" && { echo "FAIL handoff 手动升的不重交：打印了重交"; FAILED=1; }
 # 上一次 v5 升级失败，v6 是 v5 守护期里出的包（含它、没修）：打 prod-failed/v6，不交
 git tag prod/v4 v4; git tag prod-failed/v5 v5; git push -q origin prod/v4 prod-failed/v5
 GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' git tag -f -a v6 -m v6 v6 >/dev/null; git push -q -f origin v6
 echo v6 >"$W/last-release"
 handoff 含没修的失败版 12:00 3 '不交'
 [ -n "$(git ls-remote --tags origin prod-failed/v6)" ] || { echo "FAIL handoff：没打 prod-failed/v6"; FAILED=1; }
-# 发布冻结 2026-12-19 撤掉：远端留着的旧 freeze/ 标签（没有 unfreeze/）不再拦交接，出事的版本只由 prod-failed/ 挡
 echo v7 >"$W/last-release"
-git tag -a freeze/v4-id1 -m paused v4; git push -q origin freeze/v4-id1
-rc=0; PANDORA_RELEASE_BJ_TIME=12:00 HANDOFF_BY='auto-release test' bash "$RS" handoff >"$W/h.out" 2>&1 || rc=$?
-if grep -q '发布冻结' "$W/h.out"; then echo "FAIL handoff 旧 freeze/ 标签仍拦：$(tail -n 1 "$W/h.out")"; FAILED=1; else echo "PASS handoff 旧 freeze/ 标签不再拦"; fi
 # 冻结撤掉后只靠 prod-failed/ 挡：v5 失败之后最近的结果标签是别的版本的 prod/（v3），失败前出的、含 v5 的 v7
 # 照样不能认领、不交（只看最近一个结果标签会漏，12-19 审查）
 for t in prod-failed/v6 prod-failed/v7; do git push -q origin ":refs/tags/$t" 2>/dev/null || true; git tag -d "$t" >/dev/null 2>&1 || true; done
@@ -268,13 +254,9 @@ claim() { # <用例> <期望退出码> <期望输出里有的一行（grep）> <
 claim 第一个认领 0 '^claim prod-claim/v7-1 T-00000000-0000-0000-0000-00000000000a$' v7 T-00000000-0000-0000-0000-00000000000a
 claim 别人已认领 4 'T-00000000-0000-0000-0000-00000000000a' v7 https://ampcode.com/threads/T-00000000-0000-0000-0000-00000000000b
 claim 同线程再认领幂等 0 '^claim prod-claim/v7-1 T-00000000-0000-0000-0000-00000000000a$' v7 T-00000000-0000-0000-0000-00000000000a
-# wait 2026-12-19 撤掉（守护期没了，等变更由面板机自己重试）：用法错；旧的 prod-wait/ 照样读，接手要等到恢复时刻加 30 分钟（第三段删）
+# wait 2026-12-19 撤掉（守护期没了，等变更由面板机自己重试）：用法错，不推任何标签
 rc=0; bash "$RS" wait v7 T-00000000-0000-0000-0000-00000000000a '守护期' '+2 hours' >"$W/c.out" 2>&1 || rc=$?
 [ "$rc" != 0 ] && [ -z "$(git ls-remote --tags origin 'prod-wait/*')" ] && echo "PASS wait 已撤" || { echo "FAIL wait 已撤：$rc $(tail -n 1 "$W/c.out")"; FAILED=1; }
-git tag -a prod-wait/v7-1 -m "等待：守护期
-
-until=$(( $(date +%s) + 7200 ))
-thread=T-00000000-0000-0000-0000-00000000000a" v7; git push -q origin prod-wait/v7-1
 export HOST="$W/host"
 mkdir -p "$HOST"/{run,var/lib/pandora-upgrade,opt/pandora}
 cat >"$W/bin/ssh" <<'EOF'
@@ -286,8 +268,6 @@ EOF
 printf '%s\n' '#!/bin/bash' 'if [[ -e $HOST/active ]]; then echo running; fi' >"$W/bin/systemctl"
 chmod +x "$W/bin/ssh" "$W/bin/systemctl"
 export PANDORA_STOPPED_CLAIM=prod-claim/v7-1
-claim 正常等待中不接手 4 '正常等待' v7 T-00000000-0000-0000-0000-00000000000b --takeover
-git tag -d prod-wait/v7-1 >/dev/null; git push -q origin :refs/tags/prod-wait/v7-1
 state=$HOST/var/lib/pandora-upgrade
 echo PANDORA_RELEASE_VERSION=v7 >"$HOST/opt/pandora/release.env"
 printf '%s\n' unit=pandora-upgrade-20261214T123456Z action=upgrade from=v6 to=v7 result=ok >"$state/result"
@@ -306,8 +286,6 @@ for flag in "$HOST/active" "$state/journal" "$state/change-in-progress"; do
   claim "拒绝接手 $flag" 4 '未确认' v7 T-00000000-0000-0000-0000-00000000000b --takeover
   rm "$flag"
 done
-git tag prod-guard/v7 v7; git push -q origin prod-guard/v7
-claim 守护期里普通认领 3 '已有结果标签 prod-guard/v7' v7 T-00000000-0000-0000-0000-00000000000c
 # 读到 -1 后另一执行者已抢到 -2，不能根据新的总数跳到 -3。
 (
   git() {
@@ -691,7 +669,6 @@ unset QUEUE_HEAD; rm .github/scripts/panel-candidate.sh
 for t in $(git ls-remote --tags origin 'prod*' | awk '{print $2}' | grep -v '\^{}$'); do git push -q origin ":$t"; done
 git tag -l 'prod*' | xargs -r git tag -d >/dev/null
 T() { printf 'T-00000000-0000-0000-0000-0000000000%s' "$1"; }
-ago() { date -u -d "@$(( $(date +%s) - $1 ))" +%Y-%m-%dT%H:%M:%SZ; }
 cm() { # <名字> <文件> [线程]
   mkdir -p "$(dirname "$2")"; echo "$1" >>"$2"; git add -A
   git commit -q -m "$1${3:+
@@ -714,8 +691,7 @@ git tag x2
 c_g="$(cm g panel/internal/x/t.go "$(T g1)")"
 git tag x3
 git push -q origin dev x1 x2 x3
-for v in x1 x2; do GIT_COMMITTER_DATE="$(ago 10800)" git tag -a -m t "prod-guard/$v" "$v"; git tag "prod/$v" "$v"; done
-GIT_COMMITTER_DATE="$(ago 1800)" git tag -a -m t prod-guard/x3 x3; git tag prod/x3 x3
+for v in x1 x2 x3; do git tag "prod/$v" "$v"; done
 git push -q origin 'refs/tags/prod*'
 rc=0; out="$(bash "$RS" track "$c_c" "https://ampcode.com/threads/$(T c1)" '外部 PR #1' 2>&1)" || rc=$?
 rc2=0; bash "$RS" track "$c_c" "$(T c1)" '再登记一次' >/dev/null 2>&1 || rc2=$?
@@ -749,10 +725,10 @@ ps() { local got; got=$(rs panel-status "$2" 2>&1) || got="退出码 $?：$got"
 ps 只改说明 "$note" 'no-release -'
 ps 只改节点端 "$agent" 'node-only -'
 ps 还没交 "$mixed" 'waiting -'
-git tag x16; git tag -am handoff prod-start/x16 x16; git push -q origin x16 prod-start/x16
-ps 交了还没上线 "$mixed" 'waiting x16'
-git tag prod-guard/x16 x16; git push -q origin prod-guard/x16
-ps 只有守护期标签也算上线 "$mixed" 'online x16'
+git tag x16; git tag -am 'panel-pull-v1 test' prod-claim/x16-1 x16; git push -q origin x16 prod-claim/x16-1
+ps 认领了还没上线 "$mixed" 'waiting -'
+git tag prod/x16 x16; git push -q origin prod/x16
+ps 上线 "$mixed" 'online x16'
 git tag x17; git tag prod-failed/x17 x17; git push -q origin x17 prod-failed/x17
 ps 更新的一版失败了仍报生效的那一版 "$mixed" 'online x16'
 git tag prod-failed/x16 x16; git push -q origin prod-failed/x16

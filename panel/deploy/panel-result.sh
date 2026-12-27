@@ -27,20 +27,9 @@ record=$(cat "$results/$unit")
 status=$(field result)
 # 预检就拒绝时 upgrade.sh 还没读出起点，from 是空的
 [[ ( $(field from) == "$from" || ( $status == refused && -z $(field from) ) ) && $(field to) == "$v" ]]
-if [[ -e $results/$unit-monitor ]]; then
-  [[ $stage == ok && $status == ok ]]
-  # upgrade 的 fault_settle 从故障版回退；install_rollback 沿用安装时的起点。
-  monitor_from=$from
-  if [[ $(field action) == upgrade ]]; then monitor_from=$v; fi
-  record=$(cat "$results/$unit-monitor")
-  [[ $(field unit) == "$unit-monitor" && $(field action) == monitor ]]
-  [[ $(field from) == "$monitor_from" && $(field to) == "$v" ]]
-  status=$(field result)
-  stage=monitor
-fi
 case $stage:$status in
   ok:ok) [[ $current == "$v" ]] ;;
-  failed:rolled-back|monitor:rolled-back|failed:failed) [[ $current == "$from" ]] ;;
+  failed:rolled-back|failed:failed) [[ $current == "$from" ]] ;;
   # 交运维：新版接过流量、回滚要退迁移或回不去，upgrade.sh 留着（或重新起来）新版，收件方记成失败
   failed:operator) [[ $current == "$v" ]] ;;
   # 拒绝：改任何东西之前停下，生产没变，收件方记成失败（12-21 生产：签不出回执，收件每分钟失败，交接停到 stuck 兜底）。

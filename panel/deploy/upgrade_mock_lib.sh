@@ -30,10 +30,8 @@ case "\$1" in
     echo start >>"$T/order.log"; touch "$T/running"; rm -f "$T/nq"
     # 两个服务一起启动，serve 已起来但 worker 启动失败。
     if grep -q STARTFAIL "$T/sb/opt/pandora/bin/pandora"; then exit 1; fi ;;
-  # 撤掉之前的后台检测定时器（pandora-upgrade-monitor-*）与节点轮次的定时器（pandora-node-gate）：只记下来，不碰两个服务
-  stop) case "\$*" in *pandora-upgrade-monitor*|*pandora-node-gate*) exit 0 ;; esac; [ ! -f "$T/stop_fail" ] || exit 1; echo stop >>"$T/order.log"; rm -f "$T/running" ;;
-  # 节点轮次的定时器（pandora-node-gate）停过就不在
-  is-active) case "\$*" in *pandora-node-gate*) exit 3 ;; esac; [ -f "$T/running" ] ;;
+  stop) [ ! -f "$T/stop_fail" ] || exit 1; echo stop >>"$T/order.log"; rm -f "$T/running" ;;
+  is-active) [ -f "$T/running" ] ;;
   show)
     case "\$*" in
       *ActiveEnterTimestamp*) if [ -f "$T/running" ]; then echo "@\$(stat -c %Y "$T/running")"; fi ;;

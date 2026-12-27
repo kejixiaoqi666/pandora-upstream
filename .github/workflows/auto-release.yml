@@ -162,7 +162,6 @@ jobs:
           last="$(tail -n 1 <<<"$out")"
           case "$rc:$last" in
             0:handoff\ *) read -r _ version sha <<<"$last" ;;
-            4:重交：*) read -r version sha <<<"${last#重交：}" ;;
             3:*|4:*) echo "handoff 退出码 $rc：$last" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
             *) echo "::error::release.sh handoff 退出码 $rc：$last"; exit 1 ;;
           esac

@@ -21,7 +21,7 @@ fi
 [[ $sha =~ ^[a-f0-9]{40}$ && $oid =~ ^[a-f0-9]{40}$ && $unit =~ ^pandora-upgrade-[0-9]{8}T[0-9]{6}Z$ ]]
 case $stage:$status in
   ok:ok) tag=prod/$v ;;
-  failed:rolled-back|monitor:rolled-back|failed:failed|failed:operator|refused:refused) tag=prod-failed/$v ;;
+  failed:rolled-back|failed:failed|failed:operator|refused:refused) tag=prod-failed/$v ;;
   *) exit 1 ;;
 esac
 claim=prod-claim/$v-1
@@ -35,10 +35,6 @@ subject=$(git for-each-ref --format='%(contents:subject)' "$ref")
 for t in "$claim" "$v"; do
   [[ $(git rev-parse --verify "refs/receipt/$t^{commit}") == "$sha" ]]
 done
-# 签名认领就是交接记录，prod-start/ 之后不再推（发版流水线合并，2026-12-19）；还有的必须指向同一提交
-if git rev-parse -q --verify "refs/receipt/prod-start/$v" >/dev/null; then
-  [[ $(git rev-parse --verify "refs/receipt/prod-start/$v^{commit}") == "$sha" ]]
-fi
 git merge-base --is-ancestor "$sha" origin/main
 if git show-ref --verify --quiet "refs/receipt/$tag"; then
   [[ $(git rev-parse "refs/receipt/$tag^{commit}") == "$sha" ]]
@@ -46,17 +42,11 @@ if git show-ref --verify --quiet "refs/receipt/$tag"; then
 fi
 # 拒绝时生产没变：接手线程已认领下一号或已有结果的，结局归接手线程，只确认收到（收件不再每次失败）
 if [[ $stage == refused ]] && [[ -n $(git for-each-ref --format='%(refname)' "refs/receipt/prod-claim/$v-*" \
-    "refs/receipt/prod/$v" "refs/receipt/prod-guard/$v" "refs/receipt/prod-failed/$v" | grep -vx "$ref") ]]; then
+    "refs/receipt/prod/$v" "refs/receipt/prod-failed/$v" | grep -vx "$ref") ]]; then
   echo "$v 的拒绝已由接手处理，不记结果"; exit 0
 fi
-[[ -z $(git for-each-ref "refs/receipt/prod-guard/$v" "refs/receipt/prod-failed/$v") ]]
-if git show-ref --verify --quiet "refs/receipt/prod/$v"; then
-  # 下一版已认领时仍允许原单元的监控回滚纠正成功记录。
-  [[ $(git rev-parse "refs/receipt/prod/$v^{commit}") == "$sha" ]]
-  [[ $stage == monitor && $(git for-each-ref --format='%(contents:subject)' "refs/receipt/prod/$v") == "面板回执 $oid $unit ok" ]]
-else
-  [[ $(git for-each-ref --sort=-v:refname --count=1 --format='%(refname)' refs/receipt/prod-claim/) == "$ref" ]]
-fi
+[[ -z $(git for-each-ref "refs/receipt/prod/$v" "refs/receipt/prod-failed/$v") ]]
+[[ $(git for-each-ref --sort=-v:refname --count=1 --format='%(refname)' refs/receipt/prod-claim/) == "$ref" ]]
 object=$(printf 'object %s\ntype commit\ntag %s\ntagger %s\n\n面板回执 %s %s %s%s\n' \
   "$sha" "$tag" "$(git var GIT_COMMITTER_IDENT)" "$oid" "$unit" "$status" "$body" | git mktag)
 git push --no-follow-tags origin "$object:refs/tags/$tag"

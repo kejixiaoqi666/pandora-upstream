@@ -53,16 +53,11 @@ cd "$W/src"
 git init -q -b main; git remote add origin "$W/origin"
 git add .; git commit -qm base; git tag v1.0.0; git tag prod/v1.0.0
 mkdir -p panel/internal; touch panel/internal/sample.go; git add .; git commit -qm target
-v=v1.0.1; sha=$(git rev-parse HEAD); git tag "$v"; git tag -a -m test prod-start/$v
+v=v1.0.1; sha=$(git rev-parse HEAD); git tag "$v"
 git push -q origin main HEAD:dev --tags
 # 签名用的 sleep 只记下等了多久
 mkdir -p "$W/signbin"; printf '#!/bin/bash\necho "$1" >>"$FAKE_DIR/sleeps"\n' >"$W/signbin/sleep"; /bin/chmod +x "$W/signbin/sleep"
 sign() { PATH="$W/signbin:$PATH" VERSION=$v SHA=$sha PANEL_SIGNING_KEY="$(cat "$W/key")" bash "$here/sign.sh" "$v" "$sha"; }
-# prod-start/ 要撤掉（2026-12-19）：指向别的提交就拒签；删掉之后下面照常签（没有也签）
-git tag -f -a -m wrong "prod-start/$v" v1.0.0 >/dev/null; git push -q -f origin "refs/tags/prod-start/$v"
-if sign; then exit 1; fi
-test -z "$(git ls-remote origin 'refs/tags/prod-claim/*')"
-git push -q origin ":refs/tags/prod-start/$v"; git tag -d "prod-start/$v" >/dev/null
 # 证明对不上立即失败，不重试；一直查不到的重试完照样失败、不认领
 if DENY=SHA256SUMS sign || MANIFEST=2 sign; then exit 1; fi
 test ! -e "$W/sleeps"
@@ -276,14 +271,8 @@ sed 's/ full / web /' "$W/proof.ok" >"$W/state/proof-$v"
 reject bash "$W/sign"
 cp "$W/proof.ok" "$W/state/proof-$v"
 bash "$W/sign" read | cmp - "$W/result"
-# 后台监控回滚：装回起点之后才签，旧的成功缓存作废
-printf 'unit=%s-monitor\naction=monitor\nfrom=%s\nto=%s\nresult=rolled-back\n' "$unit" "$v" "$v" >"$W/results/$unit-monitor"
-reject bash "$W/sign"
-echo PANDORA_RELEASE_VERSION=v1.0.0 >"$W/release.env"
-bash "$W/sign" | grep "^panel-result-v1 shiheishan/pandora v1.0.0 $v .* monitor rolled-back$"
-reject bash "$W/sign" read
 # 整包回滚后的下一版从回滚前的生产版本认领
 git tag "prod/$v"; git tag "prod-failed/$v"
 publish v1.0.4; sign
 [[ $(git tag -l --format='%(contents:subject)' "prod-claim/$v-1" | cut -d' ' -f3) == v1.0.0 ]]
-echo 'PASS 只签整包认领、不执行带 web 的旧认领、回执绑定认领对象、缓存失效、监控回滚、回滚后的认领基准'
+echo 'PASS 只签整包认领、不执行带 web 的旧认领、回执绑定认领对象、缓存失效、回滚后的认领基准'

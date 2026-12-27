@@ -3,14 +3,13 @@
 # /var/lib/pandora-upgrade/tool/（root 0700），经 systemd-run 起成一个临时单元（SSH 断了也会跑完），
 # 再跟着它的日志，退出码与 upgrade.sh 相同（0 已就绪；2 出事、已自动回滚；3 需要运维处理，如自动回滚
 # 退不动迁移、服务已重新起来，交运维；4 忙：别的变更（节点的一波）还在进行或另一个升级在跑，什么都没动，一分钟后再试；
-# 10「暂停」、11「冻结中」只出现在 2026-12-19 之前的单元留下的结果里，第三段删；
 # 其余为失败）。
 # 还有 8：带了 PANDORA_UPGRADE_EXPECT_FROM / PANDORA_UPGRADE_EXPECT_SUMS（prod-upgrade.sh apply 锁定的计划）而面板机上持锁核对时
 # 对不上（生产版本或发布包变了），什么都没动（upgrade.sh 的 expect_plan）。
 # 不分白天夜里（xiaobai 2026-12-18 定，取代 12-11 的夜里退出码 6）：upgrade、install 随时照做。
 #
 #   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
-#   deploy.sh wait <单元名>              续接断线或旧版退出码 5 留下的单元，按最终结论退出。不给单元名
+#   deploy.sh wait <单元名>              续接断线留下的单元，按最终结论退出。不给单元名
 #                                       取最近一次 pandora-upgrade-*（只给人工查看：之后可能又有别的升级、回滚，续接一定给单元名）
 #   deploy.sh rollback <快照名>          回到快照（要退迁移时另加环境变量 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）。必须给快照名与
 #                                       PANDORA_UPGRADE_EXPECT_FROM=<故障版本>：面板机持锁后再核，生产已换版、快照不是升到它时拍的就退 8
@@ -30,7 +29,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
 repo="$(cd "$here/../../.." && pwd -P)"
 export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
-case "${1:-}" in upgrade | rollback | install | status | ro-key | wait) ;; *) sed -n '2,28p' "$0" >&2; exit 64 ;; esac
+case "${1:-}" in upgrade | rollback | install | status | ro-key | wait) ;; *) sed -n '2,27p' "$0" >&2; exit 64 ;; esac
 
 if [ "$1" = ro-key ]; then
   # 公钥从 secret 的私钥推出来：先清空 prod-ro 的 agent（不然 connect.sh 复用里面的旧钥匙，换钥时会把旧公钥再装一遍），
@@ -69,8 +68,6 @@ follow() {
     operator) exit 3 ;;
     busy) exit 4 ;;
     plan-changed) exit 8 ;;
-    paused) exit 10 ;;
-    frozen) exit 11 ;;
     *) exit 1 ;;
   esac
 }

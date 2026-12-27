@@ -21,7 +21,6 @@
 #                                 退不动迁移时把现在装着的程序重新迁满、起服务，退出码 3
 #   upgrade.sh status             当前程序、迁移版本、安装记录、快照（能不能 rollback）、续做记录、最近一次结果与历史
 #   upgrade.sh resume             做完上一次中断的变更（pandora-upgrade-resume.service 调）
-#   upgrade.sh monitor <id>       只给撤掉之前起的后台检测定时器：停掉自己、删掉旧记录，别的什么都不动（见 retire_monitor）
 #
 # 结果与续做（RUNBOOK 第 10 章）：新版就绪过之后自动回滚绝不退迁移；每次结束写 result；停服前写 journal。
 # 升级后的程序自动判断（报错、节点在线、业务探测、后台严重故障检测、暂停）与回滚后的冻结 2026-12-19 撤掉（xiaobai
@@ -32,8 +31,6 @@
 # /var/lib/pandora-upgrade/change-in-progress（KEY=VALUE：kind、version、started、until、thread）：别的 kind 没到期就不动，
 # 最后一行「结论：忙」、退出码 4，过 20 分钟再试；锁被占着同样是忙；上一次变更的续做记录还在（没做完）也是忙，并拉起续做单元。
 # 自己开始时写 kind=panel 的标记，结束（不管成败）删掉。
-# 节点升级 2026-12-19 起由面板程序自己收敛（pandora fleet rollout），面板机上的节点轮次脚本 node-round.sh 撤掉：
-# 每次变更清掉它留下的定时器、脚本与轮次目录（retire_node_round）。
 #
 # 只动面板自己的文件：/opt/pandora/bin/pandora、/opt/pandora/pdnd-dist/、/opt/pandora/release.env，以及
 # /opt/pandora/deploy/ 里已有的同名脚本（换成发布包里的版本，只新增 ADDED_DEPLOY_FILES 那几个）。不碰系统包、PostgreSQL / Redis / nginx 配置、
@@ -102,20 +99,10 @@ KEEP_SNAPSHOTS=3
 WATCH_SECONDS="${PANDORA_UPGRADE_WATCH_SECONDS:-30}"
 WATCH_INTERVAL="${PANDORA_UPGRADE_WATCH_INTERVAL:-15}"
 MARKER="$STATE_DIR/change-in-progress"
-# 撤掉的节点轮次脚本（retire_node_round 清掉）：轮次目录、它起的临时定时器（systemd-run，没有单元文件）
-ROUND_DIR="$SB/var/lib/pandora-node-round"
-ROUND_UNIT=pandora-node-gate
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 # 面板机上留给别的程序读的状态（都是 KEY=VALUE、0644，巡检账号读得到；见头注释「结果与续做」）
-# freeze 是撤掉的冻结记录，只剩 retire_monitor 把旧的挪走（面板机上没重装的拉取任务见到它就不拉，第三段删）
-FREEZE="$STATE_DIR/freeze"
 RESULT="$STATE_DIR/result"
 JOURNAL="$STATE_DIR/journal"
-# 撤掉之前的后台严重故障检测留下的记录与定时器（retire_monitor 清掉，第三段删）
-MONITOR="$STATE_DIR/monitor.env"
-MONITOR_STATE="$STATE_DIR/monitor-state"
-MONITOR_ERRORS="$STATE_DIR/monitor-errors"
-MONITOR_UNIT=pandora-upgrade-monitor
 # 回执（panel-receipt-access.sh install 装的）：签名脚本 sign 与管理脚本 manage，升级成功后换成发布包里的版本
 RECEIPT_HOME="$SB/var/lib/pandora-receipt"
 
@@ -137,7 +124,7 @@ record() {
   printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" "$3" "$4" >>"$HISTORY"
 }
 
-# ---- 冻结、结果与续做（头注释「冻结、结果与续做」）
+# ---- 结果与续做（头注释「结果与续做」）
 UNIT_NAME="${PANDORA_UPGRADE_UNIT:-manual-$(date -u +%Y%m%dT%H%M%SZ)}"
 # 标签「v1.2.3(sha256:…)」里的版本
 label_version() { printf '%s' "${1%%(*}"; }
@@ -180,9 +167,6 @@ result_write() {
 # 中途断电、单元被杀时开机或单元失败后由 pandora-upgrade-resume.service 跑 upgrade.sh resume 按实际状态做完
 journal_set() { # KEY=VALUE…（与已有的合并）
   local kv i old=()
-  # 要动程序或库了：清掉撤掉之前起的后台检测（还在跑的旧定时器会拿旧记录判新版）与节点轮次
-  retire_monitor
-  retire_node_round || die "清不掉撤掉的节点轮次留下的东西（见上）；还没动服务"
   if [ -f "$JOURNAL" ]; then mapfile -t old <"$JOURNAL"; fi
   for kv in "$@"; do
     for i in "${!old[@]}"; do [ "${old[$i]%%=*}" != "${kv%%=*}" ] || unset 'old[i]'; done
@@ -561,33 +545,6 @@ claim_marker() {
   trap 'rm -f -- "$MARKER" ${INSTALL_STAMP:+"$INSTALL_STAMP"}' EXIT
 }
 
-# 撤掉的节点轮次脚本（node-round.sh）留下的东西：它用 systemd-run 起的临时定时器与服务、运维传到工具目录的脚本与来历
-# （node-round.sh.src，复核结论 .note）、以前的发布包装进 deploy/ 的脚本与来历、轮次目录。可以重复跑。
-# 改动之前（续做记录写下时、upgrade 拍快照前）跑一次：旧版安装器见到 round.env 会把这一版的节点升级包收进 pending-dist、
-# 装上轮次锁定的旧包；换完文件（快照与上一版的 install.sh 会把 deploy/ 里那两份装回来）再跑一次。
-# 轮次进行中升过面板留下的 pending-dist 才是装着的这一版的包（以前的 hold_dist 放的），先换上再删，快照与回滚拿到的才对；
-# dist-invalid 在（以前换包中途失败）说不准哪份是哪一版，留着装着的那份
-retire_node_round() {
-  systemctl stop "$ROUND_UNIT.timer" "$ROUND_UNIT.service" >/dev/null 2>&1 || true
-  systemctl reset-failed "$ROUND_UNIT.timer" "$ROUND_UNIT.service" >/dev/null 2>&1 || true
-  # 停不下来（还在跑的 tick 会接着写轮次目录、换包）就不删
-  if systemctl is-active --quiet "$ROUND_UNIT.timer" "$ROUND_UNIT.service" 2>/dev/null; then
-    log "停不掉节点轮次的 $ROUND_UNIT 定时器或服务" >&2; return 1
-  fi
-  if [ -f "$ROUND_DIR/round.env" ] && [ -d "$ROUND_DIR/pending-dist" ] && [ ! -e "$ROUND_DIR/dist-invalid" ]; then
-    rm -rf -- "$INSTALL_DIR/pdnd-dist.new"
-    cp -a "$ROUND_DIR/pending-dist" "$INSTALL_DIR/pdnd-dist.new" || return 1
-    replace_dir "$INSTALL_DIR/pdnd-dist.new" "$INSTALL_DIR/pdnd-dist" || return 1
-    tighten_dist || return 1
-    log "撤掉节点轮次：换上了轮次期间收起来的这一版节点升级包（$ROUND_DIR/pending-dist）"
-  fi
-  # 先删 round.env 再删目录：删到一半被杀时重试不会把删残了的 pending-dist 再换进 pdnd-dist
-  rm -f -- "$ROUND_DIR/round.env" || return 1
-  rm -rf -- "$ROUND_DIR" || return 1
-  rm -f -- "$STATE_DIR/tool/node-round.sh" "$STATE_DIR/tool/node-round.sh.src" "$STATE_DIR/tool/.note" \
-    "$INSTALL_DIR/deploy/node-round.sh" "$INSTALL_DIR/deploy/node-round.src" || return 1
-}
-
 verify_tree() {
   local tree="$1"
   [ -f "$tree/bin/pandora" ] && [ -f "$tree/SHA256SUMS" ] && [ -d "$tree/pdnd-dist" ] \
@@ -702,7 +659,6 @@ install_tree() {
       || install -m "$(case "$name" in *.sh) echo 0755 ;; *) echo 0644 ;; esac)" "$tree/deploy/$name" "$INSTALL_DIR/deploy/$name" || return 1
   done
   [ ! -f "$tree/deploy/release-artifact.env" ] || install -m 0644 "$tree/deploy/release-artifact.env" "$INSTALL_DIR/release.env" || return 1
-  retire_node_round
 }
 
 # 回执的签名与管理脚本随升级换成发布包里的版本（xiaobai 2026-12-19 定：不再去运维项目一个个手工重装）。只换这两个文件的
@@ -761,7 +717,6 @@ restore_snapshot() {
     cp -p "$f" "$INSTALL_DIR/deploy/${f##*/}" || return 1
   done
   if [ -f "$snap/release.env" ]; then cp -p "$snap/release.env" "$INSTALL_DIR/release.env" || return 1; fi
-  retire_node_round
 }
 
 # 回到快照。mode=auto 是升级失败时的自动回滚；manual 时退迁移要 PANDORA_UPGRADE_CONFIRM_DOWN=1。
@@ -899,8 +854,6 @@ cmd_upgrade() {
   log "升级 $FROM_LABEL → $TO_LABEL；迁移 $db → $new_max"
 
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
-  # 快照要拿到装着的这一版自己的节点升级包（见 retire_node_round）
-  retire_node_round || die "清不掉撤掉的节点轮次留下的东西（见上）；还没动服务"
   snap="$(take_snapshot "$ts" "$db" "$TO_LABEL")"
   log "快照：$snap"
 
@@ -997,21 +950,6 @@ restart_current() {
   result_write operator "$1；回不去，现在装着的这一版已重新起来、健康"
   log "结论：交运维"
   exit 3
-}
-
-# ---- 撤掉的后台严重故障检测（2026-12-19）：撤之前的升级起过临时定时器 pandora-upgrade-monitor-<id>，每分钟调
-# upgrade.sh monitor <id>。新脚本收到这个调用、或开始一次变更（journal_set）时，停掉这些定时器、删掉旧记录，别的什么都不动。
-# 过一个发版周期（面板机上不再有旧定时器）后第三段删掉
-retire_monitor() {
-  [ -z "${MONITOR_OFF:-}" ] || return 0
-  MONITOR_OFF=1
-  rm -f -- "$MONITOR" "$MONITOR_STATE" "$MONITOR_ERRORS"
-  systemctl stop "$MONITOR_UNIT-*.timer" >/dev/null 2>&1 || true
-  # 旧检测单元失败留下的 failed 记录（巡检一直报「单元：failed」）与撤掉的冻结记录一起清
-  systemctl reset-failed "$MONITOR_UNIT-*.service" >/dev/null 2>&1 || true
-  if [ -f "$FREEZE" ] && install -d -m 0755 "$STATE_DIR/freeze-history"; then
-    mv -f -- "$FREEZE" "$STATE_DIR/freeze-history/retired-$(date -u +%Y%m%dT%H%M%SZ)" || true
-  fi
 }
 
 # 回到快照会不会丢数据：库还在快照时的迁移版本，或者 rollback_to 会选只换程序（与它的判据相同）
@@ -1179,7 +1117,6 @@ cmd_install() {
   observed=$(cat "$INSTALL_STAMP") || observed=unknown
   if [[ $observed =~ ^[0-9]{10}$ ]]; then FIRST_READY=$observed; fi
   if [[ -n $observed || $rc == 75 || $rc -gt 128 ]]; then note_served ready; fi
-  retire_node_round || why="清不掉撤掉的节点轮次留下的东西"
   if [ -z "$why" ]; then
     if wait_ready; then STARTED=1; else why="装完 90 秒内不健康"; fi
   fi
@@ -1244,7 +1181,6 @@ install_rollback() {
   fi
   mark_install_pending || die "作废不了安装记录；服务已停"
   PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$prev/deploy/install.sh" </dev/null || rc=$?
-  retire_node_round || die '清不掉撤掉的节点轮次留下的东西（见上）'
   [ "$rc" = 0 ] || die "回滚时上一版的 install.sh 也失败了（退出码 $rc，输出见上）"
   wait_ready || die "回滚后 90 秒内没有健康"
   watch_window || die "回滚后启动检查里不健康：$WATCH_WHY"
@@ -1277,7 +1213,6 @@ reinstall_target() {
   journal_set step=install live=1 rb=keep
   mark_install_pending || true
   PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || rc=$?
-  retire_node_round || rc=1
   if [ "$rc" != 0 ]; then
     start_services || true
     record auto-rollback "$TO_LABEL" "$FROM_LABEL" "failed: $2; reinstall target failed ($rc)"
@@ -1428,7 +1363,6 @@ case "${1:-}" in
   rollback) shift; cmd_rollback "$@" ;;
   install) shift; cmd_install "$@" ;;
   resume) cmd_resume ;;
-  monitor) retire_monitor; log "后台严重故障检测已撤（2026-12-19）：停掉了旧定时器、删掉了旧记录，别的什么都没动" ;;
   status) cmd_status ;;
   *) echo "用法：upgrade.sh upgrade <vX.Y.Z> | rollback [快照名] | install <vX.Y.Z> | resume | status（见脚本头注释）" >&2; exit 64 ;;
 esac

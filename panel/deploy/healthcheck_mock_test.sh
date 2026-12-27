@@ -512,9 +512,6 @@ main_flow ''; [ "$rc" = 0 ] || fail "old restart: $out"; knobs
 # 面板升级的结局：24 小时内的带 upgrade=<单元>,<版本>,<结局>，本轮照样 OK；更早的不带
 mkdir -p "$MF/upgrade"
 mkdir -p "$MF/pandora-panel-pull"
-printf 'v2.0.0\tv1.0.0\tpandora-upgrade-20261212T010203Z\tguard\t1\n' >"$MF/pandora-panel-pull/events"
-rm -f "$MF/hb.args"; main_flow ''
-grep -q 'upgrade=pandora-upgrade-20261212T010203Z,v2.0.0,guard' "$MF/hb.args" || fail 'guard heartbeat missing'
 printf 'v2.0.0\tv1.0.0\tpandora-upgrade-20261212T010203Z\trefused\t%s\n' "$(date +%s)" >"$MF/pandora-panel-pull/events"
 printf 'unit=pandora-upgrade-20261212T010203Z\naction=upgrade\nto=v2.0.0\nresult=refused\nat=%s\n' "$(date -u +%FT%TZ)" >"$MF/upgrade/result"
 rm -f "$MF/hb.args"; main_flow ''

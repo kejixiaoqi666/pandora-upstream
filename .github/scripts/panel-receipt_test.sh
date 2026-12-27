@@ -15,7 +15,6 @@ git -C repo commit -qm initial --allow-empty
 sha=$(git -C repo rev-parse HEAD)
 v=v1.2.3 unit=pandora-upgrade-20261001T010203Z
 git -C repo tag "$v"
-git -C repo tag -a -m start "prod-start/$v"
 git -C repo -c gpg.format=ssh -c user.signingkey="$w/claim" tag -s "prod-claim/$v-1" \
   -m "panel-pull-v1 shiheishan/pandora v1.2.2 $v $sha amd64 $(printf '%064d' 1) 1790000000"
 git -C repo push -q origin main --tags
@@ -55,12 +54,6 @@ reject receive <receipt
 rm upstream/hooks/pre-receive
 [[ -z $(git -C upstream tag -l 'prod*/*' | grep '^prod/' || :) ]]
 [[ ! -s output ]]
-# prod-start/ 撤掉之后只认签名认领；还有的指向别的提交就拒绝
-other=$(git -C repo commit-tree -m other "$(git -C repo rev-parse HEAD^{tree})")
-git -C repo tag -f -a -m wrong "prod-start/$v" "$other" >/dev/null; git -C repo push -q -f origin "refs/tags/prod-start/$v"
-reject receive <receipt
-git -C repo push -q origin ":refs/tags/prod-start/$v"; git -C repo tag -d "prod-start/$v" >/dev/null
-git -C receiver update-ref -d "refs/receipt/prod-start/$v"
 receive <receipt
 [[ $(cat output) == 'wake=true' ]] || { echo '首次成功收件未唤醒发版'; exit 1; }
 : >output
@@ -68,20 +61,16 @@ id=$(git -C upstream rev-parse "prod/$v")
 [[ $(git -C upstream tag -l --format='%(contents:body)' "prod/$v") == first_ready=1790816555 ]]
 receive <receipt
 [[ $(git -C upstream rev-parse "prod/$v") == "$id" && $(git -C upstream rev-parse "prod/$v^{commit}") == "$sha" ]]
-sed 's/action=install/action=monitor/;s/result=ok/result=paused/;s/Z$/Z-monitor/' "results/$unit" >"results/$unit-monitor"
-reject bash sign
-sed -i 's/paused/rolled-back/' "results/$unit-monitor"
+# 已记了 prod/ 的版本，同一认领签出的失败回执不再改记（能纠正成功记录的后台检测回滚 2026-12-19 撤掉）
+cp "results/$unit" "$w/ok-record"; cp events "$w/ok-events"
+sed -i 's/^result=ok$/result=rolled-back/' "results/$unit"
+sed -i '$s/\tok\t/\tfailed\t/' events
 echo PANDORA_RELEASE_VERSION=v1.2.2 >release
-reject bash sign read
-git -C repo tag prod-claim/v1.2.4-1
-git -C repo push -q origin prod-claim/v1.2.4-1
-bash sign | receive
-[[ $(git -C upstream rev-parse "prod-failed/$v^{commit}") == "$sha" && $(git -C upstream rev-parse "prod/$v") == "$id" ]]
-sed -i 's/action=install/action=upgrade/' "results/$unit"
-sed -i "s/^from=.*/from=$v/" "results/$unit-monitor"
-bash sign | receive
-sed -i 's/^from=.*/from=v1.2.1/' "results/$unit-monitor"
-reject bash sign
+bash sign >late
+grep -q " $unit failed rolled-back$" late
+reject receive <late
+[[ -z $(git -C upstream tag -l "prod-failed/$v") && $(git -C upstream rev-parse "prod/$v") == "$id" ]]
+cp "$w/ok-record" "results/$unit"; cp "$w/ok-events" events; echo "PANDORA_RELEASE_VERSION=$v" >release
 [[ ! -s output ]] || { echo '重复收件或回滚不应唤醒发版'; exit 1; }
 sed -n '/^          set -euo pipefail/,/^      - name: Verify and append/{ /^          /p; }' "$here/../workflows/panel-receipt.yml" >read-step
 rc=0
@@ -130,7 +119,7 @@ signed "$ok" | receive
 git -C receiver fetch -q origin --tags
 [[ $(cd receiver; bash "$rs" production-base) == "$next" ]]
 from=$next
-echo 'PASS 无值班渠道：签名、原单元、推送失败重试、重复收件、暂停、后台回滚'
+echo 'PASS 无值班渠道：签名、原单元、推送失败重试、重复收件、已上线的不改记失败'
 
 # 拒绝（改任何东西之前停下，生产没变）也签得出回执（12-21 生产：签不出，收件每分钟失败，交接停到 stuck 兜底）：
 # 没人接手时记 prod-failed/、不唤醒发版；接手线程认领了下一号（之后生产可能已换了版本）就只确认收到，不记结果

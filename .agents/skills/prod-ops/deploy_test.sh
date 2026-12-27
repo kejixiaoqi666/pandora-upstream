@@ -76,7 +76,7 @@ if [ "$n" -ge "$end" ] && [ ! -f "$d/done" ]; then
   touch "$d/done"
   r="$(grep -o '结论：.*' "$d/log" | tail -n 1)"
   case "$r" in 结论：成功) r=ok ;; 结论：已自动回滚) r=rolled-back ;; 结论：交运维) r=operator ;; 结论：忙) r=busy ;;
-    结论：已暂停) r=paused ;; 结论：冻结中) r=frozen ;; 结论：计划变了) r=plan-changed ;; *) r=failed ;; esac
+    结论：计划变了) r=plan-changed ;; *) r=failed ;; esac
   # 手动回滚成功时 upgrade.sh 写 rolled-back（被回滚掉的那一版冻结），与自动回滚同一个结果
   [ "$r" != ok ] || ! grep -q 'upgrade.sh rollback ' "$FAKE_DIR/units/${*: -1}/argv" || r=rolled-back
   mkdir -p "$FAKE_DIR/remote"; printf 'unit=%s\nresult=%s\nreason=测试\n' "${*: -1}" "$r" >"$FAKE_DIR/remote/result"
@@ -154,9 +154,7 @@ tick
 scen '1|[t] 结论：忙' 'END|1'
 run 4 'h upgrade 忙' upgrade v6
 run 64 'h wait 单元名不合规' wait 'pandora-upgrade-x;rm'
-# o 2026-12-19 之前的单元留下的「冻结中」照旧读成 11；judge、fault 2026-12-19 撤掉（用法错 64）；结果记录不是这个单元的（别的升级写的）不认，记失败
-tick; scen '1|[t] 结论：冻结中' 'END|1'
-run 11 'o 冻结中：拒绝' upgrade v10
+# o judge、fault 2026-12-19 撤掉（用法错 64）；结果记录不是这个单元的（别的升级写的）不认，记失败
 run 64 'o fault 已撤' fault v10 '登录全挂 500'
 run 64 'o judge 已撤' judge
 tick; scen '1|[t] 结论：成功' 'END|1'

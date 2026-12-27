@@ -6,8 +6,7 @@
 #   A install 装上的新版起来以后 readyz 503：应自动回到上一版（修之前：报「install 完成」，坏着）
 #   B install 中途迁移失败（真 install.sh 先停服再迁移）：应退掉已跑的迁移、回到上一版、服务在跑（修之前：停着服退出）
 #   C install 回滚要退的迁移被 Down 守卫拦住（同 00220 有退款先到的挂账案）：不能留着停服，应把服务起回来、退出码 3
-#   D upgrade 两次启动检查之后才开始崩溃重启：升级照常成功、不起后台检测（2026-12-19 撤掉，之后由人换回）；
-#     撤之前起的旧检测定时器调 upgrade.sh monitor <id> 时只停掉自己、删掉旧记录
+#   D upgrade 两次启动检查之后才开始崩溃重启：升级照常成功、不起后台检测（2026-12-19 撤掉，之后由人换回）
 #   G upgrade 的自动回滚要退的迁移被 Down 守卫拦住：不能留着停服，应把服务起回来；起回来仍不健康不算恢复（修之前：停着服退出）
 #   K 升级中途被杀（断电、单元被杀，还没起新版）：upgrade.sh resume 回到快照（可以退迁移），服务在跑、开机自启恢复
 #   L 升级在启动检查期被杀（新版就绪过）：resume 不退迁移、不换程序，把新版起着，过了启动检查按原部署单元记成功；
@@ -86,13 +85,8 @@ reset
 make_tree "$T/v2" v2.0.0 5 SWAPFROM=v1.0.0 LATECRASH=6
 rc=0; upgrade_to "$T/v2" PANDORA_UPGRADE_UNIT=pandora-upgrade-D || rc=$?
 echo "D 实际：$(state "$rc")；起过的定时器 $(grep -c . "$T/monitor-run.log" 2>/dev/null || echo 0) 个"
-check D '升级两次检查过了就成功（退出码 0）、部署结果 ok、不起任何定时器、不留检测记录' \
-  test "$rc/$(sed -n 's/^result=//p' "$st/results/pandora-upgrade-D")/$([ -s "$T/monitor-run.log" ] && echo timer)/$([ -f "$st/monitor.env" ] && echo mon)" = 0/ok//
-# 撤之前起的旧检测定时器还会每分钟调 upgrade.sh monitor <id>：停掉自己、删掉旧记录，程序与库都不动
-printf 'id=old\nversion=v2.0.0\n' >"$st/monitor.env"; echo READY=1 >"$st/monitor-state"; : >"$T/ops.log"
-rc=0; run bash "$UP" monitor old || rc=$?
-check D '旧检测定时器调 monitor：退出码 0、停掉旧定时器、删掉旧记录、程序与库不动' \
-  test "$rc/$(grep -c 'stop pandora-upgrade-monitor-\*\.timer' "$T/ops.log")/$([ -f "$st/monitor.env" ] || [ -f "$st/monitor-state" ] && echo left)/$(bin_max)/$(db_top)" = 0/1//5/5
+check D '升级两次检查过了就成功（退出码 0）、部署结果 ok、不起任何定时器' \
+  test "$rc/$(sed -n 's/^result=//p' "$st/results/pandora-upgrade-D")/$([ -s "$T/monitor-run.log" ] && echo timer)" = 0/ok/
 
 # G：upgrade 观察窗口里不健康，这一版没验证过只换程序，自动回滚要退的迁移被 Down 守卫拦住
 reset

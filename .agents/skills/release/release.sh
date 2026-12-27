@@ -328,8 +328,6 @@ in_flight() {
   latest="$(last_release)" || { echo "${live[0]}"; return 2; }
   for t in "${live[@]}"; do
     [ "$t" = "$latest" ] || continue
-    # 旧的观察记录 prod-guard/ 也算结果，与 handoff 一致
-    [ -z "$(git tag -l "prod-guard/$t")" ] || return 1
     echo "$t"; return 0
   done
   return 1
@@ -633,9 +631,8 @@ pending_tag() {
 }
 
 # 把最新的 Release 交给升级（自动发版 auto-release.yml 用，release skill 第 3 节）。状态全在 origin 的标签里：
-#   这一版已有 prod/、prod-guard/、prod-failed/            → 3 不用交
-#   比生产新的 prod-claim/（或旧的 prod-start/）那一版还没有 prod/、prod-failed/ → 4 等它；旧的自动发版 prod-start/
-#                                                          没有认领的另打印「重交：<版本> <提交>」，workflow 补签
+#   这一版已有 prod/、prod-failed/                         → 3 不用交
+#   比生产新的 prod-claim/ 那一版还没有 prod/、prod-failed/ → 4 等它
 #   含上一次失败的提交、又比失败标签早推（失败那一版守护期里出的包）→ 打 prod-failed/<版本>「含 <失败版>，没修，跳过」，3
 #   「迁移升级」说按顺序先升 <中间版>                       → 交中间版
 # 能交就打印摘要与最后一行 `handoff <版本> <提交>`，由 sign.sh 签认领（不推任何标签）
@@ -645,19 +642,14 @@ handoff() {
   tag="$(last_release)"
   [ -n "$tag" ] && [ "$tag" != null ] || die "取不到最新的 Release"
   sha="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
-  [ -z "$(git tag -l "prod/${tag}" "prod-guard/${tag}" "prod-failed/${tag}")" ] || idle "${tag} 已有结果标签，不用交"
+  [ -z "$(git tag -l "prod/${tag}" "prod-failed/${tag}")" ] || idle "${tag} 已有结果标签，不用交"
   base="$(production_base)"
   [ -n "$base" ] || die "没有 prod/ 标签，不知道生产是哪一版"
-  # 比生产新、交出去了还没有 prod/、prod-failed/ 的（按版本号比，不按打标签的先后）：有就等它。交出去的记录认 prod-start/
-  # 与签名认领 prod-claim/<版本>-<n> 两种（撤 prod-start/ 第一段，2026-12-19：先让读的一方认认领，之后停写 prod-start/）
-  for start in $(git tag -l 'prod-start/*' 'prod-claim/*' | sed -E 's#^prod-(start|claim)/##; s#-[0-9]+$##' | sort -urV); do
+  # 比生产新、交出去了（签名认领 prod-claim/<版本>-<n>）还没有 prod/、prod-failed/ 的（按版本号比，不按打标签的先后）：有就等它
+  for start in $(git tag -l 'prod-claim/*' | sed -E 's#^prod-claim/##; s#-[0-9]+$##' | sort -urV); do
     [ "$(printf '%s\n%s\n' "$base" "$start" | sort -V | tail -n 1)" = "$start" ] && [ "$start" != "$base" ] || break
     [ -z "$(git tag -l "prod/${start}" "prod-failed/${start}")" ] || continue
-    echo "release: ${start} 还在升级（有 prod-start/ 或 prod-claim/、还没有 prod/、prod-failed/），等它" >&2
-    # 旧的 prod-start 推送后签名中断的，补签；人工升级不重交（第三段删掉对 prod-start/ 的读取）
-    case "$(git for-each-ref --format='%(contents:subject)' "refs/tags/prod-start/${start}")" in
-      已交给升级：auto-release*) echo "重交：${start} $(git rev-parse "refs/tags/${start}^{commit}")" ;;
-    esac
+    echo "release: ${start} 还在升级（有 prod-claim/、还没有 prod/、prod-failed/），等它" >&2
     exit 4
   done
   [ "$base" != "$tag" ] || idle "${tag} 已在生产"
@@ -683,7 +675,7 @@ handoff() {
     git push --quiet origin "refs/tags/prod-failed/${tag}" || die "推 prod-failed/${tag} 失败"
     idle "${tag} 不上线，打了 prod-failed/${tag}，不交"
   fi
-  # 不再推 prod-start/（撤 prod-start/ 第二段，2026-12-19）：交接记录就是 sign.sh 签的 prod-claim/<版本>-1。没签上的下一次
+  # 交接记录就是 sign.sh 签的 prod-claim/<版本>-1（不推别的标签）。没签上的下一次
   # 自动发版照常再交一次；同时跑的两次由 auto-release.yml 的 concurrency 排开，sign.sh 推同名认领也只有一个推得上
   echo "handoff ${target} $(git rev-parse "refs/tags/${target}^{commit}")"
 }
@@ -736,15 +728,6 @@ objects_of() {
   [ -z "$d" ] || echo pdnd
 }
 
-# 这一版最后一次记的正常等待到什么时候（epoch，再加 30 分钟宽限）；没有记过是 0
-waiting_until() {
-  local w u
-  w="$(git tag -l "prod-wait/$1-*" --sort=-v:refname | head -n 1)"
-  [ -n "$w" ] || { echo 0; return 0; }
-  u="$(git for-each-ref --format='%(contents:body)' "refs/tags/$w" | sed -n 's/^until=\([0-9]\{9,\}\)$/\1/p' | head -n 1)"
-  echo $(( ${u:-0} > 0 ? u + 1800 : 0 ))
-}
-
 # 推一个只追加的记录标签（已在 origin 上就什么都不做）：<标签> <指向的提交> <说明>
 push_record() {
   if [ -z "$(git ls-remote --tags origin "refs/tags/$1")" ]; then
@@ -794,7 +777,7 @@ REMOTE
 }
 
 # panel-status <提交>：面板一侧上线到哪了，打印「<状态> <版本>」，缺项 -（核验登记精简后不再带核验结果，2026-12-19）。
-#   no-release 不进发布包；node-only 只改节点端；waiting 还没上线（版本是交出去的那一版）；failed 那一版失败或回滚了；
+#   no-release 不进发布包；node-only 只改节点端；waiting 还没上线（版本是 -）；failed 那一版失败或回滚了；
 #   online 含它、没回滚的最新生效版本
 panel_status() {
   local c objects tags v state=waiting
@@ -805,8 +788,8 @@ panel_status() {
   objects="$(objects_of "$c")" || die "读不到 ${c:0:12} 改了什么"
   if [ -z "$objects" ]; then echo 'no-release -'; return; fi
   if [ "$objects" = pdnd ]; then echo 'node-only -'; return; fi
-  tags=$(git tag --contains "$c" -l 'prod/*' 'prod-start/*' 'prod-failed/*' 'prod-guard/*')
-  v=$(awk -F/ '$1=="prod-failed" {bad[$2]=1} $1=="prod" || $1=="prod-guard" {seen[$2]=1}
+  tags=$(git tag --contains "$c" -l 'prod/*' 'prod-failed/*')
+  v=$(awk -F/ '$1=="prod-failed" {bad[$2]=1} $1=="prod" {seen[$2]=1}
     END {for (v in seen) if (!bad[v]) print v}' <<<"$tags" | sort -V | tail -1)
   if [ -n "$v" ]; then echo "online $v"; return; fi
   v=$(awk -F/ 'NF==2 {print $2}' <<<"$tags" | sort -V | tail -1)
@@ -842,15 +825,14 @@ case "${1:-}" in
     fetch
     git rev-parse -q --verify "refs/tags/$2^{commit}" >/dev/null || die "没有标签 $2"
     # 同一线程再认领同一版是幂等的（接手线程先 --takeover，再照常规流程 claim 一次）：已是最后一个认领者就直接成功，
-    # 只有终局（prod/、prod-failed/）才停；过了观察窗口的 prod-guard/ 不挡自己，接着核实结局
+    # 只有终局（prod/、prod-failed/）才停
     last="$(git tag -l "prod-claim/$2-*" --sort=-v:refname | head -n 1)"
     if [ -n "$last" ] && [ "$(git for-each-ref --format='%(contents:subject)' "refs/tags/$last")" = "认领升级：$t" ]; then
       done_tag="$(git tag -l "prod/$2" "prod-failed/$2" | head -n 1)"
       [ -z "$done_tag" ] || idle "$2 已有结果标签 ${done_tag}"
       echo "claim ${last#refs/tags/} $t"; exit 0
     fi
-    if [ "${4:-}" = --takeover ]; then done_tag="$(git tag -l "prod/$2" "prod-failed/$2" | head -n 1)"
-    else done_tag="$(git tag -l "prod/$2" "prod-guard/$2" "prod-failed/$2" | head -n 1)"; fi
+    done_tag="$(git tag -l "prod/$2" "prod-failed/$2" | head -n 1)"
     [ -z "$done_tag" ] || idle "$2 已有结果标签 ${done_tag}"
     # 与 handoff 同一判定：含没修的失败版的包不认领（冻结撤掉后由 prod-failed/ 挡，12-19 审查）
     base="$(production_base)"
@@ -861,12 +843,10 @@ case "${1:-}" in
     if [[ -n $last ]]; then
       n=${last##*-}
       [[ $n =~ ^[1-9][0-9]{0,8}$ ]] || die "认领序号不合法"
-      w="$(waiting_until "$2")"
       subject=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$last")
       owner=${subject#认领升级：}
       if [[ $subject == 'panel-pull-v1 '* && $last == "prod-claim/$2-1" ]]; then owner=pull; fi
-      if [[ ${4:-} != --takeover || $w -gt $(date +%s) || ( $owner != pull && ${PANDORA_STOPPED_CLAIM:-} != "$last" ) ]]; then
-        [ "$w" -le "$(date +%s)" ] || echo "release: $2 在正常等待，到 $(date -d "@$w" -Iseconds) 之前不接手" >&2
+      if [[ ${4:-} != --takeover || ( $owner != pull && ${PANDORA_STOPPED_CLAIM:-} != "$last" ) ]]; then
         echo "release: $2 已有线程认领：$(git for-each-ref --format='%(contents:subject)' "refs/tags/$last")" >&2; exit 4
       fi
       verdict=$(retire_claim "$2" "$owner") || verdict=unknown
