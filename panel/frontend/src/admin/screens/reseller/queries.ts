@@ -67,6 +67,14 @@ export const resellerSchema = z.object({
 })
 export type Reseller = z.output<typeof resellerSchema>
 
+/** 一位分销商的统计（与他自己分销中心的同一份）：days 是近 30 天，旧的在前，没数的日子全零 */
+export const resellerStatsSchema = z.object({
+  week: salesTotalsSchema,
+  month: salesTotalsSchema,
+  all: salesTotalsSchema,
+  days: z.array(salesTotalsSchema.extend({ date: z.string() })),
+})
+
 export const resellersSchema = z.object({
   items: z.array(resellerSchema),
   total: z.number().int(),
@@ -102,6 +110,14 @@ export function useResellers(status: string, offset: number) {
     queryKey: [...RK, 'resellers', status, offset],
     queryFn: ({ signal }) => api.get('v1/resellers', resellersSchema, { signal, query: { ...(status ? { status } : {}), limit: PAGE, offset } }),
     placeholderData: (prev) => prev,
+  })
+}
+
+export function useResellerStats(id: string) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...RK, 'stats', id],
+    queryFn: ({ signal }) => api.get(`v1/resellers/${encodeURIComponent(id)}/stats`, resellerStatsSchema, { signal }),
   })
 }
 

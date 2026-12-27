@@ -7,9 +7,11 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
 // StatsDays 是统计里按天列出的天数。
@@ -56,11 +58,28 @@ func (s *Service) MyStats(ctx context.Context) (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
+	return s.statsOf(ctx, p.UserID)
+}
+
+// AdminResellerStats 是后台看某个分销商的统计，与他自己在分销中心看到的同一份；不是分销商回 NotFound。
+func (s *Service) AdminResellerStats(ctx context.Context, userID uuid.UUID) (Stats, error) {
+	if _, err := adminPrincipal(ctx); err != nil {
+		return Stats{}, err
+	}
+	if _, ok, err := s.repo.Reseller(ctx, userID, false); err != nil {
+		return Stats{}, err
+	} else if !ok {
+		return Stats{}, errs.New(errs.NotFound)
+	}
+	return s.statsOf(ctx, userID)
+}
+
+func (s *Service) statsOf(ctx context.Context, userID uuid.UUID) (Stats, error) {
 	loc, err := s.siteLocation(ctx)
 	if err != nil {
 		return Stats{}, err
 	}
-	rows, err := s.orders.ResellerDaily(ctx, p.UserID, statsEpoch, loc.String())
+	rows, err := s.orders.ResellerDaily(ctx, userID, statsEpoch, loc.String())
 	if err != nil {
 		return Stats{}, err
 	}

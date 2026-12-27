@@ -4,12 +4,11 @@ import { z } from 'zod'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, FilterTabs, Menu, Modal, Pager, QueryView, SearchField, Table, Tag, TextArea, Toolbar, useToast } from '../../../ui'
-import { KvList, KvRow } from '../../kit'
-import { formatShortDateTime } from '../marketing/logic'
 import { PAGE, useFailure, useInvalidateReseller, useResellerSettings, useResellers, type Reseller } from './queries'
-import { memberDailyLimit, memberDiscount, memberIncome, memberSold, noteProblem, resellerRowEntries, parseFilter, incomeDetail, soldDetail } from './logic'
+import { memberDailyLimit, memberDiscount, memberIncome, memberSold, noteProblem, resellerRowEntries, parseFilter } from './logic'
 import { DiscountDialog } from './DiscountDialog'
 import { LinesDialog } from './LinesDialog'
+import { ResellerDetail } from './ResellerDetail'
 import css from './reseller.module.css'
 
 const matches = z.array(z.object({id:z.string(),owner:z.string(),plan:z.string(),label:z.string()}))
@@ -178,7 +177,7 @@ export function Resellers() {
           />
         )}
       </QueryView>
-      <ResellerDetail reseller={viewing} onClose={() => setViewing(null)} />
+      <ResellerDetail key={`detail-${viewing?.user_id ?? ''}`} reseller={viewing} onClose={() => setViewing(null)} />
       <NoteDialog key={`note-${noting?.user_id ?? ''}`} reseller={noting} onClose={() => setNoting(null)} />
       <LinesDialog key={`lines-${lining?.user_id ?? ''}`} reseller={lining} onClose={() => setLining(null)} />
       <DiscountDialog key={`discount-${pricing?.user_id ?? ''}`} reseller={pricing} unified={unifiedSettings} onClose={() => setPricing(null)} />
@@ -193,69 +192,6 @@ function Term({ value, from }: { value: string; from: string }) {
       <span>{value}</span>
       {from && <span className={css.sub}>{from}</span>}
     </span>
-  )
-}
-
-/** 点整行看的：分销商自己填、客户会看到的内容。没填的不列 */
-function ResellerDetail({ reseller: m, onClose }: { reseller: Reseller | null; onClose: () => void }) {
-  const filled = m !== null && (m.telegram_url !== '' || m.renew_url !== '' || m.custom_lines.length > 0 || m.tagline !== '' || m.intro !== '')
-  return (
-    <Modal
-      open={m !== null}
-      onClose={onClose}
-      title={m?.email || '已注销的用户'}
-      actions={
-        <Button size="dialog" onClick={onClose}>
-          关闭
-        </Button>
-      }
-    >
-      {m && (
-        <div className={css.stack}>
-          <KvList labelWidth={88}>
-            <KvRow label="品牌名">{m.brand_name || '没设，客户看到的是套餐名'}</KvRow>
-            <KvRow label="累计卖出">{soldDetail(m.sales.all)}</KvRow>
-            <KvRow label="累计收益">{incomeDetail(m.sales.all)}</KvRow>
-            <KvRow label="本月卖出">{soldDetail(m.sales.month)}</KvRow>
-            <KvRow label="本月收益">{incomeDetail(m.sales.month)}</KvRow>
-            {m.telegram_url && (
-              <KvRow label="TG 群">
-                <a href={m.telegram_url} target="_blank" rel="noopener noreferrer">
-                  {m.telegram_url.replace(/^https:\/\//, '')}
-                </a>
-              </KvRow>
-            )}
-            {m.telegram_url && m.telegram_label && <KvRow label="加群按钮">{m.telegram_label}</KvRow>}
-            {m.renew_url && (
-              <KvRow label="续费链接">
-                <a href={m.renew_url} target="_blank" rel="noopener noreferrer">
-                  {m.renew_url.replace(/^https:\/\//, '')}
-                </a>
-              </KvRow>
-            )}
-            {m.custom_lines.length > 0 && (
-              <KvRow label="自定义线路">
-                <span className={css.lines}>{m.custom_lines.join('\n')}</span>
-              </KvRow>
-            )}
-            {m.tagline && <KvRow label="简介">{m.tagline}</KvRow>}
-            {m.intro && (
-              <KvRow label="介绍">
-                <span className={css.lines}>{m.intro}</span>
-              </KvRow>
-            )}
-            {m.note && (
-              <KvRow label="后台备注">
-                <span className={css.lines}>{m.note}</span>
-              </KvRow>
-            )}
-            <KvRow label="通过时间">{formatShortDateTime(m.approved_at)}</KvRow>
-          </KvList>
-          {!filled && <p className={css.sub}>还没填 TG 群、续费链接、自定义线路和介绍。</p>}
-          {filled && m.status === 'suspended' && <p className={css.sub}>暂停期间，客户看不到 TG 群、续费链接和自定义线路。</p>}
-        </div>
-      )}
-    </Modal>
   )
 }
 

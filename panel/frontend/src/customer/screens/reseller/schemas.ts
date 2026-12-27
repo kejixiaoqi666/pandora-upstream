@@ -111,7 +111,6 @@ export const statsSchema = z.object({
   all: statsTotalsSchema,
   days: z.array(statsTotalsSchema.extend({ date: z.string() })),
 })
-export type ResellerStats = z.output<typeof statsSchema>
 
 // ---- 兑换码 ----
 export const domainSchema = z.object({

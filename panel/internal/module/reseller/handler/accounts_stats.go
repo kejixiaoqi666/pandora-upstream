@@ -52,6 +52,20 @@ func (cc *cents) totals(t service.StatsTotals) statsTotalsDTO {
 // stats 是分销中心统计（金额单位：分）。
 func (h *Handler) stats(c *gin.Context) {
 	st, err := h.svc.MyStats(c.Request.Context())
+	writeStats(c, st, err)
+}
+
+// adminResellerStats 是后台看某个分销商的统计，形状同分销中心的。
+func (h *Handler) adminResellerStats(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	st, err := h.svc.AdminResellerStats(c.Request.Context(), id)
+	writeStats(c, st, err)
+}
+
+func writeStats(c *gin.Context, st service.Stats, err error) {
 	if err != nil {
 		httpx.Fail(c, err)
 		return

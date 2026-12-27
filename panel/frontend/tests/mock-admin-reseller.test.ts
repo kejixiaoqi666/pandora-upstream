@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { applicationsSchema, resellerSettingsSchema, resellersSchema } from '../src/admin/screens/reseller/queries'
+import { applicationsSchema, resellerSettingsSchema, resellerStatsSchema, resellersSchema } from '../src/admin/screens/reseller/queries'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin reseller', () => {
@@ -25,6 +25,15 @@ describe('mock api · admin reseller', () => {
     expect((await apps('?status=pending')).items.map((a) => a.status)).toEqual(['pending', 'pending'])
     expect((await members()).items.map((m) => m.status).sort()).toEqual(['active', 'suspended'])
     expect((await call('GET', '/v1/reseller/applications?status=bogus')).status).toBe(422)
+  })
+
+  it('serves one reseller stats that agree with the list', async () => {
+    const m = (await members()).items.find((x) => x.brand_name === '星河加速')!
+    const stats = resellerStatsSchema.parse(await (await call('GET', `/v1/resellers/${m.user_id}/stats`)).json())
+    expect(stats.days).toHaveLength(30)
+    expect(stats.all).toEqual(m.sales.all)
+    expect(stats.month).toEqual(m.sales.month)
+    expect((await call('GET', '/v1/resellers/00000000-0000-4000-8000-000000000000/stats')).status).toBe(404)
   })
 
   it('approves with own discount and daily limit; a discount better than the unified one needs confirming', async () => {

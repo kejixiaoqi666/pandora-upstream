@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -184,6 +185,33 @@ func TestBuildStats(t *testing.T) {
 	}
 	if st.Days[15].Date != "2026-11-20" || st.Days[15].Opened != 1 || st.Days[14].Opened != 0 {
 		t.Fatalf("按天: %+v %+v", st.Days[14], st.Days[15])
+	}
+}
+
+// 后台看的统计与分销商自己看的是同一份；只给管理员看，不是分销商回 NotFound。
+func TestAdminResellerStats(t *testing.T) {
+	e := newEnv(t)
+	seller, other, admin := e.newUser(), e.newUser(), e.newUser()
+	if err := e.svc.repo.UpsertReseller(e.ctx, seller, admin, time.Now(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.orders.days = []ordersvc.ResellerDay{{Day: time.Now().UTC(), Opened: 3, Renewed: 1, Spent: decimal.NewFromInt(96), Refunded: decimal.NewFromInt(24)}}
+	got, err := e.svc.AdminResellerStats(asAdmin(e.ctx, admin), seller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, err := e.svc.MyStats(asUser(e.ctx, seller))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.All.Opened != 3 || got.All.Renewed != 1 || !got.All.Spent.Equal(decimal.NewFromInt(96)) || !reflect.DeepEqual(got, mine) {
+		t.Fatalf("后台 %+v，自己 %+v", got.All, mine.All)
+	}
+	if _, err := e.svc.AdminResellerStats(asAdmin(e.ctx, admin), other); codeOf(err) != errs.NotFound {
+		t.Fatalf("不是分销商应 404，got %v", err)
+	}
+	if _, err := e.svc.AdminResellerStats(asUser(e.ctx, seller), seller); codeOf(err) != errs.Forbidden {
+		t.Fatalf("用户端主体应 403，got %v", err)
 	}
 }
 

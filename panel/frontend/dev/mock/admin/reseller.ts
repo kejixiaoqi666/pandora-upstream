@@ -6,7 +6,7 @@ import { customLinesCheck } from '../reseller-lines.ts'
 
 // ---------------------------------------------------------------------------
 // 后台「分销」（镜像 reseller/handler 的 RegisterAdmin 与 settings 的 v1/settings/reseller）：
-// GET /v1/reseller/applications、POST …/:id/approve|reject（204）、GET /v1/resellers、PATCH /v1/resellers/:id（204）、
+// GET /v1/reseller/applications、POST …/:id/approve|reject（204）、GET /v1/resellers、GET /v1/resellers/:id/stats、PATCH /v1/resellers/:id（204）、
 // GET|POST /v1/settings/reseller（整份写，缺字段 422「必填」）。都只要登录，没有幂等。校验文案照 Go。
 // 用户端「分销中心」在另一个进程（dev/mock/customer/reseller.ts），两边状态不互通。
 // ---------------------------------------------------------------------------
@@ -52,6 +52,30 @@ interface SalesTotals {
   refunded: number
 }
 const NO_SALES = { all: { opened: 0, renewed: 0, spent: 0, refunded: 0 }, month: { opened: 0, renewed: 0, spent: 0, refunded: 0 } }
+
+/** 近 30 天每天一行，起伏固定；本月、近 7 天从这些天里加出来的才对得上，所以本月的合计按权重摊到本月的每一天 */
+function statsOf(sales: NonNullable<Member['sales']>) {
+  const now = mockDate()
+  const dates = Array.from({ length: 30 }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29 + i))
+  const inMonth = dates.filter((d) => d.getMonth() === now.getMonth())
+  const weight = (d: Date) => [5, 3, 4, 6, 8, 11, 9][d.getDay()]! + ((d.getDate() * 7) % 5)
+  const all = inMonth.reduce((n, d) => n + weight(d), 0)
+  let seen = 0
+  const days = dates.map((d) => {
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const w = weight(d)
+    const mine = d.getMonth() === now.getMonth()
+    const part = (n: number) => (mine ? Math.floor((n * (seen + w)) / all) - Math.floor((n * seen) / all) : Math.floor((n * w) / all))
+    const row = { date, opened: part(sales.month.opened), renewed: part(sales.month.renewed), spent: part(sales.month.spent / 100) * 100, refunded: 0, destroyed: 0 }
+    if (mine) seen += w
+    return row
+  })
+  const back = days.at(-3)!
+  back.refunded = sales.month.refunded
+  const sum = (rows: typeof days) =>
+    rows.reduce((t, d) => ({ opened: t.opened + d.opened, renewed: t.renewed + d.renewed, spent: t.spent + d.spent, refunded: t.refunded + d.refunded, destroyed: 0 }), { opened: 0, renewed: 0, spent: 0, refunded: 0, destroyed: 0 })
+  return { today: sum(days.slice(-1)), week: sum(days.slice(-7)), month: { ...sales.month, destroyed: 0 }, all: { ...sales.all, destroyed: 0 }, days }
+}
 
 const DISCOUNT_BP_MAX = 9000
 const DAILY_LIMIT_MAX = 2000
@@ -212,6 +236,11 @@ export const reseller: MockModule = {
       if (!p) return
       const rows = members.filter((m) => !status || m.status === status).sort((a, b) => b.approved_at.localeCompare(a.approved_at))
       ctx.send(200, { items: rows.slice(p.offset, p.offset + p.limit).map((m) => ({ tagline: '', intro: '', sales: NO_SALES, ...m, email: emailOf(m.user_id) })), total: rows.length })
+    },
+    'GET /v1/resellers/:id/stats': (ctx) => {
+      const m = members.find((x) => x.user_id === ctx.params.id)
+      if (!m) return ctx.fail(404, 'not_found', '不存在或已删除')
+      ctx.send(200, statsOf(m.sales ?? NO_SALES))
     },
     'PATCH /v1/resellers/:id': async (ctx) => {
       const body = await ctx.body()

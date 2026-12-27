@@ -57,6 +57,7 @@ type Service interface {
 	Approve(ctx context.Context, id uuid.UUID, in service.ApproveInput) error
 	Reject(ctx context.Context, id uuid.UUID, reason string) error
 	AdminResellers(ctx context.Context, status string, limit, offset int) (service.ResellerPage, error)
+	AdminResellerStats(ctx context.Context, userID uuid.UUID) (service.Stats, error)
 	AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in service.ResellerUpdate) error
 	GiftService
 }
@@ -144,6 +145,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/reseller/applications/:id/approve", k.RequireAuth, h.approve)
 	v1.POST("/reseller/applications/:id/reject", k.RequireAuth, h.reject)
 	v1.GET("/resellers", k.RequireAuth, h.adminResellers)
+	v1.GET("/resellers/:id/stats", k.RequireAuth, h.adminResellerStats)
 	v1.PATCH("/resellers/:id", k.RequireAuth, h.updateReseller)
 }
 

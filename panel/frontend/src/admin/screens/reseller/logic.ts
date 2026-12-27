@@ -118,12 +118,12 @@ export function memberDailyLimit(own: number | null, unified: number | undefined
 }
 
 /** 卖出的份数：开通加续费（每份一张单） */
-function soldCount(t: SalesTotals): number {
+export function soldCount(t: SalesTotals): number {
   return t.opened + t.renewed
 }
 
 /** 实收（分）：他付给平台的减去销毁退给他的；退款按退的那天算，所以某个月可以是负的 */
-function netIncome(t: SalesTotals): number {
+export function netIncome(t: SalesTotals): number {
   return t.spent - t.refunded
 }
 
@@ -139,15 +139,11 @@ export function memberIncome(s: Reseller['sales']): MemberTerm {
   return { value: formatMoney(netIncome(s.all)), from: `本月 ${formatMoney(netIncome(s.month))}` }
 }
 
-/** 详情里一段时间卖出的份数：「17 份（开通 12、续费 5）」 */
-export function soldDetail(t: SalesTotals): string {
-  return `${soldCount(t)} 份（开通 ${t.opened}、续费 ${t.renewed}）`
-}
-
-/** 详情里一段时间的收益：「¥37.80（付款 ¥40.80，退回 ¥3.00）」；没退过的只写数 */
-export function incomeDetail(t: SalesTotals): string {
-  if (t.refunded === 0) return formatMoney(t.spent)
-  return `${formatMoney(netIncome(t))}（付款 ${formatMoney(t.spent)}，退回 ${formatMoney(t.refunded)}）`
+/** 柱图上某天的明细：「开通 6 份 · 续费 2 份 · 退回 ¥24.00」，没有的不写 */
+export function dayDetail(t: SalesTotals): string {
+  const parts = [`开通 ${t.opened} 份`, `续费 ${t.renewed} 份`]
+  if (t.refunded > 0) parts.push(`退回 ${formatMoney(t.refunded)}`)
+  return parts.join(' · ')
 }
 
 export interface ApproveBody {

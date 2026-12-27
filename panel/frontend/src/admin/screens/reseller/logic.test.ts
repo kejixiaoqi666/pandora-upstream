@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../../core/api-error'
-import { aboveUnified, aboveUnifiedText, approveBody, discountText, memberDailyLimit, memberDiscount, memberIncome, memberSold, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, incomeDetail, resellerRowEntries, settingsBody, soldDetail, settingsToForm, unifiedFromConflict } from './logic'
+import { aboveUnified, aboveUnifiedText, approveBody, dayDetail, discountText, memberDailyLimit, memberDiscount, memberIncome, memberSold, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, resellerRowEntries, settingsBody, settingsToForm, unifiedFromConflict } from './logic'
 
 describe('分销设置表单', () => {
   it('万分比与百分数互转；折扣说法', () => {
@@ -132,9 +132,8 @@ describe('分销商卖出与收益', () => {
     const sales = { all: t(12, 5, 4080, 300), month: t(0, 1, 240, 720) }
     expect(memberSold(sales)).toEqual({ value: '17 份', from: '本月 1 份' })
     expect(memberIncome(sales)).toEqual({ value: '¥37.80', from: '本月 -¥4.80' })
-    expect(soldDetail(sales.all)).toBe('17 份（开通 12、续费 5）')
-    expect(incomeDetail(sales.all)).toBe('¥37.80（付款 ¥40.80，退回 ¥3.00）')
-    expect(incomeDetail(t(2, 0, 4800, 0))).toBe('¥48.00')
+    expect(dayDetail(sales.all)).toBe('开通 12 份 · 续费 5 份 · 退回 ¥3.00')
+    expect(dayDetail(t(2, 0, 4800, 0))).toBe('开通 2 份 · 续费 0 份')
   })
   it('从没卖过只写横线', () => {
     const none = { all: t(0, 0, 0, 0), month: t(0, 0, 0, 0) }
