@@ -797,14 +797,16 @@ SELECT pnp.pool_id, p.name
 
 ### 只换程序的回滚
 
-发版时 `release.yml` 拿**生产实际在跑的版本**（版本号最大的 `prod/*` 标签）的程序在这一版迁移后的库上跑一遍（`.github/scripts/rollback-compat.sh`：新程序迁移、造数，换旧程序与旧版的 `configure-app-role.sql`，跑旧版自己的 e2e）。过了，发布包的 `release-artifact.env`（装成 `/opt/pandora/release.env`）写 `PANDORA_ROLLBACK_SWAP_FROM=<那一版>`。没过、出错、超时（重试一次仍不过）或登记了要退库（`panel/db/ROLLBACK-BREAKING`），**这一版不出包**（用户 2026-12-12 定：证明不了能无损回滚的不上线，退回开发拆成扩展再收缩，见 `.agents/rules/panel-migrations.md`）。
+PR 用最近已发布的祖先版本做源码演练。`dev` 按预计的回滚目标，在两个架构上验证旧程序能否接手新库（`.github/scripts/rollback-compat.sh`：新程序迁移、造数，换旧程序与旧版的 `configure-app-role.sql`，跑旧版自己的 e2e）。`panel/db/ROLLBACK-BREAKING` 命中本次基准时检查直接失败，登记不能放行。确认不兼容就分版上线，等回滚目标不再依赖旧结构后再删（见 `.agents/rules/panel-migrations.md`）。
 
-`upgrade.sh rollback` 与升级失败的自动回滚据此决定：当前这一版写的版本等于快照那一版、库停在这一版的最高号（迁移跑完了），就不跑 `migrate down`，只换回程序与部署脚本、收权限、起服务，不要 `PANDORA_UPGRADE_CONFIRM_DOWN=1`。输出里写「只换程序，迁移留在 N」。其余情况照旧退迁移。手动回滚带了 `PANDORA_UPGRADE_CONFIRM_DOWN=1` 时也照旧退：运维选了连迁移一起退（如下一节 00205 那类回滚期间不记、回来不补的记录）。只换程序回滚过之后（旧程序跑在更新的库上），下一次 install 出事自动回滚时不退到这次 install 之前的库版本以下（那些迁移早就接收过写入），回不去就把这一版重新装上、交运维。
+正式发版时 `release.yml` 对照生产基准复核凭据，不能复用就重跑。过了，发布包的 `release-artifact.env`（装成 `/opt/pandora/release.env`）写 `PANDORA_ROLLBACK_SWAP_FROM=<那一版>`。有基准时检查没过、登记命中、出错或超时重试后仍无结论，**这一版不出包**。
+
+`upgrade.sh rollback` 与升级失败回到快照时，若库比快照新、上述版本匹配快照且库停在当前程序的最高号，默认只换回程序与部署脚本、收权限、起服务，输出「只换程序，迁移留在 N」。需要退迁移时，手动回滚须本人确认（`PANDORA_UPGRADE_CONFIRM_DOWN=1`）；有只换程序的凭据时，带这个确认也会退迁移。自动回滚按下节的写入风险判定，不能用确认变量覆盖。
 
 之后的事：
 
 - 库停在新版的最高号，旧程序不认识那几个迁移。`deploy.sh status` 的「迁移」比快照记的高，是正常的。
-- 修好再升：`deploy.sh upgrade <修好的版本>` 照常，迁移已经在了，只跑更新的。
+- 修好再升：按 prod-ops「升级入口」为修好的版本出计划，迁移已经在了，只跑更新的。
 - 还要再往更早回：旧程序退不了它不认识的迁移，`rollback` 与 `install` 在停服之前拒绝。先 `install` 回认识这些迁移的那一版（刚才回滚掉的版本），再从那里退。
 - 钱的六条路径另有跨版本专项（`TestRollbackMoneyPaths`，同在这个检查里，两个架构各用正式旧包程序跑）：新版造数，旧程序接手同一笔业务，再换回新版办完或重试，核对支付回调与履约只一次、余额支付的扣款与分录、取消后的迟到款转入余额、多收款挂账标记已退款与重试、普通订阅只认主人且换链后旧链失效、删节点按记下的付费段准确退款（送的天数不退）。没过同样不出包。
 - 检查只证明旧程序跑得通、表结构对得上，不证明回滚期间写的数据回到新版后口径一致（上一条的六条路径除外）：新版靠新表、新列记下的东西，旧程序不写，回到新版也不会补。碰钱、碰订阅的新功能都放在种成关的发布开关后面（add-setting skill），关着时新版也不写这些，回滚不留缺口；开着时回滚，先看这一版的说明有没有这类记录。
@@ -816,15 +818,15 @@ SELECT pnp.pool_id, p.name
 
 ### 自动回滚之后：结果与续做（原「冻结、暂停与放行」）
 
-判据在 `upgrade.sh` 的 `watch_window`，只在升级当场判（prod-ops「什么时候自动回滚」）。报错、节点在线、业务探测、后台严重故障检测、暂停与回滚后的冻结 2026-12-19 撤掉（xiaobai 授权的发版流水线合并）：之后的问题由人换回上一版（下面「值班回滚」）。
+`upgrade.sh` 只在升级当场判定。新版起不来，或就绪后的 `watch_window` 发现 systemd 重启次数变化、连续两次健康检查失败，就由 `settle_failure` 判断能否无损回退。之后的故障由巡检、值班和改动线程跟进（下面「值班回滚」）。
 
 | 结论 | 怎么做 | 退出码 | 结果 |
 |---|---|---|---|
-| 新版起不来、两次启动检查里不健康、被 systemd 重启过 | 自动回滚 | 2 | `rolled-back` |
+| 启动失败且可安全回退，上一版恢复健康 | 自动回滚 | 2 | `rolled-back` |
 | 新版就绪过、回到上一版要退迁移 | 不退迁移（会丢写入），新版留着；上线前的回滚兼容检查让这条极少出现 | 3 | `operator` |
 | 回滚了旧版也起不来、回不去 | 尽量起着服务，等 readyz 判有没有恢复 | 1 或 3 | `failed` 或 `operator` |
 
-**新版就绪过之后，自动回滚绝不退迁移**：起服务之前（停服、换文件、迁移、收权限）失败可以退，那时没有业务写入。
+**公开接口就绪过，自动回滚就不退迁移**。即使 worker 没起来，serve 的 readyz 回过 200 就可能已有写入。新版还没服务过时，可以回退本次新增的迁移。
 
 **出事之后怎么挡住那一版**：不再冻结。结果经心跳到值班插件，`rolled-back`、`operator`、`failed` 补 `prod-failed/<版本>` 并开值班线程；`release.sh` 不交接这一版、也不交接含它又在它失败之前出的包，修好之后出的新版照常上。面板机上 2026-12-19 之前留下的冻结记录 `/var/lib/pandora-upgrade/freeze` 在下一次变更开始时挪进 `freeze-history/`；远端旧的 `freeze/`、`unfreeze/` 标签留着、不再读。
 
@@ -832,7 +834,7 @@ SELECT pnp.pool_id, p.name
 
 **中途断电、单元被杀**：停服之前写续做记录 `/var/lib/pandora-upgrade/journal`，换版期间两个服务不开机自启。`pandora-upgrade-resume.service`（开机时、升级单元失败时）跑 `upgrade.sh resume`：新版还没起过就回到快照（可以退迁移）；起服务的命令发出去之后，或新版 serve 的 readyz 回过 200（worker 好没好都算，公开接口可能已接收写入），就绪过就不退迁移、把新版起着，过了两次启动检查就记 `ok`，起不来或反复崩溃时只在回去不丢数据时才回；只换程序的回滚中途断电，照中断前定的「只换程序」做完；快照不在时用装着的程序迁满、起回来、交运维。续做记录在时别的升级、回滚、install 一律「忙」（退出码 4）并拉起续做单元，不在半截状态上叠变更；续做记录在而没有变更在跑时巡检告警。
 
-**部署完成与持续监控**：`upgrade`、`install` 就绪后每 15 秒查一次服务、两个 readyz 与重启次数，两次都好（约 30 秒）就写结果 `ok`、退出。常驻巡检每 10 分钟查服务和就绪状态，服务已自行恢复也会报最近 15 分钟内的自动重启。值班查对应服务的 journal，确认版本责任后再处理，不按陈旧基线自动退版。
+**部署完成与持续监控**：`upgrade`、`install` 就绪后默认每 15 秒查一次服务、两个 readyz 与重启次数，共两次。未触发上述判据就写结果 `ok`、退出。常驻巡检每 10 分钟查服务和就绪状态，服务已自行恢复也会报最近 15 分钟内的自动重启。值班查对应服务的 journal，确认版本责任后再处理，不按陈旧基线自动退版。
 
 撤掉之前的升级起过临时定时器 `pandora-upgrade-monitor-<id>.timer`（记录在 `monitor.env`）：新的 `upgrade.sh` 被它调用、或开始一次变更时停掉这些定时器、删掉旧记录，别的什么都不动。2026-12-19 之前的单元留下的 `results/<部署单元>-monitor` 与结局 `paused` 照旧读。
 
@@ -842,7 +844,7 @@ SELECT pnp.pool_id, p.name
 
 00205 建 `order_node_periods`：新版程序在节点单履约时记下这单实际加上的那一段，删节点退款按它算；升级时从订单与授权变更审计回填存量。旧版程序不认识这张表，回滚期间履约的节点单**不会记段**，回到新版后也不会自动补上：这些单只能按兼容口径估（只会多退、不会少退——唯一的例外是按分截断，一串 k 张没记段的单最多比真实少 k − 1 分；逐单不超过它自己的实付；授权还有效时多半会挡删服务器，要到节点页逐个删，见 `.agents/rules/module-order-node-refund.md`「删节点时的节点授权退款」）。二选一：
 
-- 回滚时连迁移一起退（手动 `rollback` 带 `PANDORA_UPGRADE_CONFIRM_DOWN=1`；`upgrade.sh` 自动回滚只在这一版没验证过只换程序时退，见上一节）。之后再升级时 00205 重新跑一遍回填，回滚期间的单只要审计对得上就能恢复。
+- 回滚时连迁移一起退（本人确认后手动 `rollback` 带 `PANDORA_UPGRADE_CONFIRM_DOWN=1`）。之后再升级时 00205 重新跑一遍回填，回滚期间的单只要审计对得上就能恢复。
 - 只回滚程序、迁移留着：接受回滚期间的节点单按兼容口径退。回到新版后要补，可以（00205 还是最高号时）先 `pandora migrate down` 退掉它、再 `migrate up` 重新回填（同样先备份；Down 会删掉表里已记的段，Up 从审计重算，审计对不上的那几单同样走兼容口径）。
 
 ---
@@ -1885,45 +1887,43 @@ grep -E '^DBIP_(MONTH|CITY_SHA256|ASN_SHA256)=' /opt/pandora/deploy/update-geoip
 
 ## 21. 用 install.sh 升级与回到上一版
 
-平时升级、回滚用 prod-ops 的 `deploy.sh upgrade` / `rollback`（`upgrade.sh`：快照、启动检查、不健康自动回滚）。下面两种情况 `upgrade.sh` 会拒绝、什么都不改，要走 install：
+运维线程升级按 prod-ops「升级入口」出计划，计划按版本差异选 `upgrade` 或 `install`。快照回滚按第 10 章「值班回滚」做。下列情况不能只换程序：
 
-- **新版改了只有 `install.sh` 才装的东西**（systemd 单元、nginx 模板与渲染器、PostgreSQL 调参、logrotate、geoip、安装器本身），或者面板机上的安装记录 `/opt/pandora/install.sha256` 不能用：没有（P4 之前的安装），或者是一行 `incomplete`，即「安装中」（上一次 `install.sh` 中途失败、HTTPS 边缘没配好、用 install 回到了 P4 之前的版本）。现有的面板机下一次升级都属于这种。
+- **新版改了只有 `install.sh` 才装的东西**（systemd 单元、nginx 模板与渲染器、PostgreSQL 调参、logrotate、geoip、安装器本身），或者面板机上的安装记录 `/opt/pandora/install.sha256` 不能用：没有（P4 之前的安装），或者是一行 `incomplete`，即「安装中」（上一次 `install.sh` 中途失败、HTTPS 边缘没配好、用 install 回到了 P4 之前的版本）。如果机器要求 install 而计划仍选 upgrade，停下核对安装记录和版本差异，不绕过计划。
 - **安装记录是「安装中」时，`upgrade.sh rollback` 对所有快照都拒绝**：单元、nginx、geoip 是哪一版说不准，只换回程序可能对不上。要回到哪一版就 install 哪一版。
-- **用 `install.sh` 升上来之后要回到上一版**：`upgrade.sh rollback` 对这次 `install.sh` 之前留的快照一律拒绝（只换回程序会和新的单元、nginx 对不上）。
+- **快照里的安装记录摘要与现在不同**：`upgrade.sh rollback` 拒绝回到这个快照，只换回程序会和新的单元、nginx 对不上。
 
 ### 为什么要先退迁移
 
-上一版程序遇到库里有它不认识的更高号迁移时，goose **不报错**：`migrate up` 什么都不做（它只核对低于库里最高号却没执行的迁移），旧程序就会跑在新表结构上；旧程序的 `migrate down` 又找不到库里最高的那个迁移，报 `version not found`。所以要回到上一版，必须**在换程序之前，用现在装着的程序**把迁移退到上一版的最高号。`upgrade.sh install` 按这个顺序做。
+上一版程序遇到库里有它不认识的更高号迁移时，goose **不报错**：`migrate up` 什么都不做（它只核对低于库里最高号却没执行的迁移），旧程序就会跑在新表结构上；旧程序的 `migrate down` 又找不到库里最高的那个迁移，报 `version not found`。所以用 install 回到迁移号更低的版本时，必须**在换程序之前，用现在装着的程序**退迁移。第 10 章经过验证、只换程序的快照回滚不走 install。
 
 ### 怎么做
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/deploy.sh status                     # 有没有安装记录、每个快照能不能 rollback
-bash .agents/skills/prod-ops/deploy.sh install v2026.12.1          # 装改了单元的新版（只往上迁移）
-PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2026.11.30   # 回到上一版，要退迁移
+bash .agents/skills/prod-ops/prod-upgrade.sh plan panel <版本>      # 升级，先检出目标标签
+bash .agents/skills/prod-ops/prod-upgrade.sh apply <计划号>          # 核对目标与安装方式后执行
+PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <上一版>   # 手动回退且要退迁移，须本人按钮确认
 ```
 
-80/443 归别的反向代理的面板机：第一次 install 带上 `PANDORA_SKIP_NGINX=1`（下面这条），之后记在 `deploy.env` 里，不用再带；见下面「80/443 交给外部反向代理」。
+80/443 归别的反向代理时，先核对 `deploy.env` 里的 `PANDORA_SKIP_NGINX`。首次确定由外部代理接管时，经本人确认后在执行 install 计划时设 `PANDORA_SKIP_NGINX=1`；之后安装器会记住。见下面「80/443 交给外部反向代理」。
 
-```bash
-exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
-PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   # 【写】第一次定 80/443 归谁，先问用户
-```
-
-面板机上直接跑是 `bash /var/lib/pandora-upgrade/tool/upgrade.sh install <版本>`（`deploy.sh` 传上去的那份）。顺序：
+面板机上的 `upgrade.sh install` 按以下顺序执行：
 
 1. 下载这一版发布包（`get.sh` 只下载）并按 SHA256SUMS 核对。
 2. 迁移线：库里号不大于这一版最高号的已执行迁移，这一版程序都要认识，否则拒绝（不是同一条代码线，交用户定）。
 2a. 回滚包：下载并核对现在装着的那一版的发布包，程序要与装着的逐字节相同；拿不到或对不上就拒绝，什么都不改（装上了出事回不去）。
-3. 库比这一版新：没有 `PANDORA_UPGRADE_CONFIRM_DOWN=1` 就拒绝，什么都不改。**【写】要退迁移先问用户**：退迁移会丢掉这些迁移加的列和表里的数据。
+3. 库比这一版新：没有 `PANDORA_UPGRADE_CONFIRM_DOWN=1` 就拒绝，什么都不改。**【写】手动退迁移须本人按钮确认**：退迁移会丢掉这些迁移加的列和表里的数据。
 4. 本地加密备份（装着的 `backup-postgres.sh --local-only`，不传异地），失败就停。
 5. 要退迁移时：停服务，用现在装着的程序逐个 `migrate down` 到这一版的最高号。中途失败服务停着、程序没换，修好后重跑 install，或从刚做的备份恢复（第 9 章）；想回到原来的版本，就 install 原来的版本（迁移只会往上走，不用确认）。
 6. 先把安装记录换成「安装中」，再用 `PANDORA_ASSUME_YES=1` 跑这一版发布包里的 `install.sh`（按升级处理：停服、它自己的升级前转储、换程序与单元、`migrate up`、收权限、起服务、健康检查、HTTPS 边缘、写安装记录）。
 
 7. 90 秒内两个 readyz 200 → 两次启动检查（约 30 秒），口径与 `upgrade` 相同。
 
-**出事自动装回上一版**（2026-12-08 起）：`install.sh` 失败、装完 90 秒内不健康或稳定检查里不健康，`upgrade.sh` 停服，库比上一版新就用现在装着的程序 `migrate down --to <上一版最高号>`（不要确认：新版刚上线几分钟，刚做过备份），再跑上一版自己的 `install.sh`、等就绪、观察，退出码 2。退迁移被 Down 守卫拦住（第 22 章）时不留着停服：用现在装着的程序重新 `migrate up`、收权限、起服务，退出码 3，交运维按第 22 章处理。守护期里不健康：迁移没变就同样自动装回上一版；要退迁移的不自动退（会丢守护期里写进新列、新表的数据），退出码 3。上一版的 `install.sh` 也失败时停下（退出码 1），按它的提示处理（第 10 章迁移失败、第 1 章服务起不来）。
+**安装失败时先判断能否无损回退**。`install.sh` 失败、装完 90 秒内未就绪或启动检查失败时，按第 10 章处理。公开接口就绪过（包括安装器已探测到就绪），只有库的迁移号等于上一版最高号才自动重装上一版；否则保留新版，交运维（退出码 3）。备份不包含之后的写入。
+
+新版没服务过时，可用当前程序退掉本次新增的迁移。若运行 `install.sh` 前库就比上一版程序新（上次只换程序回滚留下的），或 Down 守卫拒绝（第 22 章），不继续退，尝试重装目标版、交运维。上一版装回且启动检查通过退出 2；上一版安装或启动失败退出 1，按提示处理（第 10 章迁移失败、第 1 章服务起不来）。
 
 **回到旧版只用 `upgrade.sh install`**（agent 用 `deploy.sh install`），不要直接跑旧发布包的 `install.sh` 或 `get.sh`：它们不会先用现在的程序退迁移（旧程序跑在新表结构上，见上），P4 之前的版本也不碰安装记录，记录会停在新版，下一次 `upgrade.sh` 就会漏掉单元、nginx、geoip 的变化。
 
@@ -1964,7 +1964,7 @@ PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   #
 
 ### 旧装法的面板机第一次 install：手动回滚
 
-适用于没有安装记录、装的是别的构建线（不是我们发过的 Release，`upgrade.sh install <旧版本>` 下载不到）的面板机第一次用 `deploy.sh install` 升上来。回不到旧版时 `upgrade.sh` 帮不上忙（下载不到回滚包，要带 `PANDORA_UPGRADE_NO_ROLLBACK=1` 才肯装），只能照下面手动回；这次照样观察、守护，但出事不自动回滚。命令都在运维项目的 orb 里跑（先 `connect.sh`，见 prod-ops skill），ssh 到主机别名 prod 之后的是面板机上的 root 操作。每个代码块第一行是防误执行头：只把要跑的那一条（或那一整段远端脚本）单独拿出来、换掉 `<…>` 再跑；凡是改东西的都是 **【写】先问用户**。
+只适用于没有安装记录、旧程序来自其他构建线的首次接管。没有回滚包时，旧装法（`PANDORA_UPGRADE_NO_ROLLBACK=1`）仍做启动检查，但出事只能手动回。常规生产升级拿不到回滚包就停下，不用这个选项绕过计划。命令都在运维项目的 orb 里跑（先 `connect.sh`，见 prod-ops skill），ssh 到主机别名 prod 之后的是面板机上的 root 操作。每个代码块第一行是防误执行头：只把要跑的那一条（或那一整段远端脚本）单独拿出来、换掉 `<…>` 再跑；凡是改东西的都是 **【写】先问用户**。
 
 **升级前（同一次维护窗口里）**
 
@@ -2333,7 +2333,7 @@ goose 在库里（`goose_db_version`）只记执行过哪些**版本号**，不�
 - **对账**：库里每一条已执行的 goose 行都要有账，且账上的文件名、sha256 与要跑迁移的这一版相同。三种结果：
   - `ok`；
   - `mismatch`：库里有这一版没有的号，或账上记的是另一份迁移。确认变量放不过（见「拒绝一」）；
-  - `needs-confirmation <V>`：有的行没有账（V 是库里已执行的最高版本）。运维按下面「拒绝二」核对后设 `PANDORA_MIGRATIONS_VERIFIED=<V>` 才放行，放行的行补记为 `how = confirmed`，日志（stderr，经脚本进 journal）记下是哪几行、谁连的库。
+  - `needs-confirmation <V>`：有的行没有账（V 是库里已执行的最高版本）。按下面「拒绝二」核对。生产运维线程只读核对，不设确认变量。
 - **谁对账**：程序本身——`pandora migrate up`、`pandora migrate down [--to N]` 持 goose 的会话锁先对账再执行，对不上退出码 3（要确认）或 4（对不上），什么都不执行。等锁有上限（up / down 5 分钟，verify 30 秒），等不到报错，不算通过。部署脚本在停服之前先用只读的 `pandora migrate verify` 问一次：`install.sh` 升级时问这一版；`upgrade.sh upgrade` 问新版；要退迁移的 `upgrade.sh rollback` 与 `upgrade.sh install <旧版本>` 先问当前程序（Down 是它的，给不出结论或对不上都拒绝），再问要换上的程序（只看号不大于它最高号的，`--upto`）。手动 `rollback` 不退迁移也问快照里的程序。
 - **唯一的豁免**：同一次 `upgrade.sh upgrade` 运行里失败后的**自动回滚**不问快照里的程序。快照就是这次运行开始时拍的，换回的是几分钟前正在跑的那个程序。库比快照新、要退迁移时，由当前程序的 `down` 来退，它持锁先对过全部 goose 行，对不上就拒绝；库已经在快照的版本时（迁移之前就失败了，或新版没有新迁移）不跑 `down`，**也就不做任何对账**，只是换回那个程序。手动 `rollback`、`install` 回旧版都照样问。
 
@@ -2360,29 +2360,27 @@ goose 在库里（`goose_db_version`）只记执行过哪些**版本号**，不�
 
 不要做的：手工 `UPDATE` / `DELETE` / `INSERT` `goose_db_version` 或 `pandora_migrations.ledger`；手工补表结构「凑成」本项目的样子；删账表（删了只是丢掉账，掉进拒绝二，再设确认变量就等于把对不上的迁移放过去了）。
 
-### 拒绝二：`needs-confirmation <V>`（没有账，要设确认变量）
+### 拒绝二：`needs-confirmation <V>`（没有账）
 
 常见于：从 P4b 之前的版本第一次升级（那时还没有账表）；面板机上的程序被人换过、在库上执行过迁移；某个号被别的程序退掉又重跑过；回到 P4b 之前的发布包（它给不出对账结论）。
 
-还有一种：上一次 `pandora migrate up / down` 在 goose 执行完、记账之前被杀掉（断电、OOM、`kill -9`）。goose 每个迁移自己一个事务，记账在它之后，中间被杀的那几行有 goose 行、没有账。这时下一次 `verify`、`up`、`down` 都判没有账；升级失败后的自动回滚，它的 `down` 同样拒绝，停在服务已停（输出写 `needs-confirmation`）。处理：没有账的只会是被杀的那一次运行执行的号，按下面第 1 步看它们的 `tstamp` 落在那次升级的时间里（`/var/lib/pandora-upgrade/history`、journal），按第 2 步核表结构，对上就设确认变量重跑：要回滚就 `PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=<V> … rollback`，要继续就重跑升级。
+还有一种：上一次 `pandora migrate up / down` 在 goose 执行完、记账之前被杀掉（断电、OOM、`kill -9`），留下有 goose 行、没有账的迁移。这时下一次 `verify`、`up`、`down` 都判没有账，升级失败后自动回滚的 `down` 也会拒绝。先查服务是否恢复，再核对没有账的行是否都来自这次中断。
 
-设之前对输出列出的每一行逐项只读核对，**每一项都对上**才设；有一项说不清就当成拒绝一处理：
+对输出列出的每一行逐项只读核对，有一项说不清就当成拒绝一处理。**生产运维线程核对后报告结果，停止变更。** `prod-guard` 禁止设置 `PANDORA_MIGRATIONS_VERIFIED`，没有放行按钮。
 
 1. 用上面拒绝一第 1 步的查询，看没有账的那几行的 `tstamp`：与升级历史（`/var/lib/pandora-upgrade/history`、`deploy.sh status`）、安装记录对得上——那个时间这台机器确实在用本项目的某一版迁移，而不是有人另外换过程序。对不上的（历史里没有那次升级、或那段时间装的不是本项目的发布包）当成拒绝一。
 2. 那几个迁移在库里的效果都在：按本仓库 `panel/db/migrations/` 里同号文件的 Up，用 `\d <表名>` 看它加的表、列、约束、索引都在、类型相同，删掉的确实没了；有数据回填的，抽查几行。对的是**表结构**，不是名字。
 3. 正在跑的程序是不是本项目发布的那一份：`sha256sum /opt/pandora/bin/pandora`，与 `/opt/pandora/release.env` 写的那一版官方 Release 包里 `SHA256SUMS` 的 `bin/pandora` 一行比（从 GitHub Release 下载到临时目录再看）。不同说明有人绕开安装脚本换过程序：这时第 1、2 步要逐行做完，不能只看结论。
 
-确认后加变量重跑，值必须等于输出里的 V（库里已执行的最高版本；不等于照样拒绝）：
+仅供独立部署者自行安装：每项都核对无误后才可设置确认变量，值必须等于输出里的 V（库里已执行的最高版本；不等于照样拒绝）：
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 # 面板机上直接装
 sudo PANDORA_MIGRATIONS_VERIFIED=<V> bash <发布目录>/deploy/install.sh
-# agent 经 prod-ops（deploy.sh 把它原样交给 upgrade.sh，upgrade.sh 交给 pandora migrate 与 install.sh）
-PANDORA_MIGRATIONS_VERIFIED=<V> bash .agents/skills/prod-ops/deploy.sh install <版本>
 ```
 
-放行时这些行补记进账表（`how = confirmed`），下一次就有账了，不用再设。
+放行时这些行补记进账表（`how = confirmed`），日志记下是哪几行、谁连的库。下一次就有账了，不用再设。
 
 开发库另有一种（不是生产的做法）：`.agents/rules/panel-migrations.md` 里旧 dev 00178 开发库的修法，第 ② 步手工往 `goose_db_version` 插了 199 那一行，它在账表里没有记录。那条修法第 ① 步设 `PANDORA_MIGRATIONS_VERIFIED=<当时库里已执行的最高号>`，第 ③ 步设 `PANDORA_MIGRATIONS_VERIFIED=199`，每一步都取 `migrate verify` 最后一行 `needs-confirmation` 后面的数；细节见那里。生产库照上面「不要做的」，不手工改 `goose_db_version`。
 

@@ -1,7 +1,7 @@
 name: Rollback compat
 
-# 生产实际在跑的程序，能不能跑在这一版迁移后的库上（做法与判据写在 .github/scripts/rollback-compat.sh 文件头）。
-# 红了就是这一版有旧程序扛不住的迁移：拆成两步，或经用户确认在 panel/db/ROLLBACK-BREAKING 登记「这一版回滚要退库」。
+# 回滚目标能不能接手这一版迁移后的库（做法与判据写在 .github/scripts/rollback-compat.sh 文件头）。
+# 不兼容的迁移要分版上线。登记了这个基准要退库，PR、dev 和正式发版都拒绝。
 # 它和别的 dev workflow 一样进发版绿灯闸（release-gate.sh），没处理就发不出去。
 # dev 推送对预测基准（release.sh predicted-base）的两个架构真实发布包实跑，正式发版用同一基准时直接复用凭据，基准变了重跑。
 # workflow_dispatch 在 dev 上跑同一个 candidate job：打完标签后 dev 上还有没进这一版的出包改动时，auto-release.yml 的
@@ -37,7 +37,7 @@ on:
       - ".agents/skills/release/release.sh"
       - ".github/workflows/release.yml"
       - ".github/workflows/rollback-compat.yml"
-      - ".github/scripts/rollback-compat.sh"
+      - ".github/scripts/rollback-compat*.sh"
       - ".github/scripts/release-rollback*.sh"
       - ".github/scripts/release-proof*.sh"
   pull_request:
@@ -54,7 +54,7 @@ on:
       - "pdnd/release/nodesim/**"
       - "pdnd/go.mod"
       - "pdnd/go.sum"
-      - ".github/scripts/rollback-compat.sh"
+      - ".github/scripts/rollback-compat*.sh"
       - ".github/scripts/release-rollback*.sh"
       - ".agents/skills/release/release.sh"
       - ".github/scripts/release-proof*.sh"
@@ -96,6 +96,7 @@ jobs:
         with:
           go-version-file: panel/go.mod
           cache: false
+      - run: bash .github/scripts/rollback-compat_test.sh
       - run: bash .github/scripts/release-proof_test.sh
       - run: bash .github/scripts/release-rollback_test.sh
         env:
@@ -133,6 +134,7 @@ jobs:
           persist-credentials: false
           # 基准是离 HEAD 最近的已发布 Release 标签，要完整历史与标签
           fetch-depth: 0
+      - run: bash .github/scripts/rollback-compat_test.sh
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod

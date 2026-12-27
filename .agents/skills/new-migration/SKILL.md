@@ -55,12 +55,12 @@ description: pandora 新写或修改 goose 迁移（panel/db/migrations）：取
 | 钱用 `numeric(20,2)`，余额变动走只追加的账本（ledger 模块） | 评审 |
 | 只追加的表挂 `deny_mutation()`，不许删的表挂 `deny_delete()`（`00001_base.sql`） | `configure-app-role.sql` 第 7 段按这两个触发器自动收回运行角色的 UPDATE / DELETE；`TestDenyMutation` 钉守卫函数本身 |
 | 迁移里不写 GRANT：安装与升级在 `migrate up` 之后跑 `configure-app-role.sql`，统一给 `pandora_app` 授权再按守卫收回 | panel-deploy 的 deploy-db-roles-pg18 job（`db-roles_pg18_test.sh`：属主迁移、收权限、以 pandora_app 跑 serve） |
-| 新增、改签名、删除 SECURITY DEFINER 函数：同步改 `configure-app-role.sql` 第 9 段的登记（未登记的一律拒绝）；固定 `search_path` | 同上 job |
+| 新增、改签名、删除 SECURITY DEFINER 函数：固定 `search_path`，按 `panel-migrations.md` 分版调整 `configure-app-role.sql` 第 9 段。新旧收权脚本都要能处理过渡期的库，未登记函数一律拒绝 | 同上 job 与回滚兼容检查 |
 | 需要超级用户的 DDL（建角色、改库参数、`GRANT SET ON PARAMETER`）不进迁移，放 `panel/deploy/bootstrap.sh roles` | 同上 job；评审 |
 | 种子与 Go 常量一致：通知模板对 notify 的 registry，降级开关对 settings | `TestSeedTemplatesMatchRegistry`（notify/service）、`TestSeedSwitchesMatchMigration`（settings/service），CI 的 PG 用例 |
 | 数据层不变量（账本配平、订单恒等式等） | `panel/tests/invariants.sql`，CI e2e job；加了新的库内约束口径，同一提交补用例 |
 | 会锁大表、失败代价高的 DDL：文件头写预检、超时与失败回滚；换约束先 `NOT VALID` 再另起语句 `VALIDATE`；建索引用 CONCURRENTLY（`concurrent-index.sql`）；回填分批、能重跑 | 评审 |
-| 上一个 Release 的程序跑得了新表结构（删列、改名分两步：先加新的、代码切过去，下一个版本再删旧的；新列要么可空要么带缺省值；不收紧旧程序会写的约束。新的 SECURITY DEFINER 函数旧版的 `configure-app-role.sql` 不认、回滚时收权失败，这种只能登记） | `rollback-compat.yml`（`.github/scripts/rollback-compat.sh`：新程序迁移、造数，换上一个 Release 的程序与它的收权脚本跑它自己的 e2e）。红了先拆两步；确实拆不了，或旧程序回滚期间不写新版要的记录、回到新版也补不上（00205 那类），问用户后在 `panel/db/ROLLBACK-BREAKING` 写 `base=<上一个 Release>` 与 `reason=`，这一版回滚照旧退迁移 |
+| 回滚目标能接手新库。扩展、切换、收缩分版做，等上一步 `release.sh panel-status <提交>` 报 `online` 再推下一步。旧程序不会写、回到新版也补不上的记录，另验回滚期间的数据一致性（RUNBOOK 第 10 章） | `rollback-compat.yml`：新程序迁移造数、旧程序接手、再升新版。失败先查原因，不兼容就拆版；`panel/db/ROLLBACK-BREAKING` 命中基准会阻止合入和出包 |
 | 动态 SQL（`EXECUTE format(...)`） | 评审 |
 | 注释里不写真实部署的值（IP、域名、密钥） | pre-commit 的 gitleaks |
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# 回滚兼容检查：生产在跑或即将在跑的程序（dev 推送与 release.yml 经 release-rollback.sh 传 release.sh predicted-base 的预测基准；不给时上一个已发布 Release），能不能跑在这一版迁移后的库上（RUNBOOK 第 21 章「只换程序的回滚」）。
-# 过了，这一版出事时回滚只换回旧程序、不退迁移（upgrade.sh 读发布包里的 deploy/ROLLBACK-COMPAT）；
-# 没过，就是这一版有旧程序扛不住的迁移（删列、改名、加没有缺省值的 NOT NULL、收紧约束、旧版收权脚本不认的新函数等），
-# 要拆成两步（先发不再用旧列的代码，下一版再删），或经用户确认登记「这一版回滚要退库」（见下面 ROLLBACK-BREAKING）。
+# 回滚兼容检查：生产在跑或即将在跑的程序能不能接手迁移后的库（RUNBOOK 第 10 章「只换程序的回滚」）。
+# dev 与正式发版经 release-rollback.sh 指定基准。检查不过不出包；不兼容的迁移拆成扩展、切换、收缩，分版上线。
 #
 #   bash .github/scripts/rollback-compat.sh [基准标签]
 #   ROLLBACK_CANDIDATE_BIN 可传已核验的旧包程序绝对路径，第 2 步和专项都用它（release.yml 两个架构各跑一遍）。
@@ -22,14 +20,10 @@
 #     分销礼品卡（TestRollbackGiftCards）；钱的六条路径（TestRollbackMoneyPaths）：支付回调与履约只一次、余额支付扣款与分录、
 #     取消后的迟到款、退款挂账与冲销重试、普通订阅归属与换链后旧链失效、节点授权付费段与准确退款。
 #
-# 登记：panel/db/ROLLBACK-BREAKING 的 base= 正是这个基准时，这一版回滚一律要退迁移，不跑检查。用在两种情况，都要用户确认：
-# 检查没过、又确实拆不成两步；或检查过得了、但旧程序回滚期间不写新版要的记录，回到新版也补不上（如 00205 的付费段，
-# RUNBOOK 第 10 章）。下一个 Release 发出去之后基准变了，这份登记自然失效，到时删掉。
-#
 # 结论在最后一行 `rollback-compat: <ok|broken|registered|skipped> <基准>`：
 #   ok          退出 0
 #   skipped     退出 0（没有基准）
-#   registered  退出 0（登记了这个基准，没跑检查）
+#   registered  退出 3：已登记这个基准不能无损回滚，不跑演练
 #   broken      退出 3：旧程序在新库上出错
 #   起不来、编不过等别的错误退出别的非零码。
 # 设了 ROLLBACK_COMPAT_OUT 时，往这个文件写一行 PANDORA_ROLLBACK_SWAP_FROM=<基准>，只有 ok 时才有值（release.yml 写进发布包）。
@@ -85,8 +79,8 @@ say "基准：$base_tag（$(git rev-parse --short "refs/tags/${base_tag}^{commit
 registered=""
 [ ! -f "$MARKER" ] || registered="$(sed -n 's/^base=//p' "$MARKER" | head -1)"
 if [ "$registered" = "$base_tag" ]; then
-  result registered "$base_tag" "$(printf '已在 %s 登记：这一版回滚要退迁移。\n\n%s' "$MARKER" "$(sed -n 's/^reason=//p' "$MARKER")")"
-  exit 0
+  result registered "$base_tag" "$(printf '%s 已登记回滚要退迁移，禁止合入和出包。请先解决兼容问题，再重新验证。\n\n%s' "$MARKER" "$(sed -n 's/^reason=//p' "$MARKER")")"
+  exit 3
 fi
 [ -z "$registered" ] || echo "::notice::$MARKER 登记的是 $registered，基准已是 $base_tag：这份登记失效了，可以删掉"
 
@@ -313,5 +307,5 @@ for f in "$T"/logs/old-*.log; do
   [ -f "$f" ] || continue
   echo "::group::${f##*/}"; tail -150 "$f"; echo "::endgroup::"
 done
-result broken "$base_tag" "$(printf '%s\n\n拆成两步（先发不再用旧列、旧表的代码，下一版再删），或经用户确认后在 %s 写 base=%s 与 reason=原因。' "$why" "$MARKER" "$base_tag")"
+result broken "$base_tag" "$(printf '%s\n\n查明失败原因。不兼容的迁移要分版上线，等回滚目标不再依赖旧结构后再删。' "$why")"
 exit 3

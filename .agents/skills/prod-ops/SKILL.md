@@ -1,6 +1,6 @@
 ---
 name: prod-ops
-description: pandora 生产面板机的观察、发布与回滚：在运维项目 xiaobai/pandora-ops 的 orb 里经 SSH 连上面板机（凭据只在那个项目的 secret 里），用只读巡检脚本看服务与版本、最近报错、readyz、节点在线、数据库体积与迁移版本、本地备份、磁盘；发版用一键升级脚本（发布前加密备份、发布后两次启动检查与独立后台监控、不健康自动回滚），出问题一键回滚；面板升级的统一入口（看版本与没升的节点、出计划锁定版本、继续上次没完成的）；节点升级由面板自己收敛，这里管怎么看进度、停发了怎么查和放行、怎么关掉、单台点名升级与退回；发布后静默复查、定时巡检，异常时报告与回滚的判据。用户说「看看生产」「线上怎么样」「巡检」「发布到生产」「升级面板」「升级节点」「哪些节点还没升」「这几台先升」「节点停发了」「关掉节点自动升级」「继续上次的升级」「回滚」「线上报错」「节点掉了」「备份成功了吗」时使用。生产上只看不改：改动一律走代码与发布脚本。
+description: pandora 生产巡检、升级与回滚。开发和运维项目都能只读查版本、服务、报错、节点、迁移和备份。只有运维项目 xiaobai/pandora-ops 能按计划升级、续做或回滚；升级时做本地加密备份和两次启动检查，之后由巡检和值班跟进。也用于查节点收敛、停发排查与放行、开关自动升级、单台升级与退回。用户说「看看生产」「线上怎么样」「巡检」「发布到生产」「升级面板」「升级节点」「哪些节点还没升」「这几台先升」「节点停发了」「关掉节点自动升级」「继续上次的升级」「回滚」「线上报错」「节点掉了」「备份成功了吗」时使用。
 ---
 
 # 生产面板机：观察、发布、回滚
@@ -136,38 +136,32 @@ bash .agents/skills/prod-ops/prod-upgrade.sh apply <计划号>
 - `rollback`：切到生产现在装着的版本（`deploy.sh status` 打出的程序版本）。
 - `status`、还不知道生产版本时：切到最新一个已发布的 Release（`gh release view --json tagName -q .tagName`）。
 
-`deploy.sh` 等指定升级单元的最终结果。面板启动检查通过后立即返回，后台监控不挡下一版（xiaobai 2026-12-13 定）。
+`deploy.sh` 等指定升级单元的最终结果。启动检查通过后立即返回，后续巡检和业务核验不挡下一版。
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/deploy.sh status          # 先看现状：程序、迁移版本、安装记录、快照（能不能 rollback）
-bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
 bash .agents/skills/prod-ops/deploy.sh wait <单元名>   # 断线后续接原单元
 ```
 
-**升级期间别的事照常做。** 生产变更锁（`/run/pandora-upgrade.lock` 与变更标记，见 release skill 第 4 节）只挡另一件生产变更：另一次面板 upgrade、rollback、install。只读巡检、开修复线程、改代码合 `dev`、跑 CI、`release.sh ship` 出下一版的包，都不受它挡。
+**升级期间别的事照常做。** 生产变更锁只挡另一次面板 upgrade、rollback、install。只读巡检、开修复线程、合 `dev`、跑 CI 照常。新版本等在途版本有结果再出包（release skill「一次只有一版在路上」）。
 
-`upgrade` 被拒、提示「请走 install」时（这一版改了单元、nginx、geoip 等只有 `install.sh` 才装的东西，或面板机上没有安装记录、记录是「安装中」；P4 之后现有机器的第一次升级、用 install 回到 P4 之前的版本之后的下一次升级都是这样），改用下面的 install，不用问（用户 2026-12-08 定，带新迁移的也一样）。
-
-```bash
-exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
-bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
-```
+`upgrade` 提示「请走 install」时，按「升级入口」重新出计划，选了 install 才 apply。计划按版本差异判断，机器还会检查安装记录。计划仍选 upgrade 就停下，用 `deploy.sh status` 核对安装记录和版本差异，不绕过计划升级。
 
 `install` 同样经 systemd-run 跑：下载核对 → 迁移线 → 下载核对现在装着的那一版的包（出事回滚用，拿不到就不装）→ 加密备份 → 这一版发布包自己的 `install.sh`（`PANDORA_ASSUME_YES=1`）→ 90 秒内就绪 → 两次启动检查。失败时同下面的回滚规则。细节与为什么见 RUNBOOK 第 21 章。
 
 `deploy.sh` 把本仓库的 `panel/deploy/upgrade.sh` 与 `get.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/`，以 systemd 临时单元跑（SSH 断了照样跑完），跟着日志到结束。往这个目录传脚本只经 `deploy.sh` 用的 `push-tool.sh`，别的线程、别的命令不往这里传（不用 `scp`、不手拼命令，12-12 一个停在 dev 的检出跑只读命令顺手把没发版的脚本推上了生产）：面板机上每个文件旁记着传它的检出的提交（`<名>.src`），本检出 HEAD 比它旧、内容又不同时拒绝、什么都不传，退出码 1，先把检出更新到最新的 `origin/main` 再跑（12-10 一个旧检出传上去的旧脚本不认定时器调的子命令，跑了 19 分钟的旧逻辑）。`upgrade.sh` 的顺序：
 
-1. 预检：root、install.sh 的布局、升级前就健康（不健康拒绝，`PANDORA_UPGRADE_FORCE=1` 才硬升）、一把锁。
+1. 预检：root、install.sh 的布局、升级前健康、变更锁。已经不健康就先排查，不强升。
 2. `get.sh` 只下载并核对发布包（`PANDORA_GET_DOWNLOAD_ONLY=1`），核 SHA256SUMS。
 3. **迁移线**：库里执行过的每个迁移新程序都要认识，新程序的最高号不低于库。对不上就拒绝、什么都不动（多半是生产在跑另一条代码线，交用户定）。
-4. 快照（程序、pdnd-dist、deploy 脚本、release.env、迁移版本）→ `pandora-backup.service` 加密备份（含配置了的异地），备份失败就停、不换程序。
+4. 快照（程序、pdnd-dist、deploy 脚本、release.env、迁移版本）→ 本地加密备份（`backup-postgres.sh --local-only`），失败就停、不换程序。异地备份按原定时任务执行。
 5. 停服务 → 换程序与 pdnd-dist、更新已有的 deploy 脚本 → `migrate up`（属主角色）→ `bootstrap.sh grants` → 起服务 → 90 秒内两个 readyz 200 → 两次启动检查。
 6. 就绪前失败按快照回滚。新版就绪后可能已有写入，只允许无损自动回滚，需要退迁移时交运维。
 
 **迁移对账**：`upgrade`、要退迁移的 `rollback`、`install` 在改任何东西之前用 `pandora migrate verify` 按库里的账表核已执行的迁移（goose 只记号）。拒绝时输出逐行列出 goose 行（版本、id、执行时间），结论是 `verify-result: mismatch` 或 `needs-confirmation <V>`，都指向 RUNBOOK 第 23 章：`mismatch`（同号不同内容、库里有这一版没有的号）交用户与维护者定，不设任何变量；`needs-confirmation`（没有账）的按第 23 章只读核对、把结果报告用户，同样不设变量：带 `PANDORA_MIGRATIONS_VERIFIED` 的命令 prod-guard 直接拒绝（根 AGENTS.md「什么时候问用户」第二档），不向用户要同意。
 
-`upgrade.sh` 只动面板自己的程序与脚本，不碰系统包、PostgreSQL / Redis / nginx 配置、systemd 单元、防火墙；这些变了走 `deploy.sh install`。快照留最近 3 个，历史在 `/var/lib/pandora-upgrade/history`。
+`upgrade` 只动面板自己的程序与脚本，不碰系统包、PostgreSQL / Redis / nginx 配置、systemd 单元、防火墙；这些变了要走 install。快照留最近 3 个，历史在 `/var/lib/pandora-upgrade/history`。
 
 ### 面板机上的拉取脚本与定时器
 
@@ -192,7 +186,7 @@ bash .agents/skills/prod-ops/panel-pull/push.sh
 - 退出码 2：已自动回滚。跑 `check.sh` 确认回滚后健康，`notify_user` 报版本、原因（`deploy.sh` 打出的结果），在开发项目开修复；出事那一版有 `prod-failed/`，修好后出的新版照常上。
 - 退出码 3：服务在跑新版，但不健康而回滚要退迁移，或自动回滚退迁移被 Down 守卫拦住。`notify_user` 报原因与影响，在开发项目开修复（代码 → 新版本）；退迁移的手动回滚会丢数据，照下面等本人按钮确认（用户 2026-12-08 定：这种情况不自动退迁移）。
 
-**什么时候自动回滚**：只在升级当场，判据在 `panel/deploy/upgrade.sh` 的 `watch_window`（新版起不来、两次启动检查里不健康、被 systemd 重启过）。之后值班、巡检或改动线程确认新版有严重程序故障（根 AGENTS.md「职责划分」归开发、影响登录、下单、支付、订阅拉取、节点连接这些主路径或在扩大）时，照下面换回上一版；涉及钱的先在后台关掉 `billing.checkout` 再换。
+**什么时候自动回滚**：只在升级当场。新版起不来，或就绪后 `watch_window`（默认每 15 秒检查一次，共两次）发现服务重启、连续两次不健康，就按能否无损回退处理。公开接口一旦就绪，即使 worker 还没起来也不自动退迁移。之后值班、巡检或改动线程确认新版有严重程序故障（根 AGENTS.md「职责划分」归开发、影响登录、下单、支付、订阅拉取、节点连接这些主路径或在扩大）时，照下面换回上一版；涉及钱的先在后台关掉 `billing.checkout` 再换。
 
 换回上一版绑定故障版本与快照（面板机持锁后再核，生产已换版就退 8、什么都不动）：
 
@@ -205,7 +199,7 @@ PANDORA_UPGRADE_EXPECT_FROM=<故障版本> bash .agents/skills/prod-ops/deploy.s
 
 **回滚之后不冻结**（2026-12-19 撤掉）：结果经心跳到探测站告警，值班插件补 `prod-failed/<版本>` 并开值班线程；`release.sh` 不再交接这一版、也不交接含它又在它失败之前出的包，修好之后出的新版照常上。自动部署结果由 `Panel receipt` 验签登记。结果格式与中途断电的续做见 RUNBOOK 第 10 章「自动回滚之后：结果与续做」。
 
-**这一版是用 `deploy.sh install` 装上来的**：`rollback` 会拒绝（只换回程序会和新的单元、nginx 对不上），提示里给出回到上一版的命令。改跑：
+**快照的安装记录与当前不符或当前仍是「安装中」**：`rollback` 拒绝（只换回程序可能和新的单元、nginx 对不上）。确认要回的版本后，按提示用 install 回滚：
 
 ```bash
 exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
@@ -213,7 +207,7 @@ bash .agents/skills/prod-ops/deploy.sh install <上一版>            # 上一�
 PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <上一版>   # 要退迁移：prod-guard 弹框，本人确认
 ```
 
-它先加密备份，要退迁移时停服、用**当前**程序把迁移退到上一版的最高号（上一版的程序遇到它不认识的更高号迁移不报错、照样起来，跑在新表结构上，所以不能先换程序），再跑上一版的 `install.sh`，之后同样观察、守护，出事自动装回现在这一版。不退迁移的 install 回滚和 `rollback` 一样不用问；要退迁移的照样等本人按钮确认。`deploy.sh status` 每个快照后面写着「能 rollback」还是「回去要走 install」。
+它先做本地加密备份。要退迁移时先等本人按钮确认，停服后用**当前**程序退到上一版的最高号，再跑上一版的 `install.sh`。装完同样做两次启动检查，失败照上面的无损回退规则处理。不退迁移的 install 回滚和 `rollback` 一样不用问。`deploy.sh status` 每个快照后面写着「能 rollback」还是「回去要走 install」。
 
 只是 warn 增多、某个功能报错但服务健康：不回滚，报告用户，开修复（代码 → CI → 新版本）。
 
