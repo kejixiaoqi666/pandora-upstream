@@ -89,7 +89,7 @@ orb 里不跑的：
 git fetch origin && git checkout -b <类型>/<短名> origin/dev   # 开工：从最新的 dev 切
 # …改、跑本地层的检查（上一节）…
 git fetch origin && git rebase origin/dev                     # 垫到最新的 dev 上（自己的分支，可以改写历史）
-git push origin HEAD:dev                                      # 快进进 dev；被拒说明 dev 又往前走了，回到上一行
+git push origin HEAD:dev                                      # 满足下面的合入条件后快进进 dev
 ```
 
 - **`dev` 一红，之后所有线程的改动都出不了包**（发版绿灯闸要每个 workflow 最近一次都绿），PR 上红只挡自己。所以本地验不了的改动先在 PR 上过 CI，再推 `dev`。
@@ -105,7 +105,7 @@ git push origin HEAD:dev                                      # 快进进 dev；
   gh pr create --base dev --draft --fill --body "<照下面「提交说明与 PR 描述」写>
 
   Amp-Thread-ID: <本线程链接>"               # base 必须写 dev（默认分支是 main）；--body 盖掉 --fill 的正文，标题仍取提交
-  # 订阅并等 PR 头提交的 CI 全绿（下一节「远端层」；带前端检查的 PR 实测 6 到 8 分钟），然后：
+  # 当场订阅 CI 和 PR 评论，趁 CI 跑着做真环境验收。全部通过、审查要求满足后再合入：
   git fetch origin && git rebase origin/dev
   git push origin HEAD:dev
   gh pr close <PR 号> --comment "rebase 后已推进 dev：$(git rev-parse --short HEAD)"   # 提交号变了，PR 不会自己显示 Merged；已经显示 Merged 的不用关
@@ -118,7 +118,8 @@ git push origin HEAD:dev                                      # 快进进 dev；
 - 普通改动不审。承重任务按 reviewing-changes skill「选哪种」去重，交付说明写明审过的头、结论和处理结果，复用报告时注明来源。
 - 迁移号在合入前最后一次 rebase 时定（new-migration skill「取号」），带迁移的 PR 一次只合一个。
 - 推进 `dev` 以后订阅并等 `dev` 上这次推送的 CI，它管几路合到一起才出现的问题。红了按 ci-triage 查，往前加提交修，不回退 `dev` 的历史。
-- 往 `dev` 只用普通的 `git push`，被拒就 fetch、rebase 再推；`--force`、`--force-with-lease` 只用在自己的工作分支上。
+- 需要草稿 PR 时，本地检查过了就开，不等真环境验收。验收发现问题改了代码，重验受影响的场景，等新提交的 CI 通过。CI 绿不能代替验收。
+- 往 `dev` 只用普通的 `git push`。`.githooks/pre-push` 在干净的推送头上查旧名、说明引用和改到的 Go 模块行数。检查失败先修，只有远端前进才 fetch、rebase 再推；`--force`、`--force-with-lease` 只用在自己的工作分支上。
 
 ## 远端层：推送后等什么
 

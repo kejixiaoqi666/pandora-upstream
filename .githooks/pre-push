@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# 只在合进 dev 前拦截便宜、确定的错误。工作分支、标签和正式 CI 不变。
+set -euo pipefail
+
+while read -r local_ref head remote_ref base; do
+  [[ $remote_ref == refs/heads/dev && $local_ref != '(delete)' ]] || continue
+  # 这些守卫读工作区。不能拿别的版本或尚未提交的修复替推送头过关。
+  if [[ $head != "$(git rev-parse HEAD)" ]] || ! git diff --quiet "$head" -- || ! git diff --cached --quiet "$head" --; then
+    echo 'pre-push: 请在要合入的提交上，用干净的工作区推 dev。' >&2
+    exit 1
+  fi
+  if [[ ! $base =~ ^0+$ ]] && ! git merge-base --is-ancestor "$base" "$head"; then
+    echo 'pre-push: dev 已前进，先 fetch、rebase 再推。' >&2
+    exit 1
+  fi
+  bash .github/scripts/legacy-names.sh
+  bash .github/scripts/docs-check.sh
+  for module in panel pdnd; do
+    if [[ $base =~ ^0+$ ]] || ! git diff --quiet "$base" "$head" -- "$module/*.go"; then
+      testfile=linelimit_test.go
+      [[ $module != panel ]] || testfile=tools/refactorcheck/linelimit_test.go
+      go -C "$module" test -count=1 -run '^TestGoFilesStayWithinLineLimit$' "$testfile"
+    fi
+  done
+done

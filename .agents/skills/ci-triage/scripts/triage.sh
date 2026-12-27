@@ -41,7 +41,7 @@ failed_steps() { # <run id>：失败的 job 与它最先失败的那一步，排
     | sort | join("；")' 2>/dev/null || true
 }
 lineage() { # <workflow 名> <这次的 run id> <这次 run 的创建时间> <dev 或 pr>
-  local wf=$1 id=$2 at=$3 mode=$4 hist rows verdict kind a b c d e mine theirs tid tail_note before_me="这次推送之前"
+  local wf=$1 id=$2 at=$3 mode=$4 mine=$5 hist rows verdict kind a b c d e theirs tid tail_note before_me="这次推送之前"
   local first_id="" first_sha="" n=0 green="-" unsure="-" waiting=0 now="" now_sha=""
   local fields='.[] | [.databaseId, .headSha, .status, (.conclusion // "-"), $side] | @tsv'
   echo "-- 是不是接着别人的红"
@@ -122,9 +122,9 @@ print("now", *state, sep="\t")
     else echo "  这次 run 开跑时 dev 上这个 workflow 就红着：从 ${first_sha:0:9} 起连着红了 ${n} 次推送${tail_note}。"; fi
     tid="$(git log -1 --format=%B "$first_sha" | grep -oE 'Amp-Thread-ID: .*T-[0-9a-f-]{36}' | grep -oE 'T-[0-9a-f-]{36}' | head -n 1 || true)"
     echo "  先红的提交：$(git log -1 --format=%s "$first_sha")；跟进线程 ${tid:-没有尾注}"
-    mine="$(failed_steps "$id")"; theirs="$(failed_steps "$first_id")"
+    theirs="$(failed_steps "$first_id")"
     if [ -z "$mine" ] || [ -z "$theirs" ]; then echo "  失败步骤没查到，自己对一下两边的 run：$id 与 $first_id"
-    elif [ "$mine" = "$theirs" ]; then echo "  失败步骤和它相同：$mine"
+    elif [ "$mine" = "$theirs" ]; then echo "  失败步骤和它相同：$mine。再对照 run $first_id 和 $id 的失败测试与报错，同一步也可能有新问题。"
     else echo "  失败步骤和它不同（这次可能另有问题，照下面查）：这次「$mine」，它「$theirs」"; fi
   elif [ "$mode" = dev ]; then
     echo "  这次推送新弄红的：$([ "$green" = - ] && echo "dev 上这个 workflow 之前没查到 run" || echo "之前最近一次（${green:0:9}）是绿的")。"
@@ -150,18 +150,32 @@ printf '%s\n' "$runs" | while IFS=$'\t' read -r id name state head_branch create
   perl -pe 's/^[^\t]*\t[^\t]*\t\x{FEFF}?[0-9TZ:.-]+ //; s/\e\[[0-9;]*m//g; s/\^\[\[[0-9;]*m//g' "$log" > "$clean"
   echo
   echo "== 失败 run $id「$name」（$state）"
+  steps="$(failed_steps "$id")"
   case "$event/$head_branch" in
-    push/dev) lineage "$name" "$id" "$created" dev ;;
-    pull_request/*) lineage "$name" "$id" "$created" pr ;;
+    push/dev) lineage "$name" "$id" "$created" dev "$steps" ;;
+    pull_request/*) lineage "$name" "$id" "$created" pr "$steps" ;;
   esac
   echo "-- 失败步骤"
+  echo "  ${steps:-没查到失败步骤，查看 run $id 的日志}"
   grep -E '^##\[error\]' "$clean" | sort -u | head -8 | sed 's/^/  /' || true
   echo "-- Go 失败测试（含首条报错）"
-  grep -nE -- '--- FAIL: ' "$clean" | sed -E 's/^[0-9]+:\s*//' | sort -u | head -20 | sed 's/^/  /' || true
-  grep -nE -- '--- FAIL: ' "$clean" | cut -d: -f1 | while read -r n; do
-    start=$((n > 15 ? n - 15 : 1))
-    sed -n "${start},${n}p" "$clean" | grep -E '_test\.go:[0-9]+:' | tail -1 | sed 's/^ */    → /'
-  done | sort -u | head -20 || true
+  # 普通输出先印 FAIL 再印报错；-v 先印 RUN 和报错，最后印 FAIL。
+  awk '
+    /^=== (RUN|CONT|NAME) +/ { active=$3; pending=""; next }
+    /^[[:space:]]*--- FAIL: / {
+      if (++n > 20) exit
+      print "  " $0
+      pending=$3; active=""
+      if (first[pending] != "") { print "    → " first[pending]; delete first[pending]; pending="" }
+      next
+    }
+    /^(===|[[:space:]]*--- |FAIL|ok[[:space:]])/ { active=pending=""; next }
+    /_test\.go:[0-9]+:/ {
+      sub(/^[[:space:]]+/, "")
+      if (pending != "") { print "    → " $0; pending="" }
+      else if (active != "" && !(active in first)) first[active]=$0
+    }
+  ' "$clean"
   echo "-- SQL 报错"
   grep -oE 'ERROR: [^(]{0,120}\(SQLSTATE [0-9A-Z]+\)' "$clean" | sort | uniq -c | sort -rn | head -8 | sed 's/^/  /' || true
   echo "-- 前端 vitest"

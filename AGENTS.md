@@ -103,7 +103,7 @@ xiaobai 管面板与节点端（pdnd）的代码，以及代码导致的生产�
 ## 开发环境（Amp orb）
 
 - `.agents/setup`（可重复跑）准备工具、依赖缓存、数据基座和种子数据，并把 orb 内的用法写进 `~/.config/amp/AGENTS.md`；缺工具就重跑它，要加工具就改它。
-- **端到端验证**（开 PR、合进 `dev` 前像用户一样证明改动能用）：`bash .agents/skills/dev-server/ensure-dev-server.sh` 一条命令起全套真环境（库、serve、worker、两个前端，加接在面板上的本机真节点端），可重复跑。然后照用户的操作走：页面用 agent-browser 经 `/__dev/login` 登录后点（flow-walk skill；挪位、换页跳动用它的 `steady.mjs` 量），接口用 `devapi.sh`，库用 `devsql.sh`，订阅与节点用 `dev-node.sh probe`（真客户端经本机节点下载、面板记下流量），服务端日志按 `req_id` 在 `.amp/in/dev.log` 里对。证据要有改前改后：同一条命令在改前提交的 worktree 上也跑一遍（flow-walk「操作后挪没挪」）。细节在 dev-server skill。
+- **端到端验证**（合进 `dev` 前像用户一样证明改动能用，可与草稿 PR 的 CI 同时做）：`bash .agents/skills/dev-server/ensure-dev-server.sh` 一条命令起全套真环境（库、serve、worker、两个前端，加接在面板上的本机真节点端），可重复跑。然后照用户的操作走：页面用 agent-browser 经 `/__dev/login` 登录后点（flow-walk skill；挪位、换页跳动用它的 `steady.mjs` 量），接口用 `devapi.sh`，库用 `devsql.sh`，订阅与节点用 `dev-node.sh probe`（真客户端经本机节点下载、面板记下流量），服务端日志按 `req_id` 在 `.amp/in/dev.log` 里对。证据要有改前改后：同一条命令在改前提交的 worktree 上也跑一遍（flow-walk「操作后挪没挪」）。细节在 dev-server skill。
 - 前端私有依赖 `@hugeicons-pro` 要项目 secret `HUGEICONS_NPM_TOKEN`，没有它前端检查只能以 CI 为准。
 - `go build` / `go test` / `go vet` 不和 `npm ci` 并发（`node_modules` 里有 Go 包，会假失败）。
 - `git worktree` 和别的仓库副本建在 `/tmp/<名字>`，不建在仓库里（否则 AGENTS.md 和规则会再加载一遍）。

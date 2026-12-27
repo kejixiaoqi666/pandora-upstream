@@ -26,7 +26,10 @@ cat >"$W/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 S="$TRIAGE_TEST_STATE"
 if [ "$1 $2" = "repo view" ]; then echo test/pandora; exit 0; fi
-if [ "$1 $2" = "run view" ]; then exit 0; fi
+if [ "$1 $2" = "run view" ]; then
+  [ ! -f "$S/log-$3" ] || cat "$S/log-$3"
+  exit 0
+fi
 q="."; commit=""; wf=""; url=""; created=""; kind="$1"; shift
 [ "$kind" != run ] || shift
 while [ $# -gt 0 ]; do
@@ -123,6 +126,24 @@ history "$(run 1 "$C1" completed success)" "$(run 3 "$C3" completed success)" "$
 out="$(triage)"
 check 'a 新弄红的' "$out" "这次推送新弄红的：之前最近一次（${C3:0:9}）是绿的" '还没有新的 run，这次就是最新的一次'
 absent 'a 不说接着别人' "$out" '接着'
+
+cat >"$S/log-4" <<'EOF'
+--- FAIL: TestLimit (0.04s)
+    limit_test.go:64: adapters.go has 813 lines
+    limit_test.go:65: second error
+FAIL
+=== RUN   TestRetry
+    retry_test.go:23: timeout
+--- FAIL: TestRetry (0.00s)
+=== RUN   TestOther
+    other_test.go:17: unrelated
+--- PASS: TestOther (0.00s)
+EOF
+out="$(bash "$HERE/triage.sh" "$C4" "$W/out" dev)"
+check '首次失败也给出任务和步骤' "$out" 'job › Browser paths'
+check 'Go 普通和详细模式均带首条报错' "$out" 'limit_test.go:64: adapters.go has 813 lines' 'retry_test.go:23: timeout'
+absent '不串到别的测试' "$out" 'second error' 'unrelated'
+rm "$S/log-4"
 
 # b C2 先红，C3 跟着红，C4 是第三次；之后 C5 转绿。run 3 和被查的 run 4 创建时间相同，两头的查询都会回它，只算一次
 history "$(run 1 "$C1" completed success)" "$(run 2 "$C2" completed failure)" "$(run 3 "$C3" completed failure 40)" \
