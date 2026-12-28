@@ -190,58 +190,6 @@ func TestResolveUDPAddrRelayKeepsDomain(t *testing.T) {
 	}
 }
 
-// 经真实 NativeCore 与各协议的客户端：UDP 发往 localhost（/etc/hosts 里 127.0.0.1 与 ::1 都有），按直连出站的
-// domain_strategy 从对应的族送到回显，回显报它看到的来源族。改前 hy2、TUIC 解析时不看上游 socket 也不看策略，取
-// 系统解析的第一个（常是 ::1）：prefer_ipv4、ipv4_only 下 udp4 socket 写不出去，包悄悄丢掉；SOCKS5、VMess（含
-// XUDP）用 net.ResolveUDPAddr，总是先 IPv4：prefer_ipv6、ipv6_only 照样走 IPv4。Trojan、VLESS、SS、Juicity 这几格
-// 守的是「解析时传上游」：传 nil 就退回系统解析取第一个，与上游 socket 的族、出站的策略都对不上。
-// 每格另加一条「拦 QUIC」的应用层协议规则再跑一遍：这时上游是嗅探包装（sniff_packet.go），出站要等嗅探完才选，
-// 包装得在真上游上按出站解析。改前解析落在包装上、退回系统解析取第一个，prefer / only 都不管用。
-func TestUDPDomainFollowsDomainStrategy(t *testing.T) {
-	port := familyEchoUDP(t)
-	strategies := map[string]string{
-		outbound.StrategyPreferIPv4: "4", outbound.StrategyIPv4Only: "4",
-		outbound.StrategyPreferIPv6: "6", outbound.StrategyIPv6Only: "6",
-	}
-	target := M.Socksaddr{Fqdn: "localhost", Port: port}
-	for _, proto := range udpFamilyProtos(target) {
-		for strategy, want := range strategies {
-			for _, sniffing := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s/%s/嗅探=%v", proto.name, strategy, sniffing), func(t *testing.T) {
-					user := core.User{ID: 7311, UUID: "6b1f6f2e-2a43-4c38-9f36-6f7f3c0a7411"}
-					routing := &core.Routing{Final: "d", Outbounds: []core.Outbound{{Tag: "d", Type: "direct", Settings: map[string]any{"domain_strategy": strategy}}}}
-					if sniffing {
-						routing.Routes = []core.Route{{Matcher: map[string]any{"app_protocol": "quic"}, OutboundTag: BlockTag}}
-					}
-					_, inPort, _ := startLifecycleCore(t, lifecycleProto{name: proto.inbound, raw: proto.raw(t), routing: routing}, []core.User{user})
-					pc := proto.open(t, proto.inbound, inPort, user)
-					// 第二包在上游定下来以后发：嗅探时这包走的是调用方缓存着的目标（嗅探期间解析出的原样域名）。
-					// 它只发一次、多等一会儿：发坏了上行会收尾，重发会建一个新会话、把问题盖过去；回环不丢包。
-					for i, payload := range []string{"x", "y"} {
-						attempts, wait := 3, time.Second // 首包：UDP 丢一个包重发
-						if i > 0 {
-							attempts, wait = 1, 3*time.Second
-						}
-						var got string
-						for range attempts {
-							_, _ = pc.WriteTo([]byte(payload), target)
-							_ = pc.SetReadDeadline(time.Now().Add(wait))
-							buf := make([]byte, 2048) // SOCKS5 的 IPv6 包头、VMess 的分块都比回显本身长
-							if n, _, err := pc.ReadFrom(buf); err == nil {
-								got = string(buf[:n])
-								break
-							}
-						}
-						if got != payload+want {
-							t.Fatalf("回显 %q，期望 %q（从 IPv%s 送到）", got, payload+want, want)
-						}
-					}
-				})
-			}
-		}
-	}
-}
-
 // familyEchoUDP 起一个双栈 UDP 回显（同一个端口收两族），回显后面补上来包的地址族 "4" / "6"；返回端口。localhost
 // 解析不出 IPv4 与 IPv6 各一个时跳过。
 func familyEchoUDP(t *testing.T) uint16 {

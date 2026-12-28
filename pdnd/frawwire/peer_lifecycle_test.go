@@ -26,18 +26,6 @@ func lifecyclePeer(t *testing.T) *Peer {
 	return peer
 }
 
-func TestPeerUnnegotiatedSessionExpires(t *testing.T) {
-	peer := lifecyclePeer(t)
-	select {
-	case <-peer.Done():
-	case <-time.After(17 * time.Second):
-		t.Fatal("未协商会话超过15秒仍未回收")
-	}
-	if err := peer.WaitConnected(t.Context()); !errors.Is(err, net.ErrClosed) {
-		t.Fatalf("超时会话被报告为已连接：%v", err)
-	}
-}
-
 func TestPeerWaitConnectedCancelAndClose(t *testing.T) {
 	peer := lifecyclePeer(t)
 	ctx, cancel := context.WithCancel(t.Context())

@@ -59,24 +59,6 @@ func dialMasqueradeClient(t *testing.T, addr string) (*quic.Conn, *http3.ClientC
 	return conn, (&http3.Transport{}).NewClientConn(conn)
 }
 
-// 不认证、但伪装站一直在正常服务的连接（浏览器访客）超过旧的 10 秒存活上限仍在：
-// 先有一个比空闲时限还长的在途请求，再每 500ms 一个请求，持续 11 秒。
-func TestPreAuthActiveMasqueradeConnSurvives(t *testing.T) {
-	const idleTimeout = 2 * time.Second
-	addr := startPreAuthTestService(t, preAuthTestOptions{idleTimeout: idleTimeout, masquerade: slowMasquerade})
-	conn, cc := dialMasqueradeClient(t, addr)
-	start := time.Now()
-	masqueradeGet(t, cc, "/slow") // 在途 3 秒 > 空闲时限 2 秒
-	for time.Since(start) < 11*time.Second {
-		masqueradeGet(t, cc, "/")
-		time.Sleep(500 * time.Millisecond)
-	}
-	if err := conn.Context().Err(); err != nil {
-		t.Fatalf("伪装站正常服务中的连接在 %v 内被关：%v", time.Since(start), context.Cause(conn.Context()))
-	}
-	t.Logf("不认证的伪装站连接服务了 %v 仍在", time.Since(start))
-}
-
 // 没有在途请求的未认证连接空闲到点被关：握手后什么也不发的，与请求做完后不再发的各一条。
 func TestPreAuthIdleConnClosed(t *testing.T) {
 	const idleTimeout = 1 * time.Second

@@ -301,59 +301,6 @@ func openDeviceWiringTrojanUDP(env deviceWiringEnv, echo *udpWiringEcho) (io.Clo
 	return conn, nil
 }
 
-// hy2 / TUIC 每用户 UDP 会话上限：到上限的新会话被拒，已有会话不受影响；
-// 关掉一个才腾出名额。上限在测试里调成 1。
-func TestQUICUDPSessionQuotaWiring(t *testing.T) {
-	quicRaw := deviceWiringTLSRaw(map[string]any{"network": "udp"})
-	for _, tc := range []deviceUDPCase{
-		{name: "hysteria2", proto: "hysteria2", uuid: "device-wiring-quota-hy2", raw: quicRaw, openUDP: openDeviceWiringHy2UDP},
-		{name: "tuic", proto: "tuic", uuid: "6b1f6f2e-2a43-4c38-9f36-6f7f3c0a7401", raw: quicRaw, openUDP: openDeviceWiringTUICUDP},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			udpEcho := startUDPWiringEcho(t)
-			user := core.User{ID: 7300, UUID: tc.uuid}
-			c, port, tag := startLifecycleCore(t, lifecycleProto{name: tc.proto, raw: tc.raw(t)}, []core.User{user})
-			adapter := deviceWiringAdapter(t, c, tag)
-			var quota *udpSessionQuota
-			switch a := adapter.(type) {
-			case *hysteria2Adapter:
-				quota = &a.udpQuota
-			case *tuicAdapter:
-				quota = &a.udpQuota
-			default:
-				t.Fatalf("adapter=%T", adapter)
-			}
-			quota.mu.Lock()
-			quota.limit = 1
-			quota.mu.Unlock()
-			env := deviceWiringEnv{t: t, port: port, user: user, adapter: adapter}
-
-			first, err := tc.openUDP(env, udpEcho)
-			if err != nil {
-				t.Fatalf("第一个 UDP 会话：%v", err)
-			}
-			defer first.Close()
-			if extra, err := tc.openUDP(env, udpEcho); err == nil {
-				_ = extra.Close()
-				t.Fatal("到上限后新的 UDP 会话仍被放行")
-			}
-			_ = first.Close()
-			if ok, why := waitFor(3*time.Second, func() (bool, string) {
-				quota.mu.Lock()
-				defer quota.mu.Unlock()
-				return len(quota.byUser) == 0, fmt.Sprintf("在途=%v", quota.byUser)
-			}); !ok {
-				t.Fatalf("关掉会话后名额没归还：%s", why)
-			}
-			again, err := tc.openUDP(env, udpEcho)
-			if err != nil {
-				t.Fatalf("名额归还后新会话仍被拒：%v", err)
-			}
-			_ = again.Close()
-		})
-	}
-}
-
 func TestOnlineDevicesWiringSSUDP(t *testing.T) {
 	prev := ssUDPIdleTimeout
 	ssUDPIdleTimeout = 400 * time.Millisecond

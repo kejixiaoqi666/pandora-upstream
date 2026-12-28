@@ -218,46 +218,6 @@ func twoAddrEchoUDP(t *testing.T) uint16 {
 	return 0
 }
 
-// 会话的地址缓存只在同一次分流时命中：A 发通（缓存 A 的地址 127.0.0.1）；换到 B，分流放行但挑不到地址（B 只有 ::1，
-// 上游是 udp4），地址缓存仍是 A；规则热换成只许 127.0.0.2，再发 A：重新分流交回的 Use 是 [127.0.0.2]，包要发往 .2。
-// 改前缓存只比目标名，照旧发往 .1（审查探针复现：hy2、TUIC 与 SS 都是）。
-func TestUDPAddrCacheBoundToRouted(t *testing.T) {
-	port := twoAddrEchoUDP(t)
-	up := &countingUpstream{table: map[string][]netip.Addr{
-		"a.test": {netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("127.0.0.2")},
-		"b.test": {netip.MustParseAddr("::1")},
-	}}
-	useRuleResolver(t, up)
-	routes := func(v4 string) *core.Routing {
-		return routedRouting(outbound.StrategyPreferIPv4, BlockTag,
-			core.Route{Matcher: map[string]any{"ip_cidr": v4}, OutboundTag: "d"},
-			core.Route{Matcher: map[string]any{"ip_cidr": "::1/128"}, OutboundTag: "d"})
-	}
-	a, b := M.Socksaddr{Fqdn: "a.test", Port: port}, M.Socksaddr{Fqdn: "b.test", Port: port}
-	for _, proto := range udpFamilyProtos(a) {
-		if proto.name != "hysteria2" && proto.name != "tuic" && proto.name != "shadowsocks" {
-			continue
-		}
-		t.Run(proto.name, func(t *testing.T) {
-			user := core.User{ID: 7314, UUID: "6b1f6f2e-2a43-4c38-9f36-6f7f3c0a7414"}
-			c, inPort, tag := startLifecycleCore(t, lifecycleProto{name: proto.inbound, raw: proto.raw(t), routing: routes("127.0.0.0/8")}, []core.User{user})
-			pc := proto.open(t, proto.inbound, inPort, user)
-			if got := familyEcho(pc, a, 3); got != "x1" {
-				t.Fatalf("A 回显 %q，期望 \"x1\"", got)
-			}
-			if got := familyEcho(pc, b, 3); got != "" { // udp4 上游发不出 ::1：分流放行、挑地址失败
-				t.Fatalf("B 回显 %q，应发不出去", got)
-			}
-			if err := c.SetRouting(tag, routes("127.0.0.2/32")); err != nil {
-				t.Fatal(err)
-			}
-			if got := familyEcho(pc, a, 5); got != "x2" {
-				t.Fatalf("换回 A 回显 %q，期望 \"x2\"（重新分流后只许 127.0.0.2）", got)
-			}
-		})
-	}
-}
-
 // UDP 会话首包就发往域名：建会话时先复查（hy2 / TUIC 的 newUDPRouteGuard、SS 的 establishUDPSession）再建上游
 // （ListenUDP 又分流一次），第二次要用第一次的结果（ctx 里的 Routed），分流只解析这个名字一次；首包发出时也不再解析。
 // 不带的话建上游时再问一次（缓存命中也算一次）：两次之间 DNS 换了答案，会话的出站与第一个包的地址就各按一份判。

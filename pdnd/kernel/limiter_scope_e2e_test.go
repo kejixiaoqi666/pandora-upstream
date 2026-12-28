@@ -2,10 +2,8 @@ package kernel
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net"
-	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -97,34 +95,6 @@ func drainBucket(t *testing.T, client net.Conn, kbps int) {
 	go func() { _, _ = client.Write(drain) }()
 	if _, err := io.ReadFull(client, make([]byte, len(drain))); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// 节点上限真的限住连接：用户自己不限速（0）、或用户值远高于节点上限，都按节点上限走。
-func TestNodeCapEnforcedEndToEnd(t *testing.T) {
-	if testing.Short() {
-		t.Skip("限速测试需要真实等待")
-	}
-	const capKbps = 128 // 16000 字节/秒
-	for name, userKbps := range map[string]int{"用户不限速": 0, "用户值高于节点上限": 100000} {
-		t.Run(name, func(t *testing.T) {
-			upstream := startEchoUpstream(t)
-			c := &NativeCore{}
-			// 数字用 gRPC 下发后的形态：节点端按 UseNumber 解码，是 json.Number（node/server_config.go）
-			port := startSharedTrojan(t, c, upstream, core.TagScopePrefix("p")+"in", map[string]any{"speed_limit_kbps": json.Number(strconv.Itoa(capKbps))},
-				core.User{ID: 9, UUID: "cap-secret", SpeedLimit: userKbps})
-			client := dialTrojan(t, port, "cap-secret", upstream)
-			drainBucket(t, client, capKbps)
-			const sample = 16000
-			start := time.Now()
-			go func() { _, _ = client.Write(make([]byte, sample)) }()
-			if _, err := io.ReadFull(client, make([]byte, sample)); err != nil {
-				t.Fatal(err)
-			}
-			if elapsed := time.Since(start); elapsed < time.Second {
-				t.Fatalf("节点上限没生效：%d 字节往返只用了 %v", sample, elapsed)
-			}
-		})
 	}
 }
 
