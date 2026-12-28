@@ -2,7 +2,8 @@ package service
 
 import (
 	"context"
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -39,20 +40,13 @@ func (s *Service) PlanPools(ctx context.Context, planID uuid.UUID) (PlanPools, e
 		bound[id] = true
 	}
 
-	activeCounts := map[uuid.UUID]int64{}
-	deliverableCounts := map[uuid.UUID]int64{}
-	if len(ids) > 0 {
-		nodeCounts, err := s.repo.PoolNodeCounts(ctx, ids)
-		if err != nil {
-			return PlanPools{}, err
-		}
-		for id, c := range nodeCounts {
-			activeCounts[id] = c.Active
-		}
-		deliverableCounts, err = s.repo.DeliverableCountsByPool(ctx, ids)
-		if err != nil {
-			return PlanPools{}, err
-		}
+	nodeCounts, err := s.repo.PoolNodeCounts(ctx, ids)
+	if err != nil {
+		return PlanPools{}, err
+	}
+	deliverableCounts, err := s.repo.DeliverableCountsByPool(ctx, ids)
+	if err != nil {
+		return PlanPools{}, err
 	}
 
 	pools := make([]PlanPoolOption, len(rows))
@@ -60,57 +54,35 @@ func (s *Service) PlanPools(ctx context.Context, planID uuid.UUID) (PlanPools, e
 		pools[i] = PlanPoolOption{
 			ID:               r.ID,
 			Name:             r.Name,
-			ActiveNodes:      activeCounts[r.ID],
+			ActiveNodes:      nodeCounts[r.ID].Active,
 			DeliverableNodes: deliverableCounts[r.ID],
 			Bound:            bound[r.ID],
 		}
 	}
-	return PlanPools{
-		Pools: pools,
-	}, nil
+	return PlanPools{Pools: pools}, nil
 }
 
 // LockAssignablePools 按 id 升序锁住可绑定的权限组（catalog 的 PoolGuard）。
 func (s *Service) LockAssignablePools(ctx context.Context, ids []uuid.UUID) error {
-	unique := poolDedupeSortIDs(ids)
-	if len(unique) == 0 {
+	if len(ids) == 0 {
 		return nil
 	}
+	unique := dedupeUUIDs(ids)
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		return s.lockAssignablePoolsInTx(ctx, unique)
 	})
 }
 
+// lockAssignablePoolsInTx 锁住并核对全部权限组，调用方已将 ids 去重。
 func (s *Service) lockAssignablePoolsInTx(ctx context.Context, ids []uuid.UUID) error {
-	unique := poolDedupeSortIDs(ids)
-	if len(unique) == 0 {
-		return nil
-	}
-	locked, err := s.repo.LockAssignablePools(ctx, unique)
+	locked, err := s.repo.LockAssignablePools(ctx, ids)
 	if err != nil {
 		return err
 	}
-	if len(locked) != len(unique) {
-		return errs.Invalid(map[string]string{"pool_ids": "包含不存在或已停用的权限组"})
+	if len(locked) != len(ids) {
+		return inventoryInvalid("pool_ids", "包含不存在或已停用的权限组")
 	}
 	return nil
-}
-
-func poolDedupeSortIDs(ids []uuid.UUID) []uuid.UUID {
-	if len(ids) == 0 {
-		return nil
-	}
-	sorted := append([]uuid.UUID(nil), ids...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].String() < sorted[j].String() })
-	out := make([]uuid.UUID, 0, len(sorted))
-	var prev uuid.UUID
-	for i, id := range sorted {
-		if i == 0 || id != prev {
-			out = append(out, id)
-			prev = id
-		}
-	}
-	return out
 }
 
 // 发布检查的两种「没有可用池」提示。
@@ -171,18 +143,10 @@ func (s *Service) ServingNodeCounts(ctx context.Context, planIDs []uuid.UUID) (m
 			poolIDSet[id] = struct{}{}
 		}
 	}
-	allPoolIDs := make([]uuid.UUID, 0, len(poolIDSet))
-	for id := range poolIDSet {
-		allPoolIDs = append(allPoolIDs, id)
-	}
-	sort.Slice(allPoolIDs, func(i, j int) bool { return allPoolIDs[i].String() < allPoolIDs[j].String() })
-
-	counts := map[uuid.UUID]int64{}
-	if len(allPoolIDs) > 0 {
-		counts, err = s.repo.DeliverableCountsByPool(ctx, allPoolIDs)
-		if err != nil {
-			return nil, err
-		}
+	allPoolIDs := slices.SortedFunc(maps.Keys(poolIDSet), compareUUID)
+	counts, err := s.repo.DeliverableCountsByPool(ctx, allPoolIDs)
+	if err != nil {
+		return nil, err
 	}
 
 	out := make(map[uuid.UUID]int64, len(planIDs))

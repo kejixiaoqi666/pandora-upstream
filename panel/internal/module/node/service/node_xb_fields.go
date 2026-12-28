@@ -20,35 +20,28 @@ const (
 	NodeTagMaxRunes = 16
 )
 
-// hasControlRune 检查字符串是否包含控制字符或 NUL 字符。
-func hasControlRune(s string) bool {
-	for _, r := range s {
-		if unicode.IsControl(r) || r == 0 {
-			return true
-		}
+// nodeTagProblem 校验去掉首尾空白的标签，合法时返回空串。
+func nodeTagProblem(tag string) string {
+	switch {
+	case tag == "":
+		return "不能为空"
+	case strings.ContainsFunc(tag, unicode.IsControl):
+		return "含有控制字符"
+	case utf8.RuneCountInString(tag) > NodeTagMaxRunes:
+		return fmt.Sprintf("最多 %d 个字", NodeTagMaxRunes)
 	}
-	return false
+	return ""
 }
 
 // NormalizeNodeTags 规范化节点标签列表：逐个 trim、非空校验、无控制字符、≤16 字，不分大小写去重并保留首次出现原样，去重后 ≤10 个。
 // 输入 nil 或空返回 []string{}（非 nil）。
 func NormalizeNodeTags(in []string) ([]string, error) {
-	if len(in) == 0 {
-		return []string{}, nil
-	}
 	out := make([]string, 0, len(in))
 	seen := make(map[string]struct{}, len(in))
 	for i, raw := range in {
-		idx := i + 1
 		tag := strings.TrimSpace(raw)
-		if tag == "" {
-			return nil, inventoryInvalid("tags", fmt.Sprintf("第 %d 个标签不能为空", idx))
-		}
-		if hasControlRune(tag) {
-			return nil, inventoryInvalid("tags", fmt.Sprintf("第 %d 个标签含有控制字符", idx))
-		}
-		if utf8.RuneCountInString(tag) > NodeTagMaxRunes {
-			return nil, inventoryInvalid("tags", fmt.Sprintf("第 %d 个标签最多 16 个字", idx))
+		if problem := nodeTagProblem(tag); problem != "" {
+			return nil, inventoryInvalid("tags", fmt.Sprintf("第 %d 个标签%s", i+1, problem))
 		}
 		lower := strings.ToLower(tag)
 		if _, exists := seen[lower]; !exists {
@@ -60,21 +53,6 @@ func NormalizeNodeTags(in []string) ([]string, error) {
 		return nil, inventoryInvalid("tags", "最多 10 个标签")
 	}
 	return out, nil
-}
-
-// NormalizeNodeTag 单个标签规范化（trim、非空、无控制字符、≤16 rune），给列表筛选用；不合法返回 "", false。
-func NormalizeNodeTag(raw string) (string, bool) {
-	tag := strings.TrimSpace(raw)
-	if tag == "" {
-		return "", false
-	}
-	if hasControlRune(tag) {
-		return "", false
-	}
-	if utf8.RuneCountInString(tag) > NodeTagMaxRunes {
-		return "", false
-	}
-	return tag, true
 }
 
 // encodeNodeTags 把标签切片编码为 JSON 数组文本，nil 或空返回 "[]"。
@@ -97,9 +75,6 @@ func decodeNodeTags(text string) []string {
 	}
 	var out []string
 	if err := json.Unmarshal([]byte(text), &out); err != nil {
-		return []string{}
-	}
-	if out == nil {
 		return []string{}
 	}
 	return out
@@ -129,9 +104,6 @@ func nodeCheckResetDay(day *int) error {
 
 // rateScheduleInputs 把 RateRange 切片转为 RateRangeInput 形式输出，nil 返回 []RateRangeInput{}（非 nil）。
 func rateScheduleInputs(rs []RateRange) []RateRangeInput {
-	if len(rs) == 0 {
-		return []RateRangeInput{}
-	}
 	out := make([]RateRangeInput, len(rs))
 	for i, r := range rs {
 		out[i] = RateRangeInput{
@@ -146,7 +118,7 @@ func rateScheduleInputs(rs []RateRange) []RateRangeInput {
 // decodeRateScheduleInputs 从 JSON 文本解码时段倍率并转为 RateRangeInput 切片；出错返回 []RateRangeInput{}。
 func decodeRateScheduleInputs(text string) []RateRangeInput {
 	rs, err := decodeRateSchedule(text)
-	if err != nil || len(rs) == 0 {
+	if err != nil {
 		return []RateRangeInput{}
 	}
 	return rateScheduleInputs(rs)

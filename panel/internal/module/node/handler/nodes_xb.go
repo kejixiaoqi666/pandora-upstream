@@ -3,13 +3,10 @@ package handler
 // 节点流量重置、批量修改、ECH 的后台接口。
 
 import (
-	"strings"
-
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/aegispanel/aegis/internal/module/node/service"
-	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 )
 
@@ -37,14 +34,10 @@ func (h *Handler) batchEditNodes(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	items := make([]service.NodeVersionRef, 0, len(req.Items))
-	for _, it := range req.Items {
-		id, err := uuid.Parse(strings.TrimSpace(it.ID))
-		if err != nil {
-			httpx.Fail(c, errs.Invalid(map[string]string{"items": "节点 ID 格式不正确"}))
-			return
-		}
-		items = append(items, service.NodeVersionRef{ID: id, RowVersion: it.RowVersion})
+	items, err := nodeParseVersionRefs(req.Items)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
 	}
 	set := nodeBatchFieldsToService(req.Set)
 	if req.Set.PoolIDs != nil {

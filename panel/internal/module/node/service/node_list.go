@@ -49,13 +49,8 @@ func (s *Service) QueryNodes(ctx context.Context, q NodeQuery) ([]NodeRow, int64
 		q.IncludeRetired = true
 	}
 	q.Tag = strings.TrimSpace(q.Tag)
-	var tagFilter string
-	if q.Tag != "" {
-		tag, ok := NormalizeNodeTag(q.Tag)
-		if !ok {
-			return nil, 0, errs.Invalid(map[string]string{"tag": "标签最多 16 个字、不能含控制字符"})
-		}
-		tagFilter = tag
+	if q.Tag != "" && nodeTagProblem(q.Tag) != "" {
+		return nil, 0, errs.Invalid(map[string]string{"tag": "标签最多 16 个字、不能含控制字符"})
 	}
 	if s.catalog == nil || s.inUse == nil {
 		return nil, 0, errPoolPortMissing
@@ -68,7 +63,7 @@ func (s *Service) QueryNodes(ctx context.Context, q NodeQuery) ([]NodeRow, int64
 		CertIPDeadline:     now.Add(CertExpiringIP),
 		CertDomainDeadline: now.Add(CertExpiringDomain),
 		Search:             q.Search,
-		Tag:                tagFilter,
+		Tag:                q.Tag,
 		ID:                 q.ID,
 		Limit:              q.Limit,
 		Offset:             q.Offset,
@@ -94,12 +89,7 @@ func (s *Service) QueryNodes(ctx context.Context, q NodeQuery) ([]NodeRow, int64
 
 // dedupeUUIDs 返回排序去重后的副本。
 func dedupeUUIDs(ids []uuid.UUID) []uuid.UUID {
-	if len(ids) == 0 {
-		return ids
-	}
-	ids = slices.Clone(ids)
-	slices.SortFunc(ids, compareUUID)
-	return slices.Compact(ids)
+	return uniqueUUIDs(slices.Clone(ids))
 }
 
 // nodeListExtrasFor 对一页节点做固定条数的批量读，不逐行查。
@@ -114,8 +104,8 @@ func (s *Service) nodeListExtrasFor(ctx context.Context, rows []repo.NodeListRow
 			poolIDs = append(poolIDs, p.ID)
 		}
 	}
-	serverIDs = dedupeUUIDs(serverIDs)
-	poolIDs = dedupeUUIDs(poolIDs)
+	serverIDs = uniqueUUIDs(serverIDs)
+	poolIDs = uniqueUUIDs(poolIDs)
 
 	live, err := s.NodeLiveStats(ctx, nodeIDs)
 	if err != nil {

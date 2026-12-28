@@ -17,9 +17,6 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 )
 
-// nodeStatusBatchMax 是一次批量改状态最多的节点数。
-const nodeStatusBatchMax = 100
-
 // nodeNoPoolWarning、nodePoolUnboundWarning 是上线成功但不服务任何人的提示（前端 activationHint 按原文配下一步）。
 const (
 	nodeNoPoolWarning      = "未划入权限组，不服务任何用户"
@@ -37,16 +34,9 @@ const nodeUnboundActivateMsg = "节点还没有绑定服务器，先在节点详
 
 // BatchNodeStatus 批量改服务状态：先全部核对、再写；整批有一条不合法就整批失败。转 active 时要求所在服务器有有效接入身份。
 func (s *Service) BatchNodeStatus(ctx context.Context, in NodeStatusBatch) error {
-	ids := make([]uuid.UUID, len(in.Items))
-	versions := make([]int64, len(in.Items))
-	want := make(map[uuid.UUID]int64, len(in.Items))
-	for i, it := range in.Items {
-		ids[i], versions[i] = it.ID, it.RowVersion
-		want[it.ID] = it.RowVersion
-	}
-	sorted, ok := nodeSortedIDs(ids, versions, nodeStatusBatchMax)
-	if !ok {
-		return inventoryInvalid("items", "必须包含 1 到 100 个节点，ID 不重复且带 row_version")
+	sorted, want, err := nodeBatchRefs(in.Items, NodeBatchEditMax)
+	if err != nil {
+		return err
 	}
 	to := in.ServingStatus
 	if !ValidNodeServingStatus(to) {
@@ -57,15 +47,11 @@ func (s *Service) BatchNodeStatus(ctx context.Context, in NodeStatusBatch) error
 		return err
 	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
-		rows, err := s.repo.NodesByIDsForUpdate(ctx, sorted)
+		rows, err := s.lockBatchNodes(ctx, sorted)
 		if err != nil {
 			return err
 		}
-		if len(rows) != len(sorted) {
-			return errs.New(errs.NotFound)
-		}
-		serverReady := map[uuid.UUID]bool{}
-		enrolled := map[uuid.UUID]bool{}
+		checkedServers := map[uuid.UUID]bool{}
 		for _, n := range rows {
 			if n.RowVersion != want[n.ID] {
 				return nodeVersionConflict(n.RowVersion)
@@ -81,42 +67,37 @@ func (s *Service) BatchNodeStatus(ctx context.Context, in NodeStatusBatch) error
 				return &errs.Error{Code: errs.Conflict, Message: nodeUnboundActivateMsg,
 					Fields: map[string]string{"server_id": nodeUnboundActivateMsg, "id": n.ID.String()}}
 			}
-			if !s.protoSupported(*n.ServerID, nodeStr(n.NodeType), []byte(n.ProtocolConfig)) {
+			serverID := *n.ServerID
+			if !s.protoSupported(serverID, nodeStr(n.NodeType), []byte(n.ProtocolConfig)) {
 				return &errs.Error{Code: errs.Conflict, Message: nodeProtoUnsupportedMsg,
 					Fields: map[string]string{"node_type": nodeProtoUnsupportedMsg, "id": n.ID.String()}}
 			}
-			ready := false
-			if nodeProtocolReady(n) && n.ServerID != nil {
-				r, seen := serverReady[*n.ServerID]
-				if !seen {
-					srv, found, err := s.repo.ServerByID(ctx, *n.ServerID, false)
-					if err != nil {
-						return err
-					}
-					r = found && srv.Status == ServerReady
-					serverReady[*n.ServerID] = r
+			// 协议逐个节点查；同一台服务器的就绪状态和接入身份只查一次。
+			ready := nodeProtocolReady(n)
+			if ready {
+				if checkedServers[serverID] {
+					continue
 				}
-				ready = r
+				srv, found, err := s.repo.ServerByID(ctx, serverID, false)
+				if err != nil {
+					return err
+				}
+				ready = found && srv.Status == ServerReady
 			}
 			if !ready {
 				return &errs.Error{Code: errs.Conflict,
 					Message: "节点协议未配好或所在服务器未就绪，不能启用；新服务器上的节点请用「上线」",
 					Fields:  map[string]string{"id": n.ID.String()}}
 			}
-			if n.ServerID != nil {
-				e, seen := enrolled[*n.ServerID]
-				if !seen {
-					e, err = s.repo.HasActiveIdentity(ctx, *n.ServerID, s.identityNow())
-					if err != nil {
-						return err
-					}
-					enrolled[*n.ServerID] = e
-				}
-				if !e {
-					return &errs.Error{Code: errs.Conflict, Message: serverNotEnrolledMsg,
-						Fields: map[string]string{"server_id": serverNotEnrolledMsg, "id": n.ID.String()}}
-				}
+			enrolled, err := s.repo.HasActiveIdentity(ctx, serverID, s.identityNow())
+			if err != nil {
+				return err
 			}
+			if !enrolled {
+				return &errs.Error{Code: errs.Conflict, Message: serverNotEnrolledMsg,
+					Fields: map[string]string{"server_id": serverNotEnrolledMsg, "id": n.ID.String()}}
+			}
+			checkedServers[serverID] = true
 		}
 		for _, n := range rows {
 			ok, err := s.repo.SetNodeServing(ctx, n.ID, n.ServingStatus, n.RowVersion, to)

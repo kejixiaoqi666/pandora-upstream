@@ -249,23 +249,31 @@ func (h *Handler) reorderNodes(c *gin.Context) {
 	httpx.OK(c, nodeOKUpdatedResponse{OK: true, Updated: len(items)})
 }
 
+func nodeParseVersionRefs(raw []nodeVersionRefRequest) ([]service.NodeVersionRef, error) {
+	items := make([]service.NodeVersionRef, len(raw))
+	for i, it := range raw {
+		id, err := uuid.Parse(strings.TrimSpace(it.ID))
+		if err != nil {
+			return nil, errs.Invalid(map[string]string{"items": "节点 ID 格式不正确"})
+		}
+		items[i] = service.NodeVersionRef{ID: id, RowVersion: it.RowVersion}
+	}
+	return items, nil
+}
+
 func (h *Handler) batchNodeStatus(c *gin.Context) {
 	var req nodeStatusBatchRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	items := make([]service.NodeVersionRef, 0, len(req.Items))
-	for _, it := range req.Items {
-		id, err := uuid.Parse(strings.TrimSpace(it.ID))
-		if err != nil {
-			httpx.Fail(c, errs.Invalid(map[string]string{"items": "节点 ID 格式不正确"}))
-			return
-		}
-		items = append(items, service.NodeVersionRef{ID: id, RowVersion: it.RowVersion})
+	items, err := nodeParseVersionRefs(req.Items)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
 	}
 	status := strings.TrimSpace(req.ServingStatus)
-	err := h.svc.BatchNodeStatus(c.Request.Context(), service.NodeStatusBatch{
+	err = h.svc.BatchNodeStatus(c.Request.Context(), service.NodeStatusBatch{
 		Items: items, ServingStatus: status, Reason: req.Reason,
 	})
 	if err != nil {

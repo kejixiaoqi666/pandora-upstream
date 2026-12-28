@@ -52,12 +52,9 @@ func ParseRateSchedule(in []RateRangeInput) ([]RateRange, error) {
 	out := make([]RateRange, 0, len(in))
 	for i, seg := range in {
 		idx := i + 1
-		startMin, err := parseScheduleStart(seg.Start)
-		if err != nil {
-			return nil, inventoryInvalid("traffic_rate_schedule", fmt.Sprintf("第 %d 段：时间要写成 HH:MM（如 08:00），结束可写 24:00", idx))
-		}
-		endMin, err := parseScheduleEnd(seg.End)
-		if err != nil {
+		startMin, startOK := parseHHMMStrict(seg.Start)
+		endMin, endOK := parseHHMMStrict(seg.End)
+		if !startOK || !endOK || startMin == 1440 || endMin == 0 {
 			return nil, inventoryInvalid("traffic_rate_schedule", fmt.Sprintf("第 %d 段：时间要写成 HH:MM（如 08:00），结束可写 24:00", idx))
 		}
 		if startMin >= endMin {
@@ -119,13 +116,8 @@ func decodeRateSchedule(text string) ([]RateRange, error) {
 }
 
 // formatHHMM 把分钟数转成 HH:MM；1440 为 "24:00"。
-func formatHHMM(min int) string {
-	if min == 1440 {
-		return "24:00"
-	}
-	h := min / 60
-	m := min % 60
-	return fmt.Sprintf("%02d:%02d", h, m)
+func formatHHMM(minutes int) string {
+	return fmt.Sprintf("%02d:%02d", minutes/60, minutes%60)
 }
 
 // effectiveRate 按入账时刻 at 在站点时区 loc 下的分钟数取命中段的倍率；未命中返回 base。loc 为 nil 时按 UTC。
@@ -154,42 +146,21 @@ func trafficPeriodStart(resetDay int, now time.Time, loc *time.Location) time.Ti
 	}
 	nowLocal := now.In(loc)
 	y, mo, _ := nowLocal.Date()
-	day := minInt(resetDay, daysInMonth(y, mo))
+	day := min(resetDay, daysInMonth(y, mo))
 	start := time.Date(y, mo, day, 0, 0, 0, 0, loc)
 	if start.After(nowLocal) {
 		y, mo = prevMonth(y, mo)
-		day = minInt(resetDay, daysInMonth(y, mo))
+		day = min(resetDay, daysInMonth(y, mo))
 		start = time.Date(y, mo, day, 0, 0, 0, 0, loc)
 	}
 	return start
 }
 
-func parseScheduleStart(s string) (int, error) {
-	min, ok := parseHHMMStrict(s)
-	if !ok {
-		return 0, fmt.Errorf("invalid")
-	}
-	if min < 0 || min > 23*60+59 {
-		return 0, fmt.Errorf("invalid")
-	}
-	return min, nil
-}
-
-func parseScheduleEnd(s string) (int, error) {
-	if s == "24:00" {
-		return 1440, nil
-	}
-	min, ok := parseHHMMStrict(s)
-	if !ok {
-		return 0, fmt.Errorf("invalid")
-	}
-	if min < 1 || min > 23*60+59 {
-		return 0, fmt.Errorf("invalid")
-	}
-	return min, nil
-}
-
+// parseHHMMStrict 只接受 00:00 到 24:00，起止边界由 ParseRateSchedule 区分。
 func parseHHMMStrict(s string) (int, bool) {
+	if s == "24:00" {
+		return 1440, true
+	}
 	if len(s) != 5 || s[2] != ':' {
 		return 0, false
 	}
@@ -200,7 +171,7 @@ func parseHHMMStrict(s string) (int, bool) {
 	}
 	h := int(s[0]-'0')*10 + int(s[1]-'0')
 	m := int(s[3]-'0')*10 + int(s[4]-'0')
-	if h < 0 || h > 23 || m < 0 || m > 59 {
+	if h > 23 || m > 59 {
 		return 0, false
 	}
 	return h*60 + m, true
@@ -215,11 +186,4 @@ func prevMonth(year int, month time.Month) (int, time.Month) {
 		return year - 1, time.December
 	}
 	return year, month - 1
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

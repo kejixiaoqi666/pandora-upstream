@@ -230,11 +230,16 @@ func (s *Service) createNode(ctx context.Context, in NodeInput, auditExtra map[s
 	return s.nodeWithWarnings(ctx, id, warnings)
 }
 
-// nodePatchPrecheck 在开事务前校验 PATCH 里给了的简单字段。
-func nodePatchPrecheck(in *NodePatch) error {
-	if in.RowVersion <= 0 {
-		return inventoryInvalid("row_version", nodeRowVersionHint)
-	}
+// preparedNodePatch 保留原字段是否给出（如空白显示名表示清空），整批共用规整后的值。
+type preparedNodePatch struct {
+	NodePatch
+	display      *string
+	tagsJSON     string
+	scheduleJSON string
+}
+
+// nodePatchPrecheck 在开事务前校验和规整 PATCH 字段；单个和批量入口各自核对版本号。
+func nodePatchPrecheck(in *preparedNodePatch) error {
 	if in.Name != nil {
 		name, err := nodeValidateName(*in.Name)
 		if err != nil {
@@ -243,14 +248,18 @@ func nodePatchPrecheck(in *NodePatch) error {
 		in.Name = &name
 	}
 	if in.DisplayName != nil {
-		if _, err := nodeValidateDisplay(*in.DisplayName); err != nil {
+		display, err := nodeValidateDisplay(*in.DisplayName)
+		if err != nil {
 			return err
 		}
+		in.display = display
 	}
 	if in.CountryCode.Set && in.CountryCode.Value != nil {
-		if _, err := nodeNormalizeCountry(*in.CountryCode.Value); err != nil {
+		country, err := nodeNormalizeCountry(*in.CountryCode.Value)
+		if err != nil {
 			return err
 		}
+		in.CountryCode.Value = country
 	}
 	if in.TrafficRate != nil {
 		if err := nodeCheckRate(*in.TrafficRate); err != nil {
@@ -262,7 +271,7 @@ func nodePatchPrecheck(in *NodePatch) error {
 		if err != nil {
 			return err
 		}
-		in.Tags = &tags
+		in.tagsJSON = encodeNodeTags(tags)
 	}
 	if in.TrafficLimitBytes.Set {
 		if err := nodeCheckTrafficLimit(in.TrafficLimitBytes.Value); err != nil {
@@ -280,34 +289,25 @@ func nodePatchPrecheck(in *NodePatch) error {
 		}
 	}
 	if in.TrafficRateSchedule != nil {
-		// 预检里解析并写回按开始时刻排好序的输入；事务里 patchNodeTx 会再 Parse 一次落库。
 		sched, err := ParseRateSchedule(*in.TrafficRateSchedule)
 		if err != nil {
 			return err
 		}
-		*in.TrafficRateSchedule = rateScheduleInputs(sched)
+		in.scheduleJSON = encodeRateSchedule(sched)
 	}
-	if in.ServerPort != nil {
-		if *in.ServerPort < 1 || *in.ServerPort > 65535 {
-			return inventoryInvalid("server_port", "端口必须在 1 到 65535 之间")
-		}
+	if in.ServerPort != nil && (*in.ServerPort < 1 || *in.ServerPort > 65535) {
+		return inventoryInvalid("server_port", "端口必须在 1 到 65535 之间")
 	}
 	return nil
 }
 
 // patchNodeTx 在已有事务里改节点规格；调用方须先 nodePatchPrecheck 并自行 s.tx.Do 开事务。
 // 超限标记按锁住的行重算：上限调高或清空即解除，调低到已用以下即标超限（与库里 CHECK 一致）。
-func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) ([]string, error) {
+func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in preparedNodePatch) ([]string, error) {
 	var warnings []string
-	before, found, err := s.repo.NodeByID(ctx, id, true)
+	before, err := s.nodeLockForWrite(ctx, id, in.RowVersion)
 	if err != nil {
 		return nil, err
-	}
-	if !found {
-		return nil, errs.New(errs.NotFound)
-	}
-	if before.RowVersion != in.RowVersion {
-		return nil, nodeVersionConflict(before.RowVersion)
 	}
 	if before.ServingStatus == NodeRetired {
 		return nil, inventoryConflict("节点已退役，不能修改")
@@ -318,13 +318,10 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 		next.Name = *in.Name
 	}
 	if in.DisplayName != nil {
-		next.DisplayName, _ = nodeValidateDisplay(*in.DisplayName)
+		next.DisplayName = in.display
 	}
 	if in.CountryCode.Set {
-		next.CountryCode = nil
-		if in.CountryCode.Value != nil {
-			next.CountryCode, _ = nodeNormalizeCountry(*in.CountryCode.Value)
-		}
+		next.CountryCode = in.CountryCode.Value
 	}
 	if in.TrafficRate != nil {
 		next.TrafficRate = *in.TrafficRate
@@ -337,7 +334,7 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 	}
 
 	if in.Tags != nil {
-		next.Tags = encodeNodeTags(*in.Tags)
+		next.Tags = in.tagsJSON
 	}
 	if in.TrafficLimitBytes.Set {
 		next.TrafficLimitBytes = in.TrafficLimitBytes.Value
@@ -360,16 +357,12 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 		next.SpeedLimitKbps = in.SpeedLimitKbps.Value
 	}
 	if in.TrafficRateSchedule != nil {
-		sched, err := ParseRateSchedule(*in.TrafficRateSchedule)
-		if err != nil {
-			return nil, err
-		}
-		next.TrafficRateSchedule = encodeRateSchedule(sched)
+		next.TrafficRateSchedule = in.scheduleJSON
 	}
 
 	// 池
 	poolChanged := false
-	nextPools := nodePoolIDs(before.PoolIDs)
+	nextPools := before.PoolIDs
 	if in.PoolIDs != nil {
 		if len(*in.PoolIDs) == 0 && before.ServingStatus == NodeActive {
 			return nil, inventoryInvalid("pool_ids", "在役节点必须属于至少一个权限组；不选则不服务任何用户，先停用节点再移出")
@@ -378,7 +371,7 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 		if err != nil {
 			return nil, err
 		}
-		poolChanged = !nodeSamePools(before.PoolIDs, pools)
+		poolChanged = !slices.Equal(before.PoolIDs, pools)
 		nextPools = pools
 	}
 
@@ -496,12 +489,8 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 			return warnings, err
 		}
 	}
-	poolIDs := make([]string, len(nextPools))
-	for i, p := range nextPools {
-		poolIDs[i] = p.String()
-	}
 	if err := s.nodeAudit(ctx, "node.update", id, map[string]any{
-		"before_row_version": in.RowVersion, "name": next.Name, "pool_ids": poolIDs,
+		"before_row_version": in.RowVersion, "name": next.Name, "pool_ids": uuidStrings(nextPools),
 		"schema_version": next.ProtocolSchemaVersion, "country_code": nodeStr(next.CountryCode),
 		"allow_standalone_sale": next.AllowStandaloneSale,
 		"relay_only":            next.RelayOnly,
@@ -532,12 +521,16 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 // PatchNode 改一个未退役的节点：给了的字段才改；协议配置给了就整体替换（同类型时补回被抹掉的密钥）。
 // 只有协议内容真变了才推进配置纪元，换池推进名单纪元；超限状态变化时配置与名单纪元都推。
 func (s *Service) PatchNode(ctx context.Context, id uuid.UUID, in NodePatch) (AdminNode, error) {
-	if err := nodePatchPrecheck(&in); err != nil {
+	if in.RowVersion <= 0 {
+		return AdminNode{}, inventoryInvalid("row_version", nodeRowVersionHint)
+	}
+	patch := preparedNodePatch{NodePatch: in}
+	if err := nodePatchPrecheck(&patch); err != nil {
 		return AdminNode{}, err
 	}
 	var warnings []string
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
-		w, err := s.patchNodeTx(ctx, id, in)
+		w, err := s.patchNodeTx(ctx, id, patch)
 		warnings = w
 		return err
 	})

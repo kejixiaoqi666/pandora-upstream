@@ -5,7 +5,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/google/uuid"
@@ -22,16 +21,9 @@ const NodeBatchEditMax = 100
 // 给了 ServingStatus 先走 BatchNodeStatus（同一事务，同一套状态机与上线前提）→ 再逐个节点用当前版本调 patchNodeTx（与单个 PATCH 同一套校验、审计与纪元）。
 // 出错时错误里带是哪个节点（Fields["node_id"]）与哪个字段（原错误的 Fields 原样保留）。最后写一条 node.batch_update 审计。
 func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, error) {
-	ids := make([]uuid.UUID, len(in.Items))
-	versions := make([]int64, len(in.Items))
-	want := make(map[uuid.UUID]int64, len(in.Items))
-	for i, it := range in.Items {
-		ids[i], versions[i] = it.ID, it.RowVersion
-		want[it.ID] = it.RowVersion
-	}
-	sorted, ok := nodeSortedIDs(ids, versions, NodeBatchEditMax)
-	if !ok {
-		return 0, inventoryInvalid("items", fmt.Sprintf("必须包含 1 到 %d 个节点，ID 不重复且带 row_version", NodeBatchEditMax))
+	sorted, want, err := nodeBatchRefs(in.Items, NodeBatchEditMax)
+	if err != nil {
+		return 0, err
 	}
 
 	reason, err := nodeValidateReason(in.Reason)
@@ -56,15 +48,14 @@ func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, er
 		return 0, inventoryInvalid("serving_status", "不支持的状态")
 	}
 
-	tmpl := NodePatch{
-		RowVersion:          1,
+	tmpl := preparedNodePatch{NodePatch: NodePatch{
 		PoolIDs:             in.Set.PoolIDs,
 		TrafficRate:         in.Set.TrafficRate,
 		Tags:                in.Set.Tags,
 		TrafficLimitBytes:   in.Set.TrafficLimitBytes,
 		TrafficResetDay:     in.Set.TrafficResetDay,
 		TrafficRateSchedule: in.Set.TrafficRateSchedule,
-	}
+	}}
 	if hasPatch {
 		if err := nodePatchPrecheck(&tmpl); err != nil {
 			return 0, err
@@ -81,7 +72,7 @@ func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, er
 	if in.Set.Tags != nil {
 		fields = append(fields, "tags")
 	}
-	if in.Set.ServingStatus != "" {
+	if hasServingStatus {
 		fields = append(fields, "serving_status")
 	}
 	if in.Set.TrafficLimitBytes.Set {
@@ -103,14 +94,10 @@ func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, er
 	}
 
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
-		rows, err := s.repo.NodesByIDsForUpdate(ctx, sorted)
+		rows, err := s.lockBatchNodes(ctx, sorted)
 		if err != nil {
 			return err
 		}
-		if len(rows) != len(sorted) {
-			return errs.New(errs.NotFound)
-		}
-
 		for _, row := range rows {
 			if row.RowVersion != want[row.ID] {
 				return batchNodeErr(row.ID, row.Name, nodeVersionConflict(row.RowVersion))
@@ -128,14 +115,14 @@ func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, er
 		}
 
 		if hasPatch {
-			currentRows, err := s.repo.NodesByIDsForUpdate(ctx, sorted)
-			if err != nil {
-				return err
+			// 只有改过状态才需要重读锁住的行，取新版本号。
+			if hasServingStatus {
+				rows, err = s.lockBatchNodes(ctx, sorted)
+				if err != nil {
+					return err
+				}
 			}
-			if len(currentRows) != len(sorted) {
-				return errs.New(errs.NotFound)
-			}
-			for _, row := range currentRows {
+			for _, row := range rows {
 				p := tmpl
 				p.RowVersion = row.RowVersion
 				if _, err := s.patchNodeTx(ctx, row.ID, p); err != nil {
@@ -150,17 +137,12 @@ func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, er
 			}
 		}
 
-		idsStr := make([]string, len(sorted))
-		for i, id := range sorted {
-			idsStr[i] = id.String()
-		}
-
 		return s.audit.Write(ctx, auditsvc.Event{
 			Action:       "node.batch_update",
 			ResourceType: "node_set",
 			Data: map[string]any{
 				"count":    len(rows),
-				"node_ids": idsStr,
+				"node_ids": uuidStrings(sorted),
 				"fields":   fields,
 				"reason":   reason,
 			},
@@ -209,14 +191,14 @@ func (s *Service) batchNodeRouteGroups(ctx context.Context, ids, add, remove []u
 		return err
 	}
 	for _, row := range rows {
-		before := normalizeIDs(was[row.ID])
+		before := uniqueUUIDs(was[row.ID])
 		next := make([]uuid.UUID, 0, len(before)+len(add))
-		for _, g := range append(slices.Clone(before), add...) {
+		for _, g := range before {
 			if !slices.Contains(remove, g) {
 				next = append(next, g)
 			}
 		}
-		next = normalizeIDs(next)
+		next = uniqueUUIDs(append(next, add...))
 		if slices.Equal(before, next) {
 			continue
 		}

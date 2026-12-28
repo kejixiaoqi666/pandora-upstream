@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net"
 	"reflect"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -210,27 +209,15 @@ func (s *Service) nodeLockPools(ctx context.Context, poolIDs []uuid.UUID) ([]uui
 	if len(ids) > nodeMaxPools {
 		return nil, inventoryInvalid("pool_ids", fmt.Sprintf("一个节点最多属于 %d 个权限组", nodeMaxPools))
 	}
-	locked, err := s.repo.LockAssignablePools(ctx, ids)
-	if err != nil {
+	if err := s.lockAssignablePoolsInTx(ctx, ids); err != nil {
 		return nil, err
-	}
-	if len(locked) != len(ids) {
-		return nil, inventoryInvalid("pool_ids", "包含不存在或已停用的权限组")
 	}
 	return ids, nil
 }
 
-// nodeSamePools 报告两组权限组 id 是否相同（都按 id 升序、已去重）。
-func nodeSamePools(a, b []uuid.UUID) bool {
-	return slices.Equal(a, b)
-}
-
 // nodePoolIDs 把读出的归属转成永不为 nil 的切片。
 func nodePoolIDs(l []uuid.UUID) []uuid.UUID {
-	if len(l) == 0 {
-		return []uuid.UUID{}
-	}
-	return slices.Clone(l)
+	return append([]uuid.UUID{}, l...)
 }
 
 // nodeOpt 把空串转成 nil。

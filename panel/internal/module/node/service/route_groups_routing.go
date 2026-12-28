@@ -3,7 +3,6 @@ package service
 
 import (
 	"context"
-	"sort"
 	"strings"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
@@ -22,20 +21,7 @@ type GroupRouting struct {
 
 // normalizeIDs 去重、按 compareUUID 排序，永远非 nil。
 func normalizeIDs(ids []uuid.UUID) []uuid.UUID {
-	if len(ids) == 0 {
-		return []uuid.UUID{}
-	}
-	seen := make(map[uuid.UUID]bool, len(ids))
-	out := make([]uuid.UUID, 0, len(ids))
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		out = append(out, id)
-	}
-	sort.Slice(out, func(i, j int) bool { return compareUUID(out[i], out[j]) < 0 })
-	return out
+	return uniqueUUIDs(append([]uuid.UUID{}, ids...))
 }
 
 // symmetricDiff 返回只在 a 或只在 b 里的 id（两边都已排序去重）。
@@ -56,13 +42,8 @@ func symmetricDiff(a, b []uuid.UUID) []uuid.UUID {
 			j++
 		}
 	}
-	for ; i < len(a); i++ {
-		out = append(out, a[i])
-	}
-	for ; j < len(b); j++ {
-		out = append(out, b[j])
-	}
-	return out
+	out = append(out, a[i:]...)
+	return append(out, b[j:]...)
 }
 
 func uuidStrings(ids []uuid.UUID) []string {
@@ -73,6 +54,7 @@ func uuidStrings(ids []uuid.UUID) []string {
 	return out
 }
 
+// missingIDs 按 want 的顺序返回缺失的 id。
 func missingIDs(want, have []uuid.UUID) []uuid.UUID {
 	haveSet := make(map[uuid.UUID]bool, len(have))
 	for _, id := range have {
@@ -84,7 +66,6 @@ func missingIDs(want, have []uuid.UUID) []uuid.UUID {
 			missing = append(missing, id)
 		}
 	}
-	sort.Slice(missing, func(i, j int) bool { return compareUUID(missing[i], missing[j]) < 0 })
 	return missing
 }
 
@@ -194,15 +175,9 @@ func (s *Service) SetNodeRouteGroups(ctx context.Context, nodeID uuid.UUID, rowV
 		if err := s.repo.LockRoutingWrites(ctx); err != nil {
 			return err
 		}
-		n, found, err := s.repo.NodeByID(ctx, nodeID, true)
+		n, err := s.nodeLockForWrite(ctx, nodeID, rowVersion)
 		if err != nil {
 			return err
-		}
-		if !found {
-			return errs.New(errs.NotFound)
-		}
-		if n.RowVersion != rowVersion {
-			return nodeVersionConflict(n.RowVersion)
 		}
 		existing, err := s.repo.ExistingRouteGroupIDs(ctx, groupIDs)
 		if err != nil {
@@ -221,7 +196,7 @@ func (s *Service) SetNodeRouteGroups(ctx context.Context, nodeID uuid.UUID, rowV
 		for _, row := range rows {
 			was = append(was, row.GroupID)
 		}
-		was = normalizeIDs(was)
+		was = uniqueUUIDs(was)
 		changed := symmetricDiff(was, groupIDs)
 		if err := s.repo.LockRouteGroups(ctx, changed); err != nil {
 			return err

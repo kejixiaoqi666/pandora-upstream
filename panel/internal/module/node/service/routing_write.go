@@ -316,15 +316,9 @@ func (s *Service) SetNodeRouting(ctx context.Context, nodeID uuid.UUID, rowVersi
 		if err := s.repo.LockRoutingWrites(ctx); err != nil {
 			return err
 		}
-		n, found, err := s.repo.NodeByID(ctx, nodeID, true)
+		n, err := s.nodeLockForWrite(ctx, nodeID, rowVersion)
 		if err != nil {
 			return err
-		}
-		if !found {
-			return errs.New(errs.NotFound)
-		}
-		if n.RowVersion != rowVersion {
-			return nodeVersionConflict(n.RowVersion)
 		}
 		visible, err := visibleTagMap(ctx, s, &nodeID)
 		if err != nil {

@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -103,9 +103,6 @@ func (s *Service) ListPools(ctx context.Context) ([]Pool, error) {
 }
 
 func poolMembersFromRows(rows []repo.PoolMemberRow) []PoolMember {
-	if len(rows) == 0 {
-		return []PoolMember{}
-	}
 	out := make([]PoolMember, len(rows))
 	for i, m := range rows {
 		out[i] = PoolMember{ID: m.ID, Name: m.Name, NodeNo: m.NodeNo}
@@ -114,18 +111,15 @@ func poolMembersFromRows(rows []repo.PoolMemberRow) []PoolMember {
 }
 
 func poolUserGroupsFromIDs(ids []uuid.UUID, nameByID map[uuid.UUID]string) []PoolUserGroup {
-	if len(ids) == 0 {
-		return []PoolUserGroup{}
-	}
 	out := make([]PoolUserGroup, len(ids))
 	for i, id := range ids {
 		out[i] = PoolUserGroup{ID: id, Name: nameByID[id]}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Name != out[j].Name {
-			return out[i].Name < out[j].Name
+	slices.SortFunc(out, func(a, b PoolUserGroup) int {
+		if a.Name != b.Name {
+			return strings.Compare(a.Name, b.Name)
 		}
-		return out[i].ID.String() < out[j].ID.String()
+		return compareUUID(a.ID, b.ID)
 	})
 	return out
 }
@@ -170,8 +164,7 @@ func (s *Service) CreatePool(ctx context.Context, in PoolCreate) (uuid.UUID, err
 			return err
 		}
 		if in.UserGroupIDs != nil {
-			_, err := s.replacePoolGroupsTx(ctx, newID, *in.UserGroupIDs)
-			return err
+			return s.replacePoolGroupsTx(ctx, newID, *in.UserGroupIDs)
 		}
 		return nil
 	})
@@ -213,14 +206,14 @@ func poolCodeFromName(name string) string {
 }
 
 // replacePoolGroupsTx 在调用方事务里替换池的仅限用户组名单；无变化时不写库。
-func (s *Service) replacePoolGroupsTx(ctx context.Context, poolID uuid.UUID, ids []uuid.UUID) (bool, error) {
+func (s *Service) replacePoolGroupsTx(ctx context.Context, poolID uuid.UUID, ids []uuid.UUID) error {
 	if len(ids) > 0 {
 		if s.groups == nil {
-			return false, errPoolPortMissing
+			return errPoolPortMissing
 		}
 		groups, err := s.groups.ListGroups(ctx)
 		if err != nil {
-			return false, err
+			return err
 		}
 		known := make(map[uuid.UUID]struct{}, len(groups))
 		for _, g := range groups {
@@ -228,69 +221,36 @@ func (s *Service) replacePoolGroupsTx(ctx context.Context, poolID uuid.UUID, ids
 		}
 		for _, id := range ids {
 			if _, ok := known[id]; !ok {
-				return false, errs.Invalid(map[string]string{
-					"allowed_user_group_ids": "包含不存在的用户组",
-				})
+				return inventoryInvalid("allowed_user_group_ids", "包含不存在的用户组")
 			}
 		}
 	}
 
 	beforeMap, err := s.repo.PoolUserGroupIDs(ctx, []uuid.UUID{poolID})
 	if err != nil {
-		return false, err
+		return err
 	}
-	before := beforeMap[poolID]
-	sortedAfter := append([]uuid.UUID(nil), ids...)
-	sort.Slice(sortedAfter, func(i, j int) bool {
-		return sortedAfter[i].String() < sortedAfter[j].String()
-	})
-	sortedBefore := append([]uuid.UUID(nil), before...)
-	sort.Slice(sortedBefore, func(i, j int) bool {
-		return sortedBefore[i].String() < sortedBefore[j].String()
-	})
-	if poolUUIDSlicesEqual(sortedBefore, sortedAfter) {
-		return false, nil
+	before := beforeMap[poolID] // PoolUserGroupIDs 已按 user_group_id 升序返回
+	after := slices.Clone(ids)
+	slices.SortFunc(after, compareUUID)
+	if slices.Equal(before, after) {
+		return nil
 	}
 
 	if err := s.repo.ReplacePoolUserGroups(ctx, poolID, ids); err != nil {
 		if errors.Is(err, repo.ErrPoolGroupMissing) {
-			return false, errs.Invalid(map[string]string{
-				"allowed_user_group_ids": "包含不存在的用户组",
-			})
+			return inventoryInvalid("allowed_user_group_ids", "包含不存在的用户组")
 		}
-		return false, err
+		return err
 	}
 	if err := s.auditPool(ctx, ActionPoolUserGroupsChanged, poolID, map[string]any{
-		"before": poolUUIDsToStrings(sortedBefore),
-		"after":  poolUUIDsToStrings(sortedAfter),
+		"before": uuidStrings(before),
+		"after":  uuidStrings(after),
 	}); err != nil {
-		return false, err
+		return err
 	}
 	s.MarkUsersChanged(ctx)
-	return true, nil
-}
-
-func poolUUIDSlicesEqual(a, b []uuid.UUID) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func poolUUIDsToStrings(ids []uuid.UUID) []string {
-	if len(ids) == 0 {
-		return []string{}
-	}
-	out := make([]string, len(ids))
-	for i, id := range ids {
-		out[i] = id.String()
-	}
-	return out
+	return nil
 }
 
 // UpdatePool 修改权限组名称、地区、状态或仅限用户组名单。
@@ -352,8 +312,7 @@ func (s *Service) UpdatePool(ctx context.Context, id uuid.UUID, in PoolUpdate) e
 		}
 
 		if in.UserGroupIDs != nil {
-			_, err := s.replacePoolGroupsTx(ctx, id, *in.UserGroupIDs)
-			return err
+			return s.replacePoolGroupsTx(ctx, id, *in.UserGroupIDs)
 		}
 		return nil
 	})
