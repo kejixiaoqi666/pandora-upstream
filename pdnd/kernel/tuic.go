@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"github.com/aegispanel/nodeagent/internal/handoff"
 	"github.com/aegispanel/nodeagent/kernel/base"
@@ -18,6 +19,7 @@ import (
 	"github.com/aegispanel/nodeagent/route"
 	"github.com/gofrs/uuid/v5"
 	"github.com/sagernet/sing/common/auth"
+	"github.com/sagernet/sing/common/buf"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -433,6 +435,22 @@ func (a *tuicAdapter) NewPacketConnectionEx(ctx context.Context, conn N.PacketCo
 			return
 		}
 		defer a.udpQuota.release(user.ID)
+		// TUIC 只有首片带地址，后续分片的地址是空的；会话由先到的后续分片开出时（首片乱序或丢了），交来的目标为空。
+		// 按空目标选出站，发往真实目标的包会被逐包复查（udpRouteGuard）丢掉，留证也记不到目标：先读出会话里第一个
+		// 完整的包，按它的目标建会话，再把它放回读端最前面照常转发。
+		if !destination.IsValid() {
+			first := buf.NewPacket()
+			dest, err := conn.ReadPacket(first)
+			if err != nil || !dest.IsValid() {
+				first.Release()
+				if err == nil {
+					a.connErr.addr(StageSession, source.UDPAddr(), errTUICNoDestination)
+				}
+				return
+			}
+			destination = dest
+			conn = &tuicFirstPacketConn{PacketConn: conn, first: first, dest: dest}
+		}
 		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "udp", Protocol: "tuic", SourceIP: source.Addr, SourcePort: source.Port, UserID: user.ID}
 		guard := newUDPRouteGuard(ctx, a.plane, meta, destination)
 		upstream, err := a.plane.ListenUDP(outbound.WithRouted(ctx, guard.firstRouted()), meta, destination)
@@ -452,6 +470,27 @@ func (a *tuicAdapter) NewPacketConnectionEx(ctx context.Context, conn N.PacketCo
 		// 不复制负载、目标解析按会话缓存、流量原子累加到用户计数器。
 		relayHy2UDP(ctx, conn, upstream, destination, guard, user.ID, a.limiters.For(user), sess.up(), sess.down())
 	})
+}
+
+// errTUICNoDestination：会话里第一个完整的包也没有目标地址，客户端发错了，不建会话。
+var errTUICNoDestination = errors.New("tuic UDP 会话的首包没有目标地址")
+
+// tuicFirstPacketConn 把建会话前先读出的首包放回读端最前面（见 NewPacketConnectionEx 里目标为空的情形）。
+// 只在上行 goroutine 里读，不加锁。
+type tuicFirstPacketConn struct {
+	N.PacketConn
+	first *buf.Buffer
+	dest  M.Socksaddr
+}
+
+func (c *tuicFirstPacketConn) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, error) {
+	if c.first == nil {
+		return c.PacketConn.ReadPacket(buffer)
+	}
+	_, err := buffer.Write(c.first.Bytes())
+	c.first.Release()
+	c.first = nil
+	return c.dest, err
 }
 
 func (a *tuicAdapter) userFromContext(ctx context.Context) (int, core.User, bool) {
