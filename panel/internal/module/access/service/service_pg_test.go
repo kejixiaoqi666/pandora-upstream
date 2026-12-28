@@ -12,8 +12,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/aegispanel/aegis/internal/module/access/repo"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/aegispanel/aegis/internal/pkg/testkit"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
 )
@@ -146,9 +149,27 @@ func TestIngestAccessSkipsInvalidBucketsAndRepairsFixableOnesPG(t *testing.T) {
 	}
 	fixable := Bucket{NodeUID: 7, Src: netip.MustParseAddr("::ffff:203.0.113.10"), Inbound: "in-1", Dst: "fix.test", Port: 80, Network: "udp",
 		Conns: 2, Fail: 9, First: end, Last: end.Add(-time.Minute)}
-	skipped, err := e.svc.IngestAccess(ctx, server, Report{Windows: []Window{window(end, append(bad, fixable)...)}})
+	core, logs := observer.New(zap.InfoLevel)
+	skipped, err := e.svc.IngestAccess(plog.With(ctx, zap.New(core)), server, Report{Windows: []Window{window(end, append(bad, fixable)...)}})
 	if err != nil || skipped != len(bad) {
 		t.Fatalf("skipped=%d err=%v", skipped, err)
+	}
+	// 每个坏桶单独判出它的原因；日志只带第一个坏桶的原因、入站与网络，不带账号、来源与目标
+	for i, want := range []string{skipUID, skipSrc, skipConns, skipNetwork, skipDst} {
+		if _, why := cleanBucket(bad[i], "2026-12-28"); why != want {
+			t.Errorf("坏桶 %d 的原因 = %q，期望 %q", i, why, want)
+		}
+	}
+	if _, why := cleanBucket(fixable, "2026-12-28"); why != "" {
+		t.Errorf("能修的桶判成不合规：%q", why)
+	}
+	got := logs.FilterMessage("访问留证跳过的桶").All()
+	if len(got) != 1 {
+		t.Fatalf("「访问留证跳过的桶」记了 %d 行，期望 1", len(got))
+	}
+	f := got[0].ContextMap()
+	if f["skipped"] != int64(len(bad)) || f["reason"] != skipUID || f["network"] != "tcp" || len(f) != 4 {
+		t.Fatalf("日志字段 = %v", f)
 	}
 	var fail int64
 	var src string

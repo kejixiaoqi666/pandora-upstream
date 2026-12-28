@@ -160,6 +160,7 @@ func (s *Service) IngestAccess(ctx context.Context, serverID uuid.UUID, r Report
 	r.Windows = windows
 	received := now.Truncate(time.Microsecond)
 	relays := s.relaySet(ctx, r) // 事务外先算好：登记查询要读库，不占着事务
+	var sample skippedBucket
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		skipped = 0
 		merged := map[dailyKey]*repo.DailyRow{}
@@ -181,8 +182,11 @@ func (s *Service) IngestAccess(ctx context.Context, serverID uuid.UUID, r Report
 				if isRelay {
 					b.Src = RelaySrc // 自家中转：来源并成占位地址，行数不随中转机数量膨胀
 				}
-				row, ok := cleanBucket(b, day)
-				if !ok {
+				row, why := cleanBucket(b, day)
+				if why != "" {
+					if skipped == 0 {
+						sample = skippedBucket{why, clip(b.Inbound, maxInbound), clip(b.Network, 16)}
+					}
 					skipped++
 					continue
 				}
@@ -231,6 +235,10 @@ func (s *Service) IngestAccess(ctx context.Context, serverID uuid.UUID, r Report
 		}
 		return nil
 	})
+	if err == nil && skipped > 0 {
+		plog.From(ctx).Info("访问留证跳过的桶", zap.Int("skipped", skipped), zap.String("reason", sample.reason),
+			zap.String("inbound", sample.inbound), zap.String("network", sample.network))
+	}
 	return skipped, err
 }
 
@@ -246,18 +254,29 @@ func storableTime(t time.Time) bool {
 	return y >= 1 && y <= 9999
 }
 
-// cleanBucket 把一个桶整理成日汇总的一行；不合规（没有用户号、来源不是 IP、没有连接、网络取值不对、首末时间存不下）的桶返回 false。
+// cleanBucket 把一个桶整理成日汇总的一行；不合规的桶返回不合规的原因（skip*，非空），合规的返回空串。
 // 能修的不丢：文本截断到库里的上限，失败数不超过连接数，首末时间排好序。
-func cleanBucket(b Bucket, day string) (repo.DailyRow, bool) {
+func cleanBucket(b Bucket, day string) (repo.DailyRow, string) {
 	dst := strings.ToLower(clip(strings.TrimSpace(b.Dst), maxDst))
-	if b.NodeUID <= 0 || !b.Src.IsValid() || b.Conns == 0 || dst == "" || b.Port > 65535 || (b.Network != "tcp" && b.Network != "udp") {
-		return repo.DailyRow{}, false
+	switch {
+	case b.NodeUID <= 0:
+		return repo.DailyRow{}, skipUID
+	case !b.Src.IsValid():
+		return repo.DailyRow{}, skipSrc
+	case b.Conns == 0:
+		return repo.DailyRow{}, skipConns
+	case dst == "":
+		return repo.DailyRow{}, skipDst
+	case b.Port > 65535:
+		return repo.DailyRow{}, skipPort
+	case b.Network != "tcp" && b.Network != "udp":
+		return repo.DailyRow{}, skipNetwork
 	}
 	conns := int64(b.Conns)
 	fail := min(int64(b.Fail), conns)
 	first, last := b.First.UTC(), b.Last.UTC()
 	if !storableTime(first) || !storableTime(last) {
-		return repo.DailyRow{}, false
+		return repo.DailyRow{}, skipTime
 	}
 	if last.Before(first) {
 		first, last = last, first
@@ -265,8 +284,23 @@ func cleanBucket(b Bucket, day string) (repo.DailyRow, bool) {
 	return repo.DailyRow{
 		NodeUID: b.NodeUID, Day: day, Src: srcAddr(b.Src).String(), Inbound: clip(b.Inbound, maxInbound), Dst: dst,
 		Port: int(b.Port), Network: b.Network, Conns: conns, Fail: fail, FirstAt: first, LastAt: last,
-	}, true
+	}, ""
 }
+
+// 桶不合规的原因，进日志「访问留证跳过的桶」，用来找出是节点端哪条路径报的坏桶。
+const (
+	skipUID     = "uid"
+	skipSrc     = "src"
+	skipConns   = "conns"
+	skipDst     = "dst"
+	skipPort    = "port"
+	skipNetwork = "network"
+	skipTime    = "time"
+)
+
+// skippedBucket 是一份上报里第一个不合规的桶的样子：只有原因、入站标签与网络取值，
+// 不带账号、来源与目标（留证的原文不进日志）。
+type skippedBucket struct{ reason, inbound, network string }
 
 // cleanGaps 把一个窗口的缺口说明整理成能入库的行：同一个原因并成一行（丢失数相加），最多 maxGapsPerWindow 种原因，
 // 再多的并进 gapReasonOther。顺序按节点报来的先后，结果稳定。
