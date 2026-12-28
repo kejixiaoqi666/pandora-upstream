@@ -6,6 +6,11 @@ export const SEARCH_MAX = 100
 
 const OTHER = '其他'
 
+/** 内置的更新指南与 App 教程和后台搜索（content 的 SearchHit）同一口径：整句、不分大小写地包含 */
+export function searchHit(text: string, q: string): boolean {
+  return text.toLowerCase().includes(q.toLowerCase())
+}
+
 interface HelpGroup<T> {
   category: string
   items: T[]

@@ -22,6 +22,12 @@ export function BackToList() {
   )
 }
 
+const GUIDE_ROW = '节点不对？在 App 里更新'
+const GUIDE_TITLE = '在 App 里点一次「更新」'
+
+/** 搜索时比的文字：目录行、标题与文末两行小注（各 App 的三步要先选 App 才看得到，不算） */
+export const UPDATE_GUIDE_TEXT = [GUIDE_ROW, GUIDE_TITLE, PROFILE_NAME_HINT, UPDATE_FALLBACK].join('\n')
+
 /** 目录最上面：置顶一行，链到当前设备的内置「在 App 里点一次更新」；行名自带什么时候用，不另写说明 */
 export function UpdateGuideToc({ current }: { current: Device | null }) {
   return (
@@ -32,7 +38,7 @@ export function UpdateGuideToc({ current }: { current: Device | null }) {
       aria-current={current ? 'page' : undefined}
     >
       <Icon name="reset" size={18} className="shrink-0 text-brand-ink" />
-      <span className="min-w-0 flex-1">节点不对？在 App 里更新</span>
+      <span className="min-w-0 flex-1">{GUIDE_ROW}</span>
       <Icon name="chev" size={16} className="shrink-0 text-muted-foreground min-[960px]:hidden" />
     </a>
   )
@@ -104,7 +110,7 @@ export function UpdateGuide({ device, app }: { device: Device; app: string }) {
   return (
     <article data-slot="help-article" data-guide={device} className={ARTICLE}>
       <BackToList />
-      <h2 className="text-heading">在 App 里点一次「更新」</h2>
+      <h2 className="text-heading">{GUIDE_TITLE}</h2>
       <div className="mt-5 flex flex-col gap-4">
         <Pills label="你的设备" value={device} options={DEVICES.map((d) => ({ value: d, label: DEVICE_SAY[d] }))} onChange={(d) => go({ [UPDATE_GUIDE_PARAM]: d })} />
         <Pills

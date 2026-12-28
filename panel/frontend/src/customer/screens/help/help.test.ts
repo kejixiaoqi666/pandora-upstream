@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { contentDetailSchema, contentPageSchema } from './queries'
-import { articleBlocks, helpGroups } from './logic'
+import { articleBlocks, helpGroups, searchHit } from './logic'
 import { appInfo, officialDownload } from '../common/apps'
-import { parseTutorial, tutorialFor, TUTORIALS } from './tutorials'
+import { parseTutorial, tutorialFor, tutorialText, TUTORIALS } from './tutorials'
+import { UPDATE_GUIDE_TEXT } from './UpdateGuide'
 
 const page = (slug: string, kind: string, category?: string) => ({ slug, kind, category })
 
@@ -72,5 +73,19 @@ describe('帮助中心', () => {
     }
     expect(parseTutorial('nextin')?.app).toBe('星拓 Nextin')
     expect(parseTutorial('stash')).toBeNull()
+  })
+
+  it('搜索：内置的指南与教程按页面上的字整句、不分大小写地比', () => {
+    const tutorialsHit = (q: string) => TUTORIALS.filter((t) => searchHit(tutorialText(t), q)).map((t) => t.id)
+    expect(tutorialsHit('flclash')).toEqual(['flclash'])
+    // 按钮名与前后文字连着比：「点」+「同意」
+    expect(tutorialsHit('点同意')).toEqual(['flclash'])
+    expect(tutorialsHit('外区')).toEqual(['nextin'])
+    expect(tutorialsHit('选择节点')).toEqual(['nextin'])
+    expect(tutorialsHit('FlClash 外区')).toEqual([])
+    expect(searchHit(UPDATE_GUIDE_TEXT, '节点')).toBe(true)
+    expect(searchHit(UPDATE_GUIDE_TEXT, '重新「添加到 app」')).toBe(true)
+    // 各 App 的三步要先选 App 才看得到，不算进这一篇
+    expect(searchHit(UPDATE_GUIDE_TEXT, 'v2rayNG')).toBe(false)
   })
 })

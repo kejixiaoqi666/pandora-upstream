@@ -140,4 +140,33 @@ test('C8：改名与按份换新链接', async ({ browser, world }) => {
     expect(tap).toContain('更新订阅（就是更新你添加的那条链接）')
     return `换新链接完成页的链接打开帮助中心「在 App 里点一次「更新」」，设备选中「${device}」，有 ${apps.join('、')} 的三步说明；Android 下 v2rayNG 写「${tap}」`
   })
+
+  await step(
+    page,
+    'C8e',
+    async () => {
+      // 内置的更新指南与教程和后台文章一起参与搜索：目录里列出来的才算命中，右边放的是目录第一条
+      await page.goto('/#/help')
+      const search = page.getByRole('searchbox', { name: '搜索帮助文章' })
+      const toc = page.getByRole('navigation', { name: '帮助文章' })
+      const guideRow = toc.getByRole('link', { name: '节点不对？在 App 里更新' })
+      const tutorialRows = toc.getByRole('link', { name: /^(安卓 · FlClash|电脑 · Clash Verge Rev|苹果 · 星拓 Nextin)$/ })
+      await search.fill('flclash')
+      await expect(tutorialRows).toHaveText(['安卓 · FlClash'])
+      await expect(guideRow).toHaveCount(0)
+      await expect(toc.getByText('没有找到相关文章')).toHaveCount(0)
+      const shown = await text(page.getByRole('article').getByRole('heading', { level: 2 }))
+      expect(shown).toBe('FlClash 使用教程')
+      await search.fill('这个词哪篇都没有')
+      await expect(toc.getByText('没有找到相关文章')).toBeVisible()
+      await expect(tutorialRows).toHaveCount(0)
+      await expect(page.getByRole('article')).toHaveCount(0)
+      await search.fill('')
+      await expect(guideRow).toBeVisible()
+      await expect(tutorialRows).toHaveCount(3)
+      await expect(toc.getByText(/没有找到相关文章|暂时没有文章/)).toHaveCount(0)
+      return `搜「flclash」目录只剩「安卓 · FlClash」、右边「${shown}」；搜不存在的词才写「没有找到相关文章」；清空后置顶一行与三篇教程都回来`
+    },
+    { narrow: true },
+  )
 })

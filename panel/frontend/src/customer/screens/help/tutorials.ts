@@ -173,5 +173,14 @@ export const TUTORIALS: readonly Tutorial[] = [FLCLASH, CLASH_VERGE, NEXTIN]
 /** 每个设备首推的那一篇 */
 export const tutorialFor = (device: Device): Tutorial => (device === 'android' ? FLCLASH : device === 'ios' ? NEXTIN : CLASH_VERGE)
 
+/** 教程卡的大标题 */
+export const tutorialTitle = (t: Tutorial): string => `${t.name} 使用教程`
+
+/** 搜索时比的文字：页面上看得到的标题、说明与每一步 */
+export function tutorialText(t: Tutorial): string {
+  const steps = t.steps.flatMap((s) => [s.title, typeof s.text === 'string' ? s.text : s.text.map((p) => (typeof p === 'string' ? p : p.button)).join('')])
+  return [t.label, tutorialTitle(t), t.intro, t.installNote, ...steps].join('\n')
+}
+
 /** 地址里的代号；不认识的返回 null（当作没指定） */
 export const parseTutorial = (raw: string | null): Tutorial | null => TUTORIALS.find((t) => t.id === raw) ?? null

@@ -4,7 +4,7 @@ import { appDownload, appInfo, intelMacUrl } from '../common/apps'
 import { thisDevice } from '../common/app-update'
 import { DEVICE_LABEL, type Device } from '../common/clients'
 import { useClientDownloads } from '../common/downloads'
-import type { Tutorial } from './tutorials'
+import { tutorialTitle, type Tutorial } from './tutorials'
 import { VideoGuide } from './VideoGuide'
 import { ARTICLE, BackToList, StillStuck } from './UpdateGuide'
 
@@ -18,7 +18,7 @@ export function TutorialGuide({ tutorial: t }: { tutorial: Tutorial }) {
       <header className="flex items-center gap-3">
         {icon && <img src={icon} alt="" className="size-12 shrink-0 rounded-[12px] shadow-[0_0_0_1px_var(--border)]" />}
         <div className="min-w-0">
-          <h2 className="text-heading">{t.name} 使用教程</h2>
+          <h2 className="text-heading">{tutorialTitle(t)}</h2>
           <p className="mt-0.5 text-label text-muted-foreground">{t.intro}</p>
         </div>
       </header>
