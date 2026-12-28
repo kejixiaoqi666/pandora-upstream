@@ -1,0 +1,383 @@
+package v6core
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/aegispanel/nodeagent/core"
+)
+
+func TestTranslateVLESSReality(t *testing.T) {
+	cfg := &core.InboundConfig{Protocol: "vless", Port: 443, Raw: map[string]any{"security": "reality", "dest": "example.com:443", "server_names": []any{"example.com"}, "private_key": strings.Repeat("ab", 32), "short_ids": []any{"abcd"}, "flow": "xtls-rprx-vision"}}
+	got, err := TranslateInbound(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ListenIP != "0.0.0.0" || got.UsersProto != UsersProtoVLESS || len(got.SecretFiles) != 1 {
+		t.Fatalf("unexpected translation: %#v", got)
+	}
+	if string(got.SecretFiles[0].Content) != strings.Repeat("ab", 32) {
+		t.Fatal("reality key was not preserved in secret file content")
+	}
+	for _, a := range got.Args {
+		if a == strings.Repeat("ab", 32) {
+			t.Fatal("private key leaked into argv")
+		}
+	}
+}
+
+func TestTranslateRejectsIPv6AndUnknown(t *testing.T) {
+	cfg := &core.InboundConfig{Protocol: "mieru", Listen: "::1", Port: 1, Raw: map[string]any{"foo_bar": true}}
+	if _, err := TranslateInbound(cfg, nil); err == nil {
+		t.Fatal("expected IPv6 rejection")
+	}
+	cfg.Listen = "127.0.0.1"
+	if _, err := TranslateInbound(cfg, nil); err == nil || !strings.Contains(err.Error(), "unsupported field") {
+		t.Fatalf("unexpected error %v", err)
+	}
+}
+
+func TestTranslateSS2022(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 16)))
+	got, err := TranslateInbound(&core.InboundConfig{Protocol: "shadowsocks", Port: 8388, Raw: map[string]any{"method": "2022-blake3-aes-128-gcm", "password": key}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.UsersProto != UsersProtoSS2022AES || got.SS2022KeyLen != 16 {
+		t.Fatalf("unexpected %#v", got)
+	}
+	data, _, err := RenderUsersFile(got, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "server\tpsk\t"+key) {
+		t.Fatal("missing server key")
+	}
+}
+
+func TestTranslateRemainingProtocols(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     map[string]any
+		network string
+	}{
+		{"anytls", map[string]any{"network": "tcp", "tls": true, "cert_path": "/tmp/c", "key_path": "/tmp/k"}, "tcp"},
+		{"hysteria2", map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k"}, "udp"},
+		{"tuic", map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k", "congestion_control": "new_reno"}, "udp"},
+		{"hy3", map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k", "hy3_mode": "turbo", "hy3_caps": "fec,tcp-fallback", "obfs": map[string]any{"type": "obfs2", "password": "obfspw"}}, "udp"},
+		{"fless", map[string]any{"security": "reality", "wire_version": 1, "network": "tcp", "carrier": "direct", "dest": "example:443", "server_names": []any{"example.com"}, "private_key": strings.Repeat("01", 32)}, "tcp"},
+		{"fraw", map[string]any{"wire_version": 1, "mode": "datachannel", "tls": true, "network": "tcp", "cert_path": "/tmp/c", "key_path": "/tmp/k"}, "tcp"},
+		{"naive", map[string]any{"network": "tcp", "tls": true, "security": "none", "cert_path": "/tmp/c", "key_path": "/tmp/k"}, "tcp"},
+		{"mieru", map[string]any{"transport": "UDP"}, "udp"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := TranslateInbound(&core.InboundConfig{Protocol: tc.name, Port: 443, Raw: tc.raw}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Network != tc.network {
+				t.Fatalf("network %q", got.Network)
+			}
+		})
+	}
+}
+
+func TestTranslateTUICALPN(t *testing.T) {
+	base := map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k"}
+	for _, tc := range []struct {
+		name string
+		raw  map[string]any
+		want string
+	}{
+		{name: "default", raw: base, want: "h3"},
+		{name: "single", raw: map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k", "alpn": []string{" h3 "}}, want: "h3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := TranslateInbound(&core.InboundConfig{Protocol: "tuic", Port: 443, Raw: tc.raw}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if value := argValue(got.Args, "--alpn"); value != tc.want {
+				t.Fatalf("alpn=%q args=%v", value, got.Args)
+			}
+		})
+	}
+	bad := map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k", "alpn": []any{"h3", "hq-29"}}
+	if _, err := TranslateInbound(&core.InboundConfig{Protocol: "tuic", Port: 443, Raw: bad}, nil); err == nil {
+		t.Fatal("multiple ALPN values accepted")
+	}
+}
+
+func argValue(args []string, flag string) string {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == flag {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+func TestTranslateUseNumberAndStrictProtocolNumbers(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  map[string]any
+	}{
+		{"vless", map[string]any{"security": "reality", "dest": "example.com:443", "server_names": []any{"example.com"}, "private_key": strings.Repeat("ab", 32)}},
+		{"anytls", map[string]any{"network": "tcp", "tls": true, "cert_path": "/tmp/c", "key_path": "/tmp/k"}},
+		{"mieru", map[string]any{"transport": "tcp"}},
+		{"shadowsocks", map[string]any{"method": "2022-blake3-aes-128-gcm", "password": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 16)))}},
+		{"hysteria2", map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k"}},
+		{"tuic", map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k", "congestion_control": "new_reno"}},
+		{"hy3", map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k", "hy3_caps": "fec,tcp-fallback"}},
+		{"fless", map[string]any{"security": "reality", "wire_version": 1, "carrier": "direct", "dest": "example.com:443", "server_names": []any{"example.com"}, "private_key": strings.Repeat("01", 32)}},
+		{"fraw", map[string]any{"wire_version": 1, "mode": "datachannel", "tls": true, "cert_path": "/tmp/c", "key_path": "/tmp/k"}},
+		{"naive", map[string]any{"tls": true, "cert_path": "/tmp/c", "key_path": "/tmp/k"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := json.Marshal(tc.raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dec := json.NewDecoder(bytes.NewReader(b))
+			dec.UseNumber()
+			var raw map[string]any
+			if err := dec.Decode(&raw); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := TranslateInbound(&core.InboundConfig{Protocol: tc.name, Port: 443, Raw: raw}, nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	vless := cases[0].raw
+	vless["xver"] = json.Number("1")
+	if _, err := TranslateInbound(&core.InboundConfig{Protocol: "vless", Port: 443, Raw: vless}, nil); err == nil {
+		t.Fatal("json.Number xver=1 accepted")
+	}
+}
+
+func TestTranslateHY3TCPFallbackCapability(t *testing.T) {
+	base := map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k"}
+	good := map[string]any{}
+	for k, v := range base {
+		good[k] = v
+	}
+	good["hy3_caps"] = "fec,tcp-fallback"
+	translated, err := TranslateInbound(&core.InboundConfig{Protocol: "hy3", Port: 443, Raw: good}, nil)
+	if err != nil || !containsArg(translated.Args, "--hy3-tcp-fallback") {
+		t.Fatalf("translated=%v err=%v", translated, err)
+	}
+	bad := map[string]any{}
+	for k, v := range base {
+		bad[k] = v
+	}
+	bad["hy3_caps"] = "tcp_fallback"
+	if _, err := TranslateInbound(&core.InboundConfig{Protocol: "hy3", Port: 443, Raw: bad}, nil); err == nil {
+		t.Fatal("underscore capability accepted")
+	}
+}
+
+func TestTranslateHY3CapabilityDependencies(t *testing.T) {
+	base := map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k"}
+	portpool := map[string]any{}
+	for k, v := range base {
+		portpool[k] = v
+	}
+	portpool["hy3_caps"] = []string{" PortPool "}
+	if _, err := TranslateInbound(&core.InboundConfig{Protocol: "hy3", Port: 443, Raw: portpool}, nil); err == nil {
+		t.Fatal("portpool without hop_ports accepted")
+	}
+	portpool["hop_ports"] = "2000-2010"
+	if _, err := TranslateInbound(&core.InboundConfig{Protocol: "hy3", Port: 443, Raw: portpool}, nil); err != nil {
+		t.Fatal(err)
+	}
+	obfs2 := map[string]any{}
+	for k, v := range base {
+		obfs2[k] = v
+	}
+	obfs2["hy3_caps"] = []any{" OBFS2 "}
+	if _, err := TranslateInbound(&core.InboundConfig{Protocol: "hy3", Port: 443, Raw: obfs2}, nil); err == nil {
+		t.Fatal("obfs2 without obfs accepted")
+	}
+	obfs2["obfs"] = map[string]any{"type": " OBFS2 ", "password": "secret"}
+	if _, err := TranslateInbound(&core.InboundConfig{Protocol: "hy3", Port: 443, Raw: obfs2}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func containsArg(args []string, want string) bool {
+	for _, arg := range args {
+		if arg == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestPartitionUsers(t *testing.T) {
+	p := PartitionUsers([]core.User{{ID: 2, UUID: "ok", SpeedLimit: 1, ConnLimit: 2}, {ID: 1, UUID: "good"}, {ID: 3, UUID: "bad\n"}})
+	if len(p.Accepted) != 1 || p.Accepted[0].ID != 1 || len(p.Rejected) != 2 {
+		t.Fatalf("partition %#v", p)
+	}
+	if !strings.Contains(p.Rejected[0].Reason, "speed_limit_kbps=1") || !strings.Contains(p.Rejected[0].Reason, "conn_limit=2") {
+		t.Fatalf("reason %#v", p.Rejected)
+	}
+}
+
+func TestPartitionUsersRejectsInvalidIDAndDeviceLimit(t *testing.T) {
+	part := PartitionUsers([]core.User{{ID: 0, UUID: "zero"}, {ID: 2, UUID: "huge", DeviceLimit: int(^uint32(0)) + 1}})
+	if len(part.Accepted) != 0 || len(part.Rejected) != 2 {
+		t.Fatalf("partition=%#v", part)
+	}
+	if _, _, err := RenderUsersFile(&TranslatedInbound{UsersProto: UsersProtoVLESS}, []core.User{{ID: 0, UUID: "zero"}}); err == nil {
+		t.Fatal("zero user ID accepted")
+	}
+}
+
+func TestRenderUsersDeterministicAndLimit(t *testing.T) {
+	s := &TranslatedInbound{UsersProto: UsersProtoNaive}
+	users := []core.User{{ID: 2, UUID: "bbbb"}, {ID: 1, UUID: "aaaa", DeviceLimit: 2}}
+	data, secrets, err := RenderUsersFile(s, users)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if !strings.Contains(text, "user\t1\tpassword\taaaa:aaaa") || !strings.Contains(text, "limit\t1\tdevices\t2") {
+		t.Fatalf("file %q", text)
+	}
+	if len(secrets) != 4 {
+		t.Fatalf("secrets %v", secrets)
+	}
+	if _, _, err := RenderUsersFile(s, []core.User{{ID: 1, UUID: "x"}, {ID: 2, UUID: "X"}}); err == nil {
+		t.Fatal("expected duplicate credential rejection")
+	}
+}
+
+func TestSecretFileAtomicAndRedactor(t *testing.T) {
+	dir := t.TempDir()
+	path, err := WriteSecretFileAtomic(dir, "secret", []byte("value"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		t.Fatalf("mode %o", info.Mode().Perm())
+	}
+	if _, err := PrepareSecretFiles(dir, []SecretFile{{Flag: "--x", Name: "other", Content: []byte("z")}}); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRedactor()
+	r.SetSecrets([]string{"value", "secret-credential"})
+	got := r.Redact("value id=550e8400-e29b-41d4-a716-446655440000 Bearer abc token=secret-credential")
+	if strings.Contains(got, "value") || strings.Contains(got, "550e8400") || strings.Contains(got, "secret-credential") {
+		t.Fatalf("not redacted: %q", got)
+	}
+	if filepath.Base(path) != "secret" {
+		t.Fatal(path)
+	}
+}
+
+func TestTranslateFlessListenersAndRawURLKey(t *testing.T) {
+	bytes32 := []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31}
+	key := base64.RawURLEncoding.EncodeToString(bytes32)
+	base := map[string]any{"security": "reality", "wire_version": 1, "network": "tcp", "carrier": "ftps", "dest": "example:443", "server_names": []any{"example.com"}, "private_key": key}
+	standard, err := TranslateInbound(&core.InboundConfig{Protocol: "fless", Listen: "203.0.113.1", Port: 443, Raw: base}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(standard.Args, " ")
+	if strings.Count(joined, "--listen") != 1 || strings.Contains(joined, "--fless-listen") {
+		t.Fatalf("standard args=%v", standard.Args)
+	}
+	if string(standard.SecretFiles[0].Content) != hex.EncodeToString(bytes32) || len(standard.ExtraSecrets) == 0 || standard.ExtraSecrets[0] != key {
+		t.Fatal("private key normalization or secret tracking failed")
+	}
+	vless, err := TranslateInbound(&core.InboundConfig{Protocol: "vless", Port: 443, Raw: map[string]any{"security": "reality", "dest": "example:443", "server_names": []any{"example.com"}, "private_key": key}}, nil)
+	if err != nil || string(vless.SecretFiles[0].Content) != hex.EncodeToString(bytes32) {
+		t.Fatalf("vless raw URL key failed: %v", err)
+	}
+	asym := map[string]any{}
+	for k, v := range base {
+		asym[k] = v
+	}
+	asym["topology"], asym["scope"] = "asymmetric", strings.Repeat("01", 16)
+	asym["additional_listeners"] = []map[string]any{{"listen": "203.0.113.2:443", "carrier": "webdav", "dest": base["dest"], "server_names": base["server_names"], "private_key": key, "short_ids": []any{}}, {"listen": "203.0.113.3", "carrier": "direct"}}
+	got, err := TranslateInbound(&core.InboundConfig{Protocol: "fless", Listen: "203.0.113.1", Port: 443, Raw: asym}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined = strings.Join(got.Args, " ")
+	for _, want := range []string{"--fless-listen 203.0.113.2:443 --fless-carrier webdav", "--fless-listen 203.0.113.3:443 --fless-carrier direct"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args=%v missing %q", got.Args, want)
+		}
+	}
+	for _, scope := range []string{"zz", strings.Repeat("00", 16)} {
+		bad := map[string]any{}
+		for k, v := range base {
+			bad[k] = v
+		}
+		bad["topology"], bad["scope"] = "asymmetric", scope
+		bad["additional_listeners"] = []map[string]any{{"listen": "203.0.113.2", "carrier": "direct"}}
+		if _, err := TranslateInbound(&core.InboundConfig{Protocol: "fless", Port: 443, Raw: bad}, nil); err == nil {
+			t.Fatal("invalid scope accepted")
+		}
+	}
+	standardRaw := map[string]any{}
+	for k, v := range base {
+		standardRaw[k] = v
+	}
+	standardRaw["scope"] = strings.Repeat("01", 16)
+	if _, err := TranslateInbound(&core.InboundConfig{Protocol: "fless", Port: 443, Raw: standardRaw}, nil); err == nil {
+		t.Fatal("standard scope accepted")
+	}
+}
+
+func TestTranslateStrictDurationsAndEnvelope(t *testing.T) {
+	for _, proto := range []string{"hysteria2", "hy3"} {
+		raw := map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k", "hop_interval": "30s", "udp_timeout": "5m", "speed_limit_kbps": 0, "outbounds": []any{}}
+		got, err := TranslateInbound(&core.InboundConfig{Protocol: proto, Port: 443, Raw: raw}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined := strings.Join(got.Args, " ")
+		if !strings.Contains(joined, "--hy3-hop-interval 30") || !strings.Contains(joined, "--idle-timeout-s 300") {
+			t.Fatalf("args=%v", got.Args)
+		}
+		for key, value := range map[string]any{"up_mbps": "100", "down_mbps": "100", "bandwidth_cap_mbps": "100", "ignore_client_bandwidth": true} {
+			bad := map[string]any{}
+			for k, v := range raw {
+				bad[k] = v
+			}
+			bad[key] = value
+			if _, err := TranslateInbound(&core.InboundConfig{Protocol: proto, Port: 443, Raw: bad}, nil); err == nil {
+				t.Fatalf("%s accepted", key)
+			}
+		}
+	}
+	if _, err := TranslateInbound(&core.InboundConfig{Protocol: "tuic", Port: 443, Raw: map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k", "udp_timeout": "5m"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := TranslateInbound(&core.InboundConfig{Protocol: "mieru", Port: 443, Raw: map[string]any{"speed_limit_kbps": 100}}, nil); err == nil {
+		t.Fatal("nonzero envelope limit accepted")
+	}
+}
+
+func TestRenderUsersRejectsDuplicateID(t *testing.T) {
+	_, _, err := RenderUsersFile(&TranslatedInbound{UsersProto: UsersProtoVLESS}, []core.User{{ID: 7, UUID: "one"}, {ID: 7, UUID: "two"}})
+	if err == nil || !strings.Contains(err.Error(), "duplicate user id") {
+		t.Fatalf("err=%v", err)
+	}
+}
