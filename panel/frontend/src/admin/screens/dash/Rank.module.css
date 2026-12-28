@@ -45,11 +45,11 @@
   }
 }
 
-/* 名次（放得下三位数） */
+/* 名次（三位数 24px，再留一点和名字的间隔） */
 .rankNo {
   position: relative;
   flex: none;
-  width: 24px;
+  width: 32px;
   font-size: var(--fs-body-sm);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;

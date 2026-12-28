@@ -4,8 +4,8 @@ import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { formatBytes, formatCount, formatRegion } from '../../../core/format'
 import { href, type RouteQuery } from '../../../core/router'
-import { Flag, Segmented, Tag } from '../../../ui'
-import { barPct, comparison, periodToQuery, regionTraffic, sharePct, sinceNote } from '../../traffic/model'
+import { Flag, Segmented } from '../../../ui'
+import { barPct, comparison, periodToQuery, regionTraffic, sharePct, sinceNote, splitDeleted } from '../../traffic/model'
 import { PeriodPicker, useTrafficPeriod } from '../../traffic/PeriodPicker'
 import { useNodeTraffic, useSiteTraffic, useUserTraffic } from '../../traffic/queries'
 import type { NodeTraffic } from '../../traffic/schemas'
@@ -36,7 +36,8 @@ interface Row {
   name: string
   /** 地区行：名字前画旗，后面跟节点数 */
   region?: { code: string | null; nodes: number }
-  deleted?: boolean
+  /** 已删除的节点合成的那一行：有几个。垫底，不排名次、不画条 */
+  deleted?: number
   /** 没有详情页的（已删除的节点、网站）不给链接 */
   path: string | null
   query?: RouteQuery
@@ -56,16 +57,19 @@ export function Traffic() {
   const text = WHO_TEXT[who]
 
   const rowsOf: Record<Who, () => Row[] | undefined> = {
-    nodes: () =>
-      nodes.data?.items.map((n) => ({
+    nodes: () => {
+      if (!nodes.data) return undefined
+      const { live, deleted } = splitDeleted(nodes.data.items)
+      const list: Row[] = live.map((n) => ({
         key: n.node_id,
         name: n.display_name ?? n.name,
-        deleted: n.deleted,
-        path: n.deleted ? null : `/nodes/nodes/${encodeURIComponent(n.node_id)}`,
+        path: `/nodes/nodes/${encodeURIComponent(n.node_id)}`,
         // 带着时间段进节点详情，看到的是同一段
         query: periodToQuery(period),
         ...bytes(BigInt(n.total_bytes)),
-      })),
+      }))
+      return deleted ? [...list, { key: 'deleted', name: `已删除的 ${deleted.nodes} 个节点`, deleted: deleted.nodes, path: null, ...bytes(deleted.total) }] : list
+    },
     regions: () =>
       nodes.data &&
       regionTraffic(nodes.data.items).map((r) => ({
@@ -81,7 +85,7 @@ export function Traffic() {
   }
   const rows = rowsOf[who]() ?? null
   const total = who === 'sites' ? BigInt(sites.data?.users ?? 0) : BigInt((who === 'users' ? users : nodes).data?.total_bytes ?? 0)
-  const count = { nodes: `${rows?.length} 个节点`, regions: `${rows?.length} 个地区`, users: `前 ${rows?.length} 名`, sites: '每人每天计一次' }[who]
+  const count = { nodes: `${nodes.data?.items.length} 个节点`, regions: `${rows?.length} 个地区`, users: `前 ${rows?.length} 名`, sites: '每人每天计一次' }[who]
   const since = q.data && !q.isPlaceholderData ? sinceNote(q.data) : null
   const notes = [since, who === 'sites' && sites.data?.enabled === false && sites.data.since !== null && '访问留证已关闭，不再更新'].filter(Boolean)
 
@@ -177,7 +181,7 @@ function SitesEmpty({ enabled }: { enabled: boolean }) {
 const TOP = 7
 
 /**
- * rows 已从大到小。缺省只列前几名，其余合成一行，点开在框里滚着看全部（照 Shadcn UI Kit 的 Chart 38）。
+ * rows 已从大到小（已删除的合计垫底）。缺省只列前几名，其余合成一行，点开在框里滚着看全部（照 Shadcn UI Kit 的 Chart 38）。
  * 表头跟着列表一起滚：有没有滚动条，表头和数字都对得齐
  */
 function Rank({ rows, total, head, restText, sumRest }: { rows: Row[]; total: bigint; head: ReactNode; restText: (n: number) => string; sumRest: boolean }) {
@@ -185,6 +189,7 @@ function Rank({ rows, total, head, restText, sumRest }: { rows: Row[]; total: bi
   const max = rows[0]?.value ?? 0n
   const folds = rows.length > TOP + 1
   const rest = rows.slice(TOP)
+  const restCount = rest.reduce((n, r) => n + (r.deleted ?? 1), 0)
   const restBytes = rest.reduce((sum, r) => sum + r.value, 0n)
   return (
     <>
@@ -195,12 +200,11 @@ function Rank({ rows, total, head, restText, sumRest }: { rows: Row[]; total: bi
             const cells = (
               <>
                 <span className={css.barNameCell}>
-                  <i className={css.bar} style={{ width: `${barPct(row.value, max)}%` }} />
-                  <span className={css.rankNo}>{i + 1}</span>
+                  <i className={css.bar} style={{ width: `${row.deleted ? 0 : barPct(row.value, max)}%` }} />
+                  <span className={css.rankNo}>{!row.deleted && i + 1}</span>
                   {row.region && <Flag code={row.region.code} className="relative mr-2 flex-none" />}
                   <span className={css.nameText}>{row.name}</span>
                   {row.region && <span className="relative ml-2 flex-none text-label text-muted-foreground tabular-nums">{row.region.nodes} 个节点</span>}
-                  {row.deleted && <Tag className="relative ml-2">已删除</Tag>}
                 </span>
                 <span className={css.metricVal}>{row.text}</span>
                 <span className={css.percentVal}>{sharePct(row.value, total)}</span>
@@ -217,7 +221,7 @@ function Rank({ rows, total, head, restText, sumRest }: { rows: Row[]; total: bi
       {folds && (
         <button type="button" className={css.restRow} aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="inline-flex items-center gap-1">
-            {open ? `收起，只看前 ${TOP} 名` : restText(rest.length)}
+            {open ? `收起，只看前 ${TOP} 名` : restText(restCount)}
             <HugeiconsIcon icon={ArrowDown01Icon} size={14} strokeWidth={1.8} aria-hidden="true" className={cn('transition-transform duration-(--motion-dur-fast)', open && 'rotate-180')} />
           </span>
           {!open && sumRest && (

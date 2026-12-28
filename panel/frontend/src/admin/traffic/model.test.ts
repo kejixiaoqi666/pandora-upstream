@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barPct, byteAxis, chartView, comparison, monthFigures, periodFromQuery, periodToQuery, rangeText, regionTraffic, sharePct, sinceNote, withDay } from './model'
+import { barPct, byteAxis, chartView, comparison, monthFigures, periodFromQuery, periodToQuery, rangeText, regionTraffic, sharePct, sinceNote, splitDeleted, withDay } from './model'
 import { nodeTrafficSchema, type NodeTraffic } from './schemas'
 
 const GiB = 1024 ** 3
@@ -137,6 +137,15 @@ describe('排行', () => {
 it('字节是数字而不是十进制字符串时不收', () => {
   expect(nodeTrafficSchema.safeParse(traffic()).success).toBe(true)
   expect(nodeTrafficSchema.safeParse({ ...traffic(), total_bytes: 30 }).success).toBe(false)
+})
+
+it('节点排行：已删除的合成个数与合计，还在的保持原来的顺序，合计不丢精度', () => {
+  const node = (node_id: string, deleted: boolean, total: string) => ({
+    node_id, name: node_id, display_name: null, country_code: null, deleted, upload_bytes: '0', download_bytes: total, total_bytes: total,
+  })
+  const [a, b, c, d] = [node('a', true, '9007199254740993'), node('b', false, '50'), node('c', true, '7'), node('d', false, '3')]
+  expect(splitDeleted([a, b, c, d])).toEqual({ live: [b, d], deleted: { nodes: 2, total: 9007199254741000n } })
+  expect(splitDeleted([b, d])).toEqual({ live: [b, d], deleted: null })
 })
 
 it('按地区合并节点流量：从大到小，没设地区的垫底，合计不丢精度', () => {

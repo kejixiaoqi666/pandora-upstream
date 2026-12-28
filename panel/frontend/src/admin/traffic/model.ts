@@ -182,6 +182,15 @@ export function sinceText(all: Pick<NodeTraffic, 'since' | 'to'>): string | null
   return all.since === null ? null : `${dayText(all.since, all.to.slice(0, 4))}起`
 }
 
+/** 节点排行：还在的逐个列（顺序照后端），已删除的只留个数与合计；一个都没删是 null */
+export function splitDeleted(items: NodeTraffic['items']): { live: NodeTraffic['items']; deleted: { nodes: number; total: bigint } | null } {
+  const gone = items.filter((n) => n.deleted)
+  return {
+    live: items.filter((n) => !n.deleted),
+    deleted: gone.length === 0 ? null : { nodes: gone.length, total: gone.reduce((sum, n) => sum + BigInt(n.total_bytes), 0n) },
+  }
+}
+
 export interface RegionTraffic {
   /** 两位地区代码；没设地区的节点归在 null */
   code: string | null
