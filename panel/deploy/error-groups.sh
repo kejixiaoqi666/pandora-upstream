@@ -21,6 +21,7 @@
 #   每天平均按基线里实际有记录的天数算（日志留不满 7 天、碰壁记录刚上线几天时不偏）；基线一天都没有时这一种来源不判。
 #   这几行的第 3、4 列是最近 24 小时、前 6 天的条数，补充列写最近 1 小时几条。
 # 「工单」类（xiaobai 12-11 定：工单里报的系统 bug 也算新报错）：最近 1 小时新建的工单每张一行「新 工单 1 0 标签 [工单] <工单号> 类别=<类别> 图 N 张」，
+#   用户在最近 1 小时里给工单补了消息或图的每张另一行「… 补充至 <时间>」，补充列带原标签（写法见下面 tickets()），
 #   读库：root 经 psql.sh，巡检账号经本机套接字（configure-app-role.sql 第 10 节给的列）；读不到只少这几行。
 #   测试用：PANDORA_TICKETS_PSQL 换掉 psql（收到与 psql 相同的参数，数据巡检也经它读）。
 # 「数据巡检」类：integrity_checks 里程序算错的几项还有违例时每项一行「新 数据巡检 <违例数> 0 标签 [数据巡检] <代号> 自 <时间>」。
@@ -44,6 +45,7 @@ s1z="$(date -d "$now $win hours ago" +%FT%T%z)"
 s24="$(date -d "$now 24 hours ago" +%FT%T)"
 s25="$(date -d "$now $((win + 24)) hours ago" +%FT%T)"
 s7d="$(date -d "$now 7 days ago" +%FT%T)"
+squiet="$(date -d "$now 10 minutes ago" +%FT%T%z)"
 # 基线的 6 个整天（往前第 2～7 个 24 小时）各自的起点，碰壁按它数基线里有记录的天数
 days="$(for i in 2 3 4 5 6 7; do date -d "$now $((i * 24)) hours ago" +%FT%T; done | paste -sd ' ')"
 mapfile -t files < <(find "$dir" -maxdepth 1 \( -name 'serve*.log*' -o -name 'worker*.log*' \) 2>/dev/null | sort)
@@ -150,12 +152,33 @@ db() { # <只读 SQL>：root 经 psql.sh，巡检账号经本机套接字；Tab 
 }
 # 工单：最近 1 小时新建的每张一行（一张一个标签，各叫醒一次；是不是系统 bug 由报错分组的运行读工单判）。
 # 归类键只有工单号与类别（工单号是随机串，不是个人信息），标题、正文、邮箱不进输出。读库失败只在 stderr 说一句，报错几类照出。
+# 用户后来补的消息（补图、补现象；建单那条不算，客服、系统消息不算，客服改自己的消息也不算）每张单另出一行
+# 「新 工单 <补了几条> <之前用户发过几条> 标签 [工单] <工单号> 类别=<类别> 补充至 <最后一条的 UTC 时间> 新图 N 张；原标签 err-…」：
+# 归类键带最后一条的时间，所以每批新证据一个新标签、叫醒一次，同一批在之后几轮里标签不变，靠探测站的 24 小时去重不再叫醒；
+# 最后一条发出满 10 分钟才列（用户连着发几条、先传图再补字时合成一批，不拆成几次叫醒）；
+# 原标签是这张单「新工单」那一行的标签，运行用它找到原来的修复线程，把补充转过去，不另开线程。
 tickets() {
   db "SELECT t.ticket_no, t.category, (SELECT count(*) FROM ticket_attachments a WHERE a.ticket_id = t.id)
        FROM tickets t WHERE t.created_at >= '$s1z' ORDER BY t.created_at LIMIT 50" \
   | awk -F '\t' '$1 ~ /^TK[0-9]{8}-[A-Z2-7]{8}$/ && $2 ~ /^[a-z_]+$/ && $3 ~ /^[0-9]+$/ {
       printf "新\t工单\t1\t0\t[工单] %s 类别=%s\t图 %d 张\n", $1, $2, $3 }' \
   || echo "error-groups.sh: 工单读不到（库连不上或没有授权），这一次不列工单" >&2
+  db "WITH m AS (SELECT m.ticket_id, m.id, m.created_at FROM ticket_messages m
+                  WHERE m.author_kind = 'user' AND m.created_at >= '$s1z'
+                    AND m.id <> (SELECT f.id FROM ticket_messages f WHERE f.ticket_id = m.ticket_id AND f.author_kind = 'user'
+                                  ORDER BY f.created_at, f.id LIMIT 1)),
+       g AS (SELECT ticket_id, count(*) AS n, min(created_at) AS lo, max(created_at) AS hi FROM m GROUP BY ticket_id)
+     SELECT t.ticket_no, t.category, g.n,
+            (SELECT count(*) FROM ticket_messages p WHERE p.ticket_id = t.id AND p.author_kind = 'user' AND p.created_at < g.lo),
+            (SELECT count(*) FROM ticket_attachments a JOIN m ON m.id = a.message_id WHERE m.ticket_id = t.id),
+            to_char(g.hi AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
+       FROM g JOIN tickets t ON t.id = g.ticket_id WHERE g.hi <= '$squiet' ORDER BY g.hi LIMIT 50" \
+  | while IFS=$'\t' read -r no cat n prev img hi; do
+      [[ "$no" =~ ^TK[0-9]{8}-[A-Z2-7]{8}$ && "$cat" =~ ^[a-z_]+$ && "$n$prev$img" =~ ^[0-9]+$ && "$hi" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] || continue
+      printf '新\t工单\t%d\t%d\t[工单] %s 类别=%s 补充至 %s\t新图 %d 张；原标签 err-%s\n' "$n" "$prev" "$no" "$cat" "$hi" "$img" \
+        "$(printf '工单\t[工单] %s 类别=%s' "$no" "$cat" | sha1sum | cut -c1-12)"
+    done \
+  || echo "error-groups.sh: 工单补充读不到，这一次不列补充" >&2
 }
 # 数据巡检（xiaobai 12-12 定：每日 AI 巡检取消，钱、订单、订阅对不上算程序缺陷，走报错分组开修复线程）：
 # integrity_checks 里还有违例的每项一行，只要还在就列（标签只按代号算，同一项靠去重与「修过又复发」管）。

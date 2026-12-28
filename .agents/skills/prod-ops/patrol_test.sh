@@ -41,6 +41,7 @@ cat >"$W/bin/amp" <<'EOF'
 q="$3"
 printf '%s\n' "$q" >>"$FAKE_LOG/amp.log"
 [ -z "${FAKE_AMP_FAIL:-}" ] || { echo 'amp: network error' >&2; exit 1; }
+[ -z "${FAKE_FAIL_LABEL:-}" ] || [[ "$q" != *"label:$FAKE_FAIL_LABEL"* ]] || { echo 'amp: network error' >&2; exit 1; }
 [ -z "${FAKE_AMP_EMPTY:-}" ] || exit 0
 has() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
 one() { printf '[{"id":"%s","title":"宿主甲","updatedAt":"2026-12-20T00:00:00Z"}]\n' "$1"; }
@@ -177,6 +178,18 @@ grep -qF 'PANDORA_WINDOW_HOURS=2 ' "$W/ssh.log" || { echo "FAIL k1：窗口缺�
 FAKE_ERR_OUT="$E1"$'\n'"$E2"$'\n' FAKE_LABELS='err-ba9876543210=T-fix1' run errors
 expect k2.列出两类 1 "：列出 2 类" "无线程${TAB}$E1" "有线程 T-fix1${TAB}$E2"
 lines k2.列出两类 3
+# 工单补充：这批没转过时按原标签找原线程；转过的（自己的标签挂在线程上）认作有线程；原单没线程就是无线程
+E3="新${TAB}工单${TAB}2${TAB}1${TAB}err-03fb55ea7dae${TAB}[工单] TK20261210-OLDSUPPL 类别=connect 补充至 2026-12-10T11:25:00Z${TAB}新图 2 张；原标签 err-ff7f2d854462"
+FAKE_ERR_OUT="$E3"$'\n' FAKE_LABELS='err-ff7f2d854462=T-orig1' run errors
+expect k2b.补充找原线程 1 "：列出 1 类" "原线程 T-orig1${TAB}$E3"
+FAKE_ERR_OUT="$E3"$'\n' FAKE_LABELS='err-03fb55ea7dae=T-orig1 err-ff7f2d854462=T-orig1' run errors
+expect k2c.补充已转过 1 "：列出 1 类" "有线程 T-orig1${TAB}$E3"
+FAKE_ERR_OUT="$E3"$'\n' run errors
+expect k2d.原单没线程 1 "：列出 1 类" "无线程${TAB}$E3"
+grep -qF 'label:err-ff7f2d854462' "$W/amp.log" || { echo "FAIL k2d：没按原标签查"; FAILED=1; }
+# 只有原标签查不成：不当「无线程」（否则原线程查不到时重复开线程）
+FAKE_ERR_OUT="$E3"$'\n' FAKE_FAIL_LABEL=err-ff7f2d854462 run errors
+expect k2e.原标签查不成 1 "：列出 1 类" "没查成${TAB}$E3"
 FAKE_ERR_OUT="$E1"$'\n' FAKE_AMP_FAIL=1 run errors
 expect k3.查线程出错 1 "：列出 1 类" "没查成${TAB}$E1"
 FAKE_ERR_OUT="$E1"$'\n' FAKE_AMP_EMPTY=1 run errors

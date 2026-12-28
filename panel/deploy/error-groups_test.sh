@@ -93,12 +93,21 @@ if [[ "$q" == *"FROM nodes n JOIN servers s"* ]]; then
 fi
 # 版本异常：由 $W/versions 给 最新版本 坏 台数 其余坏 其余台数
 if [[ "$q" == *"WITH s AS"* ]]; then cat "$(dirname "$0")/versions"; exit 0; fi
+# 工单补充：只算用户的消息、去掉建单那条、窗口从「现在」前 1 小时起、最后一条要满 10 分钟（11:50 之前）；
+# 吐一张旧单的补充与两行坏的（时间不像时间、工单号不对），由 $W/supplements 换掉
+if [[ "$q" == *"WITH m AS"* ]]; then
+  [[ "$q" == *"m.author_kind = 'user'"* && "$q" == *"ORDER BY f.created_at, f.id LIMIT 1"* && "$q" == *"g.hi <= '2026-12-10T11:50:00"* \
+     && ( "$q" == *"m.created_at >= '2026-12-10T11:00:00"* || "$q" == *"m.created_at >= '2026-12-09T12:00:00"* ) ]] \
+    || { echo "工单补充的查询不对：$q" >&2; exit 7; }
+  cat "$(dirname "$0")/supplements"; exit 0
+fi
 [[ "$q" == *"created_at >= '2026-12-10T11:00:00"* || "$q" == *"created_at >= '2026-12-09T12:00:00"* ]] || { echo "起点不对：$q" >&2; exit 3; }
 printf 'TK20261210-ABCDEFGH\tbilling\t1\nTK20261210-QRSTUVWX\tconnect\t0\nnot-a-ticket\tother\t0\n'
 EOF
 chmod +x "$W/psql"
 export PANDORA_TICKETS_PSQL="$W/psql"
 printf 'v2026.12.2\t3\t4\t1\t4\n' >"$W/versions"
+printf 'TK20261201-OLDSUPPL\tconnect\t2\t1\t2\t2026-12-10T11:25:00Z\nTK20261201-BADTIMEX\tconnect\t1\t1\t0\tyesterday\nnot-a-ticket\tother\t1\t0\t0\t2026-12-10T11:30:00Z\n' >"$W/supplements"
 # 假 journalctl：serve 一次 panic、一次升级时的正常停（不算），worker 一次 OOM；核时间窗是「现在」前 1 小时
 cat >"$W/journalctl" <<'EOF'
 #!/usr/bin/env bash
@@ -155,6 +164,22 @@ want 工单一张一行 "新${T}工单${T}1${T}0${T}"
 want 工单归类键 "[工单] TK20261210-ABCDEFGH 类别=billing${T}图 1 张"
 want 工单第二张 "[工单] TK20261210-QRSTUVWX 类别=connect${T}图 0 张"
 absent 不像工单号的丢掉 "not-a-ticket"
+# 旧单补充：一行，条数是补了几条与之前几条；归类键带最后一条的时间（每批新证据一个标签），补充列带原标签，
+# 原标签就是这张单当初「新工单」那一行的标签（同一张单靠它找回原线程）
+orig="err-$(printf '工单\t[工单] TK20261201-OLDSUPPL 类别=connect' | sha1sum | cut -c1-12)"
+sup="$(grep -F 'TK20261201-OLDSUPPL' <<<"$out" || true)"
+[ "$(cut -f1-4,6,7 <<<"$sup")" = "新${T}工单${T}2${T}1${T}[工单] TK20261201-OLDSUPPL 类别=connect 补充至 2026-12-10T11:25:00Z${T}新图 2 张；原标签 $orig" ] \
+  && echo "PASS 工单补充" || { echo "FAIL 工单补充：$sup"; FAILED=1; }
+sl="$(cut -f5 <<<"$sup")"
+[[ "$sl" =~ ^err-[0-9a-f]{12}$ && "$sl" != "$orig" ]] && echo "PASS 补充标签不同于原标签" || { echo "FAIL 补充标签：$sl"; FAILED=1; }
+absent 补充时间不对的丢掉 "BADTIMEX"
+# 同一张单又补了一条：最后一条的时间变了，标签跟着变（新证据再叫醒一次）；没有新证据时标签不变（上面「标签稳定」那条一起核）
+printf 'TK20261201-OLDSUPPL\tconnect\t3\t1\t2\t2026-12-10T11:40:00Z\n' >"$W/supplements"
+sl2="$(PANDORA_LOG_DIR="$W" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh" | grep -F 'TK20261201-OLDSUPPL' | cut -f5 || true)"
+[[ "$sl2" =~ ^err-[0-9a-f]{12}$ && "$sl2" != "$sl" ]] && echo "PASS 新证据新标签" || { echo "FAIL 新证据新标签：$sl $sl2"; FAILED=1; }
+printf 'TK20261201-OLDSUPPL\tconnect\t2\t1\t2\t2026-12-10T11:25:00Z\n' >"$W/supplements"
+sl3="$(PANDORA_LOG_DIR="$W" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh" | grep -F 'TK20261201-OLDSUPPL' | cut -f5 || true)"
+[ "$sl3" = "$sl" ] && echo "PASS 没有新证据标签不变" || { echo "FAIL 没有新证据标签不变：$sl $sl3"; FAILED=1; }
 want 数据巡检程序算错的列 "新${T}数据巡检${T}2${T}0${T}"
 want 数据巡检归类键 "[数据巡检] ledger_drift${T}自 2026-12-10T08:19Z"
 want 数据巡检第二项 "[数据巡检] order_paid_unfulfilled"
@@ -187,9 +212,9 @@ if PANDORA_WINDOW_HOURS=25 PANDORA_LOG_DIR="$W" bash "$HERE/error-groups.sh" >/d
 W3="$(mktemp -d)"
 out3="$(PANDORA_TICKETS_PSQL=false PANDORA_JOURNALCTL=false PANDORA_LOG_DIR="$W3" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh" 2>"$W3/err")" && rc=0 || rc=$?
 [ "$rc" = 0 ] && [ -z "$out3" ] && grep -qF '工单读不到' "$W3/err" && echo "PASS 读库失败不拦" || { echo "FAIL 读库失败不拦：rc=$rc $out3"; FAILED=1; }
-# 没有日志也照列工单
+# 没有日志也照列工单（两张新单与一张旧单的补充）
 out4="$(PANDORA_LOG_DIR="$W3" PANDORA_NOW='2026-12-10 12:00:00' bash "$HERE/error-groups.sh")"
-[ "$(grep -c "${T}工单${T}" <<<"$out4")" = 2 ] && echo "PASS 没有日志也列工单" || { echo "FAIL 没有日志也列工单：$out4"; FAILED=1; }
+[ "$(grep -c "${T}工单${T}" <<<"$out4")" = 3 ] && echo "PASS 没有日志也列工单" || { echo "FAIL 没有日志也列工单：$out4"; FAILED=1; }
 # 碰壁记录刚上线（基线里一条都没有）：什么都不判
 W2="$(mktemp -d)"; trap 'rm -rf -- "$W" "$W2" "$W3"' EXIT
 export PANDORA_TICKETS_PSQL=false PANDORA_JOURNALCTL=false

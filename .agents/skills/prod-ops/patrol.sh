@@ -8,7 +8,8 @@
 #   报错分组 <北京时间>：没有新报错 | 列出 N 类
 # 之后每个问题一行，Tab 分隔：
 #   巡检：问题  <标签 patrol-12 位>  新|已报过 <线程 ID>  <文案>
-#   报错：error-groups.sh 的原行，前面加一列「无线程」「有线程 <线程 ID,…>」或「没查成」（查线程出错，改用 find_thread 查这个标签）
+#   报错：error-groups.sh 的原行，前面加一列「无线程」「有线程 <线程 ID,…>」或「没查成」（查线程出错，改用 find_thread 查这个标签）；
+#     工单补充行自己的标签没有线程、补充列里的原标签有时是「原线程 <线程 ID,…>」
 # 退出码：0 这一次没有要处理的（照抄第一行、归档本次运行）；1 有要处理的（照 skill 那一节接着做）；
 #   3 环境变量还没进来（先 amp orb restart-processes，再重跑一次）；64 参数不对。
 # 跑到结论就给探测站打一次卡（PATROL_CHECKIN_URL，开发项目的 secret；没配不打）：探测站两个周期没等到就报「没打卡」，
@@ -134,7 +135,7 @@ patrol() {
 }
 
 errors() {
-  local out rc=0 line label hit n=0
+  local out rc=0 line label orig hit n=0
   if ! connect; then
     echo "报错分组没有执行：巡检账号连不上"
     return 1
@@ -152,10 +153,19 @@ errors() {
   echo "报错分组 $(now_bj)：列出 $n 类"
   while IFS= read -r line; do
     label="$(cut -f5 <<<"$line")"
+    # 工单补充行另带这张单的原标签：自己的标签没有线程（这批补充还没转过）时，按原标签找原来的线程
+    orig=""
+    [[ "$(cut -f7 <<<"$line")" =~ (^|；)原标签\ (err-[0-9a-f]{12})$ ]] && orig="${BASH_REMATCH[2]}"
     if ! [[ "$label" =~ ^err-[0-9a-f]{12}$ ]] || ! hit="$(threads "label:$label")"; then
       printf '没查成\t%s\n' "$line"
     elif [ -n "$hit" ]; then
       printf '有线程 %s\t%s\n' "$(cut -f1 <<<"$hit" | paste -sd, -)" "$line"
+    elif [ -z "$orig" ]; then
+      printf '无线程\t%s\n' "$line"
+    elif ! hit="$(threads "label:$orig")"; then
+      printf '没查成\t%s\n' "$line"
+    elif [ -n "$hit" ]; then
+      printf '原线程 %s\t%s\n' "$(cut -f1 <<<"$hit" | paste -sd, -)" "$line"
     else
       printf '无线程\t%s\n' "$line"
     fi
