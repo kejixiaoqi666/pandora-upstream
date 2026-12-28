@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { filenameFromDisposition, saveFile } from '../../../core/download'
-import { formatCount, formatDateTime } from '../../../core/format'
+import { EMPTY_VALUE, formatCount, formatDateTime, formatFullTime } from '../../../core/format'
 import { navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, Empty, FilterTabs, Input, Modal, Pager, QueryView, SearchField, Select, Table, Tag, Toolbar, useToast, type TableColumn } from '../../../ui'
@@ -40,7 +40,7 @@ const columns: TableColumn<AuditEvent>[] = [
     width: '128px',
     hideOnMobile: true,
     render: (e) => (
-      <span className={auditCss.time} title={formatDateTime(e.occurred_at)}>
+      <span className={auditCss.time} title={formatFullTime(e.occurred_at)}>
         {clockTime(e.occurred_at)}
       </span>
     ),
@@ -59,7 +59,7 @@ const columns: TableColumn<AuditEvent>[] = [
           <span className={`${auditCss.auditWhoSub} m-only`}>
             <span>{actionLabel(e.action)}</span> · {clockTime(e.occurred_at)}
           </span>
-          {objectLabel(e) !== '—' && <span className={`${auditCss.auditWhoSub} m-only`}>{objectLabel(e)}</span>}
+          {objectLabel(e) !== EMPTY_VALUE && <span className={`${auditCss.auditWhoSub} m-only`}>{objectLabel(e)}</span>}
           <span className={`${auditCss.auditWhoSub} m-only`} title={correlation.title}>{correlation.short}</span>
         </span>
       )

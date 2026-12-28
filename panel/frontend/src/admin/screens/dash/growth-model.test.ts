@@ -15,12 +15,12 @@ describe('sourcesView', () => {
       maturing: 5,
     })
     expect(v.rows.map((r) => [r.label, r.muted, r.paid, r.revenue])).toEqual([
-      ['t.me', false, '3 · 37.5%', '¥123.45'],
-      ['直接访问', true, '0 · 0.0%', '¥0.00'],
-      ['其它', true, '1 · 50.0%', '¥5.00'],
+      ['t.me', false, '3 · 38%', '¥123.45'],
+      ['直接访问', true, '0 · 0%', '¥0.00'],
+      ['其它', true, '1 · 50%', '¥5.00'],
     ])
     expect(new Set([...v.rows.map((r) => r.key), v.total.key]).size).toBe(4)
-    expect(v.total).toMatchObject({ label: '合计', signups: '14', paid: '4 · 28.6%' })
+    expect(v.total).toMatchObject({ label: '合计', signups: '14', paid: '4 · 29%' })
     expect(v.showVisits).toBe(false)
     expect(v.note).toBe('其中 5 人注册还不满 30 天，付的钱还在累计')
   })
@@ -49,8 +49,8 @@ describe('renewalsView', () => {
       ],
     })
     expect(v.rows.map((r) => [r.label, r.periods, r.renewed, r.rate, r.observing])).toEqual([
-      ['12-28 – 01-03', '7', '1', '14.3%', true],
-      ['11-30 – 12-06', '41', '16', '39.0%', false],
+      ['12-28 – 01-03', '7', '1', '14%', true],
+      ['11-30 – 12-06', '41', '16', '39%', false],
     ])
     expect(renewalsView({ batches: [] }).empty).toBe(true)
   })

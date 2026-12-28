@@ -2,7 +2,7 @@ import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { isApiError } from '../../../core/api-error'
-import { formatCount } from '../../../core/format'
+import { EMPTY_VALUE, formatCount } from '../../../core/format'
 import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, Empty, Input, Menu, Modal, QueryView, Table, Tag, TextArea, useToast, type TableColumn } from '../../../ui'
@@ -137,13 +137,13 @@ export function GroupsTab() {
         </span>
       ),
     },
-    // groupRefs 空时返回 '—'（logic.ts），那时写「未被引用」
+    // groupRefs 空时返回 EMPTY_VALUE（groups.ts），那时写「未被引用」
     {
       key: 'refs',
       hideOnMobile: true,
       header: '被引用',
       width: '150px',
-      render: (g) => <span className={gcss.muted}>{groupRefs(g) === '—' ? '未被引用' : groupRefs(g)}</span>,
+      render: (g) => <span className={gcss.muted}>{groupRefs(g) === EMPTY_VALUE ? '未被引用' : groupRefs(g)}</span>,
     },
     {
       key: 'ops',

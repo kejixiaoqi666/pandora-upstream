@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { moneyInput } from '../../../core/format'
+import { EmptyValue } from '../../../ui'
 import { Num } from '../../kit'
 import { discountText } from './logic'
 
@@ -26,7 +28,7 @@ export function Overview({ balance, discountBp, dailyLimit, left, actions }: {
           </div>
           <div className="mt-2 flex items-baseline gap-1">
             <span className="text-title">¥</span>
-            <span className="num text-figure-lg">{(balance / 100).toFixed(2)}</span>
+            <span className="num text-figure-lg">{moneyInput(balance)}</span>
           </div>
         </div>
         <div className="flex w-full gap-2 max-sm:*:flex-1 max-sm:*:px-2! sm:w-auto">{actions}</div>
@@ -39,7 +41,7 @@ export function Overview({ balance, discountBp, dailyLimit, left, actions }: {
         <div className="flex gap-2">
           <dt className="text-muted-foreground">今天还能开</dt>
           <dd className={left === 0 ? 'font-semibold text-warn' : 'font-semibold'}>
-            <Num>{left ?? '—'}</Num>
+            <Num>{left ?? <EmptyValue />}</Num>
             <span className="font-normal text-muted-foreground"> / {dailyLimit} 份</span>
           </dd>
         </div>

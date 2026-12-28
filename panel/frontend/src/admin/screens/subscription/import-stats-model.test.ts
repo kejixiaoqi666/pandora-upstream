@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { formatPercent } from '../../../core/format'
 import { actionRateText, dayTotals, IMPORT_APP_LABEL, shareRows, type ImportStats } from './import-stats-model'
 
 const days: ImportStats['days'] = [
@@ -20,10 +21,10 @@ describe('导入页统计', () => {
 
   it('来源按次数从多到少，占比按合计，认不出的 App 原样显示', () => {
     const rows = shareRows(days, (d) => d.opens, IMPORT_APP_LABEL)
-    expect(rows.map((r) => [r.label, r.n, r.pct])).toEqual([
-      ['Shadowrocket', 3, 43],
-      ['Stash', 3, 43],
-      ['unknown', 1, 14],
+    expect(rows.map((r) => [r.label, r.n, formatPercent(r.ratio)])).toEqual([
+      ['Shadowrocket', 3, '43%'],
+      ['Stash', 3, '43%'],
+      ['unknown', 1, '14%'],
     ])
   })
 

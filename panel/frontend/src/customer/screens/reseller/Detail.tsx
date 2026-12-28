@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { SkeletonOf } from '@/components/ui/skeleton-of'
 import { cn } from '@/lib/utils'
-import { formatDateTime, relativeTime } from '../../../core/format'
-import { HoldButton, Input, Tag, useToast } from '../../../ui'
+import { formatDate } from '../../../core/format'
+import { EmptyValue, HoldButton, Input, Tag, Time, Truncate, useToast } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
 import { LoadError } from '../common/Blocks'
 import { copyText } from '../../../core/clipboard'
-import { formatDate } from '../common/traffic'
 import { Fold } from './Fold'
 import { useDetail, useRevokeAccountSessions, useSetAccountPassword } from './queries'
 import { pausedTag, remainText, remainTone, STATE_TEXT, STATE_TONE, trafficText } from './logic'
@@ -103,11 +102,13 @@ function Head({ item }: { item: ResellerItem }) {
 }
 
 /** 「名称 值 动作」一行；长链接截断，不把弹层撑宽 */
-function Line({ name, value, mono = false, children }: { name: string; value: ReactNode; mono?: boolean; children?: ReactNode }) {
+function Line({ name, value, mono = false, children }: { name: string; value: string; mono?: boolean; children?: ReactNode }) {
   return (
     <div className="flex min-h-12 items-center gap-3 px-4 text-label">
       <dt className="w-8 flex-none text-muted-foreground">{name}</dt>
-      <dd className={cn('min-w-0 flex-1 truncate', mono && 'font-mono')}>{value}</dd>
+      <dd className="min-w-0 flex-1">
+        <Truncate text={value} mono={mono} />
+      </dd>
       {children && <dd className="flex flex-none gap-3">{children}</dd>}
     </div>
   )
@@ -161,13 +162,14 @@ function Body({ item, d, active }: { item: ResellerItem; d: ResellerDetail; acti
 
       <dl className="grid grid-cols-2 gap-4 text-label sm:grid-cols-4">
         <Fact name="在线设备">
-          {u.online ?? '—'} / {u.limit ?? '不限'}
+          {u.online ?? <EmptyValue />} / {u.limit ?? '不限'}
         </Fact>
         <Fact name="近 7 天来源" warn={d.sources_7d > SOURCES_WARN}>
           {d.sources_7d} 个
         </Fact>
         <Fact name="第一次用">{u.first_use ? formatDate(u.first_use) : '还没用过'}</Fact>
-        <Fact name="最近登录">{account?.last_login_at ? relativeTime(account.last_login_at) : '还没登录过'}</Fact>
+        {/* 一周以前写到年份和分钟，四列时一格放不下，让它在日期和时刻之间折行 */}
+        <Fact name="最近登录">{account?.last_login_at ? <Time at={account.last_login_at} className="[&_time]:whitespace-normal!" /> : '还没登录过'}</Fact>
       </dl>
       {d.sources_7d > SOURCES_WARN && <p className="rounded-xl bg-warn-soft px-4 py-2.5 text-label text-warn">来源偏多，可能被分享了，可以「重置链接」</p>}
       {account && account.status !== 'active' && <p className="rounded-xl bg-warn-soft px-4 py-2.5 text-label text-warn">客户账号{ACCOUNT_STATUS[account.status] ?? account.status}</p>}
@@ -182,10 +184,9 @@ function Body({ item, d, active }: { item: ResellerItem; d: ResellerDetail; acti
             <ul className="divide-y divide-border">
               {d.fetches.map((f, i) => (
                 <li key={`${f.at}-${i}`} className="flex gap-3 py-2">
-                  <span className="flex-none" title={formatDateTime(f.at)}>
-                    {relativeTime(f.at)}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate font-mono">{f.ip || '—'}</span>
+                  {/* 手机上时间折成日期、时刻两行，宽度让给 IP */}
+                  <Time at={f.at} className="flex-none max-sm:w-22 max-sm:[&_time]:whitespace-normal!" />
+                  <span className="min-w-0 flex-1">{f.ip ? <Truncate text={f.ip} mono /> : <EmptyValue />}</span>
                   <span className="min-w-0 truncate">{f.ua_family || '未知 App'}</span>
                   {!f.ok && <span className="flex-none text-destructive">失败</span>}
                 </li>
@@ -262,11 +263,11 @@ function Sessions({ id, sessions, active }: { id: string; sessions: NonNullable<
         <ul className="divide-y divide-border">
           {sessions.map((s, i) => (
             <li key={`${s.created_at}-${i}`} className="flex gap-3 py-2">
-              <span className="min-w-0 flex-1 truncate" title={s.user_agent}>
-                {s.user_agent || '未知设备'}
+              <span className="min-w-0 flex-1">
+                <Truncate text={s.user_agent || '未知设备'} />
               </span>
-              <span className="flex-none" title={formatDateTime(s.last_seen_at)}>
-                {relativeTime(s.last_seen_at)}活跃
+              <span className="flex-none">
+                最近活跃 <Time at={s.last_seen_at} />
               </span>
             </li>
           ))}

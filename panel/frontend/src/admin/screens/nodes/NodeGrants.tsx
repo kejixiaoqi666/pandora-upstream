@@ -1,6 +1,5 @@
 import { href } from '../../../core/router'
-import { formatDateTime } from '../../../core/format'
-import { QueryView, Table, Tag } from '../../../ui'
+import { QueryView, Table, Tag, Time } from '../../../ui'
 import { useNow } from '../../kit'
 import { grantState, sortGrants, useNodeGrants } from '../users/grants'
 import css from './detail.module.css'
@@ -40,7 +39,7 @@ export function NodeGrants({ nodeId }: { nodeId: string }) {
               },
             },
             { key: 'source', header: '来源', width: '100px', hideOnMobile: true, render: (r) => <span className={css.faint}>{SOURCE[r.source]}</span> },
-            { key: 'exp', header: '到期', width: '150px', render: (r) => <span className={css.faint}>{r.expires_at ? formatDateTime(r.expires_at) : '长期有效'}</span> },
+            { key: 'exp', header: '到期', width: '150px', render: (r) => <span className={css.faint}>{r.expires_at ? <Time at={r.expires_at} variant="absolute" /> : '长期有效'}</span> },
           ]}
           footer={<span>共 {page.grants.length} 条</span>}
         />

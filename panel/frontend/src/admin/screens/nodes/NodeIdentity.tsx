@@ -1,5 +1,4 @@
-import { formatDateTime } from '../../../core/format'
-import { QueryView } from '../../../ui'
+import { QueryView, Time } from '../../../ui'
 import { CopyButton, KvList, KvRow, SectionTitle, Status, type StatusTone } from '../../kit'
 import css from './detail.module.css'
 import { useNodeIdentity } from './queries'
@@ -39,9 +38,9 @@ export function NodeIdentity({ node }: { node: NodeRow }) {
             {d.identity && (
               <>
                 <KvRow label="有效期">
-                  {formatDateTime(d.identity.issued_at)} 至 {formatDateTime(d.identity.expires_at)}
+                  <Time at={d.identity.issued_at} variant="absolute" /> 至 <Time at={d.identity.expires_at} variant="absolute" />
                 </KvRow>
-                {d.identity.revoked_at && <KvRow label="吊销时间">{formatDateTime(d.identity.revoked_at)}</KvRow>}
+                {d.identity.revoked_at && <KvRow label="吊销时间"><Time at={d.identity.revoked_at} variant="absolute" /></KvRow>}
                 <KvRow label="证书指纹" action={<CopyButton value={d.identity.fingerprint_sha256} label="复制证书指纹" />}>
                   <span className={`${css.mono} ${css.breakAll}`}>{d.identity.fingerprint_sha256}</span>
                 </KvRow>

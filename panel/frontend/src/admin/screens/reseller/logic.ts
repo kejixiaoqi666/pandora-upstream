@@ -1,5 +1,5 @@
 import { isApiError } from '../../../core/api-error'
-import { formatMoney } from '../../../core/format'
+import { EMPTY_VALUE, formatMoney, trimDecimals } from '../../../core/format'
 import type { Application, Reseller, ResellerSettings, SalesTotals } from './queries'
 
 // 校验口径与 settings/service/reseller.go 同字：折扣 0–9000 万分比（最多打一折），每日上限 1–2000 份。
@@ -23,7 +23,7 @@ export function bpToPercent(bp: number): string {
 export function discountText(bp: number): string {
   if (bp <= 0) return '不打折'
   const zhe = (10000 - bp) / 1000
-  return `打 ${Number(zhe.toFixed(2))} 折`
+  return `打 ${trimDecimals(zhe, 2)} 折`
 }
 
 export interface SettingsForm {
@@ -71,7 +71,7 @@ export interface MemberTerm {
 /** 列表里一位分销商的折扣（生效值）；专属比统一更优惠的在来源里写明（用户 12-01 定要提示） */
 export function memberDiscount(own: number | null, unified: number | undefined): MemberTerm {
   if (own !== null) return { value: discountText(own), from: aboveUnified(own, unified) ? '专属，比统一更优惠' : '专属' }
-  return { value: unified === undefined ? '—' : discountText(unified), from: '统一' }
+  return { value: unified === undefined ? EMPTY_VALUE : discountText(unified), from: '统一' }
 }
 
 /**
@@ -79,8 +79,8 @@ export function memberDiscount(own: number | null, unified: number | undefined):
  * 一位小数、去掉末尾的 0（用户 12-01 定）。
  */
 export function aboveUnifiedText(own: number, unified: number): string {
-  const zhe = unified <= 0 ? '不打折' : `${Number(((10000 - unified) / 1000).toFixed(2))} 折`
-  const less = Number((((own - unified) / (10000 - unified)) * 100).toFixed(1))
+  const zhe = unified <= 0 ? '不打折' : `${trimDecimals((10000 - unified) / 1000, 2)} 折`
+  const less = trimDecimals(((own - unified) / (10000 - unified)) * 100, 1)
   return `比统一折扣（${zhe}）更优惠，每单少收约 ${less}%`
 }
 
@@ -114,7 +114,7 @@ export function ownDailyLimitBody(text: string): { body: { daily_limit: number |
 /** 列表里一位分销商的每天上限（生效值） */
 export function memberDailyLimit(own: number | null, unified: number | undefined): MemberTerm {
   if (own !== null) return { value: `${own} 份`, from: '专属' }
-  return { value: unified === undefined ? '—' : `${unified} 份`, from: '统一' }
+  return { value: unified === undefined ? EMPTY_VALUE : `${unified} 份`, from: '统一' }
 }
 
 /** 卖出的份数：开通加续费（每份一张单） */
@@ -129,13 +129,13 @@ export function netIncome(t: SalesTotals): number {
 
 /** 列表「卖出」：累计份数在上、本月在下；从没卖过的只写横线 */
 export function memberSold(s: Reseller['sales']): MemberTerm {
-  if (soldCount(s.all) === 0) return { value: '—', from: '' }
+  if (soldCount(s.all) === 0) return { value: EMPTY_VALUE, from: '' }
   return { value: `${soldCount(s.all)} 份`, from: `本月 ${soldCount(s.month)} 份` }
 }
 
 /** 列表「收益」：累计实收在上、本月在下；从没有过进出的只写横线 */
 export function memberIncome(s: Reseller['sales']): MemberTerm {
-  if (s.all.spent === 0 && s.all.refunded === 0) return { value: '—', from: '' }
+  if (s.all.spent === 0 && s.all.refunded === 0) return { value: EMPTY_VALUE, from: '' }
   return { value: formatMoney(netIncome(s.all)), from: `本月 ${formatMoney(netIncome(s.month))}` }
 }
 

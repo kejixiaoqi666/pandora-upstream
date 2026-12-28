@@ -30,6 +30,7 @@ function screenOf(width?: number, height?: number, dpr?: number): string {
   const long = Math.max(a, b)
   const short = Math.min(a, b)
   if (short < 10 || long > 99_999) return ''
+  // eslint-disable-next-line no-restricted-syntax -- 上报给后端比对的设备特征，不是给人看的数字
   const ratio = Number.isFinite(dpr) && (dpr as number) > 0 ? Number((dpr as number).toFixed(2)) : 1
   return ratio === 1 || ratio >= 100 ? `${long}x${short}` : `${long}x${short}@${ratio}`
 }
@@ -49,6 +50,7 @@ function readEnv(): DeviceEnv {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } }
   let timezone: string | undefined
   try {
+    // eslint-disable-next-line no-restricted-syntax -- 只读浏览器的时区名用来上报，不格式化时间
     timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
   } catch {
     timezone = undefined

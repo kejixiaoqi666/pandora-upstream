@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { formatDateTime, formatCount, relativeTime } from '../../../core/format'
+import { formatCount } from '../../../core/format'
 import { href, navigate } from '../../../core/router'
-import { Button, Empty, QueryView, Reveal, Table, Tag } from '../../../ui'
+import { Button, Empty, EmptyValue, QueryView, Reveal, Table, Tag, Time } from '../../../ui'
 import { Callout, cx, IpLink, KvList, KvRow, SectionTitle } from '../../kit'
 import { TERM_HINT } from '../security/logic'
 import { clientFamilyLabel, fetchResultLabel, networkLabel } from '../security/trace'
@@ -92,11 +92,11 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
                     key: 'geo',
                     header: '归属地',
                     hideOnMobile: true,
-                    render: (r) => [r.geo, networkLabel(r.network_kind)].filter(Boolean).join(' · ') || '—',
+                    render: (r) => [r.geo, networkLabel(r.network_kind)].filter(Boolean).join(' · ') || <EmptyValue />,
                   },
                   { key: 'count', hideOnMobile: true, header: '次数', align: 'right', render: (r) => r.count },
-                  { key: 'first', hideOnMobile: true, header: '首次', render: (r) => <span className={css.muted}>{formatDateTime(r.first)}</span> },
-                  { key: 'last', header: '最近', align: 'right', render: (r) => <span className={css.muted}>{relativeTime(r.last, now)}</span> },
+                  { key: 'first', hideOnMobile: true, header: '首次', render: (r) => <Time at={r.first} variant="absolute" className={css.muted} /> },
+                  { key: 'last', header: '最近', align: 'right', render: (r) => <Time at={r.last} now={now} className={css.muted} /> },
                   {
                     key: 'accounts',
                     hideOnMobile: true,
@@ -201,9 +201,7 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
                     key: 'last',
                     header: '最近',
                     align: 'right',
-                    render: (r) => (
-                      <span className={css.muted}>{r.last_seen ? <span className={css.nowrap}>{relativeTime(r.last_seen, now)}</span> : '—'}</span>
-                    ),
+                    render: (r) => <Time at={r.last_seen} now={now} className={css.muted} />,
                   },
                 ]}
               />
@@ -234,9 +232,9 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
                     width: '148px',
                     mono: true,
                     render: (r) => {
-                      if (!r.ip) return '—'
+                      if (!r.ip) return <EmptyValue />
                       const shown = showFetchIp ? r.ip : maskIp(r.ip)
-                      return showFetchIp ? <IpLink ip={r.ip}>{shown}</IpLink> : shown || '—'
+                      return showFetchIp ? <IpLink ip={r.ip}>{shown}</IpLink> : shown || <EmptyValue />
                     },
                   },
                   {
@@ -261,7 +259,7 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
                     key: 'at',
                     header: '时间',
                     align: 'right',
-                    render: (r) => <span className={css.muted}>{relativeTime(r.at, now)}</span>,
+                    render: (r) => <Time at={r.at} now={now} className={css.muted} />,
                   },
                 ]}
               />
@@ -322,7 +320,7 @@ function SharedAccounts({ accounts }: { accounts: UserProfile['related'] }) {
 
 /** 订阅拉取的客户端：客户端系列写在上面，完整 User-Agent 写在下面（过长折行，悬停可看全文）。 */
 export function FetchClient({ family, ua }: { family: string; ua: string }) {
-  const label = clientFamilyLabel(family) || '—'
+  const label = clientFamilyLabel(family) || <EmptyValue />
   if (!ua) return <>{label}</>
   return (
     <>

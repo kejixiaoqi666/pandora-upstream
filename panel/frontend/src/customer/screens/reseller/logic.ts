@@ -1,4 +1,4 @@
-import { formatMoney } from '../../../core/format'
+import { formatMoney, trimDecimals } from '../../../core/format'
 import type { StatusTagTone } from '../../../ui'
 import { gb } from '../common/catalog'
 import type { DestroyPreview, RenewQuote, ResellerItem, ResellerState } from './schemas'
@@ -53,7 +53,7 @@ export const STATE_TONE: Readonly<Record<ResellerState, StatusTagTone>> = {
 export function discountText(bp: number): string {
   if (bp <= 0) return '按零售价'
   const zhe = (10000 - Math.min(bp, DISCOUNT_BP_MAX)) / 1000
-  return `${Number(zhe.toFixed(2))} 折`
+  return `${trimDecimals(zhe, 2)} 折`
 }
 
 /** 分销单价（分）：零售价 ×（10000 − 折扣）÷ 10000，向零截断到分（Go order resellerPrice 的 Truncate(2)） */

@@ -3,8 +3,9 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { failureText } from '../../../core/error-ref'
+import { formatCount } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Empty, Pager, QueryView, Select, Table, Tag, type TableColumn, useToast } from '../../../ui'
+import { Button, Card, Empty, EmptyValue, Pager, QueryView, Select, Table, Tag, type TableColumn, useToast } from '../../../ui'
 import { BulkAction, BulkBar } from '../../kit'
 import { runBulk } from '../users/row-actions'
 import { useCodesReport } from './GenerateCodes'
@@ -73,7 +74,7 @@ export function BatchCodes({ batch, onExport }: { batch: Batch; onExport: () => 
   }
 
   const total = codes.data?.total ?? 0
-  const scope = `批次 ${batchLabel(batch)}${status ? ` · ${CODE_STATUS[status]!.label}` : ''}${codes.data?.total !== undefined ? ` · 共 ${codes.data.total.toLocaleString('zh-CN')} 张` : ''}`
+  const scope = `批次 ${batchLabel(batch)}${status ? ` · ${CODE_STATUS[status]!.label}` : ''}${codes.data?.total !== undefined ? ` · 共 ${formatCount(codes.data.total)} 张` : ''}`
 
   const codeFooter =
     total > CODE_PAGE ? <Pager inline total={total} limit={CODE_PAGE} offset={offset} onChange={(o) => { setOffset(o); setPicked(new Set()) }} /> : undefined
@@ -97,7 +98,7 @@ export function BatchCodes({ batch, onExport }: { batch: Batch; onExport: () => 
       key: 'user',
       header: '兑换人',
       hideOnMobile: true,
-      render: (c) => <span className={css.muted}>{c.used_email || '—'}</span>,
+      render: (c) => <span className={css.muted}>{c.used_email || <EmptyValue />}</span>,
     },
     {
       key: 'action',

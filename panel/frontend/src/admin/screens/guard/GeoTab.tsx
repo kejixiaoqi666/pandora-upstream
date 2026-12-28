@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import { formatPercent } from '../../../core/format'
 import { Callout } from '../../kit'
-import { Card, QueryView, Segmented, StatStrip } from '../../../ui'
+import { Card, Percent, QueryView, Segmented, StatStrip } from '../../../ui'
 import { countText, kindLabel, REGION_LABEL, shareRows, type ShareRow } from './logic'
 import { useGuardAnalysis } from './queries'
 import css from './guard.module.css'
@@ -49,7 +50,7 @@ export function GeoTab() {
 
 function pctText(rows: ShareRow[], key: string): string {
   const r = rows.find((x) => x.key === key)
-  return r ? `${r.pct}%` : '0%'
+  return formatPercent(r?.ratio ?? 0)
 }
 
 function Share({ title, subtitle, rows }: { title: string; subtitle?: string; rows: ShareRow[] }) {
@@ -64,9 +65,9 @@ function Share({ title, subtitle, rows }: { title: string; subtitle?: string; ro
           <div key={r.key} className={css.shareRow}>
             <span className={css.shareLabel}>{r.label || kindLabel(r.key)}</span>
             <span className={css.shareBar} aria-hidden="true">
-              <span className={css.shareFill} style={{ width: `${Math.max(r.pct, 1)}%` }} />
+              <span className={css.shareFill} style={{ width: `${Math.max(r.ratio * 100, 1)}%` }} />
             </span>
-            <span className={css.mono}>{r.pct}%</span>
+            <Percent ratio={r.ratio} className={css.mono} />
             <span className={`${css.mono} ${css.faint}`}>{countText(r.ips)} 个 IP</span>
           </div>
         ))

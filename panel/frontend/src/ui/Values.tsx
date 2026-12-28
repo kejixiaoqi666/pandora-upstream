@@ -69,7 +69,7 @@ export interface TimeProps {
   /** ISO 时间串或 Date；null 或解析不了显示「—」 */
   at: string | Date | null | undefined
   /**
-   * relative（默认）：7 天内相对时间，更早绝对时间；
+   * relative（默认）：7 天内相对时间，更早只写日期；
    * expiry：到期说法「38 天后到期」；absolute：总是绝对时间
    */
   variant?: 'relative' | 'expiry' | 'absolute'

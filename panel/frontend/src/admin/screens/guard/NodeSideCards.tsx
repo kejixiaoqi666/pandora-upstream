@@ -1,5 +1,5 @@
-import { formatBytes, formatDateTime } from '../../../core/format'
-import { Card, Table, Tag } from '../../../ui'
+import { formatCount } from '../../../core/format'
+import { Bytes, Card, EmptyValue, Table, Tag, Time } from '../../../ui'
 import { KvList, KvRow } from '../../kit'
 import type { AccountProfile, IPProfile } from './behavior-schemas'
 import { BAND_NAME } from './behavior-logic'
@@ -17,7 +17,7 @@ export function NodeIPCard({ node, onOpen }: { node: NodeIP; onOpen: (t: Profile
     <Card title="节点侧" subtitle="近 30 天" flush={node.holders.length > 0 && !d}>
       {d && (
         <KvList boxed>
-          <KvRow label="探测事件（近 30 天）">{d.events} 条{d.last_seen ? `，最近 ${formatDateTime(d.last_seen)}` : ''}</KvRow>
+          <KvRow label="探测事件（近 30 天）">{formatCount(d.events)} 条{d.last_seen && <>，最近 <Time at={d.last_seen} /></>}</KvRow>
           <KvRow label="节点上的处置">{d.blocked ? <Tag tone="danger">已封（L{d.level}）</Tag> : '没有生效的封禁'}</KvRow>
           <KvRow label="风险画像">{d.band ? `${BAND_NAME[d.band] ?? d.band}（${d.score} 分）` : '没有画像'}</KvRow>
         </KvList>
@@ -30,7 +30,7 @@ export function NodeIPCard({ node, onOpen }: { node: NodeIP; onOpen: (t: Profile
           { key: 'email', header: '账号', render: (h) => <button type="button" className={css.link} onClick={() => onOpen({ kind: 'account', key: h.user_id })}>{h.email || h.user_id.slice(0, 8)}</button> },
           { key: 'days', header: '天数', width: '70px', render: (h) => h.days },
           { key: 'nodes', header: '节点数', width: '80px', hideOnMobile: true, render: (h) => h.nodes },
-          { key: 'last', header: '最近', width: '140px', render: (h) => <span className={css.mono}>{formatDateTime(h.last)}</span> },
+          { key: 'last', header: '最近', width: '140px', render: (h) => <Time at={h.last} /> },
         ]}
       />
     </Card>
@@ -49,9 +49,9 @@ export function NodeUsageCards({ node, onOpen }: { node: NodeUsage; onOpen: (t: 
             rowKey={(f) => f.ip}
             columns={[
               { key: 'ip', header: 'IP', render: (f) => <button type="button" className={`${css.link} ${css.mono}`} onClick={() => onOpen({ kind: 'ip', key: f.ip.replace(/\/64$/, '') })}>{f.ip}</button> },
-              { key: 'events', header: '事件', width: '70px', render: (f) => f.events },
-              { key: 'state', header: '处置', width: '90px', render: (f) => (f.blocked ? <Tag tone="danger">已封</Tag> : '—') },
-              { key: 'band', header: '画像', width: '110px', hideOnMobile: true, render: (f) => (f.band ? (BAND_NAME[f.band] ?? f.band) : '—') },
+              { key: 'events', header: '事件', width: '70px', render: (f) => formatCount(f.events) },
+              { key: 'state', header: '处置', width: '90px', render: (f) => (f.blocked ? <Tag tone="danger">已封</Tag> : <EmptyValue />) },
+              { key: 'band', header: '画像', width: '110px', hideOnMobile: true, render: (f) => (f.band ? (BAND_NAME[f.band] ?? f.band) : <EmptyValue />) },
             ]}
           />
         </Card>
@@ -65,7 +65,7 @@ export function NodeUsageCards({ node, onOpen }: { node: NodeUsage; onOpen: (t: 
             { key: 'day', header: '日期', render: (d) => d.day },
             { key: 'devices', header: '来源地址数', render: (d) => d.devices },
             { key: 'nodes', header: '节点数', render: (d) => d.nodes },
-            { key: 'bytes', header: '流量', render: (d) => formatBytes(d.bytes) },
+            { key: 'bytes', header: '流量', render: (d) => <Bytes value={d.bytes} /> },
           ]}
         />
       </Card>
@@ -78,8 +78,8 @@ export function NodeUsageCards({ node, onOpen }: { node: NodeUsage; onOpen: (t: 
             { key: 'name', header: '节点', render: (n) => n.name },
             { key: 'days', header: '天数', width: '70px', render: (n) => n.days },
             { key: 'devices', header: '来源地址', width: '90px', hideOnMobile: true, render: (n) => n.devices },
-            { key: 'bytes', header: '流量', width: '100px', render: (n) => formatBytes(n.bytes) },
-            { key: 'last', header: '最近', width: '140px', render: (n) => <span className={css.mono}>{formatDateTime(n.last)}</span> },
+            { key: 'bytes', header: '流量', width: '100px', render: (n) => <Bytes value={n.bytes} /> },
+            { key: 'last', header: '最近', width: '140px', render: (n) => <Time at={n.last} /> },
           ]}
         />
       </Card>
@@ -96,12 +96,12 @@ export function LoginSourcesCard({ logins }: { logins: AccountProfile['logins'] 
         rows={logins}
         rowKey={(l) => `${l.asn}-${l.country}`}
         columns={[
-          { key: 'asn', header: '运营商号', width: '110px', render: (l) => <span className={css.mono}>{l.asn > 0 ? `AS${l.asn}` : '—'}</span> },
-          { key: 'country', header: '国家', width: '80px', render: (l) => l.country || '—' },
+          { key: 'asn', header: '运营商号', width: '110px', render: (l) => <span className={css.mono}>{l.asn > 0 ? `AS${l.asn}` : <EmptyValue />}</span> },
+          { key: 'country', header: '国家', width: '80px', render: (l) => l.country || <EmptyValue /> },
           { key: 'kind', header: '网络', hideOnMobile: true, render: (l) => kindLabel(l.kind) },
           { key: 'registered', header: '', width: '70px', render: (l) => (l.registered ? <Tag>注册</Tag> : null) },
-          { key: 'hits', header: '次数', width: '70px', render: (l) => l.hits },
-          { key: 'last', header: '最近', width: '150px', render: (l) => <span className={css.mono}>{formatDateTime(l.last_at)}</span> },
+          { key: 'hits', header: '次数', width: '70px', render: (l) => formatCount(l.hits) },
+          { key: 'last', header: '最近', width: '150px', render: (l) => <Time at={l.last_at} /> },
         ]}
       />
     </Card>

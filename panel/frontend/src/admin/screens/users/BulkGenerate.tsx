@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { filenameFromDisposition, saveFile } from '../../../core/download'
 import { formatCount, formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Input, Select, Table, Tag, useToast, type TableColumn } from '../../../ui'
+import { Button, Card, EmptyValue, Input, Select, Table, Tag, Time, useToast, type TableColumn } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { Fold } from '../../kit'
 import {
@@ -203,9 +203,8 @@ function JobProgress({ job, onDownload, onClose }: { job: GenerationJob; onDownl
 
 type UserGroupRow = { id: string; name: string }
 
-function groupNameFor(groups: readonly UserGroupRow[], groupId: string | null): string {
-  if (!groupId) return '—'
-  return groups.find((g) => g.id === groupId)?.name ?? '—'
+function groupNameFor(groups: readonly UserGroupRow[], groupId: string | null): string | undefined {
+  return groupId ? groups.find((g) => g.id === groupId)?.name : undefined
 }
 
 function GenerationRecordsTable({
@@ -223,7 +222,7 @@ function GenerationRecordsTable({
       hideOnMobile: true,
       header: '时间',
       width: '140px',
-      render: (j) => <span className={`${ops.dim} ${ops.num}`}>{formatDateTime(j.created_at)}</span>,
+      render: (j) => <Time at={j.created_at} variant="absolute" className={`${ops.dim} ${ops.num}`} />,
     },
     {
       key: 'reason',
@@ -232,12 +231,12 @@ function GenerationRecordsTable({
         <span className={ops.reasonCell}>
           {j.reason}
           <span className={ops.sub2}>{j.email_prefix}@{j.email_domain}</span>
-          <span className={`${ops.sub2} m-only`}>{formatDateTime(j.created_at)}</span>
+          <Time at={j.created_at} variant="absolute" className={`${ops.sub2} m-only`} />
         </span>
       ),
     },
     { key: 'total', header: '数量', align: 'right', render: (j) => <span className="num">{formatCount(j.total)}</span> },
-    { key: 'group', hideOnMobile: true, header: '用户组', render: (j) => <span className={ops.dim}>{groupNameFor(groups, j.group_id)}</span> },
+    { key: 'group', hideOnMobile: true, header: '用户组', render: (j) => <span className={ops.dim}>{groupNameFor(groups, j.group_id) ?? <EmptyValue />}</span> },
     {
       key: 'result',
       header: '结果',

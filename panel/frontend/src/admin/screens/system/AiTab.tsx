@@ -2,12 +2,12 @@ import { Add01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { isApiError } from '../../../core/api-error'
-import { formatDateTime, formatRelativeTime } from '../../../core/format'
+import { formatDateTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { useNow } from '../../../core/useNow'
 import { RowMenu } from '../../../components/ui/row-menu'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Empty, Input, Modal, QueryView, Segmented, Table, Tag, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, Empty, Input, Modal, QueryView, Segmented, Table, Tag, Time, useToast } from '../../../ui'
 import { Callout, CopyButton, EmptyArt, PageActions, RadioCards } from '../../kit'
 import { useSwitches } from '../security/queries'
 import {
@@ -152,12 +152,12 @@ function TokenTable({ rows, onCreate }: { rows: readonly ApiToken[]; onCreate: (
             hideOnMobile: true,
             render: (r) => <Tag tone={r.scope === 'write' ? 'warn' : 'neutral'}>{SCOPE_LABEL[r.scope]}</Tag>,
           },
-          { key: 'expires', header: '到期', hideOnMobile: true, render: (r) => formatDateTime(r.expires_at) },
+          { key: 'expires', header: '到期', hideOnMobile: true, render: (r) => <Time at={r.expires_at} variant="absolute" /> },
           {
             key: 'used',
             header: '最近使用',
             hideOnMobile: true,
-            render: (r) => (r.last_used_at === null ? <span className={css.muted}>从未使用</span> : formatRelativeTime(r.last_used_at, now)),
+            render: (r) => (r.last_used_at === null ? <span className={css.muted}>从未使用</span> : <Time at={r.last_used_at} now={now} />),
           },
           {
             key: 'state',

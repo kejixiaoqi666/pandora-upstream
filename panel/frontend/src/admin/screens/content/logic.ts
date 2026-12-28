@@ -1,4 +1,4 @@
-import { formatDateTime } from '../../../core/format'
+import { formatDate, formatDateTime } from '../../../core/format'
 import { SEVERITIES, type Announcement, type AnnStatus, type Kind, type Page, type Severity, type Visibility } from './schemas'
 
 const runes = (s: string) => [...s.trim()].length
@@ -74,18 +74,18 @@ export function visibleAnns(list: readonly Announcement[], filter: AnnFilter): A
   return rows.sort((a, b) => Number(b.pinned) - Number(a.pinned))
 }
 
-/** 列表里的时间：草稿「未发布」，定时 MM-DD HH:mm 发布，其余 MM-DD 发布 */
+/** 列表里的时间：草稿「未发布」，定时 YYYY-MM-DD HH:mm 发布，其余 YYYY-MM-DD 发布 */
 export function annWhen(a: Pick<Announcement, 'status' | 'publish_at' | 'created_at'>): string {
   if (a.status === 'draft') return '未发布'
-  const at = formatDateTime(a.publish_at ?? a.created_at).slice(5)
-  return a.status === 'scheduled' ? `${at} 发布` : `${at.slice(0, 5)} 发布`
+  const at = a.publish_at ?? a.created_at
+  return `${a.status === 'scheduled' ? formatDateTime(at) : formatDate(at)} 发布`
 }
 
 /** 弹窗头部的 meta：新建还没保存，定时还差一把，已发布的报发布时间 */
 export function annMeta(a: Announcement | null): string {
   if (!a) return '保存后出现在列表里'
-  if (a.status === 'scheduled' && a.publish_at) return `将于 ${formatDateTime(a.publish_at).slice(5)} 发布`
-  if (a.publish_at) return `发布于 ${formatDateTime(a.publish_at).slice(5)}`
+  if (a.status === 'scheduled' && a.publish_at) return `将于 ${formatDateTime(a.publish_at)} 发布`
+  if (a.publish_at) return `发布于 ${formatDateTime(a.publish_at)}`
   return '保存后出现在列表里'
 }
 
@@ -372,6 +372,7 @@ const COMMON_TIMEZONES: ReadonlyArray<readonly [string, string]> = [
 /** 「UTC+8」「UTC−3:30」「UTC」；运行环境不认识的名字返回 null */
 export function utcOffsetLabel(tz: string, at: Date = new Date()): string | null {
   try {
+    // eslint-disable-next-line no-restricted-syntax -- 只用它查时区此刻的偏移，不是显示格式化，core/format.ts 没有对应函数
     const part = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(at).find((p) => p.type === 'timeZoneName')
     const raw = part?.value ?? ''
     return raw === 'GMT' || raw === 'GMT+0' ? 'UTC' : raw.replace(/^GMT/, 'UTC').replace('-', '−')

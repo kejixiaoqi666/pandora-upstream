@@ -68,7 +68,7 @@ function TwoFactorForm({ onClose }: { onClose: () => void }) {
           {(s) =>
             s.enabled ? (
               <p className={css.lead}>
-                已开启{s.enabled_at ? `（${formatDateTime(s.enabled_at).slice(0, 16)}）` : ''}。登录后台要再输一次手机验证器上的动态码；还剩 <b>{s.recovery_codes}</b> 个恢复码{s.recovery_codes < 3 ? '，快用完了，建议重新生成' : ''}。
+                已开启{s.enabled_at ? `（${formatDateTime(s.enabled_at)}）` : ''}。登录后台要再输一次手机验证器上的动态码；还剩 <b>{s.recovery_codes}</b> 个恢复码{s.recovery_codes < 3 ? '，快用完了，建议重新生成' : ''}。
               </p>
             ) : (
               <p className={css.lead}>还没开启。开启后，登录后台除了密码，还要输入手机验证器（如 Google Authenticator、1Password、微软 Authenticator）上的 6 位动态码，密码泄露了别人也登不进来。</p>

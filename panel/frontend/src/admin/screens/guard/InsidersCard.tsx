@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { formatDateTime } from '../../../core/format'
-import { Card, FilterTabs, Pager, QueryView, SearchField, Table, Tag, Toolbar, type TableColumn } from '../../../ui'
+import { Card, EmptyValue, FilterTabs, Pager, QueryView, SearchField, Table, Tag, Time, Toolbar, Truncate, type TableColumn } from '../../../ui'
 import { useGuardInsiders } from './queries'
 import type { GuardInsider } from './schemas'
 import css from './guard.module.css'
@@ -19,11 +18,11 @@ export function InsidersCard() {
   const [offset, setOffset] = useState(0)
   const list = useGuardInsiders({ ...(kind ? { kind } : {}), ...(q.trim() ? { q: q.trim() } : {}), limit: PAGE, offset })
   const columns: TableColumn<GuardInsider>[] = [
-    { key: 'value', header: '内容', render: (r) => <span className={`${css.mono} ${css.ellipsis}`} title={r.value}>{r.value}</span> },
+    { key: 'value', header: '内容', render: (r) => <Truncate text={r.value} className={`${css.clip} ${css.mono}`} /> },
     { key: 'kind', header: '类型', width: '72px', render: (r) => <Tag tone="neutral">{r.kind === 'email' ? '邮箱' : 'IP'}</Tag> },
-    { key: 'label', header: '来源标签', width: '150px', hideOnMobile: true, render: (r) => <span className={css.muted}>{r.label || '—'}</span> },
-    { key: 'note', header: '备注', hideOnMobile: true, render: (r) => <span className={`${css.ellipsis} ${css.muted}`} title={r.note || undefined}>{r.note || '—'}</span> },
-    { key: 'at', header: '记录时间', width: '168px', hideOnMobile: true, render: (r) => <span className={css.time}>{formatDateTime(r.created_at)}</span> },
+    { key: 'label', header: '来源标签', width: '150px', hideOnMobile: true, render: (r) => <span className={css.muted}>{r.label || <EmptyValue />}</span> },
+    { key: 'note', header: '备注', hideOnMobile: true, render: (r) => (r.note ? <Truncate text={r.note} className={`${css.clip} ${css.muted}`} /> : <EmptyValue />) },
+    { key: 'at', header: '记录时间', width: '168px', hideOnMobile: true, render: (r) => <Time at={r.created_at} variant="absolute" className={css.time} /> },
   ]
   return (
     <div className={css.stack}>

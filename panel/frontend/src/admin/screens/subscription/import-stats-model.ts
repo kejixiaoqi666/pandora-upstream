@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { formatPercent } from '../../../core/format'
 
 // 订阅导入页统计（GET v1/subscription-import-stats）：用浏览器打开订阅链接看到的「一键导入」页的打开与点击。
 
@@ -46,7 +47,8 @@ export interface ShareRow {
   key: string
   label: string
   n: number
-  pct: number
+  /** 占合计的比例，0–1 */
+  ratio: number
 }
 
 /** 把若干天的计数合并后按次数从多到少排，占比按合计算；0 次的不列 */
@@ -57,7 +59,7 @@ export function shareRows(days: Day[], pick: (d: Day) => Record<string, number>,
   return Object.entries(total)
     .filter(([, n]) => n > 0)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([key, n]) => ({ key, label: labels[key] ?? key, n, pct: all === 0 ? 0 : Math.round((n * 100) / all) }))
+    .map(([key, n]) => ({ key, label: labels[key] ?? key, n, ratio: n / all }))
 }
 
 /** 点击率：一键导入 + 复制 占打开数的比例；没打开过写「—」 */
@@ -69,5 +71,5 @@ export function actionRateText(days: Day[]): string {
     views += t.views
     acts += t.opens + t.copies
   }
-  return views === 0 ? '—' : `${Math.min(100, Math.round((acts * 100) / views))}%`
+  return formatPercent(views === 0 ? null : Math.min(1, acts / views))
 }

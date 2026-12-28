@@ -9,7 +9,7 @@ const SALES: Sales = {
     { kind: 'renewal', amount: 60000, orders: 6 },
     { kind: 'upgrade', amount: 0, orders: 0 },
   ],
-  // 零售 70000 里续费 20000，分销进货 20000 全是续费：合起来 66.7%，分开是 28.6% 与 100.0%
+  // 零售 70000 里续费 20000，分销进货 20000 全是续费：合起来 67%，分开是 29% 与 100%
   channels: [
     { channel: 'retail', sales: 70000, renewal: 20000 },
     { channel: 'reseller', sales: 20000, renewal: 20000 },
@@ -31,11 +31,11 @@ describe('salesView', () => {
     expect(v.empty).toBe(false)
     expect(v.total).toBe('¥900.00')
     expect(v.kinds.map((k) => [k.label, k.share])).toEqual([
-      ['新购', '33.3%'],
-      ['续费', '66.7%'],
+      ['新购', '33%'],
+      ['续费', '67%'],
     ])
-    expect(v.renewalShare).toEqual({ retail: '28.6%', reseller: '100.0%' })
-    expect(v.plans[0]).toMatchObject({ name: '月付 100G', share: '66.7%', barPct: 100 })
+    expect(v.renewalShare).toEqual({ retail: '29%', reseller: '100%' })
+    expect(v.plans[0]).toMatchObject({ name: '月付 100G', share: '67%', barPct: 100 })
     expect(v.plans[2]).toMatchObject({ key: 'other', barPct: expect.closeTo(16.67, 1) })
   })
 
@@ -48,7 +48,7 @@ describe('salesView', () => {
   it('流量加油包单列一类，计入总额', () => {
     const v = salesView({ ...SALES, kinds: [...SALES.kinds, { kind: 'boost', amount: 10000, orders: 4 }] })
     expect(v.total).toBe('¥1,000.00')
-    expect(v.kinds.find((k) => k.key === 'boost')).toMatchObject({ label: '流量加油包', share: '10.0%' })
+    expect(v.kinds.find((k) => k.key === 'boost')).toMatchObject({ label: '流量加油包', share: '10%' })
   })
 
   it('没有销售：empty，没有续费占比', () => {
@@ -59,6 +59,6 @@ describe('salesView', () => {
 
   it('只有零售销售：分销写「没有销售」', () => {
     const v = salesView({ ...SALES, channels: [{ channel: 'retail', sales: 90000, renewal: 60000 }, { channel: 'reseller', sales: 0, renewal: 0 }] })
-    expect(v.renewalShare).toEqual({ retail: '66.7%', reseller: '没有销售' })
+    expect(v.renewalShare).toEqual({ retail: '67%', reseller: '没有销售' })
   })
 })

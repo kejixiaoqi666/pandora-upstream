@@ -1,3 +1,4 @@
+import { formatClock, formatRelativeTime } from '../../../core/format'
 import type { Message, QueueParams, Ticket, TicketCategory, TicketDetail, TicketPriority, TicketStatus } from './queries'
 
 /** 回复与备注的长度上限（后端 trim 后 1–5000 字） */
@@ -155,7 +156,7 @@ export function waitLabel(
   t: Pick<Ticket, 'status' | 'last_reply_at' | 'sla_breached' | 'last_message_author_kind'> & { resolved_at?: string | null },
   now: Date,
 ): { text: string; late: boolean } {
-  if (!isOpenStatus(t.status)) return { text: messageTime(t.resolved_at ?? t.last_reply_at, now), late: false }
+  if (!isOpenStatus(t.status)) return { text: formatRelativeTime(t.resolved_at ?? t.last_reply_at, now), late: false }
   const late = t.sla_breached === true
   if (t.last_message_author_kind === 'agent') return { text: '已回复', late }
   const seconds = (now.getTime() - new Date(t.last_reply_at).getTime()) / 1000
@@ -178,7 +179,7 @@ export function slaLines(t: Pick<TicketDetail, 'status' | 'sla_first_response_du
   const lines: SlaLine[] = []
   const due = (at: string) => (new Date(at).getTime() - now.getTime()) / 1000
   if (t.first_responded_at) {
-    lines.push({ label: '首次响应', text: `已响应 · ${messageTime(t.first_responded_at, now)}`, tone: 'ok' })
+    lines.push({ label: '首次响应', text: `已响应 · ${formatRelativeTime(t.first_responded_at, now)}`, tone: 'ok' })
   } else {
     const left = due(t.sla_first_response_due)
     lines.push(
@@ -190,7 +191,7 @@ export function slaLines(t: Pick<TicketDetail, 'status' | 'sla_first_response_du
     )
   }
   const left = due(t.sla_resolution_due)
-  if (!isOpenStatus(t.status)) lines.push({ label: '解决时限', text: t.resolved_at ? `已解决 · ${messageTime(t.resolved_at, now)}` : '已结束', tone: 'ok' })
+  if (!isOpenStatus(t.status)) lines.push({ label: '解决时限', text: t.resolved_at ? `已解决 · ${formatRelativeTime(t.resolved_at, now)}` : '已结束', tone: 'ok' })
   else lines.push(left < 0 ? { label: '解决时限', text: `已超时 ${span(-left)}`, tone: 'danger' } : { label: '解决时限', text: `剩 ${span(left)}`, tone: left < 3600 ? 'warn' : 'neutral' })
   return lines
 }
@@ -198,24 +199,6 @@ export function slaLines(t: Pick<TicketDetail, 'status' | 'sla_first_response_du
 // ===========================================================================
 // 消息
 // ===========================================================================
-/** 「21:04」 */
-function clock(at: string): string {
-  const d = new Date(at)
-  if (Number.isNaN(d.getTime())) return at
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
-
-/** 今天的消息只给「21:04」，更早的给「09-22 11:20」，跨年再带年份 */
-export function messageTime(at: string, now: Date): string {
-  const d = new Date(at)
-  if (Number.isNaN(d.getTime())) return at
-  const p = (n: number) => String(n).padStart(2, '0')
-  const hm = clock(at)
-  if (d.toDateString() === now.toDateString()) return hm
-  const md = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${hm}`
-  return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}-${md}`
-}
-
 /** 对话里的日期分隔（样稿 .day）：今天 / 昨天 / 09-22，跨年带年份 */
 export function dayLabel(at: string, now: Date): string {
   const d = new Date(at)
@@ -237,7 +220,7 @@ export function messageView(m: Message, userEmail: string): { kind: BubbleKind; 
   const kind: BubbleKind = m.author_kind
   // 契约映射：who = author_name ?? (user ? user_email : '客服')
   const who = m.author_name ?? (m.author_kind === 'user' ? userEmail || '用户' : m.author_kind === 'system' ? '系统' : '客服')
-  return { kind, who, at: clock(m.created_at) }
+  return { kind, who, at: formatClock(m.created_at) }
 }
 
 /** 同一个人隔得不超过这么久连着发的算一组 */

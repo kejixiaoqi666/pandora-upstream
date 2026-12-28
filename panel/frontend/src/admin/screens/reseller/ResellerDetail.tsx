@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { DayBars } from '@/components/ui/day-bars'
 import { formatMoney } from '../../../core/format'
-import { Button, Modal, QueryView, Segmented, Skeleton, Tag } from '../../../ui'
+import { Button, Modal, Money, QueryView, Segmented, Skeleton, Tag, Time } from '../../../ui'
 import { Fold, KvList, KvRow } from '../../kit'
-import { formatShortDateTime } from '../marketing/logic'
 import { dayDetail, netIncome, soldCount } from './logic'
 import { useResellerStats, type Reseller, type SalesTotals } from './queries'
 import css from './reseller.module.css'
@@ -52,7 +51,9 @@ function Sales({ id }: { id: string }) {
           <div className="flex flex-wrap items-start justify-between gap-(--space-12)">
             <div>
               <p className="text-label text-muted-foreground">收益</p>
-              <p className="my-(--space-4) text-figure-lg text-foreground tabular-nums">{formatMoney(netIncome(data[period]))}</p>
+              <p className="my-(--space-4) text-figure-lg text-foreground tabular-nums">
+                <Money minor={netIncome(data[period])} />
+              </p>
               {/* 没有退回也占着这一行：换时间段时下面的图不上下跳 */}
               <p className="text-label text-muted-foreground tabular-nums">
                 {data[period].refunded > 0 ? `已减去退回的 ${formatMoney(data[period].refunded)}` : '没有退回'}
@@ -140,7 +141,9 @@ function Shop({ reseller: m }: { reseller: Reseller }) {
                 <span className={css.lines}>{m.note}</span>
               </KvRow>
             )}
-            <KvRow label="通过时间">{formatShortDateTime(m.approved_at)}</KvRow>
+            <KvRow label="通过时间">
+              <Time at={m.approved_at} variant="absolute" />
+            </KvRow>
           </KvList>
           {!filled && <p className={css.sub}>还没填 TG 群、续费链接、自定义线路和介绍。</p>}
           {filled && m.status === 'suspended' && <p className={css.sub}>暂停期间，客户看不到 TG 群、续费链接和自定义线路。</p>}

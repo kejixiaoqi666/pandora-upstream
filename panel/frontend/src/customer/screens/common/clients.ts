@@ -1,3 +1,4 @@
+import { trimDecimals } from '../../../core/format'
 import type { AppName } from './apps'
 
 // ---------------------------------------------------------------------------
@@ -94,5 +95,5 @@ export const protocolLabel = (protocol: string) => PROTOCOLS[protocol.toLowerCas
 /** 倍率标签：1 倍不显示，其余「×1.5」 */
 export function rateLabel(rate: number): string | null {
   if (!Number.isFinite(rate) || rate === 1) return null
-  return `×${Number(rate.toFixed(2))}`
+  return `×${trimDecimals(rate, 2)}`
 }

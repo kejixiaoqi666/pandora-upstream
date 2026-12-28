@@ -1,9 +1,8 @@
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { formatDateTime } from '../../../core/format'
 import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Input, QueryView } from '../../../ui'
+import { Button, Card, Input, QueryView, Time } from '../../../ui'
 import { HISTORY_KINDS } from './gateway-history'
 import { lookupNumber, recordedAction, requestLookupResponse, type RequestLookupResult } from './request-lookup'
 import { clientFamilyLabel, fetchResultLabel } from './trace'
@@ -29,7 +28,7 @@ function Results({ data }: { data: RequestLookupResult }) {
         {gateway.rows.length === 0 && <p>没有带此全号的网关归档。</p>}
         {gateway.rows.map((r) => <article key={r.source_id}>
           <strong>{recordedAction(r.action)}</strong>
-          <div>{formatDateTime(r.at)} · {HISTORY_KINDS.find(([kind]) => kind === r.kind)?.[1] ?? r.kind}</div>
+          <div><Time at={r.at} variant="absolute" /> · {HISTORY_KINDS.find(([kind]) => kind === r.kind)?.[1] ?? r.kind}</div>
           <dl><dt>归档关联账号</dt><dd><Account id={r.user_id} email={r.email} missing="未关联账号" /></dd>
             <dt>归档来源编号</dt><dd><code>{r.source_id}</code></dd></dl>
         </article>)}
@@ -39,7 +38,7 @@ function Results({ data }: { data: RequestLookupResult }) {
         {fetches.rows.length === 0 && <p>没有带此全号的拉取记录。</p>}
         {fetches.rows.map((r) => <article key={r.id}>
           <strong>{r.result === 'ok' ? '服务端已生成订阅' : fetchResultLabel(r.result)}{r.ops && ' · 运维拉取'}</strong>
-          <div>{formatDateTime(r.at)} · {clientFamilyLabel(r.ua_family)}{r.format && ` · ${r.format}`}</div>
+          <div><Time at={r.at} variant="absolute" /> · {clientFamilyLabel(r.ua_family)}{r.format && ` · ${r.format}`}</div>
           <dl><dt>订阅属主</dt><dd><Account id={r.user_id} email={r.email} missing="未识别属主" /></dd>
             <dt>订阅份编号</dt><dd><code>{r.subscription_id ?? '未记录'}</code></dd>
             <dt>凭据编号</dt><dd><code>{r.credential_id ?? '未记录'}</code></dd>

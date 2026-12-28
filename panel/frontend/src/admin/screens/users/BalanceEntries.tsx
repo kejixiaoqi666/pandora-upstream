@@ -1,8 +1,7 @@
 // 用户详情「订单与余额」页签里的余额流水（只读）：与用户端钱包是同一批分录，多了变动后余额与关联订单
 import { useState, type ReactNode } from 'react'
-import { formatDateTime, formatMoney } from '../../../core/format'
 import { href } from '../../../core/router'
-import { Empty, Pager, QueryView, Table } from '../../../ui'
+import { Empty, EmptyValue, Money, Pager, QueryView, Table, Time } from '../../../ui'
 import { SectionTitle } from '../../kit'
 import { BALANCE_ENTRIES_PAGE, useBalanceEntries, type UserDetail } from './queries'
 import { balanceEntryNote } from './ledger'
@@ -39,7 +38,7 @@ export function BalanceEntries({ d }: { d: UserDetail }) {
                 key: 'time',
                 header: '时间',
                 width: '136px',
-                render: (e) => <span className={css.dim}>{formatDateTime(e.at)}</span>,
+                render: (e) => <Time at={e.at} variant="absolute" className={css.dim} />,
               },
               {
                 key: 'kind',
@@ -62,7 +61,7 @@ export function BalanceEntries({ d }: { d: UserDetail }) {
                 width: '110px',
                 align: 'right',
                 hideOnMobile: true,
-                render: (e) => <span className="num">{formatMoney(e.balance_after)}</span>,
+                render: (e) => <Money minor={e.balance_after} />,
               },
               {
                 key: 'note',
@@ -78,7 +77,7 @@ export function BalanceEntries({ d }: { d: UserDetail }) {
                       )
                     : null
                   const memo = balanceEntryNote(e.kind, e.memo) || null
-                  if (!orderLink && !memo) return <span className={css.dim}>—</span>
+                  if (!orderLink && !memo) return <EmptyValue />
                   const parts: ReactNode[] = []
                   if (orderLink) parts.push(orderLink)
                   if (memo) parts.push(memo)

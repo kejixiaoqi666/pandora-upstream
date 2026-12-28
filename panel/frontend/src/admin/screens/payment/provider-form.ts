@@ -1,6 +1,6 @@
 // 支付渠道的新建与编辑表单：类型、支付方式、最低额与手续费、凭据、校验与请求体（12-07 从 billing/logic.ts 拆出，只搬不改）
 
-import { formatMoney, trimPercent } from '../../../core/format'
+import { formatMoney, moneyInput, trimPercent } from '../../../core/format'
 import type { Provider } from '../billing/schemas'
 import { chars, isOffline, methodLabel } from '../billing/logic'
 import type { Fields } from '../billing/logic'
@@ -91,7 +91,7 @@ export function parseMinAmount(input: string): number | null {
 }
 
 /** 分换成输入框里的元：100 → 1.00 */
-export const minAmountText = (cents: number) => (cents / 100).toFixed(2)
+export const minAmountText = (cents: number) => moneyInput(cents)
 
 /** 固定手续费（元）→ 分；空串当 0 */
 export function parseFeeFixed(input: string): number | null {
@@ -225,7 +225,7 @@ export function providerFormFrom(p: Provider): ProviderForm {
     allow_private_host: p.allow_private_host,
     // 旧渠道没配过最低额时后端按默认值算，表单也从默认值起步
     min_amount: minAmountText(p.min_amount > 0 ? p.min_amount : MIN_AMOUNT_DEFAULT),
-    fee_fixed: (p.fee_fixed / 100).toFixed(2),
+    fee_fixed: moneyInput(p.fee_fixed),
     fee_percent: trimPercent(p.fee_percent),
     // 密钥与 Webhook 密钥只写不读：编辑时从空起步，留空 = 不改；商户号回显
     merchant_id: p.merchant_id,

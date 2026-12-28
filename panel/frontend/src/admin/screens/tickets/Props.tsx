@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react'
-import { formatMoney } from '../../../core/format'
-import { Button } from '../../../ui'
+import { Button, Money, Time } from '../../../ui'
 import { currentSubscription, deviceView, isLive, quotaTraffic, subExpiryView, trafficQuota, type Tone } from '../users/logic'
 import { liveTarget } from '../users/detail'
 import { useUser } from '../users/queries'
 import type { TicketDetail } from './queries'
 import type { TicketControls } from './Controls'
-import { CATEGORY_LABELS, CLOSED_REASON_LABELS, PRIORITY_LABELS, messageTime, slaLines } from './logic'
+import { CATEGORY_LABELS, CLOSED_REASON_LABELS, PRIORITY_LABELS, slaLines } from './logic'
 import { useNow } from '../../kit'
 import css from './Props.module.css'
 
@@ -73,7 +72,7 @@ export function Props({ t, controls, userHref, orderHref }: { t: TicketDetail; c
           <Line label="提单 IP">
             <span className={css.mono}>{t.created_ip ?? '没有记录'}</span>
           </Line>
-          <Line label="最后动静">{messageTime(t.last_reply_at, now)}</Line>
+          <Line label="最后动静"><Time at={t.last_reply_at} now={now} /></Line>
         </dl>
       </section>
     </aside>
@@ -91,7 +90,7 @@ function UserLines({ userId, plan, now }: { userId: string; plan: string | undef
   const live = user.subscriptions.filter((s) => isLive(s.status)).length
   const balance = (
     <Line label="余额">
-      <span className="num">{formatMoney(user.balance)}</span>
+      <Money minor={user.balance} />
     </Line>
   )
   if (!sub) {

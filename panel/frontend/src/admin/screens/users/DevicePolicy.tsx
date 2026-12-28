@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { formatCount, relativeTime } from '../../../core/format'
+import { formatCount, formatRelativeTime } from '../../../core/format'
 import { href, navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { useSaveForm } from '../../../components/ui/save-scope'
 import { SettingLine, SettingLines } from '../../../components/ui/setting-line'
 import { RadioCards } from '../../kit'
-import { Card, Empty, Input, QueryView, Select, Table, Tag, type TableColumn } from '../../../ui'
+import { Card, Empty, EmptyValue, Input, QueryView, Select, Table, Tag, type TableColumn } from '../../../ui'
 import { useFailure } from '../../actions'
 import { DEVICE_WINDOWS, okSchema, useDevices, useInvalidateUsers, type DeviceMode, type DeviceWindow, type OnlineDevice } from './queries'
 import { devicePolicyAutoBuild, type DevicePolicyForm } from './groups'
@@ -119,9 +119,9 @@ function HotList({ rows, now }: { rows: OnlineDevice[]; now: Date }) {
       header: '订阅',
       render: (d) => (
         <>
-          <span>{d.email || '—'}</span>
+          <span>{d.email || <EmptyValue />}</span>
           <span className={signupCss.dpSubLine}>
-            {d.plan || '—'}
+            {d.plan || <EmptyValue />}
             {d.overridden ? ' · 已单独覆盖上限' : ''}
           </span>
         </>
@@ -166,10 +166,10 @@ function HotList({ rows, now }: { rows: OnlineDevice[]; now: Date }) {
     {
       key: 'seen',
       header: '最近在线',
-      width: '76px',
+      width: '100px',
       hideOnMobile: true,
       align: 'right',
-      render: (d) => <span className={signupCss.dpMuted}>{d.last_seen_at ? relativeTime(d.last_seen_at, now) : '—'}</span>,
+      render: (d) => (d.last_seen_at ? <span className={signupCss.dpMuted}>{formatRelativeTime(d.last_seen_at, now)}</span> : <EmptyValue />),
     },
   ]
   return <Table label="接近或超出上限的订阅" columns={columns} rows={rows} rowKey={(d) => d.subscription_id} onRowClick={open} />

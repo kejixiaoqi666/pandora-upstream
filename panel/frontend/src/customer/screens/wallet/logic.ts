@@ -1,4 +1,4 @@
-import { formatMoney } from '../../../core/format'
+import { formatMoney, formatPercent } from '../../../core/format'
 import type { IconName } from '../../kit'
 import { validityText } from '../common/catalog'
 import { shortDateTime } from '../common/orders'
@@ -274,7 +274,7 @@ export function redeemViews(c: RedeemCtx, options: readonly PlacementOption[], d
         return {
           key: o.key,
           label: m && sub ? `「${naming.dn(sub)}」` : `你的${plan}`,
-          desc: `本期已用 ${gb(used)}${cap ? `（${Math.round((used / cap) * 100)}%）` : ''} → 0`,
+          desc: `本期已用 ${gb(used)}${cap ? `（${formatPercent(used / cap)}）` : ''} → 0`,
           badge,
           sentence: card.type === 'mystery' ? `兑换后随机抽一项奖励，加到${who}。` : `${who}本期的流量清零重算：已用 ${gb(used)} → 0${cap ? `，又有 ${gb(cap)} 能用` : ''}。链接、到期日都不变${extra}。`,
           verb: card.type === 'mystery' ? '兑换，抽一次' : '兑换，流量清零重算',

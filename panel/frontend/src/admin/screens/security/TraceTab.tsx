@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { formatDateTime, relativeTime } from '../../../core/format'
+import { formatCount, formatDateTime } from '../../../core/format'
 import { useHashLocation } from '../../../core/router'
-import { Button, Empty, FilterTabs, QueryView, Segmented, Skeleton, StatStrip, Table, Tag, type TableColumn } from '../../../ui'
+import { Button, Empty, EmptyValue, FilterTabs, QueryView, Segmented, Skeleton, StatStrip, Table, Tag, Time, type TableColumn } from '../../../ui'
 import { TraceRuleDialog } from './TraceRuleDialog'
 import { useFailure, useRefreshTrace, useTraceActions, useTraceClients, useTraceIPs, useTraceReveal } from './queries'
 import {
@@ -86,8 +86,8 @@ function ClientRanking({ win }: { win: TraceWindow }) {
       align: 'right',
       render: (r) => (
         <>
-          {r.fetches.toLocaleString('zh-CN')}
-          <span className={css.sub}> {sharePct(r.fetches, rows)}%</span>
+          {formatCount(r.fetches)}
+          <span className={css.sub}> {sharePct(r.fetches, rows)}</span>
         </>
       ),
     },
@@ -96,10 +96,10 @@ function ClientRanking({ win }: { win: TraceWindow }) {
       header: '失败',
       align: 'right',
       hideOnMobile: true,
-      render: (r) => (r.failures > 0 ? <span className={css.bad}>{r.failures.toLocaleString('zh-CN')}</span> : <span className={css.muted}>0</span>),
+      render: (r) => (r.failures > 0 ? <span className={css.bad}>{formatCount(r.failures)}</span> : <span className={css.muted}>0</span>),
     },
-    { key: 'ips', header: '来源 IP', align: 'right', render: (r) => r.ips.toLocaleString('zh-CN') },
-    { key: 'accounts', header: '账号', align: 'right', hideOnMobile: true, render: (r) => r.accounts.toLocaleString('zh-CN') },
+    { key: 'ips', header: '来源 IP', align: 'right', render: (r) => formatCount(r.ips) },
+    { key: 'accounts', header: '账号', align: 'right', hideOnMobile: true, render: (r) => formatCount(r.accounts) },
   ]
   return (
     <QueryView query={q} rows={6} isEmpty={(d) => d.families.length === 0 && d.results.length === 0} empty={<Empty bare title="这段时间没有订阅拉取" />}>
@@ -117,7 +117,6 @@ function ClientRanking({ win }: { win: TraceWindow }) {
 /** 操作排行：各类操作的合计，以及操作最多的来源 IP（支付算下单时的真实 IP） */
 function ActionRanking({ win }: { win: TraceWindow }) {
   const q = useTraceActions(win)
-  const now = new Date()
   const reveal = useTraceReveal()
   const fail = useFailure()
   const [revealed, setRevealed] = useState<Record<string, string>>({})
@@ -131,9 +130,9 @@ function ActionRanking({ win }: { win: TraceWindow }) {
   }
   const groupCols: TableColumn<TraceActionGroup>[] = [
     { key: 'group', header: '操作', render: (r) => actionGroupLabel(r.group) },
-    { key: 'events', header: '次数', align: 'right', render: (r) => r.events.toLocaleString('zh-CN') },
-    { key: 'ips', header: '来源 IP', align: 'right', render: (r) => r.ips.toLocaleString('zh-CN') },
-    { key: 'accounts', header: '账号', align: 'right', hideOnMobile: true, render: (r) => r.accounts.toLocaleString('zh-CN') },
+    { key: 'events', header: '次数', align: 'right', render: (r) => formatCount(r.events) },
+    { key: 'ips', header: '来源 IP', align: 'right', render: (r) => formatCount(r.ips) },
+    { key: 'accounts', header: '账号', align: 'right', hideOnMobile: true, render: (r) => formatCount(r.accounts) },
   ]
   const ipCols: TableColumn<TraceActionIP>[] = [
     {
@@ -162,7 +161,7 @@ function ActionRanking({ win }: { win: TraceWindow }) {
         const label = networkLabel(r.network_kind)
         return (
           <span className="tag-end">
-            <span>{r.geo || '—'}</span>
+            <span>{r.geo || <EmptyValue />}</span>
             <span>{label ? <Tag tone={r.network_kind === 'datacenter' ? 'warn' : 'neutral'}>{label}</Tag> : null}</span>
           </span>
         )
@@ -174,20 +173,18 @@ function ActionRanking({ win }: { win: TraceWindow }) {
       render: (r) =>
         ACTION_GROUPS.filter(([k]) => r.counts[k]).map(([k, label]) => (
           <span key={k} className={css.sub}>
-            {label} {r.counts[k]}{' '}
+            {label} {formatCount(r.counts[k]!)}{' '}
           </span>
         )),
     },
-    { key: 'total', header: '合计', align: 'right', render: (r) => r.total.toLocaleString('zh-CN') },
-    { key: 'accounts', header: '账号', align: 'right', hideOnMobile: true, render: (r) => r.accounts },
+    { key: 'total', header: '合计', align: 'right', render: (r) => formatCount(r.total) },
+    { key: 'accounts', header: '账号', align: 'right', hideOnMobile: true, render: (r) => formatCount(r.accounts) },
     {
       key: 'last',
       header: '最近出现',
       align: 'right',
       render: (r) => (
-        <span className={css.muted} title={relativeTime(r.last, now)}>
-          {formatDateTime(r.last)}
-        </span>
+        <Time at={r.last} className={css.muted} />
       ),
     },
   ]
@@ -210,7 +207,7 @@ function ActionRanking({ win }: { win: TraceWindow }) {
           )}
           <p className={css.note}>
             最多列出 200 个 IP
-            {d.unmatched_payments > 0 && `；另有 ${d.unmatched_payments.toLocaleString('zh-CN')} 笔支付挂不上下单来源`}
+            {d.unmatched_payments > 0 && `；另有 ${formatCount(d.unmatched_payments)} 笔支付挂不上下单来源`}
           </p>
         </>
       )}
@@ -227,8 +224,8 @@ function Overview({ overview }: { overview: TraceOverview | undefined }) {
           label: '订阅拉取',
           value: (
             <>
-              {o.fetches.toLocaleString('zh-CN')}
-              {o.fetch_failures > 0 && <span className={css.sub}>失败 {o.fetch_failures.toLocaleString('zh-CN')}</span>}
+              {formatCount(o.fetches)}
+              {o.fetch_failures > 0 && <span className={css.sub}>失败 {formatCount(o.fetch_failures)}</span>}
             </>
           ),
         },
@@ -236,8 +233,8 @@ function Overview({ overview }: { overview: TraceOverview | undefined }) {
           label: '登录',
           value: (
             <>
-              {o.logins.toLocaleString('zh-CN')}
-              {o.login_failures > 0 && <span className={css.sub}>失败 {o.login_failures.toLocaleString('zh-CN')}</span>}
+              {formatCount(o.logins)}
+              {o.login_failures > 0 && <span className={css.sub}>失败 {formatCount(o.login_failures)}</span>}
             </>
           ),
         },
@@ -259,7 +256,7 @@ function Overview({ overview }: { overview: TraceOverview | undefined }) {
             <div key={r.region} className={css.regionRow}>
               <span className={css.regionName}>{r.region}</span>
               <span className={css.regionMeta}>
-                {r.ips} 个 IP · {r.hits.toLocaleString('zh-CN')} 次
+                {formatCount(r.ips)} 个 IP · {formatCount(r.hits)} 次
               </span>
             </div>
           ))

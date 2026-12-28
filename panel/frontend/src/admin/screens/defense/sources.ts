@@ -1,6 +1,6 @@
 // 防御的来源：网络归类与证据（ASN 表 + ip2region）、ASN 数据集与前缀名单状态、来源画像的评分与证据（12-07 从 logic.ts 拆出，只搬不改）
 
-import { formatCount, relativeTime } from '../../../core/format'
+import { formatCount, formatRelativeTime } from '../../../core/format'
 import type { TagTone } from '../../../ui'
 import type { DefenseIntel, DefenseList, NetworkKind, RiskBand, RiskEvidence, SourceClass, SourceRisk } from './schemas'
 import { NETWORK_KIND_LABEL } from '../../network-kind'
@@ -71,7 +71,7 @@ const FETCH_PAUSED_HINT = '要更新时到「设置 › 降级开关」打开「
 
 export function intelNote(intel: DefenseIntel | null, now: Date, fetchPaused = false): IntelNote | null {
   if (intel === null) return null
-  const ago = (iso: string | null) => (iso === null ? '' : relativeTime(iso, now))
+  const ago = (iso: string | null) => formatRelativeTime(iso, now)
   if (fetchPaused && !intel.loaded) return { tone: 'neutral', text: `外部 IP 情报下载已暂停，还没有 ASN 数据，来源暂时无法归类。${FETCH_PAUSED_HINT}。` }
   if (!intel.loaded) {
     return {
@@ -81,12 +81,12 @@ export function intelNote(intel: DefenseIntel | null, now: Date, fetchPaused = f
   }
   const size = `ASN 数据 IPv4 ${formatCount(intel.rows4)} 段 · IPv6 ${formatCount(intel.rows6)} 段 · ${formatCount(intel.asns)} 个 AS`
   if (intel.fell_back) return { tone: 'warn', text: `${size}。生效的数据集读不出来，已退回上一版，请检查数据库里的 ip_intel_datasets。` }
-  if (fetchPaused) return { tone: 'neutral', text: `${size} · 已暂停更新，沿用 ${ago(intel.last_success_at ?? intel.fetched_at)}前下载的数据。${FETCH_PAUSED_HINT}。` }
+  if (fetchPaused) return { tone: 'neutral', text: `${size} · 已暂停更新，沿用旧数据（上次更新 ${ago(intel.last_success_at ?? intel.fetched_at)}）。${FETCH_PAUSED_HINT}。` }
   if (intel.failures > 0) {
     return { tone: 'warn', text: `${size}。最近 ${intel.failures} 次更新失败，仍在使用旧数据：${intel.last_error}` }
   }
-  if (intel.stale) return { tone: 'warn', text: `${size}。已超过 48 小时没有成功更新（上次成功 ${ago(intel.last_success_at)}前）。` }
-  return { tone: 'neutral', text: `${size} · 上次更新 ${ago(intel.last_success_at ?? intel.fetched_at)}前` }
+  if (intel.stale) return { tone: 'warn', text: `${size}。已超过 48 小时没有成功更新（上次成功 ${ago(intel.last_success_at)}）。` }
+  return { tone: 'neutral', text: `${size} · 上次更新 ${ago(intel.last_success_at ?? intel.fetched_at)}` }
 }
 
 // ---------------------------------------------------------------------------
@@ -98,11 +98,7 @@ export const LIST_LABEL: Readonly<Record<string, string>> = { list_tor_exit: 'To
  * 外部 IP 情报下载暂停时，缺省名单（LIST_LABEL 里那三份）不更新、没数据都不算问题，只在末尾写「已暂停」；灰名单照常判 */
 export function listsNote(lists: readonly DefenseList[], now: Date, fetchPaused = false): IntelNote | null {
   if (lists.length === 0) return null
-  // 一天以内是「40 分钟」，更早是日期；只有前者要补「前」
-  const ago = (iso: string | null) => {
-    const r = iso === null ? '' : relativeTime(iso, now)
-    return /\d-\d/.test(r) ? r : `${r}前`
-  }
+  const ago = (iso: string | null) => formatRelativeTime(iso, now)
   const isPaused = (l: DefenseList) => fetchPaused && l.name in LIST_LABEL
   const problems: string[] = []
   for (const l of lists) {

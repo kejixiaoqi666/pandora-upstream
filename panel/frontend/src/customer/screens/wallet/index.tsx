@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { formatMoney } from '../../../core/format'
 import { navigate } from '../../../core/router'
-import { Empty, QueryView, Skeleton } from '../../../ui'
+import { Empty, EmptyValue, QueryView, Skeleton } from '../../../ui'
 import { Btn, Num } from '../../kit'
 import { useBalance } from '../../queries'
 import type { CustomerScreenProps } from '../index'
@@ -50,7 +50,7 @@ function BalanceCard({ onTopup, onRedeem }: { onTopup: () => void; onRedeem: () 
             {formatMoney(balance.data.balance)}
           </Num>
         ) : balance.isError ? (
-          <span className="text-muted-foreground">—</span>
+          <EmptyValue />
         ) : (
           <Skeleton width={180} height="1lh" />
         )}

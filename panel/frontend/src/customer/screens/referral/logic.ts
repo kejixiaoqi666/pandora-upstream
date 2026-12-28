@@ -212,13 +212,6 @@ export function txExplorerUrl(method: string, hash: string): string | null {
   }
 }
 
-/** 长哈希缩写：前 8 位 + … + 后 6 位；不超过 20 个字符原样返回 */
-export function shortHash(hash: string): string {
-  const h = hash.trim()
-  if (h.length <= 20) return h
-  return `${h.slice(0, 8)}…${h.slice(-6)}`
-}
-
 export function commissionRecords(c: Commission, now: Date = new Date()): CommissionRecord[] {
   const rows: CommissionRecord[] = []
   c.entries.forEach((e, i) => {

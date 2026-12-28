@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { formatRelativeTime } from '../../../core/format'
 
 // 站点级 DoH 密钥（订阅下发页「DoH 密钥」卡）：形状照 panel/internal/module/subscription/handler/doh_keys.go，
 // 无 omitempty 的字段必填，revoked_at / last_used_at 是指针（nullable）。
@@ -71,13 +72,9 @@ export function checkDohKeyForm(input: DohKeyFormInput, max: number, editing = f
   return { ok: true, body: { label, note, limit_per_hour: limit } }
 }
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-/** 「最近使用」列：从没被用过写「从未使用」，否则本地时间到分钟 */
-export function lastUsedText(iso: string | null): string {
-  if (iso === null) return '从未使用'
-  const d = new Date(iso)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+/** 手机上「最近使用」并进名称格的写法：从没被用过写「从未使用」，否则写相对时间 */
+export function lastUsedText(iso: string | null, now?: Date): string {
+  return iso === null ? '从未使用' : formatRelativeTime(iso, now)
 }
 
 /** 密钥提示尾巴：库里只存末 4 位，展示成 …xxxx 供辨认 */

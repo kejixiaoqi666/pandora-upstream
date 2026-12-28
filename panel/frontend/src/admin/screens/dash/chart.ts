@@ -1,6 +1,6 @@
-import { formatCount, formatMoney } from '../../../core/format'
+import { formatChange, formatCount, formatMoney, trimDecimals } from '../../../core/format'
 import type { ActivityPoint, RevenuePoint } from './queries'
-import { formatPercent, percentChange } from './logic'
+import { percentChange } from './logic'
 
 export const REVENUE_VIEW = { width: 600, height: 240 } as const
 export const ACTIVITY_VIEW = { width: 600, height: 240 } as const
@@ -8,19 +8,17 @@ export const ACTIVITY_VIEW = { width: 600, height: 240 } as const
 /**
  * 格式化坐标轴短写。
  * yuan = minor/100
- * yuan >= 10000 -> ¥${(yuan/10000).toFixed(1)}万 (去掉末尾 .0)
- * yuan >= 1000 -> ¥${(yuan/1000).toFixed(1)}k (去掉末尾 .0)
+ * yuan >= 10000 -> ¥…万（一位小数，去掉末尾 .0）
+ * yuan >= 1000 -> ¥…k（同上）
  * 否则 -> ¥${Math.round(yuan)}
  */
 export function shortYuan(minor: number): string {
   const yuan = minor / 100
   if (yuan >= 10000) {
-    const s = (yuan / 10000).toFixed(1).replace(/\.0$/, '')
-    return `¥${s}万`
+    return `¥${trimDecimals(yuan / 10000, 1)}万`
   }
   if (yuan >= 1000) {
-    const s = (yuan / 1000).toFixed(1).replace(/\.0$/, '')
-    return `¥${s}k`
+    return `¥${trimDecimals(yuan / 1000, 1)}k`
   }
   return `¥${Math.round(yuan)}`
 }
@@ -89,15 +87,15 @@ export function pathThrough(points: readonly { x: number; y: number }[], smooth 
   if (n === 0) return ''
   if (n === 1) {
     const pt = points[0]!
-    const xStr = pt.x.toFixed(1)
-    const yStr = pt.y.toFixed(1)
+    const xStr = trimDecimals(pt.x, 1)
+    const yStr = trimDecimals(pt.y, 1)
     return `M ${xStr} ${yStr} L ${xStr} ${yStr}`
   }
 
-  let d = `M ${points[0]!.x.toFixed(1)} ${points[0]!.y.toFixed(1)}`
+  let d = `M ${trimDecimals(points[0]!.x, 1)} ${trimDecimals(points[0]!.y, 1)}`
 
   if (!smooth) {
-    for (const pt of points.slice(1)) d += ` L ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`
+    for (const pt of points.slice(1)) d += ` L ${trimDecimals(pt.x, 1)} ${trimDecimals(pt.y, 1)}`
     return d
   }
 
@@ -113,7 +111,7 @@ export function pathThrough(points: readonly { x: number; y: number }[], smooth 
     const c2x = p2.x - (p3.x - p1.x) / 6
     const c2y = p2.y - (p3.y - p1.y) / 6
 
-    d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`
+    d += ` C ${trimDecimals(c1x, 1)} ${trimDecimals(c1y, 1)} ${trimDecimals(c2x, 1)} ${trimDecimals(c2y, 1)} ${trimDecimals(p2.x, 1)} ${trimDecimals(p2.y, 1)}`
   }
 
   return d
@@ -174,7 +172,7 @@ export function revenueChart(points: readonly RevenuePoint[], previousTotal: num
   )
   const baseTooSmall = previousTotal <= 0 || total > previousTotal * 10
   const delta = baseTooSmall ? null : percentChange(total, previousTotal)
-  const deltaText = delta === null ? '' : formatPercent(delta)
+  const deltaText = delta === null ? '' : formatChange(delta)
   const up = delta === null || delta >= 0
 
   const maxNet = n > 0 ? Math.max(...points.map((p) => p.displayed_net)) : 0

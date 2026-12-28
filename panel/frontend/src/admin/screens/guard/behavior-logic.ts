@@ -1,3 +1,4 @@
+import { EMPTY_VALUE, formatBytes, GIB } from '../../../core/format'
 import { alertBadgeLabel } from '../security/alerts'
 import type { Attention, CanaryBinding, V2Evidence } from './behavior-schemas'
 
@@ -72,14 +73,15 @@ export function v2DispositionLabel(v: {
   return v.disposition || v.verdict || '观察'
 }
 
+/** 后端给的 GB 数（1024 进制的小数）按统一的流量写法显示：0.14 → 143 MB，132.84 → 133 GB */
 export function formatGb(gb: number): string {
-  if (!Number.isFinite(gb) || gb <= 0) return '0 GB'
-  return `${gb >= 10 ? gb.toFixed(1) : gb.toFixed(2)} GB`
+  if (!Number.isFinite(gb)) return EMPTY_VALUE
+  return formatBytes(Math.round(Math.max(0, gb) * GIB))
 }
 
 export function evidenceBriefText(e: V2Evidence | undefined, archiveNote = ''): string {
   if (archiveNote.trim()) return archiveNote.trim()
-  if (!e) return '—'
+  if (!e) return EMPTY_VALUE
   if (e.summary.trim()) return e.summary.trim()
   return `30d ${formatGb(e.usage_30d_gb)} · 剔除自有 ${e.excluded_own_fetches} / 共用 ${e.excluded_shared_fetches} 条 · 清洁直连 ${e.clean_direct_fetches} 条`
 }

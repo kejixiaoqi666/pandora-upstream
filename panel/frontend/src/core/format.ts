@@ -61,27 +61,6 @@ export function formatBytes(value: string | number | bigint): string {
   return `${sign}${scaled / scale}${frac} ${BYTE_UNITS[i]}`
 }
 
-// ---------------------------------------------------------------------------
-// 相对时间：设计稿的「刚刚 / 2 分钟 / 6 分钟」口径，超过一天给 MM-DD。
-// ---------------------------------------------------------------------------
-export function relativeTime(at: Date | string, now: Date = new Date()): string {
-  const then = typeof at === 'string' ? new Date(at) : at
-  const seconds = Math.max(0, Math.floor((now.getTime() - then.getTime()) / 1000))
-  if (seconds < 60) return '刚刚'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes} 分钟`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours} 小时`
-  const mm = String(then.getMonth() + 1).padStart(2, '0')
-  const dd = String(then.getDate()).padStart(2, '0')
-  return `${mm}-${dd}`
-}
-
-/** relativeTime 的「N 分钟 / N 小时」补「前」，「刚刚」与日期（MM-DD）原样 */
-export function agoText(rel: string): string {
-  return /(分钟|小时)$/.test(rel) ? `${rel}前` : rel
-}
-
 /** 浏览器本地时区的 YYYY-MM-DD */
 export function localDate(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0')
@@ -223,24 +202,21 @@ function calendarDays(a: Date, b: Date): number {
 }
 
 /**
- * 相对时间：7 天内写相对（刚刚、3 分钟前、5 小时前、昨天 14:05、3 天前；将来同理写「后」「明天」），
- * 更早或更晚写绝对时间（2026-11-30 14:05）。悬停的完整时间用 formatFullTime。
+ * 已经发生的事的时间：7 天内写相对（刚刚、3 分钟前、5 小时前、昨天 14:05、3 天前），更早只写日期（2026-11-30）。
+ * 落在将来的写「刚刚」：那是本机时钟偏慢，或页面的 now 还没跟上。将来的时间用 formatExpiry。
+ * 悬停的完整时间用 formatFullTime。
  */
 export function formatRelativeTime(at: Maybe<Date | string>, now: Date = new Date()): string {
   const d = toDate(at)
   if (!d) return EMPTY_VALUE
-  const diff = d.getTime() - now.getTime()
-  const future = diff > 0
-  const abs = Math.abs(diff)
-  if (abs < 60_000) return '刚刚'
-  const minutes = Math.floor(abs / 60_000)
-  if (minutes < 60) return `${minutes} 分钟${future ? '后' : '前'}`
-  const days = calendarDays(now, d)
-  if (days === 0) return `${Math.floor(minutes / 60)} 小时${future ? '后' : '前'}`
-  if (days === -1) return `昨天 ${hhmm(d)}`
-  if (days === 1) return `明天 ${hhmm(d)}`
-  if (Math.abs(days) < 7) return `${Math.abs(days)} 天${future ? '后' : '前'}`
-  return formatDateTime(d)
+  const minutes = Math.floor((now.getTime() - d.getTime()) / 60_000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  const days = calendarDays(d, now)
+  if (days === 0) return `${Math.floor(minutes / 60)} 小时前`
+  if (days === 1) return `昨天 ${hhmm(d)}`
+  if (days < 7) return `${days} 天前`
+  return localDate(d)
 }
 
 /** 到期：按日历日算，「38 天后到期」「明天到期」「今天到期」「已到期」「已过期 3 天」。 */

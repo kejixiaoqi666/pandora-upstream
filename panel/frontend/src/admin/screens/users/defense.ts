@@ -1,3 +1,4 @@
+import { EMPTY_VALUE } from '../../../core/format'
 import type { TagTone } from '../../../ui'
 import type { ProfileDefenseSource } from './queries'
 import { NETWORK_KIND_LABEL } from '../../network-kind'
@@ -36,7 +37,7 @@ export function defenseBandTone(band: string): TagTone {
 
 /** 「72 · 高」；没有画像时写 — */
 export function defenseRiskText(s: Pick<ProfileDefenseSource, 'score' | 'band'>): string {
-  if (s.band === '') return '—'
+  if (s.band === '') return EMPTY_VALUE
   return `${s.score} · ${DEFENSE_BAND_LABEL[s.band] ?? s.band}`
 }
 
@@ -59,7 +60,7 @@ export function defenseLevelTone(level: number): TagTone {
 }
 
 /** 还有多久到期：「37 分钟」「4 小时」「2 天」；已过或读不出时间写「已到期」。
- *  relativeTime 只往后看（写「多久以前」），封禁到期要往前看，所以单独一个。 */
+ *  给「还有 …到期」这句话用，所以不带「后」，和 formatRelativeTime、formatExpiry 都不同。 */
 export function defenseUntilText(at: string, now: Date): string {
   const ms = new Date(at).getTime() - now.getTime()
   if (!Number.isFinite(ms) || ms <= 0) return '已到期'

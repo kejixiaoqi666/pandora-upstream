@@ -2,10 +2,10 @@ import { PencilEdit01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { useMutation } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { isApiError } from '../../../core/api-error'
-import { formatDateTime, formatRegion } from '../../../core/format'
+import { formatRegion } from '../../../core/format'
 import { href, navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, Empty, Flag, Input, Menu, Modal, QueryView, Region, SkeletonView, Tag, TextArea, useToast } from '../../../ui'
+import { Button, ConfirmModal, Empty, Flag, Input, Menu, Modal, Percent, QueryView, Region, SkeletonView, Tag, TextArea, Time, useToast } from '../../../ui'
 import {
   CopyButton,
   DangerRow,
@@ -43,7 +43,7 @@ import { ServerProxyRotateModal } from './ServerProxyRotateModal'
 import { ServerInstances } from './ServerInstances'
 import { ServerPeerLoss } from './ServerPeerLoss'
 import { headStatus, lineStatus } from '../nodes/diagnose'
-import { addressLabel, heartbeatLabel, protocolLabel, regionLead, STATUS_TONE } from '../nodes/logic'
+import { addressLabel, protocolLabel, regionLead, STATUS_TONE } from '../nodes/logic'
 import { certBadge, runState } from '../nodes/runtime'
 import css from '../nodes/nodes.module.css'
 import { HoldBanner } from '../nodes/HoldBanner'
@@ -78,7 +78,7 @@ export function Meters({ meters, stale = false }: { meters: readonly Meter[]; st
               style={{ width: `${m.percent ?? 0}%` }}
             />
           </span>
-          <span>{m.percent === null ? '—' : `${m.percent}%`}</span>
+          <Percent ratio={m.percent === null ? null : m.percent / 100} />
         </div>
       ))}
     </div>
@@ -353,7 +353,7 @@ function ServerDetailBody({
         side={
           <SideFacts label="服务器信息">
             {/* 状态、地区、IP 在页头，维护原因在横幅，在役数在「节点」标题旁：这里只放别处没有的 */}
-            <SideFact label="最近心跳">{heartbeatLabel(s.last_heartbeat_at)}</SideFact>
+            <SideFact label="最近心跳">{s.last_heartbeat_at ? <Time at={s.last_heartbeat_at} now={new Date(now)} /> : '从未'}</SideFact>
             {s.agent_version ? (
               <SideFact label="节点端版本">
                 <div>{s.agent_version}</div>
@@ -367,7 +367,7 @@ function ServerDetailBody({
                   <Tag tone={lastUp.tone}>{lastUp.label}</Tag>
                 </div>
                 <div className={css.faint}>{lastUp.text}</div>
-                <div className={css.faint}>{formatDateTime(s.last_upgrade!.updated_at)}</div>
+                <div className={css.faint}><Time at={s.last_upgrade!.updated_at} variant="absolute" /></div>
               </SideFact>
             ) : null}
             {coverage ? (

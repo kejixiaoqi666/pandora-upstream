@@ -245,24 +245,6 @@ export function deviceView(online: number, limit: number): { text: string; tone:
   return { text: `${online}/${limit}`, tone: deviceTone(online, limit) }
 }
 
-/**
- * 「最近登录」一种写法（12-06）：不到 1 分钟写「刚刚」，1 小时内「N 分钟前」，1 天内「N 小时前」，
- * 7 天内「N 天前」；满 7 天写日期「MM-DD」，不是今年的写「YYYY-MM-DD」。时刻在未来（时钟偏差）按「刚刚」。
- */
-export function lastSeenText(at: string, now: Date): string {
-  const then = new Date(at)
-  const minutes = Math.floor(Math.max(0, now.getTime() - then.getTime()) / 60_000)
-  if (minutes < 1) return '刚刚'
-  if (minutes < 60) return `${minutes} 分钟前`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours} 小时前`
-  const ds = Math.floor(hours / 24)
-  if (ds < 7) return `${ds} 天前`
-  const p = (n: number) => String(n).padStart(2, '0')
-  const md = `${p(then.getMonth() + 1)}-${p(then.getDate())}`
-  return then.getFullYear() === now.getFullYear() ? md : `${then.getFullYear()}-${md}`
-}
-
 /** 抽屉里的设备上限显示值：覆盖 ?? 套餐规定 ?? 不限；0 同样是不限 */
 export function deviceLimitLabel(s: Pick<SubscriptionRow, 'device_limit_override' | 'plan_max_devices'>): { text: string; source: 'override' | 'plan' | 'none' } {
   const value = s.device_limit_override ?? s.plan_max_devices

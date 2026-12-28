@@ -1,5 +1,6 @@
 // 用户组：删除前的拦截与「被引用」列、设备策略、分配下拉与停用 / 删除说明（12-07 从 logic.ts 拆出，只搬不改）
 
+import { EMPTY_VALUE } from '../../../core/format'
 import type { UserGroup } from './queries'
 
 // ===========================================================================
@@ -19,7 +20,7 @@ export function groupBlocker(g: Pick<UserGroup, 'users' | 'plans' | 'coupons' | 
 /** R104「可用权限组」列：把这个组列入限定名单的池；空 = 只能用未限定的池（显示「—」，悬停说明） */
 export const EXCLUSIVE_NONE_HINT = '只能用未限定的权限组'
 
-export const exclusivePoolsLabel = (g: Pick<UserGroup, 'exclusive_pools'>) => (g.exclusive_pools.length ? g.exclusive_pools.map((p) => p.name).join('、') : '—')
+export const exclusivePoolsLabel = (g: Pick<UserGroup, 'exclusive_pools'>) => (g.exclusive_pools.length ? g.exclusive_pools.map((p) => p.name).join('、') : EMPTY_VALUE)
 
 /**
  * POST v1/settings/device-limit 的请求体：strict 才带 grace；R103 的 window_minutes 省略 = 不改，只在改了时带。
@@ -48,7 +49,7 @@ export function devicePolicyAutoBuild(form: DevicePolicyForm, saved: DevicePolic
 
 export function groupRefs(g: Pick<UserGroup, 'plans' | 'coupons'>): string {
   const parts = [g.plans && `套餐 ${g.plans}`, g.coupons && `优惠券 ${g.coupons}`].filter(Boolean)
-  return parts.length ? parts.join(' · ') : '—'
+  return parts.length ? parts.join(' · ') : EMPTY_VALUE
 }
 
 /** 停用组在下拉里的后缀 */

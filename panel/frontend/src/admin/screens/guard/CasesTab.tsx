@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { formatDateTime } from '../../../core/format'
-import { Card, Drawer, FilterTabs, Pager, QueryView, Table, Tag, type TableColumn } from '../../../ui'
+import { Card, Drawer, FilterTabs, Pager, QueryView, Table, Tag, Time, type TableColumn } from '../../../ui'
 import { useCaseDetail, useCases } from './behavior-queries'
 import type { GuardCase } from './behavior-schemas'
 import { CASE_STATUS, caseTitle } from './behavior-logic'
@@ -32,7 +31,7 @@ export function CasesTab() {
     { key: 'email', header: '账号', hideOnMobile: true, render: (c) => <AccountLink id={c.user_id} email={c.email} className={css.muted} /> },
     { key: 'status', header: '状态', width: '90px', render: (c) => <Tag tone={STATUS_TONE[c.status] ?? 'neutral'}>{CASE_STATUS[c.status] ?? c.status}</Tag> },
     { key: 'snaps', header: '快照', width: '70px', hideOnMobile: true, render: (c) => c.snapshots },
-    { key: 'at', header: '更新', width: '168px', hideOnMobile: true, render: (c) => <span className={css.time}>{formatDateTime(c.updated_at)}</span> },
+    { key: 'at', header: '更新', width: '168px', hideOnMobile: true, render: (c) => <Time at={c.updated_at} variant="absolute" className={css.time} /> },
   ]
   return (
     <div className={css.stack}>

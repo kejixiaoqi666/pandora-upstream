@@ -1,4 +1,4 @@
-import { formatBytes, formatCount, GIB as GiB } from '../../../core/format'
+import { formatBytes, formatCount, formatMbps, formatMoney, GIB as GiB } from '../../../core/format'
 import type { PlanDetail, PlanKind, PlanStatus, PriceRow, TrafficReset, VersionRow, Visibility } from './schemas'
 
 export type Tone = import('../../../ui').StatusTagTone
@@ -131,7 +131,7 @@ export function kbpsToMbps(kbps: number | null): string {
 
 /** 限速文案：null = 不限速 */
 export function throttleLabel(kbps: number | null): string {
-  return kbps === null ? '不限速' : `${kbps / 1000} Mbps`
+  return kbps === null ? '不限速' : formatMbps(kbps)
 }
 
 /** 分 → 元的文本，去掉多余的零（重置价、一次性价的表单初值） */
@@ -209,7 +209,7 @@ export function tierHint(amountText: string, tier: TierKey, monthText: string): 
   const amount = cents / 100
   const months = TIERS.find((t) => t.key === tier)?.months ?? 1
   if (months <= 1) return ''
-  const parts = [`折合 ¥${(amount / months).toFixed(2)} / 月`]
+  const parts = [`折合 ${formatMoney(Math.round(cents / months))} / 月`]
   const monthCents = parseAmount(monthText)
   if (monthCents !== null && monthCents > 0) {
     const perMonths = (monthCents / 100) * months

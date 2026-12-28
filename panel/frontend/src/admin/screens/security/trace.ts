@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { formatCount, formatPercent } from '../../../core/format'
 import { NETWORK_KIND_LABEL } from '../../network-kind'
 
 // ---------------------------------------------------------------------------
@@ -115,10 +116,10 @@ export const clientFamilyLabel = (k: string): string => CLIENT_FAMILY[k] ?? k
 const FETCH_RESULT_LABEL: Record<string, string> = { ok: '成功', expired: '已过期提示', rate_limited: '被限流', error: '出错', not_found: '链接无效', revoked: '旧链接仍被拉取', import_closed: '导入已关（防泄露）', paused: '暂停中提示' }
 export const fetchResultLabel = (k: string): string => FETCH_RESULT_LABEL[k] ?? k
 
-/** 一行占总次数的百分比（一位小数），总数为 0 写 0 */
-export function sharePct(n: number, rows: readonly { fetches: number }[]): number {
+/** 一行占总次数的百分比，总数为 0 写「—」 */
+export function sharePct(n: number, rows: readonly { fetches: number }[]): string {
   const total = rows.reduce((s, r) => s + r.fetches, 0)
-  return total === 0 ? 0 : Math.round((n / total) * 1000) / 10
+  return formatPercent(total === 0 ? null : n / total)
 }
 
 /** 订阅更新排行里由后端排的列（sort 参数）；「地区数」在本页内排 */
@@ -254,15 +255,13 @@ export function traceUserLabel(u: { id: string; email: string; status: string })
 
 /** 独立 IP 数：估算时加「约 」前缀 */
 export function distinctIpText(o: TraceOverview): string {
-  const n = o.distinct_ips.toLocaleString('zh-CN')
+  const n = formatCount(o.distinct_ips)
   return o.distinct_ips_approx ? `约 ${n}` : n
 }
 
-/** 机房 IP 占比：analyzed_ips 为 0 时「—」，否则一位小数、去掉 .0 */
+/** 机房 IP 占比：analyzed_ips 为 0 时「—」 */
 export function datacenterShare(o: TraceOverview): string {
-  if (o.analyzed_ips === 0) return '—'
-  const pct = Math.round((o.datacenter_ips / o.analyzed_ips) * 1000) / 10
-  return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`
+  return formatPercent(o.analyzed_ips === 0 ? null : o.datacenter_ips / o.analyzed_ips)
 }
 
 /** 关联账号：满了明细上限时写「≥N」 */

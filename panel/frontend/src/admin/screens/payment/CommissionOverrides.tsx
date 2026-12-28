@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
+import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Empty, Input, QueryView, Select, useToast } from '../../../ui'
 import { Row, RowList } from '../../kit'
@@ -9,7 +10,7 @@ import {
   type OverrideForm,
 } from './levels-model'
 import local from './CommissionSettings.module.css'
-import { formatShortDateTime, type FieldErrors } from '../marketing/logic'
+import type { FieldErrors } from '../marketing/logic'
 import { useCommissionOverrides, useFailure, useInvalidateMarketing } from '../marketing/queries'
 import {
   okResponse,
@@ -150,7 +151,7 @@ export function CommissionOverrides() {
               <Row
                 key={o.user_id}
                 title={o.email}
-                meta={`${overrideSummary(o)} · ${formatShortDateTime(o.updated_at)}`}
+                meta={`${overrideSummary(o)} · ${formatDateTime(o.updated_at)}`}
                 actions={
                   <>
                     <button

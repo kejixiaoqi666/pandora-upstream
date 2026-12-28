@@ -3,8 +3,8 @@ import { type MouseEvent, useCallback, useEffect, useMemo, useState } from 'reac
 import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { formatRegion } from '../../../core/format'
-import { Button, Checkbox, ConfirmModal, Empty, Flag, Menu, Modal, QueryView, SearchField, Select, FilterTabs, Tag, useToast } from '../../../ui'
+import { formatFullTime, formatRegion } from '../../../core/format'
+import { Button, Checkbox, ConfirmModal, Empty, EmptyValue, Flag, Menu, Modal, QueryView, SearchField, Select, FilterTabs, Tag, useToast } from '../../../ui'
 import { ActiveFilters, BulkAction, BulkBar, cx, EmptyArt, FilterPopover, PageActions, Status, useNow } from '../../kit'
 import {
   meterEmptyText,
@@ -366,21 +366,21 @@ function ServerRow({
               <Flag code={s.region_code} />
             </span>
           )}
-          <span className={`${css.mono} ${css.ellipsis}`} title={ip || undefined}>{ip || '—'}</span>
+          <span className={`${css.mono} ${css.ellipsis}`} title={ip || undefined}>{ip || <EmptyValue />}</span>
         </div>
       </div>
 
-      <div className={serversCss.sload}>{allMetersNull ? <span className={css.faint} title={meterEmptyText(s)}>—</span> : <Meters meters={meters} stale={serverLink(s, now) === 'offline'} />}</div>
+      <div className={serversCss.sload}>{allMetersNull ? <span className={css.faint} title={meterEmptyText(s)}><EmptyValue /></span> : <Meters meters={meters} stale={serverLink(s, now) === 'offline'} />}</div>
 
       <div className={serversCss.snodes} title={nodes.length > 0 ? nodes.join('\n') : undefined}>
         <span className={x.snodeCount} title="在役 / 容量：已上线在服务的节点数 / 这台最多能挂几个节点（草稿、已停用的也占）">
           {s.serving_node_count} / {s.capacity_nodes}
         </span>
-        <span className={serversCss.snodeNames}>{nodes.length > 0 ? nodes.join('、') : '—'}</span>
+        <span className={serversCss.snodeNames}>{nodes.length > 0 ? nodes.join('、') : <EmptyValue />}</span>
       </div>
 
-      <div className={serversCss.sbeat} title={s.last_heartbeat_at ?? undefined}>
-        {s.enrolled || s.last_heartbeat_at ? heartbeatLabel(s.last_heartbeat_at, now) : '—'}
+      <div className={serversCss.sbeat} title={s.last_heartbeat_at ? formatFullTime(s.last_heartbeat_at) : undefined}>
+        {s.enrolled || s.last_heartbeat_at ? heartbeatLabel(s.last_heartbeat_at, now) : <EmptyValue />}
       </div>
 
       <div className={serversCss.sact}>

@@ -2,14 +2,10 @@
  * 用户详情整页（kit DetailPage）：主栏各块与右栏共用的样式
  * ========================================================================= */
 
-/* 等宽 / 数字：订单号、IP、短 ID、金额 */
+/* 等宽：订单号、IP、短 ID */
 .mono {
   font-family: var(--font-mono);
   font-size: var(--fs-body-sm);
-}
-
-.amt {
-  font-variant-numeric: tabular-nums;
 }
 
 /* 灰字 / 警示 */
@@ -124,11 +120,6 @@
   align-items: center;
   gap: var(--space-8);
   margin-bottom: var(--space-8);
-}
-
-/* 「5 分钟」不该断成两行：时间短，但断行后读起来像两列 */
-.nowrap {
-  white-space: nowrap;
 }
 
 @media (max-width: 639px) {

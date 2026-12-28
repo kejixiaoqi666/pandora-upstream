@@ -5,7 +5,7 @@ import { useSaveConfirm } from '../../../components/ui/use-save-confirm'
 import { SettingLine, SettingLines } from '../../../components/ui/setting-line'
 import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Card, ConfirmModal, Input, QueryView, Reveal, Switch, Table, type TableColumn } from '../../../ui'
+import { Card, ConfirmModal, Input, QueryView, Reveal, Switch, Table, Time, Truncate, type TableColumn } from '../../../ui'
 import { AccountLink, Fold, RadioCards } from '../../kit'
 import { DevicePolicyCard } from '../users/DevicePolicy'
 import { useCoUseDisconnects } from './behavior-queries'
@@ -231,10 +231,10 @@ function CoUseActiveLeases() {
         </>
       ),
     },
-    { key: 'sub', header: '订阅', width: '110px', hideOnMobile: true, render: (r) => <span className={css.mono}>{r.subscription_id.slice(0, 8)}</span> },
+    { key: 'sub', header: '订阅', width: '150px', hideOnMobile: true, render: (r) => <Truncate middle mono text={r.subscription_id} className={css.mono} /> },
     { key: 'devices', header: '并发出口 / 上限', width: '140px', render: (r) => <span className="num">{r.peak_devices} / {r.device_limit}</span> },
-    { key: 'since', header: '暂断时刻', width: '156px', hideOnMobile: true, render: (r) => <span className={css.time}>{formatDateTime(r.disconnected_at)}</span> },
-    { key: 'until', header: '自动恢复时刻', fill: true, hideOnMobile: true, render: (r) => <span className={css.time}>{formatDateTime(r.blocked_until)}</span> },
+    { key: 'since', header: '暂断时刻', width: '156px', hideOnMobile: true, render: (r) => <Time at={r.disconnected_at} variant="absolute" className={css.time} /> },
+    { key: 'until', header: '自动恢复时刻', fill: true, hideOnMobile: true, render: (r) => <Time at={r.blocked_until} variant="absolute" className={css.time} /> },
   ]
   return (
     <QueryView

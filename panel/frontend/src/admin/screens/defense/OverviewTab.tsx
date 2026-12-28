@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { formatCount, formatDateTime, relativeTime } from '../../../core/format'
+import { formatCount, formatDateTime, formatFullTime, formatRelativeTime } from '../../../core/format'
 import { href } from '../../../core/router'
-import { Card, Modal, QueryView, Segmented, Table, Tag, type TableColumn } from '../../../ui'
+import { Card, EmptyValue, Modal, QueryView, Segmented, Table, Tag, Time, type TableColumn } from '../../../ui'
 import { Fold, KvList, KvRow, useNow } from '../../kit'
 import { asnLine, classTitle, evidenceLine, intelNote, kindText, kindTone, listsNote, riskText, riskTone, sortedEvidence } from './sources'
 import {
@@ -43,7 +43,7 @@ export function OverviewTab() {
       <div className={css.toolbar}>
         <Segmented label="统计窗口" options={windowOptions(cap)} value={String(hours)} onChange={(v) => setHours(Number(v))} />
         <span className={css.spacer} />
-        {overview.data && <span className={css.faint}>更新于 {formatDateTime(overview.data.generated_at)}</span>}
+        {overview.data && <span className={css.faint}>更新于 <Time at={overview.data.generated_at} variant="absolute" /></span>}
       </div>
       <QueryView query={overview} rows={6} isEmpty={() => false} empty={null}>
         {(o) => <OverviewBody o={o} settings={settings.data} />}
@@ -147,7 +147,7 @@ function ServerCard({ o, settings }: { o: DefenseOverview; settings: DefenseSett
       header: '结论',
       render: (r) => {
         const v = verdicts.get(r.server_id)
-        if (!v) return '—'
+        if (!v) return <EmptyValue />
         return (
           <span className={css.verdict}>
             <Tag tone={severityTone(v.severity)}>{verdictLabel(v.code)}</Tag>
@@ -161,7 +161,7 @@ function ServerCard({ o, settings }: { o: DefenseOverview; settings: DefenseSett
       header: '开关同步',
       hideOnMobile: true,
       render: (r) => {
-        if (!settings) return '—'
+        if (!settings) return <EmptyValue />
         const v = serverSync(r, settings, now)
         return (
           <Tag tone={v.tone} title={v.detail}>
@@ -183,7 +183,7 @@ function ServerCard({ o, settings }: { o: DefenseOverview; settings: DefenseSett
         )
       },
     },
-    { key: 'seen', header: '上报', render: (r) => <span className={css.nowrapWide}><span title={relativeTime(r.reported_at, now)}>{formatDateTime(r.reported_at)}</span></span> },
+    { key: 'seen', header: '上报', render: (r) => <span className={css.nowrapWide} title={formatFullTime(r.reported_at)}>{formatRelativeTime(r.reported_at, now)}</span> },
   ]
   return (
     <Card
@@ -210,7 +210,7 @@ function ServerDetail({ server: r, settings, onClose }: { server: DefenseServer 
           {nodeModeLabel(r.desired_mode)}
           {r.pools > 0 && `（含 ${r.pools} 个权限组覆盖）`}
         </KvRow>
-        <KvRow label="各级实际">{levels.length ? levels.join(' · ') : '—'}</KvRow>
+        <KvRow label="各级实际">{levels.length ? levels.join(' · ') : <EmptyValue />}</KvRow>
         <KvRow label="开关版本">{r.applied_revision === 0 ? '未应用' : `第 ${r.applied_revision} 版${settings ? ` / 面板第 ${settings.revision} 版` : ''}`}</KvRow>
         <KvRow label="跟踪来源">{formatCount(r.tracked_sources)}</KvRow>
         <KvRow label="已处置">
@@ -252,7 +252,7 @@ function SourceCard({ o }: { o: DefenseOverview }) {
         </>
       ),
     },
-    { key: 'risk', header: '风险', hideOnMobile: true, render: (r) => (r.risk ? <Tag tone={riskTone(r.risk.band)}>{riskText(r.risk)}</Tag> : '—') },
+    { key: 'risk', header: '风险', hideOnMobile: true, render: (r) => (r.risk ? <Tag tone={riskTone(r.risk.band)}>{riskText(r.risk)}</Tag> : <EmptyValue />) },
     { key: 'why', header: '原因', hideOnMobile: true, render: (r) => <span className={css.reason}>{sourceReason(r.risk)}</span> },
     {
       key: 'class',
@@ -281,7 +281,7 @@ function SourceCard({ o }: { o: DefenseOverview }) {
       },
     },
     { key: 'events', header: '事件', align: 'right', hideOnMobile: true, render: (r) => <span className="num">{formatCount(r.events)}</span> },
-    { key: 'last', header: '最近', hideOnMobile: true, render: (r) => <span className={css.nowrapWide}><span title={relativeTime(r.last_seen, now)}>{formatDateTime(r.last_seen)}</span></span> },
+    { key: 'last', header: '最近', hideOnMobile: true, render: (r) => <span className={css.nowrapWide} title={formatFullTime(r.last_seen)}>{formatRelativeTime(r.last_seen, now)}</span> },
   ]
   return (
     <Card
@@ -321,7 +321,7 @@ function SourceDetail({ source, onClose }: { source: DefenseSource | null; onClo
             {d.label}
           </Tag>
           <span className={css.faint}>
-            {formatCount(source.events)} 次 · {source.servers} 台服务器 · 首次 {formatDateTime(source.first_seen)}
+            {formatCount(source.events)} 次 · {source.servers} 台服务器 · 首次 <Time at={source.first_seen} variant="absolute" />
           </span>
         </div>
         {r ? (
@@ -382,7 +382,7 @@ function Trend({ o }: { o: DefenseOverview }) {
     <>
       <div className={css.bars} role="img" aria-label={`最近 ${o.window_hours} 小时事件数，每根柱 ${bars[0]!.span} 小时，最高 ${peak}`}>
         {bars.map((b) => (
-          <span key={b.start} className={css.barCell} title={`${formatDateTime(b.start)} 起 ${b.span} 小时 · ${b.events} 次`}>
+          <span key={b.start} className={css.barCell} title={`${formatDateTime(b.start)} 起 ${b.span} 小时 · ${formatCount(b.events)} 次`}>
             <span className={css.bar} style={{ height: `${b.pct}%` }} />
           </span>
         ))}

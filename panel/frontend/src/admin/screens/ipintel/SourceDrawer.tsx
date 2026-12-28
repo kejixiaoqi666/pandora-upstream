@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import { agoText, formatCount, formatDateTime, relativeTime } from '../../../core/format'
+import { formatCount } from '../../../core/format'
 import { navigate } from '../../../core/router'
-import { Button, Drawer, Tag } from '../../../ui'
+import { Button, Drawer, EmptyValue, Tag, Time } from '../../../ui'
 import { NETWORK_KIND_LABEL } from '../../network-kind'
 import { kindTone } from '../defense/sources'
 import { scenarioLabel } from '../defense/overview'
@@ -49,18 +49,18 @@ function Body({ s }: { s: IPSource }) {
       </Section>
       <Section title="为什么被封">
         <Row k="原因">{CAT_LABEL[s.category] ?? s.category}</Row>
-        <Row k="谁封的">{ORIGIN_LABEL[s.origin] ?? '—'}</Row>
+        <Row k="谁封的">{ORIGIN_LABEL[s.origin] ?? <EmptyValue />}</Row>
         <Row k="被封次数">{`${s.bans} 次${s.max_strikes >= 2 ? `，累犯 ${s.max_strikes}` : ''}`}</Row>
       </Section>
       <Section title="封了多久">
         <Row k="设定合计">{formatSpan(s.set_seconds)}</Row>
         <Row k="实际累计">{formatSpan(s.eff_seconds)}</Row>
-        <Row k="首次被封">{formatDateTime(s.first_ban)}</Row>
-        <Row k="最近被封">{`${formatDateTime(s.last_ban)}（${agoText(relativeTime(s.last_ban))}）`}</Row>
-        {s.status === 'live' && s.live_until && <Row k="解封时间">{isPermanentUntil(s.live_until) ? '永久，要手动撤销' : formatDateTime(s.live_until)}</Row>}
+        <Row k="首次被封"><Time at={s.first_ban} variant="absolute" /></Row>
+        <Row k="最近被封"><Time at={s.last_ban} /></Row>
+        {s.status === 'live' && s.live_until && <Row k="解封时间">{isPermanentUntil(s.live_until) ? '永久，要手动撤销' : <Time at={s.live_until} variant="absolute" />}</Row>}
       </Section>
       <Section title="做了什么">
-        <Row k="最近出现">{s.last_seen ? `${formatDateTime(s.last_seen)}（${agoText(relativeTime(s.last_seen))}）` : '近 30 天没有记录'}</Row>
+        <Row k="最近出现">{s.last_seen ? <Time at={s.last_seen} /> : '近 30 天没有记录'}</Row>
         <Row k="涉及服务器">{`${s.servers} 台`}</Row>
         <Row k="事件合计">{formatCount(s.events)}</Row>
         {s.actions.length > 0 && (

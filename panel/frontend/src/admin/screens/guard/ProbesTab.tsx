@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { formatDateTime } from '../../../core/format'
 import { Callout } from '../../kit'
-import { Card, QueryView, Segmented, StatStrip, Table, type TableColumn } from '../../../ui'
+import { Card, EmptyValue, Percent, QueryView, Segmented, StatStrip, Table, Time, Truncate, type TableColumn } from '../../../ui'
 import { countText } from './logic'
 import { useGuardProbes } from './queries'
 import type { GuardProbePath } from './schemas'
@@ -18,11 +17,11 @@ export function ProbesTab() {
   const [days, setDays] = useState(7)
   const q = useGuardProbes(days)
   const columns: TableColumn<GuardProbePath>[] = [
-    { key: 'path', header: '路径', render: (r) => <span className={`${css.mono} ${css.ellipsis}`} title={r.path}>{r.path}</span> },
+    { key: 'path', header: '路径', render: (r) => <Truncate text={r.path} className={`${css.clip} ${css.mono}`} /> },
     { key: 'hits', header: '次数', width: '90px', align: 'right', render: (r) => <span className={css.mono}>{countText(r.hits)}</span> },
-    { key: 'sources', header: '来源数', width: '90px', align: 'right', hideOnMobile: true, render: (r) => <span className={css.mono}>{r.sources > 0 ? `≈${countText(r.sources)}` : '—'}</span> },
-    { key: 'classes', header: '客户端', width: '240px', hideOnMobile: true, render: (r) => <span className={`${css.ellipsis} ${css.muted}`}>{r.classes.slice(0, 3).map((c) => `${c.name} ${c.n}`).join('、')}</span> },
-    { key: 'last', header: '最近一次', width: '170px', hideOnMobile: true, render: (r) => <span className={css.mono}>{formatDateTime(r.last_at)}</span> },
+    { key: 'sources', header: '来源数', width: '90px', align: 'right', hideOnMobile: true, render: (r) => <span className={css.mono}>{r.sources > 0 ? `≈${countText(r.sources)}` : <EmptyValue />}</span> },
+    { key: 'classes', header: '客户端', width: '240px', hideOnMobile: true, render: (r) => <Truncate text={r.classes.slice(0, 3).map((c) => `${c.name} ${countText(c.n)}`).join('、')} className={`${css.clip} ${css.muted}`} /> },
+    { key: 'last', header: '最近一次', width: '170px', hideOnMobile: true, render: (r) => <Time at={r.last_at} /> },
   ]
   return (
     <div className={css.stack}>
@@ -40,7 +39,7 @@ export function ProbesTab() {
               items={[
                 { label: '探测请求', value: countText(d.hits) },
                 { label: '不同路径', value: countText(d.paths.length) },
-                { label: '最多的工具', value: d.classes[0] ? `${d.classes[0].name}（${countText(d.classes[0].n)}）` : '—' },
+                { label: '最多的工具', value: d.classes[0] ? `${d.classes[0].name}（${countText(d.classes[0].n)}）` : <EmptyValue /> },
               ]}
             />
             <Card flush title="被撞得最多的路径">
@@ -53,7 +52,7 @@ export function ProbesTab() {
                   <span className={css.shareBar} aria-hidden="true">
                     <span className={css.shareFill} style={{ width: `${Math.max(Math.round((c.n * 100) / d.hits), 1)}%` }} />
                   </span>
-                  <span className={css.mono}>{Math.round((c.n * 100) / d.hits)}%</span>
+                  <Percent ratio={c.n / d.hits} className={css.mono} />
                   <span className={`${css.mono} ${css.faint}`}>{countText(c.n)} 次</span>
                 </div>
               ))}

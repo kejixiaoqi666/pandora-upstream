@@ -3,12 +3,12 @@ import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { useEffect, useState } from 'react'
 import { isApiError } from '../../../core/api-error'
 import { errorRef } from '../../../core/error-ref'
-import { Button, Empty, Skeleton, SkeletonView, Tag } from '../../../ui'
+import { Button, Empty, Skeleton, SkeletonView, Tag, Time } from '../../../ui'
 import { useInvalidateTickets, useTicketDetail, type TicketDetail } from './queries'
 import { Composer } from './Composer'
 import { useTicketControls } from './Controls'
 import type { TicketDrawer } from './drawer'
-import { CATEGORY_LABELS, CLOSED_REASON_LABELS, messageTime } from './logic'
+import { CATEGORY_LABELS, CLOSED_REASON_LABELS } from './logic'
 import { Props } from './Props'
 import { Thread } from './Thread'
 import { TicketDrawers } from './TicketDrawers'
@@ -143,7 +143,7 @@ function Loaded({ t, backHref, prevHref, nextHref, drawer, drawerHref, onDrawer 
             <span className={css.mono}>{t.ticket_no}</span>
             {/* 宽屏右栏有用户一节，邮箱只在那里写 */}
             {compact && <a href={userHref}>{t.user_email}</a>}
-            <span>创建于 {messageTime(t.created_at, now)}</span>
+            <span>创建于 <Time at={t.created_at} variant="absolute" /></span>
             {compact && (
               <>
                 {t.user_active_plan && <span>{t.user_active_plan}</span>}

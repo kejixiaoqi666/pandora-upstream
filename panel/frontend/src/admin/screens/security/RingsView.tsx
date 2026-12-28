@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { formatDateTime } from '../../../core/format'
+import { formatCount } from '../../../core/format'
 import { href } from '../../../core/router'
-import { Button, Empty, QueryView, StatStrip, Tag } from '../../../ui'
+import { Button, Empty, QueryView, StatStrip, Tag, Time } from '../../../ui'
 import { IpLink } from '../../kit'
 import { USER_STATUS_LABEL } from './clusters'
 import { useRings } from './queries'
@@ -19,9 +19,9 @@ export function RingsView() {
   const d = q.data
   const stats = d
     ? [
-        { label: '团伙', value: d.total.toLocaleString('zh-CN') },
-        { label: '涉及账号', value: d.accounts.toLocaleString('zh-CN') },
-        { label: '共用出口未连线', value: `${d.shared_skipped.toLocaleString('zh-CN')} 个 IP` },
+        { label: '团伙', value: formatCount(d.total) },
+        { label: '涉及账号', value: formatCount(d.accounts) },
+        { label: '共用出口未连线', value: `${formatCount(d.shared_skipped)} 个 IP` },
       ]
     : undefined
   return (
@@ -61,7 +61,7 @@ function RingCard({ ring }: { ring: Ring }) {
         <Tag tone={ring.size >= 5 ? 'danger' : ring.size >= 3 ? 'warn' : 'neutral'}>{linkSummary(ring.links)}</Tag>
         <span className={css.accCount}>{ring.size} 个账号</span>
         <span className={css.sp} />
-        <span className={css.geo}>最近 {formatDateTime(ring.last_seen)}</span>
+        <span className={css.geo}>最近 <Time at={ring.last_seen} /></span>
       </div>
       {ring.links.map((l) => (
         <div key={`${l.kind}|${l.ip}|${l.device}`} className={css.mem}>
@@ -75,7 +75,7 @@ function RingCard({ ring }: { ring: Ring }) {
             {m.email}
           </a>
           <span className={css.stDim}>{USER_STATUS_LABEL[m.status] ?? m.status}</span>
-          <span className={css.plan}>注册于 {formatDateTime(m.registered_at)}</span>
+          <span className={css.plan}>注册于 <Time at={m.registered_at} variant="absolute" /></span>
           <a className={css.link} href={href('/security/logs/access', { view: 'login', user: m.user_id })}>
             登录记录
           </a>

@@ -42,10 +42,12 @@ describe('checkDohKeyForm', () => {
 })
 
 describe('display helpers', () => {
-  it('says never used for a null time and formats a local time to the minute otherwise', () => {
+  it('says never used for a null time and a relative time otherwise', () => {
     expect(lastUsedText(null)).toBe('从未使用')
     // 用本地时间构造，避免测试机时区影响
-    expect(lastUsedText(new Date(2026, 10, 11, 9, 5).toISOString())).toBe('2026-11-11 09:05')
+    const used = new Date(2026, 10, 11, 9, 5).toISOString()
+    expect(lastUsedText(used, new Date(2026, 10, 11, 9, 8))).toBe('3 分钟前')
+    expect(lastUsedText(used, new Date(2026, 10, 30, 9, 5))).toBe('2026-11-11')
   })
 
   it('shows the key hint as a trailing fragment', () => {

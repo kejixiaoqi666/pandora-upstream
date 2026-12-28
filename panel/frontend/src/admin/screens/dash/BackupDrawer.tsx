@@ -1,14 +1,14 @@
-import { formatBytes, formatDateTime, relativeTime } from '../../../core/format'
-import { Drawer, Empty, Table, Tag, type TableColumn } from '../../../ui'
+import { EMPTY_VALUE, formatBytes, formatDateTime } from '../../../core/format'
+import { Bytes, Drawer, Empty, Table, Tag, Time, type TableColumn } from '../../../ui'
 import type { BackupFile, BackupStatus } from './queries'
 import css from './Ops.module.css'
 import { backupSummary } from './system'
 
-const yesNo = (v: boolean | undefined, yes: string, no: string) => (v === undefined ? '—' : v ? yes : no)
+const yesNo = (v: boolean | undefined, yes: string, no: string) => (v === undefined ? EMPTY_VALUE : v ? yes : no)
 
 // 异地备份是可选的：没配写「未启用」，不当问题；配了写最近一次传成的时间，出了问题写原因
 function offsiteText(b: BackupStatus): string {
-  if (b.offsite_configured === undefined) return '—'
+  if (b.offsite_configured === undefined) return EMPTY_VALUE
   if (!b.offsite_configured) return '未启用（只在本机）'
   if (b.offsite_problem) return b.offsite_problem
   return b.offsite_last_ok_at ? `已配置 WebDAV，上次传成 ${formatDateTime(b.offsite_last_ok_at)}` : '已配置 WebDAV，还没传过'
@@ -17,8 +17,8 @@ function offsiteText(b: BackupStatus): string {
 // 手机上只留文件与时间两列；缺校验、缺封条的份数在上方摘要里已经写明
 const COLUMNS: TableColumn<BackupFile>[] = [
   { key: 'name', header: '文件', mono: true, render: (f) => f.name },
-  { key: 'size', header: '大小', align: 'right', hideOnMobile: true, render: (f) => formatBytes(f.size) },
-  { key: 'at', header: '时间', render: (f) => <span title={formatDateTime(f.created_at)}>{relativeTime(f.created_at)}</span> },
+  { key: 'size', header: '大小', align: 'right', hideOnMobile: true, render: (f) => <Bytes value={f.size} /> },
+  { key: 'at', header: '时间', render: (f) => <Time at={f.created_at} /> },
   { key: 'sum', header: '校验', hideOnMobile: true, render: (f) => (f.has_checksum ? <Tag tone="neutral">有</Tag> : <Tag tone="danger">缺失</Tag>) },
   { key: 'seal', header: '封条', hideOnMobile: true, render: (f) => (f.has_seal ? <Tag tone="neutral">有</Tag> : <Tag tone="danger">缺失</Tag>) },
 ]
@@ -46,7 +46,7 @@ export function BackupDrawer({ open, onClose, backup }: { open: boolean; onClose
                   <>
                     <span className={css.mono}>{backup.latest.name}</span>
                     <br />
-                    {formatDateTime(backup.latest.created_at)}
+                    <Time at={backup.latest.created_at} variant="absolute" />
                     {backup.latest_age_hours !== undefined ? `（${backup.latest_age_hours} 小时前）` : ''} · {formatBytes(backup.latest.size)}
                   </>
                 ) : (backup.count ?? 0) > 0 ? (
@@ -58,9 +58,9 @@ export function BackupDrawer({ open, onClose, backup }: { open: boolean; onClose
               <dt>是否过期</dt>
               <dd>{yesNo(backup.stale, '已过期（超过 3 小时没有新备份）', '正常')}</dd>
               <dt>缺校验文件</dt>
-              <dd>{backup.missing_checksum === undefined ? '—' : backup.missing_checksum > 0 ? `${backup.missing_checksum} 份` : '无'}</dd>
+              <dd>{backup.missing_checksum === undefined ? EMPTY_VALUE : backup.missing_checksum > 0 ? `${backup.missing_checksum} 份` : '无'}</dd>
               <dt>缺封条</dt>
-              <dd>{backup.missing_seal === undefined ? '—' : backup.missing_seal > 0 ? `${backup.missing_seal} 份（恢复不了）` : '无'}</dd>
+              <dd>{backup.missing_seal === undefined ? EMPTY_VALUE : backup.missing_seal > 0 ? `${backup.missing_seal} 份（恢复不了）` : '无'}</dd>
               <dt>解密私钥</dt>
               <dd>{yesNo(backup.identity_configured, '已配置', '未配置')}</dd>
               <dt>异地备份</dt>

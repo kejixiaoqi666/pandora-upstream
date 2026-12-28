@@ -3,7 +3,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
 import { SkeletonReveal } from '@/components/ui/skeleton-reveal'
 import { cn } from '@/lib/utils'
-import { agoText, relativeTime } from '../../../core/format'
+import { formatRelativeTime } from '../../../core/format'
 import { Reveal, Status, Tag } from '../../../ui'
 import { offlineNodeNames, useDashboardTasks, type TaskItem } from '../../tasks'
 import { useSystemStatus } from './queries'
@@ -32,7 +32,7 @@ export function SystemStatus() {
   const open = { backup: () => setBackupOpen(true), integrity: () => setIntegrityOpen(true) }
 
   const build = buildLabel(q.data?.build)
-  const updatedText = q.dataUpdatedAt ? agoText(relativeTime(new Date(q.dataUpdatedAt))) : ''
+  const updatedText = q.dataUpdatedAt ? formatRelativeTime(new Date(q.dataUpdatedAt)) : ''
 
   const healthy = view ? view.rows.length - view.attention : 0
 

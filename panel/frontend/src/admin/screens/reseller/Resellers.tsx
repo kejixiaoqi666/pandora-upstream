@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, FilterTabs, Menu, Modal, Pager, QueryView, SearchField, Table, Tag, TextArea, Toolbar, useToast } from '../../../ui'
+import { Button, EmptyValue, FilterTabs, Menu, Modal, Pager, QueryView, SearchField, Table, Tag, TextArea, Toolbar, Truncate, useToast } from '../../../ui'
 import { PAGE, useFailure, useInvalidateReseller, useResellerSettings, useResellers, type Reseller } from './queries'
 import { memberDailyLimit, memberDiscount, memberIncome, memberSold, noteProblem, resellerRowEntries, parseFilter } from './logic'
 import { DiscountDialog } from './DiscountDialog'
@@ -85,9 +85,7 @@ export function Resellers() {
                       </span>
                       {/* 品牌名接在邮箱下面（不单占一列，给卖出与收益腾地方）；没设就不写 */}
                       {m.brand_name && (
-                        <span className={`${css.sub} ${css.clip}`} title={m.brand_name}>
-                          {m.brand_name}
-                        </span>
+                        <Truncate text={m.brand_name} className={css.sub} />
                       )}
                       <span className={`${css.sub} m-only`}>
                         {discount.value}（{discount.from}）· 每天 {limit.value}
@@ -131,11 +129,7 @@ export function Resellers() {
                 key: 'note',
                 header: '后台备注',
                 hideOnMobile: true,
-                render: (m) => (
-                  <span className={css.clip} title={m.note}>
-                    {m.note || <span className={css.muted}>—</span>}
-                  </span>
-                ),
+                render: (m) => (m.note ? <Truncate text={m.note} /> : <EmptyValue />),
               },
               {
                 key: 'actions',

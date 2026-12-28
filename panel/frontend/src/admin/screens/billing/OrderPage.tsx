@@ -2,10 +2,10 @@ import { RefreshIcon, Tick02Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
 import { isApiError } from '../../../core/api-error'
 import { errorRef, failureText } from '../../../core/error-ref'
-import { formatDateTime, formatMoney } from '../../../core/format'
+import { formatMoney } from '../../../core/format'
 import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, QueryView, Skeleton, Tag, useToast } from '../../../ui'
+import { Button, Money, QueryView, Skeleton, Tag, Time, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { CopyButton, DetailPage, Row, RowList, SectionTitle, SideFact, SideFacts } from '../../kit'
 import { useInvalidateUsers } from '../users/queries'
@@ -187,13 +187,13 @@ function PaymentsSection({ o }: { o: OrderDetail }) {
               extra={
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <Tag tone={l.tone}>{l.label}</Tag>
-                  <span className={css.small}>{formatDateTime(l.at)}</span>
+                  <Time at={l.at} variant="absolute" className={css.small} />
                 </span>
               }
               value={
                 <span className={css.num}>
-                  {formatMoney(l.amount)}
-                  {l.surcharge ? <small className={css.muted}>（含手续费 {formatMoney(l.surcharge)}）</small> : null}
+                  <Money minor={l.amount} />
+                  {l.surcharge ? <small className={css.muted}>（含手续费 <Money minor={l.surcharge} />）</small> : null}
                 </span>
               }
             />

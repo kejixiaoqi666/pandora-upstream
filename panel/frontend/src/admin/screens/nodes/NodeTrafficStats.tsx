@@ -1,5 +1,4 @@
-import { formatBytes } from '../../../core/format'
-import { Skeleton } from '../../../ui'
+import { Bytes, Skeleton } from '../../../ui'
 import { monthFigures, sinceNote, sinceText } from '../../traffic/model'
 import { PeriodPicker, useTrafficPeriod } from '../../traffic/PeriodPicker'
 import { useNodeTraffic } from '../../traffic/queries'
@@ -20,7 +19,7 @@ export function NodeTrafficStats({ nodeId }: { nodeId: string }) {
         {label}
         {sub != null && <span className="ml-2">{sub}</span>}
       </div>
-      <div className="mt-0.5 text-heading font-semibold tabular-nums">{all.isPending ? <Skeleton width={72} height={18} /> : value === null ? '—' : formatBytes(value)}</div>
+      <div className="mt-0.5 text-heading font-semibold tabular-nums">{all.isPending ? <Skeleton width={72} height={18} /> : <Bytes value={value} />}</div>
     </div>
   )
 

@@ -21,14 +21,6 @@
   overflow-wrap: anywhere;
 }
 
-/* 长文字在列表里只留一行，点开这一行看全文 */
-.clip {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .acts {
   display: inline-flex;
   align-items: center;

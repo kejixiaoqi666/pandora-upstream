@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 import { copyText } from '../../../core/clipboard'
 import { formatMoney } from '../../../core/format'
 import { navigate, useHashLocation } from '../../../core/router'
-import { Empty, QueryView, Tag, useToast } from '../../../ui'
+import { Empty, QueryView, Tag, Truncate, useToast } from '../../../ui'
 import { Btn, Num } from '../../kit'
 import { useCommission, useSiteConfig } from '../../queries'
 import { LoadError } from '../common/Blocks'
@@ -18,7 +18,6 @@ import {
   headline,
   inviteLink,
   inviteUsage,
-  shortHash,
   withdrawBlock,
   withdrawClosedHere,
   withdrawClosedHint,
@@ -127,8 +126,8 @@ function InviteView({ title, sub, code, note, warn, onCopyLink, onCopyCode, onMa
       <h2 className="text-heading">{title}</h2>
       {sub && <p className="mt-1 text-label text-muted-foreground">{sub}</p>}
       <div className="mt-4 flex items-center gap-2 rounded-xl border border-border bg-sunken p-1.5 pl-4">
-        <code className="min-w-0 flex-1 truncate font-sans text-body" title={link}>
-          {link.replace(/^https?:\/\//, '')}
+        <code className="min-w-0 flex-1 font-sans text-body">
+          <Truncate text={link.replace(/^https?:\/\//, '')} />
         </code>
         <Btn tone="hot" className="px-4!" onClick={onCopyLink}>
           复制链接
@@ -296,7 +295,9 @@ function TxHash({ hash, url }: { hash: string; url?: string }) {
   }
   return (
     <div className="-mt-1 flex flex-wrap items-center gap-x-1 pr-4 pb-2 pl-16 text-label text-muted-foreground">
-      <span title={hash}>交易哈希 {shortHash(hash)}</span>
+      <span>
+        交易哈希 <Truncate text={hash.trim()} middle mono />
+      </span>
       <Btn tone="text" size="sm" aria-label="复制交易哈希" onClick={() => void copy()}>
         复制
       </Btn>

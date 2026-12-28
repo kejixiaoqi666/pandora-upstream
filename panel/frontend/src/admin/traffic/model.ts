@@ -1,4 +1,4 @@
-import { formatBytes, formatPercent } from '../../core/format'
+import { formatBytes, formatPercent, trimDecimals } from '../../core/format'
 import type { RouteQuery } from '../../core/router'
 import type { NodeTraffic } from './schemas'
 
@@ -78,7 +78,7 @@ export function byteAxis(max: number): { top: number; labels: string[] } {
   const mag = 10 ** Math.floor(Math.log10(value))
   const [nice, steps] = NICE.find(([n]) => value <= n * mag)!
   const top = nice * mag
-  return { top: top * unit, labels: Array.from({ length: steps + 1 }, (_, k) => (k === steps ? '0' : `${Number(((top * (steps - k)) / steps).toFixed(2))} ${UNITS[i]}`)) }
+  return { top: top * unit, labels: Array.from({ length: steps + 1 }, (_, k) => (k === steps ? '0' : `${trimDecimals((top * (steps - k)) / steps, 2)} ${UNITS[i]}`)) }
 }
 
 export interface TrafficBar {
@@ -166,7 +166,7 @@ export function sharePct(part: bigint, whole: bigint): string {
 /** 排行里条形的宽度：按第一名比；不到 5% 的只够在名次前露出一截，不画 */
 export function barPct(part: bigint, max: bigint): number {
   const pct = max <= 0n ? 0 : (Number(part) / Number(max)) * 100
-  return pct < 5 ? 0 : Number(pct.toFixed(1))
+  return pct < 5 ? 0 : Number(trimDecimals(pct, 1))
 }
 
 /** 节点的本月、上月、累计：从「累计」那份按月的走势里取。还没建满两个月的，上月没有记录是 null */

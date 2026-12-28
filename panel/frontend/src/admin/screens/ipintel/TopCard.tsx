@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { agoText, formatCount, relativeTime } from '../../../core/format'
+import { formatCount, formatRelativeTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { useOpenTrace } from '../../kit'
 import { Card, QueryView, Segmented, Tag } from '../../../ui'
@@ -54,7 +54,7 @@ function Rank({ list, metric, onSearch, d }: { list: IPTopEntry[]; metric: TopMe
                 </span>
                 <span className={css.sub2}>
                   {topDetailText(e, metric)}
-                  {e.last_seen ? ` · 最近 ${agoText(relativeTime(e.last_seen))}` : ''}
+                  {e.last_seen ? ` · 最近 ${formatRelativeTime(e.last_seen)}` : ''}
                 </span>
               </span>
               <span className={css.barTrack} data-cat="bar">

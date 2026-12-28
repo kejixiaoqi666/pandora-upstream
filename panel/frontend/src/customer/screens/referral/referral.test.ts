@@ -13,7 +13,6 @@ import {
   payoutError,
   payoutPrefill,
   ratePercentText,
-  shortHash,
   txExplorerUrl,
   withdrawBlock,
   withdrawClosedHere,
@@ -382,11 +381,9 @@ describe('佣金记录', () => {
     expect(badShape.txUrl).toBeUndefined()
   })
 
-  it('txExplorerUrl 与 shortHash', () => {
+  it('txExplorerUrl：不是 USDT 的方式没有浏览器链接', () => {
     const trc = '0123456789abcdef'.repeat(4)
     expect(txExplorerUrl('alipay', trc)).toBeNull()
-    expect(shortHash(trc)).toBe('01234567…abcdef')
-    expect(shortHash('short-hash-ok')).toBe('short-hash-ok')
   })
 
   it('没有转出记录（transfers 为空数组）时照常合并', () => {

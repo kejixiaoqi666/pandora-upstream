@@ -1,9 +1,9 @@
 // 节点列表的一行：状态、负载、下发与勾选（从 NodesTab.tsx 拆出）
 
 import { Fragment, memo, type MouseEvent } from 'react'
-import { formatBytes, formatRegion } from '../../../core/format'
+import { EMPTY_VALUE, formatBytes, formatRegion } from '../../../core/format'
 import { navigate } from '../../../core/router'
-import { Button, Checkbox, Flag, Menu, Status, Switch } from '../../../ui'
+import { Button, Checkbox, EmptyValue, Flag, Menu, Status, Switch } from '../../../ui'
 import {
   addressLabel,
   nodeState,
@@ -57,9 +57,9 @@ export const NodeLine = memo(function NodeLine({ node: n, run, now, index, picke
   const regionTip = [formatRegion(n.region_code), n.city?.trim()].filter(Boolean).join(' · ')
   // 每段各自不断开（服务器名里的「-」不当断点），段与段之间的「 · 」处才折行
   const sub = [protocolLabel(n.node_type), n.server_name, n.allow_standalone_sale ? '独立售卖' : null].filter((x): x is string => !!x)
-  const traffic = !serving && n.traffic_bytes_24h === 0 ? '—' : formatBytes(n.traffic_bytes_24h)
+  const traffic = !serving && n.traffic_bytes_24h === 0 ? EMPTY_VALUE : formatBytes(n.traffic_bytes_24h)
   const trafficTitle = n.traffic.limit_bytes !== null ? `本周期用量 ${trafficUsageLabel(n.traffic)}` : undefined
-  const mobileSummary = [serving ? `在线 ${online.value} 人` : null, online.note, traffic === '—' ? null : traffic].filter(Boolean).join(' · ')
+  const mobileSummary = [serving ? `在线 ${online.value} 人` : null, online.note, traffic === EMPTY_VALUE ? null : traffic].filter(Boolean).join(' · ')
 
   // 状态格不再另起一行「看服务器 →」（12-06）：去处理的入口排在「⋯」里「打开详情」的下一项；删除红字
   const fix = status?.action ?? null
@@ -98,12 +98,12 @@ export const NodeLine = memo(function NodeLine({ node: n, run, now, index, picke
         {mobileSummary && <span className={s.mobileSummary}>{mobileSummary}</span>}
       </button>
       <span className={`${css.muted} ${css.ellipsis} ${s.colHideMobile}`} title={pools || undefined}>
-        {pools || '—'}
+        {pools || <EmptyValue />}
       </span>
-      <span className={`${s.num} ${css.right} ${s.colHideMobile} ${online.value === '—' || online.value === '0' ? s.idle : ''}`} title={online.note ?? devices ?? undefined}>
+      <span className={`${s.num} ${css.right} ${s.colHideMobile} ${online.value === EMPTY_VALUE || online.value === '0' ? s.idle : ''}`} title={online.note ?? devices ?? undefined}>
         {online.value}
       </span>
-      <span className={`${s.num} ${css.right} ${s.colHideMobile} ${traffic === '—' ? s.idle : ''}`} title={trafficTitle}>
+      <span className={`${s.num} ${css.right} ${s.colHideMobile} ${traffic === EMPTY_VALUE ? s.idle : ''}`} title={trafficTitle}>
         {traffic}
       </span>
       <span className={s.stateCell}>

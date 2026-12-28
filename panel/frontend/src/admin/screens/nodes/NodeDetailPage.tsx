@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { href, navigate, useHashLocation } from '../../../core/router'
-import { formatBytes } from '../../../core/format'
-import { Empty, QueryView, Region, SkeletonView, Tag } from '../../../ui'
+import { Bytes, Empty, QueryView, Region, SkeletonView, Tag } from '../../../ui'
 import { bannerOf, headStatus, settledBanner } from './diagnose'
 import { DetailPage, SideFact, SideFacts, Status, useNow, StatusBanner } from '../../kit'
 import css from './detail.module.css'
@@ -121,7 +120,7 @@ export function NodeDetailPage({ id, tab }: { id: string; tab: DetailTab }) {
           <SideFact label="本周期用量">
             {row.traffic.limit_bytes === null ? (
               <>
-                {formatBytes(row.traffic.used_bytes)}
+                <Bytes value={row.traffic.used_bytes} />
                 <span className={css.faint}> / 不限</span>
               </>
             ) : (

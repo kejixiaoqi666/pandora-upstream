@@ -1,6 +1,6 @@
 import { ApiError } from '../../../core/api-error'
 import { failureText } from '../../../core/error-ref'
-import { relativeTime } from '../../../core/format'
+import { formatRelativeTime } from '../../../core/format'
 
 // ---------------------------------------------------------------------------
 // 设备名：用户端会话都是网页登录，UA 多为浏览器；认不出的给「未知设备」
@@ -42,11 +42,10 @@ export function deviceName(ua: string): string {
   return client ?? system ?? '未知设备'
 }
 
-/** 会话的「最近活跃」：刚刚活跃 / N 分钟前活跃 / N 小时前活跃 / MM-DD 活跃（R114） */
+/** 会话的「最近活跃」：刚刚活跃 / 3 分钟前活跃 / 昨天 14:05 活跃 / 2026-11-30 活跃（R114）；以数字结尾的和「活跃」之间空一格 */
 export function lastSeenLabel(at: string, now: Date = new Date()): string {
-  const rel = relativeTime(at, now)
-  if (rel === '刚刚') return '刚刚活跃'
-  return /分钟|小时/.test(rel) ? `${rel}前活跃` : `${rel} 活跃`
+  const rel = formatRelativeTime(at, now)
+  return /\d$/.test(rel) ? `${rel} 活跃` : `${rel}活跃`
 }
 
 /** 登录时间「MM-DD HH:mm」（样稿 `登录于 10-16 09:12`），按浏览器本地时区 */

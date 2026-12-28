@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { formatPercent } from '../../../core/format'
 
 // 境外注册观察（2026-11-10 第 3 批，后端 identity/handler/overseas.go，键逐个对上、全部必有）。
 
@@ -40,8 +41,7 @@ export type OverseasItem = OverseasReport['items'][number]
 
 /** 转正率：境外账号里已用满 1 GiB 的占比，没有境外账号时为「—」 */
 export function convertedRate(r: Pick<OverseasReport, 'overseas' | 'converted'>): string {
-  if (r.overseas === 0) return '—'
-  return `${Math.round((r.converted / r.overseas) * 100)}%`
+  return formatPercent(r.overseas === 0 ? null : r.converted / r.overseas)
 }
 
 /** 名单筛选：全部 / 已转正 / 未转正 */

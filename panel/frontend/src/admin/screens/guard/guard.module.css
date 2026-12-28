@@ -58,6 +58,11 @@
   white-space: nowrap;
 }
 
+/* 单行长名称的列宽上限，截断与悬停全文归 ui 的 Truncate */
+.clip {
+  max-width: 280px;
+}
+
 .footText {
   color: var(--text-2);
   font-size: var(--fs-body-sm);

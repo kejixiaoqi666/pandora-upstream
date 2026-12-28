@@ -16,7 +16,6 @@ import {
   expiredDays,
   initial,
   isPermanent,
-  lastSeenText,
   listParams,
   parseSort,
   sortFromOption,
@@ -124,22 +123,6 @@ describe('列表三列', () => {
     expect(deviceView(4, 5).tone).toBe('warn')
     expect(deviceView(3, 3).tone).toBe('warn')
     expect(deviceView(4, 3).tone).toBe('danger')
-  })
-
-  it('最近登录：7 天内写相对时间（都带「前」），满 7 天写日期，跨年带年份', () => {
-    const at = (ms: number) => new Date(NOW.getTime() - ms).toISOString()
-    const MIN = 60_000
-    expect(lastSeenText(at(30_000), NOW)).toBe('刚刚')
-    expect(lastSeenText(new Date(NOW.getTime() + 5 * MIN).toISOString(), NOW)).toBe('刚刚')
-    expect(lastSeenText(at(57 * MIN), NOW)).toBe('57 分钟前')
-    expect(lastSeenText(at(60 * MIN), NOW)).toBe('1 小时前')
-    expect(lastSeenText(at(23 * 60 * MIN), NOW)).toBe('23 小时前')
-    expect(lastSeenText(at(3 * 1440 * MIN), NOW)).toBe('3 天前')
-    expect(lastSeenText(at(6 * 1440 * MIN + 1439 * MIN), NOW)).toBe('6 天前')
-    const week = new Date(NOW.getTime() - 7 * 1440 * MIN)
-    const p = (n: number) => String(n).padStart(2, '0')
-    expect(lastSeenText(week.toISOString(), NOW)).toBe(`${p(week.getMonth() + 1)}-${p(week.getDate())}`)
-    expect(lastSeenText('2025-03-02T12:00:00Z', NOW)).toMatch(/^2025-03-0[12]$/)
   })
 
   it('抽屉设备上限：覆盖 ?? 套餐 ?? 不限', () => {

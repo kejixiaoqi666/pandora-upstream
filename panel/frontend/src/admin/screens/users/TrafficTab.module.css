@@ -13,9 +13,3 @@
   border-radius: var(--radius-pill);
   background: var(--accent);
 }
-
-.num {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-

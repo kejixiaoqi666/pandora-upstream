@@ -3,7 +3,7 @@ import { formatDateTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { useMutation } from '@tanstack/react-query'
 import { useApi } from '../../../shell/runtime'
-import { Card, Menu, Pager, QueryView, Segmented, Select, StatStrip, Table, Tag, useToast, type TableColumn } from '../../../ui'
+import { Card, EmptyValue, Menu, Pager, QueryView, Segmented, Select, StatStrip, Table, Tag, Time, Truncate, useToast, type TableColumn } from '../../../ui'
 import { AccountLink, IpLink, StatusBanner } from '../../kit'
 import { countText, hitCount, modeBanner, rates, rateText, reasonLabel, reasonRows, trendBars, VERDICT_LABEL, VERDICT_TONE } from './logic'
 import { useFailure, useGuardEvents, useGuardOverview, useIntentKey, useInvalidateGuard } from './queries'
@@ -80,7 +80,7 @@ function Trend({ s, hours }: { s: ScopeStats; hours: number }) {
     <Card flush title="请求趋势" subtitle={`最近 ${hours} 小时`}>
       <div className={css.bars} role="img" aria-label={`最近 ${hours} 小时的订阅请求数`}>
         {bars.map((b) => (
-          <span key={b.hour} className={css.barCell} title={`${formatDateTime(b.hour)} · 共 ${b.total} 次，命中 ${b.hit} 次`}>
+          <span key={b.hour} className={css.barCell} title={`${formatDateTime(b.hour)} · 共 ${countText(b.total)} 次，命中 ${countText(b.hit)} 次`}>
             <span className={css.bar} style={{ height: `${b.pct}%` }}>
               <span className={css.barHit} style={{ height: `${b.hitPct}%` }} />
             </span>
@@ -150,7 +150,7 @@ function Events({ scope }: { scope: Scope }) {
   const [verdict, setVerdict] = useState('')
   const list = useGuardEvents({ scope, ...(verdict ? { verdict } : {}), limit: PAGE, offset })
   const columns: TableColumn<GuardEvent>[] = [
-    { key: 'at', header: '时间', width: '152px', hideOnMobile: true, render: (e) => <span className={css.time}>{formatDateTime(e.at)}</span> },
+    { key: 'at', header: '时间', width: '152px', hideOnMobile: true, render: (e) => <Time at={e.at} variant="absolute" className={css.time} /> },
     { key: 'ip', header: '来源 IP', render: (e) => <><span className={css.mono}><IpLink ip={e.ip}>{sourceText(e.ip)}</IpLink></span><RequestNumber id={e.request_id} /><small className="m-only">{formatDateTime(e.at)}</small></> },
     { key: 'ua', header: '客户端家族', hideOnMobile: true, render: (e) => clientFamilyLabel(uaFamily(e.user_agent)) },
     {
@@ -159,7 +159,7 @@ function Events({ scope }: { scope: Scope }) {
       render: (e) => (
         <>
           {reasonLabel(e.reason)}
-          {e.detail && <span className={`${css.ellipsis} ${css.faint}`}>{e.detail}</span>}
+          {e.detail && <Truncate text={e.detail} className={`${css.clip} ${css.faint}`} />}
         </>
       ),
     },
@@ -170,7 +170,7 @@ function Events({ scope }: { scope: Scope }) {
         e.user_id ? (
           <AccountLink id={e.user_id} email={e.email} fallback="已注销的账号" className={`${css.link} ${css.ellipsis}`} />
         ) : (
-          <span className={`${css.mono} ${css.muted}`}>{e.token_hash ? `${e.token_hash}…` : '—'}</span>
+          <span className={`${css.mono} ${css.muted}`}>{e.token_hash ? `${e.token_hash}…` : <EmptyValue />}</span>
         ),
     },
     { key: 'verdict', header: '结果', width: '120px', render: (e) => <Tag tone={VERDICT_TONE[e.verdict]}>{VERDICT_LABEL[e.verdict]}</Tag> },

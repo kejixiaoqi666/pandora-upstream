@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { formatDateTime } from '../../../core/format'
+import { formatCount, formatDateTime } from '../../../core/format'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Card, Pager, QueryView, SearchField, Select, StatStrip, Table, Toolbar, type TableColumn } from '../../../ui'
@@ -85,13 +85,13 @@ function HistoryList({ query, go }: { query: URLSearchParams; go: (changes: Reco
       <QueryView query={list} rows={5} isEmpty={() => false} empty={null}>
         {(d) => <>
           <StatStrip label="全部归档来源与身份汇总" items={[
-            { label: '来源已记录', value: d.summary.recorded },
-            { label: '回环来源', value: d.summary.loopback },
-            { label: '私有 / 内网来源', value: d.summary.private },
-            { label: '来源未记录', value: d.summary.unknown },
-            { label: '有账号的记录', value: d.summary.linked },
-            { label: '无账号的记录', value: d.summary.anonymous },
-            { label: '关联账号（去重）', value: d.summary.accounts },
+            { label: '来源已记录', value: formatCount(d.summary.recorded) },
+            { label: '回环来源', value: formatCount(d.summary.loopback) },
+            { label: '私有 / 内网来源', value: formatCount(d.summary.private) },
+            { label: '来源未记录', value: formatCount(d.summary.unknown) },
+            { label: '有账号的记录', value: formatCount(d.summary.linked) },
+            { label: '无账号的记录', value: formatCount(d.summary.anonymous) },
+            { label: '关联账号（去重）', value: formatCount(d.summary.accounts) },
           ]} />
           {d.total === 0 ? <Callout>没有符合条件的网关历史。</Callout> : <Card className={detailCss.history} title="网关历史" flush>
             <Table<GatewayHistoryRow> label="网关历史记录" fixedLayout columns={columns} rows={d.rows} rowKey={(r) => r.source_id}

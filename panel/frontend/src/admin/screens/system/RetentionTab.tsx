@@ -4,9 +4,8 @@ import { SaveScopeProvider, useSaveSection } from '../../../components/ui/save-s
 import { SettingLine, SettingLines } from '../../../components/ui/setting-line'
 import type { SaveResult } from '../../../components/ui/save-scope-logic'
 import { useSaveConfirm } from '../../../components/ui/use-save-confirm'
-import { formatBytes } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Card, ConfirmModal, Input, QueryView, Switch } from '../../../ui'
+import { Bytes, Card, ConfirmModal, Input, QueryView, Switch } from '../../../ui'
 import { useFailure } from '../../actions'
 import { SK } from './queries'
 import { dirtyCount, itemBytes, RETENTION_LABELS, retentionBody, retentionErrors, retentionFormFrom, retentionLabel, shortenedItems, type RetentionForm } from './retention'
@@ -101,7 +100,7 @@ function RetentionCard({ saved }: { saved: Retention }) {
                       <span className={css.fill} style={{ width: `${(bytes / largest) * 100}%` }} />
                     </span>
                   )}
-                  <span className={css.bytes}>{bytes == null ? '—' : formatBytes(bytes)}</span>
+                  <Bytes value={bytes} className={css.bytes} />
                 </div>
               </div>
             )

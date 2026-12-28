@@ -73,7 +73,11 @@ describe('账号安全', () => {
     expect(lastSeenLabel('2026-09-25T11:59:30Z', now)).toBe('刚刚活跃')
     expect(lastSeenLabel('2026-09-25T11:40:00Z', now)).toBe('20 分钟前活跃')
     expect(lastSeenLabel('2026-09-25T09:00:00Z', now)).toBe('3 小时前活跃')
-    expect(lastSeenLabel('2026-09-20T09:00:00Z', now)).toMatch(/^\d{2}-\d{2} 活跃$/)
+    expect(lastSeenLabel('2026-09-24T09:00:00Z', now)).toMatch(/^昨天 \d{2}:\d{2} 活跃$/)
+    expect(lastSeenLabel('2026-09-20T09:00:00Z', now)).toBe('5 天前活跃')
+    expect(lastSeenLabel('2026-09-01T09:00:00Z', now)).toMatch(/^2026-09-01 活跃$/)
+    // 本机时钟慢 5 分钟：不写成「5 分钟后活跃」
+    expect(lastSeenLabel('2026-09-25T12:05:00Z', now)).toBe('刚刚活跃')
   })
 
   it('改密错误落位：401 落当前密码、400 与 fields.password 落新密码、其余落表单', () => {

@@ -1,4 +1,4 @@
-import { formatMoney, GIB as GB, localDate } from '../../../core/format'
+import { formatDate, formatDateTime, formatMoney, GIB as GB, trimDecimals } from '../../../core/format'
 import type { Coupon, Plan } from './schemas'
 
 // ---------------------------------------------------------------------------
@@ -42,7 +42,7 @@ export { GB }
 /** 字节到「100 GB」：整 GB 不带小数，其余保留一位 */
 export function formatGB(bytes: number): string {
   const gb = bytes / GB
-  return `${Number.isInteger(gb) ? gb : Number(gb.toFixed(1))} GB`
+  return `${trimDecimals(gb, 1)} GB`
 }
 
 /** datetime-local 的「YYYY-MM-DDTHH:MM」按浏览器时区转成 RFC3339（带 Z）；空串 → '' */
@@ -53,15 +53,6 @@ export function localInputToIso(value: string): string {
 }
 
 export const pad = (n: number) => String(n).padStart(2, '0')
-/** 本地日期 YYYY-MM-DD */
-export function formatDate(iso: string): string {
-  return localDate(new Date(iso))
-}
-/** 本地 MM-DD HH:mm（列表里的时间，设计稿口径） */
-export function formatShortDateTime(iso: string): string {
-  const t = new Date(iso)
-  return `${pad(t.getMonth() + 1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}`
-}
 
 export type Tone = import('../../../ui').StatusTagTone
 
@@ -204,7 +195,7 @@ export function couponLimitSummary(f: CouponForm, plans: readonly Plan[] | undef
   const cap = f.kind === 'percent' ? yuanToMinor(f.maxDiscount) : null
   if (cap) parts.push(`最多减 ${formatMoney(cap)}`)
   const from = localInputToIso(f.validFrom)
-  if (from) parts.push(`${formatShortDateTime(from)} 起`)
+  if (from) parts.push(`${formatDateTime(from)} 起`)
   parts.push(planScopeLabel(f.planIds, plans))
   return parts.join(' · ')
 }
@@ -213,7 +204,7 @@ export function couponLimitSummary(f: CouponForm, plans: readonly Plan[] | undef
 export function percentHint(input: string): string | undefined {
   const bp = percentToBasisPoints(input)
   if (bp === null || bp < 1 || bp > 10000) return undefined
-  return bp === 10000 ? '全免' : `相当于打 ${Number(((10000 - bp) / 1000).toFixed(3))} 折`
+  return bp === 10000 ? '全免' : `相当于打 ${trimDecimals((10000 - bp) / 1000, 3)} 折`
 }
 
 /** 与后端批量生成同一套字符（promo/service/rules.go 的 couponAlphabet）：去掉 I、L、O、0、1，人工抄写易混 */

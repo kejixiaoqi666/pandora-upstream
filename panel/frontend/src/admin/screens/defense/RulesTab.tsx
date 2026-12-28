@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { formatCount, formatDateTime, relativeTime } from '../../../core/format'
-import { Button, Card, QueryView, StatStrip, Table, Tag, type TableColumn } from '../../../ui'
+import { formatCount, formatDateTime, formatRelativeTime } from '../../../core/format'
+import { Button, Card, EmptyValue, QueryView, StatStrip, Table, Tag, Time, type TableColumn } from '../../../ui'
 import { gateSummary } from './exempt'
 import { nodeModeLabel } from './overview'
 import { useRules } from './queries'
@@ -60,7 +60,7 @@ function RulesBody({ v, onDialog }: { v: RulesOverview; onDialog: (d: Dialog) =>
         items={[
           { label: '当前版本', value: v.bundle ? `第 ${v.bundle.seq} 版` : '还没签发' },
           { label: '下发给节点的规则', value: v.bundle ? formatCount(v.bundle.rules) : '0' },
-          { label: '其中 自动 / 手工 / 策略', value: v.bundle ? `${v.bundle.auto} / ${v.bundle.manual} / ${formatCount(v.bundle.policy)}` : '—' },
+          { label: '其中 自动 / 手工 / 策略', value: v.bundle ? `${v.bundle.auto} / ${v.bundle.manual} / ${formatCount(v.bundle.policy)}` : <EmptyValue /> },
           { label: '待确认的提议', value: formatCount(v.pending) },
         ]}
       />
@@ -126,7 +126,7 @@ function GreylistCard({ g, onEdit }: { g: Greylist; onEdit: () => void }) {
       },
     },
     { key: 'rows', header: 'IPv4 / IPv6 段', align: 'right', hideOnMobile: true, render: (l) => <span className="num">{`${formatCount(l.rows4)} / ${formatCount(l.rows6)}`}</span> },
-    { key: 'ok', header: '最近成功', hideOnMobile: true, render: (l) => (l.last_success_at ? <span title={relativeTime(l.last_success_at)}>{formatDateTime(l.last_success_at)}</span> : '—') },
+    { key: 'ok', header: '最近成功', hideOnMobile: true, render: (l) => <Time at={l.last_success_at} now={now} /> },
   ]
   return (
     <Card
@@ -147,7 +147,7 @@ function GreylistCard({ g, onEdit }: { g: Greylist; onEdit: () => void }) {
         <Tag tone={cs.tone} title={cs.detail}>
           {cs.label}
         </Tag>
-        {g.crowdsec.configured && ` 已收 ${formatCount(g.crowdsec.entries)} 条决定${g.crowdsec.dropped > 0 ? `（容量已满，丢掉 ${formatCount(g.crowdsec.dropped)} 条新增）` : ''}${g.crowdsec.synced_at ? `，${relativeTime(g.crowdsec.synced_at)}同步` : ''}。`}
+        {g.crowdsec.configured && ` 已收 ${formatCount(g.crowdsec.entries)} 条决定${g.crowdsec.dropped > 0 ? `（容量已满，丢掉 ${formatCount(g.crowdsec.dropped)} 条新增）` : ''}${g.crowdsec.synced_at ? `，上次同步 ${formatRelativeTime(g.crowdsec.synced_at, now)}` : ''}。`}
         {g.note && ` 最近一次修改的原因：${g.note}`}
       </div>
       {g.lists.length > 0 && <Table columns={columns} rows={g.lists} rowKey={(l) => l.name} label="灰名单名单" empty="没有配置公开名单" />}
@@ -168,7 +168,7 @@ function PendingCard({ rows, onConfirm, onRevoke, onRejectAll }: { rows: Defense
         </>
       ),
     },
-    { key: 'why', header: '依据', hideOnMobile: true, render: (r) => evidenceBrief(r) || '—' },
+    { key: 'why', header: '依据', hideOnMobile: true, render: (r) => evidenceBrief(r) || <EmptyValue /> },
     { key: 'strikes', header: '被封次数', align: 'right', hideOnMobile: true, render: (r) => <span className="num">{formatCount(r.strikes)}</span> },
     { key: 'ttl', header: '提议有效期', hideOnMobile: true, render: (r) => ttlText(r.ttl_seconds) },
     {
@@ -278,7 +278,7 @@ function NodesCard({ nodes, bundle }: { nodes: RulesNode[]; bundle: RulesBundle 
         )
       },
     },
-    { key: 'seq', header: '节点版本', align: 'right', hideOnMobile: true, render: (n) => <span className="num">{(n.rules_seq === 0 ? '—' : `第 ${n.rules_seq} 版`)}</span> },
+    { key: 'seq', header: '节点版本', align: 'right', hideOnMobile: true, render: (n) => <span className="num">{n.rules_seq === 0 ? <EmptyValue /> : `第 ${n.rules_seq} 版`}</span> },
     { key: 'active', header: '有效规则', align: 'right', hideOnMobile: true, render: (n) => <span className="num">{formatCount(n.rules_active)}</span> },
     { key: 'drops', header: '已丢弃 / 本来会丢', align: 'right', hideOnMobile: true, render: (n) => <span className="num">{`${formatCount(n.rule_drops)} / ${formatCount(n.would_rule_drop)}`}</span> },
     { key: 'grey', header: '灰名单 降级 / 本来会降级', align: 'right', hideOnMobile: true, render: (n) => <span className="num">{greyCountText(n)}</span> },
@@ -286,9 +286,9 @@ function NodesCard({ nodes, bundle }: { nodes: RulesNode[]; bundle: RulesBundle 
       key: 'rejected',
       header: '拒收',
       hideOnMobile: true,
-      render: (n) => (rejectedNote(n) === '' ? '—' : <span className={css.noteWarn}>{rejectedNote(n)}</span>),
+      render: (n) => (rejectedNote(n) === '' ? <EmptyValue /> : <span className={css.noteWarn}>{rejectedNote(n)}</span>),
     },
-    { key: 'last', header: '最近上报', render: (n) => <span title={relativeTime(n.reported_at)}>{formatDateTime(n.reported_at)}</span> },
+    { key: 'last', header: '最近上报', render: (n) => <Time at={n.reported_at} now={now} /> },
   ]
   return (
     <Card flush title="节点上的规则">

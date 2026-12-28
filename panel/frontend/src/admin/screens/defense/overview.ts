@@ -1,6 +1,6 @@
 // 防御总览：时间窗、场景与结论文案、处置与等级、小时柱（12-07 从 logic.ts 拆出，只搬不改）
 
-import { formatDateTime } from '../../../core/format'
+import { EMPTY_VALUE, formatDateTime } from '../../../core/format'
 import type { TagTone } from '../../../ui'
 import {
   DEFENSE_MODES,
@@ -217,4 +217,4 @@ export function hourBars(hours: readonly DefenseHour[], windowHours: number, gen
   }))
 }
 
-export const nodeModeLabel = (mode: string): string => (DEFENSE_MODES as readonly string[]).includes(mode) ? MODE_LABEL[mode as DefenseMode] : mode || '—'
+export const nodeModeLabel = (mode: string): string => (DEFENSE_MODES as readonly string[]).includes(mode) ? MODE_LABEL[mode as DefenseMode] : mode || EMPTY_VALUE

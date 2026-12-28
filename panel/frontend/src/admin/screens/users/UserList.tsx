@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
 import { isApiError } from '../../../core/api-error'
-import { formatDateTime, formatMoney } from '../../../core/format'
+import { formatCount, formatDateTime, formatFullTime, formatRelativeTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { ActiveFilters, BulkAction, BulkBar, EmptyArt, FilterButton, PageCount, Status } from '../../kit'
 import {
   Empty,
+  EmptyValue,
   FilterTabs,
+  Money,
   offsetAfterLimitChange,
   Pager,
   QueryView,
@@ -21,7 +23,6 @@ import { dotTone, listStatusView } from './detail'
 import {
   deviceView,
   quotaTraffic,
-  lastSeenText,
   listParams,
   shortId,
   sortFromOption,
@@ -124,7 +125,7 @@ export function UserList({
 
   const tableFooter = (
     <div className={listCss.foot}>
-      <span>共 {total.toLocaleString('en-US')} 位</span>
+      <span>共 {formatCount(total)} 位</span>
       <Pager
         inline
         jump
@@ -300,7 +301,7 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
       // 只留文字，快用完的标黄 / 标红（原来文字下面还有一条进度条，行高翻倍）
       render: (u) => {
         const s = u.current_subscription
-        if (!s) return <span className={listCss.muted}>—</span>
+        if (!s) return <EmptyValue />
         const t = quotaTraffic(s.traffic)
         const toneClass = t.tone === 'danger' ? listCss.toneDanger : t.tone === 'warn' ? listCss.toneWarn : undefined
         return <span className={`${listCss.trafficText} ${toneClass ?? ''}`} title={`已用 ${t.percent}%`}>{t.text}</span>
@@ -312,7 +313,7 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
       header: '余额',
       width: '88px',
       align: 'right',
-      render: (u) => <span className={`num ${u.balance === 0 ? listCss.muted : ''}`}>{formatMoney(u.balance)}</span>,
+      render: (u) => <Money minor={u.balance} className={u.balance === 0 ? listCss.muted : undefined} />,
     },
     {
       key: 'devices',
@@ -323,7 +324,7 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
       align: 'right',
       render: (u) => {
         const s = u.current_subscription
-        if (!s) return <span className={listCss.muted}>—</span>
+        if (!s) return <EmptyValue />
         const d = deviceView(s.online_devices, s.device_limit)
         const toneClass = d.tone === 'danger' ? listCss.toneDanger : d.tone === 'warn' ? listCss.toneWarn : ''
         return <span className={`num ${toneClass}`}>{d.text}</span>
@@ -341,7 +342,7 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
         const text = [u.referrer?.email, invited].filter(Boolean).join(' · ')
         return (
           <span className={listCss.ref} title={[u.referrer && `邀请人：${u.referrer.email}`, invited].filter(Boolean).join(' · ') || undefined}>
-            {text || '—'}
+            {text || <EmptyValue />}
           </span>
         )
       },
@@ -352,10 +353,10 @@ export function userColumns(now: Date, run: (u: UserRow, key: RowActionKey) => v
       header: '最近登录',
       width: '96px',
       align: 'right',
-      // 注册时间挪进悬停提示（原来是第二行）；写法见 logic.ts 的 lastSeenText
+      // 注册时间挪进悬停提示（原来是第二行）
       render: (u) => (
-        <span className={listCss.seen} title={`注册于 ${formatDateTime(u.created_at)}`}>
-          {u.last_login_at ? lastSeenText(u.last_login_at, now) : '从未登录'}
+        <span className={listCss.seen} title={`${u.last_login_at ? `登录于 ${formatFullTime(u.last_login_at)}\n` : ''}注册于 ${formatDateTime(u.created_at)}`}>
+          {u.last_login_at ? formatRelativeTime(u.last_login_at, now) : '从未登录'}
         </span>
       ),
     },

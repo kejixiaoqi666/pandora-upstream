@@ -1,3 +1,4 @@
+import { EMPTY_VALUE } from '../../../core/format'
 import type { QueryParams } from '../../../core/api'
 import type { RouteQuery } from '../../../core/router'
 import type { TagTone } from '../../../ui'
@@ -141,7 +142,7 @@ export function objectLabel(e: Pick<AuditEvent, 'resource_label' | 'resource_typ
     return e.resource_id ? `${typeName} · ${e.resource_id.slice(0, 8)}` : typeName
   }
   if (e.resource_id) return e.resource_id.slice(0, 8)
-  return '—'
+  return EMPTY_VALUE
 }
 
 export function reasonLabel(reason: string | null): string | null {
@@ -197,7 +198,7 @@ export function authLabel(ctx: AuditEvent['auth_context']): { label: string; str
   if (ctx === 'reauth') return { label: '二次认证', strong: true }
   if (ctx === 'session') return { label: '会话', strong: false }
   if (ctx === 'api_token') return { label: 'AI 运维令牌', strong: true }
-  return { label: '—', strong: false }
+  return { label: EMPTY_VALUE, strong: false }
 }
 
 export const OUTCOME_LABEL: Record<Outcome, string> = { success: '成功', failure: '失败', denied: '拒绝', partial: '部分成功' }

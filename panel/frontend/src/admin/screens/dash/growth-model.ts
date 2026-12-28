@@ -1,5 +1,4 @@
-import { formatCount, formatMoney } from '../../../core/format'
-import { formatPercent } from './logic'
+import { formatCount, formatMoney, formatPercent } from '../../../core/format'
 import type { Renewals, SourceBy, Sources } from './queries'
 
 /** 每个维度下「没有这一项」的叫法 */
@@ -28,7 +27,7 @@ export interface SourcesView {
   note: string
 }
 
-const pct = (n: number, d: number) => (d > 0 ? formatPercent(n / d).replace(/^\+/, '') : '—')
+const pct = (n: number, d: number) => formatPercent(d > 0 ? n / d : null)
 
 function rowView(r: Sources['rows'][number], by: SourceBy): SourceRowView {
   return {

@@ -4,6 +4,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { errorRef } from '../../../core/error-ref'
 import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
+import { EMPTY_VALUE } from '../../../core/format'
 import { Button, Empty, Menu, SearchField, SkeletonView, Tabs, Tag, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { EmptyArt, useNow } from '../../kit'
@@ -175,7 +176,7 @@ function Row({ t, on, now, showStatus, link }: { t: Ticket; on: boolean; now: Da
       </div>
       <div className={css.r2}>
         <span className={css.r2Text}>
-          {t.user_email ?? '—'} · {CATEGORY_LABELS[t.category]}
+          {t.user_email ?? EMPTY_VALUE} · {CATEGORY_LABELS[t.category]}
           {showStatus && ` · ${st.label}`} ·{' '}
           <span className={css.mono} title={t.ticket_no}>
             {shortNo(t.ticket_no)}

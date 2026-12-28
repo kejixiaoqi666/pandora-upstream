@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { RowMenu } from '../../../components/ui/row-menu'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Empty, QueryView, Switch, Tag, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, Empty, QueryView, Switch, Tag, Truncate, useToast } from '../../../ui'
 import { EmptyArt, PageActions, Row, RowList } from '../../kit'
 import { useSaveHook, useTestHook } from './hook-actions'
 import { CreateHookModal, HookModal, SecretModal } from './HookDialogs'
@@ -114,11 +114,7 @@ function HookRowItem({ hook: h, events, removing, onEdit, onRemove }: { hook: Ho
             {h.name} <Tag tone={HEALTH_TONE[hookTone(h)]}>{hookHealth(h)}</Tag>
           </span>
         }
-        meta={
-          <span className={css.url} title={h.endpoint_url}>
-            {h.endpoint_url}
-          </span>
-        }
+        meta={<Truncate text={h.endpoint_url} mono />}
         extra={<span className={css.events}>{eventsLabel(h.events, events)}</span>}
         actions={
           <span className={css.actions}>

@@ -1,3 +1,4 @@
+import { EMPTY_VALUE, formatDateTime } from '../../../core/format'
 import type { NodeCert, NodeRow } from './schemas'
 import type { SummaryRow } from './protocol-form'
 import type { Tone } from './logic'
@@ -132,14 +133,6 @@ export const CERT_WARN_DAYS = { ip: 2, other: 14 } as const
 
 const MS_PER_DAY = 86400000
 
-/** 本地时间 MM-DD HH:mm，解析失败则原样返回 */
-function formatLocalMdHm(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-}
-
 function certDetailPrefix(cert: NodeCert): string {
   if (cert.mode === 'acme' && cert.identifier) return `证书名字 ${cert.identifier}`
   if (cert.mode === 'file') return '手填证书'
@@ -160,7 +153,7 @@ export function certBadge(cert: NodeRow['cert'], now: number): CertBadge | null 
 
   const reasonZh = cert.error_code ? certReasonText(cert.error_code) : ''
   const rawPart = cert.error_detail?.trim() ? `原话：${cert.error_detail.trim()}` : ''
-  const retryPart = cert.next_attempt_at ? `下次重试 ${formatLocalMdHm(cert.next_attempt_at)}` : ''
+  const retryPart = cert.next_attempt_at ? `下次重试 ${formatDateTime(cert.next_attempt_at)}` : ''
   const errParts = [reasonZh, rawPart, retryPart]
 
   const notAfterMs = cert.not_after ? Date.parse(cert.not_after) : NaN
@@ -238,7 +231,7 @@ export function realityReasonText(code: string): string {
 export function realityGroupName(group: number): string {
   if (group === 4588) return 'X25519MLKEM768（后量子混合）'
   if (group === 29) return 'X25519'
-  if (group === 0) return '未知'
+  if (group === 0) return EMPTY_VALUE
   return `编号 ${group}`
 }
 
@@ -254,7 +247,7 @@ export function realitySummary(rt: NodeRow['reality_target']): SummaryRow[] {
       },
     ]
   }
-  const rows: SummaryRow[] = [{ label: '检测时间', value: formatLocalMdHm(rt.checked_at), hint: '节点每 6 小时从本机测一次' }]
+  const rows: SummaryRow[] = [{ label: '检测时间', value: formatDateTime(rt.checked_at), hint: '节点每 6 小时从本机测一次' }]
   if (rt.error_code) {
     rows.push({ label: '结果', value: realityReasonText(rt.error_code) })
     return rows

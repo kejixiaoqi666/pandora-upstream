@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { formatBytes, formatMoney, relativeTime } from '../../../core/format'
+import { formatBytes, formatDateTime } from '../../../core/format'
 import { href, navigate } from '../../../core/router'
 import { useMutation } from '@tanstack/react-query'
 import { noContent } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, Empty, Menu, Table, Tag, useToast, type MenuEntry } from '../../../ui'
+import { Button, ConfirmModal, Empty, Menu, Money, Table, Tag, useToast, type MenuEntry } from '../../../ui'
 import { useFailure } from '../../actions'
 import { pausedByText, resumedSchema } from '../subscription/inactivity-model'
 import { Row, RowList, SectionTitle } from '../../kit'
@@ -259,11 +259,9 @@ export function SubscriptionsTab({ d, now, currentOnly = false, onViewAll }: { d
 
 export function OrdersTab({
   d,
-  now,
   onBalanceOpen,
 }: {
   d: UserDetail
-  now: Date
   /** 打开调整余额弹窗（挂在详情页上，与页头、行菜单同一个） */
   onBalanceOpen: () => void
 }) {
@@ -275,7 +273,7 @@ export function OrdersTab({
         <div className={css.ordersTop}>
           <div className={css.balanceBlock}>
             <span className={css.balanceLabel}>账户余额</span>
-            <span className={css.balanceAmount}>{formatMoney(d.balance)}</span>
+            <Money minor={d.balance} className={css.balanceAmount} />
           </div>
           {/* 已注销的账号只留「调整余额」（只能扣减）：彻底删除前要把余额清零 */}
           {(notDeleted || d.balance > 0) && (
@@ -318,15 +316,15 @@ export function OrdersTab({
               key: 'time',
               hideOnMobile: true,
               header: '时间',
-              width: '100px',
-              render: (o) => <span className={css.dim}>{relativeTime(o.created_at, now)}</span>,
+              width: '136px',
+              render: (o) => <span className={css.dim}>{formatDateTime(o.created_at)}</span>,
             },
             {
               key: 'amount',
               header: '金额',
               width: '96px',
               align: 'right',
-              render: (o) => <span className="num">{formatMoney(o.paid_amount || o.payable_amount)}</span>,
+              render: (o) => <Money minor={o.paid_amount || o.payable_amount} />,
             },
             {
               key: 'status',

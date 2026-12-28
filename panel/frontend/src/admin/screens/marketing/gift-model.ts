@@ -1,4 +1,4 @@
-import { formatMoney } from '../../../core/format'
+import { EMPTY_VALUE, formatMoney, formatPercent } from '../../../core/format'
 import { GB, formatGB, localInputToIso, pad, parseCount, yuanToMinor, type Built, type FieldErrors, type Tone } from './logic'
 import type { Batch, GiftTemplate, Plan, Usage } from './schemas'
 
@@ -26,7 +26,7 @@ export function templateFace(t: Pick<GiftTemplate, 'type' | 'rewards'>, plans: r
   if (r.traffic_bytes) return { face: formatGB(r.traffic_bytes), kind: '流量', after: '当期有效' }
   if (r.expire_days) return { face: `${r.expire_days} 天`, kind: '延期', after: '顺延到期' }
   if (r.reset_quota) return { face: '重置', kind: '流量', after: '清零本期用量' }
-  return { face: '—', kind: '通用', after: '—' }
+  return { face: EMPTY_VALUE, kind: '通用', after: EMPTY_VALUE }
 }
 
 /** 周期价文案：月付、季付、半年付、年付、一次性、其余「每 N 月 / 年」接「 · ¥x」 */
@@ -87,9 +87,9 @@ export const CODE_STATUS: Readonly<Record<string, { label: string; tone: Tone }>
   expired: { label: '已过期', tone: 'warn' },
 }
 
-/** 兑换率 = used ÷ total，保留一位；total 为 0 时「—」 */
+/** 兑换率 = used ÷ total；total 为 0 时「—」 */
 export function redeemRate(used: number, total: number): string {
-  return total > 0 ? `${((used / total) * 100).toFixed(1)}%` : '—'
+  return formatPercent(total > 0 ? used / total : null)
 }
 
 export interface PrizeForm {

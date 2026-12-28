@@ -7,7 +7,7 @@ import { saveFile, toCsv } from '../../../core/download'
 import { formatMoney } from '../../../core/format'
 import { navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, FilterTabs, Menu, Modal, Pager, QueryView, Switch, Table, Tag, useToast } from '../../../ui'
+import { Button, FilterTabs, Menu, Modal, Pager, QueryView, Switch, Table, Tag, Time, useToast } from '../../../ui'
 import { BulkAction, BulkBar, PageActions } from '../../kit'
 import { runBulk } from '../users/row-actions'
 import { COUPON_BULK_LABEL, couponBulkPlan, couponCodesText, couponOutcomeText, couponRowEntries, type CouponBulkKind, type CouponRowKey } from './coupon-actions'
@@ -20,7 +20,6 @@ import {
   couponState,
   couponUnusable,
   discountLabel,
-  formatShortDateTime,
   planScopeLabel,
   usage,
 } from './logic'
@@ -378,7 +377,7 @@ function CouponDetailModal({
                   <span className={r.reverted ? local.reverted : undefined}>−{formatMoney(r.discount)}</span>
                   {r.reverted && ' 已回滚'}
                   {' · '}
-                  {formatShortDateTime(r.at)}
+                  <Time at={r.at} variant="absolute" />
                 </span>
               </div>
             ))

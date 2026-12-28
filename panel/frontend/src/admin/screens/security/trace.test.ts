@@ -95,10 +95,10 @@ describe('trace wording', () => {
     expect(distinctIpText({ ...overview, distinct_ips: 5000, distinct_ips_approx: true })).toBe('约 5,000')
   })
 
-  it('shows the datacenter share with one decimal and drops .0', () => {
+  it('shows the datacenter share as a whole percent', () => {
     expect(datacenterShare({ ...overview, analyzed_ips: 0, datacenter_ips: 0 })).toBe('—')
     expect(datacenterShare({ ...overview, analyzed_ips: 2, datacenter_ips: 1 })).toBe('50%')
-    expect(datacenterShare({ ...overview, analyzed_ips: 8, datacenter_ips: 1 })).toBe('12.5%')
+    expect(datacenterShare({ ...overview, analyzed_ips: 8, datacenter_ips: 1 })).toBe('13%')
   })
 
   it('writes ≥ when the linked accounts hit the detail cap', () => {
@@ -142,11 +142,11 @@ describe('trace sorting and query', () => {
 })
 
 describe('客户端排行', () => {
-  it('家族与结果有中文名，认不出的原样；占比按次数算、一位小数', () => {
+  it('家族与结果有中文名，认不出的原样；占比按次数算、取整', () => {
     expect(clientFamilyLabel('clash')).toBe('Clash 系')
     expect(clientFamilyLabel('new-app')).toBe('new-app')
     expect(fetchResultLabel('not_found')).toBe('链接无效')
-    expect(sharePct(1, [{ fetches: 1 }, { fetches: 2 }])).toBe(33.3)
-    expect(sharePct(0, [])).toBe(0)
+    expect(sharePct(1, [{ fetches: 1 }, { fetches: 2 }])).toBe('33%')
+    expect(sharePct(0, [])).toBe('—')
   })
 })

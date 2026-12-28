@@ -1,4 +1,4 @@
-import { formatBytes, localDate } from '../../../core/format'
+import { formatBytes, formatDate } from '../../../core/format'
 
 const DAY_MS = 86_400_000
 
@@ -20,22 +20,9 @@ function daysUntil(at: string | Date, now: Date = new Date()): number {
 const pad = (n: number) => String(n).padStart(2, '0')
 
 /**
- * 日期 YYYY-MM-DD。给了 timeZone（按日用量接口回的切日时区，修订 R48 / R50）就按它，
- * 让到期日、重置日与用量柱的日期同一口径；没给或时区名无效时用浏览器本地时区。
+ * 日期 MM-DD。用户端的日期都按按日用量接口回的切日时区（修订 R48 / R50）传 timeZone，
+ * 让到期日、重置日与用量柱的日期同一口径；没给时用浏览器本地时区（同 core 的 formatDate）。
  */
-export function formatDate(at: string | Date, timeZone?: string): string {
-  const d = typeof at === 'string' ? new Date(at) : at
-  if (timeZone) {
-    try {
-      return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
-    } catch {
-      // 落到本地时区
-    }
-  }
-  return localDate(d)
-}
-
-/** 日期 MM-DD，时区口径同 formatDate */
 export const shortDate = (at: string | Date, timeZone?: string) => formatDate(at, timeZone).slice(5)
 
 // ---------------------------------------------------------------------------

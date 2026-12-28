@@ -16,16 +16,6 @@
   gap: var(--space-8);
 }
 
-.url {
-  display: block;
-  overflow: hidden;
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-body-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .events {
   display: block;
   color: var(--text-2);

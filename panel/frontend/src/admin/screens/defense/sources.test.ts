@@ -67,16 +67,17 @@ describe('intelNote', () => {
     expect(n.tone).toBe('neutral')
     expect(n.text).toContain('IPv4 459,684 段')
     expect(n.text).toContain('87,466 个 AS')
+    expect(n.text.endsWith('上次更新 40 分钟前')).toBe(true)
   })
   it('warns on fallback, repeated failure and staleness, in that order of importance', () => {
     expect(intelNote(intel({ fell_back: true, failures: 3 }), NOW)?.text).toContain('退回上一版')
     expect(intelNote(intel({ failures: 3, last_error: '缩水超过 30%' }), NOW)).toMatchObject({ tone: 'warn', text: expect.stringContaining('缩水超过 30%') })
-    expect(intelNote(intel({ stale: true }), NOW)).toMatchObject({ tone: 'warn', text: expect.stringContaining('48 小时') })
+    expect(intelNote(intel({ stale: true }), NOW)).toMatchObject({ tone: 'warn', text: expect.stringContaining('48 小时没有成功更新（上次成功 40 分钟前）') })
   })
   it('says paused instead of stale or failing when the download switch is off, but still reports a fallback', () => {
     const paused = intelNote(intel({ stale: true, failures: 2, last_error: 'HTTP 500' }), NOW, true)!
     expect(paused.tone).toBe('neutral')
-    expect(paused.text).toContain('已暂停更新')
+    expect(paused.text).toContain('已暂停更新，沿用旧数据（上次更新 40 分钟前）。')
     expect(paused.text).not.toContain('48 小时')
     expect(paused.text).not.toContain('HTTP 500')
     expect(intelNote(intel({ loaded: false, fetched_at: null, last_success_at: null }), NOW, true)).toMatchObject({ tone: 'neutral', text: expect.stringContaining('下载已暂停') })
@@ -97,7 +98,7 @@ describe('listsNote', () => {
     expect(n.tone).toBe('neutral')
     expect(n.text).toContain('Tor 出口 958 段')
     expect(n.text).toContain('AWS 地址段 3,099 段')
-    expect(n.text.endsWith('最旧一份更新于 10-29')).toBe(true)
+    expect(n.text).toMatch(/最旧一份更新于 昨天 \d\d:\d\d$/)
   })
   it('names the lists that have a problem and only those', () => {
     const n = listsNote([list('list_tor_exit'), list('list_aws', { failures: 3, last_error: '缩水超过 30%' }), list('list_gcp', { loaded: false, last_error: 'HTTP 502' })], NOW)!

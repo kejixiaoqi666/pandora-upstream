@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { formatCount, formatDateTime, relativeTime } from '../../../core/format'
-import { Button, Card, QueryView, StatStrip, Table, Tag, type TableColumn } from '../../../ui'
+import { formatCount, formatDateTime } from '../../../core/format'
+import { Button, Card, EmptyValue, QueryView, StatStrip, Table, Tag, Time, type TableColumn } from '../../../ui'
 import { ProfileDrawer, type ProfileTarget } from '../guard/ProfileDrawer'
 import { exemptTitle, expiryText, gateSummary, observedText, prefixOfSource, riskView, sourceTag } from './exempt'
 import { asnLine, classTitle, confidenceText } from './sources'
@@ -151,7 +151,7 @@ function ReplayTable({
       ),
     },
     { key: 'hits', header: '认证次数', align: 'right', hideOnMobile: true, render: (s) => <span className="num">{formatCount(s.hits)}</span> },
-    { key: 'last', header: '最近', render: (s) => <span title={relativeTime(s.last_seen)}>{formatDateTime(s.last_seen)}</span> },
+    { key: 'last', header: '最近', render: (s) => <Time at={s.last_seen} /> },
     {
       key: 'state',
       header: '状态',
@@ -214,7 +214,7 @@ function ExemptionCard({
         </>
       ),
     },
-    { key: 'note', header: '备注', hideOnMobile: true, render: (e) => e.note || '—' },
+    { key: 'note', header: '备注', hideOnMobile: true, render: (e) => e.note || <EmptyValue /> },
     { key: 'exp', header: '有效期', render: (e) => <span className={e.active ? undefined : css.faint}>{expiryText(e, formatDateTime)}</span> },
     {
       key: 'act',
@@ -239,8 +239,8 @@ function ExemptionCard({
         </>
       ),
     },
-    { key: 'note', header: '备注', hideOnMobile: true, render: (o) => o.note || '—' },
-    { key: 'at', header: '标记时间', hideOnMobile: true, render: (o) => formatDateTime(o.created_at) },
+    { key: 'note', header: '备注', hideOnMobile: true, render: (o) => o.note || <EmptyValue /> },
+    { key: 'at', header: '标记时间', hideOnMobile: true, render: (o) => <Time at={o.created_at} variant="absolute" /> },
     {
       key: 'act',
       header: '',

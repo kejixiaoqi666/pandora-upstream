@@ -1,9 +1,8 @@
 import { copyText } from '../../../core/clipboard'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
-import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Input, QueryView, Tag, TextArea, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, Input, QueryView, Tag, TextArea, Time, useToast } from '../../../ui'
 import { useFailure, useIntentKey, useInvalidateNodes } from './queries'
 import { echSchema, okResponse, type NodeECH as NodeECHState, type NodeRow } from './schemas'
 import { useNodeECH } from './xb-queries'
@@ -139,7 +138,7 @@ export function NodeECH({ node }: { node: NodeRow }) {
               {ech.created_at && (
                 <div className={css.echInfoRow}>
                   <span className={css.echInfoLabel}>创建时间</span>
-                  <span>{formatDateTime(ech.created_at)}</span>
+                  <Time at={ech.created_at} variant="absolute" />
                 </div>
               )}
               {ech.retired_keys > 0 && (

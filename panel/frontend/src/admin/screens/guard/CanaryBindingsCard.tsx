@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { formatDateTime } from '../../../core/format'
-import { Button, Card, ConfirmModal, Input, Pager, QueryView, Segmented, Table, Tag, useToast, type TableColumn } from '../../../ui'
+import { Button, Card, ConfirmModal, Input, Pager, QueryView, Segmented, Table, Tag, Time, useToast, type TableColumn } from '../../../ui'
 import { CANARY_STATUS_LABEL, canaryAccountId, canaryStatusTone, rollbackReasonProblem } from './behavior-logic'
 import { useCanaries, useRollbackCanary } from './behavior-queries'
 import type { CanaryBinding } from './behavior-schemas'
@@ -115,7 +114,7 @@ export function CanaryBindingsCard({ onOpenAccount }: CanaryBindingsCardProps) {
       width: '156px',
       hideOnMobile: true,
       hideBelow: 'tight',
-      render: (b) => <span className={css.time}>{formatDateTime(b.assigned_at)}</span>,
+      render: (b) => <Time at={b.assigned_at} variant="absolute" className={css.time} />,
     },
     {
       key: 'actions',

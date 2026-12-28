@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { isApiError } from '../../../core/api-error'
 import { RowMenu } from '../../../components/ui/row-menu'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Input, Modal, QueryView, Table, Tag, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, Input, Modal, QueryView, Table, Tag, Time, useToast } from '../../../ui'
 import { CopyButton } from '../../kit'
 import {
   checkDohKeyForm,
@@ -198,7 +198,7 @@ function DohKeysView({ list }: { list: DohKeyList }) {
             key: 'used',
             header: '最近使用',
             hideOnMobile: true,
-            render: (row) => <span className={row.last_used_at === null ? css.muted : undefined}>{lastUsedText(row.last_used_at)}</span>,
+            render: (row) => (row.last_used_at === null ? <span className={css.muted}>从未使用</span> : <Time at={row.last_used_at} />),
           },
           {
             key: 'status',

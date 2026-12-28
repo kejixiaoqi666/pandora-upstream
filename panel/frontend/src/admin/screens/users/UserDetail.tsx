@@ -1,6 +1,6 @@
 import { CalendarAdd01Icon, Wallet01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
-import { formatDateTime } from '../../../core/format'
+import { formatDate } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { Button, QueryView, Tabs, Tag } from '../../../ui'
 import { Avatar, Callout, CopyButton, DetailPage, StatusBanner, Status } from '../../kit'
@@ -129,20 +129,20 @@ function Body({ d, tab, onTab, back, stacked, now }: { d: UserDetailData; tab: D
         <StatusBanner
           tone={banner.tone}
           title={banner.title}
-          body={deleted && d.deleted_at ? `已于 ${formatDateTime(d.deleted_at).slice(0, 10)} 注销，资料已匿名化；订单与账本保留，没有任何写操作。` : banner.body}
+          body={deleted && d.deleted_at ? `已于 ${formatDate(d.deleted_at)} 注销，资料已匿名化；订单与账本保留，没有任何写操作。` : banner.body}
           action={bannerAction ? { label: bannerAction.label, onClick: runBanner } : null}
         />
         )}
         {d.admin_note && <Callout>备注：{d.admin_note}</Callout>}
         {d.purged_before.map((p) => (
           <Callout key={p.purged_user_id}>
-            该邮箱曾于 {formatDateTime(p.purged_at).slice(0, 10)} 被彻底删除（原因：{p.reason}），这是同一个邮箱再次注册的新账号。
+            该邮箱曾于 {formatDate(p.purged_at)} 被彻底删除（原因：{p.reason}），这是同一个邮箱再次注册的新账号。
           </Callout>
         ))}
         {tab === 'profile' && <ProfileTab d={d} now={now} onTab={onTab} />}
         {tab === 'sub' && <SubscriptionsTab d={d} now={now} />}
         {tab === 'traffic' && <TrafficTab d={d} />}
-        {tab === 'orders' && <OrdersTab d={d} now={now} onBalanceOpen={adjustBalance} />}
+        {tab === 'orders' && <OrdersTab d={d} onBalanceOpen={adjustBalance} />}
         {tab === 'legacy' && <LegacyOrdersTab d={d} />}
         {tab === 'referral' && <ReferralTab d={d} now={now} />}
         {tab === 'timeline' && <TimelineTab d={d} />}

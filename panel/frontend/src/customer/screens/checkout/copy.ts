@@ -1,3 +1,4 @@
+import { formatPercent } from '../../../core/format'
 import { href } from '../../../core/router'
 import { planTraffic, priceFor, type Plan } from '../common/catalog'
 import { day, devicesText, gb, leftOf, money, moneyShort, periodLabel, type Naming } from '../common/purchase'
@@ -47,7 +48,6 @@ export interface ConfirmCopy {
   alt?: { text: string; href: string }
 }
 
-const pct = (x: number) => `${Math.round(x * 100)}%`
 const isExpired = (sub: Subscription | undefined) => sub !== undefined && !isLive(sub)
 const tier = (row: QuoteRow) => periodLabel(row.interval, row.interval_count)
 
@@ -168,9 +168,9 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
     const oldPermanent = oldOnce && sub.permanent
     const subTraffic = !oldOnce && !!d && d.traffic_total > 0
     const monthly = c.oldPlan?.traffic_reset === 'month'
-    const ratio = d ? pct(d.ratio_ppm / 1_000_000) : ''
-    const daysPart = d ? `还剩 ${d.days_left}/${d.days_total} 天（${pct(d.days_total ? d.days_left / d.days_total : 0)}）` : ''
-    const trafficPart = d ? `${subTraffic ? (monthly ? '本月' : '本期') : ''}流量还剩 ${gb(d.traffic_left)}/${gb(d.traffic_total)}（${pct(d.traffic_total ? d.traffic_left / d.traffic_total : 0)}）` : ''
+    const ratio = d ? formatPercent(d.ratio_ppm / 1_000_000) : ''
+    const daysPart = d ? `还剩 ${d.days_left}/${d.days_total} 天（${formatPercent(d.days_total ? d.days_left / d.days_total : 0)}）` : ''
+    const trafficPart = d ? `${subTraffic ? (monthly ? '本月' : '本期') : ''}流量还剩 ${gb(d.traffic_left)}/${gb(d.traffic_total)}（${formatPercent(d.traffic_total ? d.traffic_left / d.traffic_total : 0)}）` : ''
     // 转过来的套餐：有原来系统的付款记录就按最近一次付的算（最近那单是换套餐时把旧单换掉的，按旧订单记录估算、含那几单、最多算一期价），
     // 没有就按它现在一期的在售价算，话要说明白
     const paidIs = d?.legacy_chain

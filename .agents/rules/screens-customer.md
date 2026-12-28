@@ -26,6 +26,6 @@ globs:
 - 邀请返利页的佣金记录（`referral/logic.ts` 的 `commissionRecords`）：状态集合与 Go 一致——条目 `pending` / `available` / `voided`，提现 `requested` / `approved` / `rejected` / `paid`（`queries.ts` 的 `commissionSchema` 收窄，假后端同步）。待复核的条目（`under_review`）写「审核中」，不写已过的冻结日期；普通冻结条目冻结期已过、每小时的解冻任务还没跑到时写「即将解冻」；提现被拒写「已驳回」（与后台同一说法）。USDT 提现已打款时 `tx_hash` 非空：记录行显示缩写哈希、复制按钮，形状对时再给公开区块浏览器链接（Tronscan / Etherscan / BscScan，只是 `<a href>`，不加 CSP 来源）；非 USDT 不显示流水号。复制失败时页面上只有缩写，提示引导去区块浏览器看完整哈希。
 - 各页面的 schema 被 `panel/frontend/tests/mock-customer*.test.ts` 与 `tests/smoke/` 引用核对，改 schema 要一起跑、一起改。
 - 购买路径（我的套餐、选购、确认与付款、完成页、订单、钱包与兑换卡）的页面文字或结构改了，同改 `panel/frontend/tests/browser`（按角色与可见文字选元素、按页面文字断言，见 `frontend-browser-e2e.md`），否则要等 CI 的浏览器步骤红了才发现。
-- 日期显示统一按按日用量接口回的切日时区（`common/subscriptions.ts` 的 `timeZone` → `common/traffic.ts` 的 `formatDate`），与用量柱同一口径；拿不到时才退回浏览器本地时区。
+- 日期显示统一按按日用量接口回的切日时区（`common/subscriptions.ts` 的 `timeZone` → `core/format.ts` 的 `formatDate`），与用量柱同一口径；拿不到时才退回浏览器本地时区。
 - 幂等键从 `common/intent.ts` 取（转出 `core/intent`）：一次用户意图一把、按请求指纹复用，成功或 4xx 业务拒绝后丢弃，断网与 5xx 保留；没挂幂等中间件的接口不带键。
 - 整个系统只有人民币：金额一律 `formatMoney(minor)` 单参，页面不读任何 `currency` 字段；支付方式：余额、易支付，以及按站点币种建发票的 BTCPay Server、CoinPayments（用户在渠道收银台里选币付款，用户 10-14 定做加密货币支付；面板不直接收 USDT 转账）。易支付也可接 GMPay 这类链上 USDT 网关（方式代号 `usdt.<链>`）：发起支付回 GET 跳转到网关收银台，另带 Go 的 `display`（页内付款信息，omitempty），用户端不读它（11-30 定不在页内显示），整页跳到网关收银台付：付款面板不给我们的二维码（钱包扫收银台网址没用），只有「打开收银台」，按钮上方一直写着「付多少 USDT 以收银台上的为准」和到账数量的提醒（`PayPanel.tsx` 的 `isOnChainMethod`）。

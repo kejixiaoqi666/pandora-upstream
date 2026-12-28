@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { formatCount } from '../../../core/format'
 import { href } from '../../../core/router'
-import { Empty, QueryView, Segmented, Table } from '../../../ui'
+import { Empty, EmptyValue, QueryView, Segmented, Table } from '../../../ui'
 import { AUDIT_RULE_RANGES, useAuditRules, type AuditRuleRange } from './audit-rules'
 import css from './security.module.css'
 
@@ -36,7 +36,7 @@ export function AuditRulesView() {
                 // 单行，放不下截断；悬停看全文（几份订阅连在一起，没法用只收纯文字的 Truncate）
                 render: (r) =>
                   r.top.length === 0 ? (
-                    '—'
+                    <EmptyValue />
                   ) : (
                     <div className={css.ellipsis} title={r.top.map((t) => `${subText(t)} · ${accountLabel(t.email)}（${formatCount(t.hits)}）`).join('，')}>
                       {r.top.map((t, i) => (

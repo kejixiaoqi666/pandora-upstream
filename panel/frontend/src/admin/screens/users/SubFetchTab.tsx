@@ -1,8 +1,8 @@
 // 用户详情「订阅记录」页签：账号每一次拉取订阅的时间、来源、客户端与结果（风控页签只放最近 50 次）。
 // 与「节点访问」同口径：来源 IP 默认打码，「显示」走溯源同一套令牌并写审计；每次查询本身也写审计。
 import { useState } from 'react'
-import { formatBytes, formatDateTime, relativeTime } from '../../../core/format'
-import { Button, Empty, Pager, QueryView, Segmented, Table } from '../../../ui'
+import { formatBytes, formatDate, formatRelativeTime } from '../../../core/format'
+import { Button, Empty, EmptyValue, Pager, QueryView, Segmented, Table, Time } from '../../../ui'
 import { useFailure } from '../../actions'
 import { HelpTip } from '../../../components/ui/help-tip'
 import { IpLink } from '../../kit'
@@ -69,12 +69,16 @@ export function SubFetchTab({ d, now }: { d: UserDetail; now: Date }) {
                 key: 'at',
                 header: '时间',
                 width: '150px',
-                render: (r) => (
-                  <>
-                    <div>{formatDateTime(r.at)}</div>
-                    <div className={css.muted}>{relativeTime(r.at, now)}</div>
-                  </>
-                ),
+                render: (r) => {
+                  // 7 天以上的相对时间就是日期，上面一行已经写了
+                  const rel = formatRelativeTime(r.at, now)
+                  return (
+                    <>
+                      <div><Time at={r.at} variant="absolute" /></div>
+                      {rel !== formatDate(r.at) && <div className={css.muted}>{rel}</div>}
+                    </>
+                  )
+                },
               },
               {
                 key: 'ip',
@@ -87,7 +91,7 @@ export function SubFetchTab({ d, now }: { d: UserDetail; now: Date }) {
                   if (shown) return <IpLink ip={shown}>{shown}</IpLink>
                   return (
                     <>
-                      {r.ip_masked || '—'}
+                      {r.ip_masked || <EmptyValue />}
                       {r.reveal && (
                         <Button size="sm" variant="text" disabled={pending[r.reveal]} onClick={() => onReveal(r.reveal)}>
                           显示
@@ -119,9 +123,9 @@ export function SubFetchTab({ d, now }: { d: UserDetail; now: Date }) {
                 hideOnMobile: true,
                 render: (r) => (
                   <>
-                    <div>{r.format || '—'}</div>
+                    <div>{r.format || <EmptyValue />}</div>
                     <div className={css.muted} title="这次用的订阅链接的令牌前缀，换过链接的账号能分出新旧链接">
-                      {r.token_prefix ? `${r.token_prefix}…` : '—'}
+                      {r.token_prefix ? `${r.token_prefix}…` : <EmptyValue />}
                       {r.ops ? ' · 运维拉取' : ''}
                     </div>
                   </>

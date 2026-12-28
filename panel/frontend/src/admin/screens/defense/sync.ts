@@ -1,5 +1,6 @@
 // 防御的节点同步：面板期望与节点回报对比、内核层状态（12-07 从 logic.ts 拆出，只搬不改）
 
+import { EMPTY_VALUE } from '../../../core/format'
 import type { TagTone } from '../../../ui'
 import { DEFENSE_MODES, type DefenseMode, type DefenseServer, type DefenseSettings } from './schemas'
 import { LEVELS, MODE_LABEL, effectiveMode } from './logic'
@@ -106,7 +107,7 @@ export function kernelFWView(server: Pick<DefenseServer, 'kernel_fw' | 'kernel_f
     case 'no_snapshot':
       return { label: '等待助手', tone: 'warn', detail: '助手还没有出过检测快照，或快照已过期（助手可能没在运行）。刚启用的话一分钟内会好。' }
     case '':
-      return { label: '—', tone: 'neutral', detail: '这台节点没有上报内核层状态（节点版本较旧，或不是 Linux）。' }
+      return { label: EMPTY_VALUE, tone: 'neutral', detail: '这台节点没有上报内核层状态（节点版本较旧，或不是 Linux）。' }
     default:
       return { label: '未知', tone: 'neutral', detail: '节点报了面板不认识的内核层状态，可能是节点比面板新。' }
   }

@@ -5,7 +5,7 @@ import { Segmented } from '@/components/ui/segmented'
 import { SkeletonOf } from '@/components/ui/skeleton-of'
 import { cn } from '@/lib/utils'
 import { formatMoney } from '../../../core/format'
-import { useToast } from '../../../ui'
+import { Money, useToast } from '../../../ui'
 import { LoadError } from '../common/Blocks'
 import { useEnsureAccounts, useResellerStats } from './queries'
 import type { StatsTotals } from './schemas'
@@ -57,7 +57,9 @@ function Figures({ t, className }: { t: StatsTotals; className?: string }) {
     <div className={cn('mt-5 flex flex-col justify-between gap-x-8 gap-y-4 text-label sm:flex-row sm:items-end', className)}>
       <dl>
         <dt className="text-muted-foreground">花费</dt>
-        <dd className="text-figure tabular-nums">{formatMoney(t.spent - t.refunded)}</dd>
+        <dd className="text-figure">
+          <Money minor={t.spent - t.refunded} />
+        </dd>
         {/* 没有退回也占着这一行：换时间段时下面的图不上下跳 */}
         <dd className="text-muted-foreground tabular-nums">{t.refunded > 0 ? `已减去销毁退回的 ${formatMoney(t.refunded)}` : '没有销毁退回'}</dd>
       </dl>

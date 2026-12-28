@@ -1,8 +1,8 @@
 import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useCallback, useState } from 'react'
-import { formatDateTime, formatMoney } from '../../../core/format'
+import { formatCount, formatDateTime } from '../../../core/format'
 import { href, navigate, useHashLocation, type RouteQuery } from '../../../core/router'
-import { Button, Empty, FilterTabs, Menu, Pager, QueryView, SearchField, Select, Table, Tag, Toolbar, type TableColumn } from '../../../ui'
+import { Button, Empty, FilterTabs, Menu, Money, Pager, QueryView, SearchField, Select, Table, Tag, Toolbar, Truncate, type TableColumn } from '../../../ui'
 import { AccountLink, ActiveFilters, CopyButton, EmptyArt, FilterPopover, PageActions } from '../../kit'
 import { ORDERS_PAGE, useOrders, type OrderRow } from './queries'
 import { ClientUARulesDialog } from './ClientUARulesDialog'
@@ -239,7 +239,7 @@ function OrdersList({
                 ? (
                     <>
                       <span className={css.footerText}>
-                        共 {total.toLocaleString('en-US')} 条
+                        共 {formatCount(total)} 条
                       </span>
                       <Pager
                         inline
@@ -286,9 +286,7 @@ export function orderColumns(onAct: (id: string, action: OrderRowAction) => void
       render: (o) => (
         <>
           <span className={css.noCell}>
-            <span className={css.ellipsis} title={o.order_no}>
-              {o.order_no}
-            </span>
+            <Truncate text={o.order_no} middle mono />
             {/* 复制按钮自己拦住点击，不会同时打开详情 */}
             <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
               <CopyButton value={o.order_no} label="复制订单号" />
@@ -346,7 +344,7 @@ export function orderColumns(onAct: (id: string, action: OrderRowAction) => void
       sortable: true,
       render: (o) => (
         <>
-          <span className={`${css.oneLine} num`}>{formatMoney(o.total_amount)}</span>
+          <Money minor={o.total_amount} className={css.oneLine} />
           <small className={`${css.mSub} m-only`}>
             <Tag tone={orderStatusView(o, now).tone}>{orderStatusView(o, now).label}</Tag>
           </small>
@@ -374,11 +372,7 @@ export function orderColumns(onAct: (id: string, action: OrderRowAction) => void
       render: (o) => {
         const { name, sub } = channelLines(o)
         const text = sub ? `${name} · ${sub}` : name
-        return (
-          <span className={`${css.ellipsisBlock} ${css.muted}`} title={text}>
-            {text}
-          </span>
-        )
+        return <Truncate text={text} className={css.muted} />
       },
     },
     {

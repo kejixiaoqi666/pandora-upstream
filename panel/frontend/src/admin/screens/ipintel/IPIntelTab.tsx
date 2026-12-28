@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
-import { agoText, formatCount, formatDateTime, relativeTime } from '../../../core/format'
+import { formatCount, formatDateTime, formatPercent, formatRelativeTime } from '../../../core/format'
 import { href } from '../../../core/router'
-import { Card, FilterTabs, Pager, QueryView, SearchField, Segmented, Select, StatStrip, Table, Tag, Toolbar, type StatItem, type TableColumn } from '../../../ui'
+import { Card, EmptyValue, FilterTabs, Pager, QueryView, SearchField, Segmented, Select, StatStrip, Table, Tag, Time, Toolbar, type StatItem, type TableColumn } from '../../../ui'
 import { ActiveFilters, Fold } from '../../kit'
 import { NETWORK_KIND_LABEL } from '../../network-kind'
 import { kindTone } from '../defense/sources'
@@ -79,7 +79,7 @@ export function IPIntelTab() {
       <div className={tabCss.toolbar}>
         <Segmented label="统计窗口" options={DAY_OPTIONS} value={String(days)} onChange={(v) => setDays(v === '7' ? 7 : 30)} />
         <span className={tabCss.spacer} />
-        {summary.data && <span className={tabCss.faint}>更新于 {formatDateTime(summary.data.generated_at)}</span>}
+        {summary.data && <span className={tabCss.faint}>更新于 <Time at={summary.data.generated_at} variant="absolute" /></span>}
       </div>
       <QueryView query={summary} rows={9} isEmpty={() => false} empty={null}>
         {(s) => (
@@ -207,7 +207,7 @@ function ReasonCard({ s, active, onPick }: { s: IPSummary; active: string; onPic
                   <span className={css.barFill} style={{ width: `${share(c.n, total)}%`, display: 'block' }} />
                 </span>
                 <span className={css.barNum}>
-                  {formatCount(c.n)} · {share(c.n, total)}%
+                  {formatCount(c.n)} · {formatPercent(c.n / total)}
                 </span>
               </button>
             </li>
@@ -297,7 +297,7 @@ function KindCard({ s, active, onPick }: { s: IPSummary; active: string; onPick:
                   <span className={tabCss.dot} />
                   {NETWORK_KIND_LABEL[k.key] ?? k.key}
                   <span className={tabCss.kindNum}>
-                    {formatCount(k.n)} · {share(k.n, total)}%
+                    {formatCount(k.n)} · {formatPercent(k.n / total)}
                   </span>
                 </button>
               ))}
@@ -310,7 +310,7 @@ function KindCard({ s, active, onPick }: { s: IPSummary; active: string; onPick:
 
 function Spark({ daily }: { daily: readonly number[] }) {
   const hs = sparkHeights(daily)
-  if (daily.every((n) => n === 0)) return <span className={css.sparkNone}>无</span>
+  if (daily.every((n) => n === 0)) return <EmptyValue />
   const w = 96 / daily.length
   const total = daily.reduce((a, b) => a + b, 0)
   return (
@@ -348,7 +348,7 @@ function columns(): TableColumn<IPSource>[] {
     {
       key: 'reason',
       header: '为什么被封',
-      width: '188px',
+      width: '216px',
       hideOnMobile: true,
       render: (s) => (
         <>
@@ -357,7 +357,7 @@ function columns(): TableColumn<IPSource>[] {
             {CAT_LABEL[s.category] ?? s.category}
           </span>
           <span className={css.sub2}>
-            {ORIGIN_LABEL[s.origin] ?? ''} · 首次 {agoText(relativeTime(s.first_ban))}
+            {ORIGIN_LABEL[s.origin] ?? ''} · 首次 {formatRelativeTime(s.first_ban)}
           </span>
         </>
       ),
@@ -401,10 +401,10 @@ function columns(): TableColumn<IPSource>[] {
       width: '150px',
       render: (s) => (
         <>
-          <Tag tone={statusTone(s.status)} title={s.last_seen ? `最近出现 ${agoText(relativeTime(s.last_seen))} · ${s.servers} 台` : undefined}>
+          <Tag tone={statusTone(s.status)} title={s.last_seen ? `最近出现 ${formatRelativeTime(s.last_seen)} · ${s.servers} 台` : undefined}>
             {STATUS_LABEL[s.status]}
           </Tag>
-          <span className={css.sub2}>{untilText(s, formatDateTime) || `上次 ${agoText(relativeTime(s.last_ban))}`}</span>
+          <span className={css.sub2}>{untilText(s, formatDateTime) || `上次 ${formatRelativeTime(s.last_ban)}`}</span>
         </>
       ),
     },

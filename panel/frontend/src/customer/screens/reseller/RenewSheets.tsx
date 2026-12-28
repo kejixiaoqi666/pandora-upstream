@@ -1,13 +1,12 @@
 // 分销中心的续费弹层：勾选的、按链接的。扣款前先报价：续几份、扣多少、续到哪天、扣完剩多少
 
 import { useMemo, useState } from 'react'
-import { formatMoney } from '../../../core/format'
+import { formatDate, formatMoney } from '../../../core/format'
 import { useDebounced } from '../../../core/useDebounced'
 import { href } from '../../../core/router'
-import { Reveal, Skeleton, TextArea, useToast } from '../../../ui'
+import { Money, Reveal, Skeleton, TextArea, useToast } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
 import { endsIntent, useIntentKey } from '../common/intent'
-import { formatDate } from '../common/traffic'
 import { useRenew, useRenewQuote, type RenewBody } from './queries'
 import { parseLinks, renewUntil } from './logic'
 import type { RenewQuote } from './schemas'
@@ -60,7 +59,9 @@ function Quote({ q, short }: { q: RenewQuote; short: number }) {
     <dl data-slot="renew-quote" className="grid animate-enter gap-3 rounded-2xl bg-muted p-4 text-body text-foreground">
       <div className="flex items-baseline justify-between gap-4">
         <dt className="text-muted-foreground">续 {q.count} 份，共</dt>
-        <dd className="text-figure font-semibold tabular-nums">{formatMoney(q.total)}</dd>
+        <dd className="text-figure font-semibold">
+          <Money minor={q.total} />
+        </dd>
       </div>
       <div className="flex justify-between gap-4">
         <dt className="flex-none text-muted-foreground">续到</dt>
@@ -82,7 +83,9 @@ function Quote({ q, short }: { q: RenewQuote; short: number }) {
       ) : (
         <div className="flex justify-between gap-4">
           <dt className="text-muted-foreground">扣后余额</dt>
-          <dd className="tabular-nums">{formatMoney(q.balance - q.total)}</dd>
+          <dd>
+            <Money minor={q.balance - q.total} />
+          </dd>
         </div>
       )}
     </dl>

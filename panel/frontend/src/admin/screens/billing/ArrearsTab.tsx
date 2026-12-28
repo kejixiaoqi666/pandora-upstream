@@ -3,7 +3,7 @@ import { isApiError } from '../../../core/api-error'
 import { formatDateTime, formatMoney } from '../../../core/format'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, Empty, FilterTabs, HoldButton, Modal, Pager, QueryView, Table, Tag, TextArea, Toolbar, useToast, type TableColumn } from '../../../ui'
+import { Button, Empty, FilterTabs, HoldButton, Modal, Money, Pager, QueryView, Table, Tag, TextArea, Time, Toolbar, useToast, type TableColumn } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { BatchRunModal } from '../../BatchRunModal'
 import { createBatchKeys, sumMinor } from '../../batch'
@@ -80,11 +80,13 @@ export function ArrearsTab({ now }: { now: Date }) {
           </a>
           <span className={css.sub2}>{lateReason(c)}</span>
           {/* 手机上金额列收起，金额接在原因下面（改前 375 宽金额被挤成 7 行） */}
-          <span className={`${css.sub2} m-only`}>{formatMoney(c.amount)}</span>
+          <span className={`${css.sub2} m-only`}>
+            <Money minor={c.amount} />
+          </span>
         </span>
       ),
     },
-    { key: 'amount', header: '金额', width: '110px', align: 'right', hideOnMobile: true, render: (c) => <span className="num">{formatMoney(c.amount)}</span> },
+    { key: 'amount', header: '金额', width: '110px', align: 'right', hideOnMobile: true, render: (c) => <Money minor={c.amount} /> },
     {
       key: 'age',
       header: '账龄',
@@ -129,7 +131,7 @@ export function ArrearsTab({ now }: { now: Date }) {
                 {c.resolution_reason}
               </span>
             )}
-            {c.resolved_at && <span className={css.small}>{formatDateTime(c.resolved_at)}</span>}
+            {c.resolved_at && <Time at={c.resolved_at} variant="absolute" className={css.small} />}
           </span>
         )
       },
@@ -141,7 +143,7 @@ export function ArrearsTab({ now }: { now: Date }) {
       <Toolbar
         end={
           <span className={css.tsum}>
-            待处理合计 <b className={css.num}>{late.data ? formatMoney(late.data.pending_amount) : '…'}</b>
+            待处理合计 <b className={css.num}>{late.data ? <Money minor={late.data.pending_amount} /> : '…'}</b>
           </span>
         }
       >

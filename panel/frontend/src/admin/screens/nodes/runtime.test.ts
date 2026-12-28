@@ -60,7 +60,7 @@ describe('realitySummary', () => {
     }
     expect(realityReasonText('weird')).toBe('weird')
     expect(realityGroupName(23)).toBe('编号 23')
-    expect(realityGroupName(0)).toBe('未知')
+    expect(realityGroupName(0)).toBe('—')
   })
 })
 

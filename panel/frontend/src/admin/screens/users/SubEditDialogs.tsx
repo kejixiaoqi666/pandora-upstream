@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { isApiError } from '../../../core/api-error'
-import { formatBytes } from '../../../core/format'
+import { formatBytes, trimDecimals } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { HoldButton, Input, useToast } from '../../../ui'
 import { endsIntent, useFailure, useIntentKey } from '../../actions'
@@ -33,7 +33,7 @@ export function QuotaLimitDialog({
   const q = subscription ? trafficQuota(subscription.quotas) : undefined
   // null 表示还没动过：显示当前上限（GiB）
   const [draftGiB, setDraftGiB] = useState<string | null>(null)
-  const limitGiB = draftGiB ?? (q && q.limit !== null ? String(Number((q.limit / GiB).toFixed(3))) : '')
+  const limitGiB = draftGiB ?? (q && q.limit !== null ? trimDecimals(q.limit / GiB, 3) : '')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 

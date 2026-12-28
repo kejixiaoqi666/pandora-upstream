@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { Add01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { useMutation } from '@tanstack/react-query'
-import { formatDateTime } from '../../../core/format'
 import { noContent } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, FilterTabs, HoldButton, Input, Menu, Modal, Pager, QueryView, SearchField, Select, Table, Tag, TextArea, Toolbar, useToast, type TableColumn } from '../../../ui'
+import { Button, Card, EmptyValue, FilterTabs, HoldButton, Input, Menu, Modal, Pager, QueryView, SearchField, Select, Table, Tag, TextArea, Time, Toolbar, Truncate, useToast, type TableColumn } from '../../../ui'
 import { useFailure, useGuardRules, useIntentKey, useInvalidateGuard } from './queries'
 import { ActiveFilters, FilterPopover, IpLink, PageActions, useNow } from '../../kit'
 import {
@@ -57,16 +56,16 @@ export function ListsTab() {
   const now = useNow()
 
   const columns: TableColumn<GuardRule>[] = [
-    { key: 'value', header: '内容', render: (r) => <span className={`${css.mono} ${css.ellipsis}`} title={r.kind === 'token' ? '令牌只存哈希' : r.value}>{r.kind === 'ip' ? <IpLink ip={r.value} /> : ruleValueText(r)}</span> },
+    { key: 'value', header: '内容', render: (r) => (r.kind === 'ip' ? <span className={`${css.mono} ${css.ellipsis}`} title={r.value}><IpLink ip={r.value} /></span> : r.kind === 'token' ? <Truncate middle mono text={r.value} className={css.mono} /> : <Truncate text={r.value} className={`${css.clip} ${css.mono}`} />) },
     { key: 'kind', header: '类型', width: '150px', hideOnMobile: true, render: (r) => <span className={css.muted}>{KIND_LABEL[r.kind]}</span> },
     { key: 'action', header: '动作', width: '72px', render: (r) => <Tag tone={r.action === 'deny' ? 'danger' : 'neutral'}>{ACTION_LABEL[r.action]}</Tag> },
     { key: 'scope', header: '范围', width: '110px', hideOnMobile: true, render: (r) => SCOPE_LABEL[r.scope] },
     { key: 'note', header: '备注', hideOnMobile: true, render: (r) => (
       <span className={`${css.ellipsis} ${css.muted}`} title={r.note || undefined}>
-        {r.source === 'auto' && <Tag tone="warn">自动</Tag>} {r.note || '—'}
+        {r.source === 'auto' && <Tag tone="warn">自动</Tag>} {r.note || <EmptyValue />}
       </span>
     ) },
-    { key: 'at', header: '添加时间', width: '168px', hideOnMobile: true, hideBelow: 'tight', render: (r) => <span className={css.time}>{formatDateTime(r.created_at)}</span> },
+    { key: 'at', header: '添加时间', width: '168px', hideOnMobile: true, hideBelow: 'tight', render: (r) => <Time at={r.created_at} variant="absolute" className={css.time} /> },
     { key: 'expires', header: '有效期', width: '188px', render: (r) => <span className={`${css.time} ${r.expires_at ? '' : css.muted}`}>{ruleExpiryText(r, now)}</span> },
     {
       key: 'actions',

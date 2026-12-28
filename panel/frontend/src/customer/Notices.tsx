@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ComponentProps } from 'react'
-import { formatMoney, relativeTime } from '../core/format'
+import { formatMoney } from '../core/format'
 import { href } from '../core/router'
+import { Time } from '../ui'
 import { cn } from '@/lib/utils'
 import { Icon, Num, Sheet } from './kit'
 import { useAnnouncements, type Announcement } from './screens/common/announcements'
@@ -97,7 +98,15 @@ export function Notices({ placement }: { placement: 'side' | 'float' }) {
 
   const sheet = (
     <Sheet open={reading !== null} onClose={() => setReading(null)} title={reading?.title ?? ''}>
-      <p className="mb-3 text-label text-muted-foreground">重要公告{reading?.published_at ? ` · ${relativeTime(reading.published_at)}` : ''}</p>
+      <p className="mb-3 text-label text-muted-foreground">
+        重要公告
+        {reading?.published_at && (
+          <>
+            {' · '}
+            <Time at={reading.published_at} now={now} />
+          </>
+        )}
+      </p>
       <p className="text-body whitespace-pre-wrap text-foreground">{reading?.body}</p>
     </Sheet>
   )

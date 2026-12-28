@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, Checkbox, HoldButton, Input, Modal, QueryView, Reveal, Select } from '../../../ui'
+import { Button, Checkbox, EmptyValue, HoldButton, Input, Modal, QueryView, Reveal, Select } from '../../../ui'
 import { missingCapabilities } from './logic'
 import css from '../nodes/nodes.module.css'
 import cutoverCss from './ServerCutoverModal.module.css'
@@ -108,7 +108,7 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
               {drafts.map((n) => (
                 <div key={n.id} className={cutoverCss.cutoverRow}>
                   <Checkbox checked={n.selected} disabled={cutover.isPending} label={n.name} onChange={(e) => setDraft(n.id, { selected: e.target.checked })} />
-                  <span className={`${css.mono} ${css.muted} ${css.breakAll}`}><span className="m-only-inline">现在 </span>{n.from_host || '—'}</span>
+                  <span className={`${css.mono} ${css.muted} ${css.breakAll}`}><span className="m-only-inline">现在 </span>{n.from_host || <EmptyValue />}</span>
                   <Input
                     aria-label={`${n.name} 的新地址`}
                     size="sm"

@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { formatDateTime, formatMoney } from '../../../core/format'
+import { formatCount } from '../../../core/format'
 import { navigate, type RouteQuery } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Empty, Pager, QueryView, SearchField, Table, Tag, Toolbar, Button, type TableColumn } from '../../../ui'
+import { Button, Empty, EmptyValue, Money, Pager, QueryView, SearchField, Table, Tag, Time, Toolbar, Truncate, type TableColumn } from '../../../ui'
 import { AccountLink } from '../../kit'
 import { legacyPeriodLabel } from '../../../core/legacy-orders'
 import { LEGACY_KINDS as KINDS, LEGACY_STATUSES as STATUSES, legacyPageSchema, type LegacyRow } from './legacy'
@@ -24,13 +24,13 @@ const columns: TableColumn<LegacyRow>[] = [
   { key: 'no', header: '订单号', width: '220px', mono: true, render: (o) => o.trade_no },
   { key: 'user', header: '用户', hideOnMobile: true, render: (o) => <span className={css.ellipsis}><AccountLink email={o.user_email} /></span> },
   { key: 'kind', header: '类型', width: '88px', hideOnMobile: true, render: (o) => <Tag tone="neutral">{KINDS[o.kind]}</Tag> },
-  { key: 'plan', header: '套餐', hideOnMobile: true, render: (o) => <span className={css.ellipsis}>{o.plan_name ?? '—'}</span> },
+  { key: 'plan', header: '套餐', hideOnMobile: true, render: (o) => (o.plan_name ? <Truncate text={o.plan_name} /> : <EmptyValue />) },
   { key: 'cycle', header: '周期', width: '90px', hideOnMobile: true, render: (o) => <span className={css.muted}>{legacyPeriodLabel(o.period)}</span> },
-  { key: 'amount', header: '金额', width: '110px', align: 'right', render: (o) => <span className="num">{formatMoney(o.total_amount)}</span> },
-  { key: 'commission', header: '佣金', width: '90px', align: 'right', hideOnMobile: true, render: (o) => <span className="num">{o.commission_amount > 0 ? formatMoney(o.commission_amount) : '—'}</span> },
-  { key: 'pay', header: '支付方式', width: '110px', hideOnMobile: true, render: (o) => <span className={css.muted}>{o.payment_name ?? '—'}</span> },
+  { key: 'amount', header: '金额', width: '110px', align: 'right', render: (o) => <Money minor={o.total_amount} /> },
+  { key: 'commission', header: '佣金', width: '90px', align: 'right', hideOnMobile: true, render: (o) => <Money minor={o.commission_amount > 0 ? o.commission_amount : null} /> },
+  { key: 'pay', header: '支付方式', width: '110px', hideOnMobile: true, render: (o) => <span className={css.muted}>{o.payment_name ?? <EmptyValue />}</span> },
   { key: 'status', header: '状态', width: '80px', hideOnMobile: true, render: (o) => <Tag tone={STATUSES[o.status].tone}>{STATUSES[o.status].label}</Tag> },
-  { key: 'created', header: '创建时间', width: '150px', align: 'right', hideOnMobile: true, render: (o) => <span className={css.small}>{formatDateTime(o.created_at)}</span> },
+  { key: 'created', header: '创建时间', width: '150px', align: 'right', hideOnMobile: true, render: (o) => <Time at={o.created_at} variant="absolute" className={css.small} /> },
 ]
 
 /** 「迁移前订单」：从旧系统迁入的历史订单，只读，不能操作。 */
@@ -68,7 +68,7 @@ export function LegacyOrdersList({ back }: { back: RouteQuery }) {
             boxed
             footer={
               <>
-                <span className={css.footerText}>{`共 ${total.toLocaleString('en-US')} 条 · 只读`}</span>
+                <span className={css.footerText}>{`共 ${formatCount(total)} 条 · 只读`}</span>
                 <Pager inline total={total} limit={PAGE} offset={offset} onChange={setOffset} />
               </>
             }

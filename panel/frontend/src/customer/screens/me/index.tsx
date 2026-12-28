@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react'
 import { Segmented } from '@/components/ui/segmented'
 import { SkeletonOf } from '@/components/ui/skeleton-of'
-import { formatMoney } from '../../../core/format'
 import { href } from '../../../core/router'
 import { setTheme, useTheme } from '../../../core/theme'
 import { signOut, useRuntime } from '../../../shell/runtime'
-import { CountBadge } from '../../../ui'
+import { CountBadge, Money } from '../../../ui'
 import { Avatar, Btn, Icon, Row, Rows, type IconName } from '../../kit'
 import {
   displayName,
@@ -109,7 +108,7 @@ export default function Me() {
           <span className="block text-body font-semibold">邀请返利</span>
           <span className="block text-label text-muted-foreground">{available != null ? '可用佣金' : '邀请好友，拿返利'}</span>
         </span>
-        {available != null && <span className="animate-enter text-figure tabular-nums">{formatMoney(available)}</span>}
+        {available != null && <Money minor={available} className="animate-enter text-figure" />}
         <Icon name="chev" size={18} className="flex-none text-muted-foreground" />
       </a>
 

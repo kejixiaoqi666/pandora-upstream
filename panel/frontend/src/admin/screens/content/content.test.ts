@@ -82,9 +82,9 @@ describe('announcements', () => {
     expect(annTargetLabel(announcement())).toBe('全部用户')
     expect(annTargetLabel(announcement({ plan_targets: [{ id: U(2), name: '专业版', status: 'active' }], user_group_targets: [{ id: U(3), name: 'VIP' }] }))).toBe('专业版、VIP')
     expect(annWhen(announcement({ status: 'draft' }))).toBe('未发布')
-    expect(annWhen(announcement())).toMatch(/^\d{2}-\d{2} 发布$/)
-    expect(annWhen(announcement({ status: 'scheduled' }))).toMatch(/^\d{2}-\d{2} \d{2}:\d{2} 发布$/)
-    expect(annWhen(announcement({ status: 'withdrawn', publish_at: null }))).toMatch(/^\d{2}-\d{2} 发布$/)
+    expect(annWhen(announcement())).toMatch(/^\d{4}-\d{2}-\d{2} 发布$/)
+    expect(annWhen(announcement({ status: 'scheduled' }))).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} 发布$/)
+    expect(annWhen(announcement({ status: 'withdrawn', publish_at: null }))).toMatch(/^\d{4}-\d{2}-\d{2} 发布$/)
   })
 
   it('counts filter tabs and puts pinned announcements first', () => {
@@ -110,8 +110,8 @@ describe('announcements', () => {
 
   it('writes the modal head meta per status', () => {
     expect(annMeta(null)).toBe('保存后出现在列表里')
-    expect(annMeta(announcement({ status: 'scheduled' }))).toMatch(/^将于 \d{2}-\d{2} \d{2}:\d{2} 发布$/)
-    expect(annMeta(announcement())).toMatch(/^发布于 \d{2}-\d{2} \d{2}:\d{2}$/)
+    expect(annMeta(announcement({ status: 'scheduled' }))).toMatch(/^将于 \d{4}-\d{2}-\d{2} \d{2}:\d{2} 发布$/)
+    expect(annMeta(announcement())).toMatch(/^发布于 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
     expect(annMeta(announcement({ status: 'draft', publish_at: null }))).toBe('保存后出现在列表里')
   })
 

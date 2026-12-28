@@ -1,5 +1,6 @@
 // 节点带宽图：近 24 小时按整点分桶、峰值与坐标轴文案（12-07 从 logic.ts 拆出，只搬不改）
 
+import { trimDecimals } from '../../../core/format'
 import type { MetricPoint } from './schemas'
 
 // ---------------------------------------------------------------------------
@@ -19,7 +20,7 @@ export function bandwidthBuckets(points: readonly MetricPoint[], now: Date = new
     sums[i]!.total += ((p.rx_speed + p.tx_speed) * 8) / 1e6
     sums[i]!.n += 1
   }
-  return sums.map((s, i) => ({ start: start + i * 3600_000, mbps: s.n ? Number((s.total / s.n).toFixed(1)) : null }))
+  return sums.map((s, i) => ({ start: start + i * 3600_000, mbps: s.n ? Number(trimDecimals(s.total / s.n, 1)) : null }))
 }
 
 /** 带宽曲线标题里的峰值：最大的非空桶；全空或最大值 ≤ 0 时返回 null；并列取更早的 */

@@ -1,5 +1,5 @@
 import { ApiError, isApiError } from '../../../core/api-error'
-import { formatCount, regionLabel, relativeTime } from '../../../core/format'
+import { EMPTY_VALUE, formatCount, formatRelativeTime, regionLabel } from '../../../core/format'
 import type { NodeRow, ProtocolSchema, ServingStatus } from './schemas'
 
 export type Tone = import('../../../ui').StatusTagTone
@@ -42,12 +42,12 @@ export function onlineUsersView(n: Pick<NodeRow, 'serving_status' | 'stale' | 'o
   const count = n.online_users ?? 0
   if (state.filter === 'offline') {
     if (count > 0) {
-      return { value: '—', note: `离线前 ${formatCount(count)} 人在线` }
+      return { value: EMPTY_VALUE, note: `离线前 ${formatCount(count)} 人在线` }
     }
-    return { value: '—', note: null }
+    return { value: EMPTY_VALUE, note: null }
   }
   if (count > 0) return { value: formatCount(count), note: null }
-  return { value: state.filter === 'online' ? '0' : '—', note: null }
+  return { value: state.filter === 'online' ? '0' : EMPTY_VALUE, note: null }
 }
 
 /** 在线人数下面的小字：在线节点上这些人用了几台设备（在线 IP 数）；没有人在线、或不在线的节点不写 */
@@ -193,11 +193,9 @@ export const sameNodeLine = (a: NodeLineData, b: NodeLineData): boolean => a ===
 // ---------------------------------------------------------------------------
 // 文案
 // ---------------------------------------------------------------------------
-/** 心跳：从未 / 刚刚 / 3 分钟前 / 09-23 */
+/** 心跳：没有过写「从未」，其余照 formatRelativeTime */
 export function heartbeatLabel(at: string | null, now?: Date): string {
-  if (!at) return '从未'
-  const rel = relativeTime(at, now)
-  return /分钟|小时/.test(rel) ? `${rel}前` : rel
+  return at ? formatRelativeTime(at, now) : '从未'
 }
 
 export const addressLabel = (n: Pick<NodeRow, 'server_host' | 'server_port'>) => (n.server_host ? `${n.server_host}${n.server_port ? `:${n.server_port}` : ''}` : '未设置地址')

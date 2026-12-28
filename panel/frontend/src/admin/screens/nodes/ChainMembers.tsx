@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Menu, Reveal, Switch } from '../../../ui'
+import { EmptyValue, Menu, Reveal, Switch } from '../../../ui'
 import { chainGroupSchema, chainMemberSchema, memberLabel, moveMember, moveTo, orderMembers, type ChainGroup, type ChainMember } from './chain'
 import { externalSummary } from './chain-external'
 import s from './ChainMembers.module.css'
@@ -119,7 +119,7 @@ export function ChainMemberList({ group: g, nodeById, onRemove }: ListProps) {
               {landing && landing !== label && <span className={s.sub}>落地：{landing}</span>}
               {m.external && <span className={s.sub}>外部：{externalSummary(m.external)}</span>}
             </span>
-            {g.route_enabled && <span>{(m.route_group_id && routeName.get(m.route_group_id)) || '—'}</span>}
+            {g.route_enabled && <span>{(m.route_group_id && routeName.get(m.route_group_id)) || <EmptyValue />}</span>}
             <span className={s.num}>×{m.traffic_rate_factor}</span>
             <span className={s.num}>{m.external ? '外部' : (m.link_port ?? '未开通')}</span>
             <Switch aria-label={`启用落地 ${m.code}`} checked={m.enabled} disabled={busy} onChange={(e) => patch.mutate({ m, enabled: e.target.checked })} />

@@ -1,4 +1,4 @@
-import { formatBytes } from '../../../core/format'
+import { EMPTY_VALUE, formatBytes, formatDateTime, formatMbps, trimDecimals } from '../../../core/format'
 import { isPermanent, planKind, quotaTraffic, trafficQuota } from './logic'
 import { parseSpeedKbps, parseTrafficGiB } from './overrides'
 import type { SubscriptionRow } from './schemas'
@@ -70,7 +70,7 @@ const DEVICES_MSG = '设备数须在 1 到 1000 之间；不限、跟随套餐�
 const MAX_USED_BYTES = 2 ** 50
 const NOTE_MAX = 2000
 
-const gibText = (bytes: number) => String(Number((bytes / GiB).toFixed(3)))
+const gibText = (bytes: number) => trimDecimals(bytes / GiB, 3)
 
 /** 这一份是一次性套餐（流量是总量，没有「跟随套餐」一档） */
 export const isOneTime = (s: Pick<SubscriptionRow, 'quotas'>) => planKind(s) === 'one_time'
@@ -146,14 +146,9 @@ function trafficText(t: { mode: AdjustMode; limit_bytes: number | null }, s: Sub
   return `跟随套餐（${s.plan_traffic_bytes === null ? '不限' : formatBytes(s.plan_traffic_bytes)}）`
 }
 const speedText = (k: number | null, s: Sub) =>
-  k === null ? `跟随套餐（${s.plan_throttle_kbps ? `${s.plan_throttle_kbps / 1000} Mbps` : '不限速'}）` : k === 0 ? '不限速' : `${k / 1000} Mbps`
+  k === null ? `跟随套餐（${s.plan_throttle_kbps ? formatMbps(s.plan_throttle_kbps) : '不限速'}）` : k === 0 ? '不限速' : formatMbps(k)
 const devicesText = (n: number | null, s: Sub) =>
   n === null ? `跟随套餐（${s.plan_max_devices ? `${s.plan_max_devices} 台` : '不限'}）` : n === 0 ? '不限' : `${n} 台`
-const endText = (iso: string) => {
-  const d = new Date(iso)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 const noteText = (v: string) => (v.trim() === '' ? '（空）' : v.trim().length > 40 ? `${v.trim().slice(0, 40)}…` : v.trim())
 
 /**
@@ -190,13 +185,13 @@ export function adjustDiff(
     add('plan_id', '套餐', ctx.planName(initial.plan), ctx.planName(form.plan), form.plan)
   }
   item('traffic', form.trafficMode !== initial.trafficMode || form.trafficGiB !== initial.trafficGiB, trafficOf, (b, a) => {
-    add('traffic', isOneTime(s) ? '流量（总量）' : '每期流量', b.ok ? trafficText(b.value, s) : '—', trafficText(a, s), a)
+    add('traffic', isOneTime(s) ? '流量（总量）' : '每期流量', b.ok ? trafficText(b.value, s) : EMPTY_VALUE, trafficText(a, s), a)
   })
   if (form.usedGiB !== initial.usedGiB) {
     if (!trafficQuota(s.quotas)) errors.used_bytes = '这一份没有流量配额'
     else
       item('used_bytes', true, usedOf, (b, a) => {
-        add('used_bytes', '已用流量', b.ok ? formatBytes(b.value) : '—', formatBytes(a), a)
+        add('used_bytes', '已用流量', b.ok ? formatBytes(b.value) : EMPTY_VALUE, formatBytes(a), a)
       })
   }
   if (form.periodEnd !== initial.periodEnd) {
@@ -204,13 +199,13 @@ export function adjustDiff(
     const problem = iso ? periodEndProblem(iso, ctx.now) : '请填到期时间'
     if (!periodEditable(s)) errors.period_end = '只能改正在生效、不是永久的订阅'
     else if (problem || !iso) errors.period_end = problem ?? '请填到期时间'
-    else add('period_end', '到期时间', s.current_period_end ? endText(s.current_period_end) : '—', endText(iso), iso)
+    else add('period_end', '到期时间', s.current_period_end ? formatDateTime(s.current_period_end) : EMPTY_VALUE, formatDateTime(iso), iso)
   }
   item('throttle_kbps', form.speedMode !== initial.speedMode || form.speedMbps !== initial.speedMbps, speedOf, (b, a) => {
-    add('throttle_kbps', '限速', b.ok ? speedText(b.value, s) : '—', speedText(a, s), { throttle_kbps: a }, 'speed')
+    add('throttle_kbps', '限速', b.ok ? speedText(b.value, s) : EMPTY_VALUE, speedText(a, s), { throttle_kbps: a }, 'speed')
   })
   item('device_limit', form.devicesMode !== initial.devicesMode || form.devices !== initial.devices, devicesOf, (b, a) => {
-    add('device_limit', '设备数', b.ok ? devicesText(b.value, s) : '—', devicesText(a, s), { limit: a }, 'devices')
+    add('device_limit', '设备数', b.ok ? devicesText(b.value, s) : EMPTY_VALUE, devicesText(a, s), { limit: a }, 'devices')
   })
   if (form.note.trim() !== initial.note.trim()) {
     if (form.note.trim().length > NOTE_MAX) errors.admin_note = '备注最多 2000 个字'

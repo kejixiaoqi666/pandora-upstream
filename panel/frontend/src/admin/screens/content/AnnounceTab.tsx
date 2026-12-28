@@ -149,7 +149,7 @@ export function AnnounceTab({ rest }: { rest: string[] }) {
                     key: 'when',
                     header: '时间',
                     hideOnMobile: true,
-                    width: '112px',
+                    width: '172px',
                     align: 'right',
                     render: (a) => <span className={css.when}>{annWhen(a)}</span>,
                   },

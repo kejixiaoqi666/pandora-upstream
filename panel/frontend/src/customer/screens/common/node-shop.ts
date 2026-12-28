@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
+import { formatDate } from '../../../core/format'
 import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { SUBSCRIPTIONS_KEY } from '../../queries'
 import { gb, periodOf, periodUnit } from './catalog'
 import { moneyShort, periodLabel } from './purchase'
-import { formatDate } from './traffic'
 
 // ---------------------------------------------------------------------------
 // 独立节点（选购页、确认页、我的套餐共用）。字段照 Go：

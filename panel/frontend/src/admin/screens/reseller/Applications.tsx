@@ -1,11 +1,11 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
+import { formatDateTime } from '../../../core/format'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
+import { Button, EmptyValue, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, TextArea, Time, Truncate, useToast } from '../../../ui'
 import { KvList, KvRow } from '../../kit'
-import { formatShortDateTime } from '../marketing/logic'
 import { PAGE, useApplications, useFailure, useInvalidateReseller, useResellerSettings, type Application } from './queries'
 import { APPLICATION_STATUS, aboveUnified, aboveUnifiedText, approveBody, discountText, parseFilter, rejectReasonProblem, unifiedFromConflict, type ApproveBody } from './logic'
 import css from './reseller.module.css'
@@ -63,7 +63,7 @@ export function Applications() {
                       {a.email || '已注销的用户'}
                     </a>
                     <span className={css.sub}>{a.contact}</span>
-                    <span className={`${css.sub} m-only`}>{formatShortDateTime(a.created_at)}</span>
+                    <span className={`${css.sub} m-only`}>{formatDateTime(a.created_at)}</span>
                   </span>
                 ),
               },
@@ -76,23 +76,13 @@ export function Applications() {
                   const sub = [a.expected_volume, a.status === 'rejected' && a.reject_reason ? `驳回：${a.reject_reason}` : ''].filter(Boolean).join(' · ')
                   return (
                     <span className={css.cell}>
-                      {a.channel ? (
-                        <span className={css.clip} title={a.channel}>
-                          {a.channel}
-                        </span>
-                      ) : (
-                        <span className={css.muted}>—</span>
-                      )}
-                      {sub && (
-                        <span className={`${css.sub} ${css.clip}`} title={sub}>
-                          {sub}
-                        </span>
-                      )}
+                      {a.channel ? <Truncate text={a.channel} /> : <EmptyValue />}
+                      {sub && <Truncate text={sub} className={css.sub} />}
                     </span>
                   )
                 },
               },
-              { key: 'at', header: '提交时间', width: '120px', hideOnMobile: true, render: (a) => formatShortDateTime(a.created_at) },
+              { key: 'at', header: '提交时间', width: '150px', hideOnMobile: true, render: (a) => formatDateTime(a.created_at) },
               {
                 // 状态与按钮共用一列：按状态筛过时每行都一样，只在「全部」里写
                 key: 'actions',
@@ -178,8 +168,14 @@ function ApplicationDetail({
             <span className={css.lines}>{a.channel || '没填'}</span>
           </KvRow>
           <KvRow label="预计销量">{a.expected_volume || '没填'}</KvRow>
-          <KvRow label="提交时间">{formatShortDateTime(a.created_at)}</KvRow>
-          {a.reviewed_at && <KvRow label="审核时间">{formatShortDateTime(a.reviewed_at)}</KvRow>}
+          <KvRow label="提交时间">
+            <Time at={a.created_at} variant="absolute" />
+          </KvRow>
+          {a.reviewed_at && (
+            <KvRow label="审核时间">
+              <Time at={a.reviewed_at} variant="absolute" />
+            </KvRow>
+          )}
           {a.reject_reason && <KvRow label="驳回原因">{a.reject_reason}</KvRow>}
         </KvList>
       )}

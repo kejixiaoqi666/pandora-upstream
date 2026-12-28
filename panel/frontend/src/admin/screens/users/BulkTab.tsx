@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { filenameFromDisposition, saveFile } from '../../../core/download'
-import { formatCount } from '../../../core/format'
+import { EMPTY_VALUE, formatCount } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import {
   Button,
   Card,
   ConfirmModal,
   Empty,
+  EmptyValue,
   Input,
   QueryView,
   Reveal,
@@ -145,7 +146,7 @@ function FilterSection({ now, query }: { now: Date; query: URLSearchParams }) {
           <span className={ops.stepBadge} aria-hidden="true">2</span>
           <div className={ops.stepBody}>
             <b className={ops.stepTitle}>
-              命中 <span className={ops.hits}>{total === null ? '—' : formatCount(total)}</span> 位用户
+              命中 <span className={ops.hits}>{total === null ? EMPTY_VALUE : formatCount(total)}</span> 位用户
             </b>
             <div className={ops.previewTableWrap}>
               <QueryView
@@ -239,7 +240,7 @@ export function previewColumns(now: Date): TableColumn<{ email: string; plan_nam
       width: '160px',
       align: 'right',
       render: (u) => (
-        <span className={`${ops.dim} ${ops.num}`}>{u.current_period_end ? subExpiryView(u, now).text : '—'}</span>
+        <span className={`${ops.dim} ${ops.num}`}>{u.current_period_end ? subExpiryView(u, now).text : <EmptyValue />}</span>
       ),
     },
   ]

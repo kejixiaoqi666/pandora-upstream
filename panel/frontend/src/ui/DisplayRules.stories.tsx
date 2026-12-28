@@ -198,7 +198,7 @@ export const 时间: Story = {
           <li><span>订阅</span><Time at={new Date(2027, 0, 7, 0, 0)} now={NOW} variant="expiry" /></li>
         </Rows>
       }
-      goodWhy="7 天内用相对时间，更早用绝对时间；悬停总能看到带时区的完整时间；到期写「38 天后到期」。"
+      goodWhy="7 天内用相对时间，更早只写日期；悬停总能看到带时区的完整时间；到期写「38 天后到期」。"
       bad={
         <Rows>
           <li><span>最后心跳</span><span>2026-11-30T06:02:00Z</span></li>

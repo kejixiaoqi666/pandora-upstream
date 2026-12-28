@@ -62,7 +62,7 @@ describe('redeem logic', () => {
     expect(holdingStatus({ state: 'pending', period_end: end, permanent: false })).toBe('App 第一次连上后才开始计时')
     expect(holdingStatus({ state: 'expired', period_end: end, permanent: false })).toBe('已到期，续费请联系卖家')
     expect(holdingStatus({ state: 'live', period_end: null, permanent: true })).toBe('长期有效')
-    expect(holdingStatus({ state: 'live', period_end: end, permanent: false })).toBe(`${new Date(end).toLocaleDateString('zh-CN')} 到期`)
+    expect(holdingStatus({ state: 'live', period_end: end, permanent: false })).toBe('2027-01-19 到期')
   })
 
   it('规整卡密', () => {

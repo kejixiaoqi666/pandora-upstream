@@ -1,6 +1,6 @@
 import { formatCount, formatDateTime } from '../../../core/format'
 import { navigate, useHashLocation } from '../../../core/router'
-import { Button, Empty, FilterTabs, Pager, QueryView, Tag, useToast } from '../../../ui'
+import { Button, Empty, FilterTabs, Pager, QueryView, Tag, Time, useToast } from '../../../ui'
 import { AccountLink, EmptyArt, IpLink, PageActions } from '../../kit'
 import { ALERT_SEVERITY_LABEL, ALERT_SEVERITY_TONE, alertMeta, alertStateFromQuery, alertTraceQuery, groupAlerts, type AlertGroup, type AlertState } from './alerts'
 import { useAckAlertGroup, useAckAllAlerts, useAlerts } from './alerts-queries'
@@ -89,7 +89,7 @@ function AlertCard({ g }: { g: AlertGroup }) {
           {formatDateTime(a.last_at)}
         </span>
         {acked ? (
-          <span className={css.alertDone}>已确认{a.acked_at ? ` ${formatDateTime(a.acked_at)}` : ''}</span>
+          <span className={css.alertDone}>已确认{a.acked_at && <> <Time at={a.acked_at} variant="absolute" /></>}</span>
         ) : (
           <Button size="sm" busy={ack.isPending} onClick={() => ack.mutate(g.openIds, { onError: (e) => fail(e) })}>
             {g.openIds.length > 1 ? `确认这 ${g.openIds.length} 条` : '确认'}

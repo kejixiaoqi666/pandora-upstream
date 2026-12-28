@@ -4,7 +4,7 @@ import type { useSaveForm } from '../../../components/ui/save-scope'
 import { SettingLine, SettingLines } from '../../../components/ui/setting-line'
 import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Input, Tag, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, EmptyValue, Input, Percent, Tag, useToast } from '../../../ui'
 import { useFailure, useIntentKey, useInvalidateNodes } from './queries'
 import { RateScheduleEditor } from './RateScheduleEditor'
 import { okResponse, type NodeRow } from './schemas'
@@ -52,7 +52,7 @@ export function NodeTraffic({ node, baseRate, form }: { node: NodeRow; baseRate:
             <div className={css.usageMain}>
               <div className={css.usageText}>
                 <span>{trafficUsageLabel(node.traffic)}</span>
-                {node.traffic.exceeded_at ? <Tag tone="danger">超限，已停止下发</Tag> : percent !== null && <span className={css.faint}>{percent}%</span>}
+                {node.traffic.exceeded_at ? <Tag tone="danger">超限，已停止下发</Tag> : percent !== null && <Percent ratio={Math.min(1, node.traffic.used_bytes / node.traffic.limit_bytes!)} className={css.faint} />}
               </div>
               {percent !== null && (
                 <div className={css.loadBar}>
@@ -74,7 +74,7 @@ export function NodeTraffic({ node, baseRate, form }: { node: NodeRow; baseRate:
         <SettingLine label="每个用户限速" hint="优先于套餐和用户的限速" htmlFor={`${id}-speed`}>
           <Input id={`${id}-speed`} inputMode="decimal" suffix="Mbps" placeholder="不限" {...form.text('speed', 'speed_limit_kbps')} />
         </SettingLine>
-        <SettingLine label="时段倍率" hint={<>按站点时区，其余时段用基础倍率 {baseRate ?? '—'}</>}>
+        <SettingLine label="时段倍率" hint={<>按站点时区，其余时段用基础倍率 {baseRate ?? <EmptyValue />}</>}>
           <RateScheduleEditor
             drafts={scheduleDrafts(form.form)}
             disabled={form.busy}

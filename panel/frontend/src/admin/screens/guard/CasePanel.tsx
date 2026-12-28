@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { noContent } from '../../../core/api'
 import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, QueryView, Select, Table, TextArea, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, QueryView, Select, Table, TextArea, Time, Truncate, useToast } from '../../../ui'
 import { useCaseDetail, useCaseDiff } from './behavior-queries'
 import { caseSchema, snapshotSchema } from './behavior-schemas'
 import { CASE_STATUS, diffValue, evidenceText } from './behavior-logic'
@@ -112,9 +112,9 @@ function CaseBody({ d, onProfile }: { d: NonNullable<ReturnType<typeof useCaseDe
           rows={d.snapshots}
           rowKey={(s) => s.id}
           columns={[
-            { key: 'at', header: '时间', width: '168px', render: (s) => <span className={css.time}>{formatDateTime(s.taken_at)}</span> },
-            { key: 'sha', header: 'SHA-256', render: (s) => <span className={`${css.mono} ${css.ellipsis}`}>{s.sha256.slice(0, 16)}…{s.intact ? '' : '（校验不通过）'}</span> },
-            { key: 'ev', header: '内容', hideOnMobile: true, render: (s) => <span className={`${css.faint} ${css.ellipsis}`}>{evidenceText(s.evidence)}</span> },
+            { key: 'at', header: '时间', width: '168px', render: (s) => <Time at={s.taken_at} variant="absolute" className={css.time} /> },
+            { key: 'sha', header: 'SHA-256', render: (s) => <span className={css.mono}><Truncate middle mono text={s.sha256} />{s.intact ? '' : '（校验不通过）'}</span> },
+            { key: 'ev', header: '内容', hideOnMobile: true, render: (s) => <Truncate text={evidenceText(s.evidence)} className={`${css.clip} ${css.faint}`} /> },
           ]}
         />
       </Card>

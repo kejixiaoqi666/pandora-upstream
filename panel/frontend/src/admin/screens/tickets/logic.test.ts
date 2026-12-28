@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { queueSchema } from './queries'
-import { CLOSED_REASON_LABELS, dayLabel, filterQuery, insertText, isFilter, messageTime, messageView, neighbors, queueParams, replyToast, rowFlag, rowShowsStatus, shortNo, slaLines, STATUS_OPTIONS, statusView, systemText, threadDays, waitLabel } from './logic'
+import { CLOSED_REASON_LABELS, dayLabel, filterQuery, insertText, isFilter, messageView, neighbors, queueParams, replyToast, rowFlag, rowShowsStatus, shortNo, slaLines, STATUS_OPTIONS, statusView, systemText, threadDays, waitLabel } from './logic'
 
 const NOW = new Date('2026-09-24T12:00:00')
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -54,8 +54,8 @@ describe('等待时长与 SLA', () => {
     expect(waitLabel({ status: 'open', last_reply_at: ago(184), sla_breached: true, last_message_author_kind: 'user' }, NOW)).toEqual({ text: '等 3 小时 4 分', late: true })
     expect(waitLabel({ status: 'open', last_reply_at: ago(30), sla_breached: true, last_message_author_kind: 'agent' }, NOW)).toEqual({ text: '已回复', late: true })
     // 已解决：写结束时间，不再写「已结束」（状态标签已经写了）
-    expect(waitLabel({ status: 'resolved', last_reply_at: ago(5), sla_breached: true }, NOW)).toEqual({ text: messageTime(ago(5), NOW), late: false })
-    expect(waitLabel({ status: 'resolved', last_reply_at: ago(5), resolved_at: ago(60) }, NOW)).toEqual({ text: messageTime(ago(60), NOW), late: false })
+    expect(waitLabel({ status: 'resolved', last_reply_at: ago(5), sla_breached: true }, NOW)).toEqual({ text: '5 分钟前', late: false })
+    expect(waitLabel({ status: 'resolved', last_reply_at: ago(5), resolved_at: ago(60) }, NOW)).toEqual({ text: '1 小时前', late: false })
   })
 
   it('短编号取工单号后 6 位', () => {
@@ -73,8 +73,8 @@ describe('等待时长与 SLA', () => {
       tone: 'danger',
     })
     expect(slaLines({ status: 'resolved', sla_first_response_due: ago(600), first_responded_at: ago(590), sla_resolution_due: ago(10), resolved_at: ago(30) }, NOW)).toEqual([
-      { label: '首次响应', text: '已响应 · 02:10', tone: 'ok' },
-      { label: '解决时限', text: '已解决 · 11:30', tone: 'ok' },
+      { label: '首次响应', text: '已响应 · 9 小时前', tone: 'ok' },
+      { label: '解决时限', text: '已解决 · 30 分钟前', tone: 'ok' },
     ])
   })
 })
@@ -125,12 +125,6 @@ describe('消息', () => {
     expect(dayLabel('2026-09-23T23:59:00', NOW)).toBe('昨天')
     expect(dayLabel('2026-09-02T08:00:00', NOW)).toBe('09-02')
     expect(dayLabel('2025-12-31T23:59:00', NOW)).toBe('2025-12-31')
-  })
-
-  it('时间：今天只给时分，更早给月日，跨年带年份', () => {
-    expect(messageTime('2026-09-24T09:05:00', NOW)).toBe('09:05')
-    expect(messageTime('2026-09-22T11:20:00', NOW)).toBe('09-22 11:20')
-    expect(messageTime('2025-12-31T23:59:00', NOW)).toBe('2025-12-31 23:59')
   })
 })
 

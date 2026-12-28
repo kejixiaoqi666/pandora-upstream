@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { formatBytes, formatDateTime } from '../../../core/format'
+import { formatCount } from '../../../core/format'
 import { href } from '../../../core/router'
-import { Empty, FilterTabs, QueryView, Segmented, StatStrip, Table, Tag, type TableColumn } from '../../../ui'
+import { Bytes, Empty, FilterTabs, QueryView, Segmented, StatStrip, Table, Tag, Time, type TableColumn } from '../../../ui'
 import { IpLink } from '../../kit'
 import { convertedRate, filterOverseas, OVERSEAS_WINDOWS, type OverseasFilter, type OverseasItem, type OverseasWindow } from './overseas'
 import { useOverseas } from './queries'
@@ -21,7 +21,7 @@ const columns: TableColumn<OverseasItem>[] = [
       </a>
     ),
   },
-  { key: 'at', header: '注册时间', width: '168px', hideOnMobile: true, render: (r) => formatDateTime(r.registered_at) },
+  { key: 'at', header: '注册时间', width: '168px', hideOnMobile: true, render: (r) => <Time at={r.registered_at} variant="absolute" /> },
   {
     key: 'ip',
     header: '注册 IP · 归属地',
@@ -39,7 +39,7 @@ const columns: TableColumn<OverseasItem>[] = [
     ),
   },
   { key: 'same', header: '同 IP 注册', width: '96px', align: 'right', hideOnMobile: true, render: (r) => r.same_ip },
-  { key: 'used', header: '已用流量', width: '112px', align: 'right', hideOnMobile: true, render: (r) => (r.traffic_used === null ? '没有订阅' : formatBytes(r.traffic_used)) },
+  { key: 'used', header: '已用流量', width: '112px', align: 'right', hideOnMobile: true, render: (r) => (r.traffic_used === null ? '没有订阅' : <Bytes value={r.traffic_used} />) },
   { key: 'conv', header: '转正', width: '84px', render: (r) => (r.converted ? <Tag tone="neutral">已转正</Tag> : <Tag tone="neutral">未用</Tag>) },
 ]
 
@@ -51,10 +51,10 @@ export function OverseasView() {
   const d = q.data
   const stats = d
     ? [
-        { label: '注册账号', value: d.registered.toLocaleString('zh-CN') + (d.capped ? '+' : '') },
-        { label: '境外注册', value: d.overseas.toLocaleString('zh-CN') },
-        { label: '已转正（用满 1 GiB）', value: `${d.converted.toLocaleString('zh-CN')} · ${convertedRate(d)}` },
-        { label: '共用出口未计', value: d.shared_skipped.toLocaleString('zh-CN') },
+        { label: '注册账号', value: formatCount(d.registered) + (d.capped ? '+' : '') },
+        { label: '境外注册', value: formatCount(d.overseas) },
+        { label: '已转正（用满 1 GiB）', value: `${formatCount(d.converted)} · ${convertedRate(d)}` },
+        { label: '共用出口未计', value: formatCount(d.shared_skipped) },
       ]
     : undefined
   const tabs = d

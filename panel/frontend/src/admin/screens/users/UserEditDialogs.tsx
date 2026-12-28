@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { isApiError } from '../../../core/api-error'
+import { formatDate } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { HoldButton, Input, TextArea, useToast } from '../../../ui'
+import { EmptyValue, HoldButton, Input, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { emailSetSchema, insiderJoinedSchema, insiderRemovedSchema, okSchema, userDeletedSchema, userMailSchema, useFindUserByEmail, useInsiderMembership, type UserDetail } from './queries'
 import { ActionModal } from '../../kit'
@@ -266,7 +267,7 @@ export function ReferrerDialog({ user, open, onClose, onDone }: { user: UserDeta
 
   return (
     <ActionModal open={open} title="改邀请人" busy={busy} confirm="确认" onCancel={close} onConfirm={() => void submit()}>
-      <p className={css.dialogText}>当前邀请人：{user.referrer?.email ?? '无'}</p>
+      <p className={css.dialogText}>当前邀请人：{user.referrer?.email ?? <EmptyValue />}</p>
       <p className={css.dialogText}>只影响以后订单的佣金，已记的佣金不变。不能设成他自己邀请来的人。这次修改会写进审计。</p>
       <Input
         label="新邀请人邮箱"
@@ -420,7 +421,7 @@ export function InsiderDialog({ user, open, onClose }: { user: UserDetail; open:
       )}
       {inGroup && (
         <p className={css.dialogText}>
-          他在 {member.created_at.slice(0, 10)} 加入内鬼组{member.reason ? `（原因：${member.reason}）` : ''}。移出后他再拉订阅就是真线路，需要在客户端刷新一次订阅；入组与移出都会留下记录。
+          他在 {formatDate(member.created_at)} 加入内鬼组{member.reason ? `（原因：${member.reason}）` : ''}。移出后他再拉订阅就是真线路，需要在客户端刷新一次订阅；入组与移出都会留下记录。
         </p>
       )}
       {member !== undefined && (

@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { isApiError } from '../../../core/api-error'
-import { formatDateTime } from '../../../core/format'
+import { formatDate } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, IconClose, Input, Menu, Modal, Reveal, Select, Tag, TextArea, useToast, type MenuEntry } from '../../../ui'
 import css from './kb.module.css'
@@ -180,7 +180,7 @@ export function KbEditor({ article, page, kind, categories, takenSlugs, onClose 
                     {PAGE_STATUS_LABEL[r.status]}{r.id === article.latest.id ? ' · 当前' : ''}
                   </Tag>
                   <span className={css.historyMeta}>
-                    {r.created_by_name ?? '未知作者'} · {formatDateTime(r.created_at).slice(5, 10)}
+                    {r.created_by_name ?? '未知作者'} · {formatDate(r.created_at)}
                   </span>
                 </div>
               ))}

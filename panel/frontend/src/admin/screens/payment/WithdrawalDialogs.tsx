@@ -1,10 +1,10 @@
 // 提现的驳回与记录打款两个弹窗。
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
-import { formatMoney } from '../../../core/format'
+import { moneyInput } from '../../../core/format'
 import { isUSDTMethod, looksLikeTxHash, payoutReferenceHint } from '../../../core/withdraw-methods'
 import { useApi } from '../../../shell/runtime'
-import { Button, HoldButton, Input, Modal, TextArea, useToast } from '../../../ui'
+import { Button, HoldButton, Input, Modal, Money, TextArea, useToast } from '../../../ui'
 import { CopyButton } from '../../kit'
 import { type FieldErrors } from '../marketing/logic'
 import css from '../marketing/marketing.module.css'
@@ -157,8 +157,8 @@ export function PayDialog({ withdrawal, onClose }: { withdrawal: Withdrawal | nu
             <div>
               <span className={local.method}>付给 {withdrawal.email}</span>
               <span className={local.payAmount}>
-                {formatMoney(withdrawal.amount)}
-                <CopyButton value={(withdrawal.amount / 100).toFixed(2)} label="复制金额" />
+                <Money minor={withdrawal.amount} />
+                <CopyButton value={moneyInput(withdrawal.amount)} label="复制金额" />
               </span>
             </div>
             <div>

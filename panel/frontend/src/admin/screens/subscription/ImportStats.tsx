@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { formatCount } from '../../../core/format'
+import { formatCount, formatPercent } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Card, QueryView, Select, Table } from '../../../ui'
 import { actionRateText, dayTotals, IMPORT_APP_LABEL, IMPORT_DEVICE_LABEL, importStatsSchema, shareRows, type ShareRow } from './import-stats-model'
@@ -66,7 +66,7 @@ function Shares({ title, rows }: { title: string; rows: ShareRow[] }) {
             <li key={r.key}>
               <span>{r.label}</span>
               <span className={css.faint}>
-                {formatCount(r.n)} 次 · {r.pct}%
+                {formatCount(r.n)} 次 · {formatPercent(r.ratio)}
               </span>
             </li>
           ))}

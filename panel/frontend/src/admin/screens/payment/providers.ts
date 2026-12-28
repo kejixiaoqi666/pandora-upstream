@@ -1,6 +1,6 @@
 // 支付渠道列表：开关状态、排序、行菜单、类型与费率、标签与说明（12-07 从 billing/logic.ts 拆出，只搬不改）
 
-import { agoText, formatDateTime, formatMoney, relativeTime } from '../../../core/format'
+import { formatDateTime, formatMoney, formatPercentFine, formatRelativeTime } from '../../../core/format'
 import type { Tone } from '../users/logic'
 import type { Provider, ProviderTest, SecretInfo } from '../billing/schemas'
 import { isOffline, methodLabel } from '../billing/logic'
@@ -66,7 +66,7 @@ export function providerKind(p: Pick<Provider, 'code' | 'adapter'>): string {
 }
 
 export function rateLabel(rate: number | null): string {
-  return rate === null ? '—' : `${(rate * 100).toFixed(1)}%`
+  return formatPercentFine(rate)
 }
 
 type Route = NonNullable<Provider['routes']>[number]
@@ -158,7 +158,7 @@ export function providerNote(p: Provider, now: Date, commonMin: number | null = 
   if (p.min_amount > 0 && p.min_amount !== commonMin) parts.push(`最低付款 ${formatMoney(p.min_amount)}`)
   const fee = feeLabel(p)
   if (fee) parts.push(fee)
-  parts.push(p.last_callback_at ? `最近回调 ${agoText(relativeTime(p.last_callback_at, now))}` : '尚无回调')
+  parts.push(p.last_callback_at ? `最近回调 ${formatRelativeTime(p.last_callback_at, now)}` : '尚无回调')
   const tone: Tone = mode === 'off' ? 'danger' : 'neutral'
   return { text: parts.join(' · '), tone }
 }

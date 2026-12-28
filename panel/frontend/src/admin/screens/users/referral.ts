@@ -1,5 +1,5 @@
 // 用户详情「邀请与佣金」页签的纯函数：条目状态、级别、佣金口径的说法
-import { formatDateTime, formatMoney } from '../../../core/format'
+import { formatDate, formatMoney } from '../../../core/format'
 import { withdrawalState } from '../payment/commission-model'
 import type { CommissionEntry, UserCommission } from './queries'
 
@@ -9,7 +9,7 @@ export function entryStateLabel(e: Pick<CommissionEntry, 'status' | 'under_revie
   if (e.status === 'available') return '已解冻'
   if (e.status === 'pending') {
     if (e.under_review) return '待复核'
-    return new Date(e.frozen_until).getTime() > now.getTime() ? `冻结至 ${formatDateTime(e.frozen_until).slice(0, 10)}` : '即将解冻'
+    return new Date(e.frozen_until).getTime() > now.getTime() ? `冻结至 ${formatDate(e.frozen_until)}` : '即将解冻'
   }
   return e.status
 }

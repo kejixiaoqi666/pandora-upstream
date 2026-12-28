@@ -1,5 +1,6 @@
 // 礼品卡兑换页的接口与纯逻辑（Go reseller handler gift_cards.go 的公共兑换接口）。页面不经用户端的 ApiClient：
 // 它在分销专用订阅域名上单独下发、没有登录，只连同源的两个接口。
+import { formatDate } from '../../core/format'
 
 export interface Preview {
   plan_name: string
@@ -83,5 +84,5 @@ export function holdingStatus(h: Pick<Holding, 'state' | 'period_end' | 'permane
   if (h.state === 'pending') return 'App 第一次连上后才开始计时'
   if (h.state === 'expired') return '已到期，续费请联系卖家'
   if (h.permanent || !h.period_end) return '长期有效'
-  return `${new Date(h.period_end).toLocaleDateString('zh-CN')} 到期`
+  return `${formatDate(h.period_end)} 到期`
 }

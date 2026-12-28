@@ -2,7 +2,7 @@ import { ArrowDown01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
-import { formatBytes, formatCount, formatRegion } from '../../../core/format'
+import { formatBytes, formatChange, formatCount, formatRegion } from '../../../core/format'
 import { href, type RouteQuery } from '../../../core/router'
 import { Flag, Segmented } from '../../../ui'
 import { barPct, comparison, periodToQuery, regionTraffic, sharePct, sinceNote, splitDeleted } from '../../traffic/model'
@@ -11,7 +11,7 @@ import { useNodeTraffic, useSiteTraffic, useUserTraffic } from '../../traffic/qu
 import type { NodeTraffic } from '../../traffic/schemas'
 import { TrafficChart } from '../../traffic/TrafficChart'
 import { ArrowLink, CardEmpty, CardError, Panel, PanelSkeleton } from './parts'
-import { formatPercent, percentChange, type Target } from './logic'
+import { percentChange, type Target } from './logic'
 import css from './Rank.module.css'
 
 type Who = 'nodes' | 'regions' | 'users' | 'sites'
@@ -157,7 +157,7 @@ function useComparison(data: NodeTraffic | undefined): ReactNode {
   const change = current > previous * 10 ? null : percentChange(current, previous)
   return change === null ? null : (
     <span title={c.hint}>
-      {c.label} <span className="text-foreground">{formatPercent(change)}</span>
+      {c.label} <span className="text-foreground">{formatChange(change)}</span>
     </span>
   )
 }

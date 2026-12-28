@@ -21,24 +21,24 @@ describe('smoothPath', () => {
   })
 
   it('1 点返回 M x y L x y 且居中', () => {
-    expect(smoothPath([50], 100, 600, 180)).toBe('M 300.0 90.0 L 300.0 90.0')
+    expect(smoothPath([50], 100, 600, 180)).toBe('M 300 90 L 300 90')
   })
 
-  it('3 点路径以 M0.0 开头并包含 2 个 C', () => {
+  it('3 点路径以 M 0 开头并包含 2 个 C', () => {
     const path = smoothPath([10, 20, 30], 50, 600, 180)
-    expect(path.startsWith('M 0.0 ')).toBe(true)
+    expect(path.startsWith('M 0 ')).toBe(true)
     const curveCount = (path.match(/ C /g) || []).length
     expect(curveCount).toBe(2)
   })
 
   it('负值按 0 算贴底（y = height）', () => {
     const path = smoothPath([-20], 100, 600, 180)
-    expect(path).toBe('M 300.0 180.0 L 300.0 180.0')
+    expect(path).toBe('M 300 180 L 300 180')
   })
 
   it('max <= 0 时当作 1 处理，避免除以零', () => {
     const path = smoothPath([0], 0, 600, 180)
-    expect(path).toBe('M 300.0 180.0 L 300.0 180.0')
+    expect(path).toBe('M 300 180 L 300 180')
   })
 
   it('与 pathThrough 输出一致', () => {
@@ -63,7 +63,7 @@ describe('pathThrough', () => {
   })
 
   it('1 点返回 M x y L x y', () => {
-    expect(pathThrough([{ x: 100, y: 50 }])).toBe('M 100.0 50.0 L 100.0 50.0')
+    expect(pathThrough([{ x: 100, y: 50 }])).toBe('M 100 50 L 100 50')
   })
 })
 

@@ -1,5 +1,6 @@
 // 权限组：状态、标签与删除拦截、表单与请求体（12-07 从 infra.ts 拆出，只搬不改）
 
+import { EMPTY_VALUE } from '../../../core/format'
 import type { Tone } from './logic'
 import type { Pool, PoolStatus } from './schemas'
 
@@ -13,7 +14,7 @@ export const POOL_STATUS: Readonly<Record<PoolStatus, { label: string; tone: Ton
 }
 
 /** 「绑定套餐」：套餐名用「、」连接，没有显示「—」 */
-export const planNamesLabel = (p: Pick<Pool, 'plan_names'>) => (p.plan_names.length ? p.plan_names.join('、') : '—')
+export const planNamesLabel = (p: Pick<Pool, 'plan_names'>) => (p.plan_names.length ? p.plan_names.join('、') : EMPTY_VALUE)
 
 /**
  * 权限组名称旁的标签（12-06 减法：卡片改成表格行，每张卡下的整句提示删掉，只标例外）：

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
-import { formatMoney } from '../../../core/format'
+import { formatMbps, formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { planSchema, type Plan, type PlanKind, type Price } from './catalog-schema'
 
@@ -10,7 +10,7 @@ export { type Plan, type PlanKind, type Price } from './catalog-schema'
 export const plansSchema = z.object({ plans: z.array(planSchema) })
 
 /** 套餐卡的限速事实：「限速 N Mbps」，不限速为 null（全程生效的按用户限速） */
-export const throttleNote = (kbps: number | null) => (kbps === null ? null : `限速 ${Number((kbps / 1000).toFixed(3))} Mbps`)
+export const throttleNote = (kbps: number | null) => (kbps === null ? null : `限速 ${formatMbps(kbps)}`)
 
 /**
  * 选购页列不列这个套餐：接新购的都列；关了新购的只在名下已有、还能续时列（落点只剩续）。

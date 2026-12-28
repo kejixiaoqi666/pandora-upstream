@@ -2,6 +2,7 @@ import { PlusSignIcon } from "@hugeicons-pro/core-stroke-rounded";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSaveSection } from "../../../components/ui/save-scope";
 import type { SaveResult } from "../../../components/ui/save-scope-logic";
+import { EMPTY_VALUE } from "../../../core/format";
 import { Button, Menu, Modal, Table, useToast } from "../../../ui";
 import { changedRows, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, rulesUsing, type OutboundRow, type RuleRow } from './routing'
 import { AddRuleButton, RuleRows } from "./NodeRouting";
@@ -149,15 +150,15 @@ export function ScopeRoutingEditor({
       const settings: unknown = JSON.parse(o.settings);
       if (o.type === "group")
         return (
-          groupMembersOf(settings as Record<string, unknown>).join(" → ") || "—"
+          groupMembersOf(settings as Record<string, unknown>).join(" → ") || EMPTY_VALUE
         );
       if (o.type === "direct") {
         const ip = (settings as Record<string, unknown>)?.[SEND_THROUGH];
-        return typeof ip === "string" && ip ? `源 IP ${ip}` : "—";
+        return typeof ip === "string" && ip ? `源 IP ${ip}` : EMPTY_VALUE;
       }
       return outboundAddress(settings);
     } catch {
-      return "—";
+      return EMPTY_VALUE;
     }
   };
 
@@ -191,14 +192,14 @@ export function ScopeRoutingEditor({
                 key: "direct",
                 tag: "direct",
                 type: "直连",
-                address: "—",
+                address: EMPTY_VALUE,
                 index: null,
               },
               {
                 key: "block",
                 tag: "block",
                 type: "拦截",
-                address: "—",
+                address: EMPTY_VALUE,
                 index: null,
               },
               ...outbounds.map((o, i): OutboundItem => ({

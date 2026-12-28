@@ -1,9 +1,8 @@
 import { useState, type Key } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { noContent } from '../../../core/api'
-import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, FilterTabs, Pager, QueryView, Table, Tag, useToast, type TableColumn } from '../../../ui'
+import { Button, Card, FilterTabs, Pager, QueryView, Table, Tag, Time, Truncate, useToast, type TableColumn } from '../../../ui'
 import { Fold } from '../../kit'
 import { ApproveWatchModal, type ApproveTarget } from './ApproveWatchModal'
 import { useBehaviorRules, useReviewQueue, useSubVerdicts, useVerdicts } from './behavior-queries'
@@ -132,7 +131,7 @@ export function BehaviorTab() {
       width: '156px',
       hideOnMobile: true,
       hideBelow: 'narrow',
-      render: (v) => <span className={css.time}>{formatDateTime(v.updated_at)}</span>,
+      render: (v) => <Time at={v.updated_at} variant="absolute" className={css.time} />,
     },
   ]
 
@@ -236,7 +235,7 @@ function ResellerSubs({ filter }: { filter: Filter }) {
     { key: 'owner', header: '分销商', render: (v) => <>{v.owner_email || v.owner_user_id.slice(0, 8)}<div className={css.faint}>订阅 {v.subscription_id.slice(0, 8)}</div><div className={css.mobileOnly}><SubVerdictTag v={v} /> 风险分 {v.score}</div></> },
     { key: 'verdict', header: '判定', width: '100px', hideOnMobile: true, render: (v) => <SubVerdictTag v={v} /> },
     { key: 'score', header: '风险分', width: '80px', hideOnMobile: true, render: (v) => v.score },
-    { key: 'hits', header: '命中的规则', hideOnMobile: true, render: (v) => <span className={`${css.ellipsis} ${css.muted}`}>{v.hits.map((h) => h.name).join('、')}</span> },
+    { key: 'hits', header: '命中的规则', hideOnMobile: true, render: (v) => <Truncate text={v.hits.map((h) => h.name).join('、')} className={`${css.clip} ${css.muted}`} /> },
     {
       key: 'review',
       header: '复核',
@@ -255,7 +254,7 @@ function ResellerSubs({ filter }: { filter: Filter }) {
         </>
       ),
     },
-    { key: 'at', header: '更新', width: '168px', hideOnMobile: true, render: (v) => <span className={css.time}>{formatDateTime(v.updated_at)}</span> },
+    { key: 'at', header: '更新', width: '168px', hideOnMobile: true, render: (v) => <Time at={v.updated_at} variant="absolute" className={css.time} /> },
   ]
   // 没有分销订阅时整张卡不画；加载中、出错照旧显示
   if (list.data && list.data.verdicts.length === 0 && offset === 0) return null

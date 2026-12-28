@@ -1,11 +1,11 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { formatMoney } from '../../../core/format'
+import { formatDateTime, formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Empty, Modal, QueryView, Table, Tag, TextArea, useToast, type TableColumn } from '../../../ui'
+import { Button, Empty, Modal, Money, QueryView, Table, Tag, TextArea, useToast, type TableColumn } from '../../../ui'
 import local from './Commission.module.css'
 import { approveReasonError, freezeLabel, freezeShort, reviewTag, voidReasonError } from './commission-model'
-import { formatShortDateTime, type FieldErrors } from '../marketing/logic'
+import type { FieldErrors } from '../marketing/logic'
 import css from '../marketing/marketing.module.css'
 import { useFailure, useInvalidateMarketing, useReviewEntries } from '../marketing/queries'
 import { entryReviewResponse, type ReviewEntry } from '../marketing/schemas'
@@ -75,7 +75,7 @@ function reviewColumns(onDialog: (d: Dialog) => void): TableColumn<ReviewEntry>[
         return (
           <>
             <span className={local.wrap}>{`${e.referrer_email} ← ${e.referee_email}`}</span>
-            <div className={local.sub}>{`订单 ${e.order_no} · ${formatShortDateTime(e.created_at)}${freeze ? ` · ${freeze}` : ''}`}</div>
+            <div className={local.sub}>{`订单 ${e.order_no} · ${formatDateTime(e.created_at)}${freeze ? ` · ${freeze}` : ''}`}</div>
             <div className={`${local.sub} m-only`}>{actions(e)}</div>
           </>
         )
@@ -89,7 +89,7 @@ function reviewColumns(onDialog: (d: Dialog) => void): TableColumn<ReviewEntry>[
       align: 'right',
       render: (e) => (
         <>
-          <span className={local.amount}>{formatMoney(e.amount)}</span>
+          <Money minor={e.amount} className={local.amount} />
           <div className={`${local.sub} m-only`}>
             <ReasonTag entry={e} />
           </div>

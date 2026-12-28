@@ -5,7 +5,7 @@ import { isApiError } from '../../../core/api-error'
 import { useApi } from '../../../shell/runtime'
 import { Button, Checkbox, ConfirmModal, Empty, Input, Menu, Modal, QueryView, Reveal, Select, Switch, Tag, useToast } from '../../../ui'
 import { EmptyArt, PageActions, Status } from '../../kit'
-import { formatDateTime } from '../../../core/format'
+import { EMPTY_VALUE, formatDateTime } from '../../../core/format'
 import { CHAIN_LINK_LABEL, CHAIN_LINK_PROTOCOLS, ROUTE_EXIT_LABEL, type RouteExit, chainGroupSchema, memberRoutePatch, memberLabel, parseFactor, chainMemberSchema, type ChainGroup, type ChainLinkProtocol, type ChainMember } from './chain'
 import { ChainExternalAdd } from './ChainExternalAdd'
 import { ChainMemberList } from './ChainMembers'
@@ -436,7 +436,7 @@ function RouteExits({ exits }: { exits: RouteExit[] }) {
       ))}
       {down.length > 0 && (
         <div className={x.note}>
-          {down.map((e) => `${e.tag} 自 ${e.since ? formatDateTime(e.since) : '—'} 故障${e.error ? `（${e.error}）` : ''}`).join('；')}：指向它的规则已暂停，命中的流量走落地，恢复后自动打开。
+          {down.map((e) => `${e.tag} 自 ${e.since ? formatDateTime(e.since) : EMPTY_VALUE} 故障${e.error ? `（${e.error}）` : ''}`).join('；')}：指向它的规则已暂停，命中的流量走落地，恢复后自动打开。
         </div>
       )}
     </div>

@@ -108,7 +108,7 @@ describe('gift cards', () => {
     expect(batchLabel(b)).toBe('GB-0923-3F9A')
     expect(batchFileName(b.id)).toBe('gift-codes-3f9a1c2b.csv')
     expect(codesReportFileName(b.id)).toBe('gift-codes-report-3f9a1c2b.csv')
-    expect(redeemRate(1287, 2040)).toBe('63.1%')
+    expect(redeemRate(1287, 2040)).toBe('63%')
     expect(redeemRate(0, 0)).toBe('—')
   })
 

@@ -1,3 +1,5 @@
+import { formatPercent } from '../../../core/format'
+import { EmptyValue } from '../../../ui'
 import { KvList, KvRow } from '../../kit'
 import { formatGb, TRACK_LABEL } from './behavior-logic'
 import type { V2Evidence } from './behavior-schemas'
@@ -83,12 +85,12 @@ export function V2EvidencePanel({ evidence, archiveOnlyNote = '', scores, bare =
             </KvRow>
             <KvRow label="家宽子网与省分布">
               <span className="num">
-                清洁家宽/移动 {evidence.clean_res_mob_nets} 子网 · 省份：{evidence.domestic_provinces.length > 0 ? evidence.domestic_provinces.join('、') : '—'}
+                清洁家宽/移动 {evidence.clean_res_mob_nets} 子网 · 省份：{evidence.domestic_provinces.length > 0 ? evidence.domestic_provinces.join('、') : <EmptyValue />}
               </span>
             </KvRow>
             <KvRow label="客户端与测活占比">
               <span className="num">
-                {evidence.clean_client_families.length > 0 ? evidence.clean_client_families.join('、') : '—'} · 连通测活比 {Math.round(evidence.dst_check_ratio * 100)}%
+                {evidence.clean_client_families.length > 0 ? evidence.clean_client_families.join('、') : <EmptyValue />} · 连通测活比 {formatPercent(evidence.dst_check_ratio)}
               </span>
             </KvRow>
             <KvRow label="命中与共用抑制">

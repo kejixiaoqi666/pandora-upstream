@@ -1,5 +1,6 @@
 // 路由：出站行的地址列（取 server 与端口）、路由规则行、出站行、路由组表单与生效来源文案（12-07 规则、出站与路由组从 logic.ts 并进来，只搬不改）
 
+import { EMPTY_VALUE } from '../../../core/format'
 import { proxySettingsError } from './outbound-proxy'
 import type { Route, RoutingSource } from './routing-schemas'
 
@@ -18,9 +19,9 @@ function outboundPort(settings: Record<string, unknown>): number | string | null
  * settings 不是对象（含 JSON 解析失败后传进来的非对象值）→ '—'；IPv6（含冒号）写成 [server]:port
  */
 export function outboundAddress(settings: unknown): string {
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return '—'
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return EMPTY_VALUE
   const server = (settings as Record<string, unknown>).server
-  if (typeof server !== 'string' || server.trim() === '') return '—'
+  if (typeof server !== 'string' || server.trim() === '') return EMPTY_VALUE
   const port = outboundPort(settings as Record<string, unknown>)
   const host = server.includes(':') ? `[${server}]` : server
   return port === null ? host : `${host}:${port}`

@@ -1,6 +1,5 @@
-import { formatCount, formatMoney } from '../../../core/format'
+import { EMPTY_VALUE, formatCount, formatMoney, formatPercent } from '../../../core/format'
 import type { Sales } from './queries'
-import { formatPercent } from './logic'
 
 const KIND_LABEL = { new: '新购', renewal: '续费', upgrade: '换套餐', boost: '流量加油包' } as const
 
@@ -18,7 +17,7 @@ export interface SalesView {
 /** 把 `GET v1/dashboard/sales` 变成两张卡要画的行；占比按金额，套餐条按最高的那个套餐定满宽 */
 export function salesView(s: Sales): SalesView {
   const total = s.kinds.reduce((sum, k) => sum + k.amount, 0)
-  const share = (n: number) => (total > 0 ? formatPercent(n / total).replace(/^\+/, '') : '—')
+  const share = (n: number) => formatPercent(total > 0 ? n / total : null)
   const kinds = s.kinds
     .filter((k) => k.amount > 0)
     .map((k) => ({
@@ -38,7 +37,7 @@ export function salesView(s: Sales): SalesView {
   }))
   const channelShare = (channel: 'retail' | 'reseller') => {
     const c = s.channels.find((x) => x.channel === channel)
-    return c && c.sales > 0 ? formatPercent(c.renewal / c.sales).replace(/^\+/, '') : '没有销售'
+    return c && c.sales > 0 ? formatPercent(c.renewal / c.sales) : '没有销售'
   }
   return {
     empty: total === 0,
@@ -50,7 +49,7 @@ export function salesView(s: Sales): SalesView {
       key: String(b.within_days),
       label: `${b.within_days} 天内到期`,
       count: formatCount(b.count),
-      estimate: b.estimate_amount > 0 ? formatMoney(b.estimate_amount) : '—',
+      estimate: b.estimate_amount > 0 ? formatMoney(b.estimate_amount) : EMPTY_VALUE,
       note: b.no_history > 0 ? `其中 ${formatCount(b.no_history)} 份没有付费记录，没算进去` : '',
     })),
   }

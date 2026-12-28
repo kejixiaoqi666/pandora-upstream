@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { formatCount, relativeTime } from '../../../core/format'
+import { formatCount, formatRelativeTime } from '../../../core/format'
 import { href, type RouteQuery } from '../../../core/router'
 import { Card, QueryView, Segmented, Skeleton } from '../../../ui'
 import { AccountLink, Fold, IpLink, useNow } from '../../kit'
@@ -97,7 +97,7 @@ function Ranks({ hours, reasons }: { hours: number; reasons: HomeReason[] }) {
                     {tp.accounts.slice(0, 5).map((a) => (
                       <li key={a.user_id} className={css.row}>
                         <AccountLink id={a.user_id} email={a.email} fallback="已注销的账号" className={css.name} />
-                        <span className={css.n} title={`最近一次 ${relativeTime(a.last, now)}`}>
+                        <span className={css.n} title={`最近一次 ${formatRelativeTime(a.last, now)}`}>
                           {formatCount(a.hits)}
                         </span>
                         <span className={css.bar} aria-hidden="true">
@@ -120,7 +120,7 @@ function Ranks({ hours, reasons }: { hours: number; reasons: HomeReason[] }) {
                           {p.ip}
                           {p.geo && <span className={css.geo}> · {p.geo}</span>}
                         </IpLink>
-                        <span className={css.n} title={`最近一次 ${relativeTime(p.last, now)}`}>
+                        <span className={css.n} title={`最近一次 ${formatRelativeTime(p.last, now)}`}>
                           {formatCount(p.hits)}
                         </span>
                         <span className={css.bar} aria-hidden="true">

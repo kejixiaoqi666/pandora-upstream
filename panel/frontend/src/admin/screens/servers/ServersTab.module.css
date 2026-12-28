@@ -28,7 +28,7 @@
 .srow {
   display: grid;
   /* 服务器 | 负载 | 节点 | 心跳 | 操作；有能升级的服务器时最前面多一列勾选（.withPick） */
-  grid-template-columns: minmax(200px, 1.3fr) minmax(200px, 1.2fr) minmax(160px, 1fr) 76px 120px;
+  grid-template-columns: minmax(200px, 1.3fr) minmax(200px, 1.2fr) minmax(160px, 1fr) 84px 120px;
   gap: var(--space-12);
   align-items: center;
   min-height: var(--row-h-2);
@@ -37,7 +37,7 @@
 }
 
 .withPick .srow {
-  grid-template-columns: 28px minmax(200px, 1.3fr) minmax(200px, 1.2fr) minmax(160px, 1fr) 76px 120px;
+  grid-template-columns: 28px minmax(200px, 1.3fr) minmax(200px, 1.2fr) minmax(160px, 1fr) 84px 120px;
 }
 
 .shead {

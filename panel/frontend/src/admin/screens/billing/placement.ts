@@ -1,5 +1,5 @@
 import { requestRef } from '../../../core/error-ref'
-import { formatDateTime, formatMoney } from '../../../core/format'
+import { formatDate, formatMoney } from '../../../core/format'
 import type { Placement, ManualPreview } from './schemas'
 
 // ===========================================================================
@@ -28,8 +28,6 @@ export function badgeLabel(badge: Placement['badge']): string | null {
   return badge ? BADGE_LABELS[badge] : null
 }
 
-const day = (at: string) => formatDateTime(at).slice(0, 10)
-
 /** 这一份怎么称呼：有备注名写「备注名」套餐名，没有就只写套餐名 */
 export function subjectOf(p: Pick<Placement, 'label' | 'plan_name'>): string {
   const plan = p.plan_name || '订阅'
@@ -38,7 +36,7 @@ export function subjectOf(p: Pick<Placement, 'label' | 'plan_name'>): string {
 
 /** 这一份现在的样子：状态与到期日，用来在同款多份时分得清谁是谁 */
 export function stateLine(p: Pick<Placement, 'state' | 'period_end'>): string {
-  const end = p.period_end ? day(p.period_end) : null
+  const end = p.period_end ? formatDate(p.period_end) : null
   if (p.state === 'revivable') return end ? `已过期（${end} 到期），还在 30 天续费窗口内` : '已过期，还在 30 天续费窗口内'
   return end ? `生效中，${end} 到期` : '生效中，长期有效'
 }
@@ -62,15 +60,15 @@ export function placementResult(p: Placement, settlement: 'grant' | 'pending' | 
   switch (p.kind) {
     case 'renew': {
       // 生效中的接在原到期日后；过期 30 天内的从付款起算（恢复使用）
-      const range = !p.new_period_end ? '' : p.period_end && p.state !== 'revivable' ? `到期 ${day(p.period_end)} → ${day(p.new_period_end)}` : `从现在起算，到期 ${day(p.new_period_end)}`
+      const range = !p.new_period_end ? '' : p.period_end && p.state !== 'revivable' ? `到期 ${formatDate(p.period_end)} → ${formatDate(p.new_period_end)}` : `从现在起算，到期 ${formatDate(p.new_period_end)}`
       return [stateLine(p), range, '订阅链接不变'].filter(Boolean).join('；')
     }
     case 'stack': {
       const range = !p.new_period_end
         ? ''
         : p.period_end
-          ? `到期 ${day(p.period_end)} → ${day(p.new_period_end)}`
-          : `到期 ${day(p.new_period_end)}`
+          ? `到期 ${formatDate(p.period_end)} → ${formatDate(p.new_period_end)}`
+          : `到期 ${formatDate(p.new_period_end)}`
       return [stateLine(p), '总流量加上这次的量', range, '订阅链接不变'].filter(Boolean).join('；')
     }
     case 'change': {
@@ -80,10 +78,10 @@ export function placementResult(p: Placement, settlement: 'grant' | 'pending' | 
         credit <= 0 ? '原套餐没有可抵的剩余价值' : settlement === 'grant' ? `没用完的 ${money} 全额退到用户余额` : `没用完的 ${money} 先抵新价，抵不完的退到用户余额`
       // 只退已付价值：赠送的时长（加时长卡、套餐卡续的期）不保留，有就写出来（与用户端兑换卡同一句）
       const gift = (p.gift_days_lost ?? 0) > 0 ? `赠送的 ${p.gift_days_lost} 天不保留` : ''
-      return [stateLine(p), creditText, gift, p.new_period_end ? `换后从现在起算，到期 ${day(p.new_period_end)}` : '', '订阅链接不变'].filter(Boolean).join('；')
+      return [stateLine(p), creditText, gift, p.new_period_end ? `换后从现在起算，到期 ${formatDate(p.new_period_end)}` : '', '订阅链接不变'].filter(Boolean).join('；')
     }
     case 'new':
-      return ['会生成新的订阅链接，用户现有的订阅都不动', p.new_period_end ? `到期 ${day(p.new_period_end)}` : ''].filter(Boolean).join('；')
+      return ['会生成新的订阅链接，用户现有的订阅都不动', p.new_period_end ? `到期 ${formatDate(p.new_period_end)}` : ''].filter(Boolean).join('；')
   }
 }
 

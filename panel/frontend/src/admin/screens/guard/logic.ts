@@ -1,4 +1,4 @@
-import { formatCount, formatDateTime } from '../../../core/format'
+import { EMPTY_VALUE, formatCount, formatDateTime, formatPercent } from '../../../core/format'
 import type { GuardBucket, GuardMode, GuardRule, GuardSettings, RuleAction, RuleKind, RuleScope, ScopeStats } from './schemas'
 import { NETWORK_KIND_LABEL } from '../../network-kind'
 
@@ -51,18 +51,18 @@ export function hitCount(t: ScopeStats['totals']): number {
 
 export interface Rates {
   total: number
-  /** 命中的占比，0–100，保留一位小数 */
-  hitPct: number
+  /** 命中的占比，0–1 */
+  hitRatio: number
 }
 
 export function rates(s: ScopeStats): Rates {
   const hit = hitCount(s.totals)
   const total = s.totals.pass + hit + s.totals.observe
-  return { total, hitPct: total === 0 ? 0 : Math.round((hit / total) * 1000) / 10 }
+  return { total, hitRatio: total === 0 ? 0 : hit / total }
 }
 
 export function rateText(r: Rates): string {
-  return r.total === 0 ? '—' : `${r.hitPct}%`
+  return r.total === 0 ? EMPTY_VALUE : formatPercent(r.hitRatio)
 }
 
 export interface Bar {
@@ -347,8 +347,8 @@ export interface ShareRow {
   label: string
   ips: number
   fetches: number
-  /** 占拉取总次数的百分比，一位小数 */
-  pct: number
+  /** 占拉取总次数的比例，0–1 */
+  ratio: number
 }
 
 /** 汇总行：按拉取次数占比，标签优先用传入的映射，其次桶自带的名字 */
@@ -358,6 +358,6 @@ export function shareRows(buckets: readonly GuardBucket[], total: number, labels
     label: labels[b.key] ?? (b.name ? `${b.name}${/^\d+$/.test(b.key) ? `（AS${b.key}）` : ''}` : b.key),
     ips: b.ips,
     fetches: b.fetches,
-    pct: total === 0 ? 0 : Math.round((b.fetches / total) * 1000) / 10,
+    ratio: total === 0 ? 0 : b.fetches / total,
   }))
 }

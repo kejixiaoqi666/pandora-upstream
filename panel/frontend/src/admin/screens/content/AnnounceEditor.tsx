@@ -56,7 +56,7 @@ export function AnnounceEditor({ data, original, prefill, onCopy, onClose }: Pro
     onSuccess: (r, body) => {
       intent.reset()
       setBase(form)
-      const when = body.publish_at ? formatDateTime(body.publish_at).slice(5) : ''
+      const when = body.publish_at ? formatDateTime(body.publish_at) : ''
       toast(r.status === 'scheduled' ? `已定时，${when} 发布` : r.status === 'draft' ? '草稿已保存' : original?.status === 'published' ? '已保存修改' : '公告已发布')
       // 等列表带上新公告再关弹窗，回来就能看到它
       void invalidate('announcements').then(onClose)

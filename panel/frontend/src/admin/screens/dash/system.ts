@@ -1,4 +1,4 @@
-import { formatCount } from '../../../core/format'
+import { EMPTY_VALUE, formatCount, trimDecimals } from '../../../core/format'
 import type { BackupStatus, ComponentState, SystemComponent, SystemStatus } from './queries'
 import type { TaskItem } from '../../tasks'
 import { certProblem, integrityProblem, reportingChecks, type SystemProblem, type Target } from './logic'
@@ -23,7 +23,7 @@ export function buildLabel(build: SystemStatus['build']): { text: string; title:
 }
 
 export function formatLatency(ms: number): string {
-  return ms < 1 ? `${(Math.round(ms * 10) / 10).toFixed(1)} ms` : `${Math.round(ms)} ms`
+  return ms < 1 ? `${trimDecimals(ms, 1)} ms` : `${Math.round(ms)} ms`
 }
 
 export function backupSummary(b: BackupStatus): BackupSummary {
@@ -95,7 +95,7 @@ function rowTarget(c: SystemComponent): Target | undefined {
   return ROW_ACTIONS[c.key]
 }
 
-const num = (v: number | null | undefined) => (v == null ? '—' : formatCount(v))
+const num = (v: number | null | undefined) => (v == null ? EMPTY_VALUE : formatCount(v))
 
 // 送达耗时：一分钟内写秒，以上写分钟（四舍五入）
 const secondsText = (s: number) => (s < 60 ? `${s} 秒` : `${Math.round(s / 60)} 分钟`)
@@ -157,7 +157,7 @@ function computeWhy(c: SystemComponent, offlineNames: readonly string[]): string
 function computeMetric(c: SystemComponent): string {
   const latency = c.latency_ms !== undefined ? formatLatency(c.latency_ms) : ''
   if (Object.keys(c.metrics).length === 0) {
-    return latency || '—'
+    return latency || EMPTY_VALUE
   }
 
   switch (c.key) {
@@ -167,20 +167,20 @@ function computeMetric(c: SystemComponent): string {
       return latency ? `${latency} · ${conn}` : conn
     }
     case 'redis':
-      return latency || '—'
+      return latency || EMPTY_VALUE
     case 'node_fabric':
       return `${num(c.metrics.online)}/${num(c.metrics.total)} 在线`
     case 'payment_callbacks':
       return `${num(c.metrics.pending)} 积压`
     case 'payment_channels': {
       const { providers, failed } = c.metrics
-      if (providers == null) return '—'
+      if (providers == null) return EMPTY_VALUE
       if (providers === 0) return '没有在线渠道'
       return failed ? `${failed}/${providers} 连不上` : `${providers} 个都连通`
     }
     case 'business_activity': {
       const h = c.metrics.paid_last_hours
-      return h == null ? '—' : h === 0 ? '1 小时内有成交' : `上一笔成交 ${h} 小时前`
+      return h == null ? EMPTY_VALUE : h === 0 ? '1 小时内有成交' : `上一笔成交 ${h} 小时前`
     }
     case 'mail':
     case 'telegram': {
@@ -202,26 +202,26 @@ function computeMetric(c: SystemComponent): string {
     case 'backup':
       return ''
     case 'disk':
-      return c.metrics.used_percent == null ? '—' : `已用 ${c.metrics.used_percent}%`
+      return c.metrics.used_percent == null ? EMPTY_VALUE : `已用 ${c.metrics.used_percent}%`
     case 'jobs':
-      return c.metrics.last_run_minutes == null ? '—' : `${c.metrics.last_run_minutes} 分钟前运行`
+      return c.metrics.last_run_minutes == null ? EMPTY_VALUE : `${c.metrics.last_run_minutes} 分钟前运行`
     case 'subscription_pull':
-      return c.metrics.last_pull_minutes == null ? '—' : `最近一次 ${c.metrics.last_pull_minutes} 分钟前`
+      return c.metrics.last_pull_minutes == null ? EMPTY_VALUE : `最近一次 ${c.metrics.last_pull_minutes} 分钟前`
     case 'node_access': {
       const n = (c.metrics.stale ?? 0) + (c.metrics.lossy ?? 0)
       return n === 0 ? '全部正常' : `${n} 台需关注`
     }
     case 'geo_db':
-      return c.metrics.oldest_days == null ? '—' : `最旧 ${c.metrics.oldest_days} 天`
+      return c.metrics.oldest_days == null ? EMPTY_VALUE : `最旧 ${c.metrics.oldest_days} 天`
     case 'tls_certs':
-      return c.metrics.min_days_left == null ? '—' : `最短剩 ${c.metrics.min_days_left} 天`
+      return c.metrics.min_days_left == null ? EMPTY_VALUE : `最短剩 ${c.metrics.min_days_left} 天`
   }
 }
 
 /** 待办接口给的两行：节点证书、数据巡检（12-24 从「要处理」挪来）。还没取到时为空；取不到时明说，不让「全部正常」把它们盖住 */
 export function taskRows(tasks: { items: readonly TaskItem[]; as_of: string } | undefined, failed: boolean): SystemRow[] {
   if (!tasks) {
-    return failed ? [{ key: 'integrity', name: '数据巡检与节点证书', tone: 'off', attention: true, why: '没读到，稍后会自动重试', metric: '—' }] : []
+    return failed ? [{ key: 'integrity', name: '数据巡检与节点证书', tone: 'off', attention: true, why: '没读到，稍后会自动重试', metric: EMPTY_VALUE }] : []
   }
   const row = (key: 'node_certs' | 'integrity', name: string, p: SystemProblem | null, unit: string): SystemRow => ({
     key,
@@ -260,7 +260,7 @@ export function systemView(status: SystemStatus, offlineNames: readonly string[]
     tone: stateTone(backupState),
     attention: backupAttention,
     why: backupState === 'ok' ? '正常' : backupSummaryResult.meta,
-    metric: status.backup.latest_age_hours !== undefined ? ageText(status.backup.latest_age_hours) : '—',
+    metric: status.backup.latest_age_hours !== undefined ? ageText(status.backup.latest_age_hours) : EMPTY_VALUE,
     action: { kind: 'backup' },
   }
 

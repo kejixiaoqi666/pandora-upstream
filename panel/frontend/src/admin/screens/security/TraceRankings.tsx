@@ -1,9 +1,9 @@
 // 溯源的 IP、订阅者、账号三张排行（从 TraceTab.tsx 拆出）
 
 import { useState, type Key } from 'react'
-import { formatDateTime, relativeTime } from '../../../core/format'
+import { formatCount } from '../../../core/format'
 import { href } from '../../../core/router'
-import { Button, Empty, QueryView, Table, Tag, type TableColumn } from '../../../ui'
+import { Button, Empty, EmptyValue, QueryView, Table, Tag, Time, type TableColumn } from '../../../ui'
 import { TERM_HINT } from './logic'
 import { TraceRuleDialog } from './TraceRuleDialog'
 import { useFailure, useTraceAccounts, useTraceIPs, useTraceReveal, useTraceSubscribers } from './queries'
@@ -34,7 +34,6 @@ export function ListButton({ listed, onClick }: { listed: boolean | undefined; o
 const ipKey = (r: TraceIP) => r.token || r.ip_masked + r.last_seen
 
 export function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) {
-  const now = new Date()
   const reveal = useTraceReveal()
   const fail = useFailure()
   const [revealed, setRevealed] = useState<Record<string, string>>({})
@@ -88,7 +87,7 @@ export function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) 
         const label = networkLabel(r.network_kind)
         return (
           <span className="tag-end">
-            <span>{r.geo || '—'}</span>
+            <span>{r.geo || <EmptyValue />}</span>
             <span>{label ? <Tag tone={r.network_kind === 'datacenter' ? 'warn' : 'neutral'}>{label}</Tag> : null}</span>
           </span>
         )
@@ -98,7 +97,7 @@ export function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) 
       key: 'hits',
       header: '次数',
       align: 'right',
-      render: (r) => <span title={`拉取 ${r.fetches} · 行为 ${r.events}`}>{r.hits.toLocaleString('zh-CN')}</span>,
+      render: (r) => <span title={`拉取 ${formatCount(r.fetches)} · 行为 ${formatCount(r.events)}`}>{formatCount(r.hits)}</span>,
     },
     {
       key: 'accounts',
@@ -119,9 +118,7 @@ export function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) 
       header: '最近出现',
       align: 'right',
       render: (r) => (
-        <span className={css.muted} title={relativeTime(r.last_seen, now)}>
-          {formatDateTime(r.last_seen)}
-        </span>
+        <Time at={r.last_seen} className={css.muted} />
       ),
     },
   ]
@@ -173,7 +170,6 @@ export function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) 
 }
 
 export function SubscriberRanking({ win }: { win: TraceWindow }) {
-  const now = new Date()
   const [sort, setSort] = useState<SubSort | 'regions'>('fetches')
   const serverSort: SubSort = sort === 'regions' ? 'fetches' : sort
   const q = useTraceSubscribers(win, serverSort)
@@ -198,9 +194,9 @@ export function SubscriberRanking({ win }: { win: TraceWindow }) {
       header: '拉取次数',
       align: 'right',
       sortable: true,
-      render: (r) => r.fetches.toLocaleString('zh-CN'),
+      render: (r) => formatCount(r.fetches),
     },
-    { key: 'ips', header: '来源 IP', align: 'right', sortable: true, render: (r) => r.ips },
+    { key: 'ips', header: '来源 IP', align: 'right', sortable: true, render: (r) => formatCount(r.ips) },
     {
       key: 'ua_kinds',
       header: '客户端',
@@ -221,7 +217,7 @@ export function SubscriberRanking({ win }: { win: TraceWindow }) {
       align: 'right',
       sortable: true,
       render: (r) =>
-        r.failures > 0 ? <span className={css.bad}>{r.failures.toLocaleString('zh-CN')}</span> : <span className={css.muted}>0</span>,
+        r.failures > 0 ? <span className={css.bad}>{formatCount(r.failures)}</span> : <span className={css.muted}>0</span>,
     },
     {
       key: 'last',
@@ -229,9 +225,7 @@ export function SubscriberRanking({ win }: { win: TraceWindow }) {
       align: 'right',
       sortable: true,
       render: (r) => (
-        <span className={css.muted} title={relativeTime(r.last_fetch, now)}>
-          {formatDateTime(r.last_fetch)}
-        </span>
+        <Time at={r.last_fetch} className={css.muted} />
       ),
     },
   ]
@@ -265,7 +259,6 @@ export function SubscriberRanking({ win }: { win: TraceWindow }) {
 }
 
 export function AccountRanking({ win }: { win: TraceWindow }) {
-  const now = new Date()
   const [sort, setSort] = useState<AccSort>('linked_ips')
   const q = useTraceAccounts(win, sort)
 
@@ -285,7 +278,7 @@ export function AccountRanking({ win }: { win: TraceWindow }) {
           </a>
           {/* 手机上收起了关联 IP 与登录次数两列（四列时账号列只剩一个字宽），挪到账号下一行 */}
           <span className={`${css.muted} m-only`}>
-            关联 IP {r.linked_ips} · 登录 {r.logins.toLocaleString('zh-CN')} 次
+            关联 IP {formatCount(r.linked_ips)} · 登录 {formatCount(r.logins)} 次
           </span>
         </>
       ),
@@ -296,7 +289,7 @@ export function AccountRanking({ win }: { win: TraceWindow }) {
       align: 'right',
       hideOnMobile: true,
       sortable: true,
-      render: (r) => r.linked_ips,
+      render: (r) => formatCount(r.linked_ips),
     },
     {
       key: 'logins',
@@ -304,16 +297,16 @@ export function AccountRanking({ win }: { win: TraceWindow }) {
       align: 'right',
       hideOnMobile: true,
       sortable: true,
-      render: (r) => r.logins.toLocaleString('zh-CN'),
+      render: (r) => formatCount(r.logins),
     },
-    { key: 'login_ips', header: '登录 IP', align: 'right', hideOnMobile: true, sortable: true, render: (r) => r.login_ips },
-    { key: 'fetch_ips', header: '拉取 IP', align: 'right', hideOnMobile: true, sortable: true, render: (r) => r.fetch_ips },
+    { key: 'login_ips', header: '登录 IP', align: 'right', hideOnMobile: true, sortable: true, render: (r) => formatCount(r.login_ips) },
+    { key: 'fetch_ips', header: '拉取 IP', align: 'right', hideOnMobile: true, sortable: true, render: (r) => formatCount(r.fetch_ips) },
     {
       key: 'shared_ips',
       header: <span className={sec.term} title={TERM_HINT.sharedIps}>与他人共用 IP</span>,
       align: 'right',
       sortable: true,
-      render: (r) => (r.shared_ips > 0 ? <span className={css.warn}>{r.shared_ips}</span> : r.shared_ips),
+      render: (r) => (r.shared_ips > 0 ? <span className={css.warn}>{formatCount(r.shared_ips)}</span> : 0),
     },
     { key: 'ua_kinds', header: <span className={sec.term} title={TERM_HINT.uaKinds}>UA 种类</span>, align: 'right', hideOnMobile: true, sortable: true, render: (r) => r.ua_kinds },
     {
@@ -322,7 +315,7 @@ export function AccountRanking({ win }: { win: TraceWindow }) {
       align: 'right',
       hideOnMobile: true,
       sortable: true,
-      render: (r) => (r.datacenter_hits > 0 ? <span className={css.warn}>{r.datacenter_hits}</span> : r.datacenter_hits),
+      render: (r) => (r.datacenter_hits > 0 ? <span className={css.warn}>{formatCount(r.datacenter_hits)}</span> : 0),
     },
     {
       key: 'last_seen',
@@ -330,9 +323,7 @@ export function AccountRanking({ win }: { win: TraceWindow }) {
       align: 'right',
       hideOnMobile: true,
       render: (r) => (
-        <span className={css.muted} title={formatDateTime(r.last_seen)}>
-          {relativeTime(r.last_seen, now)}
-        </span>
+        <Time at={r.last_seen} className={css.muted} />
       ),
     },
   ]

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
-import { formatBytes, formatDateTime } from '../../../core/format'
+import { formatBytes, formatDate } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 
 // ---------------------------------------------------------------------------
@@ -71,7 +71,7 @@ export function grantState(g: Pick<Grant, 'status' | 'effective' | 'expires_at'>
  *  用完第二行写「已用完，… 清零前暂停」；不限只有一行「流量记在套餐上」 */
 export function grantTrafficLines(t: Grant['traffic']): string[] {
   if (t === null) return ['流量记在套餐上']
-  const at = formatDateTime(t.reset_at).slice(0, 10)
+  const at = formatDate(t.reset_at)
   return [`${formatBytes(t.used_bytes)} / ${formatBytes(t.limit_bytes)}`, t.used_bytes >= t.limit_bytes ? `已用完，${at} 清零前暂停` : `${at} 清零`]
 }
 

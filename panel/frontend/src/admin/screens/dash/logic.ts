@@ -1,4 +1,4 @@
-import { formatCount, formatMoney } from '../../../core/format'
+import { formatClock, formatCount, formatMoney } from '../../../core/format'
 import type { RouteQuery } from '../../../core/router'
 import type { AdminMe } from '../../me'
 import { modulePath, type ModuleKey } from '../../modules'
@@ -8,13 +8,6 @@ import type { Overview } from './queries'
 // ===========================================================================
 // 格式化
 // ===========================================================================
-
-/** 百分比变化：+12.4% / −3.1%（设计稿用数学减号）/ 0.0% */
-export function formatPercent(ratio: number): string {
-  const pct = Math.round(ratio * 1000) / 10
-  if (pct === 0) return '0.0%'
-  return `${pct > 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%`
-}
 
 /** 相对变化；上一期为 0 时无意义，返回 null */
 export function percentChange(current: number, previous: number): number | null {
@@ -361,6 +354,5 @@ export function kpiTiles(o: Overview): KpiTile[] {
 
 /** 「数据截至 14:32」：两位小时与分钟 */
 export function asOfText(at: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `数据截至 ${p(at.getHours())}:${p(at.getMinutes())}`
+  return `数据截至 ${formatClock(at)}`
 }

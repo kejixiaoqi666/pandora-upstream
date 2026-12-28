@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
+import { formatDate } from '../../../core/format'
 import { useToast } from '../../../ui'
 import { useApi } from '../../../shell/runtime'
 import { Btn, Eyebrow, Hero, Meta } from '../../kit'
 import { gb } from '../common/catalog'
 import { copyText } from '../../../core/clipboard'
-import { formatDate } from '../common/traffic'
 import css from './Subs.module.css'
 
 // 分销客户账号（分销商卖出的卡）看自己挂靠的那份订阅：订阅记在分销商名下，这里只读，续费找卖家（GET v1/me/linked-subscription，Go subscription linkedResponse）。

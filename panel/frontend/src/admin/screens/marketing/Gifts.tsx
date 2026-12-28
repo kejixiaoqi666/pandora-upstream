@@ -1,16 +1,15 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Add01Icon } from '@hugeicons-pro/core-stroke-rounded'
-import { formatMoney } from '../../../core/format'
+import { formatCount, formatDateTime, formatMoney } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Empty, FilterTabs, Pager, QueryView, Select, StatStrip, Table, Tag, type TableColumn, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, Empty, FilterTabs, Pager, QueryView, Select, StatStrip, Table, Tag, Time, type TableColumn, useToast } from '../../../ui'
 import { EmptyArt, PageActions, Row, RowList } from '../../kit'
 import { GenerateModal, OneTimeModal, useBatchExport } from './GenerateCodes'
 import { TemplateModal } from './TemplateDrawer'
 import local from './Gifts.module.css'
 import { TEMPLATE_TYPE_LABEL, batchLabel, grantedLabel, redeemRate, templateFace, templateStatusBody } from './gift-model'
-import { formatShortDateTime } from './logic'
 import css from './marketing.module.css'
 import {
   useFailure,
@@ -33,8 +32,8 @@ const giftPath = (view: View, batchId?: string) => `/marketing/gifts/${view}${ba
 /** 第四格是已发行通用卡的面额合计 balance_issued（契约） */
 function giftStats(s: GiftStats) {
   return [
-    { label: '已发行', value: s.codes_total.toLocaleString('zh-CN') },
-    { label: '已兑换', value: s.codes_used.toLocaleString('zh-CN') },
+    { label: '已发行', value: formatCount(s.codes_total) },
+    { label: '已兑换', value: formatCount(s.codes_used) },
     { label: '兑换率', value: redeemRate(s.codes_used, s.codes_total) },
     { label: '面额合计', value: formatMoney(s.balance_issued) },
   ]
@@ -193,7 +192,7 @@ function TemplateRowItem({
           </span>
         </span>
       }
-      meta={`${TEMPLATE_TYPE_LABEL[t.type]} · 兑换后 ${face.after} · 已发 ${t.code_total.toLocaleString('zh-CN')} 张 · 已兑 ${t.code_used.toLocaleString('zh-CN')}`}
+      meta={`${TEMPLATE_TYPE_LABEL[t.type]} · 兑换后 ${face.after} · 已发 ${formatCount(t.code_total)} 张 · 已兑 ${formatCount(t.code_used)}`}
       actions={
         <>
           <Button size="sm" onClick={onGen}>
@@ -235,7 +234,7 @@ function Batches({ selected }: { selected: string | null }) {
         <div>
           <span className={css.mono}>{batchLabel(b)}</span>
           <span className={local.subLine}>
-            {formatShortDateTime(b.created_at)}
+            {formatDateTime(b.created_at)}
             {b.created_by_email ? ` · ${b.created_by_email}` : ''}
           </span>
         </div>
@@ -251,7 +250,7 @@ function Batches({ selected }: { selected: string | null }) {
       key: 'count',
       header: '数量',
       align: 'right',
-      render: (b) => <span className="num">{b.count.toLocaleString('zh-CN')}</span>,
+      render: (b) => <span className="num">{formatCount(b.count)}</span>,
     },
     {
       key: 'export',
@@ -352,7 +351,7 @@ function Usages({ templateId }: { templateId: string }) {
       key: 'time',
       header: '时间',
       hideOnMobile: true,
-      render: (u) => <span className={css.muted}>{formatShortDateTime(u.redeemed_at)}</span>,
+      render: (u) => <Time at={u.redeemed_at} variant="absolute" className={css.muted} />,
     },
     {
       key: 'code',

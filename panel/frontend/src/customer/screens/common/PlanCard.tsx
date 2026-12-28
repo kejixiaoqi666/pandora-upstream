@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { formatMbps } from '../../../core/format'
 import { RichText } from '../../../ui'
 import { gb, headlinePrice, periodOf, periodUnit, sortPrices, trafficPeriodWord, type PeriodKey, type Plan } from './catalog'
 import { OfferCard, type OfferBadge, type OfferFact } from './OfferCard'
@@ -87,7 +88,7 @@ export function planFacts(plan: Plan, skip: readonly PlanFactKey[] = []): OfferF
           <span>不限速</span>
         ) : (
           <span>
-            限速 <b>{Number((plan.throttle_kbps / 1000).toFixed(3))} Mbps</b>
+            限速 <b>{formatMbps(plan.throttle_kbps)}</b>
           </span>
         ),
     })

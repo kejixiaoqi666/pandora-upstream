@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { agoText, formatDateTime, formatMoney, relativeTime } from '../../../core/format'
+import { formatDate } from '../../../core/format'
 import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, Select, Tag, useToast } from '../../../ui'
+import { Button, EmptyValue, Money, Select, Tag, Time, useToast } from '../../../ui'
 import { useFailure } from '../../actions'
 import { SectionTitle, SideFact, SideFacts } from '../../kit'
 import { okSchema, useInvalidateUsers, useUserGroups, useUserProfile, type UserDetail } from './queries'
@@ -53,7 +53,7 @@ export function UserSide({ d, now }: { d: UserDetail; now: Date }) {
             '从未登录'
           ) : (
             <>
-              {agoText(relativeTime(d.last_login_at, now))}
+              <Time at={d.last_login_at} now={now} />
               {profile.isSuccess && (
                 <>
                   {' · 7 天内 '}
@@ -80,10 +80,10 @@ export function UserSide({ d, now }: { d: UserDetail; now: Date }) {
           )}
         </SideFact>
         <SideFact label="余额">
-          <span className="num">{formatMoney(d.balance)}</span>
+          <Money minor={d.balance} />
         </SideFact>
         <SideFact label="注册时间">
-          <span className="num">{formatDateTime(d.created_at).slice(0, 10)}</span>
+          <span className="num">{formatDate(d.created_at)}</span>
         </SideFact>
         <SideFact
           label="邀请人"
@@ -92,11 +92,11 @@ export function UserSide({ d, now }: { d: UserDetail; now: Date }) {
           {d.referrer ? (
             <a className={css.link} href={href(`/users/list/${encodeURIComponent(d.referrer.id)}`)}>{d.referrer.email}</a>
           ) : (
-            <span className={css.muted}>无</span>
+            <EmptyValue />
           )}
         </SideFact>
         <SideFact label="显示名与备注" action={!deleted ? linkBtn('修改', () => setDialog('note')) : undefined}>
-          {d.display_name || '—'}
+          {d.display_name || <EmptyValue />}
         </SideFact>
         <SideFact label="登录密码" action={!deleted ? linkBtn('重置', () => setDialog('password')) : undefined}>
           已设置

@@ -1,7 +1,7 @@
 import { copyText } from '../../../core/clipboard'
 import { useState } from 'react'
 import { isApiError } from '../../../core/api-error'
-import { formatMoney } from '../../../core/format'
+import { formatClock, formatMoney } from '../../../core/format'
 import { passwordProblem } from '../../../core/password'
 import { useApi } from '../../../shell/runtime'
 import { HoldButton, Input, Segmented, Select, useToast } from '../../../ui'
@@ -229,7 +229,7 @@ export function RevealDialog({
     try {
       const r = await api.post(`v1/subscriptions/${encodeURIComponent(subscriptionId)}/reveal`, revealedSchema, { body: {} })
       const importNote = r.import_open_until
-        ? `；订阅防泄露开着，这条地址 ${new Date(r.import_open_until).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 前可以导入`
+        ? `；订阅防泄露开着，这条地址 ${formatClock(r.import_open_until)} 前可以导入`
         : ''
       if (await copyText(r.url)) {
         toast(`已复制 ${r.user_email} 的订阅地址，这次查看已写入审计${importNote}`)

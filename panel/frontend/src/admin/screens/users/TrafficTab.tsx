@@ -1,8 +1,7 @@
 // 用户详情「流量」页签：一份订阅经节点的流量历史（近 31 天按日、近 72 小时按小时），只读。
 // 数据是节点流量入账的每小时汇总；「已用」按配额口径（乘过节点倍率），明细里更早带入的用量没有记录。
 import { useState, type ReactNode } from 'react'
-import { formatBytes } from '../../../core/format'
-import { Empty, QueryView, Segmented, StatStrip, Table } from '../../../ui'
+import { Bytes, Empty, QueryView, Segmented, StatStrip, Table } from '../../../ui'
 import { HelpTip } from '../../../components/ui/help-tip'
 import { useSubscriptionTraffic, type UserDetail } from './queries'
 import css from './Detail.module.css'
@@ -63,10 +62,10 @@ function TrafficBody({ subId, used, picker }: { subId: string; used: number | nu
               <StatStrip
                 label="流量合计"
                 items={[
-                  { label: '本期已用（配额）', value: used === null ? '—' : formatBytes(used) },
-                  { label: `${span}扣量`, value: formatBytes(total.billed) },
-                  { label: `${span}下载`, value: formatBytes(total.download) },
-                  { label: `${span}上传`, value: formatBytes(total.upload) },
+                  { label: '本期已用（配额）', value: <Bytes value={used} /> },
+                  { label: `${span}扣量`, value: <Bytes value={total.billed} /> },
+                  { label: `${span}下载`, value: <Bytes value={total.download} /> },
+                  { label: `${span}上传`, value: <Bytes value={total.upload} /> },
                 ]}
               />
               <Table<TrafficRow>
@@ -78,9 +77,9 @@ function TrafficBody({ subId, used, picker }: { subId: string; used: number | nu
                 columns={[
                   { key: 'when', header: view === 'day' ? '日期' : '时间', width: '140px', render: (r) => <span className="num">{r.label}</span> },
                   { key: 'bar', header: '扣量占比', hideOnMobile: true, render: (r) => <div className={bar.bar}><span style={{ width: `${r.percent}%` }} /></div> },
-                  { key: 'down', header: '下载', align: 'right', width: '110px', render: (r) => <span className={bar.num}>{formatBytes(r.download)}</span> },
-                  { key: 'up', header: '上传', align: 'right', width: '110px', hideOnMobile: true, render: (r) => <span className={bar.num}>{formatBytes(r.upload)}</span> },
-                  { key: 'billed', header: '扣量', align: 'right', width: '110px', render: (r) => <span className={bar.num}>{formatBytes(r.billed)}</span> },
+                  { key: 'down', header: '下载', align: 'right', width: '110px', render: (r) => <Bytes value={r.download} /> },
+                  { key: 'up', header: '上传', align: 'right', width: '110px', hideOnMobile: true, render: (r) => <Bytes value={r.upload} /> },
+                  { key: 'billed', header: '扣量', align: 'right', width: '110px', render: (r) => <Bytes value={r.billed} /> },
                 ]}
               />
             </div>

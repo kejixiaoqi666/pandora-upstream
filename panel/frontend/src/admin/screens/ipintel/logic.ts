@@ -1,4 +1,4 @@
-import { formatCount } from '../../../core/format'
+import { EMPTY_VALUE, formatCount } from '../../../core/format'
 import type { TagTone } from '../../../ui'
 import { isPermanentUntil } from '../defense/rules'
 import { IP_CATS, type IPCat, type IPSource, type IPSummary, type IPTopEntry } from './schemas'
@@ -44,7 +44,7 @@ export const SORT_LABEL: Readonly<Record<SortKey, string>> = { recent: '最近�
 
 /** 秒 → 「3 小时」「2 天 4 小时」「45 分钟」；不到 1 分钟写「不到 1 分钟」，0 写「—」 */
 export function formatSpan(seconds: number): string {
-  if (seconds <= 0) return '—'
+  if (seconds <= 0) return EMPTY_VALUE
   if (seconds < 60) return '不到 1 分钟'
   const d = Math.floor(seconds / 86400)
   const h = Math.floor((seconds % 86400) / 3600)

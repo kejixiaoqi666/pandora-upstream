@@ -1,4 +1,4 @@
-import { formatMoney } from '../../../core/format'
+import { formatMbps, formatMoney } from '../../../core/format'
 import type { PlanDetail, PlanRow, PriceRow } from './queries'
 import { priceChips } from './list-actions'
 import { parseAmount, parseOptionalInt, TIERS } from './logic'
@@ -39,7 +39,7 @@ interface PreviewInput {
 function facts(i: PreviewInput): string[] {
   const out = [i.quota]
   out.push(i.maxDevices === null ? '设备数不限' : `${i.maxDevices} 台设备同时在线`)
-  out.push(i.throttleKbps === null ? '不限速' : `限速 ${i.throttleKbps / 1000} Mbps`)
+  out.push(i.throttleKbps === null ? '不限速' : `限速 ${formatMbps(i.throttleKbps)}`)
   if (i.reset) out.push(`可付费重置已用流量（${formatMoney(i.reset.price)} / 次）`)
   return out
 }

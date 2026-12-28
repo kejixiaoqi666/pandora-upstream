@@ -1,6 +1,6 @@
 import { formatDateTime, formatMoney } from '../../../core/format'
 import { navigate } from '../../../core/router'
-import { Button, Empty, StatStrip, Table, Tag } from '../../../ui'
+import { Button, Empty, Money, StatStrip, Table, Tag } from '../../../ui'
 import { SectionTitle } from '../../kit'
 import type { UserDetail } from './queries'
 import css from './Detail.module.css'
@@ -57,7 +57,7 @@ export function ProfileTab({ d, now, onTab }: { d: UserDetail; now: Date; onTab:
               key: 'amt',
               header: '金额',
               align: 'right',
-              render: (o) => <span className={`${css.amt} num`}>{formatMoney(o.paid_amount || o.payable_amount)}</span>,
+              render: (o) => <Money minor={o.paid_amount || o.payable_amount} />,
             },
             {
               key: 'at',

@@ -4,7 +4,7 @@ import { useSaveSection } from '../../../components/ui/save-scope'
 import type { SaveResult } from '../../../components/ui/save-scope-logic'
 import { isApiError } from '../../../core/api-error'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Empty, IconClose, Input, Menu, QueryView, Reveal, Select, Table } from '../../../ui'
+import { Button, Card, Empty, EmptyValue, IconClose, Input, Menu, QueryView, Reveal, Select, Table, Truncate } from '../../../ui'
 import {
   MATCH_KINDS,
   MATCH_PLACEHOLDERS,
@@ -285,7 +285,7 @@ export function RuleRows({
               width: '96px',
               hideOnMobile: true,
               hideBelow: 'tight',
-              render: ({ r }) => <span className={`${css.faint} ${css.ellipsis}`} title={r.note || undefined}>{r.note || '—'}</span>,
+              render: ({ r }) => (r.note ? <Truncate text={r.note} className={css.faint} /> : <EmptyValue className={css.faint} />),
             },
             {
               key: 'tools',

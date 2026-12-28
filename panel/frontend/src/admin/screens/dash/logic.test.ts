@@ -4,7 +4,6 @@ import { overviewSchema, type Overview } from './queries'
 import {
   asOfText,
   formatDuration,
-  formatPercent,
   greeting,
   certProblem,
   integrityLabel,
@@ -43,10 +42,7 @@ const OVERVIEW: Overview = {
 }
 
 describe('格式化', () => {
-  it('formatPercent / percentChange', () => {
-    expect(formatPercent(0.124)).toBe('+12.4%')
-    expect(formatPercent(-0.031)).toBe('−3.1%')
-    expect(formatPercent(0.0001)).toBe('0.0%')
+  it('percentChange', () => {
     expect(percentChange(110, 100)).toBeCloseTo(0.1)
     expect(percentChange(50, 0)).toBeNull()
     expect(percentChange(-50, -100)).toBeCloseTo(0.5)

@@ -1,13 +1,12 @@
 import { useMemo, useState, type Key } from 'react'
-import { formatDateTime, formatMoney } from '../../../core/format'
+import { formatMoney } from '../../../core/format'
 import { navigate, useHashLocation } from '../../../core/router'
 import { looksLikeTxHash, payoutReferenceHint } from '../../../core/withdraw-methods'
 import { useApi } from '../../../shell/runtime'
-import { Button, Empty, FilterTabs, Input, QueryView, Table, Tag, Toolbar, useToast, type TableColumn } from '../../../ui'
+import { Button, Empty, FilterTabs, Input, Money, QueryView, Table, Tag, Time, Toolbar, useToast, type TableColumn } from '../../../ui'
 import { BatchRunModal } from '../../BatchRunModal'
 import { createBatchKeys, sumMinor } from '../../batch'
 import { AccountLink, BulkAction, BulkBar, CopyButton } from '../../kit'
-import { formatShortDateTime } from '../marketing/logic'
 import { useInvalidateMarketing, useWithdrawals, type WithdrawalFilter } from '../marketing/queries'
 import { paidResponse, type Withdrawal } from '../marketing/schemas'
 import css from './Commission.module.css'
@@ -163,8 +162,8 @@ function withdrawalColumns(filter: WithdrawalFilter, onAct: (act: Act) => void):
           <span className={css.wrap}>
             <AccountLink email={w.email} />
           </span>
-          <span className={css.time} title={`申请时间 ${formatDateTime(w.requested_at)}`}>
-            {formatShortDateTime(w.requested_at)}
+          <span className={css.time}>
+            <Time at={w.requested_at} variant="absolute" />
           </span>
           <div className={`${css.sub} m-only`}>
             <PayoutAccount withdrawal={w} />
@@ -182,7 +181,7 @@ function withdrawalColumns(filter: WithdrawalFilter, onAct: (act: Act) => void):
       render: (w) => (
         <>
           <span className={css.amount} title={`累计获得 ${formatMoney(w.earned_total)}`}>
-            {formatMoney(w.amount)}
+            <Money minor={w.amount} />
           </span>
           <div className={`${css.sub} m-only`}>
             <StateTag status={w.status} />

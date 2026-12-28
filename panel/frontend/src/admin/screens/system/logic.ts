@@ -1,3 +1,4 @@
+import { EMPTY_VALUE, trimDecimals } from '../../../core/format'
 import type { Channel, Delivery, Encryption, Hook, HookEvent, MailSettings, RegistrationMode, TelegramExtras, TelegramSettings, Template } from './schemas'
 
 export type Tone = 'ok' | 'warn' | 'muted'
@@ -379,8 +380,8 @@ export function eventsLabel(events: readonly string[], catalog: readonly HookEve
 }
 
 export function durationLabel(ms: number | null): string {
-  if (ms === null) return '—'
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`
+  if (ms === null) return EMPTY_VALUE
+  return ms >= 1000 ? `${trimDecimals(ms / 1000, 1)} s` : `${ms} ms`
 }
 
 /** 投递记录一行（表头：时间 / 事件 / 响应 / 耗时 / 次数）：状态码 0 显示「—」，排队中显示「排队」；次数 0 显示「—」 */
@@ -389,10 +390,10 @@ export function deliveryRow(d: Delivery): { at: string; event: string; code: str
   return {
     at: (d.sent_at || d.created_at).slice(5, 16),
     event: d.event,
-    code: d.status === 'queued' && d.response_code === 0 ? '排队' : d.response_code === 0 ? '—' : String(d.response_code),
+    code: d.status === 'queued' && d.response_code === 0 ? '排队' : d.response_code === 0 ? EMPTY_VALUE : String(d.response_code),
     tone,
     duration: durationLabel(d.duration_ms),
-    attempts: d.attempts > 0 ? String(d.attempts) : '—',
+    attempts: d.attempts > 0 ? String(d.attempts) : EMPTY_VALUE,
   }
 }
 

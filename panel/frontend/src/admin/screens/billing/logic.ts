@@ -1,4 +1,4 @@
-import { agoText, formatDateTime, formatMoney, relativeTime } from '../../../core/format'
+import { EMPTY_VALUE, formatDateTime, formatMoney, formatRelativeTime } from '../../../core/format'
 import { REASON_MIN, type Tone } from '../users/logic'
 import { ORDER_STATUS_VIEW, STALE_ORDER_SECONDS, orderKindLabel, orderWhat } from './order-view'
 import type { ClientUARule, OrderQueried, OrderDetail, OrderRow, OrderSource, OrderStatus, PaymentHistory, Provider, PurchaseLimits } from './schemas'
@@ -76,7 +76,7 @@ export function isOrderSourceFilter(v: string | null): v is OrderSourceFilter {
   return ORDER_SOURCE_FILTERS.some(([k]) => k === v)
 }
 
-const SOURCE_NAMES: Record<OrderSource, string> = { '': '—', web: '网页', client: '客户端', api: '接口', admin: '后台', reseller: '分销' }
+const SOURCE_NAMES: Record<OrderSource, string> = { '': EMPTY_VALUE, web: '网页', client: '客户端', api: '接口', admin: '后台', reseller: '分销' }
 
 /** 列表「来源」一格的短名（记来源之前的旧单写「—」） */
 export function orderSourceName(o: Pick<OrderRow, 'source'>): string {
@@ -111,7 +111,7 @@ export function nextOrderSort(cur: OrderSort, key: OrderSortKey): OrderSort {
 
 /** 「套餐」列：充值单没有套餐写「—」；一单多项时提示还有几项 */
 export function orderPlanText(o: Pick<OrderRow, 'plan_name' | 'item_count'>): string {
-  if (!o.plan_name) return '—'
+  if (!o.plan_name) return EMPTY_VALUE
   return o.item_count > 1 ? `${o.plan_name} 等 ${o.item_count} 项` : o.plan_name
 }
 
@@ -154,7 +154,7 @@ export function channelLabel(
 ): string {
   if (o.provider_name) return payChannel(o.provider_name, o.method)
   if (o.balance_applied > 0 && o.balance_applied === o.total_amount) return '余额'
-  return manual ? '人工' : '—'
+  return manual ? '人工' : EMPTY_VALUE
 }
 
 /** 来源：人工单按 manual_reason 判断（不是 kind），开单人账号删掉后 email 为 null；
@@ -243,7 +243,7 @@ export interface SideFactView {
 export function orderBasicFacts(o: OrderDetail): SideFactView[] {
   const facts: SideFactView[] = [
     { k: '用户', v: o.user_email, userLink: true },
-    { k: '类型', v: orderKindLabel(o.kind) || '—' },
+    { k: '类型', v: orderKindLabel(o.kind) || EMPTY_VALUE },
     { k: '渠道', v: channelLabel(o, o.manual_reason !== null) },
     { k: '来源', v: sourceLabel(o) },
   ]
@@ -267,9 +267,9 @@ export function orderTimeFacts(o: OrderDetail, now: Date): SideFactView[] {
   return facts
 }
 
-/** 详情页头副行：来源 · 多久前，如「用户端下单 · 4 分钟前」「人工开单 · 10-15」 */
+/** 详情页头副行：来源 · 多久前，如「用户端下单 · 4 分钟前」「人工开单 · 昨天 14:05」 */
 export function orderMeta(o: Pick<OrderDetail, 'manual_reason' | 'created_at'>, now: Date): string {
-  return `${o.manual_reason === null ? '用户端下单' : '人工开单'} · ${agoText(relativeTime(o.created_at, now))}`
+  return `${o.manual_reason === null ? '用户端下单' : '人工开单'} · ${formatRelativeTime(o.created_at, now)}`
 }
 
 /** 支付截止的剩余时间：「还剩 26 分钟」「还剩 1 小时 5 分钟」「还剩 2 小时」；已过为「已过截止时间」 */
@@ -342,7 +342,7 @@ export function paymentLines(h: PaymentHistory): PayLine[] {
     return {
       key: i.id,
       channel: payChannel(i.provider_name, p?.method ?? i.method),
-      ref: p?.provider_payment_id ?? i.provider_ref ?? '—',
+      ref: p?.provider_payment_id ?? i.provider_ref ?? EMPTY_VALUE,
       amount: p?.amount ?? i.amount,
       ...view,
       at: p?.paid_at ?? i.created_at,

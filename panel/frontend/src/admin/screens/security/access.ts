@@ -1,7 +1,7 @@
 // 访问日志（安全事件，不是 HTTP 访问日志）：筛选与查询串、类别与结果、账号与 IP 格（12-07 从 logic.ts 拆出，只搬不改）
 
 import type { QueryParams } from '../../../core/api'
-import { formatDateTime } from '../../../core/format'
+import { EMPTY_VALUE, formatDateTime } from '../../../core/format'
 import type { RouteQuery } from '../../../core/router'
 import type { AccessCategory, AccessItem, Outcome } from './schemas'
 import { OUTCOME_LABEL, actionLabel, auditOffset, trimmed } from './logic'
@@ -102,7 +102,7 @@ export function accessTone(item: Pick<AccessItem, 'outcome'>): AccessTone {
 
 export function accessOutcomeLabel(item: Pick<AccessItem, 'outcome'>): string {
   const o = item.outcome
-  if (!o) return '—'
+  if (!o) return EMPTY_VALUE
   return OUTCOME_LABEL[o as Outcome] ?? FETCH_RESULT[o] ?? o
 }
 
@@ -177,7 +177,7 @@ const ACCESS_USER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 /** 访问日志 IP 格：IP 后接灰色归属地（没有就只有 IP），悬停再加网络类型；没有 IP 时 ip 为「—」 */
 export function accessIpText(item: Pick<AccessItem, 'ip' | 'geo' | 'network_kind'>): { ip: string; geo: string; title: string } {
   const ip = item.ip?.trim() ?? ''
-  if (!ip) return { ip: '—', geo: '', title: '—' }
+  if (!ip) return { ip: EMPTY_VALUE, geo: '', title: EMPTY_VALUE }
   const geo = item.geo?.trim() ?? ''
   const kind = item.network_kind ? NETWORK_KIND_LABEL[item.network_kind] : undefined
   return { ip, geo, title: [ip, geo, kind].filter(Boolean).join(' · ') }

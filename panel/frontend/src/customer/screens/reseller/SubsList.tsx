@@ -2,7 +2,7 @@
 
 import { SkeletonOf } from '@/components/ui/skeleton-of'
 import { cn } from '@/lib/utils'
-import { Checkbox, Menu, Tag, type MenuEntry } from '../../../ui'
+import { Checkbox, EmptyValue, Menu, Tag, Truncate, type MenuEntry } from '../../../ui'
 import { Btn } from '../../kit'
 import { linkHost, linkTail } from '../../import/logic'
 import { listTag, remainText, remainTone, shortId, trafficRatio, trafficShort, trafficText } from './logic'
@@ -116,9 +116,7 @@ function ItemCard({ item, ops, picked, onPick }: ItemProps) {
       </div>
       <Email item={item} className="mt-2" />
       <div className="mt-4 flex justify-between gap-3 text-muted-foreground">
-        <span className="min-w-0 truncate" title={item.plan_name}>
-          {item.plan_name}
-        </span>
+        <Truncate text={item.plan_name} />
         <span className="flex-none tabular-nums" title={trafficText(item)}>
           {trafficShort(item)}
         </span>
@@ -184,7 +182,7 @@ function ItemRow({ item, ops, picked, onPick }: ItemProps) {
           </span>
         </span>
         <span className="hidden w-28 flex-none text-label sm:block">
-          {ended ? <span className="block text-muted-foreground">—</span> : <span className={cn('block font-semibold', TONE_CLASS[remainTone(item)])}>{remainText(item)}</span>}
+          {ended ? <EmptyValue className="block" /> : <span className={cn('block font-semibold', TONE_CLASS[remainTone(item)])}>{remainText(item)}</span>}
           <span className="block truncate text-muted-foreground" title={item.plan_name}>
             {item.plan_name}
           </span>

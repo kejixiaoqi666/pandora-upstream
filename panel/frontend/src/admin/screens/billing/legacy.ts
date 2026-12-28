@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { formatMoney } from '../../../core/format'
+import { EMPTY_VALUE, formatMoney } from '../../../core/format'
 import { legacyOrderSchema, legacyPeriodLabel } from '../../../core/legacy-orders'
 
 // GET v1/legacy-orders（后台）：共用形状在 core/legacy-orders.ts，后台多带用户（Go adminLegacyOrderRowResponse）。
@@ -17,9 +17,9 @@ export const LEGACY_STATUSES: Readonly<Record<LegacyRow['status'], { label: stri
 
 /** 「套餐 · 周期」：流量重置单没有周期，只写套餐 */
 export function legacyPlanLine(o: Pick<LegacyRow, 'plan_name' | 'period'>): string {
-  const plan = o.plan_name ?? '—'
+  const plan = o.plan_name ?? EMPTY_VALUE
   const cycle = legacyPeriodLabel(o.period)
-  return cycle === '—' ? plan : `${plan} · ${cycle}`
+  return cycle === EMPTY_VALUE ? plan : `${plan} · ${cycle}`
 }
 
 /** 金额下面的明细（一项一行）：有优惠、手续费、余额抵扣才列，都没有为空 */

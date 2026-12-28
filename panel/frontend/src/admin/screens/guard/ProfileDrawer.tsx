@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { noContent } from '../../../core/api'
-import { formatDateTime } from '../../../core/format'
+import { formatCount, formatDateTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Drawer, QueryView, Table, Tag, useToast, type TableColumn } from '../../../ui'
+import { Button, Card, Drawer, EmptyValue, QueryView, Table, Tag, Time, useToast, type TableColumn } from '../../../ui'
 import { AccountLink, IpLink, KvList, KvRow, TraceProvider, type TraceTarget } from '../../kit'
 import { accessAccount, accessOutcomeLabel, accessTone } from '../security/access'
 import { actionLabel } from '../security/logic'
@@ -92,8 +92,8 @@ function IPBody({ p, onOpen, onLeave }: { p: IPProfile; onOpen: (t: ProfileTarge
         {p.geo.display && <KvRow label="归属地">{p.geo.display}</KvRow>}
         {p.owner && <KvRow label="归属单位">{p.owner}</KvRow>}
         <KvRow label="网络">{NETWORK_KIND_LABEL[p.net.kind] ?? p.net.kind}{p.net.as_name ? `（AS${p.net.asn} ${p.net.as_name}）` : ''}{p.net.country ? ` · ${p.net.country}` : ''}</KvRow>
-        <KvRow label="拉取（近 7 天）">{p.pulls} 次，失败 {p.failures} 次</KvRow>
-        <KvRow label="首次 / 最近">{p.first ? formatDateTime(p.first) : '—'} / {p.last ? formatDateTime(p.last) : '—'}</KvRow>
+        <KvRow label="拉取（近 7 天）">{formatCount(p.pulls)} 次，失败 {formatCount(p.failures)} 次</KvRow>
+        <KvRow label="首次 / 最近"><Time at={p.first} variant="absolute" /> / <Time at={p.last} /></KvRow>
         <KvRow
           label="名单"
           action={
@@ -112,14 +112,14 @@ function IPBody({ p, onOpen, onLeave }: { p: IPProfile; onOpen: (t: ProfileTarge
           rowKey={(a) => a.user_id}
           columns={[
             { key: 'email', header: '账号', render: (a) => <button type="button" className={css.link} onClick={() => onOpen({ kind: 'account', key: a.user_id })}>{a.email || a.user_id.slice(0, 8)}</button> },
-            { key: 'pulls', header: '次数', width: '70px', render: (a) => a.pulls },
-            { key: 'v', header: '判定', width: '90px', render: (a) => (a.verdict ? <Tag tone="warn">{VERDICT_NAME[a.verdict] ?? a.verdict}</Tag> : '—') },
+            { key: 'pulls', header: '次数', width: '70px', render: (a) => formatCount(a.pulls) },
+            { key: 'v', header: '判定', width: '90px', render: (a) => (a.verdict ? <Tag tone="warn">{VERDICT_NAME[a.verdict] ?? a.verdict}</Tag> : <EmptyValue />) },
           ]}
         />
       </Card>
       <RecentActions ip={p.ip} onLeave={onLeave} />
       <Card title="客户端" flush>
-        <p className={css.reasonRow}>{p.families.length ? p.families.map((f) => `${f.name} ${f.n}`).join(' · ') : '没有记录'}</p>
+        <p className={css.reasonRow}>{p.families.length ? p.families.map((f) => `${f.name} ${formatCount(f.n)}`).join(' · ') : '没有记录'}</p>
       </Card>
       {p.gateway_history.length > 0 && <GatewayHistoryCard rows={p.gateway_history} onOpen={onOpen} />}
       {p.node && <NodeIPCard node={p.node} onOpen={onOpen} />}
@@ -132,7 +132,7 @@ function IPBody({ p, onOpen, onLeave }: { p: IPProfile; onOpen: (t: ProfileTarge
 function RecentActions({ ip, onLeave }: { ip: string; onLeave: Leave }) {
   const q = useIPRecentActions(ip)
   const columns: TableColumn<AccessItem>[] = [
-    { key: 'at', header: '时间', hideOnMobile: true, width: '140px', render: (e) => <span className={css.mono}>{formatDateTime(e.occurred_at)}</span> },
+    { key: 'at', header: '时间', hideOnMobile: true, width: '140px', render: (e) => <Time at={e.occurred_at} variant="absolute" className={css.mono} /> },
     { key: 'action', header: '操作', render: (e) => <>{actionLabel(e.action ?? '')}<small className="m-only">{formatDateTime(e.occurred_at)}</small></> },
     {
       key: 'account',
@@ -173,7 +173,7 @@ function RecentActions({ ip, onLeave }: { ip: string; onLeave: Leave }) {
 function GatewayHistoryCard({ rows, onOpen }: { rows: IPProfile['gateway_history']; onOpen: (t: ProfileTarget) => void }) {
   return <Card title="旧系统网关历史" subtitle="只读归档，不参与当前风控" flush>
     <Table label="IP 网关历史" rows={rows} rowKey={(r) => r.source_id} columns={[
-      { key: 'at', header: '时间', width: '140px', render: (r) => <span className={css.mono}>{formatDateTime(r.at)}</span> },
+      { key: 'at', header: '时间', width: '140px', render: (r) => <Time at={r.at} variant="absolute" className={css.mono} /> },
       { key: 'kind', header: '类型', width: '80px', hideOnMobile: true, render: (r) => r.kind },
       { key: 'account', header: '账号', render: (r) => r.user_id ? <button type="button" className={css.link} onClick={() => onOpen({ kind: 'account', key: r.user_id! })}>查看账号</button> : '未关联' },
       { key: 'summary', header: '记录', render: (r) => <>{r.summary}<RequestNumber id={r.request_id} /></> },
@@ -183,7 +183,7 @@ function GatewayHistoryCard({ rows, onOpen }: { rows: IPProfile['gateway_history
 
 function EventList({ events }: { events: IPProfile['events'] }) {
   const columns: TableColumn<IPProfile['events'][number]>[] = [
-    { key: 'at', header: '时间', hideOnMobile: true, width: '140px', render: (e) => <span className={css.mono}>{formatDateTime(e.at)}</span> },
+    { key: 'at', header: '时间', hideOnMobile: true, width: '140px', render: (e) => <Time at={e.at} variant="absolute" className={css.mono} /> },
     { key: 'reason', header: '原因', render: (e) => <>{reasonLabel(e.reason)}<small className="m-only">{formatDateTime(e.at)}</small><RequestNumber id={e.request_id} /></> },
   ]
   return (
@@ -254,7 +254,7 @@ function AccountBody({ p, onOpen }: { p: AccountProfile; onOpen: (t: Step) => vo
             <p className={css.faint}>风险分 {v.score}，命中 {v.rules} 条{v.strong ? '（含强信号）' : ''}。{v.review ? `已复核：${v.review === 'confirmed' ? '确认违规' : '误报'}。` : ''}</p>
             {v.hits.map((h) => (
               <div key={h.code}>
-                <strong>{h.name}</strong> <span className={css.muted}>{h.family} · +{h.score} · 自 {formatDateTime(h.since)}</span>
+                <strong>{h.name}</strong> <span className={css.muted}>{h.family} · +{h.score} · 自 <Time at={h.since} variant="absolute" /></span>
                 <p className={`${css.faint} ${css.mono}`}>{evidenceText(h.evidence)}</p>
               </div>
             ))}
@@ -295,8 +295,8 @@ function AccountBody({ p, onOpen }: { p: AccountProfile; onOpen: (t: Step) => vo
           columns={[
             { key: 'ip', header: 'IP', render: (i) => <button type="button" className={`${css.link} ${css.mono}`} onClick={() => onOpen({ kind: 'ip', key: i.ip })}>{i.ip}</button> },
             { key: 'net', header: '网络', hideOnMobile: true, render: (i) => NETWORK_KIND_LABEL[i.net.kind] ?? i.net.kind },
-            { key: 'pulls', header: '次数', width: '70px', render: (i) => i.pulls },
-            { key: 'last', header: '最近', width: '140px', render: (i) => <span className={css.mono}>{formatDateTime(i.last)}</span> },
+            { key: 'pulls', header: '次数', width: '70px', render: (i) => formatCount(i.pulls) },
+            { key: 'last', header: '最近', width: '140px', render: (i) => <Time at={i.last} /> },
           ]}
         />
       </Card>
@@ -305,10 +305,10 @@ function AccountBody({ p, onOpen }: { p: AccountProfile; onOpen: (t: Step) => vo
       {p.logins.length > 0 && <LoginSourcesCard logins={p.logins} />}
       <Card title="最近订阅拉取" flush>
         <Table label="账号最近订阅拉取" rows={p.recent} rowKey={(r) => `${r.at}-${r.ip}-${r.request_id ?? ''}`} columns={[
-          { key: 'at', header: '时间', width: '140px', hideOnMobile: true, render: (r) => <span className={css.mono}>{formatDateTime(r.at)}</span> },
+          { key: 'at', header: '时间', width: '140px', hideOnMobile: true, render: (r) => <Time at={r.at} variant="absolute" className={css.mono} /> },
           { key: 'ip', header: '来源 IP', render: (r) => <><span className={css.mono}><IpLink ip={r.ip} /></span><small className="m-only">{formatDateTime(r.at)}</small></> },
-          { key: 'family', header: '客户端', hideOnMobile: true, render: (r) => clientFamilyLabel(r.family) || '—' },
-          { key: 'result', header: '拉取结果', render: (r) => <>{fetchResultLabel(r.result)}<small className="m-only">{clientFamilyLabel(r.family) || '—'}</small><RequestNumber id={r.request_id} /></> },
+          { key: 'family', header: '客户端', hideOnMobile: true, render: (r) => clientFamilyLabel(r.family) || <EmptyValue /> },
+          { key: 'result', header: '拉取结果', render: (r) => <>{fetchResultLabel(r.result)}<small className="m-only">{clientFamilyLabel(r.family) || <EmptyValue />}</small><RequestNumber id={r.request_id} /></> },
         ]} />
       </Card>
       <Card title="每日拉取" subtitle="最近 31 天" flush>
@@ -318,8 +318,8 @@ function AccountBody({ p, onOpen }: { p: AccountProfile; onOpen: (t: Step) => vo
           rowKey={(d) => d.day}
           columns={[
             { key: 'day', header: '日期', render: (d) => d.day },
-            { key: 'p', header: '拉取', render: (d) => d.pulls },
-            { key: 'f', header: '失败', render: (d) => d.failures },
+            { key: 'p', header: '拉取', render: (d) => formatCount(d.pulls) },
+            { key: 'f', header: '失败', render: (d) => formatCount(d.failures) },
             { key: 'i', header: '不同 IP', render: (d) => d.ips },
           ]}
         />

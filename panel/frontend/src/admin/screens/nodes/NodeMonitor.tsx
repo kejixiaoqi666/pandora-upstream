@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
-import { formatBytes, formatCount } from '../../../core/format'
-import { QueryView } from '../../../ui'
+import { formatCount, trimDecimals } from '../../../core/format'
+import { Bytes, Percent, QueryView, Time } from '../../../ui'
 import { useNow } from '../../kit'
 import css from './detail.module.css'
 import { bandwidthAxis, bandwidthBuckets, bandwidthPeak, bandwidthPeakLabel, bucketRangeLabel } from './bandwidth'
-import { heartbeatLabel, onlineUsersView } from './logic'
+import { onlineUsersView } from './logic'
 import { useNodeMetrics } from './queries'
 import type { NodeRow } from './schemas'
 
@@ -84,7 +84,7 @@ export function NodeMonitor({ node }: { node: NodeRow }) {
     () =>
       Array.from({ length: tickCount }, (_, k) => ({
         yPct: 100 - (k * step / top) * 100,
-        label: String(Number((k * step).toFixed(2))),
+        label: trimDecimals(k * step, 2),
       })),
     [tickCount, step, top],
   )
@@ -110,15 +110,15 @@ export function NodeMonitor({ node }: { node: NodeRow }) {
         </div>
         <div className={css.kpi}>
           <div className={css.kpiLabel}>CPU</div>
-          <div className={css.kpiValue}>{cpu == null ? '—' : `${Math.round(cpu)}%`}</div>
+          <div className={css.kpiValue}><Percent ratio={cpu == null ? null : cpu / 100} /></div>
         </div>
         <div className={css.kpi}>
           <div className={css.kpiLabel}>24h 流量</div>
-          <div className={css.kpiValue}>{formatBytes(node.traffic_bytes_24h)}</div>
+          <div className={css.kpiValue}><Bytes value={node.traffic_bytes_24h} /></div>
         </div>
         <div className={css.kpi}>
           <div className={css.kpiLabel}>最近心跳</div>
-          <div className={css.kpiValue}>{node.last_heartbeat_at ? heartbeatLabel(node.last_heartbeat_at) : '从未'}</div>
+          <div className={css.kpiValue}>{node.last_heartbeat_at ? <Time at={node.last_heartbeat_at} now={now} /> : '从未'}</div>
         </div>
       </div>
 

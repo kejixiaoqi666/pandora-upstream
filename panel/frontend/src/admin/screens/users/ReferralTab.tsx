@@ -1,9 +1,8 @@
 // 用户详情「邀请与佣金」页签（只读）：谁邀请了 TA、TA 邀请了谁、这个人拿到的佣金、提现与转入余额
 import { useState } from 'react'
-import { formatDateTime, formatMoney } from '../../../core/format'
 import { href } from '../../../core/router'
 import { withdrawMethodLabel } from '../../../core/withdraw-methods'
-import { Pager, QueryView, StatStrip, Table } from '../../../ui'
+import { EmptyValue, Money, Pager, QueryView, StatStrip, Table, Time } from '../../../ui'
 import { KvList, KvRow, SectionTitle } from '../../kit'
 import { INVITEES_PAGE, useUserCommission, useUserInvitees, type CommissionEntry, type UserCommission, type UserDetail } from './queries'
 import { USER_STATUS_VIEW, userLabel } from './logic'
@@ -69,8 +68,8 @@ function InviteesSection({ d }: { d: UserDetail }) {
                 hideOnMobile: true,
                 render: (i) => USER_STATUS_VIEW[i.status].label,
               },
-              { key: 'created', header: '注册时间', width: '136px', hideOnMobile: true, render: (i) => <span className={`${css.dim} ${css.nowrap}`}>{formatDateTime(i.created_at)}</span> },
-              { key: 'bound', header: '绑定时间', width: '136px', render: (i) => <span className={`${css.dim} ${css.nowrap}`}>{formatDateTime(i.bound_at)}</span> },
+              { key: 'created', header: '注册时间', width: '136px', hideOnMobile: true, render: (i) => <Time at={i.created_at} variant="absolute" className={css.dim} /> },
+              { key: 'bound', header: '绑定时间', width: '136px', render: (i) => <Time at={i.bound_at} variant="absolute" className={css.dim} /> },
             ]}
             footer={
               page.total > INVITEES_PAGE ? (
@@ -97,7 +96,7 @@ function EntriesSection({ entries, now }: { entries: ReadonlyArray<CommissionEnt
           rowKey={(e) => `${e.order_no}-${e.level}`}
           rows={entries}
           columns={[
-            { key: 'time', header: '时间', width: '136px', hideOnMobile: true, render: (e) => <span className={`${css.dim} ${css.nowrap}`}>{formatDateTime(e.created_at)}</span> },
+            { key: 'time', header: '时间', width: '136px', hideOnMobile: true, render: (e) => <Time at={e.created_at} variant="absolute" className={css.dim} /> },
             {
               key: 'order',
               header: '订单',
@@ -107,13 +106,13 @@ function EntriesSection({ entries, now }: { entries: ReadonlyArray<CommissionEnt
                   <a className={css.nowrap} href={href(`/billing/orders?q=${encodeURIComponent(e.order_no)}`)}>
                     {e.order_no}
                   </a>
-                  <span className={`${css.dim} ${css.nowrap} m-only`}>{formatDateTime(e.created_at)}</span>
+                  <Time at={e.created_at} variant="absolute" className={`${css.dim} m-only`} />
                 </>
               ),
             },
-            { key: 'from', header: '来源', hideOnMobile: true, render: (e) => e.from || <span className={css.dim}>—</span> },
+            { key: 'from', header: '来源', hideOnMobile: true, render: (e) => e.from || <EmptyValue /> },
             { key: 'level', header: '级别', width: '130px', hideOnMobile: true, render: (e) => <span className={css.nowrap}>{levelLabel(e.level, e.share_percent)}</span> },
-            { key: 'amount', header: '佣金', width: '90px', align: 'right', render: (e) => <span className={`${css.nowrap} num`}>{formatMoney(e.amount)}</span> },
+            { key: 'amount', header: '佣金', width: '90px', align: 'right', render: (e) => <Money minor={e.amount} /> },
             { key: 'state', header: '状态', width: '120px', render: (e) => <span className={css.nowrap}>{entryStateLabel(e, now)}</span> },
           ]}
         />
@@ -138,18 +137,18 @@ function PayoutsSection({ c }: { c: UserCommission }) {
             ...c.transfers.map((t) => ({ key: `t-${t.ledger_txn_id}`, at: t.created_at, what: '转入余额', amount: t.amount, state: '已完成' })),
           ].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))}
           columns={[
-            { key: 'time', header: '时间', width: '136px', hideOnMobile: true, render: (r) => <span className={`${css.dim} ${css.nowrap}`}>{formatDateTime(r.at)}</span> },
+            { key: 'time', header: '时间', width: '136px', hideOnMobile: true, render: (r) => <Time at={r.at} variant="absolute" className={css.dim} /> },
             {
               key: 'what',
               header: '类型',
               render: (r) => (
                 <>
                   {r.what}
-                  <span className={`${css.dim} ${css.nowrap} m-only`}>{formatDateTime(r.at)}</span>
+                  <Time at={r.at} variant="absolute" className={`${css.dim} m-only`} />
                 </>
               ),
             },
-            { key: 'amount', header: '金额', width: '100px', align: 'right', render: (r) => <span className={`${css.nowrap} num`}>{formatMoney(r.amount)}</span> },
+            { key: 'amount', header: '金额', width: '100px', align: 'right', render: (r) => <Money minor={r.amount} /> },
             { key: 'state', header: '状态', width: '150px', render: (r) => <span className={css.nowrap}>{r.state}</span> },
           ]}
         />

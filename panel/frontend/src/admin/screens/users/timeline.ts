@@ -1,4 +1,5 @@
 // 用户详情「操作记录」页签的纯逻辑：类别筛选项、谁做的、一行摘要。数据来自 GET v1/users/:id/timeline（与审计列表同形）。
+import { EMPTY_VALUE } from '../../../core/format'
 import { actionLabel, ACTOR_LABEL, objectLabel, reasonLabel } from '../security/logic'
 import type { AuditEvent } from '../security/schemas'
 
@@ -36,7 +37,7 @@ export function timelineNote(e: Pick<AuditEvent, 'resource_type' | 'resource_id'
   const parts: string[] = []
   if (e.resource_type !== 'user') {
     const o = objectLabel(e)
-    if (o !== '—') parts.push(o)
+    if (o !== EMPTY_VALUE) parts.push(o)
   }
   const reason = reasonLabel(e.reason)
   if (reason) parts.push(`原因：${reason}`)

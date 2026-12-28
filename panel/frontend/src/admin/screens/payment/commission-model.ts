@@ -1,5 +1,5 @@
-import { formatMoney } from '../../../core/format'
-import { formatShortDateTime, type Tone } from '../marketing/logic'
+import { formatCount, formatDateTime, formatMoney } from '../../../core/format'
+import type { Tone } from '../marketing/logic'
 import { isUSDTMethod, withdrawMethodLabel } from '../../../core/withdraw-methods'
 import type { CommissionOverview, ReviewEntry, Withdrawal } from '../marketing/schemas'
 
@@ -22,7 +22,7 @@ export function approveReasonError(reason: string): string | null {
 }
 
 /**
- * 冻结期说明：未到期「冻结至 MM-DD HH:mm」；已到期「冻结期已过，通过后下一轮自动解冻」。
+ * 冻结期说明：未到期「冻结至 YYYY-MM-DD HH:mm」；已到期「冻结期已过，通过后下一轮自动解冻」。
  * 解冻时待结科目余额不足转来的条目（underfunded）通过后解冻仍会失败、作废也冲不回，只能先核对账本，不说「会自动解冻」。
  * 受益人已注销（account_deleted）、订单已整单退回余额（order_refunded）的条目只能作废。
  */
@@ -31,7 +31,7 @@ export function freezeLabel(entry: Pick<ReviewEntry, 'frozen_until' | 'review_so
   if (entry.review_source === 'order_refunded') return '这单已退回买家余额：只能作废，作废后冲回平台收入'
   if (entry.review_source === 'underfunded') return '待结科目余额不足：通过后解冻仍会失败，作废也冲不回，请先核对账本'
   if (new Date(entry.frozen_until).getTime() <= now.getTime()) return '冻结期已过，通过后下一轮自动解冻'
-  return `冻结至 ${formatShortDateTime(entry.frozen_until)}`
+  return `冻结至 ${formatDateTime(entry.frozen_until)}`
 }
 
 const REVIEW_TAG: Readonly<Record<ReviewEntry['review_source'], string>> = {
@@ -55,7 +55,7 @@ export function reviewTag(source: ReviewEntry['review_source']): string {
 export function freezeShort(entry: Pick<ReviewEntry, 'frozen_until' | 'review_source'>, now: Date): string | null {
   if (entry.review_source === 'account_deleted' || entry.review_source === 'order_refunded' || entry.review_source === 'underfunded') return null
   if (new Date(entry.frozen_until).getTime() <= now.getTime()) return '冻结期已过'
-  return `冻结至 ${formatShortDateTime(entry.frozen_until)}`
+  return `冻结至 ${formatDateTime(entry.frozen_until)}`
 }
 
 /** 收款方式与账号；用户把方式也写进账号里的（「支付宝 · 138…」）只留账号，方式不说两遍 */
@@ -107,6 +107,6 @@ export function commissionStats(o: CommissionOverview): Array<{ label: string; v
     { label: '累计佣金', value: formatMoney(o.total_earned) },
     { label: '冻结中', value: formatMoney(o.pending) },
     { label: '已提现', value: formatMoney(o.paid_out) },
-    { label: '邀请注册', value: o.invited_users.toLocaleString('zh-CN') },
+    { label: '邀请注册', value: formatCount(o.invited_users) },
   ]
 }

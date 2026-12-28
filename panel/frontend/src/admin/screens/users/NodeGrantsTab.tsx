@@ -2,9 +2,9 @@
 // 只放行他；用户买的单独计流量（每月按购买日清零，00183），后台加的不限流量、流量记在那一份上；那一份不能用了节点暂停，
 // 等换一份放（不自动换）。可以设到期日、换一份放，也可以随时收回。
 import { useState } from 'react'
-import { formatDateTime } from '../../../core/format'
+import { formatDate, formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Empty, HoldButton, Input, QueryView, Select, Table, Tag, TextArea, useToast } from '../../../ui'
+import { Button, Empty, HoldButton, Input, QueryView, Select, Table, Tag, TextArea, Truncate, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { Callout, SectionTitle } from '../../kit'
 import { useNodes } from '../nodes/queries'
@@ -13,9 +13,6 @@ import { subLabel, subName } from './logic'
 import { ActionModal } from '../../kit'
 import { expiryFromDate, GRANT_NOTE_MAX, grantableNodes, grantFormErrors, grantRevokedSchema, grantSchema, grantState, grantTrafficLines, sortGrants, useInvalidateGrants, useUserGrants, type Grant } from './grants'
 import css from './Users.module.css'
-
-/** 只写到日（2026-12-01）：表里放不下时分，完整时间在悬停提示里 */
-const dayOf = (at: string) => formatDateTime(at).slice(0, 10)
 
 export function NodeGrantsTab({ d, now }: { d: UserDetail; now: Date }) {
   const q = useUserGrants(d.id)
@@ -63,19 +60,15 @@ export function NodeGrantsTab({ d, now }: { d: UserDetail; now: Date }) {
                   const traffic = grantTrafficLines(r.traffic)
                   return (
                     <span className={css.cellStack}>
-                      <strong className={css.cellLine} title={r.node_name}>
-                        {r.node_name}
+                      <strong>
+                        <Truncate text={r.node_name} />
                       </strong>
                       {traffic.map((line) => (
                         <span key={line} className={`${css.cellLine} ${css.small}`} title={r.traffic ? `${traffic[0]} · ${formatDateTime(r.traffic.reset_at)} 清零` : traffic[0]}>
                           {line}
                         </span>
                       ))}
-                      {r.note && (
-                        <span className={`${css.cellLine} ${css.small}`} title={r.note}>
-                          备注：{r.note}
-                        </span>
-                      )}
+                      {r.note && <Truncate text={`备注：${r.note}`} className={css.small} />}
                     </span>
                   )
                 },
@@ -102,22 +95,18 @@ export function NodeGrantsTab({ d, now }: { d: UserDetail; now: Date }) {
                 render: (r) => {
                   if (r.subscription_id === null) return <Tag tone="warn">还没放</Tag>
                   const sub = d.subscriptions.find((x) => x.id === r.subscription_id)
-                  const text = sub ? subLabel(sub) : '已删除的一份'
-                  return (
-                    <span className={`${css.cellLine} ${css.muted}`} title={text}>
-                      {text}
-                    </span>
-                  )
+                  return <Truncate text={sub ? subLabel(sub) : '已删除的一份'} className={css.muted} />
                 },
               },
               {
                 key: 'exp',
                 header: '到期 · 授权',
                 width: '120px',
+                // 只写到日：放不下时分，完整时间在悬停提示里
                 render: (r) => (
                   <span className={css.cellStack} title={`到期 ${r.expires_at ? formatDateTime(r.expires_at) : '长期有效'} · 授权于 ${formatDateTime(r.created_at)}`}>
-                    <span className={`${css.cellLine} ${css.muted}`}>{r.expires_at ? dayOf(r.expires_at) : '长期有效'}</span>
-                    <span className={`${css.cellLine} ${css.small}`}>{dayOf(r.created_at)} 授权</span>
+                    <span className={`${css.cellLine} ${css.muted}`}>{r.expires_at ? formatDate(r.expires_at) : '长期有效'}</span>
+                    <span className={`${css.cellLine} ${css.small}`}>{formatDate(r.created_at)} 授权</span>
                   </span>
                 ),
               },

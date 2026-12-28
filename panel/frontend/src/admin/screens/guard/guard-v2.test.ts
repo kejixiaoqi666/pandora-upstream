@@ -185,8 +185,8 @@ describe('Guard v2 display mapping, archive-only filter, and audit/copy rules', 
     for (const s of Object.keys(CANARY_STATUS_LABEL)) {
       expect(['warn', 'danger', 'neutral']).toContain(canaryStatusTone(s))
     }
-    expect(formatGb(0.14)).toBe('0.14 GB')
-    expect(formatGb(132.84)).toBe('132.8 GB')
+    expect(formatGb(0.14)).toBe('143 MB')
+    expect(formatGb(132.84)).toBe('133 GB')
   })
 
   it('requires non-empty rollback reason within 200 characters', () => {

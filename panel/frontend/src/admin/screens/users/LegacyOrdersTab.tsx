@@ -1,8 +1,8 @@
 // 用户详情「历史订单」页签（只读）：这个人从旧站迁入的订单，读 GET v1/legacy-orders?user_id=。
 // 只是留档：不进账本、不能操作，和「订单与余额」里本站的订单是两回事；没有这类订单的人不显示这个页签（detail.ts 的 visibleDetailTabs）。
 import { useState } from 'react'
-import { formatDateTime, formatMoney } from '../../../core/format'
-import { Empty, Pager, QueryView, Table, Tag } from '../../../ui'
+import { formatDateTime } from '../../../core/format'
+import { Empty, EmptyValue, Money, Pager, QueryView, Table, Tag, Time, Truncate } from '../../../ui'
 import { SectionTitle } from '../../kit'
 import { LEGACY_KINDS, LEGACY_STATUSES, legacyAmountNotes, legacyPlanLine, type LegacyRow } from '../billing/legacy'
 import { LEGACY_ORDERS_PAGE, useUserLegacyOrders, type UserDetail } from './queries'
@@ -38,9 +38,9 @@ export function LegacyOrdersTab({ d }: { d: UserDetail }) {
                 mono: true,
                 render: (o) => (
                   <>
-                    <div className={css.line} title={o.trade_no}>{o.trade_no}</div>
+                    <Truncate text={o.trade_no} mono />
                     <div className={`m-only ${css.sub}`}>{`${LEGACY_KINDS[o.kind]} · ${legacyPlanLine(o)}`}</div>
-                    <div className={`m-only ${css.sub}`}>{formatDateTime(o.created_at)}</div>
+                    <div className={`m-only ${css.sub}`}><Time at={o.created_at} variant="absolute" /></div>
                   </>
                 ),
               },
@@ -51,7 +51,7 @@ export function LegacyOrdersTab({ d }: { d: UserDetail }) {
                 render: (o) => (
                   <div className={css.what}>
                     <Tag tone="neutral">{LEGACY_KINDS[o.kind]}</Tag>
-                    <span className={css.line} title={legacyPlanLine(o)}>{legacyPlanLine(o)}</span>
+                    <Truncate text={legacyPlanLine(o)} />
                   </div>
                 ),
               },
@@ -62,7 +62,7 @@ export function LegacyOrdersTab({ d }: { d: UserDetail }) {
                 align: 'right',
                 render: (o) => (
                   <>
-                    <div className={`${css.line} num`}>{formatMoney(o.total_amount)}</div>
+                    <div><Money minor={o.total_amount} /></div>
                     {legacyAmountNotes(o).map((n) => (
                       <div key={n} className={css.sub}>{n}</div>
                     ))}
@@ -78,7 +78,7 @@ export function LegacyOrdersTab({ d }: { d: UserDetail }) {
                 render: (o) => (
                   <>
                     <div>{status(o)}</div>
-                    <div className={css.sub} title={o.payment_name ?? undefined}>{o.payment_name ?? '—'}</div>
+                    <div className={css.sub}>{o.payment_name ? <Truncate text={o.payment_name} /> : <EmptyValue />}</div>
                   </>
                 ),
               },
@@ -89,7 +89,7 @@ export function LegacyOrdersTab({ d }: { d: UserDetail }) {
                 hideOnMobile: true,
                 render: (o) => (
                   <>
-                    <div className={css.sub}>{formatDateTime(o.created_at)}</div>
+                    <div className={css.sub}><Time at={o.created_at} variant="absolute" /></div>
                     <div className={css.sub}>{o.paid_at ? `付 ${formatDateTime(o.paid_at)}` : '未付款'}</div>
                   </>
                 ),

@@ -71,7 +71,7 @@ describe('统计', () => {
   })
 
   it('命中占比，没有请求写「—」', () => {
-    expect(rates(stats())).toEqual({ total: 100, hitPct: 10 })
+    expect(rates(stats())).toEqual({ total: 100, hitRatio: 0.1 })
     expect(rateText(rates(stats()))).toBe('10%')
     expect(rateText(rates(stats({ totals: zero })))).toBe('—')
   })
@@ -232,8 +232,8 @@ describe('IP 归属', () => {
       20,
       { isp: '住宅与固网宽带' },
     )
-    expect(rows[0]).toMatchObject({ label: 'CHINANET（AS4134）', pct: 75 })
-    expect(rows[1]).toMatchObject({ label: '住宅与固网宽带', pct: 25 })
-    expect(shareRows([{ key: 'x', name: '', ips: 1, fetches: 1 }], 0)[0]?.pct).toBe(0)
+    expect(rows[0]).toMatchObject({ label: 'CHINANET（AS4134）', ratio: 0.75 })
+    expect(rows[1]).toMatchObject({ label: '住宅与固网宽带', ratio: 0.25 })
+    expect(shareRows([{ key: 'x', name: '', ips: 1, fetches: 1 }], 0)[0]?.ratio).toBe(0)
   })
 })

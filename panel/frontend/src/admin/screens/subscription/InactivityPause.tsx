@@ -3,9 +3,8 @@ import { useState } from 'react'
 import type { SaveResult } from '../../../components/ui/save-scope-logic'
 import { useSaveSection } from '../../../components/ui/save-scope'
 import { SettingLine, SettingLines } from '../../../components/ui/setting-line'
-import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Card, ConfirmModal, FilterTabs, Input, Pager, QueryView, Reveal, Switch, Table, Tag, useToast } from '../../../ui'
+import { Card, ConfirmModal, FilterTabs, Input, Pager, QueryView, Reveal, Switch, Table, Tag, Time, useToast } from '../../../ui'
 import { AccountLink, BulkAction, BulkBar } from '../../kit'
 import {
   checkInactivityForm,
@@ -240,7 +239,7 @@ function PausedTable() {
                 ),
               },
               { key: 'by', header: '原因', hideOnMobile: true, render: (r) => <Tag tone={r.paused_by === 'system' ? 'neutral' : 'warn'}>{pausedByText(r.paused_by)}</Tag> },
-              { key: 'at', header: '暂停时间', hideOnMobile: true, render: (r) => formatDateTime(r.paused_at) },
+              { key: 'at', header: '暂停时间', hideOnMobile: true, render: (r) => <Time at={r.paused_at} variant="absolute" /> },
             ]}
             footer={
               <>
