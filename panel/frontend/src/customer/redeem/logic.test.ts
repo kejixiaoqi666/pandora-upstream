@@ -37,6 +37,18 @@ describe('redeem logic', () => {
     expect(() => shopDestination({ link: 'javascript:void(0)' })).toThrow(NETWORK_LOST)
   })
 
+  it('iOS 16 没有 URL.canParse 也能拿到链接', () => {
+    const canParse = Object.getOwnPropertyDescriptor(URL, 'canParse')
+    Reflect.deleteProperty(URL, 'canParse')
+    try {
+      const link = 'https://sub.example.test/p/test'
+      expect(shopDestination({ link })).toEqual({ link, href: `${link}#redeemed` })
+      expect(() => shopDestination({ link: 'https://' })).toThrow(NETWORK_LOST)
+    } finally {
+      if (canParse) Object.defineProperty(URL, 'canParse', canParse)
+    }
+  })
+
   it('断网、5xx 都说再点一次；4xx 原样带服务端的话与字段', async () => {
     await expect(post('/x', {}, () => Promise.reject(new TypeError('net')))).rejects.toMatchObject({ status: 0, message: NETWORK_LOST })
     await expect(post('/x', {}, async () => new Response('bad gateway', { status: 502 }))).rejects.toMatchObject({ status: 502, message: NETWORK_LOST })

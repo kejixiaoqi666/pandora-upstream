@@ -59,8 +59,18 @@ export interface Holding {
   permanent: boolean
 }
 
+// 不用 URL.canParse：Safari 17 才有，iOS 16 上调用直接抛 TypeError。
+function parsable(link: string) {
+  try {
+    new URL(link)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function shopDestination({ link, import_url }: { link: string; import_url?: string }) {
-  if (typeof link !== 'string' || !/^https:\/\//i.test(link) || !URL.canParse(link)) throw new RedeemError(0, NETWORK_LOST)
+  if (typeof link !== 'string' || !/^https:\/\//i.test(link) || !parsable(link)) throw new RedeemError(0, NETWORK_LOST)
   const page = import_url && /^\/import\?t=[\w-]+$/.test(import_url) ? import_url : link
   return { link, href: `${page}#redeemed` }
 }
