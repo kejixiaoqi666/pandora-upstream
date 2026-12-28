@@ -18,7 +18,7 @@
 
 ## 机器守的规矩
 
-- 只在开发期存在的东西不进产物：showcase 的 mode 在 build 时被拒，`dev/` 假后端只在 serve 时挂上（守卫 `tests/theme-boot.test.ts`）。
+- 只在开发期存在的东西不进产物：`dev/` 假后端只在 serve 时挂上，认不得的 mode 直接报错（守卫 `tests/theme-boot.test.ts`）。
 - 死代码由 knip 守（`npm run lint`，配置 `knip.jsonc`）。新入口（vite mode、node 直接跑的脚本、被 spawn 的文件）要加进 `entry`；误报写进忽略项并注明理由。
 - `tests/layout.test.ts` 守文件大小（`src/` 500 行，测试、story、`dev/` 800 行）、命名与摆放，规矩见 `docs/style/frontend.md` 第 1、3 节；已经不合的登记在 `tests/layout-pending.json`，只许变少（改好后用 `LAYOUT_UPDATE_PENDING=1 npx vitest run tests/layout.test.ts` 重写）。
 - `eslint.config.js` 的 `no-restricted-imports` 守依赖方向：core → ui → shell → 两端，两端互不 import，页面只经 `kit/index.ts` 引套件。

@@ -16,11 +16,8 @@ import { FROZEN_NOW, mockClock } from './dev/mock/clock.ts'
 // 一个工程两个入口，但必须分两次构建：一次多入口构建会把两个 index.html 放进
 // 同一个 outDir、共用一个 assets/，而网关各自只下发自己目录下的 / 与 /assets/*。
 // 所以 mode 即入口：root 指向 src/<app>，产物写到 dist/<app>。
-// showcase 是组件与令牌的演示页，只在 dev 下存在，构建时直接拒绝，保证进不了产物。
 // ---------------------------------------------------------------------------
 const APPS = ['admin', 'customer'] as const
-const DEV_ONLY = ['showcase'] as const
-type Entry = (typeof APPS)[number] | (typeof DEV_ONLY)[number]
 
 // 订阅导入页（src/customer/import/）：只构建、不单独起开发服务（开发期由用户端的 vite serve 在 /import/import.html 下发）
 const IMPORT_PAGE = 'import'
@@ -28,7 +25,6 @@ const IMPORT_PAGE = 'import'
 const REDEEM_PAGE = 'redeem'
 
 const isApp = (mode: string): mode is (typeof APPS)[number] => (APPS as readonly string[]).includes(mode)
-const isDevOnly = (mode: string): mode is (typeof DEV_ONLY)[number] => (DEV_ONLY as readonly string[]).includes(mode)
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 // shadcn 组件与区块用 @/ 引 src 下的文件（components.json 的 aliases；tsconfig 的 paths、Storybook 的 vite 配置同一个指向）
 const srcAlias = { find: /^@\//, replacement: here('./src/') }
@@ -149,13 +145,8 @@ export default defineConfig(({ mode, command }) => {
     if (command !== 'build') throw new Error(`mode "${mode}" only builds; open /${mode}/${mode}.html on the customer dev server instead`)
     return singlePageConfig(mode)
   }
-  if (isDevOnly(mode) && command === 'build') {
-    throw new Error(`mode "${mode}" is dev-only and must never be built into the embedded bundle`)
-  }
-  if (!isApp(mode) && !isDevOnly(mode)) {
-    throw new Error(`unknown mode "${mode}": use --mode admin, --mode customer or (dev only) --mode showcase`)
-  }
-  const entry: Entry = mode
+  if (!isApp(mode)) throw new Error(`unknown mode "${mode}": use --mode admin or --mode customer`)
+  const entry = mode
   const apiTarget = process.env.PANDORA_API
   return {
     root: here(`./src/${entry}`),
@@ -173,9 +164,9 @@ export default defineConfig(({ mode, command }) => {
       tailwindcss(),
       bootScripts(),
       ...(command === 'serve' ? [browserLog(entry)] : []),
-      ...(command === 'serve' && isApp(entry) && !apiTarget ? [mockApi(entry)] : []),
+      ...(command === 'serve' && !apiTarget ? [mockApi(entry)] : []),
       // PANDORA_MOCK_NOW：假后端与页面的时钟停在同一刻（dev/mock/clock.ts），截图对比不被墙钟误报
-      ...(command === 'serve' && isApp(entry) && !apiTarget && FROZEN_NOW !== null ? [mockClock(FROZEN_NOW)] : []),
+      ...(command === 'serve' && !apiTarget && FROZEN_NOW !== null ? [mockClock(FROZEN_NOW)] : []),
       // PANDORA_DEV_HOME=1：用户端入口页带上 Go 真模板渲染的首页片段（dev/home-preview.ts），不起真面板也能调首页
       ...(command === 'serve' && entry === 'customer' && process.env.PANDORA_DEV_HOME === '1' ? [homePreview()] : []),
     ],

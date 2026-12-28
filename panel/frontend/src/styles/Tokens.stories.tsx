@@ -16,7 +16,7 @@ import {
 } from './design-tokens'
 
 // ---------------------------------------------------------------------------
-// 浏览器算出的令牌值与 design-tokens.ts 的定义一致（原 showcase 的核对，搬到 test-storybook 里跑）：
+// 浏览器算出的令牌值与 design-tokens.ts 的定义一致（test-storybook 里跑）：
 // 两种密度 × 浅深两种主题，逐个比 getComputedStyle(<html>) 的值。tests/tokens.test.ts 比的是 CSS 文本，
 // 这里比浏览器实际生效的值，能抓到选择器优先级写错、键被别的块覆盖这类问题。
 // 两个入口共用一套颜色：再把 data-app 换成另一个入口核对一遍，确认颜色不随入口变。

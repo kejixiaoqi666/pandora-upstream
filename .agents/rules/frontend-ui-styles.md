@@ -2,7 +2,6 @@
 globs:
   - "panel/frontend/src/ui/**"
   - "panel/frontend/src/styles/**"
-  - "panel/frontend/src/showcase/**"
 ---
 
 # 面板前端：组件库与设计令牌
@@ -46,4 +45,4 @@ globs:
   - 要加字体（含展示字体）：woff2 与许可证放进 `styles/fonts/`，在 `fonts.css` 声明，只带用得到的子集
   - 正文字体走角色令牌 `--font-ui`（`roles.css`），两端都是 Geist 加系统中文字体 `--font-sans`
 - 外框在 960 以下换成手机布局、640 以下再收列（CSS Modules 里写作 `max-width: 959px` / `639px`）。页面可以按内容另加断点，加了要在 375、768、1280 都看过，别出现外框已是手机布局、页面还是桌面布局的中间态
-- 令牌与组件的验收在 Storybook 里做（`npm run storybook`、`npm run test-storybook`）；showcase（`npm run dev:showcase`）等 D2 删
+- 令牌与组件的验收在 Storybook 里做（`npm run storybook`、`npm run test-storybook`）

@@ -1,7 +1,7 @@
 import type { StorybookConfig } from '@storybook/react-vite'
 import { fileURLToPath } from 'node:url'
 
-// Storybook：设计规范与 ui/ 组件的唯一演示与验收处（替代 showcase，showcase 等面板核心合入后删）。
+// Storybook：设计规范与 ui/ 组件的唯一演示与验收处。
 // 只在开发与 CI 里跑，不进面板产物，不部署到公网。
 const config: StorybookConfig = {
   framework: {

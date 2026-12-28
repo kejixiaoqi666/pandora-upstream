@@ -128,7 +128,6 @@ export const TYPE_SCALE: readonly TypeToken[] = [
   { name: 'h3', comfortable: '18px', compact: '16px', weight: 600, tracking: '0', sample: '标准版 · 月付', use: '后台卡片与弹窗标题' },
   { name: 'body', comfortable: '16px', compact: '14px', weight: 400, tracking: '0', sample: '在已登录的设备上打开快捷登录生成链接。', use: '正文：列表行、表格、表单、按钮、导航；用户端的分区与卡片标题（加粗）' },
   { name: 'body-sm', comfortable: '14px', compact: '13px', weight: 400, tracking: '0', sample: '用户端会立即隐藏这条公告。', use: '次要文字：说明、表头、时间、字段名、标签' },
-  { name: 'caption', comfortable: '13px', compact: '13px', weight: 400, tracking: '0', sample: '到期 2026-10-31 · 剩余 38 天', use: '小字：现在只有 showcase 在用' },
   { name: 'micro', comfortable: '12px', compact: '13px', weight: 400, tracking: '0', sample: '3 · VLESS · ADMIN', use: '更小的字：现在没有样式在用' },
 ]
 
@@ -141,10 +140,9 @@ export const SPACE_SCALE: readonly ScaleToken[] = [
   s('--space-8', '8px', '按钮组、标签组'),
   s('--space-12', '12px', '表单字段之间'),
   s('--space-16', '16px', '卡片之间、列表行左右、紧凑密度的卡片内边距'),
-  s('--space-20', '20px', '现在只有 showcase 在用'),
+  s('--space-20', '20px', '分销中心订阅列表在用；新样式用 16 或 24'),
   s('--space-24', '24px', '卡片内分组之间、舒适密度的卡片内边距'),
   s('--space-32', '32px', '页面顶部'),
-  s('--space-64', '64px', '现在只有 showcase 在用'),
 ]
 
 // 圆角：两端相同（D1 定）。角色令牌 --radius-control 取 md、--radius-card 取 lg、--dialog-radius 取 xl
