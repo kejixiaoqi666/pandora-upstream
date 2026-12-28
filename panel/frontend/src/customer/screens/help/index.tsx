@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { isApiError } from '../../../core/api-error'
-import { href, useHashLocation } from '../../../core/router'
+import { href, navigate, useHashLocation } from '../../../core/router'
 import { useDebounced } from '../../../core/useDebounced'
 import { SkeletonOf } from '@/components/ui/skeleton-of'
 import { cn } from '@/lib/utils'
@@ -38,7 +38,8 @@ export default function Help({ rest }: CustomerScreenProps) {
   const shownGuide = guide ?? searchGuide
   const searchTutorial = !reading && searching && !searchGuide ? (tutorials[0] ?? null) : null
   const slug = shownGuide || picked || searchTutorial ? null : (routeSlug ?? (searching ? (groups[0]?.items[0]?.slug ?? null) : null))
-  const tutorial = shownGuide || slug ? null : (picked ?? searchTutorial ?? (searching ? null : tutorialFor(thisDevice())))
+  // 默认教程只在框里没字时放：刚打下第一个字、搜索还没发出去的那一下，右列不闪一下默认那篇
+  const tutorial = shownGuide || slug ? null : (picked ?? searchTutorial ?? (input.trim() ? null : tutorialFor(thisDevice())))
   const noBuiltinHit = !guideHit && tutorials.length === 0
 
   return (
@@ -53,7 +54,11 @@ export default function Help({ rest }: CustomerScreenProps) {
             placeholder="搜索帮助文章"
             maxLength={SEARCH_MAX}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value)
+              // 改了搜索词就不再钉着先前点开的那篇：右列跟着新的命中走，搜完再点哪条照样打开哪条
+              if (reading) navigate('/help', { replace: true })
+            }}
             className="h-11.5 w-full rounded-xl bg-card pr-3 pl-10.5 text-body text-foreground inset-ring inset-ring-border outline-none transition-shadow placeholder:text-muted-foreground hover:inset-ring-border-strong focus:inset-ring-[1.5px] focus:inset-ring-ring"
           />
         </label>

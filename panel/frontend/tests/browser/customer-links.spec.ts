@@ -151,11 +151,18 @@ test('C8：改名与按份换新链接', async ({ browser, world }) => {
       const toc = page.getByRole('navigation', { name: '帮助文章' })
       const guideRow = toc.getByRole('link', { name: '节点不对？在 App 里更新' })
       const tutorialRows = toc.getByRole('link', { name: /^(安卓 · FlClash|电脑 · Clash Verge Rev|苹果 · 星拓 Nextin)$/ })
+      const heading = page.getByRole('article').getByRole('heading', { level: 2 })
+      // 先点开一篇教程，再改搜索词：右边跟着新的命中走，不钉在先前那篇上
+      await toc.getByRole('link', { name: '安卓 · FlClash' }).click()
+      await expect(heading).toHaveText('FlClash 使用教程')
+      await search.fill('更新')
+      await expect(heading).toHaveText('在 App 里点一次「更新」')
+      await expect(tutorialRows).toHaveCount(0)
       await search.fill('flclash')
       await expect(tutorialRows).toHaveText(['安卓 · FlClash'])
       await expect(guideRow).toHaveCount(0)
       await expect(toc.getByText('没有找到相关文章')).toHaveCount(0)
-      const shown = await text(page.getByRole('article').getByRole('heading', { level: 2 }))
+      const shown = await text(heading)
       expect(shown).toBe('FlClash 使用教程')
       await search.fill('这个词哪篇都没有')
       await expect(toc.getByText('没有找到相关文章')).toBeVisible()
@@ -165,7 +172,7 @@ test('C8：改名与按份换新链接', async ({ browser, world }) => {
       await expect(guideRow).toBeVisible()
       await expect(tutorialRows).toHaveCount(3)
       await expect(toc.getByText(/没有找到相关文章|暂时没有文章/)).toHaveCount(0)
-      return `搜「flclash」目录只剩「安卓 · FlClash」、右边「${shown}」；搜不存在的词才写「没有找到相关文章」；清空后置顶一行与三篇教程都回来`
+      return `点开 FlClash 后搜「更新」右边换成更新指南；搜「flclash」目录只剩「安卓 · FlClash」、右边「${shown}」；搜不存在的词才写「没有找到相关文章」；清空后置顶一行与三篇教程都回来`
     },
     { narrow: true },
   )
