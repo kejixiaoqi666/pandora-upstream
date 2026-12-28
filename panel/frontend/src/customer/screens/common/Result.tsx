@@ -16,6 +16,13 @@ export interface ResultInfo {
   kept: ReactNode[]
   /** 退路一句（「想换回来随时可以…」） */
   changeable?: string
+  /** 这次办的是哪一份：「回到我的套餐」选中它；没有就照常落到第一份 */
+  subId?: string
+}
+
+/** 我的套餐的地址，带上要选中的那一份（`#/subs?c=<一份>`）；页头「‹ 返回」的落点也用它 */
+export function subsPath(subId?: string): string {
+  return subId ? `/subs?c=${encodeURIComponent(subId)}` : '/subs'
 }
 
 const CARD = 'rounded-2xl border border-border bg-card p-5'
@@ -38,7 +45,7 @@ export function ResultView({ info }: { info: ResultInfo }) {
         ))}
       </ul>
       {info.changeable && <p className="text-center text-label text-muted-foreground">{info.changeable}</p>}
-      <Btn href={href('/subs')} tone={info.next ? 'soft' : 'primary'} full id="btn-done">
+      <Btn href={href(subsPath(info.subId))} tone={info.next ? 'soft' : 'primary'} full id="btn-done">
         回到我的套餐
       </Btn>
     </div>

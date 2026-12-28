@@ -7,7 +7,7 @@ import type { CustomerScreenProps } from '../index'
 import { LoadError, Slot } from '../common/Blocks'
 import { useHoldings } from '../common/holdings'
 import { AddToApp } from '../common/ImportSheet'
-import { ResultView } from '../common/Result'
+import { ResultView, subsPath } from '../common/Result'
 import { UpdateHelpLink } from '../common/UpdateHelp'
 import { ChangePick } from './ChangePick'
 import { Detail } from './Detail'
@@ -176,7 +176,7 @@ function MySubs() {
 // 换新链接之后：新链接与「添加到 App」放在最上面
 // ---------------------------------------------------------------------------
 function Rotated({ id }: { id: string }) {
-  usePageHead('完成', '/subs')
+  usePageHead('完成', subsPath(id))
   const h = useHoldings()
   const { query } = useHashLocation()
   const sub = h.held.find((s) => s.id === id)
@@ -203,6 +203,7 @@ function Rotated({ id }: { id: string }) {
     <ResultView
       info={{
         title: '已换新链接',
+        subId: sub.id,
         next: (
           <>
             <AddToApp sub={sub} url={h.urlOf(sub.id)} naming={h.naming} title={`${h.naming.multi ? `用「${h.naming.sn(sub)}」的` : '你的每台'}设备都要重新添加一次`} />

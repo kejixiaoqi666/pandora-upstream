@@ -89,6 +89,9 @@ test('A：新购、另买一份、续费', async ({ browser, world }) => {
     // 两份：顶部切换条各一个，同一时间只显示选中的那份
     await expect(appArticles(page)).toHaveCount(2)
     await expect(page.getByRole('tablist', { name: '你的几份' }).getByRole('tab')).toHaveCount(2)
+    // 回来时选中的是这一单开的那份（第二份），不是排第一的那份
+    await expect(page.getByRole('tab', { name: /^妈妈的\s/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(card(page, std.name)).toBeHidden()
     await openCard(page, '妈妈的')
     await expect(card(page, std.name)).toBeHidden()
     await openCard(page, std.name)

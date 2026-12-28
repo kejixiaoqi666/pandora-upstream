@@ -10,7 +10,7 @@ import { usePlans } from '../common/catalog'
 import { useHoldings } from '../common/holdings'
 import { AddToApp } from '../common/ImportSheet'
 import { archivedRefundText, isPlanArchivedRefund, PAID_STATUSES, useOrder } from '../common/orders'
-import { ResultView, type ResultInfo } from '../common/Result'
+import { ResultView, subsPath, type ResultInfo } from '../common/Result'
 import { UpdateHelpLink } from '../common/UpdateHelp'
 import { doneLines, doneSub, readDone } from './result-copy'
 import { PAGE_CARD } from './Parts'
@@ -27,7 +27,6 @@ const SAMPLE: ResultInfo = { title: '续费好了', happened: ['你的套餐用�
  * 新买一份直接在这一页添加到 App；换套餐、买节点写「点一次更新」；其余只有结果和「回到我的套餐」。
  */
 export function Done({ orderId }: { orderId: string }) {
-  usePageHead('完成', '/subs')
   const { query } = useHashLocation()
   const [timedOut, setTimedOut] = useState(false)
   const order = useOrder(orderId, timedOut ? false : POLL_MS)
@@ -36,6 +35,9 @@ export function Done({ orderId }: { orderId: string }) {
   const balance = useBalance()
   const ctx = readDone(query)
   const paid = order.data !== undefined && PAID_STATUSES.has(order.data.status)
+  // 回我的套餐时选中这一单办的那一份（不在手上的就照常落到第一份）
+  const sub = paid ? doneSub(order.data!, ctx, h.held) : undefined
+  usePageHead('完成', subsPath(sub?.id))
 
   useEffect(() => {
     const timer = setTimeout(() => setTimedOut(true), POLL_LIMIT_MS)
@@ -100,7 +102,6 @@ export function Done({ orderId }: { orderId: string }) {
       </div>
     )
   }
-  const sub = doneSub(o, ctx, h.held)
   const plan = plans.data?.find((p) => p.id === sub?.plan_id)
   const lines = doneLines(ctx, o, sub, plan, h.held, h.naming, balance.data?.balance ?? null)
   const next =
@@ -112,5 +113,5 @@ export function Done({ orderId }: { orderId: string }) {
         <UpdateHelpLink />
       </>
     ) : undefined
-  return <ResultView info={{ title: lines.title, next, happened: lines.happened, kept: lines.kept, changeable: lines.changeable }} />
+  return <ResultView info={{ title: lines.title, next, happened: lines.happened, kept: lines.kept, changeable: lines.changeable, subId: sub?.id }} />
 }
