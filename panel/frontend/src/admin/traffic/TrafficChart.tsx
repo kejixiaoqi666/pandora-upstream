@@ -1,7 +1,8 @@
 import type { UseQueryResult } from '@tanstack/react-query'
-import { useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useMemo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
-import { formatBytes } from '../../core/format'
+import { formatBytes, localDate } from '../../core/format'
+import { useNow } from '../../core/useNow'
 import { QueryView, Skeleton } from '../../ui'
 import { chartView, rangeText, type TrafficPeriod } from './model'
 import { RangeDates } from './PeriodPicker'
@@ -15,6 +16,7 @@ export function TrafficChart({
   period,
   onPeriod,
   quiet = false,
+  compare,
   className,
 }: {
   query: UseQueryResult<NodeTraffic>
@@ -22,10 +24,13 @@ export function TrafficChart({
   onPeriod: (next: TrafficPeriod) => void
   /** 合计不用大字：页面上别处已经写了主数字 */
   quiet?: boolean
+  /** 日均后面：跟上一段比 */
+  compare?: ReactNode
   className?: string
 }) {
   const { data } = query
-  const view = useMemo(() => (data ? chartView(data) : null), [data])
+  const today = localDate(useNow())
+  const view = useMemo(() => (data ? chartView(data, today) : null), [data, today])
   const failed = query.isError && !data
 
   return (
@@ -46,6 +51,7 @@ export function TrafficChart({
               <>
                 <b className={cn('text-foreground', quiet ? 'text-body font-semibold' : 'text-figure')}>{formatBytes(data.total_bytes)}</b>
                 {view?.average != null && <span>日均 {view.average}</span>}
+                {compare}
                 <span className="ml-auto inline-flex flex-wrap gap-x-4 max-sm:ml-0">
                   <Legend className="bg-chart-1" label="下行" value={data.download_bytes} />
                   <Legend className="bg-chart-2" label="上行" value={data.upload_bytes} />
@@ -102,8 +108,8 @@ function Bars({ data, view }: { data: NodeTraffic; view: ReturnType<typeof chart
     <div className="flex flex-1 flex-col pt-4">
       <div className={PLOT}>
         {view.labels.map((label, i) => (
-          <div key={i} className="pointer-events-none absolute inset-x-0 flex -translate-y-1/2 items-center" style={{ top: `${i * 25}%` }}>
-            <span className="w-14 flex-none text-label text-muted-foreground tabular-nums">{empty && i < 4 ? '' : label}</span>
+          <div key={i} className="pointer-events-none absolute inset-x-0 flex -translate-y-1/2 items-center" style={{ top: `${(i / (view.labels.length - 1)) * 100}%` }}>
+            <span className="w-14 flex-none text-label text-muted-foreground tabular-nums">{empty && i < view.labels.length - 1 ? '' : label}</span>
             <span className="flex-1 border-t border-border" />
           </div>
         ))}
@@ -124,7 +130,7 @@ function Bars({ data, view }: { data: NodeTraffic; view: ReturnType<typeof chart
             onBlur={() => setHover(null)}
           >
             {bars.map((b, i) => (
-              <span key={b.at} className={cn('flex h-full min-w-0 flex-1 flex-col items-center justify-end', i === hover && 'bg-sunken')} aria-hidden="true">
+              <span key={b.at} className={cn('flex h-full min-w-0 flex-1 flex-col items-center justify-end', i === hover && 'bg-sunken', b.partial && '*:opacity-45')} aria-hidden="true">
                 <span className="w-[72%] max-w-12 flex-none rounded-t-[2px] bg-chart-2" style={{ height: `${b.upPct}%` }} />
                 <span className="w-[72%] max-w-12 flex-none bg-chart-1" style={{ height: `${b.downPct}%` }} />
               </span>

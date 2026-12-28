@@ -1,4 +1,4 @@
-import { formatBytes } from '../../core/format'
+import { formatBytes, formatPercent } from '../../core/format'
 import type { RouteQuery } from '../../core/router'
 import type { NodeTraffic } from './schemas'
 
@@ -67,16 +67,18 @@ export function bucketText(at: string, unit: NodeTraffic['unit']): string {
 }
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB']
-const NICE = [1, 2, 4, 6, 8, 10]
+/** 纵轴的顶（× 10^k 个单位）与等分数：等分后标签仍是短数 */
+const NICE = [[1, 4], [2, 4], [3, 3], [4, 4], [5, 5], [6, 3], [8, 4], [10, 5]] as const
 
-/** 纵轴：顶取 ≥ max 的整数刻度（1、2、4、6、8 × 10^k 个单位），四等分后标签仍是短数 */
+/** 纵轴：顶取 ≥ max 的整数刻度，labels 从顶到 0 等距 */
 export function byteAxis(max: number): { top: number; labels: string[] } {
   const i = max < 1 ? 0 : Math.min(UNITS.length - 1, Math.floor(Math.log2(max) / 10))
   const unit = 1024 ** i
   const value = Math.max(max / unit, 1)
   const mag = 10 ** Math.floor(Math.log10(value))
-  const top = NICE.find((n) => value <= n * mag)! * mag
-  return { top: top * unit, labels: [1, 0.75, 0.5, 0.25, 0].map((f) => (f === 0 ? '0' : `${Number((top * f).toFixed(2))} ${UNITS[i]}`)) }
+  const [nice, steps] = NICE.find(([n]) => value <= n * mag)!
+  const top = nice * mag
+  return { top: top * unit, labels: Array.from({ length: steps + 1 }, (_, k) => (k === steps ? '0' : `${Number(((top * (steps - k)) / steps).toFixed(2))} ${UNITS[i]}`)) }
 }
 
 export interface TrafficBar {
@@ -85,43 +87,86 @@ export interface TrafficBar {
   upPct: number
   label: string
   detail: string
+  /** 还没过完的这一小时、今天、本月 */
+  partial: boolean
 }
 
 export interface TrafficChartView {
   labels: string[]
   bars: TrafficBar[]
   axis: string[]
-  /** 按天看、不止一天时才有 */
+  /** 按天看、不止一天时才有；今天没过完，不算进去 */
   average: string | null
 }
 
-export function chartView(t: NodeTraffic): TrafficChartView {
+const PARTIAL_AXIS = { hour: null, day: '今天', month: '本月' } as const
+
+/** today 是浏览器的今天：只有自定义的时间段要靠它判断最后一格过完没有，别的由时间段本身决定 */
+export function chartView(t: NodeTraffic, today: string): TrafficChartView {
   const { top, labels } = byteAxis(Math.max(0, ...t.points.map((p) => Number(p.total_bytes))))
   const pct = (v: string) => (Number(v) / top) * 100
   const n = t.points.length
-  const text = (i: number) => bucketText(t.points[i]!.at, t.unit)
+  const open = n > 0 && (t.period === 'custom' ? t.to >= today : t.period !== 'last_month')
+  const text = (i: number) => (open && i === n - 1 && PARTIAL_AXIS[t.unit]) || bucketText(t.points[i]!.at, t.unit)
+  const days = open ? n - 1 : n
+  const counted = BigInt(t.total_bytes) - (open ? BigInt(t.points[n - 1]!.total_bytes) : 0n)
   return {
     labels,
     bars: t.points.map((p, i) => ({
       at: p.at,
       downPct: pct(p.download_bytes),
       upPct: pct(p.upload_bytes),
-      label: `${text(i)} · ${formatBytes(p.total_bytes)}`,
+      label: `${text(i)}${open && i === n - 1 ? '到现在' : ''} · ${formatBytes(p.total_bytes)}`,
       detail: `下行 ${formatBytes(p.download_bytes)}，上行 ${formatBytes(p.upload_bytes)}`,
+      partial: open && i === n - 1,
     })),
     axis: n === 0 ? [] : n < 3 ? [...new Set([text(0), text(n - 1)])] : [text(0), text(Math.floor((n - 1) / 2)), text(n - 1)],
-    average: t.unit === 'day' && n > 1 ? formatBytes(BigInt(t.total_bytes) / BigInt(n)) : null,
+    average: t.unit === 'day' && n > 1 ? formatBytes(counted / BigInt(days)) : null,
   }
 }
 
-/** 占比：一位小数，BigInt 算 */
-export function sharePct(part: bigint, whole: bigint): string {
-  return whole <= 0n ? '0.0%' : `${(Number((part * 1000n) / whole) / 10).toFixed(1)}%`
+const shiftDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+
+export interface Comparison {
+  label: string
+  /** 拿哪几天比哪几天，放在悬停里 */
+  hint: string
+  /** 这一段里拿来比的字节 */
+  current: bigint
+  against: TrafficPeriod & { from: string; to: string }
 }
 
-/** 排行里条形的宽度：按第一名比，有流量的至少 4% */
+/**
+ * 跟上一段比：本月比上月同期，7 天比上周同期，上月比再前一个月。今天没过完，两边都不算今天。
+ * 上一段没有完整记录、或上个月没有那么多天时不比（null）
+ */
+export function comparison(t: NodeTraffic): Comparison | null {
+  const ongoing = t.period === 'month' || t.period === '7d'
+  if (!ongoing && t.period !== 'last_month') return null
+  const end = ongoing ? shiftDays(t.to, -1) : t.to
+  if (end < t.from) return null
+  const lastMonthEnd = shiftDays(t.from, -1)
+  const lastMonth = `${lastMonthEnd.slice(0, 7)}-01`
+  const [from, to] =
+    t.period === '7d' ? [shiftDays(t.from, -7), shiftDays(end, -7)] : [lastMonth, t.period === 'month' ? `${lastMonth.slice(0, 8)}${end.slice(8)}` : lastMonthEnd]
+  if (t.since === null || t.since > from || (t.period === 'month' && to > lastMonthEnd)) return null
+  return {
+    label: { month: '较上月同期', '7d': '较上周同期', last_month: '较前一个月' }[t.period as 'month' | '7d' | 'last_month'],
+    hint: `${rangeText({ from: t.from, to: end, since: null })}，比 ${rangeText({ from, to, since: null })}`,
+    current: BigInt(t.total_bytes) - (ongoing ? BigInt(t.points.at(-1)?.total_bytes ?? 0) : 0n),
+    against: { period: 'custom', from, to },
+  }
+}
+
+/** 占比，写法照显示规范（取整，不到 1% 写「<1%」） */
+export function sharePct(part: bigint, whole: bigint): string {
+  return formatPercent(whole <= 0n ? null : Number(part) / Number(whole))
+}
+
+/** 排行里条形的宽度：按第一名比；不到 5% 的只够在名次前露出一截，不画 */
 export function barPct(part: bigint, max: bigint): number {
-  return max <= 0n || part <= 0n ? 0 : Number(Math.max(4, (Number(part) / Number(max)) * 100).toFixed(1))
+  const pct = max <= 0n ? 0 : (Number(part) / Number(max)) * 100
+  return pct < 5 ? 0 : Number(pct.toFixed(1))
 }
 
 /** 节点的本月、上月、累计：从「累计」那份按月的走势里取。还没建满两个月的，上月没有记录是 null */

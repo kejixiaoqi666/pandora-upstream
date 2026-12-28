@@ -17,6 +17,72 @@
   text-align: right;
 }
 
+/* 「流量」排行的框：表头 34 加 8 行 */
+.frame {
+  display: flex;
+  flex-direction: column;
+  height: 354px;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.scroll .headerRow {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+
+/* 滚动条常占的 10px（styles/base.css）往右伸到外框的留白里：展开前后数字不挪位，右边仍和上面的选择对齐 */
+@media (min-width: 1024px) {
+  .scroll {
+    margin-right: -10px;
+    scrollbar-gutter: stable;
+  }
+}
+
+/* 名次（放得下三位数） */
+.rankNo {
+  position: relative;
+  flex: none;
+  width: 24px;
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 列表末尾的「其余 N 个」，列宽同上面的行 */
+.restRow {
+  display: grid;
+  flex: none;
+  align-items: center;
+  gap: var(--space-12);
+  height: 40px;
+  padding: 0 var(--space-16);
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+  grid-template-columns: minmax(0, 1fr) 76px 52px;
+  transition: background-color 0.15s ease;
+}
+
+.restRow:hover {
+  background: var(--surface-2);
+}
+
+.restRow:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 /* 列表容器，无默认列表样式 */
 .rankList {
   flex: 1;
@@ -30,7 +96,7 @@
   padding: 0;
 }
 
-/* 行容器（样稿 .ln.rk-g：40 高、13.5px、下边线、最后一行无下边线、悬停 --surface-2） */
+/* 行容器（样稿 .ln.rk-g：40 高、13.5px、悬停 --surface-2） */
 .rowLink {
   display: grid;
   align-items: center;
@@ -40,7 +106,6 @@
   font-size: var(--fs-body);
   color: var(--text);
   text-decoration: none;
-  border-bottom: 1px solid var(--border);
   cursor: pointer;
   grid-template-columns: minmax(0, 1fr) 76px 52px;
   transition: background-color 0.15s ease;
@@ -48,10 +113,6 @@
 
 .rowLink:hover {
   background: var(--surface-2);
-}
-
-.rankItem:last-child .rowLink {
-  border-bottom: 0;
 }
 
 /* 没有去处的行（已删除的节点、网站） */
@@ -111,7 +172,8 @@ div.rowLink:hover {
 /* 窄屏 ≤639px：网格列 minmax(0, 1fr) 68px 46px，左右内边距 14px */
 @media (max-width: 639px) {
   .headerRow,
-  .rowLink {
+  .rowLink,
+  .restRow {
     grid-template-columns: minmax(0, 1fr) 68px 46px;
     padding: 0 var(--space-12);
   }

@@ -1,13 +1,17 @@
-import { useState } from 'react'
+import { ArrowDown01Icon } from '@hugeicons-pro/core-stroke-rounded'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { useState, type ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 import { formatBytes, formatCount, formatRegion } from '../../../core/format'
 import { href, type RouteQuery } from '../../../core/router'
 import { Flag, Segmented, Tag } from '../../../ui'
-import { barPct, periodToQuery, regionTraffic, sharePct, sinceNote } from '../../traffic/model'
+import { barPct, comparison, periodToQuery, regionTraffic, sharePct, sinceNote } from '../../traffic/model'
 import { PeriodPicker, useTrafficPeriod } from '../../traffic/PeriodPicker'
 import { useNodeTraffic, useSiteTraffic, useUserTraffic } from '../../traffic/queries'
+import type { NodeTraffic } from '../../traffic/schemas'
 import { TrafficChart } from '../../traffic/TrafficChart'
 import { ArrowLink, CardEmpty, CardError, Panel, PanelSkeleton } from './parts'
-import type { Target } from './logic'
+import { formatPercent, percentChange, type Target } from './logic'
 import css from './Rank.module.css'
 
 type Who = 'nodes' | 'regions' | 'users' | 'sites'
@@ -45,6 +49,7 @@ export function Traffic() {
   const [period, setPeriod] = useTrafficPeriod()
   const [who, setWho] = useState<Who>('nodes')
   const nodes = useNodeTraffic(period)
+  const compare = useComparison(nodes.isPlaceholderData ? undefined : nodes.data)
   const users = useUserTraffic(period, who === 'users')
   const sites = useSiteTraffic(period, who === 'sites')
   const q = { nodes, regions: nodes, users, sites }[who]
@@ -80,6 +85,14 @@ export function Traffic() {
   const since = q.data && !q.isPlaceholderData ? sinceNote(q.data) : null
   const notes = [since, who === 'sites' && sites.data?.enabled === false && sites.data.since !== null && '访问留证已关闭，不再更新'].filter(Boolean)
 
+  const head = (
+    <div className={css.headerRow}>
+      <span>{text.name}</span>
+      <span className={css.alignRight}>{text.value}</span>
+      <span className={css.alignRight}>{text.share}</span>
+    </div>
+  )
+
   return (
     <Panel
       id="dash-traffic"
@@ -93,28 +106,32 @@ export function Traffic() {
       }
     >
       <div className="grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <TrafficChart query={nodes} period={period} onPeriod={setPeriod} className="px-(--dash-pad) py-(--space-16)" />
+        <TrafficChart query={nodes} period={period} onPeriod={setPeriod} compare={compare} className="px-(--dash-pad) py-(--space-16)" />
         <div className="flex min-w-0 flex-col border-border max-lg:border-t lg:border-l">
-          <div className="flex min-h-11 items-center gap-3 px-(--dash-pad) pt-2 text-label text-muted-foreground tabular-nums">
+          <div className="flex min-h-11 items-center gap-3 px-(--dash-pad) pt-2 pb-1 text-label text-muted-foreground tabular-nums">
             {/* 数量在左、分段选择靠右（xiaobai 12-25）：选择钉在右端，数量的字数变了它也不挪 */}
             <span className="min-w-0 truncate">{rows !== null && rows.length > 0 && count}</span>
             <span className="ml-auto flex-none">
               <Segmented size="sm" label="排行对象" options={WHO_OPTIONS} value={who} onChange={setWho} />
             </span>
           </div>
-          <div className={css.headerRow}>
-            <span>{text.name}</span>
-            <span className={css.alignRight}>{text.value}</span>
-            <span className={css.alignRight}>{text.share}</span>
-          </div>
-          {/* 固定 8 行高、在里面滚：换时间段、换排行对象时，下面的卡片不挪位 */}
-          <div className="h-80 overflow-y-auto">
+          {/* 固定表头加 8 行高：换时间段、换排行对象、展开全部时，下面的卡片不挪位 */}
+          <div className={css.frame}>
+            {rows === null || rows.length === 0 ? head : null}
             {q.isError && !q.data ? (
               <CardError what={who === 'sites' ? '网站排行' : '流量排行'} error={q.error} onRetry={() => void q.refetch()} />
             ) : rows === null ? (
               <PanelSkeleton rows={8} height={20} />
             ) : rows.length > 0 ? (
-              <Rank rows={rows} total={total} />
+              <Rank
+                key={who}
+                rows={rows}
+                total={total}
+                head={head}
+                restText={(n) => ({ nodes: `其余 ${n} 个节点`, regions: `其余 ${n} 个地区`, users: `第 ${TOP + 1}–${TOP + n} 名`, sites: `其余 ${n} 个网站` })[who]}
+                // 网站是人次，同一个人会去好几个网站，加起来没有意义
+                sumRest={who !== 'sites'}
+              />
             ) : sites.data && who === 'sites' && (!sites.data.enabled || sites.data.since === null) ? (
               <SitesEmpty enabled={sites.data.enabled} />
             ) : (
@@ -124,6 +141,20 @@ export function Traffic() {
         </div>
       </div>
     </Panel>
+  )
+}
+
+/** 「较上月同期 +12.3%」：另取上一段的合计来比；基数太小时不写（与「趋势」同口径） */
+function useComparison(data: NodeTraffic | undefined): ReactNode {
+  const c = data ? comparison(data) : null
+  const before = useNodeTraffic(c?.against ?? { period: 'month' }, undefined, c !== null)
+  if (c === null || !before.data || before.isPlaceholderData) return null
+  const [current, previous] = [Number(c.current), Number(before.data.total_bytes)]
+  const change = current > previous * 10 ? null : percentChange(current, previous)
+  return change === null ? null : (
+    <span title={c.hint}>
+      {c.label} <span className="text-foreground">{formatPercent(change)}</span>
+    </span>
   )
 }
 
@@ -142,31 +173,61 @@ function SitesEmpty({ enabled }: { enabled: boolean }) {
   )
 }
 
-/** rows 已从大到小 */
-function Rank({ rows, total }: { rows: Row[]; total: bigint }) {
-  const max = rows.reduce((m, r) => (r.value > m ? r.value : m), 0n)
+/** 收起时列几名；总数只多出一名时直接列全，不为一行再点一次 */
+const TOP = 7
+
+/**
+ * rows 已从大到小。缺省只列前几名，其余合成一行，点开在框里滚着看全部（照 Shadcn UI Kit 的 Chart 38）。
+ * 表头跟着列表一起滚：有没有滚动条，表头和数字都对得齐
+ */
+function Rank({ rows, total, head, restText, sumRest }: { rows: Row[]; total: bigint; head: ReactNode; restText: (n: number) => string; sumRest: boolean }) {
+  const [open, setOpen] = useState(false)
+  const max = rows[0]?.value ?? 0n
+  const folds = rows.length > TOP + 1
+  const rest = rows.slice(TOP)
+  const restBytes = rest.reduce((sum, r) => sum + r.value, 0n)
   return (
-    <ol className={css.rankList}>
-      {rows.map((row) => {
-        const cells = (
-          <>
-            <span className={css.barNameCell}>
-              <i className={css.bar} style={{ width: `${barPct(row.value, max)}%` }} />
-              {row.region && <Flag code={row.region.code} className="relative mr-2 flex-none" />}
-              <span className={css.nameText}>{row.name}</span>
-              {row.region && <span className="relative ml-2 flex-none text-label text-muted-foreground tabular-nums">{row.region.nodes} 个节点</span>}
-              {row.deleted && <Tag className="relative ml-2">已删除</Tag>}
-            </span>
-            <span className={css.metricVal}>{row.text}</span>
-            <span className={css.percentVal}>{sharePct(row.value, total)}</span>
-          </>
-        )
-        return (
-          <li key={row.key} className={css.rankItem}>
-            {row.path === null ? <div className={css.rowLink}>{cells}</div> : <a href={href(row.path, row.query)} className={css.rowLink}>{cells}</a>}
-          </li>
-        )
-      })}
-    </ol>
+    <>
+      <div className={css.scroll}>
+        {head}
+        <ol className={css.rankList}>
+          {(folds && !open ? rows.slice(0, TOP) : rows).map((row, i) => {
+            const cells = (
+              <>
+                <span className={css.barNameCell}>
+                  <i className={css.bar} style={{ width: `${barPct(row.value, max)}%` }} />
+                  <span className={css.rankNo}>{i + 1}</span>
+                  {row.region && <Flag code={row.region.code} className="relative mr-2 flex-none" />}
+                  <span className={css.nameText}>{row.name}</span>
+                  {row.region && <span className="relative ml-2 flex-none text-label text-muted-foreground tabular-nums">{row.region.nodes} 个节点</span>}
+                  {row.deleted && <Tag className="relative ml-2">已删除</Tag>}
+                </span>
+                <span className={css.metricVal}>{row.text}</span>
+                <span className={css.percentVal}>{sharePct(row.value, total)}</span>
+              </>
+            )
+            return (
+              <li key={row.key} className={css.rankItem}>
+                {row.path === null ? <div className={css.rowLink}>{cells}</div> : <a href={href(row.path, row.query)} className={css.rowLink}>{cells}</a>}
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+      {folds && (
+        <button type="button" className={css.restRow} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="inline-flex items-center gap-1">
+            {open ? `收起，只看前 ${TOP} 名` : restText(rest.length)}
+            <HugeiconsIcon icon={ArrowDown01Icon} size={14} strokeWidth={1.8} aria-hidden="true" className={cn('transition-transform duration-(--motion-dur-fast)', open && 'rotate-180')} />
+          </span>
+          {!open && sumRest && (
+            <>
+              <span className={css.metricVal}>{formatBytes(String(restBytes))}</span>
+              <span className={css.percentVal}>{sharePct(restBytes, total)}</span>
+            </>
+          )}
+        </button>
+      )}
+    </>
   )
 }
