@@ -13,7 +13,7 @@ require (
 	github.com/sagernet/sing v0.8.14
 	github.com/sagernet/sing-quic v0.6.1
 	github.com/xtls/xray-core v1.260327.0
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 )
 
 require (
