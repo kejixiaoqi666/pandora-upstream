@@ -170,7 +170,7 @@ setup() { # [场景 json]
 PASS='pa"ss\word 1'
 run() { # <期望退出码> <用例名> <参数…>
   local want=$1 name=$2 rc=0; shift 2
-  FAKE_DIR="$W/run" PATH="$W/bin:$PATH" PROD_ADMIN_EMAIL=admin@example.test PROD_ADMIN_PASSWORD="$PASS" \
+  FAKE_DIR="$W/run" PATH="$W/bin:$PATH" PROD_ADMIN_EMAIL=admin@example.test PROD_ADMIN_PASSWORD="$PASS" PROD_TEST_ACCOUNT_EMAIL="${TESTER-}" \
     bash "$AO" "$@" >"$W/run/out" 2>&1 || rc=$?
   if [ "$rc" != "$want" ]; then
     echo "FAIL $name：退出码 $rc，期望 $want"; sed 's/^/    /' "$W/run/out"; FAILED=1; return 1
@@ -234,6 +234,22 @@ done
 check "a 出计划不写" no_writes
 check "a 用完登出" logins_balanced
 check "a 计划给 prod-guard 的四个字段都在" jq -e '[.steps[] | .method, .path, .class, .summary | strings] | length == 72' "$PD/$A.json"
+# 发布开关名单：只有往 release.* 里加配好的测试账号直接做
+setup
+steps_file "$W/t.json" \
+  "$(step 加测试账号 POST /switches/release.billing.node_shop/accounts '{"email": "  QA.Tester@example.test"}')" \
+  "$(step 加别人 POST /switches/release.billing.node_shop/accounts '{"email": "someone@example.org"}')" \
+  "$(step 测试账号进降级开关 POST /switches/billing.checkout/accounts '{"email": "qa.tester@example.test"}')" \
+  "$(step 测试账号带别的字段 POST /switches/release.billing.node_shop/accounts '{"email": "qa.tester@example.test", "enabled": true}')" \
+  "$(step 测试账号邮箱不是字符串 POST /switches/release.billing.node_shop/accounts '{"email": ["qa.tester@example.test"]}')" \
+  "$(step 开全站发布开关 POST /switches/release.billing.node_shop '{"enabled": true}')"
+TESTER='QA.Tester@Example.test  ' run 0 "a 名单：配了测试账号" plan "$W/t.json"
+T="$(plan_id)"
+check "a 名单：只有往 release.* 加测试账号直接做" jq -e '[.steps[].class] == ["free", "confirm", "confirm", "confirm", "confirm", "confirm"]' "$PD/$T.json"
+setup
+run 0 "a 名单：没配测试账号" plan "$W/t.json"
+T="$(plan_id)"
+check "a 名单：没配测试账号时都要本人点" jq -e '[.steps[].class] | all(. == "confirm")' "$PD/$T.json"
 setup
 steps_file "$W/a2.json" \
   "$(step 券 POST /coupons '{"code": "X", "type": "percent", "value": 20}' /coupons)" \

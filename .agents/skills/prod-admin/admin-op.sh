@@ -138,6 +138,8 @@ route_in() {
 }
 
 ME=''
+# 发布开关名单里可以直接加的测试账号（运维项目的环境变量，不进仓库）；没配就是空，那条白名单永远不成立
+TESTER="$(jq -rn 'env.PROD_TEST_ACCOUNT_EMAIL // "" | ascii_downcase | gsub("^\\s+|\\s+$"; "")')"
 whoami_admin() {
   api GET /me
   [ "$HTTP_CODE" = 200 ] || die "读不到登录的管理员（HTTP $HTTP_CODE）"
@@ -182,7 +184,7 @@ classify() {
   put read "$(jq -c .read <<<"$s")" >/dev/null
   jq -c . >"$TMPD/current" 2>/dev/null <<<"$RAW" || echo null >"$TMPD/current"
   userjq '$b[0] as $body | $r[0] as $read | $c[0] as $current | ('"$when"')' 'null' -n \
-    --slurpfile b "$TMPD/body" --slurpfile r "$TMPD/read" --slurpfile c "$TMPD/current" --arg path "$p" --arg self "$ME" || JQV=false
+    --slurpfile b "$TMPD/body" --slurpfile r "$TMPD/read" --slurpfile c "$TMPD/current" --arg path "$p" --arg self "$ME" --arg tester "$TESTER" || JQV=false
   if [ "$JQV" = true ]; then CLS=free; else CLS=confirm WHY="不满足白名单的条件（$WHY）"; fi
 }
 

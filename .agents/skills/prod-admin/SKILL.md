@@ -5,7 +5,7 @@ description: pandora 生产后台里「管理员点的事」由运维线程替 x
 
 # 生产后台操作（admin-op.sh）
 
-xiaobai 12-24 授权（营收协调线程 T-01a2a387-0e7e-713a-9ed7-2eb1b3714965）：要他在后台点的事，运维线程用这个入口替他做，方法留在仓库里复用。它是通用执行器：一种操作不写一个动词，请求体由线程自己照前端拼。配方（8 种常见操作的可照抄步骤文件）在同目录 `recipes.md`。
+xiaobai 12-24 授权（营收协调线程 T-01a2a387-0e7e-713a-9ed7-2eb1b3714965）：要他在后台点的事，运维线程用这个入口替他做，方法留在仓库里复用。它是通用执行器：一种操作不写一个动词，请求体由线程自己照前端拼。配方（9 种常见操作的可照抄步骤文件）在同目录 `recipes.md`。
 
 ## 什么时候用、不用
 
@@ -41,8 +41,8 @@ bash .agents/skills/prod-admin/admin-op.sh show <计划号>                  # �
 
 分类表是同目录 `routes.json`（方法 + 路由模板，拿不准的归更严的一类），守卫是 `panel/internal/app/admin_op_routes_test.go`（每条模板在后台引擎上真有；带参数的白名单模板不被更具体的路由盖住）。
 
-- **直接做（free）**：只有表里的白名单，且请求体满足它的条件。现在是：`PUT /plans/order`（整表排序）；`PUT /plans/:id/sales` 且只改「标为推荐」（另外四项照现状原样带上、读现状是 GET 这个套餐；这条路由还管新购、续费、升级与可见范围，所以改了它们就要本人点）；`POST /settings/subscription` 只含 `info_nodes`、`protocol_prefix`（改写地址、DNS、拉取限频、导入防护改错了所有人的订阅都受影响）；`POST /settings/signup` 只含邮箱后缀白名单的两个字段；`POST /switches/:code` 拨降级开关，请求体只含 `enabled`、`reason`，且开关是 `behavior.tracking`、`notify.defense_telegram`、`node.geosite_fetch`（开关两个方向），或 `security.ip_intel_fetch` 的打开（关掉是撤一层防护，要本人点）；`POST /mail/templates/test`、`POST /settings/mail/test` 且收件人是登录的管理员自己（发给别人就是单发邮件）。
-- **等本人点（confirm）**：白名单之外的写操作都是：价格、券、支付、佣金这些钱的规则，群发与单发邮件（含试发给别的信箱），动用户的钱、时长、状态，任何 DELETE；降级开关里管注册、下单、礼品卡兑换、邮件、后台只读、`release.*`（售卖入口、内鬼组与观察组、旧版订阅地址）的，`security.access_evidence`、`security.device_probe`（打开就开始收客户的访问与设备数据），以及关掉防护类开关、改开关的账号名单。
+- **直接做（free）**：只有表里的白名单，且请求体满足它的条件。现在是：`PUT /plans/order`（整表排序）；`PUT /plans/:id/sales` 且只改「标为推荐」（另外四项照现状原样带上、读现状是 GET 这个套餐；这条路由还管新购、续费、升级与可见范围，所以改了它们就要本人点）；`POST /settings/subscription` 只含 `info_nodes`、`protocol_prefix`（改写地址、DNS、拉取限频、导入防护改错了所有人的订阅都受影响）；`POST /settings/signup` 只含邮箱后缀白名单的两个字段；`POST /switches/:code` 拨降级开关，请求体只含 `enabled`、`reason`，且开关是 `behavior.tracking`、`notify.defense_telegram`、`node.geosite_fetch`（开关两个方向），或 `security.ip_intel_fetch` 的打开（关掉是撤一层防护，要本人点）；`POST /switches/:code/accounts` 往 `release.*` 的名单里加测试账号，请求体只含 `email`，且它等于运维项目的环境变量 `PROD_TEST_ACCOUNT_EMAIL`（没配就不成立；配方 9）；`POST /mail/templates/test`、`POST /settings/mail/test` 且收件人是登录的管理员自己（发给别人就是单发邮件）。
+- **等本人点（confirm）**：白名单之外的写操作都是：价格、券、支付、佣金这些钱的规则，群发与单发邮件（含试发给别的信箱），动用户的钱、时长、状态，任何 DELETE；降级开关里管注册、下单、礼品卡兑换、邮件、后台只读、`release.*`（售卖入口、内鬼组与观察组、旧版订阅地址）的，`security.access_evidence`、`security.device_probe`（打开就开始收客户的访问与设备数据），以及关掉防护类开关、改开关的账号名单（往 `release.*` 里加测试账号除外，移出一律要本人点）。
 - **一律拒绝（refuse）**：请求体里任何一层有非空的密钥类字段（键名合 `routes.json` 的 `secret_field`：口令、secret、token、key、私钥、凭据、cookie），改管理员账号、口令、两步验证、登录会话和签发密钥的路由（`/auth/*`、`/me/*`、重置口令与两步验证、改登录邮箱、节点接入令牌、REALITY 密钥、DoH 密钥），以及响应里是明文卡密、口令的（生成礼品卡码、礼品卡批次的一次性导出、批量生成账号的结果，`get` 也不读）。这些只能 xiaobai 自己在后台做；有一步是这类，整份计划出不了计划号（退出码 5），手写的计划文件带着这类步骤 `apply` 也拒绝。`get` 读到的不是 JSON（CSV 之类）只报字节数、不打印。
 
 读现状只能用 GET，或只读的 POST（`/users/bulk/preview`、`/mail/templates/preview`）。白名单要加一条：改 `routes.json`（写明为什么不动钱、改错了影响谁），跑契约用例与守卫，走 reviewing-changes skill 的合入前审查。`replay_safe` 只放挂了幂等中间件的路由，守卫 `admin_op_replay_pg_test.go` 逐条核对它不带幂等键就被拒。

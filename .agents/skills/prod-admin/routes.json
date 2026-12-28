@@ -1,5 +1,5 @@
 {
-  "_": "admin-op.sh 的分类表：路由模板照后台引擎的写法（gin，:参数、*通配），不带 /v1。没列在 free 里的写操作都是 confirm。when 是 jq 表达式，为真才算 free，可用 $body（请求体）、$path（具体路径）、$read（读现状的请求 {method, path, body}）、$current（读现状的原始响应）、$self（登录的管理员自己的邮箱，小写）。replay_safe 是挂了幂等中间件的写路由：发出后断线、现状又看不出生效没有时，只有它们用同一个幂等键再发，别的停下交人。守卫：panel/internal/app/admin_op_routes_test.go 核对每条模板在后台引擎上真有、带参数的 free 模板没有被更具体的路由盖住；admin_op_replay_pg_test.go 核对 replay_safe 的每条不带 Idempotency-Key 就被拒。",
+  "_": "admin-op.sh 的分类表：路由模板照后台引擎的写法（gin，:参数、*通配），不带 /v1。没列在 free 里的写操作都是 confirm。when 是 jq 表达式，为真才算 free，可用 $body（请求体）、$path（具体路径）、$read（读现状的请求 {method, path, body}）、$current（读现状的原始响应）、$self（登录的管理员自己的邮箱，小写）、$tester（环境变量 PROD_TEST_ACCOUNT_EMAIL，小写去空格，没配是空串）。replay_safe 是挂了幂等中间件的写路由：发出后断线、现状又看不出生效没有时，只有它们用同一个幂等键再发，别的停下交人。守卫：panel/internal/app/admin_op_routes_test.go 核对每条模板在后台引擎上真有、带参数的 free 模板没有被更具体的路由盖住；admin_op_replay_pg_test.go 核对 replay_safe 的每条不带 Idempotency-Key 就被拒。",
   "secret_field": "(^|_)(password|passwd|secret|token|key|apikey|private_key|credentials?|cookie)$",
   "free": [
     {
@@ -29,8 +29,14 @@
     {
       "method": "POST",
       "route": "/switches/:code",
-      "why": "降级开关：开关一次、随时能拨回，只看表里这几个。behavior.tracking（站内行为记录）、notify.defense_telegram（防御告警发不发群）、node.geosite_fetch（下载域名表）开关两个方向都直接做；security.ip_intel_fetch（下载 IP 情报）只有打开直接做，关掉等于撤一层防护要本人点；security.access_evidence、security.device_probe 打开是开始收客户的访问与设备数据，迁移有意种成关，两个方向都要本人点。behavior.tracking 也收客户行踪，xiaobai 12-25 点名要它直接做（T-01a2a88e-c024-7697-8538-78c3a5cdbfb0）。注册、下单、礼品卡兑换、邮件、只读模式、release.*（售卖入口、内鬼组观察组、旧版订阅地址）都动钱、动客户或动防护，要本人点；名单（/switches/:code/accounts）不在这条里",
+      "why": "降级开关：开关一次、随时能拨回，只看表里这几个。behavior.tracking（站内行为记录）、notify.defense_telegram（防御告警发不发群）、node.geosite_fetch（下载域名表）开关两个方向都直接做；security.ip_intel_fetch（下载 IP 情报）只有打开直接做，关掉等于撤一层防护要本人点；security.access_evidence、security.device_probe 打开是开始收客户的访问与设备数据，迁移有意种成关，两个方向都要本人点。behavior.tracking 也收客户行踪，xiaobai 12-25 点名要它直接做（T-01a2a88e-c024-7697-8538-78c3a5cdbfb0）。注册、下单、礼品卡兑换、邮件、只读模式、release.*（售卖入口、内鬼组观察组、旧版订阅地址）都动钱、动客户或动防护，要本人点；名单（/switches/:code/accounts）见下一条",
       "when": "($path | split(\"/\") | .[2]) as $code | (($body | type) == \"object\") and ((($body | keys) - [\"enabled\", \"reason\"]) | length) == 0 and (($body.enabled | type) == \"boolean\") and (($code | IN(\"behavior.tracking\", \"notify.defense_telegram\", \"node.geosite_fetch\")) or ($code == \"security.ip_intel_fetch\" and $body.enabled == true))"
+    },
+    {
+      "method": "POST",
+      "route": "/switches/:code/accounts",
+      "why": "往发布开关（release.*）的名单里加运维项目配好的测试账号（PROD_TEST_ACCOUNT_EMAIL）才算：全站关着时名单只对名单里的人开，加的是自己人的测试账号就只影响这一个账号，用来上线后在生产上先自己试。加别的账号、往降级开关加、移出名单（DELETE）都要本人点；没配这个环境变量时这条永远不成立",
+      "when": "($path | split(\"/\") | .[2]) as $code | ($code | startswith(\"release.\")) and (($body | type) == \"object\") and (($body | keys) == [\"email\"]) and (($body.email | type) == \"string\") and $tester != \"\" and (($body.email | ascii_downcase | gsub(\"^\\\\s+|\\\\s+$\"; \"\")) == $tester)"
     },
     {
       "method": "POST",
