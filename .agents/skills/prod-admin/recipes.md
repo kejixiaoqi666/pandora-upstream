@@ -230,6 +230,7 @@ jq --arg f "$F" --arg code <渠道代码> --arg reason '<来由>' '(.providers[]
 
 ```bash
 exit 1  # 示例，勿执行：替换 <…> 后单独跑
+[ -n "${PROD_TEST_ACCOUNT_EMAIL:-}" ] || { echo 未配置; exit 0; }   # 只说配没配，不打印值；未配置就照此回报后停下
 jq -n --arg e "$PROD_TEST_ACCOUNT_EMAIL" --arg code '<开关代码>' --arg reason '<开发线程链接> 的 <功能>第 N 步已在 <版本> 上线、全站仍关，照 verify「大功能拆步」第 3 条给测试账号开' '
 ($e | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $l | {reason: $reason, steps: [{
   title: "测试账号进 \($code) 的名单", summary: "\($code) 名单加测试账号（全站仍关，只这一个账号能用）",
@@ -241,4 +242,11 @@ jq -n --arg e "$PROD_TEST_ACCOUNT_EMAIL" --arg code '<开关代码>' --arg reaso
   undo: "后台「安全 → 开关」把它从名单移出（DELETE，要本人点）；开关删掉时名单一起没了"}]}' > .amp/in/orb-backup/admin-op/steps/tester-<开关代码>.json
 ```
 
-`plan` 显示这一步是 free 再 `apply`；`show <计划号>` 的「改后」里有 user_id，照它回报（邮箱已打码）。`plan` 退 9 时 `get /switches` 看一眼：名单里已经有这个账号且 `active`，算已做完，照样回报 user_id；账号停用了（`active` 为假，面板不对它开）就回报出来，不换账号。
+`plan` 显示这一步是 free 再 `apply`；`show <计划号>` 的「改后」里有 user_id，照它回报（邮箱已打码）。没做成时照下面回报，不换账号、不再 `get`（`plan` 退 9 时打印的「现在」已经有 enabled、account_scoped 与 me）：
+
+- 退 9，`me` 里是 active 的：算已做完，照样回报 user_id。
+- 退 9，`me` 里是停用的：回报「测试账号已停用」（面板不对它开）。
+- 退 9，「现在」是空的：回报「开关代码不对」。
+- 退 9，`account_scoped` 为假：回报「这个开关不收名单」。
+- 退 9，`enabled` 为真：回报「已全站打开」，原线程改走普通的上线验收。
+- `apply` 回 422：回报「测试账号不存在或已停用」，原线程请 xiaobai 改 `PROD_TEST_ACCOUNT_EMAIL`。
