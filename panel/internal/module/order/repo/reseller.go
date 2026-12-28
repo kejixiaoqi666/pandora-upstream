@@ -6,6 +6,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
+
+	"github.com/aegispanel/aegis/internal/module/order/model"
 )
 
 // LockResellerOpens 在当前事务里拿本人的分销开通咨询锁：同一个分销商的批量开通排队，每日上限才数得准。
@@ -130,5 +132,14 @@ func (r *Repo) ResellerTotals(ctx context.Context, userIDs []uuid.UUID, since ti
 		return out, nil
 	}
 	err := r.d.Conn(ctx).Raw(resellerTotalsSQL, since, since, since, userIDs, since, userIDs).Scan(&out).Error
+	return out, mapErr(err)
+}
+
+// ShopOrders 是 owner 名下最近的分站单（channel = shop，新的在前，最多 limit 张）。走 orders_user_idx。
+func (r *Repo) ShopOrders(ctx context.Context, owner uuid.UUID, limit int) ([]model.Order, error) {
+	var out []model.Order
+	err := r.d.Conn(ctx).Raw(
+		`SELECT * FROM orders WHERE user_id = ? AND channel = 'shop' ORDER BY created_at DESC, id DESC LIMIT ?`, owner, limit,
+	).Scan(&out).Error
 	return out, mapErr(err)
 }

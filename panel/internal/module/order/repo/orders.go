@@ -20,6 +20,11 @@ func (r *Repo) CreateOrder(ctx context.Context, o *model.Order) error {
 	); err != nil {
 		return err
 	}
+	if o.ShopCost != nil {
+		if err := checkMoney(*o.ShopCost); err != nil {
+			return err
+		}
+	}
 	if err := r.d.Conn(ctx).Create(o).Error; err != nil {
 		return mapErr(err)
 	}
@@ -51,11 +56,11 @@ func (r *Repo) PendingOrdersForUser(ctx context.Context, userID uuid.UUID) ([]mo
 	return rows, nil
 }
 
-// OrderForUser 按 id 与用户读订单（可加行锁）；不存在或不属于该用户返回 false。
+// OrderForUser 按 id 与用户读订单（可加行锁）；不存在或不属于该用户返回 false。分站单（客户在分销商分站上下的、记在他名下）不算他自己的单。
 func (r *Repo) OrderForUser(ctx context.Context, id, userID uuid.UUID, lock Lock) (model.Order, bool, error) {
 	var o model.Order
 	err := r.d.Conn(ctx).Raw(
-		"SELECT * FROM orders WHERE id = ? AND user_id = ?"+lock.suffix(),
+		"SELECT * FROM orders WHERE id = ? AND user_id = ? AND channel <> 'shop'"+lock.suffix(),
 		id, userID,
 	).Scan(&o).Error
 	if err != nil {
@@ -104,7 +109,7 @@ func (r *Repo) PendingNewOrderForPlan(ctx context.Context, userID, planID uuid.U
 	var o model.Order
 	err := r.d.Conn(ctx).Raw(`
 SELECT * FROM orders
- WHERE kind = 'new' AND status = 'pending_payment' AND user_id = ?
+ WHERE kind = 'new' AND status = 'pending_payment' AND user_id = ? AND channel <> 'shop'
    AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = orders.id AND oi.plan_id = ?)
  ORDER BY created_at DESC
  LIMIT 1`, userID, planID).Scan(&o).Error
@@ -194,7 +199,7 @@ func (r *Repo) HasPaidOrder(ctx context.Context, userID uuid.UUID) (bool, error)
 	var ok bool
 	err := r.d.Conn(ctx).Raw(`
 SELECT EXISTS (SELECT 1 FROM orders
- WHERE user_id = ?
+ WHERE user_id = ? AND channel <> 'shop'
    AND status IN ('paid', 'fulfilled')
    AND payable_amount > 0)`, userID).Scan(&ok).Error
 	if err != nil {

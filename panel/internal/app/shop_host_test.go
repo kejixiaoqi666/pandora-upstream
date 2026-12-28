@@ -28,6 +28,10 @@ func TestShopGateway(t *testing.T) {
 		status                     int
 	}{
 		{"GET", "/redeem", name, name, 204}, {"GET", "/import", name, name, 204}, {"POST", "/v1/redeem/preview", name, name, 204}, {"POST", "/v1/redeem", name, name, 204},
+		{"GET", "/shop", name, name, 204}, {"GET", "/v1/shop", name, name, 204}, {"GET", "/v1/shop/pay-methods", name, name, 204},
+		{"POST", "/v1/shop/orders", name, name, 204}, {"POST", "/v1/shop/orders/0d9f3c1e-7a2b-4c5d-8e6f-1a2b3c4d5e6f/pay", name, name, 204},
+		{"POST", "/v1/shop/orders/not-a-uuid", name, name, 404}, {"POST", "/v1/shop/orders/0d9f3c1e-7a2b-4c5d-8e6f-1a2b3c4d5e6f/cancel", name, name, 404},
+		{"GET", "/v1/shop/orders/0d9f3c1e-7a2b-4c5d-8e6f-1a2b3c4d5e6f", name, name, 404},
 		{"GET", "/v1/me", name, name, 404}, {"POST", "/v1/redeem/holder", name, name, 404}, {"GET", "/redeem", "other.example.test", name, 404}, {"GET", "/redeem", "off.example.test", "off.example.test", 404},
 	} {
 		if tc.status == 204 || tc.path != "/redeem" {

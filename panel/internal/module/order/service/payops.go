@@ -22,6 +22,14 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (paymentsvc.IntentResult
 	if err != nil {
 		return paymentsvc.IntentResult{}, err
 	}
+	return s.pay(ctx, in, func(ctx context.Context, lock repo.Lock) (model.Order, bool, error) {
+		return s.repo.OrderForUser(ctx, in.OrderID, userID, lock)
+	}, false)
+}
+
+// pay 是发起支付的公共部分：load 按调用方的归属口径读订单（用户端读本人的、分站读分销商名下的分站单）；
+// trustedReturn 为真时回跳地址是调用方自己拼的（分站），交 payment 原样用。
+func (s *Service) pay(ctx context.Context, in PayInput, load func(context.Context, repo.Lock) (model.Order, bool, error), trustedReturn bool) (paymentsvc.IntentResult, error) {
 	for field, v := range map[string]string{"provider": in.Provider, "method": in.Method, "return_url": in.ReturnURL} {
 		if err := rejectNUL(field, v); err != nil {
 			return paymentsvc.IntentResult{}, err
@@ -34,7 +42,7 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (paymentsvc.IntentResult
 	}
 	if in.ReplaceIntentID != uuid.Nil {
 		// 查单可能补记付款，须在锁订单之前核对归属并查原单。
-		o, ok, err := s.repo.OrderForUser(ctx, in.OrderID, userID, repo.NoLock)
+		o, ok, err := load(ctx, repo.NoLock)
 		if err != nil {
 			return paymentsvc.IntentResult{}, err
 		}
@@ -55,8 +63,8 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (paymentsvc.IntentResult
 		}
 	}
 	var draft paymentsvc.IntentDraft
-	err = s.tx.Do(ctx, func(ctx context.Context) error {
-		o, ok, err := s.repo.OrderForUser(ctx, in.OrderID, userID, repo.ForNoKeyUpdate)
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		o, ok, err := load(ctx, repo.ForNoKeyUpdate)
 		if err != nil {
 			return err
 		}
@@ -93,16 +101,17 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (paymentsvc.IntentResult
 		expires := o.ExpiresAt
 		draft, err = s.payments.BeginIntent(ctx, paymentsvc.CreateIntentInput{
 			ExpectedTotal: expected, ReplaceIntentID: in.ReplaceIntentID,
-			OrderID:      o.ID,
-			OrderNo:      o.OrderNo,
-			UserID:       o.UserID,
-			Amount:       o.PayableAmount,
-			ProviderCode: in.Provider,
-			Method:       in.Method,
-			Title:        title,
-			ReturnURL:    in.ReturnURL,
-			ClientIP:     reqmeta.From(ctx).IP,
-			ExpiresAt:    &expires,
+			OrderID:          o.ID,
+			OrderNo:          o.OrderNo,
+			UserID:           o.UserID,
+			Amount:           o.PayableAmount,
+			ProviderCode:     in.Provider,
+			Method:           in.Method,
+			Title:            title,
+			ReturnURL:        in.ReturnURL,
+			ReturnURLTrusted: trustedReturn,
+			ClientIP:         reqmeta.From(ctx).IP,
+			ExpiresAt:        &expires,
 		})
 		return err
 	})

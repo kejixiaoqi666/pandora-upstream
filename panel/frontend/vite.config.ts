@@ -23,6 +23,8 @@ const APPS = ['admin', 'customer'] as const
 const IMPORT_PAGE = 'import'
 // 分销礼品卡的公共兑换页（src/customer/redeem/）：同导入页，只构建成自带脚本与样式的单页（开发期在 /redeem/redeem.html）
 const REDEEM_PAGE = 'redeem'
+// 分销分站（src/customer/shop/）：同兑换页，只构建成自带脚本与样式的单页（开发期在 /shop/shop.html?s=<分站编号>）
+const SHOP_PAGE = 'shop'
 
 const isApp = (mode: string): mode is (typeof APPS)[number] => (APPS as readonly string[]).includes(mode)
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
@@ -141,7 +143,7 @@ export default defineConfig(({ mode, command }) => {
       },
     }
   }
-  if (mode === IMPORT_PAGE || mode === REDEEM_PAGE) {
+  if (mode === IMPORT_PAGE || mode === REDEEM_PAGE || mode === SHOP_PAGE) {
     if (command !== 'build') throw new Error(`mode "${mode}" only builds; open /${mode}/${mode}.html on the customer dev server instead`)
     return singlePageConfig(mode)
   }
@@ -204,7 +206,7 @@ export default defineConfig(({ mode, command }) => {
 // Go 每次请求换成随机 nonce，再把 __IMPORT_DATA__ 换成本页数据。产物 dist/customer/import.html 随用户端一起嵌入，
 // webapp 只下发入口与 /assets/*，这个文件不会被直接访问到。要在用户端构建之后跑（用户端构建会清空 dist/customer）。
 // ---------------------------------------------------------------------------
-function singlePageConfig(page: typeof IMPORT_PAGE | typeof REDEEM_PAGE) {
+function singlePageConfig(page: typeof IMPORT_PAGE | typeof REDEEM_PAGE | typeof SHOP_PAGE) {
   return {
     root: here(`./src/customer/${page}`),
     base: './',

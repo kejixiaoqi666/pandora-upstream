@@ -20,7 +20,7 @@ type Role int
 const (
 	// Site 是官网：用户端页面、用户端与后台接口。
 	Site Role = iota
-	// Subscription 是订阅：订阅拉取、私有 DoH、导入页点击上报、订阅域名探测、分销礼品卡兑换页。
+	// Subscription 是订阅：订阅拉取、私有 DoH、导入页点击上报、订阅域名探测、分销礼品卡兑换页、分销商分站。
 	Subscription
 	// Node 是通信：节点端一键安装（/pdnd/…）。节点 gRPC 不经 HTTP，在自己的端口上。
 	Node
@@ -39,6 +39,9 @@ func Classify(path string) Role {
 		return Subscription
 	case path == "/import" || path == "/redeem" || path == "/v1/redeem" || strings.HasPrefix(path, "/v1/redeem/"):
 		// 分销礼品卡的公共兑换页与接口：在分销专用订阅域名上，不露站点品牌
+		return Subscription
+	case path == "/shop" || path == "/v1/shop" || strings.HasPrefix(path, "/v1/shop/"):
+		// 分销商分站的页面与接口：同兑换页，在分销专用订阅域名或分销商自己的域名上
 		return Subscription
 	case path == "/api/v1/client/subscribe":
 		// 旧版（Xboard）订阅地址兼容入口

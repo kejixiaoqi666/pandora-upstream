@@ -979,6 +979,7 @@ ss -lntup | grep -E ':<端口>\b'     # 谁占着这个端口
 - 订阅拉取 `GET /<12 位前缀>/<令牌>`（可带 `.yaml` 之类的后缀），以及挂在同一条链接后面的私有 DoH `<订阅链接>/dns-query`（GET、POST）与导入页点击上报 `<订阅链接>/e`（POST）；
 - 用户端探测接口 `/v1/sub-probe`（GET、HEAD，回 204）；
 - 分销礼品卡的公共兑换：兑换页 `GET /redeem`，接口 `POST /v1/redeem`、`/v1/redeem/preview`（正文上限 4k）。
+- 分销商分站：分站页 `GET /shop`，接口 `GET /v1/shop`、`/v1/shop/pay-methods`，`POST /v1/shop/renew/lookup`、`/v1/shop/orders`、`/v1/shop/orders/<订单 id>`、`/v1/shop/orders/<订单 id>/pay`（正文上限 4k）。
 
 80/443 交给外部反向代理的面板机（`PANDORA_SKIP_NGINX=1`）上，这份清单要在反向代理里手工配；漏一类，那类功能在订阅域名上就是 404，面板日志里也看不到请求。
 
@@ -1004,6 +1005,11 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<订阅域名>/redeem
 for p in /v1/redeem/preview /v1/redeem; do
   printf '%s ' "$p"; curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' --data '{}' "https://<订阅域名>$p"
 done
+# 分站页应回 200（没构建进二进制回 404）；分站首页数据不带编号应回 404 not_found（JSON 信封，说明代理放行了）
+curl -s -o /dev/null -w '%{http_code}\n' https://<订阅域名>/shop
+curl -s https://<订阅域名>/v1/shop
+# 分站下单发空 JSON 应回 409（价格档不对），回 nginx 的 404 页是代理没放行
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' --data '{}' https://<订阅域名>/v1/shop/orders
 # 面板自己的 nginx：检查该域名的 server 块个数，2 = 80 与 443 都有（证书已就绪），1 = 只有 80（缺证书）
 grep -c 'server_name <订阅域名>;' /etc/nginx/conf.d/pandora.conf
 # 面板自己的 nginx：重新应用查看是否有缺证书的告警
@@ -1961,6 +1967,9 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <�
     - `~ ^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?/e$`：只放 POST，正文上限 128，burst 20；导入页点击上报（正文 128 字节以内）。
     - `= /redeem`：只放 GET、HEAD，正文上限 16k，burst 20；分销礼品卡兑换页。
     - `~ ^/v1/redeem(/preview)?$`：只放 POST，正文上限 4k，burst 20；兑换页的两个接口 `/v1/redeem`、`/preview`（更严的按 IP 与网段限频在面板里）。
+    - `= /shop`：只放 GET、HEAD，正文上限 16k，burst 20；分销商分站页。
+    - `~ ^/v1/shop(/pay-methods)?$`：只放 GET、HEAD，正文上限 16k，burst 20；分站页的首页数据与支付方式。
+    - `~ ^/v1/shop/(renew/lookup|orders(/[0-9a-f-]{36}(/pay)?)?)$`：只放 POST，正文上限 4k，burst 20；分站的续费查询、下单、付款与查单（更严的按 IP 与网段限频在面板里），读超时 20 秒。
 
 **网络**：`pandora-serve` 缺省只绑 `127.0.0.1:9000` / `127.0.0.1:9001`（production 下配置校验也要求绑回环，`panel/internal/pkg/config/validate.go`：面板只信 `X-Real-IP`，绑到别的地址谁都能伪造来源）。跑在容器里、接在 bridge 网络上的反向代理连不到主机的回环，要用 host 网络或同等办法，让它从本机回环连到面板；不要为此把面板改绑到非回环地址。
 
@@ -2230,7 +2239,7 @@ SELECT s.id AS subscription_id, s.user_id, s.renewal_closed_at
 3. 照下一段最后几句，确认它的其他入口都清掉了 `X-Pandora-Shop`。
 4. 跑一次 `install.sh`（升级也行）：配了 `PANDORA_SHOP_EDGE_NGINX` 时安装器建 `/etc/pandora/tls`、启用 `pandora-shop-tls.timer`，没配就停用。没有 `acme.env` 时按开启、不带邮箱申请。`-t` 不过时脚本换回上一份配置并失败退出，原因看 `journalctl -u pandora-shop-tls.service`。
 
-不接管的外部反代必须自行签发、续期并同步站点。按 `shop-tls.sh` 的 `render` 配置逐域名精确匹配，拒绝 SNI 与 Host 不同的请求。仅向用户端转发 GET `/redeem`、GET `/import`、POST `/v1/redeem` 和 POST `/v1/redeem/preview`，上限 4k，保留查询串、Cookie 和 Set-Cookie；HEAD `/redeem` 由边缘直接回 405 和响应头 `X-Pandora-Shop: $host`，供 worker 确认站点就绪。店铺请求必须用 `$host` 覆盖 Host 和 X-Pandora-Shop，**所有其他入口**（含后台、官网、通信和普通订阅）逐个代理位置清空 `X-Pandora-Shop`，禁止透传。普通订阅域名不放行 `/import`。
+不接管的外部反代必须自行签发、续期并同步站点。按 `shop-tls.sh` 的 `render` 配置逐域名精确匹配，拒绝 SNI 与 Host 不同的请求。仅向用户端转发 GET `/redeem`、GET `/import`、POST `/v1/redeem`、POST `/v1/redeem/preview`，分站的 GET `/shop`、GET `/v1/shop`、GET `/v1/shop/pay-methods`、POST `/v1/shop/renew/lookup`、POST `/v1/shop/orders` 与 POST `/v1/shop/orders/<订单 id>[/pay]`，上限 4k，保留查询串、Cookie 和 Set-Cookie；HEAD `/redeem` 由边缘直接回 405 和响应头 `X-Pandora-Shop: $host`，供 worker 确认站点就绪。店铺请求必须用 `$host` 覆盖 Host 和 X-Pandora-Shop，**所有其他入口**（含后台、官网、通信和普通订阅）逐个代理位置清空 `X-Pandora-Shop`，禁止透传。普通订阅域名不放行 `/import`。
 
 ## 22. 数据保留与整理大表
 

@@ -122,6 +122,10 @@ func (s *Service) repurchaseRefusal(o model.Order, amount decimal.Decimal) strin
 	if o.CreatedBy != nil || o.ManualReason != nil {
 		return "人工单不重买"
 	}
+	if o.Channel != ChannelRetail {
+		// 分站单是客户付的钱、记在分销商名下：不拿分销商的余额替客户重买（钱留在他的余额里，由他给客户补开）
+		return "分销与分站单不重买"
+	}
 	switch {
 	case o.Status == StatusCancelled && o.CancelReason != nil && *o.CancelReason == ReasonUserCancelled:
 	case o.Status == StatusExpired:

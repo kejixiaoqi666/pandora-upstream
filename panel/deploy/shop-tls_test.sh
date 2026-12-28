@@ -61,16 +61,17 @@ EOF
 request() { curl -skS --noproxy '*' --resolve "shop.example.test:$port:127.0.0.1" -H 'X-Pandora-Shop: fake.test' -b 'session=sent' -D "$T/headers" "https://shop.example.test:$port/$1" "${@:2}"; }
 check_site() {
   local path method
-  for path in 'import?t=ID' redeem v1/redeem v1/redeem/preview; do
+  for path in 'import?t=ID' redeem v1/redeem v1/redeem/preview 'shop?s=abcd2345' 'v1/shop?s=abcd2345' v1/shop/pay-methods \
+    v1/shop/renew/lookup v1/shop/orders v1/shop/orders/0d9f3c1e-7a2b-4c5d-8e6f-1a2b3c4d5e6f v1/shop/orders/0d9f3c1e-7a2b-4c5d-8e6f-1a2b3c4d5e6f/pay; do
     method=GET
-    [[ $path != v1/* ]] || method=POST
+    [[ $path != v1/redeem* && $path != v1/shop/renew/* && $path != v1/shop/orders* ]] || method=POST
     [[ $(request "$path" -X "$method") == "$method /$path shop.example.test shop.example.test session=sent" ]]
     grep -qi '^Set-Cookie: session=returned' "$T/headers"
   done
   request redeem -I >/dev/null
   grep -q '405' "$T/headers"
   grep -qi '^X-Pandora-Shop: shop.example.test' "$T/headers"
-  for path in v1/redeem/holder v1/me import/; do
+  for path in v1/redeem/holder v1/me import/ v1/shop/orders/not-an-id v1/shop/orders/0d9f3c1e-7a2b-4c5d-8e6f-1a2b3c4d5e6f/cancel; do
     [[ $(request "$path" -X POST -o /dev/null -w '%{http_code}') == 404 ]]
   done
   [[ $(request import -X POST -o /dev/null -w '%{http_code}') == 405 ]]

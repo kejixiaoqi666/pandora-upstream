@@ -33,7 +33,7 @@ func (r *Repo) PendingCounts(ctx context.Context, userID uuid.UUID, now time.Tim
 	err := r.d.Conn(ctx).Raw(`
 SELECT count(*) FILTER (WHERE expires_at > ?) AS all_pending, count(*) FILTER (WHERE kind = 'new') AS new_pending
   FROM orders
- WHERE user_id = ? AND status = 'pending_payment'`,
+ WHERE user_id = ? AND status = 'pending_payment' AND channel <> 'shop'`,
 		now, userID,
 	).Scan(&row).Error
 	if err != nil {

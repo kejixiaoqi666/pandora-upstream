@@ -22,6 +22,7 @@ type ListParams struct {
 	OrderNoLike   string      // 非空时与 UserIDs 组成 (order_no ILIKE 包含 OR user_id IN UserIDs)
 	UserIDs       []uuid.UUID // 只在 OrderNoLike 非空时使用；为空时只按订单号匹配
 	From, To      *time.Time  // created_at >= From AND created_at < To
+	NotShop       bool        // 不列分站单（用户端「我的订单」：客户在分站上下的单记在分销商名下，不是他自己买的）
 	Limit, Offset int
 }
 
@@ -46,6 +47,9 @@ func (r *Repo) ListOrders(ctx context.Context, p ListParams) ([]model.Order, int
 func applyListFilters(q *gorm.DB, p ListParams) *gorm.DB {
 	if p.UserID != nil {
 		q = q.Where("user_id = ?", *p.UserID)
+	}
+	if p.NotShop {
+		q = q.Where("channel <> 'shop'")
 	}
 	if len(p.Statuses) > 0 {
 		q = q.Where("status IN ?", p.Statuses)
@@ -80,7 +84,7 @@ func (r *Repo) StatusCountsForUser(ctx context.Context, userID uuid.UUID) (map[s
 		Count  int64
 	}
 	err := r.d.Conn(ctx).Raw(
-		`SELECT status, count(*) AS count FROM orders WHERE user_id = ? GROUP BY status`,
+		`SELECT status, count(*) AS count FROM orders WHERE user_id = ? AND channel <> 'shop' GROUP BY status`,
 		userID,
 	).Scan(&rows).Error
 	if err != nil {

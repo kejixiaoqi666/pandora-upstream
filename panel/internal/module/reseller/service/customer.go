@@ -72,6 +72,8 @@ type Me struct {
 	Counts         subsvc.ResellerCounts
 	// GiftReleased 是礼品卡的发布开关开着（能开新卡）；GiftAny 是名下有过礼品卡（开关关了也要能取卡密、退款）
 	GiftReleased, GiftAny bool
+	// StorefrontReleased 是分站的发布开关对他开着（分销中心显示「分站」标签）
+	StorefrontReleased bool
 }
 
 func toApplicationView(a model.Application) ApplicationView {
@@ -119,6 +121,7 @@ func (s *Service) MyReseller(ctx context.Context) (Me, error) {
 		return Me{}, err
 	}
 	out.GiftReleased = s.giftReleased(ctx, p.UserID)
+	out.StorefrontReleased = s.storefrontReleased(ctx, p.UserID)
 	gifts, err := s.repo.GiftCardCounts(ctx, p.UserID)
 	if err != nil {
 		return Me{}, err

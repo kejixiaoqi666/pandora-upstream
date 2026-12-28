@@ -23,6 +23,8 @@ interface EntryFixture {
   created_at: string
   order_no: string
   from: string
+  /** referral 邀请返利；shop 分销分站收益（from 为空） */
+  source: 'referral' | 'shop'
 }
 
 interface WithdrawalFixture {
@@ -114,6 +116,14 @@ function build(): CommissionState {
     created_at: ago(daysAgo),
     order_no: `PD-2${order}`,
     from,
+    source: 'referral',
+  })
+  // 分站收益（分销分站订单的利润）：不经邀请，没有邀请人，订单号是分站单号
+  const shopEntry = (daysAgo: number, amount: number, status: EntryFixture['status'], order: number, frozenInDays = -1): EntryFixture => ({
+    ...entry(daysAgo, amount, status, '', order, frozenInDays),
+    base: amount,
+    order_no: `SF-2${order}`,
+    source: 'shop',
   })
   const withdrawals: WithdrawalFixture[] = [
     {
@@ -182,7 +192,9 @@ function build(): CommissionState {
     withdrawMethods: ['alipay', 'usdt_trc20', 'usdt_erc20'],
     invitees,
     entries: [
+      shopEntry(1, 1_180, 'pending', 4120, 6),
       entry(2, 1_180, 'pending', 'me***@example.com', 4101, 5),
+      shopEntry(9, 2_000, 'available', 4066),
       entry(6, 2_780, 'available', 'to***@example.net', 4087),
       entry(12, 1_580, 'pending', 'ha***@mail.example.org', 4050, -2, 1, 100, true),
       // 第 2 级：后端不给上级看下线邮箱，from 为空
@@ -230,7 +242,7 @@ function summary(c: CommissionState) {
     scope: scenario() === 'multi' ? 'first_order' : 'every_order',
     // R69：Go 的 CommissionSummary 无 omitempty，各场景恒在
     // 只算直接邀请（第 1 级）的人，与后端同口径
-    paid_invitees: new Set(live.filter((e) => e.level === 1).map((e) => e.from)).size,
+    paid_invitees: new Set(live.filter((e) => e.level === 1 && e.source === 'referral').map((e) => e.from)).size,
     total_earned: sum(live, (e) => e.amount),
   }
 }
@@ -417,4 +429,22 @@ export const referral: MockModule = {
       })
     },
   },
+}
+
+/** 分站订单付款后记一笔分站收益（storefront.ts 调；冻结期同邀请返利，演示取 7 天） */
+export function addShopEarning(userId: string, amount: number, orderNo: string) {
+  if (amount <= 0) return
+  commissionState(userId).entries.unshift({
+    amount,
+    base: amount,
+    level: 1,
+    share_percent: 100,
+    status: 'pending',
+    frozen_until: ago(-7),
+    under_review: false,
+    created_at: mockDate().toISOString(),
+    order_no: orderNo,
+    from: '',
+    source: 'shop',
+  })
 }

@@ -1,6 +1,6 @@
 package handler
 
-// 公共兑换页 GET /redeem：非 JSON 出口（自包含 HTML），按文件在 tools/depguardgen 里放行直接写响应。
+// 公共兑换页 GET /redeem 与分销商分站页 GET /shop：非 JSON 出口（自包含 HTML），按文件在 tools/depguardgen 里放行直接写响应。
 
 import (
 	"crypto/rand"
@@ -23,30 +23,48 @@ const redeemNonceMark = "__NONCE__"
 // UseRedeemPage 接上前端构建出的兑换页（嵌在用户端产物里的 redeem.html）。没构建（仓库里的占位产物）或形状不对时
 // 不接、返回原因，GET /redeem 回 404；不挡启动。
 func (h *Handler) UseRedeemPage(shell []byte) error {
-	s := string(shell)
-	if !strings.Contains(s, redeemNonceMark) {
-		return errors.New("兑换页模板缺少 nonce 占位")
-	}
-	if strings.Contains(s, ` src="./`) || strings.Contains(s, ` href="./`) {
-		return errors.New("兑换页模板引用了外部文件")
+	if err := checkShell(shell); err != nil {
+		return err
 	}
 	h.redeemShell = shell
 	return nil
 }
 
-// RegisterRoot 挂公共兑换页 GET /redeem（不在 /v1 下：客户手里的地址短、好念）。
+// UseShopPage 接上前端构建出的分站页（shop.html，vite --mode shop），要求同兑换页；没接时 GET /shop 回 404。
+func (h *Handler) UseShopPage(shell []byte) error {
+	if err := checkShell(shell); err != nil {
+		return err
+	}
+	h.shopShell = shell
+	return nil
+}
+
+func checkShell(shell []byte) error {
+	s := string(shell)
+	if !strings.Contains(s, redeemNonceMark) {
+		return errors.New("页面模板缺少 nonce 占位")
+	}
+	if strings.Contains(s, ` src="./`) || strings.Contains(s, ` href="./`) {
+		return errors.New("页面模板引用了外部文件")
+	}
+	return nil
+}
+
+// RegisterRoot 挂公共兑换页 GET /redeem 与分站页 GET /shop（不在 /v1 下：客户手里的地址短、好念）。
 func (h *Handler) RegisterRoot(r gin.IRoutes) {
-	r.GET("/redeem", h.redeemPage)
+	r.GET("/redeem", func(c *gin.Context) { servePage(c, h.redeemShell, "'none'") })
+	// 分站付款可能要把表单提交到支付渠道的收银台，所以 form-action 放行 https
+	r.GET("/shop", func(c *gin.Context) { servePage(c, h.shopShell, "https:") })
 }
 
-// redeemPageCSP 只放行带 nonce 的内联脚本与样式、data: 图片，接口只连同源。
-func redeemPageCSP(nonce string) string {
+// pageCSP 只放行带 nonce 的内联脚本与样式、data: 图片，接口只连同源；formAction 是表单能提交到哪。
+func pageCSP(nonce, formAction string) string {
 	return "default-src 'none'; img-src data:; style-src 'nonce-" + nonce + "'; script-src 'nonce-" + nonce +
-		"'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		"'; connect-src 'self'; base-uri 'none'; form-action " + formAction + "; frame-ancestors 'none'"
 }
 
-func (h *Handler) redeemPage(c *gin.Context) {
-	if h.redeemShell == nil {
+func servePage(c *gin.Context, page []byte, formAction string) {
+	if page == nil {
 		c.Status(http.StatusNotFound)
 		return
 	}
@@ -56,11 +74,11 @@ func (h *Handler) redeemPage(c *gin.Context) {
 		return
 	}
 	nonce := base64.RawURLEncoding.EncodeToString(b)
-	c.Header("Content-Security-Policy", redeemPageCSP(nonce))
+	c.Header("Content-Security-Policy", pageCSP(nonce, formAction))
 	c.Header("Cache-Control", "no-store")
 	c.Header("Referrer-Policy", "no-referrer")
 	c.Header("X-Content-Type-Options", "nosniff")
-	shell := strings.ReplaceAll(string(h.redeemShell), redeemNonceMark, nonce)
+	shell := strings.ReplaceAll(string(page), redeemNonceMark, nonce)
 	if _, ok := domainrole.CurrentShop(c); ok {
 		shell = strings.Replace(shell, "<html ", `<html data-shop="1" `, 1)
 	}

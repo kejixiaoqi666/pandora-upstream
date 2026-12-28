@@ -106,6 +106,7 @@ func TestEmbeddedAppsHaveEntryForTheirDomain(t *testing.T) {
 		if domain == "customer" {
 			checkSinglePage(t, app, "import.html", "import", "__IMPORT_DATA__")
 			checkSinglePage(t, app, "redeem.html", "redeem", "")
+			checkSinglePage(t, app, "shop.html", "shop", "")
 		}
 	}
 }
@@ -242,9 +243,9 @@ func firstScreenAssetPaths(index string) []string {
 	return out
 }
 
-// checkSinglePage 守订阅域名上下发的两个单页：订阅导入页（vite --mode import，subscription/handler/import_page.go 下发）
-// 与分销礼品卡兑换页（vite --mode redeem，reseller/handler/gift_cards.go 下发）。真产物里必须有它们，否则浏览器打开订阅链接
-// 只会拿到配置、GET /redeem 回 404；它们引不到 /assets/，所以每个脚本与样式都内联并带 nonce 占位，不引任何文件；
+// checkSinglePage 守订阅域名上下发的三个单页：订阅导入页（vite --mode import，subscription/handler/import_page.go 下发）、
+// 分销礼品卡兑换页（vite --mode redeem）与分销商分站页（vite --mode shop，二者由 reseller/handler/redeem_page.go 下发）。真产物里必须有它们，否则浏览器打开订阅链接
+// 只会拿到配置、GET /redeem 与 GET /shop 回 404；它们引不到 /assets/，所以每个脚本与样式都内联并带 nonce 占位，不引任何文件；
 // dataMark 非空时数据占位恰好一处。
 func checkSinglePage(t *testing.T, app fs.FS, name, mode, dataMark string) {
 	t.Helper()

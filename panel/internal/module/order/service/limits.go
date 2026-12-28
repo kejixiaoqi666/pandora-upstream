@@ -21,8 +21,8 @@ func (s *Service) UsePurchaseLimits(p PurchaseLimits) { s.limits = p }
 
 // purchaseGate 在用户端建单且配置了限制时拿咨询锁，并在新购时检查份数上限。
 func (s *Service) purchaseGate(ctx context.Context, d draft, now time.Time) (settingssvc.PurchaseLimits, error) {
-	// 人工单与分销单不受用户端的购买限制（分销另有每日开通上限，见 reseller.go）
-	if d.Manual != nil || d.Reseller || s.limits == nil {
+	// 人工单、分销单与分站单不受用户端的购买限制（分销另有每日开通上限，见 reseller.go）
+	if d.Manual != nil || d.Reseller || d.ShopCost != nil || s.limits == nil {
 		return settingssvc.PurchaseLimits{}, nil
 	}
 	lim, err := s.limits.PurchaseLimits(ctx)

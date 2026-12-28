@@ -151,7 +151,7 @@ type EntryTotals struct {
 }
 
 // EntryTotalsOf 按推荐人汇总佣金；已作废的条目不计入任何一项。orders 是条目数（含第 2、3 级），
-// paid_invitees 只算直接邀请（第 1 级）的人，和「邀请注册」同口径。
+// paid_invitees 只算直接邀请（第 1 级）的人，和「邀请注册」同口径；分站收益（source = shop，受益人是自己）不算邀请。
 func (r *Repo) EntryTotalsOf(ctx context.Context, referrerID uuid.UUID) (EntryTotals, error) {
 	var t EntryTotals
 	err := r.d.Conn(ctx).Raw(`
@@ -160,7 +160,7 @@ SELECT
   COALESCE(sum(commission_amount) FILTER (WHERE status = 'available'), 0) AS available,
   COALESCE(sum(commission_amount) FILTER (WHERE status <> 'voided'), 0) AS total,
   count(*) FILTER (WHERE status <> 'voided') AS orders,
-  count(DISTINCT referee_user_id) FILTER (WHERE status <> 'voided' AND level = 1) AS paid_invitees
+  count(DISTINCT referee_user_id) FILTER (WHERE status <> 'voided' AND level = 1 AND source = 'referral') AS paid_invitees
 FROM commission_entries
 WHERE referrer_user_id = ?`, referrerID).Scan(&t).Error
 	return t, mapErr(err)

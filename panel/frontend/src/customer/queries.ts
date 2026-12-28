@@ -198,6 +198,8 @@ export const commissionSchema = z.object({
       created_at: z.string(),
       order_no: z.string(),
       from: z.string(),
+      // 来源：referral 邀请返利、shop 分销分站收益（分站订单的利润，from 为空）
+      source: z.enum(['referral', 'shop']),
     }),
   ),
   withdrawals: z.array(
@@ -345,6 +347,8 @@ export const resellerMeSchema = z.object({
   // 礼品卡发布开关（release.reseller.gift_cards）开着才能开新卡；gift_any 是名下有过礼品卡（开关关了也照常取卡密、退款）
   gift_released: z.boolean().default(false),
   gift_any: z.boolean().default(false),
+  // 分站发布开关（release.reseller.storefront）对这个账号开着：开着才有「分站」标签
+  storefront_released: z.boolean(),
 })
 export type ResellerMe = z.output<typeof resellerMeSchema>
 

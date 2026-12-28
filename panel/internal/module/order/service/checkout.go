@@ -37,6 +37,9 @@ type draft struct {
 	// Reseller 为真是分销中心的单（channel = reseller）：不过购买限制、不收券、必须余额全额付清（当场履约），
 	// 开出来的订阅是分销订阅。单价已由调用方按分销折扣算好写在 Subtotal 与订单行上
 	Reseller bool
+	// ShopCost 非 nil 是分销商分站上客户下的单（channel = shop，记在分销商 UserID 名下）：不过购买限制、不收券、不用余额，
+	// 应付全部走渠道付款；付款后开出分销订阅。值是下单时的拿货价，利润 = Subtotal − ShopCost（调用方保证不为负）
+	ShopCost *decimal.Decimal
 	// SourceOf 非 nil 时新单的下单来源照抄这张单（迟到款按原单重买），不看 Checkout.Origin（source.go）
 	SourceOf *model.Order
 }
@@ -56,6 +59,17 @@ type manualDraft struct {
 //	用户端                PlanBalance；换套餐的零头可以免（最多 0.99）；免不了又付不了回 422
 func (s *Service) balanceFor(ctx context.Context, d draft, total decimal.Decimal) (BalancePlan, error) {
 	if d.Kind == KindTopup || !total.IsPositive() {
+		return BalancePlan{Applied: decimal.Zero, Payable: total}, nil
+	}
+	if d.ShopCost != nil {
+		// 分站单是客户付款：不碰分销商的余额（低于最低付款额时也不拿余额补）
+		minPay, err := s.payments.MinPayment(ctx)
+		if err != nil {
+			return BalancePlan{}, err
+		}
+		if total.LessThan(minPay) {
+			return BalancePlan{}, ErrBelowMinimum
+		}
 		return BalancePlan{Applied: decimal.Zero, Payable: total}, nil
 	}
 	if d.Manual != nil {
@@ -101,7 +115,7 @@ func (s *Service) place(ctx context.Context, d draft) (Created, model.Order, err
 	if err != nil {
 		return Created{}, model.Order{}, err
 	}
-	if d.Reseller && (d.Checkout.CouponCode != "" || d.Manual != nil || (d.Kind != KindNew && d.Kind != KindRenewal)) {
+	if (d.Reseller || d.ShopCost != nil) && (d.Checkout.CouponCode != "" || d.Manual != nil || (d.Kind != KindNew && d.Kind != KindRenewal)) {
 		// 分销单只有新购与续费、不收券、不是人工单（库里 CHECK orders_reseller_shape 兜底）
 		return Created{}, model.Order{}, errResellerShape
 	}
@@ -169,7 +183,7 @@ func (s *Service) place(ctx context.Context, d draft) (Created, model.Order, err
 		// 分销单只用余额付，余额不够整单拒绝（批量开时整批回滚，不会扣了钱只开一半）
 		return Created{}, model.Order{}, ErrResellerBalance
 	}
-	if d.Manual == nil && bal.Payable.IsPositive() {
+	if d.Manual == nil && d.ShopCost == nil && bal.Payable.IsPositive() {
 		if err := s.checkUnpaidCap(ctx, d.UserID, lim.MaxUnpaidOrders, now); err != nil {
 			return Created{}, model.Order{}, err
 		}
@@ -218,6 +232,10 @@ func (s *Service) place(ctx context.Context, d draft) (Created, model.Order, err
 	}
 	if d.Reseller {
 		o.Channel = ChannelReseller
+	}
+	if d.ShopCost != nil {
+		o.Channel = ChannelShop
+		o.ShopCost = d.ShopCost
 	}
 	if d.Manual != nil {
 		by := d.Manual.CreatedBy

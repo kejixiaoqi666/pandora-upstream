@@ -68,8 +68,18 @@ const RefundLateScope = "late_payment_refund"
 // RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/payment-methods", k.RequireAuth, h.paymentMethods)
+	// 分销分站上的客户免登录选支付方式：同一份列表（不含余额），按来源 IP 限频
+	v1.GET("/shop/pay-methods", h.shopLimit(), h.paymentMethods)
 	v1.GET("/webhooks/payments/:provider", h.paymentWebhook)
 	v1.POST("/webhooks/payments/:provider", h.paymentWebhook)
+}
+
+// shopLimit 是分站支付方式列表的限频（没有 Limiter 时放行，单测用）。
+func (h *Handler) shopLimit() gin.HandlerFunc {
+	if h.lim == nil {
+		return func(c *gin.Context) { c.Next() }
+	}
+	return h.lim.Middleware(ratelimit.Dimension{Rule: ratelimit.PerMinute("payment_shop_methods_ip", 30).StrictMode(), Key: ratelimit.ByIP})
 }
 
 // RegisterAdmin 注册后台路由。

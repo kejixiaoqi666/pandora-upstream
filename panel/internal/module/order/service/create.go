@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
@@ -338,6 +339,8 @@ type renewalDraft struct {
 	// Reseller 为真是分销续费：单价按 DiscountBP 打折（resellerPrice），走分销单的结账口径（draft.Reseller）
 	Reseller   bool
 	DiscountBP int
+	// ShopAmount 非 nil 是分站续费单（channel = shop）：单价是分站售价，拿货价按 DiscountBP 从零售价算，记进 draft.ShopCost
+	ShopAmount *decimal.Decimal
 }
 
 // placeRenewal 在调用方事务里建一张续费单：订阅未停用、没有未完结的续费或变更单，价格档属于订阅的套餐。
@@ -346,6 +349,12 @@ func (s *Service) placeRenewal(ctx context.Context, d renewalDraft) (Created, mo
 	offer, price, err := s.priceRenewal(ctx, d, s.clock())
 	if err != nil {
 		return Created{}, model.Order{}, err
+	}
+	var shopCost *decimal.Decimal
+	if d.ShopAmount != nil {
+		if price, shopCost, err = shopPricing(price, *d.ShopAmount, d.DiscountBP); err != nil {
+			return Created{}, model.Order{}, err
+		}
 	}
 	// 版本用套餐当前版本：订阅套餐老用户下周期切到它，续的这期按它算
 	item, err := renewalOrderItem(sub, offer.Version, price, offer.Plan.Name)
@@ -356,6 +365,7 @@ func (s *Service) placeRenewal(ctx context.Context, d renewalDraft) (Created, mo
 	return s.place(ctx, draft{
 		Kind:           KindRenewal,
 		Reseller:       d.Reseller,
+		ShopCost:       shopCost,
 		UserID:         d.UserID,
 		Subtotal:       price.UnitAmount,
 		CouponPlanID:   &sub.PlanID,

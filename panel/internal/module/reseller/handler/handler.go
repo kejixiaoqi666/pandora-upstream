@@ -60,6 +60,7 @@ type Service interface {
 	AdminResellerStats(ctx context.Context, userID uuid.UUID) (service.Stats, error)
 	AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in service.ResellerUpdate) error
 	GiftService
+	StorefrontService
 }
 
 var _ Service = (*service.Service)(nil)
@@ -86,6 +87,8 @@ type Handler struct {
 	lim *ratelimit.Limiter
 	// redeemShell 是构建出的兑换页（gift_cards.go）；nil 时 GET /redeem 回 404
 	redeemShell []byte
+	// shopShell 是构建出的分站页（storefront.go）；nil 时 GET /shop 回 404
+	shopShell []byte
 }
 
 // New 构造 Handler。
@@ -137,6 +140,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/reseller/subscriptions/:id/pause", k.RequireAuth, h.pause)
 	v1.POST("/me/reseller/subscriptions/:id/resume", k.RequireAuth, h.resume)
 	h.registerGiftPublic(v1, k)
+	h.registerStorefront(v1, k)
 }
 
 // RegisterAdmin 注册后台「分销」路由（均需登录；不分权限）。
@@ -228,6 +232,8 @@ type meResponse struct {
 	Counts        countsDTO `json:"counts"`
 	// GiftReleased：礼品卡的发布开关开着（能开新卡）；GiftAny：名下有过礼品卡（开关关了也照常取卡密、退款）
 	GiftReleased bool `json:"gift_released"`
+	// StorefrontReleased：分站的发布开关对这个账号开着
+	StorefrontReleased bool `json:"storefront_released"`
 	GiftAny      bool `json:"gift_any"`
 }
 
@@ -243,7 +249,7 @@ func (h *Handler) me(c *gin.Context) {
 		Tagline: m.Tagline, Intro: m.Intro, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit,
 		Balance:      cc.of(m.Balance),
 		Counts:       countsDTO{Pending: m.Counts.Pending, Live: m.Counts.Live, Expired: m.Counts.Expired, Ended: m.Counts.Ended, Unlinked: m.Counts.Unlinked},
-		GiftReleased: m.GiftReleased, GiftAny: m.GiftAny,
+		GiftReleased: m.GiftReleased, GiftAny: m.GiftAny, StorefrontReleased: m.StorefrontReleased,
 	}
 	if m.Application != nil {
 		a := toApplicationDTO(*m.Application, false)

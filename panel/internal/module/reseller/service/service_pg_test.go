@@ -76,6 +76,8 @@ func (fakeUsers) IsDeleted(context.Context, uuid.UUID) (bool, error) { return fa
 // 礼品卡的用例在 app 层真栈里（卡连着真订阅与套餐），这里的替身只为满足端口。
 
 type fakeOrders struct {
+	// Orders 兜住分站那几个方法：这里的用例不调，调到就是 nil 接口 panic
+	Orders
 	opened  []ordersvc.ResellerBatch
 	renewed []ordersvc.ResellerRenewals
 	quoted  []ordersvc.ResellerRenewals

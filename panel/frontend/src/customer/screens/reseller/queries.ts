@@ -22,6 +22,8 @@ import {
   giftOpenedSchema,
   giftVoidedSchema,
   giftRevealedSchema,
+  storefrontOrdersSchema,
+  storefrontSchema,
   RESELLER_STATES,
   type GiftStatus,
   type ResellerItem,
@@ -425,5 +427,33 @@ export function useSetIntro() {
   return useMutation({
     mutationFn: (body: { tagline: string; intro: string }) => api.post('v1/me/reseller/intro', noContent, { body }),
     onSuccess: () => void client.invalidateQueries({ queryKey: RESELLER_KEY, exact: true }),
+  })
+}
+
+// ---- 分站（契约「分销分站」8–10）：保存是全量（没列的档 = 下架），保存后连最近订单一起刷 ----
+const STOREFRONT_KEY = [...RESELLER_KEY, 'storefront'] as const
+
+export function useStorefront() {
+  const api = useApi()
+  return useQuery({ queryKey: STOREFRONT_KEY, queryFn: ({ signal }) => api.get('v1/me/reseller/storefront', storefrontSchema, { signal }) })
+}
+
+export function useStorefrontOrders() {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...STOREFRONT_KEY, 'orders'],
+    queryFn: ({ signal }) => api.get('v1/me/reseller/storefront/orders', storefrontOrdersSchema, { query: { limit: 20 }, signal }),
+  })
+}
+
+export function useSaveStorefront() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { enabled: boolean; title: string; prices: { price_id: string; amount: number }[] }) => api.put('v1/me/reseller/storefront', storefrontSchema, { body }),
+    onSuccess: (next) => {
+      client.setQueryData(STOREFRONT_KEY, next)
+      void client.invalidateQueries({ queryKey: [...STOREFRONT_KEY, 'orders'] })
+    },
   })
 }

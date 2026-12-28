@@ -121,7 +121,7 @@ func (s *Service) BeginIntent(ctx context.Context, in CreateIntentInput) (Intent
 		Subject:    in.Title,
 		Method:     method,
 		NotifyURL:  notifyURL(base, p.Code),
-		ReturnURL:  s.returnURL(ctx, site, in.ReturnURL),
+		ReturnURL:  s.returnURL(ctx, site, in.ReturnURL, in.ReturnURLTrusted),
 		ClientIP:   in.ClientIP,
 	}
 
@@ -418,8 +418,11 @@ func (s *Service) CloseOrderIntents(ctx context.Context, orderID uuid.UUID, to I
 }
 
 // returnURL 是付完回跳的地址：用户端传来的地址在本站认的某个根地址下（改主域名后旧域名上打开的用户端也算）就用它，
-// 否则回当前站点的订单页。site 是当前生效的站点地址（不带末尾 /，非空）。
-func (s *Service) returnURL(ctx context.Context, site, supplied string) string {
+// 否则回当前站点的订单页。trusted 为真时地址是调用方按自己认的域名拼的（分站），原样用。site 是当前生效的站点地址（不带末尾 /，非空）。
+func (s *Service) returnURL(ctx context.Context, site, supplied string, trusted bool) string {
+	if trusted && supplied != "" {
+		return supplied
+	}
 	if supplied != "" {
 		for _, alias := range s.settings.SiteURLAliases(ctx) {
 			if strings.HasPrefix(supplied, alias) {

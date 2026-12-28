@@ -40,8 +40,11 @@ type Order struct {
 	CancelledAt       *time.Time      `gorm:"column:cancelled_at"`
 	ExpiredAt         *time.Time      `gorm:"column:expired_at"`
 	CancelReason      *string         `gorm:"column:cancel_reason"`
-	// Channel 是销售渠道（00149）：retail 用户端与后台的普通订单；reseller 分销中心开的新购与续费（不收券、余额全额付、不计佣、不通知）
+	// Channel 是销售渠道（00149）：retail 用户端与后台的普通订单；reseller 分销中心开的新购与续费（不收券、余额全额付、不计佣、不通知）；
+	// shop 分销商分站上客户付款的新购与续费（00262，记在分销商名下，走渠道付款，开出分销订阅）
 	Channel string `gorm:"column:channel"`
+	// ShopCost 是分站单下单时的拿货价（00262，只有 shop 有）：利润 = 小计 − 拿货价，记成分销商的佣金
+	ShopCost *decimal.Decimal `gorm:"column:shop_cost"`
 	// Source、SourceDetail 是下单来源与明细（service/source.go）；记来源之前的历史单为空串
 	Source       string    `gorm:"column:source"`
 	SourceDetail string    `gorm:"column:source_detail"`

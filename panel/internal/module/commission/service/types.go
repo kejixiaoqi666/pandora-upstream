@@ -16,6 +16,20 @@ const (
 	EntryVoided    = "voided"
 )
 
+// 佣金条目来源（commission_entries.source，00262）：referral 邀请返利；shop 分销商分站收益（accrue_shop.go）。
+const (
+	EntrySourceReferral = "referral"
+	EntrySourceShop     = "shop"
+)
+
+// sourceOf 把库里的来源给到用户端；读到空串（旧行不会有，零值兜底）按邀请返利。
+func sourceOf(s string) string {
+	if s == EntrySourceShop {
+		return EntrySourceShop
+	}
+	return EntrySourceReferral
+}
+
 // 提现状态：requested 申请中，approved 已批准待打款，rejected 已驳回，paid 已打款。
 const (
 	WithdrawalRequested = "requested"
@@ -170,6 +184,8 @@ type EntryView struct {
 	From         string
 	Level        int
 	SharePercent int
+	// Source 是 referral（邀请返利）或 shop（分站收益，From 为空）
+	Source string
 }
 
 // WithdrawalView 是用户端提现记录的一行。

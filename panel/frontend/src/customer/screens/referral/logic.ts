@@ -143,7 +143,7 @@ export function withdrawBlock(summary: Commission['summary']): string | null {
 /** plus 入账；minus 出账；void 没有生效（作废、驳回），金额划掉 */
 type RecordTone = 'plus' | 'minus' | 'void'
 /** 行首图标：返佣 gift、转入余额 wallet、提现 out */
-type RecordIcon = 'gift' | 'wallet' | 'out'
+type RecordIcon = 'gift' | 'store' | 'wallet' | 'out'
 
 export interface CommissionRecord {
   key: string
@@ -215,16 +215,18 @@ export function txExplorerUrl(method: string, hash: string): string | null {
 export function commissionRecords(c: Commission, now: Date = new Date()): CommissionRecord[] {
   const rows: CommissionRecord[] = []
   c.entries.forEach((e, i) => {
-    const title = e.level <= 1 ? '好友付款返佣' : `第 ${e.level} 级好友付款返佣`
+    // 分站收益（分销分站订单的利润）：没有邀请人与被邀请人，只写日期
+    const shop = e.source === 'shop'
+    const title = shop ? '分站收益' : e.level <= 1 ? '好友付款返佣' : `第 ${e.level} 级好友付款返佣`
     const metaBase = shortDate(e.created_at)
-    const meta = e.level <= 1 && e.from ? `${metaBase} · ${e.from}` : metaBase
+    const meta = !shop && e.level <= 1 && e.from ? `${metaBase} · ${e.from}` : metaBase
     rows.push({
       key: `e${i}`,
       title,
       ...(e.order_no ? { ref: e.order_no } : {}),
       meta,
       amount: e.amount,
-      icon: 'gift',
+      icon: shop ? 'store' : 'gift',
       at: e.created_at,
       ...entryStatus(e, now),
     })

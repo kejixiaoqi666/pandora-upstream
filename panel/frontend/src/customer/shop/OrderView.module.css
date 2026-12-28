@@ -1,0 +1,34 @@
+/* 一张分站订单：标题行、应付金额、扫码 */
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+.amount {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-16) 0 var(--space-8);
+  text-align: center;
+}
+
+.figure {
+  font-size: var(--fs-figure-lg);
+  font-weight: var(--fw-semibold);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.qr {
+  display: block;
+  width: 200px;
+  height: 200px;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}

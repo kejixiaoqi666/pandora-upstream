@@ -18,6 +18,7 @@ import (
 
 // GiftCardView 是客户看自己那份：套餐、状态、到期、本期流量与当前链接（分销专用域名上的）。
 type GiftCardView struct {
+	PlanID   uuid.UUID
 	PlanName string
 	// State 同分销列表：pending（还没开始计时）、live、expired、ended
 	State        string
@@ -55,7 +56,7 @@ func (s *Service) GiftCardView(ctx context.Context, id, owner uuid.UUID) (GiftCa
 		return GiftCardView{}, err
 	}
 	out := GiftCardView{
-		PlanName: plans[r.PlanID].Name, State: resellerState(r, now), PeriodEnd: r.PeriodEnd, Permanent: r.Permanent,
+		PlanID: r.PlanID, PlanName: plans[r.PlanID].Name, State: resellerState(r, now), PeriodEnd: r.PeriodEnd, Permanent: r.Permanent,
 	}
 	if r.TrafficLimit != nil {
 		total := *r.TrafficLimit

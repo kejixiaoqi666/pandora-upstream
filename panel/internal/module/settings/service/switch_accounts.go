@@ -19,14 +19,16 @@ import (
 // SwitchAccountsMax 是每个发布开关名单的账号上限。
 const SwitchAccountsMax = 50
 
-// accountScopedSwitches 是收名单的发布开关：判断时有当前登录用户（用户端商品列表、报价、建单、列支付方式与发起支付，分销商开卡）。
+// accountScopedSwitches 是收名单的发布开关：判断时有当前登录用户（用户端商品列表、报价、建单、列支付方式与发起支付，分销商开卡），
+// 或有确定的账号（分站按分销商本人读，客户免登录）。
 // 不收的：旧版订阅地址（按令牌拉取，没有登录用户；为它先查令牌会让未登录请求在开关关着时也打到库）、
 // 内鬼组与观察组（管理员对别人用的，订阅拉取按进程内快照判）。
 var accountScopedSwitches = map[string]bool{
 	SwitchReleaseNodeShop:          true,
 	SwitchReleaseTrafficBoost:      true,
 	SwitchReleaseOnchain:           true,
-	SwitchReleaseResellerGiftCards: true,
+	SwitchReleaseResellerGiftCards:  true,
+	SwitchReleaseResellerStorefront: true,
 }
 
 // AccountScoped 报告这个开关收不收账号名单。

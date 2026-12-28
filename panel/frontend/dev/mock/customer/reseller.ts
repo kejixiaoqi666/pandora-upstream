@@ -83,6 +83,12 @@ export function setGiftAny(f: (r: ResellerState) => boolean) {
   giftAny = f
 }
 
+/** 分站发布开关（release.reseller.storefront）对这个分销商开着没有：storefront.ts 登记（它 import 本文件） */
+let storefrontReleased: (r: ResellerState) => boolean = () => false
+export function setStorefrontReleased(f: (r: ResellerState) => boolean) {
+  storefrontReleased = f
+}
+
 export let resellerEnabled = true
 onScenarioChange(() => { resellerEnabled = true })
 
@@ -366,6 +372,7 @@ export const reseller: MockModule = {
         counts,
         gift_released: r.giftReleased,
         gift_any: isReseller && giftAny(r),
+        storefront_released: storefrontReleased(r),
       })
     },
 

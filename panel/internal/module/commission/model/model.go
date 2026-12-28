@@ -29,6 +29,8 @@ type Entry struct {
 	SettleTxnID      *uuid.UUID      `gorm:"column:settle_txn_id;type:uuid"`
 	SettledAt        *time.Time      `gorm:"column:settled_at"`
 	AutoTransferDue  bool            `gorm:"column:auto_transfer_due"` // 提现关闭时解冻、等自动转入余额
+	// Source 是条目来源（00262）：referral 邀请返利、shop 分销商分站收益（受益人与下单账号都是分销商本人）；零值走库缺省 referral
+	Source string `gorm:"column:source;default:referral"`
 	ReviewedBy       *uuid.UUID      `gorm:"column:reviewed_by;type:uuid"`
 	ReviewedAt       *time.Time      `gorm:"column:reviewed_at"`
 	VoidReason       *string         `gorm:"column:void_reason"`

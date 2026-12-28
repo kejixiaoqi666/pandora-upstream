@@ -1,0 +1,38 @@
+/* 拿到订阅之后的那张卡 */
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.ok {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.plan {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+
+.link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--brand-line);
+  border-radius: 12px;
+  background: var(--brand-tint);
+  font-size: var(--fs-body-sm);
+}
+
+.linkLabel {
+  color: var(--text-2);
+}

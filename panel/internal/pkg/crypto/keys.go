@@ -41,6 +41,8 @@ const (
 	InfoHMACResellerGiftCard = "pandora/hmac/reseller-giftcard/v1"
 	// InfoHMACChurnReason 是过期召回邮件里「没续原因」链接的签名：只能给那一份那一期记一次原因，做不了别的事
 	InfoHMACChurnReason = "pandora/hmac/churn-reason/v1"
+	// InfoHMACResellerStorefront 是分销商分站订单给客户的查单凭据：按订单 id 算，库里不存，只能看与付这一张分站单
+	InfoHMACResellerStorefront = "pandora/hmac/reseller-storefront/v1"
 )
 
 const minMasterLen = 32

@@ -85,6 +85,7 @@ describe('佣金概况 schema', () => {
       created_at: '2026-09-01T00:00:00Z',
       order_no: '',
       from: '',
+      source: 'referral' as const,
     }
     expect(
       commissionSchema.safeParse({
@@ -267,6 +268,7 @@ describe('佣金记录', () => {
     created_at,
     order_no: 'PD-24101',
     from: 'me***@example.com',
+    source: 'referral' as 'referral' | 'shop',
   })
   const withdrawal = (status: Commission['withdrawals'][number]['status'], requested_at: string, reject_reason = '', method = 'alipay', tx_hash = '') => ({
     id: status,
@@ -310,6 +312,11 @@ describe('佣金记录', () => {
     expect(rows[1]!.ref).toBeUndefined()
     const level1 = commissionRecords(commission({ entries: [entry('available', '2026-09-20T02:00:00Z')] }))[0]!
     expect(level1.meta).toContain('me***@example.com')
+  })
+
+  it('分站收益：标题写分站收益，不写邀请人，订单号照写', () => {
+    const row = commissionRecords(commission({ entries: [{ ...entry('available', '2026-09-20T02:00:00Z'), source: 'shop', from: '' }] }))[0]!
+    expect(row).toMatchObject({ title: '分站收益', ref: 'PD-24101', meta: '09-20', tone: 'plus' })
   })
 
   it('待复核显示审核中，不写已过的冻结日期', () => {

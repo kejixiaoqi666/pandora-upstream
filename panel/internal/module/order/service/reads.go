@@ -243,6 +243,7 @@ func (s *Service) MyOrders(ctx context.Context, f ListFilter) (MyOrderList, erro
 	orders, total, err := s.repo.ListOrders(ctx, repo.ListParams{
 		UserID:   &userID,
 		Statuses: statuses,
+		NotShop:  true,
 		Limit:    limit,
 		Offset:   offset,
 	})

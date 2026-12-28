@@ -19,6 +19,7 @@ import { reset } from './reset.ts'
 import { reseller } from './reseller.ts'
 import { resellerGift } from './reseller-gift.ts'
 import { resellerSettings } from './reseller-settings.ts'
+import { storefront } from './storefront.ts'
 
 export const CUSTOMER_MODULES: readonly MockModule[] = [
   overview,
@@ -41,4 +42,5 @@ export const CUSTOMER_MODULES: readonly MockModule[] = [
   reseller,
   resellerGift,
   resellerSettings,
+  storefront,
 ]

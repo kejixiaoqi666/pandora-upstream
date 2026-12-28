@@ -65,9 +65,9 @@ EOF
     proxy_hide_header X-Pandora-Shop;
     add_header X-Pandora-Shop \$host always;
 EOF
-    for path in /redeem /import /v1/redeem /v1/redeem/preview; do
+    for path in /redeem /import /v1/redeem /v1/redeem/preview /shop /v1/shop /v1/shop/pay-methods /v1/shop/renew/lookup /v1/shop/orders; do
       method=GET
-      [[ $path != /v1/* ]] || method=POST
+      [[ $path != /v1/redeem* && $path != /v1/shop/renew/lookup && $path != /v1/shop/orders ]] || method=POST
       cat <<EOF
     location = $path {
         if (\$request_method != $method) { return 405; }
@@ -76,6 +76,14 @@ EOF
     }
 EOF
     done
+    # 分站的付款与查单：订单号在路径里，正则 location 不能给 proxy_pass 带路径
+    cat <<EOF
+    location ~ "^/v1/shop/orders/[0-9a-f-]{36}(/pay)?\$" {
+        if (\$request_method != POST) { return 405; }
+        limit_req zone=$api burst=20 nodelay;
+        proxy_pass http://$up;
+    }
+EOF
     printf '    location / { return 404; }\n}\n'
   done
 }

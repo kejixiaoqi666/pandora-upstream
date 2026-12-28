@@ -92,7 +92,8 @@ func (s *Service) SalesBreakdown(ctx context.Context, from, to time.Time) (Sales
 	for _, k := range append(kinds, legacyKindRows...) {
 		// 迁入的历史订单没有渠道，都是零售
 		ch := &out.Channels[0]
-		if k.Channel == ChannelReseller {
+		if k.Channel == ChannelReseller || k.Channel == ChannelShop {
+			// 分站单是客户付给平台的钱，记在分销一行
 			ch = &out.Channels[1]
 		}
 		ch.Sales = ch.Sales.Add(k.Amount)

@@ -134,6 +134,7 @@ type commissionEntryResponse struct {
 	CreatedAt    time.Time `json:"created_at"`
 	OrderNo      string    `json:"order_no"`
 	From         string    `json:"from"`
+	Source       string    `json:"source"`
 }
 
 // myWithdrawalResponse 是用户端提现记录一行。
@@ -298,6 +299,7 @@ func entryFrom(e service.EntryView) (commissionEntryResponse, error) {
 		CreatedAt:    e.CreatedAt,
 		OrderNo:      e.OrderNo,
 		From:         e.From,
+		Source:       e.Source,
 	}, nil
 }
 

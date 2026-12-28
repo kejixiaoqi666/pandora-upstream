@@ -323,6 +323,12 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	} else if err := resellerH.UseRedeemPage(shell); err != nil {
 		r.log.Error("嵌入的礼品卡兑换页不能用", zap.Error(err))
 	}
+	// 分销商分站页同理是 shop.html（vite --mode shop）；没构建时 GET /shop 回 404
+	if shell, err := fs.ReadFile(web.CustomerApp, "shop.html"); err != nil {
+		r.log.Info("没有嵌入分销分站页", zap.Error(err))
+	} else if err := resellerH.UseShopPage(shell); err != nil {
+		r.log.Error("嵌入的分销分站页不能用", zap.Error(err))
+	}
 	mods := []route.Module{
 		settingsH,
 		audith.New(svc.audit),

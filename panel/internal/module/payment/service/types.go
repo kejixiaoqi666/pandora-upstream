@@ -315,8 +315,10 @@ type CreateIntentInput struct {
 	Method          string // 渠道内方式；空串取渠道默认
 	Title           string // 收银台商品名
 	ReturnURL       string // 付完回跳地址；不是本站地址时改用缺省
-	ClientIP        string
-	ExpiresAt       *time.Time // 订单付款期限；意图有效期取它与 30 分钟里较早的
+	// ReturnURLTrusted 为真时回跳地址由调用方自己拼（分销商分站：分销专用订阅域名或他绑定的店铺域名），原样用、不按站点别名核对
+	ReturnURLTrusted bool
+	ClientIP         string
+	ExpiresAt        *time.Time // 订单付款期限；意图有效期取它与 30 分钟里较早的
 }
 
 // IntentResult 是收银台跳转信息。

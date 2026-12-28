@@ -4,6 +4,7 @@
   {"code": "release.billing.onchain", "kind": "长期", "purpose": "暂停展示和发起链上支付"},
   {"code": "release.billing.traffic_boost", "kind": "长期", "purpose": "停售流量加油包，不影响旧订单和已购流量"},
   {"code": "release.reseller.gift_cards", "kind": "长期", "purpose": "暂停分销商开新卡，保留已开卡的使用和退款"},
+  {"code": "release.reseller.storefront", "kind": "临时", "purpose": "分销商分站按名单分步开放，全量开放且稳定后删掉"},
   {"code": "release.reseller.shop_managed", "kind": "长期", "purpose": "只为回滚保留数据库行，不重新开放入口"},
   {"code": "release.security.insider_group", "kind": "长期", "purpose": "控制内鬼组防护"},
   {"code": "release.security.watch_groups", "kind": "长期", "purpose": "控制观察组诱饵地址下发"},

@@ -284,6 +284,7 @@ EOF
 
 # 订阅域名 $d 的 443：只放行订阅拉取（GET /<12 位十六进制前缀>/<令牌>）、私有 DoH（<订阅链接>/dns-query）、导入页点击上报（POST <订阅链接>/e）、用户端探测接口 /v1/sub-probe（GET/HEAD 回 204），
 # 与分销礼品卡的公共兑换（GET /redeem 页、POST /v1/redeem 及其 preview；页面不带站点品牌，限频在面板里按 IP 与网段），
+# 分销商分站（GET /shop 页、GET /v1/shop 与 /v1/shop/pay-methods、POST /v1/shop/renew/lookup、/v1/shop/orders[/<id>[/pay]]），
 # 用户端、后台、其余 API 一律 404（订阅域名不暴露后台前缀与登录入口）
 server {
     listen 0.0.0.0:443 ssl;
@@ -410,6 +411,52 @@ server {
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_connect_timeout 5s;
         proxy_read_timeout 15s;
+    }
+
+    location = /shop {
+        # 分销商分站页（自包含 HTML，免登录）；limit_except GET 会同时放行 HEAD
+        limit_except GET { deny all; }
+        limit_req zone=pandora_api burst=20 nodelay;
+        proxy_pass http://pandora_public;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              \$host;
+        proxy_set_header X-Real-IP         \$remote_addr;
+        proxy_set_header X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 10s;
+    }
+
+    location ~ ^/v1/shop(/pay-methods)?$ {
+        # 分站页的两个只读接口（首页数据、支付方式）；按 IP 与网段的严格限频在面板里
+        limit_except GET { deny all; }
+        limit_req zone=pandora_api burst=20 nodelay;
+        proxy_pass http://pandora_public;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              \$host;
+        proxy_set_header X-Real-IP         \$remote_addr;
+        proxy_set_header X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 10s;
+    }
+
+    location ~ "^/v1/shop/(renew/lookup|orders(/[0-9a-f-]{36}(/pay)?)?)$" {
+        # 分站的续费查询、下单、付款、查单，只收 POST 小 JSON；按 IP 与网段的严格限频在面板里
+        limit_except POST { deny all; }
+        limit_req zone=pandora_api burst=20 nodelay;
+        client_max_body_size 4k;
+        proxy_pass http://pandora_public;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              \$host;
+        proxy_set_header X-Real-IP         \$remote_addr;
+        proxy_set_header X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 20s;
     }
 
     location / {

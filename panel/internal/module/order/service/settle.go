@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/shopspring/decimal"
+
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
 	"github.com/aegispanel/aegis/internal/module/order/model"
@@ -85,7 +87,12 @@ func (s *Service) SettlePayment(ctx context.Context, in paymentsvc.SettleInput) 
 		if o.SubscriptionID == nil {
 			return fmt.Errorf("order: %s 订单缺订阅 %s", o.Kind, o.ID)
 		}
-		sub, err := s.subs.Lock(ctx, *o.SubscriptionID, &o.UserID)
+		lock := func() (subsvc.Subscription, error) { return s.subs.Lock(ctx, *o.SubscriptionID, &o.UserID) }
+		if o.Channel == ChannelShop {
+			// 分站续费单续的是分销商名下的分销订阅：按属主取的 Lock 碰不到分销订阅
+			lock = func() (subsvc.Subscription, error) { return s.subs.LockReseller(ctx, *o.SubscriptionID, o.UserID) }
+		}
+		sub, err := lock()
 		if err != nil {
 			return err
 		}
@@ -139,15 +146,16 @@ func (s *Service) SettlePayment(ctx context.Context, in paymentsvc.SettleInput) 
 	if s.hook != nil && o.Kind != KindTopup && o.TotalAmount.IsPositive() {
 		// Paid 仍是 in.Amount（不含手续费，佣金基数不变）
 		if err := s.hook.OnOrderPaid(ctx, PaidOrder{
-			OrderID:   o.ID,
-			OrderNo:   o.OrderNo,
-			UserID:    o.UserID,
-			Kind:      o.Kind,
-			Total:     o.TotalAmount,
-			Paid:      in.Amount,
-			PaidAt:    now,
-			PaymentID: in.PaymentID,
-			Reseller:  o.Channel == ChannelReseller,
+			OrderID:    o.ID,
+			OrderNo:    o.OrderNo,
+			UserID:     o.UserID,
+			Kind:       o.Kind,
+			Total:      o.TotalAmount,
+			Paid:       in.Amount,
+			PaidAt:     now,
+			PaymentID:  in.PaymentID,
+			Reseller:   o.Channel != ChannelRetail,
+			ShopProfit: shopProfit(o),
 		}); err != nil {
 			return err
 		}
@@ -233,4 +241,13 @@ func (s *Service) postSettlement(ctx context.Context, o model.Order, in payments
 		return paymentsvc.NotPayable(paymentsvc.CaseReleasedOrder, o.Status)
 	}
 	return err
+}
+
+// shopProfit 是分站单的利润：小计 − 下单时的拿货价（库约束保证不为负）；不是分站单为 nil。
+func shopProfit(o model.Order) *decimal.Decimal {
+	if o.Channel != ChannelShop || o.ShopCost == nil {
+		return nil
+	}
+	p := o.SubtotalAmount.Sub(*o.ShopCost)
+	return &p
 }

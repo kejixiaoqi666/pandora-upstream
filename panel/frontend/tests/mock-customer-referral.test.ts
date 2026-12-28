@@ -80,14 +80,16 @@ describe('mock api · customer referral', () => {
     expect(res.status).toBe(200)
     const json = (await res.json()) as {
       summary: { withdraw_enabled: boolean; withdraw_methods: string[]; direct_rate_bp: number; paid_invitees: number }
-      entries: Array<{ level: number; from: string; status: string; under_review: boolean }>
+      entries: Array<{ level: number; from: string; status: string; under_review: boolean; source: string }>
     }
     expect(json.summary.withdraw_enabled).toBe(true)
     expect(json.summary).not.toHaveProperty('site_currency')
-    // 付费好友只算第 1 级、不算已作废的；第 2、3 级条目不带邮箱
+    // 付费好友只算邀请返利的第 1 级、不算已作废的；第 2、3 级条目不带邮箱；分站收益不经邀请，没有邀请人
     expect(json.summary.paid_invitees).toBe(
-      new Set(json.entries.filter((e) => e.level === 1 && e.status !== 'voided').map((e) => e.from)).size,
+      new Set(json.entries.filter((e) => e.source === 'referral' && e.level === 1 && e.status !== 'voided').map((e) => e.from)).size,
     )
+    expect(json.entries.filter((e) => e.source === 'shop').length).toBeGreaterThan(0)
+    for (const e of json.entries.filter((x) => x.source === 'shop')) expect(e.from).toBe('')
     for (const e of json.entries.filter((x) => x.level > 1)) expect(e.from).toBe('')
     expect(json.summary.withdraw_methods).toContain('usdt_trc20')
     expect(json.summary.direct_rate_bp).toBe(2000)

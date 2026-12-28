@@ -28,6 +28,8 @@ import (
 const (
 	ChannelRetail   = "retail"
 	ChannelReseller = "reseller"
+	// ChannelShop 是分销商分站上客户付款的单（storefront.go）
+	ChannelShop = "shop"
 )
 
 const (

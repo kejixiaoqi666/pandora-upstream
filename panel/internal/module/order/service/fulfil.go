@@ -70,7 +70,7 @@ func (s *Service) fulfil(ctx context.Context, o model.Order, at time.Time, actor
 			SourceOrderID: &orderID,
 			Label:         label,
 			Actor:         actor,
-			Reseller:      o.Channel == ChannelReseller,
+			Reseller:      o.Channel != ChannelRetail,
 		})
 		if err != nil {
 			return model.Order{}, err
@@ -99,7 +99,7 @@ func (s *Service) fulfil(ctx context.Context, o model.Order, at time.Time, actor
 			OrderID:        &orderID,
 			Actor:          actor,
 			Source:         "order",
-			Reseller:       o.Channel == ChannelReseller,
+			Reseller:       o.Channel != ChannelRetail,
 		}); err != nil {
 			return model.Order{}, err
 		}

@@ -21,6 +21,7 @@ import { loadView } from './view-pref'
 import { GiftTab } from './GiftTab'
 import { GiftOpenSheet, type RevealCard } from './GiftSheets'
 import { IntroSheet } from './SettingsSheets'
+import { StorefrontTab } from './StorefrontTab'
 
 // 分销中心（#/reseller）：还不是分销商时是申请；是分销商时是总览（余额、折扣、今天还能开几份）、
 // 批量开、按链接续费、名下分销订阅列表（勾选续费、详情弹窗、重置链接、先预估再销毁）。
@@ -132,16 +133,16 @@ function Apply({ me }: { me: ResellerMe }) {
 }
 
 // ---------------------------------------------------------------------------
-// 分销商的中心：顶上一张总览卡（余额、开、续），下面的页签：订阅（默认，天天用）、兑换码、统计、设置。页签写在地址的 tab 里
+// 分销商的中心：顶上一张总览卡（余额、开、续），下面的页签：订阅（默认，天天用）、兑换码、分站（发布开关开着才有）、统计、设置。页签写在地址的 tab 里
 // ---------------------------------------------------------------------------
-const TABS = ['subs', 'gift', 'stats', 'settings'] as const
+const TABS = ['subs', 'gift', 'shop', 'stats', 'settings'] as const
 type Tab = (typeof TABS)[number]
 
 function Center({ me }: { me: ResellerMe }) {
   const active = me.status === 'active'
   const canSell = active && me.enabled
   const { query } = useHashLocation()
-  const tab = TABS.find((t) => t === query.get('tab')) ?? 'subs'
+  const tab = TABS.find((t) => t === query.get('tab') && (t !== 'shop' || me.storefront_released)) ?? 'subs'
   // 换页签时列表的筛选留在地址里，切回来还在
   const setTab = (next: Tab) => navigate('/reseller', { query: { ...Object.fromEntries(query), tab: next === 'subs' ? '' : next }, replace: true })
   const [subscription, setSubscription] = useState('')
@@ -197,6 +198,7 @@ function Center({ me }: { me: ResellerMe }) {
         items={[
           { value: 'subs', label: '我卖出的订阅' },
           ...(me.gift_released || me.gift_any ? [{ value: 'gift' as const, label: '兑换码' }] : []),
+          ...(me.storefront_released ? [{ value: 'shop' as const, label: '分站' }] : []),
           { value: 'stats', label: '统计' },
           { value: 'settings', label: '设置' },
         ]}
@@ -206,6 +208,7 @@ function Center({ me }: { me: ResellerMe }) {
       <div key={tab} role="tabpanel" id={`reseller-${tab}`} aria-labelledby={`reseller-tab-${tab}`} className="animate-enter">
         {tab === 'subs' && <SubsTab me={me} total={total} canSell={canSell} onOpen={() => setSheet('open')} onExport={setExporting} initialSearch={subscription} />}
         {tab === 'gift' && <GiftTab me={me} fresh={freshGift} onFreshDone={() => setFreshGift(null)} onOpen={() => setSheet('gift')} onManage={(id) => { setSubscription(id); navigate('/reseller', { replace: true }) }} />}
+        {tab === 'shop' && <StorefrontTab me={me} />}
         {tab === 'stats' && <StatsPanel />}
         {tab === 'settings' && (
           <Rows className={css.settings}>

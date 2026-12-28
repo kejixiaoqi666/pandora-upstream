@@ -256,11 +256,15 @@ refute -Fq 'sub-probe/' "$TEST_DIR/sub.conf"
 [[ "$(grep -c '/e\$" {' "$TEST_DIR/sub.conf")" -eq 1 ]]
 # 带 {n} 量词的正则 location 必须加引号：不加时 nginx 把花括号当块边界，nginx -t 失败（订阅域名的三条曾经漏了）
 refute -E '^[[:space:]]*location ~\*? [^"].*\{[0-9]' "$OUT" "$TEST_DIR/sub.conf"
-# sub.conf 含主站：只数订阅域名多出来的两条（上报、兑换接口）
-[[ "$(grep -c 'limit_except POST { deny all; }' "$TEST_DIR/sub.conf")" -eq "$(( $(grep -c 'limit_except POST { deny all; }' "$OUT") + 2 ))" ]]
+# sub.conf 含主站：只数订阅域名多出来的三条（上报、兑换接口、分站的写接口）
+[[ "$(grep -c 'limit_except POST { deny all; }' "$TEST_DIR/sub.conf")" -eq "$(( $(grep -c 'limit_except POST { deny all; }' "$OUT") + 3 ))" ]]
 # 分销礼品卡公共兑换：页面只放行 GET，接口只放行这四条路径的 POST；订阅域名上别的 /v1 照旧 404
 [[ "$(grep -c 'location = /redeem {' "$TEST_DIR/sub.conf")" -eq 1 ]]
 [[ "$(grep -cF 'location ~ ^/v1/redeem(/preview)?$ {' "$TEST_DIR/sub.conf")" -eq 1 ]]
+# 分销商分站：页面与两个读接口只放行 GET，写接口只放行续费查询、下单、付款、查单的 POST
+[[ "$(grep -c 'location = /shop {' "$TEST_DIR/sub.conf")" -eq 1 ]]
+[[ "$(grep -cF 'location ~ ^/v1/shop(/pay-methods)?$ {' "$TEST_DIR/sub.conf")" -eq 1 ]]
+[[ "$(grep -cF 'location ~ "^/v1/shop/(renew/lookup|orders(/[0-9a-f-]{36}(/pay)?)?)$" {' "$TEST_DIR/sub.conf")" -eq 1 ]]
 refute -Fq 'location /v1/' "$TEST_DIR/sub.conf"
 refute -Fq 'location ^~ /v1' "$TEST_DIR/sub.conf"
 [[ "$(grep -c 'dns-query\$" {' "$TEST_DIR/sub.conf")" -eq 1 ]]

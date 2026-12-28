@@ -159,6 +159,11 @@ func basisOf(src basisSource, orderIDs []uuid.UUID, po periodOrders) prorationBa
 			continue
 		}
 		paidPart := o.SubtotalAmount.Sub(o.DiscountAmount).Sub(o.WaivedAmount)
+		if o.ShopCost != nil {
+			// 分站单客户付的是分站售价，其中利润已记成分销商的佣金；订阅的付费基数只算拿货价，
+			// 分销销毁按它折算退回分销商余额，与他在分销中心自己开的一样（利润不随销毁退回，由他与客户自己结）
+			paidPart = *o.ShopCost
+		}
 		if o.CreditEstimated {
 			// 估算的抵扣不是用户付的钱：只计实付，否则下一次换套餐或礼品卡换掉会把估算退进余额
 			paidPart = paidPart.Sub(o.ProrationCreditAmount)

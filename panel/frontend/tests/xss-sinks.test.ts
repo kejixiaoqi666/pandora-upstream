@@ -84,7 +84,7 @@ describe('XSS · 令牌不能从页面里被读走', () => {
   const all = files(SRC)
 
   it('localStorage 只用于登录标志、主题与最近操作时间', () => {
-    const allowed = new Set(['core/snapshot-clear.ts', 'core/snapshot.ts', 'core/storage.ts', 'core/token.ts', 'core/theme.ts', 'admin/idle.ts', 'admin/scale.ts', 'admin/screens/security/access-presets.ts','customer/appearance.ts', 'customer/landing.ts', 'customer/Notices.tsx', 'customer/screens/subs/probe.ts', 'customer/screens/reseller/view-pref.ts', 'customer/screens/common/pay-launch.ts', 'customer/track/start.ts', 'ui/usePasswordReveal.ts'])
+    const allowed = new Set(['core/snapshot-clear.ts', 'core/snapshot.ts', 'core/storage.ts', 'core/token.ts', 'core/theme.ts', 'admin/idle.ts', 'admin/scale.ts', 'admin/screens/security/access-presets.ts','customer/appearance.ts', 'customer/landing.ts', 'customer/Notices.tsx', 'customer/screens/subs/probe.ts', 'customer/screens/reseller/view-pref.ts', 'customer/screens/common/pay-launch.ts', 'customer/shop/logic.ts', 'customer/track/start.ts', 'ui/usePasswordReveal.ts'])
     // core/storage.ts 的 browserStorage() 就是 localStorage，经它读写的文件同样要登记
     const hits = all.filter((p) => /\b(localStorage|browserStorage)\b/.test(read(p))).map(rel)
     expect(hits.sort()).toEqual([...allowed].sort())
@@ -136,6 +136,16 @@ describe('XSS · 令牌不能从页面里被读走', () => {
     expect(presets).toContain("PRESETS_STORAGE_KEY = 'pandora-admin-access-presets'")
     expect(presets).toContain('setItem(PRESETS_STORAGE_KEY, serializePresets(list))')
     expect(presets).toContain('({ name: p.name, view: p.filter.view, ip: p.filter.ip, user: p.filter.user })')
+  })
+
+  it('分销分站只存这台设备下过的单：订单 id、查看凭据与列表上显示的几项，不存订阅链接', () => {
+    // 分站页（customer/shop）单独下发在订阅域名或店铺域名上，不和用户端同源、没有登录态。契约要求查看凭据 token 存在本机、
+    // 不进任何地址（回跳经过支付渠道）；它只能查这一张单，不是账号令牌。写入只经 saveOrder 与 updateSavedStatus 两处
+    const shop = read(join(SRC, 'customer/shop/logic.ts'))
+    expect(shop).toContain("ORDERS_KEY = 'pandora-shop-orders'")
+    expect([...shop.matchAll(/setItem\(([^)]*)\)/g)].map((m) => m[1])).toEqual(['ORDERS_KEY, JSON.stringify(next', 'ORDERS_KEY, JSON.stringify(next'])
+    expect(shop).toContain('export interface SavedOrder extends OrderRef {')
+    expect(/\blink\b/.test(shop.slice(shop.indexOf('export interface SavedOrder'), shop.indexOf('function storage()')))).toBe(false)
   })
 
   it('用户端提醒卡只存 id：关掉的公告 id 与收起时的「o:订单 id / a:公告 id」，不含金额、正文、令牌', () => {

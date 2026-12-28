@@ -17,6 +17,7 @@ import (
 	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
 	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
+	paymentsvc "github.com/aegispanel/aegis/internal/module/payment/service"
 	"github.com/aegispanel/aegis/internal/module/reseller/repo"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
@@ -102,6 +103,11 @@ type Orders interface {
 	PreviewResellerDestroy(ctx context.Context, userID, subID uuid.UUID) (ordersvc.ResellerDestroyPreview, error)
 	ResellerDaily(ctx context.Context, userID uuid.UUID, since time.Time, tz string) ([]ordersvc.ResellerDay, error)
 	ResellerTotals(ctx context.Context, userIDs []uuid.UUID, since time.Time) ([]ordersvc.ResellerTotal, error)
+	PlaceShopOrder(ctx context.Context, in ordersvc.ShopCheckout) (ordersvc.ShopOrder, error)
+	ShopOrder(ctx context.Context, orderID, owner uuid.UUID) (ordersvc.ShopOrder, error)
+	PayShop(ctx context.Context, owner uuid.UUID, in ordersvc.PayInput) (paymentsvc.IntentResult, error)
+	QueryShop(ctx context.Context, orderID, owner uuid.UUID) (ordersvc.ShopOrder, error)
+	ShopOrders(ctx context.Context, owner uuid.UUID, limit int) ([]ordersvc.ShopOrder, error)
 }
 
 // Subscriptions 是分销中心要的订阅读写面；*subsvc.Service 直接满足。
@@ -128,6 +134,7 @@ type Subscriptions interface {
 // Plans 是套餐名的读取面；*catalogsvc.Service 直接满足。
 type Plans interface {
 	PlansByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Plan, error)
+	ListOffers(ctx context.Context, req catalogsvc.OfferRequest) ([]catalogsvc.OfferPlan, error)
 }
 
 // Hasher 是礼品卡卡密的查找 HMAC；*crypto.Keys 直接满足。

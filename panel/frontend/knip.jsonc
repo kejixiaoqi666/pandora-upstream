@@ -10,6 +10,8 @@
     "src/customer/import/main.tsx",
     // 礼品卡兑换页（vite --mode redeem）：同上
     "src/customer/redeem/main.tsx",
+    // 分销分站（vite --mode shop）：同上
+    "src/customer/shop/main.tsx",
     // vite.config.ts 用 readFileSync 读它们、输出成经典脚本，不经 import
     "src/core/boot-guard.js",
     "src/core/theme-boot.js",

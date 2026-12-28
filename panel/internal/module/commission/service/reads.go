@@ -90,7 +90,7 @@ func (s *Service) MyCommission(ctx context.Context, userID uuid.UUID) (MyCommiss
 	referees := make([]uuid.UUID, 0, len(entries))
 	seen := make(map[uuid.UUID]bool, len(entries))
 	for _, e := range entries {
-		if e.Level == 1 && !seen[e.RefereeUserID] {
+		if e.Level == 1 && e.Source != EntrySourceShop && !seen[e.RefereeUserID] {
 			seen[e.RefereeUserID] = true
 			referees = append(referees, e.RefereeUserID)
 		}
@@ -101,7 +101,7 @@ func (s *Service) MyCommission(ctx context.Context, userID uuid.UUID) (MyCommiss
 	}
 	for _, e := range entries {
 		from := ""
-		if e.Level == 1 {
+		if e.Level == 1 && e.Source != EntrySourceShop {
 			from = identitysvc.MaskEmail(emails[e.RefereeUserID])
 		}
 		out.Entries = append(out.Entries, EntryView{
@@ -116,6 +116,7 @@ func (s *Service) MyCommission(ctx context.Context, userID uuid.UUID) (MyCommiss
 			From:         from,
 			Level:        e.Level,
 			SharePercent: e.SharePercent,
+			Source:       sourceOf(e.Source),
 		})
 	}
 

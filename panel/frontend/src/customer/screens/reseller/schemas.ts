@@ -179,3 +179,47 @@ export const giftBatchesSchema = z.object({
 export const giftOpenedSchema = z.object({ batch_id: z.string(), card_ids: z.array(z.string()).default([]), count: z.number().int(), unit_price: z.number().int(), total: z.literal(0) })
 export const giftRevealedSchema = z.object({ cards: z.array(z.object({ id: z.string(), code: z.string() })) })
 export const giftVoidedSchema = z.object({ count: z.number().int() })
+
+// ---- 分站（契约「分销分站」8–10；总览的 storefront_released 在外框 queries.ts） ----
+// GET / PUT v1/me/reseller/storefront：items 是主站现在卖给他的全部套餐档；amount 为 null 是没上架。
+// code 还没开通过是空串，url 没开通、没配分销域名时空串
+export const storefrontSchema = z.object({
+  enabled: z.boolean(),
+  code: z.string(),
+  title: z.string(),
+  url: z.string(),
+  items: z.array(
+    z.object({
+      plan_id: z.string(),
+      plan_name: z.string(),
+      kind: z.enum(['subscription', 'one_time']),
+      price_id: z.string(),
+      interval: z.enum(['month', 'year', 'one_time']),
+      interval_count: z.number().int(),
+      validity_days: z.number().int().nullable(),
+      list_amount: z.number().int(),
+      cost: z.number().int(),
+      amount: z.number().int().nullable(),
+    }),
+  ),
+})
+export type Storefront = z.output<typeof storefrontSchema>
+export type StorefrontItem = Storefront['items'][number]
+
+// GET v1/me/reseller/storefront/orders：最近的分站订单；profit = 售价 − 当时的拿货价
+export const storefrontOrdersSchema = z.object({
+  items: z.array(
+    z.object({
+      order_no: z.string(),
+      kind: z.enum(['new', 'renewal']),
+      plan_name: z.string(),
+      amount: z.number().int(),
+      profit: z.number().int(),
+      status: z.enum(['pending', 'paid', 'fulfilled', 'cancelled', 'expired']),
+      created_at: z.string(),
+      paid_at: z.string().nullable(),
+      subscription_id: z.string().nullable(),
+    }),
+  ),
+})
+export type StorefrontOrder = z.output<typeof storefrontOrdersSchema>['items'][number]
