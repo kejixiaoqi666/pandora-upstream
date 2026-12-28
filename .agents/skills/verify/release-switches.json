@@ -1,0 +1,11 @@
+[
+  {"code": "release.admin.mcp", "kind": "长期", "purpose": "停用令牌管理和 MCP 访问"},
+  {"code": "release.billing.node_shop", "kind": "长期", "purpose": "停售独立节点，不影响旧订单和已购授权"},
+  {"code": "release.billing.onchain", "kind": "长期", "purpose": "暂停展示和发起链上支付"},
+  {"code": "release.billing.traffic_boost", "kind": "长期", "purpose": "停售流量加油包，不影响旧订单和已购流量"},
+  {"code": "release.reseller.gift_cards", "kind": "长期", "purpose": "暂停分销商开新卡，保留已开卡的使用和退款"},
+  {"code": "release.reseller.shop_managed", "kind": "长期", "purpose": "只为回滚保留数据库行，不重新开放入口"},
+  {"code": "release.security.insider_group", "kind": "长期", "purpose": "控制内鬼组防护"},
+  {"code": "release.security.watch_groups", "kind": "长期", "purpose": "控制观察组诱饵地址下发"},
+  {"code": "release.subscription.legacy_link", "kind": "长期", "purpose": "兼容旧版订阅地址，按旧地址实际使用情况另评估下线"}
+]

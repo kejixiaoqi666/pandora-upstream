@@ -28,6 +28,7 @@ on:
       - "panel/frontend/dev/mock/admin/node-schemas.ts"
       # admin_op_routes_test.go 核对 prod-admin 的分类表里的路由在后台引擎上真有
       - ".agents/skills/prod-admin/routes.json"
+      - ".agents/skills/verify/release-switches.json"
       - "nodeapi/**"
       - ".github/workflows/panel-newstack.yml"
       - ".github/actions/go-cache/**"
@@ -60,6 +61,7 @@ on:
       - "panel/frontend/dev/mock/admin/node-schemas.ts"
       # admin_op_routes_test.go 核对 prod-admin 的分类表里的路由在后台引擎上真有
       - ".agents/skills/prod-admin/routes.json"
+      - ".agents/skills/verify/release-switches.json"
       - "nodeapi/**"
       - ".github/workflows/panel-newstack.yml"
       - ".github/actions/go-cache/**"

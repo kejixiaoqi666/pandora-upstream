@@ -81,6 +81,15 @@ func TestNodeShopReleaseSwitch(t *testing.T) {
 	if items, err = e.svc.NodeShop(uctx); err != nil || len(items) != 1 {
 		t.Fatalf("开关打开应列出商品，得到 %d 项 %v", len(items), err)
 	}
+
+	// 全站停售只挡新单，原单还能付款、拿到授权。
+	sw.on[settingssvc.SwitchReleaseNodeShop] = false
+	code := payCode()
+	e.mkPayProvider(t, ctx, code)
+	e.payAndNotify(t, ctx, user, c.OrderID, code, "node-"+randHex(8))
+	if end, _ := grantEnd(t, e, ctx, user); end == nil {
+		t.Fatal("停售前下的单付款后没有生效的节点授权")
+	}
 }
 
 // TestBoostReleaseSwitch：流量加油包的发布开关关着时报价为空（与不卖同形）、建单 503、不落订单；打开自己的才卖。
@@ -118,5 +127,17 @@ func TestBoostReleaseSwitch(t *testing.T) {
 	c, err := e.svc.CreateBoostOrder(uctx, BoostOrderInput{SubscriptionID: sub.ID, BoostBytes: 10 * gib})
 	if err != nil || c.Status != StatusPending {
 		t.Fatalf("名单里的账号应能建单，得到 %+v %v", c, err)
+	}
+
+	// 名单移除后仍能付原单，再买被拒，已到账的流量不变。
+	sw.allow = nil
+	code := payCode()
+	e.mkPayProvider(t, ctx, code)
+	e.payAndNotify(t, ctx, user, c.OrderID, code, "boost-"+randHex(8))
+	if _, err := e.svc.CreateBoostOrder(uctx, BoostOrderInput{SubscriptionID: sub.ID, BoostBytes: 10 * gib}); codeOf(err) != errs.Unavailable {
+		t.Fatalf("停售后再买应 503，得到 %v", err)
+	}
+	if got := e.bonusTraffic(t, ctx, sub.ID); got != 10*gib {
+		t.Fatalf("停售前下的单付款后应到账 10 GiB，得到 %d 字节", got)
 	}
 }

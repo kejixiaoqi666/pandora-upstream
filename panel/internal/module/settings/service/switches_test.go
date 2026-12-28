@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -147,6 +148,34 @@ func (a *auditLog) Write(ctx context.Context, e auditsvc.Event) error {
 		data                 map[string]any
 	}{e.Action, e.ResourceType, e.Data})
 	return nil
+}
+
+// 发布开关的清理依据由 verify 维护。每个种下的 release.* 必须有且只有一条登记。
+func TestReleaseSwitchLifetimes(t *testing.T) {
+	raw, err := os.ReadFile("../../../../../.agents/skills/verify/release-switches.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []struct{ Code, Kind, Purpose string }
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		t.Fatal(err)
+	}
+	var got, want []string
+	for _, entry := range entries {
+		if (entry.Kind != "临时" && entry.Kind != "长期") || strings.TrimSpace(entry.Purpose) == "" {
+			t.Fatalf("%s 要写明临时或长期，以及开关用途", entry.Code)
+		}
+		got = append(got, entry.Code)
+	}
+	for _, code := range SeedSwitches {
+		if strings.HasPrefix(code, "release.") {
+			want = append(want, code)
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("release-switches.json 登记了 %v，应为 %v", got, want)
+	}
 }
 
 func TestSwitchEnabledMissingRowIsOpen(t *testing.T) {
