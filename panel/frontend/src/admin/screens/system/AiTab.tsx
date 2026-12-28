@@ -196,7 +196,7 @@ type Fields = Partial<Record<'name' | 'scope' | 'days', string>>
 const SCOPE_OPTIONS: { value: ApiTokenScope; title: string; description: string }[] = [
   { value: 'read', title: '只读', description: '只能查看，适合巡检与排查' },
   { value: 'write', title: '可写', description: '能改设置、处理用户与订单' },
-  { value: 'support', title: '客服', description: '只能读指定的工单，不能改动或回复' },
+  { value: 'support', title: '客服', description: '自动回复全部工单，碰不到其他后台功能' },
 ]
 
 function CreateModal({ open, maxDays, onClose, onCreated }: { open: boolean; maxDays: number; onClose: () => void; onCreated: (r: ApiTokenCreated) => void }) {

@@ -55,4 +55,4 @@ globs:
 | 03:59 | `retention:payment_unverified_events` | `module/payment/task` |
 
 - 配置、req_id 与 context 的写法另见 `docs/style/go.md` 第 6 节。
-- MCP 入口（`internal/app/mcp.go`）：后台引擎上 `POST /v1/mcp`，挂在发布开关 `release.admin.mcp`（种子关）后面，官方 go-sdk 的无状态 Streamable HTTP、只回 JSON。三个工具 `list_endpoints`、`admin_get`、`admin_request`（只给可写令牌，自动带幂等键）都在进程里转成一次后台请求、再过一遍后台引擎的全部中间件（令牌门、只读模式、审计），不另写业务逻辑；响应超过 256KB 截断，非 JSON（CSV 导出）不转。客服令牌只看得到 `read_ticket`（`mcp_support.go`）：只给分类、状态与对话，正文里的链接、邮箱、UUID、IP、长密钥打码，没有写工具；要多给字段先想清楚客户能不能借 AI 套出来。`POST /mcp` 在只读模式放行表里，因为里面每次调用各自再过只读门。
+- MCP 入口（`internal/app/mcp.go`）：后台引擎上 `POST /v1/mcp`，挂在发布开关 `release.admin.mcp`（种子关）后面，官方 go-sdk 的无状态 Streamable HTTP、只回 JSON。三个工具 `list_endpoints`、`admin_get`、`admin_request`（只给可写令牌，自动带幂等键）都在进程里转成一次后台请求、再过一遍后台引擎的全部中间件（令牌门、只读模式、审计），不另写业务逻辑；响应超过 256KB 截断，非 JSON（CSV 导出）不转。客服令牌（`mcp_support.go`）接管全部待回复工单，只有 `list_tickets`、`read_ticket`、`reply_ticket`、`escalate_ticket`：只给分类、状态、有没有在用套餐与对话，正文里的链接、邮箱、UUID、IP、长密钥打码；回复带这些或网址就不发，一条客户消息只回一次（幂等键用那条消息的 id），转人工后不再回，直到人工再改状态（认 `SetStatus` 写的系统消息「客服将工单标为…」，改那句文案要一起改）；要多给字段先想清楚客户能不能借 AI 套出来。`POST /mcp` 在只读模式放行表里，因为里面每次调用各自再过只读门。

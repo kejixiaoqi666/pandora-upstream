@@ -65,9 +65,14 @@ func APITokenRouteRefused(method, route string) bool {
 	return false
 }
 
-// apiTokenSupportRoute 是客服令牌唯一能调的路由：读指定的一张工单。工单正文是客户写的，可能夹带骗 AI 的指令，
-// 所以这里是放行名单、不是拒绝名单，新加的后台接口缺省都调不了；也不给工单列表，免得被骗去翻别人的工单。
-const apiTokenSupportRoute = http.MethodGet + " /tickets/:id"
+// apiTokenSupportRoutes 是客服令牌能调的全部路由：列工单、读工单、回复、改状态（MCP 里写死只能转人工）。
+// 工单正文是客户写的，可能夹带骗 AI 的指令，所以这里是放行名单、不是拒绝名单，新加的后台接口缺省都调不了。
+var apiTokenSupportRoutes = map[string]bool{
+	"GET /tickets":             true,
+	"GET /tickets/:id":         true,
+	"POST /tickets/:id/reply":  true,
+	"POST /tickets/:id/status": true,
+}
 
 // APITokenAllowed 报告某个范围的令牌能不能调这条路由（方法 + 去掉 /v1 的 gin 模板）；不认识的范围一律不能。
 func APITokenAllowed(scope, method, route string) bool {
@@ -80,7 +85,7 @@ func APITokenAllowed(scope, method, route string) bool {
 	case authn.ScopeRead:
 		return APITokenReadAllowed(method, route)
 	case authn.ScopeSupport:
-		return method+" "+route == apiTokenSupportRoute
+		return apiTokenSupportRoutes[method+" "+route]
 	default:
 		return false
 	}

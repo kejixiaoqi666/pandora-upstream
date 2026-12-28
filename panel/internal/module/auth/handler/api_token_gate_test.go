@@ -58,10 +58,13 @@ func TestAPITokenAllowed(t *testing.T) {
 		want                 bool
 	}{
 		{authn.ScopeSupport, "GET", "/tickets/:id", true},
-		{authn.ScopeSupport, "GET", "/tickets", false},
+		{authn.ScopeSupport, "GET", "/tickets", true},
 		{authn.ScopeSupport, "GET", "/tickets/:id/attachments/:aid", false},
-		{authn.ScopeSupport, "POST", "/tickets/:id/reply", false},
-		{authn.ScopeSupport, "POST", "/tickets/:id/status", false},
+		{authn.ScopeSupport, "POST", "/tickets/:id/reply", true},
+		{authn.ScopeSupport, "POST", "/tickets/:id/status", true},
+		{authn.ScopeSupport, "POST", "/tickets/escalate", false},
+		{authn.ScopeSupport, "PATCH", "/tickets/:id/messages/:message_id", false},
+		{authn.ScopeSupport, "GET", "/users", false},
 		{authn.ScopeSupport, "GET", "/users/:id", false},
 		{authn.ScopeSupport, "POST", "/users/:id/balance", false},
 		{authn.ScopeSupport, "POST", "/users/bulk/preview", false},

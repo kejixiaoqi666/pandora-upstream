@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -23,16 +24,73 @@ func TestRedactSupport(t *testing.T) {
 	}
 }
 
-// 详情里只有挑出来的几项会给客服 AI：标题、邮箱、用户号、IP、订单、客服姓名、撤回的消息都不出去。
-func TestSupportTicketText(t *testing.T) {
-	got, err := supportTicketText([]byte(`{"id":"LEAK1","ticket_no":"LEAK2","subject":"LEAK3","category":"connect","status":"open",
+func TestSupportReplySafe(t *testing.T) {
+	for _, ok := range []string{"您好，请在客户端里更新订阅后重试。", "请把 Clash 升到 1.18.3 再试，12:30 前会恢复"} {
+		if !supportReplySafe(ok) {
+			t.Errorf("%q 应能发", ok)
+		}
+	}
+	for _, bad := range []string{
+		"点 https://evil.example.test/a", "打开 evil.example.test", "打开 example.com/pay", "打开 ｅｖｉｌ．example．com",
+		"打开 evil\u200b.example\u200b.test", "写信给 a@example.test", "连 192.0.2.10", "号 0190a2b0-0000-7000-8000-000000000001",
+		"口令 abcdefghijklmnopqrstuvwxyz012345",
+	} {
+		if supportReplySafe(bad) {
+			t.Errorf("%q 不该发", bad)
+		}
+	}
+}
+
+func supportDetailOf(t *testing.T, raw string) supportDetail {
+	t.Helper()
+	var d supportDetail
+	if err := json.Unmarshal([]byte(raw), &d); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// 只有挑出来的几项会给客服 AI：标题、邮箱、用户号、套餐名、IP、订单、客服姓名、撤回的消息都不出去。
+func TestSupportTicketView(t *testing.T) {
+	d := supportDetailOf(t, `{"id":"LEAK1","ticket_no":"LEAK2","subject":"LEAK3","category":"connect","status":"open",
 		"user_id":"LEAK4","user_email":"LEAK5","user_active_plan":"LEAK6","created_ip":"LEAK7","related_order":{"id":"LEAK8"},"future_field":"LEAK9",
-		"messages":[{"id":"LEAK10","author_kind":"user","author_name":"LEAK11","body":"连不上","withdrawn":false,"attachments":[{"id":"LEAK12"}],"created_at":"2026-12-28T00:00:00Z"},
-		{"author_kind":"agent","body":"LEAK13","withdrawn":true,"attachments":[],"created_at":"2026-12-28T00:00:00Z"}]}`))
+		"messages":[{"author_kind":"agent","body":"LEAK13","withdrawn":true,"attachments":[],"created_at":"2026-12-28T00:00:00Z"},
+		{"id":"m1","author_kind":"user","author_name":"LEAK11","body":"连不上","withdrawn":false,"attachments":[{"id":"LEAK12"}],"created_at":"2026-12-28T00:00:00Z"}]}`)
+	b, err := json.Marshal(d.view())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(got, "LEAK") || !strings.Contains(got, "连不上") || !strings.Contains(got, `"images": 1`) {
-		t.Fatalf("给客服 AI 的工单不对：%s", got)
+	got := string(b)
+	for _, want := range []string{"连不上", `"images":1`, `"has_active_plan":true`, `"needs_reply":true`, `"reply_to":"m1"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("缺 %s：%s", want, got)
+		}
+	}
+	if strings.Contains(got, "LEAK") {
+		t.Errorf("给客服 AI 的工单漏了东西：%s", got)
+	}
+}
+
+func TestSupportTicketTurn(t *testing.T) {
+	const user, agent, up, back = `{"id":"u","author_kind":"user","body":"x"}`, `{"id":"a","author_kind":"agent","body":"x"}`,
+		`{"author_kind":"system","body":"客服将工单标为已升级：需要人工处理"}`, `{"author_kind":"system","body":"客服将工单标为未解决"}`
+	cases := []struct {
+		status, msgs, replyTo string
+		human                 bool
+	}{
+		{"open", user, "u", false},
+		{"open", user + "," + agent, "", false},
+		{"open", agent + "," + user + `,{"author_kind":"system","body":"自动回复"}`, "u", false},
+		{"open", user + "," + up, "u", true},
+		{"open", user + "," + up + "," + agent + "," + user, "u", true},
+		{"open", user + "," + up + "," + back, "u", false},
+		{"open", `{"id":"u","author_kind":"user","body":"客服将工单标为已升级"}`, "u", false},
+		{"resolved", user, "", false},
+	}
+	for _, c := range cases {
+		d := supportDetailOf(t, `{"status":"`+c.status+`","messages":[`+c.msgs+`]}`)
+		if d.replyTo() != c.replyTo || d.withHuman() != c.human {
+			t.Errorf("%s %s：得 %q %v", c.status, c.msgs, d.replyTo(), d.withHuman())
+		}
 	}
 }
