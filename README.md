@@ -444,10 +444,10 @@ nginx 只反代用户端与后台的 HTTP；节点 gRPC（9443）由面板直接
 - `nodeapi.yml`：buf lint、格式、生成无差异、`buf breaking`。
 - `go-vulncheck.yml`：Go 依赖漏洞扫描（只报告）。
 - `subscription-e2e.yml`：订阅渲染端到端矩阵（`tests/subscription-e2e/`）。
-- `gitleaks.yml`：用 `.gitleaks.toml` 扫全部历史里的密钥与部署专属值；另一个 job 跑旧名守卫 `.github/scripts/legacy-names.sh`（用户端的旧名只许出现在脚本里的例外清单里）。
+- `gitleaks.yml`：用 `.gitleaks.toml` 扫全部历史里的密钥与部署专属值，另跑旧名守卫和说明体检。每个 PR 和每次推送到 `dev`、`main` 都跑。
 - `release.yml`：推 `v*` 标签时构建、出来源证明、建 Release。
 
-只改文档时只跑 `gitleaks.yml`。
+CI 结果以 GitHub Actions 为准。单独推送工作分支不触发 CI；要在合入前跑检查，开一个指向 `dev` 的 PR（草稿也行）。新建或更新 PR、推送到 `dev` 时按改动路径跑检查；推送到 `main` 只跑 `gitleaks.yml`。
 
 - **仓库守卫**（随 `go test ./...`）：panel 与 pdnd 两道 800 行守卫（`panel/tools/refactorcheck/linelimit_test.go`、`pdnd/linelimit_test.go`）；panel 已没有行数豁免，pdnd 只豁免 fork 来的 reality 代码。
 - 2026-09-23 起 workflow 默认 `shell: bash`（`-eo pipefail`）。在此之前 `go test … | tee` 的失败会被 `tee` 吞掉，**那之前的 race 绿灯不能当证据**。
@@ -479,8 +479,7 @@ nginx 只反代用户端与后台的 HTTP；节点 gRPC（9443）由面板直接
 | 方向 | 后端已换成主流技术栈（见「架构」与 [docs/architecture.md](docs/architecture.md)）；还没有任何生产部署，新栈直接替换，不做数据迁移与兼容期 |
 | 换栈 | P0–P7 完成（2026-10-13）：全部模块在单二进制 `pandora` 上；旧栈代码、旧迁移、旧部署脚本与旧 CI 已删；安装脚本改为单二进制直装；e2e、前端冒烟与 Playwright 购买路径都对新二进制跑。真机安装验证 10-14 完成 |
 | 发版 | 已发 v2026.10.17、v2026.10.21、v2026.10.22、v2026.10.23（GitHub Releases） |
-| 分支 | `main` 是发布分支，发版在 `main` 上打 `v*` 标签（`.github/workflows/release.yml` 构建、出来源证明、建 Release）；开发在各自的工作分支上做，开指向 `dev` 的 PR 跑 CI（工作分支的推送本身不跑），全绿后合进开发主线 `dev`；`dev` 过了发版绿灯闸就自动快进 `main`、出 Release、自动升级生产，只有带新数据库迁移、且上一版程序跑不了新表结构的版本升级前要维护者点头 |
-| CI | 只以 GitHub Actions 为准；任何分支的推送（`dependabot/**` 除外）与 PR 都跑（见上文门禁清单） |
+| 分支 | 工作分支合入开发主线 `dev`，CI 触发条件见上文「CI 门禁」。面板发版时，发布流程把 `main` 快进到通过检查的提交，打 `v*` 标签、出 Release 并自动升级生产。 |
 | 前端 | `panel/frontend` 不换，接口 JSON 形状保持不变；鉴权改为短期 access 令牌 + refresh cookie |
 | 客户端登录（CLIENT-AUTH） | 2026-10-05 移出主线，专心做面板：设备码登录与设备签名的实现代码、发布门禁脚本和 8 个 `pandora-*` 命令在 tag `archive/client-auth`；三份冻结设计稿和两个从未应用的迁移也一并存档在该 tag，以后做客户端时从那里取 |
 
