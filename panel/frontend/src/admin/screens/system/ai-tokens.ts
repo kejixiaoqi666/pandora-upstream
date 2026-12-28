@@ -8,7 +8,7 @@ export const apiTokenSchema = z.object({
   user_id: z.string(),
   owner_email: z.string(),
   name: z.string(),
-  scope: z.enum(['read', 'write']),
+  scope: z.enum(['read', 'write', 'support']),
   tail: z.string(),
   created_at: z.string(),
   expires_at: z.string(),
@@ -31,7 +31,7 @@ export type ApiTokenCreated = z.output<typeof apiTokenCreatedSchema>
 export const apiTokenRevoked = z.undefined()
 
 export type ApiTokenScope = ApiToken['scope']
-export const SCOPE_LABEL: Readonly<Record<ApiTokenScope, string>> = { read: '只读', write: '可写' }
+export const SCOPE_LABEL: Readonly<Record<ApiTokenScope, string>> = { read: '只读', write: '可写', support: '客服' }
 export const DAY_OPTIONS = [7, 30, 90] as const
 export const NAME_MAX = 40
 

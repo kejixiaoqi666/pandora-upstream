@@ -65,6 +65,27 @@ func APITokenRouteRefused(method, route string) bool {
 	return false
 }
 
+// apiTokenSupportRoute 是客服令牌唯一能调的路由：读指定的一张工单。工单正文是客户写的，可能夹带骗 AI 的指令，
+// 所以这里是放行名单、不是拒绝名单，新加的后台接口缺省都调不了；也不给工单列表，免得被骗去翻别人的工单。
+const apiTokenSupportRoute = http.MethodGet + " /tickets/:id"
+
+// APITokenAllowed 报告某个范围的令牌能不能调这条路由（方法 + 去掉 /v1 的 gin 模板）；不认识的范围一律不能。
+func APITokenAllowed(scope, method, route string) bool {
+	if APITokenRouteRefused(method, route) {
+		return false
+	}
+	switch scope {
+	case authn.ScopeWrite:
+		return true
+	case authn.ScopeRead:
+		return APITokenReadAllowed(method, route)
+	case authn.ScopeSupport:
+		return method+" "+route == apiTokenSupportRoute
+	default:
+		return false
+	}
+}
+
 // APITokenReadAllowed 报告只读令牌能不能调这条路由。
 func APITokenReadAllowed(method, route string) bool {
 	return method == http.MethodGet || method == http.MethodHead || apiTokenReadPosts[method+" "+route]
@@ -85,12 +106,16 @@ func (h *Handler) APITokenGate() gin.HandlerFunc {
 			httpx.Fail(c, errs.Newf(errs.Forbidden, "这个接口不对 AI 运维令牌开放，请管理员在后台操作"))
 			return
 		}
-		if APITokenReadAllowed(method, route) {
-			c.Next()
+		if !APITokenAllowed(p.TokenScope, method, route) {
+			msg := "这个令牌没有调用此接口的权限"
+			if p.TokenScope == authn.ScopeRead {
+				msg = "只读令牌不能改动数据"
+			}
+			httpx.Fail(c, errs.Newf(errs.Forbidden, msg))
 			return
 		}
-		if p.TokenScope != authn.ScopeWrite {
-			httpx.Fail(c, errs.Newf(errs.Forbidden, "只读令牌不能改动数据"))
+		if APITokenReadAllowed(method, route) {
+			c.Next()
 			return
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, httpx.MaxBodyBytes))

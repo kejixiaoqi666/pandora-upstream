@@ -26,6 +26,7 @@ import (
 // AI 运维（MCP）入口：POST /v1/mcp 挂在后台引擎上，AI 客户端带 AI 运维令牌（Authorization: Bearer pdmcp_…）用 MCP 的
 // Streamable HTTP（无会话、回 JSON）调三个工具：列接口、读、改。读和改都在进程里转给后台引擎本身，
 // 所以校验、审计（认证方式记 api_token）、只读模式、幂等、限额与浏览器里点的完全一样；能调什么由 auth 的 APITokenGate 定。
+// 客服令牌（pdsup_…）只看得到一个工具 read_ticket，见 mcp_support.go。
 // 入口本身挂发布开关 release.admin.mcp（关着回 503）。
 
 const (
@@ -92,7 +93,7 @@ func (m *mcpEndpoint) serve(c *gin.Context) {
 	if h := c.GetHeader("Authorization"); len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
 		raw = strings.TrimSpace(h[7:])
 	}
-	if !strings.HasPrefix(raw, authsvc.APITokenPrefix) {
+	if !authsvc.HasAPITokenPrefix(raw) {
 		c.Header("WWW-Authenticate", `Bearer realm="pandora-mcp"`)
 		httpx.Fail(c, errs.Newf(errs.Unauthorized, "需要 AI 运维令牌：在后台「设置 › AI 运维」建一个"))
 		return
@@ -138,6 +139,9 @@ type adminRequestInput struct {
 
 // server 按调用方建一个 MCP 服务：只读令牌不给 admin_request。
 func (m *mcpEndpoint) server(caller mcpCaller) *mcp.Server {
+	if caller.principal.TokenScope == authn.ScopeSupport {
+		return m.supportServer(caller)
+	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "pandora-admin", Title: "Pandora 后台", Version: "1"},
 		&mcp.ServerOptions{Instructions: mcpInstructions})
 	mcp.AddTool(s, &mcp.Tool{
@@ -193,10 +197,7 @@ func (m *mcpEndpoint) endpoints(scope, filter string) string {
 	n := 0
 	for _, ri := range m.routes {
 		route := strings.TrimPrefix(ri.Path, "/v1")
-		if ri.Method == http.MethodHead || authh.APITokenRouteRefused(ri.Method, route) {
-			continue
-		}
-		if scope != authn.ScopeWrite && !authh.APITokenReadAllowed(ri.Method, route) {
+		if ri.Method == http.MethodHead || !authh.APITokenAllowed(scope, ri.Method, route) {
 			continue
 		}
 		if filter != "" && !strings.Contains(strings.ToLower(route), filter) {
@@ -228,28 +229,10 @@ func (m *mcpEndpoint) call(ctx context.Context, caller mcpCaller, method, path, 
 	if query != "" {
 		target += "?" + query
 	}
-	req, err := http.NewRequestWithContext(authn.With(ctx, caller.principal), method, target, bytes.NewReader(body))
+	rec, err := m.forward(ctx, caller, method, target, body, idemKey)
 	if err != nil {
 		return textResult("path 不合法："+err.Error(), true)
 	}
-	if len(body) > 0 {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if idemKey != "" {
-		req.Header.Set("Idempotency-Key", idemKey)
-	}
-	if caller.meta.IP != "" {
-		req.Header.Set("X-Real-IP", caller.meta.IP)
-	}
-	req.Header.Set("User-Agent", strings.TrimSpace("pandora-mcp "+caller.meta.UserAgent))
-	req.RemoteAddr = "127.0.0.1:0"
-
-	rec := newCappedRecorder(mcpBodyMax)
-	m.eng.ServeHTTP(rec, req)
-	m.log.Info("AI 运维令牌调用后台接口",
-		zap.String("token_id", caller.tokenID.String()), zap.String("method", method), zap.Int("status", rec.status),
-		zap.String("inner_request_id", rec.Header().Get("X-Request-ID")))
-
 	out := map[string]any{"status": rec.status, "request_id": rec.Header().Get("X-Request-ID")}
 	ctype := rec.Header().Get("Content-Type")
 	isJSON := strings.HasPrefix(ctype, "application/json")
@@ -269,6 +252,32 @@ func (m *mcpEndpoint) call(ctx context.Context, caller mcpCaller, method, path, 
 		return textResult("整理响应失败", true)
 	}
 	return textResult(string(text), rec.status >= 400)
+}
+
+// forward 以令牌的身份在后台引擎上走一次请求。
+func (m *mcpEndpoint) forward(ctx context.Context, caller mcpCaller, method, target string, body []byte, idemKey string) (*cappedRecorder, error) {
+	req, err := http.NewRequestWithContext(authn.With(ctx, caller.principal), method, target, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if idemKey != "" {
+		req.Header.Set("Idempotency-Key", idemKey)
+	}
+	if caller.meta.IP != "" {
+		req.Header.Set("X-Real-IP", caller.meta.IP)
+	}
+	req.Header.Set("User-Agent", strings.TrimSpace("pandora-mcp "+caller.meta.UserAgent))
+	req.RemoteAddr = "127.0.0.1:0"
+
+	rec := newCappedRecorder(mcpBodyMax)
+	m.eng.ServeHTTP(rec, req)
+	m.log.Info("AI 运维令牌调用后台接口",
+		zap.String("token_id", caller.tokenID.String()), zap.String("method", method), zap.Int("status", rec.status),
+		zap.String("inner_request_id", rec.Header().Get("X-Request-ID")))
+	return rec, nil
 }
 
 func textResult(text string, isErr bool) *mcp.CallToolResult {

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+
+	"github.com/aegispanel/aegis/internal/pkg/authn"
 )
 
 // 令牌写请求的正文：任何一层有非空的密钥类字段就拒；空值（清空、不改）与只是名字里带这些词的字段放过。
@@ -46,5 +48,34 @@ func TestAPITokenSecretFieldMatchesAdminOp(t *testing.T) {
 	}
 	if got := apiTokenSecretFieldPattern; got != table.SecretField {
 		t.Errorf("密钥字段正则 %q 与 routes.json 的 %q 不一致", got, table.SecretField)
+	}
+}
+
+// 客服令牌是放行名单：只能读一张工单；不认识的范围什么都不能调（旧数据、手改库都不会变成只读）。
+func TestAPITokenAllowed(t *testing.T) {
+	cases := []struct {
+		scope, method, route string
+		want                 bool
+	}{
+		{authn.ScopeSupport, "GET", "/tickets/:id", true},
+		{authn.ScopeSupport, "GET", "/tickets", false},
+		{authn.ScopeSupport, "GET", "/tickets/:id/attachments/:aid", false},
+		{authn.ScopeSupport, "POST", "/tickets/:id/reply", false},
+		{authn.ScopeSupport, "POST", "/tickets/:id/status", false},
+		{authn.ScopeSupport, "GET", "/users/:id", false},
+		{authn.ScopeSupport, "POST", "/users/:id/balance", false},
+		{authn.ScopeSupport, "POST", "/users/bulk/preview", false},
+		{authn.ScopeRead, "GET", "/users/:id", true},
+		{authn.ScopeRead, "POST", "/users/bulk/preview", true},
+		{authn.ScopeRead, "POST", "/users/:id/balance", false},
+		{authn.ScopeWrite, "POST", "/users/:id/balance", true},
+		{authn.ScopeWrite, "POST", "/doh-keys", false},
+		{"", "GET", "/tickets/:id", false},
+		{"other", "GET", "/tickets/:id", false},
+	}
+	for _, c := range cases {
+		if got := APITokenAllowed(c.scope, c.method, c.route); got != c.want {
+			t.Errorf("%q %s %s：得 %v，应 %v", c.scope, c.method, c.route, got, c.want)
+		}
 	}
 }

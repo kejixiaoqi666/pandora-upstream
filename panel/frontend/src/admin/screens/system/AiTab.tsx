@@ -196,6 +196,7 @@ type Fields = Partial<Record<'name' | 'scope' | 'days', string>>
 const SCOPE_OPTIONS: { value: ApiTokenScope; title: string; description: string }[] = [
   { value: 'read', title: '只读', description: '只能查看，适合巡检与排查' },
   { value: 'write', title: '可写', description: '能改设置、处理用户与订单' },
+  { value: 'support', title: '客服', description: '只能读指定的工单，不能改动或回复' },
 ]
 
 function CreateModal({ open, maxDays, onClose, onCreated }: { open: boolean; maxDays: number; onClose: () => void; onCreated: (r: ApiTokenCreated) => void }) {
@@ -273,7 +274,7 @@ function CreateModal({ open, maxDays, onClose, onCreated }: { open: boolean; max
             if (errors.name) setErrors((p) => ({ ...p, name: undefined }))
           }}
         />
-        <RadioCards label="权限" options={SCOPE_OPTIONS} value={scope} onChange={setScope} columns={2} />
+        <RadioCards label="权限" options={SCOPE_OPTIONS} value={scope} onChange={setScope} />
         <Segmented label="有效期" options={dayOptions} value={days} onChange={setDays} />
         {errors.days && (
           <p className={css.muted} role="alert">

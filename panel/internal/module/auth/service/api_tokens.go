@@ -20,11 +20,30 @@ import (
 )
 
 // AI 运维令牌（MCP）：管理员在后台建，交给 AI 客户端经 POST /v1/mcp 调后台接口。
-// 明文 = APITokenPrefix + 32 字节随机串（base64url），只在创建时回一次；库里只存 SHA-256。
+// 明文 = 前缀 + 32 字节随机串（base64url），只在创建时回一次；库里只存 SHA-256。
 // 每次用都重新核对：没吊销、没到期、建令牌时记下的凭据纪元没变（改密、停用、取消管理员都会推进它）、人还在管理员名单里且账号 active。
 
-// APITokenPrefix 是 AI 运维令牌明文的前缀；鉴权中间件认这个前缀，不把它当登录会话的访问令牌校验。
-const APITokenPrefix = "pdmcp_"
+// 令牌明文的前缀；鉴权中间件认这两个前缀，不把它们当登录会话的访问令牌校验。
+const (
+	// APITokenPrefix 是只读、可写令牌的前缀。
+	APITokenPrefix = "pdmcp_"
+	// SupportTokenPrefix 是客服令牌的前缀。单用一个：不认识 support 范围的旧程序会把它当只读放行，
+	// 前缀不同，程序回滚后旧程序直接回 401，不会让客服令牌读到整个后台。
+	SupportTokenPrefix = "pdsup_"
+)
+
+// HasAPITokenPrefix 报告 s 是不是 AI 令牌的样子（只看前缀，不校验）。
+func HasAPITokenPrefix(s string) bool {
+	return strings.HasPrefix(s, APITokenPrefix) || strings.HasPrefix(s, SupportTokenPrefix)
+}
+
+// apiTokenPrefixFor 是某个范围的令牌该用的前缀。
+func apiTokenPrefixFor(scope string) string {
+	if scope == authn.ScopeSupport {
+		return SupportTokenPrefix
+	}
+	return APITokenPrefix
+}
 
 // 审计动作。
 const (
@@ -99,8 +118,10 @@ func (s *Service) CreateAPIToken(ctx context.Context, in CreateAPITokenInput) (A
 	case strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }):
 		fields["name"] = "名称不能含控制字符"
 	}
-	if in.Scope != authn.ScopeRead && in.Scope != authn.ScopeWrite {
-		fields["scope"] = "请选择只读或可写"
+	switch in.Scope {
+	case authn.ScopeRead, authn.ScopeWrite, authn.ScopeSupport:
+	default:
+		fields["scope"] = "请选择只读、可写或客服"
 	}
 	if in.Days < 1 || in.Days > APITokenMaxDays {
 		fields["days"] = "有效期在 1 到 90 天之间"
@@ -113,7 +134,7 @@ func (s *Service) CreateAPIToken(ctx context.Context, in CreateAPITokenInput) (A
 	if _, err := rand.Read(raw); err != nil {
 		return APIToken{}, "", errs.Wrap(errs.Internal, err)
 	}
-	plain := APITokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
+	plain := apiTokenPrefixFor(in.Scope) + base64.RawURLEncoding.EncodeToString(raw)
 	sum := sha256.Sum256([]byte(plain))
 	now := s.now()
 	row := model.APIToken{
@@ -219,9 +240,10 @@ func (s *Service) RevokeAPIToken(ctx context.Context, id uuid.UUID) error {
 // AuthenticateAPIToken 校验 AI 运维令牌明文，返回令牌的 id 与要放进请求的主体（后台域、TokenScope 是令牌范围、没有会话）。
 // 任何一项对不上都回同一个 401；Redis 读不到纪元回 503（鉴权失败即关）。
 func (s *Service) AuthenticateAPIToken(ctx context.Context, plain string) (uuid.UUID, authn.Principal, error) {
-	if !strings.HasPrefix(plain, APITokenPrefix) {
+	if !HasAPITokenPrefix(plain) {
 		return uuid.Nil, authn.Principal{}, errAPITokenInvalid
 	}
+	// 两个前缀一样长
 	b, err := base64.RawURLEncoding.DecodeString(plain[len(APITokenPrefix):])
 	if err != nil || len(b) != secretBytes {
 		return uuid.Nil, authn.Principal{}, errAPITokenInvalid
@@ -232,7 +254,7 @@ func (s *Service) AuthenticateAPIToken(ctx context.Context, plain string) (uuid.
 		return uuid.Nil, authn.Principal{}, errs.Wrap(errs.Unavailable, err)
 	}
 	now := s.now()
-	if !found || row.RevokedAt != nil || !now.Before(row.ExpiresAt) {
+	if !found || row.RevokedAt != nil || !now.Before(row.ExpiresAt) || !strings.HasPrefix(plain, apiTokenPrefixFor(row.Scope)) {
 		return uuid.Nil, authn.Principal{}, errAPITokenInvalid
 	}
 	epoch, err := s.sessions.epoch(ctx, row.UserID)
