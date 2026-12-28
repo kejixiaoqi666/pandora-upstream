@@ -8,7 +8,7 @@ import { useHoldings } from '../common/holdings'
 import { day, money } from '../common/purchase'
 import { tierOf, useQuote } from '../common/quote'
 import { isLive, type Subscription } from '../common/subscriptions'
-import { boostRow } from '../common/card-text'
+import { boostRow, trafficPace } from '../common/card-text'
 import { MeterSkeleton } from './Loading'
 import { TrafficMeter } from './Meter'
 import { ResetOffer } from './ResetOffer'
@@ -56,7 +56,7 @@ function TrafficBody({ sub, naming }: { sub: Subscription; naming: ReturnType<ty
         {naming.multi && <Meta>{naming.dn(sub)}</Meta>}
         {/* 没有名字那行时去掉流量块自带的上边距 */}
         <div className={naming.multi ? undefined : '-mt-6'}>
-          <TrafficMeter sub={sub} />
+          <TrafficMeter sub={sub} pace={trafficPace(sub)} />
         </div>
         {sub.plan_kind === 'subscription' && nextCycle && sub.traffic_limit !== null && (
           <Meta>

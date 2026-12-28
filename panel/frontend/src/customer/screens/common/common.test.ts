@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { copyTabText, eyebrowText, expiryText, goneHelp, goneText, heroTraffic, isExpiredNow, leakSources, lowTip, metaLine, nextUsageText, pillText, renewText, resetRow, boostRow } from './card-text'
+import { copyTabText, eyebrowText, expiryText, goneHelp, goneText, heroTraffic, isExpiredNow, leakSources, lowTip, metaLine, nextUsageText, pillText, renewText, resetRow, boostRow, trafficPace } from './card-text'
+import { paceText } from '../../kit/PaceBar'
 import { APP_UPDATE, guideApps, parseGuideDevice } from './app-update'
 import { appLink } from './apps'
 import { CLIENTS, DEVICES, detectDevice, guessDeviceFromName, protocolLabel, rateLabel, shareMessage } from './clients'
@@ -256,6 +257,28 @@ describe('subscriptions', () => {
     const once = card({ plan_kind: 'one_time', bonus_bytes: 10 * GIB, traffic_used: 50 * GIB })
     expect(heroTraffic(once)).toMatchObject({ scope: '剩余流量', bonus: '10G', bonusNote: '', tail: '不清零，用完为止' })
     expect(heroTraffic(card({ traffic_limit: null }))).toMatchObject({ big: null, ratio: null, total: null })
+  })
+
+  it('均速线：按流量所在配额行的起止算，不按订阅到期日；一次性与没有期限的不画', () => {
+    const quota = (period: string, period_start: string, period_end: string | null) => ({ ...sub().quotas[0]!, period, period_start, period_end })
+    // NOW 是 09-24 12:00：本期 09-14 到 10-14 还剩 20/30；提前续过费、到期日在后面也不影响
+    const cycle = quota('cycle', '2026-09-14T12:00:00Z', '2026-10-14T12:00:00Z')
+    expect(trafficPace(card({ quotas: [cycle] }), NOW)).toBeCloseTo(2 / 3)
+    // 按月重置的只有 month 行；同时有独立的月窗口时仍认 cycle
+    const month = quota('month', '2026-09-23T12:00:00Z', '2026-09-27T12:00:00Z')
+    expect(trafficPace(card({ quotas: [month] }), NOW)).toBeCloseTo(3 / 4)
+    expect(trafficPace(card({ quotas: [month, cycle] }), NOW)).toBeCloseTo(2 / 3)
+    // 一次性不清零，有到期日也不画
+    expect(trafficPace(card({ plan_kind: 'one_time', quotas: [quota('total', '2026-09-14T12:00:00Z', null)], current_period_end: '2026-10-24T12:00:00Z' }), NOW)).toBeNull()
+    expect(trafficPace(card({ quotas: [cycle], traffic_limit: null }), NOW)).toBeNull()
+    expect(trafficPace(card({ quotas: [cycle], status: 'expired' }), NOW)).toBeNull()
+    // 这一期过完了、后台还没滚到下一期
+    expect(trafficPace(card({ quotas: [quota('cycle', '2026-08-20T12:00:00Z', '2026-09-20T12:00:00Z')] }), NOW)).toBeNull()
+  })
+
+  it('均速线的说明：两个都是剩余；不足 1% 不写成 0%', () => {
+    expect(paceText(0.96, 0.88)).toBe('你还剩下 96% 的流量，而本期还剩 88%')
+    expect(paceText(0.004, 0)).toBe('你还剩下不到 1% 的流量，而本期还剩 0%')
   })
 
   it('流量快用完的提示：过 80% 才有；下一期清零早于到期才说到下一期恢复', () => {

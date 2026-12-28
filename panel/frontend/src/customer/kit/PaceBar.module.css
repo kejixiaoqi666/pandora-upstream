@@ -1,0 +1,49 @@
+/* 进度条的外边距穿过这层，所以它和进度条同高，均速线照它定位 */
+.meter {
+  position: relative;
+}
+
+.pace {
+  position: absolute;
+  inset-block: calc(-1 * var(--space-12));
+  width: 44px; /* 几何：线只有 3px，点按区放宽到手指点得中 */
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+
+.pace:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+/* 线：上下各探出进度条 5px；外圈用卡片底色隔开，压在填充上也看得清 */
+.pace::before {
+  content: '';
+  position: absolute;
+  inset-block: 7px;
+  left: calc(50% - 1.5px);
+  width: 3px;
+  border-radius: 99px;
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.layer {
+  z-index: 50;
+}
+
+.tip {
+  max-width: calc(100vw - 24px);
+  padding: var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  outline: none;
+  background: var(--surface);
+  box-shadow: var(--popover-shadow);
+  color: var(--text);
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-body-sm);
+}

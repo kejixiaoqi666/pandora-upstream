@@ -31,20 +31,21 @@ func importPageCSP(nonce string) string {
 
 // importPageData 是写进页面的数据；键名与前端 customer/import/logic.ts 的 ImportData 一致。
 type importPageData struct {
-	Title        string `json:"title"`
-	Plan         string `json:"plan"`
-	Profile      string `json:"profile"`
-	Link         string `json:"link"`
-	Used         int64  `json:"used"`
-	Total        int64  `json:"total"`
-	ExpireText   string `json:"expire_text"`
-	DaysLeft     int    `json:"days_left"`
-	Expired      bool   `json:"expired"`
-	Paused       bool   `json:"paused"`
-	Pending      bool   `json:"pending"`
-	RenewURL     string `json:"renew_url"`
-	ShortlinkURL string `json:"shortlink_url"`
-	TelegramURL  string `json:"telegram_url"`
+	Title        string  `json:"title"`
+	Plan         string  `json:"plan"`
+	Profile      string  `json:"profile"`
+	Link         string  `json:"link"`
+	Used         int64   `json:"used"`
+	Total        int64   `json:"total"`
+	TimeLeft     float64 `json:"time_left"`
+	ExpireText   string  `json:"expire_text"`
+	DaysLeft     int     `json:"days_left"`
+	Expired      bool    `json:"expired"`
+	Paused       bool    `json:"paused"`
+	Pending      bool    `json:"pending"`
+	RenewURL     string  `json:"renew_url"`
+	ShortlinkURL string  `json:"shortlink_url"`
+	TelegramURL  string  `json:"telegram_url"`
 	// TelegramLabel 是加群按钮文字（只有分销导入页可能有），空串 = 前端用缺省文字
 	TelegramLabel string `json:"telegram_label"`
 	// ShopRenewURL 是分销商自己店铺的续费页（只有分销导入页可能有）
@@ -93,7 +94,7 @@ func renderImportPage(shell []byte, v service.ImportView, nonce string) ([]byte,
 		title = v.Label
 	}
 	data, err := json.Marshal(importPageData{
-		Title: title, Plan: v.PlanName, Profile: v.ProfileName, Link: v.Link, Used: v.Used, Total: v.Total,
+		Title: title, Plan: v.PlanName, Profile: v.ProfileName, Link: v.Link, Used: v.Used, Total: v.Total, TimeLeft: v.TimeLeft,
 		ExpireText: v.ExpireText, DaysLeft: v.DaysLeft, Expired: v.Expired, Paused: v.Paused, Pending: v.Pending, RenewURL: v.RenewURL,
 		ShortlinkURL: v.ShortlinkURL, TelegramURL: v.TelegramURL, TelegramLabel: v.TelegramLabel, ShopRenewURL: v.ShopRenewURL, Tagline: v.Tagline, Intro: v.Intro,
 		Downloads: importDownloads(v.Downloads),

@@ -66,7 +66,7 @@ func TestRenderImportPage(t *testing.T) {
 	// 站点名里带 </script> 与占位字样：数据块不能被提前闭合，换进去的占位字样也不能再被换成 nonce
 	v := service.ImportView{
 		SiteName: `站点</script><script>alert(1)</script>__NONCE__`, ProfileName: "站点 · 年付", PlanName: "年付",
-		Link: `https://sub.example.test/0123456789ab/abcdefghijklmnop?x=1&y="2"`, Used: 5 << 30, Total: 10 << 30, ExpireText: "2027-01-02",
+		Link: `https://sub.example.test/0123456789ab/abcdefghijklmnop?x=1&y="2"`, Used: 5 << 30, Total: 10 << 30, TimeLeft: 0.25, ExpireText: "2027-01-02",
 		Expired: true, RenewURL: "https://example.test/#/checkout?renew=x", TelegramURL: "https://t.me/+AbCd_12", TelegramLabel: "进群领教程", ShopRenewURL: "https://shop.example.com/r?a=1&b=2", DaysLeft: 3,
 		Tagline: "稳定好用", Intro: "售后找店铺客服\n</script>换手机重新添加",
 	}
@@ -83,7 +83,7 @@ func TestRenderImportPage(t *testing.T) {
 	}
 	d := dataOf(t, s)
 	want := map[string]any{
-		"title": v.SiteName, "plan": "年付", "profile": "站点 · 年付", "link": v.Link, "used": float64(5 << 30), "total": float64(10 << 30),
+		"title": v.SiteName, "plan": "年付", "profile": "站点 · 年付", "link": v.Link, "used": float64(5 << 30), "total": float64(10 << 30), "time_left": 0.25,
 		"expire_text": "2027-01-02", "expired": true, "pending": false, "paused": false, "renew_url": v.RenewURL, "shortlink_url": "", "telegram_url": v.TelegramURL,
 		"telegram_label": v.TelegramLabel, "shop_renew_url": v.ShopRenewURL, "days_left": float64(3),
 		"tagline": v.Tagline, "intro": v.Intro,

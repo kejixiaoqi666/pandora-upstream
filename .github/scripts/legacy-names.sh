@@ -36,6 +36,8 @@ allow '.*' "createPortal${end}"
 allow 'panel/frontend/src/components/ui/[a-z-]+\.tsx' "[A-Za-z]+Primitive\\.Portal${end}"
 # 同上，注册页的邮箱补全直接用 Base UI 的 Autocomplete，没有经 components/ui 包一层
 allow 'panel/frontend/src/customer/EmailField\.tsx' "Autocomplete\\.Portal${end}"
+# 同上，均速线的浮层直接用 Base UI 的 Popover：订阅导入页没有 Tailwind，用不了 components/ui 那份
+allow 'panel/frontend/src/customer/kit/PaceBar\.tsx' "Popover\\.Portal${end}"
 # 审计里已存的登录失败原因，值不改（只追加的审计表）
 allow '.*' "staff_portal_blocked${end}"
 # 第三方域名（分流规则与金样）

@@ -149,3 +149,30 @@ func TestImportGuardOpenNotOwner(t *testing.T) {
 		t.Fatalf("别人的订阅应 404: %v", err)
 	}
 }
+
+// 导入页的均速线：和用量同一行配额，按这一期的起止算；一次性（total 行没有周期末）、不限量、订阅已到期为 0
+func TestImportPageTimeLeft(t *testing.T) {
+	de, ctx, _, sub, token := setupPull(t)
+	left := func() float64 {
+		t.Helper()
+		v, err := de.svc.ImportPage(ctx, ImportRequest{Prefix: testPrefix, Token: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.TimeLeft
+	}
+	// 本期 30 天过了 10 天；订阅到期日在 90 天后，不影响
+	de.exec(t, ctx, `UPDATE subscriptions SET current_period_end = now() + interval '90 days' WHERE id = ?`, sub.ID)
+	de.exec(t, ctx, `UPDATE quota_balances SET period_start = now() - interval '10 days', period_end = now() + interval '20 days' WHERE subscription_id = ?`, sub.ID)
+	if got := left(); got < 0.66 || got > 0.67 {
+		t.Fatalf("本期应还剩约 2/3，得到 %v", got)
+	}
+	de.exec(t, ctx, `UPDATE quota_balances SET limit_value = NULL WHERE subscription_id = ?`, sub.ID)
+	if got := left(); got != 0 {
+		t.Fatalf("不限量不该有均速线，得到 %v", got)
+	}
+	de.exec(t, ctx, `UPDATE quota_balances SET limit_value = ?, period = 'total', period_end = NULL WHERE subscription_id = ?`, 10*gib, sub.ID)
+	if got := left(); got != 0 {
+		t.Fatalf("一次性套餐不该有均速线，得到 %v", got)
+	}
+}

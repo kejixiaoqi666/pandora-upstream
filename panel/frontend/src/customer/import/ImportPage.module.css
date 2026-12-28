@@ -33,7 +33,7 @@
 }
 
 /* kit 的 Bar 自带上下外边距（24 / 12），这里用 gap 排 */
-.status > [role='progressbar'] {
+.bar.bar {
   margin: 0;
 }
 
@@ -99,7 +99,7 @@
   gap: var(--space-8);
 }
 
-.used {
+.figure {
   font-size: var(--fs-figure);
   line-height: var(--lh-heading);
   font-weight: var(--fw-semibold);

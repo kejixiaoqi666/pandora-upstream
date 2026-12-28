@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 // 直接引组件文件：ui/index.ts（kit 的 Sheet 也经它）连带工单图片压缩的 worker，单页构建不能多出文件
+import { cx } from '../../ui/cx'
 import { Segmented } from '../../ui/Segmented'
 import { Btn } from '../kit/Btn'
 import { Icon } from '../kit/Icon'
-import { Bar, Meta } from '../kit/Hero'
+import { Meta } from '../kit/Hero'
 import { Row, Rows, SectionTitle } from '../kit/List'
+import { PaceBar } from '../kit/PaceBar'
 import { appDownload, appLink, importCode } from '../screens/common/apps'
 import { CLIENTS, type ClientApp, DEVICE_LABEL, DEVICES, type Device } from '../screens/common/clients'
 import css from './ImportPage.module.css'
@@ -12,7 +14,7 @@ import { compactBytes as bytes } from '../screens/common/traffic'
 import { AppRow, AppRows, appAction } from './AppRow'
 import { RenewSheet } from './RenewSheet'
 import { useCopy } from './useCopy'
-import { expiringSoon, expiryText, isPhone, linkHost, linkTail, missHint, usageRatio, type ImportData } from './logic'
+import { expiringSoon, expiryText, isPhone, linkHost, linkTail, missHint, trafficLeft, type ImportData } from './logic'
 
 // ---------------------------------------------------------------------------
 // 订阅导入页，一屏看完：套餐、到期、「去续费」与用量（一张卡）→ 订阅链接与加群（一张卡）→ 选设备、每个 App 一行「下载」「导入」→ 店家说明。
@@ -36,7 +38,9 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
   const [miss, setMiss] = useState<string | null>(null)
   const timer = useRef(0)
   const [renewing, setRenewing] = useState(false)
-  const ratio = usageRatio(data)
+  const left = trafficLeft(data)
+  // 快用完的线同我的套餐（purchase.ts 的 isLow）：用过 80%
+  const low = left !== null && data.used / data.total >= 0.8
   // 零售到期后直接去站点的续费页；分销打开两步弹层（付款、把链接发给店家），链接由分销商填，没填就没有按钮
   const canRenew = data.shop_renew_url !== '' || (data.expired && data.renew_url !== '')
   const renewFirst = data.expired || expiringSoon(data)
@@ -129,12 +133,13 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
             )
           )}
         </div>
-        {/* 用量是来这页最想看的数：大一号，总量跟在后面 */}
+        {/* 剩余流量是来这页最想看的数：大一号，总量跟在后面。不限量的没有剩余，写用了多少 */}
         <div className={css.amount}>
-          <span className={css.used}>{bytes(data.used)}</span>
-          <span className={css.of}>{data.total > 0 ? `/ ${bytes(data.total)}` : '不限量'}</span>
+          <span className={css.of}>{left ? '剩余' : '已用'}</span>
+          <span className={css.figure}>{bytes(left ? left.bytes : data.used)}</span>
+          <span className={css.of}>{left ? `/ ${bytes(data.total)}` : '不限量'}</span>
         </div>
-        {ratio !== null && <Bar value={ratio} low={ratio >= 0.8} label="已用流量" className={ratio >= 0.8 ? undefined : css.barBrand} />}
+        {left && <PaceBar left={left.ratio} pace={data.time_left || null} low={low} className={cx(css.bar, !low && css.barBrand)} />}
         {data.paused && !data.expired && <Meta size="sm">链接已暂停，登录用户端恢复或联系客服后即可使用</Meta>}
       </section>
       {/* 链接紧跟用量：在微信等内置浏览器里、或 App 不在列表里时，一进来就能复制。

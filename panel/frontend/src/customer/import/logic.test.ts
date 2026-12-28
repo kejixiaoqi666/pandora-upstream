@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { appDownload } from '../screens/common/apps'
-import { expiringSoon, expiryText, linkHost, linkTail, missHint, readData, usageRatio } from './logic'
+import { expiringSoon, expiryText, linkHost, linkTail, missHint, readData, trafficLeft } from './logic'
 
 describe('订阅导入页', () => {
   it('读服务端数据：页面上会变成链接的地址只收 http(s)', () => {
@@ -28,8 +28,9 @@ describe('订阅导入页', () => {
   })
 
   it('用量与到期的说法', () => {
-    expect(usageRatio({ used: 150, total: 100 })).toBe(1)
-    expect(usageRatio({ used: 5, total: 0 })).toBeNull()
+    expect(trafficLeft({ used: 30, total: 100 })).toEqual({ bytes: 70, ratio: 0.7 })
+    expect(trafficLeft({ used: 150, total: 100 })).toEqual({ bytes: 0, ratio: 0 })
+    expect(trafficLeft({ used: 5, total: 0 })).toBeNull()
     expect(expiryText({ expire_text: '2027-01-02', pending: false, days_left: 8 })).toBe('2027-01-02 到期')
     expect(expiryText({ expire_text: '2027-01-02', pending: false, days_left: 7 })).toBe('还剩 7 天')
     expect(expiryText({ expire_text: '长期有效', pending: false, days_left: 0 })).toBe('长期有效')

@@ -28,6 +28,7 @@ import {
   resetRow,
   boostRow,
   titleOf,
+  trafficPace,
 } from '../common/card-text'
 import { copyText } from '../../../core/clipboard'
 import { leftOf, type Naming } from '../common/purchase'
@@ -117,7 +118,7 @@ export function Copy(props: {
             <h2 className={css.title}>{titleOf(sub)}</h2>
             {sub.is_trial && <Chip className={css.trial}>试用</Chip>}
           </div>
-          <TrafficMeter sub={sub} />
+          <TrafficMeter sub={sub} pace={trafficPace(sub, now)} />
           <Meta size="sm" className={css.metaLine}>{metaLine(sub, now)}</Meta>
           {(() => {
             const next = nextUsageText(sub)

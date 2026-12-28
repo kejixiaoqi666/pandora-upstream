@@ -34,6 +34,8 @@ type PullRow struct {
 	ActivationPending bool   `gorm:"column:activation_pending"`
 	TrafficLimit      *int64 `gorm:"column:traffic_limit"`
 	TrafficConsumed   *int64 `gorm:"column:traffic_consumed"`
+	// TrafficPeriodStart 是同一行配额的周期起点；没有配额行为 nil。导入页的均速线用它
+	TrafficPeriodStart *time.Time `gorm:"column:traffic_period_start"`
 	// TrafficPeriodEnd 是同一行配额的周期末（下次重置时刻）；没有配额行或 total 类为 nil。信息节点的「距下次重置」用它
 	TrafficPeriodEnd *time.Time `gorm:"column:traffic_period_end"`
 	// TrafficBonus 是同一行配额上送的量（bonus_value）；没有配额行为 nil
@@ -70,12 +72,13 @@ func (r *Repo) PullByTokenHash(ctx context.Context, hash []byte, now time.Time) 
 		       s.activation_pending, s.paused_by,
 		       q.limit_value AS traffic_limit,
 		       q.consumed AS traffic_consumed,
+		       q.period_start AS traffic_period_start,
 		       q.period_end AS traffic_period_end,
 		       q.bonus_value AS traffic_bonus
 		  FROM subscription_credentials sc
 		  JOIN subscriptions s ON s.id = sc.subscription_id
 		  LEFT JOIN LATERAL (
-			SELECT qb.limit_value, qb.bonus_value, qb.consumed, qb.period_end
+			SELECT qb.limit_value, qb.bonus_value, qb.consumed, qb.period_start, qb.period_end
 			  FROM quota_balances qb
 			 WHERE qb.subscription_id = s.id AND `+trafficQuotaSubCond+`
 			 ORDER BY (qb.limit_value IS NULL), (qb.limit_value + qb.bonus_value - qb.consumed), qb.period_end DESC NULLS LAST

@@ -140,6 +140,26 @@ export function heroTraffic(sub: Pick<Subscription, 'plan_kind' | 'traffic_limit
   }
 }
 
+/**
+ * 均速线：流量平均用到本期清零，现在该剩多少，也就是这一期时间还剩的占比 0–1（进度条画的是剩余，两者同一把尺）。
+ * 填充越过线 = 用得省，没到线 = 用得快。起止取流量所在的配额行（同 Go trafficPeriod：cycle，按月重置的 month），不按到期日。
+ * 一次性套餐（不清零，不用按时间匀着用）、不限流量、已到期、这一期已经过完（还没滚到下一期）的没有。
+ */
+export function trafficPace(
+  sub: Pick<Subscription, 'status' | 'plan_kind' | 'permanent' | 'current_period_end' | 'quotas' | 'traffic_limit' | 'bonus_bytes'>,
+  now: Date = new Date(),
+): number | null {
+  if (sub.plan_kind !== 'subscription' || sub.traffic_limit === null || sub.traffic_limit + sub.bonus_bytes <= 0 || isExpiredNow(sub, now)) return null
+  const row = (period: string) => sub.quotas.find((q) => q.metric === 'traffic.bytes' && q.period === period)
+  const quota = row('cycle') ?? row('month')
+  if (!quota?.period_end) return null
+  const start = new Date(quota.period_start).getTime()
+  const end = new Date(quota.period_end).getTime()
+  const t = now.getTime()
+  if (!(start < end) || t >= end) return null
+  return Math.min(1, (end - t) / (end - start))
+}
+
 /** 主卡底下那行灰字：「11月27日 16:03 到期 · 3 / 5 台设备在线」；永久「没有到期日 · …」；不限台数「3 台设备在线 · 不限台数」 */
 export function metaLine(sub: Pick<Subscription, 'permanent' | 'current_period_end' | 'online_devices' | 'device_limit'>, now: Date = new Date()): string {
   const when = sub.permanent ? '没有到期日' : sub.current_period_end ? `${dayTime(sub.current_period_end, now)} 到期` : '长期有效'

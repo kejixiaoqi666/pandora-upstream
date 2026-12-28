@@ -7,6 +7,7 @@ const base = {
   link: 'https://sub.example.test/0123456789ab/AbCdEfGhIjKlMnOpQrSt',
   used: 32 * 2 ** 30,
   total: 100 * 2 ** 30,
+  time_left: 0.8,
   expire_text: '2027-01-02',
   days_left: 30,
   expired: false,
@@ -24,12 +25,13 @@ const base = {
 
 const SCENES: Record<string, Partial<typeof base>> = {
   default: {},
-  expired: { expired: true, days_left: 0, renew_url: 'https://example.test/#/checkout?renew=x', used: 96 * 2 ** 30 },
-  unlimited: { total: 0, title: '妈妈的 iPad', expire_text: '长期有效', days_left: 0, shortlink_url: '', telegram_url: '' },
+  expired: { expired: true, time_left: 0, days_left: 0, renew_url: 'https://example.test/#/checkout?renew=x', used: 96 * 2 ** 30 },
+  unlimited: { total: 0, time_left: 0, title: '妈妈的 iPad', expire_text: '长期有效', days_left: 0, shortlink_url: '', telegram_url: '' },
   reseller: {
     title: '星河加速',
     profile: '星河加速',
     pending: true,
+    time_left: 0,
     expire_text: '第一次在 App 里更新后开始计时',
     days_left: 0,
     shortlink_url: '',
@@ -38,11 +40,11 @@ const SCENES: Record<string, Partial<typeof base>> = {
     downloads: [{ platform: 'ios', name: 'Shadowrocket', url: 'https://mirror.example.test/shadowrocket' }],
   },
   // 分销商填了自己店铺的续费页：快到期、还早、已到期
-  shop: { title: '星河加速', profile: '星河加速', days_left: 3, shortlink_url: '', shop_renew_url: 'https://shop.example.test/renew?gid=5' },
+  shop: { title: '星河加速', profile: '星河加速', time_left: 0.1, days_left: 3, shortlink_url: '', shop_renew_url: 'https://shop.example.test/renew?gid=5' },
   // 店铺只有 http：打开前提醒没有加密
-  shophttp: { title: '星河加速', profile: '星河加速', days_left: 3, shortlink_url: '', shop_renew_url: 'http://shop.example.test/renew?gid=5' },
+  shophttp: { title: '星河加速', profile: '星河加速', time_left: 0.1, days_left: 3, shortlink_url: '', shop_renew_url: 'http://shop.example.test/renew?gid=5' },
   shopfar: { title: '星河加速', profile: '星河加速', shortlink_url: '', shop_renew_url: 'https://shop.example.test/renew?gid=5' },
-  shopexpired: { title: '星河加速', profile: '星河加速', days_left: 0, expired: true, shortlink_url: '', shop_renew_url: 'https://shop.example.test/renew?gid=5' },
+  shopexpired: { title: '星河加速', profile: '星河加速', time_left: 0, days_left: 0, expired: true, shortlink_url: '', shop_renew_url: 'https://shop.example.test/renew?gid=5' },
 }
 
 export function importFixture(scene: string | null) {

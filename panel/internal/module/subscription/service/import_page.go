@@ -16,6 +16,7 @@ import (
 
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
+	"github.com/aegispanel/aegis/internal/module/subscription/repo"
 	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
 )
 
@@ -37,8 +38,10 @@ type ImportView struct {
 	SiteURL     string
 	RenewURL    string // 过期且还能续费时才有
 	Used, Total int64  // Total = 0 表示不限量
-	Expire      time.Time
-	ExpireText  string
+	// TimeLeft 是本期（流量清零的那一期）时间还剩的占比 0–1，页面画均速线；0 = 不画
+	TimeLeft   float64
+	Expire     time.Time
+	ExpireText string
 	// DaysLeft 是离到期还有几天（不满一天算一天）；永久、待激活、已到期为 0
 	DaysLeft int
 	Expired  bool
@@ -116,6 +119,7 @@ func (s *Service) ImportPage(ctx context.Context, req ImportRequest) (ImportView
 		SiteURL:     d.siteBase(ctx),
 		Used:        info.Download,
 		Total:       info.Total,
+		TimeLeft:    periodLeft(row, s.clock()),
 		Expire:      shownEnd(row.PeriodEnd, row.Permanent),
 		ExpireText:  expireText(row.PeriodEnd, row.Permanent, loc),
 		DaysLeft:    daysLeft(row.PeriodEnd, row.Permanent, s.clock()),
@@ -177,6 +181,7 @@ func (s *Service) resellerImportPage(ctx context.Context, d *Delivery, req Impor
 		Link:          link,
 		Used:          info.Download,
 		Total:         info.Total,
+		TimeLeft:      periodLeft(row, s.clock()),
 		Expire:        shownEnd(row.PeriodEnd, row.Permanent),
 		ExpireText:    expireText(row.PeriodEnd, row.Permanent, siteLocation(site.Timezone)),
 		DaysLeft:      daysLeft(row.PeriodEnd, row.Permanent, s.clock()),
@@ -184,7 +189,7 @@ func (s *Service) resellerImportPage(ctx context.Context, d *Delivery, req Impor
 		Paused:        auth.verdict == pullPaused,
 	}
 	if row.ActivationPending {
-		v.Expire, v.ExpireText, v.DaysLeft, v.Pending = time.Time{}, resellerPendingExpireText, 0, true
+		v.Expire, v.ExpireText, v.DaysLeft, v.TimeLeft, v.Pending = time.Time{}, resellerPendingExpireText, 0, 0, true
 	}
 	// 分销商续不了的（一次性套餐、套餐关了续费或已删除）不给按钮：客户会白付一笔。口径同 catalog 的续费闸门
 	if p := plans[row.PlanID]; p.AllowRenewal && p.DeletedAt == nil {
@@ -203,4 +208,14 @@ func daysLeft(end time.Time, permanent bool, now time.Time) int {
 	}
 	const day = 24 * time.Hour
 	return int((end.Sub(now) + day - 1) / day)
+}
+
+// periodLeft 是本期时间还剩的占比（0–1），起止与页面上的用量同一行配额，口径同用户端 card-text.ts 的 trafficPace。
+// 一次性套餐（total 行没有周期末）、不限量、已到期、这一期过完还没滚到下一期的为 0。
+func periodLeft(row repo.PullRow, now time.Time) float64 {
+	start, end := row.TrafficPeriodStart, row.TrafficPeriodEnd
+	if start == nil || end == nil || row.TrafficLimit == nil || !row.PeriodEnd.After(now) || !end.After(*start) || !end.After(now) {
+		return 0
+	}
+	return min(1, float64(end.Sub(now))/float64(end.Sub(*start)))
 }

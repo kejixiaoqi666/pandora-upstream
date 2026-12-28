@@ -16,6 +16,8 @@ export interface ImportData {
   used: number
   /** 0 = 不限量 */
   total: number
+  /** 本期时间还剩的占比 0–1（均速线）；0 = 不画：一次性套餐、不限量、待激活、已到期 */
+  time_left: number
   /** 到期日（站点时区，到日）；永久是「长期有效」；分销待激活是「第一次…开始计时」 */
   expire_text: string
   /** 离到期还有几天（不满一天算一天）；永久、待激活、已到期是 0 */
@@ -51,6 +53,7 @@ export function readData(raw: unknown): ImportData {
     link: str(o.link),
     used: num(o.used),
     total: num(o.total),
+    time_left: Math.min(1, num(o.time_left)),
     expire_text: str(o.expire_text),
     days_left: num(o.days_left),
     expired: o.expired === true,
@@ -83,8 +86,12 @@ function httpsOnly(v: unknown): string {
   }
 }
 
-/** 进度条的值（0–1）；不限量没有进度条 */
-export const usageRatio = (d: Pick<ImportData, 'used' | 'total'>): number | null => (d.total > 0 ? Math.min(1, d.used / d.total) : null)
+/** 剩余流量（字节）与占总量的比例（0–1，进度条画它，和我的套餐同一方向）；不限量为 null */
+export function trafficLeft(d: Pick<ImportData, 'used' | 'total'>): { bytes: number; ratio: number } | null {
+  if (d.total <= 0) return null
+  const bytes = Math.max(0, d.total - d.used)
+  return { bytes, ratio: bytes / d.total }
+}
 
 /** 快到期：7 天内。这时「去续费」变成这一屏的主按钮 */
 const SOON_DAYS = 7
