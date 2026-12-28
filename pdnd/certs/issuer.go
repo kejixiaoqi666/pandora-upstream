@@ -8,9 +8,12 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -123,7 +126,7 @@ func buildLegoClient(dirURL string, user *acmeUser, opts Options) (*lego.Client,
 	}
 	httpClient := &http.Client{
 		Timeout:   30 * time.Second,
-		Transport: tr,
+		Transport: failFast{next: tr},
 	}
 	// 从 NewConfig 起步：它带着证书下载的超时与请求限速缺省值，结构体字面量会把它们留成 0
 	cfg := lego.NewConfig(user)
@@ -131,6 +134,60 @@ func buildLegoClient(dirURL string, user *acmeUser, opts Options) (*lego.Client,
 	cfg.UserAgent = "pandora-native"
 	cfg.HTTPClient = httpClient
 	return lego.NewClient(cfg)
+}
+
+// failFast 让 CA 对 POST 回的 429 与 5xx（501 除外）在这一次请求上就以错误结束，退避统一归 Manager 管。
+// lego 5.10.1 起 retrievablePost 对这些状态按 Retry-After 睡着重试（最多 20 次），只有 ctx 结束才停：
+// Let's Encrypt 限频给的 Retry-After 常是几小时，签发会睡满 doIssue 的 10 分钟超时，错误从 rate_limited 变成
+// acme_unreachable、丢了 Retry-After；注册账户用的是 Run 的长 ctx，503 能把整个 Run 卡上十几个小时。
+// 这里照 lego 解析问题文档的做法造 *acme.RateLimitedError（类型不是 rateLimited 的给 *acme.ProblemDetails），
+// 以传输层错误返回：lego 对传输层错误不重试，classify 经 Unwrap 照样认得出。
+type failFast struct{ next http.RoundTripper }
+
+func (f failFast) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := f.next.RoundTrip(req)
+	if err != nil || req.Method != http.MethodPost || !legoRetries(resp.StatusCode) {
+		return resp, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	prob := &acme.ProblemDetails{
+		Method:     req.Method,
+		URL:        req.URL.String(),
+		HTTPStatus: resp.StatusCode,
+		RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if json.Unmarshal(body, prob) != nil {
+		prob.Detail = string(body)
+	}
+	if prob.Type == acme.RateLimitedErrorType {
+		return nil, &acme.RateLimitedError{ProblemDetails: prob, RetryAfter: prob.RetryAfter}
+	}
+	return nil, prob
+}
+
+// legoRetries 是 lego 5.10.3 acme/api 的 isRetryable 会重试的状态（404 只在实验开关下重试，不算）。
+func legoRetries(status int) bool {
+	return status == http.StatusTooManyRequests ||
+		(status >= http.StatusInternalServerError && status != http.StatusNotImplemented)
+}
+
+// parseRetryAfter 读 Retry-After：秒数或 HTTP 日期，读不出或已过去的算 0。
+func parseRetryAfter(v string, now time.Time) time.Duration {
+	if v == "" {
+		return 0
+	}
+	if s, err := strconv.ParseInt(v, 10, 64); err == nil {
+		if s <= 0 {
+			return 0
+		}
+		return time.Duration(min(s, int64(math.MaxInt64/time.Second))) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return max(t.Sub(now), 0)
+	}
+	return 0
 }
 
 func wrapAccountErr(err error) error {

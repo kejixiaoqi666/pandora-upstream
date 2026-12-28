@@ -42,6 +42,8 @@ type testCA struct {
 	replaces  []string // 每张新订单 payload 里的 replaces（没有记 "")
 	profiles  []string // 每张新订单 payload 里的 profile（没有记 "")
 	reject429 string   // 非空时新订单回 429，值是 Retry-After 秒数
+	// reject503Account 非空时注册账户回 503，值是 Retry-After 秒数
+	reject503Account string
 	// onNewAccount 非空时在 pebble 处理注册账户请求之前调用（注册期间插入别的动作）
 	onNewAccount func()
 }
@@ -85,9 +87,18 @@ func startTestCA(t *testing.T, withShortlived bool, dnsAddr string) *testCA {
 		c.mu.Lock()
 		reject := c.reject429
 		onNewAccount := c.onNewAccount
+		reject503Account := c.reject503Account
 		c.mu.Unlock()
-		if onNewAccount != nil && strings.HasSuffix(r.URL.Path, "/sign-me-up") && r.Method == http.MethodPost {
+		isNewAccount := strings.HasSuffix(r.URL.Path, "/sign-me-up") && r.Method == http.MethodPost
+		if onNewAccount != nil && isNewAccount {
 			onNewAccount()
+		}
+		if reject503Account != "" && isNewAccount {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.Header().Set("Retry-After", reject503Account)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"type":"urn:ietf:params:acme:error:serverInternal","detail":"service unavailable","status":503}`))
+			return
 		}
 
 		if isNewOrder {

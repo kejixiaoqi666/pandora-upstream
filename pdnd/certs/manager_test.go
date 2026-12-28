@@ -300,6 +300,31 @@ func TestManagerRateLimited(t *testing.T) {
 	}
 }
 
+// CA 注册账户回 503 + 长 Retry-After 时，这一步立刻以 account_failed 结束、交给 Manager 退避，
+// 不在 lego 里按 Retry-After 睡着重试（注册用的是 Run 的长 ctx，睡下去整个 Run 都停）。
+func TestManagerAccountUnavailableFailsFast(t *testing.T) {
+	useIdentityJitter(t)
+	ca := startTestCA(t, true, "")
+	ca.mu.Lock()
+	ca.reject503Account = "3600"
+	ca.mu.Unlock()
+	clock := newFakeClock()
+	m := newTestManager(t, ca, t.TempDir(), clock)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	m.Want(wantIDs("127.0.0.1"))
+	m.step(ctx)
+
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Fatalf("step 用了 %v，应在一次请求后就返回", elapsed)
+	}
+	if st := m.Status("127.0.0.1"); st.ErrorCode != ReasonAccountFailed {
+		t.Fatalf("ErrorCode = %q", st.ErrorCode)
+	}
+}
+
 func TestManagerProfileUnsupported(t *testing.T) {
 	useIdentityJitter(t)
 	ca := startTestCA(t, false, "")
