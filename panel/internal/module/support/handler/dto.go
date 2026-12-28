@@ -48,6 +48,8 @@ type withdrawRequest struct {
 type agentReplyRequest struct {
 	Body          string   `json:"body"`
 	AttachmentIDs []string `json:"attachment_ids"`
+	// ExpectReplyTo 选填：给了就只在工单仍等着回复这条用户消息时才回，否则 409（AI 客服用，后台页面不传）
+	ExpectReplyTo string `json:"expect_reply_to"`
 }
 
 type messageEditRequest struct {
@@ -62,6 +64,8 @@ type messageWithdrawRequest struct {
 type statusRequest struct {
 	Status string `json:"status"`
 	Reason string `json:"reason"`
+	// ExpectReplyTo 同 agentReplyRequest
+	ExpectReplyTo string `json:"expect_reply_to"`
 }
 
 type macroRequest struct {
@@ -160,6 +164,9 @@ type adminDetailDTO struct {
 	adminTicketDTO
 	CreatedIP string            `json:"created_ip,omitempty"`
 	Messages  []adminMessageDTO `json:"messages"`
+	// WithHuman 交给了人工（最后一次手动改状态是「已升级」）；AwaitingReplyTo 是等客服回复的那条用户消息，不用回时为 null
+	WithHuman       bool    `json:"with_human"`
+	AwaitingReplyTo *string `json:"awaiting_reply_to"`
 }
 
 type queueResponse struct {
@@ -274,7 +281,12 @@ func adminTicketFrom(t service.Ticket) adminTicketDTO {
 }
 
 func adminDetailFrom(d service.TicketDetail) adminDetailDTO {
-	out := adminDetailDTO{adminTicketDTO: adminTicketFrom(d.Ticket), CreatedIP: d.CreatedIP, Messages: make([]adminMessageDTO, 0, len(d.Messages))}
+	out := adminDetailDTO{adminTicketDTO: adminTicketFrom(d.Ticket), CreatedIP: d.CreatedIP, Messages: make([]adminMessageDTO, 0, len(d.Messages)),
+		WithHuman: d.WithHuman}
+	if d.AwaitingReplyTo != nil {
+		s := d.AwaitingReplyTo.String()
+		out.AwaitingReplyTo = &s
+	}
 	for _, m := range d.Messages {
 		out.Messages = append(out.Messages, adminMessageDTO{
 			ID: m.ID.String(), AuthorKind: m.AuthorKind, AuthorName: m.AuthorName,

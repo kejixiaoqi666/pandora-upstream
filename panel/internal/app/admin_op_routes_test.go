@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	authh "github.com/aegispanel/aegis/internal/module/auth/handler"
+	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/metrics"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/prometheus/client_golang/prometheus"
@@ -96,7 +97,7 @@ func TestAdminOpRoutesExistOnAdminEngine(t *testing.T) {
 			}
 		}
 		for _, e := range table.ReadPost {
-			if !authh.APITokenReadAllowed(e.Method, e.Route) {
+			if !authh.APITokenScopeAllows(authn.ScopeRead, e.Method, e.Route) {
 				t.Errorf("routes.json 的只读 POST %s %s 只读令牌调不了", e.Method, e.Route)
 			}
 		}

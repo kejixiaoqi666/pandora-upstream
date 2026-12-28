@@ -196,6 +196,7 @@ type Fields = Partial<Record<'name' | 'scope' | 'days', string>>
 const SCOPE_OPTIONS: { value: ApiTokenScope; title: string; description: string }[] = [
   { value: 'read', title: '只读', description: '只能查看，适合巡检与排查' },
   { value: 'write', title: '可写', description: '能改设置、处理用户与订单' },
+  { value: 'support', title: '客服', description: '自动回复待处理的工单，碰不到其他后台功能' },
 ]
 
 function CreateModal({ open, maxDays, onClose, onCreated }: { open: boolean; maxDays: number; onClose: () => void; onCreated: (r: ApiTokenCreated) => void }) {
@@ -273,7 +274,7 @@ function CreateModal({ open, maxDays, onClose, onCreated }: { open: boolean; max
             if (errors.name) setErrors((p) => ({ ...p, name: undefined }))
           }}
         />
-        <RadioCards label="权限" options={SCOPE_OPTIONS} value={scope} onChange={setScope} columns={2} />
+        <RadioCards label="权限" options={SCOPE_OPTIONS} value={scope} onChange={setScope} />
         <Segmented label="有效期" options={dayOptions} value={days} onChange={setDays} />
         {errors.days && (
           <p className={css.muted} role="alert">
@@ -283,6 +284,12 @@ function CreateModal({ open, maxDays, onClose, onCreated }: { open: boolean; max
       </div>
     </Modal>
   )
+}
+
+const REVEAL_NOTE: Readonly<Record<ApiTokenScope, string>> = {
+  read: '',
+  write: '这是可写令牌，拿到它就能改后台。',
+  support: '这是客服令牌，拿到它就能以客服身份直接回复客户。',
 }
 
 /** 新建成功后的一次性展示：明文只在这一次，所以不许点遮罩或按 Esc 关掉 */
@@ -299,7 +306,7 @@ function RevealModal({ created, url, onClose }: { created: ApiTokenCreated | nul
       {created && (
         <div className={css.reveal}>
           <p className={css.once} role="alert">
-            只显示这一次，关闭后无法再查看。{created.token.scope === 'write' ? '这是可写令牌，拿到它就能改后台。' : ''}
+            只显示这一次，关闭后无法再查看。{REVEAL_NOTE[created.token.scope]}
           </p>
           <RevealValue label="令牌" value={created.secret} />
           <RevealValue label="Claude Code" value={claudeCodeCommand(url, created.secret)} />

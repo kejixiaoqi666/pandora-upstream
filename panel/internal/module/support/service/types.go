@@ -161,6 +161,10 @@ type TicketDetail struct {
 	Messages []Message
 	// ReplyBlocked 用户端：开了「须等客服回复」且最后一条公开消息是用户自己的，回复框要禁用（只用户端详情填）
 	ReplyBlocked bool
+	// WithHuman 后台：工单交给了人工（最后一次手动改状态是「已升级」），只后台详情填
+	WithHuman bool
+	// AwaitingReplyTo 后台：等客服回复的那条用户消息；不用回时为 nil（awaitingReply），只后台详情填
+	AwaitingReplyTo *uuid.UUID
 }
 
 // Macro 是一条快捷回复。
@@ -222,7 +226,9 @@ type AgentReplyInput struct {
 	AttachmentIDs []uuid.UUID
 	// Source 是回复来源：空串是后台，"telegram" 是在 Telegram 管理员群组里回复；非空时写进审计 data 的 via
 	Source string
-	Reply  ReplyFunc
+	// ExpectReplyTo 非空时只在工单仍等着回复这条用户消息时才回（checkAwaiting），否则 ErrStatusConflict
+	ExpectReplyTo *uuid.UUID
+	Reply         ReplyFunc
 }
 
 type MessageMutationInput struct {
@@ -246,5 +252,7 @@ type StatusInput struct {
 	TicketID uuid.UUID
 	Status   string
 	Reason   string
-	Reply    ReplyFunc
+	// ExpectReplyTo 同 AgentReplyInput：非空时只在工单仍等着回复这条用户消息时才改
+	ExpectReplyTo *uuid.UUID
+	Reply         ReplyFunc
 }

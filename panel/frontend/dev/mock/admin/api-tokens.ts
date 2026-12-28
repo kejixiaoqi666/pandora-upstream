@@ -29,7 +29,7 @@ interface Token {
   user_id: string
   owner_email: string
   name: string
-  scope: 'read' | 'write'
+  scope: 'read' | 'write' | 'support'
   tail: string
   created_at: string
   expires_at: string
@@ -66,11 +66,11 @@ let tokens: Token[] = [
 ]
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
-/** 假令牌：pdmcp_ 加 43 位 base64url 字符（32 字节编码后的长度），低熵占位 */
-function fakeSecret(): string {
+/** 假令牌：运维令牌 pdmcp_、客服令牌 pdsup_，加 43 位 base64url 字符（32 字节编码后的长度），低熵占位 */
+function fakeSecret(scope: Token['scope']): string {
   let s = ''
   for (let i = 0; i < 43; i++) s += ALPHABET[Math.floor(Math.random() * ALPHABET.length)]
-  return 'pdmcp_' + s
+  return (scope === 'support' ? 'pdsup_' : 'pdmcp_') + s
 }
 
 function validate(body: Json): Record<string, string> {
@@ -80,7 +80,7 @@ function validate(body: Json): Record<string, string> {
   if (n === 0) fields.name = '请填写名称'
   else if (n > 40) fields.name = '名称最多 40 个字'
   else if ([...name].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) fields.name = '名称不能含控制字符'
-  if (body.scope !== 'read' && body.scope !== 'write') fields.scope = '请选择只读或可写'
+  if (body.scope !== 'read' && body.scope !== 'write' && body.scope !== 'support') fields.scope = '请选择只读、可写或客服'
   const days = Number(body.days ?? 0)
   if (days < 1 || days > MAX_DAYS) fields.days = '有效期在 1 到 90 天之间'
   return fields
@@ -106,7 +106,7 @@ export const apiTokensModule: MockModule = {
       const now = mockDate()
       const live = tokens.filter((t) => t.user_id === ctx.user.userId && t.revoked_at === null && new Date(t.expires_at) > now)
       if (live.length >= MAX_LIVE) return reply(ctx, err(409, 'conflict', '每人最多 10 个在用的令牌，先吊销不用的'))
-      const secret = fakeSecret()
+      const secret = fakeSecret(body.scope as Token['scope'])
       const token: Token = {
         id: crypto.randomUUID(),
         user_id: ctx.user.userId,

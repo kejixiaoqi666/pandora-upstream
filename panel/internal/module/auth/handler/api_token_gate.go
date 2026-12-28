@@ -39,6 +39,15 @@ var apiTokenRefused = map[string]bool{
 	"GET /users/bulk/generate/jobs/:id/result": true, // 批量生成账号的结果里有明文初始口令
 }
 
+// apiTokenSupportRoutes 是客服令牌能调的全部路由：列工单、读工单、回复、改状态（MCP 里写死只能转人工）。
+// 工单正文是客户写的，可能夹带骗 AI 的指令，所以这里是放行名单、不是前缀：工单模块以后加的接口缺省都调不了。
+var apiTokenSupportRoutes = map[string]bool{
+	"GET /tickets":             true,
+	"GET /tickets/:id":         true,
+	"POST /tickets/:id/reply":  true,
+	"POST /tickets/:id/status": true,
+}
+
 // apiTokenReadPosts 是只读令牌也能调的 POST：只数、只渲染，不写库。
 var apiTokenReadPosts = map[string]bool{
 	"POST /users/bulk/preview":     true,
@@ -65,12 +74,21 @@ func APITokenRouteRefused(method, route string) bool {
 	return false
 }
 
-// APITokenReadAllowed 报告只读令牌能不能调这条路由。
-func APITokenReadAllowed(method, route string) bool {
-	return method == http.MethodGet || method == http.MethodHead || apiTokenReadPosts[method+" "+route]
+// APITokenScopeAllows 报告这个范围的令牌能不能调这条路由（一律拒绝的另由 APITokenRouteRefused 判）；不认识的范围一律不行。
+func APITokenScopeAllows(scope, method, route string) bool {
+	read := method == http.MethodGet || method == http.MethodHead
+	switch scope {
+	case authn.ScopeWrite:
+		return true
+	case authn.ScopeRead:
+		return read || apiTokenReadPosts[method+" "+route]
+	case authn.ScopeSupport:
+		return apiTokenSupportRoutes[method+" "+route]
+	}
+	return false
 }
 
-// APITokenGate 是后台引擎的引擎级中间件，排在 DomainGuard 之后：令牌发起的请求按上面三张表与令牌范围放行或回 403。
+// APITokenGate 是后台引擎的引擎级中间件，排在 DomainGuard 之后：令牌发起的请求按上面几张表与令牌范围放行或回 403。
 // 没匹配到路由的（FullPath 为空）放过去，由 404 / 405 处理。
 func (h *Handler) APITokenGate() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -85,12 +103,16 @@ func (h *Handler) APITokenGate() gin.HandlerFunc {
 			httpx.Fail(c, errs.Newf(errs.Forbidden, "这个接口不对 AI 运维令牌开放，请管理员在后台操作"))
 			return
 		}
-		if APITokenReadAllowed(method, route) {
-			c.Next()
+		if !APITokenScopeAllows(p.TokenScope, method, route) {
+			msg := "只读令牌不能改动数据"
+			if p.TokenScope == authn.ScopeSupport {
+				msg = "客服令牌只能处理工单；运维操作请用运维令牌"
+			}
+			httpx.Fail(c, errs.Newf(errs.Forbidden, msg))
 			return
 		}
-		if p.TokenScope != authn.ScopeWrite {
-			httpx.Fail(c, errs.Newf(errs.Forbidden, "只读令牌不能改动数据"))
+		if APITokenScopeAllows(authn.ScopeRead, method, route) {
+			c.Next()
 			return
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, httpx.MaxBodyBytes))

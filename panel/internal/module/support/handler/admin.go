@@ -96,8 +96,13 @@ func (h *Handler) agentReply(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	expect, err := expectReplyTo(req.ExpectReplyTo)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	if err := h.svc.AgentReply(c.Request.Context(), service.AgentReplyInput{
-		TicketID: id, Body: req.Body, AttachmentIDs: att, Reply: okReply,
+		TicketID: id, Body: req.Body, AttachmentIDs: att, ExpectReplyTo: expect, Reply: okReply,
 	}); err != nil {
 		httpx.Fail(c, err)
 		return
@@ -116,8 +121,13 @@ func (h *Handler) setStatus(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	expect, err := expectReplyTo(req.ExpectReplyTo)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	if err := h.svc.SetStatus(c.Request.Context(), service.StatusInput{
-		TicketID: id, Status: req.Status, Reason: req.Reason, Reply: okReply,
+		TicketID: id, Status: req.Status, Reason: req.Reason, ExpectReplyTo: expect, Reply: okReply,
 	}); err != nil {
 		httpx.Fail(c, err)
 		return
@@ -171,4 +181,16 @@ func (h *Handler) deleteMacro(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, okResponse{OK: true})
+}
+
+// expectReplyTo 解析选填的 expect_reply_to：空串是不核对。
+func expectReplyTo(raw string) (*uuid.UUID, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return nil, errs.Invalid(map[string]string{"expect_reply_to": "不是合法的消息 id"})
+	}
+	return &id, nil
 }

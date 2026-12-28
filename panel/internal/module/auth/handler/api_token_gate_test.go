@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+
+	"github.com/aegispanel/aegis/internal/pkg/authn"
 )
 
 // 令牌写请求的正文：任何一层有非空的密钥类字段就拒；空值（清空、不改）与只是名字里带这些词的字段放过。
@@ -46,5 +48,32 @@ func TestAPITokenSecretFieldMatchesAdminOp(t *testing.T) {
 	}
 	if got := apiTokenSecretFieldPattern; got != table.SecretField {
 		t.Errorf("密钥字段正则 %q 与 routes.json 的 %q 不一致", got, table.SecretField)
+	}
+}
+
+// 客服令牌只认四条工单路由：同模块里改消息、撤回、快捷回复、附件这些也不行；不认识的范围一律不行。
+func TestAPITokenScopeAllowsSupport(t *testing.T) {
+	cases := []struct {
+		method, route string
+		want          bool
+	}{
+		{"GET", "/tickets", true},
+		{"GET", "/tickets/:id", true},
+		{"POST", "/tickets/:id/reply", true},
+		{"POST", "/tickets/:id/status", true},
+		{"PATCH", "/tickets/:id/messages/:message_id", false},
+		{"POST", "/tickets/:id/messages/:message_id/withdraw", false},
+		{"GET", "/tickets/:id/attachments/:aid", false},
+		{"POST", "/tickets/escalate", false},
+		{"GET", "/ticket-macros", false},
+		{"GET", "/users", false},
+	}
+	for _, c := range cases {
+		if got := APITokenScopeAllows(authn.ScopeSupport, c.method, c.route); got != c.want {
+			t.Errorf("客服令牌 %s %s：得 %v，应 %v", c.method, c.route, got, c.want)
+		}
+	}
+	if APITokenScopeAllows("tickets", "GET", "/tickets") {
+		t.Error("不认识的范围应一律不行")
 	}
 }
