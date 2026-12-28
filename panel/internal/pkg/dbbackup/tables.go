@@ -50,6 +50,8 @@ var TelemetryTables = []string{
 	"node_defense_daily",
 	"node_defense_hourly",
 	"node_defense_watermarks",
+	// 支付渠道定时连通测试连续没连通的记录（下一轮测试重新得出）
+	"payment_provider_pings",
 	// 通知与插件钩子的投递记录
 	"notification_deliveries",
 	"plugin_hook_deliveries",

@@ -12,6 +12,40 @@ type RouteEvidence struct {
 	LastSwitch         *time.Time
 }
 
+// PingStreak 是一个渠道定时连通测试连续没连通的轮数与最近一次没连通的时刻。
+type PingStreak struct {
+	Code         string
+	Failures     int
+	LastFailedAt time.Time
+}
+
+// RecordPings 记一轮定时连通测试：failed 里的渠道连续次数加一（上一次没连通早于 since 的从 1 重新数），
+// 其余渠道（连通了、这一轮没测的）的记录删掉。返回 failed 里各渠道记下的次数。一条语句，不用另开事务。
+func (r *Repo) RecordPings(ctx context.Context, failed []string, at, since time.Time) ([]PingStreak, error) {
+	var rows []PingStreak
+	err := r.d.Conn(ctx).Raw(`
+	WITH f AS (SELECT id FROM payment_providers WHERE code IN ?),
+	gone AS (DELETE FROM payment_provider_pings WHERE provider_id NOT IN (SELECT id FROM f))
+	INSERT INTO payment_provider_pings AS g (provider_id, failures, last_failed_at)
+	SELECT id, 1, ? FROM f
+	ON CONFLICT (provider_id) DO UPDATE
+	  SET failures = CASE WHEN g.last_failed_at >= ? THEN g.failures + 1 ELSE 1 END,
+	      last_failed_at = EXCLUDED.last_failed_at
+	RETURNING (SELECT code FROM payment_providers WHERE id = g.provider_id) AS code, failures, last_failed_at`,
+		failed, at, since).Scan(&rows).Error
+	return rows, err
+}
+
+// PingStreaks 读启用且收新单的渠道里、最近一次没连通不早于 since 的连续记录（停用或停收新单的不算暂停）。
+func (r *Repo) PingStreaks(ctx context.Context, since time.Time) ([]PingStreak, error) {
+	var rows []PingStreak
+	err := r.d.Conn(ctx).Raw(`
+	SELECT p.code, g.failures, g.last_failed_at
+	FROM payment_provider_pings g JOIN payment_providers p ON p.id = g.provider_id
+	WHERE p.enabled AND p.accepting_new AND g.last_failed_at >= ?`, since).Scan(&rows).Error
+	return rows, err
+}
+
 // RecentRouteEvidence 从实收倒查，不以意图终态推断到账（迟到款也算）。
 // 每渠道走 (provider_id, paid_at) 取最近 500 笔，再按订单索引回看切换前的意图。
 // 按发起时的方式归因，渠道回传的方式可能是别名。没有关联意图时只计正向。

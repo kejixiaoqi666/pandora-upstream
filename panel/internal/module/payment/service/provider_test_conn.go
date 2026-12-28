@@ -137,7 +137,7 @@ type ProviderPing struct {
 	// Reason 是没连通时的简短说明，只取固定的几类（scheduledReason），连通时为空串。
 	Reason  string
 	Latency time.Duration
-	// Fails 是连同这一次在内连续没连通的次数（payment 记在进程内），连通时为 0；到 PingDownAfter 时选渠道里暂停这个渠道。
+	// Fails 是连同这一次在内连续没连通的次数（payment 记在库里，重启后接着数），连通时为 0；到 PingDownAfter 时选渠道里暂停这个渠道。
 	Fails int
 }
 
@@ -193,7 +193,9 @@ func (s *Service) PingAcceptingProviders(ctx context.Context) ([]ProviderPing, e
 	if err := ctx.Err(); err != nil {
 		return nil, err // 停机时被取消的测试不算没连通
 	}
-	s.notePings(out)
+	if err := s.notePings(ctx, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

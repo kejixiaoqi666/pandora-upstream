@@ -26,13 +26,10 @@ type routeTracker struct {
 	refreshing  bool
 	evidence    []repo.RouteEvidence
 	failures    map[routeKey]*routeFailures
-	pings       map[string]pingStreak // 渠道代号 → 定时连通测试连续没连通的记录；连通了就删
-}
-
-// pingStreak 是一个渠道定时连通测试连续没连通的次数与最近一次的时刻。
-type pingStreak struct {
-	fails int
-	last  time.Time
+	pings       []repo.PingStreak // 定时连通测试连续没连通的记录，库里 payment_provider_pings 的副本：跨重启以库为准
+	pingGen     int               // notePings 每记一轮加一，免得刷新时读到的旧记录盖掉刚记的
+	pingsLoaded bool              // 读到过一次库里的暂停记录；之前（刚重启）别的请求要等正在进行的那次刷新
+	refreshDone chan struct{}     // 正在进行的刷新做完时关闭
 }
 
 type routeFailures struct {
@@ -47,25 +44,39 @@ const (
 	recoveryEnd   = 10 * time.Minute
 	// PingDownAfter 是定时连通测试连续没连通几次算连不通：选渠道里暂停这个渠道，系统状态判不可用、进告警。一次可能只是网络抖动。
 	PingDownAfter = 2
+	// pingStale 之前最后一次没连通的记录不再算数：没连通的渠道 5 分钟复测一次、平常每小时一次，隔这么久没测说明测试停了很久
+	// （如面板长时间停机），旧的暂停不再作数，旧的一次没连通也不和新的一次连成两次。
+	pingStale = 2 * time.Hour
 )
 
-// notePings 记下一轮定时连通测试的结果：没连通的次数累加，连通的清零；这一轮没列出的渠道（停收新单、删了、改成线下）也清掉。
-// 各渠道连续没连通的次数写回 res 的 Fails。
-func (s *Service) notePings(res []ProviderPing) {
+// notePings 把一轮定时连通测试的结果记进库：没连通的次数累加，连通的清零；这一轮没列出的渠道（停收新单、删了、改成线下）也清掉。
+// 各渠道连续没连通的次数写回 res 的 Fails。记在库里，面板重启后已确认的暂停照样生效。
+func (s *Service) notePings(ctx context.Context, res []ProviderPing) error {
+	now := s.now()
+	var failed []string
+	for _, p := range res {
+		if !p.OK {
+			failed = append(failed, p.Code)
+		}
+	}
+	rows, err := s.repo.RecordPings(ctx, failed, now, now.Add(-pingStale))
+	if err != nil {
+		return err
+	}
+	fails := make(map[string]int, len(rows))
+	for _, r := range rows {
+		fails[r.Code] = r.Failures
+	}
+	for i := range res {
+		res[i].Fails = fails[res[i].Code]
+	}
 	r := &s.routing
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	now := s.now()
-	next := make(map[string]pingStreak, len(res))
-	for i, p := range res {
-		if p.OK {
-			continue
-		}
-		st := pingStreak{fails: r.pings[p.Code].fails + 1, last: now}
-		next[p.Code] = st
-		res[i].Fails = st.fails
-	}
-	r.pings = next
+	r.pings = rows
+	r.pingGen++
+	r.pingsLoaded = true
+	return nil
 }
 
 // 只接明确的技术错误。仅记最近一人，单人反复重试不能触发或延长暂停。
@@ -96,11 +107,26 @@ func (s *Service) routeSnapshot(ctx context.Context) routeMap {
 	r := &s.routing
 	r.mu.Lock()
 	now := s.now()
-	if !r.refreshing && !now.Before(r.nextRefresh) {
+	if r.refreshing && !r.pingsLoaded {
+		// 刚重启、第一次读库还没回来：拿空快照会把已暂停的渠道当成健康，等它读完（最多两次 500 毫秒）
+		done := r.refreshDone
+		r.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+		r.mu.Lock()
+	} else if !r.refreshing && !now.Before(r.nextRefresh) {
 		r.refreshing = true
+		r.refreshDone = make(chan struct{})
+		gen := r.pingGen
 		r.mu.Unlock()
 		readCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 		rows, err := s.repo.RecentRouteEvidence(readCtx, now.Add(-time.Hour))
+		cancel()
+		// 连通测试的暂停读库（重启后接着算）；别的请求可能在等这次，发起的请求被取消也读完
+		readCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
+		pings, perr := s.repo.PingStreaks(readCtx, now.Add(-pingStale))
 		cancel()
 		r.mu.Lock()
 		r.refreshing = false
@@ -109,6 +135,15 @@ func (s *Service) routeSnapshot(ctx context.Context) routeMap {
 		if err != nil {
 			r.evidence = nil
 		}
+		// 读失败沿用上一次的，不当成全都连通；读的期间刚记过一轮的，以刚记的为准
+		if perr == nil && gen == r.pingGen {
+			r.pings = pings
+		}
+		r.pingsLoaded = r.pingsLoaded || perr == nil
+		if !r.pingsLoaded {
+			r.nextRefresh = now.Add(2 * time.Second) // 一次都没读到暂停记录时早点重试
+		}
+		close(r.refreshDone)
 	}
 	defer r.mu.Unlock()
 	return r.snapshot(s.now())
@@ -156,12 +191,12 @@ func (r *routeTracker) snapshot(now time.Time) routeMap {
 		out.routes[k] = h
 	}
 	// 连通测试的暂停最后叠上去（health 读到时才盖住），routes 里留的是按到账与报错算的权重
-	for code, st := range r.pings {
-		if st.fails >= PingDownAfter {
+	for _, st := range r.pings {
+		if st.Failures >= PingDownAfter && now.Sub(st.LastFailedAt) <= pingStale {
 			if out.unreachable == nil {
 				out.unreachable = map[string]time.Time{}
 			}
-			out.unreachable[code] = st.last
+			out.unreachable[st.Code] = st.LastFailedAt
 		}
 	}
 	return out
