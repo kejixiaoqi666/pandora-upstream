@@ -46,6 +46,7 @@ gin、GORM + PostgreSQL 18、Redis（go-redis）、asynq、viper、zap + lumberj
 - 改代码前先读 `LESSONS.md`（错题本）。
 - 做产品新功能，在交付说明里写清：谁现在卡在哪；先给谁用、出问题怎样停；看什么结果决定扩大、调整或撤掉。小功能一句话，不等回复。验收条件按 verify skill 写进提交。一次合不完的大功能拆步上线、先藏在发布开关后面（verify skill「大功能拆步」）。
 - 修缺陷先复现再改：动代码前先在出问题的入口上用测试或命令跑出错误结果；改完跑同一个看到通过。复现不了就说明原因和改用的检查。细则见 engineering-rigorously skill。
+- 线上故障难复现、现有证据又分不清几个可能原因时，先按 verify skill「难复现的故障」补观测，定位后再改业务代码。不要为等样本推迟止损。
 - 改动分三条路，`bash .agents/skills/verify/lane.sh` 按路径判出「轻、普通、承重」并列出要过的关。只有承重的审：写代码的模型不审自己的改动，合进 `dev` 前把全部提交交给 oracle（GPT-6.3 Astra）一次审完，修审查意见、单纯修 CI 不复审（reviewing-changes skill）。
 - 拆给子代理或别的线程前，先定好接口、数据结构、迁移和各自改哪些文件；并行时一个文件只归一路，共享文件（公共类型、路由表、proto、迁移）先单独做完。
 - Ship 按钮的交付步骤只在 `.agents/ship.md`。PR 描述末尾单独一行 `Amp-Thread-ID: <本线程链接>`；提交的同名尾注由 `.githooks/prepare-commit-msg` 补。
