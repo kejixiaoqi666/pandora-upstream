@@ -224,19 +224,21 @@ jq --arg f "$F" --arg code <渠道代码> --arg reason '<来由>' '(.providers[]
 
 ## 9. 把测试账号加进发布开关的名单（直接做）
 
-前端：后台「安全 → 开关」，收名单的发布开关下面的「加账号」，`POST v1/switches/<开关代码>/accounts`（只有 `email`）。邮箱只能是运维项目环境变量 `PROD_TEST_ACCOUNT_EMAIL` 的那个测试账号，开关代码只能是 `release.*`，这样才直接做；没配这个变量、加别的账号都要本人点。收名单的开关只有 settings `switch_accounts.go` 里那几个，别的码面板回 409。步骤文件在 `.amp/in/orb-backup/` 里，邮箱可以写；`summary` 不写邮箱。
+前端：后台「安全 → 开关」里收名单的发布开关下面的「加账号」，`POST v1/switches/<开关代码>/accounts`（只有 `email`）。开关代码是 `release.*`、邮箱是运维项目环境变量 `PROD_TEST_ACCOUNT_EMAIL` 的那个测试账号，才直接做；没配这个变量就回报「未配置」后停下（verify skill「大功能拆步」第 3 条），不改用别的账号。收名单的开关只有 settings `switch_accounts.go` 里那几个，别的代码 `before` 会拦住。
 
-```json
-{
-  "reason": "<开发线程链接> 上线了 <开关代码> 后面的 <功能>第 N 步，要先给测试账号开（verify skill「大功能拆步」）",
-  "steps": [{
-    "title": "测试账号进 <开关代码> 的名单",
-    "summary": "<开关代码> 名单加测试账号（全站仍关，只这一个账号能用）",
-    "method": "POST", "path": "/switches/<开关代码>/accounts", "body": { "email": "<测试账号邮箱>" },
-    "read": { "method": "GET", "path": "/switches", "pick": ".switches[] | select(.code == \"<开关代码>\") | {enabled, emails: [.accounts[].email | ascii_downcase]}" },
-    "before": ".enabled == false and (.emails | index(\"<测试账号邮箱，小写>\")) == null",
-    "after": ".enabled == false and (.emails | index(\"<测试账号邮箱，小写>\")) != null",
-    "undo": "后台「安全 → 开关」把它从名单移出（DELETE，要本人点）；开关删掉时名单一起没了"
-  }]
-}
+步骤文件用 jq 从环境变量生成，邮箱不打印、不抄进线程；`plan` 自己会读现状，不用先 `get`：
+
+```bash
+exit 1  # 示例，勿执行：替换 <…> 后单独跑
+jq -n --arg e "$PROD_TEST_ACCOUNT_EMAIL" --arg code '<开关代码>' --arg reason '<开发线程链接> 的 <功能>第 N 步已在 <版本> 上线、全站仍关，照 verify「大功能拆步」第 3 条给测试账号开' '
+($e | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $l | {reason: $reason, steps: [{
+  title: "测试账号进 \($code) 的名单", summary: "\($code) 名单加测试账号（全站仍关，只这一个账号能用）",
+  method: "POST", path: "/switches/\($code)/accounts", body: {email: $e},
+  read: {method: "GET", path: "/switches",
+    pick: ".switches[] | select(.code == \($code | tojson)) | {enabled, account_scoped, me: [.accounts[] | select((.email | ascii_downcase) == \($l | tojson)) | {user_id, active}]}"},
+  before: ".enabled == false and .account_scoped == true and .me == []",
+  after: ".enabled == false and (.me | length) == 1 and .me[0].active == true",
+  undo: "后台「安全 → 开关」把它从名单移出（DELETE，要本人点）；开关删掉时名单一起没了"}]}' > .amp/in/orb-backup/admin-op/steps/tester-<开关代码>.json
 ```
+
+`plan` 显示这一步是 free 再 `apply`；`show <计划号>` 的「改后」里有 user_id，照它回报（邮箱已打码）。`plan` 退 9 时 `get /switches` 看一眼：名单里已经有这个账号且 `active`，算已做完，照样回报 user_id；账号停用了（`active` 为假，面板不对它开）就回报出来，不换账号。

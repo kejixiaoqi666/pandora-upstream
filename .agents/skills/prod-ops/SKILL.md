@@ -49,6 +49,7 @@ description: pandora 生产巡检、升级与回滚。开发和运维项目都�
 | `PROD_RO_SSH_KEY` | 巡检只读账号 `pandora-ro` 的 SSH 私钥（ed25519，整段 base64；只给它用，与 root 的分开） |
 | `PROD_SSH_PORT`、`PROD_SSH_KNOWN_HOSTS` | 可选：端口（缺省 22）、主机公钥行（设了就严格核对） |
 | `PROD_ADMIN_EMAIL`、`PROD_ADMIN_PASSWORD` | 生产后台管理员账号（在线升级节点、签节点接入令牌时用） |
+| `PROD_TEST_ACCOUNT_EMAIL` | 普通环境变量：生产上一个 active 的普通用户（不是管理员）的邮箱，xiaobai 在运维项目设置里配；发布开关上线后加进名单自己先试（prod-admin 配方 9） |
 | `NODE_SSH_PASSWORD` | 节点机通用的 root SSH 口令（大部分节点机可用） |
 | `KOMARI_URL`、`KOMARI_ADMIN_PASSWORD` | Komari 探针的地址与管理员口令（用户名是普通环境变量 `KOMARI_ADMIN_USER`）；经 `/api/login` 登录后，`/api/admin/task/exec` 能以 root 在节点机上执行命令，用于没有 SSH 口令的机器 |
 
