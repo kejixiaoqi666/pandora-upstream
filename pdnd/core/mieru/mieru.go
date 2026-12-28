@@ -423,14 +423,7 @@ func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Reque
 		h.reportConnError(conn.RemoteAddr(), ErrNoTransport)
 		return
 	}
-	var sourceIP netip.Addr
-	var sourcePort uint16
-	if host, port, splitErr := net.SplitHostPort(conn.RemoteAddr().String()); splitErr == nil {
-		sourceIP, _ = netip.ParseAddr(host)
-		if parsed, parseErr := strconv.ParseUint(port, 10, 16); parseErr == nil {
-			sourcePort = uint16(parsed)
-		}
-	}
+	sourceIP, sourcePort := sourceOf(conn)
 	meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "mieru", SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID, ChainCode: user.ChainCode}
 	target, err := transport.DialTCP(ctx, meta, destination)
 	if err != nil {
@@ -464,6 +457,18 @@ func (c countedWrites) Write(b []byte) (int, error) {
 		c.add(int64(n))
 	}
 	return n, err
+}
+
+// sourceOf 是认证过的这条流的对端地址（客户端来源），TCP 与 UDP 的 meta 都按它填：
+// 访问留证记来源、分流按来源 IP 的条件都要它。取不到时返回零值。
+func sourceOf(conn net.Conn) (netip.Addr, uint16) {
+	host, port, err := net.SplitHostPort(conn.RemoteAddr().String())
+	if err != nil {
+		return netip.Addr{}, 0
+	}
+	ip, _ := netip.ParseAddr(host)
+	p, _ := strconv.ParseUint(port, 10, 16)
+	return ip, uint16(p)
 }
 
 func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn, user core.User, stats *counter.UserStats) {
@@ -509,6 +514,7 @@ type mieruUDPRoute struct {
 // runNativeUDPLoop 刻意留在 mieru 适配器内，不调用上游只认 *net.UDPConn 的辅助函数；
 // 那样会强制直连 socket，绕过 NativeCore 的路由选择与计量。
 func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, transport Transport, user core.User, stats *counter.UserStats) error {
+	sourceIP, sourcePort := sourceOf(streamConn)
 	tunnel := apicommon.NewPacketOverStreamTunnel(streamConn)
 	inCh := make(chan mieruUDPInbound)
 	outCh := make(chan mieruUDPOutbound, 16)
@@ -563,7 +569,7 @@ func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, tra
 				r = value.(*mieruUDPRoute)
 			} else {
 				metaIP, _ := netip.ParseAddr(destination.IP.String())
-				meta := route.Meta{Network: "udp", Protocol: "mieru", IP: metaIP, Port: uint16(destination.Port), UserID: user.ID, ChainCode: user.ChainCode}
+				meta := route.Meta{Network: "udp", Protocol: "mieru", IP: metaIP, Port: uint16(destination.Port), SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID, ChainCode: user.ChainCode}
 				if item.dst.FQDN != "" {
 					meta.Domain = item.dst.FQDN
 				}

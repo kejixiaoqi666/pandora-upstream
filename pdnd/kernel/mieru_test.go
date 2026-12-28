@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -17,13 +18,18 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type mieruUDPTestPlane struct{}
+// mieruUDPTestPlane 记下建 UDP 上游时收到的 meta（留证、限额、分流都按它判）。
+type mieruUDPTestPlane struct{ metas chan route.Meta }
 
 func (mieruUDPTestPlane) DialTCP(context.Context, route.Meta, M.Socksaddr) (net.Conn, error) {
 	return nil, io.ErrUnexpectedEOF
 }
 
-func (mieruUDPTestPlane) ListenUDP(context.Context, route.Meta, M.Socksaddr) (net.PacketConn, error) {
+func (p mieruUDPTestPlane) ListenUDP(_ context.Context, meta route.Meta, _ M.Socksaddr) (net.PacketConn, error) {
+	select {
+	case p.metas <- meta:
+	default:
+	}
 	return net.ListenPacket("udp4", "127.0.0.1:0")
 }
 
@@ -140,7 +146,8 @@ func TestNativeMieruUDPInterop(t *testing.T) {
 		t.Fatal(err)
 	}
 	adapter := adapterValue.(*mieruAdapter)
-	if err := adapter.Start(context.Background(), spec, AdapterHooks{DataPlane: mieruUDPTestPlane{}}); err != nil {
+	plane := mieruUDPTestPlane{metas: make(chan route.Meta, 1)}
+	if err := adapter.Start(context.Background(), spec, AdapterHooks{DataPlane: plane}); err != nil {
 		t.Fatal(err)
 	}
 	defer adapter.Close()
@@ -176,5 +183,10 @@ func TestNativeMieruUDPInterop(t *testing.T) {
 	}
 	if string(got[:n]) != string(payload) {
 		t.Fatalf("udp echo=%q", got[:n])
+	}
+	// UDP 上游的 meta 要带客户端来源：没有它，访问留证报出的来源是「invalid IP」，面板把这个桶跳过（生产上 14 台机器的上报里都有）。
+	meta := <-plane.metas
+	if meta.SourceIP != netip.MustParseAddr("127.0.0.1") || meta.SourcePort == 0 || meta.UserID != 23 {
+		t.Fatalf("UDP meta 来源 = %v:%d、用户 = %d，要 127.0.0.1:非零端口、23", meta.SourceIP, meta.SourcePort, meta.UserID)
 	}
 }
