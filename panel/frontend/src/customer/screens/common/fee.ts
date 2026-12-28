@@ -3,7 +3,7 @@ import { isChain, type PaymentMethod } from './catalog'
 
 /** 应付低于该方式最低额时的单行提示 */
 export function minLine(m: Pick<PaymentMethod, 'min_amount'>): string {
-  return `这个付款方式最低 ${formatMoney(m.min_amount, 'CNY')}`
+  return `这个付款方式最低 ${formatMoney(m.min_amount)}`
 }
 
 /** 交易所另收的提现费不是付款通道收的费用。 */

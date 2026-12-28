@@ -1,12 +1,6 @@
 // ---------------------------------------------------------------------------
 // 金额：后端一律给分（int64），展示 ÷100 保留两位。整个系统只有人民币（10-16），没有币种参数。
 // ---------------------------------------------------------------------------
-export function formatMoney(minor: number): string
-/**
- * @deprecated 10-16 起只有人民币，第二个参数被忽略，一律显示 ¥。
- * 只为各模块块改完调用方之前保持能编译；全部改完后删掉这个重载。
- */
-export function formatMoney(minor: number, currency: string | undefined): string
 export function formatMoney(minor: number): string {
   const sign = minor < 0 ? '-' : ''
   const abs = Math.abs(minor)
@@ -14,6 +8,21 @@ export function formatMoney(minor: number): string {
   const cents = String(abs % 100).padStart(2, '0')
   const grouped = String(units).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return `${sign}¥${grouped}.${cents}`
+}
+
+/** 金额的纯数字「12.50」：填进输入框、复制给别处用，不带「¥」和千分位。给人看的金额用 formatMoney */
+export function moneyInput(minor: number): string {
+  return (minor / 100).toFixed(2)
+}
+
+/** 小数最多留 digits 位，末尾的 0 去掉：2.50 → "2.5"，3.00 → "3"。倍率、折扣、图表刻度这类用 */
+export function trimDecimals(n: number, digits: number): string {
+  return String(Number(n.toFixed(digits)))
+}
+
+/** 速率：入参 kbps，写「50 Mbps」「1.5 Mbps」（最多三位小数） */
+export function formatMbps(kbps: number): string {
+  return `${trimDecimals(kbps / 1000, 3)} Mbps`
 }
 
 // ---------------------------------------------------------------------------
@@ -121,6 +130,25 @@ export function formatPercent(ratio: Maybe<number>): string {
   return `${Math.round(pct) || 0}%`
 }
 
+/**
+ * 留一位小数的百分比：差零点几就要紧的才用（成功率、丢包），一般占比用 formatPercent。
+ * 99.4%、100%；大于 0 小于 0.1% 写「<0.1%」，不到 100% 的不进位成 100%。
+ */
+export function formatPercentFine(ratio: Maybe<number>): string {
+  if (ratio == null || !Number.isFinite(ratio)) return EMPTY_VALUE
+  const pct = ratio * 100
+  if (pct > 0 && pct < 0.1) return '<0.1%'
+  if (pct < 100 && pct > 99.9) return '99.9%'
+  return `${trimDecimals(pct, 1)}%`
+}
+
+/** 环比、同比：带正负号、一位小数，「+12.4%」「−3.1%」「0.0%」 */
+export function formatChange(ratio: number): string {
+  const pct = Math.round(ratio * 1000) / 10
+  if (pct === 0) return '0.0%'
+  return `${pct > 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%`
+}
+
 // 地区名：中文短名，香港、澳门、台湾不用 Intl 给的长称。英文全称只放悬停提示。
 const REGION_SHORT_ZH: Readonly<Record<string, string>> = { HK: '香港', MO: '澳门', TW: '台湾' }
 
@@ -158,6 +186,34 @@ export function formatRegion(code: Maybe<string>): string {
 const pad2 = (n: number) => String(n).padStart(2, '0')
 const hhmm = (d: Date) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 const DAY_MS = 86_400_000
+
+/** 日期 YYYY-MM-DD；给了 timeZone 按它算，没给或时区名无效时用浏览器本地时区。解析不了回「—」 */
+export function formatDate(at: Maybe<Date | string>, timeZone?: string): string {
+  const d = toDate(at)
+  if (!d) return EMPTY_VALUE
+  if (timeZone) {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+    } catch {
+      // 时区名无效，落到本地时区
+    }
+  }
+  return localDate(d)
+}
+
+/** 时刻 HH:mm；时区口径同 formatDate */
+export function formatClock(at: Maybe<Date | string>, timeZone?: string): string {
+  const d = toDate(at)
+  if (!d) return EMPTY_VALUE
+  if (timeZone) {
+    try {
+      return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d)
+    } catch {
+      // 时区名无效，落到本地时区
+    }
+  }
+  return hhmm(d)
+}
 
 /** 两个时刻相差几个日历日（本地时区，b 减 a）；按当天零点算，夏令时也不会差一天。 */
 function calendarDays(a: Date, b: Date): number {

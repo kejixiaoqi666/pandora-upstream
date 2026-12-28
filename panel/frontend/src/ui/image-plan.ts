@@ -33,10 +33,3 @@ export function nextScale(size: number, limit: number): number {
   if (size <= 0) return STEP
   return Math.min(STEP, Math.max(0.35, Math.sqrt(limit / size) * 0.9))
 }
-
-/** 字节数写成人看的：412 KB、3.2 MB */
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
-  return `${(n / 1024 / 1024).toFixed(1)} MB`
-}

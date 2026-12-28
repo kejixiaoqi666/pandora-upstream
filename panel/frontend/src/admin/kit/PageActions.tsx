@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { formatCount } from '../../core/format'
 import css from './PageActions.module.css'
 
 // ---------------------------------------------------------------------------
@@ -37,7 +38,7 @@ export function PageActions({ children }: { children: ReactNode }) {
 export function PageCount({ value }: { value: number | string | null | undefined }) {
   const { count } = useContext(SlotsContext)
   if (!count || value == null) return null
-  const text = typeof value === 'number' ? value.toLocaleString('zh-CN') : value
+  const text = typeof value === 'number' ? formatCount(value) : value
   return createPortal(<span className={css.count}>{text}</span>, count)
 }
 

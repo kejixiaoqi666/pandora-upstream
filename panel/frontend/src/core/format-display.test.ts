@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_VALUE, formatExpiry, formatFullTime, formatPercent, formatRegion, formatRelativeTime, regionLabel, truncateMiddle } from './format'
+import { EMPTY_VALUE, formatChange, formatClock, formatDate, formatExpiry, formatFullTime, formatMbps, formatPercent, formatPercentFine, formatRegion, formatRelativeTime, moneyInput, regionLabel, trimDecimals, truncateMiddle } from './format'
 
 // 时间用本地构造，结果与运行机器的时区无关
 const now = new Date(2026, 10, 30, 14, 5, 0)
@@ -90,5 +90,55 @@ describe('truncateMiddle', () => {
   it('leaves short text alone, including the exact boundary', () => {
     expect(truncateMiddle('01234567', 4, 3)).toBe('01234567')
     expect(truncateMiddle('012345678', 4, 3)).toBe('0123…678')
+  })
+})
+
+describe('formatPercentFine', () => {
+  it.each([
+    [0, '0%'],
+    [0.0004, '<0.1%'],
+    [0.003, '0.3%'],
+    [0.9944, '99.4%'],
+    [0.9999, '99.9%'],
+    [1, '100%'],
+    [null, EMPTY_VALUE],
+  ])('%s → %s', (input, out) => expect(formatPercentFine(input)).toBe(out))
+})
+
+describe('formatChange', () => {
+  it.each([
+    [0.124, '+12.4%'],
+    [-0.031, '−3.1%'],
+    [0.0001, '0.0%'],
+  ])('%s → %s', (input, out) => expect(formatChange(input)).toBe(out))
+})
+
+describe('纯数字与速率', () => {
+  it('moneyInput 不带符号和千分位', () => expect(moneyInput(123_450)).toBe('1234.50'))
+  it('trimDecimals 去掉末尾的 0', () => {
+    expect(trimDecimals(2.5, 2)).toBe('2.5')
+    expect(trimDecimals(10, 2)).toBe('10')
+  })
+  it('formatMbps 按 1000 换算', () => {
+    expect(formatMbps(50_000)).toBe('50 Mbps')
+    expect(formatMbps(1_500)).toBe('1.5 Mbps')
+  })
+})
+
+describe('formatDate / formatClock', () => {
+  // UTC 16:30 在上海已是第二天 00:30：时区没用上时日期和时刻都会错
+  const at = '2026-11-30T16:30:00Z'
+  it('按给的时区算日期和时刻', () => {
+    expect(formatDate(at, 'Asia/Shanghai')).toBe('2026-12-01')
+    expect(formatClock(at, 'Asia/Shanghai')).toBe('00:30')
+    expect(formatDate(at, 'America/New_York')).toBe('2026-11-30')
+    expect(formatClock(at, 'America/New_York')).toBe('11:30')
+  })
+  it('时区名无效时用本地时区，空值回「—」', () => {
+    const local = new Date(2026, 10, 30, 9, 5)
+    expect(formatDate(local, 'Not/AZone')).toBe('2026-11-30')
+    expect(formatClock(local, 'Not/AZone')).toBe('09:05')
+    expect(formatDate(null)).toBe(EMPTY_VALUE)
+    expect(formatClock('坏的')).toBe(EMPTY_VALUE)
   })
 })

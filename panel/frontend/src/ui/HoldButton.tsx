@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
+import { trimDecimals } from '../core/format'
 import { HOLD_CONFIRM_MS } from '../styles/design-tokens'
 import { Button, type ButtonSize, type ButtonVariant } from './Button'
 import { cx } from './cx'
@@ -43,7 +44,7 @@ export interface HoldButtonProps {
 const KEYS = new Set([' ', 'Enter'])
 const ARMED_MS = 10_000
 const NUDGE_MS = 2_000
-const seconds = (HOLD_CONFIRM_MS / 1000).toLocaleString('zh-CN')
+const seconds = trimDecimals(HOLD_CONFIRM_MS / 1000, 1)
 const nudgeLabel = `按住 ${seconds} 秒确认`
 const STEPS = 4
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitSize, formatBytes, nextScale, SHRINK_MAX_BYTES, webpQuality } from './image-plan'
+import { fitSize, nextScale, SHRINK_MAX_BYTES, webpQuality } from './image-plan'
 
 describe('image-plan', () => {
   it('截图起步质量比照片高，都不低于 60', () => {
@@ -10,12 +10,6 @@ describe('image-plan', () => {
   it('尺寸上限与面板同口径：短边 2000、长边 10000', () => {
     expect(fitSize(4000, 3000)).toEqual({ width: 2667, height: 2000 })
     expect(fitSize(1170, 12000)).toEqual({ width: 975, height: 10000 })
-  })
-
-  it('字节数写成人看的', () => {
-    expect(formatBytes(512)).toBe('512 B')
-    expect(formatBytes(412 * 1024)).toBe('412 KB')
-    expect(formatBytes(3.2 * 1024 * 1024)).toBe('3.2 MB')
   })
 
   it('下一轮缩放按体积估算，夹在 0.35–0.8', () => {

@@ -3,7 +3,7 @@ import { isApiError } from '../core/api-error'
 import { blobToDataUrl } from '../core/auth-image'
 import { compressImage, type Compressed } from './image-compress'
 import { clipboardImages, imageFileProblem, imageFiles, imageSlots } from './image-drafts'
-import { formatBytes } from './image-plan'
+import { formatBytes } from '../core/format'
 import { IconClose } from './icons'
 import css from './ImageDrafts.module.css'
 

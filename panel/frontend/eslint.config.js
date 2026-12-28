@@ -34,6 +34,18 @@ export default defineConfig(
   // 教程视频的画面，只在录制用的浏览器里跑
   { files: ['dev/tutorial/*.js'], languageOptions: { globals: globals.browser } },
   { files: ['src/**/*.stories.tsx'], rules: { 'storybook/prefer-pascal-case': 'off' } },
+  // 数字、金额、时间的写法只有 core/format.ts 一份（docs/style/display.md）；确实不是给人看的（探测时区等）就地 eslint-disable 并写理由
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/core/format.ts', 'src/**/*.test.{ts,tsx}', 'src/**/*.stories.tsx'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: 'CallExpression[callee.property.name=/^(toFixed|toLocaleString|toLocaleDateString|toLocaleTimeString)$/]', message: '格式化只经 core/format.ts：计数 formatCount、小数 trimDecimals、金额 formatMoney / moneyInput、日期 formatDate、时刻 formatClock' },
+        { selector: 'MemberExpression[object.name="Intl"]', message: '格式化只经 core/format.ts，不直接用 Intl' },
+      ],
+    },
+  },
   // 依赖方向 core → ui → shell → 两端，两端互不 import；页面只经 kit/index.ts 引套件（docs/style/frontend.md 第 1 节）。
   // shadcn 装进来的 src/components、src/hooks、src/lib 算 ui 这一层：上面几层都能引，它们不引 shell 与两端；core 不引 components、hooks。
   // 相对路径（../shell/x）与别名（@/shell/x）两种写法都认。
