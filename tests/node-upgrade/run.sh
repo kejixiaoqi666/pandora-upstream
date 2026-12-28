@@ -28,6 +28,9 @@ cleanup() {
 }
 trap cleanup EXIT
 export TMPDIR=$work
+# 与发布包一样静态编译（pdnd/release/build.sh、面板的发布构建都是 CGO_ENABLED=0）；CI 共用的 panel-build 缓存也按这个参数存，
+# 开着 CGO 编时几乎每个包都对不上缓存，构建从十几秒变成两分钟
+export CGO_ENABLED=0
 python3 -B "$here/test_check.py"
 go -C "$root/panel" build -o "$work/pandora" ./cmd/pandora
 node "$here/build.mjs" "$work"

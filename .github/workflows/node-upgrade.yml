@@ -45,7 +45,15 @@ permissions:
 
 jobs:
   drill:
-    name: Three-node upgrade and connection handoff
+    # 两套演练互不依赖，并行各占一台 runner：串行时整个 workflow 约 15 分钟，是 dev 推送最慢的一条，
+    # 发版绿灯闸要等它（12-28 那次推送别的 CI 5 分钟跑完，Release 多等了 10 分钟）
+    strategy:
+      fail-fast: false
+      matrix:
+        # normal：面板收敛下发：试点、上一代没排空不发、撤回不发、下一版直升、放量等已升的稳定
+        # drain：上一代排不空时的三条出路：手工结束、硬上限、只断心跳连接（时限由 overlay 缩到秒）
+        suite: [normal, drain]
+    name: Three-node upgrade and connection handoff (${{ matrix.suite }})
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -74,7 +82,4 @@ jobs:
           PROFILE
           unshare -Urmpf --mount-proc true
       # nsenter 恢复身份时只保留主组，确保隔离后的进程仍能访问 Docker 套接字。
-      # 面板收敛下发：试点、上一代没排空不发、撤回不发、下一版直升、放量等已升的稳定
-      - run: sg docker -c 'bash tests/node-upgrade/run.sh'
-      # 上一代排不空时的三条出路：手工结束、硬上限、只断心跳连接（时限由 overlay 缩到秒）
-      - run: sg docker -c 'UPGRADE_DRILL=drain bash tests/node-upgrade/run.sh'
+      - run: sg docker -c 'UPGRADE_DRILL=${{ matrix.suite }} bash tests/node-upgrade/run.sh'
