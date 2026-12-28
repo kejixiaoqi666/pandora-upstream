@@ -193,6 +193,13 @@ message HostMetrics {
   // 重传最高的对端网段（IPv4 /16、IPv6 /32 聚合，含客户端与出站目标），最多 10 个；
   // 其余网段合并成一条 prefix 为空的记录。只带本节拍内的增量，不带完整地址与用户身份。
   repeated PeerLoss peer_loss = 14;
+
+  // 节点端进程自己（只算发心跳的这个进程，热升级排空中的上一代不在内）。整机指标含别的进程，
+  // 有它才分得清资源是不是节点端用掉的。process_rss_bytes 为 0 表示没采到（旧节点端、非 Linux），另两项一起作废。
+  uint64 process_rss_bytes = 15;
+  // 两次心跳之间本进程用掉的 CPU 占整机的万分比，与 cpu_bp 同口径（0–10000）。
+  uint32 process_cpu_bp = 16;
+  uint32 process_goroutines = 17;
 }
 
 // PeerLoss 是一个对端网段在一个心跳节拍内的 TCP 发送与重传增量。

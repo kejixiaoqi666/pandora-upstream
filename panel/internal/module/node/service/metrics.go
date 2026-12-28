@@ -40,7 +40,7 @@ func clampU32(v uint32) int32 {
 
 // metricRow 把心跳带的机器指标规整成一行（整数口径；CPU 封顶 10000bp）。
 func metricRow(m HostMetrics, at time.Time) repo.MetricRow {
-	return repo.MetricRow{
+	row := repo.MetricRow{
 		RecordedAt:     at.UTC().Truncate(time.Microsecond),
 		CPUBp:          clampU32(min(m.CPUBp, 10000)),
 		MemUsedBytes:   clampU64(m.MemUsedBytes),
@@ -56,6 +56,11 @@ func metricRow(m HostMetrics, at time.Time) repo.MetricRow {
 		UptimeSec:      clampU64(m.UptimeSec),
 		Partial:        m.Partial,
 	}
+	if m.ProcessRSSBytes > 0 {
+		rss, cpu, gr := clampU64(m.ProcessRSSBytes), clampU32(min(m.ProcessCPUBp, 10000)), clampU32(m.ProcessGoroutines)
+		row.ProcessRSSBytes, row.ProcessCPUBp, row.ProcessGoroutines = &rss, &cpu, &gr
+	}
+	return row
 }
 
 // MetricPoint 是曲线上的一个点。

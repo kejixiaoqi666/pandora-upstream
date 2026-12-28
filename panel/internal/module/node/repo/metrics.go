@@ -26,6 +26,10 @@ type MetricRow struct {
 	TCPConns       int32     `gorm:"column:tcp_conns" json:"tcp_conns"`
 	UptimeSec      int64     `gorm:"column:uptime_sec" json:"uptime_sec"`
 	Partial        bool      `gorm:"column:partial" json:"partial"`
+	// 节点端进程自己的三项，同空同有（node_metrics_process_shape）；空 = 旧节点端或没采到
+	ProcessRSSBytes   *int64 `gorm:"column:process_rss_bytes" json:"process_rss_bytes"`
+	ProcessCPUBp      *int32 `gorm:"column:process_cpu_bp" json:"process_cpu_bp"`
+	ProcessGoroutines *int32 `gorm:"column:process_goroutines" json:"process_goroutines"`
 }
 
 // MetricsSince 取一台服务器 since 之后的点，按时间升序（走主键）。

@@ -4,6 +4,7 @@ import (
 	"math"
 	"runtime"
 	"testing"
+	"time"
 
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 	"google.golang.org/protobuf/proto"
@@ -72,6 +73,36 @@ func TestProcParsers(t *testing.T) {
 	if n, ok := parseSockstatInuse([]byte("TCP6: inuse 3\nUDP6: inuse 1\n"), "TCP6:"); !ok || n != 3 {
 		t.Errorf("sockstat6 TCP6 inuse = %d %v", n, ok)
 	}
+
+	// 进程名带空格和括号：列要从最后一个「)」之后数，utime 是第 14 列、stime 第 15 列（这里 700、45）
+	stat := "4242 (pandora (x) native) S 1 4242 4242 0 -1 4194560 9000 0 3 0 700 45 2 1 20 0 31 0 123 456 789\n"
+	if n, ok := parseProcStatTicks([]byte(stat)); !ok || n != 745 {
+		t.Errorf("proc stat ticks = %d %v, want 745", n, ok)
+	}
+	if _, ok := parseProcStatTicks([]byte("4242 (short) S 1 2")); ok {
+		t.Error("truncated proc stat accepted")
+	}
+}
+
+// 进程 CPU 占整机的万分比：本进程节拍差 / 整机总节拍差。第一拍只起算，计数回退时重新起算。
+func TestProcessCPUShare(t *testing.T) {
+	var p procCPU
+	if got := p.sample(1000, 50000); got != 0 {
+		t.Errorf("first sample = %d, want 0", got)
+	}
+	// 4 核机器 1 秒 400 个节拍，本进程用了 50 个：占整机 12.5%
+	if got := p.sample(1050, 50400); got != 1250 {
+		t.Errorf("share = %d, want 1250", got)
+	}
+	if got := p.sample(1060, 50300); got != 0 { // 整机计数回退（不该发生，读坏了）
+		t.Errorf("after total regress = %d, want 0", got)
+	}
+	if got := p.sample(1160, 50700); got != 2500 { // 从回退那一拍重新起算
+		t.Errorf("after rebase = %d, want 2500", got)
+	}
+	if got := p.sample(9999, 50701); got != 10000 { // 读数抖动算出超过整机，钳到上限
+		t.Errorf("overflow = %d, want 10000", got)
+	}
 }
 
 // 真机采样也必须落在字段范围内；非 Linux 没有 /proc，必须标 partial。
@@ -87,6 +118,16 @@ func TestCollectHostMetricsOnHost(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		if m.Partial || m.MemTotalBytes == 0 || m.UptimeSec == 0 {
 			t.Errorf("Linux host reported partial metrics: %v", m)
+		}
+		if m.ProcessRssBytes == 0 || m.ProcessRssBytes > m.MemTotalBytes || m.ProcessGoroutines == 0 {
+			t.Errorf("process rss = %d goroutines = %d, want 0 < rss <= mem total", m.ProcessRssBytes, m.ProcessGoroutines)
+		}
+		// 一个 goroutine 空转 300ms：本进程该有可见的 CPU，又不超过约两个核占整机的份额
+		for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); {
+		}
+		m = collect()
+		if hi := uint32(min(10000, 2*10000/runtime.NumCPU())); m.ProcessCpuBp == 0 || m.ProcessCpuBp > hi {
+			t.Errorf("process cpu_bp = %d after busy loop on %d CPUs", m.ProcessCpuBp, runtime.NumCPU())
 		}
 	} else if !m.Partial {
 		t.Error("non-Linux host has no /proc and must report partial")

@@ -1350,9 +1350,15 @@ type HostMetrics struct {
 	Partial bool `protobuf:"varint,13,opt,name=partial,proto3" json:"partial,omitempty"`
 	// 重传最高的对端网段（IPv4 /16、IPv6 /32 聚合，含客户端与出站目标），最多 10 个；
 	// 其余网段合并成一条 prefix 为空的记录。只带本节拍内的增量，不带完整地址与用户身份。
-	PeerLoss      []*PeerLoss `protobuf:"bytes,14,rep,name=peer_loss,json=peerLoss,proto3" json:"peer_loss,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PeerLoss []*PeerLoss `protobuf:"bytes,14,rep,name=peer_loss,json=peerLoss,proto3" json:"peer_loss,omitempty"`
+	// 节点端进程自己（只算发心跳的这个进程，热升级排空中的上一代不在内）。整机指标含别的进程，
+	// 有它才分得清资源是不是节点端用掉的。process_rss_bytes 为 0 表示没采到（旧节点端、非 Linux），另两项一起作废。
+	ProcessRssBytes uint64 `protobuf:"varint,15,opt,name=process_rss_bytes,json=processRssBytes,proto3" json:"process_rss_bytes,omitempty"`
+	// 两次心跳之间本进程用掉的 CPU 占整机的万分比，与 cpu_bp 同口径（0–10000）。
+	ProcessCpuBp      uint32 `protobuf:"varint,16,opt,name=process_cpu_bp,json=processCpuBp,proto3" json:"process_cpu_bp,omitempty"`
+	ProcessGoroutines uint32 `protobuf:"varint,17,opt,name=process_goroutines,json=processGoroutines,proto3" json:"process_goroutines,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *HostMetrics) Reset() {
@@ -1481,6 +1487,27 @@ func (x *HostMetrics) GetPeerLoss() []*PeerLoss {
 		return x.PeerLoss
 	}
 	return nil
+}
+
+func (x *HostMetrics) GetProcessRssBytes() uint64 {
+	if x != nil {
+		return x.ProcessRssBytes
+	}
+	return 0
+}
+
+func (x *HostMetrics) GetProcessCpuBp() uint32 {
+	if x != nil {
+		return x.ProcessCpuBp
+	}
+	return 0
+}
+
+func (x *HostMetrics) GetProcessGoroutines() uint32 {
+	if x != nil {
+		return x.ProcessGoroutines
+	}
+	return 0
 }
 
 // PeerLoss 是一个对端网段在一个心跳节拍内的 TCP 发送与重传增量。
@@ -4985,7 +5012,7 @@ const file_pandora_node_v1_node_proto_rawDesc = "" +
 	"\x0fprevious_sha256\x18\x03 \x01(\tR\x0epreviousSha256\x12#\n" +
 	"\rremaining_sec\x18\x04 \x01(\rR\fremainingSec\x121\n" +
 	"\x12auto_upgrade_ready\x18\x05 \x01(\bH\x00R\x10autoUpgradeReady\x88\x01\x01B\x15\n" +
-	"\x13_auto_upgrade_ready\"\xe9\x03\n" +
+	"\x13_auto_upgrade_ready\"\xea\x04\n" +
 	"\vHostMetrics\x12\x15\n" +
 	"\x06cpu_bp\x18\x01 \x01(\rR\x05cpuBp\x12$\n" +
 	"\x0emem_used_bytes\x18\x02 \x01(\x04R\fmemUsedBytes\x12&\n" +
@@ -5004,7 +5031,10 @@ const file_pandora_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"uptime_sec\x18\f \x01(\x04R\tuptimeSec\x12\x18\n" +
 	"\apartial\x18\r \x01(\bR\apartial\x126\n" +
-	"\tpeer_loss\x18\x0e \x03(\v2\x19.pandora.node.v1.PeerLossR\bpeerLoss\"\xba\x01\n" +
+	"\tpeer_loss\x18\x0e \x03(\v2\x19.pandora.node.v1.PeerLossR\bpeerLoss\x12*\n" +
+	"\x11process_rss_bytes\x18\x0f \x01(\x04R\x0fprocessRssBytes\x12$\n" +
+	"\x0eprocess_cpu_bp\x18\x10 \x01(\rR\fprocessCpuBp\x12-\n" +
+	"\x12process_goroutines\x18\x11 \x01(\rR\x11processGoroutines\"\xba\x01\n" +
 	"\bPeerLoss\x12\x16\n" +
 	"\x06prefix\x18\x01 \x01(\tR\x06prefix\x12\x14\n" +
 	"\x05conns\x18\x02 \x01(\rR\x05conns\x12\x19\n" +

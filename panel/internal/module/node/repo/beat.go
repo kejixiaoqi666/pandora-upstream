@@ -152,13 +152,16 @@ func (r *Repo) RecordBeat(ctx context.Context, w BeatWrite) (BeatResult, error) 
 ), metric AS (
   INSERT INTO node_metrics
     (server_id, instance_id, recorded_at, cpu_bp, mem_used_bytes, mem_total_bytes, disk_used_bytes, disk_total_bytes,
-     load1_cp, load5_cp, load15_cp, net_rx_bytes, net_tx_bytes, tcp_conns, uptime_sec, partial)
+     load1_cp, load5_cp, load15_cp, net_rx_bytes, net_tx_bytes, tcp_conns, uptime_sec, partial,
+     process_rss_bytes, process_cpu_bp, process_goroutines)
   SELECT @server, CAST(@inst AS uuid), m.recorded_at, m.cpu_bp, m.mem_used_bytes, m.mem_total_bytes, m.disk_used_bytes, m.disk_total_bytes,
-         m.load1_cp, m.load5_cp, m.load15_cp, m.net_rx_bytes, m.net_tx_bytes, m.tcp_conns, m.uptime_sec, m.partial
+         m.load1_cp, m.load5_cp, m.load15_cp, m.net_rx_bytes, m.net_tx_bytes, m.tcp_conns, m.uptime_sec, m.partial,
+         m.process_rss_bytes, m.process_cpu_bp, m.process_goroutines
     FROM jsonb_to_recordset(CAST(@metric AS jsonb)) AS m(
       recorded_at timestamptz, cpu_bp integer, mem_used_bytes bigint, mem_total_bytes bigint,
       disk_used_bytes bigint, disk_total_bytes bigint, load1_cp integer, load5_cp integer, load15_cp integer,
-      net_rx_bytes bigint, net_tx_bytes bigint, tcp_conns integer, uptime_sec bigint, partial boolean)
+      net_rx_bytes bigint, net_tx_bytes bigint, tcp_conns integer, uptime_sec bigint, partial boolean,
+      process_rss_bytes bigint, process_cpu_bp integer, process_goroutines integer)
    WHERE EXISTS (SELECT 1 FROM servers WHERE id = @server)
   ON CONFLICT (server_id, recorded_at) DO NOTHING
 )

@@ -94,6 +94,10 @@ type HostMetrics struct {
 	UptimeSec                     uint64
 	// Partial 为真表示有的项没采到（取 0）
 	Partial bool
+	// 节点端进程自己的指标；ProcessRSSBytes 为 0 表示没采到（旧节点端、非 Linux），三项一起不记
+	ProcessRSSBytes   uint64
+	ProcessCPUBp      uint32 // 本进程占整机 CPU 的万分比，与 CPUBp 同口径
+	ProcessGoroutines uint32
 	// PeerLoss 是对端网段的重传增量（可选，旧节点不带）
 	PeerLoss []PeerLoss
 }

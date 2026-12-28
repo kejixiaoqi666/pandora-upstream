@@ -31,11 +31,25 @@ func NewHostMetricsCollector() func() *nodev1.HostMetrics {
 
 func newHostMetrics(read func() cpuTicks) func() *nodev1.HostMetrics {
 	var prev cpuTicks
+	// 本进程 CPU 在建采集器时就起算，第一拍心跳就有一段完整的窗口。整机总节拍另读 /proc/stat，
+	// 不用注入的 read：那是整机 CPU 窗口的读数来源，多读一次会挪动它的窗口
+	var proc procCPU
+	if t, ok := processTicks(); ok {
+		proc.sample(t, cpuTimes().total)
+	}
 	return func() *nodev1.HostMetrics {
 		s, cpuOK := prev.collectRuntimeStatus(read)
 		h := readHostCounters()
 		m := hostMetricsFrom(s, h)
 		m.Partial = !cpuOK || h.missingSource || s.Mem.Total == 0
+		// 进程指标读不到（非 Linux）就整组留 0，面板按「没采到」存；不算 partial（那是整机数据源的事）
+		if rss := processRSS(); rss > 0 {
+			m.ProcessRssBytes = rss
+			m.ProcessGoroutines = uint32(min(uint64(runtime.NumGoroutine()), math.MaxUint32))
+			if t, ok := processTicks(); ok {
+				m.ProcessCpuBp = proc.sample(t, cpuTimes().total)
+			}
+		}
 		// 对端网段的重传增量；读不到（非 Linux、netlink 被禁）就不带这一项，不算 partial
 		if samples, err := collectPeerSamples(); err == nil {
 			m.PeerLoss = peerLoss.Update(samples)

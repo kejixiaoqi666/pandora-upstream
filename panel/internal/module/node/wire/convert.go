@@ -101,9 +101,10 @@ func HeartbeatFromProto(hb *nodev1.Heartbeat) service.Heartbeat {
 			DiskUsedBytes: m.GetDiskUsedBytes(), DiskTotalBytes: m.GetDiskTotalBytes(),
 			Load1Cp: m.GetLoad1Cp(), Load5Cp: m.GetLoad5Cp(), Load15Cp: m.GetLoad15Cp(),
 			NetRxBytes: m.GetNetRxBytes(), NetTxBytes: m.GetNetTxBytes(),
-			TCPConns:  m.GetTcpConns(),
-			UptimeSec: m.GetUptimeSec(),
-			Partial:   m.GetPartial(),
+			TCPConns:        m.GetTcpConns(),
+			UptimeSec:       m.GetUptimeSec(),
+			Partial:         m.GetPartial(),
+			ProcessRSSBytes: m.GetProcessRssBytes(), ProcessCPUBp: m.GetProcessCpuBp(), ProcessGoroutines: m.GetProcessGoroutines(),
 		}
 		for _, p := range m.GetPeerLoss() {
 			out.Metrics.PeerLoss = append(out.Metrics.PeerLoss, service.PeerLoss{
