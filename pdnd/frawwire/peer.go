@@ -60,6 +60,9 @@ type Peer struct {
 	idleGen     uint64
 }
 
+// unnegotiatedTimeout 是新建会话等待连上的时限，到点没连上就关。只有测试改它。
+var unnegotiatedTimeout = 15 * time.Second
+
 func NewPeer(parent context.Context, opts PeerOptions) (*Peer, error) {
 	if parent == nil || opts.Network == nil || opts.AllowIP == nil || opts.AllowRemoteIP == nil {
 		return nil, errSignal
@@ -114,8 +117,9 @@ func NewPeer(parent context.Context, opts PeerOptions) (*Peer, error) {
 		}
 	})
 	go func() { <-ctx.Done(); _ = p.Close() }()
+	negotiateTimeout := unnegotiatedTimeout
 	go func() {
-		timer := time.NewTimer(15 * time.Second)
+		timer := time.NewTimer(negotiateTimeout)
 		defer timer.Stop()
 		select {
 		case <-p.connected:

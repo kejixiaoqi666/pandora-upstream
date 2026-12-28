@@ -39,16 +39,19 @@ const (
 	// probeFallbackMaxDuration 是一条回落 / 中性页面会话的总时长上限。真站点的
 	// keep-alive 空闲超时一般在一两分钟内，正常探测碰不到这个值。
 	probeFallbackMaxDuration = 5 * time.Minute
-	// probeFallbackMaxUpload / probeFallbackMaxDownload 是一条会话的上下行字节
-	// 上限；超了直接断开两端。
-	probeFallbackMaxUpload   = 4 << 20
-	probeFallbackMaxDownload = 32 << 20
 	// probeFallbackMaxConcurrent 是全进程同时在跑的回落会话上限。满了就退回
 	// 原来的做法（直接关），只占一个 fd、不再多拨一条出站。
 	probeFallbackMaxConcurrent = 1024
 	// neutralHTTPIdleTimeout 是中性页面 keep-alive 的空闲上限，取常见 Web 服务器
 	// 的量级（nginx 默认 75 秒）。
 	neutralHTTPIdleTimeout = 75 * time.Second
+)
+
+// probeFallbackMaxUpload / probeFallbackMaxDownload 是一条会话的上下行字节
+// 上限；超了直接断开两端。是变量只为让测试调小（生产不改它），测试要在起入站之前改、结束后还原。
+var (
+	probeFallbackMaxUpload   int64 = 4 << 20
+	probeFallbackMaxDownload int64 = 32 << 20
 )
 
 var probeFallbackSlots = make(chan struct{}, probeFallbackMaxConcurrent)

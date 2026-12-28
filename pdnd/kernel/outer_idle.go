@@ -178,7 +178,11 @@ type outerTracker interface {
 // CloseIdleOuter 只在热升级后的上一代里调用（pandora-native 的 drainOld 每拍一次）：关掉
 // 空闲满 after 的外层会话，返回这次关了几条。
 func (c *NativeCore) CloseIdleOuter(after time.Duration) int {
-	now := time.Now()
+	return c.closeIdleOuterAt(time.Now(), after)
+}
+
+// closeIdleOuterAt 是 CloseIdleOuter 的本体，按给定的此刻判空闲；测试据此不必真等时限。
+func (c *NativeCore) closeIdleOuterAt(now time.Time, after time.Duration) int {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	n := 0

@@ -65,7 +65,9 @@ func validateInboundTLSConfig(raw map[string]any) error {
 // 请求头）的上限，与各协议读请求头的 10 秒同一口径。正常客户端一两个 RTT
 // 就完成；不设上限的话，只建 TCP 不说话的扫描器会一直占着 goroutine 和 fd，
 // 攒够了就是 EMFILE。
-const inboundHandshakeTimeout = 10 * time.Second
+//
+// 是变量只为让测试调小（生产不改它，恒为 10 秒）；测试要在起入站之前改、结束后还原。
+var inboundHandshakeTimeout = 10 * time.Second
 
 // withHandshakeDeadline 给 conn 挂上 timeout 的读写截止时间再跑 handshake，
 // 成功后清掉截止时间；失败时原样返回错误，由调用方关连接、上报。

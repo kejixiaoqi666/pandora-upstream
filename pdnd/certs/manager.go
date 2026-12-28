@@ -74,6 +74,10 @@ const (
 
 var _ core.CertSource = (*Manager)(nil)
 
+// issueBeforeSaveHook 只给测试用，生产恒为 nil：doIssue 下单回来、核过 gen、写证书之前调用，
+// 让测试在这个窗口里插入 Purge。
+var issueBeforeSaveHook func()
+
 func New(opts Options) (*Manager, error) {
 	if strings.TrimSpace(opts.Dir) == "" {
 		return nil, errors.New("证书落盘目录 Dir 不能为空")
@@ -497,6 +501,9 @@ func (m *Manager) doIssue(ctx context.Context, id string, e *entry, st *store, g
 	}
 	m.mu.Unlock()
 
+	if issueBeforeSaveHook != nil {
+		issueBeforeSaveHook()
+	}
 	sc, err := st.saveCert(id, certPEM, keyPEM, certMeta{
 		Identifier: id,
 		Profile:    profileFor(id),

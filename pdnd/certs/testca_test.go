@@ -12,12 +12,15 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/letsencrypt/pebble/v2/acme"
 	"github.com/letsencrypt/pebble/v2/ca"
+	pebblecore "github.com/letsencrypt/pebble/v2/core"
 	"github.com/letsencrypt/pebble/v2/db"
 	"github.com/letsencrypt/pebble/v2/va"
 	"github.com/letsencrypt/pebble/v2/wfe"
@@ -46,6 +49,8 @@ type testCA struct {
 	reject503Account string
 	// onNewAccount 非空时在 pebble 处理注册账户请求之前调用（注册期间插入别的动作）
 	onNewAccount func()
+	// onNewOrder 非空时在 pebble 处理新订单请求之前调用（下单期间插入别的动作）
+	onNewOrder func()
 }
 
 // startTestCA 起 pebble。withShortlived 为假时不配 shortlived 档；dnsAddr 为空时 VA 用系统解析。
@@ -88,7 +93,11 @@ func startTestCA(t *testing.T, withShortlived bool, dnsAddr string) *testCA {
 		reject := c.reject429
 		onNewAccount := c.onNewAccount
 		reject503Account := c.reject503Account
+		onNewOrder := c.onNewOrder
 		c.mu.Unlock()
+		if onNewOrder != nil && isNewOrder {
+			onNewOrder()
+		}
 		isNewAccount := strings.HasSuffix(r.URL.Path, "/sign-me-up") && r.Method == http.MethodPost
 		if onNewAccount != nil && isNewAccount {
 			onNewAccount()
@@ -118,6 +127,9 @@ func startTestCA(t *testing.T, withShortlived bool, dnsAddr string) *testCA {
 			c.profiles = append(c.profiles, prof)
 			c.mu.Unlock()
 		}
+		if r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/authZ/") {
+			c.awaitValidation(path.Base(r.URL.Path))
+		}
 		inner.ServeHTTP(w, r)
 	}))
 	t.Cleanup(c.srv.Close)
@@ -125,6 +137,31 @@ func startTestCA(t *testing.T, withShortlived bool, dnsAddr string) *testCA {
 	c.roots = x509.NewCertPool()
 	c.roots.AddCert(c.srv.Certificate())
 	return c
+}
+
+// awaitValidation 在回 authz 之前等 pebble 验证完正在验证的挑战。pebble 的挑战应答不带
+// Retry-After，lego 一旦查到 pending 就按缺省 5 秒退避再查；机器忙时验证晚一点就白等几秒。
+func (c *testCA) awaitValidation(authzID string) {
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		authz := c.store.GetAuthorizationByID(authzID)
+		if authz == nil {
+			return
+		}
+		authz.RLock()
+		chals := append([]*pebblecore.Challenge(nil), authz.Challenges...)
+		authz.RUnlock()
+		processing := false
+		for _, ch := range chals {
+			ch.RLock()
+			processing = processing || ch.Status == acme.StatusProcessing
+			ch.RUnlock()
+		}
+		if !processing {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 }
 
 func (c *testCA) stats() (newOrders int, replaces, profiles []string) {

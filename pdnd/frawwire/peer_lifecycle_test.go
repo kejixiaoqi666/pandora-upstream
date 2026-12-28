@@ -96,3 +96,39 @@ func TestPeerReservationLimitAndClosed(t *testing.T) {
 		t.Fatal("关闭后仍能创建通道")
 	}
 }
+
+// 新建的会话在时限内没连上就自己关掉：Done 关闭，之后 WaitConnected 报 net.ErrClosed，不报已连接。
+// 时限调成 150ms，不等真的 15 秒。
+func TestPeerUnnegotiatedSessionExpires(t *testing.T) {
+	const timeout = 150 * time.Millisecond
+	old := unnegotiatedTimeout
+	if old != 15*time.Second { // 下面调小了时限，缺省值只能在这里钉住
+		t.Fatalf("未协商会话的缺省时限是 %v，应为 15 秒", old)
+	}
+	unnegotiatedTimeout = timeout
+	t.Cleanup(func() { unnegotiatedTimeout = old })
+
+	start := time.Now()
+	peer := lifecyclePeer(t)
+	waited := make(chan error, 1)
+	go func() { waited <- peer.WaitConnected(t.Context()) }()
+	select {
+	case <-peer.Done():
+	case <-time.After(timeout + 5*time.Second):
+		t.Fatal("未协商的会话到时限没有回收")
+	}
+	if elapsed := time.Since(start); elapsed < timeout {
+		t.Fatalf("时限 %v，会话 %v 就被关了", timeout, elapsed)
+	}
+	select {
+	case err := <-waited:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("回收前开始的等待=%v，应为 net.ErrClosed", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("回收没有打断等待连接")
+	}
+	if err := peer.WaitConnected(t.Context()); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("回收后的等待=%v，应为 net.ErrClosed", err)
+	}
+}
