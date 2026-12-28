@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# 编辑完提交说明才查；只报读取结果，不回显正文、不改说明、不拦提交。
+set -o pipefail
+msg=$(git stripspace --strip-comments <"$1") || exit 0
+case "${msg%%$'\n'*}" in
+  feat:* | feat\(* | feat!:* | fix:* | fix\(* | fix!:*) ;;
+  *) exit 0 ;;
+esac
+if ! count=$(bash .agents/skills/verify/verify-release.sh --accept <<<"$msg" | awk 'END {print NR}'); then
+  echo 'commit-msg: 验收条件读取失败，请在推送前核对。' >&2
+elif [[ $count == 0 ]]; then
+  echo 'commit-msg: 未读到验收条件，请补 Accept: 谁做什么 → 应看到什么。' >&2
+else
+  echo "commit-msg: 读到 $count 段验收条件。" >&2
+fi
+exit 0

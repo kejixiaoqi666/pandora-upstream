@@ -78,9 +78,31 @@ check e.混合提交仍验新功能 "$(bash "$VR" HEAD)" '对象 panel 还没上
 echo 'y' >panel/main.go
 git add -A && git commit -qm 'feat(shop): 搜索无结果时给提示' -m 'Accept: 顾客搜索不存在的商品 → 显示无结果'
 check e2.新功能带出预期 "$(bash "$VR" HEAD)" '验收 顾客搜索不存在的商品 → 显示无结果'
+echo 'z' >panel/main.go
+git add -A && git commit -qm 'fix(shop): 保留备用渠道' -m $'验收：\n- 重启后只列备用\n  主收恢复后再列出\n- 反例：一次抖动不暂停（仍可用）' -m '跑了什么：重启测试'
+check e3.验收列表 "$(bash "$VR" HEAD)" '验收 - 重启后只列备用 主收恢复后再列出 - 反例：一次抖动不暂停（仍可用）'
+echo 'w' >panel/main.go
+git add -A && git commit -qm 'feat(admin): 限制权限' -m $'验收条件（生产只读能看）：客服（只读）：能读工单\n反例：读用户回 403。\n跑了什么：权限测试' \
+  -m $'Accept: 管理员仍能\n读用户。' -m $'Accept: 吊销后\n  返回 401\nAccept: 过期也返回 401\nAmp-Thread-ID: example\nCo-authored-by: t <t@example.test>'
+check e4.多段与尾注 "$(bash "$VR" HEAD)" '验收 客服（只读）：能读工单 反例：读用户回 403。' '验收 管理员仍能 读用户。' '验收 吊销后 返回 401' '验收 过期也返回 401'
+echo 'v' >panel/main.go
+git add -A && git commit -qm 'fix(shop): 没写预期' -m $'验收：\n没试的：登录\nAccept:\nAmp-Thread-ID: example'
+check e5.空标题不算验收 "$(bash "$VR" HEAD)" '验收 缺（从提交说明与关联线程补出原触发条件和修好后的预期，再核）'
 # 节点端版本号是最早含它的 v 标签（v2 被跳过没上生产，v3 带着同一份节点包上了），面板回滚了的版本不算上了生产
 git tag v1 "$FIX2"; git tag prod/v1 "$FIX2"
 git tag v2 "$PD"; git tag v3 "$DOC"; git tag prod/v3 "$DOC"; git tag prod/v4 "$DOC"; git tag prod-failed/v4 "$DOC"
 check f.面板回滚不算上了 "$(bash "$VR" "$FIX")" '对象 panel v3' '替代 v1 v3'
 check g.节点端版本取最早含它的v标签 "$(bash "$VR" "$PD")" '对象 pdnd v2'
+# 真走 git commit：缺失时提醒但提交成功，多行和多条按上线时的段数算，不把正文写进钩子日志。
+mkdir -p .agents/skills/verify
+cp "$VR" .agents/skills/verify/
+cp "$(dirname "$VR")/../../../.githooks/commit-msg" .githooks/
+git config core.hooksPath .githooks
+out=$(git commit --allow-empty -qm 'fix: 未写预期' -m $'验收：\n# 注释不算' 2>&1)
+check h.只提醒 "$out" 'commit-msg: 未读到验收条件，请补 Accept: 谁做什么 → 应看到什么。'
+out=$(git commit --allow-empty -qm 'feat(shop): 搜索' -m $'验收：\n- 顾客能搜到商品\nAccept: 下架后搜不到' 2>&1)
+check h2.提交时计数 "$out" 'commit-msg: 读到 2 段验收条件。'
+[[ $out != *商品* ]] || { echo 'FAIL 钩子回显了正文'; FAILED=1; }
+out=$(git commit --allow-empty -qm 'fix: 清理' -m $'验收 已下架的不显示\nAccept:\nAmp-Thread-ID:example' 2>&1)
+check h3.漏写一段也提醒 "$out" '验收条件中有空段，请核对提交说明。' 'commit-msg: 读到 1 段验收条件。'
 exit "$FAILED"

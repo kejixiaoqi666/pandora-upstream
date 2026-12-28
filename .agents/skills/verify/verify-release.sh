@@ -2,6 +2,7 @@
 # 上线核验的方法按改动自动匹配（xiaobai 12-12 定：发布成功和业务核验成功分开，验证了这次改动的业务效果才算完成）。
 # 只读，在开发项目的 orb 里跑：
 #   bash .agents/skills/verify/verify-release.sh <提交> [--since <版本生效时间>]
+#   git log -1 --format=%B | bash .agents/skills/verify/verify-release.sh --accept  # 离线预览提交说明
 # 按这个提交改到的路径判出改动类型（登录、支付、订阅、前端、定时任务、节点程序、缺陷修复、性能，口径见 verify skill
 # 「核验方法」），输出：
 #   对象 <panel|pdnd> <含它的生产版本或「还没上」>      一个提交改了哪边就各一行（对象口径同 release.sh 的核验记录）；pdnd 的版本
@@ -11,14 +12,46 @@
 #   类型 <类型…>
 #   证据 <类型>：<要拿到的证据>                          每类一行，check.sh 之外要自己看的也在这里
 #   任务 <类型> <周期> 生效后第一次 <UTC 时间>           改到的模块里的定时任务
-#   验收 <触发条件与预期>                               提交说明里的「验收：」行、旧 track/ 标签说明或提交尾注 Accept:；新功能和缺陷修复没有时打印「验收 缺」
+#   验收 <触发条件与预期>                               提交说明或旧 track/ 标签说明里的验收段；新功能和缺陷修复没有时打印「验收 缺」
 #   args <check.sh 的参数>                              原样交给 check.sh
 #   not-before <UTC 时间>                               最慢的任务第一次执行完以后才能核完；之前核记 no-traffic
 # 退出码 0；1 出错；64 用法不对。VERIFY_NO_FETCH=1 不 fetch（测试用）。
 set -euo pipefail
 export LC_ALL=C.UTF-8 TZ=UTC
 die() { echo "verify-release: $*" >&2; exit 1; }
-[ $# -ge 1 ] || { sed -n '2,19p' "$0" >&2; exit 64; }
+# 提交钩子与上线核验共用。旧提交的 Accept: 不一定在尾注区，续行也不一定缩进。
+# 一段合成一行，避免续行被当成 args 等其他输出。只有旧 track/ 的外层括号要去掉。
+acceptance() {
+  awk -v legacy="${1:-0}" '
+    function flush() {
+      if (legacy) sub(/）$/, "", body)
+      if (length(body)) { print "验收 " body; found = 1 }
+      else if (active) empty = 1
+      body = ""; active = 0
+    }
+    {
+      sub(/\r$/, "")
+      # 「验收条件（生产只读能看）：」只跳过标题的括号，正文也可能有「）：」。
+      if (/^验收(条件)?（/ && index($0, "）")) $0 = "验收" substr($0, index($0, "）") + length("）"))
+      if (match(tolower($0), /^(accept|验收(条件)?)[ \t]*(:|：)|^验收(条件)?[ \t]+/)) {
+        flush(); active = 1; $0 = substr($0, RLENGTH + 1)
+      } else if (!NF || /^[A-Za-z0-9-]+:([ \t]|$)/ || /^[A-Za-z]+-[A-Za-z-]+:/ || /^(跑了什么|故意改坏(的结果)?|没试的|审查)(:|：)/) {
+        flush()
+      }
+      if (!active) next
+      sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "")
+      if (length($0)) body = body (length(body) ? " " : "") $0
+    }
+    END {
+      flush()
+      if (found && empty) print "验收条件中有空段，请核对提交说明。" > "/dev/stderr"
+    }'
+}
+if [[ ${1:-} == --accept ]]; then
+  acceptance
+  exit 0
+fi
+[ $# -ge 1 ] || { sed -n '2,18p' "$0" >&2; exit 64; }
 C="$1"; shift
 SINCE=""
 while [ $# -gt 0 ]; do
@@ -143,12 +176,9 @@ for x in "${tasks[@]}"; do
   echo "任务 $ty $cs 生效后第一次 $(date -u -d "@$fr" +%FT%TZ)"
 done
 
-# 验收条件：提交说明里以「验收」开头的行（外部 PR 由 pr-merge.sh 写进合并说明）、2026-12-19 之前登记的 track/ 标签说明，
-# 与提交尾注 Accept:
-acc="$( { { git log -1 --format=%B "$C"; git for-each-ref --format='%(contents)' "refs/tags/track/${C:0:12}/"; } \
-            | grep -E '^验收' | sed -E 's/^验收[:：]?[ ]*//; s/）$//'
-          git log -1 --format='%(trailers:key=Accept,valueonly)' "$C"; } | awk 'NF && !seen[$0]++')"
-if [ -n "$acc" ]; then printf '%s\n' "$acc" | sed 's/^/验收 /'
+acc="$( { git log -1 --format=%B "$C" | acceptance
+          git for-each-ref --format='%(contents)' "refs/tags/track/${C:0:12}/" | acceptance 1; } | awk '!seen[$0]++')"
+if [ -n "$acc" ]; then printf '%s\n' "$acc"
 elif [[ " ${types[*]} " == *" 缺陷修复 "* ]]; then echo "验收 缺（从提交说明与关联线程补出原触发条件和修好后的预期，再核）"
 elif [[ " ${types[*]} " == *" 新功能 "* ]]; then echo "验收 缺（从需求和关联线程补出谁做什么、应看到什么结果，再核）"; fi
 

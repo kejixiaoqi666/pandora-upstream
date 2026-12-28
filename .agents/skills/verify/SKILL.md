@@ -221,7 +221,7 @@ ssh prod-ro 'psql -h /var/run/postgresql -p "$(pg_lsclusters --no-header | awk "
 ssh prod-ro "grep -h '\"msg\":\"节点收敛' /var/log/pandora/serve.log | tail -n 20"
 ```
 
-验收条件写在提交说明里，verify-release.sh 都读：尾注 `Accept: <原触发条件> → <修好后的预期>`（自己开发的缺陷修复写上），与以「验收：」开头的行（外部 PR 合并时 pr-merge.sh 写进合并说明；2026-12-19 之前的在 `track/` 标签说明里，照读）。
+新功能和修复每项写一段 `Accept: <触发条件> → <可观察的预期>`，同段续行不空行，多项重复写 `Accept:`。也读「验收：」「验收条件：」段和旧 `track/` 标签。`.githooks/commit-msg` 报读到的段数，缺失只提醒。推送前用 `git log -1 --format=%B <提交> | bash .agents/skills/verify/verify-release.sh --accept` 预览，核对正反例都在，缺了补回提交说明。
 
 ## 提交说明与 PR 描述
 
