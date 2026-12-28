@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	authh "github.com/aegispanel/aegis/internal/module/auth/handler"
 	"github.com/aegispanel/aegis/internal/pkg/metrics"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/prometheus/client_golang/prometheus"
@@ -78,6 +79,28 @@ func TestAdminOpRoutesExistOnAdminEngine(t *testing.T) {
 			}
 		}
 	}
+
+	// AI 运维令牌照同一张表拒：refuse 盖到的每条真路由令牌都调不了，read_post 只读令牌能调（密钥字段的正则在 auth/handler 的测试里核）
+	t.Run("api_token_gate", func(t *testing.T) {
+		for _, e := range table.Refuse {
+			for _, r := range routes {
+				if !exists(e) || (e.Method != "*" && r.Method != e.Method) {
+					continue
+				}
+				prefix, wild := strings.CutSuffix(e.Route, "*rest")
+				if (wild && strings.HasPrefix(r.Route, prefix)) || r.Route == e.Route {
+					if !authh.APITokenRouteRefused(r.Method, r.Route) {
+						t.Errorf("routes.json 拒绝的 %s %s 对 AI 运维令牌没拒：加进 auth/handler/api_token_gate.go", r.Method, r.Route)
+					}
+				}
+			}
+		}
+		for _, e := range table.ReadPost {
+			if !authh.APITokenReadAllowed(e.Method, e.Route) {
+				t.Errorf("routes.json 的只读 POST %s %s 只读令牌调不了", e.Method, e.Route)
+			}
+		}
+	})
 }
 
 // shadows 判断路由 r 是否和模板 tmpl 段数相同、能接住同样的具体路径、且在 tmpl 是参数的段上是固定字面（gin 先匹配字面）。

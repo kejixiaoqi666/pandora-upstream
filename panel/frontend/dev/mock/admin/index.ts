@@ -1,5 +1,6 @@
 import type { MockModule } from '../types.ts'
 import { alertsModule } from './alerts.ts'
+import { apiTokensModule } from './api-tokens.ts'
 import { auditRulesModule } from './audit-rules.ts'
 import { billing } from './billing.ts'
 import { orderSourceSettings } from './billing-order-source.ts'
@@ -57,4 +58,5 @@ export const ADMIN_MODULES: readonly MockModule[] = [
   nodeCoverHostsModule,
   chainGroupsModule,
   dohKeysModule,
+  apiTokensModule,
 ]

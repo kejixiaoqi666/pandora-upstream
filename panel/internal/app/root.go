@@ -72,6 +72,7 @@ func loadBase(path string) (*config.Config, *zap.Logger, error) {
 	}
 	zap.ReplaceGlobals(l)
 	db.WarnDriverEnv(l)
+	warnMCPEnv(l)
 	return cfg, l, nil
 }
 

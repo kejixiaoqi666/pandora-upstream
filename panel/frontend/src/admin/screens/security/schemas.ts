@@ -26,7 +26,7 @@ const auditEventSchema = z.object({
   resource_label: z.string().nullable(),
   /** 00080 之前的记录与系统记录为 null */
   // 第二个值现在的后端不再写，只有升级前留下的旧审计行带着（库里的 CHECK 仍允许），页面要认得
-  auth_context: z.enum(['session', 'reauth']).nullable(),
+  auth_context: z.enum(['session', 'reauth', 'api_token']).nullable(),
   /** 解不开（早于加密上线）为 null */
   source_ip: z.string().nullable(),
   /** 事件详情（库里 data 原样，对象；写入方约定不放秘密），展开一行时显示 */

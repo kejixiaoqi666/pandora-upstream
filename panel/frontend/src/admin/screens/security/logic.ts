@@ -80,6 +80,7 @@ export function actionLabel(code: string): string {
 
 export const RESOURCE_TYPE_LABEL: Readonly<Record<string, string>> = {
   admin_alert: '后台告警',
+  api_token: 'AI 运维令牌',
   announcement: '公告',
   commission_entry: '佣金条目',
   coupon: '优惠券',
@@ -195,6 +196,7 @@ export function auditToQuery(f: AuditFilter, offset: number): RouteQuery {
 export function authLabel(ctx: AuditEvent['auth_context']): { label: string; strong: boolean } {
   if (ctx === 'reauth') return { label: '二次认证', strong: true }
   if (ctx === 'session') return { label: '会话', strong: false }
+  if (ctx === 'api_token') return { label: 'AI 运维令牌', strong: true }
   return { label: '—', strong: false }
 }
 

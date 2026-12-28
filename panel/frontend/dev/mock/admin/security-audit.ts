@@ -37,7 +37,7 @@ export interface AuditRow {
   api_domain: string | null
   outcome: string
   reason: string | null
-  auth_context: 'session' | null
+  auth_context: 'session' | 'api_token' | null
   source_ip: string | null
   user_agent: string | null
   /** 同一来源 IP 的稳定键（Go 是 HMAC，这里直接用 IP 串）；存量行 source_ip 为 null 但 ip_hash 仍在；不出现在任何响应里 */

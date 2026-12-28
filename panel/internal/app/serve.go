@@ -37,6 +37,7 @@ import (
 	securityh "github.com/aegispanel/aegis/internal/module/security/handler"
 	securitysvc "github.com/aegispanel/aegis/internal/module/security/service"
 	settingsh "github.com/aegispanel/aegis/internal/module/settings/handler"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subh "github.com/aegispanel/aegis/internal/module/subscription/handler"
 	supporth "github.com/aegispanel/aegis/internal/module/support/handler"
 	usageh "github.com/aegispanel/aegis/internal/module/usage/handler"
@@ -292,6 +293,7 @@ const maxHeaderBytes = 64 << 10
 func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTTP) (publicEng, adminEng, opsEng *gin.Engine) {
 	settingsH := settingsh.New(svc.settings)
 	authH := authh.New(svc.auth, svc.limiter, authOptions(r.cfg))
+	authH.UseAPITokens(svc.auth)
 	idemH := idemh.New(svc.idem, svc.idemFPKey)
 	// 套餐列表的可服务节点数由 node 数、生效订阅数由 subscription 数（catalog 不依赖这两个模块）
 	catalogH := catalogh.New(svc.catalog)
@@ -364,6 +366,8 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 		settingsH.AdminWritesGate(),
 		authH.Authenticate(authn.AudienceAdmin),
 		authH.DomainGuard(authn.AudienceAdmin),
+		// AI 运维令牌（经 POST /v1/mcp 转进来的请求）只能调令牌闸放行的接口
+		authH.APITokenGate(),
 		roles,
 	)
 	// 后台进了只读模式，本机入口的写同样拒：它能做的不比登录的管理员多
@@ -406,6 +410,8 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	}
 	// 开发构建（-tags dev）且 env=development 时挂 /__dev；正式构建里是空函数（dev_off.go）
 	mountDev(r, svc, publicEng, adminEng)
+	// AI 运维（MCP）入口最后挂：它列出的接口表就是这一刻后台引擎上的全部路由
+	mountMCP(adminEng, svc.auth, settingsH.Switch(settingssvc.SwitchReleaseAdminMCP), r.log)
 	return publicEng, adminEng, opsEng
 }
 

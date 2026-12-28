@@ -129,6 +129,7 @@ const ADMIN_WRITE_ALLOWLIST = [
   'POST /switches/:code',
   'POST /mail/templates/preview',
   'POST /client-errors',
+  'POST /mcp',
 ] as const
 
 function adminWriteExempt(method: string, path: string): boolean {

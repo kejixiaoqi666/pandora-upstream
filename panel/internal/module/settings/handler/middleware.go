@@ -12,6 +12,7 @@ import (
 var switchMessages = map[string]string{
 	service.SwitchBillingCheckout: "下单与支付暂停中，请稍后再试",
 	service.SwitchGiftCardRedeem:  "礼品卡兑换暂停中，请稍后再试",
+	service.SwitchReleaseAdminMCP: "AI 运维（MCP）还没打开：在后台「设置 › 降级开关」打开",
 }
 
 // Switch 在开关关闭时回 503 service_unavailable；装进 route.Kit.Switch，排在 Idempotency 之前（被拒的请求不消耗幂等键）。
@@ -82,6 +83,8 @@ var adminWriteAllowlist = map[string]bool{
 	"POST /switches/:code":               true,
 	"POST /mail/templates/preview":       true,
 	"POST /client-errors":                true,
+	// AI 运维（MCP）的入口只是传输层：里面每次工具调用都在进程里转成一个后台请求，各自再过一遍只读门
+	"POST /mcp": true,
 }
 
 func adminWriteExempt(method, path string) bool {

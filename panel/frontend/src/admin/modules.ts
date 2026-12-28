@@ -123,6 +123,7 @@ export const MODULES: Readonly<Record<ModuleKey, ModuleDef>> = {
       ['hooks', 'Webhook'],
       ['switches', '降级开关'],
       ['retention', '数据保留'],
+      ['ai', 'AI 运维'],
       ['setup', '上线清单'],
     ],
   },
@@ -328,6 +329,7 @@ export const PALETTE_SETTINGS: ReadonlyArray<readonly [ModuleKey, string | null,
   ['system', 'theme', '主题与品牌色', '主题 外观 品牌色 配色 插槽', 'theme'],
   ['security', 'protect', '全局设备数策略', '设备策略 设备数 设备上限 宽容值 识别窗口', 'device-policy', 'settings'],
   ['system', 'hooks', 'Webhook 回调', 'webhook 回调 钩子 插件钩子 事件推送', 'hooks'],
+  ['system', 'ai', 'AI 运维令牌（MCP）', 'ai mcp 令牌 token claude cursor 智能体 自动运维 接口', 'ai'],
 ]
 
 const isModule = (value: string): value is ModuleKey => Object.prototype.hasOwnProperty.call(MODULES, value)

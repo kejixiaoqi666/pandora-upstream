@@ -210,7 +210,10 @@ func actorFromPrincipal(p authn.Principal) (kind string, audience *string, authC
 		return "user", nil, nil
 	}
 	audience = &p.Audience
-	if p.SessionID != "" {
+	if p.TokenScope != "" {
+		c := "api_token"
+		authCtx = &c
+	} else if p.SessionID != "" {
 		c := "session"
 		authCtx = &c
 	}

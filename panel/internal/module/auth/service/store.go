@@ -312,6 +312,28 @@ func (st *sessionStore) revokeUser(ctx context.Context, uid uuid.UUID, exceptSID
 	return int(n), err
 }
 
+// 读一个会话的纪元：会话还在、属于该用户与该域、纪元与用户当前的一致才回 {1, epoch}。
+var sessionEpochScript = redis.NewScript(`
+local h = redis.call('HMGET', KEYS[1], 'uid', 'aud', 'epoch')
+if not h[1] or h[1] ~= ARGV[1] or h[2] ~= ARGV[2] then return {0} end
+local ep = redis.call('GET', KEYS[2]) or '0'
+if ep ~= h[3] then return {0} end
+return {1, ep}
+`)
+
+// sessionEpoch 原子地核对会话仍有效并取它的纪元；签 AI 运维令牌用它，不单独读最新纪元
+// （否则鉴权之后、签发之前改了密码，旧会话的请求会签出带新纪元的令牌）。
+func (st *sessionStore) sessionEpoch(ctx context.Context, sid string, uid uuid.UUID, aud string) (string, bool, error) {
+	res, err := sessionEpochScript.Run(ctx, st.rdb, []string{sessKey(sid), epochKey(uid)}, uid.String(), aud).Slice()
+	if err != nil {
+		return "", false, err
+	}
+	if len(res) < 2 || toInt64(res[0]) != 1 {
+		return "", false, nil
+	}
+	return toString(res[1]), true, nil
+}
+
 // epoch 读用户当前的凭据纪元；没有就是 "0"。
 func (st *sessionStore) epoch(ctx context.Context, uid uuid.UUID) (string, error) {
 	v, err := st.rdb.Get(ctx, epochKey(uid)).Result()

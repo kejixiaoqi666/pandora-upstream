@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/aegis/internal/module/auth/service"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
@@ -46,10 +47,11 @@ type Options struct {
 
 // Handler 是 auth 模块的 HTTP 入口。
 type Handler struct {
-	svc Auth
-	lim *ratelimit.Limiter // nil 时不挂限流（单测用）
-	opt Options
-	cop *http.CrossOriginProtection
+	svc    Auth
+	tokens APITokens          // AI 运维令牌的后台接口；没接上（单测）时不挂那三条路由
+	lim    *ratelimit.Limiter // nil 时不挂限流（单测用）
+	opt    Options
+	cop    *http.CrossOriginProtection
 }
 
 // New 构造 Handler。
@@ -59,6 +61,9 @@ func New(svc Auth, lim *ratelimit.Limiter, opt Options) *Handler {
 	}
 	return &Handler{svc: svc, lim: lim, opt: opt, cop: http.NewCrossOriginProtection()}
 }
+
+// UseAPITokens 接上 AI 运维令牌的 service，后台才挂 /api-tokens。
+func (h *Handler) UseAPITokens(t APITokens) { h.tokens = t }
 
 // limit 挂限流；没有 Limiter 时放行。
 func (h *Handler) limit(dims ...ratelimit.Dimension) gin.HandlerFunc {
@@ -113,6 +118,12 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 		h.refresh(authn.AudienceAdmin))
 	v1.POST("/auth/logout", h.sameOrigin, h.logout(authn.AudienceAdmin))
 	v1.GET("/me", k.RequireAuth, h.adminMe)
+	if h.tokens != nil {
+		gate := k.Switch(settingssvc.SwitchReleaseAdminMCP)
+		v1.GET("/api-tokens", k.RequireAuth, gate, h.listAPITokens)
+		v1.POST("/api-tokens", k.RequireAuth, gate, h.createAPIToken)
+		v1.DELETE("/api-tokens/:id", k.RequireAuth, gate, h.revokeAPIToken)
+	}
 }
 
 func (h *Handler) login(aud string) gin.HandlerFunc {

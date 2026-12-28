@@ -135,6 +135,9 @@ const (
 	SwitchReleaseResellerShopManaged = "release.reseller.shop_managed"
 	// SwitchReleaseLegacyLink 是旧版（Xboard）订阅地址 /api/v1/client/subscribe?token= 的发布开关：迁移 00186 按库里有没有从 Xboard 迁入的数据来种（有就开，新装的库关），之后在后台可改。
 	SwitchReleaseLegacyLink = "release.subscription.legacy_link"
+	// SwitchReleaseAdminMCP 是 AI 运维令牌（MCP）的发布开关（00259 种成关）：关着时后台的令牌接口与 POST /v1/mcp 都回 403，
+	// 不写 admin_api_tokens。已建的令牌在开关关着时也用不了，打开后照旧（没到期、没吊销的）。
+	SwitchReleaseAdminMCP = "release.admin.mcp"
 	// SwitchAdminWrites 关闭时后台进入只读模式。
 	SwitchAdminWrites = "admin.writes"
 	// 下面三个由迁移 00209 按库里是否在用来种：新装和没用过的种为关闭（管理员在后台打开才工作），升级时已经在用的种为开启。
@@ -159,6 +162,7 @@ var SeedSwitches = []string{
 	SwitchNodeGeoSiteFetch,
 	SwitchNotifyDefenseTelegram,
 	SwitchNotifyEmail,
+	SwitchReleaseAdminMCP,
 	SwitchReleaseNodeShop,
 	SwitchReleaseOnchain,
 	SwitchReleaseTrafficBoost,

@@ -1,0 +1,70 @@
+/* 设置 › AI 运维：MCP 地址条、令牌表里的灰字、新建与一次性明文弹窗 */
+
+.mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  display: block;
+  margin-top: var(--space-2);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.reveal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.once {
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-body-sm);
+}
+
+.value {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.valueLabel {
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
+.valueRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.valueText {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}

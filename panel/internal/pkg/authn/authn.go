@@ -23,7 +23,18 @@ type Principal struct {
 	AMR       []string
 	// ExpiresAt 是本次请求所用访问令牌的过期时刻；长连接（SSE）据此到点断开重新鉴权。
 	ExpiresAt time.Time
+	// TokenScope 非空表示这次请求是 AI 运维令牌（MCP）发起的，值是令牌的范围（ScopeRead / ScopeWrite）；
+	// 这时 SessionID 为空。登录会话恒为空串。后台引擎上的令牌闸按它限方法与路由。
+	TokenScope string
 }
+
+// AI 运维令牌的范围。
+const (
+	// ScopeRead 只能读：GET 与少数只读的 POST。
+	ScopeRead = "read"
+	// ScopeWrite 读写都能做（照样有一律不放给令牌的路由）。
+	ScopeWrite = "write"
+)
 
 type key struct{}
 

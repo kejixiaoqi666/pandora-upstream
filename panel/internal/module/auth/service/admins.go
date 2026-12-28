@@ -40,6 +40,13 @@ func (s *Service) revokeSessions(ctx context.Context, uid uuid.UUID, except, aud
 	if err != nil {
 		return 0, errs.Wrap(errs.Unavailable, err)
 	}
+	// 纪元推进了，AI 运维令牌在库里也记成吊销：令牌活得比会话长，不能只靠 Redis 里的纪元（Redis 丢了数据纪元会从 0 重来）。
+	// 先推进纪元再锁管理员行吊销：并发的签发要么在锁里看到新纪元被拒，要么先提交、在这里被吊销。
+	if err := s.tx.Do(ctx, func(ctx context.Context) error {
+		return s.store.RevokeUserAPITokens(ctx, uid, s.now())
+	}); err != nil {
+		return 0, errs.Wrap(errs.Internal, err)
+	}
 	tx.AfterCommit(ctx, "auth:revoke:"+uid.String()+":"+aud, func(ctx context.Context) {
 		if _, err := s.sessions.revokeUser(ctx, uid, except, aud); err != nil {
 			// 事务里已吊销过一次；这次补扫失败只记错误，不另排重试

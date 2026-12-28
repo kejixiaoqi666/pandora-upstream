@@ -101,6 +101,7 @@ export const HIGH_RISK: Risk[] = [
   { op: '切换服务器机器', call: 'post v1/servers/:x/cutover', confirmIn: ['screens/servers/ServerCutoverModal.tsx'] },
   { op: '按服务器换代理身份', call: 'post v1/servers/rotate-proxy-identities', confirmIn: ['screens/servers/ServerProxyRotateModal.tsx'] },
   { op: '吊销 DoH 密钥', call: 'post v1/doh-keys/:x/revoke', confirmIn: ['screens/subscription/DohKeys.tsx'], label: '吊销' },
+  { op: '吊销 AI 运维令牌', call: 'delete v1/api-tokens/:x', confirmIn: ['screens/system/AiTab.tsx'], label: '吊销' },
   { op: '停用 ECH', call: 'delete v1/nodes/:x/ech', confirmIn: ['screens/nodes/NodeECH.tsx'], label: '确认停用' },
   { op: '轮换 ECH 密钥', call: 'post v1/nodes/:x/ech', confirmIn: ['screens/nodes/NodeECH.tsx'], label: '确认轮换' },
   // 单个节点的显示开关也走这个接口，但只是可随时改回的开关；长按只要求在列表的批量操作上

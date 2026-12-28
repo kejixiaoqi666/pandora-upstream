@@ -236,6 +236,8 @@ func (f *fakeStore) Admins(ctx context.Context) ([]repo.AdminRow, error) {
 	return out, nil
 }
 
+func (f *fakeStore) RevokeUserAPITokens(context.Context, uuid.UUID, time.Time) error { return nil }
+
 func (f *fakeStore) LockAdminSet(ctx context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

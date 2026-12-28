@@ -97,6 +97,8 @@ const switches: Switch[] = [
   // 00171：种成关（原因与迁移同文）
   { code: 'notify.defense_telegram', enabled: false, reason: '缺省关闭，管理员确认后在后台打开' },
   { code: 'notify.email', enabled: true, reason: null },
+  // 00259：种成关（原因与迁移同文）
+  { code: 'release.admin.mcp', enabled: false, reason: '上线验收后打开' },
   { code: 'release.billing.node_shop', enabled: false, reason: '还没用过，要卖时在后台打开' },
   { code: 'release.billing.onchain', enabled: false, reason: '还没用过，要卖时在后台打开' },
   { code: 'release.billing.traffic_boost', enabled: false, reason: '还没用过，要卖时在后台打开' },
@@ -114,6 +116,7 @@ const switches: Switch[] = [
 ]
 
 /** admin.writes 缺行视为开启（R58）；外壳 mock-api.ts 的只读门按它把非豁免写请求回 503 */
+export const adminMcpEnabled = () => switches.find((s) => s.code === 'release.admin.mcp')?.enabled ?? true
 export const adminWritesEnabled = () => switches.find((s) => s.code === 'admin.writes')?.enabled ?? true
 
 /** 防御总览的 ip_intel_fetch_paused 读它：降级开关「下载外部 IP 情报」关着（enabled=false）时为真 */

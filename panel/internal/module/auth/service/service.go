@@ -70,6 +70,8 @@ type store interface {
 	Admins(ctx context.Context) ([]repo.AdminRow, error)
 	// LockAdminSet 在当前事务里取管理员集合的事务级咨询锁。
 	LockAdminSet(ctx context.Context) error
+	// RevokeUserAPITokens 锁住这个人的管理员行后吊销他全部在用的 AI 运维令牌（不是管理员就没有令牌）。
+	RevokeUserAPITokens(ctx context.Context, userID uuid.UUID, now time.Time) error
 }
 
 var _ store = (*repo.Repo)(nil)
@@ -85,6 +87,7 @@ type Config struct {
 // Service 是 auth 模块对外的唯一入口。
 type Service struct {
 	store    store
+	tokens   tokenStore
 	tx       txRunner
 	sessions *sessionStore
 	keys     *crypto.Keys
@@ -115,7 +118,9 @@ func (s *Service) UseLoginObserver(o LoginObserver) { s.observer = o }
 // New 构造 auth service。public、admin 是两个域各自的签发器（不同密钥）；users 是 identity service。
 func New(r *repo.Repo, txm *tx.Manager, rdb *redis.Client, keys *crypto.Keys,
 	public, admin *jwtx.Issuer, users Users, audit *auditsvc.Service, cfg Config) *Service {
-	return newService(r, txm, rdb, keys, public, admin, users, audit, cfg)
+	s := newService(r, txm, rdb, keys, public, admin, users, audit, cfg)
+	s.tokens = r
+	return s
 }
 
 func newService(st store, txr txRunner, rdb *redis.Client, keys *crypto.Keys,

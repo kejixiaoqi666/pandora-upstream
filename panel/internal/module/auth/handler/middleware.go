@@ -3,6 +3,7 @@ package handler
 import (
 	"strings"
 
+	"github.com/aegispanel/aegis/internal/module/auth/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
@@ -23,10 +24,12 @@ func bearerToken(c *gin.Context) string {
 }
 
 // Authenticate 是引擎级中间件：带了令牌就校验并把主体放进请求；没带放行，由 RequireAuth 拦。
+// AI 运维令牌（service.APITokenPrefix 开头）不是会话的访问令牌，这里不认、按没带放行：
+// 它只在 POST /v1/mcp 上由 MCP 入口自己校验，直接拿它调别的接口照样被 RequireAuth 拦成 401。
 func (h *Handler) Authenticate(audience string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		raw := bearerToken(c)
-		if raw == "" {
+		if raw == "" || strings.HasPrefix(raw, service.APITokenPrefix) {
 			c.Next()
 			return
 		}

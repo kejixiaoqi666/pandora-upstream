@@ -3,6 +3,8 @@
 export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['admin.admin_granted', '授予管理员'],
   ['admin.admin_revoked', '撤销管理员'],
+  ['admin.api_token_created', '新建 AI 运维令牌'],
+  ['admin.api_token_revoked', '吊销 AI 运维令牌'],
   ['admin.password_reset', '重置后台口令'],
   ['alert.acked', '确认告警'],
   ['alert.acked_all', '确认全部告警'],
