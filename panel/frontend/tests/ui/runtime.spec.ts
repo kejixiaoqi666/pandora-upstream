@@ -152,6 +152,26 @@ for (const app of APPS) {
   })
 }
 
+// 12-28 xiaobai 录屏：知识库编辑弹窗里拖选文字，拖到弹窗外松手，弹窗被当成「点了遮罩」关掉。
+// 按下在面板里、松开在遮罩上时 click 派给 <dialog> 自身（ui/useModalDialog.ts 的 useBackdropDismiss）
+test('admin：弹窗里拖选文字拖到外面松手不关，点遮罩照旧关（知识库，1280）', async ({ browser }) => {
+  const page = await openApp(browser, 'admin', { path: '/content/kb', width: 1280 })
+  await page.getByRole('row').nth(1).click()
+  const dialog = page.locator('dialog[open]')
+  // 先出加载占位弹窗，正文框出来才是编辑弹窗；在正文框里按下，拖到遮罩上松手
+  const body = dialog.locator('textarea').first()
+  await expect(body).toBeVisible()
+  await body.hover({ position: { x: 40, y: 20 } })
+  await page.mouse.down()
+  await page.mouse.move(10, 450, { steps: 5 })
+  await page.mouse.up()
+  // 关弹窗是改地址，hashchange 之后才卸掉：等一会儿再看
+  await page.waitForTimeout(300)
+  await expect(dialog).toHaveCount(1)
+  await page.mouse.click(10, 450)
+  await expect(dialog).toHaveCount(0)
+})
+
 // ⌘K 搜索弹窗输入前后不跳：空、逐字输入（实体搜索还在跑）、结果多、结果少、没有结果、清空，
 // 逐帧量弹窗边框与输入框。顶边、左边、宽度与输入框的位置大小每一帧都和刚打开时一样（偏差 0）；底边可以跟着结果收放，
 // 但每一段移动都要分到几帧里走完：单帧走掉的超过这段总距离的 MAX_STEP 就算跳变。

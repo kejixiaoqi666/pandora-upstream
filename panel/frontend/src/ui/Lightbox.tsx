@@ -24,10 +24,10 @@ export function Lightbox(props: LightboxProps) {
 }
 
 function LightboxDialog({ onClose, label, children }: LightboxProps) {
-  const { ref, onCancel, onClick } = useModalDialog(true, onClose, true)
+  const { ref, onCancel, onPointerDown, onClick } = useModalDialog(true, onClose, true)
   useExitAnimation(ref)
   return (
-    <dialog ref={ref} className={css.overlay} aria-label={label} onCancel={onCancel} onClick={onClick}>
+    <dialog ref={ref} className={css.overlay} aria-label={label} onCancel={onCancel} onPointerDown={onPointerDown} onClick={onClick}>
       <div data-dialog-panel="" tabIndex={-1} className={css.frame}>
         {children}
       </div>

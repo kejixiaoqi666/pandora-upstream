@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Search01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { navigate } from '../core/router'
+import { useBackdropDismiss } from '../ui/useModalDialog'
 import css from './CommandPalette.module.css'
 import { useEntitySearch, isEntityItem } from './entity-search'
 import { paletteGroups, type PaletteGroup, type PaletteItem } from './modules'
@@ -88,6 +89,7 @@ export function CommandPalette({
     setActive(0)
     onClose()
   }
+  const backdrop = useBackdropDismiss(close)
 
   const pick = (item: PaletteItem | undefined) => {
     if (!item) return
@@ -121,9 +123,7 @@ export function CommandPalette({
         event.preventDefault()
         close()
       }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close()
-      }}
+      {...backdrop}
     >
       {open && (
         <div ref={panel} className={css.panel}>

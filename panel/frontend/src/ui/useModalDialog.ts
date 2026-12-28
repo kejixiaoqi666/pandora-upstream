@@ -1,7 +1,29 @@
-import { useEffect, useRef, type MouseEvent, type SyntheticEvent } from 'react'
+import { useEffect, useRef, type MouseEvent, type PointerEvent, type SyntheticEvent } from 'react'
+
+/**
+ * 点遮罩关闭：按下和松开都落在遮罩（<dialog> 自身）上才算。
+ * 只看 click 不够：在面板里按下拖选文字、到面板外松开，click 会派给两者的共同祖先 <dialog>，
+ * 看起来就像点了遮罩，弹窗跟着关掉、没保存的内容丢了。
+ */
+export function useBackdropDismiss(close: () => void) {
+  const downOnBackdrop = useRef(false)
+  return {
+    onPointerDown: (event: PointerEvent<HTMLDialogElement>) => {
+      downOnBackdrop.current = event.target === event.currentTarget
+    },
+    onClick: (event: MouseEvent<HTMLDialogElement>) => {
+      const fromBackdrop = downOnBackdrop.current
+      downOnBackdrop.current = false
+      if (fromBackdrop && event.target === event.currentTarget) close()
+    },
+  }
+}
 
 export function useModalDialog(open: boolean, onClose: () => void, dismissible: boolean) {
   const ref = useRef<HTMLDialogElement>(null)
+  const backdrop = useBackdropDismiss(() => {
+    if (dismissible) onClose()
+  })
 
   useEffect(() => {
     const dialog = ref.current
@@ -47,8 +69,6 @@ export function useModalDialog(open: boolean, onClose: () => void, dismissible: 
       if (dismissible) onClose()
     },
     // <dialog> 铺满视口，面板之外的区域就是遮罩：点在 dialog 自身上即点在遮罩上
-    onClick: (event: MouseEvent<HTMLDialogElement>) => {
-      if (dismissible && event.target === event.currentTarget) onClose()
-    },
+    ...backdrop,
   }
 }

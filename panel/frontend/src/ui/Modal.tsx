@@ -68,7 +68,7 @@ function ModalDialog({
   children,
 }: ModalProps) {
   // 挂着就是开着：关闭由 AnimatePresence 卸载它，useModalDialog 卸载时关掉 <dialog>
-  const { ref, onCancel, onClick } = useModalDialog(true, onClose, dismissible)
+  const { ref, onCancel, onPointerDown, onClick } = useModalDialog(true, onClose, dismissible)
   useExitAnimation(ref)
   // 打开时照旧居中，量下这时的顶边钉住：之后里面多一行报错、换一步，弹窗只往下长，正在点的控件不跟着上移。
   // 排在 useModalDialog 之后，它的 effect 先把 <dialog> 打开，这里才量得到位置；offsetTop 不含进场动画的位移
@@ -83,7 +83,7 @@ function ModalDialog({
   const px = `${resolveWidth(size)}px`
 
   return (
-    <dialog ref={ref} className={css.overlay} aria-labelledby={titleId} onCancel={onCancel} onClick={onClick}>
+    <dialog ref={ref} className={css.overlay} aria-labelledby={titleId} onCancel={onCancel} onPointerDown={onPointerDown} onClick={onClick}>
       <div
         data-dialog-panel=""
         tabIndex={-1}

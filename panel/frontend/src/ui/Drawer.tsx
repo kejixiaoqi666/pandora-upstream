@@ -22,10 +22,10 @@ export interface DrawerProps {
 }
 
 export function Drawer({ open, onClose, title, subtitle, extra, toolbar, actions, width = 480, dismissible = true, children }: DrawerProps) {
-  const { ref, onCancel, onClick } = useModalDialog(open, onClose, dismissible)
+  const { ref, onCancel, onPointerDown, onClick } = useModalDialog(open, onClose, dismissible)
   const titleId = useId()
   return (
-    <dialog ref={ref} className={css.overlay} aria-labelledby={titleId} onCancel={onCancel} onClick={onClick}>
+    <dialog ref={ref} className={css.overlay} aria-labelledby={titleId} onCancel={onCancel} onPointerDown={onPointerDown} onClick={onClick}>
       {open && (
         <aside data-dialog-panel="" tabIndex={-1} className={css.panel} style={{ width }}>
           <header className={cx(css.head, toolbar != null && css.headWithToolbar)}>
