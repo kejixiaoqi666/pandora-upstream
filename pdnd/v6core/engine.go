@@ -88,8 +88,8 @@ type inboundState struct {
 	defenseReloadNotify chan defenseReloadResult
 	reloadMu            sync.Mutex
 	// 锁序：trafficPollMu / onlinePollMu -> e.mu；绝不在 applyMu / reloadMu 内持有。
-	trafficPollMu     sync.Mutex
-	onlinePollMu      sync.Mutex
+	trafficPollMu        sync.Mutex
+	onlinePollMu         sync.Mutex
 	starting             bool
 	defenseAppliedSeq    uint64
 	defenseSkipReplay    bool
@@ -368,14 +368,15 @@ func (e *Engine) updateUsers(tag string, users []core.User, mode userUpdateMode)
 	}
 	nextUsers, nextByID, nextList := mergeUserUpdate(state.users, state.byID, part, mode)
 	prevWorkers := state.workerDecision.Effective
-	needDowngrade := prevWorkers > 1 && hasStrictDeviceLimit(nextList)
+	limitReason := strictUserLimitReason(nextList)
+	needDowngrade := prevWorkers > 1 && limitReason != ""
 	e.mu.Unlock()
 	if needDowngrade {
-		e.logger.Warn("v6 inbound downgrading to single worker for device_limit", "tag", tag, "previous_workers", prevWorkers)
+		e.logger.Warn("v6 inbound downgrading to single worker for user limit", "tag", tag, "previous_workers", prevWorkers, "reason", limitReason)
 		// 按 applyMu -> reloadMu -> mu 锁序重建入站，先释放 reloadMu 防止锁序反转。
 		reloadLocked = false
 		state.reloadMu.Unlock()
-		if err := e.downgradeForDeviceLimit(tag, users, mode); err != nil {
+		if err := e.downgradeForUserLimit(tag, users, mode); err != nil {
 			return err
 		}
 		if len(part.Rejected) > 0 {
@@ -392,7 +393,7 @@ func (e *Engine) updateUsers(tag string, users []core.User, mode userUpdateMode)
 	return nil
 }
 
-func (e *Engine) downgradeForDeviceLimit(tag string, users []core.User, mode userUpdateMode) error {
+func (e *Engine) downgradeForUserLimit(tag string, users []core.User, mode userUpdateMode) error {
 	part := PartitionUsers(users)
 	e.applyMu.Lock()
 	defer e.applyMu.Unlock()

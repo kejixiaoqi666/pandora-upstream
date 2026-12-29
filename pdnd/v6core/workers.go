@@ -120,13 +120,29 @@ func parseBoolToken(raw string) (bool, bool) {
 	}
 }
 
-func hasStrictDeviceLimit(users []core.User) bool {
+// strictUserLimitReason 返回导致多核必须回退单核的用户级限制原因码。
+// V6 内核的 device_limit 与 limits（speed_kbps/conns）均为进程内静态表，不跨 worker 共享；
+// 优先级保持 device_limit > speed_limit > conn_limit，兼容既有原因码。
+func strictUserLimitReason(users []core.User) string {
+	var hasSpeed, hasConn bool
 	for _, u := range users {
 		if u.DeviceLimit > 0 {
-			return true
+			return "device_limit_per_worker_not_shared"
+		}
+		if u.SpeedLimit > 0 {
+			hasSpeed = true
+		}
+		if u.ConnLimit > 0 {
+			hasConn = true
 		}
 	}
-	return false
+	if hasSpeed {
+		return "speed_limit_per_worker_not_shared"
+	}
+	if hasConn {
+		return "conn_limit_per_worker_not_shared"
+	}
+	return ""
 }
 
 func decideWorkers(spec *TranslatedInbound, users []core.User, cfg WorkersConfig, numCPU int) WorkerDecision {
@@ -180,12 +196,12 @@ func decideWorkers(spec *TranslatedInbound, users []core.User, cfg WorkersConfig
 			FallbackReason: reason,
 		}
 	}
-	if hasStrictDeviceLimit(users) {
+	if reason := strictUserLimitReason(users); reason != "" {
 		return WorkerDecision{
 			Requested:      requested,
 			Effective:      1,
 			NumCPU:         numCPU,
-			FallbackReason: "device_limit_per_worker_not_shared",
+			FallbackReason: reason,
 		}
 	}
 
