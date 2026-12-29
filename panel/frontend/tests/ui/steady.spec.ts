@@ -60,6 +60,21 @@ test('admin：勾选一行后列表不挪位，多勾一行批量条不横移（
   }
 })
 
+// 后台整页不滚，只有内容面板滚（admin/Shell.module.css）。面板里找不到定位祖先的绝对定位元素（读屏隐藏文字）曾按整页排、
+// 把文档撑高 300 到 470px，鼠标在侧栏上滚轮就带着整页连侧栏一起滚（12-28 录屏）
+test('admin：鼠标在侧栏上滚轮，整页与侧栏不动（仪表盘、用户、节点，1280）', async ({ browser }) => {
+  const page = await openApp(browser, 'admin', { path: '/dash', width: 1280 })
+  for (const path of ['/dash', '/users/list', '/nodes/nodes']) {
+    await visit(page, { path, width: 1280 })
+    await page.mouse.move(110, 400)
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, 400)
+    await page.waitForTimeout(200)
+    const moved = await page.evaluate(() => ({ page: window.scrollY, side: document.getElementById('admin-sidebar')!.getBoundingClientRect().top }))
+    expect(moved, `${path} 在侧栏上滚轮后`).toEqual({ page: 0, side: 0 })
+  }
+  await page.context().close()
+})
+
 // 浮层（components/ui/popover）靠 transform 定位，里面 position: fixed 的下拉列表曾改按浮层算坐标，飞出屏幕、把页面带出横向滚动（12-25）
 test('admin：「筛选」浮层里打开下拉，列表贴着下拉框、不出屏，滚动页面就收起（订单页，1280 与 375）', async ({ browser }) => {
   const page = await openApp(browser, 'admin', { path: '/billing/orders', width: 1280 })
