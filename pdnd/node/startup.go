@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
@@ -144,7 +145,8 @@ func (s *Server) Shutdown(ctx context.Context, drained map[string][]core.UserTra
 			if n := s.nodes[tag]; n != nil {
 				id = n.id
 			}
-			s.bufferTraffic(id, t)
+			// 关停尾流量不受长期缓冲上限截断，防止满缓冲时踢掉 inflight 或丢弃新尾流量。
+			s.traffic.addLimited(id, t, math.MaxInt)
 		}
 	} else {
 		for _, id := range s.order {
@@ -178,8 +180,57 @@ func (s *Server) Shutdown(ctx context.Context, drained map[string][]core.UserTra
 			}
 		}
 	}
-	if !s.traffic.empty() {
+	if !s.traffic.empty() && s.drain.dir != "" {
+		var persistErr error
+		persistedBytes := int64(0)
+		// 优先用原始 report_id 落盘在途未确认批次，确保重启续报不丢不重。
+		if in := s.traffic.inflight; in != nil {
+			if err := PersistReport(s.drain.dir, in.id, in.sealedWall, in.entries); err != nil {
+				persistErr = err
+			} else {
+				persistedBytes += entriesBytes(in.entries)
+				s.traffic.inflight = nil
+			}
+		}
+		if persistErr == nil && len(s.traffic.pending) > 0 {
+			pendingBytes := s.traffic.bytes()
+			if err := PersistDrain(s.drain.dir, pendingToTrafficMap(s.traffic.pending)); err != nil {
+				persistErr = err
+			} else {
+				persistedBytes += pendingBytes
+				s.traffic.pending = nil
+			}
+		}
+		if persistErr != nil {
+			s.log.Error("退出前尾流量落盘失败，未确认部分已丢失", "err", persistErr,
+				"字节", s.traffic.bytes(), "累计丢弃字节", s.traffic.droppedBytes)
+		} else {
+			s.log.Info("退出前已将未确认流量落盘待下次启动续报", "字节", persistedBytes)
+		}
+	} else if !s.traffic.empty() {
 		s.log.Error("退出前流量没能交给面板，这部分已丢失", "字节", s.traffic.bytes(),
 			"累计丢弃字节", s.traffic.droppedBytes)
 	}
+}
+
+func pendingToTrafficMap(pending map[trafficKey]*nodev1.TrafficEntry) map[string][]core.UserTraffic {
+	if len(pending) == 0 {
+		return nil
+	}
+	out := make(map[string][]core.UserTraffic)
+	for _, e := range pending {
+		if e == nil || (e.Upload == 0 && e.Download == 0) {
+			continue
+		}
+		up := int64(min(e.Upload, math.MaxInt64))
+		down := int64(min(e.Download, math.MaxInt64))
+		out[e.NodeId] = append(out[e.NodeId], core.UserTraffic{
+			ID:         e.Uid,
+			ChainGroup: e.ChainGroup,
+			ChainCode:  int(e.ChainCode),
+			Upload:     up,
+			Download:   down,
+		})
+	}
+	return out
 }

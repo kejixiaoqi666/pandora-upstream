@@ -31,6 +31,7 @@ import (
 	nativekernel "github.com/aegispanel/nodeagent/kernel"
 	"github.com/aegispanel/nodeagent/node"
 	"github.com/aegispanel/nodeagent/panel"
+	"github.com/aegispanel/nodeagent/v6core"
 )
 
 type config struct {
@@ -55,6 +56,10 @@ type config struct {
 	Upgrade upgradeConfig `json:"upgrade"`
 	// ACME 是自动申请入站证书的可选设置，见 acme_config.go；生产上不写。
 	ACME acmeConfig `json:"acme"`
+	// V6Workers 是可选的 V6 多核 worker 配置（空串=默认单核保守策略，"auto"，或 1..64）。
+	V6Workers string `json:"v6_workers"`
+	// V6PinWorkers 是可选的 V6 多核 worker 绑核开关（仅在启用多核时生效）。
+	V6PinWorkers *bool `json:"v6_pin_workers"`
 	// Panels 是除主面板（panel 段）之外再接入的面板，见 panels.go。加载时 panels.d/ 抽屉里的也并进来。
 	Panels []panelEntry `json:"panels"`
 }
@@ -215,6 +220,10 @@ var accessConfigPath string
 type daemonFlags struct {
 	config                                      string
 	version, capabilities, selfCheck, buildInfo bool
+	v6Bin                                       string
+	v6Workers                                   string
+	v6PinWorkers                                bool
+	v6PinPtr                                    *bool
 }
 
 // parseDaemonFlags 解析不带子命令的命令行；出错时说明已写到 out，调用方只管退出码。
@@ -226,10 +235,19 @@ func parseDaemonFlags(args []string, out io.Writer) (daemonFlags, error) {
 	fs.BoolVar(&f.version, "version", false, "打印版本并退出")
 	fs.BoolVar(&f.capabilities, "capabilities", false, "打印 NativeCore 能力矩阵并退出")
 	fs.BoolVar(&f.selfCheck, "self-check", false, "check native capability registry")
+	fs.StringVar(&f.v6Bin, "v6-bin", "", "V6 rn_server_bin 路径")
+	fs.StringVar(&f.v6Workers, "v6-workers", "", "V6 多核 worker 配置（auto 或 1..64）")
+	fs.BoolVar(&f.v6PinWorkers, "v6-pin-workers", false, "V6 多核 worker 是否绑核")
 	fs.BoolVar(&f.buildInfo, "build-info", false, "打印版本、与可用的 DNS-01 托管商并退出")
 	if err := fs.Parse(args); err != nil {
 		return f, err
 	}
+	fs.Visit(func(fl *flag.Flag) {
+		if fl.Name == "v6-pin-workers" {
+			v := f.v6PinWorkers
+			f.v6PinPtr = &v
+		}
+	})
 	// 位置参数原来被忽略：`pandora-native version` 会照缺省配置起一个完整的节点进程，和正在跑的主进程
 	// 抢同一个身份、同一个状态目录（12-20 生产，起因是有人这样查版本）。
 	if fs.NArg() > 0 {
@@ -328,6 +346,13 @@ func main() {
 	}
 
 	if f.selfCheck {
+		if f.v6Bin != "" {
+			if err := v6SelfCheck(f.v6Bin); err != nil {
+				fmt.Fprintln(os.Stderr, "v6 self-check failed:", err)
+				os.Exit(1)
+			}
+			return
+		}
 		report := nativekernel.NativeSelfCheck()
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -358,7 +383,11 @@ func main() {
 		os.Exit(1)
 	}
 	health := openProcessHealth(filepath.Join(cfg.stateDir(), processDirName), time.Now, hostBootTime(), handoff, log)
-	err = run(cfg, log, health)
+	if f.v6Bin != "" {
+		err = runV6(cfg, f.v6Bin, f.v6Workers, f.v6PinPtr, log)
+	} else {
+		err = run(cfg, log, health)
+	}
 	if errors.Is(err, errRetired) {
 		return
 	}
@@ -677,6 +706,9 @@ func loadConfig(path string) (*config, error) {
 	}
 	if err := cfg.ACME.validate(); err != nil {
 		return nil, err
+	}
+	if _, err := v6core.ParseWorkersSpec(cfg.V6Workers); err != nil {
+		return nil, fmt.Errorf("v6_workers: %w", err)
 	}
 	dropins, err := loadPanelDropins(filepath.Join(filepath.Dir(path), panelDropinDir))
 	if err != nil {

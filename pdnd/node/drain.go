@@ -98,6 +98,53 @@ func PersistDrain(dir string, traffic map[string][]core.UserTraffic) error {
 	return nil
 }
 
+// PersistReport 沿用已有 reportID 将单份已封存流量报告落盘到 dir/drain-...，
+// 使用原始 sealedWall 作为批次时间戳，用于关停断链或超时时保留去重幂等性与过期语义。
+func PersistReport(dir, reportID string, sealedWall time.Time, entries []*nodev1.TrafficEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	if err := uuid.Validate(reportID); err != nil {
+		return fmt.Errorf("尾流量报告 ID 非法: %w", err)
+	}
+	if len(entries) > maxTrafficEntriesPerReport {
+		return fmt.Errorf("尾流量报告条目数超过上限: %d", len(entries))
+	}
+	if err := prepareDrainDir(dir); err != nil {
+		return err
+	}
+	data, err := proto.Marshal(&nodev1.TrafficReport{ReportId: reportID, Entries: entries})
+	if err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(dir, ".writing-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	stamp := sealedWall.Round(0).UnixNano()
+	if sealedWall.IsZero() {
+		stamp = time.Now().UnixNano()
+	}
+	batch := fmt.Sprintf("drain-%019d-%s", stamp, uuid.NewString())
+	name := fmt.Sprintf("%09d-%x.pb", 0, sha256.Sum256(data))
+	if err := panel.WriteFileAtomic(filepath.Join(stage, name), data, 0600); err != nil {
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if err := os.Rename(stage, filepath.Join(dir, batch)); err != nil {
+		return err
+	}
+	if err := d.Sync(); err != nil {
+		slog.Error("尾流量报告已发布但目录同步失败，禁止重新封存", "report_id", reportID, "err", err)
+	}
+	return nil
+}
+
 // FlushDrain 只在事件循环中调用。每次空闲重新扫描，以便发现父进程稍后发布的批次。
 func (s *Server) FlushDrain() {
 	q := &s.drain

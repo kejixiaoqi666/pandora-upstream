@@ -138,6 +138,8 @@ type shutdownTarget struct {
 	loopDone <-chan struct{}
 	// view 为空表示独占内核（单面板）：交出的流量表原样给它。
 	view *core.ScopedCore
+	// drainDir 是主循环超时未退出时落盘尾流量的目录（可选）。
+	drainDir string
 }
 
 // shutdownTenants 是退出顺序：关内核并取走最后一轮流量（在途连接此时把流量入账）与等各面板主循环停下并行；
@@ -181,14 +183,23 @@ func shutdownTenants(log *slog.Logger, kernel core.Core, targets []shutdownTarge
 	defer cancel()
 	var wg sync.WaitGroup
 	for i, t := range targets {
-		if !stopped[i] {
-			// 主循环还没停（卡在某个内核调用里），不能和它并发动节点状态。
-			log.Warn("主循环未在时限内停下，跳过最后一次上报", "panel_name", t.name)
-			continue
-		}
 		traffic := drained
 		if t.view != nil {
 			traffic = t.view.Filter(drained)
+		}
+		if !stopped[i] {
+			// 主循环还没停（卡在某个内核调用里），不能和它并发动节点状态。
+			// 若已从内核排空出尾流量且配置了落盘目录，则持久化待下次启动续报，避免静默丢流量。
+			if haveDrained && t.drainDir != "" && hasNonEmptyTraffic(traffic) {
+				if err := node.PersistDrain(t.drainDir, traffic); err != nil {
+					log.Warn("主循环未在时限内停下，尾流量落盘失败", "panel_name", t.name, "err", err)
+				} else {
+					log.Warn("主循环未在时限内停下，已将尾流量落盘待下次上报", "panel_name", t.name)
+				}
+				continue
+			}
+			log.Warn("主循环未在时限内停下，跳过最后一次上报", "panel_name", t.name)
+			continue
 		}
 		wg.Add(1)
 		go func() {
@@ -200,4 +211,13 @@ func shutdownTenants(log *slog.Logger, kernel core.Core, targets []shutdownTarge
 	if !haveDrained {
 		_ = kernel.Close()
 	}
+}
+
+func hasNonEmptyTraffic(m map[string][]core.UserTraffic) bool {
+	for _, rows := range m {
+		if len(rows) > 0 {
+			return true
+		}
+	}
+	return false
 }
