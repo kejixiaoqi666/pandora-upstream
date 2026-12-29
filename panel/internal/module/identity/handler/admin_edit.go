@@ -16,6 +16,17 @@ type admSetEmailRequest struct {
 	Reason string `json:"reason" binding:"max=1000"`
 }
 
+type admCreateUserRequest struct {
+	Email    string `json:"email" binding:"required,max=320"`
+	Password string `json:"password" binding:"required,max=1024"`
+	GroupID  string `json:"group_id" binding:"max=64"`
+}
+
+type admCreateUserResponse struct {
+	ID    uuid.UUID `json:"id"`
+	Email string    `json:"email"`
+}
+
 type admSetNoteRequest struct {
 	DisplayName *string `json:"display_name" binding:"omitempty,max=400"`
 	AdminNote   *string `json:"admin_note" binding:"omitempty,max=8000"`
@@ -66,6 +77,30 @@ func (h *Handler) setUserEmail(c *gin.Context) {
 	}
 	normalized := strings.ToLower(strings.TrimSpace(req.Email))
 	httpx.OK(c, admSetEmailResponse{OK: true, Email: normalized})
+}
+
+// createUser 对应 POST /v1/users：后台新建一个指定邮箱的用户，回 201 与 id（不回口令）。
+func (h *Handler) createUser(c *gin.Context) {
+	var req admCreateUserRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	in := service.AdminCreateUserInput{Email: req.Email, Password: req.Password}
+	if req.GroupID != "" {
+		gid, err := uuid.Parse(req.GroupID)
+		if err != nil {
+			httpx.Fail(c, errs.Invalid(map[string]string{"group_id": "分组标识格式不正确"}))
+			return
+		}
+		in.GroupID = &gid
+	}
+	u, err := h.svc.AdminCreateUser(c.Request.Context(), in)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.Created(c, admCreateUserResponse{ID: u.ID, Email: u.Email})
 }
 
 // setUserNote 对应 POST /v1/users/:id/note

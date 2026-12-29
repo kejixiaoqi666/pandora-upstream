@@ -200,6 +200,7 @@ func TestRoutes(t *testing.T) {
 		"POST /v1/trace/rules",
 		"POST /v1/user-groups", "POST /v1/user-groups/:id",
 		"POST /v1/user-groups/:id/status",
+		"POST /v1/users",
 		"POST /v1/users/:id/delete", "POST /v1/users/:id/email",
 		"POST /v1/users/:id/group", "POST /v1/users/:id/note", "POST /v1/users/:id/purge", "POST /v1/users/:id/referrer",
 		"POST /v1/users/:id/reset-password", "POST /v1/users/:id/status", "POST /v1/users/:id/two-factor/reset",

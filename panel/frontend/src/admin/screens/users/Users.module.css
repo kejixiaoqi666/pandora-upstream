@@ -89,3 +89,22 @@
   font-size: var(--fs-body-sm);
 }
 
+
+/* 新建用户弹窗：字段一列；「随机生成」与密码框同一行，顶边对齐输入框（让出标签的高度） */
+.createForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.passwordRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-8);
+}
+
+.passwordGen {
+  margin-top: calc(var(--label-size) * 1.5 + var(--space-8));
+}

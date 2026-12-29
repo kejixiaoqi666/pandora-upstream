@@ -74,6 +74,7 @@ type Service interface {
 	RecordInviteVisit(ctx context.Context, code string) error
 	AdminSetReferrer(ctx context.Context, refereeID uuid.UUID, referrerID *uuid.UUID, reason string) error
 	AdminSetEmail(ctx context.Context, userID uuid.UUID, email, reason string) error
+	AdminCreateUser(ctx context.Context, in service.AdminCreateUserInput) (service.User, error)
 	AdminSetNote(ctx context.Context, userID uuid.UUID, displayName, adminNote *string) error
 	DeleteUser(ctx context.Context, userID uuid.UUID, reason string) (service.DeleteUserResult, error)
 	PurgePreview(ctx context.Context, userID uuid.UUID) (service.PurgeInfo, error)
@@ -146,6 +147,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/trace/reveal", k.RequireAuth, h.traceReveal)
 
 	v1.GET("/users", k.RequireAuth, h.listUsers)
+	v1.POST("/users", k.RequireAuth, k.Idempotency("user_admin_create"), h.createUser)
 	v1.GET("/users/:id", k.RequireAuth, h.getUser)
 	v1.POST("/users/:id/status", k.RequireAuth, h.setUserStatus)
 	v1.POST("/users/:id/reset-password", k.RequireAuth, h.resetUserPassword)

@@ -226,11 +226,29 @@ func (s *Service) AcceptTerms(ctx context.Context) error {
 
 // CreateUser 建一个有口令的用户（给命令行建管理员用）：口令按后台人员的 12 位规则校验；邮箱已存在回 409。
 func (s *Service) CreateUser(ctx context.Context, email, password string) (User, error) {
+	return s.createUser(ctx, email, password, true, nil, map[string]any{"via": "cli"})
+}
+
+// AdminCreateUser 是后台「新建用户」：指定邮箱与初始口令（按普通用户规则），可选用户组；
+// 不开套餐、不发邮件、邮箱直接算已验证（与批量生成同口径），邮箱已存在回 409。
+func (s *Service) AdminCreateUser(ctx context.Context, in AdminCreateUserInput) (User, error) {
+	if _, err := principal(ctx); err != nil {
+		return User{}, err
+	}
+	data := map[string]any{"via": "admin"}
+	if in.GroupID != nil {
+		data["group_id"] = in.GroupID.String()
+	}
+	return s.createUser(ctx, in.Email, in.Password, false, in.GroupID, data)
+}
+
+// createUser 是命令行与后台建号共用的一段：事务外算口令哈希，事务里查组、插用户、写口令与审计 user.created。
+func (s *Service) createUser(ctx context.Context, email, password string, staff bool, groupID *uuid.UUID, audit map[string]any) (User, error) {
 	email = normalizeEmail(email)
 	if !ValidEmail(email) || reservedEmail(email) {
 		return User{}, errEmailInvalid()
 	}
-	if err := validatePassword(password, true); err != nil {
+	if err := validatePassword(password, staff); err != nil {
 		return User{}, err
 	}
 
@@ -249,9 +267,23 @@ func (s *Service) CreateUser(ctx context.Context, email, password string) (User,
 		Email:           email,
 		Status:          StatusActive,
 		EmailVerifiedAt: &now,
+		UserGroupID:     groupID,
 	}
 
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		if groupID != nil {
+			// FOR SHARE：与停用、删组互斥
+			st, ok, err := s.repo.GroupStatus(ctx, *groupID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errs.Invalid(map[string]string{"group_id": "分组不存在"})
+			}
+			if st == GroupDisabled {
+				return errs.Invalid(map[string]string{"group_id": "分组已停用"})
+			}
+		}
 		if err := s.repo.InsertUser(ctx, &u); err != nil {
 			if errors.Is(err, repo.ErrDuplicate) {
 				return errs.Newf(errs.Conflict, "该邮箱已注册")
@@ -268,7 +300,7 @@ func (s *Service) CreateUser(ctx context.Context, email, password string) (User,
 			Action:       ActionCreated,
 			ResourceType: ResourceUser,
 			ResourceID:   &u.ID,
-			Data:         map[string]any{"via": "cli"},
+			Data:         audit,
 		})
 	})
 	if err != nil {

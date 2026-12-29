@@ -1,10 +1,13 @@
 import { z } from 'zod'
 
-// 批量生成任务与加流量的响应 schema：只依赖 zod，页面与假后端测试共用
+// 新建用户、批量生成任务与加流量的响应 schema：只依赖 zod，页面与假后端测试共用
 
 const int = z.number().int()
 const count = int.nonnegative()
 const time = z.string()
+
+/** 新建用户（POST v1/users，201）：只回 id 与归一后的邮箱，不回口令 */
+export const createdUserSchema = z.object({ id: z.string(), email: z.string() }).strict()
 
 // 批量生成是后台任务（identity/service GenerationJob，无 omitempty）：POST 回 202 与任务，
 // 进度轮询 GET v1/users/bulk/generate/jobs/{id}，结果（含初始口令）从 …/result 下载 CSV

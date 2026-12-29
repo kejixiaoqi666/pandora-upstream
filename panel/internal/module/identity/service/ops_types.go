@@ -71,6 +71,13 @@ type GenerateInput struct {
 	Reason      string
 }
 
+// AdminCreateUserInput 是后台新建单个用户的输入。
+type AdminCreateUserInput struct {
+	Email    string
+	Password string
+	GroupID  *uuid.UUID
+}
+
 // GenerationJob 是批量生成任务（不含结果）。
 type GenerationJob struct {
 	ID              uuid.UUID

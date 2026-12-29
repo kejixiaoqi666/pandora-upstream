@@ -115,7 +115,7 @@ export const bulkPreviewSchema = z.object({
   sample_rows: z.array(z.object({ email: z.string(), plan_name: z.string().nullable(), current_period_end: time.nullable(), permanent: z.boolean() })),
 })
 // 批量生成任务与加流量的 schema 在 ops-schemas.ts（不依赖 React，假后端测试也引用）
-export { generationJobSchema, trafficGrantedSchema, type GenerationJob } from './ops-schemas'
+export { createdUserSchema, generationJobSchema, trafficGrantedSchema, type GenerationJob } from './ops-schemas'
 /** 一个批量生成任务的进度：没结束时每 1.5 秒轮询一次，结束即停 */
 export function useGenerationJob(id: string | null) {
   const api = useApi()

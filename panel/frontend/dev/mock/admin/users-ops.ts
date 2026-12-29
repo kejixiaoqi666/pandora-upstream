@@ -3,6 +3,7 @@ import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
 import { parseUsersFilter, type MockUserFilter } from './users-filter.ts'
 import type { Group, Sub, User } from './users.ts'
 import { mockNow, mockDate } from '../clock.ts'
+import { passwordProblem } from '../../../src/core/password.ts'
 
 export interface UsersStore {
   users: User[]
@@ -301,6 +302,44 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
         }
         generationJobs.unshift(job)
         return { status: 202, body: jobView(job) }
+      })
+    },
+    // 新建单个用户（identity AdminCreateUser）：普通用户口令规则，邮箱已存在 409，停用组 422，回 201 {id, email}
+    'POST /v1/users': async (ctx) => {
+      const body = await ctx.body()
+      await ctx.idempotent('user_admin_create', () => {
+        if (!body) return err(400, 'bad_request', '请求体不是合法的 JSON')
+        const extra = unknownField(body, ['email', 'password', 'group_id'])
+        if (extra) return err(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+        const password = typeof body.password === 'string' ? body.password : ''
+        const groupId = typeof body.group_id === 'string' ? body.group_id.trim() : ''
+        const invalid = (fields: Record<string, string>) => err(422, 'validation_failed', '请求参数校验未通过', fields)
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.endsWith('@deleted.invalid')) return invalid({ email: '邮箱格式不正确' })
+        const problem = passwordProblem(password)
+        if (problem) return invalid({ password: problem })
+        if (groupId && !UUID.test(groupId)) return invalid({ group_id: '分组标识格式不正确' })
+        if (groupId && !groups.some((g) => g.id === groupId)) return invalid({ group_id: '分组不存在' })
+        if (groupId && groups.find((g) => g.id === groupId)!.status === 'disabled') return invalid({ group_id: '分组已停用' })
+        if (users.some((u) => u.email === email)) return err(409, 'conflict', '该邮箱已注册')
+        const id = randomUUID()
+        users.unshift({
+          id,
+          email,
+          display_name: null,
+          status: 'active',
+          group_id: groupId || null,
+          created_at: mockDate().toISOString(),
+          last_login_at: null,
+          email_verified: true,
+          balance: 0,
+          currency: 'CNY',
+          subs: [],
+          referrer: null,
+          telegram: null,
+          is_admin: false,
+        })
+        return { status: 201, body: { id, email } }
       })
     },
     'GET /v1/users/bulk/generate/jobs': (ctx) => {

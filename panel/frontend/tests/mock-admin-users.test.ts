@@ -2,7 +2,7 @@ import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { resetDoneSchema, userDetailSchema, usersSchema } from '../src/admin/screens/users/schemas'
-import { generationJobSchema, generationJobsSchema, trafficGrantedSchema } from '../src/admin/screens/users/ops-schemas'
+import { createdUserSchema, generationJobSchema, generationJobsSchema, trafficGrantedSchema } from '../src/admin/screens/users/ops-schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin users ops', () => {
@@ -145,6 +145,21 @@ describe('mock api · admin users ops', () => {
     expect(listed.total).toBe(3)
     const bad = await send('POST', '/v1/users/bulk/generate', { count: 3, email_prefix: 'dealer', email_domain: 'example.com', reason: '线下渠道预制', group_id: '9c0e1a2b-2222-4b00-8000-00000000000f' }, 'gen-2')
     expect(await bad.json()).toMatchObject({ error: { fields: { group_id: '分组不存在' } } })
+  })
+
+  it('creates one user with the given email, into the chosen group, and refuses a taken email', async () => {
+    const weak = await send('POST', '/v1/users', { email: 'manual@example.com', password: 'abcdefgh' }, 'cu-weak')
+    expect(weak.status).toBe(422)
+    expect(await weak.json()).toMatchObject({ error: { fields: { password: expect.any(String) } } })
+    const made = await send('POST', '/v1/users', { email: ' Manual@Example.com ', password: 'abc12345' }, 'cu-1')
+    expect(made.status).toBe(201)
+    const created = createdUserSchema.parse(await made.json())
+    expect(created.email).toBe('manual@example.com')
+    expect(userDetailSchema.parse(await (await get(`/v1/users/${created.id}`)).json()).email).toBe('manual@example.com')
+    // 同键重放回同一个账号；换键再建同一邮箱 409
+    expect(createdUserSchema.parse(await (await send('POST', '/v1/users', { email: ' Manual@Example.com ', password: 'abc12345' }, 'cu-1')).json()).id).toBe(created.id)
+    const taken = await send('POST', '/v1/users', { email: 'manual@example.com', password: 'abc12345' }, 'cu-2')
+    expect(taken.status).toBe(409)
   })
 
   it('grants bonus traffic to the one subscription it was clicked on', async () => {

@@ -1,9 +1,11 @@
+import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useMemo, useState } from 'react'
 import { isApiError } from '../../../core/api-error'
 import { formatCount, formatDateTime, formatFullTime, formatRelativeTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
-import { ActiveFilters, BulkAction, BulkBar, EmptyArt, FilterButton, PageCount, Status } from '../../kit'
+import { ActiveFilters, BulkAction, BulkBar, EmptyArt, FilterButton, PageActions, PageCount, Status } from '../../kit'
 import {
+  Button,
   Empty,
   EmptyValue,
   FilterTabs,
@@ -38,6 +40,7 @@ import {
 import { groupOptionLabel } from './groups'
 import { bulkPlan, isDialogAction, isStatusAction, rowActions, STATUS_ACTIONS, type BulkKind, type RowActionKey } from './row-actions'
 import { AdvancedFilterDrawer } from './AdvancedFilter'
+import { CreateUserDialog } from './CreateUserDialog'
 import { useSetStatus } from './status-action'
 import { BulkDialog, RowActionHost, type RowTarget } from './UserActions'
 import { ActionMenu } from './UserMore'
@@ -76,6 +79,7 @@ export function UserList({
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [rowTarget, setRowTarget] = useState<RowTarget | null>(null)
   const [bulk, setBulk] = useState<BulkKind | null>(null)
+  const [creating, setCreating] = useState(false)
   // 换筛选、搜索、翻页就清掉勾选：看不见的人不能被批量操作碰到
   const listKey = `${state.filter}|${state.group}|${state.q}|${JSON.stringify(state.adv)}|${state.offset}|${state.limit}|${sortOption(state.sort)}`
   const [seenKey, setSeenKey] = useState(listKey)
@@ -142,6 +146,19 @@ export function UserList({
   return (
     <>
       <PageCount value={users.data?.total ?? null} />
+      <PageActions>
+        <Button variant="primary" icon={PlusSignIcon} onClick={() => setCreating(true)}>
+          新建用户
+        </Button>
+      </PageActions>
+      <CreateUserDialog
+        open={creating}
+        onClose={() => setCreating(false)}
+        onCreated={(id) => {
+          setCreating(false)
+          openUser(id)
+        }}
+      />
       {picked.size > 0 && (
         <BulkBar count={picked.size} onClear={() => setPicked(new Set())}>
           {(['disable', 'enable', 'group', 'delete'] as const).map((k) => (

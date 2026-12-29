@@ -9,9 +9,11 @@ package service
 //   - SubmitGeneration / RunGenerationJob：组停用时入队 422、执行时任务失败。
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/google/uuid"
 )
@@ -95,6 +97,53 @@ func TestPGAssignDisabledGroup(t *testing.T) {
 	}
 	if err := e.svc.AssignGroup(actx, b.ID, &gid); err != nil {
 		t.Fatalf("启用后应能加入：%v", err)
+	}
+}
+
+// 后台新建用户：邮箱按输入建（大小写归一）、进所选组、普通用户 8 位口令就能登录、审计记 via=admin；
+// 同邮箱换大小写再建 409，停用组 422 fields.group_id，什么都不插。
+func TestPGAdminCreateUser(t *testing.T) {
+	e, ctx, _ := adminEnv(t)
+	actx := adminCtx(t, e, ctx)
+	gid, err := e.svc.CreateGroup(actx, "", "手动开户", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	email := uniqEmail(t, "manual")
+	u, err := e.svc.AdminCreateUser(actx, AdminCreateUserInput{
+		Email: "  " + strings.ToUpper(email) + " ", Password: "abc12345", GroupID: &gid,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Email != email || u.UserGroupID == nil || *u.UserGroupID != gid || u.Status != StatusActive {
+		t.Fatalf("建出的用户 %+v，want email=%s group=%s active", u, email, gid)
+	}
+	if _, err := e.svc.Authenticate(ctx, authn.AudiencePublic, email, "abc12345"); err != nil {
+		t.Fatalf("新用户应能用初始口令登录：%v", err)
+	}
+	var via, group string
+	if err := e.row(ctx, `SELECT data->>'via', data->>'group_id' FROM audit_events WHERE action = ? AND resource_id = ?`, ActionCreated, u.ID).Scan(&via, &group); err != nil {
+		t.Fatal(err)
+	}
+	if via != "admin" || group != gid.String() {
+		t.Fatalf("审计 via=%q group_id=%q", via, group)
+	}
+
+	if err := e.svc.SetGroupStatus(actx, gid, true); err != nil {
+		t.Fatal(err)
+	}
+	other := uniqEmail(t, "manual-off")
+	_, err = e.svc.AdminCreateUser(actx, AdminCreateUserInput{Email: other, Password: "abc12345", GroupID: &gid})
+	if codeOf(err) != errs.ValidationFailed || fieldsOf(err)["group_id"] != "分组已停用" {
+		t.Fatalf("停用组应 422 fields.group_id，得到 %v", err)
+	}
+	if _, err := e.svc.Authenticate(ctx, authn.AudiencePublic, other, "abc12345"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("停用组被拒后不该留下账号：%v", err)
+	}
+	// 撞唯一约束会让测试共用的事务作废，放最后
+	if _, err := e.svc.AdminCreateUser(actx, AdminCreateUserInput{Email: strings.ToUpper(email), Password: "abc12345"}); codeOf(err) != errs.Conflict {
+		t.Fatalf("邮箱已存在应 409，得到 %v", err)
 	}
 }
 
