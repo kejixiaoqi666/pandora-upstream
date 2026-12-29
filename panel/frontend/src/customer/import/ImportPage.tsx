@@ -33,7 +33,7 @@ function report(event: string) {
   }
 }
 
-export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
+export function ImportPage({ data, here, inApp = false }: { data: ImportData; here: Device; inApp?: boolean }) {
   const [device, setDevice] = useState<Device>(here)
   const [miss, setMiss] = useState<string | null>(null)
   const timer = useRef(0)
@@ -103,6 +103,11 @@ export function ImportPage({ data, here }: { data: ImportData; here: Device }) {
 
   return (
     <main className={css.page}>
+      {inApp && (
+        <p role="status" className={css.openOut}>
+          点击右上角，在浏览器中打开
+        </p>
+      )}
       <header className={css.head}>
         <h1 className={css.title}>{data.title}</h1>
         {location.hash === '#redeemed' && data.link && (

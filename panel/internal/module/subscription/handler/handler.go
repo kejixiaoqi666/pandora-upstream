@@ -86,6 +86,8 @@ type Guard interface {
 	Check(ctx context.Context, scope, ip, userAgent, token string) string
 	// CheckPull 判定订阅拉取：在 Check 之上多拒空 UA 与链接预览（只给拉取路由用，私有 DoH 走 Check）
 	CheckPull(ctx context.Context, ip, userAgent, token string) (decision string, delivered func())
+	// CheckImportPage 同 CheckPull，只是不按链接预览拒收：浏览器打开订阅链接看的是导入页，没有节点
+	CheckImportPage(ctx context.Context, ip, userAgent, token string) (decision string, delivered func())
 	// NoteDenied 记一次令牌不存在或已失效的拉取（猜链接检测用）
 	NoteDenied(ctx context.Context, ip, token string)
 	// NoteProbe 记一次打到订阅路径形状上的探测（前缀不是订阅前缀），只统计净化后的路径（探测路径统计用）
@@ -138,7 +140,11 @@ func (h *Handler) guardCheck(pull bool, onBlock, onHoneypot gin.HandlerFunc) gin
 			decision := ""
 			if pull {
 				var delivered func()
-				decision, delivered = h.guard.CheckPull(ctx, ip, ua, token)
+				check := h.guard.CheckPull
+				if h.servesImportPage(c) {
+					check = h.guard.CheckImportPage
+				}
+				decision, delivered = check(ctx, ip, ua, token)
 				if delivered != nil {
 					c.Set(pullDeliveredKey{}, delivered)
 				}

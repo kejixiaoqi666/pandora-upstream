@@ -1,8 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import { appDownload } from '../screens/common/apps'
-import { expiringSoon, expiryText, linkHost, linkTail, missHint, readData, trafficLeft } from './logic'
+import { expiringSoon, expiryText, inAppBrowser, linkHost, linkTail, missHint, readData, trafficLeft } from './logic'
 
 describe('订阅导入页', () => {
+  it('聊天软件的内置浏览器要提示换浏览器，独立浏览器不提示', () => {
+    const inApp = [
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.50 NetType/WIFI',
+      'Mozilla/5.0 (Linux; Android 12; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/101 Mobile Safari/537.36 MQQBrowser/6.2 TBS/046613 MicroMessenger/8.0.47',
+      'Mozilla/5.0 (Linux; Android 13; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/109 Mobile Safari/537.36 MQQBrowser/6.2 TBS/046805 V1_AND_SQ_8.9.80 QQ/8.9.80.12440',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 DingTalk/7.5.0',
+    ]
+    const browsers = [
+      'Mozilla/5.0 (iPad; CPU iPhone OS 27_2_1 like Mac OS X; zh-cn) AppleWebKit/601.1.46 (KHTML, like Gecko) Mobile/24B156 Quark/10.21.3.688 Mobile',
+      'Mozilla/5.0 (Linux; U; Android 13; zh-cn) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/109 MQQBrowser/14.5 Mobile Safari/537.36',
+      'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+    ]
+    for (const ua of inApp) expect(inAppBrowser(ua), ua).toBe(true)
+    for (const ua of browsers) expect(inAppBrowser(ua), ua).toBe(false)
+  })
+
   it('读服务端数据：页面上会变成链接的地址只收 http(s)', () => {
     const d = readData({ title: 'x', renew_url: 'javascript:alert(1)', telegram_url: 'https://t.me/g', telegram_label: 7, shop_renew_url: 'javascript:alert(1)', days_left: '3', shortlink_url: 'data:text/html,x', used: -1, total: 'big' })
     expect(d).toMatchObject({ title: 'x', renew_url: '', telegram_url: 'https://t.me/g', telegram_label: '', shop_renew_url: '', days_left: 0, shortlink_url: '', used: 0, total: 0, expired: false })

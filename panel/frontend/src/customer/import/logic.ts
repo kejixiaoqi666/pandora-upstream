@@ -106,6 +106,12 @@ export const expiryText = (d: Pick<ImportData, 'expire_text' | 'pending' | 'days
 /** 手机上点了「添加」、App 没被拉起来：iOS Safari 会弹「网址无效」，安卓什么都不发生 */
 export const isPhone = (d: Device) => d === 'ios' || d === 'android'
 
+// 聊天软件的内置浏览器：拦着跳到 App 的链接，「导入」点了没反应，要先换到系统浏览器（右上角菜单里有）。
+// QQ 只认「QQ/」：QQ 浏览器（MQQBrowser、QQBrowser）是独立浏览器，安卓微信的 UA 里也带 MQQBrowser，但有 MicroMessenger。
+const IN_APP = /micromessenger|wxwork|\bqq\/|dingtalk|lark\/|feishu|weibo|alipayclient/i
+
+export const inAppBrowser = (ua: string) => IN_APP.test(ua)
+
 /**
  * 没拉起 App 时的提示（PR #173）：页面判断不了「没装」还是「装了但取消了打开」，所以两种都说，不断言没装。
  * iOS Safari 会弹「网址无效」，iOS 才提这一句。

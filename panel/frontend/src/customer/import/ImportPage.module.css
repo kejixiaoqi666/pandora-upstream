@@ -119,6 +119,16 @@
   color: var(--warn);
 }
 
+/* 聊天软件内置浏览器里「导入」拉不起 App：页面最上面先说怎么换到浏览器 */
+.openOut {
+  margin: 0 0 var(--space-16);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-card);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: var(--fw-semibold);
+}
+
 /* 加群：和链接同一张卡里的浅底按钮 */
 .group {
   padding: var(--space-4) var(--space-24) var(--space-16);

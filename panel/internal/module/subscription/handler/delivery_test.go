@@ -621,6 +621,7 @@ type blockGuard struct {
 	blocked    string
 	seen       []string
 	deliveries int
+	pages      int // 走 CheckImportPage 的次数
 }
 
 func (g *blockGuard) decide(token string) string {
@@ -633,6 +634,10 @@ func (g *blockGuard) decide(token string) string {
 func (g *blockGuard) Check(_ context.Context, _, _, _, token string) string { return g.decide(token) }
 func (g *blockGuard) CheckPull(_ context.Context, _, _, token string) (string, func()) {
 	return g.decide(token), func() { g.deliveries++ }
+}
+func (g *blockGuard) CheckImportPage(ctx context.Context, ip, ua, token string) (string, func()) {
+	g.pages++
+	return g.CheckPull(ctx, ip, ua, token)
 }
 func (g *blockGuard) NoteDenied(context.Context, string, string)        {}
 func (g *blockGuard) NoteProbe(context.Context, string, string, string) {}
@@ -653,6 +658,45 @@ func TestGuardSeesTokenWithoutExtension(t *testing.T) {
 		do(e, http.MethodGet, path, "")
 		if len(g.seen) != 1 || g.seen[0] != tok || f.pullReq.Token != "" {
 			t.Fatalf("%s：防御中心收到 %v，进了拉取 %q", path, g.seen, f.pullReq.Token)
+		}
+	}
+}
+
+// 浏览器打开订阅链接看导入页时走 CheckImportPage（不按链接预览拒收，聊天软件里点开的人要能看到导入页）；
+// App 拉订阅正文照旧走 CheckPull。两边用的是 subscribe 分支的同一个判断。
+func TestGuardChecksImportPageSeparately(t *testing.T) {
+	tok := strings.Repeat("ef", 16)
+	wechat := "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.50"
+	cases := []struct {
+		name, ua, accept string
+		pages            int
+	}{
+		{"微信里点开链接", wechat, "text/html,application/xhtml+xml", 1},
+		{"App 拉订阅", "clash-verge/v2.5.8", "*/*", 0},
+		{"带 target 的浏览器请求要正文", wechat, "text/html", 0},
+	}
+	for _, c := range cases {
+		f := &deliverySvc{pullRes: service.PullResult{Body: []byte("x"), ContentType: "text/plain; charset=utf-8"}}
+		g := &blockGuard{blocked: tok}
+		gin.SetMode(gin.TestMode)
+		e := gin.New()
+		e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
+		h := New(f, nil, 0)
+		h.UseGuard(g)
+		if err := h.UseImportPage([]byte(importShellFixture)); err != nil {
+			t.Fatal(err)
+		}
+		h.RegisterRoot(e)
+		path := "/a1b2c3d4e5f6/" + tok
+		if strings.HasPrefix(c.name, "带 target") {
+			path += "?target=clash"
+		}
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("User-Agent", c.ua)
+		req.Header.Set("Accept", c.accept)
+		e.ServeHTTP(httptest.NewRecorder(), req)
+		if len(g.seen) != 1 || g.pages != c.pages {
+			t.Fatalf("%s：判定 %d 次，其中导入页 %d 次，想要导入页 %d 次", c.name, len(g.seen), g.pages, c.pages)
 		}
 	}
 }

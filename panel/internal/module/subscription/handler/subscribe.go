@@ -67,7 +67,7 @@ func subscribeTarget(c *gin.Context) string {
 func (h *Handler) subscribe(c *gin.Context) {
 	// 订阅正文与伪装 404 都不该被收录；所有两段路径都进这里，所以带不带这个头分不出真假路径。
 	c.Header("X-Robots-Tag", "noindex, nofollow")
-	if h.importShell != nil && subscribeTarget(c) == "" && wantsImportPage(c.GetHeader("Accept"), c.Request.UserAgent(), c.GetHeader("Sec-Fetch-Dest"), c.GetHeader("Sec-Fetch-Mode")) {
+	if h.servesImportPage(c) {
 		h.importPage(c)
 		return
 	}
@@ -201,6 +201,18 @@ func (h *Handler) honeypot(c *gin.Context) {
 		c.Header("Content-Disposition", res.ContentDisposition)
 	}
 	c.Data(http.StatusOK, res.ContentType, res.Body)
+}
+
+// servesImportPage 报告这次请求回导入页而不是订阅正文：店铺域名的 /import，或浏览器打开订阅链接（不带 target）。
+// 防御中心按它选判定（导入页不按链接预览拒收），所以和 subscribe 的分支是同一个判断。
+func (h *Handler) servesImportPage(c *gin.Context) bool {
+	if h.importShell == nil {
+		return false
+	}
+	if c.FullPath() == "/import" {
+		return true
+	}
+	return subscribeTarget(c) == "" && wantsImportPage(c.GetHeader("Accept"), c.Request.UserAgent(), c.GetHeader("Sec-Fetch-Dest"), c.GetHeader("Sec-Fetch-Mode"))
 }
 
 // importPage 是浏览器打开订阅链接时的导入页（import_page.go）。失败与订阅拉取同一份伪装 404；

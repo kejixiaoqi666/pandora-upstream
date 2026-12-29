@@ -92,7 +92,7 @@ func (s *Service) distinctFromRedis(ctx context.Context, hash, ip string) int {
 // 最后（只订阅）风险评分。每个请求都计数，命中的另记一条事件。
 // 私有 DoH 与拉取同属订阅范围、也走这里；只看拉取的判定（空 UA、链接预览、脚本观察）不在这里做，见 CheckPull。
 func (s *Service) Check(ctx context.Context, scope, ip, userAgent, token string) string {
-	return s.check(ctx, scope, ip, userAgent, token, nil)
+	return s.check(ctx, scope, ip, userAgent, token, nil, false)
 }
 
 // CheckPull 判定一次订阅拉取（GET 订阅链接）：在 Check 之上多看 UA——空 UA 与聊天软件链接预览拒收、脚本类记观察。
@@ -100,11 +100,20 @@ func (s *Service) Check(ctx context.Context, scope, ip, userAgent, token string)
 // 返回的回调只在本次订阅成功下发（200 或 304）时调用，可能为 nil。
 func (s *Service) CheckPull(ctx context.Context, ip, userAgent, token string) (string, func()) {
 	var delivered func()
-	decision := s.check(ctx, ScopeSubscription, ip, userAgent, token, &delivered)
+	decision := s.check(ctx, ScopeSubscription, ip, userAgent, token, &delivered, false)
 	return decision, delivered
 }
 
-func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string, delivered *func()) string {
+// CheckImportPage 判定浏览器打开订阅链接看导入页：同 CheckPull，只是不按链接预览拒收。导入页上没有节点，
+// 聊天软件里点开链接的人（内置浏览器的 UA 与预览抓取器分不开）要能看到它；订阅正文照旧走 CheckPull。
+func (s *Service) CheckImportPage(ctx context.Context, ip, userAgent, token string) (string, func()) {
+	var delivered func()
+	decision := s.check(ctx, ScopeSubscription, ip, userAgent, token, &delivered, true)
+	return decision, delivered
+}
+
+// page 为真是导入页（CheckImportPage）：链接预览不拒收。
+func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string, delivered *func(), page bool) string {
 	pull := delivered != nil
 	// 我们自己的运维请求（带对了运维令牌）：不判、不计数、不进泄露与每日额度，总览与告警里都没有它
 	if reqmeta.From(ctx).Ops {
@@ -156,7 +165,7 @@ func (s *Service) check(ctx context.Context, scope, ip, userAgent, token string,
 			reason = ReasonUADeny
 		case pull && hash != "" && strings.TrimSpace(ua) == "":
 			reason = ReasonEmptyUA
-		case pull && hash != "" && !uaTrusted && isLinkPreview(ua):
+		case pull && !page && hash != "" && !uaTrusted && isLinkPreview(ua):
 			// 记下是哪家软件的预览（微信 / QQ / 钉钉……），后台一眼看出是用户把链接发进了聊天，不用逐条翻 UA
 			reason = ReasonLinkPreview
 			_, detail = classifyScanUA(userAgent)

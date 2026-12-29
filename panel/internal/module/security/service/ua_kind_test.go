@@ -70,6 +70,20 @@ func TestCheckRejectsLinkPreview(t *testing.T) {
 			t.Fatalf("%q 令牌=%q：得到 %s，想要 %s", c.ua, c.token, got, c.want)
 		}
 	}
+	// 导入页（浏览器打开订阅链接）不按链接预览拒收：聊天软件里点开的人要能看到它；空 UA 照拒
+	page, _, _, _ := blockReportService(t, true, ModeEnforce)
+	for _, c := range []struct{ ua, want string }{
+		{"Mozilla/5.0 (iPhone) MicroMessenger/8.0.50", DecisionPass},
+		{"TelegramBot (like TwitterBot)", DecisionPass},
+		{"", DecisionBlock},
+	} {
+		if got, _ := page.CheckImportPage(ctx, "198.51.100.9", c.ua, goodToken); got != c.want {
+			t.Fatalf("导入页 %q：得到 %s，想要 %s", c.ua, got, c.want)
+		}
+	}
+	if got, _ := page.CheckPull(ctx, "198.51.100.9", "Mozilla/5.0 (iPhone) MicroMessenger/8.0.50", goodToken); got != DecisionBlock {
+		t.Fatalf("订阅正文照旧拦微信: %s", got)
+	}
 	if got := s.Check(ctx, ScopeSite, "198.51.100.7", "TelegramBot (like TwitterBot)", goodToken); got != DecisionPass {
 		t.Fatalf("只管订阅范围，网站入口不拦: %s", got)
 	}

@@ -6,7 +6,7 @@ import '../../styles/base.css'
 import { brandDerived, darkBrandTokens } from '../../styles/brand-palette'
 import { detectDevice } from '../screens/common/clients'
 import { ImportPage } from './ImportPage'
-import { readData } from './logic'
+import { inAppBrowser, readData } from './logic'
 
 // 订阅导入页的入口（vite --mode import 构建成一个自带脚本与样式的 import.html，见 vite.config.ts）。
 // 订阅域名上 nginx 只放行拉取路径，所以页面不能引任何外部文件：字体用系统字体，图标内联。
@@ -49,7 +49,7 @@ void load().then((raw) => {
   document.title = data.title ? `${data.title} · 添加到 App` : '添加到 App'
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <ImportPage data={data} here={detectDevice(navigator.userAgent, navigator.maxTouchPoints)} />
+      <ImportPage data={data} here={detectDevice(navigator.userAgent, navigator.maxTouchPoints)} inApp={inAppBrowser(navigator.userAgent)} />
     </StrictMode>,
   )
 })
