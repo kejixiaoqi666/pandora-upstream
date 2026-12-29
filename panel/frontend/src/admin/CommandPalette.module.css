@@ -20,6 +20,11 @@
   background: transparent;
 }
 
+/* 弹窗开着时页面本身不滚动：滚轮落在结果区或遮罩上都不带动后面的页面（同 ui/Modal） */
+:root:has(.overlay[open]) {
+  overflow: hidden;
+}
+
 .panel {
   /* 宽度与顶边固定；高度跟结果区走，结果区的高度由组件量好后平滑过渡 */
   width: 100%;
