@@ -35,13 +35,14 @@ export const appearanceSchema = z.object({
 })
 export type Appearance = z.output<typeof appearanceSchema>
 
-// GET v1/me 全字段：外框只用用户名与邮箱，账号安全页的「个人信息」读 user_id / created_at，同键一份
+// GET v1/me 全字段：外框读用户名、邮箱与 terms_accepted_at（null 时先显示协议页 TermsGate），账号安全页的「个人信息」读 user_id / created_at，同键一份
 export const meSchema = z.object({
   user_id: z.string(),
   email: z.string(),
   display_name: z.string().nullable(),
   status: z.string(),
   created_at: z.string(),
+  terms_accepted_at: z.string().nullable(),
 })
 // 余额与流水（契约用户端-05）：外框只读 balance，钱包页读 history，同键一份全字段
 export const balanceSchema = z.object({
@@ -82,9 +83,9 @@ export function useAppearance() {
   })
 }
 
-export function useCustomerMe() {
+export function useCustomerMe(enabled = true) {
   const api = useApi()
-  return useQuery({ queryKey: ['customer', 'me'], queryFn: ({ signal }) => api.get('v1/me', meSchema, { signal }), staleTime: 60_000 })
+  return useQuery({ enabled, queryKey: ['customer', 'me'], queryFn: ({ signal }) => api.get('v1/me', meSchema, { signal }), staleTime: 60_000 })
 }
 
 /** 契约映射：userName = display_name ?? email 本地部分。 */

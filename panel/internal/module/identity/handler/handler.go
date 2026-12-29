@@ -64,6 +64,7 @@ type Service interface {
 	OverseasSignups(ctx context.Context, window string) (service.OverseasReport, error)
 	Rings(ctx context.Context) (service.RingReport, error)
 	ReportDevice(ctx context.Context, in service.DeviceReport) error
+	AcceptTerms(ctx context.Context) error
 	TraceAccounts(ctx context.Context, window, sort string) (service.TraceAccountReport, error)
 	TraceReveal(ctx context.Context, token string) (service.TraceReveal, error)
 
@@ -109,6 +110,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/me/invite", k.RequireAuth, h.myInvite)
 	v1.POST("/me/invite/codes", k.RequireAuth, h.createInviteCode)
 	v1.POST("/me/device", k.RequireAuth, h.deviceLimit(), h.reportDevice)
+	v1.POST("/me/terms", k.RequireAuth, h.acceptTerms)
 	h.registerTwoFactorMe(v1, k.RequireAuth)
 	// 邀请链接访问量：公开、按 IP 限频（Redis 故障放行），后端按 IP 去重计数、不存 IP
 	v1.POST("/invite/visit", h.inviteVisitLimit(), h.inviteVisit)

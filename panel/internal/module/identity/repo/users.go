@@ -161,6 +161,13 @@ func (r *Repo) TouchLastLogin(ctx context.Context, id uuid.UUID) error {
 	).Error
 }
 
+// AcceptTerms 记下同意协议的时间；已有的不覆盖（不改 updated_at）。
+func (r *Repo) AcceptTerms(ctx context.Context, id uuid.UUID) error {
+	return mapErr(r.d.Conn(ctx).Exec(
+		"UPDATE users SET terms_accepted_at = now() WHERE id = ? AND terms_accepted_at IS NULL", id,
+	).Error)
+}
+
 // Emails 批量查用户邮箱文本。
 func (r *Repo) Emails(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
 	if len(ids) == 0 {

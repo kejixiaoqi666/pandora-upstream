@@ -88,6 +88,8 @@ type meResponse struct {
 	DisplayName *string `json:"display_name"`
 	Status      string  `json:"status"`
 	CreatedAt   string  `json:"created_at"` // RFC3339 UTC
+	// 同意《安全使用协议》的时间（RFC3339 UTC）；null = 还没同意，用户端先显示协议页
+	TermsAcceptedAt *string `json:"terms_accepted_at"`
 }
 
 // 改密（用户端与后台共用请求，响应分开）。
@@ -149,6 +151,14 @@ const (
 )
 
 func rfc3339UTC(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+func rfc3339UTCPtr(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := rfc3339UTC(*t)
+	return &s
+}
 
 func myInviteFrom(inv service.Invite, invitees []service.Invitee, codes service.MyInviteCodes) myInviteResponse {
 	out := myInviteResponse{

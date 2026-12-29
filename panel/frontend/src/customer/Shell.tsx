@@ -45,6 +45,7 @@ import {
 import { SCREENS } from './screens'
 import css from './Shell.module.css'
 import { SiteBrand } from './SiteBrand'
+import { TermsGate } from './TermsGate'
 
 // 页面 → 样稿的图标语义名（侧栏与底部标签栏共用）
 const PAGE_ICONS: Readonly<Record<PageKey, IconName>> = {
@@ -237,6 +238,13 @@ function AccountMenu({
 }
 
 export function Shell() {
+  const me = useCustomerMe()
+  // 还没同意《安全使用协议》：先显示协议页，同意了才挂外框；v1/me 还没回来时照常挂外框，已同意的人不多等
+  if (me.data && me.data.terms_accepted_at === null) return <TermsGate userId={me.data.user_id} />
+  return <Frame />
+}
+
+function Frame() {
   const location = useHashLocation()
   const desktop = useDesktop()
   const { page, rest, canonical } = resolvePage(location.path, { desktop })

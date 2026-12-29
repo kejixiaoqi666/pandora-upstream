@@ -89,6 +89,8 @@ type Profile struct {
 	DisplayName *string
 	Status      string
 	CreatedAt   time.Time
+	// 同意《安全使用协议》的时间；nil = 还没同意，用户端先显示协议页
+	TermsAcceptedAt *time.Time
 }
 
 // RegistrationStart 是注册第 1 步的结果。账号存不存在，除 DevCode 外完全一样（DevCode 只在非生产环境出现）。

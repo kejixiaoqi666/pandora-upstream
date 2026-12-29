@@ -89,7 +89,18 @@ func (h *Handler) me(c *gin.Context) {
 		DisplayName: prof.DisplayName,
 		Status:      prof.Status,
 		CreatedAt:   rfc3339UTC(prof.CreatedAt),
+
+		TermsAcceptedAt: rfc3339UTCPtr(prof.TermsAcceptedAt),
 	})
+}
+
+// acceptTerms 记下本人同意《安全使用协议》（用户端协议页的「同意」）。重复调用也回 204。
+func (h *Handler) acceptTerms(c *gin.Context) {
+	if err := h.svc.AcceptTerms(c.Request.Context()); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
 }
 
 // changePassword 用户端与后台共用；后台改完连当前会话一起吊销，前端直接回登录页。

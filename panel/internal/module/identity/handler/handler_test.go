@@ -180,7 +180,7 @@ func TestRoutes(t *testing.T) {
 		"POST /v1/auth/password-reset/complete", "POST /v1/auth/password-reset/start",
 		"POST /v1/auth/register/complete", "POST /v1/auth/register/start",
 		"POST /v1/invite/visit", "POST /v1/me/device", "POST /v1/me/invite/codes",
-		"POST /v1/me/password",
+		"POST /v1/me/password", "POST /v1/me/terms",
 		"POST /v1/me/two-factor/disable", "POST /v1/me/two-factor/enable", "POST /v1/me/two-factor/recovery-codes", "POST /v1/me/two-factor/setup",
 	}
 	if strings.Join(pub, "\n") != strings.Join(wantPub, "\n") {
@@ -289,6 +289,7 @@ func TestMeShapeAndAuth(t *testing.T) {
 	}
 	body := w.Body.String()
 	if strings.Contains(body, `"permissions"`) || !strings.Contains(body, `"created_at":"2026-01-01T19:04:05Z"`) ||
+		!strings.Contains(body, `"terms_accepted_at":null`) ||
 		!strings.Contains(body, `"user_id":"`+p.UserID.String()+`"`) {
 		t.Fatalf("响应 %s", body)
 	}

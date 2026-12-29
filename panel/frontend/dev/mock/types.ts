@@ -8,6 +8,8 @@ export interface MockUser {
   password: string
   userId: string
   displayName: string | null
+  /** 同意《安全使用协议》的时间（GET v1/me 的 terms_accepted_at）；种子账号不写，算已同意；页面注册的新账号是 null */
+  termsAcceptedAt?: string | null
 }
 
 /** 非 JSON 响应体（CSV 导出等） */

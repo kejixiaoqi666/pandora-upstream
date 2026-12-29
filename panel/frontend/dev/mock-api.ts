@@ -459,7 +459,7 @@ export function mockApi(app: MockApp): Plugin {
       // 同 Go CompleteRegistration：邮箱已有账号回过期，不透露邮箱注册了没有
       if (users.has(reg.email)) return fail(res, 403, 'forbidden', '注册已过期，请重新获取验证码')
       registrations.delete(str(body.registration_token))
-      const user: MockUser = { email: reg.email, password, userId: randomUUID(), displayName: null }
+      const user: MockUser = { email: reg.email, password, userId: randomUUID(), displayName: null, termsAcceptedAt: null }
       users.set(reg.email, user)
       return send(res, 201, { user_id: user.userId, email: user.email })
     }
@@ -652,7 +652,11 @@ export function mockApi(app: MockApp): Plugin {
         display_name: user.displayName,
         status: 'active',
         created_at: '2026-05-04T11:40:00Z',
+        terms_accepted_at: user.termsAcceptedAt === undefined ? '2026-05-04T11:41:00Z' : user.termsAcceptedAt,
       })
+    } else if (route === 'POST /v1/me/terms') {
+      user.termsAcceptedAt ??= new Date(mockNow()).toISOString()
+      return send(res, 204)
     }
 
     // --- 需登录接口：模块 ----------------------------------------------------

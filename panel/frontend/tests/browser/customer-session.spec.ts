@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { newUser } from './api.ts'
+import { customerGet, customerToken, newUser, type User } from './api.ts'
 import { PUB } from './env.ts'
-import { expect, newContext, openCustomer, step, test } from './fixtures.ts'
+import { agreeTerms, expect, newContext, openCustomer, step, test } from './fixtures.ts'
 
 // ============================================================================
 //  用户端 S1：刷新后保持登录。访问令牌只在内存，不进任何存储；刷新页面后凭 HttpOnly 的
@@ -101,8 +101,12 @@ test('S3：注册的回包丢了，再点一次直接登录', async ({ browser }
 
     await register.click()
     await expect(page.getByText('注册成功，欢迎使用')).toBeVisible()
+    await agreeTerms(page)
+    // 同意记在服务端：刷新后不再出现协议页
+    await page.reload()
     await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
-    return '第一次注册服务器回 201、浏览器断线，页面提示检查网络后重试；再点一次直接登录，看到主导航'
+    await expect(page.getByRole('heading', { name: '安全使用协议' })).toBeHidden()
+    return '第一次注册服务器回 201、浏览器断线，页面提示检查网络后重试；再点一次直接登录，同意协议后看到主导航，刷新后不再出现协议页'
   })
 })
 
@@ -150,5 +154,64 @@ test('S4：自动登录没回来就改登另一个账号，晚到的响应不顶
     const [me] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/v1/me') && r.ok()), page.reload()])
     expect(((await me.json()) as { email: string }).email, '刷新后仍是刚登录的账号').toBe(other.email)
     return '注册后的自动登录压着不回，切到登录页签登录另一个账号，再放行：刷新后仍是后登录的那个账号'
+  })
+})
+
+// ============================================================================
+//  用户端 S5：A 点了同意、请求还没回来（回来是 401），别的标签页退出、本页改登 B。
+//  401 之后客户端会刷新、拿当时的令牌重放：不能把 B 记成已同意，B 的协议页也不能消失
+// ============================================================================
+
+test('S5：同意没回来就换了账号，同意不记到新账号上', async ({ browser }) => {
+  const a = await newUser('s5a', { agreed: false })
+  const b = await newUser('s5b', { agreed: false })
+  const context = await newContext(browser, PUB)
+  const page = await context.newPage()
+  const signIn = async (u: User) => {
+    await page.getByLabel('邮箱').fill(u.email)
+    await page.getByLabel('密码', { exact: true }).fill(u.password)
+    await page.getByRole('button', { name: '登录', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '安全使用协议' })).toBeVisible()
+  }
+
+  await step(page, 'S5', async () => {
+    let posts = 0
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let held = () => {}
+    const reached = new Promise<void>((resolve) => (held = resolve))
+    let finished = Promise.resolve()
+    await page.route('**/v1/me/terms', async (route) => {
+      posts += 1
+      if (posts > 1) return route.continue()
+      held()
+      // 页面已经取消这次请求时，补上响应会报错，正是想要的结果
+      finished = gate
+        .then(() => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthorized', message: '登录已失效' } }) }))
+        .catch(() => undefined)
+      return finished
+    })
+    await page.goto('/#/login')
+    await signIn(a)
+    await page.getByRole('button', { name: '我已阅读并同意' }).click()
+    await reached
+
+    // 另一个标签页退出：本页跟着退回登录页
+    const other = await context.newPage()
+    await other.goto('/')
+    await other.getByRole('button', { name: '不同意，退出登录' }).click()
+    await expect(page.getByLabel('密码', { exact: true })).toBeVisible()
+    await other.close()
+    await signIn(b)
+
+    release()
+    await finished
+    // 给 401 之后的刷新与重放落地的时间：没取消的话，这时 B 已被记成同意
+    await page.waitForTimeout(1000)
+    expect(posts, '同意只发了 A 那一次，没有用 B 的令牌重放').toBe(1)
+    await expect(page.getByRole('heading', { name: '安全使用协议' })).toBeVisible()
+    const me = await customerGet(await customerToken(b), '/v1/me')
+    expect(me.terms_accepted_at, 'B 在服务端仍未同意').toBeNull()
+    return 'A 点同意后请求压着，另一个标签页退出、本页改登 B，再放回 401：没有用 B 的令牌重放，B 仍停在协议页、服务端仍未同意'
   })
 })

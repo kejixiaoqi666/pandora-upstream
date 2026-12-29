@@ -17,6 +17,7 @@ type User struct {
 	UserGroupID     *uuid.UUID `gorm:"column:user_group_id;type:uuid"`
 	LastLoginAt     *time.Time `gorm:"column:last_login_at"`
 	AdminNote       *string    `gorm:"column:admin_note"`
+	TermsAcceptedAt *time.Time `gorm:"column:terms_accepted_at"`
 	DeletedAt       *time.Time `gorm:"column:deleted_at"`
 	CreatedAt       time.Time  `gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt       time.Time  `gorm:"column:updated_at;autoUpdateTime"`

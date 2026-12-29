@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Browser } from '@playwright/test'
 import { sql, uuid, type Json } from './api.ts'
 import { PUB } from './env.ts'
-import { expect, newContext } from './fixtures.ts'
+import { agreeTerms, expect, newContext } from './fixtures.ts'
 
 export async function registerBuyer(browser: Browser) {
   const context = await newContext(browser, PUB)
@@ -25,7 +25,7 @@ export async function registerBuyer(browser: Browser) {
   ])
   expect(response.ok(), '页面注册成功').toBe(true)
   const { user_id: id } = (await response.json()) as { user_id: string }
-  await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
+  await agreeTerms(page)
   return { page, u: { email, password, id: uuid(id) } }
 }
 

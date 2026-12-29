@@ -32,6 +32,8 @@ func toProfile(u model.User) Profile {
 		DisplayName: u.DisplayName,
 		Status:      u.Status,
 		CreatedAt:   u.CreatedAt,
+
+		TermsAcceptedAt: u.TermsAcceptedAt,
 	}
 }
 
@@ -211,6 +213,15 @@ func (s *Service) Profile(ctx context.Context, id uuid.UUID) (Profile, error) {
 		return Profile{}, errs.New(errs.Unauthorized)
 	}
 	return toProfile(u), nil
+}
+
+// AcceptTerms 记下本人同意《安全使用协议》的时间。已经同意过的保留第一次的时间，再调一次也回成功。
+func (s *Service) AcceptTerms(ctx context.Context) error {
+	p, err := principal(ctx)
+	if err != nil {
+		return err
+	}
+	return s.repo.AcceptTerms(ctx, p.UserID)
 }
 
 // CreateUser 建一个有口令的用户（给命令行建管理员用）：口令按后台人员的 12 位规则校验；邮箱已存在回 409。

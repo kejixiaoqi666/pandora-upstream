@@ -52,6 +52,14 @@ export async function openCustomer(browser: Browser, u: User, userAgent?: string
   return page
 }
 
+/** 页面注册的新账号先看到《安全使用协议》：点同意后进外框 */
+export async function agreeTerms(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: '安全使用协议' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '主导航' })).toBeHidden()
+  await page.getByRole('button', { name: '我已阅读并同意' }).click()
+  await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
+}
+
 /** 后台：同样从登录页进 */
 export async function openAdmin(browser: Browser): Promise<Page> {
   const page = await (await newContext(browser, ADM)).newPage()

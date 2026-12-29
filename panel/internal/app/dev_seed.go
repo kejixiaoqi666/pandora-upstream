@@ -140,6 +140,13 @@ func devSeed(ctx context.Context, r *runtime, svc *services, out io.Writer) erro
 		if err != nil {
 			return fmt.Errorf("建分销商账号: %w", err)
 		}
+		// 种子账号登录后直接进外框；协议页拿新注册的账号看
+		for _, id := range []uuid.UUID{user.ID, reseller.ID} {
+			if err := svc.identity.AcceptTerms(authn.With(ctx, authn.Principal{UserID: id, SessionID: uuid.NewString(),
+				Audience: authn.AudiencePublic, AMR: []string{"dev_seed"}})); err != nil {
+				return fmt.Errorf("同意协议: %w", err)
+			}
+		}
 		// 后台操作以种子管理员的身份做（审计里的操作人就是他）
 		adminCtx := authn.With(ctx, authn.Principal{UserID: admin.ID, SessionID: uuid.NewString(),
 			Audience: authn.AudienceAdmin, AMR: []string{"dev_seed"}})

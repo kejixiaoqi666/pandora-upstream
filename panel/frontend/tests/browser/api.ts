@@ -115,7 +115,8 @@ export interface User {
 let userSeq = 0
 const runTag = randomUUID().slice(0, 8)
 
-export async function newUser(tag: string): Promise<User> {
+/** agreed 为 false 时不替他同意《安全使用协议》，登录后先看到协议页 */
+export async function newUser(tag: string, { agreed = true } = {}): Promise<User> {
   userSeq += 1
   const email = `w9b-${tag.toLowerCase()}-${runTag}-${worker}-${userSeq}@example.test`
   const password = `W9b-${randomUUID()}`
@@ -123,6 +124,11 @@ export async function newUser(tag: string): Promise<User> {
   const start = await call(PUB, '/v1/auth/register/start', { body: { email }, ip })
   const code = typeof start.dev_code === 'string' ? start.dev_code : ''
   const done = await call(PUB, '/v1/auth/register/complete', { body: { registration_token: str(start, 'registration_token'), code, password }, expect: [200, 201], ip })
+  // 缺省替他同意《安全使用协议》，登录后直接进外框；协议页本身由页面注册的用例（purchase.ts 的 registerBuyer、S3）与 S5 走
+  if (agreed) {
+    const token = str(await call(PUB, '/v1/auth/login', { body: { email, password }, ip }), 'access_token')
+    await call(PUB, '/v1/me/terms', { body: {}, token, expect: 204, ip })
+  }
   return { email, password, id: str(done, 'user_id') }
 }
 
