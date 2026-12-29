@@ -28,8 +28,16 @@ func TestClassifyScanUA(t *testing.T) {
 		{"ClashMetaForAndroid/2.11.29 okhttp/4.12", uaOther, ""},
 		{"Shadowrocket/2070 CFNetwork/1494", uaOther, ""},
 		{"sing-box 1.9.0", uaOther, ""},
-		// 普通浏览器不报
+		// 普通浏览器不报；夸克、UC、QQ 浏览器、百度 App 是浏览器，不是聊天软件的预览（12-29 分销客户在夸克里兑换后打不开导入页）
 		{"Mozilla/5.0 (Windows NT 10.0) Chrome/120 Safari/537.36", uaOther, ""},
+		{"Mozilla/5.0 (iPad; CPU iPhone OS 27_2_1 like Mac OS X; zh-cn) AppleWebKit/601.1.46 (KHTML, like Gecko) Mobile/24B156 Quark/10.21.3.688 Mobile", uaOther, ""},
+		{"Mozilla/5.0 (Linux; U; Android 13; zh-CN; 22081212C Build/TKQ1.220829.002) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/100.0.4896.58 UCBrowser/16.4.5.1300 Mobile Safari/537.36", uaOther, ""},
+		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.71 Safari/537.36 Core/1.94.202.400 QQBrowser/11.9.5355.400", uaOther, ""},
+		{"Mozilla/5.0 (Linux; U; Android 13; zh-cn; V2134A Build/TP1A.220624.014) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/109.0.5414.86 MQQBrowser/14.5 Mobile Safari/537.36", uaOther, ""},
+		{"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 SP-engine/2.80.0 main%2F1.0 baiduboxapp/13.42.0.11 (Baidu; P2 17.0)", uaOther, ""},
+		// 聊天软件的内置浏览器照旧算预览：安卓微信的 UA 里也带 MQQBrowser，QQ 带 QQ/
+		{"Mozilla/5.0 (Linux; Android 12; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/101.0.4951.74 Mobile Safari/537.36 MQQBrowser/6.2 TBS/046613 MicroMessenger/8.0.47.2560(0x28002F30) WeChat/arm64 Weixin", uaPreview, "微信"},
+		{"Mozilla/5.0 (Linux; Android 13; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/109 Mobile Safari/537.36 MQQBrowser/6.2 TBS/046805 V1_AND_SQ_8.9.80 QQ/8.9.80.12440", uaPreview, "QQ"},
 	}
 	for _, c := range cases {
 		k, ch := classifyScanUA(c.ua)
@@ -54,6 +62,8 @@ func TestCheckRejectsLinkPreview(t *testing.T) {
 		{"curl/8.5.0", goodToken, DecisionPass},
 		{"clash-verge/v2.0.0", goodToken, DecisionPass},
 		{"TelegramBot (like TwitterBot)", "", DecisionPass},
+		// 浏览器打开订阅链接（导入页）：夸克不是链接预览
+		{"Mozilla/5.0 (iPad; CPU iPhone OS 27_2_1 like Mac OS X; zh-cn) AppleWebKit/601.1.46 (KHTML, like Gecko) Mobile/24B156 Quark/10.21.3.688 Mobile", goodToken, DecisionPass},
 	}
 	for _, c := range cases {
 		if got, _ := s.CheckPull(ctx, "198.51.100.7", c.ua, c.token); got != c.want {

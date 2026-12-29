@@ -21,7 +21,9 @@ const (
 )
 
 // previewUAs 是（UA 小写片段，平台）。更具体的在前；一个平台可有多个片段。
-// 国内：微信 / 企业微信 / 钉钉 / 飞书 / QQ / 微博 / 小红书 / 抖音 / 今日头条 / 百度 / 夸克 / UC / 支付宝 / 淘宝 / 知乎 / 哔哩哔哩 / 豆瓣 / 钉钉；
+// 只收聊天与社交软件（抓预览的爬虫、内置浏览器）和搜索爬虫；独立浏览器（夸克、UC、QQ 浏览器、百度 App）不在这里：
+// 客户在它们里打开订阅链接看的是导入页，拦了就是伪装 404（12-29 分销客户在 iPad 夸克里兑换后打不开导入页）。
+// 国内：微信 / 企业微信 / 钉钉 / 飞书 / QQ / 微博 / 小红书 / 抖音 / 今日头条 / 百度爬虫 / 支付宝 / 淘宝 / 知乎 / 哔哩哔哩 / 豆瓣；
 // 国外：Telegram / WhatsApp / Slack / Discord / Facebook / Twitter / LinkedIn / Skype / Line / Signal / Viber / Snapchat / Pinterest / Reddit / Teams / Zoom / Matrix。
 var previewUAs = []struct{ needle, name string }{
 	{"wxwork", "企业微信"},
@@ -31,10 +33,7 @@ var previewUAs = []struct{ needle, name string }{
 	{"dingtalk", "钉钉"},
 	{"lark", "飞书"},
 	{"feishu", "飞书"},
-	{"mqqbrowser", "QQ"},
-	{"qqbrowser", "QQ"},
 	{"qq/", "QQ"},
-	{"tencenttraveler", "QQ"},
 	{"weibo", "微博"},
 	{"xiaohongshu", "小红书"},
 	{"xhsspider", "小红书"},
@@ -43,9 +42,6 @@ var previewUAs = []struct{ needle, name string }{
 	{"douyin", "抖音"},
 	{"bytedance", "字节跳动"},
 	{"baiduspider", "百度"},
-	{"baiduboxapp", "百度"},
-	{"quark", "夸克"},
-	{"ucbrowser", "UC"},
 	{"alipayclient", "支付宝"},
 	{"aliapp", "支付宝"},
 	{"alipay", "支付宝"},
