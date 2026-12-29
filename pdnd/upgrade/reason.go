@@ -40,6 +40,7 @@ const (
 	DefaultStateDir    = "/var/lib/pandora-native/upgrade" // = DefaultStateParent + "/" + StateSubdir
 	DefaultWorkDir     = "/var/lib/pandora-native-upgrade" // root 0700，助手自己的工作区
 	DefaultBinPath     = "/usr/local/bin/pandora-native"
+	DefaultV6BinPath   = "/usr/local/bin/rn_server_bin"
 	DefaultPathUnit    = "/etc/systemd/system/pandora-native-upgrade.path"
 	MainUnit           = "pandora-native.service"
 )
@@ -49,6 +50,11 @@ const (
 	FileRequest = "request"
 	FileNext    = "next"
 	FileNextTmp = "next.tmp"
+	// FileV6Next / FileV6NextTmp 与对应的续传文件用于可选 V6 rn_server_bin 伴生工件。
+	FileV6Next        = "v6_next"
+	FileV6NextTmp     = "v6_next.tmp"
+	FileV6Partial     = "v6_next.part"
+	FileV6PartialMeta = "v6_next.part.json"
 	// FilePartial 与 FilePartialMeta 只在 StateDir：没下完的二进制（服务器发来的原样字节）和它属于哪个目标（partialMeta）
 	FilePartial     = "next.part"
 	FilePartialMeta = "next.part.json"
@@ -67,6 +73,9 @@ const (
 // RevertWindow 是「装回上一版」的时限：.prev 的修改时间（上一次在线升级装新版时写的）必须在这么久之内。
 // 节点进程预检与 root 助手的权威检查共用。
 const RevertWindow = 48 * time.Hour
+
+// V6SelfCheckTimeout 是暂存阶段执行新 rn_server_bin --self-check 的硬超时上限。
+const V6SelfCheckTimeout = 5 * time.Second
 
 // revertClockSkew 是 .prev 修改时间允许比现在晚的余量；再晚就当时钟或文件不可信，拒绝退回。
 const revertClockSkew = 5 * time.Minute

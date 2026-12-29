@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
 	"os/signal"
 	"strings"
@@ -16,6 +17,17 @@ import (
 	"github.com/aegispanel/nodeagent/panel"
 	"github.com/aegispanel/nodeagent/v6core"
 )
+
+// EnvV6Bin 是单机灰度启用 V6 rn_server_bin 的可选环境变量（配合 systemd EnvironmentFile=-/etc/pandora-native/v6.env）。
+// 命令行显式传入 -v6-bin 时优先级高于该环境变量；两者皆空时默认启动 Go NativeCore。
+const EnvV6Bin = "PANDORA_V6_BIN"
+
+func resolveV6Bin(cliFlag string) string {
+	if v := strings.TrimSpace(cliFlag); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv(EnvV6Bin))
+}
 
 func v6SessionFeatures() []string {
 	return []string{

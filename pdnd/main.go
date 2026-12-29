@@ -345,9 +345,10 @@ func main() {
 		return
 	}
 
+	v6Bin := resolveV6Bin(f.v6Bin)
 	if f.selfCheck {
-		if f.v6Bin != "" {
-			if err := v6SelfCheck(f.v6Bin); err != nil {
+		if v6Bin != "" {
+			if err := v6SelfCheck(v6Bin); err != nil {
 				fmt.Fprintln(os.Stderr, "v6 self-check failed:", err)
 				os.Exit(1)
 			}
@@ -383,8 +384,8 @@ func main() {
 		os.Exit(1)
 	}
 	health := openProcessHealth(filepath.Join(cfg.stateDir(), processDirName), time.Now, hostBootTime(), handoff, log)
-	if f.v6Bin != "" {
-		err = runV6(cfg, f.v6Bin, f.v6Workers, f.v6PinPtr, log)
+	if v6Bin != "" {
+		err = runV6(cfg, v6Bin, f.v6Workers, f.v6PinPtr, log)
 	} else {
 		err = run(cfg, log, health)
 	}
