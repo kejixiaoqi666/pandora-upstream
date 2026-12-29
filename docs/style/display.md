@@ -115,7 +115,7 @@
 - 相对时间要随时间走：`now` 取 `core/useNow.ts` 的 `useNow`（后台页面经 kit 转出），不在渲染里调 `Date.now()`。
 - `Time` 的悬停提示也在 DOM 里，会进外层按钮或链接的无障碍名称；整行可点的行里用函数。
 - 列表里的有效期、截止日：今年的写 MM-DD，别的年份写全年份；已过结束时间的直接写「已过期」，悬停看完整日期（`couponPeriodLabel`）。
-- 用户端的日期按用量接口回的切日时区显示（`formatDate` 的第二个参数），和用量柱同一口径（`.agents/rules/screens-customer.md`「日期显示」）。
+- 用户端的日期按站点时区显示（`useSiteTimeZone()` 给 `formatDate` 的第二个参数），和用量柱同一口径（`.agents/rules/screens-customer.md`「日期显示」）。
 
 ## 金额
 

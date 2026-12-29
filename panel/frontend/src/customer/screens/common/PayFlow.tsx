@@ -5,6 +5,7 @@ import { formatDate, formatMoney } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { Skeleton } from '../../../ui'
 import { Btn, Icon, Sheet } from '../../kit'
+import { useSiteTimeZone } from '../../queries'
 import type { PaymentMethod } from './catalog'
 import { isPlanArchivedRefund, PAID_STATUSES, useOrder, type OrderDetail } from './orders'
 import { armLaunch } from './pay-launch'
@@ -27,7 +28,7 @@ export function payReturnUrl(orderId: string, base = window.location.href): stri
 }
 
 /** 支付成功文案，按订单种类（契约用户端-03 支付条目） */
-export function paySuccessText(o: Pick<OrderDetail, 'kind' | 'paid_amount' | 'total_amount' | 'subscription_period_end'>): string {
+export function paySuccessText(o: Pick<OrderDetail, 'kind' | 'paid_amount' | 'total_amount' | 'subscription_period_end'>, timeZone?: string): string {
   switch (o.kind) {
     case 'topup':
       return `余额 +${formatMoney(o.paid_amount || o.total_amount)}`
@@ -43,7 +44,7 @@ export function paySuccessText(o: Pick<OrderDetail, 'kind' | 'paid_amount' | 'to
     case 'node':
       return '节点已开通，在 App 里更新一下就能用'
     default:
-      return o.subscription_period_end ? `已开通，有效期至 ${formatDate(o.subscription_period_end)}` : '已开通'
+      return o.subscription_period_end ? `已开通，有效期至 ${formatDate(o.subscription_period_end, timeZone)}` : '已开通'
   }
 }
 
@@ -141,12 +142,13 @@ function Done({ orderId, onClose }: { orderId: string; onClose: () => void }) {
 }
 
 function SuccessBody({ order, loading, onClose }: { order: OrderDetail | undefined; loading: boolean; onClose: () => void }) {
+  const tz = useSiteTimeZone()
   return (
     <div className={BODY}>
       <span className="grid size-14 place-items-center rounded-full bg-success-soft text-success">
         <Icon name="check" size={28} />
       </span>
-      <div className="text-heading">{loading ? <Skeleton width={160} height={16} /> : order ? paySuccessText(order) : '订单已完成'}</div>
+      <div className="text-heading">{loading ? <Skeleton width={160} height={16} /> : order ? paySuccessText(order, tz) : '订单已完成'}</div>
       <Btn
         tone="primary"
         full

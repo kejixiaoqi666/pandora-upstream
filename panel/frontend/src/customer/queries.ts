@@ -10,6 +10,8 @@ export const siteConfigSchema = z.object({
   email_verification: z.boolean(),
   /** 找回密码开没开：没配邮件服务时为 false，用户端隐藏「忘记密码」 */
   password_reset: z.boolean(),
+  /** 站点时区；面板刚换回旧版时没有，退回浏览器本地时区 */
+  timezone: z.string().optional(),
 })
 
 export const signupConfigSchema = z.object({
@@ -58,6 +60,9 @@ export function useSiteConfig(enabled = true) {
     staleTime: 5 * 60_000,
   })
 }
+
+/** 站点时区：日期（formatDate 的第二个参数）按它切日，与用量柱同一口径。没有订阅的账号（分销商、挂靠客户）也取得到；没到时为 undefined */
+export const useSiteTimeZone = () => useSiteConfig().data?.timezone
 
 export function useSignupConfig() {
   const api = useApi()

@@ -44,10 +44,11 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   topup: '余额充值',
   traffic_reset: '流量重置',
   node: '节点购买',
+  boost: '流量加油包',
 }
 
-/** 续费、变更、叠加单在「买了什么」前标出类型，不然和新购长得一样 */
-const KIND_PREFIXED: ReadonlySet<string> = new Set(['renewal', 'upgrade', 'stack', 'node'])
+/** 续费、变更、叠加、加油包单在「买了什么」前标出类型，不然和新购长得一样 */
+const KIND_PREFIXED: ReadonlySet<string> = new Set(['renewal', 'upgrade', 'stack', 'node', 'boost'])
 
 /** 订单种类的中文名（后台订单列表的「类型」列）；没写到的种类退回空串 */
 export function orderKindLabel(kind: string): string {

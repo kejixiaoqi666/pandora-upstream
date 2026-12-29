@@ -53,6 +53,7 @@ import {
   planChoiceGroups,
   priceChoices,
 } from './manual-order'
+import { ORDER_KIND_FILTERS } from './logic'
 import { orderCycle, orderKindLabel, STALE_ORDER_SECONDS } from './order-view'
 import {
   adjustmentSchema,
@@ -548,6 +549,8 @@ describe('订单列表的类型筛选与排序', () => {
     expect(orderCycle({ interval: 'one_time', interval_count: 1 })).toBe('一次性')
     expect(orderCycle({ interval: '', interval_count: 0 })).toBe('')
     expect(orderKindLabel('upgrade')).toBe('变更套餐')
+    // 筛选里能选的类型，列表和详情都得有同样的中文名
+    for (const [kind, label] of ORDER_KIND_FILTERS) if (kind !== 'all') expect(orderKindLabel(kind)).toBe(label)
   })
 })
 

@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import { formatDate } from '../../../core/format'
 import { EmptyValue, HoldButton, Input, Tag, Time, Truncate, useToast } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
+import { useSiteTimeZone } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import { copyText } from '../../../core/clipboard'
 import { Fold } from './Fold'
@@ -82,6 +83,7 @@ export function DetailSheet({ item, active, onClose, ops }: { item: ResellerItem
 /** 列表里已经有的：状态、还剩多久、流量。不等详情接口 */
 function Head({ item }: { item: ResellerItem }) {
   const paused = pausedTag(item)
+  const tz = useSiteTimeZone()
   return (
     <div className="flex flex-col gap-2 text-label">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -90,7 +92,7 @@ function Head({ item }: { item: ResellerItem }) {
           {paused && <Tag tone="warn">{paused}</Tag>}
         </span>
         {item.state !== 'ended' && <b className={cn('font-semibold', TONE_CLASS[remainTone(item)])}>{remainText(item)}</b>}
-        {item.period_end && <span className="text-muted-foreground tabular-nums">{formatDate(item.period_end)} 到期</span>}
+        {item.period_end && <span className="text-muted-foreground tabular-nums">{formatDate(item.period_end, tz)} 到期</span>}
       </div>
       <div className="flex justify-between gap-3 text-muted-foreground">
         <span className="min-w-0 wrap-anywhere">{item.plan_name}</span>
@@ -118,6 +120,7 @@ const BOX = 'divide-y divide-border rounded-2xl border border-border'
 
 function Body({ item, d, active }: { item: ResellerItem; d: ResellerDetail; active: boolean }) {
   const toast = useToast()
+  const tz = useSiteTimeZone()
   const [shown, setShown] = useState(false)
   const { usage: u, account } = d
   const pulls = u.days.reduce((n, x) => n + x.count, 0)
@@ -167,7 +170,7 @@ function Body({ item, d, active }: { item: ResellerItem; d: ResellerDetail; acti
         <Fact name="近 7 天来源" warn={d.sources_7d > SOURCES_WARN}>
           {d.sources_7d} 个
         </Fact>
-        <Fact name="第一次用">{u.first_use ? formatDate(u.first_use) : '还没用过'}</Fact>
+        <Fact name="第一次用">{u.first_use ? formatDate(u.first_use, tz) : '还没用过'}</Fact>
         {/* 一周以前写到年份和分钟，四列时一格放不下，让它在日期和时刻之间折行 */}
         <Fact name="最近登录">{account?.last_login_at ? <Time at={account.last_login_at} className="[&_time]:whitespace-normal!" /> : '还没登录过'}</Fact>
       </dl>

@@ -203,7 +203,7 @@ export function authLabel(ctx: AuditEvent['auth_context']): { label: string; str
 
 export const OUTCOME_LABEL: Record<Outcome, string> = { success: '成功', failure: '失败', denied: '拒绝', partial: '部分成功' }
 
-export const OUTCOME_TONE: Record<Outcome, TagTone> = { success: 'neutral', failure: 'danger', denied: 'warn', partial: 'neutral' }
+export const OUTCOME_TONE: Record<Outcome, TagTone> = { success: 'ok', failure: 'danger', denied: 'warn', partial: 'info' }
 
 /** 术语的一句话解释：表头与标签悬停（title）用，口径照 Go（identity/service/trace_merge.go、ops_access.go 的 clusterRisk） */
 export const TERM_HINT = {

@@ -216,6 +216,7 @@ func TestSiteConfig(t *testing.T) {
 			EmailVerification: true,
 		},
 		mailOK: true,
+		site:   service.Site{Timezone: "Asia/Tokyo"},
 	}
 	h := New(&fakeReseller{fakeSettings: *fake, v: service.ResellerSettings{Enabled: true}})
 	e := gin.New()
@@ -230,7 +231,7 @@ func TestSiteConfig(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
 		t.Fatal(err)
 	}
-	if len(m) != 4 || m["reseller_enabled"] != true {
+	if len(m) != 5 || m["reseller_enabled"] != true || m["timezone"] != "Asia/Tokyo" {
 		t.Fatalf("keys %d: %v", len(m), m)
 	}
 	if m["registration_mode"] != service.RegistrationOpen {

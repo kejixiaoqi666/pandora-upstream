@@ -107,7 +107,7 @@ const hookSchema = z.object({
   /** 近 7 天 */
   failed_count: z.number().int(),
   sent_count_7d: z.number().int(),
-  /** 数据库会话时区的 YYYY-MM-DD HH:MM，从没送达过时没有 */
+  /** RFC 3339，从没送达过时没有 */
   last_sent_at: z.string().optional(),
 })
 export type Hook = z.output<typeof hookSchema>
@@ -127,7 +127,7 @@ const deliverySchema = z.object({
   /** 0 = 没有响应 */
   response_code: z.number().int(),
   error_message: z.string(),
-  /** 数据库会话时区的 YYYY-MM-DD HH:MM:SS（非 RFC3339） */
+  /** RFC 3339 */
   created_at: z.string(),
   /** '' = 未送达 */
   sent_at: z.string(),

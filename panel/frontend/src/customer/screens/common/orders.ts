@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
-import { formatDateTime, formatMoney } from '../../../core/format'
+import { formatDate, formatDateTime, formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { ordersPageSchema, orderRowSchema, PENDING_ORDERS_KEY, type OrderRow } from '../../queries'
 import { endsIntent } from './intent'
@@ -304,8 +304,8 @@ function cancelText(reason: string | undefined): string {
 }
 
 /** 展开区第一行「结果」（样稿 .rc-res：「已续上，有效期至 2026-11-13」） */
-export function orderResult(o: Pick<OrderDetail, 'status' | 'kind' | 'cancel_reason' | 'subscription_period_end' | 'expires_at' | 'surcharge_kept'>): string {
-  const until = o.subscription_period_end ? `，有效期至 ${formatDateTime(o.subscription_period_end).slice(0, 10)}` : ''
+export function orderResult(o: Pick<OrderDetail, 'status' | 'kind' | 'cancel_reason' | 'subscription_period_end' | 'expires_at' | 'surcharge_kept'>, timeZone?: string): string {
+  const until = o.subscription_period_end ? `，有效期至 ${formatDate(o.subscription_period_end, timeZone)}` : ''
   switch (o.status) {
     case 'fulfilled':
     case 'paid':
@@ -363,7 +363,7 @@ export interface Receipt {
  *   不写「原价」，改写「订单金额」= total_amount，优惠只作说明（已含在订单金额里），再列余额与实付（审计 #7）。
  * - 已取消 / 超时的单，冻结的余额已退回，写「用了余额（已退回）」；待支付的单底下写「还要付」。
  */
-export function orderReceipt(o: OrderDetail): Receipt {
+export function orderReceipt(o: OrderDetail, timeZone?: string): Receipt {
   const money = (m: number) => formatMoney(m)
   const paid = PAID_STATUSES.has(o.status)
   const pending = o.status === 'pending_payment'
@@ -385,7 +385,7 @@ export function orderReceipt(o: OrderDetail): Receipt {
     lines.push({ k: '还要付', v: money(o.payable_amount), total: true })
   }
   return {
-    result: { text: orderResult(o), ok: paid },
+    result: { text: orderResult(o, timeZone), ok: paid },
     lines,
     payments: o.payments.map((p) => ({
       name: payMethodName([p]),

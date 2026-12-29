@@ -143,6 +143,8 @@ describe('订单页', () => {
     expect(orderResult(detail())).toBe('已开通，有效期至 2026-11-05')
     expect(orderResult(detail({ kind: 'renewal' }))).toBe('已续上，有效期至 2026-11-05')
     expect(orderResult(detail({ kind: 'topup' }))).toBe('余额已到账')
+    expect(orderResult(detail({ subscription_period_end: '2026-12-31T16:30:00Z' }), 'Asia/Shanghai')).toBe('已开通，有效期至 2027-01-01')
+    expect(orderResult(detail({ subscription_period_end: '2026-12-31T16:30:00Z' }), 'America/New_York')).toBe('已开通，有效期至 2026-12-31')
     expect(orderResult(detail({ kind: 'stack' }))).toBe('已叠加，总流量加上了')
     expect(orderResult(detail({ status: 'expired' }))).toBe('超时未支付，已自动取消')
     expect(orderResult(detail({ status: 'cancelled', cancel_reason: 'user_cancelled' }))).toBe('已由您取消')

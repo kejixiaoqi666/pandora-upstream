@@ -46,7 +46,7 @@ describe('mock api · customer signup & mail-link', () => {
 
   it('site-config defaults match Go (open, no verification)', async () => {
     const site = await (await fetch(`${base}/v1/site-config`)).json()
-    expect(site).toEqual({ registration_mode: 'open', email_verification: false, password_reset: true, reseller_enabled: true })
+    expect(site).toEqual({ registration_mode: 'open', email_verification: false, password_reset: true, reseller_enabled: true, timezone: 'Asia/Shanghai' })
   })
 
   it('open registration without verification: start then complete with empty code', async () => {
@@ -181,7 +181,7 @@ describe('mock api · customer signup & mail-link', () => {
     expect((await setSignup({ nope: true })).status).toBe(422)
     expect((await setSignup({ mail_paused: 'yes' })).status).toBe(422)
     const site = await (await fetch(`${base}/v1/site-config`)).json()
-    expect(site).toEqual({ registration_mode: 'open', email_verification: false, password_reset: true, reseller_enabled: true })
+    expect(site).toEqual({ registration_mode: 'open', email_verification: false, password_reset: true, reseller_enabled: true, timezone: 'Asia/Shanghai' })
   })
 
   it('mail-link start, login, and one-time token', async () => {

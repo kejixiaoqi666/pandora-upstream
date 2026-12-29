@@ -384,11 +384,11 @@ export function durationLabel(ms: number | null): string {
   return ms >= 1000 ? `${trimDecimals(ms / 1000, 1)} s` : `${ms} ms`
 }
 
-/** 投递记录一行（表头：时间 / 事件 / 响应 / 耗时 / 次数）：状态码 0 显示「—」，排队中显示「排队」；次数 0 显示「—」 */
+/** 投递记录一行（表头：时间 / 事件 / 响应 / 耗时 / 次数）：at 是送达时刻，没送达用创建时刻，页面用 Time 显示；状态码 0 显示「—」，排队中显示「排队」；次数 0 显示「—」 */
 export function deliveryRow(d: Delivery): { at: string; event: string; code: string; tone: Tone; duration: string; attempts: string } {
   const tone: Tone = d.status === 'queued' ? 'muted' : d.response_code >= 200 && d.response_code < 300 ? 'ok' : 'warn'
   return {
-    at: (d.sent_at || d.created_at).slice(5, 16),
+    at: d.sent_at || d.created_at,
     event: d.event,
     code: d.status === 'queued' && d.response_code === 0 ? '排队' : d.response_code === 0 ? EMPTY_VALUE : String(d.response_code),
     tone,

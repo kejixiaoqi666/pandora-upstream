@@ -191,9 +191,9 @@ describe('hooks', () => {
   })
 
   it('formats delivery rows and accepts null lists', () => {
-    const base = { event: 'order.paid', status: 'sent' as const, attempts: 1, response_code: 200, error_message: '', created_at: '2026-09-24 21:40:18', sent_at: '2026-09-24 21:40:19', duration_ms: 84 }
-    expect(deliveryRow(base)).toEqual({ at: '09-24 21:40', event: 'order.paid', code: '200', tone: 'ok', duration: '84 ms', attempts: '1' })
-    expect(deliveryRow({ ...base, status: 'failed', response_code: 0, attempts: 3, sent_at: '', duration_ms: null })).toEqual({ at: '09-24 21:40', event: 'order.paid', code: '—', tone: 'warn', duration: '—', attempts: '3' })
+    const base = { event: 'order.paid', status: 'sent' as const, attempts: 1, response_code: 200, error_message: '', created_at: '2026-09-24T13:40:18Z', sent_at: '2026-09-24T13:40:19Z', duration_ms: 84 }
+    expect(deliveryRow(base)).toEqual({ at: '2026-09-24T13:40:19Z', event: 'order.paid', code: '200', tone: 'ok', duration: '84 ms', attempts: '1' })
+    expect(deliveryRow({ ...base, status: 'failed', response_code: 0, attempts: 3, sent_at: '', duration_ms: null })).toEqual({ at: '2026-09-24T13:40:18Z', event: 'order.paid', code: '—', tone: 'warn', duration: '—', attempts: '3' })
     expect(deliveryRow({ ...base, status: 'queued', response_code: 0, attempts: 0 })).toMatchObject({ code: '排队', tone: 'muted', attempts: '—' })
     expect(deliveriesResponse.parse({ deliveries: null }).deliveries).toBeNull()
     expect(hooksResponse.parse({ hooks: [hook], events: [{ name: 'order.paid', desc: '订单支付成功' }] }).hooks).toHaveLength(1)

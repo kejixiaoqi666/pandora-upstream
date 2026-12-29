@@ -4,6 +4,7 @@ import { formatDate } from '../../../core/format'
 import { useToast } from '../../../ui'
 import { useApi } from '../../../shell/runtime'
 import { Btn, Eyebrow, Hero, Meta } from '../../kit'
+import { useSiteTimeZone } from '../../queries'
 import { gb } from '../common/catalog'
 import { copyText } from '../../../core/clipboard'
 import css from './Subs.module.css'
@@ -39,7 +40,8 @@ const STATE: Record<Linked['state'], string> = { pending: '待激活', live: '�
 
 export function LinkedCard({ sub }: { sub: Linked }) {
   const toast = useToast()
-  const end = sub.state === 'pending' ? '第一次使用后开始计算' : sub.period_end ? `到 ${formatDate(sub.period_end)}` : '永久有效'
+  const tz = useSiteTimeZone()
+  const end = sub.state === 'pending' ? '第一次使用后开始计算' : sub.period_end ? `到 ${formatDate(sub.period_end, tz)}` : '永久有效'
   const traffic = sub.traffic_limit === null ? `已用 ${gb(sub.traffic_used)} · 不限流量` : `已用 ${gb(sub.traffic_used)} / ${gb(sub.traffic_limit)}`
   async function copy() {
     if (await copyText(sub.link)) toast('链接已复制')

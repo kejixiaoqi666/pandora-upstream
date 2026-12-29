@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { RowMenu } from '../../../components/ui/row-menu'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Empty, QueryView, Switch, Tag, Truncate, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, Empty, QueryView, Switch, Tag, Time, Truncate, useToast } from '../../../ui'
 import { EmptyArt, PageActions, Row, RowList } from '../../kit'
 import { useSaveHook, useTestHook } from './hook-actions'
 import { CreateHookModal, HookModal, SecretModal } from './HookDialogs'
@@ -163,7 +163,7 @@ function Deliveries({ code }: { code: string }) {
               const r = deliveryRow(d)
               return (
                 <tr key={`${d.created_at}-${i}`} title={d.error_message || undefined}>
-                  <td className={`${css.at} ${css.dim}`}>{r.at}</td>
+                  <td className={`${css.at} ${css.dim}`}><Time at={r.at} variant="absolute" /></td>
                   <td className={css.eventMono}>{r.event}</td>
                   <td className={`${css.num} ${css.code} ${TONE_CLASS[r.tone] ?? ''}`}>{r.code}</td>
                   <td className={`${css.at} ${css.num} ${css.dim}`}>{r.duration}</td>

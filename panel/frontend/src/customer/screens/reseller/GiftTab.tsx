@@ -8,7 +8,7 @@ import { formatDate, formatMoney } from '../../../core/format'
 import { navigate, useHashLocation } from '../../../core/router'
 import { Checkbox, Empty, FilterTabs, IconClose, Menu, Tag } from '../../../ui'
 import { Btn, Icon, Num } from '../../kit'
-import type { ResellerMe } from '../../queries'
+import { useSiteTimeZone, type ResellerMe } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import { Fold } from './Fold'
 import { GIFT_STATUS_TEXT, GIFT_STATUS_TONE, giftMask, giftPickable, giftStatusText, giftTailQuery, giftWhen, isFullGiftCode } from './gift-logic'
@@ -35,6 +35,7 @@ export function GiftTab({ me, onOpen, onManage, fresh, onFreshDone }: { me: Rese
   const tail = full && !lookup.isError ? '' : giftTailQuery(q)
   const cards = useGiftCards({ status, tail }, true)
   const batches = useGiftBatches(true)
+  const tz = useSiteTimeZone()
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [revealing, setRevealing] = useState<GiftCard[] | null>(null)
   const [voiding, setVoiding] = useState<GiftCard[] | null>(null)
@@ -206,7 +207,7 @@ export function GiftTab({ me, onOpen, onManage, fresh, onFreshDone }: { me: Rese
                     {!b.pay_on_redeem && ` · 旧卡开卡扣款 ${formatMoney(b.total)}`}
                   </span>
                   <span className="tabular-nums">
-                    {formatDate(b.created_at)} · {b.pay_on_redeem ? '当时参考价' : '单价'} {formatMoney(b.unit_price)}
+                    {formatDate(b.created_at, tz)} · {b.pay_on_redeem ? '当时参考价' : '单价'} {formatMoney(b.unit_price)}
                   </span>
                   <span className="w-full">
                     {(['stock', 'revealed', 'redeemed', 'voided'] as const)
@@ -261,6 +262,7 @@ function GiftRow({ card: c, name, active, picked, onPick, onReveal, onVoid, onMa
   onManage: (id: string) => void
 }) {
   const can = giftPickable(c.status)
+  const tz = useSiteTimeZone()
   return (
     <li className={cn('flex min-h-16 items-center gap-3 py-2 pr-1 pl-3 transition-colors duration-150 first:rounded-t-2xl last:rounded-b-2xl sm:pl-4', picked && 'bg-brand-soft')}>
       <Checkbox aria-label={`选择 ${name}`} checked={picked} disabled={!can} onChange={onPick} />
@@ -271,7 +273,7 @@ function GiftRow({ card: c, name, active, picked, onPick, onReveal, onVoid, onMa
         </span>
         <span className="block text-muted-foreground">
           {c.plan_name}
-          {!(c.pay_on_redeem && c.status !== 'redeemed') && ` · 已扣 ${formatMoney(c.unit_price)}`} · {giftWhen(c, (iso) => formatDate(iso))}
+          {!(c.pay_on_redeem && c.status !== 'redeemed') && ` · 已扣 ${formatMoney(c.unit_price)}`} · {giftWhen(c, (iso) => formatDate(iso, tz))}
         </span>
       </div>
       {c.status === 'redeemed' && c.subscription_id && (

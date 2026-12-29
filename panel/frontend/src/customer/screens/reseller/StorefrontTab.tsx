@@ -8,7 +8,7 @@ import { isApiError } from '../../../core/api-error'
 import { formatMoney } from '../../../core/format'
 import { Empty, Input, Switch, Tag, useToast } from '../../../ui'
 import { Btn, Icon } from '../../kit'
-import type { ResellerMe } from '../../queries'
+import { useSiteTimeZone, type ResellerMe } from '../../queries'
 import { money, periodLabel } from '../../shop/logic'
 import { LoadError } from '../common/Blocks'
 import { formatDate } from '../../../core/format'
@@ -175,6 +175,7 @@ function ShopUrl({ url }: { url: string }) {
 
 function RecentOrders() {
   const orders = useStorefrontOrders()
+  const tz = useSiteTimeZone()
   return (
     <section className={cn(CARD, 'mt-2')} aria-label="最近的分站订单">
       <h2 className="border-b border-border px-4 py-3 text-heading font-semibold sm:px-6">最近的分站订单</h2>
@@ -199,7 +200,7 @@ function RecentOrders() {
                   <Tag tone={ORDER_STATUS[o.status].tone}>{ORDER_STATUS[o.status].text}</Tag>
                 </span>
                 <span className="block text-label text-muted-foreground tabular-nums">
-                  {formatDate(o.created_at)} · <span className="font-mono">{o.order_no}</span>
+                  {formatDate(o.created_at, tz)} · <span className="font-mono">{o.order_no}</span>
                 </span>
               </div>
               <span className="text-right tabular-nums">

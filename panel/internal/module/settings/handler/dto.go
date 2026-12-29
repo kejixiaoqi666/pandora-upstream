@@ -14,6 +14,8 @@ type siteConfigResponse struct {
 	EmailVerification bool   `json:"email_verification"`
 	PasswordReset     bool   `json:"password_reset"`
 	ResellerEnabled   bool   `json:"reseller_enabled"`
+	// Timezone 是站点时区：用户端的日期按它切日
+	Timezone string `json:"timezone"`
 }
 
 func (h *Handler) siteConfig(c *gin.Context) {
@@ -38,11 +40,17 @@ func (h *Handler) siteConfig(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	site, err := h.svc.Site(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	httpx.OK(c, siteConfigResponse{
 		RegistrationMode:  p.Mode,
 		EmailVerification: p.EmailVerification,
 		PasswordReset:     ok && emailOn,
 		ResellerEnabled:   reseller.Enabled,
+		Timezone:          site.Timezone,
 	})
 }
 

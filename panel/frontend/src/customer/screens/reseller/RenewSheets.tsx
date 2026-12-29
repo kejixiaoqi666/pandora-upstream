@@ -6,6 +6,7 @@ import { useDebounced } from '../../../core/useDebounced'
 import { href } from '../../../core/router'
 import { Money, Reveal, Skeleton, TextArea, useToast } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
+import { useSiteTimeZone } from '../../queries'
 import { endsIntent, useIntentKey } from '../common/intent'
 import { useRenew, useRenewQuote, type RenewBody } from './queries'
 import { parseLinks, renewUntil } from './logic'
@@ -54,7 +55,8 @@ function errorText(e: Error, fallback: string): string {
 }
 
 function Quote({ q, short }: { q: RenewQuote; short: number }) {
-  const until = renewUntil(q, formatDate)
+  const tz = useSiteTimeZone()
+  const until = renewUntil(q, (iso) => formatDate(iso, tz))
   return (
     <dl data-slot="renew-quote" className="grid animate-enter gap-3 rounded-2xl bg-muted p-4 text-body text-foreground">
       <div className="flex items-baseline justify-between gap-4">

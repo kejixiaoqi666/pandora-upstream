@@ -42,7 +42,6 @@ func (s *Service) List(ctx context.Context) ([]Hook, error) {
 	for _, st := range stats {
 		statByID[st.HookID] = st
 	}
-	loc := displayLoc
 	out := make([]Hook, 0, len(hooks))
 	for _, h := range hooks {
 		var events []string
@@ -56,7 +55,7 @@ func (s *Service) List(ctx context.Context) ([]Hook, error) {
 		st := statByID[h.ID]
 		lastSent := ""
 		if st.LastSentAt != nil {
-			lastSent = st.LastSentAt.In(loc).Format("2006-01-02 15:04")
+			lastSent = st.LastSentAt.UTC().Format(time.RFC3339)
 		}
 		out = append(out, Hook{
 			ID:          h.ID,
@@ -308,7 +307,6 @@ func (s *Service) Deliveries(ctx context.Context, code string, limit int) ([]Del
 	if err != nil {
 		return nil, err
 	}
-	loc := displayLoc
 	out := make([]Delivery, 0, len(rows))
 	for _, d := range rows {
 		rc := 0
@@ -317,7 +315,7 @@ func (s *Service) Deliveries(ctx context.Context, code string, limit int) ([]Del
 		}
 		sentAt := ""
 		if d.SentAt != nil {
-			sentAt = d.SentAt.In(loc).Format("2006-01-02 15:04:05")
+			sentAt = d.SentAt.UTC().Format(time.RFC3339)
 		}
 		out = append(out, Delivery{
 			Event:        d.Event,
@@ -325,7 +323,7 @@ func (s *Service) Deliveries(ctx context.Context, code string, limit int) ([]Del
 			Attempts:     d.Attempts,
 			ResponseCode: rc,
 			ErrorMessage: d.ErrorMessage,
-			CreatedAt:    d.CreatedAt.In(loc).Format("2006-01-02 15:04:05"),
+			CreatedAt:    d.CreatedAt.UTC().Format(time.RFC3339),
 			SentAt:       sentAt,
 			DurationMS:   d.LastDurationMS,
 		})

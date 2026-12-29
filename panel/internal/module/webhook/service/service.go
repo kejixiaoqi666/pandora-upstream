@@ -185,7 +185,7 @@ type Hook struct {
 	QueuedCount int
 	FailedCount int    // 近 7 天
 	SentCount7d int    // 近 7 天
-	LastSentAt  string // 北京时间 2006-01-02 15:04
+	LastSentAt  string // RFC 3339（UTC），没送达过为空串
 }
 
 // SaveHookInput 是新建或修改钩子的输入（按 code upsert）。Secret 为空表示不修改（新建时由面板生成）。
@@ -201,7 +201,7 @@ type SaveHookInput struct {
 	MaxAttempts int // 0 取缺省 5
 }
 
-// Delivery 是后台投递记录的一行；时刻是北京时间的 2006-01-02 15:04:05，SentAt 为空串表示未送达；
+// Delivery 是后台投递记录的一行；时刻是 RFC 3339（UTC），SentAt 为空串表示未送达；
 // ResponseCode 0 表示没有响应；DurationMS 为 nil 表示请求没发出去。
 type Delivery struct {
 	Event        string
@@ -222,14 +222,3 @@ type TestResult struct {
 
 // secretAAD 绑定钩子 code，封存密钥的 AAD。
 func secretAAD(code string) []byte { return []byte("plugin_hook:" + code) }
-
-// displayLoc 是后台显示投递时刻用的时区：固定北京时间（产品定，不随站点时区）。
-// 主二进制内嵌了 time/tzdata；万一仍取不到，退回固定的 UTC+8。
-var displayLoc = beijing()
-
-func beijing() *time.Location {
-	if loc, err := time.LoadLocation("Asia/Shanghai"); err == nil {
-		return loc
-	}
-	return time.FixedZone("CST", 8*60*60)
-}

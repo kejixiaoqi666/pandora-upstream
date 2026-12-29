@@ -6,6 +6,7 @@ import { formatDate } from '../../../core/format'
 import { Skeleton, useToast } from '../../../ui'
 import { useApi } from '../../../shell/runtime'
 import { Btn, Sheet } from '../../kit'
+import { useSiteTimeZone } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import { copyText } from '../../../core/clipboard'
 import { Fold } from './Fold'
@@ -66,6 +67,7 @@ export function ExportPanel({ source }: { source: ExportSource | BatchSource }) 
   const toast = useToast()
   const [content, setContent] = useState<TxtContent>('both')
   const [sep, setSep] = useState('----')
+  const tz = useSiteTimeZone()
   const items = useQuery({
     queryKey: ['customer', 'reseller', 'export', source],
     queryFn: () => load(api, source),
@@ -87,7 +89,7 @@ export function ExportPanel({ source }: { source: ExportSource | BatchSource }) 
   }
 
   function saveTable() {
-    saveFile(toCsv(csvRows(list, (iso) => formatDate(iso))), exportName(new Date(), '明细.csv'))
+    saveFile(toCsv(csvRows(list, (iso) => formatDate(iso, tz))), exportName(new Date(), '明细.csv'))
   }
 
   return (

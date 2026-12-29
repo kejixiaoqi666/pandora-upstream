@@ -427,6 +427,10 @@ describe('支付', () => {
     const base = { paid_amount: 0, total_amount: 5000 }
     expect(paySuccessText({ ...base, kind: 'upgrade' })).toBe('已换好，链接不变')
     expect(paySuccessText({ ...base, kind: 'topup' })).toBe('余额 +¥50.00')
+    // 到期日按站点时区：同一时刻在上海已是次日
+    const renewal = { ...base, kind: 'renewal' as const, subscription_period_end: '2026-12-31T16:30:00Z' }
+    expect(paySuccessText(renewal, 'Asia/Shanghai')).toBe('已开通，有效期至 2027-01-01')
+    expect(paySuccessText(renewal, 'America/New_York')).toBe('已开通，有效期至 2026-12-31')
   })
 })
 

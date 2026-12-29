@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { moneyInput } from '../../../core/format'
+import { formatMoney } from '../../../core/format'
 import { EmptyValue } from '../../../ui'
 import { Num } from '../../kit'
 import { discountText } from './logic'
@@ -16,6 +16,11 @@ export function Overview({ balance, discountBp, dailyLimit, left, actions }: {
   left: number | null
   actions: ReactNode
 }) {
+  // 符号单独做小字；欠款时负号在「¥」前面，同 formatMoney
+  const text = formatMoney(balance)
+  const cut = text.indexOf('¥') + 1
+  const sign = text.slice(0, cut)
+  const amount = text.slice(cut)
   return (
     <section data-slot="reseller-overview" aria-label="分销总览" className="rounded-3xl border border-border bg-card p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
@@ -27,8 +32,8 @@ export function Overview({ balance, discountBp, dailyLimit, left, actions }: {
             </a>
           </div>
           <div className="mt-2 flex items-baseline gap-1">
-            <span className="text-title">¥</span>
-            <span className="num text-figure-lg">{moneyInput(balance)}</span>
+            <span className="text-title">{sign}</span>
+            <span className="num text-figure-lg">{amount}</span>
           </div>
         </div>
         <div className="flex w-full gap-2 max-sm:*:flex-1 max-sm:*:px-2! sm:w-auto">{actions}</div>

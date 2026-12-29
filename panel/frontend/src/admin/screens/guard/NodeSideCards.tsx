@@ -1,5 +1,5 @@
 import { formatCount } from '../../../core/format'
-import { Bytes, Card, EmptyValue, Table, Tag, Time } from '../../../ui'
+import { Bytes, Card, EmptyValue, Region, Table, Tag, Time } from '../../../ui'
 import { KvList, KvRow } from '../../kit'
 import type { AccountProfile, IPProfile } from './behavior-schemas'
 import { BAND_NAME } from './behavior-logic'
@@ -97,11 +97,11 @@ export function LoginSourcesCard({ logins }: { logins: AccountProfile['logins'] 
         rowKey={(l) => `${l.asn}-${l.country}`}
         columns={[
           { key: 'asn', header: '运营商号', width: '110px', render: (l) => <span className={css.mono}>{l.asn > 0 ? `AS${l.asn}` : <EmptyValue />}</span> },
-          { key: 'country', header: '国家', width: '80px', render: (l) => l.country || <EmptyValue /> },
+          { key: 'country', header: '国家', width: '130px', render: (l) => <Region code={l.country} /> },
           { key: 'kind', header: '网络', hideOnMobile: true, render: (l) => kindLabel(l.kind) },
           { key: 'registered', header: '', width: '70px', render: (l) => (l.registered ? <Tag>注册</Tag> : null) },
           { key: 'hits', header: '次数', width: '70px', render: (l) => formatCount(l.hits) },
-          { key: 'last', header: '最近', width: '150px', render: (l) => <Time at={l.last_at} /> },
+          { key: 'last', header: '最近', width: '110px', render: (l) => <Time at={l.last_at} /> },
         ]}
       />
     </Card>

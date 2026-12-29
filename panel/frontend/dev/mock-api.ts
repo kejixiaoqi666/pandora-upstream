@@ -397,7 +397,7 @@ export function mockApi(app: MockApp): Plugin {
     // 同 Go settings/handler 的 siteConfig：演示环境当作已配好发信，password_reset 只看 notify.email 有没有停用
     if (app === 'customer' && route === 'GET /v1/site-config') {
       const cfg = customerSignup()
-      return send(res, 200, { registration_mode: effectiveRegistrationMode(), email_verification: cfg.email_verification, password_reset: !cfg.mail_paused, reseller_enabled: resellerEnabled })
+      return send(res, 200, { registration_mode: effectiveRegistrationMode(), email_verification: cfg.email_verification, password_reset: !cfg.mail_paused, reseller_enabled: resellerEnabled, timezone: 'Asia/Shanghai' })
     }
     // 演示环境不连第三方人机验证；mail_link_login 同 Go：设置开了且 notify.email 没停用
     if (app === 'customer' && route === 'GET /v1/signup-config') {

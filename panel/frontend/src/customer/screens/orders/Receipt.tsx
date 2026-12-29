@@ -4,6 +4,7 @@ import { copyText } from '../../../core/clipboard'
 import { href } from '../../../core/router'
 import { Skeleton, useToast } from '../../../ui'
 import { Num } from '../../kit'
+import { useSiteTimeZone } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import type { QueryOutcome } from '../common/order-query'
 import { orderReceipt, useOrder, type ReceiptLine } from '../common/orders'
@@ -74,6 +75,7 @@ export function ReceiptView({
 }
 
 export function Receipt({ id }: { id: string }) {
+  const tz = useSiteTimeZone()
   const detail = useOrder(id)
   const [outcome, setOutcome] = useState<QueryOutcome>()
 
@@ -92,7 +94,7 @@ export function Receipt({ id }: { id: string }) {
     )
   }
 
-  const r = orderReceipt(detail.data)
+  const r = orderReceipt(detail.data, tz)
   const refresh = detail.data.status === 'pending_payment' && detail.data.has_payment_intent
   return (
     <ReceiptView

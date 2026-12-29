@@ -4,7 +4,7 @@ import { navigate, useHashLocation } from '../../../core/router'
 import { formatDate } from '../../../core/format'
 import { Empty, Input, Tabs, Tag, TextArea, useToast } from '../../../ui'
 import { Btn, Meta, Rows, Row } from '../../kit'
-import { useResellerMe, type ResellerMe } from '../../queries'
+import { useResellerMe, useSiteTimeZone, type ResellerMe } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import { useApply, useResellerStats } from './queries'
 import { ExportSheet, type ExportSource } from './Export'
@@ -73,6 +73,7 @@ function Apply({ me }: { me: ResellerMe }) {
   const [volume, setVolume] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const app = me.application
+  const tz = useSiteTimeZone()
 
   if (app?.status === 'pending') {
     return (
@@ -80,7 +81,7 @@ function Apply({ me }: { me: ResellerMe }) {
         <Tag tone="neutral">审核中</Tag>
         <h2 className={css.h}>申请已提交</h2>
         <Meta>
-          提交于 <b>{formatDate(app.created_at)}</b>
+          提交于 <b>{formatDate(app.created_at, tz)}</b>
         </Meta>
       </section>
     )
