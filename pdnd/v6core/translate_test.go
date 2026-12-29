@@ -224,11 +224,19 @@ func containsArg(args []string, want string) bool {
 }
 
 func TestPartitionUsers(t *testing.T) {
-	p := PartitionUsers([]core.User{{ID: 2, UUID: "ok", SpeedLimit: 1, ConnLimit: 2}, {ID: 1, UUID: "good"}, {ID: 3, UUID: "bad\n"}})
-	if len(p.Accepted) != 1 || p.Accepted[0].ID != 1 || len(p.Rejected) != 2 {
+	p := PartitionUsers([]core.User{
+		{ID: 2, UUID: "ok", SpeedLimit: 100, ConnLimit: 2},
+		{ID: 1, UUID: "good"},
+		{ID: 3, UUID: "bad\n"},
+		{ID: 4, UUID: "neg", SpeedLimit: -1, ConnLimit: -2},
+	})
+	if len(p.Accepted) != 2 || p.Accepted[0].ID != 1 || p.Accepted[1].ID != 2 || len(p.Rejected) != 2 {
 		t.Fatalf("partition %#v", p)
 	}
-	if !strings.Contains(p.Rejected[0].Reason, "speed_limit_kbps=1") || !strings.Contains(p.Rejected[0].Reason, "conn_limit=2") {
+	if p.Rejected[0].UID != 3 || p.Rejected[1].UID != 4 {
+		t.Fatalf("rejected %#v", p.Rejected)
+	}
+	if !strings.Contains(p.Rejected[1].Reason, "speed_limit_negative") || !strings.Contains(p.Rejected[1].Reason, "conn_limit_negative") {
 		t.Fatalf("reason %#v", p.Rejected)
 	}
 }
@@ -236,31 +244,55 @@ func TestPartitionUsers(t *testing.T) {
 func TestPartitionUsersRejectsInvalidIDAndDeviceLimit(t *testing.T) {
 	users := []core.User{{ID: 0, UUID: "zero"}}
 	wantRejected := 1
-	// 仅在 64 位平台上 DeviceLimit(int) 可能超过 uint32 上限。
+	// 仅在 64 位平台上 int 字段可能超过 uint32 上限。
 	if ^uint(0) > uint(^uint32(0)) {
 		huge := uint64(^uint32(0)) + 1
-		users = append(users, core.User{ID: 2, UUID: "huge", DeviceLimit: int(huge)})
-		wantRejected = 2
+		users = append(users,
+			core.User{ID: 2, UUID: "huge-dev", DeviceLimit: int(huge)},
+			core.User{ID: 3, UUID: "huge-speed", SpeedLimit: int(huge)},
+			core.User{ID: 4, UUID: "huge-conn", ConnLimit: int(huge)},
+		)
+		wantRejected = 4
 	}
 	part := PartitionUsers(users)
 	if len(part.Accepted) != 0 || len(part.Rejected) != wantRejected {
 		t.Fatalf("partition=%#v", part)
 	}
+	if ^uint(0) > uint(^uint32(0)) {
+		if !strings.Contains(part.Rejected[1].Reason, "device_limit_too_large") ||
+			!strings.Contains(part.Rejected[2].Reason, "speed_limit_too_large") ||
+			!strings.Contains(part.Rejected[3].Reason, "conn_limit_too_large") {
+			t.Fatalf("unexpected reasons: %#v", part.Rejected)
+		}
+	}
 	if _, _, err := RenderUsersFile(&TranslatedInbound{UsersProto: UsersProtoVLESS}, []core.User{{ID: 0, UUID: "zero"}}); err == nil {
 		t.Fatal("zero user ID accepted")
+	}
+	if _, _, err := RenderUsersFile(&TranslatedInbound{UsersProto: UsersProtoVLESS}, []core.User{{ID: 1, UUID: "u1", SpeedLimit: -1}}); err == nil {
+		t.Fatal("negative speed limit accepted")
+	}
+	if _, _, err := RenderUsersFile(&TranslatedInbound{UsersProto: UsersProtoVLESS}, []core.User{{ID: 1, UUID: "u1", ConnLimit: -1}}); err == nil {
+		t.Fatal("negative conn limit accepted")
 	}
 }
 
 func TestRenderUsersDeterministicAndLimit(t *testing.T) {
 	s := &TranslatedInbound{UsersProto: UsersProtoNaive}
-	users := []core.User{{ID: 2, UUID: "bbbb"}, {ID: 1, UUID: "aaaa", DeviceLimit: 2}}
+	users := []core.User{
+		{ID: 2, UUID: "bbbb", SpeedLimit: 0, ConnLimit: 0},
+		{ID: 1, UUID: "aaaa", DeviceLimit: 2, SpeedLimit: 1024, ConnLimit: 8},
+	}
 	data, secrets, err := RenderUsersFile(s, users)
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(data)
-	if !strings.Contains(text, "user\t1\tpassword\taaaa:aaaa") || !strings.Contains(text, "limit\t1\tdevices\t2") {
+	wantTail := "limit\t1\tdevices\t2\nlimit\t1\tspeed_kbps\t1024\nlimit\t1\tconns\t8\n"
+	if !strings.Contains(text, "user\t1\tpassword\taaaa:aaaa") || !strings.HasSuffix(text, wantTail) {
 		t.Fatalf("file %q", text)
+	}
+	if strings.Contains(text, "limit\t2\t") {
+		t.Fatalf("zero limits should not be rendered: %q", text)
 	}
 	if len(secrets) != 4 {
 		t.Fatalf("secrets %v", secrets)

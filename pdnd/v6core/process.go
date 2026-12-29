@@ -86,7 +86,7 @@ func startChild(ctx context.Context, spec processSpec) (*childProcess, error) {
 	if spec.Redactor == nil {
 		spec.Redactor = noopRedactor{}
 	}
-	args := append([]string(nil), spec.Args...)
+	args := appendDNSArgs(append([]string(nil), spec.Args...), defaultResolvConfPath)
 	if spec.UsersPath != "" {
 		args = append(args, "--users-file", spec.UsersPath, "--allow-empty-users")
 	}

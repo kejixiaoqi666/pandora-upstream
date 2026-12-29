@@ -173,26 +173,34 @@ func TestEngineProcessUserLifecycle(t *testing.T) {
 	if err := e.DelUsers("test", []string{"user-one"}); err != nil {
 		t.Fatal(err)
 	}
-	err := e.AddUsers("test", []core.User{{ID: 3, UUID: "user-three"}, {ID: 4, UUID: "limited", SpeedLimit: 10}})
+	err := e.AddUsers("test", []core.User{
+		{ID: 3, UUID: "user-three"},
+		{ID: 4, UUID: "limited", SpeedLimit: 10, ConnLimit: 5},
+		{ID: 5, UUID: "bad-limit", SpeedLimit: -1},
+	})
 	var rejected *UserLimitsRejectedError
-	if !errors.As(err, &rejected) || !strings.Contains(rejected.Error(), "uid=4") {
-		t.Fatalf("expected limited user rejection, got %v", err)
+	if !errors.As(err, &rejected) || !strings.Contains(rejected.Error(), "uid=5") {
+		t.Fatalf("expected invalid limit user rejection, got %v", err)
 	}
 	raw, readErr := os.ReadFile(filepath.Join(s.dir, "users.tab"))
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
 	text := string(raw)
-	if strings.Contains(text, "user-one") || strings.Contains(text, "limited") || !strings.Contains(text, "user-three") {
+	if strings.Contains(text, "user-one") || strings.Contains(text, "bad-limit") || !strings.Contains(text, "user-three") || !strings.Contains(text, "limited") {
 		t.Fatalf("unexpected users file %q", text)
 	}
-	err = e.UpsertUsers("test", []core.User{{ID: 3, UUID: "user-three", SpeedLimit: 1}, {ID: 2, UUID: "user-two"}})
+	if !strings.Contains(text, "limit\t4\tspeed_kbps\t10\n") || !strings.Contains(text, "limit\t4\tconns\t5\n") {
+		t.Fatalf("expected speed/conn limit lines in users file %q", text)
+	}
+	err = e.UpsertUsers("test", []core.User{{ID: 3, UUID: "user-three", SpeedLimit: -1}, {ID: 2, UUID: "user-two", ConnLimit: 3}})
 	if err == nil || !strings.Contains(err.Error(), "uid=3") {
-		t.Fatalf("expected upsert rejection, got %v", err)
+		t.Fatalf("expected upsert rejection for negative limit, got %v", err)
 	}
 	raw, _ = os.ReadFile(filepath.Join(s.dir, "users.tab"))
-	if strings.Contains(string(raw), "user-three") || !strings.Contains(string(raw), "user-two") {
-		t.Fatalf("upsert did not kick limited user: %q", raw)
+	text = string(raw)
+	if strings.Contains(text, "user-three") || !strings.Contains(text, "user-two") || !strings.Contains(text, "limit\t2\tconns\t3\n") {
+		t.Fatalf("upsert did not kick invalid user or render conn limit: %q", text)
 	}
 }
 

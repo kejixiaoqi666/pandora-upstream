@@ -214,10 +214,26 @@ func TestDecideWorkersProtocolMatrix(t *testing.T) {
 	if defDec.Effective != 1 || defDec.FallbackReason != "default_conservative" {
 		t.Fatalf("default conservative failed: %+v", defDec)
 	}
-	// device_limit 能力闸门
+	// device_limit / speed_limit / conn_limit 能力闸门及优先级
 	devDec := decideWorkers(anySpec, []core.User{{ID: 1, UUID: "u1", DeviceLimit: 2}}, autoCfg, 4)
 	if devDec.Effective != 1 || devDec.FallbackReason != "device_limit_per_worker_not_shared" {
 		t.Fatalf("device limit gate failed: %+v", devDec)
+	}
+	speedDec := decideWorkers(anySpec, []core.User{{ID: 1, UUID: "u1", SpeedLimit: 1024}}, autoCfg, 4)
+	if speedDec.Effective != 1 || speedDec.FallbackReason != "speed_limit_per_worker_not_shared" {
+		t.Fatalf("speed limit gate failed: %+v", speedDec)
+	}
+	connDec := decideWorkers(anySpec, []core.User{{ID: 1, UUID: "u1", ConnLimit: 16}}, autoCfg, 4)
+	if connDec.Effective != 1 || connDec.FallbackReason != "conn_limit_per_worker_not_shared" {
+		t.Fatalf("conn limit gate failed: %+v", connDec)
+	}
+	speedConnDec := decideWorkers(anySpec, []core.User{{ID: 1, UUID: "u1", ConnLimit: 16}, {ID: 2, UUID: "u2", SpeedLimit: 512}}, autoCfg, 4)
+	if speedConnDec.Effective != 1 || speedConnDec.FallbackReason != "speed_limit_per_worker_not_shared" {
+		t.Fatalf("speed+conn limit gate priority failed: %+v", speedConnDec)
+	}
+	allDec := decideWorkers(anySpec, []core.User{{ID: 1, UUID: "u1", ConnLimit: 16}, {ID: 2, UUID: "u2", SpeedLimit: 512}, {ID: 3, UUID: "u3", DeviceLimit: 2}}, autoCfg, 4)
+	if allDec.Effective != 1 || allDec.FallbackReason != "device_limit_per_worker_not_shared" {
+		t.Fatalf("all limit gate priority failed: %+v", allDec)
 	}
 	// PinWorkersSet=true, PinWorkers=false 时不传 --pin-workers
 	noPinCfg := fixed2Cfg
@@ -559,111 +575,131 @@ func TestMultiWorkerProcessReloadAndDowngradeAndTreeExit(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("real signal multi-worker helper requires Unix")
 	}
-	dir := t.TempDir()
-	argsLog := filepath.Join(dir, "args.log")
-	pidsLog := filepath.Join(dir, "pids.log")
-	script := filepath.Join(dir, "v6-mc-helper.sh")
-	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
-	body := "#!/bin/sh\n" +
-		"argv=\"$*\"\nusers=\"\"\nlisten=\"\"\nworkers=\"1\"\n" +
-		"while [ \"$#\" -gt 0 ]; do\n" +
-		"  case \"$1\" in\n" +
-		"    --users-file) users=\"$2\"; shift 2 ;;\n" +
-		"    --listen) listen=\"$2\"; shift 2 ;;\n" +
-		"    --workers) workers=\"$2\"; shift 2 ;;\n" +
-		"    *) shift ;;\n" +
-		"  esac\ndone\n" +
-		"export V6_MC_ROLE=master V6_MC_USERS=\"$users\" V6_MC_LISTEN=\"$listen\" V6_MC_WORKERS=\"$workers\" V6_MC_ARGV=\"$argv\"\n" +
-		"export V6_MC_ARGS_LOG=" + quote(argsLog) + " V6_MC_PIDS_LOG=" + quote(pidsLog) + "\n" +
-		"exec " + quote(os.Args[0]) + " -test.run=^TestV6MultiWorkerHelperProcess$\n"
-	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		name      string
+		upsert    bool
+		user      core.User
+		wantLimit string
+	}{
+		{"device_limit", false, core.User{ID: 3, UUID: "mc-user-3", DeviceLimit: 2}, "limit\t3\tdevices\t2\n"},
+		{"speed_limit", false, core.User{ID: 3, UUID: "mc-user-3", SpeedLimit: 1024}, "limit\t3\tspeed_kbps\t1024\n"},
+		{"conn_limit_upsert", true, core.User{ID: 2, UUID: "mc-user-2", ConnLimit: 8}, "limit\t2\tconns\t8\n"},
 	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			argsLog := filepath.Join(dir, "args.log")
+			pidsLog := filepath.Join(dir, "pids.log")
+			script := filepath.Join(dir, "v6-mc-helper.sh")
+			quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+			body := "#!/bin/sh\n" +
+				"argv=\"$*\"\nusers=\"\"\nlisten=\"\"\nworkers=\"1\"\n" +
+				"while [ \"$#\" -gt 0 ]; do\n" +
+				"  case \"$1\" in\n" +
+				"    --users-file) users=\"$2\"; shift 2 ;;\n" +
+				"    --listen) listen=\"$2\"; shift 2 ;;\n" +
+				"    --workers) workers=\"$2\"; shift 2 ;;\n" +
+				"    *) shift ;;\n" +
+				"  esac\ndone\n" +
+				"export V6_MC_ROLE=master V6_MC_USERS=\"$users\" V6_MC_LISTEN=\"$listen\" V6_MC_WORKERS=\"$workers\" V6_MC_ARGV=\"$argv\"\n" +
+				"export V6_MC_ARGS_LOG=" + quote(argsLog) + " V6_MC_PIDS_LOG=" + quote(pidsLog) + "\n" +
+				"exec " + quote(os.Args[0]) + " -test.run=^TestV6MultiWorkerHelperProcess$\n"
+			if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+				t.Fatal(err)
+			}
 
-	var logBuf bytes.Buffer
-	var logMu sync.Mutex
-	logger := slog.New(slog.NewTextHandler(&syncWriter{w: &logBuf, mu: &logMu}, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	e := NewEngine(Options{
-		BinPath: script, StateDir: t.TempDir(), Logger: logger,
-		ProbeABI: false, ProbeABISet: true, TrafficFlushIntervalSec: 1,
-		Workers: "2", NumCPU: func() int { return 4 },
-	})
-	if err := e.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	certPEM, keyPEM := generateSelfSignedPEM(t)
-	cfg := &core.InboundConfig{
-		Tag: "mc", Protocol: "anytls", Listen: "127.0.0.1", Port: testPort(t),
-		Raw: map[string]any{"network": "tcp", "tls": true, "cert_mode": "self", "cert_pem": certPEM, "key_pem": keyPEM},
-	}
-	if err := e.ApplyInboundWithUsers(cfg, nil, []core.User{{ID: 1, UUID: "mc-user-1"}}); err != nil {
-		t.Fatal(err)
-	}
-	// 1. 校验首次启动传了 --workers 2 --pin-workers 并输出多核日志
-	argsLines := readNonEmptyLines(t, argsLog)
-	if len(argsLines) != 1 || !strings.Contains(argsLines[0], "--workers 2") || !strings.Contains(argsLines[0], "--pin-workers") {
-		t.Fatalf("unexpected initial args: %v", argsLines)
-	}
-	logMu.Lock()
-	logText := logBuf.String()
-	logMu.Unlock()
-	if !strings.Contains(logText, "worker") && !strings.Contains(logText, "2") {
-		t.Fatalf("expected multi-worker startup log, got %q", logText)
-	}
-	if pids := readNonEmptyLines(t, pidsLog); len(pids) != 3 {
-		t.Fatalf("expected 1 master + 2 workers in pids log, got %v", pids)
-	}
-	// 2. AddUsers / DelUsers 等待全部 2 个 worker 返回 users_reload ok=1
-	if err := e.AddUsers("mc", []core.User{{ID: 2, UUID: "mc-user-2"}}); err != nil {
-		t.Fatalf("AddUsers multi-worker failed: %v", err)
-	}
-	if err := e.DelUsers("mc", []string{"mc-user-1"}); err != nil {
-		t.Fatalf("DelUsers multi-worker failed: %v", err)
-	}
-	// 3. 运行期加入带 DeviceLimit 的用户自动平滑降级为单核
-	if err := e.AddUsers("mc", []core.User{{ID: 3, UUID: "mc-user-3", DeviceLimit: 2}}); err != nil {
-		t.Fatalf("AddUsers device_limit downgrade failed: %v", err)
-	}
-	argsLines = readNonEmptyLines(t, argsLog)
-	if len(argsLines) < 2 || strings.Contains(argsLines[len(argsLines)-1], "--workers") {
-		t.Fatalf("expected downgrade without --workers, args history=%v", argsLines)
-	}
-	e.mu.Lock()
-	st := e.inbounds["mc"]
-	e.mu.Unlock()
-	if st == nil {
-		t.Fatal("inbound mc disappeared after downgrade")
-	}
-	rawUsers, err := os.ReadFile(filepath.Join(st.dir, "users.tab"))
-	if err != nil || !strings.Contains(string(rawUsers), "mc-user-3") || !strings.Contains(string(rawUsers), "mc-user-2") {
-		t.Fatalf("downgraded users.tab unexpected: %q err=%v", string(rawUsers), err)
-	}
-	// 4. CloseAndDrainTraffic 回收全部 master + worker（0 孤儿）并取回退出流量
-	drained, err := e.CloseAndDrainTraffic()
-	if err != nil {
-		t.Fatalf("CloseAndDrainTraffic failed: %v", err)
-	}
-	if len(drained["mc"]) == 0 {
-		t.Fatalf("expected drained traffic on exit, got %+v", drained)
-	}
-	allPIDs := readNonEmptyLines(t, pidsLog)
-	if !waitFor(t, 5*time.Second, func() bool {
-		for _, entry := range allPIDs {
-			_, raw, ok := strings.Cut(entry, ":")
-			if !ok {
-				continue
+			var logBuf bytes.Buffer
+			var logMu sync.Mutex
+			logger := slog.New(slog.NewTextHandler(&syncWriter{w: &logBuf, mu: &logMu}, &slog.HandlerOptions{Level: slog.LevelInfo}))
+			e := NewEngine(Options{
+				BinPath: script, StateDir: t.TempDir(), Logger: logger,
+				ProbeABI: false, ProbeABISet: true, TrafficFlushIntervalSec: 1,
+				Workers: "2", NumCPU: func() int { return 4 },
+			})
+			if err := e.Start(context.Background()); err != nil {
+				t.Fatal(err)
 			}
-			pid, err := strconv.Atoi(raw)
+			certPEM, keyPEM := generateSelfSignedPEM(t)
+			cfg := &core.InboundConfig{
+				Tag: "mc", Protocol: "anytls", Listen: "127.0.0.1", Port: testPort(t),
+				Raw: map[string]any{"network": "tcp", "tls": true, "cert_mode": "self", "cert_pem": certPEM, "key_pem": keyPEM},
+			}
+			if err := e.ApplyInboundWithUsers(cfg, nil, []core.User{{ID: 1, UUID: "mc-user-1"}}); err != nil {
+				t.Fatal(err)
+			}
+			// 1. 校验首次启动传了 --workers 2 --pin-workers 并输出多核日志
+			argsLines := readNonEmptyLines(t, argsLog)
+			if len(argsLines) != 1 || !strings.Contains(argsLines[0], "--workers 2") || !strings.Contains(argsLines[0], "--pin-workers") {
+				t.Fatalf("unexpected initial args: %v", argsLines)
+			}
+			logMu.Lock()
+			logText := logBuf.String()
+			logMu.Unlock()
+			if !strings.Contains(logText, "worker") && !strings.Contains(logText, "2") {
+				t.Fatalf("expected multi-worker startup log, got %q", logText)
+			}
+			if pids := readNonEmptyLines(t, pidsLog); len(pids) != 3 {
+				t.Fatalf("expected 1 master + 2 workers in pids log, got %v", pids)
+			}
+			// 2. AddUsers / DelUsers 等待全部 2 个 worker 返回 users_reload ok=1
+			if err := e.AddUsers("mc", []core.User{{ID: 2, UUID: "mc-user-2"}}); err != nil {
+				t.Fatalf("AddUsers multi-worker failed: %v", err)
+			}
+			if err := e.DelUsers("mc", []string{"mc-user-1"}); err != nil {
+				t.Fatalf("DelUsers multi-worker failed: %v", err)
+			}
+			// 3. 运行期加入/更新带用户级限制的用户自动平滑降级为单核
+			var limitErr error
+			if tc.upsert {
+				limitErr = e.UpsertUsers("mc", []core.User{tc.user})
+			} else {
+				limitErr = e.AddUsers("mc", []core.User{tc.user})
+			}
+			if limitErr != nil {
+				t.Fatalf("%s downgrade failed: %v", tc.name, limitErr)
+			}
+			argsLines = readNonEmptyLines(t, argsLog)
+			if len(argsLines) < 2 || strings.Contains(argsLines[len(argsLines)-1], "--workers") {
+				t.Fatalf("expected downgrade without --workers, args history=%v", argsLines)
+			}
+			e.mu.Lock()
+			st := e.inbounds["mc"]
+			e.mu.Unlock()
+			if st == nil {
+				t.Fatal("inbound mc disappeared after downgrade")
+			}
+			rawUsers, err := os.ReadFile(filepath.Join(st.dir, "users.tab"))
+			if err != nil || !strings.Contains(string(rawUsers), tc.user.UUID) || !strings.Contains(string(rawUsers), "mc-user-2") || !strings.Contains(string(rawUsers), tc.wantLimit) {
+				t.Fatalf("downgraded users.tab unexpected: %q err=%v", string(rawUsers), err)
+			}
+			// 4. CloseAndDrainTraffic 回收全部 master + worker（0 孤儿）并取回退出流量
+			drained, err := e.CloseAndDrainTraffic()
 			if err != nil {
-				continue
+				t.Fatalf("CloseAndDrainTraffic failed: %v", err)
 			}
-			if procAlive(pid) {
-				return false
+			if len(drained["mc"]) == 0 {
+				t.Fatalf("expected drained traffic on exit, got %+v", drained)
 			}
-		}
-		return true
-	}) {
-		t.Fatalf("orphan process remained alive: %v", allPIDs)
+			allPIDs := readNonEmptyLines(t, pidsLog)
+			if !waitFor(t, 5*time.Second, func() bool {
+				for _, entry := range allPIDs {
+					_, raw, ok := strings.Cut(entry, ":")
+					if !ok {
+						continue
+					}
+					pid, err := strconv.Atoi(raw)
+					if err != nil {
+						continue
+					}
+					if procAlive(pid) {
+						return false
+					}
+				}
+				return true
+			}) {
+				t.Fatalf("orphan process remained alive: %v", allPIDs)
+			}
+		})
 	}
 }
 

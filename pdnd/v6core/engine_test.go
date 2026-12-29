@@ -96,13 +96,21 @@ func TestTrafficFinalAndGenerationReadd(t *testing.T) {
 	}
 }
 
-func TestPartitionUsersRejectsAllLimits(t *testing.T) {
-	part := PartitionUsers([]core.User{{ID: 11, UUID: "a", SpeedLimit: 1}, {ID: 12, UUID: "b", ConnLimit: 1}})
-	if len(part.Accepted) != 0 || len(part.Rejected) != 2 {
-		t.Fatalf("partition=%#v", part)
+func TestPartitionUsersAcceptsSupportedAndRejectsInvalidLimits(t *testing.T) {
+	part := PartitionUsers([]core.User{
+		{ID: 11, UUID: "a", SpeedLimit: 1},
+		{ID: 12, UUID: "b", ConnLimit: 1},
+		{ID: 13, UUID: "c", SpeedLimit: -1},
+		{ID: 14, UUID: "d", ConnLimit: -2},
+	})
+	if len(part.Accepted) != 2 || part.Accepted[0].ID != 11 || part.Accepted[1].ID != 12 {
+		t.Fatalf("accepted=%#v", part.Accepted)
+	}
+	if len(part.Rejected) != 2 {
+		t.Fatalf("rejected=%#v", part.Rejected)
 	}
 	err := (&UserLimitsRejectedError{Rejected: part.Rejected}).Error()
-	if !strings.Contains(err, "uid=11") || !strings.Contains(err, "uid=12") {
+	if !strings.Contains(err, "uid=13") || !strings.Contains(err, "speed_limit_negative") || !strings.Contains(err, "uid=14") || !strings.Contains(err, "conn_limit_negative") {
 		t.Fatalf("error=%q", err)
 	}
 }

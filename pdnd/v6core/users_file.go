@@ -302,15 +302,9 @@ func allZero(value []byte) bool {
 func PartitionUsers(users []core.User) PartitionedUsers {
 	out := PartitionedUsers{Accepted: make([]core.User, 0, len(users)), Rejected: make([]RejectedUser, 0)}
 	for _, u := range users {
-		reasons := make([]string, 0, 4)
+		reasons := make([]string, 0, 6)
 		if u.ChainCode != 0 {
 			reasons = append(reasons, "chain_code_unsupported")
-		}
-		if u.SpeedLimit > 0 {
-			reasons = append(reasons, fmt.Sprintf("speed_limit_kbps=%d", u.SpeedLimit))
-		}
-		if u.ConnLimit > 0 {
-			reasons = append(reasons, fmt.Sprintf("conn_limit=%d", u.ConnLimit))
 		}
 		if u.ID <= 0 {
 			reasons = append(reasons, "id_non_positive")
@@ -319,6 +313,16 @@ func PartitionUsers(users []core.User) PartitionedUsers {
 			reasons = append(reasons, "device_limit_negative")
 		} else if uint64(u.DeviceLimit) > math.MaxUint32 {
 			reasons = append(reasons, "device_limit_too_large")
+		}
+		if u.SpeedLimit < 0 {
+			reasons = append(reasons, "speed_limit_negative")
+		} else if uint64(u.SpeedLimit) > math.MaxUint32 {
+			reasons = append(reasons, "speed_limit_too_large")
+		}
+		if u.ConnLimit < 0 {
+			reasons = append(reasons, "conn_limit_negative")
+		} else if uint64(u.ConnLimit) > math.MaxUint32 {
+			reasons = append(reasons, "conn_limit_too_large")
 		}
 		if strings.TrimSpace(u.UUID) == "" {
 			reasons = append(reasons, "empty_uuid")
@@ -349,6 +353,12 @@ func validUser(u core.User) error {
 	}
 	if u.DeviceLimit < 0 || uint64(u.DeviceLimit) > math.MaxUint32 {
 		return fmt.Errorf("user %d has invalid device limit", u.ID)
+	}
+	if u.SpeedLimit < 0 || uint64(u.SpeedLimit) > math.MaxUint32 {
+		return fmt.Errorf("user %d has invalid speed limit", u.ID)
+	}
+	if u.ConnLimit < 0 || uint64(u.ConnLimit) > math.MaxUint32 {
+		return fmt.Errorf("user %d has invalid conn limit", u.ID)
 	}
 	return nil
 }
@@ -456,8 +466,15 @@ func RenderUsersFile(spec *TranslatedInbound, users []core.User) ([]byte, []stri
 		return nil, nil, fmt.Errorf("v6core: unsupported users protocol")
 	}
 	for _, u := range sorted {
+		id := fmt.Sprintf("%d", u.ID)
 		if u.DeviceLimit > 0 {
-			line("limit", fmt.Sprintf("%d", u.ID), "devices", fmt.Sprintf("%d", u.DeviceLimit))
+			line("limit", id, "devices", fmt.Sprintf("%d", u.DeviceLimit))
+		}
+		if u.SpeedLimit > 0 {
+			line("limit", id, "speed_kbps", fmt.Sprintf("%d", u.SpeedLimit))
+		}
+		if u.ConnLimit > 0 {
+			line("limit", id, "conns", fmt.Sprintf("%d", u.ConnLimit))
 		}
 	}
 	return b.Bytes(), secrets, nil
