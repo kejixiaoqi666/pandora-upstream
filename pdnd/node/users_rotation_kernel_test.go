@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -226,7 +227,7 @@ func dialInbound(t *testing.T, port int) net.Conn {
 	return conn
 }
 
-// dialVLESSTunnel 发一个 VLESS TCP 请求头（无 addons、IPv4 目标），读回响应头。
+// dialVLESSTunnel 发一个 VLESS TCP 请求头（无 addons、IPv4 目标），读回并校验响应头为 [0, 0]。
 func dialVLESSTunnel(t *testing.T, port int, credential string, target *net.TCPAddr) (net.Conn, error) {
 	t.Helper()
 	id, err := uuid.Parse(credential)
@@ -244,13 +245,24 @@ func dialVLESSTunnel(t *testing.T, port int, credential string, target *net.TCPA
 		_ = conn.Close()
 		return nil, err
 	}
-	resp := make([]byte, 2)
-	if _, err := io.ReadFull(conn, resp); err != nil {
+	if err := readVLESSResponseHeader(conn); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
 	_ = conn.SetDeadline(time.Time{})
 	return conn, nil
+}
+
+// readVLESSResponseHeader 校验无 addons VLESS 请求的响应头：仅版本 0、附加长度 0 算握手成功。
+func readVLESSResponseHeader(r io.Reader) error {
+	var resp [2]byte
+	if _, err := io.ReadFull(r, resp[:]); err != nil {
+		return fmt.Errorf("读取 VLESS 响应头失败：%w", err)
+	}
+	if resp[0] != 0 || resp[1] != 0 {
+		return fmt.Errorf("VLESS 响应头非法：version=%d addonsLen=%d raw=%x", resp[0], resp[1], resp)
+	}
+	return nil
 }
 
 // dialSOCKSTunnel 走 SOCKS5 用户名/口令认证（两者都是凭据）再 CONNECT。
@@ -290,4 +302,130 @@ func dialSOCKSTunnel(t *testing.T, port int, credential string, target *net.TCPA
 	}
 	_ = conn.SetDeadline(time.Time{})
 	return conn, nil
+}
+
+// TestDialVLESSTunnelResponseHeader 用本机虚构回包验证 dialVLESSTunnel 对无 addons
+// VLESS 响应头的校验：仅 [0, 0] 算握手成功，HTTP 回包、短读、错误版本与非零附加长度
+// 都必须失败并关闭连接。
+func TestDialVLESSTunnelResponseHeader(t *testing.T) {
+	const testUUID = "6f1e0c1a-2b3d-4c5e-8f70-000000000099"
+	target := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 443}
+	// 无 addons 的 IPv4 TCP 请求头长度：version(1)+uuid(16)+addonsLen(1)+cmd(1)+port(2)+atyp(1)+ipv4(4)。
+	const reqLen = 26
+
+	cases := []struct {
+		name      string
+		resp      []byte
+		halfClose bool
+		wantOK    bool
+		wantErr   error
+	}{
+		{name: "合法响应头", resp: []byte{0, 0}, wantOK: true},
+		{name: "HTTP回包", resp: []byte("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")},
+		{name: "空响应短读", resp: nil, halfClose: true, wantErr: io.EOF},
+		{name: "单字节短读", resp: []byte{0}, halfClose: true, wantErr: io.ErrUnexpectedEOF},
+		{name: "错误版本", resp: []byte{1, 0}},
+		{name: "非预期附加长度", resp: []byte{0, 1}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+
+			type serverResult struct {
+				err    error
+				closed bool
+			}
+			done := make(chan serverResult, 1)
+			go func() {
+				srvConn, acceptErr := ln.Accept()
+				if acceptErr != nil {
+					done <- serverResult{err: acceptErr}
+					return
+				}
+				defer srvConn.Close()
+				_ = srvConn.SetDeadline(time.Now().Add(2 * time.Second))
+				req := make([]byte, reqLen)
+				if _, readErr := io.ReadFull(srvConn, req); readErr != nil {
+					done <- serverResult{err: fmt.Errorf("读 VLESS 请求头失败：%w", readErr)}
+					return
+				}
+				if len(tc.resp) > 0 {
+					if _, writeErr := srvConn.Write(tc.resp); writeErr != nil {
+						done <- serverResult{err: fmt.Errorf("写虚构回包失败：%w", writeErr)}
+						return
+					}
+				}
+				if tc.wantOK {
+					if _, writeErr := srvConn.Write([]byte("ok\n")); writeErr != nil {
+						done <- serverResult{err: fmt.Errorf("写连通探针失败：%w", writeErr)}
+						return
+					}
+					buf := make([]byte, 16)
+					_, _ = srvConn.Read(buf)
+					done <- serverResult{}
+					return
+				}
+				if tc.halfClose {
+					if tcpConn, ok := srvConn.(*net.TCPConn); ok {
+						_ = tcpConn.CloseWrite()
+					} else {
+						_ = srvConn.Close()
+						done <- serverResult{closed: true}
+						return
+					}
+				}
+				done <- serverResult{closed: tunnelClosed(srvConn, 2*time.Second)}
+			}()
+
+			port := ln.Addr().(*net.TCPAddr).Port
+			conn, dialErr := dialVLESSTunnel(t, port, testUUID, target)
+			if tc.wantOK {
+				if dialErr != nil {
+					t.Fatalf("合法响应头被拒绝：%v", dialErr)
+				}
+				if conn == nil {
+					t.Fatal("合法响应头返回了空连接")
+				}
+				_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+				line, readErr := bufio.NewReader(conn).ReadString('\n')
+				_ = conn.Close()
+				if readErr != nil || line != "ok\n" {
+					t.Fatalf("合法响应头后读取探针失败：line=%q err=%v", line, readErr)
+				}
+				res := <-done
+				if res.err != nil {
+					t.Fatal(res.err)
+				}
+				return
+			}
+
+			if dialErr == nil {
+				if conn != nil {
+					_ = conn.Close()
+				}
+				<-done
+				t.Fatalf("非法回包 %q（hex=%x）被误判为握手成功", tc.resp, tc.resp)
+			}
+			if conn != nil {
+				_ = conn.Close()
+				<-done
+				t.Fatalf("返回错误 %v 时仍返回了非空连接", dialErr)
+			}
+			if tc.wantErr != nil && !errors.Is(dialErr, tc.wantErr) {
+				<-done
+				t.Fatalf("短读错误不符：got=%v want=%v", dialErr, tc.wantErr)
+			}
+			res := <-done
+			if res.err != nil {
+				t.Fatal(res.err)
+			}
+			if !res.closed {
+				t.Fatalf("非法回包 %q（hex=%x）报错后未关闭连接", tc.resp, tc.resp)
+			}
+		})
+	}
 }
