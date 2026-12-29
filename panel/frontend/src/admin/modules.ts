@@ -475,7 +475,17 @@ export function paletteGroups(query: string): PaletteGroup[] {
       subPagesOf(key, tab).forEach(([sub]) => pages.push({ key: `${key}/${tab}/${sub}`, kind: '页面', title: pageTitle(key, tab, sub), sub: def.group, module: key, tab, rest: sub })),
     )
   }
-  const hits = pages.filter((item) => paletteText(`${item.title} ${item.sub}`).includes(q)).slice(0, PAGE_LIMIT)
+  // 深链与页签、子页可能是同一页：都命中时只留排在前面的那条，免得一页列两次
+  const seen = new Set<string>()
+  const hits = pages
+    .filter((item) => paletteText(`${item.title} ${item.sub}`).includes(q))
+    .filter((item) => {
+      const target = `${item.module}/${item.tab ?? ''}/${item.rest ?? ''}`
+      if (seen.has(target)) return false
+      seen.add(target)
+      return true
+    })
+    .slice(0, PAGE_LIMIT)
 
   // 设置项：按显示名或别名匹配，跳过去带上 focus 锚（对比实验第 5 条：⌘K 要能搜设置项并定位）
   const settings: PaletteItem[] = PALETTE_SETTINGS.filter(([, , title, aliases]) => paletteText(`${title} ${aliases}`).includes(q)).map(

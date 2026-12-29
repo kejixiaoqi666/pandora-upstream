@@ -235,6 +235,17 @@ describe('paletteGroups', () => {
     expect(paletteGroups('完全不存在')).toEqual([])
   })
 
+  it('同一页只列一次：页签与深链都命中时留页签那条', () => {
+    // 12-28 录屏：搜「用户」时「用户 › 用户列表」「用户 › 批量运营」各出现两次
+    const users = flat('用户').map((i) => `${i.module}/${i.tab}/${i.rest ?? ''}`)
+    expect(users).toEqual([...new Set(users)])
+    expect(flat('用户').filter((i) => i.module === 'users' && i.tab === 'list')).toMatchObject([{ sub: '用户管理' }])
+    // 只有深链命中时照样给出深链，副标题是能做的事
+    expect(flat('重置密码')).toMatchObject([{ module: 'users', tab: 'list', sub: '重置密码 / 调整余额 / 换发订阅链接' }])
+    // 模块本身与不带页签的深链（套餐）是同一页
+    expect(flat('套餐').filter((i) => i.module === 'plans' && i.tab === null)).toHaveLength(1)
+  })
+
   it('每个设置项的定位锚都在页面里有对应的 data-focus 块（?focus= 深链，外框 focus-param.ts）', () => {
     // 锚落在页面元素的 data-focus，或带 focus 属性的行组件上；锚改名或块被删时这里报红
     const screens = new URL('./screens/', import.meta.url).pathname
