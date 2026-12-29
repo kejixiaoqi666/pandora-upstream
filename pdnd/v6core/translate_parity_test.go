@@ -327,7 +327,7 @@ func TestTranslateClassicSSAES128GCM(t *testing.T) {
 		raw  map[string]any
 		want string
 	}{
-		{"wrong_method", map[string]any{"method": "aes-256-gcm"}, "unsupported classic shadowsocks method"},
+		{"wrong_method", map[string]any{"method": "aes-192-gcm"}, "unsupported classic shadowsocks method"},
 		{"conflict", map[string]any{"method": "aes-128-gcm", "cipher": "aes-256-gcm"}, "conflicting"},
 		{"pw_newline", map[string]any{"method": "aes-128-gcm", "password": "a\nb"}, "invalid shadowsocks password"},
 		{"pw_tab", map[string]any{"method": "aes-128-gcm", "password": "a\tb"}, "invalid shadowsocks password"},

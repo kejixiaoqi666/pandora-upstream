@@ -26,6 +26,8 @@ func translateExtra(r map[string]any, s *TranslatedInbound) error {
 		return translatePlainProxy(r, s, "socks", "socks5", UsersProtoSOCKS)
 	case "http":
 		return translatePlainProxy(r, s, "http", "http-connect", UsersProtoHTTP)
+	case "juicity":
+		return translateJuicity(r, s)
 	default:
 		return fmt.Errorf("v6core: unsupported protocol %q", s.Protocol)
 	}
@@ -59,7 +61,7 @@ func translateClassicSS(r map[string]any, s *TranslatedInbound) error {
 	if method == "" {
 		method = cipherName
 	}
-	if method != "aes-128-gcm" {
+	if method != "aes-128-gcm" && method != "aes-256-gcm" && method != "chacha20-ietf-poly1305" {
 		return fmt.Errorf("v6core: unsupported classic shadowsocks method")
 	}
 	pw, _, err := rawStringStrict(r, "password")
@@ -82,7 +84,7 @@ func translateClassicSS(r map[string]any, s *TranslatedInbound) error {
 	}
 	s.Args = []string{
 		"--proto", "ss2022",
-		"--ss-method", "aes-128-gcm",
+		"--ss-method", method,
 		"--udp",
 		"--listen", net.JoinHostPort(s.ListenIP, strconv.Itoa(s.Port)),
 		"--allow-non-loopback",

@@ -232,7 +232,9 @@ func checkMultiWorkerSupport(spec *TranslatedInbound) string {
 		}
 		return ""
 	case "vless":
-		if hasFlagValue(spec.Args, "--proto", "reality-router") {
+		if hasFlagValue(spec.Args, "--proto", "reality-router") ||
+			hasFlagValue(spec.Args, "--proto", "vless-grpc") ||
+			hasFlagValue(spec.Args, "--proto", "vless-xhttp") {
 			return "protocol_unsupported"
 		}
 		hasPrivKey := hasRealityPrivateKey(spec)
@@ -275,7 +277,10 @@ func checkMultiWorkerSupport(spec *TranslatedInbound) string {
 		if method == "" {
 			method = strings.ToLower(strings.TrimSpace(findFlagValue(spec.Args, "--ss-method")))
 		}
-		if spec.UsersProto == UsersProtoSSClassicAES128 || method == "aes-128-gcm" {
+		if spec.UsersProto == UsersProtoSSClassicAES128 ||
+			method == "aes-128-gcm" ||
+			method == "aes-256-gcm" ||
+			method == "chacha20-ietf-poly1305" {
 			return "ss_classic_single_worker"
 		}
 		if flags["--shadowtls-password-file"] || flags["--shadowtls-handshake"] {
@@ -303,6 +308,9 @@ func checkMultiWorkerSupport(spec *TranslatedInbound) string {
 		if hasFlagValue(spec.Args, "--proto", "http-connect") {
 			return ""
 		}
+		return "protocol_unsupported"
+	case "juicity":
+		// V6 --proto juicity 显式回退单核。
 		return "protocol_unsupported"
 	case "tsubasa":
 		// V6 --proto tsubasa 当前仅支持单进程模式，显式回退单核。
