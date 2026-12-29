@@ -675,20 +675,6 @@ func (e *Engine) OnlineIPs(tag string) map[int64][]string {
 	return result
 }
 
-func (e *Engine) SetRouting(tag string, routing *core.Routing) error {
-	if err := validateRouting(routing); err != nil {
-		return err
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	state := e.inbounds[tag]
-	if state == nil {
-		return fmt.Errorf("v6core: inbound %q not found", tag)
-	}
-	state.routing = routing
-	return nil
-}
-
 func (e *Engine) InboundReady(tag string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()

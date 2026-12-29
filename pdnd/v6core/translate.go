@@ -65,35 +65,6 @@ func validateCommonRaw(raw map[string]any) error {
 			return fmt.Errorf("v6core: %s unsupported", key)
 		}
 	}
-	if finalRaw, present, err := rawStringStrict(raw, "final"); err != nil {
-		return err
-	} else if present && strings.TrimSpace(finalRaw) != "" && strings.TrimSpace(finalRaw) != "direct" {
-		return fmt.Errorf("v6core: routing final must be direct")
-	}
-	for _, key := range []string{"outbounds", "routes", "rule_sets"} {
-		value, ok := raw[key]
-		if !ok {
-			continue
-		}
-		var isNil bool
-		var n int
-		switch x := value.(type) {
-		case []any:
-			isNil, n = x == nil, len(x)
-		case []string:
-			isNil, n = x == nil, len(x)
-		case []map[string]any:
-			isNil, n = x == nil, len(x)
-		default:
-			return fmt.Errorf("v6core: %s must be an empty array", key)
-		}
-		if isNil {
-			return fmt.Errorf("v6core: %s must be an empty array", key)
-		}
-		if n != 0 {
-			return fmt.Errorf("v6core: %s unsupported", key)
-		}
-	}
 	return nil
 }
 func listenAddress(cfg *core.InboundConfig) (string, error) {
@@ -112,24 +83,6 @@ func listenAddress(cfg *core.InboundConfig) (string, error) {
 		return "", fmt.Errorf("v6core: listen must be a valid IPv4 address")
 	}
 	return parsed.To4().String(), nil
-}
-func rejectRouting(r *core.Routing) error {
-	if r == nil {
-		return nil
-	}
-	if len(r.Outbounds) > 0 {
-		return fmt.Errorf("v6core: custom outbounds are unsupported")
-	}
-	if len(r.Routes) > 0 {
-		return fmt.Errorf("v6core: routes are unsupported")
-	}
-	if len(r.RuleSets) > 0 {
-		return fmt.Errorf("v6core: rule_sets are unsupported")
-	}
-	if strings.TrimSpace(r.Final) != "" && strings.TrimSpace(r.Final) != "direct" {
-		return fmt.Errorf("v6core: routing final must be direct")
-	}
-	return nil
 }
 func certFromRaw(raw map[string]any) (CertSpec, error) {
 	mode, _, err := rawStringStrict(raw, "cert_mode")
@@ -269,6 +222,10 @@ func hashConfig(spec *TranslatedInbound) string {
 	for _, a := range spec.Args {
 		fmt.Fprintf(h, "|%s", a)
 	}
+	fmt.Fprintf(h, "|%x|%x", sha256.Sum256([]byte(spec.ClassicPassword)), sha256.Sum256([]byte(spec.SS2022ServerB64)))
+	for _, file := range spec.SecretFiles {
+		fmt.Fprintf(h, "|%s:%x", file.Flag, sha256.Sum256(file.Content))
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 func TranslateInbound(cfg *core.InboundConfig, routing *core.Routing) (*TranslatedInbound, error) {
@@ -279,9 +236,7 @@ func TranslateInbound(cfg *core.InboundConfig, routing *core.Routing) (*Translat
 	if e != nil {
 		return nil, e
 	}
-	if e = rejectRouting(routing); e != nil {
-		return nil, e
-	}
+
 	raw := make(map[string]any, len(cfg.Raw))
 	for k, v := range cfg.Raw {
 		raw[k] = v
@@ -310,6 +265,8 @@ func TranslateInbound(cfg *core.InboundConfig, routing *core.Routing) (*Translat
 	}
 	spec := &TranslatedInbound{Protocol: p, ListenIP: ip, Port: cfg.Port, Network: "tcp"}
 	switch p {
+	case "vmess", "shadowtls", "socks", "http":
+		e = translateExtra(raw, spec)
 	case "vless":
 		e = translateVLESS(raw, spec)
 	case "anytls":
@@ -349,6 +306,12 @@ func TranslateInbound(cfg *core.InboundConfig, routing *core.Routing) (*Translat
 	}
 	if e != nil {
 		return nil, e
+	}
+	if err := translateRouting(raw, routing, spec); err != nil {
+		return nil, err
+	}
+	if p == "tsubasa" && routingContent(spec) != nil {
+		return nil, fmt.Errorf("v6core: tsubasa routing unsupported")
 	}
 	spec.ConfigHash = hashConfig(spec)
 	return spec, nil
@@ -694,8 +657,14 @@ func translateSS(r map[string]any, s *TranslatedInbound) error {
 	if err != nil {
 		return err
 	}
+	if method != "" && cipher != "" && method != cipher {
+		return fmt.Errorf("v6core: conflicting shadowsocks methods")
+	}
 	if method == "" {
 		method = cipher
+	}
+	if method == "aes-128-gcm" {
+		return translateClassicSS(r, s)
 	}
 	keyLen := 0
 	if method == "2022-blake3-aes-128-gcm" {

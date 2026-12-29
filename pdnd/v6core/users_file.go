@@ -360,6 +360,9 @@ func RenderUsersFile(spec *TranslatedInbound, users []core.User) ([]byte, []stri
 	if len(users) > 4096 {
 		return nil, nil, fmt.Errorf("v6core: too many users")
 	}
+	if spec.UsersProto == UsersProtoSSClassicAES128 && len(users) == 0 && spec.ClassicPassword != "" {
+		users = []core.User{{ID: 1, UUID: spec.ClassicPassword}}
+	}
 	sorted := append([]core.User(nil), users...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
 	seen := make(map[string]bool, len(sorted))
@@ -415,10 +418,26 @@ func RenderUsersFile(spec *TranslatedInbound, users []core.User) ([]byte, []stri
 			}
 			secrets = append(secrets, u.UUID)
 		}
-	case UsersProtoAnyTLS, UsersProtoTrojan, UsersProtoHysteria2, UsersProtoHY3, UsersProtoFless, UsersProtoFraw, UsersProtoTsubasa:
+	case UsersProtoVMess:
+		for _, u := range sorted {
+			if !uuidPattern.MatchString(u.UUID) || len(u.UUID) != 36 {
+				return nil, nil, fmt.Errorf("v6core: invalid vmess uuid")
+			}
+			line("user", fmt.Sprintf("%d", u.ID), "uuid", u.UUID)
+			secrets = append(secrets, u.UUID)
+		}
+	case UsersProtoAnyTLS, UsersProtoTrojan, UsersProtoHysteria2, UsersProtoHY3, UsersProtoFless, UsersProtoFraw, UsersProtoTsubasa, UsersProtoSSClassicAES128:
 		for _, u := range sorted {
 			line("user", fmt.Sprintf("%d", u.ID), "password", u.UUID)
 			secrets = append(secrets, u.UUID)
+		}
+	case UsersProtoSOCKS, UsersProtoHTTP:
+		for _, u := range sorted {
+			if strings.ContainsRune(u.UUID, ':') || len(u.UUID) > 128 {
+				return nil, nil, fmt.Errorf("v6core: invalid proxy user credential")
+			}
+			line("user", fmt.Sprintf("%d", u.ID), "password", u.UUID+":"+u.UUID)
+			secrets = append(secrets, u.UUID, u.UUID+":"+u.UUID, base64.StdEncoding.EncodeToString([]byte(u.UUID+":"+u.UUID)))
 		}
 	case UsersProtoNaive:
 		for _, u := range sorted {

@@ -52,6 +52,7 @@ type reloadResult struct {
 // stderrParser 不持有任何 Engine 互斥锁。读协程仅负责把行分流到结构化/日志两条独立队列，
 // 解析协程按 FIFO 顺序校验完整帧后触发回调。
 type stderrParser struct {
+	routingAck          chan bool
 	structCh            chan string
 	logCh               chan string
 	activeEpoch         uint64
@@ -240,6 +241,7 @@ func isStructuredLine(line string) bool {
 	line = strings.TrimSpace(line)
 	return strings.HasPrefix(line, "user_traffic_snap") ||
 		strings.HasPrefix(line, "user_online") ||
+		strings.HasPrefix(line, "routing_reload ") ||
 		strings.HasPrefix(line, "users_reload") ||
 		isDefenseStructuredLine(line)
 }
@@ -255,6 +257,13 @@ func (p *stderrParser) parseLine(line string) {
 	}
 	if strings.HasPrefix(line, "user_online") {
 		p.parseOnlineLine(line)
+		return
+	}
+	if strings.HasPrefix(line, "routing_reload ") {
+		select {
+		case p.routingAck <- strings.HasPrefix(line, "routing_reload ok=1 "):
+		default:
+		}
 		return
 	}
 	if strings.HasPrefix(line, "users_reload") {

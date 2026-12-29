@@ -271,14 +271,36 @@ func checkMultiWorkerSupport(spec *TranslatedInbound) string {
 		}
 		return ""
 	case "shadowsocks", "ss2022":
+		method := strings.ToLower(strings.TrimSpace(spec.SS2022Method))
+		if method == "" {
+			method = strings.ToLower(strings.TrimSpace(findFlagValue(spec.Args, "--ss-method")))
+		}
+		if spec.UsersProto == UsersProtoSSClassicAES128 || method == "aes-128-gcm" {
+			return "ss_classic_single_worker"
+		}
+		if flags["--shadowtls-password-file"] || flags["--shadowtls-handshake"] {
+			return "protocol_unsupported"
+		}
 		if flags["--udp"] {
 			return "ss2022_udp_unsupported"
 		}
-		method := strings.TrimSpace(spec.SS2022Method)
-		if method == "" {
-			method = findFlagValue(spec.Args, "--ss-method")
-		}
 		if method == "2022-blake3-aes-128-gcm" || method == "2022-blake3-aes-256-gcm" {
+			return ""
+		}
+		return "protocol_unsupported"
+	case "vmess", "vmess-ws":
+		// V6 --proto vmess 当前不允许 --workers > 1，显式回退单核。
+		return "protocol_unsupported"
+	case "shadowtls":
+		// ShadowTLS v3 防重放状态在进程内局部维护，显式强制单核。
+		return "protocol_unsupported"
+	case "socks", "socks5":
+		if hasFlagValue(spec.Args, "--proto", "socks5") {
+			return ""
+		}
+		return "protocol_unsupported"
+	case "http", "http-connect":
+		if hasFlagValue(spec.Args, "--proto", "http-connect") {
 			return ""
 		}
 		return "protocol_unsupported"
