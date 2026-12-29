@@ -209,6 +209,7 @@ jq -n '[{number: 20, author: {login: "contrib"}, createdAt: (now - 100*3600 | to
         {number: 22, author: {login: "contrib"}, createdAt: (now - 73*3600 | todate), title: "自己贴记号"},
         {number: 23, author: {login: "contrib"}, createdAt: (now - 71*3600 | todate), title: "还没到"},
         {number: 24, author: {login: "test"}, createdAt: (now - 100*3600 | todate), title: "自己人"},
+        {number: 26, author: {login: "kejixiaoqi"}, createdAt: (now - 100*3600 | todate), title: "贡献者自己处理"},
         {number: 25, author: {login: "app/dependabot"}, createdAt: (now - 100*3600 | todate), title: "升级"}]' >"$W/pr/list"
 jq -cn '{author_association: "OWNER", user: {login: "test"}, body: "x\n\n<!-- pandora-pr:takeover -->\n", id: 1}' >"$W/pr/comments-21"
 jq -cn '{author_association: "MEMBER", user: {login: "contrib"}, body: "<!-- pandora-pr:takeover -->", id: 2}' >"$W/pr/comments-22"

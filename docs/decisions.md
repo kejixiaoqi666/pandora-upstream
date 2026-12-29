@@ -24,3 +24,4 @@ AGENTS.md 和规则文件只写规矩本身。谁在哪天定的、为什么定�
 | 11-30、12-10 | 用户 | 生产只读，改东西走代码 → `main` → Release → 发布脚本（AGENTS.md「生产环境」） | 仿 Amp「生产只读给 agent，改东西走代码」 |
 | 12-24 | xiaobai | 后台里管理员点的事由运维线程经 prod-admin 入口代做（AGENTS.md「生产环境」） | 这类改动不走代码 |
 | 12-27 | xiaobai | 节点收敛去掉「每台 12 小时至多升一次」，release-watch 不再报 `ready`、删掉手动发版运行（release skill） | 与节点自己的排空判断重复；自动发版 12-11 起一直开着，手动路径没再走过 |
+| 12-29 | xiaobai | kejixiaoqi 的 PR 按自己人处理：自动开的线程回一句就停，不审、不合、不列超期（pr-intake skill） | 他已是仓库贡献者，自己处理自己的 PR |

@@ -240,7 +240,7 @@ case "${1:-}" in
   overdue)
     [ $# -eq 1 ] || die "用法：pr-merge.sh overdue"
     list="$(gh pr list -R "$REPO" --state open --limit 1000 --json number,author,createdAt,title \
-      --jq ".[] | select(.author.login != \"${REPO%%/*}\" and .author.login != \"app/dependabot\" and .author.login != \"dependabot[bot]\")
+      --jq ".[] | select(.author.login != \"${REPO%%/*}\" and .author.login != \"kejixiaoqi\" and .author.login != \"app/dependabot\" and .author.login != \"dependabot[bot]\")
             | [.number, ((now - (.createdAt | fromdateiso8601)) / 3600 | floor), .author.login, .title[0:80]]
             | select(.[1] >= 72) | @tsv")" || die "读不到开着的 PR（查不到不等于没有超期）"
     rc=0
