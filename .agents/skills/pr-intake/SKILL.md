@@ -9,7 +9,7 @@ spawner 为每个新开的 PR 开一个线程，这个线程以 xiaobai 的身�
 
 先看作者：`gh pr view <号> -R shiheishan/pandora --json author,isCrossRepository,baseRefName,headRefOid,files`。
 
-## 作者是 shiheishan 或 kejixiaoqi：自己人的 PR
+## 作者是 shiheishan 或 kejixiaoqi666：自己人的 PR
 
 不审、不合、不评论、不开跟进线程，作者自己处理。回复一句「自己人的 PR，由开它的线程跟进」就停下（不归档，根 AGENTS.md「常驻任务与自动化」第 4 条）。
 
