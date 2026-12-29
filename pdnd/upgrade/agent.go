@@ -20,6 +20,7 @@ type StageRequest struct {
 	Manifest         []byte
 	Signature        []byte
 	BinaryURL        string
+	V6CoreURL        string // 可选显式 V6 内核下载地址；为空且清单含 v6_core 时按 BinaryURL 同目录推导
 	ConfirmWithinSec uint32
 }
 
@@ -35,6 +36,8 @@ type Agent struct {
 	MaxBytes     int64
 	BinPath      string           // 空即 DefaultBinPath；退回预检读旁边的 .prev
 	Now          func() time.Time // nil 即 time.Now
+	// V6SelfCheck 覆盖 V6 伴生内核的 --self-check 预检（nil 即真实运行 --self-check，5 秒超时）。
+	V6SelfCheck func(ctx context.Context, path string) error
 	// Draining 为真表示上一代进程还在排空交接前的连接：这时再交接会被运行中的进程拒绝，
 	// 而结束上一代会断掉它手里的连接，所以在暂存之前就以 draining 推迟，排空后面板再发即可。
 	Draining func() bool
@@ -73,7 +76,7 @@ func (a *Agent) maxBytes() int64 {
 }
 
 func (a *Agent) removeStagingFiles() {
-	for _, name := range []string{FileNextTmp, FileNext, FileManifest, FileSignature} {
+	for _, name := range []string{FileNextTmp, FileNext, FileV6NextTmp, FileV6Next, FileManifest, FileSignature} {
 		_ = os.Remove(filepath.Join(a.Dir, name))
 	}
 }
@@ -134,6 +137,11 @@ func (a *Agent) Stage(ctx context.Context, req StageRequest) error {
 
 	if err := os.Rename(tmpPath, filepath.Join(a.Dir, FileNext)); err != nil {
 		return Errorf(ReasonDownloadFailed, "重命名暂存二进制失败：%v", err)
+	}
+	if art.V6Core != nil {
+		if err := a.stageV6Core(ctx, req, art.V6Core); err != nil {
+			return err
+		}
 	}
 	if err := writeFileAtomic(a.Dir, FileManifest, req.Manifest, 0o644); err != nil {
 		return Errorf(ReasonDownloadFailed, "写入清单失败：%v", err)

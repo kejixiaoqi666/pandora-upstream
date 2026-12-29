@@ -74,11 +74,32 @@ func (h *Helper) revert(ctx context.Context, state *os.Root, req Request) error 
 		Stage:            stageInstalling,
 		Revert:           true,
 	}
+	// 若伴生 V6 内核也有有效的 .prev 且与现装不同，成对退回；否则保持纯主程序退回行为不变。
+	if v6Fi, v6Err := os.Lstat(h.v6PrevPath()); v6Err == nil && v6Fi.Mode().IsRegular() && prevWithinRevertWindow(v6Fi.ModTime(), h.now()) {
+		if v6PrevSum, err := sha256File(h.v6PrevPath()); err == nil {
+			if v6Cur, v6Existed, err := inspectV6File(h.v6BinPath()); err == nil && v6Existed && v6Cur != v6PrevSum {
+				if err := copyFileSync(h.v6PrevPath(), h.v6NewPath(), 0o755); err != nil {
+					return fail(fmt.Sprintf("准备退回 V6 内核失败：%v", err))
+				}
+				if sum, err := sha256File(h.v6NewPath()); err != nil || sum != v6PrevSum {
+					return fail("拷出的上一版 V6 内核摘要不符")
+				}
+				rec.V6TargetSHA256 = v6PrevSum
+				rec.V6PrevSHA256 = v6Cur
+				rec.V6PrevExisted = true
+			}
+		}
+	}
 	if err := h.saveRecord(rec); err != nil {
 		return fail(err.Error())
 	}
 	if err := copyFileSync(h.binPath(), h.prevPath(), 0o755); err != nil {
 		return fail(err.Error())
+	}
+	if rec.V6TargetSHA256 != "" {
+		if err := copyFileSync(h.v6BinPath(), h.v6PrevPath(), 0o755); err != nil {
+			return fail(fmt.Sprintf("备份退回前 V6 内核失败：%v", err))
+		}
 	}
 
 	return h.swapReverted(ctx, state, rec)
@@ -102,6 +123,14 @@ func (h *Helper) swapReverted(ctx context.Context, state *os.Root, rec workRecor
 		}
 		// 改名已生效、只是目录没同步上：当作换上了，接着确认
 		h.log().Warn("换上上一版后同步目录失败，照常确认", "job_id", rec.JobID, "err", err)
+	}
+	if rec.V6TargetSHA256 != "" {
+		if err := renameSync(h.v6NewPath(), h.v6BinPath()); err != nil {
+			if v6Cur, v6Existed, _ := inspectV6File(h.v6BinPath()); !v6Existed || v6Cur != rec.V6TargetSHA256 {
+				return h.rollbackWith(ctx, state, rec, PhaseFailed, ReasonApplyFailed, fmt.Sprintf("换上上一版 V6 内核失败：%v", err), false)
+			}
+			h.log().Warn("换上上一版 V6 内核后同步目录失败，照常确认", "job_id", rec.JobID, "err", err)
+		}
 	}
 	rec.Stage = stageInstalled
 	rec.StartedAt = h.now().Unix()

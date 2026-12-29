@@ -9,14 +9,24 @@ import (
 )
 
 var (
-	sha256HexRegex = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	fileNameRegex  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	sha256HexRegex  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	fileNameRegex   = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	abiVersionRegex = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
 )
 
-// Artifact 描述单个目标架构的发布二进制文件名与期望的 sha256 摘要。
+// V6CoreArtifact 描述随主程序配套发布的可选 V6 rn_server_bin 伴生工件。
+// 旧清单或 Go-only 发布不包含该字段时为 nil，行为与原版完全一致。
+type V6CoreArtifact struct {
+	File       string `json:"file"`
+	SHA256     string `json:"sha256"`
+	ABIVersion string `json:"abi_version"`
+}
+
+// Artifact 描述单个目标架构的发布二进制文件名与期望的 sha256 摘要，及可选 V6 伴生工件。
 type Artifact struct {
-	File   string `json:"file"`
-	SHA256 string `json:"sha256"`
+	File   string          `json:"file"`
+	SHA256 string          `json:"sha256"`
+	V6Core *V6CoreArtifact `json:"v6_core,omitempty"`
 }
 
 // Manifest 是发布清单内容（原字节为签名对象，不重新序列化）。
@@ -72,12 +82,27 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 		if !sha256HexRegex.MatchString(art.SHA256) {
 			return nil, Errorf(ReasonManifestInvalid, "架构 %s 的 sha256 格式不合规（须为 64 位小写十六进制）: %s", arch, art.SHA256)
 		}
-		if !fileNameRegex.MatchString(art.File) {
+		if !validArtifactFileName(art.File) {
 			return nil, Errorf(ReasonManifestInvalid, "架构 %s 的文件名不合规: %s", arch, art.File)
+		}
+		if art.V6Core != nil {
+			if !validArtifactFileName(art.V6Core.File) {
+				return nil, Errorf(ReasonManifestInvalid, "架构 %s 的 v6_core 文件名不合规: %s", arch, art.V6Core.File)
+			}
+			if !sha256HexRegex.MatchString(art.V6Core.SHA256) {
+				return nil, Errorf(ReasonManifestInvalid, "架构 %s 的 v6_core sha256 格式不合规: %s", arch, art.V6Core.SHA256)
+			}
+			if !abiVersionRegex.MatchString(art.V6Core.ABIVersion) {
+				return nil, Errorf(ReasonManifestInvalid, "架构 %s 的 v6_core abi_version 不合规: %q", arch, art.V6Core.ABIVersion)
+			}
 		}
 	}
 
 	return &m, nil
+}
+
+func validArtifactFileName(name string) bool {
+	return name != "." && name != ".." && fileNameRegex.MatchString(name)
 }
 
 // ArchKey 拼接架构键：linux- + goarch（例如 linux-amd64）。

@@ -26,6 +26,10 @@ type workRecord struct {
 	// Revert 为真表示这一次是「装回上一版」：Target 是原来的 .prev，Prev 是退回前装着的版本（此时已拷成 .prev）。
 	// 成功时据此写工作区 reverted；确认、续做、回退的走法与升级完全相同。
 	Revert bool `json:"revert,omitempty"`
+	// 可选 V6 rn_server_bin 伴生工件状态：为空表示本次升级不涉及 V6 内核。
+	V6TargetSHA256 string `json:"v6_target_sha256,omitempty"`
+	V6PrevSHA256   string `json:"v6_prev_sha256,omitempty"`
+	V6PrevExisted  bool   `json:"v6_prev_existed,omitempty"`
 	// 进入回退时记下要写的结局，续做回退时照用。
 	ResultPhase  string `json:"result_phase,omitempty"`
 	ResultCode   string `json:"result_code,omitempty"`
@@ -43,6 +47,7 @@ type Helper struct {
 	StateParent  string // DefaultStateParent；StateDir = StateParent/StateSubdir
 	WorkDir      string // DefaultWorkDir
 	BinPath      string // DefaultBinPath；.prev / .new 在同目录
+	V6BinPath    string // 可选覆盖 V6 rn_server_bin 路径；空时生产取 DefaultV6BinPath
 	Keyring      *Keyring
 	BuildSerial  uint64
 	GOARCH       string
@@ -73,6 +78,7 @@ func (h *Helper) Run(ctx context.Context) error {
 		return err
 	}
 	h.settleKeep()
+	h.settleV6Keep()
 
 	state, err := openStateDir(h.stateParent())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -207,13 +213,13 @@ func (h *Helper) removeWorkArtifacts() {
 func (h *Helper) take(ctx context.Context, state *os.Root) error {
 	wd := h.workDir()
 	copyErrs := make(map[string]error)
-	for _, name := range []string{FileRequest, FileNext, FileManifest, FileSignature} {
+	for _, name := range []string{FileRequest, FileNext, FileV6Next, FileManifest, FileSignature} {
 		dst := filepath.Join(wd, name)
 		var max int64
 		switch name {
 		case FileRequest:
 			max = MaxSmallFileBytes
-		case FileNext:
+		case FileNext, FileV6Next:
 			max = MaxBinaryBytes
 		case FileManifest:
 			max = MaxManifestBytes
@@ -224,7 +230,7 @@ func (h *Helper) take(ctx context.Context, state *os.Root) error {
 			copyErrs[name] = err
 		}
 	}
-	for _, name := range []string{FileNext, FileManifest, FileSignature} {
+	for _, name := range []string{FileNext, FileV6Next, FileManifest, FileSignature} {
 		_ = removeState(state, name)
 	}
 	// request 删不掉（被换成非空目录等）时 path 单元会立即再触发：报错退出，让 journal 与单元状态看得出来
@@ -253,7 +259,7 @@ func (h *Helper) take(ctx context.Context, state *os.Root) error {
 
 	if req.Revert {
 		// 退回不用暂存件：缺了或拷不出来都不算错，拷进来的也不留在工作区
-		for _, name := range []string{FileNext, FileManifest, FileSignature} {
+		for _, name := range []string{FileNext, FileV6Next, FileManifest, FileSignature} {
 			_ = os.Remove(h.workFile(name))
 		}
 		return h.revert(ctx, state, req)
@@ -297,6 +303,26 @@ func (h *Helper) take(ctx context.Context, state *os.Root) error {
 	if nextSum != art.SHA256 {
 		h.finish(state, nil, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonSHA256Mismatch, Detail: "二进制摘要与清单不符"})
 		return nil
+	}
+	if art.V6Core != nil {
+		if copyErrs[FileV6Next] != nil {
+			h.finish(state, nil, &Result{
+				JobID:      req.JobID,
+				Phase:      PhaseFailed,
+				ReasonCode: ReasonApplyFailed,
+				Detail:     fmt.Sprintf("V6 内核暂存文件不可用：%v", copyErrs[FileV6Next]),
+			})
+			return nil
+		}
+		v6Sum, err := sha256File(h.workFile(FileV6Next))
+		if err != nil {
+			h.finish(state, nil, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonApplyFailed, Detail: "V6 内核暂存文件不可用：" + err.Error()})
+			return nil
+		}
+		if v6Sum != art.V6Core.SHA256 {
+			h.finish(state, nil, &Result{JobID: req.JobID, Phase: PhaseFailed, ReasonCode: ReasonSHA256Mismatch, Detail: "V6 内核摘要与清单不符"})
+			return nil
+		}
 	}
 
 	// 只在两次校验均通过后迁移；失败不动二进制、.prev 或运行中的服务。
@@ -342,11 +368,21 @@ func (h *Helper) install(ctx context.Context, state *os.Root, req Request, art A
 	if err := copyFileSync(h.workFile(FileNext), h.newPath(), 0o755); err != nil {
 		return fail(err)
 	}
+	if art.V6Core != nil {
+		if err := h.prepareV6Install(&rec, art.V6Core); err != nil {
+			return fail(err)
+		}
+	}
 	if err := h.saveRecord(rec); err != nil {
 		return fail(err)
 	}
 	if err := renameSync(h.newPath(), h.binPath()); err != nil {
 		return fail(err)
+	}
+	if art.V6Core != nil {
+		if err := renameSync(h.v6NewPath(), h.v6BinPath()); err != nil {
+			return h.rollbackWith(ctx, state, rec, PhaseFailed, ReasonApplyFailed, fmt.Sprintf("替换 V6 内核失败：%v", err), false)
+		}
 	}
 
 	rec.Stage = stageInstalled
@@ -498,6 +534,10 @@ func (h *Helper) rollbackWith(ctx context.Context, state *os.Root, rec workRecor
 			return nil
 		}
 	}
+	if err := h.rollbackV6Companion(rec); err != nil {
+		h.finish(state, &rec, &Result{JobID: rec.JobID, Phase: PhaseFailed, ReasonCode: ReasonRollbackFailed, Detail: err.Error()})
+		return nil
+	}
 
 	if !restart {
 		h.finish(state, &rec, &Result{JobID: rec.JobID, Phase: phase, ReasonCode: code, Detail: detail})
@@ -532,7 +572,7 @@ func (h *Helper) finish(state *os.Root, rec *workRecord, res *Result) {
 		_ = removeState(state, FileHealthy)
 	}
 	// 工作区的 reverted 不删：它管的是下一次退回，不属于这一次任务
-	for _, name := range []string{FileRequest, FileNext, FileManifest, FileSignature} {
+	for _, name := range []string{FileRequest, FileNext, FileV6Next, FileManifest, FileSignature} {
 		_ = os.Remove(h.workFile(name))
 	}
 	// 工作区记录删掉之后才动 .prev：记录还在时 path 单元改跑 .prev 续做，先放回更早的那版，
@@ -544,13 +584,16 @@ func (h *Helper) finish(state *os.Root, rec *workRecord, res *Result) {
 			if cur, err := sha256File(h.binPath()); err == nil && cur == rec.PrevSHA256 {
 				h.restorePrev(cur)
 			}
+			h.restoreV6Prev(*rec)
 		}
 		_ = os.Remove(h.keepPath())
+		_ = os.Remove(h.v6KeepPath())
 	}
 	// 提前结束的路径可能留下半截的 .new / .tmp；.prev 留着给下次回退
 	for _, p := range []string{h.newPath(), h.newPath() + ".tmp", h.prevPath() + ".tmp"} {
 		_ = os.Remove(p)
 	}
+	h.cleanupV6Temps()
 }
 
 // settleKeep 在没有工作区记录时收拾上一次留下的 .prev.keep（finish 在删记录与放回之间被打断）：

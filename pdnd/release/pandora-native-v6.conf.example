@@ -1,0 +1,18 @@
+# 可选单机灰度启用 V6 rn_server_bin 数据面的 systemd drop-in 模板。
+#
+# 默认安装的 pandora-native.service 继续以 Go NativeCore 启动，不改动主单元及其全部安全加固项
+# （ProtectSystem=strict、NoNewPrivileges=true、MemoryDenyWriteExecute=true 等保持原样）。
+#
+# 启用单机灰度：
+#   install -d -o root -g root -m 0755 /etc/systemd/system/pandora-native.service.d
+#   install -o root -g root -m 0644 pandora-native-v6.conf.example \
+#     /etc/systemd/system/pandora-native.service.d/60-v6-core.conf
+#   printf 'PANDORA_V6_BIN=/usr/local/bin/rn_server_bin\n' > /etc/pandora-native/v6.env
+#   chown root:pandora /etc/pandora-native/v6.env && chmod 0640 /etc/pandora-native/v6.env
+#   systemctl daemon-reload && systemctl restart pandora-native
+#
+# 秒回 Go NativeCore：
+#   rm -f /etc/pandora-native/v6.env
+#   systemctl restart pandora-native
+[Service]
+EnvironmentFile=-/etc/pandora-native/v6.env

@@ -96,23 +96,28 @@ func savedNote(have, total int64) string {
 }
 
 func (a *Agent) removePartial() {
-	for _, name := range []string{FilePartial, FilePartialMeta} {
+	a.removePartialPair(FilePartial, FilePartialMeta)
+	a.removePartialPair(FileV6Partial, FileV6PartialMeta)
+}
+
+func (a *Agent) removePartialPair(partName, metaName string) {
+	for _, name := range []string{partName, metaName} {
 		_ = os.Remove(filepath.Join(a.Dir, name))
 	}
 }
 
 // loadPartial 返回还能接着下的半截和它的长度：记录完好、属于这个目标、有强 ETag、文件是不超上限的普通文件。
 // 其余情况（含上次崩在半路留下的）一律清掉，从头下。
-func (a *Agent) loadPartial(wantSHA string, max int64) (partialMeta, int64) {
+func (a *Agent) loadPartial(wantSHA string, max int64, partName, metaName string) (partialMeta, int64) {
 	var m partialMeta
-	raw, err := readSmallFile(filepath.Join(a.Dir, FilePartialMeta))
+	raw, err := readSmallFile(filepath.Join(a.Dir, metaName))
 	if err == nil {
 		err = json.Unmarshal(raw, &m)
 	}
-	fi, statErr := os.Lstat(filepath.Join(a.Dir, FilePartial))
+	fi, statErr := os.Lstat(filepath.Join(a.Dir, partName))
 	if err != nil || statErr != nil || m.SHA256 != wantSHA || !strongETag(m.ETag) ||
 		(m.Encoding != "" && m.Encoding != "gzip") || !fi.Mode().IsRegular() || fi.Size() == 0 || fi.Size() > max {
-		a.removePartial()
+		a.removePartialPair(partName, metaName)
 		return partialMeta{}, 0
 	}
 	return m, fi.Size()
@@ -140,6 +145,14 @@ func (a *Agent) httpClient() *http.Client {
 // download 把 rawURL 的二进制下到 dst 并核对它的摘要是 wantSHA（清单里的值）。
 // 网络部分没下完时，到手的字节留在 next.part，下一次调用接着下；下完的那份不管对不对都不留。
 func (a *Agent) download(ctx context.Context, rawURL, wantSHA, dst string, max int64) error {
+	return a.downloadWithPartial(ctx, rawURL, wantSHA, dst, max, FilePartial, FilePartialMeta)
+}
+
+func (a *Agent) downloadV6(ctx context.Context, rawURL, wantSHA, dst string, max int64) error {
+	return a.downloadWithPartial(ctx, rawURL, wantSHA, dst, max, FileV6Partial, FileV6PartialMeta)
+}
+
+func (a *Agent) downloadWithPartial(ctx context.Context, rawURL, wantSHA, dst string, max int64, partName, metaName string) error {
 	if max <= 0 {
 		max = MaxBinaryBytes
 	}
@@ -152,13 +165,13 @@ func (a *Agent) download(ctx context.Context, rawURL, wantSHA, dst string, max i
 	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
 	defer cancel()
 
-	encoding, err := a.fetch(ctx, rawURL, redactURL(parsed), wantSHA, max)
+	encoding, err := a.fetch(ctx, rawURL, redactURL(parsed), wantSHA, max, partName, metaName)
 	if err != nil {
 		return err
 	}
-	digest, err := a.unpack(encoding, dst, max)
+	digest, err := a.unpack(encoding, dst, max, partName)
 	// 摘要不符或解不开的那份留着只会让下一次接着错：清掉，下次从头下。
-	a.removePartial()
+	a.removePartialPair(partName, metaName)
 	if err != nil {
 		_ = os.Remove(dst)
 		return err
@@ -170,10 +183,10 @@ func (a *Agent) download(ctx context.Context, rawURL, wantSHA, dst string, max i
 	return nil
 }
 
-// fetch 把还缺的字节下进 next.part，返回它存的是哪种表示（空或 gzip）。
-// next.part 存服务器发来的原样字节：面板对节点端回 gzip 表示（约原文的 1/3），按它的偏移续传比按原文省一半以上流量。
-func (a *Agent) fetch(ctx context.Context, rawURL, where, wantSHA string, max int64) (string, error) {
-	meta, have := a.loadPartial(wantSHA, max)
+// fetch 把还缺的字节下进 partName，返回它存的是哪种表示（空或 gzip）。
+// partName 存服务器发来的原样字节：面板对节点端回 gzip 表示（约原文的 1/3），按它的偏移续传比按原文省一半以上流量。
+func (a *Agent) fetch(ctx context.Context, rawURL, where, wantSHA string, max int64, partName, metaName string) (string, error) {
+	meta, have := a.loadPartial(wantSHA, max, partName, metaName)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -199,7 +212,7 @@ func (a *Agent) fetch(ctx context.Context, rawURL, where, wantSHA string, max in
 	switch {
 	case resp.StatusCode == http.StatusOK:
 		// 没有半截，或服务器上的内容换过了（If-Range 对不上，回的是整份）：从头来。
-		a.removePartial()
+		a.removePartialPair(partName, metaName)
 		have = 0
 		if !encodingOK {
 			return "", Errorf(ReasonDownloadFailed, "下载的响应是不认识的编码")
@@ -212,7 +225,7 @@ func (a *Agent) fetch(ctx context.Context, rawURL, where, wantSHA string, max in
 			// 记录先于数据落盘：只有数据没有记录的半截认不出属于谁，下次直接清掉。
 			body, err := json.Marshal(meta)
 			if err == nil {
-				err = writeFileAtomic(a.Dir, FilePartialMeta, body, 0o600)
+				err = writeFileAtomic(a.Dir, metaName, body, 0o600)
 			}
 			if err != nil {
 				return "", Errorf(ReasonDownloadFailed, "写续传记录失败：%v", err)
@@ -221,19 +234,19 @@ func (a *Agent) fetch(ctx context.Context, rawURL, where, wantSHA string, max in
 	case resp.StatusCode == http.StatusPartialContent && have > 0:
 		start, whole, ok := parseContentRange(resp.Header.Get("Content-Range"))
 		if !ok || start != have || whole > max || !encodingOK || encoding != meta.Encoding {
-			a.removePartial()
+			a.removePartialPair(partName, metaName)
 			return "", Errorf(ReasonDownloadFailed, "续传的响应接不上已下的部分，已丢弃，下次从头下")
 		}
 		total, flags = whole, os.O_WRONLY|os.O_APPEND
 	case resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && have > 0:
-		a.removePartial()
+		a.removePartialPair(partName, metaName)
 		return "", Errorf(ReasonDownloadFailed, "下载返回 HTTP 416：已下的部分用不上，已丢弃，下次从头下")
 	default:
 		// 面板重启、限流之类的一时失败：半截留着
 		return "", Errorf(ReasonDownloadFailed, "下载返回 HTTP %d%s", resp.StatusCode, savedNote(have, 0))
 	}
 
-	f, err := os.OpenFile(filepath.Join(a.Dir, FilePartial), flags, 0o600)
+	f, err := os.OpenFile(filepath.Join(a.Dir, partName), flags, 0o600)
 	if err != nil {
 		return "", Errorf(ReasonDownloadFailed, "打开暂存文件失败：%v", err)
 	}
@@ -243,27 +256,27 @@ func (a *Agent) fetch(ctx context.Context, rawURL, where, wantSHA string, max in
 	have += n
 	switch {
 	case have > max:
-		a.removePartial()
+		a.removePartialPair(partName, metaName)
 		return "", Errorf(ReasonDownloadFailed, "超过上限 %d 字节", max)
 	case syncErr != nil || closeErr != nil:
-		a.removePartial()
+		a.removePartialPair(partName, metaName)
 		return "", Errorf(ReasonDownloadFailed, "写暂存文件失败：%v", errors.Join(syncErr, closeErr))
 	case copyErr != nil:
 		if !strongETag(meta.ETag) {
-			a.removePartial()
+			a.removePartialPair(partName, metaName)
 			have = 0
 		}
 		return "", Errorf(ReasonDownloadFailed, "下载失败：%s：传到一半：%v%s", where, plainErr(copyErr), savedNote(have, total))
 	case total >= 0 && have != total:
-		a.removePartial()
+		a.removePartialPair(partName, metaName)
 		return "", Errorf(ReasonDownloadFailed, "下载的长度与服务器说的不符，已丢弃，下次从头下")
 	}
 	return meta.Encoding, nil
 }
 
-// unpack 把下完的 next.part 还原成原文写到 dst，返回原文的 sha256 小写 hex。
-func (a *Agent) unpack(encoding, dst string, max int64) (string, error) {
-	src, err := os.Open(filepath.Join(a.Dir, FilePartial))
+// unpack 把下完的 partName 还原成原文写到 dst，返回原文的 sha256 小写 hex。
+func (a *Agent) unpack(encoding, dst string, max int64, partName string) (string, error) {
+	src, err := os.Open(filepath.Join(a.Dir, partName))
 	if err != nil {
 		return "", Errorf(ReasonDownloadFailed, "打开暂存文件失败：%v", err)
 	}

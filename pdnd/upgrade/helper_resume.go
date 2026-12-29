@@ -27,6 +27,18 @@ func (h *Helper) resume(ctx context.Context, rec workRecord) error {
 	switch rec.Stage {
 	case stageInstalling:
 		if cur == rec.TargetSHA256 {
+			if rec.V6TargetSHA256 != "" {
+				v6Cur, v6Existed, v6Err := inspectV6File(h.v6BinPath())
+				if v6Err != nil || !v6Existed || v6Cur != rec.V6TargetSHA256 {
+					if newSum, err := sha256File(h.v6NewPath()); err == nil && newSum == rec.V6TargetSHA256 {
+						if err := renameSync(h.v6NewPath(), h.v6BinPath()); err != nil {
+							return h.rollback(ctx, state, rec, PhaseFailed, ReasonApplyFailed, fmt.Sprintf("续做替换 V6 内核失败：%v", err))
+						}
+					} else {
+						return h.rollback(ctx, state, rec, PhaseFailed, ReasonApplyFailed, "助手被打断后 V6 内核未就位，已成对回退")
+					}
+				}
+			}
 			rec.Stage = stageInstalled
 			rec.StartedAt = now
 			if err := h.saveRecord(rec); err != nil {
@@ -41,6 +53,11 @@ func (h *Helper) resume(ctx context.Context, rec workRecord) error {
 			}
 		}
 		if cur == rec.PrevSHA256 {
+			if rec.V6TargetSHA256 != "" {
+				if err := h.rollbackV6Companion(rec); err != nil {
+					return h.rollback(ctx, state, rec, PhaseFailed, ReasonRollbackFailed, err.Error())
+				}
+			}
 			h.finish(state, &rec, &Result{
 				JobID:      rec.JobID,
 				Phase:      PhaseFailed,
@@ -54,6 +71,12 @@ func (h *Helper) resume(ctx context.Context, rec workRecord) error {
 	case stageInstalled:
 		if cur != rec.TargetSHA256 {
 			return h.rollback(ctx, state, rec, PhaseFailed, ReasonApplyFailed, "二进制已被替换成别的版本")
+		}
+		if rec.V6TargetSHA256 != "" {
+			v6Cur, v6Existed, v6Err := inspectV6File(h.v6BinPath())
+			if v6Err != nil || !v6Existed || v6Cur != rec.V6TargetSHA256 {
+				return h.rollback(ctx, state, rec, PhaseFailed, ReasonApplyFailed, "V6 内核已被替换或缺失")
+			}
 		}
 		if rec.Resumed {
 			if h.healthyOK(state, rec) {

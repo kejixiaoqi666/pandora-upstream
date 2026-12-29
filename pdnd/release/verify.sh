@@ -90,4 +90,42 @@ case "${templates_listed}" in
   *) echo "manifest lists only part of the kernel defense templates; all three must be listed and verify" >&2; exit 1 ;;
 esac
 
+# 可选伴生 V6 rn_server_bin 工件：要么两架构都列、都存在且摘要与架构一致，要么都没列（Go-only 发布）。
+V6_NAMES=(
+  rn-server-linux-amd64
+  rn-server-linux-arm64
+)
+v6_listed=0
+for name in "${V6_NAMES[@]}"; do
+  if grep -q "\"name\":\"${name}\"" "${MANIFEST}"; then
+    v6_listed=$((v6_listed + 1))
+  fi
+done
+case "${v6_listed}" in
+  0) echo "note: manifest lists no v6_core companion binaries (Go-only release)" ;;
+  2)
+    for name in "${V6_NAMES[@]}"; do
+      path="${RELEASE_DIR}/${name}"
+      if [[ "${OSTYPE:-}" == linux* ]]; then
+        [[ -x "${path}" ]] || { echo "missing or non-executable v6_core artifact: ${path}" >&2; exit 1; }
+      else
+        [[ -f "${path}" ]] || { echo "missing v6_core artifact: ${path}" >&2; exit 1; }
+      fi
+      expected="$(awk -v name="${name}" 'index($0, "\"name\":\"" name "\"") { split($0, parts, "\"sha256\":\""); split(parts[2], hash, "\""); print hash[1]; exit }' "${MANIFEST}")"
+      [[ "${#expected}" -eq 64 ]] || { echo "manifest hash missing for ${name}" >&2; exit 1; }
+      actual="$(sha256sum "${path}" | awk '{print $1}')"
+      [[ "${actual}" == "${expected}" ]] || { echo "hash mismatch for ${name}" >&2; exit 1; }
+      if command -v file >/dev/null 2>&1; then
+        description="$(file -b "${path}")"
+        case "${name}" in
+          *-amd64) [[ "${description}" == *"x86-64"* ]] || { echo "architecture mismatch for ${name}: ${description}" >&2; exit 1; } ;;
+          *-arm64) [[ "${description}" == *"aarch64"* || "${description}" == *"ARM64"* ]] || { echo "architecture mismatch for ${name}: ${description}" >&2; exit 1; } ;;
+        esac
+      fi
+      echo "verified ${name} ${actual}"
+    done
+    ;;
+  *) echo "manifest lists only part of v6_core artifacts; both amd64 and arm64 must be listed and verify" >&2; exit 1 ;;
+esac
+
 echo "release verified: version=${version}"

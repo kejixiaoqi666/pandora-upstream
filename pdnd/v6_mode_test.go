@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -264,4 +265,40 @@ func TestInitV6TenantDoesNotStartCacheOnSessionFailure(t *testing.T) {
 	if kernel.applied != 0 {
 		t.Fatalf("cached inbound started despite session failure: applied=%d", kernel.applied)
 	}
+}
+
+func TestResolveV6BinPrecedenceAndDropInTemplate(t *testing.T) {
+	t.Run("default_empty_uses_native_go", func(t *testing.T) {
+		t.Setenv(EnvV6Bin, "")
+		if got := resolveV6Bin(""); got != "" {
+			t.Fatalf("got=%q want empty", got)
+		}
+	})
+	t.Run("env_enables_v6_canary", func(t *testing.T) {
+		t.Setenv(EnvV6Bin, "  /usr/local/bin/rn_server_bin  ")
+		if got := resolveV6Bin(""); got != "/usr/local/bin/rn_server_bin" {
+			t.Fatalf("got=%q", got)
+		}
+	})
+	t.Run("cli_overrides_env", func(t *testing.T) {
+		t.Setenv(EnvV6Bin, "/usr/local/bin/rn_server_bin")
+		if got := resolveV6Bin("/opt/custom/rn_server_bin"); got != "/opt/custom/rn_server_bin" {
+			t.Fatalf("got=%q", got)
+		}
+	})
+	t.Run("dropin_template_keeps_hardening_intact", func(t *testing.T) {
+		raw, err := os.ReadFile("release/pandora-native-v6.conf.example")
+		if err != nil {
+			t.Fatalf("read drop-in template: %v", err)
+		}
+		text := string(raw)
+		if !strings.Contains(text, "EnvironmentFile=-/etc/pandora-native/v6.env") {
+			t.Fatalf("drop-in missing optional EnvironmentFile: %s", text)
+		}
+		for _, forbidden := range []string{"ProtectSystem=false", "NoNewPrivileges=false", "MemoryDenyWriteExecute=false", "User=root"} {
+			if strings.Contains(text, forbidden) {
+				t.Fatalf("drop-in weakens hardening: %s", forbidden)
+			}
+		}
+	})
 }

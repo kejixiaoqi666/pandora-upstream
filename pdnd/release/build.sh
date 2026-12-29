@@ -102,6 +102,28 @@ ARTIFACTS=(
   pandora-h3-probe-linux-arm64
 )
 
+# 可选伴生 V6 rn_server_bin 工件：仅当显式设置 V6_CORE_DIR 时纳入发布目录与 manifest.json；
+# 未设置时产出与现行 Go-only 发布逐字节一致。
+V6_CORE_DIR="${V6_CORE_DIR:-}"
+V6_ABI_VERSION="${V6_ABI_VERSION:-v6-abi-1}"
+V6_ARTIFACTS=()
+if [[ -n "${V6_CORE_DIR}" ]]; then
+  if [[ ! "${V6_ABI_VERSION}" =~ ^[A-Za-z0-9._+-]{1,64}$ ]]; then
+    echo "invalid V6_ABI_VERSION: ${V6_ABI_VERSION}" >&2
+    exit 1
+  fi
+  for arch in amd64 arm64; do
+    v6_name="rn-server-linux-${arch}"
+    v6_src="${V6_CORE_DIR}/${v6_name}"
+    [[ -f "${v6_src}" && ! -L "${v6_src}" ]] || { echo "missing v6 core artifact: ${v6_src}" >&2; exit 1; }
+    if [[ "${OSTYPE:-}" == linux* ]]; then
+      [[ -x "${v6_src}" ]] || { echo "non-executable v6 core artifact: ${v6_src}" >&2; exit 1; }
+    fi
+    install -m 0755 "${v6_src}" "${OUTPUT_DIR}/${v6_name}"
+    V6_ARTIFACTS+=("${v6_name}")
+  done
+fi
+
 # 内核层防御的 systemd 模板（面板安装器里的 heredoc 与它们逐行一致，面板测试钉住）：随发布包一起出，manifest 记哈希，
 # verify.sh 校验。助手本身就是 pandora-native 的 defense-apply 子命令，哈希已含在上面的制品里。
 DEFENSE_TEMPLATES=(
@@ -140,7 +162,50 @@ done
     [[ "${i}" -eq "${last}" ]] && sep=""
     printf '    {"name":"%s","sha256":"%s"}%s\n' "${name}" "$(sha256sum "${OUTPUT_DIR}/${name}" | awk '{print $1}')" "${sep}"
   done
-  printf '  ]\n}\n'
+  if [[ "${#V6_ARTIFACTS[@]}" -gt 0 ]]; then
+    printf '  ],\n'
+    printf '  "v6_core": {\n'
+    printf '    "abi_version": "'; json_escape "${V6_ABI_VERSION}"; printf '",\n'
+    printf '    "artifacts": [\n'
+    last_v6=$(( ${#V6_ARTIFACTS[@]} - 1 ))
+    for i in "${!V6_ARTIFACTS[@]}"; do
+      name="${V6_ARTIFACTS[$i]}"
+      sep=","
+      [[ "${i}" -eq "${last_v6}" ]] && sep=""
+      printf '      {"name":"%s","sha256":"%s"}%s\n' "${name}" "$(sha256sum "${OUTPUT_DIR}/${name}" | awk '{print $1}')" "${sep}"
+    done
+    printf '    ]\n  }\n}\n'
+  else
+    printf '  ]\n}\n'
+  fi
 } > "${OUTPUT_DIR}/manifest.json"
+
+# 可选产出面向节点在线升级（pdnd/upgrade + signmanifest）的 schema:1 pdnd-manifest.json（仅当显式给 PDND_SERIAL 时写出）。
+if [[ -n "${PDND_SERIAL:-}" ]]; then
+  if [[ ! "${PDND_SERIAL}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "PDND_SERIAL must be a positive integer, got '${PDND_SERIAL}'" >&2
+    exit 1
+  fi
+  amd64_sha="$(sha256sum "${OUTPUT_DIR}/pandora-native-linux-amd64" | awk '{print $1}')"
+  arm64_sha="$(sha256sum "${OUTPUT_DIR}/pandora-native-linux-arm64" | awk '{print $1}')"
+  {
+    printf '{\n'
+    printf '  "schema": 1,\n'
+    printf '  "version": "'; json_escape "${VERSION}"; printf '",\n'
+    printf '  "serial": %s,\n' "${PDND_SERIAL}"
+    printf '  "artifacts": {\n'
+    if [[ "${#V6_ARTIFACTS[@]}" -gt 0 ]]; then
+      v6_amd64_sha="$(sha256sum "${OUTPUT_DIR}/rn-server-linux-amd64" | awk '{print $1}')"
+      v6_arm64_sha="$(sha256sum "${OUTPUT_DIR}/rn-server-linux-arm64" | awk '{print $1}')"
+      printf '    "linux-amd64": {"file": "pandora-native-linux-amd64", "sha256": "%s", "v6_core": {"file": "rn-server-linux-amd64", "sha256": "%s", "abi_version": "' "${amd64_sha}" "${v6_amd64_sha}"; json_escape "${V6_ABI_VERSION}"; printf '"}},\n'
+      printf '    "linux-arm64": {"file": "pandora-native-linux-arm64", "sha256": "%s", "v6_core": {"file": "rn-server-linux-arm64", "sha256": "%s", "abi_version": "' "${arm64_sha}" "${v6_arm64_sha}"; json_escape "${V6_ABI_VERSION}"; printf '"}}\n'
+    else
+      printf '    "linux-amd64": {"file": "pandora-native-linux-amd64", "sha256": "%s"},\n' "${amd64_sha}"
+      printf '    "linux-arm64": {"file": "pandora-native-linux-arm64", "sha256": "%s"}\n' "${arm64_sha}"
+    fi
+    printf '  }\n}\n'
+  } > "${OUTPUT_DIR}/pdnd-manifest.json"
+  echo "pdnd upgrade manifest: ${OUTPUT_DIR}/pdnd-manifest.json"
+fi
 
 echo "release manifest: ${OUTPUT_DIR}/manifest.json"
