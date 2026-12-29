@@ -14,6 +14,7 @@ import (
 
 	notifysvc "github.com/aegispanel/aegis/internal/module/notify/service"
 	"github.com/aegispanel/aegis/internal/pkg/dbbackup"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
@@ -70,7 +71,10 @@ func (s *Service) loadSystemStatus(ctx context.Context) (SystemStatus, error) {
 	st, err := s.repo.DatabaseStats(ctx)
 	if err != nil {
 		databaseError = "读取数据库状态失败"
-		plog.From(ctx).Warn("读取数据库统计失败", zap.Error(err))
+		// 管理员离开页面、请求被取消不是读失败，不记 warn；探测自己超时照记
+		if !errs.IsCanceled(ctx, err) {
+			plog.From(ctx).Warn("读取数据库统计失败", zap.Error(err))
+		}
 	} else {
 		db = &DatabaseStats{
 			SizeBytes:      st.SizeBytes,

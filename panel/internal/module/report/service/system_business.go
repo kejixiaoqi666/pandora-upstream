@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	paymentsvc "github.com/aegispanel/aegis/internal/module/payment/service"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
@@ -44,6 +45,7 @@ const (
 )
 
 // businessComponent 看成交空档、注册与订阅拉取的走势，取最坏的一项；读不到的一项跳过，全读不到为 unknown。
+// 请求被调用方取消（管理员离开系统状态页）时读失败不记 warn：这一轮的结果没人看，也不是依赖故障。
 func (s *Service) businessComponent(ctx context.Context, now time.Time) Component {
 	c := Component{Key: "business_activity", State: StateOK, Metrics: map[string]any{}}
 	var problems, failed []string
@@ -55,7 +57,9 @@ func (s *Service) businessComponent(ctx context.Context, now time.Time) Componen
 	}
 
 	if r, err := s.deps.Payments.OnlinePaymentRhythm(ctx, now.Add(-paidBaseline), now); err != nil {
-		plog.From(ctx).Warn("读取成交节奏失败", zap.Error(err))
+		if !errs.IsCanceled(ctx, err) {
+			plog.From(ctx).Warn("读取成交节奏失败", zap.Error(err))
+		}
 		failed = append(failed, "成交")
 	} else {
 		c.Metrics["paid_14d"] = r.Count
@@ -78,7 +82,9 @@ func (s *Service) businessComponent(ctx context.Context, now time.Time) Componen
 	} {
 		counts, err := t.read(ctx, now, trendWindow, trendDays)
 		if err != nil || len(counts) != trendDays+1 {
-			plog.From(ctx).Warn("读取业务走势失败", zap.String("metric", t.metric), zap.Error(err))
+			if !errs.IsCanceled(ctx, err) {
+				plog.From(ctx).Warn("读取业务走势失败", zap.String("metric", t.metric), zap.Error(err))
+			}
 			failed = append(failed, t.name)
 			continue
 		}

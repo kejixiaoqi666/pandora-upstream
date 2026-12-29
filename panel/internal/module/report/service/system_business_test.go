@@ -7,8 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
 	notifysvc "github.com/aegispanel/aegis/internal/module/notify/service"
 	paymentsvc "github.com/aegispanel/aegis/internal/module/payment/service"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
 // businessFakes 是业务指标与支付渠道连通要的读数：signups、pulls 为 nil 时回 days+1 个 0（不判断）。
@@ -147,6 +151,30 @@ func TestBusinessComponentUsesMedianOfPreviousDays(t *testing.T) {
 	e.ports.errFor["OnlinePaymentRhythm"] = context.DeadlineExceeded
 	if c := e.svc.businessComponent(context.Background(), testNow); c.State != StateUnknown {
 		t.Fatalf("全读不到该 unknown：%+v", c)
+	}
+}
+
+// 管理员关掉或刷新系统状态页时请求被取消，正在跑的读数都回 context canceled：这不是读失败，不记 warn
+// （12-29 生产上每次离开页面记三行「读取成交节奏失败」「读取业务走势失败」）。ctx 没被取消的同样错误照记。
+func TestSystemStatusCanceledByCallerLogsNoWarn(t *testing.T) {
+	e := newTestEnv()
+	for _, name := range []string{"OnlinePaymentRhythm", "SignupWindows", "FetchWindows"} {
+		e.ports.errFor[name] = context.Canceled
+	}
+	e.store.errFor["DatabaseStats"] = context.Canceled
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	core, logs := observer.New(zap.WarnLevel)
+	_, _ = e.svc.SystemStatus(plog.With(ctx, zap.New(core)))
+	if logs.Len() != 0 {
+		t.Fatalf("调用方取消不该记 warn：%+v", logs.All())
+	}
+
+	core, logs = observer.New(zap.WarnLevel)
+	_, _ = e.svc.SystemStatus(plog.With(context.Background(), zap.New(core)))
+	if logs.FilterMessage("读取业务走势失败").Len() != 2 || logs.FilterMessage("读取成交节奏失败").Len() != 1 || logs.FilterMessage("读取数据库统计失败").Len() != 1 {
+		t.Fatalf("请求没被取消时读失败照记 warn：%+v", logs.All())
 	}
 }
 
