@@ -5,11 +5,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/aegispanel/aegis/internal/pkg/db"
 )
 
-// SetUserEmail 改邮箱并清掉邮箱验证时间；撞唯一约束回 ErrDuplicate（经 mapErr）。
+// SetUserEmail 改邮箱并清掉邮箱验证时间；撞唯一约束回 ErrDuplicate（经 mapErr），撞号是预期结果、SQL 日志不记 Error。
 func (r *Repo) SetUserEmail(ctx context.Context, id uuid.UUID, email string) error {
-	return mapErr(r.d.Conn(ctx).Exec(
+	return mapErr(r.d.Conn(db.ExpectConstraint(ctx, "users_email_key")).Exec(
 		"UPDATE users SET email = ?, email_verified_at = NULL, updated_at = now() WHERE id = ?",
 		email, id,
 	).Error)

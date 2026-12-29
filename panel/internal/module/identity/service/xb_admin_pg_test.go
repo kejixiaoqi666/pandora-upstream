@@ -7,8 +7,12 @@ import (
 
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // 注销相关假端口。seq 非空时各端口把调用名按先后记进同一个切片，用来断言调用顺序。
@@ -248,9 +252,17 @@ func TestPGAdminSetEmail(t *testing.T) {
 		t.Fatal("same email case should not audit")
 	}
 
+	// 撞号是预期结果（回 409），SQL 日志不能记 Error：否则每次撞号都进生产报错分组（12-28 生产出现过）
 	other := e.mkUser(t, ctx, uniqEmail(t, "other"), "Passw0rdLong1")
-	if err := e.svc.AdminSetEmail(actx, u.ID, other.Email, "steal email"); codeOf(err) != errs.Conflict {
+	core, logs := observer.New(zapcore.DebugLevel)
+	if err := e.svc.AdminSetEmail(plog.With(actx, zap.New(core)), u.ID, other.Email, "steal email"); codeOf(err) != errs.Conflict {
 		t.Fatalf("dup: %v", err)
+	}
+	if errLogs := logs.FilterLevelExact(zapcore.ErrorLevel).All(); len(errLogs) != 0 {
+		t.Fatalf("撞号不该记 Error 日志: %v", errLogs)
+	}
+	if logs.FilterMessage("sql").Len() != 1 {
+		t.Fatalf("撞号的 SQL 仍应留一条低级别日志: %v", logs.All())
 	}
 	if err := e.svc.AdminSetEmail(actx, u.ID, "x@deleted.invalid", "bad domain"); codeOf(err) != errs.ValidationFailed || fieldsOf(err)["email"] == "" {
 		t.Fatalf("deleted.invalid: %v", err)

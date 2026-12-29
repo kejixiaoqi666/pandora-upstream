@@ -4,8 +4,10 @@ package db
 // 一律经 ConstraintErrors 把约束违例翻译成本模块的哨兵错误。
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -90,6 +92,25 @@ func violationOf(err error) (Violation, bool) {
 		return Violation{Code: CodeCheck}, true
 	}
 	return Violation{}, false
+}
+
+type expectedKey struct{}
+
+// ExpectConstraint 声明这条语句撞上列出的约束是调用方会翻成业务结果的预期情况（如后台改邮箱撞号回 409），
+// SQL 日志对它记 Debug 而不是 Error，免得每次撞号都进报错分组。只认约束名：同一语句撞上别的约束、出别的错，仍记 Error。
+// 只包在单条语句上：r.d.Conn(db.ExpectConstraint(ctx, "users_email_key"))，不把返回的 ctx 往外传。
+func ExpectConstraint(ctx context.Context, names ...string) context.Context {
+	return context.WithValue(ctx, expectedKey{}, names)
+}
+
+// expectedViolation 判断 err 是不是 ctx 上声明过的约束违例。
+func expectedViolation(ctx context.Context, err error) bool {
+	names, _ := ctx.Value(expectedKey{}).([]string)
+	if len(names) == 0 {
+		return false
+	}
+	v, ok := AsViolation(err)
+	return ok && v.Constraint != "" && slices.Contains(names, v.Constraint)
 }
 
 // EscapeLike 转义 LIKE / ILIKE 模式里的 \ % _（PG 缺省的转义字符就是 \，SQL 里也写明 ESCAPE '\'）。

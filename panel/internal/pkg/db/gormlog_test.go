@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -181,6 +182,37 @@ func TestTraceNonClientCancelErrorsRemainErrors(t *testing.T) {
 			entries := logs.FilterMessage("sql").All()
 			if len(entries) != 1 || entries[0].Level != zap.ErrorLevel {
 				t.Fatalf("SQL logs=%v, want one error entry", entries)
+			}
+		})
+	}
+}
+
+// 只有经 ExpectConstraint 声明过的那个约束降到 Debug：同码的别的约束、没声明的语句仍记 Error。
+func TestTraceExpectedConstraint(t *testing.T) {
+	dup := func(name string) error {
+		return fmt.Errorf("duplicated key not allowed: %w", &pgconn.PgError{Code: CodeUnique, ConstraintName: name})
+	}
+	cases := []struct {
+		name string
+		ctx  context.Context
+		err  error
+		want zapcore.Level
+	}{
+		{"声明过的约束", ExpectConstraint(context.Background(), "users_email_key"), dup("users_email_key"), zap.DebugLevel},
+		{"同码的别的约束", ExpectConstraint(context.Background(), "users_email_key"), dup("users_pkey"), zap.ErrorLevel},
+		{"没声明", context.Background(), dup("users_email_key"), zap.ErrorLevel},
+		{"声明了但不是约束违例", ExpectConstraint(context.Background(), "users_email_key"), errors.New("database unavailable"), zap.ErrorLevel},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			core, logs := observer.New(zapcore.DebugLevel)
+			logger := zap.New(core)
+			newGormLogger(logger, 0).Trace(plog.With(tc.ctx, logger), time.Now(), func() (string, int64) {
+				return "UPDATE users SET email = $1", 0
+			}, tc.err)
+			entries := logs.FilterMessage("sql").All()
+			if len(entries) != 1 || entries[0].Level != tc.want {
+				t.Fatalf("SQL logs=%v, want one %v entry", entries, tc.want)
 			}
 		})
 	}

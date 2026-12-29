@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/aegispanel/aegis/internal/module/identity/model"
+	"github.com/aegispanel/aegis/internal/pkg/db"
 )
 
 // GroupRow 是用户组加组内用户数。
@@ -31,9 +32,9 @@ func (r *Repo) ListGroups(ctx context.Context) ([]GroupRow, error) {
 	return rows, nil
 }
 
-// InsertGroup 插入用户组。
+// InsertGroup 插入用户组；code 撞号回 ErrDuplicate（service 回 409），SQL 日志不记 Error。
 func (r *Repo) InsertGroup(ctx context.Context, g *model.UserGroup) error {
-	return mapErr(r.d.Conn(ctx).Create(g).Error)
+	return mapErr(r.d.Conn(db.ExpectConstraint(ctx, "user_groups_code_key")).Create(g).Error)
 }
 
 // UpdateGroup 更新组名与描述。

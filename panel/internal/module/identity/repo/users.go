@@ -131,9 +131,9 @@ func (r *Repo) LockUser(ctx context.Context, id uuid.UUID) (model.User, bool, er
 	return u, true, nil
 }
 
-// InsertUser 插入用户；id、created_at 由库生成并回填。
+// InsertUser 插入用户；id、created_at 由库生成并回填。邮箱撞号回 ErrDuplicate，调用方都翻成业务结果，SQL 日志不记 Error。
 func (r *Repo) InsertUser(ctx context.Context, u *model.User) error {
-	return mapErr(r.d.Conn(ctx).Create(u).Error)
+	return mapErr(r.d.Conn(db.ExpectConstraint(ctx, "users_email_key")).Create(u).Error)
 }
 
 // SetUserStatus 更新用户状态。

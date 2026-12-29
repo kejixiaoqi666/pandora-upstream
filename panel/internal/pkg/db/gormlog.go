@@ -89,7 +89,8 @@ func (l *gormZapLogger) Trace(ctx context.Context, begin time.Time, fc func() (s
 			zap.Int64("dur_ms", dur.Milliseconds()),
 			zap.Error(err),
 		}
-		if errs.IsCanceled(ctx, err) {
+		// 客户端取消、调用方经 ExpectConstraint 声明过的约束违例都不是故障，记 Debug
+		if errs.IsCanceled(ctx, err) || expectedViolation(ctx, err) {
 			plog.From(ctx).Debug("sql", fields...)
 		} else {
 			plog.From(ctx).Error("sql", fields...)
