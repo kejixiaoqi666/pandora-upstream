@@ -48,7 +48,10 @@ public HTTP     admin HTTP                          |
 | `pandora migrate up / down / status` | goose 迁移，用属主角色的连接串（`database.migration_url`） |
 | `pandora migrate manifest` | 打印内嵌迁移的清单（版本 文件名 sha256），不连库 |
 | `pandora migrate verify` | 只读对账：库里已执行的迁移是不是本程序的同一批（RUNBOOK 第 23 章） |
-| `pandora admin …` | create、reset-password、grant、revoke、list、has-admin；口令只从标准输入读 |
+| `pandora admin …` | create、reset-password、grant、revoke、list、has-admin；出事时的自救：disable-captcha（关人机验证）、guard-reset（防御回到监控模式）、reset-2fa（关某个账号的两步验证）；一次性的数据修正：gateway-history、correct-recovered-refund（缺省只校验）。口令只从标准输入读 |
+| `pandora reseller …` | 分销维护：backfill-accounts、reset-passwords、sweep-expired |
+| `pandora version` | 打印版本号与构建提交 |
+| `pandora dev …` | 只在开发构建（`-tags dev`）里有：seed、integrity，给 orb 里的开发环境灌种子数据 |
 | `pandora backup …` | 备份脚本用的本地工具：封条、核验、WebDAV 异地上传与签名清单 |
 | `pandora fleet …` | servers、upgrade、revert、withdraw、rollout：在面板机本机看服务器、下发节点端在线升级与经通道退回、撤回一个节点版本、看与改节点端收敛（目标版本、是否跟随新包、试点与暂不升的服务器）；经本机运维套接字调正在跑的 `serve`，不用后台账号 |
 
@@ -69,7 +72,7 @@ panel/internal/
 - repo 是唯一使用 GORM 的地方。每张表只有一个属主模块，别的模块要数据就调属主模块的 service。
 - 这些规则由 golangci-lint 的 depguard 钉住：`panel/.golangci.yml` 由 `go run ./tools/depguardgen` 从模块目录生成，不手改；CI 检查生成结果没有漂移。
 
-模块：identity、auth、settings、audit、idempotency、catalog、order、payment、ledger、promo、commission、giftcard、subscription、node、fleet、usage、notify、support、content、appearance、webhook、report、security、access、reseller、realtime。各模块拥有哪些表见 [docs/architecture.md](docs/architecture.md) 第 4 节。
+模块：identity、auth、settings、audit、idempotency、catalog、order、payment、ledger、promo、commission、giftcard、subscription、node、fleet、usage、notify、support、content、appearance、webhook、report、security、access、reseller、behavior、clientlog、realtime。各模块拥有哪些表见 [docs/architecture.md](docs/architecture.md) 第 4 节。
 
 ### 数据约束
 
@@ -90,7 +93,7 @@ panel/internal/
 | `panel/cmd/pandora/` | 唯一的可执行入口 |
 | `panel/internal/pkg/`、`app/`、`module/` | 基础设施、子命令与装配、业务模块（见上文「模块与分层」） |
 | `panel/db/migrations/` | goose 迁移：前面是各模块的基线，之后是增量，嵌入 `pandora migrate`；数量与最大号以目录为准 |
-| `panel/tools/` | `depguardgen`（生成 depguard 规则）、`refactorcheck`（800 行守卫与纯挪动比对）、`perfseed`（性能测试造数） |
+| `panel/tools/` | `depguardgen`（生成 depguard 规则）、`refactorcheck`（800 行守卫与纯挪动比对）、`perfseed`（性能测试造数）、`clashrulesgen`（从上游规则仓库生成 Clash Meta 模板的内联规则） |
 | `panel/tests/` | 端到端脚本（`*_e2e.sh`，对着新二进制跑）与数据层不变量 `invariants.sql` |
 | `panel/frontend/` | 面板前端（React + TypeScript + Vite，管理后台与用户端双入口），构建后经 `make frontend-embed` 嵌入 `panel/web/` |
 | `panel/web/` | 前端的 `go:embed` 嵌入点：public 与 admin 在根 `/` 下发各自的入口；仓库只存占位入口，由 `make frontend-embed` 覆盖 |
@@ -106,6 +109,9 @@ panel/internal/
 | `.github/workflows/` | CI，各管什么见下文「验证状态与门禁」 |
 | `AGENTS.md`、`.agents/`、`.amp/services.yaml` | 给 AI 编码代理（Amp）的说明与环境：根 `AGENTS.md` 是全局约定与红线，`panel/`、`panel/frontend/`、`pdnd/` 下各有一份子项目约定；`.agents/rules/` 是按路径加载的模块约定，`.agents/skills/` 是验证与常用流程，`.agents/setup` 准备 orb 的开发环境，`.amp/services.yaml` 声明前端假后端 |
 | `tests/subscription-e2e/` | 订阅渲染端到端矩阵：面板渲染的订阅交给真客户端内核，经本地 NativeCore 实连（CI 的 `subscription-e2e.yml`） |
+| `tests/node-upgrade/` | 节点在线升级演练：真面板的收敛给三台真节点下发升级（CI 的 `node-upgrade.yml`，见下文「回归测试」） |
+| `tools/watch/` | 外部探测站：跑在 Amp Box 上，从生产机外面看面板与节点正不正常，状态翻转时推值班告警（[tools/watch/README.md](tools/watch/README.md)） |
+| `tools/deploy-timing/` | 只读统计面板部署耗时（[tools/deploy-timing/README.md](tools/deploy-timing/README.md)） |
 
 本地快照不含 `.env`、密钥、私钥和编译产物（二进制、`node_modules`、`dist`）。
 
@@ -315,7 +321,7 @@ sudo bash /opt/pandora-release/v1.2.3/pandora-panel_v1.2.3_linux_amd64/deploy/in
 
 须先安装 `gh` 并 `gh auth login`。`--signer-workflow` 与 `--source-ref` 限定证明必须由这个仓库的 `release.yml` 在该版本标签上签出，别的分支、别的 workflow 签的不算。核过后直接用这份已核对的包装（上面最后三行，解到 root 独占的目录，安装器才肯装），不要再经 `get.sh` 重新下载：发布后附件仍可能被替换，重新下载的就不是核过的那份。`get.sh`、`SHA256SUMS` 也可同样核对。
 
-发版（维护者）：在 `main` 上打 `v*` 标签并推送，`.github/workflows/release.yml` 构建 amd64 / arm64 包、出来源证明、建 Release；标签提交必须已在 `main` 上，否则 workflow 拒绝；带连字符的标签发成预发布；手动触发（`workflow_dispatch`，输入版本号，缺省 `v0.0.0-dryrun`）只演练构建，产物在该次 run 的 artifact 里，不建 Release；手动触发要等 `release.yml` 进了 `main`（GitHub 的限制），之后可用 `gh workflow run release.yml --ref <分支>` 演练任一分支。
+发版是自动的：`dev` 上的 CI 跑完后，`.github/workflows/auto-release.yml` 用 `.agents/skills/release/release.sh` 挑出过了发版绿灯闸的最新提交，把 `main` 快进到它并打 `v<年>.<月>.<Unix 秒>` 标签（开关是 `dev` 上 `.github/auto-release.env` 的 `AUTO_RELEASE`）。推标签触发 `.github/workflows/release.yml`：构建 amd64 / arm64 包、出来源证明、建 Release；标签提交必须已在 `main` 上，否则 workflow 拒绝；带连字符的标签发成预发布。之后由面板机拉取签名的升级认领、自动升级生产，结果经回执写回标签，`release-watch.yml` 兜底查卡住和没人接的版本；细节见 release skill。`release.yml` 的手动触发（`workflow_dispatch`，输入版本号，缺省 `v0.0.0-dryrun`）只演练构建，产物在该次 run 的 artifact 里，不建 Release；手动触发要等 `release.yml` 进了 `main`（GitHub 的限制），之后可用 `gh workflow run release.yml --ref <分支>` 演练任一分支。
 
 ### 2. 从源码打包
 
@@ -445,7 +451,14 @@ nginx 只反代用户端与后台的 HTTP；节点 gRPC（9443）由面板直接
 - `go-vulncheck.yml`：Go 依赖漏洞扫描（只报告）。
 - `subscription-e2e.yml`：订阅渲染端到端矩阵（`tests/subscription-e2e/`）。
 - `gitleaks.yml`：用 `.gitleaks.toml` 扫全部历史里的密钥与部署专属值，另跑旧名守卫和说明体检。每个 PR 和每次推送到 `dev`、`main` 都跑。
-- `release.yml`：推 `v*` 标签时构建、出来源证明、建 Release。
+- `panel-candidate.yml`：`dev` 上会出 Release 的推送先编好候选发布包，出包时直接用。
+- `rollback-compat.yml`：回滚目标版本的程序能不能接手这一版迁移后的库；不兼容就发不出去。
+- `upgrade-drill.yml`：改到安装、升级脚本时，在一次性机器上真装真升，核起不来的新版会自动回滚。
+- `node-upgrade.yml`：节点在线升级演练（`tests/node-upgrade/`）。
+- `tools-watch.yml`：外部探测站 `tools/watch` 的单测与构建。
+- `perf-compare.yml`：手动触发的性能改前改后对比。
+- `cache-gc.yml`：每天清一次 Actions 缓存。
+- 发版流水线：`auto-release.yml`（挑提交、推 `main` 与标签、交给升级）、`release.yml`（推 `v*` 标签时构建、出来源证明、建 Release）、`panel-receipt.yml`（读升级回执、写结果标签）、`release-watch.yml`（查卡住和没人接的版本）。
 
 CI 结果以 GitHub Actions 为准。单独推送工作分支不触发 CI；要在合入前跑检查，开一个指向 `dev` 的 PR（草稿也行）。新建或更新 PR、推送到 `dev` 时按改动路径跑检查；推送到 `main` 只跑 `gitleaks.yml`。
 
@@ -464,7 +477,7 @@ CI 结果以 GitHub Actions 为准。单独推送工作分支不触发 CI；要�
 - **新安装脚本的真机端到端**：`install.sh` 首装与原地升级、nginx、LE IP 证书、systemd、加密备份、节点一键安装与 gRPC 接入已在全新测试机上跑通（P8，10-14），`build-release.sh` 含打包归档的整条构建也已在 Linux 上跑过。没覆盖到的：没有用真客户端连节点测数据面。
 - 用户端各视口没有浏览器矩阵；后台只支持 ≥960 宽度。
 - REALITY+XHTTP/H3 的独立公网第三方客户端端点验证；amd64 外部 Xray 测试不能替代。
-- 13 个协议的全部传输组合与独立客户端协议矩阵。
+- 16 个协议的全部传输组合与独立客户端协议矩阵。
 - ARM64：CI 原生门已通过，安装式 ARM64 运行仍 UNKNOWN；交叉编译或静态 ELF 检查不能替代。
 - 实时推送：Redis 断线重连、慢消费者不阻塞，在真实负载下的表现。
 - 真实支付、通知外发的独立验收。
@@ -472,14 +485,13 @@ CI 结果以 GitHub Actions 为准。单独推送工作分支不触发 CI；要�
 
 ## 当前进度
 
-截至 2026-10-23（最近一次发版）：
-
 | 项 | 状态 |
 |---|---|
-| 方向 | 后端已换成主流技术栈（见「架构」与 [docs/architecture.md](docs/architecture.md)）；还没有任何生产部署，新栈直接替换，不做数据迁移与兼容期 |
+| 方向 | 后端已换成主流技术栈（见「架构」与 [docs/architecture.md](docs/architecture.md)）；新栈直接替换旧栈，没做数据迁移与兼容期 |
 | 换栈 | P0–P7 完成（2026-10-13）：全部模块在单二进制 `pandora` 上；旧栈代码、旧迁移、旧部署脚本与旧 CI 已删；安装脚本改为单二进制直装；e2e、前端冒烟与 Playwright 购买路径都对新二进制跑。真机安装验证 10-14 完成 |
-| 发版 | 已发 v2026.10.17、v2026.10.21、v2026.10.22、v2026.10.23（GitHub Releases） |
-| 分支 | 工作分支合入开发主线 `dev`，CI 触发条件见上文「CI 门禁」。面板发版时，发布流程把 `main` 快进到通过检查的提交，打 `v*` 标签、出 Release 并自动升级生产。 |
+| 生产 | 已在运行。生产只读，改动一律走代码 → `dev` → `main` → Release；面板机自动拉取新版本升级，启动检查没过就自动回滚（见上文「部署」的发版一段） |
+| 发版 | 自动发版：`dev` 上过了绿灯闸的提交就发，一次只有一版在路上；版本号 `v<年>.<月>.<Unix 秒>`，只往前走；全部版本见 GitHub Releases |
+| 分支 | 工作分支合入开发主线 `dev`，CI 触发条件见上文「CI 门禁」；`main` 只由发版流程快进，并打 `v*` 标签 |
 | 前端 | `panel/frontend` 不换，接口 JSON 形状保持不变；鉴权改为短期 access 令牌 + refresh cookie |
 | 客户端登录（CLIENT-AUTH） | 2026-10-05 移出主线，专心做面板：设备码登录与设备签名的实现代码、发布门禁脚本和 8 个 `pandora-*` 命令在 tag `archive/client-auth`；三份冻结设计稿和两个从未应用的迁移也一并存档在该 tag，以后做客户端时从那里取 |
 
