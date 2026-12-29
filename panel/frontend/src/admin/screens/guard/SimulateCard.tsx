@@ -21,7 +21,7 @@ export function SimulateCard({ form }: { form: SettingsForm }) {
   const fail = useFailure()
   const [days, setDays] = useState('7')
   const run = useMutation({
-    mutationFn: () => api.post('v1/guard/simulate', simulateResponse, { body: { ...settingsBody(form, ''), days: Number(days) } }),
+    mutationFn: () => api.post('v1/guard/simulate', simulateResponse, { body: { ...settingsBody(form), days: Number(days) } }),
     onError: (e) => fail(e),
   })
   const invalid = Object.keys(settingsProblems(form)).length > 0

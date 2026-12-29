@@ -138,17 +138,15 @@ export function useReviewQueue(p: { limit: number; offset: number }) {
 export interface ApproveWatchVars {
   userId: string
   watchGroupId?: number
-  reason?: string
   idempotencyKey: string
 }
 
 export function useApproveWatch() {
   const api = useApi()
   return useMutation({
-    mutationFn: ({ userId, watchGroupId, reason, idempotencyKey }: ApproveWatchVars) => {
+    mutationFn: ({ userId, watchGroupId, idempotencyKey }: ApproveWatchVars) => {
       const body: Record<string, unknown> = {}
       if (watchGroupId && watchGroupId > 0) body.watch_group_id = watchGroupId
-      if (reason && reason.trim() !== '') body.reason = reason.trim()
       return api.post(`v1/guard/review-queue/${userId}/approve-watch`, z.unknown(), { body, idempotencyKey })
     },
   })

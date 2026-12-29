@@ -378,11 +378,6 @@ export function reasonProblem(text: string, what: string): string | null {
   return null
 }
 
-/** 取消订单的原因选填（用户 2026-11-10 定）：只拦超长，文案与 Go 的 checkReason 一致 */
-export function cancelReasonProblem(text: string): string | null {
-  return chars(text) > REASON_MAX ? `原因最多 ${REASON_MAX} 个字` : null
-}
-
 export function referenceProblem(text: string): string | null {
   const n = chars(text)
   if (n === 0) return '请填写线下凭证号（银行流水号、收据编号等）'

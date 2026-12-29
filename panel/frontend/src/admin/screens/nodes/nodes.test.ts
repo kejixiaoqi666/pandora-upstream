@@ -405,11 +405,11 @@ describe('filterNodes with tag and tagOptions', () => {
 })
 
 describe('batchEditBody', () => {
-  it('builds body with items row_version and trims reason', () => {
+  it('builds body with items row_version and no reason', () => {
     const n1 = row({ id: '10', row_version: 3 })
     const n2 = row({ id: '20', row_version: 7 })
     const set = { traffic_rate: 1.5 }
-    const res = batchEditBody([n1, n2], set, '  调整倍率  ')
+    const res = batchEditBody([n1, n2], set)
 
     expect(res).toEqual({
       items: [
@@ -417,11 +417,7 @@ describe('batchEditBody', () => {
         { id: '20', row_version: 7 },
       ],
       set: { traffic_rate: 1.5 },
-      reason: '调整倍率',
     })
-
-    const emptyReason = batchEditBody([n1], set, '   ')
-    expect(emptyReason.reason).toBe('')
   })
 })
 

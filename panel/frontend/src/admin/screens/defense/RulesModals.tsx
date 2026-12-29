@@ -8,7 +8,6 @@ import {
   POLICY_MODES,
   buildPolicyBody,
   buildRuleBody,
-  buildWriteReason,
   RISK_CONFIRM_TEXT,
   defaultTTL,
   emptyRuleForm,
@@ -98,14 +97,13 @@ export function RuleModal({ onClose }: { onClose: () => void }) {
         {form.level === 5 && form.ttl === TTL_PERMANENT && (
           <div className={css.noteQuiet}>永久规则不会自己解除，要放行得在规则列表里手动撤销。</div>
         )}
-        <Input label="原因（选填）" placeholder="为什么封这个来源" value={form.note} error={errors.note} onChange={(e) => set('note', e.target.value)} />
         <button type="submit" hidden />
       </form>
     </Modal>
   )
 }
 
-/** 确认一条自动提议的 L5：可以把有效期改短；必须写确认原因 */
+/** 确认一条自动提议的 L5：可以把有效期改短 */
 export function ConfirmRuleModal({ rule, onClose }: { rule: DefenseRule; onClose: () => void }) {
   const api = useApi()
   const toast = useToast()
@@ -115,15 +113,11 @@ export function ConfirmRuleModal({ rule, onClose }: { rule: DefenseRule; onClose
   const options = ttlOptions(5)
   const initial = options.some((o) => o.value === String(rule.ttl_seconds)) ? String(rule.ttl_seconds) : defaultTTL(5)
   const [ttl, setTtl] = useState(initial)
-  const [note, setNote] = useState('')
-  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
   const submit = async () => {
-    const built = buildWriteReason(note)
-    if (!built.ok) return setError(built.error)
     setBusy(true)
-    const body = { ttl_seconds: Number(ttl), note: built.note }
+    const body = { ttl_seconds: Number(ttl) }
     try {
       await api.post(`v1/node-defense/rules/${rule.id}/confirm`, ruleSchema, { body, idempotencyKey: intent.keyFor({ id: rule.id, ...body }) })
       intent.reset()
@@ -160,42 +154,24 @@ export function ConfirmRuleModal({ rule, onClose }: { rule: DefenseRule; onClose
       <div className={css.form}>
         {evidenceBrief(rule) !== '' && <div className={css.rowDesc}>依据：{evidenceBrief(rule)}（30 天内被封 {rule.strikes} 次）</div>}
         <Select label="封禁时长" options={options} value={ttl} onChange={(e) => setTtl(e.target.value)} />
-        <Input
-          label="确认原因"
-          placeholder="为什么确认长期封禁"
-          value={note}
-          error={error}
-          onChange={(e) => {
-            setNote(e.target.value)
-            setError('')
-          }}
-        />
         <div className={css.noteQuiet}>提议默认 {ttlText(rule.ttl_seconds)}；从确认这一刻起算，到期自动解除。</div>
       </div>
     </Modal>
   )
 }
 
-/** 撤销一条生效中的规则，或驳回一条待确认的提议：原因选填，写了进审计 */
+/** 撤销一条生效中的规则，或驳回一条待确认的提议 */
 export function RevokeRuleModal({ rule, onClose }: { rule: DefenseRule; onClose: () => void }) {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
   const intent = useIntentKey()
   const invalidate = useInvalidateDefense()
-  const [note, setNote] = useState('')
-  const [error, setError] = useState('')
   const pending = rule.status === 'pending'
-  // 长按按满后执行；不通过校验或失败就抛出，让长按键复原
+  // 长按按满后执行；失败就抛出，让长按键复原
   const revoke = async () => {
-    const built = buildWriteReason(note)
-    if (!built.ok) {
-      setError(built.error)
-      throw new Error(built.error)
-    }
-    const body = { note: built.note }
     try {
-      await api.delete(`v1/node-defense/rules/${rule.id}`, noContent, { body, idempotencyKey: intent.keyFor({ id: rule.id, ...body }) })
+      await api.delete(`v1/node-defense/rules/${rule.id}`, noContent, { idempotencyKey: intent.keyFor({ id: rule.id }) })
       intent.reset()
       toast(pending ? '已驳回提议' : '已撤销规则，节点会很快放行')
       onClose()
@@ -223,20 +199,8 @@ export function RevokeRuleModal({ rule, onClose }: { rule: DefenseRule; onClose:
         </>
       }
     >
-      <div className={css.form}>
-        <div className={css.rowDesc}>
-          {pending ? '驳回后不会生效；该来源再次达到阈值时系统会重新提议。' : '撤销后下一版规则包里不再有它，节点收到后立即放行。'}
-        </div>
-        <Input
-          label="原因（选填）"
-          placeholder={pending ? '为什么驳回' : '为什么撤销'}
-          value={note}
-          error={error}
-          onChange={(e) => {
-            setNote(e.target.value)
-            setError('')
-          }}
-        />
+      <div className={css.rowDesc}>
+        {pending ? '驳回后不会生效；该来源再次达到阈值时系统会重新提议。' : '撤销后下一版规则包里不再有它，节点收到后立即放行。'}
       </div>
     </Modal>
   )
@@ -251,17 +215,13 @@ export function RejectAllModal({ rules, onClose }: { rules: DefenseRule[]; onClo
   const toast = useToast()
   const fail = useFailure()
   const invalidate = useInvalidateDefense()
-  const [note, setNote] = useState('')
-  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const run = async () => {
-    const built = buildWriteReason(note)
-    if (!built.ok) return setError(built.error)
     setBusy(true)
     let done = 0
     try {
       for (const r of rules) {
-        await api.delete(`v1/node-defense/rules/${r.id}`, noContent, { body: { note: built.note }, idempotencyKey: crypto.randomUUID() })
+        await api.delete(`v1/node-defense/rules/${r.id}`, noContent, { idempotencyKey: crypto.randomUUID() })
         done += 1
       }
       toast(`已驳回 ${done} 条提议`)
@@ -292,24 +252,12 @@ export function RejectAllModal({ rules, onClose }: { rules: DefenseRule[]; onClo
         </>
       }
     >
-      <div className={css.form}>
-        <div className={css.rowDesc}>驳回后都不会生效；这些来源再次达到阈值时系统会重新提议。想封哪几个，请先逐条「确认」，再来驳回其余的。</div>
-        <Input
-          label="原因（选填）"
-          placeholder="为什么驳回"
-          value={note}
-          error={error}
-          onChange={(e) => {
-            setNote(e.target.value)
-            setError('')
-          }}
-        />
-      </div>
+      <div className={css.rowDesc}>驳回后都不会生效；这些来源再次达到阈值时系统会重新提议。想封哪几个，请先逐条「确认」，再来驳回其余的。</div>
     </Modal>
   )
 }
 
-/** 改「国内机房」策略的模式：原因选填；切到强制执行按误判回放的风险等级确认（门禁没过也能开） */
+/** 改「国内机房」策略的模式：切到强制执行按误判回放的风险等级确认（门禁没过也能开），3 级起要写原因 */
 export function PolicyModal({ policy, onClose }: { policy: DefensePolicy; onClose: () => void }) {
   return <PolicyDialog title="修改国内机房策略" mode={policy.mode} gate={policy} onClose={onClose} />
 }
@@ -341,6 +289,8 @@ function PolicyDialog({ title, mode, gate, greylist, onClose }: PolicyDialogProp
   const risk = gate ? Math.max(1, gate.risk_level) : undefined
   const gated = form.mode === 'enforce' && risk !== undefined && risk > 1
   const view = risk !== undefined ? riskView(risk) : undefined
+  // 原因只在必填时出现（风险 3 级起切到强制执行）
+  const needsNote = gated && risk !== undefined && risk >= 3
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault()
@@ -427,16 +377,18 @@ function PolicyDialog({ title, mode, gate, greylist, onClose }: PolicyDialogProp
             旧版节点会拒收整个规则包，先把节点升级
           </div>
         )}
-        <Input
-          label={gated && risk !== undefined && risk >= 3 ? '原因（必填）' : '原因（选填）'}
-          placeholder="为什么改"
-          value={form.note}
-          error={errors.note}
-          onChange={(e) => {
-            setForm((f) => ({ ...f, note: e.target.value }))
-            setErrors((x) => ({ ...x, note: '' }))
-          }}
-        />
+        {needsNote && (
+          <Input
+            label="原因（必填）"
+            placeholder="为什么改"
+            value={form.note}
+            error={errors.note}
+            onChange={(e) => {
+              setForm((f) => ({ ...f, note: e.target.value }))
+              setErrors((x) => ({ ...x, note: '' }))
+            }}
+          />
+        )}
         {gated && risk !== undefined && risk >= 4 && (
           <Input
             label={`输入「${RISK_CONFIRM_TEXT}」`}

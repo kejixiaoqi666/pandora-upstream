@@ -11,7 +11,7 @@ import { DevicePolicyCard } from '../users/DevicePolicy'
 import { useCoUseDisconnects } from './behavior-queries'
 import type { CoUseDisconnect } from './behavior-schemas'
 import { SimulateCard } from './SimulateCard'
-import { advancedConfigured, advancedHasError, MODE_LABEL, reasonProblem, settingsBody, settingsChanges, settingsProblems, settingsToForm, type SettingsForm } from './logic'
+import { advancedConfigured, advancedHasError, MODE_LABEL, settingsBody, settingsChanges, settingsProblems, settingsToForm, type SettingsForm } from './logic'
 import { useFailure, useGuardSettings, useIntentKey, useInvalidateGuard } from './queries'
 import { settingsSchema, type GuardMode, type GuardSettings } from './schemas'
 import css from './guard.module.css'
@@ -66,7 +66,6 @@ function Form({ saved }: { saved: GuardSettings }) {
   const invalidate = useInvalidateGuard()
   const [form, setForm] = useState<SettingsForm>(() => settingsToForm(saved))
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [reason, setReason] = useState('')
   // 影响面大的改动要先确认
   const confirm = useSaveConfirm()
   // 折叠的高级组：已配置过就默认展开；点开点合由用户定，校验没过时强制展开免得错误藏在里面
@@ -81,12 +80,10 @@ function Form({ saved }: { saved: GuardSettings }) {
 
   const save = async (): Promise<SaveResult> => {
     const problems = settingsProblems(form)
-    const rp = reasonProblem(reason)
-    if (rp) problems.reason = rp
     setErrors(problems)
     if (Object.keys(problems).length > 0) return false
     if (risks.length > 0 && !(await confirm.ask())) return false
-    const body = settingsBody(form, reason)
+    const body = settingsBody(form)
     try {
       await api.put('v1/guard/settings', settingsSchema, { body, idempotencyKey: intent.keyFor(body) })
       intent.reset()
@@ -102,7 +99,6 @@ function Form({ saved }: { saved: GuardSettings }) {
     save,
     reset: () => {
       setForm(settingsToForm(saved))
-      setReason('')
       setErrors({})
     },
   })
@@ -123,18 +119,6 @@ function Form({ saved }: { saved: GuardSettings }) {
               ]}
             />
           </div>
-          <SettingLine label="修改原因" htmlFor="guard-reason" hint="选填，和这次改动一起记进审计">
-            <Input
-              id="guard-reason"
-              size="sm"
-              value={reason}
-              onChange={(e) => {
-                setReason(e.target.value)
-                setErrors((x) => ({ ...x, reason: '' }))
-              }}
-              error={errors.reason || undefined}
-            />
-          </SettingLine>
         </SettingLines>
       </Card>
 

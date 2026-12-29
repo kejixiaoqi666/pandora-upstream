@@ -1,9 +1,6 @@
 import type { TagTone } from '../../../ui'
 import type { Exemption, ExemptionKind, ReplayReport, ReplaySource } from './schemas'
 
-// 删豁免的原因选填，与规则、策略共用一处校验（rules.ts）
-export { buildWriteReason } from './rules'
-
 // ---------------------------------------------------------------------------
 // 误判回放与豁免名单
 // ---------------------------------------------------------------------------

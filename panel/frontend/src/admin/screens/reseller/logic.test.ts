@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../../core/api-error'
-import { aboveUnified, aboveUnifiedText, approveBody, dayDetail, discountText, memberDailyLimit, memberDiscount, memberIncome, memberSold, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, resellerRowEntries, settingsBody, settingsToForm, unifiedFromConflict } from './logic'
+import { aboveUnified, aboveUnifiedText, approveBody, dayDetail, discountText, memberDailyLimit, memberDiscount, memberIncome, memberSold, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, resellerRowEntries, settingsBody, settingsToForm, unifiedFromConflict } from './logic'
 
 describe('分销设置表单', () => {
   it('万分比与百分数互转；折扣说法', () => {
@@ -24,10 +24,7 @@ describe('分销设置表单', () => {
     expect(settingsBody({ enabled: true, discount: '', dailyLimit: '', prefix: '' })).toMatchObject({ errors: { discount_bp: expect.any(String), daily_limit: expect.any(String) } })
   })
 
-  it('驳回原因与备注选填、最多 200 字', () => {
-    expect(rejectReasonProblem('')).toBeUndefined()
-    expect(rejectReasonProblem('字'.repeat(200))).toBeUndefined()
-    expect(rejectReasonProblem('字'.repeat(201))).toBe('原因最多 200 个字')
+  it('备注选填、最多 200 字', () => {
     expect(noteProblem('字'.repeat(201))).toBe('备注最多 200 个字')
   })
 

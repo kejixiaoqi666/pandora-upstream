@@ -196,11 +196,10 @@ function AddModal({ group, onClose }: { group: WatchGroup; onClose: () => void }
   const invalidate = useInvalidateGuard()
   const intent = useIntentKey()
   const [text, setText] = useState('')
-  const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const save = useMutation({
     mutationFn: (uids: number[]) => {
-      const body = { uids, reason: reason.trim() }
+      const body = { uids }
       return api.post(`v1/guard/watch-groups/${group.id}/members`, watchJoinResponse, { body, idempotencyKey: intent.keyFor([group.id, body]) })
     },
     onSuccess: (r) => {
@@ -221,7 +220,6 @@ function AddModal({ group, onClose }: { group: WatchGroup; onClose: () => void }
     <Modal open onClose={onClose} title={`把订阅加入 ${group.name}`} size={480} actions={<DialogActions onClose={onClose} busy={save.isPending} label="加入" onSubmit={submit} />}>
       <form className={css.form} onSubmit={(e) => { e.preventDefault(); submit() }}>
         <TextArea label="订阅号" rows={4} value={text} onChange={(e) => setText(e.target.value)} error={errors.subscriptions} hint="空格、逗号或换行分隔" />
-        <Input label="原因（选填，写进审计）" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
       </form>
     </Modal>
   )
@@ -237,7 +235,6 @@ function WindowModal({ groups, onClose }: { groups: WatchGroup[]; onClose: () =>
   const [to, setTo] = useState('')
   const [n, setN] = useState('2')
   const [prefix, setPrefix] = useState('')
-  const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [rows, setRows] = useState<{ rows: WatchCandidate[]; truncated: boolean } | null>(null)
   const span = () => ({ from: localToRFC3339(from), to: localToRFC3339(to) })
@@ -248,7 +245,7 @@ function WindowModal({ groups, onClose }: { groups: WatchGroup[]; onClose: () =>
   })
   const split = useMutation({
     mutationFn: () => {
-      const body = { ...span(), groups: Number(n), name_prefix: prefix.trim(), reason: reason.trim() }
+      const body = { ...span(), groups: Number(n), name_prefix: prefix.trim() }
       return api.post('v1/guard/watch-groups/split', watchSplitResponse, { body, idempotencyKey: intent.keyFor(body) })
     },
     onSuccess: (r) => {
@@ -313,7 +310,6 @@ function WindowModal({ groups, onClose }: { groups: WatchGroup[]; onClose: () =>
           <Input label="分成几组" type="number" min={1} max={10} value={n} onChange={(e) => setN(e.target.value)} error={errors.groups} />
           <Input label="名称前缀" value={prefix} onChange={(e) => setPrefix(e.target.value)} error={errors.name} />
         </div>
-        <Input label="原因（选填，写进审计）" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
         <p className={css.faint}>随机打乱后均分</p>
       </form>
     </Modal>
@@ -331,7 +327,6 @@ function MembersModal({ group, onClose }: { group: WatchGroup; onClose: () => vo
     queryFn: ({ signal }) => api.get(`v1/guard/watch-groups/${group.id}/members`, watchMembersResponse, { signal }),
   })
   const [picked, setPicked] = useState<Set<string>>(new Set())
-  const [reason, setReason] = useState('')
   const done = (text: string) => {
     intent.reset()
     toast(text)
@@ -340,7 +335,7 @@ function MembersModal({ group, onClose }: { group: WatchGroup; onClose: () => vo
   }
   const release = useMutation({
     mutationFn: () => {
-      const body = { subscription_ids: [...picked], reason: reason.trim() }
+      const body = { subscription_ids: [...picked] }
       return api.post('v1/guard/watch-members/release', watchReleaseResponse, { body, idempotencyKey: intent.keyFor(['release', body]) })
     },
     onSuccess: (r) => done(`已放回 ${r.released} 份，下次拉取拿回真地址`),
@@ -348,7 +343,7 @@ function MembersModal({ group, onClose }: { group: WatchGroup; onClose: () => vo
   })
   const promote = useMutation({
     mutationFn: () => {
-      const body = { subscription_ids: [...picked], reason: reason.trim() }
+      const body = { subscription_ids: [...picked] }
       return api.post('v1/guard/watch-members/promote', watchPromoteResponse, { body, idempotencyKey: intent.keyFor(['promote', body]) })
     },
     onSuccess: (r) => done(`已升内鬼组 ${r.accounts} 个账号，移出观察组 ${r.released} 份`),
@@ -389,7 +384,6 @@ function MembersModal({ group, onClose }: { group: WatchGroup; onClose: () => vo
       }
     >
       <div className={css.form}>
-        <Input label="原因（选填，写进审计）" value={reason} onChange={(e) => setReason(e.target.value)} />
         <p className={css.faint}>升内鬼组会把该账号全部订阅换成假线路</p>
         <Card flush>
           <QueryView query={list} rows={4} isEmpty={(d) => d.members.length === 0} empty={<p className={css.reasonRow}><span className={css.muted}>这组没有订阅。</span></p>}>

@@ -31,7 +31,6 @@ function CaseBody({ d, onProfile }: { d: NonNullable<ReturnType<typeof useCaseDe
   const [a, setA] = useState<string | null>(null)
   const [b, setB] = useState<string | null>(null)
   const [suspending, setSuspending] = useState(false)
-  const [reason, setReason] = useState('')
   // 四个写操作各一把幂等键：互不挤占槽位
   const saveIntent = useIntentKey()
   const snapIntent = useIntentKey()
@@ -61,8 +60,8 @@ function CaseBody({ d, onProfile }: { d: NonNullable<ReturnType<typeof useCaseDe
   })
   const suspend = useMutation({
     mutationFn: () => {
-      const body = { reason }
-      return api.post(`v1/guard/cases/${c.id}/suspend`, noContent, { body, idempotencyKey: suspendIntent.keyFor([c.id, body]) })
+      // 后端要一个 JSON 体，原因已不再填，发空对象
+      return api.post(`v1/guard/cases/${c.id}/suspend`, noContent, { body: {}, idempotencyKey: suspendIntent.keyFor(c.id) })
     },
     onSuccess: () => {
       suspendIntent.reset()
@@ -141,9 +140,7 @@ function CaseBody({ d, onProfile }: { d: NonNullable<ReturnType<typeof useCaseDe
       <ConfirmModal
         open={suspending}
         title="停用这个账号？"
-        body={
-          <TextArea label="原因（选填，写进审计）" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
-        }
+        body="停用后可以在这里点「恢复账号」改回来。"
         confirmLabel="停用"
         tone="danger"
         onConfirm={async () => {

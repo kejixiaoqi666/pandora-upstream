@@ -263,7 +263,7 @@ async function revoke(ctx: MockContext): Promise<MockResult> {
   const r = Number.isInteger(id) && id > 0 ? rules.find((x) => x.id === id) : undefined
   sweep()
   if (!r || !live(r)) return err(404, 'not_found', '资源不存在或无权访问')
-  // 撤销与驳回都要写原因（没有请求体 = 没写原因，422 而不是 400）
+  // 原因选填：没有请求体按没写原因处理（同 Go 的 revokeDefenseRule）
   const body = (await ctx.body()) ?? {}
   const unknown = Object.keys(body).find((k) => k !== 'note')
   if (unknown) return err(400, 'bad_request', `未知字段 ${unknown}`)

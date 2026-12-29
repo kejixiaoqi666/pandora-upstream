@@ -4,7 +4,7 @@ import { formatDateTime, formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, Empty, Modal, Money, QueryView, Table, Tag, TextArea, useToast, type TableColumn } from '../../../ui'
 import local from './Commission.module.css'
-import { approveReasonError, freezeLabel, freezeShort, reviewTag, voidReasonError } from './commission-model'
+import { freezeLabel, freezeShort, reviewTag, voidReasonError } from './commission-model'
 import type { FieldErrors } from '../marketing/logic'
 import css from '../marketing/marketing.module.css'
 import { useFailure, useInvalidateMarketing, useReviewEntries } from '../marketing/queries'
@@ -100,47 +100,38 @@ function reviewColumns(onDialog: (d: Dialog) => void): TableColumn<ReviewEntry>[
   ]
 }
 
-// 通过后冻结期已过的条目一小时内就进可提现，之后不能再作废：先确认一次，可选填通过原因（只进审计）
+// 通过后冻结期已过的条目一小时内就进可提现，之后不能再作废：先确认一次；不填通过原因，请求体不带 reason
 function ApproveDialog({ entry, onClose }: { entry: ReviewEntry | null; onClose: () => void }) {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
   const invalidate = useInvalidateMarketing()
-  const [reason, setReason] = useState('')
-  const [errors, setErrors] = useState<FieldErrors>({})
-  const close = () => {
-    setReason('')
-    setErrors({})
-    onClose()
-  }
   const approve = useMutation({
-    mutationFn: (body: { action: 'approve'; reason?: string }) => api.post(`v1/commission/entries/${entry!.id}/review`, entryReviewResponse, { body }),
+    mutationFn: () => api.post(`v1/commission/entries/${entry!.id}/review`, entryReviewResponse, { body: { action: 'approve' } }),
     onSuccess: () => {
       toast(entry?.review_source === 'underfunded' ? '已通过；待结科目余额不足时解冻仍会失败，请核对账本' : '已通过，冻结期满后自动解冻')
       void invalidate()
-      close()
+      onClose()
     },
     onError: (error) => {
-      if (!fail(error, setErrors)) close()
+      fail(error)
+      onClose()
       void invalidate()
     },
   })
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    const msg = approveReasonError(reason)
-    if (msg) return setErrors({ reason: msg })
-    const trimmed = reason.trim()
-    approve.mutate(trimmed ? { action: 'approve', reason: trimmed } : { action: 'approve' })
+    approve.mutate()
   }
   return (
     <Modal
       open={entry !== null}
-      onClose={close}
+      onClose={onClose}
       dismissible={!approve.isPending}
       title="通过这笔佣金？"
       actions={
         <>
-          <Button size="dialog" onClick={close} disabled={approve.isPending}>
+          <Button size="dialog" onClick={onClose} disabled={approve.isPending}>
             取消
           </Button>
           <Button size="dialog" variant="primary" type="submit" form="commission-approve" busy={approve.isPending}>
@@ -158,15 +149,6 @@ function ApproveDialog({ entry, onClose }: { entry: ReviewEntry | null; onClose:
             {freezeLabel(entry, new Date())}
             {entry.review_source === 'underfunded' ? '。' : '。解冻后进入可提现，之后不能再作废。'}
           </div>
-          <TextArea
-            label="通过原因（选填）"
-            rows={2}
-            value={reason}
-            onChange={(ev) => setReason(ev.target.value)}
-            error={errors.reason}
-            data-autofocus=""
-            placeholder="如：已核实为同一家庭的不同用户"
-          />
         </form>
       )}
     </Modal>

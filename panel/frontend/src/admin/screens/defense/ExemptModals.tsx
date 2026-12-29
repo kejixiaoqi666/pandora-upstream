@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, HoldButton, Input, Modal, Select, useToast } from '../../../ui'
-import { EXPIRY_OPTIONS, buildExemptionBody, buildOwnBody, buildWriteReason, emptyExemptionForm, type ExemptionForm } from './exempt'
+import { EXPIRY_OPTIONS, buildExemptionBody, buildOwnBody, emptyExemptionForm, type ExemptionForm } from './exempt'
 import { useFailure, useIntentKey, useInvalidateDefense } from './queries'
 import { exemptionSchema, ownSourceSchema } from './schemas'
 import { noContent } from '../../../core/api'
@@ -170,22 +170,13 @@ export function RemoveModal({ target, onClose }: { target: Removal; onClose: () 
   const fail = useFailure()
   const intent = useIntentKey()
   const invalidate = useInvalidateDefense()
-  const [note, setNote] = useState('')
-  const [error, setError] = useState('')
   const text = REMOVAL_TEXT[target?.kind ?? 'exempt']
   const remove = async () => {
     if (!target) return
-    const built = buildWriteReason(note)
-    if (!built.ok) {
-      setError(built.error)
-      throw new Error(built.error)
-    }
-    const body = { note: built.note }
     try {
-      await api.delete(`${text.path}/${target.id}`, noContent, { body, idempotencyKey: intent.keyFor({ kind: target.kind, id: target.id, ...body }) })
+      await api.delete(`${text.path}/${target.id}`, noContent, { idempotencyKey: intent.keyFor({ kind: target.kind, id: target.id }) })
       intent.reset()
       toast(text.done)
-      setNote('')
       onClose()
     } catch (e) {
       fail(e, { intent })
@@ -212,19 +203,7 @@ export function RemoveModal({ target, onClose }: { target: Removal; onClose: () 
         </>
       }
     >
-      <div className={css.form}>
-        <div className={css.rowDesc}>{text.desc}</div>
-        <Input
-          label="原因（选填）"
-          placeholder={target?.kind === 'own' ? '为什么取消' : '为什么删除'}
-          value={note}
-          error={error}
-          onChange={(e) => {
-            setNote(e.target.value)
-            setError('')
-          }}
-        />
-      </div>
+      <div className={css.rowDesc}>{text.desc}</div>
     </Modal>
   )
 }

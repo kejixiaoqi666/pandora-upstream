@@ -23,20 +23,19 @@ export function NodeTraffic({ node, baseRate, form }: { node: NodeRow; baseRate:
   const resetTrafficIntent = useIntentKey()
   const id = useId()
   const [resetModalOpen, setResetModalOpen] = useState(false)
-  const [resetReason, setResetReason] = useState('')
   const percent = trafficPercent(node.traffic)
 
   const resetMutation = useMutation({
-    mutationFn: (body: { reason: string }) =>
+    // 不填重置原因，请求体不带 reason（后端要求有请求体，发 {}）
+    mutationFn: () =>
       api.post(`v1/nodes/${node.id}/traffic/reset`, okResponse, {
-        body,
-        idempotencyKey: resetTrafficIntent.keyFor([node.id, body]),
+        body: {},
+        idempotencyKey: resetTrafficIntent.keyFor([node.id]),
       }),
     onSuccess: () => {
       resetTrafficIntent.reset()
       toast('本周期用量已清零')
       setResetModalOpen(false)
-      setResetReason('')
       void invalidate()
     },
     onError: (e) => {
@@ -87,30 +86,16 @@ export function NodeTraffic({ node, baseRate, form }: { node: NodeRow; baseRate:
       <ConfirmModal
         open={resetModalOpen}
         title="立即重置节点用量？"
-        body={
-          <div>
-            <p className={css.modalNotice}>重置后该节点当前周期的已用流量将立即清零，超限状态也将解除。</p>
-            <Input
-              label="原因（可选）"
-              maxLength={500}
-              value={resetReason}
-              placeholder="可选：填写重置原因"
-              onChange={(e) => setResetReason(e.target.value)}
-            />
-          </div>
-        }
+        body={<p className={css.modalNotice}>重置后该节点当前周期的已用流量将立即清零，超限状态也将解除。</p>}
         confirmLabel="确认重置"
         tone="danger"
         onConfirm={() =>
-          resetMutation.mutateAsync({ reason: resetReason.trim() }).then(
+          resetMutation.mutateAsync().then(
             () => undefined,
             () => undefined,
           )
         }
-        onCancel={() => {
-          setResetModalOpen(false)
-          setResetReason('')
-        }}
+        onCancel={() => setResetModalOpen(false)}
       />
     </Card>
   )

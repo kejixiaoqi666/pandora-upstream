@@ -14,7 +14,6 @@ import {
   emptyAddForm,
   EXPIRY_OPTIONS,
   KIND_LABEL,
-  reasonProblem,
   ruleExpiryText,
   ruleValueText,
   SCOPE_LABEL,
@@ -188,7 +187,6 @@ function AddModal({ onClose }: { onClose: () => void }) {
         <TextArea label="内容" rows={7} value={form.values} onChange={(e) => set({ values: e.target.value })} hint={hint} error={errors.values} />
         <Select label="有效期" options={EXPIRY_OPTIONS} value={form.expires} onChange={(e) => set({ expires: e.target.value })} error={errors.expires_minutes} />
         <Input label="备注（选填）" value={form.note} onChange={(e) => set({ note: e.target.value })} error={errors.note} />
-        <Input label="修改原因（选填）" value={form.reason} onChange={(e) => set({ reason: e.target.value })} error={errors.reason} />
         {form.action === 'deny' && <p className={css.faint}>只记录模式下不拦，到「防御设置」切到拦截才生效</p>}
       </form>
     </Modal>
@@ -204,31 +202,21 @@ function RemoveConfirm({ target, onClose }: { target: GuardRule | null; onClose:
   const [shown, setShown] = useState<GuardRule | null>(target)
   if (target && target !== shown) setShown(target)
   const intent = useIntentKey()
-  const [reason, setReason] = useState('')
-  const [error, setError] = useState<string | undefined>()
   const remove = useMutation({
-    mutationFn: (id: string) => {
-      const body = { reason: reason.trim() }
-      return api.delete(`v1/guard/rules/${id}`, noContent, { body, idempotencyKey: intent.keyFor([id, body]) })
-    },
+    // 后端要一个 JSON 体，原因已不再填，发空对象
+    mutationFn: (id: string) => api.delete(`v1/guard/rules/${id}`, noContent, { body: {}, idempotencyKey: intent.keyFor(id) }),
     onSuccess: () => {
       intent.reset()
       toast('已删除')
       void invalidate('rules')
       close()
     },
-    onError: (e) => fail(e, { fields: (f) => setError(f.reason), intent }),
+    onError: (e) => fail(e, { intent }),
   })
-  const close = () => {
-    setReason('')
-    setError(undefined)
-    onClose()
-  }
-  // 删名单立即放行或拦下一类来源：长按确认；不通过校验或失败就抛出，让长按键复原
+  const close = () => onClose()
+  // 删名单立即放行或拦下一类来源：长按确认；没有目标或失败就抛出，让长按键复原
   const submit = async () => {
-    const problem = reasonProblem(reason)
-    setError(problem)
-    if (problem || !target) throw new Error(problem ?? 'no target')
+    if (!target) throw new Error('no target')
     await remove.mutateAsync(target.id)
   }
   return (
@@ -260,7 +248,6 @@ function RemoveConfirm({ target, onClose }: { target: GuardRule | null; onClose:
               : `删除后「${ruleValueText(shown)}」不再被这条规则放行，可能被别的拦截规则挡住，立即生效。`
             : ''}
         </p>
-        <Input label="修改原因（选填，写进审计）" value={reason} onChange={(e) => setReason(e.target.value)} error={error} />
       </form>
     </Modal>
   )

@@ -132,13 +132,12 @@ export function tagOptions(rows: readonly NodeRow[]): string[] {
 }
 
 /**
- * 构造批量修改节点的请求体：items 带 row_version，reason 去首尾空白
+ * 构造批量修改节点的请求体：items 带 row_version；原因选填、界面不填，不带 reason
  */
-export function batchEditBody(rows: readonly NodeRow[], set: Record<string, unknown>, reason: string) {
+export function batchEditBody(rows: readonly NodeRow[], set: Record<string, unknown>) {
   return {
     items: rows.map((n) => ({ id: n.id, row_version: n.row_version })),
     set,
-    reason: reason.trim(),
   }
 }
 

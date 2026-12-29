@@ -357,7 +357,8 @@ describe('mock api · admin billing', () => {
     expect(stale.status).toBe(409)
     // 原因选填（11-10 起）：只拦超过 500 字
     expect((await post(admin, `orders/${order.id}/cancel`, { expected_state_version: order.state_version, reason: '长'.repeat(501) }, 'cancel-2')).status).toBe(422)
-    const body = { expected_state_version: order.state_version, reason: '用户要求取消订单' }
+    // 后台取消框不填原因：请求体不带 reason 也要能取消
+    const body = { expected_state_version: order.state_version }
     const done = cancelledSchema.parse(await json(await post(admin, `orders/${order.id}/cancel`, body, 'cancel-3')))
     expect(done).toMatchObject({ already_terminal: false, order: { status: 'cancelled', state_version: order.state_version + 1 } })
     expect(cancelledSchema.parse(await json(await post(admin, `orders/${order.id}/cancel`, body, 'cancel-3')))).toEqual(done)

@@ -47,7 +47,6 @@ export function NodeBatchEdit({
   const [scheduleDrafts, setScheduleDrafts] = useState<RateRangeDraft[]>([])
   const [routeMode, setRouteMode] = useState<'add' | 'remove'>('add')
   const [routeGroupIds, setRouteGroupIds] = useState<string[]>([])
-  const [reason, setReason] = useState<string>('')
 
   // 校验错误状态
   const [rateErr, setRateErr] = useState<string | null>(null)
@@ -73,7 +72,6 @@ export function NodeBatchEdit({
     setLimitGiB('')
     setResetDay('')
     setScheduleDrafts([])
-    setReason('')
     setRateErr(null)
     setTagsErr(null)
     setLimitErr(null)
@@ -189,7 +187,7 @@ export function NodeBatchEdit({
 
     if (hasClientErr) return
 
-    const body = batchEditBody(rows, set, reason)
+    const body = batchEditBody(rows, set)
     mutateBatch.mutate(body)
   }
 
@@ -320,7 +318,6 @@ export function NodeBatchEdit({
             hint="原有的其他组不动"
           />
         </BatchItem>
-        <Input label="原因（选填）" maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
       </div>
     </Modal>
   )

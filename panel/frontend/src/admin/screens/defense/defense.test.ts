@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildGroupBody,
-  buildGroupDelete,
   buildSettingsBody,
   changeLines,
   effectiveLine,
@@ -9,7 +8,6 @@ import {
   PRESETS,
   effectiveMode,
   formOf,
-  NOTE_MAX,
   weakens,
   groupSummary,
   type SettingsForm,
@@ -65,35 +63,22 @@ describe('weakens and changeLines', () => {
 })
 
 describe('buildSettingsBody', () => {
-  const base: SettingsForm = formOf(desired)
-  it('keeps the reason optional and carries it trimmed', () => {
-    expect(buildSettingsBody(base, '  ')).toEqual({ ok: true, body: { ...base, note: '' } })
-    expect(buildSettingsBody(base, '  压测前临时降档  ')).toEqual({ ok: true, body: { ...base, note: '压测前临时降档' } })
-  })
-  it('caps the reason at NOTE_MAX characters, not bytes', () => {
-    // 200 个汉字 = 600 字节，按字符计仍然合法
-    expect(buildSettingsBody(base, '改'.repeat(NOTE_MAX)).ok).toBe(true)
-    expect(buildSettingsBody(base, '改'.repeat(NOTE_MAX + 1))).toEqual({ ok: false, errors: { note: `原因最多 ${NOTE_MAX} 字` } })
+  it('carries exactly the five switches', () => {
+    const base: SettingsForm = formOf(desired)
+    expect(buildSettingsBody({ ...base, ...{ extra: 'x' } } as SettingsForm)).toEqual(base)
   })
 })
 
 describe('group overrides', () => {
-  const base = { pool_id: 'p1', form: formOf(desired), note: ' 先观察 ' }
-  it('needs a pool; the reason is optional but capped', () => {
+  const base = { pool_id: 'p1', form: formOf(desired) }
+  it('needs a pool', () => {
     expect(buildGroupBody({ ...base, pool_id: '' })).toMatchObject({ ok: false, errors: { pool_id: expect.any(String) } })
-    expect(buildGroupBody({ ...base, note: '  ' })).toMatchObject({ ok: true, body: { note: '' } })
-    expect(buildGroupBody({ ...base, note: '改'.repeat(NOTE_MAX + 1) })).toMatchObject({ ok: false, errors: { note: `原因最多 ${NOTE_MAX} 字` } })
   })
-  it('carries all five levels and the trimmed reason', () => {
+  it('carries all five levels', () => {
     expect(buildGroupBody(base)).toEqual({
       ok: true,
-      body: { pool_id: 'p1', mode: 'enforce', level2: 'enforce', level3: 'monitor', level4: 'monitor', level5: 'monitor', note: '先观察' },
+      body: { pool_id: 'p1', mode: 'enforce', level2: 'enforce', level3: 'monitor', level4: 'monitor', level5: 'monitor' },
     })
-  })
-  it('removing an override takes an optional reason', () => {
-    expect(buildGroupDelete('')).toEqual({ ok: true, body: { note: '' } })
-    expect(buildGroupDelete('改'.repeat(NOTE_MAX + 1))).toMatchObject({ ok: false })
-    expect(buildGroupDelete(' 撤掉 ')).toEqual({ ok: true, body: { note: '撤掉' } })
   })
   it('summarises how a pool differs from the global switch', () => {
     const g = { pool_id: 'p1', pool_name: '灰度池', mode: 'monitor' as const, level2: 'monitor' as const, level3: 'off' as const, level4: 'monitor' as const, level5: 'monitor' as const, revision: 1, note: '', updated_at: ago(0), disabled: false }

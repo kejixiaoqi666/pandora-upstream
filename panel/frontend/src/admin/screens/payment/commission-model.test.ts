@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approveReasonError, commissionStats, freezeLabel, freezeShort, payoutParts, reviewTag, sharedReferenceMethod, voidReasonError, withdrawalOutcome, withdrawalState } from './commission-model'
+import { commissionStats, freezeLabel, freezeShort, payoutParts, reviewTag, sharedReferenceMethod, voidReasonError, withdrawalOutcome, withdrawalState } from './commission-model'
 import { entryReviewResponse, overviewSchema, reviewEntriesResponse, type CommissionOverview } from '../marketing/schemas'
 
 describe('commission', () => {
@@ -102,13 +102,6 @@ describe('commission', () => {
       expect(voidReasonError('abcde')).toBeNull()
       expect(voidReasonError('长'.repeat(501))).toBe('原因最多 500 个字')
       expect(voidReasonError('长'.repeat(500))).toBeNull()
-    })
-
-    it('lets the approve reason be blank but caps it at 500 characters', () => {
-      expect(approveReasonError('')).toBeNull()
-      expect(approveReasonError('  核实无误  ')).toBeNull()
-      expect(approveReasonError('长'.repeat(500))).toBeNull()
-      expect(approveReasonError('长'.repeat(501))).toBe('原因最多 500 个字')
     })
 
     it('labels freeze period relative to now', () => {

@@ -4,10 +4,10 @@ import { z } from 'zod'
 import { formatDateTime } from '../../../core/format'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, EmptyValue, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, TextArea, Time, Truncate, useToast } from '../../../ui'
+import { Button, EmptyValue, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, Time, Truncate, useToast } from '../../../ui'
 import { KvList, KvRow } from '../../kit'
 import { PAGE, useApplications, useFailure, useInvalidateReseller, useResellerSettings, type Application } from './queries'
-import { APPLICATION_STATUS, aboveUnified, aboveUnifiedText, approveBody, discountText, parseFilter, rejectReasonProblem, unifiedFromConflict, type ApproveBody } from './logic'
+import { APPLICATION_STATUS, aboveUnified, aboveUnifiedText, approveBody, discountText, parseFilter, unifiedFromConflict, type ApproveBody } from './logic'
 import css from './reseller.module.css'
 
 const STATUSES = ['pending', 'approved', 'rejected'] as const
@@ -307,40 +307,33 @@ function RejectDialog({ application, onClose }: { application: Application | nul
   const toast = useToast()
   const fail = useFailure()
   const invalidate = useInvalidateReseller()
-  const [reason, setReason] = useState('')
-  const [error, setError] = useState<string | undefined>()
-  const close = () => {
-    setReason('')
-    setError(undefined)
-    onClose()
-  }
+  // 驳回原因选填，界面上不再填：请求体不带 reason（后端要求有请求体，发 {}）
   const reject = useMutation({
-    mutationFn: () => api.post(`v1/reseller/applications/${application!.id}/reject`, z.undefined(), { body: { reason: reason.trim() } }),
+    mutationFn: () => api.post(`v1/reseller/applications/${application!.id}/reject`, z.undefined(), { body: {} }),
     onSuccess: () => {
       toast('已驳回')
       void invalidate()
-      close()
+      onClose()
     },
     onError: (e) => {
-      if (!fail(e, (f) => setError(f.reason))) close()
+      fail(e)
+      onClose()
       void invalidate()
     },
   })
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const problem = rejectReasonProblem(reason)
-    if (problem) return setError(problem)
     reject.mutate()
   }
   return (
     <Modal
       open={application !== null}
-      onClose={close}
+      onClose={onClose}
       dismissible={!reject.isPending}
       title="驳回这条分销申请？"
       actions={
         <>
-          <Button size="dialog" onClick={close} disabled={reject.isPending}>
+          <Button size="dialog" onClick={onClose} disabled={reject.isPending}>
             取消
           </Button>
           <Button size="dialog" variant="danger" type="submit" form="reseller-reject" busy={reject.isPending}>
@@ -352,15 +345,6 @@ function RejectDialog({ application, onClose }: { application: Application | nul
       {application && (
         <form id="reseller-reject" className={css.stack} onSubmit={submit} noValidate>
           <div className={css.muted}>驳回后对方可以重新申请。</div>
-          <TextArea
-            label="驳回原因（选填）"
-            rows={3}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            error={error}
-            data-autofocus=""
-            hint="对方看得到"
-          />
         </form>
       )}
     </Modal>

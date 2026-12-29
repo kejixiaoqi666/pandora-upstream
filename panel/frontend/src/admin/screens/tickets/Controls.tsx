@@ -1,10 +1,9 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, Modal, Select, TextArea, useToast } from '../../../ui'
+import { ConfirmModal, Select, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { okSchema, useInvalidateTickets, type StatusAction, type TicketDetail, type TicketStatus } from './queries'
-import css from './Detail.module.css'
 import { STATUS_OPTIONS } from './logic'
 
 export interface TicketControls {
@@ -26,7 +25,7 @@ export function useTicketControls(t: TicketDetail): TicketControls {
   const [escalating, setEscalating] = useState(false)
 
   const setStatus = useMutation({
-    mutationFn: (body: { status: StatusAction; reason?: string }) =>
+    mutationFn: (body: { status: StatusAction }) =>
       api.post(`v1/tickets/${encodeURIComponent(t.id)}/status`, okSchema, { body, idempotencyKey: statusKey.keyFor([t.id, body]) }),
     onSuccess: (_, body) => {
       statusKey.reset()
@@ -38,7 +37,7 @@ export function useTicketControls(t: TicketDetail): TicketControls {
   const onStatus = (value: string) => {
     const status = value as TicketStatus
     if (status === t.status) return
-    // 标为已解决会让用户看到说明，先问一句（选填，写进系统消息）
+    // 标为已解决用户看得到，先问一句；不填说明，请求体不带 reason
     if (status === 'resolved') return setClosing(true)
     setStatus.mutate({ status }, { onError: (e) => fail(e, { intent: statusKey }) })
   }
@@ -73,15 +72,20 @@ export function useTicketControls(t: TicketDetail): TicketControls {
           )
         }
       />
-      <CloseDialog
+      <ConfirmModal
         open={closing}
-        busy={setStatus.isPending}
+        title="标为已解决"
+        body="用户会看到工单已解决。之后任何一方回复都会重新打开它。"
+        confirmLabel="标为已解决"
+        tone="primary"
         onCancel={() => setClosing(false)}
-        onConfirm={(reason, setError) =>
-          setStatus.mutate(reason ? { status: 'resolved', reason } : { status: 'resolved' }, {
-            onSuccess: () => setClosing(false),
-            onError: (e) => void fail(e, { fields: (f) => setError(f.reason ?? f.status ?? '操作失败'), intent: statusKey }),
-          })
+        onConfirm={() =>
+          setStatus.mutateAsync({ status: 'resolved' }).then(
+            () => setClosing(false),
+            (e: unknown) => {
+              fail(e, { intent: statusKey })
+            },
+          )
         }
       />
     </>
@@ -95,58 +99,4 @@ export function useTicketControls(t: TicketDetail): TicketControls {
     },
     dialogs,
   }
-}
-
-const REASON_MAX = 500
-
-function CloseDialog({
-  open,
-  busy,
-  onCancel,
-  onConfirm,
-}: {
-  open: boolean
-  busy: boolean
-  onCancel: () => void
-  onConfirm: (reason: string, setError: (message: string) => void) => void
-}) {
-  const [reason, setReason] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const tooLong = [...reason.trim()].length > REASON_MAX
-  const close = () => {
-    setReason('')
-    setError(null)
-    onCancel()
-  }
-  return (
-    <Modal
-      open={open}
-      onClose={close}
-      dismissible={!busy}
-      title="标为已解决"
-      actions={
-        <>
-          <Button size="dialog" onClick={close} disabled={busy}>
-            取消
-          </Button>
-          <Button size="dialog" variant="primary" busy={busy} disabled={tooLong} onClick={() => onConfirm(reason.trim(), setError)}>
-            标为已解决
-          </Button>
-        </>
-      }
-    >
-      <p className={css.dialogText}>用户会看到工单已解决。之后任何一方回复都会重新打开它。</p>
-      <TextArea
-        label="说明（选填）"
-        rows={3}
-        value={reason}
-        onChange={(e) => {
-          setReason(e.target.value)
-          setError(null)
-        }}
-        error={error ?? (tooLong ? `最多 ${REASON_MAX} 字` : undefined)}
-        hint="用户可见"
-      />
-    </Modal>
-  )
 }

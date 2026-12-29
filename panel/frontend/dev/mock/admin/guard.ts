@@ -329,7 +329,7 @@ export const guard: MockModule = {
       settings.couse_disconnect_minutes = couseMins as number
       if (wasCouseOn && !couseDisconnect) onCouseDisable?.()
       settings.updated_at = mockDate().toISOString()
-      recordAdminAudit(ctx, { action: 'guard.settings.save', resource_type: 'guard_settings', resource_id: null, reason: String(body.reason).trim() })
+      recordAdminAudit(ctx, { action: 'guard.settings.save', resource_type: 'guard_settings', resource_id: null, reason: String(body.reason ?? '').trim() })
       ctx.send(200, { ...settings })
     }),
     'GET /v1/guard/rules': (ctx) => {
@@ -386,7 +386,7 @@ export const guard: MockModule = {
         added++
       }
       if (valid === 0) return ctx.fail(422, 'validation_failed', '请求参数不合法', { values: '没有一条能识别：IP 写单个地址或网段，UA 至少 2 个字符，令牌写原文或 64 位哈希' })
-      recordAdminAudit(ctx, { action: 'guard.rule.add', resource_type: 'guard_rule', resource_id: null, reason: String(body.reason).trim() })
+      recordAdminAudit(ctx, { action: 'guard.rule.add', resource_type: 'guard_rule', resource_id: null, reason: String(body.reason ?? '').trim() })
       ctx.send(201, { added, existing, invalid })
     }),
     // 溯源页「加入名单」：照 Go identity 的 TraceAddRule——令牌换明文 IP，拦截不收本机与内网，其余同 POST /v1/guard/rules
@@ -422,7 +422,7 @@ export const guard: MockModule = {
       const i = rules.findIndex((r) => r.id === ctx.params.id)
       if (i < 0) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
       const [gone] = rules.splice(i, 1)
-      recordAdminAudit(ctx, { action: 'guard.rule.delete', resource_type: 'guard_rule', resource_id: gone!.id, reason: String(body.reason).trim() })
+      recordAdminAudit(ctx, { action: 'guard.rule.delete', resource_type: 'guard_rule', resource_id: gone!.id, reason: String(body.reason ?? '').trim() })
       ctx.send(204)
     }),
     'GET /v1/guard/insiders': (ctx) => {

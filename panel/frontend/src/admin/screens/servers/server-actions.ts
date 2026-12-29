@@ -86,7 +86,7 @@ export function useRevokeInstance(onDone?: () => void) {
   })
 }
 
-/** 原子切换所选节点的对外地址，可同时吊销勾选的旧机器；成功只代表数据库已提交，真实客户端验收仍由运维完成。 */
+/** 原子切换所选节点的对外地址，可同时吊销勾选的旧机器；成功只代表数据库已提交，真实客户端验收仍由运维完成。原因选填、界面不填，不带 reason。 */
 export function useCutoverServer(onDone?: () => void) {
   const api = useApi()
   const toast = useToast()
@@ -97,18 +97,16 @@ export function useCutoverServer(onDone?: () => void) {
     mutationFn: (v: {
       server: Pick<Server, 'id' | 'row_version'>
       targetInstanceId: string
-      reason: string
       nodes: Array<{ id: string; row_version: number; from_host: string; to_host: string }>
       revokeInstanceIds: string[]
     }) => api.post(`v1/servers/${v.server.id}/cutover`, serverCutoverResponse, {
       body: {
         row_version: v.server.row_version,
         target_instance_id: v.targetInstanceId,
-        reason: v.reason.trim(),
         nodes: v.nodes,
         revoke_instance_ids: v.revokeInstanceIds,
       },
-      idempotencyKey: intent.keyFor([v.server.id, v.server.row_version, v.targetInstanceId, v.reason.trim(), v.nodes, v.revokeInstanceIds]),
+      idempotencyKey: intent.keyFor([v.server.id, v.server.row_version, v.targetInstanceId, v.nodes, v.revokeInstanceIds]),
     }),
     onSuccess: (r) => {
       intent.reset()

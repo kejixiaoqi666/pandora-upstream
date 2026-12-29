@@ -5,7 +5,6 @@ import type { Application, Reseller, ResellerSettings, SalesTotals } from './que
 // 校验口径与 settings/service/reseller.go 同字：折扣 0–9000 万分比（最多打一折），每日上限 1–2000 份。
 export const DISCOUNT_BP_MAX = 9000
 const DAILY_LIMIT_MAX = 2000
-const REJECT_MAX = 200
 const NOTE_MAX = 200
 
 export const APPLICATION_STATUS: Readonly<Record<Application['status'], { label: string; tone: 'warn' | 'ok' | 'neutral' }>> = {
@@ -169,11 +168,6 @@ export function approveBody(discount: string, dailyLimit: string): { body: Appro
 /** 分销商自己的折扣（通过申请与后台手改同一口径，同 Go 的 ownDiscountProblem）：0–90% */
 function discountProblem(bp: number): string | undefined {
   return Number.isFinite(bp) && bp >= 0 && bp <= DISCOUNT_BP_MAX ? undefined : `折扣要在 0 到 ${DISCOUNT_BP_MAX / 100}% 之间`
-}
-
-/** 驳回原因：选填，最多 200 字（同 Go） */
-export function rejectReasonProblem(reason: string): string | undefined {
-  return [...reason.trim()].length > REJECT_MAX ? `原因最多 ${REJECT_MAX} 个字` : undefined
 }
 
 /** 后台备注：选填，最多 200 字（同 Go） */

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState, type ComponentProps } from 'react'
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fn, waitFor, within } from 'storybook/test'
 import { HOLD_CONFIRM_MS } from '../styles/design-tokens'
 import { Button } from './Button'
 import { DangerConfirm } from './DangerConfirm'
@@ -51,12 +51,10 @@ export const 多条风险: Story = {
   },
 }
 
-export const 带原因框: Story = { args: { reason: {} } }
-
 export const 预检中: Story = { args: { risks: undefined } }
 
 export const 手机宽度: Story = {
-  args: { risks: [{ title: '还有 12 人在线' }], reason: {} },
+  args: { risks: [{ title: '还有 12 人在线' }] },
   globals: { viewport: { value: 'mobile1', isRotated: false }, density: 'comfortable', app: 'customer' },
 }
 
@@ -76,20 +74,6 @@ export const 执行失败: Story = {
     expect(body().getByRole('alert')).toHaveTextContent('req-0f3a9c')
     expect(args.onClose).not.toHaveBeenCalled()
     await waitFor(() => expect(hold).toBeEnabled())
-  },
-}
-
-/** 原因选填：填了就随确认交给 onConfirm（去掉首尾空白） */
-export const 原因随确认提交: Story = {
-  tags: ['!autodocs'],
-  args: { reason: {} },
-  play: async ({ args }) => {
-    await userEvent.type(body().getByRole('textbox', { name: '原因（选填）' }), '  机房到期  ')
-    const hold = body().getByRole('button', { name: /按住删除/ })
-    hold.focus()
-    hold.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }))
-    await waitFor(() => expect(args.onConfirm).toHaveBeenCalledWith('机房到期'), { timeout: HOLD_CONFIRM_MS + 1500 })
-    hold.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, cancelable: true, key: 'Enter' }))
   },
 }
 

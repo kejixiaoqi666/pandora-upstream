@@ -158,14 +158,6 @@
   min-width: 148px;
 }
 
-/* 关闭工单对话框的说明（Controls.tsx 的 CloseDialog） */
-.dialogText {
-  margin: 0 0 var(--space-12);
-  font-size: var(--fs-body-sm);
-  line-height: var(--lh-body);
-  color: var(--text-2);
-}
-
 /* 笔记本宽度上右栏让出一点，留给对话 */
 @media (max-width: 1439px) {
   .withProps {

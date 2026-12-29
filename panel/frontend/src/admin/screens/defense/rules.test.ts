@@ -3,7 +3,6 @@ import {
   CROWDSEC_STALE_MS,
   buildPolicyBody,
   buildRuleBody,
-  buildWriteReason,
   crowdsecHealth,
   defaultTTL,
   emptyRuleForm,
@@ -109,7 +108,7 @@ describe('ttl options mirror the server bounds', () => {
     expect(ttlOptions(5, true).at(-1)).toEqual({ value: TTL_PERMANENT, label: '永久' })
     expect(buildRuleBody({ ...emptyRuleForm, prefix: '203.0.113.0/24', level: 5, ttl: TTL_PERMANENT })).toEqual({
       ok: true,
-      body: { prefix: '203.0.113.0/24', level: 5, ttl_seconds: 0, permanent: true, note: '' },
+      body: { prefix: '203.0.113.0/24', level: 5, ttl_seconds: 0, permanent: true },
     })
   })
   it('the default is always one of the options', () => {
@@ -139,59 +138,39 @@ describe('evidenceBrief', () => {
 })
 
 describe('buildRuleBody', () => {
-  it('requires a prefix, keeps the reason optional, and trims input', () => {
+  it('requires a prefix and trims input', () => {
     const bad = buildRuleBody(emptyRuleForm)
     expect(bad.ok).toBe(false)
     if (!bad.ok) expect(Object.keys(bad.errors)).toEqual(['prefix'])
-    // 原因留空也能提交（11-10 起选填），存成空串
-    expect(buildRuleBody({ ...emptyRuleForm, prefix: '203.0.113.9', note: '   ' })).toMatchObject({ ok: true, body: { note: '' } })
-    const ok = buildRuleBody({ ...emptyRuleForm, prefix: ' 203.0.113.9 ', note: ' 手工 ', level: 5, ttl: String(7 * 86400) })
-    expect(ok).toEqual({ ok: true, body: { prefix: '203.0.113.9', level: 5, ttl_seconds: 604800, note: '手工' } })
-  })
-  it('rejects overlong notes by characters, not bytes', () => {
-    expect(buildRuleBody({ ...emptyRuleForm, prefix: '1.2.3.4', note: '字'.repeat(200) }).ok).toBe(true)
-    const bad = buildRuleBody({ ...emptyRuleForm, prefix: '1.2.3.4', note: '字'.repeat(201) })
-    expect(bad.ok).toBe(false)
-  })
-})
-
-describe('buildWriteReason', () => {
-  it('accepts an empty reason for one-off writes (confirm, revoke, delete) and trims it', () => {
-    for (const blank of ['', '   ', '\n']) expect(buildWriteReason(blank)).toEqual({ ok: true, note: '' })
-    expect(buildWriteReason(' 因误判先放行 ')).toEqual({ ok: true, note: '因误判先放行' })
-  })
-  it('caps at 200 characters by code points', () => {
-    expect(buildWriteReason('字'.repeat(200)).ok).toBe(true)
-    expect(buildWriteReason('字'.repeat(201))).toEqual({ ok: false, error: '原因最多 200 字' })
+    const ok = buildRuleBody({ ...emptyRuleForm, prefix: ' 203.0.113.9 ', level: 5, ttl: String(7 * 86400) })
+    expect(ok).toEqual({ ok: true, body: { prefix: '203.0.113.9', level: 5, ttl_seconds: 604800 } })
   })
 })
 
 describe('buildPolicyBody', () => {
-  it('needs an actual change; the reason is optional but capped', () => {
+  it('needs an actual change and sends no reason when none is required', () => {
     const cur = policy()
-    expect(buildPolicyBody({ mode: 'off', note: '  ' }, cur)).toEqual({ ok: true, body: { mode: 'off', note: '' } })
-    const long = buildPolicyBody({ mode: 'off', note: '字'.repeat(201) }, cur)
-    expect(long.ok).toBe(false)
-    if (!long.ok) expect(long.errors.note).toBeTruthy()
-    const same = buildPolicyBody({ mode: 'monitor', note: '理由' }, cur)
+    expect(buildPolicyBody({ mode: 'off', note: ' 先关掉 ' }, cur)).toEqual({ ok: true, body: { mode: 'off' } })
+    const same = buildPolicyBody({ mode: 'monitor', note: '' }, cur)
     expect(same.ok).toBe(false)
     if (!same.ok) expect(same.errors.mode).toBeTruthy()
-    expect(buildPolicyBody({ mode: 'off', note: ' 先关掉 ' }, cur)).toEqual({ ok: true, body: { mode: 'off', note: '先关掉' } })
   })
   it('level 1 switches to enforce without any acknowledgement', () => {
-    expect(buildPolicyBody({ mode: 'enforce', note: '' }, policy(), undefined, 1)).toEqual({ ok: true, body: { mode: 'enforce', note: '' } })
+    expect(buildPolicyBody({ mode: 'enforce', note: '' }, policy(), undefined, 1)).toEqual({ ok: true, body: { mode: 'enforce' } })
   })
-  it('level 2 needs the checkbox; the reason stays optional', () => {
+  it('level 2 needs the checkbox but no reason', () => {
     const missing = buildPolicyBody({ mode: 'enforce', note: '' }, policy(), undefined, 2)
     expect(missing).toMatchObject({ ok: false, errors: { ack: expect.any(String) } })
     if (!missing.ok) expect(missing.errors.note).toBeUndefined()
     expect(buildPolicyBody({ mode: 'enforce', note: '', ack: true }, policy(), undefined, 2)).toEqual({
       ok: true,
-      body: { mode: 'enforce', note: '', ack_level: 2, confirm_text: '' },
+      body: { mode: 'enforce', ack_level: 2, confirm_text: '' },
     })
   })
-  it('level 3 also needs a reason', () => {
+  it('level 3 also needs a reason, capped by characters', () => {
     expect(buildPolicyBody({ mode: 'enforce', note: '  ', ack: true }, policy(), undefined, 3)).toMatchObject({ ok: false, errors: { note: expect.any(String) } })
+    expect(buildPolicyBody({ mode: 'enforce', note: '字'.repeat(201), ack: true }, policy(), undefined, 3)).toMatchObject({ ok: false, errors: { note: '原因最多 200 字' } })
+    expect(buildPolicyBody({ mode: 'enforce', note: '字'.repeat(200), ack: true }, policy(), undefined, 3).ok).toBe(true)
     expect(buildPolicyBody({ mode: 'enforce', note: ' 等不及了 ', ack: true }, policy(), undefined, 3)).toEqual({
       ok: true,
       body: { mode: 'enforce', note: '等不及了', ack_level: 3, confirm_text: '' },
@@ -207,8 +186,8 @@ describe('buildPolicyBody', () => {
     })
   })
   it('only switching to enforce is gated; turning it down never asks', () => {
-    expect(buildPolicyBody({ mode: 'off', note: '' }, policy({ mode: 'enforce' }), undefined, 4)).toEqual({ ok: true, body: { mode: 'off', note: '' } })
-    expect(buildPolicyBody({ mode: 'enforce', note: '' }, policy(), 'greylist', 4)).toEqual({ ok: true, body: { key: 'greylist', mode: 'enforce', note: '' } })
+    expect(buildPolicyBody({ mode: 'off', note: '' }, policy({ mode: 'enforce' }), undefined, 4)).toEqual({ ok: true, body: { mode: 'off' } })
+    expect(buildPolicyBody({ mode: 'enforce', note: '' }, policy(), 'greylist', 4)).toEqual({ ok: true, body: { key: 'greylist', mode: 'enforce' } })
   })
 })
 
@@ -257,13 +236,12 @@ describe('rejectedNote', () => {
 
 describe('buildPolicyBody key', () => {
   it('the greylist key is only sent for the greylist policy', () => {
-    expect(buildPolicyBody({ mode: 'enforce', note: '升级完了' }, { mode: 'monitor' }, 'greylist')).toEqual({ ok: true, body: { key: 'greylist', mode: 'enforce', note: '升级完了' } })
-    const cn = buildPolicyBody({ mode: 'enforce', note: '升级完了' }, { mode: 'monitor' })
+    expect(buildPolicyBody({ mode: 'enforce', note: '' }, { mode: 'monitor' }, 'greylist')).toEqual({ ok: true, body: { key: 'greylist', mode: 'enforce' } })
+    const cn = buildPolicyBody({ mode: 'enforce', note: '' }, { mode: 'monitor' })
     expect(cn.ok && 'key' in cn.body).toBe(false)
   })
   it('the same validation applies to the greylist policy', () => {
-    expect(buildPolicyBody({ mode: 'monitor', note: 'x' }, { mode: 'monitor' }, 'greylist').ok).toBe(false)
-    expect(buildPolicyBody({ mode: 'off', note: '字'.repeat(201) }, { mode: 'monitor' }, 'greylist').ok).toBe(false)
+    expect(buildPolicyBody({ mode: 'monitor', note: '' }, { mode: 'monitor' }, 'greylist').ok).toBe(false)
   })
 })
 

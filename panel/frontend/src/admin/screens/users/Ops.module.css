@@ -127,20 +127,6 @@
   margin-top: var(--space-4);
 }
 
-.fieldGridWide {
-  composes: fieldGrid;
-}
-
-@media (max-width: 639px) {
-  .fieldGridWide .reasonSpan {
-    grid-column: auto;
-  }
-}
-
-.reasonSpan {
-  grid-column: span 2;
-}
-
 .blockHint {
   display: block;
   margin: var(--space-8) 0 0;

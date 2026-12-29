@@ -85,7 +85,6 @@ export interface GenerateForm {
   prefix: string
   domain: string
   group: string
-  reason: string
 }
 
 /** 「批量生成用户」折叠组要不要强制展开：有任务在跟进（进度、下载结果在里面），或表单有没过的校验，不能让它们藏在折叠里 */
@@ -101,6 +100,5 @@ export function generateProblems(f: GenerateForm): Record<string, string> {
   if (!/^[a-z0-9-]{1,20}$/.test(f.prefix.trim().toLowerCase())) out.prefix = '只能用小写字母、数字和短横线，1 到 20 位'
   const domain = f.domain.trim().toLowerCase()
   if (domain.length < 4 || domain.length > 63 || !domain.includes('.') || !/^[a-z0-9.-]+$/.test(domain)) out.domain = '域名格式不正确，如 example.com'
-  if ([...f.reason.trim()].length > 500) out.reason = '原因最多 500 个字'
   return out
 }

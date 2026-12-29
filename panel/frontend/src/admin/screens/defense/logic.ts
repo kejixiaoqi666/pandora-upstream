@@ -74,22 +74,9 @@ export const presetOf = (f: SettingsForm): PresetDef | null => PRESETS.find((p) 
 /** 自定义时的一句话：每级实际生效的档（已按总开关取较低） */
 export const effectiveLine = (f: SettingsForm): string => LEVELS.map((l) => `${l.code} ${MODE_LABEL[effectiveMode(f, l.key)]}`).join('，')
 
-/** 备注与原因的长度上限（按字符计，Go 侧按 rune 数校验） */
-export const NOTE_MAX = 200
-
-export interface SettingsBody extends SettingsForm {
-  note: string
-}
-
-export type BuiltSettings = { ok: true; body: SettingsBody } | { ok: false; errors: Record<string, string> }
-
-/** PUT 整份替换：五项都带，原因选填（≤200 字，会进审计）；服务端同样校验 */
-export function buildSettingsBody(f: SettingsForm, note: string): BuiltSettings {
-  const errors: Record<string, string> = {}
-  const trimmed = note.trim()
-  if ([...trimmed].length > NOTE_MAX) errors.note = `原因最多 ${NOTE_MAX} 字`
-  if (Object.keys(errors).length > 0) return { ok: false, errors }
-  return { ok: true, body: { mode: f.mode, level2: f.level2, level3: f.level3, level4: f.level4, level5: f.level5, note: trimmed } }
+/** PUT 整份替换：五项都带、不带多余字段（服务端多余字段 422）；服务端同样校验 */
+export function buildSettingsBody(f: SettingsForm): SettingsForm {
+  return { mode: f.mode, level2: f.level2, level3: f.level3, level4: f.level4, level5: f.level5 }
 }
 
 const min = (a: DefenseMode, b: DefenseMode): DefenseMode => (RANK[a] <= RANK[b] ? a : b)
@@ -117,27 +104,15 @@ export function weakens(from: SettingsForm, to: SettingsForm): boolean {
 export interface GroupForm {
   pool_id: string
   form: SettingsForm
-  note: string
 }
 
 export type BuiltGroup = { ok: true; body: Record<string, string> } | { ok: false; errors: Record<string, string> }
 
-/** 写池覆盖：池与五档都要给，原因选填；服务端同口径校验 */
+/** 写池覆盖：池与五档都要给；服务端同口径校验 */
 export function buildGroupBody(f: GroupForm): BuiltGroup {
-  const errors: Record<string, string> = {}
-  if (f.pool_id === '') errors.pool_id = '必填：选一个权限组'
-  const note = f.note.trim()
-  if ([...note].length > NOTE_MAX) errors.note = `原因最多 ${NOTE_MAX} 字`
-  if (Object.keys(errors).length > 0) return { ok: false, errors }
+  if (f.pool_id === '') return { ok: false, errors: { pool_id: '必填：选一个权限组' } }
   const { mode, level2, level3, level4, level5 } = f.form
-  return { ok: true, body: { pool_id: f.pool_id, mode, level2, level3, level4, level5, note } }
-}
-
-/** 撤覆盖只带原因（选填） */
-export function buildGroupDelete(note: string): { ok: true; body: { note: string } } | { ok: false; errors: Record<string, string> } {
-  const t = note.trim()
-  if ([...t].length > NOTE_MAX) return { ok: false, errors: { note: `原因最多 ${NOTE_MAX} 字` } }
-  return { ok: true, body: { note: t } }
+  return { ok: true, body: { pool_id: f.pool_id, mode, level2, level3, level4, level5 } }
 }
 
 /** 池覆盖相对全局的差异，一句话说清「这个池为什么不一样」 */

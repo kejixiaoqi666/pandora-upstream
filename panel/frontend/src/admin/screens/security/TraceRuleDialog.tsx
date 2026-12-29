@@ -25,13 +25,12 @@ export function TraceRuleDialog({ token, ipText, onClose, onDone }: { token: str
   const [scope, setScope] = useState<RuleScope>('all')
   const [expires, setExpires] = useState('10080')
   const [note, setNote] = useState('')
-  const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const word = action === 'deny' ? '拦截' : '放行'
   const add = useMutation({
     mutationFn: () =>
       api.post('v1/trace/rules', traceRuleResponse, {
-        body: { token, action, scope, note: note.trim(), reason: reason.trim(), expires_minutes: Number(expires) },
+        body: { token, action, scope, note: note.trim(), expires_minutes: Number(expires) },
       }),
     onSuccess: (r) => {
       toast(r.existing ? `${word}名单里本来就有这个 IP` : `已加入${word}名单`)
@@ -65,7 +64,6 @@ export function TraceRuleDialog({ token, ipText, onClose, onDone }: { token: str
         <Select label="有效期" options={EXPIRY_OPTIONS} value={expires} onChange={(e) => setExpires(e.target.value)} error={errors.expires_minutes} />
       </div>
       <Input label="备注（选填）" value={note} onChange={(e) => setNote(e.target.value)} error={errors.note} />
-      <Input label="修改原因（选填，写进审计）" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
     </Modal>
   )
 }

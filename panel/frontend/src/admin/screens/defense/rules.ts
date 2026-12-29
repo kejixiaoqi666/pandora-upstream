@@ -82,10 +82,9 @@ export interface RuleForm {
   level: 4 | 5
   /** ttlOptions 的 value：秒 */
   ttl: string
-  note: string
 }
 
-export const emptyRuleForm: RuleForm = { prefix: '', level: 4, ttl: defaultTTL(4), note: '' }
+export const emptyRuleForm: RuleForm = { prefix: '', level: 4, ttl: defaultTTL(4) }
 
 export interface RuleBody {
   prefix: string
@@ -93,34 +92,16 @@ export interface RuleBody {
   ttl_seconds: number
   /** 永久（只有 L5）：为 true 时服务端忽略 ttl_seconds */
   permanent?: boolean
-  note: string
 }
 
 export type BuiltRule = { ok: true; body: RuleBody } | { ok: false; errors: Record<string, string> }
 
-/** 前端只挡空前缀与超长原因；地址是否合法、是否太宽、是否与豁免重叠以服务端为准。
- *  原因选填（11-10 起），写了进审计。 */
+/** 前端只挡空前缀；地址是否合法、是否太宽、是否与豁免重叠以服务端为准。 */
 export function buildRuleBody(form: RuleForm): BuiltRule {
-  const errors: Record<string, string> = {}
   const prefix = form.prefix.trim()
-  if (prefix === '') errors.prefix = '必填：来源地址或网段（如 203.0.113.9 或 203.0.113.0/24）'
-  const note = form.note.trim()
-  if ([...note].length > NOTE_MAX) errors.note = `备注最多 ${NOTE_MAX} 字`
-  if (Object.keys(errors).length > 0) return { ok: false, errors }
-  if (form.level === 5 && form.ttl === TTL_PERMANENT) return { ok: true, body: { prefix, level: 5, ttl_seconds: 0, permanent: true, note } }
-  return { ok: true, body: { prefix, level: form.level, ttl_seconds: Number(form.ttl), note } }
-}
-
-// ---------------------------------------------------------------------------
-// 确认 / 驳回 / 撤销的原因选填（11-10 起），写了进审计
-// ---------------------------------------------------------------------------
-export type BuiltNote = { ok: true; note: string } | { ok: false; error: string }
-
-/** 规整一次性写操作的原因：去空白、最多 200 字 */
-export function buildWriteReason(note: string): BuiltNote {
-  const trimmed = note.trim()
-  if ([...trimmed].length > NOTE_MAX) return { ok: false, error: `原因最多 ${NOTE_MAX} 字` }
-  return { ok: true, note: trimmed }
+  if (prefix === '') return { ok: false, errors: { prefix: '必填：来源地址或网段（如 203.0.113.9 或 203.0.113.0/24）' } }
+  if (form.level === 5 && form.ttl === TTL_PERMANENT) return { ok: true, body: { prefix, level: 5, ttl_seconds: 0, permanent: true } }
+  return { ok: true, body: { prefix, level: form.level, ttl_seconds: Number(form.ttl) } }
 }
 
 // ---------------------------------------------------------------------------
@@ -130,6 +111,7 @@ export const POLICY_MODES: ReadonlyArray<{ value: DefenseMode; label: string }> 
 
 export interface PolicyForm {
   mode: DefenseMode
+  /** 原因：只在风险 3 级起切到强制执行时必填并发出，其余情况不发 */
   note: string
   /** 风险等级 2 及以上切到强制执行时勾选「我知道风险」 */
   ack?: boolean
@@ -144,7 +126,7 @@ export const RISK_CONFIRM_TEXT = '确认开启'
 export interface PolicyBody {
   key?: 'greylist'
   mode: DefenseMode
-  note: string
+  note?: string
   ack_level?: number
   confirm_text?: string
 }
@@ -158,18 +140,19 @@ export type BuiltPolicy = { ok: true; body: PolicyBody } | { ok: false; errors: 
 export function buildPolicyBody(form: PolicyForm, current: Pick<DefensePolicy, 'mode'>, key?: 'greylist', risk?: number): BuiltPolicy {
   const errors: Record<string, string> = {}
   const note = form.note.trim()
-  if ([...note].length > NOTE_MAX) errors.note = `原因最多 ${NOTE_MAX} 字`
   if (form.mode === current.mode) errors.mode = '和当前模式一样，不需要改'
   const gated = !key && form.mode === 'enforce' && risk !== undefined && risk > 1
   if (gated) {
     if (!form.ack) errors.ack = '请先确认已了解风险'
     if (risk >= 3 && note === '') errors.note = '风险等级为警告及以上，必须写开启原因'
+    else if (risk >= 3 && [...note].length > NOTE_MAX) errors.note = `原因最多 ${NOTE_MAX} 字`
     if (risk >= 4 && (form.confirm ?? '').trim() !== RISK_CONFIRM_TEXT) errors.confirm_text = `请输入「${RISK_CONFIRM_TEXT}」`
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors }
-  if (key) return { ok: true, body: { key, mode: form.mode, note } }
-  if (gated) return { ok: true, body: { mode: form.mode, note, ack_level: risk, confirm_text: risk >= 4 ? (form.confirm ?? '').trim() : '' } }
-  return { ok: true, body: { mode: form.mode, note } }
+  if (key) return { ok: true, body: { key, mode: form.mode } }
+  // 原因只在必填时带上
+  if (gated) return { ok: true, body: { mode: form.mode, ...(risk >= 3 ? { note } : {}), ack_level: risk, confirm_text: risk >= 4 ? (form.confirm ?? '').trim() : '' } }
+  return { ok: true, body: { mode: form.mode } }
 }
 
 /** 策略卡片上的一句话 */

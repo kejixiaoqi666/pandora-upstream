@@ -162,12 +162,11 @@ export function AddIpsDialog({ ips, action, onClose, onDone }: { ips: string[]; 
   const [scope, setScope] = useState<RuleScope>('all')
   const [expires, setExpires] = useState(action === 'deny' ? '1440' : '0')
   const [note, setNote] = useState('从访问日志加入')
-  const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const word = action === 'deny' ? '拦截' : '放行'
   const add = useMutation({
     mutationFn: () => {
-      const body = { kind: 'ip', action, scope, values: ips, note: note.trim(), reason: reason.trim(), expires_minutes: Number(expires) }
+      const body = { kind: 'ip', action, scope, values: ips, note: note.trim(), expires_minutes: Number(expires) }
       return api.post('v1/guard/rules', addRulesResponse, { body, idempotencyKey: intent.keyFor(body) })
     },
     onSuccess: (r) => {
@@ -203,7 +202,6 @@ export function AddIpsDialog({ ips, action, onClose, onDone }: { ips: string[]; 
         <Select label="有效期" options={EXPIRY_OPTIONS} value={expires} onChange={(e) => setExpires(e.target.value)} error={errors.expires_minutes} />
       </div>
       <Input label="备注（选填）" value={note} onChange={(e) => setNote(e.target.value)} error={errors.note} />
-      <Input label="修改原因（选填，写进审计）" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
     </Modal>
   )
 }

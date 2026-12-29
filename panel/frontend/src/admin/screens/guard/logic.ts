@@ -126,8 +126,6 @@ export interface AddForm {
   scope: RuleScope
   values: string
   note: string
-  /** 修改原因，选填，写进审计 */
-  reason: string
   /** 有效期（分钟），'0' = 永久；取值见 EXPIRY_OPTIONS */
   expires: string
 }
@@ -148,7 +146,7 @@ export function ruleExpiryText(r: Pick<GuardRule, 'expires_at'>, now: Date): str
 }
 
 export function emptyAddForm(): AddForm {
-  return { kind: 'ip', action: 'deny', scope: 'subscription', values: '', note: '', reason: '', expires: '0' }
+  return { kind: 'ip', action: 'deny', scope: 'subscription', values: '', note: '', expires: '0' }
 }
 
 export const MAX_VALUES = 1000
@@ -161,25 +159,17 @@ export function splitValues(raw: string): string[] {
     .filter(Boolean)
 }
 
-/** 修改原因：选填、最多 200 个字（与后端同口径，11-10 起不再必填）；没问题返回 undefined */
-export function reasonProblem(reason: string): string | undefined {
-  if ([...reason.trim()].length > 200) return '原因最多 200 个字'
-  return undefined
-}
-
 export function addProblems(f: AddForm): Record<string, string> {
   const out: Record<string, string> = {}
   const n = splitValues(f.values).length
   if (n === 0) out.values = '至少填一条'
   else if (n > MAX_VALUES) out.values = `一次最多 ${MAX_VALUES} 条`
   if ([...f.note.trim()].length > 200) out.note = '备注最多 200 个字'
-  const r = reasonProblem(f.reason)
-  if (r) out.reason = r
   return out
 }
 
 export function addBody(f: AddForm) {
-  return { kind: f.kind, action: f.action, scope: f.scope, values: splitValues(f.values), note: f.note.trim(), reason: f.reason.trim(), expires_minutes: Number(f.expires) }
+  return { kind: f.kind, action: f.action, scope: f.scope, values: splitValues(f.values), note: f.note.trim(), expires_minutes: Number(f.expires) }
 }
 
 export function addResultText(r: { added: number; existing: number; invalid: readonly string[] }): { text: string; tone: 'ok' | 'danger' } {
@@ -283,7 +273,7 @@ export function settingsProblems(f: SettingsForm): Record<string, string> {
   return out
 }
 
-export function settingsBody(f: SettingsForm, reason: string) {
+export function settingsBody(f: SettingsForm) {
   return {
     mode: f.mode,
     sub_ip_per_minute: Number(f.subPerMinute),
@@ -309,7 +299,6 @@ export function settingsBody(f: SettingsForm, reason: string) {
     auto_ban_minutes: Number(f.autoBanMinutes),
     couse_disconnect: f.couseDisconnect,
     couse_disconnect_minutes: Number(f.couseDisconnectMinutes),
-    reason: reason.trim(),
   }
 }
 

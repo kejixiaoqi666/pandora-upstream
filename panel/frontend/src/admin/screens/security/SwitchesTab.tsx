@@ -109,7 +109,7 @@ function ToggleModal({ view: v, onClose }: { view: SwitchView; onClose: () => vo
   const [error, setError] = useState('')
 
   const save = useMutation({
-    mutationFn: (body: { enabled: boolean; reason: string }) => api.post(`v1/switches/${encodeURIComponent(v.code)}`, switchSaved, { body }),
+    mutationFn: (body: { enabled: boolean; reason?: string }) => api.post(`v1/switches/${encodeURIComponent(v.code)}`, switchSaved, { body }),
     onSuccess: () => {
       toast(`「${v.title}」${degrade ? '已关闭' : '已打开'}`)
       void invalidate('switches')
@@ -154,15 +154,18 @@ function ToggleModal({ view: v, onClose }: { view: SwitchView; onClose: () => vo
       <div className={css.form}>
         {degrade && v.note && <p className={css.lead}>{v.note}</p>}
         {degrade && pauseAccountsNote(v) && <p className={css.lead}>{pauseAccountsNote(v)}</p>}
-        <TextArea
-          label={degrade ? '原因（必填）' : '原因（可选）'}
-          rows={2}
-          value={reason}
-          error={error}
-          placeholder={degrade ? '例如：支付渠道故障，暂停下单' : '例如：故障已恢复'}
-          disabled={save.isPending}
-          onChange={(e) => setReason(e.target.value)}
-        />
+        {/* 原因只在关闭时必填；打开时不问 */}
+        {degrade && (
+          <TextArea
+            label="原因（必填）"
+            rows={2}
+            value={reason}
+            error={error}
+            placeholder="例如：支付渠道故障，暂停下单"
+            disabled={save.isPending}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        )}
       </div>
     </Modal>
   )

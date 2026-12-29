@@ -94,14 +94,14 @@ export function switchViews(rows: readonly SwitchRow[]): SwitchView[] {
   return views.sort((a, b) => metaOrder(a.code) - metaOrder(b.code) || a.code.localeCompare(b.code))
 }
 
-/** 关闭时原因必填（数据库 CHECK，后端回 409 而不是 422，所以前端先拦）；打开时可选 */
+/** 关闭时原因必填（数据库 CHECK，后端回 409 而不是 422，所以前端先拦）；打开时不填原因 */
 export function validateSwitchReason(degrade: boolean, reason: string): string {
   return degrade && !reason.trim() ? '关闭时必须写原因，会写入审计' : ''
 }
 
-/** 切换请求体：degrade = 要关掉功能（enabled=false） */
-export function switchBody(degrade: boolean, reason: string): { enabled: boolean; reason: string } {
-  return { enabled: !degrade, reason: reason.trim() }
+/** 切换请求体：degrade = 要关掉功能（enabled=false）；原因只在关闭时带 */
+export function switchBody(degrade: boolean, reason: string): { enabled: boolean; reason?: string } {
+  return degrade ? { enabled: false, reason: reason.trim() } : { enabled: true }
 }
 
 // ---------------------------------------------------------------------------

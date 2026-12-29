@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '../../../shell/runtime'
-import { ConfirmModal, Input, Select, useToast } from '../../../ui'
+import { ConfirmModal, Select, useToast } from '../../../ui'
 import { TRACK_LABEL } from './behavior-logic'
-import { reasonProblem } from './logic'
 import { useApproveWatch } from './behavior-queries'
 import type { ReviewQueueItem } from './behavior-schemas'
 import { GK, useFailure, useIntentKey, useInvalidateGuard } from './queries'
@@ -21,8 +20,6 @@ export function ApproveWatchModal({ target, onClose }: { target: ApproveTarget; 
   const intent = useIntentKey()
   const approve = useApproveWatch()
   const [groupId, setGroupId] = useState('')
-  const [note, setNote] = useState('')
-  const [noteErr, setNoteErr] = useState<string | undefined>()
   const watchGroups = useQuery({
     queryKey: [...GK, 'watch-groups'],
     retry: false,
@@ -33,15 +30,10 @@ export function ApproveWatchModal({ target, onClose }: { target: ApproveTarget; 
     .map((g) => ({ value: String(g.id), label: `${g.name}（${g.members} 份订阅）` }))
 
   const submit = async () => {
-    const problem = reasonProblem(note)
-    if (problem) {
-      setNoteErr(problem)
-      return
-    }
     const parsedGroup = groupId ? Number(groupId) : undefined
-    const key = intent.keyFor([target.user_id, parsedGroup ?? 0, note.trim()])
+    const key = intent.keyFor([target.user_id, parsedGroup ?? 0])
     try {
-      await approve.mutateAsync({ userId: target.user_id, watchGroupId: parsedGroup, reason: note.trim(), idempotencyKey: key })
+      await approve.mutateAsync({ userId: target.user_id, watchGroupId: parsedGroup, idempotencyKey: key })
       intent.reset()
       toast('已加入观察组并下发唯一诱饵')
       onClose()
@@ -66,16 +58,6 @@ export function ApproveWatchModal({ target, onClose }: { target: ApproveTarget; 
             {track ? `（主轨：${track}）` : ''} 签发只有他有的诱饵地址；他领走之后诱饵被别处探到，才算坐实。
           </p>
           <Select label="目标观察组" emptyOption="默认观察组（自动分配）" options={groupOptions} value={groupId} onChange={(e) => setGroupId(e.target.value)} />
-          <Input
-            label="审核备注（选填）"
-            hint="最多 200 个字"
-            value={note}
-            error={noteErr}
-            onChange={(e) => {
-              setNote(e.target.value)
-              setNoteErr(undefined)
-            }}
-          />
         </div>
       }
     />

@@ -8,7 +8,7 @@ import { emailSetSchema, insiderJoinedSchema, insiderRemovedSchema, okSchema, us
 import { ActionModal } from '../../kit'
 import css from './Users.module.css'
 
-// 改邮箱、改邀请人、注销的原因 11-10 起选填且不再在界面上填（后端 ≤500 字，审计照写）；请求体不带 reason。
+// 改邮箱、改邀请人、注销、内鬼组加入与移出的原因都选填且不在界面上填（后端照样接受空原因，审计照写）；请求体不带 reason。
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
@@ -363,14 +363,7 @@ export function InsiderDialog({ user, open, onClose }: { user: UserDetail; open:
   const fail = useFailure()
   const intent = useIntentKey()
   const membership = useInsiderMembership(user.id, open)
-  const [reason, setReason] = useState('')
-  const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
-
-  const close = resetOnClose(onClose, () => {
-    setReason('')
-    setErrors({})
-  })
 
   const member = membership.data
   const inGroup = member !== undefined && member !== null
@@ -379,22 +372,21 @@ export function InsiderDialog({ user, open, onClose }: { user: UserDetail; open:
     setBusy(true)
     try {
       if (inGroup) {
-        const payload = { reason: reason.trim() }
         const r = await api.post(`v1/guard/insider-accounts/${encodeURIComponent(user.id)}/remove`, insiderRemovedSchema, {
-          body: payload,
-          idempotencyKey: intent.keyFor({ remove: user.id, ...payload }),
+          body: {},
+          idempotencyKey: intent.keyFor({ remove: user.id }),
         })
         intent.reset()
         toast(r.removed ? '已移出内鬼组，请让他在客户端刷新订阅' : '他已经不在内鬼组里')
       } else {
-        const payload = { user_id: user.id, reason: reason.trim() }
+        const payload = { user_id: user.id }
         const r = await api.post('v1/guard/insider-accounts', insiderJoinedSchema, { body: payload, idempotencyKey: intent.keyFor(payload) })
         intent.reset()
         toast(r.added ? '已加入内鬼组' : '早已在内鬼组里')
       }
-      close()
+      onClose()
     } catch (e) {
-      fail(e, { fields: setErrors, intent })
+      fail(e, { intent })
     } finally {
       setBusy(false)
     }
@@ -409,7 +401,7 @@ export function InsiderDialog({ user, open, onClose }: { user: UserDetail; open:
       confirm={inGroup ? '移出内鬼组' : '加入内鬼组'}
       tone={inGroup ? 'primary' : 'danger'}
       disabled={member === undefined}
-      onCancel={close}
+      onCancel={onClose}
       onConfirm={() => void submit()}
     >
       {membership.isPending && <p className={css.dialogText}>正在查询他是否在内鬼组里…</p>}
@@ -423,18 +415,6 @@ export function InsiderDialog({ user, open, onClose }: { user: UserDetail; open:
         <p className={css.dialogText}>
           他在 {formatDate(member.created_at)} 加入内鬼组{member.reason ? `（原因：${member.reason}）` : ''}。移出后他再拉订阅就是真线路，需要在客户端刷新一次订阅；入组与移出都会留下记录。
         </p>
-      )}
-      {member !== undefined && (
-        <Input
-          label="原因（选填）"
-          value={reason}
-          maxLength={200}
-          onChange={(e) => {
-            setReason(e.target.value)
-            setErrors((f) => ({ ...f, reason: '' }))
-          }}
-          error={errors.reason || undefined}
-        />
       )}
     </ActionModal>
   )

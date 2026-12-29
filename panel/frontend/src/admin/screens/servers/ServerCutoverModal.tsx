@@ -19,7 +19,6 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
 }) {
   const instances = useServerInstances(server.id)
   const [targetId, setTargetId] = useState('')
-  const [reason, setReason] = useState('')
   const [drafts, setDrafts] = useState(() => cutoverNodeDrafts(nodes, server.id, ''))
   const [errors, setErrors] = useState<Record<string, string>>({})
   // 管理员勾的吊销（机器 id → 勾没勾）；默认都不勾
@@ -52,7 +51,6 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
     await cutover.mutateAsync({
       server,
       targetInstanceId: targetId,
-      reason,
       nodes: cutoverRequestNodes(drafts),
       revokeInstanceIds: revokeIds,
     })
@@ -146,7 +144,6 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
                 ? '切换后马上用真实客户端连一次。勾选的旧机器会立即断开，连不上时不能再切回它。'
                 : '切换后马上用真实客户端连一次；连不上就重新打开这里，把地址切回旧值。'}
             </div>
-            <Input label="原因（选填）" maxLength={500} value={reason} disabled={cutover.isPending} onChange={(e) => setReason(e.target.value)} />
           </Reveal>
         </div>
       </div>

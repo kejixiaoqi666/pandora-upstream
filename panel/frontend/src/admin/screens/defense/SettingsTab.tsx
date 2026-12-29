@@ -5,9 +5,9 @@ import { useSaveConfirm } from '../../../components/ui/use-save-confirm'
 import { SettingLine, SettingLines } from '../../../components/ui/setting-line'
 import { useApi } from '../../../shell/runtime'
 import { noContent } from '../../../core/api'
-import { Button, Card, ConfirmModal, HoldButton, Input, Menu, Modal, QueryView, Segmented, Select, Tag, useToast } from '../../../ui'
+import { Button, Card, ConfirmModal, HoldButton, Menu, Modal, QueryView, Segmented, Select, Tag, useToast } from '../../../ui'
 import { Fold, RadioCards } from '../../kit'
-import { buildGroupBody, buildGroupDelete, buildSettingsBody, changeLines, effectiveLine, effectiveMode, formOf, groupSummary, LEVELS, MODE_LABEL, MODE_OPTIONS, presetOf, PRESETS, weakens, type PresetKey, type SettingsForm } from './logic'
+import { buildGroupBody, buildSettingsBody, changeLines, effectiveLine, effectiveMode, formOf, groupSummary, LEVELS, MODE_LABEL, MODE_OPTIONS, presetOf, PRESETS, weakens, type PresetKey, type SettingsForm } from './logic'
 import { useDefenseGroups, useDefenseSettings, useFailure, useIntentKey, useInvalidateDefense } from './queries'
 import { groupSchema, settingsResponse, type DefenseGroup, type DefenseMode, type DefenseSettings } from './schemas'
 import { formatDateTime } from '../../../core/format'
@@ -47,8 +47,6 @@ function SettingsEditor({ saved }: { saved: DefenseSettings }) {
   const invalidate = useInvalidateDefense()
   const base = formOf(saved)
   const [form, setForm] = useState<SettingsForm>(base)
-  const [note, setNote] = useState('')
-  const [errors, setErrors] = useState<Record<string, string>>({})
   // 每次保存都先列出改了什么
   const confirm = useSaveConfirm()
   const set = <K extends keyof SettingsForm>(key: K, value: DefenseMode) => setForm((f) => ({ ...f, [key]: value }))
@@ -63,16 +61,14 @@ function SettingsEditor({ saved }: { saved: DefenseSettings }) {
   const weaker = weakens(base, form)
 
   const save = async (): Promise<SaveResult> => {
-    const built = buildSettingsBody(form, note)
-    setErrors(built.ok ? {} : built.errors)
-    if (!built.ok) return false
     if (!(await confirm.ask())) return false
+    const body = buildSettingsBody(form)
     try {
-      await api.put('v1/node-defense/settings', settingsResponse, { body: built.body, idempotencyKey: intent.keyFor(built.body) })
+      await api.put('v1/node-defense/settings', settingsResponse, { body, idempotencyKey: intent.keyFor(body) })
       intent.reset()
       return true
     } catch (e) {
-      fail(e, { fields: setErrors, intent })
+      fail(e, { intent })
       return false
     } finally {
       await invalidate()
@@ -81,11 +77,7 @@ function SettingsEditor({ saved }: { saved: DefenseSettings }) {
   useSaveSection({
     count: lines.length,
     save,
-    reset: () => {
-      setForm(base)
-      setNote('')
-      setErrors({})
-    },
+    reset: () => setForm(base),
   })
 
   return (
@@ -100,19 +92,6 @@ function SettingsEditor({ saved }: { saved: DefenseSettings }) {
           <div className="pb-(--space-12)">
             <RadioCards<PresetKey | 'custom'> label="防御档位" columns={2} options={PRESET_CARDS} value={preset?.key ?? 'custom'} onChange={pickPreset} />
           </div>
-          <SettingLine label="修改原因" htmlFor="defense-note" hint={saved.note === '' ? '选填，和这次改动一起记进审计' : `选填 · 上次写的是：${saved.note}`}>
-            <Input
-              id="defense-note"
-              size="sm"
-              placeholder="例：压测前临时降档"
-              value={note}
-              error={errors.note || undefined}
-              onChange={(e) => {
-                setNote(e.target.value)
-                setErrors((x) => ({ ...x, note: '' }))
-              }}
-            />
-          </SettingLine>
         </SettingLines>
       </Card>
 
@@ -150,7 +129,6 @@ function SettingsEditor({ saved }: { saved: DefenseSettings }) {
             {lines.map((l) => (
               <li key={l}>{l}</li>
             ))}
-            {note.trim() !== '' && <li className={css.changesNote}>原因：{note.trim()}</li>}
             <li className={css.changesNote}>{weaker ? '节点上的处置会立即减弱。' : '下发给全部节点，离线的上线后补发。'}</li>
           </ul>
         }
@@ -182,12 +160,12 @@ function GroupOverrides({ saved }: { saved: DefenseSettings }) {
   const [editing, setEditing] = useState<DefenseGroup | 'new' | null>(null)
   const [removing, setRemoving] = useState<DefenseGroup | null>(null)
 
-  const remove = async (g: DefenseGroup, note: string) => {
-    const built = buildGroupDelete(note)
-    if (!built.ok) return
+  const remove = async (g: DefenseGroup) => {
+    // 服务端这个接口总要读一个 JSON 请求体，不带原因就发空对象
+    const body = {}
     try {
       // 路由上是 Idempotency("node_defense_group_settings_delete")，不带键会被 400 拦下
-      await api.delete(`v1/node-defense/groups/${g.pool_id}`, noContent, { body: built.body, idempotencyKey: intent.keyFor(built.body) })
+      await api.delete(`v1/node-defense/groups/${g.pool_id}`, noContent, { body, idempotencyKey: intent.keyFor({ pool_id: g.pool_id }) })
       intent.reset()
       toast(`已撤掉「${g.pool_name}」的覆盖，池里的节点回到全局开关`)
       setRemoving(null)
@@ -251,7 +229,7 @@ function GroupOverrides({ saved }: { saved: DefenseSettings }) {
           onClose={() => setEditing(null)}
         />
       )}
-      {removing !== null && <GroupRemoveDialog group={removing} onCancel={() => setRemoving(null)} onConfirm={(note) => void remove(removing, note)} />}
+      {removing !== null && <GroupRemoveDialog group={removing} onCancel={() => setRemoving(null)} onConfirm={() => void remove(removing)} />}
     </Card>
   )
 }
@@ -277,7 +255,6 @@ function GroupDialog({ group, base, pools, taken, onClose }: GroupDialogProps) {
   const [form, setForm] = useState<SettingsForm>(() =>
     group ? { mode: group.mode, level2: group.level2, level3: group.level3, level4: group.level4, level5: group.level5 } : formOf(base),
   )
-  const [note, setNote] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const options = pools.filter((p) => p.status !== 'disabled' && (p.id === poolID || !taken.includes(p.id))).map((p) => ({ value: p.id, label: `${p.name}（${p.nodes} 个节点）` }))
@@ -285,7 +262,7 @@ function GroupDialog({ group, base, pools, taken, onClose }: GroupDialogProps) {
   const submit = async (event?: FormEvent) => {
     event?.preventDefault()
     if (busy) return
-    const built = buildGroupBody({ pool_id: poolID, form, note })
+    const built = buildGroupBody({ pool_id: poolID, form })
     if (!built.ok) return setErrors(built.errors)
     setBusy(true)
     try {
@@ -344,25 +321,13 @@ function GroupDialog({ group, base, pools, taken, onClose }: GroupDialogProps) {
             <Segmented label={l.name} options={MODE_OPTIONS} value={form[l.key]} onChange={(v) => setForm((f) => ({ ...f, [l.key]: v }))} />
           </div>
         ))}
-        <Input
-          label="原因（选填）"
-          placeholder="为什么给这个池单独设档"
-          value={note}
-          error={errors.note}
-          onChange={(e) => {
-            setNote(e.target.value)
-            setErrors((x) => ({ ...x, note: '' }))
-          }}
-        />
         <button type="submit" hidden />
       </form>
     </Modal>
   )
 }
 
-function GroupRemoveDialog({ group, onCancel, onConfirm }: { group: DefenseGroup; onCancel: () => void; onConfirm: (note: string) => void }) {
-  const [note, setNote] = useState('')
-  const [error, setError] = useState('')
+function GroupRemoveDialog({ group, onCancel, onConfirm }: { group: DefenseGroup; onCancel: () => void; onConfirm: () => void }) {
   return (
     <Modal
       open
@@ -376,33 +341,9 @@ function GroupRemoveDialog({ group, onCancel, onConfirm }: { group: DefenseGroup
           <Button size="dialog" onClick={onCancel}>
             取消
           </Button>
-          <HoldButton
-            onConfirm={() => {
-              const built = buildGroupDelete(note)
-              if (!built.ok) {
-                setError(built.errors.note ?? '')
-                throw new Error(built.errors.note ?? 'invalid')
-              }
-              onConfirm(note)
-            }}
-          >
-            按住撤掉覆盖
-          </HoldButton>
+          <HoldButton onConfirm={onConfirm}>按住撤掉覆盖</HoldButton>
         </>
       }
-    >
-      <div className={css.form}>
-        <Input
-          label="原因（选填）"
-          placeholder="为什么撤掉"
-          value={note}
-          error={error}
-          onChange={(e) => {
-            setNote(e.target.value)
-            setError('')
-          }}
-        />
-      </div>
-    </Modal>
+    />
   )
 }

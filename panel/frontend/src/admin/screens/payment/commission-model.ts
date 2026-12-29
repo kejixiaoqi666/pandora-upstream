@@ -16,11 +16,6 @@ export function voidReasonError(reason: string): string | null {
   return null
 }
 
-/** 通过原因可不填；填了最多 500 字。合格返回 null，否则返回提示 */
-export function approveReasonError(reason: string): string | null {
-  return [...reason.trim()].length > 500 ? '原因最多 500 个字' : null
-}
-
 /**
  * 冻结期说明：未到期「冻结至 YYYY-MM-DD HH:mm」；已到期「冻结期已过，通过后下一轮自动解冻」。
  * 解冻时待结科目余额不足转来的条目（underfunded）通过后解冻仍会失败、作废也冲不回，只能先核对账本，不说「会自动解冻」。

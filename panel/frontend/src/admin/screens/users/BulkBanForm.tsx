@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { formatCount } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, TextArea, useToast } from '../../../ui'
+import { Button, ConfirmModal, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { bulkBanSchema, useInvalidateUsers } from './queries'
-import { optionalReasonProblem } from './logic'
 import ops from './Ops.module.css'
 import type { UserFilterBody } from './user-filter'
 import css from './Users.module.css'
@@ -47,7 +46,6 @@ export function BulkBanForm({ filter, total, onDone }: { filter: UserFilterBody;
   const intent = useIntentKey()
   const invalidate = useInvalidateUsers()
 
-  const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [confirming, setConfirming] = useState(false)
 
@@ -57,17 +55,14 @@ export function BulkBanForm({ filter, total, onDone }: { filter: UserFilterBody;
   const tooMany = n > 500
   const disabled = !hasFilter || !n || tooMany
 
+  // 封禁原因选填，界面上不再填：点按钮先清掉上次的错误再弹确认
   const check = () => {
-    const problem = optionalReasonProblem(reason)
-    if (problem) {
-      setErrors({ reason: problem })
-      return
-    }
+    setErrors({})
     setConfirming(true)
   }
 
   const run = async () => {
-    const payload = { filter, expected_total: n, reason: reason.trim() }
+    const payload = { filter, expected_total: n }
     try {
       const r = await api.post('v1/users/bulk/ban', bulkBanSchema, {
         body: payload,
@@ -76,7 +71,6 @@ export function BulkBanForm({ filter, total, onDone }: { filter: UserFilterBody;
       intent.reset()
       const skip = banSkippedText(r.skipped)
       toast(`已封禁 ${formatCount(r.banned)} 位${skip ? `，${skip}` : ''}`)
-      setReason('')
       await invalidate()
       onDone()
     } catch (e) {
@@ -92,19 +86,6 @@ export function BulkBanForm({ filter, total, onDone }: { filter: UserFilterBody;
 
   return (
     <div className={ops.mailForm}>
-      <TextArea
-        aria-label="封禁原因"
-        rows={3}
-        placeholder="封禁原因（选填）"
-        value={reason}
-        error={errors.reason}
-        hint="选填，最多 500 个字；写进每个账号的审计"
-        onChange={(e) => {
-          setReason(e.target.value)
-          setErrors({})
-        }}
-        data-autofocus=""
-      />
       <div className={ops.mailActions}>
         {actionMsg && <span className={css.tone_warn}>{actionMsg}</span>}
         <Button size="sm" variant="danger" disabled={disabled} onClick={check}>

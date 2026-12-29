@@ -25,9 +25,9 @@ import ops from './Ops.module.css'
 // ===========================================================================
 // 批量生成：POST v1/users/bulk/generate（幂等 user_bulk_generate）
 // ===========================================================================
-const EMPTY_FORM: GenerateForm = { count: '10', prefix: '', domain: '', group: '', reason: '' }
+const EMPTY_FORM: GenerateForm = { count: '10', prefix: '', domain: '', group: '' }
 
-const FIELD_KEYS: Record<string, keyof GenerateForm> = { count: 'count', email_prefix: 'prefix', email_domain: 'domain', group_id: 'group', reason: 'reason' }
+const FIELD_KEYS: Record<string, keyof GenerateForm> = { count: 'count', email_prefix: 'prefix', email_domain: 'domain', group_id: 'group' }
 
 export function GenerateSection() {
   const api = useApi()
@@ -64,7 +64,6 @@ export function GenerateSection() {
       count: Number(form.count.trim()),
       email_prefix: form.prefix.trim().toLowerCase(),
       email_domain: form.domain.trim().toLowerCase(),
-      reason: form.reason.trim(),
       ...(form.group ? { group_id: form.group } : {}),
     }
     setBusy(true)
@@ -72,7 +71,6 @@ export function GenerateSection() {
       const data = await api.post('v1/users/bulk/generate', generationJobSchema, { body, idempotencyKey: intent.keyFor(body) })
       intent.reset()
       setJobId(data.id)
-      setForm((f) => ({ ...f, reason: '' }))
       toast(`已提交，正在后台生成 ${formatCount(data.total)} 个账号`)
       void client.invalidateQueries({ queryKey: [...UK, 'generation-jobs'] })
     } catch (e) {
@@ -117,7 +115,7 @@ export function GenerateSection() {
           <span className={ops.stepBadge} aria-hidden="true">2</span>
           <div className={ops.stepBody}>
             <b className={ops.stepTitle}>归到哪里</b>
-            <div className={`${ops.fieldGrid} ${ops.fieldGridWide}`}>
+            <div className={ops.fieldGrid}>
               <Select
                 label="用户组"
                 emptyOption="未分组（默认）"
@@ -126,9 +124,6 @@ export function GenerateSection() {
                 error={errors.group}
                 onChange={(e) => set('group', e.target.value)}
               />
-              <div className={ops.reasonSpan}>
-                <Input label="生成原因（选填）" value={form.reason} error={errors.reason} onChange={(e) => set('reason', e.target.value)} />
-              </div>
             </div>
           </div>
         </div>
@@ -173,7 +168,8 @@ function JobProgress({ job, onDownload, onClose }: { job: GenerationJob; onDownl
   return (
     <div className={ops.prog}>
       <div className={ops.progHead}>
-        <span>{view.label} · {job.reason}</span>
+        {/* 生成原因已不在界面上填，旧任务可能还带着原因：有才接在状态后面 */}
+        <span>{job.reason ? `${view.label} · ${job.reason}` : view.label}</span>
         <span className={ops.num}>{formatCount(job.completed)} / {formatCount(job.total)}</span>
       </div>
       <div className={ops.progressTrack} role="progressbar" aria-label="生成进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>

@@ -15,7 +15,7 @@ import {
   groupRefs,
 } from './groups'
 import { bulkFilter, bulkFormFromQuery, expiryOf, expiryPreset, generateProblems, type GenerateForm } from './bulk'
-import { exactEmail, isOrderTarget, nearLimit, optionalReasonProblem, pips, subName, subLabel } from './logic'
+import { exactEmail, isOrderTarget, nearLimit, pips, subName, subLabel } from './logic'
 import { parseGrantGB } from './extend'
 
 describe('用户组', () => {
@@ -126,12 +126,12 @@ describe('批量筛选', () => {
 })
 
 describe('批量生成', () => {
-  const ok: GenerateForm = { count: '20', prefix: 'Dealer-01', domain: ' Example.com ', group: '', reason: '线下渠道预制账号' }
+  const ok: GenerateForm = { count: '20', prefix: 'Dealer-01', domain: ' Example.com ', group: '' }
   it('合法输入没有问题（前缀与域名先转小写再校验，与后端一致）', () => {
     expect(generateProblems(ok)).toEqual({})
   })
 
-  it('数量 1–500、前缀字符集与长度、域名、原因 5–500 字', () => {
+  it('数量 1–500、前缀字符集与长度、域名', () => {
     expect(generateProblems({ ...ok, count: '0' }).count).toBeDefined()
     expect(generateProblems({ ...ok, count: '501' }).count).toBeDefined()
     expect(generateProblems({ ...ok, count: '2.5' }).count).toBeDefined()
@@ -140,10 +140,6 @@ describe('批量生成', () => {
     expect(generateProblems({ ...ok, prefix: 'a'.repeat(21) }).prefix).toBeDefined()
     expect(generateProblems({ ...ok, domain: 'localhost' }).domain).toBeDefined()
     expect(generateProblems({ ...ok, domain: 'a.b' }).domain).toBeDefined()
-    // 生成原因 11-10 起选填：空的、短的都行，只拦超过 500 字
-    expect(generateProblems({ ...ok, reason: '' }).reason).toBeUndefined()
-    expect(generateProblems({ ...ok, reason: '太短' }).reason).toBeUndefined()
-    expect(generateProblems({ ...ok, reason: '原'.repeat(501) }).reason).toBe('原因最多 500 个字')
   })
 
   it('任务进度：百分比取整、结束即停轮询、文件名带前缀与日期', () => {
@@ -176,15 +172,7 @@ describe('设备策略', () => {
   })
 })
 
-describe('选填原因', () => {
-  it('空的、短的都行，只拦超过 500 字，按字符计', () => {
-    expect(optionalReasonProblem('')).toBeNull()
-    expect(optionalReasonProblem('短')).toBeNull()
-    expect(optionalReasonProblem('  补偿断线时长  ')).toBeNull()
-    expect(optionalReasonProblem('字'.repeat(500))).toBeNull()
-    expect(optionalReasonProblem('字'.repeat(501))).toBe('原因最多 500 个字')
-  })
-
+describe('订阅称呼', () => {
   it('订阅的称呼与下拉标签带备注名', () => {
     expect(subName({ label: null, plan_name: '标准版' })).toBe('标准版')
     expect(subName({ label: '妈妈的 iPad', plan_name: '标准版' })).toBe('「妈妈的 iPad」标准版')

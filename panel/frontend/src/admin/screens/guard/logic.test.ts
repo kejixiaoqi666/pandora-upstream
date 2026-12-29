@@ -102,16 +102,15 @@ describe('名单表单', () => {
     expect(splitValues('1.1.1.1\n\n 2.2.2.2 ,3.3.3.3；4.4.4.4')).toEqual(['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4.4.4'])
   })
 
-  it('校验：至少一条、最多 1000 条、备注最多 200 字；原因选填', () => {
+  it('校验：至少一条、最多 1000 条、备注最多 200 字', () => {
     const f = emptyAddForm()
     expect(addProblems(f)).toEqual({ values: '至少填一条' })
-    expect(addProblems({ ...f, values: Array.from({ length: 1001 }, (_, i) => `10.0.${Math.floor(i / 250)}.${i % 250}`).join('\n'), reason: '批量' })).toEqual({ values: '一次最多 1000 条' })
-    expect(addProblems({ ...f, values: '1.1.1.1', note: 'x'.repeat(201), reason: '扫描器' })).toEqual({ note: '备注最多 200 个字' })
-    expect(addProblems({ ...f, values: '1.1.1.1', reason: 'x'.repeat(201) })).toEqual({ reason: '原因最多 200 个字' })
+    expect(addProblems({ ...f, values: Array.from({ length: 1001 }, (_, i) => `10.0.${Math.floor(i / 250)}.${i % 250}`).join('\n') })).toEqual({ values: '一次最多 1000 条' })
+    expect(addProblems({ ...f, values: '1.1.1.1', note: 'x'.repeat(201) })).toEqual({ note: '备注最多 200 个字' })
   })
 
   it('请求体带拆好的值、去空白的备注与有效期分钟数', () => {
-    expect(addBody({ kind: 'ua', action: 'deny', scope: 'subscription', values: 'curl\npython', note: ' 脚本 ', reason: ' 抓取 ', expires: '1440' })).toEqual({ kind: 'ua', action: 'deny', scope: 'subscription', values: ['curl', 'python'], note: '脚本', reason: '抓取', expires_minutes: 1440 })
+    expect(addBody({ kind: 'ua', action: 'deny', scope: 'subscription', values: 'curl\npython', note: ' 脚本 ', expires: '1440' })).toEqual({ kind: 'ua', action: 'deny', scope: 'subscription', values: ['curl', 'python'], note: '脚本', expires_minutes: 1440 })
     expect(addBody(emptyAddForm()).expires_minutes).toBe(0)
   })
 
@@ -135,7 +134,7 @@ describe('名单表单', () => {
 
 describe('设置表单', () => {
   it('已保存的设置转成表单再转回请求体，字段一个不丢', () => {
-    const body = settingsBody(settingsToForm(saved), ' 调整 ')
+    const body = settingsBody(settingsToForm(saved))
     expect(body).toEqual({
       mode: 'monitor',
       sub_ip_per_minute: 0,
@@ -161,10 +160,9 @@ describe('设置表单', () => {
       block_report: false,
       couse_disconnect: false,
       couse_disconnect_minutes: 5,
-      reason: '调整',
     })
     // 请求体的键与已保存设置的键一一对应（除 updated_at）
-    expect(Object.keys(body).sort()).toEqual([...Object.keys(saved).filter((k) => k !== 'updated_at'), 'reason'].sort())
+    expect(Object.keys(body).sort()).toEqual([...Object.keys(saved).filter((k) => k !== 'updated_at')].sort())
   })
 
   it('没改不算有改动，改了任一项才可保存', () => {

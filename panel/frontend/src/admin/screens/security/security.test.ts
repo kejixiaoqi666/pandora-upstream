@@ -442,6 +442,6 @@ describe('degradation switches', () => {
     expect(validateSwitchReason(true, '  ')).not.toBe('')
     expect(validateSwitchReason(false, '')).toBe('')
     expect(switchBody(true, ' 渠道故障 ')).toEqual({ enabled: false, reason: '渠道故障' })
-    expect(switchBody(false, '')).toEqual({ enabled: true, reason: '' })
+    expect(switchBody(false, '')).toEqual({ enabled: true })
   })
 })

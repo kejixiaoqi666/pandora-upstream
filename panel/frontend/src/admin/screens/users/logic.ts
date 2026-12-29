@@ -14,7 +14,7 @@ import { advBody, type AdvState, type UserFilterBody } from './user-filter'
 
 export type Tone = import('../../../ui').StatusTagTone
 
-/** 调整余额的原因至少 5 个字（用户能看到，是对账依据；后端 fields.reason）。其余后台操作的原因 11-10 起选填，只限上限 REASON_MAX */
+/** 调整余额的原因至少 5 个字（用户能看到，是对账依据；后端 fields.reason）。其余后台操作的原因选填，界面上不再填 */
 export const REASON_MIN = 5
 
 // ===========================================================================
@@ -187,14 +187,6 @@ export function shortId(id: string): string {
 /** 已注销的账号邮箱是占位值，界面一律显示「已注销 #<短 id>」（与后端 DeletedShortID 同口径） */
 export function userLabel(u: { id: string; email: string; status: UserStatus }): string {
   return u.status === 'deleted' ? `已注销 #${shortId(u.id)}` : u.email
-}
-
-/** 后台改邮箱、注销、改邀请人、批量封禁、改订阅的原因上限（后端最多 500 字，选填） */
-export const REASON_MAX = 500
-
-/** 选填原因：空就没问题，有就最多 REASON_MAX 字（后端 fields.reason 同文案） */
-export function optionalReasonProblem(reason: string): string | null {
-  return [...reason.trim()].length > REASON_MAX ? `原因最多 ${REASON_MAX} 个字` : null
 }
 
 // ===========================================================================
