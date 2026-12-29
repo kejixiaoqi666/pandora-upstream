@@ -2,13 +2,19 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	securitysvc "github.com/aegispanel/aegis/internal/module/security/service"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
 // defenseSettingsBackend 在假后端上加防御开关（DefenseSettingsBackend），revision 可在测试中改。
@@ -19,7 +25,11 @@ type defenseSettingsBackend struct {
 	fail bool
 }
 
-func (b *defenseSettingsBackend) DefenseSettings(context.Context) (securitysvc.DefenseSettings, error) {
+func (b *defenseSettingsBackend) DefenseSettings(ctx context.Context) (securitysvc.DefenseSettings, error) {
+	// 像真库一样遵守 ctx：已取消就直接回错
+	if err := ctx.Err(); err != nil {
+		return securitysvc.DefenseSettings{}, err
+	}
 	b.dmu.Lock()
 	defer b.dmu.Unlock()
 	if b.fail {
@@ -138,4 +148,46 @@ func TestDefenseSettingsWithoutBackendSupport(t *testing.T) {
 		t.Fatalf("后端不支持就不发：%+v", got)
 	}
 	_ = time.Second
+}
+
+// 面板停止时在途的一轮重算被取消：读配置与读开关都回 context.Canceled，这是正常关停，不记 Warn 以上；
+// ctx 没取消时的同样失败照记（配置 Error、开关 Warn）。
+func TestRoundCanceledAtShutdownNotLoggedAsFailure(t *testing.T) {
+	b := newDefenseSettingsBackend()
+	m := NewSessionManager(b, nil, fastOptions())
+	if _, err := m.Open(context.Background(), uuid.New(), Hello{Features: []string{FeatureUsersDelta, FeatureDefenseV1}}); err != nil {
+		t.Fatal(err)
+	}
+	warnUp := func(ctx context.Context, logs *observer.ObservedLogs) []string {
+		_, failConfig := m.round(ctx, true, true)
+		if !failConfig {
+			t.Fatal("这一轮的配置读取应失败")
+		}
+		var got []string
+		for _, e := range logs.All() {
+			if e.Level >= zapcore.WarnLevel {
+				got = append(got, e.Level.String()+":"+e.Message)
+			}
+		}
+		return got
+	}
+
+	core, logs := observer.New(zapcore.DebugLevel)
+	ctx, cancel := context.WithCancel(plog.With(context.Background(), zap.New(core)))
+	cancel()
+	if got := warnUp(ctx, logs); len(got) != 0 {
+		t.Fatalf("关停取消不该记 Warn 以上：%v", got)
+	}
+
+	b.mu.Lock()
+	b.configErr = errors.New("db down")
+	b.mu.Unlock()
+	b.dmu.Lock()
+	b.fail = true
+	b.dmu.Unlock()
+	core, logs = observer.New(zapcore.DebugLevel)
+	want := []string{"error:重算节点配置失败", "warn:读取防御开关失败，稍后重试"}
+	if got := warnUp(plog.With(context.Background(), zap.New(core)), logs); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("没取消时的失败应照记 %v，得 %v", want, got)
+	}
 }

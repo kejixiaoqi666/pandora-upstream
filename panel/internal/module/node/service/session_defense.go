@@ -9,9 +9,9 @@ import (
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 
 	securitysvc "github.com/aegispanel/aegis/internal/module/security/service"
-	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
 // FeatureDefenseV1 是「能收防御层上报」的能力名（Hello.features / Welcome.features）。
@@ -45,7 +45,7 @@ func (m *Sessions) loadDefenseSettings(ctx context.Context, serverID uuid.UUID) 
 	if be, isBackend := m.b.(DefenseSettingsForBackend); isBackend {
 		cur, err := be.DefenseSettingsFor(ctx, serverID)
 		if err != nil {
-			plog.From(ctx).Warn("读取服务器防御开关失败，稍后重试", zap.String("server", serverID.String()), zap.Error(err))
+			logRoundFailed(ctx, zapcore.WarnLevel, "读取服务器防御开关失败，稍后重试", err, zap.String("server", serverID.String()))
 			return securitysvc.DefenseSettings{}, false
 		}
 		return cur, true
@@ -56,7 +56,7 @@ func (m *Sessions) loadDefenseSettings(ctx context.Context, serverID uuid.UUID) 
 	}
 	cur, err := be.DefenseSettings(ctx)
 	if err != nil {
-		plog.From(ctx).Warn("读取防御开关失败，稍后重试", zap.Error(err))
+		logRoundFailed(ctx, zapcore.WarnLevel, "读取防御开关失败，稍后重试", err)
 		return securitysvc.DefenseSettings{}, false
 	}
 	return cur, true
@@ -127,7 +127,7 @@ func (m *Sessions) loadDefenseRules(ctx context.Context) (info securitysvc.Defen
 	}
 	info, found, err := be.CurrentDefenseBundle(ctx)
 	if err != nil {
-		plog.From(ctx).Warn("读取防御规则包失败，稍后重试", zap.Error(err))
+		logRoundFailed(ctx, zapcore.WarnLevel, "读取防御规则包失败，稍后重试", err)
 		return securitysvc.DefenseBundleInfo{}, false
 	}
 	return info, found

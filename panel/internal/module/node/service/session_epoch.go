@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
@@ -168,18 +170,26 @@ func (m *Sessions) rounds(ctx context.Context) {
 	}
 }
 
+// logRoundFailed 记重算轮次里一次读取失败。面板停止时轮次的 ctx 被取消，在途的读随之中止，
+// 是正常关停的一部分，记 Debug（同 Session.logFailed）；其余按 lvl 记。
+func logRoundFailed(ctx context.Context, lvl zapcore.Level, msg string, err error, fields ...zap.Field) {
+	if errs.IsCanceled(ctx, err) {
+		lvl = zapcore.DebugLevel
+	}
+	plog.From(ctx).Log(lvl, msg, append(fields, zap.Error(err))...)
+}
+
 // round 对全部在线服务器重算一轮；返回失败的种类。
 func (m *Sessions) round(ctx context.Context, users, config bool) (failUsers, failConfig bool) {
 	ids := m.onlineIDs()
 	if len(ids) == 0 {
 		return false, false
 	}
-	log := plog.From(ctx)
 	if config {
 		seq := m.seq.Add(1)
 		cfgs, err := m.b.ServerConfigs(ctx, ids)
 		if err != nil {
-			log.Error("重算节点配置失败", zap.Int("servers", len(ids)), zap.Error(err))
+			logRoundFailed(ctx, zapcore.ErrorLevel, "重算节点配置失败", err, zap.Int("servers", len(ids)))
 			failConfig = true
 		} else {
 			for _, id := range ids {
@@ -198,7 +208,7 @@ func (m *Sessions) round(ctx context.Context, users, config bool) (failUsers, fa
 		seq := m.seq.Add(1)
 		rosters, err := m.b.Rosters(ctx, ids)
 		if err != nil {
-			log.Error("重算节点名单失败", zap.Int("servers", len(ids)), zap.Error(err))
+			logRoundFailed(ctx, zapcore.ErrorLevel, "重算节点名单失败", err, zap.Int("servers", len(ids)))
 			failUsers = true
 		} else {
 			for _, id := range ids {
