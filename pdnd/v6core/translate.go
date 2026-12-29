@@ -65,35 +65,6 @@ func validateCommonRaw(raw map[string]any) error {
 			return fmt.Errorf("v6core: %s unsupported", key)
 		}
 	}
-	if finalRaw, present, err := rawStringStrict(raw, "final"); err != nil {
-		return err
-	} else if present && strings.TrimSpace(finalRaw) != "" && strings.TrimSpace(finalRaw) != "direct" {
-		return fmt.Errorf("v6core: routing final must be direct")
-	}
-	for _, key := range []string{"outbounds", "routes", "rule_sets"} {
-		value, ok := raw[key]
-		if !ok {
-			continue
-		}
-		var isNil bool
-		var n int
-		switch x := value.(type) {
-		case []any:
-			isNil, n = x == nil, len(x)
-		case []string:
-			isNil, n = x == nil, len(x)
-		case []map[string]any:
-			isNil, n = x == nil, len(x)
-		default:
-			return fmt.Errorf("v6core: %s must be an empty array", key)
-		}
-		if isNil {
-			return fmt.Errorf("v6core: %s must be an empty array", key)
-		}
-		if n != 0 {
-			return fmt.Errorf("v6core: %s unsupported", key)
-		}
-	}
 	return nil
 }
 func listenAddress(cfg *core.InboundConfig) (string, error) {
@@ -112,24 +83,6 @@ func listenAddress(cfg *core.InboundConfig) (string, error) {
 		return "", fmt.Errorf("v6core: listen must be a valid IPv4 address")
 	}
 	return parsed.To4().String(), nil
-}
-func rejectRouting(r *core.Routing) error {
-	if r == nil {
-		return nil
-	}
-	if len(r.Outbounds) > 0 {
-		return fmt.Errorf("v6core: custom outbounds are unsupported")
-	}
-	if len(r.Routes) > 0 {
-		return fmt.Errorf("v6core: routes are unsupported")
-	}
-	if len(r.RuleSets) > 0 {
-		return fmt.Errorf("v6core: rule_sets are unsupported")
-	}
-	if strings.TrimSpace(r.Final) != "" && strings.TrimSpace(r.Final) != "direct" {
-		return fmt.Errorf("v6core: routing final must be direct")
-	}
-	return nil
 }
 func certFromRaw(raw map[string]any) (CertSpec, error) {
 	mode, _, err := rawStringStrict(raw, "cert_mode")
@@ -269,6 +222,10 @@ func hashConfig(spec *TranslatedInbound) string {
 	for _, a := range spec.Args {
 		fmt.Fprintf(h, "|%s", a)
 	}
+	fmt.Fprintf(h, "|%x|%x", sha256.Sum256([]byte(spec.ClassicPassword)), sha256.Sum256([]byte(spec.SS2022ServerB64)))
+	for _, file := range spec.SecretFiles {
+		fmt.Fprintf(h, "|%s:%x", file.Flag, sha256.Sum256(file.Content))
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 func TranslateInbound(cfg *core.InboundConfig, routing *core.Routing) (*TranslatedInbound, error) {
@@ -279,9 +236,7 @@ func TranslateInbound(cfg *core.InboundConfig, routing *core.Routing) (*Translat
 	if e != nil {
 		return nil, e
 	}
-	if e = rejectRouting(routing); e != nil {
-		return nil, e
-	}
+
 	raw := make(map[string]any, len(cfg.Raw))
 	for k, v := range cfg.Raw {
 		raw[k] = v
@@ -310,6 +265,8 @@ func TranslateInbound(cfg *core.InboundConfig, routing *core.Routing) (*Translat
 	}
 	spec := &TranslatedInbound{Protocol: p, ListenIP: ip, Port: cfg.Port, Network: "tcp"}
 	switch p {
+	case "vmess", "shadowtls", "socks", "http", "juicity":
+		e = translateExtra(raw, spec)
 	case "vless":
 		e = translateVLESS(raw, spec)
 	case "anytls":
@@ -350,11 +307,23 @@ func TranslateInbound(cfg *core.InboundConfig, routing *core.Routing) (*Translat
 	if e != nil {
 		return nil, e
 	}
+	if err := translateRouting(raw, routing, spec); err != nil {
+		return nil, err
+	}
+	if p == "tsubasa" && routingContent(spec) != nil {
+		return nil, fmt.Errorf("v6core: tsubasa routing unsupported")
+	}
 	spec.ConfigHash = hashConfig(spec)
 	return spec, nil
 }
 func translateVLESS(r map[string]any, s *TranslatedInbound) error {
-	allowed := map[string]bool{"security": true, "network": true, "dest": true, "server_names": true, "private_key": true, "short_ids": true, "flow": true, "max_time_diff": true, "xver": true, "fallback": true, "tls": true}
+	allowed := map[string]bool{
+		"security": true, "network": true, "dest": true, "server_names": true,
+		"private_key": true, "short_ids": true, "flow": true, "max_time_diff": true,
+		"xver": true, "fallback": true, "tls": true,
+		"grpc_service_name": true, "service_name": true, "grpc_host": true,
+		"xhttp_path": true, "path": true, "xhttp_host": true, "xhttp_mode": true, "mode": true, "host": true,
+	}
 	if e := rejectUnknown(r, allowed); e != nil {
 		return e
 	}
@@ -371,7 +340,11 @@ func translateVLESS(r map[string]any, s *TranslatedInbound) error {
 	if err != nil {
 		return err
 	}
-	if n := strings.ToLower(strings.TrimSpace(netRaw)); n != "" && n != "tcp" {
+	netType := strings.ToLower(strings.TrimSpace(netRaw))
+	if netType == "" {
+		netType = "tcp"
+	}
+	if netType != "tcp" && netType != "grpc" && netType != "xhttp" {
 		return fmt.Errorf("v6core: vless network unsupported")
 	}
 	if n, present, err := rawIntStrict(r, "xver"); err != nil {
@@ -391,6 +364,50 @@ func translateVLESS(r map[string]any, s *TranslatedInbound) error {
 	flow := strings.ToLower(strings.TrimSpace(flowRaw))
 	if flow != "" && flow != "none" && flow != "xtls-rprx-vision" {
 		return fmt.Errorf("v6core: unsupported vless flow")
+	}
+	if netType != "tcp" && flow == "xtls-rprx-vision" {
+		return fmt.Errorf("v6core: vless vision requires tcp network")
+	}
+	var transportArgs []string
+	switch netType {
+	case "tcp":
+		for _, k := range []string{"grpc_service_name", "service_name", "grpc_host", "xhttp_path", "path", "xhttp_host", "xhttp_mode", "mode", "host"} {
+			if hasNonEmpty(r, k) {
+				return fmt.Errorf("v6core: vless field %q requires grpc or xhttp network", k)
+			}
+		}
+		transportArgs = []string{"--tls13-mode", "vless"}
+	case "grpc":
+		for _, k := range []string{"xhttp_path", "path", "xhttp_host", "xhttp_mode", "mode"} {
+			if hasNonEmpty(r, k) {
+				return fmt.Errorf("v6core: vless grpc rejects xhttp field %q", k)
+			}
+		}
+		svc, host, err := extractVLESSGRPCParams(r)
+		if err != nil {
+			return err
+		}
+		transportArgs = []string{"--proto", "vless-grpc", "--grpc-service", svc}
+		if host != "" {
+			transportArgs = append(transportArgs, "--grpc-host", host)
+		}
+	case "xhttp":
+		for _, k := range []string{"grpc_service_name", "service_name", "grpc_host"} {
+			if hasNonEmpty(r, k) {
+				return fmt.Errorf("v6core: vless xhttp rejects grpc field %q", k)
+			}
+		}
+		if sec == "reality" {
+			return fmt.Errorf("v6core: vless xhttp reality unsupported")
+		}
+		xp, host, mode, err := extractVLESSXHTTPParams(r)
+		if err != nil {
+			return err
+		}
+		transportArgs = []string{"--proto", "vless-xhttp", "--xhttp-path", xp, "--xhttp-mode", mode}
+		if host != "" {
+			transportArgs = append(transportArgs, "--xhttp-host", host)
+		}
 	}
 
 	// REALITY 与 TLS 互斥；二者均未启用则拒绝明文 VLESS。
@@ -438,7 +455,7 @@ func translateVLESS(r map[string]any, s *TranslatedInbound) error {
 		s.VLESSFlow = flow
 		s.NeedsTLS = false
 		s.Network = "tcp"
-		s.Args = []string{"--tls13-mode", "vless", "--listen", net.JoinHostPort(s.ListenIP, strconv.Itoa(s.Port)), "--allow-non-loopback", "--reality-sni", names[0], "--reality-fallback", dest}
+		s.Args = append(transportArgs, "--listen", net.JoinHostPort(s.ListenIP, strconv.Itoa(s.Port)), "--allow-non-loopback", "--reality-sni", names[0], "--reality-fallback", dest)
 		if len(ids) > 0 {
 			s.Args = append(s.Args, "--reality-short-id", ids[0])
 		}
@@ -483,7 +500,7 @@ func translateVLESS(r map[string]any, s *TranslatedInbound) error {
 		s.Cert = c
 		s.VLESSFlow = flow
 		s.Network = "tcp"
-		s.Args = []string{"--tls13-mode", "vless", "--listen", net.JoinHostPort(s.ListenIP, strconv.Itoa(s.Port)), "--allow-non-loopback"}
+		s.Args = append(transportArgs, "--listen", net.JoinHostPort(s.ListenIP, strconv.Itoa(s.Port)), "--allow-non-loopback")
 		return nil
 	}
 	return fmt.Errorf("v6core: vless requires tls or reality")
@@ -694,8 +711,14 @@ func translateSS(r map[string]any, s *TranslatedInbound) error {
 	if err != nil {
 		return err
 	}
+	if method != "" && cipher != "" && method != cipher {
+		return fmt.Errorf("v6core: conflicting shadowsocks methods")
+	}
 	if method == "" {
 		method = cipher
+	}
+	if method == "aes-128-gcm" || method == "aes-256-gcm" || method == "chacha20-ietf-poly1305" {
+		return translateClassicSS(r, s)
 	}
 	keyLen := 0
 	if method == "2022-blake3-aes-128-gcm" {

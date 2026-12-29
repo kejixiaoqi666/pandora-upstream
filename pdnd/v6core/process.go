@@ -129,6 +129,7 @@ func startChild(ctx context.Context, spec processSpec) (*childProcess, error) {
 	} else {
 		p.parser = newStderrParser(spec.Epoch, spec.Redactor, spec.Logger, spec.OnTraffic, spec.OnOnline, spec.OnReload)
 	}
+	p.parser.routingAck = make(chan bool, notifyChanCap(spec.Workers))
 	p.parser.onDefense = spec.OnDefense
 	p.parser.onDefenseReload = spec.OnDefenseReload
 	started := make(chan error, 1)
@@ -422,16 +423,6 @@ func cloneInbound(cfg *core.InboundConfig) *core.InboundConfig {
 func sanitizeTag(tag string) string {
 	hash := sha256.Sum256([]byte(tag))
 	return hex.EncodeToString(hash[:16])
-}
-
-func validateRouting(routing *core.Routing) error {
-	if routing == nil {
-		return nil
-	}
-	if len(routing.Outbounds) > 0 || len(routing.Routes) > 0 || len(routing.RuleSets) > 0 || (routing.Final != "" && routing.Final != "direct") {
-		return errors.New("v6core: routing and non-direct outbound are unsupported")
-	}
-	return nil
 }
 
 func redactWrapped(redactor Redactor, err error) error {

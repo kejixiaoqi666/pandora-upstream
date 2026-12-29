@@ -18,18 +18,22 @@ const ExpectedABIVersion = "0x00010000"
 type UsersProto string
 
 const (
-	UsersProtoVLESS     UsersProto = "vless"
-	UsersProtoAnyTLS    UsersProto = "anytls"
-	UsersProtoTrojan    UsersProto = "trojan"
-	UsersProtoHysteria2 UsersProto = "hysteria2"
-	UsersProtoSS2022AES UsersProto = "ss2022_aes"
-	UsersProtoTUIC      UsersProto = "tuic"
-	UsersProtoHY3       UsersProto = "hy3"
-	UsersProtoFless     UsersProto = "fless"
-	UsersProtoFraw      UsersProto = "fraw"
-	UsersProtoNaive     UsersProto = "naive"
-	UsersProtoMieru     UsersProto = "mieru"
-	UsersProtoTsubasa   UsersProto = "tsubasa"
+	UsersProtoVLESS           UsersProto = "vless"
+	UsersProtoAnyTLS          UsersProto = "anytls"
+	UsersProtoTrojan          UsersProto = "trojan"
+	UsersProtoHysteria2       UsersProto = "hysteria2"
+	UsersProtoSS2022AES       UsersProto = "ss2022_aes"
+	UsersProtoTUIC            UsersProto = "tuic"
+	UsersProtoHY3             UsersProto = "hy3"
+	UsersProtoFless           UsersProto = "fless"
+	UsersProtoFraw            UsersProto = "fraw"
+	UsersProtoNaive           UsersProto = "naive"
+	UsersProtoMieru           UsersProto = "mieru"
+	UsersProtoTsubasa         UsersProto = "tsubasa"
+	UsersProtoVMess           UsersProto = "vmess"
+	UsersProtoSSClassicAES128 UsersProto = "ss_classic_aes128"
+	UsersProtoSOCKS           UsersProto = "socks"
+	UsersProtoHTTP            UsersProto = "http"
 )
 
 // CertSpec 描述翻译后的入站证书来源（file / self / acme / none）。
@@ -51,7 +55,8 @@ type SecretFile struct {
 
 // TranslatedInbound 是严格白名单校验与翻译后的 V6 入站启动规格。
 type TranslatedInbound struct {
-	Protocol        string     // 规范化后的面板协议名（vless / anytls / trojan / hysteria2 / shadowsocks / tuic / hy3 / fless / fraw / naive / mieru / tsubasa）
+	ClassicPassword string
+	Protocol        string     // 规范化后的面板协议名（vless / anytls / trojan / hysteria2 / shadowsocks / tuic / hy3 / fless / fraw / naive / mieru / tsubasa / vmess / shadowtls / socks / http）
 	UsersProto      UsersProto // --users-file 凭据格式种类
 	ListenIP        string     // IPv4 地址（0.0.0.0 或具体 IPv4）
 	Port            int        // 主监听端口

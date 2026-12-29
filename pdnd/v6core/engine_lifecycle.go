@@ -151,9 +151,7 @@ func (e *Engine) applyInboundWithUsersLocked(cfg *core.InboundConfig, routing *c
 	if err != nil {
 		return e.applyConfigError(tag, err)
 	}
-	if err := validateRouting(routing); err != nil {
-		return e.applyConfigError(tag, err)
-	}
+	ensureRoutingFile(translated)
 	part := PartitionUsers(users)
 	if _, _, err := RenderUsersFile(translated, part.Accepted); err != nil {
 		return e.applyConfigError(tag, err)
@@ -627,6 +625,9 @@ func (e *Engine) watchInbound(state *inboundState) {
 			dir := state.dir
 			usersPath, writeErr := WriteSecretFileAtomic(dir, "users.tab", raw)
 			e.mu.Unlock()
+			if writeErr == nil {
+				_, writeErr = PrepareSecretFiles(dir, state.spec.SecretFiles)
+			}
 			if writeErr == nil {
 				writeErr = e.startInbound(state, usersPath)
 			}
