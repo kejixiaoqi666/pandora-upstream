@@ -99,6 +99,39 @@ bash .agents/skills/dev-server/devsql.sh "SELECT status, last_heartbeat_at FROM 
 bash .agents/skills/dev-server/devsql.sh < 查询.sql
 ```
 
+## 像生产的数据：dev-scenario.sh
+
+种子只有一个节点，很多页面的问题（排行、分页、几百条的列表）在种子上看不出来。`dev-scenario.sh <场景>` 在开发库上造出那种数据：对象经后台真接口建、改、删，只有经接口造不出来的历史读数直接写库；可重跑；最后打印**库里直接算出的期望值**（不经面板代码），拿去和页面上的数字对。
+
+```bash
+bash .agents/skills/dev-server/dev-scenario.sh traffic-nodes        # 145 个节点（112 个已删除）的流量排行
+bash .agents/skills/dev-server/dev-scenario.sh traffic-nodes 120 20 # 在役、已删除的个数可改
+```
+
+- `traffic-nodes`：复制种子节点成「场景流量 NNN」（显示名「场景 NNN」），删掉序号最大的一批；每个写本小时、昨天、上月同期三小时的流量（上月是一半，「较上月同期」应是 +100%）。每月 1 日跑时「昨天」落在上月，这两项不成立。
+- 看板接口缓存 30 秒（report 的 `reportCacheTTL`）：造完 30 秒后刷新页面才是新数据，access 日志里 `sql_n: 0` 就是缓存。
+- 加场景：在脚本里加一个函数和 `case` 分支，照同样的三条（接口造、能重跑、打印手算的期望值）。
+
+## 改前对照：dev-before.sh
+
+同一个真面板、同一份数据，把旧提交的前端起成第二套 vite，改前改后并排看：
+
+```bash
+bash .agents/skills/dev-server/dev-before.sh start <改动前的提交> admin   # 受管服务 admin-web-before，端口 5292
+bash .agents/skills/dev-server/dev-before.sh stop
+```
+
+- 旧代码在 `/tmp/pandora-before`（git worktree），`node_modules` 链到本仓库的，所以依赖变了的提交用不了。
+- 只换前端。改的是 Go 代码时，改前对照用 `git stash` 后重跑 ensure（ensure 发现二进制变了会重起 serve、worker）。
+
+## 一次端到端验收怎么走
+
+1. `ensure-dev-server.sh`；需要真流量、真订阅的跑 `dev-node.sh probe`。
+2. `dev-scenario.sh` 造出能让问题露出来的数据，记下打印的期望值。
+3. 无头浏览器经 `/__dev/login` 以种子账号打开受影响的页，照用户的操作点（flow-walk skill），读页面文字核对期望值，截图看过。
+4. `dev-before.sh` 起改前那套，同样的操作再走一遍：改前要能看到问题，改后看不到。
+5. `grep -F '[browser]' .amp/in/dev.log` 与 serve 的 5xx 都没有新增。
+
 ## 种子数据
 
 `pandora-dev dev seed`（`panel/internal/app/dev_seed.go`）在一个事务里经各模块 service 灌：管理员、普通用户、分销商（口令都是 `pandora-dev-pass1`）；一个权限组、一台经真 Enroll 的服务器和一个在役节点；开发·标准、开发·进阶、开发·流量包（一次性）与一个草稿套餐；普通用户的生效、已过期、一次性、待付订单，余额 20 元；分销商审核通过、余额 100 元。钱都经开单、线下收款、调账进账本。灌完、节点端接上之后跑巡检应全为 0（没有节点端时，过一天种子服务器会记成 `server_offline_long`）：

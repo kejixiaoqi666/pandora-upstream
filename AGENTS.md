@@ -104,7 +104,7 @@ xiaobai 管面板与节点端（pdnd）的代码，以及代码导致的生产�
 ## 开发环境（Amp orb）
 
 - `.agents/setup`（可重复跑）准备工具、依赖缓存、数据基座和种子数据，并把 orb 内的用法写进 `~/.config/amp/AGENTS.md`；缺工具就重跑它，要加工具就改它。
-- **端到端验证**：`bash .agents/skills/dev-server/ensure-dev-server.sh` 一条命令起全套真环境（库、serve、worker、两个前端、本机真节点端），然后照用户的操作走，证据要有改前改后（dev-server skill、flow-walk skill）。
+- **端到端验证**：`bash .agents/skills/dev-server/ensure-dev-server.sh` 一条命令起全套真环境（库、serve、worker、两个前端、本机真节点端），然后照用户的操作走，证据要有改前改后（dev-server skill、flow-walk skill）。种子数据露不出问题时用 `dev-scenario.sh` 造像生产的数据（打印手算的期望值），改前那套前端用 `dev-before.sh` 接在同一个面板上并排看，步骤见 dev-server skill「一次端到端验收怎么走」。
 - 前端私有依赖 `@hugeicons-pro` 要项目 secret `HUGEICONS_NPM_TOKEN`，没有它前端检查只能以 CI 为准。
 - `go build` / `go test` / `go vet` 不和 `npm ci` 并发（`node_modules` 里有 Go 包，会假失败）。
 - `git worktree` 和别的仓库副本建在 `/tmp/<名字>`，不建在仓库里（否则 AGENTS.md 和规则会再加载一遍）。
