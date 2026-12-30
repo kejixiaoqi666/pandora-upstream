@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { StorefrontItem } from './schemas'
-import { byPlan, dirty, draftOf, fillRetail, parseYuan, pricesBody, profitOf, yuanText } from './storefront-logic'
+import type { Storefront, StorefrontItem } from './schemas'
+import { byPlan, checkPrice, markedUp, parseYuan, saveBody, yuanText } from './storefront-logic'
 
 const item = (price_id: string, amount: number | null, plan = 'std'): StorefrontItem => ({
   plan_id: plan, plan_name: plan === 'std' ? '标准版' : '专业版', kind: 'subscription', price_id, interval: 'month', interval_count: 1, validity_days: null,
@@ -21,33 +21,32 @@ describe('分销中心 · 分站售价', () => {
     expect(parseYuan('abc')).toHaveProperty('error')
   })
 
-  it('利润 = 售价 − 拿货价；没上架为 null', () => {
-    expect(profitOf(item('a', null), '35')).toBe(1180)
-    expect(profitOf(item('a', null), '20')).toBe(-320)
-    expect(profitOf(item('a', null), '')).toBeNull()
-    expect(profitOf(item('a', null), 'x')).toBeNull()
+  it('一档的售价：不低于拿货价（等于可以），不超过一万元，不能空着', () => {
+    const i = item('a', null)
+    expect(checkPrice(i, '23.20')).toEqual({ cents: 2320 })
+    expect(checkPrice(i, '23.19')).toEqual({ error: '不能低于拿货价 ¥23.20' })
+    expect(checkPrice(i, '10000')).toEqual({ cents: 1_000_000 })
+    expect(checkPrice(i, '10000.01')).toHaveProperty('error')
+    expect(checkPrice(i, '')).toHaveProperty('error')
+    expect(checkPrice({ cost: 0 }, '0')).toHaveProperty('error')
   })
 
-  it('保存是全量：留空的不列，填错的标到那一行', () => {
-    const items = [item('a', 3500), item('b', null), item('c', 3000)]
-    expect(pricesBody(items, { a: '35', b: '', c: '30.5' })).toEqual({ prices: [{ price_id: 'a', amount: 3500 }, { price_id: 'c', amount: 3050 }], errors: {} })
-    expect(pricesBody(items, { a: '35', b: '1.234', c: '' }).errors).toEqual({ 'prices.b': '填金额，最多两位小数' })
+  it('按拿货价加价：零头进到整元，不低于拿货价；正好整元不多进', () => {
+    expect(markedUp(2320, 50)).toBe(3500) // 34.80
+    expect(markedUp(2320, 0)).toBe(2400) // 23.20
+    expect(markedUp(2000, 10)).toBe(2200) // 22.00
   })
 
-  it('空着的按零售价填，已填的不动', () => {
-    const items = [item('a', 3500), item('b', null)]
-    expect(fillRetail(items, draftOf(items))).toEqual({ a: '35', b: '29' })
+  it('保存只改提到的：别的档、开关、分站名照现状，null 是下架', () => {
+    const front: Storefront = { enabled: true, code: 'c', title: '小蓝', url: '', items: [item('a', 3500), item('b', null), item('c', 3000)] }
+    expect(saveBody(front, { prices: { b: 2900, c: null } })).toEqual({ enabled: true, title: '小蓝', prices: [{ price_id: 'a', amount: 3500 }, { price_id: 'b', amount: 2900 }] })
+    expect(saveBody(front, { enabled: false, title: ' 小红 ' })).toEqual({ enabled: false, title: '小红', prices: [{ price_id: 'a', amount: 3500 }, { price_id: 'c', amount: 3000 }] })
   })
 
-  it('有没有没存的改动', () => {
-    const items = [item('a', 3500), item('b', null)]
-    const saved = { enabled: true, title: '小蓝' }
-    expect(dirty(items, draftOf(items), true, '小蓝', saved)).toBe(false)
-    expect(dirty(items, draftOf(items), true, ' 小蓝 ', saved)).toBe(false)
-    expect(dirty(items, draftOf(items), false, '小蓝', saved)).toBe(true)
-    expect(dirty(items, { a: '35.00', b: '' }, true, '小蓝', saved)).toBe(false)
-    expect(dirty(items, { a: '36', b: '' }, true, '小蓝', saved)).toBe(true)
-    expect(dirty(items, { a: '35', b: 'x' }, true, '小蓝', saved)).toBe(true)
+  it('已经低于拿货价的档不带上，免得挡住别的档保存；改好了照样能存', () => {
+    const front: Storefront = { enabled: true, code: 'c', title: '', url: '', items: [item('low', 2000), item('b', 3000)] }
+    expect(saveBody(front, { prices: { b: 3100 } }).prices).toEqual([{ price_id: 'b', amount: 3100 }])
+    expect(saveBody(front, { prices: { low: 2500 } }).prices).toEqual([{ price_id: 'low', amount: 2500 }, { price_id: 'b', amount: 3000 }])
   })
 
   it('按套餐分组，顺序不变', () => {

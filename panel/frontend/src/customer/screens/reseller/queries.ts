@@ -27,7 +27,9 @@ import {
   type GiftStatus,
   type ResellerItem,
   type ListState,
+  type Storefront,
 } from './schemas'
+import { saveBody, type StorefrontChange } from './storefront-logic'
 
 // 分销中心的读写（Go reseller handler 的 RegisterPublic）。总览 GET v1/me/reseller 与外框同键，在 queries.ts。
 // 开、续、销毁、换链接挂了幂等（作用域 reseller_open / renew / destroy / rotate）：键由调用方按意图给（common/intent）。
@@ -434,11 +436,17 @@ export function useStorefrontOrders() {
   })
 }
 
+/** 只传要改的：其余照缓存里的现状补成全量。排队执行，后一次总是接在前一次的结果上改（保存、撤销连着点） */
 export function useSaveStorefront() {
   const api = useApi()
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (body: { enabled: boolean; title: string; prices: { price_id: string; amount: number }[] }) => api.put('v1/me/reseller/storefront', storefrontSchema, { body }),
+    scope: { id: 'reseller-storefront' },
+    mutationFn: (change: StorefrontChange) => {
+      const front = client.getQueryData<Storefront>(STOREFRONT_KEY)
+      if (!front) throw new Error('分站还没加载好，请刷新页面')
+      return api.put('v1/me/reseller/storefront', storefrontSchema, { body: saveBody(front, change) })
+    },
     onSuccess: (next) => {
       client.setQueryData(STOREFRONT_KEY, next)
       void client.invalidateQueries({ queryKey: [...STOREFRONT_KEY, 'orders'] })
