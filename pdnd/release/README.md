@@ -167,7 +167,7 @@ Windows 交叉构建只能证明 `CGO_ENABLED=0` 编译产物可生成，不能�
 `pandora-native.service` 假定二进制安装到 `/usr/local/bin/pandora-native`，配置文件为
 `/etc/pandora-native/config.json`，并以无特权 `pandora` 用户运行。安装后应执行：
 
-节点端只有 NativeCore 一个数据面，未验证的协议组合直接报错，不回落到任何第三方内核。
+节点端缺省的数据面是 NativeCore，未验证的协议组合直接报错，不回落到任何第三方内核。另有可选的 V6 外部内核，只在显式指定 `-v6-bin` 或 `PANDORA_V6_BIN` 时启用，见 `pdnd/AGENTS.md`。
 
 手工安装不经安装器的系统参数段（面板安装模板 `panel/internal/module/fleet/service/pdnd_install.sh.tmpl` 的 `pandora_tune_sysctl`：conntrack、监听队列、端口范围、收发缓冲），至少要补上
 UDP 收发缓冲上限：Debian 13 缺省 `rmem_max` / `wmem_max` 是 212992，Hysteria2 / TUIC 的 quic-go 要 8MB

@@ -220,7 +220,7 @@ go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
 
 ### 分层
 
-pdnd 只有一个数据面内核 NativeCore（`pdnd/kernel`、`pdnd/internal`），承载上述 16 个协议，含 mieru(TCP/UDP)、juicity(TCP/UDP)。没有兼容层：xray-core / sing-box 的兼容内核与 `-tags compat` 构建已于 2026-10-14 删除（产品定：不支持第三方节点端），`pdnd/core` 只剩内核抽象与 NativeCore 复用的 mieru 适配。xray-core 等第三方实现只出现在互操作测试里；sing-box 不进 pdnd 的任何二进制（含测试），CI 与 `release/build.sh` 都会检查。
+pdnd 缺省的数据面内核是 NativeCore（`pdnd/kernel`、`pdnd/internal`），另有可选的 V6 外部内核（细节见 `pdnd/AGENTS.md`）；NativeCore 承载上述 16 个协议，含 mieru(TCP/UDP)、juicity(TCP/UDP)。没有兼容层：xray-core / sing-box 的兼容内核与 `-tags compat` 构建已于 2026-10-14 删除（产品定：不支持第三方节点端），`pdnd/core` 只剩内核抽象与 NativeCore 复用的 mieru 适配。xray-core 等第三方实现只出现在互操作测试里；sing-box 不进 pdnd 的任何二进制（含测试），CI 与 `release/build.sh` 都会检查。
 
 内核实现统一的用户热更新契约 `UpsertUsers`。
 
